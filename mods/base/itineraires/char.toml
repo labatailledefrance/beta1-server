@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Char Leclerc sur route (environ 60 t, fiche du char). Valeurs de P-09 et P-26 : hypothèses, à vérifier.
+[itineraire]
+chenille = true
+gabarit = { masse = 60.0, largeur = 3.7, hauteur = 2.5 }
+vitesses = { autoroute = 50.0, deux_chaussees = 50.0, une_chaussee = 50.0, bretelle = 40.0, rond_point = 30.0, empierree = 30.0, chemin = 25.0 }

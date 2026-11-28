@@ -28,9 +28,79 @@
       "required": [
         "scenario"
       ]
+    },
+    {
+      "description": "Classe d'itinéraire : ce qu'un véhicule peut emprunter, et à quelle vitesse (A-07, B-03).",
+      "type": "object",
+      "properties": {
+        "itineraire": {
+          "$ref": "#/$defs/Itineraire"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "itineraire"
+      ]
     }
   ],
   "$defs": {
+    "Gabarit": {
+      "description": "Masse et gabarit d'une classe d'itinéraire.",
+      "type": "object",
+      "properties": {
+        "hauteur": {
+          "description": "Hauteur (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "largeur": {
+          "description": "Largeur (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "masse": {
+          "description": "Masse en charge (t), comparée aux restrictions de poids et à la charge des ponts.",
+          "type": "number",
+          "format": "double",
+          "maximum": 200.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "masse",
+        "largeur",
+        "hauteur"
+      ]
+    },
+    "Itineraire": {
+      "description": "Classe d'itinéraire : une métrique de la recherche de chemin (A-07).",
+      "type": "object",
+      "properties": {
+        "chenille": {
+          "description": "Chenillé : passe sur les chemins « physiquement impossibles » pour un VL, déborde sur les accotements.",
+          "type": "boolean"
+        },
+        "gabarit": {
+          "description": "Masse et gabarit.",
+          "$ref": "#/$defs/Gabarit"
+        },
+        "vitesses": {
+          "description": "Vitesse maximale par nature de route.",
+          "$ref": "#/$defs/Vitesses"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "gabarit",
+        "chenille",
+        "vitesses"
+      ]
+    },
     "Rectangle": {
       "description": "Rectangle de tiles, bornes comprises, en kilomètres dans la projection de sa zone.",
       "type": "object",
@@ -110,6 +180,71 @@
         "type_zombie",
         "zones_peuplees",
         "tiles_actives"
+      ]
+    },
+    "Vitesses": {
+      "description": "Vitesse maximale par nature de route de la BD TOPO (km/h) ; 0 : interdite.",
+      "type": "object",
+      "properties": {
+        "autoroute": {
+          "description": "Type autoroutier.",
+          "type": "number",
+          "format": "double",
+          "maximum": 150.0,
+          "minimum": 0.0
+        },
+        "bretelle": {
+          "description": "Bretelle.",
+          "type": "number",
+          "format": "double",
+          "maximum": 150.0,
+          "minimum": 0.0
+        },
+        "chemin": {
+          "description": "Chemin.",
+          "type": "number",
+          "format": "double",
+          "maximum": 150.0,
+          "minimum": 0.0
+        },
+        "deux_chaussees": {
+          "description": "Route à 2 chaussées.",
+          "type": "number",
+          "format": "double",
+          "maximum": 150.0,
+          "minimum": 0.0
+        },
+        "empierree": {
+          "description": "Route empierrée.",
+          "type": "number",
+          "format": "double",
+          "maximum": 150.0,
+          "minimum": 0.0
+        },
+        "rond_point": {
+          "description": "Rond-point.",
+          "type": "number",
+          "format": "double",
+          "maximum": 150.0,
+          "minimum": 0.0
+        },
+        "une_chaussee": {
+          "description": "Route à 1 chaussée.",
+          "type": "number",
+          "format": "double",
+          "maximum": 150.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "autoroute",
+        "deux_chaussees",
+        "une_chaussee",
+        "bretelle",
+        "rond_point",
+        "empierree",
+        "chemin"
       ]
     },
     "Zombie": {

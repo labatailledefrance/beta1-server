@@ -1,0 +1,176 @@
+//! Routes : classes d'itinéraire, CCH contre Dijkstra, mise en service à tick fixé.
+
+mod commun;
+
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+use std::path::Path;
+use std::sync::Arc;
+
+use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+
+use beta1_common::geo::TileId;
+use beta1_common::graph::{RoadAttr, RoadGraph, Structure};
+use beta1_common::rng::hash3;
+use beta1_server::app;
+use beta1_server::catalogue::{Catalogue, IdItineraire};
+use beta1_server::routes::classes::{INFINI, metrique};
+use beta1_server::routes::{EN_SERVICE, Reseau, Routes};
+use beta1_server::tiles::Publication;
+use commun::{base, dossier, monde, publication};
+
+/// Petit réseau :
+///
+/// ```text
+///   0 ──autoroute, sens direct──▶ 1 ──route, pont de 26 t──▶ 2
+///   │                                                        ▲
+///   └──route──▶ 3 ──route─────────────────────────────────────┘   2 ──sentier── 4
+/// ```
+fn petit_reseau() -> RoadGraph {
+    let route = RoadAttr { nature: 2, importance: 3, ..Default::default() };
+    let aretes: [(u32, u32, u32, RoadAttr, Option<u32>); 5] = [
+        (0, 1, 1_000_000, RoadAttr { nature: 0, direction: 1, ..route }, None),
+        (1, 2, 1_000_000, route, Some(0)),
+        (0, 3, 2_000_000, route, None),
+        (3, 2, 2_000_000, route, None),
+        (2, 4, 500_000, RoadAttr { nature: 7, ..route }, None),
+    ];
+    RoadGraph {
+        nodes: (0..5).map(|k| [k * 16_000, 0]).collect(),
+        u: aretes.iter().map(|a| a.0).collect(),
+        v: aretes.iter().map(|a| a.1).collect(),
+        length_mm: aretes.iter().map(|a| a.2).collect(),
+        ids: (1..=5).collect(),
+        first_rank: vec![0; 5],
+        attrs: aretes.iter().map(|a| a.3).collect(),
+        structure_of: aretes.iter().map(|a| a.4).collect(),
+        structures: vec![Structure { bridge: Some(77), load_t: 26, width_dm: 0 }],
+        geometry_start: vec![0; 6],
+        points: vec![],
+        order: vec![2, 0, 4, 1, 3],
+    }
+}
+
+fn classe(c: &Catalogue, id: &str) -> IdItineraire {
+    c.id_itineraire(id).unwrap()
+}
+
+#[test]
+fn classes_du_mod_base() {
+    let c = base();
+    let ids: Vec<&str> = c.itineraires.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, ["blinde", "camion", "char", "pieton"]);
+    let camion = &c.itineraires[classe(&c, "camion").0 as usize];
+    assert_eq!((camion.masse_t, camion.largeur_dm, camion.vmax[0]), (32, 26, 90));
+}
+
+#[test]
+fn ponts_sens_uniques_et_sentiers() {
+    let c = base();
+    let r = Reseau::construire(petit_reseau(), &c.itineraires);
+    let (camion, pieton) = (classe(&c, "camion"), classe(&c, "pieton"));
+    // Le camion (32 t) évite le pont de 26 t : détour par 3.
+    let ch = r.chemin(camion, 0, 2).unwrap();
+    assert_eq!(ch.noeuds, [0, 3, 2]);
+    assert_eq!(ch.arcs, [4, 6]);
+    // 4 km de route à 1 chaussée hors agglomération : vitesse par défaut 60 km/h, 240 s.
+    assert_eq!(ch.temps_ms, 240_000);
+    // À pied, le pont tient : 0 → 1 → 2 (2 km au lieu de 4).
+    assert_eq!(r.chemin(pieton, 0, 2).unwrap().noeuds, [0, 1, 2]);
+    // L'autoroute est à sens unique : de 1 à 0, le piéton fait le tour par 2 et 3.
+    assert_eq!(r.chemin(pieton, 1, 0).unwrap().noeuds, [1, 2, 3, 0]);
+    // Le sentier est interdit à toutes les classes : 4 est inaccessible.
+    for k in 0..r.classes() {
+        assert!(r.chemin(IdItineraire(k as u8), 0, 4).is_none());
+    }
+    assert!(r.chemin(camion, 0, 99).is_none());
+}
+
+/// Dijkstra de référence sur les arcs (poids par numéro d'arc).
+fn dijkstra(g: &RoadGraph, w: &[u32], s: u32, t: u32) -> Option<u64> {
+    let n = g.node_count();
+    let mut sortants = vec![Vec::new(); n];
+    for e in 0..g.edge_count() {
+        sortants[g.u[e] as usize].push((2 * e, g.v[e]));
+        sortants[g.v[e] as usize].push((2 * e + 1, g.u[e]));
+    }
+    let mut dist = vec![u64::MAX; n];
+    let mut tas = BinaryHeap::new();
+    dist[s as usize] = 0;
+    tas.push(Reverse((0u64, s)));
+    while let Some(Reverse((d, q))) = tas.pop() {
+        if q == t {
+            return Some(d);
+        }
+        if d > dist[q as usize] {
+            continue;
+        }
+        for &(a, v) in &sortants[q as usize] {
+            if w[a] >= INFINI {
+                continue;
+            }
+            let nd = d + u64::from(w[a]);
+            if nd < dist[v as usize] {
+                dist[v as usize] = nd;
+                tas.push(Reverse((nd, v)));
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn cch_contre_dijkstra_sur_le_graphe_de_brest() {
+    let f = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/generated/essai-ci/graphe.bin");
+    let Ok(octets) = std::fs::read(&f) else {
+        eprintln!("pas de graphe de Brest : essai sauté");
+        return;
+    };
+    let g = RoadGraph::decode(&octets).unwrap();
+    let c = base();
+    let r = Reseau::construire(g.clone(), &c.itineraires);
+    let n = g.node_count() as u64;
+    let mut trouves = 0;
+    for (k, classe) in c.itineraires.iter().enumerate() {
+        let w = metrique(&g, classe);
+        for p in 0..200u64 {
+            let (s, t) = ((hash3(1, p, 0) % n) as u32, (hash3(1, p, 1) % n) as u32);
+            let attendu = dijkstra(&g, &w, s, t);
+            let ch = r.chemin(IdItineraire(k as u8), s, t);
+            assert_eq!(ch.as_ref().map(|c| c.temps_ms), attendu, "{} : {s} → {t}", classe.id);
+            if let Some(ch) = ch {
+                trouves += 1;
+                // Le chemin en arcs relie bien les nœuds.
+                assert_eq!(ch.arcs.len() + 1, ch.noeuds.len());
+                for (a, paire) in ch.arcs.iter().zip(ch.noeuds.windows(2)) {
+                    assert_eq!(r.tete(*a), paire[1]);
+                }
+            }
+        }
+    }
+    eprintln!("Brest : {trouves} chemins sur 800 paires, tous égaux à Dijkstra");
+    assert!(trouves > 100);
+}
+
+#[test]
+fn reseau_en_service_au_tick_fixe() {
+    let d = dossier();
+    publication(&d, &[&[TileId { ix: 145, iy: 6838 }]]);
+    let compresser = |b: &[u8]| compress_to_vec(b, CompressionLevel::Fastest);
+    std::fs::write(d.join("graphe.bin"), petit_reseau().encode(compresser).unwrap()).unwrap();
+    let p = Arc::new(Publication::ouvrir(&d, 1).unwrap());
+    let mut a = app::app(monde(Some(p), vec![]), 2, false);
+    app::avancer_de(&mut a, EN_SERVICE - 1);
+    assert!(a.world().resource::<Routes>().0.is_none(), "pas avant le tick de service");
+    app::avancer_de(&mut a, 1);
+    let routes = a.world().resource::<Routes>().0.clone().expect("en service");
+    let camion = classe(&base(), "camion");
+    assert_eq!(routes.chemin(camion, 0, 2).unwrap().noeuds, [0, 3, 2]);
+}
+
+#[test]
+fn sans_publication_pas_de_reseau() {
+    let mut a = app::app(base(), 1, false);
+    app::avancer_de(&mut a, EN_SERVICE + 1);
+    assert!(a.world().resource::<Routes>().0.is_none());
+}

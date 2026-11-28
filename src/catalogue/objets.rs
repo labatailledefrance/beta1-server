@@ -25,6 +25,8 @@ pub enum Objet {
     Zombie(Zombie),
     /// Scénario : état initial du monde (G-06).
     Scenario(Scenario),
+    /// Classe d'itinéraire : ce qu'un véhicule peut emprunter, et à quelle vitesse (A-07, B-03).
+    Itineraire(Itineraire),
 }
 
 impl Objet {
@@ -33,6 +35,7 @@ impl Objet {
         match self {
             Objet::Zombie(_) => "zombie",
             Objet::Scenario(_) => "scenario",
+            Objet::Itineraire(_) => "itineraire",
         }
     }
 
@@ -41,6 +44,7 @@ impl Objet {
         match self {
             Objet::Zombie(z) => z.verifier(erreurs),
             Objet::Scenario(s) => s.verifier(erreurs),
+            Objet::Itineraire(i) => i.verifier(erreurs),
         }
     }
 }
@@ -227,5 +231,56 @@ mod tests {
             let r: Rectangle = toml::from_str(&texte).unwrap_or_else(|e| panic!("{e}"));
             assert_eq!(r.zone, z);
         }
+    }
+}
+
+parametres! {
+    /// Vitesse maximale par nature de route de la BD TOPO (km/h) ; 0 : interdite.
+    pub struct Vitesses {
+        /// Type autoroutier.
+        autoroute: [0.0, 150.0],
+        /// Route à 2 chaussées.
+        deux_chaussees: [0.0, 150.0],
+        /// Route à 1 chaussée.
+        une_chaussee: [0.0, 150.0],
+        /// Bretelle.
+        bretelle: [0.0, 150.0],
+        /// Rond-point.
+        rond_point: [0.0, 150.0],
+        /// Route empierrée.
+        empierree: [0.0, 150.0],
+        /// Chemin.
+        chemin: [0.0, 150.0],
+    }
+}
+
+parametres! {
+    /// Masse et gabarit d'une classe d'itinéraire.
+    pub struct Gabarit {
+        /// Masse en charge (t), comparée aux restrictions de poids et à la charge des ponts.
+        masse: [0.0, 200.0],
+        /// Largeur (m).
+        largeur: [0.0, 10.0],
+        /// Hauteur (m).
+        hauteur: [0.0, 10.0],
+    }
+}
+
+/// Classe d'itinéraire : une métrique de la recherche de chemin (A-07).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Itineraire {
+    /// Masse et gabarit.
+    pub gabarit: Gabarit,
+    /// Chenillé : passe sur les chemins « physiquement impossibles » pour un VL, déborde sur les accotements.
+    pub chenille: bool,
+    /// Vitesse maximale par nature de route.
+    pub vitesses: Vitesses,
+}
+
+impl Itineraire {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        self.gabarit.verifier(erreurs);
+        self.vitesses.verifier(erreurs);
     }
 }

@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Porteur logistique chargé (PPLD, PPT : masse à vérifier). Valeurs de P-09 et P-26 : hypothèses, à vérifier.
+[itineraire]
+chenille = false
+gabarit = { masse = 32.0, largeur = 2.6, hauteur = 3.6 }
+vitesses = { autoroute = 90.0, deux_chaussees = 90.0, une_chaussee = 80.0, bretelle = 60.0, rond_point = 40.0, empierree = 30.0, chemin = 20.0 }
