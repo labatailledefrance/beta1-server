@@ -7,8 +7,8 @@ use std::sync::Arc;
 use tungstenite::{Message, connect};
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{BUDGET_ZOMBIES, ClientMessage, FINGERPRINT, RejectReason, ServerMessage};
-use beta1_server::reseau::{Instantane, Shared, listen, zombies_vus};
+use beta1_common::protocol::{BUDGET_ZOMBIES, ClientMessage, Estime, FINGERPRINT, RejectReason, ServerMessage};
+use beta1_server::reseau::{Instantane, Shared, Suivi, ZombieInst, listen};
 
 type Ws = tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>;
 
@@ -42,14 +42,41 @@ fn bonjour(url: &str, s: &Shared) -> Ws {
     ws
 }
 
-/// Instantané : une ligne de zombies tous les 10 m vers l'est, depuis le centre de Brest.
+/// Zombie immobile.
+fn immobile(id: u32, local: [f32; 2]) -> ZombieInst {
+    ZombieInst { id, local, cap: 0.0, vitesse: [0.0; 2] }
+}
+
+/// Instantané : une ligne de zombies immobiles tous les 10 m vers l'est, depuis le centre de Brest.
 fn ligne(n: usize) -> Instantane {
     let mut tiles = BTreeMap::new();
     for k in 0..n {
         let p = CAMERA.offset([k as f32 * 10.0, 0.0]);
-        tiles.entry(p.tile).or_insert_with(Vec::new).push((p.local, 0.0));
+        tiles.entry(p.tile).or_insert_with(Vec::new).push(immobile(k as u32, p.local));
     }
     Instantane { tick: 8, tiles, densites: None }
+}
+
+/// Miroir du client : applique les messages comme lui, et estime les positions.
+#[derive(Default)]
+struct Miroir {
+    z: BTreeMap<u16, Estime>,
+}
+
+impl Miroir {
+    fn appliquer(&mut self, m: &ServerMessage) {
+        let ServerMessage::Zombies { tick, ancre, retraits, poses, corrections, .. } = m else { panic!("{m:?}") };
+        for n in retraits {
+            assert!(self.z.remove(n).is_some(), "retrait d'un numéro inconnu {n}");
+        }
+        for p in poses {
+            self.z.insert(p.n, Estime { pos: p.pos(*ancre), tick: *tick, cap: p.cap, ve: p.ve });
+        }
+        for c in corrections {
+            let e = self.z.get_mut(&c.n).expect("correction d'un numéro inconnu");
+            *e = Estime { pos: c.pos(e.a(*tick)), tick: *tick, cap: c.cap, ve: c.ve };
+        }
+    }
 }
 
 #[test]
@@ -71,9 +98,9 @@ fn vue_puis_zombies() {
         s.broadcast_etat(ServerMessage::State { tick: 8 }.encode(), inst.clone());
         assert_eq!(read(&mut ws), ServerMessage::State { tick: 8 });
         // Tant que le serveur n'a pas lu la vue, il n'envoie pas de zombies : on renvoie un état.
-        let ServerMessage::Zombies { total, zombies, .. } = read_ou_rien(&mut ws) else { continue };
-        // Zombies à 0, 10, … 90 m : 10 dans le rayon de 95 m.
-        assert_eq!((total, zombies.len()), (10, 10));
+        let ServerMessage::Zombies { total, poses, .. } = read_ou_rien(&mut ws) else { continue };
+        // Zombies à 0, 10, … 90 m : 10 dans le rayon de 95 m, tous posés.
+        assert_eq!((total, poses.len()), (10, 10));
         break;
     }
 }
@@ -90,25 +117,87 @@ fn read_ou_rien(ws: &mut Ws) -> ServerMessage {
 }
 
 #[test]
-fn selection_par_distance_et_budget() {
-    // 3 000 zombies sur 30 km, dans le rayon de 1 km : 101 (0 à 1 000 m).
-    let inst = ligne(3000);
-    let ServerMessage::Zombies { tick, ancre, total, zombies } = zombies_vus(&inst, CAMERA, 1000.0) else { panic!() };
-    assert_eq!((tick, ancre, total, zombies.len()), (8, BREST, 101, 101));
-    // Les plus proches d'abord.
-    let d: Vec<f32> = zombies.iter().map(|z| CAMERA.distance(z.pos(ancre))).collect();
-    assert!(d.windows(2).all(|w| w[0] <= w[1]), "{d:?}");
-    assert!(d[100] > 999.0 && d[100] < 1000.1);
-    // Au-delà du budget : les plus proches seulement, le total compte tout.
-    let mut dense = Instantane { tick: 1, tiles: BTreeMap::new(), densites: None };
-    let pts: Vec<([f32; 2], f32)> =
-        (0..5000).map(|k| ([(k % 100) as f32 * 2.0 - 100.0, (k / 100) as f32 * 2.0 - 50.0], 0.0)).collect();
-    dense.tiles.insert(BREST, pts);
-    let ServerMessage::Zombies { total, zombies, .. } = zombies_vus(&dense, CAMERA, 1000.0) else { panic!() };
-    assert_eq!((total, zombies.len()), (5000, BUDGET_ZOMBIES));
-    let loin = zombies.iter().map(|z| CAMERA.distance(z.pos(BREST))).fold(0.0f32, f32::max);
-    // 1 200 points d'une grille de 2 m tiennent dans un disque de √(1200 × 4 / π) ≈ 39 m.
-    assert!(loin < 40.0, "le plus loin des retenus est à {loin} m");
+fn suivi_pose_puis_se_tait_puis_corrige_puis_retire() {
+    let mut suivi = Suivi::default();
+    let mut miroir = Miroir::default();
+    let mut inst = ligne(50);
+    let m = suivi.maj(&inst, CAMERA, 95.0);
+    miroir.appliquer(&m);
+    let ServerMessage::Zombies { total, ref poses, .. } = m else { panic!() };
+    assert_eq!((total, poses.len(), suivi.suivis()), (10, 10, 10));
+    // Rien n'a bougé : message vide.
+    inst.tick = 10;
+    let m = suivi.maj(&inst, CAMERA, 95.0);
+    let ServerMessage::Zombies { ref retraits, ref poses, ref corrections, .. } = m else { panic!() };
+    assert!(retraits.is_empty() && poses.is_empty() && corrections.is_empty(), "{m:?}");
+    // Le zombie 3 a fait 2 m vers le nord : une correction, et le miroir le voit au bon endroit.
+    inst.tick = 12;
+    let z3 = inst.tiles.values_mut().flatten().find(|z| z.id == 3).unwrap();
+    z3.local[1] += 2.0;
+    let vrai = Pos { tile: BREST, local: z3.local };
+    let m = suivi.maj(&inst, CAMERA, 95.0);
+    miroir.appliquer(&m);
+    let ServerMessage::Zombies { ref corrections, .. } = m else { panic!() };
+    assert_eq!(corrections.len(), 1);
+    assert!(miroir.z[&corrections[0].n].a(12).distance(vrai) < 0.08);
+    // La vue part vers l'ouest : les zombies au-delà de 108 % du rayon sont retirés.
+    inst.tick = 14;
+    let m = suivi.maj(&inst, CAMERA.offset([-60.0, 0.0]), 95.0);
+    miroir.appliquer(&m);
+    let ServerMessage::Zombies { ref retraits, .. } = m else { panic!() };
+    // Restent les zombies à 0 … 40 m (à 60 … 100 m de la vue : l'hystérésis garde jusqu'à 102,6 m).
+    assert_eq!((retraits.len(), suivi.suivis(), miroir.z.len()), (5, 5, 5));
+}
+
+#[test]
+fn estime_fidele_sous_budget() {
+    // 12 000 zombies sur 1 km autour de la vue, qui avancent en tournant : chacun à 0,5 m/s,
+    // cap qui change toutes les 4 s, comme l'errance. Le miroir doit les voir presque tous
+    // à moins de 0,3 m + 1,2 m/km de leur vraie position, une fois tous posés.
+    let mut suivi = Suivi::default();
+    let mut miroir = Miroir::default();
+    let n = 12_000u32;
+    let depart: Vec<(u32, Pos, f32)> = (0..n)
+        .map(|k| {
+            let (a, r) = (k as f32 * 2.399_963, 990.0 * ((k as f32 + 0.5) / n as f32).sqrt());
+            (k, CAMERA.offset([r * a.cos(), r * a.sin()]), k as f32)
+        })
+        .collect();
+    let mut pos: Vec<Pos> = depart.iter().map(|d| d.1).collect();
+    let mut tailles = Vec::new();
+    let mut ecarts_finaux = Vec::new();
+    for etat in 0..300u64 {
+        let tick = etat * 2;
+        let mut inst = Instantane { tick, tiles: BTreeMap::new(), densites: None };
+        for (k, p) in pos.iter_mut().enumerate() {
+            let cap = depart[k].2 + (tick / 80) as f32 * 1.3;
+            let v = [cap.cos() * 0.5, cap.sin() * 0.5];
+            if etat > 0 {
+                *p = p.offset([v[0] * 0.1, v[1] * 0.1]);
+            }
+            inst.tiles.entry(p.tile).or_default().push(ZombieInst { id: k as u32, local: p.local, cap, vitesse: v });
+        }
+        let m = suivi.maj(&inst, CAMERA, 1000.0);
+        tailles.push(m.encode().len());
+        miroir.appliquer(&m);
+        if etat == 299 {
+            let suivis: BTreeMap<u32, Pos> = pos.iter().enumerate().map(|(k, p)| (k as u32, *p)).collect();
+            // Le miroir n'a pas les identifiants : on compare chaque estime au zombie vrai le plus proche.
+            for e in miroir.z.values() {
+                let p = e.a(tick);
+                let tol = 0.3 + 1.2 * CAMERA.distance(p) / 1000.0;
+                let plus_proche = suivis.values().map(|q| q.distance(p)).fold(f32::MAX, f32::min);
+                ecarts_finaux.push(plus_proche / tol);
+            }
+        }
+    }
+    let max = *tailles.iter().max().unwrap();
+    assert!(max <= BUDGET_ZOMBIES + 100, "message de {max} octets");
+    assert_eq!(suivi.suivis(), 12_000, "tous suivis au bout de 30 s");
+    ecarts_finaux.sort_by(f32::total_cmp);
+    let p99 = ecarts_finaux[ecarts_finaux.len() * 99 / 100];
+    eprintln!("tailles : max {max} o, régime {} o ; écart/tolérance au 99e centile : {p99:.2}", tailles[290]);
+    assert!(p99 <= 1.5, "estimes trop fausses : {p99}");
 }
 
 #[test]
@@ -148,16 +237,16 @@ fn densites_par_case_et_par_distance() {
     use beta1_common::protocol::{BUDGET_DENSITES, de_niveau};
     use beta1_server::reseau::{densite, densites_vues};
     // 100 zombies dans la case sud-ouest de Brest, 1 dans la case nord-est.
-    let mut z: Vec<([f32; 2], f32)> = (0..100).map(|k| ([-480.0 + (k % 10) as f32, -480.0], 0.0)).collect();
-    z.push(([490.0, 490.0], 0.0));
+    let mut z: Vec<ZombieInst> = (0..100).map(|k| immobile(k, [-480.0 + (k % 10) as f32, -480.0])).collect();
+    z.push(immobile(100, [490.0, 490.0]));
     let d = densite(BREST, &z);
     assert!((de_niveau(d.niveaux[0]) - 100.0).abs() < 5.0);
     assert_eq!(d.niveaux[399], 8);
     assert_eq!(d.niveaux.iter().filter(|v| **v != 0).count(), 2);
     // 11 × 11 tiles pleines autour de Brest : les plus proches d'abord, dans le budget.
     let mut inst = Instantane { tick: 40, tiles: BTreeMap::new(), densites: None };
-    let pleine: Vec<([f32; 2], f32)> =
-        (0..400).map(|k| ([(k % 20) as f32 * 50.0 - 475.0, (k / 20) as f32 * 50.0 - 475.0], 0.0)).collect();
+    let pleine: Vec<ZombieInst> =
+        (0..400).map(|k| immobile(k, [(k % 20) as f32 * 50.0 - 475.0, (k / 20) as f32 * 50.0 - 475.0])).collect();
     let mut densites = BTreeMap::new();
     for dx in -5..=5 {
         for dy in -5..=5 {
