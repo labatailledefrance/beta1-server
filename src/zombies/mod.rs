@@ -55,6 +55,8 @@ pub struct Zombie {
     pub cap: f32,
     /// État.
     pub etat: Etat,
+    /// Vitesse lissée (m/s) : celle que voit un observateur, envoyée aux clients pour l'estime.
+    pub vitesse: [f32; 2],
 }
 
 /// Décision d'un zombie pour ce tick.
@@ -129,7 +131,7 @@ fn peupler(
             .map(|(local, cap)| {
                 let id = prochain.0;
                 prochain.0 = prochain.0.wrapping_add(1);
-                Zombie { id, genre, local, cap, etat: Etat::Errance }
+                Zombie { id, genre, local, cap, etat: Etat::Errance, vitesse: [0.0; 2] }
             })
             .collect();
         commands.entity(e).insert(Zombies {
@@ -197,6 +199,7 @@ fn deplacer(actives: Res<TilesActives>, mut tiles: Query<(&TileActive, &mut Zomb
             let Some(k0) = terrain::case(zombie.local) else { continue };
             let mut bouge = false;
             let mut sort = false;
+            let mut fait = [0.0f32; 2];
             // Le pas entier, sinon glisser le long d'un obstacle (x seul, puis y seul).
             for pas in [d.pas, [d.pas[0], 0.0], [0.0, d.pas[1]]] {
                 if pas == [0.0, 0.0] {
@@ -206,6 +209,7 @@ fn deplacer(actives: Res<TilesActives>, mut tiles: Query<(&TileActive, &mut Zomb
                 if n.tile != tile.id {
                     sorties.push(Sortie { depart: e, rang, arrivee: n, case: k0 });
                     sort = true;
+                    fait = pas;
                     break;
                 }
                 let Some(k1) = terrain::case(n.local) else { continue };
@@ -217,7 +221,12 @@ fn deplacer(actives: Res<TilesActives>, mut tiles: Query<(&TileActive, &mut Zomb
                 zombie.local = n.local;
                 zombie.cap = d.pas[1].atan2(d.pas[0]);
                 bouge = true;
+                fait = pas;
                 break;
+            }
+            // Lissage sur une seconde environ (P-26).
+            for k in 0..2 {
+                zombie.vitesse[k] = zombie.vitesse[k] * 0.85 + fait[k] / DT * 0.15;
             }
             if !bouge && !sort {
                 // Bloqué : il se détourne.
