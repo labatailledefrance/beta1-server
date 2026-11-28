@@ -41,6 +41,19 @@ fn publication_incomplete_refusee() {
     assert!(e.to_string().contains("COMPLET"), "{e}");
 }
 
+/// Outre-mer : les paquets rangent les tiles par ix dans leur zone ; le serveur
+/// les retrouve à leur place, zone comprise.
+#[test]
+fn tiles_d_outre_mer_dans_leur_zone() {
+    let guadeloupe = TileId::from_zone(1, 650, 1790).unwrap();
+    let p = ouvrir(&[&[A], &[guadeloupe]]);
+    assert!(p.contient(guadeloupe));
+    assert!(!p.contient(TileId { ix: 650, iy: 1790 }), "pas en métropole");
+    assert_eq!(p.national.rank(guadeloupe), Some(1));
+    let t = beta1_server::tiles::charger(Some(&p), guadeloupe).unwrap();
+    assert!(t.dans_les_donnees);
+}
+
 #[test]
 fn tile_en_double_refusee() {
     let d = dossier();

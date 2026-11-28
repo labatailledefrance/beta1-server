@@ -68,7 +68,7 @@ pub fn tile_essai(t: TileId) -> Vec<u8> {
     tile::encode(&h, &[section(SectionId::Passable, &bits), section(SectionId::Occupation, &occupation)])
 }
 
-/// Publication d'un département `D029`, un paquet par groupe de tiles, avec son index national.
+/// Publication d'un département `D029`, un paquet par groupe de tiles (d'une même zone), avec son index national.
 pub fn publication(racine: &Path, paquets: &[&[TileId]]) {
     let d = racine.join("departements/D029/paquets");
     std::fs::create_dir_all(&d).unwrap();
@@ -78,7 +78,8 @@ pub fn publication(racine: &Path, paquets: &[&[TileId]]) {
         for (_, b) in &tiles {
             infos.push(TileInfo::from_header(&tile::decode_header(b).unwrap()).unwrap());
         }
-        let v: Vec<(i32, i32, &[u8])> = tiles.iter().map(|(t, b)| (t.ix, t.iy, b.as_slice())).collect();
+        // Comme la chaîne : ix dans la zone (la zone est dans l'en-tête de chaque tile).
+        let v: Vec<(i32, i32, &[u8])> = tiles.iter().map(|(t, b)| (t.zone_ix(), t.iy, b.as_slice())).collect();
         std::fs::write(d.join(format!("bloc_{k}.p07")), tile::encode_pack(&v)).unwrap();
     }
     // Une tile en double est refusée par les paquets, avant l'index : index vide.

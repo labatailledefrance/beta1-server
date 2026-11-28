@@ -119,7 +119,7 @@ impl Publication {
         }
         // Index des paquets, lus en parallèle, réunis dans l'ordre des paquets.
         let threads = threads.clamp(1, 64);
-        let mut lus: Vec<Result<Vec<tile::PackEntry>, Erreur>> = Vec::with_capacity(paquets.len());
+        let mut lus: Vec<Result<(u8, Vec<tile::PackEntry>), Erreur>> = Vec::with_capacity(paquets.len());
         std::thread::scope(|s| {
             let parts: Vec<_> = (0..threads)
                 .map(|t| {
@@ -138,8 +138,11 @@ impl Publication {
         }
         let mut index = BTreeMap::new();
         for (k, r) in lus.into_iter().enumerate() {
-            for e in r? {
-                let t = TileId { ix: e.ix, iy: e.iy };
+            let (zone, entrees) = r?;
+            for e in entrees {
+                // Les paquets rangent les tiles par ix dans leur zone : la zone vient de l'en-tête.
+                let t = TileId::from_zone(zone, e.ix, e.iy)
+                    .ok_or_else(|| erreur(&paquets[k], format!("tile ({}, {}) hors de la zone {zone}", e.ix, e.iy)))?;
                 let place = Emplacement { paquet: k as u32, decalage: e.offset, taille: e.len };
                 if index.insert(t, place).is_some() {
                     return Err(erreur(&paquets[k], format!("tile ({}, {}) déjà dans un autre paquet", t.ix, t.iy)));
@@ -208,10 +211,12 @@ fn lire_national(
     Ok(national)
 }
 
-/// Index d'un paquet, en une lecture (l'index le plus long possible tient en 5 ko).
-fn lire_index(chemin: &Path) -> Result<Vec<tile::PackEntry>, Erreur> {
+/// Index d'un paquet et zone de ses tiles, en une lecture : l'index le plus
+/// long tient en 5 ko, et l'en-tête de la première tile (qui porte la zone,
+/// celle de tout le paquet) le suit immédiatement.
+fn lire_index(chemin: &Path) -> Result<(u8, Vec<tile::PackEntry>), Erreur> {
     let mut f = File::open(chemin).map_err(|e| erreur(chemin, e))?;
-    let mut b = vec![0; pack_index_len((PACK_SIDE * PACK_SIDE) as usize)];
+    let mut b = vec![0; pack_index_len((PACK_SIDE * PACK_SIDE) as usize) + tile::HEADER];
     let mut n = 0;
     while n < b.len() {
         match f.read(&mut b[n..]) {
@@ -221,7 +226,15 @@ fn lire_index(chemin: &Path) -> Result<Vec<tile::PackEntry>, Erreur> {
         }
     }
     b.truncate(n);
-    tile::decode_pack_index(&b).map_err(|_| erreur(chemin, "index de paquet invalide"))
+    let entrees = tile::decode_pack_index(&b).map_err(|_| erreur(chemin, "index de paquet invalide"))?;
+    let Some(premiere) = entrees.first() else { return Ok((0, entrees)) };
+    let h = usize::try_from(premiere.offset)
+        .ok()
+        .and_then(|o| b.get(o..))
+        .and_then(|e| tile::decode_header(e).ok())
+        .filter(|h| (h.ix, h.iy) == (premiere.ix, premiere.iy))
+        .ok_or_else(|| erreur(chemin, "en-tête de la première tile absent ou faux"))?;
+    Ok((h.zone, entrees))
 }
 
 #[cfg(test)]
