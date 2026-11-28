@@ -26,11 +26,11 @@ use beta1_common::geo::Pos;
 use beta1_common::protocol::TICKS_PER_SECOND;
 use beta1_common::rng::{hash3, uniform};
 
-use crate::app::{Phase, ScenarioEnCours, Tick};
+use crate::app::{DepartEnCours, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdZombie, TypeZombie};
 use crate::tiles::terrain::{self, P_EAU, P_ZOMBIE, Terrain};
 use crate::tiles::{Donnees, MiseEnService, TileActive, TilesActives};
-pub use stocks::{Stocks, population};
+pub use stocks::Stocks;
 
 /// Zombies au plus par case de 2 m.
 pub const PAR_CASE: u8 = 3;
@@ -84,7 +84,7 @@ pub struct Zombies {
 #[derive(Resource, Debug, Default)]
 pub struct ProchainZombie(pub u32);
 
-/// Plugin des zombies ; demande les ressources [`Donnees`] et [`ScenarioEnCours`].
+/// Plugin des zombies ; demande les ressources [`Donnees`], [`DepartEnCours`] et [`ScenarioEnCours`].
 pub struct ZombiesPlugin;
 
 impl Plugin for ZombiesPlugin {
@@ -92,7 +92,7 @@ impl Plugin for ZombiesPlugin {
         // Compteurs de départ de toutes les tiles de l'index national.
         let debut = std::time::Instant::now();
         let stocks = match &app.world().resource::<Donnees>().0 {
-            Some(p) => Stocks::depart(&p.national, app.world().resource::<ScenarioEnCours>().0.as_ref()),
+            Some(p) => Stocks::depart(&p.national, &app.world().resource::<DepartEnCours>().0),
             None => Stocks::default(),
         };
         info!(

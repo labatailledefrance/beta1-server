@@ -21,7 +21,7 @@ use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings, ScheduleLabel};
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::TICKS_PER_SECOND;
+use beta1_common::protocol::{Depart, TICKS_PER_SECOND};
 
 use crate::catalogue::{Catalogue, CataloguePlugin, Scenario};
 use crate::determinisme::DeterminismePlugin;
@@ -78,6 +78,10 @@ pub struct Monde {
     pub scenario: Option<Scenario>,
 }
 
+/// Population de départ des tiles, telle que le `Welcome` la donne aux clients.
+#[derive(Resource, Debug, Clone)]
+pub struct DepartEnCours(pub Depart);
+
 /// Scénario joué, en lecture seule pendant la partie.
 #[derive(Resource, Debug, Clone, Default)]
 pub struct ScenarioEnCours(pub Option<Scenario>);
@@ -91,6 +95,19 @@ impl Monde {
         })?;
         let scenario = Some(s.clone());
         Ok(Monde { catalogue, publication, scenario })
+    }
+
+    /// Population de départ des tiles (protocole) : publication, densité, zones peuplées.
+    pub fn depart(&self) -> Depart {
+        let publication = self.publication.as_ref().map_or_else(|| "0".to_owned(), |p| p.id.clone());
+        match &self.scenario {
+            Some(s) => Depart {
+                publication,
+                densite: s.densite_zombies,
+                zones: s.zones_peuplees.iter().filter(|&&z| z < 8).fold(0u8, |m, &z| m | 1 << z),
+            },
+            None => Depart { publication, densite: 0.0, zones: 0 },
+        }
     }
 
     /// Caméra de départ des clients : la tile au milieu des tiles actives du scénario.
@@ -136,6 +153,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
     app.init_resource::<Tick>().add_systems(FixedFirst, avancer);
     let tiles_initiales = monde.scenario.as_ref().map(|s| s.tiles_actives.clone()).unwrap_or_default();
     let graphe = monde.publication.as_ref().map(|p| p.racine.join("graphe.bin")).filter(|f| f.is_file());
+    app.insert_resource(DepartEnCours(monde.depart()));
     app.insert_resource(ScenarioEnCours(monde.scenario));
     app.add_plugins((
         CataloguePlugin(monde.catalogue),

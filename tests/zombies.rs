@@ -12,7 +12,7 @@ use beta1_server::app::{self, Monde};
 use beta1_server::determinisme::StateHash;
 use beta1_server::tiles::terrain::{self, P_PIETON, P_ZOMBIE};
 use beta1_server::tiles::{DELAI_ACTIVATION, Publication, TileActive, TilesActives};
-use beta1_server::zombies::{PAR_CASE, Stocks, Zombies, population};
+use beta1_server::zombies::{PAR_CASE, Stocks, Zombies};
 use commun::{dossier, monde, ouvrir};
 
 const A: TileId = TileId { ix: 145, iy: 6838 };
@@ -151,9 +151,9 @@ fn zombies_de_brest() {
     std::fs::write(d.join("COMPLET"), "").unwrap();
     let p = Arc::new(Publication::ouvrir(&d, 4).unwrap());
     let c = commun::base();
-    let s = c.scenario("officiel").unwrap().clone();
-    let depart: u64 = p.national.tiles().iter().map(|t| population(&s, t.tile.zone(), t.inhabitants) as u64).sum();
-    let m = Monde::new(c, Some(p), "officiel").unwrap();
+    let m = Monde::new(c, Some(p.clone()), "officiel").unwrap();
+    let d = m.depart();
+    let depart: u64 = p.national.tiles().iter().map(|t| d.zombies(t.tile.zone(), t.inhabitants) as u64).sum();
     let mut a = app::app(m, 8, false);
     app::avancer_de(&mut a, DELAI_ACTIVATION + 1);
     let n = total(&mut a);

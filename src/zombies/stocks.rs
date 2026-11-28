@@ -12,28 +12,24 @@
 //! recalculer sur 790 759 tiles à chaque tick coûterait plusieurs
 //! millisecondes.
 
+use std::collections::BTreeSet;
+
 use bevy::prelude::*;
 
 use beta1_common::index::NationalIndex;
+use beta1_common::protocol::Depart;
 use beta1_common::rng::hash3;
-
-use crate::catalogue::Scenario;
 
 /// Compteurs des tiles inertes, par rang dans l'index national.
 #[derive(Resource, Debug, Default, Clone)]
 pub struct Stocks {
     n: Vec<u32>,
+    /// Compteurs au départ : ce que le client calcule lui-même (protocole, `Depart`).
+    depart: Vec<u32>,
+    /// Rangs dont le compteur n'est plus celui du départ.
+    ecarts: BTreeSet<u32>,
     total: u64,
     empreinte: u64,
-}
-
-/// Zombies au départ d'une tile : habitants × densité, dans les zones peuplées
-/// (la métropole ; l'outre-mer est humain, A-10).
-pub fn population(scenario: &Scenario, zone: u8, habitants: u32) -> u32 {
-    if !scenario.zones_peuplees.contains(&zone) {
-        return 0;
-    }
-    (habitants as f32 * scenario.densite_zombies).round() as u32
 }
 
 fn trace(k: usize, n: u32) -> u64 {
@@ -41,15 +37,23 @@ fn trace(k: usize, n: u32) -> u64 {
 }
 
 impl Stocks {
-    /// Compteurs de départ du scénario ; sans scénario, aucun zombie.
-    pub fn depart(index: &NationalIndex, scenario: Option<&Scenario>) -> Stocks {
-        let n: Vec<u32> = match scenario {
-            Some(s) => index.tiles().iter().map(|t| population(s, t.tile.zone(), t.inhabitants)).collect(),
-            None => vec![0; index.len()],
-        };
+    /// Compteurs de départ (habitants × densité dans les zones peuplées, A-10),
+    /// calculés comme le client les calcule ([`Depart::zombies`]).
+    pub fn depart(index: &NationalIndex, depart: &Depart) -> Stocks {
+        let n: Vec<u32> = index.tiles().iter().map(|t| depart.zombies(t.tile.zone(), t.inhabitants)).collect();
         let total = n.iter().map(|&v| u64::from(v)).sum();
         let empreinte = n.iter().enumerate().fold(0u64, |h, (k, &v)| h.wrapping_add(trace(k, v)));
-        Stocks { n, total, empreinte }
+        Stocks { depart: n.clone(), n, ecarts: BTreeSet::new(), total, empreinte }
+    }
+
+    /// Compteur de départ de la tile de rang `k`.
+    pub fn au_depart(&self, k: usize) -> u32 {
+        self.depart.get(k).copied().unwrap_or(0)
+    }
+
+    /// Rangs dont le compteur n'est plus celui du départ, croissants.
+    pub fn ecarts(&self) -> impl Iterator<Item = usize> + '_ {
+        self.ecarts.iter().map(|&k| k as usize)
     }
 
     /// Compteur de la tile de rang `k` (0 hors de l'index).
@@ -78,6 +82,11 @@ impl Stocks {
         self.total = self.total - u64::from(*c) + u64::from(v);
         self.empreinte = self.empreinte.wrapping_sub(trace(k, *c)).wrapping_add(trace(k, v));
         *c = v;
+        if v == self.depart[k] {
+            self.ecarts.remove(&(k as u32));
+        } else {
+            self.ecarts.insert(k as u32);
+        }
     }
 
     /// Vide le compteur de la tile `k` et rend ce qu'il contenait (activation).
@@ -100,28 +109,25 @@ mod tests {
             .map(|k| TileInfo { tile: TileId { ix: 100, iy: k }, flags: 1, built_share: 0, inhabitants: k as u32 * 3 })
             .collect();
         let index = NationalIndex::new(tiles).unwrap_or_default();
-        let s = Scenario {
-            id: "essai".into(),
-            graine: 0,
-            densite_zombies: 1.0,
-            type_zombie: crate::catalogue::IdZombie(0),
-            zones_peuplees: vec![0],
-            tiles_actives: Vec::new(),
-        };
-        let mut a = Stocks::depart(&index, Some(&s));
+        let s = Depart { publication: "0".into(), densite: 1.0, zones: 1 };
+        let mut a = Stocks::depart(&index, &s);
         assert_eq!(a.total(), (0..50).map(|k| k * 3).sum::<u64>());
         let depart = a.empreinte();
         assert_eq!(a.prendre(10), 30);
         assert_eq!(a.n(10), 0);
         assert_ne!(a.empreinte(), depart);
+        assert_eq!(a.ecarts().collect::<Vec<_>>(), [10]);
+        assert_eq!(a.au_depart(10), 30);
         // Recalculée de zéro : la même.
-        let mut b = Stocks::depart(&index, Some(&s));
+        let mut b = Stocks::depart(&index, &s);
         b.n[10] = 0;
         let recalculee = b.n.iter().enumerate().fold(0u64, |h, (k, &v)| h.wrapping_add(trace(k, v)));
         assert_eq!(a.empreinte(), recalculee);
         a.poser(10, 30);
         assert_eq!(a.empreinte(), depart);
+        assert_eq!(a.ecarts().count(), 0);
         assert_eq!(a.n(999), 0);
-        assert_eq!(Stocks::depart(&index, None).total(), 0);
+        let vide = Depart { publication: "0".into(), densite: 0.0, zones: 0 };
+        assert_eq!(Stocks::depart(&index, &vide).total(), 0);
     }
 }
