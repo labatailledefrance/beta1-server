@@ -9,6 +9,9 @@
 //! lui-même ce que sa vue demande : les zombies proches, les plus proches
 //! d'abord, dans le budget du protocole. Le coût par client reste hors de la
 //! simulation, comme un proxy qui filtre un flux commun pour chaque abonné.
+//!
+//! Toutes les 2 s, l'instantané porte aussi la densité des zombies par case de
+//! 50 m ; chaque client reçoit celle des tiles à moins de 5 km de sa vue.
 
 use std::collections::BTreeMap;
 use std::net::{TcpListener, TcpStream};
@@ -24,7 +27,10 @@ use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Message, accept_with_config};
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{BUDGET_ZOMBIES, ClientMessage, MAX_CLIENT_MESSAGE, ServerMessage, ZombieVu, handshake};
+use beta1_common::protocol::{
+    BUDGET_DENSITES, BUDGET_ZOMBIES, CASE_DENSITE, CASES_DENSITE, ClientMessage, DensiteTile, MAX_CLIENT_MESSAGE,
+    ServerMessage, ZombieVu, handshake, niveau,
+};
 
 use crate::app::{Phase, Tick};
 use crate::tiles::TilesActives;
@@ -34,6 +40,10 @@ use crate::zombies::Zombies;
 pub const QUEUE_DEPTH: usize = 16;
 /// Attente maximale d'un message du client avant de vider sa send queue.
 const ATTENTE_LECTURE: Duration = Duration::from_millis(5);
+/// Période des densités (ticks) : toutes les 2 s.
+pub const PERIODE_DENSITES: u64 = 40;
+/// Portée des densités autour de la vue (m, jusqu'au centre des tiles).
+pub const RAYON_DENSITES: f32 = 5000.0;
 
 /// Zombies des tiles actives à un tick : (position locale, cap) par tile.
 #[derive(Debug, Default)]
@@ -42,6 +52,48 @@ pub struct Instantane {
     pub tick: u64,
     /// Zombies, par tile.
     pub tiles: BTreeMap<TileId, Vec<([f32; 2], f32)>>,
+    /// Densité par case de 50 m, les ticks où elle est envoyée.
+    pub densites: Option<BTreeMap<TileId, DensiteTile>>,
+}
+
+/// Densité des zombies d'une tile : niveau de chaque case de 50 m.
+pub fn densite(tile: TileId, zombies: &[([f32; 2], f32)]) -> DensiteTile {
+    let c = CASES_DENSITE;
+    let mut comptes = vec![0u32; c * c];
+    for (l, _) in zombies {
+        let case = |x: f32| (((x + 500.0) / CASE_DENSITE) as usize).min(c - 1);
+        comptes[case(l[1]) * c + case(l[0])] += 1;
+    }
+    DensiteTile { tile, niveaux: comptes.into_iter().map(niveau).collect() }
+}
+
+/// Densités de l'instantané à moins de [`RAYON_DENSITES`] de `centre`, les tiles les plus proches d'abord, dans le budget.
+pub fn densites_vues(inst: &Instantane, centre: Pos) -> Option<ServerMessage> {
+    let densites = inst.densites.as_ref()?;
+    let n = (RAYON_DENSITES / 1000.0).ceil() as i32;
+    let mut proches: Vec<(f32, &DensiteTile)> = Vec::new();
+    for dx in -n..=n {
+        for dy in -n..=n {
+            let t = TileId { ix: centre.tile.ix + dx, iy: centre.tile.iy + dy };
+            let Some(d) = densites.get(&t) else { continue };
+            let dist = centre.distance(Pos { tile: t, local: [0.0, 0.0] });
+            if dist <= RAYON_DENSITES {
+                proches.push((dist, d));
+            }
+        }
+    }
+    proches.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.tile.cmp(&b.1.tile)));
+    // En-tête : type, tick, nombre de tiles.
+    let mut taille = 1 + 8 + 3;
+    let mut tiles = Vec::new();
+    for (_, d) in proches {
+        taille += d.taille();
+        if taille > BUDGET_DENSITES {
+            break;
+        }
+        tiles.push(d.clone());
+    }
+    Some(ServerMessage::Densites { tick: inst.tick, tiles })
 }
 
 /// Ce que la simulation envoie à chaque client.
@@ -187,6 +239,9 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                     ws.send(Message::Binary(envoi.octets.as_ref().clone().into()))?;
                     if let (Some(inst), Some((centre, rayon))) = (&envoi.zombies, vue) {
                         ws.send(Message::Binary(zombies_vus(inst, centre, rayon).encode().into()))?;
+                        if let Some(d) = densites_vues(inst, centre) {
+                            ws.send(Message::Binary(d.encode().into()))?;
+                        }
                     }
                 }
                 Err(TryRecvError::Empty) => break,
@@ -214,11 +269,14 @@ fn broadcast_state(tick: Res<Tick>, shared: Res<SharedRes>, actives: Res<TilesAc
     if !tick.0.is_multiple_of(2) {
         return;
     }
-    let mut inst = Instantane { tick: tick.0, tiles: BTreeMap::new() };
+    let mut inst = Instantane { tick: tick.0, tiles: BTreeMap::new(), densites: None };
     for (t, &e) in &actives.0 {
         if let Ok(z) = zombies.get(e) {
             inst.tiles.insert(*t, z.liste.iter().map(|z| (z.local, z.cap)).collect());
         }
+    }
+    if tick.0.is_multiple_of(PERIODE_DENSITES) {
+        inst.densites = Some(inst.tiles.iter().map(|(t, z)| (*t, densite(*t, z))).collect());
     }
     shared.0.broadcast_etat(ServerMessage::State { tick: tick.0 }.encode(), Arc::new(inst));
 }

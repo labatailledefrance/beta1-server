@@ -49,7 +49,7 @@ fn ligne(n: usize) -> Instantane {
         let p = CAMERA.offset([k as f32 * 10.0, 0.0]);
         tiles.entry(p.tile).or_insert_with(Vec::new).push((p.local, 0.0));
     }
-    Instantane { tick: 8, tiles }
+    Instantane { tick: 8, tiles, densites: None }
 }
 
 #[test]
@@ -100,7 +100,7 @@ fn selection_par_distance_et_budget() {
     assert!(d.windows(2).all(|w| w[0] <= w[1]), "{d:?}");
     assert!(d[100] > 999.0 && d[100] < 1000.1);
     // Au-delà du budget : les plus proches seulement, le total compte tout.
-    let mut dense = Instantane { tick: 1, tiles: BTreeMap::new() };
+    let mut dense = Instantane { tick: 1, tiles: BTreeMap::new(), densites: None };
     let pts: Vec<([f32; 2], f32)> =
         (0..5000).map(|k| ([(k % 100) as f32 * 2.0 - 100.0, (k / 100) as f32 * 2.0 - 50.0], 0.0)).collect();
     dense.tiles.insert(BREST, pts);
@@ -141,4 +141,40 @@ fn message_invalide_apres_handshake_coupe() {
             Ok(_) => {}
         }
     }
+}
+
+#[test]
+fn densites_par_case_et_par_distance() {
+    use beta1_common::protocol::{BUDGET_DENSITES, de_niveau};
+    use beta1_server::reseau::{densite, densites_vues};
+    // 100 zombies dans la case sud-ouest de Brest, 1 dans la case nord-est.
+    let mut z: Vec<([f32; 2], f32)> = (0..100).map(|k| ([-480.0 + (k % 10) as f32, -480.0], 0.0)).collect();
+    z.push(([490.0, 490.0], 0.0));
+    let d = densite(BREST, &z);
+    assert!((de_niveau(d.niveaux[0]) - 100.0).abs() < 5.0);
+    assert_eq!(d.niveaux[399], 8);
+    assert_eq!(d.niveaux.iter().filter(|v| **v != 0).count(), 2);
+    // 11 × 11 tiles pleines autour de Brest : les plus proches d'abord, dans le budget.
+    let mut inst = Instantane { tick: 40, tiles: BTreeMap::new(), densites: None };
+    let pleine: Vec<([f32; 2], f32)> =
+        (0..400).map(|k| ([(k % 20) as f32 * 50.0 - 475.0, (k / 20) as f32 * 50.0 - 475.0], 0.0)).collect();
+    let mut densites = BTreeMap::new();
+    for dx in -5..=5 {
+        for dy in -5..=5 {
+            let t = TileId { ix: BREST.ix + dx, iy: BREST.iy + dy };
+            densites.insert(t, densite(t, &pleine));
+        }
+    }
+    inst.densites = Some(densites);
+    let Some(m) = densites_vues(&inst, CAMERA) else { panic!() };
+    let b = m.encode();
+    assert!(b.len() <= BUDGET_DENSITES, "{} octets", b.len());
+    let ServerMessage::Densites { tiles, .. } = m else { panic!() };
+    assert_eq!(tiles[0].tile, BREST);
+    let d: Vec<f32> = tiles.iter().map(|t| CAMERA.distance(Pos { tile: t.tile, local: [0.0, 0.0] })).collect();
+    assert!(d.windows(2).all(|w| w[0] <= w[1]));
+    assert!(tiles.len() >= 9, "{} tiles", tiles.len());
+    // Sans densités dans l'instantané : pas de message.
+    inst.densites = None;
+    assert!(densites_vues(&inst, CAMERA).is_none());
 }
