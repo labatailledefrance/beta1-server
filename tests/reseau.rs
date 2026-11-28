@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tungstenite::{Message, connect};
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{BUDGET_ZOMBIES, ClientMessage, Estime, FINGERPRINT, RejectReason, ServerMessage};
+use beta1_common::protocol::{BUDGET_ZOMBIES, ClientMessage, Depart, Estime, FINGERPRINT, RejectReason, ServerMessage};
 use beta1_server::reseau::{Instantane, Shared, Suivi, ZombieInst, listen};
 
 type Ws = tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>;
@@ -15,10 +15,14 @@ type Ws = tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::T
 const BREST: TileId = TileId { ix: 146, iy: 6839 };
 const CAMERA: Pos = Pos { tile: BREST, local: [0.0, 0.0] };
 
+fn depart() -> Depart {
+    Depart { publication: "abcd".into(), densite: 0.75, zones: 1 }
+}
+
 fn server() -> (String, Arc<Shared>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("ws://{}", l.local_addr().unwrap());
-    let s = Arc::new(Shared::new(CAMERA));
+    let s = Arc::new(Shared::new(CAMERA, depart()));
     s.publish_tick(5);
     listen(l, s.clone());
     (url, s)
@@ -35,7 +39,7 @@ fn read(ws: &mut Ws) -> ServerMessage {
 fn bonjour(url: &str, s: &Shared) -> Ws {
     let (mut ws, _) = connect(url).unwrap();
     ws.send(Message::Binary(ClientMessage::Hello { fingerprint: FINGERPRINT }.encode().into())).unwrap();
-    assert_eq!(read(&mut ws), ServerMessage::Welcome { tick: 5, camera: CAMERA });
+    assert_eq!(read(&mut ws), ServerMessage::Welcome { tick: 5, camera: CAMERA, depart: depart() });
     while s.client_count() == 0 {
         std::thread::yield_now();
     }
@@ -54,7 +58,7 @@ fn ligne(n: usize) -> Instantane {
         let p = CAMERA.offset([k as f32 * 10.0, 0.0]);
         tiles.entry(p.tile).or_insert_with(Vec::new).push(immobile(k as u32, p.local));
     }
-    Instantane { tick: 8, tiles, densites: None }
+    Instantane { tick: 8, tiles, densites: None, ecarts: None }
 }
 
 /// Miroir du client : applique les messages comme lui, et estime les positions.
@@ -168,7 +172,7 @@ fn estime_fidele_sous_budget() {
     let mut ecarts_finaux = Vec::new();
     for etat in 0..300u64 {
         let tick = etat * 2;
-        let mut inst = Instantane { tick, tiles: BTreeMap::new(), densites: None };
+        let mut inst = Instantane { tick, tiles: BTreeMap::new(), densites: None, ecarts: None };
         for (k, p) in pos.iter_mut().enumerate() {
             let cap = depart[k].2 + (tick / 80) as f32 * 1.3;
             let v = [cap.cos() * 0.5, cap.sin() * 0.5];
@@ -244,7 +248,7 @@ fn densites_par_case_et_par_distance() {
     assert_eq!(d.niveaux[399], 8);
     assert_eq!(d.niveaux.iter().filter(|v| **v != 0).count(), 2);
     // 11 × 11 tiles pleines autour de Brest : les plus proches d'abord, dans le budget.
-    let mut inst = Instantane { tick: 40, tiles: BTreeMap::new(), densites: None };
+    let mut inst = Instantane { tick: 40, tiles: BTreeMap::new(), densites: None, ecarts: None };
     let pleine: Vec<ZombieInst> =
         (0..400).map(|k| immobile(k, [(k % 20) as f32 * 50.0 - 475.0, (k / 20) as f32 * 50.0 - 475.0])).collect();
     let mut densites = BTreeMap::new();
@@ -267,4 +271,30 @@ fn densites_par_case_et_par_distance() {
     // Sans densités dans l'instantané : pas de message.
     inst.densites = None;
     assert!(densites_vues(&inst, CAMERA).is_none());
+}
+
+/// Comptes : le client ne reçoit que les tiles qui ne sont plus à ce qu'il croit.
+#[test]
+fn comptes_des_tiles_eloignees() {
+    let (url, s) = server();
+    let mut ws = bonjour(&url, &s);
+    ws.send(Message::Binary(ClientMessage::vue(CAMERA, 500.0).encode().into())).unwrap();
+    let loin = TileId { ix: 900, iy: 6300 };
+    let mut ecarts = beta1_server::reseau::Ecarts::new();
+    ecarts.insert(loin, (40, 32));
+    // Tant que le serveur n'a pas lu la vue, il n'envoie ni zombies ni comptes : on republie.
+    let inst = Arc::new(Instantane { tick: 40, ecarts: Some(ecarts), ..Default::default() });
+    let comptes = loop {
+        s.broadcast_etat(ServerMessage::State { tick: 40 }.encode(), inst.clone());
+        assert_eq!(read(&mut ws), ServerMessage::State { tick: 40 });
+        let ServerMessage::Zombies { .. } = read_ou_rien(&mut ws) else { continue };
+        let ServerMessage::Comptes { tiles, .. } = read(&mut ws) else { panic!("comptes attendus") };
+        break tiles;
+    };
+    assert_eq!(comptes, [(loin, 40)]);
+    // Même écart au tour suivant : rien de plus.
+    s.broadcast_etat(ServerMessage::State { tick: 42 }.encode(), inst);
+    assert_eq!(read(&mut ws), ServerMessage::State { tick: 42 });
+    assert!(matches!(read(&mut ws), ServerMessage::Zombies { .. }));
+    assert_eq!(read_ou_rien(&mut ws), ServerMessage::State { tick: 0 }, "pas de comptes");
 }

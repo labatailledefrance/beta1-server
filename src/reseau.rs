@@ -12,8 +12,12 @@
 //! qui filtre un flux commun pour chaque abonné.
 //!
 //! Toutes les 2 s, l'instantané porte aussi la densité des zombies par case de
-//! 50 m ; chaque client reçoit celle des tiles à moins de 5 km de sa vue.
+//! 50 m ; chaque client reçoit celle des tiles à moins de 5 km de sa vue. Il
+//! porte enfin les tiles de toute la France dont la population n'est plus
+//! celle du départ ([`comptes`]) : chaque client n'en reçoit que les
+//! différences avec ce qu'il croit.
 
+pub mod comptes;
 pub mod suivi;
 
 use std::collections::BTreeMap;
@@ -31,15 +35,16 @@ use tungstenite::{Message, accept_with_config};
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    BUDGET_DENSITES, CASE_DENSITE, CASES_DENSITE, ClientMessage, DensiteTile, MAX_CLIENT_MESSAGE, ServerMessage,
-    handshake, niveau,
+    BUDGET_DENSITES, CASE_DENSITE, CASES_DENSITE, ClientMessage, DensiteTile, Depart, MAX_CLIENT_MESSAGE,
+    ServerMessage, handshake, niveau,
 };
 
+pub use comptes::{Ecarts, SuiviComptes};
 pub use suivi::Suivi;
 
 use crate::app::{Phase, Tick};
-use crate::tiles::TilesActives;
-use crate::zombies::Zombies;
+use crate::tiles::{Donnees, TilesActives};
+use crate::zombies::{Stocks, Zombies};
 
 /// Profondeur de la send queue d'un client, en messages.
 pub const QUEUE_DEPTH: usize = 16;
@@ -72,6 +77,8 @@ pub struct Instantane {
     pub tiles: BTreeMap<TileId, Vec<ZombieInst>>,
     /// Densité par case de 50 m, les ticks où elle est envoyée.
     pub densites: Option<BTreeMap<TileId, DensiteTile>>,
+    /// Tiles dont la population n'est plus celle du départ, aux mêmes ticks.
+    pub ecarts: Option<Ecarts>,
 }
 
 /// Densité des zombies d'une tile : niveau de chaque case de 50 m.
@@ -126,13 +133,14 @@ struct Envoi {
 pub struct Shared {
     tick: AtomicU64,
     camera: Mutex<Option<Pos>>,
+    depart: Mutex<Option<Depart>>,
     clients: Mutex<Vec<Sender<Envoi>>>,
 }
 
 impl Shared {
-    /// État partagé, avec la caméra de départ des clients.
-    pub fn new(camera: Pos) -> Shared {
-        Shared { camera: Mutex::new(Some(camera)), ..Default::default() }
+    /// État partagé, avec la caméra de départ des clients et la population de départ des tiles.
+    pub fn new(camera: Pos, depart: Depart) -> Shared {
+        Shared { camera: Mutex::new(Some(camera)), depart: Mutex::new(Some(depart)), ..Default::default() }
     }
     /// Publie le tick courant (lu au handshake).
     pub fn publish_tick(&self, t: u64) {
@@ -159,6 +167,13 @@ impl Shared {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .unwrap_or(Pos { tile: TileId { ix: 0, iy: 0 }, local: [0.0; 2] })
+    }
+    fn depart(&self) -> Depart {
+        self.depart.lock().unwrap_or_else(PoisonError::into_inner).clone().unwrap_or(Depart {
+            publication: "0".into(),
+            densite: 0.0,
+            zones: 0,
+        })
     }
     fn subscribe(&self) -> Receiver<Envoi> {
         let (s, r) = bounded(QUEUE_DEPTH);
@@ -190,7 +205,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
         Message::Binary(b) => b,
         _ => return Ok(()),
     };
-    let reply = handshake(&first, shared.tick.load(Ordering::Relaxed), shared.camera());
+    let reply = handshake(&first, shared.tick.load(Ordering::Relaxed), shared.camera(), &shared.depart());
     let accepted = matches!(reply, ServerMessage::Welcome { .. });
     ws.send(Message::Binary(reply.encode().into()))?;
     if !accepted {
@@ -201,6 +216,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     ws.get_mut().set_read_timeout(Some(ATTENTE_LECTURE))?;
     let mut vue: Option<(Pos, f32)> = None;
     let mut suivi = Suivi::default();
+    let mut comptes = SuiviComptes::default();
     loop {
         match ws.read() {
             Ok(Message::Binary(b)) => match ClientMessage::decode(&b) {
@@ -226,6 +242,9 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                         if let Some(d) = densites_vues(inst, centre) {
                             ws.send(Message::Binary(d.encode().into()))?;
                         }
+                        if let Some(c) = inst.ecarts.as_ref().and_then(|e| comptes.maj(inst.tick, e, centre)) {
+                            ws.send(Message::Binary(c.encode().into()))?;
+                        }
                     }
                 }
                 Err(TryRecvError::Empty) => break,
@@ -247,13 +266,48 @@ impl Plugin for ReseauPlugin {
 #[derive(Resource)]
 struct SharedRes(Arc<Shared>);
 
-fn broadcast_state(tick: Res<Tick>, shared: Res<SharedRes>, actives: Res<TilesActives>, zombies: Query<&Zombies>) {
+/// Tiles dont le niveau de population n'est plus celui du départ : compteurs
+/// modifiés des tiles inertes, et tiles actives (compteur + zombies).
+pub fn ecarts(donnees: &Donnees, stocks: &Stocks, actives: &TilesActives, zombies: &Query<&Zombies>) -> Ecarts {
+    let mut e = Ecarts::new();
+    let mut noter = |t: TileId, n: u32, depart: u32| {
+        let (v, d) = (niveau(n), niveau(depart));
+        if v != d {
+            e.insert(t, (v, d));
+        }
+    };
+    let index = donnees.0.as_ref().map(|p| &p.national);
+    if let Some(x) = index {
+        for k in stocks.ecarts() {
+            let Some(info) = x.get(k) else { continue };
+            if !actives.0.contains_key(&info.tile) {
+                noter(info.tile, stocks.n(k), stocks.au_depart(k));
+            }
+        }
+    }
+    for (&t, &ent) in &actives.0 {
+        let rang = index.and_then(|x| x.rank(t));
+        let present = zombies.get(ent).map_or(0, |z| z.liste.len() as u32 + z.sans_place);
+        let stock = rang.map_or(0, |k| stocks.n(k));
+        noter(t, present + stock, rang.map_or(0, |k| stocks.au_depart(k)));
+    }
+    e
+}
+
+fn broadcast_state(
+    tick: Res<Tick>,
+    shared: Res<SharedRes>,
+    donnees: Res<Donnees>,
+    stocks: Res<Stocks>,
+    actives: Res<TilesActives>,
+    zombies: Query<&Zombies>,
+) {
     shared.0.publish_tick(tick.0);
     // État à 10 Hz.
     if !tick.0.is_multiple_of(2) {
         return;
     }
-    let mut inst = Instantane { tick: tick.0, tiles: BTreeMap::new(), densites: None };
+    let mut inst = Instantane { tick: tick.0, tiles: BTreeMap::new(), densites: None, ecarts: None };
     for (t, &e) in &actives.0 {
         if let Ok(z) = zombies.get(e) {
             let liste = z.liste.iter().map(|z| ZombieInst { id: z.id, local: z.local, cap: z.cap, vitesse: z.vitesse });
@@ -262,6 +316,7 @@ fn broadcast_state(tick: Res<Tick>, shared: Res<SharedRes>, actives: Res<TilesAc
     }
     if tick.0.is_multiple_of(PERIODE_DENSITES) {
         inst.densites = Some(inst.tiles.iter().map(|(t, z)| (*t, densite(*t, z))).collect());
+        inst.ecarts = Some(ecarts(&donnees, &stocks, &actives, &zombies));
     }
     shared.0.broadcast_etat(ServerMessage::State { tick: tick.0 }.encode(), Arc::new(inst));
 }
