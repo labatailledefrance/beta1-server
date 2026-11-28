@@ -2,9 +2,15 @@
 //!
 //! ```text
 //! <publication>/COMPLET                          écrit en dernier par la chaîne
-//! <publication>/MANIFESTE                        publication, version, Dxxx <empreinte>, graphe <empreinte>
+//! <publication>/MANIFESTE                        publication, version, Dxxx <empreinte>, graphe <empreinte>, index <empreinte>
+//! <publication>/index.bin                        index national : drapeaux, bâti, habitants de chaque tile
 //! <publication>/departements/Dxxx/paquets/*.p07  paquets de 16 × 16 tiles, index en tête
 //! ```
+//!
+//! L'index national (`index.bin`, format de `beta1_common::index`) donne la
+//! population de départ des tiles inertes sans lire un seul paquet ; il doit
+//! avoir l'empreinte annoncée par le MANIFESTE et les mêmes tiles que les
+//! paquets.
 //!
 //! À l'ouverture, le serveur lit l'index de chaque paquet (une lecture par
 //! fichier, rien de décompressé) et en fait un index national : tile →
@@ -19,6 +25,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use beta1_common::geo::TileId;
+use beta1_common::index::NationalIndex;
 use beta1_common::tile::{self, PACK_SIDE, pack_index_len};
 
 /// Erreur d'ouverture ou de lecture d'une publication.
@@ -54,8 +61,15 @@ pub struct Publication {
     pub racine: PathBuf,
     /// Départements, dans l'ordre du MANIFESTE.
     pub departements: Vec<String>,
+    /// Index national des tiles (`index.bin`).
+    pub national: NationalIndex,
     paquets: Vec<PathBuf>,
     index: BTreeMap<TileId, Emplacement>,
+}
+
+/// Empreinte de l'index national annoncée par le MANIFESTE (ligne `index <empreinte>`).
+pub fn empreinte_index(texte: &str) -> Option<&str> {
+    texte.lines().find_map(|l| l.strip_prefix("index ")).map(str::trim).filter(|e| !e.is_empty())
 }
 
 /// Contenu utile d'un MANIFESTE : (publication, départements).
@@ -132,7 +146,8 @@ impl Publication {
                 }
             }
         }
-        Ok(Publication { id, racine: racine.to_path_buf(), departements, paquets, index })
+        let national = lire_national(racine, &texte, &index)?;
+        Ok(Publication { id, racine: racine.to_path_buf(), departements, national, paquets, index })
     }
 
     /// Nombre de tiles.
@@ -167,6 +182,32 @@ impl Publication {
     }
 }
 
+/// Lit `index.bin` : empreinte du MANIFESTE, mêmes tiles que les paquets.
+fn lire_national(
+    racine: &Path,
+    manifeste: &str,
+    paquets: &BTreeMap<TileId, Emplacement>,
+) -> Result<NationalIndex, Erreur> {
+    let chemin = racine.join("index.bin");
+    let attendue = empreinte_index(manifeste).ok_or_else(|| {
+        erreur(&racine.join("MANIFESTE"), "pas de ligne « index » (chaîne antérieure à l'index national)")
+    })?;
+    let b = std::fs::read(&chemin).map_err(|e| erreur(&chemin, e))?;
+    let obtenue = blake3::hash(&b).to_hex();
+    if !obtenue.starts_with(attendue) || attendue.len() < 16 {
+        return Err(erreur(&chemin, format!("empreinte {} au lieu de {attendue}", &obtenue[..16])));
+    }
+    let national = NationalIndex::decode(&b).map_err(|_| erreur(&chemin, "index illisible"))?;
+    // Deux listes triées : comparées d'un seul parcours.
+    if !national.tiles().iter().map(|t| t.tile).eq(paquets.keys().copied()) {
+        return Err(erreur(
+            &chemin,
+            format!("{} tiles, les paquets en ont {} : pas les mêmes", national.len(), paquets.len()),
+        ));
+    }
+    Ok(national)
+}
+
 /// Index d'un paquet, en une lecture (l'index le plus long possible tient en 5 ko).
 fn lire_index(chemin: &Path) -> Result<Vec<tile::PackEntry>, Erreur> {
     let mut f = File::open(chemin).map_err(|e| erreur(chemin, e))?;
@@ -196,5 +237,7 @@ mod tests {
         assert!(lire_manifeste("version 0.1.0\n").is_err());
         assert!(lire_manifeste("publication ../x\nversion 0.1.0\nD029 a\n").is_err());
         assert!(lire_manifeste("publication ab\nversion 0.1.0\ngraphe c\n").is_err());
+        assert_eq!(empreinte_index(t), None);
+        assert_eq!(empreinte_index("publication ab\nindex 7d086c472cb241fa\n"), Some("7d086c472cb241fa"));
     }
 }

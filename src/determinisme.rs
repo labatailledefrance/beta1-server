@@ -13,7 +13,7 @@ use beta1_common::rng::hash3;
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::tiles::{Donnees, TilesActives};
-use crate::zombies::Zombies;
+use crate::zombies::{Stocks, Zombies};
 
 /// Hash de l'état, mis à jour à la fin de chaque tick.
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,8 +37,16 @@ impl Plugin for DeterminismePlugin {
     }
 }
 
-fn hacher(tick: Res<Tick>, actives: Res<TilesActives>, zombies: Query<&Zombies>, mut hash: ResMut<StateHash>) {
+fn hacher(
+    tick: Res<Tick>,
+    actives: Res<TilesActives>,
+    stocks: Res<Stocks>,
+    zombies: Query<&Zombies>,
+    mut hash: ResMut<StateHash>,
+) {
     let mut h = hash3(hash.0, tick.0, actives.0.len() as u64);
+    // Tiles inertes : empreinte d'ensemble des compteurs, tenue à jour à chaque écriture.
+    h = hash3(h, stocks.total(), stocks.empreinte());
     for (t, &e) in &actives.0 {
         h = hash3(h, t.ix as u32 as u64, t.iy as u32 as u64);
         let Ok(z) = zombies.get(e) else { continue };

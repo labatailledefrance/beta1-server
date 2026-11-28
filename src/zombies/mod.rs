@@ -18,6 +18,7 @@
 //! et les champs de poursuite viendront avec les humains à percevoir.
 
 pub mod placement;
+pub mod stocks;
 
 use bevy::prelude::*;
 
@@ -28,7 +29,8 @@ use beta1_common::rng::{hash3, uniform};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdZombie, TypeZombie};
 use crate::tiles::terrain::{self, P_EAU, P_ZOMBIE, Terrain};
-use crate::tiles::{MiseEnService, TileActive, TilesActives};
+use crate::tiles::{Donnees, MiseEnService, TileActive, TilesActives};
+pub use stocks::{Stocks, population};
 
 /// Zombies au plus par case de 2 m.
 pub const PAR_CASE: u8 = 3;
@@ -82,28 +84,40 @@ pub struct Zombies {
 #[derive(Resource, Debug, Default)]
 pub struct ProchainZombie(pub u32);
 
-/// Plugin des zombies.
+/// Plugin des zombies ; demande les ressources [`Donnees`] et [`ScenarioEnCours`].
 pub struct ZombiesPlugin;
 
 impl Plugin for ZombiesPlugin {
+    fn finish(&self, app: &mut App) {
+        // Compteurs de départ de toutes les tiles de l'index national.
+        let debut = std::time::Instant::now();
+        let stocks = match &app.world().resource::<Donnees>().0 {
+            Some(p) => Stocks::depart(&p.national, app.world().resource::<ScenarioEnCours>().0.as_ref()),
+            None => Stocks::default(),
+        };
+        info!(
+            "zombies au départ : {} sur {} tiles, compteurs en {:.0} ms",
+            stocks.total(),
+            stocks.tous().len(),
+            debut.elapsed().as_secs_f64() * 1000.0
+        );
+        app.insert_resource(stocks);
+    }
+
     fn build(&self, app: &mut App) {
         app.init_resource::<ProchainZombie>()
+            .init_resource::<Stocks>()
             .add_systems(FixedUpdate, peupler.in_set(Phase::Tiles).after(MiseEnService))
             .add_systems(FixedUpdate, (decider, deplacer).chain().in_set(Phase::Mouvement));
     }
 }
 
-/// Zombies d'une tile au départ : habitants × densité, dans les zones peuplées.
-pub fn population(scenario: &crate::catalogue::Scenario, t: &Terrain) -> u32 {
-    if !scenario.zones_peuplees.contains(&t.id.zone()) {
-        return 0;
-    }
-    (t.habitants as f32 * scenario.densite_zombies).round() as u32
-}
-
-/// Place les zombies des tiles qui viennent d'entrer en service, dans l'ordre des tiles.
+/// Place les zombies des tiles qui viennent d'entrer en service, dans l'ordre
+/// des tiles : chacune puise dans son compteur.
 fn peupler(
     scenario: Res<ScenarioEnCours>,
+    donnees: Res<Donnees>,
+    mut stocks: ResMut<Stocks>,
     actives: Res<TilesActives>,
     tiles: Query<&TileActive, Without<Zombies>>,
     mut prochain: ResMut<ProchainZombie>,
@@ -111,10 +125,9 @@ fn peupler(
 ) {
     for (t, &e) in &actives.0 {
         let Ok(tile) = tiles.get(e) else { continue };
-        let (n, graine, genre) = match &scenario.0 {
-            Some(s) => (population(s, &tile.terrain), s.graine, s.type_zombie),
-            None => (0, 0, IdZombie(0)),
-        };
+        let (graine, genre) = scenario.0.as_ref().map_or((0, IdZombie(0)), |s| (s.graine, s.type_zombie));
+        // Hors de l'index (mer, hors des données) : pas de compteur, aucun zombie.
+        let n = donnees.0.as_ref().and_then(|p| p.national.rank(*t)).map_or(0, |k| stocks.prendre(k));
         let places = placement::poser(&tile.terrain, n, hash3(graine, t.ix as u32 as u64, t.iy as u32 as u64));
         if n > 0 {
             info!(

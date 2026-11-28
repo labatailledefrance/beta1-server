@@ -71,11 +71,12 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             let debut = Instant::now();
             let p = Publication::ouvrir(d, args.threads)?;
             eprintln!(
-                "tiles {} : {} départements, {} paquets, {} tiles, index en {:.1} s",
+                "tiles {} : {} départements, {} paquets, {} tiles, {} habitants, index en {:.1} s",
                 p.id,
                 p.departements.len(),
                 p.nb_paquets(),
                 p.len(),
+                p.national.tiles().iter().map(|t| u64::from(t.inhabitants)).sum::<u64>(),
                 debut.elapsed().as_secs_f32()
             );
             Some(Arc::new(p))
