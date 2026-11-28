@@ -3,3 +3,8 @@
 zombie-ordinaire = Zombie
 
 scenario-officiel = Partie officielle
+
+itineraire-camion = Camion
+itineraire-blinde = Blindé à roues
+itineraire-char = Char
+itineraire-pieton = À pied

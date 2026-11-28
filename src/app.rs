@@ -25,6 +25,7 @@ use beta1_common::protocol::TICKS_PER_SECOND;
 
 use crate::catalogue::{Catalogue, CataloguePlugin, Scenario};
 use crate::determinisme::DeterminismePlugin;
+use crate::routes::RoutesPlugin;
 use crate::tiles::{Publication, TilesPlugin};
 use crate::zombies::ZombiesPlugin;
 
@@ -134,10 +135,12 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
     );
     app.init_resource::<Tick>().add_systems(FixedFirst, avancer);
     let tiles_initiales = monde.scenario.as_ref().map(|s| s.tiles_actives.clone()).unwrap_or_default();
+    let graphe = monde.publication.as_ref().map(|p| p.racine.join("graphe.bin")).filter(|f| f.is_file());
     app.insert_resource(ScenarioEnCours(monde.scenario));
     app.add_plugins((
         CataloguePlugin(monde.catalogue),
         TilesPlugin { publication: monde.publication, scenario: tiles_initiales },
+        RoutesPlugin { graphe },
         ZombiesPlugin,
         DeterminismePlugin,
     ));

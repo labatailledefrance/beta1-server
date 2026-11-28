@@ -129,6 +129,27 @@ pub struct TypeZombie {
     pub delai_zombification: u32,
 }
 
+/// Indice d'une classe d'itinéraire dans le catalogue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct IdItineraire(pub u8);
+
+/// Classe d'itinéraire compilée, dans les unités du graphe routier.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClasseItineraire {
+    /// Identifiant.
+    pub id: String,
+    /// Masse (t, arrondie au-dessus).
+    pub masse_t: u16,
+    /// Largeur (dm).
+    pub largeur_dm: u16,
+    /// Hauteur (dm).
+    pub hauteur_dm: u16,
+    /// Chenillé.
+    pub chenille: bool,
+    /// Vitesse maximale par nature de route 0 à 6 (km/h) ; 0 : interdite.
+    pub vmax: [u16; 7],
+}
+
 /// Scénario compilé.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scenario {
@@ -167,6 +188,8 @@ pub struct Catalogue {
     pub zombies: Vec<TypeZombie>,
     /// Scénarios, triés par identifiant.
     pub scenarios: Vec<Scenario>,
+    /// Classes d'itinéraire, triées par identifiant ; l'indice est un [`IdItineraire`].
+    pub itineraires: Vec<ClasseItineraire>,
     /// Textes, dans l'ordre des mods.
     pub textes: Vec<Textes>,
     hash: [u8; 32],
@@ -181,6 +204,11 @@ impl Catalogue {
     /// Type de zombie.
     pub fn zombie(&self, id: IdZombie) -> &TypeZombie {
         &self.zombies[id.0 as usize]
+    }
+
+    /// Classe d'itinéraire par identifiant.
+    pub fn id_itineraire(&self, id: &str) -> Option<IdItineraire> {
+        self.itineraires.binary_search_by(|c| c.id.as_str().cmp(id)).ok().map(|i| IdItineraire(i as u8))
     }
 
     /// Scénario par identifiant.
@@ -240,6 +268,17 @@ impl Catalogue {
             w.varint(s.tiles_actives.len() as u64);
             for t in &s.tiles_actives {
                 w.tile(*t);
+            }
+        }
+        w.varint(self.itineraires.len() as u64);
+        for c in &self.itineraires {
+            w.string(&c.id);
+            w.u16(c.masse_t);
+            w.u16(c.largeur_dm);
+            w.u16(c.hauteur_dm);
+            w.u8(c.chenille as u8);
+            for v in c.vmax {
+                w.u16(v);
             }
         }
         w.varint(self.textes.len() as u64);
@@ -339,6 +378,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     }
     let mut zombies = Vec::new();
     let mut scenarios = Vec::new();
+    let mut itineraires = Vec::new();
     for ((_, id), lu) in &objets {
         match &lu.objet {
             Objet::Zombie(z) => match compiler_zombie(id, z) {
@@ -350,7 +390,11 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 }
             },
             Objet::Scenario(_) => {}
+            Objet::Itineraire(i) => itineraires.push(compiler_itineraire(id, i)),
         }
+    }
+    if itineraires.len() > u8::MAX as usize {
+        erreurs.ajouter(racine, "plus de 255 classes d'itinéraire");
     }
     // Les scénarios renvoient aux zombies : après eux.
     for ((_, id), lu) in &objets {
@@ -374,6 +418,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         mods: ordre.iter().map(|m| (m.manifeste.id.clone(), m.manifeste.version.clone())).collect(),
         zombies,
         scenarios,
+        itineraires,
         textes,
         hash: [0; 32],
     };
@@ -465,6 +510,19 @@ fn compiler_zombie(id: &str, z: &objets::Zombie) -> Result<TypeZombie, Vec<Strin
         e.push("vitesse_course inférieure à vitesse_errance".to_owned());
     }
     if e.is_empty() { Ok(t) } else { Err(e) }
+}
+
+fn compiler_itineraire(id: &str, i: &objets::Itineraire) -> ClasseItineraire {
+    let v = &i.vitesses;
+    let kmh = |x: f64| x.round() as u16;
+    ClasseItineraire {
+        id: id.to_owned(),
+        masse_t: i.gabarit.masse.ceil() as u16,
+        largeur_dm: (i.gabarit.largeur * 10.0).round() as u16,
+        hauteur_dm: (i.gabarit.hauteur * 10.0).round() as u16,
+        chenille: i.chenille,
+        vmax: [v.autoroute, v.deux_chaussees, v.une_chaussee, v.bretelle, v.rond_point, v.empierree, v.chemin].map(kmh),
+    }
 }
 
 fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie) -> Scenario {

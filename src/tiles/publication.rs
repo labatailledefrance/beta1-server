@@ -50,6 +50,8 @@ struct Emplacement {
 pub struct Publication {
     /// Identifiant (première ligne du MANIFESTE, nom du dossier).
     pub id: String,
+    /// Dossier de la publication.
+    pub racine: PathBuf,
     /// Départements, dans l'ordre du MANIFESTE.
     pub departements: Vec<String>,
     paquets: Vec<PathBuf>,
@@ -130,7 +132,7 @@ impl Publication {
                 }
             }
         }
-        Ok(Publication { id, departements, paquets, index })
+        Ok(Publication { id, racine: racine.to_path_buf(), departements, paquets, index })
     }
 
     /// Nombre de tiles.

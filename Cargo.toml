@@ -24,6 +24,8 @@ toml = "=1.2.1"
 schemars = "=1.2.3"
 serde_json = "=1.0.154"
 blake3 = "=1.8.7"
+# Recherche de chemin (A-07, P-09) : CCH en Rust pur, portage de RoutingKit.
+cch = "=0.3.0"
 # Textes des mods (E-05) : syntaxe Fluent vérifiée au chargement.
 fluent-syntax = "=0.12.0"
 

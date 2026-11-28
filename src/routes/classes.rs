@@ -1,0 +1,170 @@
+//! Métrique d'une classe d'itinéraire (A-07, B-03), reprise de P-09 et P-26.
+//!
+//! Chaque arête du graphe donne deux arcs : `2e` dans le sens de
+//! numérisation (`u` → `v`), `2e + 1` dans l'autre. Le poids d'un arc est son
+//! temps de parcours en millisecondes, entier ; [`INFINI`] s'il est interdit.
+//!
+//! Sens uniques : seulement sur les chaussées physiquement séparées
+//! (autoroutes, routes à 2 chaussées, bretelles) ; dans un monde de zombies,
+//! le code de la route ne retient plus personne en ville (décision A-07).
+
+use beta1_common::graph::{RoadAttr, RoadGraph, Structure};
+
+use crate::catalogue::ClasseItineraire;
+
+/// Poids d'un arc interdit.
+pub const INFINI: u32 = cch::INF_WEIGHT;
+
+/// Accès « physiquement impossible » pour un véhicule léger (BD TOPO).
+const ACCES_IMPOSSIBLE: u8 = 3;
+/// Sens de numérisation : « sens direct », « sens inverse ».
+const SENS_DIRECT: u8 = 1;
+const SENS_INVERSE: u8 = 2;
+
+/// Chaussées séparées : autoroute, route à 2 chaussées, bretelle. Largeur donnée
+/// par chaussée, accotements et bande d'arrêt en plus ; seuls sens uniques respectés.
+fn separee(nature: u8) -> bool {
+    matches!(nature, 0 | 1 | 3)
+}
+
+/// Vitesse par défaut quand la BD TOPO n'en donne pas (km/h).
+fn vitesse_defaut(a: &RoadAttr) -> u16 {
+    match a.nature {
+        0 => 110,
+        1 => 90,
+        2 if a.urban => 40,
+        2 => 60,
+        3 => 50,
+        4 => 30,
+        5 => 25,
+        _ => 15,
+    }
+}
+
+/// Pourquoi une arête est interdite à une classe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refus {
+    /// Autorisée.
+    Aucun,
+    /// Nature interdite (sentier, escalier, bac…) ou vitesse nulle pour la classe.
+    Nature,
+    /// Physiquement impossible pour un véhicule à roues.
+    Acces,
+    /// Chaussée ou ouvrage trop étroit.
+    Largeur,
+    /// Hauteur limitée.
+    Hauteur,
+    /// Poids limité.
+    Poids,
+    /// Pont trop faible.
+    Pont,
+}
+
+/// Refus éventuel de l'arête d'attributs `a`, portant l'ouvrage `o`.
+pub fn refus(c: &ClasseItineraire, a: &RoadAttr, o: Option<&Structure>) -> Refus {
+    if a.nature > 6 || c.vmax[a.nature as usize] == 0 {
+        return Refus::Nature;
+    }
+    if a.access == ACCES_IMPOSSIBLE && !(c.chenille && a.nature >= 5) {
+        return Refus::Acces;
+    }
+    // Chaussée plus étroite que le véhicule : refusée aux roues ; un chenillé déborde.
+    if !c.chenille && !separee(a.nature) && a.width_dm > 0 && a.width_dm < c.largeur_dm {
+        return Refus::Largeur;
+    }
+    if a.width_limit_dm > 0 && a.width_limit_dm < c.largeur_dm {
+        return Refus::Largeur;
+    }
+    if a.height_dm > 0 && a.height_dm < c.hauteur_dm {
+        return Refus::Hauteur;
+    }
+    if a.weight_dt > 0 && a.weight_dt < c.masse_t * 10 {
+        return Refus::Poids;
+    }
+    if let Some(o) = o {
+        if o.load_t < c.masse_t {
+            return Refus::Pont;
+        }
+        if !separee(a.nature) && o.width_dm > 0 && o.width_dm < c.largeur_dm {
+            return Refus::Largeur;
+        }
+    }
+    Refus::Aucun
+}
+
+/// Vitesse de la classe sur l'arête (km/h).
+pub fn vitesse(c: &ClasseItineraire, a: &RoadAttr) -> u16 {
+    let v = if a.speed > 0 { u16::from(a.speed) } else { vitesse_defaut(a) };
+    v.min(c.vmax[a.nature.min(6) as usize])
+}
+
+/// Temps de parcours en ms, arrondi au-dessus, au moins 1 : ⌈3,6 × longueur_mm / v⌉.
+pub fn temps_ms(longueur_mm: u32, v_kmh: u16) -> u32 {
+    let n = 36 * u64::from(longueur_mm);
+    let d = 10 * u64::from(v_kmh.max(1));
+    n.div_ceil(d).clamp(1, u64::from(INFINI - 1)) as u32
+}
+
+/// Poids des arcs de la classe : arc `2e` = `u` → `v`, arc `2e + 1` = `v` → `u`.
+pub fn metrique(g: &RoadGraph, c: &ClasseItineraire) -> Vec<u32> {
+    let mut w = vec![INFINI; 2 * g.edge_count()];
+    for e in 0..g.edge_count() {
+        let a = &g.attrs[e];
+        let o = g.structure_of[e].map(|k| &g.structures[k as usize]);
+        if refus(c, a, o) != Refus::Aucun {
+            continue;
+        }
+        let t = temps_ms(g.length_mm[e], vitesse(c, a));
+        let (aller, retour) = match (separee(a.nature), a.direction) {
+            (true, SENS_DIRECT) => (true, false),
+            (true, SENS_INVERSE) => (false, true),
+            _ => (true, true),
+        };
+        if aller {
+            w[2 * e] = t;
+        }
+        if retour {
+            w[2 * e + 1] = t;
+        }
+    }
+    w
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn camion() -> ClasseItineraire {
+        ClasseItineraire {
+            id: "camion".into(),
+            masse_t: 32,
+            largeur_dm: 26,
+            hauteur_dm: 36,
+            chenille: false,
+            vmax: [90, 90, 80, 60, 40, 30, 20],
+        }
+    }
+
+    fn route(nature: u8) -> RoadAttr {
+        RoadAttr { nature, importance: 3, ..Default::default() }
+    }
+
+    #[test]
+    fn refus_et_vitesses() {
+        let c = camion();
+        assert_eq!(refus(&c, &route(2), None), Refus::Aucun);
+        assert_eq!(refus(&c, &route(7), None), Refus::Nature, "sentier");
+        assert_eq!(refus(&c, &RoadAttr { access: 3, ..route(6) }, None), Refus::Acces);
+        assert_eq!(refus(&c, &RoadAttr { width_dm: 20, ..route(2) }, None), Refus::Largeur);
+        assert_eq!(refus(&c, &RoadAttr { width_dm: 20, ..route(1) }, None), Refus::Aucun, "chaussée séparée");
+        assert_eq!(refus(&c, &RoadAttr { height_dm: 35, ..route(2) }, None), Refus::Hauteur);
+        assert_eq!(refus(&c, &RoadAttr { weight_dt: 190, ..route(2) }, None), Refus::Poids);
+        let pont = Structure { bridge: Some(1), load_t: 26, width_dm: 0 };
+        assert_eq!(refus(&c, &route(2), Some(&pont)), Refus::Pont);
+        // Vitesse : celle de la BD TOPO, bornée par la classe.
+        assert_eq!(vitesse(&c, &RoadAttr { speed: 130, ..route(0) }), 90);
+        assert_eq!(vitesse(&c, &RoadAttr { urban: true, ..route(2) }), 40);
+        assert_eq!(temps_ms(1000, 36), 100);
+        assert_eq!(temps_ms(1, 130), 1);
+    }
+}

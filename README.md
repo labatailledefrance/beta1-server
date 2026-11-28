@@ -54,7 +54,7 @@ mods/<id>/locales/fr/*.ftl        textes (Fluent), clé « <genre>-<identifiant>
 - **Pas de rechargement à chaud** : un catalogue changé, c'est un redémarrage, donc un monde remis à zéro.
 - **Éditeur** : les fichiers commencent par `#:schema …/schema/objet.schema.json` (Taplo, Even Better TOML) pour l'autocomplétion et les bornes. Après un changement des types, `--schema schema` ; un test vérifie que `schema/` est à jour.
 
-Genres d'objets : `zombie` (déplacement, perception, alerte, contagion ; valeurs de départ de P-26), `scenario` (état initial : graine, zombies par habitant, type de zombie placé, zones peuplées, tiles actives au démarrage). Une référence vers un autre objet (`type_zombie`) est vérifiée au chargement.
+Genres d'objets : `itineraire` (classe d'itinéraire de la recherche de chemin), `zombie` (déplacement, perception, alerte, contagion ; valeurs de départ de P-26), `scenario` (état initial : graine, zombies par habitant, type de zombie placé, zones peuplées, tiles actives au démarrage). Une référence vers un autre objet (`type_zombie`) est vérifiée au chargement.
 
 ### Tiles
 
@@ -62,6 +62,14 @@ Genres d'objets : `zombie` (déplacement, perception, alerte, contagion ; valeur
 - **Terrain** : grille de passage de 500 × 500 cases de 2 m (piéton, zombie, bâti, eau ; règles de P-26), occupation du sol, part de bâti. L'empreinte BLAKE3 de la tile est vérifiée. Une tile hors des données est de la mer. L'estran reste à terre tant que les marées ne sont pas simulées (A-11).
 - **Activation** : message `ActiverTile` ; lecture et décodage en tâche de fond (`IoTaskPool`), mise en service au tick `demande + DELAI_ACTIVATION` (10 ticks), que le tick attend au besoin. Une tile illisible arrête le serveur plutôt que de simuler un autre monde que celui des données. Les tiles actives sont des entités `TileActive`, rangées par `TileId` dans `TilesActives`.
 - Le hash d'état part du hash du catalogue et de l'identifiant de la publication, et couvre les tiles actives.
+
+### Routes
+
+- Le graphe routier de la publication (`graphe.bin`, livré par la chaîne avec l'ordre CCH) se charge **dans un thread à part** au démarrage ; le réseau entre en service au tick 1 200 (60 s), que le tick attend si le chargement n'est pas fini (A-12). Sans publication, pas de réseau.
+- Une métrique par **classe d'itinéraire** (genre `itineraire` du catalogue : masse, gabarit, chenillé, vitesse maximale par nature de route ; camion, blindé, char, piéton). Refus par nature, accès, largeur, hauteur, poids et charge des ponts (B-03) ; sens uniques respectés sur les seules chaussées séparées (A-07).
+- Chemin : nœuds par la CCH (crate `cch`, portage de RoutingKit), puis arcs (poids minimal entre deux nœuds consécutifs). Égal à Dijkstra sur 767 chemins de Brest.
+- France entière, sur srv : 14,9 M de nœuds, 18 M d'arêtes, 54 M d'arcs CCH ; en service en 60 s ; **9,2 Go au pic** (chart `game` 0.3.0 : 16 Gio au plus).
+- À venir : accroche d'une position au réseau, itinéraires en tâche de fond à tick fixé, coupures par personnalisation partielle (P-09) ; structure CCH livrée par la chaîne (`cch` sait l'écrire et la relire par `mmap`).
 
 ### Zombies
 

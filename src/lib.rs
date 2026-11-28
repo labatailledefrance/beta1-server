@@ -6,6 +6,7 @@
 //! - [`app`] : l'`App` sans rendu à 20 Hz et les phases d'un tick ;
 //! - [`catalogue`] : mods, objets TOML, textes Fluent, validation, compilation (E-02, F-03) ;
 //! - [`tiles`] : publication de tiles, terrain, activation à tick fixé ;
+//! - [`routes`] : réseau routier national, CCH, une métrique par classe d'itinéraire ;
 //! - [`zombies`] : peuplement des tiles actives, errance ;
 //! - [`determinisme`] : hash d'état ;
 //! - [`reseau`] : WebSocket, handshake, send queue bornée par client.
@@ -14,5 +15,6 @@ pub mod app;
 pub mod catalogue;
 pub mod determinisme;
 pub mod reseau;
+pub mod routes;
 pub mod tiles;
 pub mod zombies;
