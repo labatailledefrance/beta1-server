@@ -175,12 +175,7 @@ fn estime_fidele_sous_budget() {
             if etat > 0 {
                 *p = p.offset([v[0] * 0.1, v[1] * 0.1]);
             }
-            inst.tiles.entry(p.tile).or_default().push(ZombieInst {
-                id: k as u32,
-                local: p.local,
-                cap,
-                vitesse: v,
-            });
+            inst.tiles.entry(p.tile).or_default().push(ZombieInst { id: k as u32, local: p.local, cap, vitesse: v });
         }
         let m = suivi.maj(&inst, CAMERA, 1000.0);
         tailles.push(m.encode().len());
