@@ -15,7 +15,7 @@ use beta1_server::app;
 use beta1_server::determinisme::StateHash;
 use beta1_server::tiles::terrain::{P_BATI, P_EAU, P_PIETON, P_ZOMBIE};
 use beta1_server::tiles::{DELAI_ACTIVATION, Publication, Terrain, TileActive, TilesActives};
-use commun::{dossier, monde, ouvrir, publication, tile_essai};
+use commun::{dossier, ecrire_index, index_des_paquets, monde, ouvrir, publication, tile_essai};
 
 const A: TileId = TileId { ix: 145, iy: 6838 };
 const B: TileId = TileId { ix: 146, iy: 6838 };
@@ -39,6 +39,19 @@ fn publication_incomplete_refusee() {
     std::fs::remove_file(d.join("COMPLET")).unwrap();
     let e = Publication::ouvrir(&d, 1).unwrap_err();
     assert!(e.to_string().contains("COMPLET"), "{e}");
+}
+
+/// Outre-mer : les paquets rangent les tiles par ix dans leur zone ; le serveur
+/// les retrouve à leur place, zone comprise.
+#[test]
+fn tiles_d_outre_mer_dans_leur_zone() {
+    let guadeloupe = TileId::from_zone(1, 650, 1790).unwrap();
+    let p = ouvrir(&[&[A], &[guadeloupe]]);
+    assert!(p.contient(guadeloupe));
+    assert!(!p.contient(TileId { ix: 650, iy: 1790 }), "pas en métropole");
+    assert_eq!(p.national.rank(guadeloupe), Some(1));
+    let t = beta1_server::tiles::charger(Some(&p), guadeloupe).unwrap();
+    assert!(t.dans_les_donnees);
 }
 
 #[test]
@@ -141,10 +154,11 @@ fn tiles_de_brest() {
     let d = dossier();
     std::fs::create_dir_all(d.join("departements")).unwrap();
     std::os::unix::fs::symlink(sortie.canonicalize().unwrap(), d.join("departements/D029")).unwrap();
-    std::fs::write(d.join("MANIFESTE"), "publication b0e57\nversion 0.1.0\nD029 00\n").unwrap();
+    ecrire_index(&d, index_des_paquets(&sortie.join("paquets")));
     std::fs::write(d.join("COMPLET"), "").unwrap();
     let p = Publication::ouvrir(&d, 4).unwrap();
     assert_eq!(p.len(), 25);
+    assert_eq!(p.national.tiles().iter().map(|t| u64::from(t.inhabitants)).sum::<u64>(), 83_422);
     let centre = TileId { ix: 146, iy: 6839 };
     let t = beta1_server::tiles::charger(Some(&p), centre).unwrap();
     let (bati, pieton, eau) = (t.compter(P_BATI), t.compter(P_PIETON), t.compter(P_EAU));

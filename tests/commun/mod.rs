@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
 use beta1_common::geo::TileId;
+use beta1_common::index::{NationalIndex, TileInfo};
 use beta1_common::tile::codes::{OCC_SEA, OCC_WATER};
 use beta1_common::tile::sections::{BITMAP_LEN, CELLS, GRID};
 use beta1_common::tile::{self, Header, Section, SectionId};
@@ -67,17 +68,48 @@ pub fn tile_essai(t: TileId) -> Vec<u8> {
     tile::encode(&h, &[section(SectionId::Passable, &bits), section(SectionId::Occupation, &occupation)])
 }
 
-/// Publication d'un département `D029`, un paquet par groupe de tiles.
+/// Publication d'un département `D029`, un paquet par groupe de tiles (d'une même zone), avec son index national.
 pub fn publication(racine: &Path, paquets: &[&[TileId]]) {
-    std::fs::write(racine.join("MANIFESTE"), "publication abcd\nversion 0.1.0\nD029 00\ngraphe 00\n").unwrap();
     let d = racine.join("departements/D029/paquets");
     std::fs::create_dir_all(&d).unwrap();
+    let mut infos = Vec::new();
     for (k, ts) in paquets.iter().enumerate() {
         let tiles: Vec<(TileId, Vec<u8>)> = ts.iter().map(|t| (*t, tile_essai(*t))).collect();
-        let v: Vec<(i32, i32, &[u8])> = tiles.iter().map(|(t, b)| (t.ix, t.iy, b.as_slice())).collect();
+        for (_, b) in &tiles {
+            infos.push(TileInfo::from_header(&tile::decode_header(b).unwrap()).unwrap());
+        }
+        // Comme la chaîne : ix dans la zone (la zone est dans l'en-tête de chaque tile).
+        let v: Vec<(i32, i32, &[u8])> = tiles.iter().map(|(t, b)| (t.zone_ix(), t.iy, b.as_slice())).collect();
         std::fs::write(d.join(format!("bloc_{k}.p07")), tile::encode_pack(&v)).unwrap();
     }
+    // Une tile en double est refusée par les paquets, avant l'index : index vide.
+    ecrire_index(racine, NationalIndex::new(infos).unwrap_or_default());
     std::fs::write(racine.join("COMPLET"), "").unwrap();
+}
+
+/// Écrit `index.bin` et le MANIFESTE qui annonce son empreinte.
+pub fn ecrire_index(racine: &Path, index: NationalIndex) {
+    let b = index.encode(|b| compress_to_vec(b, CompressionLevel::Fastest));
+    std::fs::write(racine.join("index.bin"), &b).unwrap();
+    let empreinte = &blake3::hash(&b).to_hex()[..16];
+    std::fs::write(
+        racine.join("MANIFESTE"),
+        format!("publication abcd\nversion 0.1.0\nD029 00\ngraphe 00\nindex {empreinte}\n"),
+    )
+    .unwrap();
+}
+
+/// Index national des paquets d'un dossier (en-têtes des tiles).
+pub fn index_des_paquets(paquets: &Path) -> NationalIndex {
+    let mut infos = Vec::new();
+    for f in std::fs::read_dir(paquets).unwrap() {
+        let b = std::fs::read(f.unwrap().path()).unwrap();
+        for e in tile::decode_pack_index(&b).unwrap() {
+            let h = tile::decode_header(&b[e.offset as usize..]).unwrap();
+            infos.push(TileInfo::from_header(&h).unwrap());
+        }
+    }
+    NationalIndex::new(infos).unwrap()
 }
 
 /// Ouvre une publication fabriquée.

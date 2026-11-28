@@ -12,7 +12,7 @@ use beta1_server::app::{self, Monde};
 use beta1_server::determinisme::StateHash;
 use beta1_server::tiles::terrain::{self, P_PIETON, P_ZOMBIE};
 use beta1_server::tiles::{DELAI_ACTIVATION, Publication, TileActive, TilesActives};
-use beta1_server::zombies::{PAR_CASE, Zombies};
+use beta1_server::zombies::{PAR_CASE, Stocks, Zombies, population};
 use commun::{dossier, monde, ouvrir};
 
 const A: TileId = TileId { ix: 145, iy: 6838 };
@@ -147,15 +147,22 @@ fn zombies_de_brest() {
     let d = dossier();
     std::fs::create_dir_all(d.join("departements")).unwrap();
     std::os::unix::fs::symlink(sortie.canonicalize().unwrap(), d.join("departements/D029")).unwrap();
-    std::fs::write(d.join("MANIFESTE"), "publication b0e57\nversion 0.1.0\nD029 00\n").unwrap();
+    commun::ecrire_index(&d, commun::index_des_paquets(&sortie.join("paquets")));
     std::fs::write(d.join("COMPLET"), "").unwrap();
     let p = Arc::new(Publication::ouvrir(&d, 4).unwrap());
     let c = commun::base();
+    let s = c.scenario("officiel").unwrap().clone();
+    let depart: u64 = p.national.tiles().iter().map(|t| population(&s, t.tile.zone(), t.inhabitants) as u64).sum();
     let m = Monde::new(c, Some(p), "officiel").unwrap();
     let mut a = app::app(m, 8, false);
     app::avancer_de(&mut a, DELAI_ACTIVATION + 1);
     let n = total(&mut a);
     let sans: u32 = etat(&mut a).iter().map(|(_, z)| z.sans_place).sum();
+    // Tiles actives ou inertes : personne ne se perd. Les 9 tiles inertes gardent leur compteur.
+    let inertes = a.world().resource::<Stocks>().total();
+    assert_eq!(n as u64 + sans as u64 + inertes, depart);
+    assert!(inertes > 0);
+    eprintln!("Brest : {depart} zombies au départ, dont {inertes} sur les tiles inertes");
     let debut = std::time::Instant::now();
     app::avancer_de(&mut a, 200);
     let ms = debut.elapsed().as_secs_f64() * 1000.0 / 200.0;
