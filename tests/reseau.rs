@@ -173,7 +173,8 @@ fn densites_par_case_et_par_distance() {
     assert_eq!(tiles[0].tile, BREST);
     let d: Vec<f32> = tiles.iter().map(|t| CAMERA.distance(Pos { tile: t.tile, local: [0.0, 0.0] })).collect();
     assert!(d.windows(2).all(|w| w[0] <= w[1]));
-    assert!(tiles.len() >= 9, "{} tiles", tiles.len());
+    // Tiles pleines : 409 octets chacune (encodage plein), 29 dans 12 ko.
+    assert!(tiles.len() >= 25, "{} tiles", tiles.len());
     // Sans densités dans l'instantané : pas de message.
     inst.densites = None;
     assert!(densites_vues(&inst, CAMERA).is_none());
