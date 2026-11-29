@@ -14,9 +14,10 @@
 //! Le résultat ne dépend donc pas du nombre de threads. Le hasard est un
 //! hachage de (graine, identifiant, tick).
 //!
-//! Pour l'instant, les zombies errent : la perception, le relais de l'alerte
-//! et les champs de poursuite viendront avec les humains à percevoir.
+//! Les zombies errent jusqu'à percevoir un humain ; ils le chassent alors, et
+//! l'alerte se relaie de proche en proche ([`chasse`]).
 
+pub mod chasse;
 pub mod placement;
 pub mod stocks;
 
@@ -42,6 +43,8 @@ pub const DT: f32 = 1.0 / TICKS_PER_SECOND as f32;
 pub enum Etat {
     /// Il erre, au hasard, à petite vitesse.
     Errance,
+    /// Il court vers son but : une proie vue, ou l'alerte d'un voisin.
+    Chasse,
 }
 
 /// Un zombie.
@@ -59,6 +62,20 @@ pub struct Zombie {
     pub etat: Etat,
     /// Vitesse lissée (m/s) : celle que voit un observateur, envoyée aux clients pour l'estime.
     pub vitesse: [f32; 2],
+    /// But de la chasse.
+    pub but: Pos,
+    /// Tick de la dernière alerte (proie vue ou alerte relayée).
+    pub alerte: u64,
+    /// Tick où la chasse s'arrête sans nouvelle alerte.
+    pub fin: u64,
+}
+
+impl Zombie {
+    /// Zombie en errance.
+    pub fn new(id: u32, genre: IdZombie, local: [f32; 2], cap: f32) -> Zombie {
+        let but = Pos { tile: beta1_common::geo::TileId { ix: 0, iy: 0 }, local: [0.0; 2] };
+        Zombie { id, genre, local, cap, etat: Etat::Errance, vitesse: [0.0; 2], but, alerte: 0, fin: 0 }
+    }
 }
 
 /// Décision d'un zombie pour ce tick.
@@ -107,8 +124,13 @@ impl Plugin for ZombiesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ProchainZombie>()
             .init_resource::<Stocks>()
+            .add_message::<chasse::Morsure>()
+            .add_message::<chasse::Zombification>()
             .add_systems(FixedUpdate, peupler.in_set(Phase::Tiles).after(MiseEnService))
-            .add_systems(FixedUpdate, (decider, deplacer).chain().in_set(Phase::Mouvement));
+            .add_systems(FixedUpdate, (chasse::percevoir, chasse::relayer).chain().in_set(Phase::Perception))
+            .add_systems(FixedUpdate, (decider, deplacer).chain().in_set(Phase::Mouvement))
+            .add_systems(FixedUpdate, chasse::contacts.in_set(Phase::Combat).in_set(chasse::Contacts))
+            .add_systems(FixedUpdate, chasse::relever.in_set(Phase::Nettoyage).after(crate::unites::Pertes));
     }
 }
 
@@ -128,7 +150,19 @@ fn peupler(
         let (graine, genre) = scenario.0.as_ref().map_or((0, IdZombie(0)), |s| (s.graine, s.type_zombie));
         // Hors de l'index (mer, hors des données) : pas de compteur, aucun zombie.
         let n = donnees.0.as_ref().and_then(|p| p.national.rank(*t)).map_or(0, |k| stocks.prendre(k));
-        let places = placement::poser(&tile.terrain, n, hash3(graine, t.ix as u32 as u64, t.iy as u32 as u64));
+        // Disques dégagés autour des groupes de départ, dans le repère de la tile.
+        let centre = Pos { tile: *t, local: [0.0; 2] };
+        let degages: Vec<([f32; 2], f32)> = scenario
+            .0
+            .as_ref()
+            .map(|s| s.groupes.as_slice())
+            .unwrap_or_default()
+            .iter()
+            .map(|g| (centre.vector_to(g.position), g.rayon_degage))
+            .filter(|(v, r)| v[0].abs() < 500.0 + r && v[1].abs() < 500.0 + r)
+            .collect();
+        let graine_tile = hash3(graine, t.ix as u32 as u64, t.iy as u32 as u64);
+        let places = placement::poser(&tile.terrain, n, graine_tile, &degages);
         if n > 0 {
             info!(
                 "tile ({}, {}) : {} zombies placés, {} sans place",
@@ -144,7 +178,7 @@ fn peupler(
             .map(|(local, cap)| {
                 let id = prochain.0;
                 prochain.0 = prochain.0.wrapping_add(1);
-                Zombie { id, genre, local, cap, etat: Etat::Errance, vitesse: [0.0; 2] }
+                Zombie::new(id, genre, local, cap)
             })
             .collect();
         commands.entity(e).insert(Zombies {
@@ -172,6 +206,17 @@ fn decision_errance(z: &Zombie, tz: &TypeZombie, terrain: &Terrain, tick: u64, g
     Decision { cap, pas: [c * v * DT, s * v * DT] }
 }
 
+/// Course dans la direction `dir` (unitaire, ou nulle : il attend).
+fn decision_de_course(z: &Zombie, tz: &TypeZombie, terrain: &Terrain, dir: [f32; 2]) -> Decision {
+    let mut v = tz.vitesse_course;
+    if terrain::case(z.local).is_some_and(|k| terrain.passage[k] & P_EAU != 0) {
+        v *= tz.facteur_eau;
+    }
+    v *= 1.0 - tz.ecart_vitesse + 2.0 * tz.ecart_vitesse * (z.id % 64) as f32 / 64.0;
+    let cap = if dir == [0.0; 2] { z.cap } else { dir[1].atan2(dir[0]) };
+    Decision { cap, pas: [dir[0] * v * DT, dir[1] * v * DT] }
+}
+
 /// Phase 1 : décisions, en parallèle par tile (lecture de sa seule tile).
 fn decider(
     tick: Res<Tick>,
@@ -185,10 +230,16 @@ fn decider(
     tiles.par_iter_mut().batching_strategy(lots).for_each(|(tile, mut z)| {
         let z = &mut *z;
         z.decisions.clear();
-        for zombie in &z.liste {
+        for zombie in z.liste.iter_mut() {
             // Le genre vient du scénario, validé au chargement : toujours dans le catalogue.
             let tz = &catalogue.zombies()[zombie.genre.0 as usize];
-            z.decisions.push(decision_errance(zombie, tz, &tile.terrain, tick.0, graine));
+            let chasse =
+                if zombie.etat == Etat::Chasse { chasse::pas_de_chasse(zombie, tz, tile.id, tick.0) } else { None };
+            let d = match chasse {
+                Some(dir) => decision_de_course(zombie, tz, &tile.terrain, dir),
+                None => decision_errance(zombie, tz, &tile.terrain, tick.0, graine),
+            };
+            z.decisions.push(d);
         }
     });
 }

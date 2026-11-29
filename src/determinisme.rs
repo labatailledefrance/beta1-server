@@ -13,7 +13,7 @@ use beta1_common::rng::hash3;
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::tiles::{Donnees, TilesActives};
-use crate::unites::{Mobile, Ordre, Trajet, Unite};
+use crate::unites::{Mobile, Mordue, Ordre, Trajet, Unite};
 use crate::zombies::{Stocks, Zombies};
 
 /// Hash de l'état, mis à jour à la fin de chaque tick.
@@ -43,7 +43,7 @@ fn hacher(
     actives: Res<TilesActives>,
     stocks: Res<Stocks>,
     zombies: Query<&Zombies>,
-    unites: Query<(&Unite, &Mobile, &Ordre, &Trajet)>,
+    unites: Query<(&Unite, &Mobile, &Ordre, &Trajet, Option<&Mordue>)>,
     mut hash: ResMut<StateHash>,
 ) {
     let mut h = hash3(hash.0, tick.0, actives.0.len() as u64);
@@ -56,13 +56,19 @@ fn hacher(
         for zombie in &z.liste {
             let position = (zombie.local[0].to_bits() as u64) << 32 | zombie.local[1].to_bits() as u64;
             h = hash3(h ^ position, zombie.id as u64, zombie.cap.to_bits() as u64);
+            if zombie.etat == crate::zombies::Etat::Chasse {
+                h = hash3(h ^ pos_bits(zombie.but), zombie.alerte, zombie.fin);
+            }
         }
     }
     // Unités, par numéro (jamais dans l'ordre d'itération).
     let mut u: Vec<_> = unites.iter().collect();
-    u.sort_unstable_by_key(|(u, _, _, _)| u.numero);
+    u.sort_unstable_by_key(|(u, _, _, _, _)| u.numero);
     h = hash3(h, u.len() as u64, 0);
-    for (u, m, o, t) in u {
+    for (u, m, o, t, mordue) in u {
+        if let Some(x) = mordue {
+            h = hash3(h, x.depuis, x.au);
+        }
         h = hash3(h, t.pas.len() as u64, u64::from(t.echec) | u64::from(t.pour.is_some()) << 1);
         if let Some(p) = t.pas.front() {
             h = hash3(h, pos_bits(p.pos), p.vitesse.to_bits() as u64);

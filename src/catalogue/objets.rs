@@ -101,6 +101,8 @@ parametres! {
         periode_cap: [0.05, 600.0],
         /// Cône de vision en errance (degrés) ; en chasse, il voit tout autour.
         cone_vision: [0.0, 360.0],
+        /// Portée de la vue (m) ; le bâti coupe la ligne de vue.
+        portee_vue: [0.0, 5000.0],
         /// Distance sous laquelle il sent une proie hors de son cône (m).
         rayon_odorat: [0.0, 100.0],
         /// Période de perception en errance (s).
@@ -202,6 +204,14 @@ pub struct Groupe {
     pub y: f64,
     /// Types des membres (identifiants d'objets `unite`), dans l'ordre de commandement.
     pub membres: Vec<String>,
+    /// Aucun zombie placé à moins de cette distance au départ (m) ; 50 par défaut.
+    #[serde(default = "rayon_degage")]
+    #[schemars(range(min = 0.0, max = 1000.0))]
+    pub rayon_degage: f64,
+}
+
+fn rayon_degage() -> f64 {
+    50.0
 }
 
 impl Scenario {
@@ -236,6 +246,7 @@ impl Scenario {
             if g.membres.is_empty() {
                 erreurs.push(format!("groupes[{k}] : aucun membre"));
             }
+            borne(&format!("groupes[{k}].rayon_degage"), g.rayon_degage, 0.0, 1000.0, erreurs);
         }
     }
 }

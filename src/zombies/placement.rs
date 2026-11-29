@@ -29,8 +29,8 @@ pub struct Places {
     pub sans_place: u32,
 }
 
-/// Place `n` zombies sur `terrain`.
-pub fn poser(terrain: &Terrain, n: u32, graine_tile: u64) -> Places {
+/// Place `n` zombies sur `terrain`, hors des disques `degages` ((centre local, rayon) en m).
+pub fn poser(terrain: &Terrain, n: u32, graine_tile: u64, degages: &[([f32; 2], f32)]) -> Places {
     let mut p = Places { zombies: Vec::with_capacity(n as usize), occupation: vec![0; GRID * GRID], sans_place: 0 };
     let bati = |i: i32, j: i32| {
         (0..GRID as i32).contains(&i)
@@ -47,6 +47,10 @@ pub fn poser(terrain: &Terrain, n: u32, graine_tile: u64) -> Places {
             let Some(c) = terrain::case(local) else { continue };
             let passage = terrain.passage[c];
             if passage & (P_ZOMBIE | P_PIETON) != P_ZOMBIE | P_PIETON || p.occupation[c] >= PAR_CASE {
+                continue;
+            }
+            let degage = |&(o, r): &([f32; 2], f32)| (local[0] - o[0]).powi(2) + (local[1] - o[1]).powi(2) < r * r;
+            if degages.iter().any(degage) {
                 continue;
             }
             if essai < ESSAIS_PRES_DU_BATI {
@@ -78,7 +82,7 @@ mod tests {
 
     #[test]
     fn jamais_en_mer() {
-        let p = poser(&Terrain::mer(TileId { ix: 0, iy: 0 }), 100, 7);
+        let p = poser(&Terrain::mer(TileId { ix: 0, iy: 0 }), 100, 7, &[]);
         assert!(p.zombies.is_empty());
         assert_eq!(p.sans_place, 100);
     }
@@ -88,7 +92,7 @@ mod tests {
         // Une bande de terre de 2 cases sur 500 : 3 000 places, 5 000 zombies.
         let mut t = Terrain::mer(TileId { ix: 0, iy: 0 });
         t.passage[..2 * GRID].iter_mut().for_each(|p| *p = P_ZOMBIE | P_PIETON);
-        let p = poser(&t, 5000, 7);
+        let p = poser(&t, 5000, 7, &[]);
         assert!(p.occupation.iter().all(|o| *o <= PAR_CASE));
         assert_eq!(p.occupation.iter().map(|o| *o as usize).sum::<usize>(), p.zombies.len());
         assert_eq!(p.zombies.len() as u32 + p.sans_place, 5000);
@@ -99,9 +103,18 @@ mod tests {
     fn meme_graine_meme_placement() {
         let mut t = Terrain::mer(TileId { ix: 0, iy: 0 });
         t.passage.iter_mut().for_each(|p| *p = P_ZOMBIE | P_PIETON);
-        let (a, b) = (poser(&t, 50, 1), poser(&t, 50, 1));
+        let (a, b) = (poser(&t, 50, 1, &[]), poser(&t, 50, 1, &[]));
         assert_eq!(a.zombies.len(), 50);
         assert_eq!(a.zombies, b.zombies);
-        assert_ne!(a.zombies, poser(&t, 50, 2).zombies);
+        assert_ne!(a.zombies, poser(&t, 50, 2, &[]).zombies);
+    }
+
+    #[test]
+    fn disque_degage() {
+        let mut t = Terrain::mer(TileId { ix: 0, iy: 0 });
+        t.passage.iter_mut().for_each(|p| *p = P_ZOMBIE | P_PIETON);
+        let p = poser(&t, 2000, 3, &[([100.0, -50.0], 80.0)]);
+        assert_eq!(p.zombies.len(), 2000);
+        assert!(p.zombies.iter().all(|(l, _)| (l[0] - 100.0).hypot(l[1] + 50.0) >= 80.0));
     }
 }

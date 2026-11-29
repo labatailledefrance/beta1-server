@@ -114,6 +114,10 @@ impl Planifications {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+    /// Oublie le calcul en cours d'une unité disparue.
+    pub fn oublier(&self, numero: u32) {
+        self.en_cours.lock().unwrap_or_else(PoisonError::into_inner).remove(&numero);
+    }
     fn lancer(&self, demande: Demande) -> Tache {
         let demande = Arc::new(demande);
         if let Some(t) = &self.travaux {
