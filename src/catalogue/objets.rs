@@ -191,6 +191,9 @@ pub struct Scenario {
     pub zones_peuplees: Vec<ZoneProjection>,
     /// Tiles actives au démarrage, en attendant que les unités les activent.
     pub tiles_actives: Vec<Rectangle>,
+    /// Tiles sans zombie au départ (FOB Ouessant, G-06), quelle que soit leur population.
+    #[serde(default)]
+    pub sans_zombie: Vec<Rectangle>,
     /// Groupes placés au départ.
     #[serde(default)]
     pub groupes: Vec<Groupe>,
@@ -224,23 +227,25 @@ impl Scenario {
             erreurs.push(format!("graine = {} négative", self.graine));
         }
         borne("densite_zombies", self.densite_zombies, 0.0, 10.0, erreurs);
-        let mut total = 0i64;
-        for (k, r) in self.tiles_actives.iter().enumerate() {
-            let cote = beta1_common::geo::ZONE_STRIDE;
-            if r.x[0] > r.x[1] || r.y[0] > r.y[1] {
-                erreurs.push(format!("tiles_actives[{k}] : bornes inversées"));
-                continue;
+        for (nom, liste) in [("tiles_actives", &self.tiles_actives), ("sans_zombie", &self.sans_zombie)] {
+            let mut total = 0i64;
+            for (k, r) in liste.iter().enumerate() {
+                let cote = beta1_common::geo::ZONE_STRIDE;
+                if r.x[0] > r.x[1] || r.y[0] > r.y[1] {
+                    erreurs.push(format!("{nom}[{k}] : bornes inversées"));
+                    continue;
+                }
+                if r.x[0] < 0 || r.x[1] >= cote {
+                    erreurs.push(format!("{nom}[{k}] : x hors de [0, {}]", cote - 1));
+                }
+                if r.y[0] < -20_000 || r.y[1] > 20_000 {
+                    erreurs.push(format!("{nom}[{k}] : y hors de [-20000, 20000]"));
+                }
+                total += (r.x[1] - r.x[0] + 1) as i64 * (r.y[1] - r.y[0] + 1) as i64;
             }
-            if r.x[0] < 0 || r.x[1] >= cote {
-                erreurs.push(format!("tiles_actives[{k}] : x hors de [0, {}]", cote - 1));
+            if total > MAX_TILES_ACTIVES {
+                erreurs.push(format!("{nom} : {total} tiles, plus de {MAX_TILES_ACTIVES}"));
             }
-            if r.y[0] < -20_000 || r.y[1] > 20_000 {
-                erreurs.push(format!("tiles_actives[{k}] : y hors de [-20000, 20000]"));
-            }
-            total += (r.x[1] - r.x[0] + 1) as i64 * (r.y[1] - r.y[0] + 1) as i64;
-        }
-        if total > MAX_TILES_ACTIVES {
-            erreurs.push(format!("tiles_actives : {total} tiles, plus de {MAX_TILES_ACTIVES}"));
         }
         let cote = f64::from(beta1_common::geo::ZONE_STRIDE) * 1000.0;
         for (k, g) in self.groupes.iter().enumerate() {

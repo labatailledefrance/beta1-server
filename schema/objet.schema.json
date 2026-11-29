@@ -350,6 +350,13 @@
             "$ref": "#/$defs/Groupe"
           }
         },
+        "sans_zombie": {
+          "description": "Tiles sans zombie au départ (FOB Ouessant, G-06), quelle que soit leur population.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rectangle"
+          }
+        },
         "tiles_actives": {
           "description": "Tiles actives au démarrage, en attendant que les unités les activent.",
           "type": "array",

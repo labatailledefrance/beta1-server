@@ -80,3 +80,16 @@ fn hash_d_etat_part_du_catalogue() {
     // Sans publication de tiles : graine = hash3(catalogue, 0, 0).
     assert_eq!(a.world().resource::<StateHash>().0, beta1_common::rng::hash3(c.hash_court(), 0, 0));
 }
+
+#[test]
+fn fob_ouessant_sans_zombie_et_camera_sur_le_groupe() {
+    use beta1_common::geo::TileId;
+    // Scénario officiel (G-06) : l'île d'Ouessant est tenue au départ, le groupe y est.
+    let m = beta1_server::app::Monde::new(base(), None, "officiel").unwrap();
+    let lampaul = TileId { ix: 102, iy: 6848 };
+    let d = m.depart();
+    assert!(d.sans_zombie.contains(&lampaul));
+    assert_eq!(d.zombies(lampaul, 800), 0);
+    assert_eq!(d.zombies(TileId { ix: 146, iy: 6839 }, 800), 800, "Brest : un zombie par habitant");
+    assert_eq!(m.camera().tile, lampaul);
+}

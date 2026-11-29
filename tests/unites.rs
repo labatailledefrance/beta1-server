@@ -20,7 +20,7 @@ const EST: TileId = TileId { ix: 147, iy: 6837 };
 /// au sud) ; le groupe est à (-100, 100) dans `T`, sur la terre.
 fn monde(threads: usize) -> App {
     let p = commun::ouvrir(&[&[T, EST]]);
-    let m = beta1_server::app::Monde::new(commun::base(), Some(p), "officiel").unwrap();
+    let m = beta1_server::app::Monde::new(commun::brest(), Some(p), "officiel").unwrap();
     let mut a = app::app(m, threads, false);
     // Activation de la tile du groupe, puis déploiement.
     app::avancer_de(&mut a, 40);
@@ -56,7 +56,7 @@ fn pousser(a: &mut App, numero: u32, d: [f32; 2]) {
 fn groupe_du_scenario_deploye() {
     let mut a = monde(2);
     let u = unites(&mut a);
-    let membres = commun::base().scenario("officiel").unwrap().groupes[0].membres.clone();
+    let membres = commun::brest().scenario("officiel").unwrap().groupes[0].membres.clone();
     assert_eq!(u.len(), membres.len());
     for (k, (unite, _, ordre)) in u.iter().enumerate() {
         assert_eq!((unite.numero, unite.rang, unite.groupe, unite.genre), (k as u32, k as u16, 0, membres[k]));
@@ -199,7 +199,7 @@ fn monde_de_brest(densite: f32) -> Option<App> {
     commun::ecrire_index(&d, commun::index_des_paquets(&sortie.join("paquets")));
     std::fs::write(d.join("COMPLET"), "").unwrap();
     let p = Arc::new(Publication::ouvrir(&d, 4).unwrap());
-    let mut m = Monde::new(commun::base(), Some(p), "officiel").unwrap();
+    let mut m = Monde::new(commun::brest(), Some(p), "officiel").unwrap();
     if let Some(s) = m.scenario.as_mut() {
         s.densite_zombies = densite;
     }
@@ -224,7 +224,7 @@ fn groupe_de_brest_sur_des_cases_praticables() {
         let p = t.terrain.passage[k];
         assert!(p & P_PIETON != 0 && p & P_EAU == 0, "unité {} sur une case {p:#x}", unite.numero);
     }
-    let centre = commun::base().scenario("officiel").unwrap().groupes[0].position;
+    let centre = commun::brest().scenario("officiel").unwrap().groupes[0].position;
     let loin = u.iter().map(|(_, m, _)| m.pos.distance(centre)).fold(0.0f32, f32::max);
     eprintln!("Brest : groupe posé à {loin:.1} m au plus du point du scénario");
     assert!(loin < 100.0);
@@ -257,7 +257,7 @@ fn groupe_de_brest_sur_des_cases_praticables() {
 fn monde_en_ligne() -> (App, String, std::sync::Arc<beta1_server::reseau::Shared>) {
     use beta1_server::reseau::{ReseauPlugin, Shared, listen};
     let p = commun::ouvrir(&[&[T, EST]]);
-    let m = beta1_server::app::Monde::new(commun::base(), Some(p), "officiel").unwrap();
+    let m = beta1_server::app::Monde::new(commun::brest(), Some(p), "officiel").unwrap();
     let shared = std::sync::Arc::new(Shared::new(m.camera(), m.depart(), m.catalogue.octets().to_vec()));
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("ws://{}", l.local_addr().unwrap());

@@ -6,14 +6,19 @@ graine = 2030
 densite_zombies = 1.0
 type_zombie = "ordinaire"
 zones_peuplees = ["LAMB93"]
-# En attendant les unités : Brest et ses abords (Lambert-93, km).
-tiles_actives = [{ zone = "LAMB93", x = [144, 147], y = [6837, 6840] }]
-# Premier groupe de combat (D-01 : le premier membre commande), dans le quartier
-# Saint-Martin de Brest (Lambert-93, m) ; chacun est posé sur la case praticable à pied
-# la plus proche. Bouche-trou de développement : au début de la partie, toute la force
-# d'invasion est au large de la Normandie (G-06) ; le groupe y partira avec les navires.
+# En attendant les unités : la FOB Ouessant et Brest avec ses abords (Lambert-93, km).
+tiles_actives = [
+  { zone = "LAMB93", x = [99, 106], y = [6845, 6850] },
+  { zone = "LAMB93", x = [144, 147], y = [6837, 6840] },
+]
+# FOB Ouessant (G-06) : l'île est nettoyée et tenue au départ, sans zombie.
+sans_zombie = [{ zone = "LAMB93", x = [99, 106], y = [6845, 6850] }]
+# Premier groupe de combat (D-01 : le premier membre commande), à la FOB Ouessant,
+# dans le bourg de Lampaul (Lambert-93, m) ; chacun est posé sur la case praticable à
+# pied la plus proche. Le reste de la force d'invasion attend au large de la Normandie
+# (G-06) ; elle arrivera avec les navires.
 [[scenario.groupes]]
 zone = "LAMB93"
-x = 146400.0
-y = 6837600.0
+x = 102450.0
+y = 6848000.0
 membres = ["chef-de-groupe", "fusilier", "fusilier", "mitrailleur", "fusilier", "fusilier", "fusilier", "mitrailleur"]

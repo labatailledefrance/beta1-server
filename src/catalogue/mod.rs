@@ -390,9 +390,10 @@ fn position(g: &objets::Groupe) -> Pos {
     Pos { tile, local }.normalized()
 }
 
-fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie, groupes: Vec<GroupeInitial>) -> Scenario {
+/// Tiles de rectangles, triées, sans doublon.
+fn tiles_de(rectangles: &[objets::Rectangle]) -> Vec<TileId> {
     let mut tiles = std::collections::BTreeSet::new();
-    for r in &s.tiles_actives {
+    for r in rectangles {
         for x in r.x[0]..=r.x[1] {
             for y in r.y[0]..=r.y[1] {
                 // Bornes déjà vérifiées : la zone et x sont valides.
@@ -402,6 +403,10 @@ fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie, grou
             }
         }
     }
+    tiles.into_iter().collect()
+}
+
+fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie, groupes: Vec<GroupeInitial>) -> Scenario {
     let mut zones: Vec<u8> = s.zones_peuplees.iter().map(|z| z.indice()).collect();
     zones.sort_unstable();
     zones.dedup();
@@ -411,7 +416,8 @@ fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie, grou
         densite_zombies: s.densite_zombies as f32,
         type_zombie,
         zones_peuplees: zones,
-        tiles_actives: tiles.into_iter().collect(),
+        tiles_actives: tiles_de(&s.tiles_actives),
+        sans_zombie: tiles_de(&s.sans_zombie),
         groupes,
     }
 }

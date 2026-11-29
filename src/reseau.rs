@@ -271,6 +271,7 @@ impl Shared {
             publication: "0".into(),
             densite: 0.0,
             zones: 0,
+            sans_zombie: Vec::new(),
         })
     }
     fn subscribe(&self) -> Receiver<Envoi> {
