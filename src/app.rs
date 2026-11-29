@@ -90,7 +90,7 @@ impl Monde {
     /// Monde du scénario `scenario` du catalogue.
     pub fn new(catalogue: Catalogue, publication: Option<Arc<Publication>>, scenario: &str) -> Result<Monde, String> {
         let s = catalogue.scenario(scenario).ok_or_else(|| {
-            let ids: Vec<&str> = catalogue.scenarios.iter().map(|s| s.id.as_str()).collect();
+            let ids: Vec<&str> = catalogue.scenarios().iter().map(|s| s.id.as_str()).collect();
             format!("scénario « {scenario} » absent du catalogue (scénarios : {})", ids.join(", "))
         })?;
         let scenario = Some(s.clone());

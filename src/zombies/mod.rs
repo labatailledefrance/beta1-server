@@ -186,7 +186,8 @@ fn decider(
         let z = &mut *z;
         z.decisions.clear();
         for zombie in &z.liste {
-            let tz = catalogue.zombie(zombie.genre);
+            // Le genre vient du scénario, validé au chargement : toujours dans le catalogue.
+            let tz = &catalogue.zombies()[zombie.genre.0 as usize];
             z.decisions.push(decision_errance(zombie, tz, &tile.terrain, tick.0, graine));
         }
     });

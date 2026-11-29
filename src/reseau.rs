@@ -134,13 +134,20 @@ pub struct Shared {
     tick: AtomicU64,
     camera: Mutex<Option<Pos>>,
     depart: Mutex<Option<Depart>>,
+    catalogue: Arc<Vec<u8>>,
     clients: Mutex<Vec<Sender<Envoi>>>,
 }
 
 impl Shared {
-    /// État partagé, avec la caméra de départ des clients et la population de départ des tiles.
-    pub fn new(camera: Pos, depart: Depart) -> Shared {
-        Shared { camera: Mutex::new(Some(camera)), depart: Mutex::new(Some(depart)), ..Default::default() }
+    /// État partagé, avec la caméra de départ des clients, la population de
+    /// départ des tiles et le catalogue encodé (envoyés au `Welcome`).
+    pub fn new(camera: Pos, depart: Depart, catalogue: Vec<u8>) -> Shared {
+        Shared {
+            camera: Mutex::new(Some(camera)),
+            depart: Mutex::new(Some(depart)),
+            catalogue: Arc::new(catalogue),
+            ..Default::default()
+        }
     }
     /// Publie le tick courant (lu au handshake).
     pub fn publish_tick(&self, t: u64) {
@@ -205,7 +212,8 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
         Message::Binary(b) => b,
         _ => return Ok(()),
     };
-    let reply = handshake(&first, shared.tick.load(Ordering::Relaxed), shared.camera(), &shared.depart());
+    let reply =
+        handshake(&first, shared.tick.load(Ordering::Relaxed), shared.camera(), &shared.depart(), &shared.catalogue);
     let accepted = matches!(reply, ServerMessage::Welcome { .. });
     ws.send(Message::Binary(reply.encode().into()))?;
     if !accepted {
