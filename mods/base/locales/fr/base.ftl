@@ -12,3 +12,6 @@ itineraire-pieton = À pied
 unite-chef-de-groupe = Chef de groupe
 unite-fusilier = Fusilier
 unite-mitrailleur = Mitrailleur
+
+arme-hk416f = HK416F
+arme-minimi = Minimi

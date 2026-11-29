@@ -5,3 +5,6 @@
 itineraire = "pieton"
 vitesse_marche = 1.4
 vitesse_course = 3.5
+# Dotation : trois bandes de 200 (à vérifier).
+arme = "minimi"
+dotation = 600

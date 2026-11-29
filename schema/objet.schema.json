@@ -54,9 +54,143 @@
       "required": [
         "unite"
       ]
+    },
+    {
+      "description": "Arme : cadence, rafales, chargeur, précision (UNITS.md, Armement).",
+      "type": "object",
+      "properties": {
+        "arme": {
+          "$ref": "#/$defs/Arme"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "arme"
+      ]
     }
   ],
   "$defs": {
+    "Arme": {
+      "description": "Arme à balles. Valeurs publiques approchées, à vérifier ; la précision est une\nhypothèse, à régler en tests de jeu (D-06).",
+      "type": "object",
+      "properties": {
+        "cadence": {
+          "description": "Cadence dans la rafale (coups par minute).",
+          "type": "number",
+          "format": "double",
+          "maximum": 6000.0,
+          "minimum": 1.0
+        },
+        "chargeur": {
+          "description": "Coups par chargeur (ou bande).",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "distance_touche": {
+          "description": "Distance de décroissance de la probabilité (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 1.0
+        },
+        "facteur_mouvement": {
+          "description": "Facteur de la probabilité quand le tireur se déplace.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "munition": {
+          "description": "Munition : nom exact de RESOURCES.md.",
+          "type": "string"
+        },
+        "pause": {
+          "description": "Pause entre deux rafales (s), [min, max].",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "portee": {
+          "description": "Portée de tir (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 1.0
+        },
+        "portee_errants": {
+          "description": "Portée sur un zombie qui erre (m) : on ne réveille pas la horde de loin.",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 0.0
+        },
+        "rafale": {
+          "description": "Coups par rafale, [min, max].",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "reaction": {
+          "description": "Temps de réaction au premier contact (s), [min, max].",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "rechargement": {
+          "description": "Rechargement (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 600.0,
+          "minimum": 0.0
+        },
+        "touche_plancher": {
+          "description": "Probabilité plancher, au loin.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "touche_pres": {
+          "description": "Probabilité d'abattre au contact.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "munition",
+        "portee",
+        "portee_errants",
+        "cadence",
+        "rafale",
+        "pause",
+        "chargeur",
+        "rechargement",
+        "reaction",
+        "touche_pres",
+        "distance_touche",
+        "touche_plancher",
+        "facteur_mouvement"
+      ]
+    },
     "Gabarit": {
       "description": "Masse et gabarit d'une classe d'itinéraire.",
       "type": "object",
@@ -248,6 +382,21 @@
       "description": "Type d'unité. Valeurs de départ : hypothèses, à régler en tests de jeu (D-06).",
       "type": "object",
       "properties": {
+        "arme": {
+          "description": "Arme principale (identifiant d'un objet `arme`).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "dotation": {
+          "description": "Coups portés au départ.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
         "itineraire": {
           "description": "Classe d'itinéraire sur le réseau routier (identifiant d'un objet `itineraire`).",
           "type": "string"

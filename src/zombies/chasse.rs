@@ -310,3 +310,25 @@ mod tests {
         assert!(vue_libre(&g, p(-50.0, 100.0), p(-10.0, 300.0)));
     }
 }
+
+/// Retire les zombies abattus, dans l'ordre des messages ; abattus comptés.
+pub fn abattre(
+    actives: Res<TilesActives>,
+    mut lus: MessageReader<crate::unites::combat::Abattu>,
+    mut tiles: Query<&mut Zombies>,
+    mut compte: ResMut<Abattus>,
+) {
+    for a in lus.read() {
+        let Some(mut z) = actives.0.get(&a.tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
+        let Some(rang) = z.liste.iter().position(|x| x.id == a.zombie) else { continue };
+        let zombie = z.liste.remove(rang);
+        if let Some(k) = terrain::case(zombie.local) {
+            z.occupation[k] = z.occupation[k].saturating_sub(1);
+        }
+        compte.0 += 1;
+    }
+}
+
+/// Zombies abattus depuis le démarrage.
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Abattus(pub u64);

@@ -345,6 +345,7 @@ fn rafale_d_ordres_limitee() {
 fn groupe_de_brest_sans_armes_submerge() {
     use beta1_server::zombies::{Etat, Zombies};
     let Some(mut a) = monde_de_brest(1.0) else { return };
+    desarmer(&mut a);
     let chasseurs = |a: &mut App| {
         let mut q = a.world_mut().query::<&Zombies>();
         q.iter(a.world()).map(|z| z.liste.iter().filter(|z| z.etat == Etat::Chasse).count()).sum::<usize>()
@@ -382,6 +383,24 @@ fn poser_zombie(a: &mut App, id: u32, local: [f32; 2], cap: f32) {
     z.liste.push(Zombie::new(id, genre, local, cap));
 }
 
+/// Retire les armes de toutes les unités.
+fn desarmer(a: &mut App) {
+    let mut q = a.world_mut().query_filtered::<Entity, With<beta1_server::unites::Feu>>();
+    let e: Vec<Entity> = q.iter(a.world()).collect();
+    for x in e {
+        a.world_mut().entity_mut(x).remove::<beta1_server::unites::Feu>();
+    }
+}
+
+/// Retire tous les zombies des tiles actives.
+fn sans_zombies(a: &mut App) {
+    let mut q = a.world_mut().query::<&mut beta1_server::zombies::Zombies>();
+    for mut z in q.iter_mut(a.world_mut()) {
+        z.liste.clear();
+        z.occupation.iter_mut().for_each(|o| *o = 0);
+    }
+}
+
 fn zombie(a: &mut App, id: u32) -> Option<beta1_server::zombies::Zombie> {
     let mut q = a.world_mut().query::<&beta1_server::zombies::Zombies>();
     q.iter(a.world()).flat_map(|z| z.liste.iter()).find(|z| z.id == id).cloned()
@@ -392,12 +411,9 @@ fn zombie_voit_relaie_poursuit_mord_et_zombifie() {
     use beta1_server::unites::Mordue;
     use beta1_server::zombies::Etat;
     let mut a = monde(2);
-    // Tiles d'essai : 42 habitants, des zombies errent déjà ; on les retire.
-    let mut q = a.world_mut().query::<&mut beta1_server::zombies::Zombies>();
-    for mut z in q.iter_mut(a.world_mut()) {
-        z.liste.clear();
-        z.occupation.iter_mut().for_each(|o| *o = 0);
-    }
+    // Tiles d'essai : 42 habitants, des zombies errent déjà ; on les retire, et les armes aussi.
+    sans_zombies(&mut a);
+    desarmer(&mut a);
     assert_eq!(a.world().resource::<Tick>().0, 40);
     let u0 = unites(&mut a)[0].1.pos;
     assert_eq!(u0.tile, T);
@@ -444,4 +460,81 @@ fn zombie_voit_relaie_poursuit_mord_et_zombifie() {
     let mut q = a.world_mut().query::<&beta1_server::zombies::Zombies>();
     let nouveaux = q.iter(a.world()).flat_map(|z| z.liste.iter()).filter(|z| z.id != 1000 && z.id != 1001).count();
     assert!(nouveaux >= 1);
+}
+
+#[test]
+fn le_groupe_abat_un_zombie_qui_charge() {
+    use beta1_server::unites::Feu;
+    use beta1_server::zombies::chasse::Abattus;
+    let mut a = monde(2);
+    sans_zombies(&mut a);
+    // Les zombies des tiles d'essai ont déjà essuyé des tirs : on compte depuis ici.
+    let abattus_avant = a.world().resource::<Abattus>().0;
+    let tires_avant: u64 = a.world_mut().query::<&Feu>().iter(a.world()).map(|f| f.total).sum();
+    let u0 = unites(&mut a)[0].1.pos;
+    // À 60 m à l'est, tourné vers le groupe : il le voit au tick 60 et charge à 3 m/s.
+    poser_zombie(&mut a, 1000, [u0.local[0] + 60.0, u0.local[1]], std::f32::consts::PI);
+    app::avancer_de(&mut a, 400);
+    assert!(zombie(&mut a, 1000).is_none(), "toujours debout après 20 s");
+    assert_eq!(a.world().resource::<Abattus>().0 - abattus_avant, 1);
+    let mut q = a.world_mut().query::<(&Unite, &beta1_server::unites::Mordue)>();
+    assert_eq!(q.iter(a.world()).count(), 0, "personne n'a été mordu");
+    // Des coups tirés, décomptés des munitions.
+    let mut q = a.world_mut().query::<&Feu>();
+    let tires: u64 = q.iter(a.world()).map(|f| f.total).sum();
+    let restants: u64 = q.iter(a.world()).map(|f| u64::from(f.munitions)).sum();
+    assert!(tires > tires_avant);
+    assert_eq!(tires + restants, 6 * 300 + 2 * 600);
+    eprintln!("zombie abattu en {} coups", tires - tires_avant);
+}
+
+#[test]
+fn on_ne_tire_pas_de_loin_sur_un_zombie_qui_erre() {
+    use beta1_server::unites::Feu;
+    let mut a = monde(2);
+    sans_zombies(&mut a);
+    let tires_avant: u64 = a.world_mut().query::<&Feu>().iter(a.world()).map(|f| f.total).sum();
+    let u0 = unites(&mut a)[0].1.pos;
+    // À 150 m, dos tourné : il erre, au-delà de la portée sur les errants (80 m).
+    poser_zombie(&mut a, 1000, [u0.local[0] + 150.0, u0.local[1]], 0.0);
+    app::avancer_de(&mut a, 30);
+    let mut q = a.world_mut().query::<&Feu>();
+    assert_eq!(q.iter(a.world()).map(|f| f.total).sum::<u64>(), tires_avant);
+    assert!(zombie(&mut a, 1000).is_some());
+}
+
+/// Vraies tiles de Brest, un zombie par habitant : le groupe armé se défend.
+#[test]
+fn groupe_de_brest_arme() {
+    use beta1_server::unites::Feu;
+    use beta1_server::zombies::chasse::Abattus;
+    let Some(mut a) = monde_de_brest(1.0) else { return };
+    let debut = std::time::Instant::now();
+    let mut perdus_a = None;
+    for s in 0..300 {
+        app::avancer_de(&mut a, 20);
+        if perdus_a.is_none() && unites(&mut a).is_empty() {
+            perdus_a = Some(s + 1);
+            break;
+        }
+    }
+    let ms = debut.elapsed().as_secs_f64() * 1000.0 / (20.0 * perdus_a.unwrap_or(300) as f64);
+    let abattus = a.world().resource::<Abattus>().0;
+    let mut q = a.world_mut().query::<&Feu>();
+    let (tires, restants): (u64, u64) =
+        q.iter(a.world()).fold((0, 0), |(t, r), f| (t + f.total, r + u64::from(f.munitions)));
+    // Coups depuis le rechargement = total modulo le chargeur : chaque chargeur vidé a été rechargé.
+    let catalogue = commun::base();
+    let mut q = a.world_mut().query::<(&Unite, &Feu)>();
+    for (u, f) in q.iter(a.world()) {
+        let arme = catalogue.unite(u.genre).and_then(|t| t.arme).and_then(|x| catalogue.arme(x)).unwrap();
+        assert_eq!(u64::from(f.tires), f.total % u64::from(arme.chargeur), "unité {}", u.numero);
+    }
+    let vivants = unites(&mut a).len();
+    eprintln!(
+        "Brest, groupe armé : {vivants} sur 8 après {} s, {abattus} zombies abattus, {tires} coups tirés \
+         (sans compter les morts), {restants} restants, {ms:.2} ms par tick",
+        perdus_a.unwrap_or(300)
+    );
+    assert!(abattus > 0);
 }

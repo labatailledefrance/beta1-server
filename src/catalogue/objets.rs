@@ -29,6 +29,8 @@ pub enum Objet {
     Itineraire(Itineraire),
     /// Type d'unité : un soldat, un véhicule, un navire (UNITS.md).
     Unite(Unite),
+    /// Arme : cadence, rafales, chargeur, précision (UNITS.md, Armement).
+    Arme(Arme),
 }
 
 impl Objet {
@@ -39,6 +41,7 @@ impl Objet {
             Objet::Scenario(_) => "scenario",
             Objet::Itineraire(_) => "itineraire",
             Objet::Unite(_) => "unite",
+            Objet::Arme(_) => "arme",
         }
     }
 
@@ -49,6 +52,7 @@ impl Objet {
             Objet::Scenario(s) => s.verifier(erreurs),
             Objet::Itineraire(i) => i.verifier(erreurs),
             Objet::Unite(u) => u.verifier(erreurs),
+            Objet::Arme(a) => a.verifier(erreurs),
         }
     }
 }
@@ -338,6 +342,12 @@ pub struct Unite {
     /// Vitesse de course, ou maximale (m/s).
     #[schemars(range(min = 0.1, max = 100.0))]
     pub vitesse_course: f64,
+    /// Arme principale (identifiant d'un objet `arme`).
+    #[serde(default)]
+    pub arme: Option<String>,
+    /// Coups portés au départ.
+    #[serde(default)]
+    pub dotation: u32,
 }
 
 impl Unite {
@@ -346,6 +356,81 @@ impl Unite {
         borne("vitesse_course", self.vitesse_course, 0.1, 100.0, erreurs);
         if self.vitesse_course < self.vitesse_marche {
             erreurs.push("vitesse_course inférieure à vitesse_marche".to_owned());
+        }
+    }
+}
+
+/// Arme à balles. Valeurs publiques approchées, à vérifier ; la précision est une
+/// hypothèse, à régler en tests de jeu (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Arme {
+    /// Munition : nom exact de RESOURCES.md.
+    pub munition: String,
+    /// Portée de tir (m).
+    #[schemars(range(min = 1.0, max = 5000.0))]
+    pub portee: f64,
+    /// Portée sur un zombie qui erre (m) : on ne réveille pas la horde de loin.
+    #[schemars(range(min = 0.0, max = 5000.0))]
+    pub portee_errants: f64,
+    /// Cadence dans la rafale (coups par minute).
+    #[schemars(range(min = 1.0, max = 6000.0))]
+    pub cadence: f64,
+    /// Coups par rafale, [min, max].
+    pub rafale: [u16; 2],
+    /// Pause entre deux rafales (s), [min, max].
+    pub pause: [f64; 2],
+    /// Coups par chargeur (ou bande).
+    #[schemars(range(min = 1))]
+    pub chargeur: u16,
+    /// Rechargement (s).
+    #[schemars(range(min = 0.0, max = 600.0))]
+    pub rechargement: f64,
+    /// Temps de réaction au premier contact (s), [min, max].
+    pub reaction: [f64; 2],
+    /// Probabilité d'abattre au contact.
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub touche_pres: f64,
+    /// Distance de décroissance de la probabilité (m).
+    #[schemars(range(min = 1.0, max = 5000.0))]
+    pub distance_touche: f64,
+    /// Probabilité plancher, au loin.
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub touche_plancher: f64,
+    /// Facteur de la probabilité quand le tireur se déplace.
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub facteur_mouvement: f64,
+}
+
+impl Arme {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("portee", self.portee, 1.0, 5000.0, erreurs);
+        borne("portee_errants", self.portee_errants, 0.0, 5000.0, erreurs);
+        borne("cadence", self.cadence, 1.0, 6000.0, erreurs);
+        borne("rechargement", self.rechargement, 0.0, 600.0, erreurs);
+        borne("touche_pres", self.touche_pres, 0.0, 1.0, erreurs);
+        borne("distance_touche", self.distance_touche, 1.0, 5000.0, erreurs);
+        borne("touche_plancher", self.touche_plancher, 0.0, 1.0, erreurs);
+        borne("facteur_mouvement", self.facteur_mouvement, 0.0, 1.0, erreurs);
+        if self.munition.trim().is_empty() {
+            erreurs.push("munition vide".to_owned());
+        }
+        if self.rafale[0] == 0 || self.rafale[0] > self.rafale[1] {
+            erreurs.push(format!("rafale = {:?} : il faut 1 ≤ min ≤ max", self.rafale));
+        }
+        if self.chargeur == 0 {
+            erreurs.push("chargeur = 0".to_owned());
+        }
+        for (nom, [a, b]) in [("pause", self.pause), ("reaction", self.reaction)] {
+            if !(0.0..=b).contains(&a) || b > 600.0 {
+                erreurs.push(format!("{nom} = [{a}, {b}] : il faut 0 ≤ min ≤ max ≤ 600"));
+            }
+        }
+        if self.portee_errants > self.portee {
+            erreurs.push("portee_errants supérieure à portee".to_owned());
+        }
+        if self.touche_pres + self.touche_plancher > 1.0 {
+            erreurs.push("touche_pres + touche_plancher au-delà de 1".to_owned());
         }
     }
 }

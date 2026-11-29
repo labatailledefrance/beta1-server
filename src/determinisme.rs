@@ -13,8 +13,12 @@ use beta1_common::rng::hash3;
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::tiles::{Donnees, TilesActives};
-use crate::unites::{Mobile, Mordue, Ordre, Trajet, Unite};
+use crate::unites::{Feu, Mobile, Mordue, Ordre, Trajet, Unite};
 use crate::zombies::{Stocks, Zombies};
+
+/// Ce que le hash lit d'une unité.
+type EtatUnite =
+    (&'static Unite, &'static Mobile, &'static Ordre, &'static Trajet, Option<&'static Mordue>, Option<&'static Feu>);
 
 /// Hash de l'état, mis à jour à la fin de chaque tick.
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,7 +47,7 @@ fn hacher(
     actives: Res<TilesActives>,
     stocks: Res<Stocks>,
     zombies: Query<&Zombies>,
-    unites: Query<(&Unite, &Mobile, &Ordre, &Trajet, Option<&Mordue>)>,
+    unites: Query<EtatUnite>,
     mut hash: ResMut<StateHash>,
 ) {
     let mut h = hash3(hash.0, tick.0, actives.0.len() as u64);
@@ -63,9 +67,13 @@ fn hacher(
     }
     // Unités, par numéro (jamais dans l'ordre d'itération).
     let mut u: Vec<_> = unites.iter().collect();
-    u.sort_unstable_by_key(|(u, _, _, _, _)| u.numero);
+    u.sort_unstable_by_key(|(u, ..)| u.numero);
     h = hash3(h, u.len() as u64, 0);
-    for (u, m, o, t, mordue) in u {
+    for (u, m, o, t, mordue, feu) in u {
+        if let Some(f) = feu {
+            h = hash3(h ^ f.attente.to_bits() as u64, u64::from(f.munitions) | u64::from(f.rafale) << 32, f.total);
+            h = hash3(h, f.cible.map_or(u64::MAX, |(_, id)| u64::from(id)), f.dernier);
+        }
         if let Some(x) = mordue {
             h = hash3(h, x.depuis, x.au);
         }

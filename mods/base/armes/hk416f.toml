@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+# Fusil d'assaut HK416F (fusilier, chef de groupe). Cadence et chargeur : valeurs
+# publiques, à vérifier ; tir visé au coup par coup (environ 50 coups/min) ;
+# précision : hypothèse de P-26, à régler en tests de jeu (P-15, D-06).
+[arme]
+munition = "5,56×45 mm OTAN"
+portee = 250.0
+portee_errants = 80.0
+cadence = 850.0
+rafale = [1, 1]
+pause = [0.7, 1.7]
+chargeur = 30
+rechargement = 3.0
+reaction = [0.25, 1.6]
+touche_pres = 0.55
+distance_touche = 55.0
+touche_plancher = 0.01
+facteur_mouvement = 0.5

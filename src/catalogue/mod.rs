@@ -74,8 +74,8 @@ impl fmt::Display for Erreurs {
 impl std::error::Error for Erreurs {}
 
 pub use beta1_common::catalogue::{
-    ClasseItineraire, GroupeInitial, IdItineraire, IdUnite, IdZombie, Scenario, Textes, TypeUnite, TypeZombie,
-    identifiant_valide,
+    ClasseItineraire, GroupeInitial, IdArme, IdItineraire, IdUnite, IdZombie, Scenario, Textes, TypeArme, TypeUnite,
+    TypeZombie, identifiant_valide,
 };
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
@@ -171,6 +171,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     let mut zombies = Vec::new();
     let mut scenarios = Vec::new();
     let mut itineraires = Vec::new();
+    let mut armes: Vec<TypeArme> = Vec::new();
     for ((_, id), lu) in &objets {
         match &lu.objet {
             Objet::Zombie(z) => match compiler_zombie(id, z) {
@@ -182,22 +183,50 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 }
             },
             Objet::Scenario(_) | Objet::Unite(_) => {}
+            Objet::Arme(a) => armes.push(TypeArme {
+                id: id.clone(),
+                munition: a.munition.clone(),
+                portee: a.portee as f32,
+                portee_errants: a.portee_errants as f32,
+                intervalle: (60.0 / a.cadence) as f32,
+                rafale: a.rafale,
+                pause: a.pause.map(|v| v as f32),
+                chargeur: a.chargeur,
+                rechargement: a.rechargement as f32,
+                reaction: a.reaction.map(|v| v as f32),
+                touche_pres: a.touche_pres as f32,
+                distance_touche: a.distance_touche as f32,
+                touche_plancher: a.touche_plancher as f32,
+                facteur_mouvement: a.facteur_mouvement as f32,
+            }),
             Objet::Itineraire(i) => itineraires.push(compiler_itineraire(id, i)),
         }
     }
     if itineraires.len() > u8::MAX as usize {
         erreurs.ajouter(racine, "plus de 255 classes d'itinéraire");
     }
-    // Les unités renvoient aux itinéraires : après eux.
+    // Les unités renvoient aux itinéraires et aux armes : après eux.
     let mut unites = Vec::new();
     for ((_, id), lu) in &objets {
         if let Objet::Unite(u) = &lu.objet {
+            let arme = match &u.arme {
+                None => None,
+                Some(a) => match armes.binary_search_by(|x| x.id.as_str().cmp(a)) {
+                    Ok(i) => Some(IdArme(i as u16)),
+                    Err(_) => {
+                        erreurs.ajouter(&lu.chemin, format!("arme « {a} » : aucune arme de ce nom"));
+                        continue;
+                    }
+                },
+            };
             match itineraires.binary_search_by(|c| c.id.as_str().cmp(&u.itineraire)) {
                 Ok(i) => unites.push(TypeUnite {
                     id: id.clone(),
                     itineraire: IdItineraire(i as u8),
                     vitesse_marche: u.vitesse_marche as f32,
                     vitesse_course: u.vitesse_course as f32,
+                    arme,
+                    dotation: u.dotation,
                 }),
                 Err(_) => {
                     erreurs.ajouter(&lu.chemin, format!("itineraire « {} » : aucune classe de ce nom", u.itineraire))
@@ -241,6 +270,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         zombies,
         scenarios,
         itineraires,
+        armes,
         unites,
         textes,
     };

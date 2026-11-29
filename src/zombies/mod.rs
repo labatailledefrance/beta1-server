@@ -129,7 +129,14 @@ impl Plugin for ZombiesPlugin {
             .add_systems(FixedUpdate, peupler.in_set(Phase::Tiles).after(MiseEnService))
             .add_systems(FixedUpdate, (chasse::percevoir, chasse::relayer).chain().in_set(Phase::Perception))
             .add_systems(FixedUpdate, (decider, deplacer).chain().in_set(Phase::Mouvement))
-            .add_systems(FixedUpdate, chasse::contacts.in_set(Phase::Combat).in_set(chasse::Contacts))
+            .init_resource::<chasse::Abattus>()
+            .add_systems(
+                FixedUpdate,
+                (chasse::abattre, chasse::contacts.in_set(chasse::Contacts))
+                    .chain()
+                    .in_set(Phase::Combat)
+                    .after(crate::unites::combat::Tirs),
+            )
             .add_systems(FixedUpdate, chasse::relever.in_set(Phase::Nettoyage).after(crate::unites::Pertes));
     }
 }
