@@ -82,7 +82,12 @@ Genres d'objets : `itineraire` (classe d'itinéraire de la recherche de chemin),
 - **Peuplement** à la mise en service d'une tile : elle puise dans son compteur, qui tombe à zéro. Placement par hachage (graine, tile, rang, essai), de préférence à 12 m du bâti, toujours sur une case de terre ouverte aux piétons. Identifiants attribués dans l'ordre des tiles.
 - **Errance**, en phase Mouvement : décision en parallèle par tile (chaque zombie ne lit que sa tile), application dans l'ordre des tiles puis des zombies, glissement le long des obstacles, passages vers une tile active après tous les déplacements ; une tile inactive fait bord.
 - Brest (16 tiles, profil `rapide`) : 48 761 zombies, 1,9 ms par tick, hash compris.
-- À venir avec les humains : perception, relais de l'alerte, champs de poursuite, contacts.
+- **Perception** (`zombies/chasse.rs`, de P-26), en phase Perception, en parallèle par tile : chaque zombie regarde à sa période (1 s en errance, 0,25 s en chasse, étalée par identifiant) ; il voit un humain à moins de sa portée (`portee_vue`, 800 m), dans son cône de 120° en errance (tout autour en chasse, ou à moins de 10 m s'il le sent), si le bâti ne coupe pas la ligne de vue ; parmi les quatre plus proches, le premier visible devient son but.
+- **Relais** de l'alerte : un chasseur à l'alerte fraîche (3 s) la passe aux voisins à moins de 2,5 m dont l'alerte est plus vieille ; dans la tile seulement, calculé sur l'état d'avant puis appliqué (la plus fraîche l'emporte).
+- **Poursuite** : droit vers le but à la vitesse de course, en glissant le long des obstacles ; fin de la mémoire de la proie (60 s), ou but atteint sans alerte fraîche : retour à l'errance. À venir : contournement par champs de distance (P-03), attirance par le bruit et la fumée.
+- **Contact** (phase Combat) : un zombie à moins de 1 m mord ; l'unité mordue continue, puis devient zombie après `delai_zombification` (10 s) et se relève en chasse là où elle est tombée (phase Nettoyage).
+- **Rayon dégagé** : aucun zombie placé à moins de `rayon_degage` (50 m par défaut) d'un groupe de départ.
+- Brest, un zombie par habitant, groupe de huit sans armes : première morsure à 18 s, groupe perdu à 51 s, 52 zombies en chasse au plus ; 2,7 ms par tick (2,6 sans humain).
 
 ### Unités
 

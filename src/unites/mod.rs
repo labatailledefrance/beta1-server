@@ -29,7 +29,7 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::Consigne;
 use beta1_common::tile::sections::GRID;
 
-use crate::app::{Phase, ScenarioEnCours};
+use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
 use crate::tiles::terrain::{CASE, P_EAU, P_PIETON, Terrain, case};
 use crate::tiles::{MiseEnService, TileActive, TilesActives};
@@ -100,6 +100,21 @@ pub struct OrdreJoueur {
     pub consigne: Consigne,
 }
 
+/// Unité mordue : elle devient zombie au tick `au`, et continue d'ici là (ZOMBIES.md).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mordue {
+    /// Tick de la morsure.
+    pub depuis: u64,
+    /// Tick de la zombification.
+    pub au: u64,
+    /// Type du zombie qu'elle deviendra.
+    pub genre: crate::catalogue::IdZombie,
+}
+
+/// Pertes (zombification) : le plugin des zombies relève les nouveaux zombies après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Pertes;
+
 /// Réception des ordres des joueurs (réseau) : l'application des ordres se range après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ReceptionOrdres;
@@ -134,7 +149,9 @@ impl Plugin for UnitesPlugin {
             .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(FixedUpdate, deployer.in_set(Phase::Tiles).after(MiseEnService))
             .add_systems(FixedUpdate, (trajet::planifier, reconcilier).chain().in_set(Phase::Decision))
-            .add_systems(FixedUpdate, avancer.in_set(Phase::Mouvement));
+            .add_systems(FixedUpdate, avancer.in_set(Phase::Mouvement))
+            .add_systems(FixedUpdate, encaisser_morsures.in_set(Phase::Combat).after(crate::zombies::chasse::Contacts))
+            .add_systems(FixedUpdate, zombifier.in_set(Phase::Nettoyage).in_set(Pertes));
     }
 }
 
@@ -225,6 +242,49 @@ fn anneau(r: i32) -> Vec<(i32, i32)> {
         c.push((-r, -d));
     }
     c
+}
+
+/// Morsures de ce tick : la première compte, une unité déjà mordue ne l'est pas deux fois.
+fn encaisser_morsures(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    mut lues: MessageReader<crate::zombies::chasse::Morsure>,
+    unites: Query<(Entity, &Unite), Without<Mordue>>,
+    mut commands: Commands,
+) {
+    let morsures: Vec<_> = lues.read().copied().collect();
+    if morsures.is_empty() {
+        return;
+    }
+    let par_numero: std::collections::BTreeMap<u32, Entity> = unites.iter().map(|(e, u)| (u.numero, e)).collect();
+    let mut deja = std::collections::BTreeSet::new();
+    for m in morsures {
+        let Some(&e) = par_numero.get(&m.unite) else { continue };
+        if !deja.insert(m.unite) {
+            continue;
+        }
+        let delai = catalogue.zombie(m.genre).map_or(0, |z| u64::from(z.delai_zombification));
+        commands.entity(e).insert(Mordue { depuis: tick.0, au: tick.0 + delai, genre: m.genre });
+        info!("unité {} mordue au tick {} : zombie dans {delai} ticks", m.unite, tick.0);
+    }
+}
+
+/// Les unités mordues dont le délai est passé deviennent zombies, par numéro croissant.
+fn zombifier(
+    tick: Res<Tick>,
+    planifications: Res<Planifications>,
+    unites: Query<(Entity, &Unite, &Mobile, &Mordue)>,
+    mut zombifications: MessageWriter<crate::zombies::chasse::Zombification>,
+    mut commands: Commands,
+) {
+    let mut perdues: Vec<_> = unites.iter().filter(|(_, _, _, m)| m.au <= tick.0).collect();
+    perdues.sort_unstable_by_key(|(_, u, _, _)| u.numero);
+    for (e, u, m, mordue) in perdues {
+        zombifications.write(crate::zombies::chasse::Zombification { pos: m.pos, genre: mordue.genre });
+        planifications.oublier(u.numero);
+        commands.entity(e).despawn();
+        info!("unité {} perdue : zombie au tick {}", u.numero, tick.0);
+    }
 }
 
 /// Applique les ordres reçus, dans l'ordre de réception ; numéros inconnus ignorés.

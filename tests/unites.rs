@@ -179,20 +179,19 @@ fn hash_d_etat_independant_des_threads_avec_des_unites() {
     assert_eq!(hash(1), hash(8));
 }
 
-/// Vraies tiles de Brest, si elles sont là : chaque membre sur une case praticable à pied.
-#[test]
-fn groupe_de_brest_sur_des_cases_praticables() {
+/// Monde du scénario officiel sur les vraies tiles de Brest, si elles sont là ;
+/// `densite` : zombies par habitant.
+fn monde_de_brest(densite: f32) -> Option<App> {
     use std::path::Path;
     use std::sync::Arc;
 
     use beta1_server::app::Monde;
     use beta1_server::tiles::Publication;
-    use beta1_server::tiles::terrain::case;
 
     let sortie = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/generated/essai-ci/sortie");
     if !sortie.join("paquets").is_dir() {
         eprintln!("pas de tiles de Brest : essai sauté");
-        return;
+        return None;
     }
     let d = commun::dossier();
     std::fs::create_dir_all(d.join("departements")).unwrap();
@@ -200,9 +199,21 @@ fn groupe_de_brest_sur_des_cases_praticables() {
     commun::ecrire_index(&d, commun::index_des_paquets(&sortie.join("paquets")));
     std::fs::write(d.join("COMPLET"), "").unwrap();
     let p = Arc::new(Publication::ouvrir(&d, 4).unwrap());
-    let m = Monde::new(commun::base(), Some(p), "officiel").unwrap();
+    let mut m = Monde::new(commun::base(), Some(p), "officiel").unwrap();
+    if let Some(s) = m.scenario.as_mut() {
+        s.densite_zombies = densite;
+    }
     let mut a = app::app(m, 8, false);
     app::avancer_de(&mut a, 60);
+    Some(a)
+}
+
+/// Vraies tiles de Brest, sans zombie : chaque membre sur une case praticable à pied, trajet à pied.
+#[test]
+fn groupe_de_brest_sur_des_cases_praticables() {
+    use beta1_server::tiles::terrain::case;
+
+    let Some(mut a) = monde_de_brest(0.0) else { return };
     let u = unites(&mut a);
     assert_eq!(u.len(), 8);
     let actives = a.world().resource::<TilesActives>().0.clone();
@@ -326,4 +337,111 @@ fn rafale_d_ordres_limitee() {
     jusqu_a(&mut a, |_| shared.ordres_perdus() >= 35);
     let perdus = shared.ordres_perdus();
     assert!((35..=40).contains(&perdus), "{perdus} ordres perdus");
+}
+
+/// Vraies tiles de Brest, un zombie par habitant : le groupe, sans armes, est perçu,
+/// poursuivi, mordu, puis zombifié.
+#[test]
+fn groupe_de_brest_sans_armes_submerge() {
+    use beta1_server::zombies::{Etat, Zombies};
+    let Some(mut a) = monde_de_brest(1.0) else { return };
+    let chasseurs = |a: &mut App| {
+        let mut q = a.world_mut().query::<&Zombies>();
+        q.iter(a.world()).map(|z| z.liste.iter().filter(|z| z.etat == Etat::Chasse).count()).sum::<usize>()
+    };
+    let (mut premier, mut chasse_max) = (None, 0);
+    let debut = std::time::Instant::now();
+    for s in 0..120 {
+        app::avancer_de(&mut a, 20);
+        chasse_max = chasse_max.max(chasseurs(&mut a));
+        let mut q = a.world_mut().query::<&beta1_server::unites::Mordue>();
+        if premier.is_none() && q.iter(a.world()).next().is_some() {
+            premier = Some(s + 1);
+        }
+        if unites(&mut a).is_empty() {
+            let ms = debut.elapsed().as_secs_f64() * 1000.0 / (20.0 * (s + 1) as f64);
+            eprintln!(
+                "Brest : première morsure à {premier:?} s, groupe perdu à {} s, {chasse_max} zombies en chasse au plus, \
+                 {ms:.2} ms par tick",
+                s + 1
+            );
+            return;
+        }
+    }
+    panic!("groupe encore là après 120 s ({premier:?}, {chasse_max} en chasse)");
+}
+
+/// Pose un zombie dans la tile `T`, à `local`, de cap `cap`.
+fn poser_zombie(a: &mut App, id: u32, local: [f32; 2], cap: f32) {
+    use beta1_server::zombies::{Zombie, Zombies};
+    let e = a.world().resource::<TilesActives>().0[&T];
+    let genre = commun::base().id_zombie("ordinaire").unwrap();
+    let mut z = a.world_mut().get_mut::<Zombies>(e).unwrap();
+    let k = beta1_server::tiles::terrain::case(local).unwrap();
+    z.occupation[k] += 1;
+    z.liste.push(Zombie::new(id, genre, local, cap));
+}
+
+fn zombie(a: &mut App, id: u32) -> Option<beta1_server::zombies::Zombie> {
+    let mut q = a.world_mut().query::<&beta1_server::zombies::Zombies>();
+    q.iter(a.world()).flat_map(|z| z.liste.iter()).find(|z| z.id == id).cloned()
+}
+
+#[test]
+fn zombie_voit_relaie_poursuit_mord_et_zombifie() {
+    use beta1_server::unites::Mordue;
+    use beta1_server::zombies::Etat;
+    let mut a = monde(2);
+    // Tiles d'essai : 42 habitants, des zombies errent déjà ; on les retire.
+    let mut q = a.world_mut().query::<&mut beta1_server::zombies::Zombies>();
+    for mut z in q.iter_mut(a.world_mut()) {
+        z.liste.clear();
+        z.occupation.iter_mut().for_each(|o| *o = 0);
+    }
+    assert_eq!(a.world().resource::<Tick>().0, 40);
+    let u0 = unites(&mut a)[0].1.pos;
+    assert_eq!(u0.tile, T);
+    // Z1 à 30 m à l'est, tourné vers l'unité ; Z2 juste à côté, tourné à l'opposé.
+    // Identifiants choisis : Z1 regarde au tick 60, aucun ne change de cap avant le tick 120.
+    let z1 = [u0.local[0] + 30.0, u0.local[1]];
+    poser_zombie(&mut a, 1000, z1, std::f32::consts::PI);
+    poser_zombie(&mut a, 1001, [z1[0], z1[1] + 1.5], 0.0);
+    app::avancer_de(&mut a, 19);
+    assert_eq!(zombie(&mut a, 1000).unwrap().etat, Etat::Errance, "pas encore regardé");
+    app::avancer_de(&mut a, 1);
+    let (v1, v2) = (zombie(&mut a, 1000).unwrap(), zombie(&mut a, 1001).unwrap());
+    assert_eq!((v1.etat, v1.alerte), (Etat::Chasse, 60), "vu au tick 60");
+    // Il chasse l'unité la plus proche de lui.
+    let plus_proche = unites(&mut a)
+        .iter()
+        .map(|u| u.1.pos)
+        .min_by(|p, q| p.distance(Pos { tile: T, local: z1 }).total_cmp(&q.distance(Pos { tile: T, local: z1 })))
+        .unwrap();
+    assert_eq!(v1.but, plus_proche);
+    // Z2 ne voyait pas (dos tourné, hors de l'odorat) : l'alerte lui est relayée, même but.
+    assert_eq!((v2.etat, v2.alerte, v2.but), (Etat::Chasse, 60, v1.but));
+    // Poursuite à environ 3 m/s : morsure en une dizaine de secondes.
+    let mut mordue = None;
+    for t in 0..400 {
+        app::avancer_de(&mut a, 1);
+        let mut q = a.world_mut().query::<(&Unite, &Mordue)>();
+        if let Some((u, m)) = q.iter(a.world()).next() {
+            mordue = Some((u.numero, m.depuis, m.au, t));
+            break;
+        }
+    }
+    let (numero, depuis, au, t) = mordue.expect("aucune morsure en 20 s");
+    eprintln!("morsure de l'unité {numero} {:.1} s après le contact visuel", t as f32 / 20.0);
+    assert_eq!(au - depuis, 200, "délai de zombification du zombie ordinaire : 10 s");
+    let avant = unites(&mut a).len();
+    let maintenant = a.world().resource::<Tick>().0;
+    app::avancer_de(&mut a, au - maintenant - 1);
+    assert!(unites(&mut a).iter().any(|u| u.0.numero == numero), "encore là jusqu'au tick de zombification");
+    app::avancer_de(&mut a, 1);
+    let apres = unites(&mut a);
+    assert!(apres.len() < avant && apres.iter().all(|u| u.0.numero != numero));
+    // Un nouveau zombie, en chasse, là où elle est tombée.
+    let mut q = a.world_mut().query::<&beta1_server::zombies::Zombies>();
+    let nouveaux = q.iter(a.world()).flat_map(|z| z.liste.iter()).filter(|z| z.id != 1000 && z.id != 1001).count();
+    assert!(nouveaux >= 1);
 }

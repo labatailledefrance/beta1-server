@@ -12,6 +12,7 @@ ecart_vitesse = 0.18
 facteur_eau = 0.4
 periode_cap = 4.0
 cone_vision = 120.0
+portee_vue = 800.0
 rayon_odorat = 10.0
 perception_errance = 1.0
 perception_chasse = 0.25

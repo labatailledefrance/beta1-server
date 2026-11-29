@@ -225,7 +225,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                         Err(_) => erreurs.ajouter(&lu.chemin, format!("groupes[{k}] : aucune unité « {m} »")),
                     }
                 }
-                groupes.push(GroupeInitial { position: position(g), membres });
+                groupes.push(GroupeInitial { position: position(g), membres, rayon_degage: g.rayon_degage as f32 });
             }
             scenarios.push(compiler_scenario(id, s, IdZombie(z as u16), groupes));
         }
@@ -320,6 +320,7 @@ fn compiler_zombie(id: &str, z: &objets::Zombie) -> Result<TypeZombie, Vec<Strin
         facteur_eau: z.facteur_eau as f32,
         periode_cap: ticks("periode_cap", z.periode_cap, &mut e),
         cos_demi_cone: (z.cone_vision / 2.0).to_radians().cos() as f32,
+        portee_vue: z.portee_vue as f32,
         rayon_odorat: z.rayon_odorat as f32,
         perception_errance: ticks("perception_errance", z.perception_errance, &mut e),
         perception_chasse: ticks("perception_chasse", z.perception_chasse, &mut e),

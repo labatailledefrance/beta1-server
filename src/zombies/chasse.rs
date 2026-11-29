@@ -1,0 +1,312 @@
+//! Chasse : perception des humains, relais de l'alerte, poursuite, contact
+//! (ZOMBIES.md, P-02, P-26).
+//!
+//! - **Perception** (phase Perception, en parallèle par tile) : chaque zombie
+//!   regarde à sa période (1 s en errance, 0,25 s en chasse, étalée par
+//!   identifiant). Il voit un humain à moins de sa portée, dans son cône en
+//!   errance (tout autour en chasse, ou s'il le sent de près), si le bâti ne
+//!   coupe pas la ligne de vue. Il le chasse : but = position vue, mémoire de
+//!   la proie.
+//! - **Relais** : un chasseur à l'alerte fraîche la passe à ses voisins
+//!   proches, qui chassent le même but. Comme une rumeur de proche en proche :
+//!   la foule converge sans que chacun ait vu la proie. Dans la tile seulement
+//!   (la foule déborde d'une tile en la traversant).
+//! - **Poursuite** (phase Mouvement) : droit vers le but, à la vitesse de
+//!   course, en glissant le long des obstacles ; fin de la mémoire, ou but
+//!   atteint sans alerte fraîche : retour à l'errance. Contournement par
+//!   champs de distance (P-03) à venir.
+//! - **Contact** (phase Combat) : un zombie à moins de son rayon de contact
+//!   mord ([`Morsure`]) ; l'humain mordu devient zombie après le délai de
+//!   zombification ([`Zombification`], relevé en phase Nettoyage).
+
+use bevy::prelude::*;
+
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::tile::sections::GRID;
+
+use super::{Etat, ProchainZombie, Zombie, Zombies};
+use crate::app::Tick;
+use crate::catalogue::{Catalogue, IdZombie};
+use crate::routes::grille::{Grille, case_globale};
+use crate::tiles::terrain::{self, P_BATI};
+use crate::tiles::{TileActive, TilesActives};
+use crate::unites::{Mobile, Unite};
+
+/// Humains candidats au plus, les plus proches, pour la ligne de vue.
+const CANDIDATS: usize = 4;
+/// Pas d'échantillonnage de la ligne de vue (m).
+const PAS_VUE: f32 = 1.5;
+/// Une alerte n'est relayée qu'à un voisin dont l'alerte est plus vieille d'au moins cela (ticks).
+const ECART_RELAIS: u64 = 4;
+/// Distance sous laquelle le but est atteint (m).
+const BUT_ATTEINT: f32 = 0.5;
+
+/// Un zombie a mordu une unité (phase Combat).
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Morsure {
+    /// Numéro de l'unité.
+    pub unite: u32,
+    /// Type du zombie qui a mordu : son délai de zombification.
+    pub genre: IdZombie,
+}
+
+/// Une unité mordue est devenue zombie (phase Nettoyage).
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Zombification {
+    /// Où.
+    pub pos: Pos,
+    /// Type de zombie.
+    pub genre: IdZombie,
+}
+
+/// Contacts des zombies : les plugins qui lisent les morsures se rangent après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Contacts;
+
+/// Humains au sol, triés par numéro : (numéro, position).
+fn humains(unites: &Query<(&Unite, &Mobile)>) -> Vec<(u32, Pos)> {
+    let mut h: Vec<(u32, Pos)> = unites.iter().map(|(u, m)| (u.numero, m.pos)).collect();
+    h.sort_unstable_by_key(|x| x.0);
+    h
+}
+
+/// Terrains des tiles actives (ligne de vue d'une tile à l'autre).
+fn grille(actives: &TilesActives, tiles: &Query<(&TileActive, &mut Zombies)>) -> Grille {
+    Grille::new(
+        actives.0.iter().filter_map(|(t, &e)| tiles.get(e).ok().map(|(a, _)| (*t, a.terrain.clone()))).collect(),
+    )
+}
+
+/// Le bâti ne coupe pas la ligne de vue de `a` à `b`.
+fn vue_libre(g: &Grille, a: Pos, b: Pos) -> bool {
+    let v = a.vector_to(b);
+    let n = ((v[0] * v[0] + v[1] * v[1]).sqrt() / PAS_VUE).ceil() as usize;
+    (1..n).all(|s| {
+        let f = s as f32 / n as f32;
+        g.passage(case_globale(a.offset([v[0] * f, v[1] * f]))) & P_BATI == 0
+    })
+}
+
+/// Perception, en parallèle par tile ; chaque zombie ne s'écrit que lui-même.
+pub fn percevoir(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    actives: Res<TilesActives>,
+    unites: Query<(&Unite, &Mobile)>,
+    mut tiles: Query<(&TileActive, &mut Zombies)>,
+) {
+    let h = humains(&unites);
+    if h.is_empty() {
+        return;
+    }
+    let g = grille(&actives, &tiles);
+    let portee = catalogue.zombies().iter().map(|z| z.portee_vue).fold(0.0f32, f32::max);
+    let t = tick.0;
+    let lots = bevy::ecs::batching::BatchingStrategy::fixed(1);
+    tiles.par_iter_mut().batching_strategy(lots).for_each(|(tile, mut z)| {
+        let centre = Pos { tile: tile.id, local: [0.0; 2] };
+        // Humains assez près de la tile pour être vus : (numéro, position, vecteur depuis le centre).
+        let proches: Vec<(u32, Pos, [f32; 2])> = h
+            .iter()
+            .filter_map(|&(n, p)| {
+                let v = centre.vector_to(p);
+                (v[0].abs() < 500.0 + portee && v[1].abs() < 500.0 + portee).then_some((n, p, v))
+            })
+            .collect();
+        if proches.is_empty() {
+            return;
+        }
+        let mut candidats: Vec<(f32, u32, Pos)> = Vec::new();
+        for zombie in z.liste.iter_mut() {
+            let tz = &catalogue.zombies()[zombie.genre.0 as usize];
+            let periode =
+                u64::from(if zombie.etat == Etat::Errance { tz.perception_errance } else { tz.perception_chasse });
+            if !(u64::from(zombie.id) + t).is_multiple_of(periode.max(1)) {
+                continue;
+            }
+            let (dir_x, dir_y) = (zombie.cap.cos(), zombie.cap.sin());
+            candidats.clear();
+            for &(n, p, v) in &proches {
+                let d = [v[0] - zombie.local[0], v[1] - zombie.local[1]];
+                let d2 = d[0] * d[0] + d[1] * d[1];
+                if d2 > tz.portee_vue * tz.portee_vue {
+                    continue;
+                }
+                let dist = d2.sqrt();
+                // Cône en errance, sauf s'il le sent de près.
+                if zombie.etat == Etat::Errance
+                    && dist > tz.rayon_odorat
+                    && d[0] * dir_x + d[1] * dir_y < tz.cos_demi_cone * dist
+                {
+                    continue;
+                }
+                candidats.push((dist, n, p));
+            }
+            candidats.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let moi = Pos { tile: tile.id, local: zombie.local };
+            if let Some(&(_, _, p)) = candidats.iter().take(CANDIDATS).find(|c| vue_libre(&g, moi, c.2)) {
+                zombie.etat = Etat::Chasse;
+                zombie.but = p;
+                zombie.alerte = t;
+                zombie.fin = t + u64::from(tz.memoire_proie);
+            }
+        }
+    });
+}
+
+/// Relais de l'alerte, dans chaque tile, en parallèle : calculé sur l'état
+/// d'avant le relais, puis appliqué (l'alerte la plus fraîche l'emporte).
+pub fn relayer(tick: Res<Tick>, catalogue: Res<Catalogue>, mut tiles: Query<(&TileActive, &mut Zombies)>) {
+    let t = tick.0;
+    let lots = bevy::ecs::batching::BatchingStrategy::fixed(1);
+    tiles.par_iter_mut().batching_strategy(lots).for_each(|(_, mut z)| {
+        let relaie = |zombie: &Zombie| {
+            let tz = &catalogue.zombies()[zombie.genre.0 as usize];
+            zombie.etat == Etat::Chasse
+                && t.saturating_sub(zombie.alerte) <= u64::from(tz.fraicheur_alerte)
+                && (u64::from(zombie.id) + t).is_multiple_of(2)
+        };
+        if !z.liste.iter().any(relaie) {
+            return;
+        }
+        // Index des zombies par case de 2 m : (case, rang), trié.
+        let mut index: Vec<(u32, u32)> = z
+            .liste
+            .iter()
+            .enumerate()
+            .filter_map(|(r, zombie)| terrain::case(zombie.local).map(|k| (k as u32, r as u32)))
+            .collect();
+        index.sort_unstable();
+        let g = GRID as i32;
+        // (rang du voisin, alerte, but)
+        let mut relais: Vec<(u32, u64, Pos)> = Vec::new();
+        for zombie in z.liste.iter().filter(|zombie| relaie(zombie)) {
+            let tz = &catalogue.zombies()[zombie.genre.0 as usize];
+            let Some(k) = terrain::case(zombie.local) else { continue };
+            let (i0, j0) = ((k % GRID) as i32, (k / GRID) as i32);
+            let r = (tz.rayon_relais / terrain::CASE).ceil() as i32;
+            for j in (j0 - r).max(0)..=(j0 + r).min(g - 1) {
+                for i in (i0 - r).max(0)..=(i0 + r).min(g - 1) {
+                    let c = (j * g + i) as u32;
+                    let d = index.partition_point(|x| x.0 < c);
+                    for &(_, rang) in index[d..].iter().take_while(|x| x.0 == c) {
+                        let v = &z.liste[rang as usize];
+                        let dx = [v.local[0] - zombie.local[0], v.local[1] - zombie.local[1]];
+                        let proche = dx[0] * dx[0] + dx[1] * dx[1] < tz.rayon_relais * tz.rayon_relais;
+                        if proche && v.alerte + ECART_RELAIS < zombie.alerte {
+                            relais.push((rang, zombie.alerte, zombie.but));
+                        }
+                    }
+                }
+            }
+        }
+        for (rang, alerte, but) in relais {
+            let v = &mut z.liste[rang as usize];
+            if v.alerte < alerte {
+                let tz = &catalogue.zombies()[v.genre.0 as usize];
+                (v.etat, v.alerte, v.but, v.fin) = (Etat::Chasse, alerte, but, t + u64::from(tz.memoire_proie));
+            }
+        }
+    });
+}
+
+/// Pas d'un zombie en chasse : droit vers son but, à la vitesse de course.
+/// Rend `None` quand il retourne à l'errance.
+pub fn pas_de_chasse(z: &mut Zombie, tz: &crate::catalogue::TypeZombie, tile: TileId, tick: u64) -> Option<[f32; 2]> {
+    if tick > z.fin {
+        z.etat = Etat::Errance;
+        return None;
+    }
+    let v = Pos { tile, local: z.local }.vector_to(z.but);
+    let d = (v[0] * v[0] + v[1] * v[1]).sqrt();
+    if d < BUT_ATTEINT {
+        // Arrivé sans avoir revu la proie : il ne sait plus où aller.
+        if tick.saturating_sub(z.alerte) > u64::from(tz.fraicheur_alerte) {
+            z.etat = Etat::Errance;
+            return None;
+        }
+        return Some([0.0; 2]);
+    }
+    Some([v[0] / d, v[1] / d])
+}
+
+/// Contacts : pour chaque unité, dans l'ordre des numéros, le premier zombie à
+/// portée de morsure (tile de l'unité et tiles voisines).
+pub fn contacts(
+    catalogue: Res<Catalogue>,
+    actives: Res<TilesActives>,
+    unites: Query<(&Unite, &Mobile)>,
+    tiles: Query<&Zombies>,
+    mut morsures: MessageWriter<Morsure>,
+) {
+    let rayon = catalogue.zombies().iter().map(|z| z.rayon_contact).fold(0.0f32, f32::max);
+    for (numero, p) in humains(&unites) {
+        let mut voisines = vec![p.tile];
+        for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)] {
+            let t = TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy };
+            let c = Pos { tile: t, local: [0.0; 2] }.vector_to(p);
+            if c[0].abs() < 500.0 + rayon && c[1].abs() < 500.0 + rayon {
+                voisines.push(t);
+            }
+        }
+        let mordeur = voisines.iter().find_map(|t| {
+            let z = tiles.get(*actives.0.get(t)?).ok()?;
+            z.liste.iter().find_map(|zombie| {
+                let tz = &catalogue.zombies()[zombie.genre.0 as usize];
+                let d = Pos { tile: *t, local: zombie.local }.distance(p);
+                (d < tz.rayon_contact).then_some(zombie.genre)
+            })
+        });
+        if let Some(genre) = mordeur {
+            morsures.write(Morsure { unite: numero, genre });
+        }
+    }
+}
+
+/// Les humains zombifiés se relèvent, en chasse, là où ils sont tombés.
+pub fn relever(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    actives: Res<TilesActives>,
+    mut lus: MessageReader<Zombification>,
+    mut prochain: ResMut<ProchainZombie>,
+    mut tiles: Query<(&TileActive, &mut Zombies)>,
+) {
+    for z in lus.read() {
+        let Some((_, mut zs)) = actives.0.get(&z.pos.tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
+        let Some(k) = terrain::case(z.pos.local) else { continue };
+        let tz = &catalogue.zombies()[z.genre.0 as usize];
+        let id = prochain.0;
+        prochain.0 = prochain.0.wrapping_add(1);
+        zs.occupation[k] = zs.occupation[k].saturating_add(1);
+        let mut nouveau = Zombie::new(id, z.genre, z.pos.local, 0.0);
+        (nouveau.etat, nouveau.but, nouveau.alerte, nouveau.fin) =
+            (Etat::Chasse, z.pos, tick.0, tick.0 + u64::from(tz.memoire_proie));
+        zs.liste.push(nouveau);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::tiles::terrain::{P_PIETON, P_ZOMBIE, Terrain};
+
+    #[test]
+    fn le_bati_coupe_la_vue() {
+        let t = TileId { ix: 146, iy: 6837 };
+        let mut te = Terrain::mer(t);
+        for j in 0..GRID {
+            for i in 0..GRID {
+                te.passage[j * GRID + i] = if i == 250 && j > 200 { P_BATI } else { P_PIETON | P_ZOMBIE };
+            }
+        }
+        let g = Grille::new([(t, Arc::new(te))].into_iter().collect());
+        let p = |x: f32, y: f32| Pos { tile: t, local: [x, y] };
+        // Mur nord-sud en x ≈ 1, au nord de y ≈ -99.
+        assert!(!vue_libre(&g, p(-50.0, 100.0), p(50.0, 100.0)));
+        assert!(vue_libre(&g, p(-50.0, -200.0), p(50.0, -200.0)));
+        assert!(vue_libre(&g, p(-50.0, 100.0), p(-10.0, 300.0)));
+    }
+}
