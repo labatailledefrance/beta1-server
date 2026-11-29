@@ -241,3 +241,89 @@ fn groupe_de_brest_sur_des_cases_praticables() {
     app::avancer_de(&mut a, (longueur / 1.4 * 20.0) as u64 + 100);
     assert!(unites(&mut a)[0].1.pos.distance(t.arrivee.unwrap()) < 0.06);
 }
+
+/// Monde servi sur un vrai socket, avec le plugin réseau ; rend l'URL et l'état partagé.
+fn monde_en_ligne() -> (App, String, std::sync::Arc<beta1_server::reseau::Shared>) {
+    use beta1_server::reseau::{ReseauPlugin, Shared, listen};
+    let p = commun::ouvrir(&[&[T, EST]]);
+    let m = beta1_server::app::Monde::new(commun::base(), Some(p), "officiel").unwrap();
+    let shared = std::sync::Arc::new(Shared::new(m.camera(), m.depart(), m.catalogue.octets().to_vec()));
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("ws://{}", l.local_addr().unwrap());
+    listen(l, shared.clone());
+    let mut a = app::app(m, 2, false);
+    a.add_plugins(ReseauPlugin(shared.clone()));
+    app::verifier(&mut a).unwrap();
+    app::avancer_de(&mut a, 40);
+    (a, url, shared)
+}
+
+fn client(url: &str) -> tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>> {
+    use beta1_common::protocol::{ClientMessage, FINGERPRINT};
+    let (mut ws, _) = tungstenite::connect(url).unwrap();
+    ws.send(tungstenite::Message::Binary(ClientMessage::Hello { fingerprint: FINGERPRINT }.encode().into())).unwrap();
+    ws
+}
+
+fn envoyer(
+    ws: &mut tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>,
+    unites: Vec<u32>,
+    consigne: beta1_common::protocol::Consigne,
+) {
+    let m = beta1_common::protocol::ClientMessage::Ordre { unites, consigne };
+    ws.send(tungstenite::Message::Binary(m.encode().into())).unwrap();
+}
+
+/// Avance tick par tick jusqu'à ce que `f` soit vrai (les ordres arrivent par le réseau, de façon asynchrone).
+fn jusqu_a(a: &mut App, mut f: impl FnMut(&mut App) -> bool) {
+    let debut = std::time::Instant::now();
+    while !f(a) {
+        assert!(debut.elapsed().as_secs() < 10, "rien reçu en 10 s");
+        app::avancer_de(a, 1);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn ordre_d_un_joueur_par_le_reseau_en_formation() {
+    use beta1_common::protocol::Consigne;
+    let (mut a, url, _shared) = monde_en_ligne();
+    let mut ws = client(&url);
+    let but = unites(&mut a)[0].1.pos.offset([20.0, 0.0]);
+    // Quatre unités, dont un numéro inconnu (ignoré).
+    envoyer(&mut ws, vec![0, 1, 2, 3, 999], Consigne::Rejoindre { but });
+    jusqu_a(&mut a, |a| unites(a)[0].2 != Ordre::Tenir);
+    let u = unites(&mut a);
+    // Formation en carré de 2 × 2 (4 connues) : écarts de 3 m, le premier rang au but.
+    let buts: Vec<Pos> = u[..4]
+        .iter()
+        .map(|(_, _, o)| match o {
+            Ordre::Rejoindre { but } => *but,
+            Ordre::Tenir => panic!("ordre non appliqué"),
+        })
+        .collect();
+    assert_eq!(buts[0], but.offset([-1.5, 0.0]));
+    assert_eq!(buts[1], but.offset([1.5, 0.0]));
+    assert_eq!(buts[2], but.offset([-1.5, -3.0]));
+    assert_eq!(buts[3], but.offset([1.5, -3.0]));
+    assert_eq!(u[4].2, Ordre::Tenir, "les autres gardent leur ordre");
+    // Le dernier ordre l'emporte.
+    envoyer(&mut ws, vec![1], Consigne::Tenir);
+    jusqu_a(&mut a, |a| unites(a)[1].2 == Ordre::Tenir);
+    assert!(matches!(unites(&mut a)[0].2, Ordre::Rejoindre { .. }));
+}
+
+#[test]
+fn rafale_d_ordres_limitee() {
+    use beta1_common::protocol::Consigne;
+    let (mut a, url, shared) = monde_en_ligne();
+    let mut ws = client(&url);
+    let p = unites(&mut a)[0].1.pos;
+    // 60 ordres d'un coup : la rafale en laisse passer 20 (et quelques jetons revenus).
+    for k in 0..60 {
+        envoyer(&mut ws, vec![0], Consigne::Rejoindre { but: p.offset([k as f32, 0.0]) });
+    }
+    jusqu_a(&mut a, |_| shared.ordres_perdus() >= 35);
+    let perdus = shared.ordres_perdus();
+    assert!((35..=40).contains(&perdus), "{perdus} ordres perdus");
+}
