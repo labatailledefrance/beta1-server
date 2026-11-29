@@ -119,10 +119,11 @@ pub fn ouvrir(paquets: &[&[TileId]]) -> Arc<Publication> {
     Arc::new(Publication::ouvrir(&d, 4).unwrap())
 }
 
-/// Monde du scénario officiel, avec ces tiles actives au départ.
+/// Monde du scénario officiel, avec ces tiles actives au départ et sans ses groupes.
 pub fn monde(publication: Option<Arc<Publication>>, tiles: Vec<TileId>) -> Monde {
     let c = base();
     let mut s = c.scenario("officiel").unwrap().clone();
     s.tiles_actives = tiles;
+    s.groupes.clear();
     Monde { catalogue: c, publication, scenario: Some(s) }
 }

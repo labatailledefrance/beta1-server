@@ -27,7 +27,7 @@ use bevy::prelude::*;
 use fluent_syntax::ast::Entry;
 
 use beta1_common::catalogue::Contenu;
-use beta1_common::geo::TileId;
+use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::TICKS_PER_SECOND;
 
 use objets::Objet;
@@ -74,7 +74,8 @@ impl fmt::Display for Erreurs {
 impl std::error::Error for Erreurs {}
 
 pub use beta1_common::catalogue::{
-    ClasseItineraire, IdItineraire, IdZombie, Scenario, Textes, TypeZombie, identifiant_valide,
+    ClasseItineraire, GroupeInitial, IdItineraire, IdUnite, IdZombie, Scenario, Textes, TypeUnite, TypeZombie,
+    identifiant_valide,
 };
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
@@ -180,23 +181,53 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     }
                 }
             },
-            Objet::Scenario(_) => {}
+            Objet::Scenario(_) | Objet::Unite(_) => {}
             Objet::Itineraire(i) => itineraires.push(compiler_itineraire(id, i)),
         }
     }
     if itineraires.len() > u8::MAX as usize {
         erreurs.ajouter(racine, "plus de 255 classes d'itinéraire");
     }
-    // Les scénarios renvoient aux zombies : après eux.
+    // Les unités renvoient aux itinéraires : après eux.
+    let mut unites = Vec::new();
+    for ((_, id), lu) in &objets {
+        if let Objet::Unite(u) = &lu.objet {
+            match itineraires.binary_search_by(|c| c.id.as_str().cmp(&u.itineraire)) {
+                Ok(i) => unites.push(TypeUnite {
+                    id: id.clone(),
+                    itineraire: IdItineraire(i as u8),
+                    vitesse_marche: u.vitesse_marche as f32,
+                    vitesse_course: u.vitesse_course as f32,
+                }),
+                Err(_) => {
+                    erreurs.ajouter(&lu.chemin, format!("itineraire « {} » : aucune classe de ce nom", u.itineraire))
+                }
+            }
+        }
+    }
+    if unites.len() > u16::MAX as usize {
+        erreurs.ajouter(racine, "plus de 65 535 types d'unités");
+    }
+    // Les scénarios renvoient aux zombies et aux unités : après eux.
     for ((_, id), lu) in &objets {
         if let Objet::Scenario(s) = &lu.objet {
             let ids: Vec<&str> = zombies.iter().map(|z| z.id.as_str()).collect();
-            match ids.binary_search(&s.type_zombie.as_str()) {
-                Ok(i) => scenarios.push(compiler_scenario(id, s, IdZombie(i as u16))),
-                Err(_) => {
-                    erreurs.ajouter(&lu.chemin, format!("type_zombie « {} » : aucun zombie de ce nom", s.type_zombie))
+            let Ok(z) = ids.binary_search(&s.type_zombie.as_str()) else {
+                erreurs.ajouter(&lu.chemin, format!("type_zombie « {} » : aucun zombie de ce nom", s.type_zombie));
+                continue;
+            };
+            let mut groupes = Vec::new();
+            for (k, g) in s.groupes.iter().enumerate() {
+                let mut membres = Vec::new();
+                for m in &g.membres {
+                    match unites.binary_search_by(|u| u.id.as_str().cmp(m)) {
+                        Ok(i) => membres.push(IdUnite(i as u16)),
+                        Err(_) => erreurs.ajouter(&lu.chemin, format!("groupes[{k}] : aucune unité « {m} »")),
+                    }
                 }
+                groupes.push(GroupeInitial { position: position(g), membres });
             }
+            scenarios.push(compiler_scenario(id, s, IdZombie(z as u16), groupes));
         }
     }
     if zombies.len() > u16::MAX as usize {
@@ -210,6 +241,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         zombies,
         scenarios,
         itineraires,
+        unites,
         textes,
     };
     // Ce que la validation laisse passer, le décodage du client l'accepte : sinon, c'est un défaut ici.
@@ -318,7 +350,16 @@ fn compiler_itineraire(id: &str, i: &objets::Itineraire) -> ClasseItineraire {
     }
 }
 
-fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie) -> Scenario {
+/// Position d'un groupe : coordonnées projetées (m) en tile + position locale centrée.
+fn position(g: &objets::Groupe) -> Pos {
+    let (ix, iy) = ((g.x / 1000.0).floor(), (g.y / 1000.0).floor());
+    let local = [(g.x - ix * 1000.0 - 500.0) as f32, (g.y - iy * 1000.0 - 500.0) as f32];
+    // Bornes déjà vérifiées : la zone et x sont valides.
+    let tile = TileId::from_zone(g.zone.indice(), ix as i32, iy as i32).unwrap_or(TileId { ix: 0, iy: 0 });
+    Pos { tile, local }.normalized()
+}
+
+fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie, groupes: Vec<GroupeInitial>) -> Scenario {
     let mut tiles = std::collections::BTreeSet::new();
     for r in &s.tiles_actives {
         for x in r.x[0]..=r.x[1] {
@@ -340,6 +381,7 @@ fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie) -> S
         type_zombie,
         zones_peuplees: zones,
         tiles_actives: tiles.into_iter().collect(),
+        groupes,
     }
 }
 

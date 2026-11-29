@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Chef de groupe (documentation/game-elements/units/infanterie/chef-de-groupe.md).
+# Valeurs de départ : hypothèses (fantassin équipé), à régler en tests de jeu (D-06).
+[unite]
+itineraire = "pieton"
+vitesse_marche = 1.4
+vitesse_course = 3.5

@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Fusilier (documentation/game-elements/units/infanterie/fusilier.md).
+# Valeurs de départ : hypothèses (fantassin équipé), à régler en tests de jeu (D-06).
+[unite]
+itineraire = "pieton"
+vitesse_marche = 1.4
+vitesse_course = 3.5
