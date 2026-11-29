@@ -4,13 +4,23 @@ mod commun;
 
 use bevy::prelude::*;
 
+use beta1_common::geo::{Pos, TileId};
 use beta1_server::app::{self, Tick};
 use beta1_server::determinisme::StateHash;
-use beta1_server::unites::{Mobile, Ordre, Unite};
+use beta1_server::routes::grille::Grille;
+use beta1_server::tiles::terrain::{P_EAU, P_PIETON};
+use beta1_server::tiles::{TileActive, TilesActives};
+use beta1_server::unites::{DELAI_CHEMIN, Mobile, Ordre, Trajet, Unite};
 
-/// Monde du scénario officiel, sans données (tout est mer) : le groupe est posé en ligne.
+/// Tile du groupe du scénario officiel (Saint-Martin), et sa voisine à l'est.
+const T: TileId = TileId { ix: 146, iy: 6837 };
+const EST: TileId = TileId { ix: 147, iy: 6837 };
+
+/// Monde du scénario officiel sur deux tiles d'essai (bâti à l'ouest, rivière, mer
+/// au sud) ; le groupe est à (-100, 100) dans `T`, sur la terre.
 fn monde(threads: usize) -> App {
-    let m = beta1_server::app::Monde::new(commun::base(), None, "officiel").unwrap();
+    let p = commun::ouvrir(&[&[T, EST]]);
+    let m = beta1_server::app::Monde::new(commun::base(), Some(p), "officiel").unwrap();
     let mut a = app::app(m, threads, false);
     // Activation de la tile du groupe, puis déploiement.
     app::avancer_de(&mut a, 40);
@@ -72,7 +82,9 @@ fn rejoindre_a_la_vitesse_de_marche_puis_y_rester() {
     let depart = unites(&mut a)[0].1.pos;
     let but = depart.offset([14.0, 0.0]);
     donner(&mut a, 0, Ordre::Rejoindre { but });
-    // 14 m à 1,4 m/s : 10 s, soit 200 ticks.
+    // Itinéraire repris après DELAI_CHEMIN, puis 14 m à 1,4 m/s : 10 s, soit 200 ticks.
+    app::avancer_de(&mut a, DELAI_CHEMIN);
+    assert_eq!(unites(&mut a)[0].1.pos, depart, "immobile pendant le calcul");
     app::avancer_de(&mut a, 180);
     let d = unites(&mut a)[0].1.pos.distance(but);
     assert!((1.0..2.0).contains(&d), "à 9 s : {d} m du but");
@@ -80,9 +92,9 @@ fn rejoindre_a_la_vitesse_de_marche_puis_y_rester() {
     let u = unites(&mut a)[0];
     assert!(u.1.pos.distance(but) < 0.06, "à 10,5 s : {} m du but", u.1.pos.distance(but));
     assert!(u.1.cap.abs() < 1e-3, "cap vers l'est : {}", u.1.cap);
-    // L'état désiré reste : poussée de 5 m, l'unité revient.
+    // L'état désiré reste : poussée de 5 m, l'unité refait son itinéraire et revient.
     pousser(&mut a, 0, [0.0, 5.0]);
-    app::avancer_de(&mut a, 80);
+    app::avancer_de(&mut a, 140);
     assert!(unites(&mut a)[0].1.pos.distance(but) < 0.06);
     // Les autres n'ont pas bougé.
     assert_eq!(unites(&mut a)[1].2, Ordre::Tenir);
@@ -93,11 +105,65 @@ fn le_dernier_ordre_l_emporte() {
     let mut a = monde(2);
     let depart = unites(&mut a)[0].1.pos;
     donner(&mut a, 0, Ordre::Rejoindre { but: depart.offset([100.0, 0.0]) });
-    app::avancer_de(&mut a, 20);
+    app::avancer_de(&mut a, DELAI_CHEMIN + 20);
     let ici = unites(&mut a)[0].1.pos;
     donner(&mut a, 0, Ordre::Tenir);
     app::avancer_de(&mut a, 20);
     assert_eq!(unites(&mut a)[0].1.pos, ici);
+}
+
+fn trajet(a: &mut App, numero: u32) -> Trajet {
+    let mut q = a.world_mut().query::<(&Unite, &Trajet)>();
+    q.iter(a.world()).find(|(u, _)| u.numero == numero).map(|(_, t)| t.clone()).unwrap()
+}
+
+fn grille(a: &mut App) -> Grille {
+    let actives = a.world().resource::<TilesActives>().0.clone();
+    let tiles = actives.iter().map(|(id, &e)| (*id, a.world().get::<TileActive>(e).unwrap().terrain.clone()));
+    Grille::new(tiles.collect())
+}
+
+#[test]
+fn but_dans_le_bati_ramene_a_la_lisiere() {
+    let mut a = monde(2);
+    // Bâti à l'ouest de i = 100 (x < -300) : le but est ramené sur la case praticable la plus proche.
+    let but = Pos { tile: T, local: [-450.0, 100.0] };
+    donner(&mut a, 0, Ordre::Rejoindre { but });
+    app::avancer_de(&mut a, DELAI_CHEMIN + 200);
+    let t = trajet(&mut a, 0);
+    assert!(!t.echec && t.pour == Some(but));
+    let fin = t.arrivee.unwrap();
+    assert!((fin.local[0] + 299.0).abs() < 0.01 && (fin.local[1] - 101.0).abs() < 1.01, "{fin:?}");
+    let g = grille(&mut a);
+    assert!(g.passe(unites(&mut a)[0].1.pos, P_PIETON));
+}
+
+#[test]
+fn trajet_repris_au_tick_fixe_et_mur_infranchissable() {
+    let mut a = monde(2);
+    let depart = unites(&mut a)[2].1.pos;
+    // Tiles d'essai : bâti à l'ouest de chaque tile, la voisine de l'est est derrière un mur.
+    let but = Pos { tile: EST, local: [-200.0, 100.0] };
+    donner(&mut a, 2, Ordre::Rejoindre { but });
+    // Lancé au tick suivant l'ordre, repris DELAI_CHEMIN ticks plus tard.
+    app::avancer_de(&mut a, DELAI_CHEMIN);
+    assert_eq!(trajet(&mut a, 2).pour, None, "pas avant le tick fixé");
+    app::avancer_de(&mut a, 1);
+    let t = trajet(&mut a, 2);
+    assert_eq!((t.pour, t.echec), (Some(but), true));
+    app::avancer_de(&mut a, 40);
+    assert_eq!(unites(&mut a)[2].1.pos, depart);
+}
+
+#[test]
+fn sans_chemin_on_attend() {
+    let mut a = monde(2);
+    let depart = unites(&mut a)[1].1.pos;
+    // En mer, hors des tiles actives : aucun chemin.
+    donner(&mut a, 1, Ordre::Rejoindre { but: Pos { tile: TileId { ix: 100, iy: 6000 }, local: [0.0; 2] } });
+    app::avancer_de(&mut a, DELAI_CHEMIN + 40);
+    assert!(trajet(&mut a, 1).echec);
+    assert_eq!(unites(&mut a)[1].1.pos, depart);
 }
 
 #[test]
@@ -120,8 +186,8 @@ fn groupe_de_brest_sur_des_cases_praticables() {
     use std::sync::Arc;
 
     use beta1_server::app::Monde;
-    use beta1_server::tiles::terrain::{P_EAU, P_PIETON, case};
-    use beta1_server::tiles::{Publication, TileActive, TilesActives};
+    use beta1_server::tiles::Publication;
+    use beta1_server::tiles::terrain::case;
 
     let sortie = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/generated/essai-ci/sortie");
     if !sortie.join("paquets").is_dir() {
@@ -151,4 +217,27 @@ fn groupe_de_brest_sur_des_cases_praticables() {
     let loin = u.iter().map(|(_, m, _)| m.pos.distance(centre)).fold(0.0f32, f32::max);
     eprintln!("Brest : groupe posé à {loin:.1} m au plus du point du scénario");
     assert!(loin < 100.0);
+    // Ordre à 600 m au nord-est, dans une autre tile : trajet à pied sur des cases praticables.
+    let depart = u[0].1.pos;
+    let but = depart.offset([450.0, 400.0]);
+    donner(&mut a, 0, Ordre::Rejoindre { but });
+    app::avancer_de(&mut a, DELAI_CHEMIN + 1);
+    let t = trajet(&mut a, 0);
+    assert!(!t.echec && t.pour == Some(but), "pas de chemin vers {but:?}");
+    let g = grille(&mut a);
+    let mut prec = depart;
+    let mut longueur = 0.0;
+    for p in &t.pas {
+        assert!(g.segment_ok(prec, p.pos, P_PIETON, P_EAU), "{prec:?} → {:?}", p.pos);
+        longueur += prec.distance(p.pos);
+        prec = p.pos;
+    }
+    eprintln!(
+        "Brest : {} pas, {longueur:.0} m pour {:.0} m à vol d'oiseau, arrivée à {:.1} m du but",
+        t.pas.len(),
+        depart.distance(but),
+        t.arrivee.unwrap().distance(but)
+    );
+    app::avancer_de(&mut a, (longueur / 1.4 * 20.0) as u64 + 100);
+    assert!(unites(&mut a)[0].1.pos.distance(t.arrivee.unwrap()) < 0.06);
 }
