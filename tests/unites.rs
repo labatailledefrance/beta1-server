@@ -538,3 +538,31 @@ fn groupe_de_brest_arme() {
     );
     assert!(abattus > 0);
 }
+
+#[test]
+fn le_client_recoit_les_unites_de_sa_vue() {
+    use beta1_common::protocol::{ClientMessage, ServerMessage};
+    let (mut a, url, _shared) = monde_en_ligne();
+    let mut ws = client(&url);
+    let u0 = unites(&mut a)[0].1.pos;
+    ws.send(tungstenite::Message::Binary(ClientMessage::vue(u0, 500.0).encode().into())).unwrap();
+    let debut = std::time::Instant::now();
+    loop {
+        assert!(debut.elapsed().as_secs() < 10, "aucune unité reçue");
+        app::avancer_de(&mut a, 2);
+        // Lecture non bloquante : le flux tourne pendant que la simulation avance.
+        if let tungstenite::stream::MaybeTlsStream::Plain(s) = ws.get_mut() {
+            s.set_nonblocking(true).unwrap();
+        }
+        let Ok(tungstenite::Message::Binary(b)) = ws.read() else { continue };
+        if let Ok(ServerMessage::Unites { unites, .. }) = ServerMessage::decode(&b) {
+            if unites.is_empty() {
+                continue;
+            }
+            assert_eq!(unites.len(), 8);
+            assert!(unites.windows(2).all(|w| w[0].numero < w[1].numero));
+            assert_eq!(unites[0].pos, u0);
+            return;
+        }
+    }
+}

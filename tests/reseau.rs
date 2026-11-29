@@ -59,7 +59,7 @@ fn bonjour(url: &str, s: &Shared) -> Ws {
 
 /// Zombie immobile.
 fn immobile(id: u32, local: [f32; 2]) -> ZombieInst {
-    ZombieInst { id, local, cap: 0.0, vitesse: [0.0; 2] }
+    ZombieInst { id, local, cap: 0.0, vitesse: [0.0; 2], chasse: false }
 }
 
 /// Instantané : une ligne de zombies immobiles tous les 10 m vers l'est, depuis le centre de Brest.
@@ -69,7 +69,7 @@ fn ligne(n: usize) -> Instantane {
         let p = CAMERA.offset([k as f32 * 10.0, 0.0]);
         tiles.entry(p.tile).or_insert_with(Vec::new).push(immobile(k as u32, p.local));
     }
-    Instantane { tick: 8, tiles, densites: None, ecarts: None }
+    Instantane { tick: 8, tiles, ..Default::default() }
 }
 
 /// Miroir du client : applique les messages comme lui, et estime les positions.
@@ -183,14 +183,20 @@ fn estime_fidele_sous_budget() {
     let mut ecarts_finaux = Vec::new();
     for etat in 0..300u64 {
         let tick = etat * 2;
-        let mut inst = Instantane { tick, tiles: BTreeMap::new(), densites: None, ecarts: None };
+        let mut inst = Instantane { tick, ..Default::default() };
         for (k, p) in pos.iter_mut().enumerate() {
             let cap = depart[k].2 + (tick / 80) as f32 * 1.3;
             let v = [cap.cos() * 0.5, cap.sin() * 0.5];
             if etat > 0 {
                 *p = p.offset([v[0] * 0.1, v[1] * 0.1]);
             }
-            inst.tiles.entry(p.tile).or_default().push(ZombieInst { id: k as u32, local: p.local, cap, vitesse: v });
+            inst.tiles.entry(p.tile).or_default().push(ZombieInst {
+                id: k as u32,
+                local: p.local,
+                cap,
+                vitesse: v,
+                chasse: false,
+            });
         }
         let m = suivi.maj(&inst, CAMERA, 1000.0);
         tailles.push(m.encode().len());
@@ -259,7 +265,7 @@ fn densites_par_case_et_par_distance() {
     assert_eq!(d.niveaux[399], 8);
     assert_eq!(d.niveaux.iter().filter(|v| **v != 0).count(), 2);
     // 11 × 11 tiles pleines autour de Brest : les plus proches d'abord, dans le budget.
-    let mut inst = Instantane { tick: 40, tiles: BTreeMap::new(), densites: None, ecarts: None };
+    let mut inst = Instantane { tick: 40, ..Default::default() };
     let pleine: Vec<ZombieInst> =
         (0..400).map(|k| immobile(k, [(k % 20) as f32 * 50.0 - 475.0, (k / 20) as f32 * 50.0 - 475.0])).collect();
     let mut densites = BTreeMap::new();
@@ -299,6 +305,7 @@ fn comptes_des_tiles_eloignees() {
         s.broadcast_etat(ServerMessage::State { tick: 40 }.encode(), inst.clone());
         assert_eq!(read(&mut ws), ServerMessage::State { tick: 40 });
         let ServerMessage::Zombies { .. } = read_ou_rien(&mut ws) else { continue };
+        assert!(matches!(read(&mut ws), ServerMessage::Unites { .. }));
         let ServerMessage::Comptes { tiles, .. } = read(&mut ws) else { panic!("comptes attendus") };
         break tiles;
     };
@@ -307,5 +314,29 @@ fn comptes_des_tiles_eloignees() {
     s.broadcast_etat(ServerMessage::State { tick: 42 }.encode(), inst);
     assert_eq!(read(&mut ws), ServerMessage::State { tick: 42 });
     assert!(matches!(read(&mut ws), ServerMessage::Zombies { .. }));
+    assert!(matches!(read(&mut ws), ServerMessage::Unites { .. }));
     assert_eq!(read_ou_rien(&mut ws), ServerMessage::State { tick: 0 }, "pas de comptes");
+}
+
+/// Unités et tirs : seulement ceux proches de la vue.
+#[test]
+fn unites_et_tirs_proches_de_la_vue() {
+    use beta1_common::protocol::{TirVue, UniteVue};
+    use beta1_server::reseau::unites_vues;
+    let u =
+        |numero, d: f32| UniteVue { numero, genre: 0, pos: CAMERA.offset([d, 0.0]), cap: 0, drapeaux: 0, but: None };
+    let inst = Instantane {
+        tick: 12,
+        unites: vec![u(1, 10.0), u(2, 4900.0), u(3, 5100.0)],
+        tirs: vec![
+            TirVue::new(CAMERA, CAMERA.offset([200.0, 0.0]), true).unwrap(),
+            TirVue::new(CAMERA.offset([3000.0, 0.0]), CAMERA.offset([3100.0, 0.0]), false).unwrap(),
+        ],
+        ..Default::default()
+    };
+    let ServerMessage::Unites { tick, unites, tirs } = unites_vues(&inst, CAMERA) else { panic!() };
+    assert_eq!(tick, 12);
+    assert_eq!(unites.iter().map(|u| u.numero).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(tirs.len(), 1);
+    assert!(tirs[0].abat);
 }

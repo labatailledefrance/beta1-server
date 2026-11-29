@@ -69,6 +69,17 @@ pub struct Abattu {
     pub zombie: u32,
 }
 
+/// Un coup tiré (phase Combat) : pour les clients, et bientôt le bruit.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct TirEffectue {
+    /// Tireur.
+    pub de: Pos,
+    /// Point visé.
+    pub vers: Pos,
+    /// Le coup a abattu le zombie.
+    pub abat: bool,
+}
+
 /// Tirs des unités : le plugin des zombies retire les abattus après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Tirs;
@@ -152,6 +163,7 @@ pub fn tirer(
     zombies: Query<&Zombies>,
     mut unites: Query<(&Unite, &Mobile, &Intention, &mut Feu)>,
     mut abattus_ecrits: MessageWriter<Abattu>,
+    mut tirs: MessageWriter<TirEffectue>,
 ) {
     let t = tick.0;
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
@@ -185,7 +197,7 @@ pub fn tirer(
                 .filter(|c| suite && !abattus.contains(c))
                 .and_then(|c| suivre(m.pos, c, arme, &actives, &zombies, g))
                 .or_else(|| chercher(m.pos, arme, &actives, &zombies, g, &abattus));
-            let Some((tile, id, _, d)) = vise else {
+            let Some((tile, id, q, d)) = vise else {
                 // Rien à portée : nouvelle recherche dans un instant, propre à chacun.
                 f.rafale = 0;
                 f.cible = None;
@@ -219,6 +231,7 @@ pub fn tirer(
             } else {
                 entre(graine, u.numero, t, 6 ^ f.total << 8, arme.pause)
             };
+            tirs.write(TirEffectue { de: m.pos, vers: q, abat: touche });
             if touche {
                 abattus.push((tile, id));
                 abattus_ecrits.write(Abattu { tile, zombie: id });
