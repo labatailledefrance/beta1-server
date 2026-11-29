@@ -12,6 +12,8 @@
 //! tick fixé, coupures par personnalisation partielle (P-09).
 
 pub mod classes;
+pub mod grille;
+pub mod itineraire;
 pub mod reseau;
 
 use std::path::PathBuf;
@@ -22,7 +24,7 @@ use bevy::prelude::*;
 
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
-pub use reseau::{Chemin, Reseau};
+pub use reseau::{Accroche, Chemin, PointRoute, Reseau};
 
 /// Tick de mise en service du réseau : 60 s après le démarrage.
 pub const EN_SERVICE: u64 = 60 * 20;

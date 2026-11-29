@@ -174,3 +174,75 @@ fn sans_publication_pas_de_reseau() {
     app::avancer_de(&mut a, EN_SERVICE + 1);
     assert!(a.world().resource::<Routes>().0.is_none());
 }
+
+/// Le petit réseau, avec une géométrie en ligne droite d'un nœud à l'autre.
+fn petit_reseau_dessine() -> RoadGraph {
+    let mut g = petit_reseau();
+    g.points =
+        (0..g.edge_count()).flat_map(|e| [g.u[e], g.v[e]]).map(|n| g.nodes[n as usize].map(|v| v as i32)).collect();
+    g.geometry_start = (0..=g.edge_count() as u32).map(|e| 2 * e).collect();
+    g
+}
+
+#[test]
+fn itineraire_accroche_aux_deux_bouts() {
+    use beta1_server::routes::grille::{absolue, depuis_absolue};
+    let c = base();
+    let r = Reseau::construire(petit_reseau_dessine(), c.itineraires());
+    let pieton = classe(&c, "pieton");
+    let (a, b) = (depuis_absolue(100.0, 5.0), depuis_absolue(2000.0, -5.0));
+    let x = r.accrocher(pieton, a, 50.0).unwrap();
+    assert_eq!((x.arete, x.segment), (0, 0));
+    assert!((x.abscisse - 100.0).abs() < 1e-6 && (x.distance - 5.0).abs() < 1e-6);
+    assert!(r.accrocher(pieton, depuis_absolue(100.0, 60.0), 50.0).is_none());
+    let it = r.itineraire(pieton, a, b, 50.0).unwrap();
+    let xs: Vec<[f64; 2]> = it.iter().map(|p| absolue(p.pos)).collect();
+    assert!((xs[0][0] - 100.0).abs() < 0.01 && xs[0][1].abs() < 0.01, "{xs:?}");
+    let fin = xs.last().unwrap();
+    assert!((fin[0] - 2000.0).abs() < 0.01 && fin[1].abs() < 0.01, "{xs:?}");
+    // À pied, par le pont (0 → 1 → 2), toujours vers l'est.
+    assert!(xs.iter().any(|p| (p[0] - 1000.0).abs() < 0.01));
+    assert!(xs.windows(2).all(|w| w[1][0] >= w[0][0]));
+    // 8 km/h sur toute la route.
+    assert!(it.iter().all(|p| (p.vitesse - 8.0 / 3.6).abs() < 0.01), "{it:?}");
+    // Le long d'une même arête, à rebours.
+    let it = r.itineraire(pieton, depuis_absolue(1900.0, 0.0), depuis_absolue(1200.0, 0.0), 50.0).unwrap();
+    let xs: Vec<f64> = it.iter().map(|p| absolue(p.pos)[0]).collect();
+    assert!((xs[0] - 1900.0).abs() < 0.01 && (xs.last().unwrap() - 1200.0).abs() < 0.01, "{xs:?}");
+}
+
+#[test]
+fn itineraires_sur_le_graphe_de_brest() {
+    use beta1_server::routes::grille::{absolue, depuis_absolue};
+    let f = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/generated/essai-ci/graphe.bin");
+    let Ok(octets) = std::fs::read(&f) else {
+        eprintln!("pas de graphe de Brest : essai sauté");
+        return;
+    };
+    let g = RoadGraph::decode(&octets).unwrap();
+    let c = base();
+    let r = Reseau::construire(g.clone(), c.itineraires());
+    let pieton = classe(&c, "pieton");
+    let n = g.node_count() as u64;
+    let (mut trouves, debut) = (0, std::time::Instant::now());
+    for p in 0..100u64 {
+        // Deux nœuds au hasard, décalés de 30 m : positions hors du réseau.
+        let noeud = |k: u64| g.nodes[(hash3(2, p, k) % n) as usize];
+        let (na, nb) = (noeud(0), noeud(1));
+        let a = depuis_absolue(na[0] as f64 / 16.0 + 30.0, na[1] as f64 / 16.0);
+        let b = depuis_absolue(nb[0] as f64 / 16.0, nb[1] as f64 / 16.0 - 30.0);
+        let Some(it) = r.itineraire(pieton, a, b, 800.0) else { continue };
+        trouves += 1;
+        assert!(it.first().unwrap().pos.distance(a) <= 800.0 && it.last().unwrap().pos.distance(b) <= 800.0);
+        // Jamais plus court qu'à vol d'oiseau entre ses extrémités, et sans saut.
+        let longueur: f32 = it.windows(2).map(|w| w[0].pos.distance(w[1].pos)).sum();
+        assert!(longueur + 0.1 >= it[0].pos.distance(it.last().unwrap().pos));
+        for w in it.windows(2) {
+            let (x, y) = (absolue(w[0].pos), absolue(w[1].pos));
+            assert!((x[0] - y[0]).hypot(x[1] - y[1]) < 5000.0, "saut de {x:?} à {y:?}");
+        }
+    }
+    let ms = debut.elapsed().as_secs_f64() * 10.0;
+    eprintln!("Brest : {trouves} itinéraires à pied sur 100 paires, {ms:.2} ms chacun");
+    assert!(trouves > 50);
+}

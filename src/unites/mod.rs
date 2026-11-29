@@ -15,6 +15,13 @@
 //!
 //! Les groupes du scénario sont déployés quand leur tile entre en service :
 //! chaque membre sur la case praticable à pied la plus proche du point donné.
+//!
+//! Un ordre `Rejoindre` passe par un [`Trajet`] : l'itinéraire est calculé en
+//! tâche de fond et repris à un tick fixé ([`trajet`]) ; l'unité suit ses pas
+//! (à pied sur la grille, puis par la route, P-26) et attend sans bouger
+//! pendant le calcul.
+
+pub mod trajet;
 
 use bevy::prelude::*;
 
@@ -26,11 +33,16 @@ use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
 use crate::tiles::terrain::{CASE, P_EAU, P_PIETON, Terrain, case};
 use crate::tiles::{MiseEnService, TileActive, TilesActives};
 use crate::zombies::DT;
+pub use trajet::{DELAI_CHEMIN, Planifications, Trajet};
 
 /// Rayon de recherche d'une case praticable autour du point de déploiement (cases de 2 m).
 const RAYON_DEPLOIEMENT: i32 = 50;
-/// Distance sous laquelle le but est atteint (m).
+/// Distance sous laquelle le point visé est atteint (m).
 const ARRIVEE: f32 = 0.05;
+/// Distance sous laquelle un pas intermédiaire est franchi (m).
+const PASSAGE: f32 = 0.3;
+/// Écartée de plus que cela de son point d'arrivée, l'unité refait son itinéraire (m).
+const ECART_REPLANIFIER: f32 = 2.0;
 /// Lissage de la vitesse observée (fraction par tick).
 const LISSAGE: f32 = 0.25;
 
@@ -100,8 +112,9 @@ impl Plugin for UnitesPlugin {
             .unwrap_or_default();
         app.insert_resource(GroupesEnAttente(groupes))
             .init_resource::<ProchaineUnite>()
+            .init_resource::<Planifications>()
             .add_systems(FixedUpdate, deployer.in_set(Phase::Tiles).after(MiseEnService))
-            .add_systems(FixedUpdate, reconcilier.in_set(Phase::Decision))
+            .add_systems(FixedUpdate, (trajet::planifier, reconcilier).chain().in_set(Phase::Decision))
             .add_systems(FixedUpdate, avancer.in_set(Phase::Mouvement));
     }
 }
@@ -136,7 +149,8 @@ fn deployer(
             }
             let unite = Unite { numero: prochain.0, genre, groupe: numero, rang: rang as u16 };
             prochain.0 += 1;
-            commands.spawn((unite, Mobile { pos, cap: 0.0, vitesse: [0.0; 2] }, Ordre::Tenir, Intention::default()));
+            let mobile = Mobile { pos, cap: 0.0, vitesse: [0.0; 2] };
+            commands.spawn((unite, mobile, Ordre::Tenir, Intention::default(), Trajet::default()));
         }
         info!(
             "groupe {numero} déployé : {} unités en ({}, {})",
@@ -194,21 +208,33 @@ fn anneau(r: i32) -> Vec<(i32, i32)> {
     c
 }
 
-/// Boucle de réconciliation : de l'ordre (état désiré) à l'intention de ce tick.
-fn reconcilier(catalogue: Res<Catalogue>, mut unites: Query<(&Unite, &Mobile, &Ordre, &mut Intention)>) {
-    for (u, m, ordre, mut intention) in &mut unites {
+/// Boucle de réconciliation : de l'ordre (état désiré) et du trajet à l'intention de ce tick.
+fn reconcilier(catalogue: Res<Catalogue>, mut unites: Query<(&Unite, &Mobile, &Ordre, &mut Trajet, &mut Intention)>) {
+    for (u, m, ordre, mut trajet, mut intention) in &mut unites {
         let Some(t) = catalogue.unite(u.genre) else { continue };
         let vitesse = match *ordre {
             Ordre::Tenir => [0.0; 2],
-            Ordre::Rejoindre { but } => {
-                let v = m.pos.vector_to(but);
-                let d = (v[0] * v[0] + v[1] * v[1]).sqrt();
-                if d < ARRIVEE {
-                    [0.0; 2]
-                } else {
-                    // Sans dépasser le but en un tick.
-                    let s = t.vitesse_marche.min(d / DT) / d;
-                    [v[0] * s, v[1] * s]
+            // Trajet pas encore calculé, ou sans chemin : on attend sur place.
+            Ordre::Rejoindre { but } if trajet.pour != Some(but) || trajet.echec => [0.0; 2],
+            Ordre::Rejoindre { .. } => {
+                // Pas franchis.
+                while trajet.pas.len() > 1 && trajet.pas.front().is_some_and(|p| m.pos.distance(p.pos) < PASSAGE) {
+                    trajet.pas.pop_front();
+                }
+                match (trajet.pas.front().copied(), trajet.arrivee) {
+                    (Some(p), _) => {
+                        if trajet.pas.len() == 1 && m.pos.distance(p.pos) < ARRIVEE {
+                            trajet.pas.clear();
+                        }
+                        vers(m.pos, p.pos, t.vitesse_marche.min(p.vitesse))
+                    }
+                    // Arrivée : l'état désiré reste. Poussée loin, l'unité refait son itinéraire.
+                    (None, Some(a)) if m.pos.distance(a) > ECART_REPLANIFIER => {
+                        trajet.pour = None;
+                        [0.0; 2]
+                    }
+                    (None, Some(a)) => vers(m.pos, a, t.vitesse_marche),
+                    (None, None) => [0.0; 2],
                 }
             }
         };
@@ -216,6 +242,17 @@ fn reconcilier(catalogue: Res<Catalogue>, mut unites: Query<(&Unite, &Mobile, &O
             intention.vitesse = vitesse;
         }
     }
+}
+
+/// Vitesse pour aller de `de` à `a`, sans le dépasser en un tick.
+fn vers(de: Pos, a: Pos, vitesse: f32) -> [f32; 2] {
+    let v = de.vector_to(a);
+    let d = (v[0] * v[0] + v[1] * v[1]).sqrt();
+    if d < ARRIVEE {
+        return [0.0; 2];
+    }
+    let s = vitesse.min(d / DT) / d;
+    [v[0] * s, v[1] * s]
 }
 
 /// Déplacement : l'intention appliquée pendant un tick.
