@@ -16,7 +16,7 @@ const BREST: TileId = TileId { ix: 146, iy: 6839 };
 const CAMERA: Pos = Pos { tile: BREST, local: [0.0, 0.0] };
 
 fn depart() -> Depart {
-    Depart { publication: "abcd".into(), densite: 0.75, zones: 1 }
+    Depart { publication: "abcd".into(), densite: 0.75, zones: 1, sans_zombie: Vec::new() }
 }
 
 fn catalogue() -> beta1_server::catalogue::Catalogue {

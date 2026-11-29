@@ -21,6 +21,37 @@ pub fn base() -> Catalogue {
     catalogue::charger(&Path::new(env!("CARGO_MANIFEST_DIR")).join("mods"), &["base".to_owned()]).unwrap()
 }
 
+/// Mod `base`, et un mod d'essai qui surcharge le scénario officiel : Brest et
+/// un groupe de combat dans le quartier Saint-Martin (tiles d'essai des tests),
+/// sans tile sans zombie.
+pub fn brest() -> Catalogue {
+    let d = dossier();
+    std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
+    std::fs::create_dir_all(d.join("essai-brest/scenarios")).unwrap();
+    std::fs::write(
+        d.join("essai-brest/mod.toml"),
+        "id = \"essai-brest\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("essai-brest/scenarios/officiel.toml"),
+        r#"[scenario]
+graine = 2030
+densite_zombies = 1.0
+type_zombie = "ordinaire"
+zones_peuplees = ["LAMB93"]
+tiles_actives = [{ zone = "LAMB93", x = [144, 147], y = [6837, 6840] }]
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146400.0
+y = 6837600.0
+membres = ["chef-de-groupe", "fusilier", "fusilier", "mitrailleur", "fusilier", "fusilier", "fusilier", "mitrailleur"]
+"#,
+    )
+    .unwrap();
+    catalogue::charger(&d, &["base".to_owned(), "essai-brest".to_owned()]).unwrap()
+}
+
 pub fn dossier() -> PathBuf {
     static N: AtomicU32 = AtomicU32::new(0);
     let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(

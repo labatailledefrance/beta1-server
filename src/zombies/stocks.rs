@@ -40,7 +40,7 @@ impl Stocks {
     /// Compteurs de départ (habitants × densité dans les zones peuplées, A-10),
     /// calculés comme le client les calcule ([`Depart::zombies`]).
     pub fn depart(index: &NationalIndex, depart: &Depart) -> Stocks {
-        let n: Vec<u32> = index.tiles().iter().map(|t| depart.zombies(t.tile.zone(), t.inhabitants)).collect();
+        let n: Vec<u32> = index.tiles().iter().map(|t| depart.zombies(t.tile, t.inhabitants)).collect();
         let total = n.iter().map(|&v| u64::from(v)).sum();
         let empreinte = n.iter().enumerate().fold(0u64, |h, (k, &v)| h.wrapping_add(trace(k, v)));
         Stocks { depart: n.clone(), n, ecarts: BTreeSet::new(), total, empreinte }
@@ -109,7 +109,7 @@ mod tests {
             .map(|k| TileInfo { tile: TileId { ix: 100, iy: k }, flags: 1, built_share: 0, inhabitants: k as u32 * 3 })
             .collect();
         let index = NationalIndex::new(tiles).unwrap_or_default();
-        let s = Depart { publication: "0".into(), densite: 1.0, zones: 1 };
+        let s = Depart { publication: "0".into(), densite: 1.0, zones: 1, sans_zombie: Vec::new() };
         let mut a = Stocks::depart(&index, &s);
         assert_eq!(a.total(), (0..50).map(|k| k * 3).sum::<u64>());
         let depart = a.empreinte();
@@ -127,7 +127,7 @@ mod tests {
         assert_eq!(a.empreinte(), depart);
         assert_eq!(a.ecarts().count(), 0);
         assert_eq!(a.n(999), 0);
-        let vide = Depart { publication: "0".into(), densite: 0.0, zones: 0 };
+        let vide = Depart { publication: "0".into(), densite: 0.0, zones: 0, sans_zombie: Vec::new() };
         assert_eq!(Stocks::depart(&index, &vide).total(), 0);
     }
 }

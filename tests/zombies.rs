@@ -153,7 +153,7 @@ fn zombies_de_brest() {
     let c = commun::base();
     let m = Monde::new(c, Some(p.clone()), "officiel").unwrap();
     let d = m.depart();
-    let depart: u64 = p.national.tiles().iter().map(|t| d.zombies(t.tile.zone(), t.inhabitants) as u64).sum();
+    let depart: u64 = p.national.tiles().iter().map(|t| d.zombies(t.tile, t.inhabitants) as u64).sum();
     let mut a = app::app(m, 8, false);
     app::avancer_de(&mut a, DELAI_ACTIVATION + 1);
     let n = total(&mut a);

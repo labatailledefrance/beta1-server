@@ -106,13 +106,18 @@ impl Monde {
                 publication,
                 densite: s.densite_zombies,
                 zones: s.zones_peuplees.iter().filter(|&&z| z < 8).fold(0u8, |m, &z| m | 1 << z),
+                sans_zombie: s.sans_zombie.clone(),
             },
-            None => Depart { publication, densite: 0.0, zones: 0 },
+            None => Depart { publication, densite: 0.0, zones: 0, sans_zombie: Vec::new() },
         }
     }
 
-    /// Caméra de départ des clients : la tile au milieu des tiles actives du scénario.
+    /// Caméra de départ des clients : le premier groupe du scénario, sinon la
+    /// tile au milieu des tiles actives.
     pub fn camera(&self) -> Pos {
+        if let Some(g) = self.scenario.as_ref().and_then(|s| s.groupes.first()) {
+            return g.position;
+        }
         let tiles = self.scenario.as_ref().map(|s| s.tiles_actives.as_slice()).unwrap_or_default();
         let n = tiles.len().max(1) as i64;
         let ix = tiles.iter().map(|t| t.ix as i64).sum::<i64>() / n;
