@@ -58,16 +58,16 @@ fn classe(c: &Catalogue, id: &str) -> IdItineraire {
 #[test]
 fn classes_du_mod_base() {
     let c = base();
-    let ids: Vec<&str> = c.itineraires.iter().map(|i| i.id.as_str()).collect();
+    let ids: Vec<&str> = c.itineraires().iter().map(|i| i.id.as_str()).collect();
     assert_eq!(ids, ["blinde", "camion", "char", "pieton"]);
-    let camion = &c.itineraires[classe(&c, "camion").0 as usize];
+    let camion = &c.itineraires()[classe(&c, "camion").0 as usize];
     assert_eq!((camion.masse_t, camion.largeur_dm, camion.vmax[0]), (32, 26, 90));
 }
 
 #[test]
 fn ponts_sens_uniques_et_sentiers() {
     let c = base();
-    let r = Reseau::construire(petit_reseau(), &c.itineraires);
+    let r = Reseau::construire(petit_reseau(), c.itineraires());
     let (camion, pieton) = (classe(&c, "camion"), classe(&c, "pieton"));
     // Le camion (32 t) évite le pont de 26 t : détour par 3.
     let ch = r.chemin(camion, 0, 2).unwrap();
@@ -128,10 +128,10 @@ fn cch_contre_dijkstra_sur_le_graphe_de_brest() {
     };
     let g = RoadGraph::decode(&octets).unwrap();
     let c = base();
-    let r = Reseau::construire(g.clone(), &c.itineraires);
+    let r = Reseau::construire(g.clone(), c.itineraires());
     let n = g.node_count() as u64;
     let mut trouves = 0;
-    for (k, classe) in c.itineraires.iter().enumerate() {
+    for (k, classe) in c.itineraires().iter().enumerate() {
         let w = metrique(&g, classe);
         for p in 0..200u64 {
             let (s, t) = ((hash3(1, p, 0) % n) as u32, (hash3(1, p, 1) % n) as u32);

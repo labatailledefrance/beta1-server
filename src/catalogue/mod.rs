@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use fluent_syntax::ast::Entry;
 
-use beta1_common::codec::Writer;
+use beta1_common::catalogue::Contenu;
 use beta1_common::geo::TileId;
 use beta1_common::protocol::TICKS_PER_SECOND;
 
@@ -36,9 +36,6 @@ use objets::Objet;
 pub const LOCALES: &str = "locales";
 /// Langue des textes.
 pub const LANGUE: &str = "fr";
-
-/// Version de l'encodage binaire du catalogue (envoyé au client, haché).
-const FORMAT: u8 = 1;
 
 /// Erreurs de chargement, toutes rapportées d'un coup, une par ligne.
 #[derive(Debug, Default)]
@@ -76,220 +73,14 @@ impl fmt::Display for Erreurs {
 
 impl std::error::Error for Erreurs {}
 
-/// Identifiant d'objet ou de mod : minuscules ASCII, chiffres, tirets, commence par une lettre.
-/// C'est aussi un identifiant Fluent valide et un nom de fichier du projet.
-pub fn identifiant_valide(id: &str) -> bool {
-    let mut o = id.bytes();
-    matches!(o.next(), Some(b'a'..=b'z'))
-        && id.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
-        && !id.ends_with('-')
-        && !id.contains("--")
-}
+pub use beta1_common::catalogue::{
+    ClasseItineraire, IdItineraire, IdZombie, Scenario, Textes, TypeZombie, identifiant_valide,
+};
 
-/// Indice d'un type de zombie dans le catalogue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct IdZombie(pub u16);
-
-/// Type de zombie compilé : unités de simulation (m, m/s, ticks).
-#[derive(Debug, Clone, PartialEq)]
-pub struct TypeZombie {
-    /// Identifiant (affichage, journaux ; jamais dans la boucle de simulation).
-    pub id: String,
-    /// m/s.
-    pub vitesse_errance: f32,
-    /// m/s.
-    pub vitesse_course: f32,
-    /// Fraction.
-    pub ecart_vitesse: f32,
-    /// Facteur.
-    pub facteur_eau: f32,
-    /// Ticks.
-    pub periode_cap: u32,
-    /// Cosinus du demi-angle du cône de vision en errance.
-    pub cos_demi_cone: f32,
-    /// m.
-    pub rayon_odorat: f32,
-    /// Ticks.
-    pub perception_errance: u32,
-    /// Ticks.
-    pub perception_chasse: u32,
-    /// Ticks.
-    pub memoire_proie: u32,
-    /// m.
-    pub rayon_relais: f32,
-    /// Ticks.
-    pub fraicheur_alerte: u32,
-    /// m.
-    pub rayon_fumee: f32,
-    /// Ticks.
-    pub duree_attirance: u32,
-    /// m.
-    pub rayon_contact: f32,
-    /// Ticks.
-    pub delai_zombification: u32,
-}
-
-/// Indice d'une classe d'itinéraire dans le catalogue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct IdItineraire(pub u8);
-
-/// Classe d'itinéraire compilée, dans les unités du graphe routier.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ClasseItineraire {
-    /// Identifiant.
-    pub id: String,
-    /// Masse (t, arrondie au-dessus).
-    pub masse_t: u16,
-    /// Largeur (dm).
-    pub largeur_dm: u16,
-    /// Hauteur (dm).
-    pub hauteur_dm: u16,
-    /// Chenillé.
-    pub chenille: bool,
-    /// Vitesse maximale par nature de route 0 à 6 (km/h) ; 0 : interdite.
-    pub vmax: [u16; 7],
-}
-
-/// Scénario compilé.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Scenario {
-    /// Identifiant.
-    pub id: String,
-    /// Graine du monde.
-    pub graine: u64,
-    /// Zombies par habitant, dans les zones peuplées.
-    pub densite_zombies: f32,
-    /// Type de zombie placé au départ.
-    pub type_zombie: IdZombie,
-    /// Zones peuplées de zombies (indices de `beta1_common::geo::ZONES`), triées.
-    pub zones_peuplees: Vec<u8>,
-    /// Tiles actives au démarrage, triées, sans doublon.
-    pub tiles_actives: Vec<TileId>,
-}
-
-/// Fichier de textes Fluent d'un mod, tel quel (le client le donne à un
-/// `FluentBundle`, dans l'ordre des mods).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Textes {
-    /// Mod d'origine.
-    pub module: String,
-    /// Chemin dans le mod.
-    pub chemin: String,
-    /// Source Fluent.
-    pub source: String,
-}
-
-/// Catalogue compilé : ressource Bevy, en lecture seule pendant la partie.
-#[derive(Resource, Debug, Clone)]
-pub struct Catalogue {
-    /// Mods chargés, dans l'ordre : (identifiant, version).
-    pub mods: Vec<(String, String)>,
-    /// Types de zombies, triés par identifiant ; l'indice est un [`IdZombie`].
-    pub zombies: Vec<TypeZombie>,
-    /// Scénarios, triés par identifiant.
-    pub scenarios: Vec<Scenario>,
-    /// Classes d'itinéraire, triées par identifiant ; l'indice est un [`IdItineraire`].
-    pub itineraires: Vec<ClasseItineraire>,
-    /// Textes, dans l'ordre des mods.
-    pub textes: Vec<Textes>,
-    hash: [u8; 32],
-}
-
-impl Catalogue {
-    /// Type de zombie par identifiant (chargement de l'état initial, pas la boucle de simulation).
-    pub fn id_zombie(&self, id: &str) -> Option<IdZombie> {
-        self.zombies.binary_search_by(|z| z.id.as_str().cmp(id)).ok().map(|i| IdZombie(i as u16))
-    }
-
-    /// Type de zombie.
-    pub fn zombie(&self, id: IdZombie) -> &TypeZombie {
-        &self.zombies[id.0 as usize]
-    }
-
-    /// Classe d'itinéraire par identifiant.
-    pub fn id_itineraire(&self, id: &str) -> Option<IdItineraire> {
-        self.itineraires.binary_search_by(|c| c.id.as_str().cmp(id)).ok().map(|i| IdItineraire(i as u8))
-    }
-
-    /// Scénario par identifiant.
-    pub fn scenario(&self, id: &str) -> Option<&Scenario> {
-        self.scenarios.iter().find(|s| s.id == id)
-    }
-
-    /// Hash BLAKE3 de l'encodage binaire : il change dès qu'un mod, un objet ou un texte change.
-    pub fn hash(&self) -> [u8; 32] {
-        self.hash
-    }
-
-    /// Les 8 premiers octets du hash, graine du hash d'état.
-    pub fn hash_court(&self) -> u64 {
-        let mut b = [0; 8];
-        b.copy_from_slice(&self.hash[..8]);
-        u64::from_le_bytes(b)
-    }
-
-    /// Encodage binaire, celui que recevra le client au handshake.
-    pub fn encode(&self) -> Vec<u8> {
-        let mut w = Writer::default();
-        w.bytes(b"CATA");
-        w.u8(FORMAT);
-        w.varint(self.mods.len() as u64);
-        for (id, version) in &self.mods {
-            w.string(id);
-            w.string(version);
-        }
-        w.varint(self.zombies.len() as u64);
-        for z in &self.zombies {
-            w.string(&z.id);
-            for v in [z.vitesse_errance, z.vitesse_course, z.ecart_vitesse, z.facteur_eau] {
-                w.f32(v);
-            }
-            w.u32(z.periode_cap);
-            w.f32(z.cos_demi_cone);
-            w.f32(z.rayon_odorat);
-            w.u32(z.perception_errance);
-            w.u32(z.perception_chasse);
-            w.u32(z.memoire_proie);
-            w.f32(z.rayon_relais);
-            w.u32(z.fraicheur_alerte);
-            w.f32(z.rayon_fumee);
-            w.u32(z.duree_attirance);
-            w.f32(z.rayon_contact);
-            w.u32(z.delai_zombification);
-        }
-        w.varint(self.scenarios.len() as u64);
-        for s in &self.scenarios {
-            w.string(&s.id);
-            w.u64(s.graine);
-            w.f32(s.densite_zombies);
-            w.u16(s.type_zombie.0);
-            w.bytes(&[s.zones_peuplees.len() as u8]);
-            w.bytes(&s.zones_peuplees);
-            w.varint(s.tiles_actives.len() as u64);
-            for t in &s.tiles_actives {
-                w.tile(*t);
-            }
-        }
-        w.varint(self.itineraires.len() as u64);
-        for c in &self.itineraires {
-            w.string(&c.id);
-            w.u16(c.masse_t);
-            w.u16(c.largeur_dm);
-            w.u16(c.hauteur_dm);
-            w.u8(c.chenille as u8);
-            for v in c.vmax {
-                w.u16(v);
-            }
-        }
-        w.varint(self.textes.len() as u64);
-        for t in &self.textes {
-            w.string(&t.module);
-            w.string(&t.chemin);
-            w.string(&t.source);
-        }
-        w.buf
-    }
-}
+/// Catalogue compilé (types de `beta1-common`, que le client décode à
+/// l'identique) : ressource Bevy, en lecture seule pendant la partie.
+#[derive(Resource, Debug, Clone, Deref)]
+pub struct Catalogue(pub beta1_common::catalogue::Catalogue);
 
 /// Objet lu, avec son fichier.
 struct Lu {
@@ -414,16 +205,18 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     if !erreurs.vide() {
         return Err(erreurs);
     }
-    let mut c = Catalogue {
+    let contenu = Contenu {
         mods: ordre.iter().map(|m| (m.manifeste.id.clone(), m.manifeste.version.clone())).collect(),
         zombies,
         scenarios,
         itineraires,
         textes,
-        hash: [0; 32],
     };
-    c.hash = *blake3::hash(&c.encode()).as_bytes();
-    Ok(c)
+    // Ce que la validation laisse passer, le décodage du client l'accepte : sinon, c'est un défaut ici.
+    beta1_common::catalogue::Catalogue::new(contenu).map(Catalogue).map_err(|_| {
+        erreurs.ajouter(racine, "catalogue refusé par le décodeur de beta1-common (défaut du serveur)");
+        erreurs
+    })
 }
 
 /// Liste les fichiers d'un mod (chemins relatifs), sauf `mod.toml` ; refuse ce qui n'a rien à y faire.
@@ -575,16 +368,6 @@ impl Plugin for CataloguePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn identifiants() {
-        for ok in ["base", "ordinaire", "vab-ultima", "p4"] {
-            assert!(identifiant_valide(ok), "{ok}");
-        }
-        for ko in ["", "Base", "4x4", "a_b", "fin-", "a--b", "é"] {
-            assert!(!identifiant_valide(ko), "{ko}");
-        }
-    }
 
     #[test]
     fn ticks_exacts() {

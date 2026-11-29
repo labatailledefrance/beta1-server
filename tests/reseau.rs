@@ -19,10 +19,15 @@ fn depart() -> Depart {
     Depart { publication: "abcd".into(), densite: 0.75, zones: 1 }
 }
 
+fn catalogue() -> beta1_server::catalogue::Catalogue {
+    let mods = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("mods");
+    beta1_server::catalogue::charger(&mods, &["base".to_owned()]).unwrap()
+}
+
 fn server() -> (String, Arc<Shared>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("ws://{}", l.local_addr().unwrap());
-    let s = Arc::new(Shared::new(CAMERA, depart()));
+    let s = Arc::new(Shared::new(CAMERA, depart(), catalogue().octets().to_vec()));
     s.publish_tick(5);
     listen(l, s.clone());
     (url, s)
@@ -39,7 +44,13 @@ fn read(ws: &mut Ws) -> ServerMessage {
 fn bonjour(url: &str, s: &Shared) -> Ws {
     let (mut ws, _) = connect(url).unwrap();
     ws.send(Message::Binary(ClientMessage::Hello { fingerprint: FINGERPRINT }.encode().into())).unwrap();
-    assert_eq!(read(&mut ws), ServerMessage::Welcome { tick: 5, camera: CAMERA, depart: depart() });
+    let c = catalogue();
+    assert_eq!(
+        read(&mut ws),
+        ServerMessage::Welcome { tick: 5, camera: CAMERA, depart: depart(), catalogue: c.octets().to_vec() }
+    );
+    // Le client décode le catalogue du serveur à l'identique.
+    assert_eq!(beta1_common::catalogue::Catalogue::decode(c.octets()).unwrap().hash(), c.hash());
     while s.client_count() == 0 {
         std::thread::yield_now();
     }

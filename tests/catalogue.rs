@@ -78,8 +78,8 @@ fn refuse(racine: &Path, ids: &[&str], attendu: &str) {
 #[test]
 fn mod_base_valide() {
     let c = charger(&mods_du_depot(), &["base"]).unwrap();
-    assert_eq!(c.mods[0].0, "base");
-    let z = c.zombie(c.id_zombie("ordinaire").unwrap());
+    assert_eq!(c.mods()[0].0, "base");
+    let z = c.zombie(c.id_zombie("ordinaire").unwrap()).unwrap();
     assert_eq!(z.perception_chasse, 5);
     assert_eq!(z.memoire_proie, 1200);
     assert!((z.cos_demi_cone - 0.5).abs() < 1e-6);
@@ -115,9 +115,9 @@ fn surcharge_par_un_mod_suivant() {
     ecrire(&d, "lent/zombies/ordinaire.toml", &ZOMBIE.replace("vitesse_course = 3.0", "vitesse_course = 1.0"));
     // Déclaré avant base, chargé après : la dépendance l'emporte sur l'ordre déclaré.
     let c = charger(&d, &["lent", "base"]).unwrap();
-    assert_eq!(c.mods.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["base", "lent"]);
-    assert_eq!(c.zombies.len(), 1);
-    assert_eq!(c.zombies[0].vitesse_course, 1.0);
+    assert_eq!(c.mods().iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["base", "lent"]);
+    assert_eq!(c.zombies().len(), 1);
+    assert_eq!(c.zombies()[0].vitesse_course, 1.0);
 }
 
 #[test]

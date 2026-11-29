@@ -50,7 +50,7 @@ impl Plugin for RoutesPlugin {
 
     fn finish(&self, app: &mut App) {
         let Some(chemin) = self.graphe.clone() else { return };
-        let classes = app.world().resource::<Catalogue>().itineraires.clone();
+        let classes = app.world().resource::<Catalogue>().itineraires().to_vec();
         let tache = std::thread::Builder::new().name("routes".into()).spawn(move || {
             let debut = std::time::Instant::now();
             let octets = std::fs::read(&chemin).map_err(|e| format!("{} : {e}", chemin.display()))?;
