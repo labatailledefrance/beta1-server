@@ -16,7 +16,9 @@
 use std::collections::{HashMap, VecDeque};
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{BUDGET_ZOMBIES, Correction, Estime, Pose, ServerMessage, cap_octet, vitesse_etat};
+use beta1_common::protocol::{
+    BUDGET_ZOMBIES, Correction, ETAT_CHASSE, ETAT_ERRANCE, Estime, Pose, ServerMessage, cap_octet, vitesse_etat,
+};
 
 use super::Instantane;
 
@@ -75,7 +77,7 @@ impl Suivi {
                     }
                     let vit = (z.vitesse[0] * z.vitesse[0] + z.vitesse[1] * z.vitesse[1]).sqrt();
                     let cap = cap_octet(if vit > 0.15 { z.vitesse[1].atan2(z.vitesse[0]) } else { z.cap });
-                    let ve = vitesse_etat(vit, 0);
+                    let ve = vitesse_etat(vit, if z.chasse { ETAT_CHASSE } else { ETAT_ERRANCE });
                     let Some(&num) = self.num.get(&z.id) else {
                         if d2 <= r2 {
                             nouveaux.push((d2, z.id, Estime { pos, tick: t, cap, ve }));
@@ -91,7 +93,9 @@ impl Suivi {
                     let tolerance = 0.3 + 1.2 * d2.sqrt() / 1000.0;
                     let dcap = f32::from((cap.wrapping_sub(es.cap) as i8).unsigned_abs()) / 128.0;
                     let dv = (f32::from(ve >> 2) - f32::from(es.ve >> 2)).abs() / 10.0;
+                    // Un changement d'état part tout de suite.
                     let prio = ecart / tolerance
+                        + if (ve & 3) != (es.ve & 3) { 1.0 } else { 0.0 }
                         + if dv > 0.8 { dv * 0.4 } else { 0.0 }
                         + if vit > 0.3 { dcap * 0.4 } else { 0.0 };
                     if prio < 1.0 {

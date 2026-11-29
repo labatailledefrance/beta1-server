@@ -35,7 +35,7 @@ use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
 use crate::tiles::terrain::{CASE, P_EAU, P_PIETON, Terrain, case};
 use crate::tiles::{MiseEnService, TileActive, TilesActives};
 use crate::zombies::DT;
-pub use combat::{Abattu, Feu, Tirs};
+pub use combat::{Abattu, Feu, TirEffectue, Tirs};
 pub use trajet::{DELAI_CHEMIN, MAX_LANCEMENTS, Planifications, Trajet};
 
 /// Rayon de recherche d'une case praticable autour du point de déploiement (cases de 2 m).
@@ -153,6 +153,7 @@ impl Plugin for UnitesPlugin {
             .add_systems(FixedUpdate, (trajet::planifier, reconcilier).chain().in_set(Phase::Decision))
             .add_systems(FixedUpdate, avancer.in_set(Phase::Mouvement))
             .add_message::<Abattu>()
+            .add_message::<TirEffectue>()
             .add_systems(FixedUpdate, combat::tirer.in_set(Phase::Combat).in_set(Tirs))
             .add_systems(FixedUpdate, encaisser_morsures.in_set(Phase::Combat).after(crate::zombies::chasse::Contacts))
             .add_systems(FixedUpdate, zombifier.in_set(Phase::Nettoyage).in_set(Pertes));

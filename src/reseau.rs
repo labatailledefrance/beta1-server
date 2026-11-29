@@ -41,8 +41,9 @@ use tungstenite::{Message, accept_with_config};
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    BUDGET_DENSITES, CASE_DENSITE, CASES_DENSITE, ClientMessage, DensiteTile, Depart, MAX_CLIENT_MESSAGE,
-    ServerMessage, handshake, niveau,
+    BUDGET_DENSITES, CASE_DENSITE, CASES_DENSITE, ClientMessage, DensiteTile, Depart, MAX_CLIENT_MESSAGE, MAX_TIRS_VUS,
+    MAX_UNITES_VUES, RAYON_TIRS, RAYON_UNITES, ServerMessage, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue,
+    cap_octet, handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -50,7 +51,7 @@ pub use suivi::Suivi;
 
 use crate::app::{Phase, Tick};
 use crate::tiles::{Donnees, TilesActives};
-use crate::unites::{OrdreJoueur, ReceptionOrdres};
+use crate::unites::{Feu, Intention, Mobile, Mordue, Ordre, OrdreJoueur, ReceptionOrdres, TirEffectue, Unite};
 use crate::zombies::{Stocks, Zombies};
 
 /// Ordres par seconde permis à un client, en régime.
@@ -82,6 +83,8 @@ pub struct ZombieInst {
     pub cap: f32,
     /// Vitesse lissée (m/s).
     pub vitesse: [f32; 2],
+    /// Il chasse.
+    pub chasse: bool,
 }
 
 /// Zombies des tiles actives à un tick.
@@ -95,6 +98,24 @@ pub struct Instantane {
     pub densites: Option<BTreeMap<TileId, DensiteTile>>,
     /// Tiles dont la population n'est plus celle du départ, aux mêmes ticks.
     pub ecarts: Option<Ecarts>,
+    /// Unités, numéros croissants.
+    pub unites: Vec<UniteVue>,
+    /// Tirs depuis l'instantané précédent.
+    pub tirs: Vec<TirVue>,
+}
+
+/// Unités et tirs de l'instantané proches de `centre`, dans les bornes du protocole.
+pub fn unites_vues(inst: &Instantane, centre: Pos) -> ServerMessage {
+    let unites =
+        inst.unites.iter().filter(|u| u.pos.distance(centre) <= RAYON_UNITES).take(MAX_UNITES_VUES).copied().collect();
+    let tirs = inst
+        .tirs
+        .iter()
+        .filter(|t| t.de.distance(centre).min(t.vers().distance(centre)) <= RAYON_TIRS)
+        .take(MAX_TIRS_VUS)
+        .copied()
+        .collect();
+    ServerMessage::Unites { tick: inst.tick, unites, tirs }
 }
 
 /// Densité des zombies d'une tile : niveau de chaque case de 50 m.
@@ -321,6 +342,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                     ws.send(Message::Binary(envoi.octets.as_ref().clone().into()))?;
                     if let (Some(inst), Some((centre, rayon))) = (&envoi.zombies, vue) {
                         ws.send(Message::Binary(suivi.maj(inst, centre, rayon).encode().into()))?;
+                        ws.send(Message::Binary(unites_vues(inst, centre).encode().into()))?;
                         if let Some(d) = densites_vues(inst, centre) {
                             ws.send(Message::Binary(d.encode().into()))?;
                         }
@@ -384,6 +406,17 @@ pub fn ecarts(donnees: &Donnees, stocks: &Stocks, actives: &TilesActives, zombie
     e
 }
 
+/// Ce que l'instantané lit d'une unité.
+type VueUnite = (
+    &'static Unite,
+    &'static Mobile,
+    &'static Ordre,
+    &'static Intention,
+    Option<&'static Mordue>,
+    Option<&'static Feu>,
+);
+
+#[allow(clippy::too_many_arguments)]
 fn broadcast_state(
     tick: Res<Tick>,
     shared: Res<SharedRes>,
@@ -391,16 +424,55 @@ fn broadcast_state(
     stocks: Res<Stocks>,
     actives: Res<TilesActives>,
     zombies: Query<&Zombies>,
+    unites: Query<VueUnite>,
+    mut tirs_lus: MessageReader<TirEffectue>,
+    mut tirs: Local<Vec<TirVue>>,
 ) {
     shared.0.publish_tick(tick.0);
+    // Tirs de chaque tick, gardés jusqu'à l'état suivant.
+    tirs.extend(tirs_lus.read().filter_map(|t| TirVue::new(t.de, t.vers, t.abat)));
     // État à 10 Hz.
     if !tick.0.is_multiple_of(2) {
         return;
     }
-    let mut inst = Instantane { tick: tick.0, tiles: BTreeMap::new(), densites: None, ecarts: None };
+    let mut vues: Vec<UniteVue> = unites
+        .iter()
+        .map(|(u, m, o, i, mordue, feu)| {
+            let mut drapeaux = 0;
+            if mordue.is_some() {
+                drapeaux |= U_MORDUE;
+            }
+            if i.vitesse != [0.0; 2] {
+                drapeaux |= U_EN_MARCHE;
+            }
+            if feu.is_some_and(|f| f.dernier + 2 > tick.0 && f.total > 0) {
+                drapeaux |= U_TIRE;
+            }
+            let but = match *o {
+                Ordre::Rejoindre { but } => Some(but),
+                Ordre::Tenir => None,
+            };
+            UniteVue { numero: u.numero, genre: u.genre.0, pos: m.pos, cap: cap_octet(m.cap), drapeaux, but }
+        })
+        .collect();
+    vues.sort_unstable_by_key(|u| u.numero);
+    let mut inst = Instantane {
+        tick: tick.0,
+        tiles: BTreeMap::new(),
+        densites: None,
+        ecarts: None,
+        unites: vues,
+        tirs: std::mem::take(&mut *tirs),
+    };
     for (t, &e) in &actives.0 {
         if let Ok(z) = zombies.get(e) {
-            let liste = z.liste.iter().map(|z| ZombieInst { id: z.id, local: z.local, cap: z.cap, vitesse: z.vitesse });
+            let liste = z.liste.iter().map(|z| ZombieInst {
+                id: z.id,
+                local: z.local,
+                cap: z.cap,
+                vitesse: z.vitesse,
+                chasse: z.etat == crate::zombies::Etat::Chasse,
+            });
             inst.tiles.insert(*t, liste.collect());
         }
     }
