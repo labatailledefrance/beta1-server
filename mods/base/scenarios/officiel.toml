@@ -8,8 +8,10 @@ type_zombie = "ordinaire"
 zones_peuplees = ["LAMB93"]
 # En attendant les unités : Brest et ses abords (Lambert-93, km).
 tiles_actives = [{ zone = "LAMB93", x = [144, 147], y = [6837, 6840] }]
-# Premier groupe de combat (D-01 : le premier membre commande), à Saint-Martin
-# (Lambert-93, m) ; chacun est posé sur la case praticable à pied la plus proche.
+# Premier groupe de combat (D-01 : le premier membre commande), dans le quartier
+# Saint-Martin de Brest (Lambert-93, m) ; chacun est posé sur la case praticable à pied
+# la plus proche. Bouche-trou de développement : au début de la partie, toute la force
+# d'invasion est au large de la Normandie (G-06) ; le groupe y partira avec les navires.
 [[scenario.groupes]]
 zone = "LAMB93"
 x = 146400.0
