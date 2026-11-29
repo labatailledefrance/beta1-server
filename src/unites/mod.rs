@@ -21,6 +21,7 @@
 //! (à pied sur la grille, puis par la route, P-26) et attend sans bouger
 //! pendant le calcul.
 
+pub mod combat;
 pub mod trajet;
 
 use bevy::prelude::*;
@@ -34,6 +35,7 @@ use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
 use crate::tiles::terrain::{CASE, P_EAU, P_PIETON, Terrain, case};
 use crate::tiles::{MiseEnService, TileActive, TilesActives};
 use crate::zombies::DT;
+pub use combat::{Abattu, Feu, Tirs};
 pub use trajet::{DELAI_CHEMIN, MAX_LANCEMENTS, Planifications, Trajet};
 
 /// Rayon de recherche d'une case praticable autour du point de déploiement (cases de 2 m).
@@ -150,6 +152,8 @@ impl Plugin for UnitesPlugin {
             .add_systems(FixedUpdate, deployer.in_set(Phase::Tiles).after(MiseEnService))
             .add_systems(FixedUpdate, (trajet::planifier, reconcilier).chain().in_set(Phase::Decision))
             .add_systems(FixedUpdate, avancer.in_set(Phase::Mouvement))
+            .add_message::<Abattu>()
+            .add_systems(FixedUpdate, combat::tirer.in_set(Phase::Combat).in_set(Tirs))
             .add_systems(FixedUpdate, encaisser_morsures.in_set(Phase::Combat).after(crate::zombies::chasse::Contacts))
             .add_systems(FixedUpdate, zombifier.in_set(Phase::Nettoyage).in_set(Pertes));
     }
@@ -186,7 +190,10 @@ fn deployer(
             let unite = Unite { numero: prochain.0, genre, groupe: numero, rang: rang as u16 };
             prochain.0 += 1;
             let mobile = Mobile { pos, cap: 0.0, vitesse: [0.0; 2] };
-            commands.spawn((unite, mobile, Ordre::Tenir, Intention::default(), Trajet::default()));
+            let mut e = commands.spawn((unite, mobile, Ordre::Tenir, Intention::default(), Trajet::default()));
+            if let Some(t) = catalogue.unite(genre).filter(|t| t.arme.is_some()) {
+                e.insert(Feu::new(t.dotation));
+            }
         }
         info!(
             "groupe {numero} déployé : {} unités en ({}, {})",

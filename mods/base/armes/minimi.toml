@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+# Mitrailleuse légère Minimi en 5,56 (mitrailleur) : rafales courtes, bande de 200.
+# Valeurs publiques, à vérifier ; précision en rafale : 0,35 fois celle du fusil
+# (hypothèse de P-26, à régler en tests de jeu).
+[arme]
+munition = "5,56×45 mm OTAN"
+portee = 300.0
+portee_errants = 80.0
+cadence = 850.0
+rafale = [4, 8]
+pause = [1.4, 3.2]
+chargeur = 200
+rechargement = 8.0
+reaction = [0.25, 1.6]
+touche_pres = 0.1925
+distance_touche = 55.0
+touche_plancher = 0.0035
+facteur_mouvement = 0.5
