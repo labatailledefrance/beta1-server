@@ -27,6 +27,8 @@ pub enum Objet {
     Scenario(Scenario),
     /// Classe d'itinéraire : ce qu'un véhicule peut emprunter, et à quelle vitesse (A-07, B-03).
     Itineraire(Itineraire),
+    /// Type d'unité : un soldat, un véhicule, un navire (UNITS.md).
+    Unite(Unite),
 }
 
 impl Objet {
@@ -36,6 +38,7 @@ impl Objet {
             Objet::Zombie(_) => "zombie",
             Objet::Scenario(_) => "scenario",
             Objet::Itineraire(_) => "itineraire",
+            Objet::Unite(_) => "unite",
         }
     }
 
@@ -45,6 +48,7 @@ impl Objet {
             Objet::Zombie(z) => z.verifier(erreurs),
             Objet::Scenario(s) => s.verifier(erreurs),
             Objet::Itineraire(i) => i.verifier(erreurs),
+            Objet::Unite(u) => u.verifier(erreurs),
         }
     }
 }
@@ -181,6 +185,23 @@ pub struct Scenario {
     pub zones_peuplees: Vec<ZoneProjection>,
     /// Tiles actives au démarrage, en attendant que les unités les activent.
     pub tiles_actives: Vec<Rectangle>,
+    /// Groupes placés au départ.
+    #[serde(default)]
+    pub groupes: Vec<Groupe>,
+}
+
+/// Groupe placé au départ (D-01) : le premier membre commande.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Groupe {
+    /// Zone de projection.
+    pub zone: ZoneProjection,
+    /// Abscisse dans la projection de la zone (m vers l'est).
+    pub x: f64,
+    /// Ordonnée dans la projection de la zone (m vers le nord).
+    pub y: f64,
+    /// Types des membres (identifiants d'objets `unite`), dans l'ordre de commandement.
+    pub membres: Vec<String>,
 }
 
 impl Scenario {
@@ -206,6 +227,15 @@ impl Scenario {
         }
         if total > MAX_TILES_ACTIVES {
             erreurs.push(format!("tiles_actives : {total} tiles, plus de {MAX_TILES_ACTIVES}"));
+        }
+        let cote = f64::from(beta1_common::geo::ZONE_STRIDE) * 1000.0;
+        for (k, g) in self.groupes.iter().enumerate() {
+            if !(0.0..cote).contains(&g.x) || !(-2.0e7..=2.0e7).contains(&g.y) {
+                erreurs.push(format!("groupes[{k}] : position hors de la zone"));
+            }
+            if g.membres.is_empty() {
+                erreurs.push(format!("groupes[{k}] : aucun membre"));
+            }
         }
     }
 }
@@ -282,5 +312,29 @@ impl Itineraire {
     fn verifier(&self, erreurs: &mut Vec<String>) {
         self.gabarit.verifier(erreurs);
         self.vitesses.verifier(erreurs);
+    }
+}
+
+/// Type d'unité. Valeurs de départ : hypothèses, à régler en tests de jeu (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Unite {
+    /// Classe d'itinéraire sur le réseau routier (identifiant d'un objet `itineraire`).
+    pub itineraire: String,
+    /// Vitesse de marche, ou de route (m/s).
+    #[schemars(range(min = 0.1, max = 100.0))]
+    pub vitesse_marche: f64,
+    /// Vitesse de course, ou maximale (m/s).
+    #[schemars(range(min = 0.1, max = 100.0))]
+    pub vitesse_course: f64,
+}
+
+impl Unite {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("vitesse_marche", self.vitesse_marche, 0.1, 100.0, erreurs);
+        borne("vitesse_course", self.vitesse_course, 0.1, 100.0, erreurs);
+        if self.vitesse_course < self.vitesse_marche {
+            erreurs.push("vitesse_course inférieure à vitesse_marche".to_owned());
+        }
     }
 }

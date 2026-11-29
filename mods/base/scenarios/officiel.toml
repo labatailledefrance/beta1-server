@@ -8,3 +8,10 @@ type_zombie = "ordinaire"
 zones_peuplees = ["LAMB93"]
 # En attendant les unités : Brest et ses abords (Lambert-93, km).
 tiles_actives = [{ zone = "LAMB93", x = [144, 147], y = [6837, 6840] }]
+# Premier groupe de combat (D-01 : le premier membre commande), à Saint-Martin
+# (Lambert-93, m) ; chacun est posé sur la case praticable à pied la plus proche.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146400.0
+y = 6837600.0
+membres = ["chef-de-groupe", "fusilier", "fusilier", "mitrailleur", "fusilier", "fusilier", "fusilier", "mitrailleur"]

@@ -13,6 +13,7 @@ use beta1_common::rng::hash3;
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::tiles::{Donnees, TilesActives};
+use crate::unites::{Mobile, Ordre, Unite};
 use crate::zombies::{Stocks, Zombies};
 
 /// Hash de l'état, mis à jour à la fin de chaque tick.
@@ -42,6 +43,7 @@ fn hacher(
     actives: Res<TilesActives>,
     stocks: Res<Stocks>,
     zombies: Query<&Zombies>,
+    unites: Query<(&Unite, &Mobile, &Ordre)>,
     mut hash: ResMut<StateHash>,
 ) {
     let mut h = hash3(hash.0, tick.0, actives.0.len() as u64);
@@ -56,5 +58,22 @@ fn hacher(
             h = hash3(h ^ position, zombie.id as u64, zombie.cap.to_bits() as u64);
         }
     }
+    // Unités, par numéro (jamais dans l'ordre d'itération).
+    let mut u: Vec<_> = unites.iter().collect();
+    u.sort_unstable_by_key(|(u, _, _)| u.numero);
+    h = hash3(h, u.len() as u64, 0);
+    for (u, m, o) in u {
+        h = hash3(h ^ pos_bits(m.pos), u64::from(u.numero), m.cap.to_bits() as u64);
+        h = match *o {
+            Ordre::Tenir => hash3(h, 0, 0),
+            Ordre::Rejoindre { but } => hash3(h, 1, pos_bits(but)),
+        };
+    }
     hash.0 = h;
+}
+
+/// Une position en 64 bits : tile et position locale.
+fn pos_bits(p: beta1_common::geo::Pos) -> u64 {
+    let tile = hash3(p.tile.ix as u32 as u64, p.tile.iy as u32 as u64, 0);
+    tile ^ ((p.local[0].to_bits() as u64) << 32 | p.local[1].to_bits() as u64)
 }

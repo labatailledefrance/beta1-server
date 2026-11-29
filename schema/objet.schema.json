@@ -41,6 +41,19 @@
       "required": [
         "itineraire"
       ]
+    },
+    {
+      "description": "Type d'unité : un soldat, un véhicule, un navire (UNITS.md).",
+      "type": "object",
+      "properties": {
+        "unite": {
+          "$ref": "#/$defs/Unite"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unite"
+      ]
     }
   ],
   "$defs": {
@@ -75,6 +88,40 @@
         "masse",
         "largeur",
         "hauteur"
+      ]
+    },
+    "Groupe": {
+      "description": "Groupe placé au départ (D-01) : le premier membre commande.",
+      "type": "object",
+      "properties": {
+        "membres": {
+          "description": "Types des membres (identifiants d'objets `unite`), dans l'ordre de commandement.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "x": {
+          "description": "Abscisse dans la projection de la zone (m vers l'est).",
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "description": "Ordonnée dans la projection de la zone (m vers le nord).",
+          "type": "number",
+          "format": "double"
+        },
+        "zone": {
+          "description": "Zone de projection.",
+          "$ref": "#/$defs/ZoneProjection"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "zone",
+        "x",
+        "y",
+        "membres"
       ]
     },
     "Itineraire": {
@@ -154,6 +201,13 @@
           "format": "int64",
           "minimum": 0
         },
+        "groupes": {
+          "description": "Groupes placés au départ.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Groupe"
+          }
+        },
         "tiles_actives": {
           "description": "Tiles actives au démarrage, en attendant que les unités les activent.",
           "type": "array",
@@ -180,6 +234,36 @@
         "type_zombie",
         "zones_peuplees",
         "tiles_actives"
+      ]
+    },
+    "Unite": {
+      "description": "Type d'unité. Valeurs de départ : hypothèses, à régler en tests de jeu (D-06).",
+      "type": "object",
+      "properties": {
+        "itineraire": {
+          "description": "Classe d'itinéraire sur le réseau routier (identifiant d'un objet `itineraire`).",
+          "type": "string"
+        },
+        "vitesse_course": {
+          "description": "Vitesse de course, ou maximale (m/s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
+        },
+        "vitesse_marche": {
+          "description": "Vitesse de marche, ou de route (m/s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "itineraire",
+        "vitesse_marche",
+        "vitesse_course"
       ]
     },
     "Vitesses": {

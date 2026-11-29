@@ -27,6 +27,7 @@ use crate::catalogue::{Catalogue, CataloguePlugin, Scenario};
 use crate::determinisme::DeterminismePlugin;
 use crate::routes::RoutesPlugin;
 use crate::tiles::{Publication, TilesPlugin};
+use crate::unites::{UnitesPlugin, tiles_des_groupes};
 use crate::zombies::ZombiesPlugin;
 
 /// Phases d'un tick, dans l'ordre.
@@ -151,7 +152,14 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         (Entrees, Tiles, Perception, Decision, Mouvement, Combat, Logistique, Nettoyage, Sortie).chain(),
     );
     app.init_resource::<Tick>().add_systems(FixedFirst, avancer);
-    let tiles_initiales = monde.scenario.as_ref().map(|s| s.tiles_actives.clone()).unwrap_or_default();
+    // Tiles du scénario, et celles où il place des groupes.
+    let mut tiles_initiales: Vec<TileId> = monde
+        .scenario
+        .as_ref()
+        .map(|s| s.tiles_actives.iter().copied().chain(tiles_des_groupes(&s.groupes)).collect())
+        .unwrap_or_default();
+    tiles_initiales.sort_unstable();
+    tiles_initiales.dedup();
     let graphe = monde.publication.as_ref().map(|p| p.racine.join("graphe.bin")).filter(|f| f.is_file());
     app.insert_resource(DepartEnCours(monde.depart()));
     app.insert_resource(ScenarioEnCours(monde.scenario));
@@ -160,6 +168,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         TilesPlugin { publication: monde.publication, scenario: tiles_initiales },
         RoutesPlugin { graphe },
         ZombiesPlugin,
+        UnitesPlugin,
         DeterminismePlugin,
     ));
     app

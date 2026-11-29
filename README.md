@@ -26,6 +26,7 @@ src/
   catalogue/       mods, objets TOML, textes Fluent : validation et compilation
   tiles/           publication, terrain, activation à tick fixé
   zombies/         compteurs des tiles inertes, peuplement des tiles actives, errance, passages de tile
+  unites/          unités amies : déploiement, ordres (états désirés), boucle de réconciliation
   determinisme.rs  hash d'état
   reseau.rs        WebSocket, handshake, send queue
 mods/base/         le contenu de base, un mod comme les autres
@@ -79,6 +80,13 @@ Genres d'objets : `itineraire` (classe d'itinéraire de la recherche de chemin),
 - **Errance**, en phase Mouvement : décision en parallèle par tile (chaque zombie ne lit que sa tile), application dans l'ordre des tiles puis des zombies, glissement le long des obstacles, passages vers une tile active après tous les déplacements ; une tile inactive fait bord.
 - Brest (16 tiles, profil `rapide`) : 48 761 zombies, 1,9 ms par tick, hash compris.
 - À venir avec les humains : perception, relais de l'alerte, champs de poursuite, contacts.
+
+### Unités
+
+- Une **entité par unité** (elles sont des centaines) : `Unite` (numéro, type, groupe, rang : changements rares), `Mobile` (position, cap, vitesse lissée : à chaque tick), `Ordre`, `Intention`. Types en TOML (genre `unite` : classe d'itinéraire, vitesses de marche et de course) ; le mod `base` a le chef de groupe, le fusilier et le mitrailleur.
+- **Déploiement** : les groupes du scénario (position en Lambert-93 ou UTM, membres dans l'ordre de commandement, D-01) sont posés quand leur tile entre en service, chaque membre sur la case praticable à pied la plus proche (spirale, ordre fixe). La tile d'un groupe est activée au départ avec celles du scénario. Brest : un groupe de combat de huit à Saint-Martin, posé à 4 m au plus du point donné.
+- **Ordre = état désiré** (D-02), comme l'objet d'un controller Kubernetes : `Tenir` (sans ordre, l'unité reste où elle est) ou `Rejoindre` un point. À chaque tick, en phase Decision, la réconciliation compare la position à l'ordre et décide de l'intention ; en phase Mouvement, l'intention est appliquée. Une fois le but atteint, l'ordre reste : poussée hors de sa position, l'unité y revient. Un nouvel ordre remplace le précédent.
+- Pour l'instant en ligne droite, à la vitesse de marche ; à venir : itinéraires par les routes, ordres des joueurs, décomposition d'un ordre de groupe par le chef, réflexes (scores d'utilité), combat.
 
 ## Règles
 
