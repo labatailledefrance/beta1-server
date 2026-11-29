@@ -26,6 +26,7 @@ pub mod trajet;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::Consigne;
 use beta1_common::tile::sections::GRID;
 
 use crate::app::{Phase, ScenarioEnCours};
@@ -33,7 +34,7 @@ use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
 use crate::tiles::terrain::{CASE, P_EAU, P_PIETON, Terrain, case};
 use crate::tiles::{MiseEnService, TileActive, TilesActives};
 use crate::zombies::DT;
-pub use trajet::{DELAI_CHEMIN, Planifications, Trajet};
+pub use trajet::{DELAI_CHEMIN, MAX_LANCEMENTS, Planifications, Trajet};
 
 /// Rayon de recherche d'une case praticable autour du point de déploiement (cases de 2 m).
 const RAYON_DEPLOIEMENT: i32 = 50;
@@ -90,6 +91,22 @@ pub struct Intention {
     pub vitesse: [f32; 2],
 }
 
+/// Ordre d'un joueur (D-02), appliqué en phase Entrees : il remplace l'ordre en cours.
+#[derive(Message, Debug, Clone, PartialEq)]
+pub struct OrdreJoueur {
+    /// Numéros des unités, croissants.
+    pub unites: Vec<u32>,
+    /// Consigne.
+    pub consigne: Consigne,
+}
+
+/// Réception des ordres des joueurs (réseau) : l'application des ordres se range après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ReceptionOrdres;
+
+/// Écart entre deux places d'une formation (m).
+pub const ECART_FORMATION: f32 = 3.0;
+
 /// Groupes du scénario pas encore déployés : (numéro du groupe, groupe).
 #[derive(Resource, Debug, Clone, Default)]
 pub struct GroupesEnAttente(pub Vec<(u32, GroupeInitial)>);
@@ -113,6 +130,8 @@ impl Plugin for UnitesPlugin {
         app.insert_resource(GroupesEnAttente(groupes))
             .init_resource::<ProchaineUnite>()
             .init_resource::<Planifications>()
+            .add_message::<OrdreJoueur>()
+            .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(FixedUpdate, deployer.in_set(Phase::Tiles).after(MiseEnService))
             .add_systems(FixedUpdate, (trajet::planifier, reconcilier).chain().in_set(Phase::Decision))
             .add_systems(FixedUpdate, avancer.in_set(Phase::Mouvement));
@@ -206,6 +225,40 @@ fn anneau(r: i32) -> Vec<(i32, i32)> {
         c.push((-r, -d));
     }
     c
+}
+
+/// Applique les ordres reçus, dans l'ordre de réception ; numéros inconnus ignorés.
+/// Plusieurs unités envoyées au même point s'y placent en formation, par numéro
+/// croissant : en carré, le premier au centre du premier rang (vers le nord).
+fn appliquer_ordres(mut lus: MessageReader<OrdreJoueur>, mut unites: Query<(&Unite, &mut Ordre)>) {
+    let ordres: Vec<&OrdreJoueur> = lus.read().collect();
+    if ordres.is_empty() {
+        return;
+    }
+    let mut index: std::collections::BTreeMap<u32, usize> = std::collections::BTreeMap::new();
+    let mut liste: Vec<(&Unite, Mut<Ordre>)> = unites.iter_mut().collect();
+    for (k, (u, _)) in liste.iter().enumerate() {
+        index.insert(u.numero, k);
+    }
+    for o in ordres {
+        let connues: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
+        let n = connues.len();
+        let colonnes = (n as f32).sqrt().ceil().max(1.0) as usize;
+        for (rang, k) in connues.into_iter().enumerate() {
+            let nouveau = match o.consigne {
+                Consigne::Tenir => Ordre::Tenir,
+                Consigne::Rejoindre { but } => {
+                    let (c, l) = (rang % colonnes, rang / colonnes);
+                    let dx = (c as f32 - (colonnes - 1) as f32 / 2.0) * ECART_FORMATION;
+                    Ordre::Rejoindre { but: but.offset([dx, -(l as f32) * ECART_FORMATION]) }
+                }
+            };
+            let ordre = &mut liste[k].1;
+            if **ordre != nouveau {
+                **ordre = nouveau;
+            }
+        }
+    }
 }
 
 /// Boucle de réconciliation : de l'ordre (état désiré) et du trajet à l'intention de ce tick.

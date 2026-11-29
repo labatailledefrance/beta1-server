@@ -11,6 +11,12 @@
 //! protocole. Le coût par client reste hors de la simulation, comme un proxy
 //! qui filtre un flux commun pour chaque abonné.
 //!
+//! Les **ordres** des joueurs passent par un token bucket par client
+//! ([`ORDRES_PAR_SECONDE`], rafale de [`RAFALE_ORDRES`]) puis par une file
+//! commune bornée ([`FILE_ORDRES`]) ; la simulation la vide en phase Entrees.
+//! Au-delà, les ordres sont perdus et comptés : comme un rate limit d'API, un
+//! client bavard ne ralentit ni les autres ni la simulation.
+//!
 //! Toutes les 2 s, l'instantané porte aussi la densité des zombies par case de
 //! 50 m ; chaque client reçoit celle des tiles à moins de 5 km de sa vue. Il
 //! porte enfin les tiles de toute la France dont la population n'est plus
@@ -25,7 +31,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 
@@ -44,7 +50,17 @@ pub use suivi::Suivi;
 
 use crate::app::{Phase, Tick};
 use crate::tiles::{Donnees, TilesActives};
+use crate::unites::{OrdreJoueur, ReceptionOrdres};
 use crate::zombies::{Stocks, Zombies};
+
+/// Ordres par seconde permis à un client, en régime.
+pub const ORDRES_PAR_SECONDE: f32 = 5.0;
+/// Rafale d'ordres permise à un client.
+pub const RAFALE_ORDRES: f32 = 20.0;
+/// Ordres en attente au plus, tous clients confondus.
+pub const FILE_ORDRES: usize = 1024;
+/// Ordres appliqués au plus par tick.
+pub const ORDRES_PAR_TICK: usize = 256;
 
 /// Profondeur de la send queue d'un client, en messages.
 pub const QUEUE_DEPTH: usize = 16;
@@ -128,6 +144,44 @@ struct Envoi {
     zombies: Option<Arc<Instantane>>,
 }
 
+/// File commune des ordres : des threads des clients vers la simulation.
+struct FileOrdres {
+    envoi: Sender<OrdreJoueur>,
+    reception: Receiver<OrdreJoueur>,
+}
+
+impl Default for FileOrdres {
+    fn default() -> Self {
+        let (envoi, reception) = bounded(FILE_ORDRES);
+        FileOrdres { envoi, reception }
+    }
+}
+
+/// Token bucket d'un client.
+struct Seau {
+    jetons: f32,
+    depuis: Instant,
+}
+
+impl Seau {
+    fn new() -> Seau {
+        Seau { jetons: RAFALE_ORDRES, depuis: Instant::now() }
+    }
+    /// Prend un jeton s'il y en a.
+    fn prendre(&mut self) -> bool {
+        let maintenant = Instant::now();
+        let dt = maintenant.duration_since(self.depuis).as_secs_f32();
+        self.depuis = maintenant;
+        self.jetons = (self.jetons + dt * ORDRES_PAR_SECONDE).min(RAFALE_ORDRES);
+        if self.jetons >= 1.0 {
+            self.jetons -= 1.0;
+            true
+        } else {
+            false
+        }
+    }
+}
+
 /// État partagé entre la simulation et les threads réseau.
 #[derive(Default)]
 pub struct Shared {
@@ -136,6 +190,9 @@ pub struct Shared {
     depart: Mutex<Option<Depart>>,
     catalogue: Arc<Vec<u8>>,
     clients: Mutex<Vec<Sender<Envoi>>>,
+    ordres: FileOrdres,
+    /// Ordres perdus : rate limit d'un client, ou file pleine.
+    ordres_perdus: AtomicU64,
 }
 
 impl Shared {
@@ -164,6 +221,19 @@ impl Shared {
     fn envoyer(&self, e: Envoi) {
         let mut c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
         c.retain(|s| !matches!(s.try_send(e.clone()), Err(TrySendError::Disconnected(_))));
+    }
+    /// Ordres perdus depuis le démarrage (rate limit ou file pleine).
+    pub fn ordres_perdus(&self) -> u64 {
+        self.ordres_perdus.load(Ordering::Relaxed)
+    }
+    /// Retire les ordres en attente, `max` au plus, dans l'ordre d'arrivée.
+    pub fn prendre_ordres(&self, max: usize) -> Vec<OrdreJoueur> {
+        self.ordres.reception.try_iter().take(max).collect()
+    }
+    fn recevoir_ordre(&self, seau: &mut Seau, ordre: OrdreJoueur) {
+        if !seau.prendre() || self.ordres.envoi.try_send(ordre).is_err() {
+            self.ordres_perdus.fetch_add(1, Ordering::Relaxed);
+        }
     }
     /// Nombre de clients connectés.
     pub fn client_count(&self) -> usize {
@@ -225,10 +295,14 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     let mut vue: Option<(Pos, f32)> = None;
     let mut suivi = Suivi::default();
     let mut comptes = SuiviComptes::default();
+    let mut seau = Seau::new();
     loop {
         match ws.read() {
             Ok(Message::Binary(b)) => match ClientMessage::decode(&b) {
                 Ok(ClientMessage::Vue { centre, rayon }) => vue = Some((centre, rayon)),
+                Ok(ClientMessage::Ordre { unites, consigne }) => {
+                    shared.recevoir_ordre(&mut seau, OrdreJoueur { unites, consigne })
+                }
                 // Hello en double ou octets invalides : on coupe.
                 Ok(ClientMessage::Hello { .. }) | Err(_) => {
                     ws.close(None)?;
@@ -262,13 +336,21 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     }
 }
 
-/// Plugin réseau : en phase Sortie, publie le tick, l'état et l'instantané des zombies.
+/// Plugin réseau : en phase Entrees, reçoit les ordres ; en phase Sortie,
+/// publie le tick, l'état et l'instantané des zombies.
 pub struct ReseauPlugin(pub Arc<Shared>);
 
 impl Plugin for ReseauPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(SharedRes(self.0.clone())).add_systems(FixedUpdate, broadcast_state.in_set(Phase::Sortie));
+        app.insert_resource(SharedRes(self.0.clone()))
+            .add_systems(FixedUpdate, recevoir_ordres.in_set(Phase::Entrees).in_set(ReceptionOrdres))
+            .add_systems(FixedUpdate, broadcast_state.in_set(Phase::Sortie));
     }
+}
+
+/// Ordres arrivés depuis le tick précédent : ils prennent effet à ce tick.
+fn recevoir_ordres(shared: Res<SharedRes>, mut ordres: MessageWriter<OrdreJoueur>) {
+    ordres.write_batch(shared.0.prendre_ordres(ORDRES_PAR_TICK));
 }
 
 #[derive(Resource)]

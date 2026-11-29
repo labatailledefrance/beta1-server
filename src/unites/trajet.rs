@@ -3,14 +3,21 @@
 //!
 //! Quand l'ordre d'une unité demande un but que son [`Trajet`] ne mène pas,
 //! la planification prend un instantané (terrains des tiles actives, réseau
-//! routier) et lance le calcul dans un thread. Le résultat est repris au tick
-//! `lancement + DELAI_CHEMIN`, que la simulation attend si le calcul n'a pas
-//! fini : comme un job dont on lit le résultat à une heure fixée d'avance, le
-//! monde ne dépend ni de la charge de la machine ni du nombre de threads.
+//! routier) et confie le calcul à un pool fixe d'[`OUVRIERS`]. Le résultat est
+//! repris au tick `lancement + DELAI_CHEMIN`, que la simulation attend si le
+//! calcul n'a pas fini : comme un job dont on lit le résultat à une heure fixée
+//! d'avance, le monde ne dépend ni de la charge de la machine ni du nombre de
+//! threads.
+//!
+//! Au plus [`MAX_LANCEMENTS`] calculs lancés par tick, par numéro d'unité
+//! croissant ; les autres unités réessaient au tick suivant. Un joueur qui
+//! ordonne sans arrêt à 256 unités ne fait ni exploser le nombre de threads
+//! ni attendre la simulation plus que de raison (H-05).
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::{Mutex, PoisonError};
-use std::thread::JoinHandle;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 
 use bevy::prelude::*;
 
@@ -26,6 +33,10 @@ use crate::tiles::{TileActive, TilesActives};
 
 /// Délai entre le lancement d'un calcul d'itinéraire et sa reprise (ticks) : 1,5 s.
 pub const DELAI_CHEMIN: u64 = 30;
+/// Calculs d'itinéraire lancés au plus par tick.
+pub const MAX_LANCEMENTS: usize = 64;
+/// Threads du pool de calcul (le résultat n'en dépend pas).
+pub const OUVRIERS: usize = 4;
 
 /// Itinéraire suivi par une unité.
 #[derive(Component, Debug, Clone, PartialEq, Default)]
@@ -47,34 +58,71 @@ struct EnCours {
     tache: Tache,
 }
 
-/// Calcul dans un thread, ou déjà fait (thread impossible : calculé sur place, même résultat).
+/// Calcul confié au pool, ou déjà fait (pool hors service : calculé sur place, même résultat).
 enum Tache {
-    Thread(JoinHandle<Option<Vec<Pas>>>),
+    Pool(Receiver<Option<Vec<Pas>>>),
     Fait(Option<Vec<Pas>>),
 }
 
 impl Tache {
     fn resultat(self) -> Option<Vec<Pas>> {
         match self {
-            // Un thread qui a paniqué ne rend pas de chemin.
-            Tache::Thread(t) => t.join().ok().flatten(),
+            // Un ouvrier qui a paniqué ne rend pas de chemin.
+            Tache::Pool(r) => r.recv().ok().flatten(),
             Tache::Fait(r) => r,
         }
     }
 }
 
-/// Calculs en cours, par numéro d'unité.
-#[derive(Resource, Default)]
-pub struct Planifications(Mutex<BTreeMap<u32, EnCours>>);
+type Travail = (Arc<Demande>, Sender<Option<Vec<Pas>>>);
+
+/// Calculs en cours, par numéro d'unité, et pool d'ouvriers.
+#[derive(Resource)]
+pub struct Planifications {
+    en_cours: Mutex<BTreeMap<u32, EnCours>>,
+    /// File du pool ; fermée quand la ressource disparaît, les ouvriers s'arrêtent.
+    travaux: Option<Sender<Travail>>,
+}
+
+impl Default for Planifications {
+    fn default() -> Self {
+        let (envoi, file) = unbounded::<Travail>();
+        let mut lances = 0;
+        for k in 0..OUVRIERS {
+            let file = file.clone();
+            let ouvrier = std::thread::Builder::new().name(format!("itineraires-{k}")).spawn(move || {
+                for (demande, reponse) in file.iter() {
+                    let r = std::panic::catch_unwind(|| itineraire::calculer(&demande)).ok().flatten();
+                    let _ = reponse.send(r);
+                }
+            });
+            match ouvrier {
+                Ok(_) => lances += 1,
+                Err(e) => error!("itinéraires : ouvrier {k} impossible : {e}"),
+            }
+        }
+        Planifications { en_cours: Mutex::default(), travaux: (lances > 0).then_some(envoi) }
+    }
+}
 
 impl Planifications {
     /// Nombre de calculs en cours.
     pub fn len(&self) -> usize {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).len()
+        self.en_cours.lock().unwrap_or_else(PoisonError::into_inner).len()
     }
     /// Aucun calcul en cours.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+    fn lancer(&self, demande: Demande) -> Tache {
+        let demande = Arc::new(demande);
+        if let Some(t) = &self.travaux {
+            let (reponse, recu) = bounded(1);
+            if t.send((demande.clone(), reponse)).is_ok() {
+                return Tache::Pool(recu);
+            }
+        }
+        Tache::Fait(itineraire::calculer(&demande))
     }
 }
 
@@ -89,9 +137,9 @@ pub fn planifier(
     planifications: Res<Planifications>,
     mut unites: Query<(&Unite, &Mobile, &Ordre, &mut Trajet)>,
 ) {
-    let mut en_cours = planifications.0.lock().unwrap_or_else(PoisonError::into_inner);
-    // Instantané des terrains, pris une fois par tick au besoin.
-    let mut grille: Option<Grille> = None;
+    let mut en_cours = planifications.en_cours.lock().unwrap_or_else(PoisonError::into_inner);
+    // Unités à lancer : (numéro, type, départ, but), triées par numéro.
+    let mut a_lancer = Vec::new();
     for (u, m, ordre, mut trajet) in &mut unites {
         let voulu = match *ordre {
             Ordre::Rejoindre { but } => Some(but),
@@ -119,37 +167,26 @@ pub fn planifier(
         if trajet.pour == Some(but) || en_cours.get(&u.numero).is_some_and(|c| c.but == but) {
             continue;
         }
-        let Some(t) = catalogue.unite(u.genre) else { continue };
-        let g = grille
-            .get_or_insert_with(|| {
-                Grille::new(
-                    actives
-                        .0
-                        .iter()
-                        .filter_map(|(id, &e)| tiles.get(e).ok().map(|t| (*id, t.terrain.clone())))
-                        .collect(),
-                )
-            })
-            .clone();
+        a_lancer.push((u.numero, u.genre, m.pos, but));
+    }
+    if a_lancer.is_empty() {
+        return;
+    }
+    a_lancer.sort_unstable_by_key(|x| x.0);
+    let grille = Grille::new(
+        actives.0.iter().filter_map(|(id, &e)| tiles.get(e).ok().map(|t| (*id, t.terrain.clone()))).collect(),
+    );
+    for (numero, genre, depart, but) in a_lancer.into_iter().take(MAX_LANCEMENTS) {
+        let Some(t) = catalogue.unite(genre) else { continue };
         let demande = Demande {
-            grille: g,
+            grille: grille.clone(),
             reseau: routes.0.clone(),
             classe: t.itineraire,
             vitesse: t.vitesse_marche,
-            depart: m.pos,
+            depart,
             but,
         };
-        let partage = std::sync::Arc::new(demande);
-        let pour_le_thread = partage.clone();
-        let lance =
-            std::thread::Builder::new().name("itineraire".into()).spawn(move || itineraire::calculer(&pour_le_thread));
-        let tache = match lance {
-            Ok(t) => Tache::Thread(t),
-            Err(e) => {
-                warn!("itinéraire de l'unité {} : thread impossible ({e}), calcul sur place", u.numero);
-                Tache::Fait(itineraire::calculer(&partage))
-            }
-        };
-        en_cours.insert(u.numero, EnCours { but, pret_au: tick.0 + DELAI_CHEMIN, tache });
+        let tache = planifications.lancer(demande);
+        en_cours.insert(numero, EnCours { but, pret_au: tick.0 + DELAI_CHEMIN, tache });
     }
 }
