@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! FixedFirst   le tick avance
-//! FixedUpdate  Entrees → Tiles → Perception → Decision → Mouvement → Combat
+//! FixedUpdate  Entrees (ordres, météo) → Tiles → Perception → Decision → Mouvement → Combat
 //!              → Logistique → Nettoyage → Sortie
 //! ```
 
@@ -25,6 +25,7 @@ use beta1_common::protocol::{Depart, TICKS_PER_SECOND};
 
 use crate::catalogue::{Catalogue, CataloguePlugin, Scenario};
 use crate::determinisme::DeterminismePlugin;
+use crate::meteo::MeteoPlugin;
 use crate::routes::RoutesPlugin;
 use crate::tiles::{Publication, TilesPlugin};
 use crate::unites::{UnitesPlugin, tiles_des_groupes};
@@ -175,6 +176,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         ZombiesPlugin,
         UnitesPlugin,
         DeterminismePlugin,
+        MeteoPlugin,
     ));
     app
 }

@@ -13,7 +13,7 @@ cargo run --profile rapide -- --mods /chemin --mod base,autre  # autres mods
 cargo run --profile rapide -- --tiles /chemin/<publication>    # tiles de la chaîne de données
 ```
 
-Le dossier des mods vient de `--mods` ou de la variable `MODS` (`/mods` dans l'image, `mods` par défaut). La publication de tiles vient de `--tiles` ou de `TILES` (posée par le chart) ; sans elle, tout est mer : c'est le cas des tests et de la CI. Le scénario se choisit par `--scenario` (`officiel` par défaut).
+Le dossier des mods vient de `--mods` ou de la variable `MODS` (`/mods` dans l'image, `mods` par défaut). La publication de tiles vient de `--tiles` ou de `TILES` (posée par le chart) ; sans elle, tout est mer : c'est le cas des tests et de la CI. Le scénario se choisit par `--scenario` (`officiel` par défaut). Les prévisions météo viennent de `--meteo` ou de `METEO` (`meteo.bin` écrit par le CronJob `meteo`, relu quand il change, ingéré une fois par minute à tick fixé) ; sans elles, météo calme. Le tick 0 est l'heure réelle du démarrage (A-02) ; les tests et `--determinism` gardent une date fixe.
 
 ## Organisation
 
@@ -28,6 +28,7 @@ src/
   zombies/         compteurs des tiles inertes, peuplement des tiles actives, errance, passages de tile
   unites/          unités amies : déploiement, ordres (états désirés), boucle de réconciliation
   determinisme.rs  hash d'état
+  meteo.rs         horloge (heure UTC des ticks) et météo réelle (A-11)
   reseau.rs        WebSocket, handshake, send queue
 mods/base/         le contenu de base, un mod comme les autres
 schema/            JSON Schemas des fichiers de mods (générés, versionnés)

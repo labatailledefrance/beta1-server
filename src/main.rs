@@ -11,6 +11,7 @@ use clap::Parser;
 use beta1_server::app;
 use beta1_server::catalogue;
 use beta1_server::determinisme::StateHash;
+use beta1_server::meteo::{self, Horloge};
 use beta1_server::reseau::{self, ReseauPlugin, Shared};
 use beta1_server::tiles::Publication;
 
@@ -32,6 +33,9 @@ struct Args {
     /// Publication de tiles (dossier qui contient COMPLET et MANIFESTE) ; sans elle, tout est mer.
     #[arg(long, env = "TILES")]
     tiles: Option<PathBuf>,
+    /// Prévisions météo (`meteo.bin` du CronJob `meteo`), relues quand elles changent ; sans elles, météo calme.
+    #[arg(long, env = "METEO")]
+    meteo: Option<PathBuf>,
     /// Scénario du catalogue à jouer.
     #[arg(long, default_value = "officiel")]
     scenario: String,
@@ -115,8 +119,19 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         monde.catalogue.octets().to_vec(),
         monde.catalogue.affichage.octets().to_vec(),
     ));
+    // Temps réel (A-02) : le tick 0 est maintenant.
+    let horloge = Horloge::maintenant();
+    shared.fixer_horloge(horloge);
     reseau::listen(TcpListener::bind(&args.listen)?, shared.clone());
     let mut app = app::app(monde, args.threads, true);
+    app.insert_resource(horloge);
+    match args.meteo {
+        Some(f) => {
+            eprintln!("météo : {}", f.display());
+            meteo::brancher(&mut app, f);
+        }
+        None => eprintln!("aucun fichier météo (--meteo ou METEO) : météo calme"),
+    }
     // Journaux (info!, error!) : MinimalPlugins n'a pas le LogPlugin.
     app.add_plugins((bevy::log::LogPlugin::default(), ReseauPlugin(shared)));
     app::verifier(&mut app)?;

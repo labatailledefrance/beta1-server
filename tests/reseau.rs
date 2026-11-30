@@ -1,5 +1,7 @@
 //! Handshake, état et zombies vus, sur un vrai socket ; sélection des zombies.
 
+use beta1_common::protocol::MeteoLocale;
+use beta1_server::meteo::{HEURE_FIXE, Horloge};
 use std::collections::BTreeMap;
 use std::net::TcpListener;
 use std::sync::Arc;
@@ -30,6 +32,7 @@ fn server() -> (String, Arc<Shared>) {
     let s =
         Arc::new(Shared::new(CAMERA, depart(), catalogue().octets().to_vec(), catalogue().affichage.octets().to_vec()));
     s.publish_tick(5);
+    s.fixer_horloge(Horloge::default());
     listen(l, s.clone());
     (url, s)
 }
@@ -50,6 +53,7 @@ fn bonjour(url: &str, s: &Shared) -> Ws {
         read(&mut ws),
         ServerMessage::Welcome {
             tick: 5,
+            heure: HEURE_FIXE + 250,
             camera: CAMERA,
             depart: depart(),
             catalogue: c.octets().to_vec(),
@@ -314,6 +318,8 @@ fn comptes_des_tiles_eloignees() {
         let ServerMessage::Zombies { .. } = read_ou_rien(&mut ws) else { continue };
         assert!(matches!(read(&mut ws), ServerMessage::Unites { .. }));
         let ServerMessage::Comptes { tiles, .. } = read(&mut ws) else { panic!("comptes attendus") };
+        // Puis la météo du centre de la vue, une fois : calme, sans prévision.
+        assert_eq!(read(&mut ws), ServerMessage::Meteo { tick: 40, meteo: MeteoLocale::CALME });
         break tiles;
     };
     assert_eq!(comptes, [(loin, 40)]);
