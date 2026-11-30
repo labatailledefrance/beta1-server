@@ -85,11 +85,20 @@ impl Champ {
         if v == INF {
             return None;
         }
+        // Page de la case gardée en main : on ne relit la table qu'au bord de la tile.
+        let t = TileId { ix: c[0].div_euclid(G), iy: c[1].div_euclid(G) };
+        let page = self.pages.get(&t);
+        let valeur = |q: [i32; 2]| {
+            let (i, j) = (q[0] - t.ix * G, q[1] - t.iy * G);
+            match page {
+                Some(p) if (0..G).contains(&i) && (0..G).contains(&j) => p[(j * G + i) as usize],
+                _ => self.valeur(q),
+            }
+        };
         let mut meilleur = (v, 0, 0);
         for &(di, dj, _) in &VOISINS {
-            let w = self.valeur([c[0] + di, c[1] + dj]);
-            let coin =
-                di == 0 || dj == 0 || (self.valeur([c[0] + di, c[1]]) != INF && self.valeur([c[0], c[1] + dj]) != INF);
+            let w = valeur([c[0] + di, c[1] + dj]);
+            let coin = di == 0 || dj == 0 || (valeur([c[0] + di, c[1]]) != INF && valeur([c[0], c[1] + dj]) != INF);
             if w < meilleur.0 && coin {
                 meilleur = (w, di, dj);
             }

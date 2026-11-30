@@ -32,7 +32,7 @@ use beta1_common::tile::sections::GRID;
 use super::{Etat, ProchainZombie, Zombie, Zombies};
 use crate::app::Tick;
 use crate::catalogue::{Catalogue, IdZombie};
-use crate::routes::grille::{Grille, case_globale};
+use crate::routes::grille::Grille;
 use crate::tiles::terrain::{self, P_BATI};
 use crate::tiles::{TileActive, TilesActives};
 use crate::unites::{Mobile, Unite};
@@ -111,12 +111,7 @@ fn grille(actives: &TilesActives, tiles: &Query<(&TileActive, &mut Zombies)>) ->
 
 /// Le bâti ne coupe pas la ligne de vue de `a` à `b`.
 fn vue_libre(g: &Grille, a: Pos, b: Pos) -> bool {
-    let v = a.vector_to(b);
-    let n = ((v[0] * v[0] + v[1] * v[1]).sqrt() / PAS_VUE).ceil() as usize;
-    (1..n).all(|s| {
-        let f = s as f32 / n as f32;
-        g.passage(case_globale(a.offset([v[0] * f, v[1] * f]))) & P_BATI == 0
-    })
+    g.ligne_libre(a, b, PAS_VUE, P_BATI)
 }
 
 /// Perception, en parallèle par tile ; chaque zombie ne s'écrit que lui-même.
