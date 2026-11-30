@@ -20,7 +20,7 @@ use beta1_common::rng::{hash3, uniform};
 use super::{Intention, Mobile, Unite};
 use crate::app::{ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, TypeArme};
-use crate::routes::grille::{Grille, case_globale};
+use crate::routes::grille::Grille;
 use crate::tiles::terrain::P_BATI;
 use crate::tiles::{TileActive, TilesActives};
 use crate::zombies::{DT, Etat, Zombies};
@@ -92,12 +92,35 @@ fn entre(graine: u64, numero: u32, t: u64, sel: u64, [a, b]: [f32; 2]) -> f32 {
 }
 
 fn vue_libre(g: &Grille, a: Pos, b: Pos) -> bool {
-    let v = a.vector_to(b);
-    let n = ((v[0] * v[0] + v[1] * v[1]).sqrt() / PAS_VUE).ceil() as usize;
-    (1..n).all(|s| {
-        let f = s as f32 / n as f32;
-        g.passage(case_globale(a.offset([v[0] * f, v[1] * f]))) & P_BATI == 0
-    })
+    g.ligne_libre(a, b, PAS_VUE, P_BATI)
+}
+
+/// Côté d'une case de l'index des zombies (m).
+const CASE_INDEX: f32 = 50.0;
+/// Cases de l'index par côté de tile.
+const CASES_INDEX: usize = (1000.0 / CASE_INDEX) as usize;
+
+/// Zombies des tiles actives rangés par cases de 50 m, construit tile par tile
+/// à la première recherche qui la touche, pour ce tick : une recherche ne lit
+/// que les cases à portée, au lieu de tous les zombies des tiles voisines
+/// (comme un index de base de données plutôt qu'un parcours de table).
+#[derive(Default)]
+struct IndexZombies {
+    /// Par tile : rangs dans la liste des zombies, par case (j × 20 + i).
+    tiles: std::collections::HashMap<TileId, Vec<Vec<u32>>>,
+}
+
+impl IndexZombies {
+    fn cases(&mut self, t: TileId, z: &Zombies) -> &Vec<Vec<u32>> {
+        self.tiles.entry(t).or_insert_with(|| {
+            let mut cases = vec![Vec::new(); CASES_INDEX * CASES_INDEX];
+            for (rang, zombie) in z.liste.iter().enumerate() {
+                let c = |v: f32| (((v + 500.0) / CASE_INDEX) as usize).min(CASES_INDEX - 1);
+                cases[c(zombie.local[1]) * CASES_INDEX + c(zombie.local[0])].push(rang as u32);
+            }
+            cases
+        })
+    }
 }
 
 /// Cible pour une unité en `p` : (tile, identifiant, position, distance).
@@ -106,6 +129,7 @@ fn chercher(
     arme: &TypeArme,
     actives: &TilesActives,
     zombies: &Query<&Zombies>,
+    index: &mut IndexZombies,
     g: &Grille,
     abattus: &[(TileId, u32)],
 ) -> Option<(TileId, u32, Pos, f32)> {
@@ -115,16 +139,26 @@ fn chercher(
         for dy in -n..=n {
             let t = TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy };
             let Some(z) = actives.0.get(&t).and_then(|&e| zombies.get(e).ok()) else { continue };
+            // Unité dans le repère de la tile : cases qui touchent le carré de la portée.
             let c = Pos { tile: t, local: [0.0; 2] }.vector_to(p);
             if c[0].abs() > 500.0 + arme.portee || c[1].abs() > 500.0 + arme.portee {
                 continue;
             }
-            for zombie in &z.liste {
-                let q = Pos { tile: t, local: zombie.local };
-                let d = p.distance(q);
-                let lim = if zombie.etat == Etat::Errance { arme.portee_errants } else { arme.portee };
-                if d < lim && !abattus.contains(&(t, zombie.id)) {
-                    cand.push((d, t, zombie.id, q));
+            let borne = |v: f32| (((v + 500.0) / CASE_INDEX).floor() as i32).clamp(0, CASES_INDEX as i32 - 1) as usize;
+            let (i0, i1) = (borne(c[0] - arme.portee), borne(c[0] + arme.portee));
+            let (j0, j1) = (borne(c[1] - arme.portee), borne(c[1] + arme.portee));
+            let cases = index.cases(t, z);
+            for j in j0..=j1 {
+                for i in i0..=i1 {
+                    for &rang in &cases[j * CASES_INDEX + i] {
+                        let zombie = &z.liste[rang as usize];
+                        let q = Pos { tile: t, local: zombie.local };
+                        let d = p.distance(q);
+                        let lim = if zombie.etat == Etat::Errance { arme.portee_errants } else { arme.portee };
+                        if d < lim && !abattus.contains(&(t, zombie.id)) {
+                            cand.push((d, t, zombie.id, q));
+                        }
+                    }
                 }
             }
         }
@@ -172,6 +206,7 @@ pub fn tirer(
     let mut liste: Vec<_> = unites.iter_mut().collect();
     liste.sort_unstable_by_key(|(u, ..)| u.numero);
     let mut grille: Option<Grille> = None;
+    let mut index = IndexZombies::default();
     let mut abattus: Vec<(TileId, u32)> = Vec::new();
     for (u, m, intention, feu) in liste {
         let Some(arme) = catalogue.unite(u.genre).and_then(|t| t.arme).and_then(|a| catalogue.arme(a)) else {
@@ -198,7 +233,7 @@ pub fn tirer(
                 .cible
                 .filter(|c| suite && !abattus.contains(c))
                 .and_then(|c| suivre(m.pos, c, arme, &actives, &zombies, g))
-                .or_else(|| chercher(m.pos, arme, &actives, &zombies, g, &abattus));
+                .or_else(|| chercher(m.pos, arme, &actives, &zombies, &mut index, g, &abattus));
             let Some((tile, id, q, d)) = vise else {
                 // Rien à portée : nouvelle recherche dans un instant, propre à chacun.
                 f.rafale = 0;

@@ -71,6 +71,29 @@ impl Grille {
         self.tiles.get(&t).map_or(0, |te| te.passage(c[0].rem_euclid(G) as usize, c[1].rem_euclid(G) as usize))
     }
 
+    /// Aucune case n'a le bit `bloque` entre `a` et `b`, échantillonnés tous les
+    /// `pas` m (extrémités exclues). La tile courante est gardée d'un
+    /// échantillon à l'autre : la table n'est relue qu'en changeant de tile.
+    pub fn ligne_libre(&self, a: Pos, b: Pos, pas: f32, bloque: u8) -> bool {
+        let v = a.vector_to(b);
+        let n = ((v[0] * v[0] + v[1] * v[1]).sqrt() / pas).ceil() as usize;
+        let mut courante: Option<(TileId, Option<&Terrain>)> = None;
+        (1..n).all(|s| {
+            let f = s as f32 / n as f32;
+            let c = case_globale(a.offset([v[0] * f, v[1] * f]));
+            let t = TileId { ix: c[0].div_euclid(G), iy: c[1].div_euclid(G) };
+            let te = match courante {
+                Some((id, te)) if id == t => te,
+                _ => {
+                    let te = self.tiles.get(&t).map(|x| &**x);
+                    courante = Some((t, te));
+                    te
+                }
+            };
+            te.map_or(0, |te| te.passage(c[0].rem_euclid(G) as usize, c[1].rem_euclid(G) as usize)) & bloque == 0
+        })
+    }
+
     /// La position est sur une case qui a le bit `bit`.
     pub fn passe(&self, p: Pos, bit: u8) -> bool {
         self.passage(case_globale(p)) & bit != 0
