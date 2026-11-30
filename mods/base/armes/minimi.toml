@@ -16,3 +16,5 @@ touche_pres = 0.1925
 distance_touche = 55.0
 touche_plancher = 0.0035
 facteur_mouvement = 0.5
+# Portée du bruit : hypothèse de P-26, à régler en tests de jeu.
+portee_bruit = 600.0

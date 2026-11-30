@@ -374,8 +374,14 @@ fn groupe_de_brest_sans_armes_submerge() {
 
 /// Pose un zombie dans la tile `T`, à `local`, de cap `cap`.
 fn poser_zombie(a: &mut App, id: u32, local: [f32; 2], cap: f32) {
+    poser_zombie_en(a, id, Pos { tile: T, local }, cap);
+}
+
+/// Pose un zombie à `p` (tile active), normalisée.
+fn poser_zombie_en(a: &mut App, id: u32, p: Pos, cap: f32) {
     use beta1_server::zombies::{Zombie, Zombies};
-    let e = a.world().resource::<TilesActives>().0[&T];
+    let Pos { tile, local } = p.normalized();
+    let e = a.world().resource::<TilesActives>().0[&tile];
     let genre = commun::base().id_zombie("ordinaire").unwrap();
     let mut z = a.world_mut().get_mut::<Zombies>(e).unwrap();
     let k = beta1_server::tiles::terrain::case(local).unwrap();
@@ -399,6 +405,16 @@ fn sans_zombies(a: &mut App) {
         z.liste.clear();
         z.occupation.iter_mut().for_each(|o| *o = 0);
     }
+    // Les tirs du déploiement ne s'entendent plus.
+    a.world_mut().resource_mut::<beta1_server::zombies::chasse::Bruits>().0.clear();
+}
+
+/// Position d'un zombie, avec sa tile.
+fn position_zombie(a: &mut App, id: u32) -> Pos {
+    let mut q = a.world_mut().query::<(&TileActive, &beta1_server::zombies::Zombies)>();
+    q.iter(a.world())
+        .find_map(|(t, z)| z.liste.iter().find(|z| z.id == id).map(|z| Pos { tile: t.id, local: z.local }))
+        .unwrap()
 }
 
 fn zombie(a: &mut App, id: u32) -> Option<beta1_server::zombies::Zombie> {
@@ -501,6 +517,29 @@ fn on_ne_tire_pas_de_loin_sur_un_zombie_qui_erre() {
     let mut q = a.world_mut().query::<&Feu>();
     assert_eq!(q.iter(a.world()).map(|f| f.total).sum::<u64>(), tires_avant);
     assert!(zombie(&mut a, 1000).is_some());
+}
+
+#[test]
+fn un_tir_attire_les_zombies_qui_l_entendent() {
+    use beta1_server::zombies::Etat;
+    use beta1_server::zombies::chasse::Bruits;
+    let mut a = monde(2);
+    sans_zombies(&mut a);
+    let u0 = unites(&mut a)[0].1.pos;
+    // Dos tourné : il ne voit pas le groupe, il l'entend (le second est hors de portée).
+    poser_zombie_en(&mut a, 1000, u0.offset([300.0, 0.0]), 0.0);
+    poser_zombie_en(&mut a, 1001, u0.offset([480.0, 20.0]), 0.0);
+    let depart = |a: &mut App, id| u0.distance(position_zombie(a, id));
+    let d0 = depart(&mut a, 1000);
+    let t = a.world().resource::<beta1_server::app::Tick>().0;
+    a.world_mut().resource_mut::<Bruits>().0.push((u0, 350.0, t));
+    app::avancer_de(&mut a, 120);
+    // Le premier l'entend et court vers le tireur ; le second est trop loin.
+    let z = zombie(&mut a, 1000).unwrap();
+    assert_ne!(z.etat, Etat::Errance);
+    assert!(depart(&mut a, 1000) < d0 - 10.0, "{} → {}", d0, depart(&mut a, 1000));
+    // Il peut voir le groupe en errant, mais pas l'entendre.
+    assert_ne!(zombie(&mut a, 1001).unwrap().etat, Etat::Attire);
 }
 
 /// Vraies tiles de Brest, un zombie par habitant : le groupe armé se défend.

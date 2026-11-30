@@ -123,6 +123,13 @@
           "maximum": 5000.0,
           "minimum": 1.0
         },
+        "portee_bruit": {
+          "description": "Portée du bruit d'un tir (m) : les zombies qui l'entendent y vont.",
+          "type": "number",
+          "format": "double",
+          "maximum": 20000.0,
+          "minimum": 0.0
+        },
         "portee_errants": {
           "description": "Portée sur un zombie qui erre (m) : on ne réveille pas la horde de loin.",
           "type": "number",
@@ -188,7 +195,8 @@
         "touche_pres",
         "distance_touche",
         "touche_plancher",
-        "facteur_mouvement"
+        "facteur_mouvement",
+        "portee_bruit"
       ]
     },
     "Gabarit": {

@@ -472,7 +472,7 @@ fn broadcast_state(
                 local: z.local,
                 cap: z.cap,
                 vitesse: z.vitesse,
-                chasse: z.etat == crate::zombies::Etat::Chasse,
+                chasse: z.etat != crate::zombies::Etat::Errance,
             });
             inst.tiles.insert(*t, liste.collect());
         }

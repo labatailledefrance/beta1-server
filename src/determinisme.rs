@@ -60,7 +60,8 @@ fn hacher(
         for zombie in &z.liste {
             let position = (zombie.local[0].to_bits() as u64) << 32 | zombie.local[1].to_bits() as u64;
             h = hash3(h ^ position, zombie.id as u64, zombie.cap.to_bits() as u64);
-            if zombie.etat == crate::zombies::Etat::Chasse {
+            if zombie.etat != crate::zombies::Etat::Errance {
+                h = hash3(h, zombie.etat as u64, 0);
                 h = hash3(h ^ pos_bits(zombie.but), zombie.alerte, zombie.fin);
             }
         }
