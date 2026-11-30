@@ -25,6 +25,30 @@ rayon_contact = 1.0
 delai_zombification = 10.0
 ";
 
+/// Style par défaut, toutes teintes grises ; `{deps}` : ligne des départements.
+const STYLE: &str = "[style]
+{deps}
+[style.murs]
+inconnu = [\"#808080\"]
+pierre = [\"#808080\"]
+meuliere = [\"#808080\"]
+beton = [\"#808080\"]
+briques = [\"#808080\"]
+agglomere = [\"#808080\"]
+bois = [\"#808080\"]
+
+[style.toits]
+inconnu = [\"#808080\"]
+tuiles = [\"#808080\"]
+ardoises = [\"#808080\"]
+zinc = [\"#808080\"]
+beton = [\"#808080\"]
+";
+
+fn style(deps: &str) -> String {
+    STYLE.replace("{deps}", deps)
+}
+
 fn mods_du_depot() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("mods")
 }
@@ -58,6 +82,7 @@ fn mod_valide(racine: &Path, m: &str, deps: &[&str]) {
     );
     ecrire(racine, &format!("{m}/zombies/ordinaire.toml"), ZOMBIE);
     ecrire(racine, &format!("{m}/locales/fr/{m}.ftl"), "zombie-ordinaire = Zombie\n");
+    ecrire(racine, &format!("{m}/styles/defaut.toml"), &style(""));
 }
 
 fn liste(ids: &[&str]) -> Vec<String> {
@@ -97,6 +122,47 @@ fn hash_stable_et_sensible() {
     ecrire(&d, "base/locales/fr/base.ftl", "zombie-ordinaire = Mort-vivant\n");
     let texte_change = charger(&d, &["base"]).unwrap();
     assert_ne!(c.hash(), texte_change.hash(), "un texte change le hash");
+}
+
+#[test]
+fn styles_hors_du_hash_d_etat() {
+    let base = charger(&mods_du_depot(), &["base"]).unwrap();
+    assert_eq!(base.affichage.style("D029").id, "bretagne");
+    assert_eq!(base.affichage.style("D02A").id, "mediterranee");
+    assert_eq!(base.affichage.style("D050").id, "defaut");
+    let d = dossier();
+    mod_valide(&d, "base", &[]);
+    let avant = charger(&d, &["base"]).unwrap();
+    ecrire(&d, "base/styles/bretagne.toml", &style("departements = [\"D029\"]").replace("#808080", "#a0a0a0"));
+    let apres = charger(&d, &["base"]).unwrap();
+    assert_eq!(avant.hash(), apres.hash(), "un style ne change pas le hash du catalogue");
+    assert_ne!(avant.affichage.hash(), apres.affichage.hash(), "il change le hash d'affichage");
+    assert_eq!(apres.affichage.style("D029").murs[1], vec![[160, 160, 160]]);
+}
+
+#[test]
+fn styles_refuses() {
+    let d = dossier();
+    mod_valide(&d, "base", &[]);
+    std::fs::remove_file(d.join("base/styles/defaut.toml")).unwrap();
+    refuse(&d, &["base"], "style « defaut » absent");
+    for (fichier, contenu, attendu) in [
+        ("defaut", style("departements = [\"D029\"]"), "seul ne cite aucun département"),
+        ("bretagne", style(""), "seul ne cite aucun département"),
+        ("bretagne", style("departements = [\"29\"]"), "département « 29 » invalide"),
+        ("bretagne", style("departements = [\"D029\"]").replacen("#808080", "rouge", 1), "teinte « rouge » invalide"),
+        ("bretagne", style("departements = [\"D029\"]").replacen("[\"#808080\"]", "[]", 1), "de 1 à 16 teintes"),
+    ] {
+        let d = dossier();
+        mod_valide(&d, "base", &[]);
+        ecrire(&d, &format!("base/styles/{fichier}.toml"), &contenu);
+        refuse(&d, &["base"], attendu);
+    }
+    let d = dossier();
+    mod_valide(&d, "base", &[]);
+    ecrire(&d, "base/styles/bretagne.toml", &style("departements = [\"D029\"]"));
+    ecrire(&d, "base/styles/finistere.toml", &style("departements = [\"D029\"]"));
+    refuse(&d, &["base"], "département D029 déjà dans le style « bretagne »");
 }
 
 #[test]

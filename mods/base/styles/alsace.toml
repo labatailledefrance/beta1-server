@@ -1,0 +1,20 @@
+#:schema ../../../schema/objet.schema.json
+# Alsace : enduits colorés, grès rose des Vosges, tuile plate brun-rouge.
+[style]
+departements = ["D067", "D068"]
+
+[style.murs]
+inconnu = ["#e2c8a8", "#e6d49a", "#cfd6b4", "#e0b4a0", "#ece4d4"]
+pierre = ["#b8846a"]
+meuliere = ["#b8846a"]
+beton = ["#e2c8a8", "#e6d49a", "#cfd6b4", "#e0b4a0", "#ece4d4"]
+briques = ["#a0624a"]
+agglomere = ["#e2c8a8", "#e6d49a", "#cfd6b4", "#e0b4a0", "#ece4d4"]
+bois = ["#7a5a40"]
+
+[style.toits]
+inconnu = ["#9a4e38", "#8a4634"]
+tuiles = ["#9a4e38", "#8a4634"]
+ardoises = ["#5c626e"]
+zinc = ["#8a9298"]
+beton = ["#96948e"]

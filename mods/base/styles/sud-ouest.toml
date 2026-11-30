@@ -1,0 +1,20 @@
+#:schema ../../../schema/objet.schema.json
+# Sud-Ouest : pierre blonde, brique rose toulousaine, tuile canal.
+[style]
+departements = ["D009", "D024", "D031", "D032", "D033", "D040", "D046", "D047", "D064", "D065", "D081", "D082"]
+
+[style.murs]
+inconnu = ["#e2d2b4", "#d8c4a0", "#c88a6a"]
+pierre = ["#dccca8"]
+meuliere = ["#dccca8"]
+beton = ["#e4dac6", "#d8ccb4"]
+briques = ["#c07a5e", "#b46e52"]
+agglomere = ["#e4dac6", "#d8ccb4"]
+bois = ["#86684e"]
+
+[style.toits]
+inconnu = ["#b4684a", "#a85e44"]
+tuiles = ["#b4684a", "#a85e44"]
+ardoises = ["#5c626e"]
+zinc = ["#8a9298"]
+beton = ["#a8a29a"]

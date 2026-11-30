@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use fluent_syntax::ast::Entry;
 
+use beta1_common::affichage::{self as aff, Affichage};
 use beta1_common::catalogue::Contenu;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::TICKS_PER_SECOND;
@@ -80,8 +81,16 @@ pub use beta1_common::catalogue::{
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
 /// l'identique) : ressource Bevy, en lecture seule pendant la partie.
+/// L'affichage (styles régionaux) l'accompagne, mais reste hors de son hash,
+/// donc hors du hash d'état (B-02, E-02).
 #[derive(Resource, Debug, Clone, Deref)]
-pub struct Catalogue(pub beta1_common::catalogue::Catalogue);
+pub struct Catalogue {
+    /// Données du jeu : leur hash entre dans le hash d'état.
+    #[deref]
+    pub donnees: beta1_common::catalogue::Catalogue,
+    /// Affichage : envoyé au client, hors du hash d'état (hash d'affichage).
+    pub affichage: Affichage,
+}
 
 /// Objet lu, avec son fichier.
 struct Lu {
@@ -161,8 +170,12 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             objets.insert(cle, Lu { objet, chemin });
         }
     }
-    // Chaque objet a son nom affiché.
+    // Chaque objet a son nom affiché ; sauf les styles, de l'affichage pur : leur
+    // nom entrerait dans les textes, donc dans le hash d'état.
     for ((genre, id), lu) in &objets {
+        if *genre == "style" {
+            continue;
+        }
         let cle = format!("{genre}-{id}");
         if !cles.contains(&cle) {
             erreurs.ajouter(&lu.chemin, format!("texte « {cle} » absent des fichiers {LOCALES}/{LANGUE}/*.ftl"));
@@ -182,7 +195,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     }
                 }
             },
-            Objet::Scenario(_) | Objet::Unite(_) => {}
+            Objet::Scenario(_) | Objet::Unite(_) | Objet::Style(_) => {}
             Objet::Arme(a) => armes.push(TypeArme {
                 id: id.clone(),
                 munition: a.munition.clone(),
@@ -263,6 +276,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     if zombies.len() > u16::MAX as usize {
         erreurs.ajouter(racine, "plus de 65 535 types de zombies");
     }
+    let affichage = compiler_styles(&objets, racine, &mut erreurs);
     if !erreurs.vide() {
         return Err(erreurs);
     }
@@ -276,10 +290,56 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         textes,
     };
     // Ce que la validation laisse passer, le décodage du client l'accepte : sinon, c'est un défaut ici.
-    beta1_common::catalogue::Catalogue::new(contenu).map(Catalogue).map_err(|_| {
-        erreurs.ajouter(racine, "catalogue refusé par le décodeur de beta1-common (défaut du serveur)");
-        erreurs
-    })
+    match (beta1_common::catalogue::Catalogue::new(contenu), Affichage::new(affichage)) {
+        (Ok(donnees), Ok(affichage)) => Ok(Catalogue { donnees, affichage }),
+        (d, a) => {
+            for (refus, quoi) in [(d.is_err(), "catalogue"), (a.is_err(), "affichage")] {
+                if refus {
+                    erreurs
+                        .ajouter(racine, format!("{quoi} refusé par le décodeur de beta1-common (défaut du serveur)"));
+                }
+            }
+            Err(erreurs)
+        }
+    }
+}
+
+/// Styles régionaux (B-02) : `defaut` obligatoire, chaque département dans un seul style.
+fn compiler_styles(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    racine: &Path,
+    erreurs: &mut Erreurs,
+) -> aff::Contenu {
+    let mut styles = Vec::new();
+    let mut vus: BTreeMap<&str, &str> = BTreeMap::new();
+    for ((_, id), lu) in objets {
+        let Objet::Style(s) = &lu.objet else { continue };
+        if (id == aff::DEFAUT) != s.departements.is_empty() {
+            erreurs.ajouter(
+                &lu.chemin,
+                format!("le style « {} » seul ne cite aucun département ; les autres en citent", aff::DEFAUT),
+            );
+        }
+        for d in &s.departements {
+            if let Some(autre) = vus.insert(d, id) {
+                erreurs.ajouter(&lu.chemin, format!("département {d} déjà dans le style « {autre} »"));
+            }
+        }
+        let teintes = |l: &objets::Teintes| l.iter().filter_map(|t| objets::teinte(t)).collect::<Vec<_>>();
+        let mut departements = s.departements.clone();
+        departements.sort();
+        departements.dedup();
+        styles.push(aff::Style {
+            id: id.clone(),
+            departements,
+            murs: s.murs.listes().map(|(_, l)| teintes(l)),
+            toits: s.toits.listes().map(|(_, l)| teintes(l)),
+        });
+    }
+    if !styles.iter().any(|s| s.id == aff::DEFAUT) {
+        erreurs.ajouter(racine, format!("style « {} » absent (styles/{}.toml)", aff::DEFAUT, aff::DEFAUT));
+    }
+    aff::Contenu { styles }
 }
 
 /// Liste les fichiers d'un mod (chemins relatifs), sauf `mod.toml` ; refuse ce qui n'a rien à y faire.

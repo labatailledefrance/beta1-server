@@ -1,0 +1,20 @@
+#:schema ../../../schema/objet.schema.json
+# Provence, Languedoc, Roussillon, Côte d'Azur, Corse : enduits ocre et crème, tuile canal.
+[style]
+departements = ["D004", "D006", "D011", "D013", "D02A", "D02B", "D030", "D034", "D066", "D083", "D084"]
+
+[style.murs]
+inconnu = ["#e6caa0", "#ead8b8", "#dcb48a", "#e8c8b0", "#f0e6d0"]
+pierre = ["#d6c4a2", "#cbb896"]
+meuliere = ["#d6c4a2", "#cbb896"]
+beton = ["#e6caa0", "#ead8b8", "#dcb48a", "#e8c8b0", "#f0e6d0"]
+briques = ["#b06e50"]
+agglomere = ["#e6caa0", "#ead8b8", "#dcb48a", "#e8c8b0", "#f0e6d0"]
+bois = ["#8a6c50"]
+
+[style.toits]
+inconnu = ["#c0734e", "#b4684a", "#c88058"]
+tuiles = ["#c0734e", "#b4684a", "#c88058"]
+ardoises = ["#5c626e"]
+zinc = ["#8a9298"]
+beton = ["#b0aaa0"]

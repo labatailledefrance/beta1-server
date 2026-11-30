@@ -258,7 +258,12 @@ fn monde_en_ligne() -> (App, String, std::sync::Arc<beta1_server::reseau::Shared
     use beta1_server::reseau::{ReseauPlugin, Shared, listen};
     let p = commun::ouvrir(&[&[T, EST]]);
     let m = beta1_server::app::Monde::new(commun::brest(), Some(p), "officiel").unwrap();
-    let shared = std::sync::Arc::new(Shared::new(m.camera(), m.depart(), m.catalogue.octets().to_vec()));
+    let shared = std::sync::Arc::new(Shared::new(
+        m.camera(),
+        m.depart(),
+        m.catalogue.octets().to_vec(),
+        m.catalogue.affichage.octets().to_vec(),
+    ));
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("ws://{}", l.local_addr().unwrap());
     listen(l, shared.clone());

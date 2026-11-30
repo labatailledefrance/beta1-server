@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+# Style des départements qu'aucun autre style ne cite (B-02).
+# Teintes sRGB ; le client fait varier chaque bâtiment de ±13 %.
+# Murs : matériau principal du code des fichiers fonciers repris par la BD TOPO ;
+# « inconnu » ne sert que si la tile n'en connaît aucun (sinon, tiré parmi ceux de la tile).
+[style]
+
+[style.murs]
+inconnu = ["#aaa08e", "#d0c8b8", "#bcb098", "#a27058"]
+pierre = ["#a89e8c"]
+meuliere = ["#b69e76"]
+beton = ["#d6cebe", "#e2dcce", "#ccbca0", "#c4c8c6", "#dec4a0", "#bcaa98"]
+briques = ["#a0624a"]
+agglomere = ["#d6cebe", "#e2dcce", "#ccbca0", "#c4c8c6", "#dec4a0", "#bcaa98"]
+bois = ["#886c50"]
+
+[style.toits]
+inconnu = ["#5c626e", "#5c626e", "#94583e"]
+tuiles = ["#9c5c44"]
+ardoises = ["#5c626e"]
+zinc = ["#8a9298"]
+beton = ["#96948e"]

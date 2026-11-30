@@ -31,6 +31,9 @@ pub enum Objet {
     Unite(Unite),
     /// Arme : cadence, rafales, chargeur, précision (UNITS.md, Armement).
     Arme(Arme),
+    /// Style régional des bâtiments : teintes par matériau, par département (B-02).
+    /// De l'affichage : hors du hash d'état.
+    Style(Style),
 }
 
 impl Objet {
@@ -42,6 +45,7 @@ impl Objet {
             Objet::Itineraire(_) => "itineraire",
             Objet::Unite(_) => "unite",
             Objet::Arme(_) => "arme",
+            Objet::Style(_) => "style",
         }
     }
 
@@ -53,6 +57,7 @@ impl Objet {
             Objet::Itineraire(i) => i.verifier(erreurs),
             Objet::Unite(u) => u.verifier(erreurs),
             Objet::Arme(a) => a.verifier(erreurs),
+            Objet::Style(s) => s.verifier(erreurs),
         }
     }
 }
@@ -440,6 +445,120 @@ impl Arme {
         }
         if self.touche_pres + self.touche_plancher > 1.0 {
             erreurs.push("touche_pres + touche_plancher au-delà de 1".to_owned());
+        }
+    }
+}
+
+/// Teintes d'un matériau : de 1 à 16 couleurs `#rrggbb` (sRGB) ; une est tirée
+/// par bâtiment, toujours la même.
+pub type Teintes = Vec<String>;
+
+/// Teintes des murs, par matériau principal (code des fichiers fonciers repris
+/// par la BD TOPO) ; `inconnu` : la tile ne connaît aucun matériau.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct MursStyle {
+    /// Matériau inconnu dans toute la tile.
+    pub inconnu: Teintes,
+    /// Pierre.
+    pub pierre: Teintes,
+    /// Meulière.
+    pub meuliere: Teintes,
+    /// Béton.
+    pub beton: Teintes,
+    /// Briques.
+    pub briques: Teintes,
+    /// Aggloméré (parpaing).
+    pub agglomere: Teintes,
+    /// Bois.
+    pub bois: Teintes,
+}
+
+/// Teintes des toits, par matériau principal.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ToitsStyle {
+    /// Matériau inconnu dans toute la tile.
+    pub inconnu: Teintes,
+    /// Tuiles.
+    pub tuiles: Teintes,
+    /// Ardoises.
+    pub ardoises: Teintes,
+    /// Zinc, aluminium, tôle.
+    pub zinc: Teintes,
+    /// Béton (toit-terrasse).
+    pub beton: Teintes,
+}
+
+/// Style régional des bâtiments (B-02) : les départements qu'il couvre et ses
+/// teintes. Le style `defaut` (obligatoire) ne cite aucun département et
+/// couvre tous les autres ; un département est dans un seul style.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Style {
+    /// Départements couverts (`D029`, `D02A`, `D974`) ; vide pour `defaut`.
+    #[serde(default)]
+    pub departements: Vec<String>,
+    /// Teintes des murs.
+    pub murs: MursStyle,
+    /// Teintes des toits.
+    pub toits: ToitsStyle,
+}
+
+/// Teinte `#rrggbb` → octets sRGB.
+pub fn teinte(t: &str) -> Option<[u8; 3]> {
+    let h = t.strip_prefix('#').filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    let o = |k: usize| u8::from_str_radix(&h[k..k + 2], 16).ok();
+    Some([o(0)?, o(2)?, o(4)?])
+}
+
+impl MursStyle {
+    /// Listes dans l'ordre de `beta1_common::affichage::MURS`.
+    pub fn listes(&self) -> [(&'static str, &Teintes); 7] {
+        [
+            ("inconnu", &self.inconnu),
+            ("pierre", &self.pierre),
+            ("meuliere", &self.meuliere),
+            ("beton", &self.beton),
+            ("briques", &self.briques),
+            ("agglomere", &self.agglomere),
+            ("bois", &self.bois),
+        ]
+    }
+}
+
+impl ToitsStyle {
+    /// Listes dans l'ordre de `beta1_common::affichage::TOITS`.
+    pub fn listes(&self) -> [(&'static str, &Teintes); 5] {
+        [
+            ("inconnu", &self.inconnu),
+            ("tuiles", &self.tuiles),
+            ("ardoises", &self.ardoises),
+            ("zinc", &self.zinc),
+            ("beton", &self.beton),
+        ]
+    }
+}
+
+impl Style {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        for d in &self.departements {
+            if !beta1_common::affichage::departement_valide(d) {
+                erreurs
+                    .push(format!("département « {d} » invalide (D suivi de trois chiffres ou lettres : D029, D02A)"));
+            }
+        }
+        let listes = self.murs.listes().map(|(n, l)| (format!("murs.{n}"), l));
+        let toits = self.toits.listes().map(|(n, l)| (format!("toits.{n}"), l));
+        for (nom, l) in listes.into_iter().chain(toits) {
+            if l.is_empty() || l.len() > beta1_common::affichage::TEINTES_MAX {
+                erreurs.push(format!("{nom} : de 1 à {} teintes", beta1_common::affichage::TEINTES_MAX));
+            }
+            for t in l {
+                if teinte(t).is_none() {
+                    erreurs.push(format!("{nom} : teinte « {t} » invalide (#rrggbb)"));
+                }
+            }
         }
     }
 }

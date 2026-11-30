@@ -88,11 +88,13 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     };
     let monde = app::Monde::new(catalogue, publication, &args.scenario)?;
     let initiales = monde.scenario.as_ref().map_or(0, |s| s.tiles_actives.len());
+    let affichage = blake3::Hash::from(monde.catalogue.affichage.hash());
+    let styles = monde.catalogue.affichage.contenu().styles.len();
     if args.check {
         let mut app = app::app(monde, args.threads, false);
         app::verifier(&mut app)?;
         println!(
-            "catalogue {hash} : valide ; scénario « {} » ({initiales} tiles) ; ordre des systèmes : sans ambiguïté",
+            "catalogue {hash} : valide ; affichage {affichage} ({styles} styles) ; scénario « {} » ({initiales} tiles) ; ordre des systèmes : sans ambiguïté",
             args.scenario
         );
         return Ok(());
@@ -103,8 +105,16 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         println!("{:016x}", app.world().resource::<StateHash>().0);
         return Ok(());
     }
-    eprintln!("catalogue {hash} ; scénario « {} » : {initiales} tiles actives au démarrage", args.scenario);
-    let shared = Arc::new(Shared::new(monde.camera(), monde.depart(), monde.catalogue.octets().to_vec()));
+    eprintln!(
+        "catalogue {hash} ; affichage {affichage} ({styles} styles, hors du hash d'état) ; scénario « {} » : {initiales} tiles actives au démarrage",
+        args.scenario
+    );
+    let shared = Arc::new(Shared::new(
+        monde.camera(),
+        monde.depart(),
+        monde.catalogue.octets().to_vec(),
+        monde.catalogue.affichage.octets().to_vec(),
+    ));
     reseau::listen(TcpListener::bind(&args.listen)?, shared.clone());
     let mut app = app::app(monde, args.threads, true);
     // Journaux (info!, error!) : MinimalPlugins n'a pas le LogPlugin.

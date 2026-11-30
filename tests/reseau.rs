@@ -27,7 +27,8 @@ fn catalogue() -> beta1_server::catalogue::Catalogue {
 fn server() -> (String, Arc<Shared>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("ws://{}", l.local_addr().unwrap());
-    let s = Arc::new(Shared::new(CAMERA, depart(), catalogue().octets().to_vec()));
+    let s =
+        Arc::new(Shared::new(CAMERA, depart(), catalogue().octets().to_vec(), catalogue().affichage.octets().to_vec()));
     s.publish_tick(5);
     listen(l, s.clone());
     (url, s)
@@ -47,7 +48,13 @@ fn bonjour(url: &str, s: &Shared) -> Ws {
     let c = catalogue();
     assert_eq!(
         read(&mut ws),
-        ServerMessage::Welcome { tick: 5, camera: CAMERA, depart: depart(), catalogue: c.octets().to_vec() }
+        ServerMessage::Welcome {
+            tick: 5,
+            camera: CAMERA,
+            depart: depart(),
+            catalogue: c.octets().to_vec(),
+            affichage: c.affichage.octets().to_vec()
+        }
     );
     // Le client décode le catalogue du serveur à l'identique.
     assert_eq!(beta1_common::catalogue::Catalogue::decode(c.octets()).unwrap().hash(), c.hash());

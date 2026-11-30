@@ -210,6 +210,7 @@ pub struct Shared {
     camera: Mutex<Option<Pos>>,
     depart: Mutex<Option<Depart>>,
     catalogue: Arc<Vec<u8>>,
+    affichage: Arc<Vec<u8>>,
     clients: Mutex<Vec<Sender<Envoi>>>,
     ordres: FileOrdres,
     /// Ordres perdus : rate limit d'un client, ou file pleine.
@@ -218,12 +219,13 @@ pub struct Shared {
 
 impl Shared {
     /// État partagé, avec la caméra de départ des clients, la population de
-    /// départ des tiles et le catalogue encodé (envoyés au `Welcome`).
-    pub fn new(camera: Pos, depart: Depart, catalogue: Vec<u8>) -> Shared {
+    /// départ des tiles, le catalogue et l'affichage encodés (envoyés au `Welcome`).
+    pub fn new(camera: Pos, depart: Depart, catalogue: Vec<u8>, affichage: Vec<u8>) -> Shared {
         Shared {
             camera: Mutex::new(Some(camera)),
             depart: Mutex::new(Some(depart)),
             catalogue: Arc::new(catalogue),
+            affichage: Arc::new(affichage),
             ..Default::default()
         }
     }
@@ -304,8 +306,14 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
         Message::Binary(b) => b,
         _ => return Ok(()),
     };
-    let reply =
-        handshake(&first, shared.tick.load(Ordering::Relaxed), shared.camera(), &shared.depart(), &shared.catalogue);
+    let reply = handshake(
+        &first,
+        shared.tick.load(Ordering::Relaxed),
+        shared.camera(),
+        &shared.depart(),
+        &shared.catalogue,
+        &shared.affichage,
+    );
     let accepted = matches!(reply, ServerMessage::Welcome { .. });
     ws.send(Message::Binary(reply.encode().into()))?;
     if !accepted {
