@@ -212,6 +212,79 @@
         "portee_bruit"
       ]
     },
+    "FacadeStyle": {
+      "description": "Façades d'un style (B-02) : dessinées par le shader du client.",
+      "type": "object",
+      "properties": {
+        "balcons": {
+          "description": "Part des bâtiments à balcons filants (deuxième et dernier étages).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "fenetre_hauteur": {
+          "description": "Hauteur moyenne d'une fenêtre, en part du niveau (3 m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 0.8,
+          "minimum": 0.2
+        },
+        "fenetre_largeur": {
+          "description": "Largeur moyenne d'une fenêtre, en part de la travée.",
+          "type": "number",
+          "format": "double",
+          "maximum": 0.8,
+          "minimum": 0.15
+        },
+        "fenetres_murees": {
+          "description": "Part des fenêtres murées ; les trois parts font 1 au plus.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "travee": {
+          "description": "Largeur visée d'une travée (m) ; chaque mur en compte un nombre entier.",
+          "type": "number",
+          "format": "double",
+          "maximum": 6.0,
+          "minimum": 2.0
+        },
+        "vitres_brisees": {
+          "description": "Part des vitres brisées.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "volets": {
+          "description": "Couleurs des volets `#rrggbb` (1 à 4) ; une tirée par bâtiment.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "volets_fermes": {
+          "description": "Part des fenêtres aux volets fermés.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "travee",
+        "fenetre_largeur",
+        "fenetre_hauteur",
+        "volets",
+        "volets_fermes",
+        "vitres_brisees",
+        "fenetres_murees",
+        "balcons"
+      ]
+    },
     "Gabarit": {
       "description": "Masse et gabarit d'une classe d'itinéraire.",
       "type": "object",
@@ -482,6 +555,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "facade": {
+          "description": "Façades ; absente : valeurs de départ (travées de 3 m, un volet fermé sur cinq).",
+          "$ref": "#/$defs/FacadeStyle"
         },
         "murs": {
           "description": "Teintes des murs.",

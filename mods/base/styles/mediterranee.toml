@@ -18,3 +18,14 @@ tuiles = ["#c0734e", "#b4684a", "#c88058"]
 ardoises = ["#5c626e"]
 zinc = ["#8a9298"]
 beton = ["#b0aaa0"]
+
+# Fenêtres étroites, volets pastel souvent clos contre le soleil.
+[style.facade]
+travee = 2.8
+fenetre_largeur = 0.34
+fenetre_hauteur = 0.58
+volets = ["#5a8a8a", "#7a9a6a", "#3a6a8a", "#c8b490"]
+volets_fermes = 0.35
+vitres_brisees = 0.05
+fenetres_murees = 0.04
+balcons = 0.1

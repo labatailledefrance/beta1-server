@@ -130,6 +130,8 @@ fn styles_hors_du_hash_d_etat() {
     assert_eq!(base.affichage.style("D029").id, "bretagne");
     assert_eq!(base.affichage.style("D02A").id, "mediterranee");
     assert_eq!(base.affichage.style("D050").id, "defaut");
+    assert_eq!(base.affichage.style("D075").facade.balcons, 60);
+    assert_eq!(base.affichage.style("D029").facade.travee_dm, 32);
     let d = dossier();
     mod_valide(&d, "base", &[]);
     let avant = charger(&d, &["base"]).unwrap();
@@ -138,6 +140,8 @@ fn styles_hors_du_hash_d_etat() {
     assert_eq!(avant.hash(), apres.hash(), "un style ne change pas le hash du catalogue");
     assert_ne!(avant.affichage.hash(), apres.affichage.hash(), "il change le hash d'affichage");
     assert_eq!(apres.affichage.style("D029").murs[1], vec![[160, 160, 160]]);
+    // Sans table [style.facade] : valeurs de départ.
+    assert_eq!(apres.affichage.style("D029").facade, beta1_common::affichage::Facade::default());
 }
 
 #[test]
@@ -152,6 +156,12 @@ fn styles_refuses() {
         ("bretagne", style("departements = [\"29\"]"), "département « 29 » invalide"),
         ("bretagne", style("departements = [\"D029\"]").replacen("#808080", "rouge", 1), "teinte « rouge » invalide"),
         ("bretagne", style("departements = [\"D029\"]").replacen("[\"#808080\"]", "[]", 1), "de 1 à 16 teintes"),
+        (
+            "bretagne",
+            style("departements = [\"D029\"]")
+                + "\n[style.facade]\ntravee = 3.0\nfenetre_largeur = 0.4\nfenetre_hauteur = 0.5\nvolets = [\"#808080\"]\nvolets_fermes = 0.6\nvitres_brisees = 0.3\nfenetres_murees = 0.2\nbalcons = 0.0\n",
+            "dépasse 1",
+        ),
     ] {
         let d = dossier();
         mod_valide(&d, "base", &[]);

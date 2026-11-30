@@ -19,3 +19,14 @@ tuiles = ["#9a5a44"]
 ardoises = ["#4e5462", "#565c6a"]
 zinc = ["#868e94"]
 beton = ["#9a9890"]
+
+# Petites fenêtres dans le granite, volets bleus ou blancs.
+[style.facade]
+travee = 3.2
+fenetre_largeur = 0.36
+fenetre_hauteur = 0.52
+volets = ["#2e4a6a", "#3c6a8a", "#e8e4dc", "#5a7a5a"]
+volets_fermes = 0.2
+vitres_brisees = 0.06
+fenetres_murees = 0.04
+balcons = 0.0

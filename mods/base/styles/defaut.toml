@@ -20,3 +20,14 @@ tuiles = ["#9c5c44"]
 ardoises = ["#5c626e"]
 zinc = ["#8a9298"]
 beton = ["#96948e"]
+
+# Valeurs de départ.
+[style.facade]
+travee = 3.0
+fenetre_largeur = 0.4
+fenetre_hauteur = 0.55
+volets = ["#4a5a48", "#6a6a62", "#e2ded4"]
+volets_fermes = 0.2
+vitres_brisees = 0.06
+fenetres_murees = 0.04
+balcons = 0.0
