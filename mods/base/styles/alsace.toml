@@ -18,3 +18,14 @@ tuiles = ["#9a4e38", "#8a4634"]
 ardoises = ["#5c626e"]
 zinc = ["#8a9298"]
 beton = ["#96948e"]
+
+# Volets peints, verts, rouges ou bleus.
+[style.facade]
+travee = 2.8
+fenetre_largeur = 0.38
+fenetre_hauteur = 0.55
+volets = ["#4a6a4a", "#8a3a2e", "#3a5a7a"]
+volets_fermes = 0.2
+vitres_brisees = 0.06
+fenetres_murees = 0.04
+balcons = 0.0

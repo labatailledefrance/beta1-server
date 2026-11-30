@@ -19,3 +19,14 @@ tuiles = ["#b06048"]
 ardoises = ["#5c626e"]
 zinc = ["#b0b4b4", "#7e4a3e", "#7a6252", "#60727e", "#8c3a32", "#4e6e5a"]
 beton = ["#c4c0b8"]
+
+# Larges baies à jalousies, varangues.
+[style.facade]
+travee = 3.0
+fenetre_largeur = 0.5
+fenetre_hauteur = 0.5
+volets = ["#3a7a6a", "#7a4a8a", "#c8a040", "#e8e4dc"]
+volets_fermes = 0.3
+vitres_brisees = 0.06
+fenetres_murees = 0.04
+balcons = 0.3

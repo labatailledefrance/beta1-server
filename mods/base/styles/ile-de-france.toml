@@ -18,3 +18,14 @@ tuiles = ["#9c5c44"]
 ardoises = ["#5a6070"]
 zinc = ["#7c8890", "#86929a"]
 beton = ["#9a9890"]
+
+# Immeubles de rapport : hautes fenêtres serrées, persiennes grises, balcons filants.
+[style.facade]
+travee = 2.8
+fenetre_largeur = 0.46
+fenetre_hauteur = 0.66
+volets = ["#6a6e66", "#e8e4dc"]
+volets_fermes = 0.15
+vitres_brisees = 0.05
+fenetres_murees = 0.03
+balcons = 0.6

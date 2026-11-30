@@ -18,3 +18,14 @@ tuiles = ["#9a5a44", "#8a4c3a"]
 ardoises = ["#4e5462"]
 zinc = ["#868e94"]
 beton = ["#9a9890"]
+
+# Maisons de brique étroites, hautes fenêtres.
+[style.facade]
+travee = 2.6
+fenetre_largeur = 0.42
+fenetre_hauteur = 0.6
+volets = ["#4a3a30", "#e2ded4"]
+volets_fermes = 0.1
+vitres_brisees = 0.06
+fenetres_murees = 0.04
+balcons = 0.0

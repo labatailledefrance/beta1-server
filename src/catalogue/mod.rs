@@ -334,6 +334,7 @@ fn compiler_styles(
             departements,
             murs: s.murs.listes().map(|(_, l)| teintes(l)),
             toits: s.toits.listes().map(|(_, l)| teintes(l)),
+            facade: s.facade.compiler(),
         });
     }
     if !styles.iter().any(|s| s.id == aff::DEFAUT) {
