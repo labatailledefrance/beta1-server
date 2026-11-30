@@ -15,6 +15,7 @@
 pub mod app;
 pub mod catalogue;
 pub mod determinisme;
+pub mod meteo;
 pub mod reseau;
 pub mod routes;
 pub mod tiles;

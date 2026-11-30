@@ -12,6 +12,7 @@ use beta1_common::rng::hash3;
 
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
+use crate::meteo::Meteo;
 use crate::tiles::{Donnees, TilesActives};
 use crate::unites::{Feu, Mobile, Mordue, Ordre, Trajet, Unite};
 use crate::zombies::{Stocks, Zombies};
@@ -48,9 +49,12 @@ fn hacher(
     stocks: Res<Stocks>,
     zombies: Query<&Zombies>,
     unites: Query<EtatUnite>,
+    meteo: Res<Meteo>,
     mut hash: ResMut<StateHash>,
 ) {
     let mut h = hash3(hash.0, tick.0, actives.0.len() as u64);
+    // Prévision en vigueur : une entrée, comme un ordre.
+    h = hash3(h, meteo.run() as u64, 0);
     // Tiles inertes : empreinte d'ensemble des compteurs, tenue à jour à chaque écriture.
     h = hash3(h, stocks.total(), stocks.empreinte());
     for (t, &e) in &actives.0 {

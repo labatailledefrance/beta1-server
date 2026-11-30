@@ -1,0 +1,173 @@
+//! Plugin `meteo` : heure réelle et météo réelle (A-02, A-11).
+//!
+//! **Horloge** : le temps du jeu est le temps réel ; [`Horloge`] donne l'heure
+//! UTC du tick 0, chaque tick dure 50 ms. Le serveur la pose au démarrage ;
+//! les tests et `--determinism` gardent une date fixe.
+//!
+//! **Météo** : le CronJob `meteo` écrit `meteo.bin` (prévisions ARPEGE,
+//! format `meteo` de beta1-common). Un thread relit le fichier quand il change ;
+//! la simulation n'ingère la nouvelle prévision qu'à un tick fixé (une fois
+//! par minute), comme un ordre de joueur : le tick n'attend jamais le disque
+//! (A-12). Sans fichier, ou s'il est illisible, la dernière prévision reste ;
+//! sans aucune, la météo est calme ([`MeteoLocale::CALME`]).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use bevy::prelude::*;
+use crossbeam_channel::{Receiver, bounded};
+
+use beta1_common::geo::Pos;
+use beta1_common::geodesie::geo_de;
+use beta1_common::meteo::Prevision;
+use beta1_common::protocol::{MeteoLocale, TICKS_PER_SECOND};
+
+use crate::app::{Phase, Tick};
+
+/// Heure du tick 0 par défaut (21 juin 2026, 12 h UTC) : tests et déterminisme.
+pub const HEURE_FIXE: i64 = 1_782_043_200_000;
+/// Période d'ingestion des prévisions (ticks) : une minute.
+pub const PERIODE_INGESTION: u64 = 60 * TICKS_PER_SECOND as u64;
+/// Tick d'ingestion dans la période (le premier, une seconde après le démarrage).
+pub const PHASE_INGESTION: u64 = TICKS_PER_SECOND as u64;
+/// Intervalle entre deux regards sur le fichier.
+const RELECTURE: Duration = Duration::from_secs(30);
+
+/// Heure UTC (ms depuis 1970) du tick 0.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Horloge {
+    /// Heure du tick 0.
+    pub depart: i64,
+}
+
+impl Default for Horloge {
+    fn default() -> Self {
+        Horloge { depart: HEURE_FIXE }
+    }
+}
+
+impl Horloge {
+    /// Heure réelle : maintenant au tick 0.
+    pub fn maintenant() -> Horloge {
+        let ms = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(HEURE_FIXE, |d| d.as_millis() as i64);
+        Horloge { depart: ms }
+    }
+    /// Heure UTC du tick `tick`.
+    pub fn heure(&self, tick: u64) -> i64 {
+        self.depart + (tick as i64) * 1000 / i64::from(TICKS_PER_SECOND)
+    }
+}
+
+/// Prévision en vigueur.
+#[derive(Resource, Debug, Clone, Default)]
+pub struct Meteo {
+    /// Dernière prévision ingérée.
+    pub prevision: Option<Arc<Prevision>>,
+}
+
+impl Meteo {
+    /// Météo en `p` à l'heure `heure`.
+    pub fn au_point(&self, p: Pos, heure: i64) -> MeteoLocale {
+        locale(self.prevision.as_deref(), p, heure)
+    }
+    /// Run de la prévision (ms UTC), 0 sans prévision : versé au hash d'état.
+    pub fn run(&self) -> i64 {
+        self.prevision.as_ref().map_or(0, |p| p.run)
+    }
+}
+
+/// Météo en `p` à l'heure `heure` d'après `prevision` ; calme sans prévision ou hors des grilles.
+pub fn locale(prevision: Option<&Prevision>, p: Pos, heure: i64) -> MeteoLocale {
+    prevision.and_then(|x| x.au_point(geo_de(p)?, heure)).unwrap_or(MeteoLocale::CALME)
+}
+
+/// Surveille `fichier` (`meteo.bin`) : ses prévisions seront ingérées à tick fixé.
+pub fn brancher(app: &mut App, fichier: PathBuf) {
+    app.insert_resource(Arrivees(surveiller(fichier)));
+    app.add_systems(FixedUpdate, ingerer.in_set(Phase::Entrees));
+}
+
+/// Prévisions lues par le thread, en attente d'ingestion.
+#[derive(Resource)]
+struct Arrivees(Receiver<Arc<Prevision>>);
+
+/// Plugin : horloge (date fixe, que `main` remplace par [`Horloge::maintenant`])
+/// et prévision en vigueur ; [`brancher`] y ajoute la lecture d'un fichier.
+pub struct MeteoPlugin;
+
+impl Plugin for MeteoPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Horloge>().init_resource::<Meteo>();
+    }
+}
+
+/// Thread qui relit `fichier` quand sa date change et envoie la prévision décodée.
+fn surveiller(fichier: PathBuf) -> Receiver<Arc<Prevision>> {
+    let (envoi, reception) = bounded(2);
+    std::thread::spawn(move || {
+        let mut vu: Option<SystemTime> = None;
+        loop {
+            let date = std::fs::metadata(&fichier).and_then(|m| m.modified()).ok();
+            if date.is_some() && date != vu {
+                match std::fs::read(&fichier)
+                    .map_err(|e| e.to_string())
+                    .and_then(|b| Prevision::decode(&b).map_err(|_| "fichier invalide".to_owned()))
+                {
+                    Ok(p) => {
+                        info!("météo : run {} ms, {} échéances, {} grilles", p.run, p.echeances, p.grilles.len());
+                        if envoi.send(Arc::new(p)).is_err() {
+                            return;
+                        }
+                        vu = date;
+                    }
+                    Err(e) => warn!("météo : {} : {e}", fichier.display()),
+                }
+            }
+            std::thread::sleep(RELECTURE);
+        }
+    });
+    reception
+}
+
+/// Prend la dernière prévision arrivée, à tick fixé ; un run plus ancien est ignoré.
+fn ingerer(tick: Res<Tick>, arrivees: Res<Arrivees>, mut meteo: ResMut<Meteo>) {
+    if tick.0 % PERIODE_INGESTION != PHASE_INGESTION {
+        return;
+    }
+    for p in arrivees.0.try_iter() {
+        if meteo.prevision.as_ref().is_none_or(|x| p.run >= x.run) {
+            meteo.prevision = Some(p);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use beta1_common::geodesie::{Geo, dans_zone};
+    use beta1_common::meteo::Grille;
+
+    #[test]
+    fn horloge() {
+        let h = Horloge::default();
+        assert_eq!(h.heure(0), HEURE_FIXE);
+        assert_eq!(h.heure(20), HEURE_FIXE + 1000);
+        assert!(Horloge::maintenant().depart > HEURE_FIXE - 365 * 86_400_000);
+    }
+
+    #[test]
+    fn meteo_au_point() {
+        let g = Grille { sud: 47_000, ouest: -6_000, pas: 250, lignes: 9, colonnes: 9 };
+        let mut p = Prevision::new(HEURE_FIXE, 3_600_000, 1, vec![g]).unwrap();
+        for v in &mut p.valeurs {
+            v.temperature = 21;
+        }
+        let brest = dans_zone(0, Geo { lat: 48.39, lon: -4.49 }).unwrap();
+        let paris = dans_zone(0, Geo { lat: 48.86, lon: 2.35 }).unwrap();
+        let m = Meteo { prevision: Some(Arc::new(p)) };
+        assert_eq!(m.au_point(brest, HEURE_FIXE).temperature, 21);
+        assert_eq!(m.au_point(paris, HEURE_FIXE), MeteoLocale::CALME);
+        assert_eq!(Meteo::default().au_point(brest, 0), MeteoLocale::CALME);
+    }
+}
