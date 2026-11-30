@@ -69,11 +69,13 @@ pub struct Abattu {
     pub zombie: u32,
 }
 
-/// Un coup tiré (phase Combat) : pour les clients, et bientôt le bruit.
+/// Un coup tiré (phase Combat) : pour les clients, et le bruit qui attire les zombies.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct TirEffectue {
     /// Tireur.
     pub de: Pos,
+    /// Portée du bruit (m).
+    pub bruit: f32,
     /// Point visé.
     pub vers: Pos,
     /// Le coup a abattu le zombie.
@@ -231,7 +233,7 @@ pub fn tirer(
             } else {
                 entre(graine, u.numero, t, 6 ^ f.total << 8, arme.pause)
             };
-            tirs.write(TirEffectue { de: m.pos, vers: q, abat: touche });
+            tirs.write(TirEffectue { de: m.pos, bruit: arme.portee_bruit, vers: q, abat: touche });
             if touche {
                 abattus.push((tile, id));
                 abattus_ecrits.write(Abattu { tile, zombie: id });

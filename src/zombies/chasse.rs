@@ -11,6 +11,11 @@
 //!   proches, qui chassent le même but. Comme une rumeur de proche en proche :
 //!   la foule converge sans que chacun ait vu la proie. Dans la tile seulement
 //!   (la foule déborde d'une tile en la traversant).
+//! - **Bruit** : un tir s'entend jusqu'à la portée du bruit de l'arme
+//!   (catalogue). Un zombie qui ne chasse pas et l'entend, à sa période de
+//!   perception, est attiré : il court vers le tireur pendant la durée
+//!   d'attirance, sans relayer d'alerte ; s'il y voit un humain, il le
+//!   chasse. Les bruits restent entendus le temps d'une période d'errance.
 //! - **Poursuite** (phase Mouvement) : droit vers le but, à la vitesse de
 //!   course, en glissant le long des obstacles ; fin de la mémoire, ou but
 //!   atteint sans alerte fraîche : retour à l'errance. Contournement par
@@ -40,6 +45,33 @@ const PAS_VUE: f32 = 1.5;
 const ECART_RELAIS: u64 = 4;
 /// Distance sous laquelle le but est atteint (m).
 const BUT_ATTEINT: f32 = 0.5;
+/// Deux tirs à moins de cela l'un de l'autre font un seul bruit (m).
+const FUSION_BRUITS: f32 = 10.0;
+
+/// Bruits récents (phase Combat) : (où, portée, tick), par tick puis ordre des tirs.
+#[derive(Resource, Debug, Default, Clone, PartialEq)]
+pub struct Bruits(pub Vec<(Pos, f32, u64)>);
+
+/// Note les bruits des tirs de ce tick ; oublie ceux qu'aucun zombie n'entendra plus.
+pub fn entendre(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    mut tirs: MessageReader<crate::unites::TirEffectue>,
+    mut bruits: ResMut<Bruits>,
+) {
+    let t = tick.0;
+    let duree = catalogue.zombies().iter().map(|z| u64::from(z.perception_errance)).max().unwrap_or(1).max(1);
+    let b = &mut bruits.0;
+    b.retain(|x| t - x.2 < duree);
+    for tir in tirs.read() {
+        // Une rafale au même endroit : un seul bruit, le plus fort.
+        match b.iter_mut().find(|x| x.2 == t && x.0.distance(tir.de) < FUSION_BRUITS) {
+            Some(x) => x.1 = x.1.max(tir.bruit),
+            None if tir.bruit > 0.0 => b.push((tir.de, tir.bruit, t)),
+            None => {}
+        }
+    }
+}
 
 /// Un zombie a mordu une unité (phase Combat).
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
@@ -92,11 +124,12 @@ pub fn percevoir(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     actives: Res<TilesActives>,
+    bruits: Res<Bruits>,
     unites: Query<(&Unite, &Mobile)>,
     mut tiles: Query<(&TileActive, &mut Zombies)>,
 ) {
     let h = humains(&unites);
-    if h.is_empty() {
+    if h.is_empty() && bruits.0.is_empty() {
         return;
     }
     let g = grille(&actives, &tiles);
@@ -113,7 +146,16 @@ pub fn percevoir(
                 (v[0].abs() < 500.0 + portee && v[1].abs() < 500.0 + portee).then_some((n, p, v))
             })
             .collect();
-        if proches.is_empty() {
+        // Bruits qui atteignent la tile : (position, portée, vecteur depuis le centre).
+        let sons: Vec<(Pos, f32, [f32; 2])> = bruits
+            .0
+            .iter()
+            .filter_map(|&(p, r, _)| {
+                let v = centre.vector_to(p);
+                (v[0].abs() < 500.0 + r && v[1].abs() < 500.0 + r).then_some((p, r, v))
+            })
+            .collect();
+        if proches.is_empty() && sons.is_empty() {
             return;
         }
         let mut candidats: Vec<(f32, u32, Pos)> = Vec::new();
@@ -149,6 +191,20 @@ pub fn percevoir(
                 zombie.but = p;
                 zombie.alerte = t;
                 zombie.fin = t + u64::from(tz.memoire_proie);
+                continue;
+            }
+            if zombie.etat == Etat::Chasse {
+                continue;
+            }
+            // Le dernier bruit entendu (le plus récent, puis le dernier tir) l'attire.
+            let entendu = sons.iter().rev().find(|&&(_, r, v)| {
+                let d = [v[0] - zombie.local[0], v[1] - zombie.local[1]];
+                d[0] * d[0] + d[1] * d[1] < r * r
+            });
+            if let Some(&(p, _, _)) = entendu {
+                zombie.etat = Etat::Attire;
+                zombie.but = p;
+                zombie.fin = zombie.fin.max(t + u64::from(tz.duree_attirance));
             }
         }
     });

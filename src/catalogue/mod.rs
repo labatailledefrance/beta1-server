@@ -198,6 +198,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 distance_touche: a.distance_touche as f32,
                 touche_plancher: a.touche_plancher as f32,
                 facteur_mouvement: a.facteur_mouvement as f32,
+                portee_bruit: a.portee_bruit as f32,
             }),
             Objet::Itineraire(i) => itineraires.push(compiler_itineraire(id, i)),
         }

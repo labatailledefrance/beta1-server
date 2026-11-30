@@ -15,7 +15,8 @@
 //! hachage de (graine, identifiant, tick).
 //!
 //! Les zombies errent jusqu'à percevoir un humain ; ils le chassent alors, et
-//! l'alerte se relaie de proche en proche ([`chasse`]).
+//! l'alerte se relaie de proche en proche ([`chasse`]). Un tir entendu les
+//! attire vers le tireur.
 
 pub mod chasse;
 pub mod placement;
@@ -45,6 +46,8 @@ pub enum Etat {
     Errance,
     /// Il court vers son but : une proie vue, ou l'alerte d'un voisin.
     Chasse,
+    /// Il court vers un bruit (un tir) ; il ne relaie pas d'alerte.
+    Attire,
 }
 
 /// Un zombie.
@@ -126,13 +129,14 @@ impl Plugin for ZombiesPlugin {
             .init_resource::<Stocks>()
             .add_message::<chasse::Morsure>()
             .add_message::<chasse::Zombification>()
+            .init_resource::<chasse::Bruits>()
             .add_systems(FixedUpdate, peupler.in_set(Phase::Tiles).after(MiseEnService))
             .add_systems(FixedUpdate, (chasse::percevoir, chasse::relayer).chain().in_set(Phase::Perception))
             .add_systems(FixedUpdate, (decider, deplacer).chain().in_set(Phase::Mouvement))
             .init_resource::<chasse::Abattus>()
             .add_systems(
                 FixedUpdate,
-                (chasse::abattre, chasse::contacts.in_set(chasse::Contacts))
+                (chasse::abattre, chasse::entendre, chasse::contacts.in_set(chasse::Contacts))
                     .chain()
                     .in_set(Phase::Combat)
                     .after(crate::unites::combat::Tirs),
@@ -241,7 +245,7 @@ fn decider(
             // Le genre vient du scénario, validé au chargement : toujours dans le catalogue.
             let tz = &catalogue.zombies()[zombie.genre.0 as usize];
             let chasse =
-                if zombie.etat == Etat::Chasse { chasse::pas_de_chasse(zombie, tz, tile.id, tick.0) } else { None };
+                if zombie.etat == Etat::Errance { None } else { chasse::pas_de_chasse(zombie, tz, tile.id, tick.0) };
             let d = match chasse {
                 Some(dir) => decision_de_course(zombie, tz, &tile.terrain, dir),
                 None => decision_errance(zombie, tz, &tile.terrain, tick.0, graine),

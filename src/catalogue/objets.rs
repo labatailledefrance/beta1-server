@@ -405,6 +405,9 @@ pub struct Arme {
     /// Facteur de la probabilité quand le tireur se déplace.
     #[schemars(range(min = 0.0, max = 1.0))]
     pub facteur_mouvement: f64,
+    /// Portée du bruit d'un tir (m) : les zombies qui l'entendent y vont.
+    #[schemars(range(min = 0.0, max = 20000.0))]
+    pub portee_bruit: f64,
 }
 
 impl Arme {
@@ -417,6 +420,7 @@ impl Arme {
         borne("distance_touche", self.distance_touche, 1.0, 5000.0, erreurs);
         borne("touche_plancher", self.touche_plancher, 0.0, 1.0, erreurs);
         borne("facteur_mouvement", self.facteur_mouvement, 0.0, 1.0, erreurs);
+        borne("portee_bruit", self.portee_bruit, 0.0, 20000.0, erreurs);
         if self.munition.trim().is_empty() {
             erreurs.push("munition vide".to_owned());
         }
