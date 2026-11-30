@@ -67,6 +67,19 @@
       "required": [
         "arme"
       ]
+    },
+    {
+      "description": "Style régional des bâtiments : teintes par matériau, par département (B-02).\nDe l'affichage : hors du hash d'état.",
+      "type": "object",
+      "properties": {
+        "style": {
+          "$ref": "#/$defs/Style"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "style"
+      ]
     }
   ],
   "$defs": {
@@ -298,6 +311,71 @@
         "vitesses"
       ]
     },
+    "MursStyle": {
+      "description": "Teintes des murs, par matériau principal (code des fichiers fonciers repris\npar la BD TOPO) ; `inconnu` : la tile ne connaît aucun matériau.",
+      "type": "object",
+      "properties": {
+        "agglomere": {
+          "description": "Aggloméré (parpaing).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "beton": {
+          "description": "Béton.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "bois": {
+          "description": "Bois.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "briques": {
+          "description": "Briques.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "inconnu": {
+          "description": "Matériau inconnu dans toute la tile.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "meuliere": {
+          "description": "Meulière.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pierre": {
+          "description": "Pierre.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "inconnu",
+        "pierre",
+        "meuliere",
+        "beton",
+        "briques",
+        "agglomere",
+        "bois"
+      ]
+    },
     "Rectangle": {
       "description": "Rectangle de tiles, bornes comprises, en kilomètres dans la projection de sa zone.",
       "type": "object",
@@ -391,6 +469,82 @@
         "type_zombie",
         "zones_peuplees",
         "tiles_actives"
+      ]
+    },
+    "Style": {
+      "description": "Style régional des bâtiments (B-02) : les départements qu'il couvre et ses\nteintes. Le style `defaut` (obligatoire) ne cite aucun département et\ncouvre tous les autres ; un département est dans un seul style.",
+      "type": "object",
+      "properties": {
+        "departements": {
+          "description": "Départements couverts (`D029`, `D02A`, `D974`) ; vide pour `defaut`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "murs": {
+          "description": "Teintes des murs.",
+          "$ref": "#/$defs/MursStyle"
+        },
+        "toits": {
+          "description": "Teintes des toits.",
+          "$ref": "#/$defs/ToitsStyle"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "murs",
+        "toits"
+      ]
+    },
+    "ToitsStyle": {
+      "description": "Teintes des toits, par matériau principal.",
+      "type": "object",
+      "properties": {
+        "ardoises": {
+          "description": "Ardoises.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "beton": {
+          "description": "Béton (toit-terrasse).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "inconnu": {
+          "description": "Matériau inconnu dans toute la tile.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tuiles": {
+          "description": "Tuiles.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "zinc": {
+          "description": "Zinc, aluminium, tôle.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "inconnu",
+        "tuiles",
+        "ardoises",
+        "zinc",
+        "beton"
       ]
     },
     "Unite": {

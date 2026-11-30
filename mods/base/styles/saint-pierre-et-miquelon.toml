@@ -1,0 +1,20 @@
+#:schema ../../../schema/objet.schema.json
+# Saint-Pierre-et-Miquelon : maisons de bois peintes de couleurs vives.
+[style]
+departements = ["D975"]
+
+[style.murs]
+inconnu = ["#b8423a", "#d8c050", "#4a7aa0", "#e8e4dc", "#6a9a6a"]
+pierre = ["#a09a90"]
+meuliere = ["#a09a90"]
+beton = ["#d8d4cc"]
+briques = ["#9a5a44"]
+agglomere = ["#d8d4cc"]
+bois = ["#b8423a", "#d8c050", "#4a7aa0", "#e8e4dc", "#6a9a6a"]
+
+[style.toits]
+inconnu = ["#5c626e", "#6e7478"]
+tuiles = ["#9a5a44"]
+ardoises = ["#5c626e"]
+zinc = ["#6e7478"]
+beton = ["#96948e"]

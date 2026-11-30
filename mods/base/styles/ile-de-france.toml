@@ -1,0 +1,20 @@
+#:schema ../../../schema/objet.schema.json
+# Île-de-France : pierre de taille blonde, meulière des pavillons, zinc des toits parisiens.
+[style]
+departements = ["D075", "D077", "D078", "D091", "D092", "D093", "D094", "D095"]
+
+[style.murs]
+inconnu = ["#d8ccb2", "#cfc2a6", "#e0d6c0"]
+pierre = ["#d8ccb2", "#e0d4ba", "#cfc2a6"]
+meuliere = ["#b08c5e", "#a88458"]
+beton = ["#d0cabe", "#c4beb2"]
+briques = ["#a6644c"]
+agglomere = ["#d6cfc2", "#e0d8c8"]
+bois = ["#8a6c50"]
+
+[style.toits]
+inconnu = ["#7c8890", "#5c626e"]
+tuiles = ["#9c5c44"]
+ardoises = ["#5a6070"]
+zinc = ["#7c8890", "#86929a"]
+beton = ["#9a9890"]

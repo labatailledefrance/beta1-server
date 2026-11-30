@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# Bretagne : granite gris, maisons blanchies à la chaux, ardoise.
+# La BD TOPO y code souvent les murs en « meulière » : rendue en granite (à vérifier).
+[style]
+departements = ["D022", "D029", "D035", "D056"]
+
+[style.murs]
+inconnu = ["#d8d4cc", "#9e9a92", "#e6e2d8"]
+pierre = ["#9a968c", "#a8a296", "#8e8a82"]
+meuliere = ["#9a968c", "#a8a296", "#8e8a82"]
+beton = ["#dedad2", "#e8e4dc", "#d2ccc0", "#ece8e0"]
+briques = ["#9a6a56"]
+agglomere = ["#dedad2", "#e8e4dc", "#d2ccc0", "#ece8e0"]
+bois = ["#7a6656"]
+
+[style.toits]
+inconnu = ["#4e5462"]
+tuiles = ["#9a5a44"]
+ardoises = ["#4e5462", "#565c6a"]
+zinc = ["#868e94"]
+beton = ["#9a9890"]

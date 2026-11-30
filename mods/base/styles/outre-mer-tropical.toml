@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# Antilles, Guyane, La Réunion, Mayotte, Saint-Martin, Saint-Barthélemy :
+# béton peint de couleurs pâles, toits de tôle peinte, parfois rouillée.
+[style]
+departements = ["D971", "D972", "D973", "D974", "D976", "D977", "D978"]
+
+[style.murs]
+inconnu = ["#eee6d6", "#e6d8b0", "#cfe0d6", "#e8c6b8", "#d6dce8"]
+pierre = ["#b8ae9c"]
+meuliere = ["#b8ae9c"]
+beton = ["#eee6d6", "#e6d8b0", "#cfe0d6", "#e8c6b8", "#d6dce8"]
+briques = ["#b06e50"]
+agglomere = ["#eee6d6", "#e6d8b0", "#cfe0d6", "#e8c6b8", "#d6dce8"]
+bois = ["#8a6a4c", "#a6886a"]
+
+[style.toits]
+inconnu = ["#b0b4b4", "#7e4a3e", "#7a6252", "#60727e", "#8c3a32", "#4e6e5a"]
+tuiles = ["#b06048"]
+ardoises = ["#5c626e"]
+zinc = ["#b0b4b4", "#7e4a3e", "#7a6252", "#60727e", "#8c3a32", "#4e6e5a"]
+beton = ["#c4c0b8"]

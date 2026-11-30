@@ -1,0 +1,20 @@
+#:schema ../../../schema/objet.schema.json
+# Nord et Pas-de-Calais : brique rouge, tuile ou ardoise.
+[style]
+departements = ["D059", "D062"]
+
+[style.murs]
+inconnu = ["#9a5a44", "#8c4e3a", "#a8684e"]
+pierre = ["#b4aa96"]
+meuliere = ["#b4aa96"]
+beton = ["#c8c2b6"]
+briques = ["#9a5a44", "#8c4e3a", "#a8684e", "#7e4636"]
+agglomere = ["#c8c2b6", "#b8705a"]
+bois = ["#7e6650"]
+
+[style.toits]
+inconnu = ["#9a5a44", "#4e5462"]
+tuiles = ["#9a5a44", "#8a4c3a"]
+ardoises = ["#4e5462"]
+zinc = ["#868e94"]
+beton = ["#9a9890"]
