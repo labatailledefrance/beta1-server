@@ -18,6 +18,7 @@
 //! l'alerte se relaie de proche en proche ([`chasse`]). Un tir entendu les
 //! attire vers le tireur.
 
+pub mod champs;
 pub mod chasse;
 pub mod placement;
 pub mod stocks;
@@ -130,6 +131,8 @@ impl Plugin for ZombiesPlugin {
             .add_message::<chasse::Morsure>()
             .add_message::<chasse::Zombification>()
             .init_resource::<chasse::Bruits>()
+            .init_resource::<champs::Champs>()
+            .add_systems(FixedUpdate, champs::mettre_a_jour.in_set(Phase::Decision))
             .add_systems(FixedUpdate, peupler.in_set(Phase::Tiles).after(MiseEnService))
             .add_systems(FixedUpdate, (chasse::percevoir, chasse::relayer).chain().in_set(Phase::Perception))
             .add_systems(FixedUpdate, (decider, deplacer).chain().in_set(Phase::Mouvement))
@@ -233,6 +236,7 @@ fn decider(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     scenario: Res<ScenarioEnCours>,
+    champs: Res<champs::Champs>,
     mut tiles: Query<(&TileActive, &mut Zombies)>,
 ) {
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
@@ -246,6 +250,14 @@ fn decider(
             let tz = &catalogue.zombies()[zombie.genre.0 as usize];
             let chasse =
                 if zombie.etat == Etat::Errance { None } else { chasse::pas_de_chasse(zombie, tz, tile.id, tick.0) };
+            // Loin du but, la pente du champ contourne les obstacles ; près, ou hors du champ, tout droit.
+            let chasse = chasse.map(|dir| {
+                let p = Pos { tile: tile.id, local: zombie.local };
+                if dir == [0.0; 2] || p.distance(zombie.but) < champs::DROIT {
+                    return dir;
+                }
+                champs.de(zombie.etat).and_then(|c| c.pente(p)).unwrap_or(dir)
+            });
             let d = match chasse {
                 Some(dir) => decision_de_course(zombie, tz, &tile.terrain, dir),
                 None => decision_errance(zombie, tz, &tile.terrain, tick.0, graine),

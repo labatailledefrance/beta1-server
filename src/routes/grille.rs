@@ -60,6 +60,11 @@ impl Grille {
         Grille { tiles }
     }
 
+    /// Terrains, par tile.
+    pub fn terrains(&self) -> &BTreeMap<TileId, Arc<Terrain>> {
+        &self.tiles
+    }
+
     /// Passage de la case globale (bits `P_*`) ; 0 hors des tiles.
     pub fn passage(&self, c: [i32; 2]) -> u8 {
         let t = TileId { ix: c[0].div_euclid(G), iy: c[1].div_euclid(G) };
