@@ -461,7 +461,7 @@ fn appliquer_ordres(
                     let but = centre.offset([rayon * angle.cos(), rayon * angle.sin()]);
                     Ordre::Embarquer { vehicule, but }
                 }
-                Consigne::Debarquer => continue,
+                Consigne::Debarquer | Consigne::Patrouiller(_) => continue,
             };
             let (e, _, ordre) = &mut liste[k];
             match colonne.filter(|_| vehicule) {

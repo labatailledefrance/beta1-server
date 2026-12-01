@@ -29,12 +29,12 @@ use std::collections::BTreeMap;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, PhaseVol};
+use beta1_common::protocol::{Consigne, Patrouille, PhaseVol};
 use beta1_common::tile::sections::GRID;
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{AeronefInitial, Catalogue, IdAeronef};
-use crate::logistique::{Demande, Livraison, Service};
+use crate::logistique::{Demande, Depot, Livraison, Service};
 use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case};
 use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives};
 use crate::unites::{Deploiement, OrdreJoueur, ProchaineUnite, ReceptionOrdres, anneau, places_a_pied};
@@ -58,6 +58,11 @@ const FLANC: f32 = 14.0;
 const PERIODE: u64 = 20;
 /// Vitesse de descente en panne sèche, en multiple de la vitesse verticale (autorotation).
 const AUTOROTATION: f32 = 1.5;
+/// Réserve de carburant (part du réservoir) : sous elle, une patrouille s'arrête et
+/// l'aéronef va se poser au dépôt le plus proche qui a son carburant.
+const RESERVE: f32 = 0.25;
+/// Sur le circuit à moins de cela du point courant (m), il avance sur le circuit.
+const SUR_LE_CIRCUIT: f32 = 30.0;
 
 /// Identité d'un aéronef ; changements rares.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +90,12 @@ pub struct Vol {
     pub phase: PhaseVol,
     /// Case où se poser, une fois choisie, et le point demandé pour lequel elle l'a été.
     pub poser: Option<(Pos, Pos)>,
+    /// Point courant sur le circuit de patrouille (paramètre de 0 à 1, sans borne : il
+    /// compte les tours) ; sans objet hors patrouille.
+    pub avance: f32,
+    /// Circuit et point de départ pour lesquels `avance` vaut : un nouvel ordre de
+    /// patrouille y fait entrer l'aéronef à son point de départ.
+    pub circuit: Option<(Patrouille, f32)>,
 }
 
 /// Carburant à bord (L).
@@ -108,6 +119,14 @@ pub enum OrdreVol {
     },
     /// Posé : faire descendre les passagers.
     Debarquer,
+    /// Patrouiller ce circuit, à partir de ce point (paramètre) : plusieurs aéronefs
+    /// d'un même ordre s'y espacent.
+    Patrouiller {
+        /// Circuit.
+        circuit: Patrouille,
+        /// Point d'entrée sur le circuit.
+        depart: f32,
+    },
 }
 
 /// Une unité au sol, arrivée près d'un aéronef, demande à monter à bord (phase Decision).
@@ -266,7 +285,17 @@ fn deployer(
         prises.push(pos);
         let numero = prochain.0;
         prochain.0 += 1;
-        let vol = Vol { pos, hauteur: 0.0, cap: 0.0, vitesse: [0.0; 2], vz: 0.0, phase: PhaseVol::Pose, poser: None };
+        let vol = Vol {
+            pos,
+            hauteur: 0.0,
+            cap: 0.0,
+            vitesse: [0.0; 2],
+            vz: 0.0,
+            phase: PhaseVol::Pose,
+            poser: None,
+            avance: 0.0,
+            circuit: None,
+        };
         commands.spawn((
             Aeronef { numero, genre: a.genre },
             vol,
@@ -288,13 +317,16 @@ fn appliquer_ordres(mut lus: MessageReader<OrdreJoueur>, mut aeronefs: Query<(&A
     let mut liste: Vec<_> = aeronefs.iter_mut().collect();
     let index: BTreeMap<u32, usize> = liste.iter().enumerate().map(|(k, (a, ..))| (a.numero, k)).collect();
     for o in ordres {
-        for n in &o.unites {
-            let Some(&k) = index.get(n) else { continue };
+        // Aéronefs de l'ordre, par numéro : leur rang les espace sur un circuit.
+        let concernes: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
+        let n = concernes.len().max(1) as f32;
+        for (rang, k) in concernes.into_iter().enumerate() {
             let (_, vol, ordre) = &mut liste[k];
             let nouveau = match o.consigne {
                 Consigne::Tenir => OrdreVol::Tenir,
                 Consigne::Rejoindre { but } => OrdreVol::Poser { but },
                 Consigne::Debarquer if vol.phase == PhaseVol::Pose => OrdreVol::Debarquer,
+                Consigne::Patrouiller(circuit) => OrdreVol::Patrouiller { circuit, depart: rang as f32 / n },
                 Consigne::Debarquer | Consigne::Embarquer { .. } => continue,
             };
             if **ordre != nouveau {
@@ -321,8 +353,11 @@ fn decider(
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
     mut aeronefs: Query<(&Aeronef, &mut Vol, &Reservoir, &mut OrdreVol)>,
+    depots: Query<&Depot>,
     mut activer: MessageWriter<ActiverTile>,
 ) {
+    let mut depots: Vec<&Depot> = depots.iter().collect();
+    depots.sort_unstable_by_key(|d| d.numero);
     let mut liste: Vec<_> = aeronefs.iter_mut().collect();
     liste.sort_unstable_by_key(|(a, ..)| a.numero);
     // Places prises : les posés, et les cases où d'autres descendent.
@@ -342,6 +377,22 @@ fn decider(
             v.poser = None;
             activer.write_batch(autour(v.pos.tile).map(ActiverTile));
         }
+        // Patrouille à la réserve : au dépôt le plus proche qui a son carburant, sinon sur place.
+        if let OrdreVol::Patrouiller { .. } = o
+            && reservoir.0 <= t.reservoir * RESERVE
+            && v.phase != PhaseVol::Pose
+        {
+            let depot = depots
+                .iter()
+                .filter(|d| d.stocks.iter().any(|(r, q)| *r == t.carburant && *q > 0.0))
+                .min_by(|x, y| x.pos.distance(v.pos).total_cmp(&y.pos.distance(v.pos)).then(x.numero.cmp(&y.numero)));
+            let but = depot.map_or(v.pos, |d| d.pos);
+            info!(
+                "aéronef {} : réserve de carburant, fin de patrouille, se pose en ({}, {})",
+                a.numero, but.tile.ix, but.tile.iy
+            );
+            o = OrdreVol::Poser { but };
+        }
         // Le point demandé : ses tiles, dès qu'il y va.
         if let OrdreVol::Poser { but } = o
             && !actives.0.contains_key(&but.tile)
@@ -350,6 +401,15 @@ fn decider(
         }
         match v.phase {
             PhaseVol::Pose => {
+                if let OrdreVol::Patrouiller { .. } = o {
+                    if reservoir.0 > t.reservoir * RESERVE {
+                        v.phase = PhaseVol::Montee;
+                        v.poser = None;
+                    } else {
+                        // Pas assez de carburant pour partir en patrouille.
+                        o = OrdreVol::Tenir;
+                    }
+                }
                 if let OrdreVol::Poser { but } = o {
                     if v.pos.distance(but) > DEJA_LA && reservoir.0 > 0.0 {
                         v.phase = PhaseVol::Montee;
@@ -362,6 +422,22 @@ fn decider(
             }
             PhaseVol::Montee => v.vz = t.vitesse_verticale,
             PhaseVol::Croisiere => {
+                if let OrdreVol::Patrouiller { circuit, depart } = o {
+                    if v.circuit != Some((circuit, depart)) {
+                        v.circuit = Some((circuit, depart));
+                        v.avance = depart;
+                    }
+                    if v.hauteur < t.hauteur_croisiere {
+                        v.phase = PhaseVol::Montee;
+                        v.vz = t.vitesse_verticale;
+                    } else {
+                        let pas = t.vitesse * DT / circuit.longueur();
+                        if v.pos.distance(circuit.point(v.avance)) < SUR_LE_CIRCUIT {
+                            v.avance += pas;
+                        }
+                        v.vitesse = vers(v.pos, circuit.point(v.avance), t.vitesse);
+                    }
+                }
                 if let OrdreVol::Poser { but } = o {
                     if v.hauteur < t.hauteur_croisiere {
                         v.phase = PhaseVol::Montee;
@@ -402,6 +478,12 @@ fn decider(
                 }
             }
             PhaseVol::Descente => match o {
+                // Patrouille : il remonte.
+                OrdreVol::Patrouiller { .. } => {
+                    v.phase = PhaseVol::Montee;
+                    v.poser = None;
+                    v.vz = t.vitesse_verticale;
+                }
                 OrdreVol::Poser { but } if v.poser.is_some_and(|(_, b)| b == but) => v.vz = -t.vitesse_verticale,
                 // Nouveau point : il remonte.
                 OrdreVol::Poser { .. } => {
