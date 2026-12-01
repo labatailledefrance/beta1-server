@@ -45,6 +45,11 @@ struct Args {
     /// Écrit les JSON Schemas des fichiers de mods dans ce dossier, puis sort.
     #[arg(long, value_name = "DOSSIER")]
     schema: Option<PathBuf>,
+    /// Essais seulement : heure UTC du tick 0 (ms depuis 1970), par exemple midi pour y
+    /// voir clair ; par défaut, maintenant (temps réel, A-02). Le temps s'écoule ensuite
+    /// au rythme réel.
+    #[arg(long, value_name = "MS_UTC")]
+    depart: Option<i64>,
     /// Test de déterminisme : exécute N ticks sans attente, affiche le hash d'état et sort.
     #[arg(long, value_name = "TICKS")]
     determinism: Option<u64>,
@@ -120,8 +125,14 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         monde.catalogue.octets().to_vec(),
         monde.catalogue.affichage.octets().to_vec(),
     ));
-    // Temps réel (A-02) : le tick 0 est maintenant.
-    let horloge = Horloge::maintenant();
+    // Temps réel (A-02) : le tick 0 est maintenant, ou l'heure imposée par un essai.
+    let horloge = match args.depart {
+        Some(depart) => {
+            eprintln!("essai : tick 0 à {depart} ms UTC (--depart)");
+            Horloge { depart }
+        }
+        None => Horloge::maintenant(),
+    };
     shared.fixer_horloge(horloge);
     reseau::listen(TcpListener::bind(&args.listen)?, shared.clone());
     let mut app = app::app(monde, args.threads, true);

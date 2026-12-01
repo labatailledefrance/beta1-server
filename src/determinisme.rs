@@ -10,9 +10,12 @@ use bevy::prelude::*;
 
 use beta1_common::rng::hash3;
 
-use crate::aeronefs::{Aeronef, OrdreVol, Reservoir, Soute, Vol};
+use crate::aeronefs::avion::Avion;
+use crate::aeronefs::{Aeronef, Emport, OrdreVol, Reservoir, Soute, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
+use crate::frappes::BombesEnVol;
+use crate::incendies::Incendies;
 use crate::logistique::Depot;
 use crate::meteo::Meteo;
 use crate::tiles::{Donnees, TilesActives};
@@ -32,7 +35,15 @@ type EtatUnite = (
 );
 
 /// Ce que le hash lit d'un aéronef.
-type EtatAeronef = (&'static Aeronef, &'static Vol, &'static Reservoir, &'static Soute, &'static OrdreVol);
+type EtatAeronef = (
+    &'static Aeronef,
+    &'static Vol,
+    &'static Reservoir,
+    &'static Soute,
+    &'static OrdreVol,
+    &'static Emport,
+    Option<&'static Avion>,
+);
 
 /// Hash de l'état, mis à jour à la fin de chaque tick.
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +79,8 @@ fn hacher(
     vehicules: Query<(&Unite, &Carburant, &Passagers)>,
     depots: Query<&Depot>,
     meteo: Res<Meteo>,
+    bombes: Res<BombesEnVol>,
+    incendies: Res<Incendies>,
     mut hash: ResMut<StateHash>,
 ) {
     let mut h = hash3(hash.0, tick.0, actives.0.len() as u64);
@@ -85,6 +98,9 @@ fn hacher(
             if zombie.etat != crate::zombies::Etat::Errance {
                 h = hash3(h, zombie.etat as u64, 0);
                 h = hash3(h ^ pos_bits(zombie.but), zombie.alerte, zombie.fin);
+            }
+            if zombie.brule != 0 {
+                h = hash3(h, zombie.brule, 1);
             }
         }
     }
@@ -126,7 +142,20 @@ fn hacher(
     let mut a: Vec<_> = aeronefs.iter().collect();
     a.sort_unstable_by_key(|(a, ..)| a.numero);
     h = hash3(h, a.len() as u64, 0);
-    for (a, v, r, s, o) in a {
+    for (a, v, r, s, o, e, avion) in a {
+        h = hash3(h, u64::from(e.0), 0);
+        if let Some(x) = avion {
+            h = hash3(h ^ pos_bits(x.base), x.vitesse.to_bits() as u64, x.roulage.map_or(0, |r| r as u64 + 1));
+            if let Some(ap) = x.approche {
+                h = hash3(h ^ pos_bits(ap.seuil), pos_bits(ap.but), u64::from(ap.finale));
+            }
+            if let Some(f) = x.frappe {
+                h = hash3(h ^ pos_bits(f.de), pos_bits(f.a), u64::from(f.larguees) | u64::from(f.sur_axe) << 16);
+            }
+            if let Some(c) = x.attente {
+                h = hash3(h, pos_bits(c), 0);
+            }
+        }
         h = hash3(h ^ pos_bits(v.pos), u64::from(a.numero) | u64::from(a.genre.0) << 32, v.phase as u64);
         h = hash3(h ^ (v.hauteur.to_bits() as u64) << 32 | v.cap.to_bits() as u64, r.0.to_bits() as u64, 0);
         h = hash3(h, (v.vitesse[0].to_bits() as u64) << 32 | v.vitesse[1].to_bits() as u64, v.vz.to_bits() as u64);
@@ -142,6 +171,7 @@ fn hacher(
                 let r = u64::from(circuit.rayon) | u64::from(circuit.axe) << 16 | forme << 24;
                 hash3(hash3(h, 3, pos_bits(circuit.centre)), r, u64::from(depart.to_bits()))
             }
+            OrdreVol::Frapper { de, a } => hash3(h, 4 ^ pos_bits(de), pos_bits(a)),
         };
         h = hash3(h, u64::from(v.avance.to_bits()), 0);
         h = hash3(h, s.0.len() as u64, 0);
@@ -167,6 +197,22 @@ fn hacher(
     for d in d {
         for (_, q) in &d.stocks {
             h = hash3(h, u64::from(d.numero), q.to_bits() as u64);
+        }
+    }
+    // Bombes en vol, dans leur ordre.
+    h = hash3(h, bombes.0.len() as u64, 0);
+    for b in &bombes.0 {
+        h = hash3(h ^ pos_bits(b.pos), b.impact, b.id);
+        h = hash3(h ^ pos_bits(b.de), u64::from(b.numero) | u64::from(b.tireur) << 32, b.largage);
+        h = hash3(h, b.hauteur.to_bits() as u64, 0);
+    }
+    // Feux, par tile : cases en feu, cases brûlées.
+    h = hash3(h, incendies.tiles.len() as u64, incendies.allumees);
+    for (t, f) in &incendies.tiles {
+        h = hash3(h, t.ix as u32 as u64, t.iy as u32 as u64);
+        h = hash3(h, f.en_feu.len() as u64, u64::from(f.nb_brulees));
+        for (&k, &fin) in &f.en_feu {
+            h = hash3(h, u64::from(k), fin);
         }
     }
     hash.0 = h;

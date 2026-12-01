@@ -1,0 +1,12 @@
+#:schema ../../../schema/objet.schema.json
+# Forêt fermée de feuillus : feu de litière, rarement de cimes (SYSTEMES, feu ; A-06).
+# Ordres de grandeur des feux réels, à vérifier ; à régler en tests de jeu (D-06).
+[combustible]
+vegetation = "Forêt fermée de feuillus"
+# m/min, sans vent, végétation sèche.
+vitesse = 0.5
+# min, combustion d'une case de 2 m.
+duree = 20.0
+facteur_vent = 0.30
+# %, humidité de l'air au-delà de laquelle le feu ne se propage plus.
+humidite_extinction = 80.0

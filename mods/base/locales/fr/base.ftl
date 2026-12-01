@@ -38,3 +38,19 @@ aeronef-tigre-had-antichar = Tigre HAD antichar
 aeronef-tigre-had-mistral = Tigre HAD Mistral
 aeronef-tigre-hap = Tigre HAP
 aeronef-spyranger = Spy'Ranger
+aeronef-rafale-c-aasm = Rafale C (AASM)
+aeronef-rafale-c-aasm-incendiaire = Rafale C (AASM incendiaires)
+
+bombe-aasm-hammer = AASM Hammer
+bombe-aasm-hammer-incendiaire = AASM Hammer incendiaire
+
+combustible-foret-feuillus = Forêt de feuillus
+combustible-foret-coniferes = Forêt de conifères
+combustible-foret-mixte = Forêt mixte
+combustible-bois = Bois
+combustible-haie = Haie
+combustible-lande = Lande
+combustible-verger = Verger
+combustible-vigne = Vigne
+combustible-peupleraie = Peupleraie
+combustible-foret-ouverte = Forêt ouverte

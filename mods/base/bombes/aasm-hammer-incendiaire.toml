@@ -1,0 +1,14 @@
+#:schema ../../../schema/objet.schema.json
+# AASM Hammer incendiaire : arme FICTIVE, propre au jeu (documentation/game-elements/units/aerien/rafale.md).
+# Même kit de guidage que l'AASM Hammer, sur un corps de bombe incendiaire imaginaire :
+# souffle faible, végétation allumée sur un disque. Toutes les valeurs : hypothèses,
+# à régler en tests de jeu (D-06).
+[bombe]
+munition = "AASM Hammer incendiaire"
+portee_largage = 10.0
+vitesse = 250.0
+precision = 10.0
+rayon_letal = 10.0
+rayon_souffle = 30.0
+rayon_feu = 60.0
+portee_bruit = 10000.0

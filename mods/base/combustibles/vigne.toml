@@ -1,0 +1,12 @@
+#:schema ../../../schema/objet.schema.json
+# Vigne : sol nu entre les rangs, coupe-feu naturel (SYSTEMES, feu ; A-06).
+# Ordres de grandeur des feux réels, à vérifier ; à régler en tests de jeu (D-06).
+[combustible]
+vegetation = "Vigne"
+# m/min, sans vent, végétation sèche.
+vitesse = 0.1
+# min, combustion d'une case de 2 m.
+duree = 5.0
+facteur_vent = 0.15
+# %, humidité de l'air au-delà de laquelle le feu ne se propage plus.
+humidite_extinction = 70.0

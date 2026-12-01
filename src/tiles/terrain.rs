@@ -6,8 +6,8 @@
 //! viendront en différences, par-dessus.
 
 use beta1_common::geo::TileId;
-use beta1_common::tile::codes::{OCC_SALT, OCC_SEA, OCC_WATER};
-use beta1_common::tile::sections::{self, CELLS, GRID};
+use beta1_common::tile::codes::{OCC_SALT, OCC_SEA, OCC_WATER, PLACE_KINDS};
+use beta1_common::tile::sections::{self, CELLS, GRID, Geometry};
 use beta1_common::tile::{self, SectionId};
 
 /// Un piéton (humain, unité à pied) passe.
@@ -21,6 +21,39 @@ pub const P_EAU: u8 = 8;
 
 /// Côté d'une case, en mètres.
 pub const CASE: f32 = 2.0;
+
+/// Une piste en dur d'aérodrome (BD TOPO) : un avion y décolle et y atterrit.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Piste {
+    /// Milieu, dans le repère de la tile (m).
+    pub centre: [f32; 2],
+    /// Direction de l'axe (vecteur unitaire, l'un des deux sens).
+    pub axe: [f32; 2],
+    /// Longueur (m).
+    pub longueur: f32,
+}
+
+impl Piste {
+    /// Axe d'une emprise : ses deux sommets les plus éloignés (le polygone de la BD TOPO
+    /// comprend parfois des bretelles, plus courtes que la piste).
+    fn de_polygone(points: &[[f32; 2]]) -> Option<Piste> {
+        let mut meilleur: Option<(f32, [f32; 2], [f32; 2])> = None;
+        for (k, a) in points.iter().enumerate() {
+            for b in &points[k + 1..] {
+                let d = (b[0] - a[0]).hypot(b[1] - a[1]);
+                if meilleur.is_none_or(|(m, ..)| d > m) {
+                    meilleur = Some((d, *a, *b));
+                }
+            }
+        }
+        let (longueur, a, b) = meilleur?;
+        (longueur > 100.0).then(|| Piste {
+            centre: [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0],
+            axe: [(b[0] - a[0]) / longueur, (b[1] - a[1]) / longueur],
+            longueur,
+        })
+    }
+}
 
 /// Terrain d'une tile, immuable.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +70,8 @@ pub struct Terrain {
     pub part_bati: f32,
     /// Habitants initiaux.
     pub habitants: u32,
+    /// Pistes en dur des aérodromes de la tile.
+    pub pistes: Vec<Piste>,
 }
 
 /// Indice de la case d'une position locale (m, centrée sur la tile).
@@ -56,6 +91,7 @@ impl Terrain {
             occupation: vec![OCC_SEA; CELLS],
             part_bati: 0.0,
             habitants: 0,
+            pistes: Vec::new(),
         }
     }
 
@@ -97,9 +133,24 @@ impl Terrain {
                 };
             }
         }
+        // Pistes en dur (lieux « Piste », nature « Piste en dur »).
+        let piste = PLACE_KINDS.iter().position(|k| *k == "Piste");
+        let lieux = match section(SectionId::Places)? {
+            Some(b) => sections::places(&b).map_err(|_| "lieux invalides".to_owned())?,
+            None => Vec::new(),
+        };
+        let pistes = lieux
+            .iter()
+            .filter(|l| Some(usize::from(l.kind)) == piste && l.detail.starts_with("Piste en dur"))
+            .filter_map(|l| match &l.geometry {
+                Geometry::Polygons(p) => p.first().and_then(|p| p.first()).and_then(|r| Piste::de_polygone(r)),
+                _ => None,
+            })
+            .collect();
         Ok(Terrain {
             id,
             dans_les_donnees: true,
+            pistes,
             passage,
             occupation,
             part_bati: f32::from(t.header.built_share) / 65_535.0,

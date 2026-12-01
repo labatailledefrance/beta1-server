@@ -33,6 +33,10 @@ pub enum Objet {
     Arme(Arme),
     /// Aéronef : vol, emport, carburant (UNITS.md, aérien).
     Aeronef(Aeronef),
+    /// Bombe guidée : largage, vol, souffle, feu (UNITS.md, aérien ; SYSTEMES, appuis-feux).
+    Bombe(Bombe),
+    /// Combustible : comment brûle une classe de végétation (SYSTEMES, feu ; A-06).
+    Combustible(Combustible),
     /// Style régional des bâtiments : teintes par matériau, par département (B-02).
     /// De l'affichage : hors du hash d'état.
     Style(Box<Style>),
@@ -48,6 +52,8 @@ impl Objet {
             Objet::Unite(_) => "unite",
             Objet::Arme(_) => "arme",
             Objet::Aeronef(_) => "aeronef",
+            Objet::Bombe(_) => "bombe",
+            Objet::Combustible(_) => "combustible",
             Objet::Style(_) => "style",
         }
     }
@@ -61,6 +67,8 @@ impl Objet {
             Objet::Unite(u) => u.verifier(erreurs),
             Objet::Arme(a) => a.verifier(erreurs),
             Objet::Aeronef(a) => a.verifier(erreurs),
+            Objet::Bombe(b) => b.verifier(erreurs),
+            Objet::Combustible(c) => c.verifier(erreurs),
             Objet::Style(s) => s.verifier(erreurs),
         }
     }
@@ -136,6 +144,90 @@ parametres! {
         rayon_contact: [0.1, 5.0],
         /// Délai de zombification d'un humain mordu (s).
         delai_zombification: [0.05, 3600.0],
+        /// Durée pendant laquelle un zombie en feu avance encore, avant que le feu détruise sa tête (s).
+        duree_brulure: [0.05, 3600.0],
+    }
+}
+
+/// Bombe guidée. Valeurs publiques approchées, à vérifier ; rayons et bruit :
+/// hypothèses, à régler en tests de jeu (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Bombe {
+    /// Munition : nom exact de RESOURCES.md.
+    pub munition: String,
+    /// Distance au point visé sous laquelle l'aéronef la largue (km).
+    #[schemars(range(min = 0.1, max = 100.0))]
+    pub portee_largage: f64,
+    /// Vitesse moyenne de son vol, du largage à l'impact (m/s).
+    #[schemars(range(min = 10.0, max = 1000.0))]
+    pub vitesse: f64,
+    /// Écart de l'impact au point visé, au plus (m).
+    #[schemars(range(min = 0.0, max = 500.0))]
+    pub precision: f64,
+    /// Rayon où le souffle tue à coup sûr (m).
+    #[schemars(range(min = 0.0, max = 1000.0))]
+    pub rayon_letal: f64,
+    /// Rayon où le souffle peut encore tuer, de moins en moins (m), au moins le rayon létal.
+    #[schemars(range(min = 0.0, max = 2000.0))]
+    pub rayon_souffle: f64,
+    /// Rayon où elle allume la végétation (m) ; 0 : elle n'allume rien.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 1000.0))]
+    pub rayon_feu: f64,
+    /// Portée du bruit de l'explosion (m) : les zombies qui l'entendent y vont.
+    #[schemars(range(min = 0.0, max = 50000.0))]
+    pub portee_bruit: f64,
+}
+
+impl Bombe {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("portee_largage", self.portee_largage, 0.1, 100.0, erreurs);
+        borne("vitesse", self.vitesse, 10.0, 1000.0, erreurs);
+        borne("precision", self.precision, 0.0, 500.0, erreurs);
+        borne("rayon_letal", self.rayon_letal, 0.0, 1000.0, erreurs);
+        borne("rayon_souffle", self.rayon_souffle, 0.0, 2000.0, erreurs);
+        borne("rayon_feu", self.rayon_feu, 0.0, 1000.0, erreurs);
+        borne("portee_bruit", self.portee_bruit, 0.0, 50000.0, erreurs);
+        if self.rayon_souffle < self.rayon_letal {
+            erreurs.push("rayon_souffle inférieur à rayon_letal".to_owned());
+        }
+        if self.munition.trim().is_empty() {
+            erreurs.push("munition vide".to_owned());
+        }
+    }
+}
+
+/// Combustible : une classe de végétation de l'occupation du sol et comment elle brûle.
+/// Ordres de grandeur des feux de forêt réels, à vérifier ; à régler en tests de jeu (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Combustible {
+    /// Classe de végétation (libellé exact de l'occupation, `beta1_common::tile::codes::VEGETATION`).
+    pub vegetation: String,
+    /// Vitesse de propagation sans vent, végétation sèche (m/min).
+    #[schemars(range(min = 0.01, max = 1000.0))]
+    pub vitesse: f64,
+    /// Durée de combustion d'une case de 2 m (min).
+    #[schemars(range(min = 0.05, max = 600.0))]
+    pub duree: f64,
+    /// Effet du vent (par m/s) : vitesse × exp(facteur × vent dans le sens du feu).
+    #[schemars(range(min = 0.0, max = 2.0))]
+    pub facteur_vent: f64,
+    /// Humidité de l'air (%) à partir de laquelle le feu ne se propage plus.
+    #[schemars(range(min = 0.0, max = 100.0))]
+    pub humidite_extinction: f64,
+}
+
+impl Combustible {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("vitesse", self.vitesse, 0.01, 1000.0, erreurs);
+        borne("duree", self.duree, 0.05, 600.0, erreurs);
+        borne("facteur_vent", self.facteur_vent, 0.0, 2.0, erreurs);
+        borne("humidite_extinction", self.humidite_extinction, 0.0, 100.0, erreurs);
+        if !beta1_common::tile::codes::VEGETATION.iter().skip(1).any(|v| *v == self.vegetation) {
+            erreurs.push(format!("vegetation « {} » : aucune classe de végétation de ce nom", self.vegetation));
+        }
     }
 }
 
@@ -525,7 +617,7 @@ pub struct Aeronef {
     #[schemars(range(min = 0.1, max = 100.0))]
     pub vitesse_verticale: f64,
     /// Hauteur de croisière au-dessus du sol (m).
-    #[schemars(range(min = 1.0, max = 6000.0))]
+    #[schemars(range(min = 1.0, max = 15000.0))]
     pub hauteur_croisiere: f64,
     /// Passagers au plus (l'équipage n'en fait pas partie).
     pub places: u16,
@@ -540,13 +632,45 @@ pub struct Aeronef {
     /// Débit du plein au sol, depuis un dépôt (L/min).
     #[schemars(range(min = 1.0, max = 10000.0))]
     pub debit_plein: f64,
-    /// Portée du bruit du rotor en vol (m) : les zombies qui l'entendent y vont.
-    #[schemars(range(min = 0.0, max = 20000.0))]
+    /// Portée du bruit du rotor ou des réacteurs en vol (m) : les zombies qui l'entendent y vont.
+    #[schemars(range(min = 0.0, max = 50000.0))]
     pub portee_bruit: f64,
     /// Modèle 3D (nom dans `modeles/vehicules.p24v` de beta1-assets) : de l'affichage,
     /// hors du hash d'état.
     #[serde(default)]
     pub modele: Option<String>,
+    /// Avion : il décolle et atterrit sur une piste en dur, et ne tient pas en l'air sur place.
+    #[serde(default)]
+    pub voilure_fixe: Option<VoilureFixe>,
+    /// Bombes emportées, plein fait.
+    #[serde(default)]
+    pub emport: Option<Emport>,
+}
+
+/// Ce qu'un avion a de plus qu'un hélicoptère. Valeurs publiques approchées, à vérifier (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct VoilureFixe {
+    /// Vitesse de décollage et d'approche (km/h), au plus la vitesse de croisière.
+    #[schemars(range(min = 50.0, max = 1000.0))]
+    pub vitesse_min: f64,
+    /// Longueur de roulage au décollage comme à l'atterrissage (m).
+    #[schemars(range(min = 10.0, max = 5000.0))]
+    pub roulage: f64,
+    /// Taux de virage (degrés par seconde).
+    #[schemars(range(min = 0.5, max = 60.0))]
+    pub virage: f64,
+}
+
+/// Bombes emportées par un aéronef.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Emport {
+    /// Bombe (identifiant d'un objet `bombe`).
+    pub bombe: String,
+    /// Nombre.
+    #[schemars(range(min = 1, max = 64))]
+    pub nombre: u16,
 }
 
 impl Aeronef {
@@ -554,11 +678,24 @@ impl Aeronef {
         verifier_modele(&self.modele, erreurs);
         borne("vitesse", self.vitesse, 1.0, 3000.0, erreurs);
         borne("vitesse_verticale", self.vitesse_verticale, 0.1, 100.0, erreurs);
-        borne("hauteur_croisiere", self.hauteur_croisiere, 1.0, 6000.0, erreurs);
+        borne("hauteur_croisiere", self.hauteur_croisiere, 1.0, 15000.0, erreurs);
+        if let Some(f) = &self.voilure_fixe {
+            borne("voilure_fixe.vitesse_min", f.vitesse_min, 50.0, 1000.0, erreurs);
+            borne("voilure_fixe.roulage", f.roulage, 10.0, 5000.0, erreurs);
+            borne("voilure_fixe.virage", f.virage, 0.5, 60.0, erreurs);
+            if f.vitesse_min > self.vitesse {
+                erreurs.push("voilure_fixe.vitesse_min supérieure à vitesse".to_owned());
+            }
+        }
+        if let Some(e) = &self.emport
+            && !(1..=64).contains(&e.nombre)
+        {
+            erreurs.push(format!("emport.nombre = {} hors des bornes [1, 64]", e.nombre));
+        }
         borne("reservoir", self.reservoir, 1.0, 1.0e6, erreurs);
         borne("consommation", self.consommation, 0.0, 1.0e5, erreurs);
         borne("debit_plein", self.debit_plein, 1.0, 1.0e4, erreurs);
-        borne("portee_bruit", self.portee_bruit, 0.0, 20000.0, erreurs);
+        borne("portee_bruit", self.portee_bruit, 0.0, 50000.0, erreurs);
         if self.carburant.trim().is_empty() {
             erreurs.push("carburant vide".to_owned());
         }

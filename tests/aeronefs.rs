@@ -279,7 +279,11 @@ fn nh90_sur_l_aerodrome_d_ouessant() {
     let (x, v, r, _, _) = nh90(&mut a).expect("NH90 posé");
     let numero = x.numero;
     assert_eq!(r.0, 2500.0);
-    assert_eq!(a.world_mut().query::<&Aeronef>().iter(a.world()).count(), 5, "NH90, trois Tigre, Spy'Ranger");
+    assert_eq!(
+        a.world_mut().query::<&Aeronef>().iter(a.world()).count(),
+        7,
+        "NH90, trois Tigre, Spy'Ranger, deux Rafale"
+    );
     // Aérodrome d'Ouessant (BD TOPO) : x de 104,3 à 105,4 km, y de 6 848,2 à 6 848,8 km.
     let (ex, ny) = (
         v.pos.tile.ix as f32 * 1000.0 + 500.0 + v.pos.local[0],

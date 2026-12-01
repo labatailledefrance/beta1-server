@@ -23,6 +23,14 @@
 //! Il n'active une tile qu'à son point de poser (SYSTEMES, simulation par
 //! tiles) : les tiles autour du point sont demandées dès qu'il y va. En vol,
 //! le rotor s'entend : les zombies vont vers le bruit (ZOMBIES.md).
+//!
+//! Ce qui précède vaut pour les hélicoptères et les drones à voilure tournante.
+//! Les **avions** (voilure fixe : piste, roulage, virages, axe de frappe) ont
+//! leurs propres décisions et leur propre vol ([`avion`]) ; le reste (soute,
+//! plein, bombes) est commun. Un aéronef qui emporte des bombes ([`Emport`]) les
+//! reprend au dépôt, posé, comme son carburant.
+
+pub mod avion;
 
 use std::collections::BTreeMap;
 
@@ -39,6 +47,7 @@ use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case};
 use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives};
 use crate::unites::{Deploiement, OrdreJoueur, ProchaineUnite, ReceptionOrdres, anneau, places_a_pied};
 use crate::zombies::DT;
+use avion::Avion;
 
 /// Rayon de recherche d'une case où se poser autour du point (cases de 2 m) : 100 m.
 const RAYON_POSER: i32 = 50;
@@ -55,7 +64,7 @@ pub const PORTEE_EMBARQUEMENT: f32 = 15.0;
 /// Écart des places de débarquement au centre de l'aéronef, sur son flanc gauche (m).
 const FLANC: f32 = 14.0;
 /// Période du bruit du rotor et des demandes de plein (ticks) : 1 s.
-const PERIODE: u64 = 20;
+pub(crate) const PERIODE: u64 = 20;
 /// Vitesse de descente en panne sèche, en multiple de la vitesse verticale (autorotation).
 const AUTOROTATION: f32 = 1.5;
 /// Réserve de carburant (part du réservoir) : sous elle, une patrouille s'arrête et
@@ -106,6 +115,10 @@ pub struct Reservoir(pub f32);
 #[derive(Component, Debug, Clone, PartialEq, Default)]
 pub struct Soute(pub Vec<u32>);
 
+/// Bombes à bord (celles de son type : `TypeAeronef::emport`).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Emport(pub u16);
+
 /// État désiré de l'aéronef (D-02).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
 pub enum OrdreVol {
@@ -126,6 +139,13 @@ pub enum OrdreVol {
         circuit: Patrouille,
         /// Point d'entrée sur le circuit.
         depart: f32,
+    },
+    /// Larguer toutes ses bombes le long de l'axe de `de` à `a`, puis rentrer (avions).
+    Frapper {
+        /// Premier point visé.
+        de: Pos,
+        /// Dernier point visé.
+        a: Pos,
     },
 }
 
@@ -178,6 +198,10 @@ pub struct BruitRotor {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Pilotage;
 
+/// Vol des aéronefs et largages (phase Mouvement).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Vols;
+
 /// Embarquement, débarquement et demandes de plein des aéronefs (phase Logistique,
 /// avant le service des dépôts) : les véhicules terrestres passent après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -202,11 +226,11 @@ impl Plugin for AeronefsPlugin {
             .add_message::<BruitRotor>()
             .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(FixedUpdate, deployer.in_set(Phase::Tiles).after(MiseEnService).after(Deploiement))
-            .add_systems(FixedUpdate, decider.in_set(Phase::Decision).in_set(Pilotage))
-            .add_systems(FixedUpdate, voler.in_set(Phase::Mouvement))
+            .add_systems(FixedUpdate, (decider, avion::decider).chain().in_set(Phase::Decision).in_set(Pilotage))
+            .add_systems(FixedUpdate, (voler, avion::voler).chain().in_set(Phase::Mouvement).in_set(Vols))
             .add_systems(
                 FixedUpdate,
-                (embarquer, debarquer, demander_plein)
+                (embarquer, debarquer, demander_plein, demander_bombes)
                     .chain()
                     .in_set(Phase::Logistique)
                     .in_set(SoutesAeronefs)
@@ -222,7 +246,7 @@ pub fn tiles_des_aeronefs(aeronefs: &[AeronefInitial]) -> Vec<TileId> {
 }
 
 /// Les 9 tiles autour de `t`, elle comprise.
-fn autour(t: TileId) -> impl Iterator<Item = TileId> {
+pub(crate) fn autour(t: TileId) -> impl Iterator<Item = TileId> {
     (-1..=1).flat_map(move |dy| (-1..=1).map(move |dx| TileId { ix: t.ix + dx, iy: t.iy + dy }))
 }
 
@@ -281,7 +305,21 @@ fn deployer(
             continue;
         };
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
-        let pos = case_libre(&tile.terrain, a.position, &prises).unwrap_or(a.position);
+        // Un avion attend en bout de piste, sur son axe ; un hélicoptère, sur une case libre.
+        let pos = if t.voilure_fixe.is_some() {
+            let longueur = t.voilure_fixe.as_ref().map_or(0.0, |f| f.roulage * avion::MARGE_PISTE);
+            match avion::piste_proche(&actives, &tiles, a.position, 3000.0, longueur) {
+                Some((tp, piste)) => {
+                    let centre = Pos { tile: tp, local: piste.centre };
+                    let rang = prises.iter().filter(|p| p.distance(centre) < piste.longueur).count() as f32;
+                    let d = piste.longueur / 2.0 - 30.0 - rang * ECART_POSER;
+                    centre.offset([piste.axe[0] * d, piste.axe[1] * d])
+                }
+                None => a.position,
+            }
+        } else {
+            case_libre(&tile.terrain, a.position, &prises).unwrap_or(a.position)
+        };
         prises.push(pos);
         let numero = prochain.0;
         prochain.0 += 1;
@@ -296,20 +334,28 @@ fn deployer(
             avance: 0.0,
             circuit: None,
         };
-        commands.spawn((
+        let mut e = commands.spawn((
             Aeronef { numero, genre: a.genre },
             vol,
             Reservoir(t.reservoir * a.carburant),
             Soute::default(),
+            Emport(t.emport.map_or(0, |(_, n)| n)),
             OrdreVol::Tenir,
         ));
+        if t.voilure_fixe.is_some() {
+            e.insert(Avion::pose(pos));
+        }
         info!("aéronef {numero} ({}) posé en ({}, {})", t.id, pos.tile.ix, pos.tile.iy);
     }
     attente.0 = restants;
 }
 
 /// Applique les ordres reçus aux aéronefs, dans l'ordre de réception ; le reste est aux unités.
-fn appliquer_ordres(mut lus: MessageReader<OrdreJoueur>, mut aeronefs: Query<(&Aeronef, &Vol, &mut OrdreVol)>) {
+fn appliquer_ordres(
+    catalogue: Res<Catalogue>,
+    mut lus: MessageReader<OrdreJoueur>,
+    mut aeronefs: Query<(&Aeronef, &Vol, &mut OrdreVol)>,
+) {
     let ordres: Vec<&OrdreJoueur> = lus.read().collect();
     if ordres.is_empty() {
         return;
@@ -321,13 +367,15 @@ fn appliquer_ordres(mut lus: MessageReader<OrdreJoueur>, mut aeronefs: Query<(&A
         let concernes: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
         let n = concernes.len().max(1) as f32;
         for (rang, k) in concernes.into_iter().enumerate() {
-            let (_, vol, ordre) = &mut liste[k];
+            let (a, vol, ordre) = &mut liste[k];
+            let bombardier = catalogue.aeronef(a.genre).is_some_and(|t| t.emport.is_some());
             let nouveau = match o.consigne {
                 Consigne::Tenir => OrdreVol::Tenir,
                 Consigne::Rejoindre { but } => OrdreVol::Poser { but },
                 Consigne::Debarquer if vol.phase == PhaseVol::Pose => OrdreVol::Debarquer,
                 Consigne::Patrouiller(circuit) => OrdreVol::Patrouiller { circuit, depart: rang as f32 / n },
-                Consigne::Debarquer | Consigne::Embarquer { .. } => continue,
+                Consigne::Frapper { de, a } if bombardier => OrdreVol::Frapper { de, a },
+                Consigne::Debarquer | Consigne::Embarquer { .. } | Consigne::Frapper { .. } => continue,
             };
             if **ordre != nouveau {
                 **ordre = nouveau;
@@ -337,7 +385,7 @@ fn appliquer_ordres(mut lus: MessageReader<OrdreJoueur>, mut aeronefs: Query<(&A
 }
 
 /// Vitesse horizontale pour aller de `de` à `a`, sans le dépasser en un tick.
-fn vers(de: Pos, a: Pos, vitesse: f32) -> [f32; 2] {
+pub(crate) fn vers(de: Pos, a: Pos, vitesse: f32) -> [f32; 2] {
     let v = de.vector_to(a);
     let d = (v[0] * v[0] + v[1] * v[1]).sqrt();
     if d < 1e-3 {
@@ -352,7 +400,7 @@ fn decider(
     catalogue: Res<Catalogue>,
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
-    mut aeronefs: Query<(&Aeronef, &mut Vol, &Reservoir, &mut OrdreVol)>,
+    mut aeronefs: Query<(&Aeronef, &mut Vol, &Reservoir, &mut OrdreVol), Without<Avion>>,
     depots: Query<&Depot>,
     mut activer: MessageWriter<ActiverTile>,
 ) {
@@ -492,12 +540,14 @@ fn decider(
                     v.vz = t.vitesse_verticale;
                 }
                 // Tenir : vol stationnaire, là où il est.
-                OrdreVol::Tenir | OrdreVol::Debarquer => {
+                OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Frapper { .. } => {
                     v.phase = PhaseVol::Croisiere;
                     v.poser = None;
                 }
             },
             PhaseVol::Panne => v.vz = -t.vitesse_verticale * AUTOROTATION,
+            // Un hélicoptère ne roule pas.
+            PhaseVol::Roulage => v.phase = PhaseVol::Pose,
         }
         if **vol != v {
             **vol = v;
@@ -509,13 +559,13 @@ fn decider(
 }
 
 /// Le vol appliqué pendant un tick : déplacement, carburant, bruit, fin de montée et poser.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn voler(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
-    mut aeronefs: Query<(Entity, &Aeronef, &mut Vol, &mut Reservoir, &mut OrdreVol, &Soute)>,
+    mut aeronefs: Query<(Entity, &Aeronef, &mut Vol, &mut Reservoir, &mut OrdreVol, &Soute), Without<Avion>>,
     mut bruits: MessageWriter<BruitRotor>,
     mut perdues: MessageWriter<Perdue>,
     mut commands: Commands,
@@ -656,22 +706,54 @@ fn demander_plein(
     }
 }
 
-/// Verse au réservoir ce que les dépôts ont livré.
+/// Une fois par seconde, les aéronefs posés à qui il manque des bombes les demandent aux dépôts.
+fn demander_bombes(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    aeronefs: Query<(&Aeronef, &Vol, &Emport)>,
+    mut demandes: MessageWriter<Demande>,
+) {
+    if !tick.0.is_multiple_of(PERIODE) {
+        return;
+    }
+    let mut liste: Vec<_> = aeronefs.iter().filter(|(_, v, _)| v.phase == PhaseVol::Pose).collect();
+    liste.sort_unstable_by_key(|(a, ..)| a.numero);
+    for (a, v, e) in liste {
+        let Some((b, n)) = catalogue.aeronef(a.genre).and_then(|t| t.emport) else { continue };
+        let Some(tb) = catalogue.bombe(b) else { continue };
+        // Une bombe à la fois : le temps de l'armement.
+        if e.0 < n {
+            demandes.write(Demande { demandeur: a.numero, pos: v.pos, ressource: tb.munition.clone(), quantite: 1.0 });
+        }
+    }
+}
+
+/// Verse au réservoir et en soute ce que les dépôts ont livré.
 fn recevoir_plein(
     catalogue: Res<Catalogue>,
     mut livraisons: MessageReader<Livraison>,
-    mut aeronefs: Query<(&Aeronef, &mut Reservoir)>,
+    mut aeronefs: Query<(&Aeronef, &mut Reservoir, &mut Emport)>,
 ) {
-    let recues: BTreeMap<u32, f32> = livraisons.read().fold(BTreeMap::new(), |mut m, l| {
-        *m.entry(l.demandeur).or_insert(0.0) += l.quantite;
+    let recues: BTreeMap<(u32, &str), f32> = livraisons.read().fold(BTreeMap::new(), |mut m, l| {
+        *m.entry((l.demandeur, l.ressource.as_str())).or_insert(0.0) += l.quantite;
         m
     });
     if recues.is_empty() {
         return;
     }
-    for (a, mut r) in &mut aeronefs {
-        if let (Some(q), Some(t)) = (recues.get(&a.numero), catalogue.aeronef(a.genre)) {
+    for (a, mut r, mut e) in &mut aeronefs {
+        let Some(t) = catalogue.aeronef(a.genre) else { continue };
+        if let Some(q) = recues.get(&(a.numero, t.carburant.as_str())) {
             r.0 = (r.0 + q).min(t.reservoir);
+        }
+        if let Some((b, n)) = t.emport
+            && let Some(tb) = catalogue.bombe(b)
+            && let Some(q) = recues.get(&(a.numero, tb.munition.as_str()))
+        {
+            let nouveau = (u32::from(e.0) + q.round() as u32).min(u32::from(n)) as u16;
+            if nouveau != e.0 {
+                e.0 = nouveau;
+            }
         }
     }
 }

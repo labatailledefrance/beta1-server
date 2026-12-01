@@ -16,10 +16,15 @@
 //!
 //! Les zombies errent jusqu'à percevoir un humain ; ils le chassent alors, et
 //! l'alerte se relaie de proche en proche ([`chasse`]). Un tir entendu les
-//! attire vers le tireur.
+//! attire vers le tireur, comme une explosion ou la fumée d'un incendie.
+//!
+//! Le souffle d'une bombe tue ceux qui sont près du point d'impact ([`feu`]) ;
+//! un zombie dans une case en feu s'enflamme, continue d'avancer en mettant le
+//! feu à la végétation où il passe, et meurt quand le feu a détruit sa tête.
 
 pub mod champs;
 pub mod chasse;
+pub mod feu;
 pub mod placement;
 pub mod stocks;
 
@@ -72,13 +77,15 @@ pub struct Zombie {
     pub alerte: u64,
     /// Tick où la chasse s'arrête sans nouvelle alerte.
     pub fin: u64,
+    /// Tick où il a pris feu ; 0 : il ne brûle pas.
+    pub brule: u64,
 }
 
 impl Zombie {
     /// Zombie en errance.
     pub fn new(id: u32, genre: IdZombie, local: [f32; 2], cap: f32) -> Zombie {
         let but = Pos { tile: beta1_common::geo::TileId { ix: 0, iy: 0 }, local: [0.0; 2] };
-        Zombie { id, genre, local, cap, etat: Etat::Errance, vitesse: [0.0; 2], but, alerte: 0, fin: 0 }
+        Zombie { id, genre, local, cap, etat: Etat::Errance, vitesse: [0.0; 2], but, alerte: 0, fin: 0, brule: 0 }
     }
 }
 
@@ -137,12 +144,20 @@ impl Plugin for ZombiesPlugin {
             .add_systems(FixedUpdate, (chasse::percevoir, chasse::relayer).chain().in_set(Phase::Perception))
             .add_systems(FixedUpdate, (decider, deplacer).chain().in_set(Phase::Mouvement))
             .init_resource::<chasse::Abattus>()
+            .init_resource::<feu::Pertes>()
             .add_systems(
                 FixedUpdate,
-                (chasse::abattre, chasse::entendre, chasse::contacts.in_set(chasse::Contacts))
+                (
+                    chasse::abattre,
+                    feu::souffler,
+                    feu::bruler,
+                    chasse::entendre,
+                    chasse::contacts.in_set(chasse::Contacts),
+                )
                     .chain()
                     .in_set(Phase::Combat)
-                    .after(crate::unites::combat::Tirs),
+                    .after(crate::unites::combat::Tirs)
+                    .after(crate::incendies::Propagation),
             )
             .add_systems(FixedUpdate, chasse::relever.in_set(Phase::Nettoyage).after(crate::unites::Pertes));
     }

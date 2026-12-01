@@ -52,24 +52,32 @@ const FUSION_BRUITS: f32 = 10.0;
 #[derive(Resource, Debug, Default, Clone, PartialEq)]
 pub struct Bruits(pub Vec<(Pos, f32, u64)>);
 
-/// Note les bruits des tirs, des rotors et des moteurs de ce tick ; oublie ceux qu'aucun zombie n'entendra plus.
+/// Note les bruits des tirs, des rotors, des moteurs et des explosions de ce tick, et
+/// les fumées des incendies (vues de loin, elles attirent de même) ; oublie ceux
+/// qu'aucun zombie n'entendra plus.
+#[allow(clippy::too_many_arguments)]
 pub fn entendre(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     mut tirs: MessageReader<crate::unites::TirEffectue>,
     mut rotors: MessageReader<crate::aeronefs::BruitRotor>,
     mut moteurs: MessageReader<crate::vehicules::BruitMoteur>,
+    mut explosions: MessageReader<crate::frappes::Explosion>,
+    mut fumees: MessageReader<crate::incendies::Fumee>,
     mut bruits: ResMut<Bruits>,
 ) {
     let t = tick.0;
     let duree = catalogue.zombies().iter().map(|z| u64::from(z.perception_errance)).max().unwrap_or(1).max(1);
+    let fumee = catalogue.zombies().iter().map(|z| z.rayon_fumee).fold(0.0, f32::max);
     let b = &mut bruits.0;
     b.retain(|x| t - x.2 < duree);
     let sources = tirs
         .read()
         .map(|x| (x.de, x.bruit))
         .chain(rotors.read().map(|x| (x.de, x.portee)))
-        .chain(moteurs.read().map(|x| (x.de, x.portee)));
+        .chain(moteurs.read().map(|x| (x.de, x.portee)))
+        .chain(explosions.read().map(|x| (x.pos, catalogue.bombe(x.bombe).map_or(0.0, |b| b.portee_bruit))))
+        .chain(fumees.read().map(|x| (x.de, fumee)));
     for (de, portee) in sources {
         // Une rafale au même endroit : un seul bruit, le plus fort.
         match b.iter_mut().find(|x| x.2 == t && x.0.distance(de) < FUSION_BRUITS) {

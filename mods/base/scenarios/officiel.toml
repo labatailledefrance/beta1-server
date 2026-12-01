@@ -58,6 +58,21 @@ x = 104850.0
 y = 6848500.0
 type = "spyranger"
 
+# Deux Rafale C sur la piste en dur de l'aérodrome d'Ouessant (06/24, environ 950 m) :
+# l'un avec six AASM Hammer, l'autre avec six AASM Hammer incendiaires (arme fictive).
+# Chacun attend en bout de piste, sur son axe.
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 104850.0
+y = 6848500.0
+type = "rafale-c-aasm"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 104850.0
+y = 6848500.0
+type = "rafale-c-aasm-incendiaire"
+
 # Dépôt de carburant de l'aérodrome (FOB Ouessant) : les aéronefs posés à
 # moins de 600 m y font le plein. Quantité : hypothèse, niveau « moyen » de la
 # fiche (D-06).
@@ -66,7 +81,7 @@ zone = "LAMB93"
 x = 104850.0
 y = 6848500.0
 rayon = 600.0
-stocks = { "F-34" = 30000.0, "Batteries et piles" = 50.0 }
+stocks = { "F-34" = 30000.0, "Batteries et piles" = 50.0, "AASM Hammer" = 12.0, "AASM Hammer incendiaire" = 12.0 }
 
 # Tête de pont provisoire à Utah Beach (Sainte-Marie-du-Mont, Manche) : tant que
 # les navires ne sont pas simulés, un exemplaire de chaque véhicule terrestre

@@ -1,0 +1,12 @@
+#:schema ../../../schema/objet.schema.json
+# Lande ligneuse : ajoncs, bruyères, genêts ; brûle vite (SYSTEMES, feu ; A-06).
+# Ordres de grandeur des feux réels, à vérifier ; à régler en tests de jeu (D-06).
+[combustible]
+vegetation = "Lande ligneuse"
+# m/min, sans vent, végétation sèche.
+vitesse = 3.0
+# min, combustion d'une case de 2 m.
+duree = 3.0
+facteur_vent = 0.30
+# %, humidité de l'air au-delà de laquelle le feu ne se propage plus.
+humidite_extinction = 90.0

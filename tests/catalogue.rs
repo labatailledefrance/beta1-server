@@ -23,6 +23,7 @@ rayon_fumee = 2500.0
 duree_attirance = 30.0
 rayon_contact = 1.0
 delai_zombification = 10.0
+duree_brulure = 120.0
 ";
 
 /// Style par défaut, toutes teintes grises ; `{deps}` : ligne des départements.

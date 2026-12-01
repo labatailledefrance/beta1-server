@@ -26,6 +26,11 @@
 //! Météo (A-11) : chaque client reçoit celle du centre de sa vue, calculée
 //! par son thread toutes les 5 s (ou quand sa vue saute de plus de 2 km), et
 //! envoyée seulement quand elle change.
+//!
+//! Feu (A-06) : toutes les 2 s, l'instantané porte l'état du feu de chaque tile
+//! où il est passé, avec sa version (tick du dernier changement) ; chaque client
+//! reçoit celles de moins de 5 km de sa vue dont la version a changé depuis son
+//! dernier envoi, les plus proches d'abord, dans le budget.
 
 pub mod comptes;
 pub mod suivi;
@@ -46,17 +51,20 @@ use tungstenite::{Message, accept_with_config};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
-    AeronefVue, BUDGET_DENSITES, CASE_DENSITE, CASES_DENSITE, ClientMessage, DensiteTile, Depart, EtatVehicule,
-    MAX_AERONEFS_VUS, MAX_CLIENT_MESSAGE, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, PhaseVol, RAYON_TIRS,
+    AeronefVue, BUDGET_DENSITES, BUDGET_FEUX, CASE_DENSITE, CASES_DENSITE, ClientMessage, DensiteTile, Depart,
+    EtatVehicule, ExplosionVue, FeuTile, MAX_AERONEFS_VUS, MAX_CLIENT_MESSAGE, MAX_EXPLOSIONS_VUES, MAX_MUNITIONS_VUES,
+    MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue, PhaseVol, Plages, RAYON_FEUX, RAYON_TIRS,
     RAYON_UNITES, ServerMessage, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet, handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
 pub use suivi::Suivi;
 
-use crate::aeronefs::{Aeronef, OrdreVol, Reservoir, Soute, Vol};
+use crate::aeronefs::{Aeronef, Emport, OrdreVol, Reservoir, Soute, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
+use crate::frappes::{BombesEnVol, Explosion};
+use crate::incendies::Incendies;
 use crate::meteo::{Horloge, Meteo, locale};
 use crate::tiles::{Donnees, TilesActives};
 use crate::unites::{Feu, Intention, Mobile, Mordue, Ordre, OrdreJoueur, ReceptionOrdres, TirEffectue, Unite};
@@ -117,6 +125,43 @@ pub struct Instantane {
     pub aeronefs: Vec<AeronefVue>,
     /// Tirs depuis l'instantané précédent.
     pub tirs: Vec<TirVue>,
+    /// Explosions depuis l'instantané précédent.
+    pub explosions: Vec<ExplosionVue>,
+    /// Munitions en vol, numéros croissants.
+    pub munitions: Vec<MunitionVue>,
+    /// Feu des tiles où il est passé, avec leur version, les ticks où il est envoyé.
+    pub feux: Option<Arc<Feux>>,
+}
+
+/// État du feu de chaque tile où il est passé : (version, état).
+pub type Feux = BTreeMap<TileId, (u64, Arc<FeuTile>)>;
+
+/// Feux de l'instantané à moins de [`RAYON_FEUX`] de `centre` dont la version n'est pas
+/// celle déjà envoyée au client (`envoyes`), les plus proches d'abord, dans le budget.
+pub fn feux_vus(inst: &Instantane, centre: Pos, envoyes: &mut BTreeMap<TileId, u64>) -> Option<ServerMessage> {
+    let feux = inst.feux.as_ref()?;
+    let mut proches: Vec<(f32, TileId, u64, &Arc<FeuTile>)> = feux
+        .iter()
+        .filter(|(t, (v, _))| envoyes.get(t) != Some(v))
+        .map(|(t, (v, f))| (centre.distance(Pos { tile: *t, local: [0.0; 2] }), *t, *v, f))
+        .filter(|(d, ..)| *d <= RAYON_FEUX + 710.0)
+        .collect();
+    if proches.is_empty() {
+        return None;
+    }
+    proches.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut taille = 1 + 8 + 2;
+    let mut tiles = Vec::new();
+    for (_, t, v, f) in proches {
+        taille += f.taille();
+        if (taille > BUDGET_FEUX && !tiles.is_empty()) || tiles.len() >= MAX_TILES_FEUX {
+            break;
+        }
+        envoyes.insert(t, v);
+        tiles.push(f.as_ref().clone());
+    }
+    tiles.sort_by_key(|f| f.tile);
+    Some(ServerMessage::Feux { tick: inst.tick, tiles })
 }
 
 /// Unités, aéronefs et tirs de l'instantané proches de `centre`, dans les bornes du protocole.
@@ -137,7 +182,21 @@ pub fn unites_vues(inst: &Instantane, centre: Pos) -> ServerMessage {
         .take(MAX_AERONEFS_VUS)
         .copied()
         .collect();
-    ServerMessage::Unites { tick: inst.tick, unites, aeronefs, tirs }
+    let explosions = inst
+        .explosions
+        .iter()
+        .filter(|x| x.pos.distance(centre) <= RAYON_UNITES)
+        .take(MAX_EXPLOSIONS_VUES)
+        .copied()
+        .collect();
+    let munitions = inst
+        .munitions
+        .iter()
+        .filter(|m| m.pos.distance(centre) <= RAYON_UNITES)
+        .take(MAX_MUNITIONS_VUES)
+        .copied()
+        .collect();
+    ServerMessage::Unites { tick: inst.tick, unites, aeronefs, tirs, explosions, munitions }
 }
 
 /// Densité des zombies d'une tile : niveau de chaque case de 50 m.
@@ -369,6 +428,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     let mut vue: Option<(Pos, f32)> = None;
     let mut suivi = Suivi::default();
     let mut comptes = SuiviComptes::default();
+    let mut feux_envoyes: BTreeMap<TileId, u64> = BTreeMap::new();
     let mut seau = Seau::new();
     // Dernière météo envoyée, tick et lieu de son calcul.
     let mut meteo: Option<(MeteoLocale, u64, Pos)> = None;
@@ -403,6 +463,9 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                         }
                         if let Some(c) = inst.ecarts.as_ref().and_then(|e| comptes.maj(inst.tick, e, centre)) {
                             ws.send(Message::Binary(c.encode().into()))?;
+                        }
+                        if let Some(f) = feux_vus(inst, centre, &mut feux_envoyes) {
+                            ws.send(Message::Binary(f.encode().into()))?;
                         }
                         let a_calculer = meteo
                             .is_none_or(|(_, t, p)| inst.tick >= t + PERIODE_METEO || p.distance(centre) > SAUT_METEO);
@@ -494,10 +557,14 @@ type VueUnite = (
 );
 
 /// Ce que l'instantané lit d'un aéronef.
-type VueAeronef = (&'static Aeronef, &'static Vol, &'static Reservoir, &'static Soute, &'static OrdreVol);
+type VueAeronef =
+    (&'static Aeronef, &'static Vol, &'static Reservoir, &'static Soute, &'static OrdreVol, &'static Emport);
 
 /// Un aéronef tel que le client le voit.
-fn aeronef_vu(catalogue: &Catalogue, (a, v, r, s, o): (&Aeronef, &Vol, &Reservoir, &Soute, &OrdreVol)) -> AeronefVue {
+fn aeronef_vu(
+    catalogue: &Catalogue,
+    (a, v, r, s, o, e): (&Aeronef, &Vol, &Reservoir, &Soute, &OrdreVol, &Emport),
+) -> AeronefVue {
     let plein = catalogue.aeronef(a.genre).map_or(1.0, |t| t.reservoir);
     let but = match *o {
         OrdreVol::Poser { but } if v.phase != PhaseVol::Pose => Some(v.poser.map_or(but, |(c, _)| c)),
@@ -518,6 +585,11 @@ fn aeronef_vu(catalogue: &Catalogue, (a, v, r, s, o): (&Aeronef, &Vol, &Reservoi
         passagers: s.0.len().min(255) as u8,
         but,
         patrouille,
+        emport: e.0.min(255) as u8,
+        frappe: match *o {
+            OrdreVol::Frapper { de, a } => Some((de, a)),
+            _ => None,
+        },
     }
 }
 
@@ -534,10 +606,25 @@ fn broadcast_state(
     aeronefs: Query<VueAeronef>,
     mut tirs_lus: MessageReader<TirEffectue>,
     mut tirs: Local<Vec<TirVue>>,
+    bombes: Res<BombesEnVol>,
+    (mut explosions_lues, mut explosions, incendies, mut feux): (
+        MessageReader<Explosion>,
+        Local<Vec<ExplosionVue>>,
+        Res<Incendies>,
+        Local<Feux>,
+    ),
 ) {
     shared.0.publish_tick(tick.0);
-    // Tirs de chaque tick, gardés jusqu'à l'état suivant.
+    // Tirs et explosions de chaque tick, gardés jusqu'à l'état suivant.
     tirs.extend(tirs_lus.read().filter_map(|t| TirVue::new(t.de, t.vers, t.abat)));
+    explosions.extend(explosions_lues.read().map(|x| {
+        let b = catalogue.bombe(x.bombe);
+        ExplosionVue {
+            pos: x.pos,
+            rayon: b.map_or(0.0, |b| b.rayon_souffle).round().clamp(0.0, f32::from(u16::MAX)) as u16,
+            incendiaire: b.is_some_and(|b| b.rayon_feu > 0.0),
+        }
+    }));
     // État à 10 Hz.
     if !tick.0.is_multiple_of(2) {
         return;
@@ -583,6 +670,25 @@ fn broadcast_state(
     vues.sort_unstable_by_key(|u| u.numero);
     let mut vus: Vec<AeronefVue> = aeronefs.iter().map(|x| aeronef_vu(&catalogue, x)).collect();
     vus.sort_unstable_by_key(|a| a.numero);
+    // Bombes en vol : position au tick de l'état, déduite du largage.
+    let mut munitions: Vec<MunitionVue> = bombes
+        .0
+        .iter()
+        .map(|b| {
+            let (pos, h, cap) = b.position(tick.0);
+            MunitionVue {
+                numero: b.numero,
+                bombe: b.bombe.0,
+                pos,
+                hauteur: (h * 10.0).round().clamp(0.0, f32::from(u16::MAX)) as u16,
+                cap: cap_octet(cap),
+                tireur: b.tireur,
+                but: b.pos,
+                reste: b.impact.saturating_sub(tick.0).min(u64::from(u16::MAX)) as u16,
+            }
+        })
+        .collect();
+    munitions.sort_unstable_by_key(|m| m.numero);
     let mut inst = Instantane {
         tick: tick.0,
         tiles: BTreeMap::new(),
@@ -591,6 +697,9 @@ fn broadcast_state(
         unites: vues,
         aeronefs: vus,
         tirs: std::mem::take(&mut *tirs),
+        explosions: std::mem::take(&mut *explosions),
+        munitions,
+        feux: None,
     };
     for (t, &e) in &actives.0 {
         if let Ok(z) = zombies.get(e) {
@@ -605,6 +714,23 @@ fn broadcast_state(
         }
     }
     if tick.0.is_multiple_of(PERIODE_DENSITES) {
+        // Feux : seules les tiles qui ont changé sont recodées.
+        for (t, f) in &incendies.tiles {
+            if f.nb_brulees == 0 && f.en_feu.is_empty() {
+                continue;
+            }
+            if feux.get(t).is_none_or(|(v, _)| *v != f.version) {
+                let etat = FeuTile {
+                    tile: *t,
+                    en_feu: Plages::depuis(f.en_feu.keys().copied()),
+                    brulees: Plages::depuis(f.cases_brulees()),
+                };
+                feux.insert(*t, (f.version, Arc::new(etat)));
+            }
+        }
+        if !feux.is_empty() {
+            inst.feux = Some(Arc::new(feux.clone()));
+        }
         inst.densites = Some(inst.tiles.iter().map(|(t, z)| (*t, densite(*t, z))).collect());
         inst.ecarts = Some(ecarts(&donnees, &stocks, &actives, &zombies));
     }

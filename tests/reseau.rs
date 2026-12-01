@@ -346,6 +346,16 @@ fn unites_et_tirs_proches_de_la_vue() {
         vehicule: None,
         munitions: None,
     };
+    let m = |numero, d| beta1_common::protocol::MunitionVue {
+        numero,
+        bombe: 0,
+        pos: CAMERA.offset([d, 0.0]),
+        hauteur: 1000,
+        cap: 0,
+        tireur: 9,
+        but: CAMERA,
+        reste: 40,
+    };
     let inst = Instantane {
         tick: 12,
         unites: vec![u(1, 10.0), u(2, 4900.0), u(3, 5100.0)],
@@ -353,9 +363,16 @@ fn unites_et_tirs_proches_de_la_vue() {
             TirVue::new(CAMERA, CAMERA.offset([200.0, 0.0]), true).unwrap(),
             TirVue::new(CAMERA.offset([3000.0, 0.0]), CAMERA.offset([3100.0, 0.0]), false).unwrap(),
         ],
+        munitions: vec![m(30, 100.0), m(31, 5200.0)],
         ..Default::default()
     };
-    let ServerMessage::Unites { tick, unites, tirs, aeronefs } = unites_vues(&inst, CAMERA) else { panic!() };
+    let ServerMessage::Unites { tick, unites, tirs, aeronefs, explosions, munitions } = unites_vues(&inst, CAMERA)
+    else {
+        panic!()
+    };
+    // Munitions en vol : seulement celles à portée de la vue.
+    assert_eq!(munitions.iter().map(|m| m.numero).collect::<Vec<_>>(), [30]);
+    assert!(explosions.is_empty());
     assert!(aeronefs.is_empty());
     assert_eq!(tick, 12);
     assert_eq!(unites.iter().map(|u| u.numero).collect::<Vec<_>>(), [1, 2]);
