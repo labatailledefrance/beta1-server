@@ -1,0 +1,345 @@
+//! Évitement : un véhicule en marche contourne les véhicules arrêtés sur son
+//! chemin (SYSTEMES, véhicules).
+//!
+//! Chaque véhicule est une **capsule** : un segment le long de son cap, épaissi
+//! de sa demi-largeur ([`Gabarit`]). À chaque tick, un véhicule en marche
+//! regarde devant lui le long de son trajet, sur une distance qui croît avec sa
+//! vitesse : son centre passe-t-il à moins de la somme des deux demi-largeurs
+//! (plus [`MARGE`]) de l'axe d'un véhicule arrêté ?
+//!
+//! - si oui, il cherche un **détour** : A\* sur la grille de 2 m des tiles
+//!   actives, où les cases autour des véhicules arrêtés sont bloquées, de sa
+//!   position à un point de son trajet au-delà de la gêne ; ses pas jusque-là
+//!   sont remplacés par le détour, roulé à sa vitesse hors route ;
+//! - faute de détour (route barrée, but occupé), il freine et s'arrête à
+//!   [`DEVANT`] m de la gêne, puis réessaie toutes les [`REESSAI`] ticks.
+//!
+//! Ne comptent pas comme obstacles : les véhicules en marche (pas encore de
+//! croisement ni de dépassement), ceux qui le précèdent dans sa colonne (la
+//! colonne les suit déjà, [`super::colonne`]) et ceux qu'il touche déjà (il
+//! s'en dégage). Les unités à pied ne sont ni obstacles ni concernées.
+//!
+//! Calcul dans le tick, en ordre de numéro d'unité, au plus [`MAX_DETOURS`] A\*
+//! par tick, de [`MAX_CASES`] cases chacun : le résultat ne dépend que de l'état.
+
+use std::collections::{BTreeSet, HashMap, VecDeque};
+
+use bevy::prelude::*;
+
+use beta1_common::geo::Pos;
+
+use super::colonne::{Colonne, FREINAGE, Gabarit};
+use super::{Intention, Mobile, Trajet, Unite};
+use crate::app::Tick;
+use crate::catalogue::Catalogue;
+use crate::routes::grille::{Grille, absolue, case_globale, centre};
+use crate::routes::itineraire::Pas;
+use crate::tiles::terrain::{CASE, P_PIETON};
+use crate::tiles::{TileActive, TilesActives};
+
+/// Jeu entre deux véhicules qui se croisent (m).
+pub const MARGE: f32 = 0.5;
+/// Jeu supplémentaire des cases bloquées pour un détour : le chemin lissé passe
+/// entre les centres des cases (m).
+const MARGE_DETOUR: f32 = 1.5;
+/// Distance regardée devant soi, à l'arrêt (m) ; s'y ajoutent la demi-longueur
+/// et [`VUE_TEMPS`] secondes de route.
+const VUE_MIN: f32 = 10.0;
+/// Secondes de route regardées devant soi.
+const VUE_TEMPS: f32 = 2.0;
+/// Au-delà de la vue, longueur de trajet où chercher la fin de la gêne (m).
+const PORTEE_DETOUR: f32 = 120.0;
+/// Sous cette vitesse lissée, un véhicule est arrêté : c'est un obstacle (m/s).
+const ARRET: f32 = 0.2;
+/// Distance gardée entre l'avant du véhicule et la gêne quand il s'arrête (m).
+pub const DEVANT: f32 = 2.0;
+/// Pas d'échantillonnage du trajet (m).
+const ECHANTILLON: f32 = 1.0;
+/// Délai entre deux recherches de détour d'un même véhicule (ticks) : 1 s.
+pub const REESSAI: u64 = 20;
+/// Recherches de détour au plus par tick.
+pub const MAX_DETOURS: usize = 8;
+/// Cases ouvertes au plus par une recherche de détour.
+pub const MAX_CASES: usize = 6_000;
+/// Côté des cellules de l'index des obstacles (m).
+const CELLULE: f64 = 50.0;
+
+/// Véhicule arrêté.
+struct Obstacle {
+    unite: u32,
+    pos: Pos,
+    cap: f32,
+    gabarit: Gabarit,
+    /// Colonne active : (numéro, rang).
+    colonne: Option<(u32, u16)>,
+}
+
+/// Zone interdite au centre d'un véhicule, relative à lui : à moins de `rayon` du segment `a`-`b`.
+struct Gene {
+    a: [f32; 2],
+    b: [f32; 2],
+    rayon: f32,
+}
+
+impl Gene {
+    fn contient(&self, p: [f32; 2], jeu: f32) -> bool {
+        distance_segment(p, self.a, self.b) < self.rayon + jeu
+    }
+}
+
+/// Distance d'un point à un segment.
+pub fn distance_segment(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
+    let (ab, ap) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+    let l2 = ab[0] * ab[0] + ab[1] * ab[1];
+    let t = if l2 > 0.0 { ((ap[0] * ab[0] + ap[1] * ab[1]) / l2).clamp(0.0, 1.0) } else { 0.0 };
+    let (dx, dy) = (ap[0] - ab[0] * t, ap[1] - ab[1] * t);
+    (dx * dx + dy * dy).sqrt()
+}
+
+fn norme(v: [f32; 2]) -> f32 {
+    (v[0] * v[0] + v[1] * v[1]).sqrt()
+}
+
+fn cellule(p: Pos) -> [i64; 2] {
+    let a = absolue(p);
+    [(a[0] / CELLULE).floor() as i64, (a[1] / CELLULE).floor() as i64]
+}
+
+/// Ce que l'évitement lit et écrit d'une unité.
+type Roulant = (&'static Unite, &'static Mobile, Option<&'static Colonne>, &'static mut Trajet, &'static mut Intention);
+
+/// Évitement des véhicules arrêtés, après la colonne (phase Decision).
+pub fn eviter(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    actives: Res<TilesActives>,
+    tiles: Query<&TileActive>,
+    mut unites: Query<Roulant>,
+) {
+    let mut obstacles = Vec::new();
+    for (u, m, c, _, _) in &unites {
+        if let Some(gabarit) = Gabarit::de(&catalogue, u.genre)
+            && norme(m.vitesse) < ARRET
+        {
+            let colonne = c.filter(|c| c.active()).map(|c| (c.numero, c.rang));
+            obstacles.push(Obstacle { unite: u.numero, pos: m.pos, cap: m.cap, gabarit, colonne });
+        }
+    }
+    if obstacles.is_empty() {
+        return;
+    }
+    obstacles.sort_unstable_by_key(|o| o.unite);
+    let mut index: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
+    for (k, o) in obstacles.iter().enumerate() {
+        index.entry(cellule(o.pos)).or_default().push(k);
+    }
+    let mut roulants: Vec<_> = unites
+        .iter_mut()
+        .filter(|(u, _, _, t, i)| {
+            i.vitesse != [0.0; 2] && !t.pas.is_empty() && catalogue.unite(u.genre).is_some_and(|t| t.vehicule.is_some())
+        })
+        .collect();
+    roulants.sort_unstable_by_key(|(u, ..)| u.numero);
+    let mut grille: Option<Grille> = None;
+    let mut detours = 0;
+    for (u, m, colonne, mut trajet, mut intention) in roulants {
+        let (Some(g), Some(type_unite)) = (Gabarit::de(&catalogue, u.genre), catalogue.unite(u.genre)) else {
+            continue;
+        };
+        let vue = VUE_MIN + norme(intention.vitesse) * VUE_TEMPS + g.longueur / 2.0;
+        let portee = vue + PORTEE_DETOUR;
+        // Gênes proches, relatives au véhicule.
+        let moi = colonne.filter(|c| c.active()).map(|c| (c.numero, c.rang));
+        let n = ((portee + 30.0) as f64 / CELLULE).ceil() as i64;
+        let c0 = cellule(m.pos);
+        let mut candidats = Vec::new();
+        for dy in -n..=n {
+            for dx in -n..=n {
+                if let Some(v) = index.get(&[c0[0] + dx, c0[1] + dy]) {
+                    candidats.extend_from_slice(v);
+                }
+            }
+        }
+        candidats.sort_unstable();
+        let genes: Vec<Gene> = candidats
+            .into_iter()
+            .map(|k| &obstacles[k])
+            .filter(|o| o.unite != u.numero)
+            // Ceux qui le précèdent dans sa colonne : la colonne s'en charge.
+            .filter(|o| !matches!((moi, o.colonne), (Some((c, r)), Some((oc, or))) if c == oc && or < r))
+            .filter_map(|o| {
+                let c = m.pos.vector_to(o.pos);
+                if norme(c) > portee + 30.0 {
+                    return None;
+                }
+                let h = o.gabarit.demi_axe();
+                let (ux, uy) = (o.cap.cos() * h, o.cap.sin() * h);
+                Some(Gene {
+                    a: [c[0] - ux, c[1] - uy],
+                    b: [c[0] + ux, c[1] + uy],
+                    rayon: o.gabarit.rayon() + g.rayon() + MARGE,
+                })
+            })
+            // Déjà au contact : il s'en dégage.
+            .filter(|x| !x.contient([0.0; 2], 0.0))
+            .collect();
+        if genes.is_empty() {
+            continue;
+        }
+        // Trajet devant lui : points relatifs et longueur cumulée, jusqu'à la portée.
+        let mut points: Vec<([f32; 2], f32)> = vec![([0.0; 2], 0.0)];
+        for p in &trajet.pas {
+            let (q, (dernier, s)) = (m.pos.vector_to(p.pos), points[points.len() - 1]);
+            let s = s + norme([q[0] - dernier[0], q[1] - dernier[1]]);
+            points.push((q, s));
+            if s >= portee {
+                break;
+            }
+        }
+        let jusqu_au_bout = points.len() == trajet.pas.len() + 1;
+        let total = points[points.len() - 1].1;
+        let echantillons = echantillonner(&points);
+        let gene = |p: [f32; 2]| genes.iter().any(|x| x.contient(p, 0.0));
+        let Some(&(s0, _)) = echantillons.iter().take_while(|(s, _)| *s <= vue).find(|(_, p)| gene(*p)) else {
+            continue;
+        };
+        let mut frein = ((s0 - g.longueur / 2.0 - DEVANT) / FREINAGE).clamp(0.0, 1.0);
+        if tick.0 >= trajet.detour_apres && detours < MAX_DETOURS {
+            detours += 1;
+            trajet.detour_apres = tick.0 + REESSAI;
+            // Fin de la gêne : début d'une portion libre assez longue pour s'y remettre,
+            // ou libre jusqu'au bout du trajet.
+            let besoin = g.longueur + 2.0 * DEVANT;
+            let mut libre_depuis: Option<f32> = None;
+            let mut fin = None;
+            for &(s, p) in echantillons.iter().filter(|(s, _)| *s > s0) {
+                if gene(p) {
+                    libre_depuis = None;
+                } else if s - *libre_depuis.get_or_insert(s) >= besoin {
+                    fin = libre_depuis;
+                    break;
+                }
+            }
+            if fin.is_none() && jusqu_au_bout {
+                fin = libre_depuis;
+            }
+            if let Some(fin) = fin {
+                let s_jonction = (fin + g.longueur / 2.0 + DEVANT).min(total);
+                let jonction = m.pos.offset(point_a(&points, s_jonction));
+                let base = grille.get_or_insert_with(|| {
+                    Grille::new(
+                        actives
+                            .0
+                            .iter()
+                            .filter_map(|(id, &e)| tiles.get(e).ok().map(|t| (*id, t.terrain.clone())))
+                            .collect(),
+                    )
+                });
+                let mut gr = base.clone();
+                gr.bloquer(cases_bloquees(m.pos, &genes));
+                let detour = gr
+                    .chemin(m.pos, jonction, P_PIETON, MAX_CASES)
+                    // Un détour qui fait le tour du pâté de maisons ne vaut pas mieux que l'attente.
+                    .filter(|d| longueur(m.pos, d) <= 3.0 * s_jonction + 30.0);
+                if let Some(detour) = detour {
+                    let vitesse = trajet.pas.front().map_or(type_unite.vitesse_marche, |p| p.vitesse);
+                    let vitesse = vitesse.min(type_unite.vitesse_marche);
+                    let mut pas: VecDeque<Pas> = detour.into_iter().map(|pos| Pas { pos, vitesse }).collect();
+                    pas.extend(
+                        trajet
+                            .pas
+                            .iter()
+                            .enumerate()
+                            .filter(|(k, _)| points.get(k + 1).is_none_or(|x| x.1 > s_jonction))
+                            .map(|(_, p)| *p),
+                    );
+                    trajet.pas = pas;
+                    trajet.mesurer();
+                    frein = 1.0;
+                }
+            }
+        }
+        if frein < 1.0 {
+            intention.vitesse = [intention.vitesse[0] * frein, intention.vitesse[1] * frein];
+        }
+    }
+}
+
+/// Points tous les [`ECHANTILLON`] m le long de la ligne, et son dernier point : (longueur, point).
+fn echantillonner(points: &[([f32; 2], f32)]) -> Vec<(f32, [f32; 2])> {
+    let total = points[points.len() - 1].1;
+    let mut out = Vec::with_capacity((total / ECHANTILLON) as usize + 2);
+    let mut s = 0.0;
+    while s < total {
+        out.push((s, point_a(points, s)));
+        s += ECHANTILLON;
+    }
+    out.push((total, points[points.len() - 1].0));
+    out
+}
+
+/// Point de la ligne à la longueur `s`.
+fn point_a(points: &[([f32; 2], f32)], s: f32) -> [f32; 2] {
+    let k = points.partition_point(|x| x.1 < s).clamp(1, points.len() - 1);
+    let ((a, sa), (b, sb)) = (points[k - 1], points[k]);
+    let t = if sb > sa { ((s - sa) / (sb - sa)).clamp(0.0, 1.0) } else { 1.0 };
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+}
+
+/// Longueur d'une ligne partie de `de`.
+fn longueur(de: Pos, ligne: &[Pos]) -> f32 {
+    let mut prec = de;
+    ligne
+        .iter()
+        .map(|&p| {
+            let d = prec.distance(p);
+            prec = p;
+            d
+        })
+        .sum()
+}
+
+/// Cases globales dont le centre est dans une gêne élargie de [`MARGE_DETOUR`] ;
+/// la case du véhicule reste libre.
+fn cases_bloquees(origine: Pos, genes: &[Gene]) -> BTreeSet<[i32; 2]> {
+    let mut cases = BTreeSet::new();
+    for x in genes {
+        let r = x.rayon + MARGE_DETOUR + CASE;
+        let (bas, haut) = (
+            case_globale(origine.offset([x.a[0].min(x.b[0]) - r, x.a[1].min(x.b[1]) - r])),
+            case_globale(origine.offset([x.a[0].max(x.b[0]) + r, x.a[1].max(x.b[1]) + r])),
+        );
+        for j in bas[1]..=haut[1] {
+            for i in bas[0]..=haut[0] {
+                if x.contient(origine.vector_to(centre([i, j])), MARGE_DETOUR) {
+                    cases.insert([i, j]);
+                }
+            }
+        }
+    }
+    cases.remove(&case_globale(origine));
+    cases
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distance_au_segment() {
+        assert_eq!(distance_segment([0.0, 1.0], [-1.0, 0.0], [1.0, 0.0]), 1.0);
+        assert_eq!(distance_segment([3.0, 0.0], [-1.0, 0.0], [1.0, 0.0]), 2.0);
+        assert_eq!(distance_segment([0.0, 2.0], [0.0, 0.0], [0.0, 0.0]), 2.0);
+    }
+
+    #[test]
+    fn points_le_long_de_la_ligne() {
+        let l = [([0.0, 0.0], 0.0), ([10.0, 0.0], 10.0), ([10.0, 5.0], 15.0)];
+        assert_eq!(point_a(&l, 4.0), [4.0, 0.0]);
+        assert_eq!(point_a(&l, 12.0), [10.0, 2.0]);
+        assert_eq!(point_a(&l, 99.0), [10.0, 5.0]);
+        let e = echantillonner(&l);
+        assert_eq!(e.len(), 16);
+        assert_eq!(e[15], (15.0, [10.0, 5.0]));
+    }
+}

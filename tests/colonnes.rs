@@ -1,0 +1,189 @@
+//! Colonnes et évitement des véhicules : en file sans se chevaucher, arrivée en
+//! file, détour autour d'un véhicule arrêté, arrêt devant un but occupé,
+//! déterminisme.
+
+mod commun;
+
+use std::path::Path;
+
+use bevy::prelude::*;
+
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::Consigne;
+use beta1_server::app::{self, Monde};
+use beta1_server::catalogue::{self, Catalogue};
+use beta1_server::determinisme::StateHash;
+use beta1_server::unites::colonne::{INTERVALLE, distance_de_suivi};
+use beta1_server::unites::evitement::distance_segment;
+use beta1_server::unites::{Colonne, Gabarit, Mobile, OrdreJoueur, Unite};
+
+/// Tile des groupes et sa voisine à l'est (tiles d'essai : bâti pour x < -300,
+/// rivière en y = 0, mer en y = -500).
+const T: TileId = TileId { ix: 146, iy: 6837 };
+const EST: TileId = TileId { ix: 147, iy: 6837 };
+
+/// Mod `base` et un mod d'essai : un groupe par (x, y, membres), positions locales de `T` ; sans zombie.
+fn catalogue(groupes: &[(f32, f32, &[&str])]) -> Catalogue {
+    let d = commun::dossier();
+    std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
+    std::fs::create_dir_all(d.join("essai-colonne/scenarios")).unwrap();
+    std::fs::write(
+        d.join("essai-colonne/mod.toml"),
+        "id = \"essai-colonne\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n",
+    )
+    .unwrap();
+    let mut s = String::from(
+        "[scenario]\ngraine = 2030\ndensite_zombies = 0.0\ntype_zombie = \"ordinaire\"\nzones_peuplees = []\n\
+         tiles_actives = [{ zone = \"LAMB93\", x = [146, 147], y = [6837, 6837] }]\n",
+    );
+    for (x, y, membres) in groupes {
+        let m: Vec<String> = membres.iter().map(|m| format!("\"{m}\"")).collect();
+        s += &format!(
+            "[[scenario.groupes]]\nzone = \"LAMB93\"\nx = {}\ny = {}\nmembres = [{}]\n",
+            146_500.0 + x,
+            6_837_500.0 + y,
+            m.join(", ")
+        );
+    }
+    std::fs::write(d.join("essai-colonne/scenarios/officiel.toml"), s).unwrap();
+    catalogue::charger(&d, &["base".to_owned(), "essai-colonne".to_owned()]).unwrap()
+}
+
+fn monde(threads: usize, groupes: &[(f32, f32, &[&str])]) -> App {
+    let p = commun::ouvrir(&[&[T, EST]]);
+    let m = Monde::new(catalogue(groupes), Some(p), "officiel").unwrap();
+    let mut a = app::app(m, threads, false);
+    app::avancer_de(&mut a, 40);
+    a
+}
+
+/// Véhicules au sol, par numéro : (numéro, mobile, gabarit).
+fn vehicules(a: &mut App) -> Vec<(u32, Mobile, Gabarit)> {
+    let catalogue = a.world().resource::<Catalogue>().clone();
+    let mut v: Vec<_> = a
+        .world_mut()
+        .query::<(&Unite, &Mobile)>()
+        .iter(a.world())
+        .filter_map(|(u, m)| Gabarit::de(&catalogue, u.genre).map(|g| (u.numero, *m, g)))
+        .collect();
+    v.sort_unstable_by_key(|x| x.0);
+    v
+}
+
+/// Distance entre les capsules de deux véhicules (négative s'ils se chevauchent).
+fn jeu(a: (Mobile, Gabarit), b: (Mobile, Gabarit)) -> f32 {
+    let axe = |m: Mobile, g: Gabarit, origine: Pos| {
+        let c = origine.vector_to(m.pos);
+        let (ux, uy) = (m.cap.cos() * g.demi_axe(), m.cap.sin() * g.demi_axe());
+        ([c[0] - ux, c[1] - uy], [c[0] + ux, c[1] + uy])
+    };
+    let o = a.0.pos;
+    let ((a0, a1), (b0, b1)) = (axe(a.0, a.1, o), axe(b.0, b.1, o));
+    let croise = |p: [f32; 2], q: [f32; 2], r: [f32; 2]| (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    let secants = croise(a0, a1, b0) * croise(a0, a1, b1) < 0.0 && croise(b0, b1, a0) * croise(b0, b1, a1) < 0.0;
+    let d = if secants {
+        0.0
+    } else {
+        [
+            distance_segment(a0, b0, b1),
+            distance_segment(a1, b0, b1),
+            distance_segment(b0, a0, a1),
+            distance_segment(b1, a0, a1),
+        ]
+        .into_iter()
+        .fold(f32::MAX, f32::min)
+    };
+    d - a.1.rayon() - b.1.rayon()
+}
+
+/// Aucun véhicule n'en chevauche un autre.
+fn sans_chevauchement(a: &mut App, tick: u64) {
+    let v = vehicules(a);
+    for i in 0..v.len() {
+        for j in i + 1..v.len() {
+            let x = jeu((v[i].1, v[i].2), (v[j].1, v[j].2));
+            assert!(x > 0.0, "tick {tick} : {} et {} se chevauchent ({x} m)", v[i].0, v[j].0);
+        }
+    }
+}
+
+fn ordonner(a: &mut App, unites: Vec<u32>, consigne: Consigne) {
+    a.world_mut().write_message(OrdreJoueur { unites, consigne });
+}
+
+fn arretes(a: &mut App) -> bool {
+    vehicules(a).iter().all(|(_, m, _)| m.vitesse == [0.0; 2])
+}
+
+/// Avance tick par tick en vérifiant qu'aucun véhicule n'en chevauche un autre,
+/// jusqu'à ce que `f` soit vrai (`max` ticks au plus) ; rend le nombre de ticks.
+fn rouler(a: &mut App, max: u64, mut f: impl FnMut(&mut App) -> bool) -> u64 {
+    for k in 0..max {
+        sans_chevauchement(a, k);
+        if k > 60 && f(a) {
+            return k;
+        }
+        app::avancer_de(a, 1);
+    }
+    panic!("condition jamais remplie en {max} ticks");
+}
+
+const QUATRE: &[&str] = &["leclerc", "vbci", "pvp", "gbc-180"];
+
+#[test]
+fn colonne_en_file_sans_chevauchement() {
+    let mut a = monde(2, &[(0.0, 100.0, QUATRE)]);
+    let but = Pos { tile: T, local: [300.0, 120.0] };
+    ordonner(&mut a, vec![0, 1, 2, 3], Consigne::Rejoindre { but });
+    // Rangés quand tous ont leur trajet : rangs 0 à 3, une seule colonne.
+    app::avancer_de(&mut a, 40);
+    let mut rangs: Vec<(u32, u16)> =
+        a.world_mut().query::<&Colonne>().iter(a.world()).map(|c| (c.numero, c.rang)).collect();
+    rangs.sort_unstable();
+    assert_eq!(rangs.iter().map(|x| x.1).collect::<Vec<_>>(), [0, 1, 2, 3], "{rangs:?}");
+    assert!(rangs.iter().all(|x| x.0 == rangs[0].0));
+    rouler(&mut a, 20 * 120, arretes);
+    // En file derrière la tête, arrêtée au point visé.
+    let mut v = vehicules(&mut a);
+    v.sort_unstable_by(|x, y| x.1.pos.distance(but).total_cmp(&y.1.pos.distance(but)));
+    assert!(v[0].1.pos.distance(but) < 1.0, "tête à {} m du but", v[0].1.pos.distance(but));
+    for w in v.windows(2) {
+        let (d, voulu) = (w[0].1.pos.distance(w[1].1.pos), distance_de_suivi(w[0].2, w[1].2));
+        assert!(d > voulu - 1.0 && d < voulu + INTERVALLE, "{} derrière {} à {d} m ({voulu} voulus)", w[1].0, w[0].0);
+    }
+}
+
+#[test]
+fn contourne_un_vehicule_arrete() {
+    // Un Leclerc arrêté en travers du chemin du VBCI.
+    let mut a = monde(2, &[(150.0, 100.0, &["leclerc"]), (0.0, 100.0, &["vbci"])]);
+    let but = Pos { tile: T, local: [300.0, 100.0] };
+    let leclerc = vehicules(&mut a)[0].1.pos;
+    ordonner(&mut a, vec![1], Consigne::Rejoindre { but });
+    let ticks = rouler(&mut a, 20 * 60, |a| vehicules(a)[1].1.pos.distance(but) < 1.0);
+    // 300 m à 40 km/h : moins de 40 s, détour compris.
+    assert!(ticks < 20 * 40, "{ticks} ticks");
+    assert!(vehicules(&mut a)[0].1.pos.distance(leclerc) < 0.01, "le Leclerc n'a pas bougé");
+}
+
+#[test]
+fn but_occupe_il_s_arrete_devant() {
+    let mut a = monde(2, &[(150.0, 100.0, &["leclerc"]), (0.0, 100.0, &["vbci"])]);
+    let leclerc = vehicules(&mut a)[0].1.pos;
+    ordonner(&mut a, vec![1], Consigne::Rejoindre { but: leclerc });
+    rouler(&mut a, 20 * 60, arretes);
+    let d = vehicules(&mut a)[1].1.pos.distance(leclerc);
+    // Devant lui : moins de 20 m, sans le toucher.
+    assert!(d < 20.0, "arrêté à {d} m");
+}
+
+#[test]
+fn meme_hash_quel_que_soit_le_nombre_de_threads() {
+    let hash = |threads| {
+        let mut a = monde(threads, &[(150.0, 100.0, &["griffon-vtt"]), (0.0, 100.0, QUATRE)]);
+        ordonner(&mut a, vec![1, 2, 3, 4], Consigne::Rejoindre { but: Pos { tile: T, local: [300.0, 100.0] } });
+        app::avancer_de(&mut a, 800);
+        a.world().resource::<StateHash>().0
+    };
+    assert_eq!(hash(1), hash(4));
+}

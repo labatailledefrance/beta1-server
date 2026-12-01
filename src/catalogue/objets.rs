@@ -484,6 +484,12 @@ pub struct Vehicule {
     #[serde(default = "ecart_vehicules")]
     #[schemars(range(min = 2.0, max = 100.0))]
     pub ecart: f64,
+    /// Gabarit au sol : longueur hors tout (m), canon compris. Colonnes et évitement.
+    #[schemars(range(min = 1.0, max = 40.0))]
+    pub longueur: f64,
+    /// Gabarit au sol : largeur hors tout (m), au plus la longueur.
+    #[schemars(range(min = 0.5, max = 10.0))]
+    pub largeur: f64,
 }
 
 fn ecart_vehicules() -> f64 {
@@ -497,6 +503,11 @@ impl Vehicule {
         borne("vehicule.debit_plein", self.debit_plein, 1.0, 1.0e4, erreurs);
         borne("vehicule.portee_bruit", self.portee_bruit, 0.0, 20000.0, erreurs);
         borne("vehicule.ecart", self.ecart, 2.0, 100.0, erreurs);
+        borne("vehicule.longueur", self.longueur, 1.0, 40.0, erreurs);
+        borne("vehicule.largeur", self.largeur, 0.5, 10.0, erreurs);
+        if self.largeur > self.longueur {
+            erreurs.push("vehicule.largeur plus grande que vehicule.longueur".to_owned());
+        }
         if self.carburant.trim().is_empty() {
             erreurs.push("vehicule.carburant vide".to_owned());
         }

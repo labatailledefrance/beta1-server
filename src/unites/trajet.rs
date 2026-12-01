@@ -50,6 +50,45 @@ pub struct Trajet {
     pub arrivee: Option<Pos>,
     /// Aucun chemin vers ce but : l'unité attend un autre ordre.
     pub echec: bool,
+    /// Longueur du trajet du premier pas au dernier (m) : la colonne compare
+    /// les longueurs restantes ([`Trajet::restant`]).
+    pub reste: f32,
+    /// Tick avant lequel l'unité ne cherche pas de nouveau détour ([`super::evitement`]).
+    pub detour_apres: u64,
+}
+
+impl Trajet {
+    /// Trajet calculé pour `pour` : ses pas, ou un échec.
+    pub fn nouveau(pour: Pos, pas: Option<Vec<Pas>>) -> Trajet {
+        let arrivee = pas.as_ref().and_then(|p| p.last()).map(|p| p.pos);
+        let echec = pas.is_none();
+        let mut t = Trajet { pour: Some(pour), pas: pas.unwrap_or_default().into(), arrivee, echec, ..default() };
+        t.mesurer();
+        t
+    }
+
+    /// Recalcule [`Trajet::reste`] après un changement des pas.
+    pub fn mesurer(&mut self) {
+        self.reste = self.pas.iter().zip(self.pas.iter().skip(1)).map(|(a, b)| a.pos.distance(b.pos)).sum();
+    }
+
+    /// Retire le premier pas, franchi.
+    pub fn franchir(&mut self) {
+        if let Some(p) = self.pas.pop_front() {
+            let d = self.pas.front().map_or(0.0, |q| p.pos.distance(q.pos));
+            self.reste = (self.reste - d).max(0.0);
+        }
+    }
+
+    /// Longueur restante depuis `pos` (m) : jusqu'au premier pas, puis le long des pas ;
+    /// sans pas, jusqu'au point d'arrivée.
+    pub fn restant(&self, pos: Pos) -> f32 {
+        match (self.pas.front(), self.arrivee) {
+            (Some(p), _) => pos.distance(p.pos) + self.reste,
+            (None, Some(a)) => pos.distance(a),
+            (None, None) => 0.0,
+        }
+    }
 }
 
 /// Calcul en cours pour une unité.
@@ -155,9 +194,7 @@ pub fn planifier(
         {
             let pas = c.tache.resultat();
             if voulu == Some(c.but) {
-                let arrivee = pas.as_ref().and_then(|p| p.last()).map(|p| p.pos);
-                *trajet =
-                    Trajet { pour: Some(c.but), echec: pas.is_none(), pas: pas.unwrap_or_default().into(), arrivee };
+                *trajet = Trajet::nouveau(c.but, pas);
             }
         }
         let Some(but) = voulu else {

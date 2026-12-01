@@ -19,3 +19,6 @@ consommation = 13.0
 debit_plein = 100.0
 portee_bruit = 400.0
 ecart = 8.0
+# Gabarit au sol (m), canon compris : à vérifier.
+longueur = 5.4
+largeur = 1.9
