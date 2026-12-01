@@ -25,7 +25,8 @@ membres = ["chef-de-groupe", "fusilier", "fusilier", "mitrailleur", "fusilier", 
 
 # Hélicoptères de la FOB (G-06) : un NH90 Caïman sur l'aérodrome d'Ouessant
 # (BD TOPO), posé sur la place libre la plus proche, réservoir plein. Les
-# autres viendront avec le reste de la division de débarquement.
+# autres hélicoptères de la FOB viendront quand le catalogue les aura ; le reste de
+# ceux de la division est sur les PHA au large de la Normandie.
 [[scenario.aeronefs]]
 zone = "LAMB93"
 x = 104850.0
