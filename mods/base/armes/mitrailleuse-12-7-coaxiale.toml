@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+# Mitrailleuse coaxiale de 12,7 (Leclerc) : dans l'axe du canon, la tourelle la pointe.
+# Valeurs publiques approchées, à vérifier ; précision et bruit : hypothèses (D-06).
+[arme]
+munition = "12,7×99 mm"
+portee = 1500.0
+portee_errants = 200.0
+cadence = 550.0
+rafale = [3, 8]
+pause = [0.8, 1.8]
+chargeur = 100
+rechargement = 10.0
+reaction = [0.6, 1.4]
+touche_pres = 0.45
+distance_touche = 300.0
+touche_plancher = 0.01
+facteur_mouvement = 0.6
+portee_bruit = 1500.0
+tourelle = true

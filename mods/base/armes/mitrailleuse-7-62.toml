@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+# Mitrailleuse de 7,62 de tourelleau (MAG 58 / ANF1, à vérifier) : tire tout autour.
+# Cadence et bande : valeurs publiques approchées, à vérifier ; précision en rafale et
+# bruit : hypothèses, à régler en tests de jeu (D-06).
+[arme]
+munition = "7,62×51 mm OTAN"
+portee = 800.0
+portee_errants = 150.0
+cadence = 650.0
+rafale = [5, 10]
+pause = [0.6, 1.5]
+chargeur = 250
+rechargement = 8.0
+reaction = [0.5, 1.5]
+touche_pres = 0.35
+distance_touche = 150.0
+touche_plancher = 0.01
+facteur_mouvement = 0.4
+portee_bruit = 900.0

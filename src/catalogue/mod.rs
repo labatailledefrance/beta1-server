@@ -75,7 +75,7 @@ impl fmt::Display for Erreurs {
 impl std::error::Error for Erreurs {}
 
 pub use beta1_common::catalogue::{
-    AeronefInitial, ClasseItineraire, DepotInitial, GroupeInitial, IdAeronef, IdArme, IdBombe, IdCombustible,
+    AeronefInitial, ClasseItineraire, DepotInitial, Dotation, GroupeInitial, IdAeronef, IdArme, IdBombe, IdCombustible,
     IdItineraire, IdUnite, IdZombie, Motorisation, Scenario, Textes, TypeAeronef, TypeArme, TypeBombe, TypeCombustible,
     TypeUnite, TypeZombie, VoilureFixe, identifiant_valide,
 };
@@ -244,6 +244,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 touche_plancher: a.touche_plancher as f32,
                 facteur_mouvement: a.facteur_mouvement as f32,
                 portee_bruit: a.portee_bruit as f32,
+                rayon_effet: a.rayon_effet as f32,
+                tourelle: a.tourelle,
             }),
             Objet::Itineraire(i) => itineraires.push(compiler_itineraire(id, i)),
         }
@@ -288,24 +290,30 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     let mut unites = Vec::new();
     for ((_, id), lu) in &objets {
         if let Objet::Unite(u) = &lu.objet {
-            let arme = match &u.arme {
-                None => None,
-                Some(a) => match armes.binary_search_by(|x| x.id.as_str().cmp(a)) {
-                    Ok(i) => Some(IdArme(i as u16)),
-                    Err(_) => {
-                        erreurs.ajouter(&lu.chemin, format!("arme « {a} » : aucune arme de ce nom"));
-                        continue;
-                    }
-                },
-            };
+            let mut dotations = Vec::with_capacity(u.armes.len());
+            for a in &u.armes {
+                match armes.binary_search_by(|x| x.id.as_str().cmp(&a.arme)) {
+                    Ok(i) => dotations.push(Dotation { arme: IdArme(i as u16), coups: a.dotation }),
+                    Err(_) => erreurs.ajouter(&lu.chemin, format!("arme « {} » : aucune arme de ce nom", a.arme)),
+                }
+            }
+            if dotations.len() < u.armes.len() {
+                continue;
+            }
+            let tourelle = u.vehicule.as_ref().is_some_and(|v| v.vitesse_tourelle > 0.0);
+            if !tourelle && let Some(d) = dotations.iter().find(|d| armes[d.arme.0 as usize].tourelle) {
+                let nom = &armes[d.arme.0 as usize].id;
+                erreurs
+                    .ajouter(&lu.chemin, format!("arme « {nom} » en tourelle : il faut vehicule.vitesse_tourelle > 0"));
+                continue;
+            }
             match itineraires.binary_search_by(|c| c.id.as_str().cmp(&u.itineraire)) {
                 Ok(i) => unites.push(TypeUnite {
                     id: id.clone(),
                     itineraire: IdItineraire(i as u8),
                     vitesse_marche: u.vitesse_marche as f32,
                     vitesse_course: u.vitesse_course as f32,
-                    arme,
-                    dotation: u.dotation,
+                    armes: dotations,
                     vehicule: u.vehicule.as_ref().map(|v| Motorisation {
                         places: v.places,
                         carburant: v.carburant.clone(),
@@ -316,6 +324,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                         ecart: v.ecart as f32,
                         longueur: v.longueur as f32,
                         largeur: v.largeur as f32,
+                        vitesse_tourelle: v.vitesse_tourelle.to_radians() as f32,
                     }),
                 }),
                 Err(_) => {

@@ -2,13 +2,22 @@
 # VBCI (documentation/game-elements/units/vehicules-legers/vbci.md).
 # VBCI en version VCI : un groupe de combat débarqué à bord.
 # Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
-# à régler en tests de jeu (D-06). Armes de bord : à venir.
+# à régler en tests de jeu (D-06). Armes de bord : dotations à vérifier.
 [unite]
 itineraire = "blinde"
 # Hors route (40 km/h), puis sur la route au plus (100 km/h), bornée par la classe d'itinéraire.
 vitesse_marche = 11.1
 vitesse_course = 27.8
 modele = "vbci"
+
+# 150 prêts au tir, le reste en caisse.
+[[unite.armes]]
+arme = "canon-25"
+dotation = 400
+
+[[unite.armes]]
+arme = "mitrailleuse-7-62-coaxiale"
+dotation = 1400
 
 [unite.vehicule]
 places = 9
@@ -22,3 +31,5 @@ ecart = 12.0
 # Gabarit au sol (m), canon compris : à vérifier.
 longueur = 7.6
 largeur = 3.0
+# Rotation de la tourelle (°/s) : à vérifier.
+vitesse_tourelle = 40.0

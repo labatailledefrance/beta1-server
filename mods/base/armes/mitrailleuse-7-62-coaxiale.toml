@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+# Mitrailleuse coaxiale de 7,62 (VBCI) : dans l'axe du canon, la tourelle la pointe.
+# Valeurs publiques approchées, à vérifier ; précision et bruit : hypothèses (D-06).
+[arme]
+munition = "7,62×51 mm OTAN"
+portee = 800.0
+portee_errants = 150.0
+cadence = 650.0
+rafale = [5, 10]
+pause = [0.6, 1.5]
+chargeur = 250
+rechargement = 8.0
+reaction = [0.5, 1.2]
+touche_pres = 0.4
+distance_touche = 170.0
+touche_plancher = 0.01
+facteur_mouvement = 0.5
+portee_bruit = 900.0
+tourelle = true

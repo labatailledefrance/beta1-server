@@ -514,12 +514,9 @@ pub struct Unite {
     /// Vitesse de course, ou maximale (m/s).
     #[schemars(range(min = 0.1, max = 100.0))]
     pub vitesse_course: f64,
-    /// Arme principale (identifiant d'un objet `arme`).
+    /// Armes, la principale d'abord (4 au plus, chacune une fois) : `[[unite.armes]]`.
     #[serde(default)]
-    pub arme: Option<String>,
-    /// Coups portés au départ.
-    #[serde(default)]
-    pub dotation: u32,
+    pub armes: Vec<ArmeUnite>,
     /// Modèle 3D (nom dans `modeles/vehicules.p24v` de beta1-assets) : de l'affichage,
     /// hors du hash d'état.
     #[serde(default)]
@@ -530,8 +527,26 @@ pub struct Unite {
     pub vehicule: Option<Vehicule>,
 }
 
+/// Une arme d'une unité.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ArmeUnite {
+    /// Arme (identifiant d'un objet `arme`).
+    pub arme: String,
+    /// Coups portés au départ.
+    pub dotation: u32,
+}
+
 impl Unite {
     fn verifier(&self, erreurs: &mut Vec<String>) {
+        if self.armes.len() > beta1_common::catalogue::MAX_ARMES_UNITE {
+            erreurs.push(format!("{} armes : 4 au plus", self.armes.len()));
+        }
+        for (k, a) in self.armes.iter().enumerate() {
+            if self.armes[..k].iter().any(|b| b.arme == a.arme) {
+                erreurs.push(format!("arme « {} » deux fois", a.arme));
+            }
+        }
         borne("vitesse_marche", self.vitesse_marche, 0.1, 100.0, erreurs);
         borne("vitesse_course", self.vitesse_course, 0.1, 100.0, erreurs);
         if self.vitesse_course < self.vitesse_marche {
@@ -582,6 +597,10 @@ pub struct Vehicule {
     /// Gabarit au sol : largeur hors tout (m), au plus la longueur.
     #[schemars(range(min = 0.5, max = 10.0))]
     pub largeur: f64,
+    /// Vitesse de rotation de la tourelle (°/s) ; 0 (par défaut) : pas de tourelle.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 360.0))]
+    pub vitesse_tourelle: f64,
 }
 
 fn ecart_vehicules() -> f64 {
@@ -597,6 +616,7 @@ impl Vehicule {
         borne("vehicule.ecart", self.ecart, 2.0, 100.0, erreurs);
         borne("vehicule.longueur", self.longueur, 1.0, 40.0, erreurs);
         borne("vehicule.largeur", self.largeur, 0.5, 10.0, erreurs);
+        borne("vehicule.vitesse_tourelle", self.vitesse_tourelle, 0.0, 360.0, erreurs);
         if self.largeur > self.longueur {
             erreurs.push("vehicule.largeur plus grande que vehicule.longueur".to_owned());
         }
@@ -745,6 +765,15 @@ pub struct Arme {
     /// Portée du bruit d'un tir (m) : les zombies qui l'entendent y vont.
     #[schemars(range(min = 0.0, max = 20000.0))]
     pub portee_bruit: f64,
+    /// Rayon d'effet d'un projectile explosif (m) ; 0 (par défaut) : une balle, qui
+    /// n'atteint que le zombie visé.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 200.0))]
+    pub rayon_effet: f64,
+    /// Arme en tourelle (canon, coaxiale) : elle tire dans l'axe de la tourelle du
+    /// véhicule ; sinon (par défaut), tout autour.
+    #[serde(default)]
+    pub tourelle: bool,
 }
 
 impl Arme {
@@ -758,6 +787,7 @@ impl Arme {
         borne("touche_plancher", self.touche_plancher, 0.0, 1.0, erreurs);
         borne("facteur_mouvement", self.facteur_mouvement, 0.0, 1.0, erreurs);
         borne("portee_bruit", self.portee_bruit, 0.0, 20000.0, erreurs);
+        borne("rayon_effet", self.rayon_effet, 0.0, 200.0, erreurs);
         if self.munition.trim().is_empty() {
             erreurs.push("munition vide".to_owned());
         }

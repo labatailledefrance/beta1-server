@@ -344,7 +344,8 @@ fn unites_et_tirs_proches_de_la_vue() {
         drapeaux: 0,
         but: None,
         vehicule: None,
-        munitions: None,
+        munitions: [None; 4],
+        tourelle: None,
     };
     let m = |numero, d| beta1_common::protocol::MunitionVue {
         numero,
@@ -360,8 +361,8 @@ fn unites_et_tirs_proches_de_la_vue() {
         tick: 12,
         unites: vec![u(1, 10.0), u(2, 4900.0), u(3, 5100.0)],
         tirs: vec![
-            TirVue::new(CAMERA, CAMERA.offset([200.0, 0.0]), true).unwrap(),
-            TirVue::new(CAMERA.offset([3000.0, 0.0]), CAMERA.offset([3100.0, 0.0]), false).unwrap(),
+            TirVue::new(CAMERA, CAMERA.offset([200.0, 0.0]), true, 0).unwrap(),
+            TirVue::new(CAMERA.offset([3000.0, 0.0]), CAMERA.offset([3100.0, 0.0]), false, 0).unwrap(),
         ],
         munitions: vec![m(30, 100.0), m(31, 5200.0)],
         ..Default::default()

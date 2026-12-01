@@ -266,8 +266,8 @@ fn deployer(
             prochain.0 += 1;
             let mobile = Mobile { pos, cap: 0.0, vitesse: [0.0; 2] };
             let mut e = commands.spawn((unite, mobile, Ordre::Tenir, Intention::default(), Trajet::default()));
-            if let Some(t) = catalogue.unite(genre).filter(|t| t.arme.is_some()) {
-                e.insert(Feu::new(t.dotation));
+            if let Some(t) = catalogue.unite(genre).filter(|t| !t.armes.is_empty()) {
+                e.insert(Feu::new(t.armes.iter().map(|d| d.coups), mobile.cap));
             }
         }
         info!(

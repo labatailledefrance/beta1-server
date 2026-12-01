@@ -2,13 +2,21 @@
 # Jaguar (documentation/game-elements/units/vehicules-legers/jaguar.md).
 # EBRC Jaguar (reconnaissance et combat) : pas de passagers.
 # Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
-# à régler en tests de jeu (D-06). Armes de bord : à venir.
+# à régler en tests de jeu (D-06). Armes de bord : dotations à vérifier.
 [unite]
 itineraire = "blinde"
 # Hors route (40 km/h), puis sur la route au plus (90 km/h), bornée par la classe d'itinéraire.
 vitesse_marche = 11.1
 vitesse_course = 25.0
 modele = "ebrc-jaguar"
+
+[[unite.armes]]
+arme = "canon-40-cta"
+dotation = 140
+
+[[unite.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1000
 
 [unite.vehicule]
 places = 0
@@ -22,3 +30,5 @@ ecart = 12.0
 # Gabarit au sol (m), canon compris : à vérifier.
 longueur = 7.3
 largeur = 3.0
+# Rotation de la tourelle (°/s) : à vérifier.
+vitesse_tourelle = 40.0

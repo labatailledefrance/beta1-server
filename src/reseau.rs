@@ -51,10 +51,11 @@ use tungstenite::{Message, accept_with_config};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
-    AeronefVue, BUDGET_DENSITES, BUDGET_FEUX, CASE_DENSITE, CASES_DENSITE, ClientMessage, DensiteTile, Depart,
-    EtatVehicule, ExplosionVue, FeuTile, MAX_AERONEFS_VUS, MAX_CLIENT_MESSAGE, MAX_EXPLOSIONS_VUES, MAX_MUNITIONS_VUES,
-    MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue, PhaseVol, Plages, RAYON_FEUX, RAYON_TIRS,
-    RAYON_UNITES, ServerMessage, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet, handshake, niveau,
+    ARMES_VUES, AeronefVue, BUDGET_DENSITES, BUDGET_FEUX, CASE_DENSITE, CASES_DENSITE, ClientMessage, DensiteTile,
+    Depart, EtatVehicule, ExplosionVue, FeuTile, MAX_AERONEFS_VUS, MAX_CLIENT_MESSAGE, MAX_EXPLOSIONS_VUES,
+    MAX_MUNITIONS_VUES, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue, PhaseVol, Plages,
+    RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, ServerMessage, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet,
+    handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -616,7 +617,7 @@ fn broadcast_state(
 ) {
     shared.0.publish_tick(tick.0);
     // Tirs et explosions de chaque tick, gardés jusqu'à l'état suivant.
-    tirs.extend(tirs_lus.read().filter_map(|t| TirVue::new(t.de, t.vers, t.abat)));
+    tirs.extend(tirs_lus.read().filter_map(|t| TirVue::new(t.de, t.vers, t.abat, t.arme.0)));
     explosions.extend(explosions_lues.read().map(|x| {
         let b = catalogue.bombe(x.bombe);
         ExplosionVue {
@@ -639,7 +640,7 @@ fn broadcast_state(
             if i.vitesse != [0.0; 2] {
                 drapeaux |= U_EN_MARCHE;
             }
-            if feu.is_some_and(|f| f.dernier + 2 > tick.0 && f.total > 0) {
+            if feu.is_some_and(|f| f.armes.iter().any(|a| a.dernier + 2 > tick.0 && a.total > 0)) {
                 drapeaux |= U_TIRE;
             }
             let but = o.but();
@@ -650,11 +651,18 @@ fn broadcast_state(
                     passagers: p.liste.len().min(255) as u8,
                 }
             });
-            // Munitions : en 1/255 de la dotation du type.
-            let munitions = feu.and_then(|f| {
-                let dotation = catalogue.unite(u.genre).map_or(0, |t| t.dotation);
-                (dotation > 0).then(|| (f.munitions as f32 / dotation as f32 * 255.0).round().clamp(0.0, 255.0) as u8)
-            });
+            // Munitions de chaque arme : en 1/255 de sa dotation ; tourelle, s'il en a une.
+            let ty = catalogue.unite(u.genre);
+            let mut munitions = [None; ARMES_VUES];
+            if let (Some(f), Some(ty)) = (feu, ty) {
+                for ((m, d), a) in munitions.iter_mut().zip(&ty.armes).zip(&f.armes) {
+                    let part = if d.coups > 0 { a.munitions as f32 / d.coups as f32 } else { 0.0 };
+                    *m = Some((part * 255.0).round().clamp(0.0, 255.0) as u8);
+                }
+            }
+            let tourelle = feu
+                .filter(|_| ty.and_then(|t| t.vehicule.as_ref()).is_some_and(|v| v.vitesse_tourelle > 0.0))
+                .map(|f| cap_octet(f.tourelle));
             UniteVue {
                 numero: u.numero,
                 genre: u.genre.0,
@@ -664,6 +672,7 @@ fn broadcast_state(
                 but,
                 vehicule,
                 munitions,
+                tourelle,
             }
         })
         .collect();
