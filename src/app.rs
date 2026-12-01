@@ -10,7 +10,7 @@
 //! ```text
 //! FixedFirst   le tick avance
 //! FixedUpdate  Entrees (ordres, météo) → Tiles → Perception → Decision → Mouvement → Combat
-//!              → Logistique → Nettoyage → Sortie
+//!              → Logistique (embarquement, plein) → Nettoyage → Sortie
 //! ```
 
 use std::sync::Arc;
@@ -23,8 +23,10 @@ use bevy::prelude::*;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Depart, TICKS_PER_SECOND};
 
+use crate::aeronefs::{AeronefsPlugin, tiles_des_aeronefs};
 use crate::catalogue::{Catalogue, CataloguePlugin, Scenario};
 use crate::determinisme::DeterminismePlugin;
+use crate::logistique::LogistiquePlugin;
 use crate::meteo::MeteoPlugin;
 use crate::routes::RoutesPlugin;
 use crate::tiles::{Publication, TilesPlugin};
@@ -158,11 +160,18 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         (Entrees, Tiles, Perception, Decision, Mouvement, Combat, Logistique, Nettoyage, Sortie).chain(),
     );
     app.init_resource::<Tick>().add_systems(FixedFirst, avancer);
-    // Tiles du scénario, et celles où il place des groupes.
+    // Tiles du scénario, et celles où il place des groupes et des aéronefs.
     let mut tiles_initiales: Vec<TileId> = monde
         .scenario
         .as_ref()
-        .map(|s| s.tiles_actives.iter().copied().chain(tiles_des_groupes(&s.groupes)).collect())
+        .map(|s| {
+            s.tiles_actives
+                .iter()
+                .copied()
+                .chain(tiles_des_groupes(&s.groupes))
+                .chain(tiles_des_aeronefs(&s.aeronefs))
+                .collect()
+        })
         .unwrap_or_default();
     tiles_initiales.sort_unstable();
     tiles_initiales.dedup();
@@ -175,6 +184,8 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         RoutesPlugin { graphe },
         ZombiesPlugin,
         UnitesPlugin,
+        AeronefsPlugin,
+        LogistiquePlugin,
         DeterminismePlugin,
         MeteoPlugin,
     ));

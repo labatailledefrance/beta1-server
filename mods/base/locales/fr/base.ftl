@@ -15,3 +15,5 @@ unite-mitrailleur = Mitrailleur
 
 arme-hk416f = HK416F
 arme-minimi = Minimi
+
+aeronef-nh90-caiman-tth = NH90 Caïman

@@ -1,0 +1,587 @@
+//! Aéronefs (UNITS.md, aérien ; SYSTEMES, véhicules) : vol, poser, carburant, transport.
+//!
+//! Le joueur ne pilote pas : il donne un ordre, l'aéronef le poursuit (D-02),
+//! comme une unité. `Rejoindre` : il monte à sa hauteur de croisière, vole en
+//! ligne droite jusqu'au-dessus du point, y cherche une case où se poser (ni
+//! eau ni bâti, assez large pour le rotor, loin des autres aéronefs) et
+//! descend s'y poser ; l'ordre est alors rempli : il tient. `Tenir` en vol :
+//! vol stationnaire. `Debarquer`, posé : ses passagers descendent à côté de lui.
+//!
+//! Un aéronef est un **contenant** (SYSTEMES, véhicules) : une unité qui monte
+//! à bord quitte le sol (le plugin des unités lui retire sa position), et
+//! l'aéronef la compte dans sa [`Soute`] ; au débarquement, elle redescend sur
+//! une case praticable à côté de lui. Les deux plugins s'échangent des
+//! messages ([`DemandeEmbarquement`], [`Embarque`], [`Debarque`], [`Perdue`]),
+//! chacun n'écrit que ses composants. La suite des numéros est commune aux
+//! unités et aux aéronefs : un ordre les désigne de la même façon.
+//!
+//! **Carburant** : consommé en vol ; posé à portée d'un dépôt qui en a, il fait
+//! le plein ([`crate::logistique`]). Réservoir vide en vol : **panne sèche**,
+//! il descend se poser où il est (autorotation) et reste au sol, vide ; en
+//! mer, il est perdu avec ses passagers.
+//!
+//! Il n'active une tile qu'à son point de poser (SYSTEMES, simulation par
+//! tiles) : les tiles autour du point sont demandées dès qu'il y va. En vol,
+//! le rotor s'entend : les zombies vont vers le bruit (ZOMBIES.md).
+
+use std::collections::BTreeMap;
+
+use bevy::prelude::*;
+
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::{Consigne, PhaseVol};
+use beta1_common::tile::sections::GRID;
+
+use crate::app::{Phase, ScenarioEnCours, Tick};
+use crate::catalogue::{AeronefInitial, Catalogue, IdAeronef};
+use crate::logistique::{Demande, Livraison, Service};
+use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case};
+use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives};
+use crate::unites::{Deploiement, OrdreJoueur, ProchaineUnite, ReceptionOrdres, anneau, places_a_pied};
+use crate::zombies::DT;
+
+/// Rayon de recherche d'une case où se poser autour du point (cases de 2 m) : 100 m.
+const RAYON_POSER: i32 = 50;
+/// Demi-côté, en cases, du carré libre exigé autour du point de poser : 18 m de côté.
+const DEGAGEMENT: i32 = 4;
+/// Écart minimal entre deux aéronefs posés, ou entre un posé et un qui descend (m).
+const ECART_POSER: f32 = 25.0;
+/// Posé à moins de cela du point demandé, il ne redécolle pas (m).
+const DEJA_LA: f32 = 30.0;
+/// Distance horizontale sous laquelle le point est atteint (m).
+const ARRIVEE: f32 = 0.5;
+/// Au-delà de cette distance de l'aéronef, une unité ne peut pas monter à bord (m).
+pub const PORTEE_EMBARQUEMENT: f32 = 15.0;
+/// Écart des places de débarquement au centre de l'aéronef, sur son flanc gauche (m).
+const FLANC: f32 = 14.0;
+/// Période du bruit du rotor et des demandes de plein (ticks) : 1 s.
+const PERIODE: u64 = 20;
+/// Vitesse de descente en panne sèche, en multiple de la vitesse verticale (autorotation).
+const AUTOROTATION: f32 = 1.5;
+
+/// Identité d'un aéronef ; changements rares.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Aeronef {
+    /// Numéro, dans la même suite que les unités.
+    pub numero: u32,
+    /// Type (catalogue).
+    pub genre: IdAeronef,
+}
+
+/// Vol : position, hauteur, mouvement et phase, mis à jour ensemble.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Vol {
+    /// Position au sol, sous l'aéronef.
+    pub pos: Pos,
+    /// Hauteur au-dessus du sol (m).
+    pub hauteur: f32,
+    /// Cap (radians, 0 vers l'est).
+    pub cap: f32,
+    /// Vitesse horizontale voulue à ce tick (m/s).
+    pub vitesse: [f32; 2],
+    /// Vitesse verticale voulue à ce tick (m/s).
+    pub vz: f32,
+    /// Phase.
+    pub phase: PhaseVol,
+    /// Case où se poser, une fois choisie, et le point demandé pour lequel elle l'a été.
+    pub poser: Option<(Pos, Pos)>,
+}
+
+/// Carburant à bord (L).
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Reservoir(pub f32);
+
+/// Passagers à bord, dans l'ordre d'embarquement.
+#[derive(Component, Debug, Clone, PartialEq, Default)]
+pub struct Soute(pub Vec<u32>);
+
+/// État désiré de l'aéronef (D-02).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
+pub enum OrdreVol {
+    /// Rester posé, ou en vol stationnaire.
+    #[default]
+    Tenir,
+    /// Aller se poser au plus près de ce point.
+    Poser {
+        /// Point demandé.
+        but: Pos,
+    },
+    /// Posé : faire descendre les passagers.
+    Debarquer,
+}
+
+/// Une unité au sol, arrivée près d'un aéronef, demande à monter à bord (phase Decision).
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct DemandeEmbarquement {
+    /// Numéro de l'unité.
+    pub unite: u32,
+    /// Numéro de l'aéronef.
+    pub vehicule: u32,
+    /// Position de l'unité.
+    pub pos: Pos,
+}
+
+/// Une unité est montée à bord (phase Logistique) : elle quitte le sol.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Embarque {
+    /// Numéro de l'unité.
+    pub unite: u32,
+    /// Numéro de l'aéronef.
+    pub vehicule: u32,
+}
+
+/// Une unité descend d'un aéronef, à cette place (phase Logistique).
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Debarque {
+    /// Numéro de l'unité.
+    pub unite: u32,
+    /// Sa place au sol.
+    pub pos: Pos,
+}
+
+/// Une unité est perdue avec son aéronef (phase Mouvement).
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Perdue {
+    /// Numéro de l'unité.
+    pub unite: u32,
+}
+
+/// Bruit du rotor d'un aéronef en vol, une fois par seconde (phase Mouvement).
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct BruitRotor {
+    /// Où, au sol.
+    pub de: Pos,
+    /// Portée (m).
+    pub portee: f32,
+}
+
+/// Décisions de vol (phase Decision).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Pilotage;
+
+/// Aéronefs du scénario pas encore posés : (aéronef).
+#[derive(Resource, Debug, Clone, Default)]
+struct AeronefsEnAttente(Vec<AeronefInitial>);
+
+/// Plugin des aéronefs.
+pub struct AeronefsPlugin;
+
+impl Plugin for AeronefsPlugin {
+    fn build(&self, app: &mut App) {
+        let attente =
+            app.world().resource::<ScenarioEnCours>().0.as_ref().map(|s| s.aeronefs.clone()).unwrap_or_default();
+        app.insert_resource(AeronefsEnAttente(attente))
+            .add_message::<DemandeEmbarquement>()
+            .add_message::<Embarque>()
+            .add_message::<Debarque>()
+            .add_message::<Perdue>()
+            .add_message::<BruitRotor>()
+            .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
+            .add_systems(FixedUpdate, deployer.in_set(Phase::Tiles).after(MiseEnService).after(Deploiement))
+            .add_systems(FixedUpdate, decider.in_set(Phase::Decision).in_set(Pilotage))
+            .add_systems(FixedUpdate, voler.in_set(Phase::Mouvement))
+            .add_systems(
+                FixedUpdate,
+                (embarquer, debarquer, demander_plein.before(Service), recevoir_plein.after(Service))
+                    .chain()
+                    .in_set(Phase::Logistique),
+            );
+    }
+}
+
+/// Tiles où le scénario pose des aéronefs : à activer dès le départ.
+pub fn tiles_des_aeronefs(aeronefs: &[AeronefInitial]) -> Vec<TileId> {
+    aeronefs.iter().map(|a| a.position.tile).collect()
+}
+
+/// Les 9 tiles autour de `t`, elle comprise.
+fn autour(t: TileId) -> impl Iterator<Item = TileId> {
+    (-1..=1).flat_map(move |dy| (-1..=1).map(move |dx| TileId { ix: t.ix + dx, iy: t.iy + dy }))
+}
+
+/// Case où se poser la plus proche de `centre` (spirale carrée, ordre fixe) : un
+/// carré de 18 m praticable à pied, sans eau ni bâti, dans la tile, à
+/// [`ECART_POSER`] au moins des places `prises`.
+pub fn case_libre(terrain: &Terrain, centre: Pos, prises: &[Pos]) -> Option<Pos> {
+    let k = case(centre.local)?;
+    let (i0, j0) = ((k % GRID) as i32, (k / GRID) as i32);
+    let g = GRID as i32;
+    let libre = |i: i32, j: i32| {
+        if i < DEGAGEMENT || j < DEGAGEMENT || i + DEGAGEMENT >= g || j + DEGAGEMENT >= g {
+            return false;
+        }
+        (-DEGAGEMENT..=DEGAGEMENT).all(|dj| {
+            (-DEGAGEMENT..=DEGAGEMENT).all(|di| {
+                let p = terrain.passage((i + di) as usize, (j + dj) as usize);
+                p & P_PIETON != 0 && p & (P_EAU | P_BATI) == 0
+            })
+        })
+    };
+    for r in 0..=RAYON_POSER {
+        for (di, dj) in anneau(r) {
+            let (i, j) = (i0 + di, j0 + dj);
+            if !libre(i, j) {
+                continue;
+            }
+            let local = [(i as f32 + 0.5) * CASE - 500.0, (j as f32 + 0.5) * CASE - 500.0];
+            let p = Pos { tile: centre.tile, local };
+            if prises.iter().all(|q| q.distance(p) >= ECART_POSER) {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+/// Pose les aéronefs du scénario dont la tile vient d'entrer en service, dans l'ordre du scénario.
+fn deployer(
+    actives: Res<TilesActives>,
+    tiles: Query<&TileActive>,
+    catalogue: Res<Catalogue>,
+    deja: Query<&Vol>,
+    mut attente: ResMut<AeronefsEnAttente>,
+    mut prochain: ResMut<ProchaineUnite>,
+    mut commands: Commands,
+) {
+    if attente.0.is_empty() {
+        return;
+    }
+    let mut prises: Vec<Pos> = deja.iter().map(|v| v.pos).collect();
+    let mut restants = Vec::new();
+    for a in std::mem::take(&mut attente.0) {
+        let Some(tile) = actives.0.get(&a.position.tile).and_then(|&e| tiles.get(e).ok()) else {
+            restants.push(a);
+            continue;
+        };
+        let Some(t) = catalogue.aeronef(a.genre) else { continue };
+        let pos = case_libre(&tile.terrain, a.position, &prises).unwrap_or(a.position);
+        prises.push(pos);
+        let numero = prochain.0;
+        prochain.0 += 1;
+        let vol = Vol { pos, hauteur: 0.0, cap: 0.0, vitesse: [0.0; 2], vz: 0.0, phase: PhaseVol::Pose, poser: None };
+        commands.spawn((
+            Aeronef { numero, genre: a.genre },
+            vol,
+            Reservoir(t.reservoir * a.carburant),
+            Soute::default(),
+            OrdreVol::Tenir,
+        ));
+        info!("aéronef {numero} ({}) posé en ({}, {})", t.id, pos.tile.ix, pos.tile.iy);
+    }
+    attente.0 = restants;
+}
+
+/// Applique les ordres reçus aux aéronefs, dans l'ordre de réception ; le reste est aux unités.
+fn appliquer_ordres(mut lus: MessageReader<OrdreJoueur>, mut aeronefs: Query<(&Aeronef, &Vol, &mut OrdreVol)>) {
+    let ordres: Vec<&OrdreJoueur> = lus.read().collect();
+    if ordres.is_empty() {
+        return;
+    }
+    let mut liste: Vec<_> = aeronefs.iter_mut().collect();
+    let index: BTreeMap<u32, usize> = liste.iter().enumerate().map(|(k, (a, ..))| (a.numero, k)).collect();
+    for o in ordres {
+        for n in &o.unites {
+            let Some(&k) = index.get(n) else { continue };
+            let (_, vol, ordre) = &mut liste[k];
+            let nouveau = match o.consigne {
+                Consigne::Tenir => OrdreVol::Tenir,
+                Consigne::Rejoindre { but } => OrdreVol::Poser { but },
+                Consigne::Debarquer if vol.phase == PhaseVol::Pose => OrdreVol::Debarquer,
+                Consigne::Debarquer | Consigne::Embarquer { .. } => continue,
+            };
+            if **ordre != nouveau {
+                **ordre = nouveau;
+            }
+        }
+    }
+}
+
+/// Vitesse horizontale pour aller de `de` à `a`, sans le dépasser en un tick.
+fn vers(de: Pos, a: Pos, vitesse: f32) -> [f32; 2] {
+    let v = de.vector_to(a);
+    let d = (v[0] * v[0] + v[1] * v[1]).sqrt();
+    if d < 1e-3 {
+        return [0.0; 2];
+    }
+    let s = vitesse.min(d / DT) / d;
+    [v[0] * s, v[1] * s]
+}
+
+/// Boucle de réconciliation du vol : de l'ordre et de la phase à la vitesse voulue.
+fn decider(
+    catalogue: Res<Catalogue>,
+    actives: Res<TilesActives>,
+    tiles: Query<&TileActive>,
+    mut aeronefs: Query<(&Aeronef, &mut Vol, &Reservoir, &mut OrdreVol)>,
+    mut activer: MessageWriter<ActiverTile>,
+) {
+    let mut liste: Vec<_> = aeronefs.iter_mut().collect();
+    liste.sort_unstable_by_key(|(a, ..)| a.numero);
+    // Places prises : les posés, et les cases où d'autres descendent.
+    let mut prises: Vec<Pos> = liste
+        .iter()
+        .filter_map(|(_, v, ..)| if v.phase == PhaseVol::Pose { Some(v.pos) } else { v.poser.map(|(c, _)| c) })
+        .collect();
+    let terrain = |t: TileId| actives.0.get(&t).and_then(|&e| tiles.get(e).ok()).map(|x| x.terrain.clone());
+    for (a, vol, reservoir, ordre) in &mut liste {
+        let Some(t) = catalogue.aeronef(a.genre) else { continue };
+        let (mut v, mut o) = (**vol, **ordre);
+        v.vitesse = [0.0; 2];
+        v.vz = 0.0;
+        if reservoir.0 <= 0.0 && matches!(v.phase, PhaseVol::Montee | PhaseVol::Croisiere | PhaseVol::Descente) {
+            info!("aéronef {} : panne sèche", a.numero);
+            v.phase = PhaseVol::Panne;
+            v.poser = None;
+            activer.write_batch(autour(v.pos.tile).map(ActiverTile));
+        }
+        // Le point demandé : ses tiles, dès qu'il y va.
+        if let OrdreVol::Poser { but } = o
+            && !actives.0.contains_key(&but.tile)
+        {
+            activer.write_batch(autour(but.tile).map(ActiverTile));
+        }
+        match v.phase {
+            PhaseVol::Pose => {
+                if let OrdreVol::Poser { but } = o {
+                    if v.pos.distance(but) > DEJA_LA && reservoir.0 > 0.0 {
+                        v.phase = PhaseVol::Montee;
+                        v.poser = None;
+                    } else {
+                        // Déjà là, ou à sec : l'ordre est sans objet.
+                        o = OrdreVol::Tenir;
+                    }
+                }
+            }
+            PhaseVol::Montee => v.vz = t.vitesse_verticale,
+            PhaseVol::Croisiere => {
+                if let OrdreVol::Poser { but } = o {
+                    if v.hauteur < t.hauteur_croisiere {
+                        v.phase = PhaseVol::Montee;
+                        v.vz = t.vitesse_verticale;
+                    } else {
+                        // Case déjà choisie pour ce point, sinon le point lui-même.
+                        let cible = match v.poser {
+                            Some((c, b)) if b == but => Some(c),
+                            _ => {
+                                v.poser = None;
+                                None
+                            }
+                        };
+                        match cible {
+                            Some(c) if v.pos.distance(c) > ARRIVEE => v.vitesse = vers(v.pos, c, t.vitesse),
+                            Some(_) => {
+                                v.phase = PhaseVol::Descente;
+                                v.vz = -t.vitesse_verticale;
+                            }
+                            None if v.pos.distance(but) > ARRIVEE => v.vitesse = vers(v.pos, but, t.vitesse),
+                            // Au-dessus du point : choisir la case (vol stationnaire en attendant la tile).
+                            None => match terrain(but.tile) {
+                                None => {}
+                                Some(terr) => match case_libre(&terr, but, &prises) {
+                                    Some(c) => {
+                                        v.poser = Some((c, but));
+                                        prises.push(c);
+                                        v.vitesse = vers(v.pos, c, t.vitesse);
+                                    }
+                                    None => {
+                                        info!("aéronef {} : aucune case où se poser, vol stationnaire", a.numero);
+                                        o = OrdreVol::Tenir;
+                                    }
+                                },
+                            },
+                        }
+                    }
+                }
+            }
+            PhaseVol::Descente => match o {
+                OrdreVol::Poser { but } if v.poser.is_some_and(|(_, b)| b == but) => v.vz = -t.vitesse_verticale,
+                // Nouveau point : il remonte.
+                OrdreVol::Poser { .. } => {
+                    v.phase = PhaseVol::Montee;
+                    v.poser = None;
+                    v.vz = t.vitesse_verticale;
+                }
+                // Tenir : vol stationnaire, là où il est.
+                OrdreVol::Tenir | OrdreVol::Debarquer => {
+                    v.phase = PhaseVol::Croisiere;
+                    v.poser = None;
+                }
+            },
+            PhaseVol::Panne => v.vz = -t.vitesse_verticale * AUTOROTATION,
+        }
+        if **vol != v {
+            **vol = v;
+        }
+        if **ordre != o {
+            **ordre = o;
+        }
+    }
+}
+
+/// Le vol appliqué pendant un tick : déplacement, carburant, bruit, fin de montée et poser.
+#[allow(clippy::too_many_arguments)]
+fn voler(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    actives: Res<TilesActives>,
+    tiles: Query<&TileActive>,
+    mut aeronefs: Query<(Entity, &Aeronef, &mut Vol, &mut Reservoir, &mut OrdreVol, &Soute)>,
+    mut bruits: MessageWriter<BruitRotor>,
+    mut perdues: MessageWriter<Perdue>,
+    mut commands: Commands,
+) {
+    let mut liste: Vec<_> = aeronefs.iter_mut().collect();
+    liste.sort_unstable_by_key(|(_, a, ..)| a.numero);
+    for (e, a, vol, reservoir, ordre, soute) in &mut liste {
+        if vol.phase == PhaseVol::Pose {
+            continue;
+        }
+        let Some(t) = catalogue.aeronef(a.genre) else { continue };
+        let v: &mut Vol = vol;
+        if v.vitesse != [0.0; 2] {
+            v.pos = v.pos.offset([v.vitesse[0] * DT, v.vitesse[1] * DT]);
+            v.cap = v.vitesse[1].atan2(v.vitesse[0]);
+        }
+        v.hauteur = (v.hauteur + v.vz * DT).clamp(0.0, t.hauteur_croisiere);
+        if v.phase != PhaseVol::Panne {
+            reservoir.0 = (reservoir.0 - t.consommation * DT).max(0.0);
+        }
+        if tick.0.is_multiple_of(PERIODE) && t.portee_bruit > 0.0 {
+            bruits.write(BruitRotor { de: v.pos, portee: t.portee_bruit });
+        }
+        match v.phase {
+            PhaseVol::Montee if v.hauteur >= t.hauteur_croisiere => v.phase = PhaseVol::Croisiere,
+            PhaseVol::Descente if v.hauteur <= 0.0 => {
+                if let Some((c, _)) = v.poser {
+                    v.pos = c;
+                }
+                v.phase = PhaseVol::Pose;
+                v.poser = None;
+                **ordre = OrdreVol::Tenir;
+                info!("aéronef {} posé en ({}, {}) au tick {}", a.numero, v.pos.tile.ix, v.pos.tile.iy, tick.0);
+            }
+            PhaseVol::Panne if v.hauteur <= 0.0 => {
+                let terrain = actives.0.get(&v.pos.tile).and_then(|&x| tiles.get(x).ok()).map(|x| x.terrain.clone());
+                let dans_l_eau = match (terrain, case(v.pos.local)) {
+                    (Some(terr), Some(k)) => terr.passage[k] & P_EAU != 0,
+                    // Tile pas encore lue : il touche le sol quand elle l'est.
+                    (None, _) => {
+                        v.hauteur = 0.0;
+                        continue;
+                    }
+                    (Some(_), None) => true,
+                };
+                if dans_l_eau {
+                    info!("aéronef {} perdu en mer avec {} passagers", a.numero, soute.0.len());
+                    perdues.write_batch(soute.0.iter().map(|&u| Perdue { unite: u }));
+                    commands.entity(*e).despawn();
+                } else {
+                    info!("aéronef {} posé en panne sèche", a.numero);
+                    v.phase = PhaseVol::Pose;
+                    **ordre = OrdreVol::Tenir;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Fait monter à bord les unités qui le demandent, par aéronef puis par unité croissants.
+fn embarquer(
+    catalogue: Res<Catalogue>,
+    mut lues: MessageReader<DemandeEmbarquement>,
+    mut aeronefs: Query<(&Aeronef, &Vol, &mut Soute)>,
+    mut embarques: MessageWriter<Embarque>,
+) {
+    let mut demandes: Vec<DemandeEmbarquement> = lues.read().copied().collect();
+    if demandes.is_empty() {
+        return;
+    }
+    demandes.sort_unstable_by_key(|d| (d.vehicule, d.unite));
+    demandes.dedup_by_key(|d| (d.vehicule, d.unite));
+    let mut liste: Vec<_> = aeronefs.iter_mut().collect();
+    let index: BTreeMap<u32, usize> = liste.iter().enumerate().map(|(k, (a, ..))| (a.numero, k)).collect();
+    for d in demandes {
+        let Some(&k) = index.get(&d.vehicule) else { continue };
+        let (a, vol, soute) = &mut liste[k];
+        let places = catalogue.aeronef(a.genre).map_or(0, |t| usize::from(t.places));
+        if vol.phase != PhaseVol::Pose
+            || soute.0.len() >= places
+            || vol.pos.distance(d.pos) > PORTEE_EMBARQUEMENT
+            || soute.0.contains(&d.unite)
+        {
+            continue;
+        }
+        soute.0.push(d.unite);
+        embarques.write(Embarque { unite: d.unite, vehicule: d.vehicule });
+    }
+}
+
+/// Fait descendre les passagers des aéronefs posés à qui on l'a ordonné, sur leur flanc gauche.
+fn debarquer(
+    actives: Res<TilesActives>,
+    tiles: Query<&TileActive>,
+    mut aeronefs: Query<(&Aeronef, &Vol, &mut Soute, &mut OrdreVol)>,
+    mut debarques: MessageWriter<Debarque>,
+) {
+    let mut liste: Vec<_> =
+        aeronefs.iter_mut().filter(|(_, v, _, o)| **o == OrdreVol::Debarquer && v.phase == PhaseVol::Pose).collect();
+    liste.sort_unstable_by_key(|(a, ..)| a.numero);
+    for (a, vol, soute, ordre) in &mut liste {
+        if !soute.0.is_empty() {
+            let flanc = vol.pos.offset([-vol.cap.sin() * FLANC, vol.cap.cos() * FLANC]);
+            let Some(terrain) = actives.0.get(&flanc.tile).and_then(|&e| tiles.get(e).ok()) else { continue };
+            let places = places_a_pied(&terrain.terrain, flanc, soute.0.len());
+            debarques.write_batch(soute.0.iter().zip(places).map(|(&unite, pos)| Debarque { unite, pos }));
+            info!("aéronef {} : {} passagers débarqués", a.numero, soute.0.len());
+            soute.0.clear();
+        }
+        **ordre = OrdreVol::Tenir;
+    }
+}
+
+/// Une fois par seconde, les aéronefs posés pas pleins demandent leur carburant aux dépôts.
+fn demander_plein(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    aeronefs: Query<(&Aeronef, &Vol, &Reservoir)>,
+    mut demandes: MessageWriter<Demande>,
+) {
+    if !tick.0.is_multiple_of(PERIODE) {
+        return;
+    }
+    let mut liste: Vec<_> = aeronefs.iter().filter(|(_, v, _)| v.phase == PhaseVol::Pose).collect();
+    liste.sort_unstable_by_key(|(a, ..)| a.numero);
+    for (a, v, r) in liste {
+        let Some(t) = catalogue.aeronef(a.genre) else { continue };
+        let manque = (t.reservoir - r.0).min(t.debit_plein * PERIODE as f32 * DT);
+        if manque > 0.0 {
+            demandes.write(Demande {
+                demandeur: a.numero,
+                pos: v.pos,
+                ressource: t.carburant.clone(),
+                quantite: manque,
+            });
+        }
+    }
+}
+
+/// Verse au réservoir ce que les dépôts ont livré.
+fn recevoir_plein(
+    catalogue: Res<Catalogue>,
+    mut livraisons: MessageReader<Livraison>,
+    mut aeronefs: Query<(&Aeronef, &mut Reservoir)>,
+) {
+    let recues: BTreeMap<u32, f32> = livraisons.read().fold(BTreeMap::new(), |mut m, l| {
+        *m.entry(l.demandeur).or_insert(0.0) += l.quantite;
+        m
+    });
+    if recues.is_empty() {
+        return;
+    }
+    for (a, mut r) in &mut aeronefs {
+        if let (Some(q), Some(t)) = (recues.get(&a.numero), catalogue.aeronef(a.genre)) {
+            r.0 = (r.0 + q).min(t.reservoir);
+        }
+    }
+}

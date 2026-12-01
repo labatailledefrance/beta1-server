@@ -22,3 +22,23 @@ zone = "LAMB93"
 x = 102450.0
 y = 6848000.0
 membres = ["chef-de-groupe", "fusilier", "fusilier", "mitrailleur", "fusilier", "fusilier", "fusilier", "mitrailleur"]
+
+# Hélicoptères de la FOB (G-06) : un NH90 Caïman sur l'aérodrome d'Ouessant
+# (BD TOPO), posé sur la place libre la plus proche, réservoir plein. Les
+# autres viendront avec le reste de la division de débarquement.
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 104850.0
+y = 6848500.0
+type = "nh90-caiman-tth"
+
+# Dépôt de carburant de l'aérodrome (FOB Ouessant) : les aéronefs posés à
+# moins de 600 m y font le plein. Quantité : hypothèse, niveau « moyen » de la
+# fiche (D-06).
+[[scenario.depots]]
+zone = "LAMB93"
+x = 104850.0
+y = 6848500.0
+rayon = 600.0
+stocks = { "F-34" = 30000.0 }
+

@@ -27,6 +27,8 @@ src/
   tiles/           publication, terrain, activation à tick fixé
   zombies/         compteurs des tiles inertes, peuplement des tiles actives, errance, passages de tile
   unites/          unités amies : déploiement, ordres (états désirés), boucle de réconciliation
+  aeronefs.rs      aéronefs : vol, poser, carburant, embarquement et débarquement
+  logistique.rs    dépôts du scénario, demandes et livraisons de ressources
   determinisme.rs  hash d'état
   meteo.rs         horloge (heure UTC des ticks) et météo réelle (A-11)
   reseau.rs        WebSocket, handshake, send queue
@@ -102,7 +104,19 @@ Genres d'objets : `style` (style régional des bâtiments, B-02 : départements 
 - **Tir** (`unites/combat.rs`, de P-26) : genre `arme` (munition de RESOURCES.md, portée, portée sur les errants, cadence, rafales, pauses, chargeur, rechargement, réaction, probabilité d'abattre `touche_pres · e^(−d / distance_touche) + touche_plancher`, facteur en mouvement) ; `arme` et `dotation` dans le genre `unite`. Le mod `base` a le HK416F (fusilier, chef de groupe, 300 coups) et la Minimi (mitrailleur, 600 coups) : valeurs publiques à vérifier, précision à régler en tests de jeu (D-06).
 - L'unité choisit seule sa cible (D-02) : parmi les six zombies les plus proches à portée (un zombie qui erre à moins de 80 m seulement, pour ne pas réveiller la horde), le premier visible. Rafales, pauses, rechargement ; temps de réaction au premier contact après 4 s de silence ; jusqu'à 4 coups par tick. Le hasard est un hachage (graine, unité, tick, coup). Un coup qui abat écrit `Abattu` ; le plugin des zombies le retire (phase Combat : tirs, abattus, contacts, morsures).
 - Brest, un zombie par habitant, groupe armé : sans bruit, 8 sur 8 après 300 s, 57 zombies abattus en 301 coups, 3,5 ms par tick ; avec le bruit des tirs, la ville converge : groupe submergé en 110 s après 220 zombies abattus, 5,2 ms par tick ; avec les champs de distance, les zombies contournent le bâti : submergé en 53 s après 136 abattus, 8,1 ms par tick, 5,2 ms une fois la ligne de vue et la pente sans relecture de table à chaque pas (perception 3,9 → 1,4 ms, mouvement 4,0 → 3,0 ms ; le combat ne pèse que 0,15 ms) (2,6 sans armes ; la recherche de cible lit les zombies des seules cases de 50 m à portée). Portées du bruit à régler en tests de jeu.
+- **Embarquer** (`Ordre::Embarquer`, consigne `Embarquer` d'un joueur) : chaque unité va à sa place sur un cercle de 8 m autour d'un aéronef **posé**, puis demande à monter. À bord, elle perd son `Mobile` et porte `ABord` : ni vue, ni tir, ni ordre (non commandable), les zombies ne la voient pas ; une unité mordue ne se change en zombie qu'une fois redescendue. Au débarquement, elle retrouve le sol et tient.
+- **Activation des tiles** (A-13, premier temps) : une fois par seconde, la tile de chaque unité au sol et ses 8 voisines sont demandées ; pas encore de désactivation.
 - À venir : décomposition d'un ordre de groupe par le chef (D-01), accusés d'ordres (D-04), réflexes (scores d'utilité), corps, munitions basses.
+
+### Aéronefs
+
+- Genre `aeronef` (vitesse de croisière en km/h, vitesse verticale, hauteur de croisière, places, carburant de RESOURCES.md, réservoir, consommation en L/h, débit du plein en L/min, portée du bruit du rotor) ; le mod `base` a le **NH90 Caïman TTH** (valeurs à vérifier). Le scénario pose des aéronefs (`[[scenario.aeronefs]]`, sur la case libre la plus proche) et des dépôts (`[[scenario.depots]]`, stocks par ressource, rayon) ; officiel : un NH90 et un dépôt de F-34 sur l'aérodrome d'Ouessant (BD TOPO).
+- Une entité par aéronef : `Aeronef` (numéro dans la même suite que les unités, type), `Vol` (position au sol, hauteur, cap, vitesses voulues, phase, case de poser), `Reservoir`, `Soute` (passagers), `OrdreVol`.
+- **Ordres** : `Rejoindre` → monter à la hauteur de croisière, voler en ligne droite au-dessus du point, y choisir une **case libre** (carré de 18 m praticable, sans eau ni bâti, à 25 m d'un autre aéronef, à 100 m au plus) puis descendre s'y poser ; l'ordre rempli, il tient. Sans case libre : vol stationnaire. `Tenir` en vol : vol stationnaire. `Debarquer`, posé : les passagers descendent sur son flanc gauche, sur des cases praticables. Il active les tiles autour du point de poser dès qu'il y va, pas celles qu'il survole.
+- **Carburant** : consommé en vol, stationnaire compris ; posé à portée d'un dépôt, une demande par seconde (plugin `logistique` : le premier dépôt du scénario à portée qui a la ressource la sert). Réservoir vide en vol : **panne sèche**, descente en autorotation là où il est ; posé sur terre, vide, il ne redécolle plus ; en mer, perdu avec ses passagers.
+- **Bruit** : en vol, le rotor s'entend une fois par seconde à sa portée ; les zombies y vont, comme pour un tir.
+- Ouessant, vraies tiles : posé sur l'aérodrome, vol de 2,4 km jusqu'à Lampaul en 84 s (montée et descente de 25 s), posé à 30 m du point, groupe à bord en 32 s.
+- À venir : équipage individuel (pilote, copilote, mécanicien) qui survit à un crash, armement de sabord, patrouilles et waypoints, charge suspendue, météo (plafond, visibilité, vent), maintenance.
 
 ## Règles
 

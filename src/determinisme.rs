@@ -10,16 +10,21 @@ use bevy::prelude::*;
 
 use beta1_common::rng::hash3;
 
+use crate::aeronefs::{Aeronef, OrdreVol, Reservoir, Soute, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
+use crate::logistique::Depot;
 use crate::meteo::Meteo;
 use crate::tiles::{Donnees, TilesActives};
-use crate::unites::{Feu, Mobile, Mordue, Ordre, Trajet, Unite};
+use crate::unites::{ABord, Feu, Mobile, Mordue, Ordre, Trajet, Unite};
 use crate::zombies::{Stocks, Zombies};
 
 /// Ce que le hash lit d'une unité.
 type EtatUnite =
     (&'static Unite, &'static Mobile, &'static Ordre, &'static Trajet, Option<&'static Mordue>, Option<&'static Feu>);
+
+/// Ce que le hash lit d'un aéronef.
+type EtatAeronef = (&'static Aeronef, &'static Vol, &'static Reservoir, &'static Soute, &'static OrdreVol);
 
 /// Hash de l'état, mis à jour à la fin de chaque tick.
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,12 +48,16 @@ impl Plugin for DeterminismePlugin {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn hacher(
     tick: Res<Tick>,
     actives: Res<TilesActives>,
     stocks: Res<Stocks>,
     zombies: Query<&Zombies>,
     unites: Query<EtatUnite>,
+    a_bord: Query<(&Unite, &ABord)>,
+    aeronefs: Query<EtatAeronef>,
+    depots: Query<&Depot>,
     meteo: Res<Meteo>,
     mut hash: ResMut<StateHash>,
 ) {
@@ -90,7 +99,44 @@ fn hacher(
         h = match *o {
             Ordre::Tenir => hash3(h, 0, 0),
             Ordre::Rejoindre { but } => hash3(h, 1, pos_bits(but)),
+            Ordre::Embarquer { vehicule, but } => hash3(h, 2 | u64::from(vehicule) << 8, pos_bits(but)),
         };
+    }
+    // Unités à bord, par numéro.
+    let mut b: Vec<_> = a_bord.iter().map(|(u, x)| (u.numero, x.vehicule)).collect();
+    b.sort_unstable();
+    h = hash3(h, b.len() as u64, 0);
+    for (u, v) in b {
+        h = hash3(h, u64::from(u), u64::from(v));
+    }
+    // Aéronefs, par numéro.
+    let mut a: Vec<_> = aeronefs.iter().collect();
+    a.sort_unstable_by_key(|(a, ..)| a.numero);
+    h = hash3(h, a.len() as u64, 0);
+    for (a, v, r, s, o) in a {
+        h = hash3(h ^ pos_bits(v.pos), u64::from(a.numero) | u64::from(a.genre.0) << 32, v.phase as u64);
+        h = hash3(h ^ (v.hauteur.to_bits() as u64) << 32 | v.cap.to_bits() as u64, r.0.to_bits() as u64, 0);
+        h = hash3(h, (v.vitesse[0].to_bits() as u64) << 32 | v.vitesse[1].to_bits() as u64, v.vz.to_bits() as u64);
+        if let Some((c, but)) = v.poser {
+            h = hash3(h, pos_bits(c), pos_bits(but));
+        }
+        h = match *o {
+            OrdreVol::Tenir => hash3(h, 0, 0),
+            OrdreVol::Poser { but } => hash3(h, 1, pos_bits(but)),
+            OrdreVol::Debarquer => hash3(h, 2, 0),
+        };
+        h = hash3(h, s.0.len() as u64, 0);
+        for &p in &s.0 {
+            h = hash3(h, u64::from(p), 0);
+        }
+    }
+    // Dépôts, par rang.
+    let mut d: Vec<&Depot> = depots.iter().collect();
+    d.sort_unstable_by_key(|d| d.numero);
+    for d in d {
+        for (_, q) in &d.stocks {
+            h = hash3(h, u64::from(d.numero), q.to_bits() as u64);
+        }
     }
     hash.0 = h;
 }

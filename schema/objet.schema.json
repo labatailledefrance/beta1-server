@@ -69,6 +69,19 @@
       ]
     },
     {
+      "description": "Aéronef : vol, emport, carburant (UNITS.md, aérien).",
+      "type": "object",
+      "properties": {
+        "aeronef": {
+          "$ref": "#/$defs/Aeronef"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "aeronef"
+      ]
+    },
+    {
       "description": "Style régional des bâtiments : teintes par matériau, par département (B-02).\nDe l'affichage : hors du hash d'état.",
       "type": "object",
       "properties": {
@@ -83,6 +96,123 @@
     }
   ],
   "$defs": {
+    "Aeronef": {
+      "description": "Aéronef. Valeurs publiques approchées, à vérifier (D-06).",
+      "type": "object",
+      "properties": {
+        "carburant": {
+          "description": "Carburant : nom exact de RESOURCES.md.",
+          "type": "string"
+        },
+        "consommation": {
+          "description": "Consommation en vol (L/h).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100000.0,
+          "minimum": 0.0
+        },
+        "debit_plein": {
+          "description": "Débit du plein au sol, depuis un dépôt (L/min).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 1.0
+        },
+        "hauteur_croisiere": {
+          "description": "Hauteur de croisière au-dessus du sol (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 6000.0,
+          "minimum": 1.0
+        },
+        "places": {
+          "description": "Passagers au plus (l'équipage n'en fait pas partie).",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "portee_bruit": {
+          "description": "Portée du bruit du rotor en vol (m) : les zombies qui l'entendent y vont.",
+          "type": "number",
+          "format": "double",
+          "maximum": 20000.0,
+          "minimum": 0.0
+        },
+        "reservoir": {
+          "description": "Contenance du réservoir (L).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000000.0,
+          "minimum": 1.0
+        },
+        "vitesse": {
+          "description": "Vitesse de croisière (km/h).",
+          "type": "number",
+          "format": "double",
+          "maximum": 3000.0,
+          "minimum": 1.0
+        },
+        "vitesse_verticale": {
+          "description": "Vitesse de montée et de descente (m/s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "vitesse",
+        "vitesse_verticale",
+        "hauteur_croisiere",
+        "places",
+        "carburant",
+        "reservoir",
+        "consommation",
+        "debit_plein",
+        "portee_bruit"
+      ]
+    },
+    "AeronefPose": {
+      "description": "Aéronef posé au départ, sur la case libre la plus proche du point.",
+      "type": "object",
+      "properties": {
+        "carburant": {
+          "description": "Remplissage du réservoir, de 0 à 1 ; plein par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 1.0,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "type": {
+          "description": "Type (identifiant d'un objet `aeronef`).",
+          "type": "string"
+        },
+        "x": {
+          "description": "Abscisse dans la projection de la zone (m vers l'est).",
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "description": "Ordonnée dans la projection de la zone (m vers le nord).",
+          "type": "number",
+          "format": "double"
+        },
+        "zone": {
+          "description": "Zone de projection.",
+          "$ref": "#/$defs/ZoneProjection"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "zone",
+        "x",
+        "y",
+        "type"
+      ]
+    },
     "Arme": {
       "description": "Arme à balles. Valeurs publiques approchées, à vérifier ; la précision est une\nhypothèse, à régler en tests de jeu (D-06).",
       "type": "object",
@@ -210,6 +340,49 @@
         "touche_plancher",
         "facteur_mouvement",
         "portee_bruit"
+      ]
+    },
+    "Depot": {
+      "description": "Dépôt au départ (SYSTEMES, logistique) : on y puise dans un rayon.",
+      "type": "object",
+      "properties": {
+        "rayon": {
+          "description": "Rayon où l'on y puise (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 0.0
+        },
+        "stocks": {
+          "description": "Stock par ressource (nom exact de RESOURCES.md) : litres, kilogrammes ou unités selon la ressource.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "x": {
+          "description": "Abscisse dans la projection de la zone (m vers l'est).",
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "description": "Ordonnée dans la projection de la zone (m vers le nord).",
+          "type": "number",
+          "format": "double"
+        },
+        "zone": {
+          "description": "Zone de projection.",
+          "$ref": "#/$defs/ZoneProjection"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "zone",
+        "x",
+        "y",
+        "rayon",
+        "stocks"
       ]
     },
     "FacadeStyle": {
@@ -489,12 +662,26 @@
       "description": "Scénario : ce qui existe au démarrage du monde.",
       "type": "object",
       "properties": {
+        "aeronefs": {
+          "description": "Aéronefs posés au départ.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AeronefPose"
+          }
+        },
         "densite_zombies": {
           "description": "Zombies par habitant de 2030 dans les zones peuplées (A-10 : métropole zombifiée).",
           "type": "number",
           "format": "double",
           "maximum": 10.0,
           "minimum": 0.0
+        },
+        "depots": {
+          "description": "Dépôts au départ.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Depot"
+          }
         },
         "graine": {
           "description": "Graine du monde : placement des zombies, hasard de la simulation.",
