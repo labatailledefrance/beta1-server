@@ -913,6 +913,20 @@
           "maximum": 100.0,
           "minimum": 2.0
         },
+        "largeur": {
+          "description": "Gabarit au sol : largeur hors tout (m), au plus la longueur.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.5
+        },
+        "longueur": {
+          "description": "Gabarit au sol : longueur hors tout (m), canon compris. Colonnes et évitement.",
+          "type": "number",
+          "format": "double",
+          "maximum": 40.0,
+          "minimum": 1.0
+        },
         "places": {
           "description": "Passagers au plus (l'équipage n'en fait pas partie).",
           "type": "integer",
@@ -942,7 +956,9 @@
         "reservoir",
         "consommation",
         "debit_plein",
-        "portee_bruit"
+        "portee_bruit",
+        "longueur",
+        "largeur"
       ]
     },
     "Vitesses": {

@@ -262,6 +262,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                         debit_plein: (v.debit_plein / 60.0) as f32,
                         portee_bruit: v.portee_bruit as f32,
                         ecart: v.ecart as f32,
+                        longueur: v.longueur as f32,
+                        largeur: v.largeur as f32,
                     }),
                 }),
                 Err(_) => {

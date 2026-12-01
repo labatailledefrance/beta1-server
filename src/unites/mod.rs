@@ -32,12 +32,16 @@
 //! sur la route jusqu'à `vitesse_course` et à la vitesse de sa classe
 //! d'itinéraire), se déploie et se met en formation à l'écart de son type ; il
 //! s'arrête réservoir vide ([`crate::vehicules::Carburant`]), n'embarque pas et
-//! n'est pas mordu.
+//! n'est pas mordu. Plusieurs véhicules envoyés au même point y vont en
+//! **colonne**, en file ([`colonne`]) ; un véhicule en marche contourne les
+//! véhicules arrêtés sur son chemin ([`evitement`]).
 //!
 //! Les unités au sol activent les tiles autour d'elles (A-13 ; la
 //! désactivation viendra avec la sauvegarde des tiles).
 
+pub mod colonne;
 pub mod combat;
+pub mod evitement;
 pub mod trajet;
 
 use bevy::prelude::*;
@@ -52,6 +56,7 @@ use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
 use crate::tiles::terrain::{CASE, P_EAU, P_PIETON, Terrain, case};
 use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives};
 use crate::zombies::DT;
+pub use colonne::{Colonne, Gabarit, ProchaineColonne};
 pub use combat::{Abattu, Feu, TirEffectue, Tirs};
 pub use trajet::{DELAI_CHEMIN, MAX_LANCEMENTS, Planifications, Trajet};
 
@@ -204,13 +209,17 @@ impl Plugin for UnitesPlugin {
             .unwrap_or_default();
         app.insert_resource(GroupesEnAttente(groupes))
             .init_resource::<ProchaineUnite>()
+            .init_resource::<ProchaineColonne>()
             .init_resource::<Planifications>()
             .add_message::<OrdreJoueur>()
             .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(FixedUpdate, deployer.in_set(Phase::Tiles).after(MiseEnService).in_set(Deploiement))
             .add_systems(
                 FixedUpdate,
-                (trajet::planifier, reconcilier).chain().in_set(Phase::Decision).before(crate::aeronefs::Pilotage),
+                (trajet::planifier, colonne::ranger, reconcilier, colonne::suivre, evitement::eviter)
+                    .chain()
+                    .in_set(Phase::Decision)
+                    .before(crate::aeronefs::Pilotage),
             )
             .add_systems(FixedUpdate, avancer.in_set(Phase::Mouvement).in_set(Deplacement))
             .add_message::<Abattu>()
@@ -382,41 +391,63 @@ fn zombifier(
 }
 
 /// Applique les ordres reçus, dans l'ordre de réception ; numéros inconnus ignorés,
-/// unités à bord aussi. Plusieurs unités envoyées au même point s'y placent en
-/// formation, par numéro croissant : en carré, le premier au centre du premier
-/// rang (vers le nord), à l'écart du plus large (un véhicule). Pour embarquer, en
-/// cercle autour de l'aéronef posé ou du véhicule ; un véhicule n'embarque pas.
+/// unités à bord aussi. Plusieurs unités à pied envoyées au même point s'y placent
+/// en formation, par numéro croissant : en carré, le premier au centre du premier
+/// rang (vers le nord). Plusieurs véhicules y vont en colonne, la tête au point
+/// visé ([`colonne`]) ; l'infanterie qui les accompagne se forme alors au sud, à
+/// l'écart de la colonne. Pour embarquer, en cercle autour de l'aéronef posé ou
+/// du véhicule ; un véhicule n'embarque pas. Une unité qui reçoit un ordre quitte
+/// sa colonne.
 fn appliquer_ordres(
     catalogue: Res<Catalogue>,
     mut lus: MessageReader<OrdreJoueur>,
-    mut unites: Query<(&Unite, &mut Ordre), With<Mobile>>,
+    mut unites: Query<(Entity, &Unite, &mut Ordre), With<Mobile>>,
     aeronefs: Query<(&Aeronef, &Vol)>,
     vehicules: Query<(&Unite, &Mobile), With<crate::vehicules::Passagers>>,
+    mut colonnes: ResMut<ProchaineColonne>,
+    mut commands: Commands,
 ) {
     let ordres: Vec<&OrdreJoueur> = lus.read().collect();
     if ordres.is_empty() {
         return;
     }
     let mut index: std::collections::BTreeMap<u32, usize> = std::collections::BTreeMap::new();
-    let mut liste: Vec<(&Unite, Mut<Ordre>)> = unites.iter_mut().collect();
-    for (k, (u, _)) in liste.iter().enumerate() {
+    let mut liste: Vec<(Entity, &Unite, Mut<Ordre>)> = unites.iter_mut().collect();
+    for (k, (_, u, _)) in liste.iter().enumerate() {
         index.insert(u.numero, k);
     }
     for o in ordres {
         let mut connues: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
         if matches!(o.consigne, Consigne::Embarquer { .. }) {
-            connues.retain(|&k| !est_vehicule(&catalogue, liste[k].0.genre));
+            connues.retain(|&k| !est_vehicule(&catalogue, liste[k].1.genre));
         }
         let n = connues.len();
-        let colonnes = (n as f32).sqrt().ceil().max(1.0) as usize;
-        let ecart_formation = connues.iter().map(|&k| ecart(&catalogue, liste[k].0.genre)).fold(0.0f32, f32::max);
+        let (a_pied, roulants): (Vec<usize>, Vec<usize>) =
+            connues.iter().partition(|&&k| !est_vehicule(&catalogue, liste[k].1.genre));
+        // Colonne : plusieurs véhicules envoyés au même point.
+        let colonne = (matches!(o.consigne, Consigne::Rejoindre { .. }) && roulants.len() > 1).then(|| {
+            colonnes.0 += 1;
+            colonnes.0
+        });
+        let colonnes_carre = (a_pied.len() as f32).sqrt().ceil().max(1.0) as usize;
+        let ecart_formation = a_pied.iter().map(|&k| ecart(&catalogue, liste[k].1.genre)).fold(0.0f32, f32::max);
+        // Avec des véhicules, l'infanterie se forme derrière (au sud) : hors de leur file d'arrivée.
+        let recul = roulants
+            .iter()
+            .filter_map(|&k| Gabarit::de(&catalogue, liste[k].1.genre))
+            .map(|g| g.longueur / 2.0 + colonne::INTERVALLE)
+            .fold(0.0f32, f32::max);
+        let mut rang_a_pied = 0;
         for (rang, k) in connues.into_iter().enumerate() {
+            let vehicule = est_vehicule(&catalogue, liste[k].1.genre);
             let nouveau = match o.consigne {
                 Consigne::Tenir => Ordre::Tenir,
+                Consigne::Rejoindre { but } if vehicule => Ordre::Rejoindre { but },
                 Consigne::Rejoindre { but } => {
-                    let (c, l) = (rang % colonnes, rang / colonnes);
-                    let dx = (c as f32 - (colonnes - 1) as f32 / 2.0) * ecart_formation;
-                    Ordre::Rejoindre { but: but.offset([dx, -(l as f32) * ecart_formation]) }
+                    let (c, l) = (rang_a_pied % colonnes_carre, rang_a_pied / colonnes_carre);
+                    rang_a_pied += 1;
+                    let dx = (c as f32 - (colonnes_carre - 1) as f32 / 2.0) * ecart_formation;
+                    Ordre::Rejoindre { but: but.offset([dx, -(l as f32) * ecart_formation - recul]) }
                 }
                 Consigne::Embarquer { vehicule } => {
                     let pose = aeronefs
@@ -432,7 +463,11 @@ fn appliquer_ordres(
                 }
                 Consigne::Debarquer => continue,
             };
-            let ordre = &mut liste[k].1;
+            let (e, _, ordre) = &mut liste[k];
+            match colonne.filter(|_| vehicule) {
+                Some(numero) => commands.entity(*e).insert(Colonne { numero, rang: colonne::NON_RANGE }),
+                None => commands.entity(*e).remove::<Colonne>(),
+            };
             if **ordre != nouveau {
                 **ordre = nouveau;
             }
@@ -474,12 +509,12 @@ fn reconcilier(
             Some(_) => {
                 // Pas franchis.
                 while trajet.pas.len() > 1 && trajet.pas.front().is_some_and(|p| m.pos.distance(p.pos) < PASSAGE) {
-                    trajet.pas.pop_front();
+                    trajet.franchir();
                 }
                 match (trajet.pas.front().copied(), trajet.arrivee) {
                     (Some(p), _) => {
                         if trajet.pas.len() == 1 && m.pos.distance(p.pos) < ARRIVEE {
-                            trajet.pas.clear();
+                            trajet.franchir();
                         }
                         // Le pas porte la vitesse permise : hors route, celle de l'unité ; sur la route,
                         // celle de sa classe d'itinéraire, bornée par la sienne.

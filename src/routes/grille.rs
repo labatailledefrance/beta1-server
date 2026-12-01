@@ -4,9 +4,11 @@
 //! Une tile absente de la [`Grille`] est infranchissable : un chemin ne sort
 //! pas des tiles actives. Coûts entiers : 10 en ligne droite, 14 en diagonale,
 //! cinq fois plus dans l'eau (gué) ; résultat lissé en lignes droites.
+//! Des cases peuvent être bloquées en plus du terrain (véhicules arrêtés, pour
+//! un détour : [`Grille::bloquer`]).
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
 use std::sync::Arc;
 
 use beta1_common::geo::{Pos, TileId};
@@ -52,12 +54,19 @@ pub fn centre(c: [i32; 2]) -> Pos {
 #[derive(Clone, Default)]
 pub struct Grille {
     tiles: BTreeMap<TileId, Arc<Terrain>>,
+    /// Cases globales infranchissables en plus du terrain.
+    bloquees: BTreeSet<[i32; 2]>,
 }
 
 impl Grille {
     /// Grille de ces terrains.
     pub fn new(tiles: BTreeMap<TileId, Arc<Terrain>>) -> Grille {
-        Grille { tiles }
+        Grille { tiles, bloquees: BTreeSet::new() }
+    }
+
+    /// Rend ces cases globales infranchissables (aucun bit de passage).
+    pub fn bloquer(&mut self, cases: impl IntoIterator<Item = [i32; 2]>) {
+        self.bloquees.extend(cases);
     }
 
     /// Terrains, par tile.
@@ -67,6 +76,9 @@ impl Grille {
 
     /// Passage de la case globale (bits `P_*`) ; 0 hors des tiles.
     pub fn passage(&self, c: [i32; 2]) -> u8 {
+        if !self.bloquees.is_empty() && self.bloquees.contains(&c) {
+            return 0;
+        }
         let t = TileId { ix: c[0].div_euclid(G), iy: c[1].div_euclid(G) };
         self.tiles.get(&t).map_or(0, |te| te.passage(c[0].rem_euclid(G) as usize, c[1].rem_euclid(G) as usize))
     }

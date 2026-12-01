@@ -16,13 +16,20 @@ use crate::catalogue::Catalogue;
 use crate::logistique::Depot;
 use crate::meteo::Meteo;
 use crate::tiles::{Donnees, TilesActives};
-use crate::unites::{ABord, Feu, Mobile, Mordue, Ordre, Trajet, Unite};
+use crate::unites::{ABord, Colonne, Feu, Mobile, Mordue, Ordre, Trajet, Unite};
 use crate::vehicules::{Carburant, Passagers};
 use crate::zombies::{Stocks, Zombies};
 
 /// Ce que le hash lit d'une unité.
-type EtatUnite =
-    (&'static Unite, &'static Mobile, &'static Ordre, &'static Trajet, Option<&'static Mordue>, Option<&'static Feu>);
+type EtatUnite = (
+    &'static Unite,
+    &'static Mobile,
+    &'static Ordre,
+    &'static Trajet,
+    Option<&'static Mordue>,
+    Option<&'static Feu>,
+    Option<&'static Colonne>,
+);
 
 /// Ce que le hash lit d'un aéronef.
 type EtatAeronef = (&'static Aeronef, &'static Vol, &'static Reservoir, &'static Soute, &'static OrdreVol);
@@ -85,7 +92,10 @@ fn hacher(
     let mut u: Vec<_> = unites.iter().collect();
     u.sort_unstable_by_key(|(u, ..)| u.numero);
     h = hash3(h, u.len() as u64, 0);
-    for (u, m, o, t, mordue, feu) in u {
+    for (u, m, o, t, mordue, feu, colonne) in u {
+        if let Some(c) = colonne {
+            h = hash3(h, u64::from(c.numero), u64::from(c.rang));
+        }
         if let Some(f) = feu {
             h = hash3(h ^ f.attente.to_bits() as u64, u64::from(f.munitions) | u64::from(f.rafale) << 32, f.total);
             h = hash3(h, f.cible.map_or(u64::MAX, |(_, id)| u64::from(id)), f.dernier);
@@ -94,6 +104,7 @@ fn hacher(
             h = hash3(h, x.depuis, x.au);
         }
         h = hash3(h, t.pas.len() as u64, u64::from(t.echec) | u64::from(t.pour.is_some()) << 1);
+        h = hash3(h, t.reste.to_bits() as u64, t.detour_apres);
         if let Some(p) = t.pas.front() {
             h = hash3(h, pos_bits(p.pos), p.vitesse.to_bits() as u64);
         }
