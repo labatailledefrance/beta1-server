@@ -137,7 +137,13 @@ fn hacher(
             OrdreVol::Tenir => hash3(h, 0, 0),
             OrdreVol::Poser { but } => hash3(h, 1, pos_bits(but)),
             OrdreVol::Debarquer => hash3(h, 2, 0),
+            OrdreVol::Patrouiller { circuit, depart } => {
+                let forme = matches!(circuit.forme, beta1_common::protocol::Forme::Huit) as u64;
+                let r = u64::from(circuit.rayon) | u64::from(circuit.axe) << 16 | forme << 24;
+                hash3(hash3(h, 3, pos_bits(circuit.centre)), r, u64::from(depart.to_bits()))
+            }
         };
+        h = hash3(h, u64::from(v.avance.to_bits()), 0);
         h = hash3(h, s.0.len() as u64, 0);
         for &p in &s.0 {
             h = hash3(h, u64::from(p), 0);

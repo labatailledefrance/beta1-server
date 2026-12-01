@@ -503,6 +503,10 @@ fn aeronef_vu(catalogue: &Catalogue, (a, v, r, s, o): (&Aeronef, &Vol, &Reservoi
         OrdreVol::Poser { but } if v.phase != PhaseVol::Pose => Some(v.poser.map_or(but, |(c, _)| c)),
         _ => None,
     };
+    let patrouille = match *o {
+        OrdreVol::Patrouiller { circuit, .. } => Some(circuit),
+        _ => None,
+    };
     AeronefVue {
         numero: a.numero,
         genre: a.genre.0,
@@ -513,6 +517,7 @@ fn aeronef_vu(catalogue: &Catalogue, (a, v, r, s, o): (&Aeronef, &Vol, &Reservoi
         carburant: (r.0 / plein * 255.0).round().clamp(0.0, 255.0) as u8,
         passagers: s.0.len().min(255) as u8,
         but,
+        patrouille,
     }
 }
 
@@ -558,7 +563,21 @@ fn broadcast_state(
                     passagers: p.liste.len().min(255) as u8,
                 }
             });
-            UniteVue { numero: u.numero, genre: u.genre.0, pos: m.pos, cap: cap_octet(m.cap), drapeaux, but, vehicule }
+            // Munitions : en 1/255 de la dotation du type.
+            let munitions = feu.and_then(|f| {
+                let dotation = catalogue.unite(u.genre).map_or(0, |t| t.dotation);
+                (dotation > 0).then(|| (f.munitions as f32 / dotation as f32 * 255.0).round().clamp(0.0, 255.0) as u8)
+            });
+            UniteVue {
+                numero: u.numero,
+                genre: u.genre.0,
+                pos: m.pos,
+                cap: cap_octet(m.cap),
+                drapeaux,
+                but,
+                vehicule,
+                munitions,
+            }
         })
         .collect();
     vues.sort_unstable_by_key(|u| u.numero);
@@ -589,5 +608,6 @@ fn broadcast_state(
         inst.densites = Some(inst.tiles.iter().map(|(t, z)| (*t, densite(*t, z))).collect());
         inst.ecarts = Some(ecarts(&donnees, &stocks, &actives, &zombies));
     }
-    shared.0.broadcast_etat(ServerMessage::State { tick: tick.0 }.encode(), Arc::new(inst));
+    let joueurs = shared.0.client_count().min(usize::from(u16::MAX)) as u16;
+    shared.0.broadcast_etat(ServerMessage::State { tick: tick.0, joueurs }.encode(), Arc::new(inst));
 }

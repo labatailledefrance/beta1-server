@@ -309,3 +309,38 @@ fn nh90_sur_l_aerodrome_d_ouessant() {
     let t = jusqu_a(&mut a, 6000, |a| a_bord(a) == 8);
     eprintln!("groupe à bord en {:.0} s", t as f32 / 20.0);
 }
+
+#[test]
+fn patrouille_en_cercle_puis_reserve_et_retour_au_depot() {
+    use beta1_common::protocol::{Forme, Patrouille};
+    // 0,27 du réservoir : 50 L au-dessus de la réserve, de quoi patrouiller quelques minutes.
+    let mut a = monde(0.27, 2);
+    let centre = Pos { tile: EST, local: [0.0, 200.0] };
+    let circuit = Patrouille { centre, rayon: 300, axe: 0, forme: Forme::Cercle };
+    ordonner(&mut a, vec![NH90], Consigne::Patrouiller(circuit));
+    app::avancer_de(&mut a, 2);
+    assert_eq!(aeronef(&mut a).unwrap().4, OrdreVol::Patrouiller { circuit, depart: 0.0 });
+    // Sur le circuit : à 300 m du centre, à sa hauteur de croisière, et il en fait le tour.
+    jusqu_a(&mut a, 3000, |a| {
+        let v = aeronef(a).unwrap().1;
+        // Entré sur le circuit à son point de départ, et déjà avancé.
+        v.phase == PhaseVol::Croisiere && v.pos.distance(circuit.point(v.avance)) < 35.0 && v.avance > 0.05
+    });
+    let debut = aeronef(&mut a).unwrap().1.avance;
+    for _ in 0..30 {
+        app::avancer_de(&mut a, 20);
+        let v = aeronef(&mut a).unwrap().1;
+        assert!((v.pos.distance(centre) - 300.0).abs() < 10.0, "à {} m du centre", v.pos.distance(centre));
+        assert_eq!(v.phase, PhaseVol::Croisiere);
+    }
+    // 30 s à 72 m/s sur 1 885 m : plus d'un tour.
+    assert!(aeronef(&mut a).unwrap().1.avance - debut > 1.0);
+    // À la réserve, il quitte le circuit pour le dépôt de F-34 et s'y pose.
+    jusqu_a(&mut a, 20_000, |a| matches!(aeronef(a).unwrap().4, OrdreVol::Poser { .. }));
+    jusqu_a(&mut a, 4000, |a| aeronef(a).unwrap().1.phase == PhaseVol::Pose);
+    let (_, v, r, _, o) = aeronef(&mut a).unwrap();
+    let depot = Pos { tile: T, local: [0.0, 50.0] };
+    assert!(v.pos.distance(depot) < 120.0, "posé à {} m du dépôt", v.pos.distance(depot));
+    assert_eq!(o, OrdreVol::Tenir);
+    assert!(r.0 <= 2500.0 * 0.25 + 30.0, "{} L", r.0);
+}

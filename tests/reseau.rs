@@ -109,8 +109,8 @@ impl Miroir {
 fn bon_fingerprint_puis_etats() {
     let (url, s) = server();
     let mut ws = bonjour(&url, &s);
-    s.broadcast(ServerMessage::State { tick: 6 }.encode());
-    assert_eq!(read(&mut ws), ServerMessage::State { tick: 6 });
+    s.broadcast(ServerMessage::State { tick: 6, joueurs: 0 }.encode());
+    assert_eq!(read(&mut ws), ServerMessage::State { tick: 6, joueurs: 0 });
 }
 
 #[test]
@@ -121,8 +121,8 @@ fn vue_puis_zombies() {
     // La vue arrive avant l'état suivant : on réessaie jusqu'à recevoir des zombies.
     let inst = Arc::new(ligne(50));
     loop {
-        s.broadcast_etat(ServerMessage::State { tick: 8 }.encode(), inst.clone());
-        assert_eq!(read(&mut ws), ServerMessage::State { tick: 8 });
+        s.broadcast_etat(ServerMessage::State { tick: 8, joueurs: 0 }.encode(), inst.clone());
+        assert_eq!(read(&mut ws), ServerMessage::State { tick: 8, joueurs: 0 });
         // Tant que le serveur n'a pas lu la vue, il n'envoie pas de zombies : on renvoie un état.
         let ServerMessage::Zombies { total, poses, .. } = read_ou_rien(&mut ws) else { continue };
         // Zombies à 0, 10, … 90 m : 10 dans le rayon de 95 m, tous posés.
@@ -138,7 +138,7 @@ fn read_ou_rien(ws: &mut Ws) -> ServerMessage {
     }
     match ws.read() {
         Ok(Message::Binary(b)) => ServerMessage::decode(&b).unwrap(),
-        _ => ServerMessage::State { tick: 0 },
+        _ => ServerMessage::State { tick: 0, joueurs: 0 },
     }
 }
 
@@ -313,8 +313,8 @@ fn comptes_des_tiles_eloignees() {
     // Tant que le serveur n'a pas lu la vue, il n'envoie ni zombies ni comptes : on republie.
     let inst = Arc::new(Instantane { tick: 40, ecarts: Some(ecarts), ..Default::default() });
     let comptes = loop {
-        s.broadcast_etat(ServerMessage::State { tick: 40 }.encode(), inst.clone());
-        assert_eq!(read(&mut ws), ServerMessage::State { tick: 40 });
+        s.broadcast_etat(ServerMessage::State { tick: 40, joueurs: 0 }.encode(), inst.clone());
+        assert_eq!(read(&mut ws), ServerMessage::State { tick: 40, joueurs: 0 });
         let ServerMessage::Zombies { .. } = read_ou_rien(&mut ws) else { continue };
         assert!(matches!(read(&mut ws), ServerMessage::Unites { .. }));
         let ServerMessage::Comptes { tiles, .. } = read(&mut ws) else { panic!("comptes attendus") };
@@ -324,11 +324,11 @@ fn comptes_des_tiles_eloignees() {
     };
     assert_eq!(comptes, [(loin, 40)]);
     // Même écart au tour suivant : rien de plus.
-    s.broadcast_etat(ServerMessage::State { tick: 42 }.encode(), inst);
-    assert_eq!(read(&mut ws), ServerMessage::State { tick: 42 });
+    s.broadcast_etat(ServerMessage::State { tick: 42, joueurs: 0 }.encode(), inst);
+    assert_eq!(read(&mut ws), ServerMessage::State { tick: 42, joueurs: 0 });
     assert!(matches!(read(&mut ws), ServerMessage::Zombies { .. }));
     assert!(matches!(read(&mut ws), ServerMessage::Unites { .. }));
-    assert_eq!(read_ou_rien(&mut ws), ServerMessage::State { tick: 0 }, "pas de comptes");
+    assert_eq!(read_ou_rien(&mut ws), ServerMessage::State { tick: 0, joueurs: 0 }, "pas de comptes");
 }
 
 /// Unités et tirs : seulement ceux proches de la vue.
@@ -344,6 +344,7 @@ fn unites_et_tirs_proches_de_la_vue() {
         drapeaux: 0,
         but: None,
         vehicule: None,
+        munitions: None,
     };
     let inst = Instantane {
         tick: 12,
