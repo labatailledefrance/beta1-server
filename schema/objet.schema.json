@@ -82,6 +82,32 @@
       ]
     },
     {
+      "description": "Bombe guidée : largage, vol, souffle, feu (UNITS.md, aérien ; SYSTEMES, appuis-feux).",
+      "type": "object",
+      "properties": {
+        "bombe": {
+          "$ref": "#/$defs/Bombe"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "bombe"
+      ]
+    },
+    {
+      "description": "Combustible : comment brûle une classe de végétation (SYSTEMES, feu ; A-06).",
+      "type": "object",
+      "properties": {
+        "combustible": {
+          "$ref": "#/$defs/Combustible"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "combustible"
+      ]
+    },
+    {
       "description": "Style régional des bâtiments : teintes par matériau, par département (B-02).\nDe l'affichage : hors du hash d'état.",
       "type": "object",
       "properties": {
@@ -118,11 +144,22 @@
           "maximum": 10000.0,
           "minimum": 1.0
         },
+        "emport": {
+          "description": "Bombes emportées, plein fait.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Emport"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "hauteur_croisiere": {
           "description": "Hauteur de croisière au-dessus du sol (m).",
           "type": "number",
           "format": "double",
-          "maximum": 6000.0,
+          "maximum": 15000.0,
           "minimum": 1.0
         },
         "modele": {
@@ -141,10 +178,10 @@
           "minimum": 0
         },
         "portee_bruit": {
-          "description": "Portée du bruit du rotor en vol (m) : les zombies qui l'entendent y vont.",
+          "description": "Portée du bruit du rotor ou des réacteurs en vol (m) : les zombies qui l'entendent y vont.",
           "type": "number",
           "format": "double",
-          "maximum": 20000.0,
+          "maximum": 50000.0,
           "minimum": 0.0
         },
         "reservoir": {
@@ -167,6 +204,17 @@
           "format": "double",
           "maximum": 100.0,
           "minimum": 0.1
+        },
+        "voilure_fixe": {
+          "description": "Avion : il décolle et atterrit sur une piste en dur, et ne tient pas en l'air sur place.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VoilureFixe"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -350,6 +398,122 @@
         "portee_bruit"
       ]
     },
+    "Bombe": {
+      "description": "Bombe guidée. Valeurs publiques approchées, à vérifier ; rayons et bruit :\nhypothèses, à régler en tests de jeu (D-06).",
+      "type": "object",
+      "properties": {
+        "munition": {
+          "description": "Munition : nom exact de RESOURCES.md.",
+          "type": "string"
+        },
+        "portee_bruit": {
+          "description": "Portée du bruit de l'explosion (m) : les zombies qui l'entendent y vont.",
+          "type": "number",
+          "format": "double",
+          "maximum": 50000.0,
+          "minimum": 0.0
+        },
+        "portee_largage": {
+          "description": "Distance au point visé sous laquelle l'aéronef la largue (km).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
+        },
+        "precision": {
+          "description": "Écart de l'impact au point visé, au plus (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 500.0,
+          "minimum": 0.0
+        },
+        "rayon_feu": {
+          "description": "Rayon où elle allume la végétation (m) ; 0 : elle n'allume rien.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 1000.0,
+          "minimum": 0.0
+        },
+        "rayon_letal": {
+          "description": "Rayon où le souffle tue à coup sûr (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 0.0
+        },
+        "rayon_souffle": {
+          "description": "Rayon où le souffle peut encore tuer, de moins en moins (m), au moins le rayon létal.",
+          "type": "number",
+          "format": "double",
+          "maximum": 2000.0,
+          "minimum": 0.0
+        },
+        "vitesse": {
+          "description": "Vitesse moyenne de son vol, du largage à l'impact (m/s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 10.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "munition",
+        "portee_largage",
+        "vitesse",
+        "precision",
+        "rayon_letal",
+        "rayon_souffle",
+        "portee_bruit"
+      ]
+    },
+    "Combustible": {
+      "description": "Combustible : une classe de végétation de l'occupation du sol et comment elle brûle.\nOrdres de grandeur des feux de forêt réels, à vérifier ; à régler en tests de jeu (D-06).",
+      "type": "object",
+      "properties": {
+        "duree": {
+          "description": "Durée de combustion d'une case de 2 m (min).",
+          "type": "number",
+          "format": "double",
+          "maximum": 600.0,
+          "minimum": 0.05
+        },
+        "facteur_vent": {
+          "description": "Effet du vent (par m/s) : vitesse × exp(facteur × vent dans le sens du feu).",
+          "type": "number",
+          "format": "double",
+          "maximum": 2.0,
+          "minimum": 0.0
+        },
+        "humidite_extinction": {
+          "description": "Humidité de l'air (%) à partir de laquelle le feu ne se propage plus.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "vegetation": {
+          "description": "Classe de végétation (libellé exact de l'occupation, `beta1_common::tile::codes::VEGETATION`).",
+          "type": "string"
+        },
+        "vitesse": {
+          "description": "Vitesse de propagation sans vent, végétation sèche (m/min).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 0.01
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "vegetation",
+        "vitesse",
+        "duree",
+        "facteur_vent",
+        "humidite_extinction"
+      ]
+    },
     "Depot": {
       "description": "Dépôt au départ (SYSTEMES, logistique) : on y puise dans un rayon.",
       "type": "object",
@@ -391,6 +555,28 @@
         "y",
         "rayon",
         "stocks"
+      ]
+    },
+    "Emport": {
+      "description": "Bombes emportées par un aéronef.",
+      "type": "object",
+      "properties": {
+        "bombe": {
+          "description": "Bombe (identifiant d'un objet `bombe`).",
+          "type": "string"
+        },
+        "nombre": {
+          "description": "Nombre.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 64,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "bombe",
+        "nombre"
       ]
     },
     "FacadeStyle": {
@@ -1026,6 +1212,39 @@
         "chemin"
       ]
     },
+    "VoilureFixe": {
+      "description": "Ce qu'un avion a de plus qu'un hélicoptère. Valeurs publiques approchées, à vérifier (D-06).",
+      "type": "object",
+      "properties": {
+        "roulage": {
+          "description": "Longueur de roulage au décollage comme à l'atterrissage (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 10.0
+        },
+        "virage": {
+          "description": "Taux de virage (degrés par seconde).",
+          "type": "number",
+          "format": "double",
+          "maximum": 60.0,
+          "minimum": 0.5
+        },
+        "vitesse_min": {
+          "description": "Vitesse de décollage et d'approche (km/h), au plus la vitesse de croisière.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 50.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "vitesse_min",
+        "roulage",
+        "virage"
+      ]
+    },
     "Zombie": {
       "description": "Paramètres d'un type de zombie. Valeurs de départ : celles de P-26.",
       "type": "object",
@@ -1046,6 +1265,13 @@
         },
         "duree_attirance": {
           "description": "Durée d'attirance par un bruit ou une fumée (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 3600.0,
+          "minimum": 0.05
+        },
+        "duree_brulure": {
+          "description": "Durée pendant laquelle un zombie en feu avance encore, avant que le feu détruise sa tête (s).",
           "type": "number",
           "format": "double",
           "maximum": 3600.0,
@@ -1168,7 +1394,8 @@
         "rayon_fumee",
         "duree_attirance",
         "rayon_contact",
-        "delai_zombification"
+        "delai_zombification",
+        "duree_brulure"
       ]
     },
     "ZoneProjection": {

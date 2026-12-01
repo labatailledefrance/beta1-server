@@ -70,6 +70,11 @@ pub fn section(id: SectionId, brut: &[u8]) -> Section {
 
 /// Tile d'essai : bâti à l'ouest (i < 100), rivière sur la ligne j = 250, mer au sud (j = 0).
 pub fn tile_essai(t: TileId) -> Vec<u8> {
+    tile_vegetation(t, 0)
+}
+
+/// Tile d'essai, couverte hors du bâti de la classe de végétation `veg` (1 à 10).
+pub fn tile_vegetation(t: TileId, veg: u8) -> Vec<u8> {
     let mut franchissable = vec![0u64; BITMAP_LEN / 8];
     let mut occupation = vec![0u8; CELLS];
     for j in 0..GRID {
@@ -77,6 +82,7 @@ pub fn tile_essai(t: TileId) -> Vec<u8> {
             let k = j * GRID + i;
             if i >= 100 {
                 franchissable[k >> 6] |= 1 << (k & 63);
+                occupation[k] = veg;
             }
             if j == 250 {
                 occupation[k] = OCC_WATER;
@@ -99,13 +105,27 @@ pub fn tile_essai(t: TileId) -> Vec<u8> {
     tile::encode(&h, &[section(SectionId::Passable, &bits), section(SectionId::Occupation, &occupation)])
 }
 
+/// Tile toute de végétation `veg`, praticable partout.
+pub fn tile_foret(t: TileId, veg: u8) -> Vec<u8> {
+    let bits = vec![0xFFu8; BITMAP_LEN];
+    let occupation = vec![veg; CELLS];
+    let h =
+        Header { zone: t.zone(), ix: t.zone_ix(), iy: t.iy, flags: 3, built_share: 0, inhabitants: 0, buildings: 0 };
+    tile::encode(&h, &[section(SectionId::Passable, &bits), section(SectionId::Occupation, &occupation)])
+}
+
 /// Publication d'un département `D029`, un paquet par groupe de tiles (d'une même zone), avec son index national.
 pub fn publication(racine: &Path, paquets: &[&[TileId]]) {
+    publication_de(racine, paquets, tile_essai)
+}
+
+/// Publication de tiles fabriquées par `fabrique`.
+pub fn publication_de(racine: &Path, paquets: &[&[TileId]], fabrique: impl Fn(TileId) -> Vec<u8>) {
     let d = racine.join("departements/D029/paquets");
     std::fs::create_dir_all(&d).unwrap();
     let mut infos = Vec::new();
     for (k, ts) in paquets.iter().enumerate() {
-        let tiles: Vec<(TileId, Vec<u8>)> = ts.iter().map(|t| (*t, tile_essai(*t))).collect();
+        let tiles: Vec<(TileId, Vec<u8>)> = ts.iter().map(|t| (*t, fabrique(*t))).collect();
         for (_, b) in &tiles {
             infos.push(TileInfo::from_header(&tile::decode_header(b).unwrap()).unwrap());
         }

@@ -1,0 +1,31 @@
+#:schema ../../../schema/objet.schema.json
+# Rafale C avec six AASM Hammer (documentation/game-elements/units/aerien/rafale.md).
+# Rafale C, monoplace de l'armée de l'Air et de l'Espace, configuration d'appui air-sol :
+# six bombes sur deux lance-bombes triples. Valeurs publiques approchées, toutes à
+# vérifier ; hauteur, débit du plein et bruit : hypothèses, à régler en tests de jeu (D-06).
+[aeronef]
+# Croisière vers la cible.
+vitesse = 900.0
+vitesse_verticale = 60.0
+# Moyenne altitude : hors de portée de tout ce qui est au sol.
+hauteur_croisiere = 6000.0
+places = 0
+carburant = "F-34"
+# Environ 4 700 kg de carburant interne, sans bidons.
+reservoir = 5900.0
+# Environ 3 000 kg/h en croisière.
+consommation = 3800.0
+debit_plein = 800.0
+portee_bruit = 8000.0
+modele = "rafale-c-cas-aasm"
+
+[aeronef.voilure_fixe]
+# Rotation et approche.
+vitesse_min = 260.0
+# Roulage au décollage et à l'atterrissage, armé : à vérifier (la piste d'Ouessant fait environ 950 m).
+roulage = 450.0
+virage = 8.0
+
+[aeronef.emport]
+bombe = "aasm-hammer"
+nombre = 6

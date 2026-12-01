@@ -226,6 +226,7 @@ impl Plugin for UnitesPlugin {
             .add_message::<TirEffectue>()
             .add_systems(FixedUpdate, combat::tirer.in_set(Phase::Combat).in_set(Tirs))
             .add_systems(FixedUpdate, encaisser_morsures.in_set(Phase::Combat).after(crate::zombies::chasse::Contacts))
+            .add_systems(FixedUpdate, souffler.in_set(Phase::Combat).after(crate::frappes::Explosions))
             .add_systems(FixedUpdate, zombifier.in_set(Phase::Nettoyage).in_set(Pertes))
             .add_systems(FixedUpdate, (monter, descendre, perdre, activer_autour).chain().in_set(Phase::Nettoyage));
     }
@@ -372,6 +373,47 @@ fn encaisser_morsures(
     }
 }
 
+/// Le souffle des explosions de ce tick tue les fantassins à pied à moins du rayon
+/// létal, puis de moins en moins jusqu'au rayon de souffle (tirs amis : la zone de la
+/// frappe est celle que le joueur a désignée). Les véhicules ne sont pas touchés (à venir).
+fn souffler(
+    catalogue: Res<Catalogue>,
+    planifications: Res<Planifications>,
+    mut lues: MessageReader<crate::frappes::Explosion>,
+    unites: Query<(Entity, &Unite, &Mobile), Without<ABord>>,
+    mut commands: Commands,
+) {
+    let explosions: Vec<_> = lues.read().copied().collect();
+    if explosions.is_empty() {
+        return;
+    }
+    let mut liste: Vec<_> = unites.iter().filter(|(_, u, _)| !est_vehicule(&catalogue, u.genre)).collect();
+    liste.sort_unstable_by_key(|(_, u, _)| u.numero);
+    let mut tuees = std::collections::BTreeSet::new();
+    for x in explosions {
+        let Some(b) = catalogue.bombe(x.bombe) else { continue };
+        for (e, u, m) in &liste {
+            let d = x.pos.distance(m.pos);
+            let p = if d <= b.rayon_letal {
+                1.0
+            } else if d <= b.rayon_souffle {
+                let f = (b.rayon_souffle - d) / (b.rayon_souffle - b.rayon_letal).max(1e-3);
+                f * f
+            } else {
+                0.0
+            };
+            if p > 0.0
+                && beta1_common::rng::uniform(beta1_common::rng::hash3(x.id, u64::from(u.numero), 11)) < p
+                && tuees.insert(u.numero)
+            {
+                planifications.oublier(u.numero);
+                commands.entity(*e).despawn();
+                info!("unité {} tuée par le souffle d'une explosion à {d:.0} m", u.numero);
+            }
+        }
+    }
+}
+
 /// Les unités mordues dont le délai est passé deviennent zombies, par numéro croissant.
 fn zombifier(
     tick: Res<Tick>,
@@ -461,7 +503,7 @@ fn appliquer_ordres(
                     let but = centre.offset([rayon * angle.cos(), rayon * angle.sin()]);
                     Ordre::Embarquer { vehicule, but }
                 }
-                Consigne::Debarquer | Consigne::Patrouiller(_) => continue,
+                Consigne::Debarquer | Consigne::Patrouiller(_) | Consigne::Frapper { .. } => continue,
             };
             let (e, _, ordre) = &mut liste[k];
             match colonne.filter(|_| vehicule) {

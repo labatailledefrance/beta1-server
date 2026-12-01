@@ -9,8 +9,9 @@
 //!
 //! ```text
 //! FixedFirst   le tick avance
-//! FixedUpdate  Entrees (ordres, météo) → Tiles → Perception → Decision → Mouvement → Combat
-//!              → Logistique (embarquement, plein) → Nettoyage → Sortie
+//! FixedUpdate  Entrees (ordres, météo) → Tiles → Perception → Decision → Mouvement (vols,
+//!              largages) → Combat (tirs, explosions, feu, souffle, brûlures) → Logistique
+//!              (embarquement, plein, bombes) → Nettoyage → Sortie
 //! ```
 
 use std::sync::Arc;
@@ -26,6 +27,8 @@ use beta1_common::protocol::{Depart, TICKS_PER_SECOND};
 use crate::aeronefs::{AeronefsPlugin, tiles_des_aeronefs};
 use crate::catalogue::{Catalogue, CataloguePlugin, Scenario};
 use crate::determinisme::DeterminismePlugin;
+use crate::frappes::FrappesPlugin;
+use crate::incendies::IncendiesPlugin;
 use crate::logistique::LogistiquePlugin;
 use crate::meteo::MeteoPlugin;
 use crate::routes::RoutesPlugin;
@@ -190,6 +193,8 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         LogistiquePlugin,
         DeterminismePlugin,
         MeteoPlugin,
+        FrappesPlugin,
+        IncendiesPlugin,
     ));
     app
 }

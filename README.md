@@ -13,7 +13,7 @@ cargo run --profile rapide -- --mods /chemin --mod base,autre  # autres mods
 cargo run --profile rapide -- --tiles /chemin/<publication>    # tiles de la chaîne de données
 ```
 
-Le dossier des mods vient de `--mods` ou de la variable `MODS` (`/mods` dans l'image, `mods` par défaut). La publication de tiles vient de `--tiles` ou de `TILES` (posée par le chart) ; sans elle, tout est mer : c'est le cas des tests et de la CI. Le scénario se choisit par `--scenario` (`officiel` par défaut). Les prévisions météo viennent de `--meteo` ou de `METEO` (`meteo.bin` écrit par le CronJob `meteo`, relu quand il change, ingéré une fois par minute à tick fixé) ; sans elles, météo calme. Le tick 0 est l'heure réelle du démarrage (A-02) ; les tests et `--determinism` gardent une date fixe.
+Le dossier des mods vient de `--mods` ou de la variable `MODS` (`/mods` dans l'image, `mods` par défaut). La publication de tiles vient de `--tiles` ou de `TILES` (posée par le chart) ; sans elle, tout est mer : c'est le cas des tests et de la CI. Le scénario se choisit par `--scenario` (`officiel` par défaut). Les prévisions météo viennent de `--meteo` ou de `METEO` (`meteo.bin` écrit par le CronJob `meteo`, relu quand il change, ingéré une fois par minute à tick fixé) ; sans elles, météo calme. Le tick 0 est l'heure réelle du démarrage (A-02) ; les tests et `--determinism` gardent une date fixe, et un essai local peut l'imposer par `--depart` (ms UTC, par exemple midi pour y voir clair).
 
 ## Organisation
 
@@ -28,7 +28,10 @@ src/
   zombies/         compteurs des tiles inertes, peuplement des tiles actives, errance, passages de tile
   unites/          unités amies : déploiement, ordres (états désirés), boucle de réconciliation,
                    colonnes et évitement des véhicules
-  aeronefs.rs      aéronefs : vol, poser, patrouille, carburant, embarquement et débarquement
+  aeronefs/        aéronefs : vol, poser, patrouille, carburant, embarquement et débarquement ;
+                   avions (avion.rs) : piste, décollage face au vent, axe de frappe, atterrissage
+  frappes.rs       bombes guidées en vol (unités suivies par les clients), explosions
+  incendies.rs     feu de la végétation par cases de 2 m, en temps d'arrivée (A-06)
   vehicules.rs     véhicules terrestres : carburant au mètre, plein, passagers, bruit du moteur
   logistique.rs    dépôts du scénario, demandes et livraisons de ressources
   determinisme.rs  hash d'état
@@ -132,6 +135,9 @@ Genres d'objets : `style` (style régional des bâtiments, B-02 : départements 
 - **Carburant** : consommé en vol, stationnaire compris ; posé à portée d'un dépôt, une demande par seconde (plugin `logistique` : le premier dépôt du scénario à portée qui a la ressource la sert). Réservoir vide en vol : **panne sèche**, descente en autorotation là où il est ; posé sur terre, à sec, il reste au sol jusqu'à ce qu'un dépôt à portée le ravitaille ; en mer, perdu avec ses passagers.
 - **Bruit** : en vol, le rotor s'entend une fois par seconde à sa portée ; les zombies y vont, comme pour un tir.
 - Ouessant, vraies tiles : posé sur l'aérodrome, vol de 2,4 km jusqu'à Lampaul en 84 s (montée et descente de 25 s), posé à 30 m du point, groupe à bord en 32 s.
+- **Avions** (`aeronefs/avion.rs`, voilure fixe) : posés sur une piste en dur lue dans les tiles, ils décollent **face au vent** réel depuis le seuil, en roulant jusqu'à leur vitesse de décollage ; en vol, ils tournent vers leur point à leur taux de virage, à vitesse constante ; `Tenir` : attente en rond ; atterrissage sur la piste en dur la plus proche, face au vent, par une approche finale dans l'axe, puis roulage en freinant ; une piste trop courte pour le type est refusée. Panne sèche : il plane droit devant et s'écrase. Le mod `base` a deux **Rafale C** (AASM Hammer ; AASM Hammer incendiaires, arme fictive), posés sur la piste d'Ouessant, et 12 + 12 bombes au dépôt ; le réarmement se fait posé, au dépôt.
+- **Frappes** (`frappes.rs`, D-02) : consigne `Frapper` (axe de frappe ordonné par le joueur) : l'avion rejoint un point d'entrée en amont, suit l'axe et largue chaque bombe quand son point visé est à portée de largage, puis rentre se poser. Genre `bombe` (munition de RESOURCES.md, portée de largage, vitesse, précision, rayons létal, de souffle et de feu, portée du bruit). Le tick et le point d'impact sont fixés au largage (précision comprise), donc indépendants des threads. **En vol, une bombe est une unité** : numéro dans la suite des unités, position déduite du largage (vol plané qui s'incline, hauteur h · (1 − s²), puis piqué sur le point d'impact) ; elle est envoyée aux clients (`MunitionVue`), qui la dessinent et la suivent comme un véhicule ; elle ne reçoit pas d'ordre. Ouessant, vraies tiles (Rafale AASM sur le Cranou) : 6 bombes larguées à 10 km et 6 000 m, 47 s de vol. À l'impact, l'explosion tue les zombies dans le rayon létal, puis de moins en moins jusqu'au rayon de souffle (les fantassins aussi), fait du bruit, et une bombe incendiaire allume la végétation.
+- **Feu** (`incendies.rs`, A-06) : chaque case de 2 m de végétation (un genre `combustible` par classe de l'occupation du sol : 10 dans `base`) est intacte, en feu jusqu'à un tick de fin, puis brûlée ; seules les cases en feu coûtent. Propagation **en temps d'arrivée** (Dijkstra déroulé au fil du temps : une file triée par tick), vitesse du combustible × effet du vent dans le sens de la propagation, de l'humidité et de la pluie réelles ; une forte pluie éteint. Le feu passe d'une tile à l'autre (il active la voisine), dégage une fumée, et les zombies pris dedans s'enflamment : ils continuent d'avancer, allument les cases où ils passent, puis meurent au bout de `duree_brulure`. Les clients reçoivent les cases en feu et brûlées par plages (`Feux`). Pas encore : relief, bâtiments, humains face au feu.
 - À venir : équipage individuel (pilote, copilote, mécanicien) qui survit à un crash, armement de sabord, patrouilles et waypoints, charge suspendue, météo (plafond, visibilité, vent), maintenance.
 
 ## Règles

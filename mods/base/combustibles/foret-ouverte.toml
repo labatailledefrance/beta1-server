@@ -1,0 +1,12 @@
+#:schema ../../../schema/objet.schema.json
+# Forêt ouverte : herbe et arbres épars (SYSTEMES, feu ; A-06).
+# Ordres de grandeur des feux réels, à vérifier ; à régler en tests de jeu (D-06).
+[combustible]
+vegetation = "Forêt ouverte"
+# m/min, sans vent, végétation sèche.
+vitesse = 1.5
+# min, combustion d'une case de 2 m.
+duree = 8.0
+facteur_vent = 0.30
+# %, humidité de l'air au-delà de laquelle le feu ne se propage plus.
+humidite_extinction = 85.0

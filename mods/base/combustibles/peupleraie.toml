@@ -1,0 +1,12 @@
+#:schema ../../../schema/objet.schema.json
+# Peupleraie : fonds de vallée humides (SYSTEMES, feu ; A-06).
+# Ordres de grandeur des feux réels, à vérifier ; à régler en tests de jeu (D-06).
+[combustible]
+vegetation = "Peupleraie"
+# m/min, sans vent, végétation sèche.
+vitesse = 0.4
+# min, combustion d'une case de 2 m.
+duree = 15.0
+facteur_vent = 0.25
+# %, humidité de l'air au-delà de laquelle le feu ne se propage plus.
+humidite_extinction = 75.0

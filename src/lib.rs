@@ -7,7 +7,10 @@
 //! - [`catalogue`] : mods, objets TOML, textes Fluent, validation, compilation (E-02, F-03) ;
 //! - [`tiles`] : publication de tiles, terrain, activation à tick fixé ;
 //! - [`routes`] : réseau routier national, CCH, une métrique par classe d'itinéraire ;
-//! - [`zombies`] : peuplement des tiles actives, errance ;
+//! - [`zombies`] : peuplement des tiles actives, errance, chasse, souffle et feu ;
+//! - [`aeronefs`] : hélicoptères et avions, vol, transport, carburant, bombes ;
+//! - [`frappes`] : bombes guidées en vol, explosions ;
+//! - [`incendies`] : feu de la végétation, case par case (A-06) ;
 //! - [`unites`] : unités amies, ordres (états désirés) et boucle de réconciliation (D-01, D-02) ;
 //! - [`determinisme`] : hash d'état ;
 //! - [`reseau`] : WebSocket, handshake, send queue bornée par client.
@@ -16,6 +19,8 @@ pub mod aeronefs;
 pub mod app;
 pub mod catalogue;
 pub mod determinisme;
+pub mod frappes;
+pub mod incendies;
 pub mod logistique;
 pub mod meteo;
 pub mod reseau;

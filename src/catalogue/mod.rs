@@ -75,8 +75,9 @@ impl fmt::Display for Erreurs {
 impl std::error::Error for Erreurs {}
 
 pub use beta1_common::catalogue::{
-    AeronefInitial, ClasseItineraire, DepotInitial, GroupeInitial, IdAeronef, IdArme, IdItineraire, IdUnite, IdZombie,
-    Motorisation, Scenario, Textes, TypeAeronef, TypeArme, TypeUnite, TypeZombie, identifiant_valide,
+    AeronefInitial, ClasseItineraire, DepotInitial, GroupeInitial, IdAeronef, IdArme, IdBombe, IdCombustible,
+    IdItineraire, IdUnite, IdZombie, Motorisation, Scenario, Textes, TypeAeronef, TypeArme, TypeBombe, TypeCombustible,
+    TypeUnite, TypeZombie, VoilureFixe, identifiant_valide,
 };
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
@@ -185,7 +186,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     let mut scenarios = Vec::new();
     let mut itineraires = Vec::new();
     let mut armes: Vec<TypeArme> = Vec::new();
-    let mut aeronefs: Vec<TypeAeronef> = Vec::new();
+    let mut bombes: Vec<TypeBombe> = Vec::new();
+    let mut combustibles: Vec<TypeCombustible> = Vec::new();
     for ((_, id), lu) in &objets {
         match &lu.objet {
             Objet::Zombie(z) => match compiler_zombie(id, z) {
@@ -196,19 +198,36 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     }
                 }
             },
-            Objet::Scenario(_) | Objet::Unite(_) | Objet::Style(_) => {}
-            Objet::Aeronef(a) => aeronefs.push(TypeAeronef {
+            Objet::Scenario(_) | Objet::Unite(_) | Objet::Style(_) | Objet::Aeronef(_) => {}
+            Objet::Bombe(b) => bombes.push(TypeBombe {
                 id: id.clone(),
-                vitesse: (a.vitesse / 3.6) as f32,
-                vitesse_verticale: a.vitesse_verticale as f32,
-                hauteur_croisiere: a.hauteur_croisiere as f32,
-                places: a.places,
-                carburant: a.carburant.clone(),
-                reservoir: a.reservoir as f32,
-                consommation: (a.consommation / 3600.0) as f32,
-                debit_plein: (a.debit_plein / 60.0) as f32,
-                portee_bruit: a.portee_bruit as f32,
+                munition: b.munition.clone(),
+                portee_largage: (b.portee_largage * 1000.0) as f32,
+                vitesse: b.vitesse as f32,
+                precision: b.precision as f32,
+                rayon_letal: b.rayon_letal as f32,
+                rayon_souffle: b.rayon_souffle as f32,
+                rayon_feu: b.rayon_feu as f32,
+                portee_bruit: b.portee_bruit as f32,
             }),
+            Objet::Combustible(c) => {
+                let classe = beta1_common::tile::codes::VEGETATION.iter().position(|v| *v == c.vegetation);
+                match classe {
+                    Some(k) if k > 0 && !combustibles.iter().any(|x| usize::from(x.vegetation) == k) => combustibles
+                        .push(TypeCombustible {
+                            id: id.clone(),
+                            vegetation: k as u8,
+                            vitesse: (c.vitesse / 60.0) as f32,
+                            duree: (c.duree * 60.0) as f32,
+                            facteur_vent: c.facteur_vent as f32,
+                            humidite_extinction: c.humidite_extinction as f32,
+                        }),
+                    Some(_) => erreurs
+                        .ajouter(&lu.chemin, format!("vegetation « {} » déjà dans un autre combustible", c.vegetation)),
+                    // Déjà signalé par la vérification.
+                    None => {}
+                }
+            }
             Objet::Arme(a) => armes.push(TypeArme {
                 id: id.clone(),
                 munition: a.munition.clone(),
@@ -228,6 +247,39 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             }),
             Objet::Itineraire(i) => itineraires.push(compiler_itineraire(id, i)),
         }
+    }
+    // Les aéronefs renvoient aux bombes : après elles.
+    let mut aeronefs: Vec<TypeAeronef> = Vec::new();
+    for ((_, id), lu) in &objets {
+        let Objet::Aeronef(a) = &lu.objet else { continue };
+        let emport = match &a.emport {
+            None => None,
+            Some(e) => match bombes.binary_search_by(|b| b.id.as_str().cmp(&e.bombe)) {
+                Ok(i) => Some((IdBombe(i as u16), e.nombre)),
+                Err(_) => {
+                    erreurs.ajouter(&lu.chemin, format!("emport.bombe « {} » : aucune bombe de ce nom", e.bombe));
+                    continue;
+                }
+            },
+        };
+        aeronefs.push(TypeAeronef {
+            id: id.clone(),
+            vitesse: (a.vitesse / 3.6) as f32,
+            vitesse_verticale: a.vitesse_verticale as f32,
+            hauteur_croisiere: a.hauteur_croisiere as f32,
+            places: a.places,
+            carburant: a.carburant.clone(),
+            reservoir: a.reservoir as f32,
+            consommation: (a.consommation / 3600.0) as f32,
+            debit_plein: (a.debit_plein / 60.0) as f32,
+            portee_bruit: a.portee_bruit as f32,
+            voilure_fixe: a.voilure_fixe.as_ref().map(|f| VoilureFixe {
+                vitesse_min: (f.vitesse_min / 3.6) as f32,
+                roulage: f.roulage as f32,
+                virage: f.virage.to_radians() as f32,
+            }),
+            emport,
+        });
     }
     if itineraires.len() > u8::MAX as usize {
         erreurs.ajouter(racine, "plus de 255 classes d'itinéraire");
@@ -337,6 +389,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         scenarios,
         itineraires,
         armes,
+        bombes,
+        combustibles,
         unites,
         aeronefs,
         textes,
@@ -488,6 +542,7 @@ fn compiler_zombie(id: &str, z: &objets::Zombie) -> Result<TypeZombie, Vec<Strin
         duree_attirance: ticks("duree_attirance", z.duree_attirance, &mut e),
         rayon_contact: z.rayon_contact as f32,
         delai_zombification: ticks("delai_zombification", z.delai_zombification, &mut e),
+        duree_brulure: ticks("duree_brulure", z.duree_brulure, &mut e),
     };
     if z.vitesse_course < z.vitesse_errance {
         e.push("vitesse_course inférieure à vitesse_errance".to_owned());

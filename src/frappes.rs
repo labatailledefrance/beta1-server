@@ -1,0 +1,224 @@
+//! Frappes (SYSTEMES, appuis-feux ; D-02) : bombes guidées en vol, puis explosions.
+//!
+//! Un avion largue une bombe ([`Largage`], phase Mouvement) ; guidée, elle vole
+//! seule jusqu'à son point visé, à sa vitesse moyenne, et y explose au tick
+//! calculé au largage, à sa précision près ([`Explosion`], phase Combat). Chaque
+//! plugin y réagit pour ce qui le regarde : les zombies et les fantassins pris
+//! dans le souffle, le bruit qui attire les zombies, le feu d'une bombe
+//! incendiaire ([`crate::incendies`]).
+//!
+//! L'heure et le point d'impact ne dépendent que du largage : comme un message
+//! programmé à une date fixe, il tombe au même tick quel que soit le nombre de threads.
+//!
+//! En vol, une bombe est une unité qu'on voit et qu'on suit : elle prend un numéro
+//! dans la suite des unités, et sa position à chaque tick se déduit du largage
+//! ([`BombeEnVol::position`]) : vol plané qui s'incline, puis piqué sur le point
+//! d'impact. Elle ne reçoit pas d'ordre.
+
+use bevy::prelude::*;
+
+use beta1_common::geo::Pos;
+use beta1_common::rng::{hash3, uniform};
+
+use crate::app::{Phase, ScenarioEnCours, Tick};
+use crate::catalogue::{Catalogue, IdBombe};
+use crate::unites::ProchaineUnite;
+use crate::zombies::DT;
+
+/// Une bombe larguée par un aéronef (phase Mouvement).
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Largage {
+    /// Numéro de l'aéronef.
+    pub aeronef: u32,
+    /// Bombe.
+    pub bombe: IdBombe,
+    /// Point de largage, au sol sous l'aéronef.
+    pub de: Pos,
+    /// Hauteur de largage (m).
+    pub hauteur: f32,
+    /// Point visé.
+    pub vise: Pos,
+    /// Rang de la bombe sur l'axe de frappe.
+    pub rang: u16,
+}
+
+/// Une bombe explose (phase Combat, dans [`Explosions`]).
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Explosion {
+    /// Point d'impact.
+    pub pos: Pos,
+    /// Bombe.
+    pub bombe: IdBombe,
+    /// Identifiant de l'explosion (hasard des effets).
+    pub id: u64,
+}
+
+/// Une bombe en vol.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BombeEnVol {
+    /// Tick de l'impact.
+    pub impact: u64,
+    /// Point d'impact.
+    pub pos: Pos,
+    /// Bombe.
+    pub bombe: IdBombe,
+    /// Identifiant : (tick du largage, aéronef, rang) mêlés.
+    pub id: u64,
+    /// Numéro, dans la suite des unités : le client la voit et la suit comme une unité.
+    pub numero: u32,
+    /// Numéro de l'aéronef qui l'a larguée.
+    pub tireur: u32,
+    /// Tick du largage.
+    pub largage: u64,
+    /// Point de largage, au sol sous l'aéronef.
+    pub de: Pos,
+    /// Hauteur de largage (m).
+    pub hauteur: f32,
+}
+
+impl BombeEnVol {
+    /// Position au sol, hauteur (m) et cap (radians) au tick `t` : elle glisse en
+    /// ligne droite du point de largage au point d'impact, et sa hauteur suit
+    /// h · (1 − s²) (s : part du vol écoulée), d'un vol presque à plat à un
+    /// piqué final, comme une bombe planante guidée.
+    pub fn position(&self, t: u64) -> (Pos, f32, f32) {
+        let duree = self.impact.saturating_sub(self.largage).max(1) as f32;
+        let s = (t.saturating_sub(self.largage) as f32 / duree).min(1.0);
+        let v = self.de.vector_to(self.pos);
+        let cap = if v == [0.0; 2] { 0.0 } else { v[1].atan2(v[0]) };
+        (self.de.offset([v[0] * s, v[1] * s]), self.hauteur * (1.0 - s * s), cap)
+    }
+}
+
+/// Bombes en vol, triées par (tick d'impact, identifiant).
+#[derive(Resource, Debug, Clone, Default)]
+pub struct BombesEnVol(pub Vec<BombeEnVol>);
+
+/// Bombes larguées et explosions depuis le démarrage.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Bilan {
+    /// Bombes larguées.
+    pub larguees: u64,
+    /// Explosions.
+    pub explosions: u64,
+}
+
+/// Lancement des bombes et explosions : les effets se rangent après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Explosions;
+
+/// Plugin des frappes.
+pub struct FrappesPlugin;
+
+impl Plugin for FrappesPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<Largage>()
+            .add_message::<Explosion>()
+            .init_resource::<BombesEnVol>()
+            .init_resource::<Bilan>()
+            .add_systems(FixedUpdate, (lancer, exploser).chain().in_set(Phase::Combat).in_set(Explosions));
+    }
+}
+
+/// Met en vol les bombes larguées : tick et point d'impact fixés dès le largage.
+fn lancer(
+    tick: Res<Tick>,
+    scenario: Res<ScenarioEnCours>,
+    catalogue: Res<Catalogue>,
+    mut lus: MessageReader<Largage>,
+    mut en_vol: ResMut<BombesEnVol>,
+    mut bilan: ResMut<Bilan>,
+    mut prochain: ResMut<ProchaineUnite>,
+) {
+    let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
+    let mut nouvelles = false;
+    for l in lus.read() {
+        let Some(b) = catalogue.bombe(l.bombe) else { continue };
+        let id = hash3(graine ^ tick.0, u64::from(l.aeronef), u64::from(l.rang));
+        // Vol : distance oblique à la vitesse moyenne ; impact à la précision près.
+        let d = l.de.distance(l.vise).hypot(l.hauteur);
+        let ticks = (d / b.vitesse / DT).ceil().max(1.0) as u64;
+        let angle = uniform(id) * std::f32::consts::TAU;
+        let ecart = b.precision * uniform(hash3(id, 1, 0)).sqrt();
+        let pos = l.vise.offset([ecart * angle.cos(), ecart * angle.sin()]);
+        let numero = prochain.0;
+        prochain.0 += 1;
+        en_vol.0.push(BombeEnVol {
+            impact: tick.0 + ticks,
+            pos,
+            bombe: l.bombe,
+            id,
+            numero,
+            tireur: l.aeronef,
+            largage: tick.0,
+            de: l.de,
+            hauteur: l.hauteur,
+        });
+        bilan.larguees += 1;
+        nouvelles = true;
+        info!(
+            "bombe {} larguée par l'aéronef {} au tick {} : impact dans {:.1} s à {:.0} m du point visé",
+            b.id,
+            l.aeronef,
+            tick.0,
+            ticks as f32 * DT,
+            ecart
+        );
+    }
+    if nouvelles {
+        en_vol.0.sort_unstable_by_key(|b| (b.impact, b.id));
+    }
+}
+
+/// Fait exploser les bombes arrivées, dans l'ordre.
+fn exploser(
+    tick: Res<Tick>,
+    mut en_vol: ResMut<BombesEnVol>,
+    mut explosions: MessageWriter<Explosion>,
+    mut bilan: ResMut<Bilan>,
+) {
+    let n = en_vol.0.iter().take_while(|b| b.impact <= tick.0).count();
+    if n == 0 {
+        return;
+    }
+    for b in en_vol.0.drain(..n) {
+        explosions.write(Explosion { pos: b.pos, bombe: b.bombe, id: b.id });
+        bilan.explosions += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use beta1_common::geo::TileId;
+
+    #[test]
+    fn trajectoire_planee_puis_piquee() {
+        let de = Pos { tile: TileId { ix: 104, iy: 6848 }, local: [0.0, 0.0] };
+        let b = BombeEnVol {
+            impact: 1200,
+            pos: de.offset([3000.0, 0.0]),
+            bombe: IdBombe(0),
+            id: 1,
+            numero: 40,
+            tireur: 7,
+            largage: 1000,
+            de,
+            hauteur: 3000.0,
+        };
+        // Au largage : sous l'avion, à sa hauteur, cap vers l'est.
+        let (p, h, cap) = b.position(1000);
+        assert!(p.distance(de) < 0.01 && (h - 3000.0).abs() < 0.01 && cap.abs() < 1e-6);
+        // À mi-vol : à mi-chemin, encore aux trois quarts de sa hauteur (vol plané).
+        let (p, h, _) = b.position(1100);
+        assert!((p.distance(de) - 1500.0).abs() < 0.5 && (h - 2250.0).abs() < 0.5);
+        // Le piqué : elle perd plus de hauteur dans le dernier dixième que dans le premier.
+        let perte = |a, z| b.position(a).1 - b.position(z).1;
+        assert!(perte(1180, 1200) > 5.0 * perte(1000, 1020));
+        // À l'impact et après : au point d'impact, au sol.
+        for t in [1200, 1300] {
+            let (p, h, _) = b.position(t);
+            assert!(p.distance(b.pos) < 0.01 && h == 0.0);
+        }
+    }
+}
