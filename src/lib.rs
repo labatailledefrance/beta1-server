@@ -22,4 +22,5 @@ pub mod reseau;
 pub mod routes;
 pub mod tiles;
 pub mod unites;
+pub mod vehicules;
 pub mod zombies;

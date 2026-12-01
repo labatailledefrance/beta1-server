@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# Leclerc XLR (documentation/game-elements/units/vehicules-lourds/leclerc.md).
+# Leclerc rénové (XLR) : mobilité inchangée.
+# Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
+# à régler en tests de jeu (D-06). Armes de bord : à venir.
+[unite]
+itineraire = "char"
+# Hors route (40 km/h), puis sur la route au plus (70 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 11.1
+vitesse_course = 19.4
+modele = "leclerc-xlr"
+
+[unite.vehicule]
+places = 0
+carburant = "F-34"
+# Litres ; consommation en L/100 km.
+reservoir = 1300.0
+consommation = 300.0
+debit_plein = 100.0
+portee_bruit = 1500.0
+ecart = 15.0

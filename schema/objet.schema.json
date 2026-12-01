@@ -125,6 +125,14 @@
           "maximum": 6000.0,
           "minimum": 1.0
         },
+        "modele": {
+          "description": "Modèle 3D (nom dans `modeles/vehicules.p24v` de beta1-assets) : de l'affichage,\nhors du hash d'état.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "places": {
           "description": "Passagers au plus (l'équipage n'en fait pas partie).",
           "type": "integer",
@@ -834,6 +842,25 @@
           "description": "Classe d'itinéraire sur le réseau routier (identifiant d'un objet `itineraire`).",
           "type": "string"
         },
+        "modele": {
+          "description": "Modèle 3D (nom dans `modeles/vehicules.p24v` de beta1-assets) : de l'affichage,\nhors du hash d'état.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "vehicule": {
+          "description": "Motorisation : l'unité est un véhicule terrestre. `vitesse_marche` est alors sa\nvitesse hors route, `vitesse_course` sa vitesse maximale sur route.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Vehicule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "vitesse_course": {
           "description": "Vitesse de course, ou maximale (m/s).",
           "type": "number",
@@ -854,6 +881,68 @@
         "itineraire",
         "vitesse_marche",
         "vitesse_course"
+      ]
+    },
+    "Vehicule": {
+      "description": "Motorisation d'un véhicule terrestre. Valeurs publiques approchées, à vérifier (D-06).",
+      "type": "object",
+      "properties": {
+        "carburant": {
+          "description": "Carburant : nom exact de RESOURCES.md.",
+          "type": "string"
+        },
+        "consommation": {
+          "description": "Consommation en roulant (L/100 km).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 0.0
+        },
+        "debit_plein": {
+          "description": "Débit du plein à l'arrêt, depuis un dépôt (L/min).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 1.0
+        },
+        "ecart": {
+          "description": "Écart entre deux véhicules d'une formation, ou au déploiement (m) ; 12 par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 12.0,
+          "maximum": 100.0,
+          "minimum": 2.0
+        },
+        "places": {
+          "description": "Passagers au plus (l'équipage n'en fait pas partie).",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "portee_bruit": {
+          "description": "Portée du bruit du moteur en marche (m) : les zombies qui l'entendent y vont.",
+          "type": "number",
+          "format": "double",
+          "maximum": 20000.0,
+          "minimum": 0.0
+        },
+        "reservoir": {
+          "description": "Contenance du réservoir (L).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100000.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "places",
+        "carburant",
+        "reservoir",
+        "consommation",
+        "debit_plein",
+        "portee_bruit"
       ]
     },
     "Vitesses": {

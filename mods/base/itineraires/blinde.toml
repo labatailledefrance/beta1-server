@@ -1,5 +1,5 @@
 #:schema ../../../schema/objet.schema.json
-# Blindé à roues : VBCI, Griffon (masse à vérifier). Valeurs de P-09 et P-26 : hypothèses, à vérifier.
+# Blindé à roues : VBCI, Griffon, Jaguar, VCP (masse à vérifier). Valeurs de P-09 et P-26 : hypothèses, à vérifier.
 [itineraire]
 chenille = false
 gabarit = { masse = 29.0, largeur = 3.0, hauteur = 3.5 }

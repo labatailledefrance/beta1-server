@@ -159,6 +159,11 @@ pub struct BruitRotor {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Pilotage;
 
+/// Embarquement, débarquement et demandes de plein des aéronefs (phase Logistique,
+/// avant le service des dépôts) : les véhicules terrestres passent après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SoutesAeronefs;
+
 /// Aéronefs du scénario pas encore posés : (aéronef).
 #[derive(Resource, Debug, Clone, Default)]
 struct AeronefsEnAttente(Vec<AeronefInitial>);
@@ -182,10 +187,13 @@ impl Plugin for AeronefsPlugin {
             .add_systems(FixedUpdate, voler.in_set(Phase::Mouvement))
             .add_systems(
                 FixedUpdate,
-                (embarquer, debarquer, demander_plein.before(Service), recevoir_plein.after(Service))
+                (embarquer, debarquer, demander_plein)
                     .chain()
-                    .in_set(Phase::Logistique),
-            );
+                    .in_set(Phase::Logistique)
+                    .in_set(SoutesAeronefs)
+                    .before(Service),
+            )
+            .add_systems(FixedUpdate, recevoir_plein.in_set(Phase::Logistique).after(Service));
     }
 }
 

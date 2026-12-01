@@ -17,6 +17,7 @@ use crate::logistique::Depot;
 use crate::meteo::Meteo;
 use crate::tiles::{Donnees, TilesActives};
 use crate::unites::{ABord, Feu, Mobile, Mordue, Ordre, Trajet, Unite};
+use crate::vehicules::{Carburant, Passagers};
 use crate::zombies::{Stocks, Zombies};
 
 /// Ce que le hash lit d'une unité.
@@ -57,6 +58,7 @@ fn hacher(
     unites: Query<EtatUnite>,
     a_bord: Query<(&Unite, &ABord)>,
     aeronefs: Query<EtatAeronef>,
+    vehicules: Query<(&Unite, &Carburant, &Passagers)>,
     depots: Query<&Depot>,
     meteo: Res<Meteo>,
     mut hash: ResMut<StateHash>,
@@ -128,6 +130,18 @@ fn hacher(
         h = hash3(h, s.0.len() as u64, 0);
         for &p in &s.0 {
             h = hash3(h, u64::from(p), 0);
+        }
+    }
+    // Véhicules terrestres, par numéro : carburant et passagers.
+    let mut v: Vec<_> = vehicules.iter().collect();
+    v.sort_unstable_by_key(|(u, ..)| u.numero);
+    h = hash3(h, v.len() as u64, 0);
+    for (u, c, p) in v {
+        let drapeaux = u64::from(p.debarquer) | u64::from(c.au_plein) << 1;
+        h = hash3(h, u64::from(u.numero) | drapeaux << 32, c.litres.to_bits() as u64);
+        h = hash3(h, p.liste.len() as u64, 0);
+        for &x in &p.liste {
+            h = hash3(h, u64::from(x), 0);
         }
     }
     // Dépôts, par rang.

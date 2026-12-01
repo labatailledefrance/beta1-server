@@ -42,6 +42,10 @@ pub struct Reseau {
     metriques: Vec<(Vec<u32>, Metric)>,
     /// Arêtes par case de 250 m : (case, arête), triés (accroche d'une position).
     cases: Vec<(u64, u32)>,
+    /// Composante connexe de chaque nœud (toutes routes, sans orientation).
+    composante: Vec<u32>,
+    /// Nœuds de chaque composante.
+    taille: Vec<u32>,
 }
 
 /// Côté d'une case de l'index d'accroche, au 1/16 m.
@@ -112,7 +116,8 @@ impl Reseau {
             })
             .collect();
         let cases = index_des_cases(&graphe);
-        Reseau { graphe, debut, arcs, cch, metriques, cases }
+        let (composante, taille) = composantes(&graphe);
+        Reseau { graphe, debut, arcs, cch, metriques, cases, composante, taille }
     }
 
     /// Nombre de classes personnalisées.
@@ -140,6 +145,16 @@ impl Reseau {
     /// Arête de la classe `c` la plus proche de `p`, à moins de `rayon` m ; à
     /// égalité, la plus petite. Seules les arêtes praticables dans un sens au moins.
     pub fn accrocher(&self, c: IdItineraire, p: Pos, rayon: f64) -> Option<Accroche> {
+        self.accrocher_dans(c, p, rayon, None)
+    }
+
+    /// Composante connexe d'une arête.
+    fn composante_de(&self, e: u32) -> u32 {
+        self.composante[self.graphe.u[e as usize] as usize]
+    }
+
+    /// Comme [`Reseau::accrocher`], à une arête de la composante `dans` si elle est donnée.
+    fn accrocher_dans(&self, c: IdItineraire, p: Pos, rayon: f64, dans: Option<u32>) -> Option<Accroche> {
         let (w, _) = self.metriques.get(c.0 as usize)?;
         let a = absolue(p);
         let q = [a[0] * 16.0, a[1] * 16.0];
@@ -153,6 +168,9 @@ impl Reseau {
                 for &(_, e) in self.cases[d..].iter().take_while(|x| x.0 == k) {
                     let eu = e as usize;
                     if w[2 * eu] >= INFINI && w[2 * eu + 1] >= INFINI {
+                        continue;
+                    }
+                    if dans.is_some_and(|k| self.composante_de(e) != k) {
                         continue;
                     }
                     let pts = self.graphe.edge_points(eu);
@@ -190,8 +208,22 @@ impl Reseau {
     /// sont comparées (P-26).
     pub fn itineraire(&self, c: IdItineraire, a: Pos, b: Pos, rayon: f64) -> Option<Vec<PointRoute>> {
         let (w, metrique) = self.metriques.get(c.0 as usize)?;
-        let x = self.accrocher(c, a, rayon)?;
-        let y = self.accrocher(c, b, rayon)?;
+        let (mut x, mut y) = (self.accrocher(c, a, rayon)?, self.accrocher(c, b, rayon)?);
+        // Deux bouts sur des morceaux du réseau qui ne se rejoignent pas (une piste
+        // isolée, un parking) : chacun est réaccroché dans le morceau de l'autre, et
+        // l'on garde le plus grand morceau atteignable des deux bouts.
+        let (kx, ky) = (self.composante_de(x.arete), self.composante_de(y.arete));
+        if kx != ky {
+            let mut options = Vec::new();
+            if let Some(x2) = self.accrocher_dans(c, a, rayon, Some(ky)) {
+                options.push((self.taille[ky as usize], x2, y));
+            }
+            if let Some(y2) = self.accrocher_dans(c, b, rayon, Some(kx)) {
+                options.push((self.taille[kx as usize], x, y2));
+            }
+            let (_, x2, y2) = options.into_iter().max_by_key(|o| o.0)?;
+            (x, y) = (x2, y2);
+        }
         let (ex, ey) = (x.arete as usize, y.arete as usize);
         let long = |e: usize| (f64::from(self.graphe.length_mm[e]) / 1000.0).max(0.01);
         // Part du temps de l'arc `arc` pour la fraction `f` de son arête.
@@ -295,6 +327,38 @@ impl Reseau {
         let e = (a / 2) as usize;
         if a.is_multiple_of(2) { self.graphe.v[e] } else { self.graphe.u[e] }
     }
+}
+
+/// Composantes connexes du graphe (union-find, sans orientation) : numéro de la
+/// composante de chaque nœud, nombre de nœuds de chaque composante.
+fn composantes(g: &RoadGraph) -> (Vec<u32>, Vec<u32>) {
+    let n = g.node_count();
+    let mut parent: Vec<u32> = (0..n as u32).collect();
+    fn racine(p: &mut [u32], mut x: u32) -> u32 {
+        while p[x as usize] != x {
+            p[x as usize] = p[p[x as usize] as usize];
+            x = p[x as usize];
+        }
+        x
+    }
+    for e in 0..g.edge_count() {
+        let (a, b) = (racine(&mut parent, g.u[e]), racine(&mut parent, g.v[e]));
+        if a != b {
+            parent[a.max(b) as usize] = a.min(b);
+        }
+    }
+    let mut numero = vec![u32::MAX; n];
+    let (mut composante, mut taille) = (vec![0u32; n], Vec::new());
+    for x in 0..n as u32 {
+        let r = racine(&mut parent, x) as usize;
+        if numero[r] == u32::MAX {
+            numero[r] = taille.len() as u32;
+            taille.push(0);
+        }
+        composante[x as usize] = numero[r];
+        taille[numero[r] as usize] += 1;
+    }
+    (composante, taille)
 }
 
 /// Arêtes par case de 250 m traversée par leur géométrie, triées.

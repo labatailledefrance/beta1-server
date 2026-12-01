@@ -336,8 +336,15 @@ fn comptes_des_tiles_eloignees() {
 fn unites_et_tirs_proches_de_la_vue() {
     use beta1_common::protocol::{TirVue, UniteVue};
     use beta1_server::reseau::unites_vues;
-    let u =
-        |numero, d: f32| UniteVue { numero, genre: 0, pos: CAMERA.offset([d, 0.0]), cap: 0, drapeaux: 0, but: None };
+    let u = |numero, d: f32| UniteVue {
+        numero,
+        genre: 0,
+        pos: CAMERA.offset([d, 0.0]),
+        cap: 0,
+        drapeaux: 0,
+        but: None,
+        vehicule: None,
+    };
     let inst = Instantane {
         tick: 12,
         unites: vec![u(1, 10.0), u(2, 4900.0), u(3, 5100.0)],

@@ -42,6 +42,8 @@ pub struct Demande {
     pub classe: IdItineraire,
     /// Vitesse de l'unité (m/s), hors route.
     pub vitesse: f32,
+    /// Vitesse maximale de l'unité sur la route (m/s), bornée par sa classe d'itinéraire.
+    pub vitesse_route: f32,
     /// Départ.
     pub depart: Pos,
     /// But.
@@ -75,7 +77,7 @@ pub fn calculer(d: &Demande) -> Option<Vec<Pas>> {
         Some(l) => out.extend(hors(l)),
         None => out.push(Pas { pos: premier, vitesse: d.vitesse }),
     }
-    out.extend(route.iter().skip(1).map(|p| Pas { pos: p.pos, vitesse: p.vitesse.min(d.vitesse) }));
+    out.extend(route.iter().skip(1).map(|p| Pas { pos: p.pos, vitesse: p.vitesse.min(d.vitesse_route) }));
     match g.chemin(dernier, b, P_PIETON, MAX_CASES) {
         Some(l) => out.extend(hors(l)),
         None => out.push(Pas { pos: b, vitesse: d.vitesse }),

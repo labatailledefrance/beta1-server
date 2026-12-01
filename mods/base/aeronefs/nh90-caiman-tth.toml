@@ -17,3 +17,4 @@ reservoir = 2500.0
 consommation = 650.0
 debit_plein = 400.0
 portee_bruit = 2000.0
+modele = "nh90-caiman"

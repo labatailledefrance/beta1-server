@@ -31,6 +31,7 @@ use crate::meteo::MeteoPlugin;
 use crate::routes::RoutesPlugin;
 use crate::tiles::{Publication, TilesPlugin};
 use crate::unites::{UnitesPlugin, tiles_des_groupes};
+use crate::vehicules::VehiculesPlugin;
 use crate::zombies::ZombiesPlugin;
 
 /// Phases d'un tick, dans l'ordre.
@@ -185,6 +186,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         ZombiesPlugin,
         UnitesPlugin,
         AeronefsPlugin,
+        VehiculesPlugin,
         LogistiquePlugin,
         DeterminismePlugin,
         MeteoPlugin,

@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# Jaguar (documentation/game-elements/units/vehicules-legers/jaguar.md).
+# EBRC Jaguar (reconnaissance et combat) : pas de passagers.
+# Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
+# à régler en tests de jeu (D-06). Armes de bord : à venir.
+[unite]
+itineraire = "blinde"
+# Hors route (40 km/h), puis sur la route au plus (90 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 11.1
+vitesse_course = 25.0
+modele = "ebrc-jaguar"
+
+[unite.vehicule]
+places = 0
+carburant = "F-34"
+# Litres ; consommation en L/100 km.
+reservoir = 500.0
+consommation = 60.0
+debit_plein = 100.0
+portee_bruit = 1000.0
+ecart = 12.0

@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# VBCI (documentation/game-elements/units/vehicules-legers/vbci.md).
+# VBCI en version VCI : un groupe de combat débarqué à bord.
+# Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
+# à régler en tests de jeu (D-06). Armes de bord : à venir.
+[unite]
+itineraire = "blinde"
+# Hors route (40 km/h), puis sur la route au plus (100 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 11.1
+vitesse_course = 27.8
+modele = "vbci"
+
+[unite.vehicule]
+places = 9
+carburant = "F-34"
+# Litres ; consommation en L/100 km.
+reservoir = 500.0
+consommation = 70.0
+debit_plein = 100.0
+portee_bruit = 1000.0
+ecart = 12.0
