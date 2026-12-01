@@ -315,7 +315,7 @@ fn ordre_d_un_joueur_par_le_reseau_en_formation() {
         .iter()
         .map(|(_, _, o)| match o {
             Ordre::Rejoindre { but } => *but,
-            Ordre::Tenir => panic!("ordre non appliqué"),
+            _ => panic!("ordre non appliqué"),
         })
         .collect();
     assert_eq!(buts[0], but.offset([-1.5, 0.0]));

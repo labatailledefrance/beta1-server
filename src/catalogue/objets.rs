@@ -31,6 +31,8 @@ pub enum Objet {
     Unite(Unite),
     /// Arme : cadence, rafales, chargeur, précision (UNITS.md, Armement).
     Arme(Arme),
+    /// Aéronef : vol, emport, carburant (UNITS.md, aérien).
+    Aeronef(Aeronef),
     /// Style régional des bâtiments : teintes par matériau, par département (B-02).
     /// De l'affichage : hors du hash d'état.
     Style(Box<Style>),
@@ -45,6 +47,7 @@ impl Objet {
             Objet::Itineraire(_) => "itineraire",
             Objet::Unite(_) => "unite",
             Objet::Arme(_) => "arme",
+            Objet::Aeronef(_) => "aeronef",
             Objet::Style(_) => "style",
         }
     }
@@ -57,6 +60,7 @@ impl Objet {
             Objet::Itineraire(i) => i.verifier(erreurs),
             Objet::Unite(u) => u.verifier(erreurs),
             Objet::Arme(a) => a.verifier(erreurs),
+            Objet::Aeronef(a) => a.verifier(erreurs),
             Objet::Style(s) => s.verifier(erreurs),
         }
     }
@@ -202,6 +206,52 @@ pub struct Scenario {
     /// Groupes placés au départ.
     #[serde(default)]
     pub groupes: Vec<Groupe>,
+    /// Aéronefs posés au départ.
+    #[serde(default)]
+    pub aeronefs: Vec<AeronefPose>,
+    /// Dépôts au départ.
+    #[serde(default)]
+    pub depots: Vec<Depot>,
+}
+
+/// Aéronef posé au départ, sur la case libre la plus proche du point.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AeronefPose {
+    /// Zone de projection.
+    pub zone: ZoneProjection,
+    /// Abscisse dans la projection de la zone (m vers l'est).
+    pub x: f64,
+    /// Ordonnée dans la projection de la zone (m vers le nord).
+    pub y: f64,
+    /// Type (identifiant d'un objet `aeronef`).
+    #[serde(rename = "type")]
+    pub genre: String,
+    /// Remplissage du réservoir, de 0 à 1 ; plein par défaut.
+    #[serde(default = "plein")]
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub carburant: f64,
+}
+
+fn plein() -> f64 {
+    1.0
+}
+
+/// Dépôt au départ (SYSTEMES, logistique) : on y puise dans un rayon.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Depot {
+    /// Zone de projection.
+    pub zone: ZoneProjection,
+    /// Abscisse dans la projection de la zone (m vers l'est).
+    pub x: f64,
+    /// Ordonnée dans la projection de la zone (m vers le nord).
+    pub y: f64,
+    /// Rayon où l'on y puise (m).
+    #[schemars(range(min = 0.0, max = 5000.0))]
+    pub rayon: f64,
+    /// Stock par ressource (nom exact de RESOURCES.md) : litres, kilogrammes ou unités selon la ressource.
+    pub stocks: std::collections::BTreeMap<String, f64>,
 }
 
 /// Groupe placé au départ (D-01) : le premier membre commande.
@@ -261,6 +311,26 @@ impl Scenario {
                 erreurs.push(format!("groupes[{k}] : aucun membre"));
             }
             borne(&format!("groupes[{k}].rayon_degage"), g.rayon_degage, 0.0, 1000.0, erreurs);
+        }
+        for (k, a) in self.aeronefs.iter().enumerate() {
+            if !(0.0..cote).contains(&a.x) || !(-2.0e7..=2.0e7).contains(&a.y) {
+                erreurs.push(format!("aeronefs[{k}] : position hors de la zone"));
+            }
+            borne(&format!("aeronefs[{k}].carburant"), a.carburant, 0.0, 1.0, erreurs);
+        }
+        for (k, d) in self.depots.iter().enumerate() {
+            if !(0.0..cote).contains(&d.x) || !(-2.0e7..=2.0e7).contains(&d.y) {
+                erreurs.push(format!("depots[{k}] : position hors de la zone"));
+            }
+            borne(&format!("depots[{k}].rayon"), d.rayon, 0.0, 5000.0, erreurs);
+            for (ressource, &q) in &d.stocks {
+                if ressource.trim().is_empty() {
+                    erreurs.push(format!("depots[{k}] : ressource sans nom"));
+                }
+                if !(0.0..=1.0e9).contains(&q) {
+                    erreurs.push(format!("depots[{k}].stocks.{ressource} = {q} hors des bornes [0, 1e9]"));
+                }
+            }
         }
     }
 }
@@ -366,6 +436,52 @@ impl Unite {
         borne("vitesse_course", self.vitesse_course, 0.1, 100.0, erreurs);
         if self.vitesse_course < self.vitesse_marche {
             erreurs.push("vitesse_course inférieure à vitesse_marche".to_owned());
+        }
+    }
+}
+
+/// Aéronef. Valeurs publiques approchées, à vérifier (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Aeronef {
+    /// Vitesse de croisière (km/h).
+    #[schemars(range(min = 1.0, max = 3000.0))]
+    pub vitesse: f64,
+    /// Vitesse de montée et de descente (m/s).
+    #[schemars(range(min = 0.1, max = 100.0))]
+    pub vitesse_verticale: f64,
+    /// Hauteur de croisière au-dessus du sol (m).
+    #[schemars(range(min = 1.0, max = 6000.0))]
+    pub hauteur_croisiere: f64,
+    /// Passagers au plus (l'équipage n'en fait pas partie).
+    pub places: u16,
+    /// Carburant : nom exact de RESOURCES.md.
+    pub carburant: String,
+    /// Contenance du réservoir (L).
+    #[schemars(range(min = 1.0, max = 1000000.0))]
+    pub reservoir: f64,
+    /// Consommation en vol (L/h).
+    #[schemars(range(min = 0.0, max = 100000.0))]
+    pub consommation: f64,
+    /// Débit du plein au sol, depuis un dépôt (L/min).
+    #[schemars(range(min = 1.0, max = 10000.0))]
+    pub debit_plein: f64,
+    /// Portée du bruit du rotor en vol (m) : les zombies qui l'entendent y vont.
+    #[schemars(range(min = 0.0, max = 20000.0))]
+    pub portee_bruit: f64,
+}
+
+impl Aeronef {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("vitesse", self.vitesse, 1.0, 3000.0, erreurs);
+        borne("vitesse_verticale", self.vitesse_verticale, 0.1, 100.0, erreurs);
+        borne("hauteur_croisiere", self.hauteur_croisiere, 1.0, 6000.0, erreurs);
+        borne("reservoir", self.reservoir, 1.0, 1.0e6, erreurs);
+        borne("consommation", self.consommation, 0.0, 1.0e5, erreurs);
+        borne("debit_plein", self.debit_plein, 1.0, 1.0e4, erreurs);
+        borne("portee_bruit", self.portee_bruit, 0.0, 20000.0, erreurs);
+        if self.carburant.trim().is_empty() {
+            erreurs.push("carburant vide".to_owned());
         }
     }
 }

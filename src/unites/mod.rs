@@ -20,6 +20,14 @@
 //! tâche de fond et repris à un tick fixé ([`trajet`]) ; l'unité suit ses pas
 //! (à pied sur la grille, puis par la route, P-26) et attend sans bouger
 //! pendant le calcul.
+//!
+//! Un ordre `Embarquer` l'envoie à une place autour d'un aéronef posé ; arrivée,
+//! elle demande à monter ([`crate::aeronefs`]). À bord, elle n'a plus de
+//! [`Mobile`] : ni vue, ni tir, ni ordre, les zombies ne la voient pas ; elle
+//! [`ABord`] note son aéronef. Au débarquement, elle retrouve le sol et tient.
+//!
+//! Les unités au sol activent les tiles autour d'elles (A-13 ; la
+//! désactivation viendra avec la sauvegarde des tiles).
 
 pub mod combat;
 pub mod trajet;
@@ -30,10 +38,11 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::Consigne;
 use beta1_common::tile::sections::GRID;
 
+use crate::aeronefs::{Aeronef, Debarque, DemandeEmbarquement, Embarque, Perdue, Vol};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
 use crate::tiles::terrain::{CASE, P_EAU, P_PIETON, Terrain, case};
-use crate::tiles::{MiseEnService, TileActive, TilesActives};
+use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives};
 use crate::zombies::DT;
 pub use combat::{Abattu, Feu, TirEffectue, Tirs};
 pub use trajet::{DELAI_CHEMIN, MAX_LANCEMENTS, Planifications, Trajet};
@@ -48,6 +57,13 @@ const PASSAGE: f32 = 0.3;
 const ECART_REPLANIFIER: f32 = 2.0;
 /// Lissage de la vitesse observée (fraction par tick).
 const LISSAGE: f32 = 0.25;
+/// Rayon des places autour d'un aéronef où l'on attend pour embarquer (m).
+const RAYON_EMBARQUEMENT: f32 = 8.0;
+/// À moins de cela de sa place, l'unité demande à monter à bord (m) : avec
+/// [`RAYON_EMBARQUEMENT`], elle est à portée de l'aéronef.
+const PRES_DE_LA_PLACE: f32 = 6.0;
+/// Période de l'activation des tiles autour des unités (ticks) : 1 s.
+const PERIODE_ACTIVATION: u64 = 20;
 
 /// Identité d'une unité.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +100,30 @@ pub enum Ordre {
         /// Point à rejoindre.
         but: Pos,
     },
+    /// Rejoindre sa place près d'un aéronef posé, puis monter à bord.
+    Embarquer {
+        /// Numéro de l'aéronef.
+        vehicule: u32,
+        /// Place où attendre, près de lui.
+        but: Pos,
+    },
+}
+
+impl Ordre {
+    /// Point visé par l'ordre, s'il en a un.
+    pub fn but(&self) -> Option<Pos> {
+        match *self {
+            Ordre::Tenir => None,
+            Ordre::Rejoindre { but } | Ordre::Embarquer { but, .. } => Some(but),
+        }
+    }
+}
+
+/// Unité à bord d'un aéronef : elle n'a plus de [`Mobile`].
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ABord {
+    /// Numéro de l'aéronef.
+    pub vehicule: u32,
 }
 
 /// Ce que l'unité fait à ce tick, décidé en phase Decision.
@@ -121,6 +161,10 @@ pub struct Pertes;
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ReceptionOrdres;
 
+/// Déploiement des groupes du scénario : qui numérote après eux se range après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Deploiement;
+
 /// Écart entre deux places d'une formation (m).
 pub const ECART_FORMATION: f32 = 3.0;
 
@@ -128,7 +172,7 @@ pub const ECART_FORMATION: f32 = 3.0;
 #[derive(Resource, Debug, Clone, Default)]
 pub struct GroupesEnAttente(pub Vec<(u32, GroupeInitial)>);
 
-/// Prochain numéro d'unité.
+/// Prochain numéro d'unité ou d'aéronef (une seule suite : les ordres les désignent de la même façon).
 #[derive(Resource, Debug, Clone, Copy, Default)]
 pub struct ProchaineUnite(pub u32);
 
@@ -149,14 +193,15 @@ impl Plugin for UnitesPlugin {
             .init_resource::<Planifications>()
             .add_message::<OrdreJoueur>()
             .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
-            .add_systems(FixedUpdate, deployer.in_set(Phase::Tiles).after(MiseEnService))
+            .add_systems(FixedUpdate, deployer.in_set(Phase::Tiles).after(MiseEnService).in_set(Deploiement))
             .add_systems(FixedUpdate, (trajet::planifier, reconcilier).chain().in_set(Phase::Decision))
             .add_systems(FixedUpdate, avancer.in_set(Phase::Mouvement))
             .add_message::<Abattu>()
             .add_message::<TirEffectue>()
             .add_systems(FixedUpdate, combat::tirer.in_set(Phase::Combat).in_set(Tirs))
             .add_systems(FixedUpdate, encaisser_morsures.in_set(Phase::Combat).after(crate::zombies::chasse::Contacts))
-            .add_systems(FixedUpdate, zombifier.in_set(Phase::Nettoyage).in_set(Pertes));
+            .add_systems(FixedUpdate, zombifier.in_set(Phase::Nettoyage).in_set(Pertes))
+            .add_systems(FixedUpdate, (monter, descendre, perdre, activer_autour).chain().in_set(Phase::Nettoyage));
     }
 }
 
@@ -238,7 +283,7 @@ pub fn places_a_pied(terrain: &Terrain, centre: Pos, n: usize) -> Vec<Pos> {
 }
 
 /// Cases de l'anneau carré de rayon `r`, dans un ordre fixe.
-fn anneau(r: i32) -> Vec<(i32, i32)> {
+pub fn anneau(r: i32) -> Vec<(i32, i32)> {
     if r == 0 {
         return vec![(0, 0)];
     }
@@ -295,10 +340,15 @@ fn zombifier(
     }
 }
 
-/// Applique les ordres reçus, dans l'ordre de réception ; numéros inconnus ignorés.
-/// Plusieurs unités envoyées au même point s'y placent en formation, par numéro
-/// croissant : en carré, le premier au centre du premier rang (vers le nord).
-fn appliquer_ordres(mut lus: MessageReader<OrdreJoueur>, mut unites: Query<(&Unite, &mut Ordre)>) {
+/// Applique les ordres reçus, dans l'ordre de réception ; numéros inconnus ignorés,
+/// unités à bord aussi. Plusieurs unités envoyées au même point s'y placent en
+/// formation, par numéro croissant : en carré, le premier au centre du premier
+/// rang (vers le nord). Pour embarquer, en cercle autour de l'aéronef, s'il est posé.
+fn appliquer_ordres(
+    mut lus: MessageReader<OrdreJoueur>,
+    mut unites: Query<(&Unite, &mut Ordre), With<Mobile>>,
+    aeronefs: Query<(&Aeronef, &Vol)>,
+) {
     let ordres: Vec<&OrdreJoueur> = lus.read().collect();
     if ordres.is_empty() {
         return;
@@ -320,6 +370,16 @@ fn appliquer_ordres(mut lus: MessageReader<OrdreJoueur>, mut unites: Query<(&Uni
                     let dx = (c as f32 - (colonnes - 1) as f32 / 2.0) * ECART_FORMATION;
                     Ordre::Rejoindre { but: but.offset([dx, -(l as f32) * ECART_FORMATION]) }
                 }
+                Consigne::Embarquer { vehicule } => {
+                    let pose = aeronefs
+                        .iter()
+                        .find(|(a, v)| a.numero == vehicule && v.phase == beta1_common::protocol::PhaseVol::Pose);
+                    let Some((_, v)) = pose else { continue };
+                    let angle = std::f32::consts::TAU * rang as f32 / n as f32;
+                    let but = v.pos.offset([RAYON_EMBARQUEMENT * angle.cos(), RAYON_EMBARQUEMENT * angle.sin()]);
+                    Ordre::Embarquer { vehicule, but }
+                }
+                Consigne::Debarquer => continue,
             };
             let ordre = &mut liste[k].1;
             if **ordre != nouveau {
@@ -330,14 +390,25 @@ fn appliquer_ordres(mut lus: MessageReader<OrdreJoueur>, mut unites: Query<(&Uni
 }
 
 /// Boucle de réconciliation : de l'ordre (état désiré) et du trajet à l'intention de ce tick.
-fn reconcilier(catalogue: Res<Catalogue>, mut unites: Query<(&Unite, &Mobile, &Ordre, &mut Trajet, &mut Intention)>) {
+/// Arrivée à sa place près d'un aéronef, l'unité demande à monter à bord.
+fn reconcilier(
+    catalogue: Res<Catalogue>,
+    mut unites: Query<(&Unite, &Mobile, &Ordre, &mut Trajet, &mut Intention)>,
+    mut embarquements: MessageWriter<DemandeEmbarquement>,
+) {
+    let mut demandes = Vec::new();
     for (u, m, ordre, mut trajet, mut intention) in &mut unites {
         let Some(t) = catalogue.unite(u.genre) else { continue };
-        let vitesse = match *ordre {
-            Ordre::Tenir => [0.0; 2],
+        if let Ordre::Embarquer { vehicule, but } = *ordre
+            && m.pos.distance(but) < PRES_DE_LA_PLACE
+        {
+            demandes.push(DemandeEmbarquement { unite: u.numero, vehicule, pos: m.pos });
+        }
+        let vitesse = match ordre.but() {
+            None => [0.0; 2],
             // Trajet pas encore calculé, ou sans chemin : on attend sur place.
-            Ordre::Rejoindre { but } if trajet.pour != Some(but) || trajet.echec => [0.0; 2],
-            Ordre::Rejoindre { .. } => {
+            Some(but) if trajet.pour != Some(but) || trajet.echec => [0.0; 2],
+            Some(_) => {
                 // Pas franchis.
                 while trajet.pas.len() > 1 && trajet.pas.front().is_some_and(|p| m.pos.distance(p.pos) < PASSAGE) {
                     trajet.pas.pop_front();
@@ -363,6 +434,89 @@ fn reconcilier(catalogue: Res<Catalogue>, mut unites: Query<(&Unite, &Mobile, &O
             intention.vitesse = vitesse;
         }
     }
+    demandes.sort_unstable_by_key(|d| d.unite);
+    embarquements.write_batch(demandes);
+}
+
+/// Index des unités par numéro (ordre déterministe).
+fn par_numero<'a>(unites: impl Iterator<Item = (Entity, &'a Unite)>) -> std::collections::BTreeMap<u32, Entity> {
+    unites.map(|(e, u)| (u.numero, e)).collect()
+}
+
+/// Les unités montées à bord quittent le sol : plus de position, plus d'ordre ni de trajet.
+fn monter(
+    planifications: Res<Planifications>,
+    mut lus: MessageReader<Embarque>,
+    unites: Query<(Entity, &Unite), With<Mobile>>,
+    mut commands: Commands,
+) {
+    let embarques: Vec<Embarque> = lus.read().copied().collect();
+    if embarques.is_empty() {
+        return;
+    }
+    let index = par_numero(unites.iter());
+    for x in embarques {
+        let Some(&e) = index.get(&x.unite) else { continue };
+        planifications.oublier(x.unite);
+        commands.entity(e).remove::<Mobile>().insert((
+            ABord { vehicule: x.vehicule },
+            Ordre::Tenir,
+            Trajet::default(),
+            Intention::default(),
+        ));
+    }
+}
+
+/// Les unités débarquées retrouvent le sol, à leur place, et tiennent.
+fn descendre(mut lus: MessageReader<Debarque>, unites: Query<(Entity, &Unite), With<ABord>>, mut commands: Commands) {
+    let debarques: Vec<Debarque> = lus.read().copied().collect();
+    if debarques.is_empty() {
+        return;
+    }
+    let index = par_numero(unites.iter());
+    for x in debarques {
+        let Some(&e) = index.get(&x.unite) else { continue };
+        commands.entity(e).remove::<ABord>().insert(Mobile { pos: x.pos, cap: 0.0, vitesse: [0.0; 2] });
+    }
+}
+
+/// Les unités perdues avec leur aéronef disparaissent (sans corps ni zombie).
+fn perdre(mut lus: MessageReader<Perdue>, unites: Query<(Entity, &Unite), With<ABord>>, mut commands: Commands) {
+    let perdues: Vec<Perdue> = lus.read().copied().collect();
+    if perdues.is_empty() {
+        return;
+    }
+    let index = par_numero(unites.iter());
+    for x in perdues {
+        if let Some(&e) = index.get(&x.unite) {
+            commands.entity(e).despawn();
+            info!("unité {} perdue avec son aéronef", x.unite);
+        }
+    }
+}
+
+/// Une fois par seconde, les tiles autour des unités au sol (elle et ses 8 voisines) sont demandées.
+fn activer_autour(
+    tick: Res<Tick>,
+    actives: Res<TilesActives>,
+    unites: Query<&Mobile>,
+    mut activer: MessageWriter<ActiverTile>,
+) {
+    if !tick.0.is_multiple_of(PERIODE_ACTIVATION) {
+        return;
+    }
+    let mut voulues = std::collections::BTreeSet::new();
+    for m in &unites {
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let t = TileId { ix: m.pos.tile.ix + dx, iy: m.pos.tile.iy + dy };
+                if !actives.0.contains_key(&t) {
+                    voulues.insert(t);
+                }
+            }
+        }
+    }
+    activer.write_batch(voulues.into_iter().map(ActiverTile));
 }
 
 /// Vitesse pour aller de `de` à `a`, sans le dépasser en un tick.

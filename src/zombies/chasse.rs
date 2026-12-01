@@ -52,22 +52,24 @@ const FUSION_BRUITS: f32 = 10.0;
 #[derive(Resource, Debug, Default, Clone, PartialEq)]
 pub struct Bruits(pub Vec<(Pos, f32, u64)>);
 
-/// Note les bruits des tirs de ce tick ; oublie ceux qu'aucun zombie n'entendra plus.
+/// Note les bruits des tirs et des rotors de ce tick ; oublie ceux qu'aucun zombie n'entendra plus.
 pub fn entendre(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     mut tirs: MessageReader<crate::unites::TirEffectue>,
+    mut rotors: MessageReader<crate::aeronefs::BruitRotor>,
     mut bruits: ResMut<Bruits>,
 ) {
     let t = tick.0;
     let duree = catalogue.zombies().iter().map(|z| u64::from(z.perception_errance)).max().unwrap_or(1).max(1);
     let b = &mut bruits.0;
     b.retain(|x| t - x.2 < duree);
-    for tir in tirs.read() {
+    let sources = tirs.read().map(|x| (x.de, x.bruit)).chain(rotors.read().map(|x| (x.de, x.portee)));
+    for (de, portee) in sources {
         // Une rafale au même endroit : un seul bruit, le plus fort.
-        match b.iter_mut().find(|x| x.2 == t && x.0.distance(tir.de) < FUSION_BRUITS) {
-            Some(x) => x.1 = x.1.max(tir.bruit),
-            None if tir.bruit > 0.0 => b.push((tir.de, tir.bruit, t)),
+        match b.iter_mut().find(|x| x.2 == t && x.0.distance(de) < FUSION_BRUITS) {
+            Some(x) => x.1 = x.1.max(portee),
+            None if portee > 0.0 => b.push((de, portee, t)),
             None => {}
         }
     }

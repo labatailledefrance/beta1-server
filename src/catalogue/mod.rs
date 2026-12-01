@@ -75,8 +75,8 @@ impl fmt::Display for Erreurs {
 impl std::error::Error for Erreurs {}
 
 pub use beta1_common::catalogue::{
-    ClasseItineraire, GroupeInitial, IdArme, IdItineraire, IdUnite, IdZombie, Scenario, Textes, TypeArme, TypeUnite,
-    TypeZombie, identifiant_valide,
+    AeronefInitial, ClasseItineraire, DepotInitial, GroupeInitial, IdAeronef, IdArme, IdItineraire, IdUnite, IdZombie,
+    Scenario, Textes, TypeAeronef, TypeArme, TypeUnite, TypeZombie, identifiant_valide,
 };
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
@@ -185,6 +185,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     let mut scenarios = Vec::new();
     let mut itineraires = Vec::new();
     let mut armes: Vec<TypeArme> = Vec::new();
+    let mut aeronefs: Vec<TypeAeronef> = Vec::new();
     for ((_, id), lu) in &objets {
         match &lu.objet {
             Objet::Zombie(z) => match compiler_zombie(id, z) {
@@ -196,6 +197,18 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 }
             },
             Objet::Scenario(_) | Objet::Unite(_) | Objet::Style(_) => {}
+            Objet::Aeronef(a) => aeronefs.push(TypeAeronef {
+                id: id.clone(),
+                vitesse: (a.vitesse / 3.6) as f32,
+                vitesse_verticale: a.vitesse_verticale as f32,
+                hauteur_croisiere: a.hauteur_croisiere as f32,
+                places: a.places,
+                carburant: a.carburant.clone(),
+                reservoir: a.reservoir as f32,
+                consommation: (a.consommation / 3600.0) as f32,
+                debit_plein: (a.debit_plein / 60.0) as f32,
+                portee_bruit: a.portee_bruit as f32,
+            }),
             Objet::Arme(a) => armes.push(TypeArme {
                 id: id.clone(),
                 munition: a.munition.clone(),
@@ -268,9 +281,36 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                         Err(_) => erreurs.ajouter(&lu.chemin, format!("groupes[{k}] : aucune unité « {m} »")),
                     }
                 }
-                groupes.push(GroupeInitial { position: position(g), membres, rayon_degage: g.rayon_degage as f32 });
+                groupes.push(GroupeInitial {
+                    position: position(g.zone, g.x, g.y),
+                    membres,
+                    rayon_degage: g.rayon_degage as f32,
+                });
             }
-            scenarios.push(compiler_scenario(id, s, IdZombie(z as u16), groupes));
+            let mut places = Vec::new();
+            for (k, a) in s.aeronefs.iter().enumerate() {
+                match aeronefs.binary_search_by(|t| t.id.as_str().cmp(&a.genre)) {
+                    Ok(i) => places.push(AeronefInitial {
+                        genre: IdAeronef(i as u16),
+                        position: position(a.zone, a.x, a.y),
+                        carburant: a.carburant as f32,
+                    }),
+                    Err(_) => erreurs.ajouter(&lu.chemin, format!("aeronefs[{k}] : aucun aéronef « {} »", a.genre)),
+                }
+            }
+            let depots = s
+                .depots
+                .iter()
+                .map(|d| DepotInitial {
+                    position: position(d.zone, d.x, d.y),
+                    rayon: d.rayon as f32,
+                    stocks: d.stocks.iter().map(|(r, &q)| (r.clone(), q as f32)).collect(),
+                })
+                .collect();
+            let mut sc = compiler_scenario(id, s, IdZombie(z as u16), groupes);
+            sc.aeronefs = places;
+            sc.depots = depots;
+            scenarios.push(sc);
         }
     }
     if zombies.len() > u16::MAX as usize {
@@ -287,6 +327,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         itineraires,
         armes,
         unites,
+        aeronefs,
         textes,
     };
     // Ce que la validation laisse passer, le décodage du client l'accepte : sinon, c'est un défaut ici.
@@ -443,12 +484,12 @@ fn compiler_itineraire(id: &str, i: &objets::Itineraire) -> ClasseItineraire {
     }
 }
 
-/// Position d'un groupe : coordonnées projetées (m) en tile + position locale centrée.
-fn position(g: &objets::Groupe) -> Pos {
-    let (ix, iy) = ((g.x / 1000.0).floor(), (g.y / 1000.0).floor());
-    let local = [(g.x - ix * 1000.0 - 500.0) as f32, (g.y - iy * 1000.0 - 500.0) as f32];
+/// Position du scénario : coordonnées projetées (m) en tile + position locale centrée.
+fn position(zone: objets::ZoneProjection, x: f64, y: f64) -> Pos {
+    let (ix, iy) = ((x / 1000.0).floor(), (y / 1000.0).floor());
+    let local = [(x - ix * 1000.0 - 500.0) as f32, (y - iy * 1000.0 - 500.0) as f32];
     // Bornes déjà vérifiées : la zone et x sont valides.
-    let tile = TileId::from_zone(g.zone.indice(), ix as i32, iy as i32).unwrap_or(TileId { ix: 0, iy: 0 });
+    let tile = TileId::from_zone(zone.indice(), ix as i32, iy as i32).unwrap_or(TileId { ix: 0, iy: 0 });
     Pos { tile, local }.normalized()
 }
 
@@ -481,6 +522,8 @@ fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie, grou
         tiles_actives: tiles_de(&s.tiles_actives),
         sans_zombie: tiles_de(&s.sans_zombie),
         groupes,
+        aeronefs: Vec::new(),
+        depots: Vec::new(),
     }
 }
 

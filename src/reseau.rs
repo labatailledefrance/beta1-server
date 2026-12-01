@@ -46,15 +46,17 @@ use tungstenite::{Message, accept_with_config};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
-    BUDGET_DENSITES, CASE_DENSITE, CASES_DENSITE, ClientMessage, DensiteTile, Depart, MAX_CLIENT_MESSAGE, MAX_TIRS_VUS,
-    MAX_UNITES_VUES, MeteoLocale, RAYON_TIRS, RAYON_UNITES, ServerMessage, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE,
-    UniteVue, cap_octet, handshake, niveau,
+    AeronefVue, BUDGET_DENSITES, CASE_DENSITE, CASES_DENSITE, ClientMessage, DensiteTile, Depart, MAX_AERONEFS_VUS,
+    MAX_CLIENT_MESSAGE, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, PhaseVol, RAYON_TIRS, RAYON_UNITES, ServerMessage,
+    TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet, handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
 pub use suivi::Suivi;
 
+use crate::aeronefs::{Aeronef, OrdreVol, Reservoir, Soute, Vol};
 use crate::app::{Phase, Tick};
+use crate::catalogue::Catalogue;
 use crate::meteo::{Horloge, Meteo, locale};
 use crate::tiles::{Donnees, TilesActives};
 use crate::unites::{Feu, Intention, Mobile, Mordue, Ordre, OrdreJoueur, ReceptionOrdres, TirEffectue, Unite};
@@ -108,13 +110,15 @@ pub struct Instantane {
     pub densites: Option<BTreeMap<TileId, DensiteTile>>,
     /// Tiles dont la population n'est plus celle du départ, aux mêmes ticks.
     pub ecarts: Option<Ecarts>,
-    /// Unités, numéros croissants.
+    /// Unités au sol, numéros croissants.
     pub unites: Vec<UniteVue>,
+    /// Aéronefs, numéros croissants.
+    pub aeronefs: Vec<AeronefVue>,
     /// Tirs depuis l'instantané précédent.
     pub tirs: Vec<TirVue>,
 }
 
-/// Unités et tirs de l'instantané proches de `centre`, dans les bornes du protocole.
+/// Unités, aéronefs et tirs de l'instantané proches de `centre`, dans les bornes du protocole.
 pub fn unites_vues(inst: &Instantane, centre: Pos) -> ServerMessage {
     let unites =
         inst.unites.iter().filter(|u| u.pos.distance(centre) <= RAYON_UNITES).take(MAX_UNITES_VUES).copied().collect();
@@ -125,7 +129,14 @@ pub fn unites_vues(inst: &Instantane, centre: Pos) -> ServerMessage {
         .take(MAX_TIRS_VUS)
         .copied()
         .collect();
-    ServerMessage::Unites { tick: inst.tick, unites, tirs }
+    let aeronefs = inst
+        .aeronefs
+        .iter()
+        .filter(|a| a.pos.distance(centre) <= RAYON_UNITES)
+        .take(MAX_AERONEFS_VUS)
+        .copied()
+        .collect();
+    ServerMessage::Unites { tick: inst.tick, unites, aeronefs, tirs }
 }
 
 /// Densité des zombies d'une tile : niveau de chaque case de 50 m.
@@ -480,15 +491,40 @@ type VueUnite = (
     Option<&'static Feu>,
 );
 
+/// Ce que l'instantané lit d'un aéronef.
+type VueAeronef = (&'static Aeronef, &'static Vol, &'static Reservoir, &'static Soute, &'static OrdreVol);
+
+/// Un aéronef tel que le client le voit.
+fn aeronef_vu(catalogue: &Catalogue, (a, v, r, s, o): (&Aeronef, &Vol, &Reservoir, &Soute, &OrdreVol)) -> AeronefVue {
+    let plein = catalogue.aeronef(a.genre).map_or(1.0, |t| t.reservoir);
+    let but = match *o {
+        OrdreVol::Poser { but } if v.phase != PhaseVol::Pose => Some(v.poser.map_or(but, |(c, _)| c)),
+        _ => None,
+    };
+    AeronefVue {
+        numero: a.numero,
+        genre: a.genre.0,
+        pos: v.pos,
+        hauteur: (v.hauteur * 10.0).round().clamp(0.0, f32::from(u16::MAX)) as u16,
+        cap: cap_octet(v.cap),
+        phase: v.phase,
+        carburant: (r.0 / plein * 255.0).round().clamp(0.0, 255.0) as u8,
+        passagers: s.0.len().min(255) as u8,
+        but,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn broadcast_state(
     tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
     shared: Res<SharedRes>,
     donnees: Res<Donnees>,
     stocks: Res<Stocks>,
     actives: Res<TilesActives>,
     zombies: Query<&Zombies>,
     unites: Query<VueUnite>,
+    aeronefs: Query<VueAeronef>,
     mut tirs_lus: MessageReader<TirEffectue>,
     mut tirs: Local<Vec<TirVue>>,
 ) {
@@ -512,20 +548,20 @@ fn broadcast_state(
             if feu.is_some_and(|f| f.dernier + 2 > tick.0 && f.total > 0) {
                 drapeaux |= U_TIRE;
             }
-            let but = match *o {
-                Ordre::Rejoindre { but } => Some(but),
-                Ordre::Tenir => None,
-            };
+            let but = o.but();
             UniteVue { numero: u.numero, genre: u.genre.0, pos: m.pos, cap: cap_octet(m.cap), drapeaux, but }
         })
         .collect();
     vues.sort_unstable_by_key(|u| u.numero);
+    let mut vus: Vec<AeronefVue> = aeronefs.iter().map(|x| aeronef_vu(&catalogue, x)).collect();
+    vus.sort_unstable_by_key(|a| a.numero);
     let mut inst = Instantane {
         tick: tick.0,
         tiles: BTreeMap::new(),
         densites: None,
         ecarts: None,
         unites: vues,
+        aeronefs: vus,
         tirs: std::mem::take(&mut *tirs),
     };
     for (t, &e) in &actives.0 {

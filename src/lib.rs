@@ -12,9 +12,11 @@
 //! - [`determinisme`] : hash d'état ;
 //! - [`reseau`] : WebSocket, handshake, send queue bornée par client.
 
+pub mod aeronefs;
 pub mod app;
 pub mod catalogue;
 pub mod determinisme;
+pub mod logistique;
 pub mod meteo;
 pub mod reseau;
 pub mod routes;

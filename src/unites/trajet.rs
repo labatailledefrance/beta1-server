@@ -145,10 +145,7 @@ pub fn planifier(
     // Unités à lancer : (numéro, type, départ, but), triées par numéro.
     let mut a_lancer = Vec::new();
     for (u, m, ordre, mut trajet) in &mut unites {
-        let voulu = match *ordre {
-            Ordre::Rejoindre { but } => Some(but),
-            Ordre::Tenir => None,
-        };
+        let voulu = ordre.but();
         // Reprise : à son tick, jamais avant ni après.
         if en_cours.get(&u.numero).is_some_and(|c| c.pret_au <= tick.0)
             && let Some(c) = en_cours.remove(&u.numero)

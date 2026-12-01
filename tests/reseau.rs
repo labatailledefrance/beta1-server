@@ -347,7 +347,8 @@ fn unites_et_tirs_proches_de_la_vue() {
         ],
         ..Default::default()
     };
-    let ServerMessage::Unites { tick, unites, tirs } = unites_vues(&inst, CAMERA) else { panic!() };
+    let ServerMessage::Unites { tick, unites, tirs, aeronefs } = unites_vues(&inst, CAMERA) else { panic!() };
+    assert!(aeronefs.is_empty());
     assert_eq!(tick, 12);
     assert_eq!(unites.iter().map(|u| u.numero).collect::<Vec<_>>(), [1, 2]);
     assert_eq!(tirs.len(), 1);

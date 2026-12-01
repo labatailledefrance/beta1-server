@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+# NH90 Caïman TTH, hélicoptère de transport de l'armée de Terre
+# (documentation/game-elements/units/aerien/nh90-caiman.md).
+# Valeurs publiques approchées, toutes à vérifier ; hauteur de croisière,
+# débit du plein et bruit : hypothèses, à régler en tests de jeu (D-06).
+[aeronef]
+vitesse = 260.0
+vitesse_verticale = 6.0
+# Vol tactique à basse hauteur.
+hauteur_croisiere = 150.0
+# Environ 20 soldats équipés ; l'équipage (pilote, copilote, mécanicien) en plus.
+places = 20
+carburant = "F-34"
+# Environ 2 000 kg de carburant interne.
+reservoir = 2500.0
+# Environ 520 kg/h en croisière.
+consommation = 650.0
+debit_plein = 400.0
+portee_bruit = 2000.0
