@@ -21,10 +21,18 @@
 //! (à pied sur la grille, puis par la route, P-26) et attend sans bouger
 //! pendant le calcul.
 //!
-//! Un ordre `Embarquer` l'envoie à une place autour d'un aéronef posé ; arrivée,
-//! elle demande à monter ([`crate::aeronefs`]). À bord, elle n'a plus de
+//! Un ordre `Embarquer` l'envoie à une place autour d'un aéronef posé ou d'un
+//! véhicule ; arrivée, elle demande à monter ([`crate::aeronefs`],
+//! [`crate::vehicules`]). À bord, elle n'a plus de
 //! [`Mobile`] : ni vue, ni tir, ni ordre, les zombies ne la voient pas ; elle
 //! [`ABord`] note son aéronef. Au débarquement, elle retrouve le sol et tient.
+//!
+//! Un **véhicule terrestre** est une unité dont le type a une motorisation : il
+//! suit les mêmes ordres et les mêmes trajets (hors route à `vitesse_marche`,
+//! sur la route jusqu'à `vitesse_course` et à la vitesse de sa classe
+//! d'itinéraire), se déploie et se met en formation à l'écart de son type ; il
+//! s'arrête réservoir vide ([`crate::vehicules::Carburant`]), n'embarque pas et
+//! n'est pas mordu.
 //!
 //! Les unités au sol activent les tiles autour d'elles (A-13 ; la
 //! désactivation viendra avec la sauvegarde des tiles).
@@ -59,6 +67,8 @@ const ECART_REPLANIFIER: f32 = 2.0;
 const LISSAGE: f32 = 0.25;
 /// Rayon des places autour d'un aéronef où l'on attend pour embarquer (m).
 const RAYON_EMBARQUEMENT: f32 = 8.0;
+/// Rayon des places autour d'un véhicule terrestre où l'on attend pour embarquer (m).
+const RAYON_VEHICULE: f32 = 5.0;
 /// À moins de cela de sa place, l'unité demande à monter à bord (m) : avec
 /// [`RAYON_EMBARQUEMENT`], elle est à portée de l'aéronef.
 const PRES_DE_LA_PLACE: f32 = 6.0;
@@ -165,6 +175,10 @@ pub struct ReceptionOrdres;
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Deploiement;
 
+/// Déplacement des unités (phase Mouvement) : qui lit leur position se range après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Deplacement;
+
 /// Écart entre deux places d'une formation (m).
 pub const ECART_FORMATION: f32 = 3.0;
 
@@ -194,8 +208,11 @@ impl Plugin for UnitesPlugin {
             .add_message::<OrdreJoueur>()
             .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(FixedUpdate, deployer.in_set(Phase::Tiles).after(MiseEnService).in_set(Deploiement))
-            .add_systems(FixedUpdate, (trajet::planifier, reconcilier).chain().in_set(Phase::Decision))
-            .add_systems(FixedUpdate, avancer.in_set(Phase::Mouvement))
+            .add_systems(
+                FixedUpdate,
+                (trajet::planifier, reconcilier).chain().in_set(Phase::Decision).before(crate::aeronefs::Pilotage),
+            )
+            .add_systems(FixedUpdate, avancer.in_set(Phase::Mouvement).in_set(Deplacement))
             .add_message::<Abattu>()
             .add_message::<TirEffectue>()
             .add_systems(FixedUpdate, combat::tirer.in_set(Phase::Combat).in_set(Tirs))
@@ -228,7 +245,9 @@ fn deployer(
             restants.push((numero, g));
             continue;
         };
-        let places = places_a_pied(&tile.terrain, g.position, g.membres.len());
+        // Des véhicules : à leur écart les uns des autres.
+        let ecart = g.membres.iter().map(|&m| ecart(&catalogue, m)).fold(0.0f32, f32::max);
+        let places = places_espacees(&tile.terrain, g.position, g.membres.len(), ecart);
         for (rang, (&genre, pos)) in g.membres.iter().zip(places).enumerate() {
             if catalogue.unite(genre).is_none() {
                 continue;
@@ -251,11 +270,27 @@ fn deployer(
     attente.0 = restants;
 }
 
+/// Écart d'un type d'unité en formation : celui de sa motorisation, ou [`ECART_FORMATION`].
+fn ecart(catalogue: &Catalogue, genre: IdUnite) -> f32 {
+    catalogue.unite(genre).and_then(|t| t.vehicule.as_ref()).map_or(ECART_FORMATION, |v| v.ecart)
+}
+
+/// Le type d'unité est un véhicule.
+fn est_vehicule(catalogue: &Catalogue, genre: IdUnite) -> bool {
+    catalogue.unite(genre).is_some_and(|t| t.vehicule.is_some())
+}
+
 /// `n` places sur des cases praticables à pied, hors de l'eau, les plus proches
 /// de `centre` (spirale carrée, ordre fixe). Faute de cases (hors des données),
 /// en ligne derrière le centre, une case par membre.
 pub fn places_a_pied(terrain: &Terrain, centre: Pos, n: usize) -> Vec<Pos> {
-    let mut places = Vec::with_capacity(n);
+    places_espacees(terrain, centre, n, 0.0)
+}
+
+/// Comme [`places_a_pied`], à `ecart` m au moins les unes des autres (véhicules) ;
+/// faute de cases, en ligne derrière le centre, à `ecart` les unes des autres.
+pub fn places_espacees(terrain: &Terrain, centre: Pos, n: usize, ecart: f32) -> Vec<Pos> {
+    let mut places: Vec<Pos> = Vec::with_capacity(n);
     if let Some(k) = case(centre.local) {
         let (i0, j0) = ((k % GRID) as i32, (k / GRID) as i32);
         'anneaux: for r in 0..=RAYON_DEPLOIEMENT {
@@ -267,7 +302,11 @@ pub fn places_a_pied(terrain: &Terrain, centre: Pos, n: usize) -> Vec<Pos> {
                 let p = terrain.passage(i as usize, j as usize);
                 if p & P_PIETON != 0 && p & P_EAU == 0 {
                     let local = [(i as f32 + 0.5) * CASE - 500.0, (j as f32 + 0.5) * CASE - 500.0];
-                    places.push(Pos { tile: centre.tile, local });
+                    let q = Pos { tile: centre.tile, local };
+                    if places.iter().any(|x| x.distance(q) < ecart) {
+                        continue;
+                    }
+                    places.push(q);
                     if places.len() == n {
                         break 'anneaux;
                     }
@@ -277,7 +316,7 @@ pub fn places_a_pied(terrain: &Terrain, centre: Pos, n: usize) -> Vec<Pos> {
     }
     while places.len() < n {
         let k = places.len() as f32;
-        places.push(centre.offset([0.0, -k * CASE]));
+        places.push(centre.offset([0.0, -k * CASE.max(ecart)]));
     }
     places
 }
@@ -309,7 +348,9 @@ fn encaisser_morsures(
     if morsures.is_empty() {
         return;
     }
-    let par_numero: std::collections::BTreeMap<u32, Entity> = unites.iter().map(|(e, u)| (u.numero, e)).collect();
+    // Un véhicule n'est pas mordu : l'équipage est à l'abri.
+    let par_numero: std::collections::BTreeMap<u32, Entity> =
+        unites.iter().filter(|(_, u)| !est_vehicule(&catalogue, u.genre)).map(|(e, u)| (u.numero, e)).collect();
     let mut deja = std::collections::BTreeSet::new();
     for m in morsures {
         let Some(&e) = par_numero.get(&m.unite) else { continue };
@@ -343,11 +384,14 @@ fn zombifier(
 /// Applique les ordres reçus, dans l'ordre de réception ; numéros inconnus ignorés,
 /// unités à bord aussi. Plusieurs unités envoyées au même point s'y placent en
 /// formation, par numéro croissant : en carré, le premier au centre du premier
-/// rang (vers le nord). Pour embarquer, en cercle autour de l'aéronef, s'il est posé.
+/// rang (vers le nord), à l'écart du plus large (un véhicule). Pour embarquer, en
+/// cercle autour de l'aéronef posé ou du véhicule ; un véhicule n'embarque pas.
 fn appliquer_ordres(
+    catalogue: Res<Catalogue>,
     mut lus: MessageReader<OrdreJoueur>,
     mut unites: Query<(&Unite, &mut Ordre), With<Mobile>>,
     aeronefs: Query<(&Aeronef, &Vol)>,
+    vehicules: Query<(&Unite, &Mobile), With<crate::vehicules::Passagers>>,
 ) {
     let ordres: Vec<&OrdreJoueur> = lus.read().collect();
     if ordres.is_empty() {
@@ -359,24 +403,31 @@ fn appliquer_ordres(
         index.insert(u.numero, k);
     }
     for o in ordres {
-        let connues: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
+        let mut connues: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
+        if matches!(o.consigne, Consigne::Embarquer { .. }) {
+            connues.retain(|&k| !est_vehicule(&catalogue, liste[k].0.genre));
+        }
         let n = connues.len();
         let colonnes = (n as f32).sqrt().ceil().max(1.0) as usize;
+        let ecart_formation = connues.iter().map(|&k| ecart(&catalogue, liste[k].0.genre)).fold(0.0f32, f32::max);
         for (rang, k) in connues.into_iter().enumerate() {
             let nouveau = match o.consigne {
                 Consigne::Tenir => Ordre::Tenir,
                 Consigne::Rejoindre { but } => {
                     let (c, l) = (rang % colonnes, rang / colonnes);
-                    let dx = (c as f32 - (colonnes - 1) as f32 / 2.0) * ECART_FORMATION;
-                    Ordre::Rejoindre { but: but.offset([dx, -(l as f32) * ECART_FORMATION]) }
+                    let dx = (c as f32 - (colonnes - 1) as f32 / 2.0) * ecart_formation;
+                    Ordre::Rejoindre { but: but.offset([dx, -(l as f32) * ecart_formation]) }
                 }
                 Consigne::Embarquer { vehicule } => {
                     let pose = aeronefs
                         .iter()
-                        .find(|(a, v)| a.numero == vehicule && v.phase == beta1_common::protocol::PhaseVol::Pose);
-                    let Some((_, v)) = pose else { continue };
+                        .find(|(a, v)| a.numero == vehicule && v.phase == beta1_common::protocol::PhaseVol::Pose)
+                        .map(|(_, v)| (v.pos, RAYON_EMBARQUEMENT));
+                    let terrestre =
+                        || vehicules.iter().find(|(u, _)| u.numero == vehicule).map(|(_, m)| (m.pos, RAYON_VEHICULE));
+                    let Some((centre, rayon)) = pose.or_else(terrestre) else { continue };
                     let angle = std::f32::consts::TAU * rang as f32 / n as f32;
-                    let but = v.pos.offset([RAYON_EMBARQUEMENT * angle.cos(), RAYON_EMBARQUEMENT * angle.sin()]);
+                    let but = centre.offset([rayon * angle.cos(), rayon * angle.sin()]);
                     Ordre::Embarquer { vehicule, but }
                 }
                 Consigne::Debarquer => continue,
@@ -389,15 +440,25 @@ fn appliquer_ordres(
     }
 }
 
+/// Ce que la réconciliation lit et écrit d'une unité.
+type EtatReconcilie = (
+    &'static Unite,
+    &'static Mobile,
+    &'static Ordre,
+    &'static mut Trajet,
+    &'static mut Intention,
+    Option<&'static crate::vehicules::Carburant>,
+);
+
 /// Boucle de réconciliation : de l'ordre (état désiré) et du trajet à l'intention de ce tick.
 /// Arrivée à sa place près d'un aéronef, l'unité demande à monter à bord.
 fn reconcilier(
     catalogue: Res<Catalogue>,
-    mut unites: Query<(&Unite, &Mobile, &Ordre, &mut Trajet, &mut Intention)>,
+    mut unites: Query<EtatReconcilie>,
     mut embarquements: MessageWriter<DemandeEmbarquement>,
 ) {
     let mut demandes = Vec::new();
-    for (u, m, ordre, mut trajet, mut intention) in &mut unites {
+    for (u, m, ordre, mut trajet, mut intention, carburant) in &mut unites {
         let Some(t) = catalogue.unite(u.genre) else { continue };
         if let Ordre::Embarquer { vehicule, but } = *ordre
             && m.pos.distance(but) < PRES_DE_LA_PLACE
@@ -406,6 +467,8 @@ fn reconcilier(
         }
         let vitesse = match ordre.but() {
             None => [0.0; 2],
+            // Véhicule à sec ou au plein : il attend, l'ordre reste.
+            Some(_) if carburant.is_some_and(|c| c.immobile()) => [0.0; 2],
             // Trajet pas encore calculé, ou sans chemin : on attend sur place.
             Some(but) if trajet.pour != Some(but) || trajet.echec => [0.0; 2],
             Some(_) => {
@@ -418,7 +481,9 @@ fn reconcilier(
                         if trajet.pas.len() == 1 && m.pos.distance(p.pos) < ARRIVEE {
                             trajet.pas.clear();
                         }
-                        vers(m.pos, p.pos, t.vitesse_marche.min(p.vitesse))
+                        // Le pas porte la vitesse permise : hors route, celle de l'unité ; sur la route,
+                        // celle de sa classe d'itinéraire, bornée par la sienne.
+                        vers(m.pos, p.pos, p.vitesse)
                     }
                     // Arrivée : l'état désiré reste. Poussée loin, l'unité refait son itinéraire.
                     (None, Some(a)) if m.pos.distance(a) > ECART_REPLANIFIER => {

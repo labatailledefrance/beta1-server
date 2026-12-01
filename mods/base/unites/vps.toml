@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# VPS (documentation/game-elements/units/vehicules-legers/vps.md).
+# Véhicule de patrouille spéciale des forces spéciales : ouvert, armé (armes de bord à venir).
+# Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
+# à régler en tests de jeu (D-06). Armes de bord : à venir.
+[unite]
+itineraire = "leger"
+# Hors route (50 km/h), puis sur la route au plus (110 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 13.9
+vitesse_course = 30.6
+modele = "vps"
+
+[unite.vehicule]
+places = 3
+carburant = "F-34"
+# Litres ; consommation en L/100 km.
+reservoir = 140.0
+consommation = 20.0
+debit_plein = 100.0
+portee_bruit = 500.0
+ecart = 8.0

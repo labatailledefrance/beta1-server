@@ -1,0 +1,274 @@
+//! Véhicules terrestres (UNITS.md, véhicules ; SYSTEMES, véhicules) : carburant,
+//! passagers, bruit du moteur.
+//!
+//! Un véhicule est une **unité** dont le type a une motorisation
+//! (`TypeUnite::vehicule`) : le plugin des unités le déploie, lui applique les
+//! ordres `Tenir` et `Rejoindre` et le déplace (par la route, à la vitesse de
+//! sa classe d'itinéraire). Ce plugin n'écrit que ce qui est propre au
+//! véhicule, dans ses composants :
+//!
+//! - [`Carburant`] : consommé en roulant, au mètre ; réservoir vide, le
+//!   véhicule s'arrête (le plugin des unités lit le composant) ; à l'arrêt, à
+//!   portée d'un dépôt qui en a, il fait le plein ([`crate::logistique`]).
+//!   Tombé à sec, il attend le plein complet (ou que le dépôt n'ait plus rien à
+//!   lui donner) avant de repartir : il ne repart pas avec le premier litre ;
+//! - [`Passagers`] : comme un aéronef, c'est un **contenant**. Une unité à pied
+//!   qui a l'ordre `Embarquer` vient à côté de lui et demande à monter
+//!   ([`DemandeEmbarquement`]) ; il l'accepte s'il est à l'arrêt et a de la
+//!   place. `Debarquer` : ses passagers descendent sur son flanc gauche.
+//!
+//! En marche, le moteur s'entend : les zombies vont vers le bruit (ZOMBIES.md).
+//! L'équipage est à l'abri : un véhicule n'est pas mordu (encore simplifié :
+//! ni dégâts, ni équipage blessé, ni zombies écrasés).
+
+use std::collections::BTreeMap;
+
+use bevy::prelude::*;
+
+use beta1_common::geo::Pos;
+use beta1_common::protocol::Consigne;
+
+use crate::aeronefs::{Debarque, DemandeEmbarquement, Embarque, PORTEE_EMBARQUEMENT, SoutesAeronefs};
+use crate::app::{Phase, Tick};
+use crate::catalogue::Catalogue;
+use crate::logistique::{Demande, Livraison, Service};
+use crate::tiles::{TileActive, TilesActives};
+use crate::unites::{Deplacement, Deploiement, Intention, Mobile, OrdreJoueur, ReceptionOrdres, Unite, places_a_pied};
+use crate::zombies::DT;
+
+/// Période du bruit du moteur et des demandes de plein (ticks) : 1 s.
+const PERIODE: u64 = 20;
+/// Écart des places de débarquement au centre du véhicule, sur son flanc gauche (m).
+const FLANC: f32 = 5.0;
+/// Sous cette vitesse lissée, le véhicule est à l'arrêt (m/s).
+const ARRET: f32 = 0.2;
+
+/// Carburant à bord.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Carburant {
+    /// Litres.
+    pub litres: f32,
+    /// Tombé à sec : il attend le plein avant de repartir.
+    pub au_plein: bool,
+}
+
+impl Carburant {
+    /// Réservoir plein.
+    pub fn plein(litres: f32) -> Carburant {
+        Carburant { litres, au_plein: false }
+    }
+    /// Le véhicule ne peut pas rouler : à sec, ou au plein.
+    pub fn immobile(&self) -> bool {
+        self.litres <= 0.0 || self.au_plein
+    }
+}
+
+/// Passagers à bord, dans l'ordre d'embarquement, et débarquement demandé.
+#[derive(Component, Debug, Clone, PartialEq, Default)]
+pub struct Passagers {
+    /// Numéros des unités à bord.
+    pub liste: Vec<u32>,
+    /// Un ordre `Debarquer` attend que le véhicule soit à l'arrêt.
+    pub debarquer: bool,
+}
+
+/// Bruit du moteur d'un véhicule en marche, une fois par seconde (phase Mouvement).
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct BruitMoteur {
+    /// Où.
+    pub de: Pos,
+    /// Portée (m).
+    pub portee: f32,
+}
+
+/// Plugin des véhicules terrestres.
+pub struct VehiculesPlugin;
+
+impl Plugin for VehiculesPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<BruitMoteur>()
+            .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
+            .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(Deploiement))
+            .add_systems(FixedUpdate, rouler.in_set(Phase::Mouvement).after(Deplacement))
+            .add_systems(
+                FixedUpdate,
+                (embarquer, debarquer, demander_plein)
+                    .chain()
+                    .in_set(Phase::Logistique)
+                    .after(SoutesAeronefs)
+                    .before(Service),
+            )
+            .add_systems(FixedUpdate, recevoir_plein.in_set(Phase::Logistique).after(Service));
+    }
+}
+
+/// Réservoir plein et soute vide aux véhicules qui viennent d'être déployés.
+fn equiper(catalogue: Res<Catalogue>, nouveaux: Query<(Entity, &Unite), Without<Carburant>>, mut commands: Commands) {
+    for (e, u) in &nouveaux {
+        if let Some(m) = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()) {
+            commands.entity(e).insert((Carburant::plein(m.reservoir), Passagers::default()));
+        }
+    }
+}
+
+/// `Debarquer` donné à des véhicules ; le reste est aux unités.
+fn appliquer_ordres(mut lus: MessageReader<OrdreJoueur>, mut vehicules: Query<(&Unite, &mut Passagers)>) {
+    let ordres: Vec<&OrdreJoueur> = lus.read().collect();
+    if ordres.is_empty() {
+        return;
+    }
+    let mut liste: Vec<_> = vehicules.iter_mut().collect();
+    let index: BTreeMap<u32, usize> = liste.iter().enumerate().map(|(k, (u, _))| (u.numero, k)).collect();
+    for o in ordres {
+        for n in &o.unites {
+            let Some(&k) = index.get(n) else { continue };
+            let p = &mut liste[k].1;
+            // Un autre ordre annule un débarquement qui attendait l'arrêt.
+            let debarquer = o.consigne == Consigne::Debarquer;
+            if p.debarquer != debarquer {
+                p.debarquer = debarquer;
+            }
+        }
+    }
+}
+
+/// Consommation en roulant (au mètre parcouru) et bruit du moteur, par numéro croissant.
+fn rouler(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    mut vehicules: Query<(&Unite, &Mobile, &Intention, &mut Carburant)>,
+    mut bruits: MessageWriter<BruitMoteur>,
+) {
+    let mut liste: Vec<_> = vehicules.iter_mut().collect();
+    liste.sort_unstable_by_key(|(u, ..)| u.numero);
+    let seconde = tick.0.is_multiple_of(PERIODE);
+    for (u, m, i, carburant) in &mut liste {
+        let Some(t) = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()) else { continue };
+        let v = (i.vitesse[0] * i.vitesse[0] + i.vitesse[1] * i.vitesse[1]).sqrt();
+        if v == 0.0 {
+            continue;
+        }
+        carburant.litres = (carburant.litres - v * DT * t.consommation).max(0.0);
+        if carburant.litres == 0.0 {
+            carburant.au_plein = true;
+            info!("véhicule {} : à sec", u.numero);
+        }
+        if seconde && t.portee_bruit > 0.0 {
+            bruits.write(BruitMoteur { de: m.pos, portee: t.portee_bruit });
+        }
+    }
+}
+
+/// Le véhicule est à l'arrêt.
+fn a_l_arret(m: &Mobile) -> bool {
+    m.vitesse[0].hypot(m.vitesse[1]) < ARRET
+}
+
+/// Fait monter à bord les unités qui le demandent, par véhicule puis par unité croissants.
+fn embarquer(
+    catalogue: Res<Catalogue>,
+    mut lues: MessageReader<DemandeEmbarquement>,
+    mut vehicules: Query<(&Unite, &Mobile, &mut Passagers)>,
+    mut embarques: MessageWriter<Embarque>,
+) {
+    let mut demandes: Vec<DemandeEmbarquement> = lues.read().copied().collect();
+    if demandes.is_empty() {
+        return;
+    }
+    demandes.sort_unstable_by_key(|d| (d.vehicule, d.unite));
+    demandes.dedup_by_key(|d| (d.vehicule, d.unite));
+    let mut liste: Vec<_> = vehicules.iter_mut().collect();
+    let index: BTreeMap<u32, usize> = liste.iter().enumerate().map(|(k, (u, ..))| (u.numero, k)).collect();
+    for d in demandes {
+        let Some(&k) = index.get(&d.vehicule) else { continue };
+        let (u, m, passagers) = &mut liste[k];
+        let places = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()).map_or(0, |v| usize::from(v.places));
+        if !a_l_arret(m)
+            || passagers.liste.len() >= places
+            || m.pos.distance(d.pos) > PORTEE_EMBARQUEMENT
+            || passagers.liste.contains(&d.unite)
+            || d.unite == u.numero
+        {
+            continue;
+        }
+        passagers.liste.push(d.unite);
+        embarques.write(Embarque { unite: d.unite, vehicule: d.vehicule });
+    }
+}
+
+/// Fait descendre les passagers des véhicules à l'arrêt à qui on l'a ordonné, sur leur flanc gauche.
+fn debarquer(
+    actives: Res<TilesActives>,
+    tiles: Query<&TileActive>,
+    mut vehicules: Query<(&Unite, &Mobile, &mut Passagers)>,
+    mut debarques: MessageWriter<Debarque>,
+) {
+    let mut liste: Vec<_> = vehicules.iter_mut().filter(|(_, m, p)| p.debarquer && a_l_arret(m)).collect();
+    liste.sort_unstable_by_key(|(u, ..)| u.numero);
+    for (u, m, passagers) in &mut liste {
+        if !passagers.liste.is_empty() {
+            let flanc = m.pos.offset([-m.cap.sin() * FLANC, m.cap.cos() * FLANC]);
+            let Some(terrain) = actives.0.get(&flanc.tile).and_then(|&e| tiles.get(e).ok()) else { continue };
+            let places = places_a_pied(&terrain.terrain, flanc, passagers.liste.len());
+            debarques.write_batch(passagers.liste.iter().zip(places).map(|(&unite, pos)| Debarque { unite, pos }));
+            info!("véhicule {} : {} passagers débarqués", u.numero, passagers.liste.len());
+            passagers.liste.clear();
+        }
+        passagers.debarquer = false;
+    }
+}
+
+/// Une fois par seconde, les véhicules à l'arrêt pas pleins demandent leur carburant aux dépôts.
+fn demander_plein(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    vehicules: Query<(&Unite, &Mobile, &Carburant)>,
+    mut demandes: MessageWriter<Demande>,
+) {
+    if !tick.0.is_multiple_of(PERIODE) {
+        return;
+    }
+    let mut liste: Vec<_> = vehicules.iter().filter(|(_, m, _)| a_l_arret(m)).collect();
+    liste.sort_unstable_by_key(|(u, ..)| u.numero);
+    for (u, m, c) in liste {
+        let Some(t) = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()) else { continue };
+        let manque = (t.reservoir - c.litres).min(t.debit_plein * PERIODE as f32 * DT);
+        if manque > 0.0 {
+            demandes.write(Demande {
+                demandeur: u.numero,
+                pos: m.pos,
+                ressource: t.carburant.clone(),
+                quantite: manque,
+            });
+        }
+    }
+}
+
+/// Verse au réservoir ce que les dépôts ont livré. Un véhicule au plein repart
+/// plein, ou quand une demande reste sans livraison (plus rien à portée).
+fn recevoir_plein(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    mut livraisons: MessageReader<Livraison>,
+    mut vehicules: Query<(&Unite, &Mobile, &mut Carburant)>,
+) {
+    let recues: BTreeMap<u32, f32> = livraisons.read().fold(BTreeMap::new(), |mut m, l| {
+        *m.entry(l.demandeur).or_insert(0.0) += l.quantite;
+        m
+    });
+    let demande = tick.0.is_multiple_of(PERIODE);
+    if recues.is_empty() && !demande {
+        return;
+    }
+    for (u, m, mut c) in &mut vehicules {
+        let Some(t) = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()) else { continue };
+        let recu = recues.get(&u.numero).copied();
+        if let Some(q) = recu {
+            c.litres = (c.litres + q).min(t.reservoir);
+        }
+        let fini = c.litres >= t.reservoir || (demande && a_l_arret(m) && recu.is_none());
+        if c.au_plein && fini {
+            c.au_plein = false;
+        }
+    }
+}

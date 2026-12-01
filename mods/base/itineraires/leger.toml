@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Véhicule léger : VT4, PVP, VPS (masse à vérifier). Hypothèses, à vérifier.
+[itineraire]
+chenille = false
+gabarit = { masse = 7.0, largeur = 2.2, hauteur = 2.2 }
+vitesses = { autoroute = 110.0, deux_chaussees = 100.0, une_chaussee = 90.0, bretelle = 70.0, rond_point = 40.0, empierree = 40.0, chemin = 30.0 }

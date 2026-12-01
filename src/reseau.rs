@@ -46,9 +46,9 @@ use tungstenite::{Message, accept_with_config};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
-    AeronefVue, BUDGET_DENSITES, CASE_DENSITE, CASES_DENSITE, ClientMessage, DensiteTile, Depart, MAX_AERONEFS_VUS,
-    MAX_CLIENT_MESSAGE, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, PhaseVol, RAYON_TIRS, RAYON_UNITES, ServerMessage,
-    TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet, handshake, niveau,
+    AeronefVue, BUDGET_DENSITES, CASE_DENSITE, CASES_DENSITE, ClientMessage, DensiteTile, Depart, EtatVehicule,
+    MAX_AERONEFS_VUS, MAX_CLIENT_MESSAGE, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, PhaseVol, RAYON_TIRS,
+    RAYON_UNITES, ServerMessage, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet, handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -60,6 +60,7 @@ use crate::catalogue::Catalogue;
 use crate::meteo::{Horloge, Meteo, locale};
 use crate::tiles::{Donnees, TilesActives};
 use crate::unites::{Feu, Intention, Mobile, Mordue, Ordre, OrdreJoueur, ReceptionOrdres, TirEffectue, Unite};
+use crate::vehicules::{Carburant, Passagers};
 use crate::zombies::{Stocks, Zombies};
 
 /// Ordres par seconde permis à un client, en régime.
@@ -489,6 +490,7 @@ type VueUnite = (
     &'static Intention,
     Option<&'static Mordue>,
     Option<&'static Feu>,
+    Option<(&'static Carburant, &'static Passagers)>,
 );
 
 /// Ce que l'instantané lit d'un aéronef.
@@ -537,7 +539,7 @@ fn broadcast_state(
     }
     let mut vues: Vec<UniteVue> = unites
         .iter()
-        .map(|(u, m, o, i, mordue, feu)| {
+        .map(|(u, m, o, i, mordue, feu, vehicule)| {
             let mut drapeaux = 0;
             if mordue.is_some() {
                 drapeaux |= U_MORDUE;
@@ -549,7 +551,14 @@ fn broadcast_state(
                 drapeaux |= U_TIRE;
             }
             let but = o.but();
-            UniteVue { numero: u.numero, genre: u.genre.0, pos: m.pos, cap: cap_octet(m.cap), drapeaux, but }
+            let vehicule = vehicule.map(|(c, p)| {
+                let plein = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()).map_or(1.0, |v| v.reservoir);
+                EtatVehicule {
+                    carburant: (c.litres / plein * 255.0).round().clamp(0.0, 255.0) as u8,
+                    passagers: p.liste.len().min(255) as u8,
+                }
+            });
+            UniteVue { numero: u.numero, genre: u.genre.0, pos: m.pos, cap: cap_octet(m.cap), drapeaux, but, vehicule }
         })
         .collect();
     vues.sort_unstable_by_key(|u| u.numero);

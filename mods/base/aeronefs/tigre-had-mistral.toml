@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+# Tigre HAD Mistral (documentation/game-elements/units/aerien/tigre.md).
+# Tigre HAD (appui-destruction) en configuration air-air (Mistral).
+# Valeurs publiques approchées, toutes à vérifier ; hauteur, débit du plein et
+# bruit : hypothèses, à régler en tests de jeu (D-06). Armement : à venir.
+[aeronef]
+vitesse = 250.0
+vitesse_verticale = 8.0
+hauteur_croisiere = 100.0
+# Pilote et tireur : aucun passager.
+places = 0
+carburant = "F-34"
+# Environ 1 080 kg de carburant interne.
+reservoir = 1350.0
+consommation = 500.0
+debit_plein = 400.0
+portee_bruit = 2000.0
+modele = "tigre-had-aa"

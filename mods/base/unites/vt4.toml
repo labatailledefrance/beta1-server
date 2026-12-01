@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# VT4 (documentation/game-elements/units/vehicules-legers/vt4.md).
+# Véhicule de transport tactique (VT4) : quatre places, dont le conducteur.
+# Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
+# à régler en tests de jeu (D-06). Armes de bord : à venir.
+[unite]
+itineraire = "leger"
+# Hors route (40 km/h), puis sur la route au plus (120 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 11.1
+vitesse_course = 33.3
+modele = "vt4"
+
+[unite.vehicule]
+places = 3
+carburant = "F-34"
+# Litres ; consommation en L/100 km.
+reservoir = 80.0
+consommation = 13.0
+debit_plein = 100.0
+portee_bruit = 400.0
+ecart = 8.0

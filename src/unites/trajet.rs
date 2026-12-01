@@ -2,8 +2,9 @@
 //! tick fixé (A-12, P-24).
 //!
 //! Quand l'ordre d'une unité demande un but que son [`Trajet`] ne mène pas,
-//! la planification prend un instantané (terrains des tiles actives, réseau
-//! routier) et confie le calcul à un pool fixe d'[`OUVRIERS`]. Le résultat est
+//! les tiles du but sont demandées s'il n'est pas dans une tile active (le
+//! calcul attend qu'elle soit en service), puis la planification prend un
+//! instantané (terrains des tiles actives, réseau routier) et confie le calcul à un pool fixe d'[`OUVRIERS`]. Le résultat est
 //! repris au tick `lancement + DELAI_CHEMIN`, que la simulation attend si le
 //! calcul n'a pas fini : comme un job dont on lit le résultat à une heure fixée
 //! d'avance, le monde ne dépend ni de la charge de la machine ni du nombre de
@@ -29,7 +30,7 @@ use crate::catalogue::Catalogue;
 use crate::routes::Routes;
 use crate::routes::grille::Grille;
 use crate::routes::itineraire::{self, Demande, Pas};
-use crate::tiles::{TileActive, TilesActives};
+use crate::tiles::{ActiverTile, TileActive, TilesActives};
 
 /// Délai entre le lancement d'un calcul d'itinéraire et sa reprise (ticks) : 1,5 s.
 pub const DELAI_CHEMIN: u64 = 30;
@@ -140,10 +141,12 @@ pub fn planifier(
     tiles: Query<&TileActive>,
     planifications: Res<Planifications>,
     mut unites: Query<(&Unite, &Mobile, &Ordre, &mut Trajet)>,
+    mut activer: MessageWriter<ActiverTile>,
 ) {
     let mut en_cours = planifications.en_cours.lock().unwrap_or_else(PoisonError::into_inner);
     // Unités à lancer : (numéro, type, départ, but), triées par numéro.
     let mut a_lancer = Vec::new();
+    let mut a_activer = std::collections::BTreeSet::new();
     for (u, m, ordre, mut trajet) in &mut unites {
         let voulu = ordre.but();
         // Reprise : à son tick, jamais avant ni après.
@@ -168,8 +171,20 @@ pub fn planifier(
         if trajet.pour == Some(but) || en_cours.get(&u.numero).is_some_and(|c| c.but == but) {
             continue;
         }
+        // But hors des tiles actives : elles sont demandées (le but et ses voisines), et le
+        // calcul attend qu'il soit en service (l'itinéraire finit sur une case de sa tile).
+        if !actives.0.contains_key(&but.tile) {
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    a_activer.insert(beta1_common::geo::TileId { ix: but.tile.ix + dx, iy: but.tile.iy + dy });
+                }
+            }
+            continue;
+        }
         a_lancer.push((u.numero, u.genre, m.pos, but));
     }
+    a_activer.retain(|t| !actives.0.contains_key(t));
+    activer.write_batch(a_activer.into_iter().map(ActiverTile));
     if a_lancer.is_empty() {
         return;
     }
@@ -184,6 +199,8 @@ pub fn planifier(
             reseau: routes.0.clone(),
             classe: t.itineraire,
             vitesse: t.vitesse_marche,
+            // Véhicule : sa vitesse maximale sur la route ; à pied, on marche aussi sur la route.
+            vitesse_route: if t.vehicule.is_some() { t.vitesse_course } else { t.vitesse_marche },
             depart,
             but,
         };

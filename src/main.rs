@@ -94,11 +94,12 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let initiales = monde.scenario.as_ref().map_or(0, |s| s.tiles_actives.len());
     let affichage = blake3::Hash::from(monde.catalogue.affichage.hash());
     let styles = monde.catalogue.affichage.contenu().styles.len();
+    let modeles = monde.catalogue.affichage.contenu().modeles.len();
     if args.check {
         let mut app = app::app(monde, args.threads, false);
         app::verifier(&mut app)?;
         println!(
-            "catalogue {hash} : valide ; affichage {affichage} ({styles} styles) ; scénario « {} » ({initiales} tiles) ; ordre des systèmes : sans ambiguïté",
+            "catalogue {hash} : valide ; affichage {affichage} ({styles} styles, {modeles} modèles) ; scénario « {} » ({initiales} tiles) ; ordre des systèmes : sans ambiguïté",
             args.scenario
         );
         return Ok(());

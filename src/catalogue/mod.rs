@@ -76,7 +76,7 @@ impl std::error::Error for Erreurs {}
 
 pub use beta1_common::catalogue::{
     AeronefInitial, ClasseItineraire, DepotInitial, GroupeInitial, IdAeronef, IdArme, IdItineraire, IdUnite, IdZombie,
-    Scenario, Textes, TypeAeronef, TypeArme, TypeUnite, TypeZombie, identifiant_valide,
+    Motorisation, Scenario, Textes, TypeAeronef, TypeArme, TypeUnite, TypeZombie, identifiant_valide,
 };
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
@@ -254,6 +254,15 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     vitesse_course: u.vitesse_course as f32,
                     arme,
                     dotation: u.dotation,
+                    vehicule: u.vehicule.as_ref().map(|v| Motorisation {
+                        places: v.places,
+                        carburant: v.carburant.clone(),
+                        reservoir: v.reservoir as f32,
+                        consommation: (v.consommation / 100_000.0) as f32,
+                        debit_plein: (v.debit_plein / 60.0) as f32,
+                        portee_bruit: v.portee_bruit as f32,
+                        ecart: v.ecart as f32,
+                    }),
                 }),
                 Err(_) => {
                     erreurs.ajouter(&lu.chemin, format!("itineraire « {} » : aucune classe de ce nom", u.itineraire))
@@ -381,7 +390,20 @@ fn compiler_styles(
     if !styles.iter().any(|s| s.id == aff::DEFAUT) {
         erreurs.ajouter(racine, format!("style « {} » absent (styles/{}.toml)", aff::DEFAUT, aff::DEFAUT));
     }
-    aff::Contenu { styles }
+    // Modèles 3D des unités et des aéronefs : triés par (genre, identifiant), comme la table.
+    let mut modeles = Vec::new();
+    for ((_, id), lu) in objets {
+        let (genre, modele) = match &lu.objet {
+            Objet::Unite(u) => (aff::GenreModele::Unite, &u.modele),
+            Objet::Aeronef(a) => (aff::GenreModele::Aeronef, &a.modele),
+            _ => continue,
+        };
+        if let Some(m) = modele {
+            modeles.push(aff::Modele { genre, id: id.clone(), modele: m.clone() });
+        }
+    }
+    modeles.sort_by(|a, b| (a.genre, &a.id).cmp(&(b.genre, &b.id)));
+    aff::Contenu { styles, modeles }
 }
 
 /// Liste les fichiers d'un mod (chemins relatifs), sauf `mod.toml` ; refuse ce qui n'a rien à y faire.

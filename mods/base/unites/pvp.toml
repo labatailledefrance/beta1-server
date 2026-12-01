@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# PVP (documentation/game-elements/units/vehicules-legers/pvp.md).
+# Petit véhicule protégé : quatre personnes, dont le conducteur.
+# Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
+# à régler en tests de jeu (D-06). Armes de bord : à venir.
+[unite]
+itineraire = "leger"
+# Hors route (40 km/h), puis sur la route au plus (110 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 11.1
+vitesse_course = 30.6
+modele = "pvp"
+
+[unite.vehicule]
+places = 3
+carburant = "F-34"
+# Litres ; consommation en L/100 km.
+reservoir = 110.0
+consommation = 20.0
+debit_plein = 100.0
+portee_bruit = 500.0
+ecart = 8.0

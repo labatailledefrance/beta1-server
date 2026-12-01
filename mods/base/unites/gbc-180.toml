@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# GBC 180 (documentation/game-elements/units/vehicules-legers/camions-logistiques.md).
+# Camion GBC 180 : bâché, il emporte une section à pied (seize places, à vérifier) ; la cargaison viendra avec la logistique au détail.
+# Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
+# à régler en tests de jeu (D-06). Armes de bord : à venir.
+[unite]
+itineraire = "camion"
+# Hors route (25 km/h), puis sur la route au plus (80 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 6.9
+vitesse_course = 22.2
+modele = "gbc-180"
+
+[unite.vehicule]
+places = 16
+carburant = "F-34"
+# Litres ; consommation en L/100 km.
+reservoir = 400.0
+consommation = 45.0
+debit_plein = 100.0
+portee_bruit = 900.0
+ecart = 15.0

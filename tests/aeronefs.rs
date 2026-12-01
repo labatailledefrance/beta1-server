@@ -270,9 +270,16 @@ fn nh90_sur_l_aerodrome_d_ouessant() {
     let p = Arc::new(Publication::ouvrir(&d, 4).unwrap());
     let mut a = app::app(Monde::new(commun::base(), Some(p), "officiel").unwrap(), 8, false);
     app::avancer_de(&mut a, 40);
-    let (x, v, r, _, _) = aeronef(&mut a).expect("NH90 posé");
-    assert_eq!(x.numero, NH90);
+    // Le scénario officiel pose plusieurs aéronefs (et d'autres groupes avant eux) : le NH90 par son type.
+    let genre = a.world().resource::<Catalogue>().id_aeronef("nh90-caiman-tth").unwrap();
+    let nh90 = move |a: &mut App| {
+        let mut q = a.world_mut().query::<(&Aeronef, &Vol, &Reservoir, &Soute, &OrdreVol)>();
+        q.iter(a.world()).find(|(x, ..)| x.genre == genre).map(|(x, v, r, s, o)| (*x, *v, *r, s.clone(), *o))
+    };
+    let (x, v, r, _, _) = nh90(&mut a).expect("NH90 posé");
+    let numero = x.numero;
     assert_eq!(r.0, 2500.0);
+    assert_eq!(a.world_mut().query::<&Aeronef>().iter(a.world()).count(), 5, "NH90, trois Tigre, Spy'Ranger");
     // Aérodrome d'Ouessant (BD TOPO) : x de 104,3 à 105,4 km, y de 6 848,2 à 6 848,8 km.
     let (ex, ny) = (
         v.pos.tile.ix as f32 * 1000.0 + 500.0 + v.pos.local[0],
@@ -283,21 +290,22 @@ fn nh90_sur_l_aerodrome_d_ouessant() {
     // Le groupe de Lampaul monte à bord (2,4 km à pied, plus de 30 minutes) : ici, le NH90 va le chercher.
     ordonner(
         &mut a,
-        vec![NH90],
+        vec![numero],
         Consigne::Rejoindre { but: Pos { tile: TileId { ix: 102, iy: 6848 }, local: [-50.0, -500.0] } },
     );
     app::avancer_de(&mut a, 2);
     let t = jusqu_a(&mut a, 4000, |a| {
-        aeronef(a).unwrap().1.phase == PhaseVol::Pose && aeronef(a).unwrap().4 == OrdreVol::Tenir
+        let (_, v, _, _, o) = nh90(a).unwrap();
+        v.phase == PhaseVol::Pose && o == OrdreVol::Tenir
     });
     eprintln!("vol en {:.0} s", t as f32 / 20.0);
-    let (_, v, _, _, _) = aeronef(&mut a).unwrap();
+    let (_, v, _, _, _) = nh90(&mut a).unwrap();
     let (ex, ny) = (
         v.pos.tile.ix as f32 * 1000.0 + 500.0 + v.pos.local[0],
         v.pos.tile.iy as f32 * 1000.0 + 500.0 + v.pos.local[1],
     );
     eprintln!("NH90 posé près de Lampaul en ({ex:.0}, {ny:.0})");
-    ordonner(&mut a, (0..8).collect(), Consigne::Embarquer { vehicule: NH90 });
+    ordonner(&mut a, (0..8).collect(), Consigne::Embarquer { vehicule: numero });
     let t = jusqu_a(&mut a, 6000, |a| a_bord(a) == 8);
     eprintln!("groupe à bord en {:.0} s", t as f32 / 20.0);
 }

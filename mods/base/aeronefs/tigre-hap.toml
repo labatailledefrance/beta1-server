@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+# Tigre HAP (documentation/game-elements/units/aerien/tigre.md).
+# Tigre HAP (appui-protection) : canon de 30 mm et Mistral ; retiré du service vers 2025-2030 (à vérifier).
+# Valeurs publiques approchées, toutes à vérifier ; hauteur, débit du plein et
+# bruit : hypothèses, à régler en tests de jeu (D-06). Armement : à venir.
+[aeronef]
+vitesse = 250.0
+vitesse_verticale = 8.0
+hauteur_croisiere = 100.0
+# Pilote et tireur : aucun passager.
+places = 0
+carburant = "F-34"
+# Environ 1 080 kg de carburant interne.
+reservoir = 1350.0
+consommation = 500.0
+debit_plein = 400.0
+portee_bruit = 2000.0
+modele = "tigre-hap-aa"

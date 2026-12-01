@@ -59,7 +59,7 @@ fn classe(c: &Catalogue, id: &str) -> IdItineraire {
 fn classes_du_mod_base() {
     let c = base();
     let ids: Vec<&str> = c.itineraires().iter().map(|i| i.id.as_str()).collect();
-    assert_eq!(ids, ["blinde", "camion", "char", "pieton"]);
+    assert_eq!(ids, ["blinde", "camion", "char", "leger", "pieton"]);
     let camion = &c.itineraires()[classe(&c, "camion").0 as usize];
     assert_eq!((camion.masse_t, camion.largeur_dm, camion.vmax[0]), (32, 26, 90));
 }
@@ -209,6 +209,36 @@ fn itineraire_accroche_aux_deux_bouts() {
     let it = r.itineraire(pieton, depuis_absolue(1900.0, 0.0), depuis_absolue(1200.0, 0.0), 50.0).unwrap();
     let xs: Vec<f64> = it.iter().map(|p| absolue(p.pos)[0]).collect();
     assert!((xs[0] - 1900.0).abs() < 0.01 && (xs.last().unwrap() - 1200.0).abs() < 0.01, "{xs:?}");
+}
+
+#[test]
+fn bout_sur_un_morceau_isole_reaccroche_au_reseau() {
+    use beta1_server::routes::grille::{absolue, depuis_absolue};
+    // Le petit réseau, plus une piste isolée de 20 m (nœuds 5 et 6) à 20 m au nord
+    // de la route 0 → 1 (un parking, un chemin coupé du reste).
+    let mut g = petit_reseau();
+    g.nodes.extend([[90 * 16, 20 * 16], [110 * 16, 20 * 16]]);
+    g.u.push(5);
+    g.v.push(6);
+    g.length_mm.push(20_000);
+    g.ids.push(6);
+    g.first_rank.push(0);
+    g.attrs.push(RoadAttr { nature: 2, importance: 5, ..Default::default() });
+    g.structure_of.push(None);
+    g.order = vec![2, 0, 4, 1, 3, 5, 6];
+    g.points =
+        (0..g.edge_count()).flat_map(|e| [g.u[e], g.v[e]]).map(|n| g.nodes[n as usize].map(|v| v as i32)).collect();
+    g.geometry_start = (0..=g.edge_count() as u32).map(|e| 2 * e).collect();
+    let c = base();
+    let r = Reseau::construire(g, c.itineraires());
+    let pieton = classe(&c, "pieton");
+    // Le départ est plus près de la piste (5 m) que de la route (15 m).
+    let (a, b) = (depuis_absolue(100.0, 15.0), depuis_absolue(2000.0, -5.0));
+    assert_eq!(r.accrocher(pieton, a, 50.0).map(|x| x.arete), Some(5));
+    // L'itinéraire part pourtant de la route : la piste ne mène nulle part.
+    let it = r.itineraire(pieton, a, b, 50.0).expect("itinéraire par la route");
+    let debut = absolue(it[0].pos);
+    assert!((debut[0] - 100.0).abs() < 0.01 && debut[1].abs() < 0.01, "{debut:?}");
 }
 
 #[test]

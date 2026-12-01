@@ -16,22 +16,47 @@ sans_zombie = [{ zone = "LAMB93", x = [99, 106], y = [6845, 6850] }]
 # Premier groupe de combat (D-01 : le premier membre commande), à la FOB Ouessant,
 # dans le bourg de Lampaul (Lambert-93, m) ; chacun est posé sur la case praticable à
 # pied la plus proche. Le reste de la force d'invasion attend au large de la Normandie
-# (G-06) ; elle arrivera avec les navires.
+# (G-06) ; elle arrivera avec les navires (en attendant, une tête de pont à Utah Beach, plus bas).
 [[scenario.groupes]]
 zone = "LAMB93"
 x = 102450.0
 y = 6848000.0
 membres = ["chef-de-groupe", "fusilier", "fusilier", "mitrailleur", "fusilier", "fusilier", "fusilier", "mitrailleur"]
 
-# Hélicoptères de la FOB (G-06) : un NH90 Caïman sur l'aérodrome d'Ouessant
-# (BD TOPO), posé sur la place libre la plus proche, réservoir plein. Les
-# autres hélicoptères de la FOB viendront quand le catalogue les aura ; le reste de
-# ceux de la division est sur les PHA au large de la Normandie.
+# Hélicoptères de la FOB (G-06) : un NH90 Caïman, trois Tigre et un drone
+# Spy'Ranger sur l'aérodrome d'Ouessant (BD TOPO), chacun posé sur la place libre
+# la plus proche, réservoir plein. Le Caracal et la Gazelle viendront quand ils
+# auront un modèle ; le reste des hélicoptères de la division est sur les PHA au
+# large de la Normandie.
 [[scenario.aeronefs]]
 zone = "LAMB93"
 x = 104850.0
 y = 6848500.0
 type = "nh90-caiman-tth"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 104850.0
+y = 6848500.0
+type = "tigre-had-antichar"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 104850.0
+y = 6848500.0
+type = "tigre-had-mistral"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 104850.0
+y = 6848500.0
+type = "tigre-hap"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 104850.0
+y = 6848500.0
+type = "spyranger"
 
 # Dépôt de carburant de l'aérodrome (FOB Ouessant) : les aéronefs posés à
 # moins de 600 m y font le plein. Quantité : hypothèse, niveau « moyen » de la
@@ -40,6 +65,48 @@ type = "nh90-caiman-tth"
 zone = "LAMB93"
 x = 104850.0
 y = 6848500.0
+rayon = 600.0
+stocks = { "F-34" = 30000.0, "Batteries et piles" = 50.0 }
+
+# Tête de pont provisoire à Utah Beach (Sainte-Marie-du-Mont, Manche) : tant que
+# les navires ne sont pas simulés, un exemplaire de chaque véhicule terrestre
+# est posé à terre, derrière la plage, au point de débarquement prévu (G-06),
+# avec un groupe de combat et un dépôt de plage. Quand les navires viendront,
+# ces forces partiront des navires au large. Lambert-93, m.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 396500.0
+y = 6931650.0
+rayon_degage = 300.0
+membres = ["vbci", "griffon-vtt", "griffon-epc", "griffon-mepac", "griffon-voa", "vcp", "jaguar", "leclerc", "leclerc-xlr"]
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 396250.0
+y = 6931400.0
+rayon_degage = 300.0
+membres = ["caesar", "crotale-ng", "samp-t", "gbc-180"]
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 396100.0
+y = 6931200.0
+rayon_degage = 300.0
+membres = ["vps", "pvp", "vt4"]
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 396450.0
+y = 6931550.0
+rayon_degage = 300.0
+membres = ["chef-de-groupe", "fusilier", "fusilier", "mitrailleur", "fusilier", "fusilier", "fusilier", "mitrailleur"]
+
+# Dépôt de plage de la tête de pont (provisoire, comme elle) : les véhicules à
+# l'arrêt à moins de 600 m y font le plein. Quantité : hypothèse (D-06).
+[[scenario.depots]]
+zone = "LAMB93"
+x = 396250.0
+y = 6931400.0
 rayon = 600.0
 stocks = { "F-34" = 30000.0 }
 

@@ -428,6 +428,14 @@ pub struct Unite {
     /// Coups portés au départ.
     #[serde(default)]
     pub dotation: u32,
+    /// Modèle 3D (nom dans `modeles/vehicules.p24v` de beta1-assets) : de l'affichage,
+    /// hors du hash d'état.
+    #[serde(default)]
+    pub modele: Option<String>,
+    /// Motorisation : l'unité est un véhicule terrestre. `vitesse_marche` est alors sa
+    /// vitesse hors route, `vitesse_course` sa vitesse maximale sur route.
+    #[serde(default)]
+    pub vehicule: Option<Vehicule>,
 }
 
 impl Unite {
@@ -436,6 +444,61 @@ impl Unite {
         borne("vitesse_course", self.vitesse_course, 0.1, 100.0, erreurs);
         if self.vitesse_course < self.vitesse_marche {
             erreurs.push("vitesse_course inférieure à vitesse_marche".to_owned());
+        }
+        verifier_modele(&self.modele, erreurs);
+        if let Some(v) = &self.vehicule {
+            v.verifier(erreurs);
+        }
+    }
+}
+
+fn verifier_modele(modele: &Option<String>, erreurs: &mut Vec<String>) {
+    if let Some(m) = modele
+        && !beta1_common::catalogue::identifiant_valide(m)
+    {
+        erreurs.push(format!("modele « {m} » invalide (minuscules ASCII, chiffres et tirets)"));
+    }
+}
+
+/// Motorisation d'un véhicule terrestre. Valeurs publiques approchées, à vérifier (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Vehicule {
+    /// Passagers au plus (l'équipage n'en fait pas partie).
+    pub places: u16,
+    /// Carburant : nom exact de RESOURCES.md.
+    pub carburant: String,
+    /// Contenance du réservoir (L).
+    #[schemars(range(min = 1.0, max = 100000.0))]
+    pub reservoir: f64,
+    /// Consommation en roulant (L/100 km).
+    #[schemars(range(min = 0.0, max = 10000.0))]
+    pub consommation: f64,
+    /// Débit du plein à l'arrêt, depuis un dépôt (L/min).
+    #[schemars(range(min = 1.0, max = 10000.0))]
+    pub debit_plein: f64,
+    /// Portée du bruit du moteur en marche (m) : les zombies qui l'entendent y vont.
+    #[schemars(range(min = 0.0, max = 20000.0))]
+    pub portee_bruit: f64,
+    /// Écart entre deux véhicules d'une formation, ou au déploiement (m) ; 12 par défaut.
+    #[serde(default = "ecart_vehicules")]
+    #[schemars(range(min = 2.0, max = 100.0))]
+    pub ecart: f64,
+}
+
+fn ecart_vehicules() -> f64 {
+    12.0
+}
+
+impl Vehicule {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("vehicule.reservoir", self.reservoir, 1.0, 1.0e5, erreurs);
+        borne("vehicule.consommation", self.consommation, 0.0, 1.0e4, erreurs);
+        borne("vehicule.debit_plein", self.debit_plein, 1.0, 1.0e4, erreurs);
+        borne("vehicule.portee_bruit", self.portee_bruit, 0.0, 20000.0, erreurs);
+        borne("vehicule.ecart", self.ecart, 2.0, 100.0, erreurs);
+        if self.carburant.trim().is_empty() {
+            erreurs.push("vehicule.carburant vide".to_owned());
         }
     }
 }
@@ -469,10 +532,15 @@ pub struct Aeronef {
     /// Portée du bruit du rotor en vol (m) : les zombies qui l'entendent y vont.
     #[schemars(range(min = 0.0, max = 20000.0))]
     pub portee_bruit: f64,
+    /// Modèle 3D (nom dans `modeles/vehicules.p24v` de beta1-assets) : de l'affichage,
+    /// hors du hash d'état.
+    #[serde(default)]
+    pub modele: Option<String>,
 }
 
 impl Aeronef {
     fn verifier(&self, erreurs: &mut Vec<String>) {
+        verifier_modele(&self.modele, erreurs);
         borne("vitesse", self.vitesse, 1.0, 3000.0, erreurs);
         borne("vitesse_verticale", self.vitesse_verticale, 0.1, 100.0, erreurs);
         borne("hauteur_croisiere", self.hauteur_croisiere, 1.0, 6000.0, erreurs);
