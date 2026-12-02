@@ -20,6 +20,7 @@ pub mod aeronefs;
 pub mod app;
 pub mod catalogue;
 pub mod constructions;
+pub mod corps;
 pub mod determinisme;
 pub mod frappes;
 pub mod incendies;

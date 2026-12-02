@@ -434,3 +434,35 @@ fn constructions_et_depots_envoyes_quand_ils_changent() {
     };
     assert!(depots.is_empty());
 }
+
+#[test]
+fn corps_envoyes_quand_ils_changent() {
+    use beta1_common::protocol::CorpsTile;
+    use beta1_server::reseau::corps_vus;
+    let tile = |t: TileId, v: u64, cases| (t, (v, Arc::new(CorpsTile { tile: t, cases })));
+    let loin = TileId { ix: BREST.ix + 3, iy: BREST.iy };
+    let voisine = TileId { ix: BREST.ix, iy: BREST.iy + 1 };
+    let mut inst = Instantane { tick: 40, ..Default::default() };
+    let mut envoyes = BTreeMap::new();
+    assert!(corps_vus(&inst, CAMERA, &mut envoyes).is_none(), "aucun corps");
+    inst.corps = Some(Arc::new(BTreeMap::from([
+        tile(BREST, 12, vec![(5_050, 3)]),
+        tile(voisine, 20, vec![(0, 1), (99, 2)]),
+        tile(loin, 20, vec![(7, 1)]),
+    ])));
+    let Some(ServerMessage::Corps { tiles, .. }) = corps_vus(&inst, CAMERA, &mut envoyes) else {
+        panic!("corps proches attendus")
+    };
+    assert_eq!(
+        tiles.iter().map(|t| t.tile).collect::<Vec<_>>(),
+        vec![BREST, voisine],
+        "la tile à 3 km n'est pas envoyée"
+    );
+    assert!(corps_vus(&inst, CAMERA, &mut envoyes).is_none(), "rien de changé");
+    // Corps enlevés de la tile de Brest : liste vide envoyée, le client les efface.
+    inst.corps = Some(Arc::new(BTreeMap::from([tile(BREST, 80, vec![]), tile(voisine, 20, vec![(0, 1), (99, 2)])])));
+    let Some(ServerMessage::Corps { tiles, .. }) = corps_vus(&inst, CAMERA, &mut envoyes) else {
+        panic!("tile changée attendue")
+    };
+    assert_eq!(tiles, vec![CorpsTile { tile: BREST, cases: vec![] }]);
+}

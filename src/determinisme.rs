@@ -15,6 +15,7 @@ use crate::aeronefs::{Aeronef, Emport, OrdreVol, Reservoir, Soute, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
+use crate::corps::Corps;
 use crate::frappes::BombesEnVol;
 use crate::incendies::Incendies;
 use crate::logistique::Depot;
@@ -87,6 +88,7 @@ fn hacher(
     bombes: Res<BombesEnVol>,
     incendies: Res<Incendies>,
     constructions: Query<&Construction>,
+    corps: Res<Corps>,
     mut hash: ResMut<StateHash>,
 ) {
     let mut h = hash3(hash.0, tick.0, actives.0.len() as u64);
@@ -226,6 +228,15 @@ fn hacher(
         h = hash3(h, f.en_feu.len() as u64, u64::from(f.nb_brulees));
         for (&k, &fin) in &f.en_feu {
             h = hash3(h, u64::from(k), fin);
+        }
+    }
+    // Corps, par tile et par case.
+    h = hash3(h, corps.tiles.len() as u64, corps.tombes);
+    for (t, c) in &corps.tiles {
+        h = hash3(h, t.ix as u32 as u64, t.iy as u32 as u64);
+        h = hash3(h, c.cases.len() as u64, c.version);
+        for (&k, &n) in &c.cases {
+            h = hash3(h, u64::from(k), u64::from(n));
         }
     }
     // Constructions, par numéro : chantiers et constructions bâties (leurs cases fermées en découlent).

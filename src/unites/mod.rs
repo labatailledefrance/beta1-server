@@ -263,7 +263,14 @@ impl Plugin for UnitesPlugin {
             .add_message::<TirEffectue>()
             .add_systems(FixedUpdate, combat::tirer.in_set(Phase::Combat).in_set(Tirs))
             .add_systems(FixedUpdate, encaisser_morsures.in_set(Phase::Combat).after(crate::zombies::chasse::Contacts))
-            .add_systems(FixedUpdate, souffler.in_set(Phase::Combat).after(crate::frappes::Explosions))
+            // Après les morts des zombies : les corps (`Tombe`) arrivent toujours dans le même ordre.
+            .add_systems(
+                FixedUpdate,
+                souffler
+                    .in_set(Phase::Combat)
+                    .after(crate::frappes::Explosions)
+                    .after(crate::zombies::chasse::Contacts),
+            )
             .add_systems(FixedUpdate, zombifier.in_set(Phase::Nettoyage).in_set(Pertes))
             .add_systems(FixedUpdate, (monter, descendre, perdre, activer_autour).chain().in_set(Phase::Nettoyage));
     }
@@ -419,6 +426,7 @@ fn souffler(
     mut lues: MessageReader<crate::frappes::Explosion>,
     unites: Query<(Entity, &Unite, &Mobile), Without<ABord>>,
     mut commands: Commands,
+    mut tombes: MessageWriter<crate::corps::Tombe>,
 ) {
     let explosions: Vec<_> = lues.read().copied().collect();
     if explosions.is_empty() {
@@ -445,6 +453,7 @@ fn souffler(
             {
                 planifications.oublier(u.numero);
                 commands.entity(*e).despawn();
+                tombes.write(crate::corps::Tombe { pos: m.pos, nombre: 1 });
                 info!("unité {} tuée par le souffle d'une explosion à {d:.0} m", u.numero);
             }
         }

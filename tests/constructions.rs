@@ -8,7 +8,7 @@ use std::path::Path;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{C_BATISSEURS, C_MATERIAUX, Consigne};
+use beta1_common::protocol::{C_BATISSEURS, C_MATERIAUX, C_OCCUPEE, Consigne};
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::constructions::{Construction, Emprise};
@@ -261,4 +261,23 @@ fn meme_hash_quel_que_soit_le_nombre_de_threads() {
         a.world().resource::<StateHash>().0
     };
     assert_eq!(hash(1), hash(4));
+}
+
+#[test]
+fn pas_de_chantier_sur_des_corps() {
+    use beta1_server::corps::Corps;
+    let mut a = monde(2, 146_500.0);
+    let mur = id(&a, "essai-mur");
+    a.world_mut().resource_mut::<Corps>().deposer(ICI, 2, 0);
+    construire(&mut a, SAPEURS.to_vec(), mur, ICI, 0, 0);
+    app::avancer_de(&mut a, 1);
+    // Bâtisseurs et gabion sur place, mais l'emprise a des corps : le travail attend.
+    jusqu_a(&mut a, 20 * 180, |a| constructions(a)[0].drapeaux & (C_BATISSEURS | C_MATERIAUX) == 0);
+    app::avancer_de(&mut a, 40);
+    let c = &constructions(&mut a)[0];
+    assert_ne!(c.drapeaux & C_OCCUPEE, 0);
+    assert_eq!(c.travail, 0);
+    // Corps évacués : il reprend.
+    assert_eq!(a.world_mut().resource_mut::<Corps>().enlever(ICI, 10, 0), 2);
+    jusqu_a(&mut a, 20 * 180, |a| constructions(a)[0].batie());
 }

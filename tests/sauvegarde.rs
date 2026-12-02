@@ -125,6 +125,7 @@ fn reprise_exacte() {
                 ("constructions", x.constructions != y.constructions),
                 ("bombes", x.bombes != y.bombes),
                 ("feux", x.incendies != y.incendies),
+                ("corps", x.corps != y.corps),
                 ("bruits", x.bruits != y.bruits),
                 ("compteurs", x.compteurs != y.compteurs),
             ];
