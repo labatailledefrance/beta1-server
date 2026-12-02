@@ -75,7 +75,7 @@ Genres d'objets : `style` (style régional des bâtiments, B-02 : départements 
 
 ### Routes
 
-- Le graphe routier de la publication (`graphe.bin`, livré par la chaîne avec l'ordre CCH) se charge **dans un thread à part** au démarrage ; le réseau entre en service au tick 1 200 (60 s), que le tick attend si le chargement n'est pas fini (A-12). Sans publication, pas de réseau.
+- Le graphe routier de la publication (`graphe.bin`, livré par la chaîne avec l'ordre CCH) se charge **dans un thread à part** au démarrage ; la structure CCH est lue dans `cch.bin` à côté du graphe (livrée par la chaîne sur `RoadGraph::csr` ; nœuds, arcs d'entrée et ordre vérifiés), le temps de personnaliser les classes, puis les requêtes n'utilisent que sa projection en mémoire (mmap), hors du tas ; sans `cch.bin` (ou s'il ne convient pas, avec un avertissement), elle est construite comme avant ; le réseau entre en service au tick 1 200 (60 s), que le tick attend si le chargement n'est pas fini (A-12). Sans publication, pas de réseau.
 - Une métrique par **classe d'itinéraire** (genre `itineraire` du catalogue : masse, gabarit, chenillé, vitesse maximale par nature de route ; léger, blindé (à roues), camion, char, piéton). Refus par nature, accès, largeur, hauteur, poids et charge des ponts (B-03) ; sens uniques respectés sur les seules chaussées séparées (A-07).
 - Chemin : nœuds par la CCH (crate `cch`, portage de RoutingKit), puis arcs (poids minimal entre deux nœuds consécutifs). Égal à Dijkstra sur 767 chemins de Brest.
 - France entière, sur srv : 14,9 M de nœuds, 18 M d'arêtes, 54 M d'arcs CCH ; en service en 60 s ; **9,2 Go au pic** (chart `game` 0.3.0 : 16 Gio au plus).
