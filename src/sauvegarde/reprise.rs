@@ -94,6 +94,7 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     world.insert_resource(ProchainZombie(c.prochain_zombie));
     world.insert_resource(ProchaineUnite(c.prochaine_unite));
     world.insert_resource(ProchaineColonne(c.prochaine_colonne));
+    world.insert_resource(crate::logistique::ProchainDepot(c.prochain_depot));
     world.insert_resource(Abattus(c.abattus));
     world.insert_resource(Pertes { souffle: c.pertes[0], brules: c.pertes[1], enflammes: c.pertes[2] });
     world.insert_resource(Bilan { larguees: c.bilan[0], explosions: c.bilan[1] });
@@ -135,6 +136,9 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
             x.insert(v);
         }
         if let Some(v) = &u.passagers {
+            x.insert(v.clone());
+        }
+        if let Some(v) = &u.cargaison {
             x.insert(v.clone());
         }
     }

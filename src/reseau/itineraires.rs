@@ -224,6 +224,11 @@ impl SuiviItineraires {
         self.suivies = unites;
     }
 
+    /// Unités suivies, croissantes.
+    pub fn suivies(&self) -> &[u32] {
+        &self.suivies
+    }
+
     /// Itinéraires qui ont changé pour les unités suivies ; `None` si rien n'a changé.
     pub fn maj(&mut self, tick: u64, itineraires: &Itineraires) -> Option<ServerMessage> {
         let absent =

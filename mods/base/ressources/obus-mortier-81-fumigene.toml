@@ -1,7 +1,7 @@
 #:schema ../../../schema/objet.schema.json
-# Obus de 120 mm pour char (RESOURCES.md, munitions) : compté à la pièce ; un coup complet.
+# Obus de mortier de 81 mm fumigène (RESOURCES.md, munitions) : compté à la pièce ; un obus en conteneur.
 # Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
 [ressource]
 unite = "piece"
-masse = 24.0
-volume = 20.0
+masse = 6.0
+volume = 6.0

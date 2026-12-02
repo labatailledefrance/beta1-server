@@ -1,7 +1,7 @@
 #:schema ../../../schema/objet.schema.json
-# Obus de 155 mm (RESOURCES.md, munitions) : compté à la pièce ; un obus, sans sa charge.
+# Corps (RESOURCES.md, hygiène et traitement des corps) : compté à la pièce ; un corps de zombie ou d'humain.
 # Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
 [ressource]
 unite = "piece"
-masse = 46.0
-volume = 25.0
+masse = 70.0
+volume = 120.0

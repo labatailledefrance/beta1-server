@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Obus de 40 mm (RESOURCES.md, munitions) : compté à la pièce ; un coup de patrouilleur.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 2.5
+volume = 2.0

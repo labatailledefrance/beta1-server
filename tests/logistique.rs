@@ -1,0 +1,401 @@
+//! Chaîne 1 (logistique, D-03, D-05) : un groupe à court de munitions lève l'alerte, un
+//! camion charge au dépôt, le rejoint et le ravitaille en dépôt mobile ; déchargement au
+//! sol (dépôt au sol) et dans un dépôt ; réapprovisionnement au dépôt ; déterminisme.
+
+mod commun;
+
+use std::path::Path;
+
+use bevy::prelude::*;
+
+use beta1_common::catalogue::IdRessource;
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::{Consigne, Destination, GenreAlerte};
+use beta1_server::alertes::Alertes;
+use beta1_server::app::{self, Monde};
+use beta1_server::catalogue::{self, Catalogue};
+use beta1_server::determinisme::StateHash;
+use beta1_server::logistique::{Cargaison, Depot};
+use beta1_server::unites::{Etape, Feu, Ordre, OrdreJoueur, Unite};
+
+/// Tile des groupes et sa voisine à l'est (tiles d'essai : bâti pour i < 100,
+/// rivière en j = 250, mer en j = 0).
+const T: TileId = TileId { ix: 146, iy: 6837 };
+const EST: TileId = TileId { ix: 147, iy: 6837 };
+/// Numéros : les huit fantassins, puis le GBC 180.
+const GBC: u32 = 8;
+
+/// Mod `base` et un mod d'essai : un groupe de combat en (-100, 100) de `T`, un GBC 180 en
+/// (0, 100), un dépôt de F-34 et de cartouches en (190, 100), hors de leur portée ; sans zombie.
+fn catalogue() -> Catalogue {
+    let d = commun::dossier();
+    std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
+    std::fs::create_dir_all(d.join("essai-logistique/scenarios")).unwrap();
+    std::fs::write(
+        d.join("essai-logistique/mod.toml"),
+        "id = \"essai-logistique\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("essai-logistique/scenarios/officiel.toml"),
+        r#"[scenario]
+graine = 2030
+densite_zombies = 0.0
+type_zombie = "ordinaire"
+zones_peuplees = []
+tiles_actives = [{ zone = "LAMB93", x = [146, 147], y = [6837, 6837] }]
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146400.0
+y = 6837600.0
+membres = ["chef-de-groupe", "fusilier", "fusilier", "mitrailleur", "fusilier", "fusilier", "fusilier", "mitrailleur"]
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146500.0
+y = 6837600.0
+membres = ["gbc-180"]
+[[scenario.depots]]
+zone = "LAMB93"
+x = 146690.0
+y = 6837600.0
+rayon = 40.0
+stocks = { "f-34" = 1000.0, "cartouche-5-56x45" = 5000.0 }
+"#,
+    )
+    .unwrap();
+    catalogue::charger(&d, &["base".to_owned(), "essai-logistique".to_owned()]).unwrap()
+}
+
+fn monde(threads: usize) -> App {
+    let p = commun::ouvrir(&[&[T, EST]]);
+    let m = Monde::new(catalogue(), Some(p), "officiel").unwrap();
+    let mut a = app::app(m, threads, false);
+    app::avancer_de(&mut a, 40);
+    a
+}
+
+fn ressource(a: &App, id: &str) -> IdRessource {
+    a.world().resource::<Catalogue>().id_ressource(id).unwrap()
+}
+
+fn ordonner(a: &mut App, unites: Vec<u32>, consigne: Consigne) {
+    a.world_mut().write_message(OrdreJoueur { unites, consigne });
+}
+
+/// Avance jusqu'à ce que `f` soit vrai, `max` ticks au plus ; rend le nombre de ticks.
+fn jusqu_a(a: &mut App, max: u64, mut f: impl FnMut(&mut App) -> bool) -> u64 {
+    for k in 0..max {
+        if f(a) {
+            return k;
+        }
+        app::avancer_de(a, 1);
+    }
+    panic!("condition jamais remplie en {max} ticks");
+}
+
+fn ordre(a: &mut App, numero: u32) -> Ordre {
+    let mut q = a.world_mut().query::<(&Unite, &Ordre)>();
+    q.iter(a.world()).find(|(u, _)| u.numero == numero).map(|(_, o)| *o).expect("unité")
+}
+
+fn cargaison_de(a: &mut App, numero: u32) -> Cargaison {
+    let mut q = a.world_mut().query::<(&Unite, &Cargaison)>();
+    q.iter(a.world()).find(|(u, _)| u.numero == numero).map(|(_, c)| c.clone()).expect("cargaison")
+}
+
+fn cargaison(a: &mut App) -> Cargaison {
+    cargaison_de(a, GBC)
+}
+
+fn depots(a: &mut App) -> Vec<Depot> {
+    let mut v: Vec<Depot> = a.world_mut().query::<&Depot>().iter(a.world()).cloned().collect();
+    v.sort_unstable_by_key(|d| d.numero);
+    v
+}
+
+/// Munitions du groupe de combat (numéros 0 à 7), arme par arme.
+fn munitions(a: &mut App) -> Vec<u32> {
+    let mut q = a.world_mut().query::<(&Unite, &Feu)>();
+    let mut v: Vec<_> = q
+        .iter(a.world())
+        .filter(|(u, _)| u.numero < GBC)
+        .map(|(u, f)| (u.numero, f.armes.iter().map(|e| e.munitions).collect::<Vec<_>>()))
+        .collect();
+    v.sort_unstable();
+    v.into_iter().flat_map(|(_, m)| m).collect()
+}
+
+/// Le groupe a presque tout tiré : 10 coups par arme.
+fn vider(a: &mut App) {
+    let mut q = a.world_mut().query::<(&Unite, &mut Feu)>();
+    for (u, mut f) in q.iter_mut(a.world_mut()) {
+        if u.numero < GBC {
+            for e in &mut f.armes {
+                e.munitions = 10;
+            }
+        }
+    }
+}
+
+fn alertes(a: &App) -> Vec<(u32, GenreAlerte)> {
+    a.world().resource::<Alertes>().liste.iter().map(|x| (x.unite, x.genre)).collect()
+}
+
+#[test]
+fn le_camion_ravitaille_le_groupe() {
+    let mut a = monde(2);
+    let cartouches = ressource(&a, "cartouche-5-56x45");
+    let dotations = munitions(&mut a);
+    assert!(dotations.iter().all(|&m| m >= 300), "{dotations:?}");
+    assert!(cargaison(&mut a).lots.is_empty());
+    assert!(alertes(&a).is_empty());
+    // Munitions basses : l'alerte commune se lève, une par unité.
+    vider(&mut a);
+    app::avancer_de(&mut a, 20);
+    let attendu: Vec<_> = (0..GBC).map(|n| (n, GenreAlerte::MunitionsBasses)).collect();
+    assert_eq!(alertes(&a), attendu);
+    // Hors de portée du dépôt (300 m), le groupe ne se ravitaille pas seul.
+    app::avancer_de(&mut a, 40);
+    assert!(munitions(&mut a).iter().all(|&m| m == 10));
+    // Le camion charge le plein de cartouches au dépôt et rejoint le chef de groupe.
+    ordonner(
+        &mut a,
+        vec![GBC],
+        Consigne::Charger { depot: 0, ressource: cartouches.0, quantite: 0.0, vers: Destination::Unite(0) },
+    );
+    jusqu_a(&mut a, 2000, |a| matches!(ordre(a, GBC), Ordre::Charger { etape: Etape::Chargement, .. }));
+    let charge = jusqu_a(&mut a, 2000, |a| matches!(ordre(a, GBC), Ordre::Charger { etape: Etape::VersB, .. }));
+    // 5 000 cartouches (80 kg) à 0,5 t/min : une dizaine de secondes.
+    assert!((150..400).contains(&charge), "{charge} ticks");
+    assert_eq!(cargaison(&mut a).quantite(cartouches), 5000.0);
+    assert_eq!(depots(&mut a)[0].quantite(cartouches), 0.0);
+    // Arrivé, il s'arrête près du groupe et le ravitaille : dotations refaites.
+    jusqu_a(&mut a, 3000, |a| ordre(a, GBC) == Ordre::Tenir);
+    jusqu_a(&mut a, 1000, |a| munitions(a) == dotations);
+    let donne: u32 = dotations.iter().map(|d| d - 10).sum();
+    assert_eq!(cargaison(&mut a).quantite(cartouches), 5000.0 - donne as f32);
+    app::avancer_de(&mut a, 20);
+    assert!(alertes(&a).is_empty());
+}
+
+#[test]
+fn decharger_au_sol_puis_au_depot() {
+    let mut a = monde(2);
+    let f34 = ressource(&a, "f-34");
+    // 200 L de F-34 en jerricans (pas de citerne) posés au sol, au nord.
+    let point = Pos { tile: T, local: [0.0, 200.0] };
+    ordonner(
+        &mut a,
+        vec![GBC],
+        Consigne::Charger { depot: 0, ressource: f34.0, quantite: 200.0, vers: Destination::Point(point) },
+    );
+    jusqu_a(&mut a, 4000, |a| depots(a).len() == 2 && ordre(a, GBC) == Ordre::Tenir);
+    let d = depots(&mut a);
+    assert!(d[1].sol && d[1].pos.distance(point) < 10.0, "{:?}", d[1]);
+    // Arrêté dessus, le camion y a peut-être refait son plein : quelques décilitres.
+    assert!((195.0..=200.0).contains(&d[1].quantite(f34)), "{:?}", d[1]);
+    assert!(cargaison(&mut a).quantite(f34) < 1e-3);
+    let avant = d[0].quantite(f34);
+    // Puis le rapporter au dépôt 0 : le dépôt au sol vidé disparaît.
+    ordonner(
+        &mut a,
+        vec![GBC],
+        Consigne::Charger { depot: 1, ressource: f34.0, quantite: 0.0, vers: Destination::Depot(0) },
+    );
+    jusqu_a(&mut a, 4000, |a| depots(a).len() == 1 && ordre(a, GBC) == Ordre::Tenir);
+    let apres = depots(&mut a)[0].quantite(f34);
+    // Le camion a peut-être refait son plein au dépôt : au moins 150 L rendus.
+    assert!(apres > avant + 150.0, "{avant} → {apres}");
+}
+
+#[test]
+fn reapprovisionnement_au_depot() {
+    let mut a = monde(2);
+    let dotations = munitions(&mut a);
+    vider(&mut a);
+    // Le groupe rejoint le dépôt : à l'arrêt à portée, il refait ses dotations seul.
+    let but = Pos { tile: T, local: [190.0, 100.0] };
+    ordonner(&mut a, (0..GBC).collect(), Consigne::Rejoindre { but });
+    jusqu_a(&mut a, 6000, |a| munitions(a) == dotations);
+}
+
+#[test]
+fn meme_hash_a_1_et_4_threads() {
+    let hash = |threads| {
+        let mut a = monde(threads);
+        let cartouches = ressource(&a, "cartouche-5-56x45");
+        vider(&mut a);
+        ordonner(
+            &mut a,
+            vec![GBC],
+            Consigne::Charger { depot: 0, ressource: cartouches.0, quantite: 3000.0, vers: Destination::Unite(3) },
+        );
+        app::avancer_de(&mut a, 1200);
+        let m = munitions(&mut a);
+        (a.world().resource::<StateHash>().0, m, cargaison(&mut a).quantite(cartouches))
+    };
+    let un = hash(1);
+    assert_eq!(un, hash(4));
+}
+
+/// Un instantané pris en plein chargement, puis en route vers le groupe, se reprend à l'identique.
+#[test]
+fn reprise_exacte_en_pleine_manutention() {
+    use beta1_server::sauvegarde::{decoder, encoder, entete_du_monde, photographier, reprise::Reprise};
+    use beta1_server::tiles::Donnees;
+
+    let mut a = monde(2);
+    let cartouches = ressource(&a, "cartouche-5-56x45");
+    vider(&mut a);
+    ordonner(
+        &mut a,
+        vec![GBC],
+        Consigne::Charger { depot: 0, ressource: cartouches.0, quantite: 0.0, vers: Destination::Unite(0) },
+    );
+    for etape in [Etape::Chargement, Etape::VersB] {
+        jusqu_a(&mut a, 3000, |a| matches!(ordre(a, GBC), Ordre::Charger { etape: e, .. } if e == etape));
+        app::avancer_de(&mut a, 30);
+        let etat = photographier(a.world_mut()).unwrap();
+        let mut entete = entete_du_monde(a.world().resource::<Catalogue>(), a.world().resource::<Donnees>());
+        entete.tick = a.world().resource::<app::Tick>().0;
+        entete.hash = a.world().resource::<StateHash>().0;
+        let (entete, etat) = decoder(&encoder(&entete, &etat)).unwrap();
+        let p = commun::ouvrir(&[&[T, EST]]);
+        let mut m = Monde::new(catalogue(), Some(p), "officiel").unwrap();
+        m.reprise = Some(std::sync::Arc::new(Reprise { entete, etat }));
+        let mut b = app::app(m, 2, false);
+        app::verifier(&mut b).unwrap();
+        let hash = |x: &App| (x.world().resource::<app::Tick>().0, x.world().resource::<StateHash>().0);
+        assert_eq!(hash(&b), hash(&a), "même point de départ ({etape:?})");
+        for _ in 0..300 {
+            app::avancer_de(&mut a, 1);
+            app::avancer_de(&mut b, 1);
+            assert_eq!(hash(&b), hash(&a), "{etape:?}");
+        }
+    }
+}
+
+/// Sonde sur les vraies tiles d'Utah Beach (publication locale, sautée sans elle ; lancée à la
+/// main : `cargo test --profile rapide --test logistique -- --ignored --nocapture`). Le groupe
+/// de combat s'éloigne du dépôt de plage, a presque tout tiré ; le GBC 180 charge des
+/// cartouches au dépôt de plage et le ravitaille.
+#[test]
+#[ignore]
+fn sonde_utah() {
+    use std::time::Instant;
+
+    let racine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../data/generated/beta1-local-tiles/0de50050");
+    if !racine.join("COMPLET").is_file() {
+        eprintln!("pas de publication locale : sonde sautée");
+        return;
+    }
+    let p = std::sync::Arc::new(beta1_server::tiles::Publication::ouvrir(&racine, 8).unwrap());
+    let m = Monde::new(commun::base(), Some(p), "officiel").unwrap();
+    let mut a = app::app(m, 8, false);
+    app::verifier(&mut a).unwrap();
+    let debut = Instant::now();
+    let c = a.world().resource::<Catalogue>().clone();
+    let gbc = c.id_unite("gbc-180").unwrap();
+    let mitrailleur = c.id_unite("mitrailleur").unwrap();
+    let cartouches = c.id_ressource("cartouche-5-56x45").unwrap();
+    // Unités déployées : le GBC et le groupe de combat (celui qui a des mitrailleurs).
+    let (camion, groupe, pos) = loop {
+        app::avancer_de(&mut a, 20);
+        let mut q = a.world_mut().query::<(&Unite, &beta1_server::unites::Mobile)>();
+        let v: Vec<_> = q.iter(a.world()).map(|(u, m)| (*u, m.pos)).collect();
+        let camion = v.iter().find(|(u, _)| u.genre == gbc).copied();
+        // Le groupe à mitrailleurs le plus proche du camion (celui d'Utah Beach).
+        let g = camion.and_then(|(_, pc)| {
+            v.iter()
+                .filter(|(u, _)| u.genre == mitrailleur)
+                .min_by(|x, y| x.1.distance(pc).total_cmp(&y.1.distance(pc)))
+                .map(|(u, _)| u.groupe)
+        });
+        if let (Some((camion, _)), Some(g)) = (camion.map(|(u, p)| (u.numero, p)), g) {
+            let mut membres: Vec<_> = v.iter().filter(|(u, _)| u.groupe == g).map(|(u, m)| (u.numero, *m)).collect();
+            membres.sort_unstable_by_key(|x| x.0);
+            break (camion, membres.iter().map(|x| x.0).collect::<Vec<_>>(), membres[0].1);
+        }
+    };
+    let depot = depots(&mut a).into_iter().find(|d| d.quantite(cartouches) > 0.0).unwrap();
+    eprintln!("GBC {camion}, groupe {groupe:?}, dépôt {} à {:.0} m", depot.numero, depot.pos.distance(pos));
+    // Le groupe part à 700 m au nord-ouest, hors de portée du dépôt (600 m).
+    let but = pos.offset([-500.0, 500.0]);
+    ordonner(&mut a, groupe.clone(), Consigne::Rejoindre { but });
+    let t0 = a.world().resource::<app::Tick>().0;
+    let chef = groupe[0];
+    let position = |a: &mut App, n: u32| {
+        let mut q = a.world_mut().query::<(&Unite, &beta1_server::unites::Mobile)>();
+        q.iter(a.world()).find(|(u, _)| u.numero == n).map(|(_, m)| m.pos).unwrap()
+    };
+    for k in 0.. {
+        let (o, t) = {
+            let mut q = a.world_mut().query::<(&Unite, &Ordre, &beta1_server::unites::Trajet)>();
+            q.iter(a.world()).find(|(u, ..)| u.numero == chef).map(|(_, o, t)| (*o, t.clone())).unwrap()
+        };
+        let d = o.but().map(|b| position(&mut a, chef).distance(b));
+        if d.is_some_and(|d| d < 2.0) {
+            break;
+        }
+        assert!(k < 20 * 60 * 15, "chef à {d:?} m de son but, échec {}, {} pas", t.echec, t.pas.len());
+        if k % (20 * 60) == 0 {
+            eprintln!("{} min : chef à {d:?} m de son but, {} pas", k / 1200, t.pas.len());
+        }
+        app::avancer_de(&mut a, 1);
+    }
+    eprintln!("groupe en place en {:.0} s de jeu", (a.world().resource::<app::Tick>().0 - t0) as f32 / 20.0);
+    let munitions_de = |a: &mut App| {
+        let mut q = a.world_mut().query::<(&Unite, &Feu)>();
+        q.iter(a.world())
+            .filter(|(u, _)| groupe.contains(&u.numero))
+            .map(|(_, f)| f.armes.iter().map(|e| e.munitions).sum::<u32>())
+            .sum::<u32>()
+    };
+    let plein = munitions_de(&mut a);
+    {
+        let mut q = a.world_mut().query::<(&Unite, &mut Feu)>();
+        for (u, mut f) in q.iter_mut(a.world_mut()) {
+            if groupe.contains(&u.numero) {
+                for e in &mut f.armes {
+                    e.munitions = e.munitions.min(20);
+                }
+            }
+        }
+    }
+    app::avancer_de(&mut a, 20);
+    let n = a.world().resource::<Alertes>().liste.iter().filter(|x| groupe.contains(&x.unite)).count();
+    eprintln!("munitions du groupe : {} sur {plein} ; {n} alertes « munitions basses »", munitions_de(&mut a));
+    let t1 = a.world().resource::<app::Tick>().0;
+    ordonner(
+        &mut a,
+        vec![camion],
+        Consigne::Charger {
+            depot: depot.numero,
+            ressource: cartouches.0,
+            quantite: 4000.0,
+            vers: Destination::Unite(chef),
+        },
+    );
+    let mut etape = None;
+    jusqu_a(&mut a, 20 * 60 * 20, |a| {
+        let o = ordre(a, camion);
+        let e = match o {
+            Ordre::Charger { etape, .. } => Some(etape),
+            _ => None,
+        };
+        if e != etape {
+            let t = (a.world().resource::<app::Tick>().0 - t1) as f32 / 20.0;
+            eprintln!("{t:>6.0} s : {e:?}, cargaison {:?}", cargaison_de(a, camion).tout());
+            etape = e;
+        }
+        etape.is_none() && munitions_de(a) == plein
+    });
+    let t = (a.world().resource::<app::Tick>().0 - t1) as f32 / 20.0;
+    app::avancer_de(&mut a, 20);
+    let n = a.world().resource::<Alertes>().liste.iter().filter(|x| groupe.contains(&x.unite)).count();
+    eprintln!(
+        "groupe ravitaillé en {t:.0} s de jeu ({:.0} s réelles) ; reste {:?} ; {n} alertes",
+        debut.elapsed().as_secs_f32(),
+        cargaison_de(&mut a, camion).tout()
+    );
+}

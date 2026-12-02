@@ -318,6 +318,8 @@ fn comptes_des_tiles_eloignees() {
         let ServerMessage::Zombies { .. } = read_ou_rien(&mut ws) else { continue };
         assert!(matches!(read(&mut ws), ServerMessage::Unites { .. }));
         let ServerMessage::Comptes { tiles, .. } = read(&mut ws) else { panic!("comptes attendus") };
+        // Les alertes communes, à la connexion : aucune.
+        assert_eq!(read(&mut ws), ServerMessage::Alertes { tick: 40, alertes: vec![] });
         // Puis la météo du centre de la vue, une fois : calme, sans prévision.
         assert_eq!(read(&mut ws), ServerMessage::Meteo { tick: 40, meteo: MeteoLocale::CALME });
         break tiles;

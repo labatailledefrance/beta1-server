@@ -43,6 +43,16 @@
 //! bâti, elle passe au suivant ; il n'y en a plus, elle attend sur place qu'on
 //! en pose un autre dans la zone.
 //!
+//! Un ordre `Charger` (D-03, véhicules logistiques seulement) passe par quatre
+//! [`Etape`]s : rouler jusqu'au dépôt A, y charger, rouler jusqu'à B (un dépôt, un
+//! point, ou une unité, suivie si elle bouge), y décharger ; puis le véhicule tient
+//! sur place. Ce plugin fait avancer les étapes ; la manutention elle-même est à la
+//! logistique ([`crate::logistique`]), qui annonce la fin d'une étape.
+//!
+//! **Réapprovisionnement** ([`combat`]) : une unité armée à l'arrêt à portée d'un dépôt
+//! (ou d'un véhicule logistique arrêté près d'elle) refait la dotation de ses armes,
+//! sans ordre, comme un véhicule fait le plein.
+//!
 //! Quand une construction ferme des cases, les unités proches qui suivent un
 //! trajet le refont : il passait peut-être par là.
 //!
@@ -56,8 +66,9 @@ pub mod trajet;
 
 use bevy::prelude::*;
 
+use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::Consigne;
+use beta1_common::protocol::{Consigne, Destination};
 use beta1_common::tile::sections::GRID;
 
 use crate::aeronefs::{Aeronef, Debarque, DemandeEmbarquement, Embarque, Perdue, Vol};
@@ -96,6 +107,14 @@ const PERIODE_CHANTIER: u64 = 20;
 const RAYON_REPLANIFIER: f32 = 2000.0;
 /// Période de l'activation des tiles autour des unités (ticks) : 1 s.
 const PERIODE_ACTIVATION: u64 = 20;
+/// Distance au centre d'un dépôt sous laquelle un véhicule y est arrivé (m), dans son rayon.
+const ARRIVEE_DEPOT: f32 = 30.0;
+/// Distance d'un point de déchargement sous laquelle un véhicule y est arrivé (m).
+const ARRIVEE_POINT: f32 = 5.0;
+/// Distance d'une unité à ravitailler sous laquelle un véhicule s'arrête (m).
+const ARRIVEE_UNITE: f32 = 15.0;
+/// Une unité à ravitailler qui s'éloigne de plus que cela du but du véhicule le déplace (m).
+const SUIVRE_UNITE: f32 = 20.0;
 
 /// Identité d'une unité.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,6 +169,36 @@ pub enum Ordre {
         /// Place de travail, au bord de son emprise.
         but: Option<Pos>,
     },
+    /// Charger une ressource au dépôt `depot`, la porter à `vers` et l'y décharger (D-03).
+    Charger {
+        /// Dépôt où charger.
+        depot: u32,
+        /// Ressource.
+        ressource: IdRessource,
+        /// Quantité voulue ; 0 : le plein.
+        quantite: f32,
+        /// Où décharger.
+        vers: Destination,
+        /// Où en est l'ordre.
+        etape: Etape,
+        /// Point où il roule (étapes [`Etape::VersA`] et [`Etape::VersB`]).
+        but: Option<Pos>,
+        /// Tick de l'ordre : il distingue cet ordre d'un précédent.
+        depuis: u64,
+    },
+}
+
+/// Étapes d'un ordre [`Ordre::Charger`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Etape {
+    /// Il roule jusqu'au dépôt où charger.
+    VersA = 0,
+    /// Il charge, à l'arrêt.
+    Chargement = 1,
+    /// Il roule jusqu'à la destination.
+    VersB = 2,
+    /// Il décharge, à l'arrêt.
+    Dechargement = 3,
 }
 
 impl Ordre {
@@ -159,6 +208,8 @@ impl Ordre {
             Ordre::Tenir => None,
             Ordre::Rejoindre { but } | Ordre::Embarquer { but, .. } => Some(but),
             Ordre::Batir { but, .. } => but,
+            Ordre::Charger { etape: Etape::VersA | Etape::VersB, but, .. } => but,
+            Ordre::Charger { .. } => None,
         }
     }
 }
@@ -242,11 +293,23 @@ impl Plugin for UnitesPlugin {
             .init_resource::<Planifications>()
             .add_message::<OrdreJoueur>()
             .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
+            .add_systems(
+                FixedUpdate,
+                combat::demander_munitions
+                    .in_set(Phase::Logistique)
+                    .after(crate::constructions::DemandesChantiers)
+                    .before(crate::logistique::Service),
+            )
+            .add_systems(
+                FixedUpdate,
+                combat::recevoir_munitions.in_set(Phase::Logistique).after(crate::logistique::Service),
+            )
             .add_systems(FixedUpdate, deployer.in_set(Phase::Tiles).after(MiseEnService).in_set(Deploiement))
             .add_systems(
                 FixedUpdate,
                 (
                     replanifier,
+                    suivre_logistique,
                     choisir_chantiers,
                     trajet::planifier,
                     colonne::ranger,
@@ -486,8 +549,11 @@ fn zombifier(
 /// l'écart de la colonne. Pour embarquer, en cercle autour de l'aéronef posé ou
 /// du véhicule ; un véhicule n'embarque pas. Une unité qui reçoit un ordre quitte
 /// sa colonne.
+#[allow(clippy::too_many_arguments)]
 fn appliquer_ordres(
+    tick: Res<Tick>,
     catalogue: Res<Catalogue>,
+    depots: Query<&crate::logistique::Depot>,
     mut lus: MessageReader<OrdreJoueur>,
     mut unites: Query<(Entity, &Unite, &mut Ordre), With<Mobile>>,
     aeronefs: Query<(&Aeronef, &Vol)>,
@@ -564,6 +630,24 @@ fn appliquer_ordres(
                     }
                     Ordre::Batir { zone, chantier: None, but: None }
                 }
+                Consigne::Charger { depot, ressource, quantite, vers } => {
+                    let logistique = catalogue
+                        .unite(liste[k].1.genre)
+                        .and_then(|t| t.vehicule.as_ref())
+                        .is_some_and(|v| v.fret.is_some());
+                    let a = depots.iter().find(|d| d.numero == depot).map(|d| d.pos);
+                    let ressource = IdRessource(ressource);
+                    let (true, Some(a), Some(_)) = (logistique, a, catalogue.ressource(ressource)) else { continue };
+                    Ordre::Charger {
+                        depot,
+                        ressource,
+                        quantite,
+                        vers,
+                        etape: Etape::VersA,
+                        but: Some(a),
+                        depuis: tick.0,
+                    }
+                }
                 Consigne::Debarquer | Consigne::Patrouiller(_) | Consigne::Frapper { .. } => continue,
             };
             let (e, _, ordre) = &mut liste[k];
@@ -639,6 +723,94 @@ fn reconcilier(
     }
     demandes.sort_unstable_by_key(|d| d.unite);
     embarquements.write_batch(demandes);
+}
+
+/// Fait avancer les ordres `Charger` d'une étape à l'autre : arrivé au dépôt A, le véhicule
+/// charge ; chargé, il part vers B ; arrivé, il décharge ; déchargé, il tient. Vers une unité,
+/// son but la suit, une fois par seconde. Un dépôt ou une unité disparus, un trajet sans
+/// chemin : l'ordre s'arrête là, il tient.
+fn suivre_logistique(
+    tick: Res<Tick>,
+    mut finies: MessageReader<crate::logistique::EtapeFinie>,
+    depots: Query<&crate::logistique::Depot>,
+    positions: Query<(&Unite, &Mobile)>,
+    mut unites: Query<(&Unite, &Mobile, &Trajet, &mut Ordre)>,
+) {
+    let finies: std::collections::BTreeSet<(u32, u64)> = finies.read().map(|f| (f.unite, f.depuis)).collect();
+    let mut liste: Vec<_> = unites.iter_mut().filter(|(.., o)| matches!(**o, Ordre::Charger { .. })).collect();
+    if liste.is_empty() {
+        return;
+    }
+    liste.sort_unstable_by_key(|(u, ..)| u.numero);
+    let depot = |n: u32| depots.iter().find(|d| d.numero == n).map(|d| (d.pos, d.rayon));
+    let unite = |n: u32| positions.iter().find(|(u, _)| u.numero == n).map(|(_, m)| m.pos);
+    // Le trajet vers `but` est fini (ou n'a pas de chemin).
+    let fini = |t: &Trajet, but: Pos| t.pour == Some(but) && (t.echec || t.pas.is_empty());
+    let seconde = tick.0.is_multiple_of(PERIODE_CHANTIER);
+    for (u, m, trajet, ordre) in liste.iter_mut() {
+        let Ordre::Charger { depot: a, ressource, quantite, vers, etape, but, depuis } = **ordre else { continue };
+        let fin = finies.contains(&(u.numero, depuis));
+        let avec = |etape, but| Ordre::Charger { depot: a, ressource, quantite, vers, etape, but, depuis };
+        // Position de B : un dépôt, un point, une unité.
+        let b = || match vers {
+            Destination::Depot(n) => depot(n).map(|d| d.0),
+            Destination::Point(p) => Some(p),
+            Destination::Unite(n) => unite(n),
+        };
+        let nouveau = match (etape, but) {
+            (Etape::VersA, Some(but)) => match depot(a) {
+                None => Ordre::Tenir,
+                Some(_) if trajet.pour == Some(but) && trajet.echec => Ordre::Tenir,
+                Some((pos, rayon)) => {
+                    let d = m.pos.distance(pos);
+                    if d <= rayon && (d <= ARRIVEE_DEPOT || fini(trajet, but)) {
+                        avec(Etape::Chargement, None)
+                    } else {
+                        continue;
+                    }
+                }
+            },
+            (Etape::Chargement, _) if fin => match b() {
+                Some(p) => avec(Etape::VersB, Some(p)),
+                None => Ordre::Tenir,
+            },
+            (Etape::VersB, Some(but)) => {
+                let Some(p) = b() else {
+                    **ordre = Ordre::Tenir;
+                    continue;
+                };
+                if trajet.pour == Some(but) && trajet.echec {
+                    Ordre::Tenir
+                } else {
+                    let d = m.pos.distance(p);
+                    let arrive = match vers {
+                        Destination::Depot(n) => {
+                            depot(n).is_some_and(|(_, rayon)| d <= rayon && (d <= ARRIVEE_DEPOT || fini(trajet, but)))
+                        }
+                        Destination::Point(_) => d <= ARRIVEE_POINT || fini(trajet, but),
+                        Destination::Unite(_) => {
+                            d <= ARRIVEE_UNITE || (fini(trajet, but) && d <= crate::logistique::RAYON_MOBILE)
+                        }
+                    };
+                    if arrive {
+                        avec(Etape::Dechargement, None)
+                    } else if seconde && p.distance(but) > SUIVRE_UNITE {
+                        avec(Etape::VersB, Some(p))
+                    } else {
+                        continue;
+                    }
+                }
+            }
+            (Etape::Dechargement, _) if fin => Ordre::Tenir,
+            _ => continue,
+        };
+        if **ordre != nouveau {
+            if nouveau == Ordre::Tenir {
+                info!("véhicule {} : ordre Charger terminé", u.numero);
+            }
+            **ordre = nouveau;
+        }
+    }
 }
 
 /// Quand des cases se ferment (construction bâtie), les unités proches refont leur trajet.
@@ -878,6 +1050,29 @@ impl crate::sauvegarde::format::Sauver for Ordre {
                 chantier.ecrire(w);
                 but.ecrire(w);
             }
+            Ordre::Charger { depot, ressource, quantite, vers, etape, but, depuis } => {
+                w.u8(4);
+                depot.ecrire(w);
+                ressource.ecrire(w);
+                quantite.ecrire(w);
+                match vers {
+                    Destination::Depot(n) => {
+                        w.u8(0);
+                        n.ecrire(w);
+                    }
+                    Destination::Point(p) => {
+                        w.u8(1);
+                        p.ecrire(w);
+                    }
+                    Destination::Unite(n) => {
+                        w.u8(2);
+                        n.ecrire(w);
+                    }
+                }
+                w.u8(*etape as u8);
+                but.ecrire(w);
+                depuis.ecrire(w);
+            }
         }
     }
     fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
@@ -887,6 +1082,31 @@ impl crate::sauvegarde::format::Sauver for Ordre {
             1 => Ordre::Rejoindre { but: Sauver::lire(r)? },
             2 => Ordre::Embarquer { vehicule: Sauver::lire(r)?, but: Sauver::lire(r)? },
             3 => Ordre::Batir { zone: Sauver::lire(r)?, chantier: Sauver::lire(r)?, but: Sauver::lire(r)? },
+            4 => {
+                let (depot, ressource, quantite) = (Sauver::lire(r)?, Sauver::lire(r)?, Sauver::lire(r)?);
+                let vers = match r.u8()? {
+                    0 => Destination::Depot(Sauver::lire(r)?),
+                    1 => Destination::Point(Sauver::lire(r)?),
+                    2 => Destination::Unite(Sauver::lire(r)?),
+                    _ => return Err(beta1_common::codec::Invalid),
+                };
+                let etape = match r.u8()? {
+                    0 => Etape::VersA,
+                    1 => Etape::Chargement,
+                    2 => Etape::VersB,
+                    3 => Etape::Dechargement,
+                    _ => return Err(beta1_common::codec::Invalid),
+                };
+                Ordre::Charger {
+                    depot,
+                    ressource,
+                    quantite,
+                    vers,
+                    etape,
+                    but: Sauver::lire(r)?,
+                    depuis: Sauver::lire(r)?,
+                }
+            }
             _ => return Err(beta1_common::codec::Invalid),
         })
     }

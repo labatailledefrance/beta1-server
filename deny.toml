@@ -5,10 +5,6 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-ignore = [
-    # Retirée (taiki-e/pin-project-lite#100) ; 0.2.19 publiée le 2026-12-02 : à prendre à partir du 2026-12-16.
-    { crate = "pin-project-lite@0.2.18", reason = "retirée ; 0.2.19 publiée le 2026-12-02, trop récente" },
-]
 
 [licenses]
 version = 2

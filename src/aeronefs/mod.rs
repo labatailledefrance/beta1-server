@@ -36,7 +36,6 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, Patrouille, PhaseVol};
 use beta1_common::tile::sections::GRID;
@@ -378,6 +377,7 @@ fn appliquer_ordres(
                 Consigne::Frapper { de, a } if bombardier => OrdreVol::Frapper { de, a },
                 Consigne::Debarquer
                 | Consigne::Embarquer { .. }
+                | Consigne::Charger { .. }
                 | Consigne::Frapper { .. }
                 | Consigne::Construire { .. }
                 | Consigne::Batir { .. } => continue,
@@ -701,7 +701,13 @@ fn demander_plein(
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
         let manque = (t.reservoir - r.0).min(t.debit_plein * PERIODE as f32 * DT);
         if manque > 0.0 {
-            demandes.write(Demande { demandeur: a.numero, pos: v.pos, ressource: t.carburant, quantite: manque });
+            demandes.write(Demande {
+                demandeur: a.numero,
+                chantier: false,
+                pos: v.pos,
+                ressource: t.carburant,
+                quantite: manque,
+            });
         }
     }
 }
@@ -723,7 +729,13 @@ fn demander_bombes(
         let Some(tb) = catalogue.bombe(b) else { continue };
         // Une bombe à la fois : le temps de l'armement.
         if e.0 < n {
-            demandes.write(Demande { demandeur: a.numero, pos: v.pos, ressource: tb.munition, quantite: 1.0 });
+            demandes.write(Demande {
+                demandeur: a.numero,
+                chantier: false,
+                pos: v.pos,
+                ressource: tb.munition,
+                quantite: 1.0,
+            });
         }
     }
 }
@@ -734,10 +746,7 @@ fn recevoir_plein(
     mut livraisons: MessageReader<Livraison>,
     mut aeronefs: Query<(&Aeronef, &mut Reservoir, &mut Emport)>,
 ) {
-    let recues: BTreeMap<(u32, IdRessource), f32> = livraisons.read().fold(BTreeMap::new(), |mut m, l| {
-        *m.entry((l.demandeur, l.ressource)).or_insert(0.0) += l.quantite;
-        m
-    });
+    let recues = crate::logistique::livrees(livraisons.read());
     if recues.is_empty() {
         return;
     }

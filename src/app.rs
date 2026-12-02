@@ -214,6 +214,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         IncendiesPlugin,
         ConstructionsPlugin,
         CorpsPlugin,
+        crate::alertes::AlertesPlugin,
     ));
     // Ajoutée la dernière : elle remplace ce que les autres ont posé d'après le scénario.
     if let Some(r) = monde.reprise {

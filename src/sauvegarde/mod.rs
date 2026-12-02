@@ -38,7 +38,7 @@ use crate::corps::Corps;
 use crate::determinisme::{Hachage, StateHash};
 use crate::frappes::{Bilan, BombeEnVol, BombesEnVol};
 use crate::incendies::Incendies;
-use crate::logistique::Depot;
+use crate::logistique::{Cargaison, Depot, ProchainDepot};
 use crate::meteo::Horloge;
 use crate::tiles::{Chargements, Donnees, TileActive, TilesActives};
 use crate::unites::Planifications;
@@ -58,7 +58,7 @@ pub const GARDES: usize = 3;
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 /// Version du serveur, dans l'en-tête (H-01).
 pub const VERSION_SERVEUR: &str = env!("CARGO_PKG_VERSION");
 
@@ -125,6 +125,7 @@ pub struct UniteSauvee {
     pub a_bord: Option<ABord>,
     pub carburant: Option<Carburant>,
     pub passagers: Option<Passagers>,
+    pub cargaison: Option<Cargaison>,
 }
 sauver_struct!(UniteSauvee {
     unite,
@@ -137,7 +138,8 @@ sauver_struct!(UniteSauvee {
     colonne,
     a_bord,
     carburant,
-    passagers
+    passagers,
+    cargaison
 });
 
 /// Un aéronef.
@@ -159,13 +161,22 @@ pub struct Compteurs {
     pub prochain_zombie: u32,
     pub prochaine_unite: u32,
     pub prochaine_colonne: u32,
+    pub prochain_depot: u32,
     pub abattus: u64,
     /// Souffle, brûlés, enflammés.
     pub pertes: [u64; 3],
     /// Bombes larguées, explosions.
     pub bilan: [u64; 2],
 }
-sauver_struct!(Compteurs { prochain_zombie, prochaine_unite, prochaine_colonne, abattus, pertes, bilan });
+sauver_struct!(Compteurs {
+    prochain_zombie,
+    prochaine_unite,
+    prochaine_colonne,
+    prochain_depot,
+    abattus,
+    pertes,
+    bilan
+});
 
 /// Tout l'état simulé à un tick.
 #[derive(Debug, Clone, PartialEq)]
@@ -392,6 +403,7 @@ type LectureUnite = (
     Option<&'static ABord>,
     Option<&'static Carburant>,
     Option<&'static Passagers>,
+    Option<&'static Cargaison>,
 );
 
 /// Ce que l'instantané lit d'un aéronef.
@@ -423,10 +435,11 @@ fn photo(
         Res<GroupesEnAttente>,
         Res<AeronefsEnAttente>,
     ),
-    (prochain_zombie, prochaine_unite, prochaine_colonne, abattus, pertes, bilan): (
+    (prochain_zombie, prochaine_unite, prochaine_colonne, prochain_depot, abattus, pertes, bilan): (
         Res<ProchainZombie>,
         Res<ProchaineUnite>,
         Res<ProchaineColonne>,
+        Res<ProchainDepot>,
         Res<Abattus>,
         Res<Pertes>,
         Res<Bilan>,
@@ -448,21 +461,37 @@ fn photo(
         .collect();
     let mut u: Vec<UniteSauvee> = unites
         .iter()
-        .map(|(unite, mobile, ordre, intention, trajet, mordue, feu, colonne, a_bord, carburant, passagers)| {
-            UniteSauvee {
-                unite: *unite,
-                mobile: mobile.copied(),
-                ordre: ordre.copied(),
-                intention: intention.copied(),
-                trajet: trajet.cloned(),
-                mordue: mordue.copied(),
-                feu: feu.cloned(),
-                colonne: colonne.copied(),
-                a_bord: a_bord.copied(),
-                carburant: carburant.copied(),
-                passagers: passagers.cloned(),
-            }
-        })
+        .map(
+            |(
+                unite,
+                mobile,
+                ordre,
+                intention,
+                trajet,
+                mordue,
+                feu,
+                colonne,
+                a_bord,
+                carburant,
+                passagers,
+                cargaison,
+            )| {
+                UniteSauvee {
+                    unite: *unite,
+                    mobile: mobile.copied(),
+                    ordre: ordre.copied(),
+                    intention: intention.copied(),
+                    trajet: trajet.cloned(),
+                    mordue: mordue.copied(),
+                    feu: feu.cloned(),
+                    colonne: colonne.copied(),
+                    a_bord: a_bord.copied(),
+                    carburant: carburant.copied(),
+                    passagers: passagers.cloned(),
+                    cargaison: cargaison.cloned(),
+                }
+            },
+        )
         .collect();
     u.sort_unstable_by_key(|x| x.unite.numero);
     let mut a: Vec<AeronefSauve> = aeronefs
@@ -498,6 +527,7 @@ fn photo(
             prochain_zombie: prochain_zombie.0,
             prochaine_unite: prochaine_unite.0,
             prochaine_colonne: prochaine_colonne.0,
+            prochain_depot: prochain_depot.0,
             abattus: abattus.0,
             pertes: [pertes.souffle, pertes.brules, pertes.enflammes],
             bilan: [bilan.larguees, bilan.explosions],

@@ -655,6 +655,11 @@ pub struct Unite {
     /// vitesse hors route, `vitesse_course` sa vitesse maximale sur route.
     #[serde(default)]
     pub vehicule: Option<Vehicule>,
+    /// Seuil de l'alerte « munitions basses » (D-04), part de la dotation, comparée arme par
+    /// arme ; 0,25 par défaut.
+    #[serde(default = "seuil_alerte")]
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub seuil_alerte: f64,
 }
 
 /// Une arme d'une unité.
@@ -669,6 +674,7 @@ pub struct ArmeUnite {
 
 impl Unite {
     fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("seuil_alerte", self.seuil_alerte, 0.0, 1.0, erreurs);
         if self.armes.len() > beta1_common::catalogue::MAX_ARMES_UNITE {
             erreurs.push(format!("{} armes : 4 au plus", self.armes.len()));
         }
@@ -731,6 +737,33 @@ pub struct Vehicule {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 360.0))]
     pub vitesse_tourelle: f64,
+    /// Seuil de l'alerte « carburant bas » (D-04), part du réservoir ; 0,25 par défaut.
+    #[serde(default = "seuil_alerte")]
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub seuil_alerte: f64,
+    /// Fret d'un véhicule logistique (D-05) ; absent : il n'emporte que ses passagers et les
+    /// munitions de ses armes.
+    #[serde(default)]
+    pub fret: Option<Fret>,
+}
+
+/// Fret d'un véhicule logistique (D-05). Valeurs publiques approchées, à vérifier (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Fret {
+    /// Charge utile (kg), citerne comprise.
+    #[schemars(range(min = 1.0, max = 1.0e6))]
+    pub charge_utile: f64,
+    /// Volume utile du plateau (m³), hors citerne.
+    #[schemars(range(min = 0.0, max = 10000.0))]
+    pub volume: f64,
+    /// Contenance de la citerne (L), pour un liquide à la fois ; 0 (par défaut) : pas de citerne.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 1.0e6))]
+    pub citerne: f64,
+    /// Débit du chargement et du déchargement (t/min) : grue, hayon, équipage.
+    #[schemars(range(min = 0.01, max = 1000.0))]
+    pub debit: f64,
 }
 
 fn ecart_vehicules() -> f64 {
@@ -747,6 +780,13 @@ impl Vehicule {
         borne("vehicule.longueur", self.longueur, 1.0, 40.0, erreurs);
         borne("vehicule.largeur", self.largeur, 0.5, 10.0, erreurs);
         borne("vehicule.vitesse_tourelle", self.vitesse_tourelle, 0.0, 360.0, erreurs);
+        borne("vehicule.seuil_alerte", self.seuil_alerte, 0.0, 1.0, erreurs);
+        if let Some(f) = &self.fret {
+            borne("vehicule.fret.charge_utile", f.charge_utile, 1.0, 1.0e6, erreurs);
+            borne("vehicule.fret.volume", f.volume, 0.0, 10000.0, erreurs);
+            borne("vehicule.fret.citerne", f.citerne, 0.0, 1.0e6, erreurs);
+            borne("vehicule.fret.debit", f.debit, 0.01, 1000.0, erreurs);
+        }
         if self.largeur > self.longueur {
             erreurs.push("vehicule.largeur plus grande que vehicule.longueur".to_owned());
         }
@@ -904,6 +944,10 @@ pub struct Arme {
     /// véhicule ; sinon (par défaut), tout autour.
     #[serde(default)]
     pub tourelle: bool,
+}
+
+fn seuil_alerte() -> f64 {
+    0.25
 }
 
 impl Arme {

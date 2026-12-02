@@ -17,6 +17,7 @@
 //! - [`reseau`] : WebSocket, handshake, send queue bornée par client.
 
 pub mod aeronefs;
+pub mod alertes;
 pub mod app;
 pub mod catalogue;
 pub mod constructions;

@@ -42,7 +42,11 @@
 //! tous, quand l'un d'eux a changé depuis le dernier envoi.
 //!
 //! Itinéraires : chaque client reçoit ceux des unités qu'il suit
-//! ([`itineraires`]), quand ils changent.
+//! ([`itineraires`]), quand ils changent ; de même, la cargaison des véhicules
+//! logistiques qu'il suit.
+//!
+//! Alertes (D-04) : communes, chaque client reçoit la liste entière à la connexion
+//! et quand elle change ([`crate::alertes`]).
 
 pub mod comptes;
 pub mod itineraires;
@@ -64,13 +68,13 @@ use tungstenite::{Message, accept_with_config};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
-    ARMES_VUES, AeronefVue, BUDGET_CONSTRUCTIONS, BUDGET_CORPS, BUDGET_DENSITES, BUDGET_FEUX, CASE_DENSITE,
-    CASES_DENSITE, ClientMessage, ConstructionsTile, CorpsTile, DensiteTile, Depart, DepotVue, EtatVehicule,
-    ExplosionVue, FeuTile, MAX_AERONEFS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES,
-    MAX_MUNITIONS_VUES, MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS,
-    MAX_UNITES_VUES, MeteoLocale, MunitionVue, PhaseVol, Plages, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX,
-    RAYON_TIRS, RAYON_UNITES, ServerMessage, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet, handshake,
-    niveau,
+    ARMES_VUES, AeronefVue, AlerteVue, BUDGET_CONSTRUCTIONS, BUDGET_CORPS, BUDGET_DENSITES, BUDGET_FEUX, CASE_DENSITE,
+    CASES_DENSITE, CargaisonVue, ClientMessage, ConstructionsTile, CorpsTile, DensiteTile, Depart, DepotVue,
+    EtatVehicule, ExplosionVue, FeuTile, MAX_AERONEFS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES,
+    MAX_LOTS, MAX_MUNITIONS_VUES, MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX,
+    MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue, PhaseVol, Plages, RAYON_CONSTRUCTIONS, RAYON_CORPS,
+    RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, ServerMessage, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet,
+    handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -78,13 +82,14 @@ pub use itineraires::{Itineraires, SuiviItineraires};
 pub use suivi::Suivi;
 
 use crate::aeronefs::{Aeronef, Emport, OrdreVol, Reservoir, Soute, Vol};
+use crate::alertes::Alertes;
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::constructions::VueConstructions;
 use crate::corps::Corps;
 use crate::frappes::{BombesEnVol, Explosion};
 use crate::incendies::Incendies;
-use crate::logistique::Depot;
+use crate::logistique::{Cargaison, Depot};
 use crate::meteo::{Horloge, Meteo, locale};
 use crate::tiles::{Donnees, TilesActives};
 use crate::unites::{Feu, Intention, Mobile, Mordue, Ordre, OrdreJoueur, ReceptionOrdres, TirEffectue, Trajet, Unite};
@@ -161,6 +166,38 @@ pub struct Instantane {
     pub depots: Option<Arc<Vec<DepotVue>>>,
     /// Itinéraires des unités au sol.
     pub itineraires: Itineraires,
+    /// Cargaisons des véhicules logistiques : numéro → lots (plateau et citerne réunis).
+    pub cargaisons: Arc<BTreeMap<u32, Vec<(u16, f32)>>>,
+    /// Alertes communes, avec leur version.
+    pub alertes: Arc<(u64, Vec<AlerteVue>)>,
+}
+
+/// Cargaisons des véhicules suivis qui ont changé depuis l'envoi au client (`envoyees`).
+pub fn cargaisons_vues(
+    inst: &Instantane,
+    suivies: &[u32],
+    envoyees: &mut BTreeMap<u32, Vec<(u16, f32)>>,
+) -> Option<ServerMessage> {
+    envoyees.retain(|n, _| suivies.binary_search(n).is_ok());
+    let mut cargaisons = Vec::new();
+    for n in suivies {
+        let Some(lots) = inst.cargaisons.get(n) else { continue };
+        if envoyees.get(n) != Some(lots) {
+            envoyees.insert(*n, lots.clone());
+            cargaisons.push(CargaisonVue { numero: *n, lots: lots.clone() });
+        }
+    }
+    (!cargaisons.is_empty()).then_some(ServerMessage::Cargaisons { tick: inst.tick, cargaisons })
+}
+
+/// Alertes, si leur version n'est pas celle déjà envoyée au client (`envoyee`).
+pub fn alertes_vues(inst: &Instantane, envoyee: &mut Option<u64>) -> Option<ServerMessage> {
+    let (version, liste) = inst.alertes.as_ref();
+    if *envoyee == Some(*version) {
+        return None;
+    }
+    *envoyee = Some(*version);
+    Some(ServerMessage::Alertes { tick: inst.tick, alertes: liste.clone() })
 }
 
 /// État par tile, avec sa version (tick du dernier changement).
@@ -519,6 +556,8 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     let mut corps_envoyes: BTreeMap<TileId, u64> = BTreeMap::new();
     let mut constructions_envoyees: BTreeMap<TileId, u64> = BTreeMap::new();
     let mut depots_envoyes: Option<Vec<DepotVue>> = None;
+    let mut cargaisons_envoyees: BTreeMap<u32, Vec<(u16, f32)>> = BTreeMap::new();
+    let mut alertes_envoyee: Option<u64> = None;
     let mut seau = Seau::new();
     // Dernière météo envoyée, tick et lieu de son calcul.
     let mut meteo: Option<(MeteoLocale, u64, Pos)> = None;
@@ -569,6 +608,12 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                         }
                         if let Some(i) = itineraires.maj(inst.tick, &inst.itineraires) {
                             ws.send(Message::Binary(i.encode().into()))?;
+                        }
+                        if let Some(c) = cargaisons_vues(inst, itineraires.suivies(), &mut cargaisons_envoyees) {
+                            ws.send(Message::Binary(c.encode().into()))?;
+                        }
+                        if let Some(a) = alertes_vues(inst, &mut alertes_envoyee) {
+                            ws.send(Message::Binary(a.encode().into()))?;
                         }
                         let a_calculer = meteo
                             .is_none_or(|(_, t, p)| inst.tick >= t + PERIODE_METEO || p.distance(centre) > SAUT_METEO);
@@ -697,7 +742,7 @@ fn aeronef_vu(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn broadcast_state(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
@@ -719,6 +764,11 @@ fn broadcast_state(
     ),
     (constructions, depots, mut cache): (Res<VueConstructions>, Query<&Depot>, Local<itineraires::Cache>),
     (corps, mut corps_vus): (Res<Corps>, Local<CorpsVus>),
+    (cargaisons, alertes, mut alertes_vues): (
+        Query<(&Unite, &Cargaison)>,
+        Res<Alertes>,
+        Local<Arc<(u64, Vec<AlerteVue>)>>,
+    ),
 ) {
     shared.0.publish_tick(tick.0);
     // Tirs et explosions de chaque tick, gardés jusqu'à l'état suivant.
@@ -821,6 +871,27 @@ fn broadcast_state(
         constructions: constructions.0.clone(),
         depots: None,
         itineraires: chemins,
+        cargaisons: Arc::new(
+            cargaisons
+                .iter()
+                .map(|(u, c)| {
+                    (
+                        u.numero,
+                        c.tout()
+                            .into_iter()
+                            .take(MAX_LOTS)
+                            .map(|(r, q)| (r.0, if q > 0.0 { q } else { 0.0 }))
+                            .collect(),
+                    )
+                })
+                .collect(),
+        ),
+        alertes: {
+            if alertes_vues.0 != alertes.version {
+                *alertes_vues = Arc::new((alertes.version, alertes.liste.clone()));
+            }
+            alertes_vues.clone()
+        },
     };
     if tick.0.is_multiple_of(PERIODE_DEPOTS) {
         let mut d: Vec<DepotVue> = depots

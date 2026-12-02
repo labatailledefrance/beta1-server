@@ -1,6 +1,7 @@
 #:schema ../../../schema/objet.schema.json
 # GBC 180 (documentation/game-elements/units/vehicules-legers/camions-logistiques.md).
-# Camion GBC 180 : bâché, il emporte une section à pied (seize places, à vérifier) ; la cargaison viendra avec la logistique au détail.
+# Camion GBC 180 : bâché, il emporte une section à pied (seize places, à vérifier) ou du fret :
+# c'est un véhicule logistique (D-05), dépôt mobile à l'arrêt.
 # Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
 # à régler en tests de jeu (D-06). Armes de bord : à venir.
 [unite]
@@ -22,3 +23,10 @@ ecart = 15.0
 # Gabarit au sol (m), canon compris : à vérifier.
 longueur = 7.6
 largeur = 2.5
+
+# Fret : charge utile en tout-terrain, plateau bâché (m³), chargement au hayon et à bras
+# (t/min) ; à vérifier (D-06).
+[unite.vehicule.fret]
+charge_utile = 4000.0
+volume = 20.0
+debit = 0.5
