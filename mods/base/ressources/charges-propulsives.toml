@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Charges propulsives (RESOURCES.md, munitions) : compté à la pièce ; un module.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 2.8
+volume = 4.0

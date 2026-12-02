@@ -223,6 +223,33 @@ fn genre_inconnu() {
 }
 
 #[test]
+fn ressources() {
+    let c = charger(&mods_du_depot(), &["base"]).unwrap();
+    let f34 = c.id_ressource("f-34").unwrap();
+    assert_eq!(c.ressource(f34).map(|r| r.unite), Some(catalogue::UniteCompte::Litre));
+    // Tout ce qui renvoie à une ressource y renvoie par son indice.
+    let hk = c.armes().iter().find(|a| a.id == "hk416f").unwrap();
+    assert_eq!(hk.munition, c.id_ressource("cartouche-5-56x45").unwrap());
+    assert!(c.scenario("officiel").unwrap().depots.iter().all(|d| d.stocks.iter().any(|(r, _)| *r == f34)));
+
+    let d = dossier();
+    mod_valide(&d, "base", &[]);
+    ecrire(&d, "base/ressources/f-34.toml", "[ressource]\nunite = \"litre\"\nmasse = 0.8\nvolume = 1.0\n");
+    ecrire(&d, "base/locales/fr/base.ftl", "zombie-ordinaire = Zombie\nressource-f-34 = F-34\n");
+    assert!(charger(&d, &["base"]).is_ok());
+    ecrire(&d, "base/ressources/f-34.toml", "[ressource]\nunite = \"baril\"\nmasse = 0.8\nvolume = 1.0\n");
+    refuse(&d, &["base"], "baril");
+    ecrire(&d, "base/ressources/f-34.toml", "[ressource]\nunite = \"litre\"\nmasse = -1.0\nvolume = 1.0\n");
+    refuse(&d, &["base"], "masse = -1 hors des bornes");
+    // Une arme dont la munition n'est pas une ressource.
+    ecrire(&d, "base/ressources/f-34.toml", "[ressource]\nunite = \"litre\"\nmasse = 0.8\nvolume = 1.0\n");
+    let arme = std::fs::read_to_string(mods_du_depot().join("base/armes/hk416f.toml")).unwrap();
+    ecrire(&d, "base/armes/hk416f.toml", &arme.replace("\"cartouche-5-56x45\"", "\"f-35\""));
+    ecrire(&d, "base/locales/fr/base.ftl", "zombie-ordinaire = Zombie\nressource-f-34 = F-34\narme-hk416f = HK416F\n");
+    refuse(&d, &["base"], "munition « f-35 » : aucune ressource de ce nom");
+}
+
+#[test]
 fn hors_bornes() {
     let d = dossier();
     mod_valide(&d, "base", &[]);

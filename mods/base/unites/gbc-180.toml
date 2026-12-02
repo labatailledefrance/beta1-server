@@ -12,7 +12,7 @@ modele = "gbc-180"
 
 [unite.vehicule]
 places = 16
-carburant = "F-34"
+carburant = "f-34"
 # Litres ; consommation en L/100 km.
 reservoir = 400.0
 consommation = 45.0

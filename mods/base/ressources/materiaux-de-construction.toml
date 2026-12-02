@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Matériaux de construction (RESOURCES.md, matériaux de construction) : compté au kilogramme ; bois, tôles, ciment, quincaillerie.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "kilogramme"
+masse = 1.0
+volume = 1.0

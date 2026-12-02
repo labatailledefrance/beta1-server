@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# GBU (RESOURCES.md, munitions) : compté à la pièce ; une bombe guidée.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 250.0
+volume = 500.0

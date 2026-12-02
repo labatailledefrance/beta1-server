@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Pétrole brut (RESOURCES.md, matières premières) : compté au litre ; densité.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "litre"
+masse = 0.87
+volume = 1.0

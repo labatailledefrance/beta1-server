@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Bois (RESOURCES.md, énergie et matériaux) : compté au kilogramme ; bois de chauffage empilé.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "kilogramme"
+masse = 1.0
+volume = 2.0

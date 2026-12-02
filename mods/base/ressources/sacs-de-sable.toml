@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Sacs de sable (RESOURCES.md, matériaux de construction) : compté à la pièce ; un sac vide, rempli sur place.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 0.15
+volume = 0.3

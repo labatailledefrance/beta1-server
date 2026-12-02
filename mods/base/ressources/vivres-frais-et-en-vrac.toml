@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Vivres frais et en vrac (RESOURCES.md, vivres et eau) : compté au kilogramme ; en cagettes et en sacs.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "kilogramme"
+masse = 1.0
+volume = 2.5

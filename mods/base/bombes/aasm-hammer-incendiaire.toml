@@ -4,7 +4,7 @@
 # souffle faible, végétation allumée sur un disque. Toutes les valeurs : hypothèses,
 # à régler en tests de jeu (D-06).
 [bombe]
-munition = "AASM Hammer incendiaire"
+munition = "aasm-hammer-incendiaire"
 portee_largage = 10.0
 vitesse = 250.0
 precision = 10.0

@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Sang et produits sanguins (RESOURCES.md, santé) : compté à la pièce ; une poche, en conteneur réfrigéré.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 0.6
+volume = 1.2

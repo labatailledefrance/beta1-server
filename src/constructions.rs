@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{IdConstruction, TypeConstruction};
+use beta1_common::catalogue::{IdConstruction, IdRessource, TypeConstruction};
 pub use beta1_common::emprise::{Emprise, TOLERANCE};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
@@ -86,7 +86,7 @@ pub struct Construction {
     /// Ticks de travail à faire.
     pub duree: u32,
     /// Matériaux qui manquent encore : (ressource, quantité), ressources triées.
-    pub manque: Vec<(String, f32)>,
+    pub manque: Vec<(IdRessource, f32)>,
     /// Bâtisseurs à pied d'œuvre au dernier tick.
     pub presents: u16,
     /// Drapeaux `C_*` du protocole, pour la vue (0 une fois bâtie).
@@ -228,12 +228,7 @@ fn demander_materiaux(tick: Res<Tick>, chantiers: Query<&Construction>, mut dema
     liste.sort_unstable_by_key(|c| c.numero);
     for c in liste {
         for (ressource, quantite) in &c.manque {
-            demandes.write(Demande {
-                demandeur: c.numero,
-                pos: c.pos,
-                ressource: ressource.clone(),
-                quantite: *quantite,
-            });
+            demandes.write(Demande { demandeur: c.numero, pos: c.pos, ressource: *ressource, quantite: *quantite });
         }
     }
 }
@@ -252,9 +247,9 @@ fn travailler(
     mut baties: ResMut<CasesBaties>,
     mut bloquer: MessageWriter<Bloquer>,
 ) {
-    let mut recues: BTreeMap<u32, Vec<(String, f32)>> = BTreeMap::new();
+    let mut recues: BTreeMap<u32, Vec<(IdRessource, f32)>> = BTreeMap::new();
     for l in livraisons.read() {
-        recues.entry(l.demandeur).or_default().push((l.ressource.clone(), l.quantite));
+        recues.entry(l.demandeur).or_default().push((l.ressource, l.quantite));
     }
     // Bâtisseurs à pied d'œuvre, par chantier ; positions de toutes les unités (emprise libre).
     let mut batisseurs: BTreeMap<u32, Vec<(beta1_common::catalogue::IdUnite, Pos)>> = BTreeMap::new();

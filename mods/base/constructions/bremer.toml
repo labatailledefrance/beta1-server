@@ -7,7 +7,7 @@ categorie = "defenses"
 longueur = 1.8
 largeur = 0.86
 hauteur = 4.43
-cout = { "Éléments en béton préfabriqués" = 1.0 }
+cout = { "elements-en-beton-prefabriques" = 1.0 }
 # Pour l'instant sans engin de levage, qui viendra avec lui.
 batisseurs = ["sapeur"]
 batisseurs_min = 2

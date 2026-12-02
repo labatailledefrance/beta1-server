@@ -8,7 +8,7 @@ longueur = 6.41
 largeur = 2.42
 hauteur = 2.92
 niveaux = 2
-cout = { "Conteneurs maritimes 20 pieds" = 1.0 }
+cout = { "conteneurs-maritimes-20-pieds" = 1.0 }
 # Pour l'instant sans engin de levage, qui viendra avec lui.
 batisseurs = ["sapeur"]
 batisseurs_min = 2

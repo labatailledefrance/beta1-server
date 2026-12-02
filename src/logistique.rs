@@ -12,6 +12,7 @@
 
 use bevy::prelude::*;
 
+use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::Pos;
 
 use crate::app::{Phase, ScenarioEnCours};
@@ -25,8 +26,8 @@ pub struct Depot {
     pub pos: Pos,
     /// Rayon où l'on y puise (m).
     pub rayon: f32,
-    /// (ressource, quantité), ressources triées (nom exact de RESOURCES.md).
-    pub stocks: Vec<(String, f32)>,
+    /// (ressource, quantité), ressources strictement croissantes.
+    pub stocks: Vec<(IdRessource, f32)>,
 }
 
 /// Demande d'une ressource à un dépôt (phase Logistique, avant [`Service`]).
@@ -36,8 +37,8 @@ pub struct Demande {
     pub demandeur: u32,
     /// Où il est.
     pub pos: Pos,
-    /// Ressource (nom exact de RESOURCES.md).
-    pub ressource: String,
+    /// Ressource.
+    pub ressource: IdRessource,
     /// Quantité voulue.
     pub quantite: f32,
 }
@@ -48,7 +49,7 @@ pub struct Livraison {
     /// Numéro du demandeur.
     pub demandeur: u32,
     /// Ressource donnée (celle de la demande).
-    pub ressource: String,
+    pub ressource: IdRessource,
     /// Quantité donnée, plus de zéro.
     pub quantite: f32,
 }
@@ -104,7 +105,7 @@ fn servir(mut lues: MessageReader<Demande>, mut depots: Query<&mut Depot>, mut l
             let Some(k) = depot.stocks.iter().position(|(r, q)| *r == d.ressource && *q > 0.0) else { continue };
             let donne = depot.stocks[k].1.min(d.quantite);
             depot.stocks[k].1 -= donne;
-            livraisons.write(Livraison { demandeur: d.demandeur, ressource: d.ressource.clone(), quantite: donne });
+            livraisons.write(Livraison { demandeur: d.demandeur, ressource: d.ressource, quantite: donne });
             break;
         }
     }

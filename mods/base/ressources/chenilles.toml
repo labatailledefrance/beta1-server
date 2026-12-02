@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Chenilles (RESOURCES.md, maintenance) : compté à la pièce ; une chenille de char.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 3000.0
+volume = 1500.0

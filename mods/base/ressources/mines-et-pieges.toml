@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Mines et pièges (RESOURCES.md, munitions) : compté à la pièce ; une mine.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 5.0
+volume = 5.0

@@ -4,7 +4,7 @@
 # 8 s ; 22 coups au chargeur, puis le réapprovisionnement depuis la caisse. Valeurs
 # publiques approchées, à vérifier ; rayon d'effet, précision et bruit : hypothèses (D-06).
 [arme]
-munition = "Obus de 120 mm pour char"
+munition = "obus-120-char"
 portee = 3000.0
 portee_errants = 600.0
 cadence = 10.0

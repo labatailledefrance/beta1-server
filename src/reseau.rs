@@ -833,7 +833,7 @@ fn broadcast_state(
                     .stocks
                     .iter()
                     .take(MAX_STOCKS_DEPOT)
-                    .map(|(r, q)| (r.clone(), if *q > 0.0 { *q } else { 0.0 }))
+                    .map(|(r, q)| (r.0, if *q > 0.0 { *q } else { 0.0 }))
                     .collect(),
             })
             .collect();

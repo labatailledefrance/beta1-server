@@ -9,7 +9,7 @@ longueur = 1.18
 largeur = 1.18
 hauteur = 1.12
 niveaux = 2
-cout = { "Gabions HESCO" = 1.0 }
+cout = { "gabions-hesco" = 1.0 }
 # Pour l'instant sans engin (EBG, EGAME), qui viendra avec eux.
 batisseurs = ["sapeur"]
 batisseurs_min = 2

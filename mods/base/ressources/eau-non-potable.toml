@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Eau non potable (RESOURCES.md, vivres et eau) : compté au litre ; en citerne.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "litre"
+masse = 1.0
+volume = 1.0

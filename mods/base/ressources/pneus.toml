@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Pneus (RESOURCES.md, maintenance) : compté à la pièce ; un pneu de véhicule militaire.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 90.0
+volume = 250.0

@@ -10,7 +10,7 @@ vitesse_verticale = 60.0
 # Moyenne altitude : hors de portée de tout ce qui est au sol.
 hauteur_croisiere = 6000.0
 places = 0
-carburant = "F-34"
+carburant = "f-34"
 # Environ 4 700 kg de carburant interne, sans bidons.
 reservoir = 5900.0
 # Environ 3 000 kg/h en croisière.

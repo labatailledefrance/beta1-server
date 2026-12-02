@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Tubes de canon (RESOURCES.md, maintenance) : compté à la pièce ; un tube, calibres mêlés (une ressource par calibre à venir).
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 1500.0
+volume = 800.0

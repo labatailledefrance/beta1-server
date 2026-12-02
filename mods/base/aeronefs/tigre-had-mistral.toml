@@ -9,7 +9,7 @@ vitesse_verticale = 8.0
 hauteur_croisiere = 100.0
 # Pilote et tireur : aucun passager.
 places = 0
-carburant = "F-34"
+carburant = "f-34"
 # Environ 1 080 kg de carburant interne.
 reservoir = 1350.0
 consommation = 500.0

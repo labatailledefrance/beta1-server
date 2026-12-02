@@ -4,6 +4,19 @@
   "description": "Un objet du catalogue : une table, nommée par son genre.",
   "oneOf": [
     {
+      "description": "Ressource : ce qui se stocke, se transporte et se consomme (RESOURCES.md).",
+      "type": "object",
+      "properties": {
+        "ressource": {
+          "$ref": "#/$defs/Ressource"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ressource"
+      ]
+    },
+    {
       "description": "Type de zombie : déplacement, perception, alerte, contagion (ZOMBIES.md).",
       "type": "object",
       "properties": {
@@ -140,7 +153,7 @@
       "type": "object",
       "properties": {
         "carburant": {
-          "description": "Carburant : nom exact de RESOURCES.md.",
+          "description": "Carburant (identifiant d'un objet `ressource`).",
           "type": "string"
         },
         "consommation": {
@@ -315,7 +328,7 @@
           "minimum": 0.0
         },
         "munition": {
-          "description": "Munition : nom exact de RESOURCES.md.",
+          "description": "Munition (identifiant d'un objet `ressource`).",
           "type": "string"
         },
         "pause": {
@@ -450,7 +463,7 @@
       "type": "object",
       "properties": {
         "munition": {
-          "description": "Munition : nom exact de RESOURCES.md.",
+          "description": "Munition (identifiant d'un objet `ressource`).",
           "type": "string"
         },
         "portee_bruit": {
@@ -604,7 +617,7 @@
           "$ref": "#/$defs/CategorieConstruction"
         },
         "cout": {
-          "description": "Matériaux pris au dépôt : quantité par ressource (nom exact de RESOURCES.md). La terre,\nprise sur place, n'en fait pas partie.",
+          "description": "Matériaux pris au dépôt : quantité par ressource (identifiant d'un objet `ressource`). La terre,\nprise sur place, n'en fait pas partie.",
           "type": "object",
           "additionalProperties": {
             "type": "number",
@@ -680,7 +693,7 @@
           "minimum": 0.0
         },
         "stocks": {
-          "description": "Stock par ressource (nom exact de RESOURCES.md) : litres, kilogrammes ou unités selon la ressource.",
+          "description": "Stock par ressource (identifiant d'un objet `ressource`), dans son unité de compte.",
           "type": "object",
           "additionalProperties": {
             "type": "number",
@@ -1006,6 +1019,36 @@
         "y"
       ]
     },
+    "Ressource": {
+      "description": "Ressource (RESOURCES.md). Son nom affiché, nom exact de RESOURCES.md, est le texte\n`ressource-<identifiant>`. Masse et volume d'une unité de compte, emballage compris :\nordres de grandeur, à vérifier (D-06).",
+      "type": "object",
+      "properties": {
+        "masse": {
+          "description": "Masse d'une unité de compte (kg).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100000.0,
+          "minimum": 0.0
+        },
+        "unite": {
+          "description": "Unité de compte des stocks, des cargaisons et des consommations.",
+          "$ref": "#/$defs/UniteCompte"
+        },
+        "volume": {
+          "description": "Volume d'une unité de compte (L).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100000.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unite",
+        "masse",
+        "volume"
+      ]
+    },
     "Scenario": {
       "description": "Scénario : ce qui existe au démarrage du monde.",
       "type": "object",
@@ -1215,12 +1258,32 @@
         "vitesse_course"
       ]
     },
+    "UniteCompte": {
+      "description": "Unité de compte d'une ressource.",
+      "oneOf": [
+        {
+          "description": "Litres : carburants, eau, liquides.",
+          "type": "string",
+          "const": "litre"
+        },
+        {
+          "description": "Kilogrammes : vrac.",
+          "type": "string",
+          "const": "kilogramme"
+        },
+        {
+          "description": "Pièces : une cartouche, un obus, un missile, une ration, un sac…",
+          "type": "string",
+          "const": "piece"
+        }
+      ]
+    },
     "Vehicule": {
       "description": "Motorisation d'un véhicule terrestre. Valeurs publiques approchées, à vérifier (D-06).",
       "type": "object",
       "properties": {
         "carburant": {
-          "description": "Carburant : nom exact de RESOURCES.md.",
+          "description": "Carburant (identifiant d'un objet `ressource`).",
           "type": "string"
         },
         "consommation": {

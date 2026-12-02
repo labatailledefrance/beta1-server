@@ -210,8 +210,8 @@ fn hacher(
     let mut d: Vec<&Depot> = depots.iter().collect();
     d.sort_unstable_by_key(|d| d.numero);
     for d in d {
-        for (_, q) in &d.stocks {
-            h = hash3(h, u64::from(d.numero), q.to_bits() as u64);
+        for (r, q) in &d.stocks {
+            h = hash3(h, u64::from(d.numero) | u64::from(r.0) << 32, q.to_bits() as u64);
         }
     }
     // Bombes en vol, dans leur ordre.
@@ -249,11 +249,7 @@ fn hacher(
         h = hash3(h ^ pos_bits(c.pos), u64::from(c.numero), etat);
         h = hash3(h, u64::from(c.travail), u64::from(c.presents));
         for (r, q) in &c.manque {
-            h = hash3(
-                h ^ r.len() as u64,
-                u64::from(r.bytes().fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(u32::from(b)))),
-                q.to_bits() as u64,
-            );
+            h = hash3(h, u64::from(r.0), q.to_bits() as u64);
         }
     }
     hash.0 = h;

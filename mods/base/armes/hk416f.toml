@@ -3,7 +3,7 @@
 # publiques, à vérifier ; tir visé au coup par coup (environ 50 coups/min) ;
 # précision : hypothèse de P-26, à régler en tests de jeu (P-15, D-06).
 [arme]
-munition = "5,56×45 mm OTAN"
+munition = "cartouche-5-56x45"
 portee = 250.0
 portee_errants = 80.0
 cadence = 850.0

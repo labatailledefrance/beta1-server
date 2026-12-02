@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Explosifs (RESOURCES.md, matières premières) : compté au kilogramme ; TNT, hexogène, en caisses.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "kilogramme"
+masse = 1.0
+volume = 0.7
