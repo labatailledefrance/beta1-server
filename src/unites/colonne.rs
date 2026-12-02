@@ -183,3 +183,5 @@ pub fn suivre(catalogue: Res<Catalogue>, mut membres: Query<Membre>) {
         }
     }
 }
+
+crate::sauvegarde::format::sauver_struct!(Colonne { numero, rang });

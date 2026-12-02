@@ -379,3 +379,16 @@ fn publier(tick: Res<Tick>, constructions: Query<&Construction>, mut vue: ResMut
         vue.0 = Arc::new(nouvelle);
     }
 }
+
+crate::sauvegarde::format::sauver_struct!(Construction {
+    numero,
+    genre,
+    pos,
+    cap,
+    niveau,
+    travail,
+    duree,
+    manque,
+    presents,
+    drapeaux
+});

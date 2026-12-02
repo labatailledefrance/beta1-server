@@ -528,3 +528,23 @@ fn largage(
         *emport -= 1;
     }
 }
+
+crate::sauvegarde::format::sauver_struct!(Avion { vitesse, base, roulage, approche, frappe, attente });
+crate::sauvegarde::format::sauver_struct!(Approche { but, seuil, axe, finale });
+crate::sauvegarde::format::sauver_struct!(Frappe { de, a, axe, total, larguees, sur_axe });
+
+impl crate::sauvegarde::format::Sauver for Roulage {
+    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
+        w.u8(match self {
+            Roulage::Decollage => 0,
+            Roulage::Atterrissage => 1,
+        });
+    }
+    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
+        Ok(match r.u8()? {
+            0 => Roulage::Decollage,
+            1 => Roulage::Atterrissage,
+            _ => return Err(beta1_common::codec::Invalid),
+        })
+    }
+}

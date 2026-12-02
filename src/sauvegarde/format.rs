@@ -1,0 +1,303 @@
+//! Format des instantanés : un trait [`Sauver`] pour chaque type sauvegardé,
+//! écrit à la main sur le codec de `beta1-common`, comme le protocole.
+//!
+//! Les flottants sont gardés **au bit près** (P-06 : une reprise refait
+//! exactement la partie continuée), les listes avec leur longueur, les
+//! collections triées dans leur ordre. Chaque structure déclare ses champs une
+//! fois, avec [`sauver_struct`], dans le module qui la définit (il voit ses
+//! champs privés).
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use beta1_common::catalogue::{
+    AeronefInitial, GroupeInitial, IdAeronef, IdArme, IdBombe, IdConstruction, IdItineraire, IdUnite, IdZombie,
+};
+use beta1_common::codec::{Invalid, Reader, Result, Writer};
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::{Forme, Patrouille, PhaseVol};
+
+/// Un type qui s'écrit dans un instantané et s'y relit à l'identique.
+pub trait Sauver: Sized {
+    /// Écrit la valeur.
+    fn ecrire(&self, w: &mut Writer);
+    /// Relit une valeur écrite par [`Sauver::ecrire`].
+    fn lire(r: &mut Reader) -> Result<Self>;
+}
+
+/// Déclare [`Sauver`] pour une structure, champ par champ, dans l'ordre donné.
+macro_rules! sauver_struct {
+    ($t:ty { $($champ:ident),* $(,)? }) => {
+        impl $crate::sauvegarde::format::Sauver for $t {
+            fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
+                $( $crate::sauvegarde::format::Sauver::ecrire(&self.$champ, w); )*
+            }
+            fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
+                Ok(Self { $( $champ: $crate::sauvegarde::format::Sauver::lire(r)?, )* })
+            }
+        }
+    };
+}
+pub(crate) use sauver_struct;
+
+/// Déclare [`Sauver`] pour un type à un seul champ public (`Type(pub T)`).
+macro_rules! sauver_newtype {
+    ($($t:ident),* $(,)?) => {
+        $(
+            impl $crate::sauvegarde::format::Sauver for $t {
+                fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
+                    $crate::sauvegarde::format::Sauver::ecrire(&self.0, w);
+                }
+                fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
+                    Ok($t($crate::sauvegarde::format::Sauver::lire(r)?))
+                }
+            }
+        )*
+    };
+}
+pub(crate) use sauver_newtype;
+
+macro_rules! entiers {
+    ($($t:ty => $e:ident),* $(,)?) => {
+        $(
+            impl Sauver for $t {
+                fn ecrire(&self, w: &mut Writer) {
+                    w.$e(*self);
+                }
+                fn lire(r: &mut Reader) -> Result<Self> {
+                    r.$e()
+                }
+            }
+        )*
+    };
+}
+entiers!(u8 => u8, u16 => u16, u32 => u32, u64 => u64, i32 => i32, i64 => i64);
+
+impl Sauver for usize {
+    fn ecrire(&self, w: &mut Writer) {
+        w.varint(*self as u64);
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        usize::try_from(r.varint()?).map_err(|_| Invalid)
+    }
+}
+
+impl Sauver for f32 {
+    fn ecrire(&self, w: &mut Writer) {
+        w.u32(self.to_bits());
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        Ok(f32::from_bits(r.u32()?))
+    }
+}
+
+impl Sauver for bool {
+    fn ecrire(&self, w: &mut Writer) {
+        w.u8(u8::from(*self));
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        match r.u8()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(Invalid),
+        }
+    }
+}
+
+impl Sauver for String {
+    fn ecrire(&self, w: &mut Writer) {
+        w.string(self);
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        r.string()
+    }
+}
+
+impl<T: Sauver> Sauver for Option<T> {
+    fn ecrire(&self, w: &mut Writer) {
+        match self {
+            None => w.u8(0),
+            Some(v) => {
+                w.u8(1);
+                v.ecrire(w);
+            }
+        }
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        match r.u8()? {
+            0 => Ok(None),
+            1 => Ok(Some(T::lire(r)?)),
+            _ => Err(Invalid),
+        }
+    }
+}
+
+/// Lit `n` éléments ; `n` est borné par les octets restants (un élément tient au moins en un octet).
+fn lire_n<T: Sauver>(r: &mut Reader) -> Result<Vec<T>> {
+    let n = r.count()?;
+    let mut v = Vec::with_capacity(n);
+    for _ in 0..n {
+        v.push(T::lire(r)?);
+    }
+    Ok(v)
+}
+
+impl<T: Sauver> Sauver for Vec<T> {
+    fn ecrire(&self, w: &mut Writer) {
+        w.varint(self.len() as u64);
+        for x in self {
+            x.ecrire(w);
+        }
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        lire_n(r)
+    }
+}
+
+impl<T: Sauver> Sauver for VecDeque<T> {
+    fn ecrire(&self, w: &mut Writer) {
+        w.varint(self.len() as u64);
+        for x in self {
+            x.ecrire(w);
+        }
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        Ok(lire_n(r)?.into())
+    }
+}
+
+impl<T: Sauver + Ord> Sauver for BTreeSet<T> {
+    fn ecrire(&self, w: &mut Writer) {
+        w.varint(self.len() as u64);
+        for x in self {
+            x.ecrire(w);
+        }
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        Ok(lire_n(r)?.into_iter().collect())
+    }
+}
+
+impl<K: Sauver + Ord, V: Sauver> Sauver for BTreeMap<K, V> {
+    fn ecrire(&self, w: &mut Writer) {
+        w.varint(self.len() as u64);
+        for (k, v) in self {
+            k.ecrire(w);
+            v.ecrire(w);
+        }
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        Ok(lire_n::<(K, V)>(r)?.into_iter().collect())
+    }
+}
+
+impl<A: Sauver, B: Sauver> Sauver for (A, B) {
+    fn ecrire(&self, w: &mut Writer) {
+        self.0.ecrire(w);
+        self.1.ecrire(w);
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        Ok((A::lire(r)?, B::lire(r)?))
+    }
+}
+
+impl<A: Sauver, B: Sauver, C: Sauver> Sauver for (A, B, C) {
+    fn ecrire(&self, w: &mut Writer) {
+        self.0.ecrire(w);
+        self.1.ecrire(w);
+        self.2.ecrire(w);
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        Ok((A::lire(r)?, B::lire(r)?, C::lire(r)?))
+    }
+}
+
+impl<T: Sauver + Copy + Default, const N: usize> Sauver for [T; N] {
+    fn ecrire(&self, w: &mut Writer) {
+        for x in self {
+            x.ecrire(w);
+        }
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        let mut a = [T::default(); N];
+        for x in &mut a {
+            *x = T::lire(r)?;
+        }
+        Ok(a)
+    }
+}
+
+sauver_struct!(TileId { ix, iy });
+sauver_struct!(Pos { tile, local });
+sauver_struct!(Patrouille { centre, rayon, axe, forme });
+sauver_struct!(GroupeInitial { position, membres, rayon_degage });
+sauver_struct!(AeronefInitial { genre, position, carburant });
+sauver_newtype!(IdAeronef, IdArme, IdBombe, IdConstruction, IdItineraire, IdUnite, IdZombie);
+
+impl Sauver for Forme {
+    fn ecrire(&self, w: &mut Writer) {
+        w.u8(match self {
+            Forme::Cercle => 0,
+            Forme::Huit => 1,
+        });
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        match r.u8()? {
+            0 => Ok(Forme::Cercle),
+            1 => Ok(Forme::Huit),
+            _ => Err(Invalid),
+        }
+    }
+}
+
+impl Sauver for PhaseVol {
+    fn ecrire(&self, w: &mut Writer) {
+        w.u8(*self as u8);
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        Ok(match r.u8()? {
+            0 => PhaseVol::Pose,
+            1 => PhaseVol::Montee,
+            2 => PhaseVol::Croisiere,
+            3 => PhaseVol::Descente,
+            4 => PhaseVol::Panne,
+            5 => PhaseVol::Roulage,
+            _ => return Err(Invalid),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn aller_retour<T: Sauver + PartialEq + std::fmt::Debug>(v: T) {
+        let mut w = Writer::default();
+        v.ecrire(&mut w);
+        let mut r = Reader::new(&w.buf);
+        assert_eq!(T::lire(&mut r), Ok(v));
+        assert_eq!(r.finish(), Ok(()));
+    }
+
+    #[test]
+    fn types_de_base() {
+        // Flottants au bit près, NaN et zéro négatif compris.
+        for bits in [0x7fc0_1234u32, (-0.0f32).to_bits(), 1.0f32.to_bits()] {
+            let mut w = Writer::default();
+            f32::from_bits(bits).ecrire(&mut w);
+            assert_eq!(f32::lire(&mut Reader::new(&w.buf)).map(f32::to_bits), Ok(bits));
+        }
+        aller_retour(Some(Pos { tile: TileId { ix: 145, iy: 6838 }, local: [1.0 / 3.0, -499.99] }));
+        aller_retour(vec![(String::from("F-34"), 12.5f32)]);
+        aller_retour(BTreeMap::from([(3u32, 9u64), (1, 2)]));
+        aller_retour(VecDeque::from([[1.5f32, 2.0], [0.0, -1.0]]));
+        aller_retour(Patrouille {
+            centre: Pos { tile: TileId { ix: 1, iy: 2 }, local: [3.0, 4.0] },
+            rayon: 900,
+            axe: 12,
+            forme: Forme::Huit,
+        });
+        aller_retour(PhaseVol::Roulage);
+        let mut r = Reader::new(&[2]);
+        assert!(bool::lire(&mut r).is_err());
+    }
+}

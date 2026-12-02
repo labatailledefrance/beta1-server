@@ -277,3 +277,6 @@ fn recevoir_plein(
         }
     }
 }
+
+crate::sauvegarde::format::sauver_struct!(Carburant { litres, au_plein });
+crate::sauvegarde::format::sauver_struct!(Passagers { liste, debarquer });

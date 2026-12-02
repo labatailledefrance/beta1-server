@@ -13,6 +13,7 @@ use beta1_server::catalogue;
 use beta1_server::determinisme::StateHash;
 use beta1_server::meteo::{self, Horloge};
 use beta1_server::reseau::{self, ReseauPlugin, Shared};
+use beta1_server::sauvegarde;
 use beta1_server::tiles::Publication;
 
 #[derive(Parser)]
@@ -37,6 +38,9 @@ struct Args {
     #[arg(long, env = "METEO")]
     meteo: Option<PathBuf>,
     /// Scénario du catalogue à jouer.
+    /// Dossier des instantanés du monde (un volume persistant), écrits toutes les 5 min.
+    #[arg(long, env = "SAUVEGARDES", value_name = "DOSSIER")]
+    sauvegardes: Option<PathBuf>,
     #[arg(long, default_value = "officiel")]
     scenario: String,
     /// Valide le catalogue et l'ordre des systèmes (ambiguïtés), puis sort.
@@ -145,7 +149,25 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         None => eprintln!("aucun fichier météo (--meteo ou METEO) : météo calme"),
     }
     // Journaux (info!, error!) : MinimalPlugins n'a pas le LogPlugin.
-    app.add_plugins((bevy::log::LogPlugin::default(), ReseauPlugin(shared)));
+    if let Some(d) = &args.sauvegardes {
+        // Reprise à venir : pour l'instant, on dit seulement ce qui serait repris.
+        let attendu = sauvegarde::entete_du_monde(
+            app.world().resource::<beta1_server::catalogue::Catalogue>(),
+            app.world().resource::<beta1_server::tiles::Donnees>(),
+        );
+        for (f, r) in sauvegarde::examiner(d, &attendu) {
+            match r {
+                Ok(tick) => eprintln!("instantané {} (tick {tick}) : de ce monde", f.display()),
+                Err(e) => eprintln!("instantané {} : d'un autre monde ({e})", f.display()),
+            }
+        }
+        eprintln!("instantanés : {} toutes les 5 min", d.display());
+    }
+    app.add_plugins((
+        bevy::log::LogPlugin::default(),
+        ReseauPlugin(shared),
+        sauvegarde::SauvegardePlugin { dossier: args.sauvegardes, periode: sauvegarde::PERIODE },
+    ));
     app::verifier(&mut app)?;
     app.run();
     Ok(())

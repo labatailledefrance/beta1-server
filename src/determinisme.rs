@@ -46,6 +46,10 @@ type EtatAeronef = (
     Option<&'static Avion>,
 );
 
+/// Ensemble du calcul du hash d'état (en phase Sortie).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Hachage;
+
 /// Hash de l'état, mis à jour à la fin de chaque tick.
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StateHash(pub u64);
@@ -55,7 +59,7 @@ pub struct DeterminismePlugin;
 
 impl Plugin for DeterminismePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<StateHash>().add_systems(FixedUpdate, hacher.in_set(Phase::Sortie));
+        app.init_resource::<StateHash>().add_systems(FixedUpdate, hacher.in_set(Phase::Sortie).in_set(Hachage));
     }
 
     fn finish(&self, app: &mut App) {

@@ -84,3 +84,5 @@ pub fn calculer(d: &Demande) -> Option<Vec<Pas>> {
     }
     Some(out)
 }
+
+crate::sauvegarde::format::sauver_struct!(Pas { pos, vitesse });

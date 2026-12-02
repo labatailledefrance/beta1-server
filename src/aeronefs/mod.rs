@@ -209,7 +209,7 @@ pub struct SoutesAeronefs;
 
 /// Aéronefs du scénario pas encore posés : (aéronef).
 #[derive(Resource, Debug, Clone, Default)]
-struct AeronefsEnAttente(Vec<AeronefInitial>);
+pub struct AeronefsEnAttente(pub Vec<AeronefInitial>);
 
 /// Plugin des aéronefs.
 pub struct AeronefsPlugin;
@@ -759,5 +759,43 @@ fn recevoir_plein(
                 e.0 = nouveau;
             }
         }
+    }
+}
+
+crate::sauvegarde::format::sauver_struct!(Aeronef { numero, genre });
+crate::sauvegarde::format::sauver_struct!(Vol { pos, hauteur, cap, vitesse, vz, phase, poser, avance, circuit });
+crate::sauvegarde::format::sauver_newtype!(Reservoir, Soute, Emport);
+
+impl crate::sauvegarde::format::Sauver for OrdreVol {
+    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
+        match self {
+            OrdreVol::Tenir => w.u8(0),
+            OrdreVol::Poser { but } => {
+                w.u8(1);
+                but.ecrire(w);
+            }
+            OrdreVol::Debarquer => w.u8(2),
+            OrdreVol::Patrouiller { circuit, depart } => {
+                w.u8(3);
+                circuit.ecrire(w);
+                depart.ecrire(w);
+            }
+            OrdreVol::Frapper { de, a } => {
+                w.u8(4);
+                de.ecrire(w);
+                a.ecrire(w);
+            }
+        }
+    }
+    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
+        use crate::sauvegarde::format::Sauver;
+        Ok(match r.u8()? {
+            0 => OrdreVol::Tenir,
+            1 => OrdreVol::Poser { but: Sauver::lire(r)? },
+            2 => OrdreVol::Debarquer,
+            3 => OrdreVol::Patrouiller { circuit: Sauver::lire(r)?, depart: Sauver::lire(r)? },
+            4 => OrdreVol::Frapper { de: Sauver::lire(r)?, a: Sauver::lire(r)? },
+            _ => return Err(beta1_common::codec::Invalid),
+        })
     }
 }

@@ -109,3 +109,5 @@ fn servir(mut lues: MessageReader<Demande>, mut depots: Query<&mut Depot>, mut l
         }
     }
 }
+
+crate::sauvegarde::format::sauver_struct!(Depot { numero, pos, rayon, stocks });
