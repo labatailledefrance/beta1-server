@@ -330,6 +330,54 @@ fn ordre_d_un_joueur_par_le_reseau_en_formation() {
 }
 
 #[test]
+fn itineraire_suivi_par_le_reseau() {
+    use beta1_common::protocol::{ClientMessage, Consigne, EtatItineraire, ServerMessage};
+    let (mut a, url, _shared) = monde_en_ligne();
+    let mut ws = client(&url);
+    if let tungstenite::stream::MaybeTlsStream::Plain(s) = ws.get_mut() {
+        s.set_nonblocking(true).unwrap();
+    }
+    let suivre = ClientMessage::Suivre { unites: vec![0] };
+    ws.send(tungstenite::Message::Binary(suivre.encode().into())).unwrap();
+    let vue = ClientMessage::Vue { centre: unites(&mut a)[0].1.pos, rayon: 100.0 };
+    ws.send(tungstenite::Message::Binary(vue.encode().into())).unwrap();
+    let mut recus: Vec<(EtatItineraire, Vec<Pos>)> = Vec::new();
+    let mut lire = |a: &mut App, recus: &mut Vec<(EtatItineraire, Vec<Pos>)>| {
+        app::avancer_de(a, 1);
+        while let Ok(tungstenite::Message::Binary(b)) = ws.read() {
+            if let Ok(ServerMessage::Itineraires { itineraires, .. }) = ServerMessage::decode(&b) {
+                for i in itineraires {
+                    assert_eq!(i.numero, 0);
+                    recus.push((i.etat, i.points.iter().map(|p| p.pos).collect()));
+                }
+            }
+        }
+    };
+    jusqu_a(&mut a, |a| {
+        lire(a, &mut recus);
+        !recus.is_empty()
+    });
+    assert_eq!(recus[0].0, EtatItineraire::Aucun, "sans ordre, pas d'itinéraire");
+    let but = unites(&mut a)[0].1.pos.offset([60.0, 0.0]);
+    let mut ordre = client(&url);
+    envoyer(&mut ordre, vec![0], Consigne::Rejoindre { but });
+    jusqu_a(&mut a, |a| {
+        lire(a, &mut recus);
+        recus.last().is_some_and(|r| r.0 == EtatItineraire::Pret)
+    });
+    let etats: Vec<EtatItineraire> = recus.iter().map(|r| r.0).collect();
+    assert!(etats.contains(&EtatItineraire::Calcul), "{etats:?}");
+    let points = &recus.last().unwrap().1;
+    assert!(points.last().unwrap().distance(but) < 3.0, "l'itinéraire finit au but");
+    // Rien de plus tant que l'itinéraire ne change pas.
+    let n = recus.len();
+    for _ in 0..20 {
+        lire(&mut a, &mut recus);
+    }
+    assert_eq!(recus.len(), n);
+}
+
+#[test]
 fn rafale_d_ordres_limitee() {
     use beta1_common::protocol::Consigne;
     let (mut a, url, shared) = monde_en_ligne();

@@ -55,6 +55,9 @@ pub struct Trajet {
     pub reste: f32,
     /// Tick avant lequel l'unité ne cherche pas de nouveau détour ([`super::evitement`]).
     pub detour_apres: u64,
+    /// Version : change à chaque nouvel itinéraire ou détour ; le réseau renvoie alors
+    /// l'itinéraire aux clients qui suivent l'unité. Hors du hash d'état.
+    pub version: u32,
 }
 
 impl Trajet {
@@ -194,14 +197,16 @@ pub fn planifier(
         {
             let pas = c.tache.resultat();
             if voulu == Some(c.but) {
-                *trajet = Trajet::nouveau(c.but, pas);
+                let version = trajet.version.wrapping_add(1);
+                *trajet = Trajet { version, ..Trajet::nouveau(c.but, pas) };
             }
         }
         let Some(but) = voulu else {
             // Tenir : plus de trajet ; un calcul en cours finit seul, ignoré.
             en_cours.remove(&u.numero);
             if trajet.pour.is_some() {
-                *trajet = Trajet::default();
+                let version = trajet.version.wrapping_add(1);
+                *trajet = Trajet { version, ..default() };
             }
             continue;
         };

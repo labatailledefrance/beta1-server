@@ -276,8 +276,8 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "beta1-common"
-version = "0.32.0"
-source = "git+https://github.com/labatailledefrance/beta1-common?tag=v0.32.0#c2c09e4a25b30515c73be5d13f9aa935a9a4fd11"
+version = "0.33.0"
+source = "git+https://github.com/labatailledefrance/beta1-common?tag=v0.33.0#6134a889dcd8dd919e510dcf92429bb951f3842f"
 dependencies = [
  "blake3",
  "ruzstd",

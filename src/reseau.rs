@@ -37,8 +37,12 @@
 //! chaque client reçoit, dès qu'elles changent, celles des tiles à moins de 5 km
 //! de sa vue. Dépôts : une fois par seconde, ceux qui sont à portée de sa vue,
 //! tous, quand l'un d'eux a changé depuis le dernier envoi.
+//!
+//! Itinéraires : chaque client reçoit ceux des unités qu'il suit
+//! ([`itineraires`]), quand ils changent.
 
 pub mod comptes;
+pub mod itineraires;
 pub mod suivi;
 
 use std::collections::BTreeMap;
@@ -66,6 +70,7 @@ use beta1_common::protocol::{
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
+pub use itineraires::{Itineraires, SuiviItineraires};
 pub use suivi::Suivi;
 
 use crate::aeronefs::{Aeronef, Emport, OrdreVol, Reservoir, Soute, Vol};
@@ -77,7 +82,7 @@ use crate::incendies::Incendies;
 use crate::logistique::Depot;
 use crate::meteo::{Horloge, Meteo, locale};
 use crate::tiles::{Donnees, TilesActives};
-use crate::unites::{Feu, Intention, Mobile, Mordue, Ordre, OrdreJoueur, ReceptionOrdres, TirEffectue, Unite};
+use crate::unites::{Feu, Intention, Mobile, Mordue, Ordre, OrdreJoueur, ReceptionOrdres, TirEffectue, Trajet, Unite};
 use crate::vehicules::{Carburant, Passagers};
 use crate::zombies::{Stocks, Zombies};
 
@@ -147,6 +152,8 @@ pub struct Instantane {
     pub constructions: Arc<BTreeMap<TileId, (u64, Arc<ConstructionsTile>)>>,
     /// Dépôts, numéros croissants, les ticks où ils sont envoyés.
     pub depots: Option<Arc<Vec<DepotVue>>>,
+    /// Itinéraires des unités au sol.
+    pub itineraires: Itineraires,
 }
 
 /// Constructions de l'instantané à moins de [`RAYON_CONSTRUCTIONS`] de `centre` dont la version
@@ -491,6 +498,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     ws.get_mut().set_read_timeout(Some(ATTENTE_LECTURE))?;
     let mut vue: Option<(Pos, f32)> = None;
     let mut suivi = Suivi::default();
+    let mut itineraires = SuiviItineraires::default();
     let mut comptes = SuiviComptes::default();
     let mut feux_envoyes: BTreeMap<TileId, u64> = BTreeMap::new();
     let mut constructions_envoyees: BTreeMap<TileId, u64> = BTreeMap::new();
@@ -505,6 +513,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                 Ok(ClientMessage::Ordre { unites, consigne }) => {
                     shared.recevoir_ordre(&mut seau, OrdreJoueur { unites, consigne })
                 }
+                Ok(ClientMessage::Suivre { unites }) => itineraires.suivre(unites),
                 // Hello en double ou octets invalides : on coupe.
                 Ok(ClientMessage::Hello { .. }) | Err(_) => {
                     ws.close(None)?;
@@ -538,6 +547,9 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                         }
                         if let Some(d) = depots_vus(inst, centre, &mut depots_envoyes) {
                             ws.send(Message::Binary(d.encode().into()))?;
+                        }
+                        if let Some(i) = itineraires.maj(inst.tick, &inst.itineraires) {
+                            ws.send(Message::Binary(i.encode().into()))?;
                         }
                         let a_calculer = meteo
                             .is_none_or(|(_, t, p)| inst.tick >= t + PERIODE_METEO || p.distance(centre) > SAUT_METEO);
@@ -626,6 +638,7 @@ type VueUnite = (
     Option<&'static Mordue>,
     Option<&'static Feu>,
     Option<(&'static Carburant, &'static Passagers)>,
+    &'static Trajet,
 );
 
 /// Ce que l'instantané lit d'un aéronef.
@@ -685,7 +698,7 @@ fn broadcast_state(
         Res<Incendies>,
         Local<Feux>,
     ),
-    (constructions, depots): (Res<VueConstructions>, Query<&Depot>),
+    (constructions, depots, mut cache): (Res<VueConstructions>, Query<&Depot>, Local<itineraires::Cache>),
 ) {
     shared.0.publish_tick(tick.0);
     // Tirs et explosions de chaque tick, gardés jusqu'à l'état suivant.
@@ -702,9 +715,10 @@ fn broadcast_state(
     if !tick.0.is_multiple_of(2) {
         return;
     }
+    let mut chemins = Itineraires::new();
     let mut vues: Vec<UniteVue> = unites
         .iter()
-        .map(|(u, m, o, i, mordue, feu, vehicule)| {
+        .map(|(u, m, o, i, mordue, feu, vehicule, trajet)| {
             let mut drapeaux = 0;
             if mordue.is_some() {
                 drapeaux |= U_MORDUE;
@@ -716,6 +730,7 @@ fn broadcast_state(
                 drapeaux |= U_TIRE;
             }
             let but = o.but();
+            chemins.insert(u.numero, cache.itineraire(u.numero, but, trajet));
             let vehicule = vehicule.map(|(c, p)| {
                 let plein = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()).map_or(1.0, |v| v.reservoir);
                 EtatVehicule {
@@ -749,6 +764,7 @@ fn broadcast_state(
         })
         .collect();
     vues.sort_unstable_by_key(|u| u.numero);
+    cache.garder(&chemins);
     let mut vus: Vec<AeronefVue> = aeronefs.iter().map(|x| aeronef_vu(&catalogue, x)).collect();
     vus.sort_unstable_by_key(|a| a.numero);
     // Bombes en vol : position au tick de l'état, déduite du largage.
@@ -783,6 +799,7 @@ fn broadcast_state(
         feux: None,
         constructions: constructions.0.clone(),
         depots: None,
+        itineraires: chemins,
     };
     if tick.0.is_multiple_of(PERIODE_DEPOTS) {
         let mut d: Vec<DepotVue> = depots
