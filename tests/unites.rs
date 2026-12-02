@@ -539,6 +539,7 @@ fn le_groupe_abat_un_zombie_qui_charge() {
     sans_zombies(&mut a);
     // Les zombies des tiles d'essai ont déjà essuyé des tirs : on compte depuis ici.
     let abattus_avant = a.world().resource::<Abattus>().0;
+    let corps_avant = a.world().resource::<beta1_server::corps::Corps>().total();
     let tires_avant: u64 = a.world_mut().query::<&Feu>().iter(a.world()).map(|f| f.total()).sum();
     let u0 = unites(&mut a)[0].1.pos;
     // À 60 m à l'est, tourné vers le groupe : il le voit au tick 60 et charge à 3 m/s.
@@ -546,6 +547,11 @@ fn le_groupe_abat_un_zombie_qui_charge() {
     app::avancer_de(&mut a, 400);
     assert!(zombie(&mut a, 1000).is_none(), "toujours debout après 20 s");
     assert_eq!(a.world().resource::<Abattus>().0 - abattus_avant, 1);
+    // Il laisse un corps, entre le groupe et l'endroit d'où il est parti.
+    let corps = a.world().resource::<beta1_server::corps::Corps>();
+    assert_eq!(corps.total() - corps_avant, 1);
+    let pres = (0..=6).any(|k| corps.en(Pos { local: [u0.local[0] + 10.0 * k as f32, u0.local[1]], ..u0 }) > 0);
+    assert!(pres, "corps près de la ligne de charge");
     let mut q = a.world_mut().query::<(&Unite, &beta1_server::unites::Mordue)>();
     assert_eq!(q.iter(a.world()).count(), 0, "personne n'a été mordu");
     // Des coups tirés, décomptés des munitions.

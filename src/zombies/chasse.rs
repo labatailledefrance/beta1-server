@@ -383,6 +383,7 @@ pub fn abattre(
     mut lus: MessageReader<crate::unites::combat::Abattu>,
     mut tiles: Query<&mut Zombies>,
     mut compte: ResMut<Abattus>,
+    mut tombes: MessageWriter<crate::corps::Tombe>,
 ) {
     for a in lus.read() {
         let Some(mut z) = actives.0.get(&a.tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
@@ -391,6 +392,7 @@ pub fn abattre(
         if let Some(k) = terrain::case(zombie.local) {
             z.occupation[k] = z.occupation[k].saturating_sub(1);
         }
+        tombes.write(crate::corps::Tombe { pos: Pos { tile: a.tile, local: zombie.local }, nombre: 1 });
         compte.0 += 1;
     }
 }

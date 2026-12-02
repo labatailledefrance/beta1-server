@@ -32,6 +32,9 @@
 //! reçoit celles de moins de 5 km de sa vue dont la version a changé depuis son
 //! dernier envoi, les plus proches d'abord, dans le budget.
 //!
+//! Corps (A-16) : de même, toutes les 2 s, le compte par case de 10 m des tiles
+//! qui en ont eu, à moins de 2 km de la vue, quand il a changé.
+//!
 //! Constructions : deux fois par seconde, la simulation tient à jour l'état des
 //! constructions de chaque tile, avec sa version ([`crate::constructions`]) ;
 //! chaque client reçoit, dès qu'elles changent, celles des tiles à moins de 5 km
@@ -61,12 +64,13 @@ use tungstenite::{Message, accept_with_config};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
-    ARMES_VUES, AeronefVue, BUDGET_CONSTRUCTIONS, BUDGET_DENSITES, BUDGET_FEUX, CASE_DENSITE, CASES_DENSITE,
-    ClientMessage, ConstructionsTile, DensiteTile, Depart, DepotVue, EtatVehicule, ExplosionVue, FeuTile,
-    MAX_AERONEFS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_MUNITIONS_VUES, MAX_STOCKS_DEPOT,
-    MAX_TILES_CONSTRUCTIONS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue, PhaseVol, Plages,
-    RAYON_CONSTRUCTIONS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, ServerMessage, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE,
-    UniteVue, cap_octet, handshake, niveau,
+    ARMES_VUES, AeronefVue, BUDGET_CONSTRUCTIONS, BUDGET_CORPS, BUDGET_DENSITES, BUDGET_FEUX, CASE_DENSITE,
+    CASES_DENSITE, ClientMessage, ConstructionsTile, CorpsTile, DensiteTile, Depart, DepotVue, EtatVehicule,
+    ExplosionVue, FeuTile, MAX_AERONEFS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES,
+    MAX_MUNITIONS_VUES, MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS,
+    MAX_UNITES_VUES, MeteoLocale, MunitionVue, PhaseVol, Plages, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX,
+    RAYON_TIRS, RAYON_UNITES, ServerMessage, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet, handshake,
+    niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -77,6 +81,7 @@ use crate::aeronefs::{Aeronef, Emport, OrdreVol, Reservoir, Soute, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::constructions::VueConstructions;
+use crate::corps::Corps;
 use crate::frappes::{BombesEnVol, Explosion};
 use crate::incendies::Incendies;
 use crate::logistique::Depot;
@@ -148,43 +153,62 @@ pub struct Instantane {
     pub munitions: Vec<MunitionVue>,
     /// Feu des tiles où il est passé, avec leur version, les ticks où il est envoyé.
     pub feux: Option<Arc<Feux>>,
+    /// Corps des tiles qui en ont eu, avec leur version, les ticks où ils sont envoyés.
+    pub corps: Option<Arc<CorpsVus>>,
     /// Constructions de chaque tile qui en a, avec leur version.
-    pub constructions: Arc<BTreeMap<TileId, (u64, Arc<ConstructionsTile>)>>,
+    pub constructions: Arc<ParTile<ConstructionsTile>>,
     /// Dépôts, numéros croissants, les ticks où ils sont envoyés.
     pub depots: Option<Arc<Vec<DepotVue>>>,
     /// Itinéraires des unités au sol.
     pub itineraires: Itineraires,
 }
 
-/// Constructions de l'instantané à moins de [`RAYON_CONSTRUCTIONS`] de `centre` dont la version
-/// n'est pas celle déjà envoyée au client (`envoyes`), les plus proches d'abord, dans le budget.
-pub fn constructions_vues(
-    inst: &Instantane,
+/// État par tile, avec sa version (tick du dernier changement).
+pub type ParTile<T> = BTreeMap<TileId, (u64, Arc<T>)>;
+
+/// Tiles de `etats` à moins de `rayon` de `centre` dont la version n'est pas celle déjà
+/// envoyée au client (`envoyes`), les plus proches d'abord, dans le budget ; triées.
+fn tiles_changees<T: Clone>(
+    etats: &ParTile<T>,
     centre: Pos,
+    rayon: f32,
+    (budget, max): (usize, usize),
+    taille: impl Fn(&T) -> usize,
     envoyes: &mut BTreeMap<TileId, u64>,
-) -> Option<ServerMessage> {
-    let mut proches: Vec<(f32, TileId, u64, &Arc<ConstructionsTile>)> = inst
-        .constructions
+) -> Option<Vec<T>> {
+    let mut proches: Vec<(f32, TileId, u64, &Arc<T>)> = etats
         .iter()
         .filter(|(t, (v, _))| envoyes.get(t) != Some(v))
-        .map(|(t, (v, c))| (centre.distance(Pos { tile: *t, local: [0.0; 2] }), *t, *v, c))
-        .filter(|(d, ..)| *d <= RAYON_CONSTRUCTIONS + 710.0)
+        .map(|(t, (v, x))| (centre.distance(Pos { tile: *t, local: [0.0; 2] }), *t, *v, x))
+        .filter(|(d, ..)| *d <= rayon + 710.0)
         .collect();
     if proches.is_empty() {
         return None;
     }
     proches.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    let mut taille = 1 + 8 + 2;
+    let mut total = 1 + 8 + 2;
     let mut tiles = Vec::new();
-    for (_, t, v, c) in proches {
-        taille += c.taille();
-        if (taille > BUDGET_CONSTRUCTIONS && !tiles.is_empty()) || tiles.len() >= MAX_TILES_CONSTRUCTIONS {
+    for (_, t, v, x) in proches {
+        total += taille(x);
+        if (total > budget && !tiles.is_empty()) || tiles.len() >= max {
             break;
         }
         envoyes.insert(t, v);
-        tiles.push(c.as_ref().clone());
+        tiles.push((t, x.as_ref().clone()));
     }
-    tiles.sort_by_key(|c| c.tile);
+    tiles.sort_by_key(|x| x.0);
+    Some(tiles.into_iter().map(|x| x.1).collect())
+}
+
+/// Constructions de l'instantané à moins de [`RAYON_CONSTRUCTIONS`] de `centre` qui ont changé
+/// depuis l'envoi au client (`envoyes`), les plus proches d'abord, dans le budget.
+pub fn constructions_vues(
+    inst: &Instantane,
+    centre: Pos,
+    envoyes: &mut BTreeMap<TileId, u64>,
+) -> Option<ServerMessage> {
+    let limites = (BUDGET_CONSTRUCTIONS, MAX_TILES_CONSTRUCTIONS);
+    let tiles = tiles_changees(&inst.constructions, centre, RAYON_CONSTRUCTIONS, limites, |c| c.taille(), envoyes)?;
     Some(ServerMessage::Constructions { tick: inst.tick, tiles })
 }
 
@@ -205,34 +229,25 @@ pub fn depots_vus(inst: &Instantane, centre: Pos, envoyes: &mut Option<Vec<Depot
 }
 
 /// État du feu de chaque tile où il est passé : (version, état).
-pub type Feux = BTreeMap<TileId, (u64, Arc<FeuTile>)>;
+pub type Feux = ParTile<FeuTile>;
 
-/// Feux de l'instantané à moins de [`RAYON_FEUX`] de `centre` dont la version n'est pas
-/// celle déjà envoyée au client (`envoyes`), les plus proches d'abord, dans le budget.
+/// Feux de l'instantané à moins de [`RAYON_FEUX`] de `centre` qui ont changé depuis
+/// l'envoi au client (`envoyes`), les plus proches d'abord, dans le budget.
 pub fn feux_vus(inst: &Instantane, centre: Pos, envoyes: &mut BTreeMap<TileId, u64>) -> Option<ServerMessage> {
-    let feux = inst.feux.as_ref()?;
-    let mut proches: Vec<(f32, TileId, u64, &Arc<FeuTile>)> = feux
-        .iter()
-        .filter(|(t, (v, _))| envoyes.get(t) != Some(v))
-        .map(|(t, (v, f))| (centre.distance(Pos { tile: *t, local: [0.0; 2] }), *t, *v, f))
-        .filter(|(d, ..)| *d <= RAYON_FEUX + 710.0)
-        .collect();
-    if proches.is_empty() {
-        return None;
-    }
-    proches.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    let mut taille = 1 + 8 + 2;
-    let mut tiles = Vec::new();
-    for (_, t, v, f) in proches {
-        taille += f.taille();
-        if (taille > BUDGET_FEUX && !tiles.is_empty()) || tiles.len() >= MAX_TILES_FEUX {
-            break;
-        }
-        envoyes.insert(t, v);
-        tiles.push(f.as_ref().clone());
-    }
-    tiles.sort_by_key(|f| f.tile);
+    let limites = (BUDGET_FEUX, MAX_TILES_FEUX);
+    let tiles = tiles_changees(inst.feux.as_ref()?, centre, RAYON_FEUX, limites, FeuTile::taille, envoyes)?;
     Some(ServerMessage::Feux { tick: inst.tick, tiles })
+}
+
+/// Corps de chaque tile qui en a eu : (version, état).
+pub type CorpsVus = ParTile<CorpsTile>;
+
+/// Corps de l'instantané à moins de [`RAYON_CORPS`] de `centre` qui ont changé depuis
+/// l'envoi au client (`envoyes`), les plus proches d'abord, dans le budget.
+pub fn corps_vus(inst: &Instantane, centre: Pos, envoyes: &mut BTreeMap<TileId, u64>) -> Option<ServerMessage> {
+    let limites = (BUDGET_CORPS, MAX_TILES_CORPS);
+    let tiles = tiles_changees(inst.corps.as_ref()?, centre, RAYON_CORPS, limites, CorpsTile::taille, envoyes)?;
+    Some(ServerMessage::Corps { tick: inst.tick, tiles })
 }
 
 /// Unités, aéronefs et tirs de l'instantané proches de `centre`, dans les bornes du protocole.
@@ -501,6 +516,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     let mut itineraires = SuiviItineraires::default();
     let mut comptes = SuiviComptes::default();
     let mut feux_envoyes: BTreeMap<TileId, u64> = BTreeMap::new();
+    let mut corps_envoyes: BTreeMap<TileId, u64> = BTreeMap::new();
     let mut constructions_envoyees: BTreeMap<TileId, u64> = BTreeMap::new();
     let mut depots_envoyes: Option<Vec<DepotVue>> = None;
     let mut seau = Seau::new();
@@ -541,6 +557,9 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                         }
                         if let Some(f) = feux_vus(inst, centre, &mut feux_envoyes) {
                             ws.send(Message::Binary(f.encode().into()))?;
+                        }
+                        if let Some(c) = corps_vus(inst, centre, &mut corps_envoyes) {
+                            ws.send(Message::Binary(c.encode().into()))?;
                         }
                         if let Some(c) = constructions_vues(inst, centre, &mut constructions_envoyees) {
                             ws.send(Message::Binary(c.encode().into()))?;
@@ -699,6 +718,7 @@ fn broadcast_state(
         Local<Feux>,
     ),
     (constructions, depots, mut cache): (Res<VueConstructions>, Query<&Depot>, Local<itineraires::Cache>),
+    (corps, mut corps_vus): (Res<Corps>, Local<CorpsVus>),
 ) {
     shared.0.publish_tick(tick.0);
     // Tirs et explosions de chaque tick, gardés jusqu'à l'état suivant.
@@ -797,6 +817,7 @@ fn broadcast_state(
         explosions: std::mem::take(&mut *explosions),
         munitions,
         feux: None,
+        corps: None,
         constructions: constructions.0.clone(),
         depots: None,
         itineraires: chemins,
@@ -848,6 +869,16 @@ fn broadcast_state(
         }
         if !feux.is_empty() {
             inst.feux = Some(Arc::new(feux.clone()));
+        }
+        // Corps : seules les tiles qui ont changé sont recodées.
+        for (t, c) in &corps.tiles {
+            if corps_vus.get(t).is_none_or(|(v, _)| *v != c.version) {
+                let etat = CorpsTile { tile: *t, cases: c.cases.iter().map(|(&k, &n)| (k, n)).collect() };
+                corps_vus.insert(*t, (c.version, Arc::new(etat)));
+            }
+        }
+        if !corps_vus.is_empty() {
+            inst.corps = Some(Arc::new(corps_vus.clone()));
         }
         inst.densites = Some(inst.tiles.iter().map(|(t, z)| (*t, densite(*t, z))).collect());
         inst.ecarts = Some(ecarts(&donnees, &stocks, &actives, &zombies));

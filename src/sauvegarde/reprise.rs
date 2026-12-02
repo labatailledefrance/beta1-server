@@ -5,7 +5,7 @@
 //! ([`crate::meteo::Horloge::reprise`]) : le tick repris est maintenant. Les tiles actives sont lues avant
 //! le premier tick (rien ne bouge sur une tile absente), avec leurs zombies et
 //! les cases fermées par les constructions bâties ; unités, aéronefs, dépôts,
-//! constructions, bombes, feux et compteurs reprennent leurs valeurs.
+//! constructions, bombes, feux, corps et compteurs reprennent leurs valeurs.
 //!
 //! C'est le seul endroit qui écrit les composants de plusieurs plugins, une
 //! fois, avant le premier tick : comme une restauration de base de données,
@@ -100,6 +100,7 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     world.insert_resource(Bruits(etat.bruits.clone()));
     world.insert_resource(BombesEnVol(etat.bombes.clone()));
     world.insert_resource(etat.incendies.clone());
+    world.insert_resource(etat.corps.clone());
     world.insert_resource(GroupesEnAttente(etat.groupes_en_attente.clone()));
     world.insert_resource(AeronefsEnAttente(etat.aeronefs_en_attente.clone()));
 

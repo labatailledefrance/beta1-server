@@ -17,7 +17,7 @@
 //!   portée ([`crate::logistique`]) ; la terre se prend sur place.
 //! - **Travail** (phase Logistique, après le service des dépôts) : un tick de
 //!   travail par tick où il a au moins `batisseurs_min` bâtisseurs à pied
-//!   d'œuvre, tous ses matériaux, une emprise libre (ni zombie ni unité) et
+//!   d'œuvre, tous ses matériaux, une emprise libre (ni zombie, ni unité, ni corps) et
 //!   l'élément du dessous bâti. La durée ne dépend pas du nombre de bâtisseurs.
 //! - **Bâtie** : les cases de 2 m que touche son emprise perdent le passage des
 //!   piétons et des zombies ; un élément dont le haut dépasse l'œil coupe aussi
@@ -39,11 +39,13 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
     BATIE, C_BATISSEURS, C_MATERIAUX, C_OCCUPEE, Consigne, ConstructionVue, ConstructionsTile,
 };
+use beta1_common::tile::sections::GRID;
 
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
+use crate::corps::Corps;
 use crate::logistique::{Demande, Livraison, Service};
-use crate::tiles::terrain::{P_EAU, P_PIETON};
+use crate::tiles::terrain::{CASE, P_EAU, P_PIETON};
 use crate::tiles::{Bloquer, TileActive, TilesActives};
 use crate::unites::{Mobile, Ordre, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Unite};
 use crate::zombies::Zombies;
@@ -244,7 +246,7 @@ fn travailler(
     catalogue: Res<Catalogue>,
     mut livraisons: MessageReader<Livraison>,
     actives: Res<TilesActives>,
-    zombies: Query<&Zombies>,
+    (zombies, corps): (Query<&Zombies>, Res<Corps>),
     unites: Query<(&Unite, &Mobile, &Ordre)>,
     mut constructions: Query<&mut Construction>,
     mut baties: ResMut<CasesBaties>,
@@ -312,6 +314,8 @@ fn travailler(
                         .get(id)
                         .and_then(|&e| zombies.get(e).ok())
                         .is_some_and(|z| z.occupation.get(*k).is_some_and(|n| *n > 0))
+                        // Des corps : à évacuer avant de bâtir (A-16).
+                        || corps.en(centre_de_case(*id, *k)) > 0
                 });
         }
         let pret = presents >= t.batisseurs_min && c.manque.is_empty() && !occupee;
@@ -339,6 +343,12 @@ fn travailler(
         }
     }
     bloquer.write_batch(a_bloquer.into_iter().map(|((tile, vue), cases)| Bloquer { tile, cases, vue }));
+}
+
+/// Centre de la case de 2 m `k` (`j * 500 + i`) de la tile `tile`.
+fn centre_de_case(tile: TileId, k: usize) -> Pos {
+    let (i, j) = ((k % GRID) as f32, (k / GRID) as f32);
+    Pos { tile, local: [(i + 0.5) * CASE - 500.0, (j + 0.5) * CASE - 500.0] }
 }
 
 /// Cases que ferme une construction bâtie, et si elles coupent la vue ; `None` : aucune

@@ -16,6 +16,7 @@ use beta1_common::rng::{hash3, uniform};
 use super::Zombies;
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
+use crate::corps::Tombe;
 use crate::frappes::Explosion;
 use crate::incendies::{Allumage, Incendies};
 use crate::tiles::terrain;
@@ -42,6 +43,7 @@ pub fn souffler(
     mut lues: MessageReader<Explosion>,
     mut tiles: Query<&mut Zombies>,
     mut pertes: ResMut<Pertes>,
+    mut tombes: MessageWriter<Tombe>,
 ) {
     for x in lues.read() {
         let Some(b) = catalogue.bombe(x.bombe) else { continue };
@@ -72,7 +74,8 @@ pub fn souffler(
                         if let Some(c) = terrain::case(zombie.local) {
                             z.occupation[c] = z.occupation[c].saturating_sub(1);
                         }
-                        z.liste.remove(k);
+                        let mort = z.liste.remove(k);
+                        tombes.write(Tombe { pos: Pos { tile: t, local: mort.local }, nombre: 1 });
                         tues += 1;
                     } else {
                         k += 1;
@@ -94,7 +97,7 @@ pub fn bruler(
     actives: Res<TilesActives>,
     incendies: Res<Incendies>,
     mut tiles: Query<(&TileActive, &mut Zombies)>,
-    mut allumages: MessageWriter<Allumage>,
+    (mut allumages, mut tombes): (MessageWriter<Allumage>, MessageWriter<Tombe>),
     mut pertes: ResMut<Pertes>,
 ) {
     let t = tick.0;
@@ -126,7 +129,8 @@ pub fn bruler(
                 if let Some(c) = case {
                     z.occupation[c] = z.occupation[c].saturating_sub(1);
                 }
-                z.liste.remove(k);
+                let mort = z.liste.remove(k);
+                tombes.write(Tombe { pos: Pos { tile: tile.id, local: mort.local }, nombre: 1 });
                 morts += 1;
                 continue;
             }

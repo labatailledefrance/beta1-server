@@ -28,6 +28,7 @@ use beta1_common::protocol::{Depart, TICKS_PER_SECOND};
 use crate::aeronefs::{AeronefsPlugin, tiles_des_aeronefs};
 use crate::catalogue::{Catalogue, CataloguePlugin, Scenario};
 use crate::constructions::ConstructionsPlugin;
+use crate::corps::CorpsPlugin;
 use crate::determinisme::DeterminismePlugin;
 use crate::frappes::FrappesPlugin;
 use crate::incendies::IncendiesPlugin;
@@ -212,6 +213,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         FrappesPlugin,
         IncendiesPlugin,
         ConstructionsPlugin,
+        CorpsPlugin,
     ));
     // Ajoutée la dernière : elle remplace ce que les autres ont posé d'après le scénario.
     if let Some(r) = monde.reprise {

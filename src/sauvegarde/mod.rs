@@ -34,6 +34,7 @@ use crate::aeronefs::{Aeronef, AeronefsEnAttente, Emport, OrdreVol, Reservoir, S
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
+use crate::corps::Corps;
 use crate::determinisme::{Hachage, StateHash};
 use crate::frappes::{Bilan, BombeEnVol, BombesEnVol};
 use crate::incendies::Incendies;
@@ -57,7 +58,7 @@ pub const GARDES: usize = 3;
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 /// Version du serveur, dans l'en-tête (H-01).
 pub const VERSION_SERVEUR: &str = env!("CARGO_PKG_VERSION");
 
@@ -180,6 +181,7 @@ pub struct Etat {
     pub constructions: Vec<Construction>,
     pub bombes: Vec<BombeEnVol>,
     pub incendies: Incendies,
+    pub corps: Corps,
     pub bruits: Vec<(Pos, f32, u64)>,
     pub compteurs: Compteurs,
     pub groupes_en_attente: Vec<(u32, GroupeInitial)>,
@@ -201,6 +203,7 @@ sauver_struct!(Etat {
     constructions,
     bombes,
     incendies,
+    corps,
     bruits,
     compteurs,
     groupes_en_attente,
@@ -428,7 +431,7 @@ fn photo(
         Res<Pertes>,
         Res<Bilan>,
     ),
-    (champs, planifications, chargements): (Res<Champs>, Res<Planifications>, Res<Chargements>),
+    (champs, planifications, chargements, corps): (Res<Champs>, Res<Planifications>, Res<Chargements>, Res<Corps>),
 ) -> Etat {
     let tiles: Vec<TileSauvee> = actives
         .0
@@ -489,6 +492,7 @@ fn photo(
         constructions: c,
         bombes: bombes.0.clone(),
         incendies: incendies.clone(),
+        corps: corps.clone(),
         bruits: bruits.0.clone(),
         compteurs: Compteurs {
             prochain_zombie: prochain_zombie.0,
