@@ -1,0 +1,381 @@
+//! Constructions (CONSTRUCTIONS.md, B-05) : chantiers posés par les joueurs, bâtis
+//! par des bâtisseurs avec des matériaux pris au dépôt ; bâtis, ils ferment le
+//! passage de leurs cases.
+//!
+//! Comme un déploiement déclaratif : poser un chantier écrit l'état voulu (un
+//! élément, ici) ; les bâtisseurs envoyés bâtir une zone ([`crate::unites`],
+//! ordre `Batir`) choisissent eux-mêmes un chantier ouvert, et le chantier
+//! avance quand tout ce qu'il lui faut est réuni.
+//!
+//! - **Pose** (phase Entrees) : ordre `Construire`, avec ou sans unité. Refusée
+//!   hors des tiles actives, hors de la terre où l'on marche, dans l'eau, sur
+//!   une autre construction du même niveau, ou sans l'élément du dessous (même
+//!   type, même centre, même cap). Le chantier prend son numéro dans la suite
+//!   des unités : les livraisons des dépôts le désignent comme elles.
+//! - **Matériaux** (phase Logistique) : quand ses bâtisseurs sont là, le
+//!   chantier demande une fois par seconde ce qui lui manque aux dépôts à
+//!   portée ([`crate::logistique`]) ; la terre se prend sur place.
+//! - **Travail** (phase Logistique, après le service des dépôts) : un tick de
+//!   travail par tick où il a au moins `batisseurs_min` bâtisseurs à pied
+//!   d'œuvre, tous ses matériaux, une emprise libre (ni zombie ni unité) et
+//!   l'élément du dessous bâti. La durée ne dépend pas du nombre de bâtisseurs.
+//! - **Bâtie** : les cases de 2 m que touche son emprise perdent le passage des
+//!   piétons et des zombies ; un élément dont le haut dépasse l'œil coupe aussi
+//!   la vue (on tire par-dessus un mur de HESCO, pas par-dessus un conteneur).
+//!   Le plugin des tiles l'applique ([`Bloquer`]).
+//!
+//! Viendront : points de vie, franchissement par entassement (A-05),
+//! démontage (25 % des matériaux), remblai compté (quand le serveur connaîtra
+//! le relief), engins du génie, sauvegarde (A-13).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use bevy::prelude::*;
+
+use beta1_common::catalogue::IdConstruction;
+pub use beta1_common::emprise::{Emprise, TOLERANCE};
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::{
+    BATIE, C_BATISSEURS, C_MATERIAUX, C_OCCUPEE, Consigne, ConstructionVue, ConstructionsTile,
+};
+
+use crate::app::{Phase, Tick};
+use crate::catalogue::Catalogue;
+use crate::logistique::{Demande, Livraison, Service};
+use crate::tiles::terrain::{P_EAU, P_PIETON};
+use crate::tiles::{Bloquer, TileActive, TilesActives};
+use crate::unites::{Mobile, Ordre, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Unite};
+use crate::zombies::Zombies;
+
+/// Période des demandes de matériaux et de l'examen de l'emprise (ticks) : 1 s.
+pub const PERIODE: u64 = 20;
+/// Période de la vue des constructions envoyée aux clients (ticks) : 0,5 s.
+pub const PERIODE_VUE: u64 = 10;
+/// Distance à l'emprise sous laquelle un bâtisseur travaille (m) : les cases fermées par un
+/// voisin bâti débordent de son emprise jusqu'à 2 m, la place peut s'en trouver repoussée.
+pub const PORTEE_TRAVAIL: f32 = 4.0;
+/// Écart entre l'emprise et la place d'un bâtisseur (m).
+pub const ECART_PLACE: f32 = 1.2;
+/// Rayon de la zone d'un ordre `Batir` (m) : les chantiers ouverts dont le centre y est.
+pub const RAYON_ZONE: f32 = 60.0;
+/// Hauteur de l'œil (m) : un élément dont le haut la dépasse coupe la vue.
+pub const HAUTEUR_OEIL: f32 = 1.8;
+/// Écart de centre (m) sous lequel un élément est posé sur un autre.
+pub const EMPILE: f32 = 0.1;
+/// Marge autour de l'emprise où une unité la gêne (m).
+const MARGE_UNITE: f32 = 0.3;
+
+/// Une construction posée : un chantier tant que son travail n'est pas fait, bâtie ensuite.
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct Construction {
+    /// Numéro, dans la suite des unités.
+    pub numero: u32,
+    /// Type.
+    pub genre: IdConstruction,
+    /// Centre de l'emprise.
+    pub pos: Pos,
+    /// Cap de son axe (1/256 de tour depuis l'est).
+    pub cap: u8,
+    /// Niveau : 0 au sol, 1 sur un élément du même type, etc.
+    pub niveau: u8,
+    /// Ticks de travail faits.
+    pub travail: u32,
+    /// Ticks de travail à faire.
+    pub duree: u32,
+    /// Matériaux qui manquent encore : (ressource, quantité), ressources triées.
+    pub manque: Vec<(String, f32)>,
+    /// Bâtisseurs à pied d'œuvre au dernier tick.
+    pub presents: u16,
+    /// Drapeaux `C_*` du protocole, pour la vue (0 une fois bâtie).
+    pub drapeaux: u8,
+}
+
+impl Construction {
+    /// Le travail est fait.
+    pub fn batie(&self) -> bool {
+        self.travail >= self.duree
+    }
+
+    /// Avancement en 1/255 ([`BATIE`] : bâtie).
+    pub fn avancement(&self) -> u8 {
+        if self.batie() { BATIE } else { (u64::from(self.travail) * 254 / u64::from(self.duree.max(1))) as u8 }
+    }
+
+    /// L'élément est posé exactement sur `o` (même type, même cap, même centre), un niveau plus haut.
+    pub fn sur(&self, o: &Construction) -> bool {
+        o.genre == self.genre && o.cap == self.cap && o.niveau + 1 == self.niveau && o.pos.distance(self.pos) < EMPILE
+    }
+}
+
+/// L'élément du dessous de `c` est bâti (toujours vrai au sol).
+pub fn dessous_bati(c: &Construction, toutes: &[&Construction]) -> bool {
+    c.niveau == 0 || toutes.iter().any(|o| c.sur(o) && o.batie())
+}
+
+/// Cases fermées par des constructions bâties : une construction voisine peut y déborder.
+#[derive(Resource, Debug, Default)]
+pub struct CasesBaties(pub BTreeSet<(TileId, usize)>);
+
+/// Constructions vues par les clients, par tile : (version : tick du dernier changement, état).
+#[derive(Resource, Debug, Default, Clone)]
+pub struct VueConstructions(pub Arc<BTreeMap<TileId, (u64, Arc<ConstructionsTile>)>>);
+
+/// Demandes de matériaux des chantiers : après les pleins des véhicules, avant le service.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DemandesChantiers;
+
+/// Plugin des constructions.
+pub struct ConstructionsPlugin;
+
+impl Plugin for ConstructionsPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<CasesBaties>()
+            .init_resource::<VueConstructions>()
+            .add_systems(FixedUpdate, poser.in_set(Phase::Entrees).after(ReceptionOrdres))
+            .add_systems(
+                FixedUpdate,
+                demander_materiaux
+                    .in_set(Phase::Logistique)
+                    .in_set(DemandesChantiers)
+                    .after(crate::vehicules::PleinsVehicules)
+                    .before(Service),
+            )
+            .add_systems(FixedUpdate, travailler.in_set(Phase::Logistique).after(Service))
+            .add_systems(FixedUpdate, publier.in_set(Phase::Nettoyage));
+    }
+}
+
+/// Une case où l'on peut poser un élément au sol : terre où l'on marche, hors de l'eau, ou case
+/// fermée par une construction voisine (un élément accolé y déborde).
+fn case_constructible(tile: &TileActive, k: usize, baties: &CasesBaties) -> bool {
+    let p = tile.terrain.passage.get(k).copied().unwrap_or(0);
+    (p & P_PIETON != 0 && p & P_EAU == 0) || baties.0.contains(&(tile.id, k))
+}
+
+/// Pose les chantiers demandés, dans l'ordre des ordres ; refuse ceux qui ne tiennent pas.
+#[allow(clippy::too_many_arguments)]
+fn poser(
+    catalogue: Res<Catalogue>,
+    mut lus: MessageReader<OrdreJoueur>,
+    actives: Res<TilesActives>,
+    tiles: Query<&TileActive>,
+    baties: Res<CasesBaties>,
+    existantes: Query<&Construction>,
+    mut prochaine: ResMut<ProchaineUnite>,
+    mut commands: Commands,
+) {
+    let mut nouvelles: Vec<Construction> = Vec::new();
+    for o in lus.read() {
+        let Consigne::Construire { construction, pos, cap, niveau } = o.consigne else { continue };
+        let genre = IdConstruction(construction);
+        let Some(t) = catalogue.construction(genre) else { continue };
+        let pos = pos.normalized();
+        if niveau >= t.niveaux {
+            continue;
+        }
+        let emprise = Emprise::de(t, pos, cap);
+        let toutes: Vec<&Construction> = existantes.iter().chain(nouvelles.iter()).collect();
+        let tient = if niveau == 0 {
+            emprise.cases().iter().all(|(id, k)| {
+                actives
+                    .0
+                    .get(id)
+                    .and_then(|&e| tiles.get(e).ok())
+                    .is_some_and(|tile| case_constructible(tile, *k, &baties))
+            })
+        } else {
+            toutes
+                .iter()
+                .any(|o| o.genre == genre && o.cap == cap && o.niveau + 1 == niveau && o.pos.distance(pos) < EMPILE)
+        };
+        let libre = toutes.iter().filter(|o| o.niveau == niveau).all(|o| {
+            catalogue.construction(o.genre).is_none_or(|to| !emprise.recouvre(&Emprise::de(to, o.pos, o.cap)))
+        });
+        if !(tient && libre) {
+            debug!("chantier {} refusé en {:?} (niveau {niveau})", t.id, pos);
+            continue;
+        }
+        let numero = prochaine.0;
+        prochaine.0 += 1;
+        nouvelles.push(Construction {
+            numero,
+            genre,
+            pos,
+            cap,
+            niveau,
+            travail: 0,
+            duree: ((t.duree * beta1_common::protocol::TICKS_PER_SECOND as f32).round() as u32).max(1),
+            manque: t.cout.clone(),
+            presents: 0,
+            drapeaux: C_BATISSEURS | if t.cout.is_empty() { 0 } else { C_MATERIAUX },
+        });
+    }
+    for c in nouvelles {
+        info!("chantier {} posé : {} niveau {}", c.numero, catalogue.constructions()[c.genre.0 as usize].id, c.niveau);
+        commands.spawn(c);
+    }
+}
+
+/// Une fois par seconde, les chantiers qui ont leurs bâtisseurs demandent les matériaux qui leur manquent.
+fn demander_materiaux(tick: Res<Tick>, chantiers: Query<&Construction>, mut demandes: MessageWriter<Demande>) {
+    if !tick.0.is_multiple_of(PERIODE) {
+        return;
+    }
+    let mut liste: Vec<&Construction> = chantiers.iter().filter(|c| !c.batie() && c.presents > 0).collect();
+    liste.sort_unstable_by_key(|c| c.numero);
+    for c in liste {
+        for (ressource, quantite) in &c.manque {
+            demandes.write(Demande {
+                demandeur: c.numero,
+                pos: c.pos,
+                ressource: ressource.clone(),
+                quantite: *quantite,
+            });
+        }
+    }
+}
+
+/// Reçoit les matériaux, compte les bâtisseurs, fait avancer le travail ; une construction
+/// qui s'achève ferme ses cases.
+#[allow(clippy::too_many_arguments)]
+fn travailler(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    mut livraisons: MessageReader<Livraison>,
+    actives: Res<TilesActives>,
+    zombies: Query<&Zombies>,
+    unites: Query<(&Unite, &Mobile, &Ordre)>,
+    mut constructions: Query<&mut Construction>,
+    mut baties: ResMut<CasesBaties>,
+    mut bloquer: MessageWriter<Bloquer>,
+) {
+    let mut recues: BTreeMap<u32, Vec<(String, f32)>> = BTreeMap::new();
+    for l in livraisons.read() {
+        recues.entry(l.demandeur).or_default().push((l.ressource.clone(), l.quantite));
+    }
+    // Bâtisseurs à pied d'œuvre, par chantier ; positions de toutes les unités (emprise libre).
+    let mut batisseurs: BTreeMap<u32, Vec<(beta1_common::catalogue::IdUnite, Pos)>> = BTreeMap::new();
+    let mut positions: Vec<Pos> = Vec::new();
+    for (u, m, o) in &unites {
+        positions.push(m.pos);
+        if let Ordre::Batir { chantier: Some(n), .. } = *o {
+            batisseurs.entry(n).or_default().push((u.genre, m.pos));
+        }
+    }
+    let examen = tick.0.is_multiple_of(PERIODE);
+    let mut liste: Vec<Mut<Construction>> = constructions.iter_mut().collect();
+    liste.sort_unstable_by_key(|c| c.numero);
+    // Éléments bâtis (pour l'empilement) : (type, cap, niveau, centre).
+    let baties_avant: Vec<(IdConstruction, u8, u8, Pos)> =
+        liste.iter().filter(|c| c.batie()).map(|c| (c.genre, c.cap, c.niveau, c.pos)).collect();
+    let mut a_bloquer: BTreeMap<(TileId, bool), Vec<u32>> = BTreeMap::new();
+    for c in liste.iter_mut() {
+        if c.batie() {
+            continue;
+        }
+        let Some(t) = catalogue.construction(c.genre) else { continue };
+        let emprise = Emprise::de(t, c.pos, c.cap);
+        if let Some(r) = recues.remove(&c.numero) {
+            let manque = &mut c.manque;
+            for (ressource, q) in r {
+                if let Some(k) = manque.iter().position(|(m, _)| *m == ressource) {
+                    manque[k].1 -= q;
+                    if manque[k].1 <= 1e-3 {
+                        manque.remove(k);
+                    }
+                }
+            }
+        }
+        let presents = batisseurs
+            .get(&c.numero)
+            .map(|v| {
+                v.iter().filter(|(g, p)| t.batisseurs.contains(g) && emprise.distance(*p) <= PORTEE_TRAVAIL).count()
+            })
+            .unwrap_or(0)
+            .min(u16::MAX as usize) as u16;
+        if c.presents != presents {
+            c.presents = presents;
+        }
+        let dessous = c.niveau == 0
+            || baties_avant
+                .iter()
+                .any(|&(g, cap, n, p)| g == c.genre && cap == c.cap && n + 1 == c.niveau && p.distance(c.pos) < EMPILE);
+        // Emprise occupée : examinée une fois par seconde quand le reste est prêt.
+        let mut occupee = c.drapeaux & C_OCCUPEE != 0 && dessous;
+        if examen {
+            occupee = !dessous
+                || positions.iter().any(|p| emprise.contient(*p, MARGE_UNITE))
+                || emprise.cases().iter().any(|(id, k)| {
+                    actives
+                        .0
+                        .get(id)
+                        .and_then(|&e| zombies.get(e).ok())
+                        .is_some_and(|z| z.occupation.get(*k).is_some_and(|n| *n > 0))
+                });
+        }
+        let pret = presents >= t.batisseurs_min && c.manque.is_empty() && !occupee;
+        if pret {
+            c.travail += 1;
+        }
+        let drapeaux = if c.batie() {
+            0
+        } else {
+            (if presents < t.batisseurs_min { C_BATISSEURS } else { 0 })
+                | (if c.manque.is_empty() { 0 } else { C_MATERIAUX })
+                | (if occupee { C_OCCUPEE } else { 0 })
+        };
+        if c.drapeaux != drapeaux {
+            c.drapeaux = drapeaux;
+        }
+        if c.batie() {
+            let vue = t.hauteur * f32::from(c.niveau + 1) > HAUTEUR_OEIL;
+            info!("construction {} bâtie : {} niveau {}", c.numero, t.id, c.niveau);
+            if c.niveau == 0 || vue {
+                for (id, k) in emprise.cases() {
+                    baties.0.insert((id, k));
+                    a_bloquer.entry((id, vue)).or_default().push(k as u32);
+                }
+            }
+        }
+    }
+    bloquer.write_batch(a_bloquer.into_iter().map(|((tile, vue), cases)| Bloquer { tile, cases, vue }));
+}
+
+/// Deux fois par seconde, l'état des constructions par tile, pour les clients ; une tile
+/// change de version quand l'une de ses constructions change.
+fn publier(tick: Res<Tick>, constructions: Query<&Construction>, mut vue: ResMut<VueConstructions>) {
+    if !tick.0.is_multiple_of(PERIODE_VUE) {
+        return;
+    }
+    let mut par_tile: BTreeMap<TileId, Vec<ConstructionVue>> = BTreeMap::new();
+    for c in &constructions {
+        par_tile.entry(c.pos.tile).or_default().push(ConstructionVue {
+            numero: c.numero,
+            genre: c.genre.0,
+            local: c.pos.local,
+            cap: c.cap,
+            niveau: c.niveau,
+            avancement: c.avancement(),
+            drapeaux: c.drapeaux,
+        });
+    }
+    let ancienne = vue.0.clone();
+    let mut nouvelle: BTreeMap<TileId, (u64, Arc<ConstructionsTile>)> = BTreeMap::new();
+    let mut change = false;
+    for (tile, mut liste) in par_tile {
+        liste.sort_unstable_by_key(|c| c.numero);
+        match ancienne.get(&tile) {
+            Some((v, t)) if t.liste == liste => {
+                nouvelle.insert(tile, (*v, t.clone()));
+            }
+            _ => {
+                change = true;
+                nouvelle.insert(tile, (tick.0, Arc::new(ConstructionsTile { tile, liste })));
+            }
+        }
+    }
+    if change || nouvelle.len() != ancienne.len() {
+        vue.0 = Arc::new(nouvelle);
+    }
+}

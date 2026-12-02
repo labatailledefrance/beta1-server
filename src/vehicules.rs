@@ -84,6 +84,10 @@ pub struct BruitMoteur {
 /// Plugin des véhicules terrestres.
 pub struct VehiculesPlugin;
 
+/// Demandes de carburant des véhicules aux dépôts : qui demande aussi se range après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PleinsVehicules;
+
 impl Plugin for VehiculesPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<BruitMoteur>()
@@ -95,6 +99,7 @@ impl Plugin for VehiculesPlugin {
                 (embarquer, debarquer, demander_plein)
                     .chain()
                     .in_set(Phase::Logistique)
+                    .in_set(PleinsVehicules)
                     .after(SoutesAeronefs)
                     .before(Service),
             )

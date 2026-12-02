@@ -1,0 +1,16 @@
+#:schema ../../../schema/objet.schema.json
+# Mur en béton préfabriqué type Bremer, un élément (CONSTRUCTIONS.md, obstacles et
+# défenses). Dimensions du modèle 3D (à vérifier). Plus haut que l'œil : il coupe la vue.
+# Coût et durée : hypothèses (D-06).
+[construction]
+categorie = "defenses"
+longueur = 1.8
+largeur = 0.86
+hauteur = 4.43
+cout = { "Éléments en béton préfabriqués" = 1.0 }
+# Pour l'instant sans engin de levage, qui viendra avec lui.
+batisseurs = ["sapeur"]
+batisseurs_min = 2
+# min.
+duree = 10.0
+modele = "bremer"

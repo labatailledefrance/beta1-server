@@ -37,6 +37,8 @@ pub enum Objet {
     Bombe(Bombe),
     /// Combustible : comment brûle une classe de végétation (SYSTEMES, feu ; A-06).
     Combustible(Combustible),
+    /// Construction : un élément posé en chantier, bâti par des bâtisseurs (CONSTRUCTIONS.md).
+    Construction(Construction),
     /// Style régional des bâtiments : teintes par matériau, par département (B-02).
     /// De l'affichage : hors du hash d'état.
     Style(Box<Style>),
@@ -54,6 +56,7 @@ impl Objet {
             Objet::Aeronef(_) => "aeronef",
             Objet::Bombe(_) => "bombe",
             Objet::Combustible(_) => "combustible",
+            Objet::Construction(_) => "construction",
             Objet::Style(_) => "style",
         }
     }
@@ -69,6 +72,7 @@ impl Objet {
             Objet::Aeronef(a) => a.verifier(erreurs),
             Objet::Bombe(b) => b.verifier(erreurs),
             Objet::Combustible(c) => c.verifier(erreurs),
+            Objet::Construction(c) => c.verifier(erreurs),
             Objet::Style(s) => s.verifier(erreurs),
         }
     }
@@ -228,6 +232,93 @@ impl Combustible {
         if !beta1_common::tile::codes::VEGETATION.iter().skip(1).any(|v| *v == self.vegetation) {
             erreurs.push(format!("vegetation « {} » : aucune classe de végétation de ce nom", self.vegetation));
         }
+    }
+}
+
+/// Catégorie d'une construction (CONSTRUCTIONS.md).
+#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CategorieConstruction {
+    /// Obstacles et défenses.
+    Defenses,
+    /// Franchissement et circulation.
+    Franchissement,
+    /// Logistique et soutien.
+    Soutien,
+}
+
+fn un() -> u8 {
+    1
+}
+
+/// Construction (CONSTRUCTIONS.md) : un élément en forme de pavé, posé en chantier, que des
+/// bâtisseurs bâtissent avec des matériaux pris au dépôt. Dimensions des éléments réels,
+/// à vérifier ; coût et durée : hypothèses, à régler en tests de jeu (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Construction {
+    /// Catégorie : où le joueur la trouve.
+    pub categorie: CategorieConstruction,
+    /// Longueur (m), le long de son axe.
+    #[schemars(range(min = 0.1, max = 100.0))]
+    pub longueur: f64,
+    /// Largeur (m), en travers.
+    #[schemars(range(min = 0.1, max = 100.0))]
+    pub largeur: f64,
+    /// Hauteur (m).
+    #[schemars(range(min = 0.1, max = 30.0))]
+    pub hauteur: f64,
+    /// Niveaux au plus : 1, on n'empile rien dessus ; 2, un élément du même type peut s'y poser.
+    #[serde(default = "un")]
+    #[schemars(range(min = 1, max = 4))]
+    pub niveaux: u8,
+    /// Matériaux pris au dépôt : quantité par ressource (nom exact de RESOURCES.md). La terre,
+    /// prise sur place, n'en fait pas partie.
+    #[serde(default)]
+    pub cout: std::collections::BTreeMap<String, f64>,
+    /// Types d'unités qui la bâtissent (identifiants d'objets `unite`).
+    pub batisseurs: Vec<String>,
+    /// Bâtisseurs présents au moins pour que le travail avance.
+    #[schemars(range(min = 1))]
+    pub batisseurs_min: u16,
+    /// Durée du travail (min), quel que soit le nombre de bâtisseurs.
+    #[schemars(range(min = 0.1, max = 10080.0))]
+    pub duree: f64,
+    /// Modèle 3D (nom dans `modeles/constructions.p24v` de beta1-assets) : de l'affichage,
+    /// hors du hash d'état.
+    #[serde(default)]
+    pub modele: Option<String>,
+}
+
+impl Construction {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("longueur", self.longueur, 0.1, 100.0, erreurs);
+        borne("largeur", self.largeur, 0.1, 100.0, erreurs);
+        borne("hauteur", self.hauteur, 0.1, 30.0, erreurs);
+        borne("duree", self.duree, 0.1, 10080.0, erreurs);
+        if !(1..=beta1_common::catalogue::MAX_NIVEAUX).contains(&self.niveaux) {
+            erreurs.push(format!("niveaux = {} : de 1 à {}", self.niveaux, beta1_common::catalogue::MAX_NIVEAUX));
+        }
+        for (r, &q) in &self.cout {
+            if r.trim().is_empty() {
+                erreurs.push("cout : ressource vide".to_owned());
+            }
+            if !(q > 0.0 && q.is_finite()) {
+                erreurs.push(format!("cout « {r} » = {q} : plus de 0"));
+            }
+        }
+        if self.batisseurs.is_empty() {
+            erreurs.push("batisseurs vide : au moins un type d'unité".to_owned());
+        }
+        for (k, b) in self.batisseurs.iter().enumerate() {
+            if self.batisseurs[..k].contains(b) {
+                erreurs.push(format!("batisseurs : « {b} » deux fois"));
+            }
+        }
+        if self.batisseurs_min == 0 {
+            erreurs.push("batisseurs_min = 0 : au moins 1".to_owned());
+        }
+        verifier_modele(&self.modele, erreurs);
     }
 }
 

@@ -13,6 +13,7 @@ itineraire-leger = Véhicule léger
 unite-chef-de-groupe = Chef de groupe
 unite-fusilier = Fusilier
 unite-mitrailleur = Mitrailleur
+unite-sapeur = Sapeur
 unite-caesar = CAESAR
 unite-crotale-ng = Crotale NG
 unite-gbc-180 = GBC 180
@@ -61,3 +62,8 @@ combustible-verger = Verger
 combustible-vigne = Vigne
 combustible-peupleraie = Peupleraie
 combustible-foret-ouverte = Forêt ouverte
+
+construction-hesco = HESCO
+construction-bremer = Mur Bremer
+construction-conteneur-20 = Conteneur 20 pieds
+construction-conteneur-40 = Conteneur 40 pieds

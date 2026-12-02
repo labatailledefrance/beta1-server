@@ -380,3 +380,57 @@ fn unites_et_tirs_proches_de_la_vue() {
     assert_eq!(tirs.len(), 1);
     assert!(tirs[0].abat);
 }
+
+#[test]
+fn constructions_et_depots_envoyes_quand_ils_changent() {
+    use beta1_common::protocol::{ConstructionVue, ConstructionsTile, DepotVue};
+    use beta1_server::reseau::{constructions_vues, depots_vus};
+    let c = |numero, avancement| ConstructionVue {
+        numero,
+        genre: 0,
+        local: [10.0, -20.0],
+        cap: 0,
+        niveau: 0,
+        avancement,
+        drapeaux: 0,
+    };
+    let tile = |t: TileId, v: u64, liste| (t, (v, Arc::new(ConstructionsTile { tile: t, liste })));
+    let loin = TileId { ix: BREST.ix + 20, iy: BREST.iy };
+    let voisine = TileId { ix: BREST.ix + 1, iy: BREST.iy };
+    let mut inst = Instantane { tick: 10, ..Default::default() };
+    inst.constructions = Arc::new(BTreeMap::from([
+        tile(BREST, 4, vec![c(7, 12)]),
+        tile(voisine, 4, vec![c(8, 255)]),
+        tile(loin, 4, vec![c(9, 255)]),
+    ]));
+    let mut envoyees = BTreeMap::new();
+    let Some(ServerMessage::Constructions { tiles, .. }) = constructions_vues(&inst, CAMERA, &mut envoyees) else {
+        panic!("constructions proches attendues")
+    };
+    assert_eq!(
+        tiles.iter().map(|t| t.tile).collect::<Vec<_>>(),
+        vec![BREST, voisine],
+        "la tile à 20 km n'est pas envoyée"
+    );
+    assert!(constructions_vues(&inst, CAMERA, &mut envoyees).is_none(), "rien de changé");
+    inst.constructions = Arc::new(BTreeMap::from([tile(BREST, 30, vec![c(7, 40)]), tile(voisine, 4, vec![c(8, 255)])]));
+    let Some(ServerMessage::Constructions { tiles, .. }) = constructions_vues(&inst, CAMERA, &mut envoyees) else {
+        panic!("tile changée attendue")
+    };
+    assert_eq!(tiles.len(), 1);
+    assert_eq!(tiles[0].liste[0].avancement, 40);
+
+    let depot = |q| DepotVue { numero: 0, pos: CAMERA, rayon: 600.0, stocks: vec![("F-34".into(), q)] };
+    let mut envoyes = None;
+    assert!(depots_vus(&inst, CAMERA, &mut envoyes).is_none(), "pas de dépôts dans cet instantané");
+    inst.depots = Some(Arc::new(vec![depot(100.0)]));
+    assert!(matches!(depots_vus(&inst, CAMERA, &mut envoyes), Some(ServerMessage::Depots { .. })));
+    assert!(depots_vus(&inst, CAMERA, &mut envoyes).is_none(), "inchangés");
+    inst.depots = Some(Arc::new(vec![depot(90.0)]));
+    assert!(depots_vus(&inst, CAMERA, &mut envoyes).is_some(), "stock changé");
+    let loin = Pos { tile: TileId { ix: BREST.ix + 30, iy: BREST.iy }, local: [0.0; 2] };
+    let Some(ServerMessage::Depots { depots, .. }) = depots_vus(&inst, loin, &mut envoyes) else {
+        panic!("liste vide attendue : le client oublie le dépôt")
+    };
+    assert!(depots.is_empty());
+}
