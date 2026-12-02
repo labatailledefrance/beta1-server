@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Roquettes de 68 mm (RESOURCES.md, munitions) : compté à la pièce ; une roquette.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 10.0
+volume = 12.0

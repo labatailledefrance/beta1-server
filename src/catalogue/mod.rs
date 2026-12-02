@@ -76,8 +76,9 @@ impl std::error::Error for Erreurs {}
 
 pub use beta1_common::catalogue::{
     AeronefInitial, Categorie, ClasseItineraire, DepotInitial, Dotation, GroupeInitial, IdAeronef, IdArme, IdBombe,
-    IdCombustible, IdConstruction, IdItineraire, IdUnite, IdZombie, Motorisation, Scenario, Textes, TypeAeronef,
-    TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeUnite, TypeZombie, VoilureFixe, identifiant_valide,
+    IdCombustible, IdConstruction, IdItineraire, IdRessource, IdUnite, IdZombie, Motorisation, Scenario, Textes,
+    TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeRessource, TypeUnite, TypeZombie,
+    UniteCompte, VoilureFixe, identifiant_valide,
 };
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
@@ -182,6 +183,34 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             erreurs.ajouter(&lu.chemin, format!("texte « {cle} » absent des fichiers {LOCALES}/{LANGUE}/*.ftl"));
         }
     }
+    // Les ressources d'abord : tout le reste y renvoie.
+    let mut ressources: Vec<TypeRessource> = Vec::new();
+    for ((_, id), lu) in &objets {
+        let Objet::Ressource(x) = &lu.objet else { continue };
+        ressources.push(TypeRessource {
+            id: id.clone(),
+            unite: match x.unite {
+                objets::UniteCompte::Litre => UniteCompte::Litre,
+                objets::UniteCompte::Kilogramme => UniteCompte::Kilogramme,
+                objets::UniteCompte::Piece => UniteCompte::Piece,
+            },
+            masse: x.masse as f32,
+            volume: x.volume as f32,
+        });
+    }
+    if ressources.len() > u16::MAX as usize {
+        erreurs.ajouter(racine, "plus de 65 535 ressources");
+    }
+    // Ressource par identifiant ; une erreur sur le fichier sinon.
+    let ressource = |nom: &str, champ: &str, chemin: &Path, erreurs: &mut Erreurs| -> Option<IdRessource> {
+        match ressources.binary_search_by(|x| x.id.as_str().cmp(nom)) {
+            Ok(i) => Some(IdRessource(i as u16)),
+            Err(_) => {
+                erreurs.ajouter(chemin, format!("{champ} « {nom} » : aucune ressource de ce nom"));
+                None
+            }
+        }
+    };
     let mut zombies = Vec::new();
     let mut scenarios = Vec::new();
     let mut itineraires = Vec::new();
@@ -198,18 +227,26 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     }
                 }
             },
-            Objet::Scenario(_) | Objet::Unite(_) | Objet::Style(_) | Objet::Aeronef(_) | Objet::Construction(_) => {}
-            Objet::Bombe(b) => bombes.push(TypeBombe {
-                id: id.clone(),
-                munition: b.munition.clone(),
-                portee_largage: (b.portee_largage * 1000.0) as f32,
-                vitesse: b.vitesse as f32,
-                precision: b.precision as f32,
-                rayon_letal: b.rayon_letal as f32,
-                rayon_souffle: b.rayon_souffle as f32,
-                rayon_feu: b.rayon_feu as f32,
-                portee_bruit: b.portee_bruit as f32,
-            }),
+            Objet::Ressource(_)
+            | Objet::Scenario(_)
+            | Objet::Unite(_)
+            | Objet::Style(_)
+            | Objet::Aeronef(_)
+            | Objet::Construction(_) => {}
+            Objet::Bombe(b) => {
+                let Some(munition) = ressource(&b.munition, "munition", &lu.chemin, &mut erreurs) else { continue };
+                bombes.push(TypeBombe {
+                    id: id.clone(),
+                    munition,
+                    portee_largage: (b.portee_largage * 1000.0) as f32,
+                    vitesse: b.vitesse as f32,
+                    precision: b.precision as f32,
+                    rayon_letal: b.rayon_letal as f32,
+                    rayon_souffle: b.rayon_souffle as f32,
+                    rayon_feu: b.rayon_feu as f32,
+                    portee_bruit: b.portee_bruit as f32,
+                })
+            }
             Objet::Combustible(c) => {
                 let classe = beta1_common::tile::codes::VEGETATION.iter().position(|v| *v == c.vegetation);
                 match classe {
@@ -228,25 +265,28 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     None => {}
                 }
             }
-            Objet::Arme(a) => armes.push(TypeArme {
-                id: id.clone(),
-                munition: a.munition.clone(),
-                portee: a.portee as f32,
-                portee_errants: a.portee_errants as f32,
-                intervalle: (60.0 / a.cadence) as f32,
-                rafale: a.rafale,
-                pause: a.pause.map(|v| v as f32),
-                chargeur: a.chargeur,
-                rechargement: a.rechargement as f32,
-                reaction: a.reaction.map(|v| v as f32),
-                touche_pres: a.touche_pres as f32,
-                distance_touche: a.distance_touche as f32,
-                touche_plancher: a.touche_plancher as f32,
-                facteur_mouvement: a.facteur_mouvement as f32,
-                portee_bruit: a.portee_bruit as f32,
-                rayon_effet: a.rayon_effet as f32,
-                tourelle: a.tourelle,
-            }),
+            Objet::Arme(a) => {
+                let Some(munition) = ressource(&a.munition, "munition", &lu.chemin, &mut erreurs) else { continue };
+                armes.push(TypeArme {
+                    id: id.clone(),
+                    munition,
+                    portee: a.portee as f32,
+                    portee_errants: a.portee_errants as f32,
+                    intervalle: (60.0 / a.cadence) as f32,
+                    rafale: a.rafale,
+                    pause: a.pause.map(|v| v as f32),
+                    chargeur: a.chargeur,
+                    rechargement: a.rechargement as f32,
+                    reaction: a.reaction.map(|v| v as f32),
+                    touche_pres: a.touche_pres as f32,
+                    distance_touche: a.distance_touche as f32,
+                    touche_plancher: a.touche_plancher as f32,
+                    facteur_mouvement: a.facteur_mouvement as f32,
+                    portee_bruit: a.portee_bruit as f32,
+                    rayon_effet: a.rayon_effet as f32,
+                    tourelle: a.tourelle,
+                })
+            }
             Objet::Itineraire(i) => itineraires.push(compiler_itineraire(id, i)),
         }
     }
@@ -264,13 +304,14 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 }
             },
         };
+        let Some(carburant) = ressource(&a.carburant, "carburant", &lu.chemin, &mut erreurs) else { continue };
         aeronefs.push(TypeAeronef {
             id: id.clone(),
             vitesse: (a.vitesse / 3.6) as f32,
             vitesse_verticale: a.vitesse_verticale as f32,
             hauteur_croisiere: a.hauteur_croisiere as f32,
             places: a.places,
-            carburant: a.carburant.clone(),
+            carburant,
             reservoir: a.reservoir as f32,
             consommation: (a.consommation / 3600.0) as f32,
             debit_plein: (a.debit_plein / 60.0) as f32,
@@ -307,6 +348,13 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     .ajouter(&lu.chemin, format!("arme « {nom} » en tourelle : il faut vehicule.vitesse_tourelle > 0"));
                 continue;
             }
+            let carburant = match &u.vehicule {
+                None => None,
+                Some(v) => match ressource(&v.carburant, "vehicule.carburant", &lu.chemin, &mut erreurs) {
+                    Some(c) => Some(c),
+                    None => continue,
+                },
+            };
             match itineraires.binary_search_by(|c| c.id.as_str().cmp(&u.itineraire)) {
                 Ok(i) => unites.push(TypeUnite {
                     id: id.clone(),
@@ -314,9 +362,9 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     vitesse_marche: u.vitesse_marche as f32,
                     vitesse_course: u.vitesse_course as f32,
                     armes: dotations,
-                    vehicule: u.vehicule.as_ref().map(|v| Motorisation {
+                    vehicule: u.vehicule.as_ref().zip(carburant).map(|(v, carburant)| Motorisation {
                         places: v.places,
-                        carburant: v.carburant.clone(),
+                        carburant,
                         reservoir: v.reservoir as f32,
                         consommation: (v.consommation / 100_000.0) as f32,
                         debit_plein: (v.debit_plein / 60.0) as f32,
@@ -351,6 +399,16 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             continue;
         }
         batisseurs.sort_unstable();
+        let mut cout = Vec::with_capacity(c.cout.len());
+        for (r, &q) in &c.cout {
+            if let Some(x) = ressource(r, "cout", &lu.chemin, &mut erreurs) {
+                cout.push((x, q as f32));
+            }
+        }
+        if cout.len() < c.cout.len() {
+            continue;
+        }
+        // Les identifiants sont triés, donc leurs indices aussi.
         constructions.push(TypeConstruction {
             id: id.clone(),
             categorie: match c.categorie {
@@ -362,7 +420,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             largeur: c.largeur as f32,
             hauteur: c.hauteur as f32,
             niveaux: c.niveaux,
-            cout: c.cout.iter().map(|(r, &q)| (r.clone(), q as f32)).collect(),
+            cout,
             batisseurs,
             batisseurs_min: c.batisseurs_min,
             duree: (c.duree * 60.0) as f32,
@@ -405,15 +463,16 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     Err(_) => erreurs.ajouter(&lu.chemin, format!("aeronefs[{k}] : aucun aéronef « {} »", a.genre)),
                 }
             }
-            let depots = s
-                .depots
-                .iter()
-                .map(|d| DepotInitial {
-                    position: position(d.zone, d.x, d.y),
-                    rayon: d.rayon as f32,
-                    stocks: d.stocks.iter().map(|(r, &q)| (r.clone(), q as f32)).collect(),
-                })
-                .collect();
+            let mut depots = Vec::with_capacity(s.depots.len());
+            for (k, d) in s.depots.iter().enumerate() {
+                let champ = format!("depots[{k}].stocks");
+                let stocks: Vec<(IdRessource, f32)> = d
+                    .stocks
+                    .iter()
+                    .filter_map(|(r, &q)| ressource(r, &champ, &lu.chemin, &mut erreurs).map(|x| (x, q as f32)))
+                    .collect();
+                depots.push(DepotInitial { position: position(d.zone, d.x, d.y), rayon: d.rayon as f32, stocks });
+            }
             let mut sc = compiler_scenario(id, s, IdZombie(z as u16), groupes);
             sc.aeronefs = places;
             sc.depots = depots;
@@ -429,6 +488,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     }
     let contenu = Contenu {
         mods: ordre.iter().map(|m| (m.manifeste.id.clone(), m.manifeste.version.clone())).collect(),
+        ressources,
         zombies,
         scenarios,
         itineraires,

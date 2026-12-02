@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# 9×19 mm (RESOURCES.md, munitions) : compté à la pièce ; une cartouche, en boîte et en caisse.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 0.015
+volume = 0.01

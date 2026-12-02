@@ -10,7 +10,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use beta1_common::catalogue::{
-    AeronefInitial, GroupeInitial, IdAeronef, IdArme, IdBombe, IdConstruction, IdItineraire, IdUnite, IdZombie,
+    AeronefInitial, GroupeInitial, IdAeronef, IdArme, IdBombe, IdConstruction, IdItineraire, IdRessource, IdUnite,
+    IdZombie,
 };
 use beta1_common::codec::{Invalid, Reader, Result, Writer};
 use beta1_common::geo::{Pos, TileId};
@@ -228,7 +229,7 @@ sauver_struct!(Pos { tile, local });
 sauver_struct!(Patrouille { centre, rayon, axe, forme });
 sauver_struct!(GroupeInitial { position, membres, rayon_degage });
 sauver_struct!(AeronefInitial { genre, position, carburant });
-sauver_newtype!(IdAeronef, IdArme, IdBombe, IdConstruction, IdItineraire, IdUnite, IdZombie);
+sauver_newtype!(IdAeronef, IdArme, IdBombe, IdConstruction, IdItineraire, IdRessource, IdUnite, IdZombie);
 
 impl Sauver for Forme {
     fn ecrire(&self, w: &mut Writer) {
@@ -284,7 +285,7 @@ mod tests {
             assert_eq!(f32::lire(&mut Reader::new(&w.buf)).map(f32::to_bits), Ok(bits));
         }
         aller_retour(Some(Pos { tile: TileId { ix: 145, iy: 6838 }, local: [1.0 / 3.0, -499.99] }));
-        aller_retour(vec![(String::from("F-34"), 12.5f32)]);
+        aller_retour(vec![(IdRessource(3), 12.5f32)]);
         aller_retour(BTreeMap::from([(3u32, 9u64), (1, 2)]));
         aller_retour(VecDeque::from([[1.5f32, 2.0], [0.0, -1.0]]));
         aller_retour(Patrouille {

@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Calibre 12 (RESOURCES.md, munitions) : compté à la pièce ; une cartouche.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 0.045
+volume = 0.035

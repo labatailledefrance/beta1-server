@@ -239,12 +239,7 @@ fn demander_plein(
         let Some(t) = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()) else { continue };
         let manque = (t.reservoir - c.litres).min(t.debit_plein * PERIODE as f32 * DT);
         if manque > 0.0 {
-            demandes.write(Demande {
-                demandeur: u.numero,
-                pos: m.pos,
-                ressource: t.carburant.clone(),
-                quantite: manque,
-            });
+            demandes.write(Demande { demandeur: u.numero, pos: m.pos, ressource: t.carburant, quantite: manque });
         }
     }
 }

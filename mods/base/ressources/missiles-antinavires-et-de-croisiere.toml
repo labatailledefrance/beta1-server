@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Missiles antinavires et de croisière (RESOURCES.md, munitions) : compté à la pièce ; un missile en conteneur (Exocet, MdCN, SCALP).
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 1200.0
+volume = 3500.0

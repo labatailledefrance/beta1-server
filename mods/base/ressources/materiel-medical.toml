@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Matériel médical (RESOURCES.md, santé) : compté au kilogramme ; en caisses.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "kilogramme"
+masse = 1.0
+volume = 4.0

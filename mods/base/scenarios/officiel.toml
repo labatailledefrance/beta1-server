@@ -81,7 +81,7 @@ zone = "LAMB93"
 x = 104850.0
 y = 6848500.0
 rayon = 600.0
-stocks = { "F-34" = 30000.0, "Batteries et piles" = 50.0, "AASM Hammer" = 12.0, "AASM Hammer incendiaire" = 12.0 }
+stocks = { "f-34" = 30000.0, "batteries-et-piles" = 50.0, "aasm-hammer" = 12.0, "aasm-hammer-incendiaire" = 12.0 }
 
 # Tête de pont provisoire à Utah Beach (Sainte-Marie-du-Mont, Manche) : tant que
 # les navires ne sont pas simulés, un exemplaire de chaque véhicule terrestre
@@ -132,5 +132,5 @@ x = 396250.0
 y = 6931400.0
 rayon = 600.0
 # Matériaux de la tête de pont : quantités de départ, hypothèses (G-06, D-06).
-stocks = { "F-34" = 30000.0, "Gabions HESCO" = 48.0, "Éléments en béton préfabriqués" = 24.0, "Conteneurs maritimes 20 pieds" = 4.0, "Conteneurs maritimes 40 pieds" = 2.0 }
+stocks = { "f-34" = 30000.0, "gabions-hesco" = 48.0, "elements-en-beton-prefabriques" = 24.0, "conteneurs-maritimes-20-pieds" = 4.0, "conteneurs-maritimes-40-pieds" = 2.0 }
 

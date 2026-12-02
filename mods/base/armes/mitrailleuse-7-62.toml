@@ -3,7 +3,7 @@
 # Cadence et bande : valeurs publiques approchées, à vérifier ; précision en rafale et
 # bruit : hypothèses, à régler en tests de jeu (D-06).
 [arme]
-munition = "7,62×51 mm OTAN"
+munition = "cartouche-7-62x51"
 portee = 800.0
 portee_errants = 150.0
 cadence = 650.0

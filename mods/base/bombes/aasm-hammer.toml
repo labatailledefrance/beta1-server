@@ -4,7 +4,7 @@
 # et précision : valeurs publiques approchées, à vérifier ; rayons et bruit : hypothèses,
 # à régler en tests de jeu (D-06).
 [bombe]
-munition = "AASM Hammer"
+munition = "aasm-hammer"
 # Larguée à 6 000 m : plusieurs dizaines de kilomètres de portée possible ; on la largue à 10 km.
 portee_largage = 10.0
 vitesse = 250.0

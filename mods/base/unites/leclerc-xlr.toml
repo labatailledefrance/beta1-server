@@ -25,7 +25,7 @@ dotation = 3000
 
 [unite.vehicule]
 places = 0
-carburant = "F-34"
+carburant = "f-34"
 # Litres ; consommation en L/100 km.
 reservoir = 1300.0
 consommation = 300.0

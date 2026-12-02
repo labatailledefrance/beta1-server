@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Barbelés et piquets (RESOURCES.md, matériaux de construction) : compté au kilogramme ; rouleaux et piquets.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "kilogramme"
+masse = 1.0
+volume = 2.0

@@ -52,7 +52,7 @@ categorie = "defenses"
 longueur = 4.0
 largeur = 1.0
 hauteur = 1.0
-cout = { "Gabions HESCO" = 1.0 }
+cout = { "gabions-hesco" = 1.0 }
 batisseurs = ["sapeur"]
 batisseurs_min = 2
 duree = 0.5
@@ -92,7 +92,7 @@ zone = "LAMB93"
 x = {x_depot}
 y = 6837600.0
 rayon = 80.0
-stocks = {{ "Gabions HESCO" = 2.0 }}
+stocks = {{ "gabions-hesco" = 2.0 }}
 "#
         ),
     )
@@ -138,8 +138,9 @@ fn passage(a: &mut App, tile: TileId, k: usize) -> u8 {
 }
 
 fn gabions(a: &mut App) -> f32 {
+    let g = a.world().resource::<Catalogue>().id_ressource("gabions-hesco").unwrap();
     let mut q = a.world_mut().query::<&Depot>();
-    q.iter(a.world()).flat_map(|d| d.stocks.iter()).filter(|(r, _)| r == "Gabions HESCO").map(|(_, q)| *q).sum()
+    q.iter(a.world()).flat_map(|d| d.stocks.iter()).filter(|(r, _)| *r == g).map(|(_, q)| *q).sum()
 }
 
 /// Avance jusqu'à ce que `f` soit vrai, `max` ticks au plus ; rend le nombre de ticks.

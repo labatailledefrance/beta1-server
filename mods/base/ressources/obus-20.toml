@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# 20 mm (RESOURCES.md, munitions) : compté à la pièce ; un coup.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 0.35
+volume = 0.25

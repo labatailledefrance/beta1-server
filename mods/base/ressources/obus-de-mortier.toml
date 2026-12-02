@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Obus de mortier de 81 et 120 mm (RESOURCES.md, munitions) : compté à la pièce ; un obus en conteneur, moyenne des deux calibres (une ressource par calibre à venir).
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 12.0
+volume = 12.0

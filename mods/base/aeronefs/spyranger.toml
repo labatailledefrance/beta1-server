@@ -9,7 +9,7 @@ vitesse = 80.0
 vitesse_verticale = 3.0
 hauteur_croisiere = 300.0
 places = 0
-carburant = "Batteries et piles"
+carburant = "batteries-et-piles"
 # Un jeu de batteries pour environ 2 h 30 de vol.
 reservoir = 1.0
 consommation = 0.4

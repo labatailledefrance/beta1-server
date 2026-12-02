@@ -3,7 +3,7 @@
 # Valeurs publiques approchées, à vérifier ; rayon d'effet, précision et bruit :
 # hypothèses, à régler en tests de jeu (D-06).
 [arme]
-munition = "40 mm CTA"
+munition = "obus-40-cta"
 portee = 2000.0
 portee_errants = 400.0
 cadence = 200.0

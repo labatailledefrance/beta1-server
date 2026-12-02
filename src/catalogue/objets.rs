@@ -21,6 +21,8 @@ use serde::Deserialize;
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Objet {
+    /// Ressource : ce qui se stocke, se transporte et se consomme (RESOURCES.md).
+    Ressource(Ressource),
     /// Type de zombie : déplacement, perception, alerte, contagion (ZOMBIES.md).
     Zombie(Zombie),
     /// Scénario : état initial du monde (G-06).
@@ -48,6 +50,7 @@ impl Objet {
     /// Genre de l'objet, préfixe de ses clés de traduction.
     pub fn genre(&self) -> &'static str {
         match self {
+            Objet::Ressource(_) => "ressource",
             Objet::Zombie(_) => "zombie",
             Objet::Scenario(_) => "scenario",
             Objet::Itineraire(_) => "itineraire",
@@ -64,6 +67,7 @@ impl Objet {
     /// Vérifie les bornes de chaque paramètre.
     pub fn verifier(&self, erreurs: &mut Vec<String>) {
         match self {
+            Objet::Ressource(r) => r.verifier(erreurs),
             Objet::Zombie(z) => z.verifier(erreurs),
             Objet::Scenario(s) => s.verifier(erreurs),
             Objet::Itineraire(i) => i.verifier(erreurs),
@@ -153,12 +157,47 @@ parametres! {
     }
 }
 
+/// Unité de compte d'une ressource.
+#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum UniteCompte {
+    /// Litres : carburants, eau, liquides.
+    Litre,
+    /// Kilogrammes : vrac.
+    Kilogramme,
+    /// Pièces : une cartouche, un obus, un missile, une ration, un sac…
+    Piece,
+}
+
+/// Ressource (RESOURCES.md). Son nom affiché, nom exact de RESOURCES.md, est le texte
+/// `ressource-<identifiant>`. Masse et volume d'une unité de compte, emballage compris :
+/// ordres de grandeur, à vérifier (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Ressource {
+    /// Unité de compte des stocks, des cargaisons et des consommations.
+    pub unite: UniteCompte,
+    /// Masse d'une unité de compte (kg).
+    #[schemars(range(min = 0.0, max = 100000.0))]
+    pub masse: f64,
+    /// Volume d'une unité de compte (L).
+    #[schemars(range(min = 0.0, max = 100000.0))]
+    pub volume: f64,
+}
+
+impl Ressource {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("masse", self.masse, 0.0, 100000.0, erreurs);
+        borne("volume", self.volume, 0.0, 100000.0, erreurs);
+    }
+}
+
 /// Bombe guidée. Valeurs publiques approchées, à vérifier ; rayons et bruit :
 /// hypothèses, à régler en tests de jeu (D-06).
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Bombe {
-    /// Munition : nom exact de RESOURCES.md.
+    /// Munition (identifiant d'un objet `ressource`).
     pub munition: String,
     /// Distance au point visé sous laquelle l'aéronef la largue (km).
     #[schemars(range(min = 0.1, max = 100.0))]
@@ -272,7 +311,7 @@ pub struct Construction {
     #[serde(default = "un")]
     #[schemars(range(min = 1, max = 4))]
     pub niveaux: u8,
-    /// Matériaux pris au dépôt : quantité par ressource (nom exact de RESOURCES.md). La terre,
+    /// Matériaux pris au dépôt : quantité par ressource (identifiant d'un objet `ressource`). La terre,
     /// prise sur place, n'en fait pas partie.
     #[serde(default)]
     pub cout: std::collections::BTreeMap<String, f64>,
@@ -433,7 +472,7 @@ pub struct Depot {
     /// Rayon où l'on y puise (m).
     #[schemars(range(min = 0.0, max = 5000.0))]
     pub rayon: f64,
-    /// Stock par ressource (nom exact de RESOURCES.md) : litres, kilogrammes ou unités selon la ressource.
+    /// Stock par ressource (identifiant d'un objet `ressource`), dans son unité de compte.
     pub stocks: std::collections::BTreeMap<String, f64>,
 }
 
@@ -664,7 +703,7 @@ fn verifier_modele(modele: &Option<String>, erreurs: &mut Vec<String>) {
 pub struct Vehicule {
     /// Passagers au plus (l'équipage n'en fait pas partie).
     pub places: u16,
-    /// Carburant : nom exact de RESOURCES.md.
+    /// Carburant (identifiant d'un objet `ressource`).
     pub carburant: String,
     /// Contenance du réservoir (L).
     #[schemars(range(min = 1.0, max = 100000.0))]
@@ -732,7 +771,7 @@ pub struct Aeronef {
     pub hauteur_croisiere: f64,
     /// Passagers au plus (l'équipage n'en fait pas partie).
     pub places: u16,
-    /// Carburant : nom exact de RESOURCES.md.
+    /// Carburant (identifiant d'un objet `ressource`).
     pub carburant: String,
     /// Contenance du réservoir (L).
     #[schemars(range(min = 1.0, max = 1000000.0))]
@@ -818,7 +857,7 @@ impl Aeronef {
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Arme {
-    /// Munition : nom exact de RESOURCES.md.
+    /// Munition (identifiant d'un objet `ressource`).
     pub munition: String,
     /// Portée de tir (m).
     #[schemars(range(min = 1.0, max = 5000.0))]
