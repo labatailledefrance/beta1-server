@@ -1,0 +1,17 @@
+#:schema ../../../schema/objet.schema.json
+# Conteneur maritime de 40 pieds posé (CONSTRUCTIONS.md, logistique et soutien) : abri,
+# stockage, logement. Dimensions du modèle 3D (un vrai : 12,19 × 2,44 × 2,59 m, à
+# vérifier). Empilable sur deux niveaux. Coût et durée : hypothèses (D-06).
+[construction]
+categorie = "soutien"
+longueur = 12.07
+largeur = 2.42
+hauteur = 2.92
+niveaux = 2
+cout = { "Conteneurs maritimes 40 pieds" = 1.0 }
+# Pour l'instant sans engin de levage, qui viendra avec lui.
+batisseurs = ["sapeur"]
+batisseurs_min = 2
+# min.
+duree = 10.0
+modele = "conteneur-40"

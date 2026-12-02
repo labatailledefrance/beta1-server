@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+# Bastion de gabions type HESCO, une cellule (CONSTRUCTIONS.md, obstacles et défenses) :
+# cellule dépliée, remplie de terre prise sur place. Dimensions du modèle 3D (un vrai
+# MIL 1 : 1,06 × 1,06 × 1,37 m, à vérifier). Assez bas pour qu'on tire par-dessus ; deux
+# cellules l'une sur l'autre coupent la vue. Coût et durée : hypothèses (D-06).
+[construction]
+categorie = "defenses"
+longueur = 1.18
+largeur = 1.18
+hauteur = 1.12
+niveaux = 2
+cout = { "Gabions HESCO" = 1.0 }
+# Pour l'instant sans engin (EBG, EGAME), qui viendra avec eux.
+batisseurs = ["sapeur"]
+batisseurs_min = 2
+# min.
+duree = 15.0
+modele = "hesco"

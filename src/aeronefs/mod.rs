@@ -375,7 +375,11 @@ fn appliquer_ordres(
                 Consigne::Debarquer if vol.phase == PhaseVol::Pose => OrdreVol::Debarquer,
                 Consigne::Patrouiller(circuit) => OrdreVol::Patrouiller { circuit, depart: rang as f32 / n },
                 Consigne::Frapper { de, a } if bombardier => OrdreVol::Frapper { de, a },
-                Consigne::Debarquer | Consigne::Embarquer { .. } | Consigne::Frapper { .. } => continue,
+                Consigne::Debarquer
+                | Consigne::Embarquer { .. }
+                | Consigne::Frapper { .. }
+                | Consigne::Construire { .. }
+                | Consigne::Batir { .. } => continue,
             };
             if **ordre != nouveau {
                 **ordre = nouveau;

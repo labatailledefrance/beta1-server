@@ -108,6 +108,19 @@
       ]
     },
     {
+      "description": "Construction : un élément posé en chantier, bâti par des bâtisseurs (CONSTRUCTIONS.md).",
+      "type": "object",
+      "properties": {
+        "construction": {
+          "$ref": "#/$defs/Construction"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "construction"
+      ]
+    },
+    {
       "description": "Style régional des bâtiments : teintes par matériau, par département (B-02).\nDe l'affichage : hors du hash d'état.",
       "type": "object",
       "properties": {
@@ -502,6 +515,26 @@
         "portee_bruit"
       ]
     },
+    "CategorieConstruction": {
+      "description": "Catégorie d'une construction (CONSTRUCTIONS.md).",
+      "oneOf": [
+        {
+          "description": "Obstacles et défenses.",
+          "type": "string",
+          "const": "defenses"
+        },
+        {
+          "description": "Franchissement et circulation.",
+          "type": "string",
+          "const": "franchissement"
+        },
+        {
+          "description": "Logistique et soutien.",
+          "type": "string",
+          "const": "soutien"
+        }
+      ]
+    },
     "Combustible": {
       "description": "Combustible : une classe de végétation de l'occupation du sol et comment elle brûle.\nOrdres de grandeur des feux de forêt réels, à vérifier ; à régler en tests de jeu (D-06).",
       "type": "object",
@@ -546,6 +579,93 @@
         "duree",
         "facteur_vent",
         "humidite_extinction"
+      ]
+    },
+    "Construction": {
+      "description": "Construction (CONSTRUCTIONS.md) : un élément en forme de pavé, posé en chantier, que des\nbâtisseurs bâtissent avec des matériaux pris au dépôt. Dimensions des éléments réels,\nà vérifier ; coût et durée : hypothèses, à régler en tests de jeu (D-06).",
+      "type": "object",
+      "properties": {
+        "batisseurs": {
+          "description": "Types d'unités qui la bâtissent (identifiants d'objets `unite`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "batisseurs_min": {
+          "description": "Bâtisseurs présents au moins pour que le travail avance.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "categorie": {
+          "description": "Catégorie : où le joueur la trouve.",
+          "$ref": "#/$defs/CategorieConstruction"
+        },
+        "cout": {
+          "description": "Matériaux pris au dépôt : quantité par ressource (nom exact de RESOURCES.md). La terre,\nprise sur place, n'en fait pas partie.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          },
+          "default": {}
+        },
+        "duree": {
+          "description": "Durée du travail (min), quel que soit le nombre de bâtisseurs.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10080.0,
+          "minimum": 0.1
+        },
+        "hauteur": {
+          "description": "Hauteur (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 30.0,
+          "minimum": 0.1
+        },
+        "largeur": {
+          "description": "Largeur (m), en travers.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
+        },
+        "longueur": {
+          "description": "Longueur (m), le long de son axe.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
+        },
+        "modele": {
+          "description": "Modèle 3D (nom dans `modeles/constructions.p24v` de beta1-assets) : de l'affichage,\nhors du hash d'état.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "niveaux": {
+          "description": "Niveaux au plus : 1, on n'empile rien dessus ; 2, un élément du même type peut s'y poser.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 1,
+          "maximum": 4,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "categorie",
+        "longueur",
+        "largeur",
+        "hauteur",
+        "batisseurs",
+        "batisseurs_min",
+        "duree"
       ]
     },
     "Depot": {

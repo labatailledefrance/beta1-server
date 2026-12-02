@@ -75,9 +75,9 @@ impl fmt::Display for Erreurs {
 impl std::error::Error for Erreurs {}
 
 pub use beta1_common::catalogue::{
-    AeronefInitial, ClasseItineraire, DepotInitial, Dotation, GroupeInitial, IdAeronef, IdArme, IdBombe, IdCombustible,
-    IdItineraire, IdUnite, IdZombie, Motorisation, Scenario, Textes, TypeAeronef, TypeArme, TypeBombe, TypeCombustible,
-    TypeUnite, TypeZombie, VoilureFixe, identifiant_valide,
+    AeronefInitial, Categorie, ClasseItineraire, DepotInitial, Dotation, GroupeInitial, IdAeronef, IdArme, IdBombe,
+    IdCombustible, IdConstruction, IdItineraire, IdUnite, IdZombie, Motorisation, Scenario, Textes, TypeAeronef,
+    TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeUnite, TypeZombie, VoilureFixe, identifiant_valide,
 };
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
@@ -198,7 +198,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     }
                 }
             },
-            Objet::Scenario(_) | Objet::Unite(_) | Objet::Style(_) | Objet::Aeronef(_) => {}
+            Objet::Scenario(_) | Objet::Unite(_) | Objet::Style(_) | Objet::Aeronef(_) | Objet::Construction(_) => {}
             Objet::Bombe(b) => bombes.push(TypeBombe {
                 id: id.clone(),
                 munition: b.munition.clone(),
@@ -336,6 +336,41 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     if unites.len() > u16::MAX as usize {
         erreurs.ajouter(racine, "plus de 65 535 types d'unités");
     }
+    // Les constructions renvoient aux unités (bâtisseurs) : après elles.
+    let mut constructions = Vec::new();
+    for ((_, id), lu) in &objets {
+        let Objet::Construction(c) = &lu.objet else { continue };
+        let mut batisseurs = Vec::with_capacity(c.batisseurs.len());
+        for b in &c.batisseurs {
+            match unites.binary_search_by(|u| u.id.as_str().cmp(b)) {
+                Ok(i) => batisseurs.push(IdUnite(i as u16)),
+                Err(_) => erreurs.ajouter(&lu.chemin, format!("batisseurs : aucune unité « {b} »")),
+            }
+        }
+        if batisseurs.len() < c.batisseurs.len() {
+            continue;
+        }
+        batisseurs.sort_unstable();
+        constructions.push(TypeConstruction {
+            id: id.clone(),
+            categorie: match c.categorie {
+                objets::CategorieConstruction::Defenses => Categorie::Defenses,
+                objets::CategorieConstruction::Franchissement => Categorie::Franchissement,
+                objets::CategorieConstruction::Soutien => Categorie::Soutien,
+            },
+            longueur: c.longueur as f32,
+            largeur: c.largeur as f32,
+            hauteur: c.hauteur as f32,
+            niveaux: c.niveaux,
+            cout: c.cout.iter().map(|(r, &q)| (r.clone(), q as f32)).collect(),
+            batisseurs,
+            batisseurs_min: c.batisseurs_min,
+            duree: (c.duree * 60.0) as f32,
+        });
+    }
+    if constructions.len() > u16::MAX as usize {
+        erreurs.ajouter(racine, "plus de 65 535 types de constructions");
+    }
     // Les scénarios renvoient aux zombies et aux unités : après eux.
     for ((_, id), lu) in &objets {
         if let Objet::Scenario(s) = &lu.objet {
@@ -402,6 +437,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         combustibles,
         unites,
         aeronefs,
+        constructions,
         textes,
     };
     // Ce que la validation laisse passer, le décodage du client l'accepte : sinon, c'est un défaut ici.
@@ -455,12 +491,13 @@ fn compiler_styles(
     if !styles.iter().any(|s| s.id == aff::DEFAUT) {
         erreurs.ajouter(racine, format!("style « {} » absent (styles/{}.toml)", aff::DEFAUT, aff::DEFAUT));
     }
-    // Modèles 3D des unités et des aéronefs : triés par (genre, identifiant), comme la table.
+    // Modèles 3D des unités, des aéronefs et des constructions : triés par (genre, identifiant), comme la table.
     let mut modeles = Vec::new();
     for ((_, id), lu) in objets {
         let (genre, modele) = match &lu.objet {
             Objet::Unite(u) => (aff::GenreModele::Unite, &u.modele),
             Objet::Aeronef(a) => (aff::GenreModele::Aeronef, &a.modele),
+            Objet::Construction(c) => (aff::GenreModele::Construction, &c.modele),
             _ => continue,
         };
         if let Some(m) = modele {

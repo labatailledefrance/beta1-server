@@ -9,6 +9,11 @@
 //! Une tile active est une entité ([`TileActive`]) ; [`TilesActives`] les
 //! range par `TileId`, pour tout parcours qui doit être déterministe.
 //!
+//! Le terrain d'une tile change quand une construction y est bâtie (B-05) : ses
+//! cases perdent le passage ([`Bloquer`]). Le terrain est remplacé par une copie
+//! modifiée ; les calculs en cours dans les threads gardent l'instantané qu'ils
+//! ont pris, comme une lecture à une version donnée d'une base de données.
+//!
 //! Pour l'instant, les tiles actives sont celles du scénario ; viendront
 //! l'activation par les unités, la désactivation et la sauvegarde (A-13).
 
@@ -38,12 +43,25 @@ pub struct MiseEnService;
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActiverTile(pub TileId);
 
+/// Cases d'une tile qu'une construction bâtie occupe (B-05) : elles perdent le passage
+/// des piétons et des zombies ; avec `vue`, elles coupent aussi la vue (élément plus
+/// haut que l'œil). Appliqué en phase Tiles du tick suivant.
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub struct Bloquer {
+    /// Tile.
+    pub tile: TileId,
+    /// Indices des cases de 2 m (`j * 500 + i`).
+    pub cases: Vec<u32>,
+    /// Les cases coupent aussi la vue.
+    pub vue: bool,
+}
+
 /// Tile active.
 #[derive(Component, Debug, Clone)]
 pub struct TileActive {
     /// Tile.
     pub id: TileId,
-    /// Terrain, partagé (immuable).
+    /// Terrain, partagé ; remplacé par une copie quand une construction y est bâtie.
     pub terrain: Arc<Terrain>,
     /// Tick de mise en service.
     pub depuis: u64,
@@ -81,12 +99,16 @@ pub struct TilesPlugin {
 impl Plugin for TilesPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ActiverTile>()
+            .add_message::<Bloquer>()
             .insert_resource(Donnees(self.publication.clone()))
             .insert_resource(TilesDuScenario(self.scenario.clone()))
             .init_resource::<TilesActives>()
             .init_resource::<Chargements>()
             .add_systems(FixedUpdate, demander_le_scenario.in_set(Phase::Entrees).run_if(premier_tick))
-            .add_systems(FixedUpdate, (lancer, mettre_en_service.in_set(MiseEnService)).chain().in_set(Phase::Tiles));
+            .add_systems(
+                FixedUpdate,
+                (bloquer, lancer, mettre_en_service.in_set(MiseEnService)).chain().in_set(Phase::Tiles),
+            );
     }
 }
 
@@ -96,6 +118,21 @@ fn premier_tick(tick: Res<Tick>) -> bool {
 
 fn demander_le_scenario(scenario: Res<TilesDuScenario>, mut demandes: MessageWriter<ActiverTile>) {
     demandes.write_batch(scenario.0.iter().map(|t| ActiverTile(*t)));
+}
+
+/// Ferme le passage des cases bâties, dans l'ordre des messages (une case fermée le reste).
+fn bloquer(actives: Res<TilesActives>, mut lus: MessageReader<Bloquer>, mut tiles: Query<&mut TileActive>) {
+    for b in lus.read() {
+        let Some(mut tile) = actives.0.get(&b.tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
+        let terrain = Arc::make_mut(&mut tile.terrain);
+        for &c in &b.cases {
+            let Some(p) = terrain.passage.get_mut(c as usize) else { continue };
+            *p &= !(terrain::P_PIETON | terrain::P_ZOMBIE);
+            if b.vue {
+                *p |= terrain::P_BATI;
+            }
+        }
+    }
 }
 
 /// Lance la lecture des tiles demandées, ni actives ni déjà en chargement.

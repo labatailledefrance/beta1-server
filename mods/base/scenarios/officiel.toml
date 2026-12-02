@@ -118,10 +118,19 @@ membres = ["chef-de-groupe", "fusilier", "fusilier", "mitrailleur", "fusilier", 
 
 # Dépôt de plage de la tête de pont (provisoire, comme elle) : les véhicules à
 # l'arrêt à moins de 600 m y font le plein. Quantité : hypothèse (D-06).
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 396350.0
+y = 6931500.0
+rayon_degage = 300.0
+# Groupe du génie : il bâtit les constructions (CONSTRUCTIONS.md).
+membres = ["chef-de-groupe", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur"]
+
 [[scenario.depots]]
 zone = "LAMB93"
 x = 396250.0
 y = 6931400.0
 rayon = 600.0
-stocks = { "F-34" = 30000.0 }
+# Matériaux de la tête de pont : quantités de départ, hypothèses (G-06, D-06).
+stocks = { "F-34" = 30000.0, "Gabions HESCO" = 48.0, "Éléments en béton préfabriqués" = 24.0, "Conteneurs maritimes 20 pieds" = 4.0, "Conteneurs maritimes 40 pieds" = 2.0 }
 

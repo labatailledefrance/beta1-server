@@ -36,6 +36,16 @@
 //! **colonne**, en file ([`colonne`]) ; un véhicule en marche contourne les
 //! véhicules arrêtés sur son chemin ([`evitement`]).
 //!
+//! Un ordre `Batir` (ou `Construire`, qui pose aussi un chantier) envoie les
+//! unités qui savent bâtir vers une zone ; chacune y choisit un chantier ouvert,
+//! d'abord ceux qui n'ont pas encore leurs bâtisseurs, puis le plus proche, et va
+//! travailler au bord de son emprise ([`crate::constructions`]). Le chantier
+//! bâti, elle passe au suivant ; il n'y en a plus, elle attend sur place qu'on
+//! en pose un autre dans la zone.
+//!
+//! Quand une construction ferme des cases, les unités proches qui suivent un
+//! trajet le refont : il passait peut-être par là.
+//!
 //! Les unités au sol activent les tiles autour d'elles (A-13 ; la
 //! désactivation viendra avec la sauvegarde des tiles).
 
@@ -52,9 +62,10 @@ use beta1_common::tile::sections::GRID;
 
 use crate::aeronefs::{Aeronef, Debarque, DemandeEmbarquement, Embarque, Perdue, Vol};
 use crate::app::{Phase, ScenarioEnCours, Tick};
-use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
+use crate::catalogue::{Catalogue, GroupeInitial, IdConstruction, IdUnite};
+use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE, dessous_bati};
 use crate::tiles::terrain::{CASE, P_EAU, P_PIETON, Terrain, case};
-use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives};
+use crate::tiles::{ActiverTile, Bloquer, MiseEnService, TileActive, TilesActives};
 use crate::zombies::DT;
 pub use colonne::{Colonne, Gabarit, ProchaineColonne};
 pub use combat::{Abattu, Feu, TirEffectue, Tirs};
@@ -77,6 +88,12 @@ const RAYON_VEHICULE: f32 = 5.0;
 /// À moins de cela de sa place, l'unité demande à monter à bord (m) : avec
 /// [`RAYON_EMBARQUEMENT`], elle est à portée de l'aéronef.
 const PRES_DE_LA_PLACE: f32 = 6.0;
+/// Marge autour des constructions voisines où une place de travail ne se met pas (m).
+const MARGE_PLACE: f32 = 0.5;
+/// Période où un bâtisseur sans chantier en cherche un (ticks) : 1 s.
+const PERIODE_CHANTIER: u64 = 20;
+/// Distance d'une tile dont des cases ferment, sous laquelle une unité refait son trajet (m).
+const RAYON_REPLANIFIER: f32 = 2000.0;
 /// Période de l'activation des tiles autour des unités (ticks) : 1 s.
 const PERIODE_ACTIVATION: u64 = 20;
 
@@ -122,6 +139,17 @@ pub enum Ordre {
         /// Place où attendre, près de lui.
         but: Pos,
     },
+    /// Bâtir les chantiers ouverts de la zone. L'état désiré est la zone ; le chantier visé et
+    /// la place d'où l'on y travaille en découlent, et l'unité les choisit elle-même
+    /// ([`choisir_chantiers`]).
+    Batir {
+        /// Centre de la zone.
+        zone: Pos,
+        /// Chantier visé.
+        chantier: Option<u32>,
+        /// Place de travail, au bord de son emprise.
+        but: Option<Pos>,
+    },
 }
 
 impl Ordre {
@@ -130,6 +158,7 @@ impl Ordre {
         match *self {
             Ordre::Tenir => None,
             Ordre::Rejoindre { but } | Ordre::Embarquer { but, .. } => Some(but),
+            Ordre::Batir { but, .. } => but,
         }
     }
 }
@@ -216,7 +245,15 @@ impl Plugin for UnitesPlugin {
             .add_systems(FixedUpdate, deployer.in_set(Phase::Tiles).after(MiseEnService).in_set(Deploiement))
             .add_systems(
                 FixedUpdate,
-                (trajet::planifier, colonne::ranger, reconcilier, colonne::suivre, evitement::eviter)
+                (
+                    replanifier,
+                    choisir_chantiers,
+                    trajet::planifier,
+                    colonne::ranger,
+                    reconcilier,
+                    colonne::suivre,
+                    evitement::eviter,
+                )
                     .chain()
                     .in_set(Phase::Decision)
                     .before(crate::aeronefs::Pilotage),
@@ -503,6 +540,21 @@ fn appliquer_ordres(
                     let but = centre.offset([rayon * angle.cos(), rayon * angle.sin()]);
                     Ordre::Embarquer { vehicule, but }
                 }
+                Consigne::Construire { construction, pos, .. } => {
+                    let sait = catalogue
+                        .construction(IdConstruction(construction))
+                        .is_some_and(|t| t.batisseurs.contains(&liste[k].1.genre));
+                    if !sait {
+                        continue;
+                    }
+                    Ordre::Batir { zone: pos, chantier: None, but: None }
+                }
+                Consigne::Batir { zone } => {
+                    if !catalogue.constructions().iter().any(|t| t.batisseurs.contains(&liste[k].1.genre)) {
+                        continue;
+                    }
+                    Ordre::Batir { zone, chantier: None, but: None }
+                }
                 Consigne::Debarquer | Consigne::Patrouiller(_) | Consigne::Frapper { .. } => continue,
             };
             let (e, _, ordre) = &mut liste[k];
@@ -578,6 +630,107 @@ fn reconcilier(
     }
     demandes.sort_unstable_by_key(|d| d.unite);
     embarquements.write_batch(demandes);
+}
+
+/// Quand des cases se ferment (construction bâtie), les unités proches refont leur trajet.
+fn replanifier(mut lus: MessageReader<Bloquer>, mut unites: Query<(&Mobile, &mut Trajet)>) {
+    let tiles: std::collections::BTreeSet<TileId> = lus.read().map(|b| b.tile).collect();
+    if tiles.is_empty() {
+        return;
+    }
+    for (m, mut trajet) in &mut unites {
+        let proche = tiles.iter().any(|&t| m.pos.distance(Pos { tile: t, local: [0.0; 2] }) < RAYON_REPLANIFIER);
+        if proche && trajet.pour.is_some() {
+            trajet.pour = None;
+        }
+    }
+}
+
+/// Les bâtisseurs choisissent leur chantier : ceux dont le chantier vient d'être bâti (ou n'est
+/// plus ouvert) tout de suite, ceux qui n'en ont pas une fois par seconde. Par numéro : d'abord
+/// les chantiers ouverts de la zone qui n'ont pas encore leurs bâtisseurs, puis le plus proche.
+fn choisir_chantiers(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    chantiers: Query<&Construction>,
+    mut unites: Query<(&Unite, &Mobile, &mut Ordre)>,
+) {
+    let mut toutes: Vec<&Construction> = chantiers.iter().collect();
+    toutes.sort_unstable_by_key(|c| c.numero);
+    let ouverts: Vec<(&Construction, Emprise)> = toutes
+        .iter()
+        .filter(|c| !c.batie() && dessous_bati(c, &toutes))
+        .filter_map(|c| catalogue.construction(c.genre).map(|t| (*c, Emprise::de(t, c.pos, c.cap))))
+        .collect();
+    let ouvert = |n: u32| ouverts.binary_search_by_key(&n, |(c, _)| c.numero).ok();
+    // Emprises de toutes les constructions : une place de travail n'est dans aucune autre.
+    let emprises: Vec<(u32, Emprise)> = toutes
+        .iter()
+        .filter_map(|c| catalogue.construction(c.genre).map(|t| (c.numero, Emprise::de(t, c.pos, c.cap))))
+        .collect();
+    let mut affectes: std::collections::BTreeMap<u32, u16> = std::collections::BTreeMap::new();
+    let mut a_choisir = Vec::new();
+    let cherche = tick.0.is_multiple_of(PERIODE_CHANTIER);
+    for (u, m, o) in &unites {
+        let Ordre::Batir { chantier, .. } = *o else { continue };
+        match chantier.and_then(ouvert) {
+            Some(_) => *affectes.entry(chantier.unwrap_or_default()).or_insert(0) += 1,
+            None if chantier.is_some() || cherche => a_choisir.push((u.numero, u.genre, m.pos)),
+            None => {}
+        }
+    }
+    if a_choisir.is_empty() {
+        return;
+    }
+    a_choisir.sort_unstable_by_key(|x| x.0);
+    let mut choix: std::collections::BTreeMap<u32, Option<(u32, Pos)>> = std::collections::BTreeMap::new();
+    for (numero, genre, pos) in a_choisir {
+        let zone = unites.iter().find(|(u, ..)| u.numero == numero).and_then(|(_, _, o)| match *o {
+            Ordre::Batir { zone, .. } => Some(zone),
+            _ => None,
+        });
+        let Some(zone) = zone else { continue };
+        let meilleur = ouverts
+            .iter()
+            .filter(|(c, _)| {
+                c.pos.distance(zone) <= RAYON_ZONE
+                    && catalogue.construction(c.genre).is_some_and(|t| t.batisseurs.contains(&genre))
+            })
+            .map(|(c, e)| {
+                let min = catalogue.construction(c.genre).map_or(1, |t| t.batisseurs_min);
+                let complet = affectes.get(&c.numero).copied().unwrap_or(0) >= min;
+                (complet, e.distance(pos), c.numero, *e)
+            })
+            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+        let retenu = meilleur.map(|(_, _, n, e)| {
+            *affectes.entry(n).or_insert(0) += 1;
+            let voisines: Vec<&Emprise> = emprises
+                .iter()
+                .filter(|(m, o)| *m != n && o.centre.distance(e.centre) < 40.0)
+                .map(|(_, o)| o)
+                .collect();
+            let libre = |p: &Pos| !voisines.iter().any(|o| o.contient(*p, MARGE_PLACE));
+            let place = Some(e.place(pos, ECART_PLACE))
+                .filter(libre)
+                .or_else(|| {
+                    e.places(ECART_PLACE)
+                        .into_iter()
+                        .filter(libre)
+                        .min_by(|a, b| pos.distance(*a).total_cmp(&pos.distance(*b)))
+                })
+                .unwrap_or_else(|| e.place(pos, ECART_PLACE));
+            (n, place)
+        });
+        choix.insert(numero, retenu);
+    }
+    for (u, _, mut o) in &mut unites {
+        let Some(retenu) = choix.get(&u.numero) else { continue };
+        let Ordre::Batir { zone, .. } = *o else { continue };
+        let nouveau = Ordre::Batir { zone, chantier: retenu.map(|r| r.0), but: retenu.map(|r| r.1) };
+        if *o != nouveau {
+            *o = nouveau;
+        }
+    }
 }
 
 /// Index des unités par numéro (ordre déterministe).

@@ -32,6 +32,7 @@ src/
                    avions (avion.rs) : piste, décollage face au vent, axe de frappe, atterrissage
   frappes.rs       bombes guidées en vol (unités suivies par les clients), explosions
   incendies.rs     feu de la végétation par cases de 2 m, en temps d'arrivée (A-06)
+  constructions.rs chantiers, matériaux pris au dépôt, travail des bâtisseurs, cases fermées (B-05)
   vehicules.rs     véhicules terrestres : carburant au mètre, plein, passagers, bruit du moteur
   logistique.rs    dépôts du scénario, demandes et livraisons de ressources
   determinisme.rs  hash d'état
@@ -126,6 +127,15 @@ Genres d'objets : `style` (style régional des bâtiments, B-02 : départements 
 - En marche, le moteur s'entend (une fois par seconde) ; un véhicule n'est **pas mordu** (équipage à l'abri ; ni dégâts ni armes de bord pour l'instant).
 - Mod `base` : seize véhicules, un par modèle de beta1-assets (Leclerc, Leclerc XLR, VBCI, Griffon VTT, EPC, MEPAC, VOA, Jaguar, VCP, CAESAR, Crotale NG, SAMP/T Mamba, GBC 180, PVP, VT4, VPS ; valeurs à vérifier). Scénario officiel : tous à **Utah Beach** (tête de pont provisoire, en attendant les navires, G-06), avec un groupe de combat et un dépôt de F-34.
 - Le modèle 3D de chaque type (`modele = "…"`, unité ou aéronef) va dans l'**affichage**, hors du hash d'état.
+
+### Constructions
+
+- Genre `construction` (`[construction]` : catégorie, `longueur`, `largeur`, `hauteur`, `niveaux` d'empilement, `cout` en ressources de RESOURCES.md, `batisseurs` (types d'unités) et `batisseurs_min`, `duree` en minutes, `modele` de `modeles/constructions.p24v`, dans l'affichage). Mod `base` : HESCO, mur Bremer, conteneurs de 20 et de 40 pieds (dimensions de leurs modèles, à vérifier), bâtis par le `sapeur` ; scénario officiel : un groupe du génie et des matériaux au dépôt d'Utah Beach.
+- **Pose** (phase Entrees, `constructions.rs`) : consigne `Construire` (avec ou sans unité) ; le chantier prend un numéro dans la suite des unités. Refusé hors des tiles actives, hors des cases où l'on marche, dans l'eau, sur une autre construction du même niveau, ou sans l'élément du dessous. Emprise : rectangle orienté de `beta1-common` (`emprise`), le même code que le client.
+- **Bâtisseurs** (`unites`) : `Construire` ou `Batir` donne aux unités qui savent bâtir l'ordre `Batir { zone }` ; chacune choisit, par numéro, un chantier ouvert de la zone (60 m), d'abord ceux qui n'ont pas leur minimum, puis le plus proche, et une place de travail au bord de son emprise, hors des constructions voisines. Le chantier bâti, elle passe au suivant ; sans chantier, elle attend.
+- **Travail** (phase Logistique) : avec ses bâtisseurs, le chantier demande une fois par seconde ses matériaux aux dépôts (`Demande` / `Livraison`) ; il avance d'un tick par tick avec son minimum de bâtisseurs, tous ses matériaux, une emprise libre (zombies par case, unités dans l'emprise) et l'élément du dessous bâti. Bâti, il envoie `Bloquer` au plugin des tiles : ses cases perdent `P_PIETON` et `P_ZOMBIE` (et prennent `P_BATI`, qui coupe la vue, au-dessus de 1,8 m) ; le terrain de la tile est remplacé par une copie (`Arc::make_mut`) ; les unités à moins de 2 km refont leur trajet. Hash d'état : chaque construction.
+- Clients : l'état des constructions par tile (version au tick du dernier changement) toutes les 0,5 s, envoyé quand il change (`Constructions`) ; les dépôts à portée de la vue, quand ils changent (`Depots`).
+- Essai sur les vraies tiles d'Utah Beach : sept sapeurs bâtissent une ligne de quatre HESCO en 30,6 min de jeu, 14 cases fermées, 3,2 ms par tick. Pas encore : points de vie, franchissement, démontage, remblai compté, engins.
 
 ### Aéronefs
 

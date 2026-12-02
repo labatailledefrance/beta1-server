@@ -14,6 +14,7 @@ use crate::aeronefs::avion::Avion;
 use crate::aeronefs::{Aeronef, Emport, OrdreVol, Reservoir, Soute, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
+use crate::constructions::Construction;
 use crate::frappes::BombesEnVol;
 use crate::incendies::Incendies;
 use crate::logistique::Depot;
@@ -81,6 +82,7 @@ fn hacher(
     meteo: Res<Meteo>,
     bombes: Res<BombesEnVol>,
     incendies: Res<Incendies>,
+    constructions: Query<&Construction>,
     mut hash: ResMut<StateHash>,
 ) {
     let mut h = hash3(hash.0, tick.0, actives.0.len() as u64);
@@ -132,6 +134,10 @@ fn hacher(
             Ordre::Tenir => hash3(h, 0, 0),
             Ordre::Rejoindre { but } => hash3(h, 1, pos_bits(but)),
             Ordre::Embarquer { vehicule, but } => hash3(h, 2 | u64::from(vehicule) << 8, pos_bits(but)),
+            Ordre::Batir { zone, chantier, but } => {
+                let h = hash3(h, 3 | chantier.map_or(u64::MAX << 8, |n| u64::from(n) << 8), pos_bits(zone));
+                hash3(h, but.map_or(u64::MAX, pos_bits), 0)
+            }
         };
     }
     // Unités à bord, par numéro.
@@ -216,6 +222,23 @@ fn hacher(
         h = hash3(h, f.en_feu.len() as u64, u64::from(f.nb_brulees));
         for (&k, &fin) in &f.en_feu {
             h = hash3(h, u64::from(k), fin);
+        }
+    }
+    // Constructions, par numéro : chantiers et constructions bâties (leurs cases fermées en découlent).
+    let mut c: Vec<&Construction> = constructions.iter().collect();
+    c.sort_unstable_by_key(|c| c.numero);
+    h = hash3(h, c.len() as u64, 0);
+    for c in c {
+        let etat =
+            u64::from(c.genre.0) | u64::from(c.cap) << 16 | u64::from(c.niveau) << 24 | u64::from(c.drapeaux) << 32;
+        h = hash3(h ^ pos_bits(c.pos), u64::from(c.numero), etat);
+        h = hash3(h, u64::from(c.travail), u64::from(c.presents));
+        for (r, q) in &c.manque {
+            h = hash3(
+                h ^ r.len() as u64,
+                u64::from(r.bytes().fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(u32::from(b)))),
+                q.to_bits() as u64,
+            );
         }
     }
     hash.0 = h;
