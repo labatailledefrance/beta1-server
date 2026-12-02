@@ -276,3 +276,38 @@ fn itineraires_sur_le_graphe_de_brest() {
     eprintln!("Brest : {trouves} itinéraires à pied sur 100 paires, {ms:.2} ms chacun");
     assert!(trouves > 50);
 }
+
+/// `cch.bin` (comme la chaîne l'écrit) : mêmes chemins que la structure construite ;
+/// celui d'un autre graphe est refusé, et la structure construite.
+#[test]
+fn structure_lue_de_cch_bin() {
+    let f = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/generated/essai-ci/graphe.bin");
+    let g = match std::fs::read(&f) {
+        Ok(octets) => RoadGraph::decode(&octets).unwrap(),
+        Err(_) => petit_reseau(),
+    };
+    let ecrire = |g: &RoadGraph, nom: &str| {
+        let (debut, tete, _) = g.csr();
+        let csr = cch::graph::Graph { first_out: debut, head: tete, weight: vec![1; 2 * g.edge_count()] };
+        let p = dossier().join(nom);
+        cch::Cch::build(&csr, &g.order).save_struct(&p).unwrap();
+        p
+    };
+    let c = base();
+    let construit = Reseau::construire(g.clone(), c.itineraires());
+    let (lu, refus) = Reseau::charger(g.clone(), c.itineraires(), Some(&ecrire(&g, "cch.bin")));
+    assert_eq!(refus, None);
+    let n = g.node_count() as u64;
+    for k in 0..c.itineraires().len() {
+        for p in 0..200u64 {
+            let (s, t) = ((hash3(2, p, 0) % n) as u32, (hash3(2, p, 1) % n) as u32);
+            let classe = IdItineraire(k as u8);
+            assert_eq!(lu.chemin(classe, s, t), construit.chemin(classe, s, t), "{s} → {t}");
+        }
+    }
+    // Structure d'un autre graphe : refusée.
+    let mut autre = petit_reseau();
+    autre.order.reverse();
+    let (_, refus) = Reseau::charger(g, c.itineraires(), Some(&ecrire(&autre, "autre.bin")));
+    assert!(refus.is_some());
+}

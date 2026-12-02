@@ -8,15 +8,51 @@
 //!
 //! France entière, mesurée sur srv : 14,9 M de nœuds, 18 M d'arêtes, 54 M
 //! d'arcs CCH ; décodage 21 s, structure 20 s, 2,4 s par classe ; 8,8 Go.
+//!
+//! Depuis que la chaîne livre aussi la structure (`cch.bin`, format CCH_STRC
+//! v1 de la crate `cch`, construite sur [`RoadGraph::csr`]), le serveur ne la
+//! construit plus : il la lit le temps de personnaliser ses classes, puis ne
+//! garde pour les requêtes qu'une projection en mémoire (mmap) du fichier,
+//! hors du tas. Sans `cch.bin` (ancienne publication), il la construit.
 
 use beta1_common::geo::Pos;
 use beta1_common::graph::RoadGraph;
+use std::path::Path;
+
+use cch::bundle::{CchBundle, CchView};
 use cch::{Cch, Metric};
 
 use super::grille::{absolue, depuis_absolue};
 
 use super::classes::{self, INFINI};
 use crate::catalogue::{ClasseItineraire, IdItineraire};
+
+/// Structure CCH des requêtes : construite dans le tas, ou projetée depuis `cch.bin`.
+enum Structure {
+    Tas(Box<Cch>),
+    Fichier(CchBundle),
+}
+
+impl Structure {
+    fn view(&self) -> CchView<'_> {
+        match self {
+            Structure::Tas(c) => c.view(),
+            Structure::Fichier(b) => b.view(),
+        }
+    }
+}
+
+/// Lit `cch.bin` et vérifie qu'il est celui de `graphe` : nœuds, arcs d'entrée, ordre.
+fn lire_structure(chemin: &Path, graphe: &RoadGraph) -> Result<Cch, String> {
+    let c = Cch::load_struct(chemin).map_err(|e| format!("{} : {e}", chemin.display()))?;
+    if c.node_count() != graphe.node_count()
+        || c.input_arc_to_cch_arc.len() != 2 * graphe.edge_count()
+        || c.order != graphe.order
+    {
+        return Err(format!("{} : structure d'un autre graphe", chemin.display()));
+    }
+    Ok(c)
+}
 
 /// Chemin trouvé.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,7 +73,7 @@ pub struct Reseau {
     debut: Vec<u32>,
     /// Arc (numéro `2e` ou `2e + 1`) à chaque position du CSR.
     arcs: Vec<u32>,
-    cch: Cch,
+    cch: Structure,
     /// Par classe : poids de chaque arc (par numéro d'arc) et métrique personnalisée.
     metriques: Vec<(Vec<u32>, Metric)>,
     /// Arêtes par case de 250 m : (case, arête), triés (accroche d'une position).
@@ -82,12 +118,29 @@ pub struct PointRoute {
 impl Reseau {
     /// Construit la hiérarchie et une métrique par classe (`classes` dans l'ordre du catalogue).
     pub fn construire(graphe: RoadGraph, classes: &[ClasseItineraire]) -> Reseau {
+        Reseau::charger(graphe, classes, None).0
+    }
+
+    /// Comme [`Reseau::construire`], avec la structure de `cch` (`cch.bin` de la publication)
+    /// si elle est lisible et faite pour ce graphe ; sinon construite. Rend aussi ce qui a
+    /// empêché de la lire.
+    pub fn charger(graphe: RoadGraph, classes: &[ClasseItineraire], cch: Option<&Path>) -> (Reseau, Option<String>) {
         let m = graphe.edge_count();
         // Même rangement des arcs qu'à la chaîne (`cch.bin`) : arc d'entrée = position.
         let (debut, tete, arcs) = graphe.csr();
-        let csr = cch::graph::Graph { first_out: debut.clone(), head: tete, weight: vec![1; 2 * m] };
-        let cch = Cch::build(&csr, &graphe.order);
-        drop(csr);
+        let (lue, refus) = match cch.map(|c| (c, lire_structure(c, &graphe))) {
+            Some((c, Ok(s))) => (Some((c, s)), None),
+            Some((_, Err(e))) => (None, Some(e)),
+            None => (None, None),
+        };
+        let (fichier, structure) = match lue {
+            Some((c, s)) => (Some(c), s),
+            None => {
+                let csr = cch::graph::Graph { first_out: debut.clone(), head: tete, weight: vec![1; 2 * m] };
+                (None, Cch::build(&csr, &graphe.order))
+            }
+        };
+        let cch = structure;
         let metriques = classes
             .iter()
             .map(|c| {
@@ -97,9 +150,15 @@ impl Reseau {
                 (w, metrique)
             })
             .collect();
+        // Lue du fichier : les requêtes n'ont besoin que de sa projection en mémoire.
+        let (cch, refus) = match fichier.map(CchBundle::open) {
+            Some(Ok(b)) => (Structure::Fichier(b), refus),
+            Some(Err(e)) => (Structure::Tas(Box::new(cch)), Some(format!("projection de cch.bin : {e}"))),
+            None => (Structure::Tas(Box::new(cch)), refus),
+        };
         let cases = index_des_cases(&graphe);
         let (composante, taille) = composantes(&graphe);
-        Reseau { graphe, debut, arcs, cch, metriques, cases, composante, taille }
+        (Reseau { graphe, debut, arcs, cch, metriques, cases, composante, taille }, refus)
     }
 
     /// Nombre de classes personnalisées.

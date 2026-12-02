@@ -59,7 +59,15 @@ impl Plugin for RoutesPlugin {
             let graphe = beta1_common::graph::RoadGraph::decode(&octets)
                 .map_err(|_| format!("{} : graphe illisible", chemin.display()))?;
             drop(octets);
-            let r = Reseau::construire(graphe, &classes);
+            // Structure livrée par la chaîne, à côté du graphe (publications récentes).
+            let cch = chemin.with_file_name("cch.bin");
+            let cch = cch.exists().then_some(cch);
+            let (r, refus) = Reseau::charger(graphe, &classes, cch.as_deref());
+            match (&cch, refus) {
+                (_, Some(e)) => warn!("routes : {e} ; structure CCH construite"),
+                (Some(_), None) => info!("routes : structure CCH lue (cch.bin), projetée en mémoire"),
+                (None, None) => info!("routes : pas de cch.bin, structure CCH construite"),
+            }
             info!(
                 "réseau routier : {} nœuds, {} arêtes, {} classes, prêt en {:.1} s",
                 r.graphe.node_count(),
