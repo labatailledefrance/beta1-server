@@ -82,27 +82,9 @@ pub struct PointRoute {
 impl Reseau {
     /// Construit la hiérarchie et une métrique par classe (`classes` dans l'ordre du catalogue).
     pub fn construire(graphe: RoadGraph, classes: &[ClasseItineraire]) -> Reseau {
-        let (n, m) = (graphe.node_count(), graphe.edge_count());
-        let mut debut = vec![0u32; n + 1];
-        for e in 0..m {
-            debut[graphe.u[e] as usize + 1] += 1;
-            debut[graphe.v[e] as usize + 1] += 1;
-        }
-        for k in 0..n {
-            debut[k + 1] += debut[k];
-        }
-        let mut curseur = debut.clone();
-        let mut tete = vec![0u32; 2 * m];
-        let mut arcs = vec![0u32; 2 * m];
-        for a in 0..2 * m {
-            let e = a / 2;
-            let (q, t) = if a.is_multiple_of(2) { (graphe.u[e], graphe.v[e]) } else { (graphe.v[e], graphe.u[e]) };
-            let p = curseur[q as usize] as usize;
-            tete[p] = t;
-            arcs[p] = a as u32;
-            curseur[q as usize] += 1;
-        }
-        drop(curseur);
+        let m = graphe.edge_count();
+        // Même rangement des arcs qu'à la chaîne (`cch.bin`) : arc d'entrée = position.
+        let (debut, tete, arcs) = graphe.csr();
         let csr = cch::graph::Graph { first_out: debut.clone(), head: tete, weight: vec![1; 2 * m] };
         let cch = Cch::build(&csr, &graphe.order);
         drop(csr);

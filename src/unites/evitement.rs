@@ -254,6 +254,7 @@ pub fn eviter(
                             .map(|(_, p)| *p),
                     );
                     trajet.pas = pas;
+                    trajet.version = trajet.version.wrapping_add(1);
                     trajet.mesurer();
                     frein = 1.0;
                 }
