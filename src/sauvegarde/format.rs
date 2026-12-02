@@ -211,18 +211,15 @@ impl<A: Sauver, B: Sauver, C: Sauver> Sauver for (A, B, C) {
     }
 }
 
-impl<T: Sauver + Copy + Default, const N: usize> Sauver for [T; N] {
+impl<T: Sauver, const N: usize> Sauver for [T; N] {
     fn ecrire(&self, w: &mut Writer) {
         for x in self {
             x.ecrire(w);
         }
     }
     fn lire(r: &mut Reader) -> Result<Self> {
-        let mut a = [T::default(); N];
-        for x in &mut a {
-            *x = T::lire(r)?;
-        }
-        Ok(a)
+        let v = (0..N).map(|_| T::lire(r)).collect::<Result<Vec<T>>>()?;
+        v.try_into().map_err(|_| Invalid)
     }
 }
 

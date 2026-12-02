@@ -18,8 +18,8 @@
 //! tiles) ne sont pas gardés : ils sont relancés à la reprise.
 
 pub mod format;
+pub mod reprise;
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
@@ -39,10 +39,12 @@ use crate::frappes::{Bilan, BombeEnVol, BombesEnVol};
 use crate::incendies::Incendies;
 use crate::logistique::Depot;
 use crate::meteo::Horloge;
-use crate::tiles::{Donnees, TileActive, TilesActives};
+use crate::tiles::{Chargements, Donnees, TileActive, TilesActives};
+use crate::unites::Planifications;
 use crate::unites::colonne::{Colonne, ProchaineColonne};
 use crate::unites::{ABord, Feu, GroupesEnAttente, Intention, Mobile, Mordue, Ordre, ProchaineUnite, Trajet, Unite};
 use crate::vehicules::{Carburant, Passagers};
+use crate::zombies::champs::{Champs, ChampsSauves};
 use crate::zombies::chasse::{Abattus, Bruits};
 use crate::zombies::feu::Pertes;
 use crate::zombies::{ProchainZombie, Stocks, Zombie, Zombies};
@@ -181,6 +183,12 @@ pub struct Etat {
     pub compteurs: Compteurs,
     pub groupes_en_attente: Vec<(u32, GroupeInitial)>,
     pub aeronefs_en_attente: Vec<AeronefInitial>,
+    /// Champs des zombies : sources de ceux en service et calculs en cours.
+    pub champs: ChampsSauves,
+    /// Itinéraires en calcul : (unité, but, tick de reprise).
+    pub itineraires_en_cours: Vec<(u32, Pos, u64)>,
+    /// Tiles en cours de lecture : (tile, tick de mise en service).
+    pub chargements: Vec<(TileId, u64)>,
 }
 sauver_struct!(Etat {
     horloge,
@@ -196,6 +204,9 @@ sauver_struct!(Etat {
     compteurs,
     groupes_en_attente,
     aeronefs_en_attente,
+    champs,
+    itineraires_en_cours,
+    chargements,
 });
 
 /// Encode un instantané : magique, format, en-tête, somme BLAKE3 et longueur du contenu, contenu.
@@ -299,9 +310,14 @@ pub fn ecrire(dossier: &Path, nom: &str, octets: &[u8]) -> std::io::Result<()> {
 
 /// En-tête attendu d'un instantané de ce monde (tick et hash à zéro).
 pub fn entete_du_monde(catalogue: &Catalogue, donnees: &Donnees) -> Entete {
+    entete_de(catalogue, donnees.0.as_deref())
+}
+
+/// En-tête attendu d'un instantané du monde de ce catalogue et de ces tiles.
+pub fn entete_de(catalogue: &Catalogue, publication: Option<&crate::tiles::Publication>) -> Entete {
     Entete {
         catalogue: catalogue.hash(),
-        publication: donnees.0.as_ref().map(|p| p.id.clone()).unwrap_or_default(),
+        publication: publication.map(|p| p.id.clone()).unwrap_or_default(),
         serveur: VERSION_SERVEUR.to_owned(),
         tick: 0,
         hash: 0,
@@ -348,9 +364,10 @@ impl Plugin for SauvegardePlugin {
             error!("sauvegarde : thread impossible : {e}");
             return;
         }
-        app.insert_resource(Ecrivain(envoi))
-            .insert_resource(Periode(self.periode.max(1)))
-            .add_systems(FixedUpdate, collecter.in_set(Phase::Sortie).after(Hachage).run_if(au_tick_d_instantane));
+        app.insert_resource(Ecrivain(envoi)).insert_resource(Periode(self.periode.max(1))).add_systems(
+            FixedUpdate,
+            photo.pipe(envoyer).in_set(Phase::Sortie).after(Hachage).run_if(au_tick_d_instantane),
+        );
     }
 }
 
@@ -384,17 +401,10 @@ type LectureAeronef = (
     Option<&'static Avion>,
 );
 
-/// Copie l'état et le confie au thread d'écriture.
+/// Copie l'état (système : [`photographier`] le lance sur un `World`).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn collecter(
-    (tick, hash, catalogue, donnees, horloge, ecrivain): (
-        Res<Tick>,
-        Res<StateHash>,
-        Res<Catalogue>,
-        Res<Donnees>,
-        Res<Horloge>,
-        Res<Ecrivain>,
-    ),
+fn photo(
+    horloge: Res<Horloge>,
     (actives, tiles, zombies, stocks): (Res<TilesActives>, Query<&TileActive>, Query<&Zombies>, Res<Stocks>),
     (unites, aeronefs, depots, constructions): (
         Query<LectureUnite>,
@@ -417,8 +427,8 @@ fn collecter(
         Res<Pertes>,
         Res<Bilan>,
     ),
-) {
-    let debut = std::time::Instant::now();
+    (champs, planifications, chargements): (Res<Champs>, Res<Planifications>, Res<Chargements>),
+) -> Etat {
     let tiles: Vec<TileSauvee> = actives
         .0
         .iter()
@@ -468,7 +478,7 @@ fn collecter(
     d.sort_unstable_by_key(|x| x.numero);
     let mut c: Vec<Construction> = constructions.iter().cloned().collect();
     c.sort_unstable_by_key(|x| x.numero);
-    let etat = Etat {
+    Etat {
         horloge: horloge.depart,
         tiles,
         stocks: stocks.clone(),
@@ -489,26 +499,45 @@ fn collecter(
         },
         groupes_en_attente: groupes.0.clone(),
         aeronefs_en_attente: attente_aeronefs.0.clone(),
-    };
+        champs: champs.sauver(),
+        itineraires_en_cours: planifications.en_cours(),
+        chargements: chargements.en_cours(),
+    }
+}
+
+/// Confie l'état copié au thread d'écriture.
+fn envoyer(
+    etat: In<Etat>,
+    tick: Res<Tick>,
+    hash: Res<StateHash>,
+    catalogue: Res<Catalogue>,
+    donnees: Res<Donnees>,
+    ecrivain: Res<Ecrivain>,
+) {
     let e = Entete { tick: tick.0, hash: hash.0, ..entete_du_monde(&catalogue, &donnees) };
-    debug!("instantané du tick {} copié en {:.1} ms", tick.0, debut.elapsed().as_secs_f64() * 1000.0);
-    match ecrivain.0.try_send((e, Box::new(etat))) {
+    match ecrivain.0.try_send((e, Box::new(etat.0))) {
         Ok(()) => {}
         Err(TrySendError::Full(_)) => warn!("instantané du tick {} sauté : le précédent s'écrit encore", tick.0),
         Err(TrySendError::Disconnected(_)) => error!("instantané du tick {} : thread d'écriture arrêté", tick.0),
     }
 }
 
-/// Instantanés lisibles du dossier, par tick décroissant, avec leur raison quand ils ne le sont pas.
-pub fn examiner(dossier: &Path, attendu: &Entete) -> BTreeMap<PathBuf, Result<u64, String>> {
-    instantanes(dossier)
-        .into_iter()
-        .map(|p| {
-            let r = std::fs::read(&p)
-                .map_err(|e| e.to_string())
-                .and_then(|o| lire_entete(&o))
-                .and_then(|e| e.reprendre_dans(attendu).map(|()| e.tick));
-            (p, r)
-        })
-        .collect()
+/// L'état de `world`, tel qu'un instantané le garde.
+pub fn photographier(world: &mut World) -> Result<Etat, String> {
+    use bevy::ecs::system::RunSystemOnce;
+    world.run_system_once(photo).map_err(|e| e.to_string())
+}
+
+/// Le plus récent instantané de `dossier` qui soit de ce monde (`attendu`) et lisible, et
+/// pourquoi les plus récents ont été écartés.
+pub fn le_plus_recent(dossier: &Path, attendu: &Entete) -> (Option<reprise::Reprise>, Vec<String>) {
+    let mut ecartes = Vec::new();
+    for f in instantanes(dossier) {
+        let lu = std::fs::read(&f).map_err(|e| e.to_string()).and_then(|o| decoder(&o));
+        match lu.and_then(|(e, etat)| e.reprendre_dans(attendu).map(|()| (e, etat))) {
+            Ok((entete, etat)) => return (Some(reprise::Reprise { entete, etat }), ecartes),
+            Err(e) => ecartes.push(format!("{} : {e}", f.display())),
+        }
+    }
+    (None, ecartes)
 }

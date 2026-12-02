@@ -123,6 +123,9 @@ type Travail = (Arc<Demande>, Sender<Option<Vec<Pas>>>);
 #[derive(Resource)]
 pub struct Planifications {
     en_cours: Mutex<BTreeMap<u32, EnCours>>,
+    /// Calculs en cours au tick d'un instantané repris : (but, tick de reprise), relancés
+    /// au premier tick pour être repris au même tick qu'avant l'arrêt.
+    relances: Mutex<BTreeMap<u32, (Pos, u64)>>,
     /// File du pool ; fermée quand la ressource disparaît, les ouvriers s'arrêtent.
     travaux: Option<Sender<Travail>>,
 }
@@ -144,7 +147,11 @@ impl Default for Planifications {
                 Err(e) => error!("itinéraires : ouvrier {k} impossible : {e}"),
             }
         }
-        Planifications { en_cours: Mutex::default(), travaux: (lances > 0).then_some(envoi) }
+        Planifications {
+            en_cours: Mutex::default(),
+            relances: Mutex::default(),
+            travaux: (lances > 0).then_some(envoi),
+        }
     }
 }
 
@@ -156,6 +163,16 @@ impl Planifications {
     /// Aucun calcul en cours.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+    /// Calculs en cours : (unité, but, tick de reprise), par numéro.
+    pub fn en_cours(&self) -> Vec<(u32, Pos, u64)> {
+        let e = self.en_cours.lock().unwrap_or_else(PoisonError::into_inner);
+        e.iter().map(|(n, c)| (*n, c.but, c.pret_au)).collect()
+    }
+    /// Calculs à relancer au premier tick (reprise d'un instantané).
+    pub fn relancer(&self, liste: &[(u32, Pos, u64)]) {
+        let mut r = self.relances.lock().unwrap_or_else(PoisonError::into_inner);
+        r.extend(liste.iter().map(|&(n, but, pret_au)| (n, (but, pret_au))));
     }
     /// Oublie le calcul en cours d'une unité disparue.
     pub fn oublier(&self, numero: u32) {
@@ -186,6 +203,21 @@ pub fn planifier(
     mut activer: MessageWriter<ActiverTile>,
 ) {
     let mut en_cours = planifications.en_cours.lock().unwrap_or_else(PoisonError::into_inner);
+    let grille_active = || {
+        Grille::new(
+            actives.0.iter().filter_map(|(id, &e)| tiles.get(e).ok().map(|t| (*id, t.terrain.clone()))).collect(),
+        )
+    };
+    // Reprise d'un instantané : les calculs qui étaient en cours, relancés pour leur tick.
+    let relances = std::mem::take(&mut *planifications.relances.lock().unwrap_or_else(PoisonError::into_inner));
+    if !relances.is_empty() {
+        let grille = grille_active();
+        for (u, m, _, _) in &unites {
+            let Some(&(but, pret_au)) = relances.get(&u.numero) else { continue };
+            let Some(d) = demande(&catalogue, &routes, &grille, u.genre, m.pos, but) else { continue };
+            en_cours.insert(u.numero, EnCours { but, pret_au, tache: planifications.lancer(d) });
+        }
+    }
     // Unités à lancer : (numéro, type, départ, but), triées par numéro.
     let mut a_lancer = Vec::new();
     let mut a_activer = std::collections::BTreeSet::new();
@@ -231,24 +263,34 @@ pub fn planifier(
         return;
     }
     a_lancer.sort_unstable_by_key(|x| x.0);
-    let grille = Grille::new(
-        actives.0.iter().filter_map(|(id, &e)| tiles.get(e).ok().map(|t| (*id, t.terrain.clone()))).collect(),
-    );
+    let grille = grille_active();
     for (numero, genre, depart, but) in a_lancer.into_iter().take(MAX_LANCEMENTS) {
-        let Some(t) = catalogue.unite(genre) else { continue };
-        let demande = Demande {
-            grille: grille.clone(),
-            reseau: routes.0.clone(),
-            classe: t.itineraire,
-            vitesse: t.vitesse_marche,
-            // Véhicule : sa vitesse maximale sur la route ; à pied, on marche aussi sur la route.
-            vitesse_route: if t.vehicule.is_some() { t.vitesse_course } else { t.vitesse_marche },
-            depart,
-            but,
-        };
-        let tache = planifications.lancer(demande);
+        let Some(d) = demande(&catalogue, &routes, &grille, genre, depart, but) else { continue };
+        let tache = planifications.lancer(d);
         en_cours.insert(numero, EnCours { but, pret_au: tick.0 + DELAI_CHEMIN, tache });
     }
+}
+
+/// Demande d'itinéraire d'une unité de type `genre`, de `depart` à `but`.
+fn demande(
+    catalogue: &Catalogue,
+    routes: &Routes,
+    grille: &Grille,
+    genre: beta1_common::catalogue::IdUnite,
+    depart: Pos,
+    but: Pos,
+) -> Option<Demande> {
+    let t = catalogue.unite(genre)?;
+    Some(Demande {
+        grille: grille.clone(),
+        reseau: routes.0.clone(),
+        classe: t.itineraire,
+        vitesse: t.vitesse_marche,
+        // Véhicule : sa vitesse maximale sur la route ; à pied, on marche aussi sur la route.
+        vitesse_route: if t.vehicule.is_some() { t.vitesse_course } else { t.vitesse_marche },
+        depart,
+        but,
+    })
 }
 
 crate::sauvegarde::format::sauver_struct!(Trajet { pour, pas, arrivee, echec, reste, detour_apres, version });

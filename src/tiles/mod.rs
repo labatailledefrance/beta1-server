@@ -86,7 +86,19 @@ struct Chargement {
 
 /// Chargements en cours, par tile.
 #[derive(Resource, Default)]
-struct Chargements(BTreeMap<TileId, Chargement>);
+pub struct Chargements(BTreeMap<TileId, Chargement>);
+
+impl Chargements {
+    /// Tiles en cours de lecture et leur tick de mise en service.
+    pub fn en_cours(&self) -> Vec<(TileId, u64)> {
+        self.0.iter().map(|(t, c)| (*t, c.pret_au)).collect()
+    }
+    /// Relance la lecture de `t`, mise en service à `pret_au` (reprise d'un instantané).
+    pub fn relancer(&mut self, publication: Option<Arc<Publication>>, t: TileId, pret_au: u64) {
+        let tache = IoTaskPool::get().spawn(async move { charger(publication.as_deref(), t) });
+        self.0.insert(t, Chargement { pret_au, tache });
+    }
+}
 
 /// Plugin des tiles.
 pub struct TilesPlugin {
@@ -112,8 +124,8 @@ impl Plugin for TilesPlugin {
     }
 }
 
-fn premier_tick(tick: Res<Tick>) -> bool {
-    tick.0 == 1
+fn premier_tick(tick: Res<Tick>, depart: Res<crate::app::TickDeDepart>) -> bool {
+    tick.0 == depart.0 + 1
 }
 
 fn demander_le_scenario(scenario: Res<TilesDuScenario>, mut demandes: MessageWriter<ActiverTile>) {
@@ -124,13 +136,17 @@ fn demander_le_scenario(scenario: Res<TilesDuScenario>, mut demandes: MessageWri
 fn bloquer(actives: Res<TilesActives>, mut lus: MessageReader<Bloquer>, mut tiles: Query<&mut TileActive>) {
     for b in lus.read() {
         let Some(mut tile) = actives.0.get(&b.tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
-        let terrain = Arc::make_mut(&mut tile.terrain);
-        for &c in &b.cases {
-            let Some(p) = terrain.passage.get_mut(c as usize) else { continue };
-            *p &= !(terrain::P_PIETON | terrain::P_ZOMBIE);
-            if b.vue {
-                *p |= terrain::P_BATI;
-            }
+        fermer(Arc::make_mut(&mut tile.terrain), &b.cases, b.vue);
+    }
+}
+
+/// Ferme le passage des `cases` du terrain (et la vue, avec `vue`).
+pub fn fermer(terrain: &mut Terrain, cases: &[u32], vue: bool) {
+    for &c in cases {
+        let Some(p) = terrain.passage.get_mut(c as usize) else { continue };
+        *p &= !(terrain::P_PIETON | terrain::P_ZOMBIE);
+        if vue {
+            *p |= terrain::P_BATI;
         }
     }
 }

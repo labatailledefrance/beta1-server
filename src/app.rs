@@ -34,6 +34,7 @@ use crate::incendies::IncendiesPlugin;
 use crate::logistique::LogistiquePlugin;
 use crate::meteo::MeteoPlugin;
 use crate::routes::RoutesPlugin;
+use crate::sauvegarde::reprise::{Reprise, ReprisePlugin};
 use crate::tiles::{Publication, TilesPlugin};
 use crate::unites::{UnitesPlugin, tiles_des_groupes};
 use crate::vehicules::VehiculesPlugin;
@@ -62,6 +63,12 @@ pub enum Phase {
     Sortie,
 }
 
+/// Tick où la partie a (re)démarré : 0, ou celui de l'instantané repris. Ce qui a lieu
+/// à un tick fixé après le démarrage (tiles du scénario, mise en service du réseau)
+/// se compte à partir de lui.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TickDeDepart(pub u64);
+
 /// Tick courant ; seul `app.rs` l'écrit, en `FixedFirst`.
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tick(pub u64);
@@ -86,6 +93,8 @@ pub struct Monde {
     pub publication: Option<Arc<Publication>>,
     /// Scénario joué ; `None` : rien au départ (tests d'un plugin seul).
     pub scenario: Option<Scenario>,
+    /// Instantané repris : le monde repart de son état au lieu du scénario.
+    pub reprise: Option<Arc<Reprise>>,
 }
 
 /// Population de départ des tiles, telle que le `Welcome` la donne aux clients.
@@ -104,7 +113,7 @@ impl Monde {
             format!("scénario « {scenario} » absent du catalogue (scénarios : {})", ids.join(", "))
         })?;
         let scenario = Some(s.clone());
-        Ok(Monde { catalogue, publication, scenario })
+        Ok(Monde { catalogue, publication, scenario, reprise: None })
     }
 
     /// Population de départ des tiles (protocole) : publication, densité, zones peuplées.
@@ -138,7 +147,7 @@ impl Monde {
 /// Monde sans données ni tile active : celui des tests d'un plugin seul.
 impl From<Catalogue> for Monde {
     fn from(catalogue: Catalogue) -> Monde {
-        Monde { catalogue, publication: None, scenario: None }
+        Monde { catalogue, publication: None, scenario: None, reprise: None }
     }
 }
 
@@ -165,7 +174,8 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         FixedUpdate,
         (Entrees, Tiles, Perception, Decision, Mouvement, Combat, Logistique, Nettoyage, Sortie).chain(),
     );
-    app.init_resource::<Tick>().add_systems(FixedFirst, avancer);
+    let depart = monde.reprise.as_ref().map_or(0, |r| r.entete.tick);
+    app.insert_resource(Tick(depart)).insert_resource(TickDeDepart(depart)).add_systems(FixedFirst, avancer);
     // Tiles du scénario, et celles où il place des groupes et des aéronefs.
     let mut tiles_initiales: Vec<TileId> = monde
         .scenario
@@ -181,6 +191,10 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         .unwrap_or_default();
     tiles_initiales.sort_unstable();
     tiles_initiales.dedup();
+    // Reprise : les tiles de l'instantané sont chargées avant le premier tick ([`ReprisePlugin`]).
+    if monde.reprise.is_some() {
+        tiles_initiales.clear();
+    }
     let graphe = monde.publication.as_ref().map(|p| p.racine.join("graphe.bin")).filter(|f| f.is_file());
     app.insert_resource(DepartEnCours(monde.depart()));
     app.insert_resource(ScenarioEnCours(monde.scenario));
@@ -199,6 +213,10 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         IncendiesPlugin,
         ConstructionsPlugin,
     ));
+    // Ajoutée la dernière : elle remplace ce que les autres ont posé d'après le scénario.
+    if let Some(r) = monde.reprise {
+        app.add_plugins(ReprisePlugin(r));
+    }
     app
 }
 

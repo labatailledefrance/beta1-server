@@ -99,7 +99,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             None
         }
     };
-    let monde = app::Monde::new(catalogue, publication, &args.scenario)?;
+    let mut monde = app::Monde::new(catalogue, publication, &args.scenario)?;
     let initiales = monde.scenario.as_ref().map_or(0, |s| s.tiles_actives.len());
     let affichage = blake3::Hash::from(monde.catalogue.affichage.hash());
     let styles = monde.catalogue.affichage.contenu().styles.len();
@@ -123,6 +123,21 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         "catalogue {hash} ; affichage {affichage} ({styles} styles, hors du hash d'état) ; scénario « {} » : {initiales} tiles actives au démarrage",
         args.scenario
     );
+    // Reprise du plus récent instantané de ce monde, s'il y en a un (A-13).
+    if let Some(d) = &args.sauvegardes {
+        let attendu = sauvegarde::entete_de(&monde.catalogue, monde.publication.as_deref());
+        let (reprise, ecartes) = sauvegarde::le_plus_recent(d, &attendu);
+        for e in ecartes {
+            eprintln!("instantané écarté : {e}");
+        }
+        match reprise {
+            Some(r) => {
+                eprintln!("reprise du tick {} (hash d'état {:016x})", r.entete.tick, r.entete.hash);
+                monde.reprise = Some(Arc::new(r));
+            }
+            None => eprintln!("aucun instantané de ce monde dans {} : partie neuve", d.display()),
+        }
+    }
     let shared = Arc::new(Shared::new(
         monde.camera(),
         monde.depart(),
@@ -130,12 +145,14 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         monde.catalogue.affichage.octets().to_vec(),
     ));
     // Temps réel (A-02) : le tick 0 est maintenant, ou l'heure imposée par un essai.
-    let horloge = match args.depart {
-        Some(depart) => {
+    let horloge = match (args.depart, &monde.reprise) {
+        // Reprise : le temps continue depuis le tick 0 de la partie.
+        (_, Some(r)) => Horloge { depart: r.etat.horloge },
+        (Some(depart), None) => {
             eprintln!("essai : tick 0 à {depart} ms UTC (--depart)");
             Horloge { depart }
         }
-        None => Horloge::maintenant(),
+        (None, None) => Horloge::maintenant(),
     };
     shared.fixer_horloge(horloge);
     reseau::listen(TcpListener::bind(&args.listen)?, shared.clone());
@@ -150,17 +167,6 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     }
     // Journaux (info!, error!) : MinimalPlugins n'a pas le LogPlugin.
     if let Some(d) = &args.sauvegardes {
-        // Reprise à venir : pour l'instant, on dit seulement ce qui serait repris.
-        let attendu = sauvegarde::entete_du_monde(
-            app.world().resource::<beta1_server::catalogue::Catalogue>(),
-            app.world().resource::<beta1_server::tiles::Donnees>(),
-        );
-        for (f, r) in sauvegarde::examiner(d, &attendu) {
-            match r {
-                Ok(tick) => eprintln!("instantané {} (tick {tick}) : de ce monde", f.display()),
-                Err(e) => eprintln!("instantané {} : d'un autre monde ({e})", f.display()),
-            }
-        }
         eprintln!("instantanés : {} toutes les 5 min", d.display());
     }
     app.add_plugins((

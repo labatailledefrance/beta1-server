@@ -177,5 +177,5 @@ pub fn monde(publication: Option<Arc<Publication>>, tiles: Vec<TileId>) -> Monde
     s.tiles_actives = tiles;
     s.groupes.clear();
     s.aeronefs.clear();
-    Monde { catalogue: c, publication, scenario: Some(s) }
+    Monde { catalogue: c, publication, scenario: Some(s), reprise: None }
 }
