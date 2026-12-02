@@ -186,7 +186,21 @@ pub fn calculer(grille: &Grille, sources: &[[i32; 2]]) -> Champ {
 struct EnCours {
     pret_au: u64,
     recu: Receiver<Champ>,
+    /// Cases des buts : de quoi le relancer à la reprise d'un instantané.
+    sources: Vec<[i32; 2]>,
 }
+
+/// Ce qu'un instantané garde des champs : les cases des buts de ceux en service, et celles
+/// des calculs en cours avec leur tick de reprise. Les champs se recalculent à l'identique
+/// tant que le terrain n'a pas changé depuis leur lancement.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ChampsSauves {
+    /// Sources des deux champs en service (chasse, attirance) ; vide : champ vide.
+    pub sources: [Vec<[i32; 2]>; 2],
+    /// Calculs en cours : (tick de reprise, sources).
+    pub en_cours: [Option<(u64, Vec<[i32; 2]>)>; 2],
+}
+crate::sauvegarde::format::sauver_struct!(ChampsSauves { sources, en_cours });
 
 /// Les deux champs en service et ceux en cours de calcul.
 #[derive(Resource, Default)]
@@ -196,9 +210,39 @@ pub struct Champs {
     /// Vers les buts des zombies attirés.
     pub attire: Arc<Champ>,
     en_cours: [Option<EnCours>; 2],
+    /// Sources des deux champs en service.
+    sources: [Vec<[i32; 2]>; 2],
 }
 
 impl Champs {
+    /// Ce qu'un instantané en garde.
+    pub fn sauver(&self) -> ChampsSauves {
+        ChampsSauves {
+            sources: self.sources.clone(),
+            en_cours: [0, 1].map(|k| self.en_cours[k].as_ref().map(|c| (c.pret_au, c.sources.clone()))),
+        }
+    }
+
+    /// Champs d'un instantané, sur la `grille` des tiles reprises : ceux en service sont
+    /// recalculés tout de suite, ceux en cours relancés pour le même tick.
+    pub fn reprendre(s: &ChampsSauves, grille: &Grille) -> Champs {
+        let champ = |sources: &Vec<[i32; 2]>| {
+            Arc::new(if sources.is_empty() { Champ::default() } else { calculer(grille, sources) })
+        };
+        Champs {
+            chasse: champ(&s.sources[0]),
+            attire: champ(&s.sources[1]),
+            en_cours: [0, 1].map(|k| {
+                s.en_cours[k].as_ref().map(|(pret_au, sources)| EnCours {
+                    pret_au: *pret_au,
+                    recu: lancer(grille.clone(), sources.clone()),
+                    sources: sources.clone(),
+                })
+            }),
+            sources: s.sources.clone(),
+        }
+    }
+
     /// Champ suivi par un zombie dans cet état.
     pub fn de(&self, etat: Etat) -> Option<&Champ> {
         match etat {
@@ -240,6 +284,7 @@ pub fn mettre_a_jour(
         {
             // Un calcul perdu (thread paniqué) laisse un champ vide : les zombies vont droit.
             let champ = Arc::new(c.recu.recv().unwrap_or_default());
+            champs.sources[k] = c.sources;
             if k == 0 {
                 champs.chasse = champ;
             } else {
@@ -261,6 +306,7 @@ pub fn mettre_a_jour(
         }
         if buts.is_empty() {
             let vide = Arc::new(Champ::default());
+            champs.sources[k] = Vec::new();
             if k == 0 {
                 champs.chasse = vide;
             } else {
@@ -274,8 +320,9 @@ pub fn mettre_a_jour(
         // Un but sur un mur ou dans un bâtiment : la case praticable la plus proche.
         let sources: BTreeSet<[i32; 2]> =
             buts.into_values().filter_map(|p| grille.case_proche(p, ACCROCHE, P_ZOMBIE)).map(case_globale).collect();
-        let recu = lancer(grille, sources.into_iter().collect());
-        champs.en_cours[k] = Some(EnCours { pret_au: t + DELAI, recu });
+        let sources: Vec<[i32; 2]> = sources.into_iter().collect();
+        let recu = lancer(grille, sources.clone());
+        champs.en_cours[k] = Some(EnCours { pret_au: t + DELAI, recu, sources });
     }
 }
 

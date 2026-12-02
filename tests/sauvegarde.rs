@@ -6,7 +6,7 @@ use beta1_common::geo::TileId;
 use beta1_server::app;
 use beta1_server::catalogue::Catalogue;
 use beta1_server::determinisme::StateHash;
-use beta1_server::sauvegarde::{self, SauvegardePlugin, decoder, encoder, entete_du_monde, instantanes};
+use beta1_server::sauvegarde::{self, SauvegardePlugin, decoder, encoder, entete_du_monde, instantanes, photographier};
 use beta1_server::tiles::Donnees;
 
 const T: TileId = TileId { ix: 145, iy: 6838 };
@@ -67,4 +67,128 @@ fn instantanes_ecrits_relus_et_tries() {
     o[n - 1] ^= 1;
     assert_eq!(decoder(&o).err().as_deref(), Some("somme du contenu fausse"));
     assert!(decoder(&o[..n - 1]).is_err());
+}
+
+/// Un monde repris de son instantané continue comme s'il ne s'était pas arrêté : même hash
+/// d'état, tick après tick, que le monde continué (ordre de marche en cours compris).
+#[test]
+fn reprise_exacte() {
+    use beta1_common::protocol::Consigne;
+    use beta1_server::sauvegarde::reprise::Reprise;
+    use beta1_server::unites::{OrdreJoueur, Unite};
+
+    let d = commun::dossier();
+    let p = commun::ouvrir(&[&[T]]);
+    let periode = 100;
+    let m = app::Monde::new(commun::brest(), Some(p.clone()), "officiel").unwrap();
+    let mut a = app::app(m, 2, false);
+    a.add_plugins(SauvegardePlugin { dossier: Some(d.clone()), periode });
+    app::verifier(&mut a).unwrap();
+    app::avancer_de(&mut a, 90);
+    // Ordre au tick 91 : l'itinéraire est encore en calcul au tick de l'instantané (repris à 121).
+    let mut q = a.world_mut().query::<(&Unite, &beta1_server::unites::Mobile)>();
+    let (unites, depart): (Vec<u32>, _) = {
+        let v: Vec<_> = q.iter(a.world()).map(|(u, m)| (u.numero, m.pos)).collect();
+        (v.iter().map(|x| x.0).collect(), v[0].1)
+    };
+    a.world_mut()
+        .write_message(OrdreJoueur { unites, consigne: Consigne::Rejoindre { but: depart.offset([40.0, 0.0]) } });
+    app::avancer_de(&mut a, periode - 90);
+    let en_calcul = a.world().resource::<beta1_server::unites::Planifications>().en_cours();
+    assert!(!en_calcul.is_empty(), "des itinéraires en calcul au tick de l'instantané");
+    let debut = std::time::Instant::now();
+    while instantanes(&d).is_empty() {
+        assert!(debut.elapsed().as_secs() < 20, "instantané pas écrit");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let (entete, etat) = decoder(&std::fs::read(&instantanes(&d)[0]).unwrap()).unwrap();
+    assert_eq!(entete.tick, periode);
+    // Reprise dans une autre App, du même catalogue et des mêmes tiles.
+    let mut m = app::Monde::new(commun::brest(), Some(p), "officiel").unwrap();
+    m.reprise = Some(std::sync::Arc::new(Reprise { entete, etat }));
+    let mut b = app::app(m, 2, false);
+    app::verifier(&mut b).unwrap();
+    let hash = |x: &bevy::prelude::App| x.world().resource::<StateHash>().0;
+    let tick = |x: &bevy::prelude::App| x.world().resource::<beta1_server::app::Tick>().0;
+    assert_eq!((tick(&b), hash(&b)), (tick(&a), hash(&a)), "même point de départ");
+    for k in 1..=400 {
+        app::avancer_de(&mut a, 1);
+        app::avancer_de(&mut b, 1);
+        if hash(&b) != hash(&a) {
+            let (x, y) = (photographier(a.world_mut()).unwrap(), photographier(b.world_mut()).unwrap());
+            let differe = [
+                ("tiles", x.tiles != y.tiles),
+                ("stocks", x.stocks != y.stocks),
+                ("unités", x.unites != y.unites),
+                ("aéronefs", x.aeronefs != y.aeronefs),
+                ("dépôts", x.depots != y.depots),
+                ("constructions", x.constructions != y.constructions),
+                ("bombes", x.bombes != y.bombes),
+                ("feux", x.incendies != y.incendies),
+                ("bruits", x.bruits != y.bruits),
+                ("compteurs", x.compteurs != y.compteurs),
+            ];
+            let premiere = x
+                .tiles
+                .iter()
+                .zip(&y.tiles)
+                .flat_map(|(p, q)| p.zombies.iter().zip(&q.zombies))
+                .filter(|(p, q)| p != q)
+                .take(2)
+                .collect::<Vec<_>>();
+            panic!("écart au tick {} ({k} après la reprise) : {differe:?}\n{premiere:#?}", tick(&a));
+        }
+    }
+}
+
+/// Vraies tiles de Brest, un zombie par habitant, groupe armé : reprise exacte en plein combat.
+#[test]
+fn reprise_exacte_en_combat_a_brest() {
+    use beta1_server::sauvegarde::reprise::Reprise;
+    use std::path::Path;
+    use std::sync::Arc;
+
+    let sortie = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/generated/essai-ci/sortie");
+    if !sortie.join("paquets").is_dir() {
+        eprintln!("pas de tiles de Brest : essai sauté");
+        return;
+    }
+    let pub_ = commun::dossier();
+    std::fs::create_dir_all(pub_.join("departements")).unwrap();
+    std::os::unix::fs::symlink(sortie.canonicalize().unwrap(), pub_.join("departements/D029")).unwrap();
+    commun::ecrire_index(&pub_, commun::index_des_paquets(&sortie.join("paquets")));
+    std::fs::write(pub_.join("COMPLET"), "").unwrap();
+    let p = Arc::new(beta1_server::tiles::Publication::ouvrir(&pub_, 4).unwrap());
+    let d = commun::dossier();
+    let periode = 400;
+    let m = app::Monde::new(commun::brest(), Some(p.clone()), "officiel").unwrap();
+    let mut a = app::app(m, 8, false);
+    a.add_plugins(SauvegardePlugin { dossier: Some(d.clone()), periode });
+    app::verifier(&mut a).unwrap();
+    app::avancer_de(&mut a, periode);
+    let debut = std::time::Instant::now();
+    while instantanes(&d).is_empty() {
+        assert!(debut.elapsed().as_secs() < 30, "instantané pas écrit");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let octets = std::fs::read(&instantanes(&d)[0]).unwrap();
+    let (entete, etat) = decoder(&octets).unwrap();
+    let zombies: usize = etat.tiles.iter().map(|t| t.zombies.len()).sum();
+    let chasse =
+        etat.tiles.iter().flat_map(|t| &t.zombies).filter(|z| z.etat != beta1_server::zombies::Etat::Errance).count();
+    eprintln!(
+        "Brest : instantané de {} ko, {zombies} zombies ({chasse} en chasse), {} unités",
+        octets.len() / 1000,
+        etat.unites.len()
+    );
+    let mut m = app::Monde::new(commun::brest(), Some(p), "officiel").unwrap();
+    m.reprise = Some(Arc::new(Reprise { entete, etat }));
+    let mut b = app::app(m, 8, false);
+    app::verifier(&mut b).unwrap();
+    let hash = |x: &bevy::prelude::App| x.world().resource::<StateHash>().0;
+    for k in 1..=600 {
+        app::avancer_de(&mut a, 1);
+        app::avancer_de(&mut b, 1);
+        assert_eq!(hash(&b), hash(&a), "écart {k} ticks après la reprise");
+    }
 }

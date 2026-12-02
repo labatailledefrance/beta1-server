@@ -15,7 +15,7 @@ cargo run --profile rapide -- --tiles /chemin/<publication>    # tiles de la cha
 
 Le dossier des mods vient de `--mods` ou de la variable `MODS` (`/mods` dans l'image, `mods` par défaut). La publication de tiles vient de `--tiles` ou de `TILES` (posée par le chart) ; sans elle, tout est mer : c'est le cas des tests et de la CI. Le scénario se choisit par `--scenario` (`officiel` par défaut). Les prévisions météo viennent de `--meteo` ou de `METEO` (`meteo.bin` écrit par le CronJob `meteo`, relu quand il change, ingéré une fois par minute à tick fixé) ; sans elles, météo calme. Le tick 0 est l'heure réelle du démarrage (A-02) ; les tests et `--determinism` gardent une date fixe, et un essai local peut l'imposer par `--depart` (ms UTC, par exemple midi pour y voir clair).
 
-Instantanés du monde (A-13) : avec `--sauvegardes` ou `SAUVEGARDES` (un volume persistant), le serveur écrit toutes les 5 min `monde-<tick>.lbdf` (les 3 derniers gardés) et dit au démarrage lesquels sont de ce monde ; la reprise viendra ensuite.
+Instantanés du monde (A-13) : avec `--sauvegardes` ou `SAUVEGARDES` (un volume persistant), le serveur écrit toutes les 5 min `monde-<tick>.lbdf` (les 3 derniers gardés) et reprend au démarrage le plus récent qui soit de ce monde (sinon, partie neuve ; les instantanés écartés sont dits).
 
 ## Organisation
 
@@ -159,8 +159,9 @@ Genres d'objets : `style` (style régional des bâtiments, B-02 : départements 
 - Toutes les 5 min (`sauvegarde::PERIODE`), après le hash d'état, la simulation copie tout son état (tiles actives et leurs zombies, compteurs des tiles inertes, unités et leurs trajets, armes, colonnes, véhicules, aéronefs, dépôts, constructions, bombes en vol, feux, bruits, compteurs, groupes et aéronefs du scénario pas encore posés, heure du tick 0) ; un thread l'écrit : fichier temporaire, `fsync`, renommage, `fsync` du dossier, les 3 derniers gardés. Si le disque ne suit pas, l'instantané suivant est sauté, la simulation n'attend pas.
 - Format écrit à la main sur le codec de `beta1-common` (trait `Sauver`, déclaré champ par champ dans le module de chaque type) ; flottants au bit près (P-06) ; somme BLAKE3 du contenu vérifiée à la lecture ; relu puis réécrit, mêmes octets.
 - **En-tête** : hash du catalogue, publication de tiles, version du serveur, tick, hash d'état. Un instantané d'un autre catalogue, d'autres tiles ou d'un autre serveur n'est pas repris (H-01 : pas de migration), avec la raison.
-- Pas gardés : les calculs en tâche de fond en cours (itinéraires, champs de poursuite, chargement des tiles), relancés à la reprise ; la météo, réingérée.
-- À venir : la reprise au démarrage.
+- Calculs en tâche de fond : l'instantané garde leurs entrées (sources des champs de poursuite en service et en cours, itinéraires en calcul, tiles en lecture) et leur tick de reprise ; à la reprise, ils sont recalculés ou relancés pour le même tick. Ils ne diffèrent que si le terrain a changé entre leur lancement et l'instantané. La météo n'est pas gardée : elle est réingérée.
+- **Reprise** (`ReprisePlugin`, ajouté le dernier) : même tick, même hash d'état, même heure du tick 0 ; tiles actives lues avant le premier tick avec leurs zombies et les cases fermées par les constructions bâties ; unités, aéronefs, dépôts (ceux du scénario remplacés), constructions, bombes, feux, compteurs et listes d'attente du scénario repris. Ce qui a lieu à un tick fixé après le démarrage se compte depuis `TickDeDepart` ; le réseau routier, en service avant l'arrêt, l'est dès le premier tick (que la simulation attend). C'est le seul endroit qui écrit les composants de plusieurs plugins, une fois, avant le premier tick.
+- **Exactitude vérifiée** : un monde repris et le monde continué ont le même hash d'état tick après tick (400 ticks avec un itinéraire en calcul au tick de l'instantané ; 600 ticks en plein combat à Brest, 65 536 zombies dont 4 549 en chasse, instantané de 4,4 Mo).
 
 ## Règles
 

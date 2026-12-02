@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::IdConstruction;
+use beta1_common::catalogue::{IdConstruction, TypeConstruction};
 pub use beta1_common::emprise::{Emprise, TOLERANCE};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
@@ -329,10 +329,9 @@ fn travailler(
             c.drapeaux = drapeaux;
         }
         if c.batie() {
-            let vue = t.hauteur * f32::from(c.niveau + 1) > HAUTEUR_OEIL;
             info!("construction {} bâtie : {} niveau {}", c.numero, t.id, c.niveau);
-            if c.niveau == 0 || vue {
-                for (id, k) in emprise.cases() {
+            if let Some((vue, cases)) = cases_fermees(c, t) {
+                for (id, k) in cases {
                     baties.0.insert((id, k));
                     a_bloquer.entry((id, vue)).or_default().push(k as u32);
                 }
@@ -340,6 +339,13 @@ fn travailler(
         }
     }
     bloquer.write_batch(a_bloquer.into_iter().map(|((tile, vue), cases)| Bloquer { tile, cases, vue }));
+}
+
+/// Cases que ferme une construction bâtie, et si elles coupent la vue ; `None` : aucune
+/// (un élément empilé plus bas que l'œil ne change rien au passage, déjà fermé dessous).
+pub fn cases_fermees(c: &Construction, t: &TypeConstruction) -> Option<(bool, Vec<(TileId, usize)>)> {
+    let vue = t.hauteur * f32::from(c.niveau + 1) > HAUTEUR_OEIL;
+    (c.niveau == 0 || vue).then(|| (vue, Emprise::de(t, c.pos, c.cap).cases()))
 }
 
 /// Deux fois par seconde, l'état des constructions par tile, pour les clients ; une tile

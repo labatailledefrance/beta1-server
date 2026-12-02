@@ -108,6 +108,19 @@ pub struct Zombies {
     decisions: Vec<Decision>,
 }
 
+impl Zombies {
+    /// Zombies d'une tile reprise d'un instantané : l'occupation des cases s'en déduit.
+    pub fn repris(liste: Vec<Zombie>, sans_place: u32) -> Zombies {
+        let mut occupation = vec![0u8; beta1_common::tile::sections::GRID * beta1_common::tile::sections::GRID];
+        for z in &liste {
+            if let Some(o) = terrain::case(z.local).and_then(|k| occupation.get_mut(k)) {
+                *o = o.saturating_add(1);
+            }
+        }
+        Zombies { liste, occupation, sans_place, decisions: Vec::new() }
+    }
+}
+
 /// Prochain identifiant de zombie.
 #[derive(Resource, Debug, Default)]
 pub struct ProchainZombie(pub u32);

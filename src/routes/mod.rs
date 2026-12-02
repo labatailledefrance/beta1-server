@@ -84,8 +84,11 @@ impl Plugin for RoutesPlugin {
     }
 }
 
-fn au_tick_de_service(tick: Res<Tick>) -> bool {
-    tick.0 == EN_SERVICE
+/// Tick de mise en service : [`EN_SERVICE`] ; à la reprise d'un instantané plus tardif, le
+/// premier tick (le réseau était en service avant l'arrêt), que la simulation attend.
+fn au_tick_de_service(tick: Res<Tick>, depart: Res<crate::app::TickDeDepart>) -> bool {
+    let service = if depart.0 == 0 { EN_SERVICE } else { (depart.0 + 1).max(EN_SERVICE) };
+    tick.0 == service
 }
 
 /// Met le réseau en service ; attend la fin du chargement au besoin.
