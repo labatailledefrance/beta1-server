@@ -491,7 +491,7 @@ fn le_groupe_abat_un_zombie_qui_charge() {
     sans_zombies(&mut a);
     // Les zombies des tiles d'essai ont déjà essuyé des tirs : on compte depuis ici.
     let abattus_avant = a.world().resource::<Abattus>().0;
-    let tires_avant: u64 = a.world_mut().query::<&Feu>().iter(a.world()).map(|f| f.total).sum();
+    let tires_avant: u64 = a.world_mut().query::<&Feu>().iter(a.world()).map(|f| f.total()).sum();
     let u0 = unites(&mut a)[0].1.pos;
     // À 60 m à l'est, tourné vers le groupe : il le voit au tick 60 et charge à 3 m/s.
     poser_zombie(&mut a, 1000, [u0.local[0] + 60.0, u0.local[1]], std::f32::consts::PI);
@@ -502,8 +502,8 @@ fn le_groupe_abat_un_zombie_qui_charge() {
     assert_eq!(q.iter(a.world()).count(), 0, "personne n'a été mordu");
     // Des coups tirés, décomptés des munitions.
     let mut q = a.world_mut().query::<&Feu>();
-    let tires: u64 = q.iter(a.world()).map(|f| f.total).sum();
-    let restants: u64 = q.iter(a.world()).map(|f| u64::from(f.munitions)).sum();
+    let tires: u64 = q.iter(a.world()).map(|f| f.total()).sum();
+    let restants: u64 = q.iter(a.world()).map(|f| f.munitions()).sum();
     assert!(tires > tires_avant);
     assert_eq!(tires + restants, 6 * 300 + 2 * 600);
     eprintln!("zombie abattu en {} coups", tires - tires_avant);
@@ -514,13 +514,13 @@ fn on_ne_tire_pas_de_loin_sur_un_zombie_qui_erre() {
     use beta1_server::unites::Feu;
     let mut a = monde(2);
     sans_zombies(&mut a);
-    let tires_avant: u64 = a.world_mut().query::<&Feu>().iter(a.world()).map(|f| f.total).sum();
+    let tires_avant: u64 = a.world_mut().query::<&Feu>().iter(a.world()).map(|f| f.total()).sum();
     let u0 = unites(&mut a)[0].1.pos;
     // À 150 m, dos tourné : il erre, au-delà de la portée sur les errants (80 m).
     poser_zombie(&mut a, 1000, [u0.local[0] + 150.0, u0.local[1]], 0.0);
     app::avancer_de(&mut a, 30);
     let mut q = a.world_mut().query::<&Feu>();
-    assert_eq!(q.iter(a.world()).map(|f| f.total).sum::<u64>(), tires_avant);
+    assert_eq!(q.iter(a.world()).map(|f| f.total()).sum::<u64>(), tires_avant);
     assert!(zombie(&mut a, 1000).is_some());
 }
 
@@ -565,14 +565,16 @@ fn groupe_de_brest_arme() {
     let ms = debut.elapsed().as_secs_f64() * 1000.0 / (20.0 * perdus_a.unwrap_or(300) as f64);
     let abattus = a.world().resource::<Abattus>().0;
     let mut q = a.world_mut().query::<&Feu>();
-    let (tires, restants): (u64, u64) =
-        q.iter(a.world()).fold((0, 0), |(t, r), f| (t + f.total, r + u64::from(f.munitions)));
+    let (tires, restants): (u64, u64) = q.iter(a.world()).fold((0, 0), |(t, r), f| (t + f.total(), r + f.munitions()));
     // Coups depuis le rechargement = total modulo le chargeur : chaque chargeur vidé a été rechargé.
     let catalogue = commun::base();
     let mut q = a.world_mut().query::<(&Unite, &Feu)>();
     for (u, f) in q.iter(a.world()) {
-        let arme = catalogue.unite(u.genre).and_then(|t| t.arme).and_then(|x| catalogue.arme(x)).unwrap();
-        assert_eq!(u64::from(f.tires), f.total % u64::from(arme.chargeur), "unité {}", u.numero);
+        let ty = catalogue.unite(u.genre).unwrap();
+        for (d, e) in ty.armes.iter().zip(&f.armes) {
+            let arme = catalogue.arme(d.arme).unwrap();
+            assert_eq!(u64::from(e.tires), e.total % u64::from(arme.chargeur), "unité {}", u.numero);
+        }
     }
     let vivants = unites(&mut a).len();
     eprintln!(

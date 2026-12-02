@@ -32,6 +32,13 @@ unite-vt4 = VT4
 
 arme-hk416f = HK416F
 arme-minimi = Minimi
+arme-canon-120 = Canon de 120 mm
+arme-canon-25 = Canon de 25 mm
+arme-canon-40-cta = Canon de 40 mm CTA
+arme-mitrailleuse-12-7 = Mitrailleuse de 12,7
+arme-mitrailleuse-12-7-coaxiale = Coaxiale de 12,7
+arme-mitrailleuse-7-62 = Mitrailleuse de 7,62
+arme-mitrailleuse-7-62-coaxiale = Coaxiale de 7,62
 
 aeronef-nh90-caiman-tth = NH90 Caïman
 aeronef-tigre-had-antichar = Tigre HAD antichar

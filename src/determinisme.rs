@@ -113,8 +113,11 @@ fn hacher(
             h = hash3(h, u64::from(c.numero), u64::from(c.rang));
         }
         if let Some(f) = feu {
-            h = hash3(h ^ f.attente.to_bits() as u64, u64::from(f.munitions) | u64::from(f.rafale) << 32, f.total);
-            h = hash3(h, f.cible.map_or(u64::MAX, |(_, id)| u64::from(id)), f.dernier);
+            h = hash3(h, f.tourelle.to_bits() as u64, f.armes.len() as u64);
+            for a in &f.armes {
+                h = hash3(h ^ a.attente.to_bits() as u64, u64::from(a.munitions) | u64::from(a.rafale) << 32, a.total);
+                h = hash3(h, a.cible.map_or(u64::MAX, |(_, id)| u64::from(id)), a.dernier | u64::from(a.tires) << 48);
+            }
         }
         if let Some(x) = mordue {
             h = hash3(h, x.depuis, x.au);

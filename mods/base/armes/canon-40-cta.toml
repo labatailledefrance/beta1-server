@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# Canon de 40 mm CTA du Jaguar (munition télescopée), en tourelle : obus explosifs.
+# Valeurs publiques approchées, à vérifier ; rayon d'effet, précision et bruit :
+# hypothèses, à régler en tests de jeu (D-06).
+[arme]
+munition = "40 mm CTA"
+portee = 2000.0
+portee_errants = 400.0
+cadence = 200.0
+rafale = [1, 3]
+pause = [1.2, 2.5]
+chargeur = 70
+rechargement = 40.0
+reaction = [1.0, 2.0]
+touche_pres = 0.85
+distance_touche = 800.0
+touche_plancher = 0.05
+facteur_mouvement = 0.5
+portee_bruit = 3000.0
+rayon_effet = 5.0
+tourelle = true

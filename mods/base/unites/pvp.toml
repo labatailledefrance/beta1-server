@@ -2,13 +2,18 @@
 # PVP (documentation/game-elements/units/vehicules-legers/pvp.md).
 # Petit véhicule protégé : quatre personnes, dont le conducteur.
 # Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
-# à régler en tests de jeu (D-06). Armes de bord : à venir.
+# à régler en tests de jeu (D-06). Armes de bord : dotations à vérifier.
 [unite]
 itineraire = "leger"
 # Hors route (40 km/h), puis sur la route au plus (110 km/h), bornée par la classe d'itinéraire.
 vitesse_marche = 11.1
 vitesse_course = 30.6
 modele = "pvp"
+
+# Selon la version.
+[[unite.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1000
 
 [unite.vehicule]
 places = 3

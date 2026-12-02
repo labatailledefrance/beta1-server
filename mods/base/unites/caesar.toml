@@ -2,13 +2,18 @@
 # CAESAR (documentation/game-elements/units/vehicules-lourds/caesar.md).
 # Canon CAESAR sur porteur 6×6 : l'équipe de pièce fait partie de l'équipage.
 # Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
-# à régler en tests de jeu (D-06). Armes de bord : à venir.
+# à régler en tests de jeu (D-06). Armes de bord : dotations à vérifier.
 [unite]
 itineraire = "camion"
 # Hors route (30 km/h), puis sur la route au plus (80 km/h), bornée par la classe d'itinéraire.
 vitesse_marche = 8.3
 vitesse_course = 22.2
 modele = "caesar"
+
+# Arme d'autodéfense ; le 155 mm viendra avec les tirs indirects.
+[[unite.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1000
 
 [unite.vehicule]
 places = 0

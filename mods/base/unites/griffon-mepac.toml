@@ -2,13 +2,18 @@
 # Griffon MEPAC (documentation/game-elements/units/vehicules-legers/griffon.md).
 # Griffon MEPAC (mortier embarqué de 120 mm) : pas de passagers.
 # Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
-# à régler en tests de jeu (D-06). Armes de bord : à venir.
+# à régler en tests de jeu (D-06). Armes de bord : dotations à vérifier.
 [unite]
 itineraire = "blinde"
 # Hors route (40 km/h), puis sur la route au plus (90 km/h), bornée par la classe d'itinéraire.
 vitesse_marche = 11.1
 vitesse_course = 25.0
 modele = "vbmr-griffon-mepac"
+
+# Le mortier de 120 mm viendra avec les tirs indirects.
+[[unite.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1000
 
 [unite.vehicule]
 places = 0

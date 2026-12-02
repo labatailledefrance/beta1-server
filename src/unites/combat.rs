@@ -6,11 +6,23 @@
 //! tire en rafales, avec pauses, chargeur et rechargement de son arme ; au
 //! premier contact après un silence, un temps de réaction. Chaque coup abat
 //! le zombie avec une probabilité qui baisse avec la distance, moindre en
-//! mouvement. Le hasard est un hachage de (graine, unité, tick, coup) : le
+//! mouvement. Le hasard est un hachage de (graine, unité, arme, tick, coup) : le
 //! résultat ne dépend ni des threads ni de l'ordre d'itération.
 //!
 //! Un coup qui abat écrit [`Abattu`] ; le plugin des zombies retire le zombie
 //! (il est seul à écrire leurs listes).
+//!
+//! **Armes de bord** : une unité a jusqu'à quatre armes, chacune avec son état
+//! ([`EtatArme`]) et ses munitions, qui tirent chacune pour leur compte. Une arme
+//! en tourelle (canon, coaxiale) ne tire que dans l'axe de la tourelle, à
+//! [`TOLERANCE_TOURELLE`] près ; la tourelle tourne vers la cible de la première
+//! arme en tourelle qui en cherche une, à la vitesse du véhicule, comme une boucle
+//! d'asservissement. Un tourelleau ou une arme individuelle tire tout autour.
+//!
+//! **Obus explosifs** (`rayon_effet` > 0) : l'obus éclate au point d'impact (sur la
+//! cible s'il touche, à côté sinon) et tue chaque zombie du rayon avec une
+//! probabilité qui baisse de 1 au centre à 0 au bord. Sécurité de tir : pas de
+//! cible à moins de deux rayons d'un fantassin ami, ni d'un rayon et demi du tireur.
 
 use bevy::prelude::*;
 
@@ -19,7 +31,7 @@ use beta1_common::rng::{hash3, uniform};
 
 use super::{Intention, Mobile, Unite};
 use crate::app::{ScenarioEnCours, Tick};
-use crate::catalogue::{Catalogue, TypeArme};
+use crate::catalogue::{Catalogue, IdArme, TypeArme};
 use crate::routes::grille::Grille;
 use crate::tiles::terrain::P_BATI;
 use crate::tiles::{TileActive, TilesActives};
@@ -27,16 +39,51 @@ use crate::zombies::{DT, Etat, Zombies};
 
 /// Zombies candidats au plus, les plus proches, pour la ligne de vue.
 const CANDIDATS: usize = 6;
-/// Coups au plus par tick et par unité.
+/// Coups au plus par tick et par arme.
 const COUPS_PAR_TICK: u32 = 4;
 /// Silence après lequel le contact suivant demande un temps de réaction (ticks).
 const SILENCE: u64 = 80;
 /// Pas d'échantillonnage de la ligne de vue (m).
 const PAS_VUE: f32 = 1.5;
+/// Écart d'angle (rad) en deçà duquel une arme en tourelle est pointée : 3°.
+pub const TOLERANCE_TOURELLE: f32 = 0.052;
+/// Sécurité de tir d'un obus : distance aux fantassins amis, en rayons d'effet.
+const SECURITE_AMIS: f32 = 2.0;
+/// Sécurité de tir d'un obus : distance au tireur, en rayons d'effet.
+const SECURITE_TIREUR: f32 = 1.5;
 
-/// État du tir d'une unité armée.
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
+/// État du tir d'une unité armée : une entrée par arme de son type, dans l'ordre du
+/// catalogue, et le cap de sa tourelle (rad, repère de la carte) si elle en a une.
+#[derive(Component, Debug, Clone, PartialEq)]
 pub struct Feu {
+    /// Armes.
+    pub armes: Vec<EtatArme>,
+    /// Cap de la tourelle (rad).
+    pub tourelle: f32,
+}
+
+impl Feu {
+    /// Armes approvisionnées de leurs dotations ; tourelle dans l'axe `cap`.
+    pub fn new(dotations: impl IntoIterator<Item = u32>, cap: f32) -> Feu {
+        Feu { armes: dotations.into_iter().map(EtatArme::new).collect(), tourelle: cap }
+    }
+    /// Coups tirés depuis le déploiement, toutes armes.
+    pub fn total(&self) -> u64 {
+        self.armes.iter().map(|a| a.total).sum()
+    }
+    /// Munitions portées, toutes armes.
+    pub fn munitions(&self) -> u64 {
+        self.armes.iter().map(|a| u64::from(a.munitions)).sum()
+    }
+    /// Tick du dernier coup ou contact, toutes armes.
+    pub fn dernier(&self) -> u64 {
+        self.armes.iter().map(|a| a.dernier).max().unwrap_or(0)
+    }
+}
+
+/// État du tir d'une arme.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EtatArme {
     /// Secondes avant le prochain coup possible (≤ 0 : prêt).
     pub attente: f32,
     /// Coups restants de la rafale en cours.
@@ -53,10 +100,10 @@ pub struct Feu {
     pub total: u64,
 }
 
-impl Feu {
+impl EtatArme {
     /// Arme approvisionnée de `munitions` coups.
-    pub fn new(munitions: u32) -> Feu {
-        Feu { attente: 0.0, rafale: 0, tires: 0, munitions, cible: None, dernier: 0, total: 0 }
+    pub fn new(munitions: u32) -> EtatArme {
+        EtatArme { attente: 0.0, rafale: 0, tires: 0, munitions, cible: None, dernier: 0, total: 0 }
     }
 }
 
@@ -76,10 +123,12 @@ pub struct TirEffectue {
     pub de: Pos,
     /// Portée du bruit (m).
     pub bruit: f32,
-    /// Point visé.
+    /// Point visé (point d'impact d'un obus).
     pub vers: Pos,
-    /// Le coup a abattu le zombie.
+    /// Le coup a abattu au moins un zombie.
     pub abat: bool,
+    /// Arme.
+    pub arme: IdArme,
 }
 
 /// Tirs des unités : le plugin des zombies retire les abattus après.
@@ -93,6 +142,18 @@ fn entre(graine: u64, numero: u32, t: u64, sel: u64, [a, b]: [f32; 2]) -> f32 {
 
 fn vue_libre(g: &Grille, a: Pos, b: Pos) -> bool {
     g.ligne_libre(a, b, PAS_VUE, P_BATI)
+}
+
+/// Écart d'angle de `a` à `b`, dans ]-π, π].
+fn ecart_angle(a: f32, b: f32) -> f32 {
+    let d = (b - a).rem_euclid(std::f32::consts::TAU);
+    if d > std::f32::consts::PI { d - std::f32::consts::TAU } else { d }
+}
+
+/// Cap de `de` vers `vers` (rad).
+fn cap_vers(de: Pos, vers: Pos) -> f32 {
+    let v = de.vector_to(vers);
+    v[1].atan2(v[0])
 }
 
 /// Côté d'une case de l'index des zombies (m).
@@ -121,74 +182,95 @@ impl IndexZombies {
             cases
         })
     }
-}
 
-/// Cible pour une unité en `p` : (tile, identifiant, position, distance).
-fn chercher(
-    p: Pos,
-    arme: &TypeArme,
-    actives: &TilesActives,
-    zombies: &Query<&Zombies>,
-    index: &mut IndexZombies,
-    g: &Grille,
-    abattus: &[(TileId, u32)],
-) -> Option<(TileId, u32, Pos, f32)> {
-    let n = (arme.portee / 1000.0).ceil() as i32 + 1;
-    let mut cand: Vec<(f32, TileId, u32, Pos)> = Vec::new();
-    for dx in -n..=n {
-        for dy in -n..=n {
-            let t = TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy };
-            let Some(z) = actives.0.get(&t).and_then(|&e| zombies.get(e).ok()) else { continue };
-            // Unité dans le repère de la tile : cases qui touchent le carré de la portée.
-            let c = Pos { tile: t, local: [0.0; 2] }.vector_to(p);
-            if c[0].abs() > 500.0 + arme.portee || c[1].abs() > 500.0 + arme.portee {
-                continue;
-            }
-            let borne = |v: f32| (((v + 500.0) / CASE_INDEX).floor() as i32).clamp(0, CASES_INDEX as i32 - 1) as usize;
-            let (i0, i1) = (borne(c[0] - arme.portee), borne(c[0] + arme.portee));
-            let (j0, j1) = (borne(c[1] - arme.portee), borne(c[1] + arme.portee));
-            let cases = index.cases(t, z);
-            for j in j0..=j1 {
-                for i in i0..=i1 {
-                    for &rang in &cases[j * CASES_INDEX + i] {
-                        let zombie = &z.liste[rang as usize];
-                        let q = Pos { tile: t, local: zombie.local };
-                        let d = p.distance(q);
-                        let lim = if zombie.etat == Etat::Errance { arme.portee_errants } else { arme.portee };
-                        if d < lim && !abattus.contains(&(t, zombie.id)) {
-                            cand.push((d, t, zombie.id, q));
+    /// Zombies à moins de `rayon` de `p` : (distance, tile, identifiant, position, en errance).
+    fn autour(
+        &mut self,
+        p: Pos,
+        rayon: f32,
+        actives: &TilesActives,
+        zombies: &Query<&Zombies>,
+    ) -> Vec<(f32, TileId, u32, Pos, bool)> {
+        let n = (rayon / 1000.0).ceil() as i32 + 1;
+        let mut v = Vec::new();
+        for dx in -n..=n {
+            for dy in -n..=n {
+                let t = TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy };
+                let Some(z) = actives.0.get(&t).and_then(|&e| zombies.get(e).ok()) else { continue };
+                // Point dans le repère de la tile : cases qui touchent le carré du rayon.
+                let c = Pos { tile: t, local: [0.0; 2] }.vector_to(p);
+                if c[0].abs() > 500.0 + rayon || c[1].abs() > 500.0 + rayon {
+                    continue;
+                }
+                let borne =
+                    |v: f32| (((v + 500.0) / CASE_INDEX).floor() as i32).clamp(0, CASES_INDEX as i32 - 1) as usize;
+                let (i0, i1) = (borne(c[0] - rayon), borne(c[0] + rayon));
+                let (j0, j1) = (borne(c[1] - rayon), borne(c[1] + rayon));
+                let cases = self.cases(t, z);
+                for j in j0..=j1 {
+                    for i in i0..=i1 {
+                        for &rang in &cases[j * CASES_INDEX + i] {
+                            let zombie = &z.liste[rang as usize];
+                            let q = Pos { tile: t, local: zombie.local };
+                            let d = p.distance(q);
+                            if d < rayon {
+                                v.push((d, t, zombie.id, q, zombie.etat == Etat::Errance));
+                            }
                         }
                     }
                 }
             }
         }
+        v
     }
+}
+
+/// Un obus peut-il viser `q` sans danger pour les fantassins amis ni le tireur en `p` ?
+fn sans_danger(arme: &TypeArme, p: Pos, q: Pos, amis: &[Pos]) -> bool {
+    let r = arme.rayon_effet;
+    r <= 0.0 || (p.distance(q) >= SECURITE_TIREUR * r && amis.iter().all(|a| a.distance(q) >= SECURITE_AMIS * r))
+}
+
+/// Ce que partagent les recherches de cible d'un tick.
+struct Monde<'a, 'w, 's, 'z> {
+    actives: &'a TilesActives,
+    zombies: &'a Query<'w, 's, &'z Zombies>,
+    grille: &'a Grille,
+    abattus: &'a [(TileId, u32)],
+    /// Fantassins amis (pas les véhicules, que les éclats ne percent pas).
+    amis: &'a [Pos],
+}
+
+/// Cible pour une unité en `p` : (tile, identifiant, position, distance).
+fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Option<(TileId, u32, Pos, f32)> {
+    let mut cand: Vec<(f32, TileId, u32, Pos)> = index
+        .autour(p, arme.portee, m.actives, m.zombies)
+        .into_iter()
+        .filter(|&(d, t, id, q, errance)| {
+            let lim = if errance { arme.portee_errants } else { arme.portee };
+            d < lim && !m.abattus.contains(&(t, id)) && sans_danger(arme, p, q, m.amis)
+        })
+        .map(|(d, t, id, q, _)| (d, t, id, q))
+        .collect();
     let ordre = |a: &(f32, TileId, u32, Pos), b: &(f32, TileId, u32, Pos)| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2));
     if cand.len() > CANDIDATS {
         cand.select_nth_unstable_by(CANDIDATS - 1, ordre);
         cand.truncate(CANDIDATS);
     }
     cand.sort_by(ordre);
-    cand.into_iter().find(|c| vue_libre(g, p, c.3)).map(|(d, t, id, q)| (t, id, q, d))
+    cand.into_iter().find(|c| vue_libre(m.grille, p, c.3)).map(|(d, t, id, q)| (t, id, q, d))
 }
 
 /// Position de la cible de la rafale en cours, si elle est encore là, à portée et visible.
-fn suivre(
-    p: Pos,
-    cible: (TileId, u32),
-    arme: &TypeArme,
-    actives: &TilesActives,
-    zombies: &Query<&Zombies>,
-    g: &Grille,
-) -> Option<(TileId, u32, Pos, f32)> {
+fn suivre(p: Pos, cible: (TileId, u32), arme: &TypeArme, m: &Monde) -> Option<(TileId, u32, Pos, f32)> {
     let (t, id) = cible;
-    let z = actives.0.get(&t).and_then(|&e| zombies.get(e).ok())?;
+    let z = m.actives.0.get(&t).and_then(|&e| m.zombies.get(e).ok())?;
     let q = Pos { tile: t, local: z.liste.iter().find(|z| z.id == id)?.local };
     let d = p.distance(q);
-    (d < arme.portee && vue_libre(g, p, q)).then_some((t, id, q, d))
+    (d < arme.portee && vue_libre(m.grille, p, q) && sans_danger(arme, p, q, m.amis)).then_some((t, id, q, d))
 }
 
-/// Tirs de ce tick, unités par numéro croissant.
+/// Tirs de ce tick, unités par numéro croissant, armes dans l'ordre du catalogue.
 #[allow(clippy::too_many_arguments)]
 pub fn tirer(
     tick: Res<Tick>,
@@ -203,82 +285,155 @@ pub fn tirer(
 ) {
     let t = tick.0;
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
+    // Fantassins amis : la sécurité de tir des obus.
+    let amis: Vec<Pos> = unites
+        .iter()
+        .filter(|(u, ..)| catalogue.unite(u.genre).is_some_and(|ty| ty.vehicule.is_none()))
+        .map(|(_, m, ..)| m.pos)
+        .collect();
     let mut liste: Vec<_> = unites.iter_mut().collect();
     liste.sort_unstable_by_key(|(u, ..)| u.numero);
     let mut grille: Option<Grille> = None;
     let mut index = IndexZombies::default();
     let mut abattus: Vec<(TileId, u32)> = Vec::new();
     for (u, m, intention, feu) in liste {
-        let Some(arme) = catalogue.unite(u.genre).and_then(|t| t.arme).and_then(|a| catalogue.arme(a)) else {
-            continue;
-        };
-        // Le temps hors combat ne s'accumule pas.
-        let mut f = *feu;
-        f.attente = (f.attente - DT).max(-DT);
+        let Some(ty) = catalogue.unite(u.genre) else { continue };
+        let vitesse_tourelle = ty.vehicule.as_ref().map_or(0.0, |v| v.vitesse_tourelle);
         let en_mouvement = intention.vitesse != [0.0; 2];
-        let mut coups = 0;
-        while f.attente <= 0.0 && f.munitions > 0 && coups < COUPS_PAR_TICK {
-            coups += 1;
-            let g = grille.get_or_insert_with(|| {
-                Grille::new(
-                    actives
-                        .0
-                        .iter()
-                        .filter_map(|(id, &e)| terrains.get(e).ok().map(|x| (*id, x.terrain.clone())))
-                        .collect(),
-                )
-            });
-            let suite = f.rafale > 0;
-            let vise = f
-                .cible
-                .filter(|c| suite && !abattus.contains(c))
-                .and_then(|c| suivre(m.pos, c, arme, &actives, &zombies, g))
-                .or_else(|| chercher(m.pos, arme, &actives, &zombies, &mut index, g, &abattus));
-            let Some((tile, id, q, d)) = vise else {
-                // Rien à portée : nouvelle recherche dans un instant, propre à chacun.
-                f.rafale = 0;
-                f.cible = None;
-                f.attente = entre(graine, u.numero, t, 1, [0.2, 0.7]);
-                break;
-            };
-            // Premier contact après un silence : temps de réaction.
-            if f.dernier == 0 || t - f.dernier > SILENCE {
-                f.dernier = t.max(1);
-                f.attente = entre(graine, u.numero, t, 2, arme.reaction);
-                break;
+        let mut f = feu.clone();
+        // Cap voulu pour la tourelle, donné par la première arme en tourelle qui cherche.
+        let mut voulu: Option<f32> = None;
+        for (k, dot) in ty.armes.iter().enumerate() {
+            let (Some(arme), Some(e)) = (catalogue.arme(dot.arme), f.armes.get_mut(k)) else { continue };
+            // Le temps hors combat ne s'accumule pas.
+            e.attente = (e.attente - DT).max(-DT);
+            // Tirages propres à l'arme : (unité, arme) mêlés.
+            let n = u.numero ^ (k as u32) << 24;
+            let mut coups = 0;
+            while e.attente <= 0.0 && e.munitions > 0 && coups < COUPS_PAR_TICK {
+                coups += 1;
+                let g = grille.get_or_insert_with(|| {
+                    Grille::new(
+                        actives
+                            .0
+                            .iter()
+                            .filter_map(|(id, &x)| terrains.get(x).ok().map(|x| (*id, x.terrain.clone())))
+                            .collect(),
+                    )
+                });
+                let monde = Monde { actives: &actives, zombies: &zombies, grille: g, abattus: &abattus, amis: &amis };
+                let suite = e.rafale > 0;
+                let vise = e
+                    .cible
+                    .filter(|c| suite && !abattus.contains(c))
+                    .and_then(|c| suivre(m.pos, c, arme, &monde))
+                    .or_else(|| chercher(m.pos, arme, &monde, &mut index));
+                let Some((tile, id, q, d)) = vise else {
+                    // Rien à portée : nouvelle recherche dans un instant, propre à chacun.
+                    e.rafale = 0;
+                    e.cible = None;
+                    e.attente = entre(graine, n, t, 1, [0.2, 0.7]);
+                    break;
+                };
+                let cap = cap_vers(m.pos, q);
+                if arme.tourelle && voulu.is_none() {
+                    voulu = Some(cap);
+                }
+                // Premier contact après un silence : temps de réaction.
+                if e.dernier == 0 || t - e.dernier > SILENCE {
+                    e.dernier = t.max(1);
+                    e.cible = Some((tile, id));
+                    e.attente = entre(graine, n, t, 2, arme.reaction);
+                    break;
+                }
+                if e.rafale == 0 {
+                    let x = entre(graine, n, t, 3 ^ e.total << 8, [0.0, 1.0]);
+                    let (a, b) = (arme.rafale[0], arme.rafale[1]);
+                    e.rafale = a + ((x * f32::from(b - a + 1)) as u16).min(b - a);
+                }
+                e.cible = Some((tile, id));
+                // En tourelle : pas avant d'être pointée (la tourelle tourne en fin de tick).
+                if arme.tourelle && ecart_angle(f.tourelle, cap).abs() > TOLERANCE_TOURELLE {
+                    break;
+                }
+                let touche = entre(graine, n, t, 4 ^ e.total << 8, [0.0, 1.0]) < arme.probabilite(d, en_mouvement);
+                e.munitions -= 1;
+                e.tires += 1;
+                e.total += 1;
+                e.rafale -= 1;
+                e.dernier = t.max(1);
+                e.attente += if e.tires >= arme.chargeur {
+                    e.tires = 0;
+                    e.rafale = 0;
+                    arme.rechargement * entre(graine, n, t, 5 ^ e.total << 8, [0.85, 1.25])
+                } else if e.rafale > 0 {
+                    arme.intervalle
+                } else {
+                    entre(graine, n, t, 6 ^ e.total << 8, arme.pause)
+                };
+                let (impact, tues) = if arme.rayon_effet > 0.0 {
+                    // Obus : il éclate sur la cible s'il touche, à côté sinon.
+                    let impact = if touche {
+                        q
+                    } else {
+                        let a = entre(graine, n, t, 7 ^ e.total << 8, [0.0, std::f32::consts::TAU]);
+                        let r = entre(graine, n, t, 8 ^ e.total << 8, [1.0, 2.0 * arme.rayon_effet + 5.0]);
+                        q.offset([r * a.cos(), r * a.sin()])
+                    };
+                    let mut pris = index.autour(impact, arme.rayon_effet, &actives, &zombies);
+                    pris.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
+                    let tues: Vec<(TileId, u32)> = pris
+                        .into_iter()
+                        .filter(|&(r, tz, iz, ..)| {
+                            !abattus.contains(&(tz, iz))
+                                && entre(graine, n ^ iz, t, 9 ^ e.total << 8, [0.0, 1.0]) < 1.0 - r / arme.rayon_effet
+                        })
+                        .map(|(_, tz, iz, ..)| (tz, iz))
+                        .collect();
+                    (impact, tues)
+                } else {
+                    (q, if touche { vec![(tile, id)] } else { Vec::new() })
+                };
+                tirs.write(TirEffectue {
+                    de: m.pos,
+                    bruit: arme.portee_bruit,
+                    vers: impact,
+                    abat: !tues.is_empty(),
+                    arme: dot.arme,
+                });
+                for (tz, iz) in tues {
+                    abattus.push((tz, iz));
+                    abattus_ecrits.write(Abattu { tile: tz, zombie: iz });
+                }
+                if abattus.contains(&(tile, id)) {
+                    e.cible = None;
+                    e.rafale = 0;
+                }
             }
-            if f.rafale == 0 {
-                let x = entre(graine, u.numero, t, 3 ^ f.total << 8, [0.0, 1.0]);
-                let (a, b) = (arme.rafale[0], arme.rafale[1]);
-                f.rafale = a + ((x * f32::from(b - a + 1)) as u16).min(b - a);
-            }
-            let touche = entre(graine, u.numero, t, 4 ^ f.total << 8, [0.0, 1.0]) < arme.probabilite(d, en_mouvement);
-            f.munitions -= 1;
-            f.tires += 1;
-            f.total += 1;
-            f.rafale -= 1;
-            f.dernier = t.max(1);
-            f.cible = Some((tile, id));
-            f.attente += if f.tires >= arme.chargeur {
-                f.tires = 0;
-                f.rafale = 0;
-                arme.rechargement * entre(graine, u.numero, t, 5 ^ f.total << 8, [0.85, 1.25])
-            } else if f.rafale > 0 {
-                arme.intervalle
-            } else {
-                entre(graine, u.numero, t, 6 ^ f.total << 8, arme.pause)
-            };
-            tirs.write(TirEffectue { de: m.pos, bruit: arme.portee_bruit, vers: q, abat: touche });
-            if touche {
-                abattus.push((tile, id));
-                abattus_ecrits.write(Abattu { tile, zombie: id });
-                f.cible = None;
-                f.rafale = 0;
-            }
+        }
+        // La tourelle tourne vers la cible, à sa vitesse.
+        if let Some(c) = voulu
+            && vitesse_tourelle > 0.0
+        {
+            let d = ecart_angle(f.tourelle, c);
+            let pas = vitesse_tourelle * DT;
+            f.tourelle = (f.tourelle + d.clamp(-pas, pas)).rem_euclid(std::f32::consts::TAU);
         }
         if *feu != f {
             let mut feu = feu;
             *feu = f;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ecart_d_angle_le_plus_court() {
+        assert!((ecart_angle(0.1, 6.2) - (6.2 - 0.1 - std::f32::consts::TAU)).abs() < 1e-5);
+        assert!((ecart_angle(6.2, 0.1) - (0.1 + std::f32::consts::TAU - 6.2)).abs() < 1e-5);
+        assert!((ecart_angle(1.0, 2.0) - 1.0).abs() < 1e-6);
     }
 }

@@ -1,0 +1,23 @@
+#:schema ../../../schema/objet.schema.json
+# Canon de 25 mm du VBCI (M811, à vérifier), en tourelle : obus explosifs, coup par
+# coup ou rafales courtes. Cadence et approvisionnement : valeurs publiques approchées, à
+# vérifier ; rayon d'effet, précision et bruit : hypothèses, à régler en tests de jeu (D-06).
+# Les obus perforants des stocks sont peu efficaces sur un zombie (fiche) : on simule
+# l'obus explosif.
+[arme]
+munition = "25×137 mm"
+portee = 1500.0
+portee_errants = 300.0
+cadence = 200.0
+rafale = [2, 4]
+pause = [1.0, 2.5]
+chargeur = 150
+rechargement = 30.0
+reaction = [1.0, 2.0]
+touche_pres = 0.8
+distance_touche = 600.0
+touche_plancher = 0.05
+facteur_mouvement = 0.5
+portee_bruit = 2500.0
+rayon_effet = 3.0
+tourelle = true

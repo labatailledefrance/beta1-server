@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+# Canon de 120 mm du Leclerc, en tourelle, chargeur automatique : obus explosif (l'obus
+# flèche traverse un zombie et continue : presque inutile, fiche). Un coup toutes les 6 à
+# 8 s ; 22 coups au chargeur, puis le réapprovisionnement depuis la caisse. Valeurs
+# publiques approchées, à vérifier ; rayon d'effet, précision et bruit : hypothèses (D-06).
+[arme]
+munition = "Obus de 120 mm pour char"
+portee = 3000.0
+portee_errants = 600.0
+cadence = 10.0
+rafale = [1, 1]
+pause = [6.0, 8.0]
+chargeur = 22
+rechargement = 120.0
+reaction = [2.0, 3.5]
+touche_pres = 0.9
+distance_touche = 1500.0
+touche_plancher = 0.1
+facteur_mouvement = 0.7
+portee_bruit = 5000.0
+rayon_effet = 10.0
+tourelle = true

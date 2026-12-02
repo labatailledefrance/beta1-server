@@ -348,6 +348,14 @@
           "maxItems": 2,
           "minItems": 2
         },
+        "rayon_effet": {
+          "description": "Rayon d'effet d'un projectile explosif (m) ; 0 (par défaut) : une balle, qui\nn'atteint que le zombie visé.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 200.0,
+          "minimum": 0.0
+        },
         "reaction": {
           "description": "Temps de réaction au premier contact (s), [min, max].",
           "type": "array",
@@ -378,6 +386,11 @@
           "format": "double",
           "maximum": 1.0,
           "minimum": 0.0
+        },
+        "tourelle": {
+          "description": "Arme en tourelle (canon, coaxiale) : elle tire dans l'axe de la tourelle du\nvéhicule ; sinon (par défaut), tout autour.",
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false,
@@ -396,6 +409,27 @@
         "touche_plancher",
         "facteur_mouvement",
         "portee_bruit"
+      ]
+    },
+    "ArmeUnite": {
+      "description": "Une arme d'une unité.",
+      "type": "object",
+      "properties": {
+        "arme": {
+          "description": "Arme (identifiant d'un objet `arme`).",
+          "type": "string"
+        },
+        "dotation": {
+          "description": "Coups portés au départ.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "arme",
+        "dotation"
       ]
     },
     "Bombe": {
@@ -1009,20 +1043,12 @@
       "description": "Type d'unité. Valeurs de départ : hypothèses, à régler en tests de jeu (D-06).",
       "type": "object",
       "properties": {
-        "arme": {
-          "description": "Arme principale (identifiant d'un objet `arme`).",
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
-        },
-        "dotation": {
-          "description": "Coups portés au départ.",
-          "type": "integer",
-          "format": "uint32",
-          "default": 0,
-          "minimum": 0
+        "armes": {
+          "description": "Armes, la principale d'abord (4 au plus, chacune une fois) : `[[unite.armes]]`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArmeUnite"
+          }
         },
         "itineraire": {
           "description": "Classe d'itinéraire sur le réseau routier (identifiant d'un objet `itineraire`).",
@@ -1133,6 +1159,14 @@
           "format": "double",
           "maximum": 100000.0,
           "minimum": 1.0
+        },
+        "vitesse_tourelle": {
+          "description": "Vitesse de rotation de la tourelle (°/s) ; 0 (par défaut) : pas de tourelle.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 360.0,
+          "minimum": 0.0
         }
       },
       "additionalProperties": false,
