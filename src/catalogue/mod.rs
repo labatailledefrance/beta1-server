@@ -75,9 +75,9 @@ impl fmt::Display for Erreurs {
 impl std::error::Error for Erreurs {}
 
 pub use beta1_common::catalogue::{
-    AeronefInitial, Categorie, ClasseItineraire, DepotInitial, Dotation, GroupeInitial, IdAeronef, IdArme, IdBombe,
-    IdCombustible, IdConstruction, IdItineraire, IdRessource, IdUnite, IdZombie, Motorisation, Scenario, Textes,
-    TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeRessource, TypeUnite, TypeZombie,
+    AeronefInitial, Categorie, ClasseItineraire, DepotInitial, Dotation, Fret, GroupeInitial, IdAeronef, IdArme,
+    IdBombe, IdCombustible, IdConstruction, IdItineraire, IdRessource, IdUnite, IdZombie, Motorisation, Scenario,
+    Textes, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeRessource, TypeUnite, TypeZombie,
     UniteCompte, VoilureFixe, identifiant_valide,
 };
 
@@ -362,6 +362,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     vitesse_marche: u.vitesse_marche as f32,
                     vitesse_course: u.vitesse_course as f32,
                     armes: dotations,
+                    seuil_alerte: u.seuil_alerte as f32,
                     vehicule: u.vehicule.as_ref().zip(carburant).map(|(v, carburant)| Motorisation {
                         places: v.places,
                         carburant,
@@ -373,6 +374,13 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                         longueur: v.longueur as f32,
                         largeur: v.largeur as f32,
                         vitesse_tourelle: v.vitesse_tourelle.to_radians() as f32,
+                        seuil_alerte: v.seuil_alerte as f32,
+                        fret: v.fret.as_ref().map(|f| Fret {
+                            masse: f.charge_utile as f32,
+                            volume: (f.volume * 1000.0) as f32,
+                            citerne: f.citerne as f32,
+                            debit: (f.debit * 1000.0 / 60.0) as f32,
+                        }),
                     }),
                 }),
                 Err(_) => {

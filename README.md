@@ -37,7 +37,8 @@ src/
   constructions.rs chantiers, matériaux pris au dépôt, travail des bâtisseurs, cases fermées (B-05)
   corps.rs         corps comptés par case de 10 m et par tile (A-16)
   vehicules.rs     véhicules terrestres : carburant au mètre, plein, passagers, bruit du moteur
-  logistique.rs    dépôts du scénario, demandes et livraisons de ressources
+  logistique.rs    dépôts, cargaisons, demandes et livraisons, manutention (ordre Charger)
+  alertes.rs       alertes communes : munitions basses, carburant bas (D-04)
   determinisme.rs  hash d'état
   meteo.rs         horloge (heure UTC des ticks) et météo réelle (A-11)
   reseau.rs        WebSocket, handshake, send queue
@@ -140,6 +141,17 @@ Genres d'objets : `ressource` (RESOURCES.md : unité de compte `litre`, `kilogra
 - **Travail** (phase Logistique) : avec ses bâtisseurs, le chantier demande une fois par seconde ses matériaux aux dépôts (`Demande` / `Livraison`) ; il avance d'un tick par tick avec son minimum de bâtisseurs, tous ses matériaux, une emprise libre (zombies par case, unités dans l'emprise) et l'élément du dessous bâti. Bâti, il envoie `Bloquer` au plugin des tiles : ses cases perdent `P_PIETON` et `P_ZOMBIE` (et prennent `P_BATI`, qui coupe la vue, au-dessus de 1,8 m) ; le terrain de la tile est remplacé par une copie (`Arc::make_mut`) ; les unités à moins de 2 km refont leur trajet. Hash d'état : chaque construction.
 - Clients : l'état des constructions par tile (version au tick du dernier changement) toutes les 0,5 s, envoyé quand il change (`Constructions`) ; les dépôts à portée de la vue, quand ils changent (`Depots`).
 - Essai sur les vraies tiles d'Utah Beach : sept sapeurs bâtissent une ligne de quatre HESCO en 30,6 min de jeu, 14 cases fermées, 3,2 ms par tick. Pas encore : points de vie, franchissement, démontage, remblai compté, engins.
+
+### Logistique (chaîne 1 ; G-03, D-03, D-04, D-05)
+
+- **Dépôts** (`Depot`) : un point, un rayon, des stocks par ressource, communs à tous, sans limite de capacité ; ceux du scénario, et des **dépôts au sol** nés d'un déchargement hors d'un dépôt (rayon de 15 m, retirés vides).
+- **Fret** (`[unite.vehicule.fret]` : charge utile en kg, volume du plateau en m³, citerne en L, débit de manutention en t/min) : un véhicule qui en a est un véhicule logistique, avec une `Cargaison` (lots du plateau, limités par la masse et le volume des ressources ; un liquide dans la citerne, s'il y en a une). Mod `base` : le GBC 180 (4 t, 20 m³, 0,5 t/min, à vérifier).
+- **Service** : une `Demande` est servie par le premier dépôt à portée qui a la ressource, puis par un **dépôt mobile** : un véhicule logistique à l'arrêt à moins de 25 m (pas lui-même).
+- **Ordre `Charger`** (consigne `Charger` : dépôt A, ressource, quantité ou plein, destination dépôt, point ou unité) : quatre étapes (`Etape`), que le plugin des unités fait avancer (arrivée au dépôt : dans son rayon et à moins de 30 m de son centre, ou au bout du trajet) et dont la logistique fait la manutention, au débit du véhicule, puis annonce la fin (`EtapeFinie`). Vers une unité, le but la suit ; arrivé à moins de 15 m, le véhicule s'arrête et la ravitaille en dépôt mobile ; l'ordre fini, il tient.
+- **Réapprovisionnement** : une unité armée à l'arrêt demande chaque seconde les munitions qui manquent à ses armes (10 % de la dotation par seconde au plus), comme un véhicule son carburant.
+- **Alertes** (`alertes.rs`, D-04) : une fois par seconde, « munitions basses » (une arme sous `seuil_alerte` de sa dotation, par type d'unité ; un quart par défaut) et « carburant bas » (sous `seuil_alerte` du réservoir) ; position et tick d'apparition gardés tant qu'elle dure ; envoyées à tous les clients quand la liste change. Déduites de l'état : hors du hash et de l'instantané.
+- Réseau : `Cargaisons` des véhicules suivis quand elles changent, `Alertes` à tous. Hash d'état et instantané : cargaisons, dépôts au sol, ordres `Charger`.
+- Sonde sur les vraies tiles d'Utah Beach (`cargo test --profile rapide --test logistique -- --ignored`) : le groupe de combat, à 700 m du dépôt de plage avec 160 cartouches sur 3 000, lève 8 alertes ; le GBC 180 charge 4 000 cartouches en 8 s, le rejoint en 106 s et refait ses dotations en 10 s.
 
 ### Aéronefs
 

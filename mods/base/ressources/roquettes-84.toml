@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Roquettes de 84 mm (RESOURCES.md, munitions) : compté à la pièce ; une roquette antichar d'infanterie.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 4.0
+volume = 6.0

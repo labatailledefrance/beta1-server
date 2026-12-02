@@ -23,6 +23,11 @@
 //! cible s'il touche, à côté sinon) et tue chaque zombie du rayon avec une
 //! probabilité qui baisse de 1 au centre à 0 au bord. Sécurité de tir : pas de
 //! cible à moins de deux rayons d'un fantassin ami, ni d'un rayon et demi du tireur.
+//!
+//! **Réapprovisionnement** (D-05) : une fois par seconde, une unité armée à l'arrêt
+//! demande aux dépôts les munitions qui manquent à chaque arme pour refaire sa
+//! dotation, au plus [`REAPPRO`] de la dotation par seconde ; un dépôt à portée, ou
+//! un véhicule logistique à l'arrêt près d'elle, la sert ([`crate::logistique`]).
 
 use bevy::prelude::*;
 
@@ -51,6 +56,12 @@ pub const TOLERANCE_TOURELLE: f32 = 0.052;
 const SECURITE_AMIS: f32 = 2.0;
 /// Sécurité de tir d'un obus : distance au tireur, en rayons d'effet.
 const SECURITE_TIREUR: f32 = 1.5;
+/// Part de la dotation refaite au plus par seconde au réapprovisionnement : 10 s pour une dotation.
+pub const REAPPRO: f32 = 0.1;
+/// Période du réapprovisionnement (ticks) : 1 s.
+const PERIODE_REAPPRO: u64 = 20;
+/// Sous cette vitesse lissée, une unité est à l'arrêt (m/s).
+const ARRET: f32 = 0.2;
 
 /// État du tir d'une unité armée : une entrée par arme de son type, dans l'ordre du
 /// catalogue, et le cap de sa tourelle (rad, repère de la carte) si elle en a une.
@@ -428,6 +439,60 @@ pub fn tirer(
 
 crate::sauvegarde::format::sauver_struct!(Feu { armes, tourelle });
 crate::sauvegarde::format::sauver_struct!(EtatArme { attente, rafale, tires, munitions, cible, dernier, total });
+
+/// Une fois par seconde, les unités armées à l'arrêt demandent les munitions qui manquent à leurs armes.
+pub fn demander_munitions(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    unites: Query<(&Unite, &Mobile, &Feu)>,
+    mut demandes: MessageWriter<crate::logistique::Demande>,
+) {
+    if !tick.0.is_multiple_of(PERIODE_REAPPRO) {
+        return;
+    }
+    let mut liste: Vec<_> = unites.iter().filter(|(_, m, _)| m.vitesse[0].hypot(m.vitesse[1]) < ARRET).collect();
+    liste.sort_unstable_by_key(|(u, ..)| u.numero);
+    for (u, m, f) in liste {
+        let Some(t) = catalogue.unite(u.genre) else { continue };
+        for (d, e) in t.armes.iter().zip(&f.armes) {
+            let (Some(a), true) = (catalogue.arme(d.arme), e.munitions < d.coups) else { continue };
+            let manque = (d.coups - e.munitions).min((d.coups as f32 * REAPPRO).ceil().max(1.0) as u32);
+            demandes.write(crate::logistique::Demande {
+                demandeur: u.numero,
+                chantier: false,
+                pos: m.pos,
+                ressource: a.munition,
+                quantite: manque as f32,
+            });
+        }
+    }
+}
+
+/// Range dans les armes les munitions livrées, dans l'ordre des armes, jusqu'à leur dotation
+/// (en coups entiers : les demandes le sont).
+pub fn recevoir_munitions(
+    catalogue: Res<Catalogue>,
+    mut livraisons: MessageReader<crate::logistique::Livraison>,
+    mut unites: Query<(&Unite, &mut Feu)>,
+) {
+    let mut recues = crate::logistique::livrees(livraisons.read());
+    if recues.is_empty() {
+        return;
+    }
+    for (u, mut f) in &mut unites {
+        let Some(t) = catalogue.unite(u.genre) else { continue };
+        for (k, d) in t.armes.iter().enumerate() {
+            let Some(a) = catalogue.arme(d.arme) else { continue };
+            let Some(q) = recues.get_mut(&(u.numero, a.munition)) else { continue };
+            let Some(e) = f.armes.get(k) else { continue };
+            let pris = (q.floor() as u32).min(d.coups.saturating_sub(e.munitions));
+            if pris > 0 {
+                f.armes[k].munitions += pris;
+                *q -= pris as f32;
+            }
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

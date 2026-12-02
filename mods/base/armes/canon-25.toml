@@ -5,7 +5,7 @@
 # Les obus perforants des stocks sont peu efficaces sur un zombie (fiche) : on simule
 # l'obus explosif.
 [arme]
-munition = "obus-25x137"
+munition = "obus-25x137-explosif"
 portee = 1500.0
 portee_errants = 300.0
 cadence = 200.0

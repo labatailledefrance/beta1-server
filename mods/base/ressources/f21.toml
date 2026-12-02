@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# F21 (RESOURCES.md, munitions) : compté à la pièce ; une torpille lourde.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 1500.0
+volume = 2500.0

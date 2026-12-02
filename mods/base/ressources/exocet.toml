@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Exocet (RESOURCES.md, munitions) : compté à la pièce ; un missile antinavire en conteneur.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 700.0
+volume = 2000.0

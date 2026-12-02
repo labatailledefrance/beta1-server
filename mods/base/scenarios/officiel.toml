@@ -131,6 +131,7 @@ zone = "LAMB93"
 x = 396250.0
 y = 6931400.0
 rayon = 600.0
-# Matériaux de la tête de pont : quantités de départ, hypothèses (G-06, D-06).
-stocks = { "f-34" = 30000.0, "gabions-hesco" = 48.0, "elements-en-beton-prefabriques" = 24.0, "conteneurs-maritimes-20-pieds" = 4.0, "conteneurs-maritimes-40-pieds" = 2.0 }
+# Carburant, munitions des armes de la tête de pont et matériaux : quantités de départ,
+# hypothèses (G-06, D-06). Une unité à l'arrêt à portée y refait ses munitions.
+stocks = { "f-34" = 30000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 10000.0, "cartouche-12-7x99" = 4000.0, "obus-25x137-explosif" = 1200.0, "obus-40-cta" = 600.0, "obus-120-explosif" = 160.0, "rations-de-combat" = 400.0, "gabions-hesco" = 48.0, "elements-en-beton-prefabriques" = 24.0, "conteneurs-maritimes-20-pieds" = 4.0, "conteneurs-maritimes-40-pieds" = 2.0 }
 

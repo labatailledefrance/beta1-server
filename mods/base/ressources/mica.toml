@@ -1,7 +1,7 @@
 #:schema ../../../schema/objet.schema.json
-# Missiles sol-air et air-air (RESOURCES.md, munitions) : compté à la pièce ; un missile en conteneur (de Mistral à Aster).
+# MICA (RESOURCES.md, munitions) : compté à la pièce ; un missile air-air.
 # Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
 [ressource]
 unite = "piece"
-masse = 120.0
+masse = 112.0
 volume = 300.0

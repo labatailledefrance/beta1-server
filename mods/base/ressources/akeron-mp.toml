@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Akeron MP (RESOURCES.md, munitions) : compté à la pièce ; un missile antichar en tube.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 25.0
+volume = 50.0

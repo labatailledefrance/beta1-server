@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Grenades fumigènes (RESOURCES.md, munitions) : compté à la pièce ; une grenade à main, en caisse.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 0.5
+volume = 0.6

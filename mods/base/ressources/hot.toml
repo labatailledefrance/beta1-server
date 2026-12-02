@@ -1,7 +1,7 @@
 #:schema ../../../schema/objet.schema.json
-# 25×137 mm (RESOURCES.md, munitions) : compté à la pièce ; un coup.
+# HOT (RESOURCES.md, munitions) : compté à la pièce ; un missile antichar en tube.
 # Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
 [ressource]
 unite = "piece"
-masse = 0.65
-volume = 0.45
+masse = 32.0
+volume = 60.0

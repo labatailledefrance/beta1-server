@@ -228,7 +228,13 @@ fn demander_materiaux(tick: Res<Tick>, chantiers: Query<&Construction>, mut dema
     liste.sort_unstable_by_key(|c| c.numero);
     for c in liste {
         for (ressource, quantite) in &c.manque {
-            demandes.write(Demande { demandeur: c.numero, pos: c.pos, ressource: *ressource, quantite: *quantite });
+            demandes.write(Demande {
+                demandeur: c.numero,
+                chantier: true,
+                pos: c.pos,
+                ressource: *ressource,
+                quantite: *quantite,
+            });
         }
     }
 }
@@ -248,7 +254,7 @@ fn travailler(
     mut bloquer: MessageWriter<Bloquer>,
 ) {
     let mut recues: BTreeMap<u32, Vec<(IdRessource, f32)>> = BTreeMap::new();
-    for l in livraisons.read() {
+    for l in livraisons.read().filter(|l| l.chantier) {
         recues.entry(l.demandeur).or_default().push((l.ressource, l.quantite));
     }
     // Bâtisseurs à pied d'œuvre, par chantier ; positions de toutes les unités (emprise libre).

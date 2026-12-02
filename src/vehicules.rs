@@ -239,7 +239,13 @@ fn demander_plein(
         let Some(t) = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()) else { continue };
         let manque = (t.reservoir - c.litres).min(t.debit_plein * PERIODE as f32 * DT);
         if manque > 0.0 {
-            demandes.write(Demande { demandeur: u.numero, pos: m.pos, ressource: t.carburant, quantite: manque });
+            demandes.write(Demande {
+                demandeur: u.numero,
+                chantier: false,
+                pos: m.pos,
+                ressource: t.carburant,
+                quantite: manque,
+            });
         }
     }
 }
@@ -252,17 +258,14 @@ fn recevoir_plein(
     mut livraisons: MessageReader<Livraison>,
     mut vehicules: Query<(&Unite, &Mobile, &mut Carburant)>,
 ) {
-    let recues: BTreeMap<u32, f32> = livraisons.read().fold(BTreeMap::new(), |mut m, l| {
-        *m.entry(l.demandeur).or_insert(0.0) += l.quantite;
-        m
-    });
+    let recues = crate::logistique::livrees(livraisons.read());
     let demande = tick.0.is_multiple_of(PERIODE);
     if recues.is_empty() && !demande {
         return;
     }
     for (u, m, mut c) in &mut vehicules {
         let Some(t) = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()) else { continue };
-        let recu = recues.get(&u.numero).copied();
+        let recu = recues.get(&(u.numero, t.carburant)).copied();
         if let Some(q) = recu {
             c.litres = (c.litres + q).min(t.reservoir);
         }

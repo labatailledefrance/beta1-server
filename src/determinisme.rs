@@ -18,7 +18,7 @@ use crate::constructions::Construction;
 use crate::corps::Corps;
 use crate::frappes::BombesEnVol;
 use crate::incendies::Incendies;
-use crate::logistique::Depot;
+use crate::logistique::{Cargaison, Depot};
 use crate::meteo::Meteo;
 use crate::tiles::{Donnees, TilesActives};
 use crate::unites::{ABord, Colonne, Feu, Mobile, Mordue, Ordre, Trajet, Unite};
@@ -34,6 +34,7 @@ type EtatUnite = (
     Option<&'static Mordue>,
     Option<&'static Feu>,
     Option<&'static Colonne>,
+    Option<&'static Cargaison>,
 );
 
 /// Ce que le hash lit d'un aéronef.
@@ -116,7 +117,13 @@ fn hacher(
     let mut u: Vec<_> = unites.iter().collect();
     u.sort_unstable_by_key(|(u, ..)| u.numero);
     h = hash3(h, u.len() as u64, 0);
-    for (u, m, o, t, mordue, feu, colonne) in u {
+    for (u, m, o, t, mordue, feu, colonne, cargaison) in u {
+        if let Some(c) = cargaison {
+            for (r, q) in c.tout() {
+                h = hash3(h, u64::from(r.0) | 1 << 32, q.to_bits() as u64);
+            }
+            h = hash3(h, c.transfert.0, c.transfert.1.to_bits() as u64);
+        }
         if let Some(c) = colonne {
             h = hash3(h, u64::from(c.numero), u64::from(c.rang));
         }
@@ -143,6 +150,17 @@ fn hacher(
             Ordre::Batir { zone, chantier, but } => {
                 let h = hash3(h, 3 | chantier.map_or(u64::MAX << 8, |n| u64::from(n) << 8), pos_bits(zone));
                 hash3(h, but.map_or(u64::MAX, pos_bits), 0)
+            }
+            Ordre::Charger { depot, ressource, quantite, vers, etape, but, depuis } => {
+                let (genre, cible) = match vers {
+                    beta1_common::protocol::Destination::Depot(n) => (0, u64::from(n)),
+                    beta1_common::protocol::Destination::Point(p) => (1, pos_bits(p)),
+                    beta1_common::protocol::Destination::Unite(n) => (2, u64::from(n)),
+                };
+                let h =
+                    hash3(h, 4 | u64::from(depot) << 8, u64::from(ressource.0) | (etape as u64) << 16 | genre << 24);
+                let h = hash3(h, cible, quantite.to_bits() as u64);
+                hash3(h, but.map_or(u64::MAX, pos_bits), depuis)
             }
         };
     }
