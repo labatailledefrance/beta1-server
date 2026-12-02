@@ -1,7 +1,8 @@
 //! Reprise d'un instantané au démarrage.
 //!
 //! Le monde repart de l'état de l'instantané au lieu du scénario : même tick,
-//! même hash d'état, même heure du tick 0. Les tiles actives sont lues avant
+//! même hash d'état. L'heure du tick 0 est recalée par l'appelant
+//! ([`crate::meteo::Horloge::reprise`]) : le tick repris est maintenant. Les tiles actives sont lues avant
 //! le premier tick (rien ne bouge sur une tile absente), avec leurs zombies et
 //! les cases fermées par les constructions bâties ; unités, aéronefs, dépôts,
 //! constructions, bombes, feux et compteurs reprennent leurs valeurs.
@@ -21,7 +22,6 @@ use crate::constructions::{CasesBaties, cases_fermees};
 use crate::determinisme::StateHash;
 use crate::frappes::{Bilan, BombesEnVol};
 use crate::logistique::Depot;
-use crate::meteo::Horloge;
 use crate::routes::grille::Grille;
 use crate::tiles::{Chargements, Donnees, TileActive, TilesActives, charger, fermer};
 use crate::unites::colonne::ProchaineColonne;
@@ -62,7 +62,6 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     world.insert_resource(Tick(e.tick));
     world.insert_resource(TickDeDepart(e.tick));
     world.insert_resource(StateHash(e.hash));
-    world.insert_resource(Horloge { depart: etat.horloge });
 
     // Tiles actives, lues tout de suite, avec leurs zombies.
     let publication = world.resource::<Donnees>().0.clone();

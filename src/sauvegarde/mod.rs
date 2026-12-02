@@ -169,7 +169,8 @@ sauver_struct!(Compteurs { prochain_zombie, prochaine_unite, prochaine_colonne, 
 /// Tout l'état simulé à un tick.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Etat {
-    /// Heure UTC du tick 0 (ms) : le temps continue à la reprise.
+    /// Heure UTC du tick 0 (ms) de la partie, pour mémoire : la reprise la recale
+    /// ([`crate::meteo::Horloge::reprise`]).
     pub horloge: i64,
     pub tiles: Vec<TileSauvee>,
     pub stocks: Stocks,

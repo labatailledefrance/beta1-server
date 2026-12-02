@@ -53,6 +53,13 @@ impl Horloge {
         let ms = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(HEURE_FIXE, |d| d.as_millis() as i64);
         Horloge { depart: ms }
     }
+    /// Heure réelle à la reprise d'un instantané du tick `tick` : le tick 0 est recalé pour
+    /// que `tick` soit maintenant. Le monde « dort » pendant l'arrêt et repart à l'heure
+    /// réelle (A-02) : météo, marées, jour et nuit sautent de la durée de l'arrêt.
+    pub fn reprise(tick: u64) -> Horloge {
+        let h = Horloge::maintenant();
+        Horloge { depart: h.depart - (tick as i64) * 1000 / i64::from(TICKS_PER_SECOND) }
+    }
     /// Heure UTC du tick `tick`.
     pub fn heure(&self, tick: u64) -> i64 {
         self.depart + (tick as i64) * 1000 / i64::from(TICKS_PER_SECOND)
@@ -154,6 +161,16 @@ mod tests {
         assert_eq!(h.heure(0), HEURE_FIXE);
         assert_eq!(h.heure(20), HEURE_FIXE + 1000);
         assert!(Horloge::maintenant().depart > HEURE_FIXE - 365 * 86_400_000);
+    }
+
+    #[test]
+    fn horloge_recalee_a_la_reprise() {
+        // Tick 12 000 (10 min) repris : il est maintenant, à la seconde près.
+        let avant = Horloge::maintenant().depart;
+        let h = Horloge::reprise(12_000);
+        let apres = Horloge::maintenant().depart;
+        assert!((avant..=apres).contains(&h.heure(12_000)));
+        assert_eq!(h.heure(12_000) - h.depart, 600_000);
     }
 
     #[test]

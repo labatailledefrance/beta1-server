@@ -146,8 +146,8 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     ));
     // Temps réel (A-02) : le tick 0 est maintenant, ou l'heure imposée par un essai.
     let horloge = match (args.depart, &monde.reprise) {
-        // Reprise : le temps continue depuis le tick 0 de la partie.
-        (_, Some(r)) => Horloge { depart: r.etat.horloge },
+        // Reprise : le tick repris est maintenant (le monde a dormi pendant l'arrêt).
+        (_, Some(r)) => Horloge::reprise(r.entete.tick),
         (Some(depart), None) => {
             eprintln!("essai : tick 0 à {depart} ms UTC (--depart)");
             Horloge { depart }
