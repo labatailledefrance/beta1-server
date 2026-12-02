@@ -27,6 +27,7 @@ pub mod logistique;
 pub mod meteo;
 pub mod reseau;
 pub mod routes;
+pub mod sauvegarde;
 pub mod tiles;
 pub mod unites;
 pub mod vehicules;

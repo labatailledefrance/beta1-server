@@ -1,0 +1,514 @@
+//! Instantanés du monde (A-13, H-01) : toutes les [`PERIODE`] ticks (5 min),
+//! la simulation copie son état ([`Etat`]) et un thread l'écrit sur disque,
+//! comme la sauvegarde d'une base de données en production.
+//!
+//! **En-tête** ([`Entete`]) : hash du catalogue, publication de tiles, version
+//! du serveur, tick, hash d'état. Un instantané ne se reprend que dans le même
+//! monde : même catalogue (un mod changé change le jeu), mêmes tiles, même
+//! serveur (H-01 : une mise à jour du serveur remet le monde à zéro, sans
+//! migration). Le reste est refusé, avec sa raison.
+//!
+//! **Écriture** : fichier temporaire, `fsync`, renommage, `fsync` du dossier :
+//! un arrêt brutal laisse l'instantané précédent intact, jamais un fichier à
+//! moitié écrit. Les [`GARDES`] derniers sont gardés. Une somme BLAKE3 du
+//! contenu est vérifiée à la lecture.
+//!
+//! **Contenu** : tout l'état simulé, flottants au bit près (P-06). Les calculs
+//! en tâche de fond en cours (itinéraires, champs de poursuite, chargement des
+//! tiles) ne sont pas gardés : ils sont relancés à la reprise.
+
+pub mod format;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use bevy::prelude::*;
+use crossbeam_channel::{Sender, TrySendError, bounded};
+
+use beta1_common::catalogue::{AeronefInitial, GroupeInitial};
+use beta1_common::codec::{Invalid, Reader, Writer};
+use beta1_common::geo::{Pos, TileId};
+
+use crate::aeronefs::avion::Avion;
+use crate::aeronefs::{Aeronef, AeronefsEnAttente, Emport, OrdreVol, Reservoir, Soute, Vol};
+use crate::app::{Phase, Tick};
+use crate::catalogue::Catalogue;
+use crate::constructions::Construction;
+use crate::determinisme::{Hachage, StateHash};
+use crate::frappes::{Bilan, BombeEnVol, BombesEnVol};
+use crate::incendies::Incendies;
+use crate::logistique::Depot;
+use crate::meteo::Horloge;
+use crate::tiles::{Donnees, TileActive, TilesActives};
+use crate::unites::colonne::{Colonne, ProchaineColonne};
+use crate::unites::{ABord, Feu, GroupesEnAttente, Intention, Mobile, Mordue, Ordre, ProchaineUnite, Trajet, Unite};
+use crate::vehicules::{Carburant, Passagers};
+use crate::zombies::chasse::{Abattus, Bruits};
+use crate::zombies::feu::Pertes;
+use crate::zombies::{ProchainZombie, Stocks, Zombie, Zombies};
+use format::{Sauver, sauver_struct};
+
+/// Période des instantanés (ticks) : 5 min (A-13).
+pub const PERIODE: u64 = 5 * 60 * 20;
+/// Instantanés gardés.
+pub const GARDES: usize = 3;
+/// Début de chaque fichier.
+pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
+/// Version du format ; une autre version n'est pas reprise.
+pub const FORMAT: u32 = 1;
+/// Version du serveur, dans l'en-tête (H-01).
+pub const VERSION_SERVEUR: &str = env!("CARGO_PKG_VERSION");
+
+/// Ce qui dit de quel monde vient un instantané.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entete {
+    /// Hash BLAKE3 du catalogue compilé (mods).
+    pub catalogue: [u8; 32],
+    /// Identifiant de la publication de tiles ; vide sans publication.
+    pub publication: String,
+    /// Version du serveur qui l'a écrit.
+    pub serveur: String,
+    /// Tick de l'instantané.
+    pub tick: u64,
+    /// Hash d'état à ce tick.
+    pub hash: u64,
+}
+
+impl Entete {
+    /// L'instantané est-il de ce monde ? Sinon, pourquoi.
+    pub fn reprendre_dans(&self, attendu: &Entete) -> Result<(), String> {
+        if self.serveur != attendu.serveur {
+            return Err(format!("serveur {} (en cours : {})", self.serveur, attendu.serveur));
+        }
+        if self.catalogue != attendu.catalogue {
+            return Err(format!(
+                "catalogue {} (en cours : {})",
+                blake3::Hash::from(self.catalogue),
+                blake3::Hash::from(attendu.catalogue)
+            ));
+        }
+        if self.publication != attendu.publication {
+            return Err(format!("tiles {} (en cours : {})", self.publication, attendu.publication));
+        }
+        Ok(())
+    }
+}
+
+/// Une tile active : depuis quand, ses zombies.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TileSauvee {
+    /// Tile.
+    pub id: TileId,
+    /// Tick d'activation.
+    pub depuis: u64,
+    /// Zombies, dans leur ordre.
+    pub zombies: Vec<Zombie>,
+    /// Zombies sans place.
+    pub sans_place: u32,
+}
+sauver_struct!(TileSauvee { id, depuis, zombies, sans_place });
+
+/// Une unité, au sol ou à bord.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UniteSauvee {
+    pub unite: Unite,
+    pub mobile: Option<Mobile>,
+    pub ordre: Option<Ordre>,
+    pub intention: Option<Intention>,
+    pub trajet: Option<Trajet>,
+    pub mordue: Option<Mordue>,
+    pub feu: Option<Feu>,
+    pub colonne: Option<Colonne>,
+    pub a_bord: Option<ABord>,
+    pub carburant: Option<Carburant>,
+    pub passagers: Option<Passagers>,
+}
+sauver_struct!(UniteSauvee {
+    unite,
+    mobile,
+    ordre,
+    intention,
+    trajet,
+    mordue,
+    feu,
+    colonne,
+    a_bord,
+    carburant,
+    passagers
+});
+
+/// Un aéronef.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AeronefSauve {
+    pub aeronef: Aeronef,
+    pub vol: Vol,
+    pub reservoir: Reservoir,
+    pub soute: Soute,
+    pub ordre: OrdreVol,
+    pub emport: Emport,
+    pub avion: Option<Avion>,
+}
+sauver_struct!(AeronefSauve { aeronef, vol, reservoir, soute, ordre, emport, avion });
+
+/// Compteurs du monde.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Compteurs {
+    pub prochain_zombie: u32,
+    pub prochaine_unite: u32,
+    pub prochaine_colonne: u32,
+    pub abattus: u64,
+    /// Souffle, brûlés, enflammés.
+    pub pertes: [u64; 3],
+    /// Bombes larguées, explosions.
+    pub bilan: [u64; 2],
+}
+sauver_struct!(Compteurs { prochain_zombie, prochaine_unite, prochaine_colonne, abattus, pertes, bilan });
+
+/// Tout l'état simulé à un tick.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Etat {
+    /// Heure UTC du tick 0 (ms) : le temps continue à la reprise.
+    pub horloge: i64,
+    pub tiles: Vec<TileSauvee>,
+    pub stocks: Stocks,
+    pub unites: Vec<UniteSauvee>,
+    pub aeronefs: Vec<AeronefSauve>,
+    pub depots: Vec<Depot>,
+    pub constructions: Vec<Construction>,
+    pub bombes: Vec<BombeEnVol>,
+    pub incendies: Incendies,
+    pub bruits: Vec<(Pos, f32, u64)>,
+    pub compteurs: Compteurs,
+    pub groupes_en_attente: Vec<(u32, GroupeInitial)>,
+    pub aeronefs_en_attente: Vec<AeronefInitial>,
+}
+sauver_struct!(Etat {
+    horloge,
+    tiles,
+    stocks,
+    unites,
+    aeronefs,
+    depots,
+    constructions,
+    bombes,
+    incendies,
+    bruits,
+    compteurs,
+    groupes_en_attente,
+    aeronefs_en_attente,
+});
+
+/// Encode un instantané : magique, format, en-tête, somme BLAKE3 et longueur du contenu, contenu.
+pub fn encoder(e: &Entete, etat: &Etat) -> Vec<u8> {
+    let mut corps = Writer::default();
+    etat.ecrire(&mut corps);
+    let mut w = Writer::default();
+    w.bytes(&MAGIQUE);
+    w.u32(FORMAT);
+    w.bytes(&e.catalogue);
+    w.string(&e.publication);
+    w.string(&e.serveur);
+    w.u64(e.tick);
+    w.u64(e.hash);
+    w.bytes(blake3::hash(&corps.buf).as_bytes());
+    w.u64(corps.buf.len() as u64);
+    w.bytes(&corps.buf);
+    w.buf
+}
+
+/// Lit l'en-tête seul (sans vérifier le contenu).
+pub fn lire_entete(octets: &[u8]) -> Result<Entete, String> {
+    entete(&mut Reader::new(octets))
+}
+
+fn entete(r: &mut Reader) -> Result<Entete, String> {
+    let invalide = |_| "en-tête illisible".to_owned();
+    if r.bytes::<8>().map_err(invalide)? != MAGIQUE {
+        return Err("pas un instantané".into());
+    }
+    let format = r.u32().map_err(invalide)?;
+    if format != FORMAT {
+        return Err(format!("format {format} (attendu : {FORMAT})"));
+    }
+    Ok(Entete {
+        catalogue: r.bytes().map_err(invalide)?,
+        publication: r.string().map_err(invalide)?,
+        serveur: r.string().map_err(invalide)?,
+        tick: r.u64().map_err(invalide)?,
+        hash: r.u64().map_err(invalide)?,
+    })
+}
+
+/// Décode un instantané entier ; vérifie la somme du contenu.
+pub fn decoder(octets: &[u8]) -> Result<(Entete, Etat), String> {
+    let mut r = Reader::new(octets);
+    let e = entete(&mut r)?;
+    let illisible = |_: Invalid| "contenu illisible".to_owned();
+    let somme: [u8; 32] = r.bytes().map_err(illisible)?;
+    let n = usize::try_from(r.u64().map_err(illisible)?).map_err(|_| "contenu illisible".to_owned())?;
+    let corps = r.slice(n).map_err(illisible)?;
+    r.finish().map_err(illisible)?;
+    if blake3::hash(corps).as_bytes() != &somme {
+        return Err("somme du contenu fausse".into());
+    }
+    let mut c = Reader::new(corps);
+    let etat = Etat::lire(&mut c).map_err(illisible)?;
+    c.finish().map_err(illisible)?;
+    Ok((e, etat))
+}
+
+/// Nom du fichier de l'instantané du tick `tick` : triés par nom, ils le sont par tick.
+pub fn nom(tick: u64) -> String {
+    format!("monde-{tick:016}.lbdf")
+}
+
+/// Instantanés du dossier, du plus récent au plus ancien.
+pub fn instantanes(dossier: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dossier)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("monde-") && n.ends_with(".lbdf"))
+        })
+        .collect();
+    v.sort();
+    v.reverse();
+    v
+}
+
+/// Écrit `octets` dans `dossier/nom` sans jamais laisser de fichier à moitié écrit, puis
+/// ne garde que les [`GARDES`] plus récents.
+pub fn ecrire(dossier: &Path, nom: &str, octets: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    std::fs::create_dir_all(dossier)?;
+    let tmp = dossier.join(format!("{nom}.tmp"));
+    {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(octets)?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, dossier.join(nom))?;
+    std::fs::File::open(dossier)?.sync_all()?;
+    for vieux in instantanes(dossier).into_iter().skip(GARDES) {
+        std::fs::remove_file(vieux)?;
+    }
+    Ok(())
+}
+
+/// En-tête attendu d'un instantané de ce monde (tick et hash à zéro).
+pub fn entete_du_monde(catalogue: &Catalogue, donnees: &Donnees) -> Entete {
+    Entete {
+        catalogue: catalogue.hash(),
+        publication: donnees.0.as_ref().map(|p| p.id.clone()).unwrap_or_default(),
+        serveur: VERSION_SERVEUR.to_owned(),
+        tick: 0,
+        hash: 0,
+    }
+}
+
+/// Plugin des instantanés : écrits dans `dossier` toutes les [`PERIODE`] ticks.
+pub struct SauvegardePlugin {
+    /// Dossier des instantanés (un volume persistant) ; `None` : aucun.
+    pub dossier: Option<PathBuf>,
+    /// Période (ticks) : [`PERIODE`] en partie, plus courte en essai.
+    pub periode: u64,
+}
+
+/// Période des instantanés de cette partie.
+#[derive(Resource)]
+struct Periode(u64);
+
+/// File vers le thread d'écriture (un instantané en attente au plus : si le disque ne
+/// suit pas, le suivant est sauté plutôt que de faire attendre la simulation).
+#[derive(Resource)]
+struct Ecrivain(Sender<(Entete, Box<Etat>)>);
+
+impl Plugin for SauvegardePlugin {
+    fn build(&self, app: &mut App) {
+        let Some(dossier) = self.dossier.clone() else { return };
+        let (envoi, file) = bounded::<(Entete, Box<Etat>)>(1);
+        let lance = std::thread::Builder::new().name("sauvegarde".into()).spawn(move || {
+            for (e, etat) in file.iter() {
+                let debut = std::time::Instant::now();
+                let octets = encoder(&e, &etat);
+                match ecrire(&dossier, &nom(e.tick), &octets) {
+                    Ok(()) => info!(
+                        "instantané du tick {} : {} Mo en {:.0} ms",
+                        e.tick,
+                        octets.len() / 1_000_000,
+                        debut.elapsed().as_secs_f64() * 1000.0
+                    ),
+                    Err(err) => error!("instantané du tick {} : {err}", e.tick),
+                }
+            }
+        });
+        if let Err(e) = lance {
+            error!("sauvegarde : thread impossible : {e}");
+            return;
+        }
+        app.insert_resource(Ecrivain(envoi))
+            .insert_resource(Periode(self.periode.max(1)))
+            .add_systems(FixedUpdate, collecter.in_set(Phase::Sortie).after(Hachage).run_if(au_tick_d_instantane));
+    }
+}
+
+fn au_tick_d_instantane(tick: Res<Tick>, periode: Res<Periode>) -> bool {
+    tick.0 > 0 && tick.0.is_multiple_of(periode.0)
+}
+
+/// Ce que l'instantané lit d'une unité.
+type LectureUnite = (
+    &'static Unite,
+    Option<&'static Mobile>,
+    Option<&'static Ordre>,
+    Option<&'static Intention>,
+    Option<&'static Trajet>,
+    Option<&'static Mordue>,
+    Option<&'static Feu>,
+    Option<&'static Colonne>,
+    Option<&'static ABord>,
+    Option<&'static Carburant>,
+    Option<&'static Passagers>,
+);
+
+/// Ce que l'instantané lit d'un aéronef.
+type LectureAeronef = (
+    &'static Aeronef,
+    &'static Vol,
+    &'static Reservoir,
+    &'static Soute,
+    &'static OrdreVol,
+    &'static Emport,
+    Option<&'static Avion>,
+);
+
+/// Copie l'état et le confie au thread d'écriture.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn collecter(
+    (tick, hash, catalogue, donnees, horloge, ecrivain): (
+        Res<Tick>,
+        Res<StateHash>,
+        Res<Catalogue>,
+        Res<Donnees>,
+        Res<Horloge>,
+        Res<Ecrivain>,
+    ),
+    (actives, tiles, zombies, stocks): (Res<TilesActives>, Query<&TileActive>, Query<&Zombies>, Res<Stocks>),
+    (unites, aeronefs, depots, constructions): (
+        Query<LectureUnite>,
+        Query<LectureAeronef>,
+        Query<&Depot>,
+        Query<&Construction>,
+    ),
+    (bombes, incendies, bruits, groupes, attente_aeronefs): (
+        Res<BombesEnVol>,
+        Res<Incendies>,
+        Res<Bruits>,
+        Res<GroupesEnAttente>,
+        Res<AeronefsEnAttente>,
+    ),
+    (prochain_zombie, prochaine_unite, prochaine_colonne, abattus, pertes, bilan): (
+        Res<ProchainZombie>,
+        Res<ProchaineUnite>,
+        Res<ProchaineColonne>,
+        Res<Abattus>,
+        Res<Pertes>,
+        Res<Bilan>,
+    ),
+) {
+    let debut = std::time::Instant::now();
+    let tiles: Vec<TileSauvee> = actives
+        .0
+        .iter()
+        .filter_map(|(&id, &e)| {
+            let (t, z) = (tiles.get(e).ok()?, zombies.get(e).ok());
+            Some(TileSauvee {
+                id,
+                depuis: t.depuis,
+                zombies: z.map(|z| z.liste.clone()).unwrap_or_default(),
+                sans_place: z.map_or(0, |z| z.sans_place),
+            })
+        })
+        .collect();
+    let mut u: Vec<UniteSauvee> = unites
+        .iter()
+        .map(|(unite, mobile, ordre, intention, trajet, mordue, feu, colonne, a_bord, carburant, passagers)| {
+            UniteSauvee {
+                unite: *unite,
+                mobile: mobile.copied(),
+                ordre: ordre.copied(),
+                intention: intention.copied(),
+                trajet: trajet.cloned(),
+                mordue: mordue.copied(),
+                feu: feu.cloned(),
+                colonne: colonne.copied(),
+                a_bord: a_bord.copied(),
+                carburant: carburant.copied(),
+                passagers: passagers.cloned(),
+            }
+        })
+        .collect();
+    u.sort_unstable_by_key(|x| x.unite.numero);
+    let mut a: Vec<AeronefSauve> = aeronefs
+        .iter()
+        .map(|(aeronef, vol, reservoir, soute, ordre, emport, avion)| AeronefSauve {
+            aeronef: *aeronef,
+            vol: *vol,
+            reservoir: *reservoir,
+            soute: soute.clone(),
+            ordre: *ordre,
+            emport: *emport,
+            avion: avion.copied(),
+        })
+        .collect();
+    a.sort_unstable_by_key(|x| x.aeronef.numero);
+    let mut d: Vec<Depot> = depots.iter().cloned().collect();
+    d.sort_unstable_by_key(|x| x.numero);
+    let mut c: Vec<Construction> = constructions.iter().cloned().collect();
+    c.sort_unstable_by_key(|x| x.numero);
+    let etat = Etat {
+        horloge: horloge.depart,
+        tiles,
+        stocks: stocks.clone(),
+        unites: u,
+        aeronefs: a,
+        depots: d,
+        constructions: c,
+        bombes: bombes.0.clone(),
+        incendies: incendies.clone(),
+        bruits: bruits.0.clone(),
+        compteurs: Compteurs {
+            prochain_zombie: prochain_zombie.0,
+            prochaine_unite: prochaine_unite.0,
+            prochaine_colonne: prochaine_colonne.0,
+            abattus: abattus.0,
+            pertes: [pertes.souffle, pertes.brules, pertes.enflammes],
+            bilan: [bilan.larguees, bilan.explosions],
+        },
+        groupes_en_attente: groupes.0.clone(),
+        aeronefs_en_attente: attente_aeronefs.0.clone(),
+    };
+    let e = Entete { tick: tick.0, hash: hash.0, ..entete_du_monde(&catalogue, &donnees) };
+    debug!("instantané du tick {} copié en {:.1} ms", tick.0, debut.elapsed().as_secs_f64() * 1000.0);
+    match ecrivain.0.try_send((e, Box::new(etat))) {
+        Ok(()) => {}
+        Err(TrySendError::Full(_)) => warn!("instantané du tick {} sauté : le précédent s'écrit encore", tick.0),
+        Err(TrySendError::Disconnected(_)) => error!("instantané du tick {} : thread d'écriture arrêté", tick.0),
+    }
+}
+
+/// Instantanés lisibles du dossier, par tick décroissant, avec leur raison quand ils ne le sont pas.
+pub fn examiner(dossier: &Path, attendu: &Entete) -> BTreeMap<PathBuf, Result<u64, String>> {
+    instantanes(dossier)
+        .into_iter()
+        .map(|p| {
+            let r = std::fs::read(&p)
+                .map_err(|e| e.to_string())
+                .and_then(|o| lire_entete(&o))
+                .and_then(|e| e.reprendre_dans(attendu).map(|()| e.tick));
+            (p, r)
+        })
+        .collect()
+}

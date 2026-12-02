@@ -844,6 +844,45 @@ fn avancer(mut unites: Query<(&Intention, &mut Mobile)>) {
     }
 }
 
+crate::sauvegarde::format::sauver_struct!(Unite { numero, genre, groupe, rang });
+crate::sauvegarde::format::sauver_struct!(Mobile { pos, cap, vitesse });
+crate::sauvegarde::format::sauver_struct!(Intention { vitesse });
+crate::sauvegarde::format::sauver_struct!(Mordue { depuis, au, genre });
+crate::sauvegarde::format::sauver_struct!(ABord { vehicule });
+
+impl crate::sauvegarde::format::Sauver for Ordre {
+    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
+        match self {
+            Ordre::Tenir => w.u8(0),
+            Ordre::Rejoindre { but } => {
+                w.u8(1);
+                but.ecrire(w);
+            }
+            Ordre::Embarquer { vehicule, but } => {
+                w.u8(2);
+                vehicule.ecrire(w);
+                but.ecrire(w);
+            }
+            Ordre::Batir { zone, chantier, but } => {
+                w.u8(3);
+                zone.ecrire(w);
+                chantier.ecrire(w);
+                but.ecrire(w);
+            }
+        }
+    }
+    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
+        use crate::sauvegarde::format::Sauver;
+        Ok(match r.u8()? {
+            0 => Ordre::Tenir,
+            1 => Ordre::Rejoindre { but: Sauver::lire(r)? },
+            2 => Ordre::Embarquer { vehicule: Sauver::lire(r)?, but: Sauver::lire(r)? },
+            3 => Ordre::Batir { zone: Sauver::lire(r)?, chantier: Sauver::lire(r)?, but: Sauver::lire(r)? },
+            _ => return Err(beta1_common::codec::Invalid),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

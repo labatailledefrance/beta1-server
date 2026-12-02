@@ -426,6 +426,9 @@ pub fn tirer(
     }
 }
 
+crate::sauvegarde::format::sauver_struct!(Feu { armes, tourelle });
+crate::sauvegarde::format::sauver_struct!(EtatArme { attente, rafale, tires, munitions, cible, dernier, total });
+
 #[cfg(test)]
 mod tests {
     use super::*;

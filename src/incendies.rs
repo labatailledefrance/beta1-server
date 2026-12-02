@@ -115,7 +115,7 @@ impl FeuDeTile {
 }
 
 /// Tous les feux : par tile, et la file des allumages et des fins.
-#[derive(Resource, Debug, Clone, Default)]
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct Incendies {
     /// Feu par tile (seulement les tiles où le feu est passé).
     pub tiles: BTreeMap<TileId, FeuDeTile>,
@@ -475,6 +475,9 @@ fn propager(
     // Les fins programmées vivent dans `fins` ; les cases éteintes par la pluie y restent, sans effet.
     activer.write_batch(std::mem::take(&mut w.activer).into_iter().map(ActiverTile));
 }
+
+crate::sauvegarde::format::sauver_struct!(Incendies { tiles, file, fins, allumees });
+crate::sauvegarde::format::sauver_struct!(FeuDeTile { brulees, nb_brulees, en_feu, prevues, version });
 
 #[cfg(test)]
 mod tests {

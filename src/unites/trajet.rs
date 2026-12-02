@@ -250,3 +250,5 @@ pub fn planifier(
         en_cours.insert(numero, EnCours { but, pret_au: tick.0 + DELAI_CHEMIN, tache });
     }
 }
+
+crate::sauvegarde::format::sauver_struct!(Trajet { pour, pas, arrivee, echec, reste, detour_apres, version });

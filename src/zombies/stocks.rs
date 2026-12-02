@@ -21,7 +21,7 @@ use beta1_common::protocol::Depart;
 use beta1_common::rng::hash3;
 
 /// Compteurs des tiles inertes, par rang dans l'index national.
-#[derive(Resource, Debug, Default, Clone)]
+#[derive(Resource, Debug, Default, Clone, PartialEq)]
 pub struct Stocks {
     n: Vec<u32>,
     /// Compteurs au départ : ce que le client calcule lui-même (protocole, `Depart`).
@@ -96,6 +96,8 @@ impl Stocks {
         v
     }
 }
+
+crate::sauvegarde::format::sauver_struct!(Stocks { n, depart, ecarts, total, empreinte });
 
 #[cfg(test)]
 mod tests {

@@ -187,6 +187,8 @@ fn exploser(
     }
 }
 
+crate::sauvegarde::format::sauver_struct!(BombeEnVol { impact, pos, bombe, id, numero, tireur, largage, de, hauteur });
+
 #[cfg(test)]
 mod tests {
     use super::*;
