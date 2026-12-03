@@ -76,9 +76,9 @@ impl std::error::Error for Erreurs {}
 
 pub use beta1_common::catalogue::{
     AeronefInitial, Categorie, ClasseItineraire, DepotInitial, Dotation, Fret, GroupeInitial, IdAeronef, IdArme,
-    IdBombe, IdCombustible, IdConstruction, IdItineraire, IdRessource, IdUnite, IdZombie, Motorisation, Scenario,
-    Textes, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeRessource, TypeUnite, TypeZombie,
-    UniteCompte, VoilureFixe, identifiant_valide,
+    IdBombe, IdCombustible, IdConstruction, IdItineraire, IdRessource, IdUnite, IdZombie, MAX_MUNITIONS_ARME,
+    Motorisation, MunitionArme, Scenario, StocksLieux, Textes, TypeAeronef, TypeArme, TypeBombe, TypeCombustible,
+    TypeConstruction, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
 };
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
@@ -266,10 +266,24 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 }
             }
             Objet::Arme(a) => {
-                let Some(munition) = ressource(&a.munition, "munition", &lu.chemin, &mut erreurs) else { continue };
+                let munitions: Vec<MunitionArme> = a
+                    .munitions
+                    .iter()
+                    .filter_map(|m| {
+                        let r = ressource(&m.ressource, "munition", &lu.chemin, &mut erreurs)?;
+                        Some(MunitionArme {
+                            ressource: r,
+                            rayon_effet: m.rayon_effet as f32,
+                            efficacite: m.efficacite as f32,
+                        })
+                    })
+                    .collect();
+                if munitions.len() < a.munitions.len() {
+                    continue;
+                }
                 armes.push(TypeArme {
                     id: id.clone(),
-                    munition,
+                    munitions,
                     portee: a.portee as f32,
                     portee_errants: a.portee_errants as f32,
                     intervalle: (60.0 / a.cadence) as f32,
@@ -283,7 +297,6 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     touche_plancher: a.touche_plancher as f32,
                     facteur_mouvement: a.facteur_mouvement as f32,
                     portee_bruit: a.portee_bruit as f32,
-                    rayon_effet: a.rayon_effet as f32,
                     tourelle: a.tourelle,
                 })
             }
@@ -334,7 +347,23 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             let mut dotations = Vec::with_capacity(u.armes.len());
             for a in &u.armes {
                 match armes.binary_search_by(|x| x.id.as_str().cmp(&a.arme)) {
-                    Ok(i) => dotations.push(Dotation { arme: IdArme(i as u16), coups: a.dotation }),
+                    Ok(i) => {
+                        let n = armes[i].munitions.len();
+                        let liste = match &a.dotation {
+                            objets::DotationArme::Un(k) => vec![*k],
+                            objets::DotationArme::ParMunition(v) => v.clone(),
+                        };
+                        if liste.len() > n {
+                            erreurs.ajouter(
+                                &lu.chemin,
+                                format!("arme « {} » : {} dotations pour {n} munitions", a.arme, liste.len()),
+                            );
+                            continue;
+                        }
+                        let mut coups = [0; MAX_MUNITIONS_ARME];
+                        coups[..liste.len()].copy_from_slice(&liste);
+                        dotations.push(Dotation { arme: IdArme(i as u16), coups });
+                    }
                     Err(_) => erreurs.ajouter(&lu.chemin, format!("arme « {} » : aucune arme de ce nom", a.arme)),
                 }
             }
@@ -481,9 +510,24 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     .collect();
                 depots.push(DepotInitial { position: position(d.zone, d.x, d.y), rayon: d.rayon as f32, stocks });
             }
+            let mut stocks_lieux: Vec<StocksLieux> = Vec::with_capacity(s.stocks_lieux.len());
+            for (k, x) in s.stocks_lieux.iter().enumerate() {
+                let Some(categorie) = beta1_common::lieux::CATEGORIES.iter().position(|c| *c == x.categorie) else {
+                    continue;
+                };
+                let champ = format!("stocks_lieux[{k}].stocks");
+                let stocks: Vec<(IdRessource, f32)> = x
+                    .stocks
+                    .iter()
+                    .filter_map(|(r, &q)| ressource(r, &champ, &lu.chemin, &mut erreurs).map(|y| (y, q as f32)))
+                    .collect();
+                stocks_lieux.push(StocksLieux { categorie: categorie as u8, rayon: x.rayon as f32, stocks });
+            }
+            stocks_lieux.sort_by_key(|x| x.categorie);
             let mut sc = compiler_scenario(id, s, IdZombie(z as u16), groupes);
             sc.aeronefs = places;
             sc.depots = depots;
+            sc.stocks_lieux = stocks_lieux;
             scenarios.push(sc);
         }
     }
@@ -717,6 +761,7 @@ fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie, grou
         groupes,
         aeronefs: Vec::new(),
         depots: Vec::new(),
+        stocks_lieux: Vec::new(),
     }
 }
 

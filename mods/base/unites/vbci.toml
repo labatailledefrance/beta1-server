@@ -13,7 +13,8 @@ modele = "vbci"
 # 150 prêts au tir, le reste en caisse.
 [[unite.armes]]
 arme = "canon-25"
-dotation = 400
+# Obus explosifs, puis perforants (répartition : hypothèse, à vérifier).
+dotation = [160, 240]
 
 [[unite.armes]]
 arme = "mitrailleuse-7-62-coaxiale"

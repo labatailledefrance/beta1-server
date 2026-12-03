@@ -36,7 +36,7 @@ use beta1_common::rng::{hash3, uniform};
 
 use super::{Intention, Mobile, Unite};
 use crate::app::{ScenarioEnCours, Tick};
-use crate::catalogue::{Catalogue, IdArme, TypeArme};
+use crate::catalogue::{Catalogue, IdArme, MAX_MUNITIONS_ARME, TypeArme};
 use crate::routes::grille::Grille;
 use crate::tiles::terrain::P_BATI;
 use crate::tiles::{TileActive, TilesActives};
@@ -75,7 +75,7 @@ pub struct Feu {
 
 impl Feu {
     /// Armes approvisionnées de leurs dotations ; tourelle dans l'axe `cap`.
-    pub fn new(dotations: impl IntoIterator<Item = u32>, cap: f32) -> Feu {
+    pub fn new(dotations: impl IntoIterator<Item = [u32; MAX_MUNITIONS_ARME]>, cap: f32) -> Feu {
         Feu { armes: dotations.into_iter().map(EtatArme::new).collect(), tourelle: cap }
     }
     /// Coups tirés depuis le déploiement, toutes armes.
@@ -84,7 +84,7 @@ impl Feu {
     }
     /// Munitions portées, toutes armes.
     pub fn munitions(&self) -> u64 {
-        self.armes.iter().map(|a| u64::from(a.munitions)).sum()
+        self.armes.iter().map(|a| u64::from(a.restant())).sum()
     }
     /// Tick du dernier coup ou contact, toutes armes.
     pub fn dernier(&self) -> u64 {
@@ -101,8 +101,8 @@ pub struct EtatArme {
     pub rafale: u16,
     /// Coups tirés depuis le dernier rechargement.
     pub tires: u16,
-    /// Munitions portées.
-    pub munitions: u32,
+    /// Munitions portées, par munition de l'arme (dans son ordre).
+    pub munitions: [u32; MAX_MUNITIONS_ARME],
     /// Cible de la rafale en cours : (tile, identifiant du zombie).
     pub cible: Option<(TileId, u32)>,
     /// Tick du dernier coup, ou du dernier contact.
@@ -112,9 +112,17 @@ pub struct EtatArme {
 }
 
 impl EtatArme {
-    /// Arme approvisionnée de `munitions` coups.
-    pub fn new(munitions: u32) -> EtatArme {
+    /// Arme approvisionnée de `munitions` coups, par munition.
+    pub fn new(munitions: [u32; MAX_MUNITIONS_ARME]) -> EtatArme {
         EtatArme { attente: 0.0, rafale: 0, tires: 0, munitions, cible: None, dernier: 0, total: 0 }
+    }
+    /// Coups portés, toutes munitions.
+    pub fn restant(&self) -> u32 {
+        self.munitions.iter().sum()
+    }
+    /// Munition qu'elle tire : la première de l'ordre de préférence qu'elle a.
+    pub fn chargee(&self) -> Option<usize> {
+        self.munitions.iter().position(|&m| m > 0)
     }
 }
 
@@ -140,6 +148,8 @@ pub struct TirEffectue {
     pub abat: bool,
     /// Arme.
     pub arme: IdArme,
+    /// Munition tirée (indice dans les munitions de l'arme).
+    pub munition: u8,
 }
 
 /// Tirs des unités : le plugin des zombies retire les abattus après.
@@ -237,8 +247,7 @@ impl IndexZombies {
 }
 
 /// Un obus peut-il viser `q` sans danger pour les fantassins amis ni le tireur en `p` ?
-fn sans_danger(arme: &TypeArme, p: Pos, q: Pos, amis: &[Pos]) -> bool {
-    let r = arme.rayon_effet;
+fn sans_danger(r: f32, p: Pos, q: Pos, amis: &[Pos]) -> bool {
     r <= 0.0 || (p.distance(q) >= SECURITE_TIREUR * r && amis.iter().all(|a| a.distance(q) >= SECURITE_AMIS * r))
 }
 
@@ -250,6 +259,8 @@ struct Monde<'a, 'w, 's, 'z> {
     abattus: &'a [(TileId, u32)],
     /// Fantassins amis (pas les véhicules, que les éclats ne percent pas).
     amis: &'a [Pos],
+    /// Rayon d'effet de la munition chargée (m).
+    rayon: f32,
 }
 
 /// Cible pour une unité en `p` : (tile, identifiant, position, distance).
@@ -259,7 +270,7 @@ fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Opt
         .into_iter()
         .filter(|&(d, t, id, q, errance)| {
             let lim = if errance { arme.portee_errants } else { arme.portee };
-            d < lim && !m.abattus.contains(&(t, id)) && sans_danger(arme, p, q, m.amis)
+            d < lim && !m.abattus.contains(&(t, id)) && sans_danger(m.rayon, p, q, m.amis)
         })
         .map(|(d, t, id, q, _)| (d, t, id, q))
         .collect();
@@ -278,7 +289,7 @@ fn suivre(p: Pos, cible: (TileId, u32), arme: &TypeArme, m: &Monde) -> Option<(T
     let z = m.actives.0.get(&t).and_then(|&e| m.zombies.get(e).ok())?;
     let q = Pos { tile: t, local: z.liste.iter().find(|z| z.id == id)?.local };
     let d = p.distance(q);
-    (d < arme.portee && vue_libre(m.grille, p, q) && sans_danger(arme, p, q, m.amis)).then_some((t, id, q, d))
+    (d < arme.portee && vue_libre(m.grille, p, q) && sans_danger(m.rayon, p, q, m.amis)).then_some((t, id, q, d))
 }
 
 /// Tirs de ce tick, unités par numéro croissant, armes dans l'ordre du catalogue.
@@ -321,8 +332,10 @@ pub fn tirer(
             // Tirages propres à l'arme : (unité, arme) mêlés.
             let n = u.numero ^ (k as u32) << 24;
             let mut coups = 0;
-            while e.attente <= 0.0 && e.munitions > 0 && coups < COUPS_PAR_TICK {
+            while let Some(mi) = e.chargee().filter(|_| e.attente <= 0.0 && coups < COUPS_PAR_TICK) {
                 coups += 1;
+                let Some(munition) = arme.munitions.get(mi).copied() else { break };
+                let rayon = munition.rayon_effet;
                 let g = grille.get_or_insert_with(|| {
                     Grille::new(
                         actives
@@ -332,7 +345,8 @@ pub fn tirer(
                             .collect(),
                     )
                 });
-                let monde = Monde { actives: &actives, zombies: &zombies, grille: g, abattus: &abattus, amis: &amis };
+                let monde =
+                    Monde { actives: &actives, zombies: &zombies, grille: g, abattus: &abattus, amis: &amis, rayon };
                 let suite = e.rafale > 0;
                 let vise = e
                     .cible
@@ -367,8 +381,8 @@ pub fn tirer(
                 if arme.tourelle && ecart_angle(f.tourelle, cap).abs() > TOLERANCE_TOURELLE {
                     break;
                 }
-                let touche = entre(graine, n, t, 4 ^ e.total << 8, [0.0, 1.0]) < arme.probabilite(d, en_mouvement);
-                e.munitions -= 1;
+                let touche = entre(graine, n, t, 4 ^ e.total << 8, [0.0, 1.0]) < arme.probabilite(mi, d, en_mouvement);
+                e.munitions[mi] -= 1;
                 e.tires += 1;
                 e.total += 1;
                 e.rafale -= 1;
@@ -382,22 +396,22 @@ pub fn tirer(
                 } else {
                     entre(graine, n, t, 6 ^ e.total << 8, arme.pause)
                 };
-                let (impact, tues) = if arme.rayon_effet > 0.0 {
+                let (impact, tues) = if rayon > 0.0 {
                     // Obus : il éclate sur la cible s'il touche, à côté sinon.
                     let impact = if touche {
                         q
                     } else {
                         let a = entre(graine, n, t, 7 ^ e.total << 8, [0.0, std::f32::consts::TAU]);
-                        let r = entre(graine, n, t, 8 ^ e.total << 8, [1.0, 2.0 * arme.rayon_effet + 5.0]);
+                        let r = entre(graine, n, t, 8 ^ e.total << 8, [1.0, 2.0 * rayon + 5.0]);
                         q.offset([r * a.cos(), r * a.sin()])
                     };
-                    let mut pris = index.autour(impact, arme.rayon_effet, &actives, &zombies);
+                    let mut pris = index.autour(impact, rayon, &actives, &zombies);
                     pris.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
                     let tues: Vec<(TileId, u32)> = pris
                         .into_iter()
                         .filter(|&(r, tz, iz, ..)| {
                             !abattus.contains(&(tz, iz))
-                                && entre(graine, n ^ iz, t, 9 ^ e.total << 8, [0.0, 1.0]) < 1.0 - r / arme.rayon_effet
+                                && entre(graine, n ^ iz, t, 9 ^ e.total << 8, [0.0, 1.0]) < 1.0 - r / rayon
                         })
                         .map(|(_, tz, iz, ..)| (tz, iz))
                         .collect();
@@ -411,6 +425,7 @@ pub fn tirer(
                     vers: impact,
                     abat: !tues.is_empty(),
                     arme: dot.arme,
+                    munition: mi as u8,
                 });
                 for (tz, iz) in tues {
                     abattus.push((tz, iz));
@@ -455,15 +470,20 @@ pub fn demander_munitions(
     for (u, m, f) in liste {
         let Some(t) = catalogue.unite(u.genre) else { continue };
         for (d, e) in t.armes.iter().zip(&f.armes) {
-            let (Some(a), true) = (catalogue.arme(d.arme), e.munitions < d.coups) else { continue };
-            let manque = (d.coups - e.munitions).min((d.coups as f32 * REAPPRO).ceil().max(1.0) as u32);
-            demandes.write(crate::logistique::Demande {
-                demandeur: u.numero,
-                chantier: false,
-                pos: m.pos,
-                ressource: a.munition,
-                quantite: manque as f32,
-            });
+            let Some(a) = catalogue.arme(d.arme) else { continue };
+            for ((x, &dotation), &porte) in a.munitions.iter().zip(&d.coups).zip(&e.munitions) {
+                if porte >= dotation {
+                    continue;
+                }
+                let manque = (dotation - porte).min((dotation as f32 * REAPPRO).ceil().max(1.0) as u32);
+                demandes.write(crate::logistique::Demande {
+                    demandeur: u.numero,
+                    chantier: false,
+                    pos: m.pos,
+                    ressource: x.ressource,
+                    quantite: manque as f32,
+                });
+            }
         }
     }
 }
@@ -483,12 +503,14 @@ pub fn recevoir_munitions(
         let Some(t) = catalogue.unite(u.genre) else { continue };
         for (k, d) in t.armes.iter().enumerate() {
             let Some(a) = catalogue.arme(d.arme) else { continue };
-            let Some(q) = recues.get_mut(&(u.numero, a.munition)) else { continue };
-            let Some(e) = f.armes.get(k) else { continue };
-            let pris = (q.floor() as u32).min(d.coups.saturating_sub(e.munitions));
-            if pris > 0 {
-                f.armes[k].munitions += pris;
-                *q -= pris as f32;
+            for (j, x) in a.munitions.iter().enumerate() {
+                let Some(q) = recues.get_mut(&(u.numero, x.ressource)) else { continue };
+                let Some(e) = f.armes.get(k) else { continue };
+                let pris = (q.floor() as u32).min(d.coups[j].saturating_sub(e.munitions[j]));
+                if pris > 0 {
+                    f.armes[k].munitions[j] += pris;
+                    *q -= pris as f32;
+                }
             }
         }
     }

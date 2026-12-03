@@ -31,7 +31,7 @@ use beta1_common::protocol::Destination;
 
 use crate::app::{Phase, ScenarioEnCours};
 use crate::catalogue::Catalogue;
-use crate::unites::{Etape, Mobile, Ordre, Unite};
+use crate::unites::{Etape, EtapeRavitaillement, Mobile, Ordre, Unite};
 use crate::zombies::DT;
 
 /// Rayon où un véhicule logistique à l'arrêt ravitaille ceux qui l'entourent (m).
@@ -230,10 +230,8 @@ pub struct LogistiquePlugin;
 
 impl Plugin for LogistiquePlugin {
     fn build(&self, app: &mut App) {
-        let depots: Vec<Depot> = app
-            .world()
-            .resource::<ScenarioEnCours>()
-            .0
+        let scenario = app.world().resource::<ScenarioEnCours>().0.clone();
+        let mut depots: Vec<Depot> = scenario
             .as_ref()
             .map(|s| {
                 s.depots
@@ -249,6 +247,36 @@ impl Plugin for LogistiquePlugin {
                     .collect()
             })
             .unwrap_or_default();
+        // Stocks partiels des lieux (G-06) : un dépôt par lieu des catégories du scénario,
+        // dans l'ordre de `lieux.bin` (catégorie, tile, nom), après ceux du scénario.
+        let stocks_lieux = scenario.as_ref().map(|s| s.stocks_lieux.clone()).unwrap_or_default();
+        if !stocks_lieux.is_empty() {
+            let racine =
+                app.world().get_resource::<crate::tiles::Donnees>().and_then(|d| d.0.clone()).map(|p| p.racine.clone());
+            match racine.map(|r| std::fs::read(r.join("lieux.bin"))) {
+                Some(Ok(octets)) => match beta1_common::lieux::Lieux::decode(&octets) {
+                    Ok(lieux) => {
+                        for x in &stocks_lieux {
+                            let avant = depots.len();
+                            for l in lieux.lieux().iter().filter(|l| l.categorie == x.categorie) {
+                                depots.push(Depot {
+                                    numero: depots.len() as u32,
+                                    pos: l.pos,
+                                    rayon: x.rayon,
+                                    stocks: x.stocks.clone(),
+                                    sol: false,
+                                });
+                            }
+                            let nom = beta1_common::lieux::CATEGORIES[usize::from(x.categorie)];
+                            info!("stocks partiels : {} dépôts « {nom} »", depots.len() - avant);
+                        }
+                    }
+                    Err(_) => warn!("lieux.bin illisible : pas de stocks dans les lieux"),
+                },
+                Some(Err(e)) => warn!("lieux.bin absent ({e}) : pas de stocks dans les lieux"),
+                None => {}
+            }
+        }
         app.insert_resource(ProchainDepot(depots.len() as u32));
         for d in depots {
             app.world_mut().spawn(d);
@@ -266,6 +294,31 @@ impl Plugin for LogistiquePlugin {
 /// Fret du type d'une unité, si c'est un véhicule logistique.
 pub fn fret(catalogue: &Catalogue, u: &Unite) -> Option<Fret> {
     catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()).and_then(|v| v.fret)
+}
+
+/// Ce qu'il faut pour refaire la dotation complète d'un groupe (ordre `Ravitailler`) : les
+/// munitions des armes de ses membres et le carburant de ses véhicules, sauf `sauf` (le
+/// véhicule logistique lui-même). Ressource → quantité.
+pub fn dotation_du_groupe<'a>(
+    catalogue: &Catalogue,
+    membres: impl Iterator<Item = &'a Unite>,
+    sauf: u32,
+) -> BTreeMap<IdRessource, f32> {
+    let mut v = BTreeMap::new();
+    for u in membres.filter(|u| u.numero != sauf) {
+        let Some(t) = catalogue.unite(u.genre) else { continue };
+        for d in &t.armes {
+            let Some(a) = catalogue.arme(d.arme) else { continue };
+            for (m, &k) in a.munitions.iter().zip(&d.coups) {
+                *v.entry(m.ressource).or_insert(0.0) += k as f32;
+            }
+        }
+        if let Some(m) = &t.vehicule {
+            *v.entry(m.carburant).or_insert(0.0) += m.reservoir;
+        }
+    }
+    v.retain(|_, q| *q > 0.0);
+    v
 }
 
 /// Une cargaison vide aux véhicules logistiques qui viennent d'être déployés.
@@ -338,17 +391,25 @@ fn servir(
 
 /// Chargement au dépôt A et déchargement en B des véhicules qui en sont à cette étape, à
 /// leur débit, par numéro croissant ; une étape finie s'annonce par un [`EtapeFinie`].
+#[allow(clippy::too_many_arguments)]
 fn manutentionner(
     catalogue: Res<Catalogue>,
     mut prochain: ResMut<ProchainDepot>,
     mut vehicules: Query<(&Unite, &Mobile, &Ordre, &mut Cargaison)>,
+    membres: Query<&Unite>,
     mut depots: Query<&mut Depot>,
     mut finies: MessageWriter<EtapeFinie>,
     mut commands: Commands,
 ) {
     let mut liste: Vec<_> = vehicules
         .iter_mut()
-        .filter(|(_, _, o, _)| matches!(o, Ordre::Charger { etape: Etape::Chargement | Etape::Dechargement, .. }))
+        .filter(|(_, _, o, _)| {
+            matches!(
+                o,
+                Ordre::Charger { etape: Etape::Chargement | Etape::Dechargement, .. }
+                    | Ordre::Ravitailler { etape: EtapeRavitaillement::Chargement, .. }
+            )
+        })
         .collect();
     if liste.is_empty() {
         return;
@@ -357,7 +418,42 @@ fn manutentionner(
     let mut stocks: Vec<Mut<Depot>> = depots.iter_mut().collect();
     stocks.sort_by_key(|d| d.numero);
     for (u, m, ordre, c) in liste.iter_mut() {
-        let Ordre::Charger { depot, ressource, quantite, vers, etape, depuis, .. } = **ordre else { continue };
+        // Ravitailler : de quoi refaire la dotation complète du groupe, une ressource à la fois.
+        if let Ordre::Ravitailler { groupe, depot, depuis, .. } = **ordre {
+            let Some(f) = fret(&catalogue, u) else { continue };
+            let fin = EtapeFinie { unite: u.numero, depuis };
+            if c.transfert.0 != depuis {
+                c.transfert = (depuis, 0.0);
+            }
+            let Some(d) = stocks.iter_mut().find(|d| d.numero == depot && m.pos.distance(d.pos) <= d.rayon) else {
+                finies.write(fin);
+                continue;
+            };
+            let voulu = dotation_du_groupe(&catalogue, membres.iter().filter(|x| x.groupe == groupe), u.numero);
+            let suivante = voulu.iter().find_map(|(&r, &q)| {
+                let manque = (q - c.quantite(r)).min(c.place(&catalogue, &f, r)).min(d.quantite(r));
+                (manque > VIDE).then_some((r, manque))
+            });
+            let Some((r, manque)) = suivante else {
+                // Rien chargé et rien à bord pour le groupe : il attend au dépôt qu'il y en ait.
+                let rien = c.transfert.1 <= VIDE && voulu.keys().all(|&r| c.quantite(r) <= VIDE);
+                if !rien {
+                    info!("véhicule {} : chargé au dépôt {depot} pour le groupe {groupe} : {:?}", u.numero, c.tout());
+                    finies.write(fin);
+                }
+                continue;
+            };
+            let masse = catalogue.ressource(r).map_or(0.0, |t| t.masse);
+            let debit = if masse > 0.0 { f.debit * DT / masse } else { f32::INFINITY };
+            let pris = retirer(&mut d.stocks, r, debit.min(manque));
+            if !d.sol && d.quantite(r) == 0.0 {
+                ajouter(&mut d.stocks, r, 0.0);
+            }
+            c.ajouter(&catalogue, &f, r, pris);
+            c.transfert.1 += pris;
+            continue;
+        }
+        let Ordre::Charger { depot, ressource, quantite, vers, etape, depuis, navette, .. } = **ordre else { continue };
         let Some(f) = fret(&catalogue, u) else { continue };
         let Some(t) = catalogue.ressource(ressource) else { continue };
         if c.transfert.0 != depuis {
@@ -384,17 +480,21 @@ fn manutentionner(
                 }
                 c.ajouter(&catalogue, &f, ressource, pris);
                 c.transfert.1 += pris;
-                // Fini : la quantité voulue, le plein, ou plus rien à prendre.
-                if pris < debit.min(voulu) || voulu - pris <= VIDE {
+                // Fini : la quantité voulue, le plein, ou plus rien à prendre ; en navette, il
+                // attend au dépôt d'avoir quelque chose à porter.
+                let attend = navette && c.transfert.1 <= VIDE && place > VIDE;
+                if !attend && (pris < debit.min(voulu) || voulu - pris <= VIDE) {
                     info!("véhicule {} : {:.1} chargés au dépôt {depot}", u.numero, c.transfert.1);
                     finies.write(fin);
                 }
             }
             Etape::Dechargement => {
                 let pose = match vers {
-                    // Auprès d'une unité : il reste là, dépôt mobile.
+                    // Auprès d'une unité : il reste là, dépôt mobile ; en navette, jusqu'à être vide.
                     Destination::Unite(_) => {
-                        finies.write(fin);
+                        if !navette || c.quantite(ressource) <= VIDE {
+                            finies.write(fin);
+                        }
                         continue;
                     }
                     Destination::Depot(n) => Some(n),

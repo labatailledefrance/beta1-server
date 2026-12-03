@@ -59,7 +59,7 @@ zone = "LAMB93"
 x = 146690.0
 y = 6837600.0
 rayon = 40.0
-stocks = { "f-34" = 1000.0, "cartouche-5-56x45" = 5000.0 }
+stocks = { "f-34" = 1000.0, "cartouche-5-56x45" = 10000.0 }
 "#,
     )
     .unwrap();
@@ -119,7 +119,7 @@ fn munitions(a: &mut App) -> Vec<u32> {
     let mut v: Vec<_> = q
         .iter(a.world())
         .filter(|(u, _)| u.numero < GBC)
-        .map(|(u, f)| (u.numero, f.armes.iter().map(|e| e.munitions).collect::<Vec<_>>()))
+        .map(|(u, f)| (u.numero, f.armes.iter().map(|e| e.restant()).collect::<Vec<_>>()))
         .collect();
     v.sort_unstable();
     v.into_iter().flat_map(|(_, m)| m).collect()
@@ -131,7 +131,7 @@ fn vider(a: &mut App) {
     for (u, mut f) in q.iter_mut(a.world_mut()) {
         if u.numero < GBC {
             for e in &mut f.armes {
-                e.munitions = 10;
+                e.munitions = [10, 0, 0, 0];
             }
         }
     }
@@ -161,19 +161,25 @@ fn le_camion_ravitaille_le_groupe() {
     ordonner(
         &mut a,
         vec![GBC],
-        Consigne::Charger { depot: 0, ressource: cartouches.0, quantite: 0.0, vers: Destination::Unite(0) },
+        Consigne::Charger {
+            depot: 0,
+            ressource: cartouches.0,
+            quantite: 0.0,
+            vers: Destination::Unite(0),
+            navette: false,
+        },
     );
     jusqu_a(&mut a, 2000, |a| matches!(ordre(a, GBC), Ordre::Charger { etape: Etape::Chargement, .. }));
     let charge = jusqu_a(&mut a, 2000, |a| matches!(ordre(a, GBC), Ordre::Charger { etape: Etape::VersB, .. }));
-    // 5 000 cartouches (80 kg) à 0,5 t/min : une dizaine de secondes.
-    assert!((150..400).contains(&charge), "{charge} ticks");
-    assert_eq!(cargaison(&mut a).quantite(cartouches), 5000.0);
+    // 10 000 cartouches (160 kg) à 0,5 t/min : une vingtaine de secondes.
+    assert!((300..600).contains(&charge), "{charge} ticks");
+    assert_eq!(cargaison(&mut a).quantite(cartouches), 10000.0);
     assert_eq!(depots(&mut a)[0].quantite(cartouches), 0.0);
     // Arrivé, il s'arrête près du groupe et le ravitaille : dotations refaites.
     jusqu_a(&mut a, 3000, |a| ordre(a, GBC) == Ordre::Tenir);
     jusqu_a(&mut a, 1000, |a| munitions(a) == dotations);
     let donne: u32 = dotations.iter().map(|d| d - 10).sum();
-    assert_eq!(cargaison(&mut a).quantite(cartouches), 5000.0 - donne as f32);
+    assert_eq!(cargaison(&mut a).quantite(cartouches), 10000.0 - donne as f32);
     app::avancer_de(&mut a, 20);
     assert!(alertes(&a).is_empty());
 }
@@ -187,7 +193,13 @@ fn decharger_au_sol_puis_au_depot() {
     ordonner(
         &mut a,
         vec![GBC],
-        Consigne::Charger { depot: 0, ressource: f34.0, quantite: 200.0, vers: Destination::Point(point) },
+        Consigne::Charger {
+            depot: 0,
+            ressource: f34.0,
+            quantite: 200.0,
+            vers: Destination::Point(point),
+            navette: false,
+        },
     );
     jusqu_a(&mut a, 4000, |a| depots(a).len() == 2 && ordre(a, GBC) == Ordre::Tenir);
     let d = depots(&mut a);
@@ -200,7 +212,7 @@ fn decharger_au_sol_puis_au_depot() {
     ordonner(
         &mut a,
         vec![GBC],
-        Consigne::Charger { depot: 1, ressource: f34.0, quantite: 0.0, vers: Destination::Depot(0) },
+        Consigne::Charger { depot: 1, ressource: f34.0, quantite: 0.0, vers: Destination::Depot(0), navette: false },
     );
     jusqu_a(&mut a, 4000, |a| depots(a).len() == 1 && ordre(a, GBC) == Ordre::Tenir);
     let apres = depots(&mut a)[0].quantite(f34);
@@ -228,7 +240,13 @@ fn meme_hash_a_1_et_4_threads() {
         ordonner(
             &mut a,
             vec![GBC],
-            Consigne::Charger { depot: 0, ressource: cartouches.0, quantite: 3000.0, vers: Destination::Unite(3) },
+            Consigne::Charger {
+                depot: 0,
+                ressource: cartouches.0,
+                quantite: 3000.0,
+                vers: Destination::Unite(3),
+                navette: false,
+            },
         );
         app::avancer_de(&mut a, 1200);
         let m = munitions(&mut a);
@@ -236,6 +254,62 @@ fn meme_hash_a_1_et_4_threads() {
     };
     let un = hash(1);
     assert_eq!(un, hash(4));
+}
+
+/// Navette (ordre permanent) : le camion enchaîne les tours du dépôt au point de déchargement.
+#[test]
+fn navette_vers_un_point() {
+    let mut a = monde(2);
+    let f34 = ressource(&a, "f-34");
+    let point = Pos { tile: T, local: [0.0, 200.0] };
+    ordonner(
+        &mut a,
+        vec![GBC],
+        Consigne::Charger {
+            depot: 0,
+            ressource: f34.0,
+            quantite: 100.0,
+            vers: Destination::Point(point),
+            navette: true,
+        },
+    );
+    // Trois tours au moins : plus de 250 L au dépôt au sol, l'ordre toujours en cours.
+    jusqu_a(&mut a, 20_000, |a| depots(a).get(1).is_some_and(|d| d.quantite(f34) > 250.0));
+    assert!(matches!(ordre(&mut a, GBC), Ordre::Charger { navette: true, .. }));
+}
+
+/// Tenir ravitaillé : le camion charge la dotation du groupe, le suit, le ravitaille quand il
+/// en a besoin, retourne au dépôt quand il n'a plus de quoi, et recommence.
+#[test]
+fn tenir_le_groupe_ravitaille() {
+    let mut a = monde(2);
+    let cartouches = ressource(&a, "cartouche-5-56x45");
+    let dotations = munitions(&mut a);
+    vider(&mut a);
+    ordonner(&mut a, vec![GBC], Consigne::Ravitailler { unite: 3, depot: 0 });
+    // Vide au départ : il va charger la dotation complète du groupe (3 000 cartouches), revient
+    // et refait les dotations.
+    jusqu_a(&mut a, 6000, |a| munitions(a) == dotations);
+    let reste = cargaison(&mut a).quantite(cartouches);
+    assert!((0.0..=100.0).contains(&reste), "{reste}");
+    assert!(matches!(ordre(&mut a, GBC), Ordre::Ravitailler { .. }));
+    // Le groupe se déplace de 300 m au sud : le camion le suit, à distance.
+    let but = Pos { tile: T, local: [-100.0, -200.0] };
+    ordonner(&mut a, (0..GBC).collect(), Consigne::Rejoindre { but });
+    let position = |a: &mut App, n: u32| {
+        let mut q = a.world_mut().query::<(&Unite, &beta1_server::unites::Mobile)>();
+        q.iter(a.world()).find(|(u, _)| u.numero == n).map(|(_, m)| m.pos).unwrap()
+    };
+    // Le chef va à sa place dans la formation : le but de son ordre.
+    jusqu_a(&mut a, 8000, |a| ordre(a, 0).but().is_some_and(|b| position(a, 0).distance(b) < 1.0));
+    app::avancer_de(&mut a, 1200);
+    let d = position(&mut a, GBC).distance(position(&mut a, 0));
+    assert!(d < 90.0, "camion à {d:.0} m du chef");
+    // Le groupe tire encore tout : le camion n'a plus de quoi, il retourne au dépôt et revient.
+    vider(&mut a);
+    jusqu_a(&mut a, 12_000, |a| munitions(a) == dotations);
+    // Deux chargements au dépôt : plus de 3 000 cartouches prises sur 10 000.
+    assert!(depots(&mut a)[0].quantite(cartouches) < 7000.0, "{:?}", depots(&mut a)[0]);
 }
 
 /// Un instantané pris en plein chargement, puis en route vers le groupe, se reprend à l'identique.
@@ -250,7 +324,13 @@ fn reprise_exacte_en_pleine_manutention() {
     ordonner(
         &mut a,
         vec![GBC],
-        Consigne::Charger { depot: 0, ressource: cartouches.0, quantite: 0.0, vers: Destination::Unite(0) },
+        Consigne::Charger {
+            depot: 0,
+            ressource: cartouches.0,
+            quantite: 0.0,
+            vers: Destination::Unite(0),
+            navette: false,
+        },
     );
     for etape in [Etape::Chargement, Etape::VersB] {
         jusqu_a(&mut a, 3000, |a| matches!(ordre(a, GBC), Ordre::Charger { etape: e, .. } if e == etape));
@@ -317,6 +397,10 @@ fn sonde_utah() {
             break (camion, membres.iter().map(|x| x.0).collect::<Vec<_>>(), membres[0].1);
         }
     };
+    // Stocks partiels des lieux (G-06) : des dépôts en plus de ceux du scénario.
+    let tous = depots(&mut a);
+    eprintln!("{} dépôts, dont {} hors du scénario", tous.len(), tous.iter().filter(|d| d.numero >= 2).count());
+    assert!(tous.len() > 2, "pas de dépôt sur les lieux");
     let depot = depots(&mut a).into_iter().find(|d| d.quantite(cartouches) > 0.0).unwrap();
     eprintln!("GBC {camion}, groupe {groupe:?}, dépôt {} à {:.0} m", depot.numero, depot.pos.distance(pos));
     // Le groupe part à 700 m au nord-ouest, hors de portée du dépôt (600 m).
@@ -348,7 +432,7 @@ fn sonde_utah() {
         let mut q = a.world_mut().query::<(&Unite, &Feu)>();
         q.iter(a.world())
             .filter(|(u, _)| groupe.contains(&u.numero))
-            .map(|(_, f)| f.armes.iter().map(|e| e.munitions).sum::<u32>())
+            .map(|(_, f)| f.armes.iter().map(|e| e.restant()).sum::<u32>())
             .sum::<u32>()
     };
     let plein = munitions_de(&mut a);
@@ -357,7 +441,7 @@ fn sonde_utah() {
         for (u, mut f) in q.iter_mut(a.world_mut()) {
             if groupe.contains(&u.numero) {
                 for e in &mut f.armes {
-                    e.munitions = e.munitions.min(20);
+                    e.munitions = e.munitions.map(|n| n.min(20));
                 }
             }
         }
@@ -374,6 +458,7 @@ fn sonde_utah() {
             ressource: cartouches.0,
             quantite: 4000.0,
             vers: Destination::Unite(chef),
+            navette: false,
         },
     );
     let mut etape = None;

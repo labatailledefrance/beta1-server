@@ -229,7 +229,14 @@ fn ressources() {
     assert_eq!(c.ressource(f34).map(|r| r.unite), Some(catalogue::UniteCompte::Litre));
     // Tout ce qui renvoie à une ressource y renvoie par son indice.
     let hk = c.armes().iter().find(|a| a.id == "hk416f").unwrap();
-    assert_eq!(hk.munition, c.id_ressource("cartouche-5-56x45").unwrap());
+    assert_eq!(hk.munitions[0].ressource, c.id_ressource("cartouche-5-56x45").unwrap());
+    // Le canon de 25 : explosif, puis perforant ; la dotation du VBCI, munition par munition.
+    let canon = c.armes().iter().position(|a| a.id == "canon-25").unwrap();
+    let ids: Vec<_> =
+        c.armes()[canon].munitions.iter().map(|m| c.ressources()[m.ressource.0 as usize].id.as_str()).collect();
+    assert_eq!(ids, ["obus-25x137-explosif", "obus-25x137-perforant"]);
+    let vbci = c.unite(c.id_unite("vbci").unwrap()).unwrap();
+    assert_eq!(vbci.armes[0].coups, [160, 240, 0, 0]);
     assert!(c.scenario("officiel").unwrap().depots.iter().all(|d| d.stocks.iter().any(|(r, _)| *r == f34)));
 
     let d = dossier();
@@ -382,4 +389,21 @@ fn scenario_zone_inconnue() {
     ecrire(&d, "base/scenarios/essai.toml", &SCENARIO.replace("[\"LAMB93\"]", "[\"MARS\"]"));
     ecrire(&d, "base/locales/fr/base.ftl", "zombie-ordinaire = Zombie\nscenario-essai = Essai\n");
     refuse(&d, &["base"], "MARS");
+}
+
+#[test]
+fn stocks_des_lieux() {
+    // Mod base : bases militaires, dépôts pétroliers et hôpitaux, catégories croissantes.
+    let c = charger(&mods_du_depot(), &["base"]).unwrap();
+    let s = c.scenario("officiel").unwrap();
+    let noms: Vec<_> =
+        s.stocks_lieux.iter().map(|x| beta1_common::lieux::CATEGORIES[usize::from(x.categorie)]).collect();
+    assert_eq!(noms, ["militaire", "raffineries", "hopitaux"]);
+    // Catégorie inconnue : refusée.
+    let d = dossier();
+    mod_valide(&d, "base", &[]);
+    let lieux = "\n[[scenario.stocks_lieux]]\ncategorie = \"casernes\"\nrayon = 100.0\nstocks = {}\n";
+    ecrire(&d, "base/scenarios/essai.toml", &format!("{SCENARIO}{lieux}"));
+    ecrire(&d, "base/locales/fr/base.ftl", "zombie-ordinaire = Zombie\nscenario-essai = Essai\n");
+    refuse(&d, &["base"], "stocks_lieux[0].categorie « casernes »");
 }

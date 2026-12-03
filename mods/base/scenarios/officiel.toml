@@ -133,5 +133,26 @@ y = 6931400.0
 rayon = 600.0
 # Carburant, munitions des armes de la tête de pont et matériaux : quantités de départ,
 # hypothèses (G-06, D-06). Une unité à l'arrêt à portée y refait ses munitions.
-stocks = { "f-34" = 30000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 10000.0, "cartouche-12-7x99" = 4000.0, "obus-25x137-explosif" = 1200.0, "obus-40-cta" = 600.0, "obus-120-explosif" = 160.0, "rations-de-combat" = 400.0, "gabions-hesco" = 48.0, "elements-en-beton-prefabriques" = 24.0, "conteneurs-maritimes-20-pieds" = 4.0, "conteneurs-maritimes-40-pieds" = 2.0 }
+stocks = { "f-34" = 30000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 10000.0, "cartouche-12-7x99" = 4000.0, "obus-25x137-explosif" = 1200.0, "obus-25x137-perforant" = 600.0, "obus-40-cta" = 600.0, "obus-120-explosif" = 160.0, "obus-120-fleche" = 80.0, "rations-de-combat" = 400.0, "gabions-hesco" = 48.0, "elements-en-beton-prefabriques" = 24.0, "conteneurs-maritimes-20-pieds" = 4.0, "conteneurs-maritimes-40-pieds" = 2.0 }
 
+
+# Stocks partiels d'avant l'effondrement (G-06) : le serveur pose un dépôt sur chaque lieu
+# de la catégorie (lieux.bin de la publication), à reprendre. Quantités par lieu :
+# hypothèses, à régler en tests de jeu (D-06).
+# Bases et dépôts militaires : carburant, munitions des armes légères, vivres, pièces.
+[[scenario.stocks_lieux]]
+categorie = "militaire"
+rayon = 300.0
+stocks = { "f-34" = 20000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "grenades-a-fragmentation" = 200.0, "rations-de-combat" = 1000.0, "pieces-detachees" = 500.0, "materiel-medical" = 50.0 }
+
+# Raffineries et dépôts pétroliers : carburants.
+[[scenario.stocks_lieux]]
+categorie = "raffineries"
+rayon = 300.0
+stocks = { "f-34" = 200000.0, "gazole-routier" = 300000.0, "essence" = 100000.0, "jet-a1" = 50000.0 }
+
+# Hôpitaux : médicaments, matériel médical, sang.
+[[scenario.stocks_lieux]]
+categorie = "hopitaux"
+rayon = 100.0
+stocks = { "medicaments" = 200.0, "materiel-medical" = 300.0, "sang-et-produits-sanguins" = 50.0 }

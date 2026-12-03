@@ -1,10 +1,9 @@
 #:schema ../../../schema/objet.schema.json
-# Canon de 120 mm du Leclerc, en tourelle, chargeur automatique : obus explosif (l'obus
-# flèche traverse un zombie et continue : presque inutile, fiche). Un coup toutes les 6 à
+# Canon de 120 mm du Leclerc, en tourelle, chargeur automatique : obus explosif, puis
+# obus flèche (il traverse un zombie et continue : presque inutile, fiche). Un coup toutes les 6 à
 # 8 s ; 22 coups au chargeur, puis le réapprovisionnement depuis la caisse. Valeurs
 # publiques approchées, à vérifier ; rayon d'effet, précision et bruit : hypothèses (D-06).
 [arme]
-munition = "obus-120-explosif"
 portee = 3000.0
 portee_errants = 600.0
 cadence = 10.0
@@ -18,5 +17,14 @@ distance_touche = 1500.0
 touche_plancher = 0.1
 facteur_mouvement = 0.7
 portee_bruit = 5000.0
-rayon_effet = 10.0
 tourelle = true
+
+# Munitions, dans l'ordre de préférence : elle tire la première qu'elle a.
+[[arme.munitions]]
+ressource = "obus-120-explosif"
+rayon_effet = 10.0
+
+# Obus flèche : il traverse un zombie et continue, presque inutile (fiche) ; efficacité : hypothèse (D-06).
+[[arme.munitions]]
+ressource = "obus-120-fleche"
+efficacite = 0.15

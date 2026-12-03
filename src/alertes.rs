@@ -57,7 +57,7 @@ fn relever(
     for (u, m, feu, carburant) in liste {
         let Some(t) = catalogue.unite(u.genre) else { continue };
         let munitions = feu.is_some_and(|f| {
-            t.armes.iter().zip(&f.armes).any(|(d, e)| (e.munitions as f32) < t.seuil_alerte * d.coups as f32)
+            t.armes.iter().zip(&f.armes).any(|(d, e)| (e.restant() as f32) < t.seuil_alerte * d.total() as f32)
         });
         let carburant = match (carburant, t.vehicule.as_ref()) {
             (Some(c), Some(v)) => c.litres < v.seuil_alerte * v.reservoir,

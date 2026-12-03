@@ -111,7 +111,9 @@ fn le_vbci_pointe_sa_tourelle_puis_abat_au_canon() {
     assert!((f.tourelle - nord).abs() < 0.06, "tourelle au nord : {}", f.tourelle);
     assert_eq!(vivants(&mut a, 1000..1001), 0, "toujours debout");
     assert!(f.armes[0].total > 0 && f.armes[1].total == 0, "{:?}", f.armes);
-    assert_eq!(f.armes[0].munitions + f.armes[0].total as u32, 400);
+    assert_eq!(f.armes[0].restant() + f.armes[0].total as u32, 400);
+    // Les obus explosifs d'abord : pas un perforant tiré.
+    assert_eq!(f.armes[0].munitions[1], 240);
 }
 
 #[test]
@@ -122,8 +124,8 @@ fn un_obus_de_120_tue_dans_son_rayon() {
     // char et le charge ; elles le prendraient alors).
     let mut q = a.world_mut().query::<&mut Feu>();
     for mut f in q.iter_mut(a.world_mut()) {
-        f.armes[1].munitions = 0;
-        f.armes[2].munitions = 0;
+        f.armes[1].munitions = [0; 4];
+        f.armes[2].munitions = [0; 4];
     }
     // Dix zombies serrés à 400 m au nord, dos au char.
     for k in 0..10u32 {

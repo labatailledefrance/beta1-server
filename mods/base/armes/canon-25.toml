@@ -2,10 +2,9 @@
 # Canon de 25 mm du VBCI (M811, à vérifier), en tourelle : obus explosifs, coup par
 # coup ou rafales courtes. Cadence et approvisionnement : valeurs publiques approchées, à
 # vérifier ; rayon d'effet, précision et bruit : hypothèses, à régler en tests de jeu (D-06).
-# Les obus perforants des stocks sont peu efficaces sur un zombie (fiche) : on simule
-# l'obus explosif.
+# Les obus perforants des stocks sont peu efficaces sur un zombie (fiche) : il les tire
+# après les explosifs.
 [arme]
-munition = "obus-25x137-explosif"
 portee = 1500.0
 portee_errants = 300.0
 cadence = 200.0
@@ -19,5 +18,14 @@ distance_touche = 600.0
 touche_plancher = 0.05
 facteur_mouvement = 0.5
 portee_bruit = 2500.0
-rayon_effet = 3.0
 tourelle = true
+
+# Munitions, dans l'ordre de préférence : elle tire la première qu'elle a.
+[[arme.munitions]]
+ressource = "obus-25x137-explosif"
+rayon_effet = 3.0
+
+# Obus perforants des stocks : peu efficaces sur un zombie (fiche) ; efficacité : hypothèse (D-06).
+[[arme.munitions]]
+ressource = "obus-25x137-perforant"
+efficacite = 0.3

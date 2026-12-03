@@ -3,7 +3,6 @@
 # Valeurs publiques approchées, à vérifier ; rayon d'effet, précision et bruit :
 # hypothèses, à régler en tests de jeu (D-06).
 [arme]
-munition = "obus-40-cta"
 portee = 2000.0
 portee_errants = 400.0
 cadence = 200.0
@@ -17,5 +16,9 @@ distance_touche = 800.0
 touche_plancher = 0.05
 facteur_mouvement = 0.5
 portee_bruit = 3000.0
-rayon_effet = 5.0
 tourelle = true
+
+# Munitions, dans l'ordre de préférence : elle tire la première qu'elle a.
+[[arme.munitions]]
+ressource = "obus-40-cta"
+rayon_effet = 5.0
