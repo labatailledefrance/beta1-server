@@ -326,7 +326,8 @@ fn deployer(
         let vol = Vol {
             pos,
             hauteur: 0.0,
-            cap: 0.0,
+            // Cap du scénario, en radians depuis l'est.
+            cap: f32::from(a.cap) / 256.0 * std::f32::consts::TAU,
             vitesse: [0.0; 2],
             vz: 0.0,
             phase: PhaseVol::Pose,

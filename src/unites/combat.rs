@@ -302,16 +302,17 @@ pub fn tirer(
     terrains: Query<&TileActive>,
     zombies: Query<&Zombies>,
     mut unites: Query<(&Unite, &Mobile, &Intention, &mut Feu)>,
+    toutes: Query<(&Unite, &Mobile)>,
     mut abattus_ecrits: MessageWriter<Abattu>,
     mut tirs: MessageWriter<TirEffectue>,
 ) {
     let t = tick.0;
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
-    // Fantassins amis : la sécurité de tir des obus.
-    let amis: Vec<Pos> = unites
+    // Fantassins amis, armés ou non : la sécurité de tir des obus.
+    let amis: Vec<Pos> = toutes
         .iter()
-        .filter(|(u, ..)| catalogue.unite(u.genre).is_some_and(|ty| ty.vehicule.is_none()))
-        .map(|(_, m, ..)| m.pos)
+        .filter(|(u, _)| catalogue.unite(u.genre).is_some_and(|ty| ty.vehicule.is_none()))
+        .map(|(_, m)| m.pos)
         .collect();
     let mut liste: Vec<_> = unites.iter_mut().collect();
     liste.sort_unstable_by_key(|(u, ..)| u.numero);

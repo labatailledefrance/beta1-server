@@ -6,18 +6,12 @@
 //! viendront en différences, par-dessus.
 
 use beta1_common::geo::TileId;
-use beta1_common::tile::codes::{OCC_SALT, OCC_SEA, OCC_WATER, PLACE_KINDS};
+use beta1_common::tile::codes::{OCC_SEA, PLACE_KINDS};
 use beta1_common::tile::sections::{self, CELLS, GRID, Geometry};
 use beta1_common::tile::{self, SectionId};
 
-/// Un piéton (humain, unité à pied) passe.
-pub const P_PIETON: u8 = 1;
-/// Un zombie passe (partout sauf dans le bâti : il entre dans l'eau et sur l'estran).
-pub const P_ZOMBIE: u8 = 2;
-/// Bâti ou obstacle : personne ne passe, la vue est coupée.
-pub const P_BATI: u8 = 4;
-/// Eau (mer, cours d'eau, plan d'eau) : déplacement ralenti.
-pub const P_EAU: u8 = 8;
+/// Bits de passage d'une case, communs au serveur et au client (`beta1_common::tile::passage`).
+pub use beta1_common::tile::passage::{P_BATI, P_EAU, P_PIETON, P_ZOMBIE};
 
 /// Côté d'une case, en mètres.
 pub const CASE: f32 = 2.0;
@@ -114,25 +108,7 @@ impl Terrain {
             Some(b) => sections::zone(&b).map_err(|_| "zone invalide".to_owned())?.excluded,
             None => None,
         };
-        let mut passage = vec![0u8; CELLS];
-        for j in 0..GRID {
-            for i in 0..GRID {
-                let k = j * GRID + i;
-                let libre = franchissable.as_ref().is_none_or(|f| f.get(i, j));
-                let dans_la_zone = exclues.as_ref().is_none_or(|e| !e.get(i, j));
-                let o = occupation[k];
-                // Estran (OCC_FORESHORE) : à terre tant que les marées ne sont pas simulées (A-11).
-                let mer = o & (OCC_SEA | OCC_SALT) != 0;
-                let douce = o & OCC_WATER != 0;
-                passage[k] = if !libre {
-                    P_BATI
-                } else {
-                    let eau = if mer || douce { P_EAU } else { 0 };
-                    let pieton = if !mer && dans_la_zone { P_PIETON } else { 0 };
-                    P_ZOMBIE | eau | pieton
-                };
-            }
-        }
+        let passage = beta1_common::tile::passage::calculer(&occupation, franchissable.as_ref(), exclues.as_ref());
         // Pistes en dur (lieux « Piste », nature « Piste en dur »).
         let piste = PLACE_KINDS.iter().position(|k| *k == "Piste");
         let lieux = match section(SectionId::Places)? {

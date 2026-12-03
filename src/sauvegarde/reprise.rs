@@ -104,6 +104,7 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     world.insert_resource(etat.corps.clone());
     world.insert_resource(GroupesEnAttente(etat.groupes_en_attente.clone()));
     world.insert_resource(AeronefsEnAttente(etat.aeronefs_en_attente.clone()));
+    world.insert_resource(crate::constructions::ConstructionsEnAttente(etat.constructions_en_attente.clone()));
 
     // Unités : chacune avec les composants qu'elle avait.
     for u in &etat.unites {

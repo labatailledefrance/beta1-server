@@ -37,10 +37,10 @@ struct Args {
     /// Prévisions météo (`meteo.bin` du CronJob `meteo`), relues quand elles changent ; sans elles, météo calme.
     #[arg(long, env = "METEO")]
     meteo: Option<PathBuf>,
-    /// Scénario du catalogue à jouer.
     /// Dossier des instantanés du monde (un volume persistant), écrits toutes les 5 min.
     #[arg(long, env = "SAUVEGARDES", value_name = "DOSSIER")]
     sauvegardes: Option<PathBuf>,
+    /// Scénario du catalogue à jouer.
     #[arg(long, default_value = "officiel")]
     scenario: String,
     /// Valide le catalogue et l'ordre des systèmes (ambiguïtés), puis sort.
@@ -175,6 +175,9 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         sauvegarde::SauvegardePlugin { dossier: args.sauvegardes, periode: sauvegarde::PERIODE },
     ));
     app::verifier(&mut app)?;
-    app.run();
+    // Arrêt sur erreur (tile illisible, construction du scénario refusée…) : code d'échec.
+    if app.run().is_error() {
+        return Err("arrêt sur erreur (voir le journal)".into());
+    }
     Ok(())
 }

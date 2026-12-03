@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{IdConstruction, IdRessource, TypeConstruction};
+use beta1_common::catalogue::{ConstructionInitiale, IdConstruction, IdRessource, TypeConstruction};
 pub use beta1_common::emprise::{Emprise, TOLERANCE};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
@@ -41,12 +41,12 @@ use beta1_common::protocol::{
 };
 use beta1_common::tile::sections::GRID;
 
-use crate::app::{Phase, Tick};
+use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::corps::Corps;
 use crate::logistique::{Demande, Livraison, Service};
 use crate::tiles::terrain::{CASE, P_EAU, P_PIETON};
-use crate::tiles::{Bloquer, TileActive, TilesActives};
+use crate::tiles::{Bloquer, MiseEnService, TileActive, TilesActives, fermer};
 use crate::unites::{Mobile, Ordre, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Unite};
 use crate::zombies::Zombies;
 
@@ -127,13 +127,35 @@ pub struct VueConstructions(pub Arc<BTreeMap<TileId, (u64, Arc<ConstructionsTile
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DemandesChantiers;
 
+/// Constructions du scénario pas encore posées, dans l'ordre du fichier : (rang dans le
+/// fichier, construction). Elles attendent que leur tile entre en service.
+#[derive(Resource, Debug, Clone, Default)]
+pub struct ConstructionsEnAttente(pub Vec<(u32, ConstructionInitiale)>);
+
 /// Plugin des constructions.
 pub struct ConstructionsPlugin;
 
 impl Plugin for ConstructionsPlugin {
     fn build(&self, app: &mut App) {
+        let attente = app
+            .world()
+            .resource::<ScenarioEnCours>()
+            .0
+            .as_ref()
+            .map(|s| s.constructions.iter().cloned().enumerate().map(|(k, c)| (k as u32, c)).collect())
+            .unwrap_or_default();
         app.init_resource::<CasesBaties>()
             .init_resource::<VueConstructions>()
+            .insert_resource(ConstructionsEnAttente(attente))
+            // Avant les groupes, les aéronefs et les zombies : ils ne se posent pas dans un mur.
+            .add_systems(
+                FixedUpdate,
+                deployer
+                    .in_set(Phase::Tiles)
+                    .after(MiseEnService)
+                    .before(crate::unites::Deploiement)
+                    .before(crate::zombies::peupler),
+            )
             .add_systems(FixedUpdate, poser.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(
                 FixedUpdate,
@@ -153,6 +175,120 @@ impl Plugin for ConstructionsPlugin {
 fn case_constructible(tile: &TileActive, k: usize, baties: &CasesBaties) -> bool {
     let p = tile.terrain.passage.get(k).copied().unwrap_or(0);
     (p & P_PIETON != 0 && p & P_EAU == 0) || baties.0.contains(&(tile.id, k))
+}
+
+/// Tiles d'un monde neuf où le scénario pose des constructions : celles de leurs emprises.
+pub fn tiles_des_constructions(
+    catalogue: &beta1_common::catalogue::Catalogue,
+    c: &[ConstructionInitiale],
+) -> Vec<TileId> {
+    let mut v: Vec<TileId> = c
+        .iter()
+        .filter_map(|x| catalogue.construction(x.genre).map(|t| Emprise::de(t, x.position, x.cap)))
+        .flat_map(|e| e.cases().into_iter().map(|(t, _)| t))
+        .collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+/// Pose, bâties, les constructions du scénario dont les tiles viennent d'entrer en service,
+/// dans l'ordre du fichier (un élément empilé après celui du dessous). Une construction qui
+/// ne tient pas (case occupée : bâtiment, eau, autre construction ; rien dessous) arrête le
+/// serveur avec un message qui la désigne : elle n'est jamais décalée, ses accroches
+/// casseraient (G-06).
+#[allow(clippy::too_many_arguments)]
+fn deployer(
+    catalogue: Res<Catalogue>,
+    donnees: Res<crate::tiles::Donnees>,
+    actives: Res<TilesActives>,
+    mut tiles: Query<&mut TileActive>,
+    mut attente: ResMut<ConstructionsEnAttente>,
+    existantes: Query<&Construction>,
+    mut baties: ResMut<CasesBaties>,
+    mut prochaine: ResMut<ProchaineUnite>,
+    mut commands: Commands,
+    mut sortie: MessageWriter<AppExit>,
+) {
+    if attente.0.is_empty() {
+        return;
+    }
+    let liste = std::mem::take(&mut attente.0);
+    let mut posees: Vec<Construction> = Vec::new();
+    for (k, (rang, x)) in liste.iter().enumerate() {
+        let Some(t) = catalogue.construction(x.genre) else { continue };
+        let pos = x.position.normalized();
+        let emprise = Emprise::de(t, pos, x.cap);
+        let cases = emprise.cases();
+        // Une tile pas encore en service : elle et les suivantes attendent.
+        if cases.iter().any(|(id, _)| !actives.0.contains_key(id)) {
+            attente.0 = liste[k..].to_vec();
+            break;
+        }
+        let toutes: Vec<&Construction> = existantes.iter().chain(posees.iter()).collect();
+        // Sans publication (essais), tout est mer : les cases ne sont pas examinées.
+        let refus = if x.niveau == 0 {
+            let occupee = donnees.0.is_some()
+                && cases.iter().any(|(id, c)| {
+                    !actives
+                        .0
+                        .get(id)
+                        .and_then(|&e| tiles.get(e).ok())
+                        .is_some_and(|tile| case_constructible(tile, *c, &baties))
+                });
+            occupee.then_some("case occupée (bâtiment, eau, hors de la zone)")
+        } else {
+            let dessous = toutes.iter().any(|o| {
+                o.genre == x.genre && o.cap == x.cap && o.niveau + 1 == x.niveau && o.pos.distance(pos) < EMPILE
+            });
+            (!dessous).then_some("rien dessous (même type, même cap, même centre, un niveau plus bas)")
+        };
+        let recouvre = toutes.iter().filter(|o| o.niveau == x.niveau).any(|o| {
+            catalogue.construction(o.genre).is_some_and(|to| emprise.recouvre(&Emprise::de(to, o.pos, o.cap)))
+        });
+        if let Some(r) = refus.or(recouvre.then_some("emprise prise par une autre construction")) {
+            let l = crate::catalogue::lieu_de(pos);
+            error!(
+                "scénario : constructions[{rang}] ({}, niveau {}) refusée en {} x {:.1} y {:.1} : {r}",
+                t.id,
+                x.niveau,
+                beta1_common::geo::ZONES.get(usize::from(l.0)).copied().unwrap_or("?"),
+                l.1,
+                l.2
+            );
+            sortie.write(AppExit::error());
+            return;
+        }
+        let duree = ((t.duree * beta1_common::protocol::TICKS_PER_SECOND as f32).round() as u32).max(1);
+        let c = Construction {
+            numero: prochaine.0,
+            genre: x.genre,
+            pos,
+            cap: x.cap,
+            niveau: x.niveau,
+            travail: duree,
+            duree,
+            manque: Vec::new(),
+            presents: 0,
+            drapeaux: 0,
+        };
+        prochaine.0 += 1;
+        if let Some((vue, fermees)) = cases_fermees(&c, t) {
+            for (id, case) in fermees {
+                baties.0.insert((id, case));
+                if let Some(mut tile) = actives.0.get(&id).and_then(|&e| tiles.get_mut(e).ok()) {
+                    fermer(Arc::make_mut(&mut tile.terrain), &[case as u32], vue);
+                }
+            }
+        }
+        posees.push(c);
+    }
+    if !posees.is_empty() {
+        info!("scénario : {} constructions bâties posées", posees.len());
+    }
+    for c in posees {
+        commands.spawn(c);
+    }
 }
 
 /// Pose les chantiers demandés, dans l'ordre des ordres ; refuse ceux qui ne tiennent pas.

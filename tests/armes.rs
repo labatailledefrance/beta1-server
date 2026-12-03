@@ -157,7 +157,9 @@ fn pas_d_obus_pres_des_fantassins_amis() {
     let z = fusilier.offset([0.0, -3.0]);
     assert!(p.distance(z) < 300.0);
     poser_zombie(&mut a, 1000, z, -std::f32::consts::FRAC_PI_2);
+    let explosifs = unite(&mut a, "vbci").1.armes[0].munitions[0];
     app::avancer_de(&mut a, 60);
+    // Le canon peut tirer un obus perforant (sans rayon d'effet), jamais un explosif.
     let (_, f) = unite(&mut a, "vbci");
-    assert_eq!(f.armes[0].total, 0, "obus tiré près d'un ami");
+    assert_eq!(f.armes[0].munitions[0], explosifs, "obus explosif tiré près d'un ami");
 }

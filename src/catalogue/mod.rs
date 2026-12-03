@@ -74,11 +74,13 @@ impl fmt::Display for Erreurs {
 
 impl std::error::Error for Erreurs {}
 
+use beta1_common::catalogue::cap_scenario;
 pub use beta1_common::catalogue::{
-    AeronefInitial, Categorie, ClasseItineraire, DepotInitial, Dotation, Fret, GroupeInitial, IdAeronef, IdArme,
-    IdBombe, IdCombustible, IdConstruction, IdItineraire, IdRessource, IdUnite, IdZombie, MAX_MUNITIONS_ARME,
-    Motorisation, MunitionArme, Scenario, StocksLieux, Textes, TypeAeronef, TypeArme, TypeBombe, TypeCombustible,
-    TypeConstruction, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
+    AeronefInitial, Categorie, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation, Fret, GroupeInitial,
+    IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdItineraire, IdRessource, IdUnite, IdZombie,
+    MAX_MUNITIONS_ARME, Motorisation, MunitionArme, Scenario, StocksLieux, Textes, TypeAeronef, TypeArme, TypeBombe,
+    TypeCombustible, TypeConstruction, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe,
+    identifiant_valide,
 };
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
@@ -485,6 +487,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 }
                 groupes.push(GroupeInitial {
                     position: position(g.zone, g.x, g.y),
+                    cap: cap_scenario(g.cap),
                     membres,
                     rayon_degage: g.rayon_degage as f32,
                 });
@@ -495,6 +498,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     Ok(i) => places.push(AeronefInitial {
                         genre: IdAeronef(i as u16),
                         position: position(a.zone, a.x, a.y),
+                        cap: cap_scenario(a.cap),
                         carburant: a.carburant as f32,
                     }),
                     Err(_) => erreurs.ajouter(&lu.chemin, format!("aeronefs[{k}] : aucun aéronef « {} »", a.genre)),
@@ -509,6 +513,27 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     .filter_map(|(r, &q)| ressource(r, &champ, &lu.chemin, &mut erreurs).map(|x| (x, q as f32)))
                     .collect();
                 depots.push(DepotInitial { position: position(d.zone, d.x, d.y), rayon: d.rayon as f32, stocks });
+            }
+            let mut posees = Vec::with_capacity(s.constructions.len());
+            for (k, c) in s.constructions.iter().enumerate() {
+                match constructions.binary_search_by(|t| t.id.as_str().cmp(&c.genre)) {
+                    Ok(i) if c.niveau < constructions[i].niveaux => posees.push(ConstructionInitiale {
+                        genre: IdConstruction(i as u16),
+                        position: position(c.zone, c.x, c.y),
+                        cap: cap_scenario(c.cap),
+                        niveau: c.niveau,
+                    }),
+                    Ok(i) => erreurs.ajouter(
+                        &lu.chemin,
+                        format!(
+                            "constructions[{k}] : niveau {} pour « {} », qui a {} niveau(x)",
+                            c.niveau, c.genre, constructions[i].niveaux
+                        ),
+                    ),
+                    Err(_) => {
+                        erreurs.ajouter(&lu.chemin, format!("constructions[{k}] : aucune construction « {} »", c.genre))
+                    }
+                }
             }
             let mut stocks_lieux: Vec<StocksLieux> = Vec::with_capacity(s.stocks_lieux.len());
             for (k, x) in s.stocks_lieux.iter().enumerate() {
@@ -527,6 +552,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             let mut sc = compiler_scenario(id, s, IdZombie(z as u16), groupes);
             sc.aeronefs = places;
             sc.depots = depots;
+            sc.constructions = posees;
             sc.stocks_lieux = stocks_lieux;
             scenarios.push(sc);
         }
@@ -730,6 +756,16 @@ fn position(zone: objets::ZoneProjection, x: f64, y: f64) -> Pos {
     Pos { tile, local }.normalized()
 }
 
+/// Coordonnées du scénario d'une position : (indice de la zone, m vers l'est, m vers le nord),
+/// pour désigner un objet dans un message.
+pub fn lieu_de(p: Pos) -> (u8, f64, f64) {
+    (
+        p.tile.zone(),
+        (f64::from(p.tile.zone_ix()) + 0.5) * 1000.0 + f64::from(p.local[0]),
+        (f64::from(p.tile.iy) + 0.5) * 1000.0 + f64::from(p.local[1]),
+    )
+}
+
 /// Tiles de rectangles, triées, sans doublon.
 fn tiles_de(rectangles: &[objets::Rectangle]) -> Vec<TileId> {
     let mut tiles = std::collections::BTreeSet::new();
@@ -761,6 +797,7 @@ fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie, grou
         groupes,
         aeronefs: Vec::new(),
         depots: Vec::new(),
+        constructions: Vec::new(),
         stocks_lieux: Vec::new(),
     }
 }

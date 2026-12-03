@@ -187,6 +187,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
                 .copied()
                 .chain(tiles_des_groupes(&s.groupes))
                 .chain(tiles_des_aeronefs(&s.aeronefs))
+                .chain(crate::constructions::tiles_des_constructions(&monde.catalogue, &s.constructions))
                 .collect()
         })
         .unwrap_or_default();

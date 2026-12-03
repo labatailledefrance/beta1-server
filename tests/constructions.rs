@@ -29,7 +29,8 @@ const ICI: Pos = Pos { tile: T, local: [0.0, 100.0] };
 /// Mod `base` et un mod d'essai : un chef de groupe et trois sapeurs en (-60, 100) de `T`,
 /// un mur bas de 4 × 1 m bâti en 30 s, un conteneur empilable qui coupe la vue, et un dépôt
 /// à `x_depot` (rayon 80 m) qui a deux gabions ; sans zombie.
-fn catalogue(x_depot: f64) -> Catalogue {
+/// Comme [`catalogue`], avec des entrées de plus à la fin du scénario.
+fn catalogue_avec(x_depot: f64, plus: &str) -> Catalogue {
     let d = commun::dossier();
     std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
     for dossier in ["scenarios", "constructions", "locales/fr"] {
@@ -93,7 +94,7 @@ x = {x_depot}
 y = 6837600.0
 rayon = 80.0
 stocks = {{ "gabions-hesco" = 2.0 }}
-"#
+{plus}"#
         ),
     )
     .unwrap();
@@ -101,11 +102,28 @@ stocks = {{ "gabions-hesco" = 2.0 }}
 }
 
 fn monde(threads: usize, x_depot: f64) -> App {
-    let p = commun::ouvrir(&[&[T]]);
-    let m = Monde::new(catalogue(x_depot), Some(p), "officiel").unwrap();
-    let mut a = app::app(m, threads, false);
+    monde_avec(threads, x_depot, "")
+}
+
+fn monde_avec(threads: usize, x_depot: f64, plus: &str) -> App {
+    let mut a = app_avec(threads, x_depot, plus);
     app::avancer_de(&mut a, 40);
     a
+}
+
+fn app_avec(threads: usize, x_depot: f64, plus: &str) -> App {
+    let p = commun::ouvrir(&[&[T]]);
+    let m = Monde::new(catalogue_avec(x_depot, plus), Some(p), "officiel").unwrap();
+    app::app(m, threads, false)
+}
+
+/// Le serveur s'arrête en erreur dans les 40 premiers ticks.
+fn arrete_en_erreur(plus: &str) -> bool {
+    let mut a = app_avec(1, 146_500.0, plus);
+    (0..40).any(|_| {
+        app::avancer_de(&mut a, 1);
+        a.should_exit().is_some_and(|e| e.is_error())
+    })
 }
 
 fn id(a: &App, nom: &str) -> u16 {
@@ -281,4 +299,80 @@ fn pas_de_chantier_sur_des_corps() {
     // Corps évacués : il reprend.
     assert_eq!(a.world_mut().resource_mut::<Corps>().enlever(ICI, 10, 0), 2);
     jusqu_a(&mut a, 20 * 180, |a| constructions(a)[0].batie());
+}
+
+/// Constructions du scénario (G-06) : un mur au cap 90 (vers l'est) et deux caisses empilées.
+const BATIES: &str = r#"
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 146500.0
+y = 6837620.0
+type = "essai-mur"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 146500.0
+y = 6837600.0
+type = "essai-caisse"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 146500.0
+y = 6837600.0
+type = "essai-caisse"
+niveau = 1
+"#;
+
+#[test]
+fn constructions_du_scenario_baties_au_depart() {
+    let mut a = monde_avec(2, 146_500.0, BATIES);
+    assert!(a.should_exit().is_none());
+    let c = constructions(&mut a);
+    assert_eq!(c.len(), 3, "{c:?}");
+    assert!(c.iter().all(|c| c.batie() && c.manque.is_empty()));
+    // Le mur au cap 90 (l'est) : axe à 0 dans le jeu ; les caisses au nord (64), l'une sur l'autre.
+    assert_eq!((c[0].cap, c[1].cap, c[2].cap), (0, 64, 64));
+    assert_eq!((c[1].niveau, c[2].niveau), (0, 1));
+    // Numéros avant ceux des unités : posées avant le groupe.
+    let mut q = a.world_mut().query::<&Unite>();
+    let premiere = q.iter(a.world()).map(|u| u.numero).min().unwrap();
+    assert!(c.iter().all(|c| c.numero < premiere));
+    // Les cases des caisses sont fermées, et la vue coupée (deux niveaux de 1,5 m).
+    let k = beta1_server::tiles::terrain::case([0.0, 100.0]).unwrap();
+    assert_eq!(passage(&mut a, T, k) & (P_PIETON | P_ZOMBIE | P_BATI), P_BATI);
+    // Aucun membre du groupe dans une emprise.
+    let cat = a.world().resource::<Catalogue>().clone();
+    let emprises: Vec<Emprise> =
+        c.iter().map(|c| Emprise::de(cat.construction(c.genre).unwrap(), c.pos, c.cap)).collect();
+    let mut q = a.world_mut().query::<&Mobile>();
+    for m in q.iter(a.world()) {
+        assert!(emprises.iter().all(|e| !e.contient(m.pos, 0.0)), "{:?}", m.pos);
+    }
+}
+
+#[test]
+fn construction_du_scenario_dans_l_eau_arrete_le_serveur() {
+    // La rivière des tiles d'essai, en j = 250 : y local de 1 m.
+    let eau = "[[scenario.constructions]]\nzone = \"LAMB93\"\nx = 146500.0\ny = 6837501.0\ntype = \"essai-caisse\"\n";
+    assert!(arrete_en_erreur(eau));
+}
+
+#[test]
+fn construction_empilee_sans_dessous_arrete_le_serveur() {
+    let seule = "[[scenario.constructions]]\nzone = \"LAMB93\"\nx = 146500.0\ny = 6837600.0\ntype = \"essai-caisse\"\nniveau = 1\n";
+    assert!(arrete_en_erreur(seule));
+}
+
+#[test]
+fn cap_du_groupe_au_depart() {
+    // Le même groupe, tourné vers l'est (90°) : ses membres regardent l'est (0 rad).
+    let est = "[[scenario.groupes]]\nzone = \"LAMB93\"\nx = 146600.0\ny = 6837600.0\ncap = 90.0\nmembres = [\"fusilier\", \"fusilier\"]\n";
+    let mut a = monde_avec(1, 146_500.0, est);
+    let mut q = a.world_mut().query::<(&Unite, &Mobile)>();
+    let mut v: Vec<(u32, f32)> = q.iter(a.world()).map(|(u, m)| (u.numero, m.cap)).collect();
+    v.sort_by_key(|x| x.0);
+    // Le premier groupe, sans cap : le nord ; le second : l'est.
+    assert!(v[..4].iter().all(|(_, c)| (c - std::f32::consts::FRAC_PI_2).abs() < 1e-6), "{v:?}");
+    assert!(v[4..].iter().all(|(_, c)| c.abs() < 1e-6), "{v:?}");
 }

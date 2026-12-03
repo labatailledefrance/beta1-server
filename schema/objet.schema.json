@@ -260,6 +260,14 @@
       "description": "Aéronef posé au départ, sur la case libre la plus proche du point.",
       "type": "object",
       "properties": {
+        "cap": {
+          "description": "Cap (degrés, 0 = nord, sens horaire) ; 0 par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 360.0,
+          "minimum": 0.0
+        },
         "carburant": {
           "description": "Remplissage du réservoir, de 0 à 1 ; plein par défaut.",
           "type": "number",
@@ -674,8 +682,55 @@
         "duree"
       ]
     },
+    "ConstructionPosee": {
+      "description": "Construction déjà bâtie au départ (G-06) : le serveur la refuse au démarrage si son\nemprise tombe sur une case occupée (bâtiment, eau, autre construction) ou, empilée,\nsans l'élément du dessous ; il ne la décale jamais.",
+      "type": "object",
+      "properties": {
+        "cap": {
+          "description": "Cap de son axe (degrés, 0 = nord, sens horaire) ; 0 par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 360.0,
+          "minimum": 0.0
+        },
+        "niveau": {
+          "description": "Niveau : 0 au sol (par défaut), 1 sur un élément du même type, au même centre et au même cap.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 0,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "type": {
+          "description": "Type (identifiant d'un objet `construction`).",
+          "type": "string"
+        },
+        "x": {
+          "description": "Abscisse du centre de l'emprise dans la projection de la zone (m vers l'est).",
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "description": "Ordonnée du centre de l'emprise (m vers le nord).",
+          "type": "number",
+          "format": "double"
+        },
+        "zone": {
+          "description": "Zone de projection.",
+          "$ref": "#/$defs/ZoneProjection"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "zone",
+        "x",
+        "y",
+        "type"
+      ]
+    },
     "Depot": {
-      "description": "Dépôt au départ (SYSTEMES, logistique) : on y puise dans un rayon.",
+      "description": "Dépôt sans modèle au départ (SYSTEMES, logistique) : un point, un rayon où l'on y puise,\ndes stocks ; un dépôt avec modèle est une construction bâtie au départ (D-05).",
       "type": "object",
       "properties": {
         "rayon": {
@@ -910,6 +965,14 @@
       "description": "Groupe placé au départ (D-01) : le premier membre commande.",
       "type": "object",
       "properties": {
+        "cap": {
+          "description": "Cap du groupe (degrés, 0 = nord, sens horaire) : sa formation tourne avec lui, ses\nmembres le prennent ; 0 par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 360.0,
+          "minimum": 0.0
+        },
         "membres": {
           "description": "Types des membres (identifiants d'objets `unite`), dans l'ordre de commandement.",
           "type": "array",
@@ -1144,6 +1207,13 @@
             "$ref": "#/$defs/AeronefPose"
           }
         },
+        "constructions": {
+          "description": "Constructions déjà bâties au départ (G-06), sans coût ni chantier, dans l'ordre :\nun élément empilé vient après celui du dessous.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConstructionPosee"
+          }
+        },
         "densite_zombies": {
           "description": "Zombies par habitant de 2030 dans les zones peuplées (A-10 : métropole zombifiée).",
           "type": "number",
@@ -1152,7 +1222,7 @@
           "minimum": 0.0
         },
         "depots": {
-          "description": "Dépôts au départ.",
+          "description": "Dépôts au départ (sans modèle : un point, un rayon, des stocks).",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Depot"
