@@ -4,6 +4,13 @@ zombie-ordinaire = Zombie
 
 scenario-officiel = Partie officielle
 
+# Introduction, après l'écran de chargement : un texte après l'autre, en fondu
+# (introduction-1, introduction-2… tant qu'ils se suivent ; le client les affiche).
+introduction-1 = En 2020, une épidémie zombie se déclare à Moscou, et se répand à vitesse éclair à travers le monde.
+introduction-2 = Dépassée au niveau de ses doctrines de combat et de son matériel, la France abandonne la métropole.
+introduction-3 = Il ne reste que 10 millions de Français en outre-mer.
+introduction-4 = En 2030, les humains gagnent la guerre.
+
 itineraire-camion = Camion
 itineraire-blinde = Blindé à roues
 itineraire-char = Char

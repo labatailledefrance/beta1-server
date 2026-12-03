@@ -47,6 +47,10 @@
 //!
 //! Alertes (D-04) : communes, chaque client reçoit la liste entière à la connexion
 //! et quand elle change ([`crate::alertes`]).
+//!
+//! Positions (C-02) : toutes les 2 s, la position de toutes les unités et de tous
+//! les aéronefs, pour la carte et le globe ; le même message pour tous, encodé une
+//! fois dans l'instantané ([`positions`]).
 
 pub mod comptes;
 pub mod itineraires;
@@ -71,10 +75,10 @@ use beta1_common::protocol::{
     ARMES_VUES, AeronefVue, AlerteVue, BUDGET_CONSTRUCTIONS, BUDGET_CORPS, BUDGET_DENSITES, BUDGET_FEUX, CASE_DENSITE,
     CASES_DENSITE, CargaisonVue, ClientMessage, ConstructionsTile, CorpsTile, DensiteTile, Depart, DepotVue,
     EtatVehicule, ExplosionVue, FeuTile, MAX_AERONEFS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES,
-    MAX_LOTS, MAX_MUNITIONS_VUES, MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX,
-    MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue, PhaseVol, Plages, RAYON_CONSTRUCTIONS, RAYON_CORPS,
-    RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, ServerMessage, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet,
-    handshake, niveau,
+    MAX_LOTS, MAX_MUNITIONS_VUES, MAX_POSITIONS, MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS,
+    MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue, PhaseVol, Plages, PositionVue,
+    RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, ServerMessage, TirVue, U_EN_MARCHE,
+    U_MORDUE, U_TIRE, UniteVue, cap_octet, handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -170,6 +174,9 @@ pub struct Instantane {
     pub cargaisons: Arc<BTreeMap<u32, Vec<(u16, f32)>>>,
     /// Alertes communes, avec leur version.
     pub alertes: Arc<(u64, Vec<AlerteVue>)>,
+    /// Positions de toutes les unités et de tous les aéronefs, encodées une fois, les
+    /// ticks où elles sont envoyées.
+    pub positions: Option<Arc<Vec<u8>>>,
 }
 
 /// Cargaisons des véhicules suivis qui ont changé depuis l'envoi au client (`envoyees`).
@@ -320,6 +327,19 @@ pub fn unites_vues(inst: &Instantane, centre: Pos) -> ServerMessage {
         .copied()
         .collect();
     ServerMessage::Unites { tick: inst.tick, unites, aeronefs, tirs, explosions, munitions }
+}
+
+/// Toutes les unités et tous les aéronefs de l'instantané, (tile, numéro) croissants,
+/// [`MAX_POSITIONS`] au plus.
+pub fn positions(tick: u64, unites: &[UniteVue], aeronefs: &[AeronefVue]) -> ServerMessage {
+    let mut positions: Vec<PositionVue> = unites
+        .iter()
+        .map(|u| PositionVue::new(u.numero, u.genre, false, u.pos))
+        .chain(aeronefs.iter().map(|a| PositionVue::new(a.numero, a.genre, true, a.pos)))
+        .collect();
+    positions.sort_unstable_by_key(|p| (p.tile, p.numero));
+    positions.truncate(MAX_POSITIONS);
+    ServerMessage::Positions { tick, positions }
 }
 
 /// Densité des zombies d'une tile : niveau de chaque case de 50 m.
@@ -609,6 +629,9 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                         if let Some(i) = itineraires.maj(inst.tick, &inst.itineraires) {
                             ws.send(Message::Binary(i.encode().into()))?;
                         }
+                        if let Some(p) = &inst.positions {
+                            ws.send(Message::Binary(p.as_ref().clone().into()))?;
+                        }
                         if let Some(c) = cargaisons_vues(inst, itineraires.suivies(), &mut cargaisons_envoyees) {
                             ws.send(Message::Binary(c.encode().into()))?;
                         }
@@ -892,6 +915,7 @@ fn broadcast_state(
             }
             alertes_vues.clone()
         },
+        positions: None,
     };
     if tick.0.is_multiple_of(PERIODE_DEPOTS) {
         let mut d: Vec<DepotVue> = depots
@@ -952,6 +976,7 @@ fn broadcast_state(
             inst.corps = Some(Arc::new(corps_vus.clone()));
         }
         inst.densites = Some(inst.tiles.iter().map(|(t, z)| (*t, densite(*t, z))).collect());
+        inst.positions = Some(Arc::new(positions(tick.0, &inst.unites, &inst.aeronefs).encode()));
         inst.ecarts = Some(ecarts(&donnees, &stocks, &actives, &zombies));
     }
     let joueurs = shared.0.client_count().min(usize::from(u16::MAX)) as u16;

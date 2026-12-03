@@ -468,3 +468,47 @@ fn corps_envoyes_quand_ils_changent() {
     };
     assert_eq!(tiles, vec![CorpsTile { tile: BREST, cases: vec![] }]);
 }
+
+/// Positions : toutes les unités et tous les aéronefs, où qu'ils soient, (tile, numéro) croissants.
+#[test]
+fn positions_de_toutes_les_unites() {
+    use beta1_common::protocol::{AeronefVue, PhaseVol, PositionVue, UniteVue};
+    use beta1_server::reseau::positions;
+    let u = |numero, d: f32| UniteVue {
+        numero,
+        genre: 2,
+        pos: CAMERA.offset([d, 0.0]),
+        cap: 0,
+        drapeaux: 0,
+        but: None,
+        vehicule: None,
+        munitions: [None; 4],
+        tourelle: None,
+    };
+    let a = AeronefVue {
+        numero: 4,
+        genre: 1,
+        pos: CAMERA.offset([-300_000.0, 0.0]),
+        hauteur: 3000,
+        cap: 0,
+        phase: PhaseVol::Croisiere,
+        carburant: 200,
+        passagers: 0,
+        but: None,
+        patrouille: None,
+        emport: 0,
+        frappe: None,
+    };
+    // Une unité à 600 km, deux dans la tile de la caméra.
+    let ServerMessage::Positions { tick, positions } = positions(40, &[u(1, 600_000.0), u(2, 0.0), u(3, 10.0)], &[a])
+    else {
+        panic!()
+    };
+    assert_eq!(tick, 40);
+    assert_eq!(positions.iter().map(|p| p.numero).collect::<Vec<_>>(), [4, 2, 3, 1]);
+    assert_eq!(positions[0], PositionVue::new(4, 1, true, a.pos));
+    assert!(positions[1..].iter().all(|p| !p.aeronef && p.genre == 2));
+    assert!(positions[3].pos().distance(CAMERA.offset([600_000.0, 0.0])) < 3.0);
+    let m = ServerMessage::Positions { tick, positions };
+    assert_eq!(ServerMessage::decode(&m.encode()), Ok(m));
+}
