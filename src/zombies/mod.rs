@@ -178,7 +178,7 @@ impl Plugin for ZombiesPlugin {
 
 /// Place les zombies des tiles qui viennent d'entrer en service, dans l'ordre
 /// des tiles : chacune puise dans son compteur.
-fn peupler(
+pub(crate) fn peupler(
     scenario: Res<ScenarioEnCours>,
     donnees: Res<Donnees>,
     mut stocks: ResMut<Stocks>,

@@ -431,9 +431,13 @@ pub struct Scenario {
     /// Aéronefs posés au départ.
     #[serde(default)]
     pub aeronefs: Vec<AeronefPose>,
-    /// Dépôts au départ.
+    /// Dépôts au départ (sans modèle : un point, un rayon, des stocks).
     #[serde(default)]
     pub depots: Vec<Depot>,
+    /// Constructions déjà bâties au départ (G-06), sans coût ni chantier, dans l'ordre :
+    /// un élément empilé vient après celui du dessous.
+    #[serde(default)]
+    pub constructions: Vec<ConstructionPosee>,
     /// Stocks partiels des lieux d'une catégorie de `lieux.bin` (G-06) : un dépôt par lieu.
     #[serde(default)]
     pub stocks_lieux: Vec<StocksLieux>,
@@ -467,6 +471,10 @@ pub struct AeronefPose {
     /// Type (identifiant d'un objet `aeronef`).
     #[serde(rename = "type")]
     pub genre: String,
+    /// Cap (degrés, 0 = nord, sens horaire) ; 0 par défaut.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 360.0))]
+    pub cap: f64,
     /// Remplissage du réservoir, de 0 à 1 ; plein par défaut.
     #[serde(default = "plein")]
     #[schemars(range(min = 0.0, max = 1.0))]
@@ -477,7 +485,32 @@ fn plein() -> f64 {
     1.0
 }
 
-/// Dépôt au départ (SYSTEMES, logistique) : on y puise dans un rayon.
+/// Construction déjà bâtie au départ (G-06) : le serveur la refuse au démarrage si son
+/// emprise tombe sur une case occupée (bâtiment, eau, autre construction) ou, empilée,
+/// sans l'élément du dessous ; il ne la décale jamais.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ConstructionPosee {
+    /// Zone de projection.
+    pub zone: ZoneProjection,
+    /// Abscisse du centre de l'emprise dans la projection de la zone (m vers l'est).
+    pub x: f64,
+    /// Ordonnée du centre de l'emprise (m vers le nord).
+    pub y: f64,
+    /// Type (identifiant d'un objet `construction`).
+    #[serde(rename = "type")]
+    pub genre: String,
+    /// Cap de son axe (degrés, 0 = nord, sens horaire) ; 0 par défaut.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 360.0))]
+    pub cap: f64,
+    /// Niveau : 0 au sol (par défaut), 1 sur un élément du même type, au même centre et au même cap.
+    #[serde(default)]
+    pub niveau: u8,
+}
+
+/// Dépôt sans modèle au départ (SYSTEMES, logistique) : un point, un rayon où l'on y puise,
+/// des stocks ; un dépôt avec modèle est une construction bâtie au départ (D-05).
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Depot {
@@ -506,6 +539,11 @@ pub struct Groupe {
     pub y: f64,
     /// Types des membres (identifiants d'objets `unite`), dans l'ordre de commandement.
     pub membres: Vec<String>,
+    /// Cap du groupe (degrés, 0 = nord, sens horaire) : sa formation tourne avec lui, ses
+    /// membres le prennent ; 0 par défaut.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 360.0))]
+    pub cap: f64,
     /// Aucun zombie placé à moins de cette distance au départ (m) ; 50 par défaut.
     #[serde(default = "rayon_degage")]
     #[schemars(range(min = 0.0, max = 1000.0))]
@@ -551,12 +589,20 @@ impl Scenario {
                 erreurs.push(format!("groupes[{k}] : aucun membre"));
             }
             borne(&format!("groupes[{k}].rayon_degage"), g.rayon_degage, 0.0, 1000.0, erreurs);
+            borne(&format!("groupes[{k}].cap"), g.cap, 0.0, 360.0, erreurs);
         }
         for (k, a) in self.aeronefs.iter().enumerate() {
             if !(0.0..cote).contains(&a.x) || !(-2.0e7..=2.0e7).contains(&a.y) {
                 erreurs.push(format!("aeronefs[{k}] : position hors de la zone"));
             }
             borne(&format!("aeronefs[{k}].carburant"), a.carburant, 0.0, 1.0, erreurs);
+            borne(&format!("aeronefs[{k}].cap"), a.cap, 0.0, 360.0, erreurs);
+        }
+        for (k, c) in self.constructions.iter().enumerate() {
+            if !(0.0..cote).contains(&c.x) || !(-2.0e7..=2.0e7).contains(&c.y) {
+                erreurs.push(format!("constructions[{k}] : position hors de la zone"));
+            }
+            borne(&format!("constructions[{k}].cap"), c.cap, 0.0, 360.0, erreurs);
         }
         for (k, d) in self.depots.iter().enumerate() {
             if !(0.0..cote).contains(&d.x) || !(-2.0e7..=2.0e7).contains(&d.y) {

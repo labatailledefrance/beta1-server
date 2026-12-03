@@ -10,8 +10,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use beta1_common::catalogue::{
-    AeronefInitial, GroupeInitial, IdAeronef, IdArme, IdBombe, IdConstruction, IdItineraire, IdRessource, IdUnite,
-    IdZombie,
+    AeronefInitial, ConstructionInitiale, GroupeInitial, IdAeronef, IdArme, IdBombe, IdConstruction, IdItineraire,
+    IdRessource, IdUnite, IdZombie,
 };
 use beta1_common::codec::{Invalid, Reader, Result, Writer};
 use beta1_common::geo::{Pos, TileId};
@@ -227,8 +227,9 @@ impl<T: Sauver, const N: usize> Sauver for [T; N] {
 sauver_struct!(TileId { ix, iy });
 sauver_struct!(Pos { tile, local });
 sauver_struct!(Patrouille { centre, rayon, axe, forme });
-sauver_struct!(GroupeInitial { position, membres, rayon_degage });
-sauver_struct!(AeronefInitial { genre, position, carburant });
+sauver_struct!(GroupeInitial { position, cap, membres, rayon_degage });
+sauver_struct!(AeronefInitial { genre, position, cap, carburant });
+sauver_struct!(ConstructionInitiale { genre, position, cap, niveau });
 sauver_newtype!(IdAeronef, IdArme, IdBombe, IdConstruction, IdItineraire, IdRessource, IdUnite, IdZombie);
 
 impl Sauver for Forme {

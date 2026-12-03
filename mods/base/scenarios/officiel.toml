@@ -73,9 +73,10 @@ x = 104850.0
 y = 6848500.0
 type = "rafale-c-aasm-incendiaire"
 
-# Dépôt de carburant de l'aérodrome (FOB Ouessant) : les aéronefs posés à
-# moins de 600 m y font le plein. Quantité : hypothèse, niveau « moyen » de la
-# fiche (D-06).
+# Dépôt de l'aérodrome (FOB Ouessant), sans modèle et provisoire (D-05) : F-34,
+# batteries du Spy'Ranger et bombes des Rafale ; il deviendra une construction
+# « dépôt de carburant » quand elle aura son modèle. Les aéronefs posés à moins
+# de 600 m y font le plein. Quantité : hypothèse, niveau « moyen » de la fiche (D-06).
 [[scenario.depots]]
 zone = "LAMB93"
 x = 104850.0
@@ -116,8 +117,6 @@ y = 6931550.0
 rayon_degage = 300.0
 membres = ["chef-de-groupe", "fusilier", "fusilier", "mitrailleur", "fusilier", "fusilier", "fusilier", "mitrailleur"]
 
-# Dépôt de plage de la tête de pont (provisoire, comme elle) : les véhicules à
-# l'arrêt à moins de 600 m y font le plein. Quantité : hypothèse (D-06).
 [[scenario.groupes]]
 zone = "LAMB93"
 x = 396350.0
@@ -126,6 +125,8 @@ rayon_degage = 300.0
 # Groupe du génie : il bâtit les constructions (CONSTRUCTIONS.md).
 membres = ["chef-de-groupe", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur"]
 
+# Dépôt de plage de la tête de pont, sans modèle et provisoire comme elle (D-05) :
+# les véhicules à l'arrêt à moins de 600 m y font le plein. Quantité : hypothèse (D-06).
 [[scenario.depots]]
 zone = "LAMB93"
 x = 396250.0

@@ -8,9 +8,9 @@ description = "La Bataille de France, beta 1 : serveur de simulation qui fait au
 repository = "https://github.com/labatailledefrance/beta1-server"
 publish = false
 
-# Versions exactes, publiées depuis au moins deux semaines.
+# Versions exactes (dernière version publiée).
 [dependencies]
-beta1-common = { version = "=0.38.0", git = "https://github.com/labatailledefrance/beta1-common", tag = "v0.38.0" }
+beta1-common = { version = "=0.39.0", git = "https://github.com/labatailledefrance/beta1-common", tag = "v0.39.0" }
 # Bevy sans rendu : ECS, exécuteur multi-thread, MinimalPlugins (F-01) ; « debug » nomme
 # les systèmes dans les erreurs d'ambiguïté.
 bevy = { version = "=0.20.1", default-features = false, features = ["std", "multi_threaded", "async_executor", "bevy_log", "debug"] }

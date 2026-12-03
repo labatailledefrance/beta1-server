@@ -393,14 +393,16 @@ fn deployer(
         };
         // Des véhicules : à leur écart les uns des autres.
         let ecart = g.membres.iter().map(|&m| ecart(&catalogue, m)).fold(0.0f32, f32::max);
-        let places = places_espacees(&tile.terrain, g.position, g.membres.len(), ecart);
+        let places = places_espacees(&tile.terrain, g.position, g.membres.len(), ecart, g.cap);
+        // Le cap du scénario, en radians depuis l'est (celui du protocole et de l'emprise).
+        let cap = f32::from(g.cap) / 256.0 * std::f32::consts::TAU;
         for (rang, (&genre, pos)) in g.membres.iter().zip(places).enumerate() {
             if catalogue.unite(genre).is_none() {
                 continue;
             }
             let unite = Unite { numero: prochain.0, genre, groupe: numero, rang: rang as u16 };
             prochain.0 += 1;
-            let mobile = Mobile { pos, cap: 0.0, vitesse: [0.0; 2] };
+            let mobile = Mobile { pos, cap, vitesse: [0.0; 2] };
             let mut e = commands.spawn((unite, mobile, Ordre::Tenir, Intention::default(), Trajet::default()));
             if let Some(t) = catalogue.unite(genre).filter(|t| !t.armes.is_empty()) {
                 e.insert(Feu::new(t.armes.iter().map(|d| d.coups), mobile.cap));
@@ -430,32 +432,31 @@ fn est_vehicule(catalogue: &Catalogue, genre: IdUnite) -> bool {
 /// de `centre` (spirale carrée, ordre fixe). Faute de cases (hors des données),
 /// en ligne derrière le centre, une case par membre.
 pub fn places_a_pied(terrain: &Terrain, centre: Pos, n: usize) -> Vec<Pos> {
-    places_espacees(terrain, centre, n, 0.0)
+    places_espacees(terrain, centre, n, 0.0, beta1_common::formation::NORD)
 }
 
-/// Comme [`places_a_pied`], à `ecart` m au moins les unes des autres (véhicules) ;
-/// faute de cases, en ligne derrière le centre, à `ecart` les unes des autres.
-pub fn places_espacees(terrain: &Terrain, centre: Pos, n: usize, ecart: f32) -> Vec<Pos> {
+/// Comme [`places_a_pied`], à `ecart` m au moins les unes des autres (véhicules), les
+/// anneaux tournés du cap `cap` du groupe (1/256 de tour depuis l'est ; G-06) ; faute de
+/// cases, en ligne derrière le centre, à `ecart` les unes des autres.
+pub fn places_espacees(terrain: &Terrain, centre: Pos, n: usize, ecart: f32, cap: u8) -> Vec<Pos> {
     let mut places: Vec<Pos> = Vec::with_capacity(n);
     if let Some(k) = case(centre.local) {
         let (i0, j0) = ((k % GRID) as i32, (k / GRID) as i32);
-        'anneaux: for r in 0..=RAYON_DEPLOIEMENT {
-            for (di, dj) in anneau(r) {
-                let (i, j) = (i0 + di, j0 + dj);
-                if !(0..GRID as i32).contains(&i) || !(0..GRID as i32).contains(&j) {
+        for (di, dj) in beta1_common::formation::cases(cap, RAYON_DEPLOIEMENT) {
+            let (i, j) = (i0 + di, j0 + dj);
+            if !(0..GRID as i32).contains(&i) || !(0..GRID as i32).contains(&j) {
+                continue;
+            }
+            let p = terrain.passage(i as usize, j as usize);
+            if p & P_PIETON != 0 && p & P_EAU == 0 {
+                let local = [(i as f32 + 0.5) * CASE - 500.0, (j as f32 + 0.5) * CASE - 500.0];
+                let q = Pos { tile: centre.tile, local };
+                if places.iter().any(|x| x.distance(q) < ecart) {
                     continue;
                 }
-                let p = terrain.passage(i as usize, j as usize);
-                if p & P_PIETON != 0 && p & P_EAU == 0 {
-                    let local = [(i as f32 + 0.5) * CASE - 500.0, (j as f32 + 0.5) * CASE - 500.0];
-                    let q = Pos { tile: centre.tile, local };
-                    if places.iter().any(|x| x.distance(q) < ecart) {
-                        continue;
-                    }
-                    places.push(q);
-                    if places.len() == n {
-                        break 'anneaux;
-                    }
+                places.push(q);
+                if places.len() == n {
+                    break;
                 }
             }
         }
@@ -467,20 +468,8 @@ pub fn places_espacees(terrain: &Terrain, centre: Pos, n: usize, ecart: f32) -> 
     places
 }
 
-/// Cases de l'anneau carré de rayon `r`, dans un ordre fixe.
-pub fn anneau(r: i32) -> Vec<(i32, i32)> {
-    if r == 0 {
-        return vec![(0, 0)];
-    }
-    let mut c = Vec::with_capacity(8 * r as usize);
-    for d in -r..r {
-        c.push((d, -r));
-        c.push((r, d));
-        c.push((-d, r));
-        c.push((-r, -d));
-    }
-    c
-}
+/// Cases de l'anneau carré de rayon `r`, dans un ordre fixe (celui de la formation de départ).
+pub use beta1_common::formation::anneau;
 
 /// Morsures de ce tick : la première compte, une unité déjà mordue ne l'est pas deux fois.
 fn encaisser_morsures(

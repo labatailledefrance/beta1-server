@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use crossbeam_channel::{Sender, TrySendError, bounded};
 
-use beta1_common::catalogue::{AeronefInitial, GroupeInitial};
+use beta1_common::catalogue::{AeronefInitial, ConstructionInitiale, GroupeInitial};
 use beta1_common::codec::{Invalid, Reader, Writer};
 use beta1_common::geo::{Pos, TileId};
 
@@ -33,7 +33,7 @@ use crate::aeronefs::avion::Avion;
 use crate::aeronefs::{Aeronef, AeronefsEnAttente, Emport, OrdreVol, Reservoir, Soute, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
-use crate::constructions::Construction;
+use crate::constructions::{Construction, ConstructionsEnAttente};
 use crate::corps::Corps;
 use crate::determinisme::{Hachage, StateHash};
 use crate::frappes::{Bilan, BombeEnVol, BombesEnVol};
@@ -58,7 +58,7 @@ pub const GARDES: usize = 3;
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 3;
+pub const FORMAT: u32 = 4;
 /// Version du serveur, dans l'en-tête (H-01).
 pub const VERSION_SERVEUR: &str = env!("CARGO_PKG_VERSION");
 
@@ -197,6 +197,7 @@ pub struct Etat {
     pub compteurs: Compteurs,
     pub groupes_en_attente: Vec<(u32, GroupeInitial)>,
     pub aeronefs_en_attente: Vec<AeronefInitial>,
+    pub constructions_en_attente: Vec<(u32, ConstructionInitiale)>,
     /// Champs des zombies : sources de ceux en service et calculs en cours.
     pub champs: ChampsSauves,
     /// Itinéraires en calcul : (unité, but, tick de reprise).
@@ -219,6 +220,7 @@ sauver_struct!(Etat {
     compteurs,
     groupes_en_attente,
     aeronefs_en_attente,
+    constructions_en_attente,
     champs,
     itineraires_en_cours,
     chargements,
@@ -428,12 +430,13 @@ fn photo(
         Query<&Depot>,
         Query<&Construction>,
     ),
-    (bombes, incendies, bruits, groupes, attente_aeronefs): (
+    (bombes, incendies, bruits, groupes, attente_aeronefs, attente_constructions): (
         Res<BombesEnVol>,
         Res<Incendies>,
         Res<Bruits>,
         Res<GroupesEnAttente>,
         Res<AeronefsEnAttente>,
+        Res<ConstructionsEnAttente>,
     ),
     (prochain_zombie, prochaine_unite, prochaine_colonne, prochain_depot, abattus, pertes, bilan): (
         Res<ProchainZombie>,
@@ -534,6 +537,7 @@ fn photo(
         },
         groupes_en_attente: groupes.0.clone(),
         aeronefs_en_attente: attente_aeronefs.0.clone(),
+        constructions_en_attente: attente_constructions.0.clone(),
         champs: champs.sauver(),
         itineraires_en_cours: planifications.en_cours(),
         chargements: chargements.en_cours(),
