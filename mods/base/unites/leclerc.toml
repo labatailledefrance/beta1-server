@@ -13,7 +13,8 @@ modele = "leclerc"
 # 22 au chargeur automatique et 18 en caisse.
 [[unite.armes]]
 arme = "canon-120"
-dotation = 40
+# Obus explosifs, puis flèches (répartition : hypothèse, à vérifier).
+dotation = [20, 20]
 
 [[unite.armes]]
 arme = "mitrailleuse-12-7-coaxiale"

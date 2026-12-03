@@ -772,7 +772,7 @@ fn broadcast_state(
 ) {
     shared.0.publish_tick(tick.0);
     // Tirs et explosions de chaque tick, gardés jusqu'à l'état suivant.
-    tirs.extend(tirs_lus.read().filter_map(|t| TirVue::new(t.de, t.vers, t.abat, t.arme.0)));
+    tirs.extend(tirs_lus.read().filter_map(|t| TirVue::new(t.de, t.vers, t.abat, t.arme.0, t.munition)));
     explosions.extend(explosions_lues.read().map(|x| {
         let b = catalogue.bombe(x.bombe);
         ExplosionVue {
@@ -813,7 +813,7 @@ fn broadcast_state(
             let mut munitions = [None; ARMES_VUES];
             if let (Some(f), Some(ty)) = (feu, ty) {
                 for ((m, d), a) in munitions.iter_mut().zip(&ty.armes).zip(&f.armes) {
-                    let part = if d.coups > 0 { a.munitions as f32 / d.coups as f32 } else { 0.0 };
+                    let part = if d.total() > 0 { a.restant() as f32 / d.total() as f32 } else { 0.0 };
                     *m = Some((part * 255.0).round().clamp(0.0, 255.0) as u8);
                 }
             }

@@ -434,6 +434,24 @@ pub struct Scenario {
     /// Dépôts au départ.
     #[serde(default)]
     pub depots: Vec<Depot>,
+    /// Stocks partiels des lieux d'une catégorie de `lieux.bin` (G-06) : un dépôt par lieu.
+    #[serde(default)]
+    pub stocks_lieux: Vec<StocksLieux>,
+}
+
+/// Stocks partiels des lieux d'une catégorie (bases et dépôts militaires, dépôts pétroliers,
+/// hôpitaux…) : le serveur pose un dépôt sur chaque lieu de la catégorie au démarrage.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct StocksLieux {
+    /// Catégorie de lieux (nom de `beta1_common::lieux::CATEGORIES` : `militaire`, `raffineries`,
+    /// `hopitaux`…), une fois par scénario.
+    pub categorie: String,
+    /// Rayon où l'on y puise (m).
+    #[schemars(range(min = 0.0, max = 5000.0))]
+    pub rayon: f64,
+    /// Stock de chaque lieu, par ressource (identifiant d'un objet `ressource`).
+    pub stocks: std::collections::BTreeMap<String, f64>,
 }
 
 /// Aéronef posé au départ, sur la case libre la plus proche du point.
@@ -545,14 +563,33 @@ impl Scenario {
                 erreurs.push(format!("depots[{k}] : position hors de la zone"));
             }
             borne(&format!("depots[{k}].rayon"), d.rayon, 0.0, 5000.0, erreurs);
-            for (ressource, &q) in &d.stocks {
-                if ressource.trim().is_empty() {
-                    erreurs.push(format!("depots[{k}] : ressource sans nom"));
-                }
-                if !(0.0..=1.0e9).contains(&q) {
-                    erreurs.push(format!("depots[{k}].stocks.{ressource} = {q} hors des bornes [0, 1e9]"));
-                }
+            verifier_stocks(&format!("depots[{k}]"), &d.stocks, erreurs);
+        }
+        for (k, x) in self.stocks_lieux.iter().enumerate() {
+            if !beta1_common::lieux::CATEGORIES.contains(&x.categorie.as_str()) {
+                erreurs.push(format!(
+                    "stocks_lieux[{k}].categorie « {} » : aucune de {:?}",
+                    x.categorie,
+                    beta1_common::lieux::CATEGORIES
+                ));
             }
+            if self.stocks_lieux[..k].iter().any(|y| y.categorie == x.categorie) {
+                erreurs.push(format!("stocks_lieux[{k}] : catégorie « {} » deux fois", x.categorie));
+            }
+            borne(&format!("stocks_lieux[{k}].rayon"), x.rayon, 0.0, 5000.0, erreurs);
+            verifier_stocks(&format!("stocks_lieux[{k}]"), &x.stocks, erreurs);
+        }
+    }
+}
+
+/// Stocks d'un dépôt : ressources nommées, quantités dans [0, 1e9].
+fn verifier_stocks(ou: &str, stocks: &std::collections::BTreeMap<String, f64>, erreurs: &mut Vec<String>) {
+    for (ressource, &q) in stocks {
+        if ressource.trim().is_empty() {
+            erreurs.push(format!("{ou} : ressource sans nom"));
+        }
+        if !(0.0..=1.0e9).contains(&q) {
+            erreurs.push(format!("{ou}.stocks.{ressource} = {q} hors des bornes [0, 1e9]"));
         }
     }
 }
@@ -662,14 +699,45 @@ pub struct Unite {
     pub seuil_alerte: f64,
 }
 
+/// Une munition d'une arme (RESOURCES.md : une ressource par variante) et son effet.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct MunitionArme {
+    /// Ressource (identifiant d'un objet `ressource`).
+    pub ressource: String,
+    /// Rayon d'effet d'un projectile explosif (m) ; 0 (par défaut) : une balle ou un obus
+    /// flèche, qui n'atteint que le zombie visé.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 200.0))]
+    pub rayon_effet: f64,
+    /// Efficacité sur un zombie, facteur de la probabilité d'abattre ; 1 (par défaut).
+    #[serde(default = "un_f64")]
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub efficacite: f64,
+}
+
+fn un_f64() -> f64 {
+    1.0
+}
+
+/// Coups au départ d'une arme : un nombre (une munition), ou un par munition de l'arme.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(untagged)]
+pub enum DotationArme {
+    /// Coups de la seule munition, ou de la première.
+    Un(u32),
+    /// Coups par munition, dans l'ordre de l'arme.
+    ParMunition(Vec<u32>),
+}
+
 /// Une arme d'une unité.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ArmeUnite {
     /// Arme (identifiant d'un objet `arme`).
     pub arme: String,
-    /// Coups portés au départ.
-    pub dotation: u32,
+    /// Coups portés au départ : un nombre, ou une liste par munition de l'arme.
+    pub dotation: DotationArme,
 }
 
 impl Unite {
@@ -897,8 +965,9 @@ impl Aeronef {
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Arme {
-    /// Munition (identifiant d'un objet `ressource`).
-    pub munition: String,
+    /// Munitions qu'elle tire, dans l'ordre de préférence (`[[arme.munitions]]`, 1 à 4) : elle
+    /// tire la première qu'elle a.
+    pub munitions: Vec<MunitionArme>,
     /// Portée de tir (m).
     #[schemars(range(min = 1.0, max = 5000.0))]
     pub portee: f64,
@@ -935,11 +1004,6 @@ pub struct Arme {
     /// Portée du bruit d'un tir (m) : les zombies qui l'entendent y vont.
     #[schemars(range(min = 0.0, max = 20000.0))]
     pub portee_bruit: f64,
-    /// Rayon d'effet d'un projectile explosif (m) ; 0 (par défaut) : une balle, qui
-    /// n'atteint que le zombie visé.
-    #[serde(default)]
-    #[schemars(range(min = 0.0, max = 200.0))]
-    pub rayon_effet: f64,
     /// Arme en tourelle (canon, coaxiale) : elle tire dans l'axe de la tourelle du
     /// véhicule ; sinon (par défaut), tout autour.
     #[serde(default)]
@@ -961,9 +1025,15 @@ impl Arme {
         borne("touche_plancher", self.touche_plancher, 0.0, 1.0, erreurs);
         borne("facteur_mouvement", self.facteur_mouvement, 0.0, 1.0, erreurs);
         borne("portee_bruit", self.portee_bruit, 0.0, 20000.0, erreurs);
-        borne("rayon_effet", self.rayon_effet, 0.0, 200.0, erreurs);
-        if self.munition.trim().is_empty() {
-            erreurs.push("munition vide".to_owned());
+        if !(1..=beta1_common::catalogue::MAX_MUNITIONS_ARME).contains(&self.munitions.len()) {
+            erreurs.push(format!("{} munitions : de 1 à 4", self.munitions.len()));
+        }
+        for (k, m) in self.munitions.iter().enumerate() {
+            borne(&format!("munitions[{k}].rayon_effet"), m.rayon_effet, 0.0, 200.0, erreurs);
+            borne(&format!("munitions[{k}].efficacite"), m.efficacite, 0.0, 1.0, erreurs);
+            if self.munitions[..k].iter().any(|x| x.ressource == m.ressource) {
+                erreurs.push(format!("munition « {} » deux fois", m.ressource));
+            }
         }
         if self.rafale[0] == 0 || self.rafale[0] > self.rafale[1] {
             erreurs.push(format!("rafale = {:?} : il faut 1 ≤ min ≤ max", self.rafale));

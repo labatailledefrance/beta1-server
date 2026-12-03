@@ -3,7 +3,6 @@
 # Valeurs publiques, à vérifier ; précision en rafale : 0,35 fois celle du fusil
 # (hypothèse de P-26, à régler en tests de jeu).
 [arme]
-munition = "cartouche-5-56x45"
 portee = 300.0
 portee_errants = 80.0
 cadence = 850.0
@@ -18,3 +17,7 @@ touche_plancher = 0.0035
 facteur_mouvement = 0.5
 # Portée du bruit : hypothèse de P-26, à régler en tests de jeu.
 portee_bruit = 600.0
+
+# Munitions, dans l'ordre de préférence : elle tire la première qu'elle a.
+[[arme.munitions]]
+ressource = "cartouche-5-56x45"

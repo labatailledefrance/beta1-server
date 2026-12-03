@@ -3,7 +3,6 @@
 # Cadence et bande : valeurs publiques approchées, à vérifier ; précision en rafale et
 # bruit : hypothèses, à régler en tests de jeu (D-06).
 [arme]
-munition = "cartouche-7-62x51"
 portee = 800.0
 portee_errants = 150.0
 cadence = 650.0
@@ -17,3 +16,7 @@ distance_touche = 150.0
 touche_plancher = 0.01
 facteur_mouvement = 0.4
 portee_bruit = 900.0
+
+# Munitions, dans l'ordre de préférence : elle tire la première qu'elle a.
+[[arme.munitions]]
+ressource = "cartouche-7-62x51"

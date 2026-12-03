@@ -327,9 +327,12 @@
           "maximum": 1.0,
           "minimum": 0.0
         },
-        "munition": {
-          "description": "Munition (identifiant d'un objet `ressource`).",
-          "type": "string"
+        "munitions": {
+          "description": "Munitions qu'elle tire, dans l'ordre de préférence (`[[arme.munitions]]`, 1 à 4) : elle\ntire la première qu'elle a.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MunitionArme"
+          }
         },
         "pause": {
           "description": "Pause entre deux rafales (s), [min, max].",
@@ -374,14 +377,6 @@
           "maxItems": 2,
           "minItems": 2
         },
-        "rayon_effet": {
-          "description": "Rayon d'effet d'un projectile explosif (m) ; 0 (par défaut) : une balle, qui\nn'atteint que le zombie visé.",
-          "type": "number",
-          "format": "double",
-          "default": 0.0,
-          "maximum": 200.0,
-          "minimum": 0.0
-        },
         "reaction": {
           "description": "Temps de réaction au premier contact (s), [min, max].",
           "type": "array",
@@ -421,7 +416,7 @@
       },
       "additionalProperties": false,
       "required": [
-        "munition",
+        "munitions",
         "portee",
         "portee_errants",
         "cadence",
@@ -446,10 +441,8 @@
           "type": "string"
         },
         "dotation": {
-          "description": "Coups portés au départ.",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
+          "description": "Coups portés au départ : un nombre, ou une liste par munition de l'arme.",
+          "$ref": "#/$defs/DotationArme"
         }
       },
       "additionalProperties": false,
@@ -724,6 +717,26 @@
         "stocks"
       ]
     },
+    "DotationArme": {
+      "description": "Coups au départ d'une arme : un nombre (une munition), ou un par munition de l'arme.",
+      "anyOf": [
+        {
+          "description": "Coups de la seule munition, ou de la première.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        {
+          "description": "Coups par munition, dans l'ordre de l'arme.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        }
+      ]
+    },
     "Emport": {
       "description": "Bombes emportées par un aéronef.",
       "type": "object",
@@ -959,6 +972,36 @@
         "vitesses"
       ]
     },
+    "MunitionArme": {
+      "description": "Une munition d'une arme (RESOURCES.md : une ressource par variante) et son effet.",
+      "type": "object",
+      "properties": {
+        "efficacite": {
+          "description": "Efficacité sur un zombie, facteur de la probabilité d'abattre ; 1 (par défaut).",
+          "type": "number",
+          "format": "double",
+          "default": 1.0,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "rayon_effet": {
+          "description": "Rayon d'effet d'un projectile explosif (m) ; 0 (par défaut) : une balle ou un obus\nflèche, qui n'atteint que le zombie visé.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 200.0,
+          "minimum": 0.0
+        },
+        "ressource": {
+          "description": "Ressource (identifiant d'un objet `ressource`).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ressource"
+      ]
+    },
     "MursStyle": {
       "description": "Teintes des murs, par matériau principal (code des fichiers fonciers repris\npar la BD TOPO) ; `inconnu` : la tile ne connaît aucun matériau.",
       "type": "object",
@@ -1135,6 +1178,13 @@
             "$ref": "#/$defs/Rectangle"
           }
         },
+        "stocks_lieux": {
+          "description": "Stocks partiels des lieux d'une catégorie de `lieux.bin` (G-06) : un dépôt par lieu.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StocksLieux"
+          }
+        },
         "tiles_actives": {
           "description": "Tiles actives au démarrage, en attendant que les unités les activent.",
           "type": "array",
@@ -1161,6 +1211,37 @@
         "type_zombie",
         "zones_peuplees",
         "tiles_actives"
+      ]
+    },
+    "StocksLieux": {
+      "description": "Stocks partiels des lieux d'une catégorie (bases et dépôts militaires, dépôts pétroliers,\nhôpitaux…) : le serveur pose un dépôt sur chaque lieu de la catégorie au démarrage.",
+      "type": "object",
+      "properties": {
+        "categorie": {
+          "description": "Catégorie de lieux (nom de `beta1_common::lieux::CATEGORIES` : `militaire`, `raffineries`,\n`hopitaux`…), une fois par scénario.",
+          "type": "string"
+        },
+        "rayon": {
+          "description": "Rayon où l'on y puise (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 0.0
+        },
+        "stocks": {
+          "description": "Stock de chaque lieu, par ressource (identifiant d'un objet `ressource`).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "categorie",
+        "rayon",
+        "stocks"
       ]
     },
     "Style": {

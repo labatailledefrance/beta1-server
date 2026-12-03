@@ -130,7 +130,10 @@ fn hacher(
         if let Some(f) = feu {
             h = hash3(h, f.tourelle.to_bits() as u64, f.armes.len() as u64);
             for a in &f.armes {
-                h = hash3(h ^ a.attente.to_bits() as u64, u64::from(a.munitions) | u64::from(a.rafale) << 32, a.total);
+                h = hash3(h ^ a.attente.to_bits() as u64, u64::from(a.rafale), a.total);
+                for &n in &a.munitions {
+                    h = hash3(h, u64::from(n), 0);
+                }
                 h = hash3(h, a.cible.map_or(u64::MAX, |(_, id)| u64::from(id)), a.dernier | u64::from(a.tires) << 48);
             }
         }
@@ -151,7 +154,11 @@ fn hacher(
                 let h = hash3(h, 3 | chantier.map_or(u64::MAX << 8, |n| u64::from(n) << 8), pos_bits(zone));
                 hash3(h, but.map_or(u64::MAX, pos_bits), 0)
             }
-            Ordre::Charger { depot, ressource, quantite, vers, etape, but, depuis } => {
+            Ordre::Ravitailler { groupe, depot, etape, but, depuis } => {
+                let h = hash3(h, 5 | u64::from(depot) << 8, u64::from(groupe) | (etape as u64) << 32);
+                hash3(h, but.map_or(u64::MAX, pos_bits), depuis)
+            }
+            Ordre::Charger { depot, ressource, quantite, vers, etape, but, depuis, navette } => {
                 let (genre, cible) = match vers {
                     beta1_common::protocol::Destination::Depot(n) => (0, u64::from(n)),
                     beta1_common::protocol::Destination::Point(p) => (1, pos_bits(p)),
@@ -160,7 +167,7 @@ fn hacher(
                 let h =
                     hash3(h, 4 | u64::from(depot) << 8, u64::from(ressource.0) | (etape as u64) << 16 | genre << 24);
                 let h = hash3(h, cible, quantite.to_bits() as u64);
-                hash3(h, but.map_or(u64::MAX, pos_bits), depuis)
+                hash3(h, but.map_or(u64::MAX, pos_bits), depuis ^ u64::from(navette) << 63)
             }
         };
     }
