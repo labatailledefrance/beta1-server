@@ -737,6 +737,146 @@ y = 6848612.89
 membres = ["griffon-epc"]
 cap = 135.0
 
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144529.34
+y = 6827443.52
+membres = ["caesar"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144547.37
+y = 6827445.33
+membres = ["caesar"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144564.91
+y = 6827446.53
+membres = ["caesar"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144577.22
+y = 6827449.24
+membres = ["caesar"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144598.49
+y = 6827453.03
+membres = ["caesar"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144507.11
+y = 6827391.01
+membres = ["vbci"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144561.95
+y = 6827410.23
+membres = ["vbci"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144567.2
+y = 6827408.0
+membres = ["vbci"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144576.63
+y = 6827403.43
+membres = ["vbci"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144582.88
+y = 6827400.32
+membres = ["vbci"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144587.26
+y = 6827398.17
+membres = ["vbci"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144592.33
+y = 6827395.74
+membres = ["vbci"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144597.14
+y = 6827393.38
+membres = ["vbci"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144601.42
+y = 6827391.28
+membres = ["vbci"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144606.18
+y = 6827388.92
+membres = ["vbci"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144610.71
+y = 6827386.75
+membres = ["vbci"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144615.17
+y = 6827384.72
+membres = ["vbci"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144619.66
+y = 6827382.78
+membres = ["vbci"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144625.1
+y = 6827380.39
+membres = ["vbci"]
+cap = 337.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 144630.11
+y = 6827378.24
+membres = ["vbci"]
+cap = 337.5
+
 # Dépôt de plage de la tête de pont, sans modèle et provisoire comme elle (D-05) :
 # les véhicules à l'arrêt à moins de 600 m y font le plein. Quantité : hypothèse (D-06).
 [[scenario.depots]]
@@ -3682,6 +3822,50 @@ x = 103095.19
 y = 6848002.02
 type = "bremer"
 cap = 90.0
+
+# Emplacements d'avion de l'aérodrome (bases aériennes) : un sous chaque Rafale, dans les
+# alvéoles de HESCO, au cap de l'avion ; chaque avion prend l'emplacement libre le plus proche.
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105003.81
+y = 6848403.87
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105002.97
+y = 6848403.03
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105002.14
+y = 6848402.2
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105001.3
+y = 6848401.37
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105000.47
+y = 6848400.53
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104978.82
+y = 6848386.0
+type = "hesco"
+cap = 337.5
 
 [[scenario.aeronefs]]
 zone = "LAMB93"
