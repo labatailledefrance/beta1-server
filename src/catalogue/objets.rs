@@ -327,6 +327,23 @@ pub struct Construction {
     /// hors du hash d'état.
     #[serde(default)]
     pub modele: Option<String>,
+    /// Bâtie, elle ne ferme pas le passage et ne coupe pas la vue (filet de camouflage,
+    /// emplacement d'avion).
+    #[serde(default)]
+    pub franchissable: bool,
+    /// Emplacement d'avion : où stationne un avion, rattaché à une piste (bases aériennes).
+    #[serde(default)]
+    pub emplacement: Option<EmplacementAvion>,
+}
+
+/// Ce qu'un emplacement d'avion a de plus qu'une autre construction.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct EmplacementAvion {
+    /// Distance à l'axe d'une piste en dur sous laquelle il s'y rattache, à la pose (m) ;
+    /// au-delà de toute piste, la pose est refusée.
+    #[schemars(range(min = 1.0, max = 5000.0))]
+    pub portee: f64,
 }
 
 impl Construction {
@@ -356,6 +373,9 @@ impl Construction {
         }
         if self.batisseurs_min == 0 {
             erreurs.push("batisseurs_min = 0 : au moins 1".to_owned());
+        }
+        if let Some(e) = &self.emplacement {
+            borne("emplacement.portee", e.portee, 1.0, 5000.0, erreurs);
         }
         verifier_modele(&self.modele, erreurs);
     }
@@ -964,6 +984,9 @@ pub struct VoilureFixe {
     /// Taux de virage (degrés par seconde).
     #[schemars(range(min = 0.5, max = 60.0))]
     pub virage: f64,
+    /// Vitesse de roulage au sol, entre son emplacement et la piste (km/h), au plus `vitesse_min`.
+    #[schemars(range(min = 5.0, max = 200.0))]
+    pub vitesse_roulage: f64,
 }
 
 /// Bombes emportées par un aéronef.
@@ -987,8 +1010,12 @@ impl Aeronef {
             borne("voilure_fixe.vitesse_min", f.vitesse_min, 50.0, 1000.0, erreurs);
             borne("voilure_fixe.roulage", f.roulage, 10.0, 5000.0, erreurs);
             borne("voilure_fixe.virage", f.virage, 0.5, 60.0, erreurs);
+            borne("voilure_fixe.vitesse_roulage", f.vitesse_roulage, 5.0, 200.0, erreurs);
             if f.vitesse_min > self.vitesse {
                 erreurs.push("voilure_fixe.vitesse_min supérieure à vitesse".to_owned());
+            }
+            if f.vitesse_roulage > f.vitesse_min {
+                erreurs.push("voilure_fixe.vitesse_roulage supérieure à vitesse_min".to_owned());
             }
         }
         if let Some(e) = &self.emport

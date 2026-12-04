@@ -58,7 +58,7 @@ pub const GARDES: usize = 3;
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 4;
+pub const FORMAT: u32 = 5;
 /// Version du serveur, dans l'en-tête (H-01).
 pub const VERSION_SERVEUR: &str = env!("CARGO_PKG_VERSION");
 

@@ -1,0 +1,279 @@
+//! Avions (bases aériennes, B-07) : posés sur leurs emplacements au départ, scénario refusé
+//! sans emplacement libre, roulage au sol et décollage, une piste à la fois, atterrissage
+//! sur une autre piste puis roulage jusqu'à un emplacement libre, ordre refusé sans
+//! emplacement libre, piste bloquée et son alerte, chantier d'emplacement sans piste,
+//! déterminisme.
+
+mod commun;
+
+use std::path::Path;
+
+use bevy::prelude::*;
+
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::piste::RefPiste;
+use beta1_common::protocol::{Consigne, Forme, GenreAlerte, Patrouille, PhaseVol};
+use beta1_server::aeronefs::avion::Avion;
+use beta1_server::aeronefs::{Aeronef, OrdreVol, Vol};
+use beta1_server::alertes::Alertes;
+use beta1_server::app::{self, Monde};
+use beta1_server::catalogue::{self, Catalogue};
+use beta1_server::constructions::Construction;
+use beta1_server::determinisme::StateHash;
+use beta1_server::unites::OrdreJoueur;
+
+/// Deux pistes en dur d'est en ouest, à 4 km l'une de l'autre : P1 dans T1, P2 dans T2.
+const T1: TileId = TileId { ix: 146, iy: 6837 };
+const T2: TileId = TileId { ix: 150, iy: 6837 };
+const P1: RefPiste = RefPiste { tile: T1, rang: 0 };
+const P2: RefPiste = RefPiste { tile: T2, rang: 0 };
+/// Piste de 760 m sur 30 m, à 60 m au nord du centre de la tile (le bâti des tiles d'essai
+/// est à l'ouest, la rivière au centre, la mer au sud).
+const PISTE: ([f32; 2], [f32; 2]) = ([-280.0, 60.0], [480.0, 60.0]);
+
+/// Tiles des deux bases, et les huit autour de chacune.
+fn tiles() -> Vec<TileId> {
+    (145..=151).flat_map(|ix| (6836..=6838).map(move |iy| TileId { ix, iy })).collect()
+}
+
+/// Mod `base` et un mod d'essai : un emplacement à 50 m au nord de chaque piste (et un
+/// deuxième à P1, à côté), sans zombie, et `avions` Rafale posés au départ près de P1.
+fn catalogue(avions: usize) -> Catalogue {
+    let d = commun::dossier();
+    std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
+    std::fs::create_dir_all(d.join("essai-avions/scenarios")).unwrap();
+    std::fs::write(
+        d.join("essai-avions/mod.toml"),
+        "id = \"essai-avions\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n",
+    )
+    .unwrap();
+    let emplacement = |x: f64, y: f64| {
+        format!(
+            "[[scenario.constructions]]\nzone = \"LAMB93\"\nx = {x:.1}\ny = {y:.1}\ntype = \"emplacement-avion\"\ncap = 180.0\n"
+        )
+    };
+    let mut s = String::from(
+        r#"[scenario]
+graine = 2030
+densite_zombies = 0.0
+type_zombie = "ordinaire"
+zones_peuplees = []
+tiles_actives = [{ zone = "LAMB93", x = [145, 151], y = [6836, 6838] }]
+"#,
+    );
+    s += &emplacement(146_500.0, 6_837_610.0);
+    s += &emplacement(146_530.0, 6_837_610.0);
+    s += &emplacement(150_500.0, 6_837_610.0);
+    for k in 0..avions {
+        s += &format!(
+            "[[scenario.aeronefs]]\nzone = \"LAMB93\"\nx = {:.1}\ny = 6837612.0\ntype = \"rafale-c-aasm\"\n",
+            146_500.0 + 30.0 * k as f64
+        );
+    }
+    std::fs::write(d.join("essai-avions/scenarios/officiel.toml"), s).unwrap();
+    catalogue::charger(&d, &["base".to_owned(), "essai-avions".to_owned()]).unwrap()
+}
+
+fn app_de(avions: usize, threads: usize) -> App {
+    let d = commun::dossier();
+    let toutes = tiles();
+    commun::publication_de(&d, &[&toutes], |t| {
+        if t == T1 || t == T2 { commun::tile_pistes(t, &[PISTE]) } else { commun::tile_essai(t) }
+    });
+    let p = std::sync::Arc::new(beta1_server::tiles::Publication::ouvrir(&d, 4).unwrap());
+    let m = Monde::new(catalogue(avions), Some(p), "officiel").unwrap();
+    app::app(m, threads, false)
+}
+
+fn monde(threads: usize) -> App {
+    let mut a = app_de(2, threads);
+    app::avancer_de(&mut a, 40);
+    a
+}
+
+/// Avions, par numéro.
+fn avions(a: &mut App) -> Vec<(u32, Vol, Avion, OrdreVol)> {
+    let mut q = a.world_mut().query::<(&Aeronef, &Vol, &Avion, &OrdreVol)>();
+    let mut v: Vec<_> = q.iter(a.world()).map(|(x, v, av, o)| (x.numero, *v, *av, *o)).collect();
+    v.sort_unstable_by_key(|x| x.0);
+    v
+}
+
+/// Emplacements bâtis, par numéro : (numéro, centre, piste).
+fn emplacements(a: &mut App) -> Vec<(u32, Pos, Option<RefPiste>)> {
+    let mut q = a.world_mut().query::<&Construction>();
+    let mut v: Vec<_> = q.iter(a.world()).map(|c| (c.numero, c.pos, c.piste)).collect();
+    v.sort_unstable_by_key(|x| x.0);
+    v
+}
+
+fn ordonner(a: &mut App, unites: Vec<u32>, consigne: Consigne) {
+    a.world_mut().write_message(OrdreJoueur { unites, consigne });
+}
+
+/// Avance jusqu'à ce que `f` soit vrai, `max` ticks au plus ; rend le nombre de ticks.
+fn jusqu_a(a: &mut App, max: u64, mut f: impl FnMut(&mut App) -> bool) -> u64 {
+    for k in 0..max {
+        if f(a) {
+            return k;
+        }
+        app::avancer_de(a, 1);
+    }
+    panic!("condition jamais remplie en {max} ticks");
+}
+
+/// Un avion, par numéro.
+fn avion(a: &mut App, n: u32) -> (Vol, Avion, OrdreVol) {
+    avions(a).into_iter().find(|x| x.0 == n).map(|x| (x.1, x.2, x.3)).unwrap()
+}
+
+/// Circuit de patrouille loin au nord.
+fn circuit() -> Consigne {
+    Consigne::Patrouiller(Patrouille {
+        centre: Pos { tile: TileId { ix: 148, iy: 6860 }, local: [0.0, 0.0] },
+        rayon: 3000,
+        axe: 0,
+        forme: Forme::Cercle,
+    })
+}
+
+/// Point de P2, où l'on envoie se poser.
+fn vers_p2() -> Consigne {
+    Consigne::Rejoindre { but: Pos { tile: T2, local: [100.0, 60.0] } }
+}
+
+#[test]
+fn poses_sur_leurs_emplacements_rattaches_a_leur_piste() {
+    let mut a = monde(1);
+    let e = emplacements(&mut a);
+    assert_eq!(e.iter().map(|x| x.2).collect::<Vec<_>>(), [Some(P1), Some(P1), Some(P2)]);
+    let v = avions(&mut a);
+    assert_eq!(v.len(), 2);
+    for (k, (_, vol, av, _)) in v.iter().enumerate() {
+        assert_eq!(vol.phase, PhaseVol::Pose);
+        assert_eq!(av.emplacement, Some(e[k].0), "chaque avion sur l'emplacement le plus proche");
+        assert!(vol.pos.distance(e[k].1) < 0.01);
+        assert_eq!((av.piste, av.base_piste), (None, Some(P1)));
+    }
+}
+
+#[test]
+fn sans_emplacement_libre_le_scenario_est_refuse() {
+    // Trois avions pour deux emplacements à P1 (celui de P2 est trop loin).
+    let mut a = app_de(3, 1);
+    let arrete = (0..40).any(|_| {
+        app::avancer_de(&mut a, 1);
+        a.should_exit().is_some_and(|e| e.is_error())
+    });
+    assert!(arrete);
+}
+
+#[test]
+fn decollent_l_un_apres_l_autre_depuis_leurs_emplacements() {
+    let mut a = monde(1);
+    let n: Vec<u32> = avions(&mut a).iter().map(|x| x.0).collect();
+    ordonner(&mut a, n.clone(), circuit());
+    // Le premier (plus petit numéro) a la piste ; il quitte son emplacement et roule.
+    jusqu_a(&mut a, 40, |a| avion(a, n[0]).0.phase == PhaseVol::Taxi);
+    let (_, premier, _) = avion(&mut a, n[0]);
+    assert_eq!((premier.piste, premier.emplacement), (Some(P1), None));
+    let (v2, second, _) = avion(&mut a, n[1]);
+    assert_eq!(v2.phase, PhaseVol::Pose, "le second attend à son emplacement");
+    assert_eq!(second.demande.map(|d| (d.piste, d.atterrissage)), Some((P1, false)));
+    // Roulage au sol, roulage sur la piste, rotation : la piste est rendue.
+    jusqu_a(&mut a, 6000, |a| avion(a, n[0]).0.phase == PhaseVol::Roulage);
+    jusqu_a(&mut a, 6000, |a| avion(a, n[0]).0.phase == PhaseVol::Montee);
+    assert_eq!(avion(&mut a, n[0]).1.piste, None);
+    // Le second part à son tour.
+    jusqu_a(&mut a, 40, |a| avion(a, n[1]).1.piste == Some(P1));
+    jusqu_a(&mut a, 6000, |a| avion(a, n[1]).0.phase == PhaseVol::Montee);
+}
+
+#[test]
+fn se_pose_sur_l_autre_piste_et_roule_a_l_emplacement_libre() {
+    let mut a = monde(1);
+    let n: Vec<u32> = avions(&mut a).iter().map(|x| x.0).collect();
+    let e = emplacements(&mut a);
+    ordonner(&mut a, vec![n[0]], vers_p2());
+    jusqu_a(&mut a, 40, |a| avion(a, n[0]).1.destination.is_some_and(|(_, r)| r == P2));
+    jusqu_a(&mut a, 30_000, |a| {
+        let (v, av, _) = avion(a, n[0]);
+        v.phase == PhaseVol::Pose && av.emplacement == Some(e[2].0)
+    });
+    let (v, av, o) = avion(&mut a, n[0]);
+    assert!(v.pos.distance(e[2].1) < 0.01, "sur l'emplacement de P2");
+    assert_eq!((av.piste, o), (None, OrdreVol::Tenir));
+    // L'emplacement de P2 est pris : l'ordre d'y aller est refusé au second.
+    ordonner(&mut a, vec![n[1]], vers_p2());
+    app::avancer_de(&mut a, 40);
+    let (v, av, o) = avion(&mut a, n[1]);
+    assert_eq!((v.phase, o, av.emplacement), (PhaseVol::Pose, OrdreVol::Tenir, Some(e[1].0)));
+}
+
+#[test]
+fn sans_emplacement_libre_a_l_arrivee_il_bloque_la_piste() {
+    let mut a = monde(1);
+    let n: Vec<u32> = avions(&mut a).iter().map(|x| x.0).collect();
+    let e = emplacements(&mut a);
+    // Les deux acceptés en même temps : rien n'est réservé.
+    ordonner(&mut a, n.clone(), vers_p2());
+    jusqu_a(&mut a, 40, |a| avions(a).iter().all(|x| x.2.destination.is_some()));
+    // Le premier posé prend l'emplacement ; le second s'arrête sur la piste et la tient.
+    jusqu_a(&mut a, 40_000, |a| {
+        let v = avions(a);
+        v.iter().all(|x| x.1.phase == PhaseVol::Pose && x.2.taxi.is_none())
+            && v.iter().filter(|x| x.2.emplacement == Some(e[2].0)).count() == 1
+            && v.iter().any(|x| x.2.emplacement.is_none())
+    });
+    let v = avions(&mut a);
+    let gare = v.iter().find(|x| x.2.emplacement.is_some()).unwrap().0;
+    let bloqueur = v.iter().find(|x| x.2.emplacement.is_none()).unwrap().0;
+    assert_eq!(avion(&mut a, bloqueur).1.piste, Some(P2));
+    // L'avion garé veut partir : il attend la piste bloquée, avec une alerte.
+    ordonner(&mut a, vec![gare], circuit());
+    jusqu_a(&mut a, 60, |a| avion(a, gare).1.bloque);
+    jusqu_a(&mut a, 40, |a| {
+        a.world().resource::<Alertes>().liste.iter().any(|x| x.unite == gare && x.genre == GenreAlerte::PisteBloquee)
+    });
+    assert_eq!(avion(&mut a, gare).0.phase, PhaseVol::Pose);
+    // Le bloqueur repart : la piste se libère, l'autre décolle à son tour.
+    ordonner(&mut a, vec![bloqueur], circuit());
+    jusqu_a(&mut a, 6000, |a| avion(a, bloqueur).0.phase == PhaseVol::Montee);
+    jusqu_a(&mut a, 6000, |a| avion(a, gare).0.phase == PhaseVol::Montee);
+    jusqu_a(&mut a, 40, |a| a.world().resource::<Alertes>().liste.is_empty());
+}
+
+#[test]
+fn chantier_d_emplacement_refuse_sans_piste_a_portee() {
+    let mut a = monde(1);
+    let genre = a.world().resource::<Catalogue>().id_construction("emplacement-avion").unwrap().0;
+    let avant = emplacements(&mut a).len();
+    let construire = |x: f32, y: f32| Consigne::Construire {
+        construction: genre,
+        pos: Pos { tile: T1, local: [x, y] },
+        cap: 0,
+        niveau: 0,
+    };
+    // À 340 m de l'axe : au-delà de la portée.
+    ordonner(&mut a, vec![], construire(200.0, 400.0));
+    app::avancer_de(&mut a, 2);
+    assert_eq!(emplacements(&mut a).len(), avant);
+    // À 90 m : rattaché à P1.
+    ordonner(&mut a, vec![], construire(200.0, 150.0));
+    app::avancer_de(&mut a, 2);
+    let e = emplacements(&mut a);
+    assert_eq!(e.len(), avant + 1);
+    assert_eq!(e.last().unwrap().2, Some(P1));
+}
+
+#[test]
+fn hash_d_etat_independant_des_threads_au_roulage_et_au_decollage() {
+    let hash = |threads| {
+        let mut a = monde(threads);
+        let n: Vec<u32> = avions(&mut a).iter().map(|x| x.0).collect();
+        ordonner(&mut a, n, circuit());
+        app::avancer_de(&mut a, 1500);
+        a.world().resource::<StateHash>().0
+    };
+    assert_eq!(hash(1), hash(16));
+}

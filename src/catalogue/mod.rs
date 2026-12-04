@@ -76,10 +76,10 @@ impl std::error::Error for Erreurs {}
 
 use beta1_common::catalogue::cap_scenario;
 pub use beta1_common::catalogue::{
-    AeronefInitial, Categorie, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation, Fret, GroupeInitial,
-    IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdItineraire, IdRessource, IdUnite, IdZombie,
-    MAX_MUNITIONS_ARME, Motorisation, MunitionArme, Scenario, StocksLieux, Textes, TypeAeronef, TypeArme, TypeBombe,
-    TypeCombustible, TypeConstruction, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe,
+    AeronefInitial, Categorie, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation, Emplacement, Fret,
+    GroupeInitial, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdItineraire, IdRessource, IdUnite,
+    IdZombie, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, Scenario, StocksLieux, Textes, TypeAeronef, TypeArme,
+    TypeBombe, TypeCombustible, TypeConstruction, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe,
     identifiant_valide,
 };
 
@@ -335,6 +335,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 vitesse_min: (f.vitesse_min / 3.6) as f32,
                 roulage: f.roulage as f32,
                 virage: f.virage.to_radians() as f32,
+                vitesse_roulage: (f.vitesse_roulage / 3.6) as f32,
             }),
             emport,
         });
@@ -463,6 +464,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             batisseurs,
             batisseurs_min: c.batisseurs_min,
             duree: (c.duree * 60.0) as f32,
+            franchissable: c.franchissable,
+            emplacement: c.emplacement.as_ref().map(|e| Emplacement { portee: e.portee as f32 }),
         });
     }
     if constructions.len() > u16::MAX as usize {

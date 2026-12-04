@@ -74,3 +74,4 @@ construction-hesco = HESCO
 construction-bremer = Mur Bremer
 construction-conteneur-20 = Conteneur 20 pieds
 construction-conteneur-40 = Conteneur 40 pieds
+construction-emplacement-avion = Emplacement d'avion
