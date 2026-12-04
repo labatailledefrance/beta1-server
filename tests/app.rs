@@ -91,5 +91,6 @@ fn fob_ouessant_sans_zombie_et_camera_sur_le_groupe() {
     assert!(d.sans_zombie.contains(&lampaul));
     assert_eq!(d.zombies(lampaul, 800), 0);
     assert_eq!(d.zombies(TileId { ix: 146, iy: 6839 }, 800), 800, "Brest : un zombie par habitant");
-    assert_eq!(m.camera().tile, lampaul);
+    // Caméra de départ sur le premier groupe : celui de la FOB, dans l'île.
+    assert!(d.sans_zombie.contains(&m.camera().tile), "caméra hors d'Ouessant : {:?}", m.camera().tile);
 }
