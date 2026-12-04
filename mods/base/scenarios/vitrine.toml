@@ -1,0 +1,3189 @@
+#:schema ../../../schema/objet.schema.json
+# Scénario vitrine : un exemplaire de chaque unité et de chaque aéronef du mod `base` à la FOB
+# Ouessant, avions sur leurs emplacements, prêts à décoller, hélicoptères et drone posés.
+# À côté du scénario officiel : `--scenario vitrine`. La FOB (constructions et dépôt) est
+# celle du scénario officiel.
+[scenario]
+graine = 2030
+densite_zombies = 1.0
+type_zombie = "ordinaire"
+zones_peuplees = ["LAMB93"]
+tiles_actives = [{ zone = "LAMB93", x = [99, 106], y = [6845, 6850] }]
+sans_zombie = [{ zone = "LAMB93", x = [99, 106], y = [6845, 6850] }]
+
+# Infanterie : un groupe de combat (premier groupe : la caméra de départ se pose sur lui) et un groupe de sapeurs.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104746.5
+y = 6848706.2
+membres = ["chef-de-groupe", "mitrailleur", "mitrailleur", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104695.3
+y = 6848674.9
+membres = ["chef-de-groupe", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur"]
+cap = 148.5
+
+# Véhicules, un de chaque, en ligne face à la piste.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 105056.7
+y = 6848831.6
+membres = ["leclerc"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 105019.2
+y = 6848808.6
+membres = ["leclerc-xlr"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104981.6
+y = 6848785.7
+membres = ["vbci"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104944.1
+y = 6848762.7
+membres = ["jaguar"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104906.6
+y = 6848739.7
+membres = ["griffon-vtt"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104869.0
+y = 6848716.8
+membres = ["griffon-epc"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104831.5
+y = 6848693.8
+membres = ["griffon-mepac"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104794.0
+y = 6848670.8
+membres = ["griffon-voa"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104756.4
+y = 6848647.9
+membres = ["pvp"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104718.9
+y = 6848624.9
+membres = ["vt4"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104681.4
+y = 6848601.9
+membres = ["vcp"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104643.8
+y = 6848578.9
+membres = ["vps"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104606.3
+y = 6848556.0
+membres = ["gbc-180"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104568.8
+y = 6848533.0
+membres = ["caesar"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104531.3
+y = 6848510.0
+membres = ["crotale-ng"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104493.7
+y = 6848487.1
+membres = ["samp-t"]
+cap = 148.5
+
+# Avions sur leurs emplacements, prêts à décoller : l'A400M sur un emplacement gros porteur,
+# au nord-ouest de la piste ; les deux versions du Rafale sur ceux de la FOB.
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104814.4
+y = 6848595.4
+type = "emplacement-avion-gros-porteur"
+cap = 58.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848309.6
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848307.8
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848306.0
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848304.2
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848302.4
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848300.6
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848298.8
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848297.0
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848295.2
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848293.4
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848291.6
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848289.8
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848288.0
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848286.2
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848284.4
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848282.6
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848280.8
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848279.0
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848277.2
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848275.4
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848273.6
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848271.8
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848270.0
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848268.2
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848266.4
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848264.6
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848262.8
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848261.0
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848259.2
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848257.4
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848255.6
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848253.8
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848252.0
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848250.2
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848248.4
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848246.6
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848244.8
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848243.0
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848241.2
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848239.4
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848237.6
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848235.8
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848234.0
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848232.2
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848230.4
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848311.4
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848313.2
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848315.0
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848316.8
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.8
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103953.6
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103955.4
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103957.2
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103959.0
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103960.8
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103962.6
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103964.4
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103966.2
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103968.0
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103969.8
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103971.6
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103973.4
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103975.2
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103977.0
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103978.8
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103980.6
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103982.4
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103984.2
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103986.0
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103987.8
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103989.6
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103991.4
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103993.2
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103995.0
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103996.8
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103998.6
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104000.4
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104002.2
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104004.0
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104005.8
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104007.6
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104009.4
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104011.2
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104013.0
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104014.8
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104016.6
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104018.4
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104020.2
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104022.0
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104023.8
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104025.6
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104027.4
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104029.2
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104031.0
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104032.8
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104034.6
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104036.4
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104038.2
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104040.0
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104041.8
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104043.6
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.4
+y = 6848318.1
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848316.8
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848315.0
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848313.2
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848311.4
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848309.6
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848307.8
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848306.0
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848304.2
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848302.4
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848300.6
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848298.8
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848297.0
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848295.2
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848293.4
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848291.6
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848289.8
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848288.0
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848286.2
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848284.4
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848282.6
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848280.8
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848279.0
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848277.2
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848275.4
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848273.6
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848271.8
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848270.0
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848268.2
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848266.4
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848264.6
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848262.8
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848261.0
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848259.2
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848257.4
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848255.6
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848253.8
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848252.0
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848250.2
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848248.4
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848246.6
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104045.9
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104044.1
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104042.3
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104040.5
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104038.7
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104036.9
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104035.1
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104033.3
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104031.5
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104029.7
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104027.9
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104026.1
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104024.3
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104022.5
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104020.7
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104018.9
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104017.1
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104015.3
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104013.5
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104011.7
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104009.9
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104008.1
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104006.3
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104004.5
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104002.7
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104000.9
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103999.1
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103997.3
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103995.5
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103993.7
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103991.9
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103990.1
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103988.3
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103986.5
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103984.7
+y = 6848245.3
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103985.2
+y = 6848244.0
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103985.2
+y = 6848242.2
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103985.2
+y = 6848240.4
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103985.2
+y = 6848238.6
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103985.2
+y = 6848236.8
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103985.2
+y = 6848235.0
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103985.2
+y = 6848233.2
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103985.2
+y = 6848231.4
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103985.2
+y = 6848229.6
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103985.2
+y = 6848227.8
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103951.3
+y = 6848228.6
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104035.4
+y = 6848249.7
+type = "conteneur-40"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104034.9
+y = 6848254.8
+type = "conteneur-40"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104036.0
+y = 6848258.5
+type = "conteneur-40"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105004.64
+y = 6848404.71
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105005.48
+y = 6848405.54
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105006.31
+y = 6848406.38
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105007.14
+y = 6848407.21
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105007.98
+y = 6848408.05
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105008.81
+y = 6848408.88
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105009.65
+y = 6848409.71
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105010.48
+y = 6848410.55
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105011.32
+y = 6848411.38
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105012.15
+y = 6848412.22
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105012.98
+y = 6848413.05
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105013.82
+y = 6848413.89
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105014.65
+y = 6848414.72
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105015.49
+y = 6848415.56
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105016.32
+y = 6848416.39
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105017.16
+y = 6848417.22
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105017.99
+y = 6848418.06
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105018.83
+y = 6848418.89
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105019.66
+y = 6848419.73
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105020.49
+y = 6848420.56
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105021.33
+y = 6848421.4
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105022.16
+y = 6848422.23
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105023.0
+y = 6848423.06
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105003.81
+y = 6848405.54
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105002.97
+y = 6848406.37
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105002.14
+y = 6848407.21
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105001.3
+y = 6848408.04
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105000.47
+y = 6848408.88
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104999.63
+y = 6848409.71
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104998.8
+y = 6848410.54
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104997.97
+y = 6848411.38
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104997.13
+y = 6848412.21
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104996.3
+y = 6848413.05
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104995.46
+y = 6848413.88
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104994.63
+y = 6848414.72
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104993.79
+y = 6848415.55
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104992.96
+y = 6848416.38
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104992.12
+y = 6848417.22
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104991.29
+y = 6848418.05
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104990.46
+y = 6848418.89
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105022.17
+y = 6848423.9
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105021.33
+y = 6848424.73
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105020.5
+y = 6848425.57
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105019.66
+y = 6848426.4
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105018.83
+y = 6848427.23
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105017.99
+y = 6848428.07
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105017.16
+y = 6848428.9
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105016.32
+y = 6848429.74
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105015.49
+y = 6848430.57
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105014.66
+y = 6848431.41
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105013.82
+y = 6848432.24
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105012.99
+y = 6848433.08
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105012.15
+y = 6848433.91
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105011.32
+y = 6848434.74
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105010.48
+y = 6848435.58
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105009.65
+y = 6848436.41
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105008.82
+y = 6848437.25
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104953.74
+y = 6848375.62
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104954.84
+y = 6848376.06
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104955.92
+y = 6848376.52
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104957.01
+y = 6848376.97
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104958.11
+y = 6848377.43
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104959.19
+y = 6848377.87
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104960.28
+y = 6848378.32
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104961.37
+y = 6848378.78
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104962.47
+y = 6848379.22
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104963.55
+y = 6848379.68
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104964.64
+y = 6848380.13
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104965.74
+y = 6848380.59
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104966.82
+y = 6848381.04
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104967.92
+y = 6848381.49
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104969.0
+y = 6848381.94
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104970.1
+y = 6848382.38
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104971.19
+y = 6848382.84
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104972.28
+y = 6848383.29
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104973.37
+y = 6848383.75
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104974.45
+y = 6848384.2
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104975.55
+y = 6848384.65
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104976.63
+y = 6848385.1
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104977.73
+y = 6848385.55
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104953.29
+y = 6848376.7
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104952.84
+y = 6848377.79
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104952.39
+y = 6848378.88
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104951.93
+y = 6848379.97
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104951.49
+y = 6848381.07
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104951.03
+y = 6848382.15
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104950.58
+y = 6848383.24
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104950.13
+y = 6848384.33
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104949.67
+y = 6848385.42
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104949.23
+y = 6848386.51
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104948.77
+y = 6848387.6
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104948.33
+y = 6848388.7
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104947.87
+y = 6848389.79
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104947.42
+y = 6848390.87
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104946.96
+y = 6848391.97
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104946.51
+y = 6848393.05
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104946.07
+y = 6848394.15
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104977.28
+y = 6848386.64
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104976.82
+y = 6848387.73
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104976.38
+y = 6848388.82
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104975.92
+y = 6848389.91
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104975.47
+y = 6848390.99
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104975.02
+y = 6848392.09
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104974.57
+y = 6848393.18
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104974.11
+y = 6848394.27
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104973.66
+y = 6848395.36
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104973.22
+y = 6848396.45
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104972.76
+y = 6848397.54
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104972.31
+y = 6848398.63
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104971.86
+y = 6848399.72
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104971.41
+y = 6848400.81
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104970.95
+y = 6848401.9
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104970.5
+y = 6848402.99
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104970.06
+y = 6848404.08
+type = "hesco"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6848000.68
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847998.88
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847997.08
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847995.28
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847993.48
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847991.68
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847989.88
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847988.08
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847986.28
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847984.48
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847982.68
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847980.88
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847979.08
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847977.28
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847975.48
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847973.68
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847971.88
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847970.08
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847968.28
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847966.48
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847964.68
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847962.88
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847961.08
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847959.28
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847957.48
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847955.68
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847953.88
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847952.08
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847950.28
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847948.48
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847946.68
+type = "bremer"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103083.92
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103085.72
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103087.52
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103089.32
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103091.12
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103092.92
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103094.72
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103096.52
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103098.32
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103100.12
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103101.92
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103103.72
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103105.52
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103107.32
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103109.12
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103110.92
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103112.72
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103114.52
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103116.32
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103118.12
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103119.92
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103121.72
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103123.52
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103125.32
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103127.12
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103128.92
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103130.72
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103132.52
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103134.32
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103136.12
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103137.92
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103139.72
+y = 6847945.36
+type = "bremer"
+cap = 270.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847946.69
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847948.49
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847950.29
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847952.09
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847953.89
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847955.69
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847957.49
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847959.29
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847961.09
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847962.89
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847964.69
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847966.49
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847968.29
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847970.09
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847971.89
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847973.69
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847975.49
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847977.29
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847979.09
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847980.89
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847982.69
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847984.49
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847986.29
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847988.09
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847989.89
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847991.69
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847993.49
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847995.29
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847997.09
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6847998.89
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103140.19
+y = 6848000.69
+type = "bremer"
+cap = 180.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103139.72
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103137.92
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103136.12
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103134.32
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103132.52
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103130.72
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103128.92
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103127.12
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103125.32
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103123.52
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103121.72
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103119.92
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103118.12
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103116.32
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103114.52
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103112.72
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103110.92
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103109.12
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103107.32
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103084.39
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103086.19
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103087.99
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103089.79
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103091.59
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103093.39
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 103095.19
+y = 6848002.02
+type = "bremer"
+cap = 90.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105010.31
+y = 6848426.08
+type = "emplacement-avion"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105002.44
+y = 6848417.74
+type = "emplacement-avion"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104966.49
+y = 6848394.07
+type = "emplacement-avion"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104955.7
+y = 6848389.88
+type = "emplacement-avion"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105003.81
+y = 6848403.87
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105002.97
+y = 6848403.03
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105002.14
+y = 6848402.2
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105001.3
+y = 6848401.37
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105000.47
+y = 6848400.53
+type = "hesco"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104978.82
+y = 6848386.0
+type = "hesco"
+cap = 337.5
+
+# Dépôt de la FOB, comme au scénario officiel.
+[[scenario.depots]]
+zone = "LAMB93"
+x = 104036.88
+y = 6848268.41
+rayon = 100.0
+stocks = { "f-34" = 30000.0, "batteries-et-piles" = 50.0, "aasm-hammer" = 12.0, "aasm-hammer-incendiaire" = 12.0 }
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 104814.4
+y = 6848595.4
+type = "a400m"
+cap = 58.5
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105010.31
+y = 6848426.08
+type = "rafale-c-aasm"
+cap = 315.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105002.44
+y = 6848417.74
+type = "rafale-c-aasm-incendiaire"
+cap = 315.0
+
+# Hélicoptères et drone, posés en ligne à côté de l'aérodrome.
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105272.4
+y = 6848614.27
+type = "nh90-caiman-tth"
+cap = 315.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105291.0
+y = 6848630.47
+type = "tigre-had-antichar"
+cap = 315.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105309.6
+y = 6848646.67
+type = "tigre-had-mistral"
+cap = 315.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105328.2
+y = 6848662.87
+type = "tigre-hap"
+cap = 315.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105346.8
+y = 6848679.07
+type = "spyranger"
+cap = 315.0

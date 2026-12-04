@@ -29,6 +29,7 @@ use beta1_common::catalogue::{Fret, IdRessource, UniteCompte};
 use beta1_common::geo::Pos;
 use beta1_common::protocol::Destination;
 
+use crate::aeronefs::{Aeronef, MissionFret, Vol};
 use crate::app::{Phase, ScenarioEnCours};
 use crate::catalogue::Catalogue;
 use crate::unites::{Etape, EtapeRavitaillement, Mobile, Ordre, Unite};
@@ -321,10 +322,21 @@ pub fn dotation_du_groupe<'a>(
     v
 }
 
-/// Une cargaison vide aux véhicules logistiques qui viennent d'être déployés.
-fn equiper(catalogue: Res<Catalogue>, nouveaux: Query<(Entity, &Unite), Without<Cargaison>>, mut commands: Commands) {
+/// Une cargaison vide aux véhicules logistiques et aux avions de transport qui viennent
+/// d'être déployés.
+fn equiper(
+    catalogue: Res<Catalogue>,
+    nouveaux: Query<(Entity, &Unite), Without<Cargaison>>,
+    aeronefs: Query<(Entity, &Aeronef), Without<Cargaison>>,
+    mut commands: Commands,
+) {
     for (e, u) in &nouveaux {
         if fret(&catalogue, u).is_some() {
+            commands.entity(e).insert(Cargaison::default());
+        }
+    }
+    for (e, a) in &aeronefs {
+        if catalogue.aeronef(a.genre).is_some_and(|t| t.fret.is_some()) {
             commands.entity(e).insert(Cargaison::default());
         }
     }
@@ -389,13 +401,15 @@ fn servir(
     }
 }
 
-/// Chargement au dépôt A et déchargement en B des véhicules qui en sont à cette étape, à
-/// leur débit, par numéro croissant ; une étape finie s'annonce par un [`EtapeFinie`].
+/// Chargement au dépôt A et déchargement en B des véhicules, puis des avions de transport,
+/// qui en sont à cette étape, à leur débit, par numéro croissant ; une étape finie s'annonce
+/// par un [`EtapeFinie`].
 #[allow(clippy::too_many_arguments)]
 fn manutentionner(
     catalogue: Res<Catalogue>,
     mut prochain: ResMut<ProchainDepot>,
-    mut vehicules: Query<(&Unite, &Mobile, &Ordre, &mut Cargaison)>,
+    mut vehicules: Query<(&Unite, &Mobile, &Ordre, &mut Cargaison), Without<Aeronef>>,
+    mut aeronefs: Query<(&Aeronef, &Vol, &MissionFret, &mut Cargaison), Without<Unite>>,
     membres: Query<&Unite>,
     mut depots: Query<&mut Depot>,
     mut finies: MessageWriter<EtapeFinie>,
@@ -411,27 +425,40 @@ fn manutentionner(
             )
         })
         .collect();
-    if liste.is_empty() {
+    let mut avions: Vec<_> = aeronefs
+        .iter_mut()
+        .filter(|(_, _, m, _)| m.0.is_some_and(|m| matches!(m.etape, Etape::Chargement | Etape::Dechargement)))
+        .collect();
+    if liste.is_empty() && avions.is_empty() {
         return;
     }
     liste.sort_by_key(|(u, ..)| u.numero);
+    avions.sort_by_key(|(a, ..)| a.numero);
     let mut stocks: Vec<Mut<Depot>> = depots.iter_mut().collect();
     stocks.sort_by_key(|d| d.numero);
+    let (mut fins, mut nouveaux) = (Vec::new(), Vec::new());
+    let mut ctx = Contexte {
+        catalogue: &catalogue,
+        stocks: &mut stocks,
+        prochain: &mut prochain,
+        finies: &mut fins,
+        nouveaux: &mut nouveaux,
+    };
     for (u, m, ordre, c) in liste.iter_mut() {
         // Ravitailler : de quoi refaire la dotation complète du groupe, une ressource à la fois.
         if let Ordre::Ravitailler { groupe, depot, depuis, .. } = **ordre {
-            let Some(f) = fret(&catalogue, u) else { continue };
+            let Some(f) = fret(ctx.catalogue, u) else { continue };
             let fin = EtapeFinie { unite: u.numero, depuis };
             if c.transfert.0 != depuis {
                 c.transfert = (depuis, 0.0);
             }
-            let Some(d) = stocks.iter_mut().find(|d| d.numero == depot && m.pos.distance(d.pos) <= d.rayon) else {
-                finies.write(fin);
+            let Some(d) = ctx.stocks.iter_mut().find(|d| d.numero == depot && m.pos.distance(d.pos) <= d.rayon) else {
+                ctx.finies.push(fin);
                 continue;
             };
-            let voulu = dotation_du_groupe(&catalogue, membres.iter().filter(|x| x.groupe == groupe), u.numero);
+            let voulu = dotation_du_groupe(ctx.catalogue, membres.iter().filter(|x| x.groupe == groupe), u.numero);
             let suivante = voulu.iter().find_map(|(&r, &q)| {
-                let manque = (q - c.quantite(r)).min(c.place(&catalogue, &f, r)).min(d.quantite(r));
+                let manque = (q - c.quantite(r)).min(c.place(ctx.catalogue, &f, r)).min(d.quantite(r));
                 (manque > VIDE).then_some((r, manque))
             });
             let Some((r, manque)) = suivante else {
@@ -439,100 +466,157 @@ fn manutentionner(
                 let rien = c.transfert.1 <= VIDE && voulu.keys().all(|&r| c.quantite(r) <= VIDE);
                 if !rien {
                     info!("véhicule {} : chargé au dépôt {depot} pour le groupe {groupe} : {:?}", u.numero, c.tout());
-                    finies.write(fin);
+                    ctx.finies.push(fin);
                 }
                 continue;
             };
-            let masse = catalogue.ressource(r).map_or(0.0, |t| t.masse);
+            let masse = ctx.catalogue.ressource(r).map_or(0.0, |t| t.masse);
             let debit = if masse > 0.0 { f.debit * DT / masse } else { f32::INFINITY };
             let pris = retirer(&mut d.stocks, r, debit.min(manque));
             if !d.sol && d.quantite(r) == 0.0 {
                 ajouter(&mut d.stocks, r, 0.0);
             }
-            c.ajouter(&catalogue, &f, r, pris);
+            c.ajouter(ctx.catalogue, &f, r, pris);
             c.transfert.1 += pris;
             continue;
         }
         let Ordre::Charger { depot, ressource, quantite, vers, etape, depuis, navette, .. } = **ordre else { continue };
-        let Some(f) = fret(&catalogue, u) else { continue };
-        let Some(t) = catalogue.ressource(ressource) else { continue };
-        if c.transfert.0 != depuis {
-            c.transfert = (depuis, 0.0);
+        let Some(f) = fret(ctx.catalogue, u) else { continue };
+        let travail = Travail { depot, ressource, quantite, vers, etape, depuis, navette, mobile: true };
+        manutention(&mut ctx, ("véhicule", u.numero), m.pos, &f, c, travail);
+    }
+    // Avions de transport (D-03) : posés, comme un véhicule à l'arrêt ; jamais en dépôt mobile.
+    for (a, vol, mission, c) in avions.iter_mut() {
+        let (Some(t), Some(mi)) = (ctx.catalogue.aeronef(a.genre), mission.0) else { continue };
+        let Some(f) = t.fret else { continue };
+        let travail = Travail {
+            depot: mi.depot,
+            ressource: mi.ressource,
+            quantite: mi.quantite,
+            vers: mi.vers,
+            etape: mi.etape,
+            depuis: mi.depuis,
+            navette: false,
+            mobile: false,
+        };
+        manutention(&mut ctx, ("aéronef", a.numero), vol.pos, &f, c, travail);
+    }
+    finies.write_batch(fins);
+    for d in nouveaux {
+        commands.spawn(d);
+    }
+}
+
+/// Ce que la manutention partage d'un porteur à l'autre pendant un tick : les étapes finies
+/// et les dépôts au sol nés sont écrits après la boucle.
+struct Contexte<'a, 'b> {
+    catalogue: &'a Catalogue,
+    stocks: &'a mut [Mut<'b, Depot>],
+    prochain: &'a mut ProchainDepot,
+    finies: &'a mut Vec<EtapeFinie>,
+    nouveaux: &'a mut Vec<Depot>,
+}
+
+/// Une étape de manutention d'un ordre `Charger` (D-03).
+struct Travail {
+    depot: u32,
+    ressource: IdRessource,
+    quantite: f32,
+    vers: Destination,
+    etape: Etape,
+    depuis: u64,
+    navette: bool,
+    /// Il peut servir de dépôt mobile (un véhicule) : « décharger auprès d'une unité », c'est
+    /// rester près d'elle ; sinon (un avion), c'est décharger là où il est, comme en un point.
+    mobile: bool,
+}
+
+/// Un tick de manutention d'un ordre `Charger`, au débit du fret `f` du porteur `qui`
+/// (en `pos`) : chargement au dépôt A, ou déchargement à destination ; [`EtapeFinie`] à la fin.
+fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut Cargaison, travail: Travail) {
+    let Travail { depot, ressource, quantite, vers, etape, depuis, navette, mobile } = travail;
+    let (quoi, numero) = qui;
+    let catalogue = ctx.catalogue;
+    let Some(t) = catalogue.ressource(ressource) else { return };
+    if c.transfert.0 != depuis {
+        c.transfert = (depuis, 0.0);
+    }
+    // Ce que le débit permet en un tick, dans l'unité de compte de la ressource.
+    let debit = if t.masse > 0.0 { f.debit * DT / t.masse } else { f32::INFINITY };
+    let fin = EtapeFinie { unite: numero, depuis };
+    match etape {
+        Etape::Chargement => {
+            let voulu = if quantite > 0.0 { quantite - c.transfert.1 } else { f32::INFINITY };
+            let place = c.place(catalogue, f, ressource);
+            let Some(d) = ctx.stocks.iter_mut().find(|d| d.numero == depot) else {
+                ctx.finies.push(fin);
+                return;
+            };
+            let pris = if pos.distance(d.pos) <= d.rayon {
+                retirer(&mut d.stocks, ressource, debit.min(voulu).min(place))
+            } else {
+                0.0
+            };
+            if !d.sol && pris > 0.0 && d.quantite(ressource) == 0.0 {
+                ajouter(&mut d.stocks, ressource, 0.0);
+            }
+            c.ajouter(catalogue, f, ressource, pris);
+            c.transfert.1 += pris;
+            // Fini : la quantité voulue, le plein, ou plus rien à prendre ; en navette, il
+            // attend au dépôt d'avoir quelque chose à porter.
+            let attend = navette && c.transfert.1 <= VIDE && place > VIDE;
+            if !attend && (pris < debit.min(voulu) || voulu - pris <= VIDE) {
+                info!("{quoi} {numero} : {:.1} chargés au dépôt {depot}", c.transfert.1);
+                ctx.finies.push(fin);
+            }
         }
-        // Ce que le débit permet en un tick, dans l'unité de compte de la ressource.
-        let debit = if t.masse > 0.0 { f.debit * DT / t.masse } else { f32::INFINITY };
-        let fin = EtapeFinie { unite: u.numero, depuis };
-        match etape {
-            Etape::Chargement => {
-                let voulu = if quantite > 0.0 { quantite - c.transfert.1 } else { f32::INFINITY };
-                let place = c.place(&catalogue, &f, ressource);
-                let Some(d) = stocks.iter_mut().find(|d| d.numero == depot) else {
-                    finies.write(fin);
-                    continue;
-                };
-                let pris = if m.pos.distance(d.pos) <= d.rayon {
-                    retirer(&mut d.stocks, ressource, debit.min(voulu).min(place))
-                } else {
-                    0.0
-                };
-                if !d.sol && pris > 0.0 && d.quantite(ressource) == 0.0 {
-                    ajouter(&mut d.stocks, ressource, 0.0);
+        Etape::Dechargement => {
+            let pose = match vers {
+                // Auprès d'une unité : il reste là, dépôt mobile ; en navette, jusqu'à être vide.
+                Destination::Unite(_) if mobile => {
+                    if !navette || c.quantite(ressource) <= VIDE {
+                        ctx.finies.push(fin);
+                    }
+                    return;
                 }
-                c.ajouter(&catalogue, &f, ressource, pris);
-                c.transfert.1 += pris;
-                // Fini : la quantité voulue, le plein, ou plus rien à prendre ; en navette, il
-                // attend au dépôt d'avoir quelque chose à porter.
-                let attend = navette && c.transfert.1 <= VIDE && place > VIDE;
-                if !attend && (pris < debit.min(voulu) || voulu - pris <= VIDE) {
-                    info!("véhicule {} : {:.1} chargés au dépôt {depot}", u.numero, c.transfert.1);
-                    finies.write(fin);
+                Destination::Depot(n) => Some(n),
+                Destination::Point(_) | Destination::Unite(_) => None,
+            };
+            let donne = c.retirer(ressource, debit);
+            c.transfert.1 += donne;
+            if donne > 0.0 {
+                let cible = match pose {
+                    // Le dépôt visé, s'il est à portée.
+                    Some(n) => {
+                        ctx.stocks.iter_mut().find(|d| d.numero == n && (mobile || d.pos.distance(pos) <= d.rayon))
+                    }
+                    // En un point : dans le dépôt où il se trouve, s'il y en a un.
+                    None => ctx.stocks.iter_mut().find(|d| d.pos.distance(pos) <= d.rayon),
+                };
+                match cible {
+                    Some(d) => ajouter(&mut d.stocks, ressource, donne),
+                    // Hors d'un dépôt (ou le dépôt visé a disparu) : un dépôt au sol
+                    // naît sous le porteur.
+                    None => {
+                        let n = ctx.prochain.0;
+                        ctx.prochain.0 += 1;
+                        info!("dépôt au sol {n} posé par le {quoi} {numero}");
+                        ctx.nouveaux.push(Depot {
+                            numero: n,
+                            pos,
+                            rayon: RAYON_SOL,
+                            stocks: vec![(ressource, donne)],
+                            sol: true,
+                        });
+                    }
                 }
             }
-            Etape::Dechargement => {
-                let pose = match vers {
-                    // Auprès d'une unité : il reste là, dépôt mobile ; en navette, jusqu'à être vide.
-                    Destination::Unite(_) => {
-                        if !navette || c.quantite(ressource) <= VIDE {
-                            finies.write(fin);
-                        }
-                        continue;
-                    }
-                    Destination::Depot(n) => Some(n),
-                    Destination::Point(_) => None,
-                };
-                let donne = c.retirer(ressource, debit);
-                c.transfert.1 += donne;
-                if donne > 0.0 {
-                    let cible = match pose {
-                        Some(n) => stocks.iter_mut().find(|d| d.numero == n),
-                        // En un point : dans le dépôt où il se trouve, s'il y en a un.
-                        None => stocks.iter_mut().find(|d| d.pos.distance(m.pos) <= d.rayon),
-                    };
-                    match cible {
-                        Some(d) => ajouter(&mut d.stocks, ressource, donne),
-                        // Hors d'un dépôt (ou le dépôt visé a disparu) : un dépôt au sol
-                        // naît sous le véhicule.
-                        None => {
-                            let numero = prochain.0;
-                            prochain.0 += 1;
-                            info!("dépôt au sol {numero} posé par le véhicule {}", u.numero);
-                            commands.spawn(Depot {
-                                numero,
-                                pos: m.pos,
-                                rayon: RAYON_SOL,
-                                stocks: vec![(ressource, donne)],
-                                sol: true,
-                            });
-                        }
-                    }
-                }
-                if c.quantite(ressource) <= VIDE {
-                    info!("véhicule {} : {:.1} déchargés", u.numero, c.transfert.1);
-                    finies.write(fin);
-                }
+            if c.quantite(ressource) <= VIDE {
+                info!("{quoi} {numero} : {:.1} déchargés", c.transfert.1);
+                ctx.finies.push(fin);
             }
-            Etape::VersA | Etape::VersB => {}
         }
+        Etape::VersA | Etape::VersB => {}
     }
 }
 

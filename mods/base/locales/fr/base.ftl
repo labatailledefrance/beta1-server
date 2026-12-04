@@ -3,6 +3,7 @@
 zombie-ordinaire = Zombie
 
 scenario-officiel = Partie officielle
+scenario-vitrine = Vitrine : toutes les unités à Ouessant
 
 # Introduction, après l'écran de chargement : un texte après l'autre, en fondu
 # (introduction-1, introduction-2… tant qu'ils se suivent ; le client les affiche).
@@ -48,6 +49,7 @@ arme-mitrailleuse-12-7-coaxiale = Coaxiale de 12,7
 arme-mitrailleuse-7-62 = Mitrailleuse de 7,62
 arme-mitrailleuse-7-62-coaxiale = Coaxiale de 7,62
 
+aeronef-a400m = A400M Atlas
 aeronef-nh90-caiman-tth = NH90 Caïman
 aeronef-tigre-had-antichar = Tigre HAD antichar
 aeronef-tigre-had-mistral = Tigre HAD Mistral
@@ -75,3 +77,4 @@ construction-bremer = Mur Bremer
 construction-conteneur-20 = Conteneur 20 pieds
 construction-conteneur-40 = Conteneur 40 pieds
 construction-emplacement-avion = Emplacement d'avion
+construction-emplacement-avion-gros-porteur = Emplacement d'avion gros porteur

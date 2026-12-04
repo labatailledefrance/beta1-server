@@ -144,9 +144,12 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
         }
     }
     for a in &etat.aeronefs {
-        let mut x = world.spawn((a.aeronef, a.vol, a.reservoir, a.soute.clone(), a.ordre, a.emport));
+        let mut x = world.spawn((a.aeronef, a.vol, a.reservoir, a.soute.clone(), a.ordre, a.emport, a.mission));
         if let Some(v) = a.avion {
             x.insert(v);
+        }
+        if let Some(v) = &a.cargaison {
+            x.insert(v.clone());
         }
     }
 

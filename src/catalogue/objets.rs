@@ -900,6 +900,25 @@ pub struct Fret {
     pub debit: f64,
 }
 
+impl Fret {
+    fn verifier(&self, prefixe: &str, erreurs: &mut Vec<String>) {
+        borne(&format!("{prefixe}.charge_utile"), self.charge_utile, 1.0, 1.0e6, erreurs);
+        borne(&format!("{prefixe}.volume"), self.volume, 0.0, 10000.0, erreurs);
+        borne(&format!("{prefixe}.citerne"), self.citerne, 0.0, 1.0e6, erreurs);
+        borne(&format!("{prefixe}.debit"), self.debit, 0.01, 1000.0, erreurs);
+    }
+
+    /// Fret compilé : kg, L, L et kg/s.
+    pub fn compiler(&self) -> beta1_common::catalogue::Fret {
+        beta1_common::catalogue::Fret {
+            masse: self.charge_utile as f32,
+            volume: (self.volume * 1000.0) as f32,
+            citerne: self.citerne as f32,
+            debit: (self.debit * 1000.0 / 60.0) as f32,
+        }
+    }
+}
+
 fn ecart_vehicules() -> f64 {
     12.0
 }
@@ -916,10 +935,7 @@ impl Vehicule {
         borne("vehicule.vitesse_tourelle", self.vitesse_tourelle, 0.0, 360.0, erreurs);
         borne("vehicule.seuil_alerte", self.seuil_alerte, 0.0, 1.0, erreurs);
         if let Some(f) = &self.fret {
-            borne("vehicule.fret.charge_utile", f.charge_utile, 1.0, 1.0e6, erreurs);
-            borne("vehicule.fret.volume", f.volume, 0.0, 10000.0, erreurs);
-            borne("vehicule.fret.citerne", f.citerne, 0.0, 1.0e6, erreurs);
-            borne("vehicule.fret.debit", f.debit, 0.01, 1000.0, erreurs);
+            f.verifier("vehicule.fret", erreurs);
         }
         if self.largeur > self.longueur {
             erreurs.push("vehicule.largeur plus grande que vehicule.longueur".to_owned());
@@ -969,6 +985,10 @@ pub struct Aeronef {
     /// Bombes emportées, plein fait.
     #[serde(default)]
     pub emport: Option<Emport>,
+    /// Fret d'un avion de transport, comme celui d'un véhicule logistique (D-05) : des lots
+    /// chargés et déchargés posé, à un dépôt à portée ; absent : passagers seulement.
+    #[serde(default)]
+    pub fret: Option<Fret>,
 }
 
 /// Ce qu'un avion a de plus qu'un hélicoptère. Valeurs publiques approchées, à vérifier (D-06).
@@ -1022,6 +1042,9 @@ impl Aeronef {
             && !(1..=64).contains(&e.nombre)
         {
             erreurs.push(format!("emport.nombre = {} hors des bornes [1, 64]", e.nombre));
+        }
+        if let Some(f) = &self.fret {
+            f.verifier("fret", erreurs);
         }
         borne("reservoir", self.reservoir, 1.0, 1.0e6, erreurs);
         borne("consommation", self.consommation, 0.0, 1.0e5, erreurs);

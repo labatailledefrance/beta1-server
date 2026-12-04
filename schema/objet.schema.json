@@ -181,6 +181,17 @@
             }
           ]
         },
+        "fret": {
+          "description": "Fret d'un avion de transport, comme celui d'un véhicule logistique (D-05) : des lots\nchargés et déchargés posé, à un dépôt à portée ; absent : passagers seulement.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fret"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "hauteur_croisiere": {
           "description": "Hauteur de croisière au-dessus du sol (m).",
           "type": "number",

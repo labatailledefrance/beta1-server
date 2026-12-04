@@ -62,7 +62,7 @@ const VISEE: f32 = 2500.0;
 /// Le point d'entrée de l'axe de frappe est à cela en amont du premier point visé, en plus de la portée de largage (m).
 const ENTREE: f32 = 6000.0;
 /// Posé à moins de cela du point demandé, il ne redécolle pas (m).
-const DEJA_LA: f32 = 3000.0;
+pub(crate) const DEJA_LA: f32 = 3000.0;
 /// Rayon minimal de l'attente (m).
 const RAYON_ATTENTE: f32 = 3000.0;
 /// Accélération en vol quand la vitesse voulue change (m/s²).

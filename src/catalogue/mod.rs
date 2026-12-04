@@ -338,6 +338,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 vitesse_roulage: (f.vitesse_roulage / 3.6) as f32,
             }),
             emport,
+            fret: a.fret.as_ref().map(objets::Fret::compiler),
         });
     }
     if itineraires.len() > u8::MAX as usize {
@@ -407,12 +408,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                         largeur: v.largeur as f32,
                         vitesse_tourelle: v.vitesse_tourelle.to_radians() as f32,
                         seuil_alerte: v.seuil_alerte as f32,
-                        fret: v.fret.as_ref().map(|f| Fret {
-                            masse: f.charge_utile as f32,
-                            volume: (f.volume * 1000.0) as f32,
-                            citerne: f.citerne as f32,
-                            debit: (f.debit * 1000.0 / 60.0) as f32,
-                        }),
+                        fret: v.fret.as_ref().map(objets::Fret::compiler),
                     }),
                 }),
                 Err(_) => {

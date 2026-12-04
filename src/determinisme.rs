@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use beta1_common::rng::hash3;
 
 use crate::aeronefs::avion::Avion;
-use crate::aeronefs::{Aeronef, Emport, OrdreVol, Reservoir, Soute, Vol};
+use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
@@ -46,6 +46,8 @@ type EtatAeronef = (
     &'static OrdreVol,
     &'static Emport,
     Option<&'static Avion>,
+    &'static MissionFret,
+    Option<&'static Cargaison>,
 );
 
 /// Ensemble du calcul du hash d'état (en phase Sortie).
@@ -182,8 +184,24 @@ fn hacher(
     let mut a: Vec<_> = aeronefs.iter().collect();
     a.sort_unstable_by_key(|(a, ..)| a.numero);
     h = hash3(h, a.len() as u64, 0);
-    for (a, v, r, s, o, e, avion) in a {
+    for (a, v, r, s, o, e, avion, mission, cargaison) in a {
         h = hash3(h, u64::from(e.0), 0);
+        // Fret d'un avion de transport : mission et cargaison.
+        if let Some(m) = mission.0 {
+            h = hash3(h ^ pos_bits(m.but), u64::from(m.depot) | u64::from(m.ressource.0) << 32, m.etape as u64);
+            h = hash3(h, m.quantite.to_bits() as u64 | u64::from(m.parti) << 32, m.depuis);
+            h = match m.vers {
+                beta1_common::protocol::Destination::Depot(n) => hash3(h, 1, u64::from(n)),
+                beta1_common::protocol::Destination::Point(p) => hash3(h, 2, pos_bits(p)),
+                beta1_common::protocol::Destination::Unite(n) => hash3(h, 3, u64::from(n)),
+            };
+        }
+        if let Some(c) = cargaison {
+            for (r, q) in c.tout() {
+                h = hash3(h, u64::from(r.0) | 1 << 32, q.to_bits() as u64);
+            }
+            h = hash3(h, c.transfert.0, c.transfert.1.to_bits() as u64);
+        }
         if let Some(x) = avion {
             h = hash3(h ^ pos_bits(x.base), x.vitesse.to_bits() as u64, x.roulage.map_or(0, |r| r as u64 + 1));
             let piste = |r: Option<beta1_common::piste::RefPiste>| {
