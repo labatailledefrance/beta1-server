@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# Emplacement d'avion, gabarit chasseur (CONSTRUCTIONS.md, logistique et soutien ; bases
+# aériennes) : une aire où stationne un avion, rattachée à la pose à la piste en dur la plus
+# proche ; un Rafale (15,3 m de long, 10,9 m d'envergure) y tient, et deux côte à côte dans
+# une alvéole de HESCO de la FOB Ouessant. Franchissable, sans coupure de vue. Coût et
+# durée : hypothèses (D-06).
+[construction]
+categorie = "soutien"
+longueur = 17.0
+largeur = 11.0
+hauteur = 0.1
+cout = { "materiaux-de-construction" = 5000.0 }
+batisseurs = ["sapeur"]
+batisseurs_min = 4
+# min.
+duree = 120.0
+franchissable = true
+
+[construction.emplacement]
+# Distance à l'axe d'une piste en dur sous laquelle il s'y rattache (m).
+portee = 300.0

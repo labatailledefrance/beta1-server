@@ -1,35 +1,51 @@
-//! Avions (voilure fixe) : piste, roulage, virages, attente, axe de frappe, approche.
+//! Avions (voilure fixe) : emplacement, roulage au sol, piste, virages, attente, axe de
+//! frappe, approche (bases aériennes, B-07).
 //!
 //! Un avion ne se pose pas n'importe où et ne tient pas en l'air sur place :
 //!
-//! - **décollage** : posé, un ordre qui le fait voler le place au seuil de la
-//!   piste en dur la plus proche, **face au vent** réel (A-11), et il roule en
-//!   accélérant jusqu'à sa vitesse de décollage (le roulage au parking n'est pas
-//!   simulé) ;
+//! - **au sol**, il stationne sur un **emplacement**, une construction rattachée à une
+//!   piste ([`crate::constructions`]) ; il roule entre l'emplacement et la piste en ligne
+//!   droite jusqu'au point le plus proche de l'axe, puis le long de l'axe ;
+//! - **une piste, un avion à la fois**, comme un verrou : il la prend en quittant son
+//!   emplacement, ou au point d'approche finale, et la rend à sa rotation, ou en la
+//!   quittant vers un emplacement. Il l'attend à son emplacement, ou en cercle autour du
+//!   point d'approche finale ; l'atterrissage passe avant le décollage, puis le premier
+//!   arrivé, puis le plus petit numéro ([`controler`]) ;
+//! - **décollage** : au seuil de la piste de son emplacement, **face au vent** réel
+//!   (A-11), il roule en accélérant jusqu'à sa vitesse de décollage ;
 //! - **en vol**, il vise un point et tourne vers lui à son taux de virage, à
 //!   vitesse constante ; `Tenir` : il tourne en rond (attente) là où il est ;
 //! - **axe de frappe** (D-02) : il rejoint un point d'entrée en amont de l'axe,
 //!   le suit, et largue chaque bombe quand son point visé est à portée de largage ;
 //!   la bombe, guidée, vole seule jusqu'au point ([`crate::frappes`]). Toutes
 //!   larguées, il rentre se poser d'où il est parti ;
-//! - **atterrissage** : sur la piste en dur la plus proche du point demandé, face
+//! - **se poser** : l'ordre désigne la piste assez longue la plus proche du point ; il
+//!   n'est accepté que si elle a un emplacement libre, sans le réserver. Approche face
 //!   au vent : point d'approche finale à [`FINALE`] dans l'axe, descente régulière
-//!   jusqu'au seuil, puis roulage en freinant jusqu'à l'arrêt.
+//!   jusqu'au seuil, roulage en freinant jusqu'à l'arrêt, puis roulage au sol jusqu'à
+//!   l'emplacement libre le plus proche. Sans emplacement libre (pris entre-temps, ou
+//!   retour automatique), il s'arrête sur la piste et la **bloque** jusqu'à son départ,
+//!   ou jusqu'à ce qu'un emplacement y soit bâti. Une remise des gaz rend la piste ; il
+//!   garde son rang d'arrivée.
 //!
-//! Panne sèche : il plane droit devant lui et s'écrase (l'éjection du pilote
-//! n'est pas simulée).
+//! Panne sèche en vol : il plane droit devant lui et s'écrase (l'éjection du pilote
+//! n'est pas simulée) ; à sec au sol, il s'arrête où il est (sur la piste, il la bloque).
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
+use beta1_common::piste::{self, RefPiste};
 use beta1_common::protocol::PhaseVol;
 
-use super::{Aeronef, Emport, OrdreVol, Reservoir, Vol, autour, vers};
+use super::{Aeronef, BruitRotor, Emport, OrdreVol, Reservoir, Vol, autour, vers};
 use crate::app::Tick;
-use crate::catalogue::{Catalogue, IdBombe, TypeAeronef, VoilureFixe};
+use crate::catalogue::{Catalogue, IdBombe, IdConstruction, TypeAeronef, VoilureFixe};
+use crate::constructions::Construction;
 use crate::frappes::Largage;
 use crate::meteo::{Horloge, Meteo};
-use crate::tiles::terrain::Piste;
+use crate::tiles::terrain::{Piste, Terrain, pistes_autour};
 use crate::tiles::{ActiverTile, TileActive, TilesActives};
 use crate::zombies::DT;
 
@@ -45,8 +61,6 @@ const REMISE_DE_GAZ: f32 = 400.0;
 const VISEE: f32 = 2500.0;
 /// Le point d'entrée de l'axe de frappe est à cela en amont du premier point visé, en plus de la portée de largage (m).
 const ENTREE: f32 = 6000.0;
-/// Une piste à plus de cela d'un avion posé n'est pas la sienne (m).
-const PISTE_PROCHE: f32 = 3000.0;
 /// Posé à moins de cela du point demandé, il ne redécolle pas (m).
 const DEJA_LA: f32 = 3000.0;
 /// Rayon minimal de l'attente (m).
@@ -55,9 +69,11 @@ const RAYON_ATTENTE: f32 = 3000.0;
 const ACCELERATION: f32 = 5.0;
 /// Réserve de carburant (part du réservoir) : sous elle, il rentre.
 const RESERVE: f32 = 0.25;
+/// Au seuil à moins de cela, il s'aligne et décolle (m).
+const AU_SEUIL: f32 = 5.0;
 
-/// Sens du roulage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Sens du roulage sur la piste.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Roulage {
     /// Il accélère jusqu'à sa vitesse de décollage.
     Decollage,
@@ -70,12 +86,52 @@ pub enum Roulage {
 pub struct Approche {
     /// Point demandé.
     pub but: Pos,
+    /// Piste désignée.
+    pub piste: RefPiste,
     /// Seuil de la piste, où il touche.
     pub seuil: Pos,
     /// Sens de l'atterrissage (vecteur unitaire).
     pub axe: [f32; 2],
     /// Il est en finale, aligné.
     pub finale: bool,
+    /// Tick où il a demandé la piste la première fois : son rang, gardé après une remise des gaz.
+    pub arrivee: Option<u64>,
+}
+
+/// Demande de piste : l'avion attend qu'elle se libère.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Demande {
+    /// Piste demandée.
+    pub piste: RefPiste,
+    /// Tick de son arrivée : premier arrivé, premier servi.
+    pub depuis: u64,
+    /// Pour atterrir (sinon, décoller) : l'atterrissage passe avant.
+    pub atterrissage: bool,
+}
+
+/// Roulage au sol : des étapes, en ligne droite de l'une à l'autre.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Taxi {
+    /// Étapes (les `nombre` premières comptent).
+    pub etapes: [Pos; 2],
+    /// Nombre d'étapes.
+    pub nombre: u8,
+    /// Étape visée.
+    pub suivante: u8,
+    /// Vers un emplacement : il rend la piste en atteignant la première étape, sur l'axe.
+    pub vers_emplacement: bool,
+    /// Cap à prendre à l'arrivée (radians, 0 vers l'est) : celui de l'emplacement.
+    pub cap: Option<f32>,
+}
+
+impl Taxi {
+    fn new(etapes: &[Pos], vers_emplacement: bool, cap: Option<f32>) -> Taxi {
+        let mut e = [etapes[0]; 2];
+        for (k, p) in etapes.iter().take(2).enumerate() {
+            e[k] = *p;
+        }
+        Taxi { etapes: e, nombre: etapes.len().min(2) as u8, suivante: 0, vers_emplacement, cap }
+    }
 }
 
 /// Axe de frappe en cours.
@@ -117,9 +173,11 @@ impl Frappe {
 pub struct Avion {
     /// Vitesse réelle (m/s).
     pub vitesse: f32,
-    /// Milieu de la piste d'où il a décollé : il y rentre.
+    /// Point où il rentre se poser (le milieu de la piste d'où il est parti), et cette piste.
     pub base: Pos,
-    /// Roulage en cours.
+    /// Piste d'où il est parti.
+    pub base_piste: Option<RefPiste>,
+    /// Roulage en cours sur la piste.
     pub roulage: Option<Roulage>,
     /// Approche en cours.
     pub approche: Option<Approche>,
@@ -127,13 +185,75 @@ pub struct Avion {
     pub frappe: Option<Frappe>,
     /// Centre de l'attente, quand il tient en vol.
     pub attente: Option<Pos>,
+    /// Emplacement où il stationne, ou vers lequel il roule (numéro de la construction).
+    pub emplacement: Option<u32>,
+    /// Piste qu'il tient : aucun autre avion n'y roule, n'y décolle ni ne s'y pose.
+    pub piste: Option<RefPiste>,
+    /// Piste qu'il attend.
+    pub demande: Option<Demande>,
+    /// Roulage au sol en cours.
+    pub taxi: Option<Taxi>,
+    /// Ordre de se poser accepté : le point demandé et la piste désignée.
+    pub destination: Option<(Pos, RefPiste)>,
+    /// Il attend une piste bloquée par un avion posé dessus sans emplacement (alerte, D-04).
+    pub bloque: bool,
 }
 
 impl Avion {
-    /// Avion posé en `pos`, sa base.
-    pub fn pose(pos: Pos) -> Avion {
-        Avion { vitesse: 0.0, base: pos, roulage: None, approche: None, frappe: None, attente: None }
+    /// Avion posé sur l'emplacement `numero`, en `pos`, rattaché à la piste `piste`.
+    pub fn sur(numero: u32, pos: Pos, piste: RefPiste) -> Avion {
+        Avion { emplacement: Some(numero), base_piste: Some(piste), ..Avion::hors_piste(pos) }
     }
+
+    /// Avion posé en `pos`, sans emplacement ni piste (essais sans publication de tiles) :
+    /// il ne peut pas décoller.
+    pub fn hors_piste(pos: Pos) -> Avion {
+        Avion {
+            vitesse: 0.0,
+            base: pos,
+            base_piste: None,
+            roulage: None,
+            approche: None,
+            frappe: None,
+            attente: None,
+            emplacement: None,
+            piste: None,
+            demande: None,
+            taxi: None,
+            destination: None,
+            bloque: false,
+        }
+    }
+}
+
+/// Un emplacement d'avion bâti, rattaché à sa piste.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Emplacement {
+    /// Numéro de la construction.
+    pub numero: u32,
+    /// Type de la construction.
+    pub genre: IdConstruction,
+    /// Centre.
+    pub pos: Pos,
+    /// Cap de son axe (1/256 de tour depuis l'est).
+    pub cap: u8,
+    /// Piste.
+    pub piste: RefPiste,
+}
+
+/// Emplacements bâtis (constructions rattachées à une piste), par numéro croissant.
+pub fn emplacements<'a>(constructions: impl Iterator<Item = &'a Construction>) -> Vec<Emplacement> {
+    let mut v: Vec<Emplacement> = constructions
+        .filter(|c| c.batie() && c.niveau == 0)
+        .filter_map(|c| Some(Emplacement { numero: c.numero, genre: c.genre, pos: c.pos, cap: c.cap, piste: c.piste? }))
+        .collect();
+    v.sort_unstable_by_key(|e| e.numero);
+    v
+}
+
+/// Cap d'un emplacement en radians depuis l'est.
+pub fn cap_radians(cap: u8) -> f32 {
+    f32::from(cap) / 256.0 * std::f32::consts::TAU
 }
 
 fn unitaire(v: [f32; 2]) -> [f32; 2] {
@@ -145,44 +265,117 @@ fn scalaire(a: [f32; 2], b: [f32; 2]) -> f32 {
     a[0] * b[0] + a[1] * b[1]
 }
 
-/// Marge sur la longueur de roulage : une piste doit faire au moins le roulage, plus 20 %.
-pub const MARGE_PISTE: f32 = 1.2;
+/// Terrain d'une tile active.
+fn terrain<'a>(actives: &TilesActives, tiles: &'a Query<&TileActive>, t: TileId) -> Option<&'a Terrain> {
+    actives.0.get(&t).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain)
+}
 
-/// Piste en dur la plus proche de `p` dans les tiles actives autour de lui, longue d'au
-/// moins `longueur` : (tile, piste).
-pub fn piste_proche(
+/// Une piste, si sa tile est lue.
+fn piste_de(actives: &TilesActives, tiles: &Query<&TileActive>, r: RefPiste) -> Option<Piste> {
+    terrain(actives, tiles, r.tile).and_then(|x| x.pistes.get(usize::from(r.rang)).copied())
+}
+
+/// Ce que donne un ordre de se poser.
+enum Validation {
+    /// Tiles autour du point pas encore lues : il attend.
+    Attente,
+    /// Refusé : pourquoi.
+    Refus(&'static str),
+    /// Accepté : la piste désignée.
+    Piste(RefPiste),
+}
+
+/// Ordre de se poser en `but` pour un avion qui roule `roulage` m : la piste assez longue la
+/// plus proche du point, si elle a un emplacement libre ([`piste::designee`]).
+fn valider(
+    but: Pos,
+    roulage: f32,
     actives: &TilesActives,
     tiles: &Query<&TileActive>,
-    p: Pos,
-    rayon: f32,
-    longueur: f32,
-) -> Option<(TileId, Piste)> {
-    let mut meilleure: Option<(f32, TileId, Piste)> = None;
-    for t in autour(p.tile) {
-        let Some(tile) = actives.0.get(&t).and_then(|&e| tiles.get(e).ok()) else { continue };
-        for piste in &tile.terrain.pistes {
-            let d = p.distance(Pos { tile: t, local: piste.centre });
-            if d <= rayon && piste.longueur >= longueur && meilleure.is_none_or(|(m, ..)| d < m) {
-                meilleure = Some((d, t, *piste));
+    emplacements: &[Emplacement],
+    pris: &BTreeSet<u32>,
+    activer: &mut MessageWriter<ActiverTile>,
+) -> Validation {
+    if !autour(but.tile).all(|x| actives.0.contains_key(&x)) {
+        activer.write_batch(autour(but.tile).filter(|x| !actives.0.contains_key(x)).map(ActiverTile));
+        return Validation::Attente;
+    }
+    let pistes = pistes_autour(but, |t| terrain(actives, tiles, t));
+    let designee =
+        piste::designee(pistes.iter().map(|(r, p)| (*r, p)), but, piste::RAYON_DESIGNATION, roulage * piste::MARGE);
+    let Some(r) = designee else { return Validation::Refus("aucune piste en dur assez longue près du point") };
+    if emplacements.iter().any(|e| e.piste == r && !pris.contains(&e.numero)) {
+        Validation::Piste(r)
+    } else {
+        Validation::Refus("aucun emplacement libre sur la piste")
+    }
+}
+
+/// Emplacement libre de la piste `r` le plus proche de `p` ; à égalité, le plus petit numéro.
+fn emplacement_libre(emplacements: &[Emplacement], pris: &BTreeSet<u32>, r: RefPiste, p: Pos) -> Option<Emplacement> {
+    emplacements
+        .iter()
+        .filter(|e| e.piste == r && !pris.contains(&e.numero))
+        .min_by(|a, b| a.pos.distance(p).total_cmp(&b.pos.distance(p)).then(a.numero.cmp(&b.numero)))
+        .copied()
+}
+
+/// Point d'une attente en cercle autour de `centre`, de rayon `rayon`, pour un avion en `pos` :
+/// la tangente, dans le sens trigonométrique, ramenée vers le rayon.
+fn cercle(centre: Pos, pos: Pos, rayon: f32) -> Pos {
+    let d = centre.vector_to(pos);
+    let angle = d[1].atan2(d[0]) + 0.5;
+    centre.offset([rayon * angle.cos(), rayon * angle.sin()])
+}
+
+/// Contrôle des pistes (phase Decision, avant les décisions des avions) : chaque piste
+/// libre va à la première demande, l'atterrissage avant le décollage, puis le premier
+/// arrivé, puis le plus petit numéro. Une piste est tenue par l'avion dont [`Avion::piste`]
+/// la désigne : un avion détruit la rend.
+pub fn controler(mut avions: Query<(&Aeronef, &Vol, &mut Avion)>) {
+    let mut liste: Vec<_> = avions.iter_mut().collect();
+    liste.sort_unstable_by_key(|(a, ..)| a.numero);
+    // Pistes tenues, et si l'avion qui la tient est posé dessus sans emplacement.
+    let mut tenues: BTreeMap<RefPiste, bool> = BTreeMap::new();
+    for (_, v, av) in &liste {
+        if let Some(r) = av.piste {
+            let bloque = v.phase == PhaseVol::Pose && av.emplacement.is_none() && av.taxi.is_none();
+            tenues.insert(r, bloque);
+        }
+    }
+    let mut demandes: Vec<(usize, Demande)> = liste
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, _, av))| av.piste.is_none())
+        .filter_map(|(k, (_, _, av))| Some((k, av.demande?)))
+        .collect();
+    demandes.sort_unstable_by_key(|(k, d)| (!d.atterrissage, d.depuis, liste[*k].0.numero));
+    let mut bloques: BTreeSet<usize> = BTreeSet::new();
+    for (k, d) in demandes {
+        match tenues.get(&d.piste) {
+            None => {
+                tenues.insert(d.piste, false);
+                let av = &mut liste[k].2;
+                av.piste = Some(d.piste);
+                av.demande = None;
+                info!("avion {} : piste accordée", liste[k].0.numero);
+            }
+            Some(&bloque) => {
+                if bloque {
+                    bloques.insert(k);
+                }
             }
         }
     }
-    meilleure.map(|(_, t, piste)| (t, piste))
+    for (k, (_, _, av)) in liste.iter_mut().enumerate() {
+        let b = bloques.contains(&k);
+        if av.bloque != b {
+            av.bloque = b;
+        }
+    }
 }
 
-/// Sens de la piste face au vent (vecteur vers où va l'air) ; vent nul : le sens de son axe.
-fn face_au_vent(piste: &Piste, vent: [f32; 2]) -> [f32; 2] {
-    if scalaire(vent, piste.axe) > 0.0 { [-piste.axe[0], -piste.axe[1]] } else { piste.axe }
-}
-
-/// Seuil d'une piste parcourue dans le sens `axe` : son bout amont.
-fn seuil(t: TileId, piste: &Piste, axe: [f32; 2]) -> Pos {
-    let centre = Pos { tile: t, local: piste.centre };
-    let d = piste.longueur / 2.0;
-    centre.offset([-axe[0] * d, -axe[1] * d])
-}
-
-/// Décisions de vol des avions (phase Decision, après les hélicoptères).
+/// Décisions des avions (phase Decision, après le contrôle des pistes).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn decider(
     tick: Res<Tick>,
@@ -191,26 +384,31 @@ pub fn decider(
     meteo: Res<Meteo>,
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
+    constructions: Query<&Construction>,
     mut avions: Query<(&Aeronef, &mut Vol, &mut Avion, &Reservoir, &Emport, &mut OrdreVol)>,
     mut activer: MessageWriter<ActiverTile>,
 ) {
     let heure = horloge.heure(tick.0);
+    let emplacements = emplacements(constructions.iter());
     let mut liste: Vec<_> = avions.iter_mut().collect();
     liste.sort_unstable_by_key(|(a, ..)| a.numero);
+    // Emplacements pris : ceux où un avion stationne ou vers lesquels il roule.
+    let mut pris: BTreeSet<u32> = liste.iter().filter_map(|(_, _, av, ..)| av.emplacement).collect();
     for (a, vol, avion, reservoir, emport, ordre) in &mut liste {
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
         let Some(f) = &t.voilure_fixe else { continue };
         let (mut v, mut av, mut o) = (**vol, **avion, **ordre);
         v.vitesse = [0.0; 2];
         v.vz = 0.0;
-        // Réserve : la patrouille ou la frappe s'arrête, il rentre.
+        // Réserve : la patrouille ou la frappe s'arrête, il rentre (sans ordre à valider :
+        // sans emplacement libre, il bloquera sa piste).
         let en_l_air = matches!(v.phase, PhaseVol::Montee | PhaseVol::Croisiere | PhaseVol::Descente);
         if en_l_air
             && matches!(o, OrdreVol::Patrouiller { .. } | OrdreVol::Frapper { .. })
             && reservoir.0 <= t.reservoir * RESERVE
         {
             info!("avion {} : réserve de carburant, il rentre", a.numero);
-            o = OrdreVol::Poser { but: av.base };
+            o = rentrer(&mut av);
         }
         // Frappe finie : il rentre.
         if let OrdreVol::Frapper { .. } = o
@@ -219,53 +417,57 @@ pub fn decider(
         {
             info!("avion {} : bombes larguées, il rentre", a.numero);
             av.frappe = None;
-            o = OrdreVol::Poser { but: av.base };
+            o = rentrer(&mut av);
         }
         if reservoir.0 <= 0.0 && en_l_air {
             info!("avion {} : panne sèche", a.numero);
             v.phase = PhaseVol::Panne;
         }
+        // Ordre de se poser : accepté une fois, s'il reste un emplacement libre sur la piste.
+        let mut attend_les_tiles = false;
+        if let OrdreVol::Poser { but } = o
+            && av.destination.is_none_or(|(b, _)| b != but)
+            && !(v.phase == PhaseVol::Pose && v.pos.distance(but) <= DEJA_LA)
+        {
+            av.approche = None;
+            av.destination = None;
+            match valider(but, f.roulage, &actives, &tiles, &emplacements, &pris, &mut activer) {
+                Validation::Attente => attend_les_tiles = true,
+                Validation::Refus(r) => {
+                    info!("avion {} : ordre de se poser refusé, {r}", a.numero);
+                    o = OrdreVol::Tenir;
+                }
+                Validation::Piste(r) => av.destination = Some((but, r)),
+            }
+        }
         match v.phase {
             PhaseVol::Pose => {
                 let veut_voler = match o {
-                    OrdreVol::Poser { but } => v.pos.distance(but) > DEJA_LA,
+                    OrdreVol::Poser { but } => {
+                        v.pos.distance(but) > DEJA_LA && av.destination.is_some_and(|(b, _)| b == but)
+                    }
                     OrdreVol::Patrouiller { .. } => reservoir.0 > t.reservoir * RESERVE,
                     OrdreVol::Frapper { .. } => emport.0 > 0 && reservoir.0 > t.reservoir * RESERVE,
                     OrdreVol::Tenir | OrdreVol::Debarquer => false,
-                };
-                if !veut_voler {
-                    if o != OrdreVol::Debarquer {
-                        o = OrdreVol::Tenir;
-                    }
-                } else if reservoir.0 <= 0.0 {
+                } && reservoir.0 > 0.0;
+                if !veut_voler && !attend_les_tiles && o != OrdreVol::Debarquer {
                     o = OrdreVol::Tenir;
-                } else {
-                    match piste_proche(&actives, &tiles, v.pos, PISTE_PROCHE, f.roulage * MARGE_PISTE) {
-                        None => {
-                            info!("avion {} : aucune piste en dur assez longue où décoller", a.numero);
-                            o = OrdreVol::Tenir;
-                        }
-                        Some((tp, piste)) => {
-                            let axe = face_au_vent(&piste, meteo.au_point(v.pos, heure).vent_ms());
-                            v.pos = seuil(tp, &piste, axe);
-                            v.cap = axe[1].atan2(axe[0]);
-                            v.phase = PhaseVol::Roulage;
-                            v.poser = None;
-                            av = Avion {
-                                roulage: Some(Roulage::Decollage),
-                                base: Pos { tile: tp, local: piste.centre },
-                                ..Avion::pose(v.pos)
-                            };
-                            info!(
-                                "avion {} : décollage face au vent, cap {:.0}°",
-                                a.numero,
-                                (90.0 - v.cap.to_degrees()).rem_euclid(360.0)
-                            );
-                        }
-                    }
                 }
+                au_sol(
+                    a.numero,
+                    &mut v,
+                    &mut av,
+                    veut_voler,
+                    reservoir.0 > 0.0,
+                    tick.0,
+                    &emplacements,
+                    &mut pris,
+                    |r| piste_de(&actives, &tiles, r),
+                    |p| meteo.au_point(p, heure).vent_ms(),
+                    &mut activer,
+                );
             }
-            PhaseVol::Roulage => {}
+            PhaseVol::Roulage | PhaseVol::Taxi => {}
             PhaseVol::Panne => {
                 v.vz = -t.vitesse_verticale;
                 v.vitesse = [v.cap.cos() * f.vitesse_min, v.cap.sin() * f.vitesse_min];
@@ -274,14 +476,17 @@ pub fn decider(
                 if o != OrdreVol::Tenir {
                     av.attente = None;
                 }
+                // Hors d'une approche, il ne tient ni n'attend de piste.
+                if !matches!(o, OrdreVol::Poser { .. }) {
+                    av.approche = None;
+                    av.piste = None;
+                    av.demande = None;
+                }
                 let (cible, vitesse, hauteur) = match o {
                     OrdreVol::Tenir | OrdreVol::Debarquer => {
                         let centre = *av.attente.get_or_insert(v.pos);
                         let r = (t.vitesse / f.virage * 1.5).max(RAYON_ATTENTE);
-                        // Tangente au cercle, sens trigonométrique, ramenée vers le rayon.
-                        let d = centre.vector_to(v.pos);
-                        let angle = d[1].atan2(d[0]) + 0.5;
-                        (centre.offset([r * angle.cos(), r * angle.sin()]), t.vitesse, t.hauteur_croisiere)
+                        (cercle(centre, v.pos, r), t.vitesse, t.hauteur_croisiere)
                     }
                     OrdreVol::Patrouiller { circuit, depart } => {
                         if v.circuit != Some((circuit, depart)) {
@@ -322,7 +527,7 @@ pub fn decider(
                         }
                         av.frappe = Some(fr);
                         // Les tiles des points visés : lues avant l'arrivée des bombes.
-                        let manquantes: std::collections::BTreeSet<TileId> = (fr.larguees..fr.total)
+                        let manquantes: BTreeSet<TileId> = (fr.larguees..fr.total)
                             .flat_map(|k| autour(fr.vise(k).tile))
                             .filter(|x| !actives.0.contains_key(x))
                             .collect();
@@ -334,33 +539,40 @@ pub fn decider(
                         };
                         (cible, t.vitesse, t.hauteur_croisiere)
                     }
-                    OrdreVol::Poser { but } => {
-                        // Approche : choisie une fois par point demandé, sur une tile lue.
-                        if av.approche.is_none_or(|x| x.but != but) {
-                            av.approche = None;
-                            match piste_proche(&actives, &tiles, but, PISTE_PROCHE * 3.0, f.roulage * MARGE_PISTE) {
-                                Some((tp, piste)) => {
-                                    let axe = face_au_vent(&piste, meteo.au_point(but, heure).vent_ms());
-                                    av.approche =
-                                        Some(Approche { but, seuil: seuil(tp, &piste, axe), axe, finale: false });
+                    OrdreVol::Poser { but } => match av.destination.filter(|(b, _)| *b == but) {
+                        // Ordre pas encore accepté (tiles à lire) : il va vers le point.
+                        None => (but, t.vitesse, t.hauteur_croisiere),
+                        Some((_, r)) => {
+                            // Approche : choisie une fois par point demandé, sur une tile lue.
+                            if av.approche.is_none_or(|x| x.but != but || x.piste != r) {
+                                av.approche = None;
+                                match piste_de(&actives, &tiles, r) {
+                                    Some(p) => {
+                                        let axe = p.face_au_vent(meteo.au_point(but, heure).vent_ms());
+                                        av.approche = Some(Approche {
+                                            but,
+                                            piste: r,
+                                            seuil: p.seuil(r.tile, axe),
+                                            axe,
+                                            finale: false,
+                                            arrivee: None,
+                                        });
+                                    }
+                                    None => {
+                                        activer.write_batch(autour(r.tile).map(ActiverTile));
+                                    }
                                 }
-                                None if autour(but.tile).all(|x| actives.0.contains_key(&x)) => {
-                                    info!(
-                                        "avion {} : aucune piste en dur assez longue près du point, attente",
-                                        a.numero
-                                    );
-                                    o = OrdreVol::Tenir;
-                                }
-                                None => {
-                                    activer.write_batch(autour(but.tile).map(ActiverTile));
+                            }
+                            match av.approche {
+                                None => (but, t.vitesse, t.hauteur_croisiere),
+                                Some(mut ap) => {
+                                    let x = approcher(a.numero, &mut v, &mut av, &mut ap, t, f, tick.0);
+                                    av.approche = Some(ap);
+                                    x
                                 }
                             }
                         }
-                        match &mut av.approche {
-                            None => (but, t.vitesse, t.hauteur_croisiere),
-                            Some(ap) => approcher(&mut v, ap, t, f),
-                        }
-                    }
+                    },
                 };
                 v.vitesse = vers(v.pos, cible, vitesse);
                 let n = v.vitesse[0].hypot(v.vitesse[1]);
@@ -386,26 +598,156 @@ pub fn decider(
     }
 }
 
-/// Approche d'une piste : (point visé, vitesse, hauteur voulue) ; passe en finale, en
-/// descente, et touche la piste au seuil.
-fn approcher(v: &mut Vol, ap: &mut Approche, t: &TypeAeronef, f: &VoilureFixe) -> (Pos, f32, f32) {
+/// Retour automatique (frappe finie, réserve) : il rentre se poser à sa base, sans ordre
+/// à valider ; sans emplacement libre, il bloquera sa piste.
+fn rentrer(av: &mut Avion) -> OrdreVol {
+    av.destination = av.base_piste.map(|r| (av.base, r));
+    OrdreVol::Poser { but: av.base }
+}
+
+/// Un avion posé : sur son emplacement, il demande la piste pour partir, puis roule
+/// jusqu'au seuil ; sur la piste qu'il tient, il décolle, ou roule jusqu'à l'emplacement
+/// libre le plus proche, ou la bloque.
+#[allow(clippy::too_many_arguments)]
+fn au_sol(
+    numero: u32,
+    v: &mut Vol,
+    av: &mut Avion,
+    veut_voler: bool,
+    carburant: bool,
+    tick: u64,
+    emplacements: &[Emplacement],
+    pris: &mut BTreeSet<u32>,
+    piste_de: impl Fn(RefPiste) -> Option<Piste>,
+    vent: impl Fn(Pos) -> [f32; 2],
+    activer: &mut MessageWriter<ActiverTile>,
+) {
+    match (av.emplacement, av.piste) {
+        // Sur son emplacement : il demande la piste pour partir. Arrêté en chemin (à sec),
+        // il le rejoint quand il a de nouveau du carburant.
+        (Some(e), None) => {
+            let x = emplacements.iter().find(|x| x.numero == e);
+            av.demande = match x {
+                Some(x) if veut_voler => {
+                    Some(Demande { piste: x.piste, depuis: av.demande.map_or(tick, |d| d.depuis), atterrissage: false })
+                }
+                _ => None,
+            };
+            if let Some(x) = x
+                && !veut_voler
+                && carburant
+                && v.pos.distance(x.pos) > 1.0
+            {
+                av.taxi = Some(Taxi::new(&[x.pos], false, Some(cap_radians(x.cap))));
+                v.phase = PhaseVol::Taxi;
+            }
+        }
+        // Piste accordée : il quitte son emplacement et roule jusqu'au seuil face au vent.
+        (Some(e), Some(r)) => {
+            if !veut_voler {
+                av.piste = None;
+                return;
+            }
+            let Some(p) = piste_de(r) else {
+                activer.write_batch(autour(r.tile).map(ActiverTile));
+                return;
+            };
+            let sens = p.face_au_vent(vent(v.pos));
+            let seuil = p.seuil(r.tile, sens);
+            av.taxi = Some(Taxi::new(&[p.entree(r.tile, v.pos), seuil], false, None));
+            av.emplacement = None;
+            pris.remove(&e);
+            av.base = p.milieu(r.tile);
+            av.base_piste = Some(r);
+            v.phase = PhaseVol::Taxi;
+            info!("avion {numero} : quitte son emplacement {e} pour la piste");
+        }
+        // Sur la piste qu'il tient, sans emplacement.
+        (None, Some(r)) => {
+            let Some(p) = piste_de(r) else {
+                activer.write_batch(autour(r.tile).map(ActiverTile));
+                return;
+            };
+            if veut_voler {
+                let sens = p.face_au_vent(vent(v.pos));
+                let seuil = p.seuil(r.tile, sens);
+                if v.pos.distance(seuil) <= AU_SEUIL {
+                    v.pos = seuil;
+                    v.cap = sens[1].atan2(sens[0]);
+                    v.phase = PhaseVol::Roulage;
+                    v.poser = None;
+                    av.roulage = Some(Roulage::Decollage);
+                    av.vitesse = 0.0;
+                    av.base = p.milieu(r.tile);
+                    av.base_piste = Some(r);
+                    info!(
+                        "avion {numero} : décollage face au vent, cap {:.0}°",
+                        (90.0 - v.cap.to_degrees()).rem_euclid(360.0)
+                    );
+                } else {
+                    av.taxi = Some(Taxi::new(&[seuil], false, None));
+                    v.phase = PhaseVol::Taxi;
+                }
+            } else if carburant && let Some(x) = emplacement_libre(emplacements, pris, r, v.pos) {
+                pris.insert(x.numero);
+                av.emplacement = Some(x.numero);
+                av.taxi = Some(Taxi::new(&[p.entree(r.tile, x.pos), x.pos], true, Some(cap_radians(x.cap))));
+                v.phase = PhaseVol::Taxi;
+                info!("avion {numero} : roule vers l'emplacement {}", x.numero);
+            }
+            // Sinon : il bloque la piste.
+        }
+        (None, None) => {}
+    }
+}
+
+/// Approche d'une piste : (point visé, vitesse, hauteur voulue). Il demande la piste au point
+/// d'approche finale et l'attend en cercle autour de lui ; la piste accordée, il passe en
+/// finale, en descente, et touche la piste au seuil.
+fn approcher(
+    numero: u32,
+    v: &mut Vol,
+    av: &mut Avion,
+    ap: &mut Approche,
+    t: &TypeAeronef,
+    f: &VoilureFixe,
+    tick: u64,
+) -> (Pos, f32, f32) {
     let faf = ap.seuil.offset([-ap.axe[0] * FINALE, -ap.axe[1] * FINALE]);
     let rel = ap.seuil.vector_to(v.pos);
     // s < 0 avant le seuil ; lateral : écart à l'axe.
     let s = scalaire(rel, ap.axe);
     let lateral = (rel[0] * ap.axe[1] - rel[1] * ap.axe[0]).abs();
-    if !ap.finale && v.pos.distance(faf) < ATTEINT {
-        ap.finale = true;
-    }
     if ap.finale && lateral > REMISE_DE_GAZ && s > -FINALE / 2.0 {
-        info!("approche manquée : remise des gaz");
+        // Remise des gaz : il rend la piste et l'attend de nouveau, à son rang d'arrivée.
+        info!("avion {numero} : approche manquée, remise des gaz");
         ap.finale = false;
+        av.piste = None;
+        av.demande = Some(Demande { piste: ap.piste, depuis: ap.arrivee.unwrap_or(tick), atterrissage: true });
     }
+    let vitesse_approche = t.vitesse.min(f.vitesse_min * 2.0).max(f.vitesse_min);
     if !ap.finale {
         v.phase = if v.phase == PhaseVol::Descente { PhaseVol::Croisiere } else { v.phase };
         // Descente vers la hauteur de finale dans les 30 derniers kilomètres.
         let h = if v.pos.distance(faf) < 30_000.0 { HAUTEUR_FINALE } else { t.hauteur_croisiere };
-        return (faf, t.vitesse.min(f.vitesse_min * 2.0).max(f.vitesse_min), h);
+        let au_faf = v.pos.distance(faf) < ATTEINT;
+        if av.piste == Some(ap.piste) {
+            if !au_faf {
+                return (faf, vitesse_approche, h);
+            }
+            ap.finale = true;
+        } else {
+            if au_faf || av.demande.is_some() {
+                let depuis = *ap.arrivee.get_or_insert(tick);
+                av.demande = Some(Demande { piste: ap.piste, depuis, atterrissage: true });
+            }
+            if av.demande.is_some() {
+                // Attente en cercle autour du point d'approche finale.
+                let r = (vitesse_approche / f.virage * 1.5).max(RAYON_ATTENTE);
+                return (cercle(faf, v.pos, r), vitesse_approche, HAUTEUR_FINALE);
+            }
+            return (faf, vitesse_approche, h);
+        }
     }
     v.phase = PhaseVol::Descente;
     if s >= 0.0 {
@@ -420,13 +762,14 @@ fn approcher(v: &mut Vol, ap: &mut Approche, t: &TypeAeronef, f: &VoilureFixe) -
     (ap.seuil.offset([ap.axe[0] * (s + VISEE), ap.axe[1] * (s + VISEE)]), f.vitesse_min, h)
 }
 
-/// Le vol des avions pendant un tick : roulage, virage, déplacement, carburant, largages.
+/// Le vol des avions pendant un tick : roulage au sol, roulage sur la piste, virage,
+/// déplacement, carburant, bruit, largages.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn voler(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     mut avions: Query<(Entity, &Aeronef, &mut Vol, &mut Avion, &mut Reservoir, &mut Emport, &mut OrdreVol)>,
-    mut bruits: MessageWriter<super::BruitRotor>,
+    mut bruits: MessageWriter<BruitRotor>,
     mut largages: MessageWriter<Largage>,
     mut commands: Commands,
 ) {
@@ -439,6 +782,15 @@ pub fn voler(
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
         let Some(f) = &t.voilure_fixe else { continue };
         let (v, av): (&mut Vol, &mut Avion) = (vol, avion);
+        // Réacteurs : ils s'entendent en vol et au sol, une fois par seconde.
+        let bruit = tick.0.is_multiple_of(super::PERIODE) && t.portee_bruit > 0.0;
+        if bruit && matches!(v.phase, PhaseVol::Taxi | PhaseVol::Roulage) {
+            bruits.write(BruitRotor { de: v.pos, portee: t.portee_bruit });
+        }
+        if v.phase == PhaseVol::Taxi {
+            rouler_au_sol(a.numero, v, av, reservoir, t, f);
+            continue;
+        }
         // Roulage : accélération constante, de 0 à la vitesse de décollage sur la longueur de roulage.
         let acc = f.vitesse_min * f.vitesse_min / (2.0 * f.roulage);
         if v.phase == PhaseVol::Roulage {
@@ -451,6 +803,15 @@ pub fn voler(
                     Roulage::Atterrissage
                 }
             };
+            // À sec au décollage : il s'arrête là, sur la piste.
+            if sens == Roulage::Decollage && reservoir.0 <= 0.0 {
+                info!("avion {} : à sec au décollage, arrêté sur la piste", a.numero);
+                v.phase = PhaseVol::Pose;
+                av.roulage = None;
+                av.vitesse = 0.0;
+                **ordre = OrdreVol::Tenir;
+                continue;
+            }
             av.vitesse = match sens {
                 Roulage::Decollage => av.vitesse + acc * DT,
                 Roulage::Atterrissage => (av.vitesse - acc * DT).max(0.0),
@@ -461,13 +822,17 @@ pub fn voler(
                 Roulage::Decollage if av.vitesse >= f.vitesse_min => {
                     v.phase = PhaseVol::Montee;
                     av.roulage = None;
+                    // En l'air : il rend la piste.
+                    av.piste = None;
                     info!("avion {} : rotation au tick {}", a.numero, tick.0);
                 }
                 Roulage::Atterrissage if av.vitesse <= 0.0 => {
+                    // Arrêté sur la piste qu'il tient : il roulera vers un emplacement libre.
                     v.phase = PhaseVol::Pose;
                     av.roulage = None;
                     av.approche = None;
                     av.frappe = None;
+                    av.destination = None;
                     **ordre = OrdreVol::Tenir;
                     info!("avion {} posé au tick {}", a.numero, tick.0);
                 }
@@ -490,8 +855,8 @@ pub fn voler(
         if v.phase != PhaseVol::Panne {
             reservoir.0 = (reservoir.0 - t.consommation * DT).max(0.0);
         }
-        if tick.0.is_multiple_of(super::PERIODE) && t.portee_bruit > 0.0 {
-            bruits.write(super::BruitRotor { de: v.pos, portee: t.portee_bruit });
+        if bruit {
+            bruits.write(BruitRotor { de: v.pos, portee: t.portee_bruit });
         }
         // Largages : chaque bombe dont le point visé est à portée.
         if let (OrdreVol::Frapper { .. }, Some(fr), Some((b, _))) = (**ordre, &mut av.frappe, t.emport)
@@ -504,6 +869,62 @@ pub fn voler(
             commands.entity(*e).despawn();
         }
     }
+}
+
+/// Roulage au sol pendant un tick : vers l'étape visée, en ligne droite, à sa vitesse de
+/// roulage ; il rend la piste en la quittant vers un emplacement ; arrivé, il s'arrête
+/// (sur l'emplacement, à son cap). À sec, il s'arrête où il est.
+fn rouler_au_sol(
+    numero: u32,
+    v: &mut Vol,
+    av: &mut Avion,
+    reservoir: &mut Reservoir,
+    t: &TypeAeronef,
+    f: &VoilureFixe,
+) {
+    let Some(mut tx) = av.taxi else {
+        v.phase = PhaseVol::Pose;
+        return;
+    };
+    if reservoir.0 <= 0.0 {
+        info!("avion {numero} : à sec au roulage, arrêté");
+        v.phase = PhaseVol::Pose;
+        av.taxi = None;
+        av.vitesse = 0.0;
+        return;
+    }
+    reservoir.0 = (reservoir.0 - t.consommation * DT).max(0.0);
+    let mut pas = f.vitesse_roulage * DT;
+    av.vitesse = f.vitesse_roulage;
+    while pas > 0.0 {
+        let cible = tx.etapes[usize::from(tx.suivante)];
+        let d = v.pos.vector_to(cible);
+        let n = d[0].hypot(d[1]);
+        if n > 1e-3 {
+            v.cap = d[1].atan2(d[0]);
+        }
+        if n > pas {
+            v.pos = v.pos.offset([d[0] / n * pas, d[1] / n * pas]);
+            break;
+        }
+        v.pos = cible;
+        pas -= n;
+        tx.suivante += 1;
+        if tx.suivante == 1 && tx.vers_emplacement {
+            // Sorti sur l'axe vers son emplacement : il rend la piste.
+            av.piste = None;
+        }
+        if tx.suivante >= tx.nombre {
+            v.phase = PhaseVol::Pose;
+            av.taxi = None;
+            av.vitesse = 0.0;
+            if let Some(c) = tx.cap {
+                v.cap = c;
+            }
+            return;
+        }
+    }
+    av.taxi = Some(tx);
 }
 
 /// Largue les bombes dont le point visé est à portée de largage, devant ou à côté de l'avion.
@@ -529,8 +950,24 @@ fn largage(
     }
 }
 
-crate::sauvegarde::format::sauver_struct!(Avion { vitesse, base, roulage, approche, frappe, attente });
-crate::sauvegarde::format::sauver_struct!(Approche { but, seuil, axe, finale });
+crate::sauvegarde::format::sauver_struct!(Avion {
+    vitesse,
+    base,
+    base_piste,
+    roulage,
+    approche,
+    frappe,
+    attente,
+    emplacement,
+    piste,
+    demande,
+    taxi,
+    destination,
+    bloque
+});
+crate::sauvegarde::format::sauver_struct!(Approche { but, piste, seuil, axe, finale, arrivee });
+crate::sauvegarde::format::sauver_struct!(Demande { piste, depuis, atterrissage });
+crate::sauvegarde::format::sauver_struct!(Taxi { etapes, nombre, suivante, vers_emplacement, cap });
 crate::sauvegarde::format::sauver_struct!(Frappe { de, a, axe, total, larguees, sur_axe });
 
 impl crate::sauvegarde::format::Sauver for Roulage {

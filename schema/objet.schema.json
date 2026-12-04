@@ -633,6 +633,22 @@
           "maximum": 10080.0,
           "minimum": 0.1
         },
+        "emplacement": {
+          "description": "Emplacement d'avion : où stationne un avion, rattaché à une piste (bases aériennes).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EmplacementAvion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "franchissable": {
+          "description": "Bâtie, elle ne ferme pas le passage et ne coupe pas la vue (filet de camouflage,\nemplacement d'avion).",
+          "type": "boolean",
+          "default": false
+        },
         "hauteur": {
           "description": "Hauteur (m).",
           "type": "number",
@@ -790,6 +806,23 @@
             "minimum": 0
           }
         }
+      ]
+    },
+    "EmplacementAvion": {
+      "description": "Ce qu'un emplacement d'avion a de plus qu'une autre construction.",
+      "type": "object",
+      "properties": {
+        "portee": {
+          "description": "Distance à l'axe d'une piste en dur sous laquelle il s'y rattache, à la pose (m) ;\nau-delà de toute piste, la pose est refusée.",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "portee"
       ]
     },
     "Emport": {
@@ -1672,13 +1705,21 @@
           "format": "double",
           "maximum": 1000.0,
           "minimum": 50.0
+        },
+        "vitesse_roulage": {
+          "description": "Vitesse de roulage au sol, entre son emplacement et la piste (km/h), au plus `vitesse_min`.",
+          "type": "number",
+          "format": "double",
+          "maximum": 200.0,
+          "minimum": 5.0
         }
       },
       "additionalProperties": false,
       "required": [
         "vitesse_min",
         "roulage",
-        "virage"
+        "virage",
+        "vitesse_roulage"
       ]
     },
     "Zombie": {

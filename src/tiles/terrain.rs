@@ -5,9 +5,9 @@
 //! rien au résultat. Les modifications du terrain (cratères, murs, B-05)
 //! viendront en différences, par-dessus.
 
-use beta1_common::geo::TileId;
-use beta1_common::tile::codes::{OCC_SEA, PLACE_KINDS};
-use beta1_common::tile::sections::{self, CELLS, GRID, Geometry};
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::tile::codes::OCC_SEA;
+use beta1_common::tile::sections::{self, CELLS, GRID};
 use beta1_common::tile::{self, SectionId};
 
 /// Bits de passage d'une case, communs au serveur et au client (`beta1_common::tile::passage`).
@@ -17,36 +17,26 @@ pub use beta1_common::tile::passage::{P_BATI, P_EAU, P_PIETON, P_ZOMBIE};
 pub const CASE: f32 = 2.0;
 
 /// Une piste en dur d'aérodrome (BD TOPO) : un avion y décolle et y atterrit.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Piste {
-    /// Milieu, dans le repère de la tile (m).
-    pub centre: [f32; 2],
-    /// Direction de l'axe (vecteur unitaire, l'un des deux sens).
-    pub axe: [f32; 2],
-    /// Longueur (m).
-    pub longueur: f32,
-}
+pub use beta1_common::piste::Piste;
 
-impl Piste {
-    /// Axe d'une emprise : ses deux sommets les plus éloignés (le polygone de la BD TOPO
-    /// comprend parfois des bretelles, plus courtes que la piste).
-    fn de_polygone(points: &[[f32; 2]]) -> Option<Piste> {
-        let mut meilleur: Option<(f32, [f32; 2], [f32; 2])> = None;
-        for (k, a) in points.iter().enumerate() {
-            for b in &points[k + 1..] {
-                let d = (b[0] - a[0]).hypot(b[1] - a[1]);
-                if meilleur.is_none_or(|(m, ..)| d > m) {
-                    meilleur = Some((d, *a, *b));
-                }
-            }
+/// Pistes en dur des 9 tiles autour de `p` qui sont lues, avec leur référence ; `terrain(t)` :
+/// le terrain de la tile `t`, si elle est active.
+pub fn pistes_autour<'a>(
+    p: Pos,
+    terrain: impl Fn(TileId) -> Option<&'a Terrain>,
+) -> Vec<(beta1_common::piste::RefPiste, Piste)> {
+    let mut v = Vec::new();
+    for t in beta1_common::piste::tiles_autour(p.tile) {
+        if let Some(x) = terrain(t) {
+            v.extend(
+                x.pistes
+                    .iter()
+                    .enumerate()
+                    .map(|(k, q)| (beta1_common::piste::RefPiste { tile: t, rang: k as u16 }, *q)),
+            );
         }
-        let (longueur, a, b) = meilleur?;
-        (longueur > 100.0).then(|| Piste {
-            centre: [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0],
-            axe: [(b[0] - a[0]) / longueur, (b[1] - a[1]) / longueur],
-            longueur,
-        })
     }
+    v
 }
 
 /// Terrain d'une tile, immuable.
@@ -109,20 +99,11 @@ impl Terrain {
             None => None,
         };
         let passage = beta1_common::tile::passage::calculer(&occupation, franchissable.as_ref(), exclues.as_ref());
-        // Pistes en dur (lieux « Piste », nature « Piste en dur »).
-        let piste = PLACE_KINDS.iter().position(|k| *k == "Piste");
-        let lieux = match section(SectionId::Places)? {
-            Some(b) => sections::places(&b).map_err(|_| "lieux invalides".to_owned())?,
+        // Pistes en dur (lieux « Piste », nature « Piste en dur »), comme le client les voit.
+        let pistes = match section(SectionId::Places)? {
+            Some(b) => beta1_common::piste::pistes(&sections::places(&b).map_err(|_| "lieux invalides".to_owned())?),
             None => Vec::new(),
         };
-        let pistes = lieux
-            .iter()
-            .filter(|l| Some(usize::from(l.kind)) == piste && l.detail.starts_with("Piste en dur"))
-            .filter_map(|l| match &l.geometry {
-                Geometry::Polygons(p) => p.first().and_then(|p| p.first()).and_then(|r| Piste::de_polygone(r)),
-                _ => None,
-            })
-            .collect();
         Ok(Terrain {
             id,
             dans_les_donnees: true,

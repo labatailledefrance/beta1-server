@@ -25,6 +25,8 @@ vitesse_min = 260.0
 # Roulage au décollage et à l'atterrissage, armé : à vérifier (la piste d'Ouessant fait environ 950 m).
 roulage = 450.0
 virage = 8.0
+# Roulage au sol, entre son emplacement et la piste (km/h) : à vérifier.
+vitesse_roulage = 40.0
 
 [aeronef.emport]
 bombe = "aasm-hammer-incendiaire"

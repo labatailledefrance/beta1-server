@@ -85,6 +85,7 @@ pub use comptes::{Ecarts, SuiviComptes};
 pub use itineraires::{Itineraires, SuiviItineraires};
 pub use suivi::Suivi;
 
+use crate::aeronefs::avion::Avion;
 use crate::aeronefs::{Aeronef, Emport, OrdreVol, Reservoir, Soute, Vol};
 use crate::alertes::Alertes;
 use crate::app::{Phase, Tick};
@@ -729,17 +730,27 @@ type VueUnite = (
 );
 
 /// Ce que l'instantané lit d'un aéronef.
-type VueAeronef =
-    (&'static Aeronef, &'static Vol, &'static Reservoir, &'static Soute, &'static OrdreVol, &'static Emport);
+type VueAeronef = (
+    &'static Aeronef,
+    &'static Vol,
+    &'static Reservoir,
+    &'static Soute,
+    &'static OrdreVol,
+    &'static Emport,
+    Option<&'static Avion>,
+);
 
 /// Un aéronef tel que le client le voit.
 fn aeronef_vu(
     catalogue: &Catalogue,
-    (a, v, r, s, o, e): (&Aeronef, &Vol, &Reservoir, &Soute, &OrdreVol, &Emport),
+    (a, v, r, s, o, e, avion): (&Aeronef, &Vol, &Reservoir, &Soute, &OrdreVol, &Emport, Option<&Avion>),
 ) -> AeronefVue {
     let plein = catalogue.aeronef(a.genre).map_or(1.0, |t| t.reservoir);
+    // Un avion posé qui a un point où aller attend la piste : le client le montre.
     let but = match *o {
-        OrdreVol::Poser { but } if v.phase != PhaseVol::Pose => Some(v.poser.map_or(but, |(c, _)| c)),
+        OrdreVol::Poser { but } if v.phase != PhaseVol::Pose || avion.is_some() => {
+            Some(v.poser.map_or(but, |(c, _)| c))
+        }
         _ => None,
     };
     let patrouille = match *o {
@@ -762,6 +773,7 @@ fn aeronef_vu(
             OrdreVol::Frapper { de, a } => Some((de, a)),
             _ => None,
         },
+        emplacement: avion.and_then(|x| x.emplacement),
     }
 }
 

@@ -105,6 +105,51 @@ pub fn tile_vegetation(t: TileId, veg: u8) -> Vec<u8> {
     tile::encode(&h, &[section(SectionId::Passable, &bits), section(SectionId::Occupation, &occupation)])
 }
 
+/// Tile d'essai (comme [`tile_essai`]) avec des pistes en dur, chacune de 30 m de large,
+/// d'un bout à l'autre (m, repère de la tile).
+pub fn tile_pistes(t: TileId, pistes: &[([f32; 2], [f32; 2])]) -> Vec<u8> {
+    use beta1_common::codec::Writer;
+    let octets = tile_essai(t);
+    let essai = tile::decode(&octets, true).unwrap();
+    let brut = |id| essai.section(id).unwrap().unwrap();
+    let kind = beta1_common::tile::codes::PLACE_KINDS.iter().position(|k| *k == "Piste").unwrap() as u8;
+    let q = |v: f32| (f64::from(v) * beta1_common::tile::QUANT).round() as i64;
+    let mut w = Writer::default();
+    w.varint(pistes.len() as u64);
+    for (k, (a, b)) in pistes.iter().enumerate() {
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let n = [-(b[1] - a[1]) / l * 15.0, (b[0] - a[0]) / l * 15.0];
+        let coins = [
+            [a[0] + n[0], a[1] + n[1]],
+            [b[0] + n[0], b[1] + n[1]],
+            [b[0] - n[0], b[1] - n[1]],
+            [a[0] - n[0], a[1] - n[1]],
+        ];
+        w.u8(kind);
+        w.varint(k as u64 + 1);
+        w.string("");
+        w.string("Piste en dur / ");
+        w.u8(3);
+        w.varint(1);
+        w.varint(1);
+        w.varint(4);
+        let (mut x, mut y) = (0i64, 0i64);
+        for c in coins {
+            w.svarint(q(c[0]) - x);
+            w.svarint(q(c[1]) - y);
+            (x, y) = (q(c[0]), q(c[1]));
+        }
+    }
+    tile::encode(
+        &essai.header,
+        &[
+            section(SectionId::Passable, &brut(SectionId::Passable)),
+            section(SectionId::Occupation, &brut(SectionId::Occupation)),
+            section(SectionId::Places, &w.buf),
+        ],
+    )
+}
+
 /// Tile toute de végétation `veg`, praticable partout.
 pub fn tile_foret(t: TileId, veg: u8) -> Vec<u8> {
     let bits = vec![0xFFu8; BITMAP_LEN];

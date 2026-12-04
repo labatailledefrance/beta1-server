@@ -3827,6 +3827,34 @@ cap = 90.0
 # alvéoles de HESCO, au cap de l'avion ; chaque avion prend l'emplacement libre le plus proche.
 [[scenario.constructions]]
 zone = "LAMB93"
+x = 105010.31
+y = 6848426.08
+type = "emplacement-avion"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105002.44
+y = 6848417.74
+type = "emplacement-avion"
+cap = 315.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104966.49
+y = 6848394.07
+type = "emplacement-avion"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104955.7
+y = 6848389.88
+type = "emplacement-avion"
+cap = 337.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
 x = 105003.81
 y = 6848403.87
 type = "hesco"

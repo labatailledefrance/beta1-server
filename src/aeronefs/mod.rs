@@ -32,7 +32,7 @@
 
 pub mod avion;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
@@ -42,6 +42,7 @@ use beta1_common::tile::sections::GRID;
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{AeronefInitial, Catalogue, IdAeronef};
+use crate::constructions::{Construction, ConstructionsEnAttente};
 use crate::logistique::{Demande, Depot, Livraison, Service};
 use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case};
 use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives};
@@ -226,7 +227,10 @@ impl Plugin for AeronefsPlugin {
             .add_message::<BruitRotor>()
             .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(FixedUpdate, deployer.in_set(Phase::Tiles).after(MiseEnService).after(Deploiement))
-            .add_systems(FixedUpdate, (decider, avion::decider).chain().in_set(Phase::Decision).in_set(Pilotage))
+            .add_systems(
+                FixedUpdate,
+                (decider, avion::controler, avion::decider).chain().in_set(Phase::Decision).in_set(Pilotage),
+            )
             .add_systems(FixedUpdate, (voler, avion::voler).chain().in_set(Phase::Mouvement).in_set(Vols))
             .add_systems(
                 FixedUpdate,
@@ -284,41 +288,85 @@ pub fn case_libre(terrain: &Terrain, centre: Pos, prises: &[Pos]) -> Option<Pos>
     None
 }
 
-/// Pose les aéronefs du scénario dont la tile vient d'entrer en service, dans l'ordre du scénario.
+/// Pose les aéronefs du scénario dont la tile vient d'entrer en service, dans l'ordre du
+/// scénario. Un avion prend l'emplacement libre le plus proche de sa position, à moins de
+/// la portée de l'emplacement, avec son cap ([`beta1_common::piste::affecter`], comme
+/// l'éditeur) ; il attend que les emplacements du scénario à sa portée soient posés, et
+/// les avions suivants l'attendent. Sans emplacement libre, le serveur s'arrête avec un
+/// message qui le désigne : le scénario est refusé (bases aériennes).
+#[allow(clippy::too_many_arguments)]
 fn deployer(
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
     catalogue: Res<Catalogue>,
-    deja: Query<&Vol>,
+    deja: Query<(&Vol, Option<&Avion>)>,
+    constructions: Query<&Construction>,
+    constructions_en_attente: Res<ConstructionsEnAttente>,
+    donnees: Res<crate::tiles::Donnees>,
     mut attente: ResMut<AeronefsEnAttente>,
     mut prochain: ResMut<ProchaineUnite>,
     mut commands: Commands,
+    mut sortie: MessageWriter<AppExit>,
 ) {
     if attente.0.is_empty() {
         return;
     }
-    let mut prises: Vec<Pos> = deja.iter().map(|v| v.pos).collect();
+    let mut prises: Vec<Pos> = deja.iter().map(|(v, _)| v.pos).collect();
+    let mut pris: BTreeSet<u32> = deja.iter().filter_map(|(_, a)| a.and_then(|a| a.emplacement)).collect();
+    let emplacements = avion::emplacements(constructions.iter());
+    let mut un_avion_attend = false;
     let mut restants = Vec::new();
     for a in std::mem::take(&mut attente.0) {
+        let Some(t) = catalogue.aeronef(a.genre) else { continue };
+        let avion = t.voilure_fixe.is_some();
+        // Ses emplacements pas encore posés : il attend, et les avions suivants avec lui.
+        let emplacement_attendu = constructions_en_attente.0.iter().any(|(_, c)| {
+            catalogue
+                .construction(c.genre)
+                .and_then(|x| x.emplacement)
+                .is_some_and(|e| c.position.distance(a.position) <= e.portee)
+        });
         let Some(tile) = actives.0.get(&a.position.tile).and_then(|&e| tiles.get(e).ok()) else {
+            un_avion_attend |= avion;
             restants.push(a);
             continue;
         };
-        let Some(t) = catalogue.aeronef(a.genre) else { continue };
-        // Un avion attend en bout de piste, sur son axe ; un hélicoptère, sur une case libre.
-        let pos = if t.voilure_fixe.is_some() {
-            let longueur = t.voilure_fixe.as_ref().map_or(0.0, |f| f.roulage * avion::MARGE_PISTE);
-            match avion::piste_proche(&actives, &tiles, a.position, 3000.0, longueur) {
-                Some((tp, piste)) => {
-                    let centre = Pos { tile: tp, local: piste.centre };
-                    let rang = prises.iter().filter(|p| p.distance(centre) < piste.longueur).count() as f32;
-                    let d = piste.longueur / 2.0 - 30.0 - rang * ECART_POSER;
-                    centre.offset([piste.axe[0] * d, piste.axe[1] * d])
+        if avion && (un_avion_attend || emplacement_attendu) {
+            un_avion_attend = true;
+            restants.push(a);
+            continue;
+        }
+        // Un avion sur l'emplacement libre le plus proche ; un hélicoptère, sur une case libre.
+        let (pos, cap, sur) = if avion {
+            let libres: Vec<&avion::Emplacement> = emplacements.iter().filter(|e| !pris.contains(&e.numero)).collect();
+            let portees: Vec<(Pos, f32)> = libres
+                .iter()
+                .map(|e| (e.pos, catalogue.construction(e.genre).and_then(|x| x.emplacement).map_or(0.0, |x| x.portee)))
+                .collect();
+            match beta1_common::piste::affecter(&[a.position], &portees)[0] {
+                Some(k) => {
+                    let e = libres[k];
+                    pris.insert(e.numero);
+                    (e.pos, avion::cap_radians(e.cap), Some(*e))
                 }
-                None => a.position,
+                // Sans publication (essais), ni piste ni emplacement : il reste où il est.
+                None if donnees.0.is_none() => (a.position, avion::cap_radians(a.cap), None),
+                None => {
+                    let l = crate::catalogue::lieu_de(a.position);
+                    error!(
+                        "scénario : aéronef {} en {} x {:.1} y {:.1} refusé : aucun emplacement d'avion libre à portée",
+                        t.id,
+                        beta1_common::geo::ZONES.get(usize::from(l.0)).copied().unwrap_or("?"),
+                        l.1,
+                        l.2
+                    );
+                    sortie.write(AppExit::error());
+                    return;
+                }
             }
         } else {
-            case_libre(&tile.terrain, a.position, &prises).unwrap_or(a.position)
+            // Cap du scénario, en radians depuis l'est.
+            (case_libre(&tile.terrain, a.position, &prises).unwrap_or(a.position), avion::cap_radians(a.cap), None)
         };
         prises.push(pos);
         let numero = prochain.0;
@@ -326,8 +374,7 @@ fn deployer(
         let vol = Vol {
             pos,
             hauteur: 0.0,
-            // Cap du scénario, en radians depuis l'est.
-            cap: f32::from(a.cap) / 256.0 * std::f32::consts::TAU,
+            cap,
             vitesse: [0.0; 2],
             vz: 0.0,
             phase: PhaseVol::Pose,
@@ -343,8 +390,8 @@ fn deployer(
             Emport(t.emport.map_or(0, |(_, n)| n)),
             OrdreVol::Tenir,
         ));
-        if t.voilure_fixe.is_some() {
-            e.insert(Avion::pose(pos));
+        if avion {
+            e.insert(sur.map_or_else(|| Avion::hors_piste(pos), |x| Avion::sur(x.numero, pos, x.piste)));
         }
         info!("aéronef {numero} ({}) posé en ({}, {})", t.id, pos.tile.ix, pos.tile.iy);
     }
@@ -554,7 +601,7 @@ fn decider(
             },
             PhaseVol::Panne => v.vz = -t.vitesse_verticale * AUTOROTATION,
             // Un hélicoptère ne roule pas.
-            PhaseVol::Roulage => v.phase = PhaseVol::Pose,
+            PhaseVol::Roulage | PhaseVol::Taxi => v.phase = PhaseVol::Pose,
         }
         if **vol != v {
             **vol = v;

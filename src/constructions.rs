@@ -36,6 +36,7 @@ use bevy::prelude::*;
 use beta1_common::catalogue::{ConstructionInitiale, IdConstruction, IdRessource, TypeConstruction};
 pub use beta1_common::emprise::{Emprise, TOLERANCE};
 use beta1_common::geo::{Pos, TileId};
+use beta1_common::piste::RefPiste;
 use beta1_common::protocol::{
     BATIE, C_BATISSEURS, C_MATERIAUX, C_OCCUPEE, Consigne, ConstructionVue, ConstructionsTile,
 };
@@ -91,6 +92,8 @@ pub struct Construction {
     pub presents: u16,
     /// Drapeaux `C_*` du protocole, pour la vue (0 une fois bâtie).
     pub drapeaux: u8,
+    /// Emplacement d'avion : la piste où il s'est rattaché à la pose (il n'en change jamais).
+    pub piste: Option<RefPiste>,
 }
 
 impl Construction {
@@ -246,7 +249,13 @@ fn deployer(
         let recouvre = toutes.iter().filter(|o| o.niveau == x.niveau).any(|o| {
             catalogue.construction(o.genre).is_some_and(|to| emprise.recouvre(&Emprise::de(to, o.pos, o.cap)))
         });
-        if let Some(r) = refus.or(recouvre.then_some("emprise prise par une autre construction")) {
+        let piste = rattacher(t, pos, |id| actives.0.get(&id).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain));
+        // Sans publication (essais), il n'y a pas de piste : l'emplacement n'est pas examiné.
+        let sans_piste = donnees.0.is_some() && t.emplacement.is_some() && piste.is_none();
+        let refus = refus
+            .or(recouvre.then_some("emprise prise par une autre construction"))
+            .or(sans_piste.then_some("emplacement d'avion sans piste en dur à portée"));
+        if let Some(r) = refus {
             let l = crate::catalogue::lieu_de(pos);
             error!(
                 "scénario : constructions[{rang}] ({}, niveau {}) refusée en {} x {:.1} y {:.1} : {r}",
@@ -271,6 +280,7 @@ fn deployer(
             manque: Vec::new(),
             presents: 0,
             drapeaux: 0,
+            piste,
         };
         prochaine.0 += 1;
         if let Some((vue, fermees)) = cases_fermees(&c, t) {
@@ -330,7 +340,8 @@ fn poser(
         let libre = toutes.iter().filter(|o| o.niveau == niveau).all(|o| {
             catalogue.construction(o.genre).is_none_or(|to| !emprise.recouvre(&Emprise::de(to, o.pos, o.cap)))
         });
-        if !(tient && libre) {
+        let piste = rattacher(t, pos, |id| actives.0.get(&id).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain));
+        if !(tient && libre) || (t.emplacement.is_some() && piste.is_none()) {
             debug!("chantier {} refusé en {:?} (niveau {niveau})", t.id, pos);
             continue;
         }
@@ -347,6 +358,7 @@ fn poser(
             manque: t.cout.clone(),
             presents: 0,
             drapeaux: C_BATISSEURS | if t.cout.is_empty() { 0 } else { C_MATERIAUX },
+            piste,
         });
     }
     for c in nouvelles {
@@ -489,10 +501,27 @@ fn centre_de_case(tile: TileId, k: usize) -> Pos {
 }
 
 /// Cases que ferme une construction bâtie, et si elles coupent la vue ; `None` : aucune
-/// (un élément empilé plus bas que l'œil ne change rien au passage, déjà fermé dessous).
+/// (un élément empilé plus bas que l'œil ne change rien au passage, déjà fermé dessous ;
+/// une construction franchissable, filet ou emplacement d'avion, ne ferme rien).
 pub fn cases_fermees(c: &Construction, t: &TypeConstruction) -> Option<(bool, Vec<(TileId, usize)>)> {
+    if t.franchissable {
+        return None;
+    }
     let vue = t.hauteur * f32::from(c.niveau + 1) > HAUTEUR_OEIL;
     (c.niveau == 0 || vue).then(|| (vue, Emprise::de(t, c.pos, c.cap).cases()))
+}
+
+/// Piste où se rattache un emplacement d'avion du type `t` posé en `pos` : la piste en dur
+/// la plus proche, à sa portée, parmi celles des tiles actives autour de lui (B-07) ;
+/// `None` pour une autre construction, ou sans piste à portée.
+fn rattacher<'a>(
+    t: &TypeConstruction,
+    pos: Pos,
+    terrain: impl Fn(TileId) -> Option<&'a crate::tiles::terrain::Terrain>,
+) -> Option<RefPiste> {
+    let e = t.emplacement?;
+    let pistes = crate::tiles::terrain::pistes_autour(pos, terrain);
+    beta1_common::piste::rattacher(pistes.iter().map(|(r, p)| (*r, p)), pos, e.portee)
 }
 
 /// Deux fois par seconde, l'état des constructions par tile, pour les clients ; une tile
@@ -543,5 +572,6 @@ crate::sauvegarde::format::sauver_struct!(Construction {
     duree,
     manque,
     presents,
-    drapeaux
+    drapeaux,
+    piste
 });

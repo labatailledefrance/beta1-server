@@ -186,8 +186,26 @@ fn hacher(
         h = hash3(h, u64::from(e.0), 0);
         if let Some(x) = avion {
             h = hash3(h ^ pos_bits(x.base), x.vitesse.to_bits() as u64, x.roulage.map_or(0, |r| r as u64 + 1));
+            let piste = |r: Option<beta1_common::piste::RefPiste>| {
+                r.map_or(0, |r| {
+                    pos_bits(beta1_common::geo::Pos { tile: r.tile, local: [0.0; 2] }) ^ u64::from(r.rang) << 48
+                })
+            };
+            h = hash3(h ^ piste(x.base_piste), piste(x.piste), x.emplacement.map_or(0, |e| u64::from(e) + 1));
+            if let Some(d) = x.demande {
+                h = hash3(h ^ piste(Some(d.piste)), d.depuis, u64::from(d.atterrissage));
+            }
+            if let Some(t) = x.taxi {
+                let fin = t.cap.map_or(0, |c| u64::from(c.to_bits()) + 1);
+                h = hash3(h ^ pos_bits(t.etapes[0]), pos_bits(t.etapes[1]), u64::from(t.suivante) | fin << 8);
+            }
+            if let Some((b, r)) = x.destination {
+                h = hash3(h ^ pos_bits(b), piste(Some(r)), 0);
+            }
+            h = hash3(h, u64::from(x.bloque), 0);
             if let Some(ap) = x.approche {
                 h = hash3(h ^ pos_bits(ap.seuil), pos_bits(ap.but), u64::from(ap.finale));
+                h = hash3(h ^ piste(Some(ap.piste)), ap.arrivee.map_or(0, |a| a + 1), 0);
             }
             if let Some(f) = x.frappe {
                 h = hash3(h ^ pos_bits(f.de), pos_bits(f.a), u64::from(f.larguees) | u64::from(f.sur_axe) << 16);
@@ -273,6 +291,9 @@ fn hacher(
             u64::from(c.genre.0) | u64::from(c.cap) << 16 | u64::from(c.niveau) << 24 | u64::from(c.drapeaux) << 32;
         h = hash3(h ^ pos_bits(c.pos), u64::from(c.numero), etat);
         h = hash3(h, u64::from(c.travail), u64::from(c.presents));
+        if let Some(r) = c.piste {
+            h = hash3(h, r.tile.ix as u32 as u64 | (r.tile.iy as u32 as u64) << 32, u64::from(r.rang));
+        }
         for (r, q) in &c.manque {
             h = hash3(h, u64::from(r.0), q.to_bits() as u64);
         }

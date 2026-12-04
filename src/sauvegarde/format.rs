@@ -15,6 +15,7 @@ use beta1_common::catalogue::{
 };
 use beta1_common::codec::{Invalid, Reader, Result, Writer};
 use beta1_common::geo::{Pos, TileId};
+use beta1_common::piste::RefPiste;
 use beta1_common::protocol::{Forme, Patrouille, PhaseVol};
 
 /// Un type qui s'écrit dans un instantané et s'y relit à l'identique.
@@ -226,6 +227,7 @@ impl<T: Sauver, const N: usize> Sauver for [T; N] {
 
 sauver_struct!(TileId { ix, iy });
 sauver_struct!(Pos { tile, local });
+sauver_struct!(RefPiste { tile, rang });
 sauver_struct!(Patrouille { centre, rayon, axe, forme });
 sauver_struct!(GroupeInitial { position, cap, membres, rayon_degage });
 sauver_struct!(AeronefInitial { genre, position, cap, carburant });
@@ -260,6 +262,7 @@ impl Sauver for PhaseVol {
             3 => PhaseVol::Descente,
             4 => PhaseVol::Panne,
             5 => PhaseVol::Roulage,
+            6 => PhaseVol::Taxi,
             _ => return Err(Invalid),
         })
     }
