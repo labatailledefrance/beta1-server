@@ -229,6 +229,21 @@ pub enum Etape {
     Dechargement = 3,
 }
 
+impl crate::sauvegarde::format::Sauver for Etape {
+    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
+        w.u8(*self as u8);
+    }
+    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
+        Ok(match r.u8()? {
+            0 => Etape::VersA,
+            1 => Etape::Chargement,
+            2 => Etape::VersB,
+            3 => Etape::Dechargement,
+            _ => return Err(beta1_common::codec::Invalid),
+        })
+    }
+}
+
 impl Ordre {
     /// Point visé par l'ordre, s'il en a un.
     pub fn but(&self) -> Option<Pos> {
@@ -1201,21 +1216,8 @@ impl crate::sauvegarde::format::Sauver for Ordre {
                 depot.ecrire(w);
                 ressource.ecrire(w);
                 quantite.ecrire(w);
-                match vers {
-                    Destination::Depot(n) => {
-                        w.u8(0);
-                        n.ecrire(w);
-                    }
-                    Destination::Point(p) => {
-                        w.u8(1);
-                        p.ecrire(w);
-                    }
-                    Destination::Unite(n) => {
-                        w.u8(2);
-                        n.ecrire(w);
-                    }
-                }
-                w.u8(*etape as u8);
+                vers.ecrire(w);
+                etape.ecrire(w);
                 but.ecrire(w);
                 depuis.ecrire(w);
             }
@@ -1241,19 +1243,7 @@ impl crate::sauvegarde::format::Sauver for Ordre {
             4 => {
                 let navette = Sauver::lire(r)?;
                 let (depot, ressource, quantite) = (Sauver::lire(r)?, Sauver::lire(r)?, Sauver::lire(r)?);
-                let vers = match r.u8()? {
-                    0 => Destination::Depot(Sauver::lire(r)?),
-                    1 => Destination::Point(Sauver::lire(r)?),
-                    2 => Destination::Unite(Sauver::lire(r)?),
-                    _ => return Err(beta1_common::codec::Invalid),
-                };
-                let etape = match r.u8()? {
-                    0 => Etape::VersA,
-                    1 => Etape::Chargement,
-                    2 => Etape::VersB,
-                    3 => Etape::Dechargement,
-                    _ => return Err(beta1_common::codec::Invalid),
-                };
+                let (vers, etape) = (Sauver::lire(r)?, Sauver::lire(r)?);
                 Ordre::Charger {
                     depot,
                     ressource,

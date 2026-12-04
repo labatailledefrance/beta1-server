@@ -10,6 +10,8 @@ zones_peuplees = ["LAMB93"]
 tiles_actives = [
   { zone = "LAMB93", x = [99, 106], y = [6845, 6850] },
   { zone = "LAMB93", x = [144, 147], y = [6837, 6840] },
+  # La Réunion : l'aéroport Roland-Garros, ses pistes et la BA 181.
+  { zone = "UTM40S", x = [344, 348], y = [7688, 7690] },
 ]
 # FOB Ouessant (G-06) : l'île est nettoyée et tenue au départ, sans zombie.
 sans_zombie = [{ zone = "LAMB93", x = [99, 106], y = [6845, 6850] }]
@@ -3950,3 +3952,140 @@ x = 105328.02
 y = 6848662.6
 type = "nh90-caiman-tth"
 cap = 315.0
+
+# --- La Réunion : forces de la zone sud de l'océan Indien au départ, inspirées des forces
+# réelles ; effectifs et matériels : hypothèses de jeu (G-06). Pas de zombie outre-mer
+# (zones_peuplees). Coordonnées en UTM 40S (RGR92).
+
+# Aéroport Roland-Garros (BA 181, à l'est) : l'A400M sur un emplacement gros porteur, à
+# 130 m au sud de l'axe de la grande piste (12/30, à laquelle il se rattache) ; un dépôt à
+# côté pour son plein, son fret et les unités.
+[[scenario.constructions]]
+zone = "UTM40S"
+x = 346811.2
+y = 7689127.0
+type = "emplacement-avion-gros-porteur"
+cap = 101.7
+
+[[scenario.depots]]
+zone = "UTM40S"
+x = 346811.0
+y = 7689060.0
+rayon = 150.0
+# Carburant, munitions des armes des unités de l'île, rations : quantités de départ, hypothèses (D-06).
+stocks = { "f-34" = 120000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "rations-de-combat" = 2000.0 }
+
+[[scenario.aeronefs]]
+zone = "UTM40S"
+x = 346811.2
+y = 7689127.0
+type = "a400m"
+cap = 101.7
+
+[[scenario.aeronefs]]
+zone = "UTM40S"
+x = 346198.9
+y = 7688706.3
+type = "nh90-caiman-tth"
+cap = 116.0
+
+# Protection de la base aérienne, à l'emprise de la DIRISI.
+[[scenario.groupes]]
+zone = "UTM40S"
+x = 345787.4
+y = 7686849.2
+membres = ["chef-de-groupe", "mitrailleur", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "mitrailleur", "fusilier"]
+cap = 0.0
+
+# Saint-Denis, caserne Lambert.
+[[scenario.groupes]]
+zone = "UTM40S"
+x = 337856.3
+y = 7690508.4
+membres = ["chef-de-groupe", "mitrailleur", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "mitrailleur", "fusilier"]
+cap = 90.0
+
+[[scenario.groupes]]
+zone = "UTM40S"
+x = 337876.3
+y = 7690478.4
+membres = ["chef-de-groupe", "mitrailleur", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "mitrailleur", "fusilier"]
+cap = 90.0
+
+[[scenario.groupes]]
+zone = "UTM40S"
+x = 337836.3
+y = 7690538.4
+membres = ["griffon-vtt"]
+cap = 90.0
+
+[[scenario.groupes]]
+zone = "UTM40S"
+x = 337816.3
+y = 7690488.4
+membres = ["pvp"]
+cap = 90.0
+
+[[scenario.groupes]]
+zone = "UTM40S"
+x = 337816.3
+y = 7690468.4
+membres = ["pvp"]
+cap = 90.0
+
+# Saint-Pierre, caserne Chef de bataillon Dupuis (2e RPIMa).
+[[scenario.groupes]]
+zone = "UTM40S"
+x = 337403.4
+y = 7641843.4
+membres = ["chef-de-groupe", "mitrailleur", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "mitrailleur", "fusilier"]
+cap = 0.0
+
+[[scenario.groupes]]
+zone = "UTM40S"
+x = 337433.4
+y = 7641843.4
+membres = ["chef-de-groupe", "mitrailleur", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "mitrailleur", "fusilier"]
+cap = 0.0
+
+[[scenario.groupes]]
+zone = "UTM40S"
+x = 337463.4
+y = 7641843.4
+membres = ["chef-de-groupe", "mitrailleur", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "mitrailleur", "fusilier"]
+cap = 0.0
+
+[[scenario.groupes]]
+zone = "UTM40S"
+x = 337403.4
+y = 7641883.4
+membres = ["griffon-vtt"]
+cap = 0.0
+
+[[scenario.groupes]]
+zone = "UTM40S"
+x = 337423.4
+y = 7641883.4
+membres = ["griffon-vtt"]
+cap = 0.0
+
+[[scenario.groupes]]
+zone = "UTM40S"
+x = 337443.4
+y = 7641883.4
+membres = ["pvp"]
+cap = 0.0
+
+[[scenario.groupes]]
+zone = "UTM40S"
+x = 337463.4
+y = 7641883.4
+membres = ["pvp"]
+cap = 0.0
+
+[[scenario.groupes]]
+zone = "UTM40S"
+x = 337483.4
+y = 7641883.4
+membres = ["vt4"]
+cap = 0.0

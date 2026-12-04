@@ -30,7 +30,7 @@ use beta1_common::codec::{Invalid, Reader, Writer};
 use beta1_common::geo::{Pos, TileId};
 
 use crate::aeronefs::avion::Avion;
-use crate::aeronefs::{Aeronef, AeronefsEnAttente, Emport, OrdreVol, Reservoir, Soute, Vol};
+use crate::aeronefs::{Aeronef, AeronefsEnAttente, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::constructions::{Construction, ConstructionsEnAttente};
@@ -58,7 +58,7 @@ pub const GARDES: usize = 3;
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 5;
+pub const FORMAT: u32 = 6;
 /// Version du serveur, dans l'en-tête (H-01).
 pub const VERSION_SERVEUR: &str = env!("CARGO_PKG_VERSION");
 
@@ -152,8 +152,10 @@ pub struct AeronefSauve {
     pub ordre: OrdreVol,
     pub emport: Emport,
     pub avion: Option<Avion>,
+    pub mission: MissionFret,
+    pub cargaison: Option<Cargaison>,
 }
-sauver_struct!(AeronefSauve { aeronef, vol, reservoir, soute, ordre, emport, avion });
+sauver_struct!(AeronefSauve { aeronef, vol, reservoir, soute, ordre, emport, avion, mission, cargaison });
 
 /// Compteurs du monde.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -417,6 +419,8 @@ type LectureAeronef = (
     &'static OrdreVol,
     &'static Emport,
     Option<&'static Avion>,
+    &'static MissionFret,
+    Option<&'static Cargaison>,
 );
 
 /// Copie l'état (système : [`photographier`] le lance sur un `World`).
@@ -499,7 +503,7 @@ fn photo(
     u.sort_unstable_by_key(|x| x.unite.numero);
     let mut a: Vec<AeronefSauve> = aeronefs
         .iter()
-        .map(|(aeronef, vol, reservoir, soute, ordre, emport, avion)| AeronefSauve {
+        .map(|(aeronef, vol, reservoir, soute, ordre, emport, avion, mission, cargaison)| AeronefSauve {
             aeronef: *aeronef,
             vol: *vol,
             reservoir: *reservoir,
@@ -507,6 +511,8 @@ fn photo(
             ordre: *ordre,
             emport: *emport,
             avion: avion.copied(),
+            mission: *mission,
+            cargaison: cargaison.cloned(),
         })
         .collect();
     a.sort_unstable_by_key(|x| x.aeronef.numero);

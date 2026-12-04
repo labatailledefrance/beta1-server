@@ -16,7 +16,7 @@ use beta1_common::catalogue::{
 use beta1_common::codec::{Invalid, Reader, Result, Writer};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::RefPiste;
-use beta1_common::protocol::{Forme, Patrouille, PhaseVol};
+use beta1_common::protocol::{Destination, Forme, Patrouille, PhaseVol};
 
 /// Un type qui s'écrit dans un instantané et s'y relit à l'identique.
 pub trait Sauver: Sized {
@@ -233,6 +233,33 @@ sauver_struct!(GroupeInitial { position, cap, membres, rayon_degage });
 sauver_struct!(AeronefInitial { genre, position, cap, carburant });
 sauver_struct!(ConstructionInitiale { genre, position, cap, niveau });
 sauver_newtype!(IdAeronef, IdArme, IdBombe, IdConstruction, IdItineraire, IdRessource, IdUnite, IdZombie);
+
+impl Sauver for Destination {
+    fn ecrire(&self, w: &mut Writer) {
+        match self {
+            Destination::Depot(n) => {
+                w.u8(0);
+                n.ecrire(w);
+            }
+            Destination::Point(p) => {
+                w.u8(1);
+                p.ecrire(w);
+            }
+            Destination::Unite(n) => {
+                w.u8(2);
+                n.ecrire(w);
+            }
+        }
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        Ok(match r.u8()? {
+            0 => Destination::Depot(Sauver::lire(r)?),
+            1 => Destination::Point(Sauver::lire(r)?),
+            2 => Destination::Unite(Sauver::lire(r)?),
+            _ => return Err(Invalid),
+        })
+    }
+}
 
 impl Sauver for Forme {
     fn ecrire(&self, w: &mut Writer) {

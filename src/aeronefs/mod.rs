@@ -36,17 +36,20 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
+use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, Patrouille, PhaseVol};
+use beta1_common::protocol::{Consigne, Destination, Patrouille, PhaseVol};
 use beta1_common::tile::sections::GRID;
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{AeronefInitial, Catalogue, IdAeronef};
 use crate::constructions::{Construction, ConstructionsEnAttente};
-use crate::logistique::{Demande, Depot, Livraison, Service};
+use crate::logistique::{Demande, Depot, EtapeFinie, Livraison, Service};
 use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case};
 use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives};
-use crate::unites::{Deploiement, OrdreJoueur, ProchaineUnite, ReceptionOrdres, anneau, places_a_pied};
+use crate::unites::{
+    Deploiement, Etape, Mobile, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Unite, anneau, places_a_pied,
+};
 use crate::zombies::DT;
 use avion::Avion;
 
@@ -150,6 +153,36 @@ pub enum OrdreVol {
     },
 }
 
+/// Mission de fret d'un avion de transport (ordre `Charger`, D-03) : se poser près du dépôt
+/// A, y charger, se poser près de la destination, y décharger, puis tenir. Le vol passe par
+/// [`OrdreVol::Poser`] ; la manutention est à la logistique, qui annonce la fin du
+/// chargement et du déchargement ([`EtapeFinie`]). `None` : pas de mission.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
+pub struct MissionFret(pub Option<Mission>);
+
+/// Une mission de fret en cours.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Mission {
+    /// Dépôt où charger.
+    pub depot: u32,
+    /// Ressource.
+    pub ressource: IdRessource,
+    /// Quantité voulue ; 0 : autant qu'il peut.
+    pub quantite: f32,
+    /// Où décharger : un dépôt, un point ou une unité (auprès d'elle, comme en un point).
+    pub vers: Destination,
+    /// Étape.
+    pub etape: Etape,
+    /// Point où se poser pour l'étape en cours : le dépôt, puis la destination.
+    pub but: Pos,
+    /// Il a quitté le sol pendant ce vol : garé ensuite, il est arrivé.
+    pub parti: bool,
+    /// Tick de l'ordre : une étape finie d'un ordre remplacé depuis ne compte pas.
+    pub depuis: u64,
+}
+
+crate::sauvegarde::format::sauver_struct!(Mission { depot, ressource, quantite, vers, etape, but, parti, depuis });
+
 /// Une unité au sol, arrivée près d'un aéronef, demande à monter à bord (phase Decision).
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct DemandeEmbarquement {
@@ -229,7 +262,10 @@ impl Plugin for AeronefsPlugin {
             .add_systems(FixedUpdate, deployer.in_set(Phase::Tiles).after(MiseEnService).after(Deploiement))
             .add_systems(
                 FixedUpdate,
-                (decider, avion::controler, avion::decider).chain().in_set(Phase::Decision).in_set(Pilotage),
+                (avancer_fret, decider, avion::controler, avion::decider)
+                    .chain()
+                    .in_set(Phase::Decision)
+                    .in_set(Pilotage),
             )
             .add_systems(FixedUpdate, (voler, avion::voler).chain().in_set(Phase::Mouvement).in_set(Vols))
             .add_systems(
@@ -389,6 +425,7 @@ fn deployer(
             Soute::default(),
             Emport(t.emport.map_or(0, |(_, n)| n)),
             OrdreVol::Tenir,
+            MissionFret::default(),
         ));
         if avion {
             e.insert(sur.map_or_else(|| Avion::hors_piste(pos), |x| Avion::sur(x.numero, pos, x.piste)));
@@ -400,9 +437,11 @@ fn deployer(
 
 /// Applique les ordres reçus aux aéronefs, dans l'ordre de réception ; le reste est aux unités.
 fn appliquer_ordres(
+    tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     mut lus: MessageReader<OrdreJoueur>,
-    mut aeronefs: Query<(&Aeronef, &Vol, &mut OrdreVol)>,
+    depots: Query<&Depot>,
+    mut aeronefs: Query<(&Aeronef, &Vol, &mut OrdreVol, &mut MissionFret)>,
 ) {
     let ordres: Vec<&OrdreJoueur> = lus.read().collect();
     if ordres.is_empty() {
@@ -415,8 +454,32 @@ fn appliquer_ordres(
         let concernes: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
         let n = concernes.len().max(1) as f32;
         for (rang, k) in concernes.into_iter().enumerate() {
-            let (a, vol, ordre) = &mut liste[k];
+            let (a, vol, ordre, mission) = &mut liste[k];
             let bombardier = catalogue.aeronef(a.genre).is_some_and(|t| t.emport.is_some());
+            let transport = catalogue.aeronef(a.genre).is_some_and(|t| t.fret.is_some());
+            // Fret (avion de transport) : se poser au dépôt, puis le reste par étapes ([`avancer_fret`]).
+            if let Consigne::Charger { depot, ressource, quantite, vers, .. } = o.consigne
+                && transport
+            {
+                let ressource = IdRessource(ressource);
+                let (Some(d), Some(_)) = (depots.iter().find(|d| d.numero == depot), catalogue.ressource(ressource))
+                else {
+                    continue;
+                };
+                let m = Mission {
+                    depot,
+                    ressource,
+                    quantite,
+                    vers,
+                    etape: Etape::VersA,
+                    but: d.pos,
+                    parti: false,
+                    depuis: tick.0,
+                };
+                mission.0 = Some(m);
+                **ordre = OrdreVol::Poser { but: d.pos };
+                continue;
+            }
             let nouveau = match o.consigne {
                 Consigne::Tenir => OrdreVol::Tenir,
                 Consigne::Rejoindre { but } => OrdreVol::Poser { but },
@@ -431,9 +494,103 @@ fn appliquer_ordres(
                 | Consigne::Construire { .. }
                 | Consigne::Batir { .. } => continue,
             };
+            if mission.0.is_some() {
+                mission.0 = None;
+            }
             if **ordre != nouveau {
                 **ordre = nouveau;
             }
+        }
+    }
+}
+
+/// Fait avancer les missions de fret (D-03) : posé et garé au bout de son vol (ou déjà
+/// là), l'avion charge (au dépôt A) ou décharge (à destination) ; la logistique annonce la
+/// fin de chaque manutention. Ordre de se poser refusé (garé sans être parti, loin du but,
+/// ou en l'air sans ordre), rien chargé, un dépôt ou une unité disparus : la mission
+/// s'arrête là, il tient.
+#[allow(clippy::type_complexity)]
+fn avancer_fret(
+    mut finies: MessageReader<EtapeFinie>,
+    depots: Query<&Depot>,
+    unites: Query<(&Unite, &Mobile)>,
+    mut aeronefs: Query<(
+        &Aeronef,
+        &Vol,
+        Option<&Avion>,
+        Option<&crate::logistique::Cargaison>,
+        &mut OrdreVol,
+        &mut MissionFret,
+    )>,
+) {
+    let finies: BTreeSet<(u32, u64)> = finies.read().map(|f| (f.unite, f.depuis)).collect();
+    let mut liste: Vec<_> = aeronefs.iter_mut().filter(|(.., m)| m.0.is_some()).collect();
+    liste.sort_unstable_by_key(|(a, ..)| a.numero);
+    for (a, vol, avion, cargaison, ordre, mission) in &mut liste {
+        let Some(mut m) = mission.0 else { continue };
+        let garde = m;
+        // Posé et garé : ni roulage, ni piste tenue (un avion), l'ordre de se poser accompli.
+        let gare = vol.phase == PhaseVol::Pose
+            && avion.is_none_or(|av| av.roulage.is_none() && av.taxi.is_none() && av.piste.is_none());
+        let en_l_air = matches!(vol.phase, PhaseVol::Montee | PhaseVol::Croisiere | PhaseVol::Descente);
+        let mut fin = false;
+        if matches!(m.etape, Etape::VersA | Etape::VersB) && vol.phase != PhaseVol::Pose {
+            m.parti = true;
+        }
+        match m.etape {
+            Etape::VersA | Etape::VersB if **ordre == OrdreVol::Tenir => {
+                if gare && !m.parti && vol.pos.distance(m.but) > avion::DEJA_LA {
+                    info!("aéronef {} : fret abandonné (ordre de se poser refusé)", a.numero);
+                    fin = true;
+                } else if gare {
+                    m.etape = if m.etape == Etape::VersA { Etape::Chargement } else { Etape::Dechargement };
+                    info!(
+                        "aéronef {} : posé, {}",
+                        a.numero,
+                        if m.etape == Etape::Chargement { "charge" } else { "décharge" }
+                    );
+                } else if en_l_air {
+                    info!("aéronef {} : fret abandonné (pas d'ordre de se poser)", a.numero);
+                    fin = true;
+                }
+            }
+            Etape::VersA | Etape::VersB => {}
+            Etape::Chargement
+                if finies.contains(&(a.numero, m.depuis))
+                    && cargaison.is_none_or(|c| c.quantite(m.ressource) <= 1e-4) =>
+            {
+                info!("aéronef {} : rien chargé au dépôt {}, il tient", a.numero, m.depot);
+                fin = true;
+            }
+            Etape::Chargement if finies.contains(&(a.numero, m.depuis)) => {
+                let but = match m.vers {
+                    Destination::Depot(n) => depots.iter().find(|d| d.numero == n).map(|d| d.pos),
+                    Destination::Point(p) => Some(p),
+                    Destination::Unite(n) => unites.iter().find(|(u, _)| u.numero == n).map(|(_, x)| x.pos),
+                };
+                match but {
+                    Some(but) => {
+                        m.etape = Etape::VersB;
+                        m.but = but;
+                        m.parti = false;
+                        **ordre = OrdreVol::Poser { but };
+                    }
+                    None => {
+                        info!("aéronef {} : destination disparue, il tient", a.numero);
+                        fin = true;
+                    }
+                }
+            }
+            Etape::Dechargement if finies.contains(&(a.numero, m.depuis)) => {
+                info!("aéronef {} : fret livré", a.numero);
+                fin = true;
+            }
+            Etape::Chargement | Etape::Dechargement => {}
+        }
+        if fin {
+            mission.0 = None;
+        } else if m != garde {
+            mission.0 = Some(m);
         }
     }
 }
@@ -818,7 +975,7 @@ fn recevoir_plein(
 
 crate::sauvegarde::format::sauver_struct!(Aeronef { numero, genre });
 crate::sauvegarde::format::sauver_struct!(Vol { pos, hauteur, cap, vitesse, vz, phase, poser, avance, circuit });
-crate::sauvegarde::format::sauver_newtype!(Reservoir, Soute, Emport);
+crate::sauvegarde::format::sauver_newtype!(Reservoir, Soute, Emport, MissionFret);
 
 impl crate::sauvegarde::format::Sauver for OrdreVol {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {

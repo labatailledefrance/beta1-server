@@ -1,0 +1,39 @@
+#:schema ../../../schema/objet.schema.json
+# A400M Atlas, avion de transport tactique et stratégique de l'armée de l'Air et de
+# l'Espace (documentation/game-elements/units/aerien/a400m.md) : passagers et fret, chargé
+# et déchargé posé à un dépôt à portée ; ni largage ni ravitaillement en vol pour
+# l'instant. Valeurs publiques approchées, toutes à vérifier ; hauteur, débit du plein,
+# débit de manutention et bruit : hypothèses, à régler en tests de jeu (D-06).
+[aeronef]
+# Croisière.
+vitesse = 750.0
+vitesse_verticale = 15.0
+# Moyenne altitude, comme les Rafale.
+hauteur_croisiere = 6000.0
+# Environ 116 parachutistes équipés ; l'équipage en plus.
+places = 116
+carburant = "f-34"
+# Environ 50 000 kg de carburant interne.
+reservoir = 62000.0
+# Environ 5 000 kg/h en croisière.
+consommation = 6200.0
+debit_plein = 1500.0
+portee_bruit = 10000.0
+modele = "a400m"
+
+[aeronef.voilure_fixe]
+# Rotation et approche.
+vitesse_min = 210.0
+# Roulage au décollage et à l'atterrissage sur piste courte (environ 770 m à l'atterrissage) :
+# à vérifier ; avec la marge de 20 %, il lui faut 900 m de piste (Ouessant : environ 950 m).
+roulage = 750.0
+virage = 4.0
+# Roulage au sol, entre son emplacement et la piste (km/h) : à vérifier.
+vitesse_roulage = 30.0
+
+# Fret : charge utile, soute (17,7 × 4 × 3,85 m), chargement par la rampe arrière (t/min) ;
+# à vérifier (D-06).
+[aeronef.fret]
+charge_utile = 37000.0
+volume = 340.0
+debit = 2.0

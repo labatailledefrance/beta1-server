@@ -800,7 +800,7 @@ fn broadcast_state(
     (constructions, depots, mut cache): (Res<VueConstructions>, Query<&Depot>, Local<itineraires::Cache>),
     (corps, mut corps_vus): (Res<Corps>, Local<CorpsVus>),
     (cargaisons, alertes, mut alertes_vues): (
-        Query<(&Unite, &Cargaison)>,
+        (Query<(&Unite, &Cargaison)>, Query<(&Aeronef, &Cargaison)>),
         Res<Alertes>,
         Local<Arc<(u64, Vec<AlerteVue>)>>,
     ),
@@ -907,11 +907,11 @@ fn broadcast_state(
         depots: None,
         itineraires: chemins,
         cargaisons: Arc::new(
-            cargaisons
-                .iter()
-                .map(|(u, c)| {
+            (cargaisons.0.iter().map(|(u, c)| (u.numero, c)))
+                .chain(cargaisons.1.iter().map(|(a, c)| (a.numero, c)))
+                .map(|(numero, c)| {
                     (
-                        u.numero,
+                        numero,
                         c.tout()
                             .into_iter()
                             .take(MAX_LOTS)
