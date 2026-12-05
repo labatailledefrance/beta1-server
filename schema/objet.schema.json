@@ -145,6 +145,19 @@
       "required": [
         "style"
       ]
+    },
+    {
+      "description": "Surcharge des constantes de marée là où FES2022 se trompe (A-11).",
+      "type": "object",
+      "properties": {
+        "surcharge_maree": {
+          "$ref": "#/$defs/SurchargeMaree"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "surcharge_maree"
+      ]
     }
   ],
   "$defs": {
@@ -823,6 +836,10 @@
       "description": "Ce qu'un emplacement d'avion a de plus qu'une autre construction.",
       "type": "object",
       "properties": {
+        "gabarit": {
+          "description": "Gabarit : il accueille les avions de ce gabarit et des plus petits (B-07).",
+          "$ref": "#/$defs/GabaritAvion"
+        },
         "portee": {
           "description": "Distance à l'axe d'une piste en dur sous laquelle il s'y rattache, à la pose (m) ;\nau-delà de toute piste, la pose est refusée.",
           "type": "number",
@@ -833,7 +850,8 @@
       },
       "additionalProperties": false,
       "required": [
-        "portee"
+        "portee",
+        "gabarit"
       ]
     },
     "Emport": {
@@ -1003,6 +1021,21 @@
         "masse",
         "largeur",
         "hauteur"
+      ]
+    },
+    "GabaritAvion": {
+      "description": "Gabarit d'un avion et d'un emplacement d'avion (B-07), du plus petit au plus grand : un\npetit avion prend un grand emplacement, pas l'inverse.",
+      "oneOf": [
+        {
+          "description": "Chasseur (Rafale).",
+          "type": "string",
+          "const": "chasseur"
+        },
+        {
+          "description": "Gros porteur (A400M).",
+          "type": "string",
+          "const": "gros_porteur"
+        }
       ]
     },
     "Groupe": {
@@ -1389,6 +1422,54 @@
         "toits"
       ]
     },
+    "SurchargeMaree": {
+      "description": "Surcharge des constantes de marée (A-11) : là où FES2022 se trompe, les tiles côtières des\nrectangles prennent les constantes de la tile `source`, un point voisin juste du modèle.\nLa chaîne ignore les mods : le serveur l'applique en lisant `marees.bin`.",
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "Tile dont on reprend les constantes.",
+          "$ref": "#/$defs/TileDuMod"
+        },
+        "tiles": {
+          "description": "Tiles surchargées ; la source n'en fait pas partie.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rectangle"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "tiles"
+      ]
+    },
+    "TileDuMod": {
+      "description": "Une tile, en kilomètres dans la projection de sa zone.",
+      "type": "object",
+      "properties": {
+        "x": {
+          "description": "Colonne (km vers l'est).",
+          "type": "integer",
+          "format": "int32"
+        },
+        "y": {
+          "description": "Ligne (km vers le nord).",
+          "type": "integer",
+          "format": "int32"
+        },
+        "zone": {
+          "description": "Zone de projection.",
+          "$ref": "#/$defs/ZoneProjection"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "zone",
+        "x",
+        "y"
+      ]
+    },
     "ToitsStyle": {
       "description": "Teintes des toits, par matériau principal.",
       "type": "object",
@@ -1696,6 +1777,10 @@
       "description": "Ce qu'un avion a de plus qu'un hélicoptère. Valeurs publiques approchées, à vérifier (D-06).",
       "type": "object",
       "properties": {
+        "gabarit": {
+          "description": "Gabarit : les emplacements où il stationne, du même gabarit ou d'un plus grand (B-07).",
+          "$ref": "#/$defs/GabaritAvion"
+        },
         "roulage": {
           "description": "Longueur de roulage au décollage comme à l'atterrissage (m).",
           "type": "number",
@@ -1730,7 +1815,8 @@
         "vitesse_min",
         "roulage",
         "virage",
-        "vitesse_roulage"
+        "vitesse_roulage",
+        "gabarit"
       ]
     },
     "Zombie": {

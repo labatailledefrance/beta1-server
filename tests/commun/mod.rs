@@ -68,7 +68,8 @@ pub fn section(id: SectionId, brut: &[u8]) -> Section {
     Section { id, raw_len: brut.len(), data: compress_to_vec(brut, CompressionLevel::Fastest) }
 }
 
-/// Tile d'essai : bâti à l'ouest (i < 100), rivière sur la ligne j = 250, mer au sud (j = 0).
+/// Tile d'essai : bâti à l'ouest (i < 100), rivière sur la ligne j = 250, mer au sud (j = 0,
+/// i < 300).
 pub fn tile_essai(t: TileId) -> Vec<u8> {
     tile_vegetation(t, 0)
 }
@@ -87,7 +88,9 @@ pub fn tile_vegetation(t: TileId, veg: u8) -> Vec<u8> {
             if j == 250 {
                 occupation[k] = OCC_WATER;
             }
-            if j == 0 {
+            // La mer arrête les zombies (G-02) : une crique, pour qu'ils passent encore d'une
+            // tile à celle du sud.
+            if j == 0 && i < 300 {
                 occupation[k] = OCC_SEA;
             }
         }

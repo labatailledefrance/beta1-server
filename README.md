@@ -21,7 +21,7 @@ src/
   sauvegarde/         instantanés du monde et reprise au redémarrage
   reseau.rs, reseau/  WebSocket, handshake, envoi de l'état à chaque client
 mods/base/            contenu du jeu : un fichier TOML par objet (unités, armes, ressources,
-                      aéronefs, scénario…), textes en Fluent dans locales/fr/
+                      aéronefs, scénario, surcharges de marée…), textes en Fluent dans locales/fr/
 schema/               JSON Schemas des fichiers de mods, pour l'autocomplétion dans l'éditeur
 tests/                tests d'intégration
 Dockerfile            image de conteneur du serveur
@@ -45,14 +45,14 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 | `--tiles DOSSIER` ou `TILES` | Publication de tiles produite par [beta1-datachain](https://github.com/labatailledefrance/beta1-datachain) | aucune : tout est mer |
 | `--meteo FICHIER` ou `METEO` | Prévisions météo (`meteo.bin`, produit par beta1-datachain), relues quand le fichier change | aucune : météo calme |
 | `--sauvegardes DOSSIER` ou `SAUVEGARDES` | Instantanés du monde, écrits toutes les 5 min (les 3 derniers gardés) ; au démarrage, le serveur reprend le plus récent s'il vient du même monde | aucun instantané |
-| `--depart MS` | Essais : heure UTC du tick 0, en millisecondes depuis 1970 (midi, par exemple, pour y voir clair) | l'heure du démarrage |
+| `--depart MS` | Essais : heure UTC du tick 0, en millisecondes depuis 1970 (midi, par exemple, pour y voir clair) | l'heure du démarrage ; ignorée à la reprise d'un instantané |
 | `--check` | Valide les mods et l'ordre des systèmes, puis sort | |
 | `--determinism N` | Exécute N ticks d'un coup, affiche le hash d'état, puis sort | |
 | `--schema DOSSIER` | Écrit les JSON Schemas des fichiers de mods, puis sort | |
 | `RUST_LOG` | Filtre des journaux (`warn`, `debug`, `beta1_server=debug`…) | `info` |
 | `--help`, `--version` | Aide, version | |
 
-Le monde avance en temps réel : le tick 0 est l'heure du démarrage. Pour jouer en local, le client se connecte avec `LBDF_WS=ws://127.0.0.1:7425` (voir le [README du client](https://github.com/labatailledefrance/beta1-client/blob/main/README.md)). Le déploiement en production (Kubernetes, chart Helm) est décrit dans [beta1-helm](https://github.com/labatailledefrance/beta1-helm/blob/main/README.md).
+Le monde avance en temps réel : le tick 0 est l'heure du démarrage, recalée à la reprise d'un instantané (le monde dort pendant l'arrêt). Pour jouer en local, le client se connecte avec `LBDF_WS=ws://127.0.0.1:7425` (voir le [README du client](https://github.com/labatailledefrance/beta1-client/blob/main/README.md)). Le déploiement en production (Kubernetes, chart Helm) est décrit dans [beta1-helm](https://github.com/labatailledefrance/beta1-helm/blob/main/README.md).
 
 ## Compilation
 

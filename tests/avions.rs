@@ -1,5 +1,5 @@
 //! Avions (bases aériennes, B-07) : posés sur leurs emplacements au départ, scénario refusé
-//! sans emplacement libre, roulage au sol et décollage, une piste à la fois, atterrissage
+//! sans emplacement libre (ou à son gabarit), roulage au sol et décollage, une piste à la fois, atterrissage
 //! sur une autre piste puis roulage jusqu'à un emplacement libre, ordre refusé sans
 //! emplacement libre, piste bloquée et son alerte, chantier d'emplacement sans piste,
 //! déterminisme.
@@ -39,6 +39,11 @@ fn tiles() -> Vec<TileId> {
 /// Mod `base` et un mod d'essai : un emplacement à 50 m au nord de chaque piste (et un
 /// deuxième à P1, à côté), sans zombie, et `avions` Rafale posés au départ près de P1.
 fn catalogue(avions: usize) -> Catalogue {
+    catalogue_de(&vec!["rafale-c-aasm"; avions])
+}
+
+/// Comme [`catalogue`], avec ces types d'avions posés au départ près de P1.
+fn catalogue_de(avions: &[&str]) -> Catalogue {
     let d = commun::dossier();
     std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
     std::fs::create_dir_all(d.join("essai-avions/scenarios")).unwrap();
@@ -64,9 +69,9 @@ tiles_actives = [{ zone = "LAMB93", x = [145, 151], y = [6836, 6838] }]
     s += &emplacement(146_500.0, 6_837_610.0);
     s += &emplacement(146_530.0, 6_837_610.0);
     s += &emplacement(150_500.0, 6_837_610.0);
-    for k in 0..avions {
+    for (k, genre) in avions.iter().enumerate() {
         s += &format!(
-            "[[scenario.aeronefs]]\nzone = \"LAMB93\"\nx = {:.1}\ny = 6837612.0\ntype = \"rafale-c-aasm\"\n",
+            "[[scenario.aeronefs]]\nzone = \"LAMB93\"\nx = {:.1}\ny = 6837612.0\ntype = \"{genre}\"\n",
             146_500.0 + 30.0 * k as f64
         );
     }
@@ -75,13 +80,17 @@ tiles_actives = [{ zone = "LAMB93", x = [145, 151], y = [6836, 6838] }]
 }
 
 fn app_de(avions: usize, threads: usize) -> App {
+    app_du_catalogue(catalogue(avions), threads)
+}
+
+fn app_du_catalogue(c: Catalogue, threads: usize) -> App {
     let d = commun::dossier();
     let toutes = tiles();
     commun::publication_de(&d, &[&toutes], |t| {
         if t == T1 || t == T2 { commun::tile_pistes(t, &[PISTE]) } else { commun::tile_essai(t) }
     });
     let p = std::sync::Arc::new(beta1_server::tiles::Publication::ouvrir(&d, 4).unwrap());
-    let m = Monde::new(catalogue(avions), Some(p), "officiel").unwrap();
+    let m = Monde::new(c, Some(p), "officiel").unwrap();
     app::app(m, threads, false)
 }
 
@@ -161,6 +170,17 @@ fn poses_sur_leurs_emplacements_rattaches_a_leur_piste() {
 fn sans_emplacement_libre_le_scenario_est_refuse() {
     // Trois avions pour deux emplacements à P1 (celui de P2 est trop loin).
     let mut a = app_de(3, 1);
+    let arrete = (0..40).any(|_| {
+        app::avancer_de(&mut a, 1);
+        a.should_exit().is_some_and(|e| e.is_error())
+    });
+    assert!(arrete);
+}
+
+#[test]
+fn un_gros_porteur_ne_prend_pas_un_emplacement_de_chasseur() {
+    // Les emplacements de l'essai sont de gabarit chasseur : l'A400M n'en a aucun.
+    let mut a = app_du_catalogue(catalogue_de(&["a400m"]), 1);
     let arrete = (0..40).any(|_| {
         app::avancer_de(&mut a, 1);
         a.should_exit().is_some_and(|e| e.is_error())

@@ -77,10 +77,10 @@ impl std::error::Error for Erreurs {}
 use beta1_common::catalogue::cap_scenario;
 pub use beta1_common::catalogue::{
     AeronefInitial, Categorie, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation, Emplacement, Fret,
-    GroupeInitial, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdItineraire, IdRessource, IdUnite,
-    IdZombie, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, Scenario, StocksLieux, Textes, TypeAeronef, TypeArme,
-    TypeBombe, TypeCombustible, TypeConstruction, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe,
-    identifiant_valide,
+    Gabarit, GroupeInitial, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdItineraire, IdRessource,
+    IdUnite, IdZombie, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, Scenario, StocksLieux, SurchargeMaree, Textes,
+    TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeRessource, TypeUnite, TypeZombie,
+    UniteCompte, VoilureFixe, identifiant_valide,
 };
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
@@ -177,7 +177,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     // Chaque objet a son nom affiché ; sauf les styles, de l'affichage pur : leur
     // nom entrerait dans les textes, donc dans le hash d'état.
     for ((genre, id), lu) in &objets {
-        if *genre == "style" {
+        if *genre == "style" || *genre == "surcharge_maree" {
             continue;
         }
         let cle = format!("{genre}-{id}");
@@ -233,6 +233,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::Scenario(_)
             | Objet::Unite(_)
             | Objet::Style(_)
+            | Objet::SurchargeMaree(_)
             | Objet::Aeronef(_)
             | Objet::Construction(_) => {}
             Objet::Bombe(b) => {
@@ -336,6 +337,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 roulage: f.roulage as f32,
                 virage: f.virage.to_radians() as f32,
                 vitesse_roulage: (f.vitesse_roulage / 3.6) as f32,
+                gabarit: gabarit(f.gabarit),
             }),
             emport,
             fret: a.fret.as_ref().map(objets::Fret::compiler),
@@ -461,7 +463,10 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             batisseurs_min: c.batisseurs_min,
             duree: (c.duree * 60.0) as f32,
             franchissable: c.franchissable,
-            emplacement: c.emplacement.as_ref().map(|e| Emplacement { portee: e.portee as f32 }),
+            emplacement: c
+                .emplacement
+                .as_ref()
+                .map(|e| Emplacement { portee: e.portee as f32, gabarit: gabarit(e.gabarit) }),
         });
     }
     if constructions.len() > u16::MAX as usize {
@@ -575,6 +580,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         unites,
         aeronefs,
         constructions,
+        surcharges_marees: compiler_surcharges_marees(&objets, &mut erreurs),
         textes,
     };
     // Ce que la validation laisse passer, le décodage du client l'accepte : sinon, c'est un défaut ici.
@@ -763,6 +769,42 @@ pub fn lieu_de(p: Pos) -> (u8, f64, f64) {
         (f64::from(p.tile.zone_ix()) + 0.5) * 1000.0 + f64::from(p.local[0]),
         (f64::from(p.tile.iy) + 0.5) * 1000.0 + f64::from(p.local[1]),
     )
+}
+
+/// Gabarit d'avion du catalogue.
+fn gabarit(g: objets::GabaritAvion) -> Gabarit {
+    match g {
+        objets::GabaritAvion::Chasseur => Gabarit::Chasseur,
+        objets::GabaritAvion::GrosPorteur => Gabarit::GrosPorteur,
+    }
+}
+
+/// Surcharges de marée (A-11), dans l'ordre des identifiants : une tile surchargée une seule
+/// fois, jamais source d'elle-même.
+fn compiler_surcharges_marees(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    erreurs: &mut Erreurs,
+) -> Vec<SurchargeMaree> {
+    let mut deja: BTreeMap<TileId, String> = BTreeMap::new();
+    let mut sortie = Vec::new();
+    for ((_, id), lu) in objets {
+        let Objet::SurchargeMaree(s) = &lu.objet else { continue };
+        let Some(source) = TileId::from_zone(s.source.zone.indice(), s.source.x, s.source.y) else {
+            erreurs.ajouter(&lu.chemin, "source : tile hors de la zone");
+            continue;
+        };
+        let tiles = tiles_de(&s.tiles);
+        if tiles.contains(&source) {
+            erreurs.ajouter(&lu.chemin, "la source est parmi les tiles surchargées");
+        }
+        for t in &tiles {
+            if let Some(autre) = deja.insert(*t, id.clone()) {
+                erreurs.ajouter(&lu.chemin, format!("tile ({}, {}) déjà surchargée par « {autre} »", t.ix, t.iy));
+            }
+        }
+        sortie.push(SurchargeMaree { id: id.clone(), source, tiles });
+    }
+    sortie
 }
 
 /// Tiles de rectangles, triées, sans doublon.

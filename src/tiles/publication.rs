@@ -63,6 +63,9 @@ pub struct Publication {
     pub departements: Vec<String>,
     /// Index national des tiles (`index.bin`).
     pub national: NationalIndex,
+    /// Marées des tiles côtières (`marees.bin`, A-11) ; sans elles, la mer reste à son
+    /// niveau moyen et n'a pas d'estran.
+    pub marees: Option<beta1_common::marees::Marees>,
     paquets: Vec<PathBuf>,
     index: BTreeMap<TileId, Emplacement>,
 }
@@ -150,7 +153,17 @@ impl Publication {
             }
         }
         let national = lire_national(racine, &texte, &index)?;
-        Ok(Publication { id, racine: racine.to_path_buf(), departements, national, paquets, index })
+        let marees = lire_marees(racine, &texte)?;
+        Ok(Publication { id, racine: racine.to_path_buf(), departements, national, marees, paquets, index })
+    }
+
+    /// Applique les surcharges de marée du catalogue (A-11) : la chaîne ignore les mods.
+    pub fn surcharger_marees(&mut self, surcharges: &[beta1_common::catalogue::SurchargeMaree]) {
+        if let Some(m) = &mut self.marees {
+            for s in surcharges {
+                m.surcharger(s.source, &s.tiles);
+            }
+        }
     }
 
     /// Nombre de tiles.
@@ -209,6 +222,21 @@ fn lire_national(
         ));
     }
     Ok(national)
+}
+
+/// Marées (`marees.bin`), si le MANIFESTE en annonce (ligne `marees <empreinte>`) :
+/// empreinte vérifiée, décodage strict.
+fn lire_marees(racine: &Path, manifeste: &str) -> Result<Option<beta1_common::marees::Marees>, Erreur> {
+    let Some(attendue) = manifeste.lines().find_map(|l| l.strip_prefix("marees ")).map(str::trim) else {
+        return Ok(None);
+    };
+    let chemin = racine.join("marees.bin");
+    let b = std::fs::read(&chemin).map_err(|e| erreur(&chemin, e))?;
+    let obtenue = blake3::hash(&b).to_hex();
+    if attendue.len() < 16 || !obtenue.starts_with(attendue) {
+        return Err(erreur(&chemin, format!("empreinte {} au lieu de {attendue}", &obtenue[..16])));
+    }
+    beta1_common::marees::Marees::decode(&b).map(Some).map_err(|_| erreur(&chemin, "marées illisibles"))
 }
 
 /// Index d'un paquet et zone de ses tiles, en une lecture : l'index le plus

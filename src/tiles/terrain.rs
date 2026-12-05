@@ -4,9 +4,19 @@
 //! Une tile ne dépend que de la publication : le moment où on la lit ne change
 //! rien au résultat. Les modifications du terrain (cratères, murs, B-05)
 //! viendront en différences, par-dessus.
+//!
+//! **Relief et estran** (A-11, G-02) : la base de 2 m du relief est gardée ; sur une
+//! tile côtière, les cases sous la plus haute mer que la mer atteint forment l'estran
+//! (`beta1_common::tile::passage::estran`), que la marée couvre et découvre
+//! ([`Terrain::maree`]). La mer au-delà n'est que de l'eau : les zombies s'arrêtent à
+//! l'estran.
+
+use std::sync::Arc;
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::tile::codes::OCC_SEA;
+use beta1_common::tile::passage;
+use beta1_common::tile::relief::{self, Nodes};
 use beta1_common::tile::sections::{self, CELLS, GRID};
 use beta1_common::tile::{self, SectionId};
 
@@ -56,6 +66,23 @@ pub struct Terrain {
     pub habitants: u32,
     /// Pistes en dur des aérodromes de la tile.
     pub pistes: Vec<Piste>,
+    /// Relief : base de 2 m (501 × 501 nœuds, cm), s'il y en a un.
+    pub relief: Option<Arc<Nodes>>,
+    /// Estran : ses cases, de la plus basse à la plus haute (vide sans marées).
+    pub estran: Arc<Vec<CaseEstran>>,
+    /// Cases de l'estran couvertes par la mer : les `couvertes` premières.
+    pub couvertes: usize,
+}
+
+/// Une case de l'estran.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CaseEstran {
+    /// Indice de la case (`j * 500 + i`).
+    pub case: u32,
+    /// Altitude (cm), dans le système du relief.
+    pub altitude: i32,
+    /// Passage découverte (`passage::passage_estran`).
+    pub decouverte: u8,
 }
 
 /// Indice de la case d'une position locale (m, centrée sur la tile).
@@ -71,16 +98,21 @@ impl Terrain {
         Terrain {
             id,
             dans_les_donnees: false,
-            passage: vec![P_ZOMBIE | P_EAU; CELLS],
+            passage: vec![P_EAU; CELLS],
             occupation: vec![OCC_SEA; CELLS],
             part_bati: 0.0,
             habitants: 0,
             pistes: Vec::new(),
+            relief: None,
+            estran: Arc::default(),
+            couvertes: 0,
         }
     }
 
-    /// Décode une tile ; vérifie son empreinte (un disque peut se corrompre).
-    pub fn decoder(id: TileId, octets: &[u8]) -> Result<Terrain, String> {
+    /// Décode une tile ; vérifie son empreinte (un disque peut se corrompre). `plus_haute_mer` :
+    /// celle de la tile (cm, système du relief) si elle est côtière ; son estran est alors
+    /// couvert, jusqu'à la première marée ([`Terrain::maree`]).
+    pub fn decoder(id: TileId, octets: &[u8], plus_haute_mer: Option<i32>) -> Result<Terrain, String> {
         let t = tile::decode(octets, true).map_err(|_| "tile illisible ou empreinte fausse".to_owned())?;
         if t.header.tile() != Some(id) {
             return Err(format!("en-tête de la tile différent : {:?}", t.header.tile()));
@@ -98,7 +130,23 @@ impl Terrain {
             Some(b) => sections::zone(&b).map_err(|_| "zone invalide".to_owned())?.excluded,
             None => None,
         };
-        let passage = beta1_common::tile::passage::calculer(&occupation, franchissable.as_ref(), exclues.as_ref());
+        let mut passage = passage::calculer(&occupation, franchissable.as_ref(), exclues.as_ref());
+        let relief = match section(SectionId::Relief)? {
+            Some(b) => Some(Arc::new(relief::decode(&b, 2).map_err(|_| "relief invalide".to_owned())?)),
+            None => None,
+        };
+        let estran: Vec<CaseEstran> = match (&relief, plus_haute_mer) {
+            (Some(r), Some(h)) => passage::estran(&occupation, &passage, r, h)
+                .into_iter()
+                .map(|(case, altitude)| {
+                    let k = case as usize;
+                    let decouverte = passage::passage_estran(passage[k], occupation[k], false);
+                    passage[k] = passage::passage_estran(passage[k], occupation[k], true);
+                    CaseEstran { case, altitude, decouverte }
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
         // Pistes en dur (lieux « Piste », nature « Piste en dur »), comme le client les voit.
         let pistes = match section(SectionId::Places)? {
             Some(b) => beta1_common::piste::pistes(&sections::places(&b).map_err(|_| "lieux invalides".to_owned())?),
@@ -112,7 +160,44 @@ impl Terrain {
             occupation,
             part_bati: f32::from(t.header.built_share) / 65_535.0,
             habitants: t.header.inhabitants,
+            relief,
+            couvertes: estran.len(),
+            estran: Arc::new(estran),
         })
+    }
+
+    /// Marée : la mer à `hauteur` (cm, système du relief) couvre les cases de l'estran plus
+    /// basses et découvre les autres ; une case fermée par une construction le reste. Rend
+    /// le nombre de cases qui ont changé.
+    pub fn maree(&mut self, hauteur: i32) -> usize {
+        let n = self.estran.partition_point(|c| c.altitude < hauteur);
+        let (de, a) = (n.min(self.couvertes), n.max(self.couvertes));
+        for c in &self.estran[de..a] {
+            let p = &mut self.passage[c.case as usize];
+            // Fermée par une construction : ni piéton ni zombie, elle reste fermée.
+            if *p & P_ZOMBIE == 0 {
+                continue;
+            }
+            *p = if n > self.couvertes { passage::passage_estran(*p, OCC_SEA, true) } else { c.decouverte };
+        }
+        self.couvertes = n;
+        a - de
+    }
+
+    /// Altitude du sol (m) en une position locale, interpolée dans la base de 2 m ; `None`
+    /// sans relief (mer, étranger, tile hors des données).
+    pub fn altitude(&self, local: [f32; 2]) -> Option<f32> {
+        let r = self.relief.as_deref()?;
+        let (x, y) =
+            (((local[0] + 500.0) / CASE).clamp(0.0, GRID as f32), ((local[1] + 500.0) / CASE).clamp(0.0, GRID as f32));
+        let (i, j) = ((x as usize).min(GRID - 1), (y as usize).min(GRID - 1));
+        let (fx, fy) = (x - i as f32, y - j as f32);
+        let h = |a: usize, b: usize| {
+            let v = r.get(a, b);
+            (v != relief::NONE).then_some(v as f32 / 100.0)
+        };
+        let (h00, h10, h01, h11) = (h(i, j)?, h(i + 1, j)?, h(i, j + 1)?, h(i + 1, j + 1)?);
+        Some((h00 * (1.0 - fx) + h10 * fx) * (1.0 - fy) + (h01 * (1.0 - fx) + h11 * fx) * fy)
     }
 
     /// Passage de la case (i, j).
@@ -142,8 +227,34 @@ mod tests {
 
     #[test]
     fn mer() {
+        // Hors des données : de la mer, ni piéton ni zombie (G-02).
         let t = Terrain::mer(TileId { ix: 1, iy: 2 });
-        assert_eq!(t.compter(P_ZOMBIE | P_EAU), CELLS);
+        assert_eq!(t.compter(P_EAU), CELLS);
+        assert_eq!(t.compter(P_ZOMBIE), 0);
         assert_eq!(t.compter(P_PIETON), 0);
+    }
+
+    #[test]
+    fn maree_sur_l_estran() {
+        // Trois cases d'estran à -1 m, 0 et +2 m ; la deuxième fermée par une construction.
+        let mut t = Terrain::mer(TileId { ix: 1, iy: 2 });
+        t.estran = Arc::new(
+            [(0, -100), (1, 0), (2, 200)]
+                .map(|(case, altitude)| CaseEstran { case, altitude, decouverte: P_ZOMBIE | P_PIETON })
+                .to_vec(),
+        );
+        t.couvertes = 3;
+        t.passage[..3].fill(P_ZOMBIE | P_EAU);
+        // Basse mer à -2 m : tout est découvert.
+        assert_eq!(t.maree(-200), 3);
+        assert_eq!(t.passage[..3], [P_ZOMBIE | P_PIETON; 3]);
+        crate::tiles::fermer(&mut t, &[1], true);
+        // Mi-marée à +0,5 m : les deux premières couvertes, la construction reste.
+        assert_eq!(t.maree(50), 2);
+        assert_eq!(t.passage[..3], [P_ZOMBIE | P_EAU, P_BATI, P_ZOMBIE | P_PIETON]);
+        assert_eq!(t.maree(50), 0);
+        // Pleine mer : la dernière aussi.
+        assert_eq!(t.maree(300), 1);
+        assert_eq!(t.passage[2], P_ZOMBIE | P_EAU);
     }
 }

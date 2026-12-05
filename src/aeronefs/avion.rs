@@ -41,7 +41,7 @@ use beta1_common::protocol::PhaseVol;
 
 use super::{Aeronef, BruitRotor, Emport, OrdreVol, Reservoir, Vol, autour, vers};
 use crate::app::Tick;
-use crate::catalogue::{Catalogue, IdBombe, IdConstruction, TypeAeronef, VoilureFixe};
+use crate::catalogue::{Catalogue, Gabarit, IdBombe, IdConstruction, TypeAeronef, VoilureFixe};
 use crate::constructions::Construction;
 use crate::frappes::Largage;
 use crate::meteo::{Horloge, Meteo};
@@ -239,13 +239,21 @@ pub struct Emplacement {
     pub cap: u8,
     /// Piste.
     pub piste: RefPiste,
+    /// Gabarit : il accueille les avions de ce gabarit et des plus petits (B-07).
+    pub gabarit: Gabarit,
 }
 
 /// Emplacements bâtis (constructions rattachées à une piste), par numéro croissant.
-pub fn emplacements<'a>(constructions: impl Iterator<Item = &'a Construction>) -> Vec<Emplacement> {
+pub fn emplacements<'a>(
+    constructions: impl Iterator<Item = &'a Construction>,
+    catalogue: &Catalogue,
+) -> Vec<Emplacement> {
     let mut v: Vec<Emplacement> = constructions
         .filter(|c| c.batie() && c.niveau == 0)
-        .filter_map(|c| Some(Emplacement { numero: c.numero, genre: c.genre, pos: c.pos, cap: c.cap, piste: c.piste? }))
+        .filter_map(|c| {
+            let gabarit = catalogue.construction(c.genre)?.emplacement?.gabarit;
+            Some(Emplacement { numero: c.numero, genre: c.genre, pos: c.pos, cap: c.cap, piste: c.piste?, gabarit })
+        })
         .collect();
     v.sort_unstable_by_key(|e| e.numero);
     v
@@ -286,10 +294,12 @@ enum Validation {
 }
 
 /// Ordre de se poser en `but` pour un avion qui roule `roulage` m : la piste assez longue la
-/// plus proche du point, si elle a un emplacement libre ([`piste::designee`]).
+/// plus proche du point, si elle a un emplacement libre qui l'accueille ([`piste::designee`]).
+#[allow(clippy::too_many_arguments)]
 fn valider(
     but: Pos,
     roulage: f32,
+    gabarit: Gabarit,
     actives: &TilesActives,
     tiles: &Query<&TileActive>,
     emplacements: &[Emplacement],
@@ -304,18 +314,25 @@ fn valider(
     let designee =
         piste::designee(pistes.iter().map(|(r, p)| (*r, p)), but, piste::RAYON_DESIGNATION, roulage * piste::MARGE);
     let Some(r) = designee else { return Validation::Refus("aucune piste en dur assez longue près du point") };
-    if emplacements.iter().any(|e| e.piste == r && !pris.contains(&e.numero)) {
+    if emplacements.iter().any(|e| e.piste == r && !pris.contains(&e.numero) && e.gabarit.accueille(gabarit)) {
         Validation::Piste(r)
     } else {
-        Validation::Refus("aucun emplacement libre sur la piste")
+        Validation::Refus("aucun emplacement libre à son gabarit sur la piste")
     }
 }
 
-/// Emplacement libre de la piste `r` le plus proche de `p` ; à égalité, le plus petit numéro.
-fn emplacement_libre(emplacements: &[Emplacement], pris: &BTreeSet<u32>, r: RefPiste, p: Pos) -> Option<Emplacement> {
+/// Emplacement libre de la piste `r` qui accueille le gabarit, le plus proche de `p` ; à
+/// égalité, le plus petit numéro.
+fn emplacement_libre(
+    emplacements: &[Emplacement],
+    pris: &BTreeSet<u32>,
+    r: RefPiste,
+    gabarit: Gabarit,
+    p: Pos,
+) -> Option<Emplacement> {
     emplacements
         .iter()
-        .filter(|e| e.piste == r && !pris.contains(&e.numero))
+        .filter(|e| e.piste == r && !pris.contains(&e.numero) && e.gabarit.accueille(gabarit))
         .min_by(|a, b| a.pos.distance(p).total_cmp(&b.pos.distance(p)).then(a.numero.cmp(&b.numero)))
         .copied()
 }
@@ -389,7 +406,7 @@ pub fn decider(
     mut activer: MessageWriter<ActiverTile>,
 ) {
     let heure = horloge.heure(tick.0);
-    let emplacements = emplacements(constructions.iter());
+    let emplacements = emplacements(constructions.iter(), &catalogue);
     let mut liste: Vec<_> = avions.iter_mut().collect();
     liste.sort_unstable_by_key(|(a, ..)| a.numero);
     // Emplacements pris : ceux où un avion stationne ou vers lesquels il roule.
@@ -431,7 +448,7 @@ pub fn decider(
         {
             av.approche = None;
             av.destination = None;
-            match valider(but, f.roulage, &actives, &tiles, &emplacements, &pris, &mut activer) {
+            match valider(but, f.roulage, f.gabarit, &actives, &tiles, &emplacements, &pris, &mut activer) {
                 Validation::Attente => attend_les_tiles = true,
                 Validation::Refus(r) => {
                     info!("avion {} : ordre de se poser refusé, {r}", a.numero);
@@ -460,6 +477,7 @@ pub fn decider(
                     veut_voler,
                     reservoir.0 > 0.0,
                     tick.0,
+                    f.gabarit,
                     &emplacements,
                     &mut pris,
                     |r| piste_de(&actives, &tiles, r),
@@ -616,6 +634,7 @@ fn au_sol(
     veut_voler: bool,
     carburant: bool,
     tick: u64,
+    gabarit: Gabarit,
     emplacements: &[Emplacement],
     pris: &mut BTreeSet<u32>,
     piste_de: impl Fn(RefPiste) -> Option<Piste>,
@@ -688,7 +707,7 @@ fn au_sol(
                     av.taxi = Some(Taxi::new(&[seuil], false, None));
                     v.phase = PhaseVol::Taxi;
                 }
-            } else if carburant && let Some(x) = emplacement_libre(emplacements, pris, r, v.pos) {
+            } else if carburant && let Some(x) = emplacement_libre(emplacements, pris, r, gabarit, v.pos) {
                 pris.insert(x.numero);
                 av.emplacement = Some(x.numero);
                 av.taxi = Some(Taxi::new(&[p.entree(r.tile, x.pos), x.pos], true, Some(cap_radians(x.cap))));

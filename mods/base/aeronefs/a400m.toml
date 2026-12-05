@@ -30,6 +30,8 @@ roulage = 750.0
 virage = 4.0
 # Roulage au sol, entre son emplacement et la piste (km/h) : à vérifier.
 vitesse_roulage = 30.0
+# Gabarit des emplacements où il stationne (B-07) : ceux de gros porteur seulement.
+gabarit = "gros_porteur"
 
 # Fret : charge utile, soute (17,7 × 4 × 3,85 m), chargement par la rampe arrière (t/min) ;
 # à vérifier (D-06).
