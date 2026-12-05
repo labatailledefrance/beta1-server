@@ -82,14 +82,16 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let publication = match &args.tiles {
         Some(d) => {
             let debut = Instant::now();
-            let p = Publication::ouvrir(d, args.threads)?;
+            let mut p = Publication::ouvrir(d, args.threads)?;
+            p.surcharger_marees(catalogue.surcharges_marees());
             eprintln!(
-                "tiles {} : {} départements, {} paquets, {} tiles, {} habitants, index en {:.1} s",
+                "tiles {} : {} départements, {} paquets, {} tiles, {} habitants, {} tiles côtières aux marées, index en {:.1} s",
                 p.id,
                 p.departements.len(),
                 p.nb_paquets(),
                 p.len(),
                 p.national.tiles().iter().map(|t| u64::from(t.inhabitants)).sum::<u64>(),
+                p.marees.as_ref().map_or(0, |m| m.tiles().len()),
                 debut.elapsed().as_secs_f32()
             );
             Some(Arc::new(p))

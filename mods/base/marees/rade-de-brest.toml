@@ -1,0 +1,14 @@
+#:schema ../../../schema/objet.schema.json
+# Rade de Brest (A-11) : FES2022 y donne un plateau uniforme (M2 à environ 2,2 m et 100°,
+# de l'Élorn à l'Aulne), une marée en avance sur les observations ; les tiles de la rade
+# prennent les constantes du Conquet, juste en avant du Goulet. Le Goulet et la baie de
+# Douarnenez gardent les leurs.
+[surcharge_maree]
+# Tile côtière du Conquet.
+source = { zone = "LAMB93", x = 124, y = 6834 }
+tiles = [
+  # La rade, de Brest à Landerneau et à Landévennec.
+  { zone = "LAMB93", x = [141, 172], y = [6820, 6840] },
+  # L'estuaire de l'Aulne, jusqu'à Port-Launay.
+  { zone = "LAMB93", x = [161, 172], y = [6815, 6819] },
+]

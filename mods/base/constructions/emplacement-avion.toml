@@ -19,3 +19,5 @@ franchissable = true
 [construction.emplacement]
 # Distance à l'axe d'une piste en dur sous laquelle il s'y rattache (m).
 portee = 300.0
+# Il accueille les chasseurs (B-07).
+gabarit = "chasseur"

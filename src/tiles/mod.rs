@@ -14,6 +14,11 @@
 //! modifiée ; les calculs en cours dans les threads gardent l'instantané qu'ils
 //! ont pris, comme une lecture à une version donnée d'une base de données.
 //!
+//! **Marée** (A-11, G-02) : une fois par minute de jeu, à tick fixé, la mer de chaque
+//! tile côtière active monte ou descend sur son estran ; une tile mise en service prend
+//! la marée de la dernière minute. La hauteur ne dépend que du tick (heure réelle, marée
+//! astronomique) : rien à sauvegarder, la reprise la retrouve.
+//!
 //! Pour l'instant, les tiles actives sont celles du scénario ; viendront
 //! l'activation par les unités, la désactivation et la sauvegarde (A-13).
 
@@ -29,11 +34,15 @@ use bevy::tasks::{IoTaskPool, Task, block_on};
 use beta1_common::geo::TileId;
 
 use crate::app::{Phase, Tick};
+use crate::meteo::Horloge;
 pub use publication::Publication;
 pub use terrain::Terrain;
 
 /// Ticks entre la demande d'activation et la mise en service (0,5 s à 20 Hz).
 pub const DELAI_ACTIVATION: u64 = 10;
+/// Période de la marée (ticks) : une minute ; la mer monte d'un centimètre par minute au
+/// plus vite (vives-eaux de 8 m), une case de 2 m de grève passe en quelques minutes.
+pub const PERIODE_MAREE: u64 = 60 * beta1_common::protocol::TICKS_PER_SECOND as u64;
 
 /// Mise en service des tiles : un plugin qui réagit à une nouvelle tile active se range après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -119,7 +128,9 @@ impl Plugin for TilesPlugin {
             .add_systems(FixedUpdate, demander_le_scenario.in_set(Phase::Entrees).run_if(premier_tick))
             .add_systems(
                 FixedUpdate,
-                (bloquer, lancer, mettre_en_service.in_set(MiseEnService)).chain().in_set(Phase::Tiles),
+                (bloquer, lancer, (mettre_en_service, maree).chain().in_set(MiseEnService))
+                    .chain()
+                    .in_set(Phase::Tiles),
             );
     }
 }
@@ -176,14 +187,58 @@ pub fn charger(publication: Option<&Publication>, t: TileId) -> Result<Terrain, 
         None => None,
     };
     match octets {
-        Some(b) => Terrain::decoder(t, &b).map_err(|e| format!("tile ({}, {}) : {e}", t.ix, t.iy)),
+        Some(b) => {
+            let plus_haute_mer = publication.and_then(|p| p.marees.as_ref()?.constantes(t)).map(|c| c.plus_haute_mer());
+            Terrain::decoder(t, &b, plus_haute_mer).map_err(|e| format!("tile ({}, {}) : {e}", t.ix, t.iy))
+        }
         None => Ok(Terrain::mer(t)),
     }
 }
 
-/// Met en service, dans l'ordre des tiles, celles dont le tick est venu ; attend leur lecture au besoin.
+/// Hauteur de la mer (cm, système du relief) sur la tile `t` au tick `tick`, si elle est côtière.
+pub fn hauteur_maree(publication: Option<&Publication>, horloge: &Horloge, tick: u64, t: TileId) -> Option<i32> {
+    let marees = publication?.marees.as_ref()?;
+    let a = beta1_common::marees::Arguments::new(horloge.heure(tick));
+    marees.hauteur(t, &a).map(|h| (h * 100.0).round() as i32)
+}
+
+/// Dernier tick de marée à `tick` (le tick lui-même s'il en est un).
+fn tick_de_maree(tick: u64) -> u64 {
+    tick - tick % PERIODE_MAREE
+}
+
+/// Marée, une fois par minute, sur les tiles côtières actives, dans l'ordre des tiles.
+fn maree(
+    tick: Res<Tick>,
+    horloge: Res<Horloge>,
+    donnees: Res<Donnees>,
+    actives: Res<TilesActives>,
+    mut tiles: Query<&mut TileActive>,
+) {
+    if !tick.0.is_multiple_of(PERIODE_MAREE) {
+        return;
+    }
+    let Some(marees) = donnees.0.as_deref().and_then(|p| p.marees.as_ref()) else { return };
+    let a = beta1_common::marees::Arguments::new(horloge.heure(tick.0));
+    for &e in actives.0.values() {
+        let Ok(mut tile) = tiles.get_mut(e) else { continue };
+        if tile.terrain.estran.is_empty() {
+            continue;
+        }
+        let Some(h) = marees.hauteur(tile.id, &a) else { continue };
+        let h = (h * 100.0).round() as i32;
+        if tile.terrain.estran.partition_point(|c| c.altitude < h) != tile.terrain.couvertes {
+            Arc::make_mut(&mut tile.terrain).maree(h);
+        }
+    }
+}
+
+/// Met en service, dans l'ordre des tiles, celles dont le tick est venu ; attend leur lecture
+/// au besoin. Une tile côtière prend la marée de la dernière minute.
 fn mettre_en_service(
     tick: Res<Tick>,
+    horloge: Res<Horloge>,
+    donnees: Res<Donnees>,
     mut chargements: ResMut<Chargements>,
     mut actives: ResMut<TilesActives>,
     mut commands: Commands,
@@ -193,7 +248,12 @@ fn mettre_en_service(
     for t in prets {
         let Some(c) = chargements.0.remove(&t) else { continue };
         match block_on(c.tache) {
-            Ok(terrain) => {
+            Ok(mut terrain) => {
+                if !terrain.estran.is_empty()
+                    && let Some(h) = hauteur_maree(donnees.0.as_deref(), &horloge, tick_de_maree(tick.0), t)
+                {
+                    terrain.maree(h);
+                }
                 let e = commands.spawn(TileActive { id: t, terrain: Arc::new(terrain), depuis: tick.0 }).id();
                 actives.0.insert(t, e);
             }

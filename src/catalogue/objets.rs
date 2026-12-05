@@ -44,6 +44,8 @@ pub enum Objet {
     /// Style régional des bâtiments : teintes par matériau, par département (B-02).
     /// De l'affichage : hors du hash d'état.
     Style(Box<Style>),
+    /// Surcharge des constantes de marée là où FES2022 se trompe (A-11).
+    SurchargeMaree(SurchargeMaree),
 }
 
 impl Objet {
@@ -61,6 +63,7 @@ impl Objet {
             Objet::Combustible(_) => "combustible",
             Objet::Construction(_) => "construction",
             Objet::Style(_) => "style",
+            Objet::SurchargeMaree(_) => "surcharge_maree",
         }
     }
 
@@ -78,6 +81,7 @@ impl Objet {
             Objet::Combustible(c) => c.verifier(erreurs),
             Objet::Construction(c) => c.verifier(erreurs),
             Objet::Style(s) => s.verifier(erreurs),
+            Objet::SurchargeMaree(s) => s.verifier(erreurs),
         }
     }
 }
@@ -344,6 +348,19 @@ pub struct EmplacementAvion {
     /// au-delà de toute piste, la pose est refusée.
     #[schemars(range(min = 1.0, max = 5000.0))]
     pub portee: f64,
+    /// Gabarit : il accueille les avions de ce gabarit et des plus petits (B-07).
+    pub gabarit: GabaritAvion,
+}
+
+/// Gabarit d'un avion et d'un emplacement d'avion (B-07), du plus petit au plus grand : un
+/// petit avion prend un grand emplacement, pas l'inverse.
+#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GabaritAvion {
+    /// Chasseur (Rafale).
+    Chasseur,
+    /// Gros porteur (A400M).
+    GrosPorteur,
 }
 
 impl Construction {
@@ -421,6 +438,66 @@ pub struct Rectangle {
     pub x: [i32; 2],
     /// Lignes [min, max] (km vers le nord).
     pub y: [i32; 2],
+}
+
+/// Une tile, en kilomètres dans la projection de sa zone.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TileDuMod {
+    /// Zone de projection.
+    pub zone: ZoneProjection,
+    /// Colonne (km vers l'est).
+    pub x: i32,
+    /// Ligne (km vers le nord).
+    pub y: i32,
+}
+
+/// Vérifie des rectangles de tiles (`nom` : le champ) ; rend leur nombre de tiles.
+fn verifier_rectangles(nom: &str, liste: &[Rectangle], erreurs: &mut Vec<String>) -> i64 {
+    let mut total = 0i64;
+    for (k, r) in liste.iter().enumerate() {
+        let cote = beta1_common::geo::ZONE_STRIDE;
+        if r.x[0] > r.x[1] || r.y[0] > r.y[1] {
+            erreurs.push(format!("{nom}[{k}] : bornes inversées"));
+            continue;
+        }
+        if r.x[0] < 0 || r.x[1] >= cote {
+            erreurs.push(format!("{nom}[{k}] : x hors de [0, {}]", cote - 1));
+        }
+        if r.y[0] < -20_000 || r.y[1] > 20_000 {
+            erreurs.push(format!("{nom}[{k}] : y hors de [-20000, 20000]"));
+        }
+        total += (r.x[1] - r.x[0] + 1) as i64 * (r.y[1] - r.y[0] + 1) as i64;
+    }
+    total
+}
+
+/// Surcharge des constantes de marée (A-11) : là où FES2022 se trompe, les tiles côtières des
+/// rectangles prennent les constantes de la tile `source`, un point voisin juste du modèle.
+/// La chaîne ignore les mods : le serveur l'applique en lisant `marees.bin`.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SurchargeMaree {
+    /// Tile dont on reprend les constantes.
+    pub source: TileDuMod,
+    /// Tiles surchargées ; la source n'en fait pas partie.
+    pub tiles: Vec<Rectangle>,
+}
+
+impl SurchargeMaree {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        let s = &self.source;
+        if s.x < 0 || s.x >= beta1_common::geo::ZONE_STRIDE || !(-20_000..=20_000).contains(&s.y) {
+            erreurs.push("source : tile hors de la zone".to_owned());
+        }
+        if self.tiles.is_empty() {
+            erreurs.push("tiles : aucune".to_owned());
+        }
+        let total = verifier_rectangles("tiles", &self.tiles, erreurs);
+        if total > MAX_TILES_ACTIVES {
+            erreurs.push(format!("tiles : {total} tiles, plus de {MAX_TILES_ACTIVES}"));
+        }
+    }
 }
 
 /// Plus de tiles actives au démarrage que cela : sans doute une faute de frappe.
@@ -581,21 +658,7 @@ impl Scenario {
         }
         borne("densite_zombies", self.densite_zombies, 0.0, 10.0, erreurs);
         for (nom, liste) in [("tiles_actives", &self.tiles_actives), ("sans_zombie", &self.sans_zombie)] {
-            let mut total = 0i64;
-            for (k, r) in liste.iter().enumerate() {
-                let cote = beta1_common::geo::ZONE_STRIDE;
-                if r.x[0] > r.x[1] || r.y[0] > r.y[1] {
-                    erreurs.push(format!("{nom}[{k}] : bornes inversées"));
-                    continue;
-                }
-                if r.x[0] < 0 || r.x[1] >= cote {
-                    erreurs.push(format!("{nom}[{k}] : x hors de [0, {}]", cote - 1));
-                }
-                if r.y[0] < -20_000 || r.y[1] > 20_000 {
-                    erreurs.push(format!("{nom}[{k}] : y hors de [-20000, 20000]"));
-                }
-                total += (r.x[1] - r.x[0] + 1) as i64 * (r.y[1] - r.y[0] + 1) as i64;
-            }
+            let total = verifier_rectangles(nom, liste, erreurs);
             if total > MAX_TILES_ACTIVES {
                 erreurs.push(format!("{nom} : {total} tiles, plus de {MAX_TILES_ACTIVES}"));
             }
@@ -1007,6 +1070,8 @@ pub struct VoilureFixe {
     /// Vitesse de roulage au sol, entre son emplacement et la piste (km/h), au plus `vitesse_min`.
     #[schemars(range(min = 5.0, max = 200.0))]
     pub vitesse_roulage: f64,
+    /// Gabarit : les emplacements où il stationne, du même gabarit ou d'un plus grand (B-07).
+    pub gabarit: GabaritAvion,
 }
 
 /// Bombes emportées par un aéronef.

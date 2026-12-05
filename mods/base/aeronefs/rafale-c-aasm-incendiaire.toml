@@ -27,6 +27,8 @@ roulage = 450.0
 virage = 8.0
 # Roulage au sol, entre son emplacement et la piste (km/h) : à vérifier.
 vitesse_roulage = 40.0
+# Gabarit des emplacements où il stationne (B-07).
+gabarit = "chasseur"
 
 [aeronef.emport]
 bombe = "aasm-hammer-incendiaire"

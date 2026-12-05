@@ -42,7 +42,7 @@ use beta1_common::protocol::{Consigne, Destination, Patrouille, PhaseVol};
 use beta1_common::tile::sections::GRID;
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
-use crate::catalogue::{AeronefInitial, Catalogue, IdAeronef};
+use crate::catalogue::{AeronefInitial, Catalogue, Gabarit, IdAeronef};
 use crate::constructions::{Construction, ConstructionsEnAttente};
 use crate::logistique::{Demande, Depot, EtapeFinie, Livraison, Service};
 use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case};
@@ -349,7 +349,7 @@ fn deployer(
     }
     let mut prises: Vec<Pos> = deja.iter().map(|(v, _)| v.pos).collect();
     let mut pris: BTreeSet<u32> = deja.iter().filter_map(|(_, a)| a.and_then(|a| a.emplacement)).collect();
-    let emplacements = avion::emplacements(constructions.iter());
+    let emplacements = avion::emplacements(constructions.iter(), &catalogue);
     let mut un_avion_attend = false;
     let mut restants = Vec::new();
     for a in std::mem::take(&mut attente.0) {
@@ -375,11 +375,15 @@ fn deployer(
         // Un avion sur l'emplacement libre le plus proche ; un hélicoptère, sur une case libre.
         let (pos, cap, sur) = if avion {
             let libres: Vec<&avion::Emplacement> = emplacements.iter().filter(|e| !pris.contains(&e.numero)).collect();
-            let portees: Vec<(Pos, f32)> = libres
+            let portees: Vec<(Pos, f32, Gabarit)> = libres
                 .iter()
-                .map(|e| (e.pos, catalogue.construction(e.genre).and_then(|x| x.emplacement).map_or(0.0, |x| x.portee)))
+                .map(|e| {
+                    let portee = catalogue.construction(e.genre).and_then(|x| x.emplacement).map_or(0.0, |x| x.portee);
+                    (e.pos, portee, e.gabarit)
+                })
                 .collect();
-            match beta1_common::piste::affecter(&[a.position], &portees)[0] {
+            let gabarit = t.voilure_fixe.as_ref().map_or(Gabarit::GrosPorteur, |f| f.gabarit);
+            match beta1_common::piste::affecter(&[(a.position, gabarit)], &portees)[0] {
                 Some(k) => {
                     let e = libres[k];
                     pris.insert(e.numero);
@@ -390,7 +394,7 @@ fn deployer(
                 None => {
                     let l = crate::catalogue::lieu_de(a.position);
                     error!(
-                        "scénario : aéronef {} en {} x {:.1} y {:.1} refusé : aucun emplacement d'avion libre à portée",
+                        "scénario : aéronef {} en {} x {:.1} y {:.1} refusé : aucun emplacement d'avion libre à portée et à son gabarit",
                         t.id,
                         beta1_common::geo::ZONES.get(usize::from(l.0)).copied().unwrap_or("?"),
                         l.1,
