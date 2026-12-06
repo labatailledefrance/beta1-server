@@ -563,6 +563,32 @@ fn le_groupe_abat_un_zombie_qui_charge() {
     eprintln!("zombie abattu en {} coups", tires - tires_avant);
 }
 
+/// Le groupe qui tire lève l'alerte « unité attaquée », une seule, sur son chef ; elle tombe
+/// 30 s après le dernier coup.
+#[test]
+fn le_groupe_au_combat_leve_l_alerte_unite_attaquee() {
+    use beta1_common::protocol::GenreAlerte;
+    use beta1_server::alertes::{Alertes, COMBAT};
+    let attaquees = |a: &App| {
+        let l = &a.world().resource::<Alertes>().liste;
+        l.iter().filter(|x| x.genre == GenreAlerte::Attaquee).map(|x| x.unite).collect::<Vec<_>>()
+    };
+    let mut a = monde(2);
+    sans_zombies(&mut a);
+    // Les tirs du déploiement sont oubliés.
+    app::avancer_de(&mut a, COMBAT + 40);
+    assert!(attaquees(&a).is_empty());
+    let u = unites(&mut a);
+    let chef = u.iter().min_by_key(|x| (x.0.rang, x.0.numero)).unwrap().0.numero;
+    let u0 = u[0].1.pos;
+    poser_zombie(&mut a, 1000, [u0.local[0] + 60.0, u0.local[1]], std::f32::consts::PI);
+    app::avancer_de(&mut a, 400);
+    assert!(zombie(&mut a, 1000).is_none(), "toujours debout après 20 s");
+    assert_eq!(attaquees(&a), vec![chef]);
+    app::avancer_de(&mut a, COMBAT + 20);
+    assert!(attaquees(&a).is_empty(), "alerte encore là 30 s après le combat");
+}
+
 #[test]
 fn on_ne_tire_pas_de_loin_sur_un_zombie_qui_erre() {
     use beta1_server::unites::Feu;
