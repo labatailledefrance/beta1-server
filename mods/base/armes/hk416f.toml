@@ -15,7 +15,9 @@ touche_pres = 0.55
 distance_touche = 55.0
 touche_plancher = 0.01
 facteur_mouvement = 0.5
-# Portée du bruit : hypothèse de P-26, à régler en tests de jeu.
+# Portée du bruit : bien en deçà de la portée réelle d'un tir (à vérifier), gardée
+# après les essais de Brest (tests/unites.rs) : un groupe isolé tient à la densité
+# d'une campagne et se fait submerger en centre-ville.
 portee_bruit = 500.0
 
 # Munitions, dans l'ordre de préférence : elle tire la première qu'elle a.
