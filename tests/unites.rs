@@ -601,22 +601,35 @@ fn un_tir_attire_les_zombies_qui_l_entendent() {
     assert_ne!(zombie(&mut a, 1001).unwrap().etat, Etat::Attire);
 }
 
-/// Vraies tiles de Brest, un zombie par habitant : le groupe armé se défend.
-#[test]
-fn groupe_de_brest_arme() {
+/// Bilan d'un combat du groupe armé du scénario sur les vraies tiles de Brest.
+struct Bilan {
+    /// Membres encore là à la fin.
+    vivants: usize,
+    /// Seconde où le dernier membre a été perdu.
+    perdu_a: Option<u32>,
+    abattus: u64,
+    /// Zombies en chasse ou attirés à moins de 300 m du point de départ, à la fin.
+    actifs_proches: usize,
+}
+
+/// Le groupe armé du scénario tient sa position à Brest pendant 300 s, sans ordre,
+/// avec `densite` zombies par habitant (banc d'équilibrage du bruit des tirs).
+fn combat_de_brest(densite: f32) -> Option<Bilan> {
     use beta1_server::unites::Feu;
     use beta1_server::zombies::chasse::Abattus;
-    let Some(mut a) = monde_de_brest(1.0) else { return };
+    use beta1_server::zombies::{Etat, Zombies};
+    let mut a = monde_de_brest(densite)?;
+    let depart = unites(&mut a)[0].1.pos;
     let debut = std::time::Instant::now();
-    let mut perdus_a = None;
+    let mut perdu_a = None;
     for s in 0..300 {
         app::avancer_de(&mut a, 20);
-        if perdus_a.is_none() && unites(&mut a).is_empty() {
-            perdus_a = Some(s + 1);
+        if unites(&mut a).is_empty() {
+            perdu_a = Some(s + 1);
             break;
         }
     }
-    let ms = debut.elapsed().as_secs_f64() * 1000.0 / (20.0 * perdus_a.unwrap_or(300) as f64);
+    let ms = debut.elapsed().as_secs_f64() * 1000.0 / (20.0 * perdu_a.unwrap_or(300) as f64);
     let abattus = a.world().resource::<Abattus>().0;
     let mut q = a.world_mut().query::<&Feu>();
     let (tires, restants): (u64, u64) = q.iter(a.world()).fold((0, 0), |(t, r), f| (t + f.total(), r + f.munitions()));
@@ -630,13 +643,40 @@ fn groupe_de_brest_arme() {
             assert_eq!(u64::from(e.tires), e.total % u64::from(arme.chargeur), "unité {}", u.numero);
         }
     }
+    let mut q = a.world_mut().query::<(&TileActive, &Zombies)>();
+    let actifs_proches = q
+        .iter(a.world())
+        .flat_map(|(t, z)| z.liste.iter().map(move |z| (t.id, z)))
+        .filter(|(t, z)| z.etat != Etat::Errance && depart.distance(Pos { tile: *t, local: z.local }) < 300.0)
+        .count();
     let vivants = unites(&mut a).len();
     eprintln!(
-        "Brest, groupe armé : {vivants} sur 8 après {} s, {abattus} zombies abattus, {tires} coups tirés \
-         (sans compter les morts), {restants} restants, {ms:.2} ms par tick",
-        perdus_a.unwrap_or(300)
+        "Brest, {densite} zombie par habitant, groupe armé : {vivants} sur 8 après {} s, {abattus} zombies abattus, \
+         {tires} coups tirés (sans compter les morts), {restants} restants, {actifs_proches} zombies actifs à moins \
+         de 300 m, {ms:.2} ms par tick",
+        perdu_a.unwrap_or(300)
     );
-    assert!(abattus > 0);
+    Some(Bilan { vivants, perdu_a, abattus, actifs_proches })
+}
+
+/// Densité d'une campagne (environ 50 zombies au km²) : le groupe tient, le bruit de
+/// ses tirs attire les zombies à 500 m à la ronde, il les abat et dégage la zone.
+#[test]
+fn groupe_de_brest_arme_tient_a_la_densite_d_une_campagne() {
+    let Some(b) = combat_de_brest(0.03) else { return };
+    assert!(b.vivants >= 6, "{} sur 8 seulement", b.vivants);
+    assert!(b.abattus >= 100, "{} abattus", b.abattus);
+    assert!(b.actifs_proches <= 10, "{} zombies encore actifs", b.actifs_proches);
+}
+
+/// Centre-ville, un zombie par habitant : le bruit des tirs attire des milliers de
+/// zombies ; un groupe isolé qui tient sa position est submergé (voulu : en ville, il
+/// faut des véhicules, des constructions ou se replier).
+#[test]
+fn groupe_de_brest_arme_submerge_en_centre_ville() {
+    let Some(b) = combat_de_brest(1.0) else { return };
+    assert!(b.perdu_a.is_some(), "groupe encore là ({} sur 8)", b.vivants);
+    assert!(b.abattus >= 50, "{} abattus", b.abattus);
 }
 
 #[test]
