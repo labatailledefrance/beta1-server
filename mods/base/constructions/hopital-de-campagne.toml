@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+# Hôpital de campagne (documentation/game-elements/units/soutien/hopital-de-campagne.md ;
+# CONSTRUCTIONS.md ; A-18) : un module en conteneur où l'on opère les blessés graves, avec
+# les médicaments et le matériel médical du dépôt à portée. Bâti par les sapeurs en
+# attendant le personnel de santé et les ouvriers. Dimensions, lits, coût et durée :
+# hypothèses (D-06).
+[construction]
+categorie = "soutien"
+longueur = 12.0
+largeur = 6.0
+hauteur = 3.0
+cout = { "conteneurs-maritimes-20-pieds" = 2.0, "materiel-medical" = 100.0 }
+batisseurs = ["sapeur"]
+batisseurs_min = 2
+# min.
+duree = 120.0
+# On y entre : ses cases ne ferment pas le passage.
+franchissable = true
+
+[construction.hopital]
+lits = 4
+rayon = 30.0

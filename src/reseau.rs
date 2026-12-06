@@ -727,6 +727,7 @@ type VueUnite = (
     Option<&'static Feu>,
     Option<(&'static Carburant, &'static Passagers)>,
     &'static Trajet,
+    Option<&'static crate::sante::Sante>,
 );
 
 /// Ce que l'instantané lit d'un aéronef.
@@ -823,7 +824,7 @@ fn broadcast_state(
     let mut chemins = Itineraires::new();
     let mut vues: Vec<UniteVue> = unites
         .iter()
-        .map(|(u, m, o, i, mordue, feu, vehicule, trajet)| {
+        .map(|(u, m, o, i, mordue, feu, vehicule, trajet, sante)| {
             let mut drapeaux = 0;
             if mordue.is_some() {
                 drapeaux |= U_MORDUE;
@@ -834,7 +835,7 @@ fn broadcast_state(
             if feu.is_some_and(|f| f.armes.iter().any(|a| a.dernier + 2 > tick.0 && a.total > 0)) {
                 drapeaux |= U_TIRE;
             }
-            let but = o.but();
+            let but = crate::sante::but_voulu(o, sante);
             chemins.insert(u.numero, cache.itineraire(u.numero, but, trajet));
             let vehicule = vehicule.map(|(c, p)| {
                 let plein = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()).map_or(1.0, |v| v.reservoir);
@@ -865,6 +866,7 @@ fn broadcast_state(
                 vehicule,
                 munitions,
                 tourelle,
+                sante: sante.map(crate::sante::Sante::vue),
             }
         })
         .collect();

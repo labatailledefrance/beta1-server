@@ -8,6 +8,9 @@
 //! dure ; elle disparaît quand l'unité est ravitaillée (ou n'est plus). Le réseau envoie
 //! la liste entière à tous les clients quand elle change ([`Alertes::version`]).
 //!
+//! Santé (A-17, A-18) : blessé grave, blessé psychique, débandade, usure au seuil de la
+//! relève, malade sans soin, faim ou soif pressante (pas de vivres à portée).
+//!
 //! Elles se déduisent de l'état : ni dans le hash d'état, ni dans l'instantané (après une
 //! reprise, elles réapparaissent à la première seconde, avec ce tick d'apparition).
 
@@ -40,15 +43,25 @@ pub struct AlertesPlugin;
 
 impl Plugin for AlertesPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Alertes>().add_systems(FixedUpdate, relever.in_set(Phase::Nettoyage));
+        app.init_resource::<Alertes>()
+            .add_systems(FixedUpdate, relever.in_set(Phase::Nettoyage).after(crate::unites::Deceder));
     }
 }
+
+/// Ce que le relevé lit d'une unité.
+type EtatAlerte = (
+    &'static Unite,
+    &'static Mobile,
+    Option<&'static Feu>,
+    Option<&'static Carburant>,
+    Option<&'static crate::sante::Sante>,
+);
 
 /// Relève les alertes, une fois par seconde.
 fn relever(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
-    unites: Query<(&Unite, &Mobile, Option<&Feu>, Option<&Carburant>)>,
+    unites: Query<EtatAlerte>,
     avions: Query<(&Aeronef, &Vol, &Avion)>,
     mut alertes: ResMut<Alertes>,
 ) {
@@ -63,7 +76,8 @@ fn relever(
     };
     // Relevées par unité puis par avion (même suite de numéros), triées ensuite.
     let mut toutes = Vec::new();
-    for (u, m, feu, carburant) in liste {
+    let regles = catalogue.sante().copied();
+    for (u, m, feu, carburant, sante) in liste {
         let Some(t) = catalogue.unite(u.genre) else { continue };
         let munitions = feu.is_some_and(|f| {
             t.armes.iter().zip(&f.armes).any(|(d, e)| (e.restant() as f32) < t.seuil_alerte * d.total() as f32)
@@ -72,7 +86,23 @@ fn relever(
             (Some(c), Some(v)) => c.litres < v.seuil_alerte * v.reservoir,
             _ => false,
         };
-        for (vrai, genre) in [(munitions, GenreAlerte::MunitionsBasses), (carburant, GenreAlerte::CarburantBas)] {
+        let s = sante.zip(regles);
+        let grave = sante.is_some_and(|s| matches!(s.blessure, crate::sante::Blessure::Grave { .. }));
+        let psychique = sante.is_some_and(|s| s.psychique > 0.0);
+        let debandade = sante.is_some_and(|s| s.debandade.is_some());
+        let releve = s.is_some_and(|(s, r)| s.usure >= r.seuil_releve && s.psychique == 0.0);
+        let malade = sante.is_some_and(|s| s.malade == Some(0));
+        let vivres = s.is_some_and(|(s, r)| s.faim > r.seuil_besoins || s.soif > r.seuil_besoins);
+        for (vrai, genre) in [
+            (munitions, GenreAlerte::MunitionsBasses),
+            (carburant, GenreAlerte::CarburantBas),
+            (grave, GenreAlerte::BlesseGrave),
+            (psychique, GenreAlerte::BlessePsychique),
+            (debandade, GenreAlerte::Debandade),
+            (releve, GenreAlerte::Releve),
+            (malade, GenreAlerte::Malade),
+            (vivres, GenreAlerte::Vivres),
+        ] {
             if vrai {
                 toutes.push(deja(u.numero, genre).unwrap_or(AlerteVue {
                     unite: u.numero,

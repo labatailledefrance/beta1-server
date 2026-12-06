@@ -1,0 +1,224 @@
+//! Santé, moral et usure (A-16 à A-18) : vivres au dépôt et alerte sans dépôt, blessé grave
+//! opéré à l'hôpital de campagne ou mort sans lui, débandade, décontamination, déterminisme.
+
+mod commun;
+
+use std::path::Path;
+
+use bevy::prelude::*;
+
+use beta1_common::catalogue::IdRessource;
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::{Consigne, GenreAlerte};
+use beta1_server::alertes::Alertes;
+use beta1_server::app::{self, Monde};
+use beta1_server::catalogue::{self, Catalogue};
+use beta1_server::corps::{Corps, Tombe};
+use beta1_server::determinisme::StateHash;
+use beta1_server::logistique::Depot;
+use beta1_server::sante::{Blesse, Blessure, Sante};
+use beta1_server::unites::{OrdreJoueur, Unite};
+
+/// Tile des groupes (tiles d'essai : bâti pour i < 100, rivière en j = 250, mer en j = 0).
+const T: TileId = TileId { ix: 146, iy: 6837 };
+/// Numéros (à partir de 1) : huit fantassins près du dépôt et de l'hôpital, puis un fusilier isolé.
+const ISOLE: u32 = 9;
+
+/// Mod `base` et un mod d'essai : un groupe de combat en (-100, 100) de `T`, à côté d'un dépôt
+/// (vivres, eau, soins) et d'un hôpital de campagne bâti ; un fusilier seul en (300, 300), loin
+/// de tout ; sans zombie. Règles de santé de `base`, sauf un délai de chirurgie d'une minute et
+/// un ramassage des corps d'un par seconde.
+fn catalogue() -> Catalogue {
+    let d = commun::dossier();
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base");
+    std::os::unix::fs::symlink(&base, d.join("base")).unwrap();
+    std::fs::create_dir_all(d.join("essai-sante/scenarios")).unwrap();
+    std::fs::create_dir_all(d.join("essai-sante/sante")).unwrap();
+    std::fs::write(
+        d.join("essai-sante/mod.toml"),
+        "id = \"essai-sante\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n",
+    )
+    .unwrap();
+    let sante = std::fs::read_to_string(base.join("sante/sante.toml"))
+        .unwrap()
+        .replace("delai_chirurgie = 7200.0", "delai_chirurgie = 60.0")
+        .replace("debit_decontamination = 2.0", "debit_decontamination = 60.0");
+    std::fs::write(d.join("essai-sante/sante/sante.toml"), sante).unwrap();
+    std::fs::write(
+        d.join("essai-sante/scenarios/officiel.toml"),
+        r#"[scenario]
+graine = 2030
+densite_zombies = 0.0
+type_zombie = "ordinaire"
+zones_peuplees = []
+tiles_actives = [{ zone = "LAMB93", x = [146, 146], y = [6837, 6837] }]
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146400.0
+y = 6837600.0
+membres = ["chef-de-groupe", "fusilier", "fusilier", "mitrailleur", "fusilier", "fusilier", "fusilier", "mitrailleur"]
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146800.0
+y = 6837800.0
+membres = ["fusilier"]
+[[scenario.depots]]
+zone = "LAMB93"
+x = 146420.0
+y = 6837600.0
+rayon = 60.0
+stocks = { "rations-de-combat" = 100.0, "eau-potable" = 1000.0, "medicaments" = 10.0, "materiel-medical" = 50.0 }
+[[scenario.constructions]]
+type = "hopital-de-campagne"
+zone = "LAMB93"
+x = 146400.0
+y = 6837620.0
+"#,
+    )
+    .unwrap();
+    catalogue::charger(&d, &["base".to_owned(), "essai-sante".to_owned()]).unwrap()
+}
+
+fn monde(threads: usize) -> App {
+    let p = commun::ouvrir(&[&[T]]);
+    let m = Monde::new(catalogue(), Some(p), "officiel").unwrap();
+    let mut a = app::app(m, threads, false);
+    app::avancer_de(&mut a, 40);
+    a
+}
+
+fn ressource(a: &App, id: &str) -> IdRessource {
+    a.world().resource::<Catalogue>().id_ressource(id).unwrap()
+}
+
+/// Santé de chaque unité, par numéro.
+fn santes(a: &mut App) -> Vec<(u32, Sante)> {
+    let mut q = a.world_mut().query::<(&Unite, &Sante)>();
+    let mut v: Vec<_> = q.iter(a.world()).map(|(u, s)| (u.numero, *s)).collect();
+    v.sort_unstable_by_key(|x| x.0);
+    v
+}
+
+fn sante(a: &mut App, numero: u32) -> Option<Sante> {
+    santes(a).into_iter().find(|x| x.0 == numero).map(|x| x.1)
+}
+
+/// Change la santé des unités `numeros`.
+fn changer(a: &mut App, numeros: &[u32], f: impl Fn(&mut Sante)) {
+    let mut q = a.world_mut().query::<(&Unite, &mut Sante)>();
+    for (u, mut s) in q.iter_mut(a.world_mut()) {
+        if numeros.contains(&u.numero) {
+            f(&mut s);
+        }
+    }
+}
+
+fn depot(a: &mut App) -> Depot {
+    let mut q = a.world_mut().query::<&Depot>();
+    q.iter(a.world()).find(|d| d.numero == 0).unwrap().clone()
+}
+
+fn alertes(a: &App) -> Vec<(u32, GenreAlerte)> {
+    a.world().resource::<Alertes>().liste.iter().map(|x| (x.unite, x.genre)).collect()
+}
+
+#[test]
+fn chacun_a_sa_sante_sauf_les_vehicules() {
+    let mut a = monde(2);
+    let v = santes(&mut a);
+    assert_eq!(v.len(), 9);
+    assert!(v.iter().all(|(_, s)| s.moral == 1.0 && s.fatigue == 0.0 && s.experience == 0.0));
+}
+
+#[test]
+fn vivres_au_depot_alerte_sans_depot() {
+    let mut a = monde(2);
+    let (rations, eau) = (ressource(&a, "rations-de-combat"), ressource(&a, "eau-potable"));
+    changer(&mut a, &(1..=ISOLE).collect::<Vec<_>>(), |s| {
+        s.faim = 0.6;
+        s.soif = 0.8;
+    });
+    app::avancer_de(&mut a, 40);
+    for (n, s) in santes(&mut a) {
+        if n == ISOLE {
+            assert!(s.faim > 0.6 && s.soif > 0.8, "{n} : personne ne le sert");
+        } else {
+            assert!(s.faim < 0.01 && s.soif < 0.01, "{n} : servi au dépôt ({s:?})");
+        }
+    }
+    let d = depot(&mut a);
+    assert_eq!(d.quantite(rations), 100.0 - 8.0);
+    assert_eq!(d.quantite(eau), 1000.0 - 16.0);
+    assert!(alertes(&a).contains(&(ISOLE, GenreAlerte::Vivres)));
+    assert!(!alertes(&a).iter().any(|x| x.0 < ISOLE && x.1 == GenreAlerte::Vivres));
+}
+
+#[test]
+fn blesse_grave_opere_a_l_hopital_ou_mort_sans() {
+    let mut a = monde(2);
+    let medicaments = ressource(&a, "medicaments");
+    a.world_mut().write_message(Blesse { unite: 2, grave: true });
+    a.world_mut().write_message(Blesse { unite: ISOLE, grave: true });
+    app::avancer_de(&mut a, 40);
+    // Près de l'hôpital, il est opéré tout de suite ; l'isolé attend, l'alerte levée.
+    assert!(matches!(sante(&mut a, 2).unwrap().blessure, Blessure::Operee { .. }));
+    assert!(sante(&mut a, 2).unwrap().inapte());
+    assert!(depot(&mut a).quantite(medicaments) < 10.0);
+    assert!(matches!(sante(&mut a, ISOLE).unwrap().blessure, Blessure::Grave { .. }));
+    assert!(alertes(&a).contains(&(ISOLE, GenreAlerte::BlesseGrave)));
+    let corps = a.world().resource::<Corps>().total();
+    // Une minute plus tard, l'isolé est mort de ses blessures : son corps reste, il ne se relève pas.
+    app::avancer_de(&mut a, 1300);
+    assert!(sante(&mut a, ISOLE).is_none());
+    assert_eq!(a.world().resource::<Corps>().total(), corps + 1);
+    assert!(sante(&mut a, 2).is_some());
+}
+
+#[test]
+fn debandade_puis_ressaisie() {
+    let mut a = monde(2);
+    changer(&mut a, &[3], |s| s.moral = 0.1);
+    app::avancer_de(&mut a, 20);
+    let s = sante(&mut a, 3).unwrap();
+    assert!(s.debandade.is_some() && !s.peut_tirer());
+    assert!(alertes(&a).contains(&(3, GenreAlerte::Debandade)));
+    changer(&mut a, &[3], |s| s.moral = 0.5);
+    app::avancer_de(&mut a, 20);
+    assert!(sante(&mut a, 3).unwrap().debandade.is_none());
+}
+
+#[test]
+fn decontamination_en_tas() {
+    let mut a = monde(2);
+    let corps = ressource(&a, "corps");
+    let zone = Pos { tile: T, local: [-100.0, 150.0] };
+    let tas = zone.offset([25.0, 0.0]);
+    a.world_mut().write_message(Tombe { pos: tas, nombre: 5 });
+    app::avancer_de(&mut a, 1);
+    assert_eq!(a.world().resource::<Corps>().en(tas), 5);
+    a.world_mut().write_message(OrdreJoueur { unites: vec![2, 3], consigne: Consigne::Decontaminer { zone } });
+    app::avancer_de(&mut a, 1200);
+    assert_eq!(a.world().resource::<Corps>().en(tas), 0, "tous ramassés");
+    let mut q = a.world_mut().query::<&Depot>();
+    let ramasses: f32 = q.iter(a.world()).filter(|d| d.sol).map(|d| d.quantite(corps)).sum();
+    assert_eq!(ramasses, 5.0, "en tas au centre de la zone");
+    // Le travail donne de l'expérience (l'usure gagnée retombe au repos, en tile sûre).
+    assert!(sante(&mut a, 2).unwrap().experience > 0.0);
+    assert_eq!(sante(&mut a, 4).unwrap().experience, 0.0);
+}
+
+#[test]
+fn meme_hash_a_1_et_4_threads() {
+    let hash = |threads| {
+        let mut a = monde(threads);
+        a.world_mut().write_message(Blesse { unite: 3, grave: false });
+        a.world_mut().write_message(Blesse { unite: ISOLE, grave: true });
+        changer(&mut a, &[5], |s| s.moral = 0.1);
+        changer(&mut a, &[6, 7], |s| s.faim = 0.9);
+        app::avancer_de(&mut a, 1600);
+        (a.world().resource::<StateHash>().0, santes(&mut a).len())
+    };
+    let un = hash(1);
+    assert_eq!(un.1, 8);
+    assert_eq!(un, hash(4));
+}

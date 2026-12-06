@@ -1,0 +1,94 @@
+#:schema ../../../schema/objet.schema.json
+# Règles de santé, de moral et d'usure (A-16, A-17, A-18 ; SYSTEMES, soldats, corps et
+# maladies) : un seul objet de ce genre. Jauges dans [0, 1] ; taux par heure de jeu, durées
+# en secondes, distances en mètres. Toutes les valeurs sont des hypothèses, à régler en tests
+# de jeu (D-06).
+[sante.ressources]
+ration = "rations-de-combat"
+eau = "eau-potable"
+medicaments = "medicaments"
+materiel = "materiel-medical"
+vetements = "vetements-chauds"
+couvertures = "couvertures"
+corps = "corps"
+
+[sante.parametres]
+# Besoins : une ration par jour (au seuil de 0,5 après 24 h), 2 L d'eau toutes les 8 h.
+faim_par_heure = 0.021
+soif_par_heure = 0.0625
+seuil_vivres = 0.5
+eau_par_prise = 2.0
+# Fatigue : une journée de marche fatigue, une nuit de repos repose.
+fatigue_marche_par_heure = 0.06
+fatigue_course_par_heure = 0.4
+fatigue_travail_par_heure = 0.1
+fatigue_combat_par_heure = 0.15
+repos_par_heure = 0.12
+# Moral.
+moral_repos_par_heure = 0.05
+moral_chef_par_heure = 0.03
+moral_combat_par_heure = 0.04
+moral_besoins_par_heure = 0.05
+seuil_besoins = 0.7
+moral_perte_ami = 0.05
+moral_perte_chef = 0.15
+moral_corps_par_heure = 0.06
+rayon_pertes = 100.0
+seuil_debandade = 0.2
+sortie_debandade = 0.4
+distance_fuite = 200.0
+rayon_chef = 50.0
+precision_chef = 0.1
+# Usure psychologique : une trentaine d'heures de combat mènent au blessé psychique.
+usure_combat_par_heure = 0.025
+usure_perte_ami = 0.02
+usure_perte_chef = 0.08
+usure_corps_par_heure = 0.04
+usure_repos_par_heure = 0.02
+seuil_releve = 0.6
+seuil_psychique = 0.8
+marge_retour = 0.05
+# Un jour de jeu.
+duree_psychique = 86400.0
+# Blessures.
+accident_chantier_par_heure = 0.002
+accident_vehicule_par_heure = 0.0005
+facteur_fatigue = 2.0
+eclats = 0.5
+part_grave = 0.4
+# Deux heures pour être opéré ; une demi-heure d'opération ; trois jours de convalescence.
+delai_chirurgie = 7200.0
+duree_chirurgie = 1800.0
+duree_convalescence = 259200.0
+part_amputation = 0.15
+duree_legere = 21600.0
+medicaments_chirurgie = 0.5
+materiel_chirurgie = 2.0
+materiel_legere = 0.2
+vitesse_grave = 0.3
+malus = 0.7
+lits_hopital = 20.0
+rayon_hopital = 150.0
+rayon_tenu = 300.0
+# Expérience.
+xp_abattu = 0.002
+xp_combat_par_heure = 0.01
+xp_travail_par_heure = 0.01
+precision_xp = 0.5
+resistance_xp = 0.5
+rendement_xp = 0.5
+# Maladie : cent corps dans une case de 100 m doublent le risque de fond vingt fois.
+risque_fond = 0.05
+risque_corps = 0.01
+flou = 0.1
+maladie_par_heure = 0.002
+temperature_froid = 5.0
+echelle_froid = 10.0
+protection_vetements = 0.4
+protection_couvertures = 0.3
+protection_abri = 0.5
+medicaments_maladie = 0.1
+duree_guerison = 172800.0
+mortalite_par_heure = 0.005
+risque_decontamination = 1.0
+debit_decontamination = 2.0

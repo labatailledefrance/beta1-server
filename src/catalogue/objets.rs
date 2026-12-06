@@ -46,6 +46,11 @@ pub enum Objet {
     Style(Box<Style>),
     /// Surcharge des constantes de marée là où FES2022 se trompe (A-11).
     SurchargeMaree(SurchargeMaree),
+    /// Règles de santé, de moral et d'usure (A-16 à A-18) : un objet de ce genre au plus ;
+    /// sans lui, la santé n'est pas simulée.
+    Sante(Box<Sante>),
+    /// Régiment et ses traits (SYSTEMES, traits de régiment).
+    Regiment(Regiment),
 }
 
 impl Objet {
@@ -64,6 +69,8 @@ impl Objet {
             Objet::Construction(_) => "construction",
             Objet::Style(_) => "style",
             Objet::SurchargeMaree(_) => "surcharge_maree",
+            Objet::Sante(_) => "sante",
+            Objet::Regiment(_) => "regiment",
         }
     }
 
@@ -82,6 +89,8 @@ impl Objet {
             Objet::Construction(c) => c.verifier(erreurs),
             Objet::Style(s) => s.verifier(erreurs),
             Objet::SurchargeMaree(s) => s.verifier(erreurs),
+            Objet::Sante(s) => s.parametres.verifier(erreurs),
+            Objet::Regiment(r) => r.verifier(erreurs),
         }
     }
 }
@@ -338,6 +347,21 @@ pub struct Construction {
     /// Emplacement d'avion : où stationne un avion, rattaché à une piste (bases aériennes).
     #[serde(default)]
     pub emplacement: Option<EmplacementAvion>,
+    /// Hôpital de campagne : on y opère les blessés graves (A-18).
+    #[serde(default)]
+    pub hopital: Option<HopitalCampagne>,
+}
+
+/// Ce qu'un hôpital de campagne a de plus qu'une autre construction (A-18).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HopitalCampagne {
+    /// Blessés opérés à la fois, au plus.
+    #[schemars(range(min = 1, max = 1000))]
+    pub lits: u16,
+    /// Rayon où il prend les blessés (m).
+    #[schemars(range(min = 1.0, max = 1000.0))]
+    pub rayon: f64,
 }
 
 /// Ce qu'un emplacement d'avion a de plus qu'une autre construction.
@@ -369,6 +393,12 @@ impl Construction {
         borne("largeur", self.largeur, 0.1, 100.0, erreurs);
         borne("hauteur", self.hauteur, 0.1, 30.0, erreurs);
         borne("duree", self.duree, 0.1, 10080.0, erreurs);
+        if let Some(h) = &self.hopital {
+            if !(1..=1000).contains(&h.lits) {
+                erreurs.push(format!("hopital.lits = {} : de 1 à 1000", h.lits));
+            }
+            borne("hopital.rayon", h.rayon, 1.0, 1000.0, erreurs);
+        }
         if !(1..=beta1_common::catalogue::MAX_NIVEAUX).contains(&self.niveaux) {
             erreurs.push(format!("niveaux = {} : de 1 à {}", self.niveaux, beta1_common::catalogue::MAX_NIVEAUX));
         }
@@ -645,6 +675,9 @@ pub struct Groupe {
     #[serde(default = "rayon_degage")]
     #[schemars(range(min = 0.0, max = 1000.0))]
     pub rayon_degage: f64,
+    /// Régiment (identifiant d'un objet `regiment`), dont les traits s'appliquent à ses membres.
+    #[serde(default)]
+    pub regiment: Option<String>,
 }
 
 fn rayon_degage() -> f64 {
@@ -826,6 +859,231 @@ pub struct Unite {
     #[serde(default = "seuil_alerte")]
     #[schemars(range(min = 0.0, max = 1.0))]
     pub seuil_alerte: f64,
+    /// Équipe sanitaire (A-16) : elle manipule les corps sans risque de tomber malade.
+    #[serde(default)]
+    pub sanitaire: bool,
+    /// Poste à l'arrière d'un amputé de ce type, pertinent pour son métier (identifiant d'un
+    /// objet `unite`, un fantassin) ; sans poste, l'amputé devient blessé de guerre (A-18).
+    #[serde(default)]
+    pub reaffectation: Option<String>,
+}
+
+/// Déclare [`ParametresSante`] (réels bornés, comme [`parametres!`]) et sa compilation : mêmes
+/// noms que dans [`beta1_common::catalogue::ReglesSante`].
+macro_rules! parametres_sante {
+    ( $( #[doc = $doc:literal] $champ:ident : [$min:literal, $max:literal], )* ) => {
+        parametres! {
+            /// Paramètres de santé : jauges dans [0, 1], taux par heure de jeu, durées en
+            /// secondes, distances en mètres. Hypothèses, à régler en tests de jeu (D-06).
+            pub struct ParametresSante {
+                $( #[doc = $doc] $champ: [$min, $max], )*
+            }
+        }
+
+        impl ParametresSante {
+            /// Règles compilées : ces paramètres, et les ressources de `ressources`.
+            pub fn regles(
+                &self,
+                ressources: beta1_common::catalogue::ReglesSante,
+            ) -> beta1_common::catalogue::ReglesSante {
+                beta1_common::catalogue::ReglesSante { $( $champ: self.$champ as f32, )* ..ressources }
+            }
+        }
+    };
+}
+
+parametres_sante! {
+    /// Faim gagnée par heure.
+    faim_par_heure: [0.0, 1.0],
+    /// Soif gagnée par heure.
+    soif_par_heure: [0.0, 1.0],
+    /// Au-delà, la personne demande une ration ou de l'eau ; une prise remet la jauge à zéro.
+    seuil_vivres: [0.0, 1.0],
+    /// Eau bue par prise (L).
+    eau_par_prise: [0.0, 20.0],
+    /// Fatigue gagnée par heure de marche.
+    fatigue_marche_par_heure: [0.0, 10.0],
+    /// Fatigue gagnée par heure de course.
+    fatigue_course_par_heure: [0.0, 10.0],
+    /// Fatigue gagnée par heure de travail (chantier, corps).
+    fatigue_travail_par_heure: [0.0, 10.0],
+    /// Fatigue gagnée par heure de combat.
+    fatigue_combat_par_heure: [0.0, 10.0],
+    /// Fatigue perdue par heure de repos.
+    repos_par_heure: [0.0, 10.0],
+    /// Moral regagné par heure hors combat, besoins satisfaits.
+    moral_repos_par_heure: [0.0, 10.0],
+    /// Moral regagné en plus par heure, chef de groupe vivant à portée.
+    moral_chef_par_heure: [0.0, 10.0],
+    /// Moral perdu par heure de combat.
+    moral_combat_par_heure: [0.0, 10.0],
+    /// Moral perdu par heure quand un besoin est pressant.
+    moral_besoins_par_heure: [0.0, 10.0],
+    /// Seuil des besoins pressants (faim, soif, fatigue).
+    seuil_besoins: [0.0, 1.0],
+    /// Moral perdu à la mort d'un ami à portée.
+    moral_perte_ami: [0.0, 1.0],
+    /// Moral perdu par le groupe à la mort de son chef.
+    moral_perte_chef: [0.0, 1.0],
+    /// Moral perdu par heure de manipulation des corps.
+    moral_corps_par_heure: [0.0, 10.0],
+    /// Portée où la mort d'un ami se ressent (m).
+    rayon_pertes: [0.0, 5000.0],
+    /// Sous ce moral, la personne se débande.
+    seuil_debandade: [0.0, 1.0],
+    /// Moral à retrouver pour cesser la débandade.
+    sortie_debandade: [0.0, 1.0],
+    /// Distance de fuite d'une débandade (m).
+    distance_fuite: [10.0, 5000.0],
+    /// Portée du chef de groupe (m).
+    rayon_chef: [0.0, 1000.0],
+    /// Précision en plus, chef de groupe à portée (fraction).
+    precision_chef: [0.0, 1.0],
+    /// Usure gagnée par heure de combat.
+    usure_combat_par_heure: [0.0, 10.0],
+    /// Usure gagnée à la mort d'un ami à portée.
+    usure_perte_ami: [0.0, 1.0],
+    /// Usure gagnée par le groupe à la mort de son chef.
+    usure_perte_chef: [0.0, 1.0],
+    /// Usure gagnée par heure de manipulation des corps.
+    usure_corps_par_heure: [0.0, 10.0],
+    /// Usure perdue par heure de repos en tile sûre.
+    usure_repos_par_heure: [0.0, 10.0],
+    /// Usure de l'alerte « relève ».
+    seuil_releve: [0.0, 1.0],
+    /// Au-delà, la personne devient blessé psychique.
+    seuil_psychique: [0.0, 1.0],
+    /// Le blessé psychique revient avec cette usure de moins que le seuil.
+    marge_retour: [0.0, 1.0],
+    /// Inaptitude d'un blessé psychique, en tile sûre (s).
+    duree_psychique: [0.0, 2592000.0],
+    /// Chance d'accident par heure de travail sur un chantier.
+    accident_chantier_par_heure: [0.0, 1.0],
+    /// Chance d'accident par heure à bord d'un véhicule terrestre en marche.
+    accident_vehicule_par_heure: [0.0, 1.0],
+    /// Le risque d'accident est multiplié par (1 + ce facteur × fatigue).
+    facteur_fatigue: [0.0, 100.0],
+    /// Chance d'une blessure par un éclat d'obus ami, au point d'impact.
+    eclats: [0.0, 1.0],
+    /// Part des blessures qui sont graves.
+    part_grave: [0.0, 1.0],
+    /// Délai où un blessé grave doit être opéré (s).
+    delai_chirurgie: [60.0, 604800.0],
+    /// Durée d'une opération (s).
+    duree_chirurgie: [1.0, 86400.0],
+    /// Inaptitude d'un blessé grave opéré (s).
+    duree_convalescence: [0.0, 2592000.0],
+    /// Part des blessés graves opérés qui sont amputés.
+    part_amputation: [0.0, 1.0],
+    /// Guérison d'une blessure légère soignée (s).
+    duree_legere: [0.0, 2592000.0],
+    /// Médicaments d'une opération (kg).
+    medicaments_chirurgie: [0.0, 100.0],
+    /// Matériel médical d'une opération (kg).
+    materiel_chirurgie: [0.0, 100.0],
+    /// Matériel médical d'une blessure légère (kg).
+    materiel_legere: [0.0, 100.0],
+    /// Facteur de vitesse d'un blessé grave (porté par ses camarades).
+    vitesse_grave: [0.0, 1.0],
+    /// Facteur de précision et de vitesse d'un blessé léger ou d'un malade.
+    malus: [0.0, 1.0],
+    /// Lits d'un hôpital fixe.
+    lits_hopital: [0.0, 1000.0],
+    /// Rayon où un hôpital fixe prend les blessés (m).
+    rayon_hopital: [0.0, 2000.0],
+    /// Un hôpital fixe opère s'il n'a aucun zombie à moins de cette distance (m).
+    rayon_tenu: [0.0, 5000.0],
+    /// Expérience gagnée par zombie abattu.
+    xp_abattu: [0.0, 1.0],
+    /// Expérience gagnée par heure de combat.
+    xp_combat_par_heure: [0.0, 1.0],
+    /// Expérience gagnée par heure de travail.
+    xp_travail_par_heure: [0.0, 1.0],
+    /// Précision en plus à expérience 1 (fraction).
+    precision_xp: [0.0, 2.0],
+    /// Usure gagnée en moins à expérience 1 (fraction).
+    resistance_xp: [0.0, 1.0],
+    /// Rendement en plus au travail à expérience 1 (fraction).
+    rendement_xp: [0.0, 2.0],
+    /// Risque sanitaire partout, sans source.
+    risque_fond: [0.0, 10.0],
+    /// Risque sanitaire par corps dans la case de 100 m.
+    risque_corps: [0.0, 10.0],
+    /// Part du risque d'une case qui déborde sur chacune de ses voisines.
+    flou: [0.0, 0.125],
+    /// Chance de tomber malade par heure, à risque 1, sans froid, ni faim ni fatigue.
+    maladie_par_heure: [0.0, 1.0],
+    /// Température ressentie (°C) sous laquelle on a froid.
+    temperature_froid: [-50.0, 40.0],
+    /// Écart de température (°C) qui double la chance de tomber malade.
+    echelle_froid: [0.1, 100.0],
+    /// Part du froid qu'enlèvent les vêtements chauds.
+    protection_vetements: [0.0, 1.0],
+    /// Part du froid qu'enlèvent les couvertures.
+    protection_couvertures: [0.0, 1.0],
+    /// Part du froid qu'enlève un abri (à bord).
+    protection_abri: [0.0, 1.0],
+    /// Médicaments pour soigner un malade (kg).
+    medicaments_maladie: [0.0, 100.0],
+    /// Guérison d'un malade soigné (s).
+    duree_guerison: [0.0, 2592000.0],
+    /// Chance de mourir par heure d'un malade sans médicaments.
+    mortalite_par_heure: [0.0, 1.0],
+    /// Risque sanitaire en plus en manipulant les corps (hors équipes sanitaires).
+    risque_decontamination: [0.0, 100.0],
+    /// Corps ramassés par minute et par personne qui décontamine.
+    debit_decontamination: [0.0, 100.0],
+}
+
+/// Ressources des règles de santé (identifiants d'objets `ressource`).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RessourcesSante {
+    /// Ration consommée quand la faim passe le seuil.
+    pub ration: String,
+    /// Eau bue quand la soif passe le seuil (en litres).
+    pub eau: String,
+    /// Médicaments : malades, chirurgie.
+    pub medicaments: String,
+    /// Matériel médical : chirurgie, blessures légères.
+    pub materiel: String,
+    /// Vêtements chauds (un par personne).
+    pub vetements: String,
+    /// Couvertures (une par personne).
+    pub couvertures: String,
+    /// Corps : ce que ramasse la décontamination.
+    pub corps: String,
+}
+
+/// Règles de santé, de moral et d'usure (A-16 à A-18) : un objet `sante` au plus dans le catalogue.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Sante {
+    /// Ressources consommées : `[sante.ressources]`.
+    pub ressources: RessourcesSante,
+    /// Paramètres : `[sante.parametres]`.
+    pub parametres: ParametresSante,
+}
+
+/// Régiment et ses traits (SYSTEMES, traits de régiment).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Regiment {
+    /// Facteur des pertes de moral de ses soldats (1 par défaut : sans trait).
+    #[serde(default = "un_f64")]
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub moral: f64,
+    /// Facteur du seuil de débandade (1 par défaut ; 0 : il ne se débande jamais).
+    #[serde(default = "un_f64")]
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub debandade: f64,
+}
+
+impl Regiment {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("moral", self.moral, 0.0, 1.0, erreurs);
+        borne("debandade", self.debandade, 0.0, 1.0, erreurs);
+    }
 }
 
 /// Une munition d'une arme (RESOURCES.md : une ressource par variante) et son effet.

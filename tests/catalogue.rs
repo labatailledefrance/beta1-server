@@ -342,6 +342,44 @@ fn mod_introuvable() {
 }
 
 #[test]
+fn sante_regiments_et_reaffectation() {
+    let d = dossier();
+    mod_valide(&d, "base", &[]);
+    let base = mods_du_depot().join("base");
+    let sante = std::fs::read_to_string(base.join("sante/sante.toml")).unwrap();
+    for r in ["rations-de-combat", "eau-potable", "medicaments", "materiel-medical", "vetements-chauds", "couvertures"]
+    {
+        let t = std::fs::read_to_string(base.join(format!("ressources/{r}.toml"))).unwrap();
+        ecrire(&d, &format!("base/ressources/{r}.toml"), &t);
+    }
+    let mut textes = "zombie-ordinaire = Zombie\nregiment-a = A\n".to_owned();
+    for r in ["rations-de-combat", "eau-potable", "medicaments", "materiel-medical", "vetements-chauds", "couvertures"]
+    {
+        textes.push_str(&format!("ressource-{r} = {r}\n"));
+    }
+    ecrire(&d, "base/locales/fr/base.ftl", &textes);
+    ecrire(&d, "base/regiments/a.toml", "[regiment]\nmoral = 0.5\n");
+    ecrire(&d, "base/sante/sante.toml", &sante);
+    // Il manque la ressource des corps.
+    refuse(&d, &["base"], "ressources.corps « corps » : aucune ressource de ce nom");
+    ecrire(&d, "base/ressources/corps.toml", "[ressource]\nunite = \"piece\"\nmasse = 80.0\nvolume = 200.0\n");
+    textes.push_str("ressource-corps = Corps\n");
+    ecrire(&d, "base/locales/fr/base.ftl", &textes);
+    let c = charger(&d, &["base"]).unwrap();
+    assert_eq!(c.sante().unwrap().eau_par_prise, 2.0);
+    assert_eq!(c.regiment(c.id_regiment("a").unwrap()).unwrap().debandade, 1.0);
+    // Deux objets « sante », un paramètre hors bornes, un régiment inconnu.
+    ecrire(&d, "base/sante/autre.toml", &sante);
+    refuse(&d, &["base"], "2 objets « sante »");
+    std::fs::remove_file(d.join("base/sante/autre.toml")).unwrap();
+    ecrire(&d, "base/sante/sante.toml", &sante.replace("flou = 0.1", "flou = 0.5"));
+    refuse(&d, &["base"], "flou = 0.5 hors des bornes");
+    ecrire(&d, "base/sante/sante.toml", &sante);
+    ecrire(&d, "base/regiments/a.toml", "[regiment]\ndebandade = 2.0\n");
+    refuse(&d, &["base"], "debandade = 2 hors des bornes");
+}
+
+#[test]
 fn toutes_les_erreurs_d_un_coup() {
     let d = dossier();
     mod_valide(&d, "base", &[]);

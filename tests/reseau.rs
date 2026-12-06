@@ -348,6 +348,7 @@ fn unites_et_tirs_proches_de_la_vue() {
         vehicule: None,
         munitions: [None; 4],
         tourelle: None,
+        sante: None,
     };
     let m = |numero, d| beta1_common::protocol::MunitionVue {
         numero,
@@ -484,6 +485,7 @@ fn positions_de_toutes_les_unites() {
         vehicule: None,
         munitions: [None; 4],
         tourelle: None,
+        sante: None,
     };
     let a = AeronefVue {
         numero: 4,
