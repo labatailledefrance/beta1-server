@@ -9,6 +9,7 @@ const ZOMBIE: &str = "[zombie]
 vitesse_errance = 0.5
 vitesse_course = 3.0
 ecart_vitesse = 0.18
+ecart_direction = 0.35
 facteur_eau = 0.4
 periode_cap = 4.0
 cone_vision = 120.0

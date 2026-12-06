@@ -2589,6 +2589,13 @@
           "maximum": 3600.0,
           "minimum": 0.05
         },
+        "ecart_direction": {
+          "description": "Poids de l'écart individuel mêlé à la pente du champ (0 : la pente seule ; 0,35 : une vingtaine de degrés).",
+          "type": "number",
+          "format": "double",
+          "maximum": 0.9,
+          "minimum": 0.0
+        },
         "ecart_vitesse": {
           "description": "Écart de vitesse d'un zombie à l'autre, en fraction (0,18 : de -18 % à +18 %).",
           "type": "number",
@@ -2693,6 +2700,7 @@
         "vitesse_errance",
         "vitesse_course",
         "ecart_vitesse",
+        "ecart_direction",
         "facteur_eau",
         "periode_cap",
         "cone_vision",

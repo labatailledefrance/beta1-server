@@ -17,8 +17,9 @@
 //!
 //! Le champ mène au but le plus proche à pied, qui n'est pas toujours celui
 //! du zombie ; à moins de [`DROIT`] de son but, ou hors du champ, le zombie va
-//! droit. Les champs ne couvrent que les tiles actives (la couronne viendra
-//! avec les tiles voisines simulées).
+//! droit. Les champs couvrent les tiles actives, dont la couronne : les 3 × 3
+//! tiles autour de chaque unité sont actives, si bien qu'une proie est toujours à
+//! plus d'un kilomètre d'une tile inactive, au-delà de [`PORTEE`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

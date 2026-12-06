@@ -137,6 +137,8 @@ parametres! {
         vitesse_course: [0.05, 15.0],
         /// Écart de vitesse d'un zombie à l'autre, en fraction (0,18 : de -18 % à +18 %).
         ecart_vitesse: [0.0, 0.5],
+        /// Poids de l'écart individuel mêlé à la pente du champ (0 : la pente seule ; 0,35 : une vingtaine de degrés).
+        ecart_direction: [0.0, 0.9],
         /// Facteur de vitesse dans l'eau peu profonde.
         facteur_eau: [0.05, 1.0],
         /// Période de changement de cap en errance (s).
