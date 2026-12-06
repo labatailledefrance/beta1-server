@@ -8,6 +8,10 @@
 //! dure ; elle disparaît quand l'unité est ravitaillée (ou n'est plus). Le réseau envoie
 //! la liste entière à tous les clients quand elle change ([`Alertes::version`]).
 //!
+//! **Unité attaquée** : une alerte par groupe au combat (un membre a tiré ou a été mordu depuis
+//! moins de [`COMBAT`]), sur son membre de plus petit rang ; elle tombe [`COMBAT`] après le
+//! dernier coup.
+//!
 //! Santé (A-17, A-18) : blessé grave, blessé psychique, débandade, usure au seuil de la
 //! relève, malade sans soin, faim ou soif pressante (pas de vivres à portée).
 //!
@@ -23,11 +27,14 @@ use crate::aeronefs::Vol;
 use crate::aeronefs::avion::Avion;
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
-use crate::unites::{Feu, Mobile, Unite};
+use crate::unites::{Feu, Mobile, Mordue, Unite};
 use crate::vehicules::Carburant;
 
 /// Période du relevé (ticks) : 1 s.
 const PERIODE: u64 = 20;
+/// Un groupe reste « attaqué » ce temps après le dernier coup ou la dernière morsure (ticks) :
+/// 30 s, plus long que les pauses entre deux rafales et qu'un rechargement.
+pub const COMBAT: u64 = 30 * 20;
 
 /// Alertes en cours, (unité, genre) strictement croissants, [`MAX_ALERTES`] au plus.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
@@ -55,6 +62,7 @@ type EtatAlerte = (
     Option<&'static Feu>,
     Option<&'static Carburant>,
     Option<&'static crate::sante::Sante>,
+    Option<&'static Mordue>,
 );
 
 /// Relève les alertes, une fois par seconde.
@@ -77,7 +85,29 @@ fn relever(
     // Relevées par unité puis par avion (même suite de numéros), triées ensuite.
     let mut toutes = Vec::new();
     let regles = catalogue.sante().copied();
-    for (u, m, feu, carburant, sante) in liste {
+    // Groupes au combat : groupe → (rang, numéro, position) de son membre de plus petit rang.
+    let mut combats: std::collections::BTreeMap<u32, (u16, u32, beta1_common::geo::Pos)> = Default::default();
+    let t = tick.0;
+    let recent = |dernier: u64| dernier + COMBAT > t;
+    let mut ancres: std::collections::BTreeMap<u32, (u16, u32, beta1_common::geo::Pos)> = Default::default();
+    for &(u, m, feu, _, _, mordue) in &liste {
+        let a = ancres.entry(u.groupe).or_insert((u.rang, u.numero, m.pos));
+        if (u.rang, u.numero) < (a.0, a.1) {
+            *a = (u.rang, u.numero, m.pos);
+        }
+        let tire = feu.is_some_and(|f| f.armes.iter().any(|a| a.total > 0 && recent(a.dernier)));
+        if tire || mordue.is_some_and(|x| recent(x.depuis)) {
+            combats.insert(u.groupe, (0, 0, m.pos));
+        }
+    }
+    for (g, c) in combats.iter_mut() {
+        *c = ancres[g];
+    }
+    for (_, numero, pos) in combats.into_values() {
+        let genre = GenreAlerte::Attaquee;
+        toutes.push(deja(numero, genre).unwrap_or(AlerteVue { unite: numero, genre, pos, depuis: t }));
+    }
+    for (u, m, feu, carburant, sante, _) in liste {
         let Some(t) = catalogue.unite(u.genre) else { continue };
         let munitions = feu.is_some_and(|f| {
             t.armes.iter().zip(&f.armes).any(|(d, e)| (e.restant() as f32) < t.seuil_alerte * d.total() as f32)
