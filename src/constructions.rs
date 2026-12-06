@@ -135,6 +135,10 @@ pub struct DemandesChantiers;
 #[derive(Resource, Debug, Clone, Default)]
 pub struct ConstructionsEnAttente(pub Vec<(u32, ConstructionInitiale)>);
 
+/// Travail des chantiers (phase Logistique, après le service des dépôts).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Travaux;
+
 /// Plugin des constructions.
 pub struct ConstructionsPlugin;
 
@@ -168,7 +172,7 @@ impl Plugin for ConstructionsPlugin {
                     .after(crate::vehicules::PleinsVehicules)
                     .before(Service),
             )
-            .add_systems(FixedUpdate, travailler.in_set(Phase::Logistique).after(Service))
+            .add_systems(FixedUpdate, travailler.in_set(Phase::Logistique).in_set(Travaux).after(Service))
             .add_systems(FixedUpdate, publier.in_set(Phase::Nettoyage));
     }
 }
@@ -396,7 +400,7 @@ fn travailler(
     mut livraisons: MessageReader<Livraison>,
     actives: Res<TilesActives>,
     (zombies, corps): (Query<&Zombies>, Res<Corps>),
-    unites: Query<(&Unite, &Mobile, &Ordre)>,
+    unites: Query<(&Unite, &Mobile, &Ordre, Option<&crate::sante::Sante>)>,
     mut constructions: Query<&mut Construction>,
     mut baties: ResMut<CasesBaties>,
     mut bloquer: MessageWriter<Bloquer>,
@@ -406,14 +410,20 @@ fn travailler(
         recues.entry(l.demandeur).or_default().push((l.ressource, l.quantite));
     }
     // Bâtisseurs à pied d'œuvre, par chantier ; positions de toutes les unités (emprise libre).
-    let mut batisseurs: BTreeMap<u32, Vec<(beta1_common::catalogue::IdUnite, Pos)>> = BTreeMap::new();
+    // Un inapte ou un homme en débandade ne travaille pas ; l'expérience donne du rendement (A-18).
+    let mut batisseurs: BTreeMap<u32, Vec<(beta1_common::catalogue::IdUnite, Pos, f32)>> = BTreeMap::new();
     let mut positions: Vec<Pos> = Vec::new();
-    for (u, m, o) in &unites {
+    let rendement = catalogue.sante().map_or(0.0, |r| r.rendement_xp);
+    for (u, m, o, sante) in &unites {
         positions.push(m.pos);
-        if let Ordre::Batir { chantier: Some(n), .. } = *o {
-            batisseurs.entry(n).or_default().push((u.genre, m.pos));
+        if let Ordre::Batir { chantier: Some(n), .. } = *o
+            && sante.is_none_or(|s| s.peut_travailler())
+        {
+            let bonus = sante.map_or(0.0, |s| s.experience * rendement);
+            batisseurs.entry(n).or_default().push((u.genre, m.pos, bonus));
         }
     }
+    let graine = catalogue.hash_court();
     let examen = tick.0.is_multiple_of(PERIODE);
     let mut liste: Vec<Mut<Construction>> = constructions.iter_mut().collect();
     liste.sort_unstable_by_key(|c| c.numero);
@@ -438,13 +448,17 @@ fn travailler(
                 }
             }
         }
-        let presents = batisseurs
+        let a_pied: Vec<f32> = batisseurs
             .get(&c.numero)
             .map(|v| {
-                v.iter().filter(|(g, p)| t.batisseurs.contains(g) && emprise.distance(*p) <= PORTEE_TRAVAIL).count()
+                v.iter()
+                    .filter(|(g, p, _)| t.batisseurs.contains(g) && emprise.distance(*p) <= PORTEE_TRAVAIL)
+                    .map(|x| x.2)
+                    .collect()
             })
-            .unwrap_or(0)
-            .min(u16::MAX as usize) as u16;
+            .unwrap_or_default();
+        let presents = a_pied.len().min(u16::MAX as usize) as u16;
+        let bonus = a_pied.iter().sum::<f32>() / a_pied.len().max(1) as f32;
         if c.presents != presents {
             c.presents = presents;
         }
@@ -469,7 +483,9 @@ fn travailler(
         }
         let pret = presents >= t.batisseurs_min && c.manque.is_empty() && !occupee;
         if pret {
-            c.travail += 1;
+            // Rendement : un tick de travail en plus, avec la chance du bonus moyen.
+            let x = beta1_common::rng::uniform(beta1_common::rng::hash3(graine, u64::from(c.numero), tick.0));
+            c.travail = (c.travail + 1 + u32::from(x < bonus)).min(c.duree.max(c.travail + 1));
         }
         let drapeaux = if c.batie() {
             0

@@ -1,6 +1,6 @@
 # beta1-server
 
-Serveur de simulation de [La Bataille de France](https://labatailledefrance.fr), jeu de reconquête de la France face aux zombies. C'est lui qui fait vivre le monde, vingt fois par seconde : zombies, unités, véhicules, aéronefs, logistique, constructions, feu, météo réelle. Il fait autorité : le [client](https://github.com/labatailledefrance/beta1-client) s'y connecte en WebSocket, affiche ce qu'il reçoit et envoie les ordres des joueurs, sans rien simuler lui-même.
+Serveur de simulation de [La Bataille de France](https://labatailledefrance.fr), jeu de reconquête de la France face aux zombies. C'est lui qui fait vivre le monde, vingt fois par seconde : zombies, unités, véhicules, aéronefs, logistique, constructions, feu, météo réelle, santé des soldats (moral, fatigue, blessures, maladies, usure). Il fait autorité : le [client](https://github.com/labatailledefrance/beta1-client) s'y connecte en WebSocket, affiche ce qu'il reçoit et envoie les ordres des joueurs, sans rien simuler lui-même.
 
 Il est écrit en Rust avec le moteur [Bevy](https://bevyengine.org), sans rendu graphique. Le code qu'il partage avec le client et la chaîne de données (protocole, formats des fichiers) est dans [beta1-common](https://github.com/labatailledefrance/beta1-common).
 
@@ -17,11 +17,12 @@ src/
   unites/             unités : ordres, trajets, tir, colonnes de véhicules
   aeronefs/           hélicoptères et avions
   logistique.rs …     un fichier par autre domaine : logistique, véhicules, constructions,
-                      feu, frappes aériennes, corps, alertes, météo, hash d'état
+                      feu, frappes aériennes, corps, santé, alertes, météo, hash d'état
   sauvegarde/         instantanés du monde et reprise au redémarrage
   reseau.rs, reseau/  WebSocket, handshake, envoi de l'état à chaque client
 mods/base/            contenu du jeu : un fichier TOML par objet (unités, armes, ressources,
-                      aéronefs, scénario, surcharges de marée…), textes en Fluent dans locales/fr/
+                      aéronefs, scénario, régiments, règles de santé, surcharges de marée…),
+                      textes en Fluent dans locales/fr/
 schema/               JSON Schemas des fichiers de mods, pour l'autocomplétion dans l'éditeur
 tests/                tests d'intégration
 Dockerfile            image de conteneur du serveur

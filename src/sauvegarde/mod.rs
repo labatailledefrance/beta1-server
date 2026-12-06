@@ -58,7 +58,7 @@ pub const GARDES: usize = 3;
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 6;
+pub const FORMAT: u32 = 7;
 /// Version du serveur, dans l'en-tête (H-01).
 pub const VERSION_SERVEUR: &str = env!("CARGO_PKG_VERSION");
 
@@ -126,6 +126,7 @@ pub struct UniteSauvee {
     pub carburant: Option<Carburant>,
     pub passagers: Option<Passagers>,
     pub cargaison: Option<Cargaison>,
+    pub sante: Option<crate::sante::Sante>,
 }
 sauver_struct!(UniteSauvee {
     unite,
@@ -139,7 +140,8 @@ sauver_struct!(UniteSauvee {
     a_bord,
     carburant,
     passagers,
-    cargaison
+    cargaison,
+    sante
 });
 
 /// Un aéronef.
@@ -206,6 +208,10 @@ pub struct Etat {
     pub itineraires_en_cours: Vec<(u32, Pos, u64)>,
     /// Tiles en cours de lecture : (tile, tick de mise en service).
     pub chargements: Vec<(TileId, u64)>,
+    /// Événements de santé en attente de la prochaine mise à jour.
+    pub file_sante: crate::sante::FileSante,
+    /// Carte de risque sanitaire.
+    pub carte_sanitaire: crate::sante::CarteSanitaire,
 }
 sauver_struct!(Etat {
     horloge,
@@ -226,6 +232,8 @@ sauver_struct!(Etat {
     champs,
     itineraires_en_cours,
     chargements,
+    file_sante,
+    carte_sanitaire,
 });
 
 /// Encode un instantané : magique, format, en-tête, somme BLAKE3 et longueur du contenu, contenu.
@@ -408,6 +416,7 @@ type LectureUnite = (
     Option<&'static Carburant>,
     Option<&'static Passagers>,
     Option<&'static Cargaison>,
+    Option<&'static crate::sante::Sante>,
 );
 
 /// Ce que l'instantané lit d'un aéronef.
@@ -452,6 +461,7 @@ fn photo(
         Res<Bilan>,
     ),
     (champs, planifications, chargements, corps): (Res<Champs>, Res<Planifications>, Res<Chargements>, Res<Corps>),
+    (file_sante, carte_sanitaire): (Res<crate::sante::FileSante>, Res<crate::sante::CarteSanitaire>),
 ) -> Etat {
     let tiles: Vec<TileSauvee> = actives
         .0
@@ -482,6 +492,7 @@ fn photo(
                 carburant,
                 passagers,
                 cargaison,
+                sante,
             )| {
                 UniteSauvee {
                     unite: *unite,
@@ -496,6 +507,7 @@ fn photo(
                     carburant: carburant.copied(),
                     passagers: passagers.cloned(),
                     cargaison: cargaison.cloned(),
+                    sante: sante.copied(),
                 }
             },
         )
@@ -547,6 +559,8 @@ fn photo(
         champs: champs.sauver(),
         itineraires_en_cours: planifications.en_cours(),
         chargements: chargements.en_cours(),
+        file_sante: file_sante.clone(),
+        carte_sanitaire: carte_sanitaire.clone(),
     }
 }
 

@@ -12,6 +12,11 @@
 //!
 //! Les plugins qui tuent écrivent [`Tombe`] (phase Combat) ; ce plugin les
 //! compte en phase Nettoyage, dans l'ordre des messages.
+//!
+//! **Décontamination** (A-16) : une personne apte qui a l'ordre `Decontaminer` et se tient
+//! sur sa case ramasse les corps, au débit des règles de santé ; chaque corps ramassé va au
+//! tas, au centre de la zone ([`CorpsRamasses`]) : un dépôt au sol de corps, que la
+//! logistique tient et que les camions chargent ensuite vers une fosse ou un incinérateur.
 
 use std::collections::BTreeMap;
 
@@ -20,7 +25,11 @@ use bevy::prelude::*;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{CASE_CORPS, CASES_CORPS};
 
-use crate::app::{Phase, Tick};
+use crate::app::{Phase, ScenarioEnCours, Tick};
+use crate::catalogue::Catalogue;
+use crate::logistique::Service;
+use crate::sante::{AU_TRAVAIL, Sante};
+use crate::unites::{Mobile, Ordre, Unite};
 
 /// Des corps tombent à cet endroit.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
@@ -30,6 +39,19 @@ pub struct Tombe {
     /// Combien.
     pub nombre: u16,
 }
+
+/// Des corps ramassés vont au tas de la zone (phase Logistique) : la logistique les y pose.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct CorpsRamasses {
+    /// Centre de la zone, où est le tas.
+    pub zone: Pos,
+    /// Combien.
+    pub nombre: u16,
+}
+
+/// Ramassage des corps (phase Logistique, avant le service des dépôts).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Ramassage;
 
 /// Corps d'une tile : nombre par case de 10 m (indice `j * 100 + i`), cases qui en ont seulement.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -103,12 +125,20 @@ pub fn case(local: [f32; 2]) -> Option<u16> {
     ((0.0..g).contains(&i) && (0.0..g).contains(&j)).then(|| (j as usize * CASES_CORPS + i as usize) as u16)
 }
 
+/// Comptage des corps tombés (phase Nettoyage) : qui écrit [`Tombe`] en Nettoyage se range avant.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Comptage;
+
 /// Plugin des corps.
 pub struct CorpsPlugin;
 
 impl Plugin for CorpsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Tombe>().init_resource::<Corps>().add_systems(FixedUpdate, compter.in_set(Phase::Nettoyage));
+        app.add_message::<Tombe>()
+            .add_message::<CorpsRamasses>()
+            .init_resource::<Corps>()
+            .add_systems(FixedUpdate, compter.in_set(Phase::Nettoyage).in_set(Comptage))
+            .add_systems(FixedUpdate, ramasser.in_set(Phase::Logistique).in_set(Ramassage).before(Service));
     }
 }
 
@@ -116,6 +146,40 @@ impl Plugin for CorpsPlugin {
 fn compter(tick: Res<Tick>, mut lus: MessageReader<Tombe>, mut corps: ResMut<Corps>) {
     for t in lus.read() {
         corps.deposer(t.pos, t.nombre, tick.0);
+    }
+}
+
+/// Une fois par seconde, ceux qui décontaminent ramassent des corps sur leur case, par numéro
+/// croissant : chacun un corps avec la chance que donne le débit des règles de santé.
+fn ramasser(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    scenario: Res<ScenarioEnCours>,
+    unites: Query<(&Unite, &Mobile, &Ordre, &Sante)>,
+    mut corps: ResMut<Corps>,
+    mut ramasses: MessageWriter<CorpsRamasses>,
+) {
+    if !tick.0.is_multiple_of(crate::sante::PERIODE) {
+        return;
+    }
+    let Some(r) = catalogue.sante() else { return };
+    let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
+    let chance = r.debit_decontamination * crate::sante::PERIODE as f32 / (60.0 * 20.0);
+    let mut liste: Vec<_> = unites
+        .iter()
+        .filter_map(|(u, m, o, s)| match *o {
+            Ordre::Decontaminer { zone, but: Some(b) } if s.peut_travailler() && m.pos.distance(b) < AU_TRAVAIL => {
+                Some((u.numero, zone, b))
+            }
+            _ => None,
+        })
+        .collect();
+    liste.sort_unstable_by_key(|x| x.0);
+    for (numero, zone, b) in liste {
+        let x = beta1_common::rng::uniform(beta1_common::rng::hash3(graine ^ 0x434f_5250, u64::from(numero), tick.0));
+        if x < chance && corps.enlever(b, 1, tick.0) > 0 {
+            ramasses.write(CorpsRamasses { zone, nombre: 1 });
+        }
     }
 }
 

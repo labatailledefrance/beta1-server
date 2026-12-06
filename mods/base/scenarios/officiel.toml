@@ -25,6 +25,14 @@ y = 6848624.83
 membres = ["chef-de-groupe", "mitrailleur", "mitrailleur", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier"]
 cap = 315.0
 
+# Équipe sanitaire de la FOB (fob-ouessant.md, A-16) : près des hôpitaux et du dépôt de
+# l'aérodrome ; elle décontamine sans tomber malade.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104050.0
+y = 6848250.0
+membres = ["equipier-sanitaire", "equipier-sanitaire", "equipier-sanitaire", "equipier-sanitaire"]
+
 # Tête de pont provisoire à Utah Beach (Sainte-Marie-du-Mont, Manche) : tant que
 # les navires ne sont pas simulés, un exemplaire de chaque véhicule terrestre
 # est posé à terre, derrière la plage, au point de débarquement prévu (G-06),
@@ -888,26 +896,26 @@ y = 6931400.0
 rayon = 600.0
 # Carburant, munitions des armes de la tête de pont et matériaux : quantités de départ,
 # hypothèses (G-06, D-06). Une unité à l'arrêt à portée y refait ses munitions.
-stocks = { "f-34" = 30000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 10000.0, "cartouche-12-7x99" = 4000.0, "obus-25x137-explosif" = 1200.0, "obus-25x137-perforant" = 600.0, "obus-40-cta" = 600.0, "obus-120-explosif" = 160.0, "obus-120-fleche" = 80.0, "rations-de-combat" = 400.0, "gabions-hesco" = 48.0, "elements-en-beton-prefabriques" = 24.0, "conteneurs-maritimes-20-pieds" = 4.0, "conteneurs-maritimes-40-pieds" = 2.0 }
+stocks = { "f-34" = 30000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 10000.0, "cartouche-12-7x99" = 4000.0, "obus-25x137-explosif" = 1200.0, "obus-25x137-perforant" = 600.0, "obus-40-cta" = 600.0, "obus-120-explosif" = 160.0, "obus-120-fleche" = 80.0, "rations-de-combat" = 400.0, "eau-potable" = 2000.0, "medicaments" = 20.0, "materiel-medical" = 100.0, "vetements-chauds" = 40.0, "couvertures" = 40.0, "gabions-hesco" = 48.0, "elements-en-beton-prefabriques" = 24.0, "conteneurs-maritimes-20-pieds" = 4.0, "conteneurs-maritimes-40-pieds" = 2.0 }
 
 [[scenario.depots]]
 zone = "LAMB93"
 x = 104036.88
 y = 6848268.41
 rayon = 100.0
-# Dépôt de la FOB Ouessant (D-05) : F-34, batteries du Spy'Ranger et bombes des Rafale.
-# Quantités : hypothèses (D-06).
-stocks = { "f-34" = 30000.0, "batteries-et-piles" = 50.0, "aasm-hammer" = 12.0, "aasm-hammer-incendiaire" = 12.0 }
+# Dépôt de la FOB Ouessant (D-05) : F-34, batteries du Spy'Ranger, bombes des Rafale ; vivres,
+# eau, soins des hôpitaux et équipement contre le froid (A-17, A-18). Quantités : hypothèses (D-06).
+stocks = { "f-34" = 30000.0, "batteries-et-piles" = 50.0, "aasm-hammer" = 12.0, "aasm-hammer-incendiaire" = 12.0, "rations-de-combat" = 500.0, "eau-potable" = 3000.0, "medicaments" = 50.0, "materiel-medical" = 200.0, "vetements-chauds" = 60.0, "couvertures" = 60.0 }
 
 
 # Stocks partiels d'avant l'effondrement (G-06) : le serveur pose un dépôt sur chaque lieu
 # de la catégorie (lieux.bin de la publication), à reprendre. Quantités par lieu :
 # hypothèses, à régler en tests de jeu (D-06).
-# Bases et dépôts militaires : carburant, munitions des armes légères, vivres, pièces.
+# Bases et dépôts militaires : carburant, munitions des armes légères, vivres, eau, pièces.
 [[scenario.stocks_lieux]]
 categorie = "militaire"
 rayon = 300.0
-stocks = { "f-34" = 20000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "grenades-a-fragmentation" = 200.0, "rations-de-combat" = 1000.0, "pieces-detachees" = 500.0, "materiel-medical" = 50.0 }
+stocks = { "f-34" = 20000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "grenades-a-fragmentation" = 200.0, "rations-de-combat" = 1000.0, "eau-potable" = 5000.0, "pieces-detachees" = 500.0, "materiel-medical" = 50.0 }
 
 # Raffineries et dépôts pétroliers : carburants.
 [[scenario.stocks_lieux]]
@@ -3825,6 +3833,22 @@ y = 6848002.02
 type = "bremer"
 cap = 90.0
 
+# Deux hôpitaux de campagne de la FOB (fob-ouessant.md, A-18), à côté du dépôt de
+# l'aérodrome, d'où ils tirent médicaments et matériel médical.
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104070.0
+y = 6848300.0
+type = "hopital-de-campagne"
+cap = 0.0
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104070.0
+y = 6848320.0
+type = "hopital-de-campagne"
+cap = 0.0
+
 # Emplacements d'avion de l'aérodrome (bases aériennes) : un sous chaque Rafale, dans les
 # alvéoles de HESCO, au cap de l'avion ; chaque avion prend l'emplacement libre le plus proche.
 [[scenario.constructions]]
@@ -3972,8 +3996,9 @@ zone = "UTM40S"
 x = 346811.0
 y = 7689060.0
 rayon = 150.0
-# Carburant, munitions des armes des unités de l'île, rations : quantités de départ, hypothèses (D-06).
-stocks = { "f-34" = 120000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "rations-de-combat" = 2000.0 }
+# Carburant, munitions des armes des unités de l'île, rations, eau et soins : quantités de départ,
+# hypothèses (D-06).
+stocks = { "f-34" = 120000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "rations-de-combat" = 2000.0, "eau-potable" = 10000.0, "medicaments" = 50.0, "materiel-medical" = 200.0 }
 
 [[scenario.aeronefs]]
 zone = "UTM40S"

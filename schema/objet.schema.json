@@ -158,6 +158,32 @@
       "required": [
         "surcharge_maree"
       ]
+    },
+    {
+      "description": "Règles de santé, de moral et d'usure (A-16 à A-18) : un objet de ce genre au plus ;\nsans lui, la santé n'est pas simulée.",
+      "type": "object",
+      "properties": {
+        "sante": {
+          "$ref": "#/$defs/Sante"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sante"
+      ]
+    },
+    {
+      "description": "Régiment et ses traits (SYSTEMES, traits de régiment).",
+      "type": "object",
+      "properties": {
+        "regiment": {
+          "$ref": "#/$defs/Regiment"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "regiment"
+      ]
     }
   ],
   "$defs": {
@@ -680,6 +706,17 @@
           "maximum": 30.0,
           "minimum": 0.1
         },
+        "hopital": {
+          "description": "Hôpital de campagne : on y opère les blessés graves (A-18).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HopitalCampagne"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "largeur": {
           "description": "Largeur (m), en travers.",
           "type": "number",
@@ -1065,6 +1102,14 @@
           "maximum": 1000.0,
           "minimum": 0.0
         },
+        "regiment": {
+          "description": "Régiment (identifiant d'un objet `regiment`), dont les traits s'appliquent à ses membres.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "x": {
           "description": "Abscisse dans la projection de la zone (m vers l'est).",
           "type": "number",
@@ -1086,6 +1131,31 @@
         "x",
         "y",
         "membres"
+      ]
+    },
+    "HopitalCampagne": {
+      "description": "Ce qu'un hôpital de campagne a de plus qu'une autre construction (A-18).",
+      "type": "object",
+      "properties": {
+        "lits": {
+          "description": "Blessés opérés à la fois, au plus.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 1000,
+          "minimum": 1
+        },
+        "rayon": {
+          "description": "Rayon où il prend les blessés (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "lits",
+        "rayon"
       ]
     },
     "Itineraire": {
@@ -1207,6 +1277,575 @@
         "bois"
       ]
     },
+    "ParametresSante": {
+      "description": "Paramètres de santé : jauges dans [0, 1], taux par heure de jeu, durées en\nsecondes, distances en mètres. Hypothèses, à régler en tests de jeu (D-06).",
+      "type": "object",
+      "properties": {
+        "accident_chantier_par_heure": {
+          "description": "Chance d'accident par heure de travail sur un chantier.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "accident_vehicule_par_heure": {
+          "description": "Chance d'accident par heure à bord d'un véhicule terrestre en marche.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "debit_decontamination": {
+          "description": "Corps ramassés par minute et par personne qui décontamine.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "delai_chirurgie": {
+          "description": "Délai où un blessé grave doit être opéré (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 604800.0,
+          "minimum": 60.0
+        },
+        "distance_fuite": {
+          "description": "Distance de fuite d'une débandade (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 10.0
+        },
+        "duree_chirurgie": {
+          "description": "Durée d'une opération (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 86400.0,
+          "minimum": 1.0
+        },
+        "duree_convalescence": {
+          "description": "Inaptitude d'un blessé grave opéré (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 2592000.0,
+          "minimum": 0.0
+        },
+        "duree_guerison": {
+          "description": "Guérison d'un malade soigné (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 2592000.0,
+          "minimum": 0.0
+        },
+        "duree_legere": {
+          "description": "Guérison d'une blessure légère soignée (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 2592000.0,
+          "minimum": 0.0
+        },
+        "duree_psychique": {
+          "description": "Inaptitude d'un blessé psychique, en tile sûre (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 2592000.0,
+          "minimum": 0.0
+        },
+        "eau_par_prise": {
+          "description": "Eau bue par prise (L).",
+          "type": "number",
+          "format": "double",
+          "maximum": 20.0,
+          "minimum": 0.0
+        },
+        "echelle_froid": {
+          "description": "Écart de température (°C) qui double la chance de tomber malade.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
+        },
+        "eclats": {
+          "description": "Chance d'une blessure par un éclat d'obus ami, au point d'impact.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "facteur_fatigue": {
+          "description": "Le risque d'accident est multiplié par (1 + ce facteur × fatigue).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "faim_par_heure": {
+          "description": "Faim gagnée par heure.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "fatigue_combat_par_heure": {
+          "description": "Fatigue gagnée par heure de combat.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "fatigue_course_par_heure": {
+          "description": "Fatigue gagnée par heure de course.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "fatigue_marche_par_heure": {
+          "description": "Fatigue gagnée par heure de marche.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "fatigue_travail_par_heure": {
+          "description": "Fatigue gagnée par heure de travail (chantier, corps).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "flou": {
+          "description": "Part du risque d'une case qui déborde sur chacune de ses voisines.",
+          "type": "number",
+          "format": "double",
+          "maximum": 0.125,
+          "minimum": 0.0
+        },
+        "lits_hopital": {
+          "description": "Lits d'un hôpital fixe.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 0.0
+        },
+        "maladie_par_heure": {
+          "description": "Chance de tomber malade par heure, à risque 1, sans froid, ni faim ni fatigue.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "malus": {
+          "description": "Facteur de précision et de vitesse d'un blessé léger ou d'un malade.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "marge_retour": {
+          "description": "Le blessé psychique revient avec cette usure de moins que le seuil.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "materiel_chirurgie": {
+          "description": "Matériel médical d'une opération (kg).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "materiel_legere": {
+          "description": "Matériel médical d'une blessure légère (kg).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "medicaments_chirurgie": {
+          "description": "Médicaments d'une opération (kg).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "medicaments_maladie": {
+          "description": "Médicaments pour soigner un malade (kg).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "moral_besoins_par_heure": {
+          "description": "Moral perdu par heure quand un besoin est pressant.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "moral_chef_par_heure": {
+          "description": "Moral regagné en plus par heure, chef de groupe vivant à portée.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "moral_combat_par_heure": {
+          "description": "Moral perdu par heure de combat.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "moral_corps_par_heure": {
+          "description": "Moral perdu par heure de manipulation des corps.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "moral_perte_ami": {
+          "description": "Moral perdu à la mort d'un ami à portée.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "moral_perte_chef": {
+          "description": "Moral perdu par le groupe à la mort de son chef.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "moral_repos_par_heure": {
+          "description": "Moral regagné par heure hors combat, besoins satisfaits.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "mortalite_par_heure": {
+          "description": "Chance de mourir par heure d'un malade sans médicaments.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "part_amputation": {
+          "description": "Part des blessés graves opérés qui sont amputés.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "part_grave": {
+          "description": "Part des blessures qui sont graves.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "precision_chef": {
+          "description": "Précision en plus, chef de groupe à portée (fraction).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "precision_xp": {
+          "description": "Précision en plus à expérience 1 (fraction).",
+          "type": "number",
+          "format": "double",
+          "maximum": 2.0,
+          "minimum": 0.0
+        },
+        "protection_abri": {
+          "description": "Part du froid qu'enlève un abri (à bord).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "protection_couvertures": {
+          "description": "Part du froid qu'enlèvent les couvertures.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "protection_vetements": {
+          "description": "Part du froid qu'enlèvent les vêtements chauds.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "rayon_chef": {
+          "description": "Portée du chef de groupe (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 0.0
+        },
+        "rayon_hopital": {
+          "description": "Rayon où un hôpital fixe prend les blessés (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 2000.0,
+          "minimum": 0.0
+        },
+        "rayon_pertes": {
+          "description": "Portée où la mort d'un ami se ressent (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 0.0
+        },
+        "rayon_tenu": {
+          "description": "Un hôpital fixe opère s'il n'a aucun zombie à moins de cette distance (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 0.0
+        },
+        "rendement_xp": {
+          "description": "Rendement en plus au travail à expérience 1 (fraction).",
+          "type": "number",
+          "format": "double",
+          "maximum": 2.0,
+          "minimum": 0.0
+        },
+        "repos_par_heure": {
+          "description": "Fatigue perdue par heure de repos.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "resistance_xp": {
+          "description": "Usure gagnée en moins à expérience 1 (fraction).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "risque_corps": {
+          "description": "Risque sanitaire par corps dans la case de 100 m.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "risque_decontamination": {
+          "description": "Risque sanitaire en plus en manipulant les corps (hors équipes sanitaires).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "risque_fond": {
+          "description": "Risque sanitaire partout, sans source.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "seuil_besoins": {
+          "description": "Seuil des besoins pressants (faim, soif, fatigue).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "seuil_debandade": {
+          "description": "Sous ce moral, la personne se débande.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "seuil_psychique": {
+          "description": "Au-delà, la personne devient blessé psychique.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "seuil_releve": {
+          "description": "Usure de l'alerte « relève ».",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "seuil_vivres": {
+          "description": "Au-delà, la personne demande une ration ou de l'eau ; une prise remet la jauge à zéro.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "soif_par_heure": {
+          "description": "Soif gagnée par heure.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "sortie_debandade": {
+          "description": "Moral à retrouver pour cesser la débandade.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "temperature_froid": {
+          "description": "Température ressentie (°C) sous laquelle on a froid.",
+          "type": "number",
+          "format": "double",
+          "maximum": 40.0,
+          "minimum": -50.0
+        },
+        "usure_combat_par_heure": {
+          "description": "Usure gagnée par heure de combat.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "usure_corps_par_heure": {
+          "description": "Usure gagnée par heure de manipulation des corps.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "usure_perte_ami": {
+          "description": "Usure gagnée à la mort d'un ami à portée.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "usure_perte_chef": {
+          "description": "Usure gagnée par le groupe à la mort de son chef.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "usure_repos_par_heure": {
+          "description": "Usure perdue par heure de repos en tile sûre.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "vitesse_grave": {
+          "description": "Facteur de vitesse d'un blessé grave (porté par ses camarades).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "xp_abattu": {
+          "description": "Expérience gagnée par zombie abattu.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "xp_combat_par_heure": {
+          "description": "Expérience gagnée par heure de combat.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "xp_travail_par_heure": {
+          "description": "Expérience gagnée par heure de travail.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "faim_par_heure",
+        "soif_par_heure",
+        "seuil_vivres",
+        "eau_par_prise",
+        "fatigue_marche_par_heure",
+        "fatigue_course_par_heure",
+        "fatigue_travail_par_heure",
+        "fatigue_combat_par_heure",
+        "repos_par_heure",
+        "moral_repos_par_heure",
+        "moral_chef_par_heure",
+        "moral_combat_par_heure",
+        "moral_besoins_par_heure",
+        "seuil_besoins",
+        "moral_perte_ami",
+        "moral_perte_chef",
+        "moral_corps_par_heure",
+        "rayon_pertes",
+        "seuil_debandade",
+        "sortie_debandade",
+        "distance_fuite",
+        "rayon_chef",
+        "precision_chef",
+        "usure_combat_par_heure",
+        "usure_perte_ami",
+        "usure_perte_chef",
+        "usure_corps_par_heure",
+        "usure_repos_par_heure",
+        "seuil_releve",
+        "seuil_psychique",
+        "marge_retour",
+        "duree_psychique",
+        "accident_chantier_par_heure",
+        "accident_vehicule_par_heure",
+        "facteur_fatigue",
+        "eclats",
+        "part_grave",
+        "delai_chirurgie",
+        "duree_chirurgie",
+        "duree_convalescence",
+        "part_amputation",
+        "duree_legere",
+        "medicaments_chirurgie",
+        "materiel_chirurgie",
+        "materiel_legere",
+        "vitesse_grave",
+        "malus",
+        "lits_hopital",
+        "rayon_hopital",
+        "rayon_tenu",
+        "xp_abattu",
+        "xp_combat_par_heure",
+        "xp_travail_par_heure",
+        "precision_xp",
+        "resistance_xp",
+        "rendement_xp",
+        "risque_fond",
+        "risque_corps",
+        "flou",
+        "maladie_par_heure",
+        "temperature_froid",
+        "echelle_froid",
+        "protection_vetements",
+        "protection_couvertures",
+        "protection_abri",
+        "medicaments_maladie",
+        "duree_guerison",
+        "mortalite_par_heure",
+        "risque_decontamination",
+        "debit_decontamination"
+      ]
+    },
     "Rectangle": {
       "description": "Rectangle de tiles, bornes comprises, en kilomètres dans la projection de sa zone.",
       "type": "object",
@@ -1243,6 +1882,29 @@
         "y"
       ]
     },
+    "Regiment": {
+      "description": "Régiment et ses traits (SYSTEMES, traits de régiment).",
+      "type": "object",
+      "properties": {
+        "debandade": {
+          "description": "Facteur du seuil de débandade (1 par défaut ; 0 : il ne se débande jamais).",
+          "type": "number",
+          "format": "double",
+          "default": 1.0,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "moral": {
+          "description": "Facteur des pertes de moral de ses soldats (1 par défaut : sans trait).",
+          "type": "number",
+          "format": "double",
+          "default": 1.0,
+          "maximum": 1.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false
+    },
     "Ressource": {
       "description": "Ressource (RESOURCES.md). Son nom affiché, nom exact de RESOURCES.md, est le texte\n`ressource-<identifiant>`. Masse et volume d'une unité de compte, emballage compris :\nordres de grandeur, à vérifier (D-06).",
       "type": "object",
@@ -1271,6 +1933,69 @@
         "unite",
         "masse",
         "volume"
+      ]
+    },
+    "RessourcesSante": {
+      "description": "Ressources des règles de santé (identifiants d'objets `ressource`).",
+      "type": "object",
+      "properties": {
+        "corps": {
+          "description": "Corps : ce que ramasse la décontamination.",
+          "type": "string"
+        },
+        "couvertures": {
+          "description": "Couvertures (une par personne).",
+          "type": "string"
+        },
+        "eau": {
+          "description": "Eau bue quand la soif passe le seuil (en litres).",
+          "type": "string"
+        },
+        "materiel": {
+          "description": "Matériel médical : chirurgie, blessures légères.",
+          "type": "string"
+        },
+        "medicaments": {
+          "description": "Médicaments : malades, chirurgie.",
+          "type": "string"
+        },
+        "ration": {
+          "description": "Ration consommée quand la faim passe le seuil.",
+          "type": "string"
+        },
+        "vetements": {
+          "description": "Vêtements chauds (un par personne).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ration",
+        "eau",
+        "medicaments",
+        "materiel",
+        "vetements",
+        "couvertures",
+        "corps"
+      ]
+    },
+    "Sante": {
+      "description": "Règles de santé, de moral et d'usure (A-16 à A-18) : un objet `sante` au plus dans le catalogue.",
+      "type": "object",
+      "properties": {
+        "parametres": {
+          "description": "Paramètres : `[sante.parametres]`.",
+          "$ref": "#/$defs/ParametresSante"
+        },
+        "ressources": {
+          "description": "Ressources consommées : `[sante.ressources]`.",
+          "$ref": "#/$defs/RessourcesSante"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ressources",
+        "parametres"
       ]
     },
     "Scenario": {
@@ -1541,6 +2266,19 @@
             "null"
           ],
           "default": null
+        },
+        "reaffectation": {
+          "description": "Poste à l'arrière d'un amputé de ce type, pertinent pour son métier (identifiant d'un\nobjet `unite`, un fantassin) ; sans poste, l'amputé devient blessé de guerre (A-18).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "sanitaire": {
+          "description": "Équipe sanitaire (A-16) : elle manipule les corps sans risque de tomber malade.",
+          "type": "boolean",
+          "default": false
         },
         "seuil_alerte": {
           "description": "Seuil de l'alerte « munitions basses » (D-04), part de la dotation, comparée arme par\narme ; 0,25 par défaut.",

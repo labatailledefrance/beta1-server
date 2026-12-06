@@ -22,6 +22,7 @@ unite-chef-de-groupe = Chef de groupe
 unite-fusilier = Fusilier
 unite-mitrailleur = Mitrailleur
 unite-sapeur = Sapeur
+unite-equipier-sanitaire = Équipier sanitaire
 unite-caesar = CAESAR
 unite-crotale-ng = Crotale NG
 unite-gbc-180 = GBC 180
@@ -74,7 +75,16 @@ combustible-foret-ouverte = Forêt ouverte
 
 construction-hesco = HESCO
 construction-bremer = Mur Bremer
+construction-hopital-de-campagne = Hôpital de campagne
 construction-conteneur-20 = Conteneur 20 pieds
 construction-conteneur-40 = Conteneur 40 pieds
 construction-emplacement-avion = Emplacement d'avion
 construction-emplacement-avion-gros-porteur = Emplacement d'avion gros porteur
+
+# Régiments de la Légion étrangère (traits de régiment).
+regiment-rep-2 = 2e REP
+regiment-rec-1 = 1er REC
+regiment-rei-2 = 2e REI
+regiment-dble-13 = 13e DBLE
+regiment-reg-1 = 1er REG
+regiment-reg-2 = 2e REG

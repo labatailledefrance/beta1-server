@@ -288,6 +288,10 @@ impl Plugin for LogistiquePlugin {
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
             .add_systems(FixedUpdate, servir.in_set(Phase::Logistique).in_set(Service))
             .add_systems(FixedUpdate, manutentionner.in_set(Phase::Logistique).after(Service))
+            .add_systems(
+                FixedUpdate,
+                deposer_corps.in_set(Phase::Logistique).after(manutentionner).after(crate::corps::Ramassage),
+            )
             .add_systems(FixedUpdate, retirer_vides.in_set(Phase::Nettoyage));
     }
 }
@@ -617,6 +621,38 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
             }
         }
         Etape::VersA | Etape::VersB => {}
+    }
+}
+
+/// Les corps ramassés (A-16) vont au tas de leur zone : le dépôt au sol le plus proche à moins
+/// de [`RAYON_SOL`] du centre, ou un nouveau.
+fn deposer_corps(
+    catalogue: Res<Catalogue>,
+    mut lus: MessageReader<crate::corps::CorpsRamasses>,
+    mut prochain: ResMut<ProchainDepot>,
+    mut depots: Query<&mut Depot>,
+    mut commands: Commands,
+) {
+    let ramasses: Vec<_> = lus.read().copied().collect();
+    let Some(r) = catalogue.sante().map(|s| s.corps).filter(|_| !ramasses.is_empty()) else { return };
+    let mut liste: Vec<Mut<Depot>> = depots.iter_mut().filter(|d| d.sol).collect();
+    liste.sort_by_key(|d| d.numero);
+    let mut nouveaux: Vec<Depot> = Vec::new();
+    for x in ramasses {
+        let q = f32::from(x.nombre);
+        if let Some(d) = liste.iter_mut().find(|d| d.pos.distance(x.zone) <= RAYON_SOL) {
+            ajouter(&mut d.stocks, r, q);
+        } else if let Some(d) = nouveaux.iter_mut().find(|d| d.pos.distance(x.zone) <= RAYON_SOL) {
+            ajouter(&mut d.stocks, r, q);
+        } else {
+            let numero = prochain.0;
+            prochain.0 += 1;
+            info!("tas de corps {numero} commencé");
+            nouveaux.push(Depot { numero, pos: x.zone, rayon: RAYON_SOL, stocks: vec![(r, q)], sol: true });
+        }
+    }
+    for d in nouveaux {
+        commands.spawn(d);
     }
 }
 

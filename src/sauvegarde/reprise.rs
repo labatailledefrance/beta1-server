@@ -102,6 +102,8 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     world.insert_resource(BombesEnVol(etat.bombes.clone()));
     world.insert_resource(etat.incendies.clone());
     world.insert_resource(etat.corps.clone());
+    world.insert_resource(etat.file_sante.clone());
+    world.insert_resource(etat.carte_sanitaire.clone());
     world.insert_resource(GroupesEnAttente(etat.groupes_en_attente.clone()));
     world.insert_resource(AeronefsEnAttente(etat.aeronefs_en_attente.clone()));
     world.insert_resource(crate::constructions::ConstructionsEnAttente(etat.constructions_en_attente.clone()));
@@ -141,6 +143,9 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
         }
         if let Some(v) = &u.cargaison {
             x.insert(v.clone());
+        }
+        if let Some(v) = u.sante {
+            x.insert(v);
         }
     }
     for a in &etat.aeronefs {

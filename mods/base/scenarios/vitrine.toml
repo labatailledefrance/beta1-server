@@ -18,12 +18,22 @@ x = 104746.5
 y = 6848706.2
 membres = ["chef-de-groupe", "mitrailleur", "mitrailleur", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier"]
 cap = 148.5
+# Un groupe de la Légion : le trait de son régiment s'applique (moral, débandade).
+regiment = "rei-2"
 
 [[scenario.groupes]]
 zone = "LAMB93"
 x = 104695.3
 y = 6848674.9
 membres = ["chef-de-groupe", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur"]
+cap = 148.5
+
+# Une équipe sanitaire : elle décontamine sans tomber malade (A-16).
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104725.0
+y = 6848660.0
+membres = ["equipier-sanitaire", "equipier-sanitaire", "equipier-sanitaire", "equipier-sanitaire"]
 cap = 148.5
 
 # Véhicules, un de chaque, en ligne face à la piste.

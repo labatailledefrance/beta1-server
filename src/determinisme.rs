@@ -92,6 +92,11 @@ fn hacher(
     incendies: Res<Incendies>,
     constructions: Query<&Construction>,
     corps: Res<Corps>,
+    (santes, file, carte): (
+        Query<(&Unite, &crate::sante::Sante)>,
+        Res<crate::sante::FileSante>,
+        Res<crate::sante::CarteSanitaire>,
+    ),
     mut hash: ResMut<StateHash>,
 ) {
     let mut h = hash3(hash.0, tick.0, actives.0.len() as u64);
@@ -156,6 +161,7 @@ fn hacher(
                 let h = hash3(h, 3 | chantier.map_or(u64::MAX << 8, |n| u64::from(n) << 8), pos_bits(zone));
                 hash3(h, but.map_or(u64::MAX, pos_bits), 0)
             }
+            Ordre::Decontaminer { zone, but } => hash3(h ^ pos_bits(zone), 6, but.map_or(u64::MAX, pos_bits)),
             Ordre::Ravitailler { groupe, depot, etape, but, depuis } => {
                 let h = hash3(h, 5 | u64::from(depot) << 8, u64::from(groupe) | (etape as u64) << 32);
                 hash3(h, but.map_or(u64::MAX, pos_bits), depuis)
@@ -172,6 +178,31 @@ fn hacher(
                 hash3(h, but.map_or(u64::MAX, pos_bits), depuis ^ u64::from(navette) << 63)
             }
         };
+    }
+    // Santé des personnes, au sol ou à bord, par numéro ; événements en attente, carte sanitaire.
+    let mut v: Vec<_> = santes.iter().collect();
+    v.sort_unstable_by_key(|(u, _)| u.numero);
+    h = hash3(h, v.len() as u64, 0x5341_4e54);
+    for (u, s) in v {
+        h = crate::sante::hacher(hash3(h, u64::from(u.numero), 0), s);
+    }
+    for &(n, (g, r), p) in &file.pertes {
+        h = hash3(h ^ pos_bits(p), u64::from(n), u64::from(g) | u64::from(r) << 32);
+    }
+    for (&n, &k) in &file.abattus {
+        h = hash3(h, u64::from(n), u64::from(k));
+    }
+    for &(n, g) in &file.blesses {
+        h = hash3(h, u64::from(n), u64::from(g));
+    }
+    for &(p, r, id) in &file.eclats {
+        h = hash3(h ^ pos_bits(p), r.to_bits() as u64, id);
+    }
+    for (t, cases) in &carte.tiles {
+        h = hash3(h, t.ix as u32 as u64, t.iy as u32 as u64);
+        for x in cases {
+            h = hash3(h, x.to_bits() as u64, 0);
+        }
     }
     // Unités à bord, par numéro.
     let mut b: Vec<_> = a_bord.iter().map(|(u, x)| (u.numero, x.vehicule)).collect();
@@ -320,7 +351,7 @@ fn hacher(
 }
 
 /// Une position en 64 bits : tile et position locale.
-fn pos_bits(p: beta1_common::geo::Pos) -> u64 {
+pub fn pos_bits(p: beta1_common::geo::Pos) -> u64 {
     let tile = hash3(p.tile.ix as u32 as u64, p.tile.iy as u32 as u64, 0);
     tile ^ ((p.local[0].to_bits() as u64) << 32 | p.local[1].to_bits() as u64)
 }

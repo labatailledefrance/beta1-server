@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Régiment de la Légion étrangère (organigramme du site). Trait de la Légion (SYSTEMES,
+# traits de régiment) : moral élevé, résistance à la débandade ; pas d'effet sur l'usure.
+# Valeurs : hypothèses (D-06).
+[regiment]
+moral = 0.7
+debandade = 0.5

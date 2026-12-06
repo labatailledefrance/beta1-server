@@ -77,10 +77,10 @@ impl std::error::Error for Erreurs {}
 use beta1_common::catalogue::cap_scenario;
 pub use beta1_common::catalogue::{
     AeronefInitial, Categorie, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation, Emplacement, Fret,
-    Gabarit, GroupeInitial, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdItineraire, IdRessource,
-    IdUnite, IdZombie, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, Scenario, StocksLieux, SurchargeMaree, Textes,
-    TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeRessource, TypeUnite, TypeZombie,
-    UniteCompte, VoilureFixe, identifiant_valide,
+    Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdItineraire,
+    IdRegiment, IdRessource, IdUnite, IdZombie, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, Regiment, ReglesSante,
+    Scenario, StocksLieux, SurchargeMaree, Textes, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction,
+    TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
 };
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
@@ -175,9 +175,9 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         }
     }
     // Chaque objet a son nom affiché ; sauf les styles, de l'affichage pur : leur
-    // nom entrerait dans les textes, donc dans le hash d'état.
+    // nom entrerait dans les textes, donc dans le hash d'état ; et les règles (marée, santé).
     for ((genre, id), lu) in &objets {
-        if *genre == "style" || *genre == "surcharge_maree" {
+        if matches!(*genre, "style" | "surcharge_maree" | "sante") {
             continue;
         }
         let cle = format!("{genre}-{id}");
@@ -234,6 +234,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::Unite(_)
             | Objet::Style(_)
             | Objet::SurchargeMaree(_)
+            | Objet::Sante(_)
+            | Objet::Regiment(_)
             | Objet::Aeronef(_)
             | Objet::Construction(_) => {}
             Objet::Bombe(b) => {
@@ -398,6 +400,9 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     vitesse_course: u.vitesse_course as f32,
                     armes: dotations,
                     seuil_alerte: u.seuil_alerte as f32,
+                    sanitaire: u.sanitaire,
+                    // Résolue une fois tous les types compilés (elle peut viser un type d'après).
+                    reaffectation: None,
                     vehicule: u.vehicule.as_ref().zip(carburant).map(|(v, carburant)| Motorisation {
                         places: v.places,
                         carburant,
@@ -421,6 +426,18 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     }
     if unites.len() > u16::MAX as usize {
         erreurs.ajouter(racine, "plus de 65 535 types d'unités");
+    }
+    // Postes à l'arrière des amputés (A-18) : un fantassin, autre que soi.
+    for ((_, id), lu) in &objets {
+        let Objet::Unite(u) = &lu.objet else { continue };
+        let (Some(x), Ok(k)) = (&u.reaffectation, unites.binary_search_by(|t| t.id.as_str().cmp(id))) else {
+            continue;
+        };
+        match unites.binary_search_by(|t| t.id.as_str().cmp(x)) {
+            Ok(i) if i != k && unites[i].vehicule.is_none() => unites[k].reaffectation = Some(IdUnite(i as u16)),
+            Ok(_) => erreurs.ajouter(&lu.chemin, format!("reaffectation « {x} » : un fantassin, autre que soi")),
+            Err(_) => erreurs.ajouter(&lu.chemin, format!("reaffectation : aucune unité « {x} »")),
+        }
     }
     // Les constructions renvoient aux unités (bâtisseurs) : après elles.
     let mut constructions = Vec::new();
@@ -467,10 +484,57 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 .emplacement
                 .as_ref()
                 .map(|e| Emplacement { portee: e.portee as f32, gabarit: gabarit(e.gabarit) }),
+            hopital: c.hopital.as_ref().map(|h| Hopital { lits: h.lits, rayon: h.rayon as f32 }),
         });
     }
     if constructions.len() > u16::MAX as usize {
         erreurs.ajouter(racine, "plus de 65 535 types de constructions");
+    }
+    // Régiments : les identifiants sont triés, donc leurs indices aussi.
+    let regiments: Vec<Regiment> = objets
+        .iter()
+        .filter_map(|((_, id), lu)| match &lu.objet {
+            Objet::Regiment(r) => {
+                Some(Regiment { id: id.clone(), moral: r.moral as f32, debandade: r.debandade as f32 })
+            }
+            _ => None,
+        })
+        .collect();
+    // Règles de santé : un objet `sante` au plus ; sans lui, la santé n'est pas simulée.
+    let mut sante = None;
+    let mut objets_sante = 0;
+    for lu in objets.values() {
+        let Objet::Sante(x) = &lu.objet else { continue };
+        objets_sante += 1;
+        let r = &x.ressources;
+        let mut ids = Vec::new();
+        for (nom, valeur) in [
+            ("ration", &r.ration),
+            ("eau", &r.eau),
+            ("medicaments", &r.medicaments),
+            ("materiel", &r.materiel),
+            ("vetements", &r.vetements),
+            ("couvertures", &r.couvertures),
+            ("corps", &r.corps),
+        ] {
+            ids.extend(ressource(valeur, &format!("ressources.{nom}"), &lu.chemin, &mut erreurs));
+        }
+        if let [ration, eau, medicaments, materiel, vetements, couvertures, corps] = ids[..] {
+            let base = ReglesSante {
+                ration,
+                eau,
+                medicaments,
+                materiel,
+                vetements,
+                couvertures,
+                corps,
+                ..ReglesSante::uniformes(ration, 0.0)
+            };
+            sante = Some(x.parametres.regles(base));
+        }
+    }
+    if objets_sante > 1 {
+        erreurs.ajouter(racine, format!("{objets_sante} objets « sante » : un seul au plus"));
     }
     // Les scénarios renvoient aux zombies et aux unités : après eux.
     for ((_, id), lu) in &objets {
@@ -482,6 +546,16 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             };
             let mut groupes = Vec::new();
             for (k, g) in s.groupes.iter().enumerate() {
+                let regiment = match &g.regiment {
+                    None => None,
+                    Some(r) => match regiments.binary_search_by(|x| x.id.as_str().cmp(r)) {
+                        Ok(i) => Some(IdRegiment(i as u16)),
+                        Err(_) => {
+                            erreurs.ajouter(&lu.chemin, format!("groupes[{k}] : aucun régiment « {r} »"));
+                            None
+                        }
+                    },
+                };
                 let mut membres = Vec::new();
                 for m in &g.membres {
                     match unites.binary_search_by(|u| u.id.as_str().cmp(m)) {
@@ -494,6 +568,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     cap: cap_scenario(g.cap),
                     membres,
                     rayon_degage: g.rayon_degage as f32,
+                    regiment,
                 });
             }
             let mut places = Vec::new();
@@ -581,6 +656,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         aeronefs,
         constructions,
         surcharges_marees: compiler_surcharges_marees(&objets, &mut erreurs),
+        regiments,
+        sante,
         textes,
     };
     // Ce que la validation laisse passer, le décodage du client l'accepte : sinon, c'est un défaut ici.

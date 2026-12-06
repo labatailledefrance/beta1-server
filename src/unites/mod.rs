@@ -78,6 +78,7 @@ use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE, desso
 use crate::tiles::terrain::{CASE, P_EAU, P_PIETON, Terrain, case};
 use crate::tiles::{ActiverTile, Bloquer, MiseEnService, TileActive, TilesActives};
 use crate::zombies::DT;
+use beta1_common::catalogue::MAX_MUNITIONS_ARME as MAX_MUNITIONS;
 pub use colonne::{Colonne, Gabarit, ProchaineColonne};
 pub use combat::{Abattu, Feu, TirEffectue, Tirs};
 pub use trajet::{DELAI_CHEMIN, MAX_LANCEMENTS, Planifications, Trajet};
@@ -190,6 +191,15 @@ pub enum Ordre {
         /// Navette (ordre permanent, D-03) : recommencer sans fin.
         navette: bool,
     },
+    /// Décontaminer la zone (A-16) : ramasser les corps et les porter en tas au centre. L'état
+    /// désiré est la zone ; la case visée en découle, l'unité la choisit elle-même
+    /// ([`choisir_corps`]).
+    Decontaminer {
+        /// Centre de la zone.
+        zone: Pos,
+        /// Centre de la case de 10 m où elle ramasse.
+        but: Option<Pos>,
+    },
     /// Ordre permanent (D-03) : tenir ravitaillé le groupe `groupe` depuis le dépôt `depot`.
     Ravitailler {
         /// Numéro du groupe (D-01).
@@ -250,7 +260,7 @@ impl Ordre {
         match *self {
             Ordre::Tenir => None,
             Ordre::Rejoindre { but } | Ordre::Embarquer { but, .. } => Some(but),
-            Ordre::Batir { but, .. } => but,
+            Ordre::Batir { but, .. } | Ordre::Decontaminer { but, .. } => but,
             Ordre::Charger { etape: Etape::VersA | Etape::VersB, but, .. } => but,
             Ordre::Charger { .. } => None,
             Ordre::Ravitailler { but, .. } => but,
@@ -299,6 +309,10 @@ pub struct Pertes;
 /// Réception des ordres des joueurs (réseau) : l'application des ordres se range après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ReceptionOrdres;
+
+/// Morts de blessures ou de maladie, réaffectations (A-18) : en phase Nettoyage.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Deceder;
 
 /// Déploiement des groupes du scénario : qui numérote après eux se range après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -355,6 +369,7 @@ impl Plugin for UnitesPlugin {
                     replanifier,
                     suivre_logistique,
                     choisir_chantiers,
+                    choisir_corps,
                     trajet::planifier,
                     colonne::ranger,
                     reconcilier,
@@ -379,7 +394,19 @@ impl Plugin for UnitesPlugin {
                     .after(crate::zombies::chasse::Contacts),
             )
             .add_systems(FixedUpdate, zombifier.in_set(Phase::Nettoyage).in_set(Pertes))
-            .add_systems(FixedUpdate, (monter, descendre, perdre, activer_autour).chain().in_set(Phase::Nettoyage));
+            .add_systems(
+                FixedUpdate,
+                (deceder, reaffecter)
+                    .chain()
+                    .in_set(Phase::Nettoyage)
+                    .in_set(Deceder)
+                    .after(Pertes)
+                    .before(crate::corps::Comptage),
+            )
+            .add_systems(
+                FixedUpdate,
+                (monter, descendre, perdre, activer_autour).chain().in_set(Phase::Nettoyage).after(Deceder),
+            );
     }
 }
 
@@ -522,7 +549,11 @@ fn souffler(
     mut lues: MessageReader<crate::frappes::Explosion>,
     unites: Query<(Entity, &Unite, &Mobile), Without<ABord>>,
     mut commands: Commands,
-    mut tombes: MessageWriter<crate::corps::Tombe>,
+    (mut tombes, mut pertes, mut blesses): (
+        MessageWriter<crate::corps::Tombe>,
+        MessageWriter<crate::sante::UnitePerdue>,
+        MessageWriter<crate::sante::Blesse>,
+    ),
 ) {
     let explosions: Vec<_> = lues.read().copied().collect();
     if explosions.is_empty() {
@@ -535,22 +566,28 @@ fn souffler(
         let Some(b) = catalogue.bombe(x.bombe) else { continue };
         for (e, u, m) in &liste {
             let d = x.pos.distance(m.pos);
-            let p = if d <= b.rayon_letal {
-                1.0
-            } else if d <= b.rayon_souffle {
+            // Dans le rayon létal, la mort ; au-delà, jusqu'au rayon de souffle, une blessure
+            // (grave près du centre, légère au bord), de moins en moins probable (A-18).
+            let x_ = beta1_common::rng::uniform(beta1_common::rng::hash3(x.id, u64::from(u.numero), 11));
+            if d <= b.rayon_letal {
+                if tuees.insert(u.numero) {
+                    planifications.oublier(u.numero);
+                    commands.entity(*e).despawn();
+                    tombes.write(crate::corps::Tombe { pos: m.pos, nombre: 1 });
+                    pertes.write(crate::sante::UnitePerdue {
+                        numero: u.numero,
+                        groupe: u.groupe,
+                        rang: u.rang,
+                        pos: m.pos,
+                    });
+                    info!("unité {} tuée par le souffle d'une explosion à {d:.0} m", u.numero);
+                }
+            } else if d <= b.rayon_souffle && !tuees.contains(&u.numero) {
                 let f = (b.rayon_souffle - d) / (b.rayon_souffle - b.rayon_letal).max(1e-3);
-                f * f
-            } else {
-                0.0
-            };
-            if p > 0.0
-                && beta1_common::rng::uniform(beta1_common::rng::hash3(x.id, u64::from(u.numero), 11)) < p
-                && tuees.insert(u.numero)
-            {
-                planifications.oublier(u.numero);
-                commands.entity(*e).despawn();
-                tombes.write(crate::corps::Tombe { pos: m.pos, nombre: 1 });
-                info!("unité {} tuée par le souffle d'une explosion à {d:.0} m", u.numero);
+                if x_ < f {
+                    blesses.write(crate::sante::Blesse { unite: u.numero, grave: x_ < f * f });
+                    info!("unité {} blessée par le souffle d'une explosion à {d:.0} m", u.numero);
+                }
             }
         }
     }
@@ -562,12 +599,14 @@ fn zombifier(
     planifications: Res<Planifications>,
     unites: Query<(Entity, &Unite, &Mobile, &Mordue)>,
     mut zombifications: MessageWriter<crate::zombies::chasse::Zombification>,
+    mut pertes: MessageWriter<crate::sante::UnitePerdue>,
     mut commands: Commands,
 ) {
     let mut perdues: Vec<_> = unites.iter().filter(|(_, _, _, m)| m.au <= tick.0).collect();
     perdues.sort_unstable_by_key(|(_, u, _, _)| u.numero);
     for (e, u, m, mordue) in perdues {
         zombifications.write(crate::zombies::chasse::Zombification { pos: m.pos, genre: mordue.genre });
+        pertes.write(crate::sante::UnitePerdue { numero: u.numero, groupe: u.groupe, rang: u.rang, pos: m.pos });
         planifications.oublier(u.numero);
         commands.entity(e).despawn();
         info!("unité {} perdue : zombie au tick {}", u.numero, tick.0);
@@ -665,6 +704,12 @@ fn appliquer_ordres(
                     }
                     Ordre::Batir { zone, chantier: None, but: None }
                 }
+                Consigne::Decontaminer { zone } => {
+                    if vehicule {
+                        continue;
+                    }
+                    Ordre::Decontaminer { zone, but: None }
+                }
                 Consigne::Ravitailler { unite, depot } => {
                     let logistique = catalogue
                         .unite(liste[k].1.genre)
@@ -716,6 +761,7 @@ type EtatReconcilie = (
     &'static mut Trajet,
     &'static mut Intention,
     Option<&'static crate::vehicules::Carburant>,
+    Option<&'static crate::sante::Sante>,
 );
 
 /// Boucle de réconciliation : de l'ordre (état désiré) et du trajet à l'intention de ce tick.
@@ -726,14 +772,18 @@ fn reconcilier(
     mut embarquements: MessageWriter<DemandeEmbarquement>,
 ) {
     let mut demandes = Vec::new();
-    for (u, m, ordre, mut trajet, mut intention, carburant) in &mut unites {
+    for (u, m, ordre, mut trajet, mut intention, carburant, sante) in &mut unites {
         let Some(t) = catalogue.unite(u.genre) else { continue };
+        let debandade = sante.is_some_and(|s| s.debandade.is_some());
         if let Ordre::Embarquer { vehicule, but } = *ordre
             && m.pos.distance(but) < PRES_DE_LA_PLACE
+            && !debandade
         {
             demandes.push(DemandeEmbarquement { unite: u.numero, vehicule, pos: m.pos });
         }
-        let vitesse = match ordre.but() {
+        // Blessé, malade : plus lent ; en débandade, il court vers sa fuite (A-18).
+        let facteur = sante.map_or(1.0, |s| s.vitesse);
+        let vitesse = match crate::sante::but_voulu(ordre, sante) {
             None => [0.0; 2],
             // Véhicule à sec ou au plein : il attend, l'ordre reste.
             Some(_) if carburant.is_some_and(|c| c.immobile()) => [0.0; 2],
@@ -751,7 +801,7 @@ fn reconcilier(
                         }
                         // Le pas porte la vitesse permise : hors route, celle de l'unité ; sur la route,
                         // celle de sa classe d'itinéraire, bornée par la sienne.
-                        vers(m.pos, p.pos, p.vitesse)
+                        vers(m.pos, p.pos, if debandade { p.vitesse.max(t.vitesse_course) } else { p.vitesse })
                     }
                     // Arrivée : l'état désiré reste. Poussée loin, l'unité refait son itinéraire.
                     (None, Some(a)) if m.pos.distance(a) > ECART_REPLANIFIER => {
@@ -763,6 +813,7 @@ fn reconcilier(
                 }
             }
         };
+        let vitesse = [vitesse[0] * facteur, vitesse[1] * facteur];
         if intention.vitesse != vitesse {
             intention.vitesse = vitesse;
         }
@@ -1066,6 +1117,101 @@ fn choisir_chantiers(
     }
 }
 
+/// Période où une unité qui décontamine choisit sa case (ticks) : 1 s.
+const PERIODE_CORPS: u64 = 20;
+
+/// Les unités qui décontaminent choisissent, une fois par seconde, la case de 10 m de la zone
+/// qui a des corps la plus proche d'elles (sauf la case du tas, au centre) ; sans corps, elles
+/// attendent sur place qu'il en tombe.
+fn choisir_corps(tick: Res<Tick>, corps: Res<crate::corps::Corps>, mut unites: Query<(&Unite, &Mobile, &mut Ordre)>) {
+    if !tick.0.is_multiple_of(PERIODE_CORPS) {
+        return;
+    }
+    use beta1_common::protocol::{CASE_CORPS, CASES_CORPS};
+    for (_, m, mut o) in &mut unites {
+        let Ordre::Decontaminer { zone, but } = *o else { continue };
+        if but.is_some_and(|b| corps.en(b) > 0) {
+            continue;
+        }
+        let tas = crate::corps::case(zone.local).map(|k| (zone.tile, k));
+        let mut meilleur: Option<(f32, Pos)> = None;
+        for di in -1..=1 {
+            for dj in -1..=1 {
+                let t = TileId { ix: zone.tile.ix + di, iy: zone.tile.iy + dj };
+                let Some(c) = corps.tiles.get(&t) else { continue };
+                for &k in c.cases.keys() {
+                    if tas == Some((t, k)) {
+                        continue;
+                    }
+                    let (i, j) = (usize::from(k) % CASES_CORPS, usize::from(k) / CASES_CORPS);
+                    let centre = Pos {
+                        tile: t,
+                        local: [(i as f32 + 0.5) * CASE_CORPS - 500.0, (j as f32 + 0.5) * CASE_CORPS - 500.0],
+                    };
+                    if centre.distance(zone) > RAYON_ZONE {
+                        continue;
+                    }
+                    let d = centre.distance(m.pos);
+                    if meilleur.is_none_or(|(x, _)| d < x) {
+                        meilleur = Some((d, centre));
+                    }
+                }
+            }
+        }
+        let nouveau = Ordre::Decontaminer { zone, but: meilleur.map(|(_, p)| p) };
+        if *o != nouveau {
+            *o = nouveau;
+        }
+    }
+}
+
+/// Les morts de blessures ou de maladie (A-17, A-18) : retirés, leur corps reste ; ils ne se
+/// relèvent pas.
+fn deceder(
+    planifications: Res<Planifications>,
+    mut lus: MessageReader<crate::sante::Deces>,
+    unites: Query<(Entity, &Unite, Option<&Mobile>)>,
+    mut tombes: MessageWriter<crate::corps::Tombe>,
+    mut pertes: MessageWriter<crate::sante::UnitePerdue>,
+    mut commands: Commands,
+) {
+    let morts: std::collections::BTreeSet<u32> = lus.read().map(|d| d.unite).collect();
+    if morts.is_empty() {
+        return;
+    }
+    let mut liste: Vec<_> = unites.iter().filter(|(_, u, _)| morts.contains(&u.numero)).collect();
+    liste.sort_unstable_by_key(|(_, u, _)| u.numero);
+    for (e, u, m) in liste {
+        planifications.oublier(u.numero);
+        commands.entity(e).despawn();
+        // À bord, son corps reste dans l'aéronef ou le véhicule : pas de tas au sol.
+        if let Some(m) = m {
+            tombes.write(crate::corps::Tombe { pos: m.pos, nombre: 1 });
+            pertes.write(crate::sante::UnitePerdue { numero: u.numero, groupe: u.groupe, rang: u.rang, pos: m.pos });
+        }
+    }
+}
+
+/// Un amputé prend son poste à l'arrière (A-18) : il change de type, et prend les armes du
+/// nouveau, sans munitions.
+fn reaffecter(
+    catalogue: Res<Catalogue>,
+    mut lus: MessageReader<crate::sante::Reaffectation>,
+    mut unites: Query<(Entity, &mut Unite, Option<&Mobile>)>,
+    mut commands: Commands,
+) {
+    for r in lus.read() {
+        let Some((e, mut u, m)) = unites.iter_mut().find(|(_, u, _)| u.numero == r.unite) else { continue };
+        u.genre = r.genre;
+        let Some(t) = catalogue.unite(r.genre) else { continue };
+        if t.armes.is_empty() {
+            commands.entity(e).remove::<Feu>();
+        } else {
+            commands.entity(e).insert(Feu::new(t.armes.iter().map(|_| [0; MAX_MUNITIONS]), m.map_or(0.0, |m| m.cap)));
+        }
+    }
+}
+
 /// Index des unités par numéro (ordre déterministe).
 fn par_numero<'a>(unites: impl Iterator<Item = (Entity, &'a Unite)>) -> std::collections::BTreeMap<u32, Entity> {
     unites.map(|(e, u)| (u.numero, e)).collect()
@@ -1202,6 +1348,11 @@ impl crate::sauvegarde::format::Sauver for Ordre {
                 chantier.ecrire(w);
                 but.ecrire(w);
             }
+            Ordre::Decontaminer { zone, but } => {
+                w.u8(6);
+                zone.ecrire(w);
+                but.ecrire(w);
+            }
             Ordre::Ravitailler { groupe, depot, etape, but, depuis } => {
                 w.u8(5);
                 groupe.ecrire(w);
@@ -1230,6 +1381,7 @@ impl crate::sauvegarde::format::Sauver for Ordre {
             1 => Ordre::Rejoindre { but: Sauver::lire(r)? },
             2 => Ordre::Embarquer { vehicule: Sauver::lire(r)?, but: Sauver::lire(r)? },
             3 => Ordre::Batir { zone: Sauver::lire(r)?, chantier: Sauver::lire(r)?, but: Sauver::lire(r)? },
+            6 => Ordre::Decontaminer { zone: Sauver::lire(r)?, but: Sauver::lire(r)? },
             5 => {
                 let (groupe, depot) = (Sauver::lire(r)?, Sauver::lire(r)?);
                 let etape = match r.u8()? {

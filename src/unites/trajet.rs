@@ -199,7 +199,7 @@ pub fn planifier(
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
     planifications: Res<Planifications>,
-    mut unites: Query<(&Unite, &Mobile, &Ordre, &mut Trajet)>,
+    mut unites: Query<(&Unite, &Mobile, &Ordre, &mut Trajet, Option<&crate::sante::Sante>)>,
     mut activer: MessageWriter<ActiverTile>,
 ) {
     let mut en_cours = planifications.en_cours.lock().unwrap_or_else(PoisonError::into_inner);
@@ -212,7 +212,7 @@ pub fn planifier(
     let relances = std::mem::take(&mut *planifications.relances.lock().unwrap_or_else(PoisonError::into_inner));
     if !relances.is_empty() {
         let grille = grille_active();
-        for (u, m, _, _) in &unites {
+        for (u, m, ..) in &unites {
             let Some(&(but, pret_au)) = relances.get(&u.numero) else { continue };
             let Some(d) = demande(&catalogue, &routes, &grille, u.genre, m.pos, but) else { continue };
             en_cours.insert(u.numero, EnCours { but, pret_au, tache: planifications.lancer(d) });
@@ -221,8 +221,8 @@ pub fn planifier(
     // Unités à lancer : (numéro, type, départ, but), triées par numéro.
     let mut a_lancer = Vec::new();
     let mut a_activer = std::collections::BTreeSet::new();
-    for (u, m, ordre, mut trajet) in &mut unites {
-        let voulu = ordre.but();
+    for (u, m, ordre, mut trajet, sante) in &mut unites {
+        let voulu = crate::sante::but_voulu(ordre, sante);
         // Reprise : à son tick, jamais avant ni après.
         if en_cours.get(&u.numero).is_some_and(|c| c.pret_au <= tick.0)
             && let Some(c) = en_cours.remove(&u.numero)

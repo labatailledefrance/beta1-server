@@ -1,0 +1,9 @@
+#:schema ../../../schema/objet.schema.json
+# Équipier sanitaire (documentation/game-elements/units/soutien/equipes-sanitaires.md) :
+# civil ou de la brigade d'évacuation des corps ; il décontamine sans risque de tomber
+# malade (A-16). Sans arme. Valeurs de départ : celles du fusilier (D-06).
+[unite]
+itineraire = "pieton"
+vitesse_marche = 1.4
+vitesse_course = 3.5
+sanitaire = true

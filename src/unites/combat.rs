@@ -133,6 +133,8 @@ pub struct Abattu {
     pub tile: TileId,
     /// Identifiant du zombie.
     pub zombie: u32,
+    /// Numéro du tireur (son expérience, A-18).
+    pub tireur: u32,
 }
 
 /// Un coup tiré (phase Combat) : pour les clients, et le bruit qui attire les zombies.
@@ -301,7 +303,7 @@ pub fn tirer(
     actives: Res<TilesActives>,
     terrains: Query<&TileActive>,
     zombies: Query<&Zombies>,
-    mut unites: Query<(&Unite, &Mobile, &Intention, &mut Feu)>,
+    mut unites: Query<(&Unite, &Mobile, &Intention, &mut Feu, Option<&crate::sante::Sante>)>,
     toutes: Query<(&Unite, &Mobile)>,
     mut abattus_ecrits: MessageWriter<Abattu>,
     mut tirs: MessageWriter<TirEffectue>,
@@ -319,8 +321,14 @@ pub fn tirer(
     let mut grille: Option<Grille> = None;
     let mut index = IndexZombies::default();
     let mut abattus: Vec<(TileId, u32)> = Vec::new();
-    for (u, m, intention, feu) in liste {
+    for (u, m, intention, feu, sante) in liste {
         let Some(ty) = catalogue.unite(u.genre) else { continue };
+        // Inapte ou en débandade : il ne tire pas (A-18) ; sinon, sa précision (expérience,
+        // chef, blessure, maladie) multiplie sa chance de toucher.
+        if sante.is_some_and(|s| !s.peut_tirer()) {
+            continue;
+        }
+        let precision = sante.map_or(1.0, |s| s.precision);
         let vitesse_tourelle = ty.vehicule.as_ref().map_or(0.0, |v| v.vitesse_tourelle);
         let en_mouvement = intention.vitesse != [0.0; 2];
         let mut f = feu.clone();
@@ -382,7 +390,8 @@ pub fn tirer(
                 if arme.tourelle && ecart_angle(f.tourelle, cap).abs() > TOLERANCE_TOURELLE {
                     break;
                 }
-                let touche = entre(graine, n, t, 4 ^ e.total << 8, [0.0, 1.0]) < arme.probabilite(mi, d, en_mouvement);
+                let touche = entre(graine, n, t, 4 ^ e.total << 8, [0.0, 1.0])
+                    < (arme.probabilite(mi, d, en_mouvement) * precision).min(1.0);
                 e.munitions[mi] -= 1;
                 e.tires += 1;
                 e.total += 1;
@@ -430,7 +439,7 @@ pub fn tirer(
                 });
                 for (tz, iz) in tues {
                     abattus.push((tz, iz));
-                    abattus_ecrits.write(Abattu { tile: tz, zombie: iz });
+                    abattus_ecrits.write(Abattu { tile: tz, zombie: iz, tireur: u.numero });
                 }
                 if abattus.contains(&(tile, id)) {
                     e.cible = None;
