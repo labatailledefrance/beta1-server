@@ -248,6 +248,22 @@ fn decision_errance(z: &Zombie, tz: &TypeZombie, terrain: &Terrain, tick: u64, g
     Decision { cap, pas: [c * v * DT, s * v * DT] }
 }
 
+/// Pente du champ mêlée à l'écart individuel du zombie (ZOMBIES.md, P-24) : un vecteur à lui,
+/// réorienté à chaque période de cap, de poids `ecart_direction`. La foule s'étale au lieu
+/// d'avancer en colonne, et descend toujours le champ (poids sous 1).
+fn ecarter(pente: [f32; 2], z: &Zombie, tz: &TypeZombie, tick: u64, graine: u64) -> [f32; 2] {
+    if tz.ecart_direction <= 0.0 {
+        return pente;
+    }
+    let periode = u64::from(tz.periode_cap).max(1);
+    let a =
+        uniform(hash3(graine ^ 0xEC47, u64::from(z.id), (tick + u64::from(z.id)) / periode)) * std::f32::consts::TAU;
+    let (s, c) = a.sin_cos();
+    let v = [pente[0] + tz.ecart_direction * c, pente[1] + tz.ecart_direction * s];
+    let n = v[0].hypot(v[1]);
+    if n > 0.0 { [v[0] / n, v[1] / n] } else { pente }
+}
+
 /// Course dans la direction `dir` (unitaire, ou nulle : il attend).
 fn decision_de_course(z: &Zombie, tz: &TypeZombie, terrain: &Terrain, dir: [f32; 2]) -> Decision {
     let mut v = tz.vitesse_course;
@@ -284,7 +300,10 @@ fn decider(
                 if dir == [0.0; 2] || p.distance(zombie.but) < champs::DROIT {
                     return dir;
                 }
-                champs.de(zombie.etat).and_then(|c| c.pente(p)).unwrap_or(dir)
+                match champs.de(zombie.etat).and_then(|c| c.pente(p)) {
+                    Some(pente) => ecarter(pente, zombie, tz, tick.0, graine),
+                    None => dir,
+                }
             });
             let d = match chasse {
                 Some(dir) => decision_de_course(zombie, tz, &tile.terrain, dir),
@@ -400,5 +419,38 @@ impl crate::sauvegarde::format::Sauver for Etat {
             2 => Etat::Attire,
             _ => return Err(beta1_common::codec::Invalid),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn l_ecart_individuel_descend_toujours_le_champ() {
+        let catalogue = crate::catalogue::charger(
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/mods")),
+            &["base".to_owned()],
+        )
+        .unwrap();
+        let mut tz = catalogue.zombies()[0].clone();
+        let pente = [0.6, 0.8];
+        let mut directions = std::collections::BTreeSet::new();
+        for id in 0..200 {
+            let z = Zombie::new(id, IdZombie(0), [0.0; 2], 0.0);
+            let d = ecarter(pente, &z, &tz, 1000, 7);
+            assert!((d[0].hypot(d[1]) - 1.0).abs() < 1e-5);
+            // Toujours vers le bas du champ, à moins d'une vingtaine de degrés.
+            assert!(d[0] * pente[0] + d[1] * pente[1] > 0.93, "{d:?}");
+            assert_eq!(d, ecarter(pente, &z, &tz, 1000, 7), "même tick, même écart");
+            directions.insert((d[0] * 100.0).round() as i32);
+        }
+        assert!(directions.len() > 20, "des écarts différents d'un zombie à l'autre");
+        // Une période de cap plus tard, il s'est réorienté.
+        let z = Zombie::new(3, IdZombie(0), [0.0; 2], 0.0);
+        let p = u64::from(tz.periode_cap);
+        assert_ne!(ecarter(pente, &z, &tz, 1000, 7), ecarter(pente, &z, &tz, 1000 + p, 7));
+        tz.ecart_direction = 0.0;
+        assert_eq!(ecarter(pente, &z, &tz, 1000, 7), pente);
     }
 }

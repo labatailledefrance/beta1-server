@@ -531,6 +531,30 @@ fn zombie_voit_relaie_poursuit_mord_et_zombifie() {
     assert!(nouveaux >= 1);
 }
 
+/// L'alerte passe d'une tile à l'autre : un chasseur à 1 m du bord est de `T` la relaie à un
+/// errant à 1 m de l'autre côté, dans `EST`.
+#[test]
+fn l_alerte_passe_d_une_tile_a_l_autre() {
+    use beta1_server::zombies::{Etat, Zombies};
+    let mut a = monde(2);
+    sans_zombies(&mut a);
+    desarmer(&mut a);
+    let y = unites(&mut a)[0].1.pos.local[1];
+    // Le chasseur regarde vers l'est, l'errant aussi : il tourne le dos au groupe, à 600 m.
+    poser_zombie(&mut a, 1002, [499.0, y], 0.0);
+    poser_zombie_en(&mut a, 1003, Pos { tile: EST, local: [-499.0, y] }, 0.0);
+    let t = a.world().resource::<Tick>().0;
+    let but = Pos { tile: EST, local: [0.0, y] };
+    let e = a.world().resource::<TilesActives>().0[&T];
+    let mut z = a.world_mut().get_mut::<Zombies>(e).unwrap();
+    let c = z.liste.iter_mut().find(|z| z.id == 1002).unwrap();
+    (c.etat, c.alerte, c.but, c.fin) = (Etat::Chasse, t, but, t + 1200);
+    app::avancer_de(&mut a, 2);
+    let (c, v) = (zombie(&mut a, 1002).unwrap(), zombie(&mut a, 1003).unwrap());
+    assert_eq!(position_zombie(&mut a, 1003).tile, EST);
+    assert_eq!((v.etat, v.alerte, v.but), (Etat::Chasse, c.alerte, c.but), "alerte arrêtée à la frontière");
+}
+
 #[test]
 fn le_groupe_abat_un_zombie_qui_charge() {
     use beta1_server::unites::Feu;

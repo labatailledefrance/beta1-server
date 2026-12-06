@@ -9,8 +9,8 @@
 //!   la proie.
 //! - **Relais** : un chasseur à l'alerte fraîche la passe à ses voisins
 //!   proches, qui chassent le même but. Comme une rumeur de proche en proche :
-//!   la foule converge sans que chacun ait vu la proie. Dans la tile seulement
-//!   (la foule déborde d'une tile en la traversant).
+//!   la foule converge sans que chacun ait vu la proie. D'une tile à l'autre aussi :
+//!   un relayeur près du bord relaie aux voisins de l'autre côté.
 //! - **Bruit** : un tir s'entend jusqu'à la portée du bruit de l'arme
 //!   (catalogue). Un zombie qui ne chasse pas et l'entend, à sa période de
 //!   perception, est attiré : il court vers le tireur pendant la durée
@@ -23,6 +23,8 @@
 //! - **Contact** (phase Combat) : un zombie à moins de son rayon de contact
 //!   mord ([`Morsure`]) ; l'humain mordu devient zombie après le délai de
 //!   zombification ([`Zombification`], relevé en phase Nettoyage).
+
+use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
@@ -220,19 +222,50 @@ pub fn percevoir(
     });
 }
 
-/// Relais de l'alerte, dans chaque tile, en parallèle : calculé sur l'état
-/// d'avant le relais, puis appliqué (l'alerte la plus fraîche l'emporte).
+/// Un relayeur vu d'une tile : (position dans le repère de la tile, alerte, but, rayon de relais).
+type Relayeur = ([f32; 2], u64, Pos, f32);
+
+/// Relais de l'alerte, dans chaque tile, en parallèle : calculé sur l'état d'avant le relais,
+/// puis appliqué (l'alerte la plus fraîche l'emporte). Un relayeur près du bord de sa tile
+/// relaie aussi aux voisins de l'autre côté : la vague ne s'arrête pas à la frontière.
 pub fn relayer(tick: Res<Tick>, catalogue: Res<Catalogue>, mut tiles: Query<(&TileActive, &mut Zombies)>) {
     let t = tick.0;
+    let relaie = |zombie: &Zombie| {
+        let tz = &catalogue.zombies()[zombie.genre.0 as usize];
+        zombie.etat == Etat::Chasse
+            && t.saturating_sub(zombie.alerte) <= u64::from(tz.fraicheur_alerte)
+            && (u64::from(zombie.id) + t).is_multiple_of(2)
+    };
+    // Relayeurs des bords, vus depuis chaque tile voisine qu'ils atteignent (tiles dans l'ordre).
+    let mut bords: BTreeMap<TileId, Vec<Relayeur>> = BTreeMap::new();
+    let mut l: Vec<_> = tiles.iter().collect();
+    l.sort_unstable_by_key(|(a, _)| a.id);
+    for (a, z) in l {
+        for zombie in z.liste.iter().filter(|zombie| relaie(zombie)) {
+            let r = catalogue.zombies()[zombie.genre.0 as usize].rayon_relais;
+            let [x, y] = zombie.local;
+            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)] {
+                // Dans le repère de la voisine, le relayeur est à 1 km de là.
+                let ici = [x - 1000.0 * dx as f32, y - 1000.0 * dy as f32];
+                if ici[0].abs() < 500.0 + r && ici[1].abs() < 500.0 + r {
+                    let v = TileId { ix: a.id.ix + dx, iy: a.id.iy + dy };
+                    bords.entry(v).or_default().push((ici, zombie.alerte, zombie.but, r));
+                }
+            }
+        }
+    }
     let lots = bevy::ecs::batching::BatchingStrategy::fixed(1);
-    tiles.par_iter_mut().batching_strategy(lots).for_each(|(_, mut z)| {
-        let relaie = |zombie: &Zombie| {
-            let tz = &catalogue.zombies()[zombie.genre.0 as usize];
-            zombie.etat == Etat::Chasse
-                && t.saturating_sub(zombie.alerte) <= u64::from(tz.fraicheur_alerte)
-                && (u64::from(zombie.id) + t).is_multiple_of(2)
-        };
-        if !z.liste.iter().any(relaie) {
+    tiles.par_iter_mut().batching_strategy(lots).for_each(|(tile, mut z)| {
+        let externes = bords.get(&tile.id).map_or(&[][..], Vec::as_slice);
+        let internes: Vec<Relayeur> = z
+            .liste
+            .iter()
+            .filter(|zombie| relaie(zombie))
+            .map(|zombie| {
+                (zombie.local, zombie.alerte, zombie.but, catalogue.zombies()[zombie.genre.0 as usize].rayon_relais)
+            })
+            .collect();
+        if internes.is_empty() && externes.is_empty() {
             return;
         }
         // Index des zombies par case de 2 m : (case, rang), trié.
@@ -244,23 +277,24 @@ pub fn relayer(tick: Res<Tick>, catalogue: Res<Catalogue>, mut tiles: Query<(&Ti
             .collect();
         index.sort_unstable();
         let g = GRID as i32;
+        let demi = GRID as f32 * terrain::CASE / 2.0;
         // (rang du voisin, alerte, but)
         let mut relais: Vec<(u32, u64, Pos)> = Vec::new();
-        for zombie in z.liste.iter().filter(|zombie| relaie(zombie)) {
-            let tz = &catalogue.zombies()[zombie.genre.0 as usize];
-            let Some(k) = terrain::case(zombie.local) else { continue };
-            let (i0, j0) = ((k % GRID) as i32, (k / GRID) as i32);
-            let r = (tz.rayon_relais / terrain::CASE).ceil() as i32;
+        for &(p, alerte, but, rayon) in internes.iter().chain(externes) {
+            // Case (éventuellement hors de la tile) du relayeur, puis les cases à portée, dans la tile.
+            let i0 = ((p[0] + demi) / terrain::CASE).floor() as i32;
+            let j0 = ((p[1] + demi) / terrain::CASE).floor() as i32;
+            let r = (rayon / terrain::CASE).ceil() as i32;
             for j in (j0 - r).max(0)..=(j0 + r).min(g - 1) {
                 for i in (i0 - r).max(0)..=(i0 + r).min(g - 1) {
                     let c = (j * g + i) as u32;
                     let d = index.partition_point(|x| x.0 < c);
                     for &(_, rang) in index[d..].iter().take_while(|x| x.0 == c) {
                         let v = &z.liste[rang as usize];
-                        let dx = [v.local[0] - zombie.local[0], v.local[1] - zombie.local[1]];
-                        let proche = dx[0] * dx[0] + dx[1] * dx[1] < tz.rayon_relais * tz.rayon_relais;
-                        if proche && v.alerte + ECART_RELAIS < zombie.alerte {
-                            relais.push((rang, zombie.alerte, zombie.but));
+                        let dx = [v.local[0] - p[0], v.local[1] - p[1]];
+                        let proche = dx[0] * dx[0] + dx[1] * dx[1] < rayon * rayon;
+                        if proche && v.alerte + ECART_RELAIS < alerte {
+                            relais.push((rang, alerte, but));
                         }
                     }
                 }

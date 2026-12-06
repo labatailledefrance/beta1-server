@@ -794,6 +794,7 @@ fn compiler_zombie(id: &str, z: &objets::Zombie) -> Result<TypeZombie, Vec<Strin
         vitesse_errance: z.vitesse_errance as f32,
         vitesse_course: z.vitesse_course as f32,
         ecart_vitesse: z.ecart_vitesse as f32,
+        ecart_direction: z.ecart_direction as f32,
         facteur_eau: z.facteur_eau as f32,
         periode_cap: ticks("periode_cap", z.periode_cap, &mut e),
         cos_demi_cone: (z.cone_vision / 2.0).to_radians().cos() as f32,
