@@ -25,3 +25,4 @@ rayon_contact = 1.0
 delai_zombification = 10.0
 # Un zombie en feu avance encore deux minutes : le feu met ce temps à détruire sa tête.
 duree_brulure = 120.0
+morsure_interieur = 0.2

@@ -13,6 +13,7 @@
 
 use std::sync::Arc;
 
+use beta1_common::batiment;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::tile::codes::OCC_SEA;
 use beta1_common::tile::passage;
@@ -72,6 +73,67 @@ pub struct Terrain {
     pub estran: Arc<Vec<CaseEstran>>,
     /// Cases de l'estran couvertes par la mer : les `couvertes` premières.
     pub couvertes: usize,
+    /// Bâtiments où l'on peut entrer (B-02), identifiants croissants.
+    pub batiments: Arc<Vec<Batiment>>,
+}
+
+impl Terrain {
+    /// Bâtiment occupable `id` de la tile.
+    pub fn batiment(&self, id: u64) -> Option<&Batiment> {
+        self.batiments.binary_search_by_key(&id, |b| b.id).ok().map(|k| &self.batiments[k])
+    }
+}
+
+/// Un bâtiment où l'on peut entrer (B-02) : un contenant, comme un véhicule.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Batiment {
+    /// Identifiant (BD TOPO).
+    pub id: u64,
+    /// Devant la porte (repère de la tile) : centre de la case praticable à pied et par les
+    /// zombies la plus proche du point de porte. Ses occupants s'y tiennent pour la
+    /// simulation : les zombies les y voient (par les fenêtres) et y entrent.
+    pub porte: [f32; 2],
+    /// Occupants au plus.
+    pub capacite: u32,
+}
+
+/// Distance du point de porte où l'on cherche une case praticable devant elle (cases).
+const RAYON_PORTE: i32 = 3;
+
+/// Bâtiments occupables d'une tile, identifiants croissants : ceux qui ont une porte
+/// devant une case praticable à pied et par les zombies.
+fn batiments_occupables(liste: &[sections::Building], passage: &[u8]) -> Vec<Batiment> {
+    let mut v: Vec<Batiment> = liste
+        .iter()
+        .filter(|b| batiment::occupable(b))
+        .filter_map(|b| {
+            let p = batiment::point_de_porte(b)?;
+            let (ci, cj) = (((p[0] + 500.0) / CASE).floor() as i32, ((p[1] + 500.0) / CASE).floor() as i32);
+            let mut meilleure: Option<(f32, [f32; 2])> = None;
+            for dj in -RAYON_PORTE..=RAYON_PORTE {
+                for di in -RAYON_PORTE..=RAYON_PORTE {
+                    let (i, j) = (ci + di, cj + dj);
+                    if !(0..GRID as i32).contains(&i) || !(0..GRID as i32).contains(&j) {
+                        continue;
+                    }
+                    let x = passage[j as usize * GRID + i as usize];
+                    if x & (P_PIETON | P_ZOMBIE) != P_PIETON | P_ZOMBIE || x & (P_BATI | P_EAU) != 0 {
+                        continue;
+                    }
+                    let c = [(i as f32 + 0.5) * CASE - 500.0, (j as f32 + 0.5) * CASE - 500.0];
+                    let d = (c[0] - p[0]).hypot(c[1] - p[1]);
+                    if meilleure.is_none_or(|(m, _)| d < m) {
+                        meilleure = Some((d, c));
+                    }
+                }
+            }
+            let (_, porte) = meilleure?;
+            Some(Batiment { id: b.id, porte, capacite: batiment::capacite(b) })
+        })
+        .collect();
+    v.sort_unstable_by_key(|b| b.id);
+    v.dedup_by_key(|b| b.id);
+    v
 }
 
 /// Une case de l'estran.
@@ -106,6 +168,7 @@ impl Terrain {
             relief: None,
             estran: Arc::default(),
             couvertes: 0,
+            batiments: Arc::default(),
         }
     }
 
@@ -152,8 +215,15 @@ impl Terrain {
             Some(b) => beta1_common::piste::pistes(&sections::places(&b).map_err(|_| "lieux invalides".to_owned())?),
             None => Vec::new(),
         };
+        let batiments = match section(SectionId::Buildings)? {
+            Some(b) => {
+                batiments_occupables(&sections::buildings(&b).map_err(|_| "bâtiments invalides".to_owned())?, &passage)
+            }
+            None => Vec::new(),
+        };
         Ok(Terrain {
             id,
+            batiments: Arc::new(batiments),
             dans_les_donnees: true,
             pistes,
             passage,

@@ -50,8 +50,10 @@ pub struct AlertesPlugin;
 
 impl Plugin for AlertesPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Alertes>()
-            .add_systems(FixedUpdate, relever.in_set(Phase::Nettoyage).after(crate::unites::Deceder));
+        app.init_resource::<Alertes>().add_systems(
+            FixedUpdate,
+            relever.in_set(Phase::Nettoyage).after(crate::unites::Deceder).after(crate::unites::Embarquements),
+        );
     }
 }
 

@@ -62,6 +62,10 @@ pub const REAPPRO: f32 = 0.1;
 const PERIODE_REAPPRO: u64 = 20;
 /// Sous cette vitesse lissée, une unité est à l'arrêt (m/s).
 const ARRET: f32 = 0.2;
+/// Coups au plus par seconde et par occupant, au combat à l'intérieur d'un bâtiment.
+const COUPS_DEDANS: u32 = 5;
+/// Distance de tir à l'intérieur d'un bâtiment (m) : à bout portant.
+const DISTANCE_DEDANS: f32 = 3.0;
 
 /// État du tir d'une unité armée : une entrée par arme de son type, dans l'ordre du
 /// catalogue, et le cap de sa tourelle (rad, repère de la carte) si elle en a une.
@@ -522,6 +526,79 @@ pub fn recevoir_munitions(
                     *q -= pris as f32;
                 }
             }
+        }
+    }
+}
+
+/// Combat à l'intérieur des bâtiments (B-02), auto-résolu une fois par seconde, avant les
+/// morsures : chaque occupant apte, par numéro croissant, tire avec sa première arme sans
+/// éclatement qui a des munitions, au plus une seconde de tir ([`COUPS_DEDANS`] coups),
+/// chaque coup abattant un zombie entré avec la probabilité de l'arme à bout portant. Les
+/// munitions sont les siennes ; sans munitions, il ne se bat plus. Ses tirs font le même
+/// bruit qu'au dehors, devant la porte.
+#[allow(clippy::type_complexity)]
+pub fn tirer_dedans(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    scenario: Res<ScenarioEnCours>,
+    dedans: Res<crate::zombies::batiments::ZombiesDedans>,
+    mut unites: Query<(&Unite, &Mobile, &super::Dedans, &mut Feu, Option<&crate::sante::Sante>)>,
+    mut abattus: MessageWriter<crate::zombies::batiments::AbattuDedans>,
+    mut tirs: MessageWriter<TirEffectue>,
+) {
+    if !tick.0.is_multiple_of(crate::zombies::batiments::PERIODE) || dedans.0.is_empty() {
+        return;
+    }
+    let t = tick.0;
+    let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
+    let mut restants: std::collections::BTreeMap<(TileId, u64), u32> =
+        dedans.0.iter().map(|(k, v)| (*k, v.len() as u32)).collect();
+    let mut liste: Vec<_> = unites.iter_mut().collect();
+    liste.sort_unstable_by_key(|(u, ..)| u.numero);
+    for (u, m, d, mut feu, sante) in liste {
+        let Some(reste) = restants.get_mut(&(d.tile, d.batiment)).filter(|r| **r > 0) else { continue };
+        if sante.is_some_and(|s| !s.peut_tirer()) {
+            continue;
+        }
+        let precision = sante.map_or(1.0, |s| s.precision);
+        let Some(ty) = catalogue.unite(u.genre) else { continue };
+        for (k, dot) in ty.armes.iter().enumerate() {
+            let Some(arme) = catalogue.arme(dot.arme) else { continue };
+            let Some(mi) = feu.armes.get(k).and_then(EtatArme::chargee) else { continue };
+            if arme.munitions.get(mi).is_none_or(|x| x.rayon_effet > 0.0) {
+                continue;
+            }
+            let n = u.numero ^ (k as u32) << 24;
+            let coups = ((1.0 / arme.intervalle.max(0.05)) as u32).clamp(1, COUPS_DEDANS);
+            let p = (arme.probabilite(mi, DISTANCE_DEDANS, false) * precision).min(1.0);
+            let e = &mut feu.armes[k];
+            let mut abat = false;
+            for c in 0..coups {
+                if *reste == 0 || e.munitions[mi] == 0 {
+                    break;
+                }
+                e.munitions[mi] -= 1;
+                e.total += 1;
+                e.dernier = t.max(1);
+                if entre(graine, n, t, 10 ^ u64::from(c) << 8 ^ e.total << 16, [0.0, 1.0]) < p {
+                    *reste -= 1;
+                    abat = true;
+                    abattus.write(crate::zombies::batiments::AbattuDedans {
+                        tile: d.tile,
+                        batiment: d.batiment,
+                        tireur: u.numero,
+                    });
+                }
+            }
+            tirs.write(TirEffectue {
+                de: m.pos,
+                bruit: arme.portee_bruit,
+                vers: m.pos,
+                abat,
+                arme: dot.arme,
+                munition: mi as u8,
+            });
+            break;
         }
     }
 }

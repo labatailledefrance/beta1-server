@@ -810,6 +810,7 @@ fn compiler_zombie(id: &str, z: &objets::Zombie) -> Result<TypeZombie, Vec<Strin
         rayon_contact: z.rayon_contact as f32,
         delai_zombification: ticks("delai_zombification", z.delai_zombification, &mut e),
         duree_brulure: ticks("duree_brulure", z.duree_brulure, &mut e),
+        morsure_interieur: z.morsure_interieur as f32,
     };
     if z.vitesse_course < z.vitesse_errance {
         e.push("vitesse_course inférieure à vitesse_errance".to_owned());

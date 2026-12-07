@@ -27,6 +27,14 @@
 //! [`Mobile`] : ni vue, ni tir, ni ordre, les zombies ne la voient pas ; elle
 //! [`ABord`] note son aéronef. Au débarquement, elle retrouve le sol et tient.
 //!
+//! Un ordre `Entrer` (B-02) l'envoie devant la porte d'un bâtiment ; arrivée, elle y
+//! entre s'il reste de la place ([`entrer`]), sinon elle attend devant. Entrée, elle
+//! porte [`Dedans`] et se tient **devant la porte** ([`crate::tiles::terrain::Batiment::porte`]),
+//! sans bouger : c'est là que les zombies la voient, par les fenêtres, et qu'elle tire,
+//! tout autour ; un zombie qui arrive à la porte entre au lieu de mordre
+//! ([`crate::zombies::batiments`]), et le combat à l'intérieur est auto-résolu chaque
+//! seconde ([`combat::tirer_dedans`]). Un autre ordre que `Tenir` la fait sortir.
+//!
 //! Un **véhicule terrestre** est une unité dont le type a une motorisation : il
 //! suit les mêmes ordres et les mêmes trajets (hors route à `vitesse_marche`,
 //! sur la route jusqu'à `vitesse_course` et à la vitesse de sa classe
@@ -100,6 +108,16 @@ const RAYON_VEHICULE: f32 = 5.0;
 /// À moins de cela de sa place, l'unité demande à monter à bord (m) : avec
 /// [`RAYON_EMBARQUEMENT`], elle est à portée de l'aéronef.
 const PRES_DE_LA_PLACE: f32 = 6.0;
+/// Période du réflexe d'abri (ticks) : 1 s.
+const PERIODE_ABRI: u64 = 20;
+/// Le réflexe d'abri cherche un véhicule ou un bâtiment à moins de cela du chef (m).
+const RAYON_ABRI: f32 = 150.0;
+/// Rayon autour du chef où l'on compte les zombies qui chargent, pour juger la menace (m).
+const RAYON_MENACE: f32 = 60.0;
+/// Un groupe est au combat s'il a tiré, ou été mordu, depuis moins que cela (ticks) : 10 s.
+const COMBAT_RECENT: u64 = 200;
+/// À moins de cela de la porte, l'unité entre dans le bâtiment (m).
+const PRES_DE_LA_PORTE: f32 = 3.0;
 /// Marge autour des constructions voisines où une place de travail ne se met pas (m).
 const MARGE_PLACE: f32 = 0.5;
 /// Période où un bâtisseur sans chantier en cherche un (ticks) : 1 s.
@@ -159,6 +177,16 @@ pub enum Ordre {
         /// Numéro de l'aéronef.
         vehicule: u32,
         /// Place où attendre, près de lui.
+        but: Pos,
+    },
+    /// Entrer dans un bâtiment (B-02) et y rester : rejoindre sa porte, puis entrer s'il
+    /// reste de la place.
+    Entrer {
+        /// Tile qui possède le bâtiment.
+        tile: TileId,
+        /// Identifiant du bâtiment.
+        batiment: u64,
+        /// Devant la porte.
         but: Pos,
     },
     /// Bâtir les chantiers ouverts de la zone. L'état désiré est la zone ; le chantier visé et
@@ -259,7 +287,7 @@ impl Ordre {
     pub fn but(&self) -> Option<Pos> {
         match *self {
             Ordre::Tenir => None,
-            Ordre::Rejoindre { but } | Ordre::Embarquer { but, .. } => Some(but),
+            Ordre::Rejoindre { but } | Ordre::Embarquer { but, .. } | Ordre::Entrer { but, .. } => Some(but),
             Ordre::Batir { but, .. } | Ordre::Decontaminer { but, .. } => but,
             Ordre::Charger { etape: Etape::VersA | Etape::VersB, but, .. } => but,
             Ordre::Charger { .. } => None,
@@ -273,6 +301,15 @@ impl Ordre {
 pub struct ABord {
     /// Numéro de l'aéronef.
     pub vehicule: u32,
+}
+
+/// Unité entrée dans un bâtiment (B-02) : elle se tient devant sa porte, sans bouger.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Dedans {
+    /// Tile qui possède le bâtiment.
+    pub tile: TileId,
+    /// Identifiant du bâtiment.
+    pub batiment: u64,
 }
 
 /// Ce que l'unité fait à ce tick, décidé en phase Decision.
@@ -314,6 +351,10 @@ pub struct ReceptionOrdres;
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Deceder;
 
+/// Embarquements, débarquements et entrées dans les bâtiments (phase Nettoyage).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Embarquements;
+
 /// Déploiement des groupes du scénario : qui numérote après eux se range après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Deploiement;
@@ -350,6 +391,8 @@ impl Plugin for UnitesPlugin {
             .init_resource::<ProchaineColonne>()
             .init_resource::<Planifications>()
             .add_message::<OrdreJoueur>()
+            // Le réflexe d'abri écrit ses ordres avant ceux des joueurs : tous les lecteurs le suivent.
+            .add_systems(FixedUpdate, abriter.in_set(Phase::Entrees).before(ReceptionOrdres))
             .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(
                 FixedUpdate,
@@ -383,7 +426,7 @@ impl Plugin for UnitesPlugin {
             .add_systems(FixedUpdate, avancer.in_set(Phase::Mouvement).in_set(Deplacement))
             .add_message::<Abattu>()
             .add_message::<TirEffectue>()
-            .add_systems(FixedUpdate, combat::tirer.in_set(Phase::Combat).in_set(Tirs))
+            .add_systems(FixedUpdate, (combat::tirer, combat::tirer_dedans).chain().in_set(Phase::Combat).in_set(Tirs))
             .add_systems(FixedUpdate, encaisser_morsures.in_set(Phase::Combat).after(crate::zombies::chasse::Contacts))
             // Après les morts des zombies : les corps (`Tombe`) arrivent toujours dans le même ordre.
             .add_systems(
@@ -405,7 +448,11 @@ impl Plugin for UnitesPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (monter, descendre, perdre, activer_autour).chain().in_set(Phase::Nettoyage).after(Deceder),
+                (monter, descendre, perdre, entrer, activer_autour)
+                    .chain()
+                    .in_set(Phase::Nettoyage)
+                    .in_set(Embarquements)
+                    .after(Deceder),
             );
     }
 }
@@ -613,6 +660,117 @@ fn zombifier(
     }
 }
 
+/// Un groupe pour le réflexe d'abri : ses membres (rang, numéro, position), tous sans
+/// ordre et dehors, au combat.
+type GroupeAbri = (Vec<(u16, u32, Pos)>, bool, bool);
+
+/// Ce que le réflexe d'abri lit d'une unité.
+type EtatAbri = (
+    &'static Unite,
+    &'static Mobile,
+    &'static Ordre,
+    Option<&'static combat::Feu>,
+    Option<&'static Mordue>,
+    Has<Dedans>,
+);
+
+/// **Réflexe d'abri** (D-02), une fois par seconde : un groupe à pied qui tient sa position
+/// (sans ordre), au combat (un membre a tiré ou a été mordu depuis moins de
+/// [`COMBAT_RECENT`]) et menacé (au moins autant de zombies qui chargent à moins de
+/// [`RAYON_MENACE`] de son chef que de membres) se met à l'abri, comme sur un ordre : il
+/// embarque dans le véhicule ami le plus proche qui a assez de places libres, ou, sinon,
+/// entre dans le bâtiment le plus proche qui peut tous les loger et où aucun zombie n'est
+/// entré, à moins de [`RAYON_ABRI`]. Tout nouvel ordre l'annule.
+#[allow(clippy::too_many_arguments)]
+fn abriter(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    (actives, terrains, zombies, zombies_dedans): (
+        Res<TilesActives>,
+        Query<&TileActive>,
+        Query<&crate::zombies::Zombies>,
+        Res<crate::zombies::batiments::ZombiesDedans>,
+    ),
+    unites: Query<EtatAbri>,
+    vehicules: Query<(&Unite, &Mobile, &crate::vehicules::Passagers)>,
+    occupants: Query<&Dedans>,
+    mut ordres: MessageWriter<OrdreJoueur>,
+) {
+    if !tick.0.is_multiple_of(PERIODE_ABRI) {
+        return;
+    }
+    let t = tick.0;
+    // Groupes à pied : (rang, numéro, position) ; le groupe est écarté si un membre a un
+    // ordre ou est déjà entré.
+    let mut groupes: std::collections::BTreeMap<u32, GroupeAbri> = std::collections::BTreeMap::new();
+    for (u, m, o, feu, mordue, dedans) in &unites {
+        if est_vehicule(&catalogue, u.genre) {
+            continue;
+        }
+        let g = groupes.entry(u.groupe).or_insert_with(|| (Vec::new(), true, false));
+        g.0.push((u.rang, u.numero, m.pos));
+        g.1 &= *o == Ordre::Tenir && !dedans;
+        g.2 |= feu.is_some_and(|f| f.total() > 0 && f.dernier() + COMBAT_RECENT > t)
+            || mordue.is_some_and(|x| x.depuis + COMBAT_RECENT > t);
+    }
+    let mut occupes: std::collections::BTreeMap<(TileId, u64), u32> = std::collections::BTreeMap::new();
+    for d in &occupants {
+        *occupes.entry((d.tile, d.batiment)).or_default() += 1;
+    }
+    for (membres, libres, au_combat) in groupes.into_values() {
+        if !libres || !au_combat {
+            continue;
+        }
+        let n = membres.len() as u32;
+        let Some(&(_, _, chef)) = membres.iter().min_by_key(|(r, numero, _)| (*r, *numero)) else { continue };
+        let tiles: Vec<TileId> = (-1..=1)
+            .flat_map(|dy| (-1..=1).map(move |dx| TileId { ix: chef.tile.ix + dx, iy: chef.tile.iy + dy }))
+            .collect();
+        let menace = tiles
+            .iter()
+            .filter_map(|x| actives.0.get(x).and_then(|&e| zombies.get(e).ok()).map(|z| (*x, z)))
+            .flat_map(|(x, z)| {
+                z.liste.iter().filter(move |z| {
+                    z.etat != crate::zombies::Etat::Errance
+                        && Pos { tile: x, local: z.local }.distance(chef) < RAYON_MENACE
+                })
+            })
+            .count() as u32;
+        if menace < n {
+            continue;
+        }
+        let vehicule = vehicules
+            .iter()
+            .filter(|(v, m, p)| {
+                let places = catalogue.unite(v.genre).and_then(|t| t.vehicule.as_ref()).map_or(0, |x| x.places);
+                u32::from(places).saturating_sub(p.liste.len() as u32) >= n && m.pos.distance(chef) < RAYON_ABRI
+            })
+            .map(|(v, m, _)| (m.pos.distance(chef), v.numero))
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let consigne = match vehicule {
+            Some((_, numero)) => Consigne::Embarquer { vehicule: numero },
+            None => {
+                let batiment = tiles
+                    .iter()
+                    .filter_map(|x| actives.0.get(x).and_then(|&e| terrains.get(e).ok()).map(|a| (*x, a)))
+                    .flat_map(|(x, a)| a.terrain.batiments.iter().map(move |b| (x, *b)))
+                    .filter(|(x, b)| {
+                        let deja = occupes.get(&(*x, b.id)).copied().unwrap_or(0);
+                        b.capacite.saturating_sub(deja) >= n && zombies_dedans.nombre(*x, b.id) == 0
+                    })
+                    .map(|(x, b)| (Pos { tile: x, local: b.porte }.distance(chef), x, b.id))
+                    .filter(|(d, ..)| *d < RAYON_ABRI)
+                    .min_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+                let Some((_, tile, batiment)) = batiment else { continue };
+                Consigne::Entrer { tile, batiment }
+            }
+        };
+        let mut numeros: Vec<u32> = membres.iter().map(|x| x.1).collect();
+        numeros.sort_unstable();
+        ordres.write(OrdreJoueur { unites: numeros, consigne });
+    }
+}
+
 /// Applique les ordres reçus, dans l'ordre de réception ; numéros inconnus ignorés,
 /// unités à bord aussi. Plusieurs unités à pied envoyées au même point s'y placent
 /// en formation, par numéro croissant : en carré, le premier au centre du premier
@@ -627,7 +785,8 @@ fn appliquer_ordres(
     catalogue: Res<Catalogue>,
     depots: Query<&crate::logistique::Depot>,
     mut lus: MessageReader<OrdreJoueur>,
-    mut unites: Query<(Entity, &Unite, &mut Ordre), With<Mobile>>,
+    mut unites: Query<(Entity, &Unite, &mut Ordre, Option<&Dedans>), With<Mobile>>,
+    (actives, terrains): (Res<TilesActives>, Query<&TileActive>),
     aeronefs: Query<(&Aeronef, &Vol)>,
     vehicules: Query<(&Unite, &Mobile), With<crate::vehicules::Passagers>>,
     mut colonnes: ResMut<ProchaineColonne>,
@@ -638,12 +797,12 @@ fn appliquer_ordres(
         return;
     }
     let mut index: std::collections::BTreeMap<u32, usize> = std::collections::BTreeMap::new();
-    let mut liste: Vec<(Entity, &Unite, Mut<Ordre>)> = unites.iter_mut().collect();
-    for (k, (_, u, _)) in liste.iter().enumerate() {
+    let mut liste: Vec<(Entity, &Unite, Mut<Ordre>, Option<&Dedans>)> = unites.iter_mut().collect();
+    for (k, (_, u, _, _)) in liste.iter().enumerate() {
         index.insert(u.numero, k);
     }
     // Groupe de chaque unité au sol (ordre Ravitailler).
-    let groupes: std::collections::BTreeMap<u32, u32> = liste.iter().map(|(_, u, _)| (u.numero, u.groupe)).collect();
+    let groupes: std::collections::BTreeMap<u32, u32> = liste.iter().map(|(_, u, _, _)| (u.numero, u.groupe)).collect();
     for o in ordres {
         let mut connues: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
         if matches!(o.consigne, Consigne::Embarquer { .. }) {
@@ -739,9 +898,39 @@ fn appliquer_ordres(
                         navette,
                     }
                 }
+                Consigne::Entrer { tile, batiment } => {
+                    let porte = actives
+                        .0
+                        .get(&tile)
+                        .and_then(|&x| terrains.get(x).ok())
+                        .and_then(|t| t.terrain.batiment(batiment).map(|b| b.porte));
+                    let (false, Some(porte)) = (vehicule, porte) else { continue };
+                    Ordre::Entrer { tile, batiment, but: Pos { tile, local: porte } }
+                }
                 Consigne::Debarquer | Consigne::Patrouiller(_) | Consigne::Frapper { .. } => continue,
             };
-            let (e, _, ordre) = &mut liste[k];
+            let (e, _, ordre, dedans) = &mut liste[k];
+            // Entrée : elle sort pour tout autre ordre que tenir ou rester dans ce bâtiment.
+            if let Some(d) = dedans {
+                let reste = match nouveau {
+                    Ordre::Tenir => true,
+                    Ordre::Entrer { tile, batiment, .. } => (tile, batiment) == (d.tile, d.batiment),
+                    _ => false,
+                };
+                if !reste {
+                    commands.entity(*e).remove::<Dedans>();
+                }
+            }
+            let nouveau = match (nouveau, dedans) {
+                // Tenir, dedans : y rester.
+                (Ordre::Tenir, Some(d)) => match **ordre {
+                    Ordre::Entrer { tile, batiment, but } if (tile, batiment) == (d.tile, d.batiment) => {
+                        Ordre::Entrer { tile, batiment, but }
+                    }
+                    _ => Ordre::Tenir,
+                },
+                (n, _) => n,
+            };
             match colonne.filter(|_| vehicule) {
                 Some(numero) => commands.entity(*e).insert(Colonne { numero, rang: colonne::NON_RANGE }),
                 None => commands.entity(*e).remove::<Colonne>(),
@@ -762,6 +951,7 @@ type EtatReconcilie = (
     &'static mut Intention,
     Option<&'static crate::vehicules::Carburant>,
     Option<&'static crate::sante::Sante>,
+    Has<Dedans>,
 );
 
 /// Boucle de réconciliation : de l'ordre (état désiré) et du trajet à l'intention de ce tick.
@@ -772,8 +962,15 @@ fn reconcilier(
     mut embarquements: MessageWriter<DemandeEmbarquement>,
 ) {
     let mut demandes = Vec::new();
-    for (u, m, ordre, mut trajet, mut intention, carburant, sante) in &mut unites {
+    for (u, m, ordre, mut trajet, mut intention, carburant, sante, dedans) in &mut unites {
         let Some(t) = catalogue.unite(u.genre) else { continue };
+        // Entrée dans un bâtiment : elle ne bouge plus (B-02).
+        if dedans {
+            if intention.vitesse != [0.0; 2] {
+                intention.vitesse = [0.0; 2];
+            }
+            continue;
+        }
         let debandade = sante.is_some_and(|s| s.debandade.is_some());
         if let Ordre::Embarquer { vehicule, but } = *ordre
             && m.pos.distance(but) < PRES_DE_LA_PLACE
@@ -1241,6 +1438,53 @@ fn monter(
     }
 }
 
+/// Les unités arrivées devant la porte du bâtiment de leur ordre `Entrer` y entrent, par
+/// numéro croissant, tant qu'il reste de la place ; les autres attendent devant (B-02).
+/// Entrée, une unité se tient devant la porte.
+#[allow(clippy::type_complexity)]
+fn entrer(
+    actives: Res<TilesActives>,
+    terrains: Query<&TileActive>,
+    mut unites: Query<(Entity, &Unite, &Ordre, &mut Mobile, Option<&crate::sante::Sante>), Without<Dedans>>,
+    dedans: Query<&Dedans>,
+    mut commands: Commands,
+) {
+    let mut candidates: Vec<_> = unites
+        .iter_mut()
+        .filter(|(_, _, o, m, sante)| {
+            matches!(o, Ordre::Entrer { but, .. } if m.pos.distance(*but) < PRES_DE_LA_PORTE)
+                && !sante.is_some_and(|s| s.debandade.is_some())
+        })
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+    candidates.sort_unstable_by_key(|(_, u, ..)| u.numero);
+    let mut occupants: std::collections::BTreeMap<(TileId, u64), u32> = std::collections::BTreeMap::new();
+    for d in &dedans {
+        *occupants.entry((d.tile, d.batiment)).or_default() += 1;
+    }
+    for (e, _, ordre, mut m, _) in candidates {
+        let Ordre::Entrer { tile, batiment, but } = *ordre else { continue };
+        let Some(b) = actives
+            .0
+            .get(&tile)
+            .and_then(|&x| terrains.get(x).ok())
+            .and_then(|t| t.terrain.batiment(batiment).copied())
+        else {
+            continue;
+        };
+        let n = occupants.entry((tile, batiment)).or_default();
+        if *n >= b.capacite {
+            continue;
+        }
+        *n += 1;
+        m.pos = but;
+        m.vitesse = [0.0; 2];
+        commands.entity(e).insert(Dedans { tile, batiment });
+    }
+}
+
 /// Les unités débarquées retrouvent le sol, à leur place, et tiennent.
 fn descendre(mut lus: MessageReader<Debarque>, unites: Query<(Entity, &Unite), With<ABord>>, mut commands: Commands) {
     let debarques: Vec<Debarque> = lus.read().copied().collect();
@@ -1328,6 +1572,7 @@ crate::sauvegarde::format::sauver_struct!(Mobile { pos, cap, vitesse });
 crate::sauvegarde::format::sauver_struct!(Intention { vitesse });
 crate::sauvegarde::format::sauver_struct!(Mordue { depuis, au, genre });
 crate::sauvegarde::format::sauver_struct!(ABord { vehicule });
+crate::sauvegarde::format::sauver_struct!(Dedans { tile, batiment });
 
 impl crate::sauvegarde::format::Sauver for Ordre {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
@@ -1346,6 +1591,12 @@ impl crate::sauvegarde::format::Sauver for Ordre {
                 w.u8(3);
                 zone.ecrire(w);
                 chantier.ecrire(w);
+                but.ecrire(w);
+            }
+            Ordre::Entrer { tile, batiment, but } => {
+                w.u8(7);
+                tile.ecrire(w);
+                batiment.ecrire(w);
                 but.ecrire(w);
             }
             Ordre::Decontaminer { zone, but } => {
@@ -1382,6 +1633,7 @@ impl crate::sauvegarde::format::Sauver for Ordre {
             2 => Ordre::Embarquer { vehicule: Sauver::lire(r)?, but: Sauver::lire(r)? },
             3 => Ordre::Batir { zone: Sauver::lire(r)?, chantier: Sauver::lire(r)?, but: Sauver::lire(r)? },
             6 => Ordre::Decontaminer { zone: Sauver::lire(r)?, but: Sauver::lire(r)? },
+            7 => Ordre::Entrer { tile: Sauver::lire(r)?, batiment: Sauver::lire(r)?, but: Sauver::lire(r)? },
             5 => {
                 let (groupe, depot) = (Sauver::lire(r)?, Sauver::lire(r)?);
                 let etape = match r.u8()? {
