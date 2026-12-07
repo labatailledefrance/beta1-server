@@ -370,7 +370,7 @@ fn unites_et_tirs_proches_de_la_vue() {
         munitions: vec![m(30, 100.0), m(31, 5200.0)],
         ..Default::default()
     };
-    let ServerMessage::Unites { tick, unites, tirs, aeronefs, explosions, munitions } = unites_vues(&inst, CAMERA)
+    let ServerMessage::Unites { tick, unites, tirs, aeronefs, explosions, munitions, .. } = unites_vues(&inst, CAMERA)
     else {
         panic!()
     };

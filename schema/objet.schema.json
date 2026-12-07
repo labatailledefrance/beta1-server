@@ -2624,6 +2624,13 @@
           "maximum": 3600.0,
           "minimum": 0.05
         },
+        "morsure_interieur": {
+          "description": "Chance, par seconde, qu'un zombie entré dans un bâtiment occupé y expose un humain (B-02).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
         "perception_chasse": {
           "description": "Période de perception en chasse (s).",
           "type": "number",
@@ -2715,7 +2722,8 @@
         "duree_attirance",
         "rayon_contact",
         "delai_zombification",
-        "duree_brulure"
+        "duree_brulure",
+        "morsure_interieur"
       ]
     },
     "ZoneProjection": {

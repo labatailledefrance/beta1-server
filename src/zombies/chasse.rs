@@ -335,12 +335,16 @@ pub fn pas_de_chasse(z: &mut Zombie, tz: &crate::catalogue::TypeZombie, tile: Ti
 pub fn contacts(
     catalogue: Res<Catalogue>,
     actives: Res<TilesActives>,
-    unites: Query<(&Unite, &Mobile)>,
+    unites: Query<(&Unite, &Mobile), Without<crate::unites::Dedans>>,
     tiles: Query<&Zombies>,
     mut morsures: MessageWriter<Morsure>,
 ) {
     let rayon = catalogue.zombies().iter().map(|z| z.rayon_contact).fold(0.0f32, f32::max);
-    for (numero, p) in humains(&unites) {
+    // Les humains entrés dans un bâtiment ne sont pas mordus devant la porte : les zombies
+    // y entrent ([`super::batiments`]).
+    let mut liste: Vec<(u32, Pos)> = unites.iter().map(|(u, m)| (u.numero, m.pos)).collect();
+    liste.sort_unstable_by_key(|x| x.0);
+    for (numero, p) in liste {
         let mut voisines = vec![p.tile];
         for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)] {
             let t = TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy };

@@ -169,6 +169,8 @@ parametres! {
         delai_zombification: [0.05, 3600.0],
         /// Durée pendant laquelle un zombie en feu avance encore, avant que le feu détruise sa tête (s).
         duree_brulure: [0.05, 3600.0],
+        /// Chance, par seconde, qu'un zombie entré dans un bâtiment occupé y expose un humain (B-02).
+        morsure_interieur: [0.0, 1.0],
     }
 }
 

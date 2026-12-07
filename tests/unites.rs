@@ -710,23 +710,27 @@ fn combat_de_brest(densite: f32) -> Option<Bilan> {
 }
 
 /// Densité d'une campagne (environ 50 zombies au km²) : le groupe tient, le bruit de
-/// ses tirs attire les zombies à 500 m à la ronde, il les abat et dégage la zone.
+/// ses tirs attire les zombies à 500 m à la ronde, il les abat et dégage la zone (il
+/// s'abrite parfois dans un bâtiment quand ils chargent en nombre).
 #[test]
 fn groupe_de_brest_arme_tient_a_la_densite_d_une_campagne() {
     let Some(b) = combat_de_brest(0.03) else { return };
     assert!(b.vivants >= 6, "{} sur 8 seulement", b.vivants);
     assert!(b.abattus >= 100, "{} abattus", b.abattus);
-    assert!(b.actifs_proches <= 10, "{} zombies encore actifs", b.actifs_proches);
+    assert!(b.actifs_proches <= 15, "{} zombies encore actifs", b.actifs_proches);
 }
 
 /// Centre-ville, un zombie par habitant : le bruit des tirs attire des milliers de
-/// zombies ; un groupe isolé qui tient sa position est submergé (voulu : en ville, il
-/// faut des véhicules, des constructions ou se replier).
+/// zombies. Le groupe se met à l'abri dans un bâtiment (réflexe, B-02) : les zombies n'y
+/// entrent que par la porte, il tient deux fois plus longtemps qu'à découvert (54 s) et
+/// en abat deux fois plus (559) ; il finit submergé quand ses munitions (environ
+/// 3 000 coups) ne suffisent plus contre plus de 4 000 zombies : en ville, il faut aussi
+/// des véhicules, des constructions et du ravitaillement.
 #[test]
-fn groupe_de_brest_arme_submerge_en_centre_ville() {
+fn groupe_de_brest_arme_s_abrite_en_centre_ville() {
     let Some(b) = combat_de_brest(1.0) else { return };
-    assert!(b.perdu_a.is_some(), "groupe encore là ({} sur 8)", b.vivants);
-    assert!(b.abattus >= 50, "{} abattus", b.abattus);
+    assert!(b.perdu_a.is_none_or(|s| s >= 90), "perdu à {:?} s", b.perdu_a);
+    assert!(b.abattus >= 800, "{} abattus", b.abattus);
 }
 
 #[test]

@@ -22,6 +22,7 @@
 //! un zombie dans une case en feu s'enflamme, continue d'avancer en mettant le
 //! feu à la végétation où il passe, et meurt quand le feu a détruit sa tête.
 
+pub mod batiments;
 pub mod champs;
 pub mod chasse;
 pub mod feu;
@@ -157,6 +158,8 @@ impl Plugin for ZombiesPlugin {
             .add_systems(FixedUpdate, (chasse::percevoir, chasse::relayer).chain().in_set(Phase::Perception))
             .add_systems(FixedUpdate, (decider, deplacer).chain().in_set(Phase::Mouvement))
             .init_resource::<chasse::Abattus>()
+            .init_resource::<batiments::ZombiesDedans>()
+            .add_message::<batiments::AbattuDedans>()
             .init_resource::<feu::Pertes>()
             .add_systems(
                 FixedUpdate,
@@ -165,6 +168,10 @@ impl Plugin for ZombiesPlugin {
                     feu::souffler,
                     feu::bruler,
                     chasse::entendre,
+                    // Seuls les zombies déjà entrés, qui ont essuyé les tirs de la seconde, mordent.
+                    batiments::abattre,
+                    batiments::mordre,
+                    batiments::entrer,
                     chasse::contacts.in_set(chasse::Contacts),
                 )
                     .chain()
@@ -172,7 +179,14 @@ impl Plugin for ZombiesPlugin {
                     .after(crate::unites::combat::Tirs)
                     .after(crate::incendies::Propagation),
             )
-            .add_systems(FixedUpdate, chasse::relever.in_set(Phase::Nettoyage).after(crate::unites::Pertes));
+            .add_systems(
+                FixedUpdate,
+                (chasse::relever, batiments::sortir)
+                    .chain()
+                    .in_set(Phase::Nettoyage)
+                    .after(crate::unites::Pertes)
+                    .after(crate::unites::Deceder),
+            );
     }
 }
 

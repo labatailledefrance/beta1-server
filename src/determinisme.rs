@@ -35,6 +35,15 @@ type EtatUnite = (
     Option<&'static Feu>,
     Option<&'static Colonne>,
     Option<&'static Cargaison>,
+    Option<&'static crate::unites::Dedans>,
+);
+
+/// Ce que le hash lit de la santé et des bâtiments occupés.
+type Sanitaire<'w, 's> = (
+    Query<'w, 's, (&'static Unite, &'static crate::sante::Sante)>,
+    Res<'w, crate::sante::FileSante>,
+    Res<'w, crate::sante::CarteSanitaire>,
+    Res<'w, crate::zombies::batiments::ZombiesDedans>,
 );
 
 /// Ce que le hash lit d'un aéronef.
@@ -92,11 +101,7 @@ fn hacher(
     incendies: Res<Incendies>,
     constructions: Query<&Construction>,
     corps: Res<Corps>,
-    (santes, file, carte): (
-        Query<(&Unite, &crate::sante::Sante)>,
-        Res<crate::sante::FileSante>,
-        Res<crate::sante::CarteSanitaire>,
-    ),
+    (santes, file, carte, dedans): Sanitaire,
     mut hash: ResMut<StateHash>,
 ) {
     let mut h = hash3(hash.0, tick.0, actives.0.len() as u64);
@@ -124,7 +129,10 @@ fn hacher(
     let mut u: Vec<_> = unites.iter().collect();
     u.sort_unstable_by_key(|(u, ..)| u.numero);
     h = hash3(h, u.len() as u64, 0);
-    for (u, m, o, t, mordue, feu, colonne, cargaison) in u {
+    for (u, m, o, t, mordue, feu, colonne, cargaison, dedans) in u {
+        if let Some(d) = dedans {
+            h = hash3(h ^ d.batiment, d.tile.ix as u32 as u64, d.tile.iy as u32 as u64);
+        }
         if let Some(c) = cargaison {
             for (r, q) in c.tout() {
                 h = hash3(h, u64::from(r.0) | 1 << 32, q.to_bits() as u64);
@@ -162,6 +170,7 @@ fn hacher(
                 hash3(h, but.map_or(u64::MAX, pos_bits), 0)
             }
             Ordre::Decontaminer { zone, but } => hash3(h ^ pos_bits(zone), 6, but.map_or(u64::MAX, pos_bits)),
+            Ordre::Entrer { batiment, but, .. } => hash3(h ^ batiment, 7, pos_bits(but)),
             Ordre::Ravitailler { groupe, depot, etape, but, depuis } => {
                 let h = hash3(h, 5 | u64::from(depot) << 8, u64::from(groupe) | (etape as u64) << 32);
                 hash3(h, but.map_or(u64::MAX, pos_bits), depuis)
@@ -178,6 +187,13 @@ fn hacher(
                 hash3(h, but.map_or(u64::MAX, pos_bits), depuis ^ u64::from(navette) << 63)
             }
         };
+    }
+    // Zombies entrés dans les bâtiments occupés, par bâtiment.
+    for ((t, b), z) in &dedans.0 {
+        h = hash3(h ^ b, t.ix as u32 as u64 | (t.iy as u32 as u64) << 32, z.len() as u64);
+        for g in z {
+            h = hash3(h, u64::from(g.0), 0x5a44);
+        }
     }
     // Santé des personnes, au sol ou à bord, par numéro ; événements en attente, carte sanitaire.
     let mut v: Vec<_> = santes.iter().collect();

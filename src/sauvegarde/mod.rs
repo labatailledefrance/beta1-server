@@ -58,7 +58,7 @@ pub const GARDES: usize = 3;
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 7;
+pub const FORMAT: u32 = 8;
 /// Version du serveur, dans l'en-tête (H-01).
 pub const VERSION_SERVEUR: &str = env!("CARGO_PKG_VERSION");
 
@@ -127,6 +127,7 @@ pub struct UniteSauvee {
     pub passagers: Option<Passagers>,
     pub cargaison: Option<Cargaison>,
     pub sante: Option<crate::sante::Sante>,
+    pub dedans: Option<crate::unites::Dedans>,
 }
 sauver_struct!(UniteSauvee {
     unite,
@@ -141,7 +142,8 @@ sauver_struct!(UniteSauvee {
     carburant,
     passagers,
     cargaison,
-    sante
+    sante,
+    dedans
 });
 
 /// Un aéronef.
@@ -212,6 +214,8 @@ pub struct Etat {
     pub file_sante: crate::sante::FileSante,
     /// Carte de risque sanitaire.
     pub carte_sanitaire: crate::sante::CarteSanitaire,
+    /// Zombies entrés dans les bâtiments occupés.
+    pub zombies_dedans: std::collections::BTreeMap<(TileId, u64), Vec<crate::catalogue::IdZombie>>,
 }
 sauver_struct!(Etat {
     horloge,
@@ -234,6 +238,7 @@ sauver_struct!(Etat {
     chargements,
     file_sante,
     carte_sanitaire,
+    zombies_dedans,
 });
 
 /// Encode un instantané : magique, format, en-tête, somme BLAKE3 et longueur du contenu, contenu.
@@ -417,6 +422,7 @@ type LectureUnite = (
     Option<&'static Passagers>,
     Option<&'static Cargaison>,
     Option<&'static crate::sante::Sante>,
+    Option<&'static crate::unites::Dedans>,
 );
 
 /// Ce que l'instantané lit d'un aéronef.
@@ -461,7 +467,11 @@ fn photo(
         Res<Bilan>,
     ),
     (champs, planifications, chargements, corps): (Res<Champs>, Res<Planifications>, Res<Chargements>, Res<Corps>),
-    (file_sante, carte_sanitaire): (Res<crate::sante::FileSante>, Res<crate::sante::CarteSanitaire>),
+    (file_sante, carte_sanitaire, zombies_dedans): (
+        Res<crate::sante::FileSante>,
+        Res<crate::sante::CarteSanitaire>,
+        Res<crate::zombies::batiments::ZombiesDedans>,
+    ),
 ) -> Etat {
     let tiles: Vec<TileSauvee> = actives
         .0
@@ -493,6 +503,7 @@ fn photo(
                 passagers,
                 cargaison,
                 sante,
+                dedans,
             )| {
                 UniteSauvee {
                     unite: *unite,
@@ -508,6 +519,7 @@ fn photo(
                     passagers: passagers.cloned(),
                     cargaison: cargaison.cloned(),
                     sante: sante.copied(),
+                    dedans: dedans.copied(),
                 }
             },
         )
@@ -561,6 +573,7 @@ fn photo(
         chargements: chargements.en_cours(),
         file_sante: file_sante.clone(),
         carte_sanitaire: carte_sanitaire.clone(),
+        zombies_dedans: zombies_dedans.0.clone(),
     }
 }
 

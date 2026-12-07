@@ -497,7 +497,8 @@ fn appliquer_ordres(
                 | Consigne::Frapper { .. }
                 | Consigne::Construire { .. }
                 | Consigne::Batir { .. }
-                | Consigne::Decontaminer { .. } => continue,
+                | Consigne::Decontaminer { .. }
+                | Consigne::Entrer { .. } => continue,
             };
             if mission.0.is_some() {
                 mission.0 = None;
