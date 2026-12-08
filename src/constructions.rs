@@ -267,7 +267,9 @@ fn deployer(
             (!dessous).then_some("rien dessous (même type, même cap, même centre, un niveau plus bas)")
         };
         let recouvre = toutes.iter().filter(|o| o.niveau == x.niveau).any(|o| {
-            catalogue.construction(o.genre).is_some_and(|to| genent((t, &emprise), (to, &Emprise::de(to, o.pos, o.cap))))
+            catalogue
+                .construction(o.genre)
+                .is_some_and(|to| genent((t, &emprise), (to, &Emprise::de(to, o.pos, o.cap))))
         });
         let piste = rattacher(t, pos, |id| actives.0.get(&id).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain));
         // Sans publication (essais), il n'y a pas de piste : l'emplacement n'est pas examiné.
@@ -321,9 +323,9 @@ fn deployer(
     }
 }
 
-/// Pose, bâties, les plateformes de largage arrivées au sol ([`crate::largages`]) : une
-/// plateforme qui ne tient pas (case occupée, emprise prise) n'est pas posée, sa cargaison
-/// reste un dépôt au sol.
+/// Pose, bâties, les plateformes de largage arrivées au sol ([`crate::largages`]) : tombée,
+/// elle n'est pas un chantier, elle se pose où elle arrive (haie, lande, talus) ; seule une
+/// autre construction l'empêche (elle reste alors un dépôt au sol, sans plateforme).
 #[allow(clippy::too_many_arguments)]
 fn poser_plateformes(
     catalogue: Res<Catalogue>,
@@ -339,15 +341,14 @@ fn poser_plateformes(
     for p in lues.read() {
         let Some(t) = catalogue.construction(p.plateforme) else { continue };
         let emprise = Emprise::de(t, p.pos, p.cap);
-        let cases = emprise.cases();
-        let tient = cases.iter().all(|(id, k)| {
-            actives.0.get(id).and_then(|&e| tiles.get(e).ok()).is_some_and(|tile| case_constructible(tile, *k, &baties))
-        });
+        let tient = emprise.cases().iter().all(|(id, _)| actives.0.contains_key(id));
         let recouvre = existantes.iter().chain(posees.iter()).filter(|o| o.niveau == 0).any(|o| {
-            catalogue.construction(o.genre).is_some_and(|to| genent((t, &emprise), (to, &Emprise::de(to, o.pos, o.cap))))
+            catalogue
+                .construction(o.genre)
+                .is_some_and(|to| genent((t, &emprise), (to, &Emprise::de(to, o.pos, o.cap))))
         });
         if !tient || recouvre {
-            info!("plateforme {} non posée en ({}, {}) : place prise", t.id, p.pos.tile.ix, p.pos.tile.iy);
+            info!("{} non posée en ({}, {}) : place prise", t.id, p.pos.tile.ix, p.pos.tile.iy);
             continue;
         }
         let duree = ((t.duree * beta1_common::protocol::TICKS_PER_SECOND as f32).round() as u32).max(1);
@@ -417,7 +418,9 @@ fn poser(
                 .any(|o| o.genre == genre && o.cap == cap && o.niveau + 1 == niveau && o.pos.distance(pos) < EMPILE)
         };
         let libre = toutes.iter().filter(|o| o.niveau == niveau).all(|o| {
-            catalogue.construction(o.genre).is_none_or(|to| !genent((t, &emprise), (to, &Emprise::de(to, o.pos, o.cap))))
+            catalogue
+                .construction(o.genre)
+                .is_none_or(|to| !genent((t, &emprise), (to, &Emprise::de(to, o.pos, o.cap))))
         });
         let piste = rattacher(t, pos, |id| actives.0.get(&id).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain));
         if !(tient && libre) || (t.emplacement.is_some() && piste.is_none()) {

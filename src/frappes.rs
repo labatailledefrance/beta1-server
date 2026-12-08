@@ -185,8 +185,10 @@ fn lancer(
         bilan.larguees += 1;
         nouvelles = true;
         info!(
-            "bombe {} larguée par l'aéronef {} au tick {} : impact dans {:.1} s à {:.0} m du point visé",
+            "{} {} {} {} au tick {} : impact dans {:.1} s à {:.0} m du point visé",
+            if l.balistique { "obus" } else { "bombe" },
             b.id,
+            if l.balistique { "tiré par l'unité" } else { "larguée par l'aéronef" },
             l.aeronef,
             tick.0,
             ticks as f32 * DT,

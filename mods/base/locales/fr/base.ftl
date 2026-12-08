@@ -4,6 +4,7 @@ zombie-ordinaire = Zombie
 
 scenario-officiel = Partie officielle
 scenario-vitrine = Vitrine : toutes les unités à Ouessant
+scenario-roscanvel = Opération Roscanvel
 
 # Introduction, après l'écran de chargement : un texte après l'autre, en fondu
 # (introduction-1, introduction-2… tant qu'ils se suivent ; le client les affiche).
