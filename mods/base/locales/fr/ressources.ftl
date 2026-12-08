@@ -89,6 +89,7 @@ ressource-conteneurs-maritimes-20-pieds = Conteneurs maritimes 20 pieds
 ressource-conteneurs-maritimes-40-pieds = Conteneurs maritimes 40 pieds
 ressource-barbeles-et-piquets = Barbelés et piquets
 ressource-sacs-de-sable = Sacs de sable
+ressource-tentes-et-filets-de-camouflage = Tentes et filets de camouflage
 ressource-materiaux-de-construction = Matériaux de construction
 ressource-petrole-brut = Pétrole brut
 ressource-acier = Acier

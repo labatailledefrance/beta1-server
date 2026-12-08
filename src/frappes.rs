@@ -22,13 +22,15 @@ use beta1_common::rng::{hash3, uniform};
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdBombe};
+use crate::tiles::ActiverTile;
 use crate::unites::ProchaineUnite;
 use crate::zombies::DT;
 
-/// Une bombe larguée par un aéronef (phase Mouvement).
+/// Une bombe larguée par un aéronef (phase Mouvement), ou un obus tiré par une pièce
+/// d'artillerie (phase Combat, avant [`Explosions`]).
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct Largage {
-    /// Numéro de l'aéronef.
+    /// Numéro de l'aéronef, ou de l'unité qui tire.
     pub aeronef: u32,
     /// Bombe.
     pub bombe: IdBombe,
@@ -38,8 +40,10 @@ pub struct Largage {
     pub hauteur: f32,
     /// Point visé.
     pub vise: Pos,
-    /// Rang de la bombe sur l'axe de frappe.
+    /// Rang de la bombe sur l'axe de frappe, ou du coup de la pièce.
     pub rang: u16,
+    /// Obus : trajectoire balistique depuis le sol ; sinon, bombe planante.
+    pub balistique: bool,
 }
 
 /// Une bombe explose (phase Combat, dans [`Explosions`]).
@@ -74,19 +78,33 @@ pub struct BombeEnVol {
     pub de: Pos,
     /// Hauteur de largage (m).
     pub hauteur: f32,
+    /// Obus : trajectoire balistique depuis le sol.
+    pub balistique: bool,
 }
+
+/// Pesanteur (m/s²), pour la flèche des obus.
+const PESANTEUR: f32 = 9.81;
 
 impl BombeEnVol {
     /// Position au sol, hauteur (m) et cap (radians) au tick `t` : elle glisse en
     /// ligne droite du point de largage au point d'impact, et sa hauteur suit
     /// h · (1 − s²) (s : part du vol écoulée), d'un vol presque à plat à un
     /// piqué final, comme une bombe planante guidée.
+    ///
+    /// Un obus suit une parabole : sa hauteur est g·τ·(T − τ)/2 (τ : temps écoulé, T : durée
+    /// du vol), une flèche de g·T²/8 à mi-vol.
     pub fn position(&self, t: u64) -> (Pos, f32, f32) {
         let duree = self.impact.saturating_sub(self.largage).max(1) as f32;
         let s = (t.saturating_sub(self.largage) as f32 / duree).min(1.0);
         let v = self.de.vector_to(self.pos);
         let cap = if v == [0.0; 2] { 0.0 } else { v[1].atan2(v[0]) };
-        (self.de.offset([v[0] * s, v[1] * s]), self.hauteur * (1.0 - s * s), cap)
+        let hauteur = if self.balistique {
+            let (tau, total) = (s * duree * DT, duree * DT);
+            PESANTEUR * tau * (total - tau) / 2.0
+        } else {
+            self.hauteur * (1.0 - s * s)
+        };
+        (self.de.offset([v[0] * s, v[1] * s]), hauteur, cap)
     }
 }
 
@@ -116,11 +134,15 @@ impl Plugin for FrappesPlugin {
             .add_message::<Explosion>()
             .init_resource::<BombesEnVol>()
             .init_resource::<Bilan>()
-            .add_systems(FixedUpdate, (lancer, exploser).chain().in_set(Phase::Combat).in_set(Explosions));
+            .add_systems(
+                FixedUpdate,
+                (lancer, exploser).chain().in_set(Phase::Combat).in_set(Explosions).after(crate::unites::Tirs),
+            );
     }
 }
 
 /// Met en vol les bombes larguées : tick et point d'impact fixés dès le largage.
+#[allow(clippy::too_many_arguments)]
 fn lancer(
     tick: Res<Tick>,
     scenario: Res<ScenarioEnCours>,
@@ -129,6 +151,7 @@ fn lancer(
     mut en_vol: ResMut<BombesEnVol>,
     mut bilan: ResMut<Bilan>,
     mut prochain: ResMut<ProchaineUnite>,
+    mut activer: MessageWriter<ActiverTile>,
 ) {
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let mut nouvelles = false;
@@ -137,6 +160,10 @@ fn lancer(
         let id = hash3(graine ^ tick.0, u64::from(l.aeronef), u64::from(l.rang));
         // Vol : distance oblique à la vitesse moyenne ; impact à la précision près.
         let d = l.de.distance(l.vise).hypot(l.hauteur);
+        // Obus : la tile de l'impact s'active, à temps (le vol dure plus que l'activation).
+        if l.balistique {
+            activer.write(ActiverTile(l.vise.tile));
+        }
         let ticks = (d / b.vitesse / DT).ceil().max(1.0) as u64;
         let angle = uniform(id) * std::f32::consts::TAU;
         let ecart = b.precision * uniform(hash3(id, 1, 0)).sqrt();
@@ -153,12 +180,15 @@ fn lancer(
             largage: tick.0,
             de: l.de,
             hauteur: l.hauteur,
+            balistique: l.balistique,
         });
         bilan.larguees += 1;
         nouvelles = true;
         info!(
-            "bombe {} larguée par l'aéronef {} au tick {} : impact dans {:.1} s à {:.0} m du point visé",
+            "{} {} {} {} au tick {} : impact dans {:.1} s à {:.0} m du point visé",
+            if l.balistique { "obus" } else { "bombe" },
             b.id,
+            if l.balistique { "tiré par l'unité" } else { "larguée par l'aéronef" },
             l.aeronef,
             tick.0,
             ticks as f32 * DT,
@@ -187,7 +217,18 @@ fn exploser(
     }
 }
 
-crate::sauvegarde::format::sauver_struct!(BombeEnVol { impact, pos, bombe, id, numero, tireur, largage, de, hauteur });
+crate::sauvegarde::format::sauver_struct!(BombeEnVol {
+    impact,
+    pos,
+    bombe,
+    id,
+    numero,
+    tireur,
+    largage,
+    de,
+    hauteur,
+    balistique
+});
 
 #[cfg(test)]
 mod tests {
@@ -207,6 +248,7 @@ mod tests {
             largage: 1000,
             de,
             hauteur: 3000.0,
+            balistique: false,
         };
         // Au largage : sous l'avion, à sa hauteur, cap vers l'est.
         let (p, h, cap) = b.position(1000);
@@ -222,5 +264,30 @@ mod tests {
             let (p, h, _) = b.position(t);
             assert!(p.distance(b.pos) < 0.01 && h == 0.0);
         }
+    }
+
+    #[test]
+    fn obus_en_parabole() {
+        let de = Pos { tile: TileId { ix: 104, iy: 6848 }, local: [0.0, 0.0] };
+        // 40 km en 100 s : flèche de g·T²/8, environ 12,3 km, à mi-vol.
+        let b = BombeEnVol {
+            impact: 3000,
+            pos: de.offset([40_000.0, 0.0]),
+            bombe: IdBombe(0),
+            id: 1,
+            numero: 40,
+            tireur: 7,
+            largage: 1000,
+            de,
+            hauteur: 0.0,
+            balistique: true,
+        };
+        let (_, h, _) = b.position(1000);
+        assert!(h.abs() < 0.01);
+        let (p, h, _) = b.position(2000);
+        assert!((p.distance(de) - 20_000.0).abs() < 5.0 && (h - PESANTEUR * 100.0 * 100.0 / 8.0).abs() < 1.0);
+        // Symétrique, et au sol à l'impact.
+        assert!((b.position(1500).1 - b.position(2500).1).abs() < 1.0);
+        assert!(b.position(3000).1.abs() < 0.01);
     }
 }

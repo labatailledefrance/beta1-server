@@ -1,0 +1,196 @@
+//! Tir indirect (mission de feu, D-02) et largage de fret en plateformes (D-05).
+//!
+//! Un CAESAR en batterie tire ses coups dans le disque désigné : munitions décomptées,
+//! obus en vol jusqu'à un impact fixé au départ du coup, le même d'une partie à l'autre ;
+//! une mission hors de sa portée est ignorée. Une plateforme larguée descend sous voile et
+//! devient, sur la terre, un dépôt au sol et une construction ; hors des tiles, elle est
+//! perdue ; vidée, le dépôt disparaît, la plateforme reste.
+
+mod commun;
+
+use std::path::Path;
+
+use bevy::prelude::*;
+
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::Consigne;
+use beta1_server::app::{self, Monde};
+use beta1_server::catalogue::{self, Catalogue};
+use beta1_server::constructions::Construction;
+use beta1_server::frappes::{Bilan, BombesEnVol};
+use beta1_server::largages::{PlateformeLarguee, PlateformesEnVol};
+use beta1_server::logistique::Depot;
+use beta1_server::unites::{Feu, Mobile, Ordre, OrdreJoueur, Unite};
+
+/// Tile de la batterie et sa voisine au nord (tiles d'essai : bâti pour i < 100,
+/// rivière en j = 250, mer en j = 0).
+const T: TileId = TileId { ix: 146, iy: 6837 };
+const NORD: TileId = TileId { ix: 146, iy: 6838 };
+
+/// Mod `base` et un mod d'essai : un CAESAR seul, sans zombie.
+fn catalogue() -> Catalogue {
+    let d = commun::dossier();
+    std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
+    std::fs::create_dir_all(d.join("essai-artillerie/scenarios")).unwrap();
+    std::fs::write(
+        d.join("essai-artillerie/mod.toml"),
+        "id = \"essai-artillerie\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("essai-artillerie/scenarios/officiel.toml"),
+        r#"[scenario]
+graine = 2030
+densite_zombies = 0.0
+type_zombie = "ordinaire"
+zones_peuplees = []
+tiles_actives = [{ zone = "LAMB93", x = [146, 146], y = [6837, 6838] }]
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146500.0
+y = 6837600.0
+rayon_degage = 0.0
+membres = ["caesar"]
+"#,
+    )
+    .unwrap();
+    catalogue::charger(&d, &["base".to_owned(), "essai-artillerie".to_owned()]).unwrap()
+}
+
+fn monde() -> App {
+    let p = commun::ouvrir(&[&[T, NORD]]);
+    let m = Monde::new(catalogue(), Some(p), "officiel").unwrap();
+    let mut a = app::app(m, 2, false);
+    app::avancer_de(&mut a, 40);
+    a
+}
+
+/// Le CAESAR : numéro, position, ordre, état du tir.
+fn caesar(a: &mut App) -> (u32, Pos, Ordre, Feu) {
+    let g = commun::base().id_unite("caesar").unwrap();
+    let mut q = a.world_mut().query::<(&Unite, &Mobile, &Ordre, &Feu)>();
+    q.iter(a.world()).find(|(u, ..)| u.genre == g).map(|(u, m, o, f)| (u.numero, m.pos, *o, f.clone())).unwrap()
+}
+
+/// Mission de feu de 3 coups sur un disque de 200 m à `distance` m à l'est ; rend les
+/// points d'impact, dans l'ordre des coups, et l'état du tir à la fin.
+fn mission(distance: f32) -> (Vec<Pos>, Feu, Pos) {
+    let mut a = monde();
+    let (n, p, ..) = caesar(&mut a);
+    let centre = p.offset([distance, 0.0]);
+    a.world_mut().write_message(OrdreJoueur {
+        unites: vec![n],
+        consigne: Consigne::MissionDeFeu { centre, rayon: 200, coups: 3 },
+    });
+    let mut impacts: Vec<(u32, Pos)> = Vec::new();
+    // Mise en batterie (60 s), trois coups à 10 s, vol de 15 s : moins de 2 400 ticks.
+    for _ in 0..2400 {
+        app::avancer_de(&mut a, 1);
+        for b in &a.world().resource::<BombesEnVol>().0 {
+            if !impacts.iter().any(|(k, _)| *k == b.numero) {
+                impacts.push((b.numero, b.pos));
+            }
+        }
+    }
+    let (_, _, o, f) = caesar(&mut a);
+    assert_eq!(o, Ordre::Tenir, "la mission faite, il tient");
+    assert_eq!(a.world().resource::<Bilan>().explosions, 3, "trois impacts");
+    impacts.sort_unstable_by_key(|x| x.0);
+    (impacts.into_iter().map(|x| x.1).collect(), f, centre)
+}
+
+#[test]
+fn mission_de_feu_dans_le_disque_et_munitions_decomptees() {
+    let (impacts, f, centre) = mission(6000.0);
+    assert_eq!(impacts.len(), 3);
+    // Dans le disque, à la dispersion de l'obus près (150 m).
+    for p in &impacts {
+        assert!(p.distance(centre) <= 200.0 + 150.0 + 0.1, "{}", p.distance(centre));
+    }
+    // Le canon de 155 (première arme) : 18 obus, 3 tirés.
+    assert_eq!(f.armes[0].total, 3);
+    assert_eq!(f.armes[0].restant(), 15);
+    // La mitrailleuse n'a pas tiré.
+    assert_eq!(f.armes[1].total, 0);
+    // Même partie, mêmes impacts.
+    let (encore, ..) = mission(6000.0);
+    assert_eq!(impacts, encore);
+}
+
+#[test]
+fn mission_hors_de_portee_ignoree() {
+    let mut a = monde();
+    let (n, p, ..) = caesar(&mut a);
+    // Trop près (portée minimale 4,5 km), trop loin (40 km).
+    for d in [2000.0, 45_000.0] {
+        a.world_mut().write_message(OrdreJoueur {
+            unites: vec![n],
+            consigne: Consigne::MissionDeFeu { centre: p.offset([d, 0.0]), rayon: 100, coups: 2 },
+        });
+        app::avancer_de(&mut a, 5);
+        assert_eq!(caesar(&mut a).2, Ordre::Tenir, "à {d} m");
+    }
+    app::avancer_de(&mut a, 2000);
+    assert_eq!(caesar(&mut a).3.armes[0].total, 0);
+}
+
+/// Largue une plateforme de `kg` kg de matériaux depuis `de`, à 300 m.
+fn larguer(a: &mut App, de: Pos, kg: f32, rang: u16) {
+    let c = a.world().resource::<Catalogue>();
+    let ressource = c.id_ressource("materiaux-de-construction").unwrap();
+    let plateforme = c.id_construction("plateforme-largage-lourd").unwrap();
+    a.world_mut().write_message(PlateformeLarguee {
+        aeronef: 99,
+        de,
+        hauteur: 300.0,
+        cap: 0.0,
+        ressource,
+        quantite: kg,
+        plateforme,
+        descente: 7.0,
+        rang,
+    });
+}
+
+#[test]
+fn plateformes_sous_voile_posees_ou_perdues() {
+    let mut a = monde();
+    // Sur la terre de la tile de la batterie, et au-dessus d'une tile hors de la publication.
+    larguer(&mut a, Pos { tile: T, local: [200.0, 100.0] }, 8000.0, 0);
+    larguer(&mut a, Pos { tile: TileId { ix: 150, iy: 6837 }, local: [0.0, 0.0] }, 8000.0, 1);
+    app::avancer_de(&mut a, 2);
+    let en_vol = a.world().resource::<PlateformesEnVol>().0.clone();
+    assert_eq!(en_vol.len(), 2);
+    // 300 m à 7 m/s : 43 s environ ; dérivée par le vent (météo calme : 1 m/s vers l'est,
+    // 0,5 vers le nord), à l'écart de largage près.
+    let vent = beta1_common::protocol::MeteoLocale::CALME.vent_ms();
+    for p in &en_vol {
+        let duree = 300.0 / 7.0;
+        let sans_ecart = p.de.offset([vent[0] * duree, vent[1] * duree]);
+        assert!(sans_ecart.distance(p.pos) <= beta1_server::largages::DISPERSION + 0.1, "{p:?}");
+        assert!((p.arrivee - p.largage).abs_diff(858) <= 2, "{}", p.arrivee - p.largage);
+    }
+    app::avancer_de(&mut a, 900);
+    assert!(a.world().resource::<PlateformesEnVol>().0.is_empty());
+    let mut q = a.world_mut().query::<&Depot>();
+    let sol: Vec<Depot> = q.iter(a.world()).filter(|d| d.sol).cloned().collect();
+    assert_eq!(sol.len(), 1, "une seule posée, l'autre perdue");
+    assert!((sol[0].stocks[0].1 - 8000.0).abs() < 0.01);
+    let mut q = a.world_mut().query::<&Construction>();
+    let plateformes: Vec<Construction> = q.iter(a.world()).cloned().collect();
+    assert_eq!(plateformes.len(), 1);
+    assert!(plateformes[0].batie() && plateformes[0].pos.distance(sol[0].pos) < 0.01);
+    // Vidée, le dépôt disparaît ; la plateforme reste, un décor.
+    let mut q = a.world_mut().query::<&mut Depot>();
+    for mut d in q.iter_mut(a.world_mut()) {
+        if d.sol {
+            d.stocks[0].1 = 0.0;
+        }
+    }
+    app::avancer_de(&mut a, 2);
+    let mut q = a.world_mut().query::<&Depot>();
+    assert_eq!(q.iter(a.world()).filter(|d| d.sol).count(), 0);
+    let mut q = a.world_mut().query::<&Construction>();
+    assert_eq!(q.iter(a.world()).count(), 1);
+}

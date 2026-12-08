@@ -12,11 +12,11 @@ jobs:
   rust:
     uses: labatailledefrance/.github/.github/workflows/rust.yml@37771a0a57ec1b31c7d138831708fd0bae5b954a # v2.4.0
     with:
-      # Catalogue valide et ordre des systèmes sans ambiguïté (E-02, F-01), puis
+      # Catalogue et scénarios valides, ordre des systèmes sans ambiguïté (E-02, F-01), puis
       # même hash d'état à 1 et à 16 threads (A-12).
       determinism: |
         cargo build --release --locked
-        target/release/beta1-server --check
+        for s in officiel vitrine roscanvel; do target/release/beta1-server --check --scenario "$s"; done
         a=$(target/release/beta1-server --determinism 2000 --threads 1)
         b=$(target/release/beta1-server --determinism 2000 --threads 16)
         echo "1 thread : $a ; 16 threads : $b"

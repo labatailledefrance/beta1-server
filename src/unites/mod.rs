@@ -228,6 +228,18 @@ pub enum Ordre {
         /// Centre de la case de 10 m où elle ramasse.
         but: Option<Pos>,
     },
+    /// Mission de feu (D-02) : en batterie là où elle est, tirer `coups` coups dans le disque
+    /// de centre `centre` et de rayon `rayon` ([`combat::tirer_indirect`]), puis tenir.
+    MissionDeFeu {
+        /// Centre de la zone.
+        centre: Pos,
+        /// Rayon de la zone (m).
+        rayon: f32,
+        /// Coups qui restent à tirer.
+        coups: u16,
+        /// Tick de l'ordre : la mise en batterie se compte depuis lui.
+        depuis: u64,
+    },
     /// Ordre permanent (D-03) : tenir ravitaillé le groupe `groupe` depuis le dépôt `depot`.
     Ravitailler {
         /// Numéro du groupe (D-01).
@@ -286,7 +298,7 @@ impl Ordre {
     /// Point visé par l'ordre, s'il en a un.
     pub fn but(&self) -> Option<Pos> {
         match *self {
-            Ordre::Tenir => None,
+            Ordre::Tenir | Ordre::MissionDeFeu { .. } => None,
             Ordre::Rejoindre { but } | Ordre::Embarquer { but, .. } | Ordre::Entrer { but, .. } => Some(but),
             Ordre::Batir { but, .. } | Ordre::Decontaminer { but, .. } => but,
             Ordre::Charger { etape: Etape::VersA | Etape::VersB, but, .. } => but,
@@ -426,7 +438,13 @@ impl Plugin for UnitesPlugin {
             .add_systems(FixedUpdate, avancer.in_set(Phase::Mouvement).in_set(Deplacement))
             .add_message::<Abattu>()
             .add_message::<TirEffectue>()
-            .add_systems(FixedUpdate, (combat::tirer, combat::tirer_dedans).chain().in_set(Phase::Combat).in_set(Tirs))
+            .add_systems(
+                FixedUpdate,
+                (combat::tirer, combat::tirer_dedans, combat::tirer_indirect)
+                    .chain()
+                    .in_set(Phase::Combat)
+                    .in_set(Tirs),
+            )
             .add_systems(FixedUpdate, encaisser_morsures.in_set(Phase::Combat).after(crate::zombies::chasse::Contacts))
             // Après les morts des zombies : les corps (`Tombe`) arrivent toujours dans le même ordre.
             .add_systems(
@@ -779,13 +797,13 @@ fn abriter(
 /// l'écart de la colonne. Pour embarquer, en cercle autour de l'aéronef posé ou
 /// du véhicule ; un véhicule n'embarque pas. Une unité qui reçoit un ordre quitte
 /// sa colonne.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn appliquer_ordres(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     depots: Query<&crate::logistique::Depot>,
     mut lus: MessageReader<OrdreJoueur>,
-    mut unites: Query<(Entity, &Unite, &mut Ordre, Option<&Dedans>), With<Mobile>>,
+    mut unites: Query<(Entity, &Unite, &mut Ordre, Option<&Dedans>, &Mobile)>,
     (actives, terrains): (Res<TilesActives>, Query<&TileActive>),
     aeronefs: Query<(&Aeronef, &Vol)>,
     vehicules: Query<(&Unite, &Mobile), With<crate::vehicules::Passagers>>,
@@ -797,12 +815,12 @@ fn appliquer_ordres(
         return;
     }
     let mut index: std::collections::BTreeMap<u32, usize> = std::collections::BTreeMap::new();
-    let mut liste: Vec<(Entity, &Unite, Mut<Ordre>, Option<&Dedans>)> = unites.iter_mut().collect();
-    for (k, (_, u, _, _)) in liste.iter().enumerate() {
+    let mut liste: Vec<(Entity, &Unite, Mut<Ordre>, Option<&Dedans>, &Mobile)> = unites.iter_mut().collect();
+    for (k, (_, u, ..)) in liste.iter().enumerate() {
         index.insert(u.numero, k);
     }
     // Groupe de chaque unité au sol (ordre Ravitailler).
-    let groupes: std::collections::BTreeMap<u32, u32> = liste.iter().map(|(_, u, _, _)| (u.numero, u.groupe)).collect();
+    let groupes: std::collections::BTreeMap<u32, u32> = liste.iter().map(|(_, u, ..)| (u.numero, u.groupe)).collect();
     for o in ordres {
         let mut connues: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
         if matches!(o.consigne, Consigne::Embarquer { .. }) {
@@ -907,9 +925,22 @@ fn appliquer_ordres(
                     let (false, Some(porte)) = (vehicule, porte) else { continue };
                     Ordre::Entrer { tile, batiment, but: Pos { tile, local: porte } }
                 }
-                Consigne::Debarquer | Consigne::Patrouiller(_) | Consigne::Frapper { .. } => continue,
+                Consigne::MissionDeFeu { centre, rayon, coups } => {
+                    // Artillerie, et le centre à sa portée ; les autres l'ignorent.
+                    let Some((_, arme)) = combat::arme_indirecte(&catalogue, liste[k].1.genre) else { continue };
+                    let Some(t) = arme.indirect else { continue };
+                    let d = liste[k].4.pos.distance(centre);
+                    if !(t.portee_min..=t.portee_max).contains(&d) {
+                        continue;
+                    }
+                    Ordre::MissionDeFeu { centre, rayon: f32::from(rayon), coups, depuis: tick.0 }
+                }
+                Consigne::Debarquer
+                | Consigne::Patrouiller(_)
+                | Consigne::Frapper { .. }
+                | Consigne::Larguer { .. } => continue,
             };
-            let (e, _, ordre, dedans) = &mut liste[k];
+            let (e, _, ordre, dedans, _) = &mut liste[k];
             // Entrée : elle sort pour tout autre ordre que tenir ou rester dans ce bâtiment.
             if let Some(d) = dedans {
                 let reste = match nouveau {
@@ -1599,6 +1630,13 @@ impl crate::sauvegarde::format::Sauver for Ordre {
                 batiment.ecrire(w);
                 but.ecrire(w);
             }
+            Ordre::MissionDeFeu { centre, rayon, coups, depuis } => {
+                w.u8(8);
+                centre.ecrire(w);
+                rayon.ecrire(w);
+                coups.ecrire(w);
+                depuis.ecrire(w);
+            }
             Ordre::Decontaminer { zone, but } => {
                 w.u8(6);
                 zone.ecrire(w);
@@ -1634,6 +1672,12 @@ impl crate::sauvegarde::format::Sauver for Ordre {
             3 => Ordre::Batir { zone: Sauver::lire(r)?, chantier: Sauver::lire(r)?, but: Sauver::lire(r)? },
             6 => Ordre::Decontaminer { zone: Sauver::lire(r)?, but: Sauver::lire(r)? },
             7 => Ordre::Entrer { tile: Sauver::lire(r)?, batiment: Sauver::lire(r)?, but: Sauver::lire(r)? },
+            8 => Ordre::MissionDeFeu {
+                centre: Sauver::lire(r)?,
+                rayon: Sauver::lire(r)?,
+                coups: Sauver::lire(r)?,
+                depuis: Sauver::lire(r)?,
+            },
             5 => {
                 let (groupe, depot) = (Sauver::lire(r)?, Sauver::lire(r)?);
                 let etape = match r.u8()? {

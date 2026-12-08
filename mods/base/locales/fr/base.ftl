@@ -4,6 +4,7 @@ zombie-ordinaire = Zombie
 
 scenario-officiel = Partie officielle
 scenario-vitrine = Vitrine : toutes les unités à Ouessant
+scenario-roscanvel = Opération Roscanvel
 
 # Introduction, après l'écran de chargement : un texte après l'autre, en fondu
 # (introduction-1, introduction-2… tant qu'ils se suivent ; le client les affiche).
@@ -43,6 +44,7 @@ unite-vt4 = VT4
 arme-hk416f = HK416F
 arme-minimi = Minimi
 arme-canon-120 = Canon de 120 mm
+arme-canon-155 = Canon de 155 mm
 arme-canon-25 = Canon de 25 mm
 arme-canon-40-cta = Canon de 40 mm CTA
 arme-mitrailleuse-12-7 = Mitrailleuse de 12,7
@@ -61,6 +63,7 @@ aeronef-rafale-c-aasm-incendiaire = Rafale C (AASM incendiaires)
 
 bombe-aasm-hammer = AASM Hammer
 bombe-aasm-hammer-incendiaire = AASM Hammer incendiaire
+bombe-obus-155-explosif = Obus de 155 mm explosif
 
 combustible-foret-feuillus = Forêt de feuillus
 combustible-foret-coniferes = Forêt de conifères
@@ -75,6 +78,13 @@ combustible-foret-ouverte = Forêt ouverte
 
 construction-hesco = HESCO
 construction-bremer = Mur Bremer
+construction-plateforme-largage-lourd = Plateforme de largage lourd
+construction-sacs-de-sable = Mur de sacs de sable
+construction-reseau-barbeles = Réseau de barbelés
+construction-tente = Tente
+construction-filet-de-camouflage = Filet de camouflage
+construction-tour-de-guet = Tour de guet
+construction-zone-de-poser-helicoptere = Zone de poser hélicoptère
 construction-hopital-de-campagne = Hôpital de campagne
 construction-conteneur-20 = Conteneur 20 pieds
 construction-conteneur-40 = Conteneur 40 pieds

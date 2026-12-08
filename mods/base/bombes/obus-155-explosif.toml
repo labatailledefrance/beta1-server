@@ -1,0 +1,14 @@
+#:schema ../../../schema/objet.schema.json
+# Obus de 155 mm explosif, tiré par le canon du CAESAR (armes/canon-155.toml) : son vol, son
+# souffle et son bruit, comme une bombe. Vitesse moyenne : environ 100 s de vol à 40 km.
+# Écart, rayons et bruit : hypothèses, à vérifier et à régler en tests de jeu (D-06).
+[bombe]
+munition = "obus-155-explosif"
+# Sans effet pour un obus (km).
+portee_largage = 0.1
+vitesse = 400.0
+# Dispersion au plus à grande portée, sans guidage (m).
+precision = 150.0
+rayon_letal = 15.0
+rayon_souffle = 50.0
+portee_bruit = 5000.0

@@ -32,6 +32,7 @@ use crate::corps::CorpsPlugin;
 use crate::determinisme::DeterminismePlugin;
 use crate::frappes::FrappesPlugin;
 use crate::incendies::IncendiesPlugin;
+use crate::largages::LargagesPlugin;
 use crate::logistique::LogistiquePlugin;
 use crate::meteo::MeteoPlugin;
 use crate::routes::RoutesPlugin;
@@ -152,6 +153,13 @@ impl From<Catalogue> for Monde {
     }
 }
 
+/// Temps accéléré (essai local, tournage) : le temps virtuel va `vitesse` fois plus vite,
+/// la boucle enchaîne autant de ticks par tick de 50 ms réelles ; les ticks eux-mêmes ne
+/// changent pas (A-02).
+pub fn accelerer(app: &mut App, vitesse: u8) {
+    app.world_mut().resource_mut::<Time<Virtual>>().set_relative_speed(f32::from(vitesse.max(1)));
+}
+
 /// `App` de simulation, catalogue chargé. `paced` : boucle à 20 Hz réels
 /// (sinon les ticks s'enchaînent sans attente, pour les tests et le
 /// déterminisme).
@@ -211,7 +219,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         LogistiquePlugin,
         DeterminismePlugin,
         MeteoPlugin,
-        FrappesPlugin,
+        (FrappesPlugin, LargagesPlugin),
         IncendiesPlugin,
         ConstructionsPlugin,
         CorpsPlugin,

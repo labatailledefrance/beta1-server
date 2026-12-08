@@ -1,0 +1,16 @@
+#:schema ../../../schema/objet.schema.json
+# Mur de sacs de sable, un élément de 2 m (CONSTRUCTIONS.md, obstacles et défenses) : sacs
+# remplis sur place de la terre du lieu. Assez bas pour qu'on tire par-dessus ; deux rangs
+# l'un sur l'autre coupent la vue. Bâti par toute l'infanterie. Dimensions, coût et durée :
+# hypothèses (D-06).
+[construction]
+categorie = "defenses"
+longueur = 2.0
+largeur = 0.7
+hauteur = 1.0
+niveaux = 2
+cout = { "sacs-de-sable" = 40.0 }
+batisseurs = ["chef-de-groupe", "equipier-sanitaire", "fusilier", "mitrailleur", "sapeur"]
+batisseurs_min = 2
+# min.
+duree = 8.0

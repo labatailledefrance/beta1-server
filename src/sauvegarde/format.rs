@@ -230,7 +230,7 @@ sauver_struct!(Pos { tile, local });
 sauver_struct!(RefPiste { tile, rang });
 sauver_struct!(Patrouille { centre, rayon, axe, forme });
 sauver_struct!(GroupeInitial { position, cap, membres, rayon_degage, regiment });
-sauver_struct!(AeronefInitial { genre, position, cap, carburant });
+sauver_struct!(AeronefInitial { genre, position, cap, carburant, cargaison });
 sauver_struct!(ConstructionInitiale { genre, position, cap, niveau });
 sauver_newtype!(IdAeronef, IdArme, IdBombe, IdConstruction, IdItineraire, IdRegiment, IdRessource, IdUnite, IdZombie);
 

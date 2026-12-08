@@ -19,6 +19,9 @@
 //!   le suit, et largue chaque bombe quand son point visé est à portée de largage ;
 //!   la bombe, guidée, vole seule jusqu'au point ([`crate::frappes`]). Toutes
 //!   larguées, il rentre se poser d'où il est parti ;
+//! - **largage de fret** (D-05) : comme un axe de frappe, à sa hauteur de largage ; il
+//!   largue une plateforme quand il passe sur son point ([`crate::largages`]) ; tout
+//!   largué, il rentre se poser d'où il est parti ;
 //! - **se poser** : l'ordre désigne la piste assez longue la plus proche du point ; il
 //!   n'est accepté que si elle a un emplacement libre, sans le réserver. Approche face
 //!   au vent : point d'approche finale à [`FINALE`] dans l'axe, descente régulière
@@ -402,7 +405,15 @@ pub fn decider(
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
     constructions: Query<&Construction>,
-    mut avions: Query<(&Aeronef, &mut Vol, &mut Avion, &Reservoir, &Emport, &mut OrdreVol)>,
+    mut avions: Query<(
+        &Aeronef,
+        &mut Vol,
+        &mut Avion,
+        &Reservoir,
+        &Emport,
+        &mut OrdreVol,
+        Option<&crate::logistique::Cargaison>,
+    )>,
     mut activer: MessageWriter<ActiverTile>,
 ) {
     let heure = horloge.heure(tick.0);
@@ -411,9 +422,14 @@ pub fn decider(
     liste.sort_unstable_by_key(|(a, ..)| a.numero);
     // Emplacements pris : ceux où un avion stationne ou vers lesquels il roule.
     let mut pris: BTreeSet<u32> = liste.iter().filter_map(|(_, _, av, ..)| av.emplacement).collect();
-    for (a, vol, avion, reservoir, emport, ordre) in &mut liste {
+    for (a, vol, avion, reservoir, emport, ordre, cargaison) in &mut liste {
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
         let Some(f) = &t.voilure_fixe else { continue };
+        // Plateformes à larguer : sa cargaison, en charges de plateforme.
+        let a_larguer = match (t.largage, cargaison) {
+            (Some(l), Some(c)) => plateformes(&catalogue, c, l.charge),
+            _ => 0,
+        };
         let (mut v, mut av, mut o) = (**vol, **avion, **ordre);
         v.vitesse = [0.0; 2];
         v.vz = 0.0;
@@ -421,7 +437,7 @@ pub fn decider(
         // sans emplacement libre, il bloquera sa piste).
         let en_l_air = matches!(v.phase, PhaseVol::Montee | PhaseVol::Croisiere | PhaseVol::Descente);
         if en_l_air
-            && matches!(o, OrdreVol::Patrouiller { .. } | OrdreVol::Frapper { .. })
+            && matches!(o, OrdreVol::Patrouiller { .. } | OrdreVol::Frapper { .. } | OrdreVol::Larguer { .. })
             && reservoir.0 <= t.reservoir * RESERVE
         {
             info!("avion {} : réserve de carburant, il rentre", a.numero);
@@ -433,6 +449,15 @@ pub fn decider(
             && v.phase != PhaseVol::Pose
         {
             info!("avion {} : bombes larguées, il rentre", a.numero);
+            av.frappe = None;
+            o = rentrer(&mut av);
+        }
+        // Largage fini : il rentre.
+        if let OrdreVol::Larguer { .. } = o
+            && a_larguer == 0
+            && v.phase != PhaseVol::Pose
+        {
+            info!("avion {} : fret largué, il rentre", a.numero);
             av.frappe = None;
             o = rentrer(&mut av);
         }
@@ -465,6 +490,7 @@ pub fn decider(
                     }
                     OrdreVol::Patrouiller { .. } => reservoir.0 > t.reservoir * RESERVE,
                     OrdreVol::Frapper { .. } => emport.0 > 0 && reservoir.0 > t.reservoir * RESERVE,
+                    OrdreVol::Larguer { .. } => a_larguer > 0 && reservoir.0 > t.reservoir * RESERVE,
                     OrdreVol::Tenir | OrdreVol::Debarquer => false,
                 } && reservoir.0 > 0.0;
                 if !veut_voler && !attend_les_tiles && o != OrdreVol::Debarquer {
@@ -518,9 +544,19 @@ pub fn decider(
                         }
                         (circuit.point(v.avance + visee), t.vitesse, t.hauteur_croisiere)
                     }
-                    OrdreVol::Frapper { de, a: fin } => {
-                        let portee =
-                            t.emport.and_then(|(b, _)| catalogue.bombe(b)).map_or(5000.0, |b| b.portee_largage);
+                    OrdreVol::Frapper { de, a: fin } | OrdreVol::Larguer { de, a: fin } => {
+                        // Fret : largué à l'aplomb de chaque point, à sa hauteur de largage.
+                        let fret = matches!(o, OrdreVol::Larguer { .. });
+                        let portee = if fret {
+                            0.0
+                        } else {
+                            t.emport.and_then(|(b, _)| catalogue.bombe(b)).map_or(5000.0, |b| b.portee_largage)
+                        };
+                        let total = if fret { a_larguer } else { emport.0 };
+                        let hauteur = match t.largage {
+                            Some(l) if fret => l.hauteur.min(t.hauteur_croisiere),
+                            _ => t.hauteur_croisiere,
+                        };
                         let fr = match av.frappe {
                             Some(x) if x.de == de && x.a == fin => x,
                             _ => {
@@ -530,7 +566,7 @@ pub fn decider(
                                 } else {
                                     unitaire(v.pos.vector_to(de))
                                 };
-                                Frappe { de, a: fin, axe, total: emport.0, larguees: 0, sur_axe: false }
+                                Frappe { de, a: fin, axe, total, larguees: 0, sur_axe: false }
                             }
                         };
                         let mut fr = fr;
@@ -555,7 +591,7 @@ pub fn decider(
                         } else {
                             entree
                         };
-                        (cible, t.vitesse, t.hauteur_croisiere)
+                        (cible, t.vitesse, hauteur)
                     }
                     OrdreVol::Poser { but } => match av.destination.filter(|(b, _)| *b == but) {
                         // Ordre pas encore accepté (tiles à lire) : il va vers le point.
@@ -787,14 +823,24 @@ fn approcher(
 pub fn voler(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
-    mut avions: Query<(Entity, &Aeronef, &mut Vol, &mut Avion, &mut Reservoir, &mut Emport, &mut OrdreVol)>,
+    mut avions: Query<(
+        Entity,
+        &Aeronef,
+        &mut Vol,
+        &mut Avion,
+        &mut Reservoir,
+        &mut Emport,
+        &mut OrdreVol,
+        Option<&mut crate::logistique::Cargaison>,
+    )>,
     mut bruits: MessageWriter<BruitRotor>,
     mut largages: MessageWriter<Largage>,
+    mut plateformes: MessageWriter<crate::largages::PlateformeLarguee>,
     mut commands: Commands,
 ) {
     let mut liste: Vec<_> = avions.iter_mut().collect();
     liste.sort_unstable_by_key(|(_, a, ..)| a.numero);
-    for (e, a, vol, avion, reservoir, emport, ordre) in &mut liste {
+    for (e, a, vol, avion, reservoir, emport, ordre, cargaison) in &mut liste {
         if vol.phase == PhaseVol::Pose {
             continue;
         }
@@ -883,6 +929,13 @@ pub fn voler(
         {
             largage(a.numero, b, &catalogue, v, fr, &mut emport.0, &mut largages);
         }
+        // Fret : une plateforme à l'aplomb de chaque point passé.
+        if let (OrdreVol::Larguer { .. }, Some(fr), Some(l), Some(c)) =
+            (**ordre, &mut av.frappe, t.largage, cargaison.as_deref_mut())
+            && fr.sur_axe
+        {
+            larguer_fret(a.numero, &catalogue, v, fr, l, c, &mut plateformes);
+        }
         if v.phase == PhaseVol::Panne && v.hauteur <= 0.0 {
             info!("avion {} écrasé en panne sèche au tick {}", a.numero, tick.0);
             commands.entity(*e).despawn();
@@ -946,6 +999,60 @@ fn rouler_au_sol(
     av.taxi = Some(tx);
 }
 
+/// Plateformes qu'il faut pour larguer la cargaison `c`, une ressource par plateforme, au
+/// plus `charge` kg chacune.
+pub fn plateformes(catalogue: &Catalogue, c: &crate::logistique::Cargaison, charge: f32) -> u16 {
+    let n: f32 = c
+        .lots
+        .iter()
+        .filter(|(_, q)| *q > crate::logistique::VIDE)
+        .map(|&(r, q)| {
+            let masse = catalogue.ressource(r).map_or(0.0, |t| t.masse * q);
+            (masse / charge.max(1.0)).ceil().max(1.0)
+        })
+        .sum();
+    n.min(f32::from(u16::MAX)) as u16
+}
+
+/// Largue une plateforme pour chaque point de l'axe que l'avion a passé, un tous les
+/// `intervalle` mètres depuis le début de l'axe : la première ressource de sa cargaison,
+/// jusqu'à la charge d'une plateforme.
+fn larguer_fret(
+    numero: u32,
+    catalogue: &Catalogue,
+    v: &Vol,
+    fr: &mut Frappe,
+    l: crate::catalogue::LargageFret,
+    c: &mut crate::logistique::Cargaison,
+    plateformes: &mut MessageWriter<crate::largages::PlateformeLarguee>,
+) {
+    while fr.larguees < fr.total {
+        let d = f32::from(fr.larguees) * l.intervalle;
+        if scalaire(v.pos.vector_to(fr.de.offset([fr.axe[0] * d, fr.axe[1] * d])), fr.axe) > 0.0 {
+            break;
+        }
+        let Some(&(r, q)) = c.lots.iter().find(|(_, q)| *q > crate::logistique::VIDE) else {
+            fr.larguees = fr.total;
+            break;
+        };
+        let masse = catalogue.ressource(r).map_or(0.0, |t| t.masse);
+        let par_plateforme = if masse > 0.0 { l.charge / masse } else { q };
+        let pris = c.retirer(r, q.min(par_plateforme));
+        plateformes.write(crate::largages::PlateformeLarguee {
+            aeronef: numero,
+            de: v.pos,
+            hauteur: v.hauteur,
+            cap: v.cap,
+            ressource: r,
+            quantite: pris,
+            plateforme: l.plateforme,
+            descente: l.descente,
+            rang: fr.larguees,
+        });
+        fr.larguees += 1;
+    }
+}
+
 /// Largue les bombes dont le point visé est à portée de largage, devant ou à côté de l'avion.
 fn largage(
     numero: u32,
@@ -963,7 +1070,15 @@ fn largage(
         if rel[0].hypot(rel[1]) > tb.portee_largage || scalaire(rel, fr.axe) < -tb.portee_largage / 2.0 {
             break;
         }
-        largages.write(Largage { aeronef: numero, bombe, de: v.pos, hauteur: v.hauteur, vise, rang: fr.larguees });
+        largages.write(Largage {
+            aeronef: numero,
+            bombe,
+            de: v.pos,
+            hauteur: v.hauteur,
+            vise,
+            rang: fr.larguees,
+            balistique: false,
+        });
         fr.larguees += 1;
         *emport -= 1;
     }

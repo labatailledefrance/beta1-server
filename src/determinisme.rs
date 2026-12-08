@@ -97,7 +97,7 @@ fn hacher(
     vehicules: Query<(&Unite, &Carburant, &Passagers)>,
     depots: Query<&Depot>,
     meteo: Res<Meteo>,
-    bombes: Res<BombesEnVol>,
+    (bombes, plateformes): (Res<BombesEnVol>, Res<crate::largages::PlateformesEnVol>),
     incendies: Res<Incendies>,
     constructions: Query<&Construction>,
     corps: Res<Corps>,
@@ -171,6 +171,9 @@ fn hacher(
             }
             Ordre::Decontaminer { zone, but } => hash3(h ^ pos_bits(zone), 6, but.map_or(u64::MAX, pos_bits)),
             Ordre::Entrer { batiment, but, .. } => hash3(h ^ batiment, 7, pos_bits(but)),
+            Ordre::MissionDeFeu { centre, rayon, coups, depuis } => {
+                hash3(h ^ pos_bits(centre), 8 | u64::from(coups) << 8 | u64::from(rayon.to_bits()) << 24, depuis)
+            }
             Ordre::Ravitailler { groupe, depot, etape, but, depuis } => {
                 let h = hash3(h, 5 | u64::from(depot) << 8, u64::from(groupe) | (etape as u64) << 32);
                 hash3(h, but.map_or(u64::MAX, pos_bits), depuis)
@@ -295,6 +298,7 @@ fn hacher(
                 hash3(hash3(h, 3, pos_bits(circuit.centre)), r, u64::from(depart.to_bits()))
             }
             OrdreVol::Frapper { de, a } => hash3(h, 4 ^ pos_bits(de), pos_bits(a)),
+            OrdreVol::Larguer { de, a } => hash3(h, 5 ^ pos_bits(de), pos_bits(a)),
         };
         h = hash3(h, u64::from(v.avance.to_bits()), 0);
         h = hash3(h, s.0.len() as u64, 0);
@@ -318,6 +322,7 @@ fn hacher(
     let mut d: Vec<&Depot> = depots.iter().collect();
     d.sort_unstable_by_key(|d| d.numero);
     for d in d {
+        h = hash3(h, u64::from(d.numero), u64::from(d.mairie) | u64::from(d.libre) << 1);
         for (r, q) in &d.stocks {
             h = hash3(h, u64::from(d.numero) | u64::from(r.0) << 32, q.to_bits() as u64);
         }
@@ -327,7 +332,13 @@ fn hacher(
     for b in &bombes.0 {
         h = hash3(h ^ pos_bits(b.pos), b.impact, b.id);
         h = hash3(h ^ pos_bits(b.de), u64::from(b.numero) | u64::from(b.tireur) << 32, b.largage);
-        h = hash3(h, b.hauteur.to_bits() as u64, 0);
+        h = hash3(h, b.hauteur.to_bits() as u64, u64::from(b.balistique));
+    }
+    // Plateformes sous voile, dans leur ordre.
+    h = hash3(h, plateformes.0.len() as u64, 1);
+    for p in &plateformes.0 {
+        h = hash3(h ^ pos_bits(p.pos), p.arrivee, u64::from(p.numero) | u64::from(p.ressource.0) << 32);
+        h = hash3(h, p.quantite.to_bits() as u64, u64::from(p.cap) | u64::from(p.plateforme.0) << 8);
     }
     // Feux, par tile : cases en feu, cases brûlées.
     h = hash3(h, incendies.tiles.len() as u64, incendies.allumees);
