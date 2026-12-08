@@ -1,0 +1,14 @@
+#:schema ../../../schema/objet.schema.json
+# Tour de guet, poste de tir surélevé (CONSTRUCTIONS.md, obstacles et défenses) : bois. Elle
+# coupe la vue et ferme le passage ; la vue des tireurs qui y montent viendra ensuite.
+# Dimensions, coût et durée : hypothèses (D-06).
+[construction]
+categorie = "defenses"
+longueur = 3.0
+largeur = 3.0
+hauteur = 6.0
+cout = { "bois" = 800.0 }
+batisseurs = ["sapeur"]
+batisseurs_min = 3
+# min.
+duree = 45.0

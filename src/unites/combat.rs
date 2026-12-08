@@ -24,6 +24,13 @@
 //! probabilité qui baisse de 1 au centre à 0 au bord. Sécurité de tir : pas de
 //! cible à moins de deux rayons d'un fantassin ami, ni d'un rayon et demi du tireur.
 //!
+//! **Tir indirect** (artillerie, mission de feu, D-02) : une arme à tir indirect ne
+//! cherche pas de cible ; sur ordre ([`super::Ordre::MissionDeFeu`]), l'unité se met en
+//! batterie là où elle est, puis tire à sa cadence ses coups dans le disque désigné, au
+//! hasard. Chaque obus part comme une bombe ([`crate::frappes::Largage`], balistique) : son
+//! tick et son point d'impact sont fixés au départ du coup. Le départ fait son bruit, à la
+//! pièce ; l'impact le sien, comme une explosion.
+//!
 //! **Réapprovisionnement** (D-05) : une fois par seconde, une unité armée à l'arrêt
 //! demande aux dépôts les munitions qui manquent à chaque arme pour refaire sa
 //! dotation, au plus [`REAPPRO`] de la dotation par seconde ; un dépôt à portée, ou
@@ -340,6 +347,10 @@ pub fn tirer(
         let mut voulu: Option<f32> = None;
         for (k, dot) in ty.armes.iter().enumerate() {
             let (Some(arme), Some(e)) = (catalogue.arme(dot.arme), f.armes.get_mut(k)) else { continue };
+            // Artillerie : sur ordre seulement ([`tirer_indirect`]).
+            if arme.indirect.is_some() {
+                continue;
+            }
             // Le temps hors combat ne s'accumule pas.
             e.attente = (e.attente - DT).max(-DT);
             // Tirages propres à l'arme : (unité, arme) mêlés.
@@ -565,7 +576,7 @@ pub fn tirer_dedans(
         for (k, dot) in ty.armes.iter().enumerate() {
             let Some(arme) = catalogue.arme(dot.arme) else { continue };
             let Some(mi) = feu.armes.get(k).and_then(EtatArme::chargee) else { continue };
-            if arme.munitions.get(mi).is_none_or(|x| x.rayon_effet > 0.0) {
+            if arme.indirect.is_some() || arme.munitions.get(mi).is_none_or(|x| x.rayon_effet > 0.0) {
                 continue;
             }
             let n = u.numero ^ (k as u32) << 24;
@@ -603,9 +614,128 @@ pub fn tirer_dedans(
     }
 }
 
+/// Point d'impact visé du coup `coup` d'une mission de feu : au hasard, uniforme dans le
+/// disque de centre `centre` et de rayon `rayon`, tiré de (graine, unité, coup).
+pub fn point_vise(graine: u64, numero: u32, coup: u64, centre: Pos, rayon: f32) -> Pos {
+    let h = hash3(graine, u64::from(numero), coup ^ 0x0b05);
+    let angle = uniform(h) * std::f32::consts::TAU;
+    let r = rayon * uniform(hash3(h, 1, 0)).sqrt();
+    centre.offset([r * angle.cos(), r * angle.sin()])
+}
+
+/// L'arme à tir indirect d'un type d'unité, sa première : (rang dans ses armes, arme).
+pub fn arme_indirecte(catalogue: &Catalogue, genre: crate::catalogue::IdUnite) -> Option<(usize, &TypeArme)> {
+    let ty = catalogue.unite(genre)?;
+    ty.armes
+        .iter()
+        .enumerate()
+        .find_map(|(k, d)| catalogue.arme(d.arme).filter(|a| a.indirect.is_some()).map(|a| (k, a)))
+}
+
+/// Missions de feu (artillerie) : unités par numéro croissant. Mise en batterie depuis
+/// l'ordre, puis un coup à chaque fois que l'arme est prête, jusqu'au compte ; sans
+/// munitions ou le compte fait, l'unité tient.
+#[allow(clippy::type_complexity)]
+pub fn tirer_indirect(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    scenario: Res<ScenarioEnCours>,
+    mut unites: Query<(&Unite, &Mobile, &mut super::Ordre, &mut Feu, Option<&crate::sante::Sante>)>,
+    mut largages: MessageWriter<crate::frappes::Largage>,
+    mut tirs: MessageWriter<TirEffectue>,
+) {
+    let t = tick.0;
+    let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
+    let mut liste: Vec<_> =
+        unites.iter_mut().filter(|(_, _, o, ..)| matches!(**o, super::Ordre::MissionDeFeu { .. })).collect();
+    liste.sort_unstable_by_key(|(u, ..)| u.numero);
+    for (u, m, mut ordre, mut feu, sante) in liste {
+        let super::Ordre::MissionDeFeu { centre, rayon, coups, depuis } = *ordre else { continue };
+        let Some((k, arme)) = arme_indirecte(&catalogue, u.genre) else { continue };
+        let Some(indirect) = arme.indirect else { continue };
+        let Some(dot) = catalogue.unite(u.genre).and_then(|ty| ty.armes.get(k)) else { continue };
+        if sante.is_some_and(|s| !s.peut_tirer()) {
+            continue;
+        }
+        let Some(e) = feu.armes.get(k).copied() else { continue };
+        // Plus rien à tirer : la mission s'arrête, il tient.
+        let Some(mi) = e.chargee().filter(|_| coups > 0) else {
+            *ordre = super::Ordre::Tenir;
+            continue;
+        };
+        // En batterie : à l'arrêt, la mise en batterie faite.
+        let en_batterie = t.saturating_sub(depuis) as f32 * DT >= indirect.mise_en_batterie;
+        let arret = m.vitesse[0].hypot(m.vitesse[1]) < ARRET;
+        let attente = (e.attente - DT).max(-DT);
+        if !en_batterie || !arret || attente > 0.0 {
+            if feu.armes[k].attente != attente {
+                feu.armes[k].attente = attente;
+            }
+            continue;
+        }
+        let Some(obus) = arme.munitions.get(mi).and_then(|x| x.obus) else { continue };
+        let vise = point_vise(graine, u.numero, e.total, centre, rayon);
+        let n = u.numero ^ (k as u32) << 24;
+        let e = &mut feu.armes[k];
+        e.munitions[mi] -= 1;
+        e.total += 1;
+        e.dernier = t.max(1);
+        e.attente = attente
+            + if e.total.is_multiple_of(u64::from(arme.chargeur)) {
+                arme.rechargement * entre(graine, n, t, 5 ^ e.total << 8, [0.85, 1.25])
+            } else {
+                arme.intervalle
+            };
+        largages.write(crate::frappes::Largage {
+            aeronef: u.numero,
+            bombe: obus,
+            de: m.pos,
+            hauteur: 0.0,
+            vise,
+            rang: (e.total & 0xFFFF) as u16,
+            balistique: true,
+        });
+        // Départ du coup : bruit à la pièce ; le tir vu va de la pièce vers sa cible, à 100 m.
+        let v = m.pos.vector_to(vise);
+        let d = v[0].hypot(v[1]).max(1.0);
+        tirs.write(TirEffectue {
+            de: m.pos,
+            bruit: arme.portee_bruit,
+            vers: m.pos.offset([v[0] / d * 100.0, v[1] / d * 100.0]),
+            abat: false,
+            arme: dot.arme,
+            munition: mi as u8,
+        });
+        let reste = coups - 1;
+        *ordre = if reste == 0 {
+            super::Ordre::Tenir
+        } else {
+            super::Ordre::MissionDeFeu { centre, rayon, coups: reste, depuis }
+        };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn points_vises_dans_le_disque() {
+        let c = Pos { tile: TileId { ix: 140, iy: 6828 }, local: [0.0, 0.0] };
+        let mut loin = 0;
+        for coup in 0..2000 {
+            let p = point_vise(7, 12, coup, c, 300.0);
+            let d = p.distance(c);
+            assert!(d <= 300.01, "{d}");
+            if d > 150.0 {
+                loin += 1;
+            }
+        }
+        // Uniforme dans le disque : les trois quarts hors du demi-rayon.
+        assert!((1350..1650).contains(&loin), "{loin}");
+        assert_eq!(point_vise(7, 12, 5, c, 300.0), point_vise(7, 12, 5, c, 300.0));
+        assert_ne!(point_vise(7, 12, 5, c, 300.0), point_vise(7, 13, 5, c, 300.0));
+    }
 
     #[test]
     fn ecart_d_angle_le_plus_court() {

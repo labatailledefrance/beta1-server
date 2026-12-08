@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Tentes et filets de camouflage (RESOURCES.md, matériaux de construction) : compté à la pièce ;
+# une tente ou un filet plié, montés par l'infanterie. Masse et volume, emballage compris :
+# ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 120.0
+volume = 400.0

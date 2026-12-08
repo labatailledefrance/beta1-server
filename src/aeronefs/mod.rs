@@ -151,6 +151,14 @@ pub enum OrdreVol {
         /// Dernier point visé.
         a: Pos,
     },
+    /// Larguer toute sa cargaison en plateformes sous voile le long de l'axe de `de` à `a`,
+    /// puis rentrer (avions qui en sont capables, [`crate::largages`]).
+    Larguer {
+        /// Début de l'axe.
+        de: Pos,
+        /// Fin de l'axe.
+        a: Pos,
+    },
 }
 
 /// Mission de fret d'un avion de transport (ordre `Charger`, D-03) : se poser près du dépôt
@@ -431,6 +439,15 @@ fn deployer(
             OrdreVol::Tenir,
             MissionFret::default(),
         ));
+        // Fret au départ, dans la limite de son fret ; les autres sont équipés par la logistique.
+        if let Some(f) = t.fret {
+            let mut c = crate::logistique::Cargaison::default();
+            for &(r, q) in &a.cargaison {
+                let q = q.min(c.place(&catalogue, &f, r));
+                c.ajouter(&catalogue, &f, r, q);
+            }
+            e.insert(c);
+        }
         if avion {
             e.insert(sur.map_or_else(|| Avion::hors_piste(pos), |x| Avion::sur(x.numero, pos, x.piste)));
         }
@@ -460,6 +477,8 @@ fn appliquer_ordres(
         for (rang, k) in concernes.into_iter().enumerate() {
             let (a, vol, ordre, mission) = &mut liste[k];
             let bombardier = catalogue.aeronef(a.genre).is_some_and(|t| t.emport.is_some());
+            // Largage : un avion qui en est capable.
+            let largueur = catalogue.aeronef(a.genre).is_some_and(|t| t.largage.is_some() && t.voilure_fixe.is_some());
             let transport = catalogue.aeronef(a.genre).is_some_and(|t| t.fret.is_some());
             // Fret (avion de transport) : se poser au dépôt, puis le reste par étapes ([`avancer_fret`]).
             if let Consigne::Charger { depot, ressource, quantite, vers, .. } = o.consigne
@@ -490,6 +509,7 @@ fn appliquer_ordres(
                 Consigne::Debarquer if vol.phase == PhaseVol::Pose => OrdreVol::Debarquer,
                 Consigne::Patrouiller(circuit) => OrdreVol::Patrouiller { circuit, depart: rang as f32 / n },
                 Consigne::Frapper { de, a } if bombardier => OrdreVol::Frapper { de, a },
+                Consigne::Larguer { de, a } if largueur => OrdreVol::Larguer { de, a },
                 Consigne::Debarquer
                 | Consigne::Embarquer { .. }
                 | Consigne::Charger { .. }
@@ -498,6 +518,8 @@ fn appliquer_ordres(
                 | Consigne::Construire { .. }
                 | Consigne::Batir { .. }
                 | Consigne::Decontaminer { .. }
+                | Consigne::MissionDeFeu { .. }
+                | Consigne::Larguer { .. }
                 | Consigne::Entrer { .. } => continue,
             };
             if mission.0.is_some() {
@@ -757,7 +779,7 @@ fn decider(
                     v.vz = t.vitesse_verticale;
                 }
                 // Tenir : vol stationnaire, là où il est.
-                OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Frapper { .. } => {
+                OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Frapper { .. } | OrdreVol::Larguer { .. } => {
                     v.phase = PhaseVol::Croisiere;
                     v.poser = None;
                 }
@@ -1002,6 +1024,11 @@ impl crate::sauvegarde::format::Sauver for OrdreVol {
                 de.ecrire(w);
                 a.ecrire(w);
             }
+            OrdreVol::Larguer { de, a } => {
+                w.u8(5);
+                de.ecrire(w);
+                a.ecrire(w);
+            }
         }
     }
     fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
@@ -1012,6 +1039,7 @@ impl crate::sauvegarde::format::Sauver for OrdreVol {
             2 => OrdreVol::Debarquer,
             3 => OrdreVol::Patrouiller { circuit: Sauver::lire(r)?, depart: Sauver::lire(r)? },
             4 => OrdreVol::Frapper { de: Sauver::lire(r)?, a: Sauver::lire(r)? },
+            5 => OrdreVol::Larguer { de: Sauver::lire(r)?, a: Sauver::lire(r)? },
             _ => return Err(beta1_common::codec::Invalid),
         })
     }

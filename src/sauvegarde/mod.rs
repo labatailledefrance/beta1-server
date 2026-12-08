@@ -58,7 +58,7 @@ pub const GARDES: usize = 3;
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 8;
+pub const FORMAT: u32 = 9;
 /// Version du serveur, dans l'en-tête (H-01).
 pub const VERSION_SERVEUR: &str = env!("CARGO_PKG_VERSION");
 
@@ -197,6 +197,8 @@ pub struct Etat {
     pub depots: Vec<Depot>,
     pub constructions: Vec<Construction>,
     pub bombes: Vec<BombeEnVol>,
+    /// Plateformes de largage sous voile.
+    pub plateformes: Vec<crate::largages::PlateformeEnVol>,
     pub incendies: Incendies,
     pub corps: Corps,
     pub bruits: Vec<(Pos, f32, u64)>,
@@ -226,6 +228,7 @@ sauver_struct!(Etat {
     depots,
     constructions,
     bombes,
+    plateformes,
     incendies,
     corps,
     bruits,
@@ -450,7 +453,7 @@ fn photo(
         Query<&Construction>,
     ),
     (bombes, incendies, bruits, groupes, attente_aeronefs, attente_constructions): (
-        Res<BombesEnVol>,
+        (Res<BombesEnVol>, Res<crate::largages::PlateformesEnVol>),
         Res<Incendies>,
         Res<Bruits>,
         Res<GroupesEnAttente>,
@@ -552,7 +555,8 @@ fn photo(
         aeronefs: a,
         depots: d,
         constructions: c,
-        bombes: bombes.0.clone(),
+        bombes: bombes.0.0.clone(),
+        plateformes: bombes.1.0.clone(),
         incendies: incendies.clone(),
         corps: corps.clone(),
         bruits: bruits.0.clone(),

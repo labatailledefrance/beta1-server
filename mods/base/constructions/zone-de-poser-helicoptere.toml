@@ -1,0 +1,15 @@
+#:schema ../../../schema/objet.schema.json
+# Zone de poser hélicoptère (CONSTRUCTIONS.md, logistique et soutien) : balisage au sol, à
+# sécuriser ; franchissable, au ras du sol. Modèle fait par le projet (marquage). Dimensions,
+# coût et durée : hypothèses (D-06).
+[construction]
+categorie = "soutien"
+longueur = 25.0
+largeur = 25.0
+hauteur = 0.1
+cout = { "materiaux-de-construction" = 100.0 }
+batisseurs = ["sapeur"]
+batisseurs_min = 2
+# min.
+duree = 15.0
+franchissable = true

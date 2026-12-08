@@ -10,7 +10,12 @@ vitesse_marche = 8.3
 vitesse_course = 22.2
 modele = "caesar"
 
-# Arme d'autodéfense ; le 155 mm viendra avec les tirs indirects.
+# Canon de 155 mm : tir indirect, sur ordre (mission de feu) ; 18 obus à bord.
+[[unite.armes]]
+arme = "canon-155"
+dotation = 18
+
+# Arme d'autodéfense.
 [[unite.armes]]
 arme = "mitrailleuse-7-62"
 dotation = 1000

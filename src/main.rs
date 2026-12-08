@@ -54,6 +54,10 @@ struct Args {
     /// au rythme réel.
     #[arg(long, value_name = "MS_UTC")]
     depart: Option<i64>,
+    /// Vitesse du temps (de 1 à 16), pour sauter les transits en tournage : essai local
+    /// seulement (écoute sur 127.0.0.1 ou ::1, sans instantanés), jamais en partie (A-02).
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=16))]
+    vitesse: u8,
     /// Test de déterminisme : exécute N ticks sans attente, affiche le hash d'état et sort.
     #[arg(long, value_name = "TICKS")]
     determinism: Option<u64>,
@@ -140,6 +144,13 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             None => eprintln!("aucun instantané de ce monde dans {} : partie neuve", d.display()),
         }
     }
+    if args.vitesse > 1 {
+        let local = args.listen.parse::<std::net::SocketAddr>().is_ok_and(|a| a.ip().is_loopback());
+        if !local || args.sauvegardes.is_some() {
+            return Err("--vitesse : essai local seulement (--listen sur 127.0.0.1 ou ::1, sans --sauvegardes)".into());
+        }
+        eprintln!("essai : temps ×{} (--vitesse)", args.vitesse);
+    }
     let shared = Arc::new(Shared::new(
         monde.camera(),
         monde.depart(),
@@ -157,9 +168,11 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         (None, None) => Horloge::maintenant(),
     };
     shared.fixer_horloge(horloge);
+    shared.fixer_vitesse(args.vitesse);
     reseau::listen(TcpListener::bind(&args.listen)?, shared.clone());
     let mut app = app::app(monde, args.threads, true);
     app.insert_resource(horloge);
+    app::accelerer(&mut app, args.vitesse);
     match args.meteo {
         Some(f) => {
             eprintln!("météo : {}", f.display());

@@ -1,0 +1,16 @@
+#:schema ../../../schema/objet.schema.json
+# Filet de camouflage (CONSTRUCTIONS.md, logistique et soutien) : franchissable et sans
+# coupure de vue au sol ; posé par-dessus des véhicules garés, des hélicoptères posés ou une
+# autre construction, il les cache d'en haut. Bâti par toute l'infanterie. Dimensions, coût
+# et durée : hypothèses (D-06).
+[construction]
+categorie = "soutien"
+longueur = 12.0
+largeur = 8.0
+hauteur = 3.0
+cout = { "tentes-et-filets-de-camouflage" = 1.0 }
+batisseurs = ["chef-de-groupe", "equipier-sanitaire", "fusilier", "mitrailleur", "sapeur"]
+batisseurs_min = 2
+# min.
+duree = 10.0
+franchissable = true

@@ -1,0 +1,33 @@
+#:schema ../../../schema/objet.schema.json
+# Canon de 155 mm/52 calibres du CAESAR (documentation/game-elements/units/vehicules-lourds/caesar.md) :
+# tir indirect seulement, sur ordre (mission de feu, D-02). Six coups par minute ; 18 obus
+# à bord, puis le réapprovisionnement. Portée : 40 km avec l'obus explosif à charge
+# maximale. Valeurs publiques approchées, à vérifier (D-06).
+[arme]
+# Sans effet en tir indirect : la portée, les probabilités et la réaction ne servent pas.
+portee = 1.0
+portee_errants = 0.0
+touche_pres = 0.0
+distance_touche = 1.0
+touche_plancher = 0.0
+facteur_mouvement = 0.0
+reaction = [0.0, 0.0]
+cadence = 6.0
+rafale = [1, 1]
+pause = [10.0, 10.0]
+chargeur = 18
+# Recharge du magasin de bord depuis la caisse (s) : hypothèse.
+rechargement = 60.0
+# Départ du coup : hypothèse (D-06).
+portee_bruit = 15000.0
+
+[arme.indirect]
+# km.
+portee_min = 4.5
+portee_max = 40.0
+# De l'arrêt au premier coup (s) : moins d'une minute.
+mise_en_batterie = 60.0
+
+[[arme.munitions]]
+ressource = "obus-155-explosif"
+obus = "obus-155-explosif"

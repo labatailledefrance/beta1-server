@@ -75,10 +75,11 @@ use beta1_common::protocol::{
     ARMES_VUES, AeronefVue, AlerteVue, BUDGET_CONSTRUCTIONS, BUDGET_CORPS, BUDGET_DENSITES, BUDGET_FEUX, BatimentVue,
     CASE_DENSITE, CASES_DENSITE, CargaisonVue, ClientMessage, ConstructionsTile, CorpsTile, DensiteTile, Depart,
     DepotVue, EtatVehicule, ExplosionVue, FeuTile, MAX_AERONEFS_VUS, MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE,
-    MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_LOTS, MAX_MUNITIONS_VUES, MAX_OCCUPANTS_VUS, MAX_POSITIONS,
-    MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES,
-    MeteoLocale, MunitionVue, PhaseVol, Plages, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS,
-    RAYON_UNITES, ServerMessage, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet, handshake, niveau,
+    MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_LOTS, MAX_MUNITIONS_VUES, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES,
+    MAX_POSITIONS, MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS,
+    MAX_UNITES_VUES, MeteoLocale, MunitionVue, PhaseVol, Plages, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS,
+    RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, ServerMessage, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue,
+    cap_octet, handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -164,6 +165,8 @@ pub struct Instantane {
     pub explosions: Vec<ExplosionVue>,
     /// Munitions en vol, numéros croissants.
     pub munitions: Vec<MunitionVue>,
+    /// Plateformes de largage sous voile, numéros croissants.
+    pub plateformes: Vec<PlateformeVue>,
     /// Bâtiments occupés, (tile, bâtiment) croissants, avec la position de leur porte.
     pub batiments: Vec<(Pos, BatimentVue)>,
     /// Feu des tiles où il est passé, avec leur version, les ticks où il est envoyé.
@@ -342,7 +345,14 @@ pub fn unites_vues(inst: &Instantane, centre: Pos) -> ServerMessage {
             ..b.clone()
         })
         .collect();
-    ServerMessage::Unites { tick: inst.tick, unites, aeronefs, tirs, explosions, munitions, batiments }
+    let plateformes = inst
+        .plateformes
+        .iter()
+        .filter(|p| p.pos.distance(centre) <= RAYON_UNITES)
+        .take(MAX_PLATEFORMES_VUES)
+        .copied()
+        .collect();
+    ServerMessage::Unites { tick: inst.tick, unites, aeronefs, tirs, explosions, munitions, plateformes, batiments }
 }
 
 /// Toutes les unités et tous les aéronefs de l'instantané, (tile, numéro) croissants,
@@ -457,6 +467,8 @@ pub struct Shared {
     ordres_perdus: AtomicU64,
     /// Heure UTC du tick 0 (ms).
     heure_depart: AtomicI64,
+    /// Vitesse du temps (1 hors essai local), envoyée au `Welcome` ; 0 : pas encore fixée (1).
+    vitesse: std::sync::atomic::AtomicU8,
     /// Prévision météo en vigueur.
     meteo: Mutex<Option<Arc<Prevision>>>,
 }
@@ -476,6 +488,10 @@ impl Shared {
     /// Publie l'horloge du monde (heure du tick 0, lue au handshake).
     pub fn fixer_horloge(&self, h: Horloge) {
         self.heure_depart.store(h.depart, Ordering::Relaxed);
+    }
+    /// Publie la vitesse du temps (essai local), envoyée au handshake.
+    pub fn fixer_vitesse(&self, v: u8) {
+        self.vitesse.store(v, Ordering::Relaxed);
     }
     fn horloge(&self) -> Horloge {
         Horloge { depart: self.heure_depart.load(Ordering::Relaxed) }
@@ -571,6 +587,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
         &first,
         tick,
         shared.horloge().heure(tick),
+        shared.vitesse.load(Ordering::Relaxed).max(1),
         shared.camera(),
         &shared.depart(),
         &shared.catalogue,
@@ -786,7 +803,7 @@ fn aeronef_vu(
         patrouille,
         emport: e.0.min(255) as u8,
         frappe: match *o {
-            OrdreVol::Frapper { de, a } => Some((de, a)),
+            OrdreVol::Frapper { de, a } | OrdreVol::Larguer { de, a } => Some((de, a)),
             _ => None,
         },
         emplacement: avion.and_then(|x| x.emplacement),
@@ -806,7 +823,7 @@ fn broadcast_state(
     aeronefs: Query<VueAeronef>,
     mut tirs_lus: MessageReader<TirEffectue>,
     mut tirs: Local<Vec<TirVue>>,
-    bombes: Res<BombesEnVol>,
+    (bombes, plateformes_en_vol): (Res<BombesEnVol>, Res<crate::largages::PlateformesEnVol>),
     (mut explosions_lues, mut explosions, incendies, mut feux): (
         MessageReader<Explosion>,
         Local<Vec<ExplosionVue>>,
@@ -912,6 +929,8 @@ fn broadcast_state(
         })
         .collect();
     munitions.sort_unstable_by_key(|m| m.numero);
+    let mut plateformes: Vec<PlateformeVue> = plateformes_en_vol.0.iter().map(|p| p.vue(tick.0)).collect();
+    plateformes.sort_unstable_by_key(|p| p.numero);
     // Bâtiments occupés : leurs occupants, leurs zombies, devant la porte.
     let mut batiments: BTreeMap<(TileId, u64), (Pos, BatimentVue)> = BTreeMap::new();
     for (u, m, d) in &occupants {
@@ -945,6 +964,7 @@ fn broadcast_state(
         tirs: std::mem::take(&mut *tirs),
         explosions: std::mem::take(&mut *explosions),
         munitions,
+        plateformes,
         batiments,
         feux: None,
         corps: None,
@@ -981,6 +1001,7 @@ fn broadcast_state(
                 numero: d.numero,
                 pos: d.pos,
                 rayon: d.rayon,
+                mairie: d.mairie,
                 stocks: d
                     .stocks
                     .iter()

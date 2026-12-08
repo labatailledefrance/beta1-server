@@ -238,6 +238,17 @@
           "maximum": 15000.0,
           "minimum": 1.0
         },
+        "largage": {
+          "description": "Largage de son fret en plateformes sous voile (ordre Larguer) ; il lui faut du fret.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LargageFret"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "modele": {
           "description": "Modèle 3D (nom dans `modeles/vehicules.p24v` de beta1-assets) : de l'affichage,\nhors du hash d'état.",
           "type": [
@@ -326,6 +337,15 @@
           "maximum": 1.0,
           "minimum": 0.0
         },
+        "cargaison": {
+          "description": "Fret à bord au départ, par ressource (identifiant d'un objet `ressource`), dans la\nlimite de son fret ; aucun par défaut.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          },
+          "default": {}
+        },
         "type": {
           "description": "Type (identifiant d'un objet `aeronef`).",
           "type": "string"
@@ -384,6 +404,17 @@
           "format": "double",
           "maximum": 1.0,
           "minimum": 0.0
+        },
+        "indirect": {
+          "description": "Tir indirect (artillerie) : l'arme ne tire que sur ordre, sur une zone ; sa portée,\nses probabilités et son temps de réaction ne servent pas.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TirIndirect"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "munitions": {
           "description": "Munitions qu'elle tire, dans l'ordre de préférence (`[[arme.munitions]]`, 1 à 4) : elle\ntire la première qu'elle a.",
@@ -1182,6 +1213,52 @@
         "vitesses"
       ]
     },
+    "LargageFret": {
+      "description": "Largage de fret en plateformes de largage lourd sous voile. Valeurs publiques\napprochées, à vérifier (D-06).",
+      "type": "object",
+      "properties": {
+        "charge": {
+          "description": "Masse au plus sur une plateforme (kg).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100000.0,
+          "minimum": 1.0
+        },
+        "descente": {
+          "description": "Vitesse de descente sous voile (m/s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 30.0,
+          "minimum": 1.0
+        },
+        "hauteur": {
+          "description": "Hauteur de largage au-dessus du sol (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 50.0
+        },
+        "intervalle": {
+          "description": "Écart entre deux plateformes le long de l'axe (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 5.0
+        },
+        "plateforme": {
+          "description": "Plateforme posée au sol (identifiant d'un objet `construction`).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "plateforme",
+        "charge",
+        "hauteur",
+        "descente",
+        "intervalle"
+      ]
+    },
     "MunitionArme": {
       "description": "Une munition d'une arme (RESOURCES.md : une ressource par variante) et son effet.",
       "type": "object",
@@ -1193,6 +1270,14 @@
           "default": 1.0,
           "maximum": 1.0,
           "minimum": 0.0
+        },
+        "obus": {
+          "description": "Tir indirect : l'obus tiré (identifiant d'un objet `bombe` : vol, souffle, feu, bruit) ;\nobligatoire pour une arme à tir indirect, interdit sinon.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         },
         "rayon_effet": {
           "description": "Rayon d'effet d'un projectile explosif (m) ; 0 (par défaut) : une balle ou un obus\nflèche, qui n'atteint que le zombie visé.",
@@ -2193,6 +2278,39 @@
         "zone",
         "x",
         "y"
+      ]
+    },
+    "TirIndirect": {
+      "description": "Tir indirect d'une arme (artillerie) : elle tire sur ordre (mission de feu), jamais au\ncontact. Valeurs publiques approchées, à vérifier (D-06).",
+      "type": "object",
+      "properties": {
+        "mise_en_batterie": {
+          "description": "Mise en batterie, de l'arrêt au premier coup (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 3600.0,
+          "minimum": 0.0
+        },
+        "portee_max": {
+          "description": "Portée maximale (km), au-delà de la portée minimale.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
+        },
+        "portee_min": {
+          "description": "Portée minimale (km).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "portee_min",
+        "portee_max",
+        "mise_en_batterie"
       ]
     },
     "ToitsStyle": {

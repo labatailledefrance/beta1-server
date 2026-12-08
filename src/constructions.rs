@@ -173,8 +173,24 @@ impl Plugin for ConstructionsPlugin {
                     .before(Service),
             )
             .add_systems(FixedUpdate, travailler.in_set(Phase::Logistique).in_set(Travaux).after(Service))
+            .add_systems(FixedUpdate, poser_plateformes.in_set(Phase::Logistique).after(Travaux))
             .add_systems(FixedUpdate, publier.in_set(Phase::Nettoyage));
     }
+}
+
+/// Une construction qui se pose **par-dessus** les autres et les unités (filet de camouflage,
+/// CONSTRUCTIONS.md) : franchissable, ni emplacement d'avion ni hôpital, plus haute que l'œil (elle
+/// couvre) ; elle ne gêne aucune construction et aucune ne la gêne, son chantier accepte des
+/// unités dans son emprise. Une construction franchissable au ras du sol (zone de poser, emplacement)
+/// n'est pas « par-dessus ».
+pub fn par_dessus(t: &TypeConstruction) -> bool {
+    t.franchissable && t.emplacement.is_none() && t.hopital.is_none() && t.hauteur >= HAUTEUR_OEIL
+}
+
+/// Deux constructions `a` et `b` posées sur le même niveau se gênent : leurs emprises se
+/// recouvrent, et aucune n'est par-dessus.
+fn genent(a: (&TypeConstruction, &Emprise), b: (&TypeConstruction, &Emprise)) -> bool {
+    !par_dessus(a.0) && !par_dessus(b.0) && a.1.recouvre(b.1)
 }
 
 /// Une case où l'on peut poser un élément au sol : terre où l'on marche, hors de l'eau, ou case
@@ -251,7 +267,7 @@ fn deployer(
             (!dessous).then_some("rien dessous (même type, même cap, même centre, un niveau plus bas)")
         };
         let recouvre = toutes.iter().filter(|o| o.niveau == x.niveau).any(|o| {
-            catalogue.construction(o.genre).is_some_and(|to| emprise.recouvre(&Emprise::de(to, o.pos, o.cap)))
+            catalogue.construction(o.genre).is_some_and(|to| genent((t, &emprise), (to, &Emprise::de(to, o.pos, o.cap))))
         });
         let piste = rattacher(t, pos, |id| actives.0.get(&id).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain));
         // Sans publication (essais), il n'y a pas de piste : l'emplacement n'est pas examiné.
@@ -305,6 +321,65 @@ fn deployer(
     }
 }
 
+/// Pose, bâties, les plateformes de largage arrivées au sol ([`crate::largages`]) : une
+/// plateforme qui ne tient pas (case occupée, emprise prise) n'est pas posée, sa cargaison
+/// reste un dépôt au sol.
+#[allow(clippy::too_many_arguments)]
+fn poser_plateformes(
+    catalogue: Res<Catalogue>,
+    actives: Res<TilesActives>,
+    mut tiles: Query<&mut TileActive>,
+    mut lues: MessageReader<crate::largages::PlateformeAuSol>,
+    existantes: Query<&Construction>,
+    mut baties: ResMut<CasesBaties>,
+    mut prochaine: ResMut<ProchaineUnite>,
+    mut commands: Commands,
+) {
+    let mut posees: Vec<Construction> = Vec::new();
+    for p in lues.read() {
+        let Some(t) = catalogue.construction(p.plateforme) else { continue };
+        let emprise = Emprise::de(t, p.pos, p.cap);
+        let cases = emprise.cases();
+        let tient = cases.iter().all(|(id, k)| {
+            actives.0.get(id).and_then(|&e| tiles.get(e).ok()).is_some_and(|tile| case_constructible(tile, *k, &baties))
+        });
+        let recouvre = existantes.iter().chain(posees.iter()).filter(|o| o.niveau == 0).any(|o| {
+            catalogue.construction(o.genre).is_some_and(|to| genent((t, &emprise), (to, &Emprise::de(to, o.pos, o.cap))))
+        });
+        if !tient || recouvre {
+            info!("plateforme {} non posée en ({}, {}) : place prise", t.id, p.pos.tile.ix, p.pos.tile.iy);
+            continue;
+        }
+        let duree = ((t.duree * beta1_common::protocol::TICKS_PER_SECOND as f32).round() as u32).max(1);
+        let c = Construction {
+            numero: prochaine.0,
+            genre: p.plateforme,
+            pos: p.pos,
+            cap: p.cap,
+            niveau: 0,
+            travail: duree,
+            duree,
+            manque: Vec::new(),
+            presents: 0,
+            drapeaux: 0,
+            piste: None,
+        };
+        prochaine.0 += 1;
+        if let Some((vue, fermees)) = cases_fermees(&c, t) {
+            for (id, case) in fermees {
+                baties.0.insert((id, case));
+                if let Some(mut tile) = actives.0.get(&id).and_then(|&e| tiles.get_mut(e).ok()) {
+                    fermer(Arc::make_mut(&mut tile.terrain), &[case as u32], vue);
+                }
+            }
+        }
+        posees.push(c);
+    }
+    for c in posees {
+        commands.spawn(c);
+    }
+}
+
 /// Pose les chantiers demandés, dans l'ordre des ordres ; refuse ceux qui ne tiennent pas.
 #[allow(clippy::too_many_arguments)]
 fn poser(
@@ -342,7 +417,7 @@ fn poser(
                 .any(|o| o.genre == genre && o.cap == cap && o.niveau + 1 == niveau && o.pos.distance(pos) < EMPILE)
         };
         let libre = toutes.iter().filter(|o| o.niveau == niveau).all(|o| {
-            catalogue.construction(o.genre).is_none_or(|to| !emprise.recouvre(&Emprise::de(to, o.pos, o.cap)))
+            catalogue.construction(o.genre).is_none_or(|to| !genent((t, &emprise), (to, &Emprise::de(to, o.pos, o.cap))))
         });
         let piste = rattacher(t, pos, |id| actives.0.get(&id).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain));
         if !(tient && libre) || (t.emplacement.is_some() && piste.is_none()) {
@@ -470,7 +545,7 @@ fn travailler(
         let mut occupee = c.drapeaux & C_OCCUPEE != 0 && dessous;
         if examen {
             occupee = !dessous
-                || positions.iter().any(|p| emprise.contient(*p, MARGE_UNITE))
+                || (!par_dessus(t) && positions.iter().any(|p| emprise.contient(*p, MARGE_UNITE)))
                 || emprise.cases().iter().any(|(id, k)| {
                     actives
                         .0

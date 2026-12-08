@@ -150,6 +150,7 @@ fn la_bombe_en_vol_a_un_numero_et_descend() {
         hauteur: 3000.0,
         vise,
         rang: 0,
+        balistique: false,
     });
     app::avancer_de(&mut a, 1);
     let b = a.world().resource::<BombesEnVol>().0[0];

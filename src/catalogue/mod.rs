@@ -78,9 +78,10 @@ use beta1_common::catalogue::cap_scenario;
 pub use beta1_common::catalogue::{
     AeronefInitial, Categorie, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation, Emplacement, Fret,
     Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdItineraire,
-    IdRegiment, IdRessource, IdUnite, IdZombie, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, Regiment, ReglesSante,
-    Scenario, StocksLieux, SurchargeMaree, Textes, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction,
-    TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
+    IdRegiment, IdRessource, IdUnite, IdZombie, LargageFret, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, Regiment,
+    ReglesSante, Scenario, StocksLieux, SurchargeMaree, Textes, TirIndirect, TypeAeronef, TypeArme, TypeBombe,
+    TypeCombustible, TypeConstruction, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe,
+    identifiant_valide,
 };
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
@@ -280,6 +281,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                             ressource: r,
                             rayon_effet: m.rayon_effet as f32,
                             efficacite: m.efficacite as f32,
+                            // Obus : des bombes, rattachées une fois toutes lues.
+                            obus: None,
                         })
                     })
                     .collect();
@@ -303,9 +306,28 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     facteur_mouvement: a.facteur_mouvement as f32,
                     portee_bruit: a.portee_bruit as f32,
                     tourelle: a.tourelle,
+                    indirect: a.indirect.as_ref().map(|t| TirIndirect {
+                        portee_min: (t.portee_min * 1000.0) as f32,
+                        portee_max: (t.portee_max * 1000.0) as f32,
+                        mise_en_batterie: t.mise_en_batterie as f32,
+                    }),
                 })
             }
             Objet::Itineraire(i) => itineraires.push(compiler_itineraire(id, i)),
+        }
+    }
+    // Obus des armes à tir indirect : des bombes, toutes lues.
+    for ((_, id), lu) in &objets {
+        let Objet::Arme(a) = &lu.objet else { continue };
+        let Ok(i) = armes.binary_search_by(|x| x.id.as_str().cmp(id)) else { continue };
+        for (k, m) in a.munitions.iter().enumerate() {
+            let Some(nom) = &m.obus else { continue };
+            match bombes.binary_search_by(|b| b.id.as_str().cmp(nom)) {
+                Ok(b) => armes[i].munitions[k].obus = Some(IdBombe(b as u16)),
+                Err(_) => {
+                    erreurs.ajouter(&lu.chemin, format!("munitions[{k}].obus « {nom} » : aucune bombe de ce nom"))
+                }
+            }
         }
     }
     // Les aéronefs renvoient aux bombes : après elles.
@@ -343,6 +365,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             }),
             emport,
             fret: a.fret.as_ref().map(objets::Fret::compiler),
+            // Plateforme : une construction, rattachée une fois toutes lues.
+            largage: None,
         });
     }
     if itineraires.len() > u8::MAX as usize {
@@ -490,6 +514,26 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     if constructions.len() > u16::MAX as usize {
         erreurs.ajouter(racine, "plus de 65 535 types de constructions");
     }
+    // Largage des aéronefs : leur plateforme est une construction.
+    for ((_, id), lu) in &objets {
+        let Objet::Aeronef(a) = &lu.objet else { continue };
+        let (Some(l), Ok(i)) = (&a.largage, aeronefs.binary_search_by(|x| x.id.as_str().cmp(id))) else { continue };
+        match constructions.binary_search_by(|c: &TypeConstruction| c.id.as_str().cmp(&l.plateforme)) {
+            Ok(c) => {
+                aeronefs[i].largage = Some(LargageFret {
+                    plateforme: IdConstruction(c as u16),
+                    charge: l.charge as f32,
+                    hauteur: l.hauteur as f32,
+                    descente: l.descente as f32,
+                    intervalle: l.intervalle as f32,
+                })
+            }
+            Err(_) => erreurs.ajouter(
+                &lu.chemin,
+                format!("largage.plateforme « {} » : aucune construction de ce nom", l.plateforme),
+            ),
+        }
+    }
     // Régiments : les identifiants sont triés, donc leurs indices aussi.
     let regiments: Vec<Regiment> = objets
         .iter()
@@ -574,12 +618,21 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             let mut places = Vec::new();
             for (k, a) in s.aeronefs.iter().enumerate() {
                 match aeronefs.binary_search_by(|t| t.id.as_str().cmp(&a.genre)) {
-                    Ok(i) => places.push(AeronefInitial {
-                        genre: IdAeronef(i as u16),
-                        position: position(a.zone, a.x, a.y),
-                        cap: cap_scenario(a.cap),
-                        carburant: a.carburant as f32,
-                    }),
+                    Ok(i) => {
+                        let champ = format!("aeronefs[{k}].cargaison");
+                        let cargaison: Vec<(IdRessource, f32)> = a
+                            .cargaison
+                            .iter()
+                            .filter_map(|(r, &q)| ressource(r, &champ, &lu.chemin, &mut erreurs).map(|x| (x, q as f32)))
+                            .collect();
+                        places.push(AeronefInitial {
+                            genre: IdAeronef(i as u16),
+                            position: position(a.zone, a.x, a.y),
+                            cap: cap_scenario(a.cap),
+                            carburant: a.carburant as f32,
+                            cargaison,
+                        })
+                    }
                     Err(_) => erreurs.ajouter(&lu.chemin, format!("aeronefs[{k}] : aucun aéronef « {} »", a.genre)),
                 }
             }

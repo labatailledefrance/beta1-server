@@ -30,7 +30,7 @@ use beta1_common::geo::Pos;
 use beta1_common::protocol::Destination;
 
 use crate::aeronefs::{Aeronef, MissionFret, Vol};
-use crate::app::{Phase, ScenarioEnCours};
+use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::unites::{Etape, EtapeRavitaillement, Mobile, Ordre, Unite};
 use crate::zombies::DT;
@@ -42,7 +42,7 @@ pub const RAYON_SOL: f32 = 15.0;
 /// Sous cette vitesse lissée, un véhicule est à l'arrêt (m/s).
 const ARRET: f32 = 0.2;
 /// Quantité sous laquelle un lot est vide.
-const VIDE: f32 = 1e-4;
+pub const VIDE: f32 = 1e-4;
 
 /// Dépôt : un stock par ressource, puisé dans un rayon.
 #[derive(Component, Debug, Clone, PartialEq)]
@@ -57,6 +57,11 @@ pub struct Depot {
     pub stocks: Vec<(IdRessource, f32)>,
     /// Dépôt au sol, né d'un déchargement : il disparaît une fois vide.
     pub sol: bool,
+    /// Dépôt d'une mairie (stocks des lieux, LOCATIONS.md) : utilisable seulement reprise.
+    pub mairie: bool,
+    /// Utilisable : toujours, sauf une mairie, tant que des zombies sont dans son rayon ou
+    /// que sa tile dort ([`reprendre_mairies`]).
+    pub libre: bool,
 }
 
 impl Depot {
@@ -244,6 +249,8 @@ impl Plugin for LogistiquePlugin {
                         rayon: d.rayon,
                         stocks: d.stocks.clone(),
                         sol: false,
+                        mairie: false,
+                        libre: true,
                     })
                     .collect()
             })
@@ -257,8 +264,10 @@ impl Plugin for LogistiquePlugin {
             match racine.map(|r| std::fs::read(r.join("lieux.bin"))) {
                 Some(Ok(octets)) => match beta1_common::lieux::Lieux::decode(&octets) {
                     Ok(lieux) => {
+                        let mairies = beta1_common::lieux::CATEGORIES.iter().position(|c| *c == "mairies");
                         for x in &stocks_lieux {
                             let avant = depots.len();
+                            let mairie = mairies == Some(usize::from(x.categorie));
                             for l in lieux.lieux().iter().filter(|l| l.categorie == x.categorie) {
                                 depots.push(Depot {
                                     numero: depots.len() as u32,
@@ -266,6 +275,8 @@ impl Plugin for LogistiquePlugin {
                                     rayon: x.rayon,
                                     stocks: x.stocks.clone(),
                                     sol: false,
+                                    mairie,
+                                    libre: !mairie,
                                 });
                             }
                             let nom = beta1_common::lieux::CATEGORIES[usize::from(x.categorie)];
@@ -286,12 +297,14 @@ impl Plugin for LogistiquePlugin {
             .add_message::<Livraison>()
             .add_message::<EtapeFinie>()
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
+            .add_systems(FixedUpdate, reprendre_mairies.in_set(Phase::Logistique).before(Service))
             .add_systems(FixedUpdate, servir.in_set(Phase::Logistique).in_set(Service))
             .add_systems(FixedUpdate, manutentionner.in_set(Phase::Logistique).after(Service))
             .add_systems(
                 FixedUpdate,
                 deposer_corps.in_set(Phase::Logistique).after(manutentionner).after(crate::corps::Ramassage),
             )
+            .add_systems(FixedUpdate, deposer_fret.in_set(Phase::Logistique).before(Service))
             .add_systems(FixedUpdate, retirer_vides.in_set(Phase::Nettoyage));
     }
 }
@@ -374,7 +387,7 @@ fn servir(
         }
         let mut donne = 0.0;
         for depot in liste.iter_mut() {
-            if depot.pos.distance(d.pos) > depot.rayon || depot.quantite(d.ressource) <= 0.0 {
+            if !depot.libre || depot.pos.distance(d.pos) > depot.rayon || depot.quantite(d.ressource) <= 0.0 {
                 continue;
             }
             donne = retirer(&mut depot.stocks, d.ressource, d.quantite);
@@ -456,7 +469,9 @@ fn manutentionner(
             if c.transfert.0 != depuis {
                 c.transfert = (depuis, 0.0);
             }
-            let Some(d) = ctx.stocks.iter_mut().find(|d| d.numero == depot && m.pos.distance(d.pos) <= d.rayon) else {
+            let Some(d) =
+                ctx.stocks.iter_mut().find(|d| d.numero == depot && d.libre && m.pos.distance(d.pos) <= d.rayon)
+            else {
                 ctx.finies.push(fin);
                 continue;
             };
@@ -556,7 +571,7 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
                 ctx.finies.push(fin);
                 return;
             };
-            let pris = if pos.distance(d.pos) <= d.rayon {
+            let pris = if d.libre && pos.distance(d.pos) <= d.rayon {
                 retirer(&mut d.stocks, ressource, debit.min(voulu).min(place))
             } else {
                 0.0
@@ -591,11 +606,12 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
             if donne > 0.0 {
                 let cible = match pose {
                     // Le dépôt visé, s'il est à portée.
-                    Some(n) => {
-                        ctx.stocks.iter_mut().find(|d| d.numero == n && (mobile || d.pos.distance(pos) <= d.rayon))
-                    }
+                    Some(n) => ctx
+                        .stocks
+                        .iter_mut()
+                        .find(|d| d.numero == n && d.libre && (mobile || d.pos.distance(pos) <= d.rayon)),
                     // En un point : dans le dépôt où il se trouve, s'il y en a un.
-                    None => ctx.stocks.iter_mut().find(|d| d.pos.distance(pos) <= d.rayon),
+                    None => ctx.stocks.iter_mut().find(|d| d.libre && d.pos.distance(pos) <= d.rayon),
                 };
                 match cible {
                     Some(d) => ajouter(&mut d.stocks, ressource, donne),
@@ -611,6 +627,8 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
                             rayon: RAYON_SOL,
                             stocks: vec![(ressource, donne)],
                             sol: true,
+                            mairie: false,
+                            libre: true,
                         });
                     }
                 }
@@ -648,11 +666,87 @@ fn deposer_corps(
             let numero = prochain.0;
             prochain.0 += 1;
             info!("tas de corps {numero} commencé");
-            nouveaux.push(Depot { numero, pos: x.zone, rayon: RAYON_SOL, stocks: vec![(r, q)], sol: true });
+            nouveaux.push(Depot {
+                numero,
+                pos: x.zone,
+                rayon: RAYON_SOL,
+                stocks: vec![(r, q)],
+                sol: true,
+                mairie: false,
+                libre: true,
+            });
         }
     }
     for d in nouveaux {
         commands.spawn(d);
+    }
+}
+
+/// Période de la reprise des mairies (ticks) : 1 s.
+const PERIODE_MAIRIES: u64 = 20;
+
+/// Une fois par seconde, une mairie est reprise quand sa tile est active et qu'aucun zombie
+/// n'est dans son rayon ; perdue sinon. Ses stocks ne servent qu'une fois reprise.
+fn reprendre_mairies(
+    tick: Res<Tick>,
+    actives: Res<crate::tiles::TilesActives>,
+    zombies: Query<&crate::zombies::Zombies>,
+    mut depots: Query<&mut Depot>,
+) {
+    if !tick.0.is_multiple_of(PERIODE_MAIRIES) {
+        return;
+    }
+    for mut d in &mut depots {
+        if !d.mairie {
+            continue;
+        }
+        let active = actives.0.contains_key(&d.pos.tile);
+        let libre = active && !zombie_dans(d.pos, d.rayon, &actives, &zombies);
+        if d.libre != libre {
+            info!("mairie {} {}", d.numero, if libre { "reprise" } else { "perdue" });
+            d.libre = libre;
+        }
+    }
+}
+
+/// Un zombie à moins de `rayon` de `p`, dans les tiles actives.
+fn zombie_dans(
+    p: Pos,
+    rayon: f32,
+    actives: &crate::tiles::TilesActives,
+    zombies: &Query<&crate::zombies::Zombies>,
+) -> bool {
+    (-1..=1).any(|dy| {
+        (-1..=1).any(|dx| {
+            let t = beta1_common::geo::TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy };
+            actives
+                .0
+                .get(&t)
+                .and_then(|&e| zombies.get(e).ok())
+                .is_some_and(|z| z.liste.iter().any(|x| p.distance(Pos { tile: t, local: x.local }) < rayon))
+        })
+    })
+}
+
+/// Les plateformes de largage arrivées au sol (D-05) : chacune un dépôt au sol qui porte sa
+/// cargaison ; vidé, il disparaît, la plateforme reste ([`crate::largages`]).
+fn deposer_fret(
+    mut lues: MessageReader<crate::largages::PlateformeAuSol>,
+    mut prochain: ResMut<ProchainDepot>,
+    mut commands: Commands,
+) {
+    for p in lues.read() {
+        let numero = prochain.0;
+        prochain.0 += 1;
+        commands.spawn(Depot {
+            numero,
+            pos: p.pos,
+            rayon: RAYON_SOL,
+            stocks: vec![(p.ressource, p.quantite)],
+            sol: true,
+            mairie: false,
+            libre: true,
+        });
     }
 }
 
@@ -665,5 +759,5 @@ fn retirer_vides(depots: Query<(Entity, &Depot)>, mut commands: Commands) {
     }
 }
 
-crate::sauvegarde::format::sauver_struct!(Depot { numero, pos, rayon, stocks, sol });
+crate::sauvegarde::format::sauver_struct!(Depot { numero, pos, rayon, stocks, sol, mairie, libre });
 crate::sauvegarde::format::sauver_struct!(Cargaison { lots, citerne, transfert });

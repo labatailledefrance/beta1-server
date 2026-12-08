@@ -1,0 +1,15 @@
+#:schema ../../../schema/objet.schema.json
+# Réseau de barbelés, un élément de 10 m (CONSTRUCTIONS.md, obstacles et défenses) : rouleaux
+# de concertina et piquets. Il devrait ralentir sans arrêter (A-05, à venir) ; pour l'instant
+# il ferme le passage comme les autres. Bas : il ne coupe pas la vue. Dimensions, coût et
+# durée : hypothèses (D-06).
+[construction]
+categorie = "defenses"
+longueur = 10.0
+largeur = 1.2
+hauteur = 1.0
+cout = { "barbeles-et-piquets" = 60.0 }
+batisseurs = ["sapeur"]
+batisseurs_min = 2
+# min.
+duree = 10.0

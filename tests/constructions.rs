@@ -376,3 +376,13 @@ fn cap_du_groupe_au_depart() {
     assert!(v[..4].iter().all(|(_, c)| (c - std::f32::consts::FRAC_PI_2).abs() < 1e-6), "{v:?}");
     assert!(v[4..].iter().all(|(_, c)| c.abs() < 1e-6), "{v:?}");
 }
+
+#[test]
+fn seul_le_filet_se_pose_par_dessus() {
+    let c = commun::base();
+    let t = |id: &str| c.construction(c.id_construction(id).unwrap()).unwrap().clone();
+    assert!(beta1_server::constructions::par_dessus(&t("filet-de-camouflage")));
+    for id in ["tente", "zone-de-poser-helicoptere", "hopital-de-campagne", "emplacement-avion", "sacs-de-sable"] {
+        assert!(!beta1_server::constructions::par_dessus(&t(id)), "{id}");
+    }
+}

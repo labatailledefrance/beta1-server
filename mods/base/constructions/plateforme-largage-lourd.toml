@@ -1,0 +1,15 @@
+#:schema ../../../schema/objet.schema.json
+# Plateforme de largage lourd (PLL), posée au sol par un largage d'A400M (aeronefs/a400m.toml,
+# ordre Larguer) : elle porte sa cargaison, un dépôt au sol ; vidée, elle reste, un décor.
+# Plus basse que l'œil : elle ferme le passage sans couper la vue. Dimensions : à vérifier.
+# Les sapeurs ne la bâtissent pas : coût et durée sans objet (elle arrive bâtie).
+[construction]
+categorie = "soutien"
+longueur = 6.1
+largeur = 2.7
+hauteur = 1.2
+cout = {}
+batisseurs = ["sapeur"]
+batisseurs_min = 1
+# min.
+duree = 1.0

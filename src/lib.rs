@@ -26,6 +26,7 @@ pub mod corps;
 pub mod determinisme;
 pub mod frappes;
 pub mod incendies;
+pub mod largages;
 pub mod logistique;
 pub mod meteo;
 pub mod reseau;

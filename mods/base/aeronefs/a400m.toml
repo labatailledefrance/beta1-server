@@ -1,8 +1,8 @@
 #:schema ../../../schema/objet.schema.json
 # A400M Atlas, avion de transport tactique et stratégique de l'armée de l'Air et de
 # l'Espace (documentation/game-elements/units/aerien/a400m.md) : passagers et fret, chargé
-# et déchargé posé à un dépôt à portée ; ni largage ni ravitaillement en vol pour
-# l'instant. Valeurs publiques approchées, toutes à vérifier ; hauteur, débit du plein,
+# et déchargé posé à un dépôt à portée, ou largué en plateformes sous voile (ordre Larguer) ;
+# ni parachutage de personnes ni ravitaillement en vol pour l'instant. Valeurs publiques approchées, toutes à vérifier ; hauteur, débit du plein,
 # débit de manutention et bruit : hypothèses, à régler en tests de jeu (D-06).
 [aeronef]
 # Croisière.
@@ -39,3 +39,16 @@ gabarit = "gros_porteur"
 charge_utile = 37000.0
 volume = 340.0
 debit = 2.0
+
+# Largage lourd (ordre Larguer) : plateformes sous voile, une ressource chacune. Charge par
+# plateforme, hauteur, descente et écart : à vérifier (D-06).
+[aeronef.largage]
+plateforme = "plateforme-largage-lourd"
+# kg.
+charge = 8000.0
+# m.
+hauteur = 300.0
+# m/s.
+descente = 7.0
+# m.
+intervalle = 60.0

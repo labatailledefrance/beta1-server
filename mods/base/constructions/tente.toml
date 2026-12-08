@@ -1,0 +1,14 @@
+#:schema ../../../schema/objet.schema.json
+# Tente militaire d'une base (CONSTRUCTIONS.md, logistique et soutien) : elle ferme le passage
+# comme les autres constructions. Bâtie par toute l'infanterie. Dimensions, coût et durée :
+# hypothèses (D-06).
+[construction]
+categorie = "soutien"
+longueur = 6.0
+largeur = 5.0
+hauteur = 3.0
+cout = { "tentes-et-filets-de-camouflage" = 1.0 }
+batisseurs = ["chef-de-groupe", "equipier-sanitaire", "fusilier", "mitrailleur", "sapeur"]
+batisseurs_min = 3
+# min.
+duree = 15.0

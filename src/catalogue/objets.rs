@@ -610,6 +610,10 @@ pub struct AeronefPose {
     #[serde(default = "plein")]
     #[schemars(range(min = 0.0, max = 1.0))]
     pub carburant: f64,
+    /// Fret à bord au départ, par ressource (identifiant d'un objet `ressource`), dans la
+    /// limite de son fret ; aucun par défaut.
+    #[serde(default)]
+    pub cargaison: std::collections::BTreeMap<String, f64>,
 }
 
 fn plein() -> f64 {
@@ -1105,6 +1109,26 @@ pub struct MunitionArme {
     #[serde(default = "un_f64")]
     #[schemars(range(min = 0.0, max = 1.0))]
     pub efficacite: f64,
+    /// Tir indirect : l'obus tiré (identifiant d'un objet `bombe` : vol, souffle, feu, bruit) ;
+    /// obligatoire pour une arme à tir indirect, interdit sinon.
+    #[serde(default)]
+    pub obus: Option<String>,
+}
+
+/// Tir indirect d'une arme (artillerie) : elle tire sur ordre (mission de feu), jamais au
+/// contact. Valeurs publiques approchées, à vérifier (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TirIndirect {
+    /// Portée minimale (km).
+    #[schemars(range(min = 0.0, max = 100.0))]
+    pub portee_min: f64,
+    /// Portée maximale (km), au-delà de la portée minimale.
+    #[schemars(range(min = 0.1, max = 100.0))]
+    pub portee_max: f64,
+    /// Mise en batterie, de l'arrêt au premier coup (s).
+    #[schemars(range(min = 0.0, max = 3600.0))]
+    pub mise_en_batterie: f64,
 }
 
 fn un_f64() -> f64 {
@@ -1314,6 +1338,30 @@ pub struct Aeronef {
     /// chargés et déchargés posé, à un dépôt à portée ; absent : passagers seulement.
     #[serde(default)]
     pub fret: Option<Fret>,
+    /// Largage de son fret en plateformes sous voile (ordre Larguer) ; il lui faut du fret.
+    #[serde(default)]
+    pub largage: Option<LargageFret>,
+}
+
+/// Largage de fret en plateformes de largage lourd sous voile. Valeurs publiques
+/// approchées, à vérifier (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LargageFret {
+    /// Plateforme posée au sol (identifiant d'un objet `construction`).
+    pub plateforme: String,
+    /// Masse au plus sur une plateforme (kg).
+    #[schemars(range(min = 1.0, max = 100000.0))]
+    pub charge: f64,
+    /// Hauteur de largage au-dessus du sol (m).
+    #[schemars(range(min = 50.0, max = 5000.0))]
+    pub hauteur: f64,
+    /// Vitesse de descente sous voile (m/s).
+    #[schemars(range(min = 1.0, max = 30.0))]
+    pub descente: f64,
+    /// Écart entre deux plateformes le long de l'axe (m).
+    #[schemars(range(min = 5.0, max = 1000.0))]
+    pub intervalle: f64,
 }
 
 /// Ce qu'un avion a de plus qu'un hélicoptère. Valeurs publiques approchées, à vérifier (D-06).
@@ -1353,6 +1401,15 @@ impl Aeronef {
         borne("vitesse", self.vitesse, 1.0, 3000.0, erreurs);
         borne("vitesse_verticale", self.vitesse_verticale, 0.1, 100.0, erreurs);
         borne("hauteur_croisiere", self.hauteur_croisiere, 1.0, 15000.0, erreurs);
+        if let Some(l) = &self.largage {
+            borne("largage.charge", l.charge, 1.0, 100000.0, erreurs);
+            borne("largage.hauteur", l.hauteur, 50.0, 5000.0, erreurs);
+            borne("largage.descente", l.descente, 1.0, 30.0, erreurs);
+            borne("largage.intervalle", l.intervalle, 5.0, 1000.0, erreurs);
+            if self.fret.is_none() {
+                erreurs.push("largage sans fret".to_owned());
+            }
+        }
         if let Some(f) = &self.voilure_fixe {
             borne("voilure_fixe.vitesse_min", f.vitesse_min, 50.0, 1000.0, erreurs);
             borne("voilure_fixe.roulage", f.roulage, 10.0, 5000.0, erreurs);
@@ -1431,6 +1488,10 @@ pub struct Arme {
     /// véhicule ; sinon (par défaut), tout autour.
     #[serde(default)]
     pub tourelle: bool,
+    /// Tir indirect (artillerie) : l'arme ne tire que sur ordre, sur une zone ; sa portée,
+    /// ses probabilités et son temps de réaction ne servent pas.
+    #[serde(default)]
+    pub indirect: Option<TirIndirect>,
 }
 
 fn seuil_alerte() -> f64 {
@@ -1451,7 +1512,20 @@ impl Arme {
         if !(1..=beta1_common::catalogue::MAX_MUNITIONS_ARME).contains(&self.munitions.len()) {
             erreurs.push(format!("{} munitions : de 1 à 4", self.munitions.len()));
         }
+        if let Some(t) = &self.indirect {
+            borne("indirect.portee_min", t.portee_min, 0.0, 100.0, erreurs);
+            borne("indirect.portee_max", t.portee_max, 0.1, 100.0, erreurs);
+            borne("indirect.mise_en_batterie", t.mise_en_batterie, 0.0, 3600.0, erreurs);
+            if t.portee_min >= t.portee_max {
+                erreurs.push("indirect.portee_min au moins égale à portee_max".to_owned());
+            }
+        }
         for (k, m) in self.munitions.iter().enumerate() {
+            match (&m.obus, &self.indirect) {
+                (None, Some(_)) => erreurs.push(format!("munitions[{k}] : un obus pour une arme à tir indirect")),
+                (Some(_), None) => erreurs.push(format!("munitions[{k}].obus : seulement pour le tir indirect")),
+                _ => {}
+            }
             borne(&format!("munitions[{k}].rayon_effet"), m.rayon_effet, 0.0, 200.0, erreurs);
             borne(&format!("munitions[{k}].efficacite"), m.efficacite, 0.0, 1.0, erreurs);
             if self.munitions[..k].iter().any(|x| x.ressource == m.ressource) {
