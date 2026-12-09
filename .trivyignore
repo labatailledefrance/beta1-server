@@ -8,3 +8,9 @@
 #   CVE-AAAA-NNNNN exp:AAAA-MM-JJ
 #
 # Pour une règle de configuration, son identifiant (AVD-KSV-0001, DS002…).
+
+# glibc (libc6 de dhi.io/static:20250419-glibc-debian13) : OUTPUT_CHARSET non
+# assaini (gettext), exploitable par qui choisit l'environnement d'un programme qui
+# traduit ses messages ; le serveur n'utilise pas gettext et son environnement est
+# fixé par le chart. Pas d'image static corrigée sur dhi.io au 2026-12-09.
+CVE-2026-136270 exp:2026-12-23
