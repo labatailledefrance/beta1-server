@@ -77,11 +77,11 @@ impl std::error::Error for Erreurs {}
 use beta1_common::catalogue::cap_scenario;
 pub use beta1_common::catalogue::{
     AeronefInitial, Categorie, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation, Emplacement, Fret,
-    Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdItineraire,
-    IdRegiment, IdRessource, IdUnite, IdZombie, LargageFret, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, Regiment,
-    ReglesSante, Scenario, StocksLieux, SurchargeMaree, Textes, TirIndirect, TypeAeronef, TypeArme, TypeBombe,
-    TypeCombustible, TypeConstruction, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe,
-    identifiant_valide,
+    Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdItineraire, IdNavire,
+    IdRegiment, IdRessource, IdUnite, IdZombie, LargageFret, MAX_MUNITIONS_ARME, Motorisation, MunitionArme,
+    NavireInitial, Regiment, ReglesSante, Scenario, StocksLieux, SurchargeMaree, Textes, TirIndirect, TypeAeronef,
+    TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeNavire, TypeRessource, TypeUnite, TypeZombie,
+    UniteCompte, VoilureFixe, identifiant_valide,
 };
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
@@ -232,6 +232,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             },
             Objet::Ressource(_)
             | Objet::Scenario(_)
+            | Objet::Navire(_)
             | Objet::Unite(_)
             | Objet::Style(_)
             | Objet::SurchargeMaree(_)
@@ -367,6 +368,23 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             fret: a.fret.as_ref().map(objets::Fret::compiler),
             // Plateforme : une construction, rattachée une fois toutes lues.
             largage: None,
+        });
+    }
+    let mut navires: Vec<TypeNavire> = Vec::new();
+    for ((_, id), lu) in &objets {
+        let Objet::Navire(n) = &lu.objet else { continue };
+        navires.push(TypeNavire {
+            id: id.clone(),
+            vitesse: (n.vitesse / 3.6) as f32,
+            virage: n.virage.to_radians() as f32,
+            tirant_eau: n.tirant_eau as f32,
+            longueur: n.longueur as f32,
+            largeur: n.largeur as f32,
+            passagers: n.passagers,
+            vehicules: n.vehicules,
+            embarcations: n.embarcations,
+            embarcation: n.embarcation,
+            portee_bruit: n.portee_bruit as f32,
         });
     }
     if itineraires.len() > u8::MAX as usize {
@@ -588,6 +606,57 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 erreurs.ajouter(&lu.chemin, format!("type_zombie « {} » : aucun zombie de ce nom", s.type_zombie));
                 continue;
             };
+            // Navires d'abord : les groupes à bord renvoient à leur nom.
+            let mut flotte: Vec<NavireInitial> = Vec::with_capacity(s.navires.len());
+            let mut noms: Vec<&str> = Vec::with_capacity(s.navires.len());
+            let porteur = |nom: &str, noms: &[&str]| noms.iter().position(|n| *n == nom).map(|k| k as u16);
+            for (k, n) in s.navires.iter().enumerate() {
+                let Ok(i) = navires.binary_search_by(|t| t.id.as_str().cmp(&n.genre)) else {
+                    erreurs.ajouter(&lu.chemin, format!("navires[{k}] : aucun navire « {} »", n.genre));
+                    noms.push("");
+                    continue;
+                };
+                let a_bord = match &n.a_bord {
+                    None => None,
+                    Some(nom) => {
+                        match porteur(nom, &noms) {
+                            Some(p)
+                                if navires[i].embarcation
+                                    && navires[flotte[usize::from(p)].genre.0 as usize].embarcations > 0 =>
+                            {
+                                Some(p)
+                            }
+                            Some(_) => {
+                                erreurs.ajouter(
+                                &lu.chemin,
+                                format!("navires[{k}] : « {} » n'est pas une embarcation, ou « {nom} » n'a pas de radier", n.genre),
+                            );
+                                None
+                            }
+                            None => {
+                                erreurs.ajouter(&lu.chemin, format!("navires[{k}] : aucun navire « {nom} » avant lui"));
+                                None
+                            }
+                        }
+                    }
+                };
+                let nom = n.nom.as_deref().unwrap_or("");
+                if !nom.is_empty() && noms.contains(&nom) {
+                    erreurs.ajouter(&lu.chemin, format!("navires[{k}] : nom « {nom} » en double"));
+                }
+                // À bord : la position du porteur.
+                let position = match a_bord {
+                    Some(p) => flotte[usize::from(p)].position,
+                    None => position(n.zone, n.x, n.y),
+                };
+                noms.push(nom);
+                flotte.push(NavireInitial {
+                    genre: IdNavire(i as u16),
+                    position,
+                    cap: cap_scenario(n.cap),
+                    porteur: a_bord,
+                });
+            }
             let mut groupes = Vec::new();
             for (k, g) in s.groupes.iter().enumerate() {
                 let regiment = match &g.regiment {
@@ -607,12 +676,28 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                         Err(_) => erreurs.ajouter(&lu.chemin, format!("groupes[{k}] : aucune unité « {m} »")),
                     }
                 }
+                let navire = match &g.a_bord {
+                    None => None,
+                    Some(nom) => {
+                        let p = porteur(nom, &noms);
+                        if p.is_none() {
+                            erreurs.ajouter(&lu.chemin, format!("groupes[{k}] : aucun navire « {nom} »"));
+                        }
+                        p
+                    }
+                };
+                // À bord : la position du navire.
+                let pos = match navire {
+                    Some(p) => flotte[usize::from(p)].position,
+                    None => position(g.zone, g.x, g.y),
+                };
                 groupes.push(GroupeInitial {
-                    position: position(g.zone, g.x, g.y),
+                    position: pos,
                     cap: cap_scenario(g.cap),
                     membres,
                     rayon_degage: g.rayon_degage as f32,
                     regiment,
+                    navire,
                 });
             }
             let mut places = Vec::new();
@@ -683,6 +768,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             stocks_lieux.sort_by_key(|x| x.categorie);
             let mut sc = compiler_scenario(id, s, IdZombie(z as u16), groupes);
             sc.aeronefs = places;
+            sc.navires = flotte;
             sc.depots = depots;
             sc.constructions = posees;
             sc.stocks_lieux = stocks_lieux;
@@ -707,6 +793,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         combustibles,
         unites,
         aeronefs,
+        navires,
         constructions,
         surcharges_marees: compiler_surcharges_marees(&objets, &mut erreurs),
         regiments,
@@ -770,6 +857,7 @@ fn compiler_styles(
         let (genre, modele) = match &lu.objet {
             Objet::Unite(u) => (aff::GenreModele::Unite, &u.modele),
             Objet::Aeronef(a) => (aff::GenreModele::Aeronef, &a.modele),
+            Objet::Navire(n) => (aff::GenreModele::Navire, &n.modele),
             Objet::Construction(c) => (aff::GenreModele::Construction, &c.modele),
             _ => continue,
         };
@@ -969,6 +1057,7 @@ fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie, grou
         sans_zombie: tiles_de(&s.sans_zombie),
         groupes,
         aeronefs: Vec::new(),
+        navires: Vec::new(),
         depots: Vec::new(),
         constructions: Vec::new(),
         stocks_lieux: Vec::new(),

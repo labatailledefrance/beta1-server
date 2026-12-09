@@ -20,6 +20,7 @@ use crate::frappes::BombesEnVol;
 use crate::incendies::Incendies;
 use crate::logistique::{Cargaison, Depot};
 use crate::meteo::Meteo;
+use crate::navires::{Embarquee, Nage, Navire, OrdreNavire};
 use crate::tiles::{Donnees, TilesActives};
 use crate::unites::{ABord, Colonne, Feu, Mobile, Mordue, Ordre, Trajet, Unite};
 use crate::vehicules::{Carburant, Passagers};
@@ -47,6 +48,8 @@ type Sanitaire<'w, 's> = (
 );
 
 /// Ce que le hash lit d'un aéronef.
+type EtatNavire = (&'static Navire, Option<&'static Nage>, Option<&'static Embarquee>, &'static OrdreNavire);
+
 type EtatAeronef = (
     &'static Aeronef,
     &'static Vol,
@@ -97,7 +100,7 @@ fn hacher(
     vehicules: Query<(&Unite, &Carburant, &Passagers)>,
     depots: Query<&Depot>,
     meteo: Res<Meteo>,
-    (bombes, plateformes): (Res<BombesEnVol>, Res<crate::largages::PlateformesEnVol>),
+    (bombes, plateformes, navires): (Res<BombesEnVol>, Res<crate::largages::PlateformesEnVol>, Query<EtatNavire>),
     incendies: Res<Incendies>,
     constructions: Query<&Construction>,
     corps: Res<Corps>,
@@ -305,6 +308,27 @@ fn hacher(
         for &p in &s.0 {
             h = hash3(h, u64::from(p), 0);
         }
+    }
+    // Navires, par numéro : à flot (position, marche, circuit) ou à bord d'un autre.
+    let mut n: Vec<_> = navires.iter().collect();
+    n.sort_unstable_by_key(|(x, ..)| x.numero);
+    h = hash3(h, n.len() as u64, 0);
+    for (x, nage, embarquee, o) in n {
+        h = hash3(h, u64::from(x.numero) | u64::from(x.genre.0) << 32, embarquee.map_or(0, |e| u64::from(e.0) + 1));
+        if let Some(v) = nage {
+            h = hash3(h ^ pos_bits(v.pos), u64::from(v.cap.to_bits()) << 32 | u64::from(v.vitesse.to_bits()), 0);
+            h = hash3(h, u64::from(v.echoue), u64::from(v.avance.to_bits()));
+        }
+        h = match *o {
+            OrdreNavire::Tenir => hash3(h, 0, 0),
+            OrdreNavire::Rejoindre { but } => hash3(h, 1, pos_bits(but)),
+            OrdreNavire::Debarquer => hash3(h, 2, 0),
+            OrdreNavire::Patrouiller { circuit, depart } => {
+                let forme = matches!(circuit.forme, beta1_common::protocol::Forme::Huit) as u64;
+                let r = u64::from(circuit.rayon) | u64::from(circuit.axe) << 16 | forme << 24;
+                hash3(hash3(h, 3, pos_bits(circuit.centre)), r, u64::from(depart.to_bits()))
+            }
+        };
     }
     // Véhicules terrestres, par numéro : carburant et passagers.
     let mut v: Vec<_> = vehicules.iter().collect();

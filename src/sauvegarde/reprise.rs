@@ -108,6 +108,8 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     world.insert_resource(crate::zombies::batiments::ZombiesDedans(etat.zombies_dedans.clone()));
     world.insert_resource(GroupesEnAttente(etat.groupes_en_attente.clone()));
     world.insert_resource(AeronefsEnAttente(etat.aeronefs_en_attente.clone()));
+    world.insert_resource(crate::navires::NaviresEnAttente(etat.navires_en_attente.clone()));
+    world.insert_resource(crate::navires::NumerosNavires(etat.numeros_navires.clone()));
     world.insert_resource(crate::constructions::ConstructionsEnAttente(etat.constructions_en_attente.clone()));
 
     // Unités : chacune avec les composants qu'elle avait.
@@ -163,6 +165,16 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
         }
     }
 
+    for n in &etat.navires {
+        let mut x = world.spawn((n.navire, n.ordre));
+        if let Some(v) = n.nage {
+            x.insert(v);
+        }
+        if let Some(v) = n.embarquee {
+            x.insert(v);
+        }
+    }
+
     // Dépôts : ceux de l'instantané remplacent ceux du scénario.
     let du_scenario: Vec<Entity> = world.query_filtered::<Entity, With<Depot>>().iter(world).collect();
     for x in du_scenario {
@@ -197,11 +209,12 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     }
     world.insert_resource(baties);
     info!(
-        "reprise du tick {} : {} tiles, {} unités, {} aéronefs, {} constructions",
+        "reprise du tick {} : {} tiles, {} unités, {} aéronefs, {} navires, {} constructions",
         e.tick,
         etat.tiles.len(),
         etat.unites.len(),
         etat.aeronefs.len(),
+        etat.navires.len(),
         etat.constructions.len()
     );
     Ok(())

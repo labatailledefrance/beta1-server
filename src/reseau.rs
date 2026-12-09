@@ -75,11 +75,11 @@ use beta1_common::protocol::{
     ARMES_VUES, AeronefVue, AlerteVue, BUDGET_CONSTRUCTIONS, BUDGET_CORPS, BUDGET_DENSITES, BUDGET_FEUX, BatimentVue,
     CASE_DENSITE, CASES_DENSITE, CargaisonVue, ClientMessage, ConstructionsTile, CorpsTile, DensiteTile, Depart,
     DepotVue, EtatVehicule, ExplosionVue, FeuTile, MAX_AERONEFS_VUS, MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE,
-    MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_LOTS, MAX_MUNITIONS_VUES, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES,
-    MAX_POSITIONS, MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS,
-    MAX_UNITES_VUES, MeteoLocale, MunitionVue, PhaseVol, Plages, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS,
-    RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, ServerMessage, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue,
-    cap_octet, handshake, niveau,
+    MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_LOTS, MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS,
+    MAX_PLATEFORMES_VUES, MAX_POSITIONS, MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX,
+    MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue, NavireVue, PhaseVol, Plages, PlateformeVue, PositionVue,
+    RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, ServerMessage, TirVue, U_EN_MARCHE,
+    U_MORDUE, U_TIRE, UniteVue, cap_octet, handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -159,6 +159,8 @@ pub struct Instantane {
     pub unites: Vec<UniteVue>,
     /// Aéronefs, numéros croissants.
     pub aeronefs: Vec<AeronefVue>,
+    /// Navires à flot, numéros croissants.
+    pub navires: Vec<NavireVue>,
     /// Tirs depuis l'instantané précédent.
     pub tirs: Vec<TirVue>,
     /// Explosions depuis l'instantané précédent.
@@ -321,6 +323,8 @@ pub fn unites_vues(inst: &Instantane, centre: Pos) -> ServerMessage {
         .take(MAX_AERONEFS_VUS)
         .copied()
         .collect();
+    let navires =
+        inst.navires.iter().filter(|n| n.pos.distance(centre) <= RAYON_UNITES).take(MAX_NAVIRES_VUS).copied().collect();
     let explosions = inst
         .explosions
         .iter()
@@ -352,7 +356,17 @@ pub fn unites_vues(inst: &Instantane, centre: Pos) -> ServerMessage {
         .take(MAX_PLATEFORMES_VUES)
         .copied()
         .collect();
-    ServerMessage::Unites { tick: inst.tick, unites, aeronefs, tirs, explosions, munitions, plateformes, batiments }
+    ServerMessage::Unites {
+        tick: inst.tick,
+        unites,
+        aeronefs,
+        navires,
+        tirs,
+        explosions,
+        munitions,
+        plateformes,
+        batiments,
+    }
 }
 
 /// Toutes les unités et tous les aéronefs de l'instantané, (tile, numéro) croissants,
@@ -820,7 +834,14 @@ fn broadcast_state(
     actives: Res<TilesActives>,
     zombies: Query<&Zombies>,
     unites: Query<VueUnite>,
-    aeronefs: Query<VueAeronef>,
+    (aeronefs, flotte): (
+        Query<VueAeronef>,
+        (
+            Query<crate::navires::VueNavire>,
+            Query<&crate::navires::Embarquee>,
+            Query<(&crate::unites::Unite, &crate::unites::ABord)>,
+        ),
+    ),
     mut tirs_lus: MessageReader<TirEffectue>,
     mut tirs: Local<Vec<TirVue>>,
     (bombes, plateformes_en_vol): (Res<BombesEnVol>, Res<crate::largages::PlateformesEnVol>),
@@ -910,6 +931,20 @@ fn broadcast_state(
     cache.garder(&chemins);
     let mut vus: Vec<AeronefVue> = aeronefs.iter().map(|x| aeronef_vu(&catalogue, x)).collect();
     vus.sort_unstable_by_key(|a| a.numero);
+    // Navires à flot : ce qu'ils ont à bord (unités, embarcations).
+    let (navires, embarquees, a_bord) = flotte;
+    let mut charges: BTreeMap<u32, (usize, usize)> = BTreeMap::new();
+    for (_, b) in &a_bord {
+        charges.entry(b.vehicule).or_default().0 += 1;
+    }
+    for e in &embarquees {
+        charges.entry(e.0).or_default().1 += 1;
+    }
+    let mut flotte_vue: Vec<NavireVue> = navires
+        .iter()
+        .map(|x| crate::navires::navire_vu(x, charges.get(&x.0.numero).copied().unwrap_or_default()))
+        .collect();
+    flotte_vue.sort_unstable_by_key(|n| n.numero);
     // Bombes en vol : position au tick de l'état, déduite du largage.
     let mut munitions: Vec<MunitionVue> = bombes
         .0
@@ -961,6 +996,7 @@ fn broadcast_state(
         ecarts: None,
         unites: vues,
         aeronefs: vus,
+        navires: flotte_vue,
         tirs: std::mem::take(&mut *tirs),
         explosions: std::mem::take(&mut *explosions),
         munitions,

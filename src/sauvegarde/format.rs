@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use beta1_common::catalogue::{
     AeronefInitial, ConstructionInitiale, GroupeInitial, IdAeronef, IdArme, IdBombe, IdConstruction, IdItineraire,
-    IdRegiment, IdRessource, IdUnite, IdZombie,
+    IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, NavireInitial,
 };
 use beta1_common::codec::{Invalid, Reader, Result, Writer};
 use beta1_common::geo::{Pos, TileId};
@@ -229,10 +229,22 @@ sauver_struct!(TileId { ix, iy });
 sauver_struct!(Pos { tile, local });
 sauver_struct!(RefPiste { tile, rang });
 sauver_struct!(Patrouille { centre, rayon, axe, forme });
-sauver_struct!(GroupeInitial { position, cap, membres, rayon_degage, regiment });
+sauver_struct!(GroupeInitial { position, cap, membres, rayon_degage, regiment, navire });
+sauver_struct!(NavireInitial { genre, position, cap, porteur });
 sauver_struct!(AeronefInitial { genre, position, cap, carburant, cargaison });
 sauver_struct!(ConstructionInitiale { genre, position, cap, niveau });
-sauver_newtype!(IdAeronef, IdArme, IdBombe, IdConstruction, IdItineraire, IdRegiment, IdRessource, IdUnite, IdZombie);
+sauver_newtype!(
+    IdAeronef,
+    IdArme,
+    IdBombe,
+    IdConstruction,
+    IdItineraire,
+    IdNavire,
+    IdRegiment,
+    IdRessource,
+    IdUnite,
+    IdZombie
+);
 
 impl Sauver for Destination {
     fn ecrire(&self, w: &mut Writer) {

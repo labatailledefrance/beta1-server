@@ -35,6 +35,8 @@ pub enum Objet {
     Arme(Arme),
     /// Aéronef : vol, emport, carburant (UNITS.md, aérien).
     Aeronef(Aeronef),
+    /// Navire : navigation, tirant d'eau, unités et embarcations à bord (UNITS.md, naval).
+    Navire(Navire),
     /// Bombe guidée : largage, vol, souffle, feu (UNITS.md, aérien ; SYSTEMES, appuis-feux).
     Bombe(Bombe),
     /// Combustible : comment brûle une classe de végétation (SYSTEMES, feu ; A-06).
@@ -64,6 +66,7 @@ impl Objet {
             Objet::Unite(_) => "unite",
             Objet::Arme(_) => "arme",
             Objet::Aeronef(_) => "aeronef",
+            Objet::Navire(_) => "navire",
             Objet::Bombe(_) => "bombe",
             Objet::Combustible(_) => "combustible",
             Objet::Construction(_) => "construction",
@@ -84,6 +87,7 @@ impl Objet {
             Objet::Unite(u) => u.verifier(erreurs),
             Objet::Arme(a) => a.verifier(erreurs),
             Objet::Aeronef(a) => a.verifier(erreurs),
+            Objet::Navire(n) => n.verifier(erreurs),
             Objet::Bombe(b) => b.verifier(erreurs),
             Objet::Combustible(c) => c.verifier(erreurs),
             Objet::Construction(c) => c.verifier(erreurs),
@@ -563,6 +567,9 @@ pub struct Scenario {
     /// Aéronefs posés au départ.
     #[serde(default)]
     pub aeronefs: Vec<AeronefPose>,
+    /// Navires au départ, à flot ou à bord d'un autre ; un porteur avant ce qu'il porte.
+    #[serde(default)]
+    pub navires: Vec<NavirePose>,
     /// Dépôts au départ (sans modèle : un point, un rayon, des stocks).
     #[serde(default)]
     pub depots: Vec<Depot>,
@@ -588,6 +595,32 @@ pub struct StocksLieux {
     pub rayon: f64,
     /// Stock de chaque lieu, par ressource (identifiant d'un objet `ressource`).
     pub stocks: std::collections::BTreeMap<String, f64>,
+}
+
+/// Navire au départ : à flot au point, ou à bord d'un autre navire (`a_bord`), position
+/// du porteur alors.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct NavirePose {
+    /// Zone de projection.
+    pub zone: ZoneProjection,
+    /// Abscisse dans la projection de la zone (m vers l'est).
+    pub x: f64,
+    /// Ordonnée dans la projection de la zone (m vers le nord).
+    pub y: f64,
+    /// Type (identifiant d'un objet `navire`).
+    #[serde(rename = "type")]
+    pub genre: String,
+    /// Cap (degrés, 0 = nord, sens horaire) ; 0 par défaut.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 360.0))]
+    pub cap: f64,
+    /// Nom dans le scénario, unique : les groupes et les embarcations à bord y renvoient.
+    #[serde(default)]
+    pub nom: Option<String>,
+    /// À bord de ce navire (son `nom`), qui le précède : une embarcation sur son radier.
+    #[serde(default)]
+    pub a_bord: Option<String>,
 }
 
 /// Aéronef posé au départ, sur la case libre la plus proche du point.
@@ -687,6 +720,10 @@ pub struct Groupe {
     /// Régiment (identifiant d'un objet `regiment`), dont les traits s'appliquent à ses membres.
     #[serde(default)]
     pub regiment: Option<String>,
+    /// À bord de ce navire au départ (son `nom` dans `navires`) : sa position est alors
+    /// celle du navire.
+    #[serde(default)]
+    pub a_bord: Option<String>,
 }
 
 fn rayon_degage() -> f64 {
@@ -1342,6 +1379,60 @@ pub struct Aeronef {
     /// Largage de son fret en plateformes sous voile (ordre Larguer) ; il lui faut du fret.
     #[serde(default)]
     pub largage: Option<LargageFret>,
+}
+
+/// Navire, version minimale (UNITS.md, naval) : il navigue en ligne droite là où la mer
+/// dépasse son tirant d'eau (G-02), porte des unités et des embarcations ; ni armes, ni
+/// carburant, ni avions. Valeurs publiques approchées, à vérifier (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Navire {
+    /// Vitesse (km/h).
+    #[schemars(range(min = 1.0, max = 100.0))]
+    pub vitesse: f64,
+    /// Taux de virage (degrés par seconde).
+    #[schemars(range(min = 0.1, max = 30.0))]
+    pub virage: f64,
+    /// Tirant d'eau (m) : il ne va pas là où la mer est moins profonde.
+    #[schemars(range(min = 0.0, max = 20.0))]
+    pub tirant_eau: f64,
+    /// Longueur hors tout (m).
+    #[schemars(range(min = 1.0, max = 400.0))]
+    pub longueur: f64,
+    /// Largeur (m).
+    #[schemars(range(min = 1.0, max = 80.0))]
+    pub largeur: f64,
+    /// Unités à pied à bord au plus.
+    #[serde(default)]
+    pub passagers: u16,
+    /// Véhicules terrestres à bord au plus.
+    #[serde(default)]
+    pub vehicules: u16,
+    /// Embarcations à bord au plus (radier), mises à l'eau par l'ordre Débarquer.
+    #[serde(default)]
+    pub embarcations: u16,
+    /// Engin de débarquement : il s'échoue sur l'estran pour débarquer ses unités, et se met
+    /// à l'eau depuis le radier d'un autre navire.
+    #[serde(default)]
+    pub embarcation: bool,
+    /// Portée du bruit de ses moteurs en marche (m) : les zombies qui l'entendent y vont.
+    #[schemars(range(min = 0.0, max = 50000.0))]
+    pub portee_bruit: f64,
+    /// Modèle 3D (nom dans les modèles des véhicules de beta1-assets) : de l'affichage,
+    /// hors du hash d'état.
+    #[serde(default)]
+    pub modele: Option<String>,
+}
+
+impl Navire {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("vitesse", self.vitesse, 1.0, 100.0, erreurs);
+        borne("virage", self.virage, 0.1, 30.0, erreurs);
+        borne("tirant_eau", self.tirant_eau, 0.0, 20.0, erreurs);
+        borne("longueur", self.longueur, 1.0, 400.0, erreurs);
+        borne("largeur", self.largeur, 1.0, 80.0, erreurs);
+        borne("portee_bruit", self.portee_bruit, 0.0, 50000.0, erreurs);
+    }
 }
 
 /// Largage de fret en plateformes de largage lourd sous voile. Valeurs publiques

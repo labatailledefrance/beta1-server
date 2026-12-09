@@ -95,6 +95,19 @@
       ]
     },
     {
+      "description": "Navire : navigation, tirant d'eau, unités et embarcations à bord (UNITS.md, naval).",
+      "type": "object",
+      "properties": {
+        "navire": {
+          "$ref": "#/$defs/Navire"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "navire"
+      ]
+    },
+    {
       "description": "Bombe guidée : largage, vol, souffle, feu (UNITS.md, aérien ; SYSTEMES, appuis-feux).",
       "type": "object",
       "properties": {
@@ -1110,6 +1123,14 @@
       "description": "Groupe placé au départ (D-01) : le premier membre commande.",
       "type": "object",
       "properties": {
+        "a_bord": {
+          "description": "À bord de ce navire au départ (son `nom` dans `navires`) : sa position est alors\ncelle du navire.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "cap": {
           "description": "Cap du groupe (degrés, 0 = nord, sens horaire) : sa formation tourne avec lui, ses\nmembres le prennent ; 0 par défaut.",
           "type": "number",
@@ -1360,6 +1381,155 @@
         "briques",
         "agglomere",
         "bois"
+      ]
+    },
+    "Navire": {
+      "description": "Navire, version minimale (UNITS.md, naval) : il navigue en ligne droite là où la mer\ndépasse son tirant d'eau (G-02), porte des unités et des embarcations ; ni armes, ni\ncarburant, ni avions. Valeurs publiques approchées, à vérifier (D-06).",
+      "type": "object",
+      "properties": {
+        "embarcation": {
+          "description": "Engin de débarquement : il s'échoue sur l'estran pour débarquer ses unités, et se met\nà l'eau depuis le radier d'un autre navire.",
+          "type": "boolean",
+          "default": false
+        },
+        "embarcations": {
+          "description": "Embarcations à bord au plus (radier), mises à l'eau par l'ordre Débarquer.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "largeur": {
+          "description": "Largeur (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 80.0,
+          "minimum": 1.0
+        },
+        "longueur": {
+          "description": "Longueur hors tout (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 400.0,
+          "minimum": 1.0
+        },
+        "modele": {
+          "description": "Modèle 3D (nom dans les modèles des véhicules de beta1-assets) : de l'affichage,\nhors du hash d'état.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "passagers": {
+          "description": "Unités à pied à bord au plus.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "portee_bruit": {
+          "description": "Portée du bruit de ses moteurs en marche (m) : les zombies qui l'entendent y vont.",
+          "type": "number",
+          "format": "double",
+          "maximum": 50000.0,
+          "minimum": 0.0
+        },
+        "tirant_eau": {
+          "description": "Tirant d'eau (m) : il ne va pas là où la mer est moins profonde.",
+          "type": "number",
+          "format": "double",
+          "maximum": 20.0,
+          "minimum": 0.0
+        },
+        "vehicules": {
+          "description": "Véhicules terrestres à bord au plus.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "virage": {
+          "description": "Taux de virage (degrés par seconde).",
+          "type": "number",
+          "format": "double",
+          "maximum": 30.0,
+          "minimum": 0.1
+        },
+        "vitesse": {
+          "description": "Vitesse (km/h).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "vitesse",
+        "virage",
+        "tirant_eau",
+        "longueur",
+        "largeur",
+        "portee_bruit"
+      ]
+    },
+    "NavirePose": {
+      "description": "Navire au départ : à flot au point, ou à bord d'un autre navire (`a_bord`), position\ndu porteur alors.",
+      "type": "object",
+      "properties": {
+        "a_bord": {
+          "description": "À bord de ce navire (son `nom`), qui le précède : une embarcation sur son radier.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "cap": {
+          "description": "Cap (degrés, 0 = nord, sens horaire) ; 0 par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 360.0,
+          "minimum": 0.0
+        },
+        "nom": {
+          "description": "Nom dans le scénario, unique : les groupes et les embarcations à bord y renvoient.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "type": {
+          "description": "Type (identifiant d'un objet `navire`).",
+          "type": "string"
+        },
+        "x": {
+          "description": "Abscisse dans la projection de la zone (m vers l'est).",
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "description": "Ordonnée dans la projection de la zone (m vers le nord).",
+          "type": "number",
+          "format": "double"
+        },
+        "zone": {
+          "description": "Zone de projection.",
+          "$ref": "#/$defs/ZoneProjection"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "zone",
+        "x",
+        "y",
+        "type"
       ]
     },
     "ParametresSante": {
@@ -2126,6 +2296,13 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/Groupe"
+          }
+        },
+        "navires": {
+          "description": "Navires au départ, à flot ou à bord d'un autre ; un porteur avant ce qu'il porte.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NavirePose"
           }
         },
         "sans_zombie": {

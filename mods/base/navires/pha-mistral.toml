@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+# PHA classe Mistral, porte-hélicoptères amphibie
+# (documentation/game-elements/units/naval/pha-mistral.md).
+# Version minimale : navigation, unités et EDA-R à bord ; ni hélicoptères, ni
+# armes, ni carburant. Valeurs publiques approchées, toutes à vérifier (D-06).
+[navire]
+# Environ 19 nœuds.
+vitesse = 35.0
+virage = 1.0
+tirant_eau = 6.3
+longueur = 199.0
+largeur = 32.0
+# Environ 450 soldats, et des véhicules dans le garage.
+passagers = 450
+vehicules = 60
+# Radier : deux EDA-R.
+embarcations = 2
+portee_bruit = 3000.0
+modele = "pha-mistral"

@@ -29,6 +29,7 @@ pub mod incendies;
 pub mod largages;
 pub mod logistique;
 pub mod meteo;
+pub mod navires;
 pub mod reseau;
 pub mod routes;
 pub mod sante;

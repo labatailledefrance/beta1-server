@@ -485,6 +485,7 @@ fn deployer(
     catalogue: Res<Catalogue>,
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
+    navires: Res<crate::navires::NumerosNavires>,
     mut attente: ResMut<GroupesEnAttente>,
     mut prochain: ResMut<ProchaineUnite>,
     mut commands: Commands,
@@ -494,6 +495,26 @@ fn deployer(
     }
     let mut restants = Vec::new();
     for (numero, g) in std::mem::take(&mut attente.0) {
+        // À bord d'un navire : sans position, dès que le navire a son numéro.
+        if let Some(i) = g.navire {
+            let Some(navire) = navires.0.get(usize::from(i)).copied().flatten() else {
+                restants.push((numero, g));
+                continue;
+            };
+            let cap = f32::from(g.cap) / 256.0 * std::f32::consts::TAU;
+            for (rang, &genre) in g.membres.iter().enumerate() {
+                let Some(t) = catalogue.unite(genre) else { continue };
+                let unite = Unite { numero: prochain.0, genre, groupe: numero, rang: rang as u16 };
+                prochain.0 += 1;
+                let a_bord = ABord { vehicule: navire };
+                let mut e = commands.spawn((unite, a_bord, Ordre::Tenir, Intention::default(), Trajet::default()));
+                if !t.armes.is_empty() {
+                    e.insert(Feu::new(t.armes.iter().map(|d| d.coups), cap));
+                }
+            }
+            info!("groupe {numero} à bord du navire {navire} : {} unités", g.membres.len());
+            continue;
+        }
         let Some(tile) = actives.0.get(&g.position.tile).and_then(|&e| tiles.get(e).ok()) else {
             restants.push((numero, g));
             continue;

@@ -35,6 +35,7 @@ use crate::incendies::IncendiesPlugin;
 use crate::largages::LargagesPlugin;
 use crate::logistique::LogistiquePlugin;
 use crate::meteo::MeteoPlugin;
+use crate::navires::{NaviresPlugin, tiles_des_navires};
 use crate::routes::RoutesPlugin;
 use crate::sauvegarde::reprise::{Reprise, ReprisePlugin};
 use crate::tiles::{Publication, TilesPlugin};
@@ -195,6 +196,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
                 .copied()
                 .chain(tiles_des_groupes(&s.groupes))
                 .chain(tiles_des_aeronefs(&s.aeronefs))
+                .chain(tiles_des_navires(&s.navires))
                 .chain(crate::constructions::tiles_des_constructions(&monde.catalogue, &s.constructions))
                 .collect()
         })
@@ -214,7 +216,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         RoutesPlugin { graphe },
         ZombiesPlugin,
         UnitesPlugin,
-        AeronefsPlugin,
+        (AeronefsPlugin, NaviresPlugin),
         VehiculesPlugin,
         LogistiquePlugin,
         DeterminismePlugin,
