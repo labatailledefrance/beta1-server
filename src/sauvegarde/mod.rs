@@ -58,7 +58,7 @@ pub const GARDES: usize = 3;
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 9;
+pub const FORMAT: u32 = 10;
 /// Version du serveur, dans l'en-tête (H-01).
 pub const VERSION_SERVEUR: &str = env!("CARGO_PKG_VERSION");
 
@@ -161,6 +161,16 @@ pub struct AeronefSauve {
 }
 sauver_struct!(AeronefSauve { aeronef, vol, reservoir, soute, ordre, emport, avion, mission, cargaison });
 
+/// Un navire : à flot ([`crate::navires::Nage`]) ou à bord d'un autre.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavireSauve {
+    pub navire: crate::navires::Navire,
+    pub nage: Option<crate::navires::Nage>,
+    pub embarquee: Option<crate::navires::Embarquee>,
+    pub ordre: crate::navires::OrdreNavire,
+}
+sauver_struct!(NavireSauve { navire, nage, embarquee, ordre });
+
 /// Compteurs du monde.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Compteurs {
@@ -194,6 +204,7 @@ pub struct Etat {
     pub stocks: Stocks,
     pub unites: Vec<UniteSauvee>,
     pub aeronefs: Vec<AeronefSauve>,
+    pub navires: Vec<NavireSauve>,
     pub depots: Vec<Depot>,
     pub constructions: Vec<Construction>,
     pub bombes: Vec<BombeEnVol>,
@@ -205,6 +216,9 @@ pub struct Etat {
     pub compteurs: Compteurs,
     pub groupes_en_attente: Vec<(u32, GroupeInitial)>,
     pub aeronefs_en_attente: Vec<AeronefInitial>,
+    /// Navires du scénario pas encore à flot, et numéro de chacun une fois déployé.
+    pub navires_en_attente: Vec<(u16, beta1_common::catalogue::NavireInitial)>,
+    pub numeros_navires: Vec<Option<u32>>,
     pub constructions_en_attente: Vec<(u32, ConstructionInitiale)>,
     /// Champs des zombies : sources de ceux en service et calculs en cours.
     pub champs: ChampsSauves,
@@ -225,6 +239,7 @@ sauver_struct!(Etat {
     stocks,
     unites,
     aeronefs,
+    navires,
     depots,
     constructions,
     bombes,
@@ -235,6 +250,8 @@ sauver_struct!(Etat {
     compteurs,
     groupes_en_attente,
     aeronefs_en_attente,
+    navires_en_attente,
+    numeros_navires,
     constructions_en_attente,
     champs,
     itineraires_en_cours,
@@ -475,6 +492,16 @@ fn photo(
         Res<crate::sante::CarteSanitaire>,
         Res<crate::zombies::batiments::ZombiesDedans>,
     ),
+    (navires, navires_en_attente, numeros_navires): (
+        Query<(
+            &crate::navires::Navire,
+            Option<&crate::navires::Nage>,
+            Option<&crate::navires::Embarquee>,
+            &crate::navires::OrdreNavire,
+        )>,
+        Res<crate::navires::NaviresEnAttente>,
+        Res<crate::navires::NumerosNavires>,
+    ),
 ) -> Etat {
     let tiles: Vec<TileSauvee> = actives
         .0
@@ -543,6 +570,16 @@ fn photo(
         })
         .collect();
     a.sort_unstable_by_key(|x| x.aeronef.numero);
+    let mut n: Vec<NavireSauve> = navires
+        .iter()
+        .map(|(navire, nage, embarquee, ordre)| NavireSauve {
+            navire: *navire,
+            nage: nage.copied(),
+            embarquee: embarquee.copied(),
+            ordre: *ordre,
+        })
+        .collect();
+    n.sort_unstable_by_key(|x| x.navire.numero);
     let mut d: Vec<Depot> = depots.iter().cloned().collect();
     d.sort_unstable_by_key(|x| x.numero);
     let mut c: Vec<Construction> = constructions.iter().cloned().collect();
@@ -553,6 +590,7 @@ fn photo(
         stocks: stocks.clone(),
         unites: u,
         aeronefs: a,
+        navires: n,
         depots: d,
         constructions: c,
         bombes: bombes.0.0.clone(),
@@ -571,6 +609,8 @@ fn photo(
         },
         groupes_en_attente: groupes.0.clone(),
         aeronefs_en_attente: attente_aeronefs.0.clone(),
+        navires_en_attente: navires_en_attente.0.clone(),
+        numeros_navires: numeros_navires.0.clone(),
         constructions_en_attente: attente_constructions.0.clone(),
         champs: champs.sauver(),
         itineraires_en_cours: planifications.en_cours(),

@@ -87,21 +87,64 @@ y = 6848250.0
 membres = ["vt4"]
 cap = 120.0
 
-# Provisoire, tant que les navires ne sont pas simulés : quatre VBCI débarqués sur la grève
-# de Postermen, au nord du bourg.
-[[scenario.groupes]]
+# Au large de la grève de Postermen, dans la rade : le PHA et ses deux EDA-R, qui portent
+# quatre VBCI et un groupe de combat ; il les met à l'eau (Débarquer), ils s'échouent sur
+# la grève et débarquent.
+[[scenario.navires]]
 zone = "LAMB93"
-x = 141560.0
-y = 6829330.0
-membres = ["vbci", "vbci", "vbci", "vbci"]
-cap = 250.0
+x = 143200.0
+y = 6829400.0
+type = "pha-mistral"
+cap = 270.0
+nom = "pha"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 143200.0
+y = 6829400.0
+type = "eda-r"
+nom = "eda-r-1"
+a_bord = "pha"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 143200.0
+y = 6829400.0
+type = "eda-r"
+nom = "eda-r-2"
+a_bord = "pha"
+
+# Le Charles de Gaulle, au large dans l'Iroise, entre Ouessant et la presqu'île.
+[[scenario.navires]]
+zone = "LAMB93"
+x = 125000.0
+y = 6838000.0
+type = "charles-de-gaulle"
+cap = 90.0
 
 [[scenario.groupes]]
 zone = "LAMB93"
-x = 141520.0
-y = 6829300.0
+x = 143200.0
+y = 6829400.0
+membres = ["vbci", "vbci"]
+cap = 270.0
+a_bord = "eda-r-1"
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 143200.0
+y = 6829400.0
 membres = ["chef-de-groupe", "mitrailleur", "mitrailleur", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier"]
-cap = 250.0
+cap = 270.0
+a_bord = "eda-r-1"
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 143200.0
+y = 6829400.0
+membres = ["vbci", "vbci"]
+cap = 270.0
+a_bord = "eda-r-2"
 
 # Avions sur leurs emplacements, prêts à décoller : l'A400M sur un emplacement gros porteur,
 # au nord-ouest de la piste ; les deux versions du Rafale sur ceux de la FOB.

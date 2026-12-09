@@ -139,6 +139,10 @@ pub struct ConstructionsEnAttente(pub Vec<(u32, ConstructionInitiale)>);
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Travaux;
 
+/// Déploiement des constructions du scénario : qui numérote après elles se range après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DeploiementConstructions;
+
 /// Plugin des constructions.
 pub struct ConstructionsPlugin;
 
@@ -159,6 +163,7 @@ impl Plugin for ConstructionsPlugin {
                 FixedUpdate,
                 deployer
                     .in_set(Phase::Tiles)
+                    .in_set(DeploiementConstructions)
                     .after(MiseEnService)
                     .before(crate::unites::Deploiement)
                     .before(crate::zombies::peupler),

@@ -1,0 +1,12 @@
+#:schema ../../../schema/objet.schema.json
+# Porte-avions Charles de Gaulle (documentation/game-elements/units/naval/charles-de-gaulle.md).
+# Version minimale : il navigue au large, sans armes ni avions ; pas encore de
+# modèle 3D. Valeurs publiques approchées, toutes à vérifier (D-06).
+[navire]
+# Environ 27 nœuds.
+vitesse = 50.0
+virage = 0.8
+tirant_eau = 9.4
+longueur = 261.5
+largeur = 64.4
+portee_bruit = 4000.0

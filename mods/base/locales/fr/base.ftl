@@ -61,6 +61,10 @@ aeronef-spyranger = Spy'Ranger
 aeronef-rafale-c-aasm = Rafale C (AASM)
 aeronef-rafale-c-aasm-incendiaire = Rafale C (AASM incendiaires)
 
+navire-charles-de-gaulle = Charles de Gaulle
+navire-eda-r = EDA-R
+navire-pha-mistral = PHA Mistral
+
 bombe-aasm-hammer = AASM Hammer
 bombe-aasm-hammer-incendiaire = AASM Hammer incendiaire
 bombe-obus-155-explosif = Obus de 155 mm explosif

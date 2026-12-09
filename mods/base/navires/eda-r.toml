@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+# EDA-R, engin de débarquement amphibie rapide
+# (documentation/game-elements/units/naval/engins-de-debarquement.md).
+# Mis à l'eau par le radier d'un PHA, il s'échoue sur l'estran et débarque ses
+# unités. Valeurs publiques approchées, toutes à vérifier (D-06) ; deux VBCI au
+# plus pour environ 80 t de charge.
+[navire]
+# Environ 18 nœuds en charge.
+vitesse = 33.0
+virage = 6.0
+tirant_eau = 1.3
+longueur = 30.0
+largeur = 12.8
+passagers = 120
+vehicules = 2
+embarcation = true
+portee_bruit = 1500.0
+modele = "eda-r"
