@@ -14,3 +14,5 @@ batisseurs = ["chef-de-groupe", "equipier-sanitaire", "fusilier", "mitrailleur",
 batisseurs_min = 2
 # min.
 duree = 8.0
+# Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
+modele = "sacs-de-sable"

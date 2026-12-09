@@ -13,3 +13,5 @@ batisseurs = ["sapeur"]
 batisseurs_min = 1
 # min.
 duree = 1.0
+# Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
+modele = "plateforme-largage-lourd"
