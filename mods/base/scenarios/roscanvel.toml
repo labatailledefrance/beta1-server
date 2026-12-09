@@ -114,11 +114,12 @@ type = "eda-r"
 nom = "eda-r-2"
 a_bord = "pha"
 
-# Le Charles de Gaulle, au large dans l'Iroise, entre Ouessant et la presqu'île.
+# Le Charles de Gaulle, au large dans l'Iroise : au sud de la pointe Saint-Mathieu, devant
+# l'entrée du goulet, à une dizaine de kilomètres de la presqu'île.
 [[scenario.navires]]
 zone = "LAMB93"
-x = 125000.0
-y = 6838000.0
+x = 130000.0
+y = 6827500.0
 type = "charles-de-gaulle"
 cap = 90.0
 
