@@ -13,3 +13,5 @@ batisseurs = ["sapeur"]
 batisseurs_min = 2
 # min.
 duree = 10.0
+# Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
+modele = "reseau-barbeles"

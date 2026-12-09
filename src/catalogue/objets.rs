@@ -340,7 +340,8 @@ pub struct Construction {
     /// Durée du travail (min), quel que soit le nombre de bâtisseurs.
     #[schemars(range(min = 0.1, max = 10080.0))]
     pub duree: f64,
-    /// Modèle 3D (nom dans `modeles/constructions.p24v` de beta1-assets) : de l'affichage,
+    /// Modèle 3D (nom dans `modeles/constructions.p24v` de beta1-assets, ou dans
+    /// `modeles/constructions-provisoires.p24v` pour un modèle provisoire) : de l'affichage,
     /// hors du hash d'état.
     #[serde(default)]
     pub modele: Option<String>,
