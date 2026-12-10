@@ -10,6 +10,11 @@
 //! L'heure et le point d'impact ne dépendent que du largage : comme un message
 //! programmé à une date fixe, il tombe au même tick quel que soit le nombre de threads.
 //!
+//! **Guidage** (JTAC) : une frappe dont le point visé est à portée de guidage d'un JTAC apte,
+//! au sol, a la précision de sa bombe ; sans JTAC, son écart est plus grand
+//! ([`crate::catalogue::TypeBombe::ecart_sans_guidage`]). Le JTAC ne déclenche rien : il rend
+//! précises les frappes ordonnées par le joueur.
+//!
 //! En vol, une bombe est une unité qu'on voit et qu'on suit : elle prend un numéro
 //! dans la suite des unités, et sa position à chaque tick se déduit du largage
 //! ([`BombeEnVol::position`]) : vol plané qui s'incline, puis piqué sur le point
@@ -22,8 +27,9 @@ use beta1_common::rng::{hash3, uniform};
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdBombe};
+use crate::sante::Sante;
 use crate::tiles::ActiverTile;
-use crate::unites::ProchaineUnite;
+use crate::unites::{Mobile, ProchaineUnite, Unite};
 use crate::zombies::DT;
 
 /// Une bombe larguée par un aéronef (phase Mouvement), ou un obus tiré par une pièce
@@ -152,11 +158,17 @@ fn lancer(
     mut bilan: ResMut<Bilan>,
     mut prochain: ResMut<ProchaineUnite>,
     mut activer: MessageWriter<ActiverTile>,
+    guides: Query<(&Unite, &Mobile, Option<&Sante>)>,
 ) {
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let mut nouvelles = false;
     for l in lus.read() {
         let Some(b) = catalogue.bombe(l.bombe) else { continue };
+        // Un JTAC apte, au sol, à portée de guidage du point visé.
+        let guidee = guides.iter().any(|(u, m, sante)| {
+            catalogue.unite(u.genre).is_some_and(|t| t.guidage > 0.0 && m.pos.distance(l.vise) <= t.guidage)
+                && sante.is_none_or(Sante::peut_tirer)
+        });
         let id = hash3(graine ^ tick.0, u64::from(l.aeronef), u64::from(l.rang));
         // Vol : distance oblique à la vitesse moyenne ; impact à la précision près.
         let d = l.de.distance(l.vise).hypot(l.hauteur);
@@ -166,7 +178,7 @@ fn lancer(
         }
         let ticks = (d / b.vitesse / DT).ceil().max(1.0) as u64;
         let angle = uniform(id) * std::f32::consts::TAU;
-        let ecart = b.precision * uniform(hash3(id, 1, 0)).sqrt();
+        let ecart = if guidee { b.precision } else { b.ecart_sans_guidage } * uniform(hash3(id, 1, 0)).sqrt();
         let pos = l.vise.offset([ecart * angle.cos(), ecart * angle.sin()]);
         let numero = prochain.0;
         prochain.0 += 1;
@@ -185,14 +197,15 @@ fn lancer(
         bilan.larguees += 1;
         nouvelles = true;
         info!(
-            "{} {} {} {} au tick {} : impact dans {:.1} s à {:.0} m du point visé",
+            "{} {} {} {} au tick {} : impact dans {:.1} s à {:.0} m du point visé{}",
             if l.balistique { "obus" } else { "bombe" },
             b.id,
             if l.balistique { "tiré par l'unité" } else { "larguée par l'aéronef" },
             l.aeronef,
             tick.0,
             ticks as f32 * DT,
-            ecart
+            ecart,
+            if guidee { ", guidée par un JTAC" } else { "" }
         );
     }
     if nouvelles {

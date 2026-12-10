@@ -1,0 +1,15 @@
+#:schema ../../../schema/objet.schema.json
+# Télépilote (documentation/game-elements/units/infanterie/telepilote.md) : ses micro-drones
+# sont un équipement, pas des unités ; ils repèrent les zombies autour de lui (les tiles
+# qu'ils couvrent s'activent). Valeurs de départ : hypothèses (D-06).
+[unite]
+itineraire = "pieton"
+vitesse_marche = 1.4
+vitesse_course = 3.5
+# Rayon des drones (m).
+reconnaissance = 2000.0
+
+# Dotation : dix chargeurs de 30 (à vérifier).
+[[unite.armes]]
+arme = "hk416f"
+dotation = 300

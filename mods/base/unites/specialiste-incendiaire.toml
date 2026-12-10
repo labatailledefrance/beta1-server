@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+# Spécialiste incendiaire (documentation/game-elements/units/infanterie/specialiste-incendiaire.md) :
+# rôle improvisé ; lance-flammes et grenades incendiaires, qui enflamment les zombies et la
+# végétation. Valeurs de départ : hypothèses (D-06).
+[unite]
+itineraire = "pieton"
+vitesse_marche = 1.4
+vitesse_course = 3.5
+
+# Réservoirs dorsaux : 20 L de carburant épaissi.
+[[unite.armes]]
+arme = "lance-flammes"
+dotation = 20
+
+[[unite.armes]]
+arme = "grenade-incendiaire"
+dotation = 4
+
+# Dotation : dix chargeurs de 30 (à vérifier).
+[[unite.armes]]
+arme = "hk416f"
+dotation = 300

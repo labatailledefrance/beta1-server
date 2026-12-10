@@ -36,6 +36,21 @@ y = 6848660.0
 membres = ["equipier-sanitaire", "equipier-sanitaire", "equipier-sanitaire", "equipier-sanitaire"]
 cap = 148.5
 
+# Spécialistes de l'infanterie, un de chaque, et un groupe de forces spéciales.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104710.0
+y = 6848735.0
+membres = ["tireur-de-precision", "tireur-elite", "grenadier-antichar", "specialiste-incendiaire", "infirmier", "operateur-radio-jtac", "telepilote"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104670.0
+y = 6848710.0
+membres = ["forces-speciales", "forces-speciales", "forces-speciales", "forces-speciales"]
+cap = 148.5
+
 # Véhicules, un de chaque, en ligne face à la piste.
 [[scenario.groupes]]
 zone = "LAMB93"
@@ -147,6 +162,27 @@ zone = "LAMB93"
 x = 104493.7
 y = 6848487.1
 membres = ["samp-t"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104456.2
+y = 6848464.1
+membres = ["vbl"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104418.7
+y = 6848441.1
+membres = ["serval-vpb"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104381.1
+y = 6848418.2
+membres = ["lru"]
 cap = 148.5
 
 # Avions sur leurs emplacements, prêts à décoller : l'A400M sur un emplacement gros porteur,

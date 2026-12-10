@@ -1,0 +1,33 @@
+#:schema ../../../schema/objet.schema.json
+# Lance-roquettes unitaire (LRU, documentation/game-elements/units/vehicules-lourds/lru.md) :
+# roquettes guidées de 227 mm (GMLRS), tir indirect seulement, sur ordre (mission de feu,
+# D-02). Douze roquettes à bord (deux conteneurs), puis le rechargement des conteneurs. Portée :
+# environ 70 km. Valeurs publiques approchées, à vérifier (D-06).
+[arme]
+# Sans effet en tir indirect : la portée, les probabilités et la réaction ne servent pas.
+portee = 1.0
+portee_errants = 0.0
+touche_pres = 0.0
+distance_touche = 1.0
+touche_plancher = 0.0
+facteur_mouvement = 0.0
+reaction = [0.0, 0.0]
+cadence = 12.0
+rafale = [1, 1]
+pause = [5.0, 5.0]
+chargeur = 12
+# Changer les deux conteneurs (s) : hypothèse.
+rechargement = 600.0
+# Départ de la roquette : hypothèse (D-06).
+portee_bruit = 10000.0
+
+[arme.indirect]
+# km.
+portee_min = 15.0
+portee_max = 70.0
+# De l'arrêt à la première roquette (s) : hypothèse.
+mise_en_batterie = 120.0
+
+[[arme.munitions]]
+ressource = "roquettes-227"
+obus = "roquette-227"

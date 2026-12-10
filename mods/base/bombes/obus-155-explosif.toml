@@ -7,8 +7,9 @@ munition = "obus-155-explosif"
 # Sans effet pour un obus (km).
 portee_largage = 0.1
 vitesse = 400.0
-# Dispersion au plus à grande portée, sans guidage (m).
-precision = 150.0
+# Dispersion au plus à grande portée (m) : réglé par un JTAC qui observe les impacts, puis sans.
+precision = 50.0
+ecart_sans_guidage = 150.0
 rayon_letal = 15.0
 rayon_souffle = 50.0
 portee_bruit = 5000.0

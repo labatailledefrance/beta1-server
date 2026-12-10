@@ -24,6 +24,15 @@
 //! probabilité qui baisse de 1 au centre à 0 au bord. Sécurité de tir : pas de
 //! cible à moins de deux rayons d'un fantassin ami, ni d'un rayon et demi du tireur.
 //!
+//! **Tir sur un groupe** (`groupe_min` > 1 : lance-roquettes, missile antichar) : l'arme ne
+//! tire que sur une cible qui a au moins ce nombre de zombies dans le rayon d'effet de sa
+//! munition ; un zombie seul ne vaut pas une roquette.
+//!
+//! **Munitions incendiaires** (lance-flammes, grenade incendiaire) : au lieu d'abattre, le coup
+//! enflamme le zombie touché, ou ceux du rayon d'effet ([`Enflamme`] : le plugin des zombies le
+//! met en feu ; il avance encore, propage l'incendie, puis meurt), et allume la végétation au
+//! point d'impact ([`crate::incendies::Allumage`]). Elle ne vise pas un zombie déjà en feu.
+//!
 //! **Tir indirect** (artillerie, mission de feu, D-02) : une arme à tir indirect ne
 //! cherche pas de cible ; sur ordre ([`super::Ordre::MissionDeFeu`]), l'unité se met en
 //! batterie là où elle est, puis tire à sa cadence ses coups dans le disque désigné, au
@@ -148,6 +157,17 @@ pub struct Abattu {
     pub tireur: u32,
 }
 
+/// Un coup incendiaire a enflammé un zombie (phase Combat) : le plugin des zombies le met en feu.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Enflamme {
+    /// Tile du zombie.
+    pub tile: TileId,
+    /// Identifiant du zombie.
+    pub zombie: u32,
+    /// Numéro du tireur.
+    pub tireur: u32,
+}
+
 /// Un coup tiré (phase Combat) : pour les clients, et le bruit qui attire les zombies.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct TirEffectue {
@@ -190,6 +210,23 @@ fn cap_vers(de: Pos, vers: Pos) -> f32 {
     v[1].atan2(v[0])
 }
 
+/// Pas des points allumés dans le rayon d'un coup incendiaire (m) : une case de feu.
+const PAS_FEU: f32 = 2.0;
+
+/// Un zombie trouvé par [`IndexZombies::autour`].
+#[derive(Debug, Clone, Copy)]
+struct Proche {
+    /// Distance (m).
+    d: f32,
+    tile: TileId,
+    id: u32,
+    pos: Pos,
+    /// Il erre.
+    errance: bool,
+    /// Il est en feu.
+    en_feu: bool,
+}
+
 /// Côté d'une case de l'index des zombies (m).
 const CASE_INDEX: f32 = 50.0;
 /// Cases de l'index par côté de tile.
@@ -217,14 +254,8 @@ impl IndexZombies {
         })
     }
 
-    /// Zombies à moins de `rayon` de `p` : (distance, tile, identifiant, position, en errance).
-    fn autour(
-        &mut self,
-        p: Pos,
-        rayon: f32,
-        actives: &TilesActives,
-        zombies: &Query<&Zombies>,
-    ) -> Vec<(f32, TileId, u32, Pos, bool)> {
+    /// Zombies à moins de `rayon` de `p`.
+    fn autour(&mut self, p: Pos, rayon: f32, actives: &TilesActives, zombies: &Query<&Zombies>) -> Vec<Proche> {
         let n = (rayon / 1000.0).ceil() as i32 + 1;
         let mut v = Vec::new();
         for dx in -n..=n {
@@ -248,7 +279,14 @@ impl IndexZombies {
                             let q = Pos { tile: t, local: zombie.local };
                             let d = p.distance(q);
                             if d < rayon {
-                                v.push((d, t, zombie.id, q, zombie.etat == Etat::Errance));
+                                v.push(Proche {
+                                    d,
+                                    tile: t,
+                                    id: zombie.id,
+                                    pos: q,
+                                    errance: zombie.etat == Etat::Errance,
+                                    en_feu: zombie.brule > 0,
+                                });
                             }
                         }
                     }
@@ -274,6 +312,10 @@ struct Monde<'a, 'w, 's, 'z> {
     amis: &'a [Pos],
     /// Rayon d'effet de la munition chargée (m).
     rayon: f32,
+    /// La munition chargée est incendiaire : elle ne vise ni un zombie en feu ni un enflammé de ce tick.
+    incendiaire: bool,
+    /// Zombies enflammés à ce tick.
+    enflammes: &'a [(TileId, u32)],
 }
 
 /// Cible pour une unité en `p` : (tile, identifiant, position, distance).
@@ -281,11 +323,14 @@ fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Opt
     let mut cand: Vec<(f32, TileId, u32, Pos)> = index
         .autour(p, arme.portee, m.actives, m.zombies)
         .into_iter()
-        .filter(|&(d, t, id, q, errance)| {
-            let lim = if errance { arme.portee_errants } else { arme.portee };
-            d < lim && !m.abattus.contains(&(t, id)) && sans_danger(m.rayon, p, q, m.amis)
+        .filter(|z| {
+            let lim = if z.errance { arme.portee_errants } else { arme.portee };
+            z.d < lim
+                && !m.abattus.contains(&(z.tile, z.id))
+                && !(m.incendiaire && (z.en_feu || m.enflammes.contains(&(z.tile, z.id))))
+                && sans_danger(m.rayon, p, z.pos, m.amis)
         })
-        .map(|(d, t, id, q, _)| (d, t, id, q))
+        .map(|z| (z.d, z.tile, z.id, z.pos))
         .collect();
     let ordre = |a: &(f32, TileId, u32, Pos), b: &(f32, TileId, u32, Pos)| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2));
     if cand.len() > CANDIDATS {
@@ -293,7 +338,41 @@ fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Opt
         cand.truncate(CANDIDATS);
     }
     cand.sort_by(ordre);
-    cand.into_iter().find(|c| vue_libre(m.grille, p, c.3)).map(|(d, t, id, q)| (t, id, q, d))
+    // Tir sur un groupe : assez de zombies dans le rayon d'effet autour de la cible.
+    let groupe = arme.groupe_min > 1 && m.rayon > 0.0;
+    for (d, t, id, q) in cand {
+        if !vue_libre(m.grille, p, q) {
+            continue;
+        }
+        if groupe {
+            let n = index
+                .autour(q, m.rayon, m.actives, m.zombies)
+                .iter()
+                .filter(|z| !m.abattus.contains(&(z.tile, z.id)))
+                .count();
+            if n < usize::from(arme.groupe_min) {
+                continue;
+            }
+        }
+        return Some((t, id, q, d));
+    }
+    None
+}
+
+/// Points où un coup incendiaire allume la végétation : le point d'impact, et ceux d'une grille
+/// de [`PAS_FEU`] dans son rayon d'effet.
+fn points_feu(impact: Pos, rayon: f32) -> Vec<Pos> {
+    let n = (rayon / PAS_FEU).floor() as i32;
+    let mut v = Vec::new();
+    for j in -n..=n {
+        for i in -n..=n {
+            let o = [i as f32 * PAS_FEU, j as f32 * PAS_FEU];
+            if o[0].hypot(o[1]) <= rayon {
+                v.push(impact.offset(o));
+            }
+        }
+    }
+    v
 }
 
 /// Position de la cible de la rafale en cours, si elle est encore là, à portée et visible.
@@ -318,6 +397,7 @@ pub fn tirer(
     toutes: Query<(&Unite, &Mobile)>,
     mut abattus_ecrits: MessageWriter<Abattu>,
     mut tirs: MessageWriter<TirEffectue>,
+    (mut enflammes_ecrits, mut allumages): (MessageWriter<Enflamme>, MessageWriter<crate::incendies::Allumage>),
 ) {
     let t = tick.0;
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
@@ -332,6 +412,7 @@ pub fn tirer(
     let mut grille: Option<Grille> = None;
     let mut index = IndexZombies::default();
     let mut abattus: Vec<(TileId, u32)> = Vec::new();
+    let mut enflammes: Vec<(TileId, u32)> = Vec::new();
     for (u, m, intention, feu, sante) in liste {
         let Some(ty) = catalogue.unite(u.genre) else { continue };
         // Inapte ou en débandade : il ne tire pas (A-18) ; sinon, sa précision (expérience,
@@ -369,8 +450,16 @@ pub fn tirer(
                             .collect(),
                     )
                 });
-                let monde =
-                    Monde { actives: &actives, zombies: &zombies, grille: g, abattus: &abattus, amis: &amis, rayon };
+                let monde = Monde {
+                    actives: &actives,
+                    zombies: &zombies,
+                    grille: g,
+                    abattus: &abattus,
+                    amis: &amis,
+                    rayon,
+                    incendiaire: munition.incendiaire,
+                    enflammes: &enflammes,
+                };
                 let suite = e.rafale > 0;
                 let vise = e
                     .cible
@@ -431,14 +520,14 @@ pub fn tirer(
                         q.offset([r * a.cos(), r * a.sin()])
                     };
                     let mut pris = index.autour(impact, rayon, &actives, &zombies);
-                    pris.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
+                    pris.sort_by(|a, b| a.d.total_cmp(&b.d).then(a.id.cmp(&b.id)));
                     let tues: Vec<(TileId, u32)> = pris
                         .into_iter()
-                        .filter(|&(r, tz, iz, ..)| {
-                            !abattus.contains(&(tz, iz))
-                                && entre(graine, n ^ iz, t, 9 ^ e.total << 8, [0.0, 1.0]) < 1.0 - r / rayon
+                        .filter(|z| {
+                            !abattus.contains(&(z.tile, z.id))
+                                && entre(graine, n ^ z.id, t, 9 ^ e.total << 8, [0.0, 1.0]) < 1.0 - z.d / rayon
                         })
-                        .map(|(_, tz, iz, ..)| (tz, iz))
+                        .map(|z| (z.tile, z.id))
                         .collect();
                     (impact, tues)
                 } else {
@@ -452,11 +541,22 @@ pub fn tirer(
                     arme: dot.arme,
                     munition: mi as u8,
                 });
-                for (tz, iz) in tues {
-                    abattus.push((tz, iz));
-                    abattus_ecrits.write(Abattu { tile: tz, zombie: iz, tireur: u.numero });
+                if munition.incendiaire {
+                    // Ceux qu'il touche prennent feu ; la végétation brûle où le coup tombe.
+                    for (tz, iz) in tues {
+                        enflammes.push((tz, iz));
+                        enflammes_ecrits.write(Enflamme { tile: tz, zombie: iz, tireur: u.numero });
+                    }
+                    allumages.write_batch(
+                        points_feu(impact, rayon).into_iter().map(|pos| crate::incendies::Allumage { pos }),
+                    );
+                } else {
+                    for (tz, iz) in tues {
+                        abattus.push((tz, iz));
+                        abattus_ecrits.write(Abattu { tile: tz, zombie: iz, tireur: u.numero });
+                    }
                 }
-                if abattus.contains(&(tile, id)) {
+                if abattus.contains(&(tile, id)) || enflammes.contains(&(tile, id)) {
                     e.cible = None;
                     e.rafale = 0;
                 }
@@ -543,7 +643,7 @@ pub fn recevoir_munitions(
 
 /// Combat à l'intérieur des bâtiments (B-02), auto-résolu une fois par seconde, avant les
 /// morsures : chaque occupant apte, par numéro croissant, tire avec sa première arme sans
-/// éclatement qui a des munitions, au plus une seconde de tir ([`COUPS_DEDANS`] coups),
+/// éclatement ni feu qui a des munitions, au plus une seconde de tir ([`COUPS_DEDANS`] coups),
 /// chaque coup abattant un zombie entré avec la probabilité de l'arme à bout portant. Les
 /// munitions sont les siennes ; sans munitions, il ne se bat plus. Ses tirs font le même
 /// bruit qu'au dehors, devant la porte.
@@ -576,7 +676,7 @@ pub fn tirer_dedans(
         for (k, dot) in ty.armes.iter().enumerate() {
             let Some(arme) = catalogue.arme(dot.arme) else { continue };
             let Some(mi) = feu.armes.get(k).and_then(EtatArme::chargee) else { continue };
-            if arme.indirect.is_some() || arme.munitions.get(mi).is_none_or(|x| x.rayon_effet > 0.0) {
+            if arme.indirect.is_some() || arme.munitions.get(mi).is_none_or(|x| x.rayon_effet > 0.0 || x.incendiaire) {
                 continue;
             }
             let n = u.numero ^ (k as u32) << 24;

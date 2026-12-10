@@ -1,0 +1,29 @@
+#:schema ../../../schema/objet.schema.json
+# VBL (documentation/game-elements/units/vehicules-legers/vbl.md), version de base : véhicule
+# blindé léger de reconnaissance, rapide et discret ; deux places en plus du pilote (chef de
+# bord, un passager). Valeurs publiques approchées, toutes à vérifier ; bruit et écart :
+# hypothèses, à régler en tests de jeu (D-06). Arme de bord : dotation à vérifier.
+[unite]
+itineraire = "leger"
+# Hors route (50 km/h), puis sur la route au plus (95 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 13.9
+vitesse_course = 26.4
+# Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
+modele = "vbl"
+
+[[unite.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1000
+
+[unite.vehicule]
+places = 2
+carburant = "f-34"
+# Litres ; consommation en L/100 km.
+reservoir = 100.0
+consommation = 18.0
+debit_plein = 100.0
+portee_bruit = 400.0
+ecart = 8.0
+# Gabarit au sol (m) : à vérifier.
+longueur = 3.8
+largeur = 2.0

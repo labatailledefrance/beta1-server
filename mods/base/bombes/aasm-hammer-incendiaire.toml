@@ -7,7 +7,9 @@
 munition = "aasm-hammer-incendiaire"
 portee_largage = 10.0
 vitesse = 250.0
+# Comme l'AASM Hammer : avec un JTAC, puis sans.
 precision = 10.0
+ecart_sans_guidage = 25.0
 rayon_letal = 10.0
 rayon_souffle = 30.0
 rayon_feu = 60.0

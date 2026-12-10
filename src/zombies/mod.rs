@@ -165,6 +165,7 @@ impl Plugin for ZombiesPlugin {
                 FixedUpdate,
                 (
                     chasse::abattre,
+                    feu::enflammer,
                     feu::souffler,
                     feu::bruler,
                     chasse::entendre,

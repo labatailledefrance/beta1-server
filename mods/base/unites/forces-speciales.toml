@@ -1,0 +1,14 @@
+#:schema ../../../schema/objet.schema.json
+# Opérateur des forces spéciales (documentation/game-elements/units/infanterie/forces-speciales.md) :
+# excellent combattant, formé longtemps (expérience élevée au départ), arme silencieuse.
+# Explosifs non simulés. Valeurs de départ : hypothèses (D-06).
+[unite]
+itineraire = "pieton"
+vitesse_marche = 1.4
+vitesse_course = 3.5
+experience = 0.8
+
+# Dotation : dix chargeurs de 30 (à vérifier).
+[[unite.armes]]
+arme = "hk416f-silencieux"
+dotation = 300

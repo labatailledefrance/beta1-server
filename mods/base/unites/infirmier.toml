@@ -1,0 +1,15 @@
+#:schema ../../../schema/objet.schema.json
+# Infirmier de combat (documentation/game-elements/units/infanterie/infirmier.md) : il soigne
+# les blessés légers à portée avec sa trousse (matériel médical, refaite au dépôt) et stabilise
+# les blessés graves en attendant l'hôpital (paramètres dans sante/sante.toml). Pistolet non
+# simulé. Valeurs de départ : hypothèses (D-06).
+[unite]
+itineraire = "pieton"
+vitesse_marche = 1.4
+vitesse_course = 3.5
+infirmier = true
+
+# Dotation : dix chargeurs de 30 (à vérifier).
+[[unite.armes]]
+arme = "hk416f"
+dotation = 300

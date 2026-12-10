@@ -1,0 +1,23 @@
+#:schema ../../../schema/objet.schema.json
+# Fusil d'assaut HK416F avec silencieux : forces spéciales
+# (documentation/game-elements/units/infanterie/forces-speciales.md). Le HK416F, mais un tir
+# qu'on entend bien moins loin. Portée du bruit : hypothèse, à régler en tests de jeu (D-06).
+[arme]
+portee = 250.0
+portee_errants = 80.0
+cadence = 850.0
+rafale = [1, 1]
+pause = [0.7, 1.7]
+chargeur = 30
+rechargement = 3.0
+reaction = [0.25, 1.6]
+touche_pres = 0.55
+distance_touche = 55.0
+touche_plancher = 0.01
+facteur_mouvement = 0.5
+# Silencieux : le tir s'entend à 150 m au lieu de 500.
+portee_bruit = 150.0
+
+# Munitions, dans l'ordre de préférence : elle tire la première qu'elle a.
+[[arme.munitions]]
+ressource = "cartouche-5-56x45"

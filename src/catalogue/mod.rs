@@ -248,6 +248,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     portee_largage: (b.portee_largage * 1000.0) as f32,
                     vitesse: b.vitesse as f32,
                     precision: b.precision as f32,
+                    ecart_sans_guidage: b.ecart_sans_guidage.unwrap_or(b.precision) as f32,
                     rayon_letal: b.rayon_letal as f32,
                     rayon_souffle: b.rayon_souffle as f32,
                     rayon_feu: b.rayon_feu as f32,
@@ -284,6 +285,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                             efficacite: m.efficacite as f32,
                             // Obus : des bombes, rattachées une fois toutes lues.
                             obus: None,
+                            incendiaire: m.incendiaire,
                         })
                     })
                     .collect();
@@ -312,6 +314,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                         portee_max: (t.portee_max * 1000.0) as f32,
                         mise_en_batterie: t.mise_en_batterie as f32,
                     }),
+                    groupe_min: a.groupe_min,
                 })
             }
             Objet::Itineraire(i) => itineraires.push(compiler_itineraire(id, i)),
@@ -445,6 +448,10 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     sanitaire: u.sanitaire,
                     // Résolue une fois tous les types compilés (elle peut viser un type d'après).
                     reaffectation: None,
+                    infirmier: u.infirmier,
+                    guidage: u.guidage as f32,
+                    reconnaissance: u.reconnaissance as f32,
+                    experience: u.experience as f32,
                     vehicule: u.vehicule.as_ref().zip(carburant).map(|(v, carburant)| Motorisation {
                         places: v.places,
                         carburant,

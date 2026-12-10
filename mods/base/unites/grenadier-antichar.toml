@@ -1,0 +1,23 @@
+#:schema ../../../schema/objet.schema.json
+# Grenadier antichar (documentation/game-elements/units/infanterie/grenadier-antichar.md) :
+# lance-roquettes de 84 mm et missile Akeron MP, qu'il ne tire que sur un groupe de zombies, et
+# son fusil d'assaut. Valeurs de départ : hypothèses (D-06).
+[unite]
+itineraire = "pieton"
+vitesse_marche = 1.4
+vitesse_course = 3.5
+
+# Deux tubes (à vérifier).
+[[unite.armes]]
+arme = "at4-cs"
+dotation = 2
+
+# Un missile sur le poste de tir (à vérifier).
+[[unite.armes]]
+arme = "akeron-mp"
+dotation = 1
+
+# Dotation : dix chargeurs de 30 (à vérifier).
+[[unite.armes]]
+arme = "hk416f"
+dotation = 300
