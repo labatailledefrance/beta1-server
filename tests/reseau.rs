@@ -474,7 +474,7 @@ fn corps_envoyes_quand_ils_changent() {
 /// Positions : toutes les unités et tous les aéronefs, où qu'ils soient, (tile, numéro) croissants.
 #[test]
 fn positions_de_toutes_les_unites() {
-    use beta1_common::protocol::{AeronefVue, PhaseVol, PositionVue, UniteVue};
+    use beta1_common::protocol::{AeronefVue, PhaseVol, PositionVue, Sorte, UniteVue};
     use beta1_server::reseau::positions;
     let u = |numero, d: f32| UniteVue {
         numero,
@@ -503,16 +503,30 @@ fn positions_de_toutes_les_unites() {
         frappe: None,
         emplacement: None,
     };
+    // Un navire à flot, dans la tile de la caméra.
+    let n = beta1_common::protocol::NavireVue {
+        numero: 5,
+        genre: 0,
+        pos: CAMERA.offset([30.0, 0.0]),
+        cap: 0,
+        echoue: false,
+        but: None,
+        patrouille: None,
+        unites: 0,
+        embarcations: 0,
+    };
     // Une unité à 600 km, deux dans la tile de la caméra.
-    let ServerMessage::Positions { tick, positions } = positions(40, &[u(1, 600_000.0), u(2, 0.0), u(3, 10.0)], &[a])
+    let ServerMessage::Positions { tick, positions } =
+        positions(40, &[u(1, 600_000.0), u(2, 0.0), u(3, 10.0)], &[a], &[n])
     else {
         panic!()
     };
     assert_eq!(tick, 40);
-    assert_eq!(positions.iter().map(|p| p.numero).collect::<Vec<_>>(), [4, 2, 3, 1]);
-    assert_eq!(positions[0], PositionVue::new(4, 1, true, a.pos));
-    assert!(positions[1..].iter().all(|p| !p.aeronef && p.genre == 2));
-    assert!(positions[3].pos().distance(CAMERA.offset([600_000.0, 0.0])) < 3.0);
+    assert_eq!(positions.iter().map(|p| p.numero).collect::<Vec<_>>(), [4, 2, 3, 5, 1]);
+    assert_eq!(positions[0], PositionVue::new(4, 1, Sorte::Aeronef, a.pos));
+    assert_eq!(positions[3], PositionVue::new(5, 0, Sorte::Navire, n.pos));
+    assert!([1, 2, 4].iter().all(|&k| positions[k].sorte == Sorte::Unite && positions[k].genre == 2));
+    assert!(positions[4].pos().distance(CAMERA.offset([600_000.0, 0.0])) < 3.0);
     let m = ServerMessage::Positions { tick, positions };
     assert_eq!(ServerMessage::decode(&m.encode()), Ok(m));
 }

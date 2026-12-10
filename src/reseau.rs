@@ -78,7 +78,7 @@ use beta1_common::protocol::{
     MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_LOTS, MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS,
     MAX_PLATEFORMES_VUES, MAX_POSITIONS, MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX,
     MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue, NavireVue, PhaseVol, Plages, PlateformeVue, PositionVue,
-    RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, ServerMessage, TirVue, U_EN_MARCHE,
+    RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, ServerMessage, Sorte, TirVue, U_EN_MARCHE,
     U_MORDUE, U_TIRE, UniteVue, cap_octet, handshake, niveau,
 };
 
@@ -369,13 +369,14 @@ pub fn unites_vues(inst: &Instantane, centre: Pos) -> ServerMessage {
     }
 }
 
-/// Toutes les unités et tous les aéronefs de l'instantané, (tile, numéro) croissants,
-/// [`MAX_POSITIONS`] au plus.
-pub fn positions(tick: u64, unites: &[UniteVue], aeronefs: &[AeronefVue]) -> ServerMessage {
+/// Toutes les unités, tous les aéronefs et tous les navires à flot de l'instantané,
+/// (tile, numéro) croissants, [`MAX_POSITIONS`] au plus.
+pub fn positions(tick: u64, unites: &[UniteVue], aeronefs: &[AeronefVue], navires: &[NavireVue]) -> ServerMessage {
     let mut positions: Vec<PositionVue> = unites
         .iter()
-        .map(|u| PositionVue::new(u.numero, u.genre, false, u.pos))
-        .chain(aeronefs.iter().map(|a| PositionVue::new(a.numero, a.genre, true, a.pos)))
+        .map(|u| PositionVue::new(u.numero, u.genre, Sorte::Unite, u.pos))
+        .chain(aeronefs.iter().map(|a| PositionVue::new(a.numero, a.genre, Sorte::Aeronef, a.pos)))
+        .chain(navires.iter().map(|n| PositionVue::new(n.numero, n.genre, Sorte::Navire, n.pos)))
         .collect();
     positions.sort_unstable_by_key(|p| (p.tile, p.numero));
     positions.truncate(MAX_POSITIONS);
@@ -1090,7 +1091,7 @@ fn broadcast_state(
             inst.corps = Some(Arc::new(corps_vus.clone()));
         }
         inst.densites = Some(inst.tiles.iter().map(|(t, z)| (*t, densite(*t, z))).collect());
-        inst.positions = Some(Arc::new(positions(tick.0, &inst.unites, &inst.aeronefs).encode()));
+        inst.positions = Some(Arc::new(positions(tick.0, &inst.unites, &inst.aeronefs, &inst.navires).encode()));
         inst.ecarts = Some(ecarts(&donnees, &stocks, &actives, &zombies));
     }
     let joueurs = shared.0.client_count().min(usize::from(u16::MAX)) as u16;
