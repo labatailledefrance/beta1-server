@@ -1,0 +1,15 @@
+#:schema ../../../schema/objet.schema.json
+# Tireur de précision (documentation/game-elements/units/infanterie/tireur-de-precision.md) :
+# tir précis à moyenne distance, au sein du groupe de combat. Pistolet non simulé : une unité ne
+# change pas d'arme selon la distance. Valeurs de départ : hypothèses (D-06).
+[unite]
+itineraire = "pieton"
+vitesse_marche = 1.4
+vitesse_course = 3.5
+# Formé au tir : un peu d'expérience au départ.
+experience = 0.2
+
+# Dotation : dix chargeurs de 20 (à vérifier).
+[[unite.armes]]
+arme = "hk417"
+dotation = 200

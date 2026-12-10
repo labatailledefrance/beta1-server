@@ -1,0 +1,25 @@
+#:schema ../../../schema/objet.schema.json
+# Missile antichar Akeron MP, servi par une équipe : grenadier antichar
+# (documentation/game-elements/units/infanterie/grenadier-antichar.md). Long à mettre en œuvre ;
+# un missile coûteux pour quelques zombies (fiche) : il ne part que sur un groupe. Valeurs
+# publiques approchées, à vérifier ; rayon d'effet, groupe, précision et bruit : hypothèses (D-06).
+[arme]
+portee = 4000.0
+portee_errants = 1000.0
+cadence = 2.0
+rafale = [1, 1]
+pause = [20.0, 30.0]
+chargeur = 1
+# Remettre un missile sur le poste de tir.
+rechargement = 30.0
+reaction = [8.0, 15.0]
+touche_pres = 0.9
+distance_touche = 5000.0
+touche_plancher = 0.05
+facteur_mouvement = 0.1
+portee_bruit = 2000.0
+groupe_min = 5
+
+[[arme.munitions]]
+ressource = "akeron-mp"
+rayon_effet = 6.0

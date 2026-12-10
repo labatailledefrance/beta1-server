@@ -1,0 +1,16 @@
+#:schema ../../../schema/objet.schema.json
+# Roquette guidée de 227 mm (GMLRS), tirée par le LRU (armes/lance-roquettes-227.toml) : son vol,
+# son souffle et son bruit, comme une bombe. Guidée par GPS : précise même sans JTAC. Vitesse
+# moyenne : environ deux minutes de vol à 70 km. Valeurs publiques approchées, à vérifier ;
+# rayons et bruit : hypothèses, à régler en tests de jeu (D-06).
+[bombe]
+munition = "roquettes-227"
+# Sans effet pour une roquette (km).
+portee_largage = 0.1
+vitesse = 600.0
+# Écart guidé par un JTAC, puis sans (m).
+precision = 5.0
+ecart_sans_guidage = 15.0
+rayon_letal = 20.0
+rayon_souffle = 60.0
+portee_bruit = 15000.0

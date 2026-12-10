@@ -3,7 +3,8 @@
 //! - **Souffle** : une explosion tue tous les zombies à moins de son rayon létal,
 //!   puis de moins en moins jusqu'à son rayon de souffle (le hasard est un
 //!   hachage de l'explosion et du zombie).
-//! - **Feu** : un zombie dans une case en feu s'enflamme. Il continue d'avancer
+//! - **Feu** : un zombie dans une case en feu, ou touché par une munition incendiaire
+//!   (lance-flammes, grenade : [`crate::unites::combat::Enflamme`]), s'enflamme. Il continue d'avancer
 //!   (il ne sent rien) et met le feu à la végétation des cases où il passe, une
 //!   fois par seconde ; au bout de sa durée de brûlure, le feu a détruit sa tête :
 //!   il meurt.
@@ -34,6 +35,23 @@ pub struct Pertes {
     pub brules: u64,
     /// Enflammés.
     pub enflammes: u64,
+}
+
+/// Met en feu les zombies touchés par une munition incendiaire à ce tick.
+pub fn enflammer(
+    tick: Res<Tick>,
+    actives: Res<TilesActives>,
+    mut lus: MessageReader<crate::unites::combat::Enflamme>,
+    mut tiles: Query<&mut Zombies>,
+    mut pertes: ResMut<Pertes>,
+) {
+    for x in lus.read() {
+        let Some(mut z) = actives.0.get(&x.tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
+        if let Some(zombie) = z.liste.iter_mut().find(|z| z.id == x.zombie && z.brule == 0) {
+            zombie.brule = tick.0.max(1);
+            pertes.enflammes += 1;
+        }
+    }
 }
 
 /// Tue les zombies pris dans le souffle des explosions de ce tick.

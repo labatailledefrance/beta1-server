@@ -1,0 +1,31 @@
+#:schema ../../../schema/objet.schema.json
+# LRU (documentation/game-elements/units/vehicules-lourds/lru.md) : lance-roquettes unitaire
+# chenillé, roquettes guidées de 227 mm, tir sur une zone désignée par le joueur (mission de feu).
+# L'équipe (pilote, tireur, chef d'engin) fait partie de l'équipage. Valeurs publiques approchées,
+# toutes à vérifier ; bruit et écart : hypothèses, à régler en tests de jeu (D-06).
+[unite]
+# Chenillé : plus léger qu'un Leclerc (fiche, à affiner), sur la classe des chars en attendant.
+itineraire = "char"
+# Hors route (30 km/h), puis sur la route au plus (64 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 8.3
+vitesse_course = 17.8
+# Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
+modele = "lru"
+
+# Roquettes de 227 mm : tir indirect, sur ordre (mission de feu) ; douze à bord.
+[[unite.armes]]
+arme = "lance-roquettes-227"
+dotation = 12
+
+[unite.vehicule]
+places = 0
+carburant = "f-34"
+# Litres ; consommation en L/100 km.
+reservoir = 617.0
+consommation = 130.0
+debit_plein = 100.0
+portee_bruit = 1500.0
+ecart = 15.0
+# Gabarit au sol (m) : à vérifier.
+longueur = 7.0
+largeur = 3.0

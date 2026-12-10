@@ -1,0 +1,25 @@
+#:schema ../../../schema/objet.schema.json
+# Grenade incendiaire, lancée à la main : spécialiste incendiaire
+# (documentation/game-elements/units/infanterie/specialiste-incendiaire.md). Elle enflamme les
+# zombies de son rayon et la végétation ; gardée pour un groupe. Toutes les valeurs : hypothèses,
+# à régler en tests de jeu (D-06).
+[arme]
+portee = 30.0
+portee_errants = 20.0
+cadence = 6.0
+rafale = [1, 1]
+pause = [6.0, 10.0]
+chargeur = 1
+rechargement = 2.0
+reaction = [1.0, 2.0]
+touche_pres = 0.7
+distance_touche = 30.0
+touche_plancher = 0.1
+facteur_mouvement = 0.5
+portee_bruit = 100.0
+groupe_min = 2
+
+[[arme.munitions]]
+ressource = "grenades-incendiaires"
+rayon_effet = 4.0
+incendiaire = true

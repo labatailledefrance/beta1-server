@@ -1,0 +1,26 @@
+#:schema ../../../schema/objet.schema.json
+# Lance-flammes fabriqué (production adaptée) : spécialiste incendiaire
+# (documentation/game-elements/units/infanterie/specialiste-incendiaire.md). Un coup : une
+# giclée d'un litre de carburant épaissi, qui enflamme les zombies qu'elle touche (ils avancent
+# encore, propagent le feu, puis meurent) et allume la végétation où elle tombe. Arme
+# improvisée : toutes les valeurs sont des hypothèses, à régler en tests de jeu (D-06).
+[arme]
+portee = 40.0
+portee_errants = 25.0
+cadence = 60.0
+rafale = [1, 3]
+pause = [1.5, 3.0]
+chargeur = 20
+# Changer de réservoir.
+rechargement = 30.0
+reaction = [0.5, 1.0]
+touche_pres = 0.9
+distance_touche = 40.0
+touche_plancher = 0.05
+facteur_mouvement = 0.6
+portee_bruit = 150.0
+
+[[arme.munitions]]
+ressource = "carburant-epaissi"
+rayon_effet = 2.5
+incendiaire = true

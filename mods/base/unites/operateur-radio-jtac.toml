@@ -1,0 +1,15 @@
+#:schema ../../../schema/objet.schema.json
+# Opérateur radio / JTAC (documentation/game-elements/units/infanterie/operateur-radio-jtac.md) :
+# il ne déclenche aucune frappe, mais celles dont le point visé est à sa portée (bombes, obus,
+# roquettes) ont la précision guidée de leur munition. Valeurs de départ : hypothèses (D-06).
+[unite]
+itineraire = "pieton"
+vitesse_marche = 1.4
+vitesse_course = 3.5
+# Désignateur laser et jumelles : il guide à 3 km (m).
+guidage = 3000.0
+
+# Dotation : dix chargeurs de 30 (à vérifier).
+[[unite.armes]]
+arme = "hk416f"
+dotation = 300

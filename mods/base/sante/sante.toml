@@ -92,3 +92,10 @@ duree_guerison = 172800.0
 mortalite_par_heure = 0.005
 risque_decontamination = 1.0
 debit_decontamination = 2.0
+# Infirmier de combat : il soigne à 30 m ; sa trousse porte 3 kg de matériel médical (une
+# quinzaine de blessures légères) ; un blessé grave qu'il stabilise s'aggrave quatre fois moins
+# vite, pour 0,25 kg de matériel par heure.
+rayon_soins = 30.0
+trousse = 3.0
+stabilisation = 0.25
+materiel_stabilisation_par_heure = 0.25

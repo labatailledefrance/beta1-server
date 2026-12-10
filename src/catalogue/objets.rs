@@ -226,9 +226,14 @@ pub struct Bombe {
     /// Vitesse moyenne de son vol, du largage à l'impact (m/s).
     #[schemars(range(min = 10.0, max = 1000.0))]
     pub vitesse: f64,
-    /// Écart de l'impact au point visé, au plus (m).
+    /// Écart de l'impact au point visé, au plus (m), quand un JTAC guide la frappe.
     #[schemars(range(min = 0.0, max = 500.0))]
     pub precision: f64,
+    /// Écart de l'impact au point visé, au plus (m), sans JTAC à portée du point visé : au
+    /// moins la précision ; la précision par défaut.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 1000.0))]
+    pub ecart_sans_guidage: Option<f64>,
     /// Rayon où le souffle tue à coup sûr (m).
     #[schemars(range(min = 0.0, max = 1000.0))]
     pub rayon_letal: f64,
@@ -249,6 +254,12 @@ impl Bombe {
         borne("portee_largage", self.portee_largage, 0.1, 100.0, erreurs);
         borne("vitesse", self.vitesse, 10.0, 1000.0, erreurs);
         borne("precision", self.precision, 0.0, 500.0, erreurs);
+        if let Some(e) = self.ecart_sans_guidage {
+            borne("ecart_sans_guidage", e, 0.0, 1000.0, erreurs);
+            if e < self.precision {
+                erreurs.push("ecart_sans_guidage inférieur à precision".to_owned());
+            }
+        }
         borne("rayon_letal", self.rayon_letal, 0.0, 1000.0, erreurs);
         borne("rayon_souffle", self.rayon_souffle, 0.0, 2000.0, erreurs);
         borne("rayon_feu", self.rayon_feu, 0.0, 1000.0, erreurs);
@@ -912,6 +923,24 @@ pub struct Unite {
     /// objet `unite`, un fantassin) ; sans poste, l'amputé devient blessé de guerre (A-18).
     #[serde(default)]
     pub reaffectation: Option<String>,
+    /// Infirmier de combat (A-18), un fantassin : il soigne les blessés légers à portée avec sa
+    /// trousse et stabilise les blessés graves (paramètres dans l'objet `sante`).
+    #[serde(default)]
+    pub infirmier: bool,
+    /// JTAC : distance (m) sous laquelle il guide une frappe (bombe, obus, roquette) sur son
+    /// point visé, qui a alors la précision de sa bombe ; 0 (par défaut) : il ne guide pas.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 20000.0))]
+    pub guidage: f64,
+    /// Rayon (m) de ses drones de reconnaissance : les tiles à cette distance s'activent ;
+    /// 0 (par défaut) : sans drones.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 5000.0))]
+    pub reconnaissance: f64,
+    /// Expérience au départ, dans [0, 1] (A-18) ; 0 par défaut.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub experience: f64,
 }
 
 /// Déclare [`ParametresSante`] (réels bornés, comme [`parametres!`]) et sa compilation : mêmes
@@ -1079,6 +1108,14 @@ parametres_sante! {
     risque_decontamination: [0.0, 100.0],
     /// Corps ramassés par minute et par personne qui décontamine.
     debit_decontamination: [0.0, 100.0],
+    /// Portée des soins d'un infirmier (m).
+    rayon_soins: [0.0, 1000.0],
+    /// Matériel médical de la trousse d'un infirmier.
+    trousse: [0.0, 100.0],
+    /// Vitesse du délai avant la mort d'un blessé grave stabilisé par un infirmier, dans [0, 1].
+    stabilisation: [0.0, 1.0],
+    /// Matériel médical par heure pour stabiliser un blessé grave.
+    materiel_stabilisation_par_heure: [0.0, 100.0],
 }
 
 /// Ressources des règles de santé (identifiants d'objets `ressource`).
@@ -1151,6 +1188,11 @@ pub struct MunitionArme {
     /// obligatoire pour une arme à tir indirect, interdit sinon.
     #[serde(default)]
     pub obus: Option<String>,
+    /// Munition incendiaire (lance-flammes, grenade incendiaire ; tir direct seulement) : au
+    /// lieu d'abattre, elle enflamme le zombie touché (ceux de son rayon d'effet) et allume la
+    /// végétation au point d'impact ; non par défaut.
+    #[serde(default)]
+    pub incendiaire: bool,
 }
 
 /// Tir indirect d'une arme (artillerie) : elle tire sur ordre (mission de feu), jamais au
@@ -1212,6 +1254,12 @@ impl Unite {
         verifier_modele(&self.modele, erreurs);
         if let Some(v) = &self.vehicule {
             v.verifier(erreurs);
+        }
+        borne("guidage", self.guidage, 0.0, 20000.0, erreurs);
+        borne("reconnaissance", self.reconnaissance, 0.0, 5000.0, erreurs);
+        borne("experience", self.experience, 0.0, 1.0, erreurs);
+        if self.infirmier && self.vehicule.is_some() {
+            erreurs.push("infirmier : seulement un fantassin".to_owned());
         }
     }
 }
@@ -1584,6 +1632,16 @@ pub struct Arme {
     /// ses probabilités et son temps de réaction ne servent pas.
     #[serde(default)]
     pub indirect: Option<TirIndirect>,
+    /// Zombies au moins dans le rayon d'effet de la munition, autour de la cible, pour qu'elle
+    /// tire : une roquette ou un missile antichar ne part que sur un groupe ; 1 par défaut
+    /// (tout zombie).
+    #[serde(default = "un_u16")]
+    #[schemars(range(min = 1))]
+    pub groupe_min: u16,
+}
+
+fn un_u16() -> u16 {
+    1
 }
 
 fn seuil_alerte() -> f64 {
@@ -1619,6 +1677,9 @@ impl Arme {
                 _ => {}
             }
             borne(&format!("munitions[{k}].rayon_effet"), m.rayon_effet, 0.0, 200.0, erreurs);
+            if m.incendiaire && self.indirect.is_some() {
+                erreurs.push(format!("munitions[{k}].incendiaire : seulement pour le tir direct"));
+            }
             borne(&format!("munitions[{k}].efficacite"), m.efficacite, 0.0, 1.0, erreurs);
             if self.munitions[..k].iter().any(|x| x.ressource == m.ressource) {
                 erreurs.push(format!("munition « {} » deux fois", m.ressource));
@@ -1629,6 +1690,9 @@ impl Arme {
         }
         if self.chargeur == 0 {
             erreurs.push("chargeur = 0".to_owned());
+        }
+        if self.groupe_min == 0 {
+            erreurs.push("groupe_min = 0 : au moins 1".to_owned());
         }
         for (nom, [a, b]) in [("pause", self.pause), ("reaction", self.reaction)] {
             if !(0.0..=b).contains(&a) || b > 600.0 {

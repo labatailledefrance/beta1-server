@@ -437,6 +437,7 @@ impl Plugin for UnitesPlugin {
             )
             .add_systems(FixedUpdate, avancer.in_set(Phase::Mouvement).in_set(Deplacement))
             .add_message::<Abattu>()
+            .add_message::<combat::Enflamme>()
             .add_message::<TirEffectue>()
             .add_systems(
                 FixedUpdate,
@@ -1565,28 +1566,49 @@ fn perdre(mut lus: MessageReader<Perdue>, unites: Query<(Entity, &Unite), With<A
     }
 }
 
-/// Une fois par seconde, les tiles autour des unités au sol (elle et ses 8 voisines) sont demandées.
+/// Une fois par seconde, les tiles autour des unités au sol (elle et ses 8 voisines) sont demandées ;
+/// autour d'une unité qui a des drones de reconnaissance (télépilote), toutes celles que touche
+/// le disque de leur rayon, comme si un soldat y était : ses drones y repèrent les zombies.
 fn activer_autour(
     tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
     actives: Res<TilesActives>,
-    unites: Query<&Mobile>,
+    unites: Query<(&Unite, &Mobile)>,
     mut activer: MessageWriter<ActiverTile>,
 ) {
     if !tick.0.is_multiple_of(PERIODE_ACTIVATION) {
         return;
     }
     let mut voulues = std::collections::BTreeSet::new();
-    for m in &unites {
-        for dy in -1..=1 {
-            for dx in -1..=1 {
-                let t = TileId { ix: m.pos.tile.ix + dx, iy: m.pos.tile.iy + dy };
-                if !actives.0.contains_key(&t) {
-                    voulues.insert(t);
-                }
+    for (u, m) in &unites {
+        let drones = catalogue.unite(u.genre).map_or(0.0, |t| t.reconnaissance);
+        for t in tiles_autour(m.pos, drones) {
+            if !actives.0.contains_key(&t) {
+                voulues.insert(t);
             }
         }
     }
     activer.write_batch(voulues.into_iter().map(ActiverTile));
+}
+
+/// Tiles à activer autour de `p` : sa tile et ses 8 voisines, plus celles que touche le disque
+/// de rayon `rayon` (m).
+fn tiles_autour(p: Pos, rayon: f32) -> Vec<TileId> {
+    let n = 1.max((rayon / 1000.0).ceil() as i32 + 1);
+    let mut v = Vec::new();
+    for dy in -n..=n {
+        for dx in -n..=n {
+            let t = TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy };
+            // Le point de la tile le plus proche de p (tile de 1 km centrée en local 0).
+            let c = Pos { tile: t, local: [0.0; 2] }.vector_to(p);
+            let proche = [c[0].clamp(-500.0, 500.0), c[1].clamp(-500.0, 500.0)];
+            let d = (c[0] - proche[0]).hypot(c[1] - proche[1]);
+            if (dx.abs() <= 1 && dy.abs() <= 1) || d < rayon {
+                v.push(t);
+            }
+        }
+    }
+    v
 }
 
 /// Vitesse pour aller de `de` à `a`, sans le dépasser en un tick.
@@ -1732,6 +1754,18 @@ impl crate::sauvegarde::format::Sauver for Ordre {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn les_drones_couvrent_les_tiles_de_leur_rayon() {
+        let p = Pos { tile: TileId { ix: 104, iy: 6848 }, local: [0.0, 0.0] };
+        // Sans drones : la tile et ses 8 voisines.
+        assert_eq!(tiles_autour(p, 0.0).len(), 9);
+        // 2 km au centre d'une tile : le carré de 5 × 5 tiles sans ses coins (à 2,1 km).
+        let v = tiles_autour(p, 2000.0);
+        assert_eq!(v.len(), 21);
+        assert!(v.contains(&TileId { ix: 106, iy: 6848 }) && !v.contains(&TileId { ix: 106, iy: 6850 }));
+        assert!(!v.contains(&TileId { ix: 107, iy: 6848 }));
+    }
 
     #[test]
     fn anneaux_sans_doublon() {

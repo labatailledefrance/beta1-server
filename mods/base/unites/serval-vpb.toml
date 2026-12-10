@@ -1,0 +1,30 @@
+#:schema ../../../schema/objet.schema.json
+# Serval VPB (documentation/game-elements/units/vehicules-legers/serval.md) : VBMR léger en
+# version véhicule de patrouille blindé ; tourelleau téléopéré (tir sans exposer de soldat), un
+# groupe d'infanterie réduit à bord. Valeurs publiques approchées, toutes à vérifier ; bruit et
+# écart : hypothèses, à régler en tests de jeu (D-06). Arme de bord : dotation à vérifier.
+[unite]
+itineraire = "camion"
+# Hors route (40 km/h), puis sur la route au plus (90 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 11.1
+vitesse_course = 25.0
+# Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
+modele = "serval-vpb"
+
+# Tourelleau téléopéré : tout autour.
+[[unite.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 600
+
+[unite.vehicule]
+places = 6
+carburant = "f-34"
+# Litres ; consommation en L/100 km.
+reservoir = 200.0
+consommation = 35.0
+debit_plein = 100.0
+portee_bruit = 800.0
+ecart = 10.0
+# Gabarit au sol (m) : à vérifier.
+longueur = 6.0
+largeur = 2.5

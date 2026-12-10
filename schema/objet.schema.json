@@ -418,6 +418,14 @@
           "maximum": 1.0,
           "minimum": 0.0
         },
+        "groupe_min": {
+          "description": "Zombies au moins dans le rayon d'effet de la munition, autour de la cible, pour qu'elle\ntire : une roquette ou un missile antichar ne part que sur un groupe ; 1 par défaut\n(tout zombie).",
+          "type": "integer",
+          "format": "uint16",
+          "default": 1,
+          "maximum": 65535,
+          "minimum": 1
+        },
         "indirect": {
           "description": "Tir indirect (artillerie) : l'arme ne tire que sur ordre, sur une zone ; sa portée,\nses probabilités et son temps de réaction ne servent pas.",
           "anyOf": [
@@ -557,6 +565,17 @@
       "description": "Bombe guidée. Valeurs publiques approchées, à vérifier ; rayons et bruit :\nhypothèses, à régler en tests de jeu (D-06).",
       "type": "object",
       "properties": {
+        "ecart_sans_guidage": {
+          "description": "Écart de l'impact au point visé, au plus (m), sans JTAC à portée du point visé : au\nmoins la précision ; la précision par défaut.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null,
+          "maximum": 1000.0,
+          "minimum": 0.0
+        },
         "munition": {
           "description": "Munition (identifiant d'un objet `ressource`).",
           "type": "string"
@@ -576,7 +595,7 @@
           "minimum": 0.1
         },
         "precision": {
-          "description": "Écart de l'impact au point visé, au plus (m).",
+          "description": "Écart de l'impact au point visé, au plus (m), quand un JTAC guide la frappe.",
           "type": "number",
           "format": "double",
           "maximum": 500.0,
@@ -1292,6 +1311,11 @@
           "maximum": 1.0,
           "minimum": 0.0
         },
+        "incendiaire": {
+          "description": "Munition incendiaire (lance-flammes, grenade incendiaire ; tir direct seulement) : au\nlieu d'abattre, elle enflamme le zombie touché (ceux de son rayon d'effet) et allume la\nvégétation au point d'impact ; non par défaut.",
+          "type": "boolean",
+          "default": false
+        },
         "obus": {
           "description": "Tir indirect : l'obus tiré (identifiant d'un objet `bombe` : vol, souffle, feu, bruit) ;\nobligatoire pour une arme à tir indirect, interdit sinon.",
           "type": [
@@ -1718,6 +1742,13 @@
           "maximum": 100.0,
           "minimum": 0.0
         },
+        "materiel_stabilisation_par_heure": {
+          "description": "Matériel médical par heure pour stabiliser un blessé grave.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
         "medicaments_chirurgie": {
           "description": "Médicaments d'une opération (kg).",
           "type": "number",
@@ -1858,6 +1889,13 @@
           "maximum": 5000.0,
           "minimum": 0.0
         },
+        "rayon_soins": {
+          "description": "Portée des soins d'un infirmier (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 0.0
+        },
         "rayon_tenu": {
           "description": "Un hôpital fixe opère s'il n'a aucun zombie à moins de cette distance (m).",
           "type": "number",
@@ -1956,12 +1994,26 @@
           "maximum": 1.0,
           "minimum": 0.0
         },
+        "stabilisation": {
+          "description": "Vitesse du délai avant la mort d'un blessé grave stabilisé par un infirmier, dans [0, 1].",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
         "temperature_froid": {
           "description": "Température ressentie (°C) sous laquelle on a froid.",
           "type": "number",
           "format": "double",
           "maximum": 40.0,
           "minimum": -50.0
+        },
+        "trousse": {
+          "description": "Matériel médical de la trousse d'un infirmier.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
         },
         "usure_combat_par_heure": {
           "description": "Usure gagnée par heure de combat.",
@@ -2098,7 +2150,11 @@
         "duree_guerison",
         "mortalite_par_heure",
         "risque_decontamination",
-        "debit_decontamination"
+        "debit_decontamination",
+        "rayon_soins",
+        "trousse",
+        "stabilisation",
+        "materiel_stabilisation_par_heure"
       ]
     },
     "Rectangle": {
@@ -2550,6 +2606,27 @@
             "$ref": "#/$defs/ArmeUnite"
           }
         },
+        "experience": {
+          "description": "Expérience au départ, dans [0, 1] (A-18) ; 0 par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "guidage": {
+          "description": "JTAC : distance (m) sous laquelle il guide une frappe (bombe, obus, roquette) sur son\npoint visé, qui a alors la précision de sa bombe ; 0 (par défaut) : il ne guide pas.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 20000.0,
+          "minimum": 0.0
+        },
+        "infirmier": {
+          "description": "Infirmier de combat (A-18), un fantassin : il soigne les blessés légers à portée avec sa\ntrousse et stabilise les blessés graves (paramètres dans l'objet `sante`).",
+          "type": "boolean",
+          "default": false
+        },
         "itineraire": {
           "description": "Classe d'itinéraire sur le réseau routier (identifiant d'un objet `itineraire`).",
           "type": "string"
@@ -2569,6 +2646,14 @@
             "null"
           ],
           "default": null
+        },
+        "reconnaissance": {
+          "description": "Rayon (m) de ses drones de reconnaissance : les tiles à cette distance s'activent ;\n0 (par défaut) : sans drones.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 5000.0,
+          "minimum": 0.0
         },
         "sanitaire": {
           "description": "Équipe sanitaire (A-16) : elle manipule les corps sans risque de tomber malade.",

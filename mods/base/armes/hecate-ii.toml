@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+# Fusil anti-matériel PGM Hécate II, 12,7×99 mm : tireur d'élite
+# (documentation/game-elements/units/infanterie/tireur-elite.md). À verrou, un coup toutes les
+# quelques secondes, très précis au loin, très bruyant. Valeurs publiques approchées, à
+# vérifier ; précision et bruit : hypothèses, à régler en tests de jeu (D-06).
+[arme]
+portee = 1800.0
+portee_errants = 800.0
+cadence = 10.0
+rafale = [1, 1]
+pause = [4.0, 6.0]
+chargeur = 7
+rechargement = 6.0
+reaction = [1.0, 2.5]
+touche_pres = 0.9
+distance_touche = 1500.0
+touche_plancher = 0.05
+facteur_mouvement = 0.1
+portee_bruit = 3000.0
+
+[[arme.munitions]]
+ressource = "cartouche-12-7x99"

@@ -1,0 +1,25 @@
+#:schema ../../../schema/objet.schema.json
+# Lance-roquettes de 84 mm AT4 CS (modèle à vérifier) : grenadier antichar
+# (documentation/game-elements/units/infanterie/grenadier-antichar.md). Un tube par coup. Une
+# roquette pour quelques zombies (fiche) : il ne tire que sur un groupe. Valeurs publiques
+# approchées, à vérifier ; rayon d'effet, groupe, précision et bruit : hypothèses (D-06).
+[arme]
+portee = 300.0
+portee_errants = 150.0
+cadence = 6.0
+rafale = [1, 1]
+pause = [5.0, 8.0]
+chargeur = 1
+# Prendre un autre tube.
+rechargement = 8.0
+reaction = [2.0, 4.0]
+touche_pres = 0.8
+distance_touche = 300.0
+touche_plancher = 0.05
+facteur_mouvement = 0.1
+portee_bruit = 1500.0
+groupe_min = 3
+
+[[arme.munitions]]
+ressource = "roquettes-84"
+rayon_effet = 4.0

@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+# Fusil de précision semi-automatique HK417 (ou FN SCAR-H PR), 7,62×51 mm OTAN : tireur de
+# précision (documentation/game-elements/units/infanterie/tireur-de-precision.md). Tir visé au
+# coup par coup, lunette. Valeurs publiques approchées, à vérifier ; précision et bruit :
+# hypothèses, à régler en tests de jeu (D-06).
+[arme]
+portee = 800.0
+portee_errants = 300.0
+cadence = 60.0
+rafale = [1, 1]
+pause = [1.5, 3.0]
+chargeur = 20
+rechargement = 3.5
+reaction = [0.5, 1.5]
+touche_pres = 0.85
+distance_touche = 500.0
+touche_plancher = 0.05
+facteur_mouvement = 0.3
+portee_bruit = 800.0
+
+[[arme.munitions]]
+ressource = "cartouche-7-62x51"

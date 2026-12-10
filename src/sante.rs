@@ -427,9 +427,12 @@ fn equiper(
     mut commands: Commands,
 ) {
     for (e, u) in &nouveaux {
-        if catalogue.unite(u.genre).is_some_and(|t| t.vehicule.is_none()) {
+        if let Some(t) = catalogue.unite(u.genre).filter(|t| t.vehicule.is_none()) {
             let regiment = regiments.0.get(u.groupe as usize).copied().flatten();
-            commands.entity(e).insert(Sante::neuve(regiment));
+            let mut s = Sante::neuve(regiment);
+            // Expérience au départ : celle des forces spéciales.
+            s.experience = t.experience;
+            commands.entity(e).insert(s);
         }
     }
 }
@@ -688,6 +691,10 @@ fn demander(
         if s.blessure == (Blessure::Legere { gueri_au: 0 }) {
             materiel += r.materiel_legere;
         }
+        // Trousse de l'infirmier : il la refait au dépôt.
+        if catalogue.unite(u.genre).is_some_and(|t| t.infirmier) {
+            materiel += r.trousse;
+        }
         if let Some(&(_, q)) = affectations.0.get(&u.numero) {
             // L'opération puise au dépôt de l'hôpital.
             d(u, q, r.medicaments, (r.medicaments_chirurgie + medicaments - s.reserve[0]).max(0.0));
@@ -716,6 +723,58 @@ fn alea(graine: u64, numero: u32, t: u64, sel: u64) -> f32 {
 /// Ajoute à une jauge, bornée à [0, 1].
 fn jauge(x: &mut f32, d: f32) {
     *x = (*x + d).clamp(0.0, 1.0);
+}
+
+/// Ce que [`soins`] sait d'une personne.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Patient {
+    /// Position, au sol (ni à bord ni sans position).
+    pos: Option<Pos>,
+    /// Infirmier apte.
+    infirmier: bool,
+    /// Matériel médical de sa réserve (sa trousse, pour un infirmier).
+    materiel: f32,
+    /// Blessure.
+    blessure: Blessure,
+}
+
+/// Soins des infirmiers (A-18), une fois par seconde (`h` : la période en heures) : chaque
+/// blessé au sol, par rang, est pris par l'infirmier apte le plus proche à moins de
+/// `rayon_soins` qui a de quoi (à égalité, le premier). Blessé léger pas encore soigné et sans
+/// matériel : l'infirmier lui donne de sa trousse ce qui manque à un pansement. Blessé grave :
+/// il le stabilise, pour un peu de matériel ; le délai avant sa mort ne court plus qu'à la
+/// vitesse `stabilisation`. Rend (rang, matériel en plus ou en moins, ticks de sursis).
+fn soins(r: &ReglesSante, patients: &[Patient], h: f32) -> Vec<(usize, f32, u64)> {
+    let mut trousses: Vec<(usize, Pos, f32)> = patients
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.infirmier)
+        .filter_map(|(k, p)| p.pos.map(|q| (k, q, p.materiel)))
+        .collect();
+    let mut faits = Vec::new();
+    if trousses.is_empty() {
+        return faits;
+    }
+    let cout_grave = r.materiel_stabilisation_par_heure * h;
+    let sursis = ((1.0 - r.stabilisation) * PERIODE as f32).round() as u64;
+    for (k, p) in patients.iter().enumerate() {
+        let Some(q) = p.pos else { continue };
+        let (besoin, gagne) = match p.blessure {
+            Blessure::Legere { gueri_au: 0 } if p.materiel < r.materiel_legere => (r.materiel_legere - p.materiel, 0),
+            Blessure::Grave { .. } => (cout_grave, sursis),
+            _ => continue,
+        };
+        let choisi = trousses
+            .iter_mut()
+            .filter(|(_, x, m)| q.distance(*x) <= r.rayon_soins && *m >= besoin)
+            .min_by(|a, b| q.distance(a.1).total_cmp(&q.distance(b.1)).then(a.0.cmp(&b.0)));
+        let Some((j, _, m)) = choisi else { continue };
+        *m -= besoin;
+        faits.push((*j, -besoin, 0));
+        // Pansement : le matériel passe dans sa réserve ; stabilisation : le matériel est usé.
+        faits.push((k, if gagne == 0 { besoin } else { 0.0 }, gagne));
+    }
+    faits
 }
 
 /// Une nouvelle blessure : grave avec la part du catalogue ; une blessure grave en cours le
@@ -764,6 +823,23 @@ fn mettre_a_jour(
     let volants: std::collections::BTreeSet<u32> = aeronefs.iter().map(|a| a.numero).collect();
     let mut liste: Vec<_> = personnes.iter_mut().collect();
     liste.sort_unstable_by_key(|(u, ..)| u.numero);
+    // Soins des infirmiers, avant les suites des blessures.
+    let patients: Vec<Patient> = liste
+        .iter()
+        .map(|(u, m, a_bord, _, _, s)| Patient {
+            pos: m.filter(|_| a_bord.is_none()).map(|m| m.pos),
+            infirmier: catalogue.unite(u.genre).is_some_and(|t| t.infirmier) && s.peut_travailler(),
+            materiel: s.reserve[1],
+            blessure: s.blessure,
+        })
+        .collect();
+    for (rang, materiel, sursis) in soins(&r, &patients, h) {
+        let s = &mut liste[rang].5;
+        s.reserve[1] = (s.reserve[1] + materiel).max(0.0);
+        if let Blessure::Grave { meurt_au } = s.blessure {
+            s.blessure = Blessure::Grave { meurt_au: meurt_au + sursis };
+        }
+    }
     // Chefs de groupe vivants : groupe → position (au sol).
     let chefs: BTreeMap<u32, Option<Pos>> =
         liste.iter().filter(|(u, ..)| u.rang == 0).map(|(u, m, ..)| (u.groupe, m.map(|m| m.pos))).collect();
@@ -1130,6 +1206,46 @@ pub fn hacher(mut h: u64, s: &Sante) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn l_infirmier_soigne_et_stabilise_a_portee() {
+        let mut r = ReglesSante::uniformes(IdRessource(0), 1.0);
+        (r.rayon_soins, r.trousse, r.stabilisation, r.materiel_stabilisation_par_heure) = (30.0, 3.0, 0.25, 0.25);
+        r.materiel_legere = 0.2;
+        let o = Pos { tile: TileId { ix: 104, iy: 6848 }, local: [0.0, 0.0] };
+        let p = |pos: Option<Pos>, infirmier: bool, materiel: f32, blessure: Blessure| Patient {
+            pos,
+            infirmier,
+            materiel,
+            blessure,
+        };
+        let h = 1.0 / 3600.0;
+        let patients = [
+            // L'infirmier, sa trousse pleine.
+            p(Some(o), true, 3.0, Blessure::Aucune),
+            // Un blessé léger sans matériel à 10 m, un autre à 50 m (trop loin).
+            p(Some(o.offset([10.0, 0.0])), false, 0.0, Blessure::Legere { gueri_au: 0 }),
+            p(Some(o.offset([50.0, 0.0])), false, 0.0, Blessure::Legere { gueri_au: 0 }),
+            // Un blessé grave à 20 m ; un autre à bord (sans position au sol).
+            p(Some(o.offset([0.0, 20.0])), false, 0.0, Blessure::Grave { meurt_au: 1000 }),
+            p(None, false, 0.0, Blessure::Grave { meurt_au: 1000 }),
+        ];
+        let faits = soins(&r, &patients, h);
+        // Pansement : 0,2 de la trousse au blessé léger proche.
+        assert!(faits.iter().any(|&(k, m, s)| k == 1 && (m - 0.2).abs() < 1e-6 && s == 0));
+        assert!(!faits.iter().any(|&(k, ..)| k == 2 || k == 4));
+        // Stabilisation : le délai ne court plus qu'au quart, 15 ticks de sursis par seconde.
+        assert!(faits.iter().any(|&(k, m, s)| k == 3 && m == 0.0 && s == 15));
+        // La trousse paie les deux.
+        let pris: f32 = faits.iter().filter(|f| f.0 == 0).map(|f| f.1).sum();
+        assert!((pris + 0.2 + 0.25 * h).abs() < 1e-6, "{pris}");
+        // Trousse vide, ou infirmier inapte : rien.
+        let mut vide = patients;
+        vide[0].materiel = 0.0;
+        assert!(soins(&r, &vide, h).is_empty());
+        vide[0] = p(Some(o), false, 3.0, Blessure::Aucune);
+        assert!(soins(&r, &vide, h).is_empty());
+    }
 
     #[test]
     fn cases_de_100_m() {
