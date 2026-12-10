@@ -1,7 +1,7 @@
 #:schema ../../../schema/objet.schema.json
 # VBL (documentation/game-elements/units/vehicules-legers/vbl.md), version de base : véhicule
-# blindé léger de reconnaissance, rapide et discret ; deux places en plus du pilote (chef de
-# bord, un passager). Valeurs publiques approchées, toutes à vérifier ; bruit et écart :
+# blindé léger de reconnaissance, rapide et discret ; une place de passager (pilote et chef de
+# bord : l'équipage, implicite en beta 1). Valeurs publiques approchées, toutes à vérifier ; bruit et écart :
 # hypothèses, à régler en tests de jeu (D-06). Arme de bord : dotation à vérifier.
 [unite]
 itineraire = "leger"
@@ -16,7 +16,7 @@ arme = "mitrailleuse-7-62"
 dotation = 1000
 
 [unite.vehicule]
-places = 2
+places = 1
 carburant = "f-34"
 # Litres ; consommation en L/100 km.
 reservoir = 100.0
