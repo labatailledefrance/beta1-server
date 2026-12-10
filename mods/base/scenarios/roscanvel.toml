@@ -2,9 +2,9 @@
 # Scénario « roscanvel » (F-03, matériel promotionnel) : opération de reprise de la presqu'île
 # de Roscanvel depuis la FOB Ouessant. Batterie de CAESAR à la pointe est d'Ouessant (la
 # commune de Roscanvel entière est à moins de 40,1 km), Rafale C aux AASM incendiaires sur
-# leurs emplacements, NH90 et groupes aéromobiles, sapeurs, A400M chargé de matériaux de la
-# FOB à larguer. À jouer en local : météo calme (sans fichier météo), départ à 13 h
-# (--depart). Lancement : `--scenario roscanvel`.
+# leurs emplacements, NH90 et groupes aéromobiles (dont un JTAC), sapeurs, A400M chargé de
+# matériaux de la FOB à larguer. À jouer en local : météo calme (sans fichier météo), départ à
+# 13 h (--depart). Lancement : `--scenario roscanvel`.
 [scenario]
 graine = 2030
 # Assez de zombies sur la presqu'île pour le spectacle, pas trop pour la tenir.
@@ -20,11 +20,12 @@ tiles_actives = [
 sans_zombie = [{ zone = "LAMB93", x = [99, 107], y = [6845, 6850] }]
 
 # Groupes aéromobiles de la FOB, près des NH90 (premier groupe : la caméra de départ se pose sur lui).
+# Le premier emmène un JTAC : les frappes sur la presqu'île sont précises s'il est à portée.
 [[scenario.groupes]]
 zone = "LAMB93"
 x = 105309.7
 y = 6848624.8
-membres = ["chef-de-groupe", "mitrailleur", "mitrailleur", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier"]
+membres = ["chef-de-groupe", "mitrailleur", "mitrailleur", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "operateur-radio-jtac"]
 cap = 315.0
 
 [[scenario.groupes]]

@@ -6,8 +6,6 @@
 itineraire = "pieton"
 vitesse_marche = 1.4
 vitesse_course = 3.5
-# Formé au tir : un peu d'expérience au départ.
-experience = 0.2
 
 # Dotation : dix chargeurs de 20 (à vérifier).
 [[unite.armes]]

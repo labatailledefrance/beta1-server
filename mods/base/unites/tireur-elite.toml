@@ -6,7 +6,6 @@
 itineraire = "pieton"
 vitesse_marche = 1.4
 vitesse_course = 3.5
-experience = 0.5
 
 # Dotation : dix chargeurs de 7 (à vérifier).
 [[unite.armes]]

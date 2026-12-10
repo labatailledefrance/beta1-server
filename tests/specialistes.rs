@@ -1,6 +1,6 @@
 //! Spécialistes de l'infanterie : grenadier antichar qui ne tire que sur un groupe,
 //! lance-flammes qui enflamme sans abattre, JTAC qui rend les frappes précises,
-//! expérience des forces spéciales au départ.
+//! expérience au départ d'un type d'unité (aucune dans le mod `base`, A-18).
 
 mod commun;
 
@@ -51,6 +51,15 @@ tiles_actives = [{ zone = "LAMB93", x = [146, 152], y = [6837, 6838] }]
         ));
     }
     std::fs::write(d.join("essai-specialistes/scenarios/officiel.toml"), s).unwrap();
+    // Un type d'essai qui part avec de l'expérience (le mod `base` n'en donne à personne, A-18).
+    std::fs::create_dir_all(d.join("essai-specialistes/unites")).unwrap();
+    std::fs::write(
+        d.join("essai-specialistes/unites/veteran.toml"),
+        "[unite]\nitineraire = \"pieton\"\nvitesse_marche = 1.4\nvitesse_course = 3.5\nexperience = 0.8\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(d.join("essai-specialistes/locales/fr")).unwrap();
+    std::fs::write(d.join("essai-specialistes/locales/fr/essai.ftl"), "unite-veteran = Vétéran\n").unwrap();
     catalogue::charger(&d, &["base".to_owned(), "essai-specialistes".to_owned()]).unwrap()
 }
 
@@ -193,14 +202,15 @@ fn un_jtac_a_portee_rend_les_obus_precis() {
 }
 
 #[test]
-fn les_forces_speciales_partent_avec_de_l_experience() {
-    let mut a = monde(&[(146_500.0, 6_837_600.0, &["forces-speciales", "fusilier"])]);
-    let c = commun::base();
+fn l_experience_au_depart_vient_du_type() {
+    let mut a = monde(&[(146_500.0, 6_837_600.0, &["veteran", "forces-speciales"])]);
+    let c = a.world().resource::<Catalogue>().clone();
     let mut q = a.world_mut().query::<(&Unite, &Sante)>();
     let mut xp = |id: &str| {
         let g = c.id_unite(id).unwrap();
         q.iter(a.world()).find(|(u, _)| u.genre == g).map(|(_, s)| s.experience).unwrap()
     };
-    assert!((xp("forces-speciales") - 0.8).abs() < 1e-6);
-    assert_eq!(xp("fusilier"), 0.0);
+    assert!((xp("veteran") - 0.8).abs() < 1e-6);
+    // Mod `base` : personne, forces spéciales comprises (A-18).
+    assert_eq!(xp("forces-speciales"), 0.0);
 }
