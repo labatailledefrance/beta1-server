@@ -15,6 +15,8 @@ batisseurs_min = 4
 # min.
 duree = 120.0
 franchissable = true
+# Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
+modele = "emplacement-avion"
 
 [construction.emplacement]
 # Distance à l'axe d'une piste en dur sous laquelle il s'y rattache (m).

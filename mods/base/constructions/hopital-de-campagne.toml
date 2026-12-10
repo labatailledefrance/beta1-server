@@ -16,6 +16,8 @@ batisseurs_min = 2
 duree = 120.0
 # On y entre : ses cases ne ferment pas le passage.
 franchissable = true
+# Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
+modele = "hopital-de-campagne"
 
 [construction.hopital]
 lits = 4

@@ -19,6 +19,7 @@ reservoir = 62000.0
 consommation = 6200.0
 debit_plein = 1500.0
 portee_bruit = 10000.0
+# Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
 modele = "a400m"
 
 [aeronef.voilure_fixe]
