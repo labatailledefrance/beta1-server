@@ -549,8 +549,9 @@ fn travailler(
             || baties_avant
                 .iter()
                 .any(|&(g, cap, n, p)| g == c.genre && cap == c.cap && n + 1 == c.niveau && p.distance(c.pos) < EMPILE);
-        // Emprise occupée : examinée une fois par seconde quand le reste est prêt.
-        let mut occupee = c.drapeaux & C_OCCUPEE != 0 && dessous;
+        // Emprise occupée : examinée une fois par seconde quand le reste est prêt ; sans
+        // l'élément du dessous, elle l'est à chaque tick (sinon l'état clignoterait entre deux examens).
+        let mut occupee = c.drapeaux & C_OCCUPEE != 0 || !dessous;
         if examen {
             occupee = !dessous
                 || (!par_dessus(t) && positions.iter().any(|p| emprise.contient(*p, MARGE_UNITE)))

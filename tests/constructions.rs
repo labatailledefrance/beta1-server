@@ -284,8 +284,15 @@ fn empiler_puis_couper_la_vue() {
     let c = constructions(&mut a);
     assert_eq!(c.len(), 2);
     assert_eq!(c[1].niveau, 1);
-    // Le second attend le premier, puis s'élève : 3 m, plus haut que l'œil, il coupe la vue.
-    jusqu_a(&mut a, 20 * 120, |a| constructions(a).iter().all(Construction::batie));
+    // Le second attend le premier (occupé à chaque tick, sans clignoter entre deux examens),
+    // puis s'élève : 3 m, plus haut que l'œil, il coupe la vue.
+    jusqu_a(&mut a, 20 * 120, |a| {
+        let c = constructions(a);
+        if !c[0].batie() {
+            assert_ne!(c[1].drapeaux & C_OCCUPEE, 0, "niveau 1 sans dessous");
+        }
+        c.iter().all(Construction::batie)
+    });
     app::avancer_de(&mut a, 2);
     for (tile, k) in Emprise::new(ici, 0, 2.0, 2.0).cases() {
         assert_ne!(passage(&mut a, tile, k) & P_BATI, 0, "case {k}");
