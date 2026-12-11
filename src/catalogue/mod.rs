@@ -371,6 +371,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             fret: a.fret.as_ref().map(objets::Fret::compiler),
             // Plateforme : une construction, rattachée une fois toutes lues.
             largage: None,
+            reconnaissance: a.reconnaissance as f32,
         });
     }
     let mut navires: Vec<TypeNavire> = Vec::new();

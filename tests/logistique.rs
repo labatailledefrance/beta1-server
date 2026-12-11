@@ -355,13 +355,13 @@ fn reprise_exacte_en_pleine_manutention() {
     }
 }
 
-/// Sonde sur les vraies tiles d'Utah Beach (publication locale, sautée sans elle ; lancée à la
+/// Sonde sur les vraies tiles d'Ouessant (publication locale, sautée sans elle ; lancée à la
 /// main : `cargo test --profile rapide --test logistique -- --ignored --nocapture`). Le groupe
-/// de combat s'éloigne du dépôt de plage, a presque tout tiré ; le GBC 180 charge des
-/// cartouches au dépôt de plage et le ravitaille.
+/// de combat du parc de véhicules de la FOB s'éloigne de son dépôt, a presque tout tiré ; le
+/// GBC 180 charge des cartouches au dépôt et le ravitaille.
 #[test]
 #[ignore]
-fn sonde_utah() {
+fn sonde_parc_ouessant() {
     use std::time::Instant;
 
     let racine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../data/generated/beta1-local-tiles/0de50050");
@@ -384,7 +384,7 @@ fn sonde_utah() {
         let mut q = a.world_mut().query::<(&Unite, &beta1_server::unites::Mobile)>();
         let v: Vec<_> = q.iter(a.world()).map(|(u, m)| (*u, m.pos)).collect();
         let camion = v.iter().find(|(u, _)| u.genre == gbc).copied();
-        // Le groupe à mitrailleurs le plus proche du camion (celui d'Utah Beach).
+        // Le groupe à mitrailleurs le plus proche du camion (celui du parc de véhicules).
         let g = camion.and_then(|(_, pc)| {
             v.iter()
                 .filter(|(u, _)| u.genre == mitrailleur)
@@ -403,7 +403,7 @@ fn sonde_utah() {
     assert!(tous.len() > 2, "pas de dépôt sur les lieux");
     let depot = depots(&mut a).into_iter().find(|d| d.quantite(cartouches) > 0.0).unwrap();
     eprintln!("GBC {camion}, groupe {groupe:?}, dépôt {} à {:.0} m", depot.numero, depot.pos.distance(pos));
-    // Le groupe part à 700 m au nord-ouest, hors de portée du dépôt (600 m).
+    // Le groupe part à 700 m au nord-ouest, hors de portée du dépôt (450 m).
     let but = pos.offset([-500.0, 500.0]);
     ordonner(&mut a, groupe.clone(), Consigne::Rejoindre { but });
     let t0 = a.world().resource::<app::Tick>().0;

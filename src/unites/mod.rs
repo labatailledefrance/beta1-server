@@ -1593,7 +1593,7 @@ fn activer_autour(
 
 /// Tiles à activer autour de `p` : sa tile et ses 8 voisines, plus celles que touche le disque
 /// de rayon `rayon` (m).
-fn tiles_autour(p: Pos, rayon: f32) -> Vec<TileId> {
+pub(crate) fn tiles_autour(p: Pos, rayon: f32) -> Vec<TileId> {
     let n = 1.max((rayon / 1000.0).ceil() as i32 + 1);
     let mut v = Vec::new();
     for dy in -n..=n {

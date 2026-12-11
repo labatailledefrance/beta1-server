@@ -53,6 +53,8 @@ use crate::unites::{
 use crate::zombies::DT;
 use avion::Avion;
 
+/// Période de l'activation des tiles par la reconnaissance d'un drone (ticks) : 1 s.
+const RECONNAISSANCE: u64 = 20;
 /// Rayon de recherche d'une case où se poser autour du point (cases de 2 m) : 100 m.
 const RAYON_POSER: i32 = 50;
 /// Demi-côté, en cases, du carré libre exigé autour du point de poser : 18 m de côté.
@@ -636,6 +638,7 @@ pub(crate) fn vers(de: Pos, a: Pos, vitesse: f32) -> [f32; 2] {
 
 /// Boucle de réconciliation du vol : de l'ordre et de la phase à la vitesse voulue.
 fn decider(
+    tick: Res<crate::app::Tick>,
     catalogue: Res<Catalogue>,
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
@@ -685,6 +688,16 @@ fn decider(
             && !actives.0.contains_key(&but.tile)
         {
             activer.write_batch(autour(but.tile).map(ActiverTile));
+        }
+        // Reconnaissance (drone) : en vol, une fois par seconde, les tiles autour de son point
+        // d'observation, comme les drones du télépilote.
+        if t.reconnaissance > 0.0 && v.phase != PhaseVol::Pose && tick.0.is_multiple_of(RECONNAISSANCE) {
+            activer.write_batch(
+                crate::unites::tiles_autour(v.pos, t.reconnaissance)
+                    .into_iter()
+                    .filter(|x| !actives.0.contains_key(x))
+                    .map(ActiverTile),
+            );
         }
         match v.phase {
             PhaseVol::Pose => {

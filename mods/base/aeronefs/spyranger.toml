@@ -16,4 +16,7 @@ consommation = 0.4
 debit_plein = 1.0
 # Presque silencieux à sa hauteur : il n'attire pas les zombies (ZOMBIES.md).
 portee_bruit = 0.0
+# En vol, il repère les zombies autour de son point d'observation, comme les drones du
+# télépilote : les tiles dans ce rayon s'activent (m, hypothèse à régler, D-06).
+reconnaissance = 3000.0
 modele = "spyranger"
