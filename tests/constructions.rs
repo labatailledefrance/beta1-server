@@ -244,6 +244,30 @@ fn hors_de_portee_du_depot_le_chantier_attend() {
 }
 
 #[test]
+fn les_batisseurs_portent_depuis_un_depot_proche() {
+    // Un tas de 15 m de rayon (comme un dépôt au sol) à 40 m du chantier : les sapeurs y prennent
+    // le gabion ; à 60 m, hors de leur portée, le chantier attend. Le dépôt du scénario est loin.
+    for (x, proche) in [(146_540.0, true), (146_560.0, false)] {
+        let tas = format!(
+            "[[scenario.depots]]\nzone = \"LAMB93\"\nx = {x:.1}\ny = 6837600.0\nrayon = 15.0\nstocks = {{ \"gabions-hesco\" = 1.0 }}\n"
+        );
+        let mut a = monde_avec(2, 146_900.0, &tas);
+        let mur = id(&a, "essai-mur");
+        construire(&mut a, SAPEURS.to_vec(), mur, ICI, 0, 0);
+        app::avancer_de(&mut a, 1);
+        assert_eq!(constructions(&mut a).len(), 1, "chantier posé");
+        if proche {
+            jusqu_a(&mut a, 20 * 180, |a| constructions(a)[0].batie());
+        } else {
+            app::avancer_de(&mut a, 20 * 120);
+            let c = &constructions(&mut a)[0];
+            assert_eq!(c.travail, 0, "tas à 60 m");
+            assert_ne!(c.drapeaux & C_MATERIAUX, 0, "tas à 60 m");
+        }
+    }
+}
+
+#[test]
 fn empiler_puis_couper_la_vue() {
     let mut a = monde(2, 146_500.0);
     let caisse = id(&a, "essai-caisse");

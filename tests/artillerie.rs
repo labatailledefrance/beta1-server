@@ -13,7 +13,8 @@ use std::path::Path;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::Consigne;
+use beta1_common::protocol::{Consigne, GenreAlerte};
+use beta1_server::alertes::Alertes;
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::constructions::Construction;
@@ -84,6 +85,7 @@ fn mission(distance: f32) -> (Vec<Pos>, Feu, Pos) {
         consigne: Consigne::MissionDeFeu { centre, rayon: 200, coups: 3 },
     });
     let mut impacts: Vec<(u32, Pos)> = Vec::new();
+    let mut attaquee = false;
     // Mise en batterie (60 s), trois coups à 10 s, vol de 15 s : moins de 2 400 ticks.
     for _ in 0..2400 {
         app::avancer_de(&mut a, 1);
@@ -92,7 +94,10 @@ fn mission(distance: f32) -> (Vec<Pos>, Feu, Pos) {
                 impacts.push((b.numero, b.pos));
             }
         }
+        attaquee |= a.world().resource::<Alertes>().liste.iter().any(|x| x.genre == GenreAlerte::Attaquee);
     }
+    // Tirer de loin n'est pas être attaqué : pas d'alerte « unité attaquée ».
+    assert!(!attaquee, "alerte « unité attaquée » pendant la mission de feu");
     let (_, _, o, f) = caesar(&mut a);
     assert_eq!(o, Ordre::Tenir, "la mission faite, il tient");
     assert_eq!(a.world().resource::<Bilan>().explosions, 3, "trois impacts");

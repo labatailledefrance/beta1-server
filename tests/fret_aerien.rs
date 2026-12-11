@@ -165,3 +165,41 @@ fn un_autre_ordre_arrete_la_mission() {
     let (_, _, _, o, m, _) = a400m(&mut a);
     assert_eq!((o, m.0), (OrdreVol::Tenir, None));
 }
+
+#[test]
+fn largage_a_contre_sens_sur_l_axe() {
+    use beta1_server::largages::PlateformesEnVol;
+    let mut a = monde();
+    let rations = ressource(&a, "rations-de-combat");
+    let (n, ..) = a400m(&mut a);
+    // Trois plateformes de rations (24 t).
+    {
+        let mut q = a.world_mut().query::<(&Aeronef, &mut Cargaison)>();
+        let (_, mut c) = q.single_mut(a.world_mut()).unwrap();
+        c.lots = vec![(rations, 15_000.0)];
+    }
+    // Axe d'est en ouest, à l'est de la piste : il décolle vers l'est et doit le prendre à rebours.
+    let de = Pos::new(150, 6837, 300.0, 200.0);
+    let fin = Pos::new(148, 6837, 300.0, 200.0);
+    a.world_mut().write_message(OrdreJoueur { unites: vec![n], consigne: Consigne::Larguer { de, a: fin } });
+    let mut larguees: Vec<(u32, Pos)> = Vec::new();
+    jusqu_a(&mut a, 30_000, |a| {
+        for p in &a.world().resource::<PlateformesEnVol>().0 {
+            if !larguees.iter().any(|(k, _)| *k == p.numero) {
+                larguees.push((p.numero, p.de));
+            }
+        }
+        larguees.len() == 3
+    });
+    let axe = de.vector_to(fin);
+    let longueur = axe[0].hypot(axe[1]);
+    let axe = [axe[0] / longueur, axe[1] / longueur];
+    for (k, (_, p)) in larguees.iter().enumerate() {
+        let rel = de.vector_to(*p);
+        let ecart = (rel[0] * axe[1] - rel[1] * axe[0]).abs();
+        let le_long = rel[0] * axe[0] + rel[1] * axe[1];
+        assert!(ecart <= 150.0, "plateforme {k} larguée à {ecart:.0} m de l'axe");
+        // À l'aplomb de son point (tous les 60 m), à un intervalle près.
+        assert!((le_long - 60.0 * k as f32).abs() <= 60.0, "plateforme {k} à {le_long:.0} m sur l'axe");
+    }
+}
