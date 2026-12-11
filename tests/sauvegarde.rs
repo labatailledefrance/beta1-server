@@ -69,6 +69,47 @@ fn instantanes_ecrits_relus_et_tries() {
     assert!(decoder(&o[..n - 1]).is_err());
 }
 
+/// Après une mise à jour, les instantanés d'un monde précédent plus avancé (ticks plus hauts)
+/// ne passent pas devant le monde en cours : ils sont supprimés au premier instantané, le
+/// monde en cours est gardé et repris.
+#[test]
+fn rotation_par_monde() {
+    let d = commun::dossier();
+    let p = commun::ouvrir(&[&[T]]);
+    let m = app::Monde::new(commun::brest(), Some(p), "officiel").unwrap();
+    let mut a = app::app(m, 2, false);
+    app::verifier(&mut a).unwrap();
+    app::avancer_de(&mut a, 10);
+    let etat = photographier(a.world_mut()).unwrap();
+    let attendu = entete_du_monde(a.world().resource::<Catalogue>(), a.world().resource::<Donnees>());
+    assert!(attendu.serveur.contains('+'), "empreinte de l'exécutable : {}", attendu.serveur);
+    let ecrire = |e: &sauvegarde::Entete| sauvegarde::ecrire(&d, e, &encoder(e, &etat)).unwrap();
+    let ticks =
+        || -> Vec<u64> { instantanes(&d).iter().map(|f| sauvegarde::entete_du_fichier(f).unwrap().tick).collect() };
+
+    // Monde précédent : un autre serveur, plus avancé ; et un fichier illisible.
+    let ancien = sauvegarde::Entete { serveur: "0.1.0+ancien".into(), ..attendu.clone() };
+    for tick in [2_188_000, 2_194_000, 2_200_000] {
+        ecrire(&sauvegarde::Entete { tick, ..ancien.clone() });
+    }
+    std::fs::write(d.join(sauvegarde::nom(3_000_000)), b"abime").unwrap();
+    assert_eq!(instantanes(&d).len(), 4);
+    let (reprise, ecartes) = sauvegarde::le_plus_recent(&d, &attendu);
+    assert!(reprise.is_none() && ecartes.len() == 4, "{ecartes:?}");
+
+    // Premier instantané du monde en cours : seul gardé, et repris.
+    ecrire(&sauvegarde::Entete { tick: 6_000, ..attendu.clone() });
+    assert_eq!(ticks(), [6_000]);
+    let (reprise, _) = sauvegarde::le_plus_recent(&d, &attendu);
+    assert_eq!(reprise.unwrap().entete.tick, 6_000);
+
+    // Puis la rotation habituelle : les GARDES plus récents du monde.
+    for tick in [12_000, 18_000, 24_000] {
+        ecrire(&sauvegarde::Entete { tick, ..attendu.clone() });
+    }
+    assert_eq!(ticks(), [24_000, 18_000, 12_000]);
+}
+
 /// Un monde repris de son instantané continue comme s'il ne s'était pas arrêté : même hash
 /// d'état, tick après tick, que le monde continué (ordre de marche en cours compris).
 #[test]
