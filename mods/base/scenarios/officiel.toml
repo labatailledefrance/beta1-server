@@ -33,46 +33,157 @@ x = 104050.0
 y = 6848250.0
 membres = ["equipier-sanitaire", "equipier-sanitaire", "equipier-sanitaire", "equipier-sanitaire"]
 
-# Tête de pont provisoire à Utah Beach (Sainte-Marie-du-Mont, Manche) : tant que
-# les navires ne sont pas simulés, un exemplaire de chaque véhicule terrestre
-# est posé à terre, derrière la plage, au point de débarquement prévu (G-06),
-# avec un groupe de combat et un dépôt de plage. Quand les navires viendront,
-# ces forces partiront des navires au large. Lambert-93, m.
+# Parc de véhicules de la FOB Ouessant (G-06, 2026-12-11 : la tête de pont provisoire d'Utah
+# Beach est retirée, ses forces sont posées à Ouessant) : un exemplaire de chaque véhicule
+# terrestre, en ligne face à la piste (les places de la vitrine), un groupe de combat et un
+# groupe du génie ; leur dépôt au milieu de la ligne. Lambert-93, m.
 [[scenario.groupes]]
 zone = "LAMB93"
-x = 396500.0
-y = 6931650.0
-rayon_degage = 300.0
-membres = ["vbci", "griffon-vtt", "griffon-epc", "griffon-mepac", "griffon-voa", "vcp", "jaguar", "leclerc", "leclerc-xlr"]
-
-[[scenario.groupes]]
-zone = "LAMB93"
-x = 396250.0
-y = 6931400.0
-rayon_degage = 300.0
-membres = ["caesar", "crotale-ng", "samp-t", "gbc-180"]
-
-[[scenario.groupes]]
-zone = "LAMB93"
-x = 396100.0
-y = 6931200.0
-rayon_degage = 300.0
-membres = ["vps", "pvp", "vt4"]
-
-[[scenario.groupes]]
-zone = "LAMB93"
-x = 396450.0
-y = 6931550.0
-rayon_degage = 300.0
+x = 104746.5
+y = 6848706.2
 membres = ["chef-de-groupe", "fusilier", "fusilier", "mitrailleur", "fusilier", "fusilier", "fusilier", "mitrailleur"]
+cap = 148.5
 
 [[scenario.groupes]]
 zone = "LAMB93"
-x = 396350.0
-y = 6931500.0
-rayon_degage = 300.0
+x = 104695.3
+y = 6848674.9
 # Groupe du génie : il bâtit les constructions (CONSTRUCTIONS.md).
 membres = ["chef-de-groupe", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 105056.7
+y = 6848831.6
+membres = ["leclerc"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 105019.2
+y = 6848808.6
+membres = ["leclerc-xlr"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104981.6
+y = 6848785.7
+membres = ["vbci"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104944.1
+y = 6848762.7
+membres = ["jaguar"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104906.6
+y = 6848739.7
+membres = ["griffon-vtt"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104869.0
+y = 6848716.8
+membres = ["griffon-epc"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104831.5
+y = 6848693.8
+membres = ["griffon-mepac"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104794.0
+y = 6848670.8
+membres = ["griffon-voa"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104756.4
+y = 6848647.9
+membres = ["pvp"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104718.9
+y = 6848624.9
+membres = ["vt4"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104681.4
+y = 6848601.9
+membres = ["vcp"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104643.8
+y = 6848578.9
+membres = ["vps"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104606.3
+y = 6848556.0
+membres = ["gbc-180"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104568.8
+y = 6848533.0
+membres = ["caesar"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104531.3
+y = 6848510.0
+membres = ["crotale-ng"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104493.7
+y = 6848487.1
+membres = ["samp-t"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104456.2
+y = 6848464.1
+membres = ["vbl"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104418.7
+y = 6848441.1
+membres = ["serval-vpb"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104381.1
+y = 6848418.2
+membres = ["lru"]
+cap = 148.5
 
 [[scenario.groupes]]
 zone = "LAMB93"
@@ -887,15 +998,15 @@ y = 6827378.24
 membres = ["vbci"]
 cap = 337.5
 
-# Dépôt de plage de la tête de pont, sans modèle et provisoire comme elle (D-05) :
-# les véhicules à l'arrêt à moins de 600 m y font le plein. Quantité : hypothèse (D-06).
+# Dépôt du parc de véhicules de la FOB, sans modèle (D-05) : au milieu de la ligne, les
+# véhicules à l'arrêt à moins de 450 m y font le plein. Quantité : hypothèse (D-06).
 [[scenario.depots]]
 zone = "LAMB93"
-x = 396250.0
-y = 6931400.0
-rayon = 600.0
-# Carburant, munitions des armes de la tête de pont et matériaux : quantités de départ,
-# hypothèses (G-06, D-06). Une unité à l'arrêt à portée y refait ses munitions.
+x = 104719.0
+y = 6848625.0
+rayon = 450.0
+# Carburant, munitions des armes du parc et matériaux : quantités de départ, hypothèses
+# (G-06, D-06). Une unité à l'arrêt à portée y refait ses munitions.
 stocks = { "f-34" = 30000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 10000.0, "cartouche-12-7x99" = 4000.0, "obus-25x137-explosif" = 1200.0, "obus-25x137-perforant" = 600.0, "obus-40-cta" = 600.0, "obus-120-explosif" = 160.0, "obus-120-fleche" = 80.0, "rations-de-combat" = 400.0, "eau-potable" = 2000.0, "medicaments" = 20.0, "materiel-medical" = 100.0, "vetements-chauds" = 40.0, "couvertures" = 40.0, "gabions-hesco" = 48.0, "elements-en-beton-prefabriques" = 24.0, "conteneurs-maritimes-20-pieds" = 4.0, "conteneurs-maritimes-40-pieds" = 2.0 }
 
 [[scenario.depots]]

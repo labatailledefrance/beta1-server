@@ -1427,6 +1427,11 @@ pub struct Aeronef {
     /// Largage de son fret en plateformes sous voile (ordre Larguer) ; il lui faut du fret.
     #[serde(default)]
     pub largage: Option<LargageFret>,
+    /// Rayon (m) de sa reconnaissance en vol (drone) : les tiles à cette distance de son
+    /// point d'observation s'activent ; 0 (par défaut) : aucune.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 5000.0))]
+    pub reconnaissance: f64,
 }
 
 /// Navire, version minimale (UNITS.md, naval) : il navigue en ligne droite là où la mer
@@ -1539,6 +1544,7 @@ impl Aeronef {
     fn verifier(&self, erreurs: &mut Vec<String>) {
         verifier_modele(&self.modele, erreurs);
         borne("vitesse", self.vitesse, 1.0, 3000.0, erreurs);
+        borne("reconnaissance", self.reconnaissance, 0.0, 5000.0, erreurs);
         borne("vitesse_verticale", self.vitesse_verticale, 0.1, 100.0, erreurs);
         borne("hauteur_croisiere", self.hauteur_croisiere, 1.0, 15000.0, erreurs);
         if let Some(l) = &self.largage {

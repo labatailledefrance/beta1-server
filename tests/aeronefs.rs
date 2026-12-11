@@ -348,3 +348,53 @@ fn patrouille_en_cercle_puis_reserve_et_retour_au_depot() {
     assert_eq!(o, OrdreVol::Tenir);
     assert!(r.0 <= 2500.0 * 0.25 + 30.0, "{} L", r.0);
 }
+
+#[test]
+fn le_spyranger_en_vol_active_les_tiles_de_sa_reconnaissance() {
+    use beta1_common::protocol::{Forme, Patrouille};
+    // Tiles d'essai de 146 à 150 ; seules 146 et 147 sont actives au départ.
+    let tiles: Vec<TileId> = (146..=150).map(|ix| TileId { ix, iy: 6837 }).collect();
+    let d = commun::dossier();
+    std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
+    std::fs::create_dir_all(d.join("essai-drone/scenarios")).unwrap();
+    std::fs::write(
+        d.join("essai-drone/mod.toml"),
+        "id = \"essai-drone\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("essai-drone/scenarios/officiel.toml"),
+        r#"[scenario]
+graine = 2030
+densite_zombies = 0.0
+type_zombie = "ordinaire"
+zones_peuplees = []
+tiles_actives = [{ zone = "LAMB93", x = [146, 147], y = [6837, 6837] }]
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 146500.0
+y = 6837550.0
+type = "spyranger"
+carburant = 1.0
+"#,
+    )
+    .unwrap();
+    let c = catalogue::charger(&d, &["base".to_owned(), "essai-drone".to_owned()]).unwrap();
+    let rayon = c.aeronefs().iter().find(|a| a.id == "spyranger").unwrap().reconnaissance;
+    assert!(rayon >= 2500.0, "reconnaissance du Spy'Ranger : {rayon} m");
+    let p = commun::ouvrir(&[&tiles]);
+    let m = Monde::new(c, Some(p), "officiel").unwrap();
+    let mut a = app::app(m, 2, false);
+    app::avancer_de(&mut a, 40);
+    // À 2,5 km à l'est : ni la tile du drone ni ses voisines.
+    let loin = TileId { ix: 149, iy: 6837 };
+    let active = |a: &App| a.world().resource::<TilesActives>().0.contains_key(&loin);
+    app::avancer_de(&mut a, 100);
+    assert!(!active(&a), "active avant le vol");
+    let centre = Pos { tile: T, local: [0.0, 200.0] };
+    let circuit = Patrouille { centre, rayon: 300, axe: 0, forme: Forme::Cercle };
+    ordonner(&mut a, vec![0], Consigne::Patrouiller(circuit));
+    let t = jusqu_a(&mut a, 3000, |a| active(a));
+    eprintln!("tile à 2,5 km active {:.0} s après l'ordre", t as f32 / 20.0);
+    assert_ne!(aeronef(&mut a).unwrap().1.phase, PhaseVol::Pose);
+}
