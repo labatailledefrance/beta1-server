@@ -6,12 +6,15 @@
 //! du serveur, tick, hash d'état. Un instantané ne se reprend que dans le même
 //! monde : même catalogue (un mod changé change le jeu), mêmes tiles, même
 //! serveur (H-01 : une mise à jour du serveur remet le monde à zéro, sans
-//! migration). Le reste est refusé, avec sa raison.
+//! migration ; la version porte l'empreinte de l'exécutable, [`version_serveur`]).
+//! Le reste est refusé, avec sa raison.
 //!
 //! **Écriture** : fichier temporaire, `fsync`, renommage, `fsync` du dossier :
 //! un arrêt brutal laisse l'instantané précédent intact, jamais un fichier à
-//! moitié écrit. Les [`GARDES`] derniers sont gardés. Une somme BLAKE3 du
-//! contenu est vérifiée à la lecture.
+//! moitié écrit. Les [`GARDES`] derniers **de ce monde** sont gardés, ceux d'un
+//! autre monde supprimés : ils ne seront jamais repris, et un monde précédent
+//! plus avancé passerait devant le monde en cours au tri par tick. Une somme
+//! BLAKE3 du contenu est vérifiée à la lecture.
 //!
 //! **Contenu** : tout l'état simulé, flottants au bit près (P-06). Les calculs
 //! en tâche de fond en cours (itinéraires, champs de poursuite, chargement des
@@ -21,6 +24,7 @@ pub mod format;
 pub mod reprise;
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use bevy::prelude::*;
 use crossbeam_channel::{Sender, TrySendError, bounded};
@@ -59,8 +63,31 @@ pub const GARDES: usize = 3;
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
 pub const FORMAT: u32 = 10;
-/// Version du serveur, dans l'en-tête (H-01).
-pub const VERSION_SERVEUR: &str = env!("CARGO_PKG_VERSION");
+/// Octets lus au début d'un fichier pour son en-tête (largement plus que l'en-tête).
+const OCTETS_ENTETE: u64 = 64 * 1024;
+
+/// Version du serveur, dans l'en-tête (H-01) : celle du paquet, qui ne change pas d'une
+/// mise à jour à l'autre, et l'empreinte BLAKE3 de l'exécutable : une mise à jour du code
+/// seul (même catalogue, mêmes tiles) remet aussi le monde à zéro. Le même exécutable
+/// redémarré reprend son monde.
+pub fn version_serveur() -> &'static str {
+    static VERSION: OnceLock<String> = OnceLock::new();
+    VERSION.get_or_init(|| {
+        let paquet = env!("CARGO_PKG_VERSION");
+        let empreinte = std::env::current_exe().and_then(|chemin| {
+            let mut h = blake3::Hasher::new();
+            h.update_reader(std::fs::File::open(chemin)?)?;
+            Ok(h.finalize())
+        });
+        match empreinte {
+            Ok(h) => format!("{paquet}+{}", &h.to_hex()[..16]),
+            Err(e) => {
+                warn!("exécutable illisible ({e}) : version du serveur sans empreinte");
+                paquet.to_owned()
+            }
+        }
+    })
+}
 
 /// Ce qui dit de quel monde vient un instantané.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -341,10 +368,22 @@ pub fn instantanes(dossier: &Path) -> Vec<PathBuf> {
     v
 }
 
-/// Écrit `octets` dans `dossier/nom` sans jamais laisser de fichier à moitié écrit, puis
-/// ne garde que les [`GARDES`] plus récents.
-pub fn ecrire(dossier: &Path, nom: &str, octets: &[u8]) -> std::io::Result<()> {
+/// En-tête du fichier `chemin`, lu sans le reste.
+pub fn entete_du_fichier(chemin: &Path) -> Result<Entete, String> {
+    use std::io::Read;
+    let mut debut = Vec::new();
+    std::fs::File::open(chemin)
+        .and_then(|f| f.take(OCTETS_ENTETE).read_to_end(&mut debut))
+        .map_err(|e| e.to_string())?;
+    lire_entete(&debut)
+}
+
+/// Écrit l'instantané `e` (`octets`, son encodage) dans `dossier` sans jamais laisser de
+/// fichier à moitié écrit, puis ne garde que les [`GARDES`] plus récents de son monde : ceux
+/// d'un autre monde, ou illisibles, sont supprimés.
+pub fn ecrire(dossier: &Path, e: &Entete, octets: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
+    let nom = nom(e.tick);
     std::fs::create_dir_all(dossier)?;
     let tmp = dossier.join(format!("{nom}.tmp"));
     {
@@ -352,10 +391,16 @@ pub fn ecrire(dossier: &Path, nom: &str, octets: &[u8]) -> std::io::Result<()> {
         f.write_all(octets)?;
         f.sync_all()?;
     }
-    std::fs::rename(&tmp, dossier.join(nom))?;
+    std::fs::rename(&tmp, dossier.join(&nom))?;
     std::fs::File::open(dossier)?.sync_all()?;
-    for vieux in instantanes(dossier).into_iter().skip(GARDES) {
-        std::fs::remove_file(vieux)?;
+    let mut gardes = 0;
+    for f in instantanes(dossier) {
+        let du_monde = entete_du_fichier(&f).is_ok_and(|x| x.reprendre_dans(e).is_ok());
+        if du_monde && gardes < GARDES {
+            gardes += 1;
+        } else {
+            std::fs::remove_file(f)?;
+        }
     }
     Ok(())
 }
@@ -370,7 +415,7 @@ pub fn entete_de(catalogue: &Catalogue, publication: Option<&crate::tiles::Publi
     Entete {
         catalogue: catalogue.hash(),
         publication: publication.map(|p| p.id.clone()).unwrap_or_default(),
-        serveur: VERSION_SERVEUR.to_owned(),
+        serveur: version_serveur().to_owned(),
         tick: 0,
         hash: 0,
     }
@@ -401,7 +446,7 @@ impl Plugin for SauvegardePlugin {
             for (e, etat) in file.iter() {
                 let debut = std::time::Instant::now();
                 let octets = encoder(&e, &etat);
-                match ecrire(&dossier, &nom(e.tick), &octets) {
+                match ecrire(&dossier, &e, &octets) {
                     Ok(()) => info!(
                         "instantané du tick {} : {} Mo en {:.0} ms",
                         e.tick,
