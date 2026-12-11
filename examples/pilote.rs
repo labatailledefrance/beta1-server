@@ -22,7 +22,8 @@
 //!     | ravitailler UNITE DEPOT | patrouiller X Y RAYON | decontaminer X Y
 //! construire TYPE X Y CAP [NIVEAU]   chantier, cap en degrés (0 = nord, sens horaire)
 //! capture FICHIER X Y [ECHELLE INCLINAISON CAP [ATTENTE]] [CLE=VALEUR…]
-//!                                lance le client (PILOTE_CLIENT) qui capture et quitte
+//!                                lance le client (PILOTE_CLIENT) qui capture et quitte ;
+//!                                ATTENTE = S[,N,I] : une rafale de N captures tous les I s
 //! fin
 //! ```
 //!
