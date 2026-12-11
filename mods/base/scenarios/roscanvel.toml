@@ -89,8 +89,9 @@ membres = ["vt4"]
 cap = 120.0
 
 # Au large de la grève de Postermen, dans la rade : le PHA et ses deux EDA-R, qui portent
-# quatre VBCI et un groupe de combat ; il les met à l'eau (Débarquer), ils s'échouent sur
-# la grève et débarquent.
+# trois VBCI, un groupe de combat et un camion GBC 180 (deux véhicules par EDA-R) ; il les
+# met à l'eau (Débarquer), elles s'échouent sur la grève et débarquent. Le camion porte le
+# fret largué à la mairie et sur le chantier de la FOB.
 [[scenario.navires]]
 zone = "LAMB93"
 x = 143200.0
@@ -144,7 +145,15 @@ a_bord = "eda-r-1"
 zone = "LAMB93"
 x = 143200.0
 y = 6829400.0
-membres = ["vbci", "vbci"]
+membres = ["vbci"]
+cap = 270.0
+a_bord = "eda-r-2"
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 143200.0
+y = 6829400.0
+membres = ["gbc-180"]
 cap = 270.0
 a_bord = "eda-r-2"
 
@@ -3161,7 +3170,10 @@ x = 104814.4
 y = 6848595.4
 type = "a400m"
 cap = 58.5
-cargaison = { "barbeles-et-piquets" = 1200.0, "bois" = 1600.0, "materiaux-de-construction" = 16000.0, "sacs-de-sable" = 2000.0, "tentes-et-filets-de-camouflage" = 8.0 }
+# Une plateforme par ressource (8 t au plus), larguées dans l'ordre des identifiants : sur
+# l'axe d'est en ouest qui finit au-dessus de Port Euguesse, la dernière (les vivres) tombe
+# en mer.
+cargaison = { "barbeles-et-piquets" = 1200.0, "bois" = 1600.0, "gabions-hesco" = 40.0, "materiaux-de-construction" = 16000.0, "sacs-de-sable" = 2000.0, "tentes-et-filets-de-camouflage" = 8.0, "vivres-frais-et-en-vrac" = 1000.0 }
 
 [[scenario.aeronefs]]
 zone = "LAMB93"

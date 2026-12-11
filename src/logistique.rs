@@ -39,6 +39,9 @@ use crate::zombies::DT;
 pub const RAYON_MOBILE: f32 = 25.0;
 /// Rayon d'un dépôt au sol (m).
 pub const RAYON_SOL: f32 = 15.0;
+/// Un chantier prend ses matériaux à tout dépôt, ou véhicule à l'arrêt, à moins de cela (m),
+/// même hors de son rayon : les bâtisseurs les portent jusqu'à lui (CONSTRUCTIONS.md).
+pub const PORTEE_CHANTIER: f32 = 50.0;
 /// Sous cette vitesse lissée, un véhicule est à l'arrêt (m/s).
 const ARRET: f32 = 0.2;
 /// Quantité sous laquelle un lot est vide.
@@ -385,9 +388,10 @@ fn servir(
         if d.quantite.is_nan() || d.quantite <= 0.0 {
             continue;
         }
+        let portee = |rayon: f32| if d.chantier { rayon.max(PORTEE_CHANTIER) } else { rayon };
         let mut donne = 0.0;
         for depot in liste.iter_mut() {
-            if !depot.libre || depot.pos.distance(d.pos) > depot.rayon || depot.quantite(d.ressource) <= 0.0 {
+            if !depot.libre || depot.pos.distance(d.pos) > portee(depot.rayon) || depot.quantite(d.ressource) <= 0.0 {
                 continue;
             }
             donne = retirer(&mut depot.stocks, d.ressource, d.quantite);
@@ -400,7 +404,7 @@ fn servir(
         if donne == 0.0 {
             for (u, m, c) in vehicules.iter_mut() {
                 let soi = !d.chantier && u.numero == d.demandeur;
-                if soi || m.pos.distance(d.pos) > RAYON_MOBILE || c.quantite(d.ressource) <= 0.0 {
+                if soi || m.pos.distance(d.pos) > portee(RAYON_MOBILE) || c.quantite(d.ressource) <= 0.0 {
                     continue;
                 }
                 donne = c.retirer(d.ressource, d.quantite);

@@ -25,6 +25,8 @@ mods/base/            contenu du jeu : un fichier TOML par objet (unités, armes
                       textes en Fluent dans locales/fr/
 schema/               JSON Schemas des fichiers de mods, pour l'autocomplétion dans l'éditeur
 tests/                tests d'intégration
+examples/pilote.rs    pilote d'essai : joue une suite d'ordres contre un serveur local
+                      (`cargo run --release --example pilote`, commandes en tête du fichier)
 Dockerfile            image de conteneur du serveur
 ```
 

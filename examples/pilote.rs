@@ -1,0 +1,738 @@
+//! Pilote d'essai : joue une suite d'ordres contre un serveur de jeu local (recette de la
+//! démo, essais à l'écran sans souris). Il lit ses commandes sur l'entrée standard, une par
+//! ligne, les exécute dans l'ordre, et écrit ce qu'il voit sur la sortie standard.
+//! Coordonnées en Lambert-93 (m).
+//!
+//! ```text
+//! cargo run --release --example pilote -- ws://127.0.0.1:7425 < commandes
+//! ```
+//!
+//! Commandes (`#` : commentaire) :
+//!
+//! ```text
+//! vue X Y                        centre de la vue (détail des unités à 5 km autour)
+//! etat                           ce qui est vu : positions, aéronefs, navires, dépôts…
+//! attendre S                     S secondes de jeu
+//! jusqua S CONDITION             au plus S secondes de jeu, jusqu'à la condition :
+//!     echoue SEL | pose SEL | vole SEL | vide SEL | proche SEL X Y R
+//!     | stock DEPOT RESSOURCE QTE | bati TYPE N | sans-plateforme
+//! ordre SEL CONSIGNE             tenir | rejoindre X Y | embarquer SEL | debarquer
+//!     | feu X Y RAYON COUPS | frapper X1 Y1 X2 Y2 | larguer X1 Y1 X2 Y2 | batir X Y
+//!     | charger DEPOT RESSOURCE QTE (depot:N | depot=DEPOT | unite:N | X,Y) [navette]
+//!     | ravitailler UNITE DEPOT | patrouiller X Y RAYON | decontaminer X Y
+//! construire TYPE X Y CAP [NIVEAU]   chantier, cap en degrés (0 = nord, sens horaire)
+//! capture FICHIER X Y [ECHELLE INCLINAISON CAP [ATTENTE]] [CLE=VALEUR…]
+//!                                lance le client (PILOTE_CLIENT) qui capture et quitte
+//! fin
+//! ```
+//!
+//! SEL : numéros (`12,15`), genre du catalogue (`caesar`), ses n premiers par numéro
+//! (`nh90-caiman-tth*2`), ceux à moins de R m d'un point (`fusilier@X,Y,R` ; `*@X,Y,R` :
+//! tous), plusieurs reliés par `+`. DEPOT : numéro, ou `RESSOURCE@X,Y,R` (le plus proche du
+//! point qui en a).
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::io::BufRead;
+use std::net::TcpStream;
+use std::time::Duration;
+
+use beta1_common::catalogue::Catalogue;
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::{
+    AeronefVue, BATIE, ClientMessage, Consigne, ConstructionsTile, DepotVue, Destination, FINGERPRINT, FeuTile, Forme,
+    NavireVue, Patrouille, PhaseVol, ServerMessage, Sorte, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, de_niveau,
+};
+use tungstenite::{Message, WebSocket};
+
+type Erreur = Box<dyn std::error::Error>;
+
+/// Position Lambert-93 (m) d'une position de la zone 0.
+fn l93(p: Pos) -> (f32, f32) {
+    let p = p.normalized();
+    (p.tile.ix as f32 * 1000.0 + 500.0 + p.local[0], p.tile.iy as f32 * 1000.0 + 500.0 + p.local[1])
+}
+
+/// Position de la zone 0 au point Lambert-93 (m).
+fn pos(x: f64, y: f64) -> Pos {
+    let (ix, iy) = ((x / 1000.0).floor(), (y / 1000.0).floor());
+    Pos::new(ix as i32, iy as i32, (x - ix * 1000.0 - 500.0) as f32, (y - iy * 1000.0 - 500.0) as f32)
+}
+
+fn nombre(s: Option<&str>) -> Result<f64, Erreur> {
+    Ok(s.ok_or("argument manquant")?.trim().parse::<f64>()?)
+}
+
+/// Ce qu'on sait d'un numéro.
+#[derive(Clone, Copy)]
+struct Connu {
+    sorte: Sorte,
+    genre: u16,
+    pos: Pos,
+}
+
+/// Condition d'attente.
+enum Attente {
+    Tick(u64),
+    Condition { limite: u64, mots: Vec<String> },
+}
+
+#[derive(Default)]
+struct Monde {
+    tick: u64,
+    tick0: u64,
+    heure0: i64,
+    vitesse: u8,
+    joueurs: u16,
+    catalogue: Option<Catalogue>,
+    connus: BTreeMap<u32, Connu>,
+    unites: Vec<UniteVue>,
+    aeronefs: BTreeMap<u32, AeronefVue>,
+    navires: BTreeMap<u32, NavireVue>,
+    plateformes: usize,
+    munitions: usize,
+    explosions: usize,
+    depots: Vec<DepotVue>,
+    constructions: BTreeMap<TileId, ConstructionsTile>,
+    feux: BTreeMap<TileId, FeuTile>,
+    comptes: BTreeMap<TileId, u8>,
+    zombies_vus: u32,
+    alertes: BTreeMap<String, usize>,
+}
+
+impl Monde {
+    fn cat(&self) -> Option<&Catalogue> {
+        self.catalogue.as_ref()
+    }
+
+    fn nom(&self, sorte: Sorte, genre: u16) -> String {
+        let Some(c) = self.cat() else { return format!("{genre}") };
+        let c = c.contenu();
+        let g = usize::from(genre);
+        match sorte {
+            Sorte::Unite => c.unites.get(g).map(|t| t.id.clone()),
+            Sorte::Aeronef => c.aeronefs.get(g).map(|t| t.id.clone()),
+            Sorte::Navire => c.navires.get(g).map(|t| t.id.clone()),
+        }
+        .unwrap_or_else(|| format!("{genre}"))
+    }
+
+    fn ressource(&self, id: u16) -> String {
+        self.cat()
+            .and_then(|c| c.contenu().ressources.get(usize::from(id)))
+            .map_or_else(|| format!("{id}"), |r| r.id.clone())
+    }
+
+    fn construction(&self, id: u16) -> String {
+        self.cat()
+            .and_then(|c| c.contenu().constructions.get(usize::from(id)))
+            .map_or_else(|| format!("{id}"), |r| r.id.clone())
+    }
+
+    /// Heure de Paris (UTC+1 en hiver) du tick courant.
+    fn heure(&self) -> String {
+        let ms = self.heure0 + (self.tick.saturating_sub(self.tick0) as i64) * 50 + 3_600_000;
+        let s = ms.rem_euclid(86_400_000) / 1000;
+        format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    }
+
+    fn entete(&self) -> String {
+        format!("[{} t{}]", self.heure(), self.tick)
+    }
+
+    /// Numéros désignés par `sel`.
+    fn selection(&self, sel: &str) -> Result<Vec<u32>, Erreur> {
+        let mut tous = BTreeSet::new();
+        for partie in sel.split('+') {
+            if partie.chars().all(|c| c.is_ascii_digit() || c == ',') {
+                for n in partie.split(',').filter(|s| !s.is_empty()) {
+                    tous.insert(n.parse::<u32>()?);
+                }
+                continue;
+            }
+            let (genre, autour) = match partie.split_once('@') {
+                Some((g, a)) => {
+                    let v: Vec<f64> = a.split(',').map(|x| x.parse()).collect::<Result<_, _>>()?;
+                    let [x, y, r] = v[..] else { return Err(format!("@X,Y,R attendu : {partie}").into()) };
+                    (g, Some((pos(x, y), r as f32)))
+                }
+                None => (partie, None),
+            };
+            let (genre, combien) = match genre.split_once('*') {
+                Some((g, n)) if !n.is_empty() => (g, Some(n.parse::<usize>()?)),
+                _ => (genre, None),
+            };
+            let mut trouves: Vec<u32> = self
+                .connus
+                .iter()
+                .filter(|(_, c)| genre == "*" || genre.is_empty() || self.nom(c.sorte, c.genre) == genre)
+                .filter(|(_, c)| autour.is_none_or(|(p, r)| c.pos.distance(p) <= r))
+                .map(|(n, _)| *n)
+                .collect();
+            if let Some(n) = combien {
+                trouves.truncate(n);
+            }
+            if trouves.is_empty() {
+                return Err(format!("aucune unité pour « {partie} »").into());
+            }
+            tous.extend(trouves);
+        }
+        Ok(tous.into_iter().collect())
+    }
+
+    fn recevoir(&mut self, m: ServerMessage) {
+        match m {
+            ServerMessage::Welcome { tick, heure, vitesse, catalogue, .. } => {
+                self.tick = tick;
+                self.tick0 = tick;
+                self.heure0 = heure;
+                self.vitesse = vitesse;
+                self.catalogue = Catalogue::decode(&catalogue).ok();
+                println!("{} connecté, vitesse ×{vitesse}", self.entete());
+            }
+            ServerMessage::Rejected { reason } => println!("refusé : {reason:?}"),
+            ServerMessage::State { tick, joueurs } => {
+                self.tick = self.tick.max(tick);
+                self.joueurs = joueurs;
+            }
+            ServerMessage::Positions { tick, positions } => {
+                self.tick = self.tick.max(tick);
+                let mut connus: BTreeMap<u32, Connu> = positions
+                    .iter()
+                    .map(|p| (p.numero, Connu { sorte: p.sorte, genre: p.genre, pos: p.pos() }))
+                    .collect();
+                // Les positions vues de près sont plus précises.
+                for (n, c) in connus.iter_mut() {
+                    if let Some(v) = self.connus.get(n)
+                        && v.pos.distance(c.pos) < 5.0
+                    {
+                        c.pos = v.pos;
+                    }
+                }
+                self.connus = connus;
+            }
+            ServerMessage::Unites { tick, unites, aeronefs, navires, explosions, munitions, plateformes, .. } => {
+                self.tick = self.tick.max(tick);
+                for u in &unites {
+                    self.connus.insert(u.numero, Connu { sorte: Sorte::Unite, genre: u.genre, pos: u.pos });
+                }
+                let mut nouveaux = BTreeMap::new();
+                for a in aeronefs {
+                    self.connus.insert(a.numero, Connu { sorte: Sorte::Aeronef, genre: a.genre, pos: a.pos });
+                    if let Some(v) = self.aeronefs.get(&a.numero)
+                        && v.phase != a.phase
+                    {
+                        let (x, y) = l93(a.pos);
+                        println!(
+                            "{} aéronef #{} {} : {:?} → {:?} à ({x:.0}, {y:.0}), passagers {}, emport {}",
+                            self.entete(),
+                            a.numero,
+                            self.nom(Sorte::Aeronef, a.genre),
+                            v.phase,
+                            a.phase,
+                            a.passagers,
+                            a.emport
+                        );
+                    }
+                    nouveaux.insert(a.numero, a);
+                }
+                self.aeronefs = nouveaux;
+                let mut nouveaux = BTreeMap::new();
+                for n in navires {
+                    self.connus.insert(n.numero, Connu { sorte: Sorte::Navire, genre: n.genre, pos: n.pos });
+                    if let Some(v) = self.navires.get(&n.numero)
+                        && (v.echoue != n.echoue || v.unites != n.unites || v.embarcations != n.embarcations)
+                    {
+                        let (x, y) = l93(n.pos);
+                        println!(
+                            "{} navire #{} {} : échoué {}, unités {} → {}, embarcations {} → {} à ({x:.0}, {y:.0})",
+                            self.entete(),
+                            n.numero,
+                            self.nom(Sorte::Navire, n.genre),
+                            n.echoue,
+                            v.unites,
+                            n.unites,
+                            v.embarcations,
+                            n.embarcations
+                        );
+                    }
+                    nouveaux.insert(n.numero, n);
+                }
+                self.navires = nouveaux;
+                if plateformes.len() != self.plateformes {
+                    println!("{} plateformes sous voile : {} → {}", self.entete(), self.plateformes, plateformes.len());
+                }
+                self.plateformes = plateformes.len();
+                self.munitions = munitions.len();
+                if !explosions.is_empty() {
+                    let liste: Vec<String> = explosions
+                        .iter()
+                        .map(|e| {
+                            let (x, y) = l93(e.pos);
+                            format!("({x:.0}, {y:.0}){}", if e.incendiaire { " incendiaire" } else { "" })
+                        })
+                        .collect();
+                    println!("{} explosions : {}", self.entete(), liste.join(" "));
+                }
+                self.explosions += explosions.len();
+                self.unites = unites;
+            }
+            ServerMessage::Depots { tick, depots } => {
+                self.tick = self.tick.max(tick);
+                for d in &depots {
+                    let avant = self.depots.iter().find(|a| a.numero == d.numero);
+                    if avant.map(|a| &a.stocks) != Some(&d.stocks) {
+                        println!("{} dépôt {}", self.entete(), self.depot(d));
+                    }
+                }
+                for a in &self.depots {
+                    if !depots.iter().any(|d| d.numero == a.numero) {
+                        println!("{} dépôt #{} hors de vue ou disparu", self.entete(), a.numero);
+                    }
+                }
+                self.depots = depots;
+            }
+            ServerMessage::Constructions { tick, tiles } => {
+                self.tick = self.tick.max(tick);
+                for t in tiles {
+                    for c in &t.liste {
+                        let avant =
+                            self.constructions.get(&t.tile).and_then(|a| a.liste.iter().find(|x| x.numero == c.numero));
+                        let devenue_batie = c.avancement == BATIE && avant.is_none_or(|a| a.avancement != BATIE);
+                        let changement = avant.is_none_or(|a| a.drapeaux != c.drapeaux);
+                        if (devenue_batie && avant.is_some())
+                            || (avant.is_none() && c.avancement != BATIE)
+                            || (changement && avant.is_some())
+                        {
+                            let (x, y) = l93(Pos { tile: t.tile, local: c.local });
+                            println!(
+                                "{} construction #{} {} à ({x:.0}, {y:.0}) : {}{}",
+                                self.entete(),
+                                c.numero,
+                                self.construction(c.genre),
+                                if c.avancement == BATIE {
+                                    "bâtie".to_owned()
+                                } else {
+                                    format!("{} %", u32::from(c.avancement) * 100 / 255)
+                                },
+                                drapeaux_chantier(c.drapeaux)
+                            );
+                        }
+                    }
+                    self.constructions.insert(t.tile, t);
+                }
+            }
+            ServerMessage::Feux { tick, tiles } => {
+                self.tick = self.tick.max(tick);
+                for t in tiles {
+                    self.feux.insert(t.tile, t);
+                }
+            }
+            ServerMessage::Comptes { tick, tiles } => {
+                self.tick = self.tick.max(tick);
+                for (t, n) in tiles {
+                    self.comptes.insert(t, n);
+                }
+            }
+            ServerMessage::Zombies { tick, total, .. } => {
+                self.tick = self.tick.max(tick);
+                self.zombies_vus = total;
+            }
+            ServerMessage::Alertes { tick, alertes } => {
+                self.tick = self.tick.max(tick);
+                let mut a = BTreeMap::new();
+                for x in alertes {
+                    *a.entry(format!("{:?}", x.genre)).or_insert(0) += 1;
+                }
+                if a != self.alertes {
+                    println!("{} alertes : {a:?}", self.entete());
+                }
+                self.alertes = a;
+            }
+            ServerMessage::Meteo { tick, .. }
+            | ServerMessage::Densites { tick, .. }
+            | ServerMessage::Corps { tick, .. }
+            | ServerMessage::Itineraires { tick, .. }
+            | ServerMessage::Cargaisons { tick, .. } => self.tick = self.tick.max(tick),
+        }
+    }
+
+    /// Dépôt désigné par son numéro, ou par `RESSOURCE@X,Y,R` : le plus proche du point, à
+    /// moins de R m, qui a de cette ressource.
+    fn numero_depot(&self, s: &str) -> Result<u32, Erreur> {
+        let Some((r, autour)) = s.split_once('@') else { return Ok(s.parse()?) };
+        let v: Vec<f64> = autour.split(',').map(|x| x.parse()).collect::<Result<_, _>>()?;
+        let [x, y, rayon] = v[..] else { return Err(format!("RESSOURCE@X,Y,R attendu : {s}").into()) };
+        let p = pos(x, y);
+        self.depots
+            .iter()
+            .filter(|d| d.pos.distance(p) <= rayon as f32)
+            .filter(|d| d.stocks.iter().any(|(id, q)| *q > 0.0 && self.ressource(*id) == r))
+            .min_by(|a, b| a.pos.distance(p).total_cmp(&b.pos.distance(p)))
+            .map(|d| d.numero)
+            .ok_or_else(|| format!("aucun dépôt de {r} près du point").into())
+    }
+
+    fn depot(&self, d: &DepotVue) -> String {
+        let (x, y) = l93(d.pos);
+        let stocks: Vec<String> = d.stocks.iter().map(|(r, q)| format!("{} {q:.0}", self.ressource(*r))).collect();
+        format!(
+            "#{} ({x:.0}, {y:.0}) r {:.0}{} : {}",
+            d.numero,
+            d.rayon,
+            if d.mairie { " mairie" } else { "" },
+            if stocks.is_empty() { "vide".to_owned() } else { stocks.join(", ") }
+        )
+    }
+
+    fn etat(&self) {
+        println!(
+            "== {} vitesse ×{}, joueurs {}, {} numéros connus",
+            self.entete(),
+            self.vitesse,
+            self.joueurs,
+            self.connus.len()
+        );
+        let mut par_genre: BTreeMap<String, Vec<(u32, Pos)>> = BTreeMap::new();
+        for (n, c) in &self.connus {
+            par_genre.entry(self.nom(c.sorte, c.genre)).or_default().push((*n, c.pos));
+        }
+        for (g, l) in &par_genre {
+            let premiers: Vec<String> = l
+                .iter()
+                .take(8)
+                .map(|(n, p)| {
+                    let (x, y) = l93(*p);
+                    format!("#{n} ({x:.0}, {y:.0})")
+                })
+                .collect();
+            println!("  {g} ×{} : {}{}", l.len(), premiers.join(" "), if l.len() > 8 { " …" } else { "" });
+        }
+        for a in self.aeronefs.values() {
+            let (x, y) = l93(a.pos);
+            println!(
+                "  aéronef #{} {} {:?} ({x:.0}, {y:.0}) h {} carburant {} passagers {} emport {}{}",
+                a.numero,
+                self.nom(Sorte::Aeronef, a.genre),
+                a.phase,
+                a.hauteur,
+                a.carburant,
+                a.passagers,
+                a.emport,
+                a.emplacement.map_or(String::new(), |e| format!(" emplacement #{e}"))
+            );
+        }
+        for n in self.navires.values() {
+            let (x, y) = l93(n.pos);
+            println!(
+                "  navire #{} {} ({x:.0}, {y:.0}) échoué {} unités {} embarcations {}{}",
+                n.numero,
+                self.nom(Sorte::Navire, n.genre),
+                n.echoue,
+                n.unites,
+                n.embarcations,
+                n.but.map_or(String::new(), |b| {
+                    let (x, y) = l93(b);
+                    format!(" but ({x:.0}, {y:.0})")
+                })
+            );
+        }
+        let mut vues: BTreeMap<String, [usize; 4]> = BTreeMap::new();
+        for u in &self.unites {
+            let e = vues.entry(self.nom(Sorte::Unite, u.genre)).or_default();
+            e[0] += 1;
+            e[1] += usize::from(u.drapeaux & U_EN_MARCHE != 0);
+            e[2] += usize::from(u.drapeaux & U_TIRE != 0);
+            e[3] += usize::from(u.drapeaux & U_MORDUE != 0);
+        }
+        let vues: Vec<String> =
+            vues.iter().map(|(g, [n, m, t, b])| format!("{g} ×{n} (marche {m}, tir {t}, mordues {b})")).collect();
+        println!("  unités vues : {}", vues.join(", "));
+        for u in self.unites.iter().filter(|u| u.vehicule.is_some()) {
+            let (x, y) = l93(u.pos);
+            if let Some(v) = u.vehicule {
+                println!(
+                    "  véhicule #{} {} ({x:.0}, {y:.0}) carburant {} passagers {}",
+                    u.numero,
+                    self.nom(Sorte::Unite, u.genre),
+                    v.carburant,
+                    v.passagers
+                );
+            }
+        }
+        for d in &self.depots {
+            println!("  dépôt {}", self.depot(d));
+        }
+        let mut cons: BTreeMap<String, [usize; 2]> = BTreeMap::new();
+        for t in self.constructions.values() {
+            for c in &t.liste {
+                let e = cons.entry(self.construction(c.genre)).or_default();
+                e[usize::from(c.avancement == BATIE)] += 1;
+            }
+        }
+        let cons: Vec<String> = cons.iter().map(|(g, [c, b])| format!("{g} {b} bâties, {c} chantiers")).collect();
+        println!("  constructions : {}", cons.join(", "));
+        let (en_feu, brulees) = self.feux.values().fold((0, 0), |(f, b), t| (f + t.en_feu.len(), b + t.brulees.len()));
+        let presquile: f32 = self
+            .comptes
+            .iter()
+            .filter(|(t, _)| (137..=143).contains(&t.ix) && (6824..=6832).contains(&t.iy))
+            .map(|(_, n)| de_niveau(*n))
+            .sum();
+        println!(
+            "  plateformes en vol {}, munitions en vol {}, explosions depuis le début {} ; feu : {en_feu} cases en feu, {brulees} brûlées ; zombies vus {}, presqu'île ≈ {presquile:.0}",
+            self.plateformes, self.munitions, self.explosions, self.zombies_vus
+        );
+        if !self.alertes.is_empty() {
+            println!("  alertes : {:?}", self.alertes);
+        }
+    }
+
+    /// La condition `mots` est-elle remplie ?
+    fn remplie(&self, mots: &[String]) -> Result<bool, Erreur> {
+        let mot = |k: usize| mots.get(k).map(String::as_str);
+        Ok(match mot(0) {
+            Some("echoue") => {
+                self.selection(mot(1).ok_or("SEL")?)?.iter().all(|n| self.navires.get(n).is_some_and(|v| v.echoue))
+            }
+            Some("vide") => {
+                self.selection(mot(1).ok_or("SEL")?)?.iter().all(|n| self.navires.get(n).is_some_and(|v| v.unites == 0))
+            }
+            Some("pose") => self
+                .selection(mot(1).ok_or("SEL")?)?
+                .iter()
+                .all(|n| self.aeronefs.get(n).is_some_and(|a| a.phase == PhaseVol::Pose)),
+            Some("vole") => self
+                .selection(mot(1).ok_or("SEL")?)?
+                .iter()
+                .all(|n| self.aeronefs.get(n).is_some_and(|a| a.phase != PhaseVol::Pose)),
+            Some("proche") => {
+                let p = pos(nombre(mot(2))?, nombre(mot(3))?);
+                let r = nombre(mot(4))? as f32;
+                self.selection(mot(1).ok_or("SEL")?)?
+                    .iter()
+                    .all(|n| self.connus.get(n).is_some_and(|c| c.pos.distance(p) <= r))
+            }
+            Some("stock") => {
+                // Un dépôt qui n'existe pas encore (largage, déchargement à venir) : pas encore.
+                let Ok(d) = self.numero_depot(mot(1).ok_or("DEPOT")?) else { return Ok(false) };
+                let r = mot(2).ok_or("RESSOURCE")?;
+                let q = nombre(mot(3))? as f32;
+                self.depots
+                    .iter()
+                    .any(|x| x.numero == d && x.stocks.iter().any(|(id, v)| self.ressource(*id) == r && *v >= q))
+            }
+            Some("bati") => {
+                let g = mot(1).ok_or("TYPE")?;
+                let n: usize = mot(2).ok_or("N")?.parse()?;
+                self.constructions
+                    .values()
+                    .flat_map(|t| &t.liste)
+                    .filter(|c| c.avancement == BATIE && self.construction(c.genre) == g)
+                    .count()
+                    >= n
+            }
+            Some("sans-plateforme") => self.plateformes == 0,
+            _ => return Err(format!("condition inconnue : {mots:?}").into()),
+        })
+    }
+
+    fn consigne(&self, mots: &[&str]) -> Result<Consigne, Erreur> {
+        let n = |k: usize| nombre(mots.get(k).copied());
+        let p = |k: usize| -> Result<Pos, Erreur> { Ok(pos(n(k)?, n(k + 1)?)) };
+        Ok(match mots.first().copied() {
+            Some("tenir") => Consigne::Tenir,
+            Some("rejoindre") => Consigne::Rejoindre { but: p(1)? },
+            Some("embarquer") => {
+                let v = self.selection(mots.get(1).ok_or("SEL")?)?;
+                Consigne::Embarquer { vehicule: *v.first().ok_or("véhicule")? }
+            }
+            Some("debarquer") => Consigne::Debarquer,
+            Some("feu") => Consigne::MissionDeFeu { centre: p(1)?, rayon: n(3)? as u16, coups: n(4)? as u16 },
+            Some("frapper") => Consigne::Frapper { de: p(1)?, a: p(3)? },
+            Some("larguer") => Consigne::Larguer { de: p(1)?, a: p(3)? },
+            Some("batir") => Consigne::Batir { zone: p(1)? },
+            Some("decontaminer") => Consigne::Decontaminer { zone: p(1)? },
+            Some("patrouiller") => {
+                Consigne::Patrouiller(Patrouille { centre: p(1)?, rayon: n(3)? as u16, axe: 0, forme: Forme::Cercle })
+            }
+            Some("ravitailler") => {
+                Consigne::Ravitailler { unite: n(1)? as u32, depot: self.numero_depot(mots.get(2).ok_or("DEPOT")?)? }
+            }
+            Some("charger") => {
+                let depot = self.numero_depot(mots.get(1).ok_or("DEPOT")?)?;
+                let r = mots.get(2).ok_or("RESSOURCE")?;
+                let ressource = self.cat().and_then(|c| c.id_ressource(r)).ok_or("ressource inconnue")?.0;
+                let quantite = n(3)? as f32;
+                let vers = mots.get(4).ok_or("VERS")?;
+                let vers = if let Some(d) = vers.strip_prefix("depot:") {
+                    Destination::Depot(d.parse()?)
+                } else if let Some(d) = vers.strip_prefix("depot=") {
+                    Destination::Depot(self.numero_depot(d)?)
+                } else if let Some(u) = vers.strip_prefix("unite:") {
+                    Destination::Unite(u.parse()?)
+                } else {
+                    let (x, y) = vers.split_once(',').ok_or("X,Y")?;
+                    Destination::Point(pos(x.parse()?, y.parse()?))
+                };
+                Consigne::Charger { depot, ressource, quantite, vers, navette: mots.get(5) == Some(&"navette") }
+            }
+            _ => return Err(format!("consigne inconnue : {mots:?}").into()),
+        })
+    }
+}
+
+fn drapeaux_chantier(d: u8) -> String {
+    let mut s = String::new();
+    for (bit, nom) in [(1, "matériaux"), (2, "bâtisseurs"), (4, "occupée")] {
+        if d & bit != 0 {
+            s.push_str(&format!(" (attend : {nom})"));
+        }
+    }
+    s
+}
+
+/// Lance le client du pilote (`PILOTE_CLIENT`), caméra au point Lambert-93, qui capture
+/// la fenêtre dans `fichier` puis quitte.
+fn capture(mots: &[&str]) -> Result<(), Erreur> {
+    let client = std::env::var("PILOTE_CLIENT")?;
+    let (env, mots): (Vec<&str>, Vec<&str>) = mots.iter().partition(|m| m.contains('='));
+    let fichier = mots.get(1).ok_or("FICHIER")?;
+    let x = nombre(mots.get(2).copied())? / 1000.0;
+    let y = nombre(mots.get(3).copied())? / 1000.0;
+    let mut depart = format!("{x:.4},{y:.4}");
+    for k in 4..7 {
+        if let Some(v) = mots.get(k) {
+            depart.push_str(&format!(",{v}"));
+        }
+    }
+    let attente = mots.get(7).copied().unwrap_or("20");
+    let journal = std::fs::File::create(format!("{fichier}.log"))?;
+    std::process::Command::new(client)
+        .envs(env.iter().filter_map(|m| m.split_once('=')))
+        .env("LBDF_DEPART", depart)
+        .env("LBDF_CAPTURE", format!("{fichier},{attente}"))
+        .env("LBDF_INTRO", "0")
+        .stdout(journal.try_clone()?)
+        .stderr(journal)
+        .spawn()?;
+    Ok(())
+}
+
+fn envoyer(ws: &mut WebSocket<TcpStream>, m: &ClientMessage) -> Result<(), Erreur> {
+    ws.send(Message::Binary(m.encode().into()))?;
+    Ok(())
+}
+
+fn main() -> Result<(), Erreur> {
+    let url = std::env::args().nth(1).unwrap_or_else(|| "ws://127.0.0.1:7425".to_owned());
+    let hote = url.trim_start_matches("ws://").split('/').next().unwrap_or_default().to_owned();
+    let flux = TcpStream::connect(&hote)?;
+    let (mut ws, _) = tungstenite::client(url.as_str(), flux).map_err(|e| format!("handshake : {e}"))?;
+    ws.get_mut().set_read_timeout(Some(Duration::from_millis(20)))?;
+    envoyer(&mut ws, &ClientMessage::Hello { fingerprint: FINGERPRINT })?;
+
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for ligne in std::io::stdin().lock().lines().map_while(Result::ok) {
+            if tx.send(ligne).is_err() {
+                break;
+            }
+        }
+    });
+
+    let mut monde = Monde::default();
+    let mut file: VecDeque<String> = VecDeque::new();
+    let mut attente: Option<Attente> = None;
+    loop {
+        while let Ok(l) = rx.try_recv() {
+            file.push_back(l);
+        }
+        match ws.read() {
+            Ok(Message::Binary(b)) => match ServerMessage::decode(&b) {
+                Ok(m) => monde.recevoir(m),
+                Err(e) => println!("message illisible : {e:?}"),
+            },
+            Ok(Message::Close(_)) => {
+                println!("{} connexion fermée", monde.entete());
+                return Ok(());
+            }
+            Ok(_) => {}
+            Err(tungstenite::Error::Io(e))
+                if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+            Err(e) => return Err(e.into()),
+        }
+        if monde.catalogue.is_none() {
+            continue;
+        }
+        // Attente en cours.
+        match &attente {
+            Some(Attente::Tick(t)) if monde.tick < *t => continue,
+            Some(Attente::Condition { limite, mots }) => {
+                match monde.remplie(mots) {
+                    Ok(true) => println!("{} condition remplie : {}", monde.entete(), mots.join(" ")),
+                    Ok(false) if monde.tick < *limite => continue,
+                    Ok(false) => println!("{} DÉLAI DÉPASSÉ : {}", monde.entete(), mots.join(" ")),
+                    Err(e) => println!("{} condition illisible ({e}) : {}", monde.entete(), mots.join(" ")),
+                }
+                attente = None;
+            }
+            _ => attente = None,
+        }
+        let Some(ligne) = file.pop_front() else { continue };
+        let ligne = ligne.split('#').next().unwrap_or_default().trim().to_owned();
+        let mots: Vec<&str> = ligne.split_whitespace().collect();
+        let Some(&commande) = mots.first() else { continue };
+        println!("{} > {ligne}", monde.entete());
+        let r: Result<(), Erreur> = (|| {
+            match commande {
+                "vue" => {
+                    let p = pos(nombre(mots.get(1).copied())?, nombre(mots.get(2).copied())?);
+                    envoyer(&mut ws, &ClientMessage::vue(p, 1500.0))?;
+                }
+                "etat" => monde.etat(),
+                "attendre" => {
+                    let s = nombre(mots.get(1).copied())?;
+                    attente = Some(Attente::Tick(monde.tick + (s * 20.0) as u64));
+                }
+                "jusqua" => {
+                    let s = nombre(mots.get(1).copied())?;
+                    attente = Some(Attente::Condition {
+                        limite: monde.tick + (s * 20.0) as u64,
+                        mots: mots[2..].iter().map(|m| (*m).to_owned()).collect(),
+                    });
+                }
+                "ordre" => {
+                    let unites = monde.selection(mots.get(1).ok_or("SEL")?)?;
+                    let consigne = monde.consigne(&mots[2..])?;
+                    println!("    unités {unites:?}");
+                    envoyer(&mut ws, &ClientMessage::Ordre { unites, consigne })?;
+                }
+                "construire" => {
+                    let id = mots.get(1).ok_or("TYPE")?;
+                    let construction = monde
+                        .cat()
+                        .and_then(|c| c.contenu().constructions.iter().position(|t| t.id == *id))
+                        .ok_or("construction inconnue")? as u16;
+                    let p = pos(nombre(mots.get(2).copied())?, nombre(mots.get(3).copied())?);
+                    let compas = nombre(mots.get(4).copied())?;
+                    let cap = ((90.0 - compas) / 360.0 * 256.0).round().rem_euclid(256.0) as u8;
+                    let niveau = mots.get(5).map_or(Ok(0), |n| n.parse::<u8>())?;
+                    let consigne = Consigne::Construire { construction, pos: p, cap, niveau };
+                    envoyer(&mut ws, &ClientMessage::Ordre { unites: Vec::new(), consigne })?;
+                }
+                "capture" => capture(&mots)?,
+                "fin" => return Err("fin".into()),
+                _ => return Err(format!("commande inconnue : {commande}").into()),
+            }
+            Ok(())
+        })();
+        match r {
+            Err(e) if e.to_string() == "fin" => {
+                println!("{} fin", monde.entete());
+                return Ok(());
+            }
+            Err(e) => println!("{} ERREUR : {e}", monde.entete()),
+            Ok(()) => {}
+        }
+    }
+}

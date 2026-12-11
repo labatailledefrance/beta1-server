@@ -97,7 +97,12 @@ fn relever(
         if (u.rang, u.numero) < (a.0, a.1) {
             *a = (u.rang, u.numero, m.pos);
         }
-        let tire = feu.is_some_and(|f| f.armes.iter().any(|a| a.total > 0 && recent(a.dernier)));
+        // Un tir indirect (mission de feu, à des kilomètres) ne met pas le groupe au combat.
+        let dotations = catalogue.unite(u.genre).map(|t| t.armes.as_slice()).unwrap_or_default();
+        let direct =
+            |k: usize| dotations.get(k).and_then(|d| catalogue.arme(d.arme)).is_none_or(|a| a.indirect.is_none());
+        let tire =
+            feu.is_some_and(|f| f.armes.iter().enumerate().any(|(k, a)| a.total > 0 && recent(a.dernier) && direct(k)));
         if tire || mordue.is_some_and(|x| recent(x.depuis)) {
             combats.insert(u.groupe, (0, 0, m.pos));
         }

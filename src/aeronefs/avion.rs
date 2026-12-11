@@ -64,6 +64,14 @@ const REMISE_DE_GAZ: f32 = 400.0;
 const VISEE: f32 = 2500.0;
 /// Le point d'entrée de l'axe de frappe est à cela en amont du premier point visé, en plus de la portée de largage (m).
 const ENTREE: f32 = 6000.0;
+/// Cosinus de l'écart de cap au-delà duquel il n'est pas aligné sur un axe de frappe (45°) :
+/// il ne le prend pas à contre-sens.
+const ALIGNE: f32 = std::f32::consts::FRAC_1_SQRT_2;
+/// Fret : une plateforme ne part qu'avec l'avion à moins de cela de l'axe (m), cap sur l'axe
+/// à 20° près, et à moins d'un intervalle après son point ; sinon il refait un passage.
+const ECART_LARGAGE: f32 = 150.0;
+/// Cosinus de 20°.
+const ALIGNE_LARGAGE: f32 = 0.94;
 /// Posé à moins de cela du point demandé, il ne redécolle pas (m).
 pub(crate) const DEJA_LA: f32 = 3000.0;
 /// Rayon minimal de l'attente (m).
@@ -571,10 +579,15 @@ pub fn decider(
                         };
                         let mut fr = fr;
                         let entree = fr.entree(portee);
-                        if !fr.sur_axe && v.pos.distance(entree) < ATTEINT {
+                        let rel = fr.de.vector_to(v.pos);
+                        let s = scalaire(rel, fr.axe);
+                        // Il prend l'axe aligné dessus, dans le couloir d'entrée (en amont du
+                        // premier point, près de l'axe) ; jamais à contre-sens.
+                        let aligne = scalaire([v.cap.cos(), v.cap.sin()], fr.axe) >= ALIGNE;
+                        let ecart = (rel[0] * fr.axe[1] - rel[1] * fr.axe[0]).abs();
+                        if !fr.sur_axe && aligne && ecart < ATTEINT && s <= 0.0 && s >= -(portee + ENTREE + ATTEINT) {
                             fr.sur_axe = true;
                         }
-                        let s = scalaire(fr.de.vector_to(v.pos), fr.axe);
                         // Au-delà du dernier point sans avoir tout largué : il refait un passage.
                         if fr.sur_axe && s > fr.de.distance(fr.a) + portee + ATTEINT {
                             fr.sur_axe = false;
@@ -586,8 +599,13 @@ pub fn decider(
                             .filter(|x| !actives.0.contains_key(x))
                             .collect();
                         activer.write_batch(manquantes.into_iter().map(ActiverTile));
+                        // À contre-sens près du point d'entrée : il va plus en amont, assez loin
+                        // pour y faire demi-tour, puis revient vers le point d'entrée, aligné.
+                        let rayon = t.vitesse / f.virage.max(1e-3);
                         let cible = if fr.sur_axe {
                             fr.de.offset([fr.axe[0] * (s + VISEE), fr.axe[1] * (s + VISEE)])
+                        } else if !aligne && v.pos.distance(entree) < 3.0 * rayon {
+                            entree.offset([-fr.axe[0] * 4.0 * rayon, -fr.axe[1] * 4.0 * rayon])
                         } else {
                             entree
                         };
@@ -1028,7 +1046,16 @@ fn larguer_fret(
 ) {
     while fr.larguees < fr.total {
         let d = f32::from(fr.larguees) * l.intervalle;
-        if scalaire(v.pos.vector_to(fr.de.offset([fr.axe[0] * d, fr.axe[1] * d])), fr.axe) > 0.0 {
+        let rel = fr.de.offset([fr.axe[0] * d, fr.axe[1] * d]).vector_to(v.pos);
+        let passe = scalaire(rel, fr.axe);
+        if passe < 0.0 {
+            break;
+        }
+        // À l'aplomb du point seulement : trop loin de l'axe, mal aligné ou point dépassé, il
+        // le manque et refera un passage.
+        let ecart = (rel[0] * fr.axe[1] - rel[1] * fr.axe[0]).abs();
+        let aligne = scalaire([v.cap.cos(), v.cap.sin()], fr.axe) >= ALIGNE_LARGAGE;
+        if passe > l.intervalle || ecart > ECART_LARGAGE || !aligne {
             break;
         }
         let Some(&(r, q)) = c.lots.iter().find(|(_, q)| *q > crate::logistique::VIDE) else {

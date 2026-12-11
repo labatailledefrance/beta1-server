@@ -158,7 +158,12 @@ impl From<Catalogue> for Monde {
 /// la boucle enchaîne autant de ticks par tick de 50 ms réelles ; les ticks eux-mêmes ne
 /// changent pas (A-02).
 pub fn accelerer(app: &mut App, vitesse: u8) {
-    app.world_mut().resource_mut::<Time<Virtual>>().set_relative_speed(f32::from(vitesse.max(1)));
+    let vitesse = vitesse.max(1);
+    let mut temps = app.world_mut().resource_mut::<Time<Virtual>>();
+    temps.set_relative_speed(f32::from(vitesse));
+    // Bevy borne le pas virtuel *après* l'accélération (250 ms par mise à jour) : sans ce
+    // relèvement, le temps n'irait pas plus vite que ×5.
+    temps.set_max_delta(Duration::from_millis(250) * u32::from(vitesse));
 }
 
 /// `App` de simulation, catalogue chargé. `paced` : boucle à 20 Hz réels

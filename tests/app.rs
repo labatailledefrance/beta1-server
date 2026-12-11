@@ -73,6 +73,18 @@ fn hash_d_etat_independant_des_threads() {
 }
 
 #[test]
+fn vitesse_seize_fois_plus_vite() {
+    // --vitesse 16 : 16 ticks par mise à jour de 50 ms réelles (et non 5, la borne de Bevy).
+    let mut a = app::app(base(), 1, false);
+    app::accelerer(&mut a, 16);
+    app::avancer_de(&mut a, 0);
+    a.update();
+    let avant = a.world().resource::<Tick>().0;
+    a.update();
+    assert_eq!(a.world().resource::<Tick>().0 - avant, 16);
+}
+
+#[test]
 fn hash_d_etat_part_du_catalogue() {
     let c = base();
     let mut a = app::app(c.clone(), 1, false);
