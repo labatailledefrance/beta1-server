@@ -530,3 +530,42 @@ fn positions_de_toutes_les_unites() {
     let m = ServerMessage::Positions { tick, positions };
     assert_eq!(ServerMessage::decode(&m.encode()), Ok(m));
 }
+
+/// `GET /etat` (H-01) : l'état du serveur sans WebSocket ; les poignées de main suivantes
+/// passent toujours.
+#[test]
+fn etat_sans_websocket() {
+    use std::io::{Read, Write};
+    let (url, s) = server();
+    s.fixer_scenario("roscanvel");
+    let _ws = bonjour(&url, &s);
+    let debut = std::time::Instant::now();
+    while s.client_count() < 1 && debut.elapsed().as_secs() < 5 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let etat = || {
+        let mut t = std::net::TcpStream::connect(url.trim_start_matches("ws://")).unwrap();
+        t.write_all(b"GET /etat HTTP/1.1\r\nHost: jeu\r\nUser-Agent: essai\r\n\r\n").unwrap();
+        let mut r = String::new();
+        t.read_to_string(&mut r).unwrap();
+        r
+    };
+    let r = etat();
+    let (entete, corps) = r.split_once("\r\n\r\n").unwrap();
+    assert!(entete.starts_with("HTTP/1.1 200 OK"), "{entete}");
+    assert!(entete.contains("Content-Type: application/json"));
+    let v: serde_json::Value = serde_json::from_str(corps).unwrap();
+    assert_eq!(
+        (v["format"].as_u64(), v["scenario"].as_str(), v["joueurs"].as_u64()),
+        (Some(1), Some("roscanvel"), Some(1))
+    );
+    let empreinte: String = FINGERPRINT[..8].iter().map(|o| format!("{o:02x}")).collect();
+    assert_eq!(v["empreinte"].as_str(), Some(empreinte.as_str()));
+    // Pas /etats ni une autre route : une poignée de main ratée, la connexion fermée sans réponse.
+    let mut t = std::net::TcpStream::connect(url.trim_start_matches("ws://")).unwrap();
+    t.write_all(b"GET /etats HTTP/1.1\r\nHost: jeu\r\n\r\n").unwrap();
+    let mut r = String::new();
+    let _ = t.read_to_string(&mut r);
+    assert!(!r.contains("\"empreinte\""));
+    bonjour(&url, &s);
+}

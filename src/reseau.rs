@@ -58,6 +58,7 @@ pub mod itineraires;
 pub mod suivi;
 
 use std::collections::BTreeMap;
+use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -490,6 +491,8 @@ pub struct Shared {
     meteo: Mutex<Option<Arc<Prevision>>>,
     /// Vue contrôle : dernier état des communes et totaux.
     controle: Mutex<Option<Arc<crate::controle::EtatControle>>>,
+    /// Scénario joué, donné par `GET /etat`.
+    scenario: Mutex<String>,
 }
 
 impl Shared {
@@ -507,6 +510,25 @@ impl Shared {
     /// Publie l'horloge du monde (heure du tick 0, lue au handshake).
     pub fn fixer_horloge(&self, h: Horloge) {
         self.heure_depart.store(h.depart, Ordering::Relaxed);
+    }
+    /// Publie le scénario joué (route `/etat`).
+    pub fn fixer_scenario(&self, s: &str) {
+        *self.scenario.lock().unwrap_or_else(PoisonError::into_inner) = s.to_owned();
+    }
+    /// Réponse de `GET /etat` (H-01) : un JSON au format stable d'une version à l'autre, que
+    /// le menu du client lit sans rejoindre la partie. `empreinte` : les 8 premiers octets du
+    /// fingerprint du protocole, en hexadécimal ; `format` ne change qu'avec ses champs.
+    pub fn etat_json(&self) -> String {
+        let empreinte: String = beta1_common::protocol::FINGERPRINT[..8].iter().map(|o| format!("{o:02x}")).collect();
+        let scenario = self.scenario.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        serde_json::json!({
+            "format": FORMAT_ETAT,
+            "empreinte": empreinte,
+            "serveur": env!("CARGO_PKG_VERSION"),
+            "scenario": scenario,
+            "joueurs": self.client_count(),
+        })
+        .to_string()
     }
     /// Publie la vitesse du temps (essai local), envoyée au handshake.
     pub fn fixer_vitesse(&self, v: u8) {
@@ -600,8 +622,61 @@ pub fn listen(listener: TcpListener, shared: Arc<Shared>) {
     });
 }
 
+/// Format de la réponse de `GET /etat`.
+pub const FORMAT_ETAT: u32 = 1;
+/// Une connexion qui ne dit pas ce qu'elle veut dans ce délai est fermée.
+const ATTENTE_REQUETE: Duration = Duration::from_secs(5);
+/// Octets lus au plus d'une requête `GET /etat` (ligne et en-têtes), qu'on jette.
+const MAX_REQUETE_ETAT: usize = 8 * 1024;
+
+/// La connexion demande-t-elle `GET /etat` ? Lit le début de la requête sans le consommer :
+/// une poignée de main WebSocket reste entière pour tungstenite.
+fn demande_etat(stream: &TcpStream) -> std::io::Result<bool> {
+    const ETAT: &[u8] = b"GET /etat";
+    let mut buf = [0u8; 16];
+    let debut = Instant::now();
+    loop {
+        let n = stream.peek(&mut buf)?;
+        if n == 0 {
+            return Ok(false);
+        }
+        if n > ETAT.len() {
+            return Ok(buf.starts_with(ETAT) && matches!(buf[ETAT.len()], b' ' | b'?'));
+        }
+        if !ETAT.starts_with(&buf[..n]) || debut.elapsed() > ATTENTE_REQUETE {
+            return Ok(false);
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Répond à `GET /etat`, puis ferme : la requête est lue (bornée) et jetée.
+fn repondre_etat(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
+    let (mut lu, mut buf) = (Vec::new(), [0u8; 1024]);
+    while !lu.windows(4).any(|w| w == b"\r\n\r\n") && lu.len() < MAX_REQUETE_ETAT {
+        let n = stream.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        lu.extend_from_slice(&buf[..n]);
+    }
+    let corps = shared.etat_json();
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n{corps}",
+        corps.len()
+    )?;
+    stream.flush()
+}
+
 fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::Error>> {
     stream.set_nodelay(true)?;
+    stream.set_read_timeout(Some(ATTENTE_REQUETE))?;
+    if demande_etat(&stream)? {
+        return Ok(repondre_etat(stream, shared)?);
+    }
+    stream.set_read_timeout(None)?;
     let config =
         WebSocketConfig::default().max_message_size(Some(MAX_CLIENT_MESSAGE)).max_frame_size(Some(MAX_CLIENT_MESSAGE));
     let mut ws = accept_with_config(stream, Some(config))?;
