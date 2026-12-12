@@ -78,10 +78,10 @@ use beta1_common::catalogue::cap_scenario;
 pub use beta1_common::catalogue::{
     AeronefInitial, Categorie, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation, Emplacement, Fret,
     Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdItineraire, IdNavire,
-    IdRegiment, IdRessource, IdUnite, IdZombie, LargageFret, MAX_MUNITIONS_ARME, Motorisation, MunitionArme,
-    NavireInitial, Regiment, ReglesSante, Scenario, StocksLieux, SurchargeMaree, Textes, TirIndirect, TypeAeronef,
-    TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeNavire, TypeRessource, TypeUnite, TypeZombie,
-    UniteCompte, VoilureFixe, identifiant_valide,
+    IdRegiment, IdRessource, IdUnite, IdZombie, Incinerateur, LargageFret, MAX_MUNITIONS_ARME, Motorisation,
+    MunitionArme, NavireInitial, Regiment, ReglesSante, Scenario, StocksLieux, SurchargeMaree, Textes, TirIndirect,
+    TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeNavire, TypeRessource, TypeUnite,
+    TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
 };
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
@@ -513,6 +513,19 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         if cout.len() < c.cout.len() {
             continue;
         }
+        let incinerateur = match &c.incinerateur {
+            Some(i) => {
+                let combustible = match i.combustible.iter().next() {
+                    Some((r, &q)) => match ressource(r, "incinerateur.combustible", &lu.chemin, &mut erreurs) {
+                        Some(x) => Some((x, q as f32)),
+                        None => continue,
+                    },
+                    None => None,
+                };
+                Some(Incinerateur { debit: i.debit as f32, portee: i.portee as f32, combustible })
+            }
+            None => None,
+        };
         // Les identifiants sont triés, donc leurs indices aussi.
         constructions.push(TypeConstruction {
             id: id.clone(),
@@ -535,6 +548,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 .as_ref()
                 .map(|e| Emplacement { portee: e.portee as f32, gabarit: gabarit(e.gabarit) }),
             hopital: c.hopital.as_ref().map(|h| Hopital { lits: h.lits, rayon: h.rayon as f32 }),
+            incinerateur,
         });
     }
     if constructions.len() > u16::MAX as usize {

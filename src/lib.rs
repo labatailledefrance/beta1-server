@@ -22,6 +22,7 @@ pub mod alertes;
 pub mod app;
 pub mod catalogue;
 pub mod constructions;
+pub mod controle;
 pub mod corps;
 pub mod determinisme;
 pub mod frappes;

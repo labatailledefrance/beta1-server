@@ -75,6 +75,8 @@ pub struct Terrain {
     pub couvertes: usize,
     /// Bâtiments où l'on peut entrer (B-02), identifiants croissants.
     pub batiments: Arc<Vec<Batiment>>,
+    /// Communes de la tile (fragments et carte à 2 m), pour la vue contrôle (A-19).
+    pub communes: Option<Arc<sections::Communes>>,
 }
 
 impl Terrain {
@@ -169,6 +171,7 @@ impl Terrain {
             estran: Arc::default(),
             couvertes: 0,
             batiments: Arc::default(),
+            communes: None,
         }
     }
 
@@ -221,8 +224,13 @@ impl Terrain {
             }
             None => Vec::new(),
         };
+        let communes = match section(SectionId::Communes)? {
+            Some(b) => Some(Arc::new(sections::communes(&b).map_err(|_| "communes invalides".to_owned())?)),
+            None => None,
+        };
         Ok(Terrain {
             id,
+            communes,
             batiments: Arc::new(batiments),
             dans_les_donnees: true,
             pistes,

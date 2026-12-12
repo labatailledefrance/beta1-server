@@ -94,6 +94,9 @@ pub struct Construction {
     pub drapeaux: u8,
     /// Emplacement d'avion : la piste où il s'est rattaché à la pose (il n'en change jamais).
     pub piste: Option<RefPiste>,
+    /// Incinérateur : la commune de sa case de 10 m, à la pose (un par commune, A-16) ;
+    /// `None` hors d'une commune connue, et pour les autres constructions.
+    pub commune: Option<u32>,
 }
 
 impl Construction {
@@ -116,6 +119,22 @@ impl Construction {
 /// L'élément du dessous de `c` est bâti (toujours vrai au sol).
 pub fn dessous_bati(c: &Construction, toutes: &[&Construction]) -> bool {
     c.niveau == 0 || toutes.iter().any(|o| c.sur(o) && o.batie())
+}
+
+/// Commune d'un incinérateur posé en `pos` (celle de sa case de 10 m, A-16), lue dans la carte
+/// des communes de sa tile ; `None` pour une autre construction, ou sans carte.
+pub fn commune_incinerateur(
+    t: &TypeConstruction,
+    pos: Pos,
+    terrain: Option<&crate::tiles::terrain::Terrain>,
+) -> Option<u32> {
+    t.incinerateur?;
+    terrain?.communes.as_ref()?.code_10m(pos.local)
+}
+
+/// Un incinérateur est déjà posé dans la commune `commune` (en chantier ou bâti).
+pub fn incinerateur_dans(commune: Option<u32>, toutes: &[&Construction]) -> bool {
+    commune.is_some() && toutes.iter().any(|o| o.commune == commune)
 }
 
 /// Cases fermées par des constructions bâties : une construction voisine peut y déborder.
@@ -279,9 +298,15 @@ fn deployer(
         let piste = rattacher(t, pos, |id| actives.0.get(&id).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain));
         // Sans publication (essais), il n'y a pas de piste : l'emplacement n'est pas examiné.
         let sans_piste = donnees.0.is_some() && t.emplacement.is_some() && piste.is_none();
+        let commune = commune_incinerateur(
+            t,
+            pos,
+            actives.0.get(&pos.tile).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain),
+        );
         let refus = refus
             .or(recouvre.then_some("emprise prise par une autre construction"))
-            .or(sans_piste.then_some("emplacement d'avion sans piste en dur à portée"));
+            .or(sans_piste.then_some("emplacement d'avion sans piste en dur à portée"))
+            .or(incinerateur_dans(commune, &toutes).then_some("un incinérateur est déjà dans cette commune"));
         if let Some(r) = refus {
             let l = crate::catalogue::lieu_de(pos);
             error!(
@@ -308,6 +333,7 @@ fn deployer(
             presents: 0,
             drapeaux: 0,
             piste,
+            commune,
         };
         prochaine.0 += 1;
         if let Some((vue, fermees)) = cases_fermees(&c, t) {
@@ -369,6 +395,7 @@ fn poser_plateformes(
             presents: 0,
             drapeaux: 0,
             piste: None,
+            commune: None,
         };
         prochaine.0 += 1;
         if let Some((vue, fermees)) = cases_fermees(&c, t) {
@@ -428,6 +455,15 @@ fn poser(
                 .is_none_or(|to| !genent((t, &emprise), (to, &Emprise::de(to, o.pos, o.cap))))
         });
         let piste = rattacher(t, pos, |id| actives.0.get(&id).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain));
+        let commune = commune_incinerateur(
+            t,
+            pos,
+            actives.0.get(&pos.tile).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain),
+        );
+        if incinerateur_dans(commune, &toutes) {
+            info!("incinérateur refusé en {:?} : la commune {} en a déjà un", pos, commune.unwrap_or(0));
+            continue;
+        }
         if !(tient && libre) || (t.emplacement.is_some() && piste.is_none()) {
             debug!("chantier {} refusé en {:?} (niveau {niveau})", t.id, pos);
             continue;
@@ -446,6 +482,7 @@ fn poser(
             presents: 0,
             drapeaux: C_BATISSEURS | if t.cout.is_empty() { 0 } else { C_MATERIAUX },
             piste,
+            commune,
         });
     }
     for c in nouvelles {
@@ -673,5 +710,6 @@ crate::sauvegarde::format::sauver_struct!(Construction {
     manque,
     presents,
     drapeaux,
-    piste
+    piste,
+    commune
 });

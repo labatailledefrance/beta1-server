@@ -370,6 +370,26 @@ pub struct Construction {
     /// Hôpital de campagne : on y opère les blessés graves (A-18).
     #[serde(default)]
     pub hopital: Option<HopitalCampagne>,
+    /// Incinérateur : on y brûle les corps (A-16) ; un par commune au plus.
+    #[serde(default)]
+    pub incinerateur: Option<Incinerateur>,
+}
+
+/// Ce qu'un incinérateur a de plus qu'une autre construction (A-16) : bâti, il est aussi un
+/// dépôt, où les équipes sanitaires qui lui sont affectées portent les corps de sa commune.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Incinerateur {
+    /// Corps brûlés par heure, au plus.
+    #[schemars(range(min = 0.1, max = 10000.0))]
+    pub debit: f64,
+    /// Distance où ses équipes cherchent les corps, dans sa commune (m).
+    #[schemars(range(min = 10.0, max = 50000.0))]
+    pub portee: f64,
+    /// Combustible brûlé par corps : quantité d'une ressource (identifiant d'un objet
+    /// `ressource`), prise à son dépôt ; sans elle, il s'arrête. Vide : il brûle sans.
+    #[serde(default)]
+    pub combustible: std::collections::BTreeMap<String, f64>,
 }
 
 /// Ce qu'un hôpital de campagne a de plus qu'une autre construction (A-18).
@@ -443,6 +463,18 @@ impl Construction {
         }
         if let Some(e) = &self.emplacement {
             borne("emplacement.portee", e.portee, 1.0, 5000.0, erreurs);
+        }
+        if let Some(i) = &self.incinerateur {
+            borne("incinerateur.debit", i.debit, 0.1, 10000.0, erreurs);
+            borne("incinerateur.portee", i.portee, 10.0, 50000.0, erreurs);
+            if i.combustible.len() > 1 {
+                erreurs.push("incinerateur.combustible : une ressource au plus".to_owned());
+            }
+            for (r, &q) in &i.combustible {
+                if !(q > 0.0 && q.is_finite()) {
+                    erreurs.push(format!("incinerateur.combustible « {r} » = {q} : plus de 0"));
+                }
+            }
         }
         verifier_modele(&self.modele, erreurs);
     }

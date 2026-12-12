@@ -1,0 +1,26 @@
+#:schema ../../../schema/objet.schema.json
+# Incinérateur (CONSTRUCTIONS.md, site d'incinération ; A-16) : on y brûle les corps de la
+# commune, au bois. Un par commune au plus. Bâti, c'est aussi un dépôt : les équipes
+# sanitaires qu'on lui affecte y portent les corps, la logistique le bois. Dimensions,
+# coût, durée, débit et bois par corps : hypothèses, à régler en tests de jeu (D-06).
+[construction]
+categorie = "soutien"
+longueur = 8.0
+largeur = 4.0
+hauteur = 2.5
+cout = { "bois" = 500.0 }
+# Les équipes sanitaires ; viendront la brigade d'évacuation des corps et les ouvriers.
+batisseurs = ["equipier-sanitaire"]
+batisseurs_min = 2
+# min.
+duree = 60.0
+# Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
+modele = "incinerateur"
+
+[construction.incinerateur]
+# Corps par heure.
+debit = 60.0
+# m : de quoi couvrir une commune.
+portee = 5000.0
+# kg par corps.
+combustible = { "bois" = 20.0 }

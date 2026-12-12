@@ -788,6 +788,17 @@
             }
           ]
         },
+        "incinerateur": {
+          "description": "Incinérateur : on y brûle les corps (A-16) ; un par commune au plus.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Incinerateur"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "largeur": {
           "description": "Largeur (m), en travers.",
           "type": "number",
@@ -1235,6 +1246,40 @@
       "required": [
         "lits",
         "rayon"
+      ]
+    },
+    "Incinerateur": {
+      "description": "Ce qu'un incinérateur a de plus qu'une autre construction (A-16) : bâti, il est aussi un\ndépôt, où les équipes sanitaires qui lui sont affectées portent les corps de sa commune.",
+      "type": "object",
+      "properties": {
+        "combustible": {
+          "description": "Combustible brûlé par corps : quantité d'une ressource (identifiant d'un objet\n`ressource`), prise à son dépôt ; sans elle, il s'arrête. Vide : il brûle sans.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          },
+          "default": {}
+        },
+        "debit": {
+          "description": "Corps brûlés par heure, au plus.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 0.1
+        },
+        "portee": {
+          "description": "Distance où ses équipes cherchent les corps, dans sa commune (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 50000.0,
+          "minimum": 10.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "debit",
+        "portee"
       ]
     },
     "Itineraire": {

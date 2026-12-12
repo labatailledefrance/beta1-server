@@ -230,7 +230,8 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         IncendiesPlugin,
         ConstructionsPlugin,
         CorpsPlugin,
-        (crate::sante::SantePlugin, crate::alertes::AlertesPlugin),
+        // Le contrôle après les zombies : leurs compteurs de départ.
+        (crate::sante::SantePlugin, crate::alertes::AlertesPlugin, crate::controle::ControlePlugin),
     ));
     // Ajoutée la dernière : elle remplace ce que les autres ont posé d'après le scénario.
     if let Some(r) = monde.reprise {

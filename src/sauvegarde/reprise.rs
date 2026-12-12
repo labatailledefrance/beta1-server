@@ -98,6 +98,7 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     world.insert_resource(Abattus(c.abattus));
     world.insert_resource(Pertes { souffle: c.pertes[0], brules: c.pertes[1], enflammes: c.pertes[2] });
     world.insert_resource(Bilan { larguees: c.bilan[0], explosions: c.bilan[1] });
+    world.insert_resource(crate::logistique::Incineres(c.incineres));
     world.insert_resource(Bruits(etat.bruits.clone()));
     world.insert_resource(BombesEnVol(etat.bombes.clone()));
     world.insert_resource(crate::largages::PlateformesEnVol(etat.plateformes.clone()));

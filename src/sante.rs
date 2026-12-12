@@ -859,6 +859,9 @@ fn mettre_a_jour(
         let (chantier, corps) = match (*ordre, pos) {
             (Ordre::Batir { chantier: Some(_), but: Some(b), .. }, Some(p)) => (p.distance(b) < AU_TRAVAIL, false),
             (Ordre::Decontaminer { but: Some(b), .. }, Some(p)) => (false, p.distance(b) < AU_TRAVAIL),
+            (Ordre::Incinerer { etape: crate::unites::EtapeIncineration::Cherche, but: Some(b), .. }, Some(p)) => {
+                (false, p.distance(b) < AU_TRAVAIL)
+            }
             _ => (false, false),
         };
         let travail = (chantier || corps) && s.peut_travailler();

@@ -14,10 +14,11 @@ src/
   tiles/              terrain du monde, lu dans les tiles de la chaîne de données
   routes/             recherche de chemin : réseau routier national, grille à pied
   zombies/            peuplement, errance, perception, poursuite
-  unites/             unités : ordres, trajets, tir, colonnes de véhicules
+  unites/             unités : ordres, trajets, tir, colonnes de véhicules, incinération
   aeronefs/           hélicoptères et avions
   logistique.rs …     un fichier par autre domaine : logistique, véhicules, constructions,
-                      feu, frappes aériennes, corps, santé, alertes, météo, hash d'état
+                      feu, frappes aériennes, corps, santé, alertes, météo, hash d'état,
+                      vue contrôle (zombies et cadavres par commune, totaux de la partie)
   sauvegarde/         instantanés du monde et reprise au redémarrage
   reseau.rs, reseau/  WebSocket, handshake, envoi de l'état à chaque client
 mods/base/            contenu du jeu : un fichier TOML par objet (unités, armes, ressources,

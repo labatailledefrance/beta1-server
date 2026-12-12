@@ -153,6 +153,32 @@ pub fn tile_pistes(t: TileId, pistes: &[([f32; 2], [f32; 2])]) -> Vec<u8> {
     )
 }
 
+/// Tile d'essai (comme [`tile_essai`]) partagée entre deux communes : `ouest` (x < 0) et
+/// `est` (x ≥ 0), carte des communes à 2 m.
+pub fn tile_communes(t: TileId, ouest: u32, est: u32) -> Vec<u8> {
+    use beta1_common::codec::Writer;
+    let octets = tile_essai(t);
+    let essai = tile::decode(&octets, true).unwrap();
+    let brut = |id| essai.section(id).unwrap().unwrap();
+    let mut w = Writer::default();
+    w.varint(2);
+    for code in [ouest, est] {
+        w.varint(u64::from(code));
+        w.varint((CELLS / 2) as u64);
+        w.varint(100);
+    }
+    let carte: Vec<u8> = (0..CELLS).map(|k| u8::from(k % GRID >= GRID / 2)).collect();
+    w.bytes(&carte);
+    tile::encode(
+        &essai.header,
+        &[
+            section(SectionId::Passable, &brut(SectionId::Passable)),
+            section(SectionId::Occupation, &brut(SectionId::Occupation)),
+            section(SectionId::Communes, &w.buf),
+        ],
+    )
+}
+
 /// Tile toute de végétation `veg`, praticable partout.
 pub fn tile_foret(t: TileId, veg: u8) -> Vec<u8> {
     let bits = vec![0xFFu8; BITMAP_LEN];
