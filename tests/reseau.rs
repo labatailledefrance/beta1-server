@@ -569,3 +569,24 @@ fn etat_sans_websocket() {
     assert!(!r.contains("\"empreinte\""));
     bonjour(&url, &s);
 }
+
+/// `GET /catalogue` (F-04) : le catalogue et l'affichage du `Welcome`, sans WebSocket.
+#[test]
+fn catalogue_sans_websocket() {
+    use std::io::{Read, Write};
+    let (url, _s) = server();
+    let mut t = std::net::TcpStream::connect(url.trim_start_matches("ws://")).unwrap();
+    t.write_all(b"GET /catalogue HTTP/1.1\r\nHost: jeu\r\n\r\n").unwrap();
+    let mut r = Vec::new();
+    t.read_to_end(&mut r).unwrap();
+    let fin = r.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    assert!(String::from_utf8_lossy(&r[..fin]).starts_with("HTTP/1.1 200 OK"));
+    let corps = &r[fin + 4..];
+    assert_eq!(&corps[..8], beta1_server::reseau::MAGIQUE_CATALOGUE);
+    let n = u32::from_le_bytes(corps[8..12].try_into().unwrap()) as usize;
+    let c = catalogue();
+    assert_eq!(&corps[12..12 + n], c.octets());
+    let m = u32::from_le_bytes(corps[12 + n..16 + n].try_into().unwrap()) as usize;
+    assert_eq!(&corps[16 + n..16 + n + m], c.affichage.octets());
+    assert_eq!(corps.len(), 16 + n + m);
+}
