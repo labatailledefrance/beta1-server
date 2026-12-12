@@ -169,6 +169,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     };
     shared.fixer_horloge(horloge);
     shared.fixer_vitesse(args.vitesse);
+    shared.fixer_scenario(&args.scenario);
     reseau::listen(TcpListener::bind(&args.listen)?, shared.clone());
     let mut app = app::app(monde, args.threads, true);
     app.insert_resource(horloge);

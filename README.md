@@ -41,7 +41,7 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 
 | Option | Rôle | Défaut |
 |---|---|---|
-| `--listen ADRESSE` | Adresse d'écoute du WebSocket, en clair (en production, le TLS est porté par un reverse proxy) | `0.0.0.0:7425` |
+| `--listen ADRESSE` | Adresse d'écoute du WebSocket, en clair : en production, le TLS est porté par un reverse proxy, qui sert aussi les données sur le même hôte (le client n'accepte que HTTPS, hors variables d'essai). Le même port répond à `GET /etat` (empreinte du protocole, joueurs, scénario), que le menu du client lit sans rejoindre la partie | `0.0.0.0:7425` |
 | `--threads N` | Threads de la simulation | `16` |
 | `--mods DOSSIER` ou `MODS` | Dossier des mods, un sous-dossier par mod | `mods` (`/mods` dans l'image) |
 | `--mod ID,…` | Mods à charger, dans l'ordre (dépendances d'abord) ; un mod chargé plus tard remplace les objets de même identifiant | `base` |
