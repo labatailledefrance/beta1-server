@@ -62,7 +62,7 @@ pub const GARDES: usize = 3;
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 10;
+pub const FORMAT: u32 = 11;
 /// Octets lus au début d'un fichier pour son en-tête (largement plus que l'en-tête).
 const OCTETS_ENTETE: u64 = 64 * 1024;
 
@@ -210,6 +210,8 @@ pub struct Compteurs {
     pub pertes: [u64; 3],
     /// Bombes larguées, explosions.
     pub bilan: [u64; 2],
+    /// Corps incinérés.
+    pub incineres: u64,
 }
 sauver_struct!(Compteurs {
     prochain_zombie,
@@ -218,7 +220,8 @@ sauver_struct!(Compteurs {
     prochain_depot,
     abattus,
     pertes,
-    bilan
+    bilan,
+    incineres
 });
 
 /// Tout l'état simulé à un tick.
@@ -522,7 +525,7 @@ fn photo(
         Res<AeronefsEnAttente>,
         Res<ConstructionsEnAttente>,
     ),
-    (prochain_zombie, prochaine_unite, prochaine_colonne, prochain_depot, abattus, pertes, bilan): (
+    (prochain_zombie, prochaine_unite, prochaine_colonne, prochain_depot, abattus, pertes, bilan, incineres): (
         Res<ProchainZombie>,
         Res<ProchaineUnite>,
         Res<ProchaineColonne>,
@@ -530,6 +533,7 @@ fn photo(
         Res<Abattus>,
         Res<Pertes>,
         Res<Bilan>,
+        Res<crate::logistique::Incineres>,
     ),
     (champs, planifications, chargements, corps): (Res<Champs>, Res<Planifications>, Res<Chargements>, Res<Corps>),
     (file_sante, carte_sanitaire, zombies_dedans): (
@@ -651,6 +655,7 @@ fn photo(
             abattus: abattus.0,
             pertes: [pertes.souffle, pertes.brules, pertes.enflammes],
             bilan: [bilan.larguees, bilan.explosions],
+            incineres: incineres.0,
         },
         groupes_en_attente: groupes.0.clone(),
         aeronefs_en_attente: attente_aeronefs.0.clone(),

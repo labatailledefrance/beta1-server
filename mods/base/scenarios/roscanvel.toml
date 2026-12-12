@@ -51,6 +51,15 @@ y = 6848580.0
 membres = ["chef-de-groupe", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur"]
 cap = 315.0
 
+# Équipe sanitaire (A-16) : elle bâtira l'incinérateur de Roscanvel, puis y portera les corps
+# de la commune.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 105410.0
+y = 6848510.0
+membres = ["equipier-sanitaire", "equipier-sanitaire", "equipier-sanitaire", "equipier-sanitaire"]
+cap = 315.0
+
 # Batterie de CAESAR à la pointe est d'Ouessant : la presqu'île de Roscanvel à portée (40 km).
 [[scenario.groupes]]
 zone = "LAMB93"
@@ -3172,8 +3181,8 @@ type = "a400m"
 cap = 58.5
 # Une plateforme par ressource (8 t au plus), larguées dans l'ordre des identifiants : sur
 # l'axe d'est en ouest qui finit au-dessus de Port Euguesse, la dernière (les vivres) tombe
-# en mer.
-cargaison = { "barbeles-et-piquets" = 1200.0, "bois" = 1600.0, "gabions-hesco" = 40.0, "materiaux-de-construction" = 16000.0, "sacs-de-sable" = 2000.0, "tentes-et-filets-de-camouflage" = 8.0, "vivres-frais-et-en-vrac" = 1000.0 }
+# en mer. Le bois sert aussi à l'incinérateur (20 kg par corps).
+cargaison = { "barbeles-et-piquets" = 1200.0, "bois" = 8000.0, "gabions-hesco" = 40.0, "materiaux-de-construction" = 16000.0, "sacs-de-sable" = 2000.0, "tentes-et-filets-de-camouflage" = 8.0, "vivres-frais-et-en-vrac" = 1000.0 }
 
 [[scenario.aeronefs]]
 zone = "LAMB93"

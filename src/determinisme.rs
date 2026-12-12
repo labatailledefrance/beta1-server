@@ -173,6 +173,10 @@ fn hacher(
                 hash3(h, but.map_or(u64::MAX, pos_bits), 0)
             }
             Ordre::Decontaminer { zone, but } => hash3(h ^ pos_bits(zone), 6, but.map_or(u64::MAX, pos_bits)),
+            Ordre::Incinerer { site, etape, but, depuis } => {
+                let h = hash3(h, 9 | u64::from(site) << 8, etape as u64);
+                hash3(h, but.map_or(u64::MAX, pos_bits), depuis)
+            }
             Ordre::Entrer { batiment, but, .. } => hash3(h ^ batiment, 7, pos_bits(but)),
             Ordre::MissionDeFeu { centre, rayon, coups, depuis } => {
                 hash3(h ^ pos_bits(centre), 8 | u64::from(coups) << 8 | u64::from(rayon.to_bits()) << 24, depuis)
@@ -347,6 +351,9 @@ fn hacher(
     d.sort_unstable_by_key(|d| d.numero);
     for d in d {
         h = hash3(h, u64::from(d.numero), u64::from(d.mairie) | u64::from(d.libre) << 1);
+        if let Some(f) = d.four {
+            h = hash3(h, u64::from(f.site), f.progres.to_bits() as u64);
+        }
         for (r, q) in &d.stocks {
             h = hash3(h, u64::from(d.numero) | u64::from(r.0) << 32, q.to_bits() as u64);
         }

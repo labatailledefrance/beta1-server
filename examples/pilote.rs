@@ -20,6 +20,7 @@
 //!     | feu X Y RAYON COUPS | frapper X1 Y1 X2 Y2 | larguer X1 Y1 X2 Y2 | batir X Y
 //!     | charger DEPOT RESSOURCE QTE (depot:N | depot=DEPOT | unite:N | X,Y) [navette]
 //!     | ravitailler UNITE DEPOT | patrouiller X Y RAYON | decontaminer X Y
+//!     | incinerer X Y (s'affecter à l'incinérateur vu le plus proche du point)
 //! construire TYPE X Y CAP [NIVEAU]   chantier, cap en degrés (0 = nord, sens horaire)
 //! capture FICHIER X Y [ECHELLE INCLINAISON CAP [ATTENTE]] [CLE=VALEUR…]
 //!                                lance le client (PILOTE_CLIENT) qui capture et quitte ;
@@ -98,6 +99,9 @@ struct Monde {
     comptes: BTreeMap<TileId, u8>,
     zombies_vus: u32,
     alertes: BTreeMap<String, usize>,
+    /// Vue contrôle : totaux de la partie et état des communes reçus.
+    bilan: Option<beta1_common::protocol::Bilan>,
+    communes: BTreeMap<u32, beta1_common::protocol::EtatCommune>,
 }
 
 impl Monde {
@@ -349,6 +353,13 @@ impl Monde {
                 }
                 self.alertes = a;
             }
+            ServerMessage::Controle { tick, bilan, communes } => {
+                self.tick = self.tick.max(tick);
+                self.bilan = Some(bilan);
+                for c in communes {
+                    self.communes.insert(c.code, c);
+                }
+            }
             ServerMessage::Meteo { tick, .. }
             | ServerMessage::Densites { tick, .. }
             | ServerMessage::Corps { tick, .. }
@@ -486,6 +497,31 @@ impl Monde {
         if !self.alertes.is_empty() {
             println!("  alertes : {:?}", self.alertes);
         }
+        if let Some(b) = self.bilan {
+            let rouges = self.communes.values().filter(|c| c.zombies > 0).count();
+            let jaunes = self.communes.values().filter(|c| c.zombies == 0 && (c.corps > 0 || !c.mairie)).count();
+            let vertes = self.communes.values().filter(|c| c.zombies == 0 && c.corps == 0 && c.mairie).count();
+            println!(
+                "  contrôle : éliminés {}, incinérés {}, restants {} ; communes {} (rouges {rouges}, jaunes {jaunes}, vertes {vertes})",
+                b.elimines,
+                b.incineres,
+                b.restants,
+                self.communes.len()
+            );
+            let avec_corps: Vec<String> =
+                self.communes.values().filter(|c| c.corps > 0).map(|c| format!("{} : {}", c.code, c.corps)).collect();
+            if !avec_corps.is_empty() {
+                println!("    cadavres : {}", avec_corps.join(", "));
+            }
+            for (code, c) in self.communes.range(29_238..=29_238).chain(self.communes.range(29_155..=29_155)) {
+                println!(
+                    "    commune {code} : {} zombies, {} cadavres, mairie {}",
+                    c.zombies,
+                    c.corps,
+                    if c.mairie { "reprise" } else { "non" }
+                );
+            }
+        }
     }
 
     /// La condition `mots` est-elle remplie ?
@@ -553,6 +589,23 @@ impl Monde {
             Some("larguer") => Consigne::Larguer { de: p(1)?, a: p(3)? },
             Some("batir") => Consigne::Batir { zone: p(1)? },
             Some("decontaminer") => Consigne::Decontaminer { zone: p(1)? },
+            Some("incinerer") => {
+                let ici = p(1)?;
+                let four = |g: u16| {
+                    self.cat()
+                        .and_then(|c| c.contenu().constructions.get(usize::from(g)))
+                        .is_some_and(|t| t.incinerateur.is_some())
+                };
+                let site = self
+                    .constructions
+                    .iter()
+                    .flat_map(|(t, l)| l.liste.iter().map(move |c| (Pos { tile: *t, local: c.local }, c)))
+                    .filter(|(_, c)| four(c.genre))
+                    .min_by(|a, b| a.0.distance(ici).total_cmp(&b.0.distance(ici)))
+                    .map(|(_, c)| c.numero)
+                    .ok_or("aucun incinérateur vu")?;
+                Consigne::Incinerer { site }
+            }
             Some("patrouiller") => {
                 Consigne::Patrouiller(Patrouille { centre: p(1)?, rayon: n(3)? as u16, axe: 0, forme: Forme::Cercle })
             }

@@ -520,6 +520,7 @@ fn appliquer_ordres(
                 | Consigne::Construire { .. }
                 | Consigne::Batir { .. }
                 | Consigne::Decontaminer { .. }
+                | Consigne::Incinerer { .. }
                 | Consigne::MissionDeFeu { .. }
                 | Consigne::Larguer { .. }
                 | Consigne::Entrer { .. } => continue,

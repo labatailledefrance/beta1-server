@@ -53,6 +53,7 @@
 //! fois dans l'instantané ([`positions`]).
 
 pub mod comptes;
+pub mod controle;
 pub mod itineraires;
 pub mod suivi;
 
@@ -83,6 +84,7 @@ use beta1_common::protocol::{
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
+pub use controle::SuiviControle;
 pub use itineraires::{Itineraires, SuiviItineraires};
 pub use suivi::Suivi;
 
@@ -486,6 +488,8 @@ pub struct Shared {
     vitesse: std::sync::atomic::AtomicU8,
     /// Prévision météo en vigueur.
     meteo: Mutex<Option<Arc<Prevision>>>,
+    /// Vue contrôle : dernier état des communes et totaux.
+    controle: Mutex<Option<Arc<crate::controle::EtatControle>>>,
 }
 
 impl Shared {
@@ -514,6 +518,14 @@ impl Shared {
     /// Publie la prévision en vigueur (lue par les threads des clients).
     pub fn publier_meteo(&self, p: Option<Arc<Prevision>>) {
         *self.meteo.lock().unwrap_or_else(PoisonError::into_inner) = p;
+    }
+    /// Publie l'état des communes et les totaux (vue contrôle, bandeau).
+    pub fn publier_controle(&self, c: Option<Arc<crate::controle::EtatControle>>) {
+        *self.controle.lock().unwrap_or_else(PoisonError::into_inner) = c;
+    }
+    /// Dernier état des communes publié.
+    pub fn controle(&self) -> Option<Arc<crate::controle::EtatControle>> {
+        self.controle.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
     /// Météo en `p` au tick `tick`.
     pub fn meteo_en(&self, p: Pos, tick: u64) -> MeteoLocale {
@@ -620,6 +632,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     let mut suivi = Suivi::default();
     let mut itineraires = SuiviItineraires::default();
     let mut comptes = SuiviComptes::default();
+    let mut controle = SuiviControle::default();
     let mut feux_envoyes: BTreeMap<TileId, u64> = BTreeMap::new();
     let mut corps_envoyes: BTreeMap<TileId, u64> = BTreeMap::new();
     let mut constructions_envoyees: BTreeMap<TileId, u64> = BTreeMap::new();
@@ -686,6 +699,9 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                         if let Some(a) = alertes_vues(inst, &mut alertes_envoyee) {
                             ws.send(Message::Binary(a.encode().into()))?;
                         }
+                        if let Some(c) = shared.controle().and_then(|e| controle.maj(&e, centre, inst.tick)) {
+                            ws.send(Message::Binary(c.encode().into()))?;
+                        }
                         let a_calculer = meteo
                             .is_none_or(|(_, t, p)| inst.tick >= t + PERIODE_METEO || p.distance(centre) > SAUT_METEO);
                         if a_calculer {
@@ -714,7 +730,10 @@ impl Plugin for ReseauPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(SharedRes(self.0.clone()))
             .add_systems(FixedUpdate, recevoir_ordres.in_set(Phase::Entrees).in_set(ReceptionOrdres))
-            .add_systems(FixedUpdate, (broadcast_state, publier_meteo).in_set(Phase::Sortie));
+            .add_systems(
+                FixedUpdate,
+                (broadcast_state, publier_meteo, publier_controle.after(crate::controle::Calcul)).in_set(Phase::Sortie),
+            );
     }
 }
 
@@ -725,6 +744,13 @@ fn recevoir_ordres(shared: Res<SharedRes>, mut ordres: MessageWriter<OrdreJoueur
 
 #[derive(Resource)]
 struct SharedRes(Arc<Shared>);
+
+/// État des communes, quand il change : aux threads des clients.
+fn publier_controle(shared: Res<SharedRes>, controle: Res<crate::controle::Controle>) {
+    if controle.is_changed() {
+        shared.0.publier_controle(controle.etat.clone());
+    }
+}
 
 /// Horloge et prévision, quand elles changent : aux threads des clients.
 fn publier_meteo(shared: Res<SharedRes>, horloge: Res<Horloge>, meteo: Res<Meteo>) {

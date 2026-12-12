@@ -70,6 +70,7 @@
 pub mod colonne;
 pub mod combat;
 pub mod evitement;
+pub mod incineration;
 pub mod trajet;
 
 use bevy::prelude::*;
@@ -240,6 +241,19 @@ pub enum Ordre {
         /// Tick de l'ordre : la mise en batterie se compte depuis lui.
         depuis: u64,
     },
+    /// Affectation à un incinérateur (A-16) : une personne sanitaire cherche les corps de sa
+    /// commune et les y porte un à un ; un véhicule qui a du fret est leur camion
+    /// ([`incineration`]).
+    Incinerer {
+        /// Numéro de l'incinérateur (une construction).
+        site: u32,
+        /// Où en est l'ordre.
+        etape: EtapeIncineration,
+        /// Point où elle va : une case de corps, l'incinérateur, un camion, un point de collecte.
+        but: Option<Pos>,
+        /// Tick de l'ordre, puis du déchargement en cours : il distingue un déchargement d'un autre.
+        depuis: u64,
+    },
     /// Ordre permanent (D-03) : tenir ravitaillé le groupe `groupe` depuis le dépôt `depot`.
     Ravitailler {
         /// Numéro du groupe (D-01).
@@ -264,6 +278,37 @@ pub enum EtapeRavitaillement {
     VersDepot = 1,
     /// Il charge, à l'arrêt.
     Chargement = 2,
+}
+
+/// Étapes d'un ordre [`Ordre::Incinerer`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum EtapeIncineration {
+    /// Une personne va chercher un corps.
+    Cherche = 0,
+    /// Une personne porte un corps au point de dépôt.
+    Porte = 1,
+    /// Un camion va à son point de collecte, ou y attend d'être chargé.
+    Collecte = 2,
+    /// Un camion rentre à l'incinérateur.
+    Retour = 3,
+    /// Un camion décharge à l'incinérateur.
+    Dechargement = 4,
+}
+
+impl crate::sauvegarde::format::Sauver for EtapeIncineration {
+    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
+        w.u8(*self as u8);
+    }
+    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
+        Ok(match r.u8()? {
+            0 => EtapeIncineration::Cherche,
+            1 => EtapeIncineration::Porte,
+            2 => EtapeIncineration::Collecte,
+            3 => EtapeIncineration::Retour,
+            4 => EtapeIncineration::Dechargement,
+            _ => return Err(beta1_common::codec::Invalid),
+        })
+    }
 }
 
 /// Étapes d'un ordre [`Ordre::Charger`].
@@ -303,7 +348,7 @@ impl Ordre {
             Ordre::Batir { but, .. } | Ordre::Decontaminer { but, .. } => but,
             Ordre::Charger { etape: Etape::VersA | Etape::VersB, but, .. } => but,
             Ordre::Charger { .. } => None,
-            Ordre::Ravitailler { but, .. } => but,
+            Ordre::Ravitailler { but, .. } | Ordre::Incinerer { but, .. } => but,
         }
     }
 }
@@ -403,6 +448,7 @@ impl Plugin for UnitesPlugin {
             .init_resource::<ProchaineColonne>()
             .init_resource::<Planifications>()
             .add_message::<OrdreJoueur>()
+            .add_message::<incineration::CorpsApportes>()
             // Le réflexe d'abri écrit ses ordres avant ceux des joueurs : tous les lecteurs le suivent.
             .add_systems(FixedUpdate, abriter.in_set(Phase::Entrees).before(ReceptionOrdres))
             .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
@@ -425,6 +471,7 @@ impl Plugin for UnitesPlugin {
                     suivre_logistique,
                     choisir_chantiers,
                     choisir_corps,
+                    incineration::incinerer,
                     trajet::planifier,
                     colonne::ranger,
                     reconcilier,
@@ -908,6 +955,28 @@ fn appliquer_ordres(
                         continue;
                     }
                     Ordre::Decontaminer { zone, but: None }
+                }
+                Consigne::Incinerer { site } => {
+                    // Les personnes sanitaires, et les véhicules qui ont un plateau ; les autres l'ignorent.
+                    let t = catalogue.unite(liste[k].1.genre);
+                    let peut = if vehicule {
+                        t.and_then(|t| t.vehicule.as_ref()).and_then(|v| v.fret).is_some_and(|f| f.volume > 0.0)
+                    } else {
+                        t.is_some_and(|t| t.sanitaire)
+                    };
+                    if !peut {
+                        continue;
+                    }
+                    match *liste[k].2 {
+                        // Déjà affectée à ce site : elle continue ce qu'elle faisait.
+                        Ordre::Incinerer { site: s, .. } if s == site => continue,
+                        _ => Ordre::Incinerer {
+                            site,
+                            etape: if vehicule { EtapeIncineration::Collecte } else { EtapeIncineration::Cherche },
+                            but: None,
+                            depuis: tick.0,
+                        },
+                    }
                 }
                 Consigne::Ravitailler { unite, depot } => {
                     let logistique = catalogue
@@ -1693,6 +1762,13 @@ impl crate::sauvegarde::format::Sauver for Ordre {
                 but.ecrire(w);
                 depuis.ecrire(w);
             }
+            Ordre::Incinerer { site, etape, but, depuis } => {
+                w.u8(9);
+                site.ecrire(w);
+                etape.ecrire(w);
+                but.ecrire(w);
+                depuis.ecrire(w);
+            }
             Ordre::Charger { depot, ressource, quantite, vers, etape, but, depuis, navette } => {
                 w.u8(4);
                 navette.ecrire(w);
@@ -1714,6 +1790,12 @@ impl crate::sauvegarde::format::Sauver for Ordre {
             2 => Ordre::Embarquer { vehicule: Sauver::lire(r)?, but: Sauver::lire(r)? },
             3 => Ordre::Batir { zone: Sauver::lire(r)?, chantier: Sauver::lire(r)?, but: Sauver::lire(r)? },
             6 => Ordre::Decontaminer { zone: Sauver::lire(r)?, but: Sauver::lire(r)? },
+            9 => Ordre::Incinerer {
+                site: Sauver::lire(r)?,
+                etape: Sauver::lire(r)?,
+                but: Sauver::lire(r)?,
+                depuis: Sauver::lire(r)?,
+            },
             7 => Ordre::Entrer { tile: Sauver::lire(r)?, batiment: Sauver::lire(r)?, but: Sauver::lire(r)? },
             8 => Ordre::MissionDeFeu {
                 centre: Sauver::lire(r)?,

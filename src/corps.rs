@@ -29,7 +29,7 @@ use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::logistique::Service;
 use crate::sante::{AU_TRAVAIL, Sante};
-use crate::unites::{Mobile, Ordre, Unite};
+use crate::unites::{EtapeIncineration, Mobile, Ordre, Unite};
 
 /// Des corps tombent à cet endroit.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
@@ -47,6 +47,14 @@ pub struct CorpsRamasses {
     pub zone: Pos,
     /// Combien.
     pub nombre: u16,
+}
+
+/// Une personne affectée à un incinérateur a ramassé un corps (phase Logistique) : elle le
+/// porte ([`crate::unites::incineration`]).
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CorpsPris {
+    /// Numéro de l'unité.
+    pub unite: u32,
 }
 
 /// Ramassage des corps (phase Logistique, avant le service des dépôts).
@@ -136,6 +144,7 @@ impl Plugin for CorpsPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Tombe>()
             .add_message::<CorpsRamasses>()
+            .add_message::<CorpsPris>()
             .init_resource::<Corps>()
             .add_systems(FixedUpdate, compter.in_set(Phase::Nettoyage).in_set(Comptage))
             .add_systems(FixedUpdate, ramasser.in_set(Phase::Logistique).in_set(Ramassage).before(Service));
@@ -150,7 +159,8 @@ fn compter(tick: Res<Tick>, mut lus: MessageReader<Tombe>, mut corps: ResMut<Cor
 }
 
 /// Une fois par seconde, ceux qui décontaminent ramassent des corps sur leur case, par numéro
-/// croissant : chacun un corps avec la chance que donne le débit des règles de santé.
+/// croissant : chacun un corps avec la chance que donne le débit des règles de santé. Ceux
+/// d'un incinérateur qui cherchent un corps aussi : ils le portent ensuite ([`CorpsPris`]).
 fn ramasser(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
@@ -158,6 +168,7 @@ fn ramasser(
     unites: Query<(&Unite, &Mobile, &Ordre, &Sante)>,
     mut corps: ResMut<Corps>,
     mut ramasses: MessageWriter<CorpsRamasses>,
+    mut pris: MessageWriter<CorpsPris>,
 ) {
     if !tick.0.is_multiple_of(crate::sante::PERIODE) {
         return;
@@ -169,7 +180,12 @@ fn ramasser(
         .iter()
         .filter_map(|(u, m, o, s)| match *o {
             Ordre::Decontaminer { zone, but: Some(b) } if s.peut_travailler() && m.pos.distance(b) < AU_TRAVAIL => {
-                Some((u.numero, zone, b))
+                Some((u.numero, Some(zone), b))
+            }
+            Ordre::Incinerer { etape: EtapeIncineration::Cherche, but: Some(b), .. }
+                if s.peut_travailler() && m.pos.distance(b) < AU_TRAVAIL =>
+            {
+                Some((u.numero, None, b))
             }
             _ => None,
         })
@@ -178,7 +194,14 @@ fn ramasser(
     for (numero, zone, b) in liste {
         let x = beta1_common::rng::uniform(beta1_common::rng::hash3(graine ^ 0x434f_5250, u64::from(numero), tick.0));
         if x < chance && corps.enlever(b, 1, tick.0) > 0 {
-            ramasses.write(CorpsRamasses { zone, nombre: 1 });
+            match zone {
+                Some(zone) => {
+                    ramasses.write(CorpsRamasses { zone, nombre: 1 });
+                }
+                None => {
+                    pris.write(CorpsPris { unite: numero });
+                }
+            }
         }
     }
 }

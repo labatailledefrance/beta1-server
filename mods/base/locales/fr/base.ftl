@@ -105,6 +105,7 @@ construction-bremer = Mur Bremer
 construction-plateforme-largage-lourd = Plateforme de largage lourd
 construction-sacs-de-sable = Mur de sacs de sable
 construction-reseau-barbeles = Réseau de barbelés
+construction-incinerateur = Incinérateur
 construction-tente = Tente
 construction-filet-de-camouflage = Filet de camouflage
 construction-tour-de-guet = Tour de guet

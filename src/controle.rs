@@ -1,0 +1,409 @@
+//! Vue contrôle (C-02, A-19) et bandeau (D-04) : par commune, les zombies en vie, les
+//! cadavres restants et sa mairie reprise ; pour la partie, les zombies éliminés, incinérés
+//! et restants. Toutes les 5 s, un état complet publié aux threads des clients, qui n'en
+//! envoient que les différences ([`crate::reseau`]).
+//!
+//! Les communes viennent de la publication : `communes.bin` (codes, mairies) et
+//! `fragments.bin` (communes et habitants de chaque tile). Sans eux, pas de vue contrôle.
+//!
+//! - **Zombies des tiles inertes** : le compteur de chaque tile, réparti entre ses communes
+//!   au prorata des habitants (P-07). Le départ se calcule une fois ; ensuite, seules les
+//!   tiles dont le compteur a changé sont reprises, comme un journal appliqué à une base.
+//! - **Zombies des tiles actives** : chacun dans la commune de sa case de 2 m.
+//! - **Cadavres** : chaque case de 10 m de la carte des corps dans la commune de son centre
+//!   (carte des communes gardée pour toute tile qui a été active), et les tas de corps.
+//! - **Mairie reprise** : le dépôt de mairie de la commune est utilisable.
+//! - **Incinérateur** : un incinérateur y est posé, en chantier ou bâti (un par commune).
+//!
+//! Lecture seule : rien de ce module n'entre dans le hash d'état.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use bevy::prelude::*;
+
+use beta1_common::communes::Communes;
+use beta1_common::fragments::{self, Fragments};
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::{Bilan, CASE_CORPS, CASES_CORPS, EtatCommune};
+use beta1_common::tile::sections;
+
+use crate::app::{Phase, Tick};
+use crate::catalogue::Catalogue;
+use crate::constructions::Construction;
+use crate::corps::Corps;
+use crate::logistique::{Depot, Incineres};
+use crate::tiles::{Donnees, TileActive, TilesActives};
+use crate::zombies::Zombies;
+use crate::zombies::batiments::ZombiesDedans;
+use crate::zombies::chasse::Abattus;
+use crate::zombies::feu::Pertes;
+use crate::zombies::stocks::Stocks;
+
+/// Période du calcul (ticks) : 5 s.
+pub const PERIODE: u64 = 100;
+/// Écart au plus entre un dépôt de mairie et la mairie d'une commune (m).
+const PORTEE_MAIRIE: f32 = 60.0;
+
+/// Communes du jeu : codes, point d'ancrage, fragments de chaque tile de l'index.
+#[derive(Debug, Default)]
+pub struct CommunesJeu {
+    /// Codes, croissants.
+    pub codes: Vec<u32>,
+    /// Point d'ancrage de chaque commune (sa mairie, sinon le centre de sa première tile) :
+    /// ce qui en est le plus proche de la vue part d'abord.
+    pub ancres: Vec<Pos>,
+    /// Par rang de l'index national : (commune, habitants).
+    pub fragments: Vec<Vec<(u32, u32)>>,
+    /// Zombies des tiles inertes au départ, par commune.
+    pub depart: Vec<u64>,
+    /// Mairies par tile : (commune, position).
+    mairies: BTreeMap<TileId, Vec<(u32, Pos)>>,
+    /// Tiles de l'index national, croissantes : le rang d'une tile est sa place ici.
+    tiles: Vec<TileId>,
+}
+
+impl CommunesJeu {
+    /// Depuis les deux fichiers, l'index national (tiles, rang) et les compteurs de départ.
+    pub fn new(communes: &Communes, frags: &Fragments, tiles: &[TileId], stocks: &Stocks) -> CommunesJeu {
+        let codes: Vec<u32> = communes.communes().iter().map(|c| c.code).collect();
+        let indice = |code: u32| codes.binary_search(&code).ok().map(|k| k as u32);
+        let fragments: Vec<Vec<(u32, u32)>> = tiles
+            .iter()
+            .map(|t| frags.de(*t).iter().filter_map(|f| Some((indice(f.code)?, f.habitants))).collect())
+            .collect();
+        let mut ancres: Vec<Option<Pos>> = communes.communes().iter().map(|c| c.mairie).collect();
+        let mut mairies: BTreeMap<TileId, Vec<(u32, Pos)>> = BTreeMap::new();
+        for (k, a) in ancres.iter().enumerate() {
+            if let Some(p) = a {
+                mairies.entry(p.tile).or_default().push((k as u32, *p));
+            }
+        }
+        for (t, f) in tiles.iter().zip(&fragments) {
+            for &(c, _) in f {
+                ancres[c as usize].get_or_insert(Pos { tile: *t, local: [0.0, 0.0] });
+            }
+        }
+        let mut depart = vec![0u64; codes.len()];
+        for (k, f) in fragments.iter().enumerate() {
+            repartir_dans(&mut depart, stocks.au_depart(k), f, 1);
+        }
+        CommunesJeu {
+            ancres: ancres
+                .into_iter()
+                .map(|a| a.unwrap_or(Pos { tile: TileId { ix: 0, iy: 0 }, local: [0.0, 0.0] }))
+                .collect(),
+            codes,
+            fragments,
+            depart,
+            mairies,
+            tiles: tiles.to_vec(),
+        }
+    }
+
+    /// Commune où vivent le plus d'habitants de la tile `t` (une tile jamais active, dont
+    /// la carte des communes n'est pas connue).
+    pub fn principale(&self, t: TileId) -> Option<usize> {
+        let k = self.tiles.binary_search(&t).ok()?;
+        self.fragments.get(k)?.iter().max_by_key(|x| (x.1, std::cmp::Reverse(x.0))).map(|x| x.0 as usize)
+    }
+
+    /// Rang de la tile `t` dans l'index national (celui de ses zombies dans les compteurs).
+    pub fn rang(&self, t: TileId) -> Option<usize> {
+        self.tiles.binary_search(&t).ok()
+    }
+
+    /// Indice de la commune de code `code`.
+    pub fn indice(&self, code: u32) -> Option<usize> {
+        self.codes.binary_search(&code).ok()
+    }
+
+    /// Commune dont la mairie est à moins de [`PORTEE_MAIRIE`] de `p`.
+    pub fn mairie_en(&self, p: Pos) -> Option<usize> {
+        let mut proche: Option<(f32, u32)> = None;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                let t = TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy };
+                for &(c, q) in self.mairies.get(&t).into_iter().flatten() {
+                    let d = q.distance(p);
+                    if d <= PORTEE_MAIRIE && proche.is_none_or(|(e, _)| d < e) {
+                        proche = Some((d, c));
+                    }
+                }
+            }
+        }
+        proche.map(|(_, c)| c as usize)
+    }
+}
+
+/// Ajoute (`signe` 1) ou retire (−1) les `n` zombies d'une tile répartis entre ses fragments.
+fn repartir_dans(compte: &mut [u64], n: u32, f: &[(u32, u32)], signe: i64) {
+    if n == 0 || f.is_empty() {
+        return;
+    }
+    let liste: Vec<fragments::Fragment> =
+        f.iter().map(|&(c, habitants)| fragments::Fragment { code: c, habitants }).collect();
+    for (part, &(c, _)) in fragments::repartir(n, &liste).into_iter().zip(f) {
+        let x = &mut compte[c as usize];
+        *x = x.saturating_add_signed(signe * i64::from(part));
+    }
+}
+
+/// Zombies des tiles inertes par commune : le départ, corrigé des tiles dont le compteur a changé.
+pub fn zombies_inertes(c: &CommunesJeu, stocks: &Stocks) -> Vec<u64> {
+    let mut z = c.depart.clone();
+    for k in stocks.ecarts() {
+        let Some(f) = c.fragments.get(k) else { continue };
+        repartir_dans(&mut z, stocks.au_depart(k), f, -1);
+        repartir_dans(&mut z, stocks.n(k), f, 1);
+    }
+    z
+}
+
+/// Commune de chaque case de 10 m d'une tile (indice + 1 ; 0 : aucune).
+fn cases_10m(c: &CommunesJeu, communes: &sections::Communes) -> Vec<u32> {
+    (0..CASES_CORPS * CASES_CORPS)
+        .map(|k| {
+            let (i, j) = ((k % CASES_CORPS) as f32, (k / CASES_CORPS) as f32);
+            let local = [(i + 0.5) * CASE_CORPS - 500.0, (j + 0.5) * CASE_CORPS - 500.0];
+            communes.code_en(local).and_then(|code| c.indice(code)).map_or(0, |x| x as u32 + 1)
+        })
+        .collect()
+}
+
+/// État publié : tick, totaux, et l'état de chaque commune avec son ancre, codes croissants.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EtatControle {
+    pub tick: u64,
+    pub bilan: Bilan,
+    pub communes: Vec<(EtatCommune, Pos)>,
+}
+
+/// Ce que le plugin garde d'un calcul à l'autre.
+#[derive(Resource, Default)]
+pub struct Controle {
+    /// Communes du jeu (absentes : pas de vue contrôle).
+    pub communes: Option<Arc<CommunesJeu>>,
+    /// Commune de chaque case de 10 m des tiles qui ont été actives.
+    cases: BTreeMap<TileId, Arc<Vec<u32>>>,
+    /// Dernier état calculé.
+    pub etat: Option<Arc<EtatControle>>,
+}
+
+/// Calcul de l'état des communes (phase Sortie) : sa publication aux clients vient après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Calcul;
+
+/// Plugin de la vue contrôle.
+pub struct ControlePlugin;
+
+impl Plugin for ControlePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Controle>().add_systems(FixedUpdate, calculer.in_set(Phase::Sortie).in_set(Calcul));
+    }
+
+    fn finish(&self, app: &mut App) {
+        let Some(p) = app.world().resource::<Donnees>().0.clone() else { return };
+        let lire = |nom: &str| std::fs::read(p.racine.join(nom));
+        let (communes, frags) = match (lire("communes.bin"), lire("fragments.bin")) {
+            (Ok(c), Ok(f)) => (Communes::decode(&c), Fragments::decode(&f)),
+            _ => {
+                warn!("communes.bin ou fragments.bin absent : pas de vue contrôle");
+                return;
+            }
+        };
+        let (Ok(communes), Ok(frags)) = (communes, frags) else {
+            warn!("communes.bin ou fragments.bin illisible : pas de vue contrôle");
+            return;
+        };
+        let Some(stocks) = app.world().get_resource::<Stocks>() else { return };
+        let tiles: Vec<TileId> = p.national.tiles().iter().map(|t| t.tile).collect();
+        let debut = std::time::Instant::now();
+        let c = CommunesJeu::new(&communes, &frags, &tiles, stocks);
+        info!(
+            "vue contrôle : {} communes, {} tiles à fragments, en {:.0} ms",
+            c.codes.len(),
+            c.fragments.iter().filter(|f| !f.is_empty()).count(),
+            debut.elapsed().as_secs_f64() * 1000.0
+        );
+        app.world_mut().resource_mut::<Controle>().communes = Some(Arc::new(c));
+    }
+}
+
+/// Toutes les 5 s : l'état de chaque commune et les totaux.
+#[allow(clippy::too_many_arguments)]
+fn calculer(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    (stocks, abattus, pertes): (Res<Stocks>, Res<Abattus>, Res<Pertes>),
+    actives: Res<TilesActives>,
+    tiles: Query<(&TileActive, &Zombies)>,
+    dedans: Res<ZombiesDedans>,
+    corps: Res<Corps>,
+    (depots, constructions, incineres): (Query<&Depot>, Query<&Construction>, Res<Incineres>),
+    mut controle: ResMut<Controle>,
+) {
+    if !tick.0.is_multiple_of(PERIODE) {
+        return;
+    }
+    let Some(c) = controle.communes.clone() else { return };
+    let n = c.codes.len();
+    let mut zombies = zombies_inertes(&c, &stocks);
+    let mut restants = stocks.total();
+    // Tiles actives : chaque zombie dans la commune de sa case ; sans place, au premier fragment.
+    for (id, &e) in &actives.0 {
+        let Ok((t, z)) = tiles.get(e) else { continue };
+        restants += z.liste.len() as u64 + u64::from(z.sans_place);
+        let Some(com) = t.terrain.communes.as_ref() else { continue };
+        if !controle.cases.contains_key(id) {
+            let cases = Arc::new(cases_10m(&c, com));
+            controle.cases.insert(*id, cases);
+        }
+        for zombie in &z.liste {
+            if let Some(k) = com.code_en(zombie.local).and_then(|code| c.indice(code)) {
+                zombies[k] += 1;
+            }
+        }
+        if let Some(k) = com.fragments.first().and_then(|f| c.indice(f.code)) {
+            zombies[k] += u64::from(z.sans_place);
+        }
+    }
+    // Zombies dans les bâtiments : dans la commune de la porte.
+    for (&(tile, batiment), liste) in &dedans.0 {
+        restants += liste.len() as u64;
+        let Some(t) = actives.0.get(&tile).and_then(|&e| tiles.get(e).ok()) else { continue };
+        let (Some(b), Some(com)) = (t.0.terrain.batiment(batiment), t.0.terrain.communes.as_ref()) else { continue };
+        if let Some(k) = com.code_en(b.porte).and_then(|code| c.indice(code)) {
+            zombies[k] += liste.len() as u64;
+        }
+    }
+    // Cadavres : chaque case de 10 m dans sa commune (tile jamais active : sa commune principale).
+    let mut cadavres = vec![0u64; n];
+    let premiere = |t: TileId| c.principale(t);
+    for (t, ct) in &corps.tiles {
+        match controle.cases.get(t) {
+            Some(cases) => {
+                for (&k, &nb) in &ct.cases {
+                    if let Some(&x) = cases.get(usize::from(k))
+                        && x > 0
+                    {
+                        cadavres[x as usize - 1] += u64::from(nb);
+                    }
+                }
+            }
+            None => {
+                if let Some(k) = premiere(*t) {
+                    cadavres[k] += ct.total();
+                }
+            }
+        }
+    }
+    // Tas de corps (dépôts) et mairies reprises.
+    let id_corps = catalogue.sante().map(|r| r.corps);
+    let mut mairies = vec![false; n];
+    for d in &depots {
+        if let Some(r) = id_corps {
+            let q = d.quantite(r);
+            if q > 0.0 {
+                let k = controle
+                    .cases
+                    .get(&d.pos.tile)
+                    .and_then(|cases| cases.get(usize::from(crate::corps::case(d.pos.local)?)).copied())
+                    .filter(|&x| x > 0)
+                    .map(|x| x as usize - 1)
+                    .or_else(|| premiere(d.pos.tile));
+                if let Some(k) = k {
+                    cadavres[k] += q.round() as u64;
+                }
+            }
+        }
+        if d.mairie
+            && d.libre
+            && let Some(k) = c.mairie_en(d.pos)
+        {
+            mairies[k] = true;
+        }
+    }
+    let incinerateurs: std::collections::BTreeSet<u32> = constructions.iter().filter_map(|x| x.commune).collect();
+    let communes = (0..n)
+        .map(|k| {
+            let e = EtatCommune {
+                code: c.codes[k],
+                zombies: zombies[k].min(u64::from(u32::MAX)) as u32,
+                corps: cadavres[k].min(u64::from(u32::MAX)) as u32,
+                mairie: mairies[k],
+                incinerateur: incinerateurs.contains(&c.codes[k]),
+            };
+            (e, c.ancres[k])
+        })
+        .collect();
+    let bilan = Bilan { elimines: abattus.0 + pertes.souffle + pertes.brules, incineres: incineres.0, restants };
+    controle.etat = Some(Arc::new(EtatControle { tick: tick.0, bilan, communes }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use beta1_common::communes::Commune;
+    use beta1_common::fragments::Fragment;
+    use beta1_common::index::{NationalIndex, TileInfo};
+    use beta1_common::protocol::Depart;
+
+    const ROSCANVEL: u32 = 29_240;
+    const CROZON: u32 = 29_042;
+
+    fn tile(ix: i32) -> TileId {
+        TileId { ix, iy: 6828 }
+    }
+
+    /// Trois tiles de 300 habitants chacune ; la tile 140 est partagée entre Crozon (100) et
+    /// Roscanvel (200) ; densité 1 : 300 zombies par tile.
+    fn monde() -> (CommunesJeu, Stocks) {
+        let infos =
+            (139..142).map(|ix| TileInfo { tile: tile(ix), flags: 1, built_share: 0, inhabitants: 300 }).collect();
+        let index = NationalIndex::new(infos).unwrap_or_default();
+        let depart = Depart { publication: "0".into(), densite: 1.0, zones: 1, sans_zombie: Vec::new() };
+        let stocks = Stocks::depart(&index, &depart);
+        let commune = |code, ix, voisines: &[u32]| Commune {
+            code,
+            nom: String::new(),
+            mairie: Some(Pos { tile: tile(ix), local: [10.0, 10.0] }),
+            centrale: None,
+            usine: None,
+            voisines: voisines.to_vec(),
+        };
+        let communes =
+            Communes::new(vec![], vec![], vec![commune(ROSCANVEL, 141, &[CROZON]), commune(CROZON, 139, &[ROSCANVEL])])
+                .unwrap_or_default();
+        let f = |code, habitants| Fragment { code, habitants };
+        let frags = Fragments::new(vec![
+            (tile(139), vec![f(CROZON, 300)]),
+            (tile(140), vec![f(CROZON, 100), f(ROSCANVEL, 200)]),
+            (tile(141), vec![f(ROSCANVEL, 300)]),
+        ])
+        .unwrap_or_default();
+        let tiles: Vec<TileId> = index.tiles().iter().map(|t| t.tile).collect();
+        (CommunesJeu::new(&communes, &frags, &tiles, &stocks), stocks)
+    }
+
+    #[test]
+    fn zombies_des_tiles_inertes_au_prorata_des_habitants() {
+        let (c, mut stocks) = monde();
+        let (r, cr) = (c.indice(ROSCANVEL).unwrap(), c.indice(CROZON).unwrap());
+        assert_eq!(c.depart[r], 500);
+        assert_eq!(c.depart[cr], 400);
+        assert_eq!(zombies_inertes(&c, &stocks), c.depart);
+        // La tile partagée s'active (son compteur tombe à zéro), puis en reverse 30.
+        assert_eq!(stocks.prendre(1), 300);
+        let z = zombies_inertes(&c, &stocks);
+        assert_eq!((z[r], z[cr]), (300, 300));
+        stocks.poser(1, 30);
+        let z = zombies_inertes(&c, &stocks);
+        assert_eq!((z[r], z[cr]), (320, 310));
+        // Commune principale d'une tile, mairies.
+        assert_eq!(c.principale(tile(140)), Some(r));
+        assert_eq!(c.principale(tile(500)), None);
+        assert_eq!(c.mairie_en(Pos { tile: tile(141), local: [30.0, 10.0] }), Some(r));
+        assert_eq!(c.mairie_en(Pos { tile: tile(141), local: [300.0, 10.0] }), None);
+    }
+}
