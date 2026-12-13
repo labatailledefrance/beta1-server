@@ -604,6 +604,7 @@ pub fn demander_munitions(
                 demandes.write(crate::logistique::Demande {
                     demandeur: u.numero,
                     chantier: false,
+                    portee: 0.0,
                     pos: m.pos,
                     ressource: x.ressource,
                     quantite: manque as f32,

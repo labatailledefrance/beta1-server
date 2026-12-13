@@ -76,12 +76,12 @@ impl std::error::Error for Erreurs {}
 
 use beta1_common::catalogue::cap_scenario;
 pub use beta1_common::catalogue::{
-    AeronefInitial, Categorie, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation, Emplacement, Fret,
-    Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdItineraire, IdNavire,
-    IdRegiment, IdRessource, IdUnite, IdZombie, Incinerateur, LargageFret, MAX_MUNITIONS_ARME, Motorisation,
-    MunitionArme, NavireInitial, Regiment, ReglesSante, Scenario, StocksLieux, SurchargeMaree, Textes, TirIndirect,
-    TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeNavire, TypeRessource, TypeUnite,
-    TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
+    AeronefInitial, Categorie, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation, ElementPlan,
+    Emplacement, Fret, Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction,
+    IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, Incinerateur, LargageFret, MAX_MUNITIONS_ARME,
+    Motorisation, MunitionArme, NavireInitial, Plan, Regiment, ReglesSante, Scenario, StocksLieux, SurchargeMaree,
+    Textes, TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeNavire,
+    TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
 };
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
@@ -238,6 +238,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::SurchargeMaree(_)
             | Objet::Sante(_)
             | Objet::Regiment(_)
+            | Objet::Plan(_)
             | Objet::Aeronef(_)
             | Objet::Construction(_) => {}
             Objet::Bombe(b) => {
@@ -542,6 +543,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             batisseurs,
             batisseurs_min: c.batisseurs_min,
             duree: (c.duree * 60.0) as f32,
+            portee_materiaux: c.portee_materiaux as f32,
             franchissable: c.franchissable,
             emplacement: c
                 .emplacement
@@ -573,6 +575,41 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 format!("largage.plateforme « {} » : aucune construction de ce nom", l.plateforme),
             ),
         }
+    }
+    // Plans : leurs éléments renvoient aux constructions ; un élément empilé suit celui du dessous.
+    let mut plans = Vec::new();
+    for ((_, id), lu) in &objets {
+        let Objet::Plan(p) = &lu.objet else { continue };
+        let mut elements: Vec<ElementPlan> = Vec::with_capacity(p.constructions.len());
+        for (k, e) in p.constructions.iter().enumerate() {
+            let Ok(i) = constructions.binary_search_by(|c: &TypeConstruction| c.id.as_str().cmp(&e.genre)) else {
+                erreurs.ajouter(&lu.chemin, format!("constructions[{k}] : aucune construction « {} »", e.genre));
+                continue;
+            };
+            let x = ElementPlan {
+                genre: IdConstruction(i as u16),
+                decalage: [e.x as f32, e.y as f32],
+                cap: cap_scenario(e.cap),
+                niveau: e.niveau,
+            };
+            let dessous = x.niveau == 0
+                || elements.iter().any(|o| {
+                    o.genre == x.genre
+                        && o.cap == x.cap
+                        && o.niveau + 1 == x.niveau
+                        && (o.decalage[0] - x.decalage[0]).hypot(o.decalage[1] - x.decalage[1])
+                            < crate::constructions::EMPILE
+                });
+            if x.niveau >= constructions[i].niveaux || !dessous {
+                erreurs.ajouter(
+                    &lu.chemin,
+                    format!("constructions[{k}] : niveau {} sans l'élément du dessous, ou au-delà du type", e.niveau),
+                );
+                continue;
+            }
+            elements.push(x);
+        }
+        plans.push(Plan { id: id.clone(), elements });
     }
     // Régiments : les identifiants sont triés, donc leurs indices aussi.
     let regiments: Vec<Regiment> = objets
@@ -817,6 +854,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         aeronefs,
         navires,
         constructions,
+        plans,
         surcharges_marees: compiler_surcharges_marees(&objets, &mut erreurs),
         regiments,
         sante,

@@ -62,7 +62,7 @@ pub const GARDES: usize = 3;
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 11;
+pub const FORMAT: u32 = 12;
 /// Octets lus au début d'un fichier pour son en-tête (largement plus que l'en-tête).
 const OCTETS_ENTETE: u64 = 64 * 1024;
 

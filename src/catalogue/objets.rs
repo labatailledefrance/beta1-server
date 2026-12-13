@@ -53,6 +53,9 @@ pub enum Objet {
     Sante(Box<Sante>),
     /// Régiment et ses traits (SYSTEMES, traits de régiment).
     Regiment(Regiment),
+    /// Plan : un groupe de constructions que le joueur pose d'un coup (CONSTRUCTIONS.md),
+    /// enregistré depuis l'éditeur de scénario.
+    Plan(Plan),
 }
 
 impl Objet {
@@ -74,6 +77,7 @@ impl Objet {
             Objet::SurchargeMaree(_) => "surcharge_maree",
             Objet::Sante(_) => "sante",
             Objet::Regiment(_) => "regiment",
+            Objet::Plan(_) => "plan",
         }
     }
 
@@ -95,6 +99,7 @@ impl Objet {
             Objet::SurchargeMaree(s) => s.verifier(erreurs),
             Objet::Sante(s) => s.parametres.verifier(erreurs),
             Objet::Regiment(r) => r.verifier(erreurs),
+            Objet::Plan(p) => p.verifier(erreurs),
         }
     }
 }
@@ -322,6 +327,10 @@ fn un() -> u8 {
     1
 }
 
+fn portee_materiaux() -> f64 {
+    300.0
+}
+
 /// Construction (CONSTRUCTIONS.md) : un élément en forme de pavé, posé en chantier, que des
 /// bâtisseurs bâtissent avec des matériaux pris au dépôt. Dimensions des éléments réels,
 /// à vérifier ; coût et durée : hypothèses, à régler en tests de jeu (D-06).
@@ -349,12 +358,18 @@ pub struct Construction {
     pub cout: std::collections::BTreeMap<String, f64>,
     /// Types d'unités qui la bâtissent (identifiants d'objets `unite`).
     pub batisseurs: Vec<String>,
-    /// Bâtisseurs présents au moins pour que le travail avance.
+    /// Bâtisseurs présents au moins pour que le travail avance ; au-delà, chacun l'accélère, en
+    /// proportion, jusqu'au double de ce minimum.
     #[schemars(range(min = 1))]
     pub batisseurs_min: u16,
-    /// Durée du travail (min), quel que soit le nombre de bâtisseurs.
+    /// Durée du travail (min) avec `batisseurs_min` bâtisseurs ; la moitié avec le double.
     #[schemars(range(min = 0.1, max = 10080.0))]
     pub duree: f64,
+    /// Distance (m) sous laquelle le chantier prend ses matériaux à un dépôt, ou à un véhicule
+    /// logistique à l'arrêt, même hors de son rayon : les bâtisseurs les portent. 300 m par défaut.
+    #[serde(default = "portee_materiaux")]
+    #[schemars(range(min = 0.0, max = 5000.0))]
+    pub portee_materiaux: f64,
     /// Modèle 3D (nom dans `modeles/constructions.p24v` de beta1-assets, ou dans
     /// `modeles/constructions-provisoires.p24v` pour un modèle provisoire) : de l'affichage,
     /// hors du hash d'état.
@@ -433,6 +448,7 @@ impl Construction {
         borne("largeur", self.largeur, 0.1, 100.0, erreurs);
         borne("hauteur", self.hauteur, 0.1, 30.0, erreurs);
         borne("duree", self.duree, 0.1, 10080.0, erreurs);
+        borne("portee_materiaux", self.portee_materiaux, 0.0, 5000.0, erreurs);
         if let Some(h) = &self.hopital {
             if !(1..=1000).contains(&h.lits) {
                 erreurs.push(format!("hopital.lits = {} : de 1 à 1000", h.lits));
@@ -719,6 +735,56 @@ pub struct ConstructionPosee {
     /// Niveau : 0 au sol (par défaut), 1 sur un élément du même type, au même centre et au même cap.
     #[serde(default)]
     pub niveau: u8,
+}
+
+/// Plan (CONSTRUCTIONS.md, 2026-12-13) : un groupe de constructions (poste de combat, FOB)
+/// que le joueur pose d'un coup, tourné à sa guise ; chaque élément devient un chantier.
+/// Enregistré depuis l'éditeur de scénario, au format des constructions du scénario, autour
+/// d'un pivot.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Plan {
+    /// Éléments, dans l'ordre de pose (un élément empilé après celui du dessous) ; au moins un.
+    pub constructions: Vec<ElementPlan>,
+}
+
+/// Un élément d'un [`Plan`].
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ElementPlan {
+    /// Centre de l'emprise depuis le pivot (m vers l'est).
+    #[schemars(range(min = -1000.0, max = 1000.0))]
+    pub x: f64,
+    /// Centre de l'emprise depuis le pivot (m vers le nord).
+    #[schemars(range(min = -1000.0, max = 1000.0))]
+    pub y: f64,
+    /// Type (identifiant d'un objet `construction`).
+    #[serde(rename = "type")]
+    pub genre: String,
+    /// Cap de son axe (degrés, 0 = nord, sens horaire) ; 0 par défaut.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 360.0))]
+    pub cap: f64,
+    /// Niveau : 0 au sol (par défaut), 1 sur un élément du même type, au même centre et au même cap.
+    #[serde(default)]
+    pub niveau: u8,
+}
+
+impl Plan {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        if self.constructions.is_empty() || self.constructions.len() > beta1_common::catalogue::MAX_ELEMENTS_PLAN {
+            erreurs.push(format!(
+                "constructions : de 1 à {} éléments ({})",
+                beta1_common::catalogue::MAX_ELEMENTS_PLAN,
+                self.constructions.len()
+            ));
+        }
+        for (k, c) in self.constructions.iter().enumerate() {
+            borne(&format!("constructions[{k}].x"), c.x, -1000.0, 1000.0, erreurs);
+            borne(&format!("constructions[{k}].y"), c.y, -1000.0, 1000.0, erreurs);
+            borne(&format!("constructions[{k}].cap"), c.cap, 0.0, 360.0, erreurs);
+        }
+    }
 }
 
 /// Dépôt sans modèle au départ (SYSTEMES, logistique) : un point, un rayon où l'on y puise,

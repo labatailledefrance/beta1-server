@@ -174,6 +174,7 @@ fn impacts(jtac: bool) -> Vec<f32> {
     let (n, p, _) = unite(&mut a, "caesar");
     let centre = p.offset([6000.0, 0.0]);
     a.world_mut().write_message(OrdreJoueur {
+        origine: 0,
         unites: vec![n],
         consigne: Consigne::MissionDeFeu { centre, rayon: 1, coups: 6 },
     });

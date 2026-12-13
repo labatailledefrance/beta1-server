@@ -639,7 +639,7 @@ fn demander(
     liste.sort_unstable_by_key(|(u, ..)| u.numero);
     let mut d = |u: &Unite, pos: Pos, ressource: IdRessource, quantite: f32| {
         if quantite > 0.0 {
-            demandes.write(Demande { demandeur: u.numero, chantier: false, pos, ressource, quantite });
+            demandes.write(Demande { demandeur: u.numero, chantier: false, portee: 0.0, pos, ressource, quantite });
         }
     };
     // Opérations : les blessés graves dans le rayon d'un hôpital qui a un lit libre, ceux qui

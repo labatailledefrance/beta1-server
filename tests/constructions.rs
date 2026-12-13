@@ -1,5 +1,6 @@
-//! Constructions : pose d'un chantier, refus, bâtisseurs, matériaux pris au dépôt,
-//! travail, cases fermées, empilement, déterminisme.
+//! Constructions : pose d'un chantier ou d'une ligne, refus, bâtisseurs (et leur nombre),
+//! matériaux pris au dépôt, approvisionnement par camion, unités écartées de l'emprise,
+//! alerte de chantier bloqué, travail, cases fermées, empilement, déterminisme.
 
 mod commun;
 
@@ -8,9 +9,13 @@ use std::path::Path;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{C_BATISSEURS, C_MATERIAUX, C_OCCUPEE, Consigne};
+use beta1_common::protocol::{
+    C_BATISSEURS, C_BLOQUE, C_MATERIAUX, C_OCCUPEE, Consigne, ElementPose, GenreAlerte, RefusChantier,
+};
+use beta1_server::alertes::Alertes;
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
+use beta1_server::constructions::PoseJugee;
 use beta1_server::constructions::{Construction, Emprise};
 use beta1_server::determinisme::StateHash;
 use beta1_server::logistique::Depot;
@@ -57,6 +62,7 @@ cout = { "gabions-hesco" = 1.0 }
 batisseurs = ["sapeur"]
 batisseurs_min = 2
 duree = 0.5
+portee_materiaux = 50.0
 "#,
     )
     .unwrap();
@@ -131,8 +137,20 @@ fn id(a: &App, nom: &str) -> u16 {
 }
 
 fn construire(a: &mut App, unites: Vec<u32>, construction: u16, pos: Pos, cap: u8, niveau: u8) {
-    a.world_mut()
-        .write_message(OrdreJoueur { unites, consigne: Consigne::Construire { construction, pos, cap, niveau } });
+    let elements = vec![ElementPose { construction, pos, cap, niveau }];
+    a.world_mut().write_message(OrdreJoueur {
+        origine: 0,
+        unites,
+        consigne: Consigne::Construire { elements, jeton: 0 },
+    });
+}
+
+fn ordonner(a: &mut App, unites: Vec<u32>, consigne: Consigne) {
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne });
+}
+
+fn position(a: &mut App, numero: u32) -> Pos {
+    a.world_mut().query::<(&Unite, &Mobile)>().iter(a.world()).find(|(u, _)| u.numero == numero).unwrap().1.pos
 }
 
 fn constructions(a: &mut App) -> Vec<Construction> {
@@ -246,7 +264,8 @@ fn hors_de_portee_du_depot_le_chantier_attend() {
 #[test]
 fn les_batisseurs_portent_depuis_un_depot_proche() {
     // Un tas de 15 m de rayon (comme un dépôt au sol) à 40 m du chantier : les sapeurs y prennent
-    // le gabion ; à 60 m, hors de leur portée, le chantier attend. Le dépôt du scénario est loin.
+    // le gabion ; à 60 m, au-delà de la portée des matériaux du mur d'essai (50 m, catalogue), le
+    // chantier attend. Le dépôt du scénario est loin.
     for (x, proche) in [(146_540.0, true), (146_560.0, false)] {
         let tas = format!(
             "[[scenario.depots]]\nzone = \"LAMB93\"\nx = {x:.1}\ny = 6837600.0\nrayon = 15.0\nstocks = {{ \"gabions-hesco\" = 1.0 }}\n"
@@ -284,12 +303,13 @@ fn empiler_puis_couper_la_vue() {
     let c = constructions(&mut a);
     assert_eq!(c.len(), 2);
     assert_eq!(c[1].niveau, 1);
-    // Le second attend le premier (occupé à chaque tick, sans clignoter entre deux examens),
+    // Le second attend le premier (sans travail, son emprise n'est pas occupée pour autant),
     // puis s'élève : 3 m, plus haut que l'œil, il coupe la vue.
     jusqu_a(&mut a, 20 * 120, |a| {
         let c = constructions(a);
         if !c[0].batie() {
-            assert_ne!(c[1].drapeaux & C_OCCUPEE, 0, "niveau 1 sans dessous");
+            assert_eq!(c[1].travail, 0, "niveau 1 sans dessous");
+            assert_eq!(c[1].drapeaux & C_OCCUPEE, 0, "niveau 1 sans dessous : rien dans son emprise");
         }
         c.iter().all(Construction::batie)
     });
@@ -416,4 +436,96 @@ fn seul_le_filet_se_pose_par_dessus() {
     for id in ["tente", "zone-de-poser-helicoptere", "hopital-de-campagne", "emplacement-avion", "sacs-de-sable"] {
         assert!(!beta1_server::constructions::par_dessus(&t(id)), "{id}");
     }
+}
+
+#[test]
+fn une_ligne_d_un_seul_ordre_et_ses_refus() {
+    let mut a = monde(2, 146_500.0);
+    let mur = id(&a, "essai-mur");
+    let e = |x: f32, y: f32, niveau| ElementPose { construction: mur, pos: ICI.offset([x, y]), cap: 0, niveau };
+    // Cinq murs : bout à bout, un qui recouvre le précédent, un dans la rivière (j = 250),
+    // un au niveau 1 (le mur n'en a qu'un).
+    let elements =
+        vec![e(0.0, 0.0, 0), e(4.0, 0.0, 0), e(6.0, 0.0, 0), e(8.0, 0.0, 0), e(0.0, -99.5, 0), e(12.0, 0.0, 1)];
+    ordonner(&mut a, SAPEURS.to_vec(), Consigne::Construire { elements, jeton: 7 });
+    app::avancer_de(&mut a, 1);
+    assert_eq!(constructions(&mut a).len(), 3, "trois murs posés");
+    let messages = a.world().resource::<bevy::ecs::message::Messages<PoseJugee>>();
+    let jugees: Vec<PoseJugee> = messages.get_cursor().read(messages).cloned().collect();
+    assert_eq!(jugees.len(), 1);
+    assert_eq!((jugees[0].jeton, jugees[0].elements), (7, 6));
+    assert_eq!(
+        jugees[0].refus,
+        vec![(2, RefusChantier::Occupee), (4, RefusChantier::Terrain), (5, RefusChantier::Inconnu)]
+    );
+    // Les sapeurs bâtissent toute la ligne (une zone qui la couvre), sans autre ordre.
+    assert!(matches!(ordre(&mut a, 1), Ordre::Batir { rayon, .. } if rayon >= 60.0));
+}
+
+#[test]
+fn des_batisseurs_en_plus_vont_plus_vite() {
+    // Mur d'essai, minimum deux : à pied d'œuvre, chaque sapeur fait une part de travail par tick
+    // (deux : la durée du catalogue ; trois : les deux tiers) ; sous le minimum, rien.
+    for sapeurs in [vec![1, 2], vec![1, 2, 3]] {
+        let mut a = monde(1, 146_500.0);
+        let mur = id(&a, "essai-mur");
+        let n = sapeurs.len() as u32;
+        construire(&mut a, sapeurs, mur, ICI, 0, 0);
+        jusqu_a(&mut a, 20 * 120, |a| constructions(a).first().is_some_and(|c| u32::from(c.presents) == n));
+        let avant = constructions(&mut a)[0].travail;
+        app::avancer_de(&mut a, 100);
+        let fait = constructions(&mut a)[0].travail - avant;
+        // L'expérience ajoute parfois les parts d'un tick : un peu plus, jamais moins.
+        assert!((100 * n..=110 * n).contains(&fait), "{n} sapeurs : {fait} parts en 100 ticks");
+        assert_eq!(constructions(&mut a)[0].duree, 600 * 2, "30 s à deux");
+    }
+}
+
+#[test]
+fn une_unite_sur_le_trace_s_ecarte() {
+    let mut a = monde(2, 146_500.0);
+    let mur = id(&a, "essai-mur");
+    // Le chef de groupe tient sa position ; on pose un mur sur lui.
+    let chef = position(&mut a, CHEF);
+    construire(&mut a, SAPEURS.to_vec(), mur, chef, 0, 0);
+    let emprise = Emprise::new(chef, 0, 4.0, 1.0);
+    jusqu_a(&mut a, 20 * 30, |a| !emprise.contient(position(a, CHEF), 0.3));
+    assert!(matches!(ordre(&mut a, CHEF), Ordre::Rejoindre { .. }), "il tient à côté");
+    jusqu_a(&mut a, 20 * 180, |a| constructions(a)[0].batie());
+    assert!(!emprise.contient(position(&mut a, CHEF), 0.3));
+}
+
+#[test]
+fn un_camion_approvisionne_les_chantiers_de_la_zone() {
+    // Le dépôt du scénario (deux gabions) est à 400 m, hors de portée ; un GBC 180 près du groupe.
+    let camion = "[[scenario.groupes]]\nzone = \"LAMB93\"\nx = 146440.0\ny = 6837640.0\nmembres = [\"gbc-180\"]\n";
+    let mut a = monde_avec(2, 146_900.0, camion);
+    let mur = id(&a, "essai-mur");
+    construire(&mut a, SAPEURS.to_vec(), mur, ICI, 0, 0);
+    construire(&mut a, vec![], mur, ICI.offset([4.0, 0.0]), 0, 0);
+    app::avancer_de(&mut a, 1);
+    // Le camion (numéro 4, après le groupe) : approvisionner la zone, sans autre ordre.
+    ordonner(&mut a, vec![4], Consigne::Approvisionner { zone: ICI });
+    app::avancer_de(&mut a, 1);
+    assert!(matches!(ordre(&mut a, 4), Ordre::Approvisionner { .. }));
+    jusqu_a(&mut a, 20 * 900, |a| constructions(a).iter().all(Construction::batie));
+    // Plus rien n'y manque : il tient ; les deux gabions sont venus du dépôt lointain.
+    jusqu_a(&mut a, 20 * 10, |a| ordre(a, 4) == Ordre::Tenir);
+    assert_eq!(gabions(&mut a), 0.0);
+}
+
+#[test]
+fn un_chantier_prive_de_materiaux_declenche_l_alerte() {
+    // Dépôt hors de portée : les sapeurs attendent au bord du chantier.
+    let mut a = monde(2, 146_900.0);
+    let mur = id(&a, "essai-mur");
+    construire(&mut a, SAPEURS.to_vec(), mur, ICI, 0, 0);
+    let bloque = |a: &mut App| {
+        a.world().resource::<Alertes>().liste.iter().any(|x| x.genre == GenreAlerte::ChantierBloque && x.unite == 4)
+    };
+    app::avancer_de(&mut a, 20 * 90);
+    assert!(!bloque(&mut a), "pas avant 2 min");
+    assert_eq!(constructions(&mut a)[0].drapeaux & C_BLOQUE, 0);
+    jusqu_a(&mut a, 20 * 120, |a| bloque(a));
+    assert_ne!(constructions(&mut a)[0].drapeaux & (C_BLOQUE | C_MATERIAUX), 0);
 }

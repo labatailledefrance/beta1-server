@@ -282,8 +282,8 @@ fn appliquer_ordres(
         let n = concernes.len().max(1) as f32;
         // Travers de la route du groupe : perpendiculaire au trajet de son centre au point.
         let a_flot: Vec<Pos> = concernes.iter().filter_map(|&k| liste[k].2.map(|x| x.pos)).collect();
-        let travers = match (o.consigne, a_flot.first()) {
-            (Consigne::Rejoindre { but }, Some(&p0)) => {
+        let travers = match (&o.consigne, a_flot.first()) {
+            (&Consigne::Rejoindre { but }, Some(&p0)) => {
                 let k = a_flot.len() as f32;
                 let s = a_flot.iter().fold([0.0f32; 2], |s, p| {
                     let v = p0.vector_to(*p);

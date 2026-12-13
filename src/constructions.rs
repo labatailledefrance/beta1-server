@@ -7,18 +7,24 @@
 //! ordre `Batir`) choisissent eux-mêmes un chantier ouvert, et le chantier
 //! avance quand tout ce qu'il lui faut est réuni.
 //!
-//! - **Pose** (phase Entrees) : ordre `Construire`, avec ou sans unité. Refusée
+//! - **Pose** (phase Entrees) : ordre `Construire`, avec ou sans unité : un élément,
+//!   une ligne ou une part d'un plan, chaque élément jugé seul, dans l'ordre. Refusé
 //!   hors des tiles actives, hors de la terre où l'on marche, dans l'eau, sur
 //!   une autre construction du même niveau, ou sans l'élément du dessous (même
-//!   type, même centre, même cap). Le chantier prend son numéro dans la suite
-//!   des unités : les livraisons des dépôts le désignent comme elles.
+//!   type, même centre, même cap) ; les refus vont à l'auteur de l'ordre
+//!   ([`PoseJugee`], que le réseau lui envoie). Le chantier prend son numéro dans
+//!   la suite des unités : les livraisons des dépôts le désignent comme elles.
 //! - **Matériaux** (phase Logistique) : quand ses bâtisseurs sont là, le
-//!   chantier demande une fois par seconde ce qui lui manque aux dépôts à
-//!   portée ([`crate::logistique`]) ; la terre se prend sur place.
-//! - **Travail** (phase Logistique, après le service des dépôts) : un tick de
-//!   travail par tick où il a au moins `batisseurs_min` bâtisseurs à pied
-//!   d'œuvre, tous ses matériaux, une emprise libre (ni zombie, ni unité, ni corps) et
-//!   l'élément du dessous bâti. La durée ne dépend pas du nombre de bâtisseurs.
+//!   chantier demande une fois par seconde ce qui lui manque aux dépôts à moins de
+//!   sa portée des matériaux (catalogue) ([`crate::logistique`]) ; la terre se prend
+//!   sur place.
+//! - **Travail** (phase Logistique, après le service des dépôts) : il avance à chaque
+//!   tick où il a au moins `batisseurs_min` bâtisseurs à pied d'œuvre, tous ses
+//!   matériaux, une emprise libre (ni zombie, ni unité, ni corps) et l'élément du
+//!   dessous bâti ; d'autant plus vite qu'il a de bâtisseurs, jusqu'au double du
+//!   minimum (deux fois plus vite). Une unité dans l'emprise : le plugin des unités
+//!   l'en écarte ([`Degager`]). Sans avancer depuis 2 min, ses bâtisseurs là, il est
+//!   bloqué (`C_BLOQUE`, alerte commune).
 //! - **Bâtie** : les cases de 2 m que touche son emprise perdent le passage des
 //!   piétons et des zombies ; un élément dont le haut dépasse l'œil coupe aussi
 //!   la vue (on tire par-dessus un mur de HESCO, pas par-dessus un conteneur).
@@ -38,7 +44,8 @@ pub use beta1_common::emprise::{Emprise, TOLERANCE};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::RefPiste;
 use beta1_common::protocol::{
-    BATIE, C_BATISSEURS, C_MATERIAUX, C_OCCUPEE, Consigne, ConstructionVue, ConstructionsTile,
+    ATTENTE_BLOQUE, BATIE, C_BATISSEURS, C_BLOQUE, C_MATERIAUX, C_OCCUPEE, Consigne, ConstructionVue,
+    ConstructionsTile, ElementPose, MAX_MANQUES_TILE, ManqueChantier, RefusChantier,
 };
 use beta1_common::tile::sections::GRID;
 
@@ -67,7 +74,7 @@ pub const HAUTEUR_OEIL: f32 = 1.8;
 /// Écart de centre (m) sous lequel un élément est posé sur un autre.
 pub const EMPILE: f32 = 0.1;
 /// Marge autour de l'emprise où une unité la gêne (m).
-const MARGE_UNITE: f32 = 0.3;
+pub const MARGE_UNITE: f32 = 0.3;
 
 /// Une construction posée : un chantier tant que son travail n'est pas fait, bâtie ensuite.
 #[derive(Component, Debug, Clone, PartialEq)]
@@ -82,10 +89,12 @@ pub struct Construction {
     pub cap: u8,
     /// Niveau : 0 au sol, 1 sur un élément du même type, etc.
     pub niveau: u8,
-    /// Ticks de travail faits.
+    /// Travail fait, en parts : un tick avec `batisseurs_min` bâtisseurs en vaut `batisseurs_min`.
     pub travail: u32,
-    /// Ticks de travail à faire.
+    /// Travail à faire, en parts : la durée du catalogue en ticks, fois `batisseurs_min`.
     pub duree: u32,
+    /// Ticks de suite sans avancer, des bâtisseurs à pied d'œuvre ; [`ATTENTE_BLOQUE`] : bloqué.
+    pub attente: u32,
     /// Matériaux qui manquent encore : (ressource, quantité), ressources triées.
     pub manque: Vec<(IdRessource, f32)>,
     /// Bâtisseurs à pied d'œuvre au dernier tick.
@@ -97,6 +106,18 @@ pub struct Construction {
     /// Incinérateur : la commune de sa case de 10 m, à la pose (un par commune, A-16) ;
     /// `None` hors d'une commune connue, et pour les autres constructions.
     pub commune: Option<u32>,
+}
+
+/// Travail d'un élément du type `t`, en parts ([`Construction::duree`]).
+pub fn duree_de(t: &TypeConstruction) -> u32 {
+    let ticks = ((t.duree * beta1_common::protocol::TICKS_PER_SECOND as f32).round() as u32).max(1);
+    ticks.saturating_mul(u32::from(t.batisseurs_min.max(1)))
+}
+
+/// Parts de travail d'un tick avec `presents` bâtisseurs à pied d'œuvre : autant que de
+/// bâtisseurs, jusqu'au double du minimum ; rien sous le minimum.
+pub fn parts(t: &TypeConstruction, presents: u16) -> u32 {
+    if presents < t.batisseurs_min { 0 } else { u32::from(presents.min(t.batisseurs_min.saturating_mul(2))) }
 }
 
 impl Construction {
@@ -132,6 +153,15 @@ pub fn commune_incinerateur(
     terrain?.communes.as_ref()?.code_10m(pos.local)
 }
 
+/// Une unité en `pos`, au cap `cap` (radians), gêne-t-elle l'emprise ? Un fantassin, si son
+/// point y est (à [`MARGE_UNITE`] près) ; un véhicule (son `gabarit`), si sa caisse la recouvre.
+pub fn gene(emprise: &Emprise, pos: Pos, cap: f32, gabarit: Option<crate::unites::Gabarit>) -> bool {
+    match gabarit {
+        Some(g) => Emprise::new(pos, beta1_common::protocol::cap_octet(cap), g.longueur, g.largeur).recouvre(emprise),
+        None => emprise.contient(pos, MARGE_UNITE),
+    }
+}
+
 /// Un incinérateur est déjà posé dans la commune `commune` (en chantier ou bâti).
 pub fn incinerateur_dans(commune: Option<u32>, toutes: &[&Construction]) -> bool {
     commune.is_some() && toutes.iter().any(|o| o.commune == commune)
@@ -144,6 +174,30 @@ pub struct CasesBaties(pub BTreeSet<(TileId, usize)>);
 /// Constructions vues par les clients, par tile : (version : tick du dernier changement, état).
 #[derive(Resource, Debug, Default, Clone)]
 pub struct VueConstructions(pub Arc<BTreeMap<TileId, (u64, Arc<ConstructionsTile>)>>);
+
+/// Réponse à une pose ([`Consigne::Construire`]) : ses éléments refusés, pour son auteur ; le
+/// réseau la lui envoie ([`beta1_common::protocol::ServerMessage::AccusePose`]).
+#[derive(Message, Debug, Clone, PartialEq)]
+pub struct PoseJugee {
+    /// Connexion de l'auteur (0 : aucune, rien à envoyer).
+    pub origine: u64,
+    /// Jeton de l'ordre.
+    pub jeton: u16,
+    /// Éléments de la pose.
+    pub elements: u16,
+    /// (rang, raison), rangs croissants.
+    pub refus: Vec<(u16, RefusChantier)>,
+}
+
+/// Des unités sont dans l'emprise d'un chantier (phase Logistique, une fois par seconde) : le
+/// plugin des unités les en écarte (réflexe d'écartement, D-02).
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Degager {
+    /// Numéro du chantier.
+    pub chantier: u32,
+    /// Son emprise.
+    pub emprise: Emprise,
+}
 
 /// Demandes de matériaux des chantiers : après les pleins des véhicules, avant le service.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -176,6 +230,8 @@ impl Plugin for ConstructionsPlugin {
             .unwrap_or_default();
         app.init_resource::<CasesBaties>()
             .init_resource::<VueConstructions>()
+            .add_message::<PoseJugee>()
+            .add_message::<Degager>()
             .insert_resource(ConstructionsEnAttente(attente))
             // Avant les groupes, les aéronefs et les zombies : ils ne se posent pas dans un mur.
             .add_systems(
@@ -320,7 +376,7 @@ fn deployer(
             sortie.write(AppExit::error());
             return;
         }
-        let duree = ((t.duree * beta1_common::protocol::TICKS_PER_SECOND as f32).round() as u32).max(1);
+        let duree = duree_de(t);
         let c = Construction {
             numero: prochaine.0,
             genre: x.genre,
@@ -329,6 +385,7 @@ fn deployer(
             niveau: x.niveau,
             travail: duree,
             duree,
+            attente: 0,
             manque: Vec::new(),
             presents: 0,
             drapeaux: 0,
@@ -382,7 +439,7 @@ fn poser_plateformes(
             info!("{} non posée en ({}, {}) : place prise", t.id, p.pos.tile.ix, p.pos.tile.iy);
             continue;
         }
-        let duree = ((t.duree * beta1_common::protocol::TICKS_PER_SECOND as f32).round() as u32).max(1);
+        let duree = duree_de(t);
         let c = Construction {
             numero: prochaine.0,
             genre: p.plateforme,
@@ -391,6 +448,7 @@ fn poser_plateformes(
             niveau: 0,
             travail: duree,
             duree,
+            attente: 0,
             manque: Vec::new(),
             presents: 0,
             drapeaux: 0,
@@ -413,7 +471,8 @@ fn poser_plateformes(
     }
 }
 
-/// Pose les chantiers demandés, dans l'ordre des ordres ; refuse ceux qui ne tiennent pas.
+/// Pose les chantiers demandés, dans l'ordre des ordres et de leurs éléments ; refuse ceux qui
+/// ne tiennent pas, et le dit à l'auteur de chaque ordre ([`PoseJugee`]).
 #[allow(clippy::too_many_arguments)]
 fn poser(
     catalogue: Res<Catalogue>,
@@ -423,82 +482,110 @@ fn poser(
     baties: Res<CasesBaties>,
     existantes: Query<&Construction>,
     mut prochaine: ResMut<ProchaineUnite>,
+    mut jugees: MessageWriter<PoseJugee>,
     mut commands: Commands,
 ) {
     let mut nouvelles: Vec<Construction> = Vec::new();
     for o in lus.read() {
-        let Consigne::Construire { construction, pos, cap, niveau } = o.consigne else { continue };
-        let genre = IdConstruction(construction);
-        let Some(t) = catalogue.construction(genre) else { continue };
-        let pos = pos.normalized();
-        if niveau >= t.niveaux {
-            continue;
+        let Consigne::Construire { elements, jeton } = &o.consigne else { continue };
+        let mut refus = Vec::new();
+        for (rang, e) in elements.iter().enumerate() {
+            let toutes: Vec<&Construction> = existantes.iter().chain(nouvelles.iter()).collect();
+            match juger(&catalogue, e, &toutes, &actives, &tiles, &baties) {
+                Ok((t, piste, commune)) => {
+                    let numero = prochaine.0;
+                    prochaine.0 += 1;
+                    nouvelles.push(Construction {
+                        numero,
+                        genre: IdConstruction(e.construction),
+                        pos: e.pos.normalized(),
+                        cap: e.cap,
+                        niveau: e.niveau,
+                        travail: 0,
+                        duree: duree_de(t),
+                        attente: 0,
+                        manque: t.cout.clone(),
+                        presents: 0,
+                        drapeaux: C_BATISSEURS,
+                        piste,
+                        commune,
+                    });
+                }
+                Err(r) => {
+                    debug!("chantier refusé en {:?} (niveau {}) : {r:?}", e.pos, e.niveau);
+                    refus.push((rang as u16, r));
+                }
+            }
         }
-        let emprise = Emprise::de(t, pos, cap);
-        let toutes: Vec<&Construction> = existantes.iter().chain(nouvelles.iter()).collect();
-        let tient = if niveau == 0 {
-            emprise.cases().iter().all(|(id, k)| {
-                actives
-                    .0
-                    .get(id)
-                    .and_then(|&e| tiles.get(e).ok())
-                    .is_some_and(|tile| case_constructible(tile, *k, &baties))
-            })
-        } else {
-            toutes
-                .iter()
-                .any(|o| o.genre == genre && o.cap == cap && o.niveau + 1 == niveau && o.pos.distance(pos) < EMPILE)
-        };
-        let libre = toutes.iter().filter(|o| o.niveau == niveau).all(|o| {
-            catalogue
-                .construction(o.genre)
-                .is_none_or(|to| !genent((t, &emprise), (to, &Emprise::de(to, o.pos, o.cap))))
-        });
-        let piste = rattacher(t, pos, |id| actives.0.get(&id).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain));
-        let commune = commune_incinerateur(
-            t,
-            pos,
-            actives.0.get(&pos.tile).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain),
-        );
-        if incinerateur_dans(commune, &toutes) {
-            info!("incinérateur refusé en {:?} : la commune {} en a déjà un", pos, commune.unwrap_or(0));
-            continue;
-        }
-        if !(tient && libre) || (t.emplacement.is_some() && piste.is_none()) {
-            debug!("chantier {} refusé en {:?} (niveau {niveau})", t.id, pos);
-            continue;
-        }
-        let numero = prochaine.0;
-        prochaine.0 += 1;
-        nouvelles.push(Construction {
-            numero,
-            genre,
-            pos,
-            cap,
-            niveau,
-            travail: 0,
-            duree: ((t.duree * beta1_common::protocol::TICKS_PER_SECOND as f32).round() as u32).max(1),
-            manque: t.cout.clone(),
-            presents: 0,
-            drapeaux: C_BATISSEURS | if t.cout.is_empty() { 0 } else { C_MATERIAUX },
-            piste,
-            commune,
-        });
+        jugees.write(PoseJugee { origine: o.origine, jeton: *jeton, elements: elements.len() as u16, refus });
+    }
+    if !nouvelles.is_empty() {
+        info!("{} chantiers posés, du {} au {}", nouvelles.len(), nouvelles[0].numero, prochaine.0 - 1);
     }
     for c in nouvelles {
-        info!("chantier {} posé : {} niveau {}", c.numero, catalogue.constructions()[c.genre.0 as usize].id, c.niveau);
         commands.spawn(c);
     }
 }
 
+/// Un élément d'une pose tient-il ? Son type, la piste d'un emplacement d'avion et la commune
+/// d'un incinérateur s'il tient ; la raison du refus sinon.
+fn juger<'a>(
+    catalogue: &'a Catalogue,
+    e: &ElementPose,
+    toutes: &[&Construction],
+    actives: &TilesActives,
+    tiles: &Query<&TileActive>,
+    baties: &CasesBaties,
+) -> Result<(&'a TypeConstruction, Option<RefPiste>, Option<u32>), RefusChantier> {
+    let genre = IdConstruction(e.construction);
+    let t = catalogue.construction(genre).filter(|t| e.niveau < t.niveaux).ok_or(RefusChantier::Inconnu)?;
+    let pos = e.pos.normalized();
+    let emprise = Emprise::de(t, pos, e.cap);
+    if e.niveau == 0 {
+        let tient = emprise.cases().iter().all(|(id, k)| {
+            actives.0.get(id).and_then(|&x| tiles.get(x).ok()).is_some_and(|tile| case_constructible(tile, *k, baties))
+        });
+        if !tient {
+            return Err(RefusChantier::Terrain);
+        }
+    } else if !toutes
+        .iter()
+        .any(|o| o.genre == genre && o.cap == e.cap && o.niveau + 1 == e.niveau && o.pos.distance(pos) < EMPILE)
+    {
+        return Err(RefusChantier::Dessous);
+    }
+    let libre = toutes.iter().filter(|o| o.niveau == e.niveau).all(|o| {
+        catalogue.construction(o.genre).is_none_or(|to| !genent((t, &emprise), (to, &Emprise::de(to, o.pos, o.cap))))
+    });
+    if !libre {
+        return Err(RefusChantier::Occupee);
+    }
+    let terrain = |id| actives.0.get(&id).and_then(|&x| tiles.get(x).ok()).map(|x| &*x.terrain);
+    let piste = rattacher(t, pos, terrain);
+    if t.emplacement.is_some() && piste.is_none() {
+        return Err(RefusChantier::Piste);
+    }
+    let commune = commune_incinerateur(t, pos, terrain(pos.tile));
+    if incinerateur_dans(commune, toutes) {
+        return Err(RefusChantier::Incinerateur);
+    }
+    Ok((t, piste, commune))
+}
+
 /// Une fois par seconde, les chantiers qui ont leurs bâtisseurs demandent les matériaux qui leur manquent.
-fn demander_materiaux(tick: Res<Tick>, chantiers: Query<&Construction>, mut demandes: MessageWriter<Demande>) {
+fn demander_materiaux(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    chantiers: Query<&Construction>,
+    mut demandes: MessageWriter<Demande>,
+) {
     if !tick.0.is_multiple_of(PERIODE) {
         return;
     }
     let mut liste: Vec<&Construction> = chantiers.iter().filter(|c| !c.batie() && c.presents > 0).collect();
     liste.sort_unstable_by_key(|c| c.numero);
     for c in liste {
+        let portee = catalogue.construction(c.genre).map_or(0.0, |t| t.portee_materiaux);
         for (ressource, quantite) in &c.manque {
             demandes.write(Demande {
                 demandeur: c.numero,
@@ -506,13 +593,16 @@ fn demander_materiaux(tick: Res<Tick>, chantiers: Query<&Construction>, mut dema
                 pos: c.pos,
                 ressource: *ressource,
                 quantite: *quantite,
+                portee,
             });
         }
     }
 }
 
-/// Reçoit les matériaux, compte les bâtisseurs, fait avancer le travail ; une construction
-/// qui s'achève ferme ses cases.
+/// Reçoit les matériaux, compte les bâtisseurs, fait avancer le travail, d'autant plus vite
+/// qu'ils sont nombreux (jusqu'au double du minimum) ; une construction qui s'achève ferme ses
+/// cases. Une fois par seconde, les unités dans l'emprise d'un chantier sont signalées au plugin
+/// des unités, qui les en écarte ([`Degager`]).
 #[allow(clippy::too_many_arguments)]
 fn travailler(
     tick: Res<Tick>,
@@ -523,7 +613,7 @@ fn travailler(
     unites: Query<(&Unite, &Mobile, &Ordre, Option<&crate::sante::Sante>)>,
     mut constructions: Query<&mut Construction>,
     mut baties: ResMut<CasesBaties>,
-    mut bloquer: MessageWriter<Bloquer>,
+    (mut bloquer, mut degager): (MessageWriter<Bloquer>, MessageWriter<Degager>),
 ) {
     let mut recues: BTreeMap<u32, Vec<(IdRessource, f32)>> = BTreeMap::new();
     for l in livraisons.read().filter(|l| l.chantier) {
@@ -532,10 +622,10 @@ fn travailler(
     // Bâtisseurs à pied d'œuvre, par chantier ; positions de toutes les unités (emprise libre).
     // Un inapte ou un homme en débandade ne travaille pas ; l'expérience donne du rendement (A-18).
     let mut batisseurs: BTreeMap<u32, Vec<(beta1_common::catalogue::IdUnite, Pos, f32)>> = BTreeMap::new();
-    let mut positions: Vec<Pos> = Vec::new();
+    let mut positions: Vec<(Pos, f32, Option<crate::unites::Gabarit>)> = Vec::new();
     let rendement = catalogue.sante().map_or(0.0, |r| r.rendement_xp);
     for (u, m, o, sante) in &unites {
-        positions.push(m.pos);
+        positions.push((m.pos, m.cap, crate::unites::Gabarit::de(&catalogue, u.genre)));
         if let Ordre::Batir { chantier: Some(n), .. } = *o
             && sante.is_none_or(|s| s.peut_travailler())
         {
@@ -551,6 +641,7 @@ fn travailler(
     let baties_avant: Vec<(IdConstruction, u8, u8, Pos)> =
         liste.iter().filter(|c| c.batie()).map(|c| (c.genre, c.cap, c.niveau, c.pos)).collect();
     let mut a_bloquer: BTreeMap<(TileId, bool), Vec<u32>> = BTreeMap::new();
+    let mut a_degager = Vec::new();
     for c in liste.iter_mut() {
         if c.batie() {
             continue;
@@ -579,6 +670,8 @@ fn travailler(
             .unwrap_or_default();
         let presents = a_pied.len().min(u16::MAX as usize) as u16;
         let bonus = a_pied.iter().sum::<f32>() / a_pied.len().max(1) as f32;
+        // Au tick d'examen, les bâtisseurs du tick d'avant ont demandé les matériaux (et ont été servis).
+        let avaient_demande = c.presents > 0;
         if c.presents != presents {
             c.presents = presents;
         }
@@ -586,12 +679,15 @@ fn travailler(
             || baties_avant
                 .iter()
                 .any(|&(g, cap, n, p)| g == c.genre && cap == c.cap && n + 1 == c.niveau && p.distance(c.pos) < EMPILE);
-        // Emprise occupée : examinée une fois par seconde quand le reste est prêt ; sans
-        // l'élément du dessous, elle l'est à chaque tick (sinon l'état clignoterait entre deux examens).
-        let mut occupee = c.drapeaux & C_OCCUPEE != 0 || !dessous;
+        // Emprise occupée (unités, zombies, corps) : examinée une fois par seconde. Sans l'élément
+        // du dessous, le chantier attend aussi, sans que son emprise soit occupée.
+        let mut occupee = c.drapeaux & C_OCCUPEE != 0;
         if examen {
-            occupee = !dessous
-                || (!par_dessus(t) && positions.iter().any(|p| emprise.contient(*p, MARGE_UNITE)))
+            let unites_dedans = !par_dessus(t) && positions.iter().any(|&(p, cap, g)| gene(&emprise, p, cap, g));
+            if unites_dedans {
+                a_degager.push(Degager { chantier: c.numero, emprise });
+            }
+            occupee = unites_dedans
                 || emprise.cases().iter().any(|(id, k)| {
                     actives
                         .0
@@ -602,20 +698,33 @@ fn travailler(
                         || corps.en(centre_de_case(*id, *k)) > 0
                 });
         }
-        let pret = presents >= t.batisseurs_min && c.manque.is_empty() && !occupee;
+        let pret = presents >= t.batisseurs_min && c.manque.is_empty() && !occupee && dessous;
         if pret {
-            // Rendement : un tick de travail en plus, avec la chance du bonus moyen.
+            // Rendement : les parts d'un tick de plus, avec la chance du bonus moyen.
             let x = beta1_common::rng::uniform(beta1_common::rng::hash3(graine, u64::from(c.numero), tick.0));
-            c.travail = (c.travail + 1 + u32::from(x < bonus)).min(c.duree.max(c.travail + 1));
+            let gain = parts(t, presents) + if x < bonus { u32::from(t.batisseurs_min) } else { 0 };
+            c.travail = (c.travail + gain).min(c.duree.max(c.travail + 1));
         }
+        // Sans avancer, ses bâtisseurs là (pas en route) : le temps compte, vers le blocage.
+        let attente = if pret || presents == 0 { 0 } else { c.attente.saturating_add(1) };
+        if c.attente != attente {
+            c.attente = attente;
+        }
+        // Matériaux : il en manque après la demande de ses bâtisseurs (aucun dépôt à portée ne les a).
+        let materiaux = !c.manque.is_empty()
+            && if examen { avaient_demande } else { c.drapeaux & C_MATERIAUX != 0 && presents > 0 };
         let drapeaux = if c.batie() {
             0
         } else {
             (if presents < t.batisseurs_min { C_BATISSEURS } else { 0 })
-                | (if c.manque.is_empty() { 0 } else { C_MATERIAUX })
+                | (if materiaux { C_MATERIAUX } else { 0 })
                 | (if occupee { C_OCCUPEE } else { 0 })
+                | (if attente >= ATTENTE_BLOQUE { C_BLOQUE } else { 0 })
         };
         if c.drapeaux != drapeaux {
+            if drapeaux & C_BLOQUE != 0 && c.drapeaux & C_BLOQUE == 0 {
+                info!("chantier {} bloqué ({drapeaux:#x})", c.numero);
+            }
             c.drapeaux = drapeaux;
         }
         if c.batie() {
@@ -629,6 +738,7 @@ fn travailler(
         }
     }
     bloquer.write_batch(a_bloquer.into_iter().map(|((tile, vue), cases)| Bloquer { tile, cases, vue }));
+    degager.write_batch(a_degager);
 }
 
 /// Centre de la case de 2 m `k` (`j * 500 + i`) de la tile `tile`.
@@ -668,7 +778,15 @@ fn publier(tick: Res<Tick>, constructions: Query<&Construction>, mut vue: ResMut
         return;
     }
     let mut par_tile: BTreeMap<TileId, Vec<ConstructionVue>> = BTreeMap::new();
+    let mut manques: BTreeMap<TileId, Vec<ManqueChantier>> = BTreeMap::new();
     for c in &constructions {
+        // Ce qui manque à un chantier qui l'a demandé en vain : à livrer.
+        if c.drapeaux & C_MATERIAUX != 0 {
+            let m = manques.entry(c.pos.tile).or_default();
+            for &(r, q) in c.manque.iter().filter(|x| x.1 > 1e-3) {
+                m.push(ManqueChantier { numero: c.numero, ressource: r.0, quantite: q });
+            }
+        }
         par_tile.entry(c.pos.tile).or_default().push(ConstructionVue {
             numero: c.numero,
             genre: c.genre.0,
@@ -684,13 +802,16 @@ fn publier(tick: Res<Tick>, constructions: Query<&Construction>, mut vue: ResMut
     let mut change = false;
     for (tile, mut liste) in par_tile {
         liste.sort_unstable_by_key(|c| c.numero);
+        let mut manques = manques.remove(&tile).unwrap_or_default();
+        manques.sort_unstable_by_key(|m| (m.numero, m.ressource));
+        manques.truncate(MAX_MANQUES_TILE);
         match ancienne.get(&tile) {
-            Some((v, t)) if t.liste == liste => {
+            Some((v, t)) if t.liste == liste && t.manques == manques => {
                 nouvelle.insert(tile, (*v, t.clone()));
             }
             _ => {
                 change = true;
-                nouvelle.insert(tile, (tick.0, Arc::new(ConstructionsTile { tile, liste })));
+                nouvelle.insert(tile, (tick.0, Arc::new(ConstructionsTile { tile, liste, manques })));
             }
         }
     }
@@ -707,6 +828,7 @@ crate::sauvegarde::format::sauver_struct!(Construction {
     niveau,
     travail,
     duree,
+    attente,
     manque,
     presents,
     drapeaux,

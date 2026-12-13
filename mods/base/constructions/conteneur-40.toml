@@ -13,5 +13,5 @@ cout = { "conteneurs-maritimes-40-pieds" = 1.0 }
 batisseurs = ["sapeur"]
 batisseurs_min = 2
 # min.
-duree = 10.0
+duree = 2.0
 modele = "conteneur-40"

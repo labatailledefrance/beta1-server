@@ -117,7 +117,7 @@ fn emplacements(a: &mut App) -> Vec<(u32, Pos, Option<RefPiste>)> {
 }
 
 fn ordonner(a: &mut App, unites: Vec<u32>, consigne: Consigne) {
-    a.world_mut().write_message(OrdreJoueur { unites, consigne });
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne });
 }
 
 /// Avance jusqu'à ce que `f` soit vrai, `max` ticks au plus ; rend le nombre de ticks.
@@ -269,10 +269,13 @@ fn chantier_d_emplacement_refuse_sans_piste_a_portee() {
     let genre = a.world().resource::<Catalogue>().id_construction("emplacement-avion").unwrap().0;
     let avant = emplacements(&mut a).len();
     let construire = |x: f32, y: f32| Consigne::Construire {
-        construction: genre,
-        pos: Pos { tile: T1, local: [x, y] },
-        cap: 0,
-        niveau: 0,
+        elements: vec![beta1_common::protocol::ElementPose {
+            construction: genre,
+            pos: Pos { tile: T1, local: [x, y] },
+            cap: 0,
+            niveau: 0,
+        }],
+        jeton: 0,
     };
     // À 340 m de l'axe : au-delà de la portée.
     ordonner(&mut a, vec![], construire(200.0, 400.0));

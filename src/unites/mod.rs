@@ -44,12 +44,21 @@
 //! **colonne**, en file ([`colonne`]) ; un véhicule en marche contourne les
 //! véhicules arrêtés sur son chemin ([`evitement`]).
 //!
-//! Un ordre `Batir` (ou `Construire`, qui pose aussi un chantier) envoie les
-//! unités qui savent bâtir vers une zone ; chacune y choisit un chantier ouvert,
-//! d'abord ceux qui n'ont pas encore leurs bâtisseurs, puis le plus proche, et va
-//! travailler au bord de son emprise ([`crate::constructions`]). Le chantier
-//! bâti, elle passe au suivant ; il n'y en a plus, elle attend sur place qu'on
-//! en pose un autre dans la zone.
+//! Un ordre `Batir` (ou `Construire`, qui pose aussi des chantiers : la zone couvre
+//! alors toute la pose) envoie les unités qui savent bâtir vers une zone ; chacune y
+//! choisit un chantier ouvert : d'abord un chantier commencé qui n'a pas encore son
+//! minimum de bâtisseurs, puis un qui n'en a pas encore le double, puis un chantier vide,
+//! le plus proche à chaque fois, et va travailler au bord de son emprise ([`crate::constructions`]). Le chantier bâti, elle passe au
+//! suivant ; il n'y en a plus, elle attend sur place qu'on en pose un autre dans la zone.
+//!
+//! **Réflexe d'écartement** (D-02) : une unité dans l'emprise d'un chantier, qui y tient
+//! sa position ou y a son point d'arrivée, se range au bord le plus proche, hors des
+//! autres constructions, et y tient ([`ecarter`], sur un [`crate::constructions::Degager`]).
+//!
+//! Un ordre `Approvisionner` (D-03, véhicules logistiques) enchaîne sans fin le bilan
+//! de ce qui manque aux chantiers de la zone ([`crate::logistique::besoins_zone`]), le
+//! trajet au dépôt le plus proche qui l'a, le chargement, le retour dans la zone et le
+//! déchargement ; plus rien n'y manque, il tient.
 //!
 //! Un ordre `Charger` (D-03, véhicules logistiques seulement) passe par quatre
 //! [`Etape`]s : rouler jusqu'au dépôt A, y charger, rouler jusqu'à B (un dépôt, un
@@ -196,6 +205,8 @@ pub enum Ordre {
     Batir {
         /// Centre de la zone.
         zone: Pos,
+        /// Rayon de la zone (m) : [`RAYON_ZONE`], ou de quoi couvrir toute une ligne ou un plan.
+        rayon: f32,
         /// Chantier visé.
         chantier: Option<u32>,
         /// Place de travail, au bord de son emprise.
@@ -254,6 +265,20 @@ pub enum Ordre {
         /// Tick de l'ordre, puis du déchargement en cours : il distingue un déchargement d'un autre.
         depuis: u64,
     },
+    /// Ordre permanent (D-03, 2026-12-13) : approvisionner les chantiers de la zone autour de
+    /// `zone` ([`crate::constructions::RAYON_ZONE`]).
+    Approvisionner {
+        /// Centre de la zone.
+        zone: Pos,
+        /// Dépôt où il charge (étapes [`EtapeAppro::VersDepot`] et [`EtapeAppro::Chargement`]).
+        depot: Option<u32>,
+        /// Où en est l'ordre.
+        etape: EtapeAppro,
+        /// Point où il roule ; `None` : il attend sur place.
+        but: Option<Pos>,
+        /// Tick du début de l'étape en cours : il distingue une manutention de la précédente.
+        depuis: u64,
+    },
     /// Ordre permanent (D-03) : tenir ravitaillé le groupe `groupe` depuis le dépôt `depot`.
     Ravitailler {
         /// Numéro du groupe (D-01).
@@ -278,6 +303,37 @@ pub enum EtapeRavitaillement {
     VersDepot = 1,
     /// Il charge, à l'arrêt.
     Chargement = 2,
+}
+
+/// Étapes d'un ordre [`Ordre::Approvisionner`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum EtapeAppro {
+    /// Il fait le bilan de ce qui manque à la zone, sur place, une fois par seconde.
+    Bilan = 0,
+    /// Il roule jusqu'au dépôt.
+    VersDepot = 1,
+    /// Il charge, à l'arrêt.
+    Chargement = 2,
+    /// Il roule jusqu'à la zone.
+    VersZone = 3,
+    /// Il décharge, à l'arrêt.
+    Dechargement = 4,
+}
+
+impl crate::sauvegarde::format::Sauver for EtapeAppro {
+    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
+        w.u8(*self as u8);
+    }
+    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
+        Ok(match r.u8()? {
+            0 => EtapeAppro::Bilan,
+            1 => EtapeAppro::VersDepot,
+            2 => EtapeAppro::Chargement,
+            3 => EtapeAppro::VersZone,
+            4 => EtapeAppro::Dechargement,
+            _ => return Err(beta1_common::codec::Invalid),
+        })
+    }
 }
 
 /// Étapes d'un ordre [`Ordre::Incinerer`].
@@ -348,7 +404,7 @@ impl Ordre {
             Ordre::Batir { but, .. } | Ordre::Decontaminer { but, .. } => but,
             Ordre::Charger { etape: Etape::VersA | Etape::VersB, but, .. } => but,
             Ordre::Charger { .. } => None,
-            Ordre::Ravitailler { but, .. } | Ordre::Incinerer { but, .. } => but,
+            Ordre::Ravitailler { but, .. } | Ordre::Incinerer { but, .. } | Ordre::Approvisionner { but, .. } => but,
         }
     }
 }
@@ -379,6 +435,9 @@ pub struct Intention {
 /// Ordre d'un joueur (D-02), appliqué en phase Entrees : il remplace l'ordre en cours.
 #[derive(Message, Debug, Clone, PartialEq)]
 pub struct OrdreJoueur {
+    /// Auteur : la connexion qui l'a envoyé (0 : le serveur lui-même, un réflexe, un essai) ; seule
+    /// la réponse à une pose ([`crate::constructions::PoseJugee`]) s'en sert, jamais la simulation.
+    pub origine: u64,
     /// Numéros des unités, croissants.
     pub unites: Vec<u32>,
     /// Consigne.
@@ -471,6 +530,7 @@ impl Plugin for UnitesPlugin {
                     suivre_logistique,
                     choisir_chantiers,
                     choisir_corps,
+                    ecarter,
                     incineration::incinerer,
                     trajet::planifier,
                     colonne::ranger,
@@ -854,7 +914,88 @@ fn abriter(
         };
         let mut numeros: Vec<u32> = membres.iter().map(|x| x.1).collect();
         numeros.sort_unstable();
-        ordres.write(OrdreJoueur { unites: numeros, consigne });
+        ordres.write(OrdreJoueur { origine: 0, unites: numeros, consigne });
+    }
+}
+
+/// Marge ajoutée au rayon de la zone d'une pose, au-delà de son élément le plus éloigné du centre (m).
+const MARGE_ZONE: f32 = 10.0;
+/// Écart entre l'emprise d'un chantier et la place où s'y range une unité qui s'en écarte (m),
+/// en plus de sa demi-longueur.
+const ECART_DEGAGER: f32 = 1.5;
+
+/// Zone d'un ordre `Construire` (ligne, plan) : le centre de ses éléments, et un rayon qui les
+/// couvre tous, [`RAYON_ZONE`] au moins ; `None` sans élément.
+pub fn zone_de_pose(elements: &[beta1_common::protocol::ElementPose]) -> Option<(Pos, f32)> {
+    let p0 = elements.first()?.pos;
+    let n = elements.len() as f32;
+    let s = elements.iter().fold([0.0f32; 2], |s, e| {
+        let v = p0.vector_to(e.pos);
+        [s[0] + v[0] / n, s[1] + v[1] / n]
+    });
+    let centre = p0.offset(s).normalized();
+    let loin = elements.iter().map(|e| centre.distance(e.pos)).fold(0.0f32, f32::max);
+    Some((centre, (loin + MARGE_ZONE).max(RAYON_ZONE)))
+}
+
+/// Réflexe d'écartement (D-02, CONSTRUCTIONS.md) : une unité dans l'emprise d'un chantier
+/// ([`crate::constructions::Degager`]), qui y tient sa position ou y a son point d'arrivée, va
+/// tenir à la place libre la plus proche autour de l'emprise : hors des autres constructions,
+/// sur une case où l'on marche. Les autres (en route, au travail) passent leur chemin.
+fn ecarter(
+    catalogue: Res<Catalogue>,
+    mut lus: MessageReader<crate::constructions::Degager>,
+    constructions: Query<&Construction>,
+    (actives, terrains): (Res<TilesActives>, Query<&TileActive>),
+    mut unites: Query<(&Unite, &Mobile, &mut Ordre), Without<Dedans>>,
+) {
+    let mut liste: Vec<crate::constructions::Degager> = lus.read().copied().collect();
+    if liste.is_empty() {
+        return;
+    }
+    liste.sort_unstable_by_key(|d| d.chantier);
+    let emprises: Vec<Emprise> = constructions
+        .iter()
+        .filter_map(|c| {
+            catalogue
+                .construction(c.genre)
+                .filter(|t| !crate::constructions::par_dessus(t))
+                .map(|t| Emprise::de(t, c.pos, c.cap))
+        })
+        .collect();
+    let praticable = |p: Pos| {
+        let p = p.normalized();
+        actives.0.get(&p.tile).and_then(|&e| terrains.get(e).ok()).is_none_or(|t| {
+            case(p.local).and_then(|k| t.terrain.passage.get(k)).is_some_and(|x| x & P_PIETON != 0 && x & P_EAU == 0)
+        })
+    };
+    for d in liste {
+        let voisines: Vec<&Emprise> = emprises.iter().filter(|e| e.centre.distance(d.emprise.centre) < 80.0).collect();
+        for (u, m, mut o) in &mut unites {
+            let gabarit = Gabarit::de(&catalogue, u.genre);
+            if !crate::constructions::gene(&d.emprise, m.pos, m.cap, gabarit) {
+                continue;
+            }
+            let reste = match *o {
+                Ordre::Tenir => true,
+                Ordre::Rejoindre { but } => crate::constructions::gene(&d.emprise, but, m.cap, gabarit),
+                _ => false,
+            };
+            if !reste {
+                continue;
+            }
+            let demi = gabarit.map_or(0.5, |g| g.longueur.max(g.largeur) / 2.0);
+            let ecart = ECART_DEGAGER + demi;
+            let place = d
+                .emprise
+                .places(ecart)
+                .into_iter()
+                .filter(|p| !voisines.iter().any(|e| e.contient(*p, demi)) && praticable(*p))
+                .min_by(|a, b| m.pos.distance(*a).total_cmp(&m.pos.distance(*b)))
+                .unwrap_or_else(|| d.emprise.place(m.pos, 2.0 * ecart));
+            info!("unité {} : s'écarte du chantier {}", u.numero, d.chantier);
+            *o = Ordre::Rejoindre { but: place };
+        }
     }
 }
 
@@ -935,20 +1076,30 @@ fn appliquer_ordres(
                     let but = centre.offset([rayon * angle.cos(), rayon * angle.sin()]);
                     Ordre::Embarquer { vehicule, but }
                 }
-                Consigne::Construire { construction, pos, .. } => {
-                    let sait = catalogue
-                        .construction(IdConstruction(construction))
-                        .is_some_and(|t| t.batisseurs.contains(&liste[k].1.genre));
-                    if !sait {
-                        continue;
-                    }
-                    Ordre::Batir { zone: pos, chantier: None, but: None }
+                Consigne::Construire { ref elements, .. } => {
+                    let sait = elements.iter().any(|e| {
+                        catalogue
+                            .construction(IdConstruction(e.construction))
+                            .is_some_and(|t| t.batisseurs.contains(&liste[k].1.genre))
+                    });
+                    let Some((zone, rayon)) = zone_de_pose(elements).filter(|_| sait) else { continue };
+                    Ordre::Batir { zone, rayon, chantier: None, but: None }
                 }
                 Consigne::Batir { zone } => {
                     if !catalogue.constructions().iter().any(|t| t.batisseurs.contains(&liste[k].1.genre)) {
                         continue;
                     }
-                    Ordre::Batir { zone, chantier: None, but: None }
+                    Ordre::Batir { zone, rayon: RAYON_ZONE, chantier: None, but: None }
+                }
+                Consigne::Approvisionner { zone } => {
+                    let logistique = catalogue
+                        .unite(liste[k].1.genre)
+                        .and_then(|t| t.vehicule.as_ref())
+                        .is_some_and(|v| v.fret.is_some());
+                    if !logistique {
+                        continue;
+                    }
+                    Ordre::Approvisionner { zone, depot: None, etape: EtapeAppro::Bilan, but: None, depuis: tick.0 }
                 }
                 Consigne::Decontaminer { zone } => {
                     if vehicule {
@@ -1164,11 +1315,16 @@ fn suivre_logistique(
     depots: Query<&crate::logistique::Depot>,
     membres: Query<EtatMembre>,
     cargaisons: Query<(&Unite, &crate::logistique::Cargaison)>,
+    chantiers: Query<&Construction>,
     mut unites: Query<(&Unite, &Mobile, &Trajet, &mut Ordre)>,
 ) {
     let finies: std::collections::BTreeSet<(u32, u64)> = finies.read().map(|f| (f.unite, f.depuis)).collect();
-    let mut liste: Vec<_> =
-        unites.iter_mut().filter(|(.., o)| matches!(**o, Ordre::Charger { .. } | Ordre::Ravitailler { .. })).collect();
+    let mut liste: Vec<_> = unites
+        .iter_mut()
+        .filter(|(.., o)| {
+            matches!(**o, Ordre::Charger { .. } | Ordre::Ravitailler { .. } | Ordre::Approvisionner { .. })
+        })
+        .collect();
     if liste.is_empty() {
         return;
     }
@@ -1244,6 +1400,57 @@ fn suivre_logistique(
                         None => Ordre::Tenir,
                     },
                     (Etape::Dechargement, _) if fin => Ordre::Tenir,
+                    _ => continue,
+                }
+            }
+            Ordre::Approvisionner { zone, depot: d, etape, but, depuis } => {
+                let avec = |depot, etape, but, depuis| Ordre::Approvisionner { zone, depot, etape, but, depuis };
+                let fin = finies.contains(&(u.numero, depuis));
+                match etape {
+                    // Une fois par seconde : ce qu'il porte d'utile va à la zone ; sinon, au dépôt
+                    // le plus proche qui a ce qui manque ; rien ne manque, l'ordre est rempli.
+                    EtapeAppro::Bilan if seconde => {
+                        let besoins =
+                            crate::logistique::besoins_zone(&catalogue, chantiers.iter(), depots.iter(), zone);
+                        let cargo = cargaisons.iter().find(|(x, _)| x.numero == u.numero).map(|(_, c)| c);
+                        let porte = |r| cargo.map_or(0.0, |c| c.quantite(r));
+                        if besoins.keys().any(|&r| porte(r) > crate::logistique::VIDE) {
+                            avec(None, EtapeAppro::VersZone, Some(zone), tick.0)
+                        } else if besoins.is_empty() {
+                            info!("véhicule {} : plus aucun chantier de la zone n'attend de matériaux", u.numero);
+                            Ordre::Tenir
+                        } else {
+                            match crate::logistique::depot_pour(&besoins, depots.iter(), zone) {
+                                Some(n) => avec(Some(n), EtapeAppro::VersDepot, depot(n).map(|x| x.0), tick.0),
+                                // Rien nulle part : il attend sur place qu'un dépôt en ait.
+                                None => continue,
+                            }
+                        }
+                    }
+                    EtapeAppro::VersDepot => match (d, but) {
+                        (Some(_), Some(b)) if trajet.pour == Some(b) && trajet.echec => Ordre::Tenir,
+                        (Some(n), Some(b)) if au_depot(n, m, trajet, b) => {
+                            avec(Some(n), EtapeAppro::Chargement, None, tick.0)
+                        }
+                        (Some(n), Some(_)) if depot(n).is_some() => continue,
+                        _ => avec(None, EtapeAppro::Bilan, None, depuis),
+                    },
+                    EtapeAppro::Chargement if fin => avec(None, EtapeAppro::Bilan, None, depuis),
+                    EtapeAppro::VersZone => match but {
+                        Some(b) if trajet.pour == Some(b) && trajet.echec => {
+                            if m.pos.distance(zone) <= RAYON_ZONE {
+                                avec(None, EtapeAppro::Dechargement, None, tick.0)
+                            } else {
+                                Ordre::Tenir
+                            }
+                        }
+                        Some(b) if m.pos.distance(zone) <= ARRIVEE_DEPOT || fini(trajet, b) => {
+                            avec(None, EtapeAppro::Dechargement, None, tick.0)
+                        }
+                        Some(_) => continue,
+                        None => avec(None, EtapeAppro::VersZone, Some(zone), depuis),
+                    },
+                    EtapeAppro::Dechargement if fin => avec(None, EtapeAppro::Bilan, None, depuis),
                     _ => continue,
                 }
             }
@@ -1350,8 +1557,9 @@ fn replanifier(mut lus: MessageReader<Bloquer>, mut unites: Query<(&Mobile, &mut
 }
 
 /// Les bâtisseurs choisissent leur chantier : ceux dont le chantier vient d'être bâti (ou n'est
-/// plus ouvert) tout de suite, ceux qui n'en ont pas une fois par seconde. Par numéro : d'abord
-/// les chantiers ouverts de la zone qui n'ont pas encore leurs bâtisseurs, puis le plus proche.
+/// plus ouvert) tout de suite, ceux qui n'en ont pas une fois par seconde. Par numéro, parmi les
+/// chantiers ouverts de la zone : d'abord un chantier commencé sous son minimum, puis un sous le
+/// double de son minimum, puis un vide, le plus proche à chaque fois.
 fn choisir_chantiers(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
@@ -1389,19 +1597,28 @@ fn choisir_chantiers(
     let mut choix: std::collections::BTreeMap<u32, Option<(u32, Pos)>> = std::collections::BTreeMap::new();
     for (numero, genre, pos) in a_choisir {
         let zone = unites.iter().find(|(u, ..)| u.numero == numero).and_then(|(_, _, o)| match *o {
-            Ordre::Batir { zone, .. } => Some(zone),
+            Ordre::Batir { zone, rayon, .. } => Some((zone, rayon)),
             _ => None,
         });
-        let Some(zone) = zone else { continue };
+        let Some((zone, rayon)) = zone else { continue };
         let meilleur = ouverts
             .iter()
             .filter(|(c, _)| {
-                c.pos.distance(zone) <= RAYON_ZONE
+                c.pos.distance(zone) <= rayon
                     && catalogue.construction(c.genre).is_some_and(|t| t.batisseurs.contains(&genre))
             })
             .map(|(c, e)| {
                 let min = catalogue.construction(c.genre).map_or(1, |t| t.batisseurs_min);
-                let complet = affectes.get(&c.numero).copied().unwrap_or(0) >= min;
+                // D'abord un chantier commencé sous son minimum (il attend), puis un sous le double
+                // (il ira plus vite), puis un chantier vide ; au-delà du double, un bâtisseur
+                // n'ajoute rien. Pas de bâtisseur seul sur un chantier quand un autre en manque.
+                let n = affectes.get(&c.numero).copied().unwrap_or(0);
+                let complet = match n {
+                    n if n > 0 && n < min => 0u8,
+                    n if n > 0 && n < min.saturating_mul(2) => 1,
+                    0 => 2,
+                    _ => 3,
+                };
                 (complet, e.distance(pos), c.numero, *e)
             })
             .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
@@ -1428,8 +1645,8 @@ fn choisir_chantiers(
     }
     for (u, _, mut o) in &mut unites {
         let Some(retenu) = choix.get(&u.numero) else { continue };
-        let Ordre::Batir { zone, .. } = *o else { continue };
-        let nouveau = Ordre::Batir { zone, chantier: retenu.map(|r| r.0), but: retenu.map(|r| r.1) };
+        let Ordre::Batir { zone, rayon, .. } = *o else { continue };
+        let nouveau = Ordre::Batir { zone, rayon, chantier: retenu.map(|r| r.0), but: retenu.map(|r| r.1) };
         if *o != nouveau {
             *o = nouveau;
         }
@@ -1730,11 +1947,20 @@ impl crate::sauvegarde::format::Sauver for Ordre {
                 vehicule.ecrire(w);
                 but.ecrire(w);
             }
-            Ordre::Batir { zone, chantier, but } => {
+            Ordre::Batir { zone, rayon, chantier, but } => {
                 w.u8(3);
                 zone.ecrire(w);
+                rayon.ecrire(w);
                 chantier.ecrire(w);
                 but.ecrire(w);
+            }
+            Ordre::Approvisionner { zone, depot, etape, but, depuis } => {
+                w.u8(10);
+                zone.ecrire(w);
+                depot.ecrire(w);
+                etape.ecrire(w);
+                but.ecrire(w);
+                depuis.ecrire(w);
             }
             Ordre::Entrer { tile, batiment, but } => {
                 w.u8(7);
@@ -1788,7 +2014,19 @@ impl crate::sauvegarde::format::Sauver for Ordre {
             0 => Ordre::Tenir,
             1 => Ordre::Rejoindre { but: Sauver::lire(r)? },
             2 => Ordre::Embarquer { vehicule: Sauver::lire(r)?, but: Sauver::lire(r)? },
-            3 => Ordre::Batir { zone: Sauver::lire(r)?, chantier: Sauver::lire(r)?, but: Sauver::lire(r)? },
+            3 => Ordre::Batir {
+                zone: Sauver::lire(r)?,
+                rayon: Sauver::lire(r)?,
+                chantier: Sauver::lire(r)?,
+                but: Sauver::lire(r)?,
+            },
+            10 => Ordre::Approvisionner {
+                zone: Sauver::lire(r)?,
+                depot: Sauver::lire(r)?,
+                etape: Sauver::lire(r)?,
+                but: Sauver::lire(r)?,
+                depuis: Sauver::lire(r)?,
+            },
             6 => Ordre::Decontaminer { zone: Sauver::lire(r)?, but: Sauver::lire(r)? },
             9 => Ordre::Incinerer {
                 site: Sauver::lire(r)?,

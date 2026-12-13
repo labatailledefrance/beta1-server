@@ -8,9 +8,9 @@ longueur = 6.0
 largeur = 5.0
 hauteur = 3.0
 cout = { "tentes-et-filets-de-camouflage" = 1.0 }
-batisseurs = ["chef-de-groupe", "equipier-sanitaire", "fusilier", "mitrailleur", "sapeur"]
+batisseurs = ["chef-de-groupe", "equipier-sanitaire", "forces-speciales", "fusilier", "grenadier-antichar", "infirmier", "mitrailleur", "operateur-radio-jtac", "sapeur", "specialiste-incendiaire", "telepilote", "tireur-de-precision", "tireur-elite"]
 batisseurs_min = 3
 # min.
-duree = 15.0
+duree = 3.0
 # Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
 modele = "tente"

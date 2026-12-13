@@ -197,6 +197,19 @@
       "required": [
         "regiment"
       ]
+    },
+    {
+      "description": "Plan : un groupe de constructions que le joueur pose d'un coup (CONSTRUCTIONS.md),\nenregistré depuis l'éditeur de scénario.",
+      "type": "object",
+      "properties": {
+        "plan": {
+          "$ref": "#/$defs/Plan"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "plan"
+      ]
     }
   ],
   "$defs": {
@@ -728,7 +741,7 @@
           }
         },
         "batisseurs_min": {
-          "description": "Bâtisseurs présents au moins pour que le travail avance.",
+          "description": "Bâtisseurs présents au moins pour que le travail avance ; au-delà, chacun l'accélère, en\nproportion, jusqu'au double de ce minimum.",
           "type": "integer",
           "format": "uint16",
           "maximum": 65535,
@@ -748,7 +761,7 @@
           "default": {}
         },
         "duree": {
-          "description": "Durée du travail (min), quel que soit le nombre de bâtisseurs.",
+          "description": "Durée du travail (min) avec `batisseurs_min` bâtisseurs ; la moitié avec le double.",
           "type": "number",
           "format": "double",
           "maximum": 10080.0,
@@ -828,6 +841,14 @@
           "default": 1,
           "maximum": 4,
           "minimum": 1
+        },
+        "portee_materiaux": {
+          "description": "Distance (m) sous laquelle le chantier prend ses matériaux à un dépôt, ou à un véhicule\nlogistique à l'arrêt, même hors de son rayon : les bâtisseurs les portent. 300 m par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 300.0,
+          "maximum": 5000.0,
+          "minimum": 0.0
         }
       },
       "additionalProperties": false,
@@ -949,6 +970,52 @@
             "minimum": 0
           }
         }
+      ]
+    },
+    "ElementPlan": {
+      "description": "Un élément d'un [`Plan`].",
+      "type": "object",
+      "properties": {
+        "cap": {
+          "description": "Cap de son axe (degrés, 0 = nord, sens horaire) ; 0 par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 360.0,
+          "minimum": 0.0
+        },
+        "niveau": {
+          "description": "Niveau : 0 au sol (par défaut), 1 sur un élément du même type, au même centre et au même cap.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 0,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "type": {
+          "description": "Type (identifiant d'un objet `construction`).",
+          "type": "string"
+        },
+        "x": {
+          "description": "Centre de l'emprise depuis le pivot (m vers l'est).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": -1000.0
+        },
+        "y": {
+          "description": "Centre de l'emprise depuis le pivot (m vers le nord).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": -1000.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "type"
       ]
     },
     "EmplacementAvion": {
@@ -2208,6 +2275,23 @@
         "trousse",
         "stabilisation",
         "materiel_stabilisation_par_heure"
+      ]
+    },
+    "Plan": {
+      "description": "Plan (CONSTRUCTIONS.md, 2026-12-13) : un groupe de constructions (poste de combat, FOB)\nque le joueur pose d'un coup, tourné à sa guise ; chaque élément devient un chantier.\nEnregistré depuis l'éditeur de scénario, au format des constructions du scénario, autour\nd'un pivot.",
+      "type": "object",
+      "properties": {
+        "constructions": {
+          "description": "Éléments, dans l'ordre de pose (un élément empilé après celui du dessous) ; au moins un.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ElementPlan"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "constructions"
       ]
     },
     "Rectangle": {

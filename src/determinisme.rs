@@ -168,9 +168,14 @@ fn hacher(
             Ordre::Tenir => hash3(h, 0, 0),
             Ordre::Rejoindre { but } => hash3(h, 1, pos_bits(but)),
             Ordre::Embarquer { vehicule, but } => hash3(h, 2 | u64::from(vehicule) << 8, pos_bits(but)),
-            Ordre::Batir { zone, chantier, but } => {
+            Ordre::Batir { zone, rayon, chantier, but } => {
                 let h = hash3(h, 3 | chantier.map_or(u64::MAX << 8, |n| u64::from(n) << 8), pos_bits(zone));
-                hash3(h, but.map_or(u64::MAX, pos_bits), 0)
+                hash3(h, but.map_or(u64::MAX, pos_bits), u64::from(rayon.to_bits()))
+            }
+            Ordre::Approvisionner { zone, depot, etape, but, depuis } => {
+                let h =
+                    hash3(h ^ pos_bits(zone), 10 | depot.map_or(u64::MAX << 8, |n| u64::from(n) << 8), etape as u64);
+                hash3(h, but.map_or(u64::MAX, pos_bits), depuis)
             }
             Ordre::Decontaminer { zone, but } => hash3(h ^ pos_bits(zone), 6, but.map_or(u64::MAX, pos_bits)),
             Ordre::Incinerer { site, etape, but, depuis } => {

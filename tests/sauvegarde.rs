@@ -132,8 +132,11 @@ fn reprise_exacte() {
         let v: Vec<_> = q.iter(a.world()).map(|(u, m)| (u.numero, m.pos)).collect();
         (v.iter().map(|x| x.0).collect(), v[0].1)
     };
-    a.world_mut()
-        .write_message(OrdreJoueur { unites, consigne: Consigne::Rejoindre { but: depart.offset([40.0, 0.0]) } });
+    a.world_mut().write_message(OrdreJoueur {
+        origine: 0,
+        unites,
+        consigne: Consigne::Rejoindre { but: depart.offset([40.0, 0.0]) },
+    });
     app::avancer_de(&mut a, periode - 90);
     let en_calcul = a.world().resource::<beta1_server::unites::Planifications>().en_cours();
     assert!(!en_calcul.is_empty(), "des itinéraires en calcul au tick de l'instantané");

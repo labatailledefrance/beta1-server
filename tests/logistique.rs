@@ -79,7 +79,7 @@ fn ressource(a: &App, id: &str) -> IdRessource {
 }
 
 fn ordonner(a: &mut App, unites: Vec<u32>, consigne: Consigne) {
-    a.world_mut().write_message(OrdreJoueur { unites, consigne });
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne });
 }
 
 /// Avance jusqu'à ce que `f` soit vrai, `max` ticks au plus ; rend le nombre de ticks.
