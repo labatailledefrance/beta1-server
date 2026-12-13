@@ -120,6 +120,7 @@ fn charge_au_depot_vole_et_decharge_a_l_autre_piste() {
     let depot = depots(&mut a, rations)[0].0;
     let arrivee = Pos { tile: T2, local: [0.0, 140.0] };
     a.world_mut().write_message(OrdreJoueur {
+        origine: 0,
         unites: vec![n],
         consigne: Consigne::Charger {
             depot,
@@ -155,12 +156,13 @@ fn un_autre_ordre_arrete_la_mission() {
     let depot = depots(&mut a, rations)[0].0;
     let vers = Destination::Point(Pos { tile: T2, local: [0.0, 140.0] });
     a.world_mut().write_message(OrdreJoueur {
+        origine: 0,
         unites: vec![n],
         consigne: Consigne::Charger { depot, ressource: rations.0, quantite: 0.0, vers, navette: false },
     });
     app::avancer_de(&mut a, 5);
     assert!(a400m(&mut a).4.0.is_some());
-    a.world_mut().write_message(OrdreJoueur { unites: vec![n], consigne: Consigne::Tenir });
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![n], consigne: Consigne::Tenir });
     app::avancer_de(&mut a, 2);
     let (_, _, _, o, m, _) = a400m(&mut a);
     assert_eq!((o, m.0), (OrdreVol::Tenir, None));
@@ -181,7 +183,11 @@ fn largage_a_contre_sens_sur_l_axe() {
     // Axe d'est en ouest, à l'est de la piste : il décolle vers l'est et doit le prendre à rebours.
     let de = Pos::new(150, 6837, 300.0, 200.0);
     let fin = Pos::new(148, 6837, 300.0, 200.0);
-    a.world_mut().write_message(OrdreJoueur { unites: vec![n], consigne: Consigne::Larguer { de, a: fin } });
+    a.world_mut().write_message(OrdreJoueur {
+        origine: 0,
+        unites: vec![n],
+        consigne: Consigne::Larguer { de, a: fin },
+    });
     let mut larguees: Vec<(u32, Pos)> = Vec::new();
     jusqu_a(&mut a, 30_000, |a| {
         for p in &a.world().resource::<PlateformesEnVol>().0 {

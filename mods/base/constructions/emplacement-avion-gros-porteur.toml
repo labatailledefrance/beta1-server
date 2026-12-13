@@ -13,7 +13,7 @@ cout = { "materiaux-de-construction" = 20000.0 }
 batisseurs = ["sapeur"]
 batisseurs_min = 4
 # min.
-duree = 360.0
+duree = 80.0
 franchissable = true
 # Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
 modele = "emplacement-avion-gros-porteur"

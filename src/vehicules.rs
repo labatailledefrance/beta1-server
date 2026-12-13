@@ -242,6 +242,7 @@ fn demander_plein(
             demandes.write(Demande {
                 demandeur: u.numero,
                 chantier: false,
+                portee: 0.0,
                 pos: m.pos,
                 ressource: t.carburant,
                 quantite: manque,

@@ -108,7 +108,7 @@ fn sans_chevauchement(a: &mut App, tick: u64) {
 }
 
 fn ordonner(a: &mut App, unites: Vec<u32>, consigne: Consigne) {
-    a.world_mut().write_message(OrdreJoueur { unites, consigne });
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne });
 }
 
 fn arretes(a: &mut App) -> bool {

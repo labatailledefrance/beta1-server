@@ -65,7 +65,7 @@ fn dedans(a: &mut App) -> Vec<(u32, Pos)> {
 }
 
 fn ordonner(a: &mut App, unites: Vec<u32>, consigne: Consigne) {
-    a.world_mut().write_message(OrdreJoueur { unites, consigne });
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne });
 }
 
 fn porte() -> Pos {

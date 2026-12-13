@@ -398,7 +398,7 @@ fn constructions_et_depots_envoyes_quand_ils_changent() {
         avancement,
         drapeaux: 0,
     };
-    let tile = |t: TileId, v: u64, liste| (t, (v, Arc::new(ConstructionsTile { tile: t, liste })));
+    let tile = |t: TileId, v: u64, liste| (t, (v, Arc::new(ConstructionsTile { tile: t, liste, manques: vec![] })));
     let loin = TileId { ix: BREST.ix + 20, iy: BREST.iy };
     let voisine = TileId { ix: BREST.ix + 1, iy: BREST.iy };
     let mut inst = Instantane { tick: 10, ..Default::default() };

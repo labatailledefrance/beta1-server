@@ -519,6 +519,7 @@ fn appliquer_ordres(
                 | Consigne::Frapper { .. }
                 | Consigne::Construire { .. }
                 | Consigne::Batir { .. }
+                | Consigne::Approvisionner { .. }
                 | Consigne::Decontaminer { .. }
                 | Consigne::Incinerer { .. }
                 | Consigne::MissionDeFeu { .. }
@@ -952,6 +953,7 @@ fn demander_plein(
             demandes.write(Demande {
                 demandeur: a.numero,
                 chantier: false,
+                portee: 0.0,
                 pos: v.pos,
                 ressource: t.carburant,
                 quantite: manque,
@@ -980,6 +982,7 @@ fn demander_bombes(
             demandes.write(Demande {
                 demandeur: a.numero,
                 chantier: false,
+                portee: 0.0,
                 pos: v.pos,
                 ressource: tb.munition,
                 quantite: 1.0,

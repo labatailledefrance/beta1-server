@@ -15,13 +15,17 @@
 //! attendre S                     S secondes de jeu
 //! jusqua S CONDITION             au plus S secondes de jeu, jusqu'à la condition :
 //!     echoue SEL | pose SEL | vole SEL | vide SEL | proche SEL X Y R
-//!     | stock DEPOT RESSOURCE QTE | bati TYPE N | sans-plateforme
+//!     | stock DEPOT RESSOURCE QTE | bati TYPE N | sans-plateforme | sans-chantier
+//!     | alerte (un chantier bloqué)
 //! ordre SEL CONSIGNE             tenir | rejoindre X Y | embarquer SEL | debarquer
 //!     | feu X Y RAYON COUPS | frapper X1 Y1 X2 Y2 | larguer X1 Y1 X2 Y2 | batir X Y
 //!     | charger DEPOT RESSOURCE QTE (depot:N | depot=DEPOT | unite:N | X,Y) [navette]
 //!     | ravitailler UNITE DEPOT | patrouiller X Y RAYON | decontaminer X Y
 //!     | incinerer X Y (s'affecter à l'incinérateur vu le plus proche du point)
+//!     | approvisionner X Y (les chantiers de la zone, véhicules à fret)
 //! construire TYPE X Y CAP [NIVEAU]   chantier, cap en degrés (0 = nord, sens horaire)
+//! ligne SEL TYPE X Y N CAP [NIVEAU]  N chantiers bout à bout depuis (X, Y) le long de leur
+//!                                axe, en un seul ordre, ses bâtisseurs SEL (`-` : aucun)
 //! capture FICHIER X Y [ECHELLE INCLINAISON CAP [ATTENTE]] [CLE=VALEUR…]
 //!                                lance le client (PILOTE_CLIENT) qui capture et quitte ;
 //!                                ATTENTE = S[,N,I] : une rafale de N captures tous les I s
@@ -360,6 +364,13 @@ impl Monde {
                     self.communes.insert(c.code, c);
                 }
             }
+            ServerMessage::AccusePose { jeton, elements, refus } => {
+                if refus.is_empty() {
+                    println!("{} pose {jeton} : {elements} chantiers posés", self.entete());
+                } else {
+                    println!("{} pose {jeton} : {} sur {elements} refusés : {refus:?}", self.entete(), refus.len());
+                }
+            }
             ServerMessage::Meteo { tick, .. }
             | ServerMessage::Densites { tick, .. }
             | ServerMessage::Corps { tick, .. }
@@ -569,6 +580,8 @@ impl Monde {
                     >= n
             }
             Some("sans-plateforme") => self.plateformes == 0,
+            Some("alerte") => self.alertes.contains_key("ChantierBloque"),
+            Some("sans-chantier") => self.constructions.values().flat_map(|t| &t.liste).all(|c| c.avancement == BATIE),
             _ => return Err(format!("condition inconnue : {mots:?}").into()),
         })
     }
@@ -589,6 +602,7 @@ impl Monde {
             Some("larguer") => Consigne::Larguer { de: p(1)?, a: p(3)? },
             Some("batir") => Consigne::Batir { zone: p(1)? },
             Some("decontaminer") => Consigne::Decontaminer { zone: p(1)? },
+            Some("approvisionner") => Consigne::Approvisionner { zone: p(1)? },
             Some("incinerer") => {
                 let ici = p(1)?;
                 let four = |g: u16| {
@@ -637,7 +651,7 @@ impl Monde {
 
 fn drapeaux_chantier(d: u8) -> String {
     let mut s = String::new();
-    for (bit, nom) in [(1, "matériaux"), (2, "bâtisseurs"), (4, "occupée")] {
+    for (bit, nom) in [(1, "matériaux"), (2, "bâtisseurs"), (4, "occupée"), (8, "bloqué")] {
         if d & bit != 0 {
             s.push_str(&format!(" (attend : {nom})"));
         }
@@ -771,8 +785,41 @@ fn main() -> Result<(), Erreur> {
                     let compas = nombre(mots.get(4).copied())?;
                     let cap = ((90.0 - compas) / 360.0 * 256.0).round().rem_euclid(256.0) as u8;
                     let niveau = mots.get(5).map_or(Ok(0), |n| n.parse::<u8>())?;
-                    let consigne = Consigne::Construire { construction, pos: p, cap, niveau };
+                    let element = beta1_common::protocol::ElementPose { construction, pos: p, cap, niveau };
+                    let consigne = Consigne::Construire { elements: vec![element], jeton: 0 };
                     envoyer(&mut ws, &ClientMessage::Ordre { unites: Vec::new(), consigne })?;
+                }
+                "ligne" => {
+                    let unites = match mots.get(1).copied() {
+                        Some("-") => Vec::new(),
+                        Some(s) => monde.selection(s)?,
+                        None => return Err("SEL".into()),
+                    };
+                    let id = mots.get(2).ok_or("TYPE")?;
+                    let (construction, longueur) = monde
+                        .cat()
+                        .and_then(|c| {
+                            let k = c.contenu().constructions.iter().position(|t| t.id == *id)?;
+                            Some((k as u16, c.contenu().constructions[k].longueur))
+                        })
+                        .ok_or("construction inconnue")?;
+                    let p = pos(nombre(mots.get(3).copied())?, nombre(mots.get(4).copied())?);
+                    let n = nombre(mots.get(5).copied())? as usize;
+                    let compas = nombre(mots.get(6).copied())?;
+                    let cap = ((90.0 - compas) / 360.0 * 256.0).round().rem_euclid(256.0) as u8;
+                    let niveau = mots.get(7).map_or(Ok(0), |n| n.parse::<u8>())?;
+                    let a = f32::from(cap) / 256.0 * std::f32::consts::TAU;
+                    let elements = (0..n)
+                        .map(|k| beta1_common::protocol::ElementPose {
+                            construction,
+                            pos: p.offset([longueur * k as f32 * a.cos(), longueur * k as f32 * a.sin()]),
+                            cap,
+                            niveau,
+                        })
+                        .collect();
+                    println!("    unités {unites:?}");
+                    let consigne = Consigne::Construire { elements, jeton: 1 };
+                    envoyer(&mut ws, &ClientMessage::Ordre { unites, consigne })?;
                 }
                 "capture" => capture(&mots)?,
                 "fin" => return Err("fin".into()),

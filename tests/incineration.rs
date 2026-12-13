@@ -139,7 +139,11 @@ fn l_equipe_porte_les_corps_et_l_incinerateur_les_brule() {
     approvisionner(&mut a, "bois", 1000.0);
     tomber(&mut a, &[([-110.0, 210.0], 3), ([-60.0, 140.0], 2), ([150.0, 300.0], 1)]);
     assert_eq!(a.world().resource::<Corps>().total(), 6);
-    a.world_mut().write_message(OrdreJoueur { unites: EQUIPE.to_vec(), consigne: Consigne::Incinerer { site } });
+    a.world_mut().write_message(OrdreJoueur {
+        origine: 0,
+        unites: EQUIPE.to_vec(),
+        consigne: Consigne::Incinerer { site },
+    });
     app::avancer_de(&mut a, 20 * 60 * 12);
     // Même celui à 310 m : la portée de base couvre une commune.
     assert_eq!(a.world().resource::<Corps>().total(), 0, "tous ramassés");
@@ -154,7 +158,11 @@ fn sans_bois_les_corps_attendent() {
     let mut a = monde(2);
     let site = site(&mut a);
     tomber(&mut a, &[([-110.0, 200.0], 2)]);
-    a.world_mut().write_message(OrdreJoueur { unites: EQUIPE.to_vec(), consigne: Consigne::Incinerer { site } });
+    a.world_mut().write_message(OrdreJoueur {
+        origine: 0,
+        unites: EQUIPE.to_vec(),
+        consigne: Consigne::Incinerer { site },
+    });
     app::avancer_de(&mut a, 20 * 60 * 3);
     let corps = a.world().resource::<Catalogue>().id_ressource("corps").unwrap();
     assert_eq!(a.world().resource::<Corps>().total(), 0);
@@ -174,7 +182,7 @@ fn le_camion_ramene_les_corps() {
     tomber(&mut a, &[([-130.0, 410.0], 8), ([-120.0, 400.0], 4)]);
     let mut unites = EQUIPE.to_vec();
     unites.push(CAMION);
-    a.world_mut().write_message(OrdreJoueur { unites, consigne: Consigne::Incinerer { site } });
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne: Consigne::Incinerer { site } });
     let mut charge = 0.0f32;
     for _ in 0..(20 * 60 * 12 / 20) {
         app::avancer_de(&mut a, 20);
@@ -208,8 +216,17 @@ fn un_incinerateur_par_commune_et_ses_seuls_corps() {
     let poser = |a: &mut App, x: f32| {
         let pos = Pos { tile: T, local: [x, 300.0] };
         a.world_mut().write_message(OrdreJoueur {
+            origine: 0,
             unites: vec![],
-            consigne: Consigne::Construire { construction: genre as u16, pos, cap: 0, niveau: 0 },
+            consigne: Consigne::Construire {
+                elements: vec![beta1_common::protocol::ElementPose {
+                    construction: genre as u16,
+                    pos,
+                    cap: 0,
+                    niveau: 0,
+                }],
+                jeton: 0,
+            },
         });
         app::avancer_de(a, 2);
     };
@@ -222,7 +239,11 @@ fn un_incinerateur_par_commune_et_ses_seuls_corps() {
     // L'équipe de l'incinérateur de Crozon laisse les corps de Roscanvel.
     approvisionner(&mut a, "bois", 1000.0);
     tomber(&mut a, &[([-100.0, 220.0], 2), ([60.0, 180.0], 3)]);
-    a.world_mut().write_message(OrdreJoueur { unites: EQUIPE.to_vec(), consigne: Consigne::Incinerer { site } });
+    a.world_mut().write_message(OrdreJoueur {
+        origine: 0,
+        unites: EQUIPE.to_vec(),
+        consigne: Consigne::Incinerer { site },
+    });
     app::avancer_de(&mut a, 20 * 60 * 5);
     assert_eq!(a.world().resource::<Incineres>().0, 2);
     assert_eq!(a.world().resource::<Corps>().total(), 3, "ceux de Roscanvel restent");
@@ -237,7 +258,7 @@ fn meme_hash_a_1_et_4_threads() {
         tomber(&mut a, &[([-130.0, 400.0], 6), ([-60.0, 140.0], 2)]);
         let mut unites = EQUIPE.to_vec();
         unites.push(CAMION);
-        a.world_mut().write_message(OrdreJoueur { unites, consigne: Consigne::Incinerer { site } });
+        a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne: Consigne::Incinerer { site } });
         app::avancer_de(&mut a, 20 * 60 * 2);
         // L'instantané garde les ordres, le four et le compteur : relu, il est le même.
         let etat = photographier(a.world_mut()).unwrap();

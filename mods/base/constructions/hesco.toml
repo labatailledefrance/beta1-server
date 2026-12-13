@@ -14,5 +14,5 @@ cout = { "gabions-hesco" = 1.0 }
 batisseurs = ["sapeur"]
 batisseurs_min = 2
 # min.
-duree = 15.0
+duree = 3.0
 modele = "hesco"

@@ -18,8 +18,12 @@
 //!   [`EtapeFinie`]. Décharger auprès d'une unité, c'est s'arrêter près d'elle : le
 //!   véhicule la ravitaille ensuite en dépôt mobile.
 //!
-//! Viendront l'emballage (caisses, palettes, conteneurs), les ordres permanents
-//! (navettes, « tenir ce groupe ravitaillé ») et les mairies comme dépôts par défaut.
+//! - **Approvisionnement des chantiers** (ordre permanent `Approvisionner`, D-03) : ce qui
+//!   manque aux chantiers d'une zone et qu'aucun dépôt à leur portée n'a ([`besoins_zone`]),
+//!   le dépôt où le charger ([`depot_pour`]) ; ici, le chargement au dépôt et le
+//!   déchargement dans la zone ; le plugin des unités enchaîne les étapes.
+//!
+//! Viendront l'emballage (caisses, palettes, conteneurs) et les mairies comme dépôts par défaut.
 
 use std::collections::BTreeMap;
 
@@ -33,16 +37,18 @@ use crate::aeronefs::{Aeronef, MissionFret, Vol};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::unites::incineration::{Apport, CorpsApportes};
-use crate::unites::{Etape, EtapeIncineration, EtapeRavitaillement, Mobile, Ordre, Unite};
+use crate::unites::{Etape, EtapeAppro, EtapeIncineration, EtapeRavitaillement, Mobile, Ordre, Unite};
 use crate::zombies::DT;
 
 /// Rayon où un véhicule logistique à l'arrêt ravitaille ceux qui l'entourent (m).
 pub const RAYON_MOBILE: f32 = 25.0;
 /// Rayon d'un dépôt au sol (m).
 pub const RAYON_SOL: f32 = 15.0;
-/// Un chantier prend ses matériaux à tout dépôt, ou véhicule à l'arrêt, à moins de cela (m),
-/// même hors de son rayon : les bâtisseurs les portent jusqu'à lui (CONSTRUCTIONS.md).
-pub const PORTEE_CHANTIER: f32 = 50.0;
+/// Un camion affecté à un incinérateur y décharge ses corps à moins de cela (m) de son dépôt.
+pub const PORTEE_FOUR: f32 = 50.0;
+/// Dépôts examinés pour une zone à approvisionner : à moins de cela de son centre (m), au-delà
+/// de toute portée des matériaux d'un chantier de la zone.
+const PORTEE_ZONE: f32 = 5000.0 + crate::constructions::RAYON_ZONE;
 /// Sous cette vitesse lissée, un véhicule est à l'arrêt (m/s).
 const ARRET: f32 = 0.2;
 /// Quantité sous laquelle un lot est vide.
@@ -214,6 +220,9 @@ pub struct Demande {
     pub ressource: IdRessource,
     /// Quantité voulue.
     pub quantite: f32,
+    /// Un chantier puise aussi aux dépôts (et véhicules à l'arrêt) à moins de cela, même hors de
+    /// leur rayon (sa portée des matériaux, catalogue) ; 0 pour les autres demandeurs.
+    pub portee: f32,
 }
 
 /// Ce qu'un dépôt a donné (phase Logistique, après [`Service`]).
@@ -320,7 +329,10 @@ impl Plugin for LogistiquePlugin {
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
             .add_systems(FixedUpdate, reprendre_mairies.in_set(Phase::Logistique).before(Service))
             .add_systems(FixedUpdate, servir.in_set(Phase::Logistique).in_set(Service))
-            .add_systems(FixedUpdate, manutentionner.in_set(Phase::Logistique).after(Service))
+            .add_systems(
+                FixedUpdate,
+                manutentionner.in_set(Phase::Logistique).after(Service).after(crate::constructions::Travaux),
+            )
             .add_systems(
                 FixedUpdate,
                 deposer_corps.in_set(Phase::Logistique).after(manutentionner).after(crate::corps::Ramassage),
@@ -369,6 +381,65 @@ pub fn dotation_du_groupe<'a>(
     v
 }
 
+/// Ce qui manque aux chantiers de la zone de centre `zone` (ceux dont le centre est à moins de
+/// [`crate::constructions::RAYON_ZONE`]) et que les dépôts libres à leur portée n'ont pas :
+/// le service des dépôts est simulé, chantier par chantier par numéro, sur une copie de leurs
+/// stocks. Ressource → quantité, plus de zéro.
+pub fn besoins_zone<'a>(
+    catalogue: &Catalogue,
+    chantiers: impl Iterator<Item = &'a crate::constructions::Construction>,
+    depots: impl Iterator<Item = &'a Depot>,
+    zone: Pos,
+) -> BTreeMap<IdRessource, f32> {
+    let mut liste: Vec<_> = chantiers
+        .filter(|c| !c.batie() && !c.manque.is_empty() && c.pos.distance(zone) <= crate::constructions::RAYON_ZONE)
+        .collect();
+    let mut besoins = BTreeMap::new();
+    if liste.is_empty() {
+        return besoins;
+    }
+    liste.sort_unstable_by_key(|c| c.numero);
+    // (numéro, position, rayon, copie des stocks) des dépôts libres proches de la zone.
+    type Stock = (u32, Pos, f32, Vec<(IdRessource, f32)>);
+    let mut stocks: Vec<Stock> = depots
+        .filter(|d| d.libre && d.pos.distance(zone) <= PORTEE_ZONE)
+        .map(|d| (d.numero, d.pos, d.rayon, d.stocks.clone()))
+        .collect();
+    stocks.sort_unstable_by_key(|d| d.0);
+    for c in liste {
+        let portee = catalogue.construction(c.genre).map_or(0.0, |t| t.portee_materiaux);
+        for &(r, q) in &c.manque {
+            let mut reste = q;
+            for (_, p, rayon, s) in stocks.iter_mut() {
+                if reste <= VIDE {
+                    break;
+                }
+                if p.distance(c.pos) <= rayon.max(portee) {
+                    reste -= retirer(s, r, reste);
+                }
+            }
+            if reste > VIDE {
+                *besoins.entry(r).or_insert(0.0) += reste;
+            }
+        }
+    }
+    besoins
+}
+
+/// Dépôt où charger pour des `besoins` : le plus proche du centre de la zone, libre, qui a de
+/// l'une de ces ressources (pas un incinérateur) ; à distance égale, le plus petit numéro.
+pub fn depot_pour<'a>(
+    besoins: &BTreeMap<IdRessource, f32>,
+    depots: impl Iterator<Item = &'a Depot>,
+    zone: Pos,
+) -> Option<u32> {
+    depots
+        .filter(|d| d.libre && d.four.is_none() && besoins.keys().any(|&r| d.quantite(r) > VIDE))
+        .map(|d| (d.pos.distance(zone), d.numero))
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+        .map(|x| x.1)
+}
+
 /// Une cargaison vide aux véhicules logistiques et aux avions de transport qui viennent
 /// d'être déployés.
 fn equiper(
@@ -415,7 +486,7 @@ fn servir(
         if d.quantite.is_nan() || d.quantite <= 0.0 {
             continue;
         }
-        let portee = |rayon: f32| if d.chantier { rayon.max(PORTEE_CHANTIER) } else { rayon };
+        let portee = |rayon: f32| if d.chantier { rayon.max(d.portee) } else { rayon };
         let mut donne = 0.0;
         for depot in liste.iter_mut() {
             if !depot.libre || depot.pos.distance(d.pos) > portee(depot.rayon) || depot.quantite(d.ressource) <= 0.0 {
@@ -459,6 +530,7 @@ fn manutentionner(
     mut vehicules: Query<(&Unite, &Mobile, &Ordre, &mut Cargaison), Without<Aeronef>>,
     mut aeronefs: Query<(&Aeronef, &Vol, &MissionFret, &mut Cargaison), Without<Unite>>,
     membres: Query<&Unite>,
+    chantiers: Query<&crate::constructions::Construction>,
     mut depots: Query<&mut Depot>,
     mut finies: MessageWriter<EtapeFinie>,
     mut commands: Commands,
@@ -470,6 +542,7 @@ fn manutentionner(
                 o,
                 Ordre::Charger { etape: Etape::Chargement | Etape::Dechargement, .. }
                     | Ordre::Ravitailler { etape: EtapeRavitaillement::Chargement, .. }
+                    | Ordre::Approvisionner { etape: EtapeAppro::Chargement | EtapeAppro::Dechargement, .. }
             )
         })
         .collect();
@@ -493,6 +566,15 @@ fn manutentionner(
         nouveaux: &mut nouveaux,
     };
     for (u, m, ordre, c) in liste.iter_mut() {
+        // Approvisionner : ce qui manque aux chantiers de la zone, une ressource à la fois.
+        if let Ordre::Approvisionner { zone, depot, etape, depuis, .. } = **ordre {
+            let Some(f) = fret(ctx.catalogue, u) else { continue };
+            if c.transfert.0 != depuis {
+                c.transfert = (depuis, 0.0);
+            }
+            approvisionner(&mut ctx, (u.numero, m.pos), &f, c, (zone, depot, etape, depuis), &chantiers);
+            continue;
+        }
         // Ravitailler : de quoi refaire la dotation complète du groupe, une ressource à la fois.
         if let Ordre::Ravitailler { groupe, depot, depuis, .. } = **ordre {
             let Some(f) = fret(ctx.catalogue, u) else { continue };
@@ -554,6 +636,91 @@ fn manutentionner(
     finies.write_batch(fins);
     for d in nouveaux {
         commands.spawn(d);
+    }
+}
+
+/// Un tick de manutention d'un ordre `Approvisionner` (D-03) du véhicule `qui` (numéro,
+/// position), au débit de son fret `f` : au dépôt, il charge ce qui manque aux chantiers de la
+/// zone ([`besoins_zone`]), moins ce qu'il porte ; dans la zone, il décharge ce qui leur manque
+/// encore dans le dépôt où il est, ou dans un dépôt au sol qui naît sous lui. Une ressource à la
+/// fois ; [`EtapeFinie`] quand il n'y a plus rien à charger ou à décharger.
+fn approvisionner(
+    ctx: &mut Contexte,
+    qui: (u32, Pos),
+    f: &Fret,
+    c: &mut Cargaison,
+    ordre: (Pos, Option<u32>, EtapeAppro, u64),
+    chantiers: &Query<&crate::constructions::Construction>,
+) {
+    let ((numero, pos), (zone, depot, etape, depuis)) = (qui, ordre);
+    let catalogue = ctx.catalogue;
+    let fin = EtapeFinie { unite: numero, depuis };
+    let debit = |r: IdRessource| {
+        let masse = catalogue.ressource(r).map_or(0.0, |t| t.masse);
+        if masse > 0.0 { f.debit * DT / masse } else { f32::INFINITY }
+    };
+    match etape {
+        EtapeAppro::Chargement => {
+            let besoins = besoins_zone(catalogue, chantiers.iter(), ctx.stocks.iter().map(|d| &**d), zone);
+            let Some(d) = depot.and_then(|n| {
+                ctx.stocks.iter_mut().find(|d| d.numero == n && d.libre && pos.distance(d.pos) <= d.rayon)
+            }) else {
+                ctx.finies.push(fin);
+                return;
+            };
+            let suivante = besoins.iter().find_map(|(&r, &q)| {
+                let manque = (q - c.quantite(r)).min(c.place(catalogue, f, r)).min(d.quantite(r));
+                (manque > VIDE).then_some((r, manque))
+            });
+            let Some((r, manque)) = suivante else {
+                info!("véhicule {numero} : chargé au dépôt {} pour les chantiers : {:?}", d.numero, c.tout());
+                ctx.finies.push(fin);
+                return;
+            };
+            let pris = retirer(&mut d.stocks, r, debit(r).min(manque));
+            if !d.sol && d.quantite(r) == 0.0 {
+                ajouter(&mut d.stocks, r, 0.0);
+            }
+            c.ajouter(catalogue, f, r, pris);
+            c.transfert.1 += pris;
+        }
+        EtapeAppro::Dechargement => {
+            // Ce qui manque encore aux chantiers de la zone, quel que soit le dépôt qui l'a.
+            let voulues: std::collections::BTreeSet<IdRessource> = chantiers
+                .iter()
+                .filter(|x| !x.batie() && x.pos.distance(zone) <= crate::constructions::RAYON_ZONE)
+                .flat_map(|x| x.manque.iter().map(|m| m.0))
+                .collect();
+            let Some(r) = c.tout().into_iter().find(|(r, q)| voulues.contains(r) && *q > VIDE).map(|x| x.0) else {
+                info!("véhicule {numero} : {:.1} déchargés pour les chantiers", c.transfert.1);
+                ctx.finies.push(fin);
+                return;
+            };
+            let donne = c.retirer(r, debit(r));
+            c.transfert.1 += donne;
+            match ctx.stocks.iter_mut().find(|d| d.libre && d.four.is_none() && d.pos.distance(pos) <= d.rayon) {
+                Some(d) => ajouter(&mut d.stocks, r, donne),
+                None => match ctx.nouveaux.iter_mut().find(|d| d.pos.distance(pos) <= d.rayon) {
+                    Some(d) => ajouter(&mut d.stocks, r, donne),
+                    None => {
+                        let n = ctx.prochain.0;
+                        ctx.prochain.0 += 1;
+                        info!("dépôt au sol {n} posé par le véhicule {numero} pour les chantiers");
+                        ctx.nouveaux.push(Depot {
+                            numero: n,
+                            pos,
+                            rayon: RAYON_SOL,
+                            stocks: vec![(r, donne)],
+                            sol: true,
+                            mairie: false,
+                            libre: true,
+                            four: None,
+                        });
+                    }
+                },
+            }
+        }
+        EtapeAppro::Bilan | EtapeAppro::VersDepot | EtapeAppro::VersZone => {}
     }
 }
 
@@ -764,9 +931,8 @@ fn decharger_corps(
     for (u, m, o, c) in liste.iter_mut() {
         let Ordre::Incinerer { site, depuis, .. } = **o else { continue };
         let fin = EtapeFinie { unite: u.numero, depuis };
-        let four = depots
-            .iter_mut()
-            .find(|d| d.four.is_some_and(|f| f.site == site) && m.pos.distance(d.pos) <= PORTEE_CHANTIER);
+        let four =
+            depots.iter_mut().find(|d| d.four.is_some_and(|f| f.site == site) && m.pos.distance(d.pos) <= PORTEE_FOUR);
         let (Some(f), Some(mut d)) = (fret(&catalogue, u), four) else {
             finies.write(fin);
             continue;

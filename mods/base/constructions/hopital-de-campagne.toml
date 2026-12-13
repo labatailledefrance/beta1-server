@@ -13,7 +13,7 @@ cout = { "conteneurs-maritimes-20-pieds" = 2.0, "materiel-medical" = 100.0 }
 batisseurs = ["sapeur"]
 batisseurs_min = 2
 # min.
-duree = 120.0
+duree = 25.0
 # On y entre : ses cases ne ferment pas le passage.
 franchissable = true
 # Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.

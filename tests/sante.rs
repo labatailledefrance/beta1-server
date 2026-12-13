@@ -196,7 +196,11 @@ fn decontamination_en_tas() {
     a.world_mut().write_message(Tombe { pos: tas, nombre: 5 });
     app::avancer_de(&mut a, 1);
     assert_eq!(a.world().resource::<Corps>().en(tas), 5);
-    a.world_mut().write_message(OrdreJoueur { unites: vec![2, 3], consigne: Consigne::Decontaminer { zone } });
+    a.world_mut().write_message(OrdreJoueur {
+        origine: 0,
+        unites: vec![2, 3],
+        consigne: Consigne::Decontaminer { zone },
+    });
     app::avancer_de(&mut a, 1200);
     assert_eq!(a.world().resource::<Corps>().en(tas), 0, "tous ramassés");
     let mut q = a.world_mut().query::<&Depot>();

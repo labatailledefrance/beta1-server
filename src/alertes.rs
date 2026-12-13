@@ -15,6 +15,10 @@
 //! Santé (A-17, A-18) : blessé grave, blessé psychique, débandade, usure au seuil de la
 //! relève, malade sans soin, faim ou soif pressante (pas de vivres à portée).
 //!
+//! **Chantier bloqué** (CONSTRUCTIONS.md, 2026-12-13) : un chantier qui n'avance plus depuis
+//! 2 min, ses bâtisseurs à pied d'œuvre (`C_BLOQUE`, posé par [`crate::constructions`]) ; le
+//! numéro de l'alerte est celui du chantier (même suite que les unités).
+//!
 //! Elles se déduisent de l'état : ni dans le hash d'état, ni dans l'instantané (après une
 //! reprise, elles réapparaissent à la première seconde, avec ce tick d'apparition).
 
@@ -73,6 +77,7 @@ fn relever(
     catalogue: Res<Catalogue>,
     unites: Query<EtatAlerte>,
     avions: Query<(&Aeronef, &Vol, &Avion)>,
+    chantiers: Query<&crate::constructions::Construction>,
     mut alertes: ResMut<Alertes>,
 ) {
     if !tick.0.is_multiple_of(PERIODE) {
@@ -160,6 +165,10 @@ fn relever(
                 depuis: tick.0,
             }));
         }
+    }
+    for c in chantiers.iter().filter(|c| c.drapeaux & beta1_common::protocol::C_BLOQUE != 0) {
+        let genre = GenreAlerte::ChantierBloque;
+        toutes.push(deja(c.numero, genre).unwrap_or(AlerteVue { unite: c.numero, genre, pos: c.pos, depuis: tick.0 }));
     }
     toutes.sort_unstable_by_key(|a| (a.unite, a.genre));
     toutes.truncate(MAX_ALERTES);

@@ -479,7 +479,10 @@ pub struct Shared {
     depart: Mutex<Option<Depart>>,
     catalogue: Arc<Vec<u8>>,
     affichage: Arc<Vec<u8>>,
-    clients: Mutex<Vec<Sender<Envoi>>>,
+    /// Files d'envoi des clients, avec leur numéro de connexion.
+    clients: Mutex<Vec<(u64, Sender<Envoi>)>>,
+    /// Dernier numéro de connexion donné (0 : aucun ; l'auteur d'un ordre interne).
+    connexions: AtomicU64,
     ordres: FileOrdres,
     /// Ordres perdus : rate limit d'un client, ou file pleine.
     ordres_perdus: AtomicU64,
@@ -579,7 +582,15 @@ impl Shared {
     }
     fn envoyer(&self, e: Envoi) {
         let mut c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
-        c.retain(|s| !matches!(s.try_send(e.clone()), Err(TrySendError::Disconnected(_))));
+        c.retain(|(_, s)| !matches!(s.try_send(e.clone()), Err(TrySendError::Disconnected(_))));
+    }
+    /// Envoie un message au seul client de la connexion `client` (l'auteur d'un ordre), s'il est
+    /// encore là ; une file pleine le perd, comme un état.
+    pub fn envoyer_a(&self, client: u64, bytes: Vec<u8>) {
+        let c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, s)) = c.iter().find(|(n, _)| *n == client) {
+            let _ = s.try_send(Envoi { octets: Arc::new(bytes), zombies: None });
+        }
     }
     /// Ordres perdus depuis le démarrage (rate limit ou file pleine).
     pub fn ordres_perdus(&self) -> u64 {
@@ -612,10 +623,12 @@ impl Shared {
             sans_zombie: Vec::new(),
         })
     }
-    fn subscribe(&self) -> Receiver<Envoi> {
+    /// Abonne un nouveau client : son numéro de connexion, sa file d'envoi.
+    fn subscribe(&self) -> (u64, Receiver<Envoi>) {
         let (s, r) = bounded(QUEUE_DEPTH);
-        self.clients.lock().unwrap_or_else(PoisonError::into_inner).push(s);
-        r
+        let n = self.connexions.fetch_add(1, Ordering::Relaxed) + 1;
+        self.clients.lock().unwrap_or_else(PoisonError::into_inner).push((n, s));
+        (n, r)
     }
 }
 
@@ -739,7 +752,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
         ws.close(None)?;
         return Ok(());
     }
-    let file = shared.subscribe();
+    let (connexion, file) = shared.subscribe();
     ws.get_mut().set_read_timeout(Some(ATTENTE_LECTURE))?;
     let mut vue: Option<(Pos, f32)> = None;
     let mut suivi = Suivi::default();
@@ -760,7 +773,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
             Ok(Message::Binary(b)) => match ClientMessage::decode(&b) {
                 Ok(ClientMessage::Vue { centre, rayon }) => vue = Some((centre, rayon)),
                 Ok(ClientMessage::Ordre { unites, consigne }) => {
-                    shared.recevoir_ordre(&mut seau, OrdreJoueur { unites, consigne })
+                    shared.recevoir_ordre(&mut seau, OrdreJoueur { origine: connexion, unites, consigne })
                 }
                 Ok(ClientMessage::Suivre { unites }) => itineraires.suivre(unites),
                 // Hello en double ou octets invalides : on coupe.
@@ -845,8 +858,17 @@ impl Plugin for ReseauPlugin {
             .add_systems(FixedUpdate, recevoir_ordres.in_set(Phase::Entrees).in_set(ReceptionOrdres))
             .add_systems(
                 FixedUpdate,
-                (broadcast_state, publier_meteo, publier_controle.after(crate::controle::Calcul)).in_set(Phase::Sortie),
+                (broadcast_state, publier_meteo, publier_controle.after(crate::controle::Calcul), accuser_poses)
+                    .in_set(Phase::Sortie),
             );
+    }
+}
+
+/// Accusés des poses de ce tick ([`crate::constructions::PoseJugee`]) : chacun à son seul auteur.
+fn accuser_poses(shared: Res<SharedRes>, mut lues: MessageReader<crate::constructions::PoseJugee>) {
+    for p in lues.read().filter(|p| p.origine != 0) {
+        let m = ServerMessage::AccusePose { jeton: p.jeton, elements: p.elements, refus: p.refus.clone() };
+        shared.0.envoyer_a(p.origine, m.encode());
     }
 }
 

@@ -98,7 +98,7 @@ fn unites(a: &mut App) -> Vec<(u32, Option<u32>, Option<Pos>)> {
 }
 
 fn ordre(a: &mut App, n: u32, consigne: Consigne) {
-    a.world_mut().write_message(OrdreJoueur { unites: vec![n], consigne });
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![n], consigne });
 }
 
 /// Toute l'opération ; rend les positions des unités débarquées.

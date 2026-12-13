@@ -81,6 +81,7 @@ fn mission(distance: f32) -> (Vec<Pos>, Feu, Pos) {
     let (n, p, ..) = caesar(&mut a);
     let centre = p.offset([distance, 0.0]);
     a.world_mut().write_message(OrdreJoueur {
+        origine: 0,
         unites: vec![n],
         consigne: Consigne::MissionDeFeu { centre, rayon: 200, coups: 3 },
     });
@@ -130,6 +131,7 @@ fn mission_hors_de_portee_ignoree() {
     // Trop près (portée minimale 4,5 km), trop loin (40 km).
     for d in [2000.0, 45_000.0] {
         a.world_mut().write_message(OrdreJoueur {
+            origine: 0,
             unites: vec![n],
             consigne: Consigne::MissionDeFeu { centre: p.offset([d, 0.0]), rayon: 100, coups: 2 },
         });
