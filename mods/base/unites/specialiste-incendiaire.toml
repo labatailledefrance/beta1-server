@@ -6,6 +6,8 @@
 itineraire = "pieton"
 vitesse_marche = 1.4
 vitesse_course = 3.5
+# Personnage provisoire (beta1-assets, blender/personnages.py) en attendant un vrai modèle : modeles/soldat-incendiaire.vat.
+modele = "soldat-incendiaire"
 
 # Réservoirs dorsaux : 20 L de carburant épaissi.
 [[unite.armes]]

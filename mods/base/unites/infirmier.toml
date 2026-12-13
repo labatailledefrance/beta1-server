@@ -7,6 +7,8 @@
 itineraire = "pieton"
 vitesse_marche = 1.4
 vitesse_course = 3.5
+# Soldat de Quaternius, en attendant un vrai modèle : modeles/soldat.vat.
+modele = "soldat"
 infirmier = true
 
 # Dotation : dix chargeurs de 30 (à vérifier).
