@@ -38,6 +38,7 @@ use crate::zombies::Zombies;
 use crate::zombies::batiments::ZombiesDedans;
 use crate::zombies::chasse::Abattus;
 use crate::zombies::feu::Pertes;
+use crate::zombies::rangees::Rangees;
 use crate::zombies::stocks::Stocks;
 
 /// Période du calcul (ticks) : 5 s.
@@ -149,13 +150,28 @@ fn repartir_dans(compte: &mut [u64], n: u32, f: &[(u32, u32)], signe: i64) {
     }
 }
 
-/// Zombies des tiles inertes par commune : le départ, corrigé des tiles dont le compteur a changé.
-pub fn zombies_inertes(c: &CommunesJeu, stocks: &Stocks) -> Vec<u64> {
+/// Zombies des tiles inertes par commune : le départ, corrigé des tiles dont le compteur a changé,
+/// puis des tiles rangées, dont chaque zombie compte dans sa commune (A-19) tant que leur
+/// compteur est celui de leur rangée.
+pub fn zombies_inertes(c: &CommunesJeu, stocks: &Stocks, rangees: &Rangees) -> Vec<u64> {
     let mut z = c.depart.clone();
     for k in stocks.ecarts() {
         let Some(f) = c.fragments.get(k) else { continue };
         repartir_dans(&mut z, stocks.au_depart(k), f, -1);
         repartir_dans(&mut z, stocks.n(k), f, 1);
+    }
+    for (t, r) in rangees.toutes() {
+        let Some(k) = c.rang(*t) else { continue };
+        let (Some(f), n) = (c.fragments.get(k), stocks.n(k)) else { continue };
+        if r.total() != n {
+            continue;
+        }
+        repartir_dans(&mut z, n, f, -1);
+        for &(code, nb) in &r.communes {
+            if let Some(i) = c.indice(code) {
+                z[i] += u64::from(nb);
+            }
+        }
     }
     z
 }
@@ -235,7 +251,7 @@ impl Plugin for ControlePlugin {
 fn calculer(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
-    (stocks, abattus, pertes): (Res<Stocks>, Res<Abattus>, Res<Pertes>),
+    (stocks, rangees, abattus, pertes): (Res<Stocks>, Res<Rangees>, Res<Abattus>, Res<Pertes>),
     actives: Res<TilesActives>,
     tiles: Query<(&TileActive, &Zombies)>,
     dedans: Res<ZombiesDedans>,
@@ -248,12 +264,13 @@ fn calculer(
     }
     let Some(c) = controle.communes.clone() else { return };
     let n = c.codes.len();
-    let mut zombies = zombies_inertes(&c, &stocks);
+    let mut zombies = zombies_inertes(&c, &stocks, &rangees);
     let mut restants = stocks.total();
-    // Tiles actives : chaque zombie dans la commune de sa case ; sans place, au premier fragment.
+    // Tiles actives : chaque zombie dans la commune de sa case ; sans place ou pas encore
+    // placé, au premier fragment.
     for (id, &e) in &actives.0 {
         let Ok((t, z)) = tiles.get(e) else { continue };
-        restants += z.liste.len() as u64 + u64::from(z.sans_place);
+        restants += u64::from(z.total());
         let Some(com) = t.terrain.communes.as_ref() else { continue };
         if !controle.cases.contains_key(id) {
             let cases = Arc::new(cases_10m(&c, com));
@@ -265,7 +282,7 @@ fn calculer(
             }
         }
         if let Some(k) = com.fragments.first().and_then(|f| c.indice(f.code)) {
-            zombies[k] += u64::from(z.sans_place);
+            zombies[k] += u64::from(z.total()) - z.liste.len() as u64;
         }
     }
     // Zombies dans les bâtiments : dans la commune de la porte.
@@ -392,13 +409,13 @@ mod tests {
         let (r, cr) = (c.indice(ROSCANVEL).unwrap(), c.indice(CROZON).unwrap());
         assert_eq!(c.depart[r], 500);
         assert_eq!(c.depart[cr], 400);
-        assert_eq!(zombies_inertes(&c, &stocks), c.depart);
+        assert_eq!(zombies_inertes(&c, &stocks, &Rangees::default()), c.depart);
         // La tile partagée s'active (son compteur tombe à zéro), puis en reverse 30.
         assert_eq!(stocks.prendre(1), 300);
-        let z = zombies_inertes(&c, &stocks);
+        let z = zombies_inertes(&c, &stocks, &Rangees::default());
         assert_eq!((z[r], z[cr]), (300, 300));
         stocks.poser(1, 30);
-        let z = zombies_inertes(&c, &stocks);
+        let z = zombies_inertes(&c, &stocks, &Rangees::default());
         assert_eq!((z[r], z[cr]), (320, 310));
         // Commune principale d'une tile, mairies.
         assert_eq!(c.principale(tile(140)), Some(r));

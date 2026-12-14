@@ -25,7 +25,7 @@
 //! simplifié : ni carburant, ni armes, ni avions, ni rembarquement, ni zombies à
 //! l'abordage d'une embarcation échouée.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
@@ -40,7 +40,7 @@ use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::meteo::Horloge;
 use crate::tiles::terrain::{Terrain, case};
-use crate::tiles::{ActiverTile, Donnees, MiseEnService, TileActive, TilesActives, hauteur_maree};
+use crate::tiles::{ActiverTile, Donnees, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives, hauteur_maree};
 use crate::unites::{ABord, Deploiement, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Unite, places_espacees};
 use crate::zombies::DT;
 
@@ -334,11 +334,17 @@ fn naviguer(
     // Hauteur d'eau par tile, calculée une fois par tick.
     let mut hauteurs: BTreeMap<TileId, i32> = BTreeMap::new();
     let mut demandees: Vec<TileId> = Vec::new();
+    // Tiles lues ce tick : redemandées chaque seconde, leur bail court tant qu'il y navigue (A-01).
+    let mut lues: BTreeSet<TileId> = BTreeSet::new();
+    let renouveler = tick.0.is_multiple_of(PERIODE_DEMANDE);
     for (n, nage, ordre) in &mut liste {
         let Some(t) = catalogue.navire(n.genre) else { continue };
         let tirant = (t.tirant_eau * 100.0).round() as i32;
         let mut eau = |p: Pos| -> Option<i32> {
             let p = p.normalized();
+            if renouveler {
+                lues.insert(p.tile);
+            }
             let Some(terrain) = actives.0.get(&p.tile).and_then(|&e| tiles.get(e).ok()) else {
                 if !demandees.contains(&p.tile) {
                     demandees.push(p.tile);
@@ -409,9 +415,8 @@ fn naviguer(
             bruit.write(BruitRotor { de: nage.pos, portee: t.portee_bruit });
         }
     }
-    for t in demandees {
-        activer.write(ActiverTile(t));
-    }
+    lues.extend(demandees);
+    activer.write_batch(lues.into_iter().map(ActiverTile));
 }
 
 /// `Debarquer` : un navire à radier met ses embarcations à l'eau derrière sa poupe, en

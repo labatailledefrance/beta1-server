@@ -92,7 +92,7 @@ impl Plugin for DeterminismePlugin {
 fn hacher(
     tick: Res<Tick>,
     actives: Res<TilesActives>,
-    stocks: Res<Stocks>,
+    (stocks, rangees): (Res<Stocks>, Res<crate::zombies::rangees::Rangees>),
     zombies: Query<&Zombies>,
     unites: Query<EtatUnite>,
     a_bord: Query<(&Unite, &ABord)>,
@@ -112,10 +112,16 @@ fn hacher(
     h = hash3(h, meteo.run() as u64, 0);
     // Tiles inertes : empreinte d'ensemble des compteurs, tenue à jour à chaque écriture.
     h = hash3(h, stocks.total(), stocks.empreinte());
+    // Tiles désactivées : empreinte d'ensemble des rangées, tenue à jour de même.
+    h = hash3(h, rangees.len() as u64, rangees.empreinte());
     for (t, &e) in &actives.0 {
         h = hash3(h, t.ix as u32 as u64, t.iy as u32 as u64);
         let Ok(z) = zombies.get(e) else { continue };
         h = hash3(h, z.liste.len() as u64, z.sans_place as u64);
+        if let Some(p) = &z.peuplement {
+            h = hash3(h ^ p.graine, u64::from(p.lus) << 32 | u64::from(p.place), u64::from(p.a_placer));
+            h = hash3(h, p.ranges.len() as u64, p.degages.len() as u64);
+        }
         for zombie in &z.liste {
             let position = (zombie.local[0].to_bits() as u64) << 32 | zombie.local[1].to_bits() as u64;
             h = hash3(h ^ position, zombie.id as u64, zombie.cap.to_bits() as u64);

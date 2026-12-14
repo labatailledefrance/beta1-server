@@ -236,7 +236,8 @@ impl Plugin for ConstructionsPlugin {
             // Avant les groupes, les aéronefs et les zombies : ils ne se posent pas dans un mur.
             .add_systems(
                 FixedUpdate,
-                deployer
+                (refermer, deployer)
+                    .chain()
                     .in_set(Phase::Tiles)
                     .in_set(DeploiementConstructions)
                     .after(MiseEnService)
@@ -293,6 +294,32 @@ pub fn tiles_des_constructions(
     v.sort_unstable();
     v.dedup();
     v
+}
+
+/// Une tile qui entre de nouveau en service a relu son terrain dans les données : les cases
+/// que ferment les constructions bâties s'y referment (A-01), avant que les zombies et les
+/// groupes s'y placent. Les constructions restent en mémoire quand leur tile se désactive.
+fn refermer(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    actives: Res<TilesActives>,
+    mut tiles: Query<&mut TileActive>,
+    constructions: Query<&Construction>,
+) {
+    let neuves: std::collections::BTreeSet<TileId> =
+        actives.0.iter().filter(|(_, e)| tiles.get(**e).is_ok_and(|t| t.depuis == tick.0)).map(|(t, _)| *t).collect();
+    if neuves.is_empty() {
+        return;
+    }
+    let mut baties: Vec<&Construction> = constructions.iter().filter(|c| c.batie()).collect();
+    baties.sort_unstable_by_key(|c| c.numero);
+    for c in baties {
+        let Some((vue, cases)) = catalogue.construction(c.genre).and_then(|t| cases_fermees(c, t)) else { continue };
+        for (tile, k) in cases.into_iter().filter(|(t, _)| neuves.contains(t)) {
+            let Some(mut t) = actives.0.get(&tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
+            fermer(Arc::make_mut(&mut t.terrain), &[k as u32], vue);
+        }
+    }
 }
 
 /// Pose, bâties, les constructions du scénario dont les tiles viennent d'entrer en service,

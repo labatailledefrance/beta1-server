@@ -15,6 +15,7 @@ use beta1_server::tiles::{TileActive, TilesActives};
 use beta1_server::unites::{Dedans, Feu, Mobile, Mordue, OrdreJoueur, Unite};
 use beta1_server::zombies::batiments::ZombiesDedans;
 use beta1_server::zombies::chasse::Abattus;
+use beta1_server::zombies::rangees::{self, Rangees};
 use beta1_server::zombies::{Zombie, Zombies};
 
 /// Tile du groupe du scénario officiel ; le groupe est à (-100, 100).
@@ -174,12 +175,14 @@ fn sans_armes_les_occupants_sont_exposes_puis_les_zombies_sortent() {
     app::avancer_de(&mut a, 20 * 120);
     assert!(dedans(&mut a).is_empty());
     assert_eq!(entres(&a), 0, "zombies sortis");
+    // Sans plus aucun humain, la tile s'est désactivée (A-01) : ses zombies sont rangés à leur place.
     let mut q = a.world_mut().query::<(&TileActive, &Zombies)>();
-    let devant = q
-        .iter(a.world())
-        .flat_map(|(t, z)| z.liste.iter().map(move |z| Pos { tile: t.id, local: z.local }))
-        .filter(|p| p.distance(porte()) < 400.0)
-        .count();
+    let mut places: Vec<Pos> =
+        q.iter(a.world()).flat_map(|(t, z)| z.liste.iter().map(move |z| Pos { tile: t.id, local: z.local })).collect();
+    for (t, r) in a.world().resource::<Rangees>().toutes() {
+        places.extend((0..r.places() as usize).map(|k| Pos { tile: *t, local: rangees::decoder(&r.octets, k).0 }));
+    }
+    let devant = places.iter().filter(|p| p.distance(porte()) < 400.0).count();
     assert!(devant >= 10, "{devant} zombies dehors (6 entrés, 4 occupants)");
 }
 

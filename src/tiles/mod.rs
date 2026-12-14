@@ -19,8 +19,15 @@
 //! la marée de la dernière minute. La hauteur ne dépend que du tick (heure réelle, marée
 //! astronomique) : rien à sauvegarder, la reprise la retrouve.
 //!
-//! Pour l'instant, les tiles actives sont celles du scénario ; viendront
-//! l'activation par les unités, la désactivation et la sauvegarde (A-13).
+//! **Durée de vie** (A-01, P-04) : une demande d'activation vaut un bail. Chaque raison
+//! d'être active (unités au sol, point d'action d'un aéronef, bombe ou plateforme en vol,
+//! navire, feu) renouvelle sa demande chaque seconde ([`PERIODE_DEMANDE`]) ; une tile sans
+//! demande depuis [`DELAI_DESACTIVATION`] (60 s) se désactive, comme un bail DHCP non
+//! renouvelé. Une désactivation se fait en trois temps, dans la phase Tiles : la tile sort
+//! de [`TilesActives`] ([`Expiration`], message [`TileDesactivee`]), chaque plugin qui garde
+//! un état par tile active le range ([`Rangement`]), puis l'entité disparaît ([`Retrait`]).
+//! Les zombies sont rangés par leur plugin ; constructions, corps et feu restent en mémoire,
+//! dans l'état de leur plugin, et retrouvent la tile à sa prochaine activation.
 
 pub mod publication;
 pub mod terrain;
@@ -40,6 +47,12 @@ pub use terrain::Terrain;
 
 /// Ticks entre la demande d'activation et la mise en service (0,5 s à 20 Hz).
 pub const DELAI_ACTIVATION: u64 = 10;
+/// Ticks sans demande au bout desquels une tile active se désactive : 60 s (A-01, P-04).
+pub const DELAI_DESACTIVATION: u64 = 60 * beta1_common::protocol::TICKS_PER_SECOND as u64;
+/// Période (ticks) à laquelle chaque raison d'être active renouvelle sa demande : 1 s.
+pub const PERIODE_DEMANDE: u64 = beta1_common::protocol::TICKS_PER_SECOND as u64;
+/// Désactivations au plus par tick : une tile range des milliers de zombies.
+const DESACTIVATIONS_PAR_TICK: usize = 1;
 /// Période de la marée (ticks) : une minute ; la mer monte d'un centimètre par minute au
 /// plus vite (vives-eaux de 8 m), une case de 2 m de grève passe en quelques minutes.
 pub const PERIODE_MAREE: u64 = 60 * beta1_common::protocol::TICKS_PER_SECOND as u64;
@@ -48,9 +61,31 @@ pub const PERIODE_MAREE: u64 = 60 * beta1_common::protocol::TICKS_PER_SECOND as 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MiseEnService;
 
-/// Demande d'activation d'une tile.
+/// Choix des tiles à désactiver : elles sortent de [`TilesActives`], un [`TileDesactivee`] chacune.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Expiration;
+
+/// Un plugin qui garde un état par tile active le range ici, à la lecture de [`TileDesactivee`],
+/// pendant que l'entité de la tile existe encore.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Rangement;
+
+/// Les entités des tiles désactivées disparaissent.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Retrait;
+
+/// Demande d'activation d'une tile ; pour une tile déjà active, elle renouvelle son bail.
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActiverTile(pub TileId);
+
+/// Tile désactivée à ce tick : sortie de [`TilesActives`], son entité existe jusqu'au [`Retrait`].
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TileDesactivee {
+    /// Tile.
+    pub tile: TileId,
+    /// Son entité.
+    pub entite: Entity,
+}
 
 /// Cases d'une tile qu'une construction bâtie occupe (B-05) : elles perdent le passage
 /// des piétons et des zombies ; avec `vue`, elles coupent aussi la vue (élément plus
@@ -74,6 +109,8 @@ pub struct TileActive {
     pub terrain: Arc<Terrain>,
     /// Tick de mise en service.
     pub depuis: u64,
+    /// Tick de la dernière demande : la tile se désactive [`DELAI_DESACTIVATION`] après.
+    pub requise: u64,
 }
 
 /// Tiles actives, triées : la seule façon déterministe de les parcourir.
@@ -120,17 +157,22 @@ pub struct TilesPlugin {
 impl Plugin for TilesPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ActiverTile>()
+            .add_message::<TileDesactivee>()
             .add_message::<Bloquer>()
             .insert_resource(Donnees(self.publication.clone()))
             .insert_resource(TilesDuScenario(self.scenario.clone()))
             .init_resource::<TilesActives>()
             .init_resource::<Chargements>()
             .add_systems(FixedUpdate, demander_le_scenario.in_set(Phase::Entrees).run_if(premier_tick))
+            .configure_sets(FixedUpdate, (Expiration, Rangement, Retrait, MiseEnService).chain().in_set(Phase::Tiles))
+            // Les trois ensembles sont dans la phase Tiles, dans cet ordre.
             .add_systems(
                 FixedUpdate,
-                (bloquer, lancer, (mettre_en_service, maree).chain().in_set(MiseEnService))
-                    .chain()
-                    .in_set(Phase::Tiles),
+                (
+                    (bloquer, lancer, expirer).chain().in_set(Expiration),
+                    retirer.in_set(Retrait),
+                    (mettre_en_service, maree).chain().in_set(MiseEnService),
+                ),
             );
     }
 }
@@ -162,21 +204,60 @@ pub fn fermer(terrain: &mut Terrain, cases: &[u32], vue: bool) {
     }
 }
 
-/// Lance la lecture des tiles demandées, ni actives ni déjà en chargement.
+/// Renouvelle le bail des tiles actives demandées ; lance la lecture des autres, sauf
+/// celles déjà en chargement.
 fn lancer(
     tick: Res<Tick>,
     donnees: Res<Donnees>,
     actives: Res<TilesActives>,
+    mut tiles: Query<&mut TileActive>,
     mut chargements: ResMut<Chargements>,
     mut demandes: MessageReader<ActiverTile>,
 ) {
     for &ActiverTile(t) in demandes.read() {
-        if actives.0.contains_key(&t) || chargements.0.contains_key(&t) {
+        if let Some(&e) = actives.0.get(&t) {
+            if let Ok(mut tile) = tiles.get_mut(e)
+                && tile.requise != tick.0
+            {
+                tile.requise = tick.0;
+            }
+            continue;
+        }
+        if chargements.0.contains_key(&t) {
             continue;
         }
         let publication = donnees.0.clone();
         let tache = IoTaskPool::get().spawn(async move { charger(publication.as_deref(), t) });
         chargements.0.insert(t, Chargement { pret_au: tick.0 + DELAI_ACTIVATION, tache });
+    }
+}
+
+/// Désactive, dans l'ordre des tiles, celles dont le bail a expiré : au plus
+/// [`DESACTIVATIONS_PAR_TICK`], les autres attendent le tick suivant.
+fn expirer(
+    tick: Res<Tick>,
+    mut actives: ResMut<TilesActives>,
+    tiles: Query<&TileActive>,
+    mut desactivees: MessageWriter<TileDesactivee>,
+) {
+    let expirees: Vec<(TileId, Entity)> = actives
+        .0
+        .iter()
+        .filter(|(_, e)| tiles.get(**e).is_ok_and(|t| tick.0.saturating_sub(t.requise) >= DELAI_DESACTIVATION))
+        .take(DESACTIVATIONS_PAR_TICK)
+        .map(|(t, e)| (*t, *e))
+        .collect();
+    for (tile, entite) in expirees {
+        actives.0.remove(&tile);
+        info!("tile ({}, {}) désactivée ; {} tiles actives", tile.ix, tile.iy, actives.0.len());
+        desactivees.write(TileDesactivee { tile, entite });
+    }
+}
+
+/// Retire les entités des tiles désactivées, une fois leur état rangé.
+fn retirer(mut desactivees: MessageReader<TileDesactivee>, mut commands: Commands) {
+    for d in desactivees.read() {
+        commands.entity(d.entite).despawn();
     }
 }
 
@@ -254,7 +335,9 @@ fn mettre_en_service(
                 {
                     terrain.maree(h);
                 }
-                let e = commands.spawn(TileActive { id: t, terrain: Arc::new(terrain), depuis: tick.0 }).id();
+                let e = commands
+                    .spawn(TileActive { id: t, terrain: Arc::new(terrain), depuis: tick.0, requise: tick.0 })
+                    .id();
                 actives.0.insert(t, e);
             }
             Err(e) => {

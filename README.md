@@ -11,15 +11,16 @@ src/
   main.rs             options de la ligne de commande, démarrage
   app.rs              la simulation : un tick et l'ordre de ses phases
   catalogue/          chargement et validation des mods
-  tiles/              terrain du monde, lu dans les tiles de la chaîne de données
+  tiles/              terrain du monde, lu dans les tiles de la chaîne de données ; tiles
+                      actives : bail renouvelé chaque seconde, désactivation après 60 s
   routes/             recherche de chemin : réseau routier national, grille à pied
-  zombies/            peuplement, errance, perception, poursuite
+  zombies/            peuplement par lots, rangement, errance, perception, poursuite
   unites/             unités : ordres, trajets, tir, colonnes de véhicules, incinération
   aeronefs/           hélicoptères et avions
   logistique.rs …     un fichier par autre domaine : logistique, véhicules, constructions,
                       feu, frappes aériennes, corps, santé, alertes, météo, hash d'état,
                       vue contrôle (zombies et cadavres par commune, totaux de la partie)
-  sauvegarde/         instantanés du monde et reprise au redémarrage
+  sauvegarde/         instantanés du monde, reprise au redémarrage, archives des mondes finis
   reseau.rs, reseau/  WebSocket, handshake, envoi de l'état à chaque client
 mods/base/            contenu du jeu : un fichier TOML par objet (unités, armes, ressources,
                       aéronefs, scénario, régiments, règles de santé, surcharges de marée…),
@@ -41,14 +42,14 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 
 | Option | Rôle | Défaut |
 |---|---|---|
-| `--listen ADRESSE` | Adresse d'écoute du WebSocket, en clair : en production, le TLS est porté par un reverse proxy, qui sert aussi les données sur le même hôte (le client n'accepte que HTTPS, hors variables d'essai). Le même port répond à `GET /etat` (empreinte du protocole, joueurs, scénario), que le menu du client lit sans rejoindre la partie, et à `GET /catalogue` (catalogue et affichage du handshake, pour la scène du fond du menu) | `0.0.0.0:7425` |
+| `--listen ADRESSE` | Adresse d'écoute du WebSocket, en clair : en production, le TLS est porté par un reverse proxy, qui sert aussi les données sur le même hôte (le client n'accepte que HTTPS, hors variables d'essai). Le même port répond à `GET /etat` (empreinte du protocole, joueurs, scénario, cadence du temps, tiles actives), que le menu du client lit sans rejoindre la partie, et à `GET /catalogue` (catalogue et affichage du handshake, pour la scène du fond du menu) | `0.0.0.0:7425` |
 | `--threads N` | Threads de la simulation | `16` |
 | `--mods DOSSIER` ou `MODS` | Dossier des mods, un sous-dossier par mod | `mods` (`/mods` dans l'image) |
 | `--mod ID,…` | Mods à charger, dans l'ordre (dépendances d'abord) ; un mod chargé plus tard remplace les objets de même identifiant | `base` |
 | `--scenario ID` | Scénario à jouer, pris dans les mods | `officiel` |
 | `--tiles DOSSIER` ou `TILES` | Publication de tiles produite par [beta1-datachain](https://github.com/labatailledefrance/beta1-datachain) | aucune : tout est mer |
 | `--meteo FICHIER` ou `METEO` | Prévisions météo (`meteo.bin`, produit par beta1-datachain), relues quand le fichier change | aucune : météo calme |
-| `--sauvegardes DOSSIER` ou `SAUVEGARDES` | Instantanés du monde, écrits toutes les 5 min (les 3 derniers gardés) ; au démarrage, le serveur reprend le plus récent s'il vient du même monde | aucun instantané |
+| `--sauvegardes DOSSIER` ou `SAUVEGARDES` | Instantanés du monde, écrits toutes les 5 min (les 3 derniers gardés) ; au démarrage, le serveur reprend le plus récent s'il vient du même monde ; le dernier d'un monde fini est archivé dans `archives/`, jamais repris, à vider par l'opérateur | aucun instantané |
 | `--depart MS` | Essais : heure UTC du tick 0, en millisecondes depuis 1970 (midi, par exemple, pour y voir clair) | l'heure du démarrage ; ignorée à la reprise d'un instantané |
 | `--check` | Valide les mods et l'ordre des systèmes, puis sort | |
 | `--vitesse N` | Essais locaux seulement (écoute sur 127.0.0.1 ou ::1, sans `--sauvegardes`) : le temps va N fois plus vite (de 1 à 16) | `1` |

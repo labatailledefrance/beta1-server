@@ -1,4 +1,5 @@
-//! Placement des zombies d'une tile à sa première activation (P-04, P-26).
+//! Placement des zombies d'une tile à son activation (P-04, P-26) : ceux de son compteur,
+//! par lots de rangs ([`poser_rangs`]).
 //!
 //! Chaque essai est un hachage de (graine de la tile, rang du zombie, essai) :
 //! le résultat ne dépend que de la tile, jamais de l'ordre ni du moment de
@@ -32,12 +33,29 @@ pub struct Places {
 /// Place `n` zombies sur `terrain`, hors des disques `degages` ((centre local, rayon) en m).
 pub fn poser(terrain: &Terrain, n: u32, graine_tile: u64, degages: &[([f32; 2], f32)]) -> Places {
     let mut p = Places { zombies: Vec::with_capacity(n as usize), occupation: vec![0; GRID * GRID], sans_place: 0 };
+    p.sans_place = poser_rangs(terrain, &mut p.occupation, &mut p.zombies, 0..u64::from(n), graine_tile, degages);
+    p
+}
+
+/// Place les zombies de rangs `rangs` sur `terrain`, dans les cases libres d'`occupation`,
+/// hors des disques `degages` ; les ajoute à `zombies` et rend le nombre de ceux qui n'ont
+/// pas trouvé de place. Un lot de rangs donne le même placement qu'un seul appel sur tous
+/// les rangs : l'activation se découpe en lots sans changer le résultat.
+pub fn poser_rangs(
+    terrain: &Terrain,
+    occupation: &mut [u8],
+    zombies: &mut Vec<([f32; 2], f32)>,
+    rangs: std::ops::Range<u64>,
+    graine_tile: u64,
+    degages: &[([f32; 2], f32)],
+) -> u32 {
+    let mut sans_place = 0;
     let bati = |i: i32, j: i32| {
         (0..GRID as i32).contains(&i)
             && (0..GRID as i32).contains(&j)
             && terrain.passage(i as usize, j as usize) & P_BATI != 0
     };
-    for rang in 0..n as u64 {
+    for rang in rangs {
         let mut place = None;
         for essai in 0..ESSAIS {
             let h = hash3(graine_tile, rang, essai);
@@ -46,7 +64,7 @@ pub fn poser(terrain: &Terrain, n: u32, graine_tile: u64, degages: &[([f32; 2], 
             let local = [a * 1000.0 - 500.0, b * 1000.0 - 500.0];
             let Some(c) = terrain::case(local) else { continue };
             let passage = terrain.passage[c];
-            if passage & (P_ZOMBIE | P_PIETON) != P_ZOMBIE | P_PIETON || p.occupation[c] >= PAR_CASE {
+            if passage & (P_ZOMBIE | P_PIETON) != P_ZOMBIE | P_PIETON || occupation[c] >= PAR_CASE {
                 continue;
             }
             let degage = |&(o, r): &([f32; 2], f32)| (local[0] - o[0]).powi(2) + (local[1] - o[1]).powi(2) < r * r;
@@ -66,13 +84,13 @@ pub fn poser(terrain: &Terrain, n: u32, graine_tile: u64, degages: &[([f32; 2], 
         }
         match place {
             Some((local, cap, c)) => {
-                p.occupation[c] += 1;
-                p.zombies.push((local, cap));
+                occupation[c] += 1;
+                zombies.push((local, cap));
             }
-            None => p.sans_place += 1,
+            None => sans_place += 1,
         }
     }
-    p
+    sans_place
 }
 
 #[cfg(test)]
@@ -107,6 +125,21 @@ mod tests {
         assert_eq!(a.zombies.len(), 50);
         assert_eq!(a.zombies, b.zombies);
         assert_ne!(a.zombies, poser(&t, 50, 2, &[]).zombies);
+    }
+
+    #[test]
+    fn par_lots_comme_d_un_coup() {
+        let mut t = Terrain::mer(TileId { ix: 0, iy: 0 });
+        t.passage[..40 * GRID].iter_mut().for_each(|p| *p = P_ZOMBIE | P_PIETON);
+        let entier = poser(&t, 1000, 9, &[]);
+        let (mut occupation, mut zombies) = (vec![0; GRID * GRID], Vec::new());
+        let mut sans_place = 0;
+        for lot in [0..300, 300..301, 301..1000] {
+            sans_place += poser_rangs(&t, &mut occupation, &mut zombies, lot, 9, &[]);
+        }
+        assert_eq!(zombies, entier.zombies);
+        assert_eq!(occupation, entier.occupation);
+        assert_eq!(sans_place, entier.sans_place);
     }
 
     #[test]

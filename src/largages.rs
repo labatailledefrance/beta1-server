@@ -23,7 +23,7 @@ use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{IdConstruction, IdRessource};
 use crate::meteo::{Horloge, Meteo};
 use crate::tiles::terrain::{P_BATI, P_EAU, P_PIETON};
-use crate::tiles::{ActiverTile, TileActive, TilesActives};
+use crate::tiles::{ActiverTile, PERIODE_DEMANDE, TileActive, TilesActives};
 use crate::unites::ProchaineUnite;
 use crate::zombies::DT;
 
@@ -189,6 +189,11 @@ fn ouvrir(
     }
     if nouvelles {
         en_vol.0.sort_unstable_by_key(|p| (p.arrivee, p.numero));
+    }
+    // Les tiles où les plateformes descendent restent demandées jusqu'à leur arrivée (A-01).
+    if tick.0.is_multiple_of(PERIODE_DEMANDE) {
+        let voulues: std::collections::BTreeSet<_> = en_vol.0.iter().map(|p| p.pos.tile).collect();
+        activer.write_batch(voulues.into_iter().map(ActiverTile));
     }
 }
 
