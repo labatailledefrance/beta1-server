@@ -1,0 +1,17 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe de combat d'infanterie (D-01) : un chef et deux équipes, neuf hommes, comme les
+# groupes du scénario officiel. Composition : hypothèse de jeu (à vérifier : groupe
+# Scorpion de 2030).
+[formation]
+echelon = "groupe"
+membres = [
+  "chef-de-groupe",
+  "mitrailleur",
+  "fusilier",
+  "fusilier",
+  "fusilier",
+  "mitrailleur",
+  "fusilier",
+  "fusilier",
+  "fusilier",
+]

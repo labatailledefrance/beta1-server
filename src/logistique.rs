@@ -588,7 +588,7 @@ fn manutentionner(
                 ctx.finies.push(fin);
                 continue;
             };
-            let voulu = dotation_du_groupe(ctx.catalogue, membres.iter().filter(|x| x.groupe == groupe), u.numero);
+            let voulu = dotation_du_groupe(ctx.catalogue, membres.iter().filter(|x| x.formation == groupe), u.numero);
             let suivante = voulu.iter().find_map(|(&r, &q)| {
                 let manque = (q - c.quantite(r)).min(c.place(ctx.catalogue, &f, r)).min(d.quantite(r));
                 (manque > VIDE).then_some((r, manque))

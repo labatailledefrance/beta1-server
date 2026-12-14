@@ -77,11 +77,11 @@ use beta1_common::protocol::{
     ARMES_VUES, AeronefVue, AlerteVue, BUDGET_CONSTRUCTIONS, BUDGET_CORPS, BUDGET_DENSITES, BUDGET_FEUX, BatimentVue,
     CASE_DENSITE, CASES_DENSITE, CargaisonVue, ClientMessage, ConstructionsTile, CorpsTile, DensiteTile, Depart,
     DepotVue, EtatVehicule, ExplosionVue, FeuTile, MAX_AERONEFS_VUS, MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE,
-    MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_LOTS, MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS,
-    MAX_PLATEFORMES_VUES, MAX_POSITIONS, MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX,
-    MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue, NavireVue, PhaseVol, Plages, PlateformeVue, PositionVue,
-    RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, ServerMessage, Sorte, TirVue, U_EN_MARCHE,
-    U_MORDUE, U_TIRE, UniteVue, cap_octet, handshake, niveau,
+    MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_FORMATIONS_VUES, MAX_LOTS, MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS,
+    MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS, MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS,
+    MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue, NavireVue, PhaseVol, Plages,
+    PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, ServerMessage,
+    Sorte, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet, handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -94,6 +94,7 @@ use crate::aeronefs::{Aeronef, Emport, OrdreVol, Reservoir, Soute, Vol};
 use crate::alertes::Alertes;
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
+use crate::commandement::{Cible, OrdreRecu, OrganigrammeVu, VueOrganigramme};
 use crate::constructions::VueConstructions;
 use crate::corps::Corps;
 use crate::frappes::{BombesEnVol, Explosion};
@@ -101,9 +102,7 @@ use crate::incendies::Incendies;
 use crate::logistique::{Cargaison, Depot};
 use crate::meteo::{Horloge, Meteo, locale};
 use crate::tiles::{Donnees, TilesActives};
-use crate::unites::{
-    Dedans, Feu, Intention, Mobile, Mordue, Ordre, OrdreJoueur, ReceptionOrdres, TirEffectue, Trajet, Unite,
-};
+use crate::unites::{Dedans, Feu, Intention, Mobile, Mordue, Ordre, ReceptionOrdres, TirEffectue, Trajet, Unite};
 use crate::vehicules::{Carburant, Passagers};
 use crate::zombies::batiments::ZombiesDedans;
 use crate::zombies::{Stocks, Zombies};
@@ -188,6 +187,8 @@ pub struct Instantane {
     pub cargaisons: Arc<BTreeMap<u32, Vec<(u16, f32)>>>,
     /// Alertes communes, avec leur version.
     pub alertes: Arc<(u64, Vec<AlerteVue>)>,
+    /// Organigramme (D-01), chaque formation avec sa version.
+    pub organigramme: Arc<VueOrganigramme>,
     /// Positions de toutes les unités et de tous les aéronefs, encodées une fois, les
     /// ticks où elles sont envoyées.
     pub positions: Option<Arc<Vec<u8>>>,
@@ -219,6 +220,42 @@ pub fn alertes_vues(inst: &Instantane, envoyee: &mut Option<u64>) -> Option<Serv
     }
     *envoyee = Some(*version);
     Some(ServerMessage::Alertes { tick: inst.tick, alertes: liste.clone() })
+}
+
+/// Ce qu'un client a reçu de l'organigramme (D-01) : la version de chaque formation, et la
+/// génération entière quand il a tout reçu.
+#[derive(Debug, Clone, Default)]
+pub struct SuiviOrganigramme {
+    generation: Option<u64>,
+    envoyees: BTreeMap<u32, u64>,
+}
+
+impl SuiviOrganigramme {
+    /// Les formations dont la version n'est pas celle déjà envoyée, [`MAX_FORMATIONS_VUES`] au
+    /// plus : le reste à l'état suivant.
+    pub fn maj(&mut self, inst: &Instantane) -> Option<ServerMessage> {
+        let vue = inst.organigramme.as_ref();
+        if self.generation == Some(vue.generation) {
+            return None;
+        }
+        let mut formations = Vec::new();
+        let mut complet = true;
+        for (version, f) in &vue.formations {
+            if self.envoyees.get(&f.numero) == Some(version) {
+                continue;
+            }
+            if formations.len() == MAX_FORMATIONS_VUES {
+                complet = false;
+                break;
+            }
+            self.envoyees.insert(f.numero, *version);
+            formations.push(f.clone());
+        }
+        if complet {
+            self.generation = Some(vue.generation);
+        }
+        (!formations.is_empty()).then_some(ServerMessage::Organigramme { tick: inst.tick, formations })
+    }
 }
 
 /// État par tile, avec sa version (tick du dernier changement).
@@ -435,8 +472,8 @@ struct Envoi {
 
 /// File commune des ordres : des threads des clients vers la simulation.
 struct FileOrdres {
-    envoi: Sender<OrdreJoueur>,
-    reception: Receiver<OrdreJoueur>,
+    envoi: Sender<OrdreRecu>,
+    reception: Receiver<OrdreRecu>,
 }
 
 impl Default for FileOrdres {
@@ -616,10 +653,10 @@ impl Shared {
         self.ordres_perdus.load(Ordering::Relaxed)
     }
     /// Retire les ordres en attente, `max` au plus, dans l'ordre d'arrivée.
-    pub fn prendre_ordres(&self, max: usize) -> Vec<OrdreJoueur> {
+    pub fn prendre_ordres(&self, max: usize) -> Vec<OrdreRecu> {
         self.ordres.reception.try_iter().take(max).collect()
     }
-    fn recevoir_ordre(&self, seau: &mut Seau, ordre: OrdreJoueur) {
+    fn recevoir_ordre(&self, seau: &mut Seau, ordre: OrdreRecu) {
         if !seau.prendre() || self.ordres.envoi.try_send(ordre).is_err() {
             self.ordres_perdus.fetch_add(1, Ordering::Relaxed);
         }
@@ -784,6 +821,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     let mut depots_envoyes: Option<Vec<DepotVue>> = None;
     let mut cargaisons_envoyees: BTreeMap<u32, Vec<(u16, f32)>> = BTreeMap::new();
     let mut alertes_envoyee: Option<u64> = None;
+    let mut organigramme = SuiviOrganigramme::default();
     let mut seau = Seau::new();
     // Dernière météo envoyée, tick et lieu de son calcul.
     let mut meteo: Option<(MeteoLocale, u64, Pos)> = None;
@@ -791,9 +829,14 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
         match ws.read() {
             Ok(Message::Binary(b)) => match ClientMessage::decode(&b) {
                 Ok(ClientMessage::Vue { centre, rayon }) => vue = Some((centre, rayon)),
-                Ok(ClientMessage::Ordre { unites, consigne }) => {
-                    shared.recevoir_ordre(&mut seau, OrdreJoueur { origine: connexion, unites, consigne })
-                }
+                Ok(ClientMessage::Ordre { unites, consigne }) => shared.recevoir_ordre(
+                    &mut seau,
+                    OrdreRecu { origine: connexion, cible: Cible::Unites(unites), consigne },
+                ),
+                Ok(ClientMessage::OrdreFormation { formation, consigne }) => shared.recevoir_ordre(
+                    &mut seau,
+                    OrdreRecu { origine: connexion, cible: Cible::Formation(formation), consigne },
+                ),
                 Ok(ClientMessage::Suivre { unites }) => itineraires.suivre(unites),
                 // Hello en double ou octets invalides : on coupe.
                 Ok(ClientMessage::Hello { .. }) | Err(_) => {
@@ -844,6 +887,9 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                         if let Some(a) = alertes_vues(inst, &mut alertes_envoyee) {
                             ws.send(Message::Binary(a.encode().into()))?;
                         }
+                        if let Some(o) = organigramme.maj(inst) {
+                            ws.send(Message::Binary(o.encode().into()))?;
+                        }
                         if let Some(c) = shared.controle().and_then(|e| controle.maj(&e, centre, inst.tick)) {
                             ws.send(Message::Binary(c.encode().into()))?;
                         }
@@ -874,10 +920,21 @@ pub struct ReseauPlugin(pub Arc<Shared>);
 impl Plugin for ReseauPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(SharedRes(self.0.clone()))
-            .add_systems(FixedUpdate, recevoir_ordres.in_set(Phase::Entrees).in_set(ReceptionOrdres))
             .add_systems(
                 FixedUpdate,
-                (broadcast_state, publier_meteo, publier_controle.after(crate::controle::Calcul), accuser_poses)
+                recevoir_ordres
+                    .in_set(Phase::Entrees)
+                    .in_set(ReceptionOrdres)
+                    .before(crate::commandement::Decomposition),
+            )
+            .add_systems(
+                FixedUpdate,
+                (
+                    broadcast_state.after(crate::commandement::VueSet),
+                    publier_meteo,
+                    publier_controle.after(crate::controle::Calcul),
+                    accuser_poses,
+                )
                     .in_set(Phase::Sortie),
             );
     }
@@ -892,7 +949,7 @@ fn accuser_poses(shared: Res<SharedRes>, mut lues: MessageReader<crate::construc
 }
 
 /// Ordres arrivés depuis le tick précédent : ils prennent effet à ce tick.
-fn recevoir_ordres(shared: Res<SharedRes>, mut ordres: MessageWriter<OrdreJoueur>) {
+fn recevoir_ordres(shared: Res<SharedRes>, mut ordres: MessageWriter<OrdreRecu>) {
     ordres.write_batch(shared.0.prendre_ordres(ORDRES_PAR_TICK));
 }
 
@@ -1038,10 +1095,11 @@ fn broadcast_state(
         Local<CorpsVus>,
         (Query<(&Unite, &Mobile, &Dedans)>, Res<ZombiesDedans>),
     ),
-    (cargaisons, alertes, mut alertes_vues): (
+    (cargaisons, alertes, mut alertes_vues, organigramme): (
         (Query<(&Unite, &Cargaison)>, Query<(&Aeronef, &Cargaison)>),
         Res<Alertes>,
         Local<Arc<(u64, Vec<AlerteVue>)>>,
+        Res<OrganigrammeVu>,
     ),
 ) {
     shared.0.publish_tick(tick.0);
@@ -1209,6 +1267,7 @@ fn broadcast_state(
             }
             alertes_vues.clone()
         },
+        organigramme: organigramme.0.clone(),
         positions: None,
     };
     if tick.0.is_multiple_of(PERIODE_DEPOTS) {

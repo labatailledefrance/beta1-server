@@ -10,13 +10,13 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use beta1_common::catalogue::{
-    AeronefInitial, ConstructionInitiale, GroupeInitial, IdAeronef, IdArme, IdBombe, IdConstruction, IdItineraire,
-    IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, NavireInitial,
+    AeronefInitial, ConstructionInitiale, Echelon, GroupeInitial, IdAeronef, IdArme, IdBombe, IdConstruction,
+    IdFormation, IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, NavireInitial,
 };
 use beta1_common::codec::{Invalid, Reader, Result, Writer};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::RefPiste;
-use beta1_common::protocol::{Destination, Forme, Patrouille, PhaseVol};
+use beta1_common::protocol::{Consigne, Destination, Forme, Patrouille, PhaseVol, ecrire_consigne, lire_consigne};
 
 /// Un type qui s'écrit dans un instantané et s'y relit à l'identique.
 pub trait Sauver: Sized {
@@ -238,6 +238,7 @@ sauver_newtype!(
     IdArme,
     IdBombe,
     IdConstruction,
+    IdFormation,
     IdItineraire,
     IdNavire,
     IdRegiment,
@@ -270,6 +271,25 @@ impl Sauver for Destination {
             2 => Destination::Unite(Sauver::lire(r)?),
             _ => return Err(Invalid),
         })
+    }
+}
+
+/// Consigne d'une formation (D-01) : l'encodage du protocole.
+impl Sauver for Consigne {
+    fn ecrire(&self, w: &mut Writer) {
+        ecrire_consigne(w, self);
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        lire_consigne(r)
+    }
+}
+
+impl Sauver for Echelon {
+    fn ecrire(&self, w: &mut Writer) {
+        w.u8(*self as u8);
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        Echelon::depuis(r.u8()?).ok_or(Invalid)
     }
 }
 

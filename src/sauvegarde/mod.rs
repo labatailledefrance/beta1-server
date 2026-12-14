@@ -67,7 +67,7 @@ pub const ARCHIVES: &str = "archives";
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 13;
+pub const FORMAT: u32 = 14;
 /// Octets lus au début d'un fichier pour son en-tête (largement plus que l'en-tête).
 const OCTETS_ENTETE: u64 = 64 * 1024;
 
@@ -273,6 +273,8 @@ pub struct Etat {
     pub carte_sanitaire: crate::sante::CarteSanitaire,
     /// Zombies entrés dans les bâtiments occupés.
     pub zombies_dedans: std::collections::BTreeMap<(TileId, u64), Vec<crate::catalogue::IdZombie>>,
+    /// Organigramme des formations (D-01).
+    pub organigramme: crate::commandement::Organigramme,
 }
 sauver_struct!(Etat {
     horloge,
@@ -301,6 +303,7 @@ sauver_struct!(Etat {
     file_sante,
     carte_sanitaire,
     zombies_dedans,
+    organigramme,
 });
 
 /// Encode un instantané : magique, format, en-tête, somme BLAKE3 et longueur du contenu, contenu.
@@ -566,10 +569,11 @@ fn photo(
         Res<crate::logistique::Incineres>,
     ),
     (champs, planifications, chargements, corps): (Res<Champs>, Res<Planifications>, Res<Chargements>, Res<Corps>),
-    (file_sante, carte_sanitaire, zombies_dedans): (
+    (file_sante, carte_sanitaire, zombies_dedans, organigramme): (
         Res<crate::sante::FileSante>,
         Res<crate::sante::CarteSanitaire>,
         Res<crate::zombies::batiments::ZombiesDedans>,
+        Res<crate::commandement::Organigramme>,
     ),
     (navires, navires_en_attente, numeros_navires): (
         Query<(
@@ -701,6 +705,7 @@ fn photo(
         file_sante: file_sante.clone(),
         carte_sanitaire: carte_sanitaire.clone(),
         zombies_dedans: zombies_dedans.0.clone(),
+        organigramme: organigramme.clone(),
     }
 }
 

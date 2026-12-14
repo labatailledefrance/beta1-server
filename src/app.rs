@@ -234,11 +234,14 @@ impl Monde {
         }
     }
 
-    /// Caméra de départ des clients : le premier groupe du scénario, sinon la
-    /// tile au milieu des tiles actives.
+    /// Caméra de départ des clients : le premier groupe du scénario, sinon sa première
+    /// formation, sinon la tile au milieu des tiles actives.
     pub fn camera(&self) -> Pos {
         if let Some(g) = self.scenario.as_ref().and_then(|s| s.groupes.first()) {
             return g.position;
+        }
+        if let Some(f) = self.scenario.as_ref().and_then(|s| s.formations.first()) {
+            return f.position;
         }
         let tiles = self.scenario.as_ref().map(|s| s.tiles_actives.as_slice()).unwrap_or_default();
         let n = tiles.len().max(1) as i64;
@@ -302,6 +305,9 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
     if paced {
         app.add_systems(FixedFirst, chronometrer.before(avancer)).add_systems(FixedLast, regler_cadence);
     }
+    // Organigramme du départ (D-01) : les formations du scénario, et les groupes à déployer.
+    let (organigramme, groupes) =
+        monde.scenario.as_ref().map(|s| crate::commandement::deplier(&monde.catalogue, s)).unwrap_or_default();
     // Tiles du scénario, et celles où il place des groupes et des aéronefs.
     let mut tiles_initiales: Vec<TileId> = monde
         .scenario
@@ -310,7 +316,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
             s.tiles_actives
                 .iter()
                 .copied()
-                .chain(tiles_des_groupes(&s.groupes))
+                .chain(tiles_des_groupes(groupes.iter().map(|(_, g)| g)))
                 .chain(tiles_des_aeronefs(&s.aeronefs))
                 .chain(tiles_des_navires(&s.navires))
                 .chain(crate::constructions::tiles_des_constructions(&monde.catalogue, &s.constructions))
@@ -326,12 +332,15 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
     let graphe = monde.publication.as_ref().map(|p| p.racine.join("graphe.bin")).filter(|f| f.is_file());
     app.insert_resource(DepartEnCours(monde.depart()));
     app.insert_resource(ScenarioEnCours(monde.scenario));
+    app.insert_resource(crate::zombies::Degages(groupes.iter().map(|(_, g)| (g.position, g.rayon_degage)).collect()));
+    app.insert_resource(organigramme);
+    app.insert_resource(crate::unites::GroupesEnAttente(groupes));
     app.add_plugins((
         CataloguePlugin(monde.catalogue),
         TilesPlugin { publication: monde.publication, scenario: tiles_initiales },
         RoutesPlugin { graphe },
         ZombiesPlugin,
-        UnitesPlugin,
+        (crate::commandement::CommandementPlugin, UnitesPlugin),
         (AeronefsPlugin, NaviresPlugin),
         VehiculesPlugin,
         LogistiquePlugin,

@@ -98,7 +98,7 @@ fn relever(
     let recent = |dernier: u64| dernier + COMBAT > t;
     let mut ancres: std::collections::BTreeMap<u32, (u16, u32, beta1_common::geo::Pos)> = Default::default();
     for &(u, m, feu, _, _, mordue) in &liste {
-        let a = ancres.entry(u.groupe).or_insert((u.rang, u.numero, m.pos));
+        let a = ancres.entry(u.formation).or_insert((u.rang, u.numero, m.pos));
         if (u.rang, u.numero) < (a.0, a.1) {
             *a = (u.rang, u.numero, m.pos);
         }
@@ -109,7 +109,7 @@ fn relever(
         let tire =
             feu.is_some_and(|f| f.armes.iter().enumerate().any(|(k, a)| a.total > 0 && recent(a.dernier) && direct(k)));
         if tire || mordue.is_some_and(|x| recent(x.depuis)) {
-            combats.insert(u.groupe, (0, 0, m.pos));
+            combats.insert(u.formation, (0, 0, m.pos));
         }
     }
     for (g, c) in combats.iter_mut() {

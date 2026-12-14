@@ -245,12 +245,13 @@ pub fn ouvrir(paquets: &[&[TileId]]) -> Arc<Publication> {
 }
 
 /// Monde du scénario officiel, avec ces tiles actives au départ, sans ses groupes, ses
-/// aéronefs ni ses constructions (qui activent leurs tiles).
+/// formations, ses aéronefs ni ses constructions (qui activent leurs tiles).
 pub fn monde(publication: Option<Arc<Publication>>, tiles: Vec<TileId>) -> Monde {
     let c = base();
     let mut s = c.scenario("officiel").unwrap().clone();
     s.tiles_actives = tiles;
     s.groupes.clear();
+    s.formations.clear();
     s.aeronefs.clear();
     s.constructions.clear();
     Monde { catalogue: c, publication, scenario: Some(s), reprise: None }

@@ -59,7 +59,7 @@ fn groupe_du_scenario_deploye() {
     let membres = commun::brest().scenario("officiel").unwrap().groupes[0].membres.clone();
     assert_eq!(u.len(), membres.len());
     for (k, (unite, _, ordre)) in u.iter().enumerate() {
-        assert_eq!((unite.numero, unite.rang, unite.groupe, unite.genre), (k as u32, k as u16, 0, membres[k]));
+        assert_eq!((unite.numero, unite.rang, unite.formation, unite.genre), (k as u32, k as u16, 0, membres[k]));
         // Sans ordre, il tient sa position.
         assert_eq!(*ordre, Ordre::Tenir);
     }

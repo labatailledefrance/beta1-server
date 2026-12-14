@@ -124,3 +124,9 @@ regiment-rei-2 = 2e REI
 regiment-dble-13 = 13e DBLE
 regiment-reg-1 = 1er REG
 regiment-reg-2 = 2e REG
+
+# Modèles de formation (D-01).
+formation-groupe-de-combat = Groupe de combat
+formation-section-infanterie = Section d'infanterie
+formation-compagnie-infanterie = Compagnie d'infanterie
+formation-regiment-infanterie = Régiment d'infanterie

@@ -23,6 +23,11 @@
 //!     | ravitailler UNITE DEPOT | patrouiller X Y RAYON | decontaminer X Y
 //!     | incinerer X Y (s'affecter à l'incinérateur vu le plus proche du point)
 //!     | approvisionner X Y (les chantiers de la zone, véhicules à fret)
+//!     | detacher (un groupe ad hoc) | rattacher N (à la formation N)
+//! formation F CONSIGNE          ordre à la formation F (D-01), même CONSIGNE que `ordre`,
+//!     | detacher | rattacher N (à la formation N) ; F : numéro, ou `MODELE` (la première
+//!     de ce modèle), ou `MODELE#K` (la K-ième)
+//! organigramme                   formations reçues : place, membres, consigne
 //! construire TYPE X Y CAP [NIVEAU]   chantier, cap en degrés (0 = nord, sens horaire)
 //! ligne SEL TYPE X Y N CAP [NIVEAU]  N chantiers bout à bout depuis (X, Y) le long de leur
 //!                                axe, en un seul ordre, ses bâtisseurs SEL (`-` : aucun)
@@ -45,8 +50,9 @@ use std::time::Duration;
 use beta1_common::catalogue::Catalogue;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    AeronefVue, BATIE, ClientMessage, Consigne, ConstructionsTile, DepotVue, Destination, FINGERPRINT, FeuTile, Forme,
-    NavireVue, Patrouille, PhaseVol, ServerMessage, Sorte, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, de_niveau,
+    AeronefVue, BATIE, ClientMessage, Consigne, ConstructionsTile, DepotVue, Destination, FINGERPRINT, FeuTile,
+    FormationVue, Forme, NavireVue, Patrouille, PhaseVol, ServerMessage, Sorte, U_EN_MARCHE, U_MORDUE, U_TIRE,
+    UniteVue, de_niveau,
 };
 use tungstenite::{Message, WebSocket};
 
@@ -108,6 +114,8 @@ struct Monde {
     /// Vue contrôle : totaux de la partie et état des communes reçus.
     bilan: Option<beta1_common::protocol::Bilan>,
     communes: BTreeMap<u32, beta1_common::protocol::EtatCommune>,
+    /// Organigramme (D-01) : formations reçues, dissoutes retirées.
+    formations: BTreeMap<u32, FormationVue>,
 }
 
 impl Monde {
@@ -370,6 +378,16 @@ impl Monde {
                     self.communes.insert(c.code, c);
                 }
             }
+            ServerMessage::Organigramme { tick, formations } => {
+                self.tick = self.tick.max(tick);
+                for f in formations {
+                    if f.dissoute {
+                        self.formations.remove(&f.numero);
+                    } else {
+                        self.formations.insert(f.numero, f);
+                    }
+                }
+            }
             ServerMessage::AccusePose { jeton, elements, refus } => {
                 if refus.is_empty() {
                     println!("{} pose {jeton} : {elements} chantiers posés", self.entete());
@@ -382,6 +400,50 @@ impl Monde {
             | ServerMessage::Corps { tick, .. }
             | ServerMessage::Itineraires { tick, .. }
             | ServerMessage::Cargaisons { tick, .. } => self.tick = self.tick.max(tick),
+        }
+    }
+
+    /// Formation désignée par son numéro, par `MODELE` (la première de ce modèle) ou par
+    /// `MODELE#K` (la K-ième, à partir de 1).
+    fn numero_formation(&self, s: &str) -> Result<u32, Erreur> {
+        if let Ok(n) = s.parse::<u32>() {
+            return Ok(n);
+        }
+        let (id, k) = s.split_once('#').map_or((s, 1), |(a, b)| (a, b.parse::<usize>().unwrap_or(1)));
+        let modele = self.cat().and_then(|c| c.id_formation(id)).ok_or("modèle de formation inconnu")?.0;
+        self.formations
+            .values()
+            .filter(|f| f.modele == Some(modele))
+            .nth(k.saturating_sub(1))
+            .map(|f| f.numero)
+            .ok_or_else(|| format!("aucune formation « {s} » reçue").into())
+    }
+
+    /// Affiche l'organigramme reçu, en arbre.
+    fn organigramme(&self) {
+        fn ligne(m: &Monde, f: &FormationVue, profondeur: usize) {
+            let modele = f
+                .modele
+                .and_then(|x| m.cat().and_then(|c| c.formations().get(usize::from(x))).map(|t| t.id.clone()))
+                .unwrap_or_else(|| "ad hoc".into());
+            let propre = if f.propre { " (propre)" } else { "" };
+            let but = f.but.map(|p| format!(" → {:.0},{:.0}", l93(p).0, l93(p).1)).unwrap_or_default();
+            println!(
+                "    {}#{} {:?} {modele} n°{} : {} membres, consigne {}{but}{propre}",
+                "  ".repeat(profondeur),
+                f.numero,
+                f.echelon,
+                f.ordinal,
+                f.membres.len(),
+                f.consigne
+            );
+            for s in m.formations.values().filter(|s| s.parent == Some(f.numero)) {
+                ligne(m, s, profondeur + 1);
+            }
+        }
+        println!("{} organigramme : {} formations", self.entete(), self.formations.len());
+        for f in self.formations.values().filter(|f| f.parent.is_none_or(|p| !self.formations.contains_key(&p))) {
+            ligne(self, f, 0);
         }
     }
 
@@ -603,6 +665,8 @@ impl Monde {
                 Consigne::Embarquer { vehicule: *v.first().ok_or("véhicule")? }
             }
             Some("debarquer") => Consigne::Debarquer,
+            Some("detacher") => Consigne::Detacher,
+            Some("rattacher") => Consigne::Rattacher { formation: self.numero_formation(mots.get(1).ok_or("N")?)? },
             Some("feu") => Consigne::MissionDeFeu { centre: p(1)?, rayon: n(3)? as u16, coups: n(4)? as u16 },
             Some("frapper") => Consigne::Frapper { de: p(1)?, a: p(3)? },
             Some("larguer") => Consigne::Larguer { de: p(1)?, a: p(3)? },
@@ -781,6 +845,13 @@ fn main() -> Result<(), Erreur> {
                     println!("    unités {unites:?}");
                     envoyer(&mut ws, &ClientMessage::Ordre { unites, consigne })?;
                 }
+                "formation" => {
+                    let formation = monde.numero_formation(mots.get(1).ok_or("F")?)?;
+                    let consigne = monde.consigne(&mots[2..])?;
+                    println!("    formation {formation}");
+                    envoyer(&mut ws, &ClientMessage::OrdreFormation { formation, consigne })?;
+                }
+                "organigramme" => monde.organigramme(),
                 "construire" => {
                     let id = mots.get(1).ok_or("TYPE")?;
                     let construction = monde

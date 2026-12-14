@@ -998,6 +998,16 @@ y = 6827378.24
 membres = ["vbci"]
 cap = 337.5
 
+# Garnison de la FOB Ouessant (fob-ouessant.md, G-06) : une compagnie de la brigade de
+# garnison, fantassins ordinaires, entre le bourg de Lampaul et l'aérodrome, face au nord.
+# Une formation (D-01) : ses trois sections et leurs groupes prennent leur place du
+# dispositif autour du point. Pas de régiment : ceux de la brigade sont à décider (G-06).
+[[scenario.formations]]
+formation = "compagnie-infanterie"
+zone = "LAMB93"
+x = 103300.0
+y = 6848350.0
+
 # Dépôt du parc de véhicules de la FOB, sans modèle (D-05) : au milieu de la ligne, les
 # véhicules à l'arrêt à moins de 450 m y font le plein. Quantité : hypothèse (D-06).
 [[scenario.depots]]

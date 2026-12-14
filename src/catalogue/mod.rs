@@ -76,11 +76,12 @@ impl std::error::Error for Erreurs {}
 
 use beta1_common::catalogue::cap_scenario;
 pub use beta1_common::catalogue::{
-    AeronefInitial, Categorie, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation, ElementPlan,
-    Emplacement, Fret, Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction,
-    IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, Incinerateur, LargageFret, MAX_MUNITIONS_ARME,
-    Motorisation, MunitionArme, NavireInitial, Plan, Regiment, ReglesSante, Scenario, StocksLieux, SurchargeMaree,
-    Textes, TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeNavire,
+    AeronefInitial, Categorie, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation, Echelon,
+    ElementFormation, ElementPlan, Emplacement, FormationInitiale, Fret, Gabarit, GroupeInitial, Hopital, IdAeronef,
+    IdArme, IdBombe, IdCombustible, IdConstruction, IdFormation, IdItineraire, IdNavire, IdRegiment, IdRessource,
+    IdUnite, IdZombie, Incinerateur, LargageFret, MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME, Motorisation,
+    MunitionArme, NavireInitial, Plan, Regiment, ReglesSante, Scenario, StocksLieux, SurchargeMaree, Textes,
+    TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeFormation, TypeNavire,
     TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
 };
 
@@ -239,6 +240,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::Sante(_)
             | Objet::Regiment(_)
             | Objet::Plan(_)
+            | Objet::Formation(_)
             | Objet::Aeronef(_)
             | Objet::Construction(_) => {}
             Objet::Bombe(b) => {
@@ -621,6 +623,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             _ => None,
         })
         .collect();
+    let formations = compiler_formations(&objets, &unites, &mut erreurs);
     // Règles de santé : un objet `sante` au plus ; sans lui, la santé n'est pas simulée.
     let mut sante = None;
     let mut objets_sante = 0;
@@ -759,6 +762,45 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     navire,
                 });
             }
+            let mut posees_formations = Vec::with_capacity(s.formations.len());
+            for (k, f) in s.formations.iter().enumerate() {
+                let Ok(i) = formations.binary_search_by(|x| x.id.as_str().cmp(&f.formation)) else {
+                    erreurs.ajouter(&lu.chemin, format!("formations[{k}] : aucune formation « {} »", f.formation));
+                    continue;
+                };
+                let regiment = match &f.regiment {
+                    None => None,
+                    Some(r) => match regiments.binary_search_by(|x| x.id.as_str().cmp(r)) {
+                        Ok(i) => Some(IdRegiment(i as u16)),
+                        Err(_) => {
+                            erreurs.ajouter(&lu.chemin, format!("formations[{k}] : aucun régiment « {r} »"));
+                            None
+                        }
+                    },
+                };
+                let navire = match &f.a_bord {
+                    None => None,
+                    Some(nom) => {
+                        let p = porteur(nom, &noms);
+                        if p.is_none() {
+                            erreurs.ajouter(&lu.chemin, format!("formations[{k}] : aucun navire « {nom} »"));
+                        }
+                        p
+                    }
+                };
+                let pos = match navire {
+                    Some(p) => flotte[usize::from(p)].position,
+                    None => position(f.zone, f.x, f.y),
+                };
+                posees_formations.push(FormationInitiale {
+                    modele: IdFormation(i as u16),
+                    position: pos,
+                    cap: cap_scenario(f.cap),
+                    rayon_degage: f.rayon_degage as f32,
+                    regiment,
+                    navire,
+                });
+            }
             let mut places = Vec::new();
             for (k, a) in s.aeronefs.iter().enumerate() {
                 match aeronefs.binary_search_by(|t| t.id.as_str().cmp(&a.genre)) {
@@ -826,6 +868,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             }
             stocks_lieux.sort_by_key(|x| x.categorie);
             let mut sc = compiler_scenario(id, s, IdZombie(z as u16), groupes);
+            sc.formations = posees_formations;
             sc.aeronefs = places;
             sc.navires = flotte;
             sc.depots = depots;
@@ -857,6 +900,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         plans,
         surcharges_marees: compiler_surcharges_marees(&objets, &mut erreurs),
         regiments,
+        formations,
         sante,
         textes,
     };
@@ -873,6 +917,77 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             Err(erreurs)
         }
     }
+}
+
+/// Modèles de formation (D-01), triés par identifiant : membres et subordonnées résolus ;
+/// subordonnées d'un échelon plus petit, effectif borné ([`MAX_EFFECTIF_FORMATION`]).
+fn compiler_formations(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    unites: &[TypeUnite],
+    erreurs: &mut Erreurs,
+) -> Vec<TypeFormation> {
+    let lus: Vec<(&String, &objets::Formation, &Path)> = objets
+        .iter()
+        .filter_map(|((_, id), lu)| match &lu.objet {
+            Objet::Formation(f) => Some((id, f, lu.chemin.as_path())),
+            _ => None,
+        })
+        .collect();
+    let echelon = |e: objets::Echelon| match e {
+        objets::Echelon::Equipe => Echelon::Equipe,
+        objets::Echelon::Groupe => Echelon::Groupe,
+        objets::Echelon::Section => Echelon::Section,
+        objets::Echelon::Compagnie => Echelon::Compagnie,
+        objets::Echelon::Regiment => Echelon::Regiment,
+    };
+    let mut formations = Vec::with_capacity(lus.len());
+    for (id, f, chemin) in &lus {
+        let mut membres = Vec::with_capacity(f.membres.len());
+        for m in &f.membres {
+            match unites.binary_search_by(|u| u.id.as_str().cmp(m)) {
+                Ok(i) => membres.push(IdUnite(i as u16)),
+                Err(_) => erreurs.ajouter(chemin, format!("membres : aucune unité « {m} »")),
+            }
+        }
+        let mut elements = Vec::with_capacity(f.subordonnees.len());
+        for (k, x) in f.subordonnees.iter().enumerate() {
+            match lus.binary_search_by(|(i, ..)| i.as_str().cmp(&x.formation)) {
+                Ok(i) if echelon(lus[i].1.echelon) < echelon(f.echelon) => {
+                    elements.push(ElementFormation { modele: IdFormation(i as u16), nombre: x.nombre })
+                }
+                Ok(_) => erreurs.ajouter(
+                    chemin,
+                    format!("subordonnees[{k}] : « {} » n'est pas d'un échelon plus petit", x.formation),
+                ),
+                Err(_) => erreurs.ajouter(chemin, format!("subordonnees[{k}] : aucune formation « {} »", x.formation)),
+            }
+        }
+        formations.push(TypeFormation {
+            id: (*id).clone(),
+            echelon: echelon(f.echelon),
+            membres,
+            elements,
+            ecart: f.ecart as f32,
+            numerotee: f.numerotee,
+        });
+    }
+    // Effectifs, du plus petit échelon au plus grand.
+    let mut effectifs = vec![0u64; formations.len()];
+    for e in Echelon::TOUS {
+        for k in 0..formations.len() {
+            if formations[k].echelon != e {
+                continue;
+            }
+            let f = &formations[k];
+            let n = f.membres.len() as u64
+                + f.elements.iter().map(|x| effectifs[x.modele.0 as usize] * u64::from(x.nombre)).sum::<u64>();
+            if n > u64::from(MAX_EFFECTIF_FORMATION) {
+                erreurs.ajouter(lus[k].2, format!("effectif de {n} unités, plus de {MAX_EFFECTIF_FORMATION}"));
+            }
+            effectifs[k] = n.min(u64::from(MAX_EFFECTIF_FORMATION) + 1);
+        }
+    }
+    formations
 }
 
 /// Styles régionaux (B-02) : `defaut` obligatoire, chaque département dans un seul style.
@@ -1116,6 +1231,7 @@ fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie, grou
         tiles_actives: tiles_de(&s.tiles_actives),
         sans_zombie: tiles_de(&s.sans_zombie),
         groupes,
+        formations: Vec::new(),
         aeronefs: Vec::new(),
         navires: Vec::new(),
         depots: Vec::new(),

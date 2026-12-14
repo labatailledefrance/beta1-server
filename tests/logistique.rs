@@ -389,10 +389,10 @@ fn sonde_parc_ouessant() {
             v.iter()
                 .filter(|(u, _)| u.genre == mitrailleur)
                 .min_by(|x, y| x.1.distance(pc).total_cmp(&y.1.distance(pc)))
-                .map(|(u, _)| u.groupe)
+                .map(|(u, _)| u.formation)
         });
         if let (Some((camion, _)), Some(g)) = (camion.map(|(u, p)| (u.numero, p)), g) {
-            let mut membres: Vec<_> = v.iter().filter(|(u, _)| u.groupe == g).map(|(u, m)| (u.numero, *m)).collect();
+            let mut membres: Vec<_> = v.iter().filter(|(u, _)| u.formation == g).map(|(u, m)| (u.numero, *m)).collect();
             membres.sort_unstable_by_key(|x| x.0);
             break (camion, membres.iter().map(|x| x.0).collect::<Vec<_>>(), membres[0].1);
         }
