@@ -69,13 +69,14 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
         let terrain = charger(publication.as_deref(), t.id)?;
         let entite = world
             .spawn((
-                TileActive { id: t.id, terrain: Arc::new(terrain), depuis: t.depuis },
-                Zombies::repris(t.zombies.clone(), t.sans_place),
+                TileActive { id: t.id, terrain: Arc::new(terrain), depuis: t.depuis, requise: t.requise },
+                Zombies::repris(t.zombies.clone(), t.sans_place, t.peuplement.clone()),
             ))
             .id();
         world.resource_mut::<TilesActives>().0.insert(t.id, entite);
     }
     world.insert_resource(etat.stocks.clone());
+    world.insert_resource(etat.rangees.clone());
     // Champs des zombies sur le terrain repris ; tiles et itinéraires en cours relancés pour leur tick.
     let grille = Grille::new(
         world

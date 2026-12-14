@@ -262,6 +262,7 @@ fn estran_et_maree() {
     // En jeu : mise en service avec la marée de la dernière minute, puis une fois par minute.
     let p = Arc::new(p);
     let mut a = app::app(monde(Some(p.clone()), vec![A]), 2, false);
+    commun::maintenir(&mut a, vec![A]);
     let couvertes = |a: &mut App| {
         let mut q = a.world_mut().query::<&TileActive>();
         q.iter(a.world()).map(|t| t.terrain.couvertes).next().unwrap()

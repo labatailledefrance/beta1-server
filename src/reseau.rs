@@ -496,6 +496,10 @@ pub struct Shared {
     controle: Mutex<Option<Arc<crate::controle::EtatControle>>>,
     /// Scénario joué, donné par `GET /etat`.
     scenario: Mutex<String>,
+    /// Cadence du temps (A-02), en pour cent ; 0 : pas encore publiée (100).
+    cadence: std::sync::atomic::AtomicU8,
+    /// Tiles actives, données par `GET /etat`.
+    tiles_actives: std::sync::atomic::AtomicU32,
 }
 
 impl Shared {
@@ -518,9 +522,22 @@ impl Shared {
     pub fn fixer_scenario(&self, s: &str) {
         *self.scenario.lock().unwrap_or_else(PoisonError::into_inner) = s.to_owned();
     }
+    /// Publie la cadence du temps (A-02) et le nombre de tiles actives (route `/etat`).
+    pub fn publier_charge(&self, cadence: u8, tiles_actives: usize) {
+        self.cadence.store(cadence, Ordering::Relaxed);
+        self.tiles_actives.store(tiles_actives.min(u32::MAX as usize) as u32, Ordering::Relaxed);
+    }
+    /// Cadence du temps publiée, en pour cent.
+    pub fn cadence(&self) -> u8 {
+        match self.cadence.load(Ordering::Relaxed) {
+            0 => beta1_common::protocol::CADENCE_PLEINE,
+            c => c,
+        }
+    }
     /// Réponse de `GET /etat` (H-01) : un JSON au format stable d'une version à l'autre, que
     /// le menu du client lit sans rejoindre la partie. `empreinte` : les 8 premiers octets du
-    /// fingerprint du protocole, en hexadécimal ; `format` ne change qu'avec ses champs.
+    /// fingerprint du protocole, en hexadécimal ; `cadence` : celle du temps, en pour cent
+    /// (A-02) ; `tiles_actives` : la charge du monde. `format` ne change qu'avec ses champs.
     pub fn etat_json(&self) -> String {
         let empreinte: String = beta1_common::protocol::FINGERPRINT[..8].iter().map(|o| format!("{o:02x}")).collect();
         let scenario = self.scenario.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -530,6 +547,8 @@ impl Shared {
             "serveur": env!("CARGO_PKG_VERSION"),
             "scenario": scenario,
             "joueurs": self.client_count(),
+            "cadence": self.cadence(),
+            "tiles_actives": self.tiles_actives.load(Ordering::Relaxed),
         })
         .to_string()
     }
@@ -647,7 +666,7 @@ pub fn listen(listener: TcpListener, shared: Arc<Shared>) {
 }
 
 /// Format de la réponse de `GET /etat`.
-pub const FORMAT_ETAT: u32 = 1;
+pub const FORMAT_ETAT: u32 = 2;
 /// Une connexion qui ne dit pas ce qu'elle veut dans ce délai est fermée.
 const ATTENTE_REQUETE: Duration = Duration::from_secs(5);
 /// Octets lus au plus d'une requête HTTP (ligne et en-têtes), qu'on jette.
@@ -918,7 +937,7 @@ pub fn ecarts(donnees: &Donnees, stocks: &Stocks, actives: &TilesActives, zombie
     }
     for (&t, &ent) in &actives.0 {
         let rang = index.and_then(|x| x.rank(t));
-        let present = zombies.get(ent).map_or(0, |z| z.liste.len() as u32 + z.sans_place);
+        let present = zombies.get(ent).map_or(0, Zombies::total);
         let stock = rang.map_or(0, |k| stocks.n(k));
         noter(t, present + stock, rang.map_or(0, |k| stocks.au_depart(k)));
     }
@@ -988,7 +1007,7 @@ fn aeronef_vu(
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn broadcast_state(
-    tick: Res<Tick>,
+    (tick, cadence): (Res<Tick>, Res<crate::app::Cadence>),
     catalogue: Res<Catalogue>,
     shared: Res<SharedRes>,
     donnees: Res<Donnees>,
@@ -1256,5 +1275,7 @@ fn broadcast_state(
         inst.ecarts = Some(ecarts(&donnees, &stocks, &actives, &zombies));
     }
     let joueurs = shared.0.client_count().min(usize::from(u16::MAX)) as u16;
-    shared.0.broadcast_etat(ServerMessage::State { tick: tick.0, joueurs }.encode(), Arc::new(inst));
+    shared.0.publier_charge(cadence.pourcent(), actives.0.len());
+    let etat = ServerMessage::State { tick: tick.0, joueurs, cadence: cadence.pourcent() };
+    shared.0.broadcast_etat(etat.encode(), Arc::new(inst));
 }

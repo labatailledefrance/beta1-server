@@ -430,6 +430,13 @@ pub fn decider(
     liste.sort_unstable_by_key(|(a, ..)| a.numero);
     // Emplacements pris : ceux où un avion stationne ou vers lesquels il roule.
     let mut pris: BTreeSet<u32> = liste.iter().filter_map(|(_, _, av, ..)| av.emplacement).collect();
+    if tick.0.is_multiple_of(crate::tiles::PERIODE_DEMANDE) {
+        let mut voulues = BTreeSet::new();
+        for (_, vol, _, _, _, ordre, _) in &liste {
+            super::tiles_demandees(vol, ordre, &mut voulues);
+        }
+        activer.write_batch(voulues.into_iter().map(ActiverTile));
+    }
     for (a, vol, avion, reservoir, emport, ordre, cargaison) in &mut liste {
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
         let Some(f) = &t.voilure_fixe else { continue };

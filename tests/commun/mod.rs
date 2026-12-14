@@ -255,3 +255,17 @@ pub fn monde(publication: Option<Arc<Publication>>, tiles: Vec<TileId>) -> Monde
     s.constructions.clear();
     Monde { catalogue: c, publication, scenario: Some(s), reprise: None }
 }
+
+/// Garde `tiles` actives, comme si des unités s'y tenaient : leur demande est renouvelée
+/// chaque seconde (A-01). Sans elle, une tile sans unité se désactive au bout d'une minute.
+pub fn maintenir(a: &mut bevy::prelude::App, tiles: Vec<TileId>) {
+    use beta1_server::app::{Phase, Tick};
+    use beta1_server::tiles::{ActiverTile, Expiration, PERIODE_DEMANDE};
+    use bevy::prelude::*;
+    let demander = move |tick: Res<Tick>, mut w: MessageWriter<ActiverTile>| {
+        if tick.0.is_multiple_of(PERIODE_DEMANDE) {
+            w.write_batch(tiles.iter().copied().map(ActiverTile));
+        }
+    };
+    a.add_systems(FixedUpdate, demander.in_set(Phase::Tiles).before(Expiration));
+}

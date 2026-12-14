@@ -603,7 +603,7 @@ pub fn tile_sure(
         for dj in -1..=1 {
             let t = TileId { ix: p.tile.ix + di, iy: p.tile.iy + dj };
             let vide = match actives.0.get(&t) {
-                Some(&e) => zombies.get(e).is_ok_and(|z| z.liste.is_empty() && z.sans_place == 0),
+                Some(&e) => zombies.get(e).is_ok_and(|z| z.total() == 0),
                 None => donnees.0.as_ref().and_then(|x| x.national.rank(t)).is_none_or(|k| stocks.n(k) == 0),
             };
             if !vide {

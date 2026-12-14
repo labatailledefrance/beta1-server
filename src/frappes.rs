@@ -28,7 +28,7 @@ use beta1_common::rng::{hash3, uniform};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdBombe};
 use crate::sante::Sante;
-use crate::tiles::ActiverTile;
+use crate::tiles::{ActiverTile, PERIODE_DEMANDE};
 use crate::unites::{Mobile, ProchaineUnite, Unite};
 use crate::zombies::DT;
 
@@ -210,6 +210,11 @@ fn lancer(
     }
     if nouvelles {
         en_vol.0.sort_unstable_by_key(|b| (b.impact, b.id));
+    }
+    // Les tiles des impacts restent demandées jusqu'à l'arrivée des bombes (A-01).
+    if tick.0.is_multiple_of(PERIODE_DEMANDE) {
+        let voulues: std::collections::BTreeSet<_> = en_vol.0.iter().map(|b| b.pos.normalized().tile).collect();
+        activer.write_batch(voulues.into_iter().map(ActiverTile));
     }
 }
 

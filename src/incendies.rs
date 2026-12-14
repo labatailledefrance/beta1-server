@@ -46,7 +46,7 @@ use crate::catalogue::{Catalogue, IdCombustible};
 use crate::frappes::{Explosion, Explosions};
 use crate::meteo::{Horloge, Meteo};
 use crate::tiles::terrain::{CASE, Terrain, case};
-use crate::tiles::{ActiverTile, TileActive, TilesActives};
+use crate::tiles::{ActiverTile, PERIODE_DEMANDE, TileActive, TilesActives};
 use crate::zombies::DT;
 
 /// Humidité de l'air (%) à laquelle le feu va à pleine vitesse.
@@ -471,6 +471,12 @@ fn propager(
             let local = [(sx / n + 0.5) * CASE - 500.0, (sy / n + 0.5) * CASE - 500.0];
             fumees.write(Fumee { de: Pos { tile, local } });
         }
+    }
+    // Une tile où le feu brûle, ou va prendre, reste active (A-01) : le feu des tiles inertes
+    // n'est pas encore agrégé (C-07).
+    if t.is_multiple_of(PERIODE_DEMANDE) {
+        w.activer
+            .extend(inc.tiles.iter().filter(|(_, f)| !f.en_feu.is_empty() || !f.prevues.is_empty()).map(|(t, _)| *t));
     }
     // Les fins programmées vivent dans `fins` ; les cases éteintes par la pluie y restent, sans effet.
     activer.write_batch(std::mem::take(&mut w.activer).into_iter().map(ActiverTile));

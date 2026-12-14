@@ -94,7 +94,7 @@ use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, GroupeInitial, IdConstruction, IdUnite};
 use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE, dessous_bati};
 use crate::tiles::terrain::{CASE, P_EAU, P_PIETON, Terrain, case};
-use crate::tiles::{ActiverTile, Bloquer, MiseEnService, TileActive, TilesActives};
+use crate::tiles::{ActiverTile, Bloquer, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives};
 use crate::zombies::DT;
 use beta1_common::catalogue::MAX_MUNITIONS_ARME as MAX_MUNITIONS;
 pub use colonne::{Colonne, Gabarit, ProchaineColonne};
@@ -134,8 +134,6 @@ const MARGE_PLACE: f32 = 0.5;
 const PERIODE_CHANTIER: u64 = 20;
 /// Distance d'une tile dont des cases ferment, sous laquelle une unité refait son trajet (m).
 const RAYON_REPLANIFIER: f32 = 2000.0;
-/// Période de l'activation des tiles autour des unités (ticks) : 1 s.
-const PERIODE_ACTIVATION: u64 = 20;
 /// Distance au centre d'un dépôt sous laquelle un véhicule y est arrivé (m), dans son rayon.
 const ARRIVEE_DEPOT: f32 = 30.0;
 /// Distance d'un point de déchargement sous laquelle un véhicule y est arrivé (m).
@@ -1855,24 +1853,20 @@ fn perdre(mut lus: MessageReader<Perdue>, unites: Query<(Entity, &Unite), With<A
 /// Une fois par seconde, les tiles autour des unités au sol (elle et ses 8 voisines) sont demandées ;
 /// autour d'une unité qui a des drones de reconnaissance (télépilote), toutes celles que touche
 /// le disque de leur rayon, comme si un soldat y était : ses drones y repèrent les zombies.
+/// Une tile déjà active est demandée aussi : la demande renouvelle son bail (A-01).
 fn activer_autour(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
-    actives: Res<TilesActives>,
     unites: Query<(&Unite, &Mobile)>,
     mut activer: MessageWriter<ActiverTile>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE_ACTIVATION) {
+    if !tick.0.is_multiple_of(PERIODE_DEMANDE) {
         return;
     }
     let mut voulues = std::collections::BTreeSet::new();
     for (u, m) in &unites {
         let drones = catalogue.unite(u.genre).map_or(0.0, |t| t.reconnaissance);
-        for t in tiles_autour(m.pos, drones) {
-            if !actives.0.contains_key(&t) {
-                voulues.insert(t);
-            }
-        }
+        voulues.extend(tiles_autour(m.pos, drones));
     }
     activer.write_batch(voulues.into_iter().map(ActiverTile));
 }

@@ -71,7 +71,7 @@ fn instantanes_ecrits_relus_et_tries() {
 
 /// Après une mise à jour, les instantanés d'un monde précédent plus avancé (ticks plus hauts)
 /// ne passent pas devant le monde en cours : ils sont supprimés au premier instantané, le
-/// monde en cours est gardé et repris.
+/// monde en cours est gardé et repris ; le plus récent d'un monde fini est archivé.
 #[test]
 fn rotation_par_monde() {
     let d = commun::dossier();
@@ -97,9 +97,15 @@ fn rotation_par_monde() {
     let (reprise, ecartes) = sauvegarde::le_plus_recent(&d, &attendu);
     assert!(reprise.is_none() && ecartes.len() == 4, "{ecartes:?}");
 
-    // Premier instantané du monde en cours : seul gardé, et repris.
+    // Premier instantané du monde en cours : seul gardé, et repris ; le plus récent du monde
+    // précédent est archivé (H-07), jamais repris ; le fichier illisible disparaît.
     ecrire(&sauvegarde::Entete { tick: 6_000, ..attendu.clone() });
     assert_eq!(ticks(), [6_000]);
+    let archives: Vec<_> =
+        std::fs::read_dir(d.join(sauvegarde::ARCHIVES)).unwrap().flatten().map(|e| e.path()).collect();
+    assert_eq!(archives.len(), 1, "{archives:?}");
+    let archive = sauvegarde::entete_du_fichier(&archives[0]).unwrap();
+    assert_eq!((archive.tick, archive.serveur.as_str()), (2_200_000, "0.1.0+ancien"));
     let (reprise, _) = sauvegarde::le_plus_recent(&d, &attendu);
     assert_eq!(reprise.unwrap().entete.tick, 6_000);
 
@@ -108,6 +114,7 @@ fn rotation_par_monde() {
         ecrire(&sauvegarde::Entete { tick, ..attendu.clone() });
     }
     assert_eq!(ticks(), [24_000, 18_000, 12_000]);
+    assert_eq!(std::fs::read_dir(d.join(sauvegarde::ARCHIVES)).unwrap().count(), 1, "rien de plus archivé");
 }
 
 /// Un monde repris de son instantané continue comme s'il ne s'était pas arrêté : même hash

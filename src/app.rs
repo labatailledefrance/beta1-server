@@ -7,6 +7,13 @@
 //! donnée doivent déclarer leur ordre : la détection d'ambiguïté de Bevy est
 //! en **erreur**, le serveur refuse de démarrer sinon (A-12).
 //!
+//! **Cadence** (A-02) : quand les ticks prennent plus que leur budget, le temps du jeu
+//! ralentit pour tous, par paliers ([`PALIERS`] : ×1, ×0,5, ×0,25, ×0,125), au lieu de
+//! rattraper son retard par rafales de ticks. Comme un serveur qui freine ses clients pour ne
+//! pas tomber. Le palier se règle sur la durée mesurée des ticks : il n'entre ni dans le hash
+//! d'état ni dans l'instantané (la simulation ne change pas, seul son rythme). Le retard pris
+//! sur l'heure réelle reste, comme pendant un arrêt (A-13) ; la reprise suivante le recale.
+//!
 //! ```text
 //! FixedFirst   le tick avance
 //! FixedUpdate  Entrees (ordres, chantiers posés, météo) → Tiles (cases bâties fermées) →
@@ -16,7 +23,7 @@
 //! ```
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings, ScheduleLabel};
@@ -79,6 +86,100 @@ pub struct Tick(pub u64);
 /// Durée d'un tick.
 pub fn tick_duration() -> Duration {
     Duration::from_secs(1) / TICKS_PER_SECOND
+}
+
+/// Paliers de la cadence du temps, en pour cent du temps réel (A-02).
+pub const PALIERS: [u8; 4] = [100, 50, 25, 12];
+/// Lissage de la durée des ticks : environ 2 s de ticks.
+const LISSAGE: f32 = 1.0 / 40.0;
+/// Le palier descend quand les ticks prennent plus de cette part de leur budget.
+const SEUIL_BAS: f32 = 0.9;
+/// Il remonte quand ils prendraient moins de cette part du budget du palier au-dessus…
+const SEUIL_HAUT: f32 = 0.6;
+/// … pendant ce nombre de ticks (30 s).
+const TENUE_HAUT: u32 = 30 * TICKS_PER_SECOND;
+/// Ticks au moins entre deux changements de palier (2 s).
+const TENUE: u32 = 2 * TICKS_PER_SECOND;
+
+/// Cadence du temps (A-02) et durée mesurée des ticks : hors de la simulation.
+#[derive(Resource, Debug, Clone)]
+pub struct Cadence {
+    /// Rang du palier en vigueur dans [`PALIERS`].
+    palier: usize,
+    /// Durée d'un tick (ms), lissée.
+    pub charge_ms: f32,
+    /// Vitesse de l'essai local (`--vitesse`), que la cadence multiplie.
+    vitesse: u8,
+    debut: Option<Instant>,
+    /// Ticks depuis le dernier changement de palier.
+    depuis: u32,
+    /// Ticks de suite où le palier au-dessus tiendrait.
+    marge: u32,
+}
+
+impl Default for Cadence {
+    fn default() -> Self {
+        Cadence { palier: 0, charge_ms: 0.0, vitesse: 1, debut: None, depuis: 0, marge: 0 }
+    }
+}
+
+impl Cadence {
+    /// Cadence en vigueur, en pour cent du temps réel.
+    pub fn pourcent(&self) -> u8 {
+        PALIERS[self.palier]
+    }
+
+    /// Budget d'un tick (ms) au palier `k` : 50 ms à ×1, le double à ×0,5…
+    fn budget(k: usize) -> f32 {
+        tick_duration().as_secs_f32() * 1000.0 * 100.0 / f32::from(PALIERS[k])
+    }
+
+    /// Compte un tick de `ms` millisecondes ; rend le palier s'il change.
+    pub fn compter(&mut self, ms: f32) -> Option<u8> {
+        self.charge_ms = if self.charge_ms == 0.0 { ms } else { self.charge_ms + (ms - self.charge_ms) * LISSAGE };
+        self.depuis = self.depuis.saturating_add(1);
+        let avant = self.palier;
+        if self.palier > 0 && self.charge_ms < SEUIL_HAUT * Cadence::budget(self.palier - 1) {
+            self.marge += 1;
+        } else {
+            self.marge = 0;
+        }
+        if self.depuis >= TENUE {
+            if self.charge_ms > SEUIL_BAS * Cadence::budget(self.palier) && self.palier + 1 < PALIERS.len() {
+                self.palier += 1;
+            } else if self.marge >= TENUE_HAUT {
+                self.palier -= 1;
+            }
+        }
+        (self.palier != avant).then(|| {
+            (self.depuis, self.marge) = (0, 0);
+            self.pourcent()
+        })
+    }
+
+    /// Vitesse relative du temps virtuel : la vitesse de l'essai, à la cadence en vigueur.
+    fn relative(&self) -> f32 {
+        f32::from(self.vitesse.max(1)) * f32::from(self.pourcent()) / 100.0
+    }
+}
+
+fn chronometrer(mut cadence: ResMut<Cadence>) {
+    cadence.debut = Some(Instant::now());
+}
+
+/// Mesure le tick qui finit et règle la cadence : le temps virtuel, qui fait avancer les
+/// ticks, va à la vitesse de l'essai multipliée par la cadence.
+fn regler_cadence(mut cadence: ResMut<Cadence>, mut temps: ResMut<Time<Virtual>>) {
+    let Some(debut) = cadence.debut.take() else { return };
+    let ms = debut.elapsed().as_secs_f32() * 1000.0;
+    if let Some(p) = cadence.compter(ms) {
+        if p < 100 {
+            warn!("le serveur ne suit plus ({:.0} ms par tick) : temps ralenti à {p} %", cadence.charge_ms);
+        } else {
+            info!("le serveur suit de nouveau ({:.0} ms par tick) : temps à 100 %", cadence.charge_ms);
+        }
+        temps.set_relative_speed(cadence.relative());
+    }
 }
 
 /// Rend l'ambiguïté fatale dans un schedule du jeu.
@@ -156,11 +257,16 @@ impl From<Catalogue> for Monde {
 
 /// Temps accéléré (essai local, tournage) : le temps virtuel va `vitesse` fois plus vite,
 /// la boucle enchaîne autant de ticks par tick de 50 ms réelles ; les ticks eux-mêmes ne
-/// changent pas (A-02).
+/// changent pas (A-02). La [`Cadence`] s'y applique encore.
 pub fn accelerer(app: &mut App, vitesse: u8) {
     let vitesse = vitesse.max(1);
+    let relative = {
+        let mut cadence = app.world_mut().resource_mut::<Cadence>();
+        cadence.vitesse = vitesse;
+        cadence.relative()
+    };
     let mut temps = app.world_mut().resource_mut::<Time<Virtual>>();
-    temps.set_relative_speed(f32::from(vitesse));
+    temps.set_relative_speed(relative);
     // Bevy borne le pas virtuel *après* l'accélération (250 ms par mise à jour) : sans ce
     // relèvement, le temps n'irait pas plus vite que ×5.
     temps.set_max_delta(Duration::from_millis(250) * u32::from(vitesse));
@@ -191,6 +297,11 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
     );
     let depart = monde.reprise.as_ref().map_or(0, |r| r.entete.tick);
     app.insert_resource(Tick(depart)).insert_resource(TickDeDepart(depart)).add_systems(FixedFirst, avancer);
+    // Cadence : réglée sur la durée réelle des ticks, seulement quand la boucle suit l'horloge.
+    app.init_resource::<Cadence>();
+    if paced {
+        app.add_systems(FixedFirst, chronometrer.before(avancer)).add_systems(FixedLast, regler_cadence);
+    }
     // Tiles du scénario, et celles où il place des groupes et des aéronefs.
     let mut tiles_initiales: Vec<TileId> = monde
         .scenario
@@ -278,5 +389,39 @@ fn preparer(app: &mut App) {
     if app.plugins_state() == bevy::app::PluginsState::Ready {
         app.finish();
         app.cleanup();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn la_cadence_descend_par_paliers_et_remonte_lentement() {
+        let mut c = Cadence::default();
+        assert_eq!(c.pourcent(), 100);
+        // Un tick lent isolé ne change rien.
+        assert_eq!(c.compter(200.0), None);
+        let mut c = Cadence::default();
+        // 60 ms par tick : au-delà de 90 % des 50 ms, il descend à ×0,5 après la tenue.
+        let changements: Vec<u8> = (0..100).filter_map(|_| c.compter(60.0)).collect();
+        assert_eq!(changements, [50]);
+        // À ×0,5, le budget est de 100 ms : 60 ms tiennent.
+        assert!((0..200).all(|_| c.compter(60.0).is_none()));
+        assert!((c.relative() - 0.5).abs() < 1e-6);
+        // 20 ms par tick : il remonte, mais seulement après 30 s de marge.
+        let mut n = 0;
+        let mut remonte = None;
+        while remonte.is_none() && n < 2000 {
+            remonte = c.compter(20.0);
+            n += 1;
+        }
+        assert_eq!(remonte, Some(100));
+        assert!(n > TENUE_HAUT as usize, "{n} ticks");
+        // Très lent : il descend jusqu'au dernier palier, jamais plus bas.
+        let mut c = Cadence { vitesse: 4, ..Cadence::default() };
+        let tous: Vec<u8> = (0..1000).filter_map(|_| c.compter(2000.0)).collect();
+        assert_eq!(tous, [50, 25, 12]);
+        assert!((c.relative() - 0.48).abs() < 1e-6);
     }
 }

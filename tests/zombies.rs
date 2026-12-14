@@ -11,9 +11,10 @@ use beta1_common::geo::TileId;
 use beta1_server::app::{self, Monde};
 use beta1_server::determinisme::StateHash;
 use beta1_server::tiles::terrain::{self, P_PIETON, P_ZOMBIE};
-use beta1_server::tiles::{DELAI_ACTIVATION, Publication, TileActive, TilesActives};
-use beta1_server::zombies::{PAR_CASE, Stocks, Zombies};
-use commun::{dossier, monde, ouvrir};
+use beta1_server::tiles::{DELAI_ACTIVATION, DELAI_DESACTIVATION, Donnees, Publication, TileActive, TilesActives};
+use beta1_server::zombies::rangees::{self, Rangees};
+use beta1_server::zombies::{LOT, PAR_CASE, Stocks, Zombies};
+use commun::{dossier, maintenir, monde, ouvrir};
 
 const A: TileId = TileId { ix: 145, iy: 6838 };
 /// Au nord de A : sa lisière sud est de la mer (tile d'essai), où passent les zombies.
@@ -53,6 +54,17 @@ fn verifier_invariants(a: &mut App) {
 
 fn total(a: &mut App) -> usize {
     etat(a).iter().map(|(_, z)| z.liste.len()).sum()
+}
+
+/// Avance jusqu'à ce que toutes les tiles actives soient peuplées ([`LOT`] zombies par tick).
+fn peuplees(a: &mut App) {
+    for _ in 0..200 {
+        if etat(a).iter().all(|(_, z)| z.peuplement.is_none()) {
+            return;
+        }
+        app::avancer_de(a, 1);
+    }
+    panic!("peuplement sans fin");
 }
 
 #[test]
@@ -95,7 +107,9 @@ fn outre_mer_sans_zombies() {
 fn errance_et_passages_de_tile() {
     // Densité forte : certains zombies, placés loin du bâti, errent jusqu'à la lisière nord de A.
     let mut a = app::app(monde_dense(vec![A, NORD], 60.0), 4, false);
+    maintenir(&mut a, vec![A, NORD]);
     app::avancer_de(&mut a, DELAI_ACTIVATION + 1);
+    peuplees(&mut a);
     let depart: Vec<(TileId, Vec<[f32; 2]>)> =
         etat(&mut a).into_iter().map(|(t, z)| (t, z.liste.iter().map(|z| z.local).collect())).collect();
     let n = total(&mut a);
@@ -119,11 +133,87 @@ fn errance_et_passages_de_tile() {
 fn bord_d_une_tile_inactive() {
     // A seule : personne ne sort, la tile du nord est inactive.
     let mut a = app::app(monde_dense(vec![A], 60.0), 2, false);
+    maintenir(&mut a, vec![A]);
     app::avancer_de(&mut a, DELAI_ACTIVATION + 1);
+    peuplees(&mut a);
     let n = total(&mut a);
     app::avancer_de(&mut a, 3000);
     assert_eq!(total(&mut a), n);
     verifier_invariants(&mut a);
+}
+
+/// Une tile se peuple par lots de [`LOT`] zombies par tick ; pendant ce temps, elle compte tous
+/// les siens et reste inerte pour ses voisines.
+#[test]
+fn peuplement_par_lots() {
+    let mut a = app::app(monde_dense(vec![A, NORD], 60.0), 2, false);
+    maintenir(&mut a, vec![A, NORD]);
+    app::avancer_de(&mut a, DELAI_ACTIVATION + 1);
+    let e = etat(&mut a);
+    let places: usize = e.iter().map(|(_, z)| z.liste.len()).sum();
+    assert_eq!(places, LOT as usize, "un lot au premier tick, pour les deux tiles");
+    assert!(e.iter().all(|(_, z)| z.total() == 42 * 60), "chaque tile compte tous les siens");
+    assert!(e.iter().any(|(_, z)| z.peuplement.is_some() && !z.accueille()));
+    app::avancer_de(&mut a, 5);
+    let e = etat(&mut a);
+    assert!(e.iter().all(|(_, z)| z.peuplement.is_none() && z.liste.len() == 42 * 60), "peuplées en 6 ticks");
+    verifier_invariants(&mut a);
+}
+
+/// Sans demande, une tile se désactive au bout d'une minute : ses zombies sont rangés à leur
+/// place (au 1/64 m), son compteur les reprend ; réactivée, elle les remet où ils étaient.
+/// Même hash d'état à 1 et 4 threads, tout le long.
+#[test]
+fn desactivation_puis_reactivation() {
+    let cycle = |threads| {
+        let mut a = app::app(monde_dense(vec![A], 10.0), threads, false);
+        app::avancer_de(&mut a, DELAI_ACTIVATION + 1);
+        let rang = a.world().resource::<Donnees>().0.as_ref().unwrap().national.rank(A).unwrap();
+        assert_eq!(a.world().resource::<Stocks>().n(rang), 0, "le compteur vidé à l'activation");
+        // Tick par tick jusqu'à la désactivation : les dernières positions.
+        let mut avant = Vec::new();
+        let mut n = 0;
+        while a.world().resource::<TilesActives>().0.contains_key(&A) {
+            avant = etat(&mut a)[0].1.liste.iter().map(|z| (z.local, z.genre)).collect();
+            app::avancer_de(&mut a, 1);
+            n += 1;
+            assert!(n < DELAI_DESACTIVATION + 10, "toujours active");
+        }
+        assert!(n + 2 >= DELAI_DESACTIVATION, "désactivée trop tôt : {n} ticks");
+        assert_eq!(avant.len(), 420);
+        assert_eq!(a.world().resource::<Stocks>().n(rang), 420, "le compteur les reprend");
+        let r = a.world().resource::<Rangees>().de(A).unwrap().clone();
+        assert_eq!((r.places(), r.a_placer), (420, 0));
+        for (k, (local, genre)) in avant.iter().enumerate() {
+            let (l, _, g) = rangees::decoder(&r.octets, k);
+            assert_eq!(g, *genre);
+            assert!((l[0] - local[0]).abs() <= 1.0 / 64.0 && (l[1] - local[1]).abs() <= 1.0 / 64.0, "{l:?} {local:?}");
+        }
+        // Réactivée : chacun à sa place rangée, dans le même ordre (à un pas près : ils ont
+        // déjà marché pendant le tick de leur retour).
+        maintenir(&mut a, vec![A]);
+        let mut n = 0;
+        while etat(&mut a).is_empty() {
+            app::avancer_de(&mut a, 1);
+            n += 1;
+            assert!(n <= 2 * DELAI_ACTIVATION + 1, "pas réactivée");
+        }
+        assert!(a.world().resource::<Rangees>().de(A).is_none());
+        assert_eq!(a.world().resource::<Stocks>().n(rang), 0);
+        let apres = etat(&mut a);
+        let z = &apres[0].1;
+        assert_eq!((z.liste.len(), z.total(), z.peuplement.is_none()), (420, 420, true));
+        for (k, zombie) in z.liste.iter().enumerate() {
+            let (l, _, _) = rangees::decoder(&r.octets, k);
+            assert!((l[0] - zombie.local[0]).hypot(l[1] - zombie.local[1]) < 1.0, "{l:?} {:?}", zombie.local);
+        }
+        verifier_invariants(&mut a);
+        // Elle tient tant qu'on la demande.
+        app::avancer_de(&mut a, DELAI_DESACTIVATION + 20);
+        assert!(a.world().resource::<TilesActives>().0.contains_key(&A));
+        a.world().resource::<StateHash>().0
+    };
+    assert_eq!(cycle(1), cycle(4));
 }
 
 #[test]
@@ -156,6 +246,7 @@ fn zombies_de_brest() {
     let depart: u64 = p.national.tiles().iter().map(|t| d.zombies(t.tile, t.inhabitants) as u64).sum();
     let mut a = app::app(m, 8, false);
     app::avancer_de(&mut a, DELAI_ACTIVATION + 1);
+    peuplees(&mut a);
     let n = total(&mut a);
     let sans: u32 = etat(&mut a).iter().map(|(_, z)| z.sans_place).sum();
     // Tiles actives ou inertes : personne ne se perd. Les 9 tiles inertes gardent leur compteur.

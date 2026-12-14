@@ -300,6 +300,27 @@ pub(crate) fn autour(t: TileId) -> impl Iterator<Item = TileId> {
     (-1..=1).flat_map(move |dy| (-1..=1).map(move |dx| TileId { ix: t.ix + dx, iy: t.iy + dy }))
 }
 
+/// Tiles qu'un aéronef demande chaque seconde ([`crate::tiles::PERIODE_DEMANDE`], A-01) :
+/// autour de lui quand il est au sol ou y descend, autour du point où il va se poser, et le
+/// long de l'axe d'une frappe ou d'un largage ; jamais celles qu'il survole.
+pub(crate) fn tiles_demandees(v: &Vol, o: &OrdreVol, voulues: &mut BTreeSet<TileId>) {
+    if matches!(v.phase, PhaseVol::Pose | PhaseVol::Roulage | PhaseVol::Taxi | PhaseVol::Descente | PhaseVol::Panne) {
+        voulues.extend(autour(v.pos.tile));
+    }
+    match *o {
+        OrdreVol::Poser { but } => voulues.extend(autour(but.tile)),
+        OrdreVol::Frapper { de, a } | OrdreVol::Larguer { de, a } => {
+            let d = de.vector_to(a);
+            let n = (de.distance(a) / 500.0).ceil().max(1.0) as u32;
+            for k in 0..=n {
+                let f = k as f32 / n as f32;
+                voulues.extend(autour(de.offset([d[0] * f, d[1] * f]).normalized().tile));
+            }
+        }
+        OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Patrouiller { .. } => {}
+    }
+}
+
 /// Case où se poser la plus proche de `centre` (spirale carrée, ordre fixe) : un
 /// carré de 18 m praticable à pied, sans eau ni bâti, dans la tile, à
 /// [`ECART_POSER`] au moins des places `prises`.
@@ -658,6 +679,13 @@ fn decider(
         .filter_map(|(_, v, ..)| if v.phase == PhaseVol::Pose { Some(v.pos) } else { v.poser.map(|(c, _)| c) })
         .collect();
     let terrain = |t: TileId| actives.0.get(&t).and_then(|&e| tiles.get(e).ok()).map(|x| x.terrain.clone());
+    if tick.0.is_multiple_of(crate::tiles::PERIODE_DEMANDE) {
+        let mut voulues = BTreeSet::new();
+        for (_, vol, _, ordre) in &liste {
+            tiles_demandees(vol, ordre, &mut voulues);
+        }
+        activer.write_batch(voulues.into_iter().map(ActiverTile));
+    }
     for (a, vol, reservoir, ordre) in &mut liste {
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
         let (mut v, mut o) = (**vol, **ordre);
@@ -692,14 +720,9 @@ fn decider(
             activer.write_batch(autour(but.tile).map(ActiverTile));
         }
         // Reconnaissance (drone) : en vol, une fois par seconde, les tiles autour de son point
-        // d'observation, comme les drones du télépilote.
+        // d'observation, comme les drones du télépilote ; actives ou non (bail renouvelé).
         if t.reconnaissance > 0.0 && v.phase != PhaseVol::Pose && tick.0.is_multiple_of(RECONNAISSANCE) {
-            activer.write_batch(
-                crate::unites::tiles_autour(v.pos, t.reconnaissance)
-                    .into_iter()
-                    .filter(|x| !actives.0.contains_key(x))
-                    .map(ActiverTile),
-            );
+            activer.write_batch(crate::unites::tiles_autour(v.pos, t.reconnaissance).into_iter().map(ActiverTile));
         }
         match v.phase {
             PhaseVol::Pose => {

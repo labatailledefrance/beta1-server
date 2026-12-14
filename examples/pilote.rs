@@ -89,6 +89,8 @@ struct Monde {
     heure0: i64,
     vitesse: u8,
     joueurs: u16,
+    /// Cadence du temps annoncée ; 0 : pas encore reçue.
+    cadence: u8,
     catalogue: Option<Catalogue>,
     connus: BTreeMap<u32, Connu>,
     unites: Vec<UniteVue>,
@@ -199,9 +201,13 @@ impl Monde {
                 println!("{} connecté, vitesse ×{vitesse}", self.entete());
             }
             ServerMessage::Rejected { reason } => println!("refusé : {reason:?}"),
-            ServerMessage::State { tick, joueurs } => {
+            ServerMessage::State { tick, joueurs, cadence } => {
                 self.tick = self.tick.max(tick);
                 self.joueurs = joueurs;
+                if cadence != self.cadence {
+                    self.cadence = cadence;
+                    println!("{} temps à {cadence} %", self.entete());
+                }
             }
             ServerMessage::Positions { tick, positions } => {
                 self.tick = self.tick.max(tick);

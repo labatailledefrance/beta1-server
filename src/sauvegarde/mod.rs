@@ -11,10 +11,12 @@
 //!
 //! **Écriture** : fichier temporaire, `fsync`, renommage, `fsync` du dossier :
 //! un arrêt brutal laisse l'instantané précédent intact, jamais un fichier à
-//! moitié écrit. Les [`GARDES`] derniers **de ce monde** sont gardés, ceux d'un
-//! autre monde supprimés : ils ne seront jamais repris, et un monde précédent
-//! plus avancé passerait devant le monde en cours au tri par tick. Une somme
-//! BLAKE3 du contenu est vérifiée à la lecture.
+//! moitié écrit. Les [`GARDES`] derniers **de ce monde** sont gardés. D'un autre
+//! monde (une partie finie, H-07), le plus récent est **archivé** dans le dossier
+//! [`ARCHIVES`], jamais repris (corpus pour le rejeu), et les autres supprimés : un
+//! monde précédent plus avancé passerait sinon devant le monde en cours au tri par
+//! tick. Le ménage des archives revient à l'opérateur. Une somme BLAKE3 du contenu
+//! est vérifiée à la lecture.
 //!
 //! **Contenu** : tout l'état simulé, flottants au bit près (P-06). Les calculs
 //! en tâche de fond en cours (itinéraires, champs de poursuite, chargement des
@@ -52,17 +54,20 @@ use crate::vehicules::{Carburant, Passagers};
 use crate::zombies::champs::{Champs, ChampsSauves};
 use crate::zombies::chasse::{Abattus, Bruits};
 use crate::zombies::feu::Pertes;
-use crate::zombies::{ProchainZombie, Stocks, Zombie, Zombies};
+use crate::zombies::rangees::Rangees;
+use crate::zombies::{Peuplement, ProchainZombie, Stocks, Zombie, Zombies};
 use format::{Sauver, sauver_struct};
 
 /// Période des instantanés (ticks) : 5 min (A-13).
 pub const PERIODE: u64 = 5 * 60 * 20;
 /// Instantanés gardés.
 pub const GARDES: usize = 3;
+/// Sous-dossier des instantanés archivés des parties finies (H-07).
+pub const ARCHIVES: &str = "archives";
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 12;
+pub const FORMAT: u32 = 13;
 /// Octets lus au début d'un fichier pour son en-tête (largement plus que l'en-tête).
 const OCTETS_ENTETE: u64 = 64 * 1024;
 
@@ -124,19 +129,23 @@ impl Entete {
     }
 }
 
-/// Une tile active : depuis quand, ses zombies.
+/// Une tile active : depuis quand, sa dernière demande, ses zombies.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TileSauvee {
     /// Tile.
     pub id: TileId,
     /// Tick d'activation.
     pub depuis: u64,
+    /// Tick de la dernière demande.
+    pub requise: u64,
     /// Zombies, dans leur ordre.
     pub zombies: Vec<Zombie>,
     /// Zombies sans place.
     pub sans_place: u32,
+    /// Peuplement en cours.
+    pub peuplement: Option<Peuplement>,
 }
-sauver_struct!(TileSauvee { id, depuis, zombies, sans_place });
+sauver_struct!(TileSauvee { id, depuis, requise, zombies, sans_place, peuplement });
 
 /// Une unité, au sol ou à bord.
 #[derive(Debug, Clone, PartialEq)]
@@ -232,6 +241,8 @@ pub struct Etat {
     pub horloge: i64,
     pub tiles: Vec<TileSauvee>,
     pub stocks: Stocks,
+    /// Zombies des tiles désactivées, à leur place.
+    pub rangees: Rangees,
     pub unites: Vec<UniteSauvee>,
     pub aeronefs: Vec<AeronefSauve>,
     pub navires: Vec<NavireSauve>,
@@ -267,6 +278,7 @@ sauver_struct!(Etat {
     horloge,
     tiles,
     stocks,
+    rangees,
     unites,
     aeronefs,
     navires,
@@ -382,8 +394,9 @@ pub fn entete_du_fichier(chemin: &Path) -> Result<Entete, String> {
 }
 
 /// Écrit l'instantané `e` (`octets`, son encodage) dans `dossier` sans jamais laisser de
-/// fichier à moitié écrit, puis ne garde que les [`GARDES`] plus récents de son monde : ceux
-/// d'un autre monde, ou illisibles, sont supprimés.
+/// fichier à moitié écrit, puis ne garde que les [`GARDES`] plus récents de son monde. D'un
+/// autre monde, le plus récent est archivé ([`ARCHIVES`], nommé par son tick et son hash
+/// d'état) et les autres supprimés ; un fichier illisible est supprimé.
 pub fn ecrire(dossier: &Path, e: &Entete, octets: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let nom = nom(e.tick);
@@ -397,12 +410,23 @@ pub fn ecrire(dossier: &Path, e: &Entete, octets: &[u8]) -> std::io::Result<()> 
     std::fs::rename(&tmp, dossier.join(&nom))?;
     std::fs::File::open(dossier)?.sync_all()?;
     let mut gardes = 0;
+    // Mondes finis dont le plus récent instantané est archivé : (serveur, catalogue, tiles).
+    let mut archives: std::collections::BTreeSet<(String, [u8; 32], String)> = Default::default();
     for f in instantanes(dossier) {
-        let du_monde = entete_du_fichier(&f).is_ok_and(|x| x.reprendre_dans(e).is_ok());
-        if du_monde && gardes < GARDES {
-            gardes += 1;
-        } else {
-            std::fs::remove_file(f)?;
+        match entete_du_fichier(&f) {
+            Ok(x) if x.reprendre_dans(e).is_ok() && gardes < GARDES => gardes += 1,
+            Ok(x)
+                if x.reprendre_dans(e).is_err()
+                    && archives.insert((x.serveur.clone(), x.catalogue, x.publication.clone())) =>
+            {
+                let a = dossier.join(ARCHIVES);
+                std::fs::create_dir_all(&a)?;
+                let nom = format!("monde-{:016}-{:016x}.lbdf", x.tick, x.hash);
+                std::fs::rename(&f, a.join(&nom))?;
+                std::fs::File::open(&a)?.sync_all()?;
+                info!("instantané du tick {} d'une partie finie archivé : {}/{nom}", x.tick, ARCHIVES);
+            }
+            _ => std::fs::remove_file(f)?,
         }
     }
     Ok(())
@@ -510,7 +534,13 @@ type LectureAeronef = (
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn photo(
     horloge: Res<Horloge>,
-    (actives, tiles, zombies, stocks): (Res<TilesActives>, Query<&TileActive>, Query<&Zombies>, Res<Stocks>),
+    (actives, tiles, zombies, stocks, rangees): (
+        Res<TilesActives>,
+        Query<&TileActive>,
+        Query<&Zombies>,
+        Res<Stocks>,
+        Res<Rangees>,
+    ),
     (unites, aeronefs, depots, constructions): (
         Query<LectureUnite>,
         Query<LectureAeronef>,
@@ -560,8 +590,10 @@ fn photo(
             Some(TileSauvee {
                 id,
                 depuis: t.depuis,
+                requise: t.requise,
                 zombies: z.map(|z| z.liste.clone()).unwrap_or_default(),
                 sans_place: z.map_or(0, |z| z.sans_place),
+                peuplement: z.and_then(|z| z.peuplement.clone()),
             })
         })
         .collect();
@@ -637,6 +669,7 @@ fn photo(
         horloge: horloge.depart,
         tiles,
         stocks: stocks.clone(),
+        rangees: rangees.clone(),
         unites: u,
         aeronefs: a,
         navires: n,
