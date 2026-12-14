@@ -545,7 +545,9 @@ fn appliquer_ordres(
                 | Consigne::Incinerer { .. }
                 | Consigne::MissionDeFeu { .. }
                 | Consigne::Larguer { .. }
-                | Consigne::Entrer { .. } => continue,
+                | Consigne::Entrer { .. }
+                | Consigne::Detacher
+                | Consigne::Rattacher { .. } => continue,
             };
             if mission.0.is_some() {
                 mission.0 = None;

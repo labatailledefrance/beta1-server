@@ -1,0 +1,10 @@
+#:schema ../../../schema/objet.schema.json
+# Régiment d'infanterie (D-01) : son état-major et quatre compagnies de combat, à 500 m
+# (352 hommes). Faute de types d'unités, un chef de groupe tient la place du chef de corps ;
+# la compagnie de commandement et de logistique et la compagnie d'appui viendront avec leurs
+# véhicules. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "regiment"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier"]
+subordonnees = [{ formation = "compagnie-infanterie", nombre = 4 }]
+ecart = 500.0

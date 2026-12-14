@@ -109,6 +109,7 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     world.insert_resource(etat.carte_sanitaire.clone());
     world.insert_resource(crate::zombies::batiments::ZombiesDedans(etat.zombies_dedans.clone()));
     world.insert_resource(GroupesEnAttente(etat.groupes_en_attente.clone()));
+    world.insert_resource(etat.organigramme.clone());
     world.insert_resource(AeronefsEnAttente(etat.aeronefs_en_attente.clone()));
     world.insert_resource(crate::navires::NaviresEnAttente(etat.navires_en_attente.clone()));
     world.insert_resource(crate::navires::NumerosNavires(etat.numeros_navires.clone()));

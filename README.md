@@ -15,6 +15,7 @@ src/
                       actives : bail renouvelé chaque seconde, désactivation après 60 s
   routes/             recherche de chemin : réseau routier national, grille à pied
   zombies/            peuplement par lots, rangement, errance, perception, poursuite
+  commandement.rs     organigramme des formations, ordres décomposés par le chef
   unites/             unités : ordres, trajets, tir, colonnes de véhicules, incinération
   aeronefs/           hélicoptères et avions
   logistique.rs …     un fichier par autre domaine : logistique, véhicules, constructions,
@@ -23,7 +24,8 @@ src/
   sauvegarde/         instantanés du monde, reprise au redémarrage, archives des mondes finis
   reseau.rs, reseau/  WebSocket, handshake, envoi de l'état à chaque client
 mods/base/            contenu du jeu : un fichier TOML par objet (unités, armes, ressources,
-                      aéronefs, scénario, régiments, règles de santé, surcharges de marée…),
+                      aéronefs, scénario, régiments, formations, règles de santé, surcharges
+                      de marée…),
                       textes en Fluent dans locales/fr/
 schema/               JSON Schemas des fichiers de mods, pour l'autocomplétion dans l'éditeur
 tests/                tests d'intégration

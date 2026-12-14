@@ -13,7 +13,8 @@
 //! - [`incendies`] : feu de la végétation, case par case (A-06) ;
 //! - [`constructions`] : chantiers, bâtisseurs, matériaux, cases fermées (B-05) ;
 //! - [`sante`] : jauges, moral, usure, blessures, hôpitaux, maladies, expérience (A-16 à A-18) ;
-//! - [`unites`] : unités amies, ordres (états désirés) et boucle de réconciliation (D-01, D-02) ;
+//! - [`commandement`] : organigramme des formations, décomposition des ordres par le chef (D-01) ;
+//! - [`unites`] : unités amies, ordres (états désirés) et boucle de réconciliation (D-02) ;
 //! - [`determinisme`] : hash d'état ;
 //! - [`reseau`] : WebSocket, handshake, send queue bornée par client.
 
@@ -21,6 +22,7 @@ pub mod aeronefs;
 pub mod alertes;
 pub mod app;
 pub mod catalogue;
+pub mod commandement;
 pub mod constructions;
 pub mod controle;
 pub mod corps;

@@ -224,6 +224,11 @@ impl Zombies {
 #[derive(Resource, Debug, Default)]
 pub struct ProchainZombie(pub u32);
 
+/// Disques sans zombie au départ : (centre, rayon), autour des groupes du scénario (ceux de
+/// ses formations compris), posés par l'`App`.
+#[derive(Resource, Debug, Clone, Default)]
+pub struct Degages(pub Vec<(Pos, f32)>);
+
 /// Plugin des zombies ; demande les ressources [`Donnees`], [`DepartEnCours`] et [`ScenarioEnCours`].
 pub struct ZombiesPlugin;
 
@@ -246,6 +251,7 @@ impl Plugin for ZombiesPlugin {
 
     fn build(&self, app: &mut App) {
         app.init_resource::<ProchainZombie>()
+            .init_resource::<Degages>()
             .init_resource::<Stocks>()
             .init_resource::<rangees::Rangees>()
             .add_message::<chasse::Morsure>()
@@ -298,7 +304,7 @@ impl Plugin for ZombiesPlugin {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn peupler(
     tick: Res<Tick>,
-    scenario: Res<ScenarioEnCours>,
+    (scenario, degages): (Res<ScenarioEnCours>, Res<Degages>),
     donnees: Res<Donnees>,
     mut stocks: ResMut<Stocks>,
     mut rangees: ResMut<rangees::Rangees>,
@@ -337,13 +343,10 @@ pub(crate) fn peupler(
         }
         // Disques dégagés autour des groupes de départ, dans le repère de la tile.
         let centre = Pos { tile: *t, local: [0.0; 2] };
-        let degages: Vec<([f32; 2], f32)> = scenario
+        let degages: Vec<([f32; 2], f32)> = degages
             .0
-            .as_ref()
-            .map(|s| s.groupes.as_slice())
-            .unwrap_or_default()
             .iter()
-            .map(|g| (centre.vector_to(g.position), g.rayon_degage))
+            .map(|&(p, r)| (centre.vector_to(p), r))
             .filter(|(v, r)| v[0].abs() < 500.0 + r && v[1].abs() < 500.0 + r)
             .collect();
         // Première activation : le placement ne dépend que de la tile ; ensuite, du tick.

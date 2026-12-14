@@ -269,9 +269,9 @@ pub fn but_voulu(ordre: &Ordre, sante: Option<&Sante>) -> Option<Pos> {
 pub struct UnitePerdue {
     /// Numéro.
     pub numero: u32,
-    /// Groupe.
-    pub groupe: u32,
-    /// Rang dans le groupe (0 : le chef).
+    /// Sa formation (D-01).
+    pub formation: u32,
+    /// Rang dans sa formation (le plus petit des vivants commande).
     pub rang: u16,
     /// Où.
     pub pos: Pos,
@@ -305,7 +305,7 @@ pub struct Reaffectation {
 /// Événements ponctuels en attente de la prochaine mise à jour.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct FileSante {
-    /// Unités perdues : (numéro, (groupe, rang), position).
+    /// Unités perdues : (numéro, (formation, rang), position).
     pub pertes: Vec<(u32, (u32, u16), Pos)>,
     /// Zombies abattus, par tireur.
     pub abattus: BTreeMap<u32, u32>,
@@ -346,10 +346,6 @@ pub struct Affectations(pub BTreeMap<u32, (u32, Pos)>);
 #[derive(Resource, Debug, Clone, Default)]
 pub struct HopitauxFixes(pub Vec<Pos>);
 
-/// Régiment de chaque groupe du scénario, par numéro de groupe.
-#[derive(Resource, Debug, Clone, Default)]
-struct RegimentsDesGroupes(Vec<Option<IdRegiment>>);
-
 /// Mise à jour des jauges : qui lit l'état de santé à jour se range après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MiseAJour;
@@ -363,11 +359,8 @@ pub struct SantePlugin;
 
 impl Plugin for SantePlugin {
     fn build(&self, app: &mut App) {
-        let scenario = app.world().resource::<ScenarioEnCours>().0.clone();
-        let regiments = scenario.as_ref().map(|s| s.groupes.iter().map(|g| g.regiment).collect()).unwrap_or_default();
         let hopitaux = hopitaux_fixes(app);
-        app.insert_resource(RegimentsDesGroupes(regiments))
-            .insert_resource(HopitauxFixes(hopitaux))
+        app.insert_resource(HopitauxFixes(hopitaux))
             .init_resource::<FileSante>()
             .init_resource::<CarteSanitaire>()
             .init_resource::<Affectations>()
@@ -422,13 +415,13 @@ fn hopitaux_fixes(app: &App) -> Vec<Pos> {
 /// Une santé neuve aux fantassins qui viennent d'être déployés (pas aux véhicules).
 fn equiper(
     catalogue: Res<Catalogue>,
-    regiments: Res<RegimentsDesGroupes>,
+    organigramme: Res<crate::commandement::Organigramme>,
     nouveaux: Query<(Entity, &Unite), Without<Sante>>,
     mut commands: Commands,
 ) {
     for (e, u) in &nouveaux {
         if let Some(t) = catalogue.unite(u.genre).filter(|t| t.vehicule.is_none()) {
-            let regiment = regiments.0.get(u.groupe as usize).copied().flatten();
+            let regiment = organigramme.regiment(u.formation);
             let mut s = Sante::neuve(regiment);
             // Expérience au départ : celle des forces spéciales.
             s.experience = t.experience;
@@ -449,7 +442,7 @@ fn collecter(
 ) {
     let f = &mut *file;
     for p in pertes.read() {
-        f.pertes.push((p.numero, (p.groupe, p.rang), p.pos));
+        f.pertes.push((p.numero, (p.formation, p.rang), p.pos));
     }
     for a in abattus.read() {
         *f.abattus.entry(a.tireur).or_insert(0) += 1;
@@ -840,9 +833,15 @@ fn mettre_a_jour(
             s.blessure = Blessure::Grave { meurt_au: meurt_au + sursis };
         }
     }
-    // Chefs de groupe vivants : groupe → position (au sol).
-    let chefs: BTreeMap<u32, Option<Pos>> =
-        liste.iter().filter(|(u, ..)| u.rang == 0).map(|(u, m, ..)| (u.groupe, m.map(|m| m.pos))).collect();
+    // Chef de chaque formation : le plus petit rang des vivants (D-01 : un chef tué est
+    // remplacé par le suivant) ; formation → (rang, numéro, position au sol).
+    let mut chefs: BTreeMap<u32, (u16, u32, Option<Pos>)> = BTreeMap::new();
+    for (u, m, ..) in &liste {
+        let c = chefs.entry(u.formation).or_insert((u.rang, u.numero, m.map(|m| m.pos)));
+        if (u.rang, u.numero) < (c.0, c.1) {
+            *c = (u.rang, u.numero, m.map(|m| m.pos));
+        }
+    }
     for (u, m, a_bord, ordre, feu, sante) in liste {
         let mut s = *sante;
         let Some(ty) = catalogue.unite(u.genre) else { continue };
@@ -899,8 +898,9 @@ fn mettre_a_jour(
         jauge(&mut s.fatigue, fatigue * h);
         let pressant = s.faim > r.seuil_besoins || s.soif > r.seuil_besoins || s.fatigue > r.seuil_besoins;
         // Chef de groupe vivant à portée.
-        let chef = u.rang != 0
-            && chefs.get(&u.groupe).copied().flatten().zip(pos).is_some_and(|(c, p)| c.distance(p) <= r.rayon_chef);
+        let chef = chefs
+            .get(&u.formation)
+            .is_some_and(|&(_, n, c)| n != u.numero && c.zip(pos).is_some_and(|(c, p)| c.distance(p) <= r.rayon_chef));
         // Moral et usure : les pertes de ce qui s'est passé.
         let (mut moral, mut usure) = (0.0f32, 0.0f32);
         if combat {
@@ -914,11 +914,13 @@ fn mettre_a_jour(
             moral -= r.moral_corps_par_heure * h;
             usure += r.usure_corps_par_heure * h;
         }
-        for &(numero, (groupe, rang), lieu) in &evenements.pertes {
+        for &(numero, (formation, rang), lieu) in &evenements.pertes {
             if numero == u.numero {
                 continue;
             }
-            if rang == 0 && groupe == u.groupe {
+            // Le chef de sa formation : il commandait les vivants.
+            let chef_perdu = formation == u.formation && chefs.get(&formation).is_none_or(|&(r, ..)| rang < r);
+            if chef_perdu {
                 moral -= r.moral_perte_chef;
                 usure += r.usure_perte_chef;
             } else if pos.is_some_and(|p| p.distance(lieu) <= r.rayon_pertes) {

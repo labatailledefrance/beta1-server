@@ -103,7 +103,7 @@ fn hacher(
     (bombes, plateformes, navires): (Res<BombesEnVol>, Res<crate::largages::PlateformesEnVol>, Query<EtatNavire>),
     incendies: Res<Incendies>,
     constructions: Query<&Construction>,
-    corps: Res<Corps>,
+    (corps, organigramme): (Res<Corps>, Res<crate::commandement::Organigramme>),
     (santes, file, carte, dedans): Sanitaire,
     mut hash: ResMut<StateHash>,
 ) {
@@ -170,6 +170,7 @@ fn hacher(
             h = hash3(h, pos_bits(p.pos), p.vitesse.to_bits() as u64);
         }
         h = hash3(h ^ pos_bits(m.pos), u64::from(u.numero), m.cap.to_bits() as u64);
+        h = hash3(h, u64::from(u.formation), u64::from(u.rang) | u64::from(u.genre.0) << 16);
         h = match *o {
             Ordre::Tenir => hash3(h, 0, 0),
             Ordre::Rejoindre { but } => hash3(h, 1, pos_bits(but)),
@@ -400,6 +401,8 @@ fn hacher(
             h = hash3(h, u64::from(k), u64::from(n));
         }
     }
+    // Organigramme (D-01) : formations, consignes, unités à l'ordre propre.
+    h = hash3(h, organigramme.empreinte(), 3);
     // Constructions, par numéro : chantiers et constructions bâties (leurs cases fermées en découlent).
     let mut c: Vec<&Construction> = constructions.iter().collect();
     c.sort_unstable_by_key(|c| c.numero);

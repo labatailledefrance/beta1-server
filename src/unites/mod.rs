@@ -3,7 +3,7 @@
 //! Une entité par unité : elles sont des centaines, pas des millions comme les
 //! zombies. Chaque unité porte :
 //!
-//! - [`Unite`] : identité, changements rares (numéro, type, groupe, rang) ;
+//! - [`Unite`] : identité, changements rares (numéro, type, formation, rang) ;
 //! - [`Mobile`] : position, cap, vitesse, écrits à chaque tick ;
 //! - [`Ordre`] : l'**état désiré**, que seul un ordre d'un joueur change ;
 //! - [`Intention`] : ce que l'unité veut faire à ce tick.
@@ -90,7 +90,7 @@ use beta1_common::protocol::{Consigne, Destination};
 use beta1_common::tile::sections::GRID;
 
 use crate::aeronefs::{Aeronef, Debarque, DemandeEmbarquement, Embarque, Perdue, Vol};
-use crate::app::{Phase, ScenarioEnCours, Tick};
+use crate::app::{Phase, Tick};
 use crate::catalogue::{Catalogue, GroupeInitial, IdConstruction, IdUnite};
 use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE, dessous_bati};
 use crate::tiles::terrain::{CASE, P_EAU, P_PIETON, Terrain, case};
@@ -152,9 +152,10 @@ pub struct Unite {
     pub numero: u32,
     /// Type (catalogue).
     pub genre: IdUnite,
-    /// Numéro du groupe (D-01).
-    pub groupe: u32,
-    /// Rang dans l'ordre de commandement du groupe (0 : le chef).
+    /// Numéro de sa formation (D-01 : un groupe, le plus souvent), dont elle est membre directe
+    /// ([`crate::commandement`]).
+    pub formation: u32,
+    /// Rang dans l'ordre de commandement de sa formation : le plus petit des vivants commande.
     pub rang: u16,
 }
 
@@ -493,14 +494,8 @@ pub struct UnitesPlugin;
 
 impl Plugin for UnitesPlugin {
     fn build(&self, app: &mut App) {
-        let groupes = app
-            .world()
-            .resource::<ScenarioEnCours>()
-            .0
-            .as_ref()
-            .map(|s| s.groupes.iter().cloned().enumerate().map(|(k, g)| (k as u32, g)).collect())
-            .unwrap_or_default();
-        app.insert_resource(GroupesEnAttente(groupes))
+        // Les groupes à déployer viennent de l'organigramme du départ (posé par l'`App`).
+        app.init_resource::<GroupesEnAttente>()
             .init_resource::<ProchaineUnite>()
             .init_resource::<ProchaineColonne>()
             .init_resource::<Planifications>()
@@ -508,6 +503,10 @@ impl Plugin for UnitesPlugin {
             .add_message::<incineration::CorpsApportes>()
             // Le réflexe d'abri écrit ses ordres avant ceux des joueurs : tous les lecteurs le suivent.
             .add_systems(FixedUpdate, abriter.in_set(Phase::Entrees).before(ReceptionOrdres))
+            .add_systems(
+                FixedUpdate,
+                affecter.in_set(Phase::Entrees).in_set(ReceptionOrdres).after(crate::commandement::Decomposition),
+            )
             .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(
                 FixedUpdate,
@@ -581,9 +580,23 @@ impl Plugin for UnitesPlugin {
     }
 }
 
-/// Tiles où le scénario place des groupes : à activer dès le départ.
-pub fn tiles_des_groupes(groupes: &[GroupeInitial]) -> Vec<TileId> {
-    groupes.iter().map(|g| g.position.tile).collect()
+/// Tiles où le scénario place des groupes (à terre) : à activer dès le départ.
+pub fn tiles_des_groupes<'a>(groupes: impl IntoIterator<Item = &'a GroupeInitial>) -> Vec<TileId> {
+    groupes.into_iter().filter(|g| g.navire.is_none()).map(|g| g.position.tile).collect()
+}
+
+/// Change la formation des unités détachées ou rattachées (D-01), à la demande du commandement.
+fn affecter(mut lus: MessageReader<crate::commandement::Affectation>, mut unites: Query<&mut Unite>) {
+    let a: std::collections::BTreeMap<u32, (u32, u16)> = lus.read().map(|a| (a.unite, (a.formation, a.rang))).collect();
+    if a.is_empty() {
+        return;
+    }
+    for mut u in &mut unites {
+        if let Some(&(formation, rang)) = a.get(&u.numero) {
+            u.formation = formation;
+            u.rang = rang;
+        }
+    }
 }
 
 /// Déploie les groupes dont la tile vient d'entrer en service, dans l'ordre du scénario.
@@ -610,7 +623,7 @@ fn deployer(
             let cap = f32::from(g.cap) / 256.0 * std::f32::consts::TAU;
             for (rang, &genre) in g.membres.iter().enumerate() {
                 let Some(t) = catalogue.unite(genre) else { continue };
-                let unite = Unite { numero: prochain.0, genre, groupe: numero, rang: rang as u16 };
+                let unite = Unite { numero: prochain.0, genre, formation: numero, rang: rang as u16 };
                 prochain.0 += 1;
                 let a_bord = ABord { vehicule: navire };
                 let mut e = commands.spawn((unite, a_bord, Ordre::Tenir, Intention::default(), Trajet::default()));
@@ -618,7 +631,7 @@ fn deployer(
                     e.insert(Feu::new(t.armes.iter().map(|d| d.coups), cap));
                 }
             }
-            info!("groupe {numero} à bord du navire {navire} : {} unités", g.membres.len());
+            info!("formation {numero} : {} unités à bord du navire {navire}", g.membres.len());
             continue;
         }
         let Some(tile) = actives.0.get(&g.position.tile).and_then(|&e| tiles.get(e).ok()) else {
@@ -634,7 +647,7 @@ fn deployer(
             if catalogue.unite(genre).is_none() {
                 continue;
             }
-            let unite = Unite { numero: prochain.0, genre, groupe: numero, rang: rang as u16 };
+            let unite = Unite { numero: prochain.0, genre, formation: numero, rang: rang as u16 };
             prochain.0 += 1;
             let mobile = Mobile { pos, cap, vitesse: [0.0; 2] };
             let mut e = commands.spawn((unite, mobile, Ordre::Tenir, Intention::default(), Trajet::default()));
@@ -643,7 +656,7 @@ fn deployer(
             }
         }
         info!(
-            "groupe {numero} déployé : {} unités en ({}, {})",
+            "formation {numero} : {} unités déployées en ({}, {})",
             g.membres.len(),
             g.position.tile.ix,
             g.position.tile.iy
@@ -768,7 +781,7 @@ fn souffler(
                     tombes.write(crate::corps::Tombe { pos: m.pos, nombre: 1 });
                     pertes.write(crate::sante::UnitePerdue {
                         numero: u.numero,
-                        groupe: u.groupe,
+                        formation: u.formation,
                         rang: u.rang,
                         pos: m.pos,
                     });
@@ -798,7 +811,7 @@ fn zombifier(
     perdues.sort_unstable_by_key(|(_, u, _, _)| u.numero);
     for (e, u, m, mordue) in perdues {
         zombifications.write(crate::zombies::chasse::Zombification { pos: m.pos, genre: mordue.genre });
-        pertes.write(crate::sante::UnitePerdue { numero: u.numero, groupe: u.groupe, rang: u.rang, pos: m.pos });
+        pertes.write(crate::sante::UnitePerdue { numero: u.numero, formation: u.formation, rang: u.rang, pos: m.pos });
         planifications.oublier(u.numero);
         commands.entity(e).despawn();
         info!("unité {} perdue : zombie au tick {}", u.numero, tick.0);
@@ -839,7 +852,7 @@ fn abriter(
     unites: Query<EtatAbri>,
     vehicules: Query<(&Unite, &Mobile, &crate::vehicules::Passagers)>,
     occupants: Query<&Dedans>,
-    mut ordres: MessageWriter<OrdreJoueur>,
+    mut ordres: MessageWriter<crate::commandement::OrdreRecu>,
 ) {
     if !tick.0.is_multiple_of(PERIODE_ABRI) {
         return;
@@ -852,7 +865,7 @@ fn abriter(
         if est_vehicule(&catalogue, u.genre) {
             continue;
         }
-        let g = groupes.entry(u.groupe).or_insert_with(|| (Vec::new(), true, false));
+        let g = groupes.entry(u.formation).or_insert_with(|| (Vec::new(), true, false));
         g.0.push((u.rang, u.numero, m.pos));
         g.1 &= *o == Ordre::Tenir && !dedans;
         g.2 |= feu.is_some_and(|f| f.total() > 0 && f.dernier() + COMBAT_RECENT > t)
@@ -912,7 +925,9 @@ fn abriter(
         };
         let mut numeros: Vec<u32> = membres.iter().map(|x| x.1).collect();
         numeros.sort_unstable();
-        ordres.write(OrdreJoueur { origine: 0, unites: numeros, consigne });
+        // Un réflexe : ordre propre au groupe, que son chef ne remplace pas (D-01).
+        let cible = crate::commandement::Cible::Unites(numeros);
+        ordres.write(crate::commandement::OrdreRecu { origine: 0, cible, consigne });
     }
 }
 
@@ -1028,7 +1043,8 @@ fn appliquer_ordres(
         index.insert(u.numero, k);
     }
     // Groupe de chaque unité au sol (ordre Ravitailler).
-    let groupes: std::collections::BTreeMap<u32, u32> = liste.iter().map(|(_, u, ..)| (u.numero, u.groupe)).collect();
+    let groupes: std::collections::BTreeMap<u32, u32> =
+        liste.iter().map(|(_, u, ..)| (u.numero, u.formation)).collect();
     for o in ordres {
         let mut connues: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
         if matches!(o.consigne, Consigne::Embarquer { .. }) {
@@ -1178,7 +1194,9 @@ fn appliquer_ordres(
                 Consigne::Debarquer
                 | Consigne::Patrouiller(_)
                 | Consigne::Frapper { .. }
-                | Consigne::Larguer { .. } => continue,
+                | Consigne::Larguer { .. }
+                | Consigne::Detacher
+                | Consigne::Rattacher { .. } => continue,
             };
             let (e, _, ordre, dedans, _) = &mut liste[k];
             // Entrée : elle sort pour tout autre ordre que tenir ou rester dans ce bâtiment.
@@ -1459,7 +1477,7 @@ fn suivre_logistique(
                     continue;
                 };
                 let mut groupe_: Vec<_> =
-                    membres.iter().filter(|(x, ..)| x.groupe == groupe && x.numero != u.numero).collect();
+                    membres.iter().filter(|(x, ..)| x.formation == groupe && x.numero != u.numero).collect();
                 groupe_.sort_unstable_by_key(|(x, ..)| (x.rang, x.numero));
                 let Some(chef) = groupe_.first().map(|(_, x, ..)| x.pos) else {
                     // Plus personne à ravitailler.
@@ -1721,7 +1739,12 @@ fn deceder(
         // À bord, son corps reste dans l'aéronef ou le véhicule : pas de tas au sol.
         if let Some(m) = m {
             tombes.write(crate::corps::Tombe { pos: m.pos, nombre: 1 });
-            pertes.write(crate::sante::UnitePerdue { numero: u.numero, groupe: u.groupe, rang: u.rang, pos: m.pos });
+            pertes.write(crate::sante::UnitePerdue {
+                numero: u.numero,
+                formation: u.formation,
+                rang: u.rang,
+                pos: m.pos,
+            });
         }
     }
 }
@@ -1921,7 +1944,7 @@ fn avancer(mut unites: Query<(&Intention, &mut Mobile)>) {
     }
 }
 
-crate::sauvegarde::format::sauver_struct!(Unite { numero, genre, groupe, rang });
+crate::sauvegarde::format::sauver_struct!(Unite { numero, genre, formation, rang });
 crate::sauvegarde::format::sauver_struct!(Mobile { pos, cap, vitesse });
 crate::sauvegarde::format::sauver_struct!(Intention { vitesse });
 crate::sauvegarde::format::sauver_struct!(Mordue { depuis, au, genre });

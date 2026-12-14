@@ -56,6 +56,9 @@ pub enum Objet {
     /// Plan : un groupe de constructions que le joueur pose d'un coup (CONSTRUCTIONS.md),
     /// enregistré depuis l'éditeur de scénario.
     Plan(Plan),
+    /// Modèle de formation (D-01) : une organisation réelle (groupe de combat, section,
+    /// compagnie, régiment), que le scénario pose d'un coup.
+    Formation(Formation),
 }
 
 impl Objet {
@@ -78,6 +81,7 @@ impl Objet {
             Objet::Sante(_) => "sante",
             Objet::Regiment(_) => "regiment",
             Objet::Plan(_) => "plan",
+            Objet::Formation(_) => "formation",
         }
     }
 
@@ -100,6 +104,7 @@ impl Objet {
             Objet::Sante(s) => s.parametres.verifier(erreurs),
             Objet::Regiment(r) => r.verifier(erreurs),
             Objet::Plan(p) => p.verifier(erreurs),
+            Objet::Formation(f) => f.verifier(erreurs),
         }
     }
 }
@@ -620,9 +625,12 @@ pub struct Scenario {
     /// Tiles sans zombie au départ (FOB Ouessant, G-06), quelle que soit leur population.
     #[serde(default)]
     pub sans_zombie: Vec<Rectangle>,
-    /// Groupes placés au départ.
+    /// Groupes ad hoc placés au départ.
     #[serde(default)]
     pub groupes: Vec<Groupe>,
+    /// Formations placées au départ (D-01) : un modèle, avec toutes ses subordonnées.
+    #[serde(default)]
+    pub formations: Vec<FormationPosee>,
     /// Aéronefs posés au départ.
     #[serde(default)]
     pub aeronefs: Vec<AeronefPose>,
@@ -805,7 +813,121 @@ pub struct Depot {
     pub stocks: std::collections::BTreeMap<String, f64>,
 }
 
-/// Groupe placé au départ (D-01) : le premier membre commande.
+/// Formation placée au départ (D-01) : un modèle, déployé avec toutes ses subordonnées en
+/// dispositif autour de sa position, ou à bord d'un navire.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FormationPosee {
+    /// Modèle (identifiant d'un objet `formation`).
+    pub formation: String,
+    /// Zone de projection.
+    pub zone: ZoneProjection,
+    /// Abscisse dans la projection de la zone (m vers l'est) : le centre du dispositif.
+    pub x: f64,
+    /// Ordonnée dans la projection de la zone (m vers le nord).
+    pub y: f64,
+    /// Cap (degrés, 0 = nord, sens horaire) : le dispositif tourne avec lui, ses membres le
+    /// prennent ; 0 par défaut.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 360.0))]
+    pub cap: f64,
+    /// Aucun zombie placé à moins de cette distance au départ (m) ; 50 par défaut.
+    #[serde(default = "rayon_degage")]
+    #[schemars(range(min = 0.0, max = 1000.0))]
+    pub rayon_degage: f64,
+    /// Régiment (identifiant d'un objet `regiment`), dont les traits s'appliquent à tous ses
+    /// membres.
+    #[serde(default)]
+    pub regiment: Option<String>,
+    /// À bord de ce navire au départ (son `nom` dans `navires`).
+    #[serde(default)]
+    pub a_bord: Option<String>,
+}
+
+/// Échelon d'une formation (D-01).
+#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Echelon {
+    /// Équipe.
+    Equipe,
+    /// Groupe.
+    Groupe,
+    /// Section (ou peloton).
+    Section,
+    /// Compagnie (ou escadron, batterie).
+    Compagnie,
+    /// Régiment.
+    Regiment,
+}
+
+/// Modèle de formation (D-01) : une organisation réelle (groupe de combat, section, compagnie,
+/// régiment). Son ordre de commandement : ses membres directs dans l'ordre, puis celui de
+/// chacune de ses subordonnées, dans l'ordre ; le premier vivant la commande.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Formation {
+    /// Échelon.
+    pub echelon: Echelon,
+    /// Membres directs (identifiants d'objets `unite`), son commandement, dans l'ordre de
+    /// commandement ; vide : le chef de sa première subordonnée la commande.
+    #[serde(default)]
+    pub membres: Vec<String>,
+    /// Subordonnées, dans l'ordre, chacune d'un échelon plus petit.
+    #[serde(default)]
+    pub subordonnees: Vec<Subordonnee>,
+    /// Écart entre ses subordonnées en dispositif (m) ; 30 par défaut.
+    #[serde(default = "ecart_formation")]
+    #[schemars(range(min = 1.0, max = 5000.0))]
+    pub ecart: f64,
+    /// Numérotée parmi ses sœurs du même échelon (« 2e section ») ; sinon nommée par son
+    /// modèle (« Section de commandement ») ; oui par défaut.
+    #[serde(default = "vrai")]
+    pub numerotee: bool,
+}
+
+/// Subordonnées d'un modèle de formation : `nombre` formations du modèle `formation`.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Subordonnee {
+    /// Modèle (identifiant d'un objet `formation`).
+    pub formation: String,
+    /// Nombre ; 1 par défaut.
+    #[serde(default = "un")]
+    #[schemars(range(min = 1, max = 255))]
+    pub nombre: u8,
+}
+
+fn vrai() -> bool {
+    true
+}
+
+fn ecart_formation() -> f64 {
+    30.0
+}
+
+impl Formation {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("ecart", self.ecart, 1.0, 5000.0, erreurs);
+        if self.membres.is_empty() && self.subordonnees.is_empty() {
+            erreurs.push("ni membres ni subordonnées".into());
+        }
+        if self.subordonnees.len() > beta1_common::catalogue::MAX_ELEMENTS_FORMATION {
+            erreurs.push(format!(
+                "{} entrées de subordonnées, plus de {}",
+                self.subordonnees.len(),
+                beta1_common::catalogue::MAX_ELEMENTS_FORMATION
+            ));
+        }
+        for (k, x) in self.subordonnees.iter().enumerate() {
+            if x.nombre == 0 {
+                erreurs.push(format!("subordonnees[{k}].nombre nul"));
+            }
+        }
+    }
+}
+
+/// Groupe ad hoc placé au départ (D-01) : le premier membre commande ; une organisation réelle
+/// se pose plutôt en formation.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Groupe {
@@ -861,6 +983,13 @@ impl Scenario {
             }
             borne(&format!("groupes[{k}].rayon_degage"), g.rayon_degage, 0.0, 1000.0, erreurs);
             borne(&format!("groupes[{k}].cap"), g.cap, 0.0, 360.0, erreurs);
+        }
+        for (k, f) in self.formations.iter().enumerate() {
+            if !(0.0..cote).contains(&f.x) || !(-2.0e7..=2.0e7).contains(&f.y) {
+                erreurs.push(format!("formations[{k}] : position hors de la zone"));
+            }
+            borne(&format!("formations[{k}].rayon_degage"), f.rayon_degage, 0.0, 1000.0, erreurs);
+            borne(&format!("formations[{k}].cap"), f.cap, 0.0, 360.0, erreurs);
         }
         for (k, a) in self.aeronefs.iter().enumerate() {
             if !(0.0..cote).contains(&a.x) || !(-2.0e7..=2.0e7).contains(&a.y) {
