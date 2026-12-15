@@ -117,6 +117,35 @@ fn rotation_par_monde() {
     assert_eq!(std::fs::read_dir(d.join(sauvegarde::ARCHIVES)).unwrap().count(), 1, "rien de plus archivé");
 }
 
+/// Une mise à jour qui change le format des instantanés finit un monde aussi : son dernier est
+/// archivé, pas supprimé (H-07).
+#[test]
+fn un_autre_format_est_archive() {
+    let d = commun::dossier();
+    let p = commun::ouvrir(&[&[T]]);
+    let mut a = app::app(app::Monde::new(commun::brest(), Some(p), "officiel").unwrap(), 2, false);
+    app::avancer_de(&mut a, 10);
+    let etat = photographier(a.world_mut()).unwrap();
+    let e = entete_du_monde(a.world().resource::<Catalogue>(), a.world().resource::<Donnees>());
+    // Trois instantanés du format précédent, dont l'en-tête ne se lit plus.
+    let avant = sauvegarde::FORMAT - 1;
+    for tick in [3_048_000, 3_054_000, 3_060_000] {
+        let mut b = encoder(&sauvegarde::Entete { tick, ..e.clone() }, &etat);
+        b[8..12].copy_from_slice(&avant.to_le_bytes());
+        std::fs::write(d.join(sauvegarde::nom(tick)), &b).unwrap();
+        assert!(sauvegarde::entete_du_fichier(&d.join(sauvegarde::nom(tick))).is_err());
+    }
+    let nouveau = sauvegarde::Entete { tick: 6_000, ..e };
+    sauvegarde::ecrire(&d, &nouveau, &encoder(&nouveau, &etat)).unwrap();
+    assert_eq!(instantanes(&d).len(), 1);
+    let archives: Vec<String> = std::fs::read_dir(d.join(sauvegarde::ARCHIVES))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(archives, [format!("monde-0000000003060000-format{avant}.lbdf")]);
+}
+
 /// Un monde repris de son instantané continue comme s'il ne s'était pas arrêté : même hash
 /// d'état, tick après tick, que le monde continué (ordre de marche en cours compris).
 #[test]

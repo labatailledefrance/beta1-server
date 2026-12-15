@@ -8,10 +8,12 @@ use std::path::Path;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::{Consigne, PhaseVol};
+use beta1_server::aeronefs::{Aeronef, Vol};
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::tiles::TilesActives;
-use beta1_server::unites::{Feu, Mobile, Unite};
+use beta1_server::unites::{Feu, Mobile, OrdreJoueur, TirEffectue, Unite};
 use beta1_server::zombies::{Zombie, Zombies};
 
 /// Tile des véhicules et sa voisine au nord (tiles d'essai : bâti pour i < 100,
@@ -19,8 +21,9 @@ use beta1_server::zombies::{Zombie, Zombies};
 const T: TileId = TileId { ix: 146, iy: 6837 };
 const NORD: TileId = TileId { ix: 146, iy: 6838 };
 
-/// Mod `base` et un mod d'essai : les groupes donnés (x, y en Lambert-93, membres), sans zombie.
-fn catalogue(groupes: &[(f64, f64, &[&str])]) -> Catalogue {
+/// Mod `base` et un mod d'essai : les groupes donnés (x, y en Lambert-93, membres) et d'autres
+/// objets du scénario, sans zombie.
+fn catalogue(groupes: &[(f64, f64, &[&str])], objets: &str) -> Catalogue {
     let d = commun::dossier();
     std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
     std::fs::create_dir_all(d.join("essai-armes/scenarios")).unwrap();
@@ -45,13 +48,18 @@ tiles_actives = [{ zone = "LAMB93", x = [146, 146], y = [6837, 6838] }]
             m.join(", ")
         ));
     }
+    s.push_str(objets);
     std::fs::write(d.join("essai-armes/scenarios/officiel.toml"), s).unwrap();
     catalogue::charger(&d, &["base".to_owned(), "essai-armes".to_owned()]).unwrap()
 }
 
 fn monde(groupes: &[(f64, f64, &[&str])]) -> App {
+    monde_avec(groupes, "")
+}
+
+fn monde_avec(groupes: &[(f64, f64, &[&str])], objets: &str) -> App {
     let p = commun::ouvrir(&[&[T, NORD]]);
-    let m = Monde::new(catalogue(groupes), Some(p), "officiel").unwrap();
+    let m = Monde::new(catalogue(groupes, objets), Some(p), "officiel").unwrap();
     let mut a = app::app(m, 2, false);
     app::avancer_de(&mut a, 40);
     a
@@ -162,4 +170,59 @@ fn pas_d_obus_pres_des_fantassins_amis() {
     // Le canon peut tirer un obus perforant (sans rayon d'effet), jamais un explosif.
     let (_, f) = unite(&mut a, "vbci");
     assert_eq!(f.armes[0].munitions[0], explosifs, "obus explosif tiré près d'un ami");
+}
+
+/// Coups tirés à ce tick, relevés par un système d'essai.
+#[derive(Resource, Default)]
+struct Coups(Vec<TirEffectue>);
+
+/// Un NH90 en vol stationnaire au milieu d'une horde : ses deux mitrailleuses de sabord tirent
+/// sans ordre, chacune de son bord, d'en haut ; rien devant ni derrière lui.
+#[test]
+fn les_mitrailleuses_du_nh90_tirent_chacune_de_son_bord() {
+    let mut a = monde_avec(
+        &[],
+        "[[scenario.aeronefs]]\nzone = \"LAMB93\"\nx = 146500.0\ny = 6837550.0\ntype = \"nh90-caiman-tth\"\n",
+    );
+    a.init_resource::<Coups>();
+    a.add_systems(FixedLast, |mut lus: MessageReader<TirEffectue>, mut c: ResMut<Coups>| c.0.extend(lus.read()));
+    let helico = |a: &mut App| {
+        let mut q = a.world_mut().query::<(&Aeronef, &Vol, &Feu)>();
+        q.iter(a.world()).next().map(|(x, v, f)| (x.numero, *v, f.clone())).unwrap()
+    };
+    let (n, depart, f) = helico(&mut a);
+    assert_eq!(f.munitions(), 2400, "deux mitrailleuses, 1 200 coups chacune");
+    // Il part vers le nord, puis tient en l'air.
+    let ordre = |a: &mut App, consigne| {
+        a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![n], consigne });
+    };
+    ordre(&mut a, Consigne::Rejoindre { but: depart.pos.offset([0.0, 600.0]) });
+    while helico(&mut a).1.phase != PhaseVol::Croisiere {
+        app::avancer_de(&mut a, 1);
+    }
+    app::avancer_de(&mut a, 60);
+    ordre(&mut a, Consigne::Tenir);
+    app::avancer_de(&mut a, 2);
+    let (_, v, _) = helico(&mut a);
+    assert_eq!((v.phase, v.hauteur), (PhaseVol::Croisiere, 150.0));
+    // Des zombies tout autour de lui, à 120 m, dont aucun n'est « chassé » : ils errent.
+    for k in 0..36u32 {
+        let x = (k as f32 * 10.0).to_radians();
+        poser_zombie(&mut a, 3000 + k, v.pos.offset([120.0 * x.cos(), 120.0 * x.sin()]), x);
+    }
+    a.world_mut().resource_mut::<Coups>().0.clear();
+    app::avancer_de(&mut a, 600);
+    let (_, w, f) = helico(&mut a);
+    assert_eq!(w.cap, v.cap, "il n'a pas bougé");
+    let coups = std::mem::take(&mut a.world_mut().resource_mut::<Coups>().0);
+    assert!(f.armes.iter().all(|x| x.total > 20), "les deux bords tirent : {:?}", f.armes);
+    for t in &coups {
+        assert_eq!(t.hauteur, 150.0);
+        let d = v.pos.vector_to(t.vers);
+        let angle = (d[1].atan2(d[0]) - v.cap).sin().asin().to_degrees();
+        assert!(angle.abs() >= 24.9, "tir à {angle:.0}° de l'axe, hors des deux secteurs");
+    }
+    let morts = 36 - vivants(&mut a, 3000..3036);
+    eprintln!("NH90 à 150 m : {} coups, {morts} zombies sur 36 en 30 s", coups.len());
+    assert!(morts >= 5, "{morts} morts");
 }

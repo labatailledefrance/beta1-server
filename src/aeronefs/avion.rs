@@ -433,7 +433,7 @@ pub fn decider(
     if tick.0.is_multiple_of(crate::tiles::PERIODE_DEMANDE) {
         let mut voulues = BTreeSet::new();
         for (_, vol, _, _, _, ordre, _) in &liste {
-            super::tiles_demandees(vol, ordre, &mut voulues);
+            super::tiles_demandees(vol, ordre, false, false, &mut voulues);
         }
         activer.write_batch(voulues.into_iter().map(ActiverTile));
     }
@@ -506,7 +506,7 @@ pub fn decider(
                     OrdreVol::Patrouiller { .. } => reservoir.0 > t.reservoir * RESERVE,
                     OrdreVol::Frapper { .. } => emport.0 > 0 && reservoir.0 > t.reservoir * RESERVE,
                     OrdreVol::Larguer { .. } => a_larguer > 0 && reservoir.0 > t.reservoir * RESERVE,
-                    OrdreVol::Tenir | OrdreVol::Debarquer => false,
+                    OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Apponter { .. } => false,
                 } && reservoir.0 > 0.0;
                 if !veut_voler && !attend_les_tiles && o != OrdreVol::Debarquer {
                     o = OrdreVol::Tenir;
@@ -542,7 +542,7 @@ pub fn decider(
                     av.demande = None;
                 }
                 let (cible, vitesse, hauteur) = match o {
-                    OrdreVol::Tenir | OrdreVol::Debarquer => {
+                    OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Apponter { .. } => {
                         let centre = *av.attente.get_or_insert(v.pos);
                         let r = (t.vitesse / f.virage * 1.5).max(RAYON_ATTENTE);
                         (cercle(centre, v.pos, r), t.vitesse, t.hauteur_croisiere)
@@ -1024,6 +1024,10 @@ fn rouler_au_sol(
     av.taxi = Some(tx);
 }
 
+/// Part d'une plateforme qui ne compte pas : l'arrondi des chargements successifs (moins de
+/// cent grammes) n'en ouvre pas une de plus.
+pub const ARRONDI: f32 = 1e-5;
+
 /// Plateformes qu'il faut pour larguer la cargaison `c`, une ressource par plateforme, au
 /// plus `charge` kg chacune.
 pub fn plateformes(catalogue: &Catalogue, c: &crate::logistique::Cargaison, charge: f32) -> u16 {
@@ -1033,7 +1037,7 @@ pub fn plateformes(catalogue: &Catalogue, c: &crate::logistique::Cargaison, char
         .filter(|(_, q)| *q > crate::logistique::VIDE)
         .map(|&(r, q)| {
             let masse = catalogue.ressource(r).map_or(0.0, |t| t.masse * q);
-            (masse / charge.max(1.0)).ceil().max(1.0)
+            (masse / charge.max(1.0) - ARRONDI).ceil().max(1.0)
         })
         .sum();
     n.min(f32::from(u16::MAX)) as u16
@@ -1071,7 +1075,7 @@ fn larguer_fret(
         };
         let masse = catalogue.ressource(r).map_or(0.0, |t| t.masse);
         let par_plateforme = if masse > 0.0 { l.charge / masse } else { q };
-        let pris = c.retirer(r, q.min(par_plateforme));
+        let pris = c.retirer(r, if q <= par_plateforme * (1.0 + ARRONDI) { q } else { par_plateforme });
         plateformes.write(crate::largages::PlateformeLarguee {
             aeronef: numero,
             de: v.pos,

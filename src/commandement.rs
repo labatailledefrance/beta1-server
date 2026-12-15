@@ -184,6 +184,7 @@ pub fn durable(c: &Consigne) -> bool {
         | Consigne::Decontaminer { .. }
         | Consigne::Approvisionner { .. }
         | Consigne::Incinerer { .. }
+        | Consigne::NavetteLargage { .. }
         | Consigne::Transborder { .. } => true,
         Consigne::Charger { navette, .. } => *navette,
         Consigne::Embarquer { .. }
@@ -406,8 +407,11 @@ impl Organigramme {
                 let cap = cap.unwrap_or_else(|| self.formations.get(&n).map_or(NORD, |f| f.cap));
                 self.repartir(n, *but, cap, tick, membres, sortie);
             }
-            // Une navette est l'ordre d'un engin de débarquement, pas d'une formation.
-            Consigne::Detacher | Consigne::Rattacher { .. } | Consigne::Transborder { .. } => {}
+            // Une navette est l'ordre d'un engin de débarquement ou d'un avion, pas d'une formation.
+            Consigne::Detacher
+            | Consigne::Rattacher { .. }
+            | Consigne::NavetteLargage { .. }
+            | Consigne::Transborder { .. } => {}
             _ => {
                 let unites: Vec<u32> =
                     self.unites(n, membres).into_iter().filter(|u| !self.propres.contains(u)).collect();

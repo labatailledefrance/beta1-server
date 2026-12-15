@@ -1,0 +1,138 @@
+//! Ponts d'envol (UNITS.md, naval ; PHA) : un hélicoptère s'y pose sur un spot, suit le navire
+//! et s'y ravitaille.
+//!
+//! Le pont est au catalogue du navire : sa hauteur et ses spots. L'ordre `Embarquer` donné à un
+//! hélicoptère sur un navire qui en a un devient [`super::OrdreVol::Apponter`] : il réserve le
+//! premier spot libre ([`SurPont`]), y vole, descend en le suivant et s'y pose. Posé, il garde
+//! sa place à bord : [`suivre`] le déplace avec le navire, après celui-ci. Sans spot libre, il
+//! attend en vol stationnaire à côté du navire qu'il s'en libère un.
+//!
+//! Le plein et les munitions passent par la logistique commune : la **soute d'aviation** du
+//! navire est un dépôt qui le suit ([`crate::logistique::Depot::navire`]).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use bevy::prelude::*;
+
+use beta1_common::geo::Pos;
+use beta1_common::protocol::PhaseVol;
+
+use super::{Aeronef, Vol};
+use crate::catalogue::Catalogue;
+use crate::navires::{Nage, Navire};
+
+/// Distance à son spot sous laquelle un hélicoptère en vol descend s'y poser (m).
+pub const ARRIVEE_PONT: f32 = 3.0;
+/// Attente d'un spot : écart au bord du navire (m), et entre deux hélicoptères qui attendent.
+const ATTENTE: f32 = 80.0;
+const ECART_ATTENTE: f32 = 40.0;
+
+/// Pont où un hélicoptère est posé, ou va se poser ; rien la plupart du temps.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SurPont(pub Option<Appontage>);
+
+/// Une place sur un pont.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Appontage {
+    /// Numéro du navire.
+    pub navire: u32,
+    /// Spot (rang dans ceux de son type).
+    pub spot: u8,
+}
+
+crate::sauvegarde::format::sauver_struct!(Appontage { navire, spot });
+crate::sauvegarde::format::sauver_newtype!(SurPont);
+
+/// Le pont d'envol d'un navire à flot, là où il est à ce tick.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pont {
+    /// Milieu du navire.
+    pub centre: Pos,
+    /// Cap du navire (radians depuis l'est).
+    pub cap: f32,
+    /// Hauteur du pont (m).
+    pub hauteur: f32,
+    /// Position des spots.
+    pub spots: Vec<Pos>,
+    /// Largeur du navire (m).
+    largeur: f32,
+}
+
+impl Pont {
+    /// Premier spot libre du navire `navire` ; `pris` : les places occupées ou réservées.
+    pub fn libre(&self, navire: u32, pris: &BTreeSet<Appontage>) -> Option<Appontage> {
+        (0..self.spots.len() as u8).map(|spot| Appontage { navire, spot }).find(|a| !pris.contains(a))
+    }
+
+    /// Où attendre un spot, en vol stationnaire à côté du navire ; `rang` écarte ceux qui attendent.
+    pub fn attente(&self, rang: usize) -> Pos {
+        let (c, s) = (self.cap.cos(), self.cap.sin());
+        let lateral = self.largeur / 2.0 + ATTENTE;
+        let long = -(rang as f32) * ECART_ATTENTE;
+        self.centre.offset([c * long - s * lateral, s * long + c * lateral])
+    }
+}
+
+/// Ponts d'envol des navires à flot, par numéro de navire.
+pub fn ponts<'a>(catalogue: &Catalogue, navires: impl Iterator<Item = (&'a Navire, &'a Nage)>) -> BTreeMap<u32, Pont> {
+    navires
+        .filter_map(|(n, x)| {
+            let t = catalogue.navire(n.genre)?;
+            let p = t.pont.as_ref()?;
+            let (c, s) = (x.cap.cos(), x.cap.sin());
+            let spots = p.spots.iter().map(|&[a, g]| x.pos.offset([c * a - s * g, s * a + c * g])).collect();
+            Some((n.numero, Pont { centre: x.pos, cap: x.cap, hauteur: p.hauteur, spots, largeur: t.largeur }))
+        })
+        .collect()
+}
+
+/// Les hélicoptères posés sur un pont suivent leur navire (phase Mouvement, après lui).
+pub fn suivre(
+    catalogue: Res<Catalogue>,
+    navires: Query<(&Navire, &Nage)>,
+    mut aeronefs: Query<(&Aeronef, &SurPont, &mut Vol)>,
+) {
+    if aeronefs.iter().all(|(_, p, _)| p.0.is_none()) {
+        return;
+    }
+    let ponts = ponts(&catalogue, navires.iter());
+    for (_, p, mut v) in &mut aeronefs {
+        let Some(a) = p.0.filter(|_| v.phase == PhaseVol::Pose) else { continue };
+        let Some(pont) = ponts.get(&a.navire) else { continue };
+        let Some(&pos) = pont.spots.get(usize::from(a.spot)) else { continue };
+        if v.pos != pos || v.cap != pont.cap || v.hauteur != pont.hauteur {
+            v.pos = pos;
+            v.cap = pont.cap;
+            v.hauteur = pont.hauteur;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn premier_spot_libre_et_attente_a_cote() {
+        let centre = Pos::new(120, 6826, 0.0, 0.0);
+        let p = Pont {
+            centre,
+            cap: 0.0,
+            hauteur: 15.6,
+            spots: vec![centre.offset([-80.0, 8.0]), centre.offset([70.0, 8.0])],
+            largeur: 32.0,
+        };
+        let mut pris = BTreeSet::new();
+        let a = p.libre(4, &pris).unwrap();
+        assert_eq!(a, Appontage { navire: 4, spot: 0 });
+        pris.insert(a);
+        // Le spot d'un autre navire ne compte pas.
+        pris.insert(Appontage { navire: 5, spot: 1 });
+        pris.insert(p.libre(4, &pris).unwrap());
+        assert_eq!(p.libre(4, &pris), None);
+        // Cap à l'est : bâbord est au nord, hors du navire, et chacun a sa place.
+        let v = centre.vector_to(p.attente(0));
+        assert!(v[0].abs() < 1e-3 && (v[1] - 96.0).abs() < 1e-3, "{v:?}");
+        assert!(p.attente(0).distance(p.attente(1)) >= 25.0);
+    }
+}

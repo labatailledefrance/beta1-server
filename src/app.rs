@@ -343,7 +343,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         RoutesPlugin { graphe },
         ZombiesPlugin,
         (crate::commandement::CommandementPlugin, UnitesPlugin),
-        (AeronefsPlugin, NaviresPlugin),
+        (AeronefsPlugin, crate::navigation::NavigationPlugin, NaviresPlugin),
         VehiculesPlugin,
         LogistiquePlugin,
         DeterminismePlugin,

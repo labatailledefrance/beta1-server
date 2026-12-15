@@ -88,6 +88,7 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     );
     world.insert_resource(Champs::reprendre(&etat.champs, &grille));
     world.resource::<Planifications>().relancer(&etat.itineraires_en_cours);
+    world.resource::<crate::navigation::Routeur>().relancer(&etat.routes_en_cours);
     for &(t, pret_au) in &etat.chargements {
         world.resource_mut::<Chargements>().relancer(publication.clone(), t, pret_au);
     }
@@ -159,7 +160,11 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
         }
     }
     for a in &etat.aeronefs {
-        let mut x = world.spawn((a.aeronef, a.vol, a.reservoir, a.soute.clone(), a.ordre, a.emport, a.mission));
+        let vol = (a.aeronef, a.vol, a.reservoir, a.soute.clone(), a.ordre, a.emport, a.mission);
+        let mut x = world.spawn((vol, a.pont, a.navette.clone()));
+        if let Some(v) = &a.feu {
+            x.insert(v.clone());
+        }
         if let Some(v) = a.avion {
             x.insert(v);
         }
@@ -169,7 +174,7 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     }
 
     for n in &etat.navires {
-        let mut x = world.spawn((n.navire, n.ordre, n.cale.clone()));
+        let mut x = world.spawn((n.navire, n.ordre, n.cale.clone(), n.trajet.clone()));
         if let Some(v) = n.nage {
             x.insert(v);
         }

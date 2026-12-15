@@ -18,3 +18,17 @@ consommation = 650.0
 debit_plein = 400.0
 portee_bruit = 2000.0
 modele = "nh90-caiman"
+
+# Deux mitrailleuses de 7,62 mm (MAG 58) aux portes, une par bord, servies par l'équipage :
+# secteurs et coups, hypothèses à régler en tests de jeu (D-06).
+[[aeronef.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1200
+axe = 90.0
+ouverture = 130.0
+
+[[aeronef.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1200
+axe = 270.0
+ouverture = 130.0
