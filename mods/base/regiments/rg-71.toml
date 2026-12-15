@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# 71e RG, 1re brigade de garnison (organigramme du site) : sans trait de régiment.
+# Dissous, recréé pour le génie de fortification de la brigade de garnison (hypothèse du scénario).
+[regiment]

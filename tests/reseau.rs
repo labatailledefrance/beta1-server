@@ -514,6 +514,9 @@ fn positions_de_toutes_les_unites() {
         patrouille: None,
         unites: 0,
         embarcations: 0,
+        tonnes: 0,
+        rang: 0,
+        navette: None,
     };
     // Une unité à 600 km, deux dans la tile de la caméra.
     let ServerMessage::Positions { tick, positions } =

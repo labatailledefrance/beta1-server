@@ -1,0 +1,16 @@
+#:schema ../../../schema/objet.schema.json
+# Ferry réquisitionné de la flotte de transport (G-06) : les régiments et leurs véhicules.
+# Gabarit d'un grand ferry de la Manche (environ 185 m sur 31 m, 2 400 passagers) ; places de
+# véhicules militaires et tirant d'eau : hypothèses, à vérifier (D-06). Pas de radier : les
+# engins de débarquement le vident bord à bord.
+[navire]
+# Environ 24 nœuds.
+vitesse = 44.0
+virage = 0.8
+tirant_eau = 6.8
+longueur = 185.0
+largeur = 31.0
+passagers = 2400
+vehicules = 180
+portee_bruit = 3000.0
+modele = "ferry"

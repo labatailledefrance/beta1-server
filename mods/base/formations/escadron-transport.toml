@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Escadron de transport (D-01) : 4 hommes, 28 véhicules.
+# Vingt-quatre camions GBC 180. À vérifier.
+[formation]
+echelon = "compagnie"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "vt4"]
+subordonnees = [{ formation = "peloton-transport", nombre = 3 }]
+ecart = 120.0

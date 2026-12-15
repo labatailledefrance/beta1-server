@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe de tireurs d'élite (D-01).
+# Deux tireurs d'élite et leurs observateurs.
+[formation]
+echelon = "groupe"
+membres = ["chef-de-groupe", "tireur-elite", "tireur-elite", "fusilier", "fusilier"]
+numerotee = false

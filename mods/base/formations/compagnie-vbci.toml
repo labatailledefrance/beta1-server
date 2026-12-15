@@ -1,0 +1,17 @@
+#:schema ../../../schema/objet.schema.json
+# Compagnie d'infanterie sur VBCI (D-01) : 87 hommes, 11 véhicules.
+# Commandement et trois sections. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "compagnie"
+membres = [
+  "chef-de-groupe",
+  "operateur-radio-jtac",
+  "infirmier",
+  "infirmier",
+  "tireur-de-precision",
+  "tireur-de-precision",
+  "griffon-epc",
+  "vbl",
+]
+subordonnees = [{ formation = "section-vbci", nombre = 3 }]
+ecart = 180.0

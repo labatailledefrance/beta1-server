@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Peloton de chars (D-01).
+# Quatre chars Leclerc XLR ; le premier commande.
+[formation]
+echelon = "section"
+membres = ["leclerc-xlr", "leclerc-xlr", "leclerc-xlr", "leclerc-xlr"]

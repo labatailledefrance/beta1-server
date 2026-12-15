@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Escadron de reconnaissance (D-01) : 25 hommes, 16 véhicules.
+# Commandement et trois pelotons. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "compagnie"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc"]
+subordonnees = [{ formation = "peloton-reconnaissance", nombre = 3 }]
+ecart = 400.0

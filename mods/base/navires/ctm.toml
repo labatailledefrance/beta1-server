@@ -1,0 +1,20 @@
+#:schema ../../../schema/objet.schema.json
+# CTM, chaland de transport de matériel
+# (documentation/game-elements/units/naval/engins-de-debarquement.md).
+# Ancien engin, que les EDA-S remplacent ; quelques-uns gardés pour la reconquête (hypothèse).
+# Valeurs publiques approchées, toutes à vérifier (D-06).
+[navire]
+# Environ 9 nœuds.
+vitesse = 17.0
+virage = 4.0
+tirant_eau = 1.3
+longueur = 23.8
+largeur = 6.4
+passagers = 60
+vehicules = 1
+embarcation = true
+# Dix minutes bord à bord d'un navire ; stocks : environ 60 t.
+chargement = 600.0
+charge = 60000.0
+portee_bruit = 1500.0
+modele = "ctm"

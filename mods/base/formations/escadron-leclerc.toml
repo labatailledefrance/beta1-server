@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Escadron de chars (D-01) : 0 hommes, 15 véhicules.
+# Treize chars : celui du commandement et trois pelotons de quatre. À vérifier.
+[formation]
+echelon = "compagnie"
+membres = ["leclerc-xlr", "vbl", "griffon-epc"]
+subordonnees = [{ formation = "peloton-leclerc", nombre = 3 }]
+ecart = 200.0

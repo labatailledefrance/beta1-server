@@ -1,0 +1,15 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe de forces spéciales (D-01).
+# Six hommes et leurs deux VPS.
+[formation]
+echelon = "groupe"
+membres = [
+  "forces-speciales",
+  "forces-speciales",
+  "forces-speciales",
+  "forces-speciales",
+  "forces-speciales",
+  "forces-speciales",
+  "vps",
+  "vps",
+]

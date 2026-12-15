@@ -1008,6 +1008,1134 @@ zone = "LAMB93"
 x = 103300.0
 y = 6848350.0
 
+# Force d'invasion (G-06) : le corps de reconquête et les brigades d'appui, au large de la
+# Normandie, à une quinzaine de kilomètres des plages d'Utah et d'Omaha. Chaque régiment de
+# l'organigramme du site est une formation du catalogue, à bord d'un navire, dans l'ordre où
+# il débarque ; les plus gros porteurs sont des navires civils réquisitionnés. Les engins de
+# débarquement les vident en navette. Effectifs, répartition et stocks : hypothèses (D-06).
+
+# Force amphibie : les trois PHA, la première vague à bord, leurs engins au radier ; les autres
+# engins, venus sur les rouliers, sont déjà à l'eau.
+[[scenario.navires]]
+zone = "LAMB93"
+x = 407800.0
+y = 6937000.0
+type = "pha-mistral"
+cap = 240.0
+nom = "mistral"
+nom_affiche = "Mistral"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 407800.0
+y = 6937000.0
+type = "eda-r"
+cap = 240.0
+a_bord = "mistral"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 407800.0
+y = 6937000.0
+type = "eda-r"
+cap = 240.0
+a_bord = "mistral"
+
+# 9e brigade d'infanterie de marine.
+[[scenario.formations]]
+formation = "regiment-infanterie-griffon"
+zone = "LAMB93"
+x = 407800.0
+y = 6937000.0
+regiment = "rima-2"
+a_bord = "mistral"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 409000.0
+y = 6937000.0
+type = "pha-mistral"
+cap = 240.0
+nom = "tonnerre"
+nom_affiche = "Tonnerre"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 409000.0
+y = 6937000.0
+type = "eda-r"
+cap = 240.0
+a_bord = "tonnerre"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 409000.0
+y = 6937000.0
+type = "eda-r"
+cap = 240.0
+a_bord = "tonnerre"
+
+# 9e brigade d'infanterie de marine.
+[[scenario.formations]]
+formation = "regiment-infanterie-griffon"
+zone = "LAMB93"
+x = 409000.0
+y = 6937000.0
+regiment = "rima-3"
+a_bord = "tonnerre"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 410200.0
+y = 6937000.0
+type = "pha-mistral"
+cap = 240.0
+nom = "dixmude"
+nom_affiche = "Dixmude"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 410200.0
+y = 6937000.0
+type = "eda-s"
+cap = 240.0
+a_bord = "dixmude"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 410200.0
+y = 6937000.0
+type = "eda-s"
+cap = 240.0
+a_bord = "dixmude"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 410200.0
+y = 6937000.0
+type = "eda-s"
+cap = 240.0
+a_bord = "dixmude"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 410200.0
+y = 6937000.0
+type = "eda-s"
+cap = 240.0
+a_bord = "dixmude"
+
+# 9e brigade d'infanterie de marine.
+[[scenario.formations]]
+formation = "regiment-genie"
+zone = "LAMB93"
+x = 410200.0
+y = 6937000.0
+regiment = "rg-6"
+a_bord = "dixmude"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 408475.0
+y = 6937800.0
+type = "eda-s"
+cap = 240.0
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 408625.0
+y = 6937800.0
+type = "eda-s"
+cap = 240.0
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 408775.0
+y = 6937800.0
+type = "eda-s"
+cap = 240.0
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 408925.0
+y = 6937800.0
+type = "eda-s"
+cap = 240.0
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 409075.0
+y = 6937800.0
+type = "eda-s"
+cap = 240.0
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 409225.0
+y = 6937800.0
+type = "eda-s"
+cap = 240.0
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 409375.0
+y = 6937800.0
+type = "eda-s"
+cap = 240.0
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 409525.0
+y = 6937800.0
+type = "eda-s"
+cap = 240.0
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 408475.0
+y = 6937950.0
+type = "eda-s"
+cap = 240.0
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 408625.0
+y = 6937950.0
+type = "eda-s"
+cap = 240.0
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 408775.0
+y = 6937950.0
+type = "ctm"
+cap = 240.0
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 408925.0
+y = 6937950.0
+type = "ctm"
+cap = 240.0
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 409075.0
+y = 6937950.0
+type = "ctm"
+cap = 240.0
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 409225.0
+y = 6937950.0
+type = "ctm"
+cap = 240.0
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 409375.0
+y = 6937950.0
+type = "ctm"
+cap = 240.0
+
+# Groupe aéronaval : le porte-avions, plus au large (sans avions ni escorte pour l'instant).
+[[scenario.navires]]
+zone = "LAMB93"
+x = 411500.0
+y = 6945000.0
+type = "charles-de-gaulle"
+cap = 270.0
+
+# Flotte de transport : navires civils réquisitionnés, noms de provinces pour les ferries, de
+# rivières pour les rouliers.
+[[scenario.navires]]
+zone = "LAMB93"
+x = 406750.0
+y = 6938900.0
+type = "ferry"
+cap = 240.0
+nom = "bretagne"
+nom_affiche = "Bretagne"
+
+# 9e brigade d'infanterie de marine.
+[[scenario.formations]]
+formation = "regiment-cavalerie"
+zone = "LAMB93"
+x = 406750.0
+y = 6938900.0
+regiment = "rima-1"
+a_bord = "bretagne"
+
+[[scenario.formations]]
+formation = "regiment-cavalerie"
+zone = "LAMB93"
+x = 406750.0
+y = 6938900.0
+regiment = "ricm"
+a_bord = "bretagne"
+
+[[scenario.formations]]
+formation = "regiment-artillerie"
+zone = "LAMB93"
+x = 406750.0
+y = 6938900.0
+regiment = "rama-11"
+a_bord = "bretagne"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 407650.0
+y = 6938900.0
+type = "ferry"
+cap = 240.0
+nom = "normandie"
+nom_affiche = "Normandie"
+
+# 6e brigade légère blindée.
+[[scenario.formations]]
+formation = "regiment-cavalerie"
+zone = "LAMB93"
+x = 407650.0
+y = 6938900.0
+regiment = "rec-1"
+a_bord = "normandie"
+
+[[scenario.formations]]
+formation = "regiment-infanterie-vbci"
+zone = "LAMB93"
+x = 407650.0
+y = 6938900.0
+regiment = "rei-2"
+a_bord = "normandie"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 408550.0
+y = 6938900.0
+type = "ferry"
+cap = 240.0
+nom = "picardie"
+nom_affiche = "Picardie"
+
+# 6e brigade légère blindée.
+[[scenario.formations]]
+formation = "regiment-infanterie-griffon"
+zone = "LAMB93"
+x = 408550.0
+y = 6938900.0
+regiment = "dble-13"
+a_bord = "picardie"
+
+[[scenario.formations]]
+formation = "regiment-infanterie-griffon"
+zone = "LAMB93"
+x = 408550.0
+y = 6938900.0
+regiment = "rima-21"
+a_bord = "picardie"
+
+[[scenario.formations]]
+formation = "regiment-genie"
+zone = "LAMB93"
+x = 408550.0
+y = 6938900.0
+regiment = "reg-1"
+a_bord = "picardie"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 409450.0
+y = 6938900.0
+type = "ferry"
+cap = 240.0
+nom = "champagne"
+nom_affiche = "Champagne"
+
+# 6e brigade légère blindée.
+[[scenario.formations]]
+formation = "regiment-artillerie"
+zone = "LAMB93"
+x = 409450.0
+y = 6938900.0
+regiment = "rama-3"
+a_bord = "champagne"
+
+# 11e brigade parachutiste.
+[[scenario.formations]]
+formation = "regiment-cavalerie"
+zone = "LAMB93"
+x = 409450.0
+y = 6938900.0
+regiment = "rhp-1"
+a_bord = "champagne"
+
+[[scenario.formations]]
+formation = "regiment-parachutiste"
+zone = "LAMB93"
+x = 409450.0
+y = 6938900.0
+regiment = "rcp-1"
+a_bord = "champagne"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 410350.0
+y = 6938900.0
+type = "ferry"
+cap = 240.0
+nom = "lorraine"
+nom_affiche = "Lorraine"
+
+# 11e brigade parachutiste.
+[[scenario.formations]]
+formation = "regiment-parachutiste"
+zone = "LAMB93"
+x = 410350.0
+y = 6938900.0
+regiment = "rep-2"
+a_bord = "lorraine"
+
+[[scenario.formations]]
+formation = "regiment-parachutiste"
+zone = "LAMB93"
+x = 410350.0
+y = 6938900.0
+regiment = "rpima-3"
+a_bord = "lorraine"
+
+[[scenario.formations]]
+formation = "regiment-parachutiste"
+zone = "LAMB93"
+x = 410350.0
+y = 6938900.0
+regiment = "rpima-8"
+a_bord = "lorraine"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 411250.0
+y = 6938900.0
+type = "ferry"
+cap = 240.0
+nom = "alsace"
+nom_affiche = "Alsace"
+
+# 11e brigade parachutiste.
+[[scenario.formations]]
+formation = "regiment-genie"
+zone = "LAMB93"
+x = 411250.0
+y = 6938900.0
+regiment = "rgp-17"
+a_bord = "alsace"
+
+[[scenario.formations]]
+formation = "regiment-artillerie"
+zone = "LAMB93"
+x = 411250.0
+y = 6938900.0
+regiment = "rap-35"
+a_bord = "alsace"
+
+[[scenario.formations]]
+formation = "regiment-transport"
+zone = "LAMB93"
+x = 411250.0
+y = 6938900.0
+regiment = "rtp-1"
+a_bord = "alsace"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 406750.0
+y = 6940000.0
+type = "ferry"
+cap = 240.0
+nom = "bourgogne"
+nom_affiche = "Bourgogne"
+
+# 2e brigade blindée.
+[[scenario.formations]]
+formation = "regiment-chars"
+zone = "LAMB93"
+x = 406750.0
+y = 6940000.0
+regiment = "rcc-501"
+a_bord = "bourgogne"
+
+[[scenario.formations]]
+formation = "regiment-infanterie-vbci"
+zone = "LAMB93"
+x = 406750.0
+y = 6940000.0
+regiment = "bc-16"
+a_bord = "bourgogne"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 407650.0
+y = 6940000.0
+type = "ferry"
+cap = 240.0
+nom = "auvergne"
+nom_affiche = "Auvergne"
+
+# 2e brigade blindée.
+[[scenario.formations]]
+formation = "regiment-infanterie-vbci"
+zone = "LAMB93"
+x = 407650.0
+y = 6940000.0
+regiment = "ri-92"
+a_bord = "auvergne"
+
+[[scenario.formations]]
+formation = "regiment-chars"
+zone = "LAMB93"
+x = 407650.0
+y = 6940000.0
+regiment = "rc-12"
+a_bord = "auvergne"
+
+[[scenario.formations]]
+formation = "regiment-genie"
+zone = "LAMB93"
+x = 407650.0
+y = 6940000.0
+regiment = "rg-13"
+a_bord = "auvergne"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 408550.0
+y = 6940000.0
+type = "ferry"
+cap = 240.0
+nom = "gascogne"
+nom_affiche = "Gascogne"
+
+# 2e brigade blindée.
+[[scenario.formations]]
+formation = "regiment-artillerie"
+zone = "LAMB93"
+x = 408550.0
+y = 6940000.0
+regiment = "ra-40"
+a_bord = "gascogne"
+
+# 7e brigade blindée.
+[[scenario.formations]]
+formation = "regiment-chars"
+zone = "LAMB93"
+x = 408550.0
+y = 6940000.0
+regiment = "rch-1-2"
+a_bord = "gascogne"
+
+[[scenario.formations]]
+formation = "regiment-infanterie-vbci"
+zone = "LAMB93"
+x = 408550.0
+y = 6940000.0
+regiment = "ri-35"
+a_bord = "gascogne"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 409450.0
+y = 6940000.0
+type = "ferry"
+cap = 240.0
+nom = "provence"
+nom_affiche = "Provence"
+
+# 7e brigade blindée.
+[[scenario.formations]]
+formation = "regiment-infanterie-vbci"
+zone = "LAMB93"
+x = 409450.0
+y = 6940000.0
+regiment = "ri-152"
+a_bord = "provence"
+
+[[scenario.formations]]
+formation = "regiment-infanterie-vbci"
+zone = "LAMB93"
+x = 409450.0
+y = 6940000.0
+regiment = "rtir-1"
+a_bord = "provence"
+
+[[scenario.formations]]
+formation = "regiment-genie"
+zone = "LAMB93"
+x = 409450.0
+y = 6940000.0
+regiment = "rg-19"
+a_bord = "provence"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 410350.0
+y = 6940000.0
+type = "ferry"
+cap = 240.0
+nom = "languedoc"
+nom_affiche = "Languedoc"
+
+# 7e brigade blindée.
+[[scenario.formations]]
+formation = "regiment-artillerie"
+zone = "LAMB93"
+x = 410350.0
+y = 6940000.0
+regiment = "raa-68"
+a_bord = "languedoc"
+
+# 27e brigade d'infanterie de montagne.
+[[scenario.formations]]
+formation = "regiment-cavalerie"
+zone = "LAMB93"
+x = 410350.0
+y = 6940000.0
+regiment = "rch-4"
+a_bord = "languedoc"
+
+[[scenario.formations]]
+formation = "regiment-infanterie-griffon"
+zone = "LAMB93"
+x = 410350.0
+y = 6940000.0
+regiment = "bca-7"
+a_bord = "languedoc"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 411250.0
+y = 6940000.0
+type = "ferry"
+cap = 240.0
+nom = "aquitaine"
+nom_affiche = "Aquitaine"
+
+# 27e brigade d'infanterie de montagne.
+[[scenario.formations]]
+formation = "regiment-infanterie-griffon"
+zone = "LAMB93"
+x = 411250.0
+y = 6940000.0
+regiment = "bca-13"
+a_bord = "aquitaine"
+
+[[scenario.formations]]
+formation = "regiment-infanterie-griffon"
+zone = "LAMB93"
+x = 411250.0
+y = 6940000.0
+regiment = "bca-27"
+a_bord = "aquitaine"
+
+[[scenario.formations]]
+formation = "regiment-genie"
+zone = "LAMB93"
+x = 411250.0
+y = 6940000.0
+regiment = "reg-2"
+a_bord = "aquitaine"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 406750.0
+y = 6941100.0
+type = "ferry"
+cap = 240.0
+nom = "savoie"
+nom_affiche = "Savoie"
+
+# 27e brigade d'infanterie de montagne.
+[[scenario.formations]]
+formation = "regiment-artillerie"
+zone = "LAMB93"
+x = 406750.0
+y = 6941100.0
+regiment = "ram-93"
+a_bord = "savoie"
+
+# 1re brigade de garnison.
+[[scenario.formations]]
+formation = "regiment-infanterie"
+zone = "LAMB93"
+x = 406750.0
+y = 6941100.0
+regiment = "ri-110"
+a_bord = "savoie"
+
+[[scenario.formations]]
+formation = "regiment-infanterie"
+zone = "LAMB93"
+x = 406750.0
+y = 6941100.0
+regiment = "ri-126"
+a_bord = "savoie"
+
+[[scenario.formations]]
+formation = "regiment-infanterie"
+zone = "LAMB93"
+x = 406750.0
+y = 6941100.0
+regiment = "ri-51"
+a_bord = "savoie"
+
+[[scenario.formations]]
+formation = "regiment-travaux"
+zone = "LAMB93"
+x = 406750.0
+y = 6941100.0
+regiment = "rg-71"
+a_bord = "savoie"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 407650.0
+y = 6941100.0
+type = "roulier"
+cap = 240.0
+nom = "loire"
+nom_affiche = "Loire"
+
+# Brigade de renseignement et de cyber-électronique.
+[[scenario.formations]]
+formation = "regiment-reconnaissance"
+zone = "LAMB93"
+x = 407650.0
+y = 6941100.0
+regiment = "rh-2"
+a_bord = "loire"
+
+[[scenario.formations]]
+formation = "regiment-drones"
+zone = "LAMB93"
+x = 407650.0
+y = 6941100.0
+regiment = "ra-61"
+a_bord = "loire"
+
+[[scenario.formations]]
+formation = "regiment-transmissions"
+zone = "LAMB93"
+x = 407650.0
+y = 6941100.0
+regiment = "gg-28"
+a_bord = "loire"
+
+[[scenario.formations]]
+formation = "regiment-transmissions"
+zone = "LAMB93"
+x = 407650.0
+y = 6941100.0
+regiment = "rt-44"
+a_bord = "loire"
+
+[[scenario.formations]]
+formation = "regiment-transmissions"
+zone = "LAMB93"
+x = 407650.0
+y = 6941100.0
+regiment = "rt-54"
+a_bord = "loire"
+
+# 19e brigade d'artillerie.
+[[scenario.formations]]
+formation = "regiment-lance-roquettes"
+zone = "LAMB93"
+x = 407650.0
+y = 6941100.0
+regiment = "ra-1"
+a_bord = "loire"
+
+[[scenario.formations]]
+formation = "regiment-sol-air"
+zone = "LAMB93"
+x = 407650.0
+y = 6941100.0
+regiment = "ra-54"
+a_bord = "loire"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 408550.0
+y = 6941100.0
+type = "roulier"
+cap = 240.0
+nom = "garonne"
+nom_affiche = "Garonne"
+
+# 4e brigade d'aérocombat.
+[[scenario.formations]]
+formation = "regiment-helicopteres"
+zone = "LAMB93"
+x = 408550.0
+y = 6941100.0
+regiment = "rhc-1"
+a_bord = "garonne"
+
+[[scenario.formations]]
+formation = "regiment-helicopteres"
+zone = "LAMB93"
+x = 408550.0
+y = 6941100.0
+regiment = "rhc-3"
+a_bord = "garonne"
+
+[[scenario.formations]]
+formation = "regiment-helicopteres"
+zone = "LAMB93"
+x = 408550.0
+y = 6941100.0
+regiment = "rhc-5"
+a_bord = "garonne"
+
+[[scenario.formations]]
+formation = "regiment-maintenance"
+zone = "LAMB93"
+x = 408550.0
+y = 6941100.0
+regiment = "bsam-9"
+a_bord = "garonne"
+
+# Brigade des forces spéciales Terre.
+[[scenario.formations]]
+formation = "regiment-forces-speciales"
+zone = "LAMB93"
+x = 408550.0
+y = 6941100.0
+regiment = "rpima-1"
+a_bord = "garonne"
+
+[[scenario.formations]]
+formation = "regiment-forces-speciales"
+zone = "LAMB93"
+x = 408550.0
+y = 6941100.0
+regiment = "rdp-13"
+a_bord = "garonne"
+
+[[scenario.formations]]
+formation = "regiment-helicopteres"
+zone = "LAMB93"
+x = 408550.0
+y = 6941100.0
+regiment = "rhfs-4"
+a_bord = "garonne"
+
+# Brigade portuaire.
+[[scenario.formations]]
+formation = "regiment-travaux"
+zone = "LAMB93"
+x = 408550.0
+y = 6941100.0
+regiment = "gtm-519"
+a_bord = "garonne"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 409450.0
+y = 6941100.0
+type = "roulier"
+cap = 240.0
+nom = "rhone"
+nom_affiche = "Rhône"
+
+# Brigade portuaire.
+[[scenario.formations]]
+formation = "regiment-travaux"
+zone = "LAMB93"
+x = 409450.0
+y = 6941100.0
+regiment = "gtm-520"
+a_bord = "rhone"
+
+[[scenario.formations]]
+formation = "regiment-travaux"
+zone = "LAMB93"
+x = 409450.0
+y = 6941100.0
+regiment = "gtm-521"
+a_bord = "rhone"
+
+# Brigade du génie.
+[[scenario.formations]]
+formation = "regiment-travaux"
+zone = "LAMB93"
+x = 409450.0
+y = 6941100.0
+regiment = "rg-3"
+a_bord = "rhone"
+
+[[scenario.formations]]
+formation = "regiment-travaux"
+zone = "LAMB93"
+x = 409450.0
+y = 6941100.0
+regiment = "rg-31"
+a_bord = "rhone"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 410350.0
+y = 6941100.0
+type = "roulier"
+cap = 240.0
+nom = "dordogne"
+nom_affiche = "Dordogne"
+
+# Brigade du génie.
+[[scenario.formations]]
+formation = "regiment-travaux"
+zone = "LAMB93"
+x = 410350.0
+y = 6941100.0
+regiment = "rg-5"
+a_bord = "dordogne"
+
+[[scenario.formations]]
+formation = "regiment-travaux"
+zone = "LAMB93"
+x = 410350.0
+y = 6941100.0
+regiment = "rga-25"
+a_bord = "dordogne"
+
+[[scenario.formations]]
+formation = "regiment-travaux"
+zone = "LAMB93"
+x = 410350.0
+y = 6941100.0
+regiment = "rd-2"
+a_bord = "dordogne"
+
+# Brigade d'évacuation des corps.
+[[scenario.formations]]
+formation = "regiment-sanitaire"
+zone = "LAMB93"
+x = 410350.0
+y = 6941100.0
+regiment = "rii-1"
+a_bord = "dordogne"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 411250.0
+y = 6941100.0
+type = "roulier"
+cap = 240.0
+nom = "meuse"
+nom_affiche = "Meuse"
+
+# Brigade d'évacuation des corps.
+[[scenario.formations]]
+formation = "regiment-sanitaire"
+zone = "LAMB93"
+x = 411250.0
+y = 6941100.0
+regiment = "rii-2"
+a_bord = "meuse"
+
+# Brigade logistique.
+[[scenario.formations]]
+formation = "regiment-transport"
+zone = "LAMB93"
+x = 411250.0
+y = 6941100.0
+regiment = "rt-121"
+a_bord = "meuse"
+
+[[scenario.formations]]
+formation = "regiment-transport"
+zone = "LAMB93"
+x = 411250.0
+y = 6941100.0
+regiment = "rt-503"
+a_bord = "meuse"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 406750.0
+y = 6942200.0
+type = "roulier"
+cap = 240.0
+nom = "moselle"
+nom_affiche = "Moselle"
+
+# Brigade logistique.
+[[scenario.formations]]
+formation = "regiment-transport"
+zone = "LAMB93"
+x = 406750.0
+y = 6942200.0
+regiment = "rt-511"
+a_bord = "moselle"
+
+[[scenario.formations]]
+formation = "regiment-transport"
+zone = "LAMB93"
+x = 406750.0
+y = 6942200.0
+regiment = "rt-515"
+a_bord = "moselle"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 407650.0
+y = 6942200.0
+type = "roulier"
+cap = 240.0
+nom = "charente"
+nom_affiche = "Charente"
+
+# Brigade logistique.
+[[scenario.formations]]
+formation = "regiment-transport"
+zone = "LAMB93"
+x = 407650.0
+y = 6942200.0
+regiment = "rt-516"
+a_bord = "charente"
+
+# Brigade de maintenance.
+[[scenario.formations]]
+formation = "regiment-maintenance"
+zone = "LAMB93"
+x = 407650.0
+y = 6942200.0
+regiment = "rmat-2"
+a_bord = "charente"
+
+[[scenario.formations]]
+formation = "regiment-maintenance"
+zone = "LAMB93"
+x = 407650.0
+y = 6942200.0
+regiment = "rmat-3"
+a_bord = "charente"
+
+[[scenario.formations]]
+formation = "regiment-maintenance"
+zone = "LAMB93"
+x = 407650.0
+y = 6942200.0
+regiment = "rmat-4"
+a_bord = "charente"
+
+[[scenario.formations]]
+formation = "regiment-maintenance"
+zone = "LAMB93"
+x = 407650.0
+y = 6942200.0
+regiment = "rmat-6"
+a_bord = "charente"
+
+[[scenario.formations]]
+formation = "regiment-maintenance"
+zone = "LAMB93"
+x = 407650.0
+y = 6942200.0
+regiment = "rmat-7"
+a_bord = "charente"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 408550.0
+y = 6942200.0
+type = "roulier"
+cap = 240.0
+nom = "durance"
+nom_affiche = "Durance"
+
+# Brigade de maintenance.
+[[scenario.formations]]
+formation = "regiment-maintenance"
+zone = "LAMB93"
+x = 408550.0
+y = 6942200.0
+regiment = "rmat-8"
+a_bord = "durance"
+
+# Brigade d'appui numérique et cyber.
+[[scenario.formations]]
+formation = "regiment-transmissions"
+zone = "LAMB93"
+x = 408550.0
+y = 6942200.0
+regiment = "rt-28"
+a_bord = "durance"
+
+[[scenario.formations]]
+formation = "regiment-transmissions"
+zone = "LAMB93"
+x = 408550.0
+y = 6942200.0
+regiment = "rt-40"
+a_bord = "durance"
+
+[[scenario.formations]]
+formation = "regiment-transmissions"
+zone = "LAMB93"
+x = 408550.0
+y = 6942200.0
+regiment = "rt-41"
+a_bord = "durance"
+
+[[scenario.formations]]
+formation = "regiment-transmissions"
+zone = "LAMB93"
+x = 408550.0
+y = 6942200.0
+regiment = "rt-48"
+a_bord = "durance"
+
+[[scenario.formations]]
+formation = "regiment-transmissions"
+zone = "LAMB93"
+x = 408550.0
+y = 6942200.0
+regiment = "rt-53"
+a_bord = "durance"
+
+# Ravitaillement : munitions. Débarqué par navette une fois pris ce qu'il y a d'unités à bord.
+[[scenario.navires]]
+zone = "LAMB93"
+x = 409450.0
+y = 6942200.0
+type = "roulier"
+cap = 240.0
+nom = "vienne"
+nom_affiche = "Vienne"
+stocks = { "cartouche-5-56x45" = 3000000.0, "cartouche-7-62x51" = 2000000.0, "cartouche-12-7x99" = 400000.0, "grenades-a-fragmentation" = 40000.0, "grenades-incendiaires" = 5000.0, "obus-25x137-explosif" = 60000.0, "obus-25x137-perforant" = 20000.0, "obus-40-cta" = 20000.0, "obus-120-explosif" = 6000.0, "obus-120-fleche" = 2000.0, "obus-155-explosif" = 12000.0, "obus-mortier-120-explosif" = 8000.0, "roquettes-84" = 2000.0, "akeron-mp" = 300.0, "roquettes-227" = 200.0 }
+
+# Ravitaillement : carburant, vivres et soins. Débarqué par navette une fois pris ce qu'il y a d'unités à bord.
+[[scenario.navires]]
+zone = "LAMB93"
+x = 410350.0
+y = 6942200.0
+type = "roulier"
+cap = 240.0
+nom = "allier"
+nom_affiche = "Allier"
+stocks = { "f-34" = 900000.0, "rations-de-combat" = 200000.0, "eau-potable" = 300000.0, "materiel-medical" = 20000.0, "medicaments" = 5000.0, "sang-et-produits-sanguins" = 500.0, "vetements-chauds" = 15000.0, "couvertures" = 15000.0, "batteries-et-piles" = 5000.0, "pieces-detachees" = 20000.0 }
+
+# Ravitaillement : matériaux du génie. Débarqué par navette une fois pris ce qu'il y a d'unités à bord.
+[[scenario.navires]]
+zone = "LAMB93"
+x = 411250.0
+y = 6942200.0
+type = "roulier"
+cap = 240.0
+nom = "adour"
+nom_affiche = "Adour"
+stocks = { "gabions-hesco" = 4000.0, "elements-en-beton-prefabriques" = 120.0, "sacs-de-sable" = 100000.0, "barbeles-et-piquets" = 30000.0, "bois" = 200000.0, "tentes-et-filets-de-camouflage" = 1000.0, "materiaux-de-construction" = 300000.0 }
+
 # Dépôt du parc de véhicules de la FOB, sans modèle (D-05) : au milieu de la ligne, les
 # véhicules à l'arrêt à moins de 450 m y font le plein. Quantité : hypothèse (D-06).
 [[scenario.depots]]

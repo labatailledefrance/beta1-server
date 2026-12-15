@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Régiment de drones (D-01) : 64 hommes, 31 véhicules.
+# Dix-huit groupes de télépilotes. À vérifier.
+[formation]
+echelon = "regiment"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "vbl"]
+subordonnees = [
+  { formation = "batterie-drones", nombre = 2 },
+  { formation = "compagnie-logistique" },
+]
+ecart = 800.0

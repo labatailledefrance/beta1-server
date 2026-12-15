@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Batterie de lance-roquettes (D-01) : 0 hommes, 8 véhicules.
+# Quatre lance-roquettes unitaires. À vérifier.
+[formation]
+echelon = "compagnie"
+membres = ["griffon-epc", "griffon-voa"]
+subordonnees = [{ formation = "section-lru", nombre = 2 }]
+ecart = 200.0

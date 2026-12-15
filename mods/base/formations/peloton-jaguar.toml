@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Peloton de Jaguar (D-01).
+# Trois Jaguar et deux VBL d'éclairage.
+[formation]
+echelon = "section"
+membres = ["jaguar", "jaguar", "jaguar", "vbl", "vbl"]

@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# 5e RG, Brigade du génie (organigramme du site) : sans trait de régiment.
+# Régiment de chemin de fer, recréé : seul à réparer les voies et à rendre les gares utilisables.
+[regiment]

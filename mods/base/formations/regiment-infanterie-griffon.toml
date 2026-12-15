@@ -1,0 +1,12 @@
+#:schema ../../../schema/objet.schema.json
+# Régiment d'infanterie sur Griffon (D-01) : 336 hommes, 60 véhicules.
+# Infanterie motorisée (infanterie de marine, Légion, chasseurs alpins) : quatre compagnies de combat. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "regiment"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "vbl"]
+subordonnees = [
+  { formation = "compagnie-griffon", nombre = 4 },
+  { formation = "compagnie-appui" },
+  { formation = "compagnie-logistique" },
+]
+ecart = 700.0

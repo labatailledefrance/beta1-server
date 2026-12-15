@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Batterie de mortiers (D-01) : 0 hommes, 11 véhicules.
+# Huit Griffon MEPAC. À vérifier.
+[formation]
+echelon = "compagnie"
+membres = ["griffon-epc"]
+subordonnees = [{ formation = "section-mortiers", nombre = 2 }]
+ecart = 150.0

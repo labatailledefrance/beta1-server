@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Section d'infanterie sur Griffon (D-01).
+# Trois groupes de combat sur Griffon. Le chef du 1er groupe la commande, faute de type d'unité
+# pour le chef de section.
+[formation]
+echelon = "section"
+subordonnees = [{ formation = "groupe-griffon", nombre = 3 }]
+ecart = 60.0

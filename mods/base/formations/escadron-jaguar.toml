@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Escadron de Jaguar (D-01) : 2 hommes, 17 véhicules.
+# Neuf Jaguar et leurs éclaireurs. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "compagnie"
+membres = ["griffon-epc", "vbl", "infirmier", "infirmier"]
+subordonnees = [{ formation = "peloton-jaguar", nombre = 3 }]
+ecart = 250.0

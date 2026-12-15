@@ -408,10 +408,10 @@ impl Ordre {
     }
 }
 
-/// Unité à bord d'un aéronef : elle n'a plus de [`Mobile`].
+/// Unité à bord d'un aéronef, d'un véhicule ou d'un navire : elle n'a plus de [`Mobile`].
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ABord {
-    /// Numéro de l'aéronef.
+    /// Numéro de l'aéronef, du véhicule ou du navire.
     pub vehicule: u32,
 }
 
@@ -571,7 +571,7 @@ impl Plugin for UnitesPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (monter, descendre, perdre, entrer, activer_autour)
+                (monter, transborder, descendre, perdre, entrer, activer_autour)
                     .chain()
                     .in_set(Phase::Nettoyage)
                     .in_set(Embarquements)
@@ -613,6 +613,7 @@ fn deployer(
         return;
     }
     let mut restants = Vec::new();
+    let mut embarquees: std::collections::BTreeMap<u32, (usize, usize)> = std::collections::BTreeMap::new();
     for (numero, g) in std::mem::take(&mut attente.0) {
         // À bord d'un navire : sans position, dès que le navire a son numéro.
         if let Some(i) = g.navire {
@@ -631,7 +632,8 @@ fn deployer(
                     e.insert(Feu::new(t.armes.iter().map(|d| d.coups), cap));
                 }
             }
-            info!("formation {numero} : {} unités à bord du navire {navire}", g.membres.len());
+            let x = embarquees.entry(navire).or_default();
+            *x = (x.0 + 1, x.1 + g.membres.len());
             continue;
         }
         let Some(tile) = actives.0.get(&g.position.tile).and_then(|&e| tiles.get(e).ok()) else {
@@ -661,6 +663,9 @@ fn deployer(
             g.position.tile.ix,
             g.position.tile.iy
         );
+    }
+    for (navire, (formations, unites)) in embarquees {
+        info!("navire {navire} : {unites} unités à bord, de {formations} formations");
     }
     attente.0 = restants;
 }
@@ -1196,7 +1201,8 @@ fn appliquer_ordres(
                 | Consigne::Frapper { .. }
                 | Consigne::Larguer { .. }
                 | Consigne::Detacher
-                | Consigne::Rattacher { .. } => continue,
+                | Consigne::Rattacher { .. }
+                | Consigne::Transborder { .. } => continue,
             };
             let (e, _, ordre, dedans, _) = &mut liste[k];
             // Entrée : elle sort pour tout autre ordre que tenir ou rester dans ce bâtiment.
@@ -1842,6 +1848,19 @@ fn entrer(
         m.pos = but;
         m.vitesse = [0.0; 2];
         commands.entity(e).insert(Dedans { tile, batiment });
+    }
+}
+
+/// Les unités qu'une embarcation prend à un navire passent à son bord.
+fn transborder(mut lus: MessageReader<crate::navires::Transborde>, mut unites: Query<(&Unite, &mut ABord)>) {
+    let passees: std::collections::BTreeMap<u32, u32> = lus.read().map(|x| (x.unite, x.navire)).collect();
+    if passees.is_empty() {
+        return;
+    }
+    for (u, mut b) in &mut unites {
+        if let Some(&n) = passees.get(&u.numero) {
+            b.vehicule = n;
+        }
     }
 }
 

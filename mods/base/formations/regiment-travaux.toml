@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Régiment du génie d'appui (D-01) : 292 hommes, 41 véhicules.
+# Génie d'appui, ports, voies ferrées, pistes : trois compagnies à pied et leurs camions. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "regiment"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "vbl"]
+subordonnees = [
+  { formation = "compagnie-travaux", nombre = 3 },
+  { formation = "compagnie-logistique" },
+]
+ecart = 500.0

@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Compagnie de maintenance (D-01) : 49 hommes, 10 véhicules.
+# Commandement et trois sections. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "compagnie"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "vt4"]
+subordonnees = [{ formation = "section-maintenance", nombre = 3 }]
+ecart = 120.0

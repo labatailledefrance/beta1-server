@@ -1679,6 +1679,22 @@
       "description": "Navire, version minimale (UNITS.md, naval) : il navigue en ligne droite là où la mer\ndépasse son tirant d'eau (G-02), porte des unités et des embarcations ; ni armes, ni\ncarburant, ni avions. Valeurs publiques approchées, à vérifier (D-06).",
       "type": "object",
       "properties": {
+        "charge": {
+          "description": "Engin de débarquement : stocks qu'il porte d'un navire à la grève (kg).",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 1000000.0,
+          "minimum": 0.0
+        },
+        "chargement": {
+          "description": "Engin de débarquement : durée d'un chargement bord à bord d'un navire (s).",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 7200.0,
+          "minimum": 0.0
+        },
         "embarcation": {
           "description": "Engin de débarquement : il s'échoue sur l'estran pour débarquer ses unités, et se met\nà l'eau depuis le radier d'un autre navire.",
           "type": "boolean",
@@ -1796,6 +1812,24 @@
             "null"
           ],
           "default": null
+        },
+        "nom_affiche": {
+          "description": "Nom affiché : un nom propre, sans traduction (« Tonnerre ») ; par défaut, celui du type.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "maxLength": 64
+        },
+        "stocks": {
+          "description": "Stocks en cale (G-06), par ressource : une navette de débarquement les met à terre une\nfois les unités du navire débarquées.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          },
+          "default": {}
         },
         "type": {
           "description": "Type (identifiant d'un objet `navire`).",

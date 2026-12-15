@@ -1,0 +1,10 @@
+#:schema ../../../schema/objet.schema.json
+# Peloton de reconnaissance (D-01).
+# Deux patrouilles de VBL et un groupe de télépilotes.
+[formation]
+echelon = "section"
+subordonnees = [
+  { formation = "patrouille-vbl", nombre = 2 },
+  { formation = "groupe-telepilotes" },
+]
+ecart = 100.0

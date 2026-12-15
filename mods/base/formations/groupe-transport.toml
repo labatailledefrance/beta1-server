@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe de transport (D-01).
+# Quatre camions GBC 180, leur équipage compris.
+[formation]
+echelon = "groupe"
+membres = ["gbc-180", "gbc-180", "gbc-180", "gbc-180"]

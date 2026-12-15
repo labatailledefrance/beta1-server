@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe de travaux (D-01).
+# Groupe de travaux : génie d'appui, ports, voies ferrées ; dix hommes et leur camion. Les engins
+# (pelles, grues) viendront avec leurs types d'unités.
+[formation]
+echelon = "groupe"
+membres = [
+  "chef-de-groupe",
+  "sapeur",
+  "sapeur",
+  "sapeur",
+  "sapeur",
+  "sapeur",
+  "sapeur",
+  "sapeur",
+  "sapeur",
+  "sapeur",
+  "gbc-180",
+]

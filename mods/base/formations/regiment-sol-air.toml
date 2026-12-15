@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Régiment sol-air (D-01) : 10 hommes, 32 véhicules.
+# Douze Crotale NG, à la place des Mistral, sans type d'unité. À vérifier.
+[formation]
+echelon = "regiment"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "vbl"]
+subordonnees = [
+  { formation = "batterie-sol-air", nombre = 3 },
+  { formation = "compagnie-logistique" },
+]
+ecart = 1000.0

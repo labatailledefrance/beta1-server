@@ -16,7 +16,9 @@ use beta1_common::catalogue::{
 use beta1_common::codec::{Invalid, Reader, Result, Writer};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::RefPiste;
-use beta1_common::protocol::{Consigne, Destination, Forme, Patrouille, PhaseVol, ecrire_consigne, lire_consigne};
+use beta1_common::protocol::{
+    Consigne, Destination, EtapeNavette, Forme, Patrouille, PhaseVol, ecrire_consigne, lire_consigne,
+};
 
 /// Un type qui s'écrit dans un instantané et s'y relit à l'identique.
 pub trait Sauver: Sized {
@@ -230,7 +232,7 @@ sauver_struct!(Pos { tile, local });
 sauver_struct!(RefPiste { tile, rang });
 sauver_struct!(Patrouille { centre, rayon, axe, forme });
 sauver_struct!(GroupeInitial { position, cap, membres, rayon_degage, regiment, navire });
-sauver_struct!(NavireInitial { genre, position, cap, porteur });
+sauver_struct!(NavireInitial { genre, position, cap, porteur, nom, stocks });
 sauver_struct!(AeronefInitial { genre, position, cap, carburant, cargaison });
 sauver_struct!(ConstructionInitiale { genre, position, cap, niveau });
 sauver_newtype!(
@@ -290,6 +292,15 @@ impl Sauver for Echelon {
     }
     fn lire(r: &mut Reader) -> Result<Self> {
         Echelon::depuis(r.u8()?).ok_or(Invalid)
+    }
+}
+
+impl Sauver for EtapeNavette {
+    fn ecrire(&self, w: &mut Writer) {
+        w.u8(*self as u8);
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        EtapeNavette::depuis(r.u8()?).ok_or(Invalid)
     }
 }
 

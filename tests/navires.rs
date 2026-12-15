@@ -4,6 +4,9 @@
 //! Débarquer : l'EDA-R est mise à l'eau derrière sa poupe. Envoyée à terre, elle avance
 //! jusqu'à la côte et s'y échoue ; Débarquer : le groupe descend sur la terre, devant son
 //! étrave. Une embarcation à flot ne débarque rien.
+//!
+//! Navette (G-06) : un engin vide un PHA de sa compagnie d'infanterie, en plusieurs voyages et
+//! par formations entières, puis de ses stocks ; les unités à terre suivent leur formation.
 
 mod commun;
 
@@ -12,11 +15,13 @@ use std::path::Path;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::Consigne;
+use beta1_common::protocol::{Consigne, EtapeNavette};
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
-use beta1_server::navires::{Embarquee, Nage, Navire, OrdreNavire};
-use beta1_server::unites::{ABord, Mobile, OrdreJoueur, Unite};
+use beta1_server::commandement::{Cible, OrdreRecu};
+use beta1_server::logistique::Depot;
+use beta1_server::navires::{Cale, Embarquee, Nage, Navire, OrdreNavire};
+use beta1_server::unites::{ABord, Mobile, Ordre, OrdreJoueur, Unite};
 
 /// Tile d'essai (terre, mer sur sa rangée sud) et, au sud, une tile hors des données : la mer.
 const T: TileId = TileId { ix: 146, iy: 6837 };
@@ -24,23 +29,8 @@ const T: TileId = TileId { ix: 146, iy: 6837 };
 /// Mod `base` et un mod d'essai : un PHA à 700 m au sud de la tile, une EDA-R à son bord,
 /// un groupe à bord de l'EDA-R ; sans zombie.
 fn catalogue() -> Catalogue {
-    let d = commun::dossier();
-    std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
-    std::fs::create_dir_all(d.join("essai-navires/scenarios")).unwrap();
-    std::fs::write(
-        d.join("essai-navires/mod.toml"),
-        "id = \"essai-navires\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n",
-    )
-    .unwrap();
-    std::fs::write(
-        d.join("essai-navires/scenarios/officiel.toml"),
-        r#"[scenario]
-graine = 2030
-densite_zombies = 0.0
-type_zombie = "ordinaire"
-zones_peuplees = []
-tiles_actives = [{ zone = "LAMB93", x = [146, 146], y = [6836, 6837] }]
-
+    scenario(
+        r#"
 [[scenario.navires]]
 zone = "LAMB93"
 x = 146500.0
@@ -65,13 +55,52 @@ membres = ["chef-de-groupe", "fusilier", "fusilier"]
 a_bord = "eda"
 "#,
     )
+    .unwrap()
+}
+
+/// Mod `base` et un mod d'essai : un scénario sans zombie, et `objets`.
+fn scenario(objets: &str) -> Result<Catalogue, String> {
+    let d = commun::dossier();
+    std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
+    std::fs::create_dir_all(d.join("essai-navires/scenarios")).unwrap();
+    std::fs::create_dir_all(d.join("essai-navires/navires")).unwrap();
+    std::fs::create_dir_all(d.join("essai-navires/locales/fr")).unwrap();
+    std::fs::write(d.join("essai-navires/locales/fr/essai.ftl"), "navire-essai-navires-engin = Engin\n").unwrap();
+    // Un engin de débarquement rapide à charger : l'essai dure moins longtemps.
+    std::fs::write(
+        d.join("essai-navires/navires/essai-navires-engin.toml"),
+        "[navire]\nvitesse = 60.0\nvirage = 20.0\ntirant_eau = 1.3\nlongueur = 28.5\nlargeur = 7.0\n\
+         passagers = 80\nvehicules = 2\nembarcation = true\nchargement = 10.0\ncharge = 65000.0\nportee_bruit = 0.0\n",
+    )
     .unwrap();
-    catalogue::charger(&d, &["base".to_owned(), "essai-navires".to_owned()]).unwrap()
+    std::fs::write(
+        d.join("essai-navires/mod.toml"),
+        "id = \"essai-navires\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("essai-navires/scenarios/officiel.toml"),
+        format!(
+            r#"[scenario]
+graine = 2030
+densite_zombies = 0.0
+type_zombie = "ordinaire"
+zones_peuplees = []
+tiles_actives = [{{ zone = "LAMB93", x = [146, 146], y = [6836, 6837] }}]
+{objets}"#
+        ),
+    )
+    .unwrap();
+    catalogue::charger(&d, &["base".to_owned(), "essai-navires".to_owned()]).map_err(|e| e.to_string())
 }
 
 fn monde() -> App {
+    monde_de(catalogue())
+}
+
+fn monde_de(c: Catalogue) -> App {
     let p = commun::ouvrir(&[&[T]]);
-    let m = Monde::new(catalogue(), Some(p), "officiel").unwrap();
+    let m = Monde::new(c, Some(p), "officiel").unwrap();
     let mut a = app::app(m, 2, false);
     app::avancer_de(&mut a, 40);
     a
@@ -165,4 +194,169 @@ fn mise_a_l_eau_echouage_et_debarquement() {
     let places = operation();
     // Même partie, mêmes places.
     assert_eq!(places, operation());
+}
+
+/// Un PHA porte une compagnie d'infanterie (87 hommes) et des stocks (80 t), un engin de 80
+/// places et 65 t est à son radier.
+const COMPAGNIE: &str = r#"
+[[scenario.navires]]
+zone = "LAMB93"
+x = 146500.0
+y = 6836300.0
+type = "pha-mistral"
+nom = "pha"
+nom_affiche = "Tonnerre"
+stocks = { "rations-de-combat" = 50000.0, "cartouche-5-56x45" = 1001.0 }
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 0.0
+y = 0.0
+type = "essai-navires-engin"
+a_bord = "pha"
+
+[[scenario.formations]]
+formation = "compagnie-infanterie"
+zone = "LAMB93"
+x = 0.0
+y = 0.0
+a_bord = "pha"
+"#;
+
+/// Ordre et cale d'un navire.
+fn etat(a: &mut App, n: u32) -> (OrdreNavire, Cale) {
+    let mut q = a.world_mut().query::<(&Navire, &OrdreNavire, &Cale)>();
+    q.iter(a.world()).find(|x| x.0.numero == n).map(|x| (*x.1, x.2.clone())).unwrap()
+}
+
+/// Avance jusqu'à ce que `f` soit vrai, au plus `secondes`.
+fn attendre(a: &mut App, secondes: u32, quoi: &str, mut f: impl FnMut(&mut App) -> bool) {
+    for _ in 0..secondes {
+        app::avancer_de(a, 20);
+        if f(a) {
+            return;
+        }
+    }
+    panic!("jamais : {quoi} ({:?})", navires(a));
+}
+
+#[test]
+fn navette_jusqu_a_vider_le_navire() {
+    let mut a = monde_de(scenario(COMPAGNIE).unwrap());
+    let v = navires(&mut a);
+    let (pha, eda) = (v[0].0, v[1].0);
+    assert!(unites(&mut a).iter().all(|u| u.1 == Some(pha)));
+    ordre(&mut a, pha, Consigne::Debarquer);
+    app::avancer_de(&mut a, 5);
+    // La compagnie ira dans les terres : un ordre donné alors qu'elle est toute à bord.
+    let but = Pos::new(146, 6837, 0.0, 200.0);
+    let recu = OrdreRecu { origine: 0, cible: Cible::Formation(0), consigne: Consigne::Rejoindre { but } };
+    a.world_mut().write_message(recu);
+    // Un navire qui n'est pas un engin de débarquement ignore la navette.
+    let plage = Pos::new(146, 6837, 0.0, -495.0);
+    ordre(&mut a, pha, Consigne::Transborder { navire: eda, plage });
+    ordre(&mut a, eda, Consigne::Transborder { navire: pha, plage });
+    app::avancer_de(&mut a, 2);
+    assert_eq!(etat(&mut a, pha).0, OrdreNavire::Tenir);
+    assert!(matches!(etat(&mut a, eda).0, OrdreNavire::Navette(n) if n.etape == EtapeNavette::VersNavire));
+
+    // Premier voyage : le commandement et huit groupes entiers (78 hommes), pas le neuvième.
+    attendre(&mut a, 1200, "premier chargement", |a| unites(a).iter().any(|u| u.1 == Some(eda)));
+    let u = unites(&mut a);
+    assert_eq!(u.iter().filter(|u| u.1 == Some(eda)).count(), 78);
+    // Le navire nourrit ceux qui attendent ; sur l'engin, la soif monte.
+    app::avancer_de(&mut a, 40);
+    let mut q = a.world_mut().query::<(&ABord, &beta1_server::sante::Sante)>();
+    for (b, s) in q.iter(a.world()) {
+        assert_eq!((s.faim == 0.0, s.soif == 0.0), (b.vehicule == pha, b.vehicule == pha), "à bord de {}", b.vehicule);
+    }
+    assert!(u[78..].iter().all(|u| u.1 == Some(pha)), "le dernier groupe attend");
+    let bord = navires(&mut a);
+    let d = bord[0].1.unwrap().distance(bord[1].1.unwrap());
+    assert!(d < 120.0, "bord à bord : {d} m");
+
+    attendre(&mut a, 1200, "premier débarquement", |a| unites(a).iter().filter(|u| u.1.is_none()).count() == 78);
+    // À terre, sans se marcher dessus ; un instant plus tard, ils suivent leur compagnie.
+    let places: Vec<Pos> = unites(&mut a).iter().filter_map(|u| u.2).collect();
+    for (k, p) in places.iter().enumerate() {
+        assert_eq!(p.tile, T, "sur la terre : {p:?}");
+        assert!(places[..k].iter().all(|q| q.distance(*p) > 1.0), "{p:?} deux fois");
+    }
+    app::avancer_de(&mut a, 2);
+    let mut q = a.world_mut().query::<(&Unite, &Ordre, &Mobile)>();
+    for (u, o, _) in q.iter(a.world()) {
+        assert!(matches!(o, Ordre::Rejoindre { but: b } if b.distance(but) < 250.0), "{} : {o:?}", u.numero);
+    }
+
+    // Les voyages suivants : le neuvième groupe, puis les stocks, posés sur la terre ferme.
+    attendre(&mut a, 3000, "compagnie à terre", |a| unites(a).iter().all(|u| u.1.is_none()));
+    attendre(&mut a, 6000, "navire vide", |a| etat(a, eda).0 == OrdreNavire::Tenir);
+    assert!(etat(&mut a, pha).1.stocks.is_empty() && etat(&mut a, eda).1.stocks.is_empty());
+    let mut q = a.world_mut().query::<&Depot>();
+    let au_sol: Vec<&Depot> = q.iter(a.world()).filter(|d| d.sol).collect();
+    assert_eq!(au_sol.len(), 1, "un seul dépôt pour la grève");
+    assert_eq!(au_sol[0].pos.tile, T);
+    let mut q: Vec<f32> = au_sol[0].stocks.iter().map(|s| s.1).collect();
+    q.sort_by(f32::total_cmp);
+    assert_eq!(q, vec![1001.0, 50000.0], "rien de perdu en route");
+}
+
+/// Une navette reprise d'un instantané continue comme si de rien n'était : même hash d'état,
+/// tick après tick. L'instantané est pris au tick même d'une mise à terre.
+#[test]
+fn navette_reprise_exacte() {
+    use beta1_server::catalogue::Catalogue;
+    use beta1_server::determinisme::StateHash;
+    use beta1_server::sauvegarde::reprise::Reprise;
+    use beta1_server::sauvegarde::{entete_du_monde, photographier};
+    use beta1_server::tiles::Donnees;
+
+    let c = || scenario(COMPAGNIE).unwrap();
+    let p = commun::ouvrir(&[&[T]]);
+    // Tiles voisines tenues actives : une activation demandée au tick même de l'instantané se
+    // redemande une seconde plus tard, et décalerait les deux mondes.
+    let voisines: Vec<TileId> = (145..148).flat_map(|ix| (6836..6839).map(move |iy| TileId { ix, iy })).collect();
+    let mut a = app::app(Monde::new(c(), Some(p.clone()), "officiel").unwrap(), 2, false);
+    commun::maintenir(&mut a, voisines.clone());
+    app::avancer_de(&mut a, 40);
+    let v = navires(&mut a);
+    let (pha, eda) = (v[0].0, v[1].0);
+    ordre(&mut a, pha, Consigne::Debarquer);
+    let but = Pos::new(146, 6837, 0.0, 200.0);
+    let recu = OrdreRecu { origine: 0, cible: Cible::Formation(0), consigne: Consigne::Rejoindre { but } };
+    a.world_mut().write_message(recu);
+    app::avancer_de(&mut a, 5);
+    ordre(&mut a, eda, Consigne::Transborder { navire: pha, plage: Pos::new(146, 6837, 0.0, -495.0) });
+    let a_terre = |a: &mut App| unites(a).iter().any(|u| u.2.is_some());
+    while !a_terre(&mut a) {
+        app::avancer_de(&mut a, 1);
+        assert!(a.world().resource::<app::Tick>().0 < 40_000, "jamais à terre");
+    }
+    let hash = |x: &App| x.world().resource::<StateHash>().0;
+    let etat = photographier(a.world_mut()).unwrap();
+    let mut entete = entete_du_monde(a.world().resource::<Catalogue>(), a.world().resource::<Donnees>());
+    (entete.tick, entete.hash) = (a.world().resource::<app::Tick>().0, hash(&a));
+    let mut m = Monde::new(c(), Some(p), "officiel").unwrap();
+    m.reprise = Some(std::sync::Arc::new(Reprise { entete, etat }));
+    let mut b = app::app(m, 2, false);
+    commun::maintenir(&mut b, voisines);
+    app::verifier(&mut b).unwrap();
+    assert_eq!(hash(&b), hash(&a), "même point de départ");
+    for k in 1..=600 {
+        app::avancer_de(&mut a, 1);
+        app::avancer_de(&mut b, 1);
+        assert_eq!(hash(&b), hash(&a), "écart {k} ticks après la reprise");
+    }
+    let mut q = b.world_mut().query::<(&Unite, &Ordre, &Mobile)>();
+    assert!(q.iter(b.world()).all(|(_, o, _)| matches!(o, Ordre::Rejoindre { .. } | Ordre::Tenir)));
+}
+
+#[test]
+fn navire_surcharge_refuse() {
+    // Un engin au radier d'un navire qui n'en a pas ; deux régiments sur un PHA.
+    let e = scenario(&COMPAGNIE.replace("type = \"pha-mistral\"", "type = \"ctm\"")).unwrap_err();
+    assert!(e.contains("n'a pas de radier"), "{e}");
+    let deux = format!("{COMPAGNIE}{}", &COMPAGNIE[COMPAGNIE.find("[[scenario.formations]]").unwrap()..]);
+    let e = scenario(&deux.replace("\"compagnie-infanterie\"", "\"regiment-infanterie\"")).unwrap_err();
+    assert!(e.contains("à pied à bord, 450 places"), "{e}");
 }

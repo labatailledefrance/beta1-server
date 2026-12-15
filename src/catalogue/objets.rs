@@ -688,6 +688,14 @@ pub struct NavirePose {
     /// À bord de ce navire (son `nom`), qui le précède : une embarcation sur son radier.
     #[serde(default)]
     pub a_bord: Option<String>,
+    /// Nom affiché : un nom propre, sans traduction (« Tonnerre ») ; par défaut, celui du type.
+    #[serde(default)]
+    #[schemars(length(max = 64))]
+    pub nom_affiche: Option<String>,
+    /// Stocks en cale (G-06), par ressource : une navette de débarquement les met à terre une
+    /// fois les unités du navire débarquées.
+    #[serde(default)]
+    pub stocks: std::collections::BTreeMap<String, f64>,
 }
 
 /// Aéronef posé au départ, sur la case libre la plus proche du point.
@@ -1698,6 +1706,14 @@ pub struct Navire {
     /// Portée du bruit de ses moteurs en marche (m) : les zombies qui l'entendent y vont.
     #[schemars(range(min = 0.0, max = 50000.0))]
     pub portee_bruit: f64,
+    /// Engin de débarquement : durée d'un chargement bord à bord d'un navire (s).
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 7200.0))]
+    pub chargement: f64,
+    /// Engin de débarquement : stocks qu'il porte d'un navire à la grève (kg).
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 1000000.0))]
+    pub charge: f64,
     /// Modèle 3D (nom dans les modèles des véhicules de beta1-assets) : de l'affichage,
     /// hors du hash d'état.
     #[serde(default)]
@@ -1712,6 +1728,11 @@ impl Navire {
         borne("longueur", self.longueur, 1.0, 400.0, erreurs);
         borne("largeur", self.largeur, 1.0, 80.0, erreurs);
         borne("portee_bruit", self.portee_bruit, 0.0, 50000.0, erreurs);
+        borne("chargement", self.chargement, 0.0, 7200.0, erreurs);
+        borne("charge", self.charge, 0.0, 1_000_000.0, erreurs);
+        if !self.embarcation && (self.chargement > 0.0 || self.charge > 0.0) {
+            erreurs.push("chargement et charge : pour un engin de débarquement seulement (embarcation = true)".into());
+        }
     }
 }
 

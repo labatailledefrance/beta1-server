@@ -24,6 +24,7 @@
 //!     | incinerer X Y (s'affecter à l'incinérateur vu le plus proche du point)
 //!     | approvisionner X Y (les chantiers de la zone, véhicules à fret)
 //!     | detacher (un groupe ad hoc) | rattacher N (à la formation N)
+//!     | transborder N X Y (navette d'un engin de débarquement, du navire N à la grève)
 //! formation F CONSIGNE          ordre à la formation F (D-01), même CONSIGNE que `ordre`,
 //!     | detacher | rattacher N (à la formation N) ; F : numéro, ou `MODELE` (la première
 //!     de ce modèle), ou `MODELE#K` (la K-ième)
@@ -515,12 +516,14 @@ impl Monde {
         for n in self.navires.values() {
             let (x, y) = l93(n.pos);
             println!(
-                "  navire #{} {} ({x:.0}, {y:.0}) échoué {} unités {} embarcations {}{}",
+                "  navire #{} {} ({x:.0}, {y:.0}) échoué {} unités {} embarcations {} stocks {} t{}{}",
                 n.numero,
                 self.nom(Sorte::Navire, n.genre),
                 n.echoue,
                 n.unites,
                 n.embarcations,
+                n.tonnes,
+                n.navette.map_or(String::new(), |v| format!(" navette #{} {:?}", v.navire, v.etape)),
                 n.but.map_or(String::new(), |b| {
                     let (x, y) = l93(b);
                     format!(" but ({x:.0}, {y:.0})")
@@ -667,6 +670,7 @@ impl Monde {
             Some("debarquer") => Consigne::Debarquer,
             Some("detacher") => Consigne::Detacher,
             Some("rattacher") => Consigne::Rattacher { formation: self.numero_formation(mots.get(1).ok_or("N")?)? },
+            Some("transborder") => Consigne::Transborder { navire: n(1)? as u32, plage: p(2)? },
             Some("feu") => Consigne::MissionDeFeu { centre: p(1)?, rayon: n(3)? as u16, coups: n(4)? as u16 },
             Some("frapper") => Consigne::Frapper { de: p(1)?, a: p(3)? },
             Some("larguer") => Consigne::Larguer { de: p(1)?, a: p(3)? },

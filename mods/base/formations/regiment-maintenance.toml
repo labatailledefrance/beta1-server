@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Régiment du matériel (D-01) : 151 hommes, 31 véhicules.
+# Dépannage et réparation ; sans effet en jeu tant que les véhicules ne tombent pas en panne. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "regiment"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "vt4"]
+subordonnees = [{ formation = "compagnie-maintenance", nombre = 3 }]
+ecart = 400.0

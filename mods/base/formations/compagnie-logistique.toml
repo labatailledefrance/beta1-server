@@ -1,0 +1,16 @@
+#:schema ../../../schema/objet.schema.json
+# Compagnie de commandement et de logistique (D-01) : 6 hommes, 9 véhicules.
+# Commandement, santé et train du régiment : quatre infirmiers et huit camions GBC 180.
+[formation]
+echelon = "compagnie"
+membres = [
+  "chef-de-groupe",
+  "operateur-radio-jtac",
+  "infirmier",
+  "infirmier",
+  "infirmier",
+  "infirmier",
+]
+subordonnees = [{ formation = "peloton-transport" }]
+ecart = 80.0
+numerotee = false
