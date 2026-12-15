@@ -24,6 +24,7 @@
 //!     | incinerer X Y (s'affecter à l'incinérateur vu le plus proche du point)
 //!     | approvisionner X Y (les chantiers de la zone, véhicules à fret)
 //!     | detacher (un groupe ad hoc) | rattacher N (à la formation N)
+//!     | navette-largage DEPOT (RESSOURCE,… | tout) X1 Y1 X2 Y2 (navette de largage d'un A400M)
 //!     | transborder N X Y (navette d'un engin de débarquement, du navire N à la grève)
 //! formation F CONSIGNE          ordre à la formation F (D-01), même CONSIGNE que `ordre`,
 //!     | detacher | rattacher N (à la formation N) ; F : numéro, ou `MODELE` (la première
@@ -58,6 +59,14 @@ use beta1_common::protocol::{
 use tungstenite::{Message, WebSocket};
 
 type Erreur = Box<dyn std::error::Error>;
+
+/// Pont, munitions et fret d'un aéronef, en mots.
+fn etat_aeronef(a: &AeronefVue) -> String {
+    let pont = a.pont.map_or(String::new(), |n| format!(", pont du navire #{n}"));
+    let fret =
+        a.fret.map_or(String::new(), |f| format!(", fret {:?}{}", f.etape, if f.navette { " en navette" } else { "" }));
+    format!("munitions {}{pont}{fret}", a.munitions)
+}
 
 /// Position Lambert-93 (m) d'une position de la zone 0.
 fn l93(p: Pos) -> (f32, f32) {
@@ -247,14 +256,15 @@ impl Monde {
                     {
                         let (x, y) = l93(a.pos);
                         println!(
-                            "{} aéronef #{} {} : {:?} → {:?} à ({x:.0}, {y:.0}), passagers {}, emport {}",
+                            "{} aéronef #{} {} : {:?} → {:?} à ({x:.0}, {y:.0}), passagers {}, emport {}, {}",
                             self.entete(),
                             a.numero,
                             self.nom(Sorte::Aeronef, a.genre),
                             v.phase,
                             a.phase,
                             a.passagers,
-                            a.emport
+                            a.emport,
+                            etat_aeronef(&a)
                         );
                     }
                     nouveaux.insert(a.numero, a);
@@ -510,7 +520,7 @@ impl Monde {
                 a.carburant,
                 a.passagers,
                 a.emport,
-                a.emplacement.map_or(String::new(), |e| format!(" emplacement #{e}"))
+                a.emplacement.map_or(String::new(), |e| format!(" emplacement #{e}")) + ", " + &etat_aeronef(a)
             );
         }
         for n in self.navires.values() {
@@ -674,6 +684,17 @@ impl Monde {
             Some("feu") => Consigne::MissionDeFeu { centre: p(1)?, rayon: n(3)? as u16, coups: n(4)? as u16 },
             Some("frapper") => Consigne::Frapper { de: p(1)?, a: p(3)? },
             Some("larguer") => Consigne::Larguer { de: p(1)?, a: p(3)? },
+            Some("navette-largage") => {
+                let depot = self.numero_depot(mots.get(1).ok_or("DEPOT")?)?;
+                let liste = mots.get(2).ok_or("RESSOURCE")?;
+                let mut ressources = Vec::new();
+                for r in liste.split(',').filter(|_| *liste != "tout") {
+                    ressources.push(self.cat().and_then(|c| c.id_ressource(r)).ok_or("ressource inconnue")?.0);
+                }
+                ressources.sort_unstable();
+                ressources.dedup();
+                Consigne::NavetteLargage { depot, ressources, de: p(3)?, a: p(5)? }
+            }
             Some("batir") => Consigne::Batir { zone: p(1)? },
             Some("decontaminer") => Consigne::Decontaminer { zone: p(1)? },
             Some("approvisionner") => Consigne::Approvisionner { zone: p(1)? },

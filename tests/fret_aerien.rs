@@ -209,3 +209,127 @@ fn largage_a_contre_sens_sur_l_axe() {
         assert!((le_long - 60.0 * k as f32).abs() <= 60.0, "plateforme {k} à {le_long:.0} m sur l'axe");
     }
 }
+
+/// Navette de largage : le plein en cinq minutes au dépôt, largué en plateformes sur l'axe, puis
+/// il rentre et recommence, jusqu'à épuisement de ce qu'on lui a demandé.
+#[test]
+fn navette_de_largage_jusqu_a_epuisement() {
+    use beta1_server::aeronefs::navette::{EtapeRotation, NavetteLargage};
+    let mut a = monde();
+    let rations = ressource(&a, "rations-de-combat");
+    let (n, ..) = a400m(&mut a);
+    // 30 000 rations à livrer : 48 t, un plein (37 t) et un reste.
+    let depot = {
+        let mut q = a.world_mut().query::<&mut Depot>();
+        let mut d = q.single_mut(a.world_mut()).unwrap();
+        d.stocks.iter_mut().find(|x| x.0 == rations).unwrap().1 = 30_000.0;
+        d.numero
+    };
+    let masse = a.world().resource::<Catalogue>().ressource(rations).unwrap().masse;
+    let (de, fin) = (Pos::new(148, 6837, 0.0, 200.0), Pos::new(149, 6837, 0.0, 200.0));
+    a.world_mut().write_message(OrdreJoueur {
+        origine: 0,
+        unites: vec![n],
+        consigne: Consigne::NavetteLargage { depot, ressources: vec![rations.0], de, a: fin },
+    });
+    app::avancer_de(&mut a, 3);
+    let etape = |a: &mut App| {
+        let mut q = a.world_mut().query::<&NavetteLargage>();
+        q.single(a.world()).unwrap().0.as_ref().map(|r| r.etape)
+    };
+    assert_eq!(etape(&mut a), Some(EtapeRotation::Chargement), "déjà au dépôt, il charge");
+    let duree = jusqu_a(&mut a, 8000, |a| etape(a) == Some(EtapeRotation::Largage));
+    let charge = a400m(&mut a).5.quantite(rations) * masse;
+    assert!((charge - 37_000.0).abs() < 10.0, "le plein : {charge} kg");
+    assert!((5000..6600).contains(&duree), "en cinq minutes environ : {duree} ticks");
+    // Rentré, il roule vers son emplacement : le même ordre redonné ne le fait pas redécoller.
+    jusqu_a(&mut a, 60_000, |a| a400m(a).5.quantite(rations) <= 0.05 && a400m(a).1.phase == PhaseVol::Taxi);
+    a.world_mut().write_message(OrdreJoueur {
+        origine: 0,
+        unites: vec![n],
+        consigne: Consigne::NavetteLargage { depot, ressources: vec![rations.0], de, a: fin },
+    });
+    jusqu_a(&mut a, 4000, |a| {
+        let phase = a400m(a).1.phase;
+        assert!(matches!(phase, PhaseVol::Taxi | PhaseVol::Pose), "{phase:?}");
+        etape(a) == Some(EtapeRotation::Chargement)
+    });
+    // Deux rotations, puis plus rien : il s'arrête, vide, garé, sans que personne n'y touche.
+    let mut rotations = 1;
+    let mut avant = etape(&mut a);
+    jusqu_a(&mut a, 120_000, |a| {
+        let e = etape(a);
+        rotations += u32::from(e == Some(EtapeRotation::Largage) && avant != e);
+        avant = e;
+        e.is_none()
+    });
+    assert_eq!(rotations, 2);
+    let (_, v, av, o, _, c) = a400m(&mut a);
+    assert_eq!((v.phase, o), (PhaseVol::Pose, OrdreVol::Tenir));
+    assert!(av.emplacement.is_some() && c.quantite(rations) <= 0.05);
+    let sol: Vec<_> = depots(&mut a, rations).into_iter().filter(|d| d.3).collect();
+    let livre: f32 = sol.iter().map(|d| d.2).sum();
+    assert!((livre - 30_000.0).abs() < 2.0, "tout est au sol : {livre} en {} dépôts", sol.len());
+    // Cinq plateformes pleines ou presque, puis deux : au plus un dépôt chacune.
+    assert!((2..=7).contains(&sol.len()), "{sol:?}");
+}
+
+/// Ce qu'une navette charge : des plateformes pleines, une ressource chacune, à tour de rôle,
+/// sans corps ni plus de plateformes qu'il n'en lève.
+#[test]
+fn plateformes_a_tour_de_role() {
+    use beta1_server::aeronefs::navette::a_charger;
+    let c = commun::base();
+    let id = |x: &str| c.id_ressource(x).unwrap();
+    let t = c.aeronef(c.id_aeronef("a400m").unwrap()).unwrap().clone();
+    let (f, charge) = (t.fret.unwrap(), t.largage.unwrap().charge);
+    let masse = |r: IdRessource| c.ressource(r).unwrap().masse;
+    let mut ressources =
+        ["rations-de-combat", "f-34", "cartouche-5-56x45", "cartouche-7-62x51", "cartouche-12-7x99", "eau-potable"]
+            .map(id)
+            .to_vec();
+    ressources.sort_unstable();
+    let corps = c.sante().unwrap().corps;
+    let mut stocks: Vec<_> = ressources.iter().map(|&r| (r, 100_000.0 / masse(r))).chain([(corps, 50.0)]).collect();
+    stocks.sort_unstable_by_key(|x| x.0);
+    let depot = Depot {
+        numero: 1,
+        pos: Pos { tile: T1, local: [0.0; 2] },
+        rayon: 100.0,
+        stocks,
+        sol: false,
+        mairie: false,
+        libre: true,
+        four: None,
+        navire: None,
+    };
+    let charger = |suivante: u16| {
+        let mut x = Cargaison::default();
+        let mut ordre: Vec<IdRessource> = Vec::new();
+        while let Some((r, q)) = a_charger(&c, &f, &x, &depot, &[], suivante, charge) {
+            // Au débit : une plateforme se remplit en plusieurs fois.
+            x.ajouter(&c, &f, r, q.min(1000.0 / masse(r)));
+            if ordre.last() != Some(&r) {
+                ordre.push(r);
+            }
+            assert!(ordre.len() < 20);
+        }
+        (ordre, x)
+    };
+    let (ordre, x) = charger(0);
+    assert_eq!(ordre, ressources[..5], "cinq plateformes, une ressource chacune");
+    assert!((x.masse(&c) - 37_000.0).abs() < 1.0);
+    assert!(x.lots.iter().take(4).all(|&(r, q)| (q * masse(r) - 8000.0).abs() < 8.0), "{:?}", x.lots);
+    // Le voyage suivant commence par la sixième.
+    let (ordre, _) = charger(5);
+    assert_eq!(ordre[0], ressources[5]);
+    assert_eq!(ordre[1..], ressources[..4]);
+    // Une seule ressource : des plateformes pleines d'elle.
+    let seule = [id("f-34")];
+    let mut x = Cargaison::default();
+    while let Some((r, q)) = a_charger(&c, &f, &x, &depot, &seule, 0, charge) {
+        assert_eq!(r, seule[0]);
+        x.ajouter(&c, &f, r, q);
+    }
+    assert!((x.masse(&c) - 37_000.0).abs() < 1.0);
+}

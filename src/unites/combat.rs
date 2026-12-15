@@ -40,6 +40,12 @@
 //! tick et son point d'impact sont fixés au départ du coup. Le départ fait son bruit, à la
 //! pièce ; l'impact le sien, comme une explosion.
 //!
+//! **Armes de bord d'un aéronef** (mitrailleuses de sabord du NH90) : elles tirent comme
+//! celles d'une unité, en vol comme posé, sans ordre. Chacune a son secteur, fixe par rapport
+//! au nez : un hélicoptère en patrouille tire du bord qu'il présente. En vol, la distance
+//! compte la hauteur, le bâti ne cache rien, et l'arme tire aussi de loin sur les zombies qui
+//! errent : le rotor les a déjà réveillés.
+//!
 //! **Réapprovisionnement** (D-05) : une fois par seconde, une unité armée à l'arrêt
 //! demande aux dépôts les munitions qui manquent à chaque arme pour refaire sa
 //! dotation, au plus [`REAPPRO`] de la dotation par seconde ; un dépôt à portée, ou
@@ -48,9 +54,11 @@
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::PhaseVol;
 use beta1_common::rng::{hash3, uniform};
 
 use super::{Intention, Mobile, Unite};
+use crate::aeronefs::{Aeronef, Vol};
 use crate::app::{ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdArme, MAX_MUNITIONS_ARME, TypeArme};
 use crate::routes::grille::Grille;
@@ -78,6 +86,8 @@ pub const REAPPRO: f32 = 0.1;
 const PERIODE_REAPPRO: u64 = 20;
 /// Sous cette vitesse lissée, une unité est à l'arrêt (m/s).
 const ARRET: f32 = 0.2;
+/// Hauteur au-dessus de laquelle un aéronef tire par-dessus le bâti (m).
+const AU_DESSUS: f32 = 30.0;
 /// Coups au plus par seconde et par occupant, au combat à l'intérieur d'un bâtiment.
 const COUPS_DEDANS: u32 = 5;
 /// Distance de tir à l'intérieur d'un bâtiment (m) : à bout portant.
@@ -183,6 +193,8 @@ pub struct TirEffectue {
     pub arme: IdArme,
     /// Munition tirée (indice dans les munitions de l'arme).
     pub munition: u8,
+    /// Hauteur du tireur au-dessus du sol (m) : un aéronef en vol ; 0 pour une unité.
+    pub hauteur: f32,
 }
 
 /// Tirs des unités : le plugin des zombies retire les abattus après.
@@ -316,6 +328,25 @@ struct Monde<'a, 'w, 's, 'z> {
     incendiaire: bool,
     /// Zombies enflammés à ce tick.
     enflammes: &'a [(TileId, u32)],
+    /// Hauteur du tireur (m) : au-dessus de [`AU_DESSUS`], il tire par-dessus le bâti.
+    hauteur: f32,
+    /// Secteur de l'arme : milieu (rad, repère de la carte) et demi-ouverture ; `None` : partout.
+    secteur: Option<(f32, f32)>,
+}
+
+impl Monde<'_, '_, '_, '_> {
+    /// Distance du tireur à un point du sol à `d` m de lui à l'horizontale.
+    fn distance(&self, d: f32) -> f32 {
+        if self.hauteur > 0.0 { d.hypot(self.hauteur) } else { d }
+    }
+    /// Il le voit : rien du bâti entre eux, ou il tire d'assez haut.
+    fn voit(&self, p: Pos, q: Pos) -> bool {
+        self.hauteur > AU_DESSUS || vue_libre(self.grille, p, q)
+    }
+    /// Dans le secteur de l'arme.
+    fn dans_le_secteur(&self, p: Pos, q: Pos) -> bool {
+        self.secteur.is_none_or(|(axe, demi)| ecart_angle(axe, cap_vers(p, q)).abs() <= demi)
+    }
 }
 
 /// Cible pour une unité en `p` : (tile, identifiant, position, distance).
@@ -323,9 +354,11 @@ fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Opt
     let mut cand: Vec<(f32, TileId, u32, Pos)> = index
         .autour(p, arme.portee, m.actives, m.zombies)
         .into_iter()
+        .map(|z| Proche { d: m.distance(z.d), ..z })
         .filter(|z| {
-            let lim = if z.errance { arme.portee_errants } else { arme.portee };
+            let lim = if z.errance && m.hauteur <= 0.0 { arme.portee_errants } else { arme.portee };
             z.d < lim
+                && m.dans_le_secteur(p, z.pos)
                 && !m.abattus.contains(&(z.tile, z.id))
                 && !(m.incendiaire && (z.en_feu || m.enflammes.contains(&(z.tile, z.id))))
                 && sans_danger(m.rayon, p, z.pos, m.amis)
@@ -341,7 +374,7 @@ fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Opt
     // Tir sur un groupe : assez de zombies dans le rayon d'effet autour de la cible.
     let groupe = arme.groupe_min > 1 && m.rayon > 0.0;
     for (d, t, id, q) in cand {
-        if !vue_libre(m.grille, p, q) {
+        if !m.voit(p, q) {
             continue;
         }
         if groupe {
@@ -380,12 +413,29 @@ fn suivre(p: Pos, cible: (TileId, u32), arme: &TypeArme, m: &Monde) -> Option<(T
     let (t, id) = cible;
     let z = m.actives.0.get(&t).and_then(|&e| m.zombies.get(e).ok())?;
     let q = Pos { tile: t, local: z.liste.iter().find(|z| z.id == id)?.local };
-    let d = p.distance(q);
-    (d < arme.portee && vue_libre(m.grille, p, q) && sans_danger(m.rayon, p, q, m.amis)).then_some((t, id, q, d))
+    let d = m.distance(p.distance(q));
+    let bonne = d < arme.portee && m.dans_le_secteur(p, q) && m.voit(p, q) && sans_danger(m.rayon, p, q, m.amis);
+    bonne.then_some((t, id, q, d))
 }
 
-/// Tirs de ce tick, unités par numéro croissant, armes dans l'ordre du catalogue.
-#[allow(clippy::too_many_arguments)]
+/// Ce qui tire : une unité, ou un aéronef armé.
+struct Tireur<'a> {
+    numero: u32,
+    pos: Pos,
+    /// Hauteur au-dessus du sol (m).
+    hauteur: f32,
+    en_mouvement: bool,
+    /// Multiplie sa chance de toucher.
+    precision: f32,
+    vitesse_tourelle: f32,
+    /// Ses armes : dotation, et secteur (milieu dans le repère de la carte, demi-ouverture).
+    armes: Vec<(crate::catalogue::Dotation, Option<(f32, f32)>)>,
+    feu: Mut<'a, Feu>,
+}
+
+/// Tirs de ce tick, unités et aéronefs armés par numéro croissant, armes dans l'ordre du
+/// catalogue.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn tirer(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
@@ -393,7 +443,8 @@ pub fn tirer(
     actives: Res<TilesActives>,
     terrains: Query<&TileActive>,
     zombies: Query<&Zombies>,
-    mut unites: Query<(&Unite, &Mobile, &Intention, &mut Feu, Option<&crate::sante::Sante>)>,
+    mut unites: Query<(&Unite, &Mobile, &Intention, &mut Feu, Option<&crate::sante::Sante>), Without<Aeronef>>,
+    mut aeronefs: Query<(&Aeronef, &Vol, &mut Feu), Without<Unite>>,
     toutes: Query<(&Unite, &Mobile)>,
     mut abattus_ecrits: MessageWriter<Abattu>,
     mut tirs: MessageWriter<TirEffectue>,
@@ -407,26 +458,47 @@ pub fn tirer(
         .filter(|(u, _)| catalogue.unite(u.genre).is_some_and(|ty| ty.vehicule.is_none()))
         .map(|(_, m)| m.pos)
         .collect();
-    let mut liste: Vec<_> = unites.iter_mut().collect();
-    liste.sort_unstable_by_key(|(u, ..)| u.numero);
+    // Inapte ou en débandade : il ne tire pas (A-18) ; sinon, sa précision (expérience, chef,
+    // blessure, maladie) multiplie sa chance de toucher.
+    let au_sol = unites.iter_mut().filter(|(.., sante)| sante.is_none_or(|s| s.peut_tirer())).filter_map(
+        |(u, m, intention, feu, sante)| {
+            let ty = catalogue.unite(u.genre)?;
+            Some(Tireur {
+                numero: u.numero,
+                pos: m.pos,
+                hauteur: 0.0,
+                en_mouvement: intention.vitesse != [0.0; 2],
+                precision: sante.map_or(1.0, |s| s.precision),
+                vitesse_tourelle: ty.vehicule.as_ref().map_or(0.0, |v| v.vitesse_tourelle),
+                armes: ty.armes.iter().map(|d| (*d, None)).collect(),
+                feu,
+            })
+        },
+    );
+    let mut liste: Vec<Tireur> = au_sol.collect();
+    liste.extend(aeronefs.iter_mut().filter_map(|(a, v, feu)| {
+        let ty = catalogue.aeronef(a.genre)?;
+        Some(Tireur {
+            numero: a.numero,
+            pos: v.pos,
+            hauteur: v.hauteur,
+            en_mouvement: v.vitesse != [0.0; 2],
+            precision: 1.0,
+            vitesse_tourelle: 0.0,
+            armes: ty.armes.iter().map(|x| (x.dotation, Some((v.cap + x.axe, x.ouverture)))).collect(),
+            feu,
+        })
+    }));
+    liste.sort_unstable_by_key(|t| t.numero);
     let mut grille: Option<Grille> = None;
     let mut index = IndexZombies::default();
     let mut abattus: Vec<(TileId, u32)> = Vec::new();
     let mut enflammes: Vec<(TileId, u32)> = Vec::new();
-    for (u, m, intention, feu, sante) in liste {
-        let Some(ty) = catalogue.unite(u.genre) else { continue };
-        // Inapte ou en débandade : il ne tire pas (A-18) ; sinon, sa précision (expérience,
-        // chef, blessure, maladie) multiplie sa chance de toucher.
-        if sante.is_some_and(|s| !s.peut_tirer()) {
-            continue;
-        }
-        let precision = sante.map_or(1.0, |s| s.precision);
-        let vitesse_tourelle = ty.vehicule.as_ref().map_or(0.0, |v| v.vitesse_tourelle);
-        let en_mouvement = intention.vitesse != [0.0; 2];
+    for Tireur { numero, pos, hauteur, en_mouvement, precision, vitesse_tourelle, armes, feu } in liste {
         let mut f = feu.clone();
         // Cap voulu pour la tourelle, donné par la première arme en tourelle qui cherche.
         let mut voulu: Option<f32> = None;
-        for (k, dot) in ty.armes.iter().enumerate() {
+        for (k, &(dot, secteur)) in armes.iter().enumerate() {
             let (Some(arme), Some(e)) = (catalogue.arme(dot.arme), f.armes.get_mut(k)) else { continue };
             // Artillerie : sur ordre seulement ([`tirer_indirect`]).
             if arme.indirect.is_some() {
@@ -435,7 +507,7 @@ pub fn tirer(
             // Le temps hors combat ne s'accumule pas.
             e.attente = (e.attente - DT).max(-DT);
             // Tirages propres à l'arme : (unité, arme) mêlés.
-            let n = u.numero ^ (k as u32) << 24;
+            let n = numero ^ (k as u32) << 24;
             let mut coups = 0;
             while let Some(mi) = e.chargee().filter(|_| e.attente <= 0.0 && coups < COUPS_PAR_TICK) {
                 coups += 1;
@@ -459,13 +531,15 @@ pub fn tirer(
                     rayon,
                     incendiaire: munition.incendiaire,
                     enflammes: &enflammes,
+                    hauteur,
+                    secteur,
                 };
                 let suite = e.rafale > 0;
                 let vise = e
                     .cible
                     .filter(|c| suite && !abattus.contains(c))
-                    .and_then(|c| suivre(m.pos, c, arme, &monde))
-                    .or_else(|| chercher(m.pos, arme, &monde, &mut index));
+                    .and_then(|c| suivre(pos, c, arme, &monde))
+                    .or_else(|| chercher(pos, arme, &monde, &mut index));
                 let Some((tile, id, q, d)) = vise else {
                     // Rien à portée : nouvelle recherche dans un instant, propre à chacun.
                     e.rafale = 0;
@@ -473,7 +547,7 @@ pub fn tirer(
                     e.attente = entre(graine, n, t, 1, [0.2, 0.7]);
                     break;
                 };
-                let cap = cap_vers(m.pos, q);
+                let cap = cap_vers(pos, q);
                 if arme.tourelle && voulu.is_none() {
                     voulu = Some(cap);
                 }
@@ -534,18 +608,19 @@ pub fn tirer(
                     (q, if touche { vec![(tile, id)] } else { Vec::new() })
                 };
                 tirs.write(TirEffectue {
-                    de: m.pos,
+                    de: pos,
                     bruit: arme.portee_bruit,
                     vers: impact,
                     abat: !tues.is_empty(),
                     arme: dot.arme,
                     munition: mi as u8,
+                    hauteur,
                 });
                 if munition.incendiaire {
                     // Ceux qu'il touche prennent feu ; la végétation brûle où le coup tombe.
                     for (tz, iz) in tues {
                         enflammes.push((tz, iz));
-                        enflammes_ecrits.write(Enflamme { tile: tz, zombie: iz, tireur: u.numero });
+                        enflammes_ecrits.write(Enflamme { tile: tz, zombie: iz, tireur: numero });
                     }
                     allumages.write_batch(
                         points_feu(impact, rayon).into_iter().map(|pos| crate::incendies::Allumage { pos }),
@@ -553,7 +628,7 @@ pub fn tirer(
                 } else {
                     for (tz, iz) in tues {
                         abattus.push((tz, iz));
-                        abattus_ecrits.write(Abattu { tile: tz, zombie: iz, tireur: u.numero });
+                        abattus_ecrits.write(Abattu { tile: tz, zombie: iz, tireur: numero });
                     }
                 }
                 if abattus.contains(&(tile, id)) || enflammes.contains(&(tile, id)) {
@@ -585,16 +660,24 @@ pub fn demander_munitions(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     unites: Query<(&Unite, &Mobile, &Feu)>,
+    aeronefs: Query<(&Aeronef, &Vol, &Feu)>,
     mut demandes: MessageWriter<crate::logistique::Demande>,
 ) {
     if !tick.0.is_multiple_of(PERIODE_REAPPRO) {
         return;
     }
-    let mut liste: Vec<_> = unites.iter().filter(|(_, m, _)| m.vitesse[0].hypot(m.vitesse[1]) < ARRET).collect();
-    liste.sort_unstable_by_key(|(u, ..)| u.numero);
-    for (u, m, f) in liste {
-        let Some(t) = catalogue.unite(u.genre) else { continue };
-        for (d, e) in t.armes.iter().zip(&f.armes) {
+    let au_sol = unites.iter().filter(|(_, m, _)| m.vitesse[0].hypot(m.vitesse[1]) < ARRET).filter_map(|(u, m, f)| {
+        let armes: Vec<_> = catalogue.unite(u.genre)?.armes.clone();
+        Some((u.numero, m.pos, armes, f))
+    });
+    let poses = aeronefs.iter().filter(|(_, v, _)| v.phase == PhaseVol::Pose).filter_map(|(a, v, f)| {
+        let armes: Vec<_> = catalogue.aeronef(a.genre)?.armes.iter().map(|x| x.dotation).collect();
+        Some((a.numero, v.pos, armes, f))
+    });
+    let mut liste: Vec<_> = au_sol.chain(poses).collect();
+    liste.sort_unstable_by_key(|x| x.0);
+    for (numero, pos, armes, f) in liste {
+        for (d, e) in armes.iter().zip(&f.armes) {
             let Some(a) = catalogue.arme(d.arme) else { continue };
             for ((x, &dotation), &porte) in a.munitions.iter().zip(&d.coups).zip(&e.munitions) {
                 if porte >= dotation {
@@ -602,10 +685,10 @@ pub fn demander_munitions(
                 }
                 let manque = (dotation - porte).min((dotation as f32 * REAPPRO).ceil().max(1.0) as u32);
                 demandes.write(crate::logistique::Demande {
-                    demandeur: u.numero,
+                    demandeur: numero,
                     chantier: false,
                     portee: 0.0,
-                    pos: m.pos,
+                    pos,
                     ressource: x.ressource,
                     quantite: manque as f32,
                 });
@@ -619,18 +702,25 @@ pub fn demander_munitions(
 pub fn recevoir_munitions(
     catalogue: Res<Catalogue>,
     mut livraisons: MessageReader<crate::logistique::Livraison>,
-    mut unites: Query<(&Unite, &mut Feu)>,
+    mut armes: Query<(Option<&Unite>, Option<&Aeronef>, &mut Feu)>,
 ) {
     let mut recues = crate::logistique::livrees(livraisons.read());
     if recues.is_empty() {
         return;
     }
-    for (u, mut f) in &mut unites {
-        let Some(t) = catalogue.unite(u.genre) else { continue };
-        for (k, d) in t.armes.iter().enumerate() {
+    for (u, a, mut f) in &mut armes {
+        let (numero, dotations): (u32, Vec<_>) = match (u, a) {
+            (Some(u), _) => (u.numero, catalogue.unite(u.genre).map(|t| t.armes.clone()).unwrap_or_default()),
+            (None, Some(a)) => {
+                let t = catalogue.aeronef(a.genre);
+                (a.numero, t.map(|t| t.armes.iter().map(|x| x.dotation).collect()).unwrap_or_default())
+            }
+            (None, None) => continue,
+        };
+        for (k, d) in dotations.iter().enumerate() {
             let Some(a) = catalogue.arme(d.arme) else { continue };
             for (j, x) in a.munitions.iter().enumerate() {
-                let Some(q) = recues.get_mut(&(u.numero, x.ressource)) else { continue };
+                let Some(q) = recues.get_mut(&(numero, x.ressource)) else { continue };
                 let Some(e) = f.armes.get(k) else { continue };
                 let pris = (q.floor() as u32).min(d.coups[j].saturating_sub(e.munitions[j]));
                 if pris > 0 {
@@ -709,6 +799,7 @@ pub fn tirer_dedans(
                 abat,
                 arme: dot.arme,
                 munition: mi as u8,
+                hauteur: 0.0,
             });
             break;
         }
@@ -806,6 +897,7 @@ pub fn tirer_indirect(
             abat: false,
             arme: dot.arme,
             munition: mi as u8,
+            hauteur: 0.0,
         });
         let reste = coups - 1;
         *ordre = if reste == 0 {

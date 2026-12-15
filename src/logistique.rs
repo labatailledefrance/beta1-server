@@ -33,9 +33,11 @@ use beta1_common::catalogue::{Fret, IdRessource, UniteCompte};
 use beta1_common::geo::Pos;
 use beta1_common::protocol::Destination;
 
+use crate::aeronefs::navette::{EtapeRotation, NavetteLargage, a_charger};
 use crate::aeronefs::{Aeronef, MissionFret, Vol};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
+use crate::navires::{Nage, Navire};
 use crate::unites::incineration::{Apport, CorpsApportes};
 use crate::unites::{Etape, EtapeAppro, EtapeIncineration, EtapeRavitaillement, Mobile, Ordre, Unite};
 use crate::zombies::DT;
@@ -76,6 +78,9 @@ pub struct Depot {
     pub libre: bool,
     /// Dépôt d'un incinérateur (A-16) : il brûle ses corps ([`bruler`]).
     pub four: Option<Four>,
+    /// Soute d'aviation de ce navire (son numéro), qu'elle suit ([`suivre_navires`]) : elle ne
+    /// sert que les hélicoptères de son pont, ni chantier, ni véhicule, ni avion.
+    pub navire: Option<u32>,
 }
 
 /// Ce qu'un dépôt d'incinérateur a de plus (A-16).
@@ -282,6 +287,7 @@ impl Plugin for LogistiquePlugin {
                         mairie: false,
                         libre: true,
                         four: None,
+                        navire: None,
                     })
                     .collect()
             })
@@ -309,6 +315,7 @@ impl Plugin for LogistiquePlugin {
                                     mairie,
                                     libre: !mairie,
                                     four: None,
+                                    navire: None,
                                 });
                             }
                             let nom = beta1_common::lieux::CATEGORIES[usize::from(x.categorie)];
@@ -329,6 +336,10 @@ impl Plugin for LogistiquePlugin {
             .add_message::<Livraison>()
             .add_message::<EtapeFinie>()
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
+            .add_systems(
+                FixedUpdate,
+                (ouvrir_soutes, suivre_navires).chain().in_set(Phase::Logistique).before(reprendre_mairies),
+            )
             .add_systems(FixedUpdate, reprendre_mairies.in_set(Phase::Logistique).before(Service))
             .add_systems(FixedUpdate, servir.in_set(Phase::Logistique).in_set(Service))
             .add_systems(
@@ -341,7 +352,7 @@ impl Plugin for LogistiquePlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (deposer_fret, deposer_a_terre.after(reprendre_mairies).after(crate::navires::Debarquements))
+                (deposer_fret.after(reprendre_mairies), deposer_a_terre.after(crate::navires::Debarquements))
                     .chain()
                     .in_set(Phase::Logistique)
                     .before(Service),
@@ -410,7 +421,7 @@ pub fn besoins_zone<'a>(
     // (numéro, position, rayon, copie des stocks) des dépôts libres proches de la zone.
     type Stock = (u32, Pos, f32, Vec<(IdRessource, f32)>);
     let mut stocks: Vec<Stock> = depots
-        .filter(|d| d.libre && d.pos.distance(zone) <= PORTEE_ZONE)
+        .filter(|d| d.libre && d.navire.is_none() && d.pos.distance(zone) <= PORTEE_ZONE)
         .map(|d| (d.numero, d.pos, d.rayon, d.stocks.clone()))
         .collect();
     stocks.sort_unstable_by_key(|d| d.0);
@@ -442,7 +453,7 @@ pub fn depot_pour<'a>(
     zone: Pos,
 ) -> Option<u32> {
     depots
-        .filter(|d| d.libre && d.four.is_none() && besoins.keys().any(|&r| d.quantite(r) > VIDE))
+        .filter(|d| d.libre && d.four.is_none() && d.navire.is_none() && besoins.keys().any(|&r| d.quantite(r) > VIDE))
         .map(|d| (d.pos.distance(zone), d.numero))
         .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
         .map(|x| x.1)
@@ -497,7 +508,8 @@ fn servir(
         let portee = |rayon: f32| if d.chantier { rayon.max(d.portee) } else { rayon };
         let mut donne = 0.0;
         for depot in liste.iter_mut() {
-            if !depot.libre || depot.pos.distance(d.pos) > portee(depot.rayon) || depot.quantite(d.ressource) <= 0.0 {
+            let interdit = !depot.libre || depot.navire.is_some() && d.chantier;
+            if interdit || depot.pos.distance(d.pos) > portee(depot.rayon) || depot.quantite(d.ressource) <= 0.0 {
                 continue;
             }
             donne = retirer(&mut depot.stocks, d.ressource, d.quantite);
@@ -536,7 +548,7 @@ fn manutentionner(
     catalogue: Res<Catalogue>,
     mut prochain: ResMut<ProchainDepot>,
     mut vehicules: Query<(&Unite, &Mobile, &Ordre, &mut Cargaison), Without<Aeronef>>,
-    mut aeronefs: Query<(&Aeronef, &Vol, &MissionFret, &mut Cargaison), Without<Unite>>,
+    mut aeronefs: Query<(&Aeronef, &Vol, &MissionFret, &NavetteLargage, &mut Cargaison), Without<Unite>>,
     membres: Query<&Unite>,
     chantiers: Query<&crate::constructions::Construction>,
     mut depots: Query<&mut Depot>,
@@ -556,7 +568,10 @@ fn manutentionner(
         .collect();
     let mut avions: Vec<_> = aeronefs
         .iter_mut()
-        .filter(|(_, _, m, _)| m.0.is_some_and(|m| matches!(m.etape, Etape::Chargement | Etape::Dechargement)))
+        .filter(|(_, _, m, n, _)| {
+            m.0.is_some_and(|m| matches!(m.etape, Etape::Chargement | Etape::Dechargement))
+                || n.0.as_ref().is_some_and(|r| r.etape == EtapeRotation::Chargement)
+        })
         .collect();
     if liste.is_empty() && avions.is_empty() {
         return;
@@ -626,9 +641,14 @@ fn manutentionner(
         manutention(&mut ctx, ("véhicule", u.numero), m.pos, &f, c, travail);
     }
     // Avions de transport (D-03) : posés, comme un véhicule à l'arrêt ; jamais en dépôt mobile.
-    for (a, vol, mission, c) in avions.iter_mut() {
-        let (Some(t), Some(mi)) = (ctx.catalogue.aeronef(a.genre), mission.0) else { continue };
+    for (a, vol, mission, navette, c) in avions.iter_mut() {
+        let Some(t) = ctx.catalogue.aeronef(a.genre) else { continue };
         let Some(f) = t.fret else { continue };
+        if let (Some(r), Some(l)) = (&navette.0, t.largage) {
+            charger_plateformes(&mut ctx, (a.numero, vol.pos), &f, l.charge, c, r);
+            continue;
+        }
+        let Some(mi) = mission.0 else { continue };
         let travail = Travail {
             depot: mi.depot,
             ressource: mi.ressource,
@@ -645,6 +665,37 @@ fn manutentionner(
     for d in nouveaux {
         commands.spawn(d);
     }
+}
+
+/// Un tick de chargement d'une navette de largage (D-05) : l'avion `qui` (numéro, position)
+/// remplit ses plateformes de `charge` kg au débit de son fret `f`, une à la fois
+/// ([`a_charger`]) ; [`EtapeFinie`] quand il n'a plus de place ou que le dépôt n'a plus rien
+/// pour lui.
+fn charger_plateformes(
+    ctx: &mut Contexte,
+    qui: (u32, Pos),
+    f: &Fret,
+    charge: f32,
+    c: &mut Cargaison,
+    r: &crate::aeronefs::navette::Rotation,
+) {
+    let (numero, pos) = qui;
+    let depot = ctx.stocks.iter_mut().find(|d| d.numero == r.depot && d.libre && pos.distance(d.pos) <= d.rayon);
+    let suite = depot.and_then(|d| {
+        let x = a_charger(ctx.catalogue, f, c, d, &r.ressources, r.suivante, charge)?;
+        Some((d, x))
+    });
+    let Some((d, (ressource, manque))) = suite else {
+        ctx.finies.push(EtapeFinie { unite: numero, depuis: r.depuis });
+        return;
+    };
+    let masse = ctx.catalogue.ressource(ressource).map_or(0.0, |t| t.masse);
+    let debit = if masse > 0.0 { f.debit * DT / masse } else { f32::INFINITY };
+    let pris = retirer(&mut d.stocks, ressource, debit.min(manque));
+    if !d.sol && d.quantite(ressource) == 0.0 {
+        ajouter(&mut d.stocks, ressource, 0.0);
+    }
+    c.ajouter(ctx.catalogue, f, ressource, pris);
 }
 
 /// Un tick de manutention d'un ordre `Approvisionner` (D-03) du véhicule `qui` (numéro,
@@ -723,6 +774,7 @@ fn approvisionner(
                             mairie: false,
                             libre: true,
                             four: None,
+                            navire: None,
                         });
                     }
                 },
@@ -836,6 +888,7 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
                             mairie: false,
                             libre: true,
                             four: None,
+                            navire: None,
                         });
                     }
                 }
@@ -882,6 +935,7 @@ fn deposer_corps(
                 mairie: false,
                 libre: true,
                 four: None,
+                navire: None,
             });
         }
     }
@@ -992,7 +1046,64 @@ fn ouvrir_fours(
             mairie: false,
             libre: true,
             four: Some(Four { site: c.numero, progres: 0.0 }),
+            navire: None,
         });
+    }
+}
+
+/// Une fois par seconde, la soute d'aviation de chaque navire à flot que le scénario a approvisionné
+/// devient un dépôt qui couvre son pont d'envol (PHA).
+fn ouvrir_soutes(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    scenario: Res<ScenarioEnCours>,
+    navires: Query<(&Navire, &Nage)>,
+    depots: Query<&Depot>,
+    mut prochain: ResMut<ProchainDepot>,
+    mut commands: Commands,
+) {
+    if !tick.0.is_multiple_of(PERIODE_MAIRIES) {
+        return;
+    }
+    let Some(s) = scenario.0.as_ref() else { return };
+    let ouvertes: std::collections::BTreeSet<u32> = depots.iter().filter_map(|d| d.navire).collect();
+    let mut nouvelles: Vec<_> = navires
+        .iter()
+        .filter(|(n, _)| !ouvertes.contains(&n.numero))
+        .filter_map(|(n, x)| {
+            let stocks = &s.navires.get(usize::from(n.rang))?.aviation;
+            let t = catalogue.navire(n.genre).filter(|t| t.pont.is_some() && !stocks.is_empty())?;
+            Some((n.numero, x.pos, t.longueur / 2.0, stocks.clone()))
+        })
+        .collect();
+    nouvelles.sort_by_key(|x| x.0);
+    for (navire, pos, rayon, stocks) in nouvelles {
+        let numero = prochain.0;
+        prochain.0 += 1;
+        info!("navire {navire} : soute d'aviation, dépôt {numero}");
+        commands.spawn(Depot {
+            numero,
+            pos,
+            rayon,
+            stocks,
+            sol: false,
+            mairie: false,
+            libre: true,
+            four: None,
+            navire: Some(navire),
+        });
+    }
+}
+
+/// Les soutes d'aviation suivent leur navire.
+fn suivre_navires(navires: Query<(&Navire, &Nage)>, mut depots: Query<&mut Depot>) {
+    for mut d in &mut depots {
+        let Some(n) = d.navire else { continue };
+        if let Some((_, x)) = navires.iter().find(|(x, _)| x.numero == n)
+            && d.pos != x.pos
+        {
+            d.pos = x.pos;
+        }
     }
 }
 
@@ -1089,13 +1200,27 @@ fn zombie_dans(
 }
 
 /// Les plateformes de largage arrivées au sol (D-05) : chacune un dépôt au sol qui porte sa
-/// cargaison ; vidé, il disparaît, la plateforme reste ([`crate::largages`]).
+/// cargaison ; vidé, il disparaît, la plateforme reste ([`crate::largages`]). Tombée à portée de
+/// main d'un dépôt au sol, sa cargaison s'y ajoute : une navette ne couvre pas sa zone de dépôts.
 fn deposer_fret(
+    catalogue: Res<Catalogue>,
     mut lues: MessageReader<crate::largages::PlateformeAuSol>,
     mut prochain: ResMut<ProchainDepot>,
+    mut depots: Query<&mut Depot>,
     mut commands: Commands,
 ) {
+    let corps = catalogue.sante().map(|s| s.corps);
     for p in lues.read() {
+        // Jamais sur un tas de corps.
+        let proche = depots
+            .iter_mut()
+            .filter(|d| d.sol && d.pos.distance(p.pos) <= RAYON_SOL)
+            .filter(|d| corps.is_none_or(|r| d.quantite(r) <= 0.0))
+            .min_by(|a, b| a.pos.distance(p.pos).total_cmp(&b.pos.distance(p.pos)).then(a.numero.cmp(&b.numero)));
+        if let Some(mut d) = proche {
+            ajouter(&mut d.stocks, p.ressource, p.quantite);
+            continue;
+        }
         let numero = prochain.0;
         prochain.0 += 1;
         commands.spawn(Depot {
@@ -1107,6 +1232,7 @@ fn deposer_fret(
             mairie: false,
             libre: true,
             four: None,
+            navire: None,
         });
     }
 }
@@ -1151,6 +1277,7 @@ fn deposer_a_terre(
             mairie: false,
             libre: true,
             four: None,
+            navire: None,
         });
     }
     commands.spawn_batch(nouveaux);
@@ -1165,6 +1292,6 @@ fn retirer_vides(depots: Query<(Entity, &Depot)>, mut commands: Commands) {
     }
 }
 
-crate::sauvegarde::format::sauver_struct!(Depot { numero, pos, rayon, stocks, sol, mairie, libre, four });
+crate::sauvegarde::format::sauver_struct!(Depot { numero, pos, rayon, stocks, sol, mairie, libre, four, navire });
 crate::sauvegarde::format::sauver_struct!(Four { site, progres });
 crate::sauvegarde::format::sauver_struct!(Cargaison { lots, citerne, transfert });

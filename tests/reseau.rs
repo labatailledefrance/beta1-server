@@ -365,8 +365,8 @@ fn unites_et_tirs_proches_de_la_vue() {
         tick: 12,
         unites: vec![u(1, 10.0), u(2, 4900.0), u(3, 5100.0)],
         tirs: vec![
-            TirVue::new(CAMERA, CAMERA.offset([200.0, 0.0]), true, 0, 0).unwrap(),
-            TirVue::new(CAMERA.offset([3000.0, 0.0]), CAMERA.offset([3100.0, 0.0]), false, 0, 0).unwrap(),
+            TirVue::new(CAMERA, 0.0, CAMERA.offset([200.0, 0.0]), true, 0, 0).unwrap(),
+            TirVue::new(CAMERA.offset([3000.0, 0.0]), 150.0, CAMERA.offset([3100.0, 0.0]), false, 0, 0).unwrap(),
         ],
         munitions: vec![m(30, 100.0), m(31, 5200.0)],
         ..Default::default()
@@ -424,7 +424,8 @@ fn constructions_et_depots_envoyes_quand_ils_changent() {
     assert_eq!(tiles.len(), 1);
     assert_eq!(tiles[0].liste[0].avancement, 40);
 
-    let depot = |q| DepotVue { numero: 0, pos: CAMERA, rayon: 600.0, stocks: vec![(0, q)], mairie: false };
+    let depot =
+        |q| DepotVue { numero: 0, pos: CAMERA, rayon: 600.0, stocks: vec![(0, q)], mairie: false, navire: None };
     let mut envoyes = None;
     assert!(depots_vus(&inst, CAMERA, &mut envoyes).is_none(), "pas de dépôts dans cet instantané");
     inst.depots = Some(Arc::new(vec![depot(100.0)]));
@@ -502,6 +503,9 @@ fn positions_de_toutes_les_unites() {
         emport: 0,
         frappe: None,
         emplacement: None,
+        pont: None,
+        munitions: 0,
+        fret: None,
     };
     // Un navire à flot, dans la tile de la caméra.
     let n = beta1_common::protocol::NavireVue {

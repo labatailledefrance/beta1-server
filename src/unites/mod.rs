@@ -1154,7 +1154,7 @@ fn appliquer_ordres(
                         .and_then(|t| t.vehicule.as_ref())
                         .is_some_and(|v| v.fret.is_some());
                     let groupe = groupes.get(&unite).copied();
-                    let a = depots.iter().find(|d| d.numero == depot).map(|d| d.pos);
+                    let a = depots.iter().find(|d| d.numero == depot && d.navire.is_none()).map(|d| d.pos);
                     let (true, Some(groupe), Some(_)) = (logistique, groupe, a) else { continue };
                     Ordre::Ravitailler { groupe, depot, etape: EtapeRavitaillement::Suivre, but: None, depuis: tick.0 }
                 }
@@ -1163,7 +1163,7 @@ fn appliquer_ordres(
                         .unite(liste[k].1.genre)
                         .and_then(|t| t.vehicule.as_ref())
                         .is_some_and(|v| v.fret.is_some());
-                    let a = depots.iter().find(|d| d.numero == depot).map(|d| d.pos);
+                    let a = depots.iter().find(|d| d.numero == depot && d.navire.is_none()).map(|d| d.pos);
                     let ressource = IdRessource(ressource);
                     let (true, Some(a), Some(_)) = (logistique, a, catalogue.ressource(ressource)) else { continue };
                     Ordre::Charger {
@@ -1202,6 +1202,7 @@ fn appliquer_ordres(
                 | Consigne::Larguer { .. }
                 | Consigne::Detacher
                 | Consigne::Rattacher { .. }
+                | Consigne::NavetteLargage { .. }
                 | Consigne::Transborder { .. } => continue,
             };
             let (e, _, ordre, dedans, _) = &mut liste[k];

@@ -38,6 +38,33 @@ pub const LOCALES: &str = "locales";
 /// Langue des textes.
 pub const LANGUE: &str = "fr";
 
+/// Compile la dotation d'une arme (nom, coups) d'une unité ou d'un aéronef ; `None`, erreur
+/// rapportée, si l'arme n'existe pas ou n'a pas tant de munitions.
+fn compiler_dotation(
+    armes: &[TypeArme],
+    nom: &str,
+    dotation: &objets::DotationArme,
+    chemin: &Path,
+    erreurs: &mut Erreurs,
+) -> Option<Dotation> {
+    let Ok(i) = armes.binary_search_by(|x| x.id.as_str().cmp(nom)) else {
+        erreurs.ajouter(chemin, format!("arme « {nom} » : aucune arme de ce nom"));
+        return None;
+    };
+    let n = armes[i].munitions.len();
+    let liste = match dotation {
+        objets::DotationArme::Un(k) => vec![*k],
+        objets::DotationArme::ParMunition(v) => v.clone(),
+    };
+    if liste.len() > n {
+        erreurs.ajouter(chemin, format!("arme « {nom} » : {} dotations pour {n} munitions", liste.len()));
+        return None;
+    }
+    let mut coups = [0; MAX_MUNITIONS_ARME];
+    coups[..liste.len()].copy_from_slice(&liste);
+    Some(Dotation { arme: IdArme(i as u16), coups })
+}
+
 /// Erreurs de chargement, toutes rapportées d'un coup, une par ligne.
 #[derive(Debug, Default)]
 pub struct Erreurs(Vec<String>);
@@ -76,11 +103,11 @@ impl std::error::Error for Erreurs {}
 
 use beta1_common::catalogue::cap_scenario;
 pub use beta1_common::catalogue::{
-    AeronefInitial, Categorie, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation, Echelon,
+    AeronefInitial, ArmeDeBord, Categorie, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation, Echelon,
     ElementFormation, ElementPlan, Emplacement, FormationInitiale, Fret, Gabarit, GroupeInitial, Hopital, IdAeronef,
     IdArme, IdBombe, IdCombustible, IdConstruction, IdFormation, IdItineraire, IdNavire, IdRegiment, IdRessource,
     IdUnite, IdZombie, Incinerateur, LargageFret, MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME, Motorisation,
-    MunitionArme, NavireInitial, Plan, Regiment, ReglesSante, Scenario, StocksLieux, SurchargeMaree, Textes,
+    MunitionArme, NavireInitial, Plan, PontEnvol, Regiment, ReglesSante, Scenario, StocksLieux, SurchargeMaree, Textes,
     TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeFormation, TypeNavire,
     TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
 };
@@ -352,6 +379,26 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             },
         };
         let Some(carburant) = ressource(&a.carburant, "carburant", &lu.chemin, &mut erreurs) else { continue };
+        let mut armes_de_bord = Vec::with_capacity(a.armes.len());
+        for x in &a.armes {
+            let Some(dotation) = compiler_dotation(&armes, &x.arme, &x.dotation, &lu.chemin, &mut erreurs) else {
+                continue;
+            };
+            let t = &armes[usize::from(dotation.arme.0)];
+            if t.tourelle || t.indirect.is_some() {
+                let m = format!("arme « {} » : en tourelle ou à tir indirect, pas à bord d'un aéronef", x.arme);
+                erreurs.ajouter(&lu.chemin, m);
+                continue;
+            }
+            // Du sens horaire depuis le nez au sens trigonométrique, dans [-π, π].
+            let axe = if x.axe > 180.0 { 360.0 - x.axe } else { -x.axe };
+            let ouverture = (x.ouverture / 2.0).to_radians() as f32;
+            armes_de_bord.push(ArmeDeBord {
+                dotation,
+                axe: axe.to_radians() as f32,
+                ouverture: ouverture.min(std::f32::consts::PI),
+            });
+        }
         aeronefs.push(TypeAeronef {
             id: id.clone(),
             vitesse: (a.vitesse / 3.6) as f32,
@@ -375,6 +422,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             // Plateforme : une construction, rattachée une fois toutes lues.
             largage: None,
             reconnaissance: a.reconnaissance as f32,
+            armes: armes_de_bord,
         });
     }
     let mut navires: Vec<TypeNavire> = Vec::new();
@@ -394,6 +442,10 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             portee_bruit: n.portee_bruit as f32,
             chargement: n.chargement as f32,
             charge: n.charge as f32,
+            pont: n.pont.as_ref().map(|p| PontEnvol {
+                hauteur: p.hauteur as f32,
+                spots: p.spots.iter().map(|x| [x[0] as f32, x[1] as f32]).collect(),
+            }),
         });
     }
     if itineraires.len() > u8::MAX as usize {
@@ -405,26 +457,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         if let Objet::Unite(u) = &lu.objet {
             let mut dotations = Vec::with_capacity(u.armes.len());
             for a in &u.armes {
-                match armes.binary_search_by(|x| x.id.as_str().cmp(&a.arme)) {
-                    Ok(i) => {
-                        let n = armes[i].munitions.len();
-                        let liste = match &a.dotation {
-                            objets::DotationArme::Un(k) => vec![*k],
-                            objets::DotationArme::ParMunition(v) => v.clone(),
-                        };
-                        if liste.len() > n {
-                            erreurs.ajouter(
-                                &lu.chemin,
-                                format!("arme « {} » : {} dotations pour {n} munitions", a.arme, liste.len()),
-                            );
-                            continue;
-                        }
-                        let mut coups = [0; MAX_MUNITIONS_ARME];
-                        coups[..liste.len()].copy_from_slice(&liste);
-                        dotations.push(Dotation { arme: IdArme(i as u16), coups });
-                    }
-                    Err(_) => erreurs.ajouter(&lu.chemin, format!("arme « {} » : aucune arme de ce nom", a.arme)),
-                }
+                dotations.extend(compiler_dotation(&armes, &a.arme, &a.dotation, &lu.chemin, &mut erreurs));
             }
             if dotations.len() < u.armes.len() {
                 continue;
@@ -714,16 +747,24 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     None => position(n.zone, n.x, n.y),
                 };
                 noms.push(nom);
-                let champ = format!("navires[{k}].stocks");
-                for (r, q) in n.stocks.iter().filter(|(_, q)| !(**q > 0.0 && q.is_finite())) {
-                    erreurs.ajouter(&lu.chemin, format!("{champ}.{r} = {q} : quantité nulle ou négative"));
+                let mut compiler = |champ: &str, liste: &BTreeMap<String, f64>| -> Vec<(IdRessource, f32)> {
+                    let champ = format!("navires[{k}].{champ}");
+                    for (r, q) in liste.iter().filter(|(_, q)| !(**q > 0.0 && q.is_finite())) {
+                        erreurs.ajouter(&lu.chemin, format!("{champ}.{r} = {q} : quantité nulle ou négative"));
+                    }
+                    let mut v: Vec<(IdRessource, f32)> = liste
+                        .iter()
+                        .filter_map(|(r, &q)| ressource(r, &champ, &lu.chemin, &mut erreurs).map(|x| (x, q as f32)))
+                        .collect();
+                    v.sort_unstable_by_key(|x| x.0);
+                    v
+                };
+                let stocks = compiler("stocks", &n.stocks);
+                let aviation = compiler("aviation", &n.aviation);
+                if !aviation.is_empty() && navires[i].pont.is_none() {
+                    let m = format!("navires[{k}].aviation : « {} » n'a pas de pont d'envol", n.genre);
+                    erreurs.ajouter(&lu.chemin, m);
                 }
-                let mut stocks: Vec<(IdRessource, f32)> = n
-                    .stocks
-                    .iter()
-                    .filter_map(|(r, &q)| ressource(r, &champ, &lu.chemin, &mut erreurs).map(|x| (x, q as f32)))
-                    .collect();
-                stocks.sort_unstable_by_key(|x| x.0);
                 flotte.push(NavireInitial {
                     genre: IdNavire(i as u16),
                     position,
@@ -731,6 +772,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     porteur: a_bord,
                     nom: n.nom_affiche.clone().unwrap_or_default(),
                     stocks,
+                    aviation,
                 });
             }
             let mut groupes = Vec::new();

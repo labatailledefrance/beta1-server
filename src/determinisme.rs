@@ -11,6 +11,8 @@ use bevy::prelude::*;
 use beta1_common::rng::hash3;
 
 use crate::aeronefs::avion::Avion;
+use crate::aeronefs::navette::NavetteLargage;
+use crate::aeronefs::pont::SurPont;
 use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
@@ -48,8 +50,14 @@ type Sanitaire<'w, 's> = (
 );
 
 /// Ce que le hash lit d'un aéronef.
-type EtatNavire =
-    (&'static Navire, Option<&'static Nage>, Option<&'static Embarquee>, &'static OrdreNavire, &'static Cale);
+type EtatNavire = (
+    &'static Navire,
+    Option<&'static Nage>,
+    Option<&'static Embarquee>,
+    &'static OrdreNavire,
+    &'static Cale,
+    &'static crate::navigation::RouteMer,
+);
 
 type EtatAeronef = (
     &'static Aeronef,
@@ -61,6 +69,7 @@ type EtatAeronef = (
     Option<&'static Avion>,
     &'static MissionFret,
     Option<&'static Cargaison>,
+    (&'static SurPont, &'static NavetteLargage, Option<&'static Feu>),
 );
 
 /// Ensemble du calcul du hash d'état (en phase Sortie).
@@ -254,8 +263,17 @@ fn hacher(
     let mut a: Vec<_> = aeronefs.iter().collect();
     a.sort_unstable_by_key(|(a, ..)| a.numero);
     h = hash3(h, a.len() as u64, 0);
-    for (a, v, r, s, o, e, avion, mission, cargaison) in a {
-        h = hash3(h, u64::from(e.0), 0);
+    for (a, v, r, s, o, e, avion, mission, cargaison, (pont, navette, feu)) in a {
+        h = hash3(h, u64::from(e.0), pont.0.map_or(0, |p| u64::from(p.navire) << 8 | u64::from(p.spot) | 1 << 40));
+        for x in feu.iter().flat_map(|f| &f.armes) {
+            h = x.munitions.iter().fold(hash3(h, x.dernier, x.total), |h, &m| hash3(h, u64::from(m), 0));
+        }
+        if let Some(n) = &navette.0 {
+            let drapeaux = n.etape as u64 | u64::from(n.parti) << 8 | u64::from(n.demande) << 9;
+            h = hash3(h ^ pos_bits(n.de), pos_bits(n.a), u64::from(n.depot) | drapeaux << 32);
+            h = hash3(h, n.depuis, u64::from(n.suivante) | (n.ressources.len() as u64) << 16);
+            h = n.ressources.iter().fold(h, |h, r| hash3(h, u64::from(r.0), 1));
+        }
         // Fret d'un avion de transport : mission et cargaison.
         if let Some(m) = mission.0 {
             h = hash3(h ^ pos_bits(m.but), u64::from(m.depot) | u64::from(m.ressource.0) << 32, m.etape as u64);
@@ -319,6 +337,7 @@ fn hacher(
             }
             OrdreVol::Frapper { de, a } => hash3(h, 4 ^ pos_bits(de), pos_bits(a)),
             OrdreVol::Larguer { de, a } => hash3(h, 5 ^ pos_bits(de), pos_bits(a)),
+            OrdreVol::Apponter { navire } => hash3(h, 6, u64::from(navire)),
         };
         h = hash3(h, u64::from(v.avance.to_bits()), 0);
         h = hash3(h, s.0.len() as u64, 0);
@@ -330,7 +349,8 @@ fn hacher(
     let mut n: Vec<_> = navires.iter().collect();
     n.sort_unstable_by_key(|(x, ..)| x.numero);
     h = hash3(h, n.len() as u64, 0);
-    for (x, nage, embarquee, o, cale) in n {
+    for (x, nage, embarquee, o, cale, trajet) in n {
+        h = hash3(h, trajet.pas.len() as u64, trajet.pas.front().map_or(0, |p| pos_bits(p.pos)));
         for &(r, q) in &cale.stocks {
             h = hash3(h, u64::from(r.0), u64::from(q.to_bits()));
         }
@@ -370,6 +390,9 @@ fn hacher(
     d.sort_unstable_by_key(|d| d.numero);
     for d in d {
         h = hash3(h, u64::from(d.numero), u64::from(d.mairie) | u64::from(d.libre) << 1);
+        if let Some(n) = d.navire {
+            h = hash3(h, u64::from(n), pos_bits(d.pos));
+        }
         if let Some(f) = d.four {
             h = hash3(h, u64::from(f.site), f.progres.to_bits() as u64);
         }

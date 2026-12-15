@@ -696,6 +696,10 @@ pub struct NavirePose {
     /// fois les unités du navire débarquées.
     #[serde(default)]
     pub stocks: std::collections::BTreeMap<String, f64>,
+    /// Soute d'aviation, par ressource : le carburant et les munitions des hélicoptères posés
+    /// sur son pont d'envol ; les navettes ne la débarquent pas.
+    #[serde(default)]
+    pub aviation: std::collections::BTreeMap<String, f64>,
 }
 
 /// Aéronef posé au départ, sur la case libre la plus proche du point.
@@ -1667,11 +1671,33 @@ pub struct Aeronef {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 5000.0))]
     pub reconnaissance: f64,
+    /// Armes de bord, servies par l'équipage (`[[aeronef.armes]]`, 4 au plus) : elles tirent
+    /// seules, en vol comme posé, chacune dans son secteur ; la même peut y être deux fois, une
+    /// par bord. La hauteur de croisière d'un aéronef armé ne dépasse pas 255 m.
+    #[serde(default)]
+    pub armes: Vec<ArmeDeBord>,
 }
 
-/// Navire, version minimale (UNITS.md, naval) : il navigue en ligne droite là où la mer
-/// dépasse son tirant d'eau (G-02), porte des unités et des embarcations ; ni armes, ni
-/// carburant, ni avions. Valeurs publiques approchées, à vérifier (D-06).
+/// Une arme de bord d'un aéronef : mitrailleuse de sabord.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ArmeDeBord {
+    /// Arme (identifiant d'un objet `arme`), ni en tourelle ni à tir indirect.
+    pub arme: String,
+    /// Coups portés au départ : un nombre, ou une liste par munition de l'arme.
+    pub dotation: DotationArme,
+    /// Milieu de son secteur de tir (degrés depuis le nez, sens horaire) : 90 à droite, 270 à
+    /// gauche.
+    #[schemars(range(min = 0.0, max = 360.0))]
+    pub axe: f64,
+    /// Ouverture de son secteur de tir (degrés).
+    #[schemars(range(min = 1.0, max = 360.0))]
+    pub ouverture: f64,
+}
+
+/// Navire, version minimale (UNITS.md, naval) : il navigue là où la mer dépasse son tirant
+/// d'eau (G-02), porte des unités et des embarcations, reçoit des hélicoptères sur son pont ;
+/// ni armes, ni carburant, ni avions. Valeurs publiques approchées, à vérifier (D-06).
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Navire {
@@ -1714,10 +1740,25 @@ pub struct Navire {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 1000000.0))]
     pub charge: f64,
+    /// Pont d'envol : des hélicoptères s'y posent et s'y ravitaillent.
+    #[serde(default)]
+    pub pont: Option<PontEnvol>,
     /// Modèle 3D (nom dans les modèles des véhicules de beta1-assets) : de l'affichage,
     /// hors du hash d'état.
     #[serde(default)]
     pub modele: Option<String>,
+}
+
+/// Pont d'envol d'un navire : des spots d'appontage, un hélicoptère chacun.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PontEnvol {
+    /// Hauteur du pont au-dessus de la flottaison (m).
+    #[schemars(range(min = 1.0, max = 40.0))]
+    pub hauteur: f64,
+    /// Spots, dans l'ordre où ils se remplissent (1 à 16) : écart au milieu du navire (m), vers
+    /// l'avant et vers bâbord.
+    pub spots: Vec<[f64; 2]>,
 }
 
 impl Navire {
@@ -1732,6 +1773,16 @@ impl Navire {
         borne("charge", self.charge, 0.0, 1_000_000.0, erreurs);
         if !self.embarcation && (self.chargement > 0.0 || self.charge > 0.0) {
             erreurs.push("chargement et charge : pour un engin de débarquement seulement (embarcation = true)".into());
+        }
+        if let Some(p) = &self.pont {
+            borne("pont.hauteur", p.hauteur, 1.0, 40.0, erreurs);
+            if !(1..=beta1_common::catalogue::MAX_SPOTS).contains(&p.spots.len()) {
+                erreurs.push(format!("pont.spots : {} spots, de 1 à 16", p.spots.len()));
+            }
+            for (k, x) in p.spots.iter().enumerate() {
+                borne(&format!("pont.spots[{k}] (avant)"), x[0], -self.longueur / 2.0, self.longueur / 2.0, erreurs);
+                borne(&format!("pont.spots[{k}] (bâbord)"), x[1], -self.largeur / 2.0, self.largeur / 2.0, erreurs);
+            }
         }
     }
 }
@@ -1823,6 +1874,16 @@ impl Aeronef {
         }
         if let Some(f) = &self.fret {
             f.verifier("fret", erreurs);
+        }
+        if self.armes.len() > beta1_common::catalogue::MAX_ARMES_UNITE {
+            erreurs.push(format!("{} armes : 4 au plus", self.armes.len()));
+        }
+        for (k, a) in self.armes.iter().enumerate() {
+            borne(&format!("armes[{k}].axe"), a.axe, 0.0, 360.0, erreurs);
+            borne(&format!("armes[{k}].ouverture"), a.ouverture, 1.0, 360.0, erreurs);
+        }
+        if !self.armes.is_empty() && self.hauteur_croisiere > f64::from(beta1_common::catalogue::HAUTEUR_TIR_MAX) {
+            erreurs.push("hauteur_croisiere : 255 m au plus pour un aéronef armé".to_owned());
         }
         borne("reservoir", self.reservoir, 1.0, 1.0e6, erreurs);
         borne("consommation", self.consommation, 0.0, 1.0e5, erreurs);

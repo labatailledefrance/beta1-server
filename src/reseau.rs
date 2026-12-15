@@ -76,12 +76,12 @@ use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
     ARMES_VUES, AeronefVue, AlerteVue, BUDGET_CONSTRUCTIONS, BUDGET_CORPS, BUDGET_DENSITES, BUDGET_FEUX, BatimentVue,
     CASE_DENSITE, CASES_DENSITE, CargaisonVue, ClientMessage, ConstructionsTile, CorpsTile, DensiteTile, Depart,
-    DepotVue, EtatVehicule, ExplosionVue, FeuTile, MAX_AERONEFS_VUS, MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE,
-    MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_FORMATIONS_VUES, MAX_LOTS, MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS,
-    MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS, MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS,
-    MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue, NavireVue, PhaseVol, Plages,
-    PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, ServerMessage,
-    Sorte, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet, handshake, niveau,
+    DepotVue, EtapeFret, EtatVehicule, ExplosionVue, FeuTile, FretVue, MAX_AERONEFS_VUS, MAX_BATIMENTS_VUS,
+    MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_FORMATIONS_VUES, MAX_LOTS, MAX_MUNITIONS_VUES,
+    MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS, MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS,
+    MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue, NavireVue, PhaseVol,
+    Plages, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES,
+    ServerMessage, Sorte, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet, handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -90,7 +90,9 @@ pub use itineraires::{Itineraires, SuiviItineraires};
 pub use suivi::Suivi;
 
 use crate::aeronefs::avion::Avion;
-use crate::aeronefs::{Aeronef, Emport, OrdreVol, Reservoir, Soute, Vol};
+use crate::aeronefs::navette::NavetteLargage;
+use crate::aeronefs::pont::SurPont;
+use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
 use crate::alertes::Alertes;
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
@@ -1023,14 +1025,32 @@ type VueAeronef = (
     &'static OrdreVol,
     &'static Emport,
     Option<&'static Avion>,
+    (&'static SurPont, &'static MissionFret, &'static NavetteLargage, Option<&'static Feu>),
 );
 
 /// Un aéronef tel que le client le voit.
 fn aeronef_vu(
     catalogue: &Catalogue,
-    (a, v, r, s, o, e, avion): (&Aeronef, &Vol, &Reservoir, &Soute, &OrdreVol, &Emport, Option<&Avion>),
+    (a, v, r, s, o, e, avion, (pont, mission, navette, feu)): <VueAeronef as bevy::ecs::query::QueryData>::Item<'_, '_>,
 ) -> AeronefVue {
     let plein = catalogue.aeronef(a.genre).map_or(1.0, |t| t.reservoir);
+    let dotation: u32 = catalogue.aeronef(a.genre).map_or(0, |t| t.armes.iter().map(|x| x.dotation.total()).sum());
+    let munitions = feu
+        .filter(|_| dotation > 0)
+        .map_or(0, |f| (f.munitions() as f32 / dotation as f32 * 255.0).ceil().clamp(0.0, 255.0) as u8);
+    let fret = match (&navette.0, mission.0) {
+        (Some(r), _) => Some(FretVue { etape: r.vue(), navette: true }),
+        (None, Some(m)) => Some(FretVue {
+            etape: match m.etape {
+                crate::unites::Etape::VersA => EtapeFret::VersDepot,
+                crate::unites::Etape::Chargement => EtapeFret::Chargement,
+                crate::unites::Etape::VersB => EtapeFret::VersDestination,
+                crate::unites::Etape::Dechargement => EtapeFret::Dechargement,
+            },
+            navette: false,
+        }),
+        (None, None) => None,
+    };
     // Un avion posé qui a un point où aller attend la piste : le client le montre.
     let but = match *o {
         OrdreVol::Poser { but } if v.phase != PhaseVol::Pose || avion.is_some() => {
@@ -1054,11 +1074,20 @@ fn aeronef_vu(
         but,
         patrouille,
         emport: e.0.min(255) as u8,
-        frappe: match *o {
-            OrdreVol::Frapper { de, a } | OrdreVol::Larguer { de, a } => Some((de, a)),
+        // L'axe d'une navette de largage se voit pendant toute la rotation.
+        frappe: match (*o, &navette.0) {
+            (OrdreVol::Frapper { de, a } | OrdreVol::Larguer { de, a }, _) => Some((de, a)),
+            (_, Some(r)) => Some((r.de, r.a)),
             _ => None,
         },
         emplacement: avion.and_then(|x| x.emplacement),
+        // Posé sur un pont, ou en route vers lui.
+        pont: match *o {
+            OrdreVol::Apponter { navire } => Some(navire),
+            _ => pont.0.map(|p| p.navire),
+        },
+        munitions,
+        fret,
     }
 }
 
@@ -1076,6 +1105,7 @@ fn broadcast_state(
         Query<VueAeronef>,
         (
             Query<crate::navires::VueNavire>,
+            Query<(&crate::navires::Navire, &crate::navires::OrdreNavire, &crate::navigation::RouteMer)>,
             Query<&crate::navires::Embarquee>,
             Query<(&crate::unites::Unite, &crate::unites::ABord)>,
         ),
@@ -1104,7 +1134,7 @@ fn broadcast_state(
 ) {
     shared.0.publish_tick(tick.0);
     // Tirs et explosions de chaque tick, gardés jusqu'à l'état suivant.
-    tirs.extend(tirs_lus.read().filter_map(|t| TirVue::new(t.de, t.vers, t.abat, t.arme.0, t.munition)));
+    tirs.extend(tirs_lus.read().filter_map(|t| TirVue::new(t.de, t.hauteur, t.vers, t.abat, t.arme.0, t.munition)));
     explosions.extend(explosions_lues.read().map(|x| {
         let b = catalogue.bombe(x.bombe);
         ExplosionVue {
@@ -1167,11 +1197,16 @@ fn broadcast_state(
         })
         .collect();
     vues.sort_unstable_by_key(|u| u.numero);
+    // Routes des navires, montrées comme les itinéraires des unités.
+    let (navires, routes_mer, embarquees, a_bord) = flotte;
+    for (n, o, trajet) in &routes_mer {
+        let but = crate::navires::but_de_route(o, trajet);
+        chemins.insert(n.numero, cache.itineraire(n.numero, but, trajet));
+    }
     cache.garder(&chemins);
     let mut vus: Vec<AeronefVue> = aeronefs.iter().map(|x| aeronef_vu(&catalogue, x)).collect();
     vus.sort_unstable_by_key(|a| a.numero);
     // Navires à flot : ce qu'ils ont à bord (unités, embarcations).
-    let (navires, embarquees, a_bord) = flotte;
     let mut charges: BTreeMap<u32, (usize, usize)> = BTreeMap::new();
     for (_, b) in &a_bord {
         charges.entry(b.vehicule).or_default().0 += 1;
@@ -1275,9 +1310,12 @@ fn broadcast_state(
             .iter()
             .map(|d| DepotVue {
                 numero: d.numero,
-                pos: d.pos,
+                // Une soute d'aviation bouge avec son navire : le client la trouve par celui-ci,
+                // et sa tile suffit (la liste ne change pas à chaque seconde de route).
+                pos: if d.navire.is_some() { Pos { tile: d.pos.tile, local: [0.0; 2] } } else { d.pos },
                 rayon: d.rayon,
                 mairie: d.mairie,
+                navire: d.navire,
                 stocks: d
                     .stocks
                     .iter()

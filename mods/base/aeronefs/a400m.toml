@@ -34,12 +34,12 @@ vitesse_roulage = 30.0
 # Gabarit des emplacements où il stationne (B-07) : ceux de gros porteur seulement.
 gabarit = "gros_porteur"
 
-# Fret : charge utile, soute (17,7 × 4 × 3,85 m), chargement par la rampe arrière (t/min) ;
-# à vérifier (D-06).
+# Fret : charge utile, soute (17,7 × 4 × 3,85 m), chargement par la rampe arrière (t/min) :
+# le plein en cinq minutes, choix de jeu (2026-12-15).
 [aeronef.fret]
 charge_utile = 37000.0
 volume = 340.0
-debit = 2.0
+debit = 7.5
 
 # Largage lourd (ordre Larguer) : plateformes sous voile, une ressource chacune. Charge par
 # plateforme, hauteur, descente et écart : à vérifier (D-06).

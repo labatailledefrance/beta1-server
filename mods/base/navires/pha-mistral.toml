@@ -1,8 +1,8 @@
 #:schema ../../../schema/objet.schema.json
 # PHA classe Mistral, porte-hélicoptères amphibie
 # (documentation/game-elements/units/naval/pha-mistral.md).
-# Version minimale : navigation, unités et EDA-R à bord ; ni hélicoptères, ni
-# armes, ni carburant. Valeurs publiques approchées, toutes à vérifier (D-06).
+# Version minimale : navigation, unités et engins de débarquement à bord, pont d'envol ;
+# ni hangar, ni armes, ni carburant. Valeurs publiques approchées, toutes à vérifier (D-06).
 [navire]
 # Environ 19 nœuds.
 vitesse = 35.0
@@ -17,3 +17,9 @@ vehicules = 60
 embarcations = 4
 portee_bruit = 3000.0
 modele = "pha-mistral"
+
+# Pont d'envol : six spots, de l'avant à l'arrière, sur bâbord (l'îlot est à tribord).
+# Ceux du modèle (beta1-assets, blender/provisoires.py) ; à vérifier.
+[navire.pont]
+hauteur = 15.6
+spots = [[70.0, 8.0], [40.0, 8.0], [10.0, 8.0], [-20.0, 8.0], [-50.0, 8.0], [-80.0, 8.0]]

@@ -17,7 +17,8 @@ src/
   zombies/            peuplement par lots, rangement, errance, perception, poursuite
   commandement.rs     organigramme des formations, ordres décomposés par le chef
   unites/             unités : ordres, trajets, tir, colonnes de véhicules, incinération
-  aeronefs/           hélicoptères et avions
+  aeronefs/           hélicoptères et avions, ponts d'envol des navires, navette de largage
+  navigation/         carte marine (profondeurs, dangers) et routes des navires
   navires.rs,
   navettes.rs         navires, engins de débarquement et leurs navettes vers la grève
   logistique.rs …     un fichier par autre domaine : logistique, véhicules, constructions,

@@ -153,7 +153,8 @@ fn operation() -> Vec<Pos> {
     assert!(unites(&mut a).iter().all(|x| x.1 == Some(eda)), "l'EDA-R n'était pas échouée");
 
     // À terre : elle vire, avance jusqu'à la côte (bord sud de la tile) et s'y échoue.
-    ordre(&mut a, eda, Consigne::Rejoindre { but: Pos::new(146, 6837, 0.0, 0.0) });
+    // Le point est à terre : sa route finit sur la côte la plus proche, au sud.
+    ordre(&mut a, eda, Consigne::Rejoindre { but: Pos::new(146, 6837, 0.0, -300.0) });
     let mut echouee = false;
     for _ in 0..20 * 400 {
         app::avancer_de(&mut a, 20);
@@ -359,4 +360,40 @@ fn navire_surcharge_refuse() {
     let deux = format!("{COMPAGNIE}{}", &COMPAGNIE[COMPAGNIE.find("[[scenario.formations]]").unwrap()..]);
     let e = scenario(&deux.replace("\"compagnie-infanterie\"", "\"regiment-infanterie\"")).unwrap_err();
     assert!(e.contains("à pied à bord, 450 places"), "{e}");
+}
+
+/// Un PHA et deux ferries à l'ouest de la tile d'essai, une île : ensemble, ils la contournent,
+/// mouillent de l'autre côté en rangs espacés, et ne touchent jamais terre.
+#[test]
+fn une_flotte_contourne_une_ile() {
+    let navire = |x: f64, genre: &str| {
+        format!("[[scenario.navires]]\nzone = \"LAMB93\"\nx = {x:.1}\ny = 6837500.0\ntype = \"{genre}\"\n\n")
+    };
+    let flotte = navire(143_000.0, "pha-mistral") + &navire(142_000.0, "ferry") + &navire(141_000.0, "ferry");
+    let mut a = monde_de(scenario(&flotte).unwrap());
+    let v = navires(&mut a);
+    let numeros: Vec<u32> = v.iter().map(|n| n.0).collect();
+    let but = Pos::new(150, 6837, 0.0, 0.0);
+    let message = OrdreJoueur { origine: 0, unites: numeros, consigne: Consigne::Rejoindre { but } };
+    a.world_mut().write_message(message);
+    let arrives = |a: &mut App| {
+        let mut q = a.world_mut().query::<&OrdreNavire>();
+        q.iter(a.world()).all(|o| *o == OrdreNavire::Tenir)
+    };
+    app::avancer_de(&mut a, 2);
+    assert!(!arrives(&mut a));
+    let mut tours = 0;
+    while !arrives(&mut a) {
+        app::avancer_de(&mut a, 40);
+        for (n, p, ..) in navires(&mut a) {
+            assert_ne!(p.unwrap().normalized().tile, T, "le navire {n} est passé sur l'île");
+        }
+        tours += 1;
+        assert!(tours < 1500, "jamais arrivés : {:?}", navires(&mut a));
+    }
+    let fin: Vec<Pos> = navires(&mut a).iter().map(|n| n.1.unwrap()).collect();
+    for (k, p) in fin.iter().enumerate() {
+        assert!(p.distance(but) < 1_500.0, "{p:?}");
+        assert!(fin[..k].iter().all(|q| q.distance(*p) > 450.0), "la place d'éviter : {fin:?}");
+    }
 }

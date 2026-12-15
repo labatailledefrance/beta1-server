@@ -230,6 +230,13 @@
       "description": "Aéronef. Valeurs publiques approchées, à vérifier (D-06).",
       "type": "object",
       "properties": {
+        "armes": {
+          "description": "Armes de bord, servies par l'équipage (`[[aeronef.armes]]`, 4 au plus) : elles tirent\nseules, en vol comme posé, chacune dans son secteur ; la même peut y être deux fois, une\npar bord. La hauteur de croisière d'un aéronef armé ne dépasse pas 255 m.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArmeDeBord"
+          }
+        },
         "carburant": {
           "description": "Carburant (identifiant d'un objet `ressource`).",
           "type": "string"
@@ -574,6 +581,41 @@
         "touche_plancher",
         "facteur_mouvement",
         "portee_bruit"
+      ]
+    },
+    "ArmeDeBord": {
+      "description": "Une arme de bord d'un aéronef : mitrailleuse de sabord.",
+      "type": "object",
+      "properties": {
+        "arme": {
+          "description": "Arme (identifiant d'un objet `arme`), ni en tourelle ni à tir indirect.",
+          "type": "string"
+        },
+        "axe": {
+          "description": "Milieu de son secteur de tir (degrés depuis le nez, sens horaire) : 90 à droite, 270 à\ngauche.",
+          "type": "number",
+          "format": "double",
+          "maximum": 360.0,
+          "minimum": 0.0
+        },
+        "dotation": {
+          "description": "Coups portés au départ : un nombre, ou une liste par munition de l'arme.",
+          "$ref": "#/$defs/DotationArme"
+        },
+        "ouverture": {
+          "description": "Ouverture de son secteur de tir (degrés).",
+          "type": "number",
+          "format": "double",
+          "maximum": 360.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "arme",
+        "dotation",
+        "axe",
+        "ouverture"
       ]
     },
     "ArmeUnite": {
@@ -1676,7 +1718,7 @@
       ]
     },
     "Navire": {
-      "description": "Navire, version minimale (UNITS.md, naval) : il navigue en ligne droite là où la mer\ndépasse son tirant d'eau (G-02), porte des unités et des embarcations ; ni armes, ni\ncarburant, ni avions. Valeurs publiques approchées, à vérifier (D-06).",
+      "description": "Navire, version minimale (UNITS.md, naval) : il navigue là où la mer dépasse son tirant\nd'eau (G-02), porte des unités et des embarcations, reçoit des hélicoptères sur son pont ;\nni armes, ni carburant, ni avions. Valeurs publiques approchées, à vérifier (D-06).",
       "type": "object",
       "properties": {
         "charge": {
@@ -1738,6 +1780,17 @@
           "maximum": 65535,
           "minimum": 0
         },
+        "pont": {
+          "description": "Pont d'envol : des hélicoptères s'y posent et s'y ravitaillent.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PontEnvol"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "portee_bruit": {
           "description": "Portée du bruit de ses moteurs en marche (m) : les zombies qui l'entendent y vont.",
           "type": "number",
@@ -1796,6 +1849,15 @@
             "null"
           ],
           "default": null
+        },
+        "aviation": {
+          "description": "Soute d'aviation, par ressource : le carburant et les munitions des hélicoptères posés\nsur son pont d'envol ; les navettes ne la débarquent pas.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          },
+          "default": {}
         },
         "cap": {
           "description": "Cap (degrés, 0 = nord, sens horaire) ; 0 par défaut.",
@@ -2474,6 +2536,37 @@
       "additionalProperties": false,
       "required": [
         "constructions"
+      ]
+    },
+    "PontEnvol": {
+      "description": "Pont d'envol d'un navire : des spots d'appontage, un hélicoptère chacun.",
+      "type": "object",
+      "properties": {
+        "hauteur": {
+          "description": "Hauteur du pont au-dessus de la flottaison (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 40.0,
+          "minimum": 1.0
+        },
+        "spots": {
+          "description": "Spots, dans l'ordre où ils se remplissent (1 à 16) : écart au milieu du navire (m), vers\nl'avant et vers bâbord.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "maxItems": 2,
+            "minItems": 2
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "hauteur",
+        "spots"
       ]
     },
     "Rectangle": {

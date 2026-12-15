@@ -36,6 +36,8 @@ use beta1_common::codec::{Invalid, Reader, Writer};
 use beta1_common::geo::{Pos, TileId};
 
 use crate::aeronefs::avion::Avion;
+use crate::aeronefs::navette::NavetteLargage;
+use crate::aeronefs::pont::SurPont;
 use crate::aeronefs::{Aeronef, AeronefsEnAttente, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
@@ -67,7 +69,7 @@ pub const ARCHIVES: &str = "archives";
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 15;
+pub const FORMAT: u32 = 16;
 /// Octets lus au début d'un fichier pour son en-tête (largement plus que l'en-tête).
 const OCTETS_ENTETE: u64 = 64 * 1024;
 
@@ -194,8 +196,24 @@ pub struct AeronefSauve {
     pub avion: Option<Avion>,
     pub mission: MissionFret,
     pub cargaison: Option<Cargaison>,
+    pub pont: SurPont,
+    pub navette: NavetteLargage,
+    pub feu: Option<Feu>,
 }
-sauver_struct!(AeronefSauve { aeronef, vol, reservoir, soute, ordre, emport, avion, mission, cargaison });
+sauver_struct!(AeronefSauve {
+    aeronef,
+    vol,
+    reservoir,
+    soute,
+    ordre,
+    emport,
+    avion,
+    mission,
+    cargaison,
+    pont,
+    navette,
+    feu
+});
 
 /// Un navire : à flot ([`crate::navires::Nage`]) ou à bord d'un autre.
 #[derive(Debug, Clone, PartialEq)]
@@ -205,8 +223,9 @@ pub struct NavireSauve {
     pub embarquee: Option<crate::navires::Embarquee>,
     pub ordre: crate::navires::OrdreNavire,
     pub cale: crate::navires::Cale,
+    pub trajet: crate::navigation::RouteMer,
 }
-sauver_struct!(NavireSauve { navire, nage, embarquee, ordre, cale });
+sauver_struct!(NavireSauve { navire, nage, embarquee, ordre, cale, trajet });
 
 /// Compteurs du monde.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -266,6 +285,8 @@ pub struct Etat {
     pub champs: ChampsSauves,
     /// Itinéraires en calcul : (unité, but, tick de reprise).
     pub itineraires_en_cours: Vec<(u32, Pos, u64)>,
+    /// Routes maritimes en calcul : (navire, but, tick de reprise).
+    pub routes_en_cours: Vec<(u32, Pos, u64)>,
     /// Tiles en cours de lecture : (tile, tick de mise en service).
     pub chargements: Vec<(TileId, u64)>,
     /// Événements de santé en attente de la prochaine mise à jour.
@@ -300,6 +321,7 @@ sauver_struct!(Etat {
     constructions_en_attente,
     champs,
     itineraires_en_cours,
+    routes_en_cours,
     chargements,
     file_sante,
     carte_sanitaire,
@@ -397,10 +419,32 @@ pub fn entete_du_fichier(chemin: &Path) -> Result<Entete, String> {
     lire_entete(&debut)
 }
 
+/// Format d'un fichier qui commence comme un instantané, quel que soit ce format.
+fn format_du_fichier(chemin: &Path) -> Option<u32> {
+    use std::io::Read;
+    let mut debut = [0u8; 12];
+    std::fs::File::open(chemin).ok()?.read_exact(&mut debut).ok()?;
+    let mut r = Reader::new(&debut);
+    (r.bytes::<8>().ok()? == MAGIQUE).then(|| r.u32().ok())?
+}
+
+/// Range `fichier` dans les archives, sous `nom`.
+fn archiver(dossier: &Path, fichier: &Path, nom: &str) -> std::io::Result<()> {
+    let a = dossier.join(ARCHIVES);
+    std::fs::create_dir_all(&a)?;
+    std::fs::rename(fichier, a.join(nom))?;
+    std::fs::File::open(&a)?.sync_all()?;
+    info!("instantané d'une partie finie archivé : {ARCHIVES}/{nom}");
+    Ok(())
+}
+
 /// Écrit l'instantané `e` (`octets`, son encodage) dans `dossier` sans jamais laisser de
 /// fichier à moitié écrit, puis ne garde que les [`GARDES`] plus récents de son monde. D'un
 /// autre monde, le plus récent est archivé ([`ARCHIVES`], nommé par son tick et son hash
-/// d'état) et les autres supprimés ; un fichier illisible est supprimé.
+/// d'état) et les autres supprimés. D'un autre **format**, dont l'en-tête ne se lit plus, le
+/// plus récent de chaque format est archivé aussi, sous son nom et son format : une mise à jour
+/// du serveur qui change le format finit un monde comme une autre (H-07). Un fichier qui n'est
+/// pas un instantané est supprimé.
 pub fn ecrire(dossier: &Path, e: &Entete, octets: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let nom = nom(e.tick);
@@ -416,19 +460,24 @@ pub fn ecrire(dossier: &Path, e: &Entete, octets: &[u8]) -> std::io::Result<()> 
     let mut gardes = 0;
     // Mondes finis dont le plus récent instantané est archivé : (serveur, catalogue, tiles).
     let mut archives: std::collections::BTreeSet<(String, [u8; 32], String)> = Default::default();
+    let mut formats: std::collections::BTreeSet<u32> = Default::default();
     for f in instantanes(dossier) {
+        if let Some(x) = format_du_fichier(&f).filter(|x| *x != FORMAT) {
+            if formats.insert(x) {
+                let tronc = f.file_stem().and_then(|n| n.to_str()).unwrap_or("monde").to_owned();
+                archiver(dossier, &f, &format!("{tronc}-format{x}.lbdf"))?;
+            } else {
+                std::fs::remove_file(f)?;
+            }
+            continue;
+        }
         match entete_du_fichier(&f) {
             Ok(x) if x.reprendre_dans(e).is_ok() && gardes < GARDES => gardes += 1,
             Ok(x)
                 if x.reprendre_dans(e).is_err()
                     && archives.insert((x.serveur.clone(), x.catalogue, x.publication.clone())) =>
             {
-                let a = dossier.join(ARCHIVES);
-                std::fs::create_dir_all(&a)?;
-                let nom = format!("monde-{:016}-{:016x}.lbdf", x.tick, x.hash);
-                std::fs::rename(&f, a.join(&nom))?;
-                std::fs::File::open(&a)?.sync_all()?;
-                info!("instantané du tick {} d'une partie finie archivé : {}/{nom}", x.tick, ARCHIVES);
+                archiver(dossier, &f, &format!("monde-{:016}-{:016x}.lbdf", x.tick, x.hash))?;
             }
             _ => std::fs::remove_file(f)?,
         }
@@ -532,6 +581,7 @@ type LectureAeronef = (
     Option<&'static Avion>,
     &'static MissionFret,
     Option<&'static Cargaison>,
+    (&'static SurPont, &'static NavetteLargage, Option<&'static Feu>),
 );
 
 /// Copie l'état (système : [`photographier`] le lance sur un `World`).
@@ -569,7 +619,13 @@ fn photo(
         Res<Bilan>,
         Res<crate::logistique::Incineres>,
     ),
-    (champs, planifications, chargements, corps): (Res<Champs>, Res<Planifications>, Res<Chargements>, Res<Corps>),
+    (champs, planifications, routeur, chargements, corps): (
+        Res<Champs>,
+        Res<Planifications>,
+        Res<crate::navigation::Routeur>,
+        Res<Chargements>,
+        Res<Corps>,
+    ),
     (file_sante, carte_sanitaire, zombies_dedans, organigramme): (
         Res<crate::sante::FileSante>,
         Res<crate::sante::CarteSanitaire>,
@@ -583,6 +639,7 @@ fn photo(
             Option<&crate::navires::Embarquee>,
             &crate::navires::OrdreNavire,
             &crate::navires::Cale,
+            &crate::navigation::RouteMer,
         )>,
         Res<crate::navires::NaviresEnAttente>,
         Res<crate::navires::NumerosNavires>,
@@ -644,7 +701,7 @@ fn photo(
     u.sort_unstable_by_key(|x| x.unite.numero);
     let mut a: Vec<AeronefSauve> = aeronefs
         .iter()
-        .map(|(aeronef, vol, reservoir, soute, ordre, emport, avion, mission, cargaison)| AeronefSauve {
+        .map(|(aeronef, vol, reservoir, soute, ordre, emport, avion, mission, cargaison, x)| AeronefSauve {
             aeronef: *aeronef,
             vol: *vol,
             reservoir: *reservoir,
@@ -654,17 +711,21 @@ fn photo(
             avion: avion.copied(),
             mission: *mission,
             cargaison: cargaison.cloned(),
+            pont: *x.0,
+            navette: x.1.clone(),
+            feu: x.2.cloned(),
         })
         .collect();
     a.sort_unstable_by_key(|x| x.aeronef.numero);
     let mut n: Vec<NavireSauve> = navires
         .iter()
-        .map(|(navire, nage, embarquee, ordre, cale)| NavireSauve {
+        .map(|(navire, nage, embarquee, ordre, cale, trajet)| NavireSauve {
             navire: *navire,
             nage: nage.copied(),
             embarquee: embarquee.copied(),
             ordre: *ordre,
             cale: cale.clone(),
+            trajet: trajet.clone(),
         })
         .collect();
     n.sort_unstable_by_key(|x| x.navire.numero);
@@ -704,6 +765,7 @@ fn photo(
         constructions_en_attente: attente_constructions.0.clone(),
         champs: champs.sauver(),
         itineraires_en_cours: planifications.en_cours(),
+        routes_en_cours: routeur.en_cours(),
         chargements: chargements.en_cours(),
         file_sante: file_sante.clone(),
         carte_sanitaire: carte_sanitaire.clone(),
