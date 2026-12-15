@@ -14,5 +14,8 @@ largeur = 12.8
 passagers = 120
 vehicules = 2
 embarcation = true
+# Dix minutes bord à bord d'un navire (hypothèse) ; stocks : sa charge, environ 80 t.
+chargement = 600.0
+charge = 80000.0
 portee_bruit = 1500.0
 modele = "eda-r"

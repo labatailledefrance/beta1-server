@@ -1,0 +1,14 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe sanitaire (D-01).
+# Ramassage et évacuation des corps (A-16) : six équipiers sanitaires et leur camion, sans armement.
+[formation]
+echelon = "groupe"
+membres = [
+  "equipier-sanitaire",
+  "equipier-sanitaire",
+  "equipier-sanitaire",
+  "equipier-sanitaire",
+  "equipier-sanitaire",
+  "equipier-sanitaire",
+  "gbc-180",
+]

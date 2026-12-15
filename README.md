@@ -18,14 +18,16 @@ src/
   commandement.rs     organigramme des formations, ordres décomposés par le chef
   unites/             unités : ordres, trajets, tir, colonnes de véhicules, incinération
   aeronefs/           hélicoptères et avions
+  navires.rs,
+  navettes.rs         navires, engins de débarquement et leurs navettes vers la grève
   logistique.rs …     un fichier par autre domaine : logistique, véhicules, constructions,
                       feu, frappes aériennes, corps, santé, alertes, météo, hash d'état,
                       vue contrôle (zombies et cadavres par commune, totaux de la partie)
   sauvegarde/         instantanés du monde, reprise au redémarrage, archives des mondes finis
   reseau.rs, reseau/  WebSocket, handshake, envoi de l'état à chaque client
 mods/base/            contenu du jeu : un fichier TOML par objet (unités, armes, ressources,
-                      aéronefs, scénario, régiments, formations, règles de santé, surcharges
-                      de marée…),
+                      aéronefs, navires, scénario, régiments, formations, règles de santé,
+                      surcharges de marée…),
                       textes en Fluent dans locales/fr/
 schema/               JSON Schemas des fichiers de mods, pour l'autocomplétion dans l'éditeur
 tests/                tests d'intégration

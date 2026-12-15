@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Régiment de transmissions (D-01) : 124 hommes, 32 véhicules.
+# Ses opérateurs radio guident aussi les frappes à leur portée. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "regiment"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "vbl"]
+subordonnees = [{ formation = "compagnie-transmissions", nombre = 3 }]
+ecart = 600.0

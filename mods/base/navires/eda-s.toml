@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# EDA-S, engin de débarquement amphibie standard
+# (documentation/game-elements/units/naval/engins-de-debarquement.md).
+# Successeur des CTM : 28,5 m sur 7 m, 11 nœuds en charge, 65 t de charge nominale. Tirant d'eau,
+# passagers et durée de chargement : hypothèses, à vérifier (D-06) ; comme l'EDA-R, les
+# véhicules sont comptés et non pesés.
+[navire]
+# 11 nœuds en charge.
+vitesse = 20.4
+virage = 5.0
+tirant_eau = 1.3
+longueur = 28.5
+largeur = 7.0
+passagers = 80
+vehicules = 2
+embarcation = true
+# Dix minutes bord à bord d'un navire ; stocks : sa charge nominale.
+chargement = 600.0
+charge = 65000.0
+portee_bruit = 1500.0
+modele = "eda-s"

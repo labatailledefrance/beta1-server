@@ -1,0 +1,16 @@
+#:schema ../../../schema/objet.schema.json
+# Compagnie d'infanterie sur Serval (D-01) : 60 hommes, 10 véhicules.
+# Commandement et trois sections. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "compagnie"
+membres = [
+  "chef-de-groupe",
+  "operateur-radio-jtac",
+  "infirmier",
+  "infirmier",
+  "tireur-de-precision",
+  "tireur-de-precision",
+  "pvp",
+]
+subordonnees = [{ formation = "section-serval", nombre = 3 }]
+ecart = 180.0

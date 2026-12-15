@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe de maintenance (D-01).
+# Mécaniciens et leur camion-atelier : faute de type d'unité, des fusiliers en tiennent la place.
+[formation]
+echelon = "groupe"
+membres = ["chef-de-groupe", "fusilier", "fusilier", "fusilier", "fusilier", "gbc-180"]

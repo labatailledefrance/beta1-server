@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe de transmissions (D-01).
+# Trois opérateurs radio, un homme de garde, leur VT4.
+[formation]
+echelon = "groupe"
+membres = ["operateur-radio-jtac", "operateur-radio-jtac", "operateur-radio-jtac", "fusilier", "vt4"]

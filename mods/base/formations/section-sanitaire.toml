@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Section sanitaire (D-01).
+# Trois groupes.
+[formation]
+echelon = "section"
+subordonnees = [{ formation = "groupe-sanitaire", nombre = 3 }]
+ecart = 40.0

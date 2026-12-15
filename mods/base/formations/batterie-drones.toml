@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Batterie de drones (D-01) : 27 hommes, 10 véhicules.
+# Neuf groupes de télépilotes. À vérifier.
+[formation]
+echelon = "compagnie"
+membres = ["griffon-epc"]
+subordonnees = [{ formation = "section-drones", nombre = 3 }]
+ecart = 300.0

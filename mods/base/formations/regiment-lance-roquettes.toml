@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Régiment de lance-roquettes (D-01) : 10 hommes, 27 véhicules.
+# Huit lance-roquettes unitaires. À vérifier.
+[formation]
+echelon = "regiment"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "vbl"]
+subordonnees = [
+  { formation = "batterie-lru", nombre = 2 },
+  { formation = "compagnie-logistique" },
+]
+ecart = 800.0

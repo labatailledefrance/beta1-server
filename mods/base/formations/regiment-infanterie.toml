@@ -1,10 +1,13 @@
 #:schema ../../../schema/objet.schema.json
-# Régiment d'infanterie (D-01) : son état-major et quatre compagnies de combat, à 500 m
-# (352 hommes). Faute de types d'unités, un chef de groupe tient la place du chef de corps ;
-# la compagnie de commandement et de logistique et la compagnie d'appui viendront avec leurs
-# véhicules. Composition : hypothèse de jeu, à vérifier.
+# Régiment d'infanterie (D-01) : 358 hommes, 9 véhicules.
+# Infanterie à pied, celle de la brigade de garnison (G-06) : son état-major, quatre compagnies
+# de combat à 500 m et sa compagnie de commandement et de logistique. Faute de types d'unités,
+# un chef de groupe tient la place du chef de corps. Composition : hypothèse de jeu, à vérifier.
 [formation]
 echelon = "regiment"
 membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier"]
-subordonnees = [{ formation = "compagnie-infanterie", nombre = 4 }]
+subordonnees = [
+  { formation = "compagnie-infanterie", nombre = 4 },
+  { formation = "compagnie-logistique" },
+]
 ecart = 500.0

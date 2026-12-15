@@ -1181,7 +1181,7 @@ fn broadcast_state(
     }
     let mut flotte_vue: Vec<NavireVue> = navires
         .iter()
-        .map(|x| crate::navires::navire_vu(x, charges.get(&x.0.numero).copied().unwrap_or_default()))
+        .map(|x| crate::navires::navire_vu(&catalogue, x, charges.get(&x.0.numero).copied().unwrap_or_default()))
         .collect();
     flotte_vue.sort_unstable_by_key(|n| n.numero);
     // Bombes en vol : position au tick de l'état, déduite du largage.

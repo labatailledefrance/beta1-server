@@ -67,7 +67,7 @@ pub const ARCHIVES: &str = "archives";
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 14;
+pub const FORMAT: u32 = 15;
 /// Octets lus au début d'un fichier pour son en-tête (largement plus que l'en-tête).
 const OCTETS_ENTETE: u64 = 64 * 1024;
 
@@ -204,8 +204,9 @@ pub struct NavireSauve {
     pub nage: Option<crate::navires::Nage>,
     pub embarquee: Option<crate::navires::Embarquee>,
     pub ordre: crate::navires::OrdreNavire,
+    pub cale: crate::navires::Cale,
 }
-sauver_struct!(NavireSauve { navire, nage, embarquee, ordre });
+sauver_struct!(NavireSauve { navire, nage, embarquee, ordre, cale });
 
 /// Compteurs du monde.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -581,6 +582,7 @@ fn photo(
             Option<&crate::navires::Nage>,
             Option<&crate::navires::Embarquee>,
             &crate::navires::OrdreNavire,
+            &crate::navires::Cale,
         )>,
         Res<crate::navires::NaviresEnAttente>,
         Res<crate::navires::NumerosNavires>,
@@ -657,11 +659,12 @@ fn photo(
     a.sort_unstable_by_key(|x| x.aeronef.numero);
     let mut n: Vec<NavireSauve> = navires
         .iter()
-        .map(|(navire, nage, embarquee, ordre)| NavireSauve {
+        .map(|(navire, nage, embarquee, ordre, cale)| NavireSauve {
             navire: *navire,
             nage: nage.copied(),
             embarquee: embarquee.copied(),
             ordre: *ordre,
+            cale: cale.clone(),
         })
         .collect();
     n.sort_unstable_by_key(|x| x.navire.numero);

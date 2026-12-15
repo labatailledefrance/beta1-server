@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Section de travaux (D-01).
+# Trois groupes.
+[formation]
+echelon = "section"
+subordonnees = [{ formation = "groupe-travaux", nombre = 3 }]
+ecart = 60.0

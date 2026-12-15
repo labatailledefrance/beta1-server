@@ -12,9 +12,9 @@
 //! d'une seconde ne change pas le résultat. Comme un journal d'événements rejoué à chaque
 //! intervalle de collecte, plutôt qu'une alerte traitée à chaud.
 //!
-//! - **Besoins** : faim et soif montent ; au-delà du seuil, la personne demande une ration
-//!   ou de l'eau au dépôt à portée (ou à un véhicule logistique arrêté près d'elle,
-//!   [`crate::logistique`]) ; servie, sa jauge retombe à zéro. Par temps froid, elle demande
+//! - **Besoins** : faim et soif montent (sauf à bord d'un navire, qui nourrit ses passagers) ;
+//!   au-delà du seuil, la personne demande une ration ou de l'eau au dépôt à portée (ou à un
+//!   véhicule logistique arrêté près d'elle, [`crate::logistique`]) ; servie, sa jauge retombe à zéro. Par temps froid, elle demande
 //!   aussi des vêtements chauds et une couverture, gardés ensuite.
 //! - **Fatigue** : la marche, la course, le travail et le combat la font monter, le repos
 //!   la fait baisser. Elle augmente le risque d'accident et de maladie.
@@ -792,7 +792,7 @@ fn mettre_a_jour(
     (actives, stocks, donnees): (Res<TilesActives>, Res<Stocks>, Res<Donnees>),
     zombies: Query<&Zombies>,
     vehicules: Query<(&Unite, &Mobile), Without<Sante>>,
-    aeronefs: Query<&Aeronef>,
+    (aeronefs, navires): (Query<&Aeronef>, Query<&crate::navires::Navire>),
     affectations: Res<Affectations>,
     mut livraisons: MessageReader<Livraison>,
     mut file: ResMut<FileSante>,
@@ -814,6 +814,12 @@ fn mettre_a_jour(
     let en_marche: BTreeMap<u32, bool> =
         vehicules.iter().map(|(u, m)| (u.numero, m.vitesse[0].hypot(m.vitesse[1]) >= ARRET)).collect();
     let volants: std::collections::BTreeSet<u32> = aeronefs.iter().map(|a| a.numero).collect();
+    // Navires qui nourrissent leurs passagers : tous, sauf les engins de débarquement.
+    let nourriciers: std::collections::BTreeSet<u32> = navires
+        .iter()
+        .filter(|n| catalogue.navire(n.genre).is_some_and(|t| !t.embarcation))
+        .map(|n| n.numero)
+        .collect();
     let mut liste: Vec<_> = personnes.iter_mut().collect();
     liste.sort_unstable_by_key(|(u, ..)| u.numero);
     // Soins des infirmiers, avant les suites des blessures.
@@ -879,9 +885,13 @@ fn mettre_a_jour(
         }
         s.reserve[0] += recues.get(&(u.numero, r.medicaments)).copied().unwrap_or(0.0);
         s.reserve[1] += recues.get(&(u.numero, r.materiel)).copied().unwrap_or(0.0);
-        // Besoins.
-        jauge(&mut s.faim, r.faim_par_heure * h);
-        jauge(&mut s.soif, r.soif_par_heure * h);
+        // Besoins ; à bord d'un navire, les vivres et l'eau du bord (G-06).
+        if a_bord.is_some_and(|b| nourriciers.contains(&b.vehicule)) {
+            (s.faim, s.soif) = (0.0, 0.0);
+        } else {
+            jauge(&mut s.faim, r.faim_par_heure * h);
+            jauge(&mut s.soif, r.soif_par_heure * h);
+        }
         let mut fatigue = 0.0;
         if !a_l_arret {
             fatigue += if course { r.fatigue_course_par_heure } else { r.fatigue_marche_par_heure };

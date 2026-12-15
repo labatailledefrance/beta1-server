@@ -47,7 +47,7 @@ use beta1_common::rng::hash3;
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::determinisme::pos_bits;
-use crate::unites::{Mobile, OrdreJoueur, ReceptionOrdres, Unite};
+use crate::unites::{ABord, Mobile, OrdreJoueur, ReceptionOrdres, Unite};
 
 /// Écart entre les subordonnées d'une formation sans modèle (m).
 pub const ECART_AD_HOC: f32 = 30.0;
@@ -152,7 +152,7 @@ crate::sauvegarde::format::sauver_struct!(Formation {
     depuis,
     dissoute,
 });
-crate::sauvegarde::format::sauver_struct!(Organigramme { formations, prochaine, propres });
+crate::sauvegarde::format::sauver_struct!(Organigramme { formations, prochaine, propres, arrivees });
 
 /// Membres directs de chaque formation : (rang, numéro), croissants.
 pub type Membres = BTreeMap<u32, Vec<(u16, u32)>>;
@@ -166,6 +166,9 @@ pub struct Organigramme {
     pub prochaine: u32,
     /// Unités à l'ordre propre : leur chef ne le remplace pas.
     pub propres: BTreeSet<u32>,
+    /// Unités mises à terre par un navire au tick d'avant (G-06), qui prendront la consigne de
+    /// leur formation : ici, et pas dans un message, pour survivre à un instantané.
+    pub arrivees: BTreeSet<u32>,
 }
 
 /// La consigne dure : rattachée, une unité la reçoit aussi (tenir, rejoindre, bâtir…) ; les
@@ -180,7 +183,8 @@ pub fn durable(c: &Consigne) -> bool {
         | Consigne::Ravitailler { .. }
         | Consigne::Decontaminer { .. }
         | Consigne::Approvisionner { .. }
-        | Consigne::Incinerer { .. } => true,
+        | Consigne::Incinerer { .. }
+        | Consigne::Transborder { .. } => true,
         Consigne::Charger { navette, .. } => *navette,
         Consigne::Embarquer { .. }
         | Consigne::Debarquer
@@ -402,7 +406,8 @@ impl Organigramme {
                 let cap = cap.unwrap_or_else(|| self.formations.get(&n).map_or(NORD, |f| f.cap));
                 self.repartir(n, *but, cap, tick, membres, sortie);
             }
-            Consigne::Detacher | Consigne::Rattacher { .. } => {}
+            // Une navette est l'ordre d'un engin de débarquement, pas d'une formation.
+            Consigne::Detacher | Consigne::Rattacher { .. } | Consigne::Transborder { .. } => {}
             _ => {
                 let unites: Vec<u32> =
                     self.unites(n, membres).into_iter().filter(|u| !self.propres.contains(u)).collect();
@@ -468,6 +473,33 @@ impl Organigramme {
         }
     }
 
+    /// Place du commandement (membres directs) de `n` pour sa consigne `Rejoindre` vers `but`.
+    fn place_commandement(&self, n: u32, but: Pos, membres: &Membres) -> Pos {
+        let Some(f) = self.formations.get(&n) else { return but };
+        let vivantes = f.subordonnees.iter().filter(|&&s| !self.unites(s, membres).is_empty()).count();
+        dispositif(but, f.cap, f.ecart, vivantes).0
+    }
+
+    /// Des unités de la formation `n` viennent d'être mises à terre par un navire : ses membres
+    /// directs non propres prennent sa consigne en cours, si elle dure. Pour rejoindre, tous se
+    /// reforment autour de ceux qui arrivent ; pour tenir, rien à faire : elles tiennent déjà.
+    fn reprendre(&self, n: u32, arrivees: &[u32], membres: &Membres) -> Option<(Vec<u32>, Consigne)> {
+        let c = self.formations.get(&n).map(|f| &f.consigne).filter(|c| durable(c) && **c != Consigne::Tenir)?;
+        let directs = |tous: bool| -> Vec<u32> {
+            let mut v: Vec<u32> = membres.get(&n).map(|m| m.iter().map(|&(_, u)| u).collect()).unwrap_or_default();
+            v.retain(|u| !self.propres.contains(u) && (tous || arrivees.contains(u)));
+            v.sort_unstable();
+            v
+        };
+        let (unites, consigne) = match c {
+            Consigne::Rejoindre { but } => {
+                (directs(true), Consigne::Rejoindre { but: self.place_commandement(n, *but, membres) })
+            }
+            c => (directs(false), c.clone()),
+        };
+        (!unites.is_empty()).then_some((unites, consigne))
+    }
+
     /// Plus rien n'est propre sous `n` (elle comprise) : ses subordonnées et ses unités
     /// reprennent l'ordre de leur chef.
     fn liberer(&mut self, n: u32, membres: &Membres) {
@@ -529,6 +561,26 @@ impl Organigramme {
         }
     }
 
+    /// Navire qui porte chaque formation, subordonnées comprises : celui de sa première unité à
+    /// bord, dans l'ordre des formations, un engin de débarquement seulement à défaut d'un
+    /// navire. `a_bord` : la première unité à bord de chaque formation (engin, rang, navire).
+    fn porteurs(&self, a_bord: &BTreeMap<u32, (bool, u16, u32)>) -> BTreeMap<u32, u32> {
+        let mut premiers: BTreeMap<u32, (bool, u32, u32)> = BTreeMap::new();
+        for (&f, &(engin, _, navire)) in a_bord {
+            let (x, mut n) = ((engin, f, navire), Some(f));
+            // Borné comme [`Self::sommet`] ; il s'arrête dès qu'une autre passe avant elle.
+            for _ in 0..=self.formations.len() {
+                let Some(k) = n else { break };
+                if premiers.get(&k).is_some_and(|y| *y <= x) {
+                    break;
+                }
+                premiers.insert(k, x);
+                n = self.formations.get(&k).and_then(|f| f.parent);
+            }
+        }
+        premiers.into_iter().map(|(f, (_, _, navire))| (f, navire)).collect()
+    }
+
     /// Empreinte pour le hash d'état : formations et unités propres, dans l'ordre.
     pub fn empreinte(&self) -> u64 {
         let mut h = hash3(u64::from(self.prochaine), self.formations.len() as u64, self.propres.len() as u64);
@@ -548,6 +600,9 @@ impl Organigramme {
         }
         for &u in &self.propres {
             h = hash3(h, u64::from(u), 2);
+        }
+        for &u in &self.arrivees {
+            h = hash3(h, u64::from(u), 3);
         }
         h
     }
@@ -587,6 +642,7 @@ impl Plugin for CommandementPlugin {
             .add_message::<OrdreRecu>()
             .add_message::<Affectation>()
             .add_systems(FixedUpdate, decomposer.in_set(Phase::Entrees).in_set(ReceptionOrdres).in_set(Decomposition))
+            .add_systems(FixedUpdate, noter_arrivees.in_set(Phase::Nettoyage))
             .add_systems(FixedUpdate, voir.in_set(Phase::Sortie).in_set(VueSet));
     }
 }
@@ -607,6 +663,13 @@ fn effectifs<'a>(unites: impl Iterator<Item = (&'a Unite, Option<&'a Mobile>)>) 
     (membres, positions)
 }
 
+/// Note les unités mises à terre à ce tick ; au suivant, au sol, elles suivent leur formation.
+fn noter_arrivees(mut lues: MessageReader<crate::navires::MiseATerre>, mut organigramme: ResMut<Organigramme>) {
+    if !lues.is_empty() {
+        organigramme.arrivees.extend(lues.read().map(|x| x.unite));
+    }
+}
+
 /// Décompose les ordres reçus, dans l'ordre de réception, en ordres à des unités.
 fn decomposer(
     tick: Res<Tick>,
@@ -617,12 +680,25 @@ fn decomposer(
     mut affectations: MessageWriter<Affectation>,
 ) {
     let recus: Vec<&OrdreRecu> = lus.read().collect();
-    if recus.is_empty() {
+    if recus.is_empty() && organigramme.arrivees.is_empty() {
         return;
     }
     let (mut membres, positions) = effectifs(unites.iter());
     let connues: BTreeSet<u32> = unites.iter().map(|(u, _)| u.numero).collect();
     let o = &mut *organigramme;
+    let arrivees = std::mem::take(&mut o.arrivees);
+    // Mises à terre par un navire au tick d'avant (G-06) : elles suivent leur formation.
+    if !arrivees.is_empty() {
+        let mut par_formation: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        for (u, _) in unites.iter().filter(|(u, _)| arrivees.contains(&u.numero)) {
+            par_formation.entry(u.formation).or_default().push(u.numero);
+        }
+        for (n, v) in par_formation {
+            if let Some((unites, consigne)) = o.reprendre(n, &v, &membres) {
+                ordres.write(OrdreJoueur { origine: 0, unites, consigne });
+            }
+        }
+    }
     for r in recus {
         let mut sortie: Vec<(Vec<u32>, Consigne)> = Vec::new();
         match (&r.cible, &r.consigne) {
@@ -693,9 +769,7 @@ fn decomposer(
                 let consigne = o.formations.get(a).map(|f| f.consigne.clone()).filter(durable);
                 match consigne {
                     Some(Consigne::Rejoindre { but }) => {
-                        let f = &o.formations[a];
-                        let vivantes = f.subordonnees.iter().filter(|&&s| !o.unites(s, &membres).is_empty()).count();
-                        let (commandement, _) = dispositif(but, f.cap, f.ecart, vivantes);
+                        let commandement = o.place_commandement(*a, but, &membres);
                         let mut directs: Vec<u32> =
                             membres[a].iter().map(|&(_, u)| u).filter(|u| !o.propres.contains(u)).collect();
                         directs.sort_unstable();
@@ -736,7 +810,8 @@ fn retirer(membres: &mut Membres, liste: &[u32]) -> Vec<u32> {
 fn voir(
     tick: Res<Tick>,
     organigramme: Res<Organigramme>,
-    unites: Query<&Unite>,
+    unites: Query<(&Unite, Option<&ABord>)>,
+    navires: Query<&crate::navires::Navire>,
     catalogue: Res<Catalogue>,
     mut vue: ResMut<OrganigrammeVu>,
 ) {
@@ -744,9 +819,19 @@ fn voir(
         return;
     }
     let mut membres: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-    for u in &unites {
+    // Navires, et si chacun est un engin de débarquement.
+    let flotte: BTreeMap<u32, bool> =
+        navires.iter().map(|n| (n.numero, catalogue.navire(n.genre).is_some_and(|t| t.embarcation))).collect();
+    // Première unité à bord d'un navire, par formation : (engin, rang, navire).
+    let mut a_bord: BTreeMap<u32, (bool, u16, u32)> = BTreeMap::new();
+    for (u, b) in &unites {
         membres.entry(u.formation).or_default().push(u.numero);
+        if let Some((n, &engin)) = b.and_then(|b| flotte.get_key_value(&b.vehicule)) {
+            let x = (engin, u.rang, *n);
+            a_bord.entry(u.formation).and_modify(|y| *y = x.min(*y)).or_insert(x);
+        }
     }
+    let porteurs = organigramme.porteurs(&a_bord);
     let avant = vue.0.as_ref();
     let mut anciennes = avant.formations.iter().map(|(v, f)| (f.numero, (*v, f))).collect::<BTreeMap<_, _>>();
     let mut formations = Vec::with_capacity(organigramme.formations.len());
@@ -766,6 +851,7 @@ fn voir(
             but: if f.dissoute { None } else { f.consigne.but() },
             propre: f.propre && !f.dissoute,
             dissoute: f.dissoute,
+            navire: porteurs.get(&n).copied().filter(|_| !f.dissoute),
         };
         let version = match anciennes.remove(&n) {
             Some((v, ancienne)) if *ancienne == x => v,
@@ -881,6 +967,36 @@ mod tests {
         o.ordonner(0, &Consigne::Tenir, 3, &membres, &positions, &mut sortie);
         assert_eq!(sortie, vec![(vec![10, 11, 20, 21, 100], Consigne::Tenir)]);
         assert!(!o.formations[&3].propre);
+    }
+
+    #[test]
+    fn unites_mises_a_terre_suivent_leur_formation() {
+        let (mut o, membres) = compagnie();
+        // Sans ordre, elles tiennent : rien à leur donner.
+        assert_eq!(o.reprendre(2, &[10], &membres), None);
+        // Pour rejoindre, tout le groupe se reforme autour de celui qui arrive.
+        let but = CENTRE.offset([0.0, 1000.0]);
+        o.ordonner(0, &Consigne::Rejoindre { but }, 1, &membres, &BTreeMap::new(), &mut Vec::new());
+        let place = o.formations[&2].consigne.but().unwrap();
+        assert_eq!(o.reprendre(2, &[11], &membres), Some((vec![10, 11], Consigne::Rejoindre { but: place })));
+        // Une consigne de zone : à celui qui arrive seulement, sauf s'il a son ordre à lui.
+        o.ordonner(0, &Consigne::Batir { zone: but }, 2, &membres, &BTreeMap::new(), &mut Vec::new());
+        assert_eq!(o.reprendre(2, &[11], &membres), Some((vec![11], Consigne::Batir { zone: but })));
+        o.propres.insert(11);
+        assert_eq!(o.reprendre(2, &[11], &membres), None);
+    }
+
+    #[test]
+    fn navire_de_chaque_formation() {
+        let (o, _) = compagnie();
+        // La 1re section sur un engin (70), le reste sur le navire (50) : la compagnie y est.
+        let a_bord = BTreeMap::from([(0, (false, 0, 50)), (2, (true, 0, 70)), (4, (false, 0, 50))]);
+        let p = o.porteurs(&a_bord);
+        assert_eq!(p, BTreeMap::from([(0, 50), (1, 70), (2, 70), (3, 50), (4, 50)]));
+        // Le navire vidé, la compagnie est sur l'engin, puis nulle part.
+        let a_bord = BTreeMap::from([(2, (true, 0, 70))]);
+        assert_eq!(o.porteurs(&a_bord), BTreeMap::from([(0, 70), (1, 70), (2, 70)]));
+        assert!(o.porteurs(&BTreeMap::new()).is_empty());
     }
 
     #[test]

@@ -332,7 +332,9 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
     let graphe = monde.publication.as_ref().map(|p| p.racine.join("graphe.bin")).filter(|f| f.is_file());
     app.insert_resource(DepartEnCours(monde.depart()));
     app.insert_resource(ScenarioEnCours(monde.scenario));
-    app.insert_resource(crate::zombies::Degages(groupes.iter().map(|(_, g)| (g.position, g.rayon_degage)).collect()));
+    // Les groupes à bord d'un navire ne dégagent rien : ils ne sont pas à terre.
+    let a_terre = groupes.iter().filter(|(_, g)| g.navire.is_none());
+    app.insert_resource(crate::zombies::Degages(a_terre.map(|(_, g)| (g.position, g.rayon_degage)).collect()));
     app.insert_resource(organigramme);
     app.insert_resource(crate::unites::GroupesEnAttente(groupes));
     app.add_plugins((

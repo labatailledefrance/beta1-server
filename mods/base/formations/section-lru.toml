@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Section de lance-roquettes (D-01).
+# Deux lance-roquettes unitaires et leur véhicule de liaison.
+[formation]
+echelon = "section"
+membres = ["lru", "lru", "vt4"]

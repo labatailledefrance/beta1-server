@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe de télépilotes (D-01).
+# Deux télépilotes et leurs drones, un homme de garde, leur VT4.
+[formation]
+echelon = "groupe"
+membres = ["telepilote", "telepilote", "fusilier", "vt4"]

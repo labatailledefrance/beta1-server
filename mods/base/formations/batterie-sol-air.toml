@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Batterie sol-air (D-01) : 0 hommes, 7 véhicules.
+# Quatre Crotale NG. À vérifier.
+[formation]
+echelon = "compagnie"
+membres = ["griffon-epc"]
+subordonnees = [{ formation = "section-crotale", nombre = 2 }]
+ecart = 300.0

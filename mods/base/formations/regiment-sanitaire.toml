@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Régiment d'évacuation des corps (D-01) : 174 hommes, 59 véhicules.
+# Brigade d'évacuation des corps (G-06) : équipes sanitaires et camions, sans armement. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "regiment"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "vt4"]
+subordonnees = [
+  { formation = "compagnie-sanitaire", nombre = 3 },
+  { formation = "escadron-transport" },
+]
+ecart = 400.0

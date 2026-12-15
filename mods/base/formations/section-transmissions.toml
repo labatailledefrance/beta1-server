@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Section de transmissions (D-01).
+# Trois groupes.
+[formation]
+echelon = "section"
+subordonnees = [{ formation = "groupe-transmissions", nombre = 3 }]
+ecart = 60.0

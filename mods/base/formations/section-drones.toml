@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Section de drones (D-01).
+# Trois groupes de télépilotes.
+[formation]
+echelon = "section"
+subordonnees = [{ formation = "groupe-telepilotes", nombre = 3 }]
+ecart = 100.0

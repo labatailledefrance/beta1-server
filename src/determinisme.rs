@@ -20,7 +20,7 @@ use crate::frappes::BombesEnVol;
 use crate::incendies::Incendies;
 use crate::logistique::{Cargaison, Depot};
 use crate::meteo::Meteo;
-use crate::navires::{Embarquee, Nage, Navire, OrdreNavire};
+use crate::navires::{Cale, Embarquee, Nage, Navire, OrdreNavire};
 use crate::tiles::{Donnees, TilesActives};
 use crate::unites::{ABord, Colonne, Feu, Mobile, Mordue, Ordre, Trajet, Unite};
 use crate::vehicules::{Carburant, Passagers};
@@ -48,7 +48,8 @@ type Sanitaire<'w, 's> = (
 );
 
 /// Ce que le hash lit d'un aéronef.
-type EtatNavire = (&'static Navire, Option<&'static Nage>, Option<&'static Embarquee>, &'static OrdreNavire);
+type EtatNavire =
+    (&'static Navire, Option<&'static Nage>, Option<&'static Embarquee>, &'static OrdreNavire, &'static Cale);
 
 type EtatAeronef = (
     &'static Aeronef,
@@ -329,7 +330,10 @@ fn hacher(
     let mut n: Vec<_> = navires.iter().collect();
     n.sort_unstable_by_key(|(x, ..)| x.numero);
     h = hash3(h, n.len() as u64, 0);
-    for (x, nage, embarquee, o) in n {
+    for (x, nage, embarquee, o, cale) in n {
+        for &(r, q) in &cale.stocks {
+            h = hash3(h, u64::from(r.0), u64::from(q.to_bits()));
+        }
         h = hash3(h, u64::from(x.numero) | u64::from(x.genre.0) << 32, embarquee.map_or(0, |e| u64::from(e.0) + 1));
         if let Some(v) = nage {
             h = hash3(h ^ pos_bits(v.pos), u64::from(v.cap.to_bits()) << 32 | u64::from(v.vitesse.to_bits()), 0);
@@ -339,6 +343,9 @@ fn hacher(
             OrdreNavire::Tenir => hash3(h, 0, 0),
             OrdreNavire::Rejoindre { but } => hash3(h, 1, pos_bits(but)),
             OrdreNavire::Debarquer => hash3(h, 2, 0),
+            OrdreNavire::Navette(v) => {
+                hash3(hash3(h, 4, pos_bits(v.plage)), u64::from(v.navire) | (v.etape as u64) << 32, v.depuis)
+            }
             OrdreNavire::Patrouiller { circuit, depart } => {
                 let forme = matches!(circuit.forme, beta1_common::protocol::Forme::Huit) as u64;
                 let r = u64::from(circuit.rayon) | u64::from(circuit.axe) << 16 | forme << 24;

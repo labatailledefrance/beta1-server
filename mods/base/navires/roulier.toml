@@ -1,0 +1,16 @@
+#:schema ../../../schema/objet.schema.json
+# Roulier réquisitionné de la flotte de transport (G-06) : véhicules de la logistique, stocks.
+# Gabarit d'un roulier déjà affrété par les armées (160 m sur 27 m, 8,4 m de tirant d'eau) ;
+# places et vitesse : hypothèses, à vérifier (D-06), dont des abris pour les passagers sur le
+# pont. Pas de radier : les engins de débarquement le vident bord à bord.
+[navire]
+# Environ 16 nœuds.
+vitesse = 30.0
+virage = 0.8
+tirant_eau = 8.4
+longueur = 160.0
+largeur = 27.0
+passagers = 1200
+vehicules = 250
+portee_bruit = 3000.0
+modele = "roulier"

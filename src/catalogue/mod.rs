@@ -392,6 +392,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             embarcations: n.embarcations,
             embarcation: n.embarcation,
             portee_bruit: n.portee_bruit as f32,
+            chargement: n.chargement as f32,
+            charge: n.charge as f32,
         });
     }
     if itineraires.len() > u8::MAX as usize {
@@ -712,11 +714,23 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     None => position(n.zone, n.x, n.y),
                 };
                 noms.push(nom);
+                let champ = format!("navires[{k}].stocks");
+                for (r, q) in n.stocks.iter().filter(|(_, q)| !(**q > 0.0 && q.is_finite())) {
+                    erreurs.ajouter(&lu.chemin, format!("{champ}.{r} = {q} : quantité nulle ou négative"));
+                }
+                let mut stocks: Vec<(IdRessource, f32)> = n
+                    .stocks
+                    .iter()
+                    .filter_map(|(r, &q)| ressource(r, &champ, &lu.chemin, &mut erreurs).map(|x| (x, q as f32)))
+                    .collect();
+                stocks.sort_unstable_by_key(|x| x.0);
                 flotte.push(NavireInitial {
                     genre: IdNavire(i as u16),
                     position,
                     cap: cap_scenario(n.cap),
                     porteur: a_bord,
+                    nom: n.nom_affiche.clone().unwrap_or_default(),
+                    stocks,
                 });
             }
             let mut groupes = Vec::new();
@@ -800,6 +814,9 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     regiment,
                     navire,
                 });
+            }
+            for e in surcharges_navires(&flotte, &noms, &groupes, &posees_formations, &navires, &unites, &formations) {
+                erreurs.ajouter(&lu.chemin, e);
             }
             let mut places = Vec::new();
             for (k, a) in s.aeronefs.iter().enumerate() {
@@ -917,6 +934,64 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             Err(erreurs)
         }
     }
+}
+
+/// Navires du scénario qui portent plus que leur capacité au catalogue (soldats, véhicules,
+/// engins) : une erreur par navire et par dépassement.
+fn surcharges_navires(
+    flotte: &[NavireInitial],
+    noms: &[&str],
+    groupes: &[GroupeInitial],
+    posees: &[FormationInitiale],
+    navires: &[TypeNavire],
+    unites: &[TypeUnite],
+    formations: &[TypeFormation],
+) -> Vec<String> {
+    // (à pied, véhicules) d'une liste de membres, puis de chaque modèle avec ses subordonnées,
+    // du plus petit échelon au plus grand.
+    let compter = |membres: &[IdUnite]| {
+        let v = membres.iter().filter(|m| unites.get(m.0 as usize).is_some_and(|u| u.vehicule.is_some())).count();
+        (membres.len() - v, v)
+    };
+    let mut effectifs: Vec<(usize, usize)> = formations.iter().map(|f| compter(&f.membres)).collect();
+    for e in Echelon::TOUS {
+        for (k, f) in formations.iter().enumerate().filter(|(_, f)| f.echelon == e) {
+            for x in &f.elements {
+                let (a, v) = effectifs[x.modele.0 as usize];
+                effectifs[k].0 += a * usize::from(x.nombre);
+                effectifs[k].1 += v * usize::from(x.nombre);
+            }
+        }
+    }
+    let mut charges = vec![(0usize, 0usize, 0usize); flotte.len()];
+    let a_bord = groupes
+        .iter()
+        .map(|g| (g.navire, compter(&g.membres)))
+        .chain(posees.iter().map(|f| (f.navire, effectifs[f.modele.0 as usize])));
+    for (navire, (a, v)) in a_bord {
+        if let Some(c) = navire.and_then(|n| charges.get_mut(usize::from(n))) {
+            c.0 += a;
+            c.1 += v;
+        }
+    }
+    for n in flotte {
+        if let Some(c) = n.porteur.and_then(|p| charges.get_mut(usize::from(p))) {
+            c.2 += 1;
+        }
+    }
+    let mut erreurs = Vec::new();
+    for (k, (n, (a, v, e))) in flotte.iter().zip(charges).enumerate() {
+        let Some(t) = navires.get(n.genre.0 as usize) else { continue };
+        let nom = noms.get(k).copied().unwrap_or_default();
+        for (quoi, porte, place) in
+            [("à pied", a, t.passagers), ("véhicules", v, t.vehicules), ("engins", e, t.embarcations)]
+        {
+            if porte > usize::from(place) {
+                erreurs.push(format!("navires[{k}] « {nom} » ({}) : {porte} {quoi} à bord, {place} places", t.id));
+            }
+        }
+    }
+    erreurs
 }
 
 /// Modèles de formation (D-01), triés par identifiant : membres et subordonnées résolus ;

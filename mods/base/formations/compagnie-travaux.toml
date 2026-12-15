@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Compagnie de travaux (D-01) : 94 hommes, 10 véhicules.
+# Commandement et trois sections. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "compagnie"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "vt4"]
+subordonnees = [{ formation = "section-travaux", nombre = 3 }]
+ecart = 150.0

@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Compagnie de forces spéciales (D-01) : 28 hommes, 8 véhicules.
+# Commandement et quatre groupes, employés séparément. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "compagnie"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier"]
+subordonnees = [{ formation = "groupe-forces-speciales", nombre = 4 }]
+ecart = 200.0

@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Section de mortiers (D-01).
+# Quatre Griffon MEPAC (mortier de 120 mm) et leur véhicule d'observation.
+[formation]
+echelon = "section"
+membres = ["griffon-voa", "griffon-mepac", "griffon-mepac", "griffon-mepac", "griffon-mepac"]
+numerotee = false

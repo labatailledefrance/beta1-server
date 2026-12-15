@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# 2e RII, Brigade d'évacuation des corps (organigramme du site) : sans trait de régiment.
+# Régiment d'inhumation et d'incinération, créé pour la brigade d'évacuation des corps (fictif).
+[regiment]

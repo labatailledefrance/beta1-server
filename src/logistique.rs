@@ -44,6 +44,8 @@ use crate::zombies::DT;
 pub const RAYON_MOBILE: f32 = 25.0;
 /// Rayon d'un dépôt au sol (m).
 pub const RAYON_SOL: f32 = 15.0;
+/// Les stocks débarqués d'une même grève se rassemblent à cette portée (m).
+const PORTEE_GREVE: f32 = 100.0;
 /// Un camion affecté à un incinérateur y décharge ses corps à moins de cela (m) de son dépôt.
 pub const PORTEE_FOUR: f32 = 50.0;
 /// Dépôts examinés pour une zone à approvisionner : à moins de cela de son centre (m), au-delà
@@ -337,7 +339,13 @@ impl Plugin for LogistiquePlugin {
                 FixedUpdate,
                 deposer_corps.in_set(Phase::Logistique).after(manutentionner).after(crate::corps::Ramassage),
             )
-            .add_systems(FixedUpdate, deposer_fret.in_set(Phase::Logistique).before(Service))
+            .add_systems(
+                FixedUpdate,
+                (deposer_fret, deposer_a_terre.after(reprendre_mairies).after(crate::navires::Debarquements))
+                    .chain()
+                    .in_set(Phase::Logistique)
+                    .before(Service),
+            )
             .init_resource::<Incineres>()
             .add_systems(
                 FixedUpdate,
@@ -1101,6 +1109,51 @@ fn deposer_fret(
             four: None,
         });
     }
+}
+
+/// Les stocks débarqués par une navette (G-06) vont au dépôt au sol le plus proche à moins de
+/// [`PORTEE_GREVE`], ou en ouvrent un.
+fn deposer_a_terre(
+    mut lus: MessageReader<crate::navires::StocksATerre>,
+    mut prochain: ResMut<ProchainDepot>,
+    mut depots: Query<&mut Depot>,
+    mut commands: Commands,
+) {
+    if lus.is_empty() {
+        return;
+    }
+    let mut liste: Vec<Mut<Depot>> = depots.iter_mut().filter(|d| d.sol).collect();
+    liste.sort_by_key(|d| d.numero);
+    let mut nouveaux: Vec<Depot> = Vec::new();
+    for x in lus.read() {
+        let proche = liste
+            .iter_mut()
+            .map(|d| &mut **d)
+            .chain(nouveaux.iter_mut())
+            .map(|d| (d.pos.distance(x.pos), d))
+            .filter(|(m, _)| *m <= PORTEE_GREVE)
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.numero.cmp(&b.1.numero)));
+        if let Some((_, d)) = proche {
+            for &(r, q) in &x.stocks {
+                ajouter(&mut d.stocks, r, q);
+            }
+            continue;
+        }
+        let numero = prochain.0;
+        prochain.0 += 1;
+        info!("dépôt au sol {numero} ouvert sur la grève");
+        nouveaux.push(Depot {
+            numero,
+            pos: x.pos,
+            rayon: RAYON_SOL,
+            stocks: x.stocks.clone(),
+            sol: true,
+            mairie: false,
+            libre: true,
+            four: None,
+        });
+    }
+    commands.spawn_batch(nouveaux);
 }
 
 /// Les dépôts au sol vides disparaissent.

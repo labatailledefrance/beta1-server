@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Régiment de cavalerie sur Jaguar (D-01) : 16 hommes, 62 véhicules.
+# Cavalerie blindée légère : vingt-sept Jaguar en trois escadrons. À vérifier.
+[formation]
+echelon = "regiment"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "vbl"]
+subordonnees = [
+  { formation = "escadron-jaguar", nombre = 3 },
+  { formation = "compagnie-logistique" },
+]
+ecart = 1000.0

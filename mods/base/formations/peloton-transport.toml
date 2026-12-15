@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Peloton de transport (D-01).
+# Huit camions GBC 180 et le VT4 de leur chef.
+[formation]
+echelon = "section"
+membres = ["vt4"]
+subordonnees = [{ formation = "groupe-transport", nombre = 2 }]
+ecart = 60.0

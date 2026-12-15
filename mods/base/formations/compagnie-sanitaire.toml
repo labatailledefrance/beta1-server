@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Compagnie sanitaire (D-01) : 56 hommes, 10 véhicules.
+# Commandement et trois sections. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "compagnie"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "vt4"]
+subordonnees = [{ formation = "section-sanitaire", nombre = 3 }]
+ecart = 120.0

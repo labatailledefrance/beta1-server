@@ -169,7 +169,7 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     }
 
     for n in &etat.navires {
-        let mut x = world.spawn((n.navire, n.ordre));
+        let mut x = world.spawn((n.navire, n.ordre, n.cale.clone()));
         if let Some(v) = n.nage {
             x.insert(v);
         }
