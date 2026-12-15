@@ -122,6 +122,11 @@ fn plateformes(catalogue: &Catalogue, c: &Cargaison, r: IdRessource, charge: f32
     (pleines as u32, if reste > charge * ARRONDI { reste } else { 0.0 })
 }
 
+/// Plateformes de `charge` kg qu'un avion de ce fret lève, la dernière entamée comprise.
+pub fn places(f: &Fret, charge: f32) -> u16 {
+    (f.masse / charge.max(1.0)).ceil() as u16
+}
+
 /// Ce qu'une navette charge ensuite : (ressource, quantité au plus), ou `None` quand elle est
 /// pleine ou que le dépôt n'a plus rien pour elle. La plateforme entamée d'abord, puis une
 /// neuve : la ressource qui en a le moins à bord, en commençant par la `suivante`.
@@ -137,7 +142,7 @@ pub fn a_charger(
     let liste = voulues(catalogue, depot, ressources);
     let n = liste.len();
     // Au plus autant de plateformes qu'il en lève de pleines : les fonds de stock attendent.
-    let places = (f.masse / charge.max(1.0)).ceil() as u16;
+    let places = places(f, charge);
     let a_bord = super::avion::plateformes(catalogue, c, charge);
     liste
         .iter()

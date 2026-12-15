@@ -569,6 +569,11 @@ fn appliquer_ordres(
                 let Some(d) = au_sol(depot).filter(|_| largueur && connues) else { continue };
                 let plein = cargaison.is_some_and(|c| c.lots.iter().any(|(_, q)| *q > crate::logistique::VIDE));
                 let charge = plein && vol.pos.distance(d.pos) > d.rayon;
+                // Envoyés ensemble, chacun commence où finit le chargement du précédent.
+                let places = catalogue
+                    .aeronef(a.genre)
+                    .and_then(|t| Some(navette::places(&t.fret?, t.largage?.charge)))
+                    .unwrap_or_default();
                 navette.0 = Some(Rotation {
                     depot,
                     ressources: ressources.iter().map(|&r| IdRessource(r)).collect(),
@@ -577,7 +582,7 @@ fn appliquer_ordres(
                     etape: if charge { EtapeRotation::Largage } else { EtapeRotation::VersDepot },
                     parti: charge && vol.phase != PhaseVol::Pose,
                     demande: false,
-                    suivante: 0,
+                    suivante: places.saturating_mul(rang as u16),
                     depuis: tick.0,
                 });
                 mission.0 = None;
