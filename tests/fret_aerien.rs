@@ -324,6 +324,8 @@ fn plateformes_a_tour_de_role() {
     let (ordre, _) = charger(5);
     assert_eq!(ordre[0], ressources[5]);
     assert_eq!(ordre[1..], ressources[..4]);
+    // Deux avions envoyés ensemble : le second commence là où finit le premier.
+    assert_eq!(beta1_server::aeronefs::navette::places(&f, charge), 5);
     // Une seule ressource : des plateformes pleines d'elle.
     let seule = [id("f-34")];
     let mut x = Cargaison::default();
