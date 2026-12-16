@@ -466,7 +466,7 @@ fn places_de_la_flotte(
 fn appliquer_ordres(
     (tick, catalogue, carte): (Res<Tick>, Res<Catalogue>, Res<crate::navigation::Carte>),
     mut lus: MessageReader<OrdreJoueur>,
-    mut navires: Query<(&Navire, &mut OrdreNavire, Option<&Nage>)>,
+    mut navires: Query<(&Navire, &mut OrdreNavire, Option<&Nage>, Option<&Embarquee>)>,
 ) {
     let ordres: Vec<&OrdreJoueur> = lus.read().collect();
     if ordres.is_empty() {
@@ -497,6 +497,19 @@ fn appliquer_ordres(
                 Consigne::Transborder { navire, plage } => {
                     let n = liste[k].0;
                     let embarcation = catalogue.navire(n.genre).is_some_and(|t| t.embarcation);
+                    // Le navire à vider lui-même : il met ses engins à l'eau, chacun a sa navette.
+                    if !embarcation && n.numero == navire {
+                        let vers = Navette { navire, plage, etape: EtapeNavette::VersNavire, depuis: tick.0 };
+                        let mut au_radier = false;
+                        for (_, ordre, _, _) in liste.iter_mut().filter(|x| x.3.is_some_and(|e| e.0 == navire)) {
+                            **ordre = OrdreNavire::Navette(vers);
+                            au_radier = true;
+                        }
+                        if au_radier {
+                            *liste[k].1 = OrdreNavire::Debarquer;
+                        }
+                        continue;
+                    }
                     if !embarcation || n.numero == navire || !index.contains_key(&navire) {
                         continue;
                     }

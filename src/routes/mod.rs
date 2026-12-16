@@ -14,6 +14,7 @@
 pub mod classes;
 pub mod grille;
 pub mod itineraire;
+pub mod requete;
 pub mod reseau;
 
 use std::path::PathBuf;

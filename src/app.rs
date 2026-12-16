@@ -13,6 +13,8 @@
 //! pas tomber. Le palier se règle sur la durée mesurée des ticks : il n'entre ni dans le hash
 //! d'état ni dans l'instantané (la simulation ne change pas, seul son rythme). Le retard pris
 //! sur l'heure réelle reste, comme pendant un arrêt (A-13) ; la reprise suivante le recale.
+//! Un tick très long mais isolé ne compte que pour [`PLAFOND`] fois son budget : il ne fait pas
+//! ralentir le temps à lui seul. Il laisse une trace au journal, phase par phase ([`LONG`]).
 //!
 //! ```text
 //! FixedFirst   le tick avance
@@ -100,6 +102,40 @@ const SEUIL_HAUT: f32 = 0.6;
 const TENUE_HAUT: u32 = 30 * TICKS_PER_SECOND;
 /// Ticks au moins entre deux changements de palier (2 s).
 const TENUE: u32 = 2 * TICKS_PER_SECOND;
+/// Un tick compte au plus pour tant de fois son budget : un à-coup isolé ne ralentit pas le temps.
+const PLAFOND: f32 = 4.0;
+/// Durée (ms) au-delà de laquelle un tick est écrit au journal avec celle de ses phases.
+const LONG: f32 = 250.0;
+/// Ticks au moins entre deux de ces traces (10 s).
+const ENTRE_TRACES: u32 = 10 * TICKS_PER_SECOND;
+
+/// Durée des phases du tick en cours : hors de la simulation.
+#[derive(Resource, Debug, Default)]
+struct Phases {
+    /// Fin de la phase précédente.
+    depuis: Option<Instant>,
+    /// Phases finies et leur durée (ms).
+    finies: Vec<(Phase, f32)>,
+    /// Ticks depuis la dernière trace.
+    trace: u32,
+}
+
+/// Note la fin de la phase `phase`.
+fn finir_phase(phase: Phase) -> impl FnMut(ResMut<Phases>) {
+    move |mut p: ResMut<Phases>| {
+        let maintenant = Instant::now();
+        if let Some(d) = p.depuis.replace(maintenant) {
+            p.finies.push((phase, (maintenant - d).as_secs_f32() * 1000.0));
+        }
+    }
+}
+
+/// Phases qui ont pris au moins 5 % d'un tick de `ms`, les plus longues d'abord.
+fn detail(finies: &[(Phase, f32)], ms: f32) -> String {
+    let mut l: Vec<_> = finies.iter().filter(|x| x.1 >= ms * 0.05).collect();
+    l.sort_by(|a, b| b.1.total_cmp(&a.1));
+    l.iter().map(|(p, d)| format!("{p:?} {d:.0} ms")).collect::<Vec<_>>().join(", ")
+}
 
 /// Cadence du temps (A-02) et durée mesurée des ticks : hors de la simulation.
 #[derive(Resource, Debug, Clone)]
@@ -136,6 +172,7 @@ impl Cadence {
 
     /// Compte un tick de `ms` millisecondes ; rend le palier s'il change.
     pub fn compter(&mut self, ms: f32) -> Option<u8> {
+        let ms = ms.min(PLAFOND * Cadence::budget(self.palier));
         self.charge_ms = if self.charge_ms == 0.0 { ms } else { self.charge_ms + (ms - self.charge_ms) * LISSAGE };
         self.depuis = self.depuis.saturating_add(1);
         let avant = self.palier;
@@ -163,15 +200,28 @@ impl Cadence {
     }
 }
 
-fn chronometrer(mut cadence: ResMut<Cadence>) {
-    cadence.debut = Some(Instant::now());
+fn chronometrer(mut cadence: ResMut<Cadence>, mut phases: ResMut<Phases>) {
+    let maintenant = Instant::now();
+    cadence.debut = Some(maintenant);
+    phases.depuis = Some(maintenant);
+    phases.finies.clear();
 }
 
 /// Mesure le tick qui finit et règle la cadence : le temps virtuel, qui fait avancer les
 /// ticks, va à la vitesse de l'essai multipliée par la cadence.
-fn regler_cadence(mut cadence: ResMut<Cadence>, mut temps: ResMut<Time<Virtual>>) {
+fn regler_cadence(
+    tick: Res<Tick>,
+    mut cadence: ResMut<Cadence>,
+    mut phases: ResMut<Phases>,
+    mut temps: ResMut<Time<Virtual>>,
+) {
     let Some(debut) = cadence.debut.take() else { return };
     let ms = debut.elapsed().as_secs_f32() * 1000.0;
+    phases.trace = phases.trace.saturating_add(1);
+    if ms > LONG && phases.trace >= ENTRE_TRACES {
+        phases.trace = 0;
+        warn!("tick {} long : {ms:.0} ms ({})", tick.0, detail(&phases.finies, ms));
+    }
     if let Some(p) = cadence.compter(ms) {
         if p < 100 {
             warn!("le serveur ne suit plus ({:.0} ms par tick) : temps ralenti à {p} %", cadence.charge_ms);
@@ -303,7 +353,16 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
     // Cadence : réglée sur la durée réelle des ticks, seulement quand la boucle suit l'horloge.
     app.init_resource::<Cadence>();
     if paced {
+        app.insert_resource(Phases { trace: ENTRE_TRACES, ..default() });
         app.add_systems(FixedFirst, chronometrer.before(avancer)).add_systems(FixedLast, regler_cadence);
+        let phases = [Entrees, Tiles, Perception, Decision, Mouvement, Combat, Logistique, Nettoyage, Sortie];
+        for (k, &p) in phases.iter().enumerate() {
+            let fin = finir_phase(p).after(p);
+            match phases.get(k + 1) {
+                Some(&suivante) => app.add_systems(FixedUpdate, fin.before(suivante)),
+                None => app.add_systems(FixedUpdate, fin),
+            };
+        }
     }
     // Organigramme du départ (D-01) : les formations du scénario, et les groupes à déployer.
     let (organigramme, groupes) =
@@ -353,7 +412,12 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         ConstructionsPlugin,
         CorpsPlugin,
         // Le contrôle après les zombies : leurs compteurs de départ.
-        (crate::sante::SantePlugin, crate::alertes::AlertesPlugin, crate::controle::ControlePlugin),
+        (
+            crate::sante::SantePlugin,
+            crate::alertes::AlertesPlugin,
+            crate::controle::ControlePlugin,
+            crate::actions::ActionsPlugin,
+        ),
     ));
     // Ajoutée la dernière : elle remplace ce que les autres ont posé d'après le scénario.
     if let Some(r) = monde.reprise {
@@ -413,6 +477,11 @@ mod tests {
         assert_eq!(c.pourcent(), 100);
         // Un tick lent isolé ne change rien.
         assert_eq!(c.compter(200.0), None);
+        // Même de plusieurs secondes, sur un serveur à l'aise ; un à-coup par minute non plus.
+        let mut c = Cadence::default();
+        for k in 0..5000 {
+            assert_eq!(c.compter(if k % 1200 == 600 { 4500.0 } else { 20.0 }), None, "tick {k}");
+        }
         let mut c = Cadence::default();
         // 60 ms par tick : au-delà de 90 % des 50 ms, il descend à ×0,5 après la tenue.
         let changements: Vec<u8> = (0..100).filter_map(|_| c.compter(60.0)).collect();
@@ -434,5 +503,11 @@ mod tests {
         let tous: Vec<u8> = (0..1000).filter_map(|_| c.compter(2000.0)).collect();
         assert_eq!(tous, [50, 25, 12]);
         assert!((c.relative() - 0.48).abs() < 1e-6);
+    }
+
+    #[test]
+    fn la_trace_donne_les_phases_qui_comptent() {
+        let finies = [(Phase::Entrees, 2.0), (Phase::Decision, 900.0), (Phase::Combat, 80.0)];
+        assert_eq!(detail(&finies, 1000.0), "Decision 900 ms, Combat 80 ms");
     }
 }

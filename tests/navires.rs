@@ -15,7 +15,7 @@ use std::path::Path;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, EtapeNavette};
+use beta1_common::protocol::{Consigne, EtapeNavette, GenreAction};
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::commandement::{Cible, OrdreRecu};
@@ -300,6 +300,36 @@ fn navette_jusqu_a_vider_le_navire() {
     let mut q: Vec<f32> = au_sol[0].stocks.iter().map(|s| s.1).collect();
     q.sort_by(f32::total_cmp);
     assert_eq!(q, vec![1001.0, 50000.0], "rien de perdu en route");
+}
+
+/// L'ordre donné au navire à vider : il met son engin à l'eau, qui fait la navette.
+#[test]
+fn navette_commandee_depuis_le_navire() {
+    let mut a = monde_de(scenario(COMPAGNIE).unwrap());
+    let v = navires(&mut a);
+    let (pha, eda) = (v[0].0, v[1].0);
+    assert_eq!(v[1].3, Some(pha), "l'engin à bord");
+    let plage = Pos::new(146, 6837, 0.0, -495.0);
+    ordre(&mut a, pha, Consigne::Transborder { navire: pha, plage });
+    app::avancer_de(&mut a, 5);
+    assert_eq!(navires(&mut a)[1].3, None, "l'engin à l'eau");
+    assert_eq!(etat(&mut a, pha).0, OrdreNavire::Tenir);
+    assert!(matches!(etat(&mut a, eda).0, OrdreNavire::Navette(n) if n.navire == pha && n.plage == plage));
+    let mut charge = Vec::new();
+    attendre(&mut a, 1200, "premier chargement", |a| {
+        let actions = a.world().resource::<beta1_server::actions::ActionsEnCours>().0.clone();
+        charge.extend(actions.unites.iter().filter(|(_, x)| x.numero == eda).map(|(_, x)| (x.genre, x.part)));
+        unites(a).iter().any(|u| u.1 == Some(eda))
+    });
+    // Sa barre de chargement avance jusqu'au bout.
+    assert!(charge.iter().all(|x| x.0 == GenreAction::Chargement) && charge.is_sorted(), "{charge:?}");
+    assert!(charge[0].1 <= 20 && charge[charge.len() - 1].1 >= 80, "{charge:?}");
+    attendre(&mut a, 1200, "premier débarquement", |a| unites(a).iter().any(|u| u.1.is_none()));
+    // Plus d'engin à bord : l'ordre ne change rien à ce que fait le navire.
+    ordre(&mut a, pha, Consigne::Transborder { navire: pha, plage });
+    app::avancer_de(&mut a, 2);
+    assert_eq!(etat(&mut a, pha).0, OrdreNavire::Tenir);
+    assert!(matches!(etat(&mut a, eda).0, OrdreNavire::Navette(_)));
 }
 
 /// Une navette reprise d'un instantané continue comme si de rien n'était : même hash d'état,

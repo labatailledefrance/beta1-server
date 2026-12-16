@@ -74,14 +74,15 @@ use tungstenite::{Message, accept_with_config};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
-    ARMES_VUES, AeronefVue, AlerteVue, BUDGET_CONSTRUCTIONS, BUDGET_CORPS, BUDGET_DENSITES, BUDGET_FEUX, BatimentVue,
-    CASE_DENSITE, CASES_DENSITE, CargaisonVue, ClientMessage, ConstructionsTile, CorpsTile, DensiteTile, Depart,
-    DepotVue, EtapeFret, EtatVehicule, ExplosionVue, FeuTile, FretVue, MAX_AERONEFS_VUS, MAX_BATIMENTS_VUS,
-    MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_FORMATIONS_VUES, MAX_LOTS, MAX_MUNITIONS_VUES,
-    MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS, MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS,
-    MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue, NavireVue, PhaseVol,
-    Plages, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES,
-    ServerMessage, Sorte, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet, handshake, niveau,
+    ARMES_VUES, ActionVue, AeronefVue, AlerteVue, BUDGET_CONSTRUCTIONS, BUDGET_CORPS, BUDGET_DENSITES, BUDGET_FEUX,
+    BatimentVue, CASE_DENSITE, CASES_DENSITE, CargaisonVue, ClientMessage, ConstructionsTile, CorpsTile, DensiteTile,
+    Depart, DepotVue, EtapeFret, EtatVehicule, ExplosionVue, FeuTile, FretVue, MAX_ACTIONS, MAX_AERONEFS_VUS,
+    MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_FORMATIONS_VUES, MAX_LOTS,
+    MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS, MAX_STOCKS_DEPOT,
+    MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue,
+    NavireVue, PhaseVol, Plages, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS,
+    RAYON_UNITES, ServerMessage, Sorte, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, ZoneActive, cap_octet,
+    handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -187,6 +188,8 @@ pub struct Instantane {
     pub itineraires: Itineraires,
     /// Cargaisons des véhicules logistiques : numéro → lots (plateau et citerne réunis).
     pub cargaisons: Arc<BTreeMap<u32, Vec<(u16, f32)>>>,
+    /// Actions en cours, avec leur avancement.
+    pub actions: Arc<crate::actions::Actions>,
     /// Alertes communes, avec leur version.
     pub alertes: Arc<(u64, Vec<AlerteVue>)>,
     /// Organigramme (D-01), chaque formation avec sa version.
@@ -323,6 +326,36 @@ pub fn depots_vus(inst: &Instantane, centre: Pos, envoyes: &mut Option<Vec<Depot
     }
     *envoyes = Some(proches.clone());
     Some(ServerMessage::Depots { tick: inst.tick, depots: proches })
+}
+
+/// Actions en cours à portée de la vue (`centre`), si elles diffèrent de celles déjà envoyées :
+/// les [`MAX_ACTIONS`] plus proches.
+pub fn actions_vues(
+    inst: &Instantane,
+    centre: Pos,
+    envoyees: &mut (Vec<ActionVue>, Vec<ZoneActive>),
+) -> Option<ServerMessage> {
+    let mut unites: Vec<(f32, ActionVue)> =
+        inst.actions.unites.iter().map(|(p, a)| (centre.distance(*p), *a)).filter(|x| x.0 <= RAYON_UNITES).collect();
+    if unites.len() > MAX_ACTIONS {
+        unites.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.numero.cmp(&b.1.numero)));
+        unites.truncate(MAX_ACTIONS);
+        unites.sort_unstable_by_key(|x| x.1.numero);
+    }
+    let unites: Vec<ActionVue> = unites.into_iter().map(|x| x.1).collect();
+    let zones: Vec<ZoneActive> = inst
+        .actions
+        .zones
+        .iter()
+        .filter(|z| centre.distance(z.pos) <= RAYON_UNITES)
+        .take(MAX_ACTIONS)
+        .copied()
+        .collect();
+    if (&envoyees.0, &envoyees.1) == (&unites, &zones) {
+        return None;
+    }
+    *envoyees = (unites.clone(), zones.clone());
+    Some(ServerMessage::Actions { tick: inst.tick, unites, zones })
 }
 
 /// État du feu de chaque tile où il est passé : (version, état).
@@ -823,6 +856,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     let mut depots_envoyes: Option<Vec<DepotVue>> = None;
     let mut cargaisons_envoyees: BTreeMap<u32, Vec<(u16, f32)>> = BTreeMap::new();
     let mut alertes_envoyee: Option<u64> = None;
+    let mut actions_envoyees = (Vec::new(), Vec::new());
     let mut organigramme = SuiviOrganigramme::default();
     let mut seau = Seau::new();
     // Dernière météo envoyée, tick et lieu de son calcul.
@@ -886,6 +920,9 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                         if let Some(c) = cargaisons_vues(inst, itineraires.suivies(), &mut cargaisons_envoyees) {
                             ws.send(Message::Binary(c.encode().into()))?;
                         }
+                        if let Some(a) = actions_vues(inst, centre, &mut actions_envoyees) {
+                            ws.send(Message::Binary(a.encode().into()))?;
+                        }
                         if let Some(a) = alertes_vues(inst, &mut alertes_envoyee) {
                             ws.send(Message::Binary(a.encode().into()))?;
                         }
@@ -932,7 +969,7 @@ impl Plugin for ReseauPlugin {
             .add_systems(
                 FixedUpdate,
                 (
-                    broadcast_state.after(crate::commandement::VueSet),
+                    broadcast_state.after(crate::commandement::VueSet).after(crate::actions::Observation),
                     publier_meteo,
                     publier_controle.after(crate::controle::Calcul),
                     accuser_poses,
@@ -1125,11 +1162,12 @@ fn broadcast_state(
         Local<CorpsVus>,
         (Query<(&Unite, &Mobile, &Dedans)>, Res<ZombiesDedans>),
     ),
-    (cargaisons, alertes, mut alertes_vues, organigramme): (
+    (cargaisons, alertes, mut alertes_vues, organigramme, actions): (
         (Query<(&Unite, &Cargaison)>, Query<(&Aeronef, &Cargaison)>),
         Res<Alertes>,
         Local<Arc<(u64, Vec<AlerteVue>)>>,
         Res<OrganigrammeVu>,
+        Res<crate::actions::ActionsEnCours>,
     ),
 ) {
     shared.0.publish_tick(tick.0);
@@ -1303,6 +1341,7 @@ fn broadcast_state(
             alertes_vues.clone()
         },
         organigramme: organigramme.0.clone(),
+        actions: actions.0.clone(),
         positions: None,
     };
     if tick.0.is_multiple_of(PERIODE_DEPOTS) {
