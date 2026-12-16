@@ -178,7 +178,7 @@ impl Reseau {
         if depart >= n || arrivee >= n {
             return None;
         }
-        let noeuds = cch::path::node_path(&self.cch.view(), &metrique.view(), depart, arrivee)?;
+        let noeuds = super::requete::noeuds(&self.cch.view(), &metrique.view(), &self.graphe.order, depart, arrivee)?;
         let (temps_ms, arcs) = self.arcs_du_chemin(w, &noeuds)?;
         Some(Chemin { noeuds, arcs, temps_ms })
     }
@@ -288,7 +288,7 @@ impl Reseau {
                 let (temps, arcs) = if n0 == n1 {
                     (0, Vec::new())
                 } else {
-                    let noeuds = cch::path::node_path(&self.cch.view(), &metrique.view(), n0, n1);
+                    let noeuds = super::requete::noeuds(&self.cch.view(), &metrique.view(), &self.graphe.order, n0, n1);
                     let Some(noeuds) = noeuds else { continue };
                     let Some(ch) = self.arcs_du_chemin(w, &noeuds) else { continue };
                     ch
