@@ -1,0 +1,364 @@
+//! Actions en cours et leur avancement, pour les barres de progression des clients (C-03) :
+//! chargement, plein, munitions, mise en batterie, mission de feu, soins, corps ramassés ou
+//! brûlés, largage, navettes. Celui d'un chantier est déjà dans sa construction.
+//!
+//! Rien de tout cela n'entre dans la simulation : le plugin **lit** l'état, deux fois par
+//! seconde, et en déduit une part. Quand l'état ne dit pas d'où l'action est partie (coups
+//! d'une mission, corps d'une zone, cargaison à vider), il retient le plus grand reste qu'il a
+//! vu depuis qu'elle a commencé ([`Suivi`]). Comme une supervision qui trace un compteur sans
+//! toucher au service : hors du hash d'état et des instantanés ; après une reprise, une barre
+//! peut repartir de zéro.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use bevy::prelude::*;
+
+use beta1_common::catalogue::Fret;
+use beta1_common::geo::Pos;
+use beta1_common::protocol::{ActionVue, EtapeNavette, GenreAction, TICKS_PER_SECOND, ZoneActive};
+
+use crate::aeronefs::navette::{EtapeRotation, NavetteLargage};
+use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Vol};
+use crate::app::{Phase, Tick};
+use crate::catalogue::{Catalogue, IdRessource};
+use crate::constructions::RAYON_ZONE;
+use crate::corps::Corps;
+use crate::determinisme::pos_bits;
+use crate::logistique::{Cargaison, Depot};
+use crate::navires::{Cale, Nage, Navire, OrdreNavire};
+use crate::sante::{Blessure, Sante};
+use crate::unites::combat::Feu;
+use crate::unites::{ABord, Etape, EtapeAppro, EtapeIncineration, EtapeRavitaillement, Mobile, Ordre, Unite};
+use crate::vehicules::Carburant;
+
+/// Période du calcul (ticks) : 0,5 s.
+pub const PERIODE: u64 = 10;
+/// Un plein ou un réapprovisionnement se voit encore ce temps après sa dernière hausse (ticks) :
+/// les dépôts servent par à-coups.
+const TENUE: u64 = 3 * TICKS_PER_SECOND as u64;
+/// Une hausse plus petite que cette part de la contenance n'en est pas une.
+const HAUSSE: f32 = 0.001;
+
+/// Actions en cours, avec la position de ceux qui les font.
+#[derive(Resource, Debug, Clone, Default)]
+pub struct ActionsEnCours(pub Arc<Actions>);
+
+/// Contenu de [`ActionsEnCours`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Actions {
+    /// Actions des unités, aéronefs et navires, numéros croissants.
+    pub unites: Vec<(Pos, ActionVue)>,
+    /// Actions des zones et des incinérateurs.
+    pub zones: Vec<ZoneActive>,
+}
+
+/// Plugin des actions en cours.
+pub struct ActionsPlugin;
+
+impl Plugin for ActionsPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<ActionsEnCours>()
+            .add_systems(FixedUpdate, observer.in_set(Phase::Sortie).in_set(Observation));
+    }
+}
+
+/// Calcul des actions (phase Sortie) : qui les envoie se range après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Observation;
+
+/// Part faite (0 à 100) : `reste` à faire sur `total`.
+fn part(reste: f32, total: f32) -> u8 {
+    if total > 0.0 { ((1.0 - reste / total) * 100.0).clamp(0.0, 100.0) as u8 } else { 0 }
+}
+
+/// Mémoire d'une observation à l'autre.
+#[derive(Debug, Default)]
+struct Suivi {
+    /// Plus grand reste vu de l'action (genre, identité) de ce porteur, et dernier tick.
+    restes: BTreeMap<(GenreAction, u64), (u64, f32, u64)>,
+    /// Dernière contenance vue d'un porteur (genre : carburant ou munitions), et dernière hausse.
+    niveaux: BTreeMap<(GenreAction, u32), (f32, Option<u64>)>,
+}
+
+impl Suivi {
+    /// Avancement d'une action dont on ne connaît que le reste ; `depuis` distingue une action
+    /// de la précédente du même porteur `qui`.
+    fn avancement(&mut self, t: u64, genre: GenreAction, qui: u64, depuis: u64, reste: f32) -> u8 {
+        let e = self.restes.entry((genre, qui)).or_insert((depuis, reste, t));
+        if e.0 != depuis || e.2 + 2 * PERIODE < t {
+            *e = (depuis, reste, t);
+        }
+        (e.1, e.2) = (e.1.max(reste), t);
+        part(reste, e.1)
+    }
+
+    /// Avancement d'un niveau (part de la contenance, 0 à 1) qui monte ; `None` s'il n'a pas
+    /// monté depuis [`TENUE`], ou s'il est plein.
+    fn hausse(&mut self, t: u64, genre: GenreAction, numero: u32, niveau: f32) -> Option<u8> {
+        let (avant, vue) = self.niveaux.entry((genre, numero)).or_insert((niveau, None));
+        if niveau > *avant + HAUSSE {
+            *vue = Some(t);
+            *avant = niveau;
+        } else if niveau < *avant {
+            *avant = niveau;
+        }
+        (vue.is_some_and(|v| v + TENUE > t) && niveau < 1.0 - HAUSSE).then(|| part(1.0 - niveau, 1.0))
+    }
+
+    /// Oublie les actions finies depuis longtemps.
+    fn oublier(&mut self, t: u64) {
+        self.restes.retain(|_, e| e.2 + 20 * PERIODE > t);
+    }
+}
+
+/// Part d'un plein de fret : la masse, le plateau ou la citerne, le plus rempli des trois.
+fn remplissage(catalogue: &Catalogue, f: &Fret, c: &Cargaison) -> u8 {
+    let r = |x: f32, max: f32| if max > 0.0 { x / max } else { 0.0 };
+    let citerne = c.citerne.map_or(0.0, |x| x.1);
+    let p = r(c.masse(catalogue), f.masse).max(r(c.volume(catalogue), f.volume)).max(r(citerne, f.citerne));
+    part(1.0 - p, 1.0)
+}
+
+/// Part d'un chargement d'une ressource (ordre `Charger`) : ce qui est pris, sur ce qui le sera
+/// (la quantité voulue, la place, et ce qu'a le dépôt).
+fn chargement(
+    catalogue: &Catalogue,
+    f: &Fret,
+    c: &Cargaison,
+    depot: Option<&Depot>,
+    (ressource, quantite, depuis): (IdRessource, f32, u64),
+) -> u8 {
+    let pris = if c.transfert.0 == depuis { c.transfert.1 } else { 0.0 };
+    let voulu = if quantite > 0.0 { (quantite - pris).max(0.0) } else { f32::INFINITY };
+    let reste = voulu.min(c.place(catalogue, f, ressource)).min(depot.map_or(0.0, |d| d.quantite(ressource)));
+    part(reste, pris + reste)
+}
+
+type VueUnite = (
+    &'static Unite,
+    &'static Mobile,
+    &'static Ordre,
+    Option<&'static Cargaison>,
+    Option<&'static Carburant>,
+    Option<&'static Feu>,
+    Option<&'static Sante>,
+);
+
+type VueAeronef = (
+    &'static Aeronef,
+    &'static Vol,
+    &'static OrdreVol,
+    &'static MissionFret,
+    &'static NavetteLargage,
+    Option<&'static Cargaison>,
+    &'static Reservoir,
+    &'static Emport,
+);
+
+/// Relève les actions en cours, deux fois par seconde.
+#[allow(clippy::too_many_arguments)]
+fn observer(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    corps: Res<Corps>,
+    unites: Query<VueUnite>,
+    aeronefs: Query<VueAeronef>,
+    navires: Query<(&Navire, &Nage, &OrdreNavire, &Cale)>,
+    a_bord: Query<&ABord>,
+    depots: Query<&Depot>,
+    mut suivi: Local<Suivi>,
+    mut vues: ResMut<ActionsEnCours>,
+) {
+    let t = tick.0;
+    if !t.is_multiple_of(PERIODE) {
+        return;
+    }
+    let depot = |n: u32| depots.iter().find(|d| d.numero == n);
+    let masse = |c: &Cargaison| c.masse(&catalogue);
+    let secondes = |depuis: u64| t.saturating_sub(depuis) as f32 / TICKS_PER_SECOND as f32;
+    let mut actions: Vec<(Pos, ActionVue)> = Vec::new();
+    let mut zones: BTreeMap<u64, Pos> = BTreeMap::new();
+
+    for (u, m, ordre, cargaison, carburant, feu, sante) in &unites {
+        use GenreAction::*;
+        let ty = catalogue.unite(u.genre);
+        let vehicule = ty.and_then(|x| x.vehicule.as_ref());
+        let fret = vehicule.and_then(|v| v.fret).zip(cargaison);
+        let qui = u64::from(u.numero);
+        let travail = match (*ordre, &fret) {
+            (Ordre::Charger { depot: d, ressource, quantite, etape: Etape::Chargement, depuis, .. }, Some((f, c))) => {
+                Some((Chargement, chargement(&catalogue, f, c, depot(d), (ressource, quantite, depuis))))
+            }
+            (Ordre::Charger { ressource, etape: Etape::Dechargement, depuis, vers, .. }, Some((_, c)))
+                if !matches!(vers, beta1_common::protocol::Destination::Unite(_)) =>
+            {
+                // Le compteur du camion cumule chargement et déchargement : on part de ce qu'il a à bord.
+                Some((Dechargement, suivi.avancement(t, Dechargement, qui, depuis, c.quantite(ressource))))
+            }
+            (Ordre::Approvisionner { etape: EtapeAppro::Chargement, .. }, Some((f, c)))
+            | (Ordre::Ravitailler { etape: EtapeRavitaillement::Chargement, .. }, Some((f, c))) => {
+                Some((Chargement, remplissage(&catalogue, f, c)))
+            }
+            (Ordre::Approvisionner { etape: EtapeAppro::Dechargement, depuis, .. }, Some((_, c)))
+            | (Ordre::Incinerer { etape: EtapeIncineration::Dechargement, depuis, .. }, Some((_, c))) => {
+                Some((Dechargement, suivi.avancement(t, Dechargement, qui, depuis, masse(c))))
+            }
+            (Ordre::MissionDeFeu { coups, depuis, .. }, _) => {
+                let pose = ty
+                    .into_iter()
+                    .flat_map(|x| &x.armes)
+                    .find_map(|a| catalogue.arme(a.arme).and_then(|a| a.indirect))
+                    .map_or(0.0, |i| i.mise_en_batterie);
+                let mission = suivi.avancement(t, MissionDeFeu, qui, depuis, f32::from(coups));
+                let reste = pose - secondes(depuis);
+                Some(if reste > 0.0 { (MiseEnBatterie, part(reste, pose)) } else { (MissionDeFeu, mission) })
+            }
+            _ => None,
+        };
+        if let Ordre::Decontaminer { zone, .. } = *ordre {
+            zones.insert(pos_bits(zone), zone);
+        }
+        // Les niveaux sont relevés à chaque fois, même si une autre action passe devant.
+        let plein = vehicule.zip(carburant).and_then(|(v, c)| {
+            suivi.hausse(t, Carburant, u.numero, if v.reservoir > 0.0 { c.litres / v.reservoir } else { 1.0 })
+        });
+        // Munitions : des véhicules seuls, pas une barre par fantassin.
+        let munitions = vehicule.and(feu).zip(ty).and_then(|(f, x)| {
+            let dotation: u32 = x.armes.iter().map(|a| a.total()).sum();
+            (dotation > 0).then(|| f.munitions() as f32 / dotation as f32)
+        });
+        let munitions = munitions.and_then(|n| suivi.hausse(t, Munitions, u.numero, n));
+        let soins = match sante.map(|s| s.blessure) {
+            Some(Blessure::Operee { fin, .. }) => {
+                let duree = catalogue.sante().map_or(0.0, |r| r.duree_chirurgie);
+                Some((Soins, part(fin.saturating_sub(t) as f32 / TICKS_PER_SECOND as f32, duree)))
+            }
+            _ => None,
+        };
+        let action = travail.or(soins).or(plein.map(|p| (Carburant, p))).or(munitions.map(|p| (Munitions, p)));
+        if let Some((genre, part)) = action {
+            actions.push((m.pos, ActionVue { numero: u.numero, genre, part }));
+        }
+    }
+
+    for (a, vol, ordre, mission, navette, cargaison, reservoir, emport) in &aeronefs {
+        use GenreAction::*;
+        let Some(ty) = catalogue.aeronef(a.genre) else { continue };
+        let fret = ty.fret.zip(cargaison);
+        let qui = u64::from(a.numero);
+        let mission = mission.0.zip(fret).and_then(|(m, (f, c))| match m.etape {
+            Etape::Chargement => {
+                Some((Chargement, chargement(&catalogue, &f, c, depot(m.depot), (m.ressource, m.quantite, m.depuis))))
+            }
+            Etape::Dechargement => {
+                Some((Dechargement, suivi.avancement(t, Dechargement, qui, m.depuis, c.quantite(m.ressource))))
+            }
+            Etape::VersA | Etape::VersB => None,
+        });
+        let rotation = navette
+            .0
+            .as_ref()
+            .filter(|r| r.etape == EtapeRotation::Chargement)
+            .zip(fret)
+            .map(|(_, (f, c))| (Chargement, remplissage(&catalogue, &f, c)));
+        // Largage : dès la première plateforme sortie.
+        let largage = cargaison.filter(|_| matches!(ordre, OrdreVol::Larguer { .. })).and_then(|c| {
+            let p = suivi.avancement(t, Largage, qui, 0, masse(c));
+            (p > 0).then_some((Largage, p))
+        });
+        let plein =
+            suivi.hausse(t, Carburant, a.numero, if ty.reservoir > 0.0 { reservoir.0 / ty.reservoir } else { 1.0 });
+        let bombes = ty.emport.map(|x| f32::from(emport.0) / f32::from(x.1.max(1)));
+        let bombes = bombes.and_then(|n| suivi.hausse(t, Munitions, a.numero, n));
+        let action =
+            mission.or(rotation).or(largage).or(plein.map(|p| (Carburant, p))).or(bombes.map(|p| (Munitions, p)));
+        if let Some((genre, part)) = action {
+            actions.push((vol.pos, ActionVue { numero: a.numero, genre, part }));
+        }
+    }
+
+    // Engins de débarquement : ce qu'ils ont à bord n'est compté que s'il y a une navette.
+    let mut bords: BTreeMap<u32, u32> = BTreeMap::new();
+    if navires.iter().any(|(_, _, o, _)| matches!(o, OrdreNavire::Navette(_))) {
+        for b in &a_bord {
+            *bords.entry(b.vehicule).or_insert(0) += 1;
+        }
+    }
+    for (n, nage, ordre, cale) in &navires {
+        use GenreAction::*;
+        let OrdreNavire::Navette(x) = ordre else { continue };
+        let (genre, part) = match x.etape {
+            EtapeNavette::Chargement => {
+                let duree = catalogue.navire(n.genre).map_or(0.0, |t| t.chargement);
+                (Chargement, part(duree - secondes(x.depuis), duree))
+            }
+            EtapeNavette::Dechargement if nage.echoue => {
+                // Une tonne de stocks compte pour une unité.
+                let reste = bords.get(&n.numero).copied().unwrap_or(0) as f32 + cale.masse(&catalogue) / 1000.0;
+                (Dechargement, suivi.avancement(t, Dechargement, u64::from(n.numero), x.depuis, reste))
+            }
+            _ => continue,
+        };
+        actions.push((nage.pos, ActionVue { numero: n.numero, genre, part }));
+    }
+    actions.sort_unstable_by_key(|(_, a)| a.numero);
+
+    // Zones décontaminées : les corps qui y restent à ramasser ; incinérateurs en marche.
+    let mut lieux: Vec<ZoneActive> = Vec::new();
+    for (cle, pos) in zones {
+        let reste: u32 = corps.autour(pos, RAYON_ZONE).map(|(_, n)| u32::from(n)).sum();
+        if reste > 0 {
+            let part = suivi.avancement(t, GenreAction::Decontamination, cle, 0, reste as f32);
+            lieux.push(ZoneActive { pos, genre: GenreAction::Decontamination, part });
+        }
+    }
+    let mut fours: Vec<(u32, Pos, f32)> = depots
+        .iter()
+        .filter_map(|d| d.four.filter(|f| f.progres > 0.0).map(|f| (d.numero, d.pos, f.progres)))
+        .collect();
+    fours.sort_unstable_by_key(|x| x.0);
+    lieux.extend(fours.into_iter().map(|(_, pos, progres)| ZoneActive {
+        pos,
+        genre: GenreAction::Incineration,
+        part: part(1.0 - progres, 1.0),
+    }));
+    suivi.oublier(t);
+    let nouvelles = Actions { unites: actions, zones: lieux };
+    if *vues.0 != nouvelles {
+        vues.0 = Arc::new(nouvelles);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn avancement_depuis_le_plus_grand_reste() {
+        let mut s = Suivi::default();
+        let mut voir = |t, depuis, reste| s.avancement(t, GenreAction::MissionDeFeu, 7, depuis, reste);
+        assert_eq!(voir(10, 3, 8.0), 0);
+        assert_eq!(voir(20, 3, 6.0), 25);
+        assert_eq!(voir(30, 3, 2.0), 75);
+        // Des corps tombent dans la zone : le reste remonte, la barre recule sans passer sous zéro.
+        assert_eq!(voir(40, 3, 10.0), 0);
+        assert_eq!(voir(50, 3, 5.0), 50);
+        // Un autre ordre, ou le même après une longue absence : on repart de zéro.
+        assert_eq!(voir(60, 9, 5.0), 0);
+        assert_eq!(voir(600, 9, 4.0), 0);
+    }
+
+    #[test]
+    fn un_plein_se_voit_tant_qu_il_monte() {
+        let mut s = Suivi::default();
+        let mut voir = |t, niveau| s.hausse(t, GenreAction::Carburant, 7, niveau);
+        assert_eq!(voir(10, 0.5), None, "jamais monté");
+        assert_eq!(voir(20, 0.4), None, "il roule");
+        assert_eq!(voir(30, 0.6), Some(60));
+        // Entre deux livraisons, la barre tient ; puis elle s'efface.
+        assert_eq!(voir(40, 0.6), Some(60));
+        assert_eq!(voir(30 + TENUE, 0.6), None);
+        assert_eq!(voir(200, 1.0), None, "plein");
+    }
+}

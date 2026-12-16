@@ -19,7 +19,7 @@ pub const COURT: f32 = 2000.0;
 /// Sans route, on va à pied jusqu'à cette distance (m).
 pub const SANS_ROUTE: f32 = 3000.0;
 /// Cases ouvertes au plus par une recherche sur la grille.
-const MAX_CASES: usize = 600_000;
+const MAX_CASES: usize = 300_000;
 /// Rayon de recherche d'une case praticable autour du départ et du but (cases de 2 m).
 const RAYON_CASE: i32 = 100;
 
@@ -51,11 +51,12 @@ pub struct Demande {
 }
 
 /// Itinéraire de `d.depart` à `d.but` ; le dernier pas est le but ramené sur
-/// une case praticable. `None` : pas de chemin.
+/// une case praticable, hors d'une poche fermée (cour, recoin) : l'unité s'arrête
+/// au plus près. `None` : pas de chemin.
 pub fn calculer(d: &Demande) -> Option<Vec<Pas>> {
     let g = &d.grille;
     let a = g.case_proche(d.depart, RAYON_CASE, P_PIETON).unwrap_or(d.depart);
-    let b = g.case_proche(d.but, RAYON_CASE, P_PIETON)?;
+    let b = g.case_accessible(a, d.but, RAYON_CASE, P_PIETON)?;
     let hors = |l: Vec<Pos>| l.into_iter().map(|pos| Pas { pos, vitesse: d.vitesse });
     let dist = a.distance(b);
     if dist < COURT

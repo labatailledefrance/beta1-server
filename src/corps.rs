@@ -98,6 +98,17 @@ impl Corps {
         self.tiles.values().map(CorpsDeTile::total).sum()
     }
 
+    /// Cases qui ont des corps à moins de `rayon` m de `zone` (au plus une tile) : leur centre,
+    /// et leur nombre de corps ; par tile, puis par case.
+    pub fn autour(&self, zone: Pos, rayon: f32) -> impl Iterator<Item = (Pos, u16)> {
+        let voisines = (-1..=1).flat_map(|di| (-1..=1).map(move |dj| (di, dj)));
+        voisines
+            .map(move |(di, dj)| TileId { ix: zone.tile.ix + di, iy: zone.tile.iy + dj })
+            .filter_map(|t| self.tiles.get(&t).map(|c| (t, c)))
+            .flat_map(|(tile, c)| c.cases.iter().map(move |(&k, &n)| (centre(tile, k), n)))
+            .filter(move |(p, _)| p.distance(zone) <= rayon)
+    }
+
     /// Ajoute `nombre` corps dans la case de `pos` (saturé au maximum d'une case).
     pub fn deposer(&mut self, pos: Pos, nombre: u16, tick: u64) {
         let Some(k) = case(pos.local) else { return };
@@ -124,6 +135,12 @@ impl Corps {
         // Une tile vidée garde son entrée : le client doit apprendre qu'elle n'a plus de corps.
         pris
     }
+}
+
+/// Centre de la case `k` de la tile.
+fn centre(tile: TileId, k: u16) -> Pos {
+    let (i, j) = (usize::from(k) % CASES_CORPS, usize::from(k) / CASES_CORPS);
+    Pos { tile, local: [(i as f32 + 0.5) * CASE_CORPS - 500.0, (j as f32 + 0.5) * CASE_CORPS - 500.0] }
 }
 
 /// Indice de la case de 10 m d'une position locale (m, centrée sur la tile).

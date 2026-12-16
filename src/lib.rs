@@ -18,6 +18,7 @@
 //! - [`determinisme`] : hash d'état ;
 //! - [`reseau`] : WebSocket, handshake, send queue bornée par client.
 
+pub mod actions;
 pub mod aeronefs;
 pub mod alertes;
 pub mod app;

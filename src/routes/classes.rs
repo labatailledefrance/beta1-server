@@ -27,6 +27,12 @@ fn separee(nature: u8) -> bool {
     matches!(nature, 0 | 1 | 3)
 }
 
+/// Nature à partir de laquelle la voie n'est pas revêtue : route empierrée, chemin.
+const EMPIERREE: u8 = 5;
+/// En deçà (km/h), la vitesse de la BD TOPO est convenue : elle détourne les voitures d'une rue
+/// piétonne ou d'une voie privée, elle ne dit pas à quelle vitesse on peut y rouler.
+const VITESSE_CONVENUE: u8 = 20;
+
 /// Vitesse par défaut quand la BD TOPO n'en donne pas (km/h).
 fn vitesse_defaut(a: &RoadAttr) -> u16 {
     match a.nature {
@@ -35,9 +41,7 @@ fn vitesse_defaut(a: &RoadAttr) -> u16 {
         2 if a.urban => 40,
         2 => 60,
         3 => 50,
-        4 => 30,
-        5 => 25,
-        _ => 15,
+        _ => 30,
     }
 }
 
@@ -92,10 +96,17 @@ pub fn refus(c: &ClasseItineraire, a: &RoadAttr, o: Option<&Structure>) -> Refus
     Refus::Aucun
 }
 
-/// Vitesse de la classe sur l'arête (km/h).
+/// Vitesse de la classe sur l'arête (km/h) : celle de la BD TOPO, bornée par la classe. Hors des
+/// voies revêtues, celle de la classe seule : la BD TOPO y donne celle d'une voiture (10 km/h sur
+/// une route empierrée, 1 km/h sur presque tous les chemins).
 pub fn vitesse(c: &ClasseItineraire, a: &RoadAttr) -> u16 {
-    let v = if a.speed > 0 { u16::from(a.speed) } else { vitesse_defaut(a) };
-    v.min(c.vmax[a.nature.min(6) as usize])
+    let classe = c.vmax[a.nature.min(6) as usize];
+    let v = match a.speed {
+        _ if a.nature >= EMPIERREE => classe,
+        0 => vitesse_defaut(a),
+        v => u16::from(v.max(VITESSE_CONVENUE)),
+    };
+    v.min(classe)
 }
 
 /// Temps de parcours en ms, arrondi au-dessus, au moins 1 : ⌈3,6 × longueur_mm / v⌉.
@@ -164,6 +175,10 @@ mod tests {
         // Vitesse : celle de la BD TOPO, bornée par la classe.
         assert_eq!(vitesse(&c, &RoadAttr { speed: 130, ..route(0) }), 90);
         assert_eq!(vitesse(&c, &RoadAttr { urban: true, ..route(2) }), 40);
+        // Valeurs convenues de la BD TOPO : un chemin à 1 km/h se roule à la vitesse de la classe.
+        assert_eq!(vitesse(&c, &RoadAttr { speed: 1, ..route(6) }), 20);
+        assert_eq!(vitesse(&c, &RoadAttr { speed: 10, ..route(5) }), 30);
+        assert_eq!(vitesse(&c, &RoadAttr { speed: 5, ..route(2) }), 20);
         assert_eq!(temps_ms(1000, 36), 100);
         assert_eq!(temps_ms(1, 130), 1);
     }

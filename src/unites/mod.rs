@@ -1686,35 +1686,20 @@ fn choisir_corps(tick: Res<Tick>, corps: Res<crate::corps::Corps>, mut unites: Q
     if !tick.0.is_multiple_of(PERIODE_CORPS) {
         return;
     }
-    use beta1_common::protocol::{CASE_CORPS, CASES_CORPS};
     for (_, m, mut o) in &mut unites {
         let Ordre::Decontaminer { zone, but } = *o else { continue };
         if but.is_some_and(|b| corps.en(b) > 0) {
             continue;
         }
-        let tas = crate::corps::case(zone.local).map(|k| (zone.tile, k));
+        let tas = crate::corps::case(zone.local);
         let mut meilleur: Option<(f32, Pos)> = None;
-        for di in -1..=1 {
-            for dj in -1..=1 {
-                let t = TileId { ix: zone.tile.ix + di, iy: zone.tile.iy + dj };
-                let Some(c) = corps.tiles.get(&t) else { continue };
-                for &k in c.cases.keys() {
-                    if tas == Some((t, k)) {
-                        continue;
-                    }
-                    let (i, j) = (usize::from(k) % CASES_CORPS, usize::from(k) / CASES_CORPS);
-                    let centre = Pos {
-                        tile: t,
-                        local: [(i as f32 + 0.5) * CASE_CORPS - 500.0, (j as f32 + 0.5) * CASE_CORPS - 500.0],
-                    };
-                    if centre.distance(zone) > RAYON_ZONE {
-                        continue;
-                    }
-                    let d = centre.distance(m.pos);
-                    if meilleur.is_none_or(|(x, _)| d < x) {
-                        meilleur = Some((d, centre));
-                    }
-                }
+        for (centre, _) in corps.autour(zone, RAYON_ZONE) {
+            if centre.tile == zone.tile && crate::corps::case(centre.local) == tas {
+                continue;
+            }
+            let d = centre.distance(m.pos);
+            if meilleur.is_none_or(|(x, _)| d < x) {
+                meilleur = Some((d, centre));
             }
         }
         let nouveau = Ordre::Decontaminer { zone, but: meilleur.map(|(_, p)| p) };

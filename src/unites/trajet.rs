@@ -36,8 +36,12 @@ use crate::tiles::{ActiverTile, TileActive, TilesActives};
 pub const DELAI_CHEMIN: u64 = 30;
 /// Calculs d'itinéraire lancés au plus par tick.
 pub const MAX_LANCEMENTS: usize = 64;
-/// Threads du pool de calcul (le résultat n'en dépend pas).
-pub const OUVRIERS: usize = 4;
+/// Threads du pool de calcul (le résultat n'en dépend pas) : un convoi lance autant de calculs
+/// que de véhicules, qui doivent finir dans le délai.
+pub const OUVRIERS: usize = 8;
+
+/// Attente des calculs au-delà de laquelle le tick le dit au journal.
+const ATTENTE_LONGUE: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// Itinéraire suivi par une unité.
 #[derive(Component, Debug, Clone, PartialEq, Default)]
@@ -221,13 +225,18 @@ pub fn planifier(
     // Unités à lancer : (numéro, type, départ, but), triées par numéro.
     let mut a_lancer = Vec::new();
     let mut a_activer = std::collections::BTreeSet::new();
+    let debut = std::time::Instant::now();
+    let (mut attente, mut attendus) = (std::time::Duration::ZERO, 0);
     for (u, m, ordre, mut trajet, sante) in &mut unites {
         let voulu = crate::sante::but_voulu(ordre, sante);
         // Reprise : à son tick, jamais avant ni après.
         if en_cours.get(&u.numero).is_some_and(|c| c.pret_au <= tick.0)
             && let Some(c) = en_cours.remove(&u.numero)
         {
+            let avant = debut.elapsed();
             let pas = c.tache.resultat();
+            attente += debut.elapsed() - avant;
+            attendus += 1;
             if voulu == Some(c.but) {
                 let version = trajet.version.wrapping_add(1);
                 *trajet = Trajet { version, ..Trajet::nouveau(c.but, pas) };
@@ -256,6 +265,9 @@ pub fn planifier(
             continue;
         }
         a_lancer.push((u.numero, u.genre, m.pos, but));
+    }
+    if attente > ATTENTE_LONGUE {
+        warn!("itinéraires : le tick {} a attendu {} ms ({attendus} calculs repris)", tick.0, attente.as_millis());
     }
     a_activer.retain(|t| !actives.0.contains_key(t));
     activer.write_batch(a_activer.into_iter().map(ActiverTile));

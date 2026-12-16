@@ -10,7 +10,8 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, Destination, GenreAlerte};
+use beta1_common::protocol::{Consigne, Destination, GenreAction, GenreAlerte};
+use beta1_server::actions::{ActionsEnCours, PERIODE};
 use beta1_server::alertes::Alertes;
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
@@ -182,6 +183,51 @@ fn le_camion_ravitaille_le_groupe() {
     assert_eq!(cargaison(&mut a).quantite(cartouches), 10000.0 - donne as f32);
     app::avancer_de(&mut a, 20);
     assert!(alertes(&a).is_empty());
+}
+
+/// Avancements vus pendant un ordre, par genre d'action, pour l'unité `numero`.
+fn barres(a: &mut App, numero: u32, max: u64, fini: impl Fn(&mut App) -> bool) -> Vec<(GenreAction, Vec<u8>)> {
+    let mut vues: Vec<(GenreAction, Vec<u8>)> = Vec::new();
+    for _ in 0..max / PERIODE {
+        app::avancer_de(a, PERIODE);
+        let actions = a.world().resource::<ActionsEnCours>().0.clone();
+        if let Some((_, x)) = actions.unites.iter().find(|(_, x)| x.numero == numero) {
+            match vues.last_mut().filter(|v| v.0 == x.genre) {
+                Some(v) => v.1.push(x.part),
+                None => vues.push((x.genre, vec![x.part])),
+            }
+        }
+        if fini(a) {
+            return vues;
+        }
+    }
+    panic!("jamais fini : {vues:?}");
+}
+
+#[test]
+fn les_barres_vont_de_zero_a_cent() {
+    let mut a = monde(2);
+    let f34 = ressource(&a, "f-34");
+    let point = Pos { tile: T, local: [0.0, 200.0] };
+    ordonner(
+        &mut a,
+        vec![GBC],
+        Consigne::Charger {
+            depot: 0,
+            ressource: f34.0,
+            quantite: 900.0,
+            vers: Destination::Point(point),
+            navette: false,
+        },
+    );
+    let vues = barres(&mut a, GBC, 6000, |a| ordre(a, GBC) == Ordre::Tenir);
+    // Le camion fait aussi son plein au dépôt : seules les deux manutentions comptent ici.
+    for genre in [GenreAction::Chargement, GenreAction::Dechargement] {
+        let v: Vec<u8> = vues.iter().filter(|x| x.0 == genre).flat_map(|x| x.1.clone()).collect();
+        assert!(v.len() > 10, "{genre:?} : {vues:?}");
+        assert!(v.is_sorted(), "{genre:?} avance : {v:?}");
+        assert!(v[0] <= 5 && v[v.len() - 1] >= 95, "{genre:?} : {v:?}");
+    }
 }
 
 #[test]

@@ -121,6 +121,8 @@ struct Monde {
     comptes: BTreeMap<TileId, u8>,
     zombies_vus: u32,
     alertes: BTreeMap<String, usize>,
+    /// Actions en cours reçues, en mots.
+    actions: Vec<String>,
     /// Vue contrôle : totaux de la partie et état des communes reçus.
     bilan: Option<beta1_common::protocol::Bilan>,
     communes: BTreeMap<u32, beta1_common::protocol::EtatCommune>,
@@ -371,6 +373,14 @@ impl Monde {
                 self.tick = self.tick.max(tick);
                 self.zombies_vus = total;
             }
+            ServerMessage::Actions { tick, unites, zones } => {
+                self.tick = self.tick.max(tick);
+                self.actions = unites.iter().map(|a| format!("#{} {:?} {} %", a.numero, a.genre, a.part)).collect();
+                self.actions.extend(zones.iter().map(|z| {
+                    let (x, y) = l93(z.pos);
+                    format!("({x:.0}, {y:.0}) {:?} {} %", z.genre, z.part)
+                }));
+            }
             ServerMessage::Alertes { tick, alertes } => {
                 self.tick = self.tick.max(tick);
                 let mut a = BTreeMap::new();
@@ -522,6 +532,9 @@ impl Monde {
                 a.emport,
                 a.emplacement.map_or(String::new(), |e| format!(" emplacement #{e}")) + ", " + &etat_aeronef(a)
             );
+        }
+        if !self.actions.is_empty() {
+            println!("  actions : {}", self.actions.join(", "));
         }
         for n in self.navires.values() {
             let (x, y) = l93(n.pos);

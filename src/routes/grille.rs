@@ -7,8 +7,9 @@
 //! Des cases peuvent être bloquées en plus du terrain (véhicules arrêtés, pour
 //! un détour : [`Grille::bloquer`]).
 
+use std::cell::Cell;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use std::sync::Arc;
 
 use beta1_common::geo::{Pos, TileId};
@@ -22,6 +23,92 @@ const VOISINS: [(i32, i32, u32); 8] =
     [(1, 0, 10), (-1, 0, 10), (0, 1, 10), (0, -1, 10), (1, 1, 14), (1, -1, 14), (-1, 1, 14), (-1, -1, 14)];
 /// Surcoût d'un pas dans l'eau (gué) pour un piéton.
 const GUE: u32 = 5;
+/// Une poche fermée a moins de cases que cela (8 ha) ; au-delà, on la tient pour ouverte.
+const POCHE: usize = 20_000;
+/// Poches écartées au plus autour d'un but.
+const MAX_POCHES: usize = 16;
+
+/// Ce qu'une recherche note sur chaque case : son coût (0 : pas vue) et le sens par lequel on y
+/// arrive. Un tableau par tile touchée, alloué à la demande : bien plus rapide qu'une table de
+/// hachage quand la recherche ouvre des centaines de milliers de cases.
+struct Etiquettes<'a> {
+    grille: &'a Grille,
+    blocs: Vec<Bloc<'a>>,
+    /// Dernier bloc lu : presque toujours le bon.
+    courant: Cell<usize>,
+}
+
+struct Bloc<'a> {
+    tile: TileId,
+    terrain: &'a Terrain,
+    cout: Vec<u32>,
+    sens: Vec<u8>,
+}
+
+/// Tile d'une case globale, et son rang dans la tile.
+fn rang(c: [i32; 2]) -> (TileId, usize) {
+    let t = TileId { ix: c[0].div_euclid(G), iy: c[1].div_euclid(G) };
+    (t, (c[1].rem_euclid(G) * G + c[0].rem_euclid(G)) as usize)
+}
+
+impl<'a> Etiquettes<'a> {
+    fn new(grille: &'a Grille) -> Self {
+        Etiquettes { grille, blocs: Vec::new(), courant: Cell::new(0) }
+    }
+
+    /// Bloc de la tile `t`, s'il est ouvert.
+    fn bloc(&self, t: TileId) -> Option<usize> {
+        let k = self.courant.get();
+        if self.blocs.get(k).is_some_and(|b| b.tile == t) {
+            return Some(k);
+        }
+        let k = self.blocs.iter().position(|b| b.tile == t)?;
+        self.courant.set(k);
+        Some(k)
+    }
+
+    /// Coût noté sur la case ; 0 : pas vue.
+    fn cout(&self, c: [i32; 2]) -> u32 {
+        let (t, k) = rang(c);
+        self.bloc(t).map_or(0, |b| self.blocs[b].cout[k])
+    }
+
+    /// Sens noté sur la case.
+    fn sens(&self, c: [i32; 2]) -> u8 {
+        let (t, k) = rang(c);
+        self.bloc(t).map_or(0, |b| self.blocs[b].sens[k])
+    }
+
+    /// La case est notée.
+    fn vue(&self, c: [i32; 2]) -> bool {
+        self.cout(c) != 0
+    }
+
+    /// Passage de la case ; `None` hors des tiles de la grille.
+    fn passage(&self, c: [i32; 2]) -> Option<u8> {
+        let (t, k) = rang(c);
+        let terrain = match self.bloc(t) {
+            Some(b) => self.blocs[b].terrain,
+            None => self.grille.tiles.get(&t)?,
+        };
+        let bloquee = !self.grille.bloquees.is_empty() && self.grille.bloquees.contains(&c);
+        Some(if bloquee { 0 } else { terrain.passage[k] })
+    }
+
+    /// Note un coût et un sens sur la case ; sans effet hors des tiles.
+    fn marquer(&mut self, c: [i32; 2], cout: u32, sens: u8) {
+        let (t, k) = rang(c);
+        let b = match self.bloc(t) {
+            Some(b) => b,
+            None => {
+                let Some(terrain) = self.grille.tiles.get(&t) else { return };
+                self.blocs.push(Bloc { tile: t, terrain, cout: vec![0; GRID * GRID], sens: vec![0; GRID * GRID] });
+                self.blocs.len() - 1
+            }
+        };
+        (self.blocs[b].cout[k], self.blocs[b].sens[k]) = (cout, sens);
+    }
+}
 
 /// Position globale (m) : x porte la zone de projection, comme `TileId::ix`.
 pub fn absolue(p: Pos) -> [f64; 2] {
@@ -151,6 +238,66 @@ impl Grille {
         best.map(|(_, q)| centre(q))
     }
 
+    /// Case `bit` d'où l'on peut partir, la plus proche de `but` à moins de `rayon` cases : celle
+    /// de [`Grille::case_proche`], sauf si elle est dans une **poche** fermée (cour, recoin entre
+    /// des bâtiments) où `depuis` n'est pas ; alors la plus proche hors des poches. Sans elle,
+    /// la recherche d'un chemin fouillerait tout le terrain pour rien.
+    pub fn case_accessible(&self, depuis: Pos, but: Pos, rayon: i32, bit: u8) -> Option<Pos> {
+        let b = self.case_proche(but, rayon, bit)?;
+        let Some(poche) = self.poche(case_globale(b), bit) else { return Some(b) };
+        if poche.vue(case_globale(depuis)) {
+            return Some(b);
+        }
+        let c = case_globale(but);
+        let mut candidates = Vec::new();
+        for dj in -rayon..=rayon {
+            for di in -rayon..=rayon {
+                let q = [c[0] + di, c[1] + dj];
+                if self.passage(q) & bit != 0 {
+                    candidates.push((di * di + dj * dj, q));
+                }
+            }
+        }
+        candidates.sort_unstable();
+        let mut poches = vec![poche];
+        for (_, q) in candidates {
+            if poches.iter().any(|p| p.vue(q)) {
+                continue;
+            }
+            match self.poche(q, bit) {
+                Some(p) if !p.vue(case_globale(depuis)) && poches.len() < MAX_POCHES => poches.push(p),
+                Some(p) if !p.vue(case_globale(depuis)) => break,
+                _ => return Some(centre(q)),
+            }
+        }
+        Some(b)
+    }
+
+    /// Poche fermée autour de la case `c` : ses cases, si l'on n'en sort pas et qu'elle en a moins
+    /// de [`POCHE`]. Au bord des tiles actives, on ne sait pas : ce n'en est pas une.
+    fn poche(&self, c: [i32; 2], bit: u8) -> Option<Etiquettes<'_>> {
+        let mut vues = Etiquettes::new(self);
+        vues.marquer(c, 1, 0);
+        let mut file = vec![c];
+        let mut n = 0;
+        while let Some(c) = file.pop() {
+            n += 1;
+            if n > POCHE {
+                return None;
+            }
+            // Quatre voisins : une diagonale ne coupe pas les coins, elle ne mène pas plus loin.
+            for &(di, dj, _) in &VOISINS[..4] {
+                let q = [c[0] + di, c[1] + dj];
+                let p = vues.passage(q)?;
+                if p & bit != 0 && vues.cout(q) == 0 {
+                    vues.marquer(q, 1, 0);
+                    file.push(q);
+                }
+            }
+        }
+        Some(vues)
+    }
+
     /// Chemin de `a` à `b` sur les cases `bit` (A\*, au plus `max` cases
     /// ouvertes), lissé ; le dernier point est `b`. `None` s'il n'y en a pas.
     pub fn chemin(&self, a: Pos, b: Pos, bit: u8, max: usize) -> Option<Vec<Pos>> {
@@ -168,21 +315,23 @@ impl Grille {
             let (dx, dy) = ((c[0] - cb[0]).unsigned_abs(), (c[1] - cb[1]).unsigned_abs());
             10 * dx.max(dy) + 4 * dx.min(dy)
         };
-        // Coût et prédécesseur de chaque case vue ; seules les recherches comptent, jamais l'ordre.
-        let mut g: HashMap<u32, (u32, u32)> = HashMap::new();
-        let (k0, kb) = (cle(ca), cle(cb));
-        g.insert(k0, (0, u32::MAX));
+        // Coût (plus un) et sens d'arrivée de chaque case vue.
+        let mut vues = Etiquettes::new(self);
+        vues.marquer(ca, 1, 0);
+        if !vues.vue(ca) {
+            return None; // Départ hors des tiles.
+        }
         let mut tas = BinaryHeap::new();
-        tas.push(Reverse((h(ca), k0)));
+        tas.push(Reverse((h(ca), cle(ca))));
         let mut ouvertes = 0;
         let mut trouve = false;
         while let Some(Reverse((f, k))) = tas.pop() {
-            if k == kb {
+            let c = inv(k);
+            if c == cb {
                 trouve = true;
                 break;
             }
-            let c = inv(k);
-            let gk = g.get(&k).map_or(u32::MAX, |x| x.0);
+            let gk = vues.cout(c) - 1;
             if f > gk + h(c) {
                 continue;
             }
@@ -190,41 +339,38 @@ impl Grille {
             if ouvertes > max {
                 return None;
             }
-            for &(di, dj, w) in &VOISINS {
+            // Les quatre voisins droits d'abord : une diagonale ne coupe pas un coin.
+            let mut droits = [0u8; 4];
+            for (n, &(di, dj, w)) in VOISINS.iter().enumerate() {
                 let q = [c[0] + di, c[1] + dj];
-                let p = self.passage(q);
-                // Pas de diagonale qui coupe un coin.
-                let coin = di != 0
-                    && dj != 0
-                    && (self.passage([c[0] + di, c[1]]) & bit == 0 || self.passage([c[0], c[1] + dj]) & bit == 0);
-                if p & bit == 0 || coin {
+                let p = vues.passage(q).unwrap_or(0);
+                if n < 4 {
+                    droits[n] = p;
+                } else if droits[usize::from(di < 0)] & bit == 0 || droits[2 + usize::from(dj < 0)] & bit == 0 {
                     continue;
                 }
-                let m = cle(q);
+                if p & bit == 0 {
+                    continue;
+                }
                 let ng = gk + if p & P_EAU != 0 { w * GUE } else { w };
-                if g.get(&m).is_none_or(|x| ng < x.0) {
-                    g.insert(m, (ng, k));
-                    tas.push(Reverse((ng + h(q), m)));
+                let vu = vues.cout(q);
+                if vu == 0 || ng + 1 < vu {
+                    vues.marquer(q, ng + 1, n as u8);
+                    tas.push(Reverse((ng + h(q), cle(q))));
                 }
             }
         }
         if !trouve {
             return None;
         }
-        let mut cases = vec![kb];
-        let mut k = kb;
-        while let Some(&(_, p)) = g.get(&k) {
-            if p == u32::MAX {
-                break;
-            }
-            cases.push(p);
-            k = p;
+        let mut pts = vec![b];
+        let mut c = cb;
+        while c != ca {
+            let (di, dj, _) = VOISINS[usize::from(vues.sens(c))];
+            c = [c[0] - di, c[1] - dj];
+            pts.push(centre(c));
         }
-        cases.reverse();
-        let mut pts: Vec<Pos> = cases.iter().map(|&k| centre(inv(k))).collect();
-        if let Some(d) = pts.last_mut() {
-            *d = b;
-        }
+        pts.reverse();
         Some(self.lisser(a, &pts, bit))
     }
 
@@ -294,6 +440,32 @@ mod tests {
         }
         // Hors de la tile : rien.
         assert!(g.chemin(a, Pos { tile: TileId { ix: 147, iy: 6837 }, local: [0.0; 2] }, P_PIETON, 600_000).is_none());
+    }
+
+    #[test]
+    fn un_but_dans_une_cour_est_ramene_dehors() {
+        let t = TileId { ix: 146, iy: 6837 };
+        let mut te = Terrain::mer(t);
+        for j in 0..GRID {
+            for i in 0..GRID {
+                // Un pâté de maisons de 40 m sur 40, sa cour de 20 m sur 20 au milieu.
+                let dans = |a: usize, b: usize| (a..b).contains(&i) && (a..b).contains(&j);
+                te.passage[j * GRID + i] = if dans(240, 260) && !dans(245, 255) { P_BATI } else { P_PIETON };
+            }
+        }
+        let g = Grille::new([(t, Arc::new(te))].into_iter().collect());
+        let case = |i: i32, j: i32| centre([t.ix * G + i, t.iy * G + j]);
+        let (dehors, cour) = (case(100, 100), case(246, 250));
+        // Dehors, au plus près : de l'autre côté du bâtiment, à l'ouest.
+        let b = g.case_accessible(dehors, cour, 100, P_PIETON).unwrap();
+        assert_eq!(case_globale(b), [t.ix * G + 239, t.iy * G + 250]);
+        assert!(g.chemin(dehors, b, P_PIETON, 100_000).is_some());
+        // Déjà dans la cour, l'unité s'y déplace ; un but dehors ne change pas.
+        assert_eq!(g.case_accessible(case(250, 250), cour, 100, P_PIETON), Some(cour));
+        assert_eq!(g.case_accessible(cour, dehors, 100, P_PIETON), Some(dehors));
+        // Un départ hors des tiles n'a pas de chemin.
+        let ailleurs = Pos { tile: TileId { ix: 150, iy: 6837 }, local: [0.0; 2] };
+        assert!(g.chemin(ailleurs, dehors, P_PIETON, 100_000).is_none());
     }
 
     #[test]
