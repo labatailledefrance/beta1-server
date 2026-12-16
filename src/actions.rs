@@ -1,4 +1,4 @@
-//! Actions en cours et leur avancement, pour les barres de progression des clients (C-03) :
+//! Actions en cours et leur avancement, pour les barres de progression des clients (D-04) :
 //! chargement, plein, munitions, mise en batterie, mission de feu, soins, corps ramassés ou
 //! brûlés, largage, navettes. Celui d'un chantier est déjà dans sa construction.
 //!
