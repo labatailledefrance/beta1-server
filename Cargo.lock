@@ -290,11 +290,13 @@ version = "0.1.0"
 dependencies = [
  "beta1-common",
  "bevy",
+ "bevy_ecs",
  "blake3",
  "cch",
  "clap",
  "crossbeam-channel",
  "fluent-syntax",
+ "rustix",
  "ruzstd",
  "schemars",
  "serde",
@@ -524,6 +526,7 @@ dependencies = [
  "slotmap",
  "smallvec",
  "thiserror 2.0.21",
+ "tracing",
  "variadics_please",
 ]
 

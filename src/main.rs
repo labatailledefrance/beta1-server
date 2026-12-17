@@ -58,6 +58,11 @@ struct Args {
     /// seulement (écoute sur 127.0.0.1 ou ::1, sans instantanés), jamais en partie (A-02).
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=16))]
     vitesse: u8,
+    /// Banc d'essai : reprend cet instantané, même écrit par un autre exécutable (même
+    /// catalogue, mêmes tiles), sans écrire d'instantané ; le bilan des ticks est au journal
+    /// chaque minute.
+    #[arg(long, value_name = "INSTANTANE", conflicts_with = "sauvegardes")]
+    banc: Option<PathBuf>,
     /// Test de déterminisme : exécute N ticks sans attente, affiche le hash d'état et sort.
     #[arg(long, value_name = "TICKS")]
     determinism: Option<u64>,
@@ -81,6 +86,9 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
+    // Profilage : le subscriber avant l'`App`, dont les systèmes créent leurs spans.
+    #[cfg(feature = "profilage")]
+    beta1_server::profilage::installer();
     let catalogue = catalogue::charger(&args.mods, &args.liste)?;
     let hash = blake3::Hash::from(catalogue.hash());
     let publication = match &args.tiles {
@@ -144,6 +152,12 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             None => eprintln!("aucun instantané de ce monde dans {} : partie neuve", d.display()),
         }
     }
+    if let Some(f) = &args.banc {
+        let attendu = sauvegarde::entete_de(&monde.catalogue, monde.publication.as_deref());
+        let r = sauvegarde::pour_le_banc(f, &attendu).map_err(|e| format!("--banc {} : {e}", f.display()))?;
+        eprintln!("banc d'essai : tick {} de {} (serveur {})", r.entete.tick, f.display(), r.entete.serveur);
+        monde.reprise = Some(Arc::new(r));
+    }
     if args.vitesse > 1 {
         let local = args.listen.parse::<std::net::SocketAddr>().is_ok_and(|a| a.ip().is_loopback());
         if !local || args.sauvegardes.is_some() {
@@ -185,8 +199,9 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(d) = &args.sauvegardes {
         eprintln!("instantanés : {} toutes les 5 min", d.display());
     }
+    #[cfg(not(feature = "profilage"))]
+    app.add_plugins(bevy::log::LogPlugin::default());
     app.add_plugins((
-        bevy::log::LogPlugin::default(),
         ReseauPlugin(shared),
         sauvegarde::SauvegardePlugin { dossier: args.sauvegardes, periode: sauvegarde::PERIODE },
     ));

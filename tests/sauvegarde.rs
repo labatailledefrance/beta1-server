@@ -59,8 +59,13 @@ fn instantanes_ecrits_relus_et_tries() {
     assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("catalogue"));
     let autre = sauvegarde::Entete { publication: "x".into(), ..attendu.clone() };
     assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("tiles"));
-    let autre = sauvegarde::Entete { serveur: "0.0.0".into(), ..attendu };
+    let autre = sauvegarde::Entete { serveur: "0.0.0".into(), ..attendu.clone() };
     assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("serveur"));
+    // Au banc d'essai, un autre serveur passe ; un autre catalogue, non.
+    assert_eq!(e.reprendre_au_banc(&autre), Ok(()));
+    let autre = sauvegarde::Entete { catalogue: [7; 32], ..autre };
+    assert!(e.reprendre_au_banc(&autre).unwrap_err().starts_with("catalogue"));
+    assert!(sauvegarde::pour_le_banc(&instantanes(&d)[0], &attendu).is_ok());
     // Fichier abîmé : refusé.
     let mut o = std::fs::read(&instantanes(&d)[0]).unwrap();
     let n = o.len();
