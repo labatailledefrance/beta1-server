@@ -70,6 +70,8 @@ pub struct Passagers {
     pub liste: Vec<u32>,
     /// Un ordre `Debarquer` attend que le véhicule soit à l'arrêt.
     pub debarquer: bool,
+    /// Passagers qui ont reçu `Debarquer` eux-mêmes : ils descendent seuls, à l'arrêt.
+    pub sortants: Vec<u32>,
 }
 
 /// Bruit du moteur d'un véhicule en marche, une fois par seconde (phase Mouvement).
@@ -116,7 +118,8 @@ fn equiper(catalogue: Res<Catalogue>, nouveaux: Query<(Entity, &Unite), Without<
     }
 }
 
-/// `Debarquer` donné à des véhicules ; le reste est aux unités.
+/// `Debarquer` donné à des véhicules, ou à leurs passagers (chacun descendra seul) ; le reste
+/// est aux unités.
 fn appliquer_ordres(mut lus: MessageReader<OrdreJoueur>, mut vehicules: Query<(&Unite, &mut Passagers)>) {
     let ordres: Vec<&OrdreJoueur> = lus.read().collect();
     if ordres.is_empty() {
@@ -125,13 +128,26 @@ fn appliquer_ordres(mut lus: MessageReader<OrdreJoueur>, mut vehicules: Query<(&
     let mut liste: Vec<_> = vehicules.iter_mut().collect();
     let index: BTreeMap<u32, usize> = liste.iter().enumerate().map(|(k, (u, _))| (u.numero, k)).collect();
     for o in ordres {
+        let debarquer = o.consigne == Consigne::Debarquer;
+        let mut seuls = Vec::new();
         for n in &o.unites {
-            let Some(&k) = index.get(n) else { continue };
+            let Some(&k) = index.get(n) else {
+                if debarquer {
+                    seuls.push(*n);
+                }
+                continue;
+            };
             let p = &mut liste[k].1;
             // Un autre ordre annule un débarquement qui attendait l'arrêt.
-            let debarquer = o.consigne == Consigne::Debarquer;
             if p.debarquer != debarquer {
                 p.debarquer = debarquer;
+            }
+        }
+        for n in seuls {
+            if let Some((_, p)) = liste.iter_mut().find(|(_, p)| p.liste.contains(&n))
+                && !p.sortants.contains(&n)
+            {
+                p.sortants.push(n);
             }
         }
     }
@@ -208,18 +224,27 @@ fn debarquer(
     mut vehicules: Query<(&Unite, &Mobile, &mut Passagers)>,
     mut debarques: MessageWriter<Debarque>,
 ) {
-    let mut liste: Vec<_> = vehicules.iter_mut().filter(|(_, m, p)| p.debarquer && a_l_arret(m)).collect();
+    let mut liste: Vec<_> =
+        vehicules.iter_mut().filter(|(_, m, p)| (p.debarquer || !p.sortants.is_empty()) && a_l_arret(m)).collect();
     liste.sort_unstable_by_key(|(u, ..)| u.numero);
     for (u, m, passagers) in &mut liste {
-        if !passagers.liste.is_empty() {
+        // Tous, ou ceux qui l'ont reçu eux-mêmes (encore à bord).
+        let partants: Vec<u32> = match passagers.debarquer {
+            true => passagers.liste.clone(),
+            false => passagers.liste.iter().copied().filter(|n| passagers.sortants.contains(n)).collect(),
+        };
+        if !partants.is_empty() {
             let flanc = m.pos.offset([-m.cap.sin() * FLANC, m.cap.cos() * FLANC]);
             let Some(terrain) = actives.0.get(&flanc.tile).and_then(|&e| tiles.get(e).ok()) else { continue };
-            let places = places_a_pied(&terrain.terrain, flanc, passagers.liste.len());
-            debarques.write_batch(passagers.liste.iter().zip(places).map(|(&unite, pos)| Debarque { unite, pos }));
-            info!("véhicule {} : {} passagers débarqués", u.numero, passagers.liste.len());
-            passagers.liste.clear();
+            let places = places_a_pied(&terrain.terrain, flanc, partants.len());
+            let sorties: Vec<Debarque> =
+                partants.iter().zip(places).map(|(&unite, pos)| Debarque { unite, pos }).collect();
+            passagers.liste.retain(|n| !sorties.iter().any(|d| d.unite == *n));
+            info!("véhicule {} : {} passagers débarqués", u.numero, sorties.len());
+            debarques.write_batch(sorties);
         }
         passagers.debarquer = false;
+        passagers.sortants.clear();
     }
 }
 
@@ -278,4 +303,4 @@ fn recevoir_plein(
 }
 
 crate::sauvegarde::format::sauver_struct!(Carburant { litres, au_plein });
-crate::sauvegarde::format::sauver_struct!(Passagers { liste, debarquer });
+crate::sauvegarde::format::sauver_struct!(Passagers { liste, debarquer, sortants });

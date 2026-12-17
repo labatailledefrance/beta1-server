@@ -448,8 +448,8 @@ fn hacher(
         for (u, c, p) in v {
             let drapeaux = u64::from(p.debarquer) | u64::from(c.au_plein) << 1;
             h = hash3(h, u64::from(u.numero) | drapeaux << 32, c.litres.to_bits() as u64);
-            h = hash3(h, p.liste.len() as u64, 0);
-            for &x in &p.liste {
+            h = hash3(h, p.liste.len() as u64, p.sortants.len() as u64);
+            for &x in p.liste.iter().chain(&p.sortants) {
                 h = hash3(h, u64::from(x), 0);
             }
         }

@@ -78,11 +78,11 @@ use beta1_common::protocol::{
     BatimentVue, CASE_DENSITE, CASES_DENSITE, CargaisonVue, ClientMessage, ConstructionsTile, CorpsTile, DensiteTile,
     Depart, DepotVue, EtapeFret, EtatVehicule, ExplosionVue, FeuTile, FretVue, MAX_ACTIONS, MAX_AERONEFS_VUS,
     MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_FORMATIONS_VUES, MAX_LOTS,
-    MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS, MAX_STOCKS_DEPOT,
-    MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue,
-    NavireVue, PhaseVol, Plages, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS,
-    RAYON_UNITES, ServerMessage, Sorte, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, ZoneActive, cap_octet,
-    handshake, niveau,
+    MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PASSAGERS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS,
+    MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES,
+    MeteoLocale, MunitionVue, NavireVue, PassagerVue, PassagersVue, PhaseVol, Plages, PlateformeVue, PositionVue,
+    RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, ServerMessage, Sorte, TirVue, U_EN_MARCHE,
+    U_MORDUE, U_TIRE, UniteVue, ZoneActive, cap_octet, handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -188,6 +188,8 @@ pub struct Instantane {
     pub itineraires: Itineraires,
     /// Cargaisons des véhicules logistiques : numéro → lots (plateau et citerne réunis).
     pub cargaisons: Arc<BTreeMap<u32, Vec<(u16, f32)>>>,
+    /// Passagers des véhicules et des aéronefs qui en ont : numéro → unités à bord, croissantes.
+    pub passagers: Arc<BTreeMap<u32, Vec<PassagerVue>>>,
     /// Actions en cours, avec leur avancement.
     pub actions: Arc<crate::actions::Actions>,
     /// Alertes communes, avec leur version.
@@ -215,6 +217,29 @@ pub fn cargaisons_vues(
         }
     }
     (!cargaisons.is_empty()).then_some(ServerMessage::Cargaisons { tick: inst.tick, cargaisons })
+}
+
+/// Passagers des véhicules et des aéronefs suivis qui ont changé depuis l'envoi au client
+/// (`envoyes`) : un véhicule vidé est envoyé vide, un véhicule vide jamais envoyé ne l'est pas.
+pub fn passagers_vus(
+    inst: &Instantane,
+    suivies: &[u32],
+    envoyes: &mut BTreeMap<u32, Vec<PassagerVue>>,
+) -> Option<ServerMessage> {
+    envoyes.retain(|n, _| suivies.binary_search(n).is_ok());
+    let vide = Vec::new();
+    let mut vehicules = Vec::new();
+    for n in suivies {
+        let actuels = inst.passagers.get(n).unwrap_or(&vide);
+        match envoyes.get(n) {
+            Some(e) if e == actuels => continue,
+            None if actuels.is_empty() => continue,
+            _ => {}
+        }
+        envoyes.insert(*n, actuels.clone());
+        vehicules.push(PassagersVue { numero: *n, unites: actuels.clone() });
+    }
+    (!vehicules.is_empty()).then_some(ServerMessage::Passagers { tick: inst.tick, vehicules })
 }
 
 /// Alertes, si leur version n'est pas celle déjà envoyée au client (`envoyee`).
@@ -855,6 +880,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     let mut constructions_envoyees: BTreeMap<TileId, u64> = BTreeMap::new();
     let mut depots_envoyes: Option<Vec<DepotVue>> = None;
     let mut cargaisons_envoyees: BTreeMap<u32, Vec<(u16, f32)>> = BTreeMap::new();
+    let mut passagers_envoyes: BTreeMap<u32, Vec<PassagerVue>> = BTreeMap::new();
     let mut alertes_envoyee: Option<u64> = None;
     let mut actions_envoyees = (Vec::new(), Vec::new());
     let mut organigramme = SuiviOrganigramme::default();
@@ -919,6 +945,9 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                         }
                         if let Some(c) = cargaisons_vues(inst, itineraires.suivies(), &mut cargaisons_envoyees) {
                             ws.send(Message::Binary(c.encode().into()))?;
+                        }
+                        if let Some(p) = passagers_vus(inst, itineraires.suivies(), &mut passagers_envoyes) {
+                            ws.send(Message::Binary(p.encode().into()))?;
                         }
                         if let Some(a) = actions_vues(inst, centre, &mut actions_envoyees) {
                             ws.send(Message::Binary(a.encode().into()))?;
@@ -1162,12 +1191,18 @@ fn broadcast_state(
         Local<CorpsVus>,
         (Query<(&Unite, &Mobile, &Dedans)>, Res<ZombiesDedans>),
     ),
-    (cargaisons, alertes, mut alertes_vues, organigramme, actions): (
+    (cargaisons, alertes, mut alertes_vues, organigramme, actions, (mut passagers_vus, listes, soutes, a_bord)): (
         (Query<(&Unite, &Cargaison)>, Query<(&Aeronef, &Cargaison)>),
         Res<Alertes>,
         Local<Arc<(u64, Vec<AlerteVue>)>>,
         Res<OrganigrammeVu>,
         Res<crate::actions::ActionsEnCours>,
+        (
+            Local<Arc<BTreeMap<u32, Vec<PassagerVue>>>>,
+            Query<(&Unite, &crate::vehicules::Passagers)>,
+            Query<(&Aeronef, &Soute)>,
+            Query<(&Unite, &crate::unites::ABord, Option<&crate::sante::Sante>)>,
+        ),
     ),
 ) {
     shared.0.publish_tick(tick.0);
@@ -1184,6 +1219,36 @@ fn broadcast_state(
     // État à 10 Hz.
     if !tick.0.is_multiple_of(2) {
         return;
+    }
+    // Passagers des véhicules et des aéronefs, deux fois par seconde : leurs listes changent
+    // rarement, et les unités à bord des navires sont des milliers.
+    if tick.0.is_multiple_of(10) {
+        let mut contenants: BTreeMap<u32, &[u32]> = BTreeMap::new();
+        contenants.extend(listes.iter().filter(|(_, p)| !p.liste.is_empty()).map(|(u, p)| (u.numero, &p.liste[..])));
+        contenants.extend(soutes.iter().filter(|(_, s)| !s.0.is_empty()).map(|(a, s)| (a.numero, &s.0[..])));
+        let infos: BTreeMap<u32, (u16, u8)> = match contenants.is_empty() {
+            true => BTreeMap::new(),
+            false => a_bord
+                .iter()
+                .filter(|(_, b, _)| contenants.contains_key(&b.vehicule))
+                .map(|(u, _, s)| (u.numero, (u.genre.0, s.map_or(0, |s| s.vue().etat))))
+                .collect(),
+        };
+        let nouveaux: BTreeMap<u32, Vec<PassagerVue>> = contenants
+            .into_iter()
+            .map(|(v, liste)| {
+                let mut unites: Vec<PassagerVue> = liste
+                    .iter()
+                    .filter_map(|n| infos.get(n).map(|&(genre, etat)| PassagerVue { numero: *n, genre, etat }))
+                    .collect();
+                unites.sort_unstable_by_key(|p| p.numero);
+                unites.truncate(MAX_PASSAGERS_VUS);
+                (v, unites)
+            })
+            .collect();
+        if **passagers_vus != nouveaux {
+            *passagers_vus = Arc::new(nouveaux);
+        }
     }
     let mut chemins = Itineraires::new();
     let mut vues: Vec<UniteVue> = unites
@@ -1334,6 +1399,7 @@ fn broadcast_state(
                 })
                 .collect(),
         ),
+        passagers: passagers_vus.clone(),
         alertes: {
             if alertes_vues.0 != alertes.version {
                 *alertes_vues = Arc::new((alertes.version, alertes.liste.clone()));

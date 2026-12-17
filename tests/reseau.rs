@@ -599,3 +599,30 @@ fn catalogue_sans_websocket() {
     assert_eq!(&corps[16 + n..16 + n + m], c.affichage.octets());
     assert_eq!(corps.len(), 16 + n + m);
 }
+
+#[test]
+fn passagers_envoyes_quand_ils_changent() {
+    use beta1_common::protocol::{PassagerVue, PassagersVue};
+    use beta1_server::reseau::passagers_vus;
+    let p = |numero| PassagerVue { numero, genre: 1, etat: 0 };
+    let inst = |liste: Vec<PassagerVue>| {
+        let mut m = BTreeMap::new();
+        if !liste.is_empty() {
+            m.insert(5u32, liste);
+        }
+        Instantane { tick: 40, passagers: Arc::new(m), ..Default::default() }
+    };
+    let mut envoyes = BTreeMap::new();
+    // Un véhicule vide jamais envoyé ne l'est pas ; le 9 n'a personne.
+    assert_eq!(passagers_vus(&inst(vec![]), &[5, 9], &mut envoyes), None);
+    let attendu =
+        |unites| Some(ServerMessage::Passagers { tick: 40, vehicules: vec![PassagersVue { numero: 5, unites }] });
+    assert_eq!(passagers_vus(&inst(vec![p(1), p(2)]), &[5, 9], &mut envoyes), attendu(vec![p(1), p(2)]));
+    assert_eq!(passagers_vus(&inst(vec![p(1), p(2)]), &[5, 9], &mut envoyes), None);
+    // Vidé : envoyé vide, une fois.
+    assert_eq!(passagers_vus(&inst(vec![]), &[5, 9], &mut envoyes), attendu(vec![]));
+    assert_eq!(passagers_vus(&inst(vec![]), &[5, 9], &mut envoyes), None);
+    // Plus suivi, puis suivi de nouveau : renvoyé.
+    assert_eq!(passagers_vus(&inst(vec![p(1)]), &[9], &mut envoyes), None);
+    assert_eq!(passagers_vus(&inst(vec![p(1)]), &[5], &mut envoyes), attendu(vec![p(1)]));
+}
