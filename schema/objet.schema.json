@@ -1645,6 +1645,17 @@
         "ressource": {
           "description": "Ressource (identifiant d'un objet `ressource`).",
           "type": "string"
+        },
+        "vitesse": {
+          "description": "Vitesse du projectile au départ (m/s) ; obligatoire au tir direct, interdite au tir\nindirect (l'obus vole comme une bombe). Le coup produit son effet à son arrivée, et les\nclients dessinent le projectile à cette vitesse. Valeurs publiques approchées.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null,
+          "maximum": 3000.0,
+          "minimum": 1.0
         }
       },
       "additionalProperties": false,

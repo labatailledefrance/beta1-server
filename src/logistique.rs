@@ -30,7 +30,7 @@ use std::collections::BTreeMap;
 use bevy::prelude::*;
 
 use beta1_common::catalogue::{Fret, IdRessource, UniteCompte};
-use beta1_common::geo::Pos;
+use beta1_common::geo::{Pos, TILE_SIZE, TileId};
 use beta1_common::protocol::Destination;
 
 use crate::aeronefs::navette::{EtapeRotation, NavetteLargage, a_charger};
@@ -484,8 +484,41 @@ fn a_l_arret(m: &Mobile) -> bool {
     m.vitesse[0].hypot(m.vitesse[1]) < ARRET
 }
 
+/// Rangs d'une liste rangés par tile de leur position : une demande ne regarde que ceux des
+/// tiles à sa portée, au lieu de toute la liste (comme un index de base de données).
+struct ParTile(std::collections::HashMap<TileId, Vec<usize>>);
+
+impl ParTile {
+    fn new(positions: impl IntoIterator<Item = Pos>) -> ParTile {
+        let mut t: std::collections::HashMap<TileId, Vec<usize>> = Default::default();
+        for (k, p) in positions.into_iter().enumerate() {
+            t.entry(p.tile).or_default().push(k);
+        }
+        ParTile(t)
+    }
+
+    /// Rangs, croissants, de ceux des tiles que touche le carré de côté 2 `r` autour de `p` :
+    /// tous ceux à moins de `r`, et d'autres, que la distance écarte ensuite.
+    fn autour(&self, p: Pos, r: f32) -> Vec<usize> {
+        let plage = |i: i32, l: f32| {
+            let x = f64::from(l) + f64::from(TILE_SIZE / 2.0);
+            let bout = |v: f64| (v / f64::from(TILE_SIZE)).floor() as i32;
+            i + bout(x - f64::from(r))..=i + bout(x + f64::from(r))
+        };
+        let mut v = Vec::new();
+        for ix in plage(p.tile.ix, p.local[0]) {
+            for iy in plage(p.tile.iy, p.local[1]) {
+                v.extend(self.0.get(&TileId { ix, iy }).into_iter().flatten());
+            }
+        }
+        v.sort_unstable();
+        v
+    }
+}
+
 /// Sert les demandes par numéro de demandeur croissant : au premier dépôt à portée qui a la
-/// ressource, sinon au premier véhicule logistique à l'arrêt à portée qui en porte.
+/// ressource, sinon au premier véhicule logistique à l'arrêt à portée qui en porte. Dépôts et
+/// véhicules sont rangés par tile : une demande ne regarde que ceux de sa portée.
 fn servir(
     mut lues: MessageReader<Demande>,
     mut depots: Query<&mut Depot>,
@@ -501,13 +534,17 @@ fn servir(
     liste.sort_by_key(|d| d.numero);
     let mut vehicules: Vec<_> = mobiles.iter_mut().filter(|(_, m, _)| a_l_arret(m)).collect();
     vehicules.sort_by_key(|(u, ..)| u.numero);
+    let (index_depots, index_vehicules) =
+        (ParTile::new(liste.iter().map(|d| d.pos)), ParTile::new(vehicules.iter().map(|(_, m, _)| m.pos)));
+    let rayon_depots = liste.iter().map(|d| d.rayon).fold(0.0f32, f32::max);
     for d in demandes {
         if d.quantite.is_nan() || d.quantite <= 0.0 {
             continue;
         }
         let portee = |rayon: f32| if d.chantier { rayon.max(d.portee) } else { rayon };
         let mut donne = 0.0;
-        for depot in liste.iter_mut() {
+        for k in index_depots.autour(d.pos, portee(rayon_depots)) {
+            let depot = &mut liste[k];
             let interdit = !depot.libre || depot.navire.is_some() && d.chantier;
             if interdit || depot.pos.distance(d.pos) > portee(depot.rayon) || depot.quantite(d.ressource) <= 0.0 {
                 continue;
@@ -520,7 +557,8 @@ fn servir(
             break;
         }
         if donne == 0.0 {
-            for (u, m, c) in vehicules.iter_mut() {
+            for k in index_vehicules.autour(d.pos, portee(RAYON_MOBILE)) {
+                let (u, m, c) = &mut vehicules[k];
                 let soi = !d.chantier && u.numero == d.demandeur;
                 if soi || m.pos.distance(d.pos) > portee(RAYON_MOBILE) || c.quantite(d.ressource) <= 0.0 {
                     continue;
@@ -1295,3 +1333,25 @@ fn retirer_vides(depots: Query<(Entity, &Depot)>, mut commands: Commands) {
 crate::sauvegarde::format::sauver_struct!(Depot { numero, pos, rayon, stocks, sol, mairie, libre, four, navire });
 crate::sauvegarde::format::sauver_struct!(Four { site, progres });
 crate::sauvegarde::format::sauver_struct!(Cargaison { lots, citerne, transfert });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use beta1_common::rng::hash3;
+
+    #[test]
+    fn l_index_par_tile_trouve_tout_ce_qui_est_a_portee() {
+        let pos = |k: u64| Pos {
+            tile: TileId { ix: 140 + (hash3(k, 1, 0) % 4) as i32, iy: 6828 + (hash3(k, 2, 0) % 3) as i32 },
+            local: [(hash3(k, 3, 0) % 1001) as f32 - 500.0, (hash3(k, 4, 0) % 1001) as f32 - 500.0],
+        };
+        let liste: Vec<Pos> = (0..500).map(pos).collect();
+        let index = ParTile::new(liste.iter().copied());
+        for k in 1000..1300 {
+            let (p, r) = (pos(k), [25.0, 300.0, 1200.0][(k % 3) as usize]);
+            let attendu: Vec<usize> = (0..liste.len()).filter(|&i| liste[i].distance(p) <= r).collect();
+            let trouves: Vec<usize> = index.autour(p, r).into_iter().filter(|&i| liste[i].distance(p) <= r).collect();
+            assert_eq!(trouves, attendu, "{p:?} à {r} m");
+        }
+    }
+}

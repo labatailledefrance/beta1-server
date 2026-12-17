@@ -69,7 +69,7 @@ pub const ARCHIVES: &str = "archives";
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 16;
+pub const FORMAT: u32 = 17;
 /// Octets lus au début d'un fichier pour son en-tête (largement plus que l'en-tête).
 const OCTETS_ENTETE: u64 = 64 * 1024;
 
@@ -275,6 +275,8 @@ pub struct Etat {
     pub depots: Vec<Depot>,
     pub constructions: Vec<Construction>,
     pub bombes: Vec<BombeEnVol>,
+    /// Coups de tir direct en vol, dans l'ordre de leur départ.
+    pub coups: Vec<crate::unites::combat::CoupEnVol>,
     /// Plateformes de largage sous voile.
     pub plateformes: Vec<crate::largages::PlateformeEnVol>,
     pub incendies: Incendies,
@@ -315,6 +317,7 @@ sauver_struct!(Etat {
     depots,
     constructions,
     bombes,
+    coups,
     plateformes,
     incendies,
     corps,
@@ -608,7 +611,7 @@ fn photo(
         Query<&Construction>,
     ),
     (bombes, incendies, bruits, groupes, attente_aeronefs, attente_constructions): (
-        (Res<BombesEnVol>, Res<crate::largages::PlateformesEnVol>),
+        (Res<BombesEnVol>, Res<crate::largages::PlateformesEnVol>, Res<crate::unites::CoupsEnVol>),
         Res<Incendies>,
         Res<Bruits>,
         Res<GroupesEnAttente>,
@@ -750,6 +753,7 @@ fn photo(
         depots: d,
         constructions: c,
         bombes: bombes.0.0.clone(),
+        coups: bombes.2.0.clone(),
         plateformes: bombes.1.0.clone(),
         incendies: incendies.clone(),
         corps: corps.clone(),

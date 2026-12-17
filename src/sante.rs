@@ -75,7 +75,7 @@ use crate::corps::Corps;
 use crate::logistique::{Demande, Depot, Livraison, Service};
 use crate::meteo::{Horloge, Meteo};
 use crate::tiles::{Donnees, TilesActives};
-use crate::unites::{ABord, Feu, Mobile, Ordre, TirEffectue, Unite};
+use crate::unites::{ABord, Feu, Mobile, Ordre, Unite};
 use crate::zombies::{Stocks, Zombies};
 
 /// Période de la mise à jour des jauges (ticks) : 1 s.
@@ -432,11 +432,10 @@ fn equiper(
 
 /// Met en file les événements de ce tick : pertes, zombies abattus, blessures, éclats.
 fn collecter(
-    catalogue: Res<Catalogue>,
     mut pertes: MessageReader<UnitePerdue>,
     mut abattus: MessageReader<crate::unites::Abattu>,
     mut blesses: MessageReader<Blesse>,
-    mut tirs: MessageReader<TirEffectue>,
+    mut impacts: MessageReader<crate::unites::combat::Impact>,
     tick: Res<Tick>,
     mut file: ResMut<FileSante>,
 ) {
@@ -450,14 +449,9 @@ fn collecter(
     for b in blesses.read() {
         f.blesses.push((b.unite, b.grave));
     }
-    for (k, t) in tirs.read().enumerate() {
-        let rayon = catalogue
-            .arme(t.arme)
-            .and_then(|a| a.munitions.get(usize::from(t.munition)))
-            .map_or(0.0, |m| m.rayon_effet);
-        if rayon > 0.0 {
-            f.eclats.push((t.vers, rayon, hash3(tick.0, k as u64, 0x45_434c)));
-        }
+    // Obus de tir direct qui éclatent : à leur arrivée, pas à leur départ.
+    for (k, i) in impacts.read().enumerate() {
+        f.eclats.push((i.pos, i.rayon, hash3(tick.0, k as u64, 0x45_434c)));
     }
 }
 

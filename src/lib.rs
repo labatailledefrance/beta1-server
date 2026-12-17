@@ -18,6 +18,16 @@
 //! - [`determinisme`] : hash d'état ;
 //! - [`reseau`] : WebSocket, handshake, send queue bornée par client.
 
+/// Mesure une partie d'un système pour le profilage (feature `profilage`) : un span de niveau
+/// `trace`, éteint en temps normal (le journal est au niveau `info`), presque sans coût.
+/// Donnée par le bilan des ticks, précédée de « · ».
+#[macro_export]
+macro_rules! mesure {
+    ($nom:literal) => {
+        bevy::log::tracing::trace_span!(target: "lbdf_mesure", $nom).entered()
+    };
+}
+
 pub mod actions;
 pub mod aeronefs;
 pub mod alertes;

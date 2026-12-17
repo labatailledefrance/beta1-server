@@ -18,7 +18,9 @@ use bevy::log::tracing_subscriber::registry::LookupSpan;
 use bevy::log::tracing_subscriber::{EnvFilter, Layer, fmt, registry};
 
 /// Systèmes donnés par le bilan : les plus coûteux.
-const AFFICHES: usize = 15;
+const AFFICHES: usize = 20;
+/// Cible des spans de [`mesure!`](crate::mesure) : allumés ici seulement.
+pub const CIBLE: &str = "lbdf_mesure";
 /// Systèmes de Bevy qui enveloppent un schedule entier : ni comptés ni donnés.
 const ENVELOPPES: [&str; 3] = ["main_schedule::", "run_fixed_main_schedule", "app::finir_phase"];
 
@@ -68,6 +70,13 @@ where
     S: Subscriber + for<'a> LookupSpan<'a>,
 {
     fn on_new_span(&self, attrs: &span::Attributes<'_>, id: &span::Id, ctx: Context<'_, S>) {
+        // Mesure à l'intérieur d'un système ([`mesure!`](crate::mesure)) : son nom suffit.
+        if attrs.metadata().target() == CIBLE {
+            if let Some(s) = ctx.span(id) {
+                s.extensions_mut().replace(Nom(Arc::from(format!("· {}", attrs.metadata().name()))));
+            }
+            return;
+        }
         if attrs.metadata().name() != "system" {
             return;
         }
@@ -108,7 +117,8 @@ where
 /// et chronomètre des systèmes. À appeler avant de construire l'`App`, à la place du
 /// `LogPlugin`.
 pub fn installer() {
-    let filtre = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let defaut = format!("info,{CIBLE}=trace");
+    let filtre = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(defaut));
     // Le journal ne voit que les événements : pas de spans des systèmes devant chaque ligne.
     let journal = fmt::Layer::default().with_writer(std::io::stderr).with_filter(filter_fn(|m| m.is_event()));
     let abonne = registry().with(filtre).with(journal).with(Chronometre);

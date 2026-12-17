@@ -21,5 +21,6 @@ groupe_min = 2
 
 [[arme.munitions]]
 ressource = "grenades-incendiaires"
+vitesse = 15.0  # lancée à la main
 rayon_effet = 4.0
 incendiaire = true

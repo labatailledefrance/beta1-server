@@ -22,4 +22,5 @@ groupe_min = 3
 
 [[arme.munitions]]
 ressource = "roquettes-84"
+vitesse = 220.0  # AT4 CS, à vérifier
 rayon_effet = 4.0

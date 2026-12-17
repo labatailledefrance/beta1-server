@@ -21,4 +21,5 @@ tourelle = true
 # Munitions, dans l'ordre de préférence : elle tire la première qu'elle a.
 [[arme.munitions]]
 ressource = "obus-40-cta"
+vitesse = 1000.0  # à vérifier
 rayon_effet = 5.0

@@ -20,3 +20,4 @@ portee_bruit = 3000.0
 
 [[arme.munitions]]
 ressource = "cartouche-12-7x99"
+vitesse = 825.0
