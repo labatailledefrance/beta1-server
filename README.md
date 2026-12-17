@@ -58,6 +58,7 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 | `--depart MS` | Essais : heure UTC du tick 0, en millisecondes depuis 1970 (midi, par exemple, pour y voir clair) | l'heure du démarrage ; ignorée à la reprise d'un instantané |
 | `--check` | Valide les mods et l'ordre des systèmes, puis sort | |
 | `--vitesse N` | Essais locaux seulement (écoute sur 127.0.0.1 ou ::1, sans `--sauvegardes`) : le temps va N fois plus vite (de 1 à 16) | `1` |
+| `--banc INSTANTANE` | Banc d'essai : reprend cet instantané même s'il vient d'un autre exécutable (même catalogue, mêmes tiles), sans écrire d'instantané ; bilan des ticks au journal chaque minute | |
 | `--determinism N` | Exécute N ticks d'un coup, affiche le hash d'état, puis sort | |
 | `--schema DOSSIER` | Écrit les JSON Schemas des fichiers de mods, puis sort | |
 | `RUST_LOG` | Filtre des journaux (`warn`, `debug`, `beta1_server=debug`…) | `info` |
@@ -83,6 +84,8 @@ target/release/beta1-server --check
 target/release/beta1-server --determinism 2000 --threads 1    # même hash…
 target/release/beta1-server --determinism 2000 --threads 16   # …qu'ici
 ```
+
+Banc d'essai : `cargo build --release --features profilage` ajoute au bilan des ticks (une ligne du journal par minute : durées et cœurs par phase) le temps de chaque système ; avec `--banc INSTANTANE`, on mesure ainsi une version du code sur l'instantané d'une partie réelle.
 
 Après une modification des types d'objets des mods, régénérer les schémas avec `cargo run -- --schema schema` (un test vérifie que `schema/` est à jour). L'image se construit avec `docker build .` ; ses images de base viennent de `dhi.io`, qui demande un `docker login dhi.io`.
 

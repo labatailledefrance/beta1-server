@@ -28,6 +28,18 @@ blake3 = "=1.8.9"
 cch = "=0.3.0"
 # Textes des mods (E-05) : syntaxe Fluent vérifiée au chargement.
 fluent-syntax = "=0.12.0"
+# Profilage (feature `profilage`) : spans des systèmes (feature `trace` de l'ECS de Bevy). Sous
+# un autre nom : les macros de Bevy écriraient sinon `bevy_ecs::` au lieu de `bevy::ecs::`.
+bevy_ecs_trace = { package = "bevy_ecs", version = "=0.20.1", default-features = false, features = ["trace"], optional = true }
+
+[features]
+# Banc d'essai : temps de chaque système Bevy dans le bilan des ticks (spans de Bevy) ;
+# jamais dans l'image publiée.
+profilage = ["dep:bevy_ecs_trace"]
+
+# Temps de calcul du processus (bilan des ticks au journal) : clock_gettime, sans unsafe.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "=1.1.6", default-features = false, features = ["std", "time"] }
 
 [dev-dependencies]
 # Tiles d'essai : compression zstd en Rust pur (même version que beta1-common).

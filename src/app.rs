@@ -16,6 +16,13 @@
 //! Un tick très long mais isolé ne compte que pour [`PLAFOND`] fois son budget : il ne fait pas
 //! ralentir le temps à lui seul. Il laisse une trace au journal, phase par phase ([`LONG`]).
 //!
+//! **Bilan** : chaque minute ([`BILAN`]), une ligne du journal donne la durée des ticks
+//! (médiane, 99ᵉ centile, maximum) et, phase par phase, sa part du tick, ses durées et les
+//! cœurs qu'elle occupe en moyenne (temps de calcul du processus ÷ temps réel). Comme la latence
+//! par endpoint d'un service : une phase à 1 cœur est séquentielle, quel que soit le nombre de
+//! threads. Le temps de calcul compte tous les threads du processus, réseau et tâches de fond
+//! compris.
+//!
 //! ```text
 //! FixedFirst   le tick avance
 //! FixedUpdate  Entrees (ordres, chantiers posés, météo) → Tiles (cases bâties fermées) →
@@ -28,6 +35,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::app::ScheduleRunnerPlugin;
+use bevy::ecs::entity::Entities;
 use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings, ScheduleLabel};
 use bevy::prelude::*;
 
@@ -108,33 +116,147 @@ const PLAFOND: f32 = 4.0;
 const LONG: f32 = 250.0;
 /// Ticks au moins entre deux de ces traces (10 s).
 const ENTRE_TRACES: u32 = 10 * TICKS_PER_SECOND;
+/// Durée de la fenêtre du bilan des ticks au journal.
+const BILAN: Duration = Duration::from_secs(60);
 
-/// Durée des phases du tick en cours : hors de la simulation.
+/// Phase finie : durée et temps de calcul du processus pendant ce temps (ms).
+type Finie = (Phase, f32, Option<f32>);
+
+/// Durée des phases du tick en cours et bilan de la fenêtre : hors de la simulation.
 #[derive(Resource, Debug, Default)]
 struct Phases {
     /// Fin de la phase précédente.
     depuis: Option<Instant>,
-    /// Phases finies et leur durée (ms).
-    finies: Vec<(Phase, f32)>,
+    /// Temps de calcul du processus à la fin de la phase précédente.
+    cpu_depuis: Option<Duration>,
+    /// Temps de calcul du processus au début du tick.
+    cpu_tick: Option<Duration>,
+    /// Phases finies.
+    finies: Vec<Finie>,
     /// Ticks depuis la dernière trace.
     trace: u32,
+    /// Ticks de la fenêtre en cours.
+    bilan: Bilan,
+}
+
+/// Temps de calcul du processus, tous ses threads confondus.
+#[cfg(unix)]
+fn temps_cpu() -> Option<Duration> {
+    use rustix::time::{ClockId, clock_gettime};
+    let t = clock_gettime(ClockId::ProcessCPUTime);
+    Some(Duration::new(t.tv_sec as u64, t.tv_nsec as u32))
+}
+
+/// Temps de calcul du processus : non mesuré hors d'Unix.
+#[cfg(not(unix))]
+fn temps_cpu() -> Option<Duration> {
+    None
+}
+
+/// Temps de calcul (ms) entre deux lectures de [`temps_cpu`].
+fn cpu_ms(avant: Option<Duration>, apres: Option<Duration>) -> Option<f32> {
+    Some(apres?.saturating_sub(avant?).as_secs_f32() * 1000.0)
 }
 
 /// Note la fin de la phase `phase`.
 fn finir_phase(phase: Phase) -> impl FnMut(ResMut<Phases>) {
     move |mut p: ResMut<Phases>| {
         let maintenant = Instant::now();
+        let cpu = temps_cpu();
+        let cpu_avant = std::mem::replace(&mut p.cpu_depuis, cpu);
         if let Some(d) = p.depuis.replace(maintenant) {
-            p.finies.push((phase, (maintenant - d).as_secs_f32() * 1000.0));
+            p.finies.push((phase, (maintenant - d).as_secs_f32() * 1000.0, cpu_ms(cpu_avant, cpu)));
         }
     }
 }
 
 /// Phases qui ont pris au moins 5 % d'un tick de `ms`, les plus longues d'abord.
-fn detail(finies: &[(Phase, f32)], ms: f32) -> String {
+fn detail(finies: &[Finie], ms: f32) -> String {
     let mut l: Vec<_> = finies.iter().filter(|x| x.1 >= ms * 0.05).collect();
     l.sort_by(|a, b| b.1.total_cmp(&a.1));
-    l.iter().map(|(p, d)| format!("{p:?} {d:.0} ms")).collect::<Vec<_>>().join(", ")
+    l.iter().map(|(p, d, _)| format!("{p:?} {d:.0} ms")).collect::<Vec<_>>().join(", ")
+}
+
+/// Médiane, 99ᵉ centile et maximum de durées (ms), pour le journal.
+fn quantiles(durees: &[f32]) -> String {
+    let mut v = durees.to_vec();
+    v.sort_by(f32::total_cmp);
+    let q = |x: f32| v.get(((v.len().max(1) - 1) as f32 * x).round() as usize).copied().unwrap_or(0.0);
+    format!("p50 {:.1}, p99 {:.1}, max {:.1} ms", q(0.5), q(0.99), q(1.0))
+}
+
+/// Cœurs occupés en moyenne, pour le journal.
+fn coeurs(x: f32) -> String {
+    format!("{x:.1} cœur{}", if x >= 2.0 { "s" } else { "" })
+}
+
+/// Ticks d'une fenêtre de [`BILAN`] : durées et temps de calcul, phase par phase.
+#[derive(Debug, Default)]
+struct Bilan {
+    /// Début de la fenêtre et temps de calcul du processus à cet instant.
+    debut: Option<(Instant, Option<Duration>)>,
+    /// Durée de chaque tick (ms).
+    ticks: Vec<f32>,
+    /// Par phase (`None` : hors des phases, au début et à la fin du tick) : durée à chaque
+    /// tick et temps de calcul cumulé (ms).
+    phases: Vec<(Option<Phase>, Vec<f32>, f32)>,
+    /// Un temps de calcul n'a pas pu être lu : les cœurs ne sont pas donnés.
+    sans_cpu: bool,
+}
+
+impl Bilan {
+    /// Compte un tick de `ms`, dont `cpu` ms de calcul, et ses phases finies.
+    fn ajouter(&mut self, ms: f32, cpu: Option<f32>, finies: &[Finie]) {
+        self.ticks.push(ms);
+        let (mut reste, mut reste_cpu) = (ms, cpu);
+        for &(p, d, c) in finies {
+            self.compter(Some(p), d, c);
+            reste -= d;
+            reste_cpu = reste_cpu.zip(c).map(|(r, c)| r - c);
+        }
+        self.compter(None, reste.max(0.0), reste_cpu.map(|c| c.max(0.0)));
+    }
+
+    fn compter(&mut self, phase: Option<Phase>, ms: f32, cpu: Option<f32>) {
+        let k = self.phases.iter().position(|x| x.0 == phase).unwrap_or_else(|| {
+            self.phases.push((phase, Vec::new(), 0.0));
+            self.phases.len() - 1
+        });
+        let (_, durees, calcul) = &mut self.phases[k];
+        durees.push(ms);
+        *calcul += cpu.unwrap_or(0.0);
+        self.sans_cpu |= cpu.is_none();
+    }
+
+    /// Ligne du journal d'une fenêtre de `duree`, pendant laquelle le processus a calculé
+    /// `cpu` ms, à la cadence `pourcent`, avec `entites` entités dans le monde. Les phases d'au
+    /// moins 1 % du temps des ticks, les plus longues d'abord.
+    fn texte(&self, duree: Duration, cpu: Option<f32>, pourcent: u8, entites: u32) -> String {
+        let fenetre = duree.as_secs_f32() * 1000.0;
+        let total: f32 = self.ticks.iter().sum();
+        let mut t = format!(
+            "bilan de {:.0} s : {} ticks à {pourcent} %, occupation {:.0} %",
+            duree.as_secs_f32(),
+            self.ticks.len(),
+            100.0 * total / fenetre
+        );
+        if let Some(c) = cpu {
+            t += &format!(", {}", coeurs(c / fenetre));
+        }
+        t += &format!(", {entites} entités ; tick {}", quantiles(&self.ticks));
+        let mut l: Vec<_> = self.phases.iter().map(|(p, v, c)| (p, v, c, v.iter().sum::<f32>())).collect();
+        l.retain(|x| x.3 > 0.0 && x.3 >= total * 0.01);
+        l.sort_by(|a, b| b.3.total_cmp(&a.3));
+        for (p, durees, calcul, somme) in l {
+            let nom = p.map_or_else(|| "hors phases".to_owned(), |p| format!("{p:?}"));
+            t += &format!(" ; {nom} {:.0} % ({}", 100.0 * somme / total, quantiles(durees));
+            if !self.sans_cpu {
+                t += &format!(", {}", coeurs(calcul / somme));
+            }
+            t.push(')');
+        }
+        t
+    }
 }
 
 /// Cadence du temps (A-02) et durée mesurée des ticks : hors de la simulation.
@@ -202,25 +324,42 @@ impl Cadence {
 
 fn chronometrer(mut cadence: ResMut<Cadence>, mut phases: ResMut<Phases>) {
     let maintenant = Instant::now();
+    let cpu = temps_cpu();
     cadence.debut = Some(maintenant);
     phases.depuis = Some(maintenant);
+    (phases.cpu_depuis, phases.cpu_tick) = (cpu, cpu);
     phases.finies.clear();
 }
 
-/// Mesure le tick qui finit et règle la cadence : le temps virtuel, qui fait avancer les
-/// ticks, va à la vitesse de l'essai multipliée par la cadence.
+/// Mesure le tick qui finit, en fait le bilan chaque minute et règle la cadence : le temps
+/// virtuel, qui fait avancer les ticks, va à la vitesse de l'essai multipliée par la cadence.
 fn regler_cadence(
     tick: Res<Tick>,
+    entites: &Entities,
     mut cadence: ResMut<Cadence>,
     mut phases: ResMut<Phases>,
     mut temps: ResMut<Time<Virtual>>,
 ) {
     let Some(debut) = cadence.debut.take() else { return };
-    let ms = debut.elapsed().as_secs_f32() * 1000.0;
+    let maintenant = Instant::now();
+    let ms = (maintenant - debut).as_secs_f32() * 1000.0;
+    let cpu = temps_cpu();
     phases.trace = phases.trace.saturating_add(1);
     if ms > LONG && phases.trace >= ENTRE_TRACES {
         phases.trace = 0;
         warn!("tick {} long : {ms:.0} ms ({})", tick.0, detail(&phases.finies, ms));
+    }
+    let Phases { finies, bilan, cpu_tick, .. } = &mut *phases;
+    // La première fenêtre s'ouvre au début de ce tick.
+    let (ouverture, cpu_ouverture) = *bilan.debut.get_or_insert((debut, *cpu_tick));
+    bilan.ajouter(ms, cpu_ms(*cpu_tick, cpu), finies);
+    if maintenant - ouverture >= BILAN {
+        let duree = maintenant - ouverture;
+        let texte = bilan.texte(duree, cpu_ms(cpu_ouverture, cpu), cadence.pourcent(), entites.count_spawned());
+        info!("{texte}");
+        #[cfg(feature = "profilage")]
+        info!("systèmes : {}", crate::profilage::bilan(bilan.ticks.iter().sum()));
+        *bilan = Bilan { debut: Some((maintenant, cpu)), ..default() };
     }
     if let Some(p) = cadence.compter(ms) {
         if p < 100 {
@@ -507,7 +646,39 @@ mod tests {
 
     #[test]
     fn la_trace_donne_les_phases_qui_comptent() {
-        let finies = [(Phase::Entrees, 2.0), (Phase::Decision, 900.0), (Phase::Combat, 80.0)];
+        let finies = [(Phase::Entrees, 2.0, None), (Phase::Decision, 900.0, None), (Phase::Combat, 80.0, None)];
         assert_eq!(detail(&finies, 1000.0), "Decision 900 ms, Combat 80 ms");
+    }
+
+    #[test]
+    fn le_bilan_donne_les_quantiles_et_les_coeurs_par_phase() {
+        let mut b = Bilan::default();
+        // 100 ticks de 40 ms : Decision 30 ms sur 1 cœur, Perception 8 ms sur 4 cœurs,
+        // Entrees 0,1 ms (sous 1 %), 1,9 ms hors des phases ; un tick à 90 ms : Decision fait 75 % du temps des ticks.
+        for k in 0..100 {
+            let decision = if k == 50 { 80.0 } else { 30.0 };
+            let finies = [
+                (Phase::Entrees, 0.1, Some(0.1)),
+                (Phase::Perception, 8.0, Some(32.0)),
+                (Phase::Decision, decision, Some(decision)),
+            ];
+            b.ajouter(decision + 10.0, Some(decision + 34.0), &finies);
+        }
+        let t = b.texte(Duration::from_secs(5), Some(8000.0), 50, 1234);
+        assert_eq!(
+            t,
+            "bilan de 5 s : 100 ticks à 50 %, occupation 81 %, 1.6 cœur, 1234 entités ; \
+             tick p50 40.0, p99 40.0, max 90.0 ms ; \
+             Decision 75 % (p50 30.0, p99 30.0, max 80.0 ms, 1.0 cœur) ; \
+             Perception 20 % (p50 8.0, p99 8.0, max 8.0 ms, 4.0 cœurs) ; \
+             hors phases 5 % (p50 1.9, p99 1.9, max 1.9 ms, 1.0 cœur)"
+        );
+        // Sans temps de calcul : ni cœurs du processus, ni cœurs par phase.
+        let mut b = Bilan::default();
+        b.ajouter(10.0, None, &[(Phase::Decision, 10.0, None)]);
+        assert_eq!(
+            b.texte(Duration::from_secs(1), None, 100, 0),
+            "bilan de 1 s : 1 ticks à 100 %, occupation 1 %, 0 entités ; tick p50 10.0, p99 10.0, max 10.0 ms ; Decision 100 % (p50 10.0, p99 10.0, max 10.0 ms)"
+        );
     }
 }

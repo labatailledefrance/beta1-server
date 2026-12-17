@@ -129,6 +129,12 @@ impl Entete {
         }
         Ok(())
     }
+
+    /// Banc d'essai (`--banc`) : le même monde (catalogue, tiles), mais d'un exécutable
+    /// quelconque, pour mesurer une autre version du code sur un monde réel.
+    pub fn reprendre_au_banc(&self, attendu: &Entete) -> Result<(), String> {
+        Entete { serveur: attendu.serveur.clone(), ..self.clone() }.reprendre_dans(attendu)
+    }
 }
 
 /// Une tile active : depuis quand, sa dernière demande, ses zombies.
@@ -795,6 +801,14 @@ fn envoyer(
 pub fn photographier(world: &mut World) -> Result<Etat, String> {
     use bevy::ecs::system::RunSystemOnce;
     world.run_system_once(photo).map_err(|e| e.to_string())
+}
+
+/// Banc d'essai : l'instantané `fichier`, même écrit par un autre exécutable
+/// ([`Entete::reprendre_au_banc`]).
+pub fn pour_le_banc(fichier: &Path, attendu: &Entete) -> Result<reprise::Reprise, String> {
+    let (entete, etat) = std::fs::read(fichier).map_err(|e| e.to_string()).and_then(|o| decoder(&o))?;
+    entete.reprendre_au_banc(attendu)?;
+    Ok(reprise::Reprise { entete, etat })
 }
 
 /// Le plus récent instantané de `dossier` qui soit de ce monde (`attendu`) et lisible, et
