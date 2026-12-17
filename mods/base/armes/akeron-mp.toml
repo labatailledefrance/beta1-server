@@ -22,4 +22,5 @@ groupe_min = 5
 
 [[arme.munitions]]
 ressource = "akeron-mp"
+vitesse = 150.0  # missile, vitesse moyenne de vol, à vérifier
 rayon_effet = 6.0

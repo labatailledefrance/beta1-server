@@ -147,9 +147,19 @@ fn un_obus_de_120_tue_dans_son_rayon() {
         ticks += 1;
         assert!(ticks < 400, "pas d'obus en 20 s");
     }
-    app::avancer_de(&mut a, 1);
+    // L'obus vole 400 m à la vitesse de sa munition : personne ne tombe avant son arrivée.
+    let vitesse = {
+        let c = a.world().resource::<Catalogue>();
+        c.armes().iter().find(|x| x.id == "canon-120").map(|x| x.munitions[0].vitesse).unwrap()
+    };
+    let vol = beta1_server::unites::combat::ticks_de_vol(400.0, vitesse);
+    assert!(vol >= 4, "{vol} ticks de vol à {vitesse} m/s");
+    app::avancer_de(&mut a, vol - 1);
+    assert_eq!(vivants(&mut a, 2000..2010), 10, "l'obus est encore en vol");
+    // Il arrive, puis le tick qui retire les morts.
+    app::avancer_de(&mut a, 2);
     let morts = 10 - vivants(&mut a, 2000..2010);
-    eprintln!("Leclerc : premier obus après {:.1} s, {morts} zombies sur 10", ticks as f32 / 20.0);
+    eprintln!("Leclerc : premier obus après {:.1} s, {vol} ticks de vol, {morts} zombies sur 10", ticks as f32 / 20.0);
     assert!(morts >= 5, "{morts} morts");
 }
 

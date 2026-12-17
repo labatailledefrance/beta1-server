@@ -22,9 +22,11 @@ tourelle = true
 # Munitions, dans l'ordre de préférence : elle tire la première qu'elle a.
 [[arme.munitions]]
 ressource = "obus-120-explosif"
+vitesse = 1050.0  # à vérifier
 rayon_effet = 10.0
 
 # Obus flèche : il traverse un zombie et continue, presque inutile (fiche) ; efficacité : hypothèse (D-06).
 [[arme.munitions]]
 ressource = "obus-120-fleche"
+vitesse = 1750.0
 efficacite = 0.15

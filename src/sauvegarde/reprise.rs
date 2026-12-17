@@ -103,6 +103,7 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     world.insert_resource(crate::logistique::Incineres(c.incineres));
     world.insert_resource(Bruits(etat.bruits.clone()));
     world.insert_resource(BombesEnVol(etat.bombes.clone()));
+    world.insert_resource(crate::unites::CoupsEnVol(etat.coups.clone()));
     world.insert_resource(crate::largages::PlateformesEnVol(etat.plateformes.clone()));
     world.insert_resource(etat.incendies.clone());
     world.insert_resource(etat.corps.clone());

@@ -98,7 +98,7 @@ use crate::tiles::{ActiverTile, Bloquer, MiseEnService, PERIODE_DEMANDE, TileAct
 use crate::zombies::DT;
 use beta1_common::catalogue::MAX_MUNITIONS_ARME as MAX_MUNITIONS;
 pub use colonne::{Colonne, Gabarit, ProchaineColonne};
-pub use combat::{Abattu, Feu, TirEffectue, Tirs};
+pub use combat::{Abattu, CoupsEnVol, Feu, TirEffectue, Tirs};
 pub use trajet::{DELAI_CHEMIN, MAX_LANCEMENTS, Planifications, Trajet};
 
 /// Rayon de recherche d'une case praticable autour du point de déploiement (cases de 2 m).
@@ -543,9 +543,11 @@ impl Plugin for UnitesPlugin {
             .add_message::<Abattu>()
             .add_message::<combat::Enflamme>()
             .add_message::<TirEffectue>()
+            .add_message::<combat::Impact>()
+            .init_resource::<combat::CoupsEnVol>()
             .add_systems(
                 FixedUpdate,
-                (combat::tirer, combat::tirer_dedans, combat::tirer_indirect)
+                (combat::tirer, combat::tirer_dedans, combat::tirer_indirect, combat::arriver)
                     .chain()
                     .in_set(Phase::Combat)
                     .in_set(Tirs),

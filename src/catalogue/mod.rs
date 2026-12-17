@@ -316,6 +316,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                             // Obus : des bombes, rattachées une fois toutes lues.
                             obus: None,
                             incendiaire: m.incendiaire,
+                            vitesse: m.vitesse.unwrap_or(0.0) as f32,
                         })
                     })
                     .collect();

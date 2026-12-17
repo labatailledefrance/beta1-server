@@ -20,3 +20,4 @@ portee_bruit = 900.0
 # Munitions, dans l'ordre de préférence : elle tire la première qu'elle a.
 [[arme.munitions]]
 ressource = "cartouche-7-62x51"
+vitesse = 840.0

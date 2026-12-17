@@ -131,7 +131,12 @@ fn le_grenadier_ne_tire_que_sur_un_groupe() {
         ticks += 1;
         assert!(ticks < 600, "pas de roquette en 30 s sur un groupe");
     }
-    app::avancer_de(&mut a, 1);
+    // La roquette vole 120 m à la vitesse de sa munition, puis le tick qui retire les morts.
+    let vitesse = {
+        let c = a.world().resource::<Catalogue>();
+        c.armes().iter().find(|x| x.id == "at4-cs").map(|x| x.munitions[0].vitesse).unwrap()
+    };
+    app::avancer_de(&mut a, beta1_server::unites::combat::ticks_de_vol(120.0, vitesse) + 1);
     let (vivants, _) = zombies(&mut a, 2000..2006);
     assert!(vivants < 6, "la roquette n'a rien tué");
 }

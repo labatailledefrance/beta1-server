@@ -20,3 +20,4 @@ tourelle = true
 # Munitions, dans l'ordre de préférence : elle tire la première qu'elle a.
 [[arme.munitions]]
 ressource = "cartouche-12-7x99"
+vitesse = 890.0

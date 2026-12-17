@@ -23,9 +23,11 @@ tourelle = true
 # Munitions, dans l'ordre de préférence : elle tire la première qu'elle a.
 [[arme.munitions]]
 ressource = "obus-25x137-explosif"
+vitesse = 1100.0
 rayon_effet = 3.0
 
 # Obus perforants des stocks : peu efficaces sur un zombie (fiche) ; efficacité : hypothèse (D-06).
 [[arme.munitions]]
 ressource = "obus-25x137-perforant"
+vitesse = 1345.0
 efficacite = 0.3

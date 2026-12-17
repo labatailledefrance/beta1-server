@@ -22,5 +22,6 @@ portee_bruit = 150.0
 
 [[arme.munitions]]
 ressource = "carburant-epaissi"
+vitesse = 35.0  # jet de carburant, à vérifier
 rayon_effet = 2.5
 incendiaire = true

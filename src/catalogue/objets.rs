@@ -1432,6 +1432,12 @@ pub struct MunitionArme {
     /// végétation au point d'impact ; non par défaut.
     #[serde(default)]
     pub incendiaire: bool,
+    /// Vitesse du projectile au départ (m/s) ; obligatoire au tir direct, interdite au tir
+    /// indirect (l'obus vole comme une bombe). Le coup produit son effet à son arrivée, et les
+    /// clients dessinent le projectile à cette vitesse. Valeurs publiques approchées.
+    #[serde(default)]
+    #[schemars(range(min = 1.0, max = 3000.0))]
+    pub vitesse: Option<f64>,
 }
 
 /// Tir indirect d'une arme (artillerie) : elle tire sur ordre (mission de feu), jamais au
@@ -1992,6 +1998,12 @@ impl Arme {
                 _ => {}
             }
             borne(&format!("munitions[{k}].rayon_effet"), m.rayon_effet, 0.0, 200.0, erreurs);
+            match (m.vitesse, &self.indirect) {
+                (None, None) => erreurs.push(format!("munitions[{k}].vitesse : obligatoire au tir direct")),
+                (Some(_), Some(_)) => erreurs.push(format!("munitions[{k}].vitesse : seulement au tir direct")),
+                (Some(v), None) => borne(&format!("munitions[{k}].vitesse"), v, 1.0, 3000.0, erreurs),
+                (None, Some(_)) => {}
+            }
             if m.incendiaire && self.indirect.is_some() {
                 erreurs.push(format!("munitions[{k}].incendiaire : seulement pour le tir direct"));
             }
