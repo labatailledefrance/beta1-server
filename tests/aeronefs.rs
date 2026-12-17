@@ -179,6 +179,30 @@ fn embarque_le_groupe_le_transporte_et_le_debarque() {
 }
 
 #[test]
+fn un_passager_debarque_seul_de_l_aeronef_pose() {
+    let mut a = monde(1.0, 2);
+    ordonner(&mut a, (0..8).collect(), Consigne::Embarquer { vehicule: NH90 });
+    jusqu_a(&mut a, 4000, |a| a_bord(a) == 8);
+    // Posé : lui seul descend, à son flanc ; l'aéronef garde les autres et son ordre.
+    ordonner(&mut a, vec![2], Consigne::Debarquer);
+    app::avancer_de(&mut a, 2);
+    assert_eq!(a_bord(&mut a), 7);
+    let (_, v, _, s, o) = aeronef(&mut a).unwrap();
+    assert!(!s.0.contains(&2) && s.0.len() == 7);
+    assert_eq!(o, OrdreVol::Tenir);
+    let sol = au_sol(&mut a);
+    assert_eq!(sol.len(), 1);
+    assert!(sol[0].distance(v.pos) < 30.0, "débarqué à {} m", sol[0].distance(v.pos));
+    // En vol : ignoré.
+    let but = Pos { tile: EST, local: [0.0, 200.0] };
+    ordonner(&mut a, vec![NH90], Consigne::Rejoindre { but });
+    jusqu_a(&mut a, 600, |a| aeronef(a).unwrap().1.phase == PhaseVol::Montee);
+    ordonner(&mut a, vec![5], Consigne::Debarquer);
+    app::avancer_de(&mut a, 2);
+    assert_eq!(a_bord(&mut a), 7);
+}
+
+#[test]
 fn plein_au_depot_puise_dans_son_stock() {
     let mut a = monde(0.5, 2);
     // Posé à moitié plein, il a déjà commencé son plein.

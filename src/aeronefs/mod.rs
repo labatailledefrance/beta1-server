@@ -298,7 +298,7 @@ impl Plugin for AeronefsPlugin {
             .add_systems(FixedUpdate, pont::suivre.in_set(Phase::Mouvement).after(crate::navires::Navigation))
             .add_systems(
                 FixedUpdate,
-                (embarquer, debarquer, demander_plein, demander_bombes)
+                (embarquer, debarquer, debarquer_un, demander_plein, demander_bombes)
                     .chain()
                     .in_set(Phase::Logistique)
                     .in_set(SoutesAeronefs)
@@ -1179,6 +1179,37 @@ fn debarquer(
             soute.0.clear();
         }
         **ordre = OrdreVol::Tenir;
+    }
+}
+
+/// `Debarquer` donné à des passagers d'un aéronef posé à terre (pas sur un pont) : chacun
+/// descend seul à son flanc ; en vol, l'ordre est ignoré.
+fn debarquer_un(
+    actives: Res<TilesActives>,
+    tiles: Query<&TileActive>,
+    mut lus: MessageReader<OrdreJoueur>,
+    mut aeronefs: Query<(&Aeronef, &Vol, &mut Soute, &SurPont)>,
+    mut debarques: MessageWriter<Debarque>,
+) {
+    let seuls: BTreeSet<u32> =
+        lus.read().filter(|o| o.consigne == Consigne::Debarquer).flat_map(|o| o.unites.iter().copied()).collect();
+    if seuls.is_empty() {
+        return;
+    }
+    let mut liste: Vec<_> = aeronefs
+        .iter_mut()
+        .filter(|(_, v, s, p)| v.phase == PhaseVol::Pose && p.0.is_none() && s.0.iter().any(|n| seuls.contains(n)))
+        .collect();
+    liste.sort_unstable_by_key(|(a, ..)| a.numero);
+    for (a, vol, soute, _) in &mut liste {
+        let partants: Vec<u32> = soute.0.iter().copied().filter(|n| seuls.contains(n)).collect();
+        let flanc = vol.pos.offset([-vol.cap.sin() * FLANC, vol.cap.cos() * FLANC]);
+        let Some(terrain) = actives.0.get(&flanc.tile).and_then(|&e| tiles.get(e).ok()) else { continue };
+        let places = places_a_pied(&terrain.terrain, flanc, partants.len());
+        let sorties: Vec<Debarque> = partants.iter().zip(places).map(|(&unite, pos)| Debarque { unite, pos }).collect();
+        soute.0.retain(|n| !sorties.iter().any(|d| d.unite == *n));
+        info!("aéronef {} : {} passagers débarqués seuls", a.numero, sorties.len());
+        debarques.write_batch(sorties);
     }
 }
 

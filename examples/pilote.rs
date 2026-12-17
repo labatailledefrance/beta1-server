@@ -420,7 +420,8 @@ impl Monde {
             | ServerMessage::Densites { tick, .. }
             | ServerMessage::Corps { tick, .. }
             | ServerMessage::Itineraires { tick, .. }
-            | ServerMessage::Cargaisons { tick, .. } => self.tick = self.tick.max(tick),
+            | ServerMessage::Cargaisons { tick, .. }
+            | ServerMessage::Passagers { tick, .. } => self.tick = self.tick.max(tick),
         }
     }
 

@@ -152,6 +152,33 @@ fn embarquer_rouler_debarquer() {
 }
 
 #[test]
+fn un_passager_debarque_seul_a_l_arret() {
+    let mut a = monde(2);
+    ordonner(&mut a, (0..8).collect(), Consigne::Embarquer { vehicule: VBCI });
+    jusqu_a(&mut a, 2000, |a| a_bord(a).len() == 8);
+    // En marche : le passager attend l'arrêt pour descendre.
+    let but = Pos { tile: T, local: [300.0, 100.0] };
+    ordonner(&mut a, vec![VBCI], Consigne::Rejoindre { but });
+    app::avancer_de(&mut a, 40);
+    ordonner(&mut a, vec![3], Consigne::Debarquer);
+    app::avancer_de(&mut a, 2);
+    assert_eq!(a_bord(&mut a).len(), 8, "en marche, personne ne descend");
+    assert_eq!(vehicule(&mut a, VBCI).2.sortants, vec![3]);
+    // Arrivé, à l'arrêt : lui seul descend, à son flanc ; le véhicule garde son ordre.
+    jusqu_a(&mut a, 4000, |a| a_bord(a).len() == 7);
+    let (m, _, p, _) = vehicule(&mut a, VBCI);
+    assert!(m.pos.distance(but) < 5.0, "descendu à l'arrivée");
+    assert!(!p.liste.contains(&3) && p.sortants.is_empty() && !p.debarquer);
+    let pieton =
+        a.world_mut().query::<(&Unite, &Mobile)>().iter(a.world()).find(|(u, _)| u.numero == 3).map(|(_, x)| x.pos);
+    assert!(pieton.is_some_and(|x| x.distance(m.pos) < 25.0), "{pieton:?}");
+    // Un ordre à un passager qui n'est à bord de rien ne change rien.
+    ordonner(&mut a, vec![3], Consigne::Debarquer);
+    app::avancer_de(&mut a, 2);
+    assert_eq!(a_bord(&mut a).len(), 7);
+}
+
+#[test]
 fn a_sec_il_s_arrete_puis_fait_le_plein_au_depot() {
     let mut a = monde(2);
     // Réservoir presque vide : il s'arrête en route.
