@@ -42,12 +42,14 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::{self, RefPiste};
 use beta1_common::protocol::PhaseVol;
 
+use super::pont::{self, Appontage, SurPont};
 use super::{Aeronef, BruitRotor, Emport, OrdreVol, Reservoir, Vol, autour, vers};
 use crate::app::Tick;
 use crate::catalogue::{Catalogue, Gabarit, IdBombe, IdConstruction, TypeAeronef, VoilureFixe};
 use crate::constructions::Construction;
 use crate::frappes::Largage;
 use crate::meteo::{Horloge, Meteo};
+use crate::navires::{Nage, Navire};
 use crate::tiles::terrain::{Piste, Terrain, pistes_autour};
 use crate::tiles::{ActiverTile, TileActive, TilesActives};
 use crate::zombies::DT;
@@ -58,6 +60,12 @@ pub const FINALE: f32 = 10_000.0;
 pub const HAUTEUR_FINALE: f32 = 520.0;
 /// Le point d'approche finale (ou le point d'entrée de l'axe) est atteint à moins de cela (m).
 const ATTEINT: f32 = 1500.0;
+/// Appontage : distance du point d'approche, dans l'axe du porte-avions et derrière lui (m),
+/// hauteur à ce point (m), et distance au milieu du navire sous laquelle il se pose (brins
+/// d'arrêt).
+const APPROCHE_PONT: f32 = 4000.0;
+const HAUTEUR_APPROCHE_PONT: f32 = 300.0;
+const ARRIVEE_PONT: f32 = 150.0;
 /// Écart latéral à l'axe de la piste au-delà duquel l'approche est reprise (m).
 const REMISE_DE_GAZ: f32 = 400.0;
 /// Visée en avant de l'avion sur un axe (piste ou frappe) (m).
@@ -208,6 +216,11 @@ pub struct Avion {
     pub destination: Option<(Pos, RefPiste)>,
     /// Il attend une piste bloquée par un avion posé dessus sans emplacement (alerte, D-04).
     pub bloque: bool,
+    /// Porte-avions d'où il a été catapulté, ou sur lequel il est posé (numéro du navire) : il y
+    /// rentre se poser.
+    pub porte_avions: Option<u32>,
+    /// En finale d'appontage, dans l'axe du porte-avions.
+    pub finale_pont: bool,
 }
 
 impl Avion {
@@ -233,6 +246,8 @@ impl Avion {
             taxi: None,
             destination: None,
             bloque: false,
+            porte_avions: None,
+            finale_pont: false,
         }
     }
 }
@@ -421,25 +436,36 @@ pub fn decider(
         &Emport,
         &mut OrdreVol,
         Option<&crate::logistique::Cargaison>,
+        &mut SurPont,
     )>,
+    (navires, autres_ponts): (Query<(&Navire, &Nage)>, Query<&SurPont, Without<Avion>>),
     mut activer: MessageWriter<ActiverTile>,
 ) {
     let heure = horloge.heure(tick.0);
     let emplacements = emplacements(constructions.iter(), &catalogue);
+    let ponts = pont::ponts(&catalogue, navires.iter());
     let mut liste: Vec<_> = avions.iter_mut().collect();
     liste.sort_unstable_by_key(|(a, ..)| a.numero);
+    // Spots pris ou réservés, hélicoptères compris.
+    let mut spots_pris: BTreeSet<Appontage> = autres_ponts.iter().filter_map(|p| p.0).collect();
+    spots_pris.extend(liste.iter().filter_map(|x| x.7.0));
     // Emplacements pris : ceux où un avion stationne ou vers lesquels il roule.
     let mut pris: BTreeSet<u32> = liste.iter().filter_map(|(_, _, av, ..)| av.emplacement).collect();
     if tick.0.is_multiple_of(crate::tiles::PERIODE_DEMANDE) {
         let mut voulues = BTreeSet::new();
-        for (_, vol, _, _, _, ordre, _) in &liste {
-            super::tiles_demandees(vol, ordre, false, false, &mut voulues);
+        for (_, vol, _, _, _, ordre, _, sur_pont) in &liste {
+            super::tiles_demandees(vol, ordre, sur_pont.0.is_some(), false, &mut voulues);
         }
         activer.write_batch(voulues.into_iter().map(ActiverTile));
     }
-    for (a, vol, avion, reservoir, emport, ordre, cargaison) in &mut liste {
+    for (a, vol, avion, reservoir, emport, ordre, cargaison, sur_pont) in &mut liste {
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
         let Some(f) = &t.voilure_fixe else { continue };
+        if f.embarque
+            && porte_avions(a.numero, vol, avion, reservoir.0, emport, ordre, sur_pont, t, f, &ponts, &mut spots_pris)
+        {
+            continue;
+        }
         // Plateformes à larguer : sa cargaison, en charges de plateforme.
         let a_larguer = match (t.largage, cargaison) {
             (Some(l), Some(c)) => plateformes(&catalogue, c, l.charge),
@@ -460,7 +486,7 @@ pub fn decider(
         }
         // Frappe finie : il rentre.
         if let OrdreVol::Frapper { .. } = o
-            && emport.0 == 0
+            && emport.nombre == 0
             && v.phase != PhaseVol::Pose
         {
             info!("avion {} : bombes larguées, il rentre", a.numero);
@@ -504,9 +530,11 @@ pub fn decider(
                         v.pos.distance(but) > DEJA_LA && av.destination.is_some_and(|(b, _)| b == but)
                     }
                     OrdreVol::Patrouiller { .. } => reservoir.0 > t.reservoir * RESERVE,
-                    OrdreVol::Frapper { .. } => emport.0 > 0 && reservoir.0 > t.reservoir * RESERVE,
+                    OrdreVol::Frapper { .. } => emport.nombre > 0 && reservoir.0 > t.reservoir * RESERVE,
                     OrdreVol::Larguer { .. } => a_larguer > 0 && reservoir.0 > t.reservoir * RESERVE,
-                    OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Apponter { .. } => false,
+                    // Un avion embarqué posé à terre décolle pour rejoindre son porte-avions.
+                    OrdreVol::Apponter { .. } => f.embarque && reservoir.0 > t.reservoir * RESERVE,
+                    OrdreVol::Tenir | OrdreVol::Debarquer => false,
                 } && reservoir.0 > 0.0;
                 if !veut_voler && !attend_les_tiles && o != OrdreVol::Debarquer {
                     o = OrdreVol::Tenir;
@@ -562,12 +590,12 @@ pub fn decider(
                     OrdreVol::Frapper { de, a: fin } | OrdreVol::Larguer { de, a: fin } => {
                         // Fret : largué à l'aplomb de chaque point, à sa hauteur de largage.
                         let fret = matches!(o, OrdreVol::Larguer { .. });
-                        let portee = if fret {
-                            0.0
-                        } else {
-                            t.emport.and_then(|(b, _)| catalogue.bombe(b)).map_or(5000.0, |b| b.portee_largage)
-                        };
-                        let total = if fret { a_larguer } else { emport.0 };
+                        let bombe = t.emport(emport.chargement).and_then(|(b, _)| catalogue.bombe(b));
+                        let portee = if fret { 0.0 } else { bombe.map_or(5000.0, |b| b.portee_largage) };
+                        // Missile à longue portée (ASMP-A) : il vole vers le point et tire dès
+                        // qu'il est à portée, sans prendre d'axe.
+                        let a_distance = !fret && bombe.is_some_and(|b| b.nucleaire.is_some());
+                        let total = if fret { a_larguer } else { emport.nombre };
                         let hauteur = match t.largage {
                             Some(l) if fret => l.hauteur.min(t.hauteur_croisiere),
                             _ => t.hauteur_croisiere,
@@ -585,38 +613,46 @@ pub fn decider(
                             }
                         };
                         let mut fr = fr;
-                        let entree = fr.entree(portee);
-                        let rel = fr.de.vector_to(v.pos);
-                        let s = scalaire(rel, fr.axe);
-                        // Il prend l'axe aligné dessus, dans le couloir d'entrée (en amont du
-                        // premier point, près de l'axe) ; jamais à contre-sens.
-                        let aligne = scalaire([v.cap.cos(), v.cap.sin()], fr.axe) >= ALIGNE;
-                        let ecart = (rel[0] * fr.axe[1] - rel[1] * fr.axe[0]).abs();
-                        if !fr.sur_axe && aligne && ecart < ATTEINT && s <= 0.0 && s >= -(portee + ENTREE + ATTEINT) {
-                            fr.sur_axe = true;
-                        }
-                        // Au-delà du dernier point sans avoir tout largué : il refait un passage.
-                        if fr.sur_axe && s > fr.de.distance(fr.a) + portee + ATTEINT {
-                            fr.sur_axe = false;
-                        }
-                        av.frappe = Some(fr);
-                        // Les tiles des points visés : lues avant l'arrivée des bombes.
-                        let manquantes: BTreeSet<TileId> = (fr.larguees..fr.total)
-                            .flat_map(|k| autour(fr.vise(k).tile))
-                            .filter(|x| !actives.0.contains_key(x))
-                            .collect();
-                        activer.write_batch(manquantes.into_iter().map(ActiverTile));
-                        // À contre-sens près du point d'entrée : il va plus en amont, assez loin
-                        // pour y faire demi-tour, puis revient vers le point d'entrée, aligné.
-                        let rayon = t.vitesse / f.virage.max(1e-3);
-                        let cible = if fr.sur_axe {
-                            fr.de.offset([fr.axe[0] * (s + VISEE), fr.axe[1] * (s + VISEE)])
-                        } else if !aligne && v.pos.distance(entree) < 3.0 * rayon {
-                            entree.offset([-fr.axe[0] * 4.0 * rayon, -fr.axe[1] * 4.0 * rayon])
+                        if a_distance {
+                            fr.sur_axe = v.pos.distance(de) <= portee;
+                            fr.axe = unitaire(v.pos.vector_to(de));
+                            av.frappe = Some(fr);
+                            (de, t.vitesse, t.hauteur_croisiere)
                         } else {
-                            entree
-                        };
-                        (cible, t.vitesse, hauteur)
+                            let entree = fr.entree(portee);
+                            let rel = fr.de.vector_to(v.pos);
+                            let s = scalaire(rel, fr.axe);
+                            // Il prend l'axe aligné dessus, dans le couloir d'entrée (en amont du
+                            // premier point, près de l'axe) ; jamais à contre-sens.
+                            let aligne = scalaire([v.cap.cos(), v.cap.sin()], fr.axe) >= ALIGNE;
+                            let ecart = (rel[0] * fr.axe[1] - rel[1] * fr.axe[0]).abs();
+                            if !fr.sur_axe && aligne && ecart < ATTEINT && s <= 0.0 && s >= -(portee + ENTREE + ATTEINT)
+                            {
+                                fr.sur_axe = true;
+                            }
+                            // Au-delà du dernier point sans avoir tout largué : il refait un passage.
+                            if fr.sur_axe && s > fr.de.distance(fr.a) + portee + ATTEINT {
+                                fr.sur_axe = false;
+                            }
+                            av.frappe = Some(fr);
+                            // Les tiles des points visés : lues avant l'arrivée des bombes.
+                            let manquantes: BTreeSet<TileId> = (fr.larguees..fr.total)
+                                .flat_map(|k| autour(fr.vise(k).tile))
+                                .filter(|x| !actives.0.contains_key(x))
+                                .collect();
+                            activer.write_batch(manquantes.into_iter().map(ActiverTile));
+                            // À contre-sens près du point d'entrée : il va plus en amont, assez loin
+                            // pour y faire demi-tour, puis revient vers le point d'entrée, aligné.
+                            let rayon = t.vitesse / f.virage.max(1e-3);
+                            let cible = if fr.sur_axe {
+                                fr.de.offset([fr.axe[0] * (s + VISEE), fr.axe[1] * (s + VISEE)])
+                            } else if !aligne && v.pos.distance(entree) < 3.0 * rayon {
+                                entree.offset([-fr.axe[0] * 4.0 * rayon, -fr.axe[1] * 4.0 * rayon])
+                            } else {
+                                entree
+                            };
+                            (cible, t.vitesse, hauteur)
+                        }
                     }
                     OrdreVol::Poser { but } => match av.destination.filter(|(b, _)| *b == but) {
                         // Ordre pas encore accepté (tiles à lire) : il va vers le point.
@@ -677,9 +713,180 @@ pub fn decider(
     }
 }
 
+/// Un avion embarqué sur un porte-avions, ou qui y va (ce qui ne passe pas par une piste) :
+/// posé sur le pont, il est **catapulté** dès qu'un ordre le fait voler (en l'air dans l'axe du
+/// navire, à sa vitesse minimale) ; en vol vers le pont (ordre `Apponter`), il réserve un spot,
+/// gagne un point dans l'axe derrière le navire, puis descend en finale et se pose aux brins
+/// d'arrêt. Rend vrai s'il a décidé de ce tick, faux s'il suit la règle des pistes.
+#[allow(clippy::too_many_arguments)]
+fn porte_avions(
+    numero: u32,
+    vol: &mut Mut<Vol>,
+    avion: &mut Mut<Avion>,
+    reservoir: f32,
+    emport: &Emport,
+    ordre: &mut Mut<OrdreVol>,
+    sur_pont: &mut Mut<SurPont>,
+    t: &TypeAeronef,
+    f: &VoilureFixe,
+    ponts: &BTreeMap<u32, pont::Pont>,
+    spots_pris: &mut BTreeSet<Appontage>,
+) -> bool {
+    let (mut v, mut av, mut o, mut sp) = (**vol, **avion, **ordre, **sur_pont);
+    let en_l_air = matches!(v.phase, PhaseVol::Montee | PhaseVol::Croisiere | PhaseVol::Descente);
+    // À sec en l'air : la règle commune (panne sèche).
+    if en_l_air && reservoir <= 0.0 {
+        return false;
+    }
+    let decide = match (v.phase, sp.0) {
+        // Posé sur le pont.
+        (PhaseVol::Pose, Some(place)) => {
+            av.porte_avions = Some(place.navire);
+            let veut_voler = match o {
+                OrdreVol::Patrouiller { .. } | OrdreVol::Poser { .. } => reservoir > t.reservoir * RESERVE,
+                OrdreVol::Frapper { .. } => emport.nombre > 0 && reservoir > t.reservoir * RESERVE,
+                OrdreVol::Apponter { navire } => navire != place.navire && reservoir > t.reservoir * RESERVE,
+                OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Larguer { .. } => false,
+            };
+            match ponts.get(&place.navire) {
+                Some(p) if veut_voler => {
+                    // Catapulté : dans l'axe du navire, à sa vitesse minimale.
+                    v.phase = PhaseVol::Montee;
+                    v.cap = p.cap;
+                    v.hauteur = p.hauteur;
+                    av.vitesse = f.vitesse_min;
+                    av.finale_pont = false;
+                    spots_pris.remove(&place);
+                    sp.0 = None;
+                    info!("avion {numero} catapulté du navire {}", place.navire);
+                }
+                _ => {
+                    if !veut_voler && o != OrdreVol::Tenir {
+                        o = OrdreVol::Tenir;
+                    }
+                }
+            }
+            true
+        }
+        // En vol vers un pont.
+        (_, _) if en_l_air && matches!(o, OrdreVol::Apponter { .. }) => {
+            let OrdreVol::Apponter { navire } = o else { return false };
+            let Some(p) = ponts.get(&navire) else {
+                // Le navire n'est plus : il tient en l'air.
+                o = OrdreVol::Tenir;
+                sp.0 = None;
+                write(vol, avion, ordre, sur_pont, v, av, o, sp);
+                return false;
+            };
+            if sp.0.is_none_or(|x| x.navire != navire) {
+                if let Some(x) = sp.0 {
+                    spots_pris.remove(&x);
+                }
+                sp.0 = p.libre(navire, spots_pris);
+                if let Some(x) = sp.0 {
+                    spots_pris.insert(x);
+                }
+            }
+            av.porte_avions = Some(navire);
+            let axe = [p.cap.cos(), p.cap.sin()];
+            let porte = p.centre.offset([-axe[0] * APPROCHE_PONT, -axe[1] * APPROCHE_PONT]);
+            let d_centre = v.pos.distance(p.centre);
+            let aligne = axe[0] * v.cap.cos() + axe[1] * v.cap.sin() >= ALIGNE;
+            if !av.finale_pont && sp.0.is_some() && v.pos.distance(porte) < ATTEINT / 2.0 && aligne {
+                av.finale_pont = true;
+            }
+            // Finale manquée (trop loin, désaligné) : il reprend le circuit.
+            if av.finale_pont && (d_centre > APPROCHE_PONT * 1.5 || sp.0.is_none()) {
+                av.finale_pont = false;
+            }
+            let (cible, vitesse, hauteur) = if av.finale_pont {
+                let k = (d_centre / APPROCHE_PONT).clamp(0.0, 1.0);
+                (
+                    p.centre.offset([axe[0] * VISEE, axe[1] * VISEE]),
+                    f.vitesse_min,
+                    p.hauteur + (HAUTEUR_APPROCHE_PONT - p.hauteur) * k,
+                )
+            } else if v.pos.distance(porte) < 3.0 * t.vitesse / f.virage.max(1e-3) && !aligne {
+                // Près du point mais pas dans l'axe : il va plus en amont pour y revenir aligné.
+                (porte.offset([-axe[0] * APPROCHE_PONT, -axe[1] * APPROCHE_PONT]), t.vitesse, HAUTEUR_APPROCHE_PONT)
+            } else {
+                (porte, t.vitesse, HAUTEUR_APPROCHE_PONT.max(v.hauteur.min(t.hauteur_croisiere)))
+            };
+            if av.finale_pont && d_centre <= ARRIVEE_PONT {
+                // Brins d'arrêt : posé sur son spot, que le pont tient ensuite à jour.
+                let place = sp.0.unwrap_or(Appontage { navire, spot: 0 });
+                v.phase = PhaseVol::Pose;
+                v.pos = p.spots.get(usize::from(place.spot)).copied().unwrap_or(p.centre);
+                v.hauteur = p.hauteur;
+                v.cap = p.cap;
+                v.vitesse = [0.0; 2];
+                v.vz = 0.0;
+                av.vitesse = 0.0;
+                av.finale_pont = false;
+                av.frappe = None;
+                av.attente = None;
+                o = OrdreVol::Tenir;
+                info!("avion {numero} posé sur le pont du navire {navire}");
+            } else {
+                v.vitesse = vers(v.pos, cible, vitesse);
+                let n = v.vitesse[0].hypot(v.vitesse[1]);
+                if n > 1e-3 && n < vitesse {
+                    v.vitesse = [v.vitesse[0] / n * vitesse, v.vitesse[1] / n * vitesse];
+                }
+                v.vz = ((hauteur - v.hauteur) / DT).clamp(-t.vitesse_verticale, t.vitesse_verticale);
+                v.phase = if v.hauteur > hauteur + 1.0 { PhaseVol::Descente } else { PhaseVol::Croisiere };
+            }
+            true
+        }
+        // Un autre ordre en vol : le spot réservé est rendu.
+        (_, Some(x)) if en_l_air => {
+            spots_pris.remove(&x);
+            sp.0 = None;
+            av.finale_pont = false;
+            false
+        }
+        // Posé ailleurs que sur un pont : il n'a plus de porte-avions.
+        (PhaseVol::Pose, None) => {
+            av.porte_avions = None;
+            false
+        }
+        _ => false,
+    };
+    write(vol, avion, ordre, sur_pont, v, av, o, sp);
+    decide
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write(
+    vol: &mut Mut<Vol>,
+    avion: &mut Mut<Avion>,
+    ordre: &mut Mut<OrdreVol>,
+    sur_pont: &mut Mut<SurPont>,
+    v: Vol,
+    av: Avion,
+    o: OrdreVol,
+    sp: SurPont,
+) {
+    if **vol != v {
+        **vol = v;
+    }
+    if **avion != av {
+        **avion = av;
+    }
+    if **ordre != o {
+        **ordre = o;
+    }
+    if **sur_pont != sp {
+        **sur_pont = sp;
+    }
+}
+
 /// Retour automatique (frappe finie, réserve) : il rentre se poser à sa base, sans ordre
 /// à valider ; sans emplacement libre, il bloquera sa piste.
 fn rentrer(av: &mut Avion) -> OrdreVol {
+    if let Some(navire) = av.porte_avions {
+        return OrdreVol::Apponter { navire };
+    }
     av.destination = av.base_piste.map(|r| (av.base, r));
     OrdreVol::Poser { but: av.base }
 }
@@ -949,10 +1156,11 @@ pub fn voler(
             bruits.write(BruitRotor { de: v.pos, portee: t.portee_bruit });
         }
         // Largages : chaque bombe dont le point visé est à portée.
-        if let (OrdreVol::Frapper { .. }, Some(fr), Some((b, _))) = (**ordre, &mut av.frappe, t.emport)
+        if let (OrdreVol::Frapper { .. }, Some(fr), Some((b, _))) =
+            (**ordre, &mut av.frappe, t.emport(emport.chargement))
             && fr.sur_axe
         {
-            largage(a.numero, b, &catalogue, v, fr, &mut emport.0, &mut largages);
+            largage(a.numero, b, &catalogue, v, fr, &mut emport.nombre, &mut largages);
         }
         // Fret : une plateforme à l'aplomb de chaque point passé.
         if let (OrdreVol::Larguer { .. }, Some(fr), Some(l), Some(c)) =
@@ -1135,7 +1343,9 @@ crate::sauvegarde::format::sauver_struct!(Avion {
     demande,
     taxi,
     destination,
-    bloque
+    bloque,
+    porte_avions,
+    finale_pont
 });
 crate::sauvegarde::format::sauver_struct!(Approche { but, piste, seuil, axe, finale, arrivee });
 crate::sauvegarde::format::sauver_struct!(Demande { piste, depuis, atterrissage });

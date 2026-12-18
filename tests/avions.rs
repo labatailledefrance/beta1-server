@@ -39,7 +39,7 @@ fn tiles() -> Vec<TileId> {
 /// Mod `base` et un mod d'essai : un emplacement à 50 m au nord de chaque piste (et un
 /// deuxième à P1, à côté), sans zombie, et `avions` Rafale posés au départ près de P1.
 fn catalogue(avions: usize) -> Catalogue {
-    catalogue_de(&vec!["rafale-c-aasm"; avions])
+    catalogue_de(&vec!["rafale-c"; avions])
 }
 
 /// Comme [`catalogue`], avec ces types d'avions posés au départ près de P1.

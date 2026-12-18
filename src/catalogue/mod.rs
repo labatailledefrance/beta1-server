@@ -101,16 +101,16 @@ impl fmt::Display for Erreurs {
 
 impl std::error::Error for Erreurs {}
 
-use beta1_common::catalogue::cap_scenario;
 pub use beta1_common::catalogue::{
     AeronefInitial, ArmeDeBord, Categorie, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation, Echelon,
     ElementFormation, ElementPlan, Emplacement, FormationInitiale, Fret, Gabarit, GroupeInitial, Hopital, IdAeronef,
     IdArme, IdBombe, IdCombustible, IdConstruction, IdFormation, IdItineraire, IdNavire, IdRegiment, IdRessource,
     IdUnite, IdZombie, Incinerateur, LargageFret, MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME, Motorisation,
-    MunitionArme, NavireInitial, Plan, PontEnvol, Regiment, ReglesSante, Scenario, StocksLieux, SurchargeMaree, Textes,
-    TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeFormation, TypeNavire,
-    TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
+    MunitionArme, NavireInitial, Plan, PontEnvol, Regiment, ReglesSante, Scenario, SnleInitial, StocksLieux,
+    SurchargeMaree, Textes, TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction,
+    TypeFormation, TypeNavire, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
 };
+use beta1_common::catalogue::{Balistique, ChargeNucleaire, Chargement, ReglesCtm, cap_scenario};
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
 /// l'identique) : ressource Bevy, en lecture seule pendant la partie.
@@ -272,17 +272,47 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::Construction(_) => {}
             Objet::Bombe(b) => {
                 let Some(munition) = ressource(&b.munition, "munition", &lu.chemin, &mut erreurs) else { continue };
+                let mut nucleaire = None;
+                if let Some(n) = &b.nucleaire {
+                    let mut balistique = None;
+                    if let Some(x) = &n.balistique {
+                        let Some(carburant) = ressource(&x.carburant, "carburant", &lu.chemin, &mut erreurs) else {
+                            continue;
+                        };
+                        balistique = Some(Balistique {
+                            transmission: (x.transmission * 60.0) as f32,
+                            vol: (x.vol * 60.0) as f32,
+                            ecart_tetes: x.ecart_tetes as f32,
+                            // Unités de la garnison : rattachées une fois les unités lues.
+                            ctm: ReglesCtm {
+                                rayon: x.rayon_ctm as f32,
+                                garnison: x.garnison,
+                                unites: Vec::new(),
+                                carburant,
+                                consommation: x.consommation as f32,
+                            },
+                        });
+                    }
+                    nucleaire = Some(ChargeNucleaire {
+                        kt: n.kt as f32,
+                        hauteur: n.hauteur as f32,
+                        tetes: n.tetes,
+                        balistique,
+                    });
+                }
                 bombes.push(TypeBombe {
                     id: id.clone(),
                     munition,
-                    portee_largage: (b.portee_largage * 1000.0) as f32,
-                    vitesse: b.vitesse as f32,
+                    // Sans objet pour un missile balistique : une valeur quelconque, positive.
+                    portee_largage: (b.portee_largage.unwrap_or(1.0) * 1000.0) as f32,
+                    vitesse: b.vitesse.unwrap_or(1000.0) as f32,
                     precision: b.precision as f32,
                     ecart_sans_guidage: b.ecart_sans_guidage.unwrap_or(b.precision) as f32,
                     rayon_letal: b.rayon_letal as f32,
                     rayon_souffle: b.rayon_souffle as f32,
                     rayon_feu: b.rayon_feu as f32,
                     portee_bruit: b.portee_bruit as f32,
+                    nucleaire,
                 })
             }
             Objet::Combustible(c) => {
@@ -296,6 +326,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                             duree: (c.duree * 60.0) as f32,
                             facteur_vent: c.facteur_vent as f32,
                             humidite_extinction: c.humidite_extinction as f32,
+                            seuils_allumage: c.seuils_allumage.map(|x| x as f32),
                         }),
                     Some(_) => erreurs
                         .ajouter(&lu.chemin, format!("vegetation « {} » déjà dans un autre combustible", c.vegetation)),
@@ -369,16 +400,21 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     let mut aeronefs: Vec<TypeAeronef> = Vec::new();
     for ((_, id), lu) in &objets {
         let Objet::Aeronef(a) = &lu.objet else { continue };
-        let emport = match &a.emport {
-            None => None,
-            Some(e) => match bombes.binary_search_by(|b| b.id.as_str().cmp(&e.bombe)) {
-                Ok(i) => Some((IdBombe(i as u16), e.nombre)),
-                Err(_) => {
-                    erreurs.ajouter(&lu.chemin, format!("emport.bombe « {} » : aucune bombe de ce nom", e.bombe));
-                    continue;
-                }
-            },
-        };
+        let mut chargements = Vec::with_capacity(a.chargements.len());
+        for (k, c) in a.chargements.iter().enumerate() {
+            match bombes.binary_search_by(|b| b.id.as_str().cmp(&c.bombe)) {
+                Ok(i) if bombes[i].nucleaire.as_ref().is_some_and(|n| n.balistique.is_some()) => erreurs.ajouter(
+                    &lu.chemin,
+                    format!("chargements[{k}].bombe « {} » : un missile balistique ne part pas d'un avion", c.bombe),
+                ),
+                Ok(i) => chargements.push(Chargement { id: c.id.clone(), bombe: IdBombe(i as u16), nombre: c.nombre }),
+                Err(_) => erreurs
+                    .ajouter(&lu.chemin, format!("chargements[{k}].bombe « {} » : aucune bombe de ce nom", c.bombe)),
+            }
+        }
+        if chargements.len() < a.chargements.len() {
+            continue;
+        }
         let Some(carburant) = ressource(&a.carburant, "carburant", &lu.chemin, &mut erreurs) else { continue };
         let mut armes_de_bord = Vec::with_capacity(a.armes.len());
         for x in &a.armes {
@@ -417,8 +453,9 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 virage: f.virage.to_radians() as f32,
                 vitesse_roulage: (f.vitesse_roulage / 3.6) as f32,
                 gabarit: gabarit(f.gabarit),
+                embarque: f.embarque,
             }),
-            emport,
+            chargements,
             fret: a.fret.as_ref().map(objets::Fret::compiler),
             // Plateforme : une construction, rattachée une fois toutes lues.
             largage: None,
@@ -446,6 +483,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             pont: n.pont.as_ref().map(|p| PontEnvol {
                 hauteur: p.hauteur as f32,
                 spots: p.spots.iter().map(|x| [x[0] as f32, x[1] as f32]).collect(),
+                avions: p.avions,
             }),
         });
     }
@@ -515,6 +553,24 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     }
     if unites.len() > u16::MAX as usize {
         erreurs.ajouter(racine, "plus de 65 535 types d'unités");
+    }
+    // Garnison du CTM des missiles balistiques : des unités, toutes lues.
+    for ((_, id), lu) in &objets {
+        let Objet::Bombe(b) = &lu.objet else { continue };
+        let Some(x) = b.nucleaire.as_ref().and_then(|n| n.balistique.as_ref()) else { continue };
+        let Ok(i) = bombes.binary_search_by(|t| t.id.as_str().cmp(id)) else { continue };
+        let mut ids = Vec::with_capacity(x.unites_garnison.len());
+        for nom in &x.unites_garnison {
+            match unites.binary_search_by(|u: &TypeUnite| u.id.as_str().cmp(nom)) {
+                Ok(k) => ids.push(IdUnite(k as u16)),
+                Err(_) => erreurs.ajouter(&lu.chemin, format!("unites_garnison « {nom} » : aucune unité de ce nom")),
+            }
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        if let Some(b) = bombes[i].nucleaire.as_mut().and_then(|n| n.balistique.as_mut()) {
+            b.ctm.unites = ids;
+        }
     }
     // Postes à l'arrière des amputés (A-18) : un fantassin, autre que soi.
     for ((_, id), lu) in &objets {
@@ -871,12 +927,52 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                             .iter()
                             .filter_map(|(r, &q)| ressource(r, &champ, &lu.chemin, &mut erreurs).map(|x| (x, q as f32)))
                             .collect();
+                        let t = &aeronefs[i];
+                        let chargement = match &a.chargement {
+                            None => Some(0),
+                            Some(c) => t.chargements.iter().position(|x| x.id == *c).map(|k| k as u8),
+                        };
+                        let Some(chargement) = chargement else {
+                            let m =
+                                format!("aeronefs[{k}] : « {} » n'a pas de chargement « {:?} »", a.genre, a.chargement);
+                            erreurs.ajouter(&lu.chemin, m);
+                            continue;
+                        };
+                        // Sur un pont : un navire nommé, qui en a un, et qui accueille les avions
+                        // s'il en est un (embarqué).
+                        let pont = match &a.pont {
+                            None => None,
+                            Some(nom) => {
+                                let p = porteur(nom, &noms);
+                                let genre = p.map(|p| flotte[usize::from(p)].genre);
+                                let pont = genre.and_then(|g| navires[g.0 as usize].pont.as_ref());
+                                let accueille = pont.is_some_and(|x| match &t.voilure_fixe {
+                                    None => true,
+                                    Some(f) => f.embarque && x.avions,
+                                });
+                                if !accueille {
+                                    let m = format!(
+                                        "aeronefs[{k}] : pas de pont d'envol pour « {} » sur « {nom} »",
+                                        a.genre
+                                    );
+                                    erreurs.ajouter(&lu.chemin, m);
+                                    continue;
+                                }
+                                p
+                            }
+                        };
+                        let position = match pont {
+                            Some(p) => flotte[usize::from(p)].position,
+                            None => position(a.zone, a.x, a.y),
+                        };
                         places.push(AeronefInitial {
                             genre: IdAeronef(i as u16),
-                            position: position(a.zone, a.x, a.y),
+                            position,
                             cap: cap_scenario(a.cap),
                             carburant: a.carburant as f32,
                             cargaison,
+                            chargement,
+                            pont,
                         })
                     }
                     Err(_) => erreurs.ajouter(&lu.chemin, format!("aeronefs[{k}] : aucun aéronef « {} »", a.genre)),
@@ -934,6 +1030,22 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             sc.depots = depots;
             sc.constructions = posees;
             sc.stocks_lieux = stocks_lieux;
+            for (k, x) in s.snle.iter().enumerate() {
+                let missile = bombes
+                    .binary_search_by(|b| b.id.as_str().cmp(&x.missile))
+                    .ok()
+                    .filter(|&i| bombes[i].nucleaire.as_ref().is_some_and(|n| n.balistique.is_some()));
+                match missile {
+                    Some(i) => {
+                        sc.snle.push(SnleInitial { nom: x.nom.clone(), missile: IdBombe(i as u16), nombre: x.nombre })
+                    }
+                    None => erreurs
+                        .ajouter(&lu.chemin, format!("snle[{k}] : « {} » n'est pas un missile balistique", x.missile)),
+                }
+            }
+            if sc.snle.len() > beta1_common::catalogue::MAX_SNLE {
+                erreurs.ajouter(&lu.chemin, "plus de 8 SNLE");
+            }
             scenarios.push(sc);
         }
     }
@@ -1355,6 +1467,7 @@ fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie, grou
         depots: Vec::new(),
         constructions: Vec::new(),
         stocks_lieux: Vec::new(),
+        snle: Vec::new(),
     }
 }
 

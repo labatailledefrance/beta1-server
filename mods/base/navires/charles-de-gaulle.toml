@@ -1,7 +1,7 @@
 #:schema ../../../schema/objet.schema.json
 # Porte-avions Charles de Gaulle (documentation/game-elements/units/naval/charles-de-gaulle.md).
-# Version minimale : il navigue au large, sans armes ni avions. Valeurs
-# publiques approchées, toutes à vérifier (D-06).
+# Il navigue au large et porte le groupe aérien embarqué (Rafale M) sur son pont d'envol ; sans
+# armes. Valeurs publiques approchées, toutes à vérifier (D-06).
 [navire]
 # Environ 27 nœuds.
 vitesse = 50.0
@@ -11,3 +11,15 @@ longueur = 261.5
 largeur = 64.4
 portee_bruit = 4000.0
 modele = "charles-de-gaulle"
+
+# Pont d'envol : catapultes et brins d'arrêt ; douze spots de parking, le long de tribord (l'îlot
+# est à tribord), à l'avant et à l'arrière de l'îlot. Hauteur du pont et place des spots : à
+# vérifier sur le modèle (beta1-assets).
+[navire.pont]
+hauteur = 17.0
+avions = true
+spots = [
+    [115.0, 4.0], [100.0, 4.0],
+    [95.0, -20.0], [80.0, -20.0], [65.0, -20.0],
+    [0.0, -22.0], [-15.0, -22.0], [-30.0, -22.0], [-45.0, -22.0], [-60.0, -22.0], [-75.0, -22.0], [-90.0, -22.0],
+]

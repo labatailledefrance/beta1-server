@@ -56,11 +56,11 @@ const SEC: MeteoLocale =
 fn touchees(a: &App, p: Pos) -> Vec<[f32; 2]> {
     let inc = a.world().resource::<Incendies>();
     let mut v = Vec::new();
-    for (t, f) in &inc.tiles {
-        let cases = f.en_feu.keys().copied().chain(f.cases_brulees());
+    for (t, f) in inc.iter() {
+        let cases = f.cases_en_feu().chain(f.cases_brulees());
         for k in cases {
             let local = [(k as usize % GRID) as f32 * 2.0 - 499.0, (k as usize / GRID) as f32 * 2.0 - 499.0];
-            v.push(p.vector_to(Pos { tile: *t, local }));
+            v.push(p.vector_to(Pos { tile: t, local }));
         }
     }
     v
@@ -79,7 +79,7 @@ fn le_feu_court_sous_le_vent_et_passe_dans_la_tile_voisine() {
     eprintln!("{} cases touchées ; {est:.0} m vers l'est, {ouest:.0} m vers l'ouest", t.len());
     assert!(est > 40.0, "sous le vent : {est} m en 5 min");
     assert!(est > 8.0 * ouest.max(2.0), "contre le vent, il recule à peine : {ouest} m");
-    assert!(a.world().resource::<Incendies>().tiles.get(&E).is_some_and(|f| !f.en_feu.is_empty() || f.nb_brulees > 0));
+    assert!(a.world().resource::<Incendies>().tuile(E).is_some_and(|f| f.nb_en_feu > 0 || f.nb_brulees > 0));
 }
 
 #[test]
@@ -91,9 +91,9 @@ fn la_riviere_arrete_le_feu() {
     a.world_mut().write_message(Allumage { pos: p });
     app::avancer_de(&mut a, 20 * 300);
     let inc = a.world().resource::<Incendies>();
-    let f = &inc.tiles[&C];
-    let nord = f.en_feu.keys().copied().chain(f.cases_brulees()).filter(|k| *k as usize / GRID > 250).count();
-    let sud = f.en_feu.keys().copied().chain(f.cases_brulees()).filter(|k| *k as usize / GRID < 250).count();
+    let f = inc.tuile(C).expect("feu de la tile du milieu");
+    let nord = f.cases_en_feu().chain(f.cases_brulees()).filter(|k| *k as usize / GRID > 250).count();
+    let sud = f.cases_en_feu().chain(f.cases_brulees()).filter(|k| *k as usize / GRID < 250).count();
     assert!(sud > 100, "{sud} cases au sud de la rivière");
     assert_eq!(nord, 0, "la rivière est un coupe-feu");
 }

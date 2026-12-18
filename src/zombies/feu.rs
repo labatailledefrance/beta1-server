@@ -122,7 +122,7 @@ pub fn bruler(
     let mut morts = 0;
     for &e in actives.0.values() {
         let Ok((tile, mut z)) = tiles.get_mut(e) else { continue };
-        let feu = incendies.tiles.get(&tile.id).filter(|f| !f.en_feu.is_empty());
+        let feu = incendies.tuile(tile.id).filter(|f| f.nb_en_feu > 0);
         // Rien ne brûle dans la tile et personne n'y est en feu : rien à faire.
         if feu.is_none() && z.liste.iter().all(|x| x.brule == 0) {
             continue;
@@ -134,7 +134,7 @@ pub fn bruler(
             let case = terrain::case(zombie.local);
             if zombie.brule == 0 {
                 if let (Some(f), Some(c)) = (feu, case)
-                    && f.en_feu.contains_key(&(c as u32))
+                    && f.en_feu.contient(c as u32)
                 {
                     zombie.brule = t;
                     pertes.enflammes += 1;

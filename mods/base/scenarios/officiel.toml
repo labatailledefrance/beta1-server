@@ -1242,13 +1242,18 @@ y = 6826000.0
 type = "ctm"
 cap = 90.0
 
-# Groupe aéronaval : le porte-avions, plus au large (sans avions ni escorte pour l'instant).
+# Groupe aéronaval : le porte-avions, plus au large (sans escorte pour l'instant), et son groupe
+# aérien : douze Rafale M sur le pont. Les ASMP-A et leurs têtes (TNA) sont dans sa soute (G-05) :
+# un Rafale M les charge (ordre Armer), sur un vote des joueurs pour les tirer (H-04). Stocks : à
+# vérifier.
 [[scenario.navires]]
 zone = "LAMB93"
 x = 116500.0
 y = 6825000.0
 type = "charles-de-gaulle"
 cap = 90.0
+nom = "charles-de-gaulle"
+aviation = { "f-44" = 3000000.0, "aasm-hammer" = 120.0, "aasm-hammer-incendiaire" = 120.0, "asmp-a" = 50.0 }
 
 # Flotte de transport : navires civils réquisitionnés, noms de provinces pour les ferries, de
 # rivières pour les rouliers.
@@ -5259,28 +5264,32 @@ cap = 337.5
 zone = "LAMB93"
 x = 105010.31
 y = 6848426.08
-type = "rafale-c-aasm-incendiaire"
+type = "rafale-c"
+chargement = "aasm-incendiaire"
 cap = 315.0
 
 [[scenario.aeronefs]]
 zone = "LAMB93"
 x = 105002.44
 y = 6848417.74
-type = "rafale-c-aasm-incendiaire"
+type = "rafale-c"
+chargement = "aasm-incendiaire"
 cap = 315.0
 
 [[scenario.aeronefs]]
 zone = "LAMB93"
 x = 104966.49
 y = 6848394.07
-type = "rafale-c-aasm-incendiaire"
+type = "rafale-c"
+chargement = "aasm-incendiaire"
 cap = 337.5
 
 [[scenario.aeronefs]]
 zone = "LAMB93"
 x = 104955.7
 y = 6848389.88
-type = "rafale-c-aasm-incendiaire"
+type = "rafale-c"
+chargement = "aasm-incendiaire"
 cap = 337.5
 
 [[scenario.aeronefs]]
@@ -5466,3 +5475,111 @@ x = 337483.4
 y = 7641883.4
 membres = ["vt4"]
 cap = 0.0
+
+# Groupe aérien du Charles de Gaulle : douze Rafale M sur son pont, six AASM chacun au départ.
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 116500.0
+y = 6825000.0
+type = "rafale-m"
+pont = "charles-de-gaulle"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 116500.0
+y = 6825000.0
+type = "rafale-m"
+pont = "charles-de-gaulle"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 116500.0
+y = 6825000.0
+type = "rafale-m"
+pont = "charles-de-gaulle"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 116500.0
+y = 6825000.0
+type = "rafale-m"
+pont = "charles-de-gaulle"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 116500.0
+y = 6825000.0
+type = "rafale-m"
+pont = "charles-de-gaulle"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 116500.0
+y = 6825000.0
+type = "rafale-m"
+pont = "charles-de-gaulle"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 116500.0
+y = 6825000.0
+type = "rafale-m"
+pont = "charles-de-gaulle"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 116500.0
+y = 6825000.0
+type = "rafale-m"
+pont = "charles-de-gaulle"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 116500.0
+y = 6825000.0
+type = "rafale-m"
+pont = "charles-de-gaulle"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 116500.0
+y = 6825000.0
+type = "rafale-m"
+pont = "charles-de-gaulle"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 116500.0
+y = 6825000.0
+type = "rafale-m"
+pont = "charles-de-gaulle"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 116500.0
+y = 6825000.0
+type = "rafale-m"
+pont = "charles-de-gaulle"
+
+# SNLE en patrouille (G-05), invisibles : seize M51 chacun, dix têtes par missile ; leurs tirs
+# passent par le CTM de Rosnay et un vote des joueurs. Nombre de missiles : à vérifier.
+[[scenario.snle]]
+nom = "Le Triomphant"
+missile = "m51"
+nombre = 16
+
+[[scenario.snle]]
+nom = "Le Téméraire"
+missile = "m51"
+nombre = 16
+
+[[scenario.snle]]
+nom = "Le Vigilant"
+missile = "m51"
+nombre = 16
+
+[[scenario.snle]]
+nom = "Le Terrible"
+missile = "m51"
+nombre = 16

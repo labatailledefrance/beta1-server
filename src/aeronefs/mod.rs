@@ -53,7 +53,7 @@ use beta1_common::tile::sections::GRID;
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{AeronefInitial, Catalogue, Gabarit, IdAeronef};
 use crate::constructions::{Construction, ConstructionsEnAttente};
-use crate::logistique::{Demande, Depot, EtapeFinie, Livraison, Service};
+use crate::logistique::{Demande, Depot, EtapeFinie, Livraison, Rendu, Repris, Service};
 use crate::navires::{Nage, Navire, Transborde};
 use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case};
 use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives};
@@ -133,9 +133,17 @@ pub struct Reservoir(pub f32);
 #[derive(Component, Debug, Clone, PartialEq, Default)]
 pub struct Soute(pub Vec<u32>);
 
-/// Bombes à bord (celles de son type : `TypeAeronef::emport`).
+/// Armement à bord : `nombre` bombes de son chargement `chargement` (`TypeAeronef::chargements`) ;
+/// `voulu` : celui que le joueur a choisi (ordre `Armer`), pris posé, à portée d'un dépôt.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Emport(pub u16);
+pub struct Emport {
+    /// Bombes à bord.
+    pub nombre: u16,
+    /// Chargement porté.
+    pub chargement: u8,
+    /// Chargement choisi.
+    pub voulu: u8,
+}
 
 /// État désiré de l'aéronef (D-02).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
@@ -285,8 +293,22 @@ impl Plugin for AeronefsPlugin {
             .add_message::<Debarque>()
             .add_message::<Perdue>()
             .add_message::<BruitRotor>()
-            .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
-            .add_systems(FixedUpdate, deployer.in_set(Phase::Tiles).after(MiseEnService).after(Deploiement))
+            .add_systems(
+                FixedUpdate,
+                (appliquer_ordres, autoriser_frappes)
+                    .chain()
+                    .in_set(Phase::Entrees)
+                    .after(ReceptionOrdres)
+                    .after(crate::dissuasion::Tirs),
+            )
+            .add_systems(
+                FixedUpdate,
+                deployer
+                    .in_set(Phase::Tiles)
+                    .after(MiseEnService)
+                    .after(Deploiement)
+                    .after(crate::navires::DeploiementNavires),
+            )
             .add_systems(
                 FixedUpdate,
                 (avancer_fret, navette::enchainer, decider, avion::controler, avion::decider)
@@ -298,7 +320,7 @@ impl Plugin for AeronefsPlugin {
             .add_systems(FixedUpdate, pont::suivre.in_set(Phase::Mouvement).after(crate::navires::Navigation))
             .add_systems(
                 FixedUpdate,
-                (embarquer, debarquer, debarquer_un, demander_plein, demander_bombes)
+                (embarquer, debarquer, debarquer_un, demander_plein, changer_chargement, demander_bombes)
                     .chain()
                     .in_set(Phase::Logistique)
                     .in_set(SoutesAeronefs)
@@ -310,7 +332,8 @@ impl Plugin for AeronefsPlugin {
 
 /// Tiles où le scénario pose des aéronefs : à activer dès le départ.
 pub fn tiles_des_aeronefs(aeronefs: &[AeronefInitial]) -> Vec<TileId> {
-    aeronefs.iter().map(|a| a.position.tile).collect()
+    // Sur un pont : en mer, rien à activer.
+    aeronefs.iter().filter(|a| a.pont.is_none()).map(|a| a.position.tile).collect()
 }
 
 /// Les 9 tiles autour de `t`, elle comprise.
@@ -392,6 +415,11 @@ fn deployer(
     constructions: Query<&Construction>,
     constructions_en_attente: Res<ConstructionsEnAttente>,
     donnees: Res<crate::tiles::Donnees>,
+    (navires, numeros, sur_ponts): (
+        Query<(&Navire, &crate::navires::Nage)>,
+        Res<crate::navires::NumerosNavires>,
+        Query<&SurPont>,
+    ),
     mut attente: ResMut<AeronefsEnAttente>,
     mut prochain: ResMut<ProchaineUnite>,
     mut commands: Commands,
@@ -400,6 +428,8 @@ fn deployer(
     if attente.0.is_empty() {
         return;
     }
+    let ponts = pont::ponts(&catalogue, navires.iter());
+    let mut spots_pris: BTreeSet<pont::Appontage> = sur_ponts.iter().filter_map(|p| p.0).collect();
     let mut prises: Vec<Pos> = deja.iter().map(|(v, _)| v.pos).collect();
     let mut pris: BTreeSet<u32> = deja.iter().filter_map(|(_, a)| a.and_then(|a| a.emplacement)).collect();
     let emplacements = avion::emplacements(constructions.iter(), &catalogue);
@@ -408,6 +438,57 @@ fn deployer(
     for a in std::mem::take(&mut attente.0) {
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
         let avion = t.voilure_fixe.is_some();
+        // Sur le pont d'un navire : quand le navire est à flot, au premier spot libre.
+        if let Some(rang) = a.pont {
+            let numero_navire = numeros.0.get(usize::from(rang)).copied().flatten();
+            let Some((n, p)) = numero_navire.and_then(|n| Some((n, ponts.get(&n)?))) else {
+                restants.push(a);
+                continue;
+            };
+            let Some(place) = p.libre(n, &spots_pris) else {
+                error!("scénario : aéronef {} refusé : plus de spot libre sur le pont du navire {n}", t.id);
+                sortie.write(AppExit::error());
+                return;
+            };
+            spots_pris.insert(place);
+            let pos = p.spots[usize::from(place.spot)];
+            let numero = prochain.0;
+            prochain.0 += 1;
+            let vol = Vol {
+                pos,
+                hauteur: p.hauteur,
+                cap: p.cap,
+                vitesse: [0.0; 2],
+                vz: 0.0,
+                phase: PhaseVol::Pose,
+                poser: None,
+                avance: 0.0,
+                circuit: None,
+            };
+            let mut e = commands.spawn((
+                Aeronef { numero, genre: a.genre },
+                vol,
+                Reservoir(t.reservoir * a.carburant),
+                Soute::default(),
+                Emport {
+                    nombre: t.emport(a.chargement).map_or(0, |(_, n)| n),
+                    chargement: a.chargement,
+                    voulu: a.chargement,
+                },
+                OrdreVol::Tenir,
+                MissionFret::default(),
+                SurPont(Some(place)),
+                NavetteLargage::default(),
+            ));
+            if !t.armes.is_empty() {
+                e.insert(crate::unites::Feu::new(t.armes.iter().map(|x| x.dotation.coups), p.cap));
+            }
+            if avion {
+                e.insert(Avion { porte_avions: Some(n), ..Avion::hors_piste(pos) });
+            }
+            info!("aéronef {numero} ({}) posé sur le pont du navire {n}", t.id);
+            continue;
+        }
         // Ses emplacements pas encore posés : il attend, et les avions suivants avec lui.
         let emplacement_attendu = constructions_en_attente.0.iter().any(|(_, c)| {
             catalogue
@@ -480,7 +561,11 @@ fn deployer(
             vol,
             Reservoir(t.reservoir * a.carburant),
             Soute::default(),
-            Emport(t.emport.map_or(0, |(_, n)| n)),
+            Emport {
+                nombre: t.emport(a.chargement).map_or(0, |(_, n)| n),
+                chargement: a.chargement,
+                voulu: a.chargement,
+            },
             OrdreVol::Tenir,
             MissionFret::default(),
             SurPont::default(),
@@ -522,6 +607,7 @@ fn appliquer_ordres(
         &mut MissionFret,
         &mut NavetteLargage,
         Option<&crate::logistique::Cargaison>,
+        &mut Emport,
     )>,
 ) {
     let ordres: Vec<&OrdreJoueur> = lus.read().collect();
@@ -535,8 +621,22 @@ fn appliquer_ordres(
         let concernes: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
         let n = concernes.len().max(1) as f32;
         for (rang, k) in concernes.into_iter().enumerate() {
-            let (a, vol, ordre, mission, navette, cargaison) = &mut liste[k];
-            let bombardier = catalogue.aeronef(a.genre).is_some_and(|t| t.emport.is_some());
+            let (a, vol, ordre, mission, navette, cargaison, emport) = &mut liste[k];
+            // Armement : le chargement choisi, pris posé (le reste de l'ordre en cours demeure).
+            if let Consigne::Armer { chargement } = o.consigne {
+                let existe = catalogue.aeronef(a.genre).is_some_and(|t| usize::from(chargement) < t.chargements.len());
+                if existe && emport.voulu != chargement {
+                    emport.voulu = chargement;
+                }
+                continue;
+            }
+            let bombardier = catalogue.aeronef(a.genre).is_some_and(|t| !t.chargements.is_empty());
+            // Une arme nucléaire ne part que sur un vote acquis ([`autoriser_frappes`]).
+            let nucleaire = catalogue
+                .aeronef(a.genre)
+                .and_then(|t| t.emport(emport.chargement))
+                .and_then(|(b, _)| catalogue.bombe(b))
+                .is_some_and(|b| b.nucleaire.is_some());
             // Largage : un avion qui en est capable.
             let largueur = catalogue.aeronef(a.genre).is_some_and(|t| t.largage.is_some() && t.voilure_fixe.is_some());
             let transport = catalogue.aeronef(a.genre).is_some_and(|t| t.fret.is_some());
@@ -590,20 +690,22 @@ fn appliquer_ordres(
                 continue;
             }
             let voilure_tournante = catalogue.aeronef(a.genre).is_some_and(|t| t.voilure_fixe.is_none());
+            let embarque = catalogue.aeronef(a.genre).and_then(|t| t.voilure_fixe.as_ref()).is_some_and(|f| f.embarque);
+            // Un pont d'envol qui l'accueille : tout pont pour un hélicoptère, celui d'un
+            // porte-avions pour un avion embarqué.
             let a_un_pont = |n: u32| {
                 let navire = navires.iter().find(|x| x.numero == n);
-                navire.and_then(|x| catalogue.navire(x.genre)).is_some_and(|t| t.pont.is_some())
+                let pont = navire.and_then(|x| catalogue.navire(x.genre)).and_then(|t| t.pont.as_ref());
+                pont.is_some_and(|p| voilure_tournante || embarque && p.avions)
             };
             let nouveau = match o.consigne {
                 Consigne::Tenir => OrdreVol::Tenir,
                 Consigne::Rejoindre { but } => OrdreVol::Poser { but },
                 Consigne::Debarquer if vol.phase == PhaseVol::Pose => OrdreVol::Debarquer,
-                // Un hélicoptère, sur un navire qui a un pont d'envol.
-                Consigne::Embarquer { vehicule } if voilure_tournante && a_un_pont(vehicule) => {
-                    OrdreVol::Apponter { navire: vehicule }
-                }
+                // Un hélicoptère, ou un avion embarqué, sur un navire dont le pont l'accueille.
+                Consigne::Embarquer { vehicule } if a_un_pont(vehicule) => OrdreVol::Apponter { navire: vehicule },
                 Consigne::Patrouiller(circuit) => OrdreVol::Patrouiller { circuit, depart: rang as f32 / n },
-                Consigne::Frapper { de, a } if bombardier => OrdreVol::Frapper { de, a },
+                Consigne::Frapper { de, a } if bombardier && !nucleaire => OrdreVol::Frapper { de, a },
                 Consigne::Larguer { de, a } if largueur => OrdreVol::Larguer { de, a },
                 Consigne::Debarquer
                 | Consigne::Embarquer { .. }
@@ -621,7 +723,8 @@ fn appliquer_ordres(
                 | Consigne::Detacher
                 | Consigne::Rattacher { .. }
                 | Consigne::NavetteLargage { .. }
-                | Consigne::Transborder { .. } => continue,
+                | Consigne::Transborder { .. }
+                | Consigne::Armer { .. } => continue,
             };
             if mission.0.is_some() {
                 mission.0 = None;
@@ -633,6 +736,21 @@ fn appliquer_ordres(
                 **ordre = nouveau;
             }
         }
+    }
+}
+
+/// Frappes nucléaires acquises par un vote ([`crate::dissuasion`]) : l'avion frappe le point,
+/// s'il porte encore son arme ; c'est le dernier ordre, comme celui d'un joueur.
+fn autoriser_frappes(
+    mut lues: MessageReader<crate::dissuasion::FrappeAutorisee>,
+    mut aeronefs: Query<(&Aeronef, &mut OrdreVol, &mut MissionFret, &mut NavetteLargage)>,
+) {
+    for f in lues.read() {
+        let Some((a, mut o, mut m, mut n)) = aeronefs.iter_mut().find(|(a, ..)| a.numero == f.avion) else { continue };
+        info!("avion {} : frappe nucléaire acquise", a.numero);
+        m.0 = None;
+        n.0 = None;
+        *o = OrdreVol::Frapper { de: f.cible, a: f.cible };
     }
 }
 
@@ -1254,10 +1372,14 @@ fn demander_bombes(
     let mut liste: Vec<_> = aeronefs.iter().filter(|(_, v, _)| v.phase == PhaseVol::Pose).collect();
     liste.sort_unstable_by_key(|(a, ..)| a.numero);
     for (a, v, e) in liste {
-        let Some((b, n)) = catalogue.aeronef(a.genre).and_then(|t| t.emport) else { continue };
+        // Pas pendant un changement de chargement : les bombes de l'autre partent d'abord.
+        if e.voulu != e.chargement {
+            continue;
+        }
+        let Some((b, n)) = catalogue.aeronef(a.genre).and_then(|t| t.emport(e.chargement)) else { continue };
         let Some(tb) = catalogue.bombe(b) else { continue };
         // Une bombe à la fois : le temps de l'armement.
-        if e.0 < n {
+        if e.nombre < n {
             demandes.write(Demande {
                 demandeur: a.numero,
                 chantier: false,
@@ -1270,14 +1392,47 @@ fn demander_bombes(
     }
 }
 
-/// Verse au réservoir et en soute ce que les dépôts ont livré.
+/// Changement de chargement (ordre `Armer`), une fois par seconde, posé : sans bombe à bord, il
+/// prend le chargement choisi ; sinon il rend les siennes au dépôt à portée ([`Rendu`]), qui les
+/// reprend s'il y en a un ([`recevoir_plein`]).
+fn changer_chargement(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    mut aeronefs: Query<(&Aeronef, &Vol, &mut Emport)>,
+    mut rendus: MessageWriter<Rendu>,
+) {
+    if !tick.0.is_multiple_of(PERIODE) {
+        return;
+    }
+    let mut liste: Vec<_> =
+        aeronefs.iter_mut().filter(|(_, v, e)| v.phase == PhaseVol::Pose && e.voulu != e.chargement).collect();
+    liste.sort_unstable_by_key(|(a, ..)| a.numero);
+    for (a, v, e) in &mut liste {
+        if e.nombre == 0 {
+            e.chargement = e.voulu;
+            info!("aéronef {} : chargement {} choisi", a.numero, e.voulu);
+            continue;
+        }
+        let Some((b, _)) = catalogue.aeronef(a.genre).and_then(|t| t.emport(e.chargement)) else {
+            e.nombre = 0;
+            continue;
+        };
+        let Some(tb) = catalogue.bombe(b) else { continue };
+        rendus.write(Rendu { demandeur: a.numero, pos: v.pos, ressource: tb.munition, quantite: f32::from(e.nombre) });
+    }
+}
+
+/// Verse au réservoir et en soute ce que les dépôts ont livré ; ôte ce qu'ils ont repris.
 fn recevoir_plein(
     catalogue: Res<Catalogue>,
     mut livraisons: MessageReader<Livraison>,
+    mut repris: MessageReader<Repris>,
     mut aeronefs: Query<(&Aeronef, &mut Reservoir, &mut Emport)>,
 ) {
     let recues = crate::logistique::livrees(livraisons.read());
-    if recues.is_empty() {
+    let reprises: BTreeMap<u32, (IdRessource, f32)> =
+        repris.read().map(|r| (r.demandeur, (r.ressource, r.quantite))).collect();
+    if recues.is_empty() && reprises.is_empty() {
         return;
     }
     for (a, mut r, mut e) in &mut aeronefs {
@@ -1285,21 +1440,27 @@ fn recevoir_plein(
         if let Some(q) = recues.get(&(a.numero, t.carburant)) {
             r.0 = (r.0 + q).min(t.reservoir);
         }
-        if let Some((b, n)) = t.emport
-            && let Some(tb) = catalogue.bombe(b)
-            && let Some(q) = recues.get(&(a.numero, tb.munition))
+        let arme = t.emport(e.chargement).and_then(|(b, n)| Some((catalogue.bombe(b)?.munition, n)));
+        if let Some((munition, n)) = arme
+            && let Some(q) = recues.get(&(a.numero, munition))
         {
-            let nouveau = (u32::from(e.0) + q.round() as u32).min(u32::from(n)) as u16;
-            if nouveau != e.0 {
-                e.0 = nouveau;
+            let nouveau = (u32::from(e.nombre) + q.round() as u32).min(u32::from(n)) as u16;
+            if nouveau != e.nombre {
+                e.nombre = nouveau;
             }
+        }
+        if let (Some((munition, _)), Some(&(r, q))) = (arme, reprises.get(&a.numero))
+            && r == munition
+        {
+            e.nombre = e.nombre.saturating_sub(q.round() as u16);
         }
     }
 }
 
 crate::sauvegarde::format::sauver_struct!(Aeronef { numero, genre });
 crate::sauvegarde::format::sauver_struct!(Vol { pos, hauteur, cap, vitesse, vz, phase, poser, avance, circuit });
-crate::sauvegarde::format::sauver_newtype!(Reservoir, Soute, Emport, MissionFret);
+crate::sauvegarde::format::sauver_newtype!(Reservoir, Soute, MissionFret);
+crate::sauvegarde::format::sauver_struct!(Emport { nombre, chargement, voulu });
 
 impl crate::sauvegarde::format::Sauver for OrdreVol {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {

@@ -1,7 +1,7 @@
 #:schema ../../../schema/objet.schema.json
-# Rafale C avec six AASM Hammer (documentation/game-elements/units/aerien/rafale.md).
-# Rafale C, monoplace de l'armée de l'Air et de l'Espace, configuration d'appui air-sol :
-# six bombes sur deux lance-bombes triples. Valeurs publiques approchées, toutes à
+# Rafale C (documentation/game-elements/units/aerien/rafale.md) : monoplace de l'armée de l'Air
+# et de l'Espace, en appui air-sol : six bombes sur deux lance-bombes triples, AASM Hammer ou
+# AASM Hammer incendiaires (arme fictive), au choix du joueur (chargements). Valeurs publiques approchées, toutes à
 # vérifier ; hauteur, débit du plein et bruit : hypothèses, à régler en tests de jeu (D-06).
 [aeronef]
 # Croisière vers la cible.
@@ -30,6 +30,13 @@ vitesse_roulage = 40.0
 # Gabarit des emplacements où il stationne (B-07).
 gabarit = "chasseur"
 
-[aeronef.emport]
+# Chargements d'armement (presets) : le joueur en choisit un, posé, servi par un dépôt à portée.
+[[aeronef.chargements]]
+id = "aasm"
 bombe = "aasm-hammer"
+nombre = 6
+
+[[aeronef.chargements]]
+id = "aasm-incendiaire"
+bombe = "aasm-hammer-incendiaire"
 nombre = 6

@@ -69,7 +69,7 @@ pub const ARCHIVES: &str = "archives";
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 18;
+pub const FORMAT: u32 = 19;
 /// Octets lus au début d'un fichier pour son en-tête (largement plus que l'en-tête).
 const OCTETS_ENTETE: u64 = 64 * 1024;
 
@@ -305,6 +305,13 @@ pub struct Etat {
     pub zombies_dedans: std::collections::BTreeMap<(TileId, u64), Vec<crate::catalogue::IdZombie>>,
     /// Organigramme des formations (D-01).
     pub organigramme: crate::commandement::Organigramme,
+    /// Explosions nucléaires de la partie, même à venir (G-05) : leur précalcul est relancé.
+    pub nucleaires: crate::nucleaire::Nucleaires,
+    /// Dégâts et feu des bâtiments (B-02).
+    pub degats: crate::nucleaire::Degats,
+    pub feux_batiments: crate::feu_batiments::FeuxBatiments,
+    /// Missiles des SNLE et tirs en cours (les votes ne sont pas sauvés).
+    pub dissuasion: crate::dissuasion::DissuasionSauvee,
 }
 sauver_struct!(Etat {
     horloge,
@@ -336,6 +343,10 @@ sauver_struct!(Etat {
     carte_sanitaire,
     zombies_dedans,
     organigramme,
+    nucleaires,
+    degats,
+    feux_batiments,
+    dissuasion,
 });
 
 /// Encode un instantané : magique, format, en-tête, somme BLAKE3 et longueur du contenu, contenu.
@@ -641,6 +652,12 @@ fn photo(
         Res<crate::zombies::batiments::ZombiesDedans>,
         Res<crate::commandement::Organigramme>,
     ),
+    (nucleaires, degats, feux_batiments, dissuasion): (
+        Res<crate::nucleaire::Nucleaires>,
+        Res<crate::nucleaire::Degats>,
+        Res<crate::feu_batiments::FeuxBatiments>,
+        Res<crate::dissuasion::Dissuasion>,
+    ),
     (navires, navires_en_attente, numeros_navires): (
         Query<(
             &crate::navires::Navire,
@@ -781,6 +798,13 @@ fn photo(
         carte_sanitaire: carte_sanitaire.clone(),
         zombies_dedans: zombies_dedans.0.clone(),
         organigramme: organigramme.clone(),
+        nucleaires: nucleaires.clone(),
+        degats: degats.clone(),
+        feux_batiments: feux_batiments.clone(),
+        dissuasion: crate::dissuasion::DissuasionSauvee {
+            missiles: dissuasion.missiles.clone(),
+            tirs: dissuasion.tirs.clone(),
+        },
     }
 }
 

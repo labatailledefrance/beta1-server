@@ -501,6 +501,7 @@ fn positions_de_toutes_les_unites() {
         but: None,
         patrouille: None,
         emport: 0,
+        chargement: 0,
         frappe: None,
         emplacement: None,
         pont: None,

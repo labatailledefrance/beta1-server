@@ -52,6 +52,15 @@ type Sanitaire<'w, 's> = (
 );
 
 /// Ce que le hash lit d'un aéronef.
+/// Feux, explosions nucléaires, dégâts des bâtiments, dissuasion.
+type Feux<'w> = (
+    Res<'w, Incendies>,
+    Res<'w, crate::nucleaire::Nucleaires>,
+    Res<'w, crate::nucleaire::Degats>,
+    Res<'w, crate::feu_batiments::FeuxBatiments>,
+    Res<'w, crate::dissuasion::Dissuasion>,
+);
+
 type EtatNavire = (
     &'static Navire,
     Option<&'static Nage>,
@@ -122,7 +131,7 @@ fn hacher(
         Query<EtatNavire>,
         Res<crate::unites::CoupsEnVol>,
     ),
-    incendies: Res<Incendies>,
+    (incendies, nucleaires, degats, feux_bati, dissuasion): Feux,
     constructions: Query<&Construction>,
     (corps, organigramme): (Res<Corps>, Res<crate::commandement::Organigramme>),
     (santes, file, carte, dedans): Sanitaire,
@@ -322,7 +331,8 @@ fn hacher(
         a.sort_unstable_by_key(|(a, ..)| a.numero);
         h = hash3(h, a.len() as u64, 0);
         for (a, v, r, s, o, e, avion, mission, cargaison, (pont, navette, feu)) in a {
-            h = hash3(h, u64::from(e.0), pont.0.map_or(0, |p| u64::from(p.navire) << 8 | u64::from(p.spot) | 1 << 40));
+            let armement = u64::from(e.nombre) | u64::from(e.chargement) << 16 | u64::from(e.voulu) << 24;
+            h = hash3(h, armement, pont.0.map_or(0, |p| u64::from(p.navire) << 8 | u64::from(p.spot) | 1 << 40));
             for x in feu.iter().flat_map(|f| &f.armes) {
                 h = x.munitions.iter().fold(hash3(h, x.dernier, x.total), |h, &m| hash3(h, u64::from(m), 0));
             }
@@ -501,13 +511,29 @@ fn hacher(
             h = hash3(h, p.quantite.to_bits() as u64, u64::from(p.cap) | u64::from(p.plateforme.0) << 8);
         }
         // Feux, par tile : cases en feu, cases brûlées.
-        h = hash3(h, incendies.tiles.len() as u64, incendies.allumees);
-        for (t, f) in &incendies.tiles {
+        h = hash3(h, incendies.nb_tiles() as u64, incendies.allumees);
+        h = hash3(h, incendies.programmes() as u64, 2);
+        for (t, f) in incendies.iter() {
             h = hash3(h, t.ix as u32 as u64, t.iy as u32 as u64);
-            h = hash3(h, f.en_feu.len() as u64, u64::from(f.nb_brulees));
-            for (&k, &fin) in &f.en_feu {
-                h = hash3(h, u64::from(k), fin);
+            h = hash3(h, u64::from(f.nb_en_feu), u64::from(f.nb_brulees));
+            for (i, m) in f.en_feu.mots().chain(f.brulees.mots()) {
+                h = hash3(h, i as u64, m);
             }
+        }
+        // Explosions nucléaires, dégâts et feu des bâtiments (G-05), dissuasion.
+        for x in &nucleaires.0 {
+            h = hash3(h ^ pos_bits(x.pos), x.tick, x.graine);
+            h = hash3(h, u64::from(x.kt.to_bits()) | u64::from(x.hauteur.to_bits()) << 32, u64::from(x.z.to_bits()));
+        }
+        h = hash3(h, degats.tiles.len() as u64, degats.version);
+        for (t, d) in &degats.tiles {
+            h = hash3(h, t.ix as u32 as u64 | (t.iy as u32 as u64) << 32, d.version);
+            h = d.etats.iter().chain(&d.feux).fold(h, |h, &e| hash3(h, u64::from(e), 4));
+        }
+        h = hash3(h, feux_bati.en_feu, feux_bati.brules);
+        h = hash3(h, dissuasion.missiles.iter().fold(0, |a, &m| a * 131 + u64::from(m)), dissuasion.tirs.len() as u64);
+        for t in &dissuasion.tirs {
+            h = hash3(h, t.depart, t.arrivee ^ u64::from(t.snle) << 56);
         }
         h
     };

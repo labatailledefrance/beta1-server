@@ -15,6 +15,10 @@
 //! ([`crate::catalogue::TypeBombe::ecart_sans_guidage`]). Le JTAC ne déclenche rien : il rend
 //! précises les frappes ordonnées par le joueur.
 //!
+//! Une arme **nucléaire** (ASMP-A, G-05) n'a pas d'explosion ordinaire : son tir fixe au
+//! lancement celle de [`crate::nucleaire`] ([`crate::nucleaire::TirNucleaire`]), au tick de son
+//! arrivée ; elle n'active pas les tiles de son point d'impact (le feu brûle dans les inertes).
+//!
 //! En vol, une bombe est une unité qu'on voit et qu'on suit : elle prend un numéro
 //! dans la suite des unités, et sa position à chaque tick se déduit du largage
 //! ([`BombeEnVol::position`]) : vol plané qui s'incline, puis piqué sur le point
@@ -88,6 +92,10 @@ pub struct BombeEnVol {
     pub balistique: bool,
 }
 
+/// Vol au moins de cette durée d'une arme nucléaire (s) : une cible proche est atteinte en
+/// cloche ; le précalcul de l'explosion s'y loge, sans que le tick l'attende.
+const VOL_MIN_NUCLEAIRE: f32 = 30.0;
+
 /// Pesanteur (m/s²), pour la flèche des obus.
 const PESANTEUR: f32 = 9.81;
 
@@ -159,6 +167,7 @@ fn lancer(
     mut prochain: ResMut<ProchaineUnite>,
     mut activer: MessageWriter<ActiverTile>,
     guides: Query<(&Unite, &Mobile, Option<&Sante>)>,
+    mut nucleaires: MessageWriter<crate::nucleaire::TirNucleaire>,
 ) {
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let mut nouvelles = false;
@@ -176,12 +185,23 @@ fn lancer(
         if l.balistique {
             activer.write(ActiverTile(l.vise.tile));
         }
-        let ticks = (d / b.vitesse / DT).ceil().max(1.0) as u64;
+        let mut ticks = (d / b.vitesse / DT).ceil().max(1.0) as u64;
+        if b.nucleaire.is_some() {
+            ticks = ticks.max((VOL_MIN_NUCLEAIRE / DT) as u64);
+        }
         let angle = uniform(id) * std::f32::consts::TAU;
         let ecart = if guidee { b.precision } else { b.ecart_sans_guidage } * uniform(hash3(id, 1, 0)).sqrt();
         let pos = l.vise.offset([ecart * angle.cos(), ecart * angle.sin()]);
         let numero = prochain.0;
         prochain.0 += 1;
+        if let Some(n) = &b.nucleaire {
+            nucleaires.write(crate::nucleaire::TirNucleaire {
+                pos,
+                kt: n.kt,
+                hauteur: n.hauteur,
+                tick: tick.0 + ticks,
+            });
+        }
         en_vol.0.push(BombeEnVol {
             impact: tick.0 + ticks,
             pos,
@@ -213,14 +233,17 @@ fn lancer(
     }
     // Les tiles des impacts restent demandées jusqu'à l'arrivée des bombes (A-01).
     if tick.0.is_multiple_of(PERIODE_DEMANDE) {
-        let voulues: std::collections::BTreeSet<_> = en_vol.0.iter().map(|b| b.pos.normalized().tile).collect();
+        let nucleaire = |b: &BombeEnVol| catalogue.bombe(b.bombe).is_some_and(|t| t.nucleaire.is_some());
+        let voulues: std::collections::BTreeSet<_> =
+            en_vol.0.iter().filter(|b| !nucleaire(b)).map(|b| b.pos.normalized().tile).collect();
         activer.write_batch(voulues.into_iter().map(ActiverTile));
     }
 }
 
-/// Fait exploser les bombes arrivées, dans l'ordre.
+/// Fait exploser les bombes arrivées, dans l'ordre (une arme nucléaire a la sienne).
 fn exploser(
     tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
     mut en_vol: ResMut<BombesEnVol>,
     mut explosions: MessageWriter<Explosion>,
     mut bilan: ResMut<Bilan>,
@@ -230,7 +253,9 @@ fn exploser(
         return;
     }
     for b in en_vol.0.drain(..n) {
-        explosions.write(Explosion { pos: b.pos, bombe: b.bombe, id: b.id });
+        if catalogue.bombe(b.bombe).is_none_or(|t| t.nucleaire.is_none()) {
+            explosions.write(Explosion { pos: b.pos, bombe: b.bombe, id: b.id });
+        }
         bilan.explosions += 1;
     }
 }

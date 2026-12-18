@@ -233,7 +233,7 @@ sauver_struct!(RefPiste { tile, rang });
 sauver_struct!(Patrouille { centre, rayon, axe, forme });
 sauver_struct!(GroupeInitial { position, cap, membres, rayon_degage, regiment, navire });
 sauver_struct!(NavireInitial { genre, position, cap, porteur, nom, stocks, aviation });
-sauver_struct!(AeronefInitial { genre, position, cap, carburant, cargaison });
+sauver_struct!(AeronefInitial { genre, position, cap, carburant, cargaison, chargement, pont });
 sauver_struct!(ConstructionInitiale { genre, position, cap, niveau });
 sauver_newtype!(
     IdAeronef,

@@ -77,8 +77,11 @@ aeronef-tigre-had-antichar = Tigre HAD antichar
 aeronef-tigre-had-mistral = Tigre HAD Mistral
 aeronef-tigre-hap = Tigre HAP
 aeronef-spyranger = Spy'Ranger
-aeronef-rafale-c-aasm = Rafale C (AASM)
-aeronef-rafale-c-aasm-incendiaire = Rafale C (AASM incendiaires)
+aeronef-rafale-c = Rafale C
+aeronef-rafale-m = Rafale M
+chargement-aasm = 6 AASM Hammer
+chargement-aasm-incendiaire = 6 AASM Hammer incendiaires
+chargement-asmp-a = 1 ASMP-A (300 kt)
 
 navire-charles-de-gaulle = Charles de Gaulle
 navire-eda-r = EDA-R
@@ -90,6 +93,8 @@ navire-roulier = Roulier réquisitionné
 
 bombe-aasm-hammer = AASM Hammer
 bombe-aasm-hammer-incendiaire = AASM Hammer incendiaire
+bombe-asmp-a = ASMP-A
+bombe-m51 = M51
 bombe-obus-155-explosif = Obus de 155 mm explosif
 bombe-roquette-227 = Roquette de 227 mm
 

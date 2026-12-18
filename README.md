@@ -49,6 +49,7 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 |---|---|---|
 | `--listen ADRESSE` | Adresse d'écoute du WebSocket, en clair : en production, le TLS est porté par un reverse proxy, qui sert aussi les données sur le même hôte (le client n'accepte que HTTPS, hors variables d'essai). Le même port répond à `GET /etat` (empreinte du protocole, joueurs, scénario, cadence du temps, tiles actives), que le menu du client lit sans rejoindre la partie, et à `GET /catalogue` (catalogue et affichage du handshake, pour la scène du fond du menu) | `0.0.0.0:7425` |
 | `--threads N` | Threads de la simulation | `16` |
+| `--entete-ip EN-TETE` | En-tête HTTP de l'adresse du client posé par le reverse proxy de confiance (`x-real-ip` derrière Traefik) : l'identité d'un votant aux votes sur les frappes nucléaires ; sans lui, l'adresse du pair TCP | aucun |
 | `--mods DOSSIER` ou `MODS` | Dossier des mods, un sous-dossier par mod | `mods` (`/mods` dans l'image) |
 | `--mod ID,…` | Mods à charger, dans l'ordre (dépendances d'abord) ; un mod chargé plus tard remplace les objets de même identifiant | `base` |
 | `--scenario ID` | Scénario à jouer, pris dans les mods | `officiel` |

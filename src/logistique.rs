@@ -227,9 +227,35 @@ pub struct Demande {
     pub ressource: IdRessource,
     /// Quantité voulue.
     pub quantite: f32,
-    /// Un chantier puise aussi aux dépôts (et véhicules à l'arrêt) à moins de cela, même hors de
-    /// leur rayon (sa portée des matériaux, catalogue) ; 0 pour les autres demandeurs.
+    /// Le demandeur puise aussi aux dépôts (et véhicules à l'arrêt) à moins de cela, même hors de
+    /// leur rayon : un chantier (sa portée des matériaux, catalogue), le CTM (son emprise) ; 0
+    /// pour les autres.
     pub portee: f32,
+}
+
+/// Un aéronef posé rend au dépôt à portée (ou à la soute de son navire) des bombes qu'il ne
+/// garde pas (changement de chargement) ; servi avant les demandes du tick.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Rendu {
+    /// Numéro de l'aéronef.
+    pub demandeur: u32,
+    /// Où il est.
+    pub pos: Pos,
+    /// Ressource.
+    pub ressource: IdRessource,
+    /// Quantité rendue.
+    pub quantite: f32,
+}
+
+/// Ce qu'un dépôt a repris d'un [`Rendu`] (phase Logistique, après [`Service`]) : tout ou rien.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Repris {
+    /// Numéro de l'aéronef.
+    pub demandeur: u32,
+    /// Ressource.
+    pub ressource: IdRessource,
+    /// Quantité reprise.
+    pub quantite: f32,
 }
 
 /// Ce qu'un dépôt a donné (phase Logistique, après [`Service`]).
@@ -334,6 +360,8 @@ impl Plugin for LogistiquePlugin {
         }
         app.add_message::<Demande>()
             .add_message::<Livraison>()
+            .add_message::<Rendu>()
+            .add_message::<Repris>()
             .add_message::<EtapeFinie>()
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
             .add_systems(
@@ -519,12 +547,29 @@ impl ParTile {
 /// Sert les demandes par numéro de demandeur croissant : au premier dépôt à portée qui a la
 /// ressource, sinon au premier véhicule logistique à l'arrêt à portée qui en porte. Dépôts et
 /// véhicules sont rangés par tile : une demande ne regarde que ceux de sa portée.
+#[allow(clippy::too_many_arguments)]
 fn servir(
     mut lues: MessageReader<Demande>,
+    mut rendus: MessageReader<Rendu>,
     mut depots: Query<&mut Depot>,
     mut mobiles: Query<(&Unite, &Mobile, &mut Cargaison)>,
     mut livraisons: MessageWriter<Livraison>,
+    mut repris: MessageWriter<Repris>,
 ) {
+    // Bombes rendues : au premier dépôt utilisable à portée, par numéro.
+    let mut rendus: Vec<&Rendu> = rendus.read().collect();
+    if !rendus.is_empty() {
+        rendus.sort_by_key(|r| r.demandeur);
+        let mut liste: Vec<Mut<Depot>> = depots.iter_mut().collect();
+        liste.sort_by_key(|d| d.numero);
+        for r in rendus {
+            if let Some(d) = liste.iter_mut().find(|d| d.libre && d.four.is_none() && d.pos.distance(r.pos) <= d.rayon)
+            {
+                ajouter(&mut d.stocks, r.ressource, r.quantite);
+                repris.write(Repris { demandeur: r.demandeur, ressource: r.ressource, quantite: r.quantite });
+            }
+        }
+    }
     let mut demandes: Vec<&Demande> = lues.read().collect();
     if demandes.is_empty() {
         return;
@@ -541,7 +586,7 @@ fn servir(
         if d.quantite.is_nan() || d.quantite <= 0.0 {
             continue;
         }
-        let portee = |rayon: f32| if d.chantier { rayon.max(d.portee) } else { rayon };
+        let portee = |rayon: f32| rayon.max(d.portee);
         let mut donne = 0.0;
         for k in index_depots.autour(d.pos, portee(rayon_depots)) {
             let depot = &mut liste[k];

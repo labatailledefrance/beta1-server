@@ -10,3 +10,6 @@ duree = 20.0
 facteur_vent = 0.30
 # %, humidité de l'air au-delà de laquelle le feu ne se propage plus.
 humidite_extinction = 80.0
+# Allumage par l'éclair d'une explosion nucléaire, air sec (cal/cm², à 100 et 300 kt) :
+# Glasstone et Dolan (1977), table 7.40, rapportée aux classes de la BD TOPO ; à vérifier (G-05).
+seuils_allumage = [4.5, 5.1]
