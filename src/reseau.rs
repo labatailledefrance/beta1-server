@@ -68,8 +68,8 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 
 use crossbeam_channel::{Receiver, Sender, TryRecvError, TrySendError, bounded};
+use tungstenite::Message;
 use tungstenite::protocol::WebSocketConfig;
-use tungstenite::{Message, accept_with_config};
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::meteo::Prevision;
@@ -80,7 +80,7 @@ use beta1_common::protocol::{
     MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_FORMATIONS_VUES, MAX_LOTS,
     MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PASSAGERS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS,
     MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES,
-    MeteoLocale, MunitionVue, NavireVue, PassagerVue, PassagersVue, PhaseVol, Plages, PlateformeVue, PositionVue,
+    MeteoLocale, MunitionVue, NavireVue, PassagerVue, PassagersVue, PhaseVol, PlateformeVue, PositionVue,
     RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, ServerMessage, Sorte, TirVue, U_EN_MARCHE,
     U_MORDUE, U_TIRE, UniteVue, ZoneActive, cap_octet, handshake, niveau,
 };
@@ -199,6 +199,16 @@ pub struct Instantane {
     /// Positions de toutes les unités et de tous les aéronefs, encodées une fois, les
     /// ticks où elles sont envoyées.
     pub positions: Option<Arc<Vec<u8>>>,
+    /// Explosions nucléaires de la partie (P-27).
+    pub nucleaires: Arc<Vec<beta1_common::protocol::ExplosionNucleaire>>,
+    /// Dégâts des bâtiments des tiles touchées, avec leur version (P-27).
+    pub degats: Arc<ParTile<beta1_common::protocol::DegatsTile>>,
+    /// Votes en cours et récents (H-04), à leur version.
+    pub votes: Arc<crate::dissuasion::Votes>,
+    /// Votants possibles : les adresses connectées.
+    pub votants: u16,
+    /// Dissuasion (G-05), à sa version.
+    pub dissuasion: Arc<(u64, beta1_common::protocol::EtatDissuasion)>,
 }
 
 /// Cargaisons des véhicules suivis qui ont changé depuis l'envoi au client (`envoyees`).
@@ -392,6 +402,15 @@ pub fn feux_vus(inst: &Instantane, centre: Pos, envoyes: &mut BTreeMap<TileId, u
     let limites = (BUDGET_FEUX, MAX_TILES_FEUX);
     let tiles = tiles_changees(inst.feux.as_ref()?, centre, RAYON_FEUX, limites, FeuTile::taille, envoyes)?;
     Some(ServerMessage::Feux { tick: inst.tick, tiles })
+}
+
+/// Dégâts de l'instantané à moins de [`beta1_common::protocol::RAYON_DEGATS`] de `centre` qui ont
+/// changé depuis l'envoi au client (`envoyes`), les plus proches d'abord, dans le budget.
+pub fn degats_vus(inst: &Instantane, centre: Pos, envoyes: &mut BTreeMap<TileId, u64>) -> Option<ServerMessage> {
+    use beta1_common::protocol::{BUDGET_DEGATS, DegatsTile, MAX_TILES_DEGATS, RAYON_DEGATS};
+    let limites = (BUDGET_DEGATS, MAX_TILES_DEGATS);
+    let tiles = tiles_changees(&inst.degats, centre, RAYON_DEGATS, limites, DegatsTile::taille, envoyes)?;
+    Some(ServerMessage::Degats { tick: inst.tick, tiles })
 }
 
 /// Corps de chaque tile qui en a eu : (version, état).
@@ -597,6 +616,17 @@ pub struct Shared {
     cadence: std::sync::atomic::AtomicU8,
     /// Tiles actives, données par `GET /etat`.
     tiles_actives: std::sync::atomic::AtomicU32,
+    /// Tirs nucléaires reçus (P-27, essai), pris au tick suivant.
+    /// Demandes et voix reçues (H-04), en attente du prochain tick.
+    requetes: Mutex<Vec<crate::dissuasion::RequeteRecue>>,
+    /// Adresse de chaque connexion : les votants.
+    adresses: Mutex<BTreeMap<u64, String>>,
+    /// En-tête HTTP qui porte l'adresse du client, posé par le proxy de confiance (Traefik :
+    /// `x-real-ip`) ; sans lui, l'adresse du pair TCP.
+    pub entete_ip: Option<String>,
+    /// Centre de la vue de chaque client connecté : seules les tiles de feu proches d'une vue
+    /// sont recodées (P-27 : des milliers de tiles en feu à la fois).
+    vues: Mutex<BTreeMap<u64, Pos>>,
 }
 
 impl Shared {
@@ -699,6 +729,15 @@ impl Shared {
     fn envoyer(&self, e: Envoi) {
         let mut c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
         c.retain(|(_, s)| !matches!(s.try_send(e.clone()), Err(TrySendError::Disconnected(_))));
+        let mut v = self.vues.lock().unwrap_or_else(PoisonError::into_inner);
+        v.retain(|n, _| c.iter().any(|(m, _)| m == n));
+    }
+    fn poser_vue(&self, client: u64, centre: Pos) {
+        self.vues.lock().unwrap_or_else(PoisonError::into_inner).insert(client, centre);
+    }
+    /// Centres des vues des clients connectés.
+    pub fn vues(&self) -> Vec<Pos> {
+        self.vues.lock().unwrap_or_else(PoisonError::into_inner).values().copied().collect()
     }
     /// Envoie un message au seul client de la connexion `client` (l'auteur d'un ordre), s'il est
     /// encore là ; une file pleine le perd, comme un état.
@@ -715,6 +754,25 @@ impl Shared {
     /// Retire les ordres en attente, `max` au plus, dans l'ordre d'arrivée.
     pub fn prendre_ordres(&self, max: usize) -> Vec<OrdreRecu> {
         self.ordres.reception.try_iter().take(max).collect()
+    }
+    fn recevoir_requete(&self, seau: &mut Seau, r: crate::dissuasion::RequeteRecue) {
+        let mut v = self.requetes.lock().unwrap_or_else(PoisonError::into_inner);
+        // Bornées comme les ordres ; la file ne grossit pas sans fin.
+        if seau.prendre() && v.len() < ORDRES_PAR_TICK {
+            v.push(r);
+        } else {
+            self.ordres_perdus.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    /// Retire les demandes et les voix reçues, dans l'ordre d'arrivée.
+    pub fn prendre_requetes(&self) -> Vec<crate::dissuasion::RequeteRecue> {
+        std::mem::take(&mut *self.requetes.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+    /// Adresses des clients connectés, sans doublon.
+    pub fn adresses(&self) -> std::collections::BTreeSet<String> {
+        let c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+        let a = self.adresses.lock().unwrap_or_else(PoisonError::into_inner);
+        c.iter().filter_map(|(n, _)| a.get(n).cloned()).collect()
     }
     fn recevoir_ordre(&self, seau: &mut Seau, ordre: OrdreRecu) {
         if !seau.prendre() || self.ordres.envoi.try_send(ordre).is_err() {
@@ -740,10 +798,15 @@ impl Shared {
         })
     }
     /// Abonne un nouveau client : son numéro de connexion, sa file d'envoi.
-    fn subscribe(&self) -> (u64, Receiver<Envoi>) {
+    fn subscribe(&self, adresse: String) -> (u64, Receiver<Envoi>) {
         let (s, r) = bounded(QUEUE_DEPTH);
         let n = self.connexions.fetch_add(1, Ordering::Relaxed) + 1;
         self.clients.lock().unwrap_or_else(PoisonError::into_inner).push((n, s));
+        let mut a = self.adresses.lock().unwrap_or_else(PoisonError::into_inner);
+        a.insert(n, adresse);
+        // Les adresses des connexions parties : oubliées.
+        let c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+        a.retain(|k, _| c.iter().any(|(m, _)| m == k));
         (n, r)
     }
 }
@@ -846,7 +909,22 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     stream.set_read_timeout(None)?;
     let config =
         WebSocketConfig::default().max_message_size(Some(MAX_CLIENT_MESSAGE)).max_frame_size(Some(MAX_CLIENT_MESSAGE));
-    let mut ws = accept_with_config(stream, Some(config))?;
+    let pair = stream.peer_addr().map(|a| a.ip().to_string()).unwrap_or_default();
+    // L'adresse du client : celle de l'en-tête du proxy de confiance, s'il est configuré.
+    let lue: Arc<Mutex<Option<String>>> = Arc::default();
+    let (entete, ecrite) = (shared.entete_ip.clone(), lue.clone());
+    #[allow(clippy::result_large_err)]
+    let lire_adresse = move |req: &tungstenite::handshake::server::Request, rep| {
+        if let Some(nom) = &entete
+            && let Some(v) = req.headers().get(nom.as_str()).and_then(|v| v.to_str().ok())
+            && let Some(ip) = v.split(',').next_back().map(str::trim).filter(|x| x.parse::<std::net::IpAddr>().is_ok())
+        {
+            *ecrite.lock().unwrap_or_else(PoisonError::into_inner) = Some(ip.to_string());
+        }
+        Ok(rep)
+    };
+    let mut ws = tungstenite::accept_hdr_with_config(stream, lire_adresse, Some(config))?;
+    let adresse = lue.lock().unwrap_or_else(PoisonError::into_inner).take().unwrap_or(pair);
     let first = match ws.read()? {
         Message::Binary(b) => b,
         _ => return Ok(()),
@@ -868,7 +946,10 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
         ws.close(None)?;
         return Ok(());
     }
-    let (connexion, file) = shared.subscribe();
+    let (connexion, file) = shared.subscribe(adresse.clone());
+    // Rien à la connexion tant qu'il n'y a ni vote ni dissuasion (version 0).
+    let mut votes_envoyes: Option<(u64, usize)> = Some((0, 0));
+    let mut dissuasion_envoyee: Option<u64> = Some(0);
     ws.get_mut().set_read_timeout(Some(ATTENTE_LECTURE))?;
     let mut vue: Option<(Pos, f32)> = None;
     let mut suivi = Suivi::default();
@@ -879,6 +960,8 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     let mut corps_envoyes: BTreeMap<TileId, u64> = BTreeMap::new();
     let mut constructions_envoyees: BTreeMap<TileId, u64> = BTreeMap::new();
     let mut depots_envoyes: Option<Vec<DepotVue>> = None;
+    let mut nucleaires_envoyes = 0usize;
+    let mut degats_envoyes: BTreeMap<TileId, u64> = BTreeMap::new();
     let mut cargaisons_envoyees: BTreeMap<u32, Vec<(u16, f32)>> = BTreeMap::new();
     let mut passagers_envoyes: BTreeMap<u32, Vec<PassagerVue>> = BTreeMap::new();
     let mut alertes_envoyee: Option<u64> = None;
@@ -890,7 +973,10 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     loop {
         match ws.read() {
             Ok(Message::Binary(b)) => match ClientMessage::decode(&b) {
-                Ok(ClientMessage::Vue { centre, rayon }) => vue = Some((centre, rayon)),
+                Ok(ClientMessage::Vue { centre, rayon }) => {
+                    shared.poser_vue(connexion, centre);
+                    vue = Some((centre, rayon))
+                }
                 Ok(ClientMessage::Ordre { unites, consigne }) => shared.recevoir_ordre(
                     &mut seau,
                     OrdreRecu { origine: connexion, cible: Cible::Unites(unites), consigne },
@@ -900,6 +986,22 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                     OrdreRecu { origine: connexion, cible: Cible::Formation(formation), consigne },
                 ),
                 Ok(ClientMessage::Suivre { unites }) => itineraires.suivre(unites),
+                Ok(ClientMessage::Demander(d)) => shared.recevoir_requete(
+                    &mut seau,
+                    crate::dissuasion::RequeteRecue {
+                        origine: connexion,
+                        ip: adresse.clone(),
+                        requete: crate::dissuasion::Requete::Demander(d),
+                    },
+                ),
+                Ok(ClientMessage::Voter { vote, pour }) => shared.recevoir_requete(
+                    &mut seau,
+                    crate::dissuasion::RequeteRecue {
+                        origine: connexion,
+                        ip: adresse.clone(),
+                        requete: crate::dissuasion::Requete::Voter { vote, pour },
+                    },
+                ),
                 // Hello en double ou octets invalides : on coupe.
                 Ok(ClientMessage::Hello { .. }) | Err(_) => {
                     ws.close(None)?;
@@ -936,6 +1038,46 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                         }
                         if let Some(d) = depots_vus(inst, centre, &mut depots_envoyes) {
                             ws.send(Message::Binary(d.encode().into()))?;
+                        }
+                        // Dégâts : toutes les 2 s, comme les feux (16 ko/s au plus).
+                        if inst.tick.is_multiple_of(PERIODE_DENSITES)
+                            && let Some(d) = degats_vus(inst, centre, &mut degats_envoyes)
+                        {
+                            ws.send(Message::Binary(d.encode().into()))?;
+                        }
+                        let v = (inst.votes.version, inst.votes.liste.len());
+                        if votes_envoyes != Some(v) {
+                            let votes = inst
+                                .votes
+                                .liste
+                                .iter()
+                                .map(|x| {
+                                    let (pour, contre) = x.compte();
+                                    beta1_common::protocol::VoteVue {
+                                        numero: x.numero,
+                                        demande: x.demande.clone(),
+                                        fin: x.fin,
+                                        pour,
+                                        contre,
+                                        votants: inst.votants,
+                                        etat: x.etat,
+                                        voix: x.voix.get(&adresse).copied(),
+                                    }
+                                })
+                                .collect();
+                            let m = ServerMessage::Votes { tick: inst.tick, votes };
+                            ws.send(Message::Binary(m.encode().into()))?;
+                            votes_envoyes = Some(v);
+                        }
+                        if dissuasion_envoyee != Some(inst.dissuasion.0) {
+                            let m = ServerMessage::Dissuasion(inst.dissuasion.1.clone());
+                            ws.send(Message::Binary(m.encode().into()))?;
+                            dissuasion_envoyee = Some(inst.dissuasion.0);
+                        }
+                        if inst.nucleaires.len() != nucleaires_envoyes {
+                            let m = ServerMessage::Nucleaire { explosions: inst.nucleaires.to_vec() };
+                            ws.send(Message::Binary(m.encode().into()))?;
+                            nucleaires_envoyes = inst.nucleaires.len();
                         }
                         if let Some(i) = itineraires.maj(inst.tick, &inst.itineraires) {
                             ws.send(Message::Binary(i.encode().into()))?;
@@ -995,6 +1137,7 @@ impl Plugin for ReseauPlugin {
                     .in_set(ReceptionOrdres)
                     .before(crate::commandement::Decomposition),
             )
+            .add_systems(FixedUpdate, recevoir_requetes.in_set(Phase::Entrees).before(crate::dissuasion::RequetesLues))
             .add_systems(
                 FixedUpdate,
                 (
@@ -1002,6 +1145,7 @@ impl Plugin for ReseauPlugin {
                     publier_meteo,
                     publier_controle.after(crate::controle::Calcul),
                     accuser_poses,
+                    repondre_demandes,
                 )
                     .in_set(Phase::Sortie),
             );
@@ -1013,6 +1157,26 @@ fn accuser_poses(shared: Res<SharedRes>, mut lues: MessageReader<crate::construc
     for p in lues.read().filter(|p| p.origine != 0) {
         let m = ServerMessage::AccusePose { jeton: p.jeton, elements: p.elements, refus: p.refus.clone() };
         shared.0.envoyer_a(p.origine, m.encode());
+    }
+}
+
+/// Demandes et voix arrivées depuis le tick précédent, et les adresses connectées (H-04).
+fn recevoir_requetes(
+    shared: Res<SharedRes>,
+    mut requetes: MessageWriter<crate::dissuasion::RequeteRecue>,
+    mut votants: ResMut<crate::dissuasion::Votants>,
+) {
+    requetes.write_batch(shared.0.prendre_requetes());
+    let a = shared.0.adresses();
+    if votants.0 != a {
+        votants.0 = a;
+    }
+}
+
+/// Réponses aux demandes de ce tick : chacune à son seul auteur.
+fn repondre_demandes(shared: Res<SharedRes>, mut lues: MessageReader<crate::dissuasion::ReponseDemande>) {
+    for r in lues.read() {
+        shared.0.envoyer_a(r.origine, ServerMessage::AccuseDemande { reponse: r.reponse }.encode());
     }
 }
 
@@ -1139,7 +1303,8 @@ fn aeronef_vu(
         passagers: s.0.len().min(255) as u8,
         but,
         patrouille,
-        emport: e.0.min(255) as u8,
+        emport: e.nombre.min(255) as u8,
+        chargement: e.voulu,
         // L'axe d'une navette de largage se voit pendant toute la rotation.
         frappe: match (*o, &navette.0) {
             (OrdreVol::Frapper { de, a } | OrdreVol::Larguer { de, a }, _) => Some((de, a)),
@@ -1185,7 +1350,28 @@ fn broadcast_state(
         Res<Incendies>,
         Local<Feux>,
     ),
-    (constructions, depots, mut cache): (Res<VueConstructions>, Query<&Depot>, Local<itineraires::Cache>),
+    (
+        constructions,
+        depots,
+        mut cache,
+        (nucleaires, degats, mut degats_vus, (votes, mut votes_vus, dissuasion, mut dissuasion_vue, votants)),
+    ): (
+        Res<VueConstructions>,
+        Query<&Depot>,
+        Local<itineraires::Cache>,
+        (
+            Res<crate::nucleaire::Nucleaires>,
+            Res<crate::nucleaire::Degats>,
+            Local<(u64, Arc<ParTile<beta1_common::protocol::DegatsTile>>)>,
+            (
+                Res<crate::dissuasion::Votes>,
+                Local<Arc<crate::dissuasion::Votes>>,
+                Res<crate::dissuasion::Dissuasion>,
+                Local<Arc<(u64, beta1_common::protocol::EtatDissuasion)>>,
+                Res<crate::dissuasion::Votants>,
+            ),
+        ),
+    ),
     (corps, mut corps_vus, (occupants, zombies_dedans)): (
         Res<Corps>,
         Local<CorpsVus>,
@@ -1409,6 +1595,41 @@ fn broadcast_state(
         organigramme: organigramme.0.clone(),
         actions: actions.0.clone(),
         positions: None,
+        nucleaires: Arc::new(nucleaires.0.clone()),
+        votants: votants.0.len().min(usize::from(u16::MAX)) as u16,
+        votes: {
+            if votes_vus.version != votes.version || votes_vus.liste.len() != votes.liste.len() {
+                *votes_vus = Arc::new(votes.clone());
+            }
+            votes_vus.clone()
+        },
+        dissuasion: {
+            if dissuasion_vue.0 != dissuasion.version || dissuasion_vue.1.missiles.len() != dissuasion.missiles.len() {
+                *dissuasion_vue = Arc::new((dissuasion.version, dissuasion.vue()));
+            }
+            dissuasion_vue.clone()
+        },
+        degats: {
+            // Par version, pas `is_changed` : ce système sort tout de suite aux ticks impairs.
+            if degats.version != degats_vus.0 {
+                degats_vus.0 = degats.version;
+                degats_vus.1 = Arc::new(
+                    degats
+                        .tiles
+                        .iter()
+                        .map(|(t, e)| {
+                            let d = beta1_common::protocol::DegatsTile {
+                                tile: *t,
+                                etats: e.etats.clone(),
+                                feux: e.feux.clone(),
+                            };
+                            (*t, (e.version, Arc::new(d)))
+                        })
+                        .collect(),
+                );
+            }
+            degats_vus.1.clone()
+        },
     };
     if tick.0.is_multiple_of(PERIODE_DEPOTS) {
         let mut d: Vec<DepotVue> = depots
@@ -1445,18 +1666,19 @@ fn broadcast_state(
         }
     }
     if tick.0.is_multiple_of(PERIODE_DENSITES) {
-        // Feux : seules les tiles qui ont changé sont recodées.
-        for (t, f) in &incendies.tiles {
-            if f.nb_brulees == 0 && f.en_feu.is_empty() {
+        // Feux : seules les tiles qui ont changé, à portée d'une vue, sont recodées.
+        let vues = shared.0.vues();
+        for (t, f) in incendies.iter() {
+            if f.nb_brulees == 0 && f.nb_en_feu == 0 {
                 continue;
             }
-            if feux.get(t).is_none_or(|(v, _)| *v != f.version) {
-                let etat = FeuTile {
-                    tile: *t,
-                    en_feu: Plages::depuis(f.en_feu.keys().copied()),
-                    brulees: Plages::depuis(f.cases_brulees()),
-                };
-                feux.insert(*t, (f.version, Arc::new(etat)));
+            let c = Pos { tile: t, local: [0.0; 2] };
+            if !vues.iter().any(|v| v.distance(c) <= RAYON_FEUX + 1500.0) {
+                continue;
+            }
+            if feux.get(&t).is_none_or(|(v, _)| *v != f.version) {
+                let etat = FeuTile { tile: t, en_feu: f.en_feu.plages(), brulees: f.brulees.plages() };
+                feux.insert(t, (f.version, Arc::new(etat)));
             }
         }
         if !feux.is_empty() {

@@ -1,52 +1,59 @@
-//! Incendies (SYSTEMES, feu ; A-06) : la végétation brûle case par case.
+//! Incendies (SYSTEMES, feu ; A-06) : la végétation brûle case par case, **partout** (P-27 :
+//! pas d'agrégation), y compris dans les tiles inertes, sans les activer.
 //!
-//! Le feu n'est simulé que là où il y a du feu ; ailleurs, rien ne coûte. Une
-//! case de 2 m de végétation (forêt, bois, haie, lande… : un [combustible] par
-//! classe de l'occupation du sol) est intacte, **en feu** jusqu'à un tick de
-//! fin, puis **brûlée**, pour toujours.
+//! Une case de 2 m de végétation (un [combustible] par classe de l'occupation du sol) est
+//! intacte, **en feu** jusqu'à sa fin de combustion, puis **brûlée**, pour toujours.
 //!
-//! **Propagation en temps d'arrivée.** Quand une case s'allume, elle calcule
-//! pour chacune de ses huit voisines combustibles le tick où le feu l'atteindra :
-//! distance / vitesse du feu dans cette direction, avec un écart propre à la
-//! case. Si c'est plus tôt que ce qui était prévu, la voisine est (re)programmée.
-//! Une file triée par tick donne les allumages de chaque tick : c'est l'algorithme
-//! de Dijkstra, déroulé au fil du temps réel. Analogie : une route annoncée par
-//! un voisin remplace la précédente si son coût est plus faible ; ici le coût est
-//! un temps, et l'annonce part quand le feu arrive. Rien ne dépend de l'ordre des
-//! threads, et le coût est proportionnel au front, pas à la forêt.
+//! **Structure taillée pour des millions de cases en feu** (P-27 : 26 millions d'un coup pour
+//! une TNA par temps sec) :
+//! - par tile, trois masques de bits (en feu, brûlée, promise à un allumage nucléaire) et le
+//!   combustible de chaque case : rien n'est stocké par case en feu ;
+//! - un **agenda** de ticks : un anneau de paquets (2¹⁵ ticks, environ 27 min) et un
+//!   débordement ; un événement tient dans un `u64` (précalculé, nature, tile, case) ; chaque
+//!   paquet est trié avant d'être joué : rien ne dépend de l'ordre d'insertion ni des threads ;
+//! - un **agenda nucléaire** à part, précalculé en tâche de fond depuis le tir
+//!   ([`crate::nucleaire`]) : allumage de chaque case à son heure, fin de combustion, voisines.
+//!
+//! **Propagation en temps d'arrivée.** Quand une case s'allume, elle programme pour chacune de
+//! ses huit voisines combustibles le tick où le feu l'atteindra : distance / vitesse du feu dans
+//! cette direction, avec un écart propre à la case. Une arrivée programmée en double se règle
+//! d'elle-même : la plus tôt sort la première, les suivantes trouvent la case en feu. C'est
+//! l'algorithme de Dijkstra déroulé au fil du temps réel. Un tick chargé (plus de
+//! [`SEUIL_PARALLELE`] événements) est joué en deux phases parallèles par tile : allumer et
+//! éteindre, puis, l'état figé, programmer ; même résultat sur un thread.
 //!
 //! **Vitesse** : celle du combustible (sans vent, végétation sèche), multipliée par
-//! exp(facteur × vent dans le sens de la propagation) (le feu court sous le vent et
-//! recule à peine contre lui), par l'effet de l'**humidité** de l'air (nul au-delà
-//! de l'humidité d'extinction du combustible) et de la **pluie** ; vent, humidité
-//! et pluie sont la météo réelle au tick de l'allumage (A-11). Une **forte pluie**
-//! éteint les cases en feu. Le relief n'est pas encore pris en compte (le serveur
-//! ne le connaît pas).
+//! exp(facteur × vent dans le sens de la propagation), par l'effet de l'**humidité** de l'air
+//! et de la **pluie** ; la météo réelle de la tile qui s'allume (A-11). Une **forte pluie**
+//! éteint les cases en feu.
 //!
-//! Le feu passe d'une tile à l'autre : une voisine dans une tile inactive l'active
-//! et attend sa lecture. Ce qui l'allume : les bombes incendiaires
-//! ([`crate::frappes`]) et les zombies en feu ([`Allumage`]). Il dégage une
-//! **fumée** qui attire les zombies (ZOMBIES.md), et les zombies pris dans une
-//! case en feu s'enflamment ([`crate::zombies`]).
+//! **Tiles inertes** : le feu y brûle sans les activer. Le combustible d'une tile active vient
+//! de son terrain ; celui d'une tile inerte est lu en tâche de fond, mis en service à un tick
+//! fixé ([`ATTENTE_TILE`]) ; les événements qui l'attendent sont reportés à ce tick.
+//!
+//! Ce qui l'allume : les bombes incendiaires ([`crate::frappes`]), les zombies en feu et les
+//! flammes ([`Allumage`]), une explosion nucléaire ([`crate::nucleaire`]). Il dégage une
+//! **fumée** qui attire les zombies, et les zombies pris dans une case en feu s'enflamment.
 //!
 //! [combustible]: crate::catalogue::TypeCombustible
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use bevy::prelude::*;
+use bevy::tasks::{IoTaskPool, Task, block_on};
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::MeteoLocale;
+use beta1_common::protocol::{MeteoLocale, Plages};
 use beta1_common::rng::{hash3, uniform};
-use beta1_common::tile::codes::{OCC_SALT, OCC_SEA, OCC_WATER};
 use beta1_common::tile::sections::{CELLS, GRID};
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
-use crate::catalogue::{Catalogue, IdCombustible};
+use crate::catalogue::{Catalogue, TypeCombustible};
 use crate::frappes::{Explosion, Explosions};
 use crate::meteo::{Horloge, Meteo};
-use crate::tiles::terrain::{CASE, Terrain, case};
-use crate::tiles::{ActiverTile, PERIODE_DEMANDE, TileActive, TilesActives};
+use crate::sauvegarde::format::Sauver;
+use crate::tiles::terrain::{CASE, case};
+use crate::tiles::{Donnees, TileActive, TilesActives};
 use crate::zombies::DT;
 
 /// Humidité de l'air (%) à laquelle le feu va à pleine vitesse.
@@ -57,8 +64,21 @@ pub const PLUIE_EXTINCTION: f32 = 4.0;
 const ECART: f32 = 0.3;
 /// Période de la fumée et de l'extinction par la pluie (ticks) : 1 s.
 const PERIODE: u64 = 20;
-/// Attente d'une tile en lecture avant de réessayer d'y allumer une case (ticks).
-const ATTENTE_TILE: u64 = 20;
+/// Délai de lecture du combustible d'une tile inerte (ticks).
+pub const ATTENTE_TILE: u64 = 20;
+/// Au-delà de ce nombre d'événements, un tick est joué sur tous les threads.
+pub const SEUIL_PARALLELE: usize = 20_000;
+/// Taille de l'anneau de l'agenda (ticks).
+const ANNEAU: u64 = 1 << 15;
+/// Mots d'un masque de bits d'une tile.
+const MOTS: usize = CELLS.div_ceil(64);
+/// Combustible d'une case sans végétation.
+pub const AUCUN: u8 = beta1_common::allumage::AUCUN;
+/// Événement précalculé : ses suites (fin, voisines) sont déjà programmées.
+pub const PRECALCULE: u64 = 1 << 43;
+
+/// Les huit voisines, dans un ordre fixe.
+const VOISINES: [(i32, i32); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
 
 /// Allumer la végétation à cet endroit (un zombie en feu, une flamme…) ; sans effet
 /// si la case n'est pas combustible, déjà en feu ou brûlée.
@@ -76,53 +96,208 @@ pub struct Fumee {
     pub de: Pos,
 }
 
-/// Feu d'une tile : ce qui brûle, ce qui a brûlé, ce qui va brûler.
+/// Masque de bits d'une tile, une case par bit ; vide tant que rien n'y est posé.
 #[derive(Debug, Clone, PartialEq, Default)]
+pub struct Masque(Vec<u64>);
+
+impl Masque {
+    /// La case `k` est-elle posée ?
+    pub fn contient(&self, k: u32) -> bool {
+        self.0.get(k as usize / 64).is_some_and(|m| m >> (k % 64) & 1 == 1)
+    }
+    fn poser(&mut self, k: u32) {
+        if self.0.is_empty() {
+            self.0 = vec![0; MOTS];
+        }
+        self.0[k as usize / 64] |= 1 << (k % 64);
+    }
+    fn oter(&mut self, k: u32) {
+        if let Some(m) = self.0.get_mut(k as usize / 64) {
+            *m &= !(1 << (k % 64));
+        }
+    }
+    /// Cases posées, dans l'ordre.
+    pub fn cases(&self) -> impl Iterator<Item = u32> + '_ {
+        self.0
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| **m != 0)
+            .flat_map(|(w, &m)| (0..64).filter(move |b| m >> b & 1 == 1).map(move |b| (w * 64 + b) as u32))
+    }
+    /// Plages de cases posées, tirées des mots (le coût suit le nombre de plages).
+    pub fn plages(&self) -> Plages {
+        let mut v = Vec::new();
+        let mut debut: Option<u32> = None;
+        for (i, &m) in self.0.iter().enumerate() {
+            let base = (i * 64) as u32;
+            let mut bit = 0u32;
+            while bit < 64 {
+                let reste = m >> bit;
+                if let Some(d) = debut {
+                    bit += reste.trailing_ones();
+                    if bit < 64 {
+                        v.push((d, base + bit));
+                        debut = None;
+                    }
+                } else {
+                    if reste == 0 {
+                        break;
+                    }
+                    bit += reste.trailing_zeros();
+                    debut = Some(base + bit);
+                }
+            }
+        }
+        if let Some(d) = debut {
+            v.push((d, (self.0.len() * 64).min(CELLS) as u32));
+        }
+        Plages(v)
+    }
+    /// Mots non nuls (indice, mot), pour l'empreinte.
+    pub fn mots(&self) -> impl Iterator<Item = (usize, u64)> + '_ {
+        self.0.iter().copied().enumerate().filter(|(_, m)| *m != 0)
+    }
+}
+
+/// Feu d'une tile.
+#[derive(Debug, Clone, PartialEq)]
 pub struct FeuDeTile {
-    /// Cases brûlées, un bit par case.
-    brulees: Vec<u64>,
-    /// Nombre de cases brûlées.
+    /// La tile.
+    pub id: TileId,
+    /// Cases en feu.
+    pub en_feu: Masque,
+    /// Cases brûlées.
+    pub brulees: Masque,
+    /// Cases promises à un allumage nucléaire (pas reprogrammées par leurs voisines).
+    promises: Masque,
+    /// Combustible de chaque case ([`AUCUN`] : rien ne brûle) ; vide tant que la tile n'est pas lue.
+    comb: Vec<u8>,
+    /// Cases en feu.
+    pub nb_en_feu: u32,
+    /// Cases brûlées.
     pub nb_brulees: u32,
-    /// Cases en feu : tick de fin.
-    pub en_feu: BTreeMap<u32, u64>,
-    /// Cases programmées : tick d'allumage prévu.
-    prevues: BTreeMap<u32, u64>,
-    /// Tick du dernier changement (cases allumées ou éteintes) : l'envoi aux clients le suit.
+    /// Tick du dernier changement : l'envoi aux clients le suit.
     pub version: u64,
 }
 
 impl FeuDeTile {
+    fn vide(id: TileId) -> FeuDeTile {
+        FeuDeTile {
+            id,
+            en_feu: Masque::default(),
+            brulees: Masque::default(),
+            promises: Masque::default(),
+            comb: Vec::new(),
+            nb_en_feu: 0,
+            nb_brulees: 0,
+            version: 0,
+        }
+    }
     /// La case est brûlée.
     pub fn brulee(&self, k: u32) -> bool {
-        self.brulees.get(k as usize / 64).is_some_and(|m| m >> (k % 64) & 1 == 1)
-    }
-    fn marquer(&mut self, k: u32) {
-        if self.brulees.is_empty() {
-            self.brulees = vec![0; CELLS.div_ceil(64)];
-        }
-        if !self.brulee(k) {
-            self.brulees[k as usize / 64] |= 1 << (k % 64);
-            self.nb_brulees += 1;
-        }
+        self.brulees.contient(k)
     }
     /// Cases brûlées, dans l'ordre.
     pub fn cases_brulees(&self) -> impl Iterator<Item = u32> + '_ {
-        self.brulees
-            .iter()
-            .enumerate()
-            .flat_map(|(w, &m)| (0..64).filter(move |b| m >> b & 1 == 1).map(move |b| (w * 64 + b) as u32))
+        self.brulees.cases()
+    }
+    /// Cases en feu, dans l'ordre.
+    pub fn cases_en_feu(&self) -> impl Iterator<Item = u32> + '_ {
+        self.en_feu.cases()
     }
 }
 
-/// Tous les feux : par tile, et la file des allumages et des fins.
+/// Événement : précalculé (bit 43), nature (bit 42 : éteindre), tile (24 bits), case (18 bits).
+pub fn evenement(eteindre: bool, tuile: u32, case: u32) -> u64 {
+    (u64::from(eteindre) << 42) | (u64::from(tuile) << 18) | u64::from(case)
+}
+
+fn lire(e: u64) -> (bool, bool, u32, u32) {
+    (e >> 43 & 1 == 1, e >> 42 & 1 == 1, (e >> 18 & 0xff_ffff) as u32, (e & 0x3_ffff) as u32)
+}
+
+/// Fusion de deux paquets triés.
+fn fusion(a: Vec<u64>, b: Vec<u64>) -> Vec<u64> {
+    if a.is_empty() {
+        return b;
+    }
+    if b.is_empty() {
+        return a;
+    }
+    let mut out = Vec::with_capacity(a.len() + b.len());
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        if a[i] <= b[j] {
+            out.push(a[i]);
+            i += 1;
+        } else {
+            out.push(b[j]);
+            j += 1;
+        }
+    }
+    out.extend_from_slice(&a[i..]);
+    out.extend_from_slice(&b[j..]);
+    out
+}
+
+/// Agenda : un anneau de paquets de ticks et un débordement.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Agenda {
+    anneau: Vec<Vec<u64>>,
+    loin: BTreeMap<u64, Vec<u64>>,
+    taille: usize,
+}
+
+impl Default for Agenda {
+    fn default() -> Self {
+        Agenda { anneau: (0..ANNEAU).map(|_| Vec::new()).collect(), loin: BTreeMap::new(), taille: 0 }
+    }
+}
+
+impl Agenda {
+    fn programmer(&mut self, maintenant: u64, quand: u64, e: u64) {
+        let quand = quand.max(maintenant + 1);
+        if quand - maintenant < ANNEAU {
+            self.anneau[(quand % ANNEAU) as usize].push(e);
+        } else {
+            self.loin.entry(quand).or_default().push(e);
+        }
+        self.taille += 1;
+    }
+    /// Événements du tick `t`, triés.
+    fn prendre(&mut self, t: u64) -> Vec<u64> {
+        let proches: Vec<u64> = self.loin.range(..t + ANNEAU).map(|(k, _)| *k).collect();
+        for k in proches {
+            if let Some(v) = self.loin.remove(&k) {
+                self.anneau[(k % ANNEAU) as usize].extend(v);
+            }
+        }
+        let mut v = std::mem::take(&mut self.anneau[(t % ANNEAU) as usize]);
+        self.taille -= v.len();
+        v.sort_unstable();
+        v
+    }
+    /// Événements programmés.
+    pub fn taille(&self) -> usize {
+        self.taille
+    }
+}
+
+/// Tous les feux.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct Incendies {
-    /// Feu par tile (seulement les tiles où le feu est passé).
-    pub tiles: BTreeMap<TileId, FeuDeTile>,
-    /// Allumages programmés : (tick, tile, case).
-    file: BTreeSet<(u64, TileId, u32)>,
-    /// Fins de combustion : (tick, tile, case).
-    fins: BTreeSet<(u64, TileId, u32)>,
+    /// Feu par tile, dans l'ordre d'arrivée des tiles (l'indice des événements).
+    tuiles: Vec<FeuDeTile>,
+    /// Indice de chaque tile.
+    index: BTreeMap<TileId, u32>,
+    /// Agenda des allumages et des fins.
+    agenda: Agenda,
+    /// Agenda précalculé d'un allumage nucléaire : paquets triés, par tick.
+    pub(crate) nucleaire: BTreeMap<u64, Vec<u64>>,
+    /// Allumages de ce tick (bombes, flammes, zombies), joués avec l'agenda.
+    immediats: Vec<u64>,
+    /// Tiles inertes dont le combustible est en lecture : tick de mise en service.
+    lectures: BTreeMap<TileId, u64>,
     /// Cases allumées depuis le démarrage.
     pub allumees: u64,
 }
@@ -130,77 +305,126 @@ pub struct Incendies {
 impl Incendies {
     /// La case `k` de la tile `t` est en feu.
     pub fn en_feu(&self, t: TileId, k: u32) -> bool {
-        self.tiles.get(&t).is_some_and(|f| f.en_feu.contains_key(&k))
+        self.tuile(t).is_some_and(|f| f.en_feu.contient(k))
     }
     /// Cases en feu, toutes tiles.
     pub fn nb_en_feu(&self) -> usize {
-        self.tiles.values().map(|f| f.en_feu.len()).sum()
+        self.tuiles.iter().map(|f| f.nb_en_feu as usize).sum()
     }
     /// Cases brûlées, toutes tiles.
     pub fn nb_brulees(&self) -> u64 {
-        self.tiles.values().map(|f| u64::from(f.nb_brulees)).sum()
+        self.tuiles.iter().map(|f| u64::from(f.nb_brulees)).sum()
     }
-}
-
-/// Allumages et propagation (phase Combat) : les zombies s'enflamment après.
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Propagation;
-
-/// Plugin des incendies.
-pub struct IncendiesPlugin;
-
-impl Plugin for IncendiesPlugin {
-    fn build(&self, app: &mut App) {
-        app.init_resource::<Incendies>().add_message::<Allumage>().add_message::<Fumee>().add_systems(
-            FixedUpdate,
-            (allumer, propager).chain().in_set(Phase::Combat).in_set(Propagation).after(Explosions),
-        );
+    /// Feu de la tile `t`, si le feu y est passé.
+    pub fn tuile(&self, t: TileId) -> Option<&FeuDeTile> {
+        self.index.get(&t).map(|&i| &self.tuiles[i as usize])
     }
-}
-
-/// Combustible de la case `k` d'un terrain, s'il y en a un.
-fn combustible(catalogue: &Catalogue, terrain: &Terrain, k: usize) -> Option<IdCombustible> {
-    let o = *terrain.occupation.get(k)?;
-    if o & (OCC_WATER | OCC_SEA | OCC_SALT) != 0 {
-        return None;
+    /// Feux, dans l'ordre des tiles.
+    pub fn iter(&self) -> impl Iterator<Item = (TileId, &FeuDeTile)> + '_ {
+        self.index.iter().map(|(t, &i)| (*t, &self.tuiles[i as usize]))
     }
-    catalogue.combustible_de(o & 15)
-}
-
-/// Ce que la propagation lit du monde pendant un tick.
-struct Monde<'a> {
-    tick: u64,
-    graine: u64,
-    catalogue: &'a Catalogue,
-    terrains: BTreeMap<TileId, &'a Terrain>,
-    meteo: &'a Meteo,
-    heure: i64,
-    /// Météo par tile, calculée une fois par tick.
-    meteos: BTreeMap<TileId, MeteoLocale>,
-    /// Tiles à activer.
-    activer: BTreeSet<TileId>,
-}
-
-impl Monde<'_> {
-    fn meteo(&mut self, t: TileId) -> MeteoLocale {
-        let (m, h) = (self.meteo, self.heure);
-        *self.meteos.entry(t).or_insert_with(|| m.au_point(Pos { tile: t, local: [0.0; 2] }, h))
+    /// Tiles connues du feu.
+    pub fn nb_tiles(&self) -> usize {
+        self.tuiles.len()
     }
-
-    /// Vitesse du feu (m/s) vers la direction `dir` (unitaire), dans ce combustible, avec cette météo.
-    fn vitesse(&self, c: IdCombustible, m: &MeteoLocale, dir: [f32; 2]) -> f32 {
-        let Some(tc) = self.catalogue.combustible(c) else { return 0.0 };
-        let pluie = m.pluie_mmh() + m.neige_mmh();
-        if pluie >= PLUIE_EXTINCTION {
-            return 0.0;
+    /// Événements programmés (agenda et agenda nucléaire).
+    pub fn programmes(&self) -> usize {
+        self.agenda.taille() + self.nucleaire.values().map(Vec::len).sum::<usize>()
+    }
+    /// Indice de la tile `t`, ajoutée si besoin (combustible à lire).
+    pub fn indice(&mut self, t: TileId) -> u32 {
+        if let Some(&i) = self.index.get(&t) {
+            return i;
         }
-        let h = f32::from(m.humidite);
-        let humidite =
-            ((tc.humidite_extinction - h) / (tc.humidite_extinction - HUMIDITE_SECHE).max(1.0)).clamp(0.0, 1.0);
-        let w = m.vent_ms();
-        let vent = (tc.facteur_vent * (w[0] * dir[0] + w[1] * dir[1])).exp();
-        tc.vitesse * humidite * vent / (1.0 + 2.0 * pluie)
+        let i = self.tuiles.len() as u32;
+        self.tuiles.push(FeuDeTile::vide(t));
+        self.index.insert(t, i);
+        i
     }
+    /// Feu réduit à une zone, pour un précalcul : `n` indices, dont seules les tiles données
+    /// (indice, tile, combustible) existent.
+    pub fn zone(n: usize, tiles: Vec<(u32, TileId, Vec<u8>)>) -> Incendies {
+        let mut z = Incendies {
+            tuiles: (0..n).map(|_| FeuDeTile::vide(TileId { ix: 0, iy: 0 })).collect(),
+            ..Default::default()
+        };
+        for (i, id, comb) in tiles {
+            z.tuiles[i as usize] = FeuDeTile { comb, ..FeuDeTile::vide(id) };
+            z.index.insert(id, i);
+        }
+        z
+    }
+    /// Installe un allumage nucléaire précalculé ([`crate::nucleaire`]) : combustible des tiles
+    /// de la zone (s'il n'est pas déjà posé), cases promises, agenda.
+    pub fn installer(&mut self, tiles: Vec<(u32, Vec<u8>, Vec<u32>)>, agenda: BTreeMap<u64, Vec<u64>>) {
+        for (i, comb, promises) in tiles {
+            self.poser_combustible(i, comb);
+            for k in promises {
+                self.promettre(i, k);
+            }
+        }
+        for (t, v) in agenda {
+            let deja = self.nucleaire.remove(&t).unwrap_or_default();
+            self.nucleaire.insert(t, fusion(deja, v));
+        }
+    }
+    /// La tile d'indice `i` a-t-elle son combustible ?
+    pub fn lue(&self, i: u32) -> bool {
+        !self.tuiles[i as usize].comb.is_empty()
+    }
+    /// Pose le combustible de la tile d'indice `i` (s'il n'est pas encore posé).
+    pub fn poser_combustible(&mut self, i: u32, comb: Vec<u8>) {
+        let f = &mut self.tuiles[i as usize];
+        if f.comb.is_empty() && comb.len() == CELLS {
+            f.comb = comb;
+        }
+    }
+    /// Retire le combustible de la tile `i` (fin d'un précalcul).
+    pub fn prendre_combustible(&mut self, i: u32) -> Vec<u8> {
+        std::mem::take(&mut self.tuiles[i as usize].comb)
+    }
+    /// Promet la case `k` de la tile `i` à un allumage nucléaire.
+    pub fn promettre(&mut self, i: u32, k: u32) {
+        self.tuiles[i as usize].promises.poser(k);
+    }
+    /// Combustible de la case `k` de la tile `i` ([`AUCUN`] si la tile n'est pas lue).
+    pub fn combustible(&self, i: u32, k: u32) -> u8 {
+        self.tuiles[i as usize].comb.get(k as usize).copied().unwrap_or(AUCUN)
+    }
+    /// La case `k` de la tile `i` est en feu, brûlée ou promise.
+    pub fn prise(&self, i: u32, k: u32) -> bool {
+        let f = &self.tuiles[i as usize];
+        f.en_feu.contient(k) || f.brulees.contient(k) || f.promises.contient(k)
+    }
+}
+
+/// Combustible de chaque classe de végétation (0 à 15) du catalogue.
+pub fn table_combustibles(catalogue: &Catalogue) -> [u8; 16] {
+    std::array::from_fn(|v| catalogue.combustible_de(v as u8).map_or(AUCUN, |c| c.0))
+}
+
+/// Combustible de chaque case d'une occupation du sol ([`AUCUN`] : rien ne brûle).
+pub fn combustibles(table: &[u8; 16], occupation: &[u8]) -> Vec<u8> {
+    beta1_common::allumage::combustibles(table, occupation)
+}
+
+/// Vitesse du feu (m/s) vers la direction `dir` (unitaire), dans ce combustible, avec cette météo.
+pub fn vitesse(tc: &TypeCombustible, m: &MeteoLocale, dir: [f32; 2]) -> f32 {
+    let pluie = m.pluie_mmh() + m.neige_mmh();
+    if pluie >= PLUIE_EXTINCTION {
+        return 0.0;
+    }
+    let h = f32::from(m.humidite);
+    let humidite = ((tc.humidite_extinction - h) / (tc.humidite_extinction - HUMIDITE_SECHE).max(1.0)).clamp(0.0, 1.0);
+    let w = m.vent_ms();
+    let vent = (tc.facteur_vent * (w[0] * dir[0] + w[1] * dir[1])).exp();
+    tc.vitesse * humidite * vent / (1.0 + 2.0 * pluie)
+}
+
+/// Écart propre à une case (1 ± [`ECART`]).
+pub fn ecart(graine: u64, t: TileId, k: u32) -> f32 {
+    1.0 + ECART
+        * (2.0 * uniform(hash3(graine, (u64::from(t.ix as u32) << 32) | u64::from(t.iy as u32), u64::from(k))) - 1.0)
 }
 
 /// Voisine de la case (i, j) de la tile `t` par (di, dj) : (tile, case).
@@ -225,96 +449,90 @@ fn voisine(t: TileId, i: i32, j: i32, di: i32, dj: i32) -> (TileId, u32) {
     (tile, (y * g + x) as u32)
 }
 
-/// Les huit voisines, dans un ordre fixe.
-const VOISINES: [(i32, i32); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
+/// Ce que lit la programmation des suites d'un allumage (fin de combustion, voisines).
+pub struct Lecteur<'a> {
+    /// Combustible de chaque case, état des cases (en feu, brûlée, promise), par tile.
+    pub feu: &'a Incendies,
+    /// Combustibles du catalogue.
+    pub catalogue: &'a Catalogue,
+    /// Météo des tiles qui s'allument.
+    pub meteos: &'a BTreeMap<TileId, MeteoLocale>,
+    /// Graine du scénario.
+    pub graine: u64,
+}
 
-impl Incendies {
-    /// Allume la case `k` de la tile `t` maintenant, si elle peut brûler, et programme ses voisines.
-    fn enflammer(&mut self, w: &mut Monde, t: TileId, k: u32) -> bool {
-        let Some(terrain) = w.terrains.get(&t).copied() else { return false };
-        let Some(c) = combustible(w.catalogue, terrain, k as usize) else { return false };
-        let feu = self.tiles.entry(t).or_default();
-        if feu.brulee(k) || feu.en_feu.contains_key(&k) {
-            return false;
-        }
-        let Some(tc) = w.catalogue.combustible(c) else { return false };
-        let fin = w.tick + (tc.duree / DT).ceil().max(1.0) as u64;
-        feu.en_feu.insert(k, fin);
-        feu.prevues.remove(&k);
-        feu.version = w.tick;
-        self.fins.insert((fin, t, k));
-        self.allumees += 1;
-        // Les voisines : dans ce combustible-ci si leur tile n'est pas encore lue.
+impl Lecteur<'_> {
+    /// Fin de combustion et arrivées chez les voisines d'une case qui s'allume au tick `tick` :
+    /// (quand, événement). Une voisine dans une tile pas encore lue prend le combustible de la
+    /// case qui brûle ; sa tile est lue quand l'événement sort (il attend la lecture).
+    pub fn suites(&self, tick: u64, ti: u32, k: u32, out: &mut Vec<(u64, u64)>) {
+        let f = &self.feu.tuiles[ti as usize];
+        let c = f.comb[k as usize];
+        let Some(tc) = self.catalogue.combustible(crate::catalogue::IdCombustible(c)) else { return };
+        let id = f.id;
+        let duree = tc.duree / DT * ecart(self.graine, id, k ^ 0x5555);
+        out.push((tick + duree.ceil().max(1.0) as u64, evenement(true, ti, k)));
+        let m = self.meteos.get(&id).copied().unwrap_or(MeteoLocale::CALME);
         let (i, j) = ((k as usize % GRID) as i32, (k as usize / GRID) as i32);
-        let m = w.meteo(t);
+        let g = GRID as i32;
         for (di, dj) in VOISINES {
-            let (tv, kv) = voisine(t, i, j, di, dj);
-            let cv = match w.terrains.get(&tv) {
-                Some(terr) => match combustible(w.catalogue, terr, kv as usize) {
-                    Some(x) => x,
-                    None => continue,
-                },
-                None => {
-                    w.activer.insert(tv);
-                    c
-                }
+            let meme = (0..g).contains(&(i + di)) && (0..g).contains(&(j + dj));
+            let (tv_id, kv) = voisine(id, i, j, di, dj);
+            let tv = if meme {
+                ti
+            } else {
+                let Some(&tv) = self.feu.index.get(&tv_id) else { continue };
+                tv
             };
-            if let Some(f) = self.tiles.get(&tv)
-                && (f.brulee(kv) || f.en_feu.contains_key(&kv))
-            {
+            if self.feu.prise(tv, kv) {
                 continue;
             }
+            let cv = if self.feu.lue(tv) { self.feu.combustible(tv, kv) } else { c };
+            if cv == AUCUN {
+                continue;
+            }
+            let Some(tcv) = self.catalogue.combustible(crate::catalogue::IdCombustible(cv)) else { continue };
             let d = CASE * ((di * di + dj * dj) as f32).sqrt();
-            let dir = [di as f32 * CASE / d, dj as f32 * CASE / d];
-            let v = w.vitesse(cv, &m, dir);
+            let v = vitesse(tcv, &m, [di as f32 * CASE / d, dj as f32 * CASE / d]);
             if v <= 0.0 {
                 continue;
             }
-            let ecart = 1.0
-                + ECART
-                    * (2.0
-                        * uniform(hash3(
-                            w.graine,
-                            (u64::from(tv.ix as u32) << 32) | u64::from(tv.iy as u32),
-                            u64::from(kv),
-                        ))
-                        - 1.0);
-            let ticks = (d / v * ecart / DT).ceil().max(1.0) as u64;
-            let quand = w.tick + ticks;
-            let fv = self.tiles.entry(tv).or_default();
-            if fv.prevues.get(&kv).is_none_or(|&p| quand < p) {
-                fv.prevues.insert(kv, quand);
-                self.file.insert((quand, tv, kv));
-            }
-        }
-        true
-    }
-
-    /// Éteint la case : elle est brûlée.
-    fn eteindre(&mut self, t: TileId, k: u32, tick: u64) {
-        if let Some(f) = self.tiles.get_mut(&t)
-            && f.en_feu.remove(&k).is_some()
-        {
-            f.marquer(k);
-            f.version = tick;
+            let ticks = (d / v * ecart(self.graine, tv_id, kv) / DT).ceil().max(1.0) as u64;
+            out.push((tick + ticks, evenement(false, tv, kv)));
         }
     }
 }
 
-/// Les allumages de ce tick : bombes incendiaires et zombies en feu.
-#[allow(clippy::too_many_arguments)]
+/// Lectures du combustible des tiles inertes : tâche par tile (hors de l'état sauvé).
+#[derive(Resource, Default)]
+pub struct LecturesFeu(BTreeMap<TileId, Task<Vec<u8>>>);
+
+/// Allumages et propagation (phase Combat) : les zombies s'enflamment après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Propagation;
+
+/// Plugin des incendies.
+pub struct IncendiesPlugin;
+
+impl Plugin for IncendiesPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Incendies>()
+            .init_resource::<LecturesFeu>()
+            .add_message::<Allumage>()
+            .add_message::<Fumee>()
+            .add_systems(
+                FixedUpdate,
+                (allumer, propager).chain().in_set(Phase::Combat).in_set(Propagation).after(Explosions),
+            );
+    }
+}
+
+/// Les allumages de ce tick : bombes incendiaires, flammes et zombies en feu.
 fn allumer(
-    tick: Res<Tick>,
-    scenario: Res<ScenarioEnCours>,
     catalogue: Res<Catalogue>,
-    horloge: Res<Horloge>,
-    meteo: Res<Meteo>,
-    actives: Res<TilesActives>,
-    tiles: Query<&TileActive>,
     mut explosions: MessageReader<Explosion>,
     mut allumages: MessageReader<Allumage>,
     mut incendies: ResMut<Incendies>,
-    mut activer: MessageWriter<ActiverTile>,
 ) {
     let mut cases: Vec<Pos> = allumages.read().map(|a| a.pos).collect();
     for x in explosions.read() {
@@ -322,7 +540,6 @@ fn allumer(
         if b.rayon_feu <= 0.0 {
             continue;
         }
-        // Toutes les cases du disque, ligne par ligne.
         let n = (b.rayon_feu / CASE).ceil() as i32;
         for dj in -n..=n {
             for di in -n..=n {
@@ -332,54 +549,17 @@ fn allumer(
                 }
             }
         }
-        info!(
-            "bombe incendiaire en ({:.0}, {:.0}) : {} cases sous le feu",
-            x.pos.tile.ix as f32 * 1000.0 + 500.0 + x.pos.local[0],
-            x.pos.tile.iy as f32 * 1000.0 + 500.0 + x.pos.local[1],
-            cases.len()
-        );
     }
-    if cases.is_empty() {
-        return;
-    }
-    let terrains = actives.0.iter().filter_map(|(t, &e)| tiles.get(e).ok().map(|x| (*t, x.terrain.as_ref()))).collect();
-    let mut w = Monde {
-        tick: tick.0,
-        graine: scenario.0.as_ref().map_or(0, |s| s.graine),
-        catalogue: &catalogue,
-        terrains,
-        meteo: &meteo,
-        heure: horloge.heure(tick.0),
-        meteos: BTreeMap::new(),
-        activer: BTreeSet::new(),
-    };
-    let mut allumees = 0;
     for p in cases {
         let p = p.normalized();
         let Some(k) = case(p.local) else { continue };
-        let k = k as u32;
-        if !w.terrains.contains_key(&p.tile) {
-            // Tile pas encore lue : l'allumage attend sa lecture.
-            w.activer.insert(p.tile);
-            let quand = tick.0 + ATTENTE_TILE;
-            let f = incendies.tiles.entry(p.tile).or_default();
-            if f.prevues.get(&k).is_none_or(|&q| quand < q) {
-                f.prevues.insert(k, quand);
-                incendies.file.insert((quand, p.tile, k));
-            }
-            continue;
-        }
-        if incendies.enflammer(&mut w, p.tile, k) {
-            allumees += 1;
-        }
+        let i = incendies.indice(p.tile);
+        incendies.immediats.push(evenement(false, i, k as u32));
     }
-    if allumees > 0 {
-        info!("tick {} : {allumees} cases allumées", tick.0);
-    }
-    activer.write_batch(std::mem::take(&mut w.activer).into_iter().map(ActiverTile));
 }
 
-/// Le feu avance : fins de combustion, allumages programmés, extinction par la pluie, fumée.
+/// Le feu avance : lectures mises en service, allumages et fins du tick (agenda, agenda
+/// nucléaire, allumages immédiats), extinction par la pluie, fumée.
 #[allow(clippy::too_many_arguments)]
 fn propager(
     tick: Res<Tick>,
@@ -387,103 +567,326 @@ fn propager(
     catalogue: Res<Catalogue>,
     horloge: Res<Horloge>,
     meteo: Res<Meteo>,
+    donnees: Res<Donnees>,
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
     mut incendies: ResMut<Incendies>,
-    mut activer: MessageWriter<ActiverTile>,
+    mut lectures: ResMut<LecturesFeu>,
     mut fumees: MessageWriter<Fumee>,
+    mut journal: Local<(f32, f32, usize)>,
 ) {
     let t = tick.0;
-    if incendies.file.is_empty() && incendies.fins.is_empty() {
-        return;
-    }
-    let inc = &mut *incendies;
-    // Fins de combustion.
-    while let Some(&(fin, tile, k)) = inc.fins.first()
-        && fin <= t
-    {
-        inc.fins.pop_first();
-        inc.eteindre(tile, k, t);
-    }
-    let terrains = actives.0.iter().filter_map(|(t, &e)| tiles.get(e).ok().map(|x| (*t, x.terrain.as_ref()))).collect();
-    let mut w = Monde {
-        tick: t,
-        graine: scenario.0.as_ref().map_or(0, |s| s.graine),
-        catalogue: &catalogue,
-        terrains,
-        meteo: &meteo,
-        heure: horloge.heure(t),
-        meteos: BTreeMap::new(),
-        activer: BTreeSet::new(),
-    };
-    // Allumages programmés pour ce tick.
-    let mut reportes = Vec::new();
-    while let Some(&(quand, tile, k)) = inc.file.first()
-        && quand <= t
-    {
-        inc.file.pop_first();
-        // Programmation remplacée par une plus précoce : ignorée.
-        if inc.tiles.get(&tile).and_then(|f| f.prevues.get(&k)) != Some(&quand) {
-            continue;
+    let debut = std::time::Instant::now();
+    propager_tick(
+        t,
+        &scenario,
+        &catalogue,
+        &horloge,
+        &meteo,
+        &donnees,
+        &actives,
+        &tiles,
+        &mut incendies,
+        &mut lectures,
+        &mut fumees,
+    );
+    // Journal : pire tick et total de la période, toutes les 10 s s'il y a du feu.
+    let ms = debut.elapsed().as_secs_f32() * 1000.0;
+    journal.0 = journal.0.max(ms);
+    journal.1 += ms;
+    journal.2 += 1;
+    if t.is_multiple_of(200) {
+        if incendies.nb_en_feu() > 0 || incendies.programmes() > 0 {
+            debug!(
+                "feu, tick {t} : {} en feu, {} brûlées, {} programmés, {} tiles ; tick moyen {:.2} ms, pire {:.1} ms",
+                incendies.nb_en_feu(),
+                incendies.nb_brulees(),
+                incendies.programmes(),
+                incendies.nb_tiles(),
+                journal.1 / journal.2.max(1) as f32,
+                journal.0
+            );
         }
-        if !w.terrains.contains_key(&tile) {
-            // Tile en lecture : on réessaie un peu plus tard.
-            w.activer.insert(tile);
-            reportes.push((tile, k));
-            continue;
-        }
-        // La météo a pu changer depuis la programmation : sous la pluie, plus rien ne s'allume.
-        let m = w.meteo(tile);
-        if m.pluie_mmh() + m.neige_mmh() >= PLUIE_EXTINCTION {
-            if let Some(f) = inc.tiles.get_mut(&tile) {
-                f.prevues.remove(&k);
-            }
-            continue;
-        }
-        inc.enflammer(&mut w, tile, k);
+        *journal = (0.0, 0.0, 0);
     }
-    for (tile, k) in reportes {
-        let quand = t + ATTENTE_TILE;
-        if let Some(f) = inc.tiles.get_mut(&tile) {
-            f.prevues.insert(k, quand);
-        }
-        inc.file.insert((quand, tile, k));
-    }
-    if t.is_multiple_of(PERIODE) {
-        let en_feu: Vec<TileId> = inc.tiles.iter().filter(|(_, f)| !f.en_feu.is_empty()).map(|(t, _)| *t).collect();
-        for tile in en_feu {
-            // Forte pluie : les cases en feu de la tile s'éteignent.
-            let m = w.meteo(tile);
-            if m.pluie_mmh() + m.neige_mmh() >= PLUIE_EXTINCTION {
-                let cases: Vec<u32> = inc.tiles[&tile].en_feu.keys().copied().collect();
-                for k in cases {
-                    inc.eteindre(tile, k, t);
-                }
-                continue;
-            }
-            // Fumée, au milieu des cases en feu.
-            let f = &inc.tiles[&tile];
-            let n = f.en_feu.len() as f32;
-            let (sx, sy) = f
-                .en_feu
-                .keys()
-                .fold((0.0f32, 0.0f32), |(x, y), &k| (x + (k as usize % GRID) as f32, y + (k as usize / GRID) as f32));
-            let local = [(sx / n + 0.5) * CASE - 500.0, (sy / n + 0.5) * CASE - 500.0];
-            fumees.write(Fumee { de: Pos { tile, local } });
-        }
-    }
-    // Une tile où le feu brûle, ou va prendre, reste active (A-01) : le feu des tiles inertes
-    // n'est pas encore agrégé (C-07).
-    if t.is_multiple_of(PERIODE_DEMANDE) {
-        w.activer
-            .extend(inc.tiles.iter().filter(|(_, f)| !f.en_feu.is_empty() || !f.prevues.is_empty()).map(|(t, _)| *t));
-    }
-    // Les fins programmées vivent dans `fins` ; les cases éteintes par la pluie y restent, sans effet.
-    activer.write_batch(std::mem::take(&mut w.activer).into_iter().map(ActiverTile));
 }
 
-crate::sauvegarde::format::sauver_struct!(Incendies { tiles, file, fins, allumees });
-crate::sauvegarde::format::sauver_struct!(FeuDeTile { brulees, nb_brulees, en_feu, prevues, version });
+#[allow(clippy::too_many_arguments)]
+fn propager_tick(
+    t: u64,
+    scenario: &ScenarioEnCours,
+    catalogue: &Catalogue,
+    horloge: &Horloge,
+    meteo: &Meteo,
+    donnees: &Donnees,
+    actives: &TilesActives,
+    tiles: &Query<&TileActive>,
+    incendies: &mut Incendies,
+    lectures: &mut LecturesFeu,
+    fumees: &mut MessageWriter<Fumee>,
+) {
+    let inc = incendies;
+    // Lectures mises en service à leur tick (le tick attend la tâche s'il le faut).
+    let pretes: Vec<TileId> = inc.lectures.iter().filter(|(_, q)| **q <= t).map(|(id, _)| *id).collect();
+    for id in pretes {
+        inc.lectures.remove(&id);
+        let comb = match lectures.0.remove(&id) {
+            Some(tache) => block_on(tache),
+            None => lire_combustible(donnees.0.as_deref(), &table_combustibles(catalogue), id),
+        };
+        let i = inc.indice(id);
+        inc.poser_combustible(i, comb);
+    }
+    let heure = horloge.heure(t);
+    let mut meteos: BTreeMap<TileId, MeteoLocale> = BTreeMap::new();
+    let mut evs = inc.agenda.prendre(t);
+    // La météo a pu changer depuis la programmation : sous une forte pluie, le feu ne gagne plus
+    // de case (une flamme, une bombe ou l'éclair allument quand même la leur).
+    evs.retain(|&e| {
+        let (pre, eteindre, ti, _) = lire(e);
+        if pre || eteindre {
+            return true;
+        }
+        let id = inc.tuiles[ti as usize].id;
+        let m = meteos.entry(id).or_insert_with(|| meteo.au_point(Pos { tile: id, local: [0.0; 2] }, heure));
+        m.pluie_mmh() + m.neige_mmh() < PLUIE_EXTINCTION
+    });
+    if let Some(n) = inc.nucleaire.remove(&t) {
+        evs = fusion(evs, n);
+    }
+    if !inc.immediats.is_empty() {
+        let mut im = std::mem::take(&mut inc.immediats);
+        im.sort_unstable();
+        evs = fusion(evs, im);
+    }
+    if evs.is_empty() && !t.is_multiple_of(PERIODE) {
+        return;
+    }
+    // Combustible des tiles touchées : terrain d'une tile active, sinon lecture en tâche de fond ;
+    // leurs événements sont reportés à la mise en service.
+    let mut jouables = Vec::with_capacity(evs.len());
+    for e in evs {
+        let (_, _, ti, _) = lire(e);
+        if inc.lue(ti) {
+            jouables.push(e);
+            continue;
+        }
+        let id = inc.tuiles[ti as usize].id;
+        if let Some(terr) = actives.0.get(&id).and_then(|&en| tiles.get(en).ok()) {
+            let comb = combustibles(&table_combustibles(catalogue), &terr.terrain.occupation);
+            inc.poser_combustible(ti, comb);
+            jouables.push(e);
+            continue;
+        }
+        let quand = *inc.lectures.entry(id).or_insert_with(|| {
+            let (d, table) = (donnees.0.clone(), table_combustibles(catalogue));
+            lectures.0.insert(id, IoTaskPool::get().spawn(async move { lire_combustible(d.as_deref(), &table, id) }));
+            t + ATTENTE_TILE
+        });
+        inc.agenda.programmer(t, quand, e);
+    }
+    // Météo des tiles qui s'allument (vitesse vers leurs voisines).
+    for &e in &jouables {
+        let (_, eteindre, ti, _) = lire(e);
+        if !eteindre {
+            let id = inc.tuiles[ti as usize].id;
+            meteos.entry(id).or_insert_with(|| meteo.au_point(Pos { tile: id, local: [0.0; 2] }, heure));
+        }
+    }
+    let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
+    let fils = if jouables.len() > SEUIL_PARALLELE { fils() } else { 1 };
+    if !jouables.is_empty() {
+        jouer(inc, t, jouables, fils, catalogue, &meteos, graine);
+    }
+    if t.is_multiple_of(PERIODE) {
+        for f in inc.tuiles.iter_mut().filter(|f| f.nb_en_feu > 0) {
+            // Forte pluie : les cases en feu de la tile s'éteignent.
+            let m = meteo.au_point(Pos { tile: f.id, local: [0.0; 2] }, heure);
+            if m.pluie_mmh() + m.neige_mmh() >= PLUIE_EXTINCTION {
+                let cases: Vec<u32> = f.en_feu.cases().collect();
+                for k in cases {
+                    f.en_feu.oter(k);
+                    f.brulees.poser(k);
+                }
+                f.nb_brulees += f.nb_en_feu;
+                f.nb_en_feu = 0;
+                f.version = t;
+                continue;
+            }
+            // Fumée, au milieu des cases en feu : par mots de 64 cases (128 m d'une ligne).
+            let (mut sx, mut sy, mut n) = (0.0f32, 0.0f32, 0.0f32);
+            for (w, m) in f.en_feu.mots() {
+                let k = w * 64 + 32;
+                let poids = m.count_ones() as f32;
+                sx += (k % GRID) as f32 * poids;
+                sy += (k / GRID) as f32 * poids;
+                n += poids;
+            }
+            if n > 0.0 {
+                let local = [(sx / n + 0.5) * CASE - 500.0, (sy / n + 0.5) * CASE - 500.0];
+                fumees.write(Fumee { de: Pos { tile: f.id, local } });
+            }
+        }
+    }
+}
+
+/// Threads des ticks chargés et des précalculs : ceux de la simulation (`--threads`), sinon
+/// tous ; le résultat n'en dépend pas.
+pub fn fils() -> usize {
+    bevy::tasks::ComputeTaskPool::try_get()
+        .map(|p| p.thread_num())
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()))
+        .max(1)
+}
+
+/// Combustible d'une tile, lu dans la publication (tâche de fond).
+pub fn lire_combustible(p: Option<&crate::tiles::publication::Publication>, table: &[u8; 16], t: TileId) -> Vec<u8> {
+    match crate::tiles::charger(p, t) {
+        Ok(terr) => combustibles(table, &terr.occupation),
+        Err(_) => vec![AUCUN; CELLS],
+    }
+}
+
+/// Joue les événements d'un tick en deux phases (par tile sur `fils` threads) : allumer et
+/// éteindre, puis, l'état figé, programmer fins et voisines. Le même résultat sur un thread : les
+/// paquets de l'agenda sont triés avant d'être joués.
+fn jouer(
+    inc: &mut Incendies,
+    tick: u64,
+    evs: Vec<u64>,
+    fils: usize,
+    catalogue: &Catalogue,
+    meteos: &BTreeMap<TileId, MeteoLocale>,
+    graine: u64,
+) {
+    let n = inc.tuiles.len().max(1);
+    let par = n.div_ceil(fils);
+    let mut parts: Vec<Vec<(bool, bool, u32, u32)>> = (0..fils).map(|_| Vec::new()).collect();
+    for e in evs {
+        let (pre, eteindre, ti, k) = lire(e);
+        parts[ti as usize / par].push((pre, eteindre, ti, k));
+    }
+    // Phase 1 : chaque thread a ses tiles.
+    let resultats: Vec<(Vec<(u32, u32)>, u64)> = std::thread::scope(|s| {
+        let hs: Vec<_> = inc
+            .tuiles
+            .chunks_mut(par)
+            .zip(parts)
+            .enumerate()
+            .map(|(b, (tuiles, evs))| {
+                s.spawn(move || {
+                    let (mut nouv, mut pre_n) = (Vec::new(), 0u64);
+                    for (pre, eteindre, ti, k) in evs {
+                        let f = &mut tuiles[ti as usize - b * par];
+                        if eteindre {
+                            if f.en_feu.contient(k) {
+                                f.en_feu.oter(k);
+                                f.brulees.poser(k);
+                                f.nb_en_feu -= 1;
+                                f.nb_brulees += 1;
+                                f.version = tick;
+                            }
+                        } else if !f.en_feu.contient(k)
+                            && !f.brulees.contient(k)
+                            && f.comb.get(k as usize).is_some_and(|&c| c != AUCUN)
+                        {
+                            f.en_feu.poser(k);
+                            f.promises.oter(k);
+                            f.nb_en_feu += 1;
+                            f.version = tick;
+                            if pre { pre_n += 1 } else { nouv.push((ti, k)) }
+                        }
+                    }
+                    (nouv, pre_n)
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap_or_default()).collect()
+    });
+    let precalculees: u64 = resultats.iter().map(|r| r.1).sum();
+    let nouvelles: Vec<Vec<(u32, u32)>> = resultats.into_iter().map(|r| r.0).collect();
+    // Tiles voisines des cases allumées au bord : connues du feu avant de programmer.
+    let g = GRID as i32;
+    for &(ti, k) in nouvelles.iter().flatten() {
+        let (i, j) = ((k as usize % GRID) as i32, (k as usize / GRID) as i32);
+        if i > 0 && j > 0 && i < g - 1 && j < g - 1 {
+            continue;
+        }
+        let id = inc.tuiles[ti as usize].id;
+        for (di, dj) in VOISINES {
+            if !((0..g).contains(&(i + di)) && (0..g).contains(&(j + dj))) {
+                inc.indice(voisine(id, i, j, di, dj).0);
+            }
+        }
+    }
+    // Phase 2 : programmer, l'état figé.
+    let lecteur = Lecteur { feu: inc, catalogue, meteos, graine };
+    let lecteur = &lecteur;
+    let suites: Vec<Vec<(u64, u64)>> = std::thread::scope(|s| {
+        let hs: Vec<_> = nouvelles
+            .iter()
+            .map(|nv| {
+                s.spawn(move || {
+                    let mut out = Vec::with_capacity(nv.len() * 2);
+                    for &(ti, k) in nv {
+                        lecteur.suites(tick, ti, k, &mut out);
+                    }
+                    out
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap_or_default()).collect()
+    });
+    inc.allumees += nouvelles.iter().map(|v| v.len() as u64).sum::<u64>() + precalculees;
+    for v in suites {
+        for (quand, e) in v {
+            inc.agenda.programmer(tick, quand, e);
+        }
+    }
+}
+
+// Sauvegarde : le combustible n'est pas sauvé (relu à la reprise, comme les tiles).
+impl Sauver for Masque {
+    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
+        self.0.ecrire(w);
+    }
+    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
+        Ok(Masque(Sauver::lire(r)?))
+    }
+}
+impl Sauver for FeuDeTile {
+    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
+        self.id.ecrire(w);
+        self.en_feu.ecrire(w);
+        self.brulees.ecrire(w);
+        self.promises.ecrire(w);
+        self.nb_en_feu.ecrire(w);
+        self.nb_brulees.ecrire(w);
+        self.version.ecrire(w);
+    }
+    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
+        Ok(FeuDeTile {
+            id: Sauver::lire(r)?,
+            en_feu: Sauver::lire(r)?,
+            brulees: Sauver::lire(r)?,
+            promises: Sauver::lire(r)?,
+            comb: Vec::new(),
+            nb_en_feu: Sauver::lire(r)?,
+            nb_brulees: Sauver::lire(r)?,
+            version: Sauver::lire(r)?,
+        })
+    }
+}
+crate::sauvegarde::format::sauver_struct!(Agenda { anneau, loin, taille });
+crate::sauvegarde::format::sauver_struct!(Incendies {
+    tuiles,
+    index,
+    agenda,
+    nucleaire,
+    immediats,
+    lectures,
+    allumees
+});
 
 #[cfg(test)]
 mod tests {
@@ -498,13 +901,26 @@ mod tests {
     }
 
     #[test]
-    fn cases_brulees() {
-        let mut f = FeuDeTile::default();
+    fn masques_et_evenements() {
+        let mut m = Masque::default();
         for k in [3, 64, 249_999, 3] {
-            f.marquer(k);
+            m.poser(k);
         }
-        assert_eq!(f.nb_brulees, 3);
-        assert_eq!(f.cases_brulees().collect::<Vec<_>>(), vec![3, 64, 249_999]);
-        assert!(f.brulee(64) && !f.brulee(65));
+        assert_eq!(m.cases().collect::<Vec<_>>(), vec![3, 64, 249_999]);
+        assert!(m.contient(64) && !m.contient(65));
+        m.oter(64);
+        assert!(!m.contient(64));
+        let e = PRECALCULE | evenement(true, 1234, 249_999);
+        assert_eq!(lire(e), (true, true, 1234, 249_999));
+        assert_eq!(fusion(vec![1, 4, 9], vec![2, 3, 10]), vec![1, 2, 3, 4, 9, 10]);
+        let mut m = Masque::default();
+        let cases = [0u32, 1, 2, 63, 64, 65, 127, 128, 200, 249_998, 249_999];
+        for k in cases {
+            m.poser(k);
+        }
+        assert_eq!(m.plages(), Plages::depuis(cases));
+        m.0[10] = u64::MAX;
+        m.0[11] = u64::MAX;
+        assert_eq!(m.plages(), Plages::depuis(m.cases()));
     }
 }

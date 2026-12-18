@@ -546,8 +546,8 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         LogistiquePlugin,
         DeterminismePlugin,
         MeteoPlugin,
-        (FrappesPlugin, LargagesPlugin),
-        IncendiesPlugin,
+        (FrappesPlugin, LargagesPlugin, crate::dissuasion::DissuasionPlugin),
+        (IncendiesPlugin, crate::nucleaire::NucleairePlugin, crate::feu_batiments::FeuBatimentsPlugin),
         ConstructionsPlugin,
         CorpsPlugin,
         // Le contrôle après les zombies : leurs compteurs de départ.

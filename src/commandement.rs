@@ -194,7 +194,8 @@ pub fn durable(c: &Consigne) -> bool {
         | Consigne::MissionDeFeu { .. }
         | Consigne::Larguer { .. }
         | Consigne::Detacher
-        | Consigne::Rattacher { .. } => false,
+        | Consigne::Rattacher { .. }
+        | Consigne::Armer { .. } => false,
     }
 }
 

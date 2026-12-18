@@ -9,7 +9,11 @@ densite_zombies = 1.0
 type_zombie = "ordinaire"
 zones_peuplees = ["LAMB93"]
 tiles_actives = [{ zone = "LAMB93", x = [99, 106], y = [6845, 6850] }]
-sans_zombie = [{ zone = "LAMB93", x = [99, 106], y = [6845, 6850] }]
+sans_zombie = [
+    { zone = "LAMB93", x = [99, 106], y = [6845, 6850] },
+    # CTM de Rosnay (Indre) : sa garnison, pour essayer le tir de M51.
+    { zone = "LAMB93", x = [565, 566], y = [6625, 6626] },
+]
 
 # Infanterie : un groupe de combat (premier groupe : la caméra de départ se pose sur lui) et un groupe de sapeurs.
 [[scenario.groupes]]
@@ -3187,14 +3191,15 @@ cap = 58.5
 zone = "LAMB93"
 x = 105010.31
 y = 6848426.08
-type = "rafale-c-aasm"
+type = "rafale-c"
 cap = 315.0
 
 [[scenario.aeronefs]]
 zone = "LAMB93"
 x = 105002.44
 y = 6848417.74
-type = "rafale-c-aasm-incendiaire"
+type = "rafale-c"
+chargement = "aasm-incendiaire"
 cap = 315.0
 
 # Hélicoptères et drone, posés en ligne à côté de l'aérodrome.
@@ -3233,3 +3238,48 @@ x = 105346.8
 y = 6848679.07
 type = "spyranger"
 cap = 315.0
+
+# Dissuasion (G-05) : le Charles de Gaulle au large d'Ouessant, deux Rafale M sur son pont (un
+# ASMP-A, six AASM) et sa soute ; un SNLE et deux M51 ; au CTM de Rosnay, une garnison du génie
+# et du gazole pour ses groupes électrogènes.
+[[scenario.navires]]
+zone = "LAMB93"
+x = 95000.0
+y = 6843000.0
+type = "charles-de-gaulle"
+cap = 0.0
+nom = "charles-de-gaulle"
+aviation = { "f-44" = 200000.0, "aasm-hammer" = 24.0, "aasm-hammer-incendiaire" = 24.0, "asmp-a" = 4.0 }
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 95000.0
+y = 6843000.0
+type = "rafale-m"
+pont = "charles-de-gaulle"
+chargement = "asmp-a"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 95000.0
+y = 6843000.0
+type = "rafale-m"
+pont = "charles-de-gaulle"
+
+[[scenario.snle]]
+nom = "Le Triomphant"
+missile = "m51"
+nombre = 2
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 565883.0
+y = 6625713.0
+membres = ["sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur"]
+
+[[scenario.depots]]
+zone = "LAMB93"
+x = 565900.0
+y = 6625700.0
+rayon = 50.0
+stocks = { "gazole-routier" = 2000.0 }

@@ -269,7 +269,7 @@ fn observer(
         });
         let plein =
             suivi.hausse(t, Carburant, a.numero, if ty.reservoir > 0.0 { reservoir.0 / ty.reservoir } else { 1.0 });
-        let bombes = ty.emport.map(|x| f32::from(emport.0) / f32::from(x.1.max(1)));
+        let bombes = ty.emport(emport.chargement).map(|x| f32::from(emport.nombre) / f32::from(x.1.max(1)));
         let bombes = bombes.and_then(|n| suivi.hausse(t, Munitions, a.numero, n));
         let action =
             mission.or(rotation).or(largage).or(plein.map(|p| (Carburant, p))).or(bombes.map(|p| (Munitions, p)));

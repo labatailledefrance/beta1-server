@@ -357,6 +357,12 @@ impl Monde {
                     self.constructions.insert(t.tile, t);
                 }
             }
+            // Explosions nucléaires et dégâts (P-27) : le pilote ne les suit pas.
+            ServerMessage::Nucleaire { .. }
+            | ServerMessage::Votes { .. }
+            | ServerMessage::AccuseDemande { .. }
+            | ServerMessage::Dissuasion(_) => {}
+            ServerMessage::Degats { tick, .. } => self.tick = self.tick.max(tick),
             ServerMessage::Feux { tick, tiles } => {
                 self.tick = self.tick.max(tick);
                 for t in tiles {

@@ -38,6 +38,8 @@ pub mod constructions;
 pub mod controle;
 pub mod corps;
 pub mod determinisme;
+pub mod dissuasion;
+pub mod feu_batiments;
 pub mod frappes;
 pub mod incendies;
 pub mod largages;
@@ -46,6 +48,7 @@ pub mod meteo;
 pub mod navettes;
 pub mod navigation;
 pub mod navires;
+pub mod nucleaire;
 #[cfg(feature = "profilage")]
 pub mod profilage;
 pub mod reseau;

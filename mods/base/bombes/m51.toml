@@ -1,0 +1,30 @@
+#:schema ../../../schema/objet.schema.json
+# M51 (documentation/game-elements/units/naval/snle-triomphant.md) : missile balistique d'un SNLE,
+# à têtes multiples (MIRV) : dix têtes nucléaires océaniques (TNO) de 100 kt, une cible chacune,
+# choisies par le joueur (G-05). Tiré sur un vote des joueurs (H-04), l'ordre transmis par le CTM
+# de Rosnay. Valeurs publiques approchées, toutes à vérifier (D-06).
+[bombe]
+munition = "m51"
+precision = 150.0
+portee_bruit = 100000.0
+
+# Explosion aérienne à 1 km de chaque tête (G-05).
+[bombe.nucleaire]
+kt = 100.0
+hauteur = 1000.0
+tetes = 10
+
+# Transmission de l'ordre par le CTM (5 min), vol (20 min), quelle que soit la cible (CTM de
+# Rosnay) ; les têtes arrivent à quelques secondes d'écart.
+[bombe.nucleaire.balistique]
+transmission = 5.0
+vol = 20.0
+ecart_tetes = 2.0
+# Le CTM émet s'il a une garnison du génie de 10 dans son emprise (LOCATIONS, règles communes)
+# et du gazole pour ses groupes électrogènes (l'électricité régionale n'est pas simulée) : une
+# transmission en consomme 100 L, pris aux dépôts de l'emprise.
+rayon_ctm = 500.0
+garnison = 10
+unites_garnison = ["sapeur"]
+carburant = "gazole-routier"
+consommation = 100.0

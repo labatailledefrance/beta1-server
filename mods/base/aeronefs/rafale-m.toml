@@ -1,7 +1,8 @@
 #:schema ../../../schema/objet.schema.json
-# Rafale C avec six AASM Hammer incendiaires (arme fictive) (documentation/game-elements/units/aerien/rafale.md).
-# Rafale C, monoplace de l'armée de l'Air et de l'Espace, configuration d'appui air-sol :
-# six bombes sur deux lance-bombes triples. Valeurs publiques approchées, toutes à
+# Rafale M (documentation/game-elements/units/aerien/rafale.md) : monoplace de la Marine, embarqué
+# sur le Charles de Gaulle (catapulté, appontage aux brins d'arrêt). Seul porteur de l'ASMP-A
+# (G-05) : un missile sous le fuselage ; sinon six AASM Hammer, ou six AASM Hammer incendiaires
+# (arme fictive), au choix du joueur (chargements). Valeurs publiques approchées, toutes à
 # vérifier ; hauteur, débit du plein et bruit : hypothèses, à régler en tests de jeu (D-06).
 [aeronef]
 # Croisière vers la cible.
@@ -10,7 +11,7 @@ vitesse_verticale = 60.0
 # Moyenne altitude : hors de portée de tout ce qui est au sol.
 hauteur_croisiere = 6000.0
 places = 0
-carburant = "f-34"
+carburant = "f-44"
 # Environ 4 700 kg de carburant interne, sans bidons.
 reservoir = 5900.0
 # Environ 3 000 kg/h en croisière.
@@ -29,7 +30,22 @@ virage = 8.0
 vitesse_roulage = 40.0
 # Gabarit des emplacements où il stationne (B-07).
 gabarit = "chasseur"
+# Il se pose sur le pont d'un porte-avions, d'où il est catapulté.
+embarque = true
 
-[aeronef.emport]
+# Chargements d'armement (presets) : le joueur en choisit un, posé, servi par un dépôt à portée.
+[[aeronef.chargements]]
+id = "aasm"
+bombe = "aasm-hammer"
+nombre = 6
+
+[[aeronef.chargements]]
+id = "aasm-incendiaire"
 bombe = "aasm-hammer-incendiaire"
 nombre = 6
+
+# Dissuasion (G-05) : un ASMP-A, tiré sur un vote des joueurs (H-04).
+[[aeronef.chargements]]
+id = "asmp-a"
+bombe = "asmp-a"
+nombre = 1

@@ -63,6 +63,10 @@ struct Args {
     /// chaque minute.
     #[arg(long, value_name = "INSTANTANE", conflicts_with = "sauvegardes")]
     banc: Option<PathBuf>,
+    /// En-tête HTTP de l'adresse du client, posé par le proxy de confiance (Traefik : `x-real-ip`),
+    /// seul à joindre le serveur : l'identité d'un votant (H-04) ; sans lui, l'adresse du pair.
+    #[arg(long, value_name = "EN-TETE")]
+    entete_ip: Option<String>,
     /// Test de déterminisme : exécute N ticks sans attente, affiche le hash d'état et sort.
     #[arg(long, value_name = "TICKS")]
     determinism: Option<u64>,
@@ -165,12 +169,14 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         }
         eprintln!("essai : temps ×{} (--vitesse)", args.vitesse);
     }
-    let shared = Arc::new(Shared::new(
+    let mut shared = Shared::new(
         monde.camera(),
         monde.depart(),
         monde.catalogue.octets().to_vec(),
         monde.catalogue.affichage.octets().to_vec(),
-    ));
+    );
+    shared.entete_ip = args.entete_ip.clone().map(|x| x.to_ascii_lowercase());
+    let shared = Arc::new(shared);
     // Temps réel (A-02) : le tick 0 est maintenant, ou l'heure imposée par un essai.
     let horloge = match (args.depart, &monde.reprise) {
         // Reprise : le tick repris est maintenant (le monde a dormi pendant l'arrêt).

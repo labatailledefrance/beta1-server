@@ -1,0 +1,258 @@
+//! Feu des bâtiments (A-06, B-02 ; P-27).
+//!
+//! Un bâtiment est intact, **en feu** pendant une durée propre à sa classe, puis **brûlé** : il
+//! n'en reste qu'une carcasse (toit et planchers partis, murs noircis), ou un effondrement pour
+//! le bois, les constructions légères et les hangars.
+//!
+//! Ce qui l'allume :
+//! - l'**éclair** d'une explosion nucléaire, à travers ses fenêtres (rideaux, mobilier), selon la
+//!   fluence à son centre et sa classe, et le **souffle** (bâtiment éventré ou effondré :
+//!   chauffage, gaz, court-circuits), précalculés avec l'explosion ([`crate::nucleaire`]) ;
+//! - un **bâtiment voisin** en feu, d'autant plus vite qu'il est proche ;
+//! - la **végétation** qui brûle contre lui.
+//!
+//! Un bâtiment en feu allume la végétation autour de lui. Les décisions sont tirées du bâtiment,
+//! de la tile et du tick : rien ne dépend de l'ordre des threads.
+//!
+//! Seuls les bâtiments des tiles lues par le précalcul d'une explosion (la zone du souffle)
+//! brûlent.
+
+use std::collections::BTreeMap;
+
+use bevy::prelude::*;
+
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::{BATIMENT_EFFONDRE, BATIMENT_EVENTRE};
+use beta1_common::rng::{hash3, uniform};
+
+use crate::app::{Phase, ScenarioEnCours, Tick};
+use crate::incendies::{self, Allumage, Incendies};
+use crate::nucleaire::Degats;
+use crate::tiles::terrain::case;
+use crate::zombies::DT;
+
+/// Intact.
+pub const INTACT: u8 = 0;
+/// En feu.
+pub const EN_FEU: u8 = 1;
+/// Brûlé.
+pub const BRULE: u8 = 2;
+
+/// Durée du feu d'un bâtiment par classe (s ; classes de [`crate::nucleaire`] : léger, bois,
+/// maçonnerie, béton, hangar, massif, ouvrage). Ordres de grandeur, à vérifier.
+const DUREES: [f32; 7] = [900.0, 2700.0, 4500.0, 7200.0, 2400.0, 9000.0, 0.0];
+/// Classes qui s'effondrent en brûlant (les autres restent en carcasse).
+const EFFONDRE_EN_BRULANT: [bool; 7] = [true, true, false, false, true, false, false];
+/// Période des propagations (ticks) : 30 s.
+const PERIODE: u64 = 600;
+/// Chance par période qu'un bâtiment en feu allume un voisin collé (écart nul), et longueur (m)
+/// sur laquelle elle décroît avec l'écart entre leurs murs.
+const CONTAGION: f32 = 0.08;
+const ECART_CONTAGION: f32 = 6.0;
+/// Distance (m) au-delà de laquelle un bâtiment n'en allume plus un autre.
+const PORTEE: f32 = 40.0;
+/// Chance par période qu'un bâtiment léchée par la végétation en feu prenne.
+const PAR_LA_VEGETATION: f32 = 0.25;
+/// Côté des paniers du voisinage (m).
+const PANIER: f32 = 50.0;
+const PANIERS: usize = 20;
+
+/// Bâtiments d'une tile, ce que le feu en connaît (ordre de la section de la tile).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BatimentsTile {
+    /// Identifiant BD TOPO de chacun.
+    pub ids: Vec<u64>,
+    /// Centre (m, repère de la tile).
+    pub centres: Vec<[f32; 2]>,
+    /// Rayon de l'emprise (m, disque de même aire).
+    pub rayons: Vec<f32>,
+    /// Classe face au souffle et au feu.
+    pub classes: Vec<u8>,
+    /// Bâtiments de chaque panier de 50 m (20 × 20, ligne 0 au sud).
+    paniers: Vec<Vec<u32>>,
+}
+
+impl BatimentsTile {
+    /// Depuis les bâtiments lus (ids, centres, rayons, classes).
+    pub fn new(ids: Vec<u64>, centres: Vec<[f32; 2]>, rayons: Vec<f32>, classes: Vec<u8>) -> BatimentsTile {
+        let mut paniers = vec![Vec::new(); PANIERS * PANIERS];
+        for (i, c) in centres.iter().enumerate() {
+            paniers[panier(*c)].push(i as u32);
+        }
+        BatimentsTile { ids, centres, rayons, classes, paniers }
+    }
+}
+
+fn panier(c: [f32; 2]) -> usize {
+    let q = |x: f32| (((x + 500.0) / PANIER) as i32).clamp(0, PANIERS as i32 - 1) as usize;
+    q(c[1]) * PANIERS + q(c[0])
+}
+
+/// Bâtiments connus du feu et agenda de leurs allumages et extinctions.
+#[derive(Resource, Debug, Default, Clone, PartialEq)]
+pub struct FeuxBatiments {
+    /// Bâtiments des tiles lues.
+    pub tiles: BTreeMap<TileId, BatimentsTile>,
+    /// Par tick : (tile, bâtiment, s'éteint).
+    agenda: BTreeMap<u64, Vec<(TileId, u32, bool)>>,
+    /// Bâtiments en feu, brûlés.
+    pub en_feu: u64,
+    pub brules: u64,
+}
+
+impl FeuxBatiments {
+    /// Programme l'allumage (ou l'extinction) du bâtiment `i` de la tile `t` au tick `quand`.
+    pub fn programmer(&mut self, quand: u64, t: TileId, i: u32, eteindre: bool) {
+        self.agenda.entry(quand).or_default().push((t, i, eteindre));
+    }
+}
+
+/// Tirage dans [0, 1[ pour un bâtiment, un tick et un usage.
+fn tirage(graine: u64, id: u64, tick: u64, k: u64) -> f32 {
+    uniform(hash3(graine ^ k, id, tick))
+}
+
+/// Plugin du feu des bâtiments.
+pub struct FeuBatimentsPlugin;
+
+impl Plugin for FeuBatimentsPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<FeuxBatiments>().add_systems(
+            FixedUpdate,
+            bruler
+                .in_set(Phase::Combat)
+                .after(crate::nucleaire::Explosions)
+                .after(crate::unites::combat::Tirs)
+                .before(incendies::Propagation),
+        );
+    }
+}
+
+/// Allumages et extinctions de ce tick ; toutes les 30 s, le feu passe d'un bâtiment à ses
+/// voisins, à la végétation autour, et de la végétation aux bâtiments.
+fn bruler(
+    tick: Res<Tick>,
+    scenario: Res<ScenarioEnCours>,
+    incendies: Res<Incendies>,
+    mut feux: ResMut<FeuxBatiments>,
+    mut degats: ResMut<Degats>,
+    mut allumages: MessageWriter<Allumage>,
+) {
+    let t = tick.0;
+    let graine = scenario.0.as_ref().map_or(0, |s| s.graine) ^ 0x6665_7562_6174;
+    let feux = &mut *feux;
+    let mut change = false;
+    // Allumages et extinctions programmés.
+    let echus: Vec<u64> = feux.agenda.range(..=t).map(|(k, _)| *k).collect();
+    for k in echus {
+        for (tile, i, eteindre) in feux.agenda.remove(&k).unwrap_or_default() {
+            let Some(b) = feux.tiles.get(&tile) else { continue };
+            let n = b.ids.len();
+            let e = degats.tile(tile, n);
+            let Some(f) = e.feux.get_mut(i as usize) else { continue };
+            let c = usize::from(b.classes[i as usize]);
+            if !eteindre && *f == INTACT && DUREES[c] > 0.0 {
+                *f = EN_FEU;
+                let duree = DUREES[c] * (0.7 + 0.6 * tirage(graine, b.ids[i as usize], 0, 1));
+                feux.agenda.entry(t + (duree / DT) as u64).or_default().push((tile, i, true));
+                feux.en_feu += 1;
+            } else if eteindre && *f == EN_FEU {
+                *f = BRULE;
+                let reste = if EFFONDRE_EN_BRULANT[c] { BATIMENT_EFFONDRE } else { BATIMENT_EVENTRE };
+                e.etats[i as usize] = e.etats[i as usize].max(reste);
+                feux.en_feu -= 1;
+                feux.brules += 1;
+            } else {
+                continue;
+            }
+            e.version = t;
+            change = true;
+        }
+    }
+    if t.is_multiple_of(PERIODE) && !feux.tiles.is_empty() {
+        let mut nouveaux: Vec<(TileId, u32)> = Vec::new();
+        for (tile, b) in &feux.tiles {
+            let Some(etat) = degats.tiles.get(tile) else { continue };
+            for (i, &f) in etat.feux.iter().enumerate() {
+                if f != EN_FEU {
+                    continue;
+                }
+                let (c, r) = (b.centres[i], b.rayons[i]);
+                let p = Pos { tile: *tile, local: c };
+                // Vers la végétation : quatre points sur un cercle à 3 m des murs.
+                for k in 0..4u64 {
+                    let a = std::f32::consts::TAU * tirage(graine, b.ids[i], t, 10 + k);
+                    allumages.write(Allumage { pos: p.offset([(r + 3.0) * a.cos(), (r + 3.0) * a.sin()]) });
+                }
+                // Vers les voisins : les paniers autour, cette tile et les voisines.
+                for dj in -1..=1 {
+                    for di in -1..=1 {
+                        let q = p.offset([di as f32 * PANIER, dj as f32 * PANIER]).normalized();
+                        let Some(v) = feux.tiles.get(&q.tile) else { continue };
+                        let Some(ev) = degats.tiles.get(&q.tile) else { continue };
+                        for &j in &v.paniers[panier(q.local)] {
+                            if (q.tile == *tile && j as usize == i) || ev.feux.get(j as usize) != Some(&INTACT) {
+                                continue;
+                            }
+                            let w = p.vector_to(Pos { tile: q.tile, local: v.centres[j as usize] });
+                            let d = w[0].hypot(w[1]);
+                            if d > PORTEE {
+                                continue;
+                            }
+                            let ecart = (d - r - v.rayons[j as usize]).max(0.0);
+                            let chance = CONTAGION * (-ecart / ECART_CONTAGION).exp();
+                            if tirage(graine, v.ids[j as usize] ^ b.ids[i], t, 2) < chance {
+                                nouveaux.push((q.tile, j));
+                            }
+                        }
+                    }
+                }
+            }
+            // Depuis la végétation : seize points sur un cercle à 2 m des murs.
+            let Some(veg) = incendies.tuile(*tile).filter(|v| v.nb_en_feu > 0) else { continue };
+            for (i, &f) in etat.feux.iter().enumerate() {
+                if f != INTACT || DUREES[usize::from(b.classes[i])] <= 0.0 {
+                    continue;
+                }
+                let (c, r) = (b.centres[i], b.rayons[i] + 2.0);
+                let leche = (0..16).any(|k| {
+                    let a = std::f32::consts::TAU * k as f32 / 16.0;
+                    let p = Pos { tile: *tile, local: c }.offset([r * a.cos(), r * a.sin()]).normalized();
+                    let feu = if p.tile == *tile { Some(veg) } else { incendies.tuile(p.tile) };
+                    feu.zip(case(p.local)).is_some_and(|(v, k)| v.en_feu.contient(k as u32))
+                });
+                if leche && tirage(graine, b.ids[i], t, 3) < PAR_LA_VEGETATION {
+                    nouveaux.push((*tile, i as u32));
+                }
+            }
+        }
+        nouveaux.sort_unstable();
+        nouveaux.dedup();
+        for (tile, i) in nouveaux {
+            feux.agenda.entry(t + 1).or_default().push((tile, i, false));
+        }
+    }
+    if change {
+        degats.version = t;
+    }
+    // Journal : chaque minute.
+    if t.is_multiple_of(1200) && feux.en_feu + feux.brules > 0 {
+        let programmes: usize = feux.agenda.values().map(Vec::len).sum();
+        debug!("bâtiments, tick {t} : {} en feu, {} brûlés, {programmes} programmés", feux.en_feu, feux.brules);
+    }
+}
+
+// Instantané : les bâtiments connus (voisinage recalculé), l'agenda, les compteurs.
+impl crate::sauvegarde::format::Sauver for BatimentsTile {
+    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
+        self.ids.ecrire(w);
+        self.centres.ecrire(w);
+        self.rayons.ecrire(w);
+        self.classes.ecrire(w);
+    }
+    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
+        let (ids, centres, rayons, classes) = (Vec::lire(r)?, Vec::lire(r)?, Vec::lire(r)?, Vec::lire(r)?);
+        Ok(BatimentsTile::new(ids, centres, rayons, classes))
+    }
+}
+crate::sauvegarde::format::sauver_struct!(FeuxBatiments { tiles, agenda, en_feu, brules });

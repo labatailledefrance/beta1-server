@@ -3188,28 +3188,32 @@ cargaison = { "barbeles-et-piquets" = 1200.0, "bois" = 8000.0, "gabions-hesco" =
 zone = "LAMB93"
 x = 105010.31
 y = 6848426.08
-type = "rafale-c-aasm-incendiaire"
+type = "rafale-c"
+chargement = "aasm-incendiaire"
 cap = 315.0
 
 [[scenario.aeronefs]]
 zone = "LAMB93"
 x = 105002.44
 y = 6848417.74
-type = "rafale-c-aasm-incendiaire"
+type = "rafale-c"
+chargement = "aasm-incendiaire"
 cap = 315.0
 
 [[scenario.aeronefs]]
 zone = "LAMB93"
 x = 104966.49
 y = 6848394.07
-type = "rafale-c-aasm-incendiaire"
+type = "rafale-c"
+chargement = "aasm-incendiaire"
 cap = 337.5
 
 [[scenario.aeronefs]]
 zone = "LAMB93"
 x = 104955.7
 y = 6848389.88
-type = "rafale-c-aasm-incendiaire"
+type = "rafale-c"
+chargement = "aasm-incendiaire"
 cap = 337.5
 
 # NH90 : l'insertion héliportée près du bourg.

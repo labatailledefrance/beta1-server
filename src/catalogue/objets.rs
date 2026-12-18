@@ -230,12 +230,16 @@ impl Ressource {
 pub struct Bombe {
     /// Munition (identifiant d'un objet `ressource`).
     pub munition: String,
-    /// Distance au point visé sous laquelle l'aéronef la largue (km).
-    #[schemars(range(min = 0.1, max = 100.0))]
-    pub portee_largage: f64,
-    /// Vitesse moyenne de son vol, du largage à l'impact (m/s).
-    #[schemars(range(min = 10.0, max = 1000.0))]
-    pub vitesse: f64,
+    /// Distance au point visé sous laquelle l'aéronef la largue (km) ; sans objet pour un
+    /// missile balistique.
+    #[serde(default)]
+    #[schemars(range(min = 0.1, max = 1000.0))]
+    pub portee_largage: Option<f64>,
+    /// Vitesse moyenne de son vol, du largage à l'impact (m/s) ; sans objet pour un missile
+    /// balistique.
+    #[serde(default)]
+    #[schemars(range(min = 10.0, max = 3000.0))]
+    pub vitesse: Option<f64>,
     /// Écart de l'impact au point visé, au plus (m), quand un JTAC guide la frappe.
     #[schemars(range(min = 0.0, max = 500.0))]
     pub precision: f64,
@@ -244,10 +248,12 @@ pub struct Bombe {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 1000.0))]
     pub ecart_sans_guidage: Option<f64>,
-    /// Rayon où le souffle tue à coup sûr (m).
+    /// Rayon où le souffle tue à coup sûr (m) ; 0 par défaut (une charge nucléaire a ses lois).
+    #[serde(default)]
     #[schemars(range(min = 0.0, max = 1000.0))]
     pub rayon_letal: f64,
     /// Rayon où le souffle peut encore tuer, de moins en moins (m), au moins le rayon létal.
+    #[serde(default)]
     #[schemars(range(min = 0.0, max = 2000.0))]
     pub rayon_souffle: f64,
     /// Rayon où elle allume la végétation (m) ; 0 : elle n'allume rien.
@@ -255,14 +261,96 @@ pub struct Bombe {
     #[schemars(range(min = 0.0, max = 1000.0))]
     pub rayon_feu: f64,
     /// Portée du bruit de l'explosion (m) : les zombies qui l'entendent y vont.
-    #[schemars(range(min = 0.0, max = 50000.0))]
+    #[schemars(range(min = 0.0, max = 100000.0))]
     pub portee_bruit: f64,
+    /// Charge nucléaire (G-05) : une explosion aérienne au-dessus de chaque point visé.
+    #[serde(default)]
+    pub nucleaire: Option<ChargeNucleaire>,
+}
+
+/// Charge nucléaire d'une bombe ou d'un missile (G-05). Valeurs publiques, à vérifier (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ChargeNucleaire {
+    /// Rendement d'une tête (kt).
+    #[schemars(range(min = 0.1, max = 1000.0))]
+    pub kt: f64,
+    /// Hauteur de l'explosion au-dessus du sol (m).
+    #[schemars(range(min = 0.0, max = 5000.0))]
+    pub hauteur: f64,
+    /// Têtes (MIRV), une cible chacune ; 1 par défaut.
+    #[serde(default = "une_tete")]
+    #[schemars(range(min = 1, max = 16))]
+    pub tetes: u8,
+    /// Missile balistique tiré d'un SNLE, sur ordre transmis par le CTM ; absent : tiré d'un avion.
+    #[serde(default)]
+    pub balistique: Option<Balistique>,
+}
+
+fn une_tete() -> u8 {
+    1
+}
+
+/// Missile balistique d'un SNLE : délais et ce qu'il faut au CTM pour transmettre l'ordre.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Balistique {
+    /// Transmission de l'ordre par le CTM, une fois le vote acquis (min).
+    #[schemars(range(min = 0.0, max = 120.0))]
+    pub transmission: f64,
+    /// Vol du missile, quelle que soit la cible (min).
+    #[schemars(range(min = 0.1, max = 120.0))]
+    pub vol: f64,
+    /// Écart entre l'arrivée de deux têtes (s).
+    #[schemars(range(min = 0.0, max = 600.0))]
+    pub ecart_tetes: f64,
+    /// Rayon de l'emprise du CTM autour du lieu (m).
+    #[schemars(range(min = 10.0, max = 5000.0))]
+    pub rayon_ctm: f64,
+    /// Garnison du génie : au moins ce nombre d'unités de `unites_garnison` dans l'emprise.
+    #[schemars(range(min = 0, max = 1000))]
+    pub garnison: u16,
+    /// Types d'unités qui comptent pour la garnison (identifiants d'objets `unite`).
+    pub unites_garnison: Vec<String>,
+    /// Carburant des groupes électrogènes du CTM (identifiant d'un objet `ressource`), pris
+    /// aux dépôts de l'emprise.
+    pub carburant: String,
+    /// Carburant consommé par une transmission (unité de la ressource).
+    #[schemars(range(min = 0.0, max = 100000.0))]
+    pub consommation: f64,
 }
 
 impl Bombe {
     fn verifier(&self, erreurs: &mut Vec<String>) {
-        borne("portee_largage", self.portee_largage, 0.1, 100.0, erreurs);
-        borne("vitesse", self.vitesse, 10.0, 1000.0, erreurs);
+        let balistique = self.nucleaire.as_ref().is_some_and(|n| n.balistique.is_some());
+        match (self.portee_largage, self.vitesse) {
+            (Some(p), Some(v)) => {
+                borne("portee_largage", p, 0.1, 1000.0, erreurs);
+                borne("vitesse", v, 10.0, 3000.0, erreurs);
+            }
+            _ if balistique => {}
+            _ => erreurs.push("portee_largage et vitesse : obligatoires, sauf pour un missile balistique".into()),
+        }
+        if let Some(n) = &self.nucleaire {
+            borne("nucleaire.kt", n.kt, 0.1, 1000.0, erreurs);
+            borne("nucleaire.hauteur", n.hauteur, 0.0, 5000.0, erreurs);
+            if !(1..=beta1_common::catalogue::MAX_TETES).contains(&usize::from(n.tetes)) {
+                erreurs.push(format!("nucleaire.tetes = {} hors des bornes [1, 16]", n.tetes));
+            }
+            if n.tetes > 1 && n.balistique.is_none() {
+                erreurs.push("nucleaire.tetes : plusieurs têtes pour un missile balistique seulement".into());
+            }
+            if let Some(b) = &n.balistique {
+                borne("nucleaire.balistique.transmission", b.transmission, 0.0, 120.0, erreurs);
+                borne("nucleaire.balistique.vol", b.vol, 0.1, 120.0, erreurs);
+                borne("nucleaire.balistique.ecart_tetes", b.ecart_tetes, 0.0, 600.0, erreurs);
+                borne("nucleaire.balistique.rayon_ctm", b.rayon_ctm, 10.0, 5000.0, erreurs);
+                borne("nucleaire.balistique.consommation", b.consommation, 0.0, 100000.0, erreurs);
+                if b.garnison > 0 && b.unites_garnison.is_empty() {
+                    erreurs.push("nucleaire.balistique.unites_garnison vide avec une garnison".into());
+                }
+            }
+        }
         borne("precision", self.precision, 0.0, 500.0, erreurs);
         if let Some(e) = self.ecart_sans_guidage {
             borne("ecart_sans_guidage", e, 0.0, 1000.0, erreurs);
@@ -273,7 +361,7 @@ impl Bombe {
         borne("rayon_letal", self.rayon_letal, 0.0, 1000.0, erreurs);
         borne("rayon_souffle", self.rayon_souffle, 0.0, 2000.0, erreurs);
         borne("rayon_feu", self.rayon_feu, 0.0, 1000.0, erreurs);
-        borne("portee_bruit", self.portee_bruit, 0.0, 50000.0, erreurs);
+        borne("portee_bruit", self.portee_bruit, 0.0, 100000.0, erreurs);
         if self.rayon_souffle < self.rayon_letal {
             erreurs.push("rayon_souffle inférieur à rayon_letal".to_owned());
         }
@@ -302,10 +390,15 @@ pub struct Combustible {
     /// Humidité de l'air (%) à partir de laquelle le feu ne se propage plus.
     #[schemars(range(min = 0.0, max = 100.0))]
     pub humidite_extinction: f64,
+    /// Seuil médian d'allumage par l'éclair d'une explosion nucléaire, air sec (cal/cm²) : à
+    /// 100 kt et à 300 kt (Glasstone et Dolan, table 7.40), interpolé entre les deux (G-05).
+    pub seuils_allumage: [f64; 2],
 }
 
 impl Combustible {
     fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("seuils_allumage[0]", self.seuils_allumage[0], 0.1, 100.0, erreurs);
+        borne("seuils_allumage[1]", self.seuils_allumage[1], 0.1, 100.0, erreurs);
         borne("vitesse", self.vitesse, 0.01, 1000.0, erreurs);
         borne("duree", self.duree, 0.05, 600.0, erreurs);
         borne("facteur_vent", self.facteur_vent, 0.0, 2.0, erreurs);
@@ -647,6 +740,23 @@ pub struct Scenario {
     /// Stocks partiels des lieux d'une catégorie de `lieux.bin` (G-06) : un dépôt par lieu.
     #[serde(default)]
     pub stocks_lieux: Vec<StocksLieux>,
+    /// SNLE en patrouille (G-05) : invisibles, ils ne font que tirer leurs missiles.
+    #[serde(default)]
+    pub snle: Vec<SnlePose>,
+}
+
+/// SNLE en patrouille au départ : invisible, sans besoins logistiques.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SnlePose {
+    /// Nom affiché : un nom propre (« Le Triomphant »).
+    #[schemars(length(min = 1, max = 64))]
+    pub nom: String,
+    /// Missile (identifiant d'un objet `bombe` balistique).
+    pub missile: String,
+    /// Missiles à bord.
+    #[schemars(range(min = 0, max = 64))]
+    pub nombre: u16,
 }
 
 /// Stocks partiels des lieux d'une catégorie (bases et dépôts militaires, dépôts pétroliers,
@@ -727,6 +837,14 @@ pub struct AeronefPose {
     /// limite de son fret ; aucun par défaut.
     #[serde(default)]
     pub cargaison: std::collections::BTreeMap<String, f64>,
+    /// Chargement d'armement au départ (identifiant d'un de ses `chargements`), armé ; le
+    /// premier par défaut.
+    #[serde(default)]
+    pub chargement: Option<String>,
+    /// Posé sur le pont d'envol de ce navire (son `nom`), qui le précède, au premier spot libre ;
+    /// sa position est alors celle du navire.
+    #[serde(default)]
+    pub pont: Option<String>,
 }
 
 fn plein() -> f64 {
@@ -1355,6 +1473,16 @@ parametres_sante! {
     stabilisation: [0.0, 1.0],
     /// Matériel médical par heure pour stabiliser un blessé grave.
     materiel_stabilisation_par_heure: [0.0, 100.0],
+    /// Explosion nucléaire (G-05) : fluence (cal/cm²) qui tue un humain exposé (brûlures).
+    brulure_mortelle: [0.1, 1000.0],
+    /// Fluence (cal/cm²) qui blesse un humain exposé, sous la mortelle.
+    brulure_blessure: [0.1, 1000.0],
+    /// Surpression de crête (psi) qui tue un humain.
+    souffle_mortel: [0.1, 1000.0],
+    /// Surpression de crête (psi) qui blesse un humain, sous la mortelle.
+    souffle_blessure: [0.1, 1000.0],
+    /// Fluence (cal/cm²) qui enflamme un zombie exposé.
+    brulure_zombie: [0.1, 1000.0],
 }
 
 /// Ressources des règles de santé (identifiants d'objets `ressource`).
@@ -1662,9 +1790,9 @@ pub struct Aeronef {
     /// Avion : il décolle et atterrit sur une piste en dur, et ne tient pas en l'air sur place.
     #[serde(default)]
     pub voilure_fixe: Option<VoilureFixe>,
-    /// Bombes emportées, plein fait.
+    /// Chargements d'armement possibles (presets), le premier au départ ; aucun par défaut.
     #[serde(default)]
-    pub emport: Option<Emport>,
+    pub chargements: Vec<Chargement>,
     /// Fret d'un avion de transport, comme celui d'un véhicule logistique (D-05) : des lots
     /// chargés et déchargés posé, à un dépôt à portée ; absent : passagers seulement.
     #[serde(default)]
@@ -1765,6 +1893,10 @@ pub struct PontEnvol {
     /// Spots, dans l'ordre où ils se remplissent (1 à 16) : écart au milieu du navire (m), vers
     /// l'avant et vers bâbord.
     pub spots: Vec<[f64; 2]>,
+    /// Catapultes et brins d'arrêt (porte-avions) : les avions embarqués s'y posent aussi ; non
+    /// par défaut.
+    #[serde(default)]
+    pub avions: bool,
 }
 
 impl Navire {
@@ -1832,13 +1964,19 @@ pub struct VoilureFixe {
     pub vitesse_roulage: f64,
     /// Gabarit : les emplacements où il stationne, du même gabarit ou d'un plus grand (B-07).
     pub gabarit: GabaritAvion,
+    /// Embarqué : il se pose aussi sur le pont d'un porte-avions, d'où il est catapulté ; non
+    /// par défaut.
+    #[serde(default)]
+    pub embarque: bool,
 }
 
-/// Bombes emportées par un aéronef.
+/// Un chargement d'armement d'un aéronef (preset) : des bombes d'un seul type.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub struct Emport {
-    /// Bombe (identifiant d'un objet `bombe`).
+pub struct Chargement {
+    /// Identifiant, unique dans l'aéronef (clé de traduction `chargement-<id>`).
+    pub id: String,
+    /// Bombe ou missile (identifiant d'un objet `bombe`, pas balistique).
     pub bombe: String,
     /// Nombre.
     #[schemars(range(min = 1, max = 64))]
@@ -1873,10 +2011,19 @@ impl Aeronef {
                 erreurs.push("voilure_fixe.vitesse_roulage supérieure à vitesse_min".to_owned());
             }
         }
-        if let Some(e) = &self.emport
-            && !(1..=64).contains(&e.nombre)
-        {
-            erreurs.push(format!("emport.nombre = {} hors des bornes [1, 64]", e.nombre));
+        if self.chargements.len() > beta1_common::catalogue::MAX_CHARGEMENTS {
+            erreurs.push(format!("{} chargements : 8 au plus", self.chargements.len()));
+        }
+        for (k, c) in self.chargements.iter().enumerate() {
+            if !(1..=64).contains(&c.nombre) {
+                erreurs.push(format!("chargements[{k}].nombre = {} hors des bornes [1, 64]", c.nombre));
+            }
+            if !beta1_common::catalogue::identifiant_valide(&c.id) {
+                erreurs.push(format!("chargements[{k}].id « {} » : identifiant invalide", c.id));
+            }
+            if self.chargements[..k].iter().any(|x| x.id == c.id) {
+                erreurs.push(format!("chargements[{k}].id « {} » en double", c.id));
+            }
         }
         if let Some(f) = &self.fret {
             f.verifier("fret", erreurs);

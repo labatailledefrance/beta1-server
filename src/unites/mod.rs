@@ -1205,7 +1205,8 @@ fn appliquer_ordres(
                 | Consigne::Detacher
                 | Consigne::Rattacher { .. }
                 | Consigne::NavetteLargage { .. }
-                | Consigne::Transborder { .. } => continue,
+                | Consigne::Transborder { .. }
+                | Consigne::Armer { .. } => continue,
             };
             let (e, _, ordre, dedans, _) = &mut liste[k];
             // Entrée : elle sort pour tout autre ordre que tenir ou rester dans ce bâtiment.
