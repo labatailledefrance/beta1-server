@@ -1,11 +1,9 @@
 //! Frappes (SYSTEMES, appuis-feux ; D-02) : bombes guidées en vol, puis explosions.
 //!
-//! Un avion largue une bombe ([`Largage`], phase Mouvement) ; guidée, elle vole
-//! seule jusqu'à son point visé, à sa vitesse moyenne, et y explose au tick
-//! calculé au largage, à sa précision près ([`Explosion`], phase Combat). Chaque
-//! plugin y réagit pour ce qui le regarde : les zombies et les fantassins pris
-//! dans le souffle, le bruit qui attire les zombies, le feu d'une bombe
-//! incendiaire ([`crate::incendies`]).
+//! Un avion largue une bombe ([`Largage`], phase Mouvement), une pièce d'artillerie tire un obus
+//! ou une roquette ; guidée, elle vole seule jusqu'à son point visé, à sa vitesse moyenne, et y
+//! explose au tick calculé au largage, à sa précision près. Son explosion est fixée dès le
+//! largage ([`crate::explosions::Tir`]) : chaque domaine en applique l'effet (G-05).
 //!
 //! L'heure et le point d'impact ne dépendent que du largage : comme un message
 //! programmé à une date fixe, il tombe au même tick quel que soit le nombre de threads.
@@ -15,9 +13,8 @@
 //! ([`crate::catalogue::TypeBombe::ecart_sans_guidage`]). Le JTAC ne déclenche rien : il rend
 //! précises les frappes ordonnées par le joueur.
 //!
-//! Une arme **nucléaire** (ASMP-A, G-05) n'a pas d'explosion ordinaire : son tir fixe au
-//! lancement celle de [`crate::explosions`] ([`crate::explosions::TirNucleaire`]), au tick de son
-//! arrivée ; elle n'active pas les tiles de son point d'impact (le feu brûle dans les inertes).
+//! Une arme **nucléaire** (ASMP-A, G-05) explose de même, en l'air ; elle n'active pas les tiles de
+//! son point d'impact (le feu brûle dans les inertes).
 //!
 //! En vol, une bombe est une unité qu'on voit et qu'on suit : elle prend un numéro
 //! dans la suite des unités, et sa position à chaque tick se déduit du largage
@@ -54,17 +51,6 @@ pub struct Largage {
     pub rang: u16,
     /// Obus : trajectoire balistique depuis le sol ; sinon, bombe planante.
     pub balistique: bool,
-}
-
-/// Une bombe explose (phase Combat, dans [`Explosions`]).
-#[derive(Message, Debug, Clone, Copy, PartialEq)]
-pub struct Explosion {
-    /// Point d'impact.
-    pub pos: Pos,
-    /// Bombe.
-    pub bombe: IdBombe,
-    /// Identifiant de l'explosion (hasard des effets).
-    pub id: u64,
 }
 
 /// Une bombe en vol.
@@ -135,7 +121,7 @@ pub struct Bilan {
     pub explosions: u64,
 }
 
-/// Lancement des bombes et explosions : les effets se rangent après.
+/// Lancement des bombes, et leur arrivée : les explosions viennent après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Explosions;
 
@@ -144,14 +130,10 @@ pub struct FrappesPlugin;
 
 impl Plugin for FrappesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Largage>()
-            .add_message::<Explosion>()
-            .init_resource::<BombesEnVol>()
-            .init_resource::<Bilan>()
-            .add_systems(
-                FixedUpdate,
-                (lancer, exploser).chain().in_set(Phase::Combat).in_set(Explosions).after(crate::unites::Tirs),
-            );
+        app.add_message::<Largage>().init_resource::<BombesEnVol>().init_resource::<Bilan>().add_systems(
+            FixedUpdate,
+            (lancer, exploser).chain().in_set(Phase::Combat).in_set(Explosions).after(crate::unites::Tirs),
+        );
     }
 }
 
@@ -167,7 +149,7 @@ fn lancer(
     mut prochain: ResMut<ProchaineUnite>,
     mut activer: MessageWriter<ActiverTile>,
     guides: Query<(&Unite, &Mobile, Option<&Sante>)>,
-    mut nucleaires: MessageWriter<crate::explosions::TirNucleaire>,
+    mut tirs: MessageWriter<crate::explosions::Tir>,
 ) {
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let mut nouvelles = false;
@@ -194,14 +176,7 @@ fn lancer(
         let pos = l.vise.offset([ecart * angle.cos(), ecart * angle.sin()]);
         let numero = prochain.0;
         prochain.0 += 1;
-        if let Some(n) = &b.nucleaire {
-            nucleaires.write(crate::explosions::TirNucleaire {
-                pos,
-                kt: n.kt,
-                hauteur: n.hauteur,
-                tick: tick.0 + ticks,
-            });
-        }
+        tirs.write(crate::explosions::Tir { pos, bombe: l.bombe, tick: tick.0 + ticks, id });
         en_vol.0.push(BombeEnVol {
             impact: tick.0 + ticks,
             pos,
@@ -240,24 +215,11 @@ fn lancer(
     }
 }
 
-/// Fait exploser les bombes arrivées, dans l'ordre (une arme nucléaire a la sienne).
-fn exploser(
-    tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
-    mut en_vol: ResMut<BombesEnVol>,
-    mut explosions: MessageWriter<Explosion>,
-    mut bilan: ResMut<Bilan>,
-) {
+/// Les bombes arrivées quittent le vol : leur explosion a lieu ([`crate::explosions`]).
+fn exploser(tick: Res<Tick>, mut en_vol: ResMut<BombesEnVol>, mut bilan: ResMut<Bilan>) {
     let n = en_vol.0.iter().take_while(|b| b.impact <= tick.0).count();
-    if n == 0 {
-        return;
-    }
-    for b in en_vol.0.drain(..n) {
-        if catalogue.bombe(b.bombe).is_none_or(|t| t.nucleaire.is_none()) {
-            explosions.write(Explosion { pos: b.pos, bombe: b.bombe, id: b.id });
-        }
-        bilan.explosions += 1;
-    }
+    en_vol.0.drain(..n);
+    bilan.explosions += n as u64;
 }
 
 crate::sauvegarde::format::sauver_struct!(BombeEnVol {

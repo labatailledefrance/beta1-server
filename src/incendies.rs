@@ -49,7 +49,8 @@ use beta1_common::tile::sections::{CELLS, GRID};
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, TypeCombustible};
-use crate::frappes::{Explosion, Explosions};
+use crate::explosions::Eclair;
+use crate::frappes::Explosions;
 use crate::meteo::{Horloge, Meteo};
 use crate::sauvegarde::format::Sauver;
 use crate::tiles::terrain::{CASE, case};
@@ -540,12 +541,12 @@ impl Plugin for IncendiesPlugin {
 /// Les allumages de ce tick : bombes incendiaires, flammes et zombies en feu.
 fn allumer(
     catalogue: Res<Catalogue>,
-    mut explosions: MessageReader<Explosion>,
+    mut eclairs: MessageReader<Eclair>,
     mut allumages: MessageReader<Allumage>,
     mut incendies: ResMut<Incendies>,
 ) {
     let mut cases: Vec<Pos> = allumages.read().map(|a| a.pos).collect();
-    for x in explosions.read() {
+    for Eclair(x) in eclairs.read() {
         let Some(b) = catalogue.bombe(x.bombe) else { continue };
         if b.rayon_feu <= 0.0 {
             continue;

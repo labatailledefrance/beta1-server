@@ -1,33 +1,38 @@
-//! Explosions (G-05, B-02 ; P-27) : une explosion est un seul événement physique, chaque domaine
-//! en applique l'effet sur ce qu'il possède.
+//! Explosions (G-05, B-02 ; P-27) : une explosion est un seul événement physique, quelle que soit
+//! l'arme ; chaque domaine en applique l'effet sur ce qu'il possède.
 //!
-//! Pour l'instant, les explosions nucléaires : un ASMP-A lâché par un avion ([`crate::frappes`]),
-//! une tête de M51 ([`crate::dissuasion`]). Les bombes, obus, roquettes et missiles y viendront,
-//! décrits par leur rendement (G-05).
+//! Un tir ([`Tir`]) vient d'une bombe larguée par un avion, d'un obus ou d'une roquette
+//! ([`crate::frappes`]), ou d'une tête de M51 ([`crate::dissuasion`]). Il fixe l'explosion dès qu'il
+//! part ([`Explosion`]) : point, tick de l'arrivée de l'arme, rendement et hauteur, aux lois de
+//! `beta1_common::nucleaire` (surpression de Brode à l'échelle W^⅓, fluence d'une arme
+//! nucléaire). Une arme nucléaire y ajoute sa graine et la météo de son tick
+//! ([`ExplosionNucleaire`]) : les clients en refont l'allumage.
 //!
-//! Un tir ([`TirNucleaire`]) fixe l'explosion dès qu'il part ([`ExplosionNucleaire`]) : point,
-//! rendement, hauteur, tick de l'arrivée de l'arme, graine et météo, aux lois de
-//! `beta1_common::nucleaire` (surpression de Brode, fluence). L'explosion est **annoncée**
-//! ([`Annonce`]) : les domaines qui ont un long calcul à faire le lancent en tâche de fond, rendu
-//! au tick de l'explosion (A-12) : l'allumage de la végétation par la fluence
-//! ([`crate::incendies::eclair`]), l'état de chaque bâtiment sous le souffle
-//! ([`crate::batiments::souffle`]). Au tick de l'explosion part l'**éclair** ([`Eclair`]), et
-//! chaque domaine applique son effet dans [`Effets`] : le feu, les bâtiments, les humains
-//! ([`crate::unites::explosions`]), les zombies ([`crate::zombies::feu`]).
+//! L'explosion est **annoncée** ([`Annonce`]) : les domaines qui ont un long calcul à faire le
+//! lancent en tâche de fond, rendu au tick de l'explosion (A-12) : l'allumage de la végétation par
+//! la fluence ([`crate::incendies::eclair`]), les dégâts et l'allumage des bâtiments
+//! ([`crate::batiments::souffle`]). Au tick de l'explosion part l'**éclair** ([`Eclair`]), et chaque
+//! domaine applique son effet dans [`Effets`] : le feu, les bâtiments, les humains
+//! ([`crate::unites::explosions`] : souffle, éclats, éclair), les zombies
+//! ([`crate::zombies::feu`] : souffle, éclair). Son bruit, à la portée de son arme, attire les
+//! zombies ([`crate::zombies::chasse`]).
 //!
-//! L'explosion reste dans l'état toute la partie ([`Nucleaires`]) et part vers les clients, qui
+//! Une explosion est **ponctuelle** : les explosions à venir sont gardées ([`AVenir`]), puis
+//! oubliées. Seules les explosions nucléaires, qui marquent le sol (sol roussi, ombres de
+//! l'éclair), restent dans l'état toute la partie ([`Nucleaires`]) et partent vers les clients, qui
 //! en tirent l'éclair, le souffle, le nuage et leur propre allumage (C-07). Un instantané repris
 //! annonce de nouveau les explosions encore à venir : leurs calculs sont relancés.
 
 use bevy::prelude::*;
 
 use beta1_common::allumage;
-use beta1_common::geo::Pos;
-use beta1_common::nucleaire::{CAL_CM2, Explosion, PSI};
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::nucleaire::{CAL_CM2, PSI};
 use beta1_common::protocol::{ExplosionNucleaire, NUCLEAIRES_MAX};
+use beta1_common::rng::hash3;
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
-use crate::catalogue::Catalogue;
+use crate::catalogue::{Catalogue, IdBombe};
 use crate::meteo::{Horloge, Meteo};
 use crate::tiles::Donnees;
 
@@ -47,32 +52,97 @@ pub struct Eclairs;
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Effets;
 
-/// Un tir : l'explosion de `kt` kilotonnes à `hauteur` au-dessus de `pos`, au tick `tick`
-/// (l'arrivée de l'arme, au moins le tick suivant).
+/// Un tir : la bombe `bombe` (bombe, obus, roquette, missile, tête nucléaire) explose en `pos` au
+/// tick `tick` (l'arrivée de l'arme, au moins le tick suivant).
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
-pub struct TirNucleaire {
-    /// Point zéro.
+pub struct Tir {
+    /// Point d'impact, ou point zéro.
     pub pos: Pos,
-    /// Énergie (kt).
-    pub kt: f32,
-    /// Hauteur de l'explosion au-dessus du sol (m).
-    pub hauteur: f32,
+    /// Arme, au catalogue des bombes.
+    pub bombe: IdBombe,
     /// Tick de l'explosion.
     pub tick: u64,
+    /// Identifiant du tir : le hasard de ses effets.
+    pub id: u64,
+}
+
+/// Une explosion fixée (G-05) : un seul événement physique, quelle que soit l'arme.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Explosion {
+    /// Point d'impact, ou point zéro.
+    pub pos: Pos,
+    /// Tick de l'explosion.
+    pub tick: u64,
+    /// Identifiant : le hasard de ses effets.
+    pub id: u64,
+    /// Arme : éclats, feu, bruit.
+    pub bombe: IdBombe,
+    /// Loi du souffle et de l'éclair : rendement, hauteur.
+    pub loi: beta1_common::nucleaire::Explosion,
+    /// Arme nucléaire : graine, météo et altitude de l'explosion, envoyées aux clients.
+    pub nucleaire: Option<ExplosionNucleaire>,
+}
+
+impl Explosion {
+    /// Fluence (cal/cm²) et surpression de crête (psi) en `p`, au sol.
+    pub fn effets_en(&self, p: Pos) -> (f32, f32) {
+        let d = self.pos.distance(p);
+        let visibilite = self.nucleaire.map_or(20_000.0, |n| n.visibilite);
+        (self.loi.fluence(self.loi.oblique(d), visibilite) / CAL_CM2, self.loi.surpression(d) / PSI)
+    }
+
+    /// Distance au sol (m) jusqu'où sa surpression atteint encore `psi`.
+    pub fn portee(&self, psi: f32) -> f32 {
+        self.loi.portee_surpression(psi * PSI)
+    }
+
+    /// Tiles que touche le disque de rayon `r` (m) autour d'elle.
+    pub fn tiles(&self, r: f32) -> Vec<TileId> {
+        let n = ((r + 500.0) / 1000.0).ceil() as i32;
+        let mut v = Vec::new();
+        for dj in -n..=n {
+            for di in -n..=n {
+                let t = TileId { ix: self.pos.tile.ix + di, iy: self.pos.tile.iy + dj };
+                // Le point de la tile le plus proche (tile de 1 km centrée en local 0).
+                let c = Pos { tile: t, local: [0.0; 2] }.vector_to(self.pos);
+                if (c[0] - c[0].clamp(-500.0, 500.0)).hypot(c[1] - c[1].clamp(-500.0, 500.0)) <= r {
+                    v.push(t);
+                }
+            }
+        }
+        v
+    }
 }
 
 /// Une explosion est fixée, à un tick à venir (au tir, et de nouveau à la reprise d'un
 /// instantané) : les calculs qu'elle demande se lancent.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
-pub struct Annonce(pub ExplosionNucleaire);
+pub struct Annonce(pub Explosion);
 
 /// Une explosion a lieu à ce tick : ses effets s'en déduisent ([`Effets`]).
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
-pub struct Eclair(pub ExplosionNucleaire);
+pub struct Eclair(pub Explosion);
 
-/// Explosions de la partie, gardées toute la partie (G-05), envoyées aux clients.
+/// Explosions à venir, par (tick, identifiant) ; oubliées une fois l'éclair parti.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct AVenir(pub Vec<Explosion>);
+
+/// Explosions nucléaires de la partie, gardées toute la partie (G-05), envoyées aux clients.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct Nucleaires(pub Vec<ExplosionNucleaire>);
+
+/// Empreinte des explosions à venir et des explosions nucléaires, pour le hash d'état.
+pub fn empreinte(mut h: u64, a_venir: &AVenir, nucleaires: &Nucleaires) -> u64 {
+    use crate::determinisme::pos_bits;
+    for x in &nucleaires.0 {
+        h = hash3(h ^ pos_bits(x.pos), x.tick, x.graine);
+        h = hash3(h, u64::from(x.kt.to_bits()) | u64::from(x.hauteur.to_bits()) << 32, u64::from(x.z.to_bits()));
+    }
+    for x in &a_venir.0 {
+        h = hash3(h ^ pos_bits(x.pos), x.tick, x.id ^ u64::from(x.bombe.0) << 48);
+    }
+    h
+}
 
 /// Plugin des explosions.
 pub struct ExplosionsPlugin;
@@ -80,7 +150,8 @@ pub struct ExplosionsPlugin;
 impl Plugin for ExplosionsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Nucleaires>()
-            .add_message::<TirNucleaire>()
+            .init_resource::<AVenir>()
+            .add_message::<Tir>()
             .add_message::<Annonce>()
             .add_message::<Eclair>()
             .configure_sets(
@@ -101,115 +172,133 @@ impl Plugin for ExplosionsPlugin {
 fn tirer(
     tick: Res<Tick>,
     scenario: Res<ScenarioEnCours>,
-    horloge: Res<Horloge>,
-    meteo: Res<Meteo>,
-    donnees: Res<Donnees>,
-    mut lus: MessageReader<TirNucleaire>,
+    catalogue: Res<Catalogue>,
+    (horloge, meteo, donnees): (Res<Horloge>, Res<Meteo>, Res<Donnees>),
+    mut lus: MessageReader<Tir>,
+    mut a_venir: ResMut<AVenir>,
     mut nucleaires: ResMut<Nucleaires>,
     mut annonces: MessageWriter<Annonce>,
 ) {
     let graine_monde = scenario.0.as_ref().map_or(0, |s| s.graine);
-    let mut tirs: Vec<TirNucleaire> = lus.read().copied().collect();
+    let mut tirs: Vec<Tir> = lus.read().copied().collect();
+    if tirs.is_empty() {
+        return;
+    }
     // Dans l'ordre de leur explosion : rien ne dépend de l'ordre des messages.
-    tirs.sort_by(|a, b| {
-        (a.tick, a.pos.tile, a.pos.local[0].to_bits(), a.pos.local[1].to_bits()).cmp(&(
-            b.tick,
-            b.pos.tile,
-            b.pos.local[0].to_bits(),
-            b.pos.local[1].to_bits(),
-        ))
-    });
+    let cle = |t: &Tir| (t.tick, t.pos.tile, t.pos.local[0].to_bits(), t.pos.local[1].to_bits(), t.id);
+    tirs.sort_by_key(cle);
     for tir in tirs {
-        if nucleaires.0.len() >= NUCLEAIRES_MAX {
-            warn!("tir nucléaire refusé : {NUCLEAIRES_MAX} explosions déjà");
-            continue;
-        }
+        let Some(b) = catalogue.bombe(tir.bombe) else { continue };
         let quand = tir.tick.max(tick.0 + 1);
         let pied = tir.pos.normalized();
-        let m0 = meteo.au_point(pied, horloge.heure(quand));
-        let (visibilite, humidite) = (m0.visibilite(), f32::from(m0.humidite));
-        // Altitude de l'explosion : relief grossier au point zéro (celui du précalcul), envoyée
-        // aux clients avec la graine et la météo : ils refont l'allumage à l'identique.
-        let sol = crate::tiles::charger(donnees.0.as_deref(), pied.tile)
-            .ok()
-            .and_then(|t| t.altitude(allumage::point_grossier(pied.local)))
-            .unwrap_or(0.0);
-        // Deux têtes au même tick : graines distinctes.
-        let rang = nucleaires.0.iter().filter(|x| x.tick == quand).count() as u64;
-        let explosion = ExplosionNucleaire {
-            pos: pied,
-            kt: tir.kt,
-            hauteur: tir.hauteur,
-            tick: quand,
-            graine: allumage::graine(graine_monde ^ rang, quand),
-            humide: allumage::humide(humidite),
-            visibilite,
-            z: sol + tir.hauteur,
+        let loi = b.explosion();
+        let nucleaire = match &b.nucleaire {
+            None => None,
+            Some(_) if nucleaires.0.len() >= NUCLEAIRES_MAX => {
+                warn!("tir nucléaire refusé : {NUCLEAIRES_MAX} explosions déjà");
+                continue;
+            }
+            Some(_) => {
+                let m0 = meteo.au_point(pied, horloge.heure(quand));
+                let (visibilite, humidite) = (m0.visibilite(), f32::from(m0.humidite));
+                // Altitude de l'explosion : relief grossier au point zéro (celui du précalcul),
+                // envoyée aux clients avec la graine et la météo : ils refont l'allumage à l'identique.
+                let sol = crate::tiles::charger(donnees.0.as_deref(), pied.tile)
+                    .ok()
+                    .and_then(|t| t.altitude(allumage::point_grossier(pied.local)))
+                    .unwrap_or(0.0);
+                // Deux têtes au même tick : graines distinctes.
+                let rang = nucleaires.0.iter().filter(|x| x.tick == quand).count() as u64;
+                let x = ExplosionNucleaire {
+                    pos: pied,
+                    kt: loi.kt,
+                    hauteur: loi.hauteur,
+                    tick: quand,
+                    graine: allumage::graine(graine_monde ^ rang, quand),
+                    humide: allumage::humide(humidite),
+                    visibilite,
+                    z: sol + loi.hauteur,
+                };
+                info!(
+                    "tir nucléaire : {} kt à {} m, explosion au tick {quand} ; visibilité {visibilite:.0} m",
+                    loi.kt, loi.hauteur
+                );
+                nucleaires.0.push(x);
+                Some(x)
+            }
         };
-        info!(
-            "tir nucléaire : {} kt à {} m, explosion au tick {quand} ; visibilité {visibilite:.0} m",
-            tir.kt, tir.hauteur
-        );
-        nucleaires.0.push(explosion);
-        annonces.write(Annonce(explosion));
+        let x = Explosion { pos: pied, tick: quand, id: tir.id, bombe: tir.bombe, loi, nucleaire };
+        let i = a_venir.0.partition_point(|y| (y.tick, y.id) <= (x.tick, x.id));
+        a_venir.0.insert(i, x);
+        annonces.write(Annonce(x));
     }
 }
 
 /// Instantané repris : les explosions encore à venir sont annoncées de nouveau (mêmes calculs :
 /// ils ne dépendent que de l'explosion, du catalogue et des tiles). Le premier tick repris est
 /// celui qui suit l'instantané : une explosion à ce tick-là est encore à venir.
-fn reprendre(
-    tick: Res<Tick>,
-    nucleaires: Res<Nucleaires>,
-    mut annonces: MessageWriter<Annonce>,
-    mut fait: Local<bool>,
-) {
+fn reprendre(tick: Res<Tick>, a_venir: Res<AVenir>, mut annonces: MessageWriter<Annonce>, mut fait: Local<bool>) {
     if std::mem::replace(&mut *fait, true) {
         return;
     }
-    for x in nucleaires.0.iter().filter(|x| x.tick >= tick.0) {
+    for x in a_venir.0.iter().filter(|x| x.tick >= tick.0) {
         annonces.write(Annonce(*x));
     }
 }
 
-/// L'éclair des explosions de ce tick, dans l'ordre des tirs ; leur bruit porte loin : les zombies
-/// des tiles actives qui l'entendent y vont.
-fn exploser(
-    tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
-    nucleaires: Res<Nucleaires>,
-    mut eclairs: MessageWriter<Eclair>,
-    mut bruits: MessageWriter<crate::aeronefs::BruitRotor>,
-) {
-    for x in nucleaires.0.iter().filter(|x| x.tick == tick.0) {
-        eclairs.write(Eclair(*x));
-        let portee =
-            catalogue.bombes().iter().filter_map(|b| b.nucleaire.as_ref().map(|_| b.portee_bruit)).fold(0.0, f32::max);
-        bruits.write(crate::aeronefs::BruitRotor { de: x.pos, portee });
-        info!("explosion nucléaire au tick {} : {} kt à {} m", tick.0, x.kt, x.hauteur);
+/// L'éclair des explosions de ce tick, dans l'ordre de leurs tirs ; elles sont oubliées.
+fn exploser(tick: Res<Tick>, mut a_venir: ResMut<AVenir>, mut eclairs: MessageWriter<Eclair>) {
+    let n = a_venir.0.iter().take_while(|x| x.tick <= tick.0).count();
+    for x in a_venir.0.drain(..n) {
+        if let Some(n) = x.nucleaire {
+            info!("explosion nucléaire au tick {} : {} kt à {} m", tick.0, n.kt, n.hauteur);
+        }
+        eclairs.write(Eclair(x));
     }
 }
 
-/// Fluence (cal/cm²) et surpression de crête (psi) d'une explosion en `p`, au sol.
-pub fn effets_en(x: &ExplosionNucleaire, e: &Explosion, p: Pos) -> (f32, f32) {
-    let d = x.pos.distance(p);
-    (e.fluence(e.oblique(d), x.visibilite) / CAL_CM2, e.surpression(d) / PSI)
+/// Seuils par défaut des victimes, sans règles de santé au catalogue : (brûlure mortelle,
+/// brûlure, souffle mortel, souffle grave, souffle léger, zombie enflammé) ; ordres de grandeur
+/// de Glasstone et Dolan (chapitres VII et XII), à vérifier.
+const SEUILS_VICTIMES: Seuils = Seuils {
+    brulure_mortelle: 10.0,
+    brulure: 4.0,
+    souffle_mortel: 15.0,
+    souffle_grave: 4.0,
+    souffle_leger: 1.5,
+    brulure_zombie: 6.0,
+};
+
+/// Seuils des victimes humaines (cal/cm², psi) et de l'enflammement des zombies (cal/cm²).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Seuils {
+    /// Fluence qui tue un humain exposé.
+    pub brulure_mortelle: f32,
+    /// Fluence qui le blesse gravement.
+    pub brulure: f32,
+    /// Surpression qui tue un humain.
+    pub souffle_mortel: f32,
+    /// Surpression qui le blesse gravement.
+    pub souffle_grave: f32,
+    /// Surpression qui le blesse légèrement : la distance de sécurité des tirs.
+    pub souffle_leger: f32,
+    /// Fluence qui enflamme un zombie exposé.
+    pub brulure_zombie: f32,
 }
 
-/// Seuils par défaut des victimes, sans règles de santé au catalogue : (brûlure mortelle,
-/// brûlure, souffle mortel, souffle, zombie enflammé) ; ordres de grandeur de Glasstone et
-/// Dolan (chapitres VII et XII), à vérifier.
-const SEUILS_VICTIMES: [f32; 5] = [10.0, 4.0, 15.0, 4.0, 6.0];
-
-/// Seuils des victimes : (brûlure mortelle, brûlure, souffle mortel, souffle, zombie enflammé),
-/// en cal/cm² et en psi, ceux des règles de santé du catalogue.
-pub fn seuils_victimes(catalogue: &Catalogue) -> [f32; 5] {
-    catalogue.sante().map_or(SEUILS_VICTIMES, |r| {
-        [r.brulure_mortelle, r.brulure_blessure, r.souffle_mortel, r.souffle_blessure, r.brulure_zombie]
+/// Seuils des victimes : ceux des règles de santé du catalogue.
+pub fn seuils_victimes(catalogue: &Catalogue) -> Seuils {
+    catalogue.sante().map_or(SEUILS_VICTIMES, |r| Seuils {
+        brulure_mortelle: r.brulure_mortelle,
+        brulure: r.brulure_blessure,
+        souffle_mortel: r.souffle_mortel,
+        souffle_grave: r.souffle_blessure,
+        souffle_leger: r.souffle_leger,
+        brulure_zombie: r.brulure_zombie,
     })
 }
 
-// Instantané : les explosions, toutes, même à venir.
+// Instantané : les explosions à venir, et les explosions nucléaires, toutes, même à venir.
 impl crate::sauvegarde::format::Sauver for ExplosionNucleaire {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
         self.pos.ecrire(w);
@@ -226,4 +315,17 @@ impl crate::sauvegarde::format::Sauver for ExplosionNucleaire {
         Ok(ExplosionNucleaire { pos, kt, hauteur, humide, visibilite, z, tick: u64::lire(r)?, graine: u64::lire(r)? })
     }
 }
+impl crate::sauvegarde::format::Sauver for beta1_common::nucleaire::Explosion {
+    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
+        self.kt.ecrire(w);
+        self.hauteur.ecrire(w);
+        self.thermique.ecrire(w);
+    }
+    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
+        let (kt, hauteur) = (f32::lire(r)?, f32::lire(r)?);
+        Ok(beta1_common::nucleaire::Explosion { kt, hauteur, thermique: bool::lire(r)? })
+    }
+}
+crate::sauvegarde::format::sauver_struct!(Explosion { pos, tick, id, bombe, loi, nucleaire });
+crate::sauvegarde::format::sauver_newtype!(AVenir);
 crate::sauvegarde::format::sauver_newtype!(Nucleaires);

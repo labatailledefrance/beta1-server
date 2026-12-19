@@ -16,7 +16,6 @@ use bevy::tasks::{AsyncComputeTaskPool, Task};
 
 use beta1_common::allumage::{Allumage, N_RELIEF, PAS_RELIEF};
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::nucleaire::Explosion;
 use beta1_common::protocol::{ExplosionNucleaire, MeteoLocale};
 use beta1_common::tile::sections::CELLS;
 
@@ -61,9 +60,9 @@ pub fn lancer(
     mut precalculs: ResMut<Precalculs>,
 ) {
     let graine_monde = scenario.0.as_ref().map_or(0, |s| s.graine);
-    for &Annonce(explosion) in annonces.read() {
-        let pied = explosion.pos;
-        let e = Explosion::new(explosion.kt, explosion.hauteur);
+    for &Annonce(x) in annonces.read() {
+        let Some(explosion) = x.nucleaire else { continue };
+        let (pied, e) = (explosion.pos, x.loi);
         let seuils: Vec<[f32; 2]> = catalogue.combustibles().iter().map(|c| c.seuils_allumage).collect();
         let allumage =
             Allumage::new(e, pied, explosion.graine, &seuils, explosion.humide, explosion.visibilite, explosion.z);
@@ -104,6 +103,7 @@ pub fn installer(
     mut incendies: ResMut<Incendies>,
 ) {
     for Eclair(x) in eclairs.read() {
+        let Some(x) = &x.nucleaire else { continue };
         let Some(i) = precalculs.0.iter().position(|(y, _)| y == x) else { continue };
         let (_, tache) = precalculs.0.remove(i);
         let attente = Instant::now();

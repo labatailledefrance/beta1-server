@@ -62,6 +62,7 @@ type Sanitaire<'w, 's> = (
 type Feux<'w> = (
     Res<'w, Incendies>,
     Res<'w, crate::explosions::Nucleaires>,
+    Res<'w, crate::explosions::AVenir>,
     Res<'w, crate::batiments::Degats>,
     Res<'w, crate::batiments::FeuxBatiments>,
     Res<'w, crate::dissuasion::Dissuasion>,
@@ -154,7 +155,7 @@ fn hacher(
         Query<EtatNavire>,
         Res<crate::unites::CoupsEnVol>,
     ),
-    (incendies, nucleaires, degats, feux_bati, dissuasion): Feux,
+    (incendies, nucleaires, a_venir, degats, feux_bati, dissuasion): Feux,
     constructions: Query<&Construction>,
     (corps, organigramme): (Res<Corps>, Res<crate::commandement::Organigramme>),
     (santes, file, carte, dedans): Sanitaire,
@@ -544,14 +545,11 @@ fn hacher(
             }
         }
         // Explosions nucléaires, dégâts et feu des bâtiments (G-05), dissuasion.
-        for x in &nucleaires.0 {
-            h = hash3(h ^ pos_bits(x.pos), x.tick, x.graine);
-            h = hash3(h, u64::from(x.kt.to_bits()) | u64::from(x.hauteur.to_bits()) << 32, u64::from(x.z.to_bits()));
-        }
+        h = crate::explosions::empreinte(h, &a_venir, &nucleaires);
         h = hash3(h, degats.tiles.len() as u64, degats.version);
         for (t, d) in &degats.tiles {
             h = hash3(h, t.ix as u32 as u64 | (t.iy as u32 as u64) << 32, d.version);
-            h = d.etats.iter().chain(&d.feux).fold(h, |h, &e| hash3(h, u64::from(e), 4));
+            h = d.pertes.iter().chain(&d.etats).chain(&d.feux).fold(h, |h, &e| hash3(h, u64::from(e), 4));
         }
         h = hash3(h, feux_bati.en_feu, feux_bati.brules);
         h = hash3(h, dissuasion.missiles.iter().fold(0, |a, &m| a * 131 + u64::from(m)), dissuasion.tirs.len() as u64);

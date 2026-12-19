@@ -64,7 +64,7 @@ pub fn entendre(
     mut tirs: MessageReader<crate::unites::TirEffectue>,
     mut rotors: MessageReader<crate::aeronefs::BruitRotor>,
     mut moteurs: MessageReader<crate::vehicules::BruitMoteur>,
-    mut explosions: MessageReader<crate::frappes::Explosion>,
+    mut explosions: MessageReader<crate::explosions::Eclair>,
     mut fumees: MessageReader<crate::incendies::Fumee>,
     mut bruits: ResMut<Bruits>,
 ) {
@@ -78,7 +78,7 @@ pub fn entendre(
         .map(|x| (x.de, x.bruit))
         .chain(rotors.read().map(|x| (x.de, x.portee)))
         .chain(moteurs.read().map(|x| (x.de, x.portee)))
-        .chain(explosions.read().map(|x| (x.pos, catalogue.bombe(x.bombe).map_or(0.0, |b| b.portee_bruit))))
+        .chain(explosions.read().map(|x| (x.0.pos, catalogue.bombe(x.0.bombe).map_or(0.0, |b| b.portee_bruit))))
         .chain(fumees.read().map(|x| (x.de, fumee)));
     for (de, portee) in sources {
         // Une rafale au même endroit : un seul bruit, le plus fort.

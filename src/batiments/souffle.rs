@@ -1,13 +1,16 @@
-//! Souffle et éclair d'une explosion sur les bâtiments (B-02, G-05 ; P-27).
+//! Souffle et éclair d'une explosion sur les bâtiments (B-02, G-05 ; P-27) : toute explosion,
+//! bombe, obus, roquette, missile ou arme nucléaire, passe par la même loi.
 //!
-//! Dès qu'une explosion est annoncée ([`crate::explosions::Annonce`]), une tâche de fond tire
-//! l'**état de chaque bâtiment** de la zone du souffle : la surpression de crête de Brode à son
-//! centre contre les seuils de sa classe (vitres soufflées, toit arraché et façade éventrée,
-//! effondrement), avec un écart propre au bâtiment ; et son **allumage** : l'éclair par ses
-//! fenêtres (fluence à son centre), le souffle (bâtiment éventré ou effondré). Au tick de
-//! l'explosion, les états entrent dans [`Degats`] (une seconde explosion n'améliore rien : le pire
-//! des deux) et les allumages dans l'agenda du feu ([`FeuxBatiments`]). Les états partent aux
-//! clients par tile ; le client les montre au passage du front.
+//! Dès qu'une explosion est annoncée ([`crate::explosions::Annonce`]), une tâche de fond tire, pour
+//! chaque bâtiment de la zone du souffle, la **part de sa barre de vie** qu'elle lui enlève : la
+//! surpression de crête de Brode à son centre contre les seuils de sa classe (vitres soufflées,
+//! toit arraché et façade éventrée, effondrement), avec un écart propre au bâtiment ; et la chance
+//! que l'éclair d'une arme nucléaire l'allume par ses fenêtres (fluence à son centre). Au tick de
+//! l'explosion, les pertes **se cumulent** ([`Degats`]) : l'état visible suit la barre de vie
+//! (vitres dès un quart perdu, toit et façade à la moitié, effondrement à la fin) ; un bâtiment que
+//! le souffle a éventré ou effondré peut prendre feu (chauffage, gaz, court-circuits), et les
+//! allumages entrent dans l'agenda du feu ([`FeuxBatiments`]). Les états partent aux clients par
+//! tile ; le client les montre au passage du front.
 
 use std::time::Instant;
 
@@ -16,15 +19,13 @@ use bevy::tasks::{AsyncComputeTaskPool, Task};
 
 use beta1_common::allumage::{phi, phi_inverse};
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::nucleaire::{CAL_CM2, Explosion, PSI};
-use beta1_common::protocol::ExplosionNucleaire;
 use beta1_common::rng::{hash3, uniform};
 use beta1_common::tile::sections::{self, Building};
 use beta1_common::tile::{self, SectionId};
 
 use super::{BatimentsTile, Degats, FeuxBatiments};
 use crate::app::{ScenarioEnCours, Tick};
-use crate::explosions::{Annonce, Eclair};
+use crate::explosions::{Annonce, Eclair, Explosion};
 use crate::tiles::Donnees;
 use crate::zombies::DT;
 
@@ -51,6 +52,11 @@ const ALLUMAGE_BATIMENTS: [(f32, f32); 7] =
     [(6.0, 0.5), (8.0, 0.6), (12.0, 0.5), (16.0, 0.4), (14.0, 0.4), (20.0, 0.3), (f32::INFINITY, 0.0)];
 /// Part des bâtiments éventrés, effondrés, que le souffle allume (chauffage, gaz, court-circuits).
 const ALLUMAGE_SOUFFLE: [f32; 4] = [0.0, 0.0, 0.08, 0.15];
+
+/// Barre de vie perdue (sur 255) à partir de laquelle un bâtiment a ses vitres soufflées (un
+/// quart), son toit arraché et sa façade éventrée (la moitié) ; effondré à 255 (B-02).
+const QUART: u8 = 64;
+const MOITIE: u8 = 128;
 
 /// Classe d'un bâtiment ([`CLASSES`]) : nature, construction légère, matériau des murs,
 /// hauteur, usage (codes de `beta1_common::tile::codes`).
@@ -86,13 +92,34 @@ fn centre_batiment(b: &Building) -> Option<[f32; 2]> {
     Some(r.iter().fold([0.0, 0.0], |s, p| [s[0] + p[0] / n, s[1] + p[1] / n]))
 }
 
-/// État d'un bâtiment sous une surpression de crête `psi` : le nombre de seuils de sa classe
-/// dépassés, chacun décalé de l'écart propre au bâtiment.
-fn etat_batiment(b: &Building, psi: f32, graine: u64) -> u8 {
-    let s = CLASSES[classe_batiment(b)].1;
-    let z = phi_inverse(f64::from(uniform(hash3(graine, b.id, 0x6465_6761)))) as f32;
-    let k = (SIGMA_DEGATS * z).exp();
-    s.iter().filter(|&&x| psi >= x * k).count() as u8
+/// Barre de vie (sur 255) qu'enlève une surpression de crête `psi` à un bâtiment de classe
+/// `classe` : rien sous son premier seuil, un quart à la moitié entre le premier et le deuxième, la
+/// moitié au tout entre le deuxième et le troisième (en échelle logarithmique), tout au-delà. Les
+/// seuils sont décalés de l'écart propre au bâtiment `id`.
+fn perte(classe: usize, id: u64, psi: f32, graine: u64) -> u8 {
+    let z = phi_inverse(f64::from(uniform(hash3(graine, id, 0x6465_6761)))) as f32;
+    let [s1, s2, s3] = CLASSES[classe].1.map(|x| x * (SIGMA_DEGATS * z).exp());
+    let entre = |a: f32, b: f32| (psi / a).ln() / (b / a).ln();
+    if psi < s1 {
+        0
+    } else if psi < s2 {
+        (f32::from(QUART) * (1.0 + entre(s1, s2))).clamp(f32::from(QUART), f32::from(MOITIE - 1)) as u8
+    } else if psi < s3 {
+        (f32::from(MOITIE) + 127.0 * entre(s2, s3)).clamp(f32::from(MOITIE), 254.0) as u8
+    } else {
+        u8::MAX
+    }
+}
+
+/// État visible d'un bâtiment qui a perdu `perte` de sa barre de vie (sur 255)
+/// (`beta1_common::protocol::BATIMENT_*`).
+pub fn etat(perte: u8) -> u8 {
+    match perte {
+        u8::MAX => 3,
+        p if p >= MOITIE => 2,
+        p if p >= QUART => 1,
+        _ => 0,
+    }
 }
 
 /// Bâtiments d'une tile, dans l'ordre de sa section (celui du client).
@@ -111,21 +138,28 @@ fn aire(r: &[[f32; 2]]) -> f32 {
     (0..n).map(|i| r[i][0] * r[(i + 1) % n][1] - r[(i + 1) % n][0] * r[i][1]).sum::<f32>().abs() / 2.0
 }
 
-/// Bâtiments d'une tile de la zone du souffle : états, ce que le feu en connaît, allumages
-/// (bâtiment, tick).
-type DegatsTile = (TileId, Vec<u8>, BatimentsTile, Vec<(u32, u64)>);
+/// Une tile de la zone du souffle : ses bâtiments (ce que le feu en connaît), la barre de vie que
+/// l'explosion enlève à chacun (sur 255), la chance que son éclair l'allume.
+struct TileSoufflee {
+    tile: TileId,
+    batiments: BatimentsTile,
+    pertes: Vec<u8>,
+    eclairs: Vec<f32>,
+}
 
 /// Dégâts précalculés d'une explosion.
 pub struct Precalcul {
-    /// Bâtiments de chaque tile de la zone du souffle qui en a.
-    degats: Vec<DegatsTile>,
+    /// Tiles de la zone du souffle qui ont des bâtiments.
+    tiles: Vec<TileSoufflee>,
+    /// Graine des allumages.
+    graine_feu: u64,
     /// Durée du calcul (s), pour le journal.
     duree: f32,
 }
 
 /// Précalculs en cours : l'explosion, la tâche (hors de l'état sauvé : relancés à la reprise).
 #[derive(Resource, Default)]
-pub struct Precalculs(Vec<(ExplosionNucleaire, Task<Precalcul>)>);
+pub struct Precalculs(Vec<(Explosion, Task<Precalcul>)>);
 
 /// Les explosions annoncées : le calcul des dégâts de la zone du souffle part en tâche de fond.
 pub fn lancer(
@@ -135,33 +169,26 @@ pub fn lancer(
     mut precalculs: ResMut<Precalculs>,
 ) {
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
-    for &Annonce(explosion) in annonces.read() {
-        let (e, pied) = (Explosion::new(explosion.kt, explosion.hauteur), explosion.pos);
+    for &Annonce(x) in annonces.read() {
         // Zone du souffle : jusqu'où le plus faible seuil (vitres d'une construction légère, deux
-        // écarts types sous la médiane) peut être atteint.
+        // écarts types sous la médiane) est atteint.
         let seuil_min = CLASSES.iter().map(|c| c.1[0]).fold(f32::MAX, f32::min) * (-2.0 * SIGMA_DEGATS).exp();
-        let mut r_souffle = 0.0f32;
-        while e.surpression(r_souffle) / PSI > seuil_min && r_souffle < 60_000.0 {
-            r_souffle += 250.0;
+        let rayon = x.portee(seuil_min);
+        let zone: Vec<TileId> =
+            x.tiles(rayon).into_iter().filter(|t| donnees.0.as_ref().is_some_and(|p| p.contient(*t))).collect();
+        if zone.is_empty() {
+            continue;
         }
-        let nd = (r_souffle / 1000.0).ceil() as i32 + 1;
-        let zone: Vec<TileId> = (-nd..=nd)
-            .flat_map(|dj| (-nd..=nd).map(move |di| TileId { ix: pied.tile.ix + di, iy: pied.tile.iy + dj }))
-            .filter(|t| donnees.0.as_ref().is_some_and(|p| p.contient(*t)))
-            .collect();
-        info!(
-            "souffle de l'explosion du tick {} : jusqu'à {:.1} km, {} tiles",
-            explosion.tick,
-            r_souffle / 1000.0,
-            zone.len()
-        );
-        let entree = Entree { explosion, e, zone, publication: donnees.0.clone(), graine };
-        precalculs.0.push((explosion, AsyncComputeTaskPool::get().spawn(async move { precalculer(entree) })));
+        if x.nucleaire.is_some() {
+            info!("souffle de l'explosion du tick {} : jusqu'à {:.1} km, {} tiles", x.tick, rayon / 1000.0, zone.len());
+        }
+        let entree = Entree { explosion: x, zone, publication: donnees.0.clone(), graine };
+        precalculs.0.push((x, AsyncComputeTaskPool::get().spawn(async move { precalculer(entree) })));
     }
 }
 
 /// L'éclair de ce tick : les dégâts précalculés entrent dans l'état (le tick les attend au
-/// besoin), les allumages dans l'agenda du feu.
+/// besoin) et s'ajoutent aux précédents ; les allumages entrent dans l'agenda du feu.
 pub fn appliquer(
     tick: Res<Tick>,
     mut eclairs: MessageReader<Eclair>,
@@ -174,48 +201,62 @@ pub fn appliquer(
         let (_, tache) = precalculs.0.remove(i);
         let attente = Instant::now();
         let p = crate::telemetrie::attendre("degats", tache);
-        info!(
-            "souffle au tick {} : {} bâtiments touchés ({} effondrés) sur {} tiles, {} allumés, précalculés en {:.1} s (attendu {:.1} s)",
-            tick.0,
-            p.degats.iter().map(|(_, e, ..)| e.iter().filter(|&&x| x > 0).count()).sum::<usize>(),
-            p.degats.iter().map(|(_, e, ..)| e.iter().filter(|&&x| x == 3).count()).sum::<usize>(),
-            p.degats.iter().filter(|(_, e, ..)| e.iter().any(|&x| x > 0)).count(),
-            p.degats.iter().map(|(.., a)| a.len()).sum::<usize>(),
-            p.duree,
-            attente.elapsed().as_secs_f32()
-        );
-        degats.version = tick.0;
-        for (t, etats, bats, allumages) in p.degats {
-            let entree = degats.tile(t, etats.len());
-            if entree.etats.len() == etats.len() {
-                for (a, b) in entree.etats.iter_mut().zip(etats) {
-                    *a = (*a).max(b);
+        let (mut touches, mut effondres, mut allumes) = (0, 0, 0);
+        for TileSoufflee { tile: t, batiments, pertes, eclairs } in p.tiles {
+            let entree = degats.tile(t, pertes.len());
+            if entree.pertes.len() != pertes.len() {
+                continue;
+            }
+            for (i, (&q, &eclair)) in pertes.iter().zip(&eclairs).enumerate() {
+                if q == 0 && eclair <= 0.0 {
+                    continue;
                 }
-                entree.version = tick.0;
+                let cumul = entree.pertes[i].saturating_add(q);
+                let e = etat(cumul);
+                entree.pertes[i] = cumul;
+                entree.etats[i] = entree.etats[i].max(e);
+                touches += usize::from(q > 0);
+                effondres += usize::from(e == 3);
+                // Le feu : l'éclair par les fenêtres, le souffle qui l'a éventré ou effondré ;
+                // l'intérieur prend en quelques minutes (de 1 à 8, tirées).
+                let souffle = if q > 0 { ALLUMAGE_SOUFFLE[usize::from(e)] } else { 0.0 };
+                let id = batiments.ids[i];
+                if uniform(hash3(p.graine_feu, id, 1)) < 1.0 - (1.0 - eclair) * (1.0 - souffle) {
+                    let delai = 60.0 * 8f32.powf(uniform(hash3(p.graine_feu, id, 2)));
+                    feux.programmer(x.tick + (delai / DT) as u64, t, i as u32, false);
+                    allumes += 1;
+                }
             }
-            feux.tiles.entry(t).or_insert(bats);
-            for (i, quand) in allumages {
-                feux.programmer(quand, t, i, false);
-            }
+            entree.version = tick.0;
+            feux.tiles.entry(t).or_insert(batiments);
+        }
+        degats.version = tick.0;
+        if touches > 0 || x.nucleaire.is_some() {
+            info!(
+                "souffle au tick {} : {touches} bâtiments touchés, {effondres} effondrés, {allumes} allumés, précalculés en {:.1} s (attendu {:.1} s)",
+                tick.0,
+                p.duree,
+                attente.elapsed().as_secs_f32()
+            );
         }
     }
 }
 
 /// Ce que le précalcul prend avec lui.
 struct Entree {
-    explosion: ExplosionNucleaire,
-    e: Explosion,
+    explosion: Explosion,
     zone: Vec<TileId>,
     publication: Option<std::sync::Arc<crate::tiles::publication::Publication>>,
     graine: u64,
 }
 
-/// Le précalcul (tâche de fond, sur tous les cœurs) : l'état et l'allumage de chaque bâtiment de
-/// la zone du souffle. Le résultat ne dépend pas du nombre de threads.
+/// Le précalcul (tâche de fond, sur tous les cœurs) : la barre de vie perdue et la chance
+/// d'allumage par l'éclair de chaque bâtiment de la zone du souffle. Le résultat ne dépend pas du
+/// nombre de threads.
 fn precalculer(x: Entree) -> Precalcul {
     let debut = Instant::now();
     let fils = crate::incendies::fils();
-    let degats: Vec<DegatsTile> = std::thread::scope(|s| {
+    let tiles: Vec<TileSoufflee> = std::thread::scope(|s| {
         let hs: Vec<_> = x
             .zone
             .chunks(x.zone.len().div_ceil(fils).max(1))
@@ -226,45 +267,40 @@ fn precalculer(x: Entree) -> Precalcul {
             .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     });
-    Precalcul { degats, duree: debut.elapsed().as_secs_f32() }
+    let (graine, e) = (x.graine ^ x.explosion.id, &x.explosion);
+    Precalcul { tiles, graine_feu: hash3(graine, e.tick, 0x6665_7562), duree: debut.elapsed().as_secs_f32() }
 }
 
-/// L'état et l'allumage des bâtiments de la tile `t` ; le feu prend l'intérieur en quelques
-/// minutes (de 1 à 8, tirées).
-fn tile_soufflee(x: &Entree, t: TileId) -> Option<DegatsTile> {
+/// La barre de vie perdue et la chance d'allumage par l'éclair des bâtiments de la tile `t`.
+fn tile_soufflee(x: &Entree, t: TileId) -> Option<TileSoufflee> {
     let bats = lire_batiments(x.publication.as_deref(), t);
     if bats.is_empty() {
         return None;
     }
-    let (e, pied) = (&x.e, x.explosion.pos);
-    let graine_degats = hash3(x.graine, x.explosion.tick, 0x6465_6761);
-    let graine_feu = hash3(x.graine, x.explosion.tick, 0x6665_7562);
-    let mut etats = Vec::with_capacity(bats.len());
-    let mut allumages = Vec::new();
-    let (mut centres, mut rayons, mut classes) = (Vec::new(), Vec::new(), Vec::new());
-    for (i, b) in bats.iter().enumerate() {
+    let e = &x.explosion;
+    let graine_degats = hash3(x.graine ^ e.id, e.tick, 0x6465_6761);
+    let n = bats.len();
+    let (mut pertes, mut eclairs) = (Vec::with_capacity(n), Vec::with_capacity(n));
+    let (mut centres, mut rayons, mut classes) = (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n));
+    for b in &bats {
         let c = centre_batiment(b).unwrap_or([0.0, 0.0]);
         let classe = classe_batiment(b);
-        let v = pied.vector_to(Pos { tile: t, local: c });
-        let d = v[0].hypot(v[1]);
-        let etat = etat_batiment(b, e.surpression(d) / PSI, graine_degats);
-        let q = e.fluence(e.oblique(d), x.explosion.visibilite) / CAL_CM2;
-        let (q50, pmax) = ALLUMAGE_BATIMENTS[classe];
-        let eclair = pmax * phi((q.max(1e-6).ln() - q50.ln()) / 0.5);
-        let souffle = ALLUMAGE_SOUFFLE[usize::from(etat)];
-        let chance = 1.0 - (1.0 - eclair) * (1.0 - souffle);
-        if uniform(hash3(graine_feu, b.id, 1)) < chance {
-            let delai = 60.0 * 8f32.powf(uniform(hash3(graine_feu, b.id, 2)));
-            allumages.push((i as u32, x.explosion.tick + (delai / DT) as u64));
-        }
-        etats.push(etat);
+        let (q, psi) = e.effets_en(Pos { tile: t, local: c });
+        pertes.push(perte(classe, b.id, psi, graine_degats));
+        let eclair = if e.loi.thermique {
+            let (q50, pmax) = ALLUMAGE_BATIMENTS[classe];
+            pmax * phi((q.max(1e-6).ln() - q50.ln()) / 0.5)
+        } else {
+            0.0
+        };
+        eclairs.push(eclair);
         centres.push(c);
         let s = b.polygons.first().and_then(|p| p.first()).map_or(0.0, |r| aire(r));
         rayons.push((s / std::f32::consts::PI).sqrt().max(1.0));
         classes.push(classe as u8);
     }
     let ids = bats.iter().map(|b| b.id).collect();
-    Some((t, etats, BatimentsTile::new(ids, centres, rayons, classes), allumages))
+    Some(TileSoufflee { tile: t, batiments: BatimentsTile::new(ids, centres, rayons, classes), pertes, eclairs })
 }
 
 #[cfg(test)]
@@ -289,12 +325,18 @@ mod tests {
         };
         assert_eq!(classe_batiment(&maison), 2);
         assert_eq!(centre_batiment(&maison), Some([5.0, 4.0]));
-        // Les états croissent avec la surpression, de intact à effondré, en passant par les deux degrés.
-        let etats: Vec<u8> = (0..400).map(|k| etat_batiment(&maison, k as f32 * 0.1, 7)).collect();
-        assert!(etats.windows(2).all(|w| w[0] <= w[1]));
+        // La barre de vie perdue croît avec la surpression ; l'état passe d'intact à effondré par les
+        // deux degrés.
+        let pertes: Vec<u8> = (0..400).map(|k| perte(2, maison.id, k as f32 * 0.1, 7)).collect();
+        assert!(pertes.windows(2).all(|w| w[0] <= w[1]));
+        let etats: Vec<u8> = pertes.iter().map(|&p| etat(p)).collect();
         assert_eq!((etats[0], etats[399]), (0, 3));
         assert!(etats.contains(&1) && etats.contains(&2));
-        let blockhaus = Building { nature: 11, ..maison.clone() };
-        assert_eq!(etat_batiment(&blockhaus, 5.0, 7), 0);
+        // Un blockhaus ne craint pas 5 psi.
+        assert_eq!(perte(classe_batiment(&Building { nature: 11, ..maison.clone() }), 42, 5.0, 7), 0);
+        // Les pertes se cumulent : deux coups qui soufflent les vitres en font un qui arrache le toit.
+        let q = perte(2, maison.id, 1.2, 7);
+        assert_eq!(etat(q), 1);
+        assert!(etat(q.saturating_add(q)) >= 2);
     }
 }
