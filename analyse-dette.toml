@@ -3,26 +3,18 @@
 # peut que rétrécir : rien n'y entre sans `--accepter`, et ce qui est corrigé en sort.
 
 ecritures = [
-    "feu_batiments::FeuxBatiments <- nucleaire",
-    "incendies::Incendies <- nucleaire",
     "logistique::Cargaison <- aeronefs",
     "navigation::RouteMer <- navires",
     "navires::Cale <- navettes",
     "navires::OrdreNavire <- navettes",
-    "nucleaire::Degats <- feu_batiments",
     "tiles::TileActive <- constructions",
     "unites::ProchaineUnite <- aeronefs",
     "unites::ProchaineUnite <- constructions",
     "unites::ProchaineUnite <- frappes",
     "unites::ProchaineUnite <- largages",
     "unites::ProchaineUnite <- navires",
-    "zombies::Zombies <- nucleaire",
-    "zombies::feu::Pertes <- nucleaire",
-    "zombies::rangees::Rangees <- nucleaire",
-    "zombies::stocks::Stocks <- nucleaire",
 ]
-cycles = [
-    [
+cycles = [[
     "aeronefs",
     "commandement",
     "constructions",
@@ -32,12 +24,7 @@ cycles = [
     "sante",
     "unites",
     "vehicules",
-],
-    [
-    "feu_batiments",
-    "nucleaire",
-],
-]
+]]
 doublons = []
 motifs = []
 
@@ -49,7 +36,6 @@ motifs = []
 "catalogue::charger" = 959
 "determinisme::hacher" = 485
 "navires::naviguer" = 162
-"nucleaire::precalculer" = 178
 "sauvegarde::photo" = 203
 "sauvegarde::reprise::reprendre" = 179
 "unites::appliquer_ordres" = 221
@@ -60,4 +46,4 @@ motifs = []
 
 [fichiers]
 "src/catalogue/objets.rs" = 2389
-"src/unites/mod.rs" = 2135
+"src/unites/mod.rs" = 2084
