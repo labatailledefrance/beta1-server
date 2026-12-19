@@ -5,7 +5,7 @@
 //! états au lieu de faire grossir la mémoire du serveur (P-24).
 //!
 //! À 10 Hz, la simulation publie l'état et un **instantané des zombies**
-//! (partagé, jamais recopié par client). Le thread de chaque client en tire
+//! (partagé, jamais recopié par client), une vue par système ([`etat`]). Le thread de chaque client en tire
 //! lui-même ce que sa vue demande, par navigation à l'estime ([`Suivi`]) : il
 //! n'envoie que les retraits, les poses et les corrections, dans le budget du
 //! protocole. Le coût par client reste hors de la simulation, comme un proxy
@@ -55,6 +55,7 @@
 pub mod budgets;
 pub mod comptes;
 pub mod controle;
+pub mod etat;
 pub mod itineraires;
 pub mod suivi;
 
@@ -75,15 +76,13 @@ use tungstenite::protocol::WebSocketConfig;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
-    ARMES_VUES, ActionVue, AeronefVue, AlerteVue, BatimentVue, CASE_DENSITE, CASES_DENSITE, CargaisonVue,
-    ClientMessage, ConstructionsTile, CorpsTile, DensiteTile, Depart, DepotVue, EtapeFret, EtatVehicule, ExplosionVue,
-    FeuTile, FretVue, MAX_ACTIONS, MAX_AERONEFS_VUS, MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS,
-    MAX_EXPLOSIONS_VUES, MAX_FORMATIONS_VUES, MAX_LOTS, MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS,
-    MAX_PASSAGERS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS, MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS,
-    MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue, NavireVue, PassagerVue, PassagersVue,
-    PhaseVol, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES,
-    RejectReason, ServerMessage, Sorte, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, ZoneActive, cap_octet,
-    handshake, niveau,
+    ActionVue, AeronefVue, AlerteVue, BatimentVue, CASE_DENSITE, CASES_DENSITE, CargaisonVue, ClientMessage,
+    ConstructionsTile, CorpsTile, DensiteTile, Depart, DepotVue, ExplosionVue, FeuTile, MAX_ACTIONS, MAX_AERONEFS_VUS,
+    MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_FORMATIONS_VUES,
+    MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS,
+    MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue,
+    NavireVue, PassagerVue, PassagersVue, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX,
+    RAYON_TIRS, RAYON_UNITES, RejectReason, ServerMessage, Sorte, TirVue, UniteVue, ZoneActive, handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -91,25 +90,12 @@ pub use controle::SuiviControle;
 pub use itineraires::{Itineraires, SuiviItineraires};
 pub use suivi::Suivi;
 
-use crate::aeronefs::avion::Avion;
-use crate::aeronefs::navette::NavetteLargage;
-use crate::aeronefs::pont::SurPont;
-use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
-use crate::alertes::Alertes;
-use crate::app::{Phase, Tick};
-use crate::catalogue::Catalogue;
-use crate::commandement::{Cible, OrdreRecu, OrganigrammeVu, VueOrganigramme};
-use crate::constructions::VueConstructions;
-use crate::corps::Corps;
-use crate::frappes::{BombesEnVol, Explosion};
-use crate::incendies::Incendies;
-use crate::logistique::{Cargaison, Depot};
+use crate::app::Phase;
+use crate::commandement::{Cible, OrdreRecu, VueOrganigramme};
 use crate::meteo::{Horloge, Meteo, locale};
 use crate::telemetrie::{JAUGES, Present, instruments};
 use crate::tiles::{Donnees, TilesActives};
-use crate::unites::{Dedans, Feu, Intention, Mobile, Mordue, Ordre, ReceptionOrdres, TirEffectue, Trajet, Unite};
-use crate::vehicules::{Carburant, Passagers};
-use crate::zombies::batiments::ZombiesDedans;
+use crate::unites::ReceptionOrdres;
 use crate::zombies::{Stocks, Zombies};
 
 /// Ordres par seconde permis à un client, en régime.
@@ -959,11 +945,73 @@ fn repondre_http(mut stream: TcpStream, route: RouteHttp, shared: &Shared) -> st
     stream.flush()
 }
 
+/// Une connexion : une route HTTP, ou un joueur, servi jusqu'à son départ.
 fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::Error>> {
+    let Some((mut ws, adresse, _place)) = accueillir(stream, shared)? else { return Ok(()) };
+    let (connexion, file) = shared.subscribe(adresse.clone());
+    let mut present = Present::arrive();
+    // Le débit se mesure hors du Welcome (catalogue compris), envoyé une fois.
+    ENVOYES.with(|n| n.set(0));
+    let mut mesure = Instant::now();
+    ws.get_mut().set_read_timeout(Some(ATTENTE_LECTURE))?;
+    let mut client = Client::new(connexion, adresse);
+    loop {
+        match ws.read() {
+            Ok(Message::Binary(b)) => {
+                JAUGES.recu(&b);
+                if !client.recevoir(&b, shared) {
+                    present.raison = "protocole";
+                    ws.close(None)?;
+                    return Ok(());
+                }
+            }
+            Ok(Message::Close(_)) => {
+                present.raison = "fermeture";
+                return Ok(());
+            }
+            Ok(_) => {}
+            Err(tungstenite::Error::Io(e))
+                if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+            Err(e) => return Err(e.into()),
+        }
+        loop {
+            match file.try_recv() {
+                Ok(envoi) => {
+                    emettre(&mut ws, envoi.octets.as_ref().clone())?;
+                    if let (Some(inst), Some((centre, rayon))) = (&envoi.zombies, client.vue) {
+                        client.etat(&mut ws, inst, (centre, rayon), shared)?;
+                    }
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    present.raison = "retire";
+                    return Ok(());
+                }
+            }
+        }
+        let duree = mesure.elapsed();
+        if duree >= MESURE_CLIENT {
+            let i = instruments();
+            i.debit.record(ENVOYES.with(|n| n.replace(0)) as f64 / duree.as_secs_f64(), &[]);
+            i.file.record(file.len() as u64, &[]);
+            mesure = Instant::now();
+        }
+    }
+}
+
+/// Accueille une connexion : répond à une route HTTP, ou fait la poignée de main WebSocket et
+/// le handshake du jeu. Rend le WebSocket d'un joueur accepté, son adresse et sa place (rendue
+/// à sa déconnexion) ; rien s'il est refusé ou si c'était une route HTTP.
+#[allow(clippy::type_complexity)]
+fn accueillir(
+    stream: TcpStream,
+    shared: &Shared,
+) -> Result<Option<(tungstenite::WebSocket<TcpStream>, String, Place<'_>)>, Box<dyn std::error::Error>> {
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(ATTENTE_REQUETE))?;
     if let Some(route) = route_http(&stream)? {
-        return Ok(repondre_http(stream, route, shared)?);
+        repondre_http(stream, route, shared)?;
+        return Ok(None);
     }
     stream.set_read_timeout(None)?;
     let config =
@@ -986,7 +1034,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     let adresse = lue.lock().unwrap_or_else(PoisonError::into_inner).take().unwrap_or(pair);
     let first = match ws.read()? {
         Message::Binary(b) => b,
-        _ => return Ok(()),
+        _ => return Ok(None),
     };
     JAUGES.recu(&first);
     let tick = shared.tick.load(Ordering::Relaxed);
@@ -1000,218 +1048,218 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
         &shared.catalogue,
         &shared.affichage,
     );
-    let mut accepted = matches!(reply, ServerMessage::Welcome { .. });
-    // La place est prise avant le Welcome et rendue à la déconnexion (fin de cette fonction).
+    let accepted = matches!(reply, ServerMessage::Welcome { .. });
+    // La place est prise avant le Welcome et rendue à la déconnexion.
     let place = if accepted { shared.prendre_place() } else { None };
-    let mut issue = if accepted { "accepte" } else { "refuse" };
-    let reply = if accepted && place.is_none() {
-        accepted = false;
-        issue = "plein";
-        ServerMessage::Rejected { reason: RejectReason::Full }
-    } else {
-        reply
+    let (reply, issue) = match (accepted, &place) {
+        (true, Some(_)) => (reply, "accepte"),
+        (true, None) => (ServerMessage::Rejected { reason: RejectReason::Full }, "plein"),
+        (false, _) => (reply, "refuse"),
     };
     instruments().connexions.add(1, &[opentelemetry::KeyValue::new("issue", issue)]);
     emettre(&mut ws, reply.encode())?;
-    if !accepted {
-        ws.close(None)?;
-        return Ok(());
+    match place {
+        Some(p) => Ok(Some((ws, adresse, p))),
+        None => {
+            ws.close(None)?;
+            Ok(None)
+        }
     }
-    let _place = place;
-    let (connexion, file) = shared.subscribe(adresse.clone());
-    let mut present = Present::arrive();
-    // Le débit se mesure hors du Welcome (catalogue compris), envoyé une fois.
-    ENVOYES.with(|n| n.set(0));
-    let mut mesure = Instant::now();
-    // Rien à la connexion tant qu'il n'y a ni vote ni dissuasion (version 0).
-    let mut votes_envoyes: Option<(u64, usize)> = Some((0, 0));
-    let mut dissuasion_envoyee: Option<u64> = Some(0);
-    ws.get_mut().set_read_timeout(Some(ATTENTE_LECTURE))?;
-    let mut vue: Option<(Pos, f32)> = None;
-    let mut suivi = Suivi::default();
-    let mut itineraires = SuiviItineraires::default();
-    let mut comptes = SuiviComptes::default();
-    let mut controle = SuiviControle::default();
-    let mut feux_envoyes: BTreeMap<TileId, u64> = BTreeMap::new();
-    let mut corps_envoyes: BTreeMap<TileId, u64> = BTreeMap::new();
-    let mut constructions_envoyees: BTreeMap<TileId, u64> = BTreeMap::new();
-    let mut depots_envoyes: Option<Vec<DepotVue>> = None;
-    let mut nucleaires_envoyes = 0usize;
-    let mut degats_envoyes: BTreeMap<TileId, u64> = BTreeMap::new();
-    let mut cargaisons_envoyees: BTreeMap<u32, Vec<(u16, f32)>> = BTreeMap::new();
-    let mut passagers_envoyes: BTreeMap<u32, Vec<PassagerVue>> = BTreeMap::new();
-    let mut alertes_envoyee: Option<u64> = None;
-    let mut actions_envoyees = (Vec::new(), Vec::new());
-    let mut organigramme = SuiviOrganigramme::default();
-    let mut seau = Seau::new();
-    // Dernière météo envoyée, tick et lieu de son calcul.
-    let mut meteo: Option<(MeteoLocale, u64, Pos)> = None;
-    loop {
-        let lu = ws.read();
-        if let Ok(Message::Binary(b)) = &lu {
-            JAUGES.recu(b);
+}
+
+/// Ce que le thread d'un joueur sait de lui, et de ce qu'il lui a déjà envoyé : chaque état
+/// ne lui apporte que ce qui a changé dans sa vue.
+struct Client {
+    /// Numéro de connexion.
+    connexion: u64,
+    /// Adresse (sa voix aux votes).
+    adresse: String,
+    /// Vue : centre, rayon.
+    vue: Option<(Pos, f32)>,
+    /// Ordres et requêtes permis.
+    seau: Seau,
+    /// Zombies envoyés.
+    suivi: Suivi,
+    /// Unités suivies et leurs itinéraires.
+    itineraires: SuiviItineraires,
+    /// Population des tiles.
+    comptes: SuiviComptes,
+    /// Vue contrôle.
+    controle: SuiviControle,
+    /// Organigramme.
+    organigramme: SuiviOrganigramme,
+    /// Versions envoyées, par tile : feu, corps, constructions, dégâts.
+    feux: BTreeMap<TileId, u64>,
+    corps: BTreeMap<TileId, u64>,
+    constructions: BTreeMap<TileId, u64>,
+    degats: BTreeMap<TileId, u64>,
+    /// Dépôts envoyés.
+    depots: Option<Vec<DepotVue>>,
+    /// Explosions nucléaires envoyées.
+    nucleaires: usize,
+    /// Cargaisons et passagers envoyés, des véhicules suivis.
+    cargaisons: BTreeMap<u32, Vec<(u16, f32)>>,
+    passagers: BTreeMap<u32, Vec<PassagerVue>>,
+    /// Version des alertes envoyées.
+    alertes: Option<u64>,
+    /// Actions et zones actives envoyées.
+    actions: (Vec<ActionVue>, Vec<ZoneActive>),
+    /// Votes (version, nombre) et dissuasion (version) envoyés ; rien à la connexion tant qu'il
+    /// n'y a ni vote ni dissuasion (version 0).
+    votes: Option<(u64, usize)>,
+    dissuasion: Option<u64>,
+    /// Dernière météo envoyée, tick et lieu de son calcul.
+    meteo: Option<(MeteoLocale, u64, Pos)>,
+}
+
+impl Client {
+    fn new(connexion: u64, adresse: String) -> Client {
+        Client {
+            connexion,
+            adresse,
+            vue: None,
+            seau: Seau::new(),
+            suivi: Suivi::default(),
+            itineraires: SuiviItineraires::default(),
+            comptes: SuiviComptes::default(),
+            controle: SuiviControle::default(),
+            organigramme: SuiviOrganigramme::default(),
+            feux: BTreeMap::new(),
+            corps: BTreeMap::new(),
+            constructions: BTreeMap::new(),
+            degats: BTreeMap::new(),
+            depots: None,
+            nucleaires: 0,
+            cargaisons: BTreeMap::new(),
+            passagers: BTreeMap::new(),
+            alertes: None,
+            actions: (Vec::new(), Vec::new()),
+            votes: Some((0, 0)),
+            dissuasion: Some(0),
+            meteo: None,
         }
-        match lu {
-            Ok(Message::Binary(b)) => match ClientMessage::decode(&b) {
-                Ok(ClientMessage::Vue { centre, rayon }) => {
-                    shared.poser_vue(connexion, centre);
-                    vue = Some((centre, rayon))
-                }
-                Ok(ClientMessage::Ordre { unites, consigne }) => shared.recevoir_ordre(
-                    &mut seau,
-                    OrdreRecu { origine: connexion, cible: Cible::Unites(unites), consigne },
-                ),
-                Ok(ClientMessage::OrdreFormation { formation, consigne }) => shared.recevoir_ordre(
-                    &mut seau,
-                    OrdreRecu { origine: connexion, cible: Cible::Formation(formation), consigne },
-                ),
-                Ok(ClientMessage::Suivre { unites }) => itineraires.suivre(unites),
-                Ok(ClientMessage::Demander(d)) => shared.recevoir_requete(
-                    &mut seau,
-                    crate::dissuasion::RequeteRecue {
-                        origine: connexion,
-                        ip: adresse.clone(),
-                        requete: crate::dissuasion::Requete::Demander(d),
-                    },
-                ),
-                Ok(ClientMessage::Voter { vote, pour }) => shared.recevoir_requete(
-                    &mut seau,
-                    crate::dissuasion::RequeteRecue {
-                        origine: connexion,
-                        ip: adresse.clone(),
-                        requete: crate::dissuasion::Requete::Voter { vote, pour },
-                    },
-                ),
-                // Hello en double ou octets invalides : on coupe.
-                Ok(ClientMessage::Hello { .. }) | Err(_) => {
-                    present.raison = "protocole";
-                    ws.close(None)?;
-                    return Ok(());
-                }
-            },
-            Ok(Message::Close(_)) => {
-                present.raison = "fermeture";
-                return Ok(());
+    }
+
+    /// Un message du joueur ; `false` : il faut couper (Hello en double, octets invalides).
+    fn recevoir(&mut self, b: &[u8], shared: &Shared) -> bool {
+        let (connexion, seau) = (self.connexion, &mut self.seau);
+        let requete =
+            |requete| crate::dissuasion::RequeteRecue { origine: connexion, ip: self.adresse.clone(), requete };
+        match ClientMessage::decode(b) {
+            Ok(ClientMessage::Vue { centre, rayon }) => {
+                shared.poser_vue(connexion, centre);
+                self.vue = Some((centre, rayon));
             }
-            Ok(_) => {}
-            Err(tungstenite::Error::Io(e))
-                if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
-            Err(e) => return Err(e.into()),
-        }
-        loop {
-            match file.try_recv() {
-                Ok(envoi) => {
-                    emettre(&mut ws, envoi.octets.as_ref().clone())?;
-                    if let (Some(inst), Some((centre, rayon))) = (&envoi.zombies, vue) {
-                        emettre(&mut ws, suivi.maj(inst, centre, rayon).encode())?;
-                        emettre(&mut ws, unites_vues(inst, centre).encode())?;
-                        if let Some(d) = densites_vues(inst, centre) {
-                            emettre(&mut ws, d.encode())?;
-                        }
-                        if let Some(c) = inst.ecarts.as_ref().and_then(|e| comptes.maj(inst.tick, e, centre)) {
-                            emettre(&mut ws, c.encode())?;
-                        }
-                        if let Some(f) = feux_vus(inst, centre, &mut feux_envoyes) {
-                            emettre(&mut ws, f.encode())?;
-                        }
-                        if let Some(c) = corps_vus(inst, centre, &mut corps_envoyes) {
-                            emettre(&mut ws, c.encode())?;
-                        }
-                        if let Some(c) = constructions_vues(inst, centre, &mut constructions_envoyees) {
-                            emettre(&mut ws, c.encode())?;
-                        }
-                        if let Some(d) = depots_vus(inst, centre, &mut depots_envoyes) {
-                            emettre(&mut ws, d.encode())?;
-                        }
-                        // Dégâts : toutes les 2 s, comme les feux (16 ko/s au plus).
-                        if inst.tick.is_multiple_of(PERIODE_DENSITES)
-                            && let Some(d) = degats_vus(inst, centre, &mut degats_envoyes)
-                        {
-                            emettre(&mut ws, d.encode())?;
-                        }
-                        let v = (inst.votes.version, inst.votes.liste.len());
-                        if votes_envoyes != Some(v) {
-                            let votes = inst
-                                .votes
-                                .liste
-                                .iter()
-                                .map(|x| {
-                                    let (pour, contre) = x.compte();
-                                    beta1_common::protocol::VoteVue {
-                                        numero: x.numero,
-                                        demande: x.demande.clone(),
-                                        fin: x.fin,
-                                        pour,
-                                        contre,
-                                        votants: inst.votants,
-                                        etat: x.etat,
-                                        voix: x.voix.get(&adresse).copied(),
-                                    }
-                                })
-                                .collect();
-                            let m = ServerMessage::Votes { tick: inst.tick, votes };
-                            emettre(&mut ws, m.encode())?;
-                            votes_envoyes = Some(v);
-                        }
-                        if dissuasion_envoyee != Some(inst.dissuasion.0) {
-                            let m = ServerMessage::Dissuasion(inst.dissuasion.1.clone());
-                            emettre(&mut ws, m.encode())?;
-                            dissuasion_envoyee = Some(inst.dissuasion.0);
-                        }
-                        if inst.nucleaires.len() != nucleaires_envoyes {
-                            let m = ServerMessage::Nucleaire { explosions: inst.nucleaires.to_vec() };
-                            emettre(&mut ws, m.encode())?;
-                            nucleaires_envoyes = inst.nucleaires.len();
-                        }
-                        if let Some(i) = itineraires.maj(inst.tick, &inst.itineraires) {
-                            emettre(&mut ws, i.encode())?;
-                        }
-                        if let Some(p) = &inst.positions {
-                            emettre(&mut ws, p.as_ref().clone())?;
-                        }
-                        if let Some(c) = cargaisons_vues(inst, itineraires.suivies(), &mut cargaisons_envoyees) {
-                            emettre(&mut ws, c.encode())?;
-                        }
-                        if let Some(p) = passagers_vus(inst, itineraires.suivies(), &mut passagers_envoyes) {
-                            emettre(&mut ws, p.encode())?;
-                        }
-                        if let Some(a) = actions_vues(inst, centre, &mut actions_envoyees) {
-                            emettre(&mut ws, a.encode())?;
-                        }
-                        if let Some(a) = alertes_vues(inst, &mut alertes_envoyee) {
-                            emettre(&mut ws, a.encode())?;
-                        }
-                        if let Some(o) = organigramme.maj(inst) {
-                            emettre(&mut ws, o.encode())?;
-                        }
-                        if let Some(c) = shared.controle().and_then(|e| controle.maj(&e, centre, inst.tick)) {
-                            emettre(&mut ws, c.encode())?;
-                        }
-                        let a_calculer = meteo
-                            .is_none_or(|(_, t, p)| inst.tick >= t + PERIODE_METEO || p.distance(centre) > SAUT_METEO);
-                        if a_calculer {
-                            let m = shared.meteo_en(centre, inst.tick);
-                            if meteo.is_none_or(|(x, ..)| x != m) {
-                                emettre(&mut ws, ServerMessage::Meteo { tick: inst.tick, meteo: m }.encode())?;
-                            }
-                            meteo = Some((m, inst.tick, centre));
-                        }
-                    }
-                }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    present.raison = "retire";
-                    return Ok(());
-                }
+            Ok(ClientMessage::Ordre { unites, consigne }) => {
+                shared.recevoir_ordre(seau, OrdreRecu { origine: connexion, cible: Cible::Unites(unites), consigne })
             }
+            Ok(ClientMessage::OrdreFormation { formation, consigne }) => shared
+                .recevoir_ordre(seau, OrdreRecu { origine: connexion, cible: Cible::Formation(formation), consigne }),
+            Ok(ClientMessage::Suivre { unites }) => self.itineraires.suivre(unites),
+            Ok(ClientMessage::Demander(d)) => {
+                shared.recevoir_requete(seau, requete(crate::dissuasion::Requete::Demander(d)));
+            }
+            Ok(ClientMessage::Voter { vote, pour }) => {
+                shared.recevoir_requete(seau, requete(crate::dissuasion::Requete::Voter { vote, pour }));
+            }
+            Ok(ClientMessage::Hello { .. }) | Err(_) => return false,
         }
-        let duree = mesure.elapsed();
-        if duree >= MESURE_CLIENT {
-            let i = instruments();
-            i.debit.record(ENVOYES.with(|n| n.replace(0)) as f64 / duree.as_secs_f64(), &[]);
-            i.file.record(file.len() as u64, &[]);
-            mesure = Instant::now();
+        true
+    }
+
+    /// Ce que l'état `inst` apporte au joueur, vu de sa vue `(centre, rayon)`.
+    fn etat(
+        &mut self,
+        ws: &mut tungstenite::WebSocket<TcpStream>,
+        inst: &Instantane,
+        (centre, rayon): (Pos, f32),
+        shared: &Shared,
+    ) -> tungstenite::Result<()> {
+        emettre(ws, self.suivi.maj(inst, centre, rayon).encode())?;
+        emettre(ws, unites_vues(inst, centre).encode())?;
+        let mut messages = vec![densites_vues(inst, centre)];
+        messages.push(inst.ecarts.as_ref().and_then(|e| self.comptes.maj(inst.tick, e, centre)));
+        messages.push(feux_vus(inst, centre, &mut self.feux));
+        messages.push(corps_vus(inst, centre, &mut self.corps));
+        messages.push(constructions_vues(inst, centre, &mut self.constructions));
+        messages.push(depots_vus(inst, centre, &mut self.depots));
+        // Dégâts : toutes les 2 s, comme les feux (16 ko/s au plus).
+        if inst.tick.is_multiple_of(PERIODE_DENSITES) {
+            messages.push(degats_vus(inst, centre, &mut self.degats));
         }
+        messages.push(self.votes(inst));
+        if self.dissuasion != Some(inst.dissuasion.0) {
+            messages.push(Some(ServerMessage::Dissuasion(inst.dissuasion.1.clone())));
+            self.dissuasion = Some(inst.dissuasion.0);
+        }
+        if inst.nucleaires.len() != self.nucleaires {
+            messages.push(Some(ServerMessage::Nucleaire { explosions: inst.nucleaires.to_vec() }));
+            self.nucleaires = inst.nucleaires.len();
+        }
+        messages.push(self.itineraires.maj(inst.tick, &inst.itineraires));
+        for m in messages.into_iter().flatten() {
+            emettre(ws, m.encode())?;
+        }
+        // Positions : le même message pour tous, encodé une fois.
+        if let Some(p) = &inst.positions {
+            emettre(ws, p.as_ref().clone())?;
+        }
+        let suivies = self.itineraires.suivies();
+        let messages = [
+            cargaisons_vues(inst, suivies, &mut self.cargaisons),
+            passagers_vus(inst, suivies, &mut self.passagers),
+            actions_vues(inst, centre, &mut self.actions),
+            alertes_vues(inst, &mut self.alertes),
+            self.organigramme.maj(inst),
+            shared.controle().and_then(|e| self.controle.maj(&e, centre, inst.tick)),
+            self.meteo(inst, centre, shared),
+        ];
+        for m in messages.into_iter().flatten() {
+            emettre(ws, m.encode())?;
+        }
+        Ok(())
+    }
+
+    /// Les votes, quand leur version ou leur nombre a changé, avec la voix du joueur.
+    fn votes(&mut self, inst: &Instantane) -> Option<ServerMessage> {
+        let v = (inst.votes.version, inst.votes.liste.len());
+        if self.votes == Some(v) {
+            return None;
+        }
+        self.votes = Some(v);
+        let votes = inst
+            .votes
+            .liste
+            .iter()
+            .map(|x| {
+                let (pour, contre) = x.compte();
+                beta1_common::protocol::VoteVue {
+                    numero: x.numero,
+                    demande: x.demande.clone(),
+                    fin: x.fin,
+                    pour,
+                    contre,
+                    votants: inst.votants,
+                    etat: x.etat,
+                    voix: x.voix.get(&self.adresse).copied(),
+                }
+            })
+            .collect();
+        Some(ServerMessage::Votes { tick: inst.tick, votes })
+    }
+
+    /// La météo du centre de la vue, calculée toutes les [`PERIODE_METEO`] ou quand la vue saute
+    /// de plus de [`SAUT_METEO`], envoyée quand elle change.
+    fn meteo(&mut self, inst: &Instantane, centre: Pos, shared: &Shared) -> Option<ServerMessage> {
+        let a_calculer =
+            self.meteo.is_none_or(|(_, t, p)| inst.tick >= t + PERIODE_METEO || p.distance(centre) > SAUT_METEO);
+        if !a_calculer {
+            return None;
+        }
+        let m = shared.meteo_en(centre, inst.tick);
+        let change = self.meteo.is_none_or(|(x, ..)| x != m);
+        self.meteo = Some((m, inst.tick, centre));
+        change.then_some(ServerMessage::Meteo { tick: inst.tick, meteo: m })
     }
 }
 
@@ -1232,15 +1280,10 @@ impl Plugin for ReseauPlugin {
             .add_systems(FixedUpdate, recevoir_requetes.in_set(Phase::Entrees).before(crate::dissuasion::RequetesLues))
             .add_systems(
                 FixedUpdate,
-                (
-                    broadcast_state.after(crate::commandement::VueSet).after(crate::actions::Observation),
-                    publier_meteo,
-                    publier_controle.after(crate::controle::Calcul),
-                    accuser_poses,
-                    repondre_demandes,
-                )
+                (publier_meteo, publier_controle.after(crate::controle::Calcul), accuser_poses, repondre_demandes)
                     .in_set(Phase::Sortie),
             );
+        etat::brancher(app);
     }
 }
 
@@ -1323,477 +1366,6 @@ pub fn ecarts(donnees: &Donnees, stocks: &Stocks, actives: &TilesActives, zombie
         noter(t, present + stock, rang.map_or(0, |k| stocks.au_depart(k)));
     }
     e
-}
-
-/// Ce que l'instantané lit d'une unité.
-type VueUnite = (
-    &'static Unite,
-    &'static Mobile,
-    &'static Ordre,
-    &'static Intention,
-    Option<&'static Mordue>,
-    Option<&'static Feu>,
-    Option<(&'static Carburant, &'static Passagers)>,
-    &'static Trajet,
-    Option<&'static crate::sante::Sante>,
-);
-
-/// Ce que l'instantané lit d'un aéronef.
-type VueAeronef = (
-    &'static Aeronef,
-    &'static Vol,
-    &'static Reservoir,
-    &'static Soute,
-    &'static OrdreVol,
-    &'static Emport,
-    Option<&'static Avion>,
-    (&'static SurPont, &'static MissionFret, &'static NavetteLargage, Option<&'static Feu>),
-);
-
-/// Un aéronef tel que le client le voit.
-fn aeronef_vu(
-    catalogue: &Catalogue,
-    (a, v, r, s, o, e, avion, (pont, mission, navette, feu)): <VueAeronef as bevy::ecs::query::QueryData>::Item<'_, '_>,
-) -> AeronefVue {
-    let plein = catalogue.aeronef(a.genre).map_or(1.0, |t| t.reservoir);
-    let dotation: u32 = catalogue.aeronef(a.genre).map_or(0, |t| t.armes.iter().map(|x| x.dotation.total()).sum());
-    let munitions = feu
-        .filter(|_| dotation > 0)
-        .map_or(0, |f| (f.munitions() as f32 / dotation as f32 * 255.0).ceil().clamp(0.0, 255.0) as u8);
-    let fret = match (&navette.0, mission.0) {
-        (Some(r), _) => Some(FretVue { etape: r.vue(), navette: true }),
-        (None, Some(m)) => Some(FretVue {
-            etape: match m.etape {
-                crate::unites::Etape::VersA => EtapeFret::VersDepot,
-                crate::unites::Etape::Chargement => EtapeFret::Chargement,
-                crate::unites::Etape::VersB => EtapeFret::VersDestination,
-                crate::unites::Etape::Dechargement => EtapeFret::Dechargement,
-            },
-            navette: false,
-        }),
-        (None, None) => None,
-    };
-    // Un avion posé qui a un point où aller attend la piste : le client le montre.
-    let but = match *o {
-        OrdreVol::Poser { but } if v.phase != PhaseVol::Pose || avion.is_some() => {
-            Some(v.poser.map_or(but, |(c, _)| c))
-        }
-        _ => None,
-    };
-    let patrouille = match *o {
-        OrdreVol::Patrouiller { circuit, .. } => Some(circuit),
-        _ => None,
-    };
-    AeronefVue {
-        numero: a.numero,
-        genre: a.genre.0,
-        pos: v.pos,
-        hauteur: (v.hauteur * 10.0).round().clamp(0.0, f32::from(u16::MAX)) as u16,
-        cap: cap_octet(v.cap),
-        phase: v.phase,
-        carburant: (r.0 / plein * 255.0).round().clamp(0.0, 255.0) as u8,
-        passagers: s.0.len().min(255) as u8,
-        but,
-        patrouille,
-        emport: e.nombre.min(255) as u8,
-        chargement: e.voulu,
-        // L'axe d'une navette de largage se voit pendant toute la rotation.
-        frappe: match (*o, &navette.0) {
-            (OrdreVol::Frapper { de, a } | OrdreVol::Larguer { de, a }, _) => Some((de, a)),
-            (_, Some(r)) => Some((r.de, r.a)),
-            _ => None,
-        },
-        emplacement: avion.and_then(|x| x.emplacement),
-        // Posé sur un pont, ou en route vers lui.
-        pont: match *o {
-            OrdreVol::Apponter { navire } => Some(navire),
-            _ => pont.0.map(|p| p.navire),
-        },
-        munitions,
-        fret,
-    }
-}
-
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn broadcast_state(
-    (tick, cadence): (Res<Tick>, Res<crate::app::Cadence>),
-    catalogue: Res<Catalogue>,
-    shared: Res<SharedRes>,
-    donnees: Res<Donnees>,
-    stocks: Res<Stocks>,
-    actives: Res<TilesActives>,
-    zombies: Query<&Zombies>,
-    unites: Query<VueUnite>,
-    (aeronefs, flotte): (
-        Query<VueAeronef>,
-        (
-            Query<crate::navires::VueNavire>,
-            Query<(&crate::navires::Navire, &crate::navires::OrdreNavire, &crate::navigation::RouteMer)>,
-            Query<&crate::navires::Embarquee>,
-            Query<(&crate::unites::Unite, &crate::unites::ABord)>,
-        ),
-    ),
-    mut tirs_lus: MessageReader<TirEffectue>,
-    mut tirs: Local<Vec<TirVue>>,
-    (bombes, plateformes_en_vol): (Res<BombesEnVol>, Res<crate::largages::PlateformesEnVol>),
-    (mut explosions_lues, mut explosions, incendies, mut feux): (
-        MessageReader<Explosion>,
-        Local<Vec<ExplosionVue>>,
-        Res<Incendies>,
-        Local<Feux>,
-    ),
-    (
-        constructions,
-        depots,
-        mut cache,
-        (nucleaires, degats, mut degats_vus, (votes, mut votes_vus, dissuasion, mut dissuasion_vue, votants)),
-    ): (
-        Res<VueConstructions>,
-        Query<&Depot>,
-        Local<itineraires::Cache>,
-        (
-            Res<crate::nucleaire::Nucleaires>,
-            Res<crate::nucleaire::Degats>,
-            Local<(u64, Arc<ParTile<beta1_common::protocol::DegatsTile>>)>,
-            (
-                Res<crate::dissuasion::Votes>,
-                Local<Arc<crate::dissuasion::Votes>>,
-                Res<crate::dissuasion::Dissuasion>,
-                Local<Arc<(u64, beta1_common::protocol::EtatDissuasion)>>,
-                Res<crate::dissuasion::Votants>,
-            ),
-        ),
-    ),
-    (corps, mut corps_vus, (occupants, zombies_dedans)): (
-        Res<Corps>,
-        Local<CorpsVus>,
-        (Query<(&Unite, &Mobile, &Dedans)>, Res<ZombiesDedans>),
-    ),
-    (cargaisons, alertes, mut alertes_vues, organigramme, actions, (mut passagers_vus, listes, soutes, a_bord)): (
-        (Query<(&Unite, &Cargaison)>, Query<(&Aeronef, &Cargaison)>),
-        Res<Alertes>,
-        Local<Arc<(u64, Vec<AlerteVue>)>>,
-        Res<OrganigrammeVu>,
-        Res<crate::actions::ActionsEnCours>,
-        (
-            Local<Arc<BTreeMap<u32, Vec<PassagerVue>>>>,
-            Query<(&Unite, &crate::vehicules::Passagers)>,
-            Query<(&Aeronef, &Soute)>,
-            Query<(&Unite, &crate::unites::ABord, Option<&crate::sante::Sante>)>,
-        ),
-    ),
-) {
-    shared.0.publish_tick(tick.0);
-    // Tirs et explosions de chaque tick, gardés jusqu'à l'état suivant.
-    tirs.extend(tirs_lus.read().filter_map(|t| TirVue::new(t.de, t.hauteur, t.vers, t.abat, t.arme.0, t.munition)));
-    explosions.extend(explosions_lues.read().map(|x| {
-        let b = catalogue.bombe(x.bombe);
-        ExplosionVue {
-            pos: x.pos,
-            rayon: b.map_or(0.0, |b| b.rayon_souffle).round().clamp(0.0, f32::from(u16::MAX)) as u16,
-            incendiaire: b.is_some_and(|b| b.rayon_feu > 0.0),
-        }
-    }));
-    // État à 10 Hz.
-    if !tick.0.is_multiple_of(2) {
-        return;
-    }
-    // Passagers des véhicules et des aéronefs, deux fois par seconde : leurs listes changent
-    // rarement, et les unités à bord des navires sont des milliers.
-    if tick.0.is_multiple_of(10) {
-        let mut contenants: BTreeMap<u32, &[u32]> = BTreeMap::new();
-        contenants.extend(listes.iter().filter(|(_, p)| !p.liste.is_empty()).map(|(u, p)| (u.numero, &p.liste[..])));
-        contenants.extend(soutes.iter().filter(|(_, s)| !s.0.is_empty()).map(|(a, s)| (a.numero, &s.0[..])));
-        let infos: BTreeMap<u32, (u16, u8)> = match contenants.is_empty() {
-            true => BTreeMap::new(),
-            false => a_bord
-                .iter()
-                .filter(|(_, b, _)| contenants.contains_key(&b.vehicule))
-                .map(|(u, _, s)| (u.numero, (u.genre.0, s.map_or(0, |s| s.vue().etat))))
-                .collect(),
-        };
-        let nouveaux: BTreeMap<u32, Vec<PassagerVue>> = contenants
-            .into_iter()
-            .map(|(v, liste)| {
-                let mut unites: Vec<PassagerVue> = liste
-                    .iter()
-                    .filter_map(|n| infos.get(n).map(|&(genre, etat)| PassagerVue { numero: *n, genre, etat }))
-                    .collect();
-                unites.sort_unstable_by_key(|p| p.numero);
-                unites.truncate(MAX_PASSAGERS_VUS);
-                (v, unites)
-            })
-            .collect();
-        if **passagers_vus != nouveaux {
-            *passagers_vus = Arc::new(nouveaux);
-        }
-    }
-    let mut chemins = Itineraires::new();
-    let mut vues: Vec<UniteVue> = unites
-        .iter()
-        .map(|(u, m, o, i, mordue, feu, vehicule, trajet, sante)| {
-            let mut drapeaux = 0;
-            if mordue.is_some() {
-                drapeaux |= U_MORDUE;
-            }
-            if i.vitesse != [0.0; 2] {
-                drapeaux |= U_EN_MARCHE;
-            }
-            if feu.is_some_and(|f| f.armes.iter().any(|a| a.dernier + 2 > tick.0 && a.total > 0)) {
-                drapeaux |= U_TIRE;
-            }
-            let but = crate::sante::but_voulu(o, sante);
-            chemins.insert(u.numero, cache.itineraire(u.numero, but, trajet));
-            let vehicule = vehicule.map(|(c, p)| {
-                let plein = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()).map_or(1.0, |v| v.reservoir);
-                EtatVehicule {
-                    carburant: (c.litres / plein * 255.0).round().clamp(0.0, 255.0) as u8,
-                    passagers: p.liste.len().min(255) as u8,
-                }
-            });
-            // Munitions de chaque arme : en 1/255 de sa dotation ; tourelle, s'il en a une.
-            let ty = catalogue.unite(u.genre);
-            let mut munitions = [None; ARMES_VUES];
-            if let (Some(f), Some(ty)) = (feu, ty) {
-                for ((m, d), a) in munitions.iter_mut().zip(&ty.armes).zip(&f.armes) {
-                    let part = if d.total() > 0 { a.restant() as f32 / d.total() as f32 } else { 0.0 };
-                    *m = Some((part * 255.0).round().clamp(0.0, 255.0) as u8);
-                }
-            }
-            let tourelle = feu
-                .filter(|_| ty.and_then(|t| t.vehicule.as_ref()).is_some_and(|v| v.vitesse_tourelle > 0.0))
-                .map(|f| cap_octet(f.tourelle));
-            UniteVue {
-                numero: u.numero,
-                genre: u.genre.0,
-                pos: m.pos,
-                cap: cap_octet(m.cap),
-                drapeaux,
-                but,
-                vehicule,
-                munitions,
-                tourelle,
-                sante: sante.map(crate::sante::Sante::vue),
-            }
-        })
-        .collect();
-    vues.sort_unstable_by_key(|u| u.numero);
-    // Routes des navires, montrées comme les itinéraires des unités.
-    let (navires, routes_mer, embarquees, a_bord) = flotte;
-    for (n, o, trajet) in &routes_mer {
-        let but = crate::navires::but_de_route(o, trajet);
-        chemins.insert(n.numero, cache.itineraire(n.numero, but, trajet));
-    }
-    cache.garder(&chemins);
-    let mut vus: Vec<AeronefVue> = aeronefs.iter().map(|x| aeronef_vu(&catalogue, x)).collect();
-    vus.sort_unstable_by_key(|a| a.numero);
-    // Navires à flot : ce qu'ils ont à bord (unités, embarcations).
-    let mut charges: BTreeMap<u32, (usize, usize)> = BTreeMap::new();
-    for (_, b) in &a_bord {
-        charges.entry(b.vehicule).or_default().0 += 1;
-    }
-    for e in &embarquees {
-        charges.entry(e.0).or_default().1 += 1;
-    }
-    let mut flotte_vue: Vec<NavireVue> = navires
-        .iter()
-        .map(|x| crate::navires::navire_vu(&catalogue, x, charges.get(&x.0.numero).copied().unwrap_or_default()))
-        .collect();
-    flotte_vue.sort_unstable_by_key(|n| n.numero);
-    // Bombes en vol : position au tick de l'état, déduite du largage.
-    let mut munitions: Vec<MunitionVue> = bombes
-        .0
-        .iter()
-        .map(|b| {
-            let (pos, h, cap) = b.position(tick.0);
-            MunitionVue {
-                numero: b.numero,
-                bombe: b.bombe.0,
-                pos,
-                hauteur: (h * 10.0).round().clamp(0.0, f32::from(u16::MAX)) as u16,
-                cap: cap_octet(cap),
-                tireur: b.tireur,
-                but: b.pos,
-                reste: b.impact.saturating_sub(tick.0).min(u64::from(u16::MAX)) as u16,
-            }
-        })
-        .collect();
-    munitions.sort_unstable_by_key(|m| m.numero);
-    let mut plateformes: Vec<PlateformeVue> = plateformes_en_vol.0.iter().map(|p| p.vue(tick.0)).collect();
-    plateformes.sort_unstable_by_key(|p| p.numero);
-    // Bâtiments occupés : leurs occupants, leurs zombies, devant la porte.
-    let mut batiments: BTreeMap<(TileId, u64), (Pos, BatimentVue)> = BTreeMap::new();
-    for (u, m, d) in &occupants {
-        let (_, b) = batiments.entry((d.tile, d.batiment)).or_insert_with(|| {
-            (
-                m.pos,
-                BatimentVue {
-                    tile: d.tile,
-                    batiment: d.batiment,
-                    occupants: Vec::new(),
-                    zombies: zombies_dedans.nombre(d.tile, d.batiment),
-                },
-            )
-        });
-        b.occupants.push(u.numero);
-    }
-    let batiments: Vec<(Pos, BatimentVue)> = batiments
-        .into_values()
-        .map(|(p, mut b)| {
-            b.occupants.sort_unstable();
-            (p, b)
-        })
-        .collect();
-    let mut inst = Instantane {
-        tick: tick.0,
-        tiles: BTreeMap::new(),
-        densites: None,
-        ecarts: None,
-        unites: vues,
-        aeronefs: vus,
-        navires: flotte_vue,
-        tirs: std::mem::take(&mut *tirs),
-        explosions: std::mem::take(&mut *explosions),
-        munitions,
-        plateformes,
-        batiments,
-        feux: None,
-        corps: None,
-        constructions: constructions.0.clone(),
-        depots: None,
-        itineraires: chemins,
-        cargaisons: Arc::new(
-            (cargaisons.0.iter().map(|(u, c)| (u.numero, c)))
-                .chain(cargaisons.1.iter().map(|(a, c)| (a.numero, c)))
-                .map(|(numero, c)| {
-                    (
-                        numero,
-                        c.tout()
-                            .into_iter()
-                            .take(MAX_LOTS)
-                            .map(|(r, q)| (r.0, if q > 0.0 { q } else { 0.0 }))
-                            .collect(),
-                    )
-                })
-                .collect(),
-        ),
-        passagers: passagers_vus.clone(),
-        alertes: {
-            if alertes_vues.0 != alertes.version {
-                *alertes_vues = Arc::new((alertes.version, alertes.liste.clone()));
-            }
-            alertes_vues.clone()
-        },
-        organigramme: organigramme.0.clone(),
-        actions: actions.0.clone(),
-        positions: None,
-        nucleaires: Arc::new(nucleaires.0.clone()),
-        votants: votants.0.len().min(usize::from(u16::MAX)) as u16,
-        votes: {
-            if votes_vus.version != votes.version || votes_vus.liste.len() != votes.liste.len() {
-                *votes_vus = Arc::new(votes.clone());
-            }
-            votes_vus.clone()
-        },
-        dissuasion: {
-            if dissuasion_vue.0 != dissuasion.version || dissuasion_vue.1.missiles.len() != dissuasion.missiles.len() {
-                *dissuasion_vue = Arc::new((dissuasion.version, dissuasion.vue()));
-            }
-            dissuasion_vue.clone()
-        },
-        degats: {
-            // Par version, pas `is_changed` : ce système sort tout de suite aux ticks impairs.
-            if degats.version != degats_vus.0 {
-                degats_vus.0 = degats.version;
-                degats_vus.1 = Arc::new(
-                    degats
-                        .tiles
-                        .iter()
-                        .map(|(t, e)| {
-                            let d = beta1_common::protocol::DegatsTile {
-                                tile: *t,
-                                etats: e.etats.clone(),
-                                feux: e.feux.clone(),
-                            };
-                            (*t, (e.version, Arc::new(d)))
-                        })
-                        .collect(),
-                );
-            }
-            degats_vus.1.clone()
-        },
-    };
-    if tick.0.is_multiple_of(PERIODE_DEPOTS) {
-        let mut d: Vec<DepotVue> = depots
-            .iter()
-            .map(|d| DepotVue {
-                numero: d.numero,
-                // Une soute d'aviation bouge avec son navire : le client la trouve par celui-ci,
-                // et sa tile suffit (la liste ne change pas à chaque seconde de route).
-                pos: if d.navire.is_some() { Pos { tile: d.pos.tile, local: [0.0; 2] } } else { d.pos },
-                rayon: d.rayon,
-                mairie: d.mairie,
-                navire: d.navire,
-                stocks: d
-                    .stocks
-                    .iter()
-                    .take(MAX_STOCKS_DEPOT)
-                    .map(|(r, q)| (r.0, if *q > 0.0 { *q } else { 0.0 }))
-                    .collect(),
-            })
-            .collect();
-        d.sort_unstable_by_key(|d| d.numero);
-        inst.depots = Some(Arc::new(d));
-    }
-    for (t, &e) in &actives.0 {
-        if let Ok(z) = zombies.get(e) {
-            let liste = z.liste.iter().map(|z| ZombieInst {
-                id: z.id,
-                local: z.local,
-                cap: z.cap,
-                vitesse: z.vitesse,
-                chasse: z.etat != crate::zombies::Etat::Errance,
-            });
-            inst.tiles.insert(*t, liste.collect());
-        }
-    }
-    if tick.0.is_multiple_of(PERIODE_DENSITES) {
-        // Feux : seules les tiles qui ont changé, à portée d'une vue, sont recodées.
-        let vues = shared.0.vues();
-        for (t, f) in incendies.iter() {
-            if f.nb_brulees == 0 && f.nb_en_feu == 0 {
-                continue;
-            }
-            let c = Pos { tile: t, local: [0.0; 2] };
-            if !vues.iter().any(|v| v.distance(c) <= RAYON_FEUX + 1500.0) {
-                continue;
-            }
-            if feux.get(&t).is_none_or(|(v, _)| *v != f.version) {
-                let etat = FeuTile { tile: t, en_feu: f.en_feu.plages(), brulees: f.brulees.plages() };
-                feux.insert(t, (f.version, Arc::new(etat)));
-            }
-        }
-        if !feux.is_empty() {
-            inst.feux = Some(Arc::new(feux.clone()));
-        }
-        // Corps : seules les tiles qui ont changé sont recodées.
-        for (t, c) in &corps.tiles {
-            if corps_vus.get(t).is_none_or(|(v, _)| *v != c.version) {
-                let etat = CorpsTile { tile: *t, cases: c.cases.iter().map(|(&k, &n)| (k, n)).collect() };
-                corps_vus.insert(*t, (c.version, Arc::new(etat)));
-            }
-        }
-        if !corps_vus.is_empty() {
-            inst.corps = Some(Arc::new(corps_vus.clone()));
-        }
-        inst.densites = Some(inst.tiles.iter().map(|(t, z)| (*t, densite(*t, z))).collect());
-        inst.positions = Some(Arc::new(positions(tick.0, &inst.unites, &inst.aeronefs, &inst.navires).encode()));
-        inst.ecarts = Some(ecarts(&donnees, &stocks, &actives, &zombies));
-    }
-    let joueurs = shared.0.client_count().min(usize::from(u16::MAX)) as u16;
-    shared.0.publier_charge(cadence.pourcent(), actives.0.len());
-    let etat = ServerMessage::State { tick: tick.0, joueurs, cadence: cadence.pourcent() };
-    shared.0.broadcast_etat(etat.encode(), Arc::new(inst));
 }
 
 #[cfg(test)]
