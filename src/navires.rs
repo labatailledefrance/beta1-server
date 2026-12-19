@@ -98,7 +98,7 @@ const RALENTIR: f32 = 0.3;
 /// quand il y arrive.
 const VEILLE: f32 = 400.0;
 /// Période du bruit des moteurs (ticks) : 1 s.
-const PERIODE: u64 = 20;
+const PERIODE: u64 = crate::app::secondes(1);
 
 /// Identité d'un navire ; changements rares.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]

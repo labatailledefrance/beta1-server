@@ -33,7 +33,7 @@ use crate::routes::itineraire::{self, Demande, Pas};
 use crate::tiles::{ActiverTile, TileActive, TilesActives};
 
 /// Délai entre le lancement d'un calcul d'itinéraire et sa reprise (ticks) : 1,5 s.
-pub const DELAI_CHEMIN: u64 = 30;
+pub const DELAI_CHEMIN: u64 = crate::app::fraction(3, 2);
 /// Calculs d'itinéraire lancés au plus par tick.
 pub const MAX_LANCEMENTS: usize = 64;
 /// Threads du pool de calcul (le résultat n'en dépend pas) : un convoi lance autant de calculs

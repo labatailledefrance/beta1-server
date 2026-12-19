@@ -66,7 +66,7 @@ use navette::{EtapeRotation, NavetteLargage, Rotation};
 use pont::{Appontage, Pont, SurPont, ponts};
 
 /// Période de l'activation des tiles par la reconnaissance d'un drone (ticks) : 1 s.
-const RECONNAISSANCE: u64 = 20;
+const RECONNAISSANCE: u64 = crate::app::secondes(1);
 /// Rayon de recherche d'une case où se poser autour du point (cases de 2 m) : 100 m.
 const RAYON_POSER: i32 = 50;
 /// Demi-côté, en cases, du carré libre exigé autour du point de poser : 18 m de côté.
@@ -82,7 +82,7 @@ pub const PORTEE_EMBARQUEMENT: f32 = 15.0;
 /// Écart des places de débarquement au centre de l'aéronef, sur son flanc gauche (m).
 const FLANC: f32 = 14.0;
 /// Période du bruit du rotor et des demandes de plein (ticks) : 1 s.
-pub(crate) const PERIODE: u64 = 20;
+pub(crate) const PERIODE: u64 = crate::app::secondes(1);
 /// Vitesse de descente en panne sèche, en multiple de la vitesse verticale (autorotation).
 const AUTOROTATION: f32 = 1.5;
 /// Réserve de carburant (part du réservoir) : sous elle, une patrouille s'arrête et

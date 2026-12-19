@@ -38,7 +38,7 @@ use crate::tiles::{TileActive, TilesActives};
 use crate::zombies::{Stocks, Zombies};
 
 /// Période des choix (ticks) : 1 s.
-const PERIODE: u64 = 20;
+const PERIODE: u64 = crate::app::secondes(1);
 /// Une personne dépose son corps à moins de cela du bord de l'incinérateur (m).
 const DEPOSE: f32 = 4.0;
 /// Une personne dépose son corps à moins de cela du centre du camion (m).

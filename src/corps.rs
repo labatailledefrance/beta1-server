@@ -192,7 +192,8 @@ fn ramasser(
     }
     let Some(r) = catalogue.sante() else { return };
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
-    let chance = r.debit_decontamination * crate::sante::PERIODE as f32 / (60.0 * 20.0);
+    let chance = r.debit_decontamination * crate::sante::PERIODE as f32
+        / (60.0 * beta1_common::protocol::TICKS_PER_SECOND as f32);
     let mut liste: Vec<_> = unites
         .iter()
         .filter_map(|(u, m, o, s)| match *o {

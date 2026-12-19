@@ -31,7 +31,7 @@ use crate::tiles::{TileActive, TilesActives};
 use crate::unites::{Dedans, Mobile, Mordue, Unite};
 
 /// Période du combat intérieur (ticks) : 1 s.
-pub const PERIODE: u64 = 20;
+pub const PERIODE: u64 = crate::app::secondes(1);
 
 /// Zombies entrés dans chaque bâtiment occupé, par (tile, bâtiment), dans l'ordre d'entrée.
 #[derive(Resource, Debug, Default, Clone, PartialEq)]

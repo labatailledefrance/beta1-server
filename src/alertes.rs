@@ -35,10 +35,10 @@ use crate::unites::{Feu, Mobile, Mordue, Unite};
 use crate::vehicules::Carburant;
 
 /// Période du relevé (ticks) : 1 s.
-const PERIODE: u64 = 20;
+const PERIODE: u64 = crate::app::secondes(1);
 /// Un groupe reste « attaqué » ce temps après le dernier coup ou la dernière morsure (ticks) :
 /// 30 s, plus long que les pauses entre deux rafales et qu'un rechargement.
-pub const COMBAT: u64 = 30 * 20;
+pub const COMBAT: u64 = crate::app::secondes(30);
 
 /// Alertes en cours, (unité, genre) strictement croissants, [`MAX_ALERTES`] au plus.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]

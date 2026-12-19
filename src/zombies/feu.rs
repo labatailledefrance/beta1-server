@@ -24,7 +24,7 @@ use crate::tiles::terrain;
 use crate::tiles::{TileActive, TilesActives};
 
 /// Période des allumages par un zombie en feu (ticks) : 1 s.
-const PERIODE: u64 = 20;
+const PERIODE: u64 = crate::app::secondes(1);
 
 /// Zombies tués par le feu et par le souffle depuis le démarrage.
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]

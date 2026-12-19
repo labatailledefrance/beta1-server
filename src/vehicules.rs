@@ -37,7 +37,7 @@ use crate::unites::{Deplacement, Deploiement, Intention, Mobile, OrdreJoueur, Re
 use crate::zombies::DT;
 
 /// Période du bruit du moteur et des demandes de plein (ticks) : 1 s.
-const PERIODE: u64 = 20;
+const PERIODE: u64 = crate::app::secondes(1);
 /// Écart des places de débarquement au centre du véhicule, sur son flanc gauche (m).
 const FLANC: f32 = 5.0;
 /// Sous cette vitesse lissée, le véhicule est à l'arrêt (m/s).

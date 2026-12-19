@@ -63,9 +63,9 @@ pub const PLUIE_EXTINCTION: f32 = 4.0;
 /// Écart de vitesse d'une case à l'autre (fraction) : un front irrégulier.
 const ECART: f32 = 0.3;
 /// Période de la fumée et de l'extinction par la pluie (ticks) : 1 s.
-const PERIODE: u64 = 20;
+const PERIODE: u64 = crate::app::secondes(1);
 /// Délai de lecture du combustible d'une tile inerte (ticks).
-pub const ATTENTE_TILE: u64 = 20;
+pub const ATTENTE_TILE: u64 = crate::app::secondes(1);
 /// Au-delà de ce nombre d'événements, un tick est joué sur tous les threads.
 pub const SEUIL_PARALLELE: usize = 20_000;
 /// Taille de l'anneau de l'agenda (ticks).

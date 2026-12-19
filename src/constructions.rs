@@ -59,9 +59,9 @@ use crate::unites::{Mobile, Ordre, OrdreJoueur, ProchaineUnite, ReceptionOrdres,
 use crate::zombies::Zombies;
 
 /// Période des demandes de matériaux et de l'examen de l'emprise (ticks) : 1 s.
-pub const PERIODE: u64 = 20;
+pub const PERIODE: u64 = crate::app::secondes(1);
 /// Période de la vue des constructions envoyée aux clients (ticks) : 0,5 s.
-pub const PERIODE_VUE: u64 = 10;
+pub const PERIODE_VUE: u64 = crate::app::fraction(1, 2);
 /// Distance à l'emprise sous laquelle un bâtisseur travaille (m) : les cases fermées par un
 /// voisin bâti débordent de son emprise jusqu'à 2 m, la place peut s'en trouver repoussée.
 pub const PORTEE_TRAVAIL: f32 = 4.0;

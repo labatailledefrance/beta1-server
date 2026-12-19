@@ -56,7 +56,7 @@ pub const DEVANT: f32 = 2.0;
 /// Pas d'échantillonnage du trajet (m).
 const ECHANTILLON: f32 = 1.0;
 /// Délai entre deux recherches de détour d'un même véhicule (ticks) : 1 s.
-pub const REESSAI: u64 = 20;
+pub const REESSAI: u64 = crate::app::secondes(1);
 /// Recherches de détour au plus par tick.
 pub const MAX_DETOURS: usize = 8;
 /// Cases ouvertes au plus par une recherche de détour.

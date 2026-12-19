@@ -42,7 +42,7 @@ use crate::zombies::rangees::Rangees;
 use crate::zombies::stocks::Stocks;
 
 /// Période du calcul (ticks) : 5 s.
-pub const PERIODE: u64 = 100;
+pub const PERIODE: u64 = crate::app::secondes(5);
 /// Écart au plus entre un dépôt de mairie et la mairie d'une commune (m).
 const PORTEE_MAIRIE: f32 = 60.0;
 

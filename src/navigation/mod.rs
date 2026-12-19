@@ -33,7 +33,7 @@ pub use route::Gabarit;
 
 /// Délai entre la demande d'une route et sa reprise (ticks) : 3 s, bien plus que la plus longue
 /// (355 km le long des côtes : 0,3 s).
-pub const DELAI_ROUTE: u64 = 60;
+pub const DELAI_ROUTE: u64 = crate::app::secondes(3);
 /// Threads de calcul des routes (le résultat n'en dépend pas).
 const OUVRIERS: usize = 4;
 /// Calculs en cours au plus : une flotte entière envoyée d'un coup part en quelques secondes,

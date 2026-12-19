@@ -100,6 +100,23 @@ pub fn tick_duration() -> Duration {
 
 /// Paliers de la cadence du temps, en pour cent du temps réel (A-02).
 pub const PALIERS: [u8; 4] = [100, 50, 25, 12];
+
+/// Ticks de `n` secondes. Toute durée en ticks s'écrit ainsi, ou par [`fraction`] et
+/// [`ticks_de`], jamais en nombre de ticks : la cadence ne s'écrit qu'une fois, dans
+/// `TICKS_PER_SECOND` (règle `duree-en-ticks` d'analyse.toml).
+pub const fn secondes(n: u64) -> u64 {
+    n * TICKS_PER_SECOND as u64
+}
+
+/// Ticks de `num`/`den` seconde (`fraction(1, 2)` : une demi-seconde).
+pub const fn fraction(num: u64, den: u64) -> u64 {
+    num * TICKS_PER_SECOND as u64 / den
+}
+
+/// Ticks d'une durée du catalogue en secondes, arrondie vers zéro.
+pub fn ticks_de(secondes: f32) -> u64 {
+    (secondes * TICKS_PER_SECOND as f32) as u64
+}
 /// Lissage de la durée des ticks : environ 2 s de ticks.
 const LISSAGE: f32 = 1.0 / 40.0;
 /// Le palier descend quand les ticks prennent plus de cette part de leur budget.

@@ -44,7 +44,7 @@ const CANDIDATS: usize = 4;
 /// Pas d'échantillonnage de la ligne de vue (m).
 const PAS_VUE: f32 = 1.5;
 /// Une alerte n'est relayée qu'à un voisin dont l'alerte est plus vieille d'au moins cela (ticks).
-const ECART_RELAIS: u64 = 4;
+const ECART_RELAIS: u64 = crate::app::fraction(1, 5);
 /// Distance sous laquelle le but est atteint (m).
 const BUT_ATTEINT: f32 = 0.5;
 /// Deux tirs à moins de cela l'un de l'autre font un seul bruit (m).
