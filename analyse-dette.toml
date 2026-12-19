@@ -3,7 +3,6 @@
 # peut que rétrécir : rien n'y entre sans `--accepter`, et ce qui est corrigé en sort.
 
 ecritures = [
-    "dissuasion::Votants <- reseau",
     "feu_batiments::FeuxBatiments <- nucleaire",
     "incendies::Incendies <- nucleaire",
     "logistique::Cargaison <- aeronefs",
@@ -37,10 +36,6 @@ cycles = [
     [
     "feu_batiments",
     "nucleaire",
-],
-    [
-    "navigation",
-    "navires",
 ],
 ]
 doublons = []

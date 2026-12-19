@@ -59,7 +59,7 @@ pub mod etat;
 pub mod itineraires;
 pub mod suivi;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
@@ -1299,12 +1299,13 @@ fn accuser_poses(shared: Res<SharedRes>, mut lues: MessageReader<crate::construc
 fn recevoir_requetes(
     shared: Res<SharedRes>,
     mut requetes: MessageWriter<crate::dissuasion::RequeteRecue>,
-    mut votants: ResMut<crate::dissuasion::Votants>,
+    (mut connectes, mut envoyees): (MessageWriter<crate::dissuasion::Connectes>, Local<BTreeSet<String>>),
 ) {
     requetes.write_batch(shared.0.prendre_requetes());
     let a = shared.0.adresses();
-    if votants.0 != a {
-        votants.0 = a;
+    if *envoyees != a {
+        connectes.write(crate::dissuasion::Connectes(a.clone()));
+        *envoyees = a;
     }
 }
 
