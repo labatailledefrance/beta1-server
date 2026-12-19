@@ -141,7 +141,7 @@ struct Phases {
 
 /// Temps de calcul du processus, tous ses threads confondus.
 #[cfg(unix)]
-fn temps_cpu() -> Option<Duration> {
+pub(crate) fn temps_cpu() -> Option<Duration> {
     use rustix::time::{ClockId, clock_gettime};
     let t = clock_gettime(ClockId::ProcessCPUTime);
     Some(Duration::new(t.tv_sec as u64, t.tv_nsec as u32))
@@ -149,7 +149,7 @@ fn temps_cpu() -> Option<Duration> {
 
 /// Temps de calcul du processus : non mesuré hors d'Unix.
 #[cfg(not(unix))]
-fn temps_cpu() -> Option<Duration> {
+pub(crate) fn temps_cpu() -> Option<Duration> {
     None
 }
 
@@ -336,6 +336,7 @@ fn chronometrer(mut cadence: ResMut<Cadence>, mut phases: ResMut<Phases>) {
 fn regler_cadence(
     tick: Res<Tick>,
     entites: &Entities,
+    horloge: Option<Res<crate::meteo::Horloge>>,
     mut cadence: ResMut<Cadence>,
     mut phases: ResMut<Phases>,
     mut temps: ResMut<Time<Virtual>>,
@@ -344,6 +345,7 @@ fn regler_cadence(
     let maintenant = Instant::now();
     let ms = (maintenant - debut).as_secs_f32() * 1000.0;
     let cpu = temps_cpu();
+    noter(&phases.finies, ms, entites.count_spawned(), horloge.map(|h| h.heure(tick.0)));
     phases.trace = phases.trace.saturating_add(1);
     if ms > LONG && phases.trace >= ENTRE_TRACES {
         phases.trace = 0;
@@ -368,6 +370,28 @@ fn regler_cadence(
             info!("le serveur suit de nouveau ({:.0} ms par tick) : temps à 100 %", cadence.charge_ms);
         }
         temps.set_relative_speed(cadence.relative());
+    }
+    crate::telemetrie::JAUGES.cadence.store(u64::from(cadence.pourcent()), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Télémétrie (H-08) d'un tick de `ms` : sa durée et celles de ses phases, les entités, le
+/// retard du monde sur l'heure réelle (`heure` : celle du tick, ms UTC).
+fn noter(finies: &[Finie], ms: f32, entites: u32, heure: Option<i64>) {
+    use crate::telemetrie::{JAUGES, instruments, nom_phase};
+    use opentelemetry::KeyValue;
+    use std::sync::atomic::Ordering::Relaxed;
+    let i = instruments();
+    i.tick.record(f64::from(ms) / 1000.0, &[]);
+    for &(p, d, c) in finies {
+        let a = [KeyValue::new("phase", nom_phase(p))];
+        i.phase.record(f64::from(d) / 1000.0, &a);
+        if let Some(c) = c {
+            i.phase_cpu.add(f64::from(c.max(0.0)) / 1000.0, &a);
+        }
+    }
+    JAUGES.entites.store(u64::from(entites), Relaxed);
+    if let Some(h) = heure {
+        JAUGES.retard_ms.store(crate::telemetrie::maintenant_ms() - h, Relaxed);
     }
 }
 
@@ -567,6 +591,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
 
 fn avancer(mut tick: ResMut<Tick>) {
     tick.0 += 1;
+    crate::telemetrie::poser_tick(tick.0);
 }
 
 /// Construit tous les schedules sans rien exécuter : rend les ambiguïtés et

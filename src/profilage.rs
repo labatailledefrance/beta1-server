@@ -4,7 +4,8 @@
 //! service. Coupé en release : un span coûte à chaque passage dans chaque système.
 //!
 //! Bevy crée le span d'un système avec le système : le subscriber doit être installé avant de
-//! construire l'`App` ([`installer`]), sans quoi ces spans restent éteints.
+//! construire l'`App` ([`telemetrie::installer`](crate::telemetrie::installer)), sans quoi ces
+//! spans restent éteints.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -12,10 +13,9 @@ use std::time::Instant;
 
 use bevy::log::tracing::field::{Field, Visit};
 use bevy::log::tracing::{Subscriber, span};
-use bevy::log::tracing_subscriber::filter::filter_fn;
-use bevy::log::tracing_subscriber::layer::{Context, SubscriberExt};
+use bevy::log::tracing_subscriber::Layer;
+use bevy::log::tracing_subscriber::layer::Context;
 use bevy::log::tracing_subscriber::registry::LookupSpan;
-use bevy::log::tracing_subscriber::{EnvFilter, Layer, fmt, registry};
 
 /// Systèmes donnés par le bilan : les plus coûteux.
 const AFFICHES: usize = 20;
@@ -62,8 +62,9 @@ impl Visit for VisiteurNom {
     }
 }
 
-/// Couche qui chronomètre les spans `system`.
-struct Chronometre;
+/// Couche qui chronomètre les spans `system`, ajoutée au journal par
+/// [`telemetrie::installer`](crate::telemetrie::installer).
+pub(crate) struct Chronometre;
 
 impl<S> Layer<S> for Chronometre
 where
@@ -110,20 +111,6 @@ where
         c.total += f64::from(ms);
         c.passages += 1;
         c.max = c.max.max(ms);
-    }
-}
-
-/// Installe le subscriber global : journal au format de Bevy (niveau `info`, ou `RUST_LOG`)
-/// et chronomètre des systèmes. À appeler avant de construire l'`App`, à la place du
-/// `LogPlugin`.
-pub fn installer() {
-    let defaut = format!("info,{CIBLE}=trace");
-    let filtre = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(defaut));
-    // Le journal ne voit que les événements : pas de spans des systèmes devant chaque ligne.
-    let journal = fmt::Layer::default().with_writer(std::io::stderr).with_filter(filter_fn(|m| m.is_event()));
-    let abonne = registry().with(filtre).with(journal).with(Chronometre);
-    if bevy::log::tracing::subscriber::set_global_default(abonne).is_err() {
-        eprintln!("profilage : un subscriber est déjà installé, systèmes non chronométrés");
     }
 }
 

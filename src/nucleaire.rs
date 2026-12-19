@@ -28,7 +28,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use bevy::prelude::*;
-use bevy::tasks::{AsyncComputeTaskPool, Task, block_on};
+use bevy::tasks::{AsyncComputeTaskPool, Task};
 
 use beta1_common::allumage::{self, Allumage, N_RELIEF, PAS_RELIEF, phi, phi_inverse};
 use beta1_common::geo::{Pos, TileId};
@@ -393,7 +393,7 @@ fn exploser(
     while let Some(i) = precalculs.0.iter().position(|(x, _)| x.tick <= tick.0) {
         let (explosion, tache) = precalculs.0.remove(i);
         let attente = Instant::now();
-        let p = block_on(tache);
+        let p = crate::telemetrie::attendre("nucleaire", tache);
         let attendu = attente.elapsed().as_secs_f32();
         let evenements: usize = p.agenda.values().map(Vec::len).sum();
         eclairs.write(Eclair(explosion));

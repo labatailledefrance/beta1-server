@@ -104,6 +104,7 @@ use crate::frappes::{BombesEnVol, Explosion};
 use crate::incendies::Incendies;
 use crate::logistique::{Cargaison, Depot};
 use crate::meteo::{Horloge, Meteo, locale};
+use crate::telemetrie::{JAUGES, Present, instruments};
 use crate::tiles::{Donnees, TilesActives};
 use crate::unites::{Dedans, Feu, Intention, Mobile, Mordue, Ordre, ReceptionOrdres, TirEffectue, Trajet, Unite};
 use crate::vehicules::{Carburant, Passagers};
@@ -651,6 +652,7 @@ impl Shared {
     }
     /// Publie la cadence du temps (A-02) et le nombre de tiles actives (route `/etat`).
     pub fn publier_charge(&self, cadence: u8, tiles_actives: usize) {
+        JAUGES.tiles_actives.store(tiles_actives as u64, Ordering::Relaxed);
         self.cadence.store(cadence, Ordering::Relaxed);
         self.tiles_actives.store(tiles_actives.min(u32::MAX as usize) as u32, Ordering::Relaxed);
     }
@@ -728,7 +730,14 @@ impl Shared {
     }
     fn envoyer(&self, e: Envoi) {
         let mut c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
-        c.retain(|(_, s)| !matches!(s.try_send(e.clone()), Err(TrySendError::Disconnected(_))));
+        c.retain(|(_, s)| match s.try_send(e.clone()) {
+            Err(TrySendError::Disconnected(_)) => false,
+            Err(TrySendError::Full(_)) => {
+                JAUGES.envois_perdus.fetch_add(1, Ordering::Relaxed);
+                true
+            }
+            Ok(()) => true,
+        });
         let mut v = self.vues.lock().unwrap_or_else(PoisonError::into_inner);
         v.retain(|n, _| c.iter().any(|(m, _)| m == n));
     }
@@ -743,8 +752,10 @@ impl Shared {
     /// encore là ; une file pleine le perd, comme un état.
     pub fn envoyer_a(&self, client: u64, bytes: Vec<u8>) {
         let c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, s)) = c.iter().find(|(n, _)| *n == client) {
-            let _ = s.try_send(Envoi { octets: Arc::new(bytes), zombies: None });
+        if let Some((_, s)) = c.iter().find(|(n, _)| *n == client)
+            && let Err(TrySendError::Full(_)) = s.try_send(Envoi { octets: Arc::new(bytes), zombies: None })
+        {
+            JAUGES.envois_perdus.fetch_add(1, Ordering::Relaxed);
         }
     }
     /// Ordres perdus depuis le démarrage (rate limit ou file pleine).
@@ -762,6 +773,7 @@ impl Shared {
             v.push(r);
         } else {
             self.ordres_perdus.fetch_add(1, Ordering::Relaxed);
+            JAUGES.ordres_perdus.fetch_add(1, Ordering::Relaxed);
         }
     }
     /// Retire les demandes et les voix reçues, dans l'ordre d'arrivée.
@@ -777,6 +789,7 @@ impl Shared {
     fn recevoir_ordre(&self, seau: &mut Seau, ordre: OrdreRecu) {
         if !seau.prendre() || self.ordres.envoi.try_send(ordre).is_err() {
             self.ordres_perdus.fetch_add(1, Ordering::Relaxed);
+            JAUGES.ordres_perdus.fetch_add(1, Ordering::Relaxed);
         }
     }
     /// Nombre de clients connectés.
@@ -810,6 +823,22 @@ impl Shared {
         (n, r)
     }
 }
+
+thread_local! {
+    /// Octets envoyés au client de ce thread (un thread par client) depuis la dernière mesure
+    /// de son débit (télémétrie, H-08).
+    static ENVOYES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Envoie un message encodé au client, compté par type de message (télémétrie, H-08).
+fn emettre(ws: &mut tungstenite::WebSocket<TcpStream>, octets: Vec<u8>) -> tungstenite::Result<()> {
+    JAUGES.emis(&octets);
+    ENVOYES.with(|n| n.set(n.get() + octets.len() as u64));
+    ws.send(Message::Binary(octets.into()))
+}
+
+/// Période de la mesure du débit et de la file d'envoi de chaque client.
+const MESURE_CLIENT: Duration = Duration::from_secs(1);
 
 /// Accepte les connexions en tâche de fond.
 pub fn listen(listener: TcpListener, shared: Arc<Shared>) {
@@ -886,6 +915,11 @@ fn repondre_http(mut stream: TcpStream, route: RouteHttp, shared: &Shared) -> st
         }
         lu.extend_from_slice(&buf[..n]);
     }
+    let nom = match route {
+        RouteHttp::Etat => "etat",
+        RouteHttp::Catalogue => "catalogue",
+    };
+    instruments().http.add(1, &[opentelemetry::KeyValue::new("route", nom)]);
     let (corps, type_) = match route {
         RouteHttp::Etat => (shared.etat_json().into_bytes(), "application/json"),
         RouteHttp::Catalogue => (shared.catalogue_http(), "application/octet-stream"),
@@ -929,6 +963,7 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
         Message::Binary(b) => b,
         _ => return Ok(()),
     };
+    JAUGES.recu(&first);
     let tick = shared.tick.load(Ordering::Relaxed);
     let reply = handshake(
         &first,
@@ -941,12 +976,18 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
         &shared.affichage,
     );
     let accepted = matches!(reply, ServerMessage::Welcome { .. });
-    ws.send(Message::Binary(reply.encode().into()))?;
+    let issue = if accepted { "accepte" } else { "refuse" };
+    instruments().connexions.add(1, &[opentelemetry::KeyValue::new("issue", issue)]);
+    emettre(&mut ws, reply.encode())?;
     if !accepted {
         ws.close(None)?;
         return Ok(());
     }
     let (connexion, file) = shared.subscribe(adresse.clone());
+    let mut present = Present::arrive();
+    // Le débit se mesure hors du Welcome (catalogue compris), envoyé une fois.
+    ENVOYES.with(|n| n.set(0));
+    let mut mesure = Instant::now();
     // Rien à la connexion tant qu'il n'y a ni vote ni dissuasion (version 0).
     let mut votes_envoyes: Option<(u64, usize)> = Some((0, 0));
     let mut dissuasion_envoyee: Option<u64> = Some(0);
@@ -971,7 +1012,11 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
     // Dernière météo envoyée, tick et lieu de son calcul.
     let mut meteo: Option<(MeteoLocale, u64, Pos)> = None;
     loop {
-        match ws.read() {
+        let lu = ws.read();
+        if let Ok(Message::Binary(b)) = &lu {
+            JAUGES.recu(b);
+        }
+        match lu {
             Ok(Message::Binary(b)) => match ClientMessage::decode(&b) {
                 Ok(ClientMessage::Vue { centre, rayon }) => {
                     shared.poser_vue(connexion, centre);
@@ -1004,11 +1049,15 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                 ),
                 // Hello en double ou octets invalides : on coupe.
                 Ok(ClientMessage::Hello { .. }) | Err(_) => {
+                    present.raison = "protocole";
                     ws.close(None)?;
                     return Ok(());
                 }
             },
-            Ok(Message::Close(_)) => return Ok(()),
+            Ok(Message::Close(_)) => {
+                present.raison = "fermeture";
+                return Ok(());
+            }
             Ok(_) => {}
             Err(tungstenite::Error::Io(e))
                 if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
@@ -1017,33 +1066,33 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
         loop {
             match file.try_recv() {
                 Ok(envoi) => {
-                    ws.send(Message::Binary(envoi.octets.as_ref().clone().into()))?;
+                    emettre(&mut ws, envoi.octets.as_ref().clone())?;
                     if let (Some(inst), Some((centre, rayon))) = (&envoi.zombies, vue) {
-                        ws.send(Message::Binary(suivi.maj(inst, centre, rayon).encode().into()))?;
-                        ws.send(Message::Binary(unites_vues(inst, centre).encode().into()))?;
+                        emettre(&mut ws, suivi.maj(inst, centre, rayon).encode())?;
+                        emettre(&mut ws, unites_vues(inst, centre).encode())?;
                         if let Some(d) = densites_vues(inst, centre) {
-                            ws.send(Message::Binary(d.encode().into()))?;
+                            emettre(&mut ws, d.encode())?;
                         }
                         if let Some(c) = inst.ecarts.as_ref().and_then(|e| comptes.maj(inst.tick, e, centre)) {
-                            ws.send(Message::Binary(c.encode().into()))?;
+                            emettre(&mut ws, c.encode())?;
                         }
                         if let Some(f) = feux_vus(inst, centre, &mut feux_envoyes) {
-                            ws.send(Message::Binary(f.encode().into()))?;
+                            emettre(&mut ws, f.encode())?;
                         }
                         if let Some(c) = corps_vus(inst, centre, &mut corps_envoyes) {
-                            ws.send(Message::Binary(c.encode().into()))?;
+                            emettre(&mut ws, c.encode())?;
                         }
                         if let Some(c) = constructions_vues(inst, centre, &mut constructions_envoyees) {
-                            ws.send(Message::Binary(c.encode().into()))?;
+                            emettre(&mut ws, c.encode())?;
                         }
                         if let Some(d) = depots_vus(inst, centre, &mut depots_envoyes) {
-                            ws.send(Message::Binary(d.encode().into()))?;
+                            emettre(&mut ws, d.encode())?;
                         }
                         // Dégâts : toutes les 2 s, comme les feux (16 ko/s au plus).
                         if inst.tick.is_multiple_of(PERIODE_DENSITES)
                             && let Some(d) = degats_vus(inst, centre, &mut degats_envoyes)
                         {
-                            ws.send(Message::Binary(d.encode().into()))?;
+                            emettre(&mut ws, d.encode())?;
                         }
                         let v = (inst.votes.version, inst.votes.liste.len());
                         if votes_envoyes != Some(v) {
@@ -1066,59 +1115,67 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                                 })
                                 .collect();
                             let m = ServerMessage::Votes { tick: inst.tick, votes };
-                            ws.send(Message::Binary(m.encode().into()))?;
+                            emettre(&mut ws, m.encode())?;
                             votes_envoyes = Some(v);
                         }
                         if dissuasion_envoyee != Some(inst.dissuasion.0) {
                             let m = ServerMessage::Dissuasion(inst.dissuasion.1.clone());
-                            ws.send(Message::Binary(m.encode().into()))?;
+                            emettre(&mut ws, m.encode())?;
                             dissuasion_envoyee = Some(inst.dissuasion.0);
                         }
                         if inst.nucleaires.len() != nucleaires_envoyes {
                             let m = ServerMessage::Nucleaire { explosions: inst.nucleaires.to_vec() };
-                            ws.send(Message::Binary(m.encode().into()))?;
+                            emettre(&mut ws, m.encode())?;
                             nucleaires_envoyes = inst.nucleaires.len();
                         }
                         if let Some(i) = itineraires.maj(inst.tick, &inst.itineraires) {
-                            ws.send(Message::Binary(i.encode().into()))?;
+                            emettre(&mut ws, i.encode())?;
                         }
                         if let Some(p) = &inst.positions {
-                            ws.send(Message::Binary(p.as_ref().clone().into()))?;
+                            emettre(&mut ws, p.as_ref().clone())?;
                         }
                         if let Some(c) = cargaisons_vues(inst, itineraires.suivies(), &mut cargaisons_envoyees) {
-                            ws.send(Message::Binary(c.encode().into()))?;
+                            emettre(&mut ws, c.encode())?;
                         }
                         if let Some(p) = passagers_vus(inst, itineraires.suivies(), &mut passagers_envoyes) {
-                            ws.send(Message::Binary(p.encode().into()))?;
+                            emettre(&mut ws, p.encode())?;
                         }
                         if let Some(a) = actions_vues(inst, centre, &mut actions_envoyees) {
-                            ws.send(Message::Binary(a.encode().into()))?;
+                            emettre(&mut ws, a.encode())?;
                         }
                         if let Some(a) = alertes_vues(inst, &mut alertes_envoyee) {
-                            ws.send(Message::Binary(a.encode().into()))?;
+                            emettre(&mut ws, a.encode())?;
                         }
                         if let Some(o) = organigramme.maj(inst) {
-                            ws.send(Message::Binary(o.encode().into()))?;
+                            emettre(&mut ws, o.encode())?;
                         }
                         if let Some(c) = shared.controle().and_then(|e| controle.maj(&e, centre, inst.tick)) {
-                            ws.send(Message::Binary(c.encode().into()))?;
+                            emettre(&mut ws, c.encode())?;
                         }
                         let a_calculer = meteo
                             .is_none_or(|(_, t, p)| inst.tick >= t + PERIODE_METEO || p.distance(centre) > SAUT_METEO);
                         if a_calculer {
                             let m = shared.meteo_en(centre, inst.tick);
                             if meteo.is_none_or(|(x, ..)| x != m) {
-                                ws.send(Message::Binary(
-                                    ServerMessage::Meteo { tick: inst.tick, meteo: m }.encode().into(),
-                                ))?;
+                                emettre(&mut ws, ServerMessage::Meteo { tick: inst.tick, meteo: m }.encode())?;
                             }
                             meteo = Some((m, inst.tick, centre));
                         }
                     }
                 }
                 Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => return Ok(()),
+                Err(TryRecvError::Disconnected) => {
+                    present.raison = "retire";
+                    return Ok(());
+                }
             }
+        }
+        let duree = mesure.elapsed();
+        if duree >= MESURE_CLIENT {
+            let i = instruments();
+            i.debit.record(ENVOYES.with(|n| n.replace(0)) as f64 / duree.as_secs_f64(), &[]);
+            i.file.record(file.len() as u64, &[]);
+            mesure = Instant::now();
         }
     }
 }

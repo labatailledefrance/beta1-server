@@ -27,6 +27,7 @@ pub mod reprise;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::Ordering;
 
 use bevy::prelude::*;
 use crossbeam_channel::{Sender, TrySendError, bounded};
@@ -546,15 +547,28 @@ impl Plugin for SauvegardePlugin {
             for (e, etat) in file.iter() {
                 let debut = std::time::Instant::now();
                 let octets = encoder(&e, &etat);
-                match ecrire(&dossier, &e, &octets) {
-                    Ok(()) => info!(
-                        "instantané du tick {} : {} Mo en {:.0} ms",
-                        e.tick,
-                        octets.len() / 1_000_000,
-                        debut.elapsed().as_secs_f64() * 1000.0
-                    ),
-                    Err(err) => error!("instantané du tick {} : {err}", e.tick),
-                }
+                let resultat = ecrire(&dossier, &e, &octets);
+                let duree = debut.elapsed().as_secs_f64();
+                let issue = match resultat {
+                    Ok(()) => {
+                        info!(
+                            "instantané du tick {} : {} Mo en {:.0} ms",
+                            e.tick,
+                            octets.len() / 1_000_000,
+                            duree * 1000.0
+                        );
+                        let j = &crate::telemetrie::JAUGES;
+                        j.instantane_dernier.store(crate::telemetrie::maintenant_s(), Ordering::Relaxed);
+                        j.instantane_octets.store(octets.len() as u64, Ordering::Relaxed);
+                        crate::telemetrie::instruments().instantane.record(duree, &[]);
+                        "ecrit"
+                    }
+                    Err(err) => {
+                        error!("instantané du tick {} : {err}", e.tick);
+                        "erreur"
+                    }
+                };
+                compter_instantane(issue);
             }
         });
         if let Err(e) = lance {
@@ -820,9 +834,17 @@ fn envoyer(
     let e = Entete { tick: tick.0, hash: hash.0, ..entete_du_monde(&catalogue, &donnees) };
     match ecrivain.0.try_send((e, Box::new(etat.0))) {
         Ok(()) => {}
-        Err(TrySendError::Full(_)) => warn!("instantané du tick {} sauté : le précédent s'écrit encore", tick.0),
+        Err(TrySendError::Full(_)) => {
+            warn!("instantané du tick {} sauté : le précédent s'écrit encore", tick.0);
+            compter_instantane("saute");
+        }
         Err(TrySendError::Disconnected(_)) => error!("instantané du tick {} : thread d'écriture arrêté", tick.0),
     }
+}
+
+/// Compte un instantané selon son issue (télémétrie, H-08).
+fn compter_instantane(issue: &'static str) {
+    crate::telemetrie::instruments().instantanes.add(1, &[opentelemetry::KeyValue::new("issue", issue)]);
 }
 
 /// L'état de `world`, tel qu'un instantané le garde.

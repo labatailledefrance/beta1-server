@@ -28,6 +28,13 @@ blake3 = "=1.8.9"
 cch = "=0.3.0"
 # Textes des mods (E-05) : syntaxe Fluent vérifiée au chargement.
 fluent-syntax = "=0.12.0"
+# Télémétrie (H-08) : métriques et journaux en OTLP HTTP, éteinte par défaut (`LBDF_OTEL`) ;
+# destination et réglages par les variables standard `OTEL_*`, au choix de l'administrateur ;
+# sans TLS, comme le WebSocket (le collecteur est proche) ; erreurs d'export au journal.
+opentelemetry = { version = "=0.33.1", default-features = false, features = ["metrics", "logs"] }
+opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["metrics", "logs", "internal-logs"] }
+opentelemetry-otlp = { version = "=0.33.1", default-features = false, features = ["metrics", "logs", "http-proto", "reqwest-blocking-client", "internal-logs"] }
+opentelemetry-appender-tracing = { version = "=0.33.1", default-features = false }
 # Profilage (feature `profilage`) : spans des systèmes (feature `trace` de l'ECS de Bevy). Sous
 # un autre nom : les macros de Bevy écriraient sinon `bevy_ecs::` au lieu de `bevy::ecs::`.
 bevy_ecs_trace = { package = "bevy_ecs", version = "=0.20.1", default-features = false, features = ["trace"], optional = true }

@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
 
+use bevy::log::{info, warn};
 use clap::Parser;
 
 use beta1_server::app;
@@ -67,6 +68,11 @@ struct Args {
     /// seul à joindre le serveur : l'identité d'un votant (H-04) ; sans lui, l'adresse du pair.
     #[arg(long, value_name = "EN-TETE")]
     entete_ip: Option<String>,
+    /// Télémétrie (H-08) : exporte journaux et métriques en OpenTelemetry (OTLP HTTP), vers la
+    /// destination des variables standard `OTEL_*` (`OTEL_EXPORTER_OTLP_ENDPOINT`…). Éteinte par
+    /// défaut.
+    #[arg(long, env = beta1_server::telemetrie::VARIABLE, value_parser = clap::builder::BoolishValueParser::new(), default_value_t = false)]
+    otel: bool,
     /// Test de déterminisme : exécute N ticks sans attente, affiche le hash d'état et sort.
     #[arg(long, value_name = "TICKS")]
     determinism: Option<u64>,
@@ -90,9 +96,8 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    // Profilage : le subscriber avant l'`App`, dont les systèmes créent leurs spans.
-    #[cfg(feature = "profilage")]
-    beta1_server::profilage::installer();
+    // Journal et télémétrie avant l'`App`, dont les systèmes créent leurs spans au profilage.
+    let _telemetrie = beta1_server::telemetrie::installer(args.otel, &args.scenario);
     let catalogue = catalogue::charger(&args.mods, &args.liste)?;
     let hash = blake3::Hash::from(catalogue.hash());
     let publication = match &args.tiles {
@@ -100,7 +105,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             let debut = Instant::now();
             let mut p = Publication::ouvrir(d, args.threads)?;
             p.surcharger_marees(catalogue.surcharges_marees());
-            eprintln!(
+            info!(
                 "tiles {} : {} départements, {} paquets, {} tiles, {} habitants, {} tiles côtières aux marées, index en {:.1} s",
                 p.id,
                 p.departements.len(),
@@ -113,7 +118,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             Some(Arc::new(p))
         }
         None => {
-            eprintln!("aucune publication de tiles (--tiles ou TILES) : tout est mer");
+            warn!("aucune publication de tiles (--tiles ou TILES) : tout est mer");
             None
         }
     };
@@ -137,7 +142,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         println!("{:016x}", app.world().resource::<StateHash>().0);
         return Ok(());
     }
-    eprintln!(
+    info!(
         "catalogue {hash} ; affichage {affichage} ({styles} styles, hors du hash d'état) ; scénario « {} » : {initiales} tiles actives au démarrage",
         args.scenario
     );
@@ -146,20 +151,20 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         let attendu = sauvegarde::entete_de(&monde.catalogue, monde.publication.as_deref());
         let (reprise, ecartes) = sauvegarde::le_plus_recent(d, &attendu);
         for e in ecartes {
-            eprintln!("instantané écarté : {e}");
+            warn!("instantané écarté : {e}");
         }
         match reprise {
             Some(r) => {
-                eprintln!("reprise du tick {} (hash d'état {:016x})", r.entete.tick, r.entete.hash);
+                info!("reprise du tick {} (hash d'état {:016x})", r.entete.tick, r.entete.hash);
                 monde.reprise = Some(Arc::new(r));
             }
-            None => eprintln!("aucun instantané de ce monde dans {} : partie neuve", d.display()),
+            None => info!("aucun instantané de ce monde dans {} : partie neuve", d.display()),
         }
     }
     if let Some(f) = &args.banc {
         let attendu = sauvegarde::entete_de(&monde.catalogue, monde.publication.as_deref());
         let r = sauvegarde::pour_le_banc(f, &attendu).map_err(|e| format!("--banc {} : {e}", f.display()))?;
-        eprintln!("banc d'essai : tick {} de {} (serveur {})", r.entete.tick, f.display(), r.entete.serveur);
+        info!("banc d'essai : tick {} de {} (serveur {})", r.entete.tick, f.display(), r.entete.serveur);
         monde.reprise = Some(Arc::new(r));
     }
     if args.vitesse > 1 {
@@ -167,7 +172,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         if !local || args.sauvegardes.is_some() {
             return Err("--vitesse : essai local seulement (--listen sur 127.0.0.1 ou ::1, sans --sauvegardes)".into());
         }
-        eprintln!("essai : temps ×{} (--vitesse)", args.vitesse);
+        warn!("essai : temps ×{} (--vitesse)", args.vitesse);
     }
     let mut shared = Shared::new(
         monde.camera(),
@@ -182,7 +187,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         // Reprise : le tick repris est maintenant (le monde a dormi pendant l'arrêt).
         (_, Some(r)) => Horloge::reprise(r.entete.tick),
         (Some(depart), None) => {
-            eprintln!("essai : tick 0 à {depart} ms UTC (--depart)");
+            warn!("essai : tick 0 à {depart} ms UTC (--depart)");
             Horloge { depart }
         }
         (None, None) => Horloge::maintenant(),
@@ -196,17 +201,14 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     app::accelerer(&mut app, args.vitesse);
     match args.meteo {
         Some(f) => {
-            eprintln!("météo : {}", f.display());
+            info!("météo : {}", f.display());
             meteo::brancher(&mut app, f);
         }
-        None => eprintln!("aucun fichier météo (--meteo ou METEO) : météo calme"),
+        None => warn!("aucun fichier météo (--meteo ou METEO) : météo calme"),
     }
-    // Journaux (info!, error!) : MinimalPlugins n'a pas le LogPlugin.
     if let Some(d) = &args.sauvegardes {
-        eprintln!("instantanés : {} toutes les 5 min", d.display());
+        info!("instantanés : {} toutes les 5 min", d.display());
     }
-    #[cfg(not(feature = "profilage"))]
-    app.add_plugins(bevy::log::LogPlugin::default());
     app.add_plugins((
         ReseauPlugin(shared),
         sauvegarde::SauvegardePlugin { dossier: args.sauvegardes, periode: sauvegarde::PERIODE },
