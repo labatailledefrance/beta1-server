@@ -1,6 +1,12 @@
 //! Hash d'état (A-12) : même valeur quel que soit le nombre de threads, ce
 //! que la CI vérifie à 1 et 16 threads.
 //!
+//! C'est une **chaîne** : chaque calcul repart du précédent, comme un checksum de réplication
+//! vérifié à chaque transaction, si bien qu'une divergence passagère se voit encore à la fin.
+//! Le test de déterminisme et les tests le calculent à chaque tick ([`PeriodeHash`] par
+//! défaut) ; en partie, il ne l'est qu'à la période des instantanés, seuls à le lire : à
+//! chaque tick, il coûtait plus que tout le reste de la phase Sortie.
+//!
 //! Il part du hash du catalogue et de l'identifiant de la publication de
 //! tiles : deux serveurs aux mods ou aux données différents n'ont jamais le
 //! même hash d'état. Chaque plugin y versera son état, dans un ordre
@@ -91,16 +97,33 @@ const PAQUET: usize = 1024;
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Hachage;
 
-/// Hash de l'état, mis à jour à la fin de chaque tick.
+/// Hash de l'état, mis à jour à la fin de chaque tick où il est calculé ([`PeriodeHash`]).
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StateHash(pub u64);
+
+/// Ticks entre deux calculs du hash d'état : 1, chaque tick, par défaut ; en partie, la
+/// période des instantanés, qui le lisent (le calcul tombe sur leurs ticks).
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeriodeHash(pub u64);
+
+impl Default for PeriodeHash {
+    fn default() -> Self {
+        PeriodeHash(1)
+    }
+}
+
+fn au_tick_de_hash(tick: Res<Tick>, periode: Res<PeriodeHash>) -> bool {
+    tick.0.is_multiple_of(periode.0.max(1))
+}
 
 /// Plugin du hash d'état ; demande les ressources [`Catalogue`] et [`Donnees`].
 pub struct DeterminismePlugin;
 
 impl Plugin for DeterminismePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<StateHash>().add_systems(FixedUpdate, hacher.in_set(Phase::Sortie).in_set(Hachage));
+        app.init_resource::<StateHash>()
+            .init_resource::<PeriodeHash>()
+            .add_systems(FixedUpdate, hacher.in_set(Phase::Sortie).in_set(Hachage).run_if(au_tick_de_hash));
     }
 
     fn finish(&self, app: &mut App) {

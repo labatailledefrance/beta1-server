@@ -648,7 +648,7 @@ impl Plugin for CommandementPlugin {
             .add_message::<Affectation>()
             .add_systems(FixedUpdate, decomposer.in_set(Phase::Entrees).in_set(ReceptionOrdres).in_set(Decomposition))
             .add_systems(FixedUpdate, noter_arrivees.in_set(Phase::Nettoyage))
-            .add_systems(FixedUpdate, voir.in_set(Phase::Sortie).in_set(VueSet));
+            .add_systems(FixedUpdate, voir.in_set(Phase::Sortie).in_set(VueSet).run_if(seconde_de_vue));
     }
 }
 
@@ -810,8 +810,31 @@ fn retirer(membres: &mut Membres, liste: &[u32]) -> Vec<u32> {
     anciennes.into_iter().collect()
 }
 
-/// Met à jour la vue de l'organigramme, une fois par seconde : la version d'une formation
-/// change quand sa vue change (membres, consigne, place).
+/// Ce qui change la vue de l'organigramme hors de l'organigramme lui-même : une unité qui naît,
+/// change de formation ou de rang, embarque ; un navire qui apparaît ; et les embarqués, comptés
+/// pour voir un débarquement.
+type ChangementsVue<'w, 's> = (
+    Query<'w, 's, (), Or<(Changed<Unite>, Changed<ABord>)>>,
+    Query<'w, 's, (), Added<crate::navires::Navire>>,
+    Query<'w, 's, (), (With<Unite>, With<ABord>)>,
+);
+
+/// Le tick de la seconde, le seul où la vue de l'organigramme est refaite.
+fn seconde_de_vue(tick: Res<Tick>) -> bool {
+    tick.0.is_multiple_of(PERIODE_VUE)
+}
+
+/// Met à jour la vue de l'organigramme, une fois par seconde, si quelque chose l'a changée
+/// depuis : l'organigramme (ordres, rattachements), une unité, un embarquement, un navire.
+/// La version d'une formation change quand sa vue change (membres, consigne, place). La vue ne
+/// sert qu'au réseau (ni hash d'état ni simulation) ; sur la flotte du départ, la recalculer
+/// sans raison coûtait une dizaine de millisecondes chaque seconde.
+///
+/// Le système ne tourne qu'au tick de la seconde : `Changed` et `Added` y voient tout ce qui a
+/// changé depuis son dernier passage. Un retrait (mort, débarquement, navire coulé) ne laisse pas
+/// de trace lisible une seconde plus tard ; il fait baisser un effectif, et un retrait compensé
+/// par un ajout est vu par l'ajout.
+#[allow(clippy::too_many_arguments)]
 fn voir(
     tick: Res<Tick>,
     organigramme: Res<Organigramme>,
@@ -819,10 +842,17 @@ fn voir(
     navires: Query<&crate::navires::Navire>,
     catalogue: Res<Catalogue>,
     mut vue: ResMut<OrganigrammeVu>,
+    (changees, navires_ajoutes, embarques): ChangementsVue,
+    mut effectifs: Local<Option<[usize; 3]>>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE_VUE) {
+    let comptes = [unites.iter().len(), embarques.iter().len(), navires.iter().len()];
+    let perime =
+        organigramme.is_changed() || *effectifs != Some(comptes) || !changees.is_empty() || !navires_ajoutes.is_empty();
+    *effectifs = Some(comptes);
+    if !perime {
         return;
     }
+    let m_membres = crate::mesure!("voir:membres");
     let mut membres: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     // Navires, et si chacun est un engin de débarquement.
     let flotte: BTreeMap<u32, bool> =
@@ -836,7 +866,11 @@ fn voir(
             a_bord.entry(u.formation).and_modify(|y| *y = x.min(*y)).or_insert(x);
         }
     }
+    drop(m_membres);
+    let m_porteurs = crate::mesure!("voir:porteurs");
     let porteurs = organigramme.porteurs(&a_bord);
+    drop(m_porteurs);
+    let _m_vue = crate::mesure!("voir:vue");
     let avant = vue.0.as_ref();
     let mut anciennes = avant.formations.iter().map(|(v, f)| (f.numero, (*v, f))).collect::<BTreeMap<_, _>>();
     let mut formations = Vec::with_capacity(organigramme.formations.len());

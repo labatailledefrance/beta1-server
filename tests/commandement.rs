@@ -103,6 +103,14 @@ fn compagnie_deployee_avec_son_organigramme() {
     assert_eq!(vue.formations[0].1.membres.len(), 6);
     assert_eq!(vue.formations[2].1.membres.len(), 9);
     assert_eq!(vue.formations[2].1.parent, Some(1));
+    // Une unité qui disparaît (le système de la vue ne la voit pas partir) : la vue suit à la
+    // seconde suivante.
+    let mut q = a.world_mut().query::<(Entity, &Unite)>();
+    let e = q.iter(a.world()).find(|(_, u)| u.formation == 2).map(|(e, _)| e).unwrap();
+    a.world_mut().despawn(e);
+    app::avancer_de(&mut a, 20);
+    let vue = a.world().resource::<OrganigrammeVu>().0.clone();
+    assert_eq!(vue.formations[2].1.membres.len(), 8);
 }
 
 #[test]
