@@ -1,7 +1,7 @@
 //! Serveur de La Bataille de France (beta 1).
 
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
@@ -116,28 +116,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let _telemetrie = beta1_server::telemetrie::installer(args.otel, &args.scenario);
     let catalogue = catalogue::charger(&args.mods, &args.liste)?;
     let hash = blake3::Hash::from(catalogue.hash());
-    let publication = match &args.tiles {
-        Some(d) => {
-            let debut = Instant::now();
-            let mut p = Publication::ouvrir(d, args.threads)?;
-            p.surcharger_marees(catalogue.surcharges_marees());
-            info!(
-                "tiles {} : {} départements, {} paquets, {} tiles, {} habitants, {} tiles côtières aux marées, index en {:.1} s",
-                p.id,
-                p.departements.len(),
-                p.nb_paquets(),
-                p.len(),
-                p.national.tiles().iter().map(|t| u64::from(t.inhabitants)).sum::<u64>(),
-                p.marees.as_ref().map_or(0, |m| m.tiles().len()),
-                debut.elapsed().as_secs_f32()
-            );
-            Some(Arc::new(p))
-        }
-        None => {
-            warn!("aucune publication de tiles (--tiles ou TILES) : tout est mer");
-            None
-        }
-    };
+    let publication = ouvrir_tiles(args.tiles.as_deref(), args.threads, &catalogue)?;
     let mut monde = app::Monde::new(catalogue, publication, &args.scenario)?;
     let initiales = monde.scenario.as_ref().map_or(0, |s| s.tiles_actives.len());
     let affichage = blake3::Hash::from(monde.catalogue.affichage.hash());
@@ -218,8 +197,13 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     shared.fixer_vitesse(args.vitesse);
     shared.fixer_scenario(&args.scenario);
     reseau::listen(TcpListener::bind(&args.listen)?, shared.clone());
+    let periode_instantanes =
+        u64::from(args.instantanes_periode) * 60 * u64::from(beta1_common::protocol::TICKS_PER_SECOND);
     let mut app = app::app(monde, args.threads, true);
     app.insert_resource(horloge);
+    // Hash d'état aux seuls ticks des instantanés, qui le lisent (le test de déterminisme, plus
+    // haut, le calcule à chaque tick).
+    app.insert_resource(beta1_server::determinisme::PeriodeHash(periode_instantanes));
     app::accelerer(&mut app, args.vitesse);
     match args.meteo {
         Some(f) => {
@@ -240,7 +224,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         ReseauPlugin(shared),
         sauvegarde::SauvegardePlugin {
             dossier: args.sauvegardes,
-            periode: u64::from(args.instantanes_periode) * 60 * u64::from(beta1_common::protocol::TICKS_PER_SECOND),
+            periode: periode_instantanes,
             gardes: args.instantanes_gardes as usize,
         },
     ));
@@ -250,4 +234,35 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         return Err("arrêt sur erreur (voir le journal)".into());
     }
     Ok(())
+}
+
+/// Ouvre la publication de tiles (`--tiles`), marées surchargées par les mods ; sans elle, tout
+/// est mer.
+fn ouvrir_tiles(
+    tiles: Option<&Path>,
+    threads: usize,
+    catalogue: &catalogue::Catalogue,
+) -> Result<Option<Arc<Publication>>, Box<dyn std::error::Error>> {
+    Ok(match tiles {
+        Some(d) => {
+            let debut = Instant::now();
+            let mut p = Publication::ouvrir(d, threads)?;
+            p.surcharger_marees(catalogue.surcharges_marees());
+            info!(
+                "tiles {} : {} départements, {} paquets, {} tiles, {} habitants, {} tiles côtières aux marées, index en {:.1} s",
+                p.id,
+                p.departements.len(),
+                p.nb_paquets(),
+                p.len(),
+                p.national.tiles().iter().map(|t| u64::from(t.inhabitants)).sum::<u64>(),
+                p.marees.as_ref().map_or(0, |m| m.tiles().len()),
+                debut.elapsed().as_secs_f32()
+            );
+            Some(Arc::new(p))
+        }
+        None => {
+            warn!("aucune publication de tiles (--tiles ou TILES) : tout est mer");
+            None
+        }
+    })
 }
