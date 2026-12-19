@@ -33,7 +33,7 @@ use crate::unites::{ABord, Etape, EtapeAppro, EtapeIncineration, EtapeRavitaille
 use crate::vehicules::Carburant;
 
 /// Période du calcul (ticks) : 0,5 s.
-pub const PERIODE: u64 = 10;
+pub const PERIODE: u64 = crate::app::fraction(1, 2);
 /// Un plein ou un réapprovisionnement se voit encore ce temps après sa dernière hausse (ticks) :
 /// les dépôts servent par à-coups.
 const TENUE: u64 = 3 * TICKS_PER_SECOND as u64;
@@ -108,7 +108,7 @@ impl Suivi {
 
     /// Oublie les actions finies depuis longtemps.
     fn oublier(&mut self, t: u64) {
-        self.restes.retain(|_, e| e.2 + 20 * PERIODE > t);
+        self.restes.retain(|_, e| e.2 + crate::app::secondes(10) > t);
     }
 }
 

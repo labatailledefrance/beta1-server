@@ -54,7 +54,7 @@ pub const ECART_AD_HOC: f32 = 30.0;
 /// Subordonnées par rang d'un dispositif.
 pub const LARGEUR_RANG: usize = 3;
 /// Période de la mise à jour de la vue de l'organigramme (ticks) : 1 s.
-pub const PERIODE_VUE: u64 = 20;
+pub const PERIODE_VUE: u64 = crate::app::secondes(1);
 /// Cap par défaut (1/256 de tour depuis l'est) : vers le nord.
 pub const NORD: u8 = 64;
 

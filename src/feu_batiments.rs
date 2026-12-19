@@ -44,7 +44,7 @@ const DUREES: [f32; 7] = [900.0, 2700.0, 4500.0, 7200.0, 2400.0, 9000.0, 0.0];
 /// Classes qui s'effondrent en brûlant (les autres restent en carcasse).
 const EFFONDRE_EN_BRULANT: [bool; 7] = [true, true, false, false, true, false, false];
 /// Période des propagations (ticks) : 30 s.
-const PERIODE: u64 = 600;
+const PERIODE: u64 = crate::app::secondes(30);
 /// Chance par période qu'un bâtiment en feu allume un voisin collé (écart nul), et longueur (m)
 /// sur laquelle elle décroît avec l'écart entre leurs murs.
 const CONTAGION: f32 = 0.08;

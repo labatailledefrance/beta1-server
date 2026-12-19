@@ -1,0 +1,71 @@
+# Dette d'architecture acceptée, écrite par `analyse regles --dette` : infractions aux règles
+# d'analyse.toml présentes quand elles sont arrivées. Elle ne fait pas échouer la CI mais ne
+# peut que rétrécir : rien n'y entre sans `--accepter`, et ce qui est corrigé en sort.
+
+ecritures = [
+    "dissuasion::Votants <- reseau",
+    "feu_batiments::FeuxBatiments <- nucleaire",
+    "incendies::Incendies <- nucleaire",
+    "logistique::Cargaison <- aeronefs",
+    "navigation::RouteMer <- navires",
+    "navires::Cale <- navettes",
+    "navires::OrdreNavire <- navettes",
+    "nucleaire::Degats <- feu_batiments",
+    "tiles::TileActive <- constructions",
+    "unites::ProchaineUnite <- aeronefs",
+    "unites::ProchaineUnite <- constructions",
+    "unites::ProchaineUnite <- frappes",
+    "unites::ProchaineUnite <- largages",
+    "unites::ProchaineUnite <- navires",
+    "zombies::Zombies <- nucleaire",
+    "zombies::feu::Pertes <- nucleaire",
+    "zombies::rangees::Rangees <- nucleaire",
+    "zombies::stocks::Stocks <- nucleaire",
+]
+cycles = [
+    [
+    "aeronefs",
+    "commandement",
+    "constructions",
+    "controle",
+    "corps",
+    "logistique",
+    "sante",
+    "unites",
+    "vehicules",
+],
+    [
+    "feu_batiments",
+    "nucleaire",
+],
+    [
+    "navigation",
+    "navires",
+],
+]
+doublons = []
+motifs = []
+
+[fonctions]
+"actions::observer" = 173
+"aeronefs::avion::decider" = 294
+"aeronefs::decider" = 277
+"aeronefs::deployer" = 191
+"catalogue::charger" = 959
+"determinisme::hacher" = 485
+"navires::naviguer" = 162
+"nucleaire::precalculer" = 178
+"reseau::broadcast_state" = 381
+"reseau::serve" = 255
+"sante::mettre_a_jour" = 355
+"sauvegarde::photo" = 203
+"sauvegarde::reprise::reprendre" = 179
+"unites::appliquer_ordres" = 221
+"unites::combat::tirer" = 214
+"unites::evitement::eviter" = 157
+"unites::incineration::incinerer" = 222
+"unites::suivre_logistique" = 245
+
+[fichiers]
+"src/catalogue/objets.rs" = 2389
+"src/unites/mod.rs" = 2135

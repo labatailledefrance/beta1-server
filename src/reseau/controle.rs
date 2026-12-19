@@ -16,7 +16,7 @@ use crate::controle::EtatControle;
 /// Communes au plus par message (environ 10 ko).
 pub const PAR_MESSAGE: usize = 1500;
 /// Ticks au moins entre deux messages à un même client : 1 s.
-pub const INTERVALLE: u64 = 20;
+pub const INTERVALLE: u64 = crate::app::secondes(1);
 
 const _: () = assert!(PAR_MESSAGE <= MAX_COMMUNES_CONTROLE);
 

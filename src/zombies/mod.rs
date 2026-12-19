@@ -56,7 +56,7 @@ pub const PAR_CASE: u8 = 3;
 pub const CAPACITE: usize = 65_000;
 /// Zombies placés ou remis à leur place par tick, toutes tiles confondues (P-04 : une
 /// activation étalée ne dépasse pas 3 ms par tick).
-pub const LOT: u32 = 1_000;
+pub const LOT: u32 = 1_000; // analyse: autorise duree-en-ticks : un nombre de zombies, pas une durée
 /// Durée d'un tick (s).
 pub const DT: f32 = 1.0 / TICKS_PER_SECOND as f32;
 

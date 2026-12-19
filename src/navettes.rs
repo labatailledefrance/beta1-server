@@ -38,7 +38,7 @@ use crate::tiles::{TileActive, TilesActives};
 use crate::unites::{ABord, Mobile, Unite};
 
 /// Période des navettes (ticks) : 1 s.
-const PERIODE: u64 = 20;
+const PERIODE: u64 = crate::app::secondes(1);
 /// Bord à bord : à moins de cela de sa place le long du navire (m).
 const A_POSTE: f32 = 12.0;
 /// Une navette qui ne trouve pas le fond à moins de cela du point visé (m) s'arrête : ce

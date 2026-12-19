@@ -126,13 +126,13 @@ pub const QUEUE_DEPTH: usize = 16;
 /// Attente maximale d'un message du client avant de vider sa send queue.
 const ATTENTE_LECTURE: Duration = Duration::from_millis(5);
 /// Période des densités (ticks) : toutes les 2 s.
-pub const PERIODE_DENSITES: u64 = 40;
+pub const PERIODE_DENSITES: u64 = crate::app::secondes(2);
 /// Période des dépôts dans l'instantané (ticks) : 1 s.
-pub const PERIODE_DEPOTS: u64 = 20;
+pub const PERIODE_DEPOTS: u64 = crate::app::secondes(1);
 /// Portée des densités autour de la vue (m, jusqu'au centre des tiles).
 pub const RAYON_DENSITES: f32 = 5000.0;
 /// Période du calcul de la météo d'un client (ticks) : toutes les 5 s.
-pub const PERIODE_METEO: u64 = 100;
+pub const PERIODE_METEO: u64 = crate::app::secondes(5);
 /// Saut de la vue qui recalcule la météo sans attendre (m).
 pub const SAUT_METEO: f32 = 2000.0;
 

@@ -79,13 +79,13 @@ use crate::unites::{ABord, Feu, Mobile, Ordre, Unite};
 use crate::zombies::{Stocks, Zombies};
 
 /// Période de la mise à jour des jauges (ticks) : 1 s.
-pub const PERIODE: u64 = 20;
+pub const PERIODE: u64 = crate::app::secondes(1);
 /// Période de la carte de risque sanitaire (ticks) : 1 min de jeu.
-pub const PERIODE_CARTE: u64 = 1200;
+pub const PERIODE_CARTE: u64 = crate::app::secondes(60);
 /// Tick de la carte dans sa période : à l'écart des autres tâches à la minute.
-const PHASE_CARTE: u64 = 600;
+const PHASE_CARTE: u64 = crate::app::secondes(30);
 /// Une arme qui a tiré (ou vu un zombie) depuis moins que cela : la personne est au combat (ticks).
-const COMBAT: u64 = 200;
+const COMBAT: u64 = crate::app::secondes(10);
 /// Sous cette vitesse lissée, une personne est à l'arrêt (m/s).
 const ARRET: f32 = 0.2;
 /// Distance de sa place de travail sous laquelle une personne travaille (m).
@@ -769,7 +769,7 @@ fn soins(r: &ReglesSante, patients: &[Patient], h: f32) -> Vec<(usize, f32, u64)
 fn blesser(s: &mut Sante, r: &ReglesSante, grave: bool, t: u64) {
     match (s.blessure, grave) {
         (Blessure::Aucune | Blessure::Legere { .. } | Blessure::Convalescence { .. }, true) => {
-            s.blessure = Blessure::Grave { meurt_au: t + (r.delai_chirurgie * 20.0) as u64 };
+            s.blessure = Blessure::Grave { meurt_au: t + crate::app::ticks_de(r.delai_chirurgie) };
         }
         (Blessure::Aucune, false) => s.blessure = Blessure::Legere { gueri_au: 0 },
         _ => {}
@@ -1000,7 +1000,7 @@ fn mettre_a_jour(
             Blessure::Legere { gueri_au: 0 } => {
                 if s.reserve[1] >= r.materiel_legere {
                     s.reserve[1] -= r.materiel_legere;
-                    s.blessure = Blessure::Legere { gueri_au: t + (r.duree_legere * 20.0) as u64 };
+                    s.blessure = Blessure::Legere { gueri_au: t + crate::app::ticks_de(r.duree_legere) };
                 }
             }
             Blessure::Legere { gueri_au } => {
@@ -1013,7 +1013,7 @@ fn mettre_a_jour(
                 if let (Some(&(hopital, _)), true) = (affectations.0.get(&u.numero), soins) {
                     s.reserve[0] -= r.medicaments_chirurgie;
                     s.reserve[1] -= r.materiel_chirurgie;
-                    s.blessure = Blessure::Operee { hopital, fin: t + (r.duree_chirurgie * 20.0) as u64 };
+                    s.blessure = Blessure::Operee { hopital, fin: t + crate::app::ticks_de(r.duree_chirurgie) };
                     info!("unité {} opérée à l'hôpital {hopital:#x} au tick {t}", u.numero);
                 } else if t >= meurt_au {
                     mort = true;
@@ -1023,7 +1023,8 @@ fn mettre_a_jour(
             Blessure::Operee { fin, .. } => {
                 if t >= fin {
                     let amputee = sel(5) < r.part_amputation;
-                    s.blessure = Blessure::Convalescence { fin: t + (r.duree_convalescence * 20.0) as u64, amputee };
+                    s.blessure =
+                        Blessure::Convalescence { fin: t + crate::app::ticks_de(r.duree_convalescence), amputee };
                 }
             }
             Blessure::Convalescence { fin, amputee } => {
@@ -1072,7 +1073,7 @@ fn mettre_a_jour(
             Some(0) => {
                 if s.reserve[0] >= r.medicaments_maladie {
                     s.reserve[0] -= r.medicaments_maladie;
-                    s.malade = Some(t + (r.duree_guerison * 20.0) as u64);
+                    s.malade = Some(t + crate::app::ticks_de(r.duree_guerison));
                 } else if sel(7) < r.mortalite_par_heure * h {
                     mort = true;
                     info!("unité {} morte de maladie au tick {t}", u.numero);

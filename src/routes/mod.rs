@@ -28,7 +28,7 @@ use crate::catalogue::Catalogue;
 pub use reseau::{Accroche, Chemin, PointRoute, Reseau};
 
 /// Tick de mise en service du réseau : 60 s après le démarrage.
-pub const EN_SERVICE: u64 = 60 * 20;
+pub const EN_SERVICE: u64 = crate::app::secondes(60);
 
 /// Réseau routier, une fois en service.
 #[derive(Resource, Default, Clone)]

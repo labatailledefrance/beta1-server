@@ -45,8 +45,8 @@ use crate::meteo::Horloge;
 pub use publication::Publication;
 pub use terrain::Terrain;
 
-/// Ticks entre la demande d'activation et la mise en service (0,5 s à 20 Hz).
-pub const DELAI_ACTIVATION: u64 = 10;
+/// Ticks entre la demande d'activation et la mise en service : 0,5 s.
+pub const DELAI_ACTIVATION: u64 = crate::app::fraction(1, 2);
 /// Ticks sans demande au bout desquels une tile active se désactive : 60 s (A-01, P-04).
 pub const DELAI_DESACTIVATION: u64 = 60 * beta1_common::protocol::TICKS_PER_SECOND as u64;
 /// Période (ticks) à laquelle chaque raison d'être active renouvelle sa demande : 1 s.

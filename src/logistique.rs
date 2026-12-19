@@ -1237,7 +1237,7 @@ fn bruler(
 }
 
 /// Période de la reprise des mairies (ticks) : 1 s.
-const PERIODE_MAIRIES: u64 = 20;
+const PERIODE_MAIRIES: u64 = crate::app::secondes(1);
 
 /// Une fois par seconde, une mairie est reprise quand sa tile est active et qu'aucun zombie
 /// n'est dans son rayon ; perdue sinon. Ses stocks ne servent qu'une fois reprise.

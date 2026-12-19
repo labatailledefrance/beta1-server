@@ -45,7 +45,7 @@ pub const VOTES_OUVERTS: usize = 4;
 /// Numéro du demandeur du carburant du CTM à la logistique (aucune unité ne l'a).
 pub const DEMANDEUR_CTM: u32 = u32::MAX;
 /// Période de la mise à jour de l'état du CTM (ticks) : 1 s.
-const PERIODE: u64 = 20;
+const PERIODE: u64 = crate::app::secondes(1);
 
 /// Ce qu'un joueur envoie hors des ordres.
 #[derive(Debug, Clone, PartialEq)]

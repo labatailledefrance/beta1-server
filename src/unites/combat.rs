@@ -77,9 +77,9 @@ use crate::zombies::{DT, Etat, Zombies};
 /// Zombies candidats au plus, les plus proches, pour la ligne de vue.
 const CANDIDATS: usize = 6;
 /// Coups au plus par tick et par arme.
-const COUPS_PAR_TICK: u32 = 4;
+const COUPS_PAR_TICK: u32 = 4; // analyse: autorise duree-en-ticks : un nombre de coups, pas une durée
 /// Silence après lequel le contact suivant demande un temps de réaction (ticks).
-const SILENCE: u64 = 80;
+const SILENCE: u64 = crate::app::secondes(4);
 /// Pas d'échantillonnage de la ligne de vue (m).
 const PAS_VUE: f32 = 1.5;
 /// Écart d'angle (rad) en deçà duquel une arme en tourelle est pointée : 3°.
@@ -91,7 +91,7 @@ const SECURITE_TIREUR: f32 = 1.5;
 /// Part de la dotation refaite au plus par seconde au réapprovisionnement : 10 s pour une dotation.
 pub const REAPPRO: f32 = 0.1;
 /// Période du réapprovisionnement (ticks) : 1 s.
-const PERIODE_REAPPRO: u64 = 20;
+const PERIODE_REAPPRO: u64 = crate::app::secondes(1);
 /// Sous cette vitesse lissée, une unité est à l'arrêt (m/s).
 const ARRET: f32 = 0.2;
 /// Hauteur au-dessus de laquelle un aéronef tire par-dessus le bâti (m).

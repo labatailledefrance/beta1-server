@@ -119,19 +119,19 @@ const RAYON_VEHICULE: f32 = 5.0;
 /// [`RAYON_EMBARQUEMENT`], elle est à portée de l'aéronef.
 const PRES_DE_LA_PLACE: f32 = 6.0;
 /// Période du réflexe d'abri (ticks) : 1 s.
-const PERIODE_ABRI: u64 = 20;
+const PERIODE_ABRI: u64 = crate::app::secondes(1);
 /// Le réflexe d'abri cherche un véhicule ou un bâtiment à moins de cela du chef (m).
 const RAYON_ABRI: f32 = 150.0;
 /// Rayon autour du chef où l'on compte les zombies qui chargent, pour juger la menace (m).
 const RAYON_MENACE: f32 = 60.0;
 /// Un groupe est au combat s'il a tiré, ou été mordu, depuis moins que cela (ticks) : 10 s.
-const COMBAT_RECENT: u64 = 200;
+const COMBAT_RECENT: u64 = crate::app::secondes(10);
 /// À moins de cela de la porte, l'unité entre dans le bâtiment (m).
 const PRES_DE_LA_PORTE: f32 = 3.0;
 /// Marge autour des constructions voisines où une place de travail ne se met pas (m).
 const MARGE_PLACE: f32 = 0.5;
 /// Période où un bâtisseur sans chantier en cherche un (ticks) : 1 s.
-const PERIODE_CHANTIER: u64 = 20;
+const PERIODE_CHANTIER: u64 = crate::app::secondes(1);
 /// Distance d'une tile dont des cases ferment, sous laquelle une unité refait son trajet (m).
 const RAYON_REPLANIFIER: f32 = 2000.0;
 /// Distance au centre d'un dépôt sous laquelle un véhicule y est arrivé (m), dans son rayon.
@@ -1680,7 +1680,7 @@ fn choisir_chantiers(
 }
 
 /// Période où une unité qui décontamine choisit sa case (ticks) : 1 s.
-const PERIODE_CORPS: u64 = 20;
+const PERIODE_CORPS: u64 = crate::app::secondes(1);
 
 /// Les unités qui décontaminent choisissent, une fois par seconde, la case de 10 m de la zone
 /// qui a des corps la plus proche d'elles (sauf la case du tas, au centre) ; sans corps, elles

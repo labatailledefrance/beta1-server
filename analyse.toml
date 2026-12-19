@@ -1,0 +1,27 @@
+# Règles d'architecture du serveur, vérifiées par `analyse regles` (dépôt labatailledefrance/analyse)
+# en CI et avant chaque PR (`analyse revue`). Les infractions présentes à l'arrivée d'une règle sont
+# dans analyse-dette.toml, qui ne peut que rétrécir. Une exception légitime à un motif s'écrit dans
+# le code, là où elle est : `// analyse: autorise <motif> : raison`.
+
+[regles]
+# Lignes au plus d'une fonction (hors tests) et d'un fichier de src/.
+fonction_max = 150
+fichier_max = 2000
+# Hors du calcul des cycles : la racine de composition (app) et les modules qui connaissent tous
+# les domaines par construction (instantanés, hash d'état, télémétrie, profilage).
+transversaux = ["app", "main", "lib", "racine", "sauvegarde", "determinisme", "telemetrie", "profilage"]
+# Deux fonctions d'au moins 15 lignes, semblables à 80 % : un doublon.
+doublon_min = 0.8
+doublon_lignes = 15
+
+# La cadence du tick ne s'écrit qu'une fois : TICKS_PER_SECOND (beta1-common).
+[[motifs]]
+nom = "ticks-en-dur"
+motif = '(\*\s*20(\.0)?\b|\b20(\.0)?\s*\*|/\s*20(\.0)?\b)'
+message = "durée convertie en ticks par un 20 littéral : utiliser TICKS_PER_SECOND"
+
+[[motifs]]
+nom = "duree-en-ticks"
+motif = '^\s*(pub(\([a-z]+\))?\s+)?const\s+[A-Z0-9_]+\s*:\s*u(32|64)\s*=\s*[0-9_]+\s*;'
+contexte = '(?i)tick'
+message = "durée écrite en nombre de ticks : l'écrire en secondes avec TICKS_PER_SECOND"
