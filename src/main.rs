@@ -73,6 +73,22 @@ struct Args {
     /// défaut.
     #[arg(long, env = beta1_server::telemetrie::VARIABLE, value_parser = clap::builder::BoolishValueParser::new(), default_value_t = false)]
     otel: bool,
+    /// Un instantané du monde toutes les N minutes (A-13).
+    #[arg(long, env = "LBDF_INSTANTANES_PERIODE", value_name = "MINUTES", default_value_t = 5,
+          value_parser = clap::value_parser!(u32).range(1..=1440))]
+    instantanes_periode: u32,
+    /// Instantanés gardés de ce monde, les plus récents ; l'archive d'une partie finie ne
+    /// s'efface jamais (H-07).
+    #[arg(long, env = "LBDF_INSTANTANES_GARDES", value_name = "N", default_value_t = beta1_server::sauvegarde::GARDES as u32,
+          value_parser = clap::value_parser!(u32).range(1..=1000))]
+    instantanes_gardes: u32,
+    /// Joueurs connectés au plus ; au-delà, le client reçoit « serveur plein ». 0 : sans limite.
+    #[arg(long, env = "LBDF_JOUEURS_MAX", value_name = "N", default_value_t = 0)]
+    joueurs_max: u32,
+    /// Débit visé par client (octets/s, H-05) : les budgets d'envoi de chaque message en suivent.
+    #[arg(long, env = "LBDF_DEBIT_CLIENT", value_name = "OCTETS", default_value_t = beta1_server::reseau::budgets::DEBIT_REFERENCE,
+          value_parser = clap::value_parser!(u32).range(10_000..=1_000_000))]
+    debit_client: u32,
     /// Test de déterminisme : exécute N ticks sans attente, affiche le hash d'état et sort.
     #[arg(long, value_name = "TICKS")]
     determinism: Option<u64>,
@@ -181,6 +197,12 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         monde.catalogue.affichage.octets().to_vec(),
     );
     shared.entete_ip = args.entete_ip.clone().map(|x| x.to_ascii_lowercase());
+    shared.joueurs_max = args.joueurs_max as usize;
+    reseau::budgets::fixer(args.debit_client);
+    match args.joueurs_max {
+        0 => info!("joueurs : sans limite ; débit visé par client : {} ko/s", args.debit_client / 1000),
+        n => info!("joueurs : {n} au plus ; débit visé par client : {} ko/s", args.debit_client / 1000),
+    }
     let shared = Arc::new(shared);
     // Temps réel (A-02) : le tick 0 est maintenant, ou l'heure imposée par un essai.
     let horloge = match (args.depart, &monde.reprise) {
@@ -207,11 +229,20 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         None => warn!("aucun fichier météo (--meteo ou METEO) : météo calme"),
     }
     if let Some(d) = &args.sauvegardes {
-        info!("instantanés : {} toutes les 5 min", d.display());
+        info!(
+            "instantanés : {} toutes les {} min, {} gardés",
+            d.display(),
+            args.instantanes_periode,
+            args.instantanes_gardes
+        );
     }
     app.add_plugins((
         ReseauPlugin(shared),
-        sauvegarde::SauvegardePlugin { dossier: args.sauvegardes, periode: sauvegarde::PERIODE },
+        sauvegarde::SauvegardePlugin {
+            dossier: args.sauvegardes,
+            periode: u64::from(args.instantanes_periode) * 60 * u64::from(beta1_common::protocol::TICKS_PER_SECOND),
+            gardes: args.instantanes_gardes as usize,
+        },
     ));
     app::verifier(&mut app)?;
     // Arrêt sur erreur (tile illisible, construction du scénario refusée…) : code d'échec.

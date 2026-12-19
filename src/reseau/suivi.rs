@@ -17,7 +17,7 @@ use std::collections::{HashMap, VecDeque};
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    BUDGET_ZOMBIES, Correction, ETAT_CHASSE, ETAT_ERRANCE, Estime, Pose, ServerMessage, cap_octet, vitesse_etat,
+    Correction, ETAT_CHASSE, ETAT_ERRANCE, Estime, Pose, ServerMessage, cap_octet, vitesse_etat,
 };
 
 use super::Instantane;
@@ -127,7 +127,7 @@ impl Suivi {
             }
         }
         // 2. Corrections et reposes, les plus fausses d'abord ; les nouveaux gardent la moitié du budget.
-        let budget = BUDGET_ZOMBIES as f32;
+        let budget = super::budgets::budgets().zombies as f32;
         let reserve = (nouveaux.len() as f32 * COUT_POSE).min((budget - octets) * 0.5);
         let mut corrections = Vec::new();
         let mut poses = Vec::new();

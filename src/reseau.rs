@@ -52,6 +52,7 @@
 //! les aéronefs, pour la carte et le globe ; le même message pour tous, encodé une
 //! fois dans l'instantané ([`positions`]).
 
+pub mod budgets;
 pub mod comptes;
 pub mod controle;
 pub mod itineraires;
@@ -60,7 +61,7 @@ pub mod suivi;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -74,15 +75,15 @@ use tungstenite::protocol::WebSocketConfig;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
-    ARMES_VUES, ActionVue, AeronefVue, AlerteVue, BUDGET_CONSTRUCTIONS, BUDGET_CORPS, BUDGET_DENSITES, BUDGET_FEUX,
-    BatimentVue, CASE_DENSITE, CASES_DENSITE, CargaisonVue, ClientMessage, ConstructionsTile, CorpsTile, DensiteTile,
-    Depart, DepotVue, EtapeFret, EtatVehicule, ExplosionVue, FeuTile, FretVue, MAX_ACTIONS, MAX_AERONEFS_VUS,
-    MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_FORMATIONS_VUES, MAX_LOTS,
-    MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PASSAGERS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS,
-    MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES,
-    MeteoLocale, MunitionVue, NavireVue, PassagerVue, PassagersVue, PhaseVol, PlateformeVue, PositionVue,
-    RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, ServerMessage, Sorte, TirVue, U_EN_MARCHE,
-    U_MORDUE, U_TIRE, UniteVue, ZoneActive, cap_octet, handshake, niveau,
+    ARMES_VUES, ActionVue, AeronefVue, AlerteVue, BatimentVue, CASE_DENSITE, CASES_DENSITE, CargaisonVue,
+    ClientMessage, ConstructionsTile, CorpsTile, DensiteTile, Depart, DepotVue, EtapeFret, EtatVehicule, ExplosionVue,
+    FeuTile, FretVue, MAX_ACTIONS, MAX_AERONEFS_VUS, MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS,
+    MAX_EXPLOSIONS_VUES, MAX_FORMATIONS_VUES, MAX_LOTS, MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS,
+    MAX_PASSAGERS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS, MAX_STOCKS_DEPOT, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS,
+    MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue, NavireVue, PassagerVue, PassagersVue,
+    PhaseVol, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES,
+    RejectReason, ServerMessage, Sorte, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, ZoneActive, cap_octet,
+    handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -343,7 +344,7 @@ pub fn constructions_vues(
     centre: Pos,
     envoyes: &mut BTreeMap<TileId, u64>,
 ) -> Option<ServerMessage> {
-    let limites = (BUDGET_CONSTRUCTIONS, MAX_TILES_CONSTRUCTIONS);
+    let limites = (budgets::budgets().constructions, MAX_TILES_CONSTRUCTIONS);
     let tiles = tiles_changees(&inst.constructions, centre, RAYON_CONSTRUCTIONS, limites, |c| c.taille(), envoyes)?;
     Some(ServerMessage::Constructions { tick: inst.tick, tiles })
 }
@@ -400,7 +401,7 @@ pub type Feux = ParTile<FeuTile>;
 /// Feux de l'instantané à moins de [`RAYON_FEUX`] de `centre` qui ont changé depuis
 /// l'envoi au client (`envoyes`), les plus proches d'abord, dans le budget.
 pub fn feux_vus(inst: &Instantane, centre: Pos, envoyes: &mut BTreeMap<TileId, u64>) -> Option<ServerMessage> {
-    let limites = (BUDGET_FEUX, MAX_TILES_FEUX);
+    let limites = (budgets::budgets().feux, MAX_TILES_FEUX);
     let tiles = tiles_changees(inst.feux.as_ref()?, centre, RAYON_FEUX, limites, FeuTile::taille, envoyes)?;
     Some(ServerMessage::Feux { tick: inst.tick, tiles })
 }
@@ -408,8 +409,8 @@ pub fn feux_vus(inst: &Instantane, centre: Pos, envoyes: &mut BTreeMap<TileId, u
 /// Dégâts de l'instantané à moins de [`beta1_common::protocol::RAYON_DEGATS`] de `centre` qui ont
 /// changé depuis l'envoi au client (`envoyes`), les plus proches d'abord, dans le budget.
 pub fn degats_vus(inst: &Instantane, centre: Pos, envoyes: &mut BTreeMap<TileId, u64>) -> Option<ServerMessage> {
-    use beta1_common::protocol::{BUDGET_DEGATS, DegatsTile, MAX_TILES_DEGATS, RAYON_DEGATS};
-    let limites = (BUDGET_DEGATS, MAX_TILES_DEGATS);
+    use beta1_common::protocol::{DegatsTile, MAX_TILES_DEGATS, RAYON_DEGATS};
+    let limites = (budgets::budgets().degats, MAX_TILES_DEGATS);
     let tiles = tiles_changees(&inst.degats, centre, RAYON_DEGATS, limites, DegatsTile::taille, envoyes)?;
     Some(ServerMessage::Degats { tick: inst.tick, tiles })
 }
@@ -420,7 +421,7 @@ pub type CorpsVus = ParTile<CorpsTile>;
 /// Corps de l'instantané à moins de [`RAYON_CORPS`] de `centre` qui ont changé depuis
 /// l'envoi au client (`envoyes`), les plus proches d'abord, dans le budget.
 pub fn corps_vus(inst: &Instantane, centre: Pos, envoyes: &mut BTreeMap<TileId, u64>) -> Option<ServerMessage> {
-    let limites = (BUDGET_CORPS, MAX_TILES_CORPS);
+    let limites = (budgets::budgets().corps, MAX_TILES_CORPS);
     let tiles = tiles_changees(inst.corps.as_ref()?, centre, RAYON_CORPS, limites, CorpsTile::taille, envoyes)?;
     Some(ServerMessage::Corps { tick: inst.tick, tiles })
 }
@@ -535,7 +536,7 @@ pub fn densites_vues(inst: &Instantane, centre: Pos) -> Option<ServerMessage> {
     let mut tiles = Vec::new();
     for (_, d) in proches {
         taille += d.taille();
-        if taille > BUDGET_DENSITES {
+        if taille > budgets::budgets().densites {
             break;
         }
         tiles.push(d.clone());
@@ -628,6 +629,20 @@ pub struct Shared {
     /// Centre de la vue de chaque client connecté : seules les tiles de feu proches d'une vue
     /// sont recodées (P-27 : des milliers de tiles en feu à la fois).
     vues: Mutex<BTreeMap<u64, Pos>>,
+    /// Joueurs connectés au plus (`--joueurs-max`) ; 0 : sans limite. Au-delà, le handshake
+    /// répond « serveur plein » ([`RejectReason::Full`]).
+    pub joueurs_max: usize,
+    /// Places prises : une par client accepté, du `Welcome` à sa déconnexion.
+    places: AtomicUsize,
+}
+
+/// Place d'un joueur, rendue à sa déconnexion.
+struct Place<'a>(&'a AtomicUsize);
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl Shared {
@@ -641,6 +656,14 @@ impl Shared {
             affichage: Arc::new(affichage),
             ..Default::default()
         }
+    }
+    /// Prend une place de joueur ; `None` si le serveur est plein ([`Shared::joueurs_max`]).
+    fn prendre_place(&self) -> Option<Place<'_>> {
+        let max = if self.joueurs_max == 0 { usize::MAX } else { self.joueurs_max };
+        self.places
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < max).then_some(n + 1))
+            .ok()
+            .map(|_| Place(&self.places))
     }
     /// Publie l'horloge du monde (heure du tick 0, lue au handshake).
     pub fn fixer_horloge(&self, h: Horloge) {
@@ -665,8 +688,9 @@ impl Shared {
     }
     /// Réponse de `GET /etat` (H-01) : un JSON au format stable d'une version à l'autre, que
     /// le menu du client lit sans rejoindre la partie. `empreinte` : les 8 premiers octets du
-    /// fingerprint du protocole, en hexadécimal ; `cadence` : celle du temps, en pour cent
-    /// (A-02) ; `tiles_actives` : la charge du monde. `format` ne change qu'avec ses champs.
+    /// fingerprint du protocole, en hexadécimal ; `joueurs_max` : les places (absent : sans
+    /// limite) ; `cadence` : celle du temps, en pour cent (A-02) ; `tiles_actives` : la charge
+    /// du monde. `format` ne change qu'avec le sens de ses champs ; un champ ajouté le garde.
     pub fn etat_json(&self) -> String {
         let empreinte: String = beta1_common::protocol::FINGERPRINT[..8].iter().map(|o| format!("{o:02x}")).collect();
         let scenario = self.scenario.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -676,6 +700,7 @@ impl Shared {
             "serveur": env!("CARGO_PKG_VERSION"),
             "scenario": scenario,
             "joueurs": self.client_count(),
+            "joueurs_max": (self.joueurs_max > 0).then_some(self.joueurs_max),
             "cadence": self.cadence(),
             "tiles_actives": self.tiles_actives.load(Ordering::Relaxed),
         })
@@ -975,14 +1000,24 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
         &shared.catalogue,
         &shared.affichage,
     );
-    let accepted = matches!(reply, ServerMessage::Welcome { .. });
-    let issue = if accepted { "accepte" } else { "refuse" };
+    let mut accepted = matches!(reply, ServerMessage::Welcome { .. });
+    // La place est prise avant le Welcome et rendue à la déconnexion (fin de cette fonction).
+    let place = if accepted { shared.prendre_place() } else { None };
+    let mut issue = if accepted { "accepte" } else { "refuse" };
+    let reply = if accepted && place.is_none() {
+        accepted = false;
+        issue = "plein";
+        ServerMessage::Rejected { reason: RejectReason::Full }
+    } else {
+        reply
+    };
     instruments().connexions.add(1, &[opentelemetry::KeyValue::new("issue", issue)]);
     emettre(&mut ws, reply.encode())?;
     if !accepted {
         ws.close(None)?;
         return Ok(());
     }
+    let _place = place;
     let (connexion, file) = shared.subscribe(adresse.clone());
     let mut present = Present::arrive();
     // Le débit se mesure hors du Welcome (catalogue compris), envoyé une fois.
@@ -1759,4 +1794,36 @@ fn broadcast_state(
     shared.0.publier_charge(cadence.pourcent(), actives.0.len());
     let etat = ServerMessage::State { tick: tick.0, joueurs, cadence: cadence.pourcent() };
     shared.0.broadcast_etat(etat.encode(), Arc::new(inst));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_bornees_et_rendues() {
+        let shared = Shared { joueurs_max: 2, ..Default::default() };
+        let a = shared.prendre_place();
+        let b = shared.prendre_place();
+        assert!(a.is_some() && b.is_some());
+        assert!(shared.prendre_place().is_none(), "serveur plein");
+        drop(a);
+        assert!(shared.prendre_place().is_some(), "place rendue à la déconnexion");
+    }
+
+    #[test]
+    fn sans_limite() {
+        let shared = Shared::default();
+        let places: Vec<_> = (0..100).map(|_| shared.prendre_place()).collect();
+        assert!(places.iter().all(Option::is_some));
+    }
+
+    #[test]
+    fn etat_donne_les_places() {
+        let shared = Shared { joueurs_max: 1000, ..Default::default() };
+        let v: serde_json::Value = serde_json::from_str(&shared.etat_json()).unwrap();
+        assert_eq!(v["joueurs_max"], 1000);
+        let v: serde_json::Value = serde_json::from_str(&Shared::default().etat_json()).unwrap();
+        assert!(v["joueurs_max"].is_null());
+    }
 }

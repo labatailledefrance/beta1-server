@@ -5,13 +5,13 @@
 //! publie les tiles dont le niveau ([`niveau`]) n'est plus celui du départ
 //! ([`Ecarts`]) ; le thread de chaque client compare à ce que son client croit
 //! et n'envoie que les différences, les plus proches de la vue d'abord, dans
-//! [`BUDGET_COMPTES`]. Une tile revenue au départ est renvoyée une fois, avec
+//! le budget du message ([`super::budgets`]). Une tile revenue au départ est renvoyée une fois, avec
 //! son niveau de départ, puis oubliée.
 
 use std::collections::BTreeMap;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{BUDGET_COMPTES, ServerMessage};
+use beta1_common::protocol::ServerMessage;
 
 /// Tiles dont le niveau n'est plus celui du départ : tile → (niveau, niveau de départ).
 pub type Ecarts = BTreeMap<TileId, (u8, u8)>;
@@ -51,7 +51,7 @@ impl SuiviComptes {
             return None;
         }
         candidats.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let pris = candidats.len().min((BUDGET_COMPTES - ENTETE) / ENTREE_MAX);
+        let pris = candidats.len().min(super::budgets::budgets().comptes.saturating_sub(ENTETE) / ENTREE_MAX).max(1);
         let mut tiles: Vec<(TileId, u8)> = Vec::with_capacity(pris);
         for &(_, t, v, d) in &candidats[..pris] {
             if v == d {
@@ -109,7 +109,7 @@ mod tests {
         }
         let mut s = SuiviComptes::default();
         let Some(m) = s.maj(1, &e, ICI) else { panic!("comptes attendus") };
-        assert!(m.encode().len() <= BUDGET_COMPTES);
+        assert!(m.encode().len() <= super::super::budgets::budgets().comptes);
         let ServerMessage::Comptes { tiles, .. } = m else { panic!("comptes attendus") };
         assert!(tiles.iter().any(|(t, _)| t.ix == 145), "la plus proche d'abord");
         assert!(tiles.len() > 300);
