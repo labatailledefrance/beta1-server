@@ -15,7 +15,7 @@
 //!   dans son emprise et du carburant pour ses groupes électrogènes aux dépôts de l'emprise (pris
 //!   par la transmission). Acquis, l'ordre est transmis, puis le missile vole un temps fixe ; les
 //!   têtes arrivent à l'écart du catalogue. Tout est fixé au vote : les tirs nucléaires partent
-//!   aussitôt ([`crate::nucleaire`]), chacun à son tick ; un tir ordonné part même si le CTM tombe.
+//!   aussitôt ([`crate::explosions`]), chacun à son tick ; un tir ordonné part même si le CTM tombe.
 //!
 //! Les votes ne sont pas sauvés : une reprise les perd (les adresses ne sont gardées que le temps
 //! du vote). Les missiles et les tirs en cours le sont.
@@ -31,8 +31,8 @@ use beta1_common::protocol::{Demande, EtatDissuasion, EtatVote, RefusDemande, Ti
 use crate::aeronefs::{Aeronef, Emport};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
+use crate::explosions::TirNucleaire;
 use crate::logistique::Depot;
-use crate::nucleaire::TirNucleaire;
 use crate::unites::{ABord, Mobile, Unite};
 use crate::zombies::DT;
 

@@ -16,7 +16,7 @@
 //! précises les frappes ordonnées par le joueur.
 //!
 //! Une arme **nucléaire** (ASMP-A, G-05) n'a pas d'explosion ordinaire : son tir fixe au
-//! lancement celle de [`crate::nucleaire`] ([`crate::nucleaire::TirNucleaire`]), au tick de son
+//! lancement celle de [`crate::explosions`] ([`crate::explosions::TirNucleaire`]), au tick de son
 //! arrivée ; elle n'active pas les tiles de son point d'impact (le feu brûle dans les inertes).
 //!
 //! En vol, une bombe est une unité qu'on voit et qu'on suit : elle prend un numéro
@@ -167,7 +167,7 @@ fn lancer(
     mut prochain: ResMut<ProchaineUnite>,
     mut activer: MessageWriter<ActiverTile>,
     guides: Query<(&Unite, &Mobile, Option<&Sante>)>,
-    mut nucleaires: MessageWriter<crate::nucleaire::TirNucleaire>,
+    mut nucleaires: MessageWriter<crate::explosions::TirNucleaire>,
 ) {
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let mut nouvelles = false;
@@ -195,7 +195,7 @@ fn lancer(
         let numero = prochain.0;
         prochain.0 += 1;
         if let Some(n) = &b.nucleaire {
-            nucleaires.write(crate::nucleaire::TirNucleaire {
+            nucleaires.write(crate::explosions::TirNucleaire {
                 pos,
                 kt: n.kt,
                 hauteur: n.hauteur,

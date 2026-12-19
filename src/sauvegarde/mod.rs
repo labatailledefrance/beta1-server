@@ -307,10 +307,10 @@ pub struct Etat {
     /// Organigramme des formations (D-01).
     pub organigramme: crate::commandement::Organigramme,
     /// Explosions nucléaires de la partie, même à venir (G-05) : leur précalcul est relancé.
-    pub nucleaires: crate::nucleaire::Nucleaires,
+    pub nucleaires: crate::explosions::Nucleaires,
     /// Dégâts et feu des bâtiments (B-02).
-    pub degats: crate::nucleaire::Degats,
-    pub feux_batiments: crate::feu_batiments::FeuxBatiments,
+    pub degats: crate::batiments::Degats,
+    pub feux_batiments: crate::batiments::FeuxBatiments,
     /// Missiles des SNLE et tirs en cours (les votes ne sont pas sauvés).
     pub dissuasion: crate::dissuasion::DissuasionSauvee,
 }
@@ -670,9 +670,9 @@ fn photo(
         Res<crate::commandement::Organigramme>,
     ),
     (nucleaires, degats, feux_batiments, dissuasion): (
-        Res<crate::nucleaire::Nucleaires>,
-        Res<crate::nucleaire::Degats>,
-        Res<crate::feu_batiments::FeuxBatiments>,
+        Res<crate::explosions::Nucleaires>,
+        Res<crate::batiments::Degats>,
+        Res<crate::batiments::FeuxBatiments>,
         Res<crate::dissuasion::Dissuasion>,
     ),
     (navires, navires_en_attente, numeros_navires): (

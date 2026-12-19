@@ -267,6 +267,7 @@ impl Plugin for ZombiesPlugin {
             .init_resource::<batiments::ZombiesDedans>()
             .add_message::<batiments::AbattuDedans>()
             .init_resource::<feu::Pertes>()
+            .add_systems(FixedUpdate, feu::eclair.in_set(crate::explosions::Effets))
             .add_systems(
                 FixedUpdate,
                 (

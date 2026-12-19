@@ -21,6 +21,9 @@ src/
   navigation/         carte marine (profondeurs, dangers) et routes des navires
   navires.rs,
   navettes.rs         navires, engins de débarquement et leurs navettes vers la grève
+  explosions.rs       une explosion, un seul événement : chaque domaine en applique l'effet
+  batiments.rs,
+  batiments/          dégâts et feu des bâtiments
   logistique.rs …     un fichier par autre domaine : logistique, véhicules, constructions,
                       feu, frappes aériennes, corps, santé, alertes, météo, hash d'état,
                       vue contrôle (zombies et cadavres par commune, totaux de la partie)

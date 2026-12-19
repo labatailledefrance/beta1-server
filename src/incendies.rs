@@ -11,8 +11,8 @@
 //! - un **agenda** de ticks : un anneau de paquets (2¹⁵ ticks, environ 27 min) et un
 //!   débordement ; un événement tient dans un `u64` (précalculé, nature, tile, case) ; chaque
 //!   paquet est trié avant d'être joué : rien ne dépend de l'ordre d'insertion ni des threads ;
-//! - un **agenda nucléaire** à part, précalculé en tâche de fond depuis le tir
-//!   ([`crate::nucleaire`]) : allumage de chaque case à son heure, fin de combustion, voisines.
+//! - un **agenda nucléaire** à part, précalculé en tâche de fond depuis le tir ([`eclair`]) :
+//!   allumage de chaque case à son heure, fin de combustion, voisines.
 //!
 //! **Propagation en temps d'arrivée.** Quand une case s'allume, elle programme pour chacune de
 //! ses huit voisines combustibles le tick où le feu l'atteindra : distance / vitesse du feu dans
@@ -32,7 +32,7 @@
 //! fixé ([`ATTENTE_TILE`]) ; les événements qui l'attendent sont reportés à ce tick.
 //!
 //! Ce qui l'allume : les bombes incendiaires ([`crate::frappes`]), les zombies en feu et les
-//! flammes ([`Allumage`]), une explosion nucléaire ([`crate::nucleaire`]). Il dégage une
+//! flammes ([`Allumage`]), l'éclair d'une explosion nucléaire ([`eclair`]). Il dégage une
 //! **fumée** qui attire les zombies, et les zombies pris dans une case en feu s'enflamment.
 //!
 //! [combustible]: crate::catalogue::TypeCombustible
@@ -55,6 +55,8 @@ use crate::sauvegarde::format::Sauver;
 use crate::tiles::terrain::{CASE, case};
 use crate::tiles::{Donnees, TileActive, TilesActives};
 use crate::zombies::DT;
+
+pub mod eclair;
 
 /// Humidité de l'air (%) à laquelle le feu va à pleine vitesse.
 const HUMIDITE_SECHE: f32 = 20.0;
@@ -354,7 +356,7 @@ impl Incendies {
         }
         z
     }
-    /// Installe un allumage nucléaire précalculé ([`crate::nucleaire`]) : combustible des tiles
+    /// Installe un allumage nucléaire précalculé ([`eclair`]) : combustible des tiles
     /// de la zone (s'il n'est pas déjà posé), cases promises, agenda.
     pub fn installer(&mut self, tiles: Vec<(u32, Vec<u8>, Vec<u32>)>, agenda: BTreeMap<u64, Vec<u64>>) {
         for (i, comb, promises) in tiles {
@@ -518,11 +520,19 @@ impl Plugin for IncendiesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Incendies>()
             .init_resource::<LecturesFeu>()
+            .init_resource::<eclair::Precalculs>()
             .add_message::<Allumage>()
             .add_message::<Fumee>()
+            .add_systems(FixedUpdate, eclair::lancer.in_set(crate::explosions::Annonces))
+            .add_systems(FixedUpdate, eclair::installer.in_set(crate::explosions::Effets))
             .add_systems(
                 FixedUpdate,
-                (allumer, propager).chain().in_set(Phase::Combat).in_set(Propagation).after(Explosions),
+                (allumer, propager)
+                    .chain()
+                    .in_set(Phase::Combat)
+                    .in_set(Propagation)
+                    .after(Explosions)
+                    .after(crate::explosions::Effets),
             );
     }
 }

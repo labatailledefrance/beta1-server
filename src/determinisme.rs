@@ -61,9 +61,9 @@ type Sanitaire<'w, 's> = (
 /// Feux, explosions nucléaires, dégâts des bâtiments, dissuasion.
 type Feux<'w> = (
     Res<'w, Incendies>,
-    Res<'w, crate::nucleaire::Nucleaires>,
-    Res<'w, crate::nucleaire::Degats>,
-    Res<'w, crate::feu_batiments::FeuxBatiments>,
+    Res<'w, crate::explosions::Nucleaires>,
+    Res<'w, crate::batiments::Degats>,
+    Res<'w, crate::batiments::FeuxBatiments>,
     Res<'w, crate::dissuasion::Dissuasion>,
 );
 

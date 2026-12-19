@@ -8,20 +8,25 @@
 //!   (il ne sent rien) et met le feu à la végétation des cases où il passe, une
 //!   fois par seconde ; au bout de sa durée de brûlure, le feu a détruit sa tête :
 //!   il meurt.
+//! - **Éclair** d'une explosion nucléaire : un zombie exposé s'enflamme et brûle jusqu'à sa mort ;
+//!   le souffle ne leur fait rien. Dans une tile inerte, il meurt d'emblée et laisse son corps.
 
 use bevy::prelude::*;
 
-use beta1_common::geo::Pos;
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::nucleaire::CAL_CM2;
+use beta1_common::protocol::ExplosionNucleaire;
 use beta1_common::rng::{hash3, uniform};
 
 use super::Zombies;
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::corps::Tombe;
+use crate::explosions::{Eclair, effets_en, seuils_victimes};
 use crate::frappes::Explosion;
 use crate::incendies::{Allumage, Incendies};
 use crate::tiles::terrain;
-use crate::tiles::{TileActive, TilesActives};
+use crate::tiles::{Donnees, TileActive, TilesActives};
 
 /// Période des allumages par un zombie en feu (ticks) : 1 s.
 const PERIODE: u64 = crate::app::secondes(1);
@@ -159,4 +164,111 @@ pub fn bruler(
         }
     }
     pertes.brules += morts;
+}
+
+/// Zombies touchés par l'éclair des explosions nucléaires de ce tick : un zombie exposé
+/// s'enflamme (il brûle jusqu'à sa mort, A-06). Dans une tile inerte, ceux qui s'enflamment
+/// meurent d'emblée et laissent leur corps : rangés, un par un ; comptés, la part de la tile
+/// exposée. Simplification : ni ligne de vue, ni attente du front.
+#[allow(clippy::too_many_arguments)]
+pub fn eclair(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    donnees: Res<Donnees>,
+    actives: Res<TilesActives>,
+    mut eclairs: MessageReader<Eclair>,
+    mut tiles: Query<&mut Zombies>,
+    (mut stocks, mut rangees): (ResMut<super::Stocks>, ResMut<super::rangees::Rangees>),
+    mut pertes: ResMut<Pertes>,
+    mut tombes: MessageWriter<Tombe>,
+) {
+    let explosions: Vec<ExplosionNucleaire> = eclairs.read().map(|x| x.0).collect();
+    if explosions.is_empty() {
+        return;
+    }
+    let seuil = seuils_victimes(&catalogue)[4];
+    for x in &explosions {
+        let e = beta1_common::nucleaire::Explosion::new(x.kt, x.hauteur);
+        // Rayon où l'éclair enflamme encore un zombie.
+        let mut r = 0.0f32;
+        while e.fluence(e.oblique(r), x.visibilite) / CAL_CM2 >= seuil && r < 60_000.0 {
+            r += 100.0;
+        }
+        let n = (r / 1000.0).ceil() as i32 + 1;
+        let (mut enflammes, mut morts) = (0u64, 0u64);
+        for dy in -n..=n {
+            for dx in -n..=n {
+                let t = TileId { ix: x.pos.tile.ix + dx, iy: x.pos.tile.iy + dy };
+                let expose = |l: [f32; 2]| effets_en(x, &e, Pos { tile: t, local: l }).0 >= seuil;
+                if let Some(mut z) = actives.0.get(&t).and_then(|&en| tiles.get_mut(en).ok()) {
+                    for zombie in z.liste.iter_mut().filter(|z| z.brule == 0) {
+                        if expose(zombie.local) {
+                            zombie.brule = tick.0.max(1);
+                            enflammes += 1;
+                        }
+                    }
+                    continue;
+                }
+                // Tile inerte : ses zombies rangés un par un, sinon la part exposée de son compteur.
+                let Some(k) = donnees.0.as_ref().and_then(|p| p.national.rank(t)) else { continue };
+                let tues = match rangees.retirer(t) {
+                    Some(mut rg) => {
+                        let avant = rg.total();
+                        let mut gardes = Vec::with_capacity(rg.octets.len());
+                        for i in 0..rg.places() as usize {
+                            let (l, ..) = super::rangees::decoder(&rg.octets, i);
+                            if !expose(l) {
+                                gardes.extend_from_slice(
+                                    &rg.octets[i * super::rangees::OCTETS..(i + 1) * super::rangees::OCTETS],
+                                );
+                            }
+                        }
+                        let part = part_exposee(&expose);
+                        rg.a_placer -= (rg.a_placer as f32 * part).round() as u32;
+                        rg.octets = gardes;
+                        let apres = rg.total();
+                        // Par commune : au prorata des survivants.
+                        let f = if avant == 0 { 0.0 } else { apres as f32 / avant as f32 };
+                        for c in &mut rg.communes {
+                            c.1 = (c.1 as f32 * f).round() as u32;
+                        }
+                        rg.communes.retain(|c| c.1 > 0);
+                        rangees.ranger(t, rg);
+                        avant - apres
+                    }
+                    None => {
+                        let n = stocks.n(k);
+                        (n as f32 * part_exposee(&expose)).round() as u32
+                    }
+                };
+                if tues > 0 {
+                    let reste = stocks.n(k).saturating_sub(tues);
+                    stocks.poser(k, reste);
+                    morts += u64::from(tues);
+                    let mut reste = tues;
+                    while reste > 0 {
+                        let nombre = reste.min(u32::from(u16::MAX)) as u16;
+                        tombes.write(Tombe { pos: Pos { tile: t, local: [0.0; 2] }, nombre });
+                        reste -= u32::from(nombre);
+                    }
+                }
+            }
+        }
+        pertes.enflammes += enflammes;
+        pertes.brules += morts;
+        info!("explosion nucléaire : {enflammes} zombies enflammés, {morts} morts dans les tiles inertes");
+    }
+}
+
+/// Part d'une tile exposée à l'éclair : 8 × 8 points.
+fn part_exposee(expose: &dyn Fn([f32; 2]) -> bool) -> f32 {
+    let mut n = 0;
+    for j in 0..8 {
+        for i in 0..8 {
+            if expose([(i as f32 + 0.5) * 125.0 - 500.0, (j as f32 + 0.5) * 125.0 - 500.0]) {
+                n += 1;
+            }
+        }
+    }
+    n as f32 / 64.0
 }

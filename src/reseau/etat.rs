@@ -566,8 +566,8 @@ fn broadcast_state(
         Res<crate::actions::ActionsEnCours>,
     ),
     (nucleaires, degats, votes, dissuasion, votants): (
-        Res<crate::nucleaire::Nucleaires>,
-        Res<crate::nucleaire::Degats>,
+        Res<crate::explosions::Nucleaires>,
+        Res<crate::batiments::Degats>,
         Res<crate::dissuasion::Votes>,
         Res<crate::dissuasion::Dissuasion>,
         Res<crate::dissuasion::Votants>,

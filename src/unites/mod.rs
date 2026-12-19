@@ -79,6 +79,7 @@
 pub mod colonne;
 pub mod combat;
 pub mod evitement;
+pub mod explosions;
 pub mod incineration;
 pub mod trajet;
 
@@ -556,11 +557,12 @@ impl Plugin for UnitesPlugin {
             // Après les morts des zombies : les corps (`Tombe`) arrivent toujours dans le même ordre.
             .add_systems(
                 FixedUpdate,
-                souffler
+                explosions::souffler
                     .in_set(Phase::Combat)
                     .after(crate::frappes::Explosions)
                     .after(crate::zombies::chasse::Contacts),
             )
+            .add_systems(FixedUpdate, explosions::victimes.in_set(crate::explosions::Effets))
             .add_systems(FixedUpdate, zombifier.in_set(Phase::Nettoyage).in_set(Pertes))
             .add_systems(
                 FixedUpdate,
@@ -749,59 +751,6 @@ fn encaisser_morsures(
         let delai = catalogue.zombie(m.genre).map_or(0, |z| u64::from(z.delai_zombification));
         commands.entity(e).insert(Mordue { depuis: tick.0, au: tick.0 + delai, genre: m.genre });
         info!("unité {} mordue au tick {} : zombie dans {delai} ticks", m.unite, tick.0);
-    }
-}
-
-/// Le souffle des explosions de ce tick tue les fantassins à pied à moins du rayon
-/// létal, puis de moins en moins jusqu'au rayon de souffle (tirs amis : la zone de la
-/// frappe est celle que le joueur a désignée). Les véhicules ne sont pas touchés (à venir).
-fn souffler(
-    catalogue: Res<Catalogue>,
-    planifications: Res<Planifications>,
-    mut lues: MessageReader<crate::frappes::Explosion>,
-    unites: Query<(Entity, &Unite, &Mobile), Without<ABord>>,
-    mut commands: Commands,
-    (mut tombes, mut pertes, mut blesses): (
-        MessageWriter<crate::corps::Tombe>,
-        MessageWriter<crate::sante::UnitePerdue>,
-        MessageWriter<crate::sante::Blesse>,
-    ),
-) {
-    let explosions: Vec<_> = lues.read().copied().collect();
-    if explosions.is_empty() {
-        return;
-    }
-    let mut liste: Vec<_> = unites.iter().filter(|(_, u, _)| !est_vehicule(&catalogue, u.genre)).collect();
-    liste.sort_unstable_by_key(|(_, u, _)| u.numero);
-    let mut tuees = std::collections::BTreeSet::new();
-    for x in explosions {
-        let Some(b) = catalogue.bombe(x.bombe) else { continue };
-        for (e, u, m) in &liste {
-            let d = x.pos.distance(m.pos);
-            // Dans le rayon létal, la mort ; au-delà, jusqu'au rayon de souffle, une blessure
-            // (grave près du centre, légère au bord), de moins en moins probable (A-18).
-            let x_ = beta1_common::rng::uniform(beta1_common::rng::hash3(x.id, u64::from(u.numero), 11));
-            if d <= b.rayon_letal {
-                if tuees.insert(u.numero) {
-                    planifications.oublier(u.numero);
-                    commands.entity(*e).despawn();
-                    tombes.write(crate::corps::Tombe { pos: m.pos, nombre: 1 });
-                    pertes.write(crate::sante::UnitePerdue {
-                        numero: u.numero,
-                        formation: u.formation,
-                        rang: u.rang,
-                        pos: m.pos,
-                    });
-                    info!("unité {} tuée par le souffle d'une explosion à {d:.0} m", u.numero);
-                }
-            } else if d <= b.rayon_souffle && !tuees.contains(&u.numero) {
-                let f = (b.rayon_souffle - d) / (b.rayon_souffle - b.rayon_letal).max(1e-3);
-                if x_ < f {
-                    blesses.write(crate::sante::Blesse { unite: u.numero, grave: x_ < f * f });
-                    info!("unité {} blessée par le souffle d'une explosion à {d:.0} m", u.numero);
-                }
-            }
-        }
     }
 }
 

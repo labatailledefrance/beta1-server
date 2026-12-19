@@ -1,13 +1,17 @@
-//! Feu des bâtiments (A-06, B-02 ; P-27).
+//! Bâtiments (B-02, A-06 ; P-27) : leurs dégâts et leur feu, par tile.
 //!
-//! Un bâtiment est intact, **en feu** pendant une durée propre à sa classe, puis **brûlé** : il
-//! n'en reste qu'une carcasse (toit et planchers partis, murs noircis), ou un effondrement pour
-//! le bois, les constructions légères et les hangars.
+//! Les bâtiments viennent de la BD TOPO (section des bâtiments des tiles), dans l'ordre de leur
+//! section, celui du client. Leur état ([`Degats`]) part aux clients par tile.
 //!
-//! Ce qui l'allume :
-//! - l'**éclair** d'une explosion nucléaire, à travers ses fenêtres (rideaux, mobilier), selon la
-//!   fluence à son centre et sa classe, et le **souffle** (bâtiment éventré ou effondré :
-//!   chauffage, gaz, court-circuits), précalculés avec l'explosion ([`crate::nucleaire`]) ;
+//! **Dégâts** : le souffle d'une explosion les endommage selon la surpression de crête et le seuil
+//! de leur classe ([`souffle`]) : vitres soufflées, toit arraché et façade éventrée, effondrement.
+//!
+//! **Feu** : un bâtiment est intact, **en feu** pendant une durée propre à sa classe, puis
+//! **brûlé** : il n'en reste qu'une carcasse (toit et planchers partis, murs noircis), ou un
+//! effondrement pour le bois, les constructions légères et les hangars. Ce qui l'allume :
+//! - l'**éclair** d'une explosion, à travers ses fenêtres (rideaux, mobilier), selon la fluence à
+//!   son centre et sa classe, et le **souffle** (bâtiment éventré ou effondré : chauffage, gaz,
+//!   court-circuits), précalculés avec l'explosion ([`souffle`]) ;
 //! - un **bâtiment voisin** en feu, d'autant plus vite qu'il est proche ;
 //! - la **végétation** qui brûle contre lui.
 //!
@@ -27,9 +31,10 @@ use beta1_common::rng::{hash3, uniform};
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::incendies::{self, Allumage, Incendies};
-use crate::nucleaire::Degats;
 use crate::tiles::terrain::case;
 use crate::zombies::DT;
+
+pub mod souffle;
 
 /// Intact.
 pub const INTACT: u8 = 0;
@@ -38,7 +43,7 @@ pub const EN_FEU: u8 = 1;
 /// Brûlé.
 pub const BRULE: u8 = 2;
 
-/// Durée du feu d'un bâtiment par classe (s ; classes de [`crate::nucleaire`] : léger, bois,
+/// Durée du feu d'un bâtiment par classe (s ; classes de [`souffle::CLASSES`] : léger, bois,
 /// maçonnerie, béton, hangar, massif, ouvrage). Ordres de grandeur, à vérifier.
 const DUREES: [f32; 7] = [900.0, 2700.0, 4500.0, 7200.0, 2400.0, 9000.0, 0.0];
 /// Classes qui s'effondrent en brûlant (les autres restent en carcasse).
@@ -112,19 +117,51 @@ fn tirage(graine: u64, id: u64, tick: u64, k: u64) -> f32 {
     uniform(hash3(graine ^ k, id, tick))
 }
 
-/// Plugin du feu des bâtiments.
-pub struct FeuBatimentsPlugin;
+/// Dégâts et feu des bâtiments d'une tile (ordre de la section des bâtiments).
+#[derive(Debug, Clone, PartialEq)]
+pub struct EtatBatiments {
+    /// Tick du dernier changement.
+    pub version: u64,
+    /// État après le souffle (`beta1_common::protocol::BATIMENT_*`).
+    pub etats: Vec<u8>,
+    /// Feu ([`INTACT`], [`EN_FEU`], [`BRULE`]).
+    pub feux: Vec<u8>,
+}
 
-impl Plugin for FeuBatimentsPlugin {
+/// Dégâts et feu des bâtiments (P-27), par tile.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct Degats {
+    /// Par tile.
+    pub tiles: BTreeMap<TileId, EtatBatiments>,
+    /// Tick du dernier changement, toutes tiles (l'instantané du réseau le suit).
+    pub version: u64,
+}
+
+impl Degats {
+    /// État des `n` bâtiments de la tile `t`, créé intact au besoin.
+    pub fn tile(&mut self, t: TileId, n: usize) -> &mut EtatBatiments {
+        self.tiles.entry(t).or_insert_with(|| EtatBatiments { version: 0, etats: vec![0; n], feux: vec![0; n] })
+    }
+}
+
+/// Plugin des bâtiments.
+pub struct BatimentsPlugin;
+
+impl Plugin for BatimentsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<FeuxBatiments>().add_systems(
-            FixedUpdate,
-            bruler
-                .in_set(Phase::Combat)
-                .after(crate::nucleaire::Explosions)
-                .after(crate::unites::combat::Tirs)
-                .before(incendies::Propagation),
-        );
+        app.init_resource::<Degats>()
+            .init_resource::<FeuxBatiments>()
+            .init_resource::<souffle::Precalculs>()
+            .add_systems(FixedUpdate, souffle::lancer.in_set(crate::explosions::Annonces))
+            .add_systems(FixedUpdate, souffle::appliquer.in_set(crate::explosions::Effets))
+            .add_systems(
+                FixedUpdate,
+                bruler
+                    .in_set(Phase::Combat)
+                    .after(crate::explosions::Effets)
+                    .after(crate::unites::combat::Tirs)
+                    .before(incendies::Propagation),
+            );
     }
 }
 
@@ -242,7 +279,7 @@ fn bruler(
     }
 }
 
-// Instantané : les bâtiments connus (voisinage recalculé), l'agenda, les compteurs.
+// Instantané : les bâtiments connus (voisinage recalculé), l'agenda, les compteurs, les dégâts.
 impl crate::sauvegarde::format::Sauver for BatimentsTile {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
         self.ids.ecrire(w);
@@ -256,3 +293,5 @@ impl crate::sauvegarde::format::Sauver for BatimentsTile {
     }
 }
 crate::sauvegarde::format::sauver_struct!(FeuxBatiments { tiles, agenda, en_feu, brules });
+crate::sauvegarde::format::sauver_struct!(EtatBatiments { version, etats, feux });
+crate::sauvegarde::format::sauver_struct!(Degats { tiles, version });
