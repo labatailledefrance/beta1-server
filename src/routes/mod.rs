@@ -7,8 +7,9 @@
 //! au tick [`EN_SERVICE`], fixé d'avance, que le tick attend si le chargement n'est
 //! pas fini : le monde à un tick donné ne dépend pas de la vitesse de la machine
 //! (A-12). Le chargement doit donc finir largement avant : sur srv, France
-//! entière, il prend environ 45 s, dont 21 s de décodage du graphe, 5 s de lecture
-//! de la structure CCH et 2 s de personnalisation par classe d'itinéraire.
+//! entière, il prend environ 36 s, dont 13 s de décodage du graphe (la section des
+//! points, décompressée d'un tenant, en fait 11), 5 s de lecture de la structure CCH
+//! et 2 s de personnalisation par classe d'itinéraire.
 //!
 //! Sans publication de tiles, pas de réseau ([`Routes`] reste vide).
 //!

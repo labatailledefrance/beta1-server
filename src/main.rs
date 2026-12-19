@@ -239,7 +239,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Lance le chargement du réseau routier (~45 s sur srv) dès le début du démarrage, pour qu'il
+/// Lance le chargement du réseau routier (~36 s sur srv) dès le début du démarrage, pour qu'il
 /// se fasse pendant le reste (index des tiles, carte marine) : il doit être prêt au tick où il
 /// entre en service. Pour `--check` et `--determinism`, le plugin des routes le lance lui-même,
 /// s'il y a un graphe.
