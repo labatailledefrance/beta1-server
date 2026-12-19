@@ -141,15 +141,19 @@ impl Reseau {
             }
         };
         let cch = structure;
+        // Une personnalisation par classe ; la partition par niveaux, qui ne dépend pas des
+        // poids, est calculée une fois pour toutes.
+        let personnalisation = cch.customizer();
         let metriques = classes
             .iter()
             .map(|c| {
                 let w = classes::metrique(&graphe, c);
                 let par_position: Vec<u32> = arcs.iter().map(|&a| w[a as usize]).collect();
-                let metrique = cch.customize(&par_position);
+                let metrique = personnalisation.customize(&par_position);
                 (w, metrique)
             })
             .collect();
+        drop(personnalisation);
         // Lue du fichier : les requêtes n'ont besoin que de sa projection en mémoire.
         let (cch, refus) = match fichier.map(CchBundle::open) {
             Some(Ok(b)) => (Structure::Fichier(b), refus),
@@ -402,26 +406,89 @@ fn composantes(g: &RoadGraph) -> (Vec<u32>, Vec<u32>) {
     (composante, taille)
 }
 
-/// Arêtes par case de 250 m traversée par leur géométrie, triées.
+/// Arêtes traitées d'un tenant par une tâche de [`index_des_cases`].
+const ARETES_PAR_TACHE: usize = 1 << 14;
+
+/// Arêtes par case de 250 m traversée par leur géométrie, triées. En parallèle (France :
+/// 18 millions d'arêtes) ; le tri final rend le même index quel que soit le découpage.
 fn index_des_cases(g: &RoadGraph) -> Vec<(u64, u32)> {
-    let mut cases = Vec::new();
-    let mut vues: Vec<(i64, i64)> = Vec::new();
-    for e in 0..g.edge_count() {
-        vues.clear();
-        for s in g.edge_points(e).windows(2) {
-            let (p, q) = (s[0].map(i64::from), s[1].map(i64::from));
-            // Un échantillon tous les demi-côtés : aucune case traversée n'est sautée.
-            let k = (q[0] - p[0]).abs().max((q[1] - p[1]).abs()) / (CELLULE / 2) + 1;
-            for t in 0..=k {
-                let x = p[0] + (q[0] - p[0]) * t / k;
-                let y = p[1] + (q[1] - p[1]) * t / k;
-                vues.push((x.div_euclid(CELLULE), y.div_euclid(CELLULE)));
-            }
-        }
-        vues.sort_unstable();
-        vues.dedup();
-        cases.extend(vues.iter().map(|&(i, j)| (cle(i, j), e as u32)));
-    }
-    cases.sort_unstable();
+    use rayon::prelude::*;
+    let morceaux: Vec<Vec<(u64, u32)>> = (0..g.edge_count())
+        .into_par_iter()
+        .with_min_len(ARETES_PAR_TACHE)
+        .fold(
+            || (Vec::new(), Vec::new()),
+            |(mut cases, mut vues), e| {
+                cases_de(g, e, &mut vues, &mut cases);
+                (cases, vues)
+            },
+        )
+        .map(|(cases, _)| cases)
+        .collect();
+    let mut cases = morceaux.concat();
+    cases.par_sort_unstable();
     cases
+}
+
+/// Ajoute à `cases` les cases de 250 m que traverse l'arête `e` (`vues` : de la place).
+fn cases_de(g: &RoadGraph, e: usize, vues: &mut Vec<(i64, i64)>, cases: &mut Vec<(u64, u32)>) {
+    vues.clear();
+    for s in g.edge_points(e).windows(2) {
+        let (p, q) = (s[0].map(i64::from), s[1].map(i64::from));
+        // Un échantillon tous les demi-côtés : aucune case traversée n'est sautée.
+        let k = (q[0] - p[0]).abs().max((q[1] - p[1]).abs()) / (CELLULE / 2) + 1;
+        for t in 0..=k {
+            let x = p[0] + (q[0] - p[0]) * t / k;
+            let y = p[1] + (q[1] - p[1]) * t / k;
+            vues.push((x.div_euclid(CELLULE), y.div_euclid(CELLULE)));
+        }
+    }
+    vues.sort_unstable();
+    vues.dedup();
+    cases.extend(vues.iter().map(|&(i, j)| (cle(i, j), e as u32)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Chemin de `n` arêtes de 600 m en dents de scie, chacune avec un point au milieu : assez
+    /// d'arêtes pour que l'index soit découpé en plusieurs tâches.
+    fn dents_de_scie(n: usize) -> RoadGraph {
+        let noeud = |k: usize| [k as i64 * 9_600, (k % 7) as i64 * 4_000];
+        let nodes: Vec<[i64; 2]> = (0..=n).map(noeud).collect();
+        let points = (0..n)
+            .flat_map(|e| {
+                let (p, q) = (nodes[e], nodes[e + 1]);
+                let milieu = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2 + 3_000];
+                [p, milieu, q].map(|x| [x[0] as i32, x[1] as i32])
+            })
+            .collect();
+        RoadGraph {
+            nodes,
+            u: (0..n as u32).collect(),
+            v: (1..=n as u32).collect(),
+            length_mm: vec![600_000; n],
+            ids: (0..n as u64).collect(),
+            first_rank: vec![0; n],
+            attrs: vec![Default::default(); n],
+            structure_of: vec![None; n],
+            structures: Vec::new(),
+            geometry_start: (0..=n as u32).map(|e| 3 * e).collect(),
+            points,
+            order: (0..=n as u32).collect(),
+        }
+    }
+
+    #[test]
+    fn index_des_cases_comme_arete_par_arete() {
+        let g = dents_de_scie(5 * ARETES_PAR_TACHE + 123);
+        let (mut attendu, mut vues) = (Vec::new(), Vec::new());
+        for e in 0..g.edge_count() {
+            cases_de(&g, e, &mut vues, &mut attendu);
+        }
+        attendu.sort_unstable();
+        assert!(attendu.len() > 2 * g.edge_count(), "plusieurs cases par arête");
+        assert_eq!(index_des_cases(&g), attendu);
+    }
 }
