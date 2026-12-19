@@ -9,6 +9,7 @@
 //! attend s'il le faut. D'ici là, le navire stoppe.
 
 pub mod carte;
+pub mod postes;
 pub mod route;
 
 use std::collections::BTreeMap;
@@ -23,12 +24,13 @@ use beta1_common::protocol::EtapeNavette;
 
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
-use crate::navires::{Nage, Navire, OrdreNavire, Poste, postes};
+use crate::navires::{Nage, Navire, OrdreNavire};
 use crate::routes::itineraire::Pas;
 use crate::tiles::Donnees;
 use crate::unites::Trajet;
 
 pub use carte::CarteMarine;
+pub use postes::{Poste, postes};
 pub use route::Gabarit;
 
 /// Délai entre la demande d'une route et sa reprise (ticks) : 3 s, bien plus que la plus longue

@@ -90,9 +90,14 @@ pub struct FrappeAutorisee {
     pub cible: Pos,
 }
 
-/// Adresses des joueurs connectés : les votants possibles (posé par le réseau).
+/// Adresses des joueurs connectés : les votants possibles ([`Connectes`]).
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct Votants(pub BTreeSet<String>);
+
+/// Les adresses des joueurs connectés ont changé (phase Entrees, le réseau l'écrit avant
+/// [`RequetesLues`]).
+#[derive(Message, Debug, Clone, PartialEq)]
+pub struct Connectes(pub BTreeSet<String>);
 
 /// Un vote.
 #[derive(Debug, Clone, PartialEq)]
@@ -212,11 +217,12 @@ impl Plugin for DissuasionPlugin {
             .init_resource::<Votes>()
             .init_resource::<Votants>()
             .add_message::<RequeteRecue>()
+            .add_message::<Connectes>()
             .add_message::<ReponseDemande>()
             .add_message::<FrappeAutorisee>()
             .add_systems(
                 FixedUpdate,
-                (tenir_ctm, traiter, clore)
+                (noter_votants, tenir_ctm, traiter, clore)
                     .chain()
                     .in_set(Phase::Entrees)
                     .in_set(Tirs)
@@ -230,6 +236,15 @@ impl Plugin for DissuasionPlugin {
 /// Les requêtes du tick sont lues (le réseau les écrit avant).
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RequetesLues;
+
+/// Les votants : les adresses connectées, d'après le réseau.
+fn noter_votants(mut lus: MessageReader<Connectes>, mut votants: ResMut<Votants>) {
+    if let Some(c) = lus.read().last()
+        && votants.0 != c.0
+    {
+        votants.0 = c.0.clone();
+    }
+}
 
 /// Garnison et carburant du CTM, une fois par seconde.
 fn tenir_ctm(

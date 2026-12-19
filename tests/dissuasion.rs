@@ -17,7 +17,7 @@ use beta1_server::aeronefs::{Aeronef, Emport, OrdreVol, Vol};
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::determinisme::StateHash;
-use beta1_server::dissuasion::{Dissuasion, Requete, RequeteRecue, Votants, Votes};
+use beta1_server::dissuasion::{Connectes, Dissuasion, Requete, RequeteRecue, Votants, Votes};
 use beta1_server::logistique::Depot;
 use beta1_server::nucleaire::Nucleaires;
 use beta1_server::unites::OrdreJoueur;
@@ -260,4 +260,16 @@ fn hash_d_etat_independant_des_threads_jusqu_apres_l_explosion() {
         a.world().resource::<StateHash>().0
     };
     assert_eq!(derouler(1), derouler(4));
+}
+
+#[test]
+fn votants_annonces_par_le_reseau() {
+    let mut a = monde(true);
+    let adresses = BTreeSet::from(["10.0.0.1".to_owned(), "10.0.0.2".to_owned()]);
+    a.world_mut().write_message(Connectes(adresses.clone()));
+    app::avancer_de(&mut a, 1);
+    assert_eq!(a.world().resource::<Votants>().0, adresses);
+    // Sans nouvelle annonce, ils restent.
+    app::avancer_de(&mut a, 5);
+    assert_eq!(a.world().resource::<Votants>().0, adresses);
 }

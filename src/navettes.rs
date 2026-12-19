@@ -30,9 +30,9 @@ use crate::aeronefs::Debarque;
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::commandement::Organigramme;
+use crate::navigation::postes;
 use crate::navires::{
     Cale, Greve, MiseATerre, Nage, Navette, Navire, OrdreNavire, PRES_DE_LA_GREVE, StocksATerre, Transborde, etrave,
-    postes,
 };
 use crate::tiles::{TileActive, TilesActives};
 use crate::unites::{ABord, Mobile, Unite};
