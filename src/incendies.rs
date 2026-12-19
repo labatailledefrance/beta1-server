@@ -40,7 +40,7 @@
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, block_on};
+use bevy::tasks::{IoTaskPool, Task};
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{MeteoLocale, Plages};
@@ -631,7 +631,7 @@ fn propager_tick(
     for id in pretes {
         inc.lectures.remove(&id);
         let comb = match lectures.0.remove(&id) {
-            Some(tache) => block_on(tache),
+            Some(tache) => crate::telemetrie::attendre("combustible", tache),
             None => lire_combustible(donnees.0.as_deref(), &table_combustibles(catalogue), id),
         };
         let i = inc.indice(id);

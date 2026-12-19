@@ -26,6 +26,7 @@ src/
                       vue contrôle (zombies et cadavres par commune, totaux de la partie)
   sauvegarde/         instantanés du monde, reprise au redémarrage, archives des mondes finis
   reseau.rs, reseau/  WebSocket, handshake, envoi de l'état à chaque client
+  telemetrie.rs       journal (heure et tick en tête de ligne) et télémétrie OpenTelemetry
 mods/base/            contenu du jeu : un fichier TOML par objet (unités, armes, ressources,
                       aéronefs, navires, scénario, régiments, formations, règles de santé,
                       surcharges de marée…),
@@ -63,9 +64,29 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 | `--determinism N` | Exécute N ticks d'un coup, affiche le hash d'état, puis sort | |
 | `--schema DOSSIER` | Écrit les JSON Schemas des fichiers de mods, puis sort | |
 | `RUST_LOG` | Filtre des journaux (`warn`, `debug`, `beta1_server=debug`…) | `info` |
+| `--otel` ou `LBDF_OTEL=1` | Télémétrie : journaux et métriques exportés en OpenTelemetry (voir « Télémétrie ») | éteinte |
 | `--help`, `--version` | Aide, version | |
 
 Le monde avance en temps réel : le tick 0 est l'heure du démarrage, recalée à la reprise d'un instantané (le monde dort pendant l'arrêt). Pour jouer en local, le client se connecte avec `LBDF_WS=ws://127.0.0.1:7425` (voir le [README du client](https://github.com/labatailledefrance/beta1-client/blob/main/README.md)). Le déploiement en production (Kubernetes, chart Helm) est décrit dans [beta1-helm](https://github.com/labatailledefrance/beta1-helm/blob/main/README.md).
+
+## Télémétrie
+
+Allumée (`LBDF_OTEL=1`), le serveur exporte ses journaux et ses métriques en OTLP HTTP (protobuf, sans TLS) vers la destination des variables standard d'OpenTelemetry : `OTEL_EXPORTER_OTLP_ENDPOINT` (défaut `http://localhost:4318`), `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_RESOURCE_ATTRIBUTES` (par exemple `deployment.environment.name=preprod`), `OTEL_SERVICE_NAME` (défaut `lbdf-serveur`), `OTEL_METRIC_EXPORT_INTERVAL` (défaut 10 s). Chaque journal porte le tick (`lbdf.tick`) ; la ressource porte la version du serveur (`service.version`, celle des instantanés) et le scénario (`lbdf.scenario`). Rien de la télémétrie n'entre dans la simulation : le hash d'état est le même, allumée ou non.
+
+| Métrique | Ce qu'elle mesure |
+|---|---|
+| `lbdf.tick`, `lbdf.tick.duree` | tick en cours ; durée d'un tick (histogramme, budget de 50 ms) |
+| `lbdf.phase.duree`, `lbdf.phase.cpu` | durée de chaque phase ; son temps de calcul (son taux : les cœurs occupés), attribut `phase` |
+| `lbdf.cadence`, `lbdf.monde.retard` | cadence du temps en pour cent ; retard du monde sur l'heure réelle |
+| `lbdf.tache.attente` | attente d'une tâche de fond au tick de son résultat, attribut `tache` |
+| `lbdf.entites`, `lbdf.tiles.actives` | entités du monde ; tiles actives |
+| `lbdf.joueurs`, `lbdf.connexions`, `lbdf.deconnexions` | joueurs connectés ; handshakes (`issue`) ; départs (`raison`) |
+| `lbdf.reseau.octets_emis`, `lbdf.reseau.messages_emis`, `lbdf.reseau.octets_recus`, `lbdf.reseau.messages_recus` | trafic par type de message, attribut `message` |
+| `lbdf.client.debit`, `lbdf.client.file` | débit envoyé à chaque client et sa file d'envoi, mesurés chaque seconde |
+| `lbdf.reseau.envois_perdus`, `lbdf.ordres.perdus` | messages perdus (file d'un client pleine) ; ordres perdus (rate limit, file pleine) |
+| `lbdf.http.requetes` | requêtes `GET /etat` et `GET /catalogue`, attribut `route` |
+| `lbdf.instantane.duree`, `lbdf.instantane.age`, `lbdf.instantane.taille`, `lbdf.instantanes` | écriture des instantanés : durée, âge du dernier, taille, issues |
+| `lbdf.processus.cpu`, `lbdf.processus.memoire` | temps de calcul et mémoire résidente du processus |
 
 ## Compilation
 

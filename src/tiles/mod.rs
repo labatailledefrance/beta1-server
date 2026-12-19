@@ -36,7 +36,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, block_on};
+use bevy::tasks::{IoTaskPool, Task};
 
 use beta1_common::geo::TileId;
 
@@ -328,7 +328,7 @@ fn mettre_en_service(
     let prets: Vec<TileId> = chargements.0.iter().filter(|(_, c)| c.pret_au <= tick.0).map(|(t, _)| *t).collect();
     for t in prets {
         let Some(c) = chargements.0.remove(&t) else { continue };
-        match block_on(c.tache) {
+        match crate::telemetrie::attendre("tile", c.tache) {
             Ok(mut terrain) => {
                 if !terrain.estran.is_empty()
                     && let Some(h) = hauteur_maree(donnees.0.as_deref(), &horloge, tick_de_maree(tick.0), t)

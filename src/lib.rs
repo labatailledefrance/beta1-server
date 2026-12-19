@@ -16,7 +16,8 @@
 //! - [`commandement`] : organigramme des formations, décomposition des ordres par le chef (D-01) ;
 //! - [`unites`] : unités amies, ordres (états désirés) et boucle de réconciliation (D-02) ;
 //! - [`determinisme`] : hash d'état ;
-//! - [`reseau`] : WebSocket, handshake, send queue bornée par client.
+//! - [`reseau`] : WebSocket, handshake, send queue bornée par client ;
+//! - [`telemetrie`] : journal et métriques en OpenTelemetry, éteinte par défaut (H-08).
 
 /// Mesure une partie d'un système pour le profilage (feature `profilage`) : un span de niveau
 /// `trace`, éteint en temps normal (le journal est au niveau `info`), presque sans coût.
@@ -55,6 +56,7 @@ pub mod reseau;
 pub mod routes;
 pub mod sante;
 pub mod sauvegarde;
+pub mod telemetrie;
 pub mod tiles;
 pub mod unites;
 pub mod vehicules;
