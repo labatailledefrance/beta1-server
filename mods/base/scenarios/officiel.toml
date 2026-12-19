@@ -6,10 +6,10 @@ graine = 2030
 densite_zombies = 1.0
 type_zombie = "ordinaire"
 zones_peuplees = ["LAMB93"]
-# En attendant les unités : la FOB Ouessant et Brest avec ses abords (Lambert-93, km).
+# La FOB Ouessant (Lambert-93, km). Pas Brest : aucune unité ne l'y retenait, ses tiles
+# étaient simulées la première minute pour rien ; elles s'activent quand des unités y vont.
 tiles_actives = [
   { zone = "LAMB93", x = [99, 106], y = [6845, 6850] },
-  { zone = "LAMB93", x = [144, 147], y = [6837, 6840] },
   # La Réunion : l'aéroport Roland-Garros, ses pistes et la BA 181.
   { zone = "UTM40S", x = [344, 348], y = [7688, 7690] },
 ]

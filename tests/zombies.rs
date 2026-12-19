@@ -226,7 +226,8 @@ fn hash_avec_zombies_independant_des_threads() {
     assert_eq!(hash(1), hash(8));
 }
 
-/// Vraies tiles de Brest, si elles sont là : peuplement et coût d'un tick.
+/// Vraies tiles de Brest, si elles sont là : la ville et ses abords actifs (16 tiles),
+/// peuplement et coût d'un tick.
 #[test]
 fn zombies_de_brest() {
     let sortie = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/generated/essai-ci/sortie");
@@ -240,8 +241,8 @@ fn zombies_de_brest() {
     commun::ecrire_index(&d, commun::index_des_paquets(&sortie.join("paquets")));
     std::fs::write(d.join("COMPLET"), "").unwrap();
     let p = Arc::new(Publication::ouvrir(&d, 4).unwrap());
-    let c = commun::base();
-    let m = Monde::new(c, Some(p.clone()), "officiel").unwrap();
+    let brest = (144..=147).flat_map(|ix| (6837..=6840).map(move |iy| TileId { ix, iy })).collect();
+    let m = monde(Some(p.clone()), brest);
     let d = m.depart();
     let depart: u64 = p.national.tiles().iter().map(|t| d.zombies(t.tile, t.inhabitants) as u64).sum();
     let mut a = app::app(m, 8, false);
