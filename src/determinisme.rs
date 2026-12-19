@@ -314,8 +314,8 @@ fn hacher(
         for x in parts {
             h = hash3(h, x, 0);
         }
-        for &(n, (g, r), p) in &file.pertes {
-            h = hash3(h ^ pos_bits(p), u64::from(n), u64::from(g) | u64::from(r) << 32);
+        for &(c, p) in &file.pertes {
+            h = hash3(h ^ pos_bits(p.pos) ^ c, u64::from(p.numero), u64::from(p.formation) | u64::from(p.rang) << 32);
         }
         for (&n, &k) in &file.abattus {
             h = hash3(h, u64::from(n), u64::from(k));
@@ -323,8 +323,8 @@ fn hacher(
         for &(n, g) in &file.blesses {
             h = hash3(h, u64::from(n), u64::from(g));
         }
-        for &(p, r, id) in &file.eclats {
-            h = hash3(h ^ pos_bits(p), r.to_bits() as u64, id);
+        for e in &file.eclats {
+            h = hash3(h ^ pos_bits(e.pos) ^ e.tick, e.rayon.to_bits() as u64, e.tirage);
         }
         for (t, cases) in &carte.tiles {
             h = hash3(h, t.ix as u32 as u64, t.iy as u32 as u64);

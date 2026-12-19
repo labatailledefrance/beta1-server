@@ -64,7 +64,7 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 | `--depart MS` | Essais : heure UTC du tick 0, en millisecondes depuis 1970 (midi, par exemple, pour y voir clair) | l'heure du démarrage ; ignorée à la reprise d'un instantané |
 | `--check` | Valide les mods et l'ordre des systèmes, puis sort | |
 | `--vitesse N` | Essais locaux seulement (écoute sur 127.0.0.1 ou ::1, sans `--sauvegardes`) : le temps va N fois plus vite (de 1 à 16) | `1` |
-| `--banc INSTANTANE` | Banc d'essai : reprend cet instantané même s'il vient d'un autre exécutable (même catalogue, mêmes tiles), sans écrire d'instantané ; bilan des ticks au journal chaque minute | |
+| `--banc INSTANTANE` | Banc d'essai : reprend cet instantané même s'il vient d'un autre exécutable (même format d'instantané, même catalogue, mêmes tiles), sans écrire d'instantané ; bilan des ticks au journal chaque minute | |
 | `--determinism N` | Exécute N ticks d'un coup, affiche le hash d'état, puis sort | |
 | `--schema DOSSIER` | Écrit les JSON Schemas des fichiers de mods, puis sort | |
 | `RUST_LOG` | Filtre des journaux (`warn`, `debug`, `beta1_server=debug`…) | `info` |

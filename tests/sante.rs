@@ -1,5 +1,6 @@
 //! Santé, moral et usure (A-16 à A-18) : vivres au dépôt et alerte sans dépôt, blessé grave
-//! opéré à l'hôpital de campagne ou mort sans lui, débandade, décontamination, déterminisme.
+//! opéré à l'hôpital de campagne ou mort sans lui, débandade, décontamination, mises à jour
+//! étalées sur la seconde, déterminisme.
 
 mod commun;
 
@@ -11,12 +12,12 @@ use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, GenreAlerte};
 use beta1_server::alertes::Alertes;
-use beta1_server::app::{self, Monde};
+use beta1_server::app::{self, Monde, Tick};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::corps::{Corps, Tombe};
 use beta1_server::determinisme::StateHash;
 use beta1_server::logistique::Depot;
-use beta1_server::sante::{Blesse, Blessure, Sante};
+use beta1_server::sante::{Blesse, Blessure, PERIODE, Sante, UnitePerdue, creneau};
 use beta1_server::unites::{OrdreJoueur, Unite};
 
 /// Tile des groupes (tiles d'essai : bâti pour i < 100, rivière en j = 250, mer en j = 0).
@@ -225,4 +226,43 @@ fn meme_hash_a_1_et_4_threads() {
     let un = hash(1);
     assert_eq!(un.1, 8);
     assert_eq!(un, hash(4));
+}
+
+#[test]
+fn chacun_a_son_tick_dans_la_seconde() {
+    let mut a = monde(2);
+    // Sous le seuil des vivres : personne ne va manger.
+    changer(&mut a, &(1..=ISOLE).collect::<Vec<_>>(), |s| s.faim = 0.1);
+    let mut avant = santes(&mut a);
+    let mut vus = vec![0u32; avant.len()];
+    for _ in 0..2 * PERIODE {
+        app::avancer_de(&mut a, 1);
+        let t = a.world().resource::<Tick>().0;
+        let apres = santes(&mut a);
+        for (k, ((n, s0), (_, s1))) in avant.iter().zip(&apres).enumerate() {
+            // La faim ne monte qu'au tick de son créneau, une fois par seconde.
+            assert_eq!(s1.faim > s0.faim, creneau(*n) == t % PERIODE, "unité {n} au tick {t}");
+            vus[k] += u32::from(s1.faim > s0.faim);
+        }
+        avant = apres;
+    }
+    assert!(vus.iter().all(|&x| x == 2), "{vus:?}");
+}
+
+#[test]
+fn chacun_lit_une_perte_une_seule_fois() {
+    let mut a = monde(2);
+    // Une perte d'une autre formation au milieu du groupe : un ami tué près d'eux.
+    let pos = Pos { tile: T, local: [-100.0, 100.0] };
+    a.world_mut().write_message(UnitePerdue { numero: 1000, formation: u32::MAX, rang: 0, pos });
+    app::avancer_de(&mut a, 3 * PERIODE);
+    assert!(a.world().resource::<beta1_server::sante::FileSante>().pertes.is_empty(), "oubliée une fois lue");
+    for (n, s) in santes(&mut a) {
+        if n == ISOLE {
+            assert_eq!(s.moral, 1.0, "trop loin");
+        } else {
+            // Une perte de 0,05 (base), à peine reprise par le repos de trois secondes.
+            assert!(s.moral < 0.951 && s.moral > 0.94, "{n} : {}", s.moral);
+        }
+    }
 }

@@ -57,7 +57,6 @@ motifs = []
 "nucleaire::precalculer" = 178
 "reseau::broadcast_state" = 381
 "reseau::serve" = 255
-"sante::mettre_a_jour" = 355
 "sauvegarde::photo" = 203
 "sauvegarde::reprise::reprendre" = 179
 "unites::appliquer_ordres" = 221
