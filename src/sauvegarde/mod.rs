@@ -1,4 +1,4 @@
-//! Instantanés du monde (A-13, H-01) : toutes les [`PERIODE`] ticks (5 min),
+//! Instantanés du monde (A-13, H-01) : toutes les [`PERIODE`] ticks (5 min, par défaut),
 //! la simulation copie son état ([`Etat`]) et un thread l'écrit sur disque,
 //! comme la sauvegarde d'une base de données en production.
 //!
@@ -11,7 +11,7 @@
 //!
 //! **Écriture** : fichier temporaire, `fsync`, renommage, `fsync` du dossier :
 //! un arrêt brutal laisse l'instantané précédent intact, jamais un fichier à
-//! moitié écrit. Les [`GARDES`] derniers **de ce monde** sont gardés. D'un autre
+//! moitié écrit. Les derniers **de ce monde** sont gardés ([`GARDES`] par défaut). D'un autre
 //! monde (une partie finie, H-07), le plus récent est **archivé** dans le dossier
 //! [`ARCHIVES`], jamais repris (corpus pour le rejeu), et les autres supprimés : un
 //! monde précédent plus avancé passerait sinon devant le monde en cours au tri par
@@ -61,9 +61,9 @@ use crate::zombies::rangees::Rangees;
 use crate::zombies::{Peuplement, ProchainZombie, Stocks, Zombie, Zombies};
 use format::{Sauver, sauver_struct};
 
-/// Période des instantanés (ticks) : 5 min (A-13).
-pub const PERIODE: u64 = 5 * 60 * 20;
-/// Instantanés gardés.
+/// Période des instantanés par défaut (ticks) : 5 min (A-13) ; `--instantanes-periode`.
+pub const PERIODE: u64 = 5 * 60 * beta1_common::protocol::TICKS_PER_SECOND as u64;
+/// Instantanés gardés par défaut ; `--instantanes-gardes`.
 pub const GARDES: usize = 3;
 /// Sous-dossier des instantanés archivés des parties finies (H-07).
 pub const ARCHIVES: &str = "archives";
@@ -460,13 +460,13 @@ fn archiver(dossier: &Path, fichier: &Path, nom: &str) -> std::io::Result<()> {
 }
 
 /// Écrit l'instantané `e` (`octets`, son encodage) dans `dossier` sans jamais laisser de
-/// fichier à moitié écrit, puis ne garde que les [`GARDES`] plus récents de son monde. D'un
+/// fichier à moitié écrit, puis ne garde que les `gardes` plus récents de son monde. D'un
 /// autre monde, le plus récent est archivé ([`ARCHIVES`], nommé par son tick et son hash
 /// d'état) et les autres supprimés. D'un autre **format**, dont l'en-tête ne se lit plus, le
 /// plus récent de chaque format est archivé aussi, sous son nom et son format : une mise à jour
 /// du serveur qui change le format finit un monde comme une autre (H-07). Un fichier qui n'est
 /// pas un instantané est supprimé.
-pub fn ecrire(dossier: &Path, e: &Entete, octets: &[u8]) -> std::io::Result<()> {
+pub fn ecrire(dossier: &Path, e: &Entete, octets: &[u8], gardes_max: usize) -> std::io::Result<()> {
     use std::io::Write;
     let nom = nom(e.tick);
     std::fs::create_dir_all(dossier)?;
@@ -493,7 +493,7 @@ pub fn ecrire(dossier: &Path, e: &Entete, octets: &[u8]) -> std::io::Result<()> 
             continue;
         }
         match entete_du_fichier(&f) {
-            Ok(x) if x.reprendre_dans(e).is_ok() && gardes < GARDES => gardes += 1,
+            Ok(x) if x.reprendre_dans(e).is_ok() && gardes < gardes_max.max(1) => gardes += 1,
             Ok(x)
                 if x.reprendre_dans(e).is_err()
                     && archives.insert((x.serveur.clone(), x.catalogue, x.publication.clone())) =>
@@ -522,12 +522,14 @@ pub fn entete_de(catalogue: &Catalogue, publication: Option<&crate::tiles::Publi
     }
 }
 
-/// Plugin des instantanés : écrits dans `dossier` toutes les [`PERIODE`] ticks.
+/// Plugin des instantanés : écrits dans `dossier` toutes les `periode` ticks.
 pub struct SauvegardePlugin {
     /// Dossier des instantanés (un volume persistant) ; `None` : aucun.
     pub dossier: Option<PathBuf>,
-    /// Période (ticks) : [`PERIODE`] en partie, plus courte en essai.
+    /// Période (ticks) : [`PERIODE`] par défaut, plus courte en essai.
     pub periode: u64,
+    /// Instantanés gardés de ce monde : [`GARDES`] par défaut.
+    pub gardes: usize,
 }
 
 /// Période des instantanés de cette partie.
@@ -543,11 +545,12 @@ impl Plugin for SauvegardePlugin {
     fn build(&self, app: &mut App) {
         let Some(dossier) = self.dossier.clone() else { return };
         let (envoi, file) = bounded::<(Entete, Box<Etat>)>(1);
+        let gardes = self.gardes;
         let lance = std::thread::Builder::new().name("sauvegarde".into()).spawn(move || {
             for (e, etat) in file.iter() {
                 let debut = std::time::Instant::now();
                 let octets = encoder(&e, &etat);
-                let resultat = ecrire(&dossier, &e, &octets);
+                let resultat = ecrire(&dossier, &e, &octets, gardes);
                 let duree = debut.elapsed().as_secs_f64();
                 let issue = match resultat {
                     Ok(()) => {

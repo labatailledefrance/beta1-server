@@ -56,7 +56,11 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 | `--scenario ID` | Scénario à jouer, pris dans les mods | `officiel` |
 | `--tiles DOSSIER` ou `TILES` | Publication de tiles produite par [beta1-datachain](https://github.com/labatailledefrance/beta1-datachain) | aucune : tout est mer |
 | `--meteo FICHIER` ou `METEO` | Prévisions météo (`meteo.bin`, produit par beta1-datachain), relues quand le fichier change | aucune : météo calme |
-| `--sauvegardes DOSSIER` ou `SAUVEGARDES` | Instantanés du monde, écrits toutes les 5 min (les 3 derniers gardés) ; au démarrage, le serveur reprend le plus récent s'il vient du même monde ; le dernier d'un monde fini est archivé dans `archives/`, jamais repris, à vider par l'opérateur | aucun instantané |
+| `--sauvegardes DOSSIER` ou `SAUVEGARDES` | Instantanés du monde, écrits régulièrement (`--instantanes-periode`), les plus récents gardés (`--instantanes-gardes`) ; au démarrage, le serveur reprend le plus récent s'il vient du même monde ; le dernier d'un monde fini est archivé dans `archives/`, jamais repris, à vider par l'opérateur | aucun instantané |
+| `--instantanes-periode MINUTES` ou `LBDF_INSTANTANES_PERIODE` | Un instantané toutes les N minutes (de 1 à 1 440) | `5` |
+| `--instantanes-gardes N` ou `LBDF_INSTANTANES_GARDES` | Instantanés du monde gardés, les plus récents (de 1 à 1 000) ; l'archive d'un monde fini ne compte pas | `3` |
+| `--joueurs-max N` ou `LBDF_JOUEURS_MAX` | Joueurs connectés au plus ; au-delà, le handshake répond « serveur plein » ; `GET /etat` le donne (`joueurs_max`) | `0` : sans limite |
+| `--debit-client OCTETS` ou `LBDF_DEBIT_CLIENT` | Débit visé par client, en octets par seconde (de 10 000 à 1 000 000) : les budgets d'envoi de chaque message (zombies, densités, feux, corps, dégâts, constructions, itinéraires) en suivent | `60000` |
 | `--depart MS` | Essais : heure UTC du tick 0, en millisecondes depuis 1970 (midi, par exemple, pour y voir clair) | l'heure du démarrage ; ignorée à la reprise d'un instantané |
 | `--check` | Valide les mods et l'ordre des systèmes, puis sort | |
 | `--vitesse N` | Essais locaux seulement (écoute sur 127.0.0.1 ou ::1, sans `--sauvegardes`) : le temps va N fois plus vite (de 1 à 16) | `1` |

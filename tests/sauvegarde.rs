@@ -17,7 +17,7 @@ fn instantanes_ecrits_relus_et_tries() {
     let p = commun::ouvrir(&[&[T]]);
     let m = app::Monde::new(commun::brest(), Some(p), "officiel").unwrap();
     let mut a = app::app(m, 2, false);
-    a.add_plugins(SauvegardePlugin { dossier: Some(d.clone()), periode: 50 });
+    a.add_plugins(SauvegardePlugin { dossier: Some(d.clone()), periode: 50, gardes: sauvegarde::GARDES });
     app::verifier(&mut a).unwrap();
     // Deux instantanés aux ticks 50 et 100 ; on garde le hash d'état de chacun.
     app::avancer_de(&mut a, 50);
@@ -88,7 +88,7 @@ fn rotation_par_monde() {
     let etat = photographier(a.world_mut()).unwrap();
     let attendu = entete_du_monde(a.world().resource::<Catalogue>(), a.world().resource::<Donnees>());
     assert!(attendu.serveur.contains('+'), "empreinte de l'exécutable : {}", attendu.serveur);
-    let ecrire = |e: &sauvegarde::Entete| sauvegarde::ecrire(&d, e, &encoder(e, &etat)).unwrap();
+    let ecrire = |e: &sauvegarde::Entete| sauvegarde::ecrire(&d, e, &encoder(e, &etat), sauvegarde::GARDES).unwrap();
     let ticks =
         || -> Vec<u64> { instantanes(&d).iter().map(|f| sauvegarde::entete_du_fichier(f).unwrap().tick).collect() };
 
@@ -141,7 +141,7 @@ fn un_autre_format_est_archive() {
         assert!(sauvegarde::entete_du_fichier(&d.join(sauvegarde::nom(tick))).is_err());
     }
     let nouveau = sauvegarde::Entete { tick: 6_000, ..e };
-    sauvegarde::ecrire(&d, &nouveau, &encoder(&nouveau, &etat)).unwrap();
+    sauvegarde::ecrire(&d, &nouveau, &encoder(&nouveau, &etat), sauvegarde::GARDES).unwrap();
     assert_eq!(instantanes(&d).len(), 1);
     let archives: Vec<String> = std::fs::read_dir(d.join(sauvegarde::ARCHIVES))
         .unwrap()
@@ -164,7 +164,7 @@ fn reprise_exacte() {
     let periode = 100;
     let m = app::Monde::new(commun::brest(), Some(p.clone()), "officiel").unwrap();
     let mut a = app::app(m, 2, false);
-    a.add_plugins(SauvegardePlugin { dossier: Some(d.clone()), periode });
+    a.add_plugins(SauvegardePlugin { dossier: Some(d.clone()), periode, gardes: sauvegarde::GARDES });
     app::verifier(&mut a).unwrap();
     app::avancer_de(&mut a, 90);
     // Ordre au tick 91 : l'itinéraire est encore en calcul au tick de l'instantané (repris à 121).
@@ -249,7 +249,7 @@ fn reprise_exacte_en_combat_a_brest() {
     let periode = 400;
     let m = app::Monde::new(commun::brest(), Some(p.clone()), "officiel").unwrap();
     let mut a = app::app(m, 8, false);
-    a.add_plugins(SauvegardePlugin { dossier: Some(d.clone()), periode });
+    a.add_plugins(SauvegardePlugin { dossier: Some(d.clone()), periode, gardes: sauvegarde::GARDES });
     app::verifier(&mut a).unwrap();
     app::avancer_de(&mut a, periode);
     let debut = std::time::Instant::now();

@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{
-    BUDGET_ITINERAIRES, EtatItineraire, ItineraireVue, MAX_ECART_ITINERAIRE, MAX_POINTS_ITINERAIRE, MAX_SUIVIES,
-    PointItineraire, ServerMessage,
+    EtatItineraire, ItineraireVue, MAX_ECART_ITINERAIRE, MAX_POINTS_ITINERAIRE, MAX_SUIVIES, PointItineraire,
+    ServerMessage,
 };
 
 use crate::routes::itineraire::Pas;
@@ -244,7 +244,7 @@ impl SuiviItineraires {
             let vue = it.vue(n);
             let t = ITINERAIRE_MAX + vue.points.len() * POINT_MAX;
             // Le premier passe toujours (il tient seul dans un message) ; les autres attendent l'état suivant.
-            if !liste.is_empty() && taille + t > BUDGET_ITINERAIRES {
+            if !liste.is_empty() && taille + t > super::budgets::budgets().itineraires {
                 break;
             }
             taille += t;
@@ -361,7 +361,7 @@ mod tests {
         c.suivre((0..32).collect());
         let mut recus = 0;
         while let Some(m) = c.maj(1, &i) {
-            assert!(m.encode().len() <= BUDGET_ITINERAIRES);
+            assert!(m.encode().len() <= super::super::budgets::budgets().itineraires);
             let ServerMessage::Itineraires { itineraires, .. } = m else { panic!("attendu") };
             recus += itineraires.len();
         }
