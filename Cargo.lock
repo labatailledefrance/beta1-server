@@ -323,6 +323,7 @@ dependencies = [
  "opentelemetry-appender-tracing",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
+ "rayon",
  "rustix",
  "ruzstd",
  "schemars",

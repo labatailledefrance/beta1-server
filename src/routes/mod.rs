@@ -1,10 +1,14 @@
 //! Routes : réseau routier national et recherche de chemin (A-07, B-03, P-09).
 //!
 //! Le graphe de la publication (`graphe.bin`) se charge **dans un thread à
-//! part** dès le démarrage (France : environ 50 s, 9 Go) : la simulation tourne
-//! pendant ce temps. Le réseau entre en service au tick [`EN_SERVICE`], fixé
-//! d'avance, que le tick attend si le chargement n'est pas fini : le monde à un
-//! tick donné ne dépend pas de la vitesse du disque (A-12).
+//! part** ([`Chargement`]). Le serveur le lance au tout début de son démarrage,
+//! avant l'index des tiles et la carte marine, qui se font pendant ce temps ; la
+//! simulation tourne ensuite pendant ce qu'il en reste. Le réseau entre en service
+//! au tick [`EN_SERVICE`], fixé d'avance, que le tick attend si le chargement n'est
+//! pas fini : le monde à un tick donné ne dépend pas de la vitesse de la machine
+//! (A-12). Le chargement doit donc finir largement avant : sur srv, France
+//! entière, il prend environ 45 s, dont 21 s de décodage du graphe, 5 s de lecture
+//! de la structure CCH et 2 s de personnalisation par classe d'itinéraire.
 //!
 //! Sans publication de tiles, pas de réseau ([`Routes`] reste vide).
 //!
@@ -24,7 +28,7 @@ use std::thread::JoinHandle;
 use bevy::prelude::*;
 
 use crate::app::{Phase, Tick};
-use crate::catalogue::Catalogue;
+use crate::catalogue::{Catalogue, ClasseItineraire};
 pub use reseau::{Accroche, Chemin, PointRoute, Reseau};
 
 /// Tick de mise en service du réseau : 60 s après le démarrage.
@@ -34,9 +38,40 @@ pub const EN_SERVICE: u64 = crate::app::secondes(60);
 #[derive(Resource, Default, Clone)]
 pub struct Routes(pub Option<Arc<Reseau>>);
 
-/// Chargement en cours.
+/// Chargement du réseau en cours, dans un thread à part.
 #[derive(Resource, Default)]
-struct Chargement(Mutex<Option<JoinHandle<Result<Reseau, String>>>>);
+pub struct Chargement(Mutex<Option<JoinHandle<Result<Reseau, String>>>>);
+
+impl Chargement {
+    /// Lance le chargement de `graphe` (et du `cch.bin` d'à côté) pour les `classes`
+    /// d'itinéraires, dans un thread à part.
+    pub fn lancer(graphe: PathBuf, classes: Vec<ClasseItineraire>) -> Chargement {
+        match std::thread::Builder::new().name("routes".into()).spawn(move || charger(&graphe, &classes)) {
+            Ok(t) => Chargement(Mutex::new(Some(t))),
+            Err(e) => {
+                error!("routes : thread de chargement impossible : {e}");
+                Chargement::default()
+            }
+        }
+    }
+
+    /// Confie à `app` un chargement lancé avant elle ([`Chargement::lancer`]), avant que ses
+    /// plugins finissent leur construction : le plugin n'en lance pas d'autre.
+    pub fn confier(self, app: &mut App) {
+        let tache = self.prendre();
+        if tache.is_some() {
+            *app.world().resource::<Chargement>().verrou() = tache;
+        }
+    }
+
+    fn prendre(&self) -> Option<JoinHandle<Result<Reseau, String>>> {
+        self.verrou().take()
+    }
+
+    fn verrou(&self) -> std::sync::MutexGuard<'_, Option<JoinHandle<Result<Reseau, String>>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
 
 /// Plugin des routes : `graphe` est le fichier du graphe, s'il y en a un.
 pub struct RoutesPlugin {
@@ -52,37 +87,42 @@ impl Plugin for RoutesPlugin {
     }
 
     fn finish(&self, app: &mut App) {
+        let mut tache = app.world().resource::<Chargement>().verrou();
+        // Déjà lancé par le serveur au début de son démarrage ([`Chargement::confier`]).
+        if tache.is_some() {
+            return;
+        }
         let Some(chemin) = self.graphe.clone() else { return };
         let classes = app.world().resource::<Catalogue>().itineraires().to_vec();
-        let tache = std::thread::Builder::new().name("routes".into()).spawn(move || {
-            let debut = std::time::Instant::now();
-            let octets = std::fs::read(&chemin).map_err(|e| format!("{} : {e}", chemin.display()))?;
-            let graphe = beta1_common::graph::RoadGraph::decode(&octets)
-                .map_err(|_| format!("{} : graphe illisible", chemin.display()))?;
-            drop(octets);
-            // Structure livrée par la chaîne, à côté du graphe (publications récentes).
-            let cch = chemin.with_file_name("cch.bin");
-            let cch = cch.exists().then_some(cch);
-            let (r, refus) = Reseau::charger(graphe, &classes, cch.as_deref());
-            match (&cch, refus) {
-                (_, Some(e)) => warn!("routes : {e} ; structure CCH construite"),
-                (Some(_), None) => info!("routes : structure CCH lue (cch.bin), projetée en mémoire"),
-                (None, None) => info!("routes : pas de cch.bin, structure CCH construite"),
-            }
-            info!(
-                "réseau routier : {} nœuds, {} arêtes, {} classes, prêt en {:.1} s",
-                r.graphe.node_count(),
-                r.graphe.edge_count(),
-                r.classes(),
-                debut.elapsed().as_secs_f32()
-            );
-            Ok(r)
-        });
-        match tache {
-            Ok(t) => *app.world().resource::<Chargement>().0.lock().unwrap_or_else(PoisonError::into_inner) = Some(t),
-            Err(e) => error!("routes : thread de chargement impossible : {e}"),
-        }
+        *tache = Chargement::lancer(chemin, classes).prendre();
     }
+}
+
+/// Charge le réseau : graphe, structure CCH (lue à côté, ou construite), personnalisation de
+/// chaque classe d'itinéraire, index.
+fn charger(chemin: &std::path::Path, classes: &[ClasseItineraire]) -> Result<Reseau, String> {
+    let debut = std::time::Instant::now();
+    let octets = std::fs::read(chemin).map_err(|e| format!("{} : {e}", chemin.display()))?;
+    let graphe = beta1_common::graph::RoadGraph::decode(&octets)
+        .map_err(|_| format!("{} : graphe illisible", chemin.display()))?;
+    drop(octets);
+    // Structure livrée par la chaîne, à côté du graphe (publications récentes).
+    let cch = chemin.with_file_name("cch.bin");
+    let cch = cch.exists().then_some(cch);
+    let (r, refus) = Reseau::charger(graphe, classes, cch.as_deref());
+    match (&cch, refus) {
+        (_, Some(e)) => warn!("routes : {e} ; structure CCH construite"),
+        (Some(_), None) => info!("routes : structure CCH lue (cch.bin), projetée en mémoire"),
+        (None, None) => info!("routes : pas de cch.bin, structure CCH construite"),
+    }
+    info!(
+        "réseau routier : {} nœuds, {} arêtes, {} classes, prêt en {:.1} s",
+        r.graphe.node_count(),
+        r.graphe.edge_count(),
+        r.classes(),
+        debut.elapsed().as_secs_f32()
+    );
+    Ok(r)
 }
 
 /// Tick de mise en service : [`EN_SERVICE`] ; à la reprise d'un instantané plus tardif, le

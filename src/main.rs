@@ -14,6 +14,7 @@ use beta1_server::catalogue;
 use beta1_server::determinisme::StateHash;
 use beta1_server::meteo::{self, Horloge};
 use beta1_server::reseau::{self, ReseauPlugin, Shared};
+use beta1_server::routes;
 use beta1_server::sauvegarde;
 use beta1_server::tiles::Publication;
 
@@ -115,6 +116,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     // Journal et télémétrie avant l'`App`, dont les systèmes créent leurs spans au profilage.
     let _telemetrie = beta1_server::telemetrie::installer(args.otel, &args.scenario);
     let catalogue = catalogue::charger(&args.mods, &args.liste)?;
+    let routes = lancer_routes(&args, &catalogue);
     let hash = blake3::Hash::from(catalogue.hash());
     let publication = ouvrir_tiles(args.tiles.as_deref(), args.threads, &catalogue)?;
     let mut monde = app::Monde::new(catalogue, publication, &args.scenario)?;
@@ -200,6 +202,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let periode_instantanes =
         u64::from(args.instantanes_periode) * 60 * u64::from(beta1_common::protocol::TICKS_PER_SECOND);
     let mut app = app::app(monde, args.threads, true);
+    routes.confier(&mut app);
     app.insert_resource(horloge);
     // Hash d'état aux seuls ticks des instantanés, qui le lisent (le test de déterminisme, plus
     // haut, le calcule à chaque tick).
@@ -234,6 +237,19 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         return Err("arrêt sur erreur (voir le journal)".into());
     }
     Ok(())
+}
+
+/// Lance le chargement du réseau routier (~45 s sur srv) dès le début du démarrage, pour qu'il
+/// se fasse pendant le reste (index des tiles, carte marine) : il doit être prêt au tick où il
+/// entre en service. Pour `--check` et `--determinism`, le plugin des routes le lance lui-même,
+/// s'il y a un graphe.
+fn lancer_routes(args: &Args, catalogue: &catalogue::Catalogue) -> routes::Chargement {
+    match (&args.tiles, args.check || args.determinism.is_some()) {
+        (Some(d), false) if d.join("graphe.bin").is_file() => {
+            routes::Chargement::lancer(d.join("graphe.bin"), catalogue.itineraires().to_vec())
+        }
+        _ => routes::Chargement::default(),
+    }
 }
 
 /// Ouvre la publication de tiles (`--tiles`), marées surchargées par les mods ; sans elle, tout
