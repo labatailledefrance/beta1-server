@@ -10,7 +10,8 @@ vitesse = 250.0
 # Comme l'AASM Hammer : avec un JTAC, puis sans.
 precision = 10.0
 ecart_sans_guidage = 25.0
-rayon_letal = 10.0
-rayon_souffle = 30.0
+# Charge explosive réduite : de quoi disperser l'incendiaire (G-05).
+rendement = 20.0
+rayon_eclats = 30.0
 rayon_feu = 60.0
 portee_bruit = 10000.0

@@ -1,29 +1,28 @@
-//! Zombies et feu : souffle des bombes, zombies en feu (ZOMBIES.md, feu ; A-06).
+//! Zombies et feu : souffle et éclair des explosions, zombies en feu (ZOMBIES.md, feu ; A-06, G-05).
 //!
-//! - **Souffle** : une explosion tue tous les zombies à moins de son rayon létal,
-//!   puis de moins en moins jusqu'à son rayon de souffle (le hasard est un
-//!   hachage de l'explosion et du zombie).
+//! - **Souffle** de toute explosion : un zombie meurt au-delà de son seuil de surpression létal,
+//!   avec un écart propre à chacun (le hasard est un hachage de l'explosion et du zombie) ; une
+//!   explosion nucléaire aérienne les laisse debout au sol, une bombe les tue près de son impact.
+//! - **Éclair** d'une explosion nucléaire : un zombie exposé s'enflamme et brûle jusqu'à sa mort ;
+//!   dans une tile inerte, il meurt d'emblée et laisse son corps.
 //! - **Feu** : un zombie dans une case en feu, ou touché par une munition incendiaire
 //!   (lance-flammes, grenade : [`crate::unites::combat::Enflamme`]), s'enflamme. Il continue d'avancer
 //!   (il ne sent rien) et met le feu à la végétation des cases où il passe, une
 //!   fois par seconde ; au bout de sa durée de brûlure, le feu a détruit sa tête :
 //!   il meurt.
-//! - **Éclair** d'une explosion nucléaire : un zombie exposé s'enflamme et brûle jusqu'à sa mort ;
-//!   le souffle ne leur fait rien. Dans une tile inerte, il meurt d'emblée et laisse son corps.
 
 use bevy::prelude::*;
 
+use beta1_common::allumage::phi;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::nucleaire::CAL_CM2;
-use beta1_common::protocol::ExplosionNucleaire;
 use beta1_common::rng::{hash3, uniform};
 
 use super::Zombies;
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::corps::Tombe;
-use crate::explosions::{Eclair, effets_en, seuils_victimes};
-use crate::frappes::Explosion;
+use crate::explosions::{Eclair, Explosion, seuils_victimes};
 use crate::incendies::{Allumage, Incendies};
 use crate::tiles::terrain;
 use crate::tiles::{Donnees, TileActive, TilesActives};
@@ -55,60 +54,6 @@ pub fn enflammer(
         if let Some(zombie) = z.liste.iter_mut().find(|z| z.id == x.zombie && z.brule == 0) {
             zombie.brule = tick.0.max(1);
             pertes.enflammes += 1;
-        }
-    }
-}
-
-/// Tue les zombies pris dans le souffle des explosions de ce tick.
-pub fn souffler(
-    catalogue: Res<Catalogue>,
-    actives: Res<TilesActives>,
-    mut lues: MessageReader<Explosion>,
-    mut tiles: Query<&mut Zombies>,
-    mut pertes: ResMut<Pertes>,
-    mut tombes: MessageWriter<Tombe>,
-) {
-    for x in lues.read() {
-        let Some(b) = catalogue.bombe(x.bombe) else { continue };
-        let r = b.rayon_souffle;
-        if r <= 0.0 {
-            continue;
-        }
-        let n = (r / 1000.0).ceil() as i32 + 1;
-        let mut tues = 0;
-        for dy in -n..=n {
-            for dx in -n..=n {
-                let t = beta1_common::geo::TileId { ix: x.pos.tile.ix + dx, iy: x.pos.tile.iy + dy };
-                let Some(mut z) = actives.0.get(&t).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
-                let z = &mut *z;
-                let mut k = 0;
-                while k < z.liste.len() {
-                    let zombie = &z.liste[k];
-                    let d = x.pos.distance(Pos { tile: t, local: zombie.local });
-                    let p = if d <= b.rayon_letal {
-                        1.0
-                    } else if d <= r {
-                        let f = (r - d) / (r - b.rayon_letal).max(1e-3);
-                        f * f
-                    } else {
-                        0.0
-                    };
-                    if p > 0.0 && uniform(hash3(x.id, u64::from(zombie.id), 7)) < p {
-                        if let Some(c) = terrain::case(zombie.local) {
-                            z.occupation[c] = z.occupation[c].saturating_sub(1);
-                        }
-                        let mort = z.liste.remove(k);
-                        tombes.write(Tombe { pos: Pos { tile: t, local: mort.local }, nombre: 1 });
-                        tues += 1;
-                    } else {
-                        k += 1;
-                    }
-                }
-            }
-        }
-        pertes.souffle += tues;
-        if tues > 0 {
-            info!("explosion : {tues} zombies tués par le souffle");
         }
     }
 }
@@ -166,10 +111,55 @@ pub fn bruler(
     pertes.brules += morts;
 }
 
-/// Zombies touchés par l'éclair des explosions nucléaires de ce tick : un zombie exposé
-/// s'enflamme (il brûle jusqu'à sa mort, A-06). Dans une tile inerte, ceux qui s'enflamment
-/// meurent d'emblée et laissent leur corps : rangés, un par un ; comptés, la part de la tile
-/// exposée. Simplification : ni ligne de vue, ni attente du front.
+/// Écart type (log) du seuil létal du souffle d'un zombie à l'autre.
+const SIGMA_SOUFFLE: f32 = 0.2;
+
+/// Zombies tués par le souffle d'une explosion, dans les tiles actives (une bombe active la tile
+/// de son impact ; une explosion nucléaire aérienne ne les tue pas au sol).
+fn souffler(
+    x: &Explosion,
+    catalogue: &Catalogue,
+    actives: &TilesActives,
+    tiles: &mut Query<&mut Zombies>,
+    tombes: &mut MessageWriter<Tombe>,
+) -> u64 {
+    let seuil_min = catalogue.zombies().iter().map(|z| z.souffle_letal).fold(f32::MAX, f32::min);
+    let r = x.portee(seuil_min * (-3.0 * SIGMA_SOUFFLE).exp());
+    if r <= 0.0 {
+        return 0;
+    }
+    let mut tues = 0;
+    for t in x.tiles(r) {
+        let Some(mut z) = actives.0.get(&t).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
+        let z = &mut *z;
+        let mut k = 0;
+        while k < z.liste.len() {
+            let zombie = &z.liste[k];
+            let p = Pos { tile: t, local: zombie.local };
+            let seuil = catalogue.zombies().get(zombie.genre.0 as usize).map_or(f32::MAX, |tz| tz.souffle_letal);
+            let tue = x.pos.distance(p) <= r && {
+                let psi = x.effets_en(p).1;
+                uniform(hash3(x.id, u64::from(zombie.id), 7)) < phi((psi.ln() - seuil.ln()) / SIGMA_SOUFFLE)
+            };
+            if tue {
+                if let Some(c) = terrain::case(zombie.local) {
+                    z.occupation[c] = z.occupation[c].saturating_sub(1);
+                }
+                let mort = z.liste.remove(k);
+                tombes.write(Tombe { pos: Pos { tile: t, local: mort.local }, nombre: 1 });
+                tues += 1;
+            } else {
+                k += 1;
+            }
+        }
+    }
+    tues
+}
+
+/// Zombies touchés par les explosions de ce tick : tués par le souffle ; enflammés par l'éclair
+/// d'une arme nucléaire (ils brûlent jusqu'à leur mort, A-06). Dans une tile inerte, ceux que
+/// l'éclair enflamme meurent d'emblée et laissent leur corps : rangés, un par un ; comptés, la part
+/// de la tile exposée. Simplification : ni ligne de vue, ni attente du front.
 #[allow(clippy::too_many_arguments)]
 pub fn eclair(
     tick: Res<Tick>,
@@ -182,16 +172,22 @@ pub fn eclair(
     mut pertes: ResMut<Pertes>,
     mut tombes: MessageWriter<Tombe>,
 ) {
-    let explosions: Vec<ExplosionNucleaire> = eclairs.read().map(|x| x.0).collect();
+    let explosions: Vec<Explosion> = eclairs.read().map(|x| x.0).collect();
     if explosions.is_empty() {
         return;
     }
-    let seuil = seuils_victimes(&catalogue)[4];
+    let seuil = seuils_victimes(&catalogue).brulure_zombie;
     for x in &explosions {
-        let e = beta1_common::nucleaire::Explosion::new(x.kt, x.hauteur);
+        let tues = souffler(x, &catalogue, &actives, &mut tiles, &mut tombes);
+        pertes.souffle += tues;
+        if tues > 0 {
+            info!("explosion : {tues} zombies tués par le souffle");
+        }
+        let Some(n) = &x.nucleaire else { continue };
+        let e = &x.loi;
         // Rayon où l'éclair enflamme encore un zombie.
         let mut r = 0.0f32;
-        while e.fluence(e.oblique(r), x.visibilite) / CAL_CM2 >= seuil && r < 60_000.0 {
+        while e.fluence(e.oblique(r), n.visibilite) / CAL_CM2 >= seuil && r < 60_000.0 {
             r += 100.0;
         }
         let n = (r / 1000.0).ceil() as i32 + 1;
@@ -199,7 +195,7 @@ pub fn eclair(
         for dy in -n..=n {
             for dx in -n..=n {
                 let t = TileId { ix: x.pos.tile.ix + dx, iy: x.pos.tile.iy + dy };
-                let expose = |l: [f32; 2]| effets_en(x, &e, Pos { tile: t, local: l }).0 >= seuil;
+                let expose = |l: [f32; 2]| x.effets_en(Pos { tile: t, local: l }).0 >= seuil;
                 if let Some(mut z) = actives.0.get(&t).and_then(|&en| tiles.get_mut(en).ok()) {
                     for zombie in z.liste.iter_mut().filter(|z| z.brule == 0) {
                         if expose(zombie.local) {

@@ -113,11 +113,11 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     world.insert_resource(GroupesEnAttente(etat.groupes_en_attente.clone()));
     world.insert_resource(etat.organigramme.clone());
     world.insert_resource(etat.nucleaires.clone());
+    world.insert_resource(etat.a_venir.clone());
     world.insert_resource(etat.degats.clone());
     world.insert_resource(etat.feux_batiments.clone());
     if let Some(mut d) = world.get_resource_mut::<crate::dissuasion::Dissuasion>() {
-        d.missiles = etat.dissuasion.missiles.clone();
-        d.tirs = etat.dissuasion.tirs.clone();
+        d.reprendre(&etat.dissuasion);
     }
     world.insert_resource(AeronefsEnAttente(etat.aeronefs_en_attente.clone()));
     world.insert_resource(crate::navires::NaviresEnAttente(etat.navires_en_attente.clone()));

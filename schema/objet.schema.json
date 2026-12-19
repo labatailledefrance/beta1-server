@@ -720,7 +720,7 @@
       ]
     },
     "Bombe": {
-      "description": "Bombe guidée. Valeurs publiques approchées, à vérifier ; rayons et bruit :\nhypothèses, à régler en tests de jeu (D-06).",
+      "description": "Bombe guidée, obus, roquette ou missile (G-05). Valeurs publiques approchées, à vérifier ;\nrayons et bruit : hypothèses, à régler en tests de jeu (D-06).",
       "type": "object",
       "properties": {
         "ecart_sans_guidage": {
@@ -774,6 +774,14 @@
           "maximum": 500.0,
           "minimum": 0.0
         },
+        "rayon_eclats": {
+          "description": "Rayon de ses éclats (m), qui blessent les humains à découvert ; 0 par défaut : sans éclats.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 2000.0,
+          "minimum": 0.0
+        },
         "rayon_feu": {
           "description": "Rayon où elle allume la végétation (m) ; 0 : elle n'allume rien.",
           "type": "number",
@@ -782,20 +790,12 @@
           "maximum": 1000.0,
           "minimum": 0.0
         },
-        "rayon_letal": {
-          "description": "Rayon où le souffle tue à coup sûr (m) ; 0 par défaut (une charge nucléaire a ses lois).",
+        "rendement": {
+          "description": "Rendement de sa charge (kg d'équivalent TNT, G-05) ; obligatoire, sauf pour une charge nucléaire.",
           "type": "number",
           "format": "double",
           "default": 0.0,
-          "maximum": 1000.0,
-          "minimum": 0.0
-        },
-        "rayon_souffle": {
-          "description": "Rayon où le souffle peut encore tuer, de moins en moins (m), au moins le rayon létal.",
-          "type": "number",
-          "format": "double",
-          "default": 0.0,
-          "maximum": 2000.0,
+          "maximum": 1000000.0,
           "minimum": 0.0
         },
         "vitesse": {
@@ -2116,7 +2116,7 @@
           "minimum": 0.1
         },
         "brulure_mortelle": {
-          "description": "Explosion nucléaire (G-05) : fluence (cal/cm²) qui tue un humain exposé (brûlures).",
+          "description": "Explosion (G-05) : fluence (cal/cm²) qui tue un humain exposé (brûlures).",
           "type": "number",
           "format": "double",
           "maximum": 1000.0,
@@ -2550,7 +2550,14 @@
           "minimum": 0.0
         },
         "souffle_blessure": {
-          "description": "Surpression de crête (psi) qui blesse un humain, sous la mortelle.",
+          "description": "Surpression de crête (psi) qui blesse gravement un humain, sous la mortelle.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 0.1
+        },
+        "souffle_leger": {
+          "description": "Surpression de crête (psi) qui blesse légèrement un humain, sous la grave : la distance de sécurité des tirs.",
           "type": "number",
           "format": "double",
           "maximum": 1000.0,
@@ -2728,6 +2735,7 @@
         "brulure_blessure",
         "souffle_mortel",
         "souffle_blessure",
+        "souffle_leger",
         "brulure_zombie"
       ]
     },
@@ -3764,6 +3772,13 @@
           "maximum": 50.0,
           "minimum": 0.0
         },
+        "souffle_letal": {
+          "description": "Surpression de crête (psi) qui le tue (G-05) : plus que celle d'une explosion nucléaire aérienne au sol.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 1.0
+        },
         "vitesse_course": {
           "description": "Vitesse de course, en chasse (m/s).",
           "type": "number",
@@ -3800,6 +3815,7 @@
         "rayon_contact",
         "delai_zombification",
         "duree_brulure",
+        "souffle_letal",
         "morsure_interieur"
       ]
     },

@@ -273,7 +273,6 @@ impl Plugin for ZombiesPlugin {
                 (
                     chasse::abattre,
                     feu::enflammer,
-                    feu::souffler,
                     feu::bruler,
                     chasse::entendre,
                     // Seuls les zombies déjà entrés, qui ont essuyé les tirs de la seconde, mordent.

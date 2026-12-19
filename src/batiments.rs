@@ -3,8 +3,10 @@
 //! Les bâtiments viennent de la BD TOPO (section des bâtiments des tiles), dans l'ordre de leur
 //! section, celui du client. Leur état ([`Degats`]) part aux clients par tile.
 //!
-//! **Dégâts** : le souffle d'une explosion les endommage selon la surpression de crête et le seuil
-//! de leur classe ([`souffle`]) : vitres soufflées, toit arraché et façade éventrée, effondrement.
+//! **Dégâts** : chaque bâtiment a une **barre de vie** ; le souffle de toute explosion lui en enlève
+//! une part selon la surpression de crête et les seuils de sa classe ([`souffle`]), et ces pertes
+//! se cumulent ; l'état visible la suit : vitres soufflées dès un quart perdu, toit arraché et
+//! façade éventrée à la moitié, effondrement à la fin.
 //!
 //! **Feu** : un bâtiment est intact, **en feu** pendant une durée propre à sa classe, puis
 //! **brûlé** : il n'en reste qu'une carcasse (toit et planchers partis, murs noircis), ou un
@@ -122,7 +124,9 @@ fn tirage(graine: u64, id: u64, tick: u64, k: u64) -> f32 {
 pub struct EtatBatiments {
     /// Tick du dernier changement.
     pub version: u64,
-    /// État après le souffle (`beta1_common::protocol::BATIMENT_*`).
+    /// Barre de vie perdue, sur 255 (pertes cumulées des explosions, B-02).
+    pub pertes: Vec<u8>,
+    /// État visible, d'après la barre de vie et le feu (`beta1_common::protocol::BATIMENT_*`).
     pub etats: Vec<u8>,
     /// Feu ([`INTACT`], [`EN_FEU`], [`BRULE`]).
     pub feux: Vec<u8>,
@@ -140,7 +144,12 @@ pub struct Degats {
 impl Degats {
     /// État des `n` bâtiments de la tile `t`, créé intact au besoin.
     pub fn tile(&mut self, t: TileId, n: usize) -> &mut EtatBatiments {
-        self.tiles.entry(t).or_insert_with(|| EtatBatiments { version: 0, etats: vec![0; n], feux: vec![0; n] })
+        self.tiles.entry(t).or_insert_with(|| EtatBatiments {
+            version: 0,
+            pertes: vec![0; n],
+            etats: vec![0; n],
+            feux: vec![0; n],
+        })
     }
 }
 
@@ -195,8 +204,10 @@ fn bruler(
                 feux.en_feu += 1;
             } else if eteindre && *f == EN_FEU {
                 *f = BRULE;
-                let reste = if EFFONDRE_EN_BRULANT[c] { BATIMENT_EFFONDRE } else { BATIMENT_EVENTRE };
+                let (reste, perdu) =
+                    if EFFONDRE_EN_BRULANT[c] { (BATIMENT_EFFONDRE, u8::MAX) } else { (BATIMENT_EVENTRE, 128) };
                 e.etats[i as usize] = e.etats[i as usize].max(reste);
+                e.pertes[i as usize] = e.pertes[i as usize].max(perdu);
                 feux.en_feu -= 1;
                 feux.brules += 1;
             } else {
@@ -293,5 +304,5 @@ impl crate::sauvegarde::format::Sauver for BatimentsTile {
     }
 }
 crate::sauvegarde::format::sauver_struct!(FeuxBatiments { tiles, agenda, en_feu, brules });
-crate::sauvegarde::format::sauver_struct!(EtatBatiments { version, etats, feux });
+crate::sauvegarde::format::sauver_struct!(EtatBatiments { version, pertes, etats, feux });
 crate::sauvegarde::format::sauver_struct!(Degats { tiles, version });

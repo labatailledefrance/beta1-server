@@ -1,8 +1,8 @@
 #:schema ../../../schema/objet.schema.json
 # AASM Hammer 250 (SBU-38), bombe guidée GPS et inertielle (documentation/game-elements/units/aerien/rafale.md).
-# Corps de bombe de 250 kg ; propulseur et kit de guidage. Portée de largage, vitesse
-# et précision : valeurs publiques approchées, à vérifier ; rayons et bruit : hypothèses,
-# à régler en tests de jeu (D-06).
+# Corps de bombe de 250 kg ; propulseur et kit de guidage. Portée de largage, vitesse,
+# précision et rendement : valeurs publiques approchées, à vérifier ; éclats et bruit :
+# hypothèses, à régler en tests de jeu (D-06).
 [bombe]
 munition = "aasm-hammer"
 # Larguée à 6 000 m : plusieurs dizaines de kilomètres de portée possible ; on la largue à 10 km.
@@ -12,6 +12,7 @@ vitesse = 250.0
 # sans JTAC, des coordonnées moins sûres.
 precision = 10.0
 ecart_sans_guidage = 25.0
-rayon_letal = 25.0
-rayon_souffle = 90.0
+# Corps de Mk 82 : environ 90 kg de Tritonal, une centaine de kilos d'équivalent TNT (G-05).
+rendement = 100.0
+rayon_eclats = 90.0
 portee_bruit = 15000.0

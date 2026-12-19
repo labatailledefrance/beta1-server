@@ -308,8 +308,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     vitesse: b.vitesse.unwrap_or(1000.0) as f32,
                     precision: b.precision as f32,
                     ecart_sans_guidage: b.ecart_sans_guidage.unwrap_or(b.precision) as f32,
-                    rayon_letal: b.rayon_letal as f32,
-                    rayon_souffle: b.rayon_souffle as f32,
+                    rendement: b.rendement as f32,
+                    rayon_eclats: b.rayon_eclats as f32,
                     rayon_feu: b.rayon_feu as f32,
                     portee_bruit: b.portee_bruit as f32,
                     nucleaire,
@@ -1356,6 +1356,7 @@ fn compiler_zombie(id: &str, z: &objets::Zombie) -> Result<TypeZombie, Vec<Strin
         rayon_contact: z.rayon_contact as f32,
         delai_zombification: ticks("delai_zombification", z.delai_zombification, &mut e),
         duree_brulure: ticks("duree_brulure", z.duree_brulure, &mut e),
+        souffle_letal: z.souffle_letal as f32,
         morsure_interieur: z.morsure_interieur as f32,
     };
     if z.vitesse_course < z.vitesse_errance {

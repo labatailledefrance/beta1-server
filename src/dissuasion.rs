@@ -31,7 +31,7 @@ use beta1_common::protocol::{Demande, EtatDissuasion, EtatVote, RefusDemande, Ti
 use crate::aeronefs::{Aeronef, Emport};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
-use crate::explosions::TirNucleaire;
+use crate::explosions::Tir;
 use crate::logistique::Depot;
 use crate::unites::{ABord, Mobile, Unite};
 use crate::zombies::DT;
@@ -166,6 +166,17 @@ pub struct Dissuasion {
 }
 
 impl Dissuasion {
+    /// Ce que l'instantané en garde : les missiles et les tirs en cours (pas les votes).
+    pub fn sauvee(&self) -> DissuasionSauvee {
+        DissuasionSauvee { missiles: self.missiles.clone(), tirs: self.tirs.clone() }
+    }
+
+    /// Reprend ce que l'instantané en a gardé.
+    pub fn reprendre(&mut self, s: &DissuasionSauvee) {
+        self.missiles = s.missiles.clone();
+        self.tirs = s.tirs.clone();
+    }
+
     /// Ce que le client en voit.
     pub fn vue(&self) -> EtatDissuasion {
         EtatDissuasion {
@@ -406,7 +417,7 @@ fn clore(
     mut votes: ResMut<Votes>,
     mut d: ResMut<Dissuasion>,
     mut frappes: MessageWriter<FrappeAutorisee>,
-    mut tirs: MessageWriter<TirNucleaire>,
+    mut tirs: MessageWriter<Tir>,
     mut demandes: MessageWriter<crate::logistique::Demande>,
 ) {
     let garde = (MONTRE / DT) as u64;
@@ -435,18 +446,15 @@ fn clore(
                 Demande::TirBalistique { snle, cibles } => {
                     let reste = d.missiles.get(usize::from(*snle)).copied().unwrap_or(0);
                     match missile(&catalogue, &scenario, *snle) {
-                        Some((_, n)) if reste > 0 && ctm_tenu(&d, n).is_ok() => {
+                        Some((bombe, n)) if reste > 0 && ctm_tenu(&d, n).is_ok() => {
                             let Some(b) = &n.balistique else { continue };
                             let depart = tick.0 + (b.transmission / DT).round() as u64;
                             let arrivee = depart + (b.vol / DT).round().max(1.0) as u64;
                             let ecart = (b.ecart_tetes / DT).round() as u64;
                             for (k, c) in cibles.iter().enumerate() {
-                                tirs.write(TirNucleaire {
-                                    pos: *c,
-                                    kt: n.kt,
-                                    hauteur: n.hauteur,
-                                    tick: arrivee + k as u64 * ecart,
-                                });
+                                let quand = arrivee + k as u64 * ecart;
+                                let id = beta1_common::rng::hash3(u64::from(*snle), quand, k as u64);
+                                tirs.write(Tir { pos: *c, bombe, tick: quand, id });
                             }
                             // Les groupes électrogènes du CTM : le carburant de la transmission.
                             if let Some(ctm) = d.ctm {

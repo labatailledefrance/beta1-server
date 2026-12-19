@@ -554,14 +554,6 @@ impl Plugin for UnitesPlugin {
                     .in_set(Tirs),
             )
             .add_systems(FixedUpdate, encaisser_morsures.in_set(Phase::Combat).after(crate::zombies::chasse::Contacts))
-            // Après les morts des zombies : les corps (`Tombe`) arrivent toujours dans le même ordre.
-            .add_systems(
-                FixedUpdate,
-                explosions::souffler
-                    .in_set(Phase::Combat)
-                    .after(crate::frappes::Explosions)
-                    .after(crate::zombies::chasse::Contacts),
-            )
             .add_systems(FixedUpdate, explosions::victimes.in_set(crate::explosions::Effets))
             .add_systems(FixedUpdate, zombifier.in_set(Phase::Nettoyage).in_set(Pertes))
             .add_systems(

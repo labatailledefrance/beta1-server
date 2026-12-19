@@ -25,4 +25,8 @@ rayon_contact = 1.0
 delai_zombification = 10.0
 # Un zombie en feu avance encore deux minutes : le feu met ce temps à détruire sa tête.
 duree_brulure = 120.0
+# Le souffle ne le tue qu'au-delà de 50 psi (G-05) : au-dessus des 35 psi au sol d'une explosion
+# nucléaire aérienne (ASMP-A, M51), atteints à quelques mètres d'un obus de 155 mm, à une dizaine
+# d'une bombe de 250 kg. Hypothèse, à régler en jeu.
+souffle_letal = 50.0
 morsure_interieur = 0.2

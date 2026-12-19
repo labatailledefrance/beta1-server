@@ -100,12 +100,14 @@ trousse = 3.0
 stabilisation = 0.25
 materiel_stabilisation_par_heure = 0.25
 
-# Explosion nucléaire (G-05) : un humain à découvert est tué au-delà de 10 cal/cm² (brûlures du
-# troisième degré sur une grande part du corps) ou de 15 psi (projeté, écrasé), blessé au-delà de
-# 4 cal/cm² ou de 4 psi ; un zombie s'enflamme au-delà de 6 cal/cm² (vêtements). Ordres de
-# grandeur de Glasstone et Dolan (1977), chapitres VII et XII, à vérifier.
+# Explosions (G-05) : un humain à découvert est tué au-delà de 10 cal/cm² (brûlures du troisième
+# degré sur une grande part du corps) ou de 15 psi (projeté, écrasé), blessé gravement au-delà de
+# 4 cal/cm² ou de 4 psi, légèrement au-delà de 1,5 psi (projections, vitres) ; un zombie
+# s'enflamme au-delà de 6 cal/cm² (vêtements). Ordres de grandeur de Glasstone et Dolan (1977),
+# chapitres VII et XII, à vérifier.
 brulure_mortelle = 10.0
 brulure_blessure = 4.0
 souffle_mortel = 15.0
 souffle_blessure = 4.0
+souffle_leger = 1.5
 brulure_zombie = 6.0

@@ -36,7 +36,8 @@ use crate::catalogue::Catalogue;
 use crate::commandement::OrganigrammeVu;
 use crate::constructions::VueConstructions;
 use crate::corps::Corps;
-use crate::frappes::{BombesEnVol, Explosion};
+use crate::explosions::Eclair;
+use crate::frappes::BombesEnVol;
 use crate::incendies::Incendies;
 use crate::logistique::{Cargaison, Depot};
 use crate::navigation::RouteMer;
@@ -162,17 +163,20 @@ fn noter(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     shared: Res<SharedRes>,
-    (mut tirs, mut explosions): (MessageReader<TirEffectue>, MessageReader<Explosion>),
+    (mut tirs, mut explosions): (MessageReader<TirEffectue>, MessageReader<Eclair>),
     mut evenements: ResMut<Evenements>,
 ) {
     shared.0.publish_tick(tick.0);
     let e = &mut *evenements;
     e.tirs.extend(tirs.read().filter_map(|t| TirVue::new(t.de, t.hauteur, t.vers, t.abat, t.arme.0, t.munition)));
-    e.explosions.extend(explosions.read().map(|x| {
-        let b = catalogue.bombe(x.bombe);
+    // Les explosions nucléaires partent à part, gardées toute la partie ; celles des autres armes, à
+    // leur distance de sécurité (éclats, souffle qui blesse).
+    let leger = crate::explosions::seuils_victimes(&catalogue).souffle_leger;
+    e.explosions.extend(explosions.read().filter(|x| x.0.nucleaire.is_none()).map(|x| {
+        let b = catalogue.bombe(x.0.bombe);
         ExplosionVue {
-            pos: x.pos,
-            rayon: b.map_or(0.0, |b| b.rayon_souffle).round().clamp(0.0, f32::from(u16::MAX)) as u16,
+            pos: x.0.pos,
+            rayon: b.map_or(0.0, |b| b.securite(leger)).round().clamp(0.0, f32::from(u16::MAX)) as u16,
             incendiaire: b.is_some_and(|b| b.rayon_feu > 0.0),
         }
     }));
