@@ -1,0 +1,686 @@
+//! État publié aux clients à 10 Hz ([`Instantane`]), un système par vue.
+//!
+//! Chaque vue (unités et itinéraires, aéronefs et navires, ce qui est à bord, logistique,
+//! munitions et bâtiments) a son système, qui tourne aux ticks de l'état ([`PERIODE_ETAT`]) et
+//! range ce qu'il voit dans sa ressource ; l'exécuteur les fait tourner en parallèle quand leurs
+//! données le permettent. L'assemblage ([`broadcast_state`]) les réunit dans l'instantané, que
+//! les threads des clients filtrent. Ce qui change rarement (ce qui est à bord, les cargaisons)
+//! n'est recalculé que s'il a changé, d'après la détection de changement de Bevy : comme un
+//! cache invalidé par événement plutôt que reconstruit à chaque requête. Chaque système ne
+//! tournant qu'aux ticks de l'état, ses `Changed` voient tout ce qui a changé depuis le
+//! précédent ; un retrait, qui ne laisse pas de trace, se voit à la baisse d'un effectif.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use bevy::prelude::*;
+
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::{
+    ARMES_VUES, AeronefVue, AlerteVue, BatimentVue, CorpsTile, DepotVue, EtapeFret, EtatVehicule, ExplosionVue,
+    FeuTile, FretVue, MAX_LOTS, MAX_PASSAGERS_VUS, MAX_STOCKS_DEPOT, MunitionVue, NavireVue, PassagerVue, PhaseVol,
+    PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet,
+};
+
+use super::{
+    CorpsVus, Feux, Instantane, Itineraires, PERIODE_DENSITES, PERIODE_DEPOTS, ParTile, SharedRes, ZombieInst, densite,
+    ecarts, itineraires, positions,
+};
+use crate::aeronefs::avion::Avion;
+use crate::aeronefs::navette::NavetteLargage;
+use crate::aeronefs::pont::SurPont;
+use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
+use crate::alertes::Alertes;
+use crate::app::{Phase, Tick};
+use crate::catalogue::Catalogue;
+use crate::commandement::OrganigrammeVu;
+use crate::constructions::VueConstructions;
+use crate::corps::Corps;
+use crate::frappes::{BombesEnVol, Explosion};
+use crate::incendies::Incendies;
+use crate::logistique::{Cargaison, Depot};
+use crate::navigation::RouteMer;
+use crate::navires::{Embarquee, Navire, OrdreNavire};
+use crate::sante::Sante;
+use crate::tiles::{Donnees, TilesActives};
+use crate::unites::{ABord, Dedans, Feu, Intention, Mobile, Mordue, Ordre, TirEffectue, Trajet, Unite};
+use crate::vehicules::{Carburant, Passagers};
+use crate::zombies::batiments::ZombiesDedans;
+use crate::zombies::{Stocks, Zombies};
+
+/// Période de l'état (ticks) : 10 Hz.
+pub const PERIODE_ETAT: u64 = crate::app::fraction(1, 10);
+/// Période au plus courte de ce qui est à bord (ticks) : 2 Hz ; leurs listes changent rarement,
+/// et les unités à bord des navires sont des milliers.
+const PERIODE_BORD: u64 = crate::app::fraction(1, 2);
+
+/// Un tick où l'état est publié.
+pub fn a_l_etat(tick: Res<Tick>) -> bool {
+    tick.0.is_multiple_of(PERIODE_ETAT)
+}
+
+/// Vues de l'état, calculées avant son assemblage.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Vues;
+
+/// Tirs et explosions de chaque tick, gardés jusqu'à l'état suivant.
+#[derive(Resource, Debug, Default)]
+pub struct Evenements {
+    /// Tirs.
+    tirs: Vec<TirVue>,
+    /// Explosions.
+    explosions: Vec<ExplosionVue>,
+}
+
+/// Unités au sol, numéros croissants, et itinéraires des unités et des navires.
+#[derive(Resource, Debug, Default)]
+pub struct VueUnites {
+    /// Unités.
+    unites: Vec<UniteVue>,
+    /// Itinéraires.
+    itineraires: Itineraires,
+}
+
+/// Aéronefs et navires à flot, numéros croissants.
+#[derive(Resource, Debug, Default)]
+pub struct VueFlotte {
+    /// Aéronefs.
+    aeronefs: Vec<AeronefVue>,
+    /// Navires.
+    navires: Vec<NavireVue>,
+}
+
+/// Ce qui est à bord : ce que porte chaque véhicule ou navire, passagers des véhicules et des
+/// aéronefs. Recalculé à [`PERIODE_BORD`] au plus, quand un embarquement, un débarquement, une
+/// liste de passagers ou l'état de santé d'une personne à bord a changé.
+#[derive(Resource, Debug, Default)]
+pub struct VueBord {
+    /// Véhicule ou navire → (unités à bord, embarcations à bord).
+    charges: BTreeMap<u32, (usize, usize)>,
+    /// Passagers des véhicules et des aéronefs qui en ont : numéro → unités, croissantes.
+    passagers: Arc<BTreeMap<u32, Vec<PassagerVue>>>,
+    /// Effectifs au dernier passage : à bord, embarcations, listes de passagers, soutes.
+    effectifs: [usize; 4],
+    /// Quelque chose a changé depuis le dernier calcul.
+    sale: bool,
+}
+
+/// Cargaisons des véhicules logistiques et des aéronefs ; dépôts, les ticks où ils sont envoyés.
+#[derive(Resource, Debug, Default)]
+pub struct VueLogistique {
+    /// Numéro → lots (plateau et citerne réunis), recalculés quand une cargaison a changé.
+    cargaisons: Arc<BTreeMap<u32, Vec<(u16, f32)>>>,
+    /// Porteurs d'une cargaison au dernier passage.
+    effectif: usize,
+    /// Dépôts, numéros croissants.
+    depots: Option<Arc<Vec<DepotVue>>>,
+}
+
+/// Munitions en vol, plateformes sous voile, bâtiments occupés.
+#[derive(Resource, Debug, Default)]
+pub struct VueArmes {
+    /// Bombes en vol, numéros croissants.
+    munitions: Vec<MunitionVue>,
+    /// Plateformes de largage, numéros croissants.
+    plateformes: Vec<PlateformeVue>,
+    /// Bâtiments occupés, (tile, bâtiment) croissants, avec la position de leur porte.
+    batiments: Vec<(Pos, BatimentVue)>,
+}
+
+/// Les ressources de l'état et leurs systèmes, en phase Sortie : les vues aux ticks de l'état,
+/// puis l'assemblage, après ce qu'il lit des autres plugins (organigramme, actions).
+pub fn brancher(app: &mut App) {
+    let phase = Phase::Sortie;
+    app.init_resource::<Evenements>()
+        .init_resource::<VueUnites>()
+        .init_resource::<VueFlotte>()
+        .init_resource::<VueBord>()
+        .init_resource::<VueLogistique>()
+        .init_resource::<VueArmes>()
+        .add_systems(FixedUpdate, noter.in_set(phase))
+        .add_systems(
+            FixedUpdate,
+            (voir_unites, voir_bord, voir_flotte.after(voir_bord), voir_logistique, voir_armes)
+                .in_set(phase)
+                .in_set(Vues)
+                .run_if(a_l_etat),
+        )
+        .add_systems(
+            FixedUpdate,
+            broadcast_state
+                .after(Vues)
+                .after(noter)
+                .after(crate::commandement::VueSet)
+                .after(crate::actions::Observation)
+                .in_set(phase)
+                .run_if(a_l_etat),
+        );
+}
+
+/// Chaque tick : le tick aux threads des clients, ses tirs et ses explosions.
+fn noter(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    shared: Res<SharedRes>,
+    (mut tirs, mut explosions): (MessageReader<TirEffectue>, MessageReader<Explosion>),
+    mut evenements: ResMut<Evenements>,
+) {
+    shared.0.publish_tick(tick.0);
+    let e = &mut *evenements;
+    e.tirs.extend(tirs.read().filter_map(|t| TirVue::new(t.de, t.hauteur, t.vers, t.abat, t.arme.0, t.munition)));
+    e.explosions.extend(explosions.read().map(|x| {
+        let b = catalogue.bombe(x.bombe);
+        ExplosionVue {
+            pos: x.pos,
+            rayon: b.map_or(0.0, |b| b.rayon_souffle).round().clamp(0.0, f32::from(u16::MAX)) as u16,
+            incendiaire: b.is_some_and(|b| b.rayon_feu > 0.0),
+        }
+    }));
+}
+
+/// Ce que l'état lit d'une unité au sol.
+type VueUnite = (
+    &'static Unite,
+    &'static Mobile,
+    &'static Ordre,
+    &'static Intention,
+    Option<&'static Mordue>,
+    Option<&'static Feu>,
+    Option<(&'static Carburant, &'static Passagers)>,
+    &'static Trajet,
+    Option<&'static Sante>,
+);
+
+/// Unités au sol, et itinéraires des unités et des navires (ceux qui n'ont pas changé gardent
+/// leur simplification, [`itineraires::Cache`]).
+fn voir_unites(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    unites: Query<VueUnite>,
+    routes_mer: Query<(&Navire, &OrdreNavire, &RouteMer)>,
+    mut cache: Local<itineraires::Cache>,
+    mut vue: ResMut<VueUnites>,
+) {
+    let mut chemins = Itineraires::new();
+    let mut vues = Vec::with_capacity(unites.iter().len());
+    for x in &unites {
+        let (u, o, trajet, sante) = (x.0, x.2, x.7, x.8);
+        let but = crate::sante::but_voulu(o, sante);
+        chemins.insert(u.numero, cache.itineraire(u.numero, but, trajet));
+        vues.push(unite_vue(&catalogue, tick.0, x, but));
+    }
+    vues.sort_unstable_by_key(|u| u.numero);
+    // Routes des navires, montrées comme les itinéraires des unités.
+    for (n, o, trajet) in &routes_mer {
+        let but = crate::navires::but_de_route(o, trajet);
+        chemins.insert(n.numero, cache.itineraire(n.numero, but, trajet));
+    }
+    cache.garder(&chemins);
+    *vue = VueUnites { unites: vues, itineraires: chemins };
+}
+
+/// Une unité au sol telle que le client la voit, qui veut aller à `but`.
+fn unite_vue(
+    catalogue: &Catalogue,
+    tick: u64,
+    (u, m, _, i, mordue, feu, vehicule, _, sante): <VueUnite as bevy::ecs::query::QueryData>::Item<'_, '_>,
+    but: Option<Pos>,
+) -> UniteVue {
+    let mut drapeaux = 0;
+    if mordue.is_some() {
+        drapeaux |= U_MORDUE;
+    }
+    if i.vitesse != [0.0; 2] {
+        drapeaux |= U_EN_MARCHE;
+    }
+    if feu.is_some_and(|f| f.armes.iter().any(|a| a.dernier + 2 > tick && a.total > 0)) {
+        drapeaux |= U_TIRE;
+    }
+    let ty = catalogue.unite(u.genre);
+    let vehicule = vehicule.map(|(c, p)| {
+        let plein = ty.and_then(|t| t.vehicule.as_ref()).map_or(1.0, |v| v.reservoir);
+        EtatVehicule {
+            carburant: (c.litres / plein * 255.0).round().clamp(0.0, 255.0) as u8,
+            passagers: p.liste.len().min(255) as u8,
+        }
+    });
+    // Munitions de chaque arme : en 1/255 de sa dotation ; tourelle, s'il en a une.
+    let mut munitions = [None; ARMES_VUES];
+    if let (Some(f), Some(ty)) = (feu, ty) {
+        for ((m, d), a) in munitions.iter_mut().zip(&ty.armes).zip(&f.armes) {
+            let part = if d.total() > 0 { a.restant() as f32 / d.total() as f32 } else { 0.0 };
+            *m = Some((part * 255.0).round().clamp(0.0, 255.0) as u8);
+        }
+    }
+    let tourelle = feu
+        .filter(|_| ty.and_then(|t| t.vehicule.as_ref()).is_some_and(|v| v.vitesse_tourelle > 0.0))
+        .map(|f| cap_octet(f.tourelle));
+    UniteVue {
+        numero: u.numero,
+        genre: u.genre.0,
+        pos: m.pos,
+        cap: cap_octet(m.cap),
+        drapeaux,
+        but,
+        vehicule,
+        munitions,
+        tourelle,
+        sante: sante.map(Sante::vue),
+    }
+}
+
+/// Ce qui est à bord ([`VueBord`]).
+#[allow(clippy::type_complexity)]
+fn voir_bord(
+    tick: Res<Tick>,
+    a_bord: Query<(&Unite, &ABord, Option<&Sante>)>,
+    embarquees: Query<&Embarquee>,
+    (listes, soutes): (Query<(&Unite, &Passagers)>, Query<(&Aeronef, &Soute)>),
+    changements: (
+        Query<(), Changed<ABord>>,
+        Query<(), Changed<Embarquee>>,
+        Query<(), Changed<Passagers>>,
+        Query<(), Changed<Soute>>,
+        Query<(), (With<ABord>, Changed<Sante>)>,
+    ),
+    mut vue: ResMut<VueBord>,
+) {
+    let effectifs = [a_bord.iter().len(), embarquees.iter().len(), listes.iter().len(), soutes.iter().len()];
+    let (a, b, c, d, e) = &changements;
+    let change = !(a.is_empty() && b.is_empty() && c.is_empty() && d.is_empty() && e.is_empty());
+    let v = &mut *vue;
+    v.sale |= change || effectifs != v.effectifs;
+    v.effectifs = effectifs;
+    if !v.sale || !tick.0.is_multiple_of(PERIODE_BORD) {
+        return;
+    }
+    v.sale = false;
+    v.charges.clear();
+    for (_, b, _) in &a_bord {
+        v.charges.entry(b.vehicule).or_default().0 += 1;
+    }
+    for e in &embarquees {
+        v.charges.entry(e.0).or_default().1 += 1;
+    }
+    let passagers = passagers(&a_bord, &listes, &soutes);
+    if *v.passagers != passagers {
+        v.passagers = Arc::new(passagers);
+    }
+}
+
+/// Passagers des véhicules et des aéronefs qui en ont : numéro → unités à bord, croissantes.
+fn passagers(
+    a_bord: &Query<(&Unite, &ABord, Option<&Sante>)>,
+    listes: &Query<(&Unite, &Passagers)>,
+    soutes: &Query<(&Aeronef, &Soute)>,
+) -> BTreeMap<u32, Vec<PassagerVue>> {
+    let mut contenants: BTreeMap<u32, &[u32]> = BTreeMap::new();
+    contenants.extend(listes.iter().filter(|(_, p)| !p.liste.is_empty()).map(|(u, p)| (u.numero, &p.liste[..])));
+    contenants.extend(soutes.iter().filter(|(_, s)| !s.0.is_empty()).map(|(a, s)| (a.numero, &s.0[..])));
+    if contenants.is_empty() {
+        return BTreeMap::new();
+    }
+    let infos: BTreeMap<u32, (u16, u8)> = a_bord
+        .iter()
+        .filter(|(_, b, _)| contenants.contains_key(&b.vehicule))
+        .map(|(u, _, s)| (u.numero, (u.genre.0, s.map_or(0, |s| s.vue().etat))))
+        .collect();
+    contenants
+        .into_iter()
+        .map(|(v, liste)| {
+            let mut unites: Vec<PassagerVue> = liste
+                .iter()
+                .filter_map(|n| infos.get(n).map(|&(genre, etat)| PassagerVue { numero: *n, genre, etat }))
+                .collect();
+            unites.sort_unstable_by_key(|p| p.numero);
+            unites.truncate(MAX_PASSAGERS_VUS);
+            (v, unites)
+        })
+        .collect()
+}
+
+/// Ce que l'état lit d'un aéronef.
+type VueAeronef = (
+    &'static Aeronef,
+    &'static Vol,
+    &'static Reservoir,
+    &'static Soute,
+    &'static OrdreVol,
+    &'static Emport,
+    Option<&'static Avion>,
+    (&'static SurPont, &'static MissionFret, &'static NavetteLargage, Option<&'static Feu>),
+);
+
+/// Aéronefs et navires à flot ([`VueFlotte`]), avec ce que chaque navire a à bord.
+fn voir_flotte(
+    catalogue: Res<Catalogue>,
+    aeronefs: Query<VueAeronef>,
+    navires: Query<crate::navires::VueNavire>,
+    bord: Res<VueBord>,
+    mut vue: ResMut<VueFlotte>,
+) {
+    let mut a: Vec<AeronefVue> = aeronefs.iter().map(|x| aeronef_vu(&catalogue, x)).collect();
+    a.sort_unstable_by_key(|a| a.numero);
+    let mut n: Vec<NavireVue> = navires
+        .iter()
+        .map(|x| crate::navires::navire_vu(&catalogue, x, bord.charges.get(&x.0.numero).copied().unwrap_or_default()))
+        .collect();
+    n.sort_unstable_by_key(|n| n.numero);
+    *vue = VueFlotte { aeronefs: a, navires: n };
+}
+
+/// Un aéronef tel que le client le voit.
+fn aeronef_vu(
+    catalogue: &Catalogue,
+    (a, v, r, s, o, e, avion, (pont, mission, navette, feu)): <VueAeronef as bevy::ecs::query::QueryData>::Item<'_, '_>,
+) -> AeronefVue {
+    let plein = catalogue.aeronef(a.genre).map_or(1.0, |t| t.reservoir);
+    let dotation: u32 = catalogue.aeronef(a.genre).map_or(0, |t| t.armes.iter().map(|x| x.dotation.total()).sum());
+    let munitions = feu
+        .filter(|_| dotation > 0)
+        .map_or(0, |f| (f.munitions() as f32 / dotation as f32 * 255.0).ceil().clamp(0.0, 255.0) as u8);
+    let fret = match (&navette.0, mission.0) {
+        (Some(r), _) => Some(FretVue { etape: r.vue(), navette: true }),
+        (None, Some(m)) => Some(FretVue {
+            etape: match m.etape {
+                crate::unites::Etape::VersA => EtapeFret::VersDepot,
+                crate::unites::Etape::Chargement => EtapeFret::Chargement,
+                crate::unites::Etape::VersB => EtapeFret::VersDestination,
+                crate::unites::Etape::Dechargement => EtapeFret::Dechargement,
+            },
+            navette: false,
+        }),
+        (None, None) => None,
+    };
+    // Un avion posé qui a un point où aller attend la piste : le client le montre.
+    let but = match *o {
+        OrdreVol::Poser { but } if v.phase != PhaseVol::Pose || avion.is_some() => {
+            Some(v.poser.map_or(but, |(c, _)| c))
+        }
+        _ => None,
+    };
+    let patrouille = match *o {
+        OrdreVol::Patrouiller { circuit, .. } => Some(circuit),
+        _ => None,
+    };
+    AeronefVue {
+        numero: a.numero,
+        genre: a.genre.0,
+        pos: v.pos,
+        hauteur: (v.hauteur * 10.0).round().clamp(0.0, f32::from(u16::MAX)) as u16,
+        cap: cap_octet(v.cap),
+        phase: v.phase,
+        carburant: (r.0 / plein * 255.0).round().clamp(0.0, 255.0) as u8,
+        passagers: s.0.len().min(255) as u8,
+        but,
+        patrouille,
+        emport: e.nombre.min(255) as u8,
+        chargement: e.voulu,
+        // L'axe d'une navette de largage se voit pendant toute la rotation.
+        frappe: match (*o, &navette.0) {
+            (OrdreVol::Frapper { de, a } | OrdreVol::Larguer { de, a }, _) => Some((de, a)),
+            (_, Some(r)) => Some((r.de, r.a)),
+            _ => None,
+        },
+        emplacement: avion.and_then(|x| x.emplacement),
+        // Posé sur un pont, ou en route vers lui.
+        pont: match *o {
+            OrdreVol::Apponter { navire } => Some(navire),
+            _ => pont.0.map(|p| p.navire),
+        },
+        munitions,
+        fret,
+    }
+}
+
+/// Cargaisons (recalculées quand l'une a changé) et dépôts ([`VueLogistique`]).
+#[allow(clippy::type_complexity)]
+fn voir_logistique(
+    tick: Res<Tick>,
+    cargaisons: (Query<(&Unite, &Cargaison)>, Query<(&Aeronef, &Cargaison)>),
+    changees: Query<(), Changed<Cargaison>>,
+    depots: Query<&Depot>,
+    mut vue: ResMut<VueLogistique>,
+) {
+    let effectif = cargaisons.0.iter().len() + cargaisons.1.iter().len();
+    if effectif != vue.effectif || !changees.is_empty() {
+        vue.effectif = effectif;
+        vue.cargaisons = Arc::new(
+            (cargaisons.0.iter().map(|(u, c)| (u.numero, c)))
+                .chain(cargaisons.1.iter().map(|(a, c)| (a.numero, c)))
+                .map(|(numero, c)| {
+                    let lots = c.tout().into_iter().take(MAX_LOTS);
+                    (numero, lots.map(|(r, q)| (r.0, if q > 0.0 { q } else { 0.0 })).collect())
+                })
+                .collect(),
+        );
+    }
+    vue.depots = tick.0.is_multiple_of(PERIODE_DEPOTS).then(|| {
+        let mut d: Vec<DepotVue> = depots
+            .iter()
+            .map(|d| DepotVue {
+                numero: d.numero,
+                // Une soute d'aviation bouge avec son navire : le client la trouve par celui-ci,
+                // et sa tile suffit (la liste ne change pas à chaque seconde de route).
+                pos: if d.navire.is_some() { Pos { tile: d.pos.tile, local: [0.0; 2] } } else { d.pos },
+                rayon: d.rayon,
+                mairie: d.mairie,
+                navire: d.navire,
+                stocks: d
+                    .stocks
+                    .iter()
+                    .take(MAX_STOCKS_DEPOT)
+                    .map(|(r, q)| (r.0, if *q > 0.0 { *q } else { 0.0 }))
+                    .collect(),
+            })
+            .collect();
+        d.sort_unstable_by_key(|d| d.numero);
+        Arc::new(d)
+    });
+}
+
+/// Bombes en vol, plateformes sous voile, bâtiments occupés ([`VueArmes`]).
+fn voir_armes(
+    tick: Res<Tick>,
+    (bombes, plateformes): (Res<BombesEnVol>, Res<crate::largages::PlateformesEnVol>),
+    (occupants, zombies_dedans): (Query<(&Unite, &Mobile, &Dedans)>, Res<ZombiesDedans>),
+    mut vue: ResMut<VueArmes>,
+) {
+    // Bombes en vol : position au tick de l'état, déduite du largage.
+    let mut munitions: Vec<MunitionVue> = bombes
+        .0
+        .iter()
+        .map(|b| {
+            let (pos, h, cap) = b.position(tick.0);
+            MunitionVue {
+                numero: b.numero,
+                bombe: b.bombe.0,
+                pos,
+                hauteur: (h * 10.0).round().clamp(0.0, f32::from(u16::MAX)) as u16,
+                cap: cap_octet(cap),
+                tireur: b.tireur,
+                but: b.pos,
+                reste: b.impact.saturating_sub(tick.0).min(u64::from(u16::MAX)) as u16,
+            }
+        })
+        .collect();
+    munitions.sort_unstable_by_key(|m| m.numero);
+    let mut sous_voile: Vec<PlateformeVue> = plateformes.0.iter().map(|p| p.vue(tick.0)).collect();
+    sous_voile.sort_unstable_by_key(|p| p.numero);
+    // Bâtiments occupés : leurs occupants, leurs zombies, devant la porte.
+    let mut batiments: BTreeMap<(TileId, u64), (Pos, BatimentVue)> = BTreeMap::new();
+    for (u, m, d) in &occupants {
+        let (_, b) = batiments.entry((d.tile, d.batiment)).or_insert_with(|| {
+            let zombies = zombies_dedans.nombre(d.tile, d.batiment);
+            (m.pos, BatimentVue { tile: d.tile, batiment: d.batiment, occupants: Vec::new(), zombies })
+        });
+        b.occupants.push(u.numero);
+    }
+    let batiments = batiments
+        .into_values()
+        .map(|(p, mut b)| {
+            b.occupants.sort_unstable();
+            (p, b)
+        })
+        .collect();
+    *vue = VueArmes { munitions, plateformes: sous_voile, batiments };
+}
+
+/// Ce que l'assemblage reprend tel quel des autres plugins, à leur version.
+#[derive(Debug, Default)]
+struct Versions {
+    /// Alertes, à leur version.
+    alertes: Arc<(u64, Vec<AlerteVue>)>,
+    /// Dégâts des bâtiments : version, et chaque tile à la sienne.
+    degats: (u64, Arc<ParTile<beta1_common::protocol::DegatsTile>>),
+    /// Votes en cours et récents.
+    votes: Arc<crate::dissuasion::Votes>,
+    /// Dissuasion, à sa version.
+    dissuasion: Arc<(u64, beta1_common::protocol::EtatDissuasion)>,
+    /// Feu des tiles où il est passé, à portée d'une vue.
+    feux: Feux,
+    /// Corps des tiles qui en ont eu.
+    corps: CorpsVus,
+}
+
+/// L'état : les vues réunies dans l'instantané, avec les zombies des tiles actives, et toutes
+/// les 2 s ([`PERIODE_DENSITES`]) les densités, le feu, les corps, les positions et les écarts
+/// de population ; publié aux threads des clients.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn broadcast_state(
+    (tick, cadence): (Res<Tick>, Res<crate::app::Cadence>),
+    shared: Res<SharedRes>,
+    (donnees, stocks, actives, zombies): (Res<Donnees>, Res<Stocks>, Res<TilesActives>, Query<&Zombies>),
+    (mut unites, mut flotte, bord, mut logistique, mut armes, mut evenements): (
+        ResMut<VueUnites>,
+        ResMut<VueFlotte>,
+        Res<VueBord>,
+        ResMut<VueLogistique>,
+        ResMut<VueArmes>,
+        ResMut<Evenements>,
+    ),
+    (constructions, alertes, organigramme, actions): (
+        Res<VueConstructions>,
+        Res<Alertes>,
+        Res<OrganigrammeVu>,
+        Res<crate::actions::ActionsEnCours>,
+    ),
+    (nucleaires, degats, votes, dissuasion, votants): (
+        Res<crate::nucleaire::Nucleaires>,
+        Res<crate::nucleaire::Degats>,
+        Res<crate::dissuasion::Votes>,
+        Res<crate::dissuasion::Dissuasion>,
+        Res<crate::dissuasion::Votants>,
+    ),
+    (incendies, corps): (Res<Incendies>, Res<Corps>),
+    mut versions: Local<Versions>,
+) {
+    let v = &mut *versions;
+    if v.alertes.0 != alertes.version {
+        v.alertes = Arc::new((alertes.version, alertes.liste.clone()));
+    }
+    if v.votes.version != votes.version || v.votes.liste.len() != votes.liste.len() {
+        v.votes = Arc::new(votes.clone());
+    }
+    if v.dissuasion.0 != dissuasion.version || v.dissuasion.1.missiles.len() != dissuasion.missiles.len() {
+        v.dissuasion = Arc::new((dissuasion.version, dissuasion.vue()));
+    }
+    if degats.version != v.degats.0 {
+        let tiles = degats.tiles.iter().map(|(t, e)| {
+            let d = beta1_common::protocol::DegatsTile { tile: *t, etats: e.etats.clone(), feux: e.feux.clone() };
+            (*t, (e.version, Arc::new(d)))
+        });
+        v.degats = (degats.version, Arc::new(tiles.collect()));
+    }
+    let (u, f, a, e) = (&mut *unites, &mut *flotte, &mut *armes, &mut *evenements);
+    let mut inst = Instantane {
+        tick: tick.0,
+        tiles: zombies_vus(&actives, &zombies),
+        densites: None,
+        ecarts: None,
+        unites: std::mem::take(&mut u.unites),
+        aeronefs: std::mem::take(&mut f.aeronefs),
+        navires: std::mem::take(&mut f.navires),
+        tirs: std::mem::take(&mut e.tirs),
+        explosions: std::mem::take(&mut e.explosions),
+        munitions: std::mem::take(&mut a.munitions),
+        plateformes: std::mem::take(&mut a.plateformes),
+        batiments: std::mem::take(&mut a.batiments),
+        feux: None,
+        corps: None,
+        constructions: constructions.0.clone(),
+        depots: logistique.depots.take(),
+        itineraires: std::mem::take(&mut u.itineraires),
+        cargaisons: logistique.cargaisons.clone(),
+        passagers: bord.passagers.clone(),
+        alertes: v.alertes.clone(),
+        organigramme: organigramme.0.clone(),
+        actions: actions.0.clone(),
+        positions: None,
+        nucleaires: Arc::new(nucleaires.0.clone()),
+        votants: votants.0.len().min(usize::from(u16::MAX)) as u16,
+        votes: v.votes.clone(),
+        dissuasion: v.dissuasion.clone(),
+        degats: v.degats.1.clone(),
+    };
+    if tick.0.is_multiple_of(PERIODE_DENSITES) {
+        inst.feux = feux_vus(&shared, &incendies, &mut v.feux);
+        inst.corps = corps_vus(&corps, &mut v.corps);
+        inst.densites = Some(inst.tiles.iter().map(|(t, z)| (*t, densite(*t, z))).collect());
+        inst.positions = Some(Arc::new(positions(tick.0, &inst.unites, &inst.aeronefs, &inst.navires).encode()));
+        inst.ecarts = Some(ecarts(&donnees, &stocks, &actives, &zombies));
+    }
+    let joueurs = shared.0.client_count().min(usize::from(u16::MAX)) as u16;
+    shared.0.publier_charge(cadence.pourcent(), actives.0.len());
+    let etat = ServerMessage::State { tick: tick.0, joueurs, cadence: cadence.pourcent() };
+    shared.0.broadcast_etat(etat.encode(), Arc::new(inst));
+}
+
+/// Zombies de chaque tile active.
+fn zombies_vus(actives: &TilesActives, zombies: &Query<&Zombies>) -> BTreeMap<TileId, Vec<ZombieInst>> {
+    let mut tiles = BTreeMap::new();
+    for (t, &e) in &actives.0 {
+        if let Ok(z) = zombies.get(e) {
+            let liste = z.liste.iter().map(|z| ZombieInst {
+                id: z.id,
+                local: z.local,
+                cap: z.cap,
+                vitesse: z.vitesse,
+                chasse: z.etat != crate::zombies::Etat::Errance,
+            });
+            tiles.insert(*t, liste.collect());
+        }
+    }
+    tiles
+}
+
+/// Feu des tiles où il est passé, à portée d'une vue ; seules celles qui ont changé depuis le
+/// dernier envoi (`vus`) sont recodées.
+fn feux_vus(shared: &SharedRes, incendies: &Incendies, vus: &mut Feux) -> Option<Arc<Feux>> {
+    let vues = shared.0.vues();
+    for (t, f) in incendies.iter() {
+        if f.nb_brulees == 0 && f.nb_en_feu == 0 {
+            continue;
+        }
+        let c = Pos { tile: t, local: [0.0; 2] };
+        if !vues.iter().any(|v| v.distance(c) <= RAYON_FEUX + 1500.0) {
+            continue;
+        }
+        if vus.get(&t).is_none_or(|(v, _)| *v != f.version) {
+            let etat = FeuTile { tile: t, en_feu: f.en_feu.plages(), brulees: f.brulees.plages() };
+            vus.insert(t, (f.version, Arc::new(etat)));
+        }
+    }
+    (!vus.is_empty()).then(|| Arc::new(vus.clone()))
+}
+
+/// Corps des tiles qui en ont eu ; seules celles qui ont changé (`vus`) sont recodées.
+fn corps_vus(corps: &Corps, vus: &mut CorpsVus) -> Option<Arc<CorpsVus>> {
+    for (t, c) in &corps.tiles {
+        if vus.get(t).is_none_or(|(v, _)| *v != c.version) {
+            let etat = CorpsTile { tile: *t, cases: c.cases.iter().map(|(&k, &n)| (k, n)).collect() };
+            vus.insert(*t, (c.version, Arc::new(etat)));
+        }
+    }
+    (!vus.is_empty()).then(|| Arc::new(vus.clone()))
+}
