@@ -5,12 +5,16 @@
 //! véhicules n'en ont pas : leur équipage n'est pas simulé.
 //!
 //! **Une fois par seconde** ([`PERIODE`]), pas à chaque tick : les jauges changent lentement,
-//! et cela divise leur coût par 20 (P-00). Les **événements ponctuels** (un ami tué près de
-//! soi, le chef de groupe perdu, un zombie abattu, un éclat d'obus ami, une blessure par le
-//! souffle) sont mis en file à chaque tick ([`FileSante`]) et appliqués à la mise à jour
-//! suivante ; leurs effets s'additionnent dans un ordre fixe : l'ordre d'arrivée au cours
-//! d'une seconde ne change pas le résultat. Comme un journal d'événements rejoué à chaque
-//! intervalle de collecte, plutôt qu'une alerte traitée à chaud.
+//! et cela divise leur coût par 20 (P-00). Chaque personne a son tick dans la seconde, tiré de
+//! son numéro ([`creneau`]) : la charge se répartit sur les 20 ticks au lieu de tomber sur un
+//! seul, comme des tâches planifiées étalées plutôt que toutes lancées à la même minute. Un
+//! registre ([`Registre`]) trouve les personnes d'un créneau sans parcourir toutes les autres. Les
+//! **événements ponctuels** (un ami tué près de soi, le chef de groupe perdu, un zombie
+//! abattu, un éclat d'obus ami, une blessure par le souffle) sont mis en file à chaque tick
+//! ([`FileSante`]) et chaque personne lit, à sa mise à jour, ceux arrivés depuis la
+//! précédente ; leurs effets s'additionnent dans un ordre fixe : l'ordre d'arrivée au cours
+//! d'une seconde ne change pas le résultat. Comme un journal d'événements que chaque abonné
+//! relit depuis son dernier passage, plutôt qu'une alerte traitée à chaud.
 //!
 //! - **Besoins** : faim et soif montent (sauf à bord d'un navire, qui nourrit ses passagers) ;
 //!   au-delà du seuil, la personne demande une ration ou de l'eau au dépôt à portée (ou à un
@@ -55,11 +59,11 @@
 //! Le hasard est un hachage de (graine, unité, tick, tirage) : le résultat ne dépend ni des
 //! threads ni de l'ordre d'itération.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{IdRegiment, IdRessource, IdUnite, ReglesSante};
+use beta1_common::catalogue::{IdRegiment, IdRessource, IdUnite, ReglesSante, TypeUnite};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
     CASE_CORPS, CASES_CORPS, S_BLESSE, S_BLESSE_GUERRE, S_DEBANDADE, S_GRAVE, S_INAPTE, S_MALADE, S_OPERE, S_PSYCHIQUE,
@@ -80,6 +84,17 @@ use crate::zombies::{Stocks, Zombies};
 
 /// Période de la mise à jour des jauges (ticks) : 1 s.
 pub const PERIODE: u64 = crate::app::secondes(1);
+
+/// Numéros consécutifs mis à jour au même tick : les membres d'un groupe, créés ensemble, se
+/// suivent en mémoire et ont le plus souvent leur chef dans le même créneau.
+const BLOC: u32 = 32; // analyse: autorise duree-en-ticks : un nombre de numéros d'unités, pas une durée
+
+/// Tick de la période où la personne `numero` est mise à jour (`tick % PERIODE`) : par blocs de
+/// numéros consécutifs ([`BLOC`]) répartis sur la seconde, pour que toute la charge ne tombe
+/// pas sur un tick.
+pub fn creneau(numero: u32) -> u64 {
+    u64::from(numero / BLOC) % PERIODE
+}
 /// Période de la carte de risque sanitaire (ticks) : 1 min de jeu.
 pub const PERIODE_CARTE: u64 = crate::app::secondes(60);
 /// Tick de la carte dans sa période : à l'écart des autres tâches à la minute.
@@ -302,17 +317,51 @@ pub struct Reaffectation {
     pub genre: IdUnite,
 }
 
-/// Événements ponctuels en attente de la prochaine mise à jour.
+/// Événements ponctuels en attente. Chaque personne lit, à sa mise à jour, ceux arrivés depuis
+/// la précédente : les pertes et les éclats sont datés, et oubliés une période après leur
+/// arrivée, quand tous les créneaux les ont lus ; les zombies abattus et les blessures sont à
+/// une personne, et partent à son créneau.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct FileSante {
-    /// Unités perdues : (numéro, (formation, rang), position).
-    pub pertes: Vec<(u32, (u32, u16), Pos)>,
+    /// Unités perdues : (tick, perte).
+    pub pertes: Vec<(u64, UnitePerdue)>,
     /// Zombies abattus, par tireur.
     pub abattus: BTreeMap<u32, u32>,
     /// Blessures venues d'ailleurs : (unité, grave).
     pub blesses: Vec<(u32, bool)>,
-    /// Impacts d'obus amis : (point, rayon d'effet, tirage).
-    pub eclats: Vec<(Pos, f32, u64)>,
+    /// Éclats d'obus amis.
+    pub eclats: Vec<Eclats>,
+}
+
+impl FileSante {
+    /// Retire de la file ce qui n'est qu'aux personnes du créneau `creneau_du_tick` : leurs
+    /// zombies abattus et leurs blessures (aussi ceux d'une unité sans santé, que personne ne
+    /// lirait).
+    fn prendre(&mut self, creneau_du_tick: u64) -> (BTreeMap<u32, u32>, Vec<(u32, bool)>) {
+        let abattus = self.abattus.extract_if(.., |n, _| creneau(*n) == creneau_du_tick).collect();
+        let blesses = self.blesses.extract_if(.., |(n, _)| creneau(*n) == creneau_du_tick).collect();
+        (abattus, blesses)
+    }
+
+    /// Oublie les pertes et les éclats que tous les créneaux ont lus : arrivés une période ou
+    /// plus avant le tick `t`.
+    fn oublier(&mut self, t: u64) {
+        self.pertes.retain(|(c, _)| c + PERIODE > t);
+        self.eclats.retain(|e| e.tick + PERIODE > t);
+    }
+}
+
+/// Éclats d'un obus ami qui a éclaté : ils blessent les fantassins proches.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Eclats {
+    /// Tick de l'impact.
+    pub tick: u64,
+    /// Point d'impact.
+    pub pos: Pos,
+    /// Rayon d'effet (m).
+    pub rayon: f32,
+    /// Tirage propre à cet impact.
+    pub tirage: u64,
 }
 
 /// Carte de risque sanitaire (A-17) : par tile active, une valeur par case de 100 m
@@ -338,7 +387,64 @@ fn case_risque(local: [f32; 2]) -> Option<usize> {
     ((0.0..g).contains(&i) && (0.0..g).contains(&j)).then(|| j as usize * CASES_RISQUE + i as usize)
 }
 
-/// Patients choisis pour une opération à cette seconde : patient → (hôpital, position de l'hôpital).
+/// Registre des personnes (celles qui ont une [`Sante`]), tenu à jour à chaque tick
+/// ([`inscrire`]) : un index secondaire, comme dans une base de données, pour trouver sans tout
+/// parcourir les personnes d'un créneau, les membres d'une formation et les infirmiers. Tiré
+/// de l'état, jamais sauvé : la reprise le reconstruit. Une entité inscrite peut avoir disparu
+/// depuis (elle sort du registre au tick suivant) : qui le lit vérifie qu'elle existe.
+#[derive(Resource, Debug, Default)]
+pub struct Registre {
+    /// Personnes de chaque créneau, par numéro.
+    creneaux: [BTreeMap<u32, Entity>; PERIODE as usize],
+    /// Membres de chaque formation : (rang, numéro, entité), triés (lu, jamais parcouru dans
+    /// son ensemble : une table de hachage suffit).
+    formations: HashMap<u32, Vec<(u16, u32, Entity)>>,
+    /// Infirmiers, par numéro.
+    infirmiers: BTreeMap<u32, Entity>,
+    /// Inscription de chaque entité : (numéro, formation, rang).
+    entites: HashMap<Entity, (u32, u32, u16)>,
+}
+
+impl Registre {
+    /// Inscrit (ou réinscrit) la personne `e`.
+    fn inscrire(&mut self, e: Entity, u: &Unite, infirmier: bool) {
+        self.retirer(e);
+        self.creneaux[creneau(u.numero) as usize].insert(u.numero, e);
+        let membres = self.formations.entry(u.formation).or_default();
+        let k = membres.partition_point(|&(rang, numero, _)| (rang, numero) < (u.rang, u.numero));
+        membres.insert(k, (u.rang, u.numero, e));
+        if infirmier {
+            self.infirmiers.insert(u.numero, e);
+        }
+        self.entites.insert(e, (u.numero, u.formation, u.rang));
+    }
+
+    /// Retire la personne `e`.
+    fn retirer(&mut self, e: Entity) {
+        let Some((numero, formation, rang)) = self.entites.remove(&e) else { return };
+        self.creneaux[creneau(numero) as usize].remove(&numero);
+        if let Some(m) = self.formations.get_mut(&formation) {
+            m.retain(|x| (x.0, x.1) != (rang, numero));
+            if m.is_empty() {
+                self.formations.remove(&formation);
+            }
+        }
+        self.infirmiers.remove(&numero);
+    }
+
+    /// Personnes du créneau `c`, par numéro.
+    fn du_creneau(&self, c: u64) -> Vec<(u32, Entity)> {
+        self.creneaux[(c % PERIODE) as usize].iter().map(|(&n, &e)| (n, e)).collect()
+    }
+
+    /// Membres de la formation `f` : (rang, numéro, entité), par rang.
+    fn membres(&self, f: u32) -> impl Iterator<Item = (u16, u32, Entity)> + '_ {
+        self.formations.get(&f).into_iter().flatten().copied()
+    }
+}
+
+/// Patients du créneau de ce tick choisis pour une opération : patient → (hôpital, position de
+/// l'hôpital).
 #[derive(Resource, Debug, Clone, Default)]
 pub struct Affectations(pub BTreeMap<u32, (u32, Pos)>);
 
@@ -364,12 +470,14 @@ impl Plugin for SantePlugin {
             .init_resource::<FileSante>()
             .init_resource::<CarteSanitaire>()
             .init_resource::<Affectations>()
+            .init_resource::<Registre>()
             .add_message::<UnitePerdue>()
             .add_message::<Blesse>()
             .add_message::<Deces>()
             .add_message::<Reaffectation>()
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
             .add_systems(FixedUpdate, cartographier.in_set(Phase::Perception))
+            .add_systems(FixedUpdate, inscrire.in_set(Phase::Logistique).before(demander))
             .add_systems(
                 FixedUpdate,
                 demander
@@ -430,6 +538,26 @@ fn equiper(
     }
 }
 
+/// Personnes nouvelles, ou dont la formation, le rang ou le type ont changé.
+type Changees = (With<Sante>, Or<(Added<Sante>, Changed<Unite>)>);
+
+/// Tient le registre à jour (phase Logistique) : personnes nouvelles ou changées (formation,
+/// rang, type), retirées. Les formations changent en phase Entrées, les personnes arrivent en
+/// phase Tiles : le registre les voit au tick même.
+fn inscrire(
+    catalogue: Res<Catalogue>,
+    changees: Query<(Entity, &Unite), Changees>,
+    mut retirees: RemovedComponents<Sante>,
+    mut registre: ResMut<Registre>,
+) {
+    for e in retirees.read() {
+        registre.retirer(e);
+    }
+    for (e, u) in &changees {
+        registre.inscrire(e, u, catalogue.unite(u.genre).is_some_and(|t| t.infirmier));
+    }
+}
+
 /// Met en file les événements de ce tick : pertes, zombies abattus, blessures, éclats.
 fn collecter(
     mut pertes: MessageReader<UnitePerdue>,
@@ -441,7 +569,7 @@ fn collecter(
 ) {
     let f = &mut *file;
     for p in pertes.read() {
-        f.pertes.push((p.numero, (p.formation, p.rang), p.pos));
+        f.pertes.push((tick.0, *p));
     }
     for a in abattus.read() {
         *f.abattus.entry(a.tireur).or_insert(0) += 1;
@@ -451,7 +579,7 @@ fn collecter(
     }
     // Obus de tir direct qui éclatent : à leur arrivée, pas à leur départ.
     for (k, i) in impacts.read().enumerate() {
-        f.eclats.push((i.pos, i.rayon, hash3(tick.0, k as u64, 0x45_434c)));
+        f.eclats.push(Eclats { tick: tick.0, pos: i.pos, rayon: i.rayon, tirage: hash3(tick.0, k as u64, 0x45_434c) });
     }
 }
 
@@ -513,16 +641,6 @@ fn cartographier(
         carte.tiles = tiles;
     }
 }
-
-/// Ce que la santé lit d'une personne.
-type Personne = (
-    &'static Unite,
-    Option<&'static Mobile>,
-    Option<&'static ABord>,
-    &'static Ordre,
-    Option<&'static Feu>,
-    &'static mut Sante,
-);
 
 /// Hôpitaux en service : (numéro, position, rayon, lits).
 fn hopitaux(
@@ -601,8 +719,8 @@ pub fn tile_sure(
     true
 }
 
-/// Une fois par seconde, ce que les personnes demandent aux dépôts : vivres, eau, équipement
-/// contre le froid, soins ; et les blessés graves choisis pour une opération.
+/// Ce que les personnes du créneau de ce tick demandent aux dépôts : vivres, eau, équipement
+/// contre le froid, soins ; et celles d'entre elles choisies pour une opération ([`operations`]).
 #[allow(clippy::too_many_arguments)]
 fn demander(
     tick: Res<Tick>,
@@ -612,49 +730,27 @@ fn demander(
     actives: Res<TilesActives>,
     zombies: Query<&Zombies>,
     constructions: Query<&Construction>,
-    personnes: Query<(&Unite, &Mobile, &Sante)>,
+    (registre, personnes): (Res<Registre>, Query<(&Unite, &Mobile, &Sante)>),
     mut affectations: ResMut<Affectations>,
     mut demandes: MessageWriter<Demande>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
-        return;
-    }
     affectations.0.clear();
     let Some(r) = catalogue.sante().copied() else { return };
+    let creneau_du_tick = tick.0 % PERIODE;
+    // Au sol seulement (à bord, ni demande ni opération).
+    let liste: Vec<_> =
+        registre.du_creneau(creneau_du_tick).iter().filter_map(|&(_, e)| personnes.get(e).ok()).collect();
+    if liste.iter().any(|(.., s)| matches!(s.blessure, Blessure::Grave { .. })) {
+        let hop = hopitaux(&catalogue, &r, &fixes, &constructions, &actives, &zombies);
+        let tous = personnes.iter().map(|(u, m, s)| (u.numero, m.pos, s.blessure));
+        affectations.0 = operations(&hop, tous, creneau_du_tick);
+    }
     let heure = horloge.heure(tick.0);
-    let mut liste: Vec<_> = personnes.iter().collect();
-    liste.sort_unstable_by_key(|(u, ..)| u.numero);
     let mut d = |u: &Unite, pos: Pos, ressource: IdRessource, quantite: f32| {
         if quantite > 0.0 {
             demandes.write(Demande { demandeur: u.numero, chantier: false, portee: 0.0, pos, ressource, quantite });
         }
     };
-    // Opérations : les blessés graves dans le rayon d'un hôpital qui a un lit libre, ceux qui
-    // ont le moins de temps d'abord.
-    let hop = hopitaux(&catalogue, &r, &fixes, &constructions, &actives, &zombies);
-    let mut occupes: BTreeMap<u32, u16> = BTreeMap::new();
-    for (_, _, s) in &liste {
-        if let Blessure::Operee { hopital, .. } = s.blessure {
-            *occupes.entry(hopital).or_insert(0) += 1;
-        }
-    }
-    let mut graves: Vec<(u64, u32, Pos)> = liste
-        .iter()
-        .filter_map(|(u, m, s)| match s.blessure {
-            Blessure::Grave { meurt_au } => Some((meurt_au, u.numero, m.pos)),
-            _ => None,
-        })
-        .collect();
-    graves.sort_unstable_by_key(|g| (g.0, g.1));
-    for (_, numero, p) in graves {
-        let libre = hop
-            .iter()
-            .find(|(n, q, rayon, lits)| p.distance(*q) <= *rayon && occupes.get(n).copied().unwrap_or(0) < *lits);
-        if let Some(&(n, q, _, _)) = libre {
-            *occupes.entry(n).or_insert(0) += 1;
-            affectations.0.insert(numero, (n, q));
-        }
-    }
     for (u, m, s) in liste {
         if s.faim > r.seuil_vivres {
             d(u, m.pos, r.ration, 1.0);
@@ -693,6 +789,39 @@ fn demander(
     }
 }
 
+/// Opérations (A-18) : les blessés graves au sol dans le rayon d'un hôpital (`hop`) qui a un lit
+/// libre, ceux qui ont le moins de temps d'abord, tous créneaux confondus ; rend ceux du créneau
+/// `creneau_du_tick` : patient → (hôpital, position de l'hôpital).
+fn operations(
+    hop: &[(u32, Pos, f32, u16)],
+    personnes: impl Iterator<Item = (u32, Pos, Blessure)>,
+    creneau_du_tick: u64,
+) -> BTreeMap<u32, (u32, Pos)> {
+    let mut occupes: BTreeMap<u32, u16> = BTreeMap::new();
+    let mut graves: Vec<(u64, u32, Pos)> = Vec::new();
+    for (numero, pos, blessure) in personnes {
+        match blessure {
+            Blessure::Operee { hopital, .. } => *occupes.entry(hopital).or_insert(0) += 1,
+            Blessure::Grave { meurt_au } => graves.push((meurt_au, numero, pos)),
+            _ => {}
+        }
+    }
+    graves.sort_unstable_by_key(|g| (g.0, g.1));
+    let mut choisis = BTreeMap::new();
+    for (_, numero, p) in graves {
+        let libre = hop
+            .iter()
+            .find(|(n, q, rayon, lits)| p.distance(*q) <= *rayon && occupes.get(n).copied().unwrap_or(0) < *lits);
+        if let Some(&(n, q, _, _)) = libre {
+            *occupes.entry(n).or_insert(0) += 1;
+            if creneau(numero) == creneau_du_tick {
+                choisis.insert(numero, (n, q));
+            }
+        }
+    }
+    choisis
+}
+
 /// Froid ressenti avant protection : 0 au-dessus de la température de froid, 1 un écart
 /// d'échelle plus bas. Le vent et la pluie refroidissent.
 fn froid_brut(r: &ReglesSante, m: beta1_common::protocol::MeteoLocale) -> f32 {
@@ -712,52 +841,65 @@ fn jauge(x: &mut f32, d: f32) {
     *x = (*x + d).clamp(0.0, 1.0);
 }
 
-/// Ce que [`soins`] sait d'une personne.
+/// Un blessé, pour [`soins`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Patient {
     /// Position, au sol (ni à bord ni sans position).
     pos: Option<Pos>,
-    /// Infirmier apte.
-    infirmier: bool,
-    /// Matériel médical de sa réserve (sa trousse, pour un infirmier).
+    /// Matériel médical de sa réserve.
     materiel: f32,
     /// Blessure.
     blessure: Blessure,
 }
 
-/// Soins des infirmiers (A-18), une fois par seconde (`h` : la période en heures) : chaque
-/// blessé au sol, par rang, est pris par l'infirmier apte le plus proche à moins de
-/// `rayon_soins` qui a de quoi (à égalité, le premier). Blessé léger pas encore soigné et sans
-/// matériel : l'infirmier lui donne de sa trousse ce qui manque à un pansement. Blessé grave :
-/// il le stabilise, pour un peu de matériel ; le délai avant sa mort ne court plus qu'à la
-/// vitesse `stabilisation`. Rend (rang, matériel en plus ou en moins, ticks de sursis).
-fn soins(r: &ReglesSante, patients: &[Patient], h: f32) -> Vec<(usize, f32, u64)> {
-    let mut trousses: Vec<(usize, Pos, f32)> = patients
-        .iter()
-        .enumerate()
-        .filter(|(_, p)| p.infirmier)
-        .filter_map(|(k, p)| p.pos.map(|q| (k, q, p.materiel)))
-        .collect();
-    let mut faits = Vec::new();
-    if trousses.is_empty() {
-        return faits;
+impl Patient {
+    /// Ce qu'un infirmier lui donnerait (matériel, ticks de sursis) : blessé léger pas encore
+    /// soigné et sans matériel, ce qui manque à un pansement ; blessé grave, de quoi le
+    /// stabiliser (`h` : la période en heures). Rien sans position au sol.
+    fn besoin(&self, r: &ReglesSante, h: f32) -> Option<(f32, u64)> {
+        self.pos?;
+        match self.blessure {
+            Blessure::Legere { gueri_au: 0 } if self.materiel < r.materiel_legere => {
+                Some((r.materiel_legere - self.materiel, 0))
+            }
+            Blessure::Grave { .. } => Some((
+                r.materiel_stabilisation_par_heure * h,
+                ((1.0 - r.stabilisation) * PERIODE as f32).round() as u64,
+            )),
+            _ => None,
+        }
     }
-    let cout_grave = r.materiel_stabilisation_par_heure * h;
-    let sursis = ((1.0 - r.stabilisation) * PERIODE as f32).round() as u64;
+}
+
+/// Un infirmier apte au sol, pour [`soins`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Infirmier {
+    /// Numéro.
+    numero: u32,
+    /// Entité.
+    entite: Entity,
+    /// Position.
+    pos: Pos,
+    /// Matériel médical de sa trousse.
+    materiel: f32,
+}
+
+/// Soins des infirmiers (A-18), une fois par seconde (`h` : la période en heures) : chaque
+/// blessé au sol, par rang, est pris par l'infirmier le plus proche à moins de `rayon_soins`
+/// qui a de quoi (à égalité, le plus petit numéro). Blessé léger : l'infirmier lui donne de sa
+/// trousse ce qui manque à un pansement. Blessé grave : il le stabilise, pour un peu de
+/// matériel ; le délai avant sa mort ne court plus qu'à la vitesse `stabilisation`. Rend (rang,
+/// matériel en plus, ticks de sursis) ; la trousse des infirmiers diminue dans `infirmiers`.
+fn soins(r: &ReglesSante, patients: &[Patient], infirmiers: &mut [Infirmier], h: f32) -> Vec<(usize, f32, u64)> {
+    let mut faits = Vec::new();
     for (k, p) in patients.iter().enumerate() {
-        let Some(q) = p.pos else { continue };
-        let (besoin, gagne) = match p.blessure {
-            Blessure::Legere { gueri_au: 0 } if p.materiel < r.materiel_legere => (r.materiel_legere - p.materiel, 0),
-            Blessure::Grave { .. } => (cout_grave, sursis),
-            _ => continue,
-        };
-        let choisi = trousses
+        let (Some(q), Some((besoin, gagne))) = (p.pos, p.besoin(r, h)) else { continue };
+        let choisi = infirmiers
             .iter_mut()
-            .filter(|(_, x, m)| q.distance(*x) <= r.rayon_soins && *m >= besoin)
-            .min_by(|a, b| q.distance(a.1).total_cmp(&q.distance(b.1)).then(a.0.cmp(&b.0)));
-        let Some((j, _, m)) = choisi else { continue };
-        *m -= besoin;
-        faits.push((*j, -besoin, 0));
+            .filter(|i| q.distance(i.pos) <= r.rayon_soins && i.materiel >= besoin)
+            .min_by(|a, b| q.distance(a.pos).total_cmp(&q.distance(b.pos)).then(a.numero.cmp(&b.numero)));
+        let Some(i) = choisi else { continue };
+        i.materiel -= besoin;
         // Pansement : le matériel passe dans sa réserve ; stabilisation : le matériel est usé.
         faits.push((k, if gagne == 0 { besoin } else { 0.0 }, gagne));
     }
@@ -776,85 +918,112 @@ fn blesser(s: &mut Sante, r: &ReglesSante, grave: bool, t: u64) {
     }
 }
 
-/// Mise à jour des jauges, une fois par seconde, par numéro croissant.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn mettre_a_jour(
-    tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
-    scenario: Res<ScenarioEnCours>,
-    (meteo, horloge, carte): (Res<Meteo>, Res<Horloge>, Res<CarteSanitaire>),
-    (actives, stocks, donnees): (Res<TilesActives>, Res<Stocks>, Res<Donnees>),
-    zombies: Query<&Zombies>,
-    vehicules: Query<(&Unite, &Mobile), Without<Sante>>,
-    (aeronefs, navires): (Query<&Aeronef>, Query<&crate::navires::Navire>),
-    affectations: Res<Affectations>,
-    mut livraisons: MessageReader<Livraison>,
-    mut file: ResMut<FileSante>,
-    mut personnes: Query<Personne>,
-    (mut deces, mut reaffectations): (MessageWriter<Deces>, MessageWriter<Reaffectation>),
-) {
-    let recues = crate::logistique::livrees(livraisons.read());
-    if !tick.0.is_multiple_of(PERIODE) {
-        return;
+/// Durée d'une période (s).
+const DT: f32 = PERIODE as f32 / beta1_common::protocol::TICKS_PER_SECOND as f32;
+/// Durée d'une période (h) : les taux du catalogue sont par heure.
+const H: f32 = DT / HEURE;
+
+/// Chef de chaque formation des personnes du créneau (D-01 : le plus petit rang des vivants ; un
+/// chef tué est remplacé par le suivant) : (rang, numéro, position au sol).
+type Chefs = BTreeMap<u32, (u16, u32, Option<Pos>)>;
+
+/// Véhicules, aéronefs et navires qui portent des personnes du créneau.
+#[derive(Debug, Default)]
+struct Transports {
+    /// Véhicules terrestres en marche : leurs passagers risquent l'accident.
+    en_marche: BTreeSet<u32>,
+    /// Aéronefs : pas d'accident.
+    volants: BTreeSet<u32>,
+    /// Navires qui nourrissent leurs passagers : tous, sauf les engins de débarquement.
+    nourriciers: BTreeSet<u32>,
+}
+
+/// Ce que la mise à jour d'une personne sait du monde, à ce tick.
+struct Contexte<'a, 'w, 's, 'z> {
+    /// Règles de santé.
+    r: ReglesSante,
+    /// Catalogue.
+    catalogue: &'a Catalogue,
+    /// Tick.
+    t: u64,
+    /// Graine du scénario, pour le hasard.
+    graine: u64,
+    /// Heure (ms UTC), pour la météo.
+    heure: i64,
+    /// Météo.
+    meteo: &'a Meteo,
+    /// Carte de risque sanitaire.
+    carte: &'a CarteSanitaire,
+    /// Tiles actives.
+    actives: &'a TilesActives,
+    /// Zombies des tiles actives.
+    zombies: &'a Query<'w, 's, &'z Zombies>,
+    /// Zombies des tiles inertes.
+    stocks: &'a Stocks,
+    /// Publication de tiles.
+    donnees: &'a Donnees,
+    /// Livraisons de ce tick, par (demandeur, ressource).
+    recues: BTreeMap<(u32, IdRessource), f32>,
+    /// Opérations choisies à ce tick.
+    affectations: &'a Affectations,
+    /// Pertes et éclats en attente.
+    file: &'a FileSante,
+    /// Zombies abattus par les personnes du créneau, par tireur.
+    abattus: BTreeMap<u32, u32>,
+    /// Blessures venues d'ailleurs des personnes du créneau : (unité, grave).
+    blesses: Vec<(u32, bool)>,
+    /// Chef de chaque formation.
+    chefs: Chefs,
+    /// Ce qui porte les personnes du créneau.
+    transports: Transports,
+}
+
+impl Contexte<'_, '_, '_, '_> {
+    /// Aléa uniforme dans [0, 1[ pour l'unité `numero` à ce tick, tirage `sel`.
+    fn alea(&self, numero: u32, sel: u64) -> f32 {
+        alea(self.graine, numero, self.t, sel)
     }
-    let Some(r) = catalogue.sante().copied() else { return };
-    let t = tick.0;
-    let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
-    let heure = horloge.heure(t);
-    let dt = PERIODE as f32 / beta1_common::protocol::TICKS_PER_SECOND as f32;
-    let h = dt / HEURE;
-    let evenements = std::mem::take(&mut *file);
-    // Véhicules terrestres en marche (accidents des passagers) ; aéronefs : pas d'accident.
-    let en_marche: BTreeMap<u32, bool> =
-        vehicules.iter().map(|(u, m)| (u.numero, m.vitesse[0].hypot(m.vitesse[1]) >= ARRET)).collect();
-    let volants: std::collections::BTreeSet<u32> = aeronefs.iter().map(|a| a.numero).collect();
-    // Navires qui nourrissent leurs passagers : tous, sauf les engins de débarquement.
-    let nourriciers: std::collections::BTreeSet<u32> = navires
-        .iter()
-        .filter(|n| catalogue.navire(n.genre).is_some_and(|t| !t.embarcation))
-        .map(|n| n.numero)
-        .collect();
-    let mut liste: Vec<_> = personnes.iter_mut().collect();
-    liste.sort_unstable_by_key(|(u, ..)| u.numero);
-    // Soins des infirmiers, avant les suites des blessures.
-    let patients: Vec<Patient> = liste
-        .iter()
-        .map(|(u, m, a_bord, _, _, s)| Patient {
-            pos: m.filter(|_| a_bord.is_none()).map(|m| m.pos),
-            infirmier: catalogue.unite(u.genre).is_some_and(|t| t.infirmier) && s.peut_travailler(),
-            materiel: s.reserve[1],
-            blessure: s.blessure,
+
+    /// Le chef de sa formation, s'il n'est pas elle, est vivant et à portée.
+    fn chef_a_portee(&self, u: &Unite, pos: Option<Pos>) -> bool {
+        self.chef(u.formation).is_some_and(|(_, n, c)| {
+            n != u.numero && c.zip(pos).is_some_and(|(c, p)| c.distance(p) <= self.r.rayon_chef)
         })
-        .collect();
-    for (rang, materiel, sursis) in soins(&r, &patients, h) {
-        let s = &mut liste[rang].5;
-        s.reserve[1] = (s.reserve[1] + materiel).max(0.0);
-        if let Blessure::Grave { meurt_au } = s.blessure {
-            s.blessure = Blessure::Grave { meurt_au: meurt_au + sursis };
-        }
     }
-    // Chef de chaque formation : le plus petit rang des vivants (D-01 : un chef tué est
-    // remplacé par le suivant) ; formation → (rang, numéro, position au sol).
-    let mut chefs: BTreeMap<u32, (u16, u32, Option<Pos>)> = BTreeMap::new();
-    for (u, m, ..) in &liste {
-        let c = chefs.entry(u.formation).or_insert((u.rang, u.numero, m.map(|m| m.pos)));
-        if (u.rang, u.numero) < (c.0, c.1) {
-            *c = (u.rang, u.numero, m.map(|m| m.pos));
-        }
+
+    /// Chef de la formation `f`, une formation de personnes du créneau.
+    fn chef(&self, f: u32) -> Option<(u16, u32, Option<Pos>)> {
+        self.chefs.get(&f).copied()
     }
-    for (u, m, a_bord, ordre, feu, sante) in liste {
-        let mut s = *sante;
-        let Some(ty) = catalogue.unite(u.genre) else { continue };
+}
+
+/// Ce que fait une personne à cette mise à jour.
+#[derive(Debug, Clone, Copy)]
+struct Activite {
+    /// Position au sol.
+    pos: Option<Pos>,
+    /// Véhicule, aéronef ou navire qui la porte.
+    a_bord: Option<u32>,
+    /// À l'arrêt.
+    arret: bool,
+    /// Elle court.
+    course: bool,
+    /// Au combat : une arme qui a tiré (ou vu un zombie) depuis peu.
+    combat: bool,
+    /// À sa place sur un chantier.
+    chantier: bool,
+    /// À sa place auprès des corps (décontamination, incinération).
+    corps: bool,
+    /// Elle travaille : à sa place, et apte.
+    travail: bool,
+}
+
+impl Activite {
+    /// L'activité d'une personne à ce tick.
+    fn de(t: u64, ty: &TypeUnite, p: (Option<&Mobile>, Option<&ABord>, &Ordre, Option<&Feu>), s: &Sante) -> Activite {
+        let (m, a_bord, ordre, feu) = p;
         let pos = m.map(|m| m.pos);
-        let trait_moral = s.regiment.and_then(|x| catalogue.regiment(x)).map_or(1.0, |x| x.moral);
-        let trait_debandade = s.regiment.and_then(|x| catalogue.regiment(x)).map_or(1.0, |x| x.debandade);
-        let resistance = 1.0 - r.resistance_xp * s.experience;
-        let sel = |k: u64| alea(graine, u.numero, t, k);
-        // Activité.
         let vitesse = m.map_or(0.0, |m| m.vitesse[0].hypot(m.vitesse[1]));
-        let a_l_arret = vitesse < ARRET;
-        let course = vitesse > ty.vitesse_marche * 1.2;
-        let combat = feu.is_some_and(|f| f.dernier() > 0 && t.saturating_sub(f.dernier()) < COMBAT);
         let (chantier, corps) = match (*ordre, pos) {
             (Ordre::Batir { chantier: Some(_), but: Some(b), .. }, Some(p)) => (p.distance(b) < AU_TRAVAIL, false),
             (Ordre::Decontaminer { but: Some(b), .. }, Some(p)) => (false, p.distance(b) < AU_TRAVAIL),
@@ -863,273 +1032,547 @@ fn mettre_a_jour(
             }
             _ => (false, false),
         };
-        let travail = (chantier || corps) && s.peut_travailler();
-        // Livraisons.
-        if recues.get(&(u.numero, r.ration)).is_some_and(|&q| q >= 1.0) {
-            s.faim = 0.0;
+        Activite {
+            pos,
+            a_bord: a_bord.map(|b| b.vehicule),
+            arret: vitesse < ARRET,
+            course: vitesse > ty.vitesse_marche * 1.2,
+            combat: feu.is_some_and(|f| f.dernier() > 0 && t.saturating_sub(f.dernier()) < COMBAT),
+            chantier,
+            corps,
+            travail: (chantier || corps) && s.peut_travailler(),
         }
-        if recues.get(&(u.numero, r.eau)).is_some_and(|&q| q >= r.eau_par_prise * 0.999) {
-            s.soif = 0.0;
-        }
-        if recues.get(&(u.numero, r.vetements)).is_some_and(|&q| q >= 1.0) {
-            s.equipement |= VETEMENTS;
-        }
-        if recues.get(&(u.numero, r.couvertures)).is_some_and(|&q| q >= 1.0) {
-            s.equipement |= COUVERTURE;
-        }
-        s.reserve[0] += recues.get(&(u.numero, r.medicaments)).copied().unwrap_or(0.0);
-        s.reserve[1] += recues.get(&(u.numero, r.materiel)).copied().unwrap_or(0.0);
-        // Besoins ; à bord d'un navire, les vivres et l'eau du bord (G-06).
-        if a_bord.is_some_and(|b| nourriciers.contains(&b.vehicule)) {
-            (s.faim, s.soif) = (0.0, 0.0);
-        } else {
-            jauge(&mut s.faim, r.faim_par_heure * h);
-            jauge(&mut s.soif, r.soif_par_heure * h);
-        }
-        let mut fatigue = 0.0;
-        if !a_l_arret {
-            fatigue += if course { r.fatigue_course_par_heure } else { r.fatigue_marche_par_heure };
-        }
-        if travail {
-            fatigue += r.fatigue_travail_par_heure;
-        }
-        if combat {
-            fatigue += r.fatigue_combat_par_heure;
-        }
-        if fatigue == 0.0 && (a_l_arret || a_bord.is_some()) {
-            fatigue = -r.repos_par_heure;
-        }
-        jauge(&mut s.fatigue, fatigue * h);
-        let pressant = s.faim > r.seuil_besoins || s.soif > r.seuil_besoins || s.fatigue > r.seuil_besoins;
-        // Chef de groupe vivant à portée.
-        let chef = chefs
-            .get(&u.formation)
-            .is_some_and(|&(_, n, c)| n != u.numero && c.zip(pos).is_some_and(|(c, p)| c.distance(p) <= r.rayon_chef));
-        // Moral et usure : les pertes de ce qui s'est passé.
-        let (mut moral, mut usure) = (0.0f32, 0.0f32);
-        if combat {
-            moral -= r.moral_combat_par_heure * h;
-            usure += r.usure_combat_par_heure * h;
-        }
-        if pressant {
-            moral -= r.moral_besoins_par_heure * h;
-        }
-        if corps && s.peut_travailler() {
-            moral -= r.moral_corps_par_heure * h;
-            usure += r.usure_corps_par_heure * h;
-        }
-        for &(numero, (formation, rang), lieu) in &evenements.pertes {
-            if numero == u.numero {
-                continue;
+    }
+
+    /// Au repos : à l'arrêt ou à bord.
+    fn au_repos(&self) -> bool {
+        self.arret || self.a_bord.is_some()
+    }
+}
+
+/// Ce que le plugin des unités doit faire d'une personne mise à jour.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Suite {
+    /// Elle meurt de ses blessures ou de maladie.
+    mort: bool,
+    /// Amputée, elle prend ce poste à l'arrière.
+    reaffectation: Option<IdUnite>,
+}
+
+/// Ce qui peut porter une personne : véhicules (sans santé), aéronefs, navires.
+type Porteurs<'w, 's> = (
+    Query<'w, 's, (&'static Unite, &'static Mobile), Without<Sante>>,
+    Query<'w, 's, &'static Aeronef>,
+    Query<'w, 's, &'static crate::navires::Navire>,
+);
+
+/// Ce que la santé lit d'une personne, en plus d'elle.
+type Personne = (
+    Entity,
+    &'static Unite,
+    Option<&'static Mobile>,
+    Option<&'static ABord>,
+    &'static Ordre,
+    Option<&'static Feu>,
+    &'static mut Sante,
+);
+
+/// Mise à jour des jauges des personnes du créneau de ce tick ([`creneau`]), par numéro
+/// croissant : chacune une fois par seconde.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn mettre_a_jour(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    scenario: Res<ScenarioEnCours>,
+    (meteo, horloge, carte): (Res<Meteo>, Res<Horloge>, Res<CarteSanitaire>),
+    (actives, stocks, donnees): (Res<TilesActives>, Res<Stocks>, Res<Donnees>),
+    zombies: Query<&Zombies>,
+    transports: Porteurs,
+    (registre, affectations): (Res<Registre>, Res<Affectations>),
+    mut livraisons: MessageReader<Livraison>,
+    mut file: ResMut<FileSante>,
+    mut personnes: Query<Personne>,
+    (mut deces, mut reaffectations): (MessageWriter<Deces>, MessageWriter<Reaffectation>),
+) {
+    let recues = crate::logistique::livrees(livraisons.read());
+    let t = tick.0;
+    let (abattus, blesses) = file.prendre(t % PERIODE);
+    if let Some(r) = catalogue.sante().copied() {
+        let lues = lire(&personnes, &registre.du_creneau(t % PERIODE));
+        let chefs = chefs(&registre, &personnes, &lues);
+        soigner(&r, &registre, &mut personnes, &lues);
+        let portes: BTreeSet<u32> = lues.iter().filter_map(|l| l.a_bord).collect();
+        let c = Contexte {
+            r,
+            catalogue: &catalogue,
+            t,
+            graine: scenario.0.as_ref().map_or(0, |s| s.graine),
+            heure: horloge.heure(t),
+            meteo: &meteo,
+            carte: &carte,
+            actives: &actives,
+            zombies: &zombies,
+            stocks: &stocks,
+            donnees: &donnees,
+            recues,
+            affectations: &affectations,
+            file: &file,
+            abattus,
+            blesses,
+            chefs,
+            transports: porteurs(&catalogue, &portes, &transports),
+        };
+        for l in &lues {
+            let Ok((_, u, m, a_bord, ordre, feu, mut sante)) = personnes.get_mut(l.entite) else { continue };
+            let Some(ty) = catalogue.unite(u.genre) else { continue };
+            let mut s = *sante;
+            let suite = une_personne(&c, u, ty, &Activite::de(t, ty, (m, a_bord, ordre, feu), &s), &mut s);
+            if let Some(genre) = suite.reaffectation {
+                reaffectations.write(Reaffectation { unite: u.numero, genre });
             }
-            // Le chef de sa formation : il commandait les vivants.
-            let chef_perdu = formation == u.formation && chefs.get(&formation).is_none_or(|&(r, ..)| rang < r);
-            if chef_perdu {
-                moral -= r.moral_perte_chef;
-                usure += r.usure_perte_chef;
-            } else if pos.is_some_and(|p| p.distance(lieu) <= r.rayon_pertes) {
-                moral -= r.moral_perte_ami;
-                usure += r.usure_perte_ami;
+            if suite.mort {
+                deces.write(Deces { unite: u.numero });
+            }
+            if *sante != s {
+                *sante = s;
             }
         }
-        moral *= trait_moral;
-        if !combat && !pressant {
-            moral += r.moral_repos_par_heure * h;
-            if chef {
-                moral += r.moral_chef_par_heure * h;
-            }
+    }
+    file.oublier(t);
+}
+
+/// Ce que la mise à jour lit d'abord de chaque personne du créneau, en une fois : les accès
+/// par entité coûtent, et les chefs, les soins et les véhicules s'en servent.
+#[derive(Debug, Clone, Copy)]
+struct Lue {
+    /// Numéro.
+    numero: u32,
+    /// Entité.
+    entite: Entity,
+    /// Formation.
+    formation: u32,
+    /// Position au sol.
+    pos: Option<Pos>,
+    /// Véhicule, aéronef ou navire qui la porte.
+    a_bord: Option<u32>,
+    /// Ce que les soins savent d'elle.
+    patient: Patient,
+}
+
+/// Lit les personnes du créneau (`du_creneau`, par numéro) qui existent encore.
+fn lire(personnes: &Query<Personne>, du_creneau: &[(u32, Entity)]) -> Vec<Lue> {
+    du_creneau
+        .iter()
+        .filter_map(|&(_, e)| personnes.get(e).ok())
+        .map(|(e, u, m, a_bord, _, _, s)| Lue {
+            numero: u.numero,
+            entite: e,
+            formation: u.formation,
+            pos: m.map(|m| m.pos),
+            a_bord: a_bord.map(|b| b.vehicule),
+            patient: Patient {
+                pos: m.filter(|_| a_bord.is_none()).map(|m| m.pos),
+                materiel: s.reserve[1],
+                blessure: s.blessure,
+            },
+        })
+        .collect()
+}
+
+/// Chef de chaque formation des personnes du créneau (`lues`) : le premier vivant de ses membres,
+/// par rang (D-01). Il est le plus souvent du créneau, et déjà lu.
+fn chefs(registre: &Registre, personnes: &Query<Personne>, lues: &[Lue]) -> Chefs {
+    let mut chefs = Chefs::new();
+    let mut precedente = None;
+    for l in lues {
+        // Les membres d'une formation se suivent le plus souvent.
+        if precedente.replace(l.formation) == Some(l.formation) || chefs.contains_key(&l.formation) {
+            continue;
         }
-        jauge(&mut s.moral, moral);
-        // Repos en tile sûre : l'usure baisse, le blessé psychique guérit.
-        let sure = (a_l_arret || a_bord.is_some())
-            && !combat
-            && pos.is_some_and(|p| tile_sure(p, &actives, &zombies, &stocks, &donnees));
+        let chef = registre.membres(l.formation).find_map(|(rang, numero, e)| {
+            let pos = match lues.binary_search_by_key(&numero, |x| x.numero) {
+                Ok(k) => lues[k].pos,
+                Err(_) => personnes.get(e).ok()?.2.map(|m| m.pos),
+            };
+            Some((rang, numero, pos))
+        });
+        if let Some(c) = chef {
+            chefs.insert(l.formation, c);
+        }
+    }
+    chefs
+}
+
+/// Soins des infirmiers aux blessés du créneau ([`soins`]), avant les suites des blessures.
+fn soigner(r: &ReglesSante, registre: &Registre, personnes: &mut Query<Personne>, lues: &[Lue]) {
+    // Les infirmiers ne sont cherchés que s'il y a quelqu'un à soigner.
+    if !lues.iter().any(|l| l.patient.besoin(r, H).is_some()) {
+        return;
+    }
+    let mut infirmiers: Vec<Infirmier> = registre
+        .infirmiers
+        .values()
+        .filter_map(|&e| personnes.get(e).ok())
+        .filter(|(.., s)| s.peut_travailler())
+        .filter_map(|(e, u, m, a_bord, .., s)| {
+            let pos = m.filter(|_| a_bord.is_none()).map(|m| m.pos)?;
+            Some(Infirmier { numero: u.numero, entite: e, pos, materiel: s.reserve[1] })
+        })
+        .collect();
+    let avant: Vec<f32> = infirmiers.iter().map(|i| i.materiel).collect();
+    let patients: Vec<Patient> = lues.iter().map(|l| l.patient).collect();
+    let faits = soins(r, &patients, &mut infirmiers, H);
+    for (i, materiel) in infirmiers.iter().zip(avant) {
+        if i.materiel != materiel
+            && let Ok(mut x) = personnes.get_mut(i.entite)
+        {
+            x.6.reserve[1] = i.materiel;
+        }
+    }
+    for (k, materiel, sursis) in faits {
+        let Ok(mut x) = personnes.get_mut(lues[k].entite) else { continue };
+        let s = &mut x.6;
+        s.reserve[1] = (s.reserve[1] + materiel).max(0.0);
+        if let Blessure::Grave { meurt_au } = s.blessure {
+            s.blessure = Blessure::Grave { meurt_au: meurt_au + sursis };
+        }
+    }
+}
+
+/// Ce que la santé sait des véhicules `portes`, qui portent des personnes du créneau.
+fn porteurs(catalogue: &Catalogue, portes: &BTreeSet<u32>, (vehicules, aeronefs, navires): &Porteurs) -> Transports {
+    if portes.is_empty() {
+        return Transports::default();
+    }
+    Transports {
+        en_marche: vehicules
+            .iter()
+            .filter(|(u, m)| portes.contains(&u.numero) && m.vitesse[0].hypot(m.vitesse[1]) >= ARRET)
+            .map(|(u, _)| u.numero)
+            .collect(),
+        volants: aeronefs.iter().filter(|a| portes.contains(&a.numero)).map(|a| a.numero).collect(),
+        nourriciers: navires
+            .iter()
+            .filter(|n| portes.contains(&n.numero) && catalogue.navire(n.genre).is_some_and(|t| !t.embarcation))
+            .map(|n| n.numero)
+            .collect(),
+    }
+}
+
+/// Met à jour une personne `s`, d'après ce qu'elle fait (`a`).
+fn une_personne(c: &Contexte, u: &Unite, ty: &TypeUnite, a: &Activite, s: &mut Sante) -> Suite {
+    let r = &c.r;
+    let regiment = s.regiment.and_then(|x| c.catalogue.regiment(x));
+    let (trait_moral, trait_debandade) = regiment.map_or((1.0, 1.0), |x| (x.moral, x.debandade));
+    let resistance = 1.0 - r.resistance_xp * s.experience;
+    recevoir(c, u.numero, s);
+    let pressant = besoins(c, a, s);
+    let chef = c.chef_a_portee(u, a.pos);
+    // Moral et usure : les pertes de ce qui s'est passé.
+    let (mut moral, mut usure) = (0.0f32, 0.0f32);
+    if a.combat {
+        moral -= r.moral_combat_par_heure * H;
+        usure += r.usure_combat_par_heure * H;
+    }
+    if pressant {
+        moral -= r.moral_besoins_par_heure * H;
+    }
+    if a.corps && s.peut_travailler() {
+        moral -= r.moral_corps_par_heure * H;
+        usure += r.usure_corps_par_heure * H;
+    }
+    (moral, usure) = pertes(c, u, a.pos, (moral, usure));
+    moral *= trait_moral;
+    if !a.combat && !pressant {
+        moral += r.moral_repos_par_heure * H;
+        if chef {
+            moral += r.moral_chef_par_heure * H;
+        }
+    }
+    jauge(&mut s.moral, moral);
+    // Repos en tile sûre : l'usure baisse, le blessé psychique guérit.
+    let sure =
+        a.au_repos() && !a.combat && a.pos.is_some_and(|p| tile_sure(p, c.actives, c.zombies, c.stocks, c.donnees));
+    if sure {
+        usure -= r.usure_repos_par_heure * H;
+    }
+    jauge(&mut s.usure, if usure > 0.0 { usure * resistance } else { usure });
+    psychique(c, u.numero, sure, s);
+    // Expérience : au combat, au travail.
+    let mut xp = 0.0;
+    if a.combat {
+        xp += r.xp_combat_par_heure * H;
+    }
+    if a.travail {
+        xp += r.xp_travail_par_heure * H;
+    }
+    xp += r.xp_abattu * c.abattus.get(&u.numero).copied().unwrap_or(0) as f32;
+    jauge(&mut s.experience, xp);
+    blessures(c, u.numero, a, s);
+    let mut suite = suites_des_blessures(c, u.numero, ty, s);
+    suite.mort = maladie(c, u.numero, ty, a, suite.mort, s);
+    debandade(c, u.numero, a.pos, r.seuil_debandade * trait_debandade, s);
+    effets(r, chef, s);
+    suite
+}
+
+/// Livraisons reçues à ce tick : vivres, eau, équipement contre le froid, soins.
+fn recevoir(c: &Contexte, numero: u32, s: &mut Sante) {
+    let r = &c.r;
+    let recu = |ressource: IdRessource| c.recues.get(&(numero, ressource)).copied();
+    if recu(r.ration).is_some_and(|q| q >= 1.0) {
+        s.faim = 0.0;
+    }
+    if recu(r.eau).is_some_and(|q| q >= r.eau_par_prise * 0.999) {
+        s.soif = 0.0;
+    }
+    if recu(r.vetements).is_some_and(|q| q >= 1.0) {
+        s.equipement |= VETEMENTS;
+    }
+    if recu(r.couvertures).is_some_and(|q| q >= 1.0) {
+        s.equipement |= COUVERTURE;
+    }
+    s.reserve[0] += recu(r.medicaments).unwrap_or(0.0);
+    s.reserve[1] += recu(r.materiel).unwrap_or(0.0);
+}
+
+/// Faim, soif (à bord d'un navire, les vivres et l'eau du bord, G-06) et fatigue ; rend si un
+/// besoin est pressant.
+fn besoins(c: &Contexte, a: &Activite, s: &mut Sante) -> bool {
+    let r = &c.r;
+    if a.a_bord.is_some_and(|v| c.transports.nourriciers.contains(&v)) {
+        (s.faim, s.soif) = (0.0, 0.0);
+    } else {
+        jauge(&mut s.faim, r.faim_par_heure * H);
+        jauge(&mut s.soif, r.soif_par_heure * H);
+    }
+    let mut fatigue = 0.0;
+    if !a.arret {
+        fatigue += if a.course { r.fatigue_course_par_heure } else { r.fatigue_marche_par_heure };
+    }
+    if a.travail {
+        fatigue += r.fatigue_travail_par_heure;
+    }
+    if a.combat {
+        fatigue += r.fatigue_combat_par_heure;
+    }
+    if fatigue == 0.0 && a.au_repos() {
+        fatigue = -r.repos_par_heure;
+    }
+    jauge(&mut s.fatigue, fatigue * H);
+    s.faim > r.seuil_besoins || s.soif > r.seuil_besoins || s.fatigue > r.seuil_besoins
+}
+
+/// Moral et usure, ajoutés à `(moral, usure)`, perdus aux pertes arrivées depuis la dernière
+/// mise à jour : le chef de sa formation (il commandait les vivants), ou un ami tué près d'elle.
+fn pertes(c: &Contexte, u: &Unite, pos: Option<Pos>, (mut moral, mut usure): (f32, f32)) -> (f32, f32) {
+    let r = &c.r;
+    for (_, p) in &c.file.pertes {
+        if p.numero == u.numero {
+            continue;
+        }
+        let chef_perdu = p.formation == u.formation && c.chef(p.formation).is_none_or(|(rang, ..)| p.rang < rang);
+        if chef_perdu {
+            moral -= r.moral_perte_chef;
+            usure += r.usure_perte_chef;
+        } else if pos.is_some_and(|q| q.distance(p.pos) <= r.rayon_pertes) {
+            moral -= r.moral_perte_ami;
+            usure += r.usure_perte_ami;
+        }
+    }
+    (moral, usure)
+}
+
+/// Blessé psychique : il guérit au repos en tile sûre, puis revient juste sous le seuil ; au
+/// seuil d'usure, une personne le devient.
+fn psychique(c: &Contexte, numero: u32, sure: bool, s: &mut Sante) {
+    let r = &c.r;
+    if s.psychique > 0.0 {
         if sure {
-            usure -= r.usure_repos_par_heure * h;
-        }
-        jauge(&mut s.usure, if usure > 0.0 { usure * resistance } else { usure });
-        if s.psychique > 0.0 {
-            if sure {
-                s.psychique = (s.psychique - dt).max(0.0);
-                if s.psychique == 0.0 {
-                    s.usure = (r.seuil_psychique - r.marge_retour).max(0.0);
-                }
-            }
-        } else if s.usure >= r.seuil_psychique && !s.blesse_guerre {
-            s.psychique = r.duree_psychique.max(dt);
-            s.debandade = None;
-            info!("unité {} : blessé psychique au tick {t}", u.numero);
-        }
-        // Expérience : au combat, au travail.
-        let mut xp = 0.0;
-        if combat {
-            xp += r.xp_combat_par_heure * h;
-        }
-        if travail {
-            xp += r.xp_travail_par_heure * h;
-        }
-        xp += r.xp_abattu * evenements.abattus.get(&u.numero).copied().unwrap_or(0) as f32;
-        jauge(&mut s.experience, xp);
-        // Blessures : accidents, éclats d'obus amis, souffle.
-        let accident = r.accident_chantier_par_heure * f32::from(u8::from(chantier && travail))
-            + r.accident_vehicule_par_heure
-                * f32::from(u8::from(
-                    a_bord.is_some_and(|b| !volants.contains(&b.vehicule) && en_marche.get(&b.vehicule) == Some(&true)),
-                ));
-        let mut blessures: Vec<bool> = Vec::new();
-        if accident > 0.0 && sel(1) < accident * h * (1.0 + r.facteur_fatigue * s.fatigue) {
-            blessures.push(sel(2) < r.part_grave);
-        }
-        if let Some(p) = pos {
-            for (k, &(impact, rayon, id)) in evenements.eclats.iter().enumerate() {
-                let d = p.distance(impact);
-                if d < rayon && alea(graine, u.numero, id, 3 + k as u64) < r.eclats * (1.0 - d / rayon) {
-                    blessures.push(alea(graine, u.numero, id, 4 + k as u64) < r.part_grave);
-                }
+            s.psychique = (s.psychique - DT).max(0.0);
+            if s.psychique == 0.0 {
+                s.usure = (r.seuil_psychique - r.marge_retour).max(0.0);
             }
         }
-        blessures.extend(evenements.blesses.iter().filter(|(n, _)| *n == u.numero).map(|&(_, g)| g));
-        for grave in blessures {
-            blesser(&mut s, &r, grave, t);
-            info!("unité {} blessée ({}) au tick {t}", u.numero, if grave { "grave" } else { "légère" });
+    } else if s.usure >= r.seuil_psychique && !s.blesse_guerre {
+        s.psychique = r.duree_psychique.max(DT);
+        s.debandade = None;
+        info!("unité {numero} : blessé psychique au tick {}", c.t);
+    }
+}
+
+/// Nouvelles blessures : accidents (chantier, véhicule en marche), éclats d'obus amis arrivés
+/// depuis la dernière mise à jour, blessures venues d'ailleurs.
+fn blessures(c: &Contexte, numero: u32, a: &Activite, s: &mut Sante) {
+    let (r, t) = (&c.r, c.t);
+    let en_vehicule =
+        a.a_bord.is_some_and(|v| !c.transports.volants.contains(&v) && c.transports.en_marche.contains(&v));
+    let accident = r.accident_chantier_par_heure * f32::from(u8::from(a.chantier && a.travail))
+        + r.accident_vehicule_par_heure * f32::from(u8::from(en_vehicule));
+    let mut nouvelles: Vec<bool> = Vec::new();
+    if accident > 0.0 && c.alea(numero, 1) < accident * H * (1.0 + r.facteur_fatigue * s.fatigue) {
+        nouvelles.push(c.alea(numero, 2) < r.part_grave);
+    }
+    if let Some(p) = a.pos {
+        for e in &c.file.eclats {
+            let d = p.distance(e.pos);
+            if d < e.rayon && alea(c.graine, numero, e.tirage, 3) < r.eclats * (1.0 - d / e.rayon) {
+                nouvelles.push(alea(c.graine, numero, e.tirage, 4) < r.part_grave);
+            }
         }
-        // Soins et suites des blessures.
-        let mut mort = false;
-        match s.blessure {
-            Blessure::Aucune => {}
-            Blessure::Legere { gueri_au: 0 } => {
-                if s.reserve[1] >= r.materiel_legere {
-                    s.reserve[1] -= r.materiel_legere;
-                    s.blessure = Blessure::Legere { gueri_au: t + crate::app::ticks_de(r.duree_legere) };
-                }
+    }
+    nouvelles.extend(c.blesses.iter().filter(|(n, _)| *n == numero).map(|&(_, g)| g));
+    for grave in nouvelles {
+        blesser(s, r, grave, t);
+        info!("unité {numero} blessée ({}) au tick {t}", if grave { "grave" } else { "légère" });
+    }
+}
+
+/// Soins et suites des blessures : pansement, guérison, opération si elle a été choisie (et
+/// que la réserve suffit), mort sans elle, convalescence, amputation.
+fn suites_des_blessures(c: &Contexte, numero: u32, ty: &TypeUnite, s: &mut Sante) -> Suite {
+    let (r, t) = (&c.r, c.t);
+    let mut suite = Suite::default();
+    match s.blessure {
+        Blessure::Aucune => {}
+        Blessure::Legere { gueri_au: 0 } => {
+            if s.reserve[1] >= r.materiel_legere {
+                s.reserve[1] -= r.materiel_legere;
+                s.blessure = Blessure::Legere { gueri_au: t + crate::app::ticks_de(r.duree_legere) };
             }
-            Blessure::Legere { gueri_au } => {
-                if t >= gueri_au {
-                    s.blessure = Blessure::Aucune;
-                }
+        }
+        Blessure::Legere { gueri_au } => {
+            if t >= gueri_au {
+                s.blessure = Blessure::Aucune;
             }
-            Blessure::Grave { meurt_au } => {
-                let soins = s.reserve[0] >= r.medicaments_chirurgie && s.reserve[1] >= r.materiel_chirurgie;
-                if let (Some(&(hopital, _)), true) = (affectations.0.get(&u.numero), soins) {
-                    s.reserve[0] -= r.medicaments_chirurgie;
-                    s.reserve[1] -= r.materiel_chirurgie;
-                    s.blessure = Blessure::Operee { hopital, fin: t + crate::app::ticks_de(r.duree_chirurgie) };
-                    info!("unité {} opérée à l'hôpital {hopital:#x} au tick {t}", u.numero);
-                } else if t >= meurt_au {
-                    mort = true;
-                    info!("unité {} morte de ses blessures au tick {t}", u.numero);
-                }
+        }
+        Blessure::Grave { meurt_au } => {
+            let soins = s.reserve[0] >= r.medicaments_chirurgie && s.reserve[1] >= r.materiel_chirurgie;
+            if let (Some(&(hopital, _)), true) = (c.affectations.0.get(&numero), soins) {
+                s.reserve[0] -= r.medicaments_chirurgie;
+                s.reserve[1] -= r.materiel_chirurgie;
+                s.blessure = Blessure::Operee { hopital, fin: t + crate::app::ticks_de(r.duree_chirurgie) };
+                info!("unité {numero} opérée à l'hôpital {hopital:#x} au tick {t}");
+            } else if t >= meurt_au {
+                suite.mort = true;
+                info!("unité {numero} morte de ses blessures au tick {t}");
             }
-            Blessure::Operee { fin, .. } => {
-                if t >= fin {
-                    let amputee = sel(5) < r.part_amputation;
-                    s.blessure =
-                        Blessure::Convalescence { fin: t + crate::app::ticks_de(r.duree_convalescence), amputee };
-                }
+        }
+        Blessure::Operee { fin, .. } => {
+            if t >= fin {
+                let amputee = c.alea(numero, 5) < r.part_amputation;
+                s.blessure = Blessure::Convalescence { fin: t + crate::app::ticks_de(r.duree_convalescence), amputee };
             }
-            Blessure::Convalescence { fin, amputee } => {
-                if t >= fin {
-                    s.blessure = Blessure::Aucune;
-                    if amputee {
-                        // Il reste militaire, non combattant, et perd son expérience.
-                        s.experience = 0.0;
-                        match ty.reaffectation {
-                            Some(genre) => {
-                                reaffectations.write(Reaffectation { unite: u.numero, genre });
-                                info!("unité {} amputée, réaffectée au tick {t}", u.numero);
-                            }
-                            None => {
-                                s.blesse_guerre = true;
-                                info!("unité {} amputée, blessé de guerre au tick {t}", u.numero);
-                            }
+        }
+        Blessure::Convalescence { fin, amputee } => {
+            if t >= fin {
+                s.blessure = Blessure::Aucune;
+                if amputee {
+                    // Il reste militaire, non combattant, et perd son expérience.
+                    s.experience = 0.0;
+                    match ty.reaffectation {
+                        Some(genre) => {
+                            suite.reaffectation = Some(genre);
+                            info!("unité {numero} amputée, réaffectée au tick {t}");
+                        }
+                        None => {
+                            s.blesse_guerre = true;
+                            info!("unité {numero} amputée, blessé de guerre au tick {t}");
                         }
                     }
                 }
             }
         }
-        // Maladie.
-        match s.malade {
-            None if !mort => {
-                let mut froid = pos.map_or(0.0, |p| froid_brut(&r, meteo.au_point(p, heure)));
-                if s.equipement & VETEMENTS != 0 {
-                    froid *= 1.0 - r.protection_vetements;
-                }
-                if s.equipement & COUVERTURE != 0 {
-                    froid *= 1.0 - r.protection_couvertures;
-                }
-                if a_bord.is_some() {
-                    froid *= 1.0 - r.protection_abri;
-                }
-                let mut risque = r.risque_fond + pos.map_or(0.0, |p| carte.en(p));
-                if corps && !ty.sanitaire {
-                    risque += r.risque_decontamination;
-                }
-                let p = r.maladie_par_heure * h * risque * (1.0 + froid) * (1.0 + s.faim + s.fatigue);
-                if sel(6) < p {
-                    s.malade = Some(0);
-                    info!("unité {} malade au tick {t}", u.numero);
-                }
-            }
-            Some(0) => {
-                if s.reserve[0] >= r.medicaments_maladie {
-                    s.reserve[0] -= r.medicaments_maladie;
-                    s.malade = Some(t + crate::app::ticks_de(r.duree_guerison));
-                } else if sel(7) < r.mortalite_par_heure * h {
-                    mort = true;
-                    info!("unité {} morte de maladie au tick {t}", u.numero);
-                }
-            }
-            Some(fin) if t >= fin => s.malade = None,
-            Some(_) | None => {}
-        }
-        // Débandade : sous le seuil (réduit par le régiment), elle fuit ce qui la menace.
-        let seuil = r.seuil_debandade * trait_debandade;
-        if s.inapte() {
-            s.debandade = None;
-        } else if s.debandade.is_some() {
-            if s.moral >= r.sortie_debandade {
-                s.debandade = None;
-                info!("unité {} se ressaisit au tick {t}", u.numero);
-            }
-        } else if s.moral < seuil
-            && let Some(p) = pos
-        {
-            let menace = plus_proche_zombie(p, RAYON_MENACE, &actives, &zombies);
-            let v = menace.map_or([0.0, 0.0], |z| z.vector_to(p));
-            let n = v[0].hypot(v[1]);
-            let fuite = if n > 0.0 {
-                p.offset([v[0] / n * r.distance_fuite, v[1] / n * r.distance_fuite])
-            } else {
-                // Rien en vue : elle se terre sur place.
-                p
-            };
-            s.debandade = Some(fuite);
-            info!("unité {} se débande au tick {t}", u.numero);
-        }
-        // Effets.
-        let diminue = matches!(s.blessure, Blessure::Legere { .. }) || s.malade.is_some();
-        let mut precision = 1.0 + r.precision_xp * s.experience;
-        if chef {
-            precision *= 1.0 + r.precision_chef;
-        }
-        if diminue {
-            precision *= r.malus;
-        }
-        s.precision = precision;
-        s.vitesse = match s.blessure {
-            Blessure::Grave { .. } => r.vitesse_grave,
-            Blessure::Operee { .. } => 0.0,
-            _ if diminue => r.malus,
-            _ => 1.0,
-        };
-        if mort {
-            deces.write(Deces { unite: u.numero });
-        }
-        if *sante != s {
-            let mut sante = sante;
-            *sante = s;
-        }
     }
+    suite
+}
+
+/// Maladie (A-17) : chance de tomber malade (risque sanitaire, froid, faim et fatigue),
+/// guérison par les médicaments, sinon une chance de mourir. Rend `mort`, ou la mort de maladie.
+fn maladie(c: &Contexte, numero: u32, ty: &TypeUnite, a: &Activite, mort: bool, s: &mut Sante) -> bool {
+    let (r, t) = (&c.r, c.t);
+    match s.malade {
+        None if !mort => {
+            let mut froid = a.pos.map_or(0.0, |p| froid_brut(r, c.meteo.au_point(p, c.heure)));
+            if s.equipement & VETEMENTS != 0 {
+                froid *= 1.0 - r.protection_vetements;
+            }
+            if s.equipement & COUVERTURE != 0 {
+                froid *= 1.0 - r.protection_couvertures;
+            }
+            if a.a_bord.is_some() {
+                froid *= 1.0 - r.protection_abri;
+            }
+            let mut risque = r.risque_fond + a.pos.map_or(0.0, |p| c.carte.en(p));
+            if a.corps && !ty.sanitaire {
+                risque += r.risque_decontamination;
+            }
+            let p = r.maladie_par_heure * H * risque * (1.0 + froid) * (1.0 + s.faim + s.fatigue);
+            if c.alea(numero, 6) < p {
+                s.malade = Some(0);
+                info!("unité {numero} malade au tick {t}");
+            }
+        }
+        Some(0) => {
+            if s.reserve[0] >= r.medicaments_maladie {
+                s.reserve[0] -= r.medicaments_maladie;
+                s.malade = Some(t + crate::app::ticks_de(r.duree_guerison));
+            } else if c.alea(numero, 7) < r.mortalite_par_heure * H {
+                info!("unité {numero} morte de maladie au tick {t}");
+                return true;
+            }
+        }
+        Some(fin) if t >= fin => s.malade = None,
+        Some(_) | None => {}
+    }
+    mort
+}
+
+/// Débandade : sous le `seuil` (réduit par le régiment), elle fuit ce qui la menace, jusqu'à
+/// retrouver un moral suffisant ; une personne inapte ne se débande pas.
+fn debandade(c: &Contexte, numero: u32, pos: Option<Pos>, seuil: f32, s: &mut Sante) {
+    let (r, t) = (&c.r, c.t);
+    if s.inapte() {
+        s.debandade = None;
+    } else if s.debandade.is_some() {
+        if s.moral >= r.sortie_debandade {
+            s.debandade = None;
+            info!("unité {numero} se ressaisit au tick {t}");
+        }
+    } else if s.moral < seuil
+        && let Some(p) = pos
+    {
+        let menace = plus_proche_zombie(p, RAYON_MENACE, c.actives, c.zombies);
+        let v = menace.map_or([0.0, 0.0], |z| z.vector_to(p));
+        let n = v[0].hypot(v[1]);
+        let fuite = if n > 0.0 {
+            p.offset([v[0] / n * r.distance_fuite, v[1] / n * r.distance_fuite])
+        } else {
+            // Rien en vue : elle se terre sur place.
+            p
+        };
+        s.debandade = Some(fuite);
+        info!("unité {numero} se débande au tick {t}");
+    }
+}
+
+/// Effets sur le tir et la marche : expérience, chef à portée, blessure, maladie.
+fn effets(r: &ReglesSante, chef: bool, s: &mut Sante) {
+    let diminue = matches!(s.blessure, Blessure::Legere { .. }) || s.malade.is_some();
+    let mut precision = 1.0 + r.precision_xp * s.experience;
+    if chef {
+        precision *= 1.0 + r.precision_chef;
+    }
+    if diminue {
+        precision *= r.malus;
+    }
+    s.precision = precision;
+    s.vitesse = match s.blessure {
+        Blessure::Grave { .. } => r.vitesse_grave,
+        Blessure::Operee { .. } => 0.0,
+        _ if diminue => r.malus,
+        _ => 1.0,
+    };
 }
 
 crate::sauvegarde::format::sauver_struct!(Sante {
@@ -1151,6 +1594,8 @@ crate::sauvegarde::format::sauver_struct!(Sante {
     vitesse
 });
 crate::sauvegarde::format::sauver_struct!(FileSante { pertes, abattus, blesses, eclats });
+crate::sauvegarde::format::sauver_struct!(UnitePerdue { numero, formation, rang, pos });
+crate::sauvegarde::format::sauver_struct!(Eclats { tick, pos, rayon, tirage });
 crate::sauvegarde::format::sauver_struct!(CarteSanitaire { tiles });
 
 impl crate::sauvegarde::format::Sauver for Blessure {
@@ -1223,38 +1668,52 @@ mod tests {
         (r.rayon_soins, r.trousse, r.stabilisation, r.materiel_stabilisation_par_heure) = (30.0, 3.0, 0.25, 0.25);
         r.materiel_legere = 0.2;
         let o = Pos { tile: TileId { ix: 104, iy: 6848 }, local: [0.0, 0.0] };
-        let p = |pos: Option<Pos>, infirmier: bool, materiel: f32, blessure: Blessure| Patient {
-            pos,
-            infirmier,
-            materiel,
-            blessure,
-        };
+        let p = |pos: Option<Pos>, materiel: f32, blessure: Blessure| Patient { pos, materiel, blessure };
         let h = 1.0 / 3600.0;
         let patients = [
-            // L'infirmier, sa trousse pleine.
-            p(Some(o), true, 3.0, Blessure::Aucune),
+            // Un indemne.
+            p(Some(o), 3.0, Blessure::Aucune),
             // Un blessé léger sans matériel à 10 m, un autre à 50 m (trop loin).
-            p(Some(o.offset([10.0, 0.0])), false, 0.0, Blessure::Legere { gueri_au: 0 }),
-            p(Some(o.offset([50.0, 0.0])), false, 0.0, Blessure::Legere { gueri_au: 0 }),
+            p(Some(o.offset([10.0, 0.0])), 0.0, Blessure::Legere { gueri_au: 0 }),
+            p(Some(o.offset([50.0, 0.0])), 0.0, Blessure::Legere { gueri_au: 0 }),
             // Un blessé grave à 20 m ; un autre à bord (sans position au sol).
-            p(Some(o.offset([0.0, 20.0])), false, 0.0, Blessure::Grave { meurt_au: 1000 }),
-            p(None, false, 0.0, Blessure::Grave { meurt_au: 1000 }),
+            p(Some(o.offset([0.0, 20.0])), 0.0, Blessure::Grave { meurt_au: 1000 }),
+            p(None, 0.0, Blessure::Grave { meurt_au: 1000 }),
         ];
-        let faits = soins(&r, &patients, h);
+        // L'infirmier, sa trousse pleine ; un autre à 25 m, plus loin de chacun.
+        let infirmier = |numero: u32, pos: Pos, materiel: f32| Infirmier {
+            numero,
+            entite: Entity::from_raw_u32(numero).unwrap(),
+            pos,
+            materiel,
+        };
+        let mut infirmiers = [infirmier(1, o, 3.0), infirmier(2, o.offset([-25.0, 0.0]), 3.0)];
+        let faits = soins(&r, &patients, &mut infirmiers, h);
         // Pansement : 0,2 de la trousse au blessé léger proche.
         assert!(faits.iter().any(|&(k, m, s)| k == 1 && (m - 0.2).abs() < 1e-6 && s == 0));
-        assert!(!faits.iter().any(|&(k, ..)| k == 2 || k == 4));
+        assert!(!faits.iter().any(|&(k, ..)| k == 0 || k == 2 || k == 4));
         // Stabilisation : le délai ne court plus qu'au quart, 15 ticks de sursis par seconde.
         assert!(faits.iter().any(|&(k, m, s)| k == 3 && m == 0.0 && s == 15));
-        // La trousse paie les deux.
-        let pris: f32 = faits.iter().filter(|f| f.0 == 0).map(|f| f.1).sum();
-        assert!((pris + 0.2 + 0.25 * h).abs() < 1e-6, "{pris}");
-        // Trousse vide, ou infirmier inapte : rien.
-        let mut vide = patients;
-        vide[0].materiel = 0.0;
-        assert!(soins(&r, &vide, h).is_empty());
-        vide[0] = p(Some(o), false, 3.0, Blessure::Aucune);
-        assert!(soins(&r, &vide, h).is_empty());
+        // La trousse du plus proche paie les deux.
+        assert!((infirmiers[0].materiel - (3.0 - 0.2 - 0.25 * h)).abs() < 1e-6, "{:?}", infirmiers[0]);
+        assert_eq!(infirmiers[1].materiel, 3.0);
+        // Trousses vides : rien.
+        let mut vides = [infirmier(1, o, 0.0)];
+        assert!(soins(&r, &patients, &mut vides, h).is_empty());
+        assert!(soins(&r, &patients, &mut [], h).is_empty());
+    }
+
+    #[test]
+    fn creneaux_par_blocs_repartis_sur_la_seconde() {
+        // Un bloc de numéros consécutifs partage son créneau.
+        assert!((0..BLOC).all(|n| creneau(n) == 0));
+        assert_eq!(creneau(BLOC), 1);
+        // Chaque créneau a autant de numéros, sur une période de blocs.
+        let mut par_creneau = [0u32; PERIODE as usize];
+        for n in 0..BLOC * PERIODE as u32 * 3 {
+            par_creneau[creneau(n) as usize] += 1;
+        }
+        assert!(par_creneau.iter().all(|&k| k == 3 * BLOC), "{par_creneau:?}");
     }
 
     #[test]
