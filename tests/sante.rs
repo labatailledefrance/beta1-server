@@ -1,6 +1,6 @@
 //! Santé, moral et usure (A-16 à A-18) : vivres au dépôt et alerte sans dépôt, blessé grave
-//! opéré à l'hôpital de campagne ou mort sans lui, débandade, décontamination, mises à jour
-//! étalées sur la seconde, déterminisme.
+//! opéré à l'hôpital de campagne ou mort sans lui, pansement par l'infirmier, débandade,
+//! décontamination, mises à jour étalées sur la seconde, déterminisme.
 
 mod commun;
 
@@ -22,12 +22,14 @@ use beta1_server::unites::{OrdreJoueur, Unite};
 
 /// Tile des groupes (tiles d'essai : bâti pour i < 100, rivière en j = 250, mer en j = 0).
 const T: TileId = TileId { ix: 146, iy: 6837 };
-/// Numéros (à partir de 1) : huit fantassins près du dépôt et de l'hôpital, puis un fusilier isolé.
+/// Numéros (à partir de 1) : huit fantassins près du dépôt et de l'hôpital, puis un fusilier isolé,
+/// puis un infirmier à côté des huit.
 const ISOLE: u32 = 9;
+const INFIRMIER: u32 = 10;
 
 /// Mod `base` et un mod d'essai : un groupe de combat en (-100, 100) de `T`, à côté d'un dépôt
 /// (vivres, eau, soins) et d'un hôpital de campagne bâti ; un fusilier seul en (300, 300), loin
-/// de tout ; sans zombie. Règles de santé de `base`, sauf un délai de chirurgie d'une minute et
+/// de tout ; un infirmier seul en (-90, 100) ; sans zombie. Règles de santé de `base`, sauf un délai de chirurgie d'une minute et
 /// un ramassage des corps d'un par seconde.
 fn catalogue() -> Catalogue {
     let d = commun::dossier();
@@ -63,6 +65,11 @@ zone = "LAMB93"
 x = 146800.0
 y = 6837800.0
 membres = ["fusilier"]
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146410.0
+y = 6837600.0
+membres = ["infirmier"]
 [[scenario.depots]]
 zone = "LAMB93"
 x = 146420.0
@@ -127,7 +134,7 @@ fn alertes(a: &App) -> Vec<(u32, GenreAlerte)> {
 fn chacun_a_sa_sante_sauf_les_vehicules() {
     let mut a = monde(2);
     let v = santes(&mut a);
-    assert_eq!(v.len(), 9);
+    assert_eq!(v.len(), 10);
     assert!(v.iter().all(|(_, s)| s.moral == 1.0 && s.fatigue == 0.0 && s.experience == 0.0));
 }
 
@@ -173,6 +180,27 @@ fn blesse_grave_opere_a_l_hopital_ou_mort_sans() {
     assert!(sante(&mut a, ISOLE).is_none());
     assert_eq!(a.world().resource::<Corps>().total(), corps + 1);
     assert!(sante(&mut a, 2).is_some());
+}
+
+#[test]
+fn l_infirmier_panse_un_blesse_leger() {
+    let mut a = monde(2);
+    // Sans matériel médical au dépôt, le pansement ne peut venir que de sa trousse.
+    let materiel = ressource(&a, "materiel-medical");
+    let mut q = a.world_mut().query::<&mut Depot>();
+    for mut d in q.iter_mut(a.world_mut()) {
+        d.stocks.retain(|x| x.0 != materiel);
+    }
+    let pansement = a.world().resource::<Catalogue>().sante().unwrap().materiel_legere;
+    changer(&mut a, &[INFIRMIER], |s| s.reserve[1] = 3.0);
+    // Le blessé et l'infirmier sont du même créneau : les soins passent par leurs santés lues.
+    assert_eq!(creneau(3), creneau(INFIRMIER));
+    changer(&mut a, &[3], |s| s.blessure = Blessure::Legere { gueri_au: 0 });
+    app::avancer_de(&mut a, PERIODE);
+    let s = sante(&mut a, 3).unwrap();
+    assert!(matches!(s.blessure, Blessure::Legere { gueri_au } if gueri_au > 0), "pansé : {s:?}");
+    assert_eq!(s.reserve[1], 0.0, "le pansement employé");
+    assert_eq!(sante(&mut a, INFIRMIER).unwrap().reserve[1], 3.0 - pansement, "pris à sa trousse");
 }
 
 #[test]
@@ -224,7 +252,7 @@ fn meme_hash_a_1_et_4_threads() {
         (a.world().resource::<StateHash>().0, santes(&mut a).len())
     };
     let un = hash(1);
-    assert_eq!(un.1, 8);
+    assert_eq!(un.1, 9);
     assert_eq!(un, hash(4));
 }
 
