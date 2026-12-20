@@ -394,8 +394,9 @@ fn case_risque(local: [f32; 2]) -> Option<usize> {
 /// depuis (elle sort du registre au tick suivant) : qui le lit vérifie qu'elle existe.
 #[derive(Resource, Debug, Default)]
 pub struct Registre {
-    /// Personnes de chaque créneau, par numéro.
-    creneaux: [BTreeMap<u32, Entity>; PERIODE as usize],
+    /// Personnes de chaque créneau, par numéro croissant : lues d'affilée à chaque tick,
+    /// rarement changées.
+    creneaux: [Vec<(u32, Entity)>; PERIODE as usize],
     /// Membres de chaque formation : (rang, numéro, entité), triés (lu, jamais parcouru dans
     /// son ensemble : une table de hachage suffit).
     formations: HashMap<u32, Vec<(u16, u32, Entity)>>,
@@ -409,7 +410,11 @@ impl Registre {
     /// Inscrit (ou réinscrit) la personne `e`.
     fn inscrire(&mut self, e: Entity, u: &Unite, infirmier: bool) {
         self.retirer(e);
-        self.creneaux[creneau(u.numero) as usize].insert(u.numero, e);
+        let c = &mut self.creneaux[creneau(u.numero) as usize];
+        match c.binary_search_by_key(&u.numero, |x| x.0) {
+            Ok(k) => c[k].1 = e,
+            Err(k) => c.insert(k, (u.numero, e)),
+        }
         let membres = self.formations.entry(u.formation).or_default();
         let k = membres.partition_point(|&(rang, numero, _)| (rang, numero) < (u.rang, u.numero));
         membres.insert(k, (u.rang, u.numero, e));
@@ -422,7 +427,10 @@ impl Registre {
     /// Retire la personne `e`.
     fn retirer(&mut self, e: Entity) {
         let Some((numero, formation, rang)) = self.entites.remove(&e) else { return };
-        self.creneaux[creneau(numero) as usize].remove(&numero);
+        let c = &mut self.creneaux[creneau(numero) as usize];
+        if let Ok(k) = c.binary_search_by_key(&numero, |x| x.0) {
+            c.remove(k);
+        }
         if let Some(m) = self.formations.get_mut(&formation) {
             m.retain(|x| (x.0, x.1) != (rang, numero));
             if m.is_empty() {
@@ -433,8 +441,8 @@ impl Registre {
     }
 
     /// Personnes du créneau `c`, par numéro.
-    fn du_creneau(&self, c: u64) -> Vec<(u32, Entity)> {
-        self.creneaux[(c % PERIODE) as usize].iter().map(|(&n, &e)| (n, e)).collect()
+    fn du_creneau(&self, c: u64) -> &[(u32, Entity)] {
+        &self.creneaux[(c % PERIODE) as usize]
     }
 
     /// Membres de la formation `f` : (rang, numéro, entité), par rang.
@@ -1019,34 +1027,37 @@ struct Activite {
 }
 
 impl Activite {
-    /// L'activité d'une personne à ce tick.
-    fn de(t: u64, ty: &TypeUnite, p: (Option<&Mobile>, Option<&ABord>, &Ordre, Option<&Feu>), s: &Sante) -> Activite {
-        let (m, a_bord, ordre, feu) = p;
-        let pos = m.map(|m| m.pos);
-        let vitesse = m.map_or(0.0, |m| m.vitesse[0].hypot(m.vitesse[1]));
-        let (chantier, corps) = match (*ordre, pos) {
-            (Ordre::Batir { chantier: Some(_), but: Some(b), .. }, Some(p)) => (p.distance(b) < AU_TRAVAIL, false),
-            (Ordre::Decontaminer { but: Some(b), .. }, Some(p)) => (false, p.distance(b) < AU_TRAVAIL),
-            (Ordre::Incinerer { etape: crate::unites::EtapeIncineration::Cherche, but: Some(b), .. }, Some(p)) => {
-                (false, p.distance(b) < AU_TRAVAIL)
-            }
-            _ => (false, false),
-        };
+    /// L'activité à ce tick de la personne lue `l`, de santé `s`.
+    fn de(t: u64, ty: &TypeUnite, l: &Lue, s: &Sante) -> Activite {
+        let vitesse = l.mobile.map_or(0.0, |m| m.vitesse[0].hypot(m.vitesse[1]));
         Activite {
-            pos,
-            a_bord: a_bord.map(|b| b.vehicule),
+            pos: l.mobile.map(|m| m.pos),
+            a_bord: l.a_bord,
             arret: vitesse < ARRET,
             course: vitesse > ty.vitesse_marche * 1.2,
-            combat: feu.is_some_and(|f| f.dernier() > 0 && t.saturating_sub(f.dernier()) < COMBAT),
-            chantier,
-            corps,
-            travail: (chantier || corps) && s.peut_travailler(),
+            combat: l.dernier > 0 && t.saturating_sub(l.dernier) < COMBAT,
+            chantier: l.chantier,
+            corps: l.corps,
+            travail: (l.chantier || l.corps) && s.peut_travailler(),
         }
     }
 
     /// Au repos : à l'arrêt ou à bord.
     fn au_repos(&self) -> bool {
         self.arret || self.a_bord.is_some()
+    }
+}
+
+/// À sa place sur un chantier, auprès des corps (décontamination, incinération) : d'après son
+/// ordre et sa position au sol.
+fn au_travail(ordre: &Ordre, pos: Option<Pos>) -> (bool, bool) {
+    match (*ordre, pos) {
+        (Ordre::Batir { chantier: Some(_), but: Some(b), .. }, Some(p)) => (p.distance(b) < AU_TRAVAIL, false),
+        (Ordre::Decontaminer { but: Some(b), .. }, Some(p)) => (false, p.distance(b) < AU_TRAVAIL),
+        (Ordre::Incinerer { etape: crate::unites::EtapeIncineration::Cherche, but: Some(b), .. }, Some(p)) => {
+            (false, p.distance(b) < AU_TRAVAIL)
+        }
+        _ => (false, false),
     }
 }
 
@@ -1098,9 +1109,9 @@ fn mettre_a_jour(
     let t = tick.0;
     let (abattus, blesses) = file.prendre(t % PERIODE);
     if let Some(r) = catalogue.sante().copied() {
-        let lues = lire(&personnes, &registre.du_creneau(t % PERIODE));
-        let chefs = chefs(&registre, &personnes, &lues);
-        soigner(&r, &registre, &mut personnes, &lues);
+        let mut lues = lire(&personnes, registre.du_creneau(t % PERIODE));
+        let chefs = chefs(&registre, &personnes, &lues, &file.pertes);
+        soigner(&r, &registre, &mut personnes, &mut lues);
         let portes: BTreeSet<u32> = lues.iter().filter_map(|l| l.a_bord).collect();
         let c = Contexte {
             r,
@@ -1123,40 +1134,62 @@ fn mettre_a_jour(
             transports: porteurs(&catalogue, &portes, &transports),
         };
         for l in &lues {
-            let Ok((_, u, m, a_bord, ordre, feu, mut sante)) = personnes.get_mut(l.entite) else { continue };
-            let Some(ty) = catalogue.unite(u.genre) else { continue };
-            let mut s = *sante;
-            let suite = une_personne(&c, u, ty, &Activite::de(t, ty, (m, a_bord, ordre, feu), &s), &mut s);
-            if let Some(genre) = suite.reaffectation {
-                reaffectations.write(Reaffectation { unite: u.numero, genre });
+            let (u, mut s) = (&l.unite, l.sante);
+            if let Some(ty) = catalogue.unite(u.genre) {
+                let suite = une_personne(&c, u, ty, &Activite::de(t, ty, l, &s), &mut s);
+                if let Some(genre) = suite.reaffectation {
+                    reaffectations.write(Reaffectation { unite: u.numero, genre });
+                }
+                if suite.mort {
+                    deces.write(Deces { unite: u.numero });
+                }
             }
-            if suite.mort {
-                deces.write(Deces { unite: u.numero });
-            }
-            if *sante != s {
-                *sante = s;
+            // La plupart, à bord d'un navire, ne changent pas d'une seconde à l'autre.
+            if (l.soignee || s != l.sante)
+                && let Ok(mut x) = personnes.get_mut(l.entite)
+            {
+                *x.6 = s;
             }
         }
     }
     file.oublier(t);
 }
 
-/// Ce que la mise à jour lit d'abord de chaque personne du créneau, en une fois : les accès
-/// par entité coûtent, et les chefs, les soins et les véhicules s'en servent.
+/// Ce que la mise à jour lit de chaque personne du créneau, en une fois et d'affilée : lus un
+/// par un au fil du calcul, les composants d'une personne coûtent un défaut de cache chacun, lus
+/// d'affilée ils se recouvrent. Les chefs, les soins, les véhicules et la mise à jour ne lisent
+/// plus qu'elle ; seules les santés qui changent sont écrites.
 #[derive(Debug, Clone, Copy)]
 struct Lue {
-    /// Numéro.
-    numero: u32,
     /// Entité.
     entite: Entity,
-    /// Formation.
-    formation: u32,
-    /// Position au sol.
-    pos: Option<Pos>,
+    /// Identité.
+    unite: Unite,
+    /// Position et mouvement, au sol ou sans véhicule.
+    mobile: Option<Mobile>,
     /// Véhicule, aéronef ou navire qui la porte.
     a_bord: Option<u32>,
+    /// À sa place sur un chantier ([`au_travail`]).
+    chantier: bool,
+    /// À sa place auprès des corps ([`au_travail`]).
+    corps: bool,
+    /// Tick du dernier coup ou contact de ses armes (0 : jamais, ou sans arme).
+    dernier: u64,
+    /// Santé, telle que lue puis soignée ([`soigner`]).
+    sante: Sante,
+    /// Les soins ont changé sa santé : à écrire.
+    soignee: bool,
+}
+
+impl Lue {
     /// Ce que les soins savent d'elle.
-    patient: Patient,
+    fn patient(&self) -> Patient {
+        Patient {
+            pos: self.mobile.filter(|_| self.a_bord.is_none()).map(|m| m.pos),
+            materiel: self.sante.reserve[1],
+            blessure: self.sante.blessure,
+        }
+    }
 }
 
 /// Lit les personnes du créneau (`du_creneau`, par numéro) qui existent encore.
@@ -1164,49 +1197,56 @@ fn lire(personnes: &Query<Personne>, du_creneau: &[(u32, Entity)]) -> Vec<Lue> {
     du_creneau
         .iter()
         .filter_map(|&(_, e)| personnes.get(e).ok())
-        .map(|(e, u, m, a_bord, _, _, s)| Lue {
-            numero: u.numero,
-            entite: e,
-            formation: u.formation,
-            pos: m.map(|m| m.pos),
-            a_bord: a_bord.map(|b| b.vehicule),
-            patient: Patient {
-                pos: m.filter(|_| a_bord.is_none()).map(|m| m.pos),
-                materiel: s.reserve[1],
-                blessure: s.blessure,
-            },
+        .map(|(e, u, m, a_bord, ordre, feu, s)| {
+            let (chantier, corps) = au_travail(ordre, m.map(|m| m.pos));
+            Lue {
+                entite: e,
+                unite: *u,
+                mobile: m.copied(),
+                a_bord: a_bord.map(|b| b.vehicule),
+                chantier,
+                corps,
+                dernier: feu.map_or(0, Feu::dernier),
+                sante: *s,
+                soignee: false,
+            }
         })
         .collect()
 }
 
-/// Chef de chaque formation des personnes du créneau (`lues`) : le premier vivant de ses membres,
-/// par rang (D-01). Il est le plus souvent du créneau, et déjà lu.
-fn chefs(registre: &Registre, personnes: &Query<Personne>, lues: &[Lue]) -> Chefs {
+/// Chef de chaque formation des personnes du créneau (`lues`) dont on lira le chef : celles au
+/// sol (chef à portée), celles d'une formation qui a perdu quelqu'un (`pertes`). Le premier
+/// vivant de ses membres, par rang (D-01) ; il est le plus souvent du créneau, et déjà lu.
+fn chefs(registre: &Registre, personnes: &Query<Personne>, lues: &[Lue], pertes: &[(u64, UnitePerdue)]) -> Chefs {
     let mut chefs = Chefs::new();
     let mut precedente = None;
-    for l in lues {
+    let utile = |l: &&Lue| l.mobile.is_some() || pertes.iter().any(|(_, p)| p.formation == l.unite.formation);
+    for l in lues.iter().filter(utile) {
+        let f = l.unite.formation;
         // Les membres d'une formation se suivent le plus souvent.
-        if precedente.replace(l.formation) == Some(l.formation) || chefs.contains_key(&l.formation) {
+        if precedente.replace(f) == Some(f) || chefs.contains_key(&f) {
             continue;
         }
-        let chef = registre.membres(l.formation).find_map(|(rang, numero, e)| {
-            let pos = match lues.binary_search_by_key(&numero, |x| x.numero) {
-                Ok(k) => lues[k].pos,
+        let chef = registre.membres(f).find_map(|(rang, numero, e)| {
+            let pos = match lues.binary_search_by_key(&numero, |x| x.unite.numero) {
+                Ok(k) => lues[k].mobile.map(|m| m.pos),
                 Err(_) => personnes.get(e).ok()?.2.map(|m| m.pos),
             };
             Some((rang, numero, pos))
         });
         if let Some(c) = chef {
-            chefs.insert(l.formation, c);
+            chefs.insert(f, c);
         }
     }
     chefs
 }
 
-/// Soins des infirmiers aux blessés du créneau ([`soins`]), avant les suites des blessures.
-fn soigner(r: &ReglesSante, registre: &Registre, personnes: &mut Query<Personne>, lues: &[Lue]) {
+/// Soins des infirmiers aux blessés du créneau ([`soins`]), avant les suites des blessures : sur
+/// les santés lues (`lues`), et sur celles des infirmiers d'un autre créneau.
+fn soigner(r: &ReglesSante, registre: &Registre, personnes: &mut Query<Personne>, lues: &mut [Lue]) {
+    let patients: Vec<Patient> = lues.iter().map(Lue::patient).collect();
     // Les infirmiers ne sont cherchés que s'il y a quelqu'un à soigner.
-    if !lues.iter().any(|l| l.patient.besoin(r, H).is_some()) {
+    if !patients.iter().any(|p| p.besoin(r, H).is_some()) {
         return;
     }
     let mut infirmiers: Vec<Infirmier> = registre
@@ -1220,18 +1260,26 @@ fn soigner(r: &ReglesSante, registre: &Registre, personnes: &mut Query<Personne>
         })
         .collect();
     let avant: Vec<f32> = infirmiers.iter().map(|i| i.materiel).collect();
-    let patients: Vec<Patient> = lues.iter().map(|l| l.patient).collect();
     let faits = soins(r, &patients, &mut infirmiers, H);
     for (i, materiel) in infirmiers.iter().zip(avant) {
-        if i.materiel != materiel
-            && let Ok(mut x) = personnes.get_mut(i.entite)
-        {
-            x.6.reserve[1] = i.materiel;
+        if i.materiel == materiel {
+            continue;
+        }
+        match lues.binary_search_by_key(&i.numero, |l| l.unite.numero) {
+            Ok(k) => {
+                lues[k].sante.reserve[1] = i.materiel;
+                lues[k].soignee = true;
+            }
+            Err(_) => {
+                if let Ok(mut x) = personnes.get_mut(i.entite) {
+                    x.6.reserve[1] = i.materiel;
+                }
+            }
         }
     }
     for (k, materiel, sursis) in faits {
-        let Ok(mut x) = personnes.get_mut(lues[k].entite) else { continue };
-        let s = &mut x.6;
+        lues[k].soignee = true;
+        let s = &mut lues[k].sante;
         s.reserve[1] = (s.reserve[1] + materiel).max(0.0);
         if let Blessure::Grave { meurt_au } = s.blessure {
             s.blessure = Blessure::Grave { meurt_au: meurt_au + sursis };
