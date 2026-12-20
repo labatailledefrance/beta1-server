@@ -95,7 +95,7 @@ use crate::app::{Phase, Tick};
 use crate::catalogue::{Catalogue, GroupeInitial, IdConstruction, IdUnite};
 use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE, dessous_bati};
 use crate::tiles::terrain::{CASE, P_EAU, P_PIETON, Terrain, case};
-use crate::tiles::{ActiverTile, Bloquer, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives};
+use crate::tiles::{ActiverTile, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives};
 use crate::zombies::DT;
 use beta1_common::catalogue::MAX_MUNITIONS_ARME as MAX_MUNITIONS;
 pub use colonne::{Colonne, Gabarit, ProchaineColonne};
@@ -133,8 +133,6 @@ const PRES_DE_LA_PORTE: f32 = 3.0;
 const MARGE_PLACE: f32 = 0.5;
 /// Période où un bâtisseur sans chantier en cherche un (ticks) : 1 s.
 const PERIODE_CHANTIER: u64 = crate::app::secondes(1);
-/// Distance d'une tile dont des cases ferment, sous laquelle une unité refait son trajet (m).
-const RAYON_REPLANIFIER: f32 = 2000.0;
 /// Distance au centre d'un dépôt sous laquelle un véhicule y est arrivé (m), dans son rayon.
 const ARRIVEE_DEPOT: f32 = 30.0;
 /// Distance d'un point de déchargement sous laquelle un véhicule y est arrivé (m).
@@ -524,7 +522,8 @@ impl Plugin for UnitesPlugin {
             .add_systems(
                 FixedUpdate,
                 (
-                    replanifier,
+                    trajet::replanifier,
+                    trajet::replanifier_coupures,
                     suivre_logistique,
                     choisir_chantiers,
                     choisir_corps,
@@ -1505,20 +1504,6 @@ fn suivre_logistique(
                 info!("véhicule {} : ordre logistique terminé", u.numero);
             }
             **ordre = nouveau;
-        }
-    }
-}
-
-/// Quand des cases se ferment (construction bâtie), les unités proches refont leur trajet.
-fn replanifier(mut lus: MessageReader<Bloquer>, mut unites: Query<(&Mobile, &mut Trajet)>) {
-    let tiles: std::collections::BTreeSet<TileId> = lus.read().map(|b| b.tile).collect();
-    if tiles.is_empty() {
-        return;
-    }
-    for (m, mut trajet) in &mut unites {
-        let proche = tiles.iter().any(|&t| m.pos.distance(Pos { tile: t, local: [0.0; 2] }) < RAYON_REPLANIFIER);
-        if proche && trajet.pour.is_some() {
-            trajet.pour = None;
         }
     }
 }

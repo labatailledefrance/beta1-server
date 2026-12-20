@@ -108,8 +108,8 @@ pub use beta1_common::catalogue::{
     IdRegiment, IdRessource, IdUnite, IdZombie, Incinerateur, LargageFret, MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME,
     Motorisation, MunitionArme, NavireInitial, Plan, PontEnvol, Regiment, ReglesSante, Scenario, SnleInitial,
     StocksLieux, SurchargeMaree, Textes, TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible,
-    TypeConstruction, TypeFormation, TypeNavire, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe,
-    identifiant_valide,
+    TypeConstruction, TypeFormation, TypeNavire, TypeOuvrage, TypeRessource, TypeUnite, TypeZombie, UniteCompte,
+    VoilureFixe, identifiant_valide,
 };
 use beta1_common::catalogue::{Chargement, cap_scenario};
 
@@ -256,6 +256,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     let mut armes: Vec<TypeArme> = Vec::new();
     let mut bombes: Vec<TypeBombe> = Vec::new();
     let mut combustibles: Vec<TypeCombustible> = Vec::new();
+    let mut ouvrages: Vec<TypeOuvrage> = Vec::new();
     for ((_, id), lu) in &objets {
         match &lu.objet {
             Objet::Zombie(z) => match compiler_zombie(id, z) {
@@ -279,6 +280,10 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::Aeronef(_)
             | Objet::Construction(_)
             | Objet::Blindage(_) => {}
+            Objet::Ouvrage(o) if ouvrages.iter().any(|x: &TypeOuvrage| x.charge == o.charge as f32) => {
+                erreurs.ajouter(&lu.chemin, "ouvrage : un autre type a déjà cette charge")
+            }
+            Objet::Ouvrage(o) => ouvrages.push(o.compiler(id)),
             Objet::Bombe(b) => {
                 let Some(munition) = ressource(&b.munition, "munition", &lu.chemin, &mut erreurs) else { continue };
                 let carburant = match b.nucleaire.as_ref().and_then(|n| n.balistique.as_ref()) {
@@ -290,25 +295,13 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 };
                 bombes.push(b.compiler(id, munition, carburant));
             }
-            Objet::Combustible(c) => {
-                let classe = beta1_common::tile::codes::VEGETATION.iter().position(|v| *v == c.vegetation);
-                match classe {
-                    Some(k) if k > 0 && !combustibles.iter().any(|x| usize::from(x.vegetation) == k) => combustibles
-                        .push(TypeCombustible {
-                            id: id.clone(),
-                            vegetation: k as u8,
-                            vitesse: (c.vitesse / 60.0) as f32,
-                            duree: (c.duree * 60.0) as f32,
-                            facteur_vent: c.facteur_vent as f32,
-                            humidite_extinction: c.humidite_extinction as f32,
-                            seuils_allumage: c.seuils_allumage.map(|x| x as f32),
-                        }),
-                    Some(_) => erreurs
-                        .ajouter(&lu.chemin, format!("vegetation « {} » déjà dans un autre combustible", c.vegetation)),
-                    // Déjà signalé par la vérification.
-                    None => {}
-                }
-            }
+            Objet::Combustible(c) => match c.classe() {
+                Some(k) if !combustibles.iter().any(|x| x.vegetation == k) => combustibles.push(c.compiler(id, k)),
+                Some(_) => erreurs
+                    .ajouter(&lu.chemin, format!("vegetation « {} » déjà dans un autre combustible", c.vegetation)),
+                // Déjà signalé par la vérification.
+                None => {}
+            },
             Objet::Arme(a) => {
                 let munitions: Vec<MunitionArme> = a
                     .munitions
@@ -462,8 +455,9 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             }),
         });
     }
-    if itineraires.len() > u8::MAX as usize {
-        erreurs.ajouter(racine, "plus de 255 classes d'itinéraire");
+    // Une coupure du réseau désigne les classes par un masque de 64 bits (B-05).
+    if itineraires.len() > 64 {
+        erreurs.ajouter(racine, "plus de 64 classes d'itinéraire");
     }
     // Les unités renvoient aux itinéraires et aux armes : après eux.
     let mut unites = Vec::new();
@@ -1046,6 +1040,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         armes,
         bombes,
         combustibles,
+        ouvrages,
         unites,
         aeronefs,
         navires,

@@ -19,14 +19,19 @@
 //! zombies ([`crate::zombies::chasse`]).
 //!
 //! Une explosion est **ponctuelle** : les explosions à venir sont gardées ([`AVenir`]), puis
-//! oubliées. Seules les explosions nucléaires, qui marquent le sol (sol roussi, ombres de
-//! l'éclair), restent dans l'état toute la partie ([`Nucleaires`]) et partent vers les clients, qui
-//! en tirent l'éclair, le souffle, le nuage et leur propre allumage (C-07). Un instantané repris
-//! annonce de nouveau les explosions encore à venir : leurs calculs sont relancés.
+//! oubliées. Seules restent dans l'état toute la partie celles qui marquent le sol : les
+//! explosions nucléaires (sol roussi, ombres de l'éclair, [`Nucleaires`]), qui partent vers les
+//! clients, qui en tirent l'éclair, le souffle, le nuage et leur propre allumage (C-07), et les
+//! cratères des explosions au sol ([`Crateres`], B-05), qui coupent les chaussées
+//! ([`crate::routes::coupures`]). Un instantané repris annonce de nouveau les explosions encore à
+//! venir : leurs calculs sont relancés.
+//!
+//! Le souffle entame les barres de vie (véhicules, ponts) selon une même loi ([`perte`]).
 
 use bevy::prelude::*;
 
 use beta1_common::allumage;
+use beta1_common::catalogue::IMMOBILISE;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::nucleaire::{CAL_CM2, PSI};
 use beta1_common::protocol::{ExplosionNucleaire, NUCLEAIRES_MAX};
@@ -97,6 +102,11 @@ impl Explosion {
         self.loi.portee_surpression(psi * PSI)
     }
 
+    /// Rayon du cratère qu'elle laisse (m) : gardé s'il couvre au moins une case de 2 m (B-05).
+    pub fn cratere(&self) -> Option<f32> {
+        self.charge.cratere.filter(|&r| r >= crate::tiles::terrain::CASE / 2.0)
+    }
+
     /// Tiles que touche le disque de rayon `r` (m) autour d'elle.
     pub fn tiles(&self, r: f32) -> Vec<TileId> {
         let n = ((r + 500.0) / 1000.0).ceil() as i32;
@@ -132,8 +142,42 @@ pub struct AVenir(pub Vec<Explosion>);
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct Nucleaires(pub Vec<ExplosionNucleaire>);
 
-/// Empreinte des explosions à venir et des explosions nucléaires, pour le hash d'état.
-pub fn empreinte(mut h: u64, a_venir: &AVenir, nucleaires: &Nucleaires) -> u64 {
+/// Cratère d'une explosion au sol (B-05) : il reste jusqu'à ce que le génie le comble.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cratere {
+    /// Centre.
+    pub pos: Pos,
+    /// Rayon (m).
+    pub rayon: f32,
+    /// Tick de l'explosion.
+    pub tick: u64,
+    /// Identifiant de l'explosion.
+    pub id: u64,
+}
+
+/// Cratères de la partie, dans l'ordre des explosions.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct Crateres(pub Vec<Cratere>);
+
+/// Barre de vie (sur 255) qu'enlève une surpression de crête `psi` à ce qui a pour seuils
+/// `[endommagé, détruit]` (véhicule immobilisé, pont endommagé) : rien sous la moitié du premier,
+/// jusqu'à la moitié de la barre au premier, puis jusqu'au tout au second (en échelle
+/// logarithmique).
+pub fn perte(psi: f32, [s1, s2]: [f32; 2]) -> u8 {
+    let entre = |a: f32, b: f32| (psi / a).ln() / (b / a).ln().max(1e-6);
+    if psi < 0.5 * s1 {
+        0
+    } else if psi < s1 {
+        (f32::from(IMMOBILISE) * entre(0.5 * s1, s1)).clamp(1.0, f32::from(IMMOBILISE - 1)) as u8
+    } else if psi < s2 {
+        (f32::from(IMMOBILISE) + 127.0 * entre(s1, s2)).clamp(f32::from(IMMOBILISE), 254.0) as u8
+    } else {
+        u8::MAX
+    }
+}
+
+/// Empreinte des explosions à venir, des explosions nucléaires et des cratères, pour le hash d'état.
+pub fn empreinte(mut h: u64, a_venir: &AVenir, nucleaires: &Nucleaires, crateres: &Crateres) -> u64 {
     use crate::determinisme::pos_bits;
     for x in &nucleaires.0 {
         h = hash3(h ^ pos_bits(x.pos), x.tick, x.graine);
@@ -141,6 +185,9 @@ pub fn empreinte(mut h: u64, a_venir: &AVenir, nucleaires: &Nucleaires) -> u64 {
     }
     for x in &a_venir.0 {
         h = hash3(h ^ pos_bits(x.pos), x.tick, x.id ^ u64::from(x.charge.rendement.to_bits()) << 32);
+    }
+    for c in &crateres.0 {
+        h = hash3(h ^ pos_bits(c.pos), c.tick, c.id ^ u64::from(c.rayon.to_bits()) << 32);
     }
     h
 }
@@ -152,6 +199,7 @@ impl Plugin for ExplosionsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Nucleaires>()
             .init_resource::<AVenir>()
+            .init_resource::<Crateres>()
             .add_message::<Tir>()
             .add_message::<Annonce>()
             .add_message::<Eclair>()
@@ -247,12 +295,21 @@ fn reprendre(tick: Res<Tick>, a_venir: Res<AVenir>, mut annonces: MessageWriter<
     }
 }
 
-/// L'éclair des explosions de ce tick, dans l'ordre de leurs tirs ; elles sont oubliées.
-fn exploser(tick: Res<Tick>, mut a_venir: ResMut<AVenir>, mut eclairs: MessageWriter<Eclair>) {
+/// L'éclair des explosions de ce tick, dans l'ordre de leurs tirs ; elles sont oubliées, sauf
+/// leur cratère.
+fn exploser(
+    tick: Res<Tick>,
+    mut a_venir: ResMut<AVenir>,
+    mut crateres: ResMut<Crateres>,
+    mut eclairs: MessageWriter<Eclair>,
+) {
     let n = a_venir.0.iter().take_while(|x| x.tick <= tick.0).count();
     for x in a_venir.0.drain(..n) {
         if let Some(n) = x.nucleaire {
             info!("explosion nucléaire au tick {} : {} kt à {} m", tick.0, n.kt, n.hauteur);
+        }
+        if let Some(rayon) = x.cratere() {
+            crateres.0.push(Cratere { pos: x.pos, rayon, tick: tick.0, id: x.id });
         }
         eclairs.write(Eclair(x));
     }
@@ -328,7 +385,17 @@ impl crate::sauvegarde::format::Sauver for beta1_common::nucleaire::Explosion {
     }
 }
 crate::sauvegarde::format::sauver_struct!(Explosion { pos, tick, id, charge, loi, nucleaire });
-crate::sauvegarde::format::sauver_struct!(Charge { rendement, hauteur, bruit, eclats, incendiaire, nucleaire });
+crate::sauvegarde::format::sauver_struct!(Charge {
+    rendement,
+    hauteur,
+    bruit,
+    eclats,
+    incendiaire,
+    cratere,
+    nucleaire
+});
+crate::sauvegarde::format::sauver_struct!(Cratere { pos, rayon, tick, id });
+crate::sauvegarde::format::sauver_newtype!(Crateres);
 crate::sauvegarde::format::sauver_struct!(Eclats { rayon, tete });
 crate::sauvegarde::format::sauver_newtype!(AVenir);
 crate::sauvegarde::format::sauver_newtype!(Nucleaires);

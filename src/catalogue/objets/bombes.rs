@@ -65,6 +65,12 @@ pub struct Charge {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 1000.0))]
     pub incendiaire: Option<f64>,
+    /// Rayon du cratère qu'elle laisse (m), si elle explose au sol (B-05) : environ 0,8 × W^⅓
+    /// (W : rendement en kg d'équivalent TNT, sol meuble, à vérifier). Gardé s'il couvre une
+    /// case de 2 m (au moins 1 m).
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 500.0))]
+    pub cratere: Option<f64>,
     /// Nucléaire : la moitié de son rendement dans le souffle, le tiers en chaleur (éclair).
     #[serde(default)]
     pub nucleaire: bool,
@@ -164,6 +170,7 @@ impl Bombe {
                 bruit: c.bruit as f32,
                 eclats: c.eclats.as_ref().map(|e| EclatsCompiles { rayon: e.rayon as f32, tete: e.tete as f32 }),
                 incendiaire: c.incendiaire.map(|r| r as f32),
+                cratere: c.cratere.map(|r| r as f32),
                 nucleaire: c.nucleaire,
             },
             nucleaire,
@@ -190,6 +197,9 @@ impl Bombe {
         }
         if let Some(i) = c.incendiaire {
             borne("charge.incendiaire", i, 0.0, 1000.0, erreurs);
+        }
+        if let Some(r) = c.cratere {
+            borne("charge.cratere", r, 0.0, 500.0, erreurs);
         }
         if c.nucleaire != self.nucleaire.is_some() {
             erreurs

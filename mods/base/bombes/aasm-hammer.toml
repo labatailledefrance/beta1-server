@@ -18,6 +18,8 @@ ecart_sans_guidage = 25.0
 [bombe.charge]
 rendement = 100.0
 bruit = 15000.0
+# Cratère au sol (B-05) : environ 0,8 × W^⅓ m (W en kg d'équivalent TNT, sol meuble), à vérifier.
+cratere = 3.7
 
 # Ses éclats : jusqu'à 90 m ; au point d'impact, plus d'une chance sur deux de toucher la tête d'un
 # zombie (hypothèse, D-06).

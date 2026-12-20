@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Grand pont (80 t de charge limite et plus : autoroutes, routes à grande circulation, B-03) :
+# surpressions de crête (psi) qui l'endommagent (sa charge limite réduite de moitié), puis le
+# détruisent (B-05). Ordres de grandeur, à vérifier ; la durée du choc n'est pas prise en compte ;
+# à régler en tests de jeu (D-06).
+[ouvrage]
+charge = 80.0
+seuils = [60.0, 200.0]

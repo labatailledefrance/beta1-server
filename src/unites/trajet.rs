@@ -29,7 +29,7 @@ use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::routes::Routes;
 use crate::routes::grille::Grille;
-use crate::routes::itineraire::{self, Demande, Pas};
+use crate::routes::itineraire::{self, Demande, Itineraire, Pas};
 use crate::tiles::{ActiverTile, TileActive, TilesActives};
 
 /// Délai entre le lancement d'un calcul d'itinéraire et sa reprise (ticks) : 1,5 s.
@@ -62,9 +62,17 @@ pub struct Trajet {
     /// Version : change à chaque nouvel itinéraire ou détour ; le réseau renvoie alors
     /// l'itinéraire aux clients qui suivent l'unité. Hors du hash d'état.
     pub version: u32,
+    /// Arcs du réseau routier empruntés : si l'un est coupé, l'unité refait son trajet (B-05).
+    pub arcs: Vec<u32>,
 }
 
 impl Trajet {
+    /// Trajet calculé pour `pour` : l'itinéraire, ou un échec.
+    pub fn calcule(pour: Pos, it: Option<Itineraire>) -> Trajet {
+        let (pas, arcs) = it.map_or((None, Vec::new()), |i| (Some(i.pas), i.arcs));
+        Trajet { arcs, ..Trajet::nouveau(pour, pas) }
+    }
+
     /// Trajet calculé pour `pour` : ses pas, ou un échec.
     pub fn nouveau(pour: Pos, pas: Option<Vec<Pas>>) -> Trajet {
         let arrivee = pas.as_ref().and_then(|p| p.last()).map(|p| p.pos);
@@ -107,12 +115,12 @@ struct EnCours {
 
 /// Calcul confié au pool, ou déjà fait (pool hors service : calculé sur place, même résultat).
 enum Tache {
-    Pool(Receiver<Option<Vec<Pas>>>),
-    Fait(Option<Vec<Pas>>),
+    Pool(Receiver<Option<Itineraire>>),
+    Fait(Option<Itineraire>),
 }
 
 impl Tache {
-    fn resultat(self) -> Option<Vec<Pas>> {
+    fn resultat(self) -> Option<Itineraire> {
         match self {
             // Un ouvrier qui a paniqué ne rend pas de chemin.
             Tache::Pool(r) => r.recv().ok().flatten(),
@@ -121,7 +129,7 @@ impl Tache {
     }
 }
 
-type Travail = (Arc<Demande>, Sender<Option<Vec<Pas>>>);
+type Travail = (Arc<Demande>, Sender<Option<Itineraire>>);
 
 /// Calculs en cours, par numéro d'unité, et pool d'ouvriers.
 #[derive(Resource)]
@@ -234,12 +242,14 @@ pub fn planifier(
             && let Some(c) = en_cours.remove(&u.numero)
         {
             let avant = debut.elapsed();
-            let pas = c.tache.resultat();
+            let it = c.tache.resultat();
             attente += debut.elapsed() - avant;
             attendus += 1;
-            if voulu == Some(c.but) {
+            // Calculé avant une coupure qui le rend faux : il est refait tout de suite (B-05).
+            let coupe = it.as_ref().is_some_and(|i| passe_par_une_coupure(&routes, &catalogue, u.genre, &i.arcs));
+            if voulu == Some(c.but) && !coupe {
                 let version = trajet.version.wrapping_add(1);
-                *trajet = Trajet { version, ..Trajet::nouveau(c.but, pas) };
+                *trajet = Trajet { version, ..Trajet::calcule(c.but, it) };
             }
         }
         let Some(but) = voulu else {
@@ -283,6 +293,52 @@ pub fn planifier(
     }
 }
 
+/// Un des `arcs` est-il coupé pour la classe d'itinéraire du type `genre` (B-05) ?
+fn passe_par_une_coupure(
+    routes: &Routes,
+    catalogue: &Catalogue,
+    genre: beta1_common::catalogue::IdUnite,
+    arcs: &[u32],
+) -> bool {
+    let (Some(r), Some(t)) = (routes.0.as_ref(), catalogue.unite(genre)) else { return false };
+    arcs.iter().any(|&a| r.poids(t.itineraire, a) >= crate::routes::classes::INFINI)
+}
+
+/// Distance d'une tile dont des cases ferment, sous laquelle une unité refait son trajet (m).
+pub const RAYON_REPLANIFIER: f32 = 2000.0;
+
+/// Quand des cases se ferment (construction bâtie), les unités proches refont leur trajet.
+pub fn replanifier(mut lus: MessageReader<crate::tiles::Bloquer>, mut unites: Query<(&Mobile, &mut Trajet)>) {
+    let tiles: std::collections::BTreeSet<beta1_common::geo::TileId> = lus.read().map(|b| b.tile).collect();
+    if tiles.is_empty() {
+        return;
+    }
+    for (m, mut trajet) in &mut unites {
+        let proche = tiles.iter().any(|&t| m.pos.distance(Pos { tile: t, local: [0.0; 2] }) < RAYON_REPLANIFIER);
+        if proche && trajet.pour.is_some() {
+            trajet.pour = None;
+        }
+    }
+}
+
+/// Le réseau routier a été coupé (B-05) : les unités dont le trajet emprunte un arc coupé le
+/// refont ; elles attendent sur place le nouveau, comme après une construction bâtie.
+pub fn replanifier_coupures(
+    mut lus: MessageReader<crate::routes::ReseauModifie>,
+    routes: Res<Routes>,
+    catalogue: Res<Catalogue>,
+    mut unites: Query<(&Unite, &mut Trajet)>,
+) {
+    if lus.read().count() == 0 {
+        return;
+    }
+    for (u, mut trajet) in &mut unites {
+        if trajet.pour.is_some() && passe_par_une_coupure(&routes, &catalogue, u.genre, &trajet.arcs) {
+            trajet.pour = None;
+        }
+    }
+}
+
 /// Demande d'itinéraire d'une unité de type `genre`, de `depart` à `but`.
 fn demande(
     catalogue: &Catalogue,
@@ -305,4 +361,4 @@ fn demande(
     })
 }
 
-crate::sauvegarde::format::sauver_struct!(Trajet { pour, pas, arrivee, echec, reste, detour_apres, version });
+crate::sauvegarde::format::sauver_struct!(Trajet { pour, pas, arrivee, echec, reste, detour_apres, version, arcs });

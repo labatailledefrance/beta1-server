@@ -271,3 +271,36 @@ pub fn maintenir(a: &mut bevy::prelude::App, tiles: Vec<TileId>) {
     };
     a.add_systems(FixedUpdate, demander.in_set(Phase::Tiles).before(Expiration));
 }
+
+/// Dijkstra de référence sur les arcs (poids par numéro d'arc).
+pub fn dijkstra(g: &beta1_common::graph::RoadGraph, w: &[u32], s: u32, t: u32) -> Option<u64> {
+    let n = g.node_count();
+    let mut sortants = vec![Vec::new(); n];
+    for e in 0..g.edge_count() {
+        sortants[g.u[e] as usize].push((2 * e, g.v[e]));
+        sortants[g.v[e] as usize].push((2 * e + 1, g.u[e]));
+    }
+    let mut dist = vec![u64::MAX; n];
+    let mut tas = std::collections::BinaryHeap::new();
+    dist[s as usize] = 0;
+    tas.push(std::cmp::Reverse((0u64, s)));
+    while let Some(std::cmp::Reverse((d, q))) = tas.pop() {
+        if q == t {
+            return Some(d);
+        }
+        if d > dist[q as usize] {
+            continue;
+        }
+        for &(a, v) in &sortants[q as usize] {
+            if w[a] >= beta1_server::routes::classes::INFINI {
+                continue;
+            }
+            let nd = d + u64::from(w[a]);
+            if nd < dist[v as usize] {
+                dist[v as usize] = nd;
+                tas.push(std::cmp::Reverse((nd, v)));
+            }
+        }
+    }
+    None
+}

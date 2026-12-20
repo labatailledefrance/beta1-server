@@ -32,6 +32,16 @@ pub struct Pas {
     pub vitesse: f32,
 }
 
+/// Itinéraire calculé : ses pas, et les arcs routiers qu'il emprunte (aucun à pied) ; une
+/// coupure de l'un d'eux le fait recalculer (B-05).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Itineraire {
+    /// Pas, du départ au but.
+    pub pas: Vec<Pas>,
+    /// Arcs du réseau routier empruntés, dans l'ordre (`2e`, `2e + 1`).
+    pub arcs: Vec<u32>,
+}
+
 /// Ce dont un itinéraire a besoin : instantané pris au lancement.
 pub struct Demande {
     /// Terrains des tiles actives.
@@ -53,23 +63,24 @@ pub struct Demande {
 /// Itinéraire de `d.depart` à `d.but` ; le dernier pas est le but ramené sur
 /// une case praticable, hors d'une poche fermée (cour, recoin) : l'unité s'arrête
 /// au plus près. `None` : pas de chemin.
-pub fn calculer(d: &Demande) -> Option<Vec<Pas>> {
+pub fn calculer(d: &Demande) -> Option<Itineraire> {
     let g = &d.grille;
     let a = g.case_proche(d.depart, RAYON_CASE, P_PIETON).unwrap_or(d.depart);
     let b = g.case_accessible(a, d.but, RAYON_CASE, P_PIETON)?;
     let hors = |l: Vec<Pos>| l.into_iter().map(|pos| Pas { pos, vitesse: d.vitesse });
     let dist = a.distance(b);
+    let a_pied = |l: Vec<Pos>| Itineraire { pas: hors(l).collect(), arcs: Vec::new() };
     if dist < COURT
         && let Some(l) = g.chemin(a, b, P_PIETON, MAX_CASES)
     {
-        return Some(hors(l).collect());
+        return Some(a_pied(l));
     }
     let route = d
         .reseau
         .as_ref()
         .and_then(|r| r.itineraire(d.classe, a, b, 800.0).or_else(|| r.itineraire(d.classe, a, b, 4000.0)));
-    let Some(route) = route else {
-        return if dist < SANS_ROUTE { g.chemin(a, b, P_PIETON, MAX_CASES).map(|l| hors(l).collect()) } else { None };
+    let Some((route, arcs)) = route else {
+        return if dist < SANS_ROUTE { g.chemin(a, b, P_PIETON, MAX_CASES).map(a_pied) } else { None };
     };
     let (premier, dernier) = (route.first()?.pos, route.last()?.pos);
     let mut out = Vec::new();
@@ -83,7 +94,7 @@ pub fn calculer(d: &Demande) -> Option<Vec<Pas>> {
         Some(l) => out.extend(hors(l)),
         None => out.push(Pas { pos: b, vitesse: d.vitesse }),
     }
-    Some(out)
+    Some(Itineraire { pas: out, arcs })
 }
 
 crate::sauvegarde::format::sauver_struct!(Pas { pos, vitesse });

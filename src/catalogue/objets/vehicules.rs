@@ -19,12 +19,7 @@ pub struct Blindage {
 
 impl Blindage {
     pub(super) fn verifier(&self, erreurs: &mut Vec<String>) {
-        for s in self.seuils {
-            borne("seuils", s, 0.1, 1000.0, erreurs);
-        }
-        if self.seuils[0] > self.seuils[1] {
-            erreurs.push("seuils : le premier (immobilisé) au plus le second (détruit)".into());
-        }
+        super::verifier_seuils(self.seuils, 1000.0, "immobilisé", erreurs);
     }
 }
 

@@ -33,11 +33,10 @@ motifs = []
 "aeronefs::avion::decider" = 294
 "aeronefs::decider" = 277
 "aeronefs::deployer" = 191
-"catalogue::charger" = 939
-"determinisme::hacher" = 477
+"catalogue::charger" = 934
+"determinisme::hacher" = 474
 "navires::naviguer" = 162
-"sauvegarde::photo" = 201
-"sauvegarde::reprise::reprendre" = 172
+"sauvegarde::photo" = 189
 "unites::appliquer_ordres" = 221
 "unites::combat::tirer" = 209
 "unites::evitement::eviter" = 157
@@ -45,5 +44,5 @@ motifs = []
 "unites::suivre_logistique" = 245
 
 [fichiers]
-"src/catalogue/objets.rs" = 2188
-"src/unites/mod.rs" = 2076
+"src/catalogue/objets.rs" = 2170
+"src/unites/mod.rs" = 2061

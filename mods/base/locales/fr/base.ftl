@@ -102,6 +102,10 @@ blindage-non-blinde = Non blindé
 blindage-blinde-leger = Blindé léger
 blindage-blinde-lourd = Blindé lourd
 
+ouvrage-passerelle = Passerelle
+ouvrage-pont = Pont
+ouvrage-grand-pont = Grand pont
+
 combustible-foret-feuillus = Forêt de feuillus
 combustible-foret-coniferes = Forêt de conifères
 combustible-foret-mixte = Forêt mixte

@@ -17,6 +17,8 @@ ecart_sans_guidage = 15.0
 [bombe.charge]
 rendement = 100.0
 bruit = 15000.0
+# Cratère au sol (B-05) : environ 0,8 × W^⅓ m (W en kg d'équivalent TNT, sol meuble), à vérifier.
+cratere = 3.7
 
 [bombe.charge.eclats]
 rayon = 60.0

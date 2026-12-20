@@ -11,7 +11,9 @@
 //! crate `cch`, licence MIT) : les chemins sont identiques, les tests le vérifient.
 
 use cch::INF_WEIGHT;
-use cch::bundle::{CchView, INVALID_ID, MetricView};
+use cch::bundle::{CchView, INVALID_ID};
+
+use super::poids::Poids;
 
 /// Montée depuis un bout : ses ancêtres, et le plus court accès à chacun.
 struct Montee {
@@ -27,7 +29,7 @@ struct Montee {
 const BOUT: usize = usize::MAX;
 
 impl Montee {
-    fn new(cch: &CchView, poids: &[u32], bout: u32) -> Montee {
+    fn new(cch: &CchView, poids: impl Fn(usize) -> u32, bout: u32) -> Montee {
         let mut chaine = vec![bout];
         let mut x = bout;
         while cch.elimination_tree_parent[x as usize] != INVALID_ID {
@@ -46,7 +48,7 @@ impl Montee {
             for arc in cch.up_first_out[x]..cch.up_first_out[x + 1] {
                 // Les voisins montants d'un nœud sont de ses ancêtres.
                 let Ok(j) = chaine.binary_search(&cch.up_head[arc as usize]) else { continue };
-                let essai = t.saturating_add(poids[arc as usize]);
+                let essai = t.saturating_add(poids(arc as usize));
                 if essai < temps[j] {
                     (temps[j], par[j]) = (essai, (i, arc));
                 }
@@ -64,15 +66,15 @@ enum Sens {
 }
 
 /// Ce qu'il faut pour développer un raccourci.
-struct Developpement<'a> {
+struct Developpement<'a, P: Poids> {
     cch: &'a CchView<'a>,
-    metrique: &'a MetricView<'a>,
+    metrique: &'a P,
     /// Nœud de chaque rang.
     ordre: &'a [u32],
     noeuds: Vec<u32>,
 }
 
-impl Developpement<'_> {
+impl<P: Poids> Developpement<'_, P> {
     /// Développe l'arc montant `arc` de `x` à `y` (rangs) : s'il passe par un nœud plus bas, ses
     /// deux moitiés ; sinon c'est une route, et l'on note son premier nœud.
     fn arc(&mut self, sens: Sens, x: u32, y: u32, arc: u32) {
@@ -90,13 +92,10 @@ impl Developpement<'_> {
                 continue;
             }
             let (vers_x, vers_y) = (c.down_to_up[a.start as usize], c.down_to_up[b.start as usize]);
+            let (ia, ix, iy) = (arc as usize, vers_x as usize, vers_y as usize);
             let passe = match sens {
-                Sens::Montant => {
-                    m.forward[arc as usize] == m.backward[vers_x as usize].saturating_add(m.forward[vers_y as usize])
-                }
-                Sens::Descendant => {
-                    m.backward[arc as usize] == m.forward[vers_x as usize].saturating_add(m.backward[vers_y as usize])
-                }
+                Sens::Montant => m.avant(ia) == m.arriere(ix).saturating_add(m.avant(iy)),
+                Sens::Descendant => m.arriere(ia) == m.avant(ix).saturating_add(m.arriere(iy)),
             };
             if passe {
                 match sens {
@@ -124,12 +123,12 @@ impl Developpement<'_> {
 
 /// Nœuds du plus court chemin de `depart` à `arrivee` ; `None` s'il n'y en a pas. `ordre` : le
 /// nœud de chaque rang (`RoadGraph::order`).
-pub fn noeuds(cch: &CchView, metrique: &MetricView, ordre: &[u32], depart: u32, arrivee: u32) -> Option<Vec<u32>> {
+pub fn noeuds<P: Poids>(cch: &CchView, metrique: &P, ordre: &[u32], depart: u32, arrivee: u32) -> Option<Vec<u32>> {
     if depart == arrivee {
         return Some(vec![depart]);
     }
-    let s = Montee::new(cch, metrique.forward, cch.rank[depart as usize]);
-    let t = Montee::new(cch, metrique.backward, cch.rank[arrivee as usize]);
+    let s = Montee::new(cch, |a| metrique.avant(a), cch.rank[depart as usize]);
+    let t = Montee::new(cch, |a| metrique.arriere(a), cch.rank[arrivee as usize]);
     // Les deux chaînes se rejoignent une fois pour toutes : leur fin commune. La rencontre y est
     // au plus court ; à égalité, au plus bas.
     let communs = s.chaine.iter().rev().zip(t.chaine.iter().rev()).take_while(|(a, b)| a == b).count();

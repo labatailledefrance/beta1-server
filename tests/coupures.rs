@@ -1,0 +1,228 @@
+//! Coupures du réseau routier (A-07, B-05) : personnalisation partielle exacte sur un vrai graphe,
+//! pont détruit par une bombe, cratère qui arrête les roues et pas les chenilles, reprise d'un
+//! instantané pendant une application.
+
+mod commun;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use bevy::prelude::*;
+use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+
+use beta1_common::geo::TileId;
+use beta1_common::graph::{RoadAttr, RoadGraph, Structure};
+use beta1_common::rng::hash3;
+use beta1_server::app::{self, Tick};
+use beta1_server::catalogue::{Catalogue, IdItineraire};
+use beta1_server::determinisme::StateHash;
+use beta1_server::explosions::{Crateres, Tir};
+use beta1_server::routes::classes::{INFINI, metrique};
+use beta1_server::routes::coupures::{Cause, DELAI};
+use beta1_server::routes::grille::depuis_absolue;
+use beta1_server::routes::ponts::Ponts;
+use beta1_server::routes::{Coupures, EN_SERVICE, Reseau, Routes};
+use beta1_server::tiles::Publication;
+use commun::base;
+
+/// Graphe réel d'essai : `LBDF_GRAPHE`, sinon celui de Brest de la CI ; aucun : l'essai est sauté.
+fn graphe_reel() -> Option<RoadGraph> {
+    let f = std::env::var_os("LBDF_GRAPHE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/generated/essai-ci/graphe.bin"));
+    let octets = std::fs::read(&f).ok()?;
+    Some(RoadGraph::decode(&octets).unwrap())
+}
+
+fn classe(c: &Catalogue, id: &str) -> IdItineraire {
+    c.id_itineraire(id).unwrap()
+}
+
+#[test]
+fn couper_puis_rouvrir_un_vrai_graphe() {
+    let Some(g) = graphe_reel() else {
+        eprintln!("pas de graphe réel : essai sauté");
+        return;
+    };
+    let c = base();
+    let r0 = Reseau::construire(g.clone(), c.itineraires());
+    let (n, m) = (g.node_count() as u64, g.edge_count() as u64);
+    let tous = (1u64 << c.itineraires().len()) - 1;
+    let camion = classe(&c, "camion");
+    // 300 arêtes coupées à tous, 300 aux camions seuls (une arête une fois).
+    let mut changes: Vec<(u32, u64)> =
+        (0..600u64).map(|p| ((hash3(3, p, 0) % m) as u32, if p < 300 { tous } else { 1 << camion.0 })).collect();
+    changes.sort_unstable_by_key(|x| x.0);
+    changes.dedup_by_key(|x| x.0);
+    let mut r = r0.clone();
+    let debut = std::time::Instant::now();
+    let repris = r.couper(&changes);
+    eprintln!(
+        "{} nœuds, {} coupures : {repris} nœuds de la hiérarchie repris en {:.1} ms",
+        n,
+        changes.len(),
+        debut.elapsed().as_secs_f64() * 1000.0
+    );
+    // Les chemins de la version coupée sont ceux de Dijkstra sur les poids coupés.
+    let mut trouves = 0;
+    for (k, cl) in c.itineraires().iter().enumerate() {
+        let mut w = metrique(&g, cl);
+        for &(e, masque) in &changes {
+            if masque >> k & 1 == 1 {
+                (w[2 * e as usize], w[2 * e as usize + 1]) = (INFINI, INFINI);
+            }
+        }
+        for p in 0..100u64 {
+            let (s, t) = ((hash3(4, p, 0) % n) as u32, (hash3(4, p, 1) % n) as u32);
+            let ch = r.chemin(IdItineraire(k as u8), s, t);
+            assert_eq!(ch.as_ref().map(|x| x.temps_ms), commun::dijkstra(&g, &w, s, t), "{} : {s} → {t}", cl.id);
+            trouves += usize::from(ch.is_some());
+        }
+    }
+    assert!(trouves > 50, "{trouves} chemins");
+    // L'ancienne version n'a pas bougé ; rouvertes, les métriques sont celles d'origine, bit à bit.
+    let rouvertes: Vec<(u32, u64)> = changes.iter().map(|&(e, _)| (e, 0)).collect();
+    r.couper(&rouvertes);
+    for k in 0..c.itineraires().len() {
+        let k = IdItineraire(k as u8);
+        assert!(r.metrique(k) == r0.metrique(k), "classe {k:?} rouverte");
+    }
+}
+
+/// Deux chemins de 0 à 2 :
+///
+/// ```text
+///         1 ── pont de 80 t ──┐
+///        ╱                    ▼
+///      0                      2      (le haut est le plus court)
+///        ╲                    ▲
+///         3 ──────────────────┘
+/// ```
+fn losange() -> RoadGraph {
+    let route = RoadAttr { nature: 2, importance: 3, width_dm: 60, ..Default::default() };
+    let noeuds: [[i64; 2]; 4] = [[0, 0], [1000, 300], [2000, 0], [1000, -900]];
+    let aretes: [(u32, u32, Option<u32>); 4] = [(0, 1, None), (1, 2, Some(0)), (0, 3, None), (3, 2, None)];
+    let pt = |n: u32| noeuds[n as usize].map(|v| v * 16);
+    let longueur = |a: u32, b: u32| {
+        let (p, q) = (noeuds[a as usize], noeuds[b as usize]);
+        (((q[0] - p[0]) as f64).hypot((q[1] - p[1]) as f64) * 1000.0) as u32
+    };
+    RoadGraph {
+        nodes: (0..4).map(pt).collect(),
+        u: aretes.iter().map(|a| a.0).collect(),
+        v: aretes.iter().map(|a| a.1).collect(),
+        length_mm: aretes.iter().map(|a| longueur(a.0, a.1)).collect(),
+        ids: (1..=4).collect(),
+        first_rank: vec![0; 4],
+        attrs: vec![route; 4],
+        structure_of: aretes.iter().map(|a| a.2).collect(),
+        structures: vec![Structure { bridge: Some(77), load_t: 80, width_dm: 0 }],
+        geometry_start: (0..=4).map(|e| 2 * e).collect(),
+        points: aretes.iter().flat_map(|a| [pt(a.0), pt(a.1)]).map(|p| p.map(|v| v as i32)).collect(),
+        order: vec![3, 0, 1, 2],
+    }
+}
+
+/// Monde avec le losange pour réseau, en service.
+fn monde_losange(threads: usize) -> App {
+    let d = commun::dossier();
+    commun::publication(&d, &[&[TileId { ix: 145, iy: 6838 }]]);
+    let compresser = |b: &[u8]| compress_to_vec(b, CompressionLevel::Fastest);
+    std::fs::write(d.join("graphe.bin"), losange().encode(compresser).unwrap()).unwrap();
+    let p = Arc::new(Publication::ouvrir(&d, 1).unwrap());
+    let mut a = app::app(commun::monde(Some(p), vec![]), threads, false);
+    app::avancer_de(&mut a, EN_SERVICE);
+    assert!(a.world().resource::<Routes>().0.is_some());
+    a
+}
+
+/// Tire l'arme `bombe` sur le point (x, y) du losange, qui y explose au tick suivant.
+fn tirer(a: &mut App, bombe: &str, x: f64, y: f64, id: u64) {
+    let b = a.world().resource::<Catalogue>().id_bombe(bombe).unwrap();
+    let tick = a.world().resource::<Tick>().0 + 1;
+    a.world_mut().write_message(Tir { pos: depuis_absolue(x, y), bombe: b, tick, id });
+}
+
+fn noeuds(a: &App, c: IdItineraire) -> Vec<u32> {
+    let r = a.world().resource::<Routes>().0.clone().unwrap();
+    r.chemin(c, 0, 2).map(|x| x.noeuds).unwrap_or_default()
+}
+
+#[test]
+fn une_bombe_sur_le_pont_le_detruit_et_le_coupe_a_tous() {
+    let mut a = monde_losange(2);
+    let c = base();
+    let classes = ["camion", "char", "pieton"].map(|id| classe(&c, id));
+    for k in classes {
+        assert_eq!(noeuds(&a, k), [0, 1, 2], "{k:?} : par le pont");
+    }
+    // Une AASM à 2 m du tablier.
+    tirer(&mut a, "aasm-hammer", 1500.0, 152.0, 1);
+    app::avancer_de(&mut a, 3);
+    let ponts = a.world().resource::<Ponts>().clone();
+    assert_eq!(ponts.0.get(&1).map(|t| (t.aretes.clone(), t.perte)), Some((vec![1], u8::MAX)), "{ponts:?}");
+    assert_eq!(a.world().resource::<Coupures>().de(Cause::Pont(1)).len(), 1);
+    // Rien ne change avant la bascule, fixée DELAI ticks après le lancement.
+    assert_eq!(noeuds(&a, classes[0]), [0, 1, 2]);
+    app::avancer_de(&mut a, DELAI);
+    for k in classes {
+        assert_eq!(noeuds(&a, k), [0, 3, 2], "{k:?} : le pont est détruit");
+    }
+    assert!(a.world().resource::<Coupures>().appliquees().contains_key(&1));
+}
+
+#[test]
+fn un_cratere_arrete_les_roues_pas_les_chenilles() {
+    let mut a = monde_losange(2);
+    let c = base();
+    let (camion, char, pieton) = (classe(&c, "camion"), classe(&c, "char"), classe(&c, "pieton"));
+    // Une AASM au milieu de la route 0 → 1, loin du pont : un cratère de 3,7 m sur 6 m de chaussée.
+    tirer(&mut a, "aasm-hammer", 500.0, 150.0, 2);
+    app::avancer_de(&mut a, 3 + DELAI);
+    let crateres = a.world().resource::<Crateres>().0.clone();
+    assert_eq!(crateres.len(), 1);
+    assert!((crateres[0].rayon - 3.7).abs() < 1e-6);
+    assert!(a.world().resource::<Ponts>().0.is_empty(), "le pont est loin");
+    assert_eq!(noeuds(&a, camion), [0, 3, 2], "les roues contournent");
+    assert_eq!(noeuds(&a, char), [0, 1, 2], "le char passe");
+    assert_eq!(noeuds(&a, pieton), [0, 1, 2], "à pied, on passe");
+}
+
+/// Un instantané pris pendant une application des coupures : la reprise la relance pour le même
+/// tick et rejoue la même suite, avec les mêmes coupures.
+#[test]
+fn reprise_pendant_une_application() {
+    use beta1_server::sauvegarde::reprise::Reprise;
+    use beta1_server::sauvegarde::{decoder, encoder, entete_du_monde, photographier};
+    use beta1_server::tiles::Donnees;
+
+    let hash = |x: &App| x.world().resource::<StateHash>().0;
+    let scene = |threads: usize| {
+        let mut a = monde_losange(threads);
+        tirer(&mut a, "aasm-hammer", 500.0, 150.0, 2);
+        app::avancer_de(&mut a, 40);
+        tirer(&mut a, "aasm-hammer", 1500.0, 152.0, 3);
+        app::avancer_de(&mut a, 5);
+        a
+    };
+    let (a, mut b) = (scene(1), scene(8));
+    assert_eq!(hash(&a), hash(&b));
+    let etat = photographier(b.world_mut()).unwrap();
+    let mut entete = entete_du_monde(b.world().resource::<Catalogue>(), b.world().resource::<Donnees>());
+    (entete.tick, entete.hash) = (b.world().resource::<Tick>().0, hash(&b));
+    let (entete, etat) = decoder(&encoder(&entete, &etat)).unwrap();
+    assert!(etat.coupures.2.is_some(), "une application en cours");
+    let mut m = commun::monde(b.world().resource::<Donnees>().0.clone(), vec![]);
+    m.reprise = Some(Arc::new(Reprise { entete, etat }));
+    let mut c = app::app(m, 4, false);
+    app::verifier(&mut c).unwrap();
+    for k in 1..=2 * DELAI {
+        app::avancer_de(&mut b, 1);
+        app::avancer_de(&mut c, 1);
+        assert_eq!(hash(&c), hash(&b), "écart {k} ticks après la reprise");
+    }
+    let camion = classe(&base(), "camion");
+    assert_eq!(noeuds(&c, camion), [0, 3, 2]);
+    assert_eq!(noeuds(&c, camion), noeuds(&b, camion));
+    assert_eq!(c.world().resource::<Coupures>().appliquees(), b.world().resource::<Coupures>().appliquees());
+}
