@@ -149,7 +149,7 @@ pub struct Instantane {
     /// Tiles dont la population n'est plus celle du départ, aux mêmes ticks.
     pub ecarts: Option<Ecarts>,
     /// Unités au sol, numéros croissants.
-    pub unites: Vec<UniteVue>,
+    pub unites: Arc<Vec<UniteVue>>,
     /// Aéronefs, numéros croissants.
     pub aeronefs: Vec<AeronefVue>,
     /// Navires à flot, numéros croissants.
@@ -173,7 +173,7 @@ pub struct Instantane {
     /// Dépôts, numéros croissants, les ticks où ils sont envoyés.
     pub depots: Option<Arc<Vec<DepotVue>>>,
     /// Itinéraires des unités au sol.
-    pub itineraires: Itineraires,
+    pub itineraires: Arc<Itineraires>,
     /// Cargaisons des véhicules logistiques : numéro → lots (plateau et citerne réunis).
     pub cargaisons: Arc<BTreeMap<u32, Vec<(u16, f32)>>>,
     /// Passagers des véhicules et des aéronefs qui en ont : numéro → unités à bord, croissantes.

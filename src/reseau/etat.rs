@@ -17,14 +17,14 @@ use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    ARMES_VUES, AeronefVue, AlerteVue, BatimentVue, CorpsTile, DepotVue, EtapeFret, EtatVehicule, ExplosionVue,
-    FeuTile, FretVue, MAX_LOTS, MAX_PASSAGERS_VUS, MAX_STOCKS_DEPOT, MunitionVue, NavireVue, PassagerVue, PhaseVol,
-    PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet,
+    AeronefVue, AlerteVue, BatimentVue, CorpsTile, DepotVue, EtapeFret, ExplosionVue, FeuTile, FretVue, MAX_LOTS,
+    MAX_PASSAGERS_VUS, MAX_STOCKS_DEPOT, MunitionVue, NavireVue, PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX,
+    ServerMessage, TirVue, cap_octet,
 };
 
 use super::{
-    CorpsVus, Feux, Instantane, Itineraires, PERIODE_DENSITES, PERIODE_DEPOTS, ParTile, SharedRes, ZombieInst, densite,
-    ecarts, itineraires, positions,
+    CorpsVus, Feux, Instantane, PERIODE_DENSITES, PERIODE_DEPOTS, ParTile, SharedRes, ZombieInst, densite, ecarts,
+    positions,
 };
 use crate::aeronefs::avion::Avion;
 use crate::aeronefs::navette::NavetteLargage;
@@ -40,14 +40,18 @@ use crate::explosions::Eclair;
 use crate::frappes::BombesEnVol;
 use crate::incendies::Incendies;
 use crate::logistique::{Cargaison, Depot};
-use crate::navigation::RouteMer;
-use crate::navires::{Embarquee, Navire, OrdreNavire};
+use crate::navires::Embarquee;
 use crate::sante::Sante;
 use crate::tiles::{Donnees, TilesActives};
-use crate::unites::{ABord, Dedans, Feu, Intention, Mobile, Mordue, Ordre, TirEffectue, Trajet, Unite};
-use crate::vehicules::{Carburant, Passagers};
+use crate::unites::{ABord, Dedans, Feu, Mobile, TirEffectue, Unite};
+use crate::vehicules::Passagers;
 use crate::zombies::batiments::ZombiesDedans;
 use crate::zombies::{Stocks, Zombies};
+
+mod unites;
+
+use unites::voir_unites;
+pub use unites::{VueUnites, vue_complete};
 
 /// Période de l'état (ticks) : 10 Hz.
 pub const PERIODE_ETAT: u64 = crate::app::fraction(1, 10);
@@ -71,15 +75,6 @@ pub struct Evenements {
     tirs: Vec<TirVue>,
     /// Explosions.
     explosions: Vec<ExplosionVue>,
-}
-
-/// Unités au sol, numéros croissants, et itinéraires des unités et des navires.
-#[derive(Resource, Debug, Default)]
-pub struct VueUnites {
-    /// Unités.
-    unites: Vec<UniteVue>,
-    /// Itinéraires.
-    itineraires: Itineraires,
 }
 
 /// Aéronefs et navires à flot, numéros croissants.
@@ -177,99 +172,6 @@ fn noter(
         rayon: x.0.charge.securite(leger).round().clamp(0.0, f32::from(u16::MAX)) as u16,
         incendiaire: x.0.charge.incendiaire.is_some(),
     }));
-}
-
-/// Ce que l'état lit d'une unité au sol.
-type VueUnite = (
-    &'static Unite,
-    &'static Mobile,
-    &'static Ordre,
-    &'static Intention,
-    Option<&'static Mordue>,
-    Option<&'static Feu>,
-    Option<(&'static Carburant, &'static Passagers)>,
-    &'static Trajet,
-    Option<&'static Sante>,
-);
-
-/// Unités au sol, et itinéraires des unités et des navires (ceux qui n'ont pas changé gardent
-/// leur simplification, [`itineraires::Cache`]).
-fn voir_unites(
-    tick: Res<Tick>,
-    (catalogue, avaries): (Res<Catalogue>, Res<crate::vehicules::Avaries>),
-    unites: Query<VueUnite>,
-    routes_mer: Query<(&Navire, &OrdreNavire, &RouteMer)>,
-    mut cache: Local<itineraires::Cache>,
-    mut vue: ResMut<VueUnites>,
-) {
-    let mut chemins = Itineraires::new();
-    let mut vues = Vec::with_capacity(unites.iter().len());
-    for x in &unites {
-        let (u, o, trajet, sante) = (x.0, x.2, x.7, x.8);
-        let but = crate::sante::but_voulu(o, sante);
-        chemins.insert(u.numero, cache.itineraire(u.numero, but, trajet));
-        vues.push(unite_vue(&catalogue, &avaries, tick.0, x, but));
-    }
-    vues.sort_unstable_by_key(|u| u.numero);
-    // Routes des navires, montrées comme les itinéraires des unités.
-    for (n, o, trajet) in &routes_mer {
-        let but = crate::navires::but_de_route(o, trajet);
-        chemins.insert(n.numero, cache.itineraire(n.numero, but, trajet));
-    }
-    cache.garder(&chemins);
-    *vue = VueUnites { unites: vues, itineraires: chemins };
-}
-
-/// Une unité au sol telle que le client la voit, qui veut aller à `but`.
-fn unite_vue(
-    catalogue: &Catalogue,
-    avaries: &crate::vehicules::Avaries,
-    tick: u64,
-    (u, m, _, i, mordue, feu, vehicule, _, sante): <VueUnite as bevy::ecs::query::QueryData>::Item<'_, '_>,
-    but: Option<Pos>,
-) -> UniteVue {
-    let mut drapeaux = 0;
-    if mordue.is_some() {
-        drapeaux |= U_MORDUE;
-    }
-    if i.vitesse != [0.0; 2] {
-        drapeaux |= U_EN_MARCHE;
-    }
-    if feu.is_some_and(|f| f.armes.iter().any(|a| a.dernier + 2 > tick && a.total > 0)) {
-        drapeaux |= U_TIRE;
-    }
-    let ty = catalogue.unite(u.genre);
-    let vehicule = vehicule.map(|(c, p)| {
-        let plein = ty.and_then(|t| t.vehicule.as_ref()).map_or(1.0, |v| v.reservoir);
-        EtatVehicule {
-            carburant: (c.litres / plein * 255.0).round().clamp(0.0, 255.0) as u8,
-            passagers: p.liste.len().min(255) as u8,
-            perte: avaries.perte(u.numero),
-        }
-    });
-    // Munitions de chaque arme : en 1/255 de sa dotation ; tourelle, s'il en a une.
-    let mut munitions = [None; ARMES_VUES];
-    if let (Some(f), Some(ty)) = (feu, ty) {
-        for ((m, d), a) in munitions.iter_mut().zip(&ty.armes).zip(&f.armes) {
-            let part = if d.total() > 0 { a.restant() as f32 / d.total() as f32 } else { 0.0 };
-            *m = Some((part * 255.0).round().clamp(0.0, 255.0) as u8);
-        }
-    }
-    let tourelle = feu
-        .filter(|_| ty.and_then(|t| t.vehicule.as_ref()).is_some_and(|v| v.vitesse_tourelle > 0.0))
-        .map(|f| cap_octet(f.tourelle));
-    UniteVue {
-        numero: u.numero,
-        genre: u.genre.0,
-        pos: m.pos,
-        cap: cap_octet(m.cap),
-        drapeaux,
-        but,
-        vehicule,
-        munitions,
-        tourelle,
-        sante: sante.map(Sante::vue),
-    }
 }
 
 /// Ce qui est à bord ([`VueBord`]).
@@ -601,7 +503,7 @@ fn broadcast_state(
         tiles: zombies_vus(&actives, &zombies),
         densites: None,
         ecarts: None,
-        unites: std::mem::take(&mut u.unites),
+        unites: u.unites().clone(),
         aeronefs: std::mem::take(&mut f.aeronefs),
         navires: std::mem::take(&mut f.navires),
         tirs: std::mem::take(&mut e.tirs),
@@ -613,7 +515,7 @@ fn broadcast_state(
         corps: None,
         constructions: constructions.0.clone(),
         depots: logistique.depots.take(),
-        itineraires: std::mem::take(&mut u.itineraires),
+        itineraires: u.itineraires().clone(),
         cargaisons: logistique.cargaisons.clone(),
         passagers: bord.passagers.clone(),
         alertes: v.alertes.clone(),
