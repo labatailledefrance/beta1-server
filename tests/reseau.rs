@@ -363,7 +363,7 @@ fn unites_et_tirs_proches_de_la_vue() {
     };
     let inst = Instantane {
         tick: 12,
-        unites: vec![u(1, 10.0), u(2, 4900.0), u(3, 5100.0)],
+        unites: Arc::new(vec![u(1, 10.0), u(2, 4900.0), u(3, 5100.0)]),
         tirs: vec![
             TirVue::new(CAMERA, 0.0, CAMERA.offset([200.0, 0.0]), true, 0, 0).unwrap(),
             TirVue::new(CAMERA.offset([3000.0, 0.0]), 150.0, CAMERA.offset([3100.0, 0.0]), false, 0, 0).unwrap(),

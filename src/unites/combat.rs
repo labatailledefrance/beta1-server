@@ -103,6 +103,10 @@ const DISTANCE_DEDANS: f32 = 3.0;
 
 /// État du tir d'une unité armée : une entrée par arme de son type, dans l'ordre du
 /// catalogue, et le cap de sa tourelle (rad, repère de la carte) si elle en a une.
+///
+/// Marqué changé (détection de changement de Bevy) quand un coup part, qu'une munition, le
+/// dernier contact ou la tourelle changent, pas quand seule la recherche de cible avance
+/// ([`Feu::recherche_seule`]) : la vue réseau par différences ne revoit que les premiers.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct Feu {
     /// Armes.
@@ -127,6 +131,14 @@ impl Feu {
     /// Tick du dernier coup ou contact, toutes armes.
     pub fn dernier(&self) -> u64 {
         self.armes.iter().map(|a| a.dernier).max().unwrap_or(0)
+    }
+    /// `autre` ne diffère que par la recherche de cible en cours de chaque arme (minuterie,
+    /// rafale, cible), qui avance à chaque tick d'une unité qui cherche sans rien trouver.
+    pub fn recherche_seule(&self, autre: &Feu) -> bool {
+        let tir = |a: &EtatArme| (a.munitions, a.tires, a.dernier, a.total);
+        self.tourelle == autre.tourelle
+            && self.armes.len() == autre.armes.len()
+            && self.armes.iter().zip(&autre.armes).all(|(a, b)| tir(a) == tir(b))
     }
 }
 
@@ -560,28 +572,16 @@ struct Tireur<'a> {
     feu: Mut<'a, Feu>,
 }
 
-/// Tirs de ce tick, unités et aéronefs armés par numéro croissant, armes dans l'ordre du
-/// catalogue.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
-pub fn tirer(
-    (tick, catalogue, avaries): (Res<Tick>, Res<Catalogue>, Res<crate::vehicules::Avaries>),
-    scenario: Res<ScenarioEnCours>,
-    actives: Res<TilesActives>,
-    terrains: Query<&TileActive>,
-    zombies: Query<&Zombies>,
-    mut unites: Query<(&Unite, &Mobile, &Intention, &mut Feu, Option<&crate::sante::Sante>), Without<Aeronef>>,
-    mut aeronefs: Query<(&Aeronef, &Vol, &mut Feu), Without<Unite>>,
-    toutes: Query<(&Unite, &Mobile)>,
-    mut en_vol: ResMut<CoupsEnVol>,
-    mut tirs: MessageWriter<TirEffectue>,
-) {
-    let t = tick.0;
-    let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
-    let preparation = crate::mesure!("tirer:preparation");
-    // Fantassins amis, armés ou non : la sécurité de tir des obus.
-    let amis = Amis::new(toutes.iter().filter(|(u, _)| !super::est_vehicule(&catalogue, u.genre)).map(|(_, m)| m.pos));
-    // Inapte ou en débandade : il ne tire pas (A-18) ; sinon, sa précision (expérience, chef,
-    // blessure, maladie) multiplie sa chance de toucher ; une épave ne tire plus (G-05).
+/// Unités au sol et aéronefs armés, par numéro croissant. Inapte ou en débandade, il ne tire
+/// pas (A-18) ; sinon, sa précision (expérience, chef, blessure, maladie) multiplie sa chance de
+/// toucher ; une épave ne tire plus (G-05).
+#[allow(clippy::type_complexity)]
+fn tireurs<'a>(
+    catalogue: &Catalogue,
+    avaries: &crate::vehicules::Avaries,
+    unites: &'a mut Query<(&Unite, &Mobile, &Intention, &mut Feu, Option<&crate::sante::Sante>), Without<Aeronef>>,
+    aeronefs: &'a mut Query<(&Aeronef, &Vol, &mut Feu), Without<Unite>>,
+) -> Vec<Tireur<'a>> {
     let au_sol = unites
         .iter_mut()
         .filter(|(u, .., sante)| sante.is_none_or(|s| s.peut_tirer()) && !avaries.detruit(u.numero))
@@ -613,6 +613,44 @@ pub fn tirer(
         })
     }));
     liste.sort_unstable_by_key(|t| t.numero);
+    liste
+}
+
+/// Écrit le feu `f` d'un tireur, s'il a changé : sans marque de changement quand seule sa
+/// recherche de cible a avancé ([`Feu::recherche_seule`]), ce qu'elle fait à chaque tick d'une
+/// unité qui cherche sans trouver.
+fn ecrire(mut feu: Mut<Feu>, f: Feu) {
+    if *feu == f {
+        return;
+    }
+    if feu.recherche_seule(&f) {
+        *feu.bypass_change_detection() = f;
+    } else {
+        *feu = f;
+    }
+}
+
+/// Tirs de ce tick, unités et aéronefs armés par numéro croissant, armes dans l'ordre du
+/// catalogue.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn tirer(
+    (tick, catalogue, avaries): (Res<Tick>, Res<Catalogue>, Res<crate::vehicules::Avaries>),
+    scenario: Res<ScenarioEnCours>,
+    actives: Res<TilesActives>,
+    terrains: Query<&TileActive>,
+    zombies: Query<&Zombies>,
+    mut unites: Query<(&Unite, &Mobile, &Intention, &mut Feu, Option<&crate::sante::Sante>), Without<Aeronef>>,
+    mut aeronefs: Query<(&Aeronef, &Vol, &mut Feu), Without<Unite>>,
+    toutes: Query<(&Unite, &Mobile)>,
+    mut en_vol: ResMut<CoupsEnVol>,
+    mut tirs: MessageWriter<TirEffectue>,
+) {
+    let t = tick.0;
+    let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
+    let preparation = crate::mesure!("tirer:preparation");
+    // Fantassins amis, armés ou non : la sécurité de tir des obus.
+    let amis = Amis::new(toutes.iter().filter(|(u, _)| !super::est_vehicule(&catalogue, u.genre)).map(|(_, m)| m.pos));
+    let liste = tireurs(&catalogue, &avaries, &mut unites, &mut aeronefs);
     drop(preparation);
     let mut grille: Option<Grille> = None;
     let mut index = IndexZombies::default();
@@ -763,10 +801,7 @@ pub fn tirer(
             let pas = vitesse_tourelle * DT;
             f.tourelle = (f.tourelle + d.clamp(-pas, pas)).rem_euclid(std::f32::consts::TAU);
         }
-        if *feu != f {
-            let mut feu = feu;
-            *feu = f;
-        }
+        ecrire(feu, f);
     }
 }
 

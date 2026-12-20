@@ -118,9 +118,14 @@ impl Cache {
         ItineraireInst { etat, version: trajet.version, points: entree.1.clone(), franchis }
     }
 
-    /// Oublie les unités qui n'existent plus.
+    /// Oublie les unités et les navires absents de `vivantes`.
     pub fn garder(&mut self, vivantes: &Itineraires) {
         self.0.retain(|n, _| vivantes.contains_key(n));
+    }
+
+    /// Oublie l'unité ou le navire `numero`, qui n'est plus dans la vue.
+    pub fn oublier(&mut self, numero: u32) {
+        self.0.remove(&numero);
     }
 }
 
