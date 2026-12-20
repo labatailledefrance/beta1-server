@@ -62,11 +62,11 @@ type Sanitaire<'w, 's> = (
 type Feux<'w> = (
     Res<'w, Incendies>,
     Res<'w, crate::explosions::Nucleaires>,
-    Res<'w, crate::explosions::AVenir>,
+    (Res<'w, crate::explosions::AVenir>, Res<'w, crate::explosions::Crateres>),
     Res<'w, crate::batiments::Degats>,
     Res<'w, crate::batiments::FeuxBatiments>,
     Res<'w, crate::dissuasion::Dissuasion>,
-    Res<'w, crate::vehicules::Avaries>,
+    (Res<'w, crate::vehicules::Avaries>, Res<'w, crate::routes::Coupures>, Res<'w, crate::routes::ponts::Ponts>),
 );
 
 type EtatNavire = (
@@ -156,7 +156,7 @@ fn hacher(
         Query<EtatNavire>,
         Res<crate::unites::CoupsEnVol>,
     ),
-    (incendies, nucleaires, a_venir, degats, feux_bati, dissuasion, avaries): Feux,
+    (incendies, nucleaires, (a_venir, crateres), degats, feux_bati, dissuasion, (avaries, coupures, ponts)): Feux,
     constructions: Query<&Construction>,
     (corps, organigramme): (Res<Corps>, Res<crate::commandement::Organigramme>),
     (santes, file, carte, dedans): Sanitaire,
@@ -545,14 +545,11 @@ fn hacher(
                 h = hash3(h, i as u64, m);
             }
         }
-        // Explosions nucléaires, dégâts et feu des bâtiments (G-05), dissuasion.
-        h = crate::explosions::empreinte(h, &a_venir, &nucleaires);
+        // Explosions nucléaires, cratères, dégâts et feu des bâtiments (G-05), véhicules, ponts et
+        // coupures du réseau routier (B-05), dissuasion.
+        h = crate::explosions::empreinte(h, &a_venir, &nucleaires, &crateres);
         h = avaries.empreinte(crate::batiments::empreinte(h, &degats, &feux_bati));
-        h = hash3(h, dissuasion.missiles.iter().fold(0, |a, &m| a * 131 + u64::from(m)), dissuasion.tirs.len() as u64);
-        for t in &dissuasion.tirs {
-            h = hash3(h, t.depart, t.arrivee ^ u64::from(t.snle) << 56);
-        }
-        h
+        dissuasion.empreinte(coupures.empreinte(ponts.empreinte(h)))
     };
     let h_corps = || {
         let _m = crate::mesure!("hacher:corps");

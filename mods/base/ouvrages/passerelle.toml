@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Passerelle, pont léger (moins de 12 t de charge limite, B-03) : surpressions de crête (psi) qui
+# l'endommagent (sa charge limite réduite de moitié), puis le détruisent (B-05). Ordres de
+# grandeur, à vérifier ; la durée du choc n'est pas prise en compte (une explosion nucléaire, au
+# choc long, abat un pont à bien plus faible surpression) ; à régler en tests de jeu (D-06).
+[ouvrage]
+charge = 0.0
+seuils = [15.0, 45.0]

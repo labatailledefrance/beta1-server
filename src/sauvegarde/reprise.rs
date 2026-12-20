@@ -63,6 +63,13 @@ macro_rules! poser {
     };
 }
 
+/// Ajoute à l'entité `x` chaque composant présent (`Option`).
+macro_rules! inserer {
+    ($x:expr, $($c:expr),+ $(,)?) => {
+        $( if let Some(v) = $c { $x.insert(v); } )+
+    };
+}
+
 /// Pose l'état de `r` dans `world`.
 pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     let (e, etat) = (&r.entete, &r.etat);
@@ -116,6 +123,8 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     world.insert_resource(crate::zombies::batiments::ZombiesDedans(etat.zombies_dedans.clone()));
     world.insert_resource(GroupesEnAttente(etat.groupes_en_attente.clone()));
     poser!(world, etat.organigramme, etat.nucleaires, etat.a_venir, etat.degats, etat.feux_batiments, etat.avaries);
+    poser!(world, etat.crateres, etat.ponts);
+    world.insert_resource(crate::routes::Coupures::reprendre(etat.coupures.clone()));
     if let Some(mut d) = world.get_resource_mut::<crate::dissuasion::Dissuasion>() {
         d.reprendre(&etat.dissuasion);
     }
@@ -124,71 +133,20 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     world.insert_resource(crate::navires::NumerosNavires(etat.numeros_navires.clone()));
     world.insert_resource(crate::constructions::ConstructionsEnAttente(etat.constructions_en_attente.clone()));
 
-    // Unités : chacune avec les composants qu'elle avait.
+    // Unités, aéronefs, navires : chacun avec les composants qu'il avait.
     for u in &etat.unites {
         let mut x = world.spawn(u.unite);
-        if let Some(v) = u.mobile {
-            x.insert(v);
-        }
-        if let Some(v) = u.ordre {
-            x.insert(v);
-        }
-        if let Some(v) = u.intention {
-            x.insert(v);
-        }
-        if let Some(v) = &u.trajet {
-            x.insert(v.clone());
-        }
-        if let Some(v) = u.mordue {
-            x.insert(v);
-        }
-        if let Some(v) = &u.feu {
-            x.insert(v.clone());
-        }
-        if let Some(v) = u.colonne {
-            x.insert(v);
-        }
-        if let Some(v) = u.a_bord {
-            x.insert(v);
-        }
-        if let Some(v) = u.carburant {
-            x.insert(v);
-        }
-        if let Some(v) = &u.passagers {
-            x.insert(v.clone());
-        }
-        if let Some(v) = &u.cargaison {
-            x.insert(v.clone());
-        }
-        if let Some(v) = u.sante {
-            x.insert(v);
-        }
-        if let Some(v) = u.dedans {
-            x.insert(v);
-        }
+        inserer!(x, u.mobile, u.ordre, u.intention, u.trajet.clone(), u.mordue, u.feu.clone(), u.colonne);
+        inserer!(x, u.a_bord, u.carburant, u.passagers.clone(), u.cargaison.clone(), u.sante, u.dedans);
     }
     for a in &etat.aeronefs {
         let vol = (a.aeronef, a.vol, a.reservoir, a.soute.clone(), a.ordre, a.emport, a.mission);
         let mut x = world.spawn((vol, a.pont, a.navette.clone()));
-        if let Some(v) = &a.feu {
-            x.insert(v.clone());
-        }
-        if let Some(v) = a.avion {
-            x.insert(v);
-        }
-        if let Some(v) = &a.cargaison {
-            x.insert(v.clone());
-        }
+        inserer!(x, a.feu.clone(), a.avion, a.cargaison.clone());
     }
-
     for n in &etat.navires {
         let mut x = world.spawn((n.navire, n.ordre, n.cale.clone(), n.trajet.clone()));
-        if let Some(v) = n.nage {
-            x.insert(v);
-        }
-        if let Some(v) = n.embarquee {
-            x.insert(v);
-        }
+        inserer!(x, n.nage, n.embarquee);
     }
 
     // Dépôts : ceux de l'instantané remplacent ceux du scénario.

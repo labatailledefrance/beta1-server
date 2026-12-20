@@ -166,6 +166,13 @@ pub struct Dissuasion {
 }
 
 impl Dissuasion {
+    /// Empreinte des missiles et des tirs en cours, pour le hash d'état.
+    pub fn empreinte(&self, h: u64) -> u64 {
+        let missiles = self.missiles.iter().fold(0, |a, &m| a * 131 + u64::from(m));
+        let h = beta1_common::rng::hash3(h, missiles, self.tirs.len() as u64);
+        self.tirs.iter().fold(h, |h, t| beta1_common::rng::hash3(h, t.depart, t.arrivee ^ u64::from(t.snle) << 56))
+    }
+
     /// Ce que l'instantané en garde : les missiles et les tirs en cours (pas les votes).
     pub fn sauvee(&self) -> DissuasionSauvee {
         DissuasionSauvee { missiles: self.missiles.clone(), tirs: self.tirs.clone() }

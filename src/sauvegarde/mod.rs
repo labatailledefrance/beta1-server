@@ -70,7 +70,7 @@ pub const ARCHIVES: &str = "archives";
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 22;
+pub const FORMAT: u32 = 23;
 /// Octets lus au début d'un fichier pour son en-tête (largement plus que l'en-tête).
 const OCTETS_ENTETE: u64 = 64 * 1024;
 
@@ -317,6 +317,12 @@ pub struct Etat {
     pub feux_batiments: crate::batiments::FeuxBatiments,
     /// Missiles des SNLE et tirs en cours (les votes ne sont pas sauvés).
     pub dissuasion: crate::dissuasion::DissuasionSauvee,
+    /// Cratères des explosions au sol (B-05).
+    pub crateres: crate::explosions::Crateres,
+    /// Ponts touchés par le souffle (B-05).
+    pub ponts: crate::routes::ponts::Ponts,
+    /// Coupures du réseau routier : causes, appliquées, en cours (relancée à la reprise).
+    pub coupures: crate::routes::coupures::CoupuresSauvees,
 }
 sauver_struct!(Etat {
     horloge,
@@ -354,6 +360,9 @@ sauver_struct!(Etat {
     degats,
     feux_batiments,
     dissuasion,
+    crateres,
+    ponts,
+    coupures,
 });
 
 /// Encode un instantané : magique, format, en-tête, somme BLAKE3 et longueur du contenu, contenu.
@@ -675,9 +684,9 @@ fn photo(
         Res<crate::zombies::batiments::ZombiesDedans>,
         Res<crate::commandement::Organigramme>,
     ),
-    ((nucleaires, a_venir), avaries, degats, feux_batiments, dissuasion): (
-        (Res<crate::explosions::Nucleaires>, Res<crate::explosions::AVenir>),
-        Res<crate::vehicules::Avaries>,
+    ((nucleaires, a_venir, crateres), (avaries, ponts, coupures), degats, feux_batiments, dissuasion): (
+        (Res<crate::explosions::Nucleaires>, Res<crate::explosions::AVenir>, Res<crate::explosions::Crateres>),
+        (Res<crate::vehicules::Avaries>, Res<crate::routes::ponts::Ponts>, Res<crate::routes::Coupures>),
         Res<crate::batiments::Degats>,
         Res<crate::batiments::FeuxBatiments>,
         Res<crate::dissuasion::Dissuasion>,
@@ -695,24 +704,9 @@ fn photo(
         Res<crate::navires::NumerosNavires>,
     ),
 ) -> Etat {
-    let tiles: Vec<TileSauvee> = actives
-        .0
-        .iter()
-        .filter_map(|(&id, &e)| {
-            let (t, z) = (tiles.get(e).ok()?, zombies.get(e).ok());
-            Some(TileSauvee {
-                id,
-                depuis: t.depuis,
-                requise: t.requise,
-                zombies: z.map(|z| z.liste.clone()).unwrap_or_default(),
-                sans_place: z.map_or(0, |z| z.sans_place),
-                peuplement: z.and_then(|z| z.peuplement.clone()),
-            })
-        })
-        .collect();
-    let mut u: Vec<UniteSauvee> = unites
-        .iter()
-        .map(
+    let tiles = tiles_sauvees(&actives, &tiles, &zombies);
+    let u = trier(
+        unites.iter().map(
             |(
                 unite,
                 mobile,
@@ -746,39 +740,39 @@ fn photo(
                     dedans: dedans.copied(),
                 }
             },
-        )
-        .collect();
-    u.sort_unstable_by_key(|x| x.unite.numero);
-    let mut a: Vec<AeronefSauve> = aeronefs
-        .iter()
-        .map(|(aeronef, vol, reservoir, soute, ordre, emport, avion, mission, cargaison, x)| AeronefSauve {
-            aeronef: *aeronef,
-            vol: *vol,
-            reservoir: *reservoir,
-            soute: soute.clone(),
-            ordre: *ordre,
-            emport: *emport,
-            avion: avion.copied(),
-            mission: *mission,
-            cargaison: cargaison.cloned(),
-            pont: *x.0,
-            navette: x.1.clone(),
-            feu: x.2.cloned(),
-        })
-        .collect();
-    a.sort_unstable_by_key(|x| x.aeronef.numero);
-    let mut n: Vec<NavireSauve> = navires
-        .iter()
-        .map(|(navire, nage, embarquee, ordre, cale, trajet)| NavireSauve {
+        ),
+        |x: &UniteSauvee| x.unite.numero,
+    );
+    let a = trier(
+        aeronefs.iter().map(|(aeronef, vol, reservoir, soute, ordre, emport, avion, mission, cargaison, x)| {
+            AeronefSauve {
+                aeronef: *aeronef,
+                vol: *vol,
+                reservoir: *reservoir,
+                soute: soute.clone(),
+                ordre: *ordre,
+                emport: *emport,
+                avion: avion.copied(),
+                mission: *mission,
+                cargaison: cargaison.cloned(),
+                pont: *x.0,
+                navette: x.1.clone(),
+                feu: x.2.cloned(),
+            }
+        }),
+        |x: &AeronefSauve| x.aeronef.numero,
+    );
+    let n = trier(
+        navires.iter().map(|(navire, nage, embarquee, ordre, cale, trajet)| NavireSauve {
             navire: *navire,
             nage: nage.copied(),
             embarquee: embarquee.copied(),
             ordre: *ordre,
             cale: cale.clone(),
             trajet: trajet.clone(),
-        })
-        .collect();
-    n.sort_unstable_by_key(|x| x.navire.numero);
+        }),
+        |x: &NavireSauve| x.navire.numero,
+    );
     let d = trier(depots.iter().cloned(), |x: &Depot| x.numero);
     let c = trier(constructions.iter().cloned(), |x: &Construction| x.numero);
     Etat {
@@ -826,7 +820,29 @@ fn photo(
         degats: degats.clone(),
         feux_batiments: feux_batiments.clone(),
         dissuasion: dissuasion.sauvee(),
+        crateres: crateres.clone(),
+        ponts: ponts.clone(),
+        coupures: coupures.sauvees(),
     }
+}
+
+/// Tiles actives et leurs zombies, pour l'instantané.
+fn tiles_sauvees(actives: &TilesActives, tiles: &Query<&TileActive>, zombies: &Query<&Zombies>) -> Vec<TileSauvee> {
+    actives
+        .0
+        .iter()
+        .filter_map(|(&id, &e)| {
+            let (t, z) = (tiles.get(e).ok()?, zombies.get(e).ok());
+            Some(TileSauvee {
+                id,
+                depuis: t.depuis,
+                requise: t.requise,
+                zombies: z.map(|z| z.liste.clone()).unwrap_or_default(),
+                sans_place: z.map_or(0, |z| z.sans_place),
+                peuplement: z.and_then(|z| z.peuplement.clone()),
+            })
+        })
+        .collect()
 }
 
 /// Les éléments de `it`, triés par `cle`.

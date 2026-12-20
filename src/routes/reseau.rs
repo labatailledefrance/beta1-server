@@ -14,17 +14,24 @@
 //! construit plus : il la lit le temps de personnaliser ses classes, puis ne
 //! garde pour les requêtes qu'une projection en mémoire (mmap) du fichier,
 //! hors du tas. Sans `cch.bin` (ancienne publication), il la construit.
+//!
+//! Le réseau se coupe (ponts détruits, cratères, B-05) : la topologie ne change pas, seules les
+//! métriques des classes concernées, par personnalisation partielle ([`super::partielle`]), sur
+//! des poids en pages copiées sur écriture ([`super::poids`]) : une nouvelle version du réseau
+//! partage presque tout avec l'ancienne, que les itinéraires en cours continuent de lire.
 
 use beta1_common::geo::Pos;
 use beta1_common::graph::RoadGraph;
 use std::path::Path;
+use std::sync::Arc;
 
+use cch::Cch;
 use cch::bundle::{CchBundle, CchView};
-use cch::{Cch, Metric};
 
 use super::grille::{absolue, depuis_absolue};
 
 use super::classes::{self, INFINI};
+use super::poids::{Metrique, Pages};
 use crate::catalogue::{ClasseItineraire, IdItineraire};
 
 /// Structure CCH des requêtes : construite dans le tas, ou projetée depuis `cch.bin`.
@@ -65,23 +72,32 @@ pub struct Chemin {
     pub temps_ms: u64,
 }
 
-/// Réseau routier : immuable, partagé entre la simulation et les tâches de fond.
-pub struct Reseau {
+/// Topologie du réseau : ce qu'aucune coupure ne change.
+struct Topologie {
     /// Graphe livré.
-    pub graphe: RoadGraph,
+    graphe: RoadGraph,
+    /// Classes d'itinéraire, dans l'ordre du catalogue.
+    classes: Vec<ClasseItineraire>,
     /// Arcs sortants de chaque nœud (CSR) : `debut[n]..debut[n + 1]` dans `arcs`.
     debut: Vec<u32>,
     /// Arc (numéro `2e` ou `2e + 1`) à chaque position du CSR.
     arcs: Vec<u32>,
     cch: Structure,
-    /// Par classe : poids de chaque arc (par numéro d'arc) et métrique personnalisée.
-    metriques: Vec<(Vec<u32>, Metric)>,
     /// Arêtes par case de 250 m : (case, arête), triés (accroche d'une position).
     cases: Vec<(u64, u32)>,
     /// Composante connexe de chaque nœud (toutes routes, sans orientation).
     composante: Vec<u32>,
     /// Nœuds de chaque composante.
     taille: Vec<u32>,
+}
+
+/// Réseau routier : une version immuable, partagée entre la simulation et les tâches de fond ;
+/// une coupure en fait une nouvelle ([`Reseau::couper`]), qui partage presque tout avec elle.
+#[derive(Clone)]
+pub struct Reseau {
+    topo: Arc<Topologie>,
+    /// Métrique de chaque classe, coupures comprises.
+    metriques: Vec<Metrique>,
 }
 
 /// Côté d'une case de l'index d'accroche, au 1/16 m.
@@ -149,8 +165,8 @@ impl Reseau {
             .map(|c| {
                 let w = classes::metrique(&graphe, c);
                 let par_position: Vec<u32> = arcs.iter().map(|&a| w[a as usize]).collect();
-                let metrique = personnalisation.customize(&par_position);
-                (w, metrique)
+                let m = personnalisation.customize(&par_position);
+                Metrique { poids: Pages::new(&w), avant: Pages::new(&m.forward), arriere: Pages::new(&m.backward) }
             })
             .collect();
         drop(personnalisation);
@@ -162,7 +178,14 @@ impl Reseau {
         };
         let cases = index_des_cases(&graphe);
         let (composante, taille) = composantes(&graphe);
-        (Reseau { graphe, debut, arcs, cch, metriques, cases, composante, taille }, refus)
+        let classes = classes.to_vec();
+        let topo = Topologie { graphe, classes, debut, arcs, cch, cases, composante, taille };
+        (Reseau { topo: Arc::new(topo), metriques }, refus)
+    }
+
+    /// Graphe livré.
+    pub fn graphe(&self) -> &RoadGraph {
+        &self.topo.graphe
     }
 
     /// Nombre de classes personnalisées.
@@ -170,20 +193,60 @@ impl Reseau {
         self.metriques.len()
     }
 
-    /// Poids de l'arc `a` pour la classe `c`.
+    /// Poids de l'arc `a` pour la classe `c` ; [`INFINI`] s'il est interdit ou coupé.
     pub fn poids(&self, c: IdItineraire, a: u32) -> u32 {
-        self.metriques[c.0 as usize].0[a as usize]
+        self.metriques.get(c.0 as usize).map_or(INFINI, |m| m.poids[a as usize])
+    }
+
+    /// Métrique d'une classe (essais : comparaison avec une personnalisation complète).
+    pub fn metrique(&self, c: IdItineraire) -> Option<&Metrique> {
+        self.metriques.get(c.0 as usize)
+    }
+
+    /// Coupe ou rouvre des arêtes : `(arête, classes coupées)`, un bit par classe d'itinéraire
+    /// (bit `k` : la classe `k` du catalogue) ; `0` rouvre l'arête à toutes. Les poids des arcs
+    /// changés sont repris de la classe, puis chaque métrique touchée est repersonnalisée en
+    /// partie. Rend le nombre de nœuds de la hiérarchie repris, toutes classes comprises.
+    pub fn couper(&mut self, changes: &[(u32, u64)]) -> usize {
+        let topo = &*self.topo;
+        let (g, vue) = (&topo.graphe, topo.cch.view());
+        let mut repris = 0;
+        for (k, (c, m)) in topo.classes.iter().zip(&mut self.metriques).enumerate() {
+            let mut bas = Vec::new();
+            for &(e, masque) in changes {
+                let eu = e as usize;
+                let coupee = k < 64 && masque >> k & 1 == 1;
+                let voulu = if coupee { (INFINI, INFINI) } else { classes::poids_arete(g, c, eu) };
+                if (m.poids[2 * eu], m.poids[2 * eu + 1]) == voulu {
+                    continue;
+                }
+                m.poids.set(2 * eu, voulu.0);
+                m.poids.set(2 * eu + 1, voulu.1);
+                let (ru, rv) = (vue.rank[g.u[eu] as usize], vue.rank[g.v[eu] as usize]);
+                if ru != rv {
+                    bas.push(ru.min(rv));
+                }
+            }
+            if bas.is_empty() {
+                continue;
+            }
+            let Metrique { poids, avant, arriere } = m;
+            let base = |x: u32, z: u32| topo.poids_entre(poids, g.order[x as usize], g.order[z as usize]);
+            repris += super::partielle::personnaliser(&vue, base, avant, arriere, bas);
+        }
+        repris
     }
 
     /// Plus court chemin (en temps) de `depart` à `arrivee`, pour la classe `c` ; `None` s'il n'y en a pas.
     pub fn chemin(&self, c: IdItineraire, depart: u32, arrivee: u32) -> Option<Chemin> {
-        let (w, metrique) = self.metriques.get(c.0 as usize)?;
-        let n = self.graphe.node_count() as u32;
+        let m = self.metriques.get(c.0 as usize)?;
+        let g = &self.topo.graphe;
+        let n = g.node_count() as u32;
         if depart >= n || arrivee >= n {
             return None;
         }
-        let noeuds = super::requete::noeuds(&self.cch.view(), &metrique.view(), &self.graphe.order, depart, arrivee)?;
-        let (temps_ms, arcs) = self.arcs_du_chemin(w, &noeuds)?;
+        let noeuds = super::requete::noeuds(&self.topo.cch.view(), m, &g.order, depart, arrivee)?;
+        let (temps_ms, arcs) = self.topo.arcs_du_chemin(&m.poids, &noeuds)?;
         Some(Chemin { noeuds, arcs, temps_ms })
     }
 
@@ -193,55 +256,42 @@ impl Reseau {
         self.accrocher_dans(c, p, rayon, None)
     }
 
+    /// Arêtes dont la géométrie passe à moins de `rayon` m de `p`, avec leur distance (m), par
+    /// numéro croissant ; toutes, praticables ou non.
+    pub fn aretes_pres(&self, p: Pos, rayon: f64) -> Vec<(u32, f64)> {
+        let q = point_global(p);
+        let mut v: Vec<u32> = self.topo.autour(q, rayon).collect();
+        v.sort_unstable();
+        v.dedup();
+        v.into_iter()
+            .filter_map(|e| {
+                let a = self.topo.plus_proche(e, q);
+                (a.distance <= rayon).then_some((e, a.distance))
+            })
+            .collect()
+    }
+
     /// Composante connexe d'une arête.
     fn composante_de(&self, e: u32) -> u32 {
-        self.composante[self.graphe.u[e as usize] as usize]
+        self.topo.composante[self.topo.graphe.u[e as usize] as usize]
     }
 
     /// Comme [`Reseau::accrocher`], à une arête de la composante `dans` si elle est donnée.
     fn accrocher_dans(&self, c: IdItineraire, p: Pos, rayon: f64, dans: Option<u32>) -> Option<Accroche> {
-        let (w, _) = self.metriques.get(c.0 as usize)?;
-        let a = absolue(p);
-        let q = [a[0] * 16.0, a[1] * 16.0];
-        let (ci, cj) = ((q[0] as i64).div_euclid(CELLULE), (q[1] as i64).div_euclid(CELLULE));
-        let r = (rayon / 250.0).ceil() as i64;
+        let w = &self.metriques.get(c.0 as usize)?.poids;
+        let q = point_global(p);
         let mut best: Option<Accroche> = None;
-        for dj in -r..=r {
-            for di in -r..=r {
-                let k = cle(ci + di, cj + dj);
-                let d = self.cases.partition_point(|x| x.0 < k);
-                for &(_, e) in self.cases[d..].iter().take_while(|x| x.0 == k) {
-                    let eu = e as usize;
-                    if w[2 * eu] >= INFINI && w[2 * eu + 1] >= INFINI {
-                        continue;
-                    }
-                    if dans.is_some_and(|k| self.composante_de(e) != k) {
-                        continue;
-                    }
-                    let pts = self.graphe.edge_points(eu);
-                    let mut s = 0.0;
-                    for (k, seg) in pts.windows(2).enumerate() {
-                        let (ax, ay) = (f64::from(seg[0][0]), f64::from(seg[0][1]));
-                        let (dx, dy) = (f64::from(seg[1][0]) - ax, f64::from(seg[1][1]) - ay);
-                        let l2 = dx * dx + dy * dy;
-                        let t =
-                            if l2 > 0.0 { (((q[0] - ax) * dx + (q[1] - ay) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
-                        let m = [ax + dx * t, ay + dy * t];
-                        let dist = (m[0] - q[0]).hypot(m[1] - q[1]) / 16.0;
-                        let l = l2.sqrt();
-                        let mieux = best.is_none_or(|b| dist < b.distance || (dist == b.distance && e < b.arete));
-                        if mieux {
-                            best = Some(Accroche {
-                                arete: e,
-                                segment: k,
-                                point: m,
-                                abscisse: (s + l * t) / 16.0,
-                                distance: dist,
-                            });
-                        }
-                        s += l;
-                    }
-                }
+        for e in self.topo.autour(q, rayon) {
+            let eu = e as usize;
+            if w[2 * eu] >= INFINI && w[2 * eu + 1] >= INFINI {
+                continue;
+            }
+            if dans.is_some_and(|k| self.composante_de(e) != k) {
+                continue;
+            }
+            let a = self.topo.plus_proche(e, q);
+            if best.is_none_or(|b| a.distance < b.distance || (a.distance == b.distance && e < b.arete)) {
+                best = Some(a);
             }
         }
         best.filter(|b| b.distance <= rayon)
@@ -249,28 +299,14 @@ impl Reseau {
 
     /// Itinéraire routier de `a` à `b` (accrochés à moins de `rayon` m) pour la
     /// classe `c` : points de la géométrie, du point accroché au départ au point
-    /// accroché à l'arrivée. Les quatre combinaisons d'extrémités des deux arêtes
-    /// sont comparées (P-26).
-    pub fn itineraire(&self, c: IdItineraire, a: Pos, b: Pos, rayon: f64) -> Option<Vec<PointRoute>> {
-        let (w, metrique) = self.metriques.get(c.0 as usize)?;
-        let (mut x, mut y) = (self.accrocher(c, a, rayon)?, self.accrocher(c, b, rayon)?);
-        // Deux bouts sur des morceaux du réseau qui ne se rejoignent pas (une piste
-        // isolée, un parking) : chacun est réaccroché dans le morceau de l'autre, et
-        // l'on garde le plus grand morceau atteignable des deux bouts.
-        let (kx, ky) = (self.composante_de(x.arete), self.composante_de(y.arete));
-        if kx != ky {
-            let mut options = Vec::new();
-            if let Some(x2) = self.accrocher_dans(c, a, rayon, Some(ky)) {
-                options.push((self.taille[ky as usize], x2, y));
-            }
-            if let Some(y2) = self.accrocher_dans(c, b, rayon, Some(kx)) {
-                options.push((self.taille[kx as usize], x, y2));
-            }
-            let (_, x2, y2) = options.into_iter().max_by_key(|o| o.0)?;
-            (x, y) = (x2, y2);
-        }
+    /// accroché à l'arrivée, et les arcs empruntés, ceux des deux bouts compris. Les quatre
+    /// combinaisons d'extrémités des deux arêtes sont comparées (P-26).
+    pub fn itineraire(&self, c: IdItineraire, a: Pos, b: Pos, rayon: f64) -> Option<(Vec<PointRoute>, Vec<u32>)> {
+        let m = self.metriques.get(c.0 as usize)?;
+        let (x, y) = self.bouts(c, a, b, rayon)?;
+        let (g, w) = (&self.topo.graphe, &m.poids);
         let (ex, ey) = (x.arete as usize, y.arete as usize);
-        let long = |e: usize| (f64::from(self.graphe.length_mm[e]) / 1000.0).max(0.01);
+        let long = |e: usize| (f64::from(g.length_mm[e]) / 1000.0).max(0.01);
         // Part du temps de l'arc `arc` pour la fraction `f` de son arête.
         let part = |arc: usize, f: f64| (w[arc] < INFINI).then(|| (f64::from(w[arc]) * f.clamp(0.0, 1.0)) as u64);
         // (temps, arcs, départ vers v, arrivée depuis u, même arête)
@@ -284,17 +320,17 @@ impl Reseau {
         for vers_v in [true, false] {
             let f0 = if vers_v { 1.0 - x.abscisse / long(ex) } else { x.abscisse / long(ex) };
             let Some(t0) = part(2 * ex + usize::from(!vers_v), f0) else { continue };
-            let n0 = if vers_v { self.graphe.v[ex] } else { self.graphe.u[ex] };
+            let n0 = if vers_v { g.v[ex] } else { g.u[ex] };
             for depuis_u in [true, false] {
                 let f1 = if depuis_u { y.abscisse / long(ey) } else { 1.0 - y.abscisse / long(ey) };
                 let Some(t1) = part(2 * ey + usize::from(!depuis_u), f1) else { continue };
-                let n1 = if depuis_u { self.graphe.u[ey] } else { self.graphe.v[ey] };
+                let n1 = if depuis_u { g.u[ey] } else { g.v[ey] };
                 let (temps, arcs) = if n0 == n1 {
                     (0, Vec::new())
                 } else {
-                    let noeuds = super::requete::noeuds(&self.cch.view(), &metrique.view(), &self.graphe.order, n0, n1);
+                    let noeuds = super::requete::noeuds(&self.topo.cch.view(), m, &g.order, n0, n1);
                     let Some(noeuds) = noeuds else { continue };
-                    let Some(ch) = self.arcs_du_chemin(w, &noeuds) else { continue };
+                    let Some(ch) = self.topo.arcs_du_chemin(w, &noeuds) else { continue };
                     ch
                 };
                 let t = t0 + t1 + temps;
@@ -304,14 +340,107 @@ impl Reseau {
             }
         }
         let (_, arcs, vers_v, depuis_u, direct) = best?;
+        let points = self.topo.points(w, (&x, vers_v), (&y, depuis_u), &arcs, direct);
+        // Arcs des deux bouts, partiels, autour de ceux du milieu.
+        let premier = (2 * ex + usize::from(!vers_v)) as u32;
+        let dernier = (2 * ey + usize::from(!depuis_u)) as u32;
+        let mut tous = Vec::with_capacity(arcs.len() + 2);
+        tous.push(premier);
+        if !direct {
+            tous.extend(arcs);
+            tous.push(dernier);
+        }
+        Some((points, tous))
+    }
+
+    /// Points d'accroche des deux bouts d'un itinéraire : dans un même morceau du réseau.
+    fn bouts(&self, c: IdItineraire, a: Pos, b: Pos, rayon: f64) -> Option<(Accroche, Accroche)> {
+        let (x, y) = (self.accrocher(c, a, rayon)?, self.accrocher(c, b, rayon)?);
+        // Deux bouts sur des morceaux du réseau qui ne se rejoignent pas (une piste
+        // isolée, un parking) : chacun est réaccroché dans le morceau de l'autre, et
+        // l'on garde le plus grand morceau atteignable des deux bouts.
+        let (kx, ky) = (self.composante_de(x.arete), self.composante_de(y.arete));
+        if kx == ky {
+            return Some((x, y));
+        }
+        let mut options = Vec::new();
+        if let Some(x2) = self.accrocher_dans(c, a, rayon, Some(ky)) {
+            options.push((self.topo.taille[ky as usize], x2, y));
+        }
+        if let Some(y2) = self.accrocher_dans(c, b, rayon, Some(kx)) {
+            options.push((self.topo.taille[kx as usize], x, y2));
+        }
+        options.into_iter().max_by_key(|o| o.0).map(|o| (o.1, o.2))
+    }
+
+    /// Nœud d'arrivée de l'arc `a`.
+    pub fn tete(&self, a: u32) -> u32 {
+        self.topo.tete(a)
+    }
+}
+
+/// Position en coordonnées globales au 1/16 m.
+fn point_global(p: Pos) -> [f64; 2] {
+    let a = absolue(p);
+    [a[0] * 16.0, a[1] * 16.0]
+}
+
+impl Topologie {
+    /// Arêtes des cases de 250 m à moins de `rayon` m du point `q` (1/16 m) ; une arête
+    /// peut revenir plusieurs fois.
+    fn autour(&self, q: [f64; 2], rayon: f64) -> impl Iterator<Item = u32> + '_ {
+        let (ci, cj) = ((q[0] as i64).div_euclid(CELLULE), (q[1] as i64).div_euclid(CELLULE));
+        let r = (rayon / 250.0).ceil() as i64;
+        (-r..=r).flat_map(move |dj| {
+            (-r..=r).flat_map(move |di| {
+                let k = cle(ci + di, cj + dj);
+                let d = self.cases.partition_point(|x| x.0 < k);
+                self.cases[d..].iter().take_while(move |x| x.0 == k).map(|x| x.1)
+            })
+        })
+    }
+
+    /// Point de l'arête `e` le plus proche du point `q` (1/16 m).
+    fn plus_proche(&self, e: u32, q: [f64; 2]) -> Accroche {
+        let pts = self.graphe.edge_points(e as usize);
+        let mut s = 0.0;
+        let mut best: Option<Accroche> = None;
+        for (k, seg) in pts.windows(2).enumerate() {
+            let (ax, ay) = (f64::from(seg[0][0]), f64::from(seg[0][1]));
+            let (dx, dy) = (f64::from(seg[1][0]) - ax, f64::from(seg[1][1]) - ay);
+            let l2 = dx * dx + dy * dy;
+            let t = if l2 > 0.0 { (((q[0] - ax) * dx + (q[1] - ay) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+            let m = [ax + dx * t, ay + dy * t];
+            let distance = (m[0] - q[0]).hypot(m[1] - q[1]) / 16.0;
+            let l = l2.sqrt();
+            if best.is_none_or(|b| distance < b.distance) {
+                best = Some(Accroche { arete: e, segment: k, point: m, abscisse: (s + l * t) / 16.0, distance });
+            }
+            s += l;
+        }
+        best.unwrap_or(Accroche { arete: e, segment: 0, point: q, abscisse: 0.0, distance: f64::INFINITY })
+    }
+
+    /// Points d'un itinéraire : du point accroché `x` (vers `v` ou non) au point accroché `y`
+    /// (depuis `u` ou non), par les `arcs` du milieu ; `direct` : sur la même arête.
+    fn points(
+        &self,
+        w: &Pages,
+        (x, vers_v): (&Accroche, bool),
+        (y, depuis_u): (&Accroche, bool),
+        arcs: &[u32],
+        direct: bool,
+    ) -> Vec<PointRoute> {
+        let g = &self.graphe;
+        let (ex, ey) = (x.arete as usize, y.arete as usize);
         let mut out = Vec::new();
-        let vitesse = |e: usize, arc: usize| (self.graphe.length_mm[e] as f32 / w[arc].max(1) as f32).clamp(0.5, 40.0);
+        let vitesse = |e: usize, arc: usize| (g.length_mm[e] as f32 / w[arc].max(1) as f32).clamp(0.5, 40.0);
         let mut pousser = |q: [f64; 2], v: f32| {
             let pos = depuis_absolue(q[0] / 16.0, q[1] / 16.0);
             out.push(PointRoute { pos, vitesse: v });
         };
         let pt = |q: &[i32; 2]| [f64::from(q[0]), f64::from(q[1])];
-        let px = self.graphe.edge_points(ex);
+        let px = g.edge_points(ex);
         let vx = vitesse(ex, 2 * ex + usize::from(!vers_v));
         pousser(x.point, vx);
         if direct {
@@ -326,17 +455,17 @@ impl Reseau {
             } else {
                 px[..=x.segment].iter().rev().for_each(|q| pousser(pt(q), vx));
             }
-            for arc in arcs {
+            for &arc in arcs {
                 let e = arc as usize / 2;
                 let v = vitesse(e, arc as usize);
-                let p = self.graphe.edge_points(e);
+                let p = g.edge_points(e);
                 if arc % 2 == 0 {
                     p.iter().skip(1).for_each(|q| pousser(pt(q), v));
                 } else {
                     p.iter().rev().skip(1).for_each(|q| pousser(pt(q), v));
                 }
             }
-            let py = self.graphe.edge_points(ey);
+            let py = g.edge_points(ey);
             let vy = vitesse(ey, 2 * ey + usize::from(!depuis_u));
             if depuis_u {
                 py[1..=y.segment].iter().for_each(|q| pousser(pt(q), vy));
@@ -346,12 +475,12 @@ impl Reseau {
         }
         let vy = vitesse(ey, 2 * ey + usize::from(!depuis_u));
         pousser(y.point, vy);
-        Some(out)
+        out
     }
 
     /// Arcs d'un chemin de nœuds et son temps : arc de poids minimal entre deux
     /// nœuds consécutifs, à égalité le plus petit numéro.
-    fn arcs_du_chemin(&self, w: &[u32], noeuds: &[u32]) -> Option<(u64, Vec<u32>)> {
+    fn arcs_du_chemin(&self, w: &Pages, noeuds: &[u32]) -> Option<(u64, Vec<u32>)> {
         let mut arcs = Vec::with_capacity(noeuds.len().saturating_sub(1));
         let mut temps = 0u64;
         for paire in noeuds.windows(2) {
@@ -367,8 +496,22 @@ impl Reseau {
         Some((temps, arcs))
     }
 
+    /// Poids d'entrée de `p` vers `q` et de `q` vers `p` (nœuds du graphe) : le plus petit des
+    /// arcs entre eux, [`INFINI`] s'il n'y en a pas (personnalisation partielle).
+    fn poids_entre(&self, w: &Pages, p: u32, q: u32) -> (u32, u32) {
+        let de = |p: u32, q: u32| {
+            self.arcs[self.debut[p as usize] as usize..self.debut[p as usize + 1] as usize]
+                .iter()
+                .filter(|&&a| self.tete(a) == q)
+                .map(|&a| w[a as usize])
+                .min()
+                .unwrap_or(INFINI)
+        };
+        (de(p, q), de(q, p))
+    }
+
     /// Nœud d'arrivée de l'arc `a`.
-    pub fn tete(&self, a: u32) -> u32 {
+    fn tete(&self, a: u32) -> u32 {
         let e = (a / 2) as usize;
         if a.is_multiple_of(2) { self.graphe.v[e] } else { self.graphe.u[e] }
     }

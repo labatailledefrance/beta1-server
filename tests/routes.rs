@@ -2,8 +2,6 @@
 
 mod commun;
 
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -14,7 +12,7 @@ use beta1_common::graph::{RoadAttr, RoadGraph, Structure};
 use beta1_common::rng::hash3;
 use beta1_server::app;
 use beta1_server::catalogue::{Catalogue, IdItineraire};
-use beta1_server::routes::classes::{INFINI, metrique};
+use beta1_server::routes::classes::metrique;
 use beta1_server::routes::{EN_SERVICE, Reseau, Routes};
 use beta1_server::tiles::Publication;
 use commun::{base, dossier, monde, publication};
@@ -86,39 +84,6 @@ fn ponts_sens_uniques_et_sentiers() {
     assert!(r.chemin(camion, 0, 99).is_none());
 }
 
-/// Dijkstra de référence sur les arcs (poids par numéro d'arc).
-fn dijkstra(g: &RoadGraph, w: &[u32], s: u32, t: u32) -> Option<u64> {
-    let n = g.node_count();
-    let mut sortants = vec![Vec::new(); n];
-    for e in 0..g.edge_count() {
-        sortants[g.u[e] as usize].push((2 * e, g.v[e]));
-        sortants[g.v[e] as usize].push((2 * e + 1, g.u[e]));
-    }
-    let mut dist = vec![u64::MAX; n];
-    let mut tas = BinaryHeap::new();
-    dist[s as usize] = 0;
-    tas.push(Reverse((0u64, s)));
-    while let Some(Reverse((d, q))) = tas.pop() {
-        if q == t {
-            return Some(d);
-        }
-        if d > dist[q as usize] {
-            continue;
-        }
-        for &(a, v) in &sortants[q as usize] {
-            if w[a] >= INFINI {
-                continue;
-            }
-            let nd = d + u64::from(w[a]);
-            if nd < dist[v as usize] {
-                dist[v as usize] = nd;
-                tas.push(Reverse((nd, v)));
-            }
-        }
-    }
-    None
-}
-
 #[test]
 fn cch_contre_dijkstra_sur_le_graphe_de_brest() {
     let f = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/generated/essai-ci/graphe.bin");
@@ -135,7 +100,7 @@ fn cch_contre_dijkstra_sur_le_graphe_de_brest() {
         let w = metrique(&g, classe);
         for p in 0..200u64 {
             let (s, t) = ((hash3(1, p, 0) % n) as u32, (hash3(1, p, 1) % n) as u32);
-            let attendu = dijkstra(&g, &w, s, t);
+            let attendu = commun::dijkstra(&g, &w, s, t);
             let ch = r.chemin(IdItineraire(k as u8), s, t);
             assert_eq!(ch.as_ref().map(|c| c.temps_ms), attendu, "{} : {s} → {t}", classe.id);
             if let Some(ch) = ch {
@@ -195,7 +160,7 @@ fn itineraire_accroche_aux_deux_bouts() {
     assert_eq!((x.arete, x.segment), (0, 0));
     assert!((x.abscisse - 100.0).abs() < 1e-6 && (x.distance - 5.0).abs() < 1e-6);
     assert!(r.accrocher(pieton, depuis_absolue(100.0, 60.0), 50.0).is_none());
-    let it = r.itineraire(pieton, a, b, 50.0).unwrap();
+    let it = r.itineraire(pieton, a, b, 50.0).unwrap().0;
     let xs: Vec<[f64; 2]> = it.iter().map(|p| absolue(p.pos)).collect();
     assert!((xs[0][0] - 100.0).abs() < 0.01 && xs[0][1].abs() < 0.01, "{xs:?}");
     let fin = xs.last().unwrap();
@@ -206,7 +171,7 @@ fn itineraire_accroche_aux_deux_bouts() {
     // 8 km/h sur toute la route.
     assert!(it.iter().all(|p| (p.vitesse - 8.0 / 3.6).abs() < 0.01), "{it:?}");
     // Le long d'une même arête, à rebours.
-    let it = r.itineraire(pieton, depuis_absolue(1900.0, 0.0), depuis_absolue(1200.0, 0.0), 50.0).unwrap();
+    let it = r.itineraire(pieton, depuis_absolue(1900.0, 0.0), depuis_absolue(1200.0, 0.0), 50.0).unwrap().0;
     let xs: Vec<f64> = it.iter().map(|p| absolue(p.pos)[0]).collect();
     assert!((xs[0] - 1900.0).abs() < 0.01 && (xs.last().unwrap() - 1200.0).abs() < 0.01, "{xs:?}");
 }
@@ -236,7 +201,7 @@ fn bout_sur_un_morceau_isole_reaccroche_au_reseau() {
     let (a, b) = (depuis_absolue(100.0, 15.0), depuis_absolue(2000.0, -5.0));
     assert_eq!(r.accrocher(pieton, a, 50.0).map(|x| x.arete), Some(5));
     // L'itinéraire part pourtant de la route : la piste ne mène nulle part.
-    let it = r.itineraire(pieton, a, b, 50.0).expect("itinéraire par la route");
+    let it = r.itineraire(pieton, a, b, 50.0).expect("itinéraire par la route").0;
     let debut = absolue(it[0].pos);
     assert!((debut[0] - 100.0).abs() < 0.01 && debut[1].abs() < 0.01, "{debut:?}");
 }
@@ -261,7 +226,7 @@ fn itineraires_sur_le_graphe_de_brest() {
         let (na, nb) = (noeud(0), noeud(1));
         let a = depuis_absolue(na[0] as f64 / 16.0 + 30.0, na[1] as f64 / 16.0);
         let b = depuis_absolue(nb[0] as f64 / 16.0, nb[1] as f64 / 16.0 - 30.0);
-        let Some(it) = r.itineraire(pieton, a, b, 800.0) else { continue };
+        let Some((it, _)) = r.itineraire(pieton, a, b, 800.0) else { continue };
         trouves += 1;
         assert!(it.first().unwrap().pos.distance(a) <= 800.0 && it.last().unwrap().pos.distance(b) <= 800.0);
         // Jamais plus court qu'à vol d'oiseau entre ses extrémités, et sans saut.

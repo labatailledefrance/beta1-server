@@ -45,6 +45,20 @@ fn vitesse_defaut(a: &RoadAttr) -> u16 {
     }
 }
 
+/// Largeur de la chaussée (m) : celle de la BD TOPO, sinon une largeur courante de sa nature
+/// (par chaussée sur une route à chaussées séparées).
+pub fn largeur(a: &RoadAttr) -> f64 {
+    if a.width_dm > 0 {
+        return f64::from(a.width_dm) / 10.0;
+    }
+    match a.nature {
+        0 | 1 => 7.0,
+        2 | 4 => 5.0,
+        3 => 4.0,
+        _ => 3.0,
+    }
+}
+
 /// Pourquoi une arête est interdite à une classe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refus {
@@ -118,27 +132,22 @@ pub fn temps_ms(longueur_mm: u32, v_kmh: u16) -> u32 {
 
 /// Poids des arcs de la classe : arc `2e` = `u` → `v`, arc `2e + 1` = `v` → `u`.
 pub fn metrique(g: &RoadGraph, c: &ClasseItineraire) -> Vec<u32> {
-    let mut w = vec![INFINI; 2 * g.edge_count()];
-    for e in 0..g.edge_count() {
-        let a = &g.attrs[e];
-        let o = g.structure_of[e].map(|k| &g.structures[k as usize]);
-        if refus(c, a, o) != Refus::Aucun {
-            continue;
-        }
-        let t = temps_ms(g.length_mm[e], vitesse(c, a));
-        let (aller, retour) = match (separee(a.nature), a.direction) {
-            (true, SENS_DIRECT) => (true, false),
-            (true, SENS_INVERSE) => (false, true),
-            _ => (true, true),
-        };
-        if aller {
-            w[2 * e] = t;
-        }
-        if retour {
-            w[2 * e + 1] = t;
-        }
+    (0..g.edge_count()).flat_map(|e| <[u32; 2]>::from(poids_arete(g, c, e))).collect()
+}
+
+/// Poids des deux arcs de l'arête `e` pour la classe : `u` → `v`, puis `v` → `u`, sans coupure.
+pub fn poids_arete(g: &RoadGraph, c: &ClasseItineraire, e: usize) -> (u32, u32) {
+    let a = &g.attrs[e];
+    let o = g.structure_of[e].map(|k| &g.structures[k as usize]);
+    if refus(c, a, o) != Refus::Aucun {
+        return (INFINI, INFINI);
     }
-    w
+    let t = temps_ms(g.length_mm[e], vitesse(c, a));
+    match (separee(a.nature), a.direction) {
+        (true, SENS_DIRECT) => (t, INFINI),
+        (true, SENS_INVERSE) => (INFINI, t),
+        _ => (t, t),
+    }
 }
 
 #[cfg(test)]

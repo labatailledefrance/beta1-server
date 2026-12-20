@@ -36,7 +36,7 @@ use beta1_common::protocol::Consigne;
 use crate::aeronefs::{Debarque, DemandeEmbarquement, Embarque, PORTEE_EMBARQUEMENT, SoutesAeronefs};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
-use crate::explosions::{Eclair, Explosion};
+use crate::explosions::{Eclair, Explosion, perte};
 use crate::logistique::{Demande, Livraison, Service};
 use crate::tiles::{TileActive, TilesActives};
 use crate::unites::{Deplacement, Deploiement, Intention, Mobile, OrdreJoueur, ReceptionOrdres, Unite, places_a_pied};
@@ -107,22 +107,6 @@ impl Avaries {
 
 /// Écart type (log) des seuils de souffle d'un véhicule à l'autre.
 const SIGMA_SOUFFLE: f32 = 0.2;
-
-/// Barre de vie (sur 255) qu'enlève une surpression de crête `psi` à un véhicule de seuils
-/// `[immobilisé, détruit]` : rien sous la moitié du premier, jusqu'à la moitié de la barre au
-/// premier, puis jusqu'au tout au second (en échelle logarithmique).
-fn perte(psi: f32, [s1, s2]: [f32; 2]) -> u8 {
-    let entre = |a: f32, b: f32| (psi / a).ln() / (b / a).ln().max(1e-6);
-    if psi < 0.5 * s1 {
-        0
-    } else if psi < s1 {
-        (f32::from(IMMOBILISE) * entre(0.5 * s1, s1)).clamp(1.0, f32::from(IMMOBILISE - 1)) as u8
-    } else if psi < s2 {
-        (f32::from(IMMOBILISE) + 127.0 * entre(s1, s2)).clamp(f32::from(IMMOBILISE), 254.0) as u8
-    } else {
-        u8::MAX
-    }
-}
 
 /// Les véhicules dans le souffle des explosions de ce tick (G-05) : chacun perd une part de sa
 /// barre de vie, selon la surpression à sa place contre les seuils de sa catégorie de blindage,

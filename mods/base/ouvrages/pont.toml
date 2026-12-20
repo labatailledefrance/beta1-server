@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Pont routier (de 12 à 80 t de charge limite, B-03) : surpressions de crête (psi) qui
+# l'endommagent (sa charge limite réduite de moitié), puis le détruisent (B-05) : il faut un coup
+# au but d'une bombe ou d'un obus, ou plusieurs à côté. Ordres de grandeur, à vérifier ; la durée
+# du choc n'est pas prise en compte ; à régler en tests de jeu (D-06).
+[ouvrage]
+charge = 12.0
+seuils = [40.0, 120.0]

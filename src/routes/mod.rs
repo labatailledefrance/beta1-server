@@ -13,12 +13,16 @@
 //!
 //! Sans publication de tiles, pas de réseau ([`Routes`] reste vide).
 //!
-//! À venir : accroche d'une position au réseau, itinéraires en tâche de fond à
-//! tick fixé, coupures par personnalisation partielle (P-09).
+//! Le réseau se coupe en cours de partie ([`coupures`]) : ponts endommagés ou détruits par le
+//! souffle des explosions ([`ponts`]), cratères (B-05).
 
 pub mod classes;
+pub mod coupures;
 pub mod grille;
 pub mod itineraire;
+pub mod partielle;
+pub mod poids;
+pub mod ponts;
 pub mod requete;
 pub mod reseau;
 
@@ -30,6 +34,7 @@ use bevy::prelude::*;
 
 use crate::app::{Phase, Tick};
 use crate::catalogue::{Catalogue, ClasseItineraire};
+pub use coupures::{Coupures, ReseauModifie};
 pub use reseau::{Accroche, Chemin, PointRoute, Reseau};
 
 /// Tick de mise en service du réseau : 60 s après le démarrage.
@@ -84,7 +89,14 @@ impl Plugin for RoutesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Routes>()
             .init_resource::<Chargement>()
-            .add_systems(FixedUpdate, mettre_en_service.in_set(Phase::Entrees).run_if(au_tick_de_service));
+            .init_resource::<Coupures>()
+            .init_resource::<ponts::Ponts>()
+            .add_message::<ReseauModifie>()
+            .add_systems(
+                FixedUpdate,
+                (mettre_en_service.run_if(au_tick_de_service), coupures::appliquer).chain().in_set(Phase::Entrees),
+            )
+            .add_systems(FixedUpdate, (ponts::souffler, coupures::creuser).chain().in_set(crate::explosions::Effets));
     }
 
     fn finish(&self, app: &mut App) {
@@ -118,8 +130,8 @@ fn charger(chemin: &std::path::Path, classes: &[ClasseItineraire]) -> Result<Res
     }
     info!(
         "réseau routier : {} nœuds, {} arêtes, {} classes, prêt en {:.1} s",
-        r.graphe.node_count(),
-        r.graphe.edge_count(),
+        r.graphe().node_count(),
+        r.graphe().edge_count(),
         r.classes(),
         debut.elapsed().as_secs_f32()
     );
@@ -133,11 +145,17 @@ fn au_tick_de_service(tick: Res<Tick>, depart: Res<crate::app::TickDeDepart>) ->
     tick.0 == service
 }
 
-/// Met le réseau en service ; attend la fin du chargement au besoin.
-fn mettre_en_service(chargement: Res<Chargement>, mut routes: ResMut<Routes>, mut sortie: MessageWriter<AppExit>) {
+/// Met le réseau en service, avec les coupures d'avant l'arrêt s'il y en a ; attend la fin du
+/// chargement au besoin.
+fn mettre_en_service(
+    chargement: Res<Chargement>,
+    mut routes: ResMut<Routes>,
+    mut coupures: ResMut<Coupures>,
+    mut sortie: MessageWriter<AppExit>,
+) {
     let Some(t) = chargement.0.lock().unwrap_or_else(PoisonError::into_inner).take() else { return };
     match t.join() {
-        Ok(Ok(r)) => routes.0 = Some(Arc::new(r)),
+        Ok(Ok(r)) => routes.0 = Some(coupures.mettre_en_service(r)),
         Ok(Err(e)) => {
             // Comme une tile illisible : on s'arrête plutôt que de jouer sans le réseau des données.
             error!("routes : {e}");
