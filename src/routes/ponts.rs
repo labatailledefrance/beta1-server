@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
+use beta1_common::emprise::Emprise;
 use beta1_common::geo::Pos;
 use beta1_common::graph::{RoadGraph, Structure};
 use beta1_common::nucleaire::PSI;
@@ -50,6 +51,17 @@ pub struct Traversee {
 pub struct Ponts(pub BTreeMap<u32, Traversee>);
 
 impl Ponts {
+    /// Traversées touchées que touche l'emprise `e` (B-05) : une de leurs arêtes y passe.
+    pub fn sous(&self, r: &Reseau, e: &Emprise) -> Vec<u32> {
+        let pres: BTreeSet<u32> = r
+            .aretes_pres(e.centre, f64::from(e.demi[0].hypot(e.demi[1])))
+            .into_iter()
+            .filter(|&(a, _)| r.graphe().structure_of[a as usize].is_some())
+            .map(|x| x.0)
+            .collect();
+        self.0.iter().filter(|(_, t)| t.aretes.iter().any(|a| pres.contains(a))).map(|(&k, _)| k).collect()
+    }
+
     /// Empreinte, pour le hash d'état.
     pub fn empreinte(&self, h: u64) -> u64 {
         use beta1_common::rng::hash3;
@@ -200,6 +212,29 @@ pub fn souffler(
             );
             let masque = classes_coupees(&catalogue, charge, t.perte);
             coupures.poser(Cause::Pont(k), t.aretes.iter().map(|&a| (a, masque)).collect());
+        }
+    }
+}
+
+/// Les remises en état bâties de ce tick (B-05) : les ponts qu'une réparation touche retrouvent
+/// toute leur barre de vie, et leur coupure est levée ; celle des cratères comblés aussi.
+pub fn remettre(
+    routes: Res<Routes>,
+    mut faites: MessageReader<crate::explosions::RemiseFaite>,
+    mut combles: MessageReader<crate::explosions::Comble>,
+    mut ponts: ResMut<Ponts>,
+    mut coupures: ResMut<Coupures>,
+) {
+    for c in combles.read() {
+        coupures.poser(Cause::Cratere(c.0), Vec::new());
+    }
+    let reparations = faites.read().filter(|f| f.quoi == beta1_common::catalogue::Remise::Pont);
+    let Some(r) = routes.0.as_ref() else { return };
+    for f in reparations {
+        for k in ponts.sous(r, &f.emprise) {
+            ponts.0.remove(&k);
+            coupures.poser(Cause::Pont(k), Vec::new());
+            info!("pont {k} réparé");
         }
     }
 }

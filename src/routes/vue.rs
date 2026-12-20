@@ -1,0 +1,84 @@
+//! Vue des coupures envoyée aux clients (B-05, C-02) : par tile, les cratères (et s'ils coupent
+//! une route) et les ponts endommagés ou détruits, chacune à sa version, comme la vue des
+//! constructions ; le réseau n'envoie à un client que les tiles proches de sa vue qui ont changé.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use bevy::prelude::*;
+
+use beta1_common::catalogue::IMMOBILISE;
+use beta1_common::geo::TileId;
+use beta1_common::protocol::{
+    CoupuresTile, CratereVue, MAX_CRATERES_TILE, MAX_PONTS_TILE, PONT_DETRUIT, PONT_ENDOMMAGE, PontVue,
+};
+
+use super::Routes;
+use super::coupures::{Cause, Coupures};
+use super::ponts::{Ponts, milieu};
+use crate::app::Tick;
+use crate::explosions::Crateres;
+
+/// Période de la vue (ticks) : 0,5 s.
+pub const PERIODE_VUE: u64 = crate::app::fraction(1, 2);
+
+/// Coupures de chaque tile qui en a, à leur version (tick de leur dernier changement).
+#[derive(Resource, Default, Clone)]
+pub struct VueCoupures(pub Arc<BTreeMap<TileId, (u64, Arc<CoupuresTile>)>>);
+
+/// Refait la vue des coupures, deux fois par seconde, si les cratères, les ponts ou les coupures
+/// ont changé depuis.
+pub fn publier(
+    tick: Res<Tick>,
+    routes: Res<Routes>,
+    (crateres, ponts, coupures): (Res<Crateres>, Res<Ponts>, Res<Coupures>),
+    mut vue: ResMut<VueCoupures>,
+    mut a_refaire: Local<bool>,
+) {
+    *a_refaire |= crateres.is_changed() || ponts.is_changed() || coupures.is_changed() || routes.is_changed();
+    if !tick.0.is_multiple_of(PERIODE_VUE) || !std::mem::take(&mut *a_refaire) {
+        return;
+    }
+    let mut par_tile: BTreeMap<TileId, CoupuresTile> = BTreeMap::new();
+    for c in &crateres.0 {
+        let coupe = !coupures.de(Cause::Cratere(c.id)).is_empty();
+        let x = entree(&mut par_tile, c.pos.tile);
+        if x.crateres.len() < MAX_CRATERES_TILE {
+            x.crateres.push(CratereVue { local: c.pos.local, rayon: c.rayon.clamp(0.1, 500.0), coupe });
+        }
+    }
+    if let Some(r) = routes.0.as_ref() {
+        for t in ponts.0.values() {
+            let etat = match t.perte {
+                u8::MAX => PONT_DETRUIT,
+                p if p >= IMMOBILISE => PONT_ENDOMMAGE,
+                _ => continue,
+            };
+            let Some(p) = milieu(r, t).map(|p| p.normalized()) else { continue };
+            let x = entree(&mut par_tile, p.tile);
+            if x.ponts.len() < MAX_PONTS_TILE {
+                x.ponts.push(PontVue { local: p.local, etat });
+            }
+        }
+    }
+    let ancienne = vue.0.clone();
+    // Une tile dont tout a été remis en état reste, vide : le client l'efface à son tour.
+    for t in ancienne.keys() {
+        entree(&mut par_tile, *t);
+    }
+    let mut nouvelle = BTreeMap::new();
+    for (t, c) in par_tile {
+        match ancienne.get(&t) {
+            Some((v, x)) if **x == c => nouvelle.insert(t, (*v, x.clone())),
+            _ => nouvelle.insert(t, (tick.0, Arc::new(c))),
+        };
+    }
+    if nouvelle != *ancienne {
+        vue.0 = Arc::new(nouvelle);
+    }
+}
+
+/// Les coupures de la tile `t`, créées vides au besoin.
+fn entree(v: &mut BTreeMap<TileId, CoupuresTile>, t: TileId) -> &mut CoupuresTile {
+    v.entry(t).or_insert_with(|| CoupuresTile { tile: t, crateres: Vec::new(), ponts: Vec::new() })
+}

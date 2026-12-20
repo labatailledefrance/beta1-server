@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+# Réparation d'un pont (B-05, CONSTRUCTIONS.md, franchissement) : posée sur le tablier d'un pont
+# endommagé ou détruit, au-dessus de l'eau s'il le faut, bâtie par le génie avec des poutrelles,
+# du bois et des matériaux ; bâtie, le pont retrouve toute sa barre de vie et sa charge limite,
+# et elle disparaît. Un pont détruit se répare comme un pont endommagé, en attendant les ponts
+# du génie (SPRAT, PFM). Dimensions, coût, effectif et durée : hypothèses (D-06).
+[construction]
+categorie = "franchissement"
+longueur = 10.0
+largeur = 10.0
+hauteur = 0.5
+cout = { "acier" = 2000.0, "bois" = 1000.0, "materiaux-de-construction" = 5000.0 }
+batisseurs = ["sapeur"]
+batisseurs_min = 8
+# min.
+duree = 60.0
+franchissable = true
+remise = "pont"

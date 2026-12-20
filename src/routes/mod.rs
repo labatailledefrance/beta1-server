@@ -25,6 +25,7 @@ pub mod poids;
 pub mod ponts;
 pub mod requete;
 pub mod reseau;
+pub mod vue;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -91,12 +92,18 @@ impl Plugin for RoutesPlugin {
             .init_resource::<Chargement>()
             .init_resource::<Coupures>()
             .init_resource::<ponts::Ponts>()
+            .init_resource::<vue::VueCoupures>()
             .add_message::<ReseauModifie>()
             .add_systems(
                 FixedUpdate,
                 (mettre_en_service.run_if(au_tick_de_service), coupures::appliquer).chain().in_set(Phase::Entrees),
             )
-            .add_systems(FixedUpdate, (ponts::souffler, coupures::creuser).chain().in_set(crate::explosions::Effets));
+            .add_systems(FixedUpdate, (ponts::souffler, coupures::creuser).chain().in_set(crate::explosions::Effets))
+            .add_systems(
+                FixedUpdate,
+                (ponts::remettre.after(crate::explosions::combler), vue::publier.after(ponts::remettre))
+                    .in_set(Phase::Nettoyage),
+            );
     }
 
     fn finish(&self, app: &mut App) {

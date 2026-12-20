@@ -1,0 +1,251 @@
+//! Constructions du catalogue, telles qu'on les écrit (CONSTRUCTIONS.md, B-05) : leur pavé, leurs
+//! bâtisseurs et matériaux, ce que certaines ont de plus (emplacement d'avion, hôpital,
+//! incinérateur, remise en état).
+
+use beta1_common::catalogue::{
+    Categorie, Emplacement, Gabarit, Hopital, IdRessource, IdUnite, Remise, TypeConstruction,
+};
+use schemars::JsonSchema;
+use serde::Deserialize;
+
+use super::{borne, un, verifier_modele};
+
+/// Catégorie d'une construction (CONSTRUCTIONS.md).
+#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CategorieConstruction {
+    /// Obstacles et défenses.
+    Defenses,
+    /// Franchissement et circulation.
+    Franchissement,
+    /// Logistique et soutien.
+    Soutien,
+}
+
+
+fn portee_materiaux() -> f64 {
+    300.0
+}
+
+/// Construction (CONSTRUCTIONS.md) : un élément en forme de pavé, posé en chantier, que des
+/// bâtisseurs bâtissent avec des matériaux pris au dépôt. Dimensions des éléments réels,
+/// à vérifier ; coût et durée : hypothèses, à régler en tests de jeu (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Construction {
+    /// Catégorie : où le joueur la trouve.
+    pub categorie: CategorieConstruction,
+    /// Longueur (m), le long de son axe.
+    #[schemars(range(min = 0.1, max = 100.0))]
+    pub longueur: f64,
+    /// Largeur (m), en travers.
+    #[schemars(range(min = 0.1, max = 100.0))]
+    pub largeur: f64,
+    /// Hauteur (m).
+    #[schemars(range(min = 0.1, max = 30.0))]
+    pub hauteur: f64,
+    /// Niveaux au plus : 1, on n'empile rien dessus ; 2, un élément du même type peut s'y poser.
+    #[serde(default = "un")]
+    #[schemars(range(min = 1, max = 4))]
+    pub niveaux: u8,
+    /// Matériaux pris au dépôt : quantité par ressource (identifiant d'un objet `ressource`). La terre,
+    /// prise sur place, n'en fait pas partie.
+    #[serde(default)]
+    pub cout: std::collections::BTreeMap<String, f64>,
+    /// Types d'unités qui la bâtissent (identifiants d'objets `unite`).
+    pub batisseurs: Vec<String>,
+    /// Bâtisseurs présents au moins pour que le travail avance ; au-delà, chacun l'accélère, en
+    /// proportion, jusqu'au double de ce minimum.
+    #[schemars(range(min = 1))]
+    pub batisseurs_min: u16,
+    /// Durée du travail (min) avec `batisseurs_min` bâtisseurs ; la moitié avec le double.
+    #[schemars(range(min = 0.1, max = 10080.0))]
+    pub duree: f64,
+    /// Distance (m) sous laquelle le chantier prend ses matériaux à un dépôt, ou à un véhicule
+    /// logistique à l'arrêt, même hors de son rayon : les bâtisseurs les portent. 300 m par défaut.
+    #[serde(default = "portee_materiaux")]
+    #[schemars(range(min = 0.0, max = 5000.0))]
+    pub portee_materiaux: f64,
+    /// Modèle 3D (nom dans `modeles/constructions.p24v` de beta1-assets, ou dans
+    /// `modeles/constructions-provisoires.p24v` pour un modèle provisoire) : de l'affichage,
+    /// hors du hash d'état.
+    #[serde(default)]
+    pub modele: Option<String>,
+    /// Bâtie, elle ne ferme pas le passage et ne coupe pas la vue (filet de camouflage,
+    /// emplacement d'avion).
+    #[serde(default)]
+    pub franchissable: bool,
+    /// Emplacement d'avion : où stationne un avion, rattaché à une piste (bases aériennes).
+    #[serde(default)]
+    pub emplacement: Option<EmplacementAvion>,
+    /// Hôpital de campagne : on y opère les blessés graves (A-18).
+    #[serde(default)]
+    pub hopital: Option<HopitalCampagne>,
+    /// Incinérateur : on y brûle les corps (A-16) ; un par commune au plus.
+    #[serde(default)]
+    pub incinerateur: Option<Incinerateur>,
+    /// Remise en état (B-05) : bâtie, elle comble les cratères dont le centre est sous son
+    /// emprise, ou répare les ponts qu'elle touche, puis disparaît ; un seul niveau.
+    #[serde(default)]
+    pub remise: Option<RemiseConstruction>,
+}
+
+/// Ce que remet en état une construction (B-05).
+#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RemiseConstruction {
+    /// Comblement des cratères.
+    Cratere,
+    /// Réparation des ponts.
+    Pont,
+}
+
+/// Ce qu'un incinérateur a de plus qu'une autre construction (A-16) : bâti, il est aussi un
+/// dépôt, où les équipes sanitaires qui lui sont affectées portent les corps de sa commune.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Incinerateur {
+    /// Corps brûlés par heure, au plus.
+    #[schemars(range(min = 0.1, max = 10000.0))]
+    pub debit: f64,
+    /// Distance où ses équipes cherchent les corps, dans sa commune (m).
+    #[schemars(range(min = 10.0, max = 50000.0))]
+    pub portee: f64,
+    /// Combustible brûlé par corps : quantité d'une ressource (identifiant d'un objet
+    /// `ressource`), prise à son dépôt ; sans elle, il s'arrête. Vide : il brûle sans.
+    #[serde(default)]
+    pub combustible: std::collections::BTreeMap<String, f64>,
+}
+
+/// Ce qu'un hôpital de campagne a de plus qu'une autre construction (A-18).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HopitalCampagne {
+    /// Blessés opérés à la fois, au plus.
+    #[schemars(range(min = 1, max = 1000))]
+    pub lits: u16,
+    /// Rayon où il prend les blessés (m).
+    #[schemars(range(min = 1.0, max = 1000.0))]
+    pub rayon: f64,
+}
+
+/// Ce qu'un emplacement d'avion a de plus qu'une autre construction.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct EmplacementAvion {
+    /// Distance à l'axe d'une piste en dur sous laquelle il s'y rattache, à la pose (m) ;
+    /// au-delà de toute piste, la pose est refusée.
+    #[schemars(range(min = 1.0, max = 5000.0))]
+    pub portee: f64,
+    /// Gabarit : il accueille les avions de ce gabarit et des plus petits (B-07).
+    pub gabarit: GabaritAvion,
+}
+
+/// Gabarit d'un avion et d'un emplacement d'avion (B-07), du plus petit au plus grand : un
+/// petit avion prend un grand emplacement, pas l'inverse.
+#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GabaritAvion {
+    /// Chasseur (Rafale).
+    Chasseur,
+    /// Gros porteur (A400M).
+    GrosPorteur,
+}
+
+impl Construction {
+    pub(super) fn verifier(&self, erreurs: &mut Vec<String>) {
+        if self.remise.is_some() && self.niveaux != 1 {
+            erreurs.push("remise : une remise en état ne s'empile pas (niveaux = 1)".to_owned());
+        }
+        borne("longueur", self.longueur, 0.1, 100.0, erreurs);
+        borne("largeur", self.largeur, 0.1, 100.0, erreurs);
+        borne("hauteur", self.hauteur, 0.1, 30.0, erreurs);
+        borne("duree", self.duree, 0.1, 10080.0, erreurs);
+        borne("portee_materiaux", self.portee_materiaux, 0.0, 5000.0, erreurs);
+        if let Some(h) = &self.hopital {
+            if !(1..=1000).contains(&h.lits) {
+                erreurs.push(format!("hopital.lits = {} : de 1 à 1000", h.lits));
+            }
+            borne("hopital.rayon", h.rayon, 1.0, 1000.0, erreurs);
+        }
+        if !(1..=beta1_common::catalogue::MAX_NIVEAUX).contains(&self.niveaux) {
+            erreurs.push(format!("niveaux = {} : de 1 à {}", self.niveaux, beta1_common::catalogue::MAX_NIVEAUX));
+        }
+        for (r, &q) in &self.cout {
+            if r.trim().is_empty() {
+                erreurs.push("cout : ressource vide".to_owned());
+            }
+            if !(q > 0.0 && q.is_finite()) {
+                erreurs.push(format!("cout « {r} » = {q} : plus de 0"));
+            }
+        }
+        if self.batisseurs.is_empty() {
+            erreurs.push("batisseurs vide : au moins un type d'unité".to_owned());
+        }
+        for (k, b) in self.batisseurs.iter().enumerate() {
+            if self.batisseurs[..k].contains(b) {
+                erreurs.push(format!("batisseurs : « {b} » deux fois"));
+            }
+        }
+        if self.batisseurs_min == 0 {
+            erreurs.push("batisseurs_min = 0 : au moins 1".to_owned());
+        }
+        if let Some(e) = &self.emplacement {
+            borne("emplacement.portee", e.portee, 1.0, 5000.0, erreurs);
+        }
+        if let Some(i) = &self.incinerateur {
+            borne("incinerateur.debit", i.debit, 0.1, 10000.0, erreurs);
+            borne("incinerateur.portee", i.portee, 10.0, 50000.0, erreurs);
+            if i.combustible.len() > 1 {
+                erreurs.push("incinerateur.combustible : une ressource au plus".to_owned());
+            }
+            for (r, &q) in &i.combustible {
+                if !(q > 0.0 && q.is_finite()) {
+                    erreurs.push(format!("incinerateur.combustible « {r} » = {q} : plus de 0"));
+                }
+            }
+        }
+        verifier_modele(&self.modele, erreurs);
+    }
+
+    /// Type compilé : `batisseurs`, `cout` et `incinerateur` déjà résolus en indices.
+    pub fn compiler(
+        &self,
+        id: &str,
+        batisseurs: Vec<IdUnite>,
+        cout: Vec<(IdRessource, f32)>,
+        incinerateur: Option<beta1_common::catalogue::Incinerateur>,
+    ) -> TypeConstruction {
+        TypeConstruction {
+            id: id.to_owned(),
+            categorie: match self.categorie {
+                CategorieConstruction::Defenses => Categorie::Defenses,
+                CategorieConstruction::Franchissement => Categorie::Franchissement,
+                CategorieConstruction::Soutien => Categorie::Soutien,
+            },
+            longueur: self.longueur as f32,
+            largeur: self.largeur as f32,
+            hauteur: self.hauteur as f32,
+            niveaux: self.niveaux,
+            cout,
+            batisseurs,
+            batisseurs_min: self.batisseurs_min,
+            duree: (self.duree * 60.0) as f32,
+            portee_materiaux: self.portee_materiaux as f32,
+            franchissable: self.franchissable,
+            emplacement: self.emplacement.as_ref().map(|e| Emplacement {
+                portee: e.portee as f32,
+                gabarit: match e.gabarit {
+                    GabaritAvion::Chasseur => Gabarit::Chasseur,
+                    GabaritAvion::GrosPorteur => Gabarit::GrosPorteur,
+                },
+            }),
+            hopital: self.hopital.as_ref().map(|h| Hopital { lits: h.lits, rayon: h.rayon as f32 }),
+            incinerateur,
+            remise: self.remise.map(|r| match r {
+                RemiseConstruction::Cratere => Remise::Cratere,
+                RemiseConstruction::Pont => Remise::Pont,
+            }),
+        }
+    }
+}
