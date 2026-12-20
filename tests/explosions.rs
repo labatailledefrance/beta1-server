@@ -1,8 +1,9 @@
 //! Explosions (G-05, B-02) : une bombe, un obus ou une arme nucléaire est une même explosion, aux
-//! mêmes lois. Le souffle tue les zombies près de l'impact d'une bombe, pas sous une explosion
-//! nucléaire aérienne ; il tue ou blesse les fantassins selon la surpression, et les éclats les
-//! blessent dans leur rayon ; les bâtiments perdent une part de leur barre de vie, et ces pertes se
-//! cumulent (vraies tiles de Brest, quand elles sont là).
+//! mêmes lois, décrite par sa charge. Le souffle tue les zombies près de l'impact d'une bombe, pas
+//! sous une explosion nucléaire aérienne, et les éclats en touchent à la tête dans leur rayon ; il
+//! tue ou blesse les fantassins selon la surpression, et les éclats les blessent ; il immobilise
+//! puis détruit les véhicules selon leur blindage ; les bâtiments perdent une part de leur barre
+//! de vie, et ces pertes se cumulent (vraies tiles de Brest, quand elles sont là).
 
 mod commun;
 
@@ -103,14 +104,60 @@ fn une_bombe_tue_les_zombies_pres_de_l_impact_seulement() {
     let mut a = monde(&[]);
     let p = Pos { tile: T, local: [200.0, 100.0] };
     poser_zombie(&mut a, 1000, p.offset([3.0, 0.0]));
-    poser_zombie(&mut a, 1001, p.offset([60.0, 0.0]));
+    poser_zombie(&mut a, 1001, p.offset([120.0, 0.0]));
     tirer(&mut a, "aasm-hammer", p, 20, 1);
     app::avancer_de(&mut a, 19);
     assert_eq!(zombies(&mut a, 1000..1002).0, 2, "rien avant l'explosion");
     app::avancer_de(&mut a, 2);
     assert_eq!(zombies(&mut a, 1000..1001).0, 0, "à 3 m, au-delà de son seuil létal");
-    assert_eq!(zombies(&mut a, 1001..1002).0, 1, "à 60 m, debout");
+    assert_eq!(zombies(&mut a, 1001..1002).0, 1, "à 120 m, hors du souffle et des éclats : debout");
     assert!(a.world().resource::<Pertes>().souffle >= 1);
+}
+
+#[test]
+fn les_eclats_d_un_obus_touchent_des_zombies_a_la_tete() {
+    let mut a = monde(&[]);
+    let p = Pos { tile: T, local: [200.0, 100.0] };
+    // Quarante zombies en cercle à 15 m : hors du souffle mortel de l'obus (4 m), dans ses éclats.
+    for k in 0..40u32 {
+        let angle = k as f32 * std::f32::consts::TAU / 40.0;
+        poser_zombie(&mut a, 2000 + k, p.offset([15.0 * angle.cos(), 15.0 * angle.sin()]));
+    }
+    tirer(&mut a, "obus-155-explosif", p, 20, 3);
+    app::avancer_de(&mut a, 21);
+    let debout = zombies(&mut a, 2000..2040).0;
+    // Chance d'une sur deux au point d'impact, (1 − 15/50) à 15 m : environ un tiers tombent.
+    assert!((15..=35).contains(&debout), "{debout} debout sur 40");
+}
+
+#[test]
+fn le_souffle_immobilise_puis_detruit_un_vehicule_selon_son_blindage() {
+    let mut a = monde(&[(146_700.0, 6_837_600.0, &["gbc-180"]), (146_700.0, 6_837_640.0, &["leclerc"])]);
+    let numero = |a: &mut App, genre: &str| {
+        let g = commun::base().id_unite(genre).unwrap();
+        let mut q = a.world_mut().query::<(&Unite, &Mobile)>();
+        q.iter(a.world()).find(|(u, _)| u.genre == g).map(|(u, m)| (u.numero, m.pos)).unwrap()
+    };
+    let (camion, pos_camion) = numero(&mut a, "gbc-180");
+    let (char, _) = numero(&mut a, "leclerc");
+    // Une bombe de 250 kg à 5 m du camion, à une quarantaine de mètres du char.
+    tirer(&mut a, "aasm-hammer", pos_camion.offset([5.0, 0.0]), 20, 9);
+    app::avancer_de(&mut a, 21);
+    let avaries = a.world().resource::<beta1_server::vehicules::Avaries>().clone();
+    assert!(avaries.detruit(camion), "camion à 5 m : détruit ({})", avaries.perte(camion));
+    assert!(!avaries.immobilise(char), "char à 40 m : en état ({})", avaries.perte(char));
+    // Même ordre aux deux : le char roule, l'épave ne bouge plus.
+    let (avant, avant_char) = (numero(&mut a, "gbc-180").1, numero(&mut a, "leclerc").1);
+    for u in [camion, char] {
+        a.world_mut().write_message(beta1_server::unites::OrdreJoueur {
+            origine: 0,
+            unites: vec![u],
+            consigne: beta1_common::protocol::Consigne::Rejoindre { but: avant.offset([200.0, 20.0]) },
+        });
+    }
+    app::avancer_de(&mut a, 400);
+    assert!(numero(&mut a, "gbc-180").1.distance(avant) < 0.5, "l'épave est restée sur place");
+    assert!(numero(&mut a, "leclerc").1.distance(avant_char) > 10.0, "le char a roulé");
 }
 
 #[test]

@@ -87,7 +87,7 @@ pub(super) fn victimes(
         unites.iter().filter(|(u, ..)| est_vehicule(&catalogue, u.genre)).map(|(u, m, ..)| (u.numero, m.pos)).collect();
     let mut touches: BTreeMap<u32, u8> = BTreeMap::new();
     for x in &explosions {
-        let eclats = catalogue.bombe(x.bombe).map_or(0.0, |b| b.rayon_eclats);
+        let eclats = x.charge.eclats.map_or(0.0, |e| e.rayon);
         // Au-delà, ni souffle qui blesse, ni éclats ; une arme nucléaire brûle bien plus loin.
         let portee = if x.loi.thermique { f32::INFINITY } else { x.portee(s.souffle_leger).max(eclats) };
         for (u, m, dedans, abord) in &liste {

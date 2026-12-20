@@ -11,7 +11,14 @@ vitesse = 400.0
 # Dispersion au plus à grande portée (m) : réglé par un JTAC qui observe les impacts, puis sans.
 precision = 50.0
 ecart_sans_guidage = 150.0
-# Une dizaine de kilos d'explosif (G-05).
+
+# Sa charge (G-05) : une dizaine de kilos d'explosif ; obus à fragmentation optimisée contre les
+# hordes : ses éclats ont une chance sur deux de toucher la tête d'un zombie au point d'impact
+# (hypothèse, D-06).
+[bombe.charge]
 rendement = 10.0
-rayon_eclats = 50.0
-portee_bruit = 5000.0
+bruit = 5000.0
+
+[bombe.charge.eclats]
+rayon = 50.0
+tete = 0.5

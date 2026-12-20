@@ -70,7 +70,7 @@ pub const ARCHIVES: &str = "archives";
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 21;
+pub const FORMAT: u32 = 22;
 /// Octets lus au début d'un fichier pour son en-tête (largement plus que l'en-tête).
 const OCTETS_ENTETE: u64 = 64 * 1024;
 
@@ -310,6 +310,8 @@ pub struct Etat {
     pub nucleaires: crate::explosions::Nucleaires,
     /// Explosions à venir, toutes armes (G-05) : leurs précalculs sont relancés.
     pub a_venir: crate::explosions::AVenir,
+    /// Barre de vie perdue des véhicules endommagés (G-05).
+    pub avaries: crate::vehicules::Avaries,
     /// Dégâts et feu des bâtiments (B-02).
     pub degats: crate::batiments::Degats,
     pub feux_batiments: crate::batiments::FeuxBatiments,
@@ -348,6 +350,7 @@ sauver_struct!(Etat {
     organigramme,
     nucleaires,
     a_venir,
+    avaries,
     degats,
     feux_batiments,
     dissuasion,
@@ -672,9 +675,9 @@ fn photo(
         Res<crate::zombies::batiments::ZombiesDedans>,
         Res<crate::commandement::Organigramme>,
     ),
-    (nucleaires, a_venir, degats, feux_batiments, dissuasion): (
-        Res<crate::explosions::Nucleaires>,
-        Res<crate::explosions::AVenir>,
+    ((nucleaires, a_venir), avaries, degats, feux_batiments, dissuasion): (
+        (Res<crate::explosions::Nucleaires>, Res<crate::explosions::AVenir>),
+        Res<crate::vehicules::Avaries>,
         Res<crate::batiments::Degats>,
         Res<crate::batiments::FeuxBatiments>,
         Res<crate::dissuasion::Dissuasion>,
@@ -776,10 +779,8 @@ fn photo(
         })
         .collect();
     n.sort_unstable_by_key(|x| x.navire.numero);
-    let mut d: Vec<Depot> = depots.iter().cloned().collect();
-    d.sort_unstable_by_key(|x| x.numero);
-    let mut c: Vec<Construction> = constructions.iter().cloned().collect();
-    c.sort_unstable_by_key(|x| x.numero);
+    let d = trier(depots.iter().cloned(), |x: &Depot| x.numero);
+    let c = trier(constructions.iter().cloned(), |x: &Construction| x.numero);
     Etat {
         horloge: horloge.depart,
         tiles,
@@ -821,10 +822,18 @@ fn photo(
         organigramme: organigramme.clone(),
         nucleaires: nucleaires.clone(),
         a_venir: a_venir.clone(),
+        avaries: avaries.clone(),
         degats: degats.clone(),
         feux_batiments: feux_batiments.clone(),
         dissuasion: dissuasion.sauvee(),
     }
+}
+
+/// Les éléments de `it`, triés par `cle`.
+fn trier<T>(it: impl Iterator<Item = T>, cle: impl FnMut(&T) -> u32) -> Vec<T> {
+    let mut v: Vec<T> = it.collect();
+    v.sort_unstable_by_key(cle);
+    v
 }
 
 /// Confie l'état copié au thread d'écriture.

@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Char (Leclerc) : surpressions de crête (psi) qui l'immobilisent, puis le détruisent (G-05).
+# Ordres de grandeur de Glasstone et Dolan (1977, chapitre V : chars), à vérifier ; à régler en
+# tests de jeu (D-06).
+[blindage]
+seuils = [40.0, 100.0]

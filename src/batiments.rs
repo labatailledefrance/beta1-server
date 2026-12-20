@@ -153,6 +153,16 @@ impl Degats {
     }
 }
 
+/// Empreinte des dégâts et du feu des bâtiments, pour le hash d'état.
+pub fn empreinte(mut h: u64, degats: &Degats, feux: &FeuxBatiments) -> u64 {
+    h = hash3(h, degats.tiles.len() as u64, degats.version);
+    for (t, d) in &degats.tiles {
+        h = hash3(h, t.ix as u32 as u64 | (t.iy as u32 as u64) << 32, d.version);
+        h = d.pertes.iter().chain(&d.etats).chain(&d.feux).fold(h, |h, &e| hash3(h, u64::from(e), 4));
+    }
+    hash3(h, feux.en_feu, feux.brules)
+}
+
 /// Plugin des bâtiments.
 pub struct BatimentsPlugin;
 

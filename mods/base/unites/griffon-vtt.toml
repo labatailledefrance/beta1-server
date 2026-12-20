@@ -16,6 +16,8 @@ arme = "mitrailleuse-12-7"
 dotation = 500
 
 [unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "blinde-leger"
 places = 8
 carburant = "f-34"
 # Litres ; consommation en L/100 km.

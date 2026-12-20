@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{ChargeNucleaire, IdBombe};
+use beta1_common::catalogue::{ArmeNucleaire, IdBombe};
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{Demande, EtatDissuasion, EtatVote, RefusDemande, TirBalistiqueVue};
 
@@ -293,7 +293,7 @@ fn regles_ctm(catalogue: &Catalogue) -> Option<&beta1_common::catalogue::ReglesC
 }
 
 /// Le CTM peut-il transmettre un ordre de tir de ce missile ?
-fn ctm_tenu(d: &Dissuasion, n: &ChargeNucleaire) -> Result<(), RefusDemande> {
+fn ctm_tenu(d: &Dissuasion, n: &ArmeNucleaire) -> Result<(), RefusDemande> {
     let Some(b) = &n.balistique else { return Err(RefusDemande::SansMissile) };
     if d.ctm.is_none() {
         return Err(RefusDemande::SansCtm);
@@ -312,7 +312,7 @@ fn arme_nucleaire<'a>(
     catalogue: &'a Catalogue,
     aeronefs: &Query<(&Aeronef, &Emport)>,
     avion: u32,
-) -> Option<(IdBombe, &'a ChargeNucleaire)> {
+) -> Option<(IdBombe, &'a ArmeNucleaire)> {
     let (a, e) = aeronefs.iter().find(|(a, _)| a.numero == avion)?;
     let (b, _) = catalogue.aeronef(a.genre)?.emport(e.chargement)?;
     let n = catalogue.bombe(b)?.nucleaire.as_ref().filter(|n| n.balistique.is_none())?;
@@ -320,11 +320,7 @@ fn arme_nucleaire<'a>(
 }
 
 /// Missile d'un SNLE du scénario et sa charge.
-fn missile<'a>(
-    catalogue: &'a Catalogue,
-    scenario: &ScenarioEnCours,
-    snle: u8,
-) -> Option<(IdBombe, &'a ChargeNucleaire)> {
+fn missile<'a>(catalogue: &'a Catalogue, scenario: &ScenarioEnCours, snle: u8) -> Option<(IdBombe, &'a ArmeNucleaire)> {
     let s = scenario.0.as_ref()?.snle.get(usize::from(snle))?;
     Some((s.missile, catalogue.bombe(s.missile)?.nucleaire.as_ref()?))
 }

@@ -1,8 +1,14 @@
-//! Bombes, obus, roquettes et missiles du catalogue (G-05) : leur vol, leur explosion, leur charge
-//! nucléaire.
+//! Bombes, obus, roquettes et missiles du catalogue (G-05) : leur vol, leur **charge** (ce que fait
+//! leur explosion : souffle, et s'il y a lieu éclats, part incendiaire, éclair nucléaire), l'arme
+//! nucléaire (têtes, tir balistique).
 
 use schemars::JsonSchema;
 use serde::Deserialize;
+
+use beta1_common::catalogue::{
+    ArmeNucleaire as ArmeNucleaireCompilee, Balistique as BalistiqueCompilee, Charge as ChargeCompilee,
+    Eclats as EclatsCompiles, IdRessource, ReglesCtm, TypeBombe,
+};
 
 use super::borne;
 
@@ -31,36 +37,57 @@ pub struct Bombe {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 1000.0))]
     pub ecart_sans_guidage: Option<f64>,
-    /// Rendement de sa charge (kg d'équivalent TNT, G-05) ; obligatoire, sauf pour une charge nucléaire.
+    /// Sa charge : ce que fait son explosion (une par tête).
+    pub charge: Charge,
+    /// Arme nucléaire (G-05, H-04) : têtes, tir balistique ; sa charge est nucléaire.
     #[serde(default)]
-    #[schemars(range(min = 0.0, max = 1000000.0))]
-    pub rendement: f64,
-    /// Rayon de ses éclats (m), qui blessent les humains à découvert ; 0 par défaut : sans éclats.
-    #[serde(default)]
-    #[schemars(range(min = 0.0, max = 2000.0))]
-    pub rayon_eclats: f64,
-    /// Rayon où elle allume la végétation (m) ; 0 : elle n'allume rien.
-    #[serde(default)]
-    #[schemars(range(min = 0.0, max = 1000.0))]
-    pub rayon_feu: f64,
-    /// Portée du bruit de l'explosion (m) : les zombies qui l'entendent y vont.
-    #[schemars(range(min = 0.0, max = 100000.0))]
-    pub portee_bruit: f64,
-    /// Charge nucléaire (G-05) : une explosion aérienne au-dessus de chaque point visé.
-    #[serde(default)]
-    pub nucleaire: Option<ChargeNucleaire>,
+    pub nucleaire: Option<ArmeNucleaire>,
 }
 
-/// Charge nucléaire d'une bombe ou d'un missile (G-05). Valeurs publiques, à vérifier (D-06).
+/// Charge d'une arme (G-05) : ce que fait son explosion, une partie par effet.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub struct ChargeNucleaire {
-    /// Rendement d'une tête (kt).
-    #[schemars(range(min = 0.1, max = 1000.0))]
-    pub kt: f64,
-    /// Hauteur de l'explosion au-dessus du sol (m).
+pub struct Charge {
+    /// Rendement (kg d'équivalent TNT ; 1 kt = 10⁶ kg).
+    #[schemars(range(min = 0.001, max = 1.0e12))]
+    pub rendement: f64,
+    /// Hauteur de l'explosion au-dessus du sol (m) ; 0 par défaut : au sol.
+    #[serde(default)]
     #[schemars(range(min = 0.0, max = 5000.0))]
     pub hauteur: f64,
+    /// Portée de son bruit (m) : les zombies qui l'entendent y vont.
+    #[schemars(range(min = 0.0, max = 100000.0))]
+    pub bruit: f64,
+    /// Ses éclats, s'il en a.
+    #[serde(default)]
+    pub eclats: Option<Eclats>,
+    /// Rayon où elle allume la végétation (m), si elle est incendiaire.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 1000.0))]
+    pub incendiaire: Option<f64>,
+    /// Nucléaire : la moitié de son rendement dans le souffle, le tiers en chaleur (éclair).
+    #[serde(default)]
+    pub nucleaire: bool,
+}
+
+/// Éclats d'une charge (G-05) : ils blessent les humains à découvert et peuvent toucher la tête
+/// des zombies, de moins en moins jusqu'au bord de leur rayon.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Eclats {
+    /// Rayon (m).
+    #[schemars(range(min = 0.1, max = 2000.0))]
+    pub rayon: f64,
+    /// Chance de toucher la tête d'un zombie au point d'impact.
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub tete: f64,
+}
+
+/// Arme nucléaire (G-05, H-04) : ce qui la distingue d'une autre, hors de sa charge. Valeurs
+/// publiques, à vérifier (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ArmeNucleaire {
     /// Têtes (MIRV), une cible chacune ; 1 par défaut.
     #[serde(default = "une_tete")]
     #[schemars(range(min = 1, max = 16))]
@@ -104,6 +131,45 @@ pub struct Balistique {
 }
 
 impl Bombe {
+    /// Compilée, sa munition et le carburant du CTM résolus (les unités de la garnison sont
+    /// rattachées une fois les unités lues).
+    pub fn compiler(&self, id: &str, munition: IdRessource, carburant: Option<IdRessource>) -> TypeBombe {
+        let c = &self.charge;
+        let nucleaire = self.nucleaire.as_ref().map(|n| ArmeNucleaireCompilee {
+            tetes: n.tetes,
+            balistique: n.balistique.as_ref().zip(carburant).map(|(x, carburant)| BalistiqueCompilee {
+                transmission: (x.transmission * 60.0) as f32,
+                vol: (x.vol * 60.0) as f32,
+                ecart_tetes: x.ecart_tetes as f32,
+                ctm: ReglesCtm {
+                    rayon: x.rayon_ctm as f32,
+                    garnison: x.garnison,
+                    unites: Vec::new(),
+                    carburant,
+                    consommation: x.consommation as f32,
+                },
+            }),
+        });
+        TypeBombe {
+            id: id.to_owned(),
+            munition,
+            // Sans objet pour un missile balistique : une valeur quelconque, positive.
+            portee_largage: (self.portee_largage.unwrap_or(1.0) * 1000.0) as f32,
+            vitesse: self.vitesse.unwrap_or(1000.0) as f32,
+            precision: self.precision as f32,
+            ecart_sans_guidage: self.ecart_sans_guidage.unwrap_or(self.precision) as f32,
+            charge: ChargeCompilee {
+                rendement: c.rendement as f32,
+                hauteur: c.hauteur as f32,
+                bruit: c.bruit as f32,
+                eclats: c.eclats.as_ref().map(|e| EclatsCompiles { rayon: e.rayon as f32, tete: e.tete as f32 }),
+                incendiaire: c.incendiaire.map(|r| r as f32),
+                nucleaire: c.nucleaire,
+            },
+            nucleaire,
+        }
+    }
+
     pub(super) fn verifier(&self, erreurs: &mut Vec<String>) {
         let balistique = self.nucleaire.as_ref().is_some_and(|n| n.balistique.is_some());
         match (self.portee_largage, self.vitesse) {
@@ -114,9 +180,22 @@ impl Bombe {
             _ if balistique => {}
             _ => erreurs.push("portee_largage et vitesse : obligatoires, sauf pour un missile balistique".into()),
         }
+        let c = &self.charge;
+        borne("charge.rendement", c.rendement, 0.001, 1.0e12, erreurs);
+        borne("charge.hauteur", c.hauteur, 0.0, 5000.0, erreurs);
+        borne("charge.bruit", c.bruit, 0.0, 100000.0, erreurs);
+        if let Some(e) = &c.eclats {
+            borne("charge.eclats.rayon", e.rayon, 0.1, 2000.0, erreurs);
+            borne("charge.eclats.tete", e.tete, 0.0, 1.0, erreurs);
+        }
+        if let Some(i) = c.incendiaire {
+            borne("charge.incendiaire", i, 0.0, 1000.0, erreurs);
+        }
+        if c.nucleaire != self.nucleaire.is_some() {
+            erreurs
+                .push("charge.nucleaire : une charge nucléaire va avec une arme nucléaire ([bombe.nucleaire])".into());
+        }
         if let Some(n) = &self.nucleaire {
-            borne("nucleaire.kt", n.kt, 0.1, 1000.0, erreurs);
-            borne("nucleaire.hauteur", n.hauteur, 0.0, 5000.0, erreurs);
             if !(1..=beta1_common::catalogue::MAX_TETES).contains(&usize::from(n.tetes)) {
                 erreurs.push(format!("nucleaire.tetes = {} hors des bornes [1, 16]", n.tetes));
             }
@@ -140,14 +219,6 @@ impl Bombe {
             if e < self.precision {
                 erreurs.push("ecart_sans_guidage inférieur à precision".to_owned());
             }
-        }
-        borne("rendement", self.rendement, 0.0, 1_000_000.0, erreurs);
-        borne("rayon_eclats", self.rayon_eclats, 0.0, 2000.0, erreurs);
-        borne("rayon_feu", self.rayon_feu, 0.0, 1000.0, erreurs);
-        borne("portee_bruit", self.portee_bruit, 0.0, 100000.0, erreurs);
-        if (self.rendement > 0.0) == self.nucleaire.is_some() {
-            erreurs
-                .push("rendement : obligatoire, sauf pour une charge nucléaire (qui a le sien, nucleaire.kt)".into());
         }
         if self.munition.trim().is_empty() {
             erreurs.push("munition vide".to_owned());

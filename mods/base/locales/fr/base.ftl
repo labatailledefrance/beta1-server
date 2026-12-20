@@ -98,6 +98,10 @@ bombe-m51 = M51
 bombe-obus-155-explosif = Obus de 155 mm explosif
 bombe-roquette-227 = Roquette de 227 mm
 
+blindage-non-blinde = Non blindé
+blindage-blinde-leger = Blindé léger
+blindage-blinde-lourd = Blindé lourd
+
 combustible-foret-feuillus = Forêt de feuillus
 combustible-foret-coniferes = Forêt de conifères
 combustible-foret-mixte = Forêt mixte

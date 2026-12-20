@@ -56,6 +56,13 @@ impl Plugin for ReprisePlugin {
     }
 }
 
+/// Pose dans `world` des ressources reprises telles quelles.
+macro_rules! poser {
+    ($world:expr, $($r:expr),+ $(,)?) => {
+        $( $world.insert_resource($r.clone()); )+
+    };
+}
+
 /// Pose l'état de `r` dans `world`.
 pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     let (e, etat) = (&r.entete, &r.etat);
@@ -105,17 +112,10 @@ pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
     world.insert_resource(BombesEnVol(etat.bombes.clone()));
     world.insert_resource(crate::unites::CoupsEnVol(etat.coups.clone()));
     world.insert_resource(crate::largages::PlateformesEnVol(etat.plateformes.clone()));
-    world.insert_resource(etat.incendies.clone());
-    world.insert_resource(etat.corps.clone());
-    world.insert_resource(etat.file_sante.clone());
-    world.insert_resource(etat.carte_sanitaire.clone());
+    poser!(world, etat.incendies, etat.corps, etat.file_sante, etat.carte_sanitaire);
     world.insert_resource(crate::zombies::batiments::ZombiesDedans(etat.zombies_dedans.clone()));
     world.insert_resource(GroupesEnAttente(etat.groupes_en_attente.clone()));
-    world.insert_resource(etat.organigramme.clone());
-    world.insert_resource(etat.nucleaires.clone());
-    world.insert_resource(etat.a_venir.clone());
-    world.insert_resource(etat.degats.clone());
-    world.insert_resource(etat.feux_batiments.clone());
+    poser!(world, etat.organigramme, etat.nucleaires, etat.a_venir, etat.degats, etat.feux_batiments, etat.avaries);
     if let Some(mut d) = world.get_resource_mut::<crate::dissuasion::Dissuasion>() {
         d.reprendre(&etat.dissuasion);
     }
