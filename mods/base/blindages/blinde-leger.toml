@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Véhicule blindé léger (VBCI, Griffon, Jaguar, Serval, VBL) : surpressions de crête (psi) qui
+# l'immobilisent, puis le détruisent (G-05). Ordres de grandeur, à vérifier ; à régler en tests
+# de jeu (D-06).
+[blindage]
+seuils = [15.0, 40.0]

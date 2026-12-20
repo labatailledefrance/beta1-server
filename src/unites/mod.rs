@@ -1197,7 +1197,7 @@ type EtatReconcilie = (
 /// Boucle de réconciliation : de l'ordre (état désiré) et du trajet à l'intention de ce tick.
 /// Arrivée à sa place près d'un aéronef, l'unité demande à monter à bord.
 fn reconcilier(
-    catalogue: Res<Catalogue>,
+    (catalogue, avaries): (Res<Catalogue>, Res<crate::vehicules::Avaries>),
     mut unites: Query<EtatReconcilie>,
     mut embarquements: MessageWriter<DemandeEmbarquement>,
 ) {
@@ -1222,8 +1222,8 @@ fn reconcilier(
         let facteur = sante.map_or(1.0, |s| s.vitesse);
         let vitesse = match crate::sante::but_voulu(ordre, sante) {
             None => [0.0; 2],
-            // Véhicule à sec ou au plein : il attend, l'ordre reste.
-            Some(_) if carburant.is_some_and(|c| c.immobile()) => [0.0; 2],
+            // Véhicule à sec, au plein ou immobilisé par le souffle : il attend, l'ordre reste.
+            Some(_) if carburant.is_some_and(|c| c.immobile()) || avaries.immobilise(u.numero) => [0.0; 2],
             // Trajet pas encore calculé, ou sans chemin : on attend sur place.
             Some(but) if trajet.pour != Some(but) || trajet.echec => [0.0; 2],
             Some(_) => {

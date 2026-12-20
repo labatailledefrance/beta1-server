@@ -3,10 +3,11 @@
 //!
 //! Un tir ([`Tir`]) vient d'une bombe larguée par un avion, d'un obus ou d'une roquette
 //! ([`crate::frappes`]), ou d'une tête de M51 ([`crate::dissuasion`]). Il fixe l'explosion dès qu'il
-//! part ([`Explosion`]) : point, tick de l'arrivée de l'arme, rendement et hauteur, aux lois de
-//! `beta1_common::nucleaire` (surpression de Brode à l'échelle W^⅓, fluence d'une arme
-//! nucléaire). Une arme nucléaire y ajoute sa graine et la météo de son tick
-//! ([`ExplosionNucleaire`]) : les clients en refont l'allumage.
+//! part ([`Explosion`]) : point, tick de l'arrivée de l'arme, et sa **charge**, qui dit tout ce
+//! qu'elle fait : le souffle toujours (rendement, hauteur, aux lois de `beta1_common::nucleaire` :
+//! surpression de Brode à l'échelle W^⅓), et s'il y a lieu ses éclats, sa part incendiaire, son
+//! éclair nucléaire (fluence). Une charge nucléaire y ajoute sa graine et la météo de son tick
+//! ([`ExplosionNucleaire`]) : les clients en refont l'allumage. Chaque domaine lit sa partie.
 //!
 //! L'explosion est **annoncée** ([`Annonce`]) : les domaines qui ont un long calcul à faire le
 //! lancent en tâche de fond, rendu au tick de l'explosion (A-12) : l'allumage de la végétation par
@@ -32,7 +33,7 @@ use beta1_common::protocol::{ExplosionNucleaire, NUCLEAIRES_MAX};
 use beta1_common::rng::hash3;
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
-use crate::catalogue::{Catalogue, IdBombe};
+use crate::catalogue::{Catalogue, Charge, Eclats, IdBombe};
 use crate::meteo::{Horloge, Meteo};
 use crate::tiles::Donnees;
 
@@ -75,11 +76,11 @@ pub struct Explosion {
     pub tick: u64,
     /// Identifiant : le hasard de ses effets.
     pub id: u64,
-    /// Arme : éclats, feu, bruit.
-    pub bombe: IdBombe,
-    /// Loi du souffle et de l'éclair : rendement, hauteur.
+    /// Charge : ce que fait l'explosion (souffle, éclats, feu, éclair, bruit).
+    pub charge: Charge,
+    /// Loi du souffle et de l'éclair, tirée de la charge.
     pub loi: beta1_common::nucleaire::Explosion,
-    /// Arme nucléaire : graine, météo et altitude de l'explosion, envoyées aux clients.
+    /// Charge nucléaire : graine, météo et altitude de l'explosion, envoyées aux clients.
     pub nucleaire: Option<ExplosionNucleaire>,
 }
 
@@ -139,7 +140,7 @@ pub fn empreinte(mut h: u64, a_venir: &AVenir, nucleaires: &Nucleaires) -> u64 {
         h = hash3(h, u64::from(x.kt.to_bits()) | u64::from(x.hauteur.to_bits()) << 32, u64::from(x.z.to_bits()));
     }
     for x in &a_venir.0 {
-        h = hash3(h ^ pos_bits(x.pos), x.tick, x.id ^ u64::from(x.bombe.0) << 48);
+        h = hash3(h ^ pos_bits(x.pos), x.tick, x.id ^ u64::from(x.charge.rendement.to_bits()) << 32);
     }
     h
 }
@@ -191,14 +192,14 @@ fn tirer(
         let Some(b) = catalogue.bombe(tir.bombe) else { continue };
         let quand = tir.tick.max(tick.0 + 1);
         let pied = tir.pos.normalized();
-        let loi = b.explosion();
-        let nucleaire = match &b.nucleaire {
-            None => None,
-            Some(_) if nucleaires.0.len() >= NUCLEAIRES_MAX => {
+        let (charge, loi) = (b.charge, b.charge.loi());
+        let nucleaire = match charge.nucleaire {
+            false => None,
+            true if nucleaires.0.len() >= NUCLEAIRES_MAX => {
                 warn!("tir nucléaire refusé : {NUCLEAIRES_MAX} explosions déjà");
                 continue;
             }
-            Some(_) => {
+            true => {
                 let m0 = meteo.au_point(pied, horloge.heure(quand));
                 let (visibilite, humidite) = (m0.visibilite(), f32::from(m0.humidite));
                 // Altitude de l'explosion : relief grossier au point zéro (celui du précalcul),
@@ -227,7 +228,7 @@ fn tirer(
                 Some(x)
             }
         };
-        let x = Explosion { pos: pied, tick: quand, id: tir.id, bombe: tir.bombe, loi, nucleaire };
+        let x = Explosion { pos: pied, tick: quand, id: tir.id, charge, loi, nucleaire };
         let i = a_venir.0.partition_point(|y| (y.tick, y.id) <= (x.tick, x.id));
         a_venir.0.insert(i, x);
         annonces.write(Annonce(x));
@@ -326,6 +327,8 @@ impl crate::sauvegarde::format::Sauver for beta1_common::nucleaire::Explosion {
         Ok(beta1_common::nucleaire::Explosion { kt, hauteur, thermique: bool::lire(r)? })
     }
 }
-crate::sauvegarde::format::sauver_struct!(Explosion { pos, tick, id, bombe, loi, nucleaire });
+crate::sauvegarde::format::sauver_struct!(Explosion { pos, tick, id, charge, loi, nucleaire });
+crate::sauvegarde::format::sauver_struct!(Charge { rendement, hauteur, bruit, eclats, incendiaire, nucleaire });
+crate::sauvegarde::format::sauver_struct!(Eclats { rayon, tete });
 crate::sauvegarde::format::sauver_newtype!(AVenir);
 crate::sauvegarde::format::sauver_newtype!(Nucleaires);

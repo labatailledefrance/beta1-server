@@ -172,13 +172,10 @@ fn noter(
     // Les explosions nucléaires partent à part, gardées toute la partie ; celles des autres armes, à
     // leur distance de sécurité (éclats, souffle qui blesse).
     let leger = crate::explosions::seuils_victimes(&catalogue).souffle_leger;
-    e.explosions.extend(explosions.read().filter(|x| x.0.nucleaire.is_none()).map(|x| {
-        let b = catalogue.bombe(x.0.bombe);
-        ExplosionVue {
-            pos: x.0.pos,
-            rayon: b.map_or(0.0, |b| b.securite(leger)).round().clamp(0.0, f32::from(u16::MAX)) as u16,
-            incendiaire: b.is_some_and(|b| b.rayon_feu > 0.0),
-        }
+    e.explosions.extend(explosions.read().filter(|x| x.0.nucleaire.is_none()).map(|x| ExplosionVue {
+        pos: x.0.pos,
+        rayon: x.0.charge.securite(leger).round().clamp(0.0, f32::from(u16::MAX)) as u16,
+        incendiaire: x.0.charge.incendiaire.is_some(),
     }));
 }
 
@@ -199,7 +196,7 @@ type VueUnite = (
 /// leur simplification, [`itineraires::Cache`]).
 fn voir_unites(
     tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
+    (catalogue, avaries): (Res<Catalogue>, Res<crate::vehicules::Avaries>),
     unites: Query<VueUnite>,
     routes_mer: Query<(&Navire, &OrdreNavire, &RouteMer)>,
     mut cache: Local<itineraires::Cache>,
@@ -211,7 +208,7 @@ fn voir_unites(
         let (u, o, trajet, sante) = (x.0, x.2, x.7, x.8);
         let but = crate::sante::but_voulu(o, sante);
         chemins.insert(u.numero, cache.itineraire(u.numero, but, trajet));
-        vues.push(unite_vue(&catalogue, tick.0, x, but));
+        vues.push(unite_vue(&catalogue, &avaries, tick.0, x, but));
     }
     vues.sort_unstable_by_key(|u| u.numero);
     // Routes des navires, montrées comme les itinéraires des unités.
@@ -226,6 +223,7 @@ fn voir_unites(
 /// Une unité au sol telle que le client la voit, qui veut aller à `but`.
 fn unite_vue(
     catalogue: &Catalogue,
+    avaries: &crate::vehicules::Avaries,
     tick: u64,
     (u, m, _, i, mordue, feu, vehicule, _, sante): <VueUnite as bevy::ecs::query::QueryData>::Item<'_, '_>,
     but: Option<Pos>,
@@ -246,6 +244,7 @@ fn unite_vue(
         EtatVehicule {
             carburant: (c.litres / plein * 255.0).round().clamp(0.0, 255.0) as u8,
             passagers: p.liste.len().min(255) as u8,
+            perte: avaries.perte(u.numero),
         }
     });
     // Munitions de chaque arme : en 1/255 de sa dotation ; tourelle, s'il en a une.

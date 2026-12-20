@@ -564,8 +564,7 @@ struct Tireur<'a> {
 /// catalogue.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn tirer(
-    tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
+    (tick, catalogue, avaries): (Res<Tick>, Res<Catalogue>, Res<crate::vehicules::Avaries>),
     scenario: Res<ScenarioEnCours>,
     actives: Res<TilesActives>,
     terrains: Query<&TileActive>,
@@ -580,16 +579,13 @@ pub fn tirer(
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let preparation = crate::mesure!("tirer:preparation");
     // Fantassins amis, armés ou non : la sécurité de tir des obus.
-    let amis = Amis::new(
-        toutes
-            .iter()
-            .filter(|(u, _)| catalogue.unite(u.genre).is_some_and(|ty| ty.vehicule.is_none()))
-            .map(|(_, m)| m.pos),
-    );
+    let amis = Amis::new(toutes.iter().filter(|(u, _)| !super::est_vehicule(&catalogue, u.genre)).map(|(_, m)| m.pos));
     // Inapte ou en débandade : il ne tire pas (A-18) ; sinon, sa précision (expérience, chef,
-    // blessure, maladie) multiplie sa chance de toucher.
-    let au_sol = unites.iter_mut().filter(|(.., sante)| sante.is_none_or(|s| s.peut_tirer())).filter_map(
-        |(u, m, intention, feu, sante)| {
+    // blessure, maladie) multiplie sa chance de toucher ; une épave ne tire plus (G-05).
+    let au_sol = unites
+        .iter_mut()
+        .filter(|(u, .., sante)| sante.is_none_or(|s| s.peut_tirer()) && !avaries.detruit(u.numero))
+        .filter_map(|(u, m, intention, feu, sante)| {
             let ty = catalogue.unite(u.genre)?;
             Some(Tireur {
                 numero: u.numero,
@@ -601,8 +597,7 @@ pub fn tirer(
                 armes: ty.armes.iter().map(|d| (*d, None)).collect(),
                 feu,
             })
-        },
-    );
+        });
     let mut liste: Vec<Tireur> = au_sol.collect();
     liste.extend(aeronefs.iter_mut().filter_map(|(a, v, feu)| {
         let ty = catalogue.aeronef(a.genre)?;

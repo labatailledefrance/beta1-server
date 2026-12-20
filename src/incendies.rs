@@ -540,22 +540,18 @@ impl Plugin for IncendiesPlugin {
 
 /// Les allumages de ce tick : bombes incendiaires, flammes et zombies en feu.
 fn allumer(
-    catalogue: Res<Catalogue>,
     mut eclairs: MessageReader<Eclair>,
     mut allumages: MessageReader<Allumage>,
     mut incendies: ResMut<Incendies>,
 ) {
     let mut cases: Vec<Pos> = allumages.read().map(|a| a.pos).collect();
     for Eclair(x) in eclairs.read() {
-        let Some(b) = catalogue.bombe(x.bombe) else { continue };
-        if b.rayon_feu <= 0.0 {
-            continue;
-        }
-        let n = (b.rayon_feu / CASE).ceil() as i32;
+        let Some(rayon) = x.charge.incendiaire else { continue };
+        let n = (rayon / CASE).ceil() as i32;
         for dj in -n..=n {
             for di in -n..=n {
                 let d = [di as f32 * CASE, dj as f32 * CASE];
-                if d[0].hypot(d[1]) <= b.rayon_feu {
+                if d[0].hypot(d[1]) <= rayon {
                     cases.push(x.pos.offset(d));
                 }
             }

@@ -12,7 +12,15 @@ vitesse = 250.0
 # sans JTAC, des coordonnées moins sûres.
 precision = 10.0
 ecart_sans_guidage = 25.0
-# Corps de Mk 82 : environ 90 kg de Tritonal, une centaine de kilos d'équivalent TNT (G-05).
+
+# Sa charge (G-05). Corps de Mk 82 : environ 90 kg de Tritonal, une centaine de kilos
+# d'équivalent TNT.
+[bombe.charge]
 rendement = 100.0
-rayon_eclats = 90.0
-portee_bruit = 15000.0
+bruit = 15000.0
+
+# Ses éclats : jusqu'à 90 m ; au point d'impact, plus d'une chance sur deux de toucher la tête d'un
+# zombie (hypothèse, D-06).
+[bombe.charge.eclats]
+rayon = 90.0
+tete = 0.6

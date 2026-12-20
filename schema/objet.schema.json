@@ -121,6 +121,19 @@
       ]
     },
     {
+      "description": "Catégorie de blindage d'un véhicule : les surpressions qui l'immobilisent, puis le\ndétruisent (G-05).",
+      "type": "object",
+      "properties": {
+        "blindage": {
+          "$ref": "#/$defs/Blindage"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "blindage"
+      ]
+    },
+    {
       "description": "Combustible : comment brûle une classe de végétation (SYSTEMES, feu ; A-06).",
       "type": "object",
       "properties": {
@@ -630,6 +643,32 @@
         "ouverture"
       ]
     },
+    "ArmeNucleaire": {
+      "description": "Arme nucléaire (G-05, H-04) : ce qui la distingue d'une autre, hors de sa charge. Valeurs\npubliques, à vérifier (D-06).",
+      "type": "object",
+      "properties": {
+        "balistique": {
+          "description": "Missile balistique tiré d'un SNLE, sur ordre transmis par le CTM ; absent : tiré d'un avion.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Balistique"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tetes": {
+          "description": "Têtes (MIRV), une cible chacune ; 1 par défaut.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 1,
+          "maximum": 16,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
     "ArmeUnite": {
       "description": "Une arme d'une unité.",
       "type": "object",
@@ -719,10 +758,34 @@
         "consommation"
       ]
     },
+    "Blindage": {
+      "description": "Catégorie de blindage d'un véhicule (G-05) : non blindé, blindé léger, blindé lourd. Ordres de\ngrandeur de Glasstone et Dolan (1977, chapitre V), à vérifier ; à régler en tests de jeu (D-06).",
+      "type": "object",
+      "properties": {
+        "seuils": {
+          "description": "Surpressions de crête (psi) qui l'immobilisent (la moitié de sa barre de vie), puis le\ndétruisent.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "seuils"
+      ]
+    },
     "Bombe": {
       "description": "Bombe guidée, obus, roquette ou missile (G-05). Valeurs publiques approchées, à vérifier ;\nrayons et bruit : hypothèses, à régler en tests de jeu (D-06).",
       "type": "object",
       "properties": {
+        "charge": {
+          "description": "Sa charge : ce que fait son explosion (une par tête).",
+          "$ref": "#/$defs/Charge"
+        },
         "ecart_sans_guidage": {
           "description": "Écart de l'impact au point visé, au plus (m), sans JTAC à portée du point visé : au\nmoins la précision ; la précision par défaut.",
           "type": [
@@ -739,22 +802,15 @@
           "type": "string"
         },
         "nucleaire": {
-          "description": "Charge nucléaire (G-05) : une explosion aérienne au-dessus de chaque point visé.",
+          "description": "Arme nucléaire (G-05, H-04) : têtes, tir balistique ; sa charge est nucléaire.",
           "anyOf": [
             {
-              "$ref": "#/$defs/ChargeNucleaire"
+              "$ref": "#/$defs/ArmeNucleaire"
             },
             {
               "type": "null"
             }
           ]
-        },
-        "portee_bruit": {
-          "description": "Portée du bruit de l'explosion (m) : les zombies qui l'entendent y vont.",
-          "type": "number",
-          "format": "double",
-          "maximum": 100000.0,
-          "minimum": 0.0
         },
         "portee_largage": {
           "description": "Distance au point visé sous laquelle l'aéronef la largue (km) ; sans objet pour un\nmissile balistique.",
@@ -774,30 +830,6 @@
           "maximum": 500.0,
           "minimum": 0.0
         },
-        "rayon_eclats": {
-          "description": "Rayon de ses éclats (m), qui blessent les humains à découvert ; 0 par défaut : sans éclats.",
-          "type": "number",
-          "format": "double",
-          "default": 0.0,
-          "maximum": 2000.0,
-          "minimum": 0.0
-        },
-        "rayon_feu": {
-          "description": "Rayon où elle allume la végétation (m) ; 0 : elle n'allume rien.",
-          "type": "number",
-          "format": "double",
-          "default": 0.0,
-          "maximum": 1000.0,
-          "minimum": 0.0
-        },
-        "rendement": {
-          "description": "Rendement de sa charge (kg d'équivalent TNT, G-05) ; obligatoire, sauf pour une charge nucléaire.",
-          "type": "number",
-          "format": "double",
-          "default": 0.0,
-          "maximum": 1000000.0,
-          "minimum": 0.0
-        },
         "vitesse": {
           "description": "Vitesse moyenne de son vol, du largage à l'impact (m/s) ; sans objet pour un missile\nbalistique.",
           "type": [
@@ -814,7 +846,7 @@
       "required": [
         "munition",
         "precision",
-        "portee_bruit"
+        "charge"
       ]
     },
     "CategorieConstruction": {
@@ -837,15 +869,22 @@
         }
       ]
     },
-    "ChargeNucleaire": {
-      "description": "Charge nucléaire d'une bombe ou d'un missile (G-05). Valeurs publiques, à vérifier (D-06).",
+    "Charge": {
+      "description": "Charge d'une arme (G-05) : ce que fait son explosion, une partie par effet.",
       "type": "object",
       "properties": {
-        "balistique": {
-          "description": "Missile balistique tiré d'un SNLE, sur ordre transmis par le CTM ; absent : tiré d'un avion.",
+        "bruit": {
+          "description": "Portée de son bruit (m) : les zombies qui l'entendent y vont.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100000.0,
+          "minimum": 0.0
+        },
+        "eclats": {
+          "description": "Ses éclats, s'il en a.",
           "anyOf": [
             {
-              "$ref": "#/$defs/Balistique"
+              "$ref": "#/$defs/Eclats"
             },
             {
               "type": "null"
@@ -853,32 +892,41 @@
           ]
         },
         "hauteur": {
-          "description": "Hauteur de l'explosion au-dessus du sol (m).",
+          "description": "Hauteur de l'explosion au-dessus du sol (m) ; 0 par défaut : au sol.",
           "type": "number",
           "format": "double",
+          "default": 0.0,
           "maximum": 5000.0,
           "minimum": 0.0
         },
-        "kt": {
-          "description": "Rendement d'une tête (kt).",
+        "incendiaire": {
+          "description": "Rayon où elle allume la végétation (m), si elle est incendiaire.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null,
+          "maximum": 1000.0,
+          "minimum": 0.0
+        },
+        "nucleaire": {
+          "description": "Nucléaire : la moitié de son rendement dans le souffle, le tiers en chaleur (éclair).",
+          "type": "boolean",
+          "default": false
+        },
+        "rendement": {
+          "description": "Rendement (kg d'équivalent TNT ; 1 kt = 10⁶ kg).",
           "type": "number",
           "format": "double",
-          "maximum": 1000.0,
-          "minimum": 0.1
-        },
-        "tetes": {
-          "description": "Têtes (MIRV), une cible chacune ; 1 par défaut.",
-          "type": "integer",
-          "format": "uint8",
-          "default": 1,
-          "maximum": 16,
-          "minimum": 1
+          "maximum": 1000000000000.0,
+          "minimum": 0.001
         }
       },
       "additionalProperties": false,
       "required": [
-        "kt",
-        "hauteur"
+        "rendement",
+        "bruit"
       ]
     },
     "Chargement": {
@@ -1236,6 +1284,31 @@
           "type": "string",
           "const": "regiment"
         }
+      ]
+    },
+    "Eclats": {
+      "description": "Éclats d'une charge (G-05) : ils blessent les humains à découvert et peuvent toucher la tête\ndes zombies, de moins en moins jusqu'au bord de leur rayon.",
+      "type": "object",
+      "properties": {
+        "rayon": {
+          "description": "Rayon (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 2000.0,
+          "minimum": 0.1
+        },
+        "tete": {
+          "description": "Chance de toucher la tête d'un zombie au point d'impact.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rayon",
+        "tete"
       ]
     },
     "ElementPlan": {
@@ -3425,6 +3498,10 @@
       "description": "Motorisation d'un véhicule terrestre. Valeurs publiques approchées, à vérifier (D-06).",
       "type": "object",
       "properties": {
+        "blindage": {
+          "description": "Catégorie de blindage (identifiant d'un objet `blindage`) : ce que le souffle lui fait.",
+          "type": "string"
+        },
         "carburant": {
           "description": "Carburant (identifiant d'un objet `ressource`).",
           "type": "string"
@@ -3517,6 +3594,7 @@
       "additionalProperties": false,
       "required": [
         "places",
+        "blindage",
         "carburant",
         "reservoir",
         "consommation",

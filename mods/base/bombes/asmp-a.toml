@@ -10,10 +10,14 @@ portee_largage = 300.0
 vitesse = 1000.0
 precision = 50.0
 ecart_sans_guidage = 50.0
-# L'explosion s'entend de très loin.
-portee_bruit = 100000.0
 
-# Explosion aérienne à 1,5 km (G-05).
-[bombe.nucleaire]
-kt = 300.0
+# Sa charge (G-05) : 300 kt (3 × 10⁸ kg d'équivalent TNT), explosion aérienne à 1,5 km, qui
+# s'entend de très loin.
+[bombe.charge]
+rendement = 3.0e8
 hauteur = 1500.0
+bruit = 100000.0
+nucleaire = true
+
+# Arme nucléaire : une tête, tirée d'un avion.
+[bombe.nucleaire]

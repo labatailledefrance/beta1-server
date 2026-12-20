@@ -102,15 +102,16 @@ impl fmt::Display for Erreurs {
 impl std::error::Error for Erreurs {}
 
 pub use beta1_common::catalogue::{
-    AeronefInitial, ArmeDeBord, Categorie, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation, Echelon,
-    ElementFormation, ElementPlan, Emplacement, FormationInitiale, Fret, Gabarit, GroupeInitial, Hopital, IdAeronef,
-    IdArme, IdBombe, IdCombustible, IdConstruction, IdFormation, IdItineraire, IdNavire, IdRegiment, IdRessource,
-    IdUnite, IdZombie, Incinerateur, LargageFret, MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME, Motorisation,
-    MunitionArme, NavireInitial, Plan, PontEnvol, Regiment, ReglesSante, Scenario, SnleInitial, StocksLieux,
-    SurchargeMaree, Textes, TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction,
-    TypeFormation, TypeNavire, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
+    AeronefInitial, ArmeDeBord, Categorie, Charge, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation,
+    Echelon, Eclats, ElementFormation, ElementPlan, Emplacement, FormationInitiale, Fret, Gabarit, GroupeInitial,
+    Hopital, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdFormation, IdItineraire, IdNavire,
+    IdRegiment, IdRessource, IdUnite, IdZombie, Incinerateur, LargageFret, MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME,
+    Motorisation, MunitionArme, NavireInitial, Plan, PontEnvol, Regiment, ReglesSante, Scenario, SnleInitial,
+    StocksLieux, SurchargeMaree, Textes, TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible,
+    TypeConstruction, TypeFormation, TypeNavire, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe,
+    identifiant_valide,
 };
-use beta1_common::catalogue::{Balistique, ChargeNucleaire, Chargement, ReglesCtm, cap_scenario};
+use beta1_common::catalogue::{Chargement, cap_scenario};
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
 /// l'identique) : ressource Bevy, en lecture seule pendant la partie.
@@ -242,6 +243,13 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             }
         }
     };
+    // Seuils de souffle d'une catégorie de blindage, par identifiant.
+    let blindage = |v: &objets::Vehicule| {
+        objets.iter().find_map(|((_, id), lu)| match &lu.objet {
+            Objet::Blindage(b) if *id == v.blindage => Some(b.seuils.map(|x| x as f32)),
+            _ => None,
+        })
+    };
     let mut zombies = Vec::new();
     let mut scenarios = Vec::new();
     let mut itineraires = Vec::new();
@@ -269,51 +277,18 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::Plan(_)
             | Objet::Formation(_)
             | Objet::Aeronef(_)
-            | Objet::Construction(_) => {}
+            | Objet::Construction(_)
+            | Objet::Blindage(_) => {}
             Objet::Bombe(b) => {
                 let Some(munition) = ressource(&b.munition, "munition", &lu.chemin, &mut erreurs) else { continue };
-                let mut nucleaire = None;
-                if let Some(n) = &b.nucleaire {
-                    let mut balistique = None;
-                    if let Some(x) = &n.balistique {
-                        let Some(carburant) = ressource(&x.carburant, "carburant", &lu.chemin, &mut erreurs) else {
-                            continue;
-                        };
-                        balistique = Some(Balistique {
-                            transmission: (x.transmission * 60.0) as f32,
-                            vol: (x.vol * 60.0) as f32,
-                            ecart_tetes: x.ecart_tetes as f32,
-                            // Unités de la garnison : rattachées une fois les unités lues.
-                            ctm: ReglesCtm {
-                                rayon: x.rayon_ctm as f32,
-                                garnison: x.garnison,
-                                unites: Vec::new(),
-                                carburant,
-                                consommation: x.consommation as f32,
-                            },
-                        });
-                    }
-                    nucleaire = Some(ChargeNucleaire {
-                        kt: n.kt as f32,
-                        hauteur: n.hauteur as f32,
-                        tetes: n.tetes,
-                        balistique,
-                    });
-                }
-                bombes.push(TypeBombe {
-                    id: id.clone(),
-                    munition,
-                    // Sans objet pour un missile balistique : une valeur quelconque, positive.
-                    portee_largage: (b.portee_largage.unwrap_or(1.0) * 1000.0) as f32,
-                    vitesse: b.vitesse.unwrap_or(1000.0) as f32,
-                    precision: b.precision as f32,
-                    ecart_sans_guidage: b.ecart_sans_guidage.unwrap_or(b.precision) as f32,
-                    rendement: b.rendement as f32,
-                    rayon_eclats: b.rayon_eclats as f32,
-                    rayon_feu: b.rayon_feu as f32,
-                    portee_bruit: b.portee_bruit as f32,
-                    nucleaire,
-                })
+                let carburant = match b.nucleaire.as_ref().and_then(|n| n.balistique.as_ref()) {
+                    Some(x) => match ressource(&x.carburant, "carburant", &lu.chemin, &mut erreurs) {
+                        Some(c) => Some(c),
+                        None => continue,
+                    },
+                    None => None,
+                };
+                bombes.push(b.compiler(id, munition, carburant));
             }
             Objet::Combustible(c) => {
                 let classe = beta1_common::tile::codes::VEGETATION.iter().position(|v| *v == c.vegetation);
@@ -510,9 +485,14 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             }
             let carburant = match &u.vehicule {
                 None => None,
-                Some(v) => match ressource(&v.carburant, "vehicule.carburant", &lu.chemin, &mut erreurs) {
-                    Some(c) => Some(c),
-                    None => continue,
+                Some(v) => match (ressource(&v.carburant, "vehicule.carburant", &lu.chemin, &mut erreurs), blindage(v))
+                {
+                    (Some(c), Some(b)) => Some((c, b)),
+                    (_, None) => {
+                        erreurs.ajouter(&lu.chemin, format!("blindage « {} » : aucun de ce nom", v.blindage));
+                        continue;
+                    }
+                    _ => continue,
                 },
             };
             match itineraires.binary_search_by(|c| c.id.as_str().cmp(&u.itineraire)) {
@@ -530,7 +510,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     guidage: u.guidage as f32,
                     reconnaissance: u.reconnaissance as f32,
                     experience: u.experience as f32,
-                    vehicule: u.vehicule.as_ref().zip(carburant).map(|(v, carburant)| Motorisation {
+                    vehicule: u.vehicule.as_ref().zip(carburant).map(|(v, (carburant, souffle))| Motorisation {
                         places: v.places,
                         carburant,
                         reservoir: v.reservoir as f32,
@@ -542,6 +522,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                         largeur: v.largeur as f32,
                         vitesse_tourelle: v.vitesse_tourelle.to_radians() as f32,
                         seuil_alerte: v.seuil_alerte as f32,
+                        souffle,
                         fret: v.fret.as_ref().map(objets::Fret::compiler),
                     }),
                 }),

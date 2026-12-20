@@ -19,7 +19,12 @@
 //!
 //! En marche, le moteur s'entend : les zombies vont vers le bruit (ZOMBIES.md).
 //! L'équipage est à l'abri : un véhicule n'est pas mordu (encore simplifié :
-//! ni dégâts, ni équipage blessé, ni zombies écrasés).
+//! ni équipage blessé, ni zombies écrasés).
+//!
+//! - [`Avaries`] : le souffle d'une explosion (G-05) enlève une part de sa barre de vie, selon la
+//!   surpression contre les seuils de sa catégorie de blindage ; les pertes se cumulent.
+//!   **Immobilisé** à la moitié (le plugin des unités le lit), **détruit** à la fin : une épave qui
+//!   ne roule ni ne tire plus, dont les passagers descendent.
 
 use std::collections::BTreeMap;
 
@@ -31,10 +36,12 @@ use beta1_common::protocol::Consigne;
 use crate::aeronefs::{Debarque, DemandeEmbarquement, Embarque, PORTEE_EMBARQUEMENT, SoutesAeronefs};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
+use crate::explosions::{Eclair, Explosion};
 use crate::logistique::{Demande, Livraison, Service};
 use crate::tiles::{TileActive, TilesActives};
 use crate::unites::{Deplacement, Deploiement, Intention, Mobile, OrdreJoueur, ReceptionOrdres, Unite, places_a_pied};
 use crate::zombies::DT;
+use beta1_common::catalogue::IMMOBILISE;
 
 /// Période du bruit du moteur et des demandes de plein (ticks) : 1 s.
 const PERIODE: u64 = crate::app::secondes(1);
@@ -74,6 +81,82 @@ pub struct Passagers {
     pub sortants: Vec<u32>,
 }
 
+/// Barre de vie perdue des véhicules endommagés (G-05), sur 255, par numéro ; les autres sont
+/// intacts.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct Avaries(pub BTreeMap<u32, u8>);
+
+impl Avaries {
+    /// Barre de vie perdue du véhicule `numero`, sur 255.
+    pub fn perte(&self, numero: u32) -> u8 {
+        self.0.get(&numero).copied().unwrap_or(0)
+    }
+    /// Immobilisé : il ne roule plus (la moitié de sa barre de vie perdue).
+    pub fn immobilise(&self, numero: u32) -> bool {
+        self.perte(numero) >= IMMOBILISE
+    }
+    /// Détruit : une épave, qui ne tire plus.
+    pub fn detruit(&self, numero: u32) -> bool {
+        self.perte(numero) == u8::MAX
+    }
+    /// Empreinte, pour le hash d'état.
+    pub fn empreinte(&self, h: u64) -> u64 {
+        self.0.iter().fold(h, |h, (&n, &p)| beta1_common::rng::hash3(h, u64::from(n), u64::from(p)))
+    }
+}
+
+/// Écart type (log) des seuils de souffle d'un véhicule à l'autre.
+const SIGMA_SOUFFLE: f32 = 0.2;
+
+/// Barre de vie (sur 255) qu'enlève une surpression de crête `psi` à un véhicule de seuils
+/// `[immobilisé, détruit]` : rien sous la moitié du premier, jusqu'à la moitié de la barre au
+/// premier, puis jusqu'au tout au second (en échelle logarithmique).
+fn perte(psi: f32, [s1, s2]: [f32; 2]) -> u8 {
+    let entre = |a: f32, b: f32| (psi / a).ln() / (b / a).ln().max(1e-6);
+    if psi < 0.5 * s1 {
+        0
+    } else if psi < s1 {
+        (f32::from(IMMOBILISE) * entre(0.5 * s1, s1)).clamp(1.0, f32::from(IMMOBILISE - 1)) as u8
+    } else if psi < s2 {
+        (f32::from(IMMOBILISE) + 127.0 * entre(s1, s2)).clamp(f32::from(IMMOBILISE), 254.0) as u8
+    } else {
+        u8::MAX
+    }
+}
+
+/// Les véhicules dans le souffle des explosions de ce tick (G-05) : chacun perd une part de sa
+/// barre de vie, selon la surpression à sa place contre les seuils de sa catégorie de blindage,
+/// avec un écart propre ; les pertes se cumulent. Détruit, ses passagers descendent.
+pub fn souffler(
+    catalogue: Res<Catalogue>,
+    mut eclairs: MessageReader<Eclair>,
+    mut avaries: ResMut<Avaries>,
+    mut vehicules: Query<(&Unite, &crate::unites::Mobile, &mut Passagers)>,
+) {
+    let explosions: Vec<Explosion> = eclairs.read().map(|x| x.0).collect();
+    if explosions.is_empty() {
+        return;
+    }
+    for (u, m, mut passagers) in &mut vehicules {
+        let Some(v) = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()) else { continue };
+        let z = beta1_common::allumage::phi_inverse(f64::from(beta1_common::rng::uniform(beta1_common::rng::hash3(
+            u64::from(u.numero),
+            0x6176_6172,
+            0,
+        )))) as f32;
+        let seuils = v.souffle.map(|s| s * (SIGMA_SOUFFLE * z).exp());
+        let avant = avaries.perte(u.numero);
+        let apres = explosions.iter().fold(avant, |p, x| p.saturating_add(perte(x.effets_en(m.pos).1, seuils)));
+        if apres > avant {
+            avaries.0.insert(u.numero, apres);
+            if apres == u8::MAX && !passagers.liste.is_empty() {
+                passagers.debarquer = true;
+            }
+            info!("véhicule {} touché par le souffle : {apres}/255 de sa barre de vie perdue", u.numero);
+        }
+    }
+}
+
 /// Bruit du moteur d'un véhicule en marche, une fois par seconde (phase Mouvement).
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct BruitMoteur {
@@ -93,6 +176,8 @@ pub struct PleinsVehicules;
 impl Plugin for VehiculesPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<BruitMoteur>()
+            .init_resource::<Avaries>()
+            .add_systems(FixedUpdate, souffler.in_set(crate::explosions::Effets))
             .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(Deploiement))
             .add_systems(FixedUpdate, rouler.in_set(Phase::Mouvement).after(Deplacement))
@@ -304,3 +389,4 @@ fn recevoir_plein(
 
 crate::sauvegarde::format::sauver_struct!(Carburant { litres, au_plein });
 crate::sauvegarde::format::sauver_struct!(Passagers { liste, debarquer, sortants });
+crate::sauvegarde::format::sauver_newtype!(Avaries);

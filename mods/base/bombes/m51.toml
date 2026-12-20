@@ -6,12 +6,15 @@
 [bombe]
 munition = "m51"
 precision = 150.0
-portee_bruit = 100000.0
 
-# Explosion aérienne à 1 km de chaque tête (G-05).
-[bombe.nucleaire]
-kt = 100.0
+# Sa charge, par tête (G-05) : 100 kt (10⁸ kg d'équivalent TNT), explosion aérienne à 1 km.
+[bombe.charge]
+rendement = 1.0e8
 hauteur = 1000.0
+bruit = 100000.0
+nucleaire = true
+
+[bombe.nucleaire]
 tetes = 10
 
 # Transmission de l'ordre par le CTM (5 min), vol (20 min), quelle que soit la cible (CTM de

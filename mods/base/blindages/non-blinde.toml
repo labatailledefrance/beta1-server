@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Véhicule non blindé (camion, véhicule de liaison) : surpressions de crête (psi) qui
+# l'immobilisent, puis le détruisent (G-05). Ordres de grandeur de Glasstone et Dolan (1977,
+# chapitre V : véhicules de transport), à vérifier ; à régler en tests de jeu (D-06).
+[blindage]
+seuils = [5.0, 15.0]

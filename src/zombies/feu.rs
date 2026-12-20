@@ -114,8 +114,9 @@ pub fn bruler(
 /// Écart type (log) du seuil létal du souffle d'un zombie à l'autre.
 const SIGMA_SOUFFLE: f32 = 0.2;
 
-/// Zombies tués par le souffle d'une explosion, dans les tiles actives (une bombe active la tile
-/// de son impact ; une explosion nucléaire aérienne ne les tue pas au sol).
+/// Zombies tués par le souffle d'une explosion et par ses éclats (la tête touchée, de moins en moins
+/// loin de l'impact), dans les tiles actives (une bombe active la tile de son impact ; une explosion
+/// nucléaire aérienne ne les tue pas au sol).
 fn souffler(
     x: &Explosion,
     catalogue: &Catalogue,
@@ -124,7 +125,9 @@ fn souffler(
     tombes: &mut MessageWriter<Tombe>,
 ) -> u64 {
     let seuil_min = catalogue.zombies().iter().map(|z| z.souffle_letal).fold(f32::MAX, f32::min);
-    let r = x.portee(seuil_min * (-3.0 * SIGMA_SOUFFLE).exp());
+    let souffle = x.portee(seuil_min * (-3.0 * SIGMA_SOUFFLE).exp());
+    let eclats = x.charge.eclats.map_or(0.0, |e| e.rayon);
+    let r = souffle.max(eclats);
     if r <= 0.0 {
         return 0;
     }
@@ -137,10 +140,13 @@ fn souffler(
             let zombie = &z.liste[k];
             let p = Pos { tile: t, local: zombie.local };
             let seuil = catalogue.zombies().get(zombie.genre.0 as usize).map_or(f32::MAX, |tz| tz.souffle_letal);
-            let tue = x.pos.distance(p) <= r && {
+            let d = x.pos.distance(p);
+            let tue = (d <= souffle && {
                 let psi = x.effets_en(p).1;
                 uniform(hash3(x.id, u64::from(zombie.id), 7)) < phi((psi.ln() - seuil.ln()) / SIGMA_SOUFFLE)
-            };
+            }) || x.charge.eclats.is_some_and(|e| {
+                d < e.rayon && uniform(hash3(x.id, u64::from(zombie.id), 13)) < e.tete * (1.0 - d / e.rayon)
+            });
             if tue {
                 if let Some(c) = terrain::case(zombie.local) {
                     z.occupation[c] = z.occupation[c].saturating_sub(1);
