@@ -10,7 +10,8 @@
 //! bleu-vert de la table de routage, basculé à une heure fixée d'avance.
 //!
 //! Les itinéraires en cours de calcul gardent la version qu'ils ont prise ; à la bascule, le
-//! message [`ReseauModifie`] fait refaire ceux qui passent par une arête coupée.
+//! message [`ReseauModifie`] donne les arêtes qu'elle vient de couper, et fait refaire les
+//! trajets qui y passent.
 //!
 //! Avant la mise en service du réseau (la première minute de la partie), une explosion ne coupe
 //! aucune route : les arêtes ne sont pas encore connues.
@@ -44,9 +45,14 @@ pub enum Cause {
     Cratere(u64),
 }
 
-/// Le réseau en service vient de changer : les trajets qui passent par une coupure sont refaits.
-#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ReseauModifie;
+/// Le réseau en service vient de changer : les trajets qui passent par une arête qu'il vient de
+/// couper sont refaits.
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub struct ReseauModifie {
+    /// Arêtes nouvellement coupées, croissantes, et les classes d'itinéraire (bits) qu'elles
+    /// arrêtent désormais ; une arête rouverte n'y est pas.
+    pub coupees: Vec<(u32, u64)>,
+}
 
 /// Coupures voulues, et leur application au réseau.
 #[derive(Resource, Default)]
@@ -180,14 +186,15 @@ pub fn appliquer(
             }
         };
         routes.0 = Some(Arc::new(r));
+        let mut coupees = Vec::new();
         for (e, m) in changes {
-            if m == 0 {
-                coupures.appliquees.remove(&e);
-            } else {
-                coupures.appliquees.insert(e, m);
+            let avant = if m == 0 { coupures.appliquees.remove(&e) } else { coupures.appliquees.insert(e, m) };
+            let nouvelles = m & !avant.unwrap_or(0);
+            if nouvelles != 0 {
+                coupees.push((e, nouvelles));
             }
         }
-        modifie.write(ReseauModifie);
+        modifie.write(ReseauModifie { coupees });
     }
     if coupures.en_cours.is_some() || !coupures.a_revoir {
         return;

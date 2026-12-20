@@ -185,25 +185,16 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         n => info!("joueurs : {n} au plus ; débit visé par client : {} ko/s", args.debit_client / 1000),
     }
     let shared = Arc::new(shared);
-    // Temps réel (A-02) : le tick 0 est maintenant, ou l'heure imposée par un essai.
-    let horloge = match (args.depart, &monde.reprise) {
-        // Reprise : le tick repris est maintenant (le monde a dormi pendant l'arrêt).
-        (_, Some(r)) => Horloge::reprise(r.entete.tick),
-        (Some(depart), None) => {
-            warn!("essai : tick 0 à {depart} ms UTC (--depart)");
-            Horloge { depart }
-        }
-        (None, None) => Horloge::maintenant(),
-    };
-    shared.fixer_horloge(horloge);
     shared.fixer_vitesse(args.vitesse);
     shared.fixer_scenario(&args.scenario);
-    reseau::listen(TcpListener::bind(&args.listen)?, shared.clone());
+    // Adresse prise dès maintenant (une erreur arrête le serveur avant le long démarrage) ;
+    // les clients ne sont accueillis qu'au premier tick, l'horloge fixée.
+    let ecoute = TcpListener::bind(&args.listen)?;
+    let reprise = monde.reprise.as_ref().map(|r| r.entete.tick);
     let periode_instantanes =
         u64::from(args.instantanes_periode) * 60 * u64::from(beta1_common::protocol::TICKS_PER_SECOND);
     let mut app = app::app(monde, args.threads, true);
     routes.confier(&mut app);
-    app.insert_resource(horloge);
     // Hash d'état aux seuls ticks des instantanés, qui le lisent (le test de déterminisme, plus
     // haut, le calcule à chaque tick).
     app.insert_resource(beta1_server::determinisme::PeriodeHash(periode_instantanes));
@@ -224,7 +215,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     app.add_plugins((
-        ReseauPlugin(shared),
+        ReseauPlugin(shared.clone()),
         sauvegarde::SauvegardePlugin {
             dossier: args.sauvegardes,
             periode: periode_instantanes,
@@ -232,6 +223,16 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         },
     ));
     app::verifier(&mut app)?;
+    // Le premier tick attend le réseau routier : les ticks qui tournaient pendant son
+    // chargement calaient par moments (200 à 300 ms).
+    let attente = app.world().resource::<routes::Chargement>().attendre();
+    if attente.as_millis() > 0 {
+        info!("premier tick après le chargement du réseau routier : {:.1} s d'attente", attente.as_secs_f32());
+    }
+    let horloge = horloge(args.depart, reprise);
+    shared.fixer_horloge(horloge);
+    app.insert_resource(horloge);
+    reseau::listen(ecoute, shared);
     // Arrêt sur erreur (tile illisible, construction du scénario refusée…) : code d'échec.
     if app.run().is_error() {
         return Err("arrêt sur erreur (voir le journal)".into());
@@ -239,10 +240,23 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Horloge du monde, fixée au premier tick (temps réel, A-02) : le tick 0 est maintenant, ou
+/// l'heure imposée par un essai (`--depart`) ; à la reprise du tick `reprise`, c'est lui qui est
+/// maintenant (le monde a dormi pendant l'arrêt).
+fn horloge(depart: Option<i64>, reprise: Option<u64>) -> Horloge {
+    match (depart, reprise) {
+        (_, Some(tick)) => Horloge::reprise(tick),
+        (Some(depart), None) => {
+            warn!("essai : tick 0 à {depart} ms UTC (--depart)");
+            Horloge { depart }
+        }
+        (None, None) => Horloge::maintenant(),
+    }
+}
+
 /// Lance le chargement du réseau routier (~36 s sur srv) dès le début du démarrage, pour qu'il
-/// se fasse pendant le reste (index des tiles, carte marine) : il doit être prêt au tick où il
-/// entre en service. Pour `--check` et `--determinism`, le plugin des routes le lance lui-même,
-/// s'il y a un graphe.
+/// se fasse pendant le reste (index des tiles, carte marine) ; le premier tick l'attend. Pour
+/// `--check` et `--determinism`, le plugin des routes le lance lui-même, s'il y a un graphe.
 fn lancer_routes(args: &Args, catalogue: &catalogue::Catalogue) -> routes::Chargement {
     match (&args.tiles, args.check || args.determinism.is_some()) {
         (Some(d), false) if d.join("graphe.bin").is_file() => {

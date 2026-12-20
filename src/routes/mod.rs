@@ -2,11 +2,13 @@
 //!
 //! Le graphe de la publication (`graphe.bin`) se charge **dans un thread à
 //! part** ([`Chargement`]). Le serveur le lance au tout début de son démarrage,
-//! avant l'index des tiles et la carte marine, qui se font pendant ce temps ; la
-//! simulation tourne ensuite pendant ce qu'il en reste. Le réseau entre en service
-//! au tick [`EN_SERVICE`], fixé d'avance, que le tick attend si le chargement n'est
-//! pas fini : le monde à un tick donné ne dépend pas de la vitesse de la machine
-//! (A-12). Le chargement doit donc finir largement avant : sur srv, France
+//! avant l'index des tiles et la carte marine, qui se font pendant ce temps, et
+//! le premier tick l'attend ([`Chargement::attendre`]) : les ticks qui tournaient
+//! pendant le chargement calaient par moments (200 à 300 ms, sans doute ses
+//! allocations de plusieurs Go). Le
+//! réseau entre en service au tick [`EN_SERVICE`], fixé d'avance, que le tick
+//! attend si le chargement n'est pas fini (`--check`, `--determinism`) : le monde à
+//! un tick donné ne dépend pas de la vitesse de la machine (A-12). Sur srv, France
 //! entière, il prend environ 36 s, dont 13 s de décodage du graphe (la section des
 //! points, décompressée d'un tenant, en fait 11), 5 s de lecture de la structure CCH
 //! et 2 s de personnalisation par classe d'itinéraire.
@@ -68,6 +70,16 @@ impl Chargement {
         if tache.is_some() {
             *app.world().resource::<Chargement>().verrou() = tache;
         }
+    }
+
+    /// Attend la fin du chargement lancé, sans le prendre : [`mettre_en_service`] le reprend à
+    /// son tick. Rend la durée de l'attente.
+    pub fn attendre(&self) -> std::time::Duration {
+        let debut = std::time::Instant::now();
+        while self.verrou().as_ref().is_some_and(|t| !t.is_finished()) {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        debut.elapsed()
     }
 
     fn prendre(&self) -> Option<JoinHandle<Result<Reseau, String>>> {

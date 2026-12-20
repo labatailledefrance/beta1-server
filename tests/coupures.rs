@@ -1,6 +1,6 @@
 //! Coupures du réseau routier (A-07, B-05) : personnalisation partielle exacte sur un vrai graphe,
-//! pont détruit par une bombe, cratère qui arrête les roues et pas les chenilles, reprise d'un
-//! instantané pendant une application.
+//! pont détruit par une bombe, cratère qui arrête les roues et pas les chenilles, arêtes
+//! nouvellement coupées annoncées à la bascule, reprise d'un instantané pendant une application.
 
 mod commun;
 
@@ -21,7 +21,7 @@ use beta1_server::routes::classes::{INFINI, metrique};
 use beta1_server::routes::coupures::{Cause, DELAI};
 use beta1_server::routes::grille::depuis_absolue;
 use beta1_server::routes::ponts::Ponts;
-use beta1_server::routes::{Coupures, EN_SERVICE, Reseau, Routes};
+use beta1_server::routes::{Coupures, EN_SERVICE, Reseau, ReseauModifie, Routes};
 use beta1_server::tiles::Publication;
 use commun::base;
 
@@ -186,6 +186,40 @@ fn un_cratere_arrete_les_roues_pas_les_chenilles() {
     assert_eq!(noeuds(&a, camion), [0, 3, 2], "les roues contournent");
     assert_eq!(noeuds(&a, char), [0, 1, 2], "le char passe");
     assert_eq!(noeuds(&a, pieton), [0, 1, 2], "à pied, on passe");
+}
+
+/// Avance jusqu'à la bascule qui coupe l'arête `arete` ; rend ce qu'elle annonce (le dernier
+/// [`ReseauModifie`] : une bascule au plus par `DELAI` ticks).
+fn jusqu_a_la_bascule(a: &mut App, arete: u32) -> Vec<(u32, u64)> {
+    for _ in 0..2 * DELAI {
+        app::avancer_de(a, 1);
+        if a.world().resource::<Coupures>().appliquees().contains_key(&arete) {
+            let messages = a.world().resource::<bevy::ecs::message::Messages<ReseauModifie>>();
+            return messages.get_cursor().read(messages).last().map(|m| m.coupees.clone()).unwrap_or_default();
+        }
+    }
+    panic!("l'arête {arete} n'est pas coupée");
+}
+
+/// La bascule n'annonce que ce qu'elle vient de couper, et pour les seules classes nouvellement
+/// arrêtées : le cratère coupe la route 0 → 1 aux roues, la bombe sur le pont la coupe ensuite
+/// aux chenilles et aux piétons aussi ; le pont détruit, lui, est annoncé à tous.
+#[test]
+fn la_bascule_annonce_les_aretes_nouvellement_coupees() {
+    let mut a = monde_losange(2);
+    let c = base();
+    let bit = |id: &str| 1u64 << classe(&c, id).0;
+    let (camion, char, pieton) = (bit("camion"), bit("char"), bit("pieton"));
+    tirer(&mut a, "aasm-hammer", 500.0, 150.0, 2);
+    let premiere = jusqu_a_la_bascule(&mut a, 0);
+    assert_eq!(premiere.len(), 1, "{premiere:?}");
+    let (arete, classes) = premiere[0];
+    assert_eq!(arete, 0, "la route 0 → 1");
+    assert!(classes & camion != 0 && classes & (char | pieton) == 0, "les roues seules : {classes:b}");
+    tirer(&mut a, "aasm-hammer", 1500.0, 152.0, 3);
+    let seconde = jusqu_a_la_bascule(&mut a, 1);
+    assert_eq!(seconde.iter().map(|x| x.0).collect::<Vec<_>>(), [1], "le pont seul, pas la route déjà coupée");
+    assert_eq!(seconde[0].1 & (camion | char | pieton), camion | char | pieton);
 }
 
 /// Un instantané pris pendant une application des coupures : la reprise la relance pour le même
