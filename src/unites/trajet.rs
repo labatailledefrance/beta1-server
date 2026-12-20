@@ -27,9 +27,9 @@ use beta1_common::geo::Pos;
 use super::{Mobile, Ordre, Unite};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
-use crate::routes::Routes;
 use crate::routes::grille::Grille;
 use crate::routes::itineraire::{self, Demande, Itineraire, Pas};
+use crate::routes::{Reseau, ReseauModifie, Routes};
 use crate::tiles::{ActiverTile, TileActive, TilesActives};
 
 /// Délai entre le lancement d'un calcul d'itinéraire et sa reprise (ticks) : 1,5 s.
@@ -111,6 +111,9 @@ struct EnCours {
     but: Pos,
     pret_au: u64,
     tache: Tache,
+    /// Réseau en service au lancement : s'il l'est encore à la reprise, rien n'a été coupé
+    /// depuis, l'itinéraire n'a pas à être revérifié.
+    reseau: Option<Arc<Reseau>>,
 }
 
 /// Calcul confié au pool, ou déjà fait (pool hors service : calculé sur place, même résultat).
@@ -227,7 +230,8 @@ pub fn planifier(
         for (u, m, ..) in &unites {
             let Some(&(but, pret_au)) = relances.get(&u.numero) else { continue };
             let Some(d) = demande(&catalogue, &routes, &grille, u.genre, m.pos, but) else { continue };
-            en_cours.insert(u.numero, EnCours { but, pret_au, tache: planifications.lancer(d) });
+            let reseau = routes.0.clone();
+            en_cours.insert(u.numero, EnCours { but, pret_au, tache: planifications.lancer(d), reseau });
         }
     }
     // Unités à lancer : (numéro, type, départ, but), triées par numéro.
@@ -245,8 +249,10 @@ pub fn planifier(
             let it = c.tache.resultat();
             attente += debut.elapsed() - avant;
             attendus += 1;
-            // Calculé avant une coupure qui le rend faux : il est refait tout de suite (B-05).
-            let coupe = it.as_ref().is_some_and(|i| passe_par_une_coupure(&routes, &catalogue, u.genre, &i.arcs));
+            // Calculé avant une coupure qui le rend faux : il est refait tout de suite (B-05). Sur
+            // le réseau encore en service, il n'emprunte aucun arc coupé (la recherche les évite).
+            let coupe = !meme_reseau(&c.reseau, &routes)
+                && it.as_ref().is_some_and(|i| passe_par_une_coupure(&routes, &catalogue, u.genre, &i.arcs));
             if voulu == Some(c.but) && !coupe {
                 let version = trajet.version.wrapping_add(1);
                 *trajet = Trajet { version, ..Trajet::calcule(c.but, it) };
@@ -289,7 +295,18 @@ pub fn planifier(
     for (numero, genre, depart, but) in a_lancer.into_iter().take(MAX_LANCEMENTS) {
         let Some(d) = demande(&catalogue, &routes, &grille, genre, depart, but) else { continue };
         let tache = planifications.lancer(d);
-        en_cours.insert(numero, EnCours { but, pret_au: tick.0 + DELAI_CHEMIN, tache });
+        let reseau = routes.0.clone();
+        en_cours.insert(numero, EnCours { but, pret_au: tick.0 + DELAI_CHEMIN, tache, reseau });
+    }
+}
+
+/// `lance` est-il le réseau en service ? (Le réseau du lancement est gardé : son adresse
+/// ne peut pas être reprise par un autre.)
+fn meme_reseau(lance: &Option<Arc<Reseau>>, routes: &Routes) -> bool {
+    match (lance, &routes.0) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
     }
 }
 
@@ -321,22 +338,45 @@ pub fn replanifier(mut lus: MessageReader<crate::tiles::Bloquer>, mut unites: Qu
     }
 }
 
-/// Le réseau routier a été coupé (B-05) : les unités dont le trajet emprunte un arc coupé le
-/// refont ; elles attendent sur place le nouveau, comme après une construction bâtie.
+/// Le réseau routier a été coupé (B-05) : les unités dont le trajet emprunte une arête que la
+/// bascule vient de couper pour leur classe le refont ; elles attendent sur place le nouveau,
+/// comme après une construction bâtie. Les arêtes déjà coupées avant ne sont pas relues : aucun
+/// trajet n'y passe (la recherche les évite, et cette vérification suit chaque bascule).
 pub fn replanifier_coupures(
-    mut lus: MessageReader<crate::routes::ReseauModifie>,
-    routes: Res<Routes>,
+    mut lus: MessageReader<ReseauModifie>,
     catalogue: Res<Catalogue>,
     mut unites: Query<(&Unite, &mut Trajet)>,
 ) {
-    if lus.read().count() == 0 {
-        return;
-    }
-    for (u, mut trajet) in &mut unites {
-        if trajet.pour.is_some() && passe_par_une_coupure(&routes, &catalogue, u.genre, &trajet.arcs) {
-            trajet.pour = None;
+    let mut coupees: BTreeMap<u32, u64> = BTreeMap::new();
+    for m in lus.read() {
+        for &(e, classes) in &m.coupees {
+            *coupees.entry(e).or_default() |= classes;
         }
     }
+    if coupees.is_empty() {
+        return;
+    }
+    let coupees: Vec<(u32, u64)> = coupees.into_iter().collect();
+    let lots = bevy::ecs::batching::BatchingStrategy::new().min_batch_size(LOT_COUPURES);
+    unites.par_iter_mut().batching_strategy(lots).for_each(|(u, mut trajet)| {
+        if trajet.pour.is_none() || trajet.arcs.is_empty() {
+            return;
+        }
+        let Some(k) = catalogue.unite(u.genre).map(|t| t.itineraire.0) else { return };
+        let bit = 1u64.checked_shl(u32::from(k)).unwrap_or(0);
+        if emprunte(&trajet.arcs, &coupees, bit) {
+            trajet.pour = None;
+        }
+    });
+}
+
+/// Unités vérifiées au moins par lot de [`replanifier_coupures`].
+const LOT_COUPURES: usize = 64;
+
+/// Un des `arcs` (`2e`, `2e + 1`) est-il sur une arête de `coupees` (croissantes) coupée pour
+/// la classe `bit` ?
+fn emprunte(arcs: &[u32], coupees: &[(u32, u64)], bit: u64) -> bool {
+    arcs.iter().any(|&a| coupees.binary_search_by_key(&(a >> 1), |c| c.0).is_ok_and(|i| coupees[i].1 & bit != 0))
 }
 
 /// Demande d'itinéraire d'une unité de type `genre`, de `depart` à `but`.
@@ -362,3 +402,21 @@ fn demande(
 }
 
 crate::sauvegarde::format::sauver_struct!(Trajet { pour, pas, arrivee, echec, reste, detour_apres, version, arcs });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn un_trajet_emprunte_une_arete_coupee_pour_sa_classe() {
+        // Arêtes 3 (classes 0 et 2) et 10 (classe 1) coupées.
+        let coupees = [(3, 0b101), (10, 0b010)];
+        // Arcs 6 et 7 : l'arête 3, dans un sens ou dans l'autre.
+        assert!(emprunte(&[1, 7, 40], &coupees, 0b001));
+        assert!(emprunte(&[6], &coupees, 0b100));
+        assert!(!emprunte(&[6, 7], &coupees, 0b010), "l'arête 3 reste ouverte à la classe 1");
+        assert!(emprunte(&[21], &coupees, 0b010));
+        assert!(!emprunte(&[0, 1, 2, 3, 4, 5, 8, 9, 22], &coupees, 0b111));
+        assert!(!emprunte(&[], &coupees, 0b111));
+    }
+}
