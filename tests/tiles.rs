@@ -276,4 +276,16 @@ fn estran_et_maree() {
     app::avancer_de(&mut a, PERIODE_MAREE * 10 - DELAI_ACTIVATION - 1);
     assert_eq!(couvertes(&mut a), attendu(PERIODE_MAREE * 10));
     assert_ne!(attendu(0), attendu(PERIODE_MAREE * 10), "la mer a bougé en 10 min");
+
+    // Repris entre deux marées, l'estran n'attend pas la minute suivante pour se découvrir.
+    app::avancer_de(&mut a, PERIODE_MAREE / 2);
+    let mut m = monde(Some(p.clone()), vec![A]);
+    m.reprise = Some(commun::instantane(&mut a));
+    let mut b = app::app(m, 2, false);
+    commun::maintenir(&mut b, vec![A]);
+    app::avancer_de(&mut b, 1);
+    assert_eq!(couvertes(&mut b), attendu(PERIODE_MAREE * 10));
+    app::avancer_de(&mut a, 1);
+    commun::avancer_ensemble(&mut a, &mut b, PERIODE_MAREE);
+    assert_eq!((couvertes(&mut a), couvertes(&mut b)), (attendu(PERIODE_MAREE * 11), attendu(PERIODE_MAREE * 11)));
 }

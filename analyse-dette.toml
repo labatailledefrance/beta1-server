@@ -27,9 +27,7 @@ motifs = []
 "aeronefs::decider" = 277
 "aeronefs::deployer" = 191
 "catalogue::charger" = 911
-"determinisme::hacher" = 474
 "navires::naviguer" = 162
-"sauvegarde::photo" = 189
 "unites::appliquer_ordres" = 214
 "unites::combat::tirer" = 174
 "unites::evitement::eviter" = 157
@@ -37,4 +35,3 @@ motifs = []
 "unites::suivre_logistique" = 245
 
 [fichiers]
-"src/unites/mod.rs" = 2032

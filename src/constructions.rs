@@ -45,6 +45,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 
 use beta1_common::catalogue::{ConstructionInitiale, IdConstruction, IdRessource, IdUnite, Remise, TypeConstruction};
+use beta1_common::codec::Reader;
 pub use beta1_common::emprise::{Emprise, TOLERANCE};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::RefPiste;
@@ -57,6 +58,7 @@ use beta1_common::tile::sections::GRID;
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::corps::Corps;
+use crate::etat::{Inscrire, Rang, relever_entites, reprendre_entites};
 use crate::explosions::{Crateres, RemiseFaite};
 use crate::logistique::{Demande, Livraison, Service};
 use crate::tiles::terrain::{CASE, P_EAU, P_PIETON};
@@ -254,10 +256,12 @@ impl Plugin for ConstructionsPlugin {
             .as_ref()
             .map(|s| s.constructions.iter().cloned().enumerate().map(|(k, c)| (k as u32, c)).collect())
             .unwrap_or_default();
+        app.inscrire("constructions", Rang::Entites, relever_entites::<Construction>, reprendre)
+            .inscrire_ressource::<ConstructionsEnAttente>("constructions.attente")
+            .inscrire_messages::<Degager>("constructions.a_degager");
         app.init_resource::<CasesBaties>()
             .init_resource::<VueConstructions>()
             .add_message::<PoseJugee>()
-            .add_message::<Degager>()
             .add_message::<Batisseur>()
             .insert_resource(ConstructionsEnAttente(attente))
             // Avant les groupes, les aéronefs et les zombies : ils ne se posent pas dans un mur.
@@ -897,7 +901,39 @@ fn publier(tick: Res<Tick>, constructions: Query<&Construction>, mut vue: ResMut
     }
 }
 
-crate::sauvegarde::format::sauver_struct!(Construction {
+/// Constructions de l'instantané, et les cases que ferment celles qui sont bâties sur le terrain
+/// relu dans la publication.
+fn reprendre(world: &mut World, r: &mut Reader) -> Result<(), String> {
+    let toutes = reprendre_entites::<Construction>(world, r)?;
+    let catalogue = world.resource::<Catalogue>();
+    let fermees: Vec<_> = toutes
+        .iter()
+        .filter(|c| c.batie())
+        .filter_map(|c| catalogue.construction(c.genre).and_then(|t| cases_fermees(c, t)))
+        .collect();
+    let mut baties = CasesBaties::default();
+    for (vue, cases) in fermees {
+        for (tile, k) in cases {
+            baties.0.insert((tile, k));
+            let Some(&e) = world.resource::<TilesActives>().0.get(&tile) else { continue };
+            if let Some(mut t) = world.get_mut::<TileActive>(e) {
+                fermer(Arc::make_mut(&mut t.terrain), &[k as u32], vue);
+            }
+        }
+    }
+    world.insert_resource(baties);
+    Ok(())
+}
+
+impl crate::etat::Identite for Construction {
+    fn numero(&self) -> u32 {
+        self.numero
+    }
+}
+
+crate::etat::format::sauver_newtype!(ConstructionsEnAttente);
+crate::etat::format::sauver_struct!(Degager { chantier, emprise });
+crate::etat::format::sauver_struct!(Construction {
     numero,
     genre,
     pos,

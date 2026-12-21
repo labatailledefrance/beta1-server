@@ -361,9 +361,6 @@ fn tenir_le_groupe_ravitaille() {
 /// Un instantané pris en plein chargement, puis en route vers le groupe, se reprend à l'identique.
 #[test]
 fn reprise_exacte_en_pleine_manutention() {
-    use beta1_server::sauvegarde::{decoder, encoder, entete_du_monde, photographier, reprise::Reprise};
-    use beta1_server::tiles::Donnees;
-
     let mut a = monde(2);
     let cartouches = ressource(&a, "cartouche-5-56x45");
     vider(&mut a);
@@ -381,23 +378,12 @@ fn reprise_exacte_en_pleine_manutention() {
     for etape in [Etape::Chargement, Etape::VersB] {
         jusqu_a(&mut a, 3000, |a| matches!(ordre(a, GBC), Ordre::Charger { etape: e, .. } if e == etape));
         app::avancer_de(&mut a, 30);
-        let etat = photographier(a.world_mut()).unwrap();
-        let mut entete = entete_du_monde(a.world().resource::<Catalogue>(), a.world().resource::<Donnees>());
-        entete.tick = a.world().resource::<app::Tick>().0;
-        entete.hash = a.world().resource::<StateHash>().0;
-        let (entete, etat) = decoder(&encoder(&entete, &etat)).unwrap();
         let p = commun::ouvrir(&[&[T, EST]]);
         let mut m = Monde::new(catalogue(), Some(p), "officiel").unwrap();
-        m.reprise = Some(std::sync::Arc::new(Reprise { entete, etat }));
+        m.reprise = Some(commun::instantane(&mut a));
         let mut b = app::app(m, 2, false);
         app::verifier(&mut b).unwrap();
-        let hash = |x: &App| (x.world().resource::<app::Tick>().0, x.world().resource::<StateHash>().0);
-        assert_eq!(hash(&b), hash(&a), "même point de départ ({etape:?})");
-        for _ in 0..300 {
-            app::avancer_de(&mut a, 1);
-            app::avancer_de(&mut b, 1);
-            assert_eq!(hash(&b), hash(&a), "{etape:?}");
-        }
+        commun::avancer_ensemble(&mut a, &mut b, 300);
     }
 }
 

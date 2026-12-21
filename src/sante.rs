@@ -76,6 +76,7 @@ use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
 use crate::corps::Corps;
+use crate::etat::Inscrire;
 use crate::logistique::{Demande, Depot, Livraison, Service};
 use crate::meteo::{Horloge, Meteo};
 use crate::tiles::{Donnees, TilesActives};
@@ -465,6 +466,9 @@ pub struct SantePlugin;
 
 impl Plugin for SantePlugin {
     fn build(&self, app: &mut App) {
+        app.inscrire_composant::<Unite, Sante>("sante")
+            .inscrire_ressource::<FileSante>("sante.file")
+            .inscrire_ressource::<CarteSanitaire>("sante.carte");
         let hopitaux = hopitaux_fixes(app);
         app.insert_resource(HopitauxFixes(hopitaux))
             .init_resource::<FileSante>()
@@ -1615,7 +1619,7 @@ fn effets(r: &ReglesSante, chef: bool, s: &mut Sante) {
     };
 }
 
-crate::sauvegarde::format::sauver_struct!(Sante {
+crate::etat::format::sauver_struct!(Sante {
     fatigue,
     moral,
     faim,
@@ -1633,12 +1637,12 @@ crate::sauvegarde::format::sauver_struct!(Sante {
     precision,
     vitesse
 });
-crate::sauvegarde::format::sauver_struct!(FileSante { pertes, abattus, blesses, eclats });
-crate::sauvegarde::format::sauver_struct!(UnitePerdue { numero, formation, rang, pos });
-crate::sauvegarde::format::sauver_struct!(Eclats { tick, pos, rayon, tirage });
-crate::sauvegarde::format::sauver_struct!(CarteSanitaire { tiles });
+crate::etat::format::sauver_struct!(FileSante { pertes, abattus, blesses, eclats });
+crate::etat::format::sauver_struct!(UnitePerdue { numero, formation, rang, pos });
+crate::etat::format::sauver_struct!(Eclats { tick, pos, rayon, tirage });
+crate::etat::format::sauver_struct!(CarteSanitaire { tiles });
 
-impl crate::sauvegarde::format::Sauver for Blessure {
+impl crate::etat::format::Sauver for Blessure {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
         match *self {
             Blessure::Aucune => w.u8(0),
@@ -1672,30 +1676,6 @@ impl crate::sauvegarde::format::Sauver for Blessure {
             _ => return Err(beta1_common::codec::Invalid),
         })
     }
-}
-
-impl Blessure {
-    /// Code et paramètres, pour le hash d'état.
-    pub fn code(&self) -> (u64, u64) {
-        match *self {
-            Blessure::Aucune => (0, 0),
-            Blessure::Legere { gueri_au } => (1, gueri_au),
-            Blessure::Grave { meurt_au } => (2, meurt_au),
-            Blessure::Operee { hopital, fin } => (3 | u64::from(hopital) << 8, fin),
-            Blessure::Convalescence { fin, amputee } => (4 | u64::from(amputee) << 8, fin),
-        }
-    }
-}
-
-/// Hash d'une santé, pour le hash d'état.
-pub fn hacher(mut h: u64, s: &Sante) -> u64 {
-    let b = |x: f32| u64::from(x.to_bits());
-    h = hash3(h ^ b(s.fatigue) << 32 ^ b(s.moral), b(s.faim) << 32 | b(s.soif), b(s.usure) << 32 | b(s.experience));
-    let (c, x) = s.blessure.code();
-    h = hash3(h ^ c, x, b(s.psychique) | u64::from(s.blesse_guerre) << 32 | u64::from(s.equipement) << 40);
-    h = hash3(h, s.malade.unwrap_or(u64::MAX), s.debandade.map_or(u64::MAX, crate::determinisme::pos_bits));
-    h = hash3(h, b(s.reserve[0]) << 32 | b(s.reserve[1]), s.regiment.map_or(u64::MAX, |x| u64::from(x.0)));
-    hash3(h, b(s.precision), b(s.vitesse))
 }
 
 #[cfg(test)]

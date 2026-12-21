@@ -40,8 +40,8 @@ pub struct Appontage {
     pub spot: u8,
 }
 
-crate::sauvegarde::format::sauver_struct!(Appontage { navire, spot });
-crate::sauvegarde::format::sauver_newtype!(SurPont);
+crate::etat::format::sauver_struct!(Appontage { navire, spot });
+crate::etat::format::sauver_newtype!(SurPont);
 
 /// Le pont d'envol d'un navire à flot, là où il est à ce tick.
 #[derive(Debug, Clone, PartialEq)]

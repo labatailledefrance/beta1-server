@@ -97,7 +97,7 @@ impl Stocks {
     }
 }
 
-crate::sauvegarde::format::sauver_struct!(Stocks { n, depart, ecarts, total, empreinte });
+crate::etat::format::sauver_struct!(Stocks { n, depart, ecarts, total, empreinte });
 
 #[cfg(test)]
 mod tests {

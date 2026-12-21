@@ -15,7 +15,9 @@
 //! - [`sante`] : jauges, moral, usure, blessures, hôpitaux, maladies, expérience (A-16 à A-18) ;
 //! - [`commandement`] : organigramme des formations, décomposition des ordres par le chef (D-01) ;
 //! - [`unites`] : unités amies, ordres (états désirés) et boucle de réconciliation (D-02) ;
+//! - [`etat`] : registre de l'état du monde, où chaque domaine inscrit le sien (A-13) ;
 //! - [`determinisme`] : hash d'état ;
+//! - [`sauvegarde`] : instantanés sur disque, reprise, archives ;
 //! - [`reseau`] : WebSocket, handshake, send queue bornée par client ;
 //! - [`telemetrie`] : journal et métriques en OpenTelemetry, éteinte par défaut (H-08).
 
@@ -41,6 +43,7 @@ pub mod controle;
 pub mod corps;
 pub mod determinisme;
 pub mod dissuasion;
+pub mod etat;
 pub mod explosions;
 pub mod frappes;
 pub mod incendies;

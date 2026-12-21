@@ -12,9 +12,13 @@ use beta1_common::index::{NationalIndex, TileInfo};
 use beta1_common::tile::codes::{OCC_SEA, OCC_WATER};
 use beta1_common::tile::sections::{BITMAP_LEN, CELLS, GRID};
 use beta1_common::tile::{self, Header, Section, SectionId};
-use beta1_server::app::Monde;
+use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
-use beta1_server::tiles::Publication;
+use beta1_server::determinisme::StateHash;
+use beta1_server::etat::{Etat, relever};
+use beta1_server::sauvegarde::reprise::Reprise;
+use beta1_server::sauvegarde::{decoder, encoder, entete_du_monde};
+use beta1_server::tiles::{Donnees, Publication};
 
 /// Catalogue du mod `base` du dépôt.
 pub fn base() -> Catalogue {
@@ -303,4 +307,37 @@ pub fn dijkstra(g: &beta1_common::graph::RoadGraph, w: &[u32], s: u32, t: u32) -
         }
     }
     None
+}
+
+/// Instantané de `a`, tel qu'un autre serveur le relirait de son fichier.
+pub fn instantane(a: &mut bevy::prelude::App) -> Arc<Reprise> {
+    let etat = relever(a.world_mut());
+    let w = a.world();
+    let mut entete = entete_du_monde(w.resource::<Catalogue>(), w.resource::<Donnees>());
+    (entete.tick, entete.hash) = (w.resource::<app::Tick>().0, w.resource::<StateHash>().0);
+    let (entete, relu) = decoder(&encoder(&entete, &etat)).unwrap();
+    assert_eq!(relu.differences(&etat), Vec::<String>::new(), "relu à l'identique");
+    Arc::new(Reprise { entete, etat: relu })
+}
+
+/// Avance `ticks` ticks le monde continué `a` et le monde repris `b` : même hash d'état à chaque
+/// tick ; sinon, les sections qui diffèrent.
+pub fn avancer_ensemble(a: &mut bevy::prelude::App, b: &mut bevy::prelude::App, ticks: u64) {
+    let hash = |x: &bevy::prelude::App| (x.world().resource::<app::Tick>().0, x.world().resource::<StateHash>().0);
+    for k in 0..=ticks {
+        if hash(a) != hash(b) {
+            let differences = relever(a.world_mut()).differences(&relever(b.world_mut()));
+            panic!("écart {k} ticks après la reprise (tick {}) : {differences:?}", hash(a).0);
+        }
+        if k < ticks {
+            app::avancer_de(a, 1);
+            app::avancer_de(b, 1);
+        }
+    }
+}
+
+/// Zombies de chaque tile active d'un instantané.
+pub fn zombies(etat: &Etat) -> Vec<Vec<beta1_server::zombies::Zombie>> {
+    type Tiles = Vec<(TileId, (Vec<beta1_server::zombies::Zombie>, u32, Option<beta1_server::zombies::Peuplement>))>;
+    etat.valeur::<Tiles>("zombies").unwrap().into_iter().map(|t| t.1.0).collect()
 }

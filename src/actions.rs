@@ -24,7 +24,6 @@ use crate::app::{Phase, Tick};
 use crate::catalogue::{Catalogue, IdRessource};
 use crate::constructions::RAYON_ZONE;
 use crate::corps::Corps;
-use crate::determinisme::pos_bits;
 use crate::logistique::{Cargaison, Depot};
 use crate::navires::{Cale, Nage, Navire, OrdreNavire};
 use crate::sante::{Blessure, Sante};
@@ -51,6 +50,12 @@ pub struct Actions {
     pub unites: Vec<(Pos, ActionVue)>,
     /// Actions des zones et des incinérateurs.
     pub zones: Vec<ZoneActive>,
+}
+
+/// Clé d'une zone : une même position a toujours la même.
+fn cle_de(p: Pos) -> u64 {
+    let tile = beta1_common::rng::hash3(p.tile.ix as u32 as u64, p.tile.iy as u32 as u64, 0);
+    tile ^ (u64::from(p.local[0].to_bits()) << 32 | u64::from(p.local[1].to_bits()))
 }
 
 /// Plugin des actions en cours.
@@ -217,7 +222,7 @@ fn observer(
             _ => None,
         };
         if let Ordre::Decontaminer { zone, .. } = *ordre {
-            zones.insert(pos_bits(zone), zone);
+            zones.insert(cle_de(zone), zone);
         }
         // Les niveaux sont relevés à chaque fois, même si une autre action passe devant.
         let plein = vehicule.zip(carburant).and_then(|(v, c)| {

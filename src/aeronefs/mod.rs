@@ -53,7 +53,8 @@ use beta1_common::tile::sections::GRID;
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{AeronefInitial, Catalogue, Gabarit, IdAeronef};
 use crate::constructions::{Construction, ConstructionsEnAttente};
-use crate::logistique::{Demande, Depot, EtapeFinie, Livraison, Rendu, Repris, Service};
+use crate::etat::Inscrire;
+use crate::logistique::{Cargaison, Demande, Depot, EtapeFinie, Livraison, Rendu, Repris, Service};
 use crate::navires::{Nage, Navire, Transborde};
 use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case, places_a_pied};
 use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives};
@@ -216,7 +217,7 @@ pub struct Mission {
     pub depuis: u64,
 }
 
-crate::sauvegarde::format::sauver_struct!(Mission { depot, ressource, quantite, vers, etape, but, parti, depuis });
+crate::etat::format::sauver_struct!(Mission { depot, ressource, quantite, vers, etape, but, parti, depuis });
 
 /// Une unité au sol, arrivée près d'un aéronef, demande à monter à bord (phase Decision).
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
@@ -287,6 +288,19 @@ impl Plugin for AeronefsPlugin {
     fn build(&self, app: &mut App) {
         let attente =
             app.world().resource::<ScenarioEnCours>().0.as_ref().map(|s| s.aeronefs.clone()).unwrap_or_default();
+        app.inscrire_entites::<Aeronef>("aeronefs")
+            .inscrire_composant::<Aeronef, Vol>("aeronefs.vol")
+            .inscrire_composant::<Aeronef, Reservoir>("aeronefs.reservoir")
+            .inscrire_composant::<Aeronef, Soute>("aeronefs.soute")
+            .inscrire_composant::<Aeronef, OrdreVol>("aeronefs.ordre")
+            .inscrire_composant::<Aeronef, Emport>("aeronefs.emport")
+            .inscrire_composant::<Aeronef, avion::Avion>("aeronefs.avion")
+            .inscrire_composant::<Aeronef, MissionFret>("aeronefs.mission")
+            .inscrire_composant::<Aeronef, Cargaison>("aeronefs.cargaison")
+            .inscrire_composant::<Aeronef, pont::SurPont>("aeronefs.pont")
+            .inscrire_composant::<Aeronef, navette::NavetteLargage>("aeronefs.navette")
+            .inscrire_composant::<Aeronef, Feu>("aeronefs.feu")
+            .inscrire_ressource::<AeronefsEnAttente>("aeronefs.attente");
         app.insert_resource(AeronefsEnAttente(attente))
             .add_message::<DemandeEmbarquement>()
             .add_message::<Embarque>()
@@ -1457,12 +1471,19 @@ fn recevoir_plein(
     }
 }
 
-crate::sauvegarde::format::sauver_struct!(Aeronef { numero, genre });
-crate::sauvegarde::format::sauver_struct!(Vol { pos, hauteur, cap, vitesse, vz, phase, poser, avance, circuit });
-crate::sauvegarde::format::sauver_newtype!(Reservoir, Soute, MissionFret);
-crate::sauvegarde::format::sauver_struct!(Emport { nombre, chargement, voulu });
+crate::etat::format::sauver_struct!(Aeronef { numero, genre });
+crate::etat::format::sauver_struct!(Vol { pos, hauteur, cap, vitesse, vz, phase, poser, avance, circuit });
+crate::etat::format::sauver_newtype!(Reservoir, Soute, MissionFret, AeronefsEnAttente);
 
-impl crate::sauvegarde::format::Sauver for OrdreVol {
+impl crate::etat::Identite for Aeronef {
+    fn numero(&self) -> u32 {
+        self.numero
+    }
+}
+
+crate::etat::format::sauver_struct!(Emport { nombre, chargement, voulu });
+
+impl crate::etat::format::Sauver for OrdreVol {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
         match self {
             OrdreVol::Tenir => w.u8(0),
@@ -1493,7 +1514,7 @@ impl crate::sauvegarde::format::Sauver for OrdreVol {
         }
     }
     fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
-        use crate::sauvegarde::format::Sauver;
+        use crate::etat::format::Sauver;
         Ok(match r.u8()? {
             0 => OrdreVol::Tenir,
             1 => OrdreVol::Poser { but: Sauver::lire(r)? },

@@ -38,9 +38,11 @@ use std::sync::Arc;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
 
+use beta1_common::codec::Reader;
 use beta1_common::geo::TileId;
 
-use crate::app::{Phase, Tick};
+use crate::app::{Phase, Tick, TickDeDepart};
+use crate::etat::{Inscrire, Rang, Section, lire};
 use crate::meteo::Horloge;
 pub use publication::Publication;
 pub use terrain::Terrain;
@@ -136,11 +138,11 @@ pub struct Chargements(BTreeMap<TileId, Chargement>);
 
 impl Chargements {
     /// Tiles en cours de lecture et leur tick de mise en service.
-    pub fn en_cours(&self) -> Vec<(TileId, u64)> {
+    fn en_cours(&self) -> Vec<(TileId, u64)> {
         self.0.iter().map(|(t, c)| (*t, c.pret_au)).collect()
     }
     /// Relance la lecture de `t`, mise en service à `pret_au` (reprise d'un instantané).
-    pub fn relancer(&mut self, publication: Option<Arc<Publication>>, t: TileId, pret_au: u64) {
+    fn relancer(&mut self, publication: Option<Arc<Publication>>, t: TileId, pret_au: u64) {
         let tache = IoTaskPool::get().spawn(async move { charger(publication.as_deref(), t) });
         self.0.insert(t, Chargement { pret_au, tache });
     }
@@ -156,20 +158,27 @@ pub struct TilesPlugin {
 
 impl Plugin for TilesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<ActiverTile>()
-            .add_message::<TileDesactivee>()
-            .add_message::<Bloquer>()
+        app.add_message::<TileDesactivee>()
             .insert_resource(Donnees(self.publication.clone()))
             .insert_resource(TilesDuScenario(self.scenario.clone()))
             .init_resource::<TilesActives>()
             .init_resource::<Chargements>()
+            .inscrire("tiles", Rang::Tiles, relever, reprendre)
+            .inscrire(
+                "tiles.chargements",
+                Rang::Reste,
+                |c: Res<Chargements>| Section::de(&c.en_cours()),
+                relancer_chargements,
+            )
+            .inscrire_messages::<ActiverTile>("tiles.demandes")
+            .inscrire_messages::<Bloquer>("tiles.a_fermer")
             .add_systems(FixedUpdate, demander_le_scenario.in_set(Phase::Entrees).run_if(premier_tick))
             .configure_sets(FixedUpdate, (Expiration, Rangement, Retrait, MiseEnService).chain().in_set(Phase::Tiles))
             // Les trois ensembles sont dans la phase Tiles, dans cet ordre.
             .add_systems(
                 FixedUpdate,
                 (
-                    (bloquer, lancer, expirer).chain().in_set(Expiration),
+                    (bloquer, lancer, crate::etat::lus::<ActiverTile>, expirer).chain().in_set(Expiration),
                     retirer.in_set(Retrait),
                     (mettre_en_service, maree).chain().in_set(MiseEnService),
                 ),
@@ -177,8 +186,36 @@ impl Plugin for TilesPlugin {
     }
 }
 
-fn premier_tick(tick: Res<Tick>, depart: Res<crate::app::TickDeDepart>) -> bool {
+fn premier_tick(tick: Res<Tick>, depart: Res<TickDeDepart>) -> bool {
     tick.0 == depart.0 + 1
+}
+
+/// Tiles actives : tile, tick de mise en service, dernière demande. Leur terrain se relit dans la
+/// publication ; constructions et marée le modifient de nouveau.
+fn relever(actives: Res<TilesActives>, tiles: Query<&TileActive>) -> Section {
+    let v: Vec<(TileId, u64, u64)> =
+        actives.0.iter().filter_map(|(id, &e)| tiles.get(e).ok().map(|t| (*id, t.depuis, t.requise))).collect();
+    Section::de(&v)
+}
+
+/// Les tiles de l'instantané, lues tout de suite : rien ne bouge sur une tile absente.
+fn reprendre(world: &mut World, r: &mut Reader) -> Result<(), String> {
+    let publication = world.resource::<Donnees>().0.clone();
+    for (id, depuis, requise) in lire::<Vec<(TileId, u64, u64)>>(r)? {
+        let terrain = Arc::new(charger(publication.as_deref(), id)?);
+        let e = world.spawn(TileActive { id, terrain, depuis, requise }).id();
+        world.resource_mut::<TilesActives>().0.insert(id, e);
+    }
+    Ok(())
+}
+
+/// Relance les lectures en cours, pour le même tick de mise en service.
+fn relancer_chargements(world: &mut World, r: &mut Reader) -> Result<(), String> {
+    let publication = world.resource::<Donnees>().0.clone();
+    for (t, pret_au) in lire::<Vec<(TileId, u64)>>(r)? {
+        world.resource_mut::<Chargements>().relancer(publication.clone(), t, pret_au);
+    }
+    Ok(())
 }
 
 fn demander_le_scenario(scenario: Res<TilesDuScenario>, mut demandes: MessageWriter<ActiverTile>) {
@@ -288,19 +325,20 @@ fn tick_de_maree(tick: u64) -> u64 {
     tick - tick % PERIODE_MAREE
 }
 
-/// Marée, une fois par minute, sur les tiles côtières actives, dans l'ordre des tiles.
+/// Marée, une fois par minute, sur les tiles côtières actives, dans l'ordre des tiles ; au premier
+/// tick aussi, pour les tiles d'un instantané, relues sans elle.
 fn maree(
-    tick: Res<Tick>,
+    (tick, depart): (Res<Tick>, Res<TickDeDepart>),
     horloge: Res<Horloge>,
     donnees: Res<Donnees>,
     actives: Res<TilesActives>,
     mut tiles: Query<&mut TileActive>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE_MAREE) {
+    if !tick.0.is_multiple_of(PERIODE_MAREE) && tick.0 != depart.0 + 1 {
         return;
     }
     let Some(marees) = donnees.0.as_deref().and_then(|p| p.marees.as_ref()) else { return };
-    let a = beta1_common::marees::Arguments::new(horloge.heure(tick.0));
+    let a = beta1_common::marees::Arguments::new(horloge.heure(tick_de_maree(tick.0)));
     for &e in actives.0.values() {
         let Ok(mut tile) = tiles.get_mut(e) else { continue };
         if tile.terrain.estran.is_empty() {
@@ -349,3 +387,6 @@ fn mettre_en_service(
         }
     }
 }
+
+crate::etat::format::sauver_newtype!(ActiverTile);
+crate::etat::format::sauver_struct!(Bloquer { tile, cases, vue });

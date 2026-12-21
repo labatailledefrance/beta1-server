@@ -27,6 +27,7 @@ use beta1_common::protocol::{CASE_CORPS, CASES_CORPS};
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
+use crate::etat::Inscrire;
 use crate::logistique::Service;
 
 /// Des corps tombent à cet endroit.
@@ -169,10 +170,10 @@ pub struct CorpsPlugin;
 
 impl Plugin for CorpsPlugin {
     fn build(&self, app: &mut App) {
+        app.inscrire_ressource::<Corps>("corps").inscrire_messages::<CorpsPris>("corps.pris");
         app.add_message::<Tombe>()
             .add_message::<Ramasseur>()
             .add_message::<CorpsRamasses>()
-            .add_message::<CorpsPris>()
             .init_resource::<Corps>()
             .add_systems(FixedUpdate, compter.in_set(Phase::Nettoyage).in_set(Comptage))
             .add_systems(FixedUpdate, ramasser.in_set(Phase::Logistique).in_set(Ramassage).before(Service));
@@ -221,8 +222,9 @@ fn ramasser(
     }
 }
 
-crate::sauvegarde::format::sauver_struct!(CorpsDeTile { cases, version });
-crate::sauvegarde::format::sauver_struct!(Corps { tiles, tombes });
+crate::etat::format::sauver_struct!(CorpsPris { unite });
+crate::etat::format::sauver_struct!(CorpsDeTile { cases, version });
+crate::etat::format::sauver_struct!(Corps { tiles, tombes });
 
 #[cfg(test)]
 mod tests {

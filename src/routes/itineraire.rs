@@ -97,4 +97,4 @@ pub fn calculer(d: &Demande) -> Option<Itineraire> {
     Some(Itineraire { pas: out, arcs })
 }
 
-crate::sauvegarde::format::sauver_struct!(Pas { pos, vitesse });
+crate::etat::format::sauver_struct!(Pas { pos, vitesse });

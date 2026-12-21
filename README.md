@@ -27,7 +27,9 @@ src/
   logistique.rs …     un fichier par autre domaine : logistique, véhicules, constructions,
                       feu, frappes aériennes, corps, santé, alertes, météo, hash d'état,
                       vue contrôle (zombies et cadavres par commune, totaux de la partie)
-  sauvegarde/         instantanés du monde, reprise au redémarrage, archives des mondes finis
+  etat/               registre de l'état : chaque domaine y inscrit ce qu'il simule, d'où
+                      viennent l'instantané, la reprise et le hash d'état
+  sauvegarde/         fichiers des instantanés, reprise au redémarrage, archives des mondes finis
   reseau.rs, reseau/  WebSocket, handshake, envoi de l'état à chaque client
   telemetrie.rs       journal (heure et tick en tête de ligne) et télémétrie OpenTelemetry
 mods/base/            contenu du jeu : un fichier TOML par objet (unités, armes, ressources,
@@ -42,6 +44,8 @@ Dockerfile            image de conteneur du serveur
 ```
 
 Chaque domaine est un plugin Bevy : il n'écrit que ses propres données et parle aux autres par messages. Ce qui *décrit* le jeu est dans les mods, en TOML ; ce qui le *fait tourner* est en Rust. La simulation est déterministe : quel que soit le nombre de threads, les mêmes ticks donnent le même hash d'état (une empreinte de tout le monde simulé).
+
+Un domaine inscrit chaque donnée de son état une fois, dans son plugin (`app.inscrire_ressource::<Corps>("corps")`) : elle est alors sauvée, reprise et hachée. Un message écrit après ses lecteurs, donc lu au tick suivant, s'inscrit aussi (`inscrire_messages`). `tests/etat.rs` échoue quand une nouvelle donnée ou un tel message n'est ni inscrit, ni déclaré hors de l'état.
 
 ## Utilisation
 

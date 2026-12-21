@@ -6,8 +6,10 @@ use beta1_common::geo::TileId;
 use beta1_server::app;
 use beta1_server::catalogue::Catalogue;
 use beta1_server::determinisme::StateHash;
-use beta1_server::sauvegarde::{self, SauvegardePlugin, decoder, encoder, entete_du_monde, instantanes, photographier};
+use beta1_server::etat::relever;
+use beta1_server::sauvegarde::{self, SauvegardePlugin, decoder, encoder, entete_du_monde, instantanes};
 use beta1_server::tiles::Donnees;
+use beta1_server::unites::Unite;
 
 const T: TileId = TileId { ix: 145, iy: 6838 };
 
@@ -38,8 +40,9 @@ fn instantanes_ecrits_relus_et_tries() {
     let (e, etat) = decoder(&std::fs::read(&liste[0]).unwrap()).unwrap();
     assert_eq!((e.tick, e.hash), (100, h100));
     assert_eq!(e.reprendre_dans(&attendu), Ok(()));
-    assert!(!etat.unites.is_empty(), "le groupe du scénario est dans l'instantané");
-    assert!(etat.tiles.iter().any(|t| !t.zombies.is_empty()), "et les zombies des tiles actives");
+    let unites: Vec<Unite> = etat.valeur("unites").unwrap();
+    assert!(!unites.is_empty(), "le groupe du scénario est dans l'instantané");
+    assert!(commun::zombies(&etat).iter().any(|t| !t.is_empty()), "et les zombies des tiles actives");
     // Relu puis réécrit : mêmes octets.
     assert_eq!(encoder(&e, &etat), std::fs::read(&liste[0]).unwrap());
     let (e50, _) = decoder(&std::fs::read(&liste[1]).unwrap()).unwrap();
@@ -85,7 +88,7 @@ fn rotation_par_monde() {
     let mut a = app::app(m, 2, false);
     app::verifier(&mut a).unwrap();
     app::avancer_de(&mut a, 10);
-    let etat = photographier(a.world_mut()).unwrap();
+    let etat = relever(a.world_mut());
     let attendu = entete_du_monde(a.world().resource::<Catalogue>(), a.world().resource::<Donnees>());
     assert!(attendu.serveur.contains('+'), "empreinte de l'exécutable : {}", attendu.serveur);
     let ecrire = |e: &sauvegarde::Entete| sauvegarde::ecrire(&d, e, &encoder(e, &etat), sauvegarde::GARDES).unwrap();
@@ -130,7 +133,7 @@ fn un_autre_format_est_archive() {
     let p = commun::ouvrir(&[&[T]]);
     let mut a = app::app(app::Monde::new(commun::brest(), Some(p), "officiel").unwrap(), 2, false);
     app::avancer_de(&mut a, 10);
-    let etat = photographier(a.world_mut()).unwrap();
+    let etat = relever(a.world_mut());
     let e = entete_du_monde(a.world().resource::<Catalogue>(), a.world().resource::<Donnees>());
     // Trois instantanés du format précédent, dont l'en-tête ne se lit plus.
     let avant = sauvegarde::FORMAT - 1;
@@ -193,38 +196,7 @@ fn reprise_exacte() {
     m.reprise = Some(std::sync::Arc::new(Reprise { entete, etat }));
     let mut b = app::app(m, 2, false);
     app::verifier(&mut b).unwrap();
-    let hash = |x: &bevy::prelude::App| x.world().resource::<StateHash>().0;
-    let tick = |x: &bevy::prelude::App| x.world().resource::<beta1_server::app::Tick>().0;
-    assert_eq!((tick(&b), hash(&b)), (tick(&a), hash(&a)), "même point de départ");
-    for k in 1..=400 {
-        app::avancer_de(&mut a, 1);
-        app::avancer_de(&mut b, 1);
-        if hash(&b) != hash(&a) {
-            let (x, y) = (photographier(a.world_mut()).unwrap(), photographier(b.world_mut()).unwrap());
-            let differe = [
-                ("tiles", x.tiles != y.tiles),
-                ("stocks", x.stocks != y.stocks),
-                ("unités", x.unites != y.unites),
-                ("aéronefs", x.aeronefs != y.aeronefs),
-                ("dépôts", x.depots != y.depots),
-                ("constructions", x.constructions != y.constructions),
-                ("bombes", x.bombes != y.bombes),
-                ("feux", x.incendies != y.incendies),
-                ("corps", x.corps != y.corps),
-                ("bruits", x.bruits != y.bruits),
-                ("compteurs", x.compteurs != y.compteurs),
-            ];
-            let premiere = x
-                .tiles
-                .iter()
-                .zip(&y.tiles)
-                .flat_map(|(p, q)| p.zombies.iter().zip(&q.zombies))
-                .filter(|(p, q)| p != q)
-                .take(2)
-                .collect::<Vec<_>>();
-            panic!("écart au tick {} ({k} après la reprise) : {differe:?}\n{premiere:#?}", tick(&a));
-        }
-    }
+    commun::avancer_ensemble(&mut a, &mut b, 400);
 }
 
 /// Vraies tiles de Brest, un zombie par habitant, groupe armé : reprise exacte en plein combat.
@@ -259,22 +231,17 @@ fn reprise_exacte_en_combat_a_brest() {
     }
     let octets = std::fs::read(&instantanes(&d)[0]).unwrap();
     let (entete, etat) = decoder(&octets).unwrap();
-    let zombies: usize = etat.tiles.iter().map(|t| t.zombies.len()).sum();
-    let chasse =
-        etat.tiles.iter().flat_map(|t| &t.zombies).filter(|z| z.etat != beta1_server::zombies::Etat::Errance).count();
+    let zombies: Vec<_> = commun::zombies(&etat).into_iter().flatten().collect();
+    let chasse = zombies.iter().filter(|z| z.etat != beta1_server::zombies::Etat::Errance).count();
     eprintln!(
-        "Brest : instantané de {} ko, {zombies} zombies ({chasse} en chasse), {} unités",
+        "Brest : instantané de {} ko, {} zombies ({chasse} en chasse), {} unités",
         octets.len() / 1000,
-        etat.unites.len()
+        zombies.len(),
+        etat.valeur::<Vec<Unite>>("unites").unwrap().len()
     );
     let mut m = app::Monde::new(commun::brest(), Some(p), "officiel").unwrap();
     m.reprise = Some(Arc::new(Reprise { entete, etat }));
     let mut b = app::app(m, 8, false);
     app::verifier(&mut b).unwrap();
-    let hash = |x: &bevy::prelude::App| x.world().resource::<StateHash>().0;
-    for k in 1..=600 {
-        app::avancer_de(&mut a, 1);
-        app::avancer_de(&mut b, 1);
-        assert_eq!(hash(&b), hash(&a), "écart {k} ticks après la reprise");
-    }
+    commun::avancer_ensemble(&mut a, &mut b, 600);
 }

@@ -33,6 +33,7 @@ pub mod batiments;
 pub mod champs;
 pub mod chasse;
 pub mod feu;
+mod instantane;
 pub mod placement;
 pub mod rangees;
 pub mod stocks;
@@ -130,7 +131,7 @@ pub struct Peuplement {
     pub degages: Vec<([f32; 2], f32)>,
 }
 
-crate::sauvegarde::format::sauver_struct!(Peuplement { ranges, lus, graine, place, a_placer, genre, degages });
+crate::etat::format::sauver_struct!(Peuplement { ranges, lus, graine, place, a_placer, genre, degages });
 
 impl Peuplement {
     /// Zombies qui attendent encore leur place.
@@ -250,6 +251,7 @@ impl Plugin for ZombiesPlugin {
     }
 
     fn build(&self, app: &mut App) {
+        instantane::inscrire(app);
         app.init_resource::<ProchainZombie>()
             .init_resource::<Degages>()
             .init_resource::<Stocks>()
@@ -537,9 +539,9 @@ fn deplacer(actives: Res<TilesActives>, mut tiles: Query<(&TileActive, &mut Zomb
     }
 }
 
-crate::sauvegarde::format::sauver_struct!(Zombie { id, genre, local, cap, etat, vitesse, but, alerte, fin, brule });
+crate::etat::format::sauver_struct!(Zombie { id, genre, local, cap, etat, vitesse, but, alerte, fin, brule });
 
-impl crate::sauvegarde::format::Sauver for Etat {
+impl crate::etat::format::Sauver for Etat {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
         w.u8(match self {
             Etat::Errance => 0,

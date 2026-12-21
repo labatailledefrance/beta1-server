@@ -16,8 +16,6 @@ use beta1_server::constructions::Construction;
 use beta1_server::corps::{Corps, Tombe};
 use beta1_server::determinisme::StateHash;
 use beta1_server::logistique::{Cargaison, Depot, Incineres};
-use beta1_server::sauvegarde::{decoder, encoder, entete_du_monde, photographier};
-use beta1_server::tiles::Donnees;
 use beta1_server::unites::{Ordre, OrdreJoueur, Unite};
 
 /// Tile du monde d'essai (tiles d'essai : bâti pour i < 100, rivière en j = 250, mer en j = 0).
@@ -261,10 +259,8 @@ fn meme_hash_a_1_et_4_threads() {
         a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne: Consigne::Incinerer { site } });
         app::avancer_de(&mut a, 20 * 60 * 2);
         // L'instantané garde les ordres, le four et le compteur : relu, il est le même.
-        let etat = photographier(a.world_mut()).unwrap();
-        let entete = entete_du_monde(a.world().resource::<Catalogue>(), a.world().resource::<Donnees>());
-        assert_eq!(decoder(&encoder(&entete, &etat)).unwrap().1, etat);
-        assert!(etat.depots.iter().any(|d| d.four.is_some()));
+        let depots: Vec<Depot> = commun::instantane(&mut a).etat.valeur("logistique.depots").unwrap();
+        assert!(depots.iter().any(|d| d.four.is_some()));
         (a.world().resource::<StateHash>().0, a.world().resource::<Incineres>().0)
     };
     assert_eq!(hash(1), hash(4));

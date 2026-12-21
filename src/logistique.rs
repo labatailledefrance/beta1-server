@@ -37,6 +37,7 @@ use crate::aeronefs::navette::{EtapeRotation, NavetteLargage};
 use crate::aeronefs::{Aeronef, MissionFret, Vol};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
+use crate::etat::Inscrire;
 use crate::navires::{Nage, Navire};
 use crate::unites::incineration::{Apport, CorpsApportes};
 use crate::unites::{Etape, EtapeAppro, EtapeIncineration, EtapeRavitaillement, Mobile, Ordre, Unite};
@@ -299,6 +300,11 @@ pub struct LogistiquePlugin;
 
 impl Plugin for LogistiquePlugin {
     fn build(&self, app: &mut App) {
+        app.inscrire_entites::<Depot>("logistique.depots")
+            .inscrire_composant::<Unite, Cargaison>("logistique.cargaison")
+            .inscrire_ressource::<ProchainDepot>("logistique.prochain")
+            .inscrire_ressource::<Incineres>("logistique.incineres")
+            .inscrire_messages::<EtapeFinie>("logistique.etapes_finies");
         let scenario = app.world().resource::<ScenarioEnCours>().0.clone();
         let mut depots: Vec<Depot> = scenario
             .as_ref()
@@ -364,7 +370,6 @@ impl Plugin for LogistiquePlugin {
             .add_message::<Livraison>()
             .add_message::<Rendu>()
             .add_message::<Repris>()
-            .add_message::<EtapeFinie>()
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
             .add_systems(
                 FixedUpdate,
@@ -1377,9 +1382,17 @@ fn retirer_vides(depots: Query<(Entity, &Depot)>, mut commands: Commands) {
     }
 }
 
-crate::sauvegarde::format::sauver_struct!(Depot { numero, pos, rayon, stocks, sol, mairie, libre, four, navire });
-crate::sauvegarde::format::sauver_struct!(Four { site, progres });
-crate::sauvegarde::format::sauver_struct!(Cargaison { lots, citerne, transfert });
+impl crate::etat::Identite for Depot {
+    fn numero(&self) -> u32 {
+        self.numero
+    }
+}
+
+crate::etat::format::sauver_newtype!(ProchainDepot, Incineres);
+crate::etat::format::sauver_struct!(Depot { numero, pos, rayon, stocks, sol, mairie, libre, four, navire });
+crate::etat::format::sauver_struct!(EtapeFinie { unite, depuis });
+crate::etat::format::sauver_struct!(Four { site, progres });
+crate::etat::format::sauver_struct!(Cargaison { lots, citerne, transfert });
 
 #[cfg(test)]
 mod tests {

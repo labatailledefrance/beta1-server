@@ -336,19 +336,9 @@ fn navette_commandee_depuis_le_navire() {
 /// tick après tick. L'instantané est pris au tick même d'une mise à terre.
 #[test]
 fn navette_reprise_exacte() {
-    use beta1_server::catalogue::Catalogue;
-    use beta1_server::determinisme::StateHash;
-    use beta1_server::sauvegarde::reprise::Reprise;
-    use beta1_server::sauvegarde::{entete_du_monde, photographier};
-    use beta1_server::tiles::Donnees;
-
     let c = || scenario(COMPAGNIE).unwrap();
     let p = commun::ouvrir(&[&[T]]);
-    // Tiles voisines tenues actives : une activation demandée au tick même de l'instantané se
-    // redemande une seconde plus tard, et décalerait les deux mondes.
-    let voisines: Vec<TileId> = (145..148).flat_map(|ix| (6836..6839).map(move |iy| TileId { ix, iy })).collect();
     let mut a = app::app(Monde::new(c(), Some(p.clone()), "officiel").unwrap(), 2, false);
-    commun::maintenir(&mut a, voisines.clone());
     app::avancer_de(&mut a, 40);
     let v = navires(&mut a);
     let (pha, eda) = (v[0].0, v[1].0);
@@ -363,21 +353,11 @@ fn navette_reprise_exacte() {
         app::avancer_de(&mut a, 1);
         assert!(a.world().resource::<app::Tick>().0 < 40_000, "jamais à terre");
     }
-    let hash = |x: &App| x.world().resource::<StateHash>().0;
-    let etat = photographier(a.world_mut()).unwrap();
-    let mut entete = entete_du_monde(a.world().resource::<Catalogue>(), a.world().resource::<Donnees>());
-    (entete.tick, entete.hash) = (a.world().resource::<app::Tick>().0, hash(&a));
     let mut m = Monde::new(c(), Some(p), "officiel").unwrap();
-    m.reprise = Some(std::sync::Arc::new(Reprise { entete, etat }));
+    m.reprise = Some(commun::instantane(&mut a));
     let mut b = app::app(m, 2, false);
-    commun::maintenir(&mut b, voisines);
     app::verifier(&mut b).unwrap();
-    assert_eq!(hash(&b), hash(&a), "même point de départ");
-    for k in 1..=600 {
-        app::avancer_de(&mut a, 1);
-        app::avancer_de(&mut b, 1);
-        assert_eq!(hash(&b), hash(&a), "écart {k} ticks après la reprise");
-    }
+    commun::avancer_ensemble(&mut a, &mut b, 600);
     let mut q = b.world_mut().query::<(&Unite, &Ordre, &Mobile)>();
     assert!(q.iter(b.world()).all(|(_, o, _)| matches!(o, Ordre::Rejoindre { .. } | Ordre::Tenir)));
 }

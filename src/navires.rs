@@ -43,6 +43,7 @@ use beta1_common::tile::sections::GRID;
 use crate::aeronefs::{BruitRotor, Debarque, SoutesAeronefs};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
+use crate::etat::Inscrire;
 use crate::meteo::Horloge;
 use crate::navigation::RouteMer;
 use crate::navigation::postes::{ECART_REJOINDRE, postes};
@@ -219,13 +220,19 @@ pub struct StocksATerre {
     pub stocks: Vec<(IdRessource, f32)>,
 }
 
-crate::sauvegarde::format::sauver_struct!(Navire { numero, genre, rang });
-crate::sauvegarde::format::sauver_struct!(Cale { stocks });
-crate::sauvegarde::format::sauver_struct!(Navette { navire, plage, etape, depuis });
-crate::sauvegarde::format::sauver_struct!(Nage { pos, cap, vitesse, echoue, circuit, avance });
-crate::sauvegarde::format::sauver_newtype!(Embarquee);
+crate::etat::format::sauver_struct!(Navire { numero, genre, rang });
+crate::etat::format::sauver_struct!(Cale { stocks });
+crate::etat::format::sauver_struct!(Navette { navire, plage, etape, depuis });
+crate::etat::format::sauver_struct!(Nage { pos, cap, vitesse, echoue, circuit, avance });
+crate::etat::format::sauver_newtype!(Embarquee, NaviresEnAttente, NumerosNavires);
 
-impl crate::sauvegarde::format::Sauver for OrdreNavire {
+impl crate::etat::Identite for Navire {
+    fn numero(&self) -> u32 {
+        self.numero
+    }
+}
+
+impl crate::etat::format::Sauver for OrdreNavire {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
         match self {
             OrdreNavire::Tenir => w.u8(0),
@@ -246,7 +253,7 @@ impl crate::sauvegarde::format::Sauver for OrdreNavire {
         }
     }
     fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
-        use crate::sauvegarde::format::Sauver;
+        use crate::etat::format::Sauver;
         Ok(match r.u8()? {
             0 => OrdreNavire::Tenir,
             1 => OrdreNavire::Rejoindre { but: Sauver::lire(r)? },
@@ -292,6 +299,14 @@ impl Plugin for NaviresPlugin {
             .map(|s| s.navires.iter().cloned().enumerate().map(|(k, n)| (k as u16, n)).collect())
             .unwrap_or_default();
         let numeros = NumerosNavires(vec![None; navires.len()]);
+        app.inscrire_entites::<Navire>("navires")
+            .inscrire_composant::<Navire, Nage>("navires.nage")
+            .inscrire_composant::<Navire, Embarquee>("navires.embarquee")
+            .inscrire_composant::<Navire, OrdreNavire>("navires.ordre")
+            .inscrire_composant::<Navire, Cale>("navires.cale")
+            .inscrire_composant::<Navire, RouteMer>("navires.route")
+            .inscrire_ressource::<NaviresEnAttente>("navires.attente")
+            .inscrire_ressource::<NumerosNavires>("navires.numeros");
         app.insert_resource(NaviresEnAttente(navires))
             .insert_resource(numeros)
             .add_message::<Transborde>()

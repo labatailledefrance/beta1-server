@@ -21,6 +21,7 @@ use beta1_common::rng::{hash3, uniform};
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{IdConstruction, IdRessource};
+use crate::etat::Inscrire;
 use crate::meteo::{Horloge, Meteo};
 use crate::tiles::terrain::{P_BATI, P_EAU, P_PIETON};
 use crate::tiles::{ActiverTile, PERIODE_DEMANDE, TileActive, TilesActives};
@@ -128,6 +129,7 @@ pub struct LargagesPlugin;
 
 impl Plugin for LargagesPlugin {
     fn build(&self, app: &mut App) {
+        app.inscrire_ressource::<PlateformesEnVol>("largages");
         app.add_message::<PlateformeLarguee>()
             .add_message::<PlateformeAuSol>()
             .init_resource::<PlateformesEnVol>()
@@ -232,7 +234,8 @@ fn arriver(
     }
 }
 
-crate::sauvegarde::format::sauver_struct!(PlateformeEnVol {
+crate::etat::format::sauver_newtype!(PlateformesEnVol);
+crate::etat::format::sauver_struct!(PlateformeEnVol {
     numero,
     largage,
     arrivee,

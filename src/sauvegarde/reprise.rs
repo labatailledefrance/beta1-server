@@ -2,36 +2,17 @@
 //!
 //! Le monde repart de l'état de l'instantané au lieu du scénario : même tick,
 //! même hash d'état. L'heure du tick 0 est recalée par l'appelant
-//! ([`crate::meteo::Horloge::reprise`]) : le tick repris est maintenant. Les tiles actives sont lues avant
-//! le premier tick (rien ne bouge sur une tile absente), avec leurs zombies et
-//! les cases fermées par les constructions bâties ; unités, aéronefs, dépôts,
-//! constructions, bombes, feux, corps et compteurs reprennent leurs valeurs.
-//!
-//! C'est le seul endroit qui écrit les composants de plusieurs plugins, une
-//! fois, avant le premier tick : comme une restauration de base de données,
-//! qui passe sous l'application. Ensuite chaque plugin reprend la main.
+//! ([`crate::meteo::Horloge::reprise`]) : le tick repris est maintenant. Chaque domaine remet
+//! les sections qu'il a inscrites ([`crate::etat`]), une fois, avant le premier tick, comme
+//! une restauration de base de données, qui passe sous l'application.
 
 use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use crate::aeronefs::AeronefsEnAttente;
+use super::Entete;
 use crate::app::{Tick, TickDeDepart};
-use crate::catalogue::Catalogue;
-use crate::constructions::{CasesBaties, cases_fermees};
-use crate::determinisme::StateHash;
-use crate::frappes::{Bilan, BombesEnVol};
-use crate::logistique::Depot;
-use crate::routes::grille::Grille;
-use crate::tiles::{Chargements, Donnees, TileActive, TilesActives, charger, fermer};
-use crate::unites::colonne::ProchaineColonne;
-use crate::unites::{GroupesEnAttente, Planifications, ProchaineUnite};
-use crate::zombies::champs::Champs;
-use crate::zombies::chasse::{Abattus, Bruits};
-use crate::zombies::feu::Pertes;
-use crate::zombies::{ProchainZombie, Zombies};
-
-use super::{Entete, Etat};
+use crate::etat::{self, Etat};
 
 /// Instantané à reprendre.
 #[derive(Debug)]
@@ -56,140 +37,13 @@ impl Plugin for ReprisePlugin {
     }
 }
 
-/// Pose dans `world` des ressources reprises telles quelles.
-macro_rules! poser {
-    ($world:expr, $($r:expr),+ $(,)?) => {
-        $( $world.insert_resource($r.clone()); )+
-    };
-}
-
-/// Ajoute à l'entité `x` chaque composant présent (`Option`).
-macro_rules! inserer {
-    ($x:expr, $($c:expr),+ $(,)?) => {
-        $( if let Some(v) = $c { $x.insert(v); } )+
-    };
-}
-
 /// Pose l'état de `r` dans `world`.
-pub fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
-    let (e, etat) = (&r.entete, &r.etat);
+fn reprendre(world: &mut World, r: &Reprise) -> Result<(), String> {
+    let e = &r.entete;
     world.insert_resource(Tick(e.tick));
     world.insert_resource(TickDeDepart(e.tick));
-    world.insert_resource(StateHash(e.hash));
-
-    // Tiles actives, lues tout de suite, avec leurs zombies.
-    let publication = world.resource::<Donnees>().0.clone();
-    for t in &etat.tiles {
-        let terrain = charger(publication.as_deref(), t.id)?;
-        let entite = world
-            .spawn((
-                TileActive { id: t.id, terrain: Arc::new(terrain), depuis: t.depuis, requise: t.requise },
-                Zombies::repris(t.zombies.clone(), t.sans_place, t.peuplement.clone()),
-            ))
-            .id();
-        world.resource_mut::<TilesActives>().0.insert(t.id, entite);
-    }
-    world.insert_resource(etat.stocks.clone());
-    world.insert_resource(etat.rangees.clone());
-    // Champs des zombies sur le terrain repris ; tiles et itinéraires en cours relancés pour leur tick.
-    let grille = Grille::new(
-        world
-            .resource::<TilesActives>()
-            .0
-            .iter()
-            .filter_map(|(id, &x)| world.get::<TileActive>(x).map(|t| (*id, t.terrain.clone())))
-            .collect(),
-    );
-    world.insert_resource(Champs::reprendre(&etat.champs, &grille));
-    world.resource::<Planifications>().relancer(&etat.itineraires_en_cours);
-    world.resource::<crate::navigation::Routeur>().relancer(&etat.routes_en_cours);
-    for &(t, pret_au) in &etat.chargements {
-        world.resource_mut::<Chargements>().relancer(publication.clone(), t, pret_au);
-    }
-    let c = &etat.compteurs;
-    world.insert_resource(ProchainZombie(c.prochain_zombie));
-    world.insert_resource(ProchaineUnite(c.prochaine_unite));
-    world.insert_resource(ProchaineColonne(c.prochaine_colonne));
-    world.insert_resource(crate::logistique::ProchainDepot(c.prochain_depot));
-    world.insert_resource(Abattus(c.abattus));
-    world.insert_resource(Pertes { souffle: c.pertes[0], brules: c.pertes[1], enflammes: c.pertes[2] });
-    world.insert_resource(Bilan { larguees: c.bilan[0], explosions: c.bilan[1] });
-    world.insert_resource(crate::logistique::Incineres(c.incineres));
-    world.insert_resource(Bruits(etat.bruits.clone()));
-    world.insert_resource(BombesEnVol(etat.bombes.clone()));
-    world.insert_resource(crate::unites::CoupsEnVol(etat.coups.clone()));
-    world.insert_resource(crate::largages::PlateformesEnVol(etat.plateformes.clone()));
-    poser!(world, etat.incendies, etat.corps, etat.file_sante, etat.carte_sanitaire);
-    world.insert_resource(crate::zombies::batiments::ZombiesDedans(etat.zombies_dedans.clone()));
-    world.insert_resource(GroupesEnAttente(etat.groupes_en_attente.clone()));
-    poser!(world, etat.organigramme, etat.nucleaires, etat.a_venir, etat.degats, etat.feux_batiments, etat.avaries);
-    poser!(world, etat.crateres, etat.ponts);
-    world.insert_resource(crate::routes::Coupures::reprendre(etat.coupures.clone()));
-    if let Some(mut d) = world.get_resource_mut::<crate::dissuasion::Dissuasion>() {
-        d.reprendre(&etat.dissuasion);
-    }
-    world.insert_resource(AeronefsEnAttente(etat.aeronefs_en_attente.clone()));
-    world.insert_resource(crate::navires::NaviresEnAttente(etat.navires_en_attente.clone()));
-    world.insert_resource(crate::navires::NumerosNavires(etat.numeros_navires.clone()));
-    world.insert_resource(crate::constructions::ConstructionsEnAttente(etat.constructions_en_attente.clone()));
-
-    // Unités, aéronefs, navires : chacun avec les composants qu'il avait.
-    for u in &etat.unites {
-        let mut x = world.spawn(u.unite);
-        inserer!(x, u.mobile, u.ordre, u.intention, u.trajet.clone(), u.mordue, u.feu.clone(), u.colonne);
-        inserer!(x, u.a_bord, u.carburant, u.passagers.clone(), u.cargaison.clone(), u.sante, u.dedans);
-    }
-    for a in &etat.aeronefs {
-        let vol = (a.aeronef, a.vol, a.reservoir, a.soute.clone(), a.ordre, a.emport, a.mission);
-        let mut x = world.spawn((vol, a.pont, a.navette.clone()));
-        inserer!(x, a.feu.clone(), a.avion, a.cargaison.clone());
-    }
-    for n in &etat.navires {
-        let mut x = world.spawn((n.navire, n.ordre, n.cale.clone(), n.trajet.clone()));
-        inserer!(x, n.nage, n.embarquee);
-    }
-
-    // Dépôts : ceux de l'instantané remplacent ceux du scénario.
-    let du_scenario: Vec<Entity> = world.query_filtered::<Entity, With<Depot>>().iter(world).collect();
-    for x in du_scenario {
-        world.despawn(x);
-    }
-    for d in &etat.depots {
-        world.spawn(d.clone());
-    }
-
-    // Constructions, et les cases que ferment celles qui sont bâties.
-    let mut baties = CasesBaties::default();
-    let mut a_fermer: Vec<(bool, Vec<(beta1_common::geo::TileId, usize)>)> = Vec::new();
-    {
-        let catalogue = world.resource::<Catalogue>();
-        for c in etat.constructions.iter().filter(|c| c.batie()) {
-            if let Some(f) = catalogue.construction(c.genre).and_then(|t| cases_fermees(c, t)) {
-                a_fermer.push(f);
-            }
-        }
-    }
-    for c in &etat.constructions {
-        world.spawn(c.clone());
-    }
-    for (vue, cases) in a_fermer {
-        for (tile, k) in cases {
-            baties.0.insert((tile, k));
-            let Some(&x) = world.resource::<TilesActives>().0.get(&tile) else { continue };
-            if let Some(mut t) = world.get_mut::<TileActive>(x) {
-                fermer(Arc::make_mut(&mut t.terrain), &[k as u32], vue);
-            }
-        }
-    }
-    world.insert_resource(baties);
-    info!(
-        "reprise du tick {} : {} tiles, {} unités, {} aéronefs, {} navires, {} constructions",
-        e.tick,
-        etat.tiles.len(),
-        etat.unites.len(),
-        etat.aeronefs.len(),
-        etat.navires.len(),
-        etat.constructions.len()
-    );
+    crate::determinisme::reprendre(world, e.tick, e.hash);
+    etat::reprendre(world, &r.etat)?;
+    info!("reprise du tick {} : {} sections, {} entités", e.tick, r.etat.len(), world.entities().count_spawned());
     Ok(())
 }

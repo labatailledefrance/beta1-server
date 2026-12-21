@@ -231,8 +231,6 @@ fn la_bascule_annonce_les_aretes_nouvellement_coupees() {
 /// tick et rejoue la même suite, avec les mêmes coupures.
 #[test]
 fn reprise_pendant_une_application() {
-    use beta1_server::sauvegarde::reprise::Reprise;
-    use beta1_server::sauvegarde::{decoder, encoder, entete_du_monde, photographier};
     use beta1_server::tiles::Donnees;
 
     let hash = |x: &App| x.world().resource::<StateHash>().0;
@@ -246,20 +244,14 @@ fn reprise_pendant_une_application() {
     };
     let (a, mut b) = (scene(1), scene(8));
     assert_eq!(hash(&a), hash(&b));
-    let etat = photographier(b.world_mut()).unwrap();
-    let mut entete = entete_du_monde(b.world().resource::<Catalogue>(), b.world().resource::<Donnees>());
-    (entete.tick, entete.hash) = (b.world().resource::<Tick>().0, hash(&b));
-    let (entete, etat) = decoder(&encoder(&entete, &etat)).unwrap();
-    assert!(etat.coupures.2.is_some(), "une application en cours");
+    let r = commun::instantane(&mut b);
+    let repris: Coupures = r.etat.valeur("routes.coupures").unwrap();
+    assert!(repris.en_cours().is_some(), "une application en cours");
     let mut m = commun::monde(b.world().resource::<Donnees>().0.clone(), vec![]);
-    m.reprise = Some(Arc::new(Reprise { entete, etat }));
+    m.reprise = Some(r);
     let mut c = app::app(m, 4, false);
     app::verifier(&mut c).unwrap();
-    for k in 1..=2 * DELAI {
-        app::avancer_de(&mut b, 1);
-        app::avancer_de(&mut c, 1);
-        assert_eq!(hash(&c), hash(&b), "écart {k} ticks après la reprise");
-    }
+    commun::avancer_ensemble(&mut b, &mut c, 2 * DELAI);
     let camion = classe(&base(), "camion");
     assert_eq!(noeuds(&c, camion), [0, 3, 2]);
     assert_eq!(noeuds(&c, camion), noeuds(&b, camion));

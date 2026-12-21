@@ -42,6 +42,7 @@ use std::collections::BTreeMap;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
 
+use beta1_common::codec::{Reader, Writer};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{MeteoLocale, Plages};
 use beta1_common::rng::{hash3, uniform};
@@ -49,10 +50,10 @@ use beta1_common::tile::sections::{CELLS, GRID};
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, TypeCombustible};
+use crate::etat::{Inscrire, Morceaux, Rang, Sauver, Section, lire as lire_section, reprendre_ressource};
 use crate::explosions::Eclair;
 use crate::frappes::Explosions;
 use crate::meteo::{Horloge, Meteo};
-use crate::sauvegarde::format::Sauver;
 use crate::tiles::terrain::{CASE, case};
 use crate::tiles::{Donnees, TileActive, TilesActives};
 use crate::zombies::DT;
@@ -519,16 +520,19 @@ pub struct IncendiesPlugin;
 
 impl Plugin for IncendiesPlugin {
     fn build(&self, app: &mut App) {
+        app.inscrire("incendies", Rang::Reste, relever, reprendre_ressource::<Incendies>)
+            .inscrire("incendies.lues", Rang::Reste, relever_lues, reprendre_lues)
+            .inscrire_messages::<Allumage>("incendies.allumages");
         app.init_resource::<Incendies>()
             .init_resource::<LecturesFeu>()
             .init_resource::<eclair::Precalculs>()
-            .add_message::<Allumage>()
             .add_message::<Fumee>()
             .add_systems(FixedUpdate, eclair::lancer.in_set(crate::explosions::Annonces))
             .add_systems(FixedUpdate, eclair::installer.in_set(crate::explosions::Effets))
             .add_systems(
                 FixedUpdate,
-                (allumer, propager)
+                // Un zombie en feu allume sa case après la propagation : pour le tick suivant.
+                (allumer, crate::etat::lus::<Allumage>, propager)
                     .chain()
                     .in_set(Phase::Combat)
                     .in_set(Propagation)
@@ -852,7 +856,56 @@ fn jouer(
     }
 }
 
-// Sauvegarde : le combustible n'est pas sauvé (relu à la reprise, comme les tiles).
+// Sauvegarde : du combustible, seules les tiles qui l'ont lu ; il se relit à la reprise, comme les
+// tiles.
+
+/// Les feux, en morceaux : une frappe nucléaire en laisse des dizaines de millions de cases.
+fn relever(incendies: Res<Incendies>) -> Section {
+    let Incendies { tuiles, index, agenda, nucleaire, immediats, lectures, allumees } = &*incendies;
+    let paquet = |(_, v): &(&u64, &Vec<u64>)| v.len() * 8;
+    let ecrire_paquet = |(t, v): &(&u64, &Vec<u64>), w: &mut Writer| {
+        t.ecrire(w);
+        v.ecrire(w);
+    };
+    let mut m = Morceaux::default();
+    m.liste(tuiles.iter(), |_| 3 * CELLS / 8, |f, w| f.ecrire(w));
+    m.valeur(index);
+    m.liste(agenda.anneau.iter(), |v| v.len() * 8, |v, w| v.ecrire(w));
+    m.liste(agenda.loin.iter(), paquet, ecrire_paquet);
+    m.valeur(&agenda.taille);
+    m.liste(nucleaire.iter(), paquet, ecrire_paquet);
+    m.valeur(immediats);
+    m.valeur(lectures);
+    m.valeur(allumees);
+    m.section()
+}
+
+/// Tiles dont le combustible est lu, par indice croissant.
+fn relever_lues(incendies: Res<Incendies>) -> Section {
+    Section::de(&(0..incendies.tuiles.len() as u32).filter(|&i| incendies.lue(i)).collect::<Vec<u32>>())
+}
+
+/// Relit leur combustible : sans lui, le feu y reprendrait en retard d'une lecture.
+fn reprendre_lues(world: &mut World, r: &mut Reader) -> Result<(), String> {
+    let lues: Vec<u32> = lire_section(r)?;
+    let publication = world.resource::<Donnees>().0.clone();
+    let table = table_combustibles(world.resource::<Catalogue>());
+    let mut incendies = world.resource_mut::<Incendies>();
+    let ids = lues.iter().map(|&i| Some((i, incendies.tuiles.get(i as usize)?.id)));
+    let ids: Vec<(u32, TileId)> = ids.collect::<Option<_>>().ok_or("tile en feu absente")?;
+    let relus: Vec<(u32, Vec<u8>)> = std::thread::scope(|s| {
+        let lire = |ch: &[(u32, TileId)]| -> Vec<(u32, Vec<u8>)> {
+            ch.iter().map(|&(i, t)| (i, lire_combustible(publication.as_deref(), &table, t))).collect()
+        };
+        let hs: Vec<_> = ids.chunks(ids.len().div_ceil(fils()).max(1)).map(|ch| s.spawn(move || lire(ch))).collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+    });
+    for (i, comb) in relus {
+        incendies.poser_combustible(i, comb);
+    }
+    Ok(())
+}
+
 impl Sauver for Masque {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
         self.0.ecrire(w);
@@ -884,16 +937,9 @@ impl Sauver for FeuDeTile {
         })
     }
 }
-crate::sauvegarde::format::sauver_struct!(Agenda { anneau, loin, taille });
-crate::sauvegarde::format::sauver_struct!(Incendies {
-    tuiles,
-    index,
-    agenda,
-    nucleaire,
-    immediats,
-    lectures,
-    allumees
-});
+crate::etat::format::sauver_struct!(Allumage { pos });
+crate::etat::format::sauver_struct!(Agenda { anneau, loin, taille });
+crate::etat::format::sauver_struct!(Incendies { tuiles, index, agenda, nucleaire, immediats, lectures, allumees });
 
 #[cfg(test)]
 mod tests {

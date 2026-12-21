@@ -25,12 +25,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy::prelude::*;
 
 use beta1_common::catalogue::{ArmeNucleaire, IdBombe};
+use beta1_common::codec::Reader;
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{Demande, EtatDissuasion, EtatVote, RefusDemande, TirBalistiqueVue};
 
 use crate::aeronefs::{Aeronef, Emport};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
+use crate::etat::{Inscrire, Rang, Sauver, Section, lire};
 use crate::explosions::Tir;
 use crate::logistique::Depot;
 use crate::unites::{ABord, Mobile, Unite};
@@ -166,24 +168,6 @@ pub struct Dissuasion {
 }
 
 impl Dissuasion {
-    /// Empreinte des missiles et des tirs en cours, pour le hash d'état.
-    pub fn empreinte(&self, h: u64) -> u64 {
-        let missiles = self.missiles.iter().fold(0, |a, &m| a * 131 + u64::from(m));
-        let h = beta1_common::rng::hash3(h, missiles, self.tirs.len() as u64);
-        self.tirs.iter().fold(h, |h, t| beta1_common::rng::hash3(h, t.depart, t.arrivee ^ u64::from(t.snle) << 56))
-    }
-
-    /// Ce que l'instantané en garde : les missiles et les tirs en cours (pas les votes).
-    pub fn sauvee(&self) -> DissuasionSauvee {
-        DissuasionSauvee { missiles: self.missiles.clone(), tirs: self.tirs.clone() }
-    }
-
-    /// Reprend ce que l'instantané en a gardé.
-    pub fn reprendre(&mut self, s: &DissuasionSauvee) {
-        self.missiles = s.missiles.clone();
-        self.tirs = s.tirs.clone();
-    }
-
     /// Ce que le client en voit.
     pub fn vue(&self) -> EtatDissuasion {
         EtatDissuasion {
@@ -231,7 +215,8 @@ impl Plugin for DissuasionPlugin {
         }
         // Version 1 dès qu'il y a quelque chose à montrer : les clients la reçoivent à la connexion.
         let version = u64::from(ctm.is_some() || !missiles.is_empty());
-        app.insert_resource(Dissuasion { missiles, ctm, version, ..Default::default() })
+        app.inscrire("dissuasion", Rang::Reste, relever, reprendre)
+            .insert_resource(Dissuasion { missiles, ctm, version, ..Default::default() })
             .init_resource::<Votes>()
             .init_resource::<Votants>()
             .add_message::<RequeteRecue>()
@@ -506,14 +491,19 @@ fn finir_tirs(tick: Res<Tick>, mut d: ResMut<Dissuasion>) {
 }
 
 // Instantané : missiles et tirs en cours (le CTM est relu, les votes perdus).
-crate::sauvegarde::format::sauver_struct!(TirBalistique { snle, cibles, depart, arrivee, ecart });
+crate::etat::format::sauver_struct!(TirBalistique { snle, cibles, depart, arrivee, ecart });
 
-/// Ce que l'instantané garde de la dissuasion.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct DissuasionSauvee {
-    /// Missiles à bord de chaque SNLE.
-    pub missiles: Vec<u16>,
-    /// Tirs en cours.
-    pub tirs: Vec<TirBalistique>,
+/// Relève les missiles à bord de chaque SNLE et les tirs en cours.
+fn relever(d: Res<Dissuasion>) -> Section {
+    Section::ecrite(|w| {
+        d.missiles.ecrire(w);
+        d.tirs.ecrire(w);
+    })
 }
-crate::sauvegarde::format::sauver_struct!(DissuasionSauvee { missiles, tirs });
+
+fn reprendre(world: &mut World, r: &mut Reader) -> Result<(), String> {
+    let (missiles, tirs) = lire(r)?;
+    let mut d = world.resource_mut::<Dissuasion>();
+    (d.missiles, d.tirs) = (missiles, tirs);
+    Ok(())
+}
