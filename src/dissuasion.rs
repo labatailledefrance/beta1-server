@@ -13,7 +13,7 @@
 //! - **Tir de M51** d'un SNLE (invisible, en patrouille) : une cible par tête (MIRV). Il faut le
 //!   CTM (lieu de catégorie `ctm`) tenu, à la demande comme au vote acquis : une garnison du génie
 //!   dans son emprise et du carburant pour ses groupes électrogènes aux dépôts de l'emprise (pris
-//!   par la transmission). Acquis, l'ordre est transmis, puis le missile vole un temps fixe ; les
+//!   par la transmission) : l'électricité des régions (G-04) n'est pas encore simulée. Acquis, l'ordre est transmis, puis le missile vole un temps fixe ; les
 //!   têtes arrivent à l'écart du catalogue. Tout est fixé au vote : les tirs nucléaires partent
 //!   aussitôt ([`crate::explosions`]), chacun à son tick ; un tir ordonné part même si le CTM tombe.
 //!

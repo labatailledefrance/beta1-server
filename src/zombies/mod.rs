@@ -22,6 +22,9 @@
 //! un zombie dans une case en feu s'enflamme, continue d'avancer en mettant le
 //! feu à la végétation où il passe, et meurt quand le feu a détruit sa tête.
 //!
+//! L'eau douce ne les arrête pas (A-08) : ils marchent au fond, ralentis (`facteur_eau` au
+//! catalogue), quelle que soit la profondeur, que les données ne donnent pas.
+//!
 //! **Activation étalée** (A-01, P-04, F-02) : une tile qui entre en service se peuple par
 //! lots ([`LOT`] zombies par tick pour toutes les tiles), d'abord ses zombies rangés à sa
 //! dernière désactivation ([`rangees`]), puis ceux de son compteur. Une tile de 20 000

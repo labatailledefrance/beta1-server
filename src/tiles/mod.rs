@@ -28,6 +28,9 @@
 //! un état par tile active le range ([`Rangement`]), puis l'entité disparaît ([`Retrait`]).
 //! Les zombies sont rangés par leur plugin ; constructions, corps et feu restent en mémoire,
 //! dans l'état de leur plugin, et retrouvent la tile à sa prochaine activation.
+//! Une unité garde donc ses tiles actives où qu'elle soit : elle est toujours simulée, sans
+//! auto-résolution (A-03), sauf le combat à l'intérieur d'un bâtiment
+//! ([`crate::zombies::batiments`], B-02).
 
 pub mod publication;
 pub mod terrain;

@@ -1,5 +1,6 @@
 //! Réseau : WebSocket sans TLS (l'ingress Traefik porte TLS et les rate limits
-//! par adresse IP, H-01), un thread par client.
+//! par adresse IP, H-01), un thread par client. Ni compte ni identité (H-02) : un client
+//! n'est qu'un numéro de connexion, et une adresse pour les votes (H-04).
 //!
 //! Chaque client a une **send queue bornée** : un client trop lent perd des
 //! états au lieu de faire grossir la mémoire du serveur (P-24).
@@ -11,7 +12,7 @@
 //! protocole. Le coût par client reste hors de la simulation, comme un proxy
 //! qui filtre un flux commun pour chaque abonné.
 //!
-//! Les **ordres** des joueurs passent par un token bucket par client
+//! Les **ordres** des joueurs passent par un token bucket par client (H-02)
 //! ([`ORDRES_PAR_SECONDE`], rafale de [`RAFALE_ORDRES`]) puis par une file
 //! commune bornée ([`FILE_ORDRES`]) ; la simulation la vide en phase Entrees.
 //! Au-delà, les ordres sont perdus et comptés : comme un rate limit d'API, un

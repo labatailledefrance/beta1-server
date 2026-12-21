@@ -21,7 +21,8 @@ const G: i32 = GRID as i32;
 /// Voisins : (di, dj, coût).
 const VOISINS: [(i32, i32, u32); 8] =
     [(1, 0, 10), (-1, 0, 10), (0, 1, 10), (0, -1, 10), (1, 1, 14), (1, -1, 14), (-1, 1, 14), (-1, -1, 14)];
-/// Surcoût d'un pas dans l'eau (gué) pour un piéton.
+/// Surcoût d'un pas dans l'eau (gué, A-08) dans la recherche de chemin. Toute eau douce se
+/// passe à gué : les tiles ne distinguent pas encore les cours d'eau étroits.
 const GUE: u32 = 5;
 /// Une poche fermée a moins de cases que cela (8 ha) ; au-delà, on la tient pour ouverte.
 const POCHE: usize = 20_000;

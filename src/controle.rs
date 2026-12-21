@@ -15,6 +15,9 @@
 //! - **Mairie reprise** : le dépôt de mairie de la commune est utilisable.
 //! - **Incinérateur** : un incinérateur y est posé, en chantier ou bâti (un par commune).
 //!
+//! Ces totaux informent, rien de plus : ni victoire ni défaite (G-07), le monde tourne jusqu'à
+//! sa remise à zéro (H-07).
+//!
 //! Lecture seule : rien de ce module n'entre dans le hash d'état.
 
 use std::collections::BTreeMap;

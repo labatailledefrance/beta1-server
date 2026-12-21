@@ -3,7 +3,7 @@
 //!
 //! - **Perception** (phase Perception, en parallèle par tile) : chaque zombie
 //!   regarde à sa période (1 s en errance, 0,25 s en chasse, étalée par
-//!   identifiant). Il voit un humain à moins de sa portée, dans son cône en
+//!   identifiant) : sans stimulus, il perçoit au ralenti (A-03). Il voit un humain à moins de sa portée, dans son cône en
 //!   errance (tout autour en chasse, ou s'il le sent de près), si le bâti ne
 //!   coupe pas la ligne de vue. Il le chasse : but = position vue, mémoire de
 //!   la proie.
@@ -18,8 +18,8 @@
 //!   chasse. Les bruits restent entendus le temps d'une période d'errance.
 //! - **Poursuite** (phase Mouvement) : droit vers le but, à la vitesse de
 //!   course, en glissant le long des obstacles ; fin de la mémoire, ou but
-//!   atteint sans alerte fraîche : retour à l'errance. Contournement par
-//!   champs de distance (P-03) à venir.
+//!   atteint sans alerte fraîche : retour à l'errance. Les obstacles se
+//!   contournent par des champs de distance ([`super::champs`], P-03).
 //! - **Contact** (phase Combat) : un zombie à moins de son rayon de contact
 //!   mord ([`Morsure`]) ; l'humain mordu devient zombie après le délai de
 //!   zombification ([`Zombification`], relevé en phase Nettoyage).
