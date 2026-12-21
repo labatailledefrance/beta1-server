@@ -275,12 +275,12 @@ fn revoir(
         let mut chemin = None;
         if let Some(s) = sante.as_ref().filter(|s| s.is_changed()) {
             w.sante = Some(s.vue());
-            w.but = crate::sante::but_voulu(o, Some(s));
+            w.but = crate::unites::but_voulu(o, Some(s));
             chemin = (w.but != v.but).then_some(w.but);
         }
         return (w, pres, chemin);
     }
-    let but = crate::sante::but_voulu(o, sante.as_deref());
+    let but = crate::unites::but_voulu(o, sante.as_deref());
     let lue = Lecture {
         unite: u,
         mobile: m,
@@ -392,7 +392,7 @@ pub fn vue_complete(world: &mut World, cache: &mut Cache) -> (Vec<UniteVue>, Iti
     let mut chemins = Itineraires::new();
     let mut vues = Vec::new();
     for (unite, mobile, o, intention, mordue, feu, vehicule, trajet, sante) in q.iter(world) {
-        let but = crate::sante::but_voulu(o, sante);
+        let but = crate::unites::but_voulu(o, sante);
         let x = Lecture { unite, mobile, intention, mordue: mordue.is_some(), feu, vehicule, sante };
         vues.push(unite_vue(catalogue, avaries, tick, &x, but));
         chemins.insert(unite.numero, cache.itineraire(unite.numero, but, trajet));

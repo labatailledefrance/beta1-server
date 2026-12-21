@@ -15,15 +15,8 @@ ecritures = [
     "unites::ProchaineUnite <- navires",
 ]
 cycles = [[
-    "aeronefs",
-    "commandement",
-    "constructions",
-    "controle",
-    "corps",
-    "logistique",
     "sante",
     "unites",
-    "vehicules",
 ]]
 doublons = []
 motifs = []
@@ -37,7 +30,7 @@ motifs = []
 "determinisme::hacher" = 474
 "navires::naviguer" = 162
 "sauvegarde::photo" = 189
-"unites::appliquer_ordres" = 221
+"unites::appliquer_ordres" = 214
 "unites::combat::tirer" = 174
 "unites::evitement::eviter" = 157
 "unites::incineration::incinerer" = 222
@@ -45,4 +38,4 @@ motifs = []
 
 [fichiers]
 "src/catalogue/objets.rs" = 2170
-"src/unites/mod.rs" = 2061
+"src/unites/mod.rs" = 2032

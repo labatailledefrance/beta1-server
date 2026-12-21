@@ -55,10 +55,10 @@ use crate::catalogue::{AeronefInitial, Catalogue, Gabarit, IdAeronef};
 use crate::constructions::{Construction, ConstructionsEnAttente};
 use crate::logistique::{Demande, Depot, EtapeFinie, Livraison, Rendu, Repris, Service};
 use crate::navires::{Nage, Navire, Transborde};
-use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case};
+use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case, places_a_pied};
 use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives};
 use crate::unites::{
-    ABord, Deploiement, Etape, Feu, Mobile, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Unite, anneau, places_a_pied,
+    ABord, Deploiement, Etape, Feu, Mobile, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Unite, anneau,
 };
 use crate::zombies::DT;
 use avion::Avion;
@@ -672,7 +672,7 @@ fn appliquer_ordres(
                 // Envoyés ensemble, chacun commence où finit le chargement du précédent.
                 let places = catalogue
                     .aeronef(a.genre)
-                    .and_then(|t| Some(navette::places(&t.fret?, t.largage?.charge)))
+                    .and_then(|t| Some(crate::logistique::plateformes::places(&t.fret?, t.largage?.charge)))
                     .unwrap_or_default();
                 navette.0 = Some(Rotation {
                     depot,

@@ -278,7 +278,7 @@ fn navette_de_largage_jusqu_a_epuisement() {
 /// sans corps ni plus de plateformes qu'il n'en lève.
 #[test]
 fn plateformes_a_tour_de_role() {
-    use beta1_server::aeronefs::navette::a_charger;
+    use beta1_server::logistique::plateformes::a_charger;
     let c = commun::base();
     let id = |x: &str| c.id_ressource(x).unwrap();
     let t = c.aeronef(c.id_aeronef("a400m").unwrap()).unwrap().clone();
@@ -325,7 +325,7 @@ fn plateformes_a_tour_de_role() {
     assert_eq!(ordre[0], ressources[5]);
     assert_eq!(ordre[1..], ressources[..4]);
     // Deux avions envoyés ensemble : le second commence là où finit le premier.
-    assert_eq!(beta1_server::aeronefs::navette::places(&f, charge), 5);
+    assert_eq!(beta1_server::logistique::plateformes::places(&f, charge), 5);
     // Une seule ressource : des plateformes pleines d'elle.
     let seule = [id("f-34")];
     let mut x = Cargaison::default();

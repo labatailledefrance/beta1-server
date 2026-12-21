@@ -468,7 +468,7 @@ pub fn decider(
         }
         // Plateformes à larguer : sa cargaison, en charges de plateforme.
         let a_larguer = match (t.largage, cargaison) {
-            (Some(l), Some(c)) => plateformes(&catalogue, c, l.charge),
+            (Some(l), Some(c)) => crate::logistique::plateformes::plateformes(&catalogue, c, l.charge),
             _ => 0,
         };
         let (mut v, mut av, mut o) = (**vol, **avion, **ordre);
@@ -1232,25 +1232,6 @@ fn rouler_au_sol(
     av.taxi = Some(tx);
 }
 
-/// Part d'une plateforme qui ne compte pas : l'arrondi des chargements successifs (moins de
-/// cent grammes) n'en ouvre pas une de plus.
-pub const ARRONDI: f32 = 1e-5;
-
-/// Plateformes qu'il faut pour larguer la cargaison `c`, une ressource par plateforme, au
-/// plus `charge` kg chacune.
-pub fn plateformes(catalogue: &Catalogue, c: &crate::logistique::Cargaison, charge: f32) -> u16 {
-    let n: f32 = c
-        .lots
-        .iter()
-        .filter(|(_, q)| *q > crate::logistique::VIDE)
-        .map(|&(r, q)| {
-            let masse = catalogue.ressource(r).map_or(0.0, |t| t.masse * q);
-            (masse / charge.max(1.0) - ARRONDI).ceil().max(1.0)
-        })
-        .sum();
-    n.min(f32::from(u16::MAX)) as u16
-}
-
 /// Largue une plateforme pour chaque point de l'axe que l'avion a passé, un tous les
 /// `intervalle` mètres depuis le début de l'axe : la première ressource de sa cargaison,
 /// jusqu'à la charge d'une plateforme.
@@ -1283,7 +1264,10 @@ fn larguer_fret(
         };
         let masse = catalogue.ressource(r).map_or(0.0, |t| t.masse);
         let par_plateforme = if masse > 0.0 { l.charge / masse } else { q };
-        let pris = c.retirer(r, if q <= par_plateforme * (1.0 + ARRONDI) { q } else { par_plateforme });
+        let pris = c.retirer(
+            r,
+            if q <= par_plateforme * (1.0 + crate::logistique::plateformes::ARRONDI) { q } else { par_plateforme },
+        );
         plateformes.write(crate::largages::PlateformeLarguee {
             aeronef: numero,
             de: v.pos,

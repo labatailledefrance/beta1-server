@@ -33,7 +33,7 @@ use beta1_common::catalogue::{Fret, IdRessource, UniteCompte};
 use beta1_common::geo::{Pos, TILE_SIZE, TileId};
 use beta1_common::protocol::Destination;
 
-use crate::aeronefs::navette::{EtapeRotation, NavetteLargage, a_charger};
+use crate::aeronefs::navette::{EtapeRotation, NavetteLargage};
 use crate::aeronefs::{Aeronef, MissionFret, Vol};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
@@ -41,6 +41,8 @@ use crate::navires::{Nage, Navire};
 use crate::unites::incineration::{Apport, CorpsApportes};
 use crate::unites::{Etape, EtapeAppro, EtapeIncineration, EtapeRavitaillement, Mobile, Ordre, Unite};
 use crate::zombies::DT;
+
+pub mod plateformes;
 
 /// Rayon où un véhicule logistique à l'arrêt ravitaille ceux qui l'entourent (m).
 pub const RAYON_MOBILE: f32 = 25.0;
@@ -752,7 +754,7 @@ fn manutentionner(
 
 /// Un tick de chargement d'une navette de largage (D-05) : l'avion `qui` (numéro, position)
 /// remplit ses plateformes de `charge` kg au débit de son fret `f`, une à la fois
-/// ([`a_charger`]) ; [`EtapeFinie`] quand il n'a plus de place ou que le dépôt n'a plus rien
+/// ([`plateformes::a_charger`]) ; [`EtapeFinie`] quand il n'a plus de place ou que le dépôt n'a plus rien
 /// pour lui.
 fn charger_plateformes(
     ctx: &mut Contexte,
@@ -765,7 +767,7 @@ fn charger_plateformes(
     let (numero, pos) = qui;
     let depot = ctx.stocks.iter_mut().find(|d| d.numero == r.depot && d.libre && pos.distance(d.pos) <= d.rayon);
     let suite = depot.and_then(|d| {
-        let x = a_charger(ctx.catalogue, f, c, d, &r.ressources, r.suivante, charge)?;
+        let x = plateformes::a_charger(ctx.catalogue, f, c, d, &r.ressources, r.suivante, charge)?;
         Some((d, x))
     });
     let Some((d, (ressource, manque))) = suite else {

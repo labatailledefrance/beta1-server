@@ -418,7 +418,7 @@ impl Organigramme {
                     self.unites(n, membres).into_iter().filter(|u| !self.propres.contains(u)).collect();
                 // Les chantiers se posent une fois, même sans unité ; ensuite, on les bâtit.
                 let garde = match consigne {
-                    Consigne::Construire { elements, .. } => crate::unites::zone_de_pose(elements)
+                    Consigne::Construire { elements, .. } => crate::constructions::zone_de_pose(elements)
                         .map_or(Consigne::Tenir, |(zone, _)| Consigne::Batir { zone }),
                     c => c.clone(),
                 };

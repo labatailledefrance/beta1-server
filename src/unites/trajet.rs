@@ -240,7 +240,7 @@ pub fn planifier(
     let debut = std::time::Instant::now();
     let (mut attente, mut attendus) = (std::time::Duration::ZERO, 0);
     for (u, m, ordre, mut trajet, sante) in &mut unites {
-        let voulu = crate::sante::but_voulu(ordre, sante);
+        let voulu = super::but_voulu(ordre, sante);
         // Reprise : à son tick, jamais avant ni après.
         if en_cours.get(&u.numero).is_some_and(|c| c.pret_au <= tick.0)
             && let Some(c) = en_cours.remove(&u.numero)

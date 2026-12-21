@@ -82,19 +82,19 @@ pub mod evitement;
 pub mod explosions;
 pub mod incineration;
 pub mod trajet;
+pub mod travail;
 
 use bevy::prelude::*;
 
 use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, Destination};
-use beta1_common::tile::sections::GRID;
 
 use crate::aeronefs::{Aeronef, Debarque, DemandeEmbarquement, Embarque, Perdue, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::{Catalogue, GroupeInitial, IdConstruction, IdUnite};
-use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE, dessous_bati};
-use crate::tiles::terrain::{CASE, P_EAU, P_PIETON, Terrain, case};
+use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE, dessous_bati, zone_de_pose};
+use crate::tiles::terrain::{P_EAU, P_PIETON, case};
 use crate::tiles::{ActiverTile, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives};
 use crate::zombies::DT;
 use beta1_common::catalogue::MAX_MUNITIONS_ARME as MAX_MUNITIONS;
@@ -102,8 +102,6 @@ pub use colonne::{Colonne, Gabarit, ProchaineColonne};
 pub use combat::{Abattu, CoupsEnVol, Feu, TirEffectue, Tirs};
 pub use trajet::{DELAI_CHEMIN, MAX_LANCEMENTS, Planifications, Trajet};
 
-/// Rayon de recherche d'une case praticable autour du point de déploiement (cases de 2 m).
-const RAYON_DEPLOIEMENT: i32 = 50;
 /// Distance sous laquelle le point visé est atteint (m).
 const ARRIVEE: f32 = 0.05;
 /// Distance sous laquelle un pas intermédiaire est franchi (m).
@@ -407,6 +405,14 @@ impl Ordre {
     }
 }
 
+/// Point que l'unité veut rejoindre : sa fuite si elle se débande (A-18), sinon le but de son ordre.
+pub fn but_voulu(ordre: &Ordre, sante: Option<&crate::sante::Sante>) -> Option<Pos> {
+    match sante.and_then(|s| s.debandade) {
+        Some(fuite) => Some(fuite),
+        None => ordre.but(),
+    }
+}
+
 /// Unité à bord d'un aéronef, d'un véhicule ou d'un navire : elle n'a plus de [`Mobile`].
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ABord {
@@ -517,6 +523,14 @@ impl Plugin for UnitesPlugin {
             .add_systems(
                 FixedUpdate,
                 combat::recevoir_munitions.in_set(Phase::Logistique).after(crate::logistique::Service),
+            )
+            // Qui travaille, avant le ramassage des corps et les travaux des chantiers.
+            .add_systems(
+                FixedUpdate,
+                travail::signaler
+                    .in_set(Phase::Logistique)
+                    .before(crate::corps::Ramassage)
+                    .before(crate::constructions::Travaux),
             )
             .add_systems(FixedUpdate, deployer.in_set(Phase::Tiles).after(MiseEnService).in_set(Deploiement))
             .add_systems(
@@ -637,7 +651,7 @@ fn deployer(
         };
         // Des véhicules : à leur écart les uns des autres.
         let ecart = g.membres.iter().map(|&m| ecart(&catalogue, m)).fold(0.0f32, f32::max);
-        let places = places_espacees(&tile.terrain, g.position, g.membres.len(), ecart, g.cap);
+        let places = crate::tiles::terrain::places_espacees(&tile.terrain, g.position, g.membres.len(), ecart, g.cap);
         // Le cap du scénario, en radians depuis l'est (celui du protocole et de l'emprise).
         let cap = f32::from(g.cap) / 256.0 * std::f32::consts::TAU;
         for (rang, (&genre, pos)) in g.membres.iter().zip(places).enumerate() {
@@ -675,44 +689,9 @@ fn est_vehicule(catalogue: &Catalogue, genre: IdUnite) -> bool {
     catalogue.unite(genre).is_some_and(|t| t.vehicule.is_some())
 }
 
-/// `n` places sur des cases praticables à pied, hors de l'eau, les plus proches
-/// de `centre` (spirale carrée, ordre fixe). Faute de cases (hors des données),
-/// en ligne derrière le centre, une case par membre.
-pub fn places_a_pied(terrain: &Terrain, centre: Pos, n: usize) -> Vec<Pos> {
-    places_espacees(terrain, centre, n, 0.0, beta1_common::formation::NORD)
-}
-
-/// Comme [`places_a_pied`], à `ecart` m au moins les unes des autres (véhicules), les
-/// anneaux tournés du cap `cap` du groupe (1/256 de tour depuis l'est ; G-06) ; faute de
-/// cases, en ligne derrière le centre, à `ecart` les unes des autres.
-pub fn places_espacees(terrain: &Terrain, centre: Pos, n: usize, ecart: f32, cap: u8) -> Vec<Pos> {
-    let mut places: Vec<Pos> = Vec::with_capacity(n);
-    if let Some(k) = case(centre.local) {
-        let (i0, j0) = ((k % GRID) as i32, (k / GRID) as i32);
-        for (di, dj) in beta1_common::formation::cases(cap, RAYON_DEPLOIEMENT) {
-            let (i, j) = (i0 + di, j0 + dj);
-            if !(0..GRID as i32).contains(&i) || !(0..GRID as i32).contains(&j) {
-                continue;
-            }
-            let p = terrain.passage(i as usize, j as usize);
-            if p & P_PIETON != 0 && p & P_EAU == 0 {
-                let local = [(i as f32 + 0.5) * CASE - 500.0, (j as f32 + 0.5) * CASE - 500.0];
-                let q = Pos { tile: centre.tile, local };
-                if places.iter().any(|x| x.distance(q) < ecart) {
-                    continue;
-                }
-                places.push(q);
-                if places.len() == n {
-                    break;
-                }
-            }
-        }
-    }
-    while places.len() < n {
-        let k = places.len() as f32;
-        places.push(centre.offset([0.0, -k * CASE.max(ecart)]));
-    }
-    places
+/// Le type d'unité est un véhicule logistique : il a du fret (D-03).
+fn a_du_fret(catalogue: &Catalogue, genre: IdUnite) -> bool {
+    catalogue.unite(genre).and_then(|t| t.vehicule.as_ref()).is_some_and(|v| v.fret.is_some())
 }
 
 /// Cases de l'anneau carré de rayon `r`, dans un ordre fixe (celui de la formation de départ).
@@ -878,25 +857,9 @@ fn abriter(
     }
 }
 
-/// Marge ajoutée au rayon de la zone d'une pose, au-delà de son élément le plus éloigné du centre (m).
-const MARGE_ZONE: f32 = 10.0;
 /// Écart entre l'emprise d'un chantier et la place où s'y range une unité qui s'en écarte (m),
 /// en plus de sa demi-longueur.
 const ECART_DEGAGER: f32 = 1.5;
-
-/// Zone d'un ordre `Construire` (ligne, plan) : le centre de ses éléments, et un rayon qui les
-/// couvre tous, [`RAYON_ZONE`] au moins ; `None` sans élément.
-pub fn zone_de_pose(elements: &[beta1_common::protocol::ElementPose]) -> Option<(Pos, f32)> {
-    let p0 = elements.first()?.pos;
-    let n = elements.len() as f32;
-    let s = elements.iter().fold([0.0f32; 2], |s, e| {
-        let v = p0.vector_to(e.pos);
-        [s[0] + v[0] / n, s[1] + v[1] / n]
-    });
-    let centre = p0.offset(s).normalized();
-    let loin = elements.iter().map(|e| centre.distance(e.pos)).fold(0.0f32, f32::max);
-    Some((centre, (loin + MARGE_ZONE).max(RAYON_ZONE)))
-}
 
 /// Réflexe d'écartement (D-02, CONSTRUCTIONS.md) : une unité dans l'emprise d'un chantier
 /// ([`crate::constructions::Degager`]), qui y tient sa position ou y a son point d'arrivée, va
@@ -933,12 +896,12 @@ fn ecarter(
         let voisines: Vec<&Emprise> = emprises.iter().filter(|e| e.centre.distance(d.emprise.centre) < 80.0).collect();
         for (u, m, mut o) in &mut unites {
             let gabarit = Gabarit::de(&catalogue, u.genre);
-            if !crate::constructions::gene(&d.emprise, m.pos, m.cap, gabarit) {
+            if !travail::gene(&d.emprise, m.pos, m.cap, gabarit) {
                 continue;
             }
             let reste = match *o {
                 Ordre::Tenir => true,
-                Ordre::Rejoindre { but } => crate::constructions::gene(&d.emprise, but, m.cap, gabarit),
+                Ordre::Rejoindre { but } => travail::gene(&d.emprise, but, m.cap, gabarit),
                 _ => false,
             };
             if !reste {
@@ -1043,7 +1006,9 @@ fn appliquer_ordres(
                             .construction(IdConstruction(e.construction))
                             .is_some_and(|t| t.batisseurs.contains(&liste[k].1.genre))
                     });
-                    let Some((zone, rayon)) = zone_de_pose(elements).filter(|_| sait) else { continue };
+                    let Some((zone, rayon)) = zone_de_pose(elements).filter(|_| sait) else {
+                        continue;
+                    };
                     Ordre::Batir { zone, rayon, chantier: None, but: None }
                 }
                 Consigne::Batir { zone } => {
@@ -1053,10 +1018,7 @@ fn appliquer_ordres(
                     Ordre::Batir { zone, rayon: RAYON_ZONE, chantier: None, but: None }
                 }
                 Consigne::Approvisionner { zone } => {
-                    let logistique = catalogue
-                        .unite(liste[k].1.genre)
-                        .and_then(|t| t.vehicule.as_ref())
-                        .is_some_and(|v| v.fret.is_some());
+                    let logistique = a_du_fret(&catalogue, liste[k].1.genre);
                     if !logistique {
                         continue;
                     }
@@ -1091,20 +1053,14 @@ fn appliquer_ordres(
                     }
                 }
                 Consigne::Ravitailler { unite, depot } => {
-                    let logistique = catalogue
-                        .unite(liste[k].1.genre)
-                        .and_then(|t| t.vehicule.as_ref())
-                        .is_some_and(|v| v.fret.is_some());
+                    let logistique = a_du_fret(&catalogue, liste[k].1.genre);
                     let groupe = groupes.get(&unite).copied();
                     let a = depots.iter().find(|d| d.numero == depot && d.navire.is_none()).map(|d| d.pos);
                     let (true, Some(groupe), Some(_)) = (logistique, groupe, a) else { continue };
                     Ordre::Ravitailler { groupe, depot, etape: EtapeRavitaillement::Suivre, but: None, depuis: tick.0 }
                 }
                 Consigne::Charger { depot, ressource, quantite, vers, navette } => {
-                    let logistique = catalogue
-                        .unite(liste[k].1.genre)
-                        .and_then(|t| t.vehicule.as_ref())
-                        .is_some_and(|v| v.fret.is_some());
+                    let logistique = a_du_fret(&catalogue, liste[k].1.genre);
                     let a = depots.iter().find(|d| d.numero == depot && d.navire.is_none()).map(|d| d.pos);
                     let ressource = IdRessource(ressource);
                     let (true, Some(a), Some(_)) = (logistique, a, catalogue.ressource(ressource)) else { continue };
@@ -1219,7 +1175,7 @@ fn reconcilier(
         }
         // Blessé, malade : plus lent ; en débandade, il court vers sa fuite (A-18).
         let facteur = sante.map_or(1.0, |s| s.vitesse);
-        let vitesse = match crate::sante::but_voulu(ordre, sante) {
+        let vitesse = match but_voulu(ordre, sante) {
             None => [0.0; 2],
             // Véhicule à sec, au plein ou immobilisé par le souffle : il attend, l'ordre reste.
             Some(_) if carburant.is_some_and(|c| c.immobile()) || avaries.immobilise(u.numero) => [0.0; 2],
@@ -2027,6 +1983,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn debandade_suit_la_fuite() {
+        let p = Pos { tile: TileId { ix: 1, iy: 2 }, local: [0.0, 0.0] };
+        let q = p.offset([100.0, 0.0]);
+        let mut s = crate::sante::Sante::neuve(None);
+        assert_eq!(but_voulu(&Ordre::Rejoindre { but: q }, Some(&s)), Some(q));
+        s.debandade = Some(p);
+        assert_eq!(but_voulu(&Ordre::Rejoindre { but: q }, Some(&s)), Some(p));
+        assert_eq!(but_voulu(&Ordre::Tenir, None), None);
+    }
+
+    #[test]
     fn les_drones_couvrent_les_tiles_de_leur_rayon() {
         let p = Pos { tile: TileId { ix: 104, iy: 6848 }, local: [0.0, 0.0] };
         // Sans drones : la tile et ses 8 voisines.
@@ -2054,7 +2021,11 @@ mod tests {
     #[test]
     fn places_en_mer_en_ligne() {
         let t = TileId { ix: 146, iy: 6837 };
-        let p = places_a_pied(&Terrain::mer(t), Pos { tile: t, local: [0.0; 2] }, 3);
+        let p = crate::tiles::terrain::places_a_pied(
+            &crate::tiles::terrain::Terrain::mer(t),
+            Pos { tile: t, local: [0.0; 2] },
+            3,
+        );
         assert_eq!(p.len(), 3);
         assert_eq!(p[2].local, [0.0, -4.0]);
     }

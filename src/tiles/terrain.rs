@@ -101,6 +101,8 @@ pub struct Batiment {
 
 /// Distance du point de porte où l'on cherche une case praticable devant elle (cases).
 const RAYON_PORTE: i32 = 3;
+/// Rayon de recherche d'une case praticable autour du point de déploiement (cases de 2 m).
+const RAYON_DEPLOIEMENT: i32 = 50;
 
 /// Bâtiments occupables d'une tile, identifiants croissants : ceux qui ont une porte
 /// devant une case praticable à pied et par les zombies.
@@ -154,6 +156,46 @@ pub fn case(local: [f32; 2]) -> Option<usize> {
     let (i, j) = ((local[0] + 500.0) / CASE, (local[1] + 500.0) / CASE);
     let g = GRID as f32;
     ((0.0..g).contains(&i) && (0.0..g).contains(&j)).then(|| j as usize * GRID + i as usize)
+}
+
+/// `n` places sur des cases praticables à pied, hors de l'eau, les plus proches
+/// de `centre` (spirale carrée, ordre fixe). Faute de cases (hors des données),
+/// en ligne derrière le centre, une case par membre.
+pub fn places_a_pied(terrain: &Terrain, centre: Pos, n: usize) -> Vec<Pos> {
+    places_espacees(terrain, centre, n, 0.0, beta1_common::formation::NORD)
+}
+
+/// Comme [`places_a_pied`], à `ecart` m au moins les unes des autres (véhicules), les
+/// anneaux tournés du cap `cap` du groupe (1/256 de tour depuis l'est ; G-06) ; faute de
+/// cases, en ligne derrière le centre, à `ecart` les unes des autres.
+pub fn places_espacees(terrain: &Terrain, centre: Pos, n: usize, ecart: f32, cap: u8) -> Vec<Pos> {
+    let mut places: Vec<Pos> = Vec::with_capacity(n);
+    if let Some(k) = case(centre.local) {
+        let (i0, j0) = ((k % GRID) as i32, (k / GRID) as i32);
+        for (di, dj) in beta1_common::formation::cases(cap, RAYON_DEPLOIEMENT) {
+            let (i, j) = (i0 + di, j0 + dj);
+            if !(0..GRID as i32).contains(&i) || !(0..GRID as i32).contains(&j) {
+                continue;
+            }
+            let p = terrain.passage(i as usize, j as usize);
+            if p & P_PIETON != 0 && p & P_EAU == 0 {
+                let local = [(i as f32 + 0.5) * CASE - 500.0, (j as f32 + 0.5) * CASE - 500.0];
+                let q = Pos { tile: centre.tile, local };
+                if places.iter().any(|x| x.distance(q) < ecart) {
+                    continue;
+                }
+                places.push(q);
+                if places.len() == n {
+                    break;
+                }
+            }
+        }
+    }
+    while places.len() < n {
+        let k = places.len() as f32;
+        places.push(centre.offset([0.0, -k * CASE.max(ecart)]));
+    }
+    places
 }
 
 impl Terrain {
