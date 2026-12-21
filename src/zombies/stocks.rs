@@ -37,8 +37,9 @@ fn trace(k: usize, n: u32) -> u64 {
 }
 
 impl Stocks {
-    /// Compteurs de départ (habitants × densité dans les zones peuplées, A-10),
-    /// calculés comme le client les calcule ([`Depart::zombies`]).
+    /// Compteurs de départ (habitants × densité dans les zones peuplées, A-10 ; zéro
+    /// ailleurs : l'outre-mer est sans zombie, A-14), calculés comme le client les calcule
+    /// ([`Depart::zombies`]).
     pub fn depart(index: &NationalIndex, depart: &Depart) -> Stocks {
         let n: Vec<u32> = index.tiles().iter().map(|t| depart.zombies(t.tile, t.inhabitants)).collect();
         let total = n.iter().map(|&v| u64::from(v)).sum();

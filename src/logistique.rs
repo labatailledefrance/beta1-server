@@ -1,11 +1,11 @@
-//! Logistique (SYSTEMES, cargaison et logistique ; G-03, D-03, D-05) : dépôts,
+//! Logistique (SYSTEMES, cargaison et logistique ; A-09, G-03, D-03, D-05) : dépôts,
 //! cargaisons, prélèvements, chargement et déchargement.
 //!
 //! - **Dépôts** ([`Depot`]) : un point, un rayon et des stocks par ressource, communs à
 //!   tous, sans limite de capacité. Ceux du scénario, et les **dépôts au sol** qu'un
 //!   véhicule crée en déchargeant hors d'un dépôt : rayon court, ils disparaissent vides.
 //! - **Cargaisons** ([`Cargaison`]) : un véhicule qui a du fret au catalogue porte des
-//!   lots sur son plateau (masse et volume limités, emballage compris dans le volume de
+//!   lots d'objets identiques (A-09) sur son plateau (masse et volume limités, emballage compris dans le volume de
 //!   la ressource) et un liquide dans sa citerne, s'il en a une.
 //! - **Service** : un plugin qui a besoin d'une ressource envoie une [`Demande`] ; le
 //!   premier dépôt à portée qui en a la sert (par numéro), puis, à défaut, un **dépôt
@@ -23,7 +23,7 @@
 //!   le dépôt où le charger ([`depot_pour`]) ; ici, le chargement au dépôt et le
 //!   déchargement dans la zone ; le plugin des unités enchaîne les étapes.
 //!
-//! Viendront l'emballage (caisses, palettes, conteneurs) et les mairies comme dépôts par défaut.
+//! Viendront la production et l'emballage (caisses, palettes, conteneurs ; A-09).
 
 use std::collections::BTreeMap;
 

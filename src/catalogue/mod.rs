@@ -15,6 +15,9 @@
 //!
 //! Un mod chargé plus tard remplace un objet de même genre et de même
 //! identifiant, et un texte de même clé.
+//!
+//! Les noms affichés du matériel, réels (HK416, Rafale…), sont dans ces textes, jamais dans le
+//! code (E-04) : en changer un ne touche que des données.
 
 pub mod mods;
 pub mod objets;

@@ -19,6 +19,10 @@
 //! - le reste : toutes ses unités reçoivent la consigne telle quelle, et chacune l'applique ou
 //!   l'ignore selon ce qu'elle sait faire.
 //!
+//! **Tout le monde commande tout** (H-03) : aucun verrou, aucun propriétaire. Les ordres
+//! s'appliquent dans leur ordre d'arrivée, le dernier l'emporte ; leur auteur ne sert qu'à lui
+//! répondre.
+//!
 //! Un ordre donné à une formation remplace celui de toutes ses unités, même donné plus bas.
 //! Un ordre donné plus bas (à une subordonnée, à des unités, ou un réflexe) la rend
 //! **propre** : le chef ne la touche plus, jusqu'au prochain ordre donné au-dessus d'elle,

@@ -699,7 +699,7 @@ fn plus_proche_zombie(p: Pos, rayon: f32, actives: &TilesActives, zombies: &Quer
     meilleur.map(|(_, q)| q)
 }
 
-/// Tile sûre (provisoire, en attendant les tiles sûres de la colonisation, A-15) : la tile
+/// Tile sûre (provisoire, en attendant l'état « sûre » des tiles, A-14) : la tile
 /// de `p` et ses huit voisines n'ont aucun zombie, actives ou inertes.
 pub fn tile_sure(
     p: Pos,

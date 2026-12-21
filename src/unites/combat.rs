@@ -1,12 +1,13 @@
-//! Tir des unités (D-02, P-25, P-26).
+//! Tir des unités (A-04, D-02, P-25, P-26).
 //!
 //! L'unité choisit seule sa cible, sans micro-management : parmi les six
 //! zombies les plus proches à portée (un zombie qui erre seulement de près,
 //! pour ne pas réveiller la horde), le premier que le bâti ne cache pas. Elle
 //! tire en rafales, avec pauses, chargeur et rechargement de son arme ; au
 //! premier contact après un silence, un temps de réaction. Chaque coup abat
-//! le zombie avec une probabilité qui baisse avec la distance, moindre en
-//! mouvement. Le hasard est un hachage de (graine, unité, arme, tick, coup) : le
+//! le zombie (la tête touchée) avec une probabilité qui baisse avec la distance, moindre en
+//! mouvement, et que multiplie la précision du tireur (A-04) : pas de balistique balle par
+//! balle, pas d'arme de secours. Le hasard est un hachage de (graine, unité, arme, tick, coup) : le
 //! résultat ne dépend ni des threads ni de l'ordre d'itération.
 //!
 //! Un coup qui abat écrit [`Abattu`] ; le plugin des zombies retire le zombie
