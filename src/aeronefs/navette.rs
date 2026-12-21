@@ -3,7 +3,7 @@
 //!
 //! Trois étapes ([`EtapeRotation`]) que [`enchainer`] fait avancer : se poser au dépôt (rien à
 //! faire s'il y est garé), y charger (la logistique, au débit de son fret, plateforme par
-//! plateforme : [`a_charger`]), puis larguer : c'est l'ordre [`OrdreVol::Larguer`], qui le
+//! plateforme : [`crate::logistique::plateformes::a_charger`]), puis larguer : c'est l'ordre [`OrdreVol::Larguer`], qui le
 //! ramène se poser d'où il est parti. Il fait le plein pendant qu'il charge et ne repart pas
 //! sous sa réserve.
 //!
@@ -16,11 +16,11 @@ use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{Fret, IdRessource};
+use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{EtapeFret, PhaseVol};
 
-use super::avion::{ARRONDI, Avion};
+use super::avion::Avion;
 use super::{Aeronef, OrdreVol, Reservoir, Vol};
 use crate::catalogue::Catalogue;
 use crate::logistique::{Cargaison, Depot, EtapeFinie, VIDE};
@@ -105,77 +105,6 @@ impl crate::sauvegarde::format::Sauver for EtapeRotation {
     }
 }
 
-/// Ressources qu'une navette peut charger dans ce dépôt : celles demandées, ou toutes ; jamais
-/// les corps.
-fn voulues(catalogue: &Catalogue, depot: &Depot, ressources: &[IdRessource]) -> Vec<IdRessource> {
-    let corps = catalogue.sante().map(|s| s.corps);
-    let toutes: Vec<IdRessource> = depot.stocks.iter().map(|x| x.0).collect();
-    let liste = if ressources.is_empty() { &toutes } else { ressources };
-    liste.iter().copied().filter(|&r| Some(r) != corps).collect()
-}
-
-/// Plateformes d'une ressource déjà à bord : (pleines, masse sur celle qui est entamée).
-fn plateformes(catalogue: &Catalogue, c: &Cargaison, r: IdRessource, charge: f32) -> (u32, f32) {
-    let m = catalogue.ressource(r).map_or(0.0, |t| t.masse) * c.quantite(r);
-    let pleines = (m / charge + ARRONDI).floor();
-    let reste = (m - pleines * charge).max(0.0);
-    (pleines as u32, if reste > charge * ARRONDI { reste } else { 0.0 })
-}
-
-/// Plateformes de `charge` kg qu'un avion de ce fret lève, la dernière entamée comprise.
-pub fn places(f: &Fret, charge: f32) -> u16 {
-    (f.masse / charge.max(1.0)).ceil() as u16
-}
-
-/// Ce qu'une navette charge ensuite : (ressource, quantité au plus), ou `None` quand elle est
-/// pleine ou que le dépôt n'a plus rien pour elle. La plateforme entamée d'abord, puis une
-/// neuve : la ressource qui en a le moins à bord, en commençant par la `suivante`.
-pub fn a_charger(
-    catalogue: &Catalogue,
-    f: &Fret,
-    c: &Cargaison,
-    depot: &Depot,
-    ressources: &[IdRessource],
-    suivante: u16,
-    charge: f32,
-) -> Option<(IdRessource, f32)> {
-    let liste = voulues(catalogue, depot, ressources);
-    let n = liste.len();
-    // Au plus autant de plateformes qu'il en lève de pleines : les fonds de stock attendent.
-    let places = places(f, charge);
-    let a_bord = super::avion::plateformes(catalogue, c, charge);
-    liste
-        .iter()
-        .enumerate()
-        .filter_map(|(k, &r)| {
-            let masse = catalogue.ressource(r)?.masse;
-            let (pleines, entamee) = plateformes(catalogue, c, r, charge);
-            if entamee == 0.0 && a_bord >= places {
-                return None;
-            }
-            let par_masse = if masse > 0.0 { (charge - entamee) / masse } else { f32::INFINITY };
-            let q = par_masse.min(c.place(catalogue, f, r)).min(depot.quantite(r));
-            let tour = (k + n - usize::from(suivante) % n) % n;
-            // À l'arrondi près, elle est pleine, ou il n'y a plus de place.
-            let utile = q > VIDE && (masse <= 0.0 || q * masse > charge * ARRONDI || q >= depot.quantite(r));
-            utile.then_some(((entamee == 0.0, pleines, tour), r, q))
-        })
-        .min_by_key(|x| x.0)
-        .map(|(_, r, q)| (r, q))
-}
-
-/// Où commencer le prochain chargement : après la dernière ressource à bord, dans le tour.
-fn apres(catalogue: &Catalogue, c: &Cargaison, depot: &Depot, ressources: &[IdRessource], suivante: u16) -> u16 {
-    let liste = voulues(catalogue, depot, ressources);
-    let n = liste.len();
-    if n == 0 {
-        return 0;
-    }
-    let debut = usize::from(suivante) % n;
-    let servies = (0..n).take_while(|k| c.quantite(liste[(debut + k) % n]) > VIDE).count();
-    ((debut + servies) % n) as u16
-}
-
 /// Fait avancer les navettes de largage (phase Decision, avant les décisions de vol) : garé au
 /// dépôt, il charge ; chargé et le plein fait, il largue ; rentré, il recommence. Le dépôt
 /// épuisé ou disparu, un ordre de se poser refusé : la navette s'arrête là, il tient.
@@ -227,7 +156,8 @@ pub fn enchainer(
                     if cargaison.lots.iter().all(|(_, q)| *q <= VIDE) {
                         fin = Some("plus rien à livrer au dépôt");
                     } else if plein {
-                        r.suivante = apres(&catalogue, cargaison, d, &r.ressources, r.suivante);
+                        r.suivante =
+                            crate::logistique::plateformes::apres(&catalogue, cargaison, d, &r.ressources, r.suivante);
                         r.etape = EtapeRotation::Largage;
                         r.parti = false;
                         **ordre = OrdreVol::Larguer { de: r.de, a: r.a };

@@ -25,7 +25,7 @@
 //! - **Moral** : le combat, les besoins pressants, les pertes et les corps le font baisser ;
 //!   le repos et un chef de groupe vivant à portée le remontent. Sous un seuil, la personne
 //!   se **débande** : elle n'obéit plus, ne tire plus, et fuit à l'opposé du zombie le plus
-//!   proche ([`but_voulu`]) jusqu'à retrouver un moral suffisant. Les traits de son régiment
+//!   proche ([`crate::unites::but_voulu`]) jusqu'à retrouver un moral suffisant. Les traits de son régiment
 //!   ([`beta1_common::catalogue::Regiment`]) réduisent ses pertes de moral et son seuil.
 //! - **Usure** : le combat, les pertes et les corps la font monter ; elle ne baisse qu'au
 //!   repos en **tile sûre** ([`tile_sure`]). Au-delà d'un seuil, la personne devient **blessé
@@ -268,14 +268,6 @@ impl Sante {
             experience: o(self.experience),
             etat,
         }
-    }
-}
-
-/// Point que l'unité veut rejoindre : sa fuite si elle se débande, sinon le but de son ordre.
-pub fn but_voulu(ordre: &Ordre, sante: Option<&Sante>) -> Option<Pos> {
-    match sante.and_then(|s| s.debandade) {
-        Some(fuite) => Some(fuite),
-        None => ordre.but(),
     }
 }
 
@@ -1800,16 +1792,5 @@ mod tests {
         assert!((froid_brut(&r, gel) - 1.0).abs() < 1e-6);
         let tempete = beta1_common::protocol::MeteoLocale { vent: [20, 0], pluie: 5, ..gel };
         assert!(froid_brut(&r, tempete) > 1.5);
-    }
-
-    #[test]
-    fn debandade_suit_la_fuite() {
-        let p = Pos { tile: TileId { ix: 1, iy: 2 }, local: [0.0, 0.0] };
-        let q = p.offset([100.0, 0.0]);
-        let mut s = Sante::neuve(None);
-        assert_eq!(but_voulu(&Ordre::Rejoindre { but: q }, Some(&s)), Some(q));
-        s.debandade = Some(p);
-        assert_eq!(but_voulu(&Ordre::Rejoindre { but: q }, Some(&s)), Some(p));
-        assert_eq!(but_voulu(&Ordre::Tenir, None), None);
     }
 }

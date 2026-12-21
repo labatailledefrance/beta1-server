@@ -38,8 +38,9 @@ use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::explosions::{Eclair, Explosion, perte};
 use crate::logistique::{Demande, Livraison, Service};
+use crate::tiles::terrain::places_a_pied;
 use crate::tiles::{TileActive, TilesActives};
-use crate::unites::{Deplacement, Deploiement, Intention, Mobile, OrdreJoueur, ReceptionOrdres, Unite, places_a_pied};
+use crate::unites::{Deplacement, Deploiement, Intention, Mobile, OrdreJoueur, ReceptionOrdres, Unite};
 use crate::zombies::DT;
 use beta1_common::catalogue::IMMOBILISE;
 

@@ -22,9 +22,10 @@
 //!   tick où il a au moins `batisseurs_min` bâtisseurs à pied d'œuvre, tous ses
 //!   matériaux, une emprise libre (ni zombie, ni unité, ni corps) et l'élément du
 //!   dessous bâti ; d'autant plus vite qu'il a de bâtisseurs, jusqu'au double du
-//!   minimum (deux fois plus vite). Une unité dans l'emprise : le plugin des unités
-//!   l'en écarte ([`Degager`]). Sans avancer depuis 2 min, ses bâtisseurs là, il est
-//!   bloqué (`C_BLOQUE`, alerte commune).
+//!   minimum (deux fois plus vite). Le plugin des unités, qui connaît leurs ordres et
+//!   leur santé, annonce les bâtisseurs ([`Batisseur`]) et les unités dans l'emprise
+//!   ([`Degager`]), qu'il en écarte. Sans avancer depuis 2 min, ses bâtisseurs là, il
+//!   est bloqué (`C_BLOQUE`, alerte commune).
 //! - **Bâtie** : les cases de 2 m que touche son emprise perdent le passage des
 //!   piétons et des zombies ; un élément dont le haut dépasse l'œil coupe aussi
 //!   la vue (on tire par-dessus un mur de HESCO, pas par-dessus un conteneur).
@@ -39,7 +40,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{ConstructionInitiale, IdConstruction, IdRessource, TypeConstruction};
+use beta1_common::catalogue::{ConstructionInitiale, IdConstruction, IdRessource, IdUnite, TypeConstruction};
 pub use beta1_common::emprise::{Emprise, TOLERANCE};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::RefPiste;
@@ -55,7 +56,7 @@ use crate::corps::Corps;
 use crate::logistique::{Demande, Livraison, Service};
 use crate::tiles::terrain::{CASE, P_EAU, P_PIETON};
 use crate::tiles::{Bloquer, MiseEnService, TileActive, TilesActives, fermer};
-use crate::unites::{Mobile, Ordre, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Unite};
+use crate::unites::{OrdreJoueur, ProchaineUnite, ReceptionOrdres};
 use crate::zombies::Zombies;
 
 /// Période des demandes de matériaux et de l'examen de l'emprise (ticks) : 1 s.
@@ -69,12 +70,12 @@ pub const PORTEE_TRAVAIL: f32 = 4.0;
 pub const ECART_PLACE: f32 = 1.2;
 /// Rayon de la zone d'un ordre `Batir` (m) : les chantiers ouverts dont le centre y est.
 pub const RAYON_ZONE: f32 = 60.0;
+/// Marge ajoutée au rayon de la zone d'une pose, au-delà de son élément le plus éloigné du centre (m).
+const MARGE_ZONE: f32 = 10.0;
 /// Hauteur de l'œil (m) : un élément dont le haut la dépasse coupe la vue.
 pub const HAUTEUR_OEIL: f32 = 1.8;
 /// Écart de centre (m) sous lequel un élément est posé sur un autre.
 pub const EMPILE: f32 = 0.1;
-/// Marge autour de l'emprise où une unité la gêne (m).
-pub const MARGE_UNITE: f32 = 0.3;
 
 /// Une construction posée : un chantier tant que son travail n'est pas fait, bâtie ensuite.
 #[derive(Component, Debug, Clone, PartialEq)]
@@ -153,13 +154,18 @@ pub fn commune_incinerateur(
     terrain?.communes.as_ref()?.code_10m(pos.local)
 }
 
-/// Une unité en `pos`, au cap `cap` (radians), gêne-t-elle l'emprise ? Un fantassin, si son
-/// point y est (à [`MARGE_UNITE`] près) ; un véhicule (son `gabarit`), si sa caisse la recouvre.
-pub fn gene(emprise: &Emprise, pos: Pos, cap: f32, gabarit: Option<crate::unites::Gabarit>) -> bool {
-    match gabarit {
-        Some(g) => Emprise::new(pos, beta1_common::protocol::cap_octet(cap), g.longueur, g.largeur).recouvre(emprise),
-        None => emprise.contient(pos, MARGE_UNITE),
-    }
+/// Zone d'un ordre `Construire` (ligne, plan) : le centre de ses éléments, et un rayon qui les
+/// couvre tous, [`RAYON_ZONE`] au moins ; `None` sans élément.
+pub fn zone_de_pose(elements: &[beta1_common::protocol::ElementPose]) -> Option<(Pos, f32)> {
+    let p0 = elements.first()?.pos;
+    let n = elements.len() as f32;
+    let s = elements.iter().fold([0.0f32; 2], |s, e| {
+        let v = p0.vector_to(e.pos);
+        [s[0] + v[0] / n, s[1] + v[1] / n]
+    });
+    let centre = p0.offset(s).normalized();
+    let loin = elements.iter().map(|e| centre.distance(e.pos)).fold(0.0f32, f32::max);
+    Some((centre, (loin + MARGE_ZONE).max(RAYON_ZONE)))
 }
 
 /// Un incinérateur est déjà posé dans la commune `commune` (en chantier ou bâti).
@@ -189,14 +195,29 @@ pub struct PoseJugee {
     pub refus: Vec<(u16, RefusChantier)>,
 }
 
-/// Des unités sont dans l'emprise d'un chantier (phase Logistique, une fois par seconde) : le
-/// plugin des unités les en écarte (réflexe d'écartement, D-02).
+/// Des unités sont dans l'emprise d'un chantier (phase Logistique, une fois par seconde, avant
+/// les travaux) : le plugin des unités, qui les y voit, l'annonce ; le chantier attend, et les
+/// unités s'en écartent (réflexe d'écartement, D-02).
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct Degager {
     /// Numéro du chantier.
     pub chantier: u32,
     /// Son emprise.
     pub emprise: Emprise,
+}
+
+/// Un bâtisseur à son chantier, en état de travailler (phase Logistique, avant les travaux) :
+/// le plugin des unités, qui connaît ses ordres et sa santé, l'annonce à chaque tick.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Batisseur {
+    /// Numéro du chantier.
+    pub chantier: u32,
+    /// Type d'unité.
+    pub genre: IdUnite,
+    /// Où il est.
+    pub pos: Pos,
+    /// Chance de rendement que lui donne son expérience (A-18).
+    pub bonus: f32,
 }
 
 /// Demandes de matériaux des chantiers : après les pleins des véhicules, avant le service.
@@ -232,6 +253,7 @@ impl Plugin for ConstructionsPlugin {
             .init_resource::<VueConstructions>()
             .add_message::<PoseJugee>()
             .add_message::<Degager>()
+            .add_message::<Batisseur>()
             .insert_resource(ConstructionsEnAttente(attente))
             // Avant les groupes, les aéronefs et les zombies : ils ne se posent pas dans un mur.
             .add_systems(
@@ -626,10 +648,10 @@ fn demander_materiaux(
     }
 }
 
-/// Reçoit les matériaux, compte les bâtisseurs, fait avancer le travail, d'autant plus vite
-/// qu'ils sont nombreux (jusqu'au double du minimum) ; une construction qui s'achève ferme ses
-/// cases. Une fois par seconde, les unités dans l'emprise d'un chantier sont signalées au plugin
-/// des unités, qui les en écarte ([`Degager`]).
+/// Reçoit les matériaux, compte les bâtisseurs ([`Batisseur`]), fait avancer le travail,
+/// d'autant plus vite qu'ils sont nombreux (jusqu'au double du minimum) ; une construction qui
+/// s'achève ferme ses cases. Une fois par seconde, l'emprise d'un chantier est examinée : des
+/// unités ([`Degager`]), des zombies ou des corps l'occupent, il attend.
 #[allow(clippy::too_many_arguments)]
 fn travailler(
     tick: Res<Tick>,
@@ -637,29 +659,21 @@ fn travailler(
     mut livraisons: MessageReader<Livraison>,
     actives: Res<TilesActives>,
     (zombies, corps): (Query<&Zombies>, Res<Corps>),
-    unites: Query<(&Unite, &Mobile, &Ordre, Option<&crate::sante::Sante>)>,
+    (mut lus, mut occupes): (MessageReader<Batisseur>, MessageReader<Degager>),
     mut constructions: Query<&mut Construction>,
     mut baties: ResMut<CasesBaties>,
-    (mut bloquer, mut degager): (MessageWriter<Bloquer>, MessageWriter<Degager>),
+    mut bloquer: MessageWriter<Bloquer>,
 ) {
     let mut recues: BTreeMap<u32, Vec<(IdRessource, f32)>> = BTreeMap::new();
     for l in livraisons.read().filter(|l| l.chantier) {
         recues.entry(l.demandeur).or_default().push((l.ressource, l.quantite));
     }
-    // Bâtisseurs à pied d'œuvre, par chantier ; positions de toutes les unités (emprise libre).
-    // Un inapte ou un homme en débandade ne travaille pas ; l'expérience donne du rendement (A-18).
-    let mut batisseurs: BTreeMap<u32, Vec<(beta1_common::catalogue::IdUnite, Pos, f32)>> = BTreeMap::new();
-    let mut positions: Vec<(Pos, f32, Option<crate::unites::Gabarit>)> = Vec::new();
-    let rendement = catalogue.sante().map_or(0.0, |r| r.rendement_xp);
-    for (u, m, o, sante) in &unites {
-        positions.push((m.pos, m.cap, crate::unites::Gabarit::de(&catalogue, u.genre)));
-        if let Ordre::Batir { chantier: Some(n), .. } = *o
-            && sante.is_none_or(|s| s.peut_travailler())
-        {
-            let bonus = sante.map_or(0.0, |s| s.experience * rendement);
-            batisseurs.entry(n).or_default().push((u.genre, m.pos, bonus));
-        }
+    // Bâtisseurs à pied d'œuvre, par chantier, dans l'ordre où le plugin des unités les annonce.
+    let mut batisseurs: BTreeMap<u32, Vec<(IdUnite, Pos, f32)>> = BTreeMap::new();
+    for b in lus.read() {
+        batisseurs.entry(b.chantier).or_default().push((b.genre, b.pos, b.bonus));
     }
+    let occupes: BTreeSet<u32> = occupes.read().map(|d| d.chantier).collect();
     let graine = catalogue.hash_court();
     let examen = tick.0.is_multiple_of(PERIODE);
     let mut liste: Vec<Mut<Construction>> = constructions.iter_mut().collect();
@@ -668,7 +682,6 @@ fn travailler(
     let baties_avant: Vec<(IdConstruction, u8, u8, Pos)> =
         liste.iter().filter(|c| c.batie()).map(|c| (c.genre, c.cap, c.niveau, c.pos)).collect();
     let mut a_bloquer: BTreeMap<(TileId, bool), Vec<u32>> = BTreeMap::new();
-    let mut a_degager = Vec::new();
     for c in liste.iter_mut() {
         if c.batie() {
             continue;
@@ -710,11 +723,7 @@ fn travailler(
         // du dessous, le chantier attend aussi, sans que son emprise soit occupée.
         let mut occupee = c.drapeaux & C_OCCUPEE != 0;
         if examen {
-            let unites_dedans = !par_dessus(t) && positions.iter().any(|&(p, cap, g)| gene(&emprise, p, cap, g));
-            if unites_dedans {
-                a_degager.push(Degager { chantier: c.numero, emprise });
-            }
-            occupee = unites_dedans
+            occupee = occupes.contains(&c.numero)
                 || emprise.cases().iter().any(|(id, k)| {
                     actives
                         .0
@@ -765,7 +774,6 @@ fn travailler(
         }
     }
     bloquer.write_batch(a_bloquer.into_iter().map(|((tile, vue), cases)| Bloquer { tile, cases, vue }));
-    degager.write_batch(a_degager);
 }
 
 /// Centre de la case de 2 m `k` (`j * 500 + i`) de la tile `tile`.

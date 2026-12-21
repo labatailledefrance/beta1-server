@@ -28,8 +28,6 @@ use beta1_common::protocol::{CASE_CORPS, CASES_CORPS};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::logistique::Service;
-use crate::sante::{AU_TRAVAIL, Sante};
-use crate::unites::{EtapeIncineration, Mobile, Ordre, Unite};
 
 /// Des corps tombent à cet endroit.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
@@ -150,6 +148,18 @@ pub fn case(local: [f32; 2]) -> Option<u16> {
     ((0.0..g).contains(&i) && (0.0..g).contains(&j)).then(|| (j as usize * CASES_CORPS + i as usize) as u16)
 }
 
+/// Une unité qui ramasse des corps là où elle est (phase Logistique, à chaque période de santé,
+/// avant le ramassage) : le plugin des unités, qui connaît ses ordres et sa santé, l'annonce.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Ramasseur {
+    /// Numéro de l'unité.
+    pub unite: u32,
+    /// Zone qu'elle décontamine (A-16) ; `None` : elle cherche un corps pour un incinérateur.
+    pub zone: Option<Pos>,
+    /// Où elle ramasse.
+    pub but: Pos,
+}
+
 /// Comptage des corps tombés (phase Nettoyage) : qui écrit [`Tombe`] en Nettoyage se range avant.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Comptage;
@@ -160,6 +170,7 @@ pub struct CorpsPlugin;
 impl Plugin for CorpsPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Tombe>()
+            .add_message::<Ramasseur>()
             .add_message::<CorpsRamasses>()
             .add_message::<CorpsPris>()
             .init_resource::<Corps>()
@@ -175,18 +186,18 @@ fn compter(tick: Res<Tick>, mut lus: MessageReader<Tombe>, mut corps: ResMut<Cor
     }
 }
 
-/// Une fois par seconde, ceux qui décontaminent ramassent des corps sur leur case, par numéro
-/// croissant : chacun un corps avec la chance que donne le débit des règles de santé. Ceux
-/// d'un incinérateur qui cherchent un corps aussi : ils le portent ensuite ([`CorpsPris`]).
+/// Une fois par seconde, ceux qui ramassent des corps sur leur case ([`Ramasseur`]), par numéro
+/// croissant : chacun un corps avec la chance que donne le débit des règles de santé. Ceux qui
+/// décontaminent les mettent en tas ([`CorpsRamasses`]) ; ceux d'un incinérateur les portent
+/// ensuite ([`CorpsPris`]).
 fn ramasser(
-    tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
-    scenario: Res<ScenarioEnCours>,
-    unites: Query<(&Unite, &Mobile, &Ordre, &Sante)>,
+    (tick, catalogue, scenario): (Res<Tick>, Res<Catalogue>, Res<ScenarioEnCours>),
+    mut lus: MessageReader<Ramasseur>,
     mut corps: ResMut<Corps>,
     mut ramasses: MessageWriter<CorpsRamasses>,
     mut pris: MessageWriter<CorpsPris>,
 ) {
+    let mut liste: Vec<(u32, Option<Pos>, Pos)> = lus.read().map(|r| (r.unite, r.zone, r.but)).collect();
     if !tick.0.is_multiple_of(crate::sante::PERIODE) {
         return;
     }
@@ -194,20 +205,6 @@ fn ramasser(
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let chance = r.debit_decontamination * crate::sante::PERIODE as f32
         / (60.0 * beta1_common::protocol::TICKS_PER_SECOND as f32);
-    let mut liste: Vec<_> = unites
-        .iter()
-        .filter_map(|(u, m, o, s)| match *o {
-            Ordre::Decontaminer { zone, but: Some(b) } if s.peut_travailler() && m.pos.distance(b) < AU_TRAVAIL => {
-                Some((u.numero, Some(zone), b))
-            }
-            Ordre::Incinerer { etape: EtapeIncineration::Cherche, but: Some(b), .. }
-                if s.peut_travailler() && m.pos.distance(b) < AU_TRAVAIL =>
-            {
-                Some((u.numero, None, b))
-            }
-            _ => None,
-        })
-        .collect();
     liste.sort_unstable_by_key(|x| x.0);
     for (numero, zone, b) in liste {
         let x = beta1_common::rng::uniform(beta1_common::rng::hash3(graine ^ 0x434f_5250, u64::from(numero), tick.0));
