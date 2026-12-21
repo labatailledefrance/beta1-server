@@ -464,8 +464,8 @@ fn broadcast_state(
         ResMut<VueArmes>,
         ResMut<Evenements>,
     ),
-    (constructions, alertes, organigramme, actions): (
-        Res<VueConstructions>,
+    ((constructions, coupures), alertes, organigramme, actions): (
+        (Res<VueConstructions>, Res<crate::routes::vue::VueCoupures>),
         Res<Alertes>,
         Res<OrganigrammeVu>,
         Res<crate::actions::ActionsEnCours>,
@@ -527,6 +527,7 @@ fn broadcast_state(
         votes: v.votes.clone(),
         dissuasion: v.dissuasion.clone(),
         degats: v.degats.1.clone(),
+        coupures: coupures.0.clone(),
     };
     if tick.0.is_multiple_of(PERIODE_DENSITES) {
         inst.feux = feux_vus(&shared, &incendies, &mut v.feux);

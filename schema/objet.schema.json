@@ -1157,6 +1157,17 @@
           "default": 300.0,
           "maximum": 5000.0,
           "minimum": 0.0
+        },
+        "remise": {
+          "description": "Remise en état (B-05) : bâtie, elle comble les cratères dont le centre est sous son\nemprise, ou répare les ponts qu'elle touche, puis disparaît ; un seul niveau.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RemiseConstruction"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -2975,6 +2986,21 @@
         }
       },
       "additionalProperties": false
+    },
+    "RemiseConstruction": {
+      "description": "Ce que remet en état une construction (B-05).",
+      "oneOf": [
+        {
+          "description": "Comblement des cratères.",
+          "type": "string",
+          "const": "cratere"
+        },
+        {
+          "description": "Réparation des ponts.",
+          "type": "string",
+          "const": "pont"
+        }
+      ]
     },
     "Ressource": {
       "description": "Ressource (RESOURCES.md). Son nom affiché, nom exact de RESOURCES.md, est le texte\n`ressource-<identifiant>`. Masse et volume d'une unité de compte, emballage compris :\nordres de grandeur, à vérifier (D-06).",

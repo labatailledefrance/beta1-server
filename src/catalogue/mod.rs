@@ -597,30 +597,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             None => None,
         };
         // Les identifiants sont triés, donc leurs indices aussi.
-        constructions.push(TypeConstruction {
-            id: id.clone(),
-            categorie: match c.categorie {
-                objets::CategorieConstruction::Defenses => Categorie::Defenses,
-                objets::CategorieConstruction::Franchissement => Categorie::Franchissement,
-                objets::CategorieConstruction::Soutien => Categorie::Soutien,
-            },
-            longueur: c.longueur as f32,
-            largeur: c.largeur as f32,
-            hauteur: c.hauteur as f32,
-            niveaux: c.niveaux,
-            cout,
-            batisseurs,
-            batisseurs_min: c.batisseurs_min,
-            duree: (c.duree * 60.0) as f32,
-            portee_materiaux: c.portee_materiaux as f32,
-            franchissable: c.franchissable,
-            emplacement: c
-                .emplacement
-                .as_ref()
-                .map(|e| Emplacement { portee: e.portee as f32, gabarit: gabarit(e.gabarit) }),
-            hopital: c.hopital.as_ref().map(|h| Hopital { lits: h.lits, rayon: h.rayon as f32 }),
-            incinerateur,
-        });
+        constructions.push(c.compiler(id, batisseurs, cout, incinerateur));
     }
     if constructions.len() > u16::MAX as usize {
         erreurs.ajouter(racine, "plus de 65 535 types de constructions");
