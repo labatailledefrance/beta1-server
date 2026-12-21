@@ -14,6 +14,7 @@ use beta1_common::catalogue::{
     IdFormation, IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, NavireInitial,
 };
 use beta1_common::codec::{Invalid, Reader, Result, Writer};
+use beta1_common::emprise::Emprise;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::RefPiste;
 use beta1_common::protocol::{
@@ -31,12 +32,12 @@ pub trait Sauver: Sized {
 /// Déclare [`Sauver`] pour une structure, champ par champ, dans l'ordre donné.
 macro_rules! sauver_struct {
     ($t:ty { $($champ:ident),* $(,)? }) => {
-        impl $crate::sauvegarde::format::Sauver for $t {
+        impl $crate::etat::format::Sauver for $t {
             fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
-                $( $crate::sauvegarde::format::Sauver::ecrire(&self.$champ, w); )*
+                $( $crate::etat::format::Sauver::ecrire(&self.$champ, w); )*
             }
             fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
-                Ok(Self { $( $champ: $crate::sauvegarde::format::Sauver::lire(r)?, )* })
+                Ok(Self { $( $champ: $crate::etat::format::Sauver::lire(r)?, )* })
             }
         }
     };
@@ -47,12 +48,12 @@ pub(crate) use sauver_struct;
 macro_rules! sauver_newtype {
     ($($t:ident),* $(,)?) => {
         $(
-            impl $crate::sauvegarde::format::Sauver for $t {
+            impl $crate::etat::format::Sauver for $t {
                 fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
-                    $crate::sauvegarde::format::Sauver::ecrire(&self.0, w);
+                    $crate::etat::format::Sauver::ecrire(&self.0, w);
                 }
                 fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
-                    Ok($t($crate::sauvegarde::format::Sauver::lire(r)?))
+                    Ok($t($crate::etat::format::Sauver::lire(r)?))
                 }
             }
         )*
@@ -229,6 +230,7 @@ impl<T: Sauver, const N: usize> Sauver for [T; N] {
 
 sauver_struct!(TileId { ix, iy });
 sauver_struct!(Pos { tile, local });
+sauver_struct!(Emprise { centre, axe, demi });
 sauver_struct!(RefPiste { tile, rang });
 sauver_struct!(Patrouille { centre, rayon, axe, forme });
 sauver_struct!(GroupeInitial { position, cap, membres, rayon_degage, regiment, navire });

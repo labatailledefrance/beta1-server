@@ -61,12 +61,6 @@ impl Ponts {
             .collect();
         self.0.iter().filter(|(_, t)| t.aretes.iter().any(|a| pres.contains(a))).map(|(&k, _)| k).collect()
     }
-
-    /// Empreinte, pour le hash d'état.
-    pub fn empreinte(&self, h: u64) -> u64 {
-        use beta1_common::rng::hash3;
-        self.0.iter().fold(h, |h, (&k, t)| hash3(h, u64::from(k), u64::from(t.perte) << 32 | t.aretes.len() as u64))
-    }
 }
 
 /// Corde d'une arête : premier et dernier point (1/16 m).
@@ -247,5 +241,5 @@ pub fn milieu(r: &Reseau, t: &Traversee) -> Option<Pos> {
     (n > 0.0).then(|| depuis_absolue(s[0] / (32.0 * n), s[1] / (32.0 * n)))
 }
 
-crate::sauvegarde::format::sauver_struct!(Traversee { aretes, perte });
-crate::sauvegarde::format::sauver_newtype!(Ponts);
+crate::etat::format::sauver_struct!(Traversee { aretes, perte });
+crate::etat::format::sauver_newtype!(Ponts);

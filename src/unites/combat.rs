@@ -864,8 +864,8 @@ pub fn arriver(
     }
 }
 
-crate::sauvegarde::format::sauver_struct!(Feu { armes, tourelle });
-crate::sauvegarde::format::sauver_struct!(CoupEnVol {
+crate::etat::format::sauver_struct!(Feu { armes, tourelle });
+crate::etat::format::sauver_struct!(CoupEnVol {
     arrivee,
     depart,
     tireur,
@@ -877,7 +877,7 @@ crate::sauvegarde::format::sauver_struct!(CoupEnVol {
     rayon,
     incendiaire
 });
-crate::sauvegarde::format::sauver_struct!(EtatArme { attente, rafale, tires, munitions, cible, dernier, total });
+crate::etat::format::sauver_struct!(EtatArme { attente, rafale, tires, munitions, cible, dernier, total });
 
 /// Une fois par seconde, les unités armées à l'arrêt demandent les munitions qui manquent à leurs armes.
 pub fn demander_munitions(

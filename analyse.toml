@@ -8,8 +8,9 @@
 fonction_max = 150
 fichier_max = 2000
 # Hors du calcul des cycles : la racine de composition (app) et les modules qui connaissent tous
-# les domaines par construction (instantanés, hash d'état, télémétrie, profilage).
-transversaux = ["app", "main", "lib", "racine", "sauvegarde", "determinisme", "telemetrie", "profilage"]
+# les domaines par construction (télémétrie, profilage). Les instantanés et le hash d'état n'en
+# connaissent aucun : chacun inscrit son état (module etat).
+transversaux = ["app", "main", "lib", "racine", "telemetrie", "profilage"]
 # Deux fonctions d'au moins 15 lignes, semblables à 80 % : un doublon.
 doublon_min = 0.8
 doublon_lignes = 15

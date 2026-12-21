@@ -201,7 +201,7 @@ pub struct ChampsSauves {
     /// Calculs en cours : (tick de reprise, sources).
     pub en_cours: [Option<(u64, Vec<[i32; 2]>)>; 2],
 }
-crate::sauvegarde::format::sauver_struct!(ChampsSauves { sources, en_cours });
+crate::etat::format::sauver_struct!(ChampsSauves { sources, en_cours });
 
 /// Les deux champs en service et ceux en cours de calcul.
 #[derive(Resource, Default)]

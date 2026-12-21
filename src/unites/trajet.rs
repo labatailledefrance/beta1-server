@@ -401,7 +401,7 @@ fn demande(
     })
 }
 
-crate::sauvegarde::format::sauver_struct!(Trajet { pour, pas, arrivee, echec, reste, detour_apres, version, arcs });
+crate::etat::format::sauver_struct!(Trajet { pour, pas, arrivee, echec, reste, detour_apres, version, arcs });
 
 #[cfg(test)]
 mod tests {

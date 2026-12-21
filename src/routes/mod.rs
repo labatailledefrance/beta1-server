@@ -37,6 +37,7 @@ use bevy::prelude::*;
 
 use crate::app::{Phase, Tick};
 use crate::catalogue::{Catalogue, ClasseItineraire};
+use crate::etat::Inscrire;
 pub use coupures::{Coupures, ReseauModifie};
 pub use reseau::{Accroche, Chemin, PointRoute, Reseau};
 
@@ -105,6 +106,7 @@ pub struct RoutesPlugin {
 
 impl Plugin for RoutesPlugin {
     fn build(&self, app: &mut App) {
+        app.inscrire_ressource::<Coupures>("routes.coupures").inscrire_ressource::<ponts::Ponts>("routes.ponts");
         app.init_resource::<Routes>()
             .init_resource::<Chargement>()
             .init_resource::<Coupures>()

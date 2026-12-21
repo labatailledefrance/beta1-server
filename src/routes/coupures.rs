@@ -22,8 +22,6 @@ use std::sync::Arc;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 
-use beta1_common::rng::hash3;
-
 use super::{Reseau, Routes};
 use crate::app::Tick;
 use crate::catalogue::{Catalogue, ClasseItineraire};
@@ -90,6 +88,11 @@ impl Coupures {
         &self.appliquees
     }
 
+    /// Application en cours : tick de bascule, (arête, classes coupées) visées.
+    pub fn en_cours(&self) -> Option<&(u64, Vec<(u32, u64)>)> {
+        self.en_cours.as_ref()
+    }
+
     /// Ce qu'il faut changer au réseau pour qu'il suive les causes, une fois l'application en
     /// cours faite : (arête, classes coupées), arêtes croissantes ; `0` rouvre.
     fn a_changer(&self) -> Vec<(u32, u64)> {
@@ -141,26 +144,6 @@ impl Coupures {
         // Les causes posées depuis sont comparées de nouveau.
         self.a_revoir = true;
         r
-    }
-
-    /// Empreinte, pour le hash d'état.
-    pub fn empreinte(&self, mut h: u64) -> u64 {
-        for (c, v) in &self.causes {
-            h = match *c {
-                Cause::Pont(e) => hash3(h, 1, u64::from(e)),
-                Cause::Cratere(id) => hash3(h, 2, id),
-            };
-            for &(e, m) in v {
-                h = hash3(h, u64::from(e), m);
-            }
-        }
-        for (&e, &m) in &self.appliquees {
-            h = hash3(h, u64::from(e), m);
-        }
-        if let Some((t, v)) = &self.en_cours {
-            h = hash3(h, *t, v.len() as u64);
-        }
-        h
     }
 }
 
@@ -252,7 +235,7 @@ pub fn creuser(
 }
 
 // Instantané : les causes, ce qui est appliqué, l'application en cours (relancée à la reprise).
-impl crate::sauvegarde::format::Sauver for Cause {
+impl crate::etat::format::Sauver for Cause {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
         match *self {
             Cause::Pont(e) => {
@@ -274,17 +257,16 @@ impl crate::sauvegarde::format::Sauver for Cause {
     }
 }
 
-/// Coupures, telles que l'instantané les garde.
-pub type CoupuresSauvees = (BTreeMap<Cause, Vec<(u32, u64)>>, BTreeMap<u32, u64>, Option<(u64, Vec<(u32, u64)>)>);
-
-impl Coupures {
-    /// Pour l'instantané.
-    pub fn sauvees(&self) -> CoupuresSauvees {
-        (self.causes.clone(), self.appliquees.clone(), self.en_cours.clone())
+/// Le calcul en cours est relancé à la mise en service du réseau.
+impl crate::etat::format::Sauver for Coupures {
+    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
+        self.causes.ecrire(w);
+        self.appliquees.ecrire(w);
+        self.en_cours.ecrire(w);
     }
-    /// Reprise d'un instantané : le calcul en cours est relancé à la mise en service du réseau.
-    pub fn reprendre((causes, appliquees, en_cours): CoupuresSauvees) -> Coupures {
-        Coupures { causes, appliquees, en_cours, tache: None, a_revoir: true }
+    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
+        let (causes, appliquees) = (BTreeMap::lire(r)?, BTreeMap::lire(r)?);
+        Ok(Coupures { causes, appliquees, en_cours: Option::lire(r)?, tache: None, a_revoir: true })
     }
 }
 

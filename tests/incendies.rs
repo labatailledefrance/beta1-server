@@ -28,24 +28,28 @@ fn monde(veg: u8, meteo: MeteoLocale, threads: usize) -> App {
     monde_de(meteo, threads, |t| commun::tile_vegetation(t, veg))
 }
 
-fn monde_de(meteo: MeteoLocale, threads: usize, fabrique: impl Fn(TileId) -> Vec<u8>) -> App {
+fn monde_de(m: MeteoLocale, threads: usize, fabrique: impl Fn(TileId) -> Vec<u8>) -> App {
     let d = commun::dossier();
     commun::publication_de(&d, &[&[O, C, E]], fabrique);
     let p = Arc::new(Publication::ouvrir(&d, 4).unwrap());
-    let mut m: Monde = commun::monde(Some(p), vec![O, C, E]);
-    if let Some(s) = &mut m.scenario {
+    let mut x: Monde = commun::monde(Some(p), vec![O, C, E]);
+    if let Some(s) = &mut x.scenario {
         s.densite_zombies = 0.0;
     }
-    let mut a = app::app(m, threads, false);
+    let mut a = app::app(x, threads, false);
     app::avancer_de(&mut a, 2);
-    // Prévision uniforme sur la Bretagne.
+    meteo(&mut a, m);
+    app::avancer_de(&mut a, 20);
+    a
+}
+
+/// Prévision uniforme sur la Bretagne.
+fn meteo(a: &mut App, m: MeteoLocale) {
     let depart = a.world().resource::<Horloge>().depart;
     let g = Grille { sud: 46_000, ouest: -7_000, pas: 500, lignes: 8, colonnes: 12 };
     let mut pr = Prevision::new(depart - 3_600_000, 6 * 3_600_000, 4, vec![g]).unwrap();
-    pr.valeurs.iter_mut().for_each(|v| *v = meteo);
+    pr.valeurs.iter_mut().for_each(|v| *v = m);
     a.world_mut().resource_mut::<Meteo>().prevision = Some(Arc::new(pr));
-    app::avancer_de(&mut a, 20);
-    a
 }
 
 /// Sec, vent d'ouest de 6 m/s (l'air va vers l'est).
@@ -130,6 +134,41 @@ fn le_feu_est_deterministe() {
     assert_eq!(hash(1), hash(8));
 }
 
+/// Un feu de lande sous le vent passe d'une tile active à une tile inerte : repris d'un instantané,
+/// il y brûle au même rythme. Le combustible, qui n'est pas sauvé, se relit avant le premier tick.
+#[test]
+fn reprise_exacte_d_un_incendie_en_tile_inerte() {
+    let d = commun::dossier();
+    commun::publication_de(&d, &[&[O, C, E]], |t| commun::tile_foret(t, LANDE));
+    let p = Arc::new(Publication::ouvrir(&d, 4).unwrap());
+    let monde = |reprise| {
+        let mut m = commun::monde(Some(p.clone()), vec![C]);
+        m.reprise = reprise;
+        m
+    };
+    let mut a = app::app(monde(None), 2, false);
+    commun::maintenir(&mut a, vec![C]);
+    app::avancer_de(&mut a, 2);
+    meteo(&mut a, SEC);
+    app::avancer_de(&mut a, 20);
+    a.world_mut().write_message(Allumage { pos: Pos { tile: C, local: [470.0, 100.0] } });
+    let touche = |a: &App, t| a.world().resource::<Incendies>().tuile(t).is_some_and(|f| f.nb_en_feu > 0);
+    while !touche(&a, E) {
+        app::avancer_de(&mut a, 1);
+        assert!(a.world().resource::<app::Tick>().0 < 20 * 600, "le feu n'atteint pas la tile inerte");
+    }
+    // Le feu vient d'y entrer, puis il y court.
+    for _ in 0..2 {
+        let mut b = app::app(monde(Some(commun::instantane(&mut a))), 8, false);
+        commun::maintenir(&mut b, vec![C]);
+        app::verifier(&mut b).unwrap();
+        // La météo n'est pas de l'état : la même prévision, comme le serveur la relit au démarrage.
+        let prevision = a.world().resource::<Meteo>().prevision.clone();
+        b.world_mut().resource_mut::<Meteo>().prevision = prevision;
+        commun::avancer_ensemble(&mut a, &mut b, 20 * 30);
+    }
+}
+
 /// Une bombe larguée est une unité en vol : numéro neuf dans la suite des unités, position
 /// qui descend vers le point d'impact, puis explosion au tick prévu et retrait.
 #[test]
@@ -167,4 +206,54 @@ fn la_bombe_en_vol_a_un_numero_et_descend() {
     }
     assert_eq!(a.world().resource::<Tick>().0, b.impact);
     assert_eq!(a.world().resource::<Bilan>().explosions, 1);
+}
+
+/// Sonde sur les vraies tiles du Finistère (publication locale, sautée sans elle ; lancée à la
+/// main : `cargo test --release --test incendies -- --ignored --nocapture`) : ce que coûte au
+/// tick l'instantané d'un très grand incendie, celui d'un tir de M51 à dix têtes.
+#[test]
+#[ignore]
+fn sonde_instantane_d_une_frappe_nucleaire() {
+    use beta1_server::catalogue::Catalogue;
+    use beta1_server::explosions::Tir;
+    use std::time::Instant;
+
+    let racine =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/generated/beta1-local-tiles/0de50050-marees");
+    if !racine.join("COMPLET").is_file() {
+        eprintln!("pas de publication locale : sonde sautée");
+        return;
+    }
+    let p = Arc::new(Publication::ouvrir(&racine, 8).unwrap());
+    let mut a = app::app(commun::monde(Some(p), vec![]), 8, false);
+    a.insert_resource(beta1_server::determinisme::HashParTick(false));
+    app::avancer_de(&mut a, 2);
+    meteo(&mut a, SEC);
+    let bombe = a.world().resource::<Catalogue>().id_bombe("m51").unwrap();
+    for k in 0..10 {
+        let pos = Pos::new(170 + 15 * (k % 5), 6810 + 15 * (k / 5), 0.0, 0.0);
+        a.world_mut().write_message(Tir { pos, bombe, tick: 100, id: k as u64 });
+    }
+    app::avancer_de(&mut a, 110);
+    for minutes in [0, 2, 5] {
+        app::avancer_de(&mut a, 20 * 60 * minutes);
+        let inc = a.world().resource::<Incendies>();
+        let (tiles, feu, brulees, agenda) = (inc.nb_tiles(), inc.nb_en_feu(), inc.nb_brulees(), inc.programmes());
+        let t = Instant::now();
+        let copie = inc.clone();
+        let clone = t.elapsed();
+        drop(copie);
+        let t = Instant::now();
+        let etat = beta1_server::etat::relever(a.world_mut());
+        let releve = t.elapsed();
+        let t = Instant::now();
+        let mut w = beta1_common::codec::Writer::default();
+        etat.ecrire(&mut w);
+        eprintln!(
+            "{minutes} min : {tiles} tiles, {feu} en feu, {brulees} brûlées, {agenda} programmés ; clone {clone:.1?}, \
+             relevé {releve:.1?}, écriture {:.1?}, {} Mo",
+            t.elapsed(),
+            w.buf.len() / 1_000_000
+        );
+    }
 }

@@ -24,7 +24,7 @@ use beta1_common::rng::hash3;
 
 use super::{Zombie, Zombies};
 use crate::catalogue::IdZombie;
-use crate::sauvegarde::format::Sauver;
+use crate::etat::format::Sauver;
 use crate::tiles::{Donnees, TileActive, TileDesactivee};
 
 /// Octets par zombie rangé : x et y (u16, 1/64 m depuis le coin sud-ouest), cap (u8, 1/256

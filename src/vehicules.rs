@@ -36,6 +36,7 @@ use beta1_common::protocol::Consigne;
 use crate::aeronefs::{Debarque, DemandeEmbarquement, Embarque, PORTEE_EMBARQUEMENT, SoutesAeronefs};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
+use crate::etat::Inscrire;
 use crate::explosions::{Eclair, Explosion, perte};
 use crate::logistique::{Demande, Livraison, Service};
 use crate::tiles::terrain::places_a_pied;
@@ -100,10 +101,6 @@ impl Avaries {
     pub fn detruit(&self, numero: u32) -> bool {
         self.perte(numero) == u8::MAX
     }
-    /// Empreinte, pour le hash d'état.
-    pub fn empreinte(&self, h: u64) -> u64 {
-        self.0.iter().fold(h, |h, (&n, &p)| beta1_common::rng::hash3(h, u64::from(n), u64::from(p)))
-    }
 }
 
 /// Écart type (log) des seuils de souffle d'un véhicule à l'autre.
@@ -160,6 +157,9 @@ pub struct PleinsVehicules;
 
 impl Plugin for VehiculesPlugin {
     fn build(&self, app: &mut App) {
+        app.inscrire_composant::<Unite, Carburant>("vehicules.carburant")
+            .inscrire_composant::<Unite, Passagers>("vehicules.passagers")
+            .inscrire_ressource::<Avaries>("vehicules.avaries");
         app.add_message::<BruitMoteur>()
             .init_resource::<Avaries>()
             .add_systems(FixedUpdate, souffler.in_set(crate::explosions::Effets))
@@ -372,6 +372,6 @@ fn recevoir_plein(
     }
 }
 
-crate::sauvegarde::format::sauver_struct!(Carburant { litres, au_plein });
-crate::sauvegarde::format::sauver_struct!(Passagers { liste, debarquer, sortants });
-crate::sauvegarde::format::sauver_newtype!(Avaries);
+crate::etat::format::sauver_struct!(Carburant { litres, au_plein });
+crate::etat::format::sauver_struct!(Passagers { liste, debarquer, sortants });
+crate::etat::format::sauver_newtype!(Avaries);

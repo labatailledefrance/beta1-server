@@ -36,10 +36,10 @@ use beta1_common::emprise::Emprise;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::nucleaire::{CAL_CM2, PSI};
 use beta1_common::protocol::{ExplosionNucleaire, NUCLEAIRES_MAX};
-use beta1_common::rng::hash3;
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, Charge, Eclats, IdBombe};
+use crate::etat::Inscrire;
 use crate::meteo::{Horloge, Meteo};
 use crate::tiles::Donnees;
 
@@ -216,27 +216,14 @@ pub fn perte(psi: f32, [s1, s2]: [f32; 2]) -> u8 {
     }
 }
 
-/// Empreinte des explosions à venir, des explosions nucléaires et des cratères, pour le hash d'état.
-pub fn empreinte(mut h: u64, a_venir: &AVenir, nucleaires: &Nucleaires, crateres: &Crateres) -> u64 {
-    use crate::determinisme::pos_bits;
-    for x in &nucleaires.0 {
-        h = hash3(h ^ pos_bits(x.pos), x.tick, x.graine);
-        h = hash3(h, u64::from(x.kt.to_bits()) | u64::from(x.hauteur.to_bits()) << 32, u64::from(x.z.to_bits()));
-    }
-    for x in &a_venir.0 {
-        h = hash3(h ^ pos_bits(x.pos), x.tick, x.id ^ u64::from(x.charge.rendement.to_bits()) << 32);
-    }
-    for c in &crateres.0 {
-        h = hash3(h ^ pos_bits(c.pos), c.tick, c.id ^ u64::from(c.rayon.to_bits()) << 32);
-    }
-    h
-}
-
 /// Plugin des explosions.
 pub struct ExplosionsPlugin;
 
 impl Plugin for ExplosionsPlugin {
     fn build(&self, app: &mut App) {
+        app.inscrire_ressource::<Nucleaires>("explosions.nucleaires")
+            .inscrire_ressource::<AVenir>("explosions.a_venir")
+            .inscrire_ressource::<Crateres>("explosions.crateres");
         app.init_resource::<Nucleaires>()
             .init_resource::<AVenir>()
             .init_resource::<Crateres>()
@@ -400,7 +387,7 @@ pub fn seuils_victimes(catalogue: &Catalogue) -> Seuils {
 }
 
 // Instantané : les explosions à venir, et les explosions nucléaires, toutes, même à venir.
-impl crate::sauvegarde::format::Sauver for ExplosionNucleaire {
+impl crate::etat::format::Sauver for ExplosionNucleaire {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
         self.pos.ecrire(w);
         for v in [self.kt, self.hauteur, self.humide, self.visibilite, self.z] {
@@ -416,7 +403,7 @@ impl crate::sauvegarde::format::Sauver for ExplosionNucleaire {
         Ok(ExplosionNucleaire { pos, kt, hauteur, humide, visibilite, z, tick: u64::lire(r)?, graine: u64::lire(r)? })
     }
 }
-impl crate::sauvegarde::format::Sauver for beta1_common::nucleaire::Explosion {
+impl crate::etat::format::Sauver for beta1_common::nucleaire::Explosion {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
         self.kt.ecrire(w);
         self.hauteur.ecrire(w);
@@ -427,18 +414,10 @@ impl crate::sauvegarde::format::Sauver for beta1_common::nucleaire::Explosion {
         Ok(beta1_common::nucleaire::Explosion { kt, hauteur, thermique: bool::lire(r)? })
     }
 }
-crate::sauvegarde::format::sauver_struct!(Explosion { pos, tick, id, charge, loi, nucleaire });
-crate::sauvegarde::format::sauver_struct!(Charge {
-    rendement,
-    hauteur,
-    bruit,
-    eclats,
-    incendiaire,
-    cratere,
-    nucleaire
-});
-crate::sauvegarde::format::sauver_struct!(Cratere { pos, rayon, tick, id });
-crate::sauvegarde::format::sauver_newtype!(Crateres);
-crate::sauvegarde::format::sauver_struct!(Eclats { rayon, tete });
-crate::sauvegarde::format::sauver_newtype!(AVenir);
-crate::sauvegarde::format::sauver_newtype!(Nucleaires);
+crate::etat::format::sauver_struct!(Explosion { pos, tick, id, charge, loi, nucleaire });
+crate::etat::format::sauver_struct!(Charge { rendement, hauteur, bruit, eclats, incendiaire, cratere, nucleaire });
+crate::etat::format::sauver_struct!(Cratere { pos, rayon, tick, id });
+crate::etat::format::sauver_newtype!(Crateres);
+crate::etat::format::sauver_struct!(Eclats { rayon, tete });
+crate::etat::format::sauver_newtype!(AVenir);
+crate::etat::format::sauver_newtype!(Nucleaires);

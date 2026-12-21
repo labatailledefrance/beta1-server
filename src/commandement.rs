@@ -42,11 +42,10 @@ use bevy::prelude::*;
 use beta1_common::catalogue::{Echelon, GroupeInitial, IdFormation, IdRegiment, Scenario};
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{Consigne, FormationVue, Plages};
-use beta1_common::rng::hash3;
 
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
-use crate::determinisme::pos_bits;
+use crate::etat::Inscrire;
 use crate::unites::{ABord, Mobile, OrdreJoueur, ReceptionOrdres, Unite};
 
 /// Écart entre les subordonnées d'une formation sans modèle (m).
@@ -138,7 +137,7 @@ impl Formation {
     }
 }
 
-crate::sauvegarde::format::sauver_struct!(Formation {
+crate::etat::format::sauver_struct!(Formation {
     modele,
     echelon,
     parent,
@@ -152,7 +151,7 @@ crate::sauvegarde::format::sauver_struct!(Formation {
     depuis,
     dissoute,
 });
-crate::sauvegarde::format::sauver_struct!(Organigramme { formations, prochaine, propres, arrivees });
+crate::etat::format::sauver_struct!(Organigramme { formations, prochaine, propres, arrivees });
 
 /// Membres directs de chaque formation : (rang, numéro), croissants.
 pub type Membres = BTreeMap<u32, Vec<(u16, u32)>>;
@@ -585,32 +584,6 @@ impl Organigramme {
         }
         premiers.into_iter().map(|(f, (_, _, navire))| (f, navire)).collect()
     }
-
-    /// Empreinte pour le hash d'état : formations et unités propres, dans l'ordre.
-    pub fn empreinte(&self) -> u64 {
-        let mut h = hash3(u64::from(self.prochaine), self.formations.len() as u64, self.propres.len() as u64);
-        for (&n, f) in &self.formations {
-            let etat = u64::from(f.modele.map_or(u16::MAX, |m| m.0))
-                | u64::from(f.echelon as u8) << 16
-                | u64::from(f.ordinal) << 24
-                | u64::from(f.cap) << 32
-                | u64::from(f.propre) << 40
-                | u64::from(f.dissoute) << 41
-                | u64::from(f.consigne.genre()) << 48;
-            h = hash3(h ^ f.parent.map_or(u64::MAX, u64::from), u64::from(n), etat);
-            h = hash3(h ^ f.consigne.but().map_or(0, pos_bits), f.depuis, u64::from(f.ecart.to_bits()));
-            for &s in &f.subordonnees {
-                h = hash3(h, u64::from(s), 1);
-            }
-        }
-        for &u in &self.propres {
-            h = hash3(h, u64::from(u), 2);
-        }
-        for &u in &self.arrivees {
-            h = hash3(h, u64::from(u), 3);
-        }
-        h
-    }
 }
 
 /// Vue de l'organigramme envoyée aux clients : chaque formation avec sa version (tick de son
@@ -642,6 +615,7 @@ pub struct CommandementPlugin;
 
 impl Plugin for CommandementPlugin {
     fn build(&self, app: &mut App) {
+        app.inscrire_ressource::<Organigramme>("commandement");
         app.init_resource::<Organigramme>()
             .init_resource::<OrganigrammeVu>()
             .add_message::<OrdreRecu>()

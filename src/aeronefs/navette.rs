@@ -78,20 +78,10 @@ impl Rotation {
     }
 }
 
-crate::sauvegarde::format::sauver_newtype!(NavetteLargage);
-crate::sauvegarde::format::sauver_struct!(Rotation {
-    depot,
-    ressources,
-    de,
-    a,
-    etape,
-    parti,
-    demande,
-    suivante,
-    depuis
-});
+crate::etat::format::sauver_newtype!(NavetteLargage);
+crate::etat::format::sauver_struct!(Rotation { depot, ressources, de, a, etape, parti, demande, suivante, depuis });
 
-impl crate::sauvegarde::format::Sauver for EtapeRotation {
+impl crate::etat::format::Sauver for EtapeRotation {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
         w.u8(*self as u8);
     }

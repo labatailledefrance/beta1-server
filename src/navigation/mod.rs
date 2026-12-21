@@ -24,6 +24,7 @@ use beta1_common::protocol::EtapeNavette;
 
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
+use crate::etat::{Inscrire, Rang, Section, lire};
 use crate::navires::{Nage, Navire, OrdreNavire};
 use crate::routes::itineraire::Pas;
 use crate::tiles::Donnees;
@@ -54,7 +55,7 @@ pub const PRES_DU_CIRCUIT: f32 = 1500.0;
 #[derive(Component, Debug, Clone, Default, PartialEq, Deref, DerefMut)]
 pub struct RouteMer(pub Trajet);
 
-crate::sauvegarde::format::sauver_newtype!(RouteMer);
+crate::etat::format::sauver_newtype!(RouteMer);
 
 /// La carte marine de la partie.
 #[derive(Resource, Debug, Clone, Default)]
@@ -132,6 +133,16 @@ pub struct NavigationPlugin;
 
 impl Plugin for NavigationPlugin {
     fn build(&self, app: &mut App) {
+        // Routes en calcul : (navire, but, tick de reprise), relancées pour le même tick.
+        app.inscrire(
+            "navigation.routes",
+            Rang::Reste,
+            |r: Res<Routeur>| Section::de(&r.en_cours()),
+            |w, r| {
+                w.resource::<Routeur>().relancer(&lire::<Vec<(u32, Pos, u64)>>(r)?);
+                Ok(())
+            },
+        );
         let publication = app.world().get_resource::<Donnees>().and_then(|d| d.0.clone());
         let carte = publication.map(|p| {
             let debut = std::time::Instant::now();

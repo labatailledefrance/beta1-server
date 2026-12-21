@@ -190,21 +190,17 @@ fn sans_armes_les_occupants_sont_exposes_puis_les_zombies_sortent() {
 /// garde occupants et zombies entrés.
 #[test]
 fn combat_interieur_deterministe_et_sauvegarde() {
-    use beta1_server::sauvegarde::format::Sauver;
-    use beta1_server::sauvegarde::{Etat, photographier};
+    use beta1_server::unites::Dedans;
+    use beta1_server::zombies::batiments::ZombiesDedans;
     let mut hashes = Vec::new();
     for threads in [1, 8] {
         let mut a = quatre_dedans(threads);
         zombies_a_la_porte(&mut a, 30);
         app::avancer_de(&mut a, 30);
-        let etat = photographier(a.world_mut()).unwrap();
-        assert!(etat.unites.iter().filter(|u| u.dedans.is_some()).count() > 0);
-        assert!(!etat.zombies_dedans.is_empty(), "zombies entrés dans l'instantané");
-        let mut w = beta1_common::codec::Writer::default();
-        etat.ecrire(&mut w);
-        let octets = w.buf;
-        let mut r = beta1_common::codec::Reader::new(&octets);
-        assert_eq!(Etat::lire(&mut r).unwrap(), etat);
+        let r = commun::instantane(&mut a);
+        assert!(!r.etat.valeur::<Vec<(u32, Dedans)>>("unites.dedans").unwrap().is_empty());
+        let dedans: ZombiesDedans = r.etat.valeur("zombies.dedans").unwrap();
+        assert!(!dedans.0.is_empty(), "zombies entrés dans l'instantané");
         app::avancer_de(&mut a, 20 * 10);
         hashes.push((a.world().resource::<Tick>().0, a.world().resource::<StateHash>().0));
     }

@@ -28,6 +28,7 @@ use beta1_common::rng::{hash3, uniform};
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdBombe};
+use crate::etat::Inscrire;
 use crate::sante::Sante;
 use crate::tiles::{ActiverTile, PERIODE_DEMANDE};
 use crate::unites::{Mobile, ProchaineUnite, Unite};
@@ -130,6 +131,7 @@ pub struct FrappesPlugin;
 
 impl Plugin for FrappesPlugin {
     fn build(&self, app: &mut App) {
+        app.inscrire_ressource::<BombesEnVol>("frappes.bombes").inscrire_ressource::<Bilan>("frappes.bilan");
         app.add_message::<Largage>().init_resource::<BombesEnVol>().init_resource::<Bilan>().add_systems(
             FixedUpdate,
             (lancer, exploser).chain().in_set(Phase::Combat).in_set(Explosions).after(crate::unites::Tirs),
@@ -222,7 +224,9 @@ fn exploser(tick: Res<Tick>, mut en_vol: ResMut<BombesEnVol>, mut bilan: ResMut<
     bilan.explosions += n as u64;
 }
 
-crate::sauvegarde::format::sauver_struct!(BombeEnVol {
+crate::etat::format::sauver_newtype!(BombesEnVol);
+crate::etat::format::sauver_struct!(Bilan { larguees, explosions });
+crate::etat::format::sauver_struct!(BombeEnVol {
     impact,
     pos,
     bombe,

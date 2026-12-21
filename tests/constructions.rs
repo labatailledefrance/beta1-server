@@ -20,8 +20,9 @@ use beta1_server::constructions::{Construction, Emprise};
 use beta1_server::determinisme::StateHash;
 use beta1_server::logistique::Depot;
 use beta1_server::tiles::terrain::{P_BATI, P_PIETON, P_ZOMBIE};
-use beta1_server::tiles::{TileActive, TilesActives};
+use beta1_server::tiles::{self, TileActive, TilesActives};
 use beta1_server::unites::{Mobile, Ordre, OrdreJoueur, Unite};
+use beta1_server::zombies;
 
 /// Tile du groupe (tiles d'essai : bâti pour i < 100, rivière en j = 250, mer en j = 0).
 const T: TileId = TileId { ix: 146, iy: 6837 };
@@ -399,6 +400,44 @@ fn constructions_du_scenario_baties_au_depart() {
     let mut q = a.world_mut().query::<&Mobile>();
     for m in q.iter(a.world()) {
         assert!(emprises.iter().all(|e| !e.contient(m.pos, 0.0)), "{:?}", m.pos);
+    }
+}
+
+/// Des zombies en chasse contournent des murs bâtis pendant qu'un chantier avance : repris d'un
+/// instantané, le monde les voit fermés avant de recalculer les champs qui guident la chasse, et
+/// un chantier fini au tick même de l'instantané ferme ses cases au suivant.
+#[test]
+fn reprise_exacte_avec_des_murs_et_des_zombies_en_chasse() {
+    let p = commun::ouvrir(&[&[T]]);
+    // Un instantané en plein chantier, un autre au tick même où il se finit (les zombies partent de
+    // plus loin : ils n'atteignent pas les sapeurs avant).
+    for (degage, fini) in [(0.0, false), (100.0, true)] {
+        let scene = || {
+            let mut m = Monde::new(catalogue_avec(146_500.0, BATIES), Some(p.clone()), "officiel").unwrap();
+            let s = m.scenario.as_mut().unwrap();
+            (s.densite_zombies, s.zones_peuplees) = (2.0, vec![T.zone()]);
+            s.groupes[0].rayon_degage = degage;
+            m
+        };
+        let mut a = app::app(scene(), 2, false);
+        app::avancer_de(&mut a, 40);
+        let mur = id(&a, "essai-mur");
+        // Les constructions du scénario ont les premiers numéros.
+        let sapeurs = SAPEURS.map(|n| n + 3).to_vec();
+        construire(&mut a, sapeurs, mur, Pos { tile: T, local: [-52.0, 104.0] }, 0, 0);
+        app::avancer_de(&mut a, 200);
+        if fini {
+            jusqu_a(&mut a, 3000, |a| constructions(a).iter().all(Construction::batie));
+        }
+        let r = commun::instantane(&mut a);
+        let chasse = commun::zombies(&r.etat).iter().flatten().filter(|z| z.etat != zombies::Etat::Errance).count();
+        let a_fermer: Vec<tiles::Bloquer> = r.etat.valeur("tiles.a_fermer").unwrap();
+        assert!(chasse > 0 && a_fermer.is_empty() != fini, "{chasse} en chasse, {a_fermer:?}");
+        let mut m = scene();
+        m.reprise = Some(r);
+        let mut b = app::app(m, 4, false);
+        app::verifier(&mut b).unwrap();
+        commun::avancer_ensemble(&mut a, &mut b, 300);
     }
 }
 

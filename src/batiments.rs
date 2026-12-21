@@ -32,6 +32,7 @@ use beta1_common::protocol::{BATIMENT_EFFONDRE, BATIMENT_EVENTRE};
 use beta1_common::rng::{hash3, uniform};
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
+use crate::etat::Inscrire;
 use crate::incendies::{self, Allumage, Incendies};
 use crate::tiles::terrain::case;
 use crate::zombies::DT;
@@ -153,21 +154,12 @@ impl Degats {
     }
 }
 
-/// Empreinte des dégâts et du feu des bâtiments, pour le hash d'état.
-pub fn empreinte(mut h: u64, degats: &Degats, feux: &FeuxBatiments) -> u64 {
-    h = hash3(h, degats.tiles.len() as u64, degats.version);
-    for (t, d) in &degats.tiles {
-        h = hash3(h, t.ix as u32 as u64 | (t.iy as u32 as u64) << 32, d.version);
-        h = d.pertes.iter().chain(&d.etats).chain(&d.feux).fold(h, |h, &e| hash3(h, u64::from(e), 4));
-    }
-    hash3(h, feux.en_feu, feux.brules)
-}
-
 /// Plugin des bâtiments.
 pub struct BatimentsPlugin;
 
 impl Plugin for BatimentsPlugin {
     fn build(&self, app: &mut App) {
+        app.inscrire_ressource::<Degats>("batiments.degats").inscrire_ressource::<FeuxBatiments>("batiments.feux");
         app.init_resource::<Degats>()
             .init_resource::<FeuxBatiments>()
             .init_resource::<souffle::Precalculs>()
@@ -301,7 +293,7 @@ fn bruler(
 }
 
 // Instantané : les bâtiments connus (voisinage recalculé), l'agenda, les compteurs, les dégâts.
-impl crate::sauvegarde::format::Sauver for BatimentsTile {
+impl crate::etat::format::Sauver for BatimentsTile {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
         self.ids.ecrire(w);
         self.centres.ecrire(w);
@@ -313,6 +305,6 @@ impl crate::sauvegarde::format::Sauver for BatimentsTile {
         Ok(BatimentsTile::new(ids, centres, rayons, classes))
     }
 }
-crate::sauvegarde::format::sauver_struct!(FeuxBatiments { tiles, agenda, en_feu, brules });
-crate::sauvegarde::format::sauver_struct!(EtatBatiments { version, pertes, etats, feux });
-crate::sauvegarde::format::sauver_struct!(Degats { tiles, version });
+crate::etat::format::sauver_struct!(FeuxBatiments { tiles, agenda, en_feu, brules });
+crate::etat::format::sauver_struct!(EtatBatiments { version, pertes, etats, feux });
+crate::etat::format::sauver_struct!(Degats { tiles, version });

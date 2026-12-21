@@ -1314,7 +1314,7 @@ fn largage(
     }
 }
 
-crate::sauvegarde::format::sauver_struct!(Avion {
+crate::etat::format::sauver_struct!(Avion {
     vitesse,
     base,
     base_piste,
@@ -1331,12 +1331,12 @@ crate::sauvegarde::format::sauver_struct!(Avion {
     porte_avions,
     finale_pont
 });
-crate::sauvegarde::format::sauver_struct!(Approche { but, piste, seuil, axe, finale, arrivee });
-crate::sauvegarde::format::sauver_struct!(Demande { piste, depuis, atterrissage });
-crate::sauvegarde::format::sauver_struct!(Taxi { etapes, nombre, suivante, vers_emplacement, cap });
-crate::sauvegarde::format::sauver_struct!(Frappe { de, a, axe, total, larguees, sur_axe });
+crate::etat::format::sauver_struct!(Approche { but, piste, seuil, axe, finale, arrivee });
+crate::etat::format::sauver_struct!(Demande { piste, depuis, atterrissage });
+crate::etat::format::sauver_struct!(Taxi { etapes, nombre, suivante, vers_emplacement, cap });
+crate::etat::format::sauver_struct!(Frappe { de, a, axe, total, larguees, sur_axe });
 
-impl crate::sauvegarde::format::Sauver for Roulage {
+impl crate::etat::format::Sauver for Roulage {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
         w.u8(match self {
             Roulage::Decollage => 0,

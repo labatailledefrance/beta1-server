@@ -213,10 +213,6 @@ fn a_court_de_munitions_la_patrouille_rentre_au_pont() {
 /// d'un navire en route, le monde rejoue la même suite, jusqu'au pont.
 #[test]
 fn hash_independant_des_threads_et_reprise_exacte() {
-    use beta1_server::sauvegarde::reprise::Reprise;
-    use beta1_server::sauvegarde::{decoder, encoder, entete_du_monde, photographier};
-    use beta1_server::tiles::Donnees;
-
     let p = commun::ouvrir(&[&[T]]);
     let voisines: Vec<TileId> = (145..149).flat_map(|ix| (6836..6839).map(move |iy| TileId { ix, iy })).collect();
     let lancer = |m: Monde, threads: usize| {
@@ -238,18 +234,10 @@ fn hash_independant_des_threads_et_reprise_exacte() {
     let (a, mut b) = (scene(1), scene(8));
     assert_eq!(hash(&a), hash(&b));
     assert!(helicos(&mut b).iter().all(|h| h.1.phase != PhaseVol::Pose && h.4.0.is_some()));
-    let etat = photographier(b.world_mut()).unwrap();
-    let mut entete = entete_du_monde(b.world().resource::<Catalogue>(), b.world().resource::<Donnees>());
-    (entete.tick, entete.hash) = (b.world().resource::<app::Tick>().0, hash(&b));
-    let (entete, etat) = decoder(&encoder(&entete, &etat)).unwrap();
     let mut m = Monde::new(catalogue(2), Some(p.clone()), "officiel").unwrap();
-    m.reprise = Some(std::sync::Arc::new(Reprise { entete, etat }));
+    m.reprise = Some(commun::instantane(&mut b));
     let mut c = lancer(m, 4);
     app::verifier(&mut c).unwrap();
-    for k in 1..=2000 {
-        app::avancer_de(&mut b, 1);
-        app::avancer_de(&mut c, 1);
-        assert_eq!(hash(&c), hash(&b), "écart {k} ticks après la reprise");
-    }
+    commun::avancer_ensemble(&mut b, &mut c, 2000);
     assert!(helicos(&mut c).iter().all(|h| h.1.phase == PhaseVol::Pose && h.4.0.is_some()));
 }
