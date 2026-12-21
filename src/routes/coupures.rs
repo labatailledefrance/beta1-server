@@ -224,8 +224,10 @@ pub fn classes_arretees(classes: &[ClasseItineraire], largeur: f64, d: f64, rayo
         .fold(0, |m, (k, _)| m | 1 << k)
 }
 
-/// Les cratères des explosions de ce tick coupent les chaussées qu'ils rendent trop étroites
-/// aux roues, jusqu'à ce que le génie les comble (B-05).
+/// Les cratères des explosions de ce tick coupent les chaussées au sol qu'ils rendent trop
+/// étroites aux roues, jusqu'à ce que le génie les comble (B-05). Un tablier n'est pas le sol :
+/// le souffle l'endommage, et sa barre de vie le coupe ([`super::ponts::souffler`]) ; une route
+/// en tunnel passe dessous.
 pub fn creuser(
     catalogue: Res<Catalogue>,
     routes: Res<Routes>,
@@ -239,6 +241,7 @@ pub fn creuser(
         let aretes = r
             .aretes_pres(x.pos, rayon + DEMI_CHAUSSEE_MAX)
             .into_iter()
+            .filter(|&(e, _)| g.structure_of[e as usize].is_none() && g.attrs[e as usize].level == 0)
             .map(|(e, d)| {
                 let largeur = super::classes::largeur(&g.attrs[e as usize]);
                 (e, classes_arretees(catalogue.itineraires(), largeur, d, rayon))

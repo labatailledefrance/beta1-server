@@ -27,6 +27,7 @@ pub mod poids;
 pub mod ponts;
 pub mod requete;
 pub mod reseau;
+pub mod vue;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -91,6 +92,11 @@ impl Chargement {
     }
 }
 
+/// Mise en service du réseau et coupures du tick appliquées : qui lit [`Routes`] en
+/// [`Phase::Entrees`] se range après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ReseauAJour;
+
 /// Plugin des routes : `graphe` est le fichier du graphe, s'il y en a un.
 pub struct RoutesPlugin {
     /// `graphe.bin` de la publication.
@@ -103,12 +109,21 @@ impl Plugin for RoutesPlugin {
             .init_resource::<Chargement>()
             .init_resource::<Coupures>()
             .init_resource::<ponts::Ponts>()
+            .init_resource::<vue::VueCoupures>()
             .add_message::<ReseauModifie>()
             .add_systems(
                 FixedUpdate,
-                (mettre_en_service.run_if(au_tick_de_service), coupures::appliquer).chain().in_set(Phase::Entrees),
+                (mettre_en_service.run_if(au_tick_de_service), coupures::appliquer)
+                    .chain()
+                    .in_set(Phase::Entrees)
+                    .in_set(ReseauAJour),
             )
-            .add_systems(FixedUpdate, (ponts::souffler, coupures::creuser).chain().in_set(crate::explosions::Effets));
+            .add_systems(FixedUpdate, (ponts::souffler, coupures::creuser).chain().in_set(crate::explosions::Effets))
+            .add_systems(
+                FixedUpdate,
+                (ponts::remettre.after(crate::explosions::combler), vue::publier.after(ponts::remettre))
+                    .in_set(Phase::Nettoyage),
+            );
     }
 
     fn finish(&self, app: &mut App) {

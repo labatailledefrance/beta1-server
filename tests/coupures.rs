@@ -1,6 +1,7 @@
 //! Coupures du réseau routier (A-07, B-05) : personnalisation partielle exacte sur un vrai graphe,
 //! pont détruit par une bombe, cratère qui arrête les roues et pas les chenilles, arêtes
-//! nouvellement coupées annoncées à la bascule, reprise d'un instantané pendant une application.
+//! nouvellement coupées annoncées à la bascule, reprise d'un instantané pendant une application ;
+//! remise en état (comblement, réparation de pont) et vue des coupures envoyée aux clients.
 
 mod commun;
 
@@ -12,17 +13,21 @@ use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
 use beta1_common::geo::TileId;
 use beta1_common::graph::{RoadAttr, RoadGraph, Structure};
+use beta1_common::protocol::{Consigne, ElementPose, PONT_DETRUIT, RefusChantier};
 use beta1_common::rng::hash3;
 use beta1_server::app::{self, Tick};
 use beta1_server::catalogue::{Catalogue, IdItineraire};
+use beta1_server::constructions::{Construction, PoseJugee, duree_de};
 use beta1_server::determinisme::StateHash;
 use beta1_server::explosions::{Crateres, Tir};
 use beta1_server::routes::classes::{INFINI, metrique};
 use beta1_server::routes::coupures::{Cause, DELAI};
 use beta1_server::routes::grille::depuis_absolue;
 use beta1_server::routes::ponts::Ponts;
+use beta1_server::routes::vue::{PERIODE_VUE, VueCoupures};
 use beta1_server::routes::{Coupures, EN_SERVICE, Reseau, ReseauModifie, Routes};
 use beta1_server::tiles::Publication;
+use beta1_server::unites::OrdreJoueur;
 use commun::base;
 
 /// Graphe réel d'essai : `LBDF_GRAPHE`, sinon celui de Brest de la CI ; aucun : l'essai est sauté.
@@ -259,4 +264,101 @@ fn reprise_pendant_une_application() {
     assert_eq!(noeuds(&c, camion), [0, 3, 2]);
     assert_eq!(noeuds(&c, camion), noeuds(&b, camion));
     assert_eq!(c.world().resource::<Coupures>().appliquees(), b.world().resource::<Coupures>().appliquees());
+}
+
+/// Pose la remise en état `id` en (x, y) du losange, déjà bâtie : ses bâtisseurs, essayés
+/// ailleurs (`constructions.rs`), n'y changent rien.
+fn remise_batie(a: &mut App, id: &str, x: f64, y: f64) {
+    let c = a.world().resource::<Catalogue>();
+    let genre = c.id_construction(id).unwrap();
+    let duree = duree_de(c.construction(genre).unwrap());
+    a.world_mut().spawn(Construction {
+        numero: 1000,
+        genre,
+        pos: depuis_absolue(x, y),
+        cap: 0,
+        niveau: 0,
+        travail: duree,
+        duree,
+        attente: 0,
+        manque: Vec::new(),
+        presents: 0,
+        drapeaux: 0,
+        piste: None,
+        commune: None,
+    });
+}
+
+/// Cratères et ponts touchés de la vue des coupures, toutes tiles confondues.
+fn vue(a: &App) -> (Vec<bool>, Vec<u8>) {
+    let v = a.world().resource::<VueCoupures>().0.clone();
+    let crateres = v.values().flat_map(|(_, t)| t.crateres.iter().map(|c| c.coupe)).collect();
+    let ponts = v.values().flat_map(|(_, t)| t.ponts.iter().map(|p| p.etat)).collect();
+    (crateres, ponts)
+}
+
+fn constructions(a: &mut App) -> usize {
+    a.world_mut().query::<&Construction>().iter(a.world()).count()
+}
+
+/// Un comblement bâti sur le cratère le comble, disparaît, et la route se rouvre aux roues à
+/// la bascule suivante ; la vue des coupures suit.
+#[test]
+fn un_comblement_bati_rouvre_la_route() {
+    let mut a = monde_losange(2);
+    let camion = classe(&base(), "camion");
+    tirer(&mut a, "aasm-hammer", 500.0, 150.0, 2);
+    app::avancer_de(&mut a, 3 + DELAI + PERIODE_VUE);
+    assert_eq!(noeuds(&a, camion), [0, 3, 2]);
+    assert_eq!(vue(&a), (vec![true], vec![]), "un cratère, qui coupe la route");
+    remise_batie(&mut a, "comblement", 502.0, 151.0);
+    app::avancer_de(&mut a, 2);
+    assert!(a.world().resource::<Crateres>().0.is_empty(), "comblé");
+    assert_eq!(constructions(&mut a), 0, "le comblement a disparu");
+    app::avancer_de(&mut a, DELAI + PERIODE_VUE);
+    assert_eq!(noeuds(&a, camion), [0, 1, 2], "la route est rouverte");
+    assert!(a.world().resource::<Coupures>().appliquees().is_empty());
+    assert_eq!(vue(&a), (vec![], vec![]), "la tile reste dans la vue, vide");
+}
+
+/// Une réparation bâtie sur le tablier d'un pont détruit lui rend sa barre de vie : il se
+/// rouvre à tous, roues comprises (le cratère de la bombe ne coupe pas le tablier).
+#[test]
+fn une_reparation_batie_rouvre_le_pont() {
+    let mut a = monde_losange(2);
+    let classes = ["camion", "char", "pieton"].map(|id| classe(&base(), id));
+    tirer(&mut a, "aasm-hammer", 1500.0, 152.0, 1);
+    app::avancer_de(&mut a, 3 + DELAI + PERIODE_VUE);
+    assert_eq!(noeuds(&a, classes[0]), [0, 3, 2]);
+    assert_eq!(vue(&a).1, [PONT_DETRUIT]);
+    remise_batie(&mut a, "reparation-pont", 1500.0, 150.0);
+    app::avancer_de(&mut a, 2);
+    assert!(a.world().resource::<Ponts>().0.is_empty(), "réparé");
+    app::avancer_de(&mut a, DELAI + PERIODE_VUE);
+    for k in classes {
+        assert_eq!(noeuds(&a, k), [0, 1, 2], "{k:?} : par le pont réparé");
+    }
+    // Le cratère de la bombe reste au sol, sous le tablier, sans rien couper.
+    assert_eq!(vue(&a), (vec![false], vec![]));
+}
+
+/// Une remise en état posée sur rien à remettre en état est refusée (`Rien`) : comblement sans
+/// cratère, réparation sur un pont intact.
+#[test]
+fn une_remise_sur_rien_est_refusee() {
+    let mut a = monde_losange(1);
+    let c = a.world().resource::<Catalogue>();
+    let (comblement, reparation) = ["comblement", "reparation-pont"].map(|id| c.id_construction(id).unwrap().0).into();
+    let elements = vec![
+        ElementPose { construction: comblement, pos: depuis_absolue(500.0, 150.0), cap: 0, niveau: 0 },
+        ElementPose { construction: reparation, pos: depuis_absolue(1500.0, 150.0), cap: 0, niveau: 0 },
+    ];
+    let consigne = Consigne::Construire { elements, jeton: 4 };
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites: Vec::new(), consigne });
+    app::avancer_de(&mut a, 1);
+    let messages = a.world().resource::<bevy::ecs::message::Messages<PoseJugee>>();
+    let jugees: Vec<PoseJugee> = messages.get_cursor().read(messages).cloned().collect();
+    assert_eq!(jugees.len(), 1);
+    assert_eq!(jugees[0].refus, [(0, RefusChantier::Rien), (1, RefusChantier::Rien)]);
+    assert_eq!(constructions(&mut a), 0);
 }

@@ -30,6 +30,10 @@
 //!   piétons et des zombies ; un élément dont le haut dépasse l'œil coupe aussi
 //!   la vue (on tire par-dessus un mur de HESCO, pas par-dessus un conteneur).
 //!   Le plugin des tiles l'applique ([`Bloquer`]).
+//! - **Remise en état** (B-05) : un comblement ou une réparation de pont se pose sur ce qu'il
+//!   remet en état (refusé sinon) ; bâti, il comble les cratères dont le centre est sous son
+//!   emprise, ou répare les ponts qu'elle touche ([`RemiseFaite`]), puis disparaît. Une
+//!   réparation de pont se pose sur le tablier, au-dessus de l'eau.
 //!
 //! Viendront : points de vie, franchissement par entassement (A-05),
 //! démontage (25 % des matériaux), remblai compté (quand le serveur connaîtra
@@ -40,7 +44,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{ConstructionInitiale, IdConstruction, IdRessource, IdUnite, TypeConstruction};
+use beta1_common::catalogue::{ConstructionInitiale, IdConstruction, IdRessource, IdUnite, Remise, TypeConstruction};
 pub use beta1_common::emprise::{Emprise, TOLERANCE};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::RefPiste;
@@ -53,6 +57,7 @@ use beta1_common::tile::sections::GRID;
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::corps::Corps;
+use crate::explosions::{Crateres, RemiseFaite};
 use crate::logistique::{Demande, Livraison, Service};
 use crate::tiles::terrain::{CASE, P_EAU, P_PIETON};
 use crate::tiles::{Bloquer, MiseEnService, TileActive, TilesActives, fermer};
@@ -266,7 +271,10 @@ impl Plugin for ConstructionsPlugin {
                     .before(crate::unites::Deploiement)
                     .before(crate::zombies::peupler),
             )
-            .add_systems(FixedUpdate, poser.in_set(Phase::Entrees).after(ReceptionOrdres))
+            .add_systems(
+                FixedUpdate,
+                poser.in_set(Phase::Entrees).after(ReceptionOrdres).after(crate::routes::ReseauAJour),
+            )
             .add_systems(
                 FixedUpdate,
                 demander_materiaux
@@ -275,7 +283,10 @@ impl Plugin for ConstructionsPlugin {
                     .after(crate::vehicules::PleinsVehicules)
                     .before(Service),
             )
-            .add_systems(FixedUpdate, travailler.in_set(Phase::Logistique).in_set(Travaux).after(Service))
+            .add_systems(
+                FixedUpdate,
+                (travailler, remettre_en_etat).chain().in_set(Phase::Logistique).in_set(Travaux).after(Service),
+            )
             .add_systems(FixedUpdate, poser_plateformes.in_set(Phase::Logistique).after(Travaux))
             .add_systems(FixedUpdate, publier.in_set(Phase::Nettoyage));
     }
@@ -526,21 +537,24 @@ fn poser_plateformes(
 fn poser(
     catalogue: Res<Catalogue>,
     mut lus: MessageReader<OrdreJoueur>,
-    actives: Res<TilesActives>,
-    tiles: Query<&TileActive>,
-    baties: Res<CasesBaties>,
+    (actives, tiles, baties): (Res<TilesActives>, Query<&TileActive>, Res<CasesBaties>),
+    (crateres, routes, ponts): (Res<Crateres>, Res<crate::routes::Routes>, Res<crate::routes::ponts::Ponts>),
     existantes: Query<&Construction>,
     mut prochaine: ResMut<ProchaineUnite>,
     mut jugees: MessageWriter<PoseJugee>,
     mut commands: Commands,
 ) {
+    let a_remettre = |q: Remise, e: &Emprise| match q {
+        Remise::Cratere => crateres.sous(e),
+        Remise::Pont => routes.0.as_ref().is_some_and(|r| !ponts.sous(r, e).is_empty()),
+    };
     let mut nouvelles: Vec<Construction> = Vec::new();
     for o in lus.read() {
         let Consigne::Construire { elements, jeton } = &o.consigne else { continue };
         let mut refus = Vec::new();
         for (rang, e) in elements.iter().enumerate() {
             let toutes: Vec<&Construction> = existantes.iter().chain(nouvelles.iter()).collect();
-            match juger(&catalogue, e, &toutes, &actives, &tiles, &baties) {
+            match juger(&catalogue, e, &toutes, (&actives, &tiles), &baties, &a_remettre) {
                 Ok((t, piste, commune)) => {
                     let numero = prochaine.0;
                     prochaine.0 += 1;
@@ -582,15 +596,19 @@ fn juger<'a>(
     catalogue: &'a Catalogue,
     e: &ElementPose,
     toutes: &[&Construction],
-    actives: &TilesActives,
-    tiles: &Query<&TileActive>,
+    (actives, tiles): (&TilesActives, &Query<&TileActive>),
     baties: &CasesBaties,
+    a_remettre: &dyn Fn(Remise, &Emprise) -> bool,
 ) -> Result<(&'a TypeConstruction, Option<RefPiste>, Option<u32>), RefusChantier> {
     let genre = IdConstruction(e.construction);
     let t = catalogue.construction(genre).filter(|t| e.niveau < t.niveaux).ok_or(RefusChantier::Inconnu)?;
     let pos = e.pos.normalized();
     let emprise = Emprise::de(t, pos, e.cap);
-    if e.niveau == 0 {
+    if t.remise.is_some_and(|q| !a_remettre(q, &emprise)) {
+        return Err(RefusChantier::Rien);
+    }
+    // Une réparation de pont se pose sur le tablier, au-dessus de l'eau.
+    if e.niveau == 0 && t.remise != Some(Remise::Pont) {
         let tient = emprise.cases().iter().all(|(id, k)| {
             actives.0.get(id).and_then(|&x| tiles.get(x).ok()).is_some_and(|tile| case_constructible(tile, *k, baties))
         });
@@ -776,6 +794,30 @@ fn travailler(
     bloquer.write_batch(a_bloquer.into_iter().map(|((tile, vue), cases)| Bloquer { tile, cases, vue }));
 }
 
+/// Les remises en état bâties (B-05) remettent en état ce que couvre leur emprise, puis
+/// disparaissent ; leurs bâtisseurs en choisissent un autre.
+fn remettre_en_etat(
+    catalogue: Res<Catalogue>,
+    constructions: Query<(Entity, &Construction)>,
+    mut faites: MessageWriter<RemiseFaite>,
+    mut commands: Commands,
+) {
+    let mut baties: Vec<(u32, Entity, Remise, Emprise)> = constructions
+        .iter()
+        .filter(|(_, c)| c.batie())
+        .filter_map(|(x, c)| {
+            let t = catalogue.construction(c.genre)?;
+            Some((c.numero, x, t.remise?, Emprise::de(t, c.pos, c.cap)))
+        })
+        .collect();
+    baties.sort_unstable_by_key(|x| x.0);
+    for (numero, x, quoi, emprise) in baties {
+        info!("remise en état {numero} faite : {quoi:?}");
+        faites.write(RemiseFaite { quoi, emprise });
+        commands.entity(x).despawn();
+    }
+}
+
 /// Centre de la case de 2 m `k` (`j * 500 + i`) de la tile `tile`.
 fn centre_de_case(tile: TileId, k: usize) -> Pos {
     let (i, j) = ((k % GRID) as f32, (k / GRID) as f32);
@@ -786,7 +828,7 @@ fn centre_de_case(tile: TileId, k: usize) -> Pos {
 /// (un élément empilé plus bas que l'œil ne change rien au passage, déjà fermé dessous ;
 /// une construction franchissable, filet ou emplacement d'avion, ne ferme rien).
 pub fn cases_fermees(c: &Construction, t: &TypeConstruction) -> Option<(bool, Vec<(TileId, usize)>)> {
-    if t.franchissable {
+    if t.franchissable || t.remise.is_some() {
         return None;
     }
     let vue = t.hauteur * f32::from(c.niveau + 1) > HAUTEUR_OEIL;

@@ -31,7 +31,8 @@
 use bevy::prelude::*;
 
 use beta1_common::allumage;
-use beta1_common::catalogue::IMMOBILISE;
+use beta1_common::catalogue::{IMMOBILISE, Remise};
+use beta1_common::emprise::Emprise;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::nucleaire::{CAL_CM2, PSI};
 use beta1_common::protocol::{ExplosionNucleaire, NUCLEAIRES_MAX};
@@ -159,6 +160,45 @@ pub struct Cratere {
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct Crateres(pub Vec<Cratere>);
 
+impl Crateres {
+    /// Un cratère a-t-il son centre sous `emprise` ?
+    pub fn sous(&self, emprise: &Emprise) -> bool {
+        self.0.iter().any(|c| emprise.contient(c.pos, 0.0))
+    }
+}
+
+/// Une remise en état est bâtie (B-05) : ce qu'elle remet en état sous son emprise. Les cratères
+/// sont comblés ici, les ponts réparés par le domaine des routes.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct RemiseFaite {
+    /// Ce qu'elle remet en état.
+    pub quoi: Remise,
+    /// Son emprise.
+    pub emprise: Emprise,
+}
+
+/// Un cratère comblé (B-05) : l'identifiant de son explosion.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Comble(pub u64);
+
+/// Les comblements bâtis comblent les cratères dont le centre est sous leur emprise.
+pub fn combler(
+    mut lues: MessageReader<RemiseFaite>,
+    mut crateres: ResMut<Crateres>,
+    mut combles: MessageWriter<Comble>,
+) {
+    for r in lues.read().filter(|r| r.quoi == Remise::Cratere) {
+        crateres.0.retain(|c| {
+            let dedans = r.emprise.contient(c.pos, 0.0);
+            if dedans {
+                info!("cratère {} comblé", c.id);
+                combles.write(Comble(c.id));
+            }
+            !dedans
+        });
+    }
+}
+
 /// Barre de vie (sur 255) qu'enlève une surpression de crête `psi` à ce qui a pour seuils
 /// `[endommagé, détruit]` (véhicule immobilisé, pont endommagé) : rien sous la moitié du premier,
 /// jusqu'à la moitié de la barre au premier, puis jusqu'au tout au second (en échelle
@@ -200,6 +240,8 @@ impl Plugin for ExplosionsPlugin {
         app.init_resource::<Nucleaires>()
             .init_resource::<AVenir>()
             .init_resource::<Crateres>()
+            .add_message::<RemiseFaite>()
+            .add_message::<Comble>()
             .add_message::<Tir>()
             .add_message::<Annonce>()
             .add_message::<Eclair>()
@@ -212,7 +254,8 @@ impl Plugin for ExplosionsPlugin {
                     .after(crate::dissuasion::Tirs),
             )
             .add_systems(FixedUpdate, (reprendre, tirer).chain().in_set(Tirs))
-            .add_systems(FixedUpdate, exploser.in_set(Eclairs));
+            .add_systems(FixedUpdate, exploser.in_set(Eclairs))
+            .add_systems(FixedUpdate, combler.in_set(Phase::Nettoyage));
     }
 }
 

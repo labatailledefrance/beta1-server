@@ -9,7 +9,7 @@
 use std::sync::OnceLock;
 
 use beta1_common::protocol::{
-    BUDGET_COMPTES, BUDGET_CONSTRUCTIONS, BUDGET_CORPS, BUDGET_DEGATS, BUDGET_DENSITES, BUDGET_FEUX,
+    BUDGET_COMPTES, BUDGET_CONSTRUCTIONS, BUDGET_CORPS, BUDGET_COUPURES, BUDGET_DEGATS, BUDGET_DENSITES, BUDGET_FEUX,
     BUDGET_ITINERAIRES, BUDGET_ZOMBIES,
 };
 
@@ -31,6 +31,8 @@ pub struct Budgets {
     pub corps: usize,
     /// Message `Degats`.
     pub degats: usize,
+    /// Message `Coupures`.
+    pub coupures: usize,
     /// Message `Constructions`.
     pub constructions: usize,
     /// Message `Itineraires`.
@@ -48,6 +50,7 @@ impl Budgets {
             feux: e(BUDGET_FEUX),
             corps: e(BUDGET_CORPS),
             degats: e(BUDGET_DEGATS),
+            coupures: e(BUDGET_COUPURES),
             constructions: e(BUDGET_CONSTRUCTIONS),
             itineraires: e(BUDGET_ITINERAIRES),
         }
