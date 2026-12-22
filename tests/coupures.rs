@@ -26,7 +26,7 @@ use beta1_server::routes::grille::depuis_absolue;
 use beta1_server::routes::ponts::Ponts;
 use beta1_server::routes::vue::{PERIODE_VUE, VueCoupures};
 use beta1_server::routes::{Coupures, EN_SERVICE, Reseau, ReseauModifie, Routes};
-use beta1_server::tiles::Publication;
+use beta1_server::tiles::{PontsTombes, Publication};
 use beta1_server::unites::OrdreJoueur;
 use commun::base;
 
@@ -167,6 +167,8 @@ fn une_bombe_sur_le_pont_le_detruit_et_le_coupe_a_tous() {
     let ponts = a.world().resource::<Ponts>().clone();
     assert_eq!(ponts.0.get(&1).map(|t| (t.aretes.clone(), t.perte)), Some((vec![1], u8::MAX)), "{ponts:?}");
     assert_eq!(a.world().resource::<Coupures>().de(Cause::Pont(1)).len(), 1);
+    // Le pont 77 de la BD TOPO est tombé : les tiles rendent à l'eau les cases sous son tablier.
+    assert!(a.world().resource::<PontsTombes>().0.contains(&77));
     // Rien ne change avant la bascule, fixée DELAI ticks après le lancement.
     assert_eq!(noeuds(&a, classes[0]), [0, 1, 2]);
     app::avancer_de(&mut a, DELAI);
@@ -326,6 +328,7 @@ fn une_reparation_batie_rouvre_le_pont() {
     remise_batie(&mut a, "reparation-pont", 1500.0, 150.0);
     app::avancer_de(&mut a, 2);
     assert!(a.world().resource::<Ponts>().0.is_empty(), "réparé");
+    assert!(a.world().resource::<PontsTombes>().0.is_empty(), "ses cases d'eau redeviennent praticables");
     app::avancer_de(&mut a, DELAI + PERIODE_VUE);
     for k in classes {
         assert_eq!(noeuds(&a, k), [0, 1, 2], "{k:?} : par le pont réparé");

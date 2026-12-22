@@ -1,0 +1,62 @@
+#:schema ../../../schema/objet.schema.json
+# Marquage des routes (C-09) : nombres de l'Instruction interministérielle sur la signalisation
+# routière, 7e partie, « Marques sur chaussées » (version consolidée VC20250404), en mètres.
+# Les règles sont dans le client, qui trace les lignes ; ces nombres sont de l'affichage, hors du
+# hash d'état. Valeurs de P-28.
+[marquage]
+# Pas de ligne axiale sous cette largeur de chaussée (art. 114).
+axe_min = 5.2
+# Largeur d'une voie, pour compter celles d'une chaussée séparée.
+voie = 3.5
+# Retrait d'une ligne de rive depuis le bord de la chaussée (le texte ne le fixe pas).
+retrait_rive = 0.2
+# Accotement de part et d'autre de la chaussée.
+accotement = 0.8
+# Largeur de chaussée minimale, quand la BD TOPO la donne.
+largeur_min = 2.5
+# Ligne axiale continue en amont d'un STOP ou d'un cédez-le-passage (art. 117-4).
+amont = 15.0
+
+# Unité u des lignes (art. 113-1 C).
+[marquage.unites]
+autoroute = 0.075
+importante = 0.06
+autre = 0.05
+cyclable = 0.03
+
+# Modulations des lignes : [trait, vide] (art. 113-1 B).
+[marquage.modulations]
+t1 = [3.0, 10.0]
+t1p = [1.5, 5.0]
+t2 = [3.0, 3.5]
+t3 = [3.0, 1.33]
+t3p = [20.0, 6.0]
+t4 = [39.0, 13.0]
+t2p = [0.5, 0.5]
+
+# Largeur de chaussée par nature de route quand la BD TOPO ne la donne pas.
+[marquage.largeurs]
+type_autoroutier = 7.0
+route_a_2_chaussees = 7.0
+route_a_1_chaussee = 5.0
+bretelle = 4.0
+rond_point = 5.0
+route_empierree = 3.0
+chemin = 3.0
+sentier = 1.5
+escalier = 2.0
+bac_ou_liaison_maritime = 5.0
+piste_cyclable = 2.5
+bac_ou_liaison_fluviale = 5.0
+
+# Lignes transversales : STOP, cédez-le-passage, effet des feux (art. 117).
+[marquage.transversales]
+stop = 0.5
+cedez = 0.5
+feux = 0.15
+
+# Passage piéton (art. 118) : longueur le long de la route, largeur d'une bande, vide entre deux.
+[marquage.passage]
+longueur = 2.5
+bande = 0.5
+vide = 0.6

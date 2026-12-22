@@ -35,7 +35,7 @@
 pub mod publication;
 pub mod terrain;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bevy::prelude::*;
@@ -105,6 +105,22 @@ pub struct Bloquer {
     pub vue: bool,
 }
 
+/// Ponts détruits ou réparés (B-05) : identifiants de la BD TOPO des tabliers d'une traversée.
+/// Le domaine des routes l'écrit ; les cases d'eau sous ces tabliers (C-09) redeviennent de
+/// l'eau, ou leur passage sous le pont debout. Lu au tick suivant, en phase Tiles.
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub struct PontsDetruits {
+    /// Ponts de la BD TOPO, croissants.
+    pub ponts: Vec<u64>,
+    /// Détruits ; sinon réparés.
+    pub detruits: bool,
+}
+
+/// Ponts détruits, identifiants de la BD TOPO : leurs cases d'eau le restent dans les tiles qui
+/// se mettent en service. Sauvé avec les tiles actives (même section).
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct PontsTombes(pub BTreeSet<u64>);
+
 /// Tile active.
 #[derive(Component, Debug, Clone)]
 pub struct TileActive {
@@ -166,6 +182,7 @@ impl Plugin for TilesPlugin {
             .insert_resource(TilesDuScenario(self.scenario.clone()))
             .init_resource::<TilesActives>()
             .init_resource::<Chargements>()
+            .init_resource::<PontsTombes>()
             .inscrire("tiles", Rang::Tiles, relever, reprendre)
             .inscrire(
                 "tiles.chargements",
@@ -175,15 +192,18 @@ impl Plugin for TilesPlugin {
             )
             .inscrire_messages::<ActiverTile>("tiles.demandes")
             .inscrire_messages::<Bloquer>("tiles.a_fermer")
+            .inscrire_messages::<PontsDetruits>("tiles.ponts_detruits")
             .add_systems(FixedUpdate, demander_le_scenario.in_set(Phase::Entrees).run_if(premier_tick))
             .configure_sets(FixedUpdate, (Expiration, Rangement, Retrait, MiseEnService).chain().in_set(Phase::Tiles))
             // Les trois ensembles sont dans la phase Tiles, dans cet ordre.
             .add_systems(
                 FixedUpdate,
                 (
-                    (bloquer, lancer, crate::etat::lus::<ActiverTile>, expirer).chain().in_set(Expiration),
+                    (bloquer, ponts_detruits, lancer, crate::etat::lus::<ActiverTile>, expirer)
+                        .chain()
+                        .in_set(Expiration),
                     retirer.in_set(Retrait),
-                    (mettre_en_service, maree).chain().in_set(MiseEnService),
+                    (mettre_en_service, ponts_des_nouvelles, maree).chain().in_set(MiseEnService),
                 ),
             );
     }
@@ -193,23 +213,72 @@ fn premier_tick(tick: Res<Tick>, depart: Res<TickDeDepart>) -> bool {
     tick.0 == depart.0 + 1
 }
 
-/// Tiles actives : tile, tick de mise en service, dernière demande. Leur terrain se relit dans la
-/// publication ; constructions et marée le modifient de nouveau.
-fn relever(actives: Res<TilesActives>, tiles: Query<&TileActive>) -> Section {
+/// Tiles actives : tile, tick de mise en service, dernière demande ; et les ponts détruits. Leur
+/// terrain se relit dans la publication ; ponts détruits, constructions et marée le modifient de
+/// nouveau.
+fn relever(actives: Res<TilesActives>, tiles: Query<&TileActive>, tombes: Res<PontsTombes>) -> Section {
     let v: Vec<(TileId, u64, u64)> =
         actives.0.iter().filter_map(|(id, &e)| tiles.get(e).ok().map(|t| (*id, t.depuis, t.requise))).collect();
-    Section::de(&v)
+    Section::de(&(v, tombes.0.iter().copied().collect::<Vec<u64>>()))
 }
 
-/// Les tiles de l'instantané, lues tout de suite : rien ne bouge sur une tile absente.
+/// Les tiles de l'instantané, lues tout de suite : rien ne bouge sur une tile absente. Les cases
+/// d'eau des ponts détruits y redeviennent de l'eau.
 fn reprendre(world: &mut World, r: &mut Reader) -> Result<(), String> {
     let publication = world.resource::<Donnees>().0.clone();
-    for (id, depuis, requise) in lire::<Vec<(TileId, u64, u64)>>(r)? {
-        let terrain = Arc::new(charger(publication.as_deref(), id)?);
-        let e = world.spawn(TileActive { id, terrain, depuis, requise }).id();
+    let (actives, tombes) = lire::<(Vec<(TileId, u64, u64)>, Vec<u64>)>(r)?;
+    let tombes = PontsTombes(tombes.into_iter().collect());
+    for (id, depuis, requise) in actives {
+        let mut terrain = charger(publication.as_deref(), id)?;
+        terrain.ponts_detruits(&tombes.0);
+        let e = world.spawn(TileActive { id, terrain: Arc::new(terrain), depuis, requise }).id();
         world.resource_mut::<TilesActives>().0.insert(id, e);
     }
+    world.insert_resource(tombes);
     Ok(())
+}
+
+/// Les tiles qui viennent d'être mises en service prennent les ponts détruits (B-05).
+fn ponts_des_nouvelles(tombes: Res<PontsTombes>, mut tiles: Query<&mut TileActive, Added<TileActive>>) {
+    if tombes.0.is_empty() {
+        return;
+    }
+    for mut tile in &mut tiles {
+        if tile.terrain.ponts.iter().any(|(id, _)| tombes.0.contains(id)) {
+            Arc::make_mut(&mut tile.terrain).ponts_detruits(&tombes.0);
+        }
+    }
+}
+
+/// Ponts détruits ou réparés (B-05) : le passage de leurs cases d'eau dans les tiles actives qui
+/// les portent ; les tiles mises en service plus tard le prennent de [`PontsTombes`].
+fn ponts_detruits(
+    actives: Res<TilesActives>,
+    mut lus: MessageReader<PontsDetruits>,
+    mut tombes: ResMut<PontsTombes>,
+    mut tiles: Query<&mut TileActive>,
+) {
+    let mut touches = BTreeSet::new();
+    for m in lus.read() {
+        for &p in &m.ponts {
+            if m.detruits {
+                tombes.0.insert(p);
+            } else {
+                tombes.0.remove(&p);
+            }
+            touches.insert(p);
+        }
+    }
+    if touches.is_empty() {
+        return;
+    }
+    for &e in actives.0.values() {
+        let Ok(mut tile) = tiles.get_mut(e) else { continue };
+        if tile.terrain.ponts.iter().any(|(id, _)| touches.contains(id)) {
+            let n = Arc::make_mut(&mut tile.terrain).ponts_detruits(&tombes.0);
+            info!("tile ({}, {}) : {n} cases d'eau sous les ponts changent de passage", tile.id.ix, tile.id.iy);
+        }
+    }
 }
 
 /// Relance les lectures en cours, pour le même tick de mise en service.
@@ -393,3 +462,4 @@ fn mettre_en_service(
 
 crate::etat::format::sauver_newtype!(ActiverTile);
 crate::etat::format::sauver_struct!(Bloquer { tile, cases, vue });
+crate::etat::format::sauver_struct!(PontsDetruits { ponts, detruits });

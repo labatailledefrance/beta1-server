@@ -11,6 +11,7 @@
 //! ([`Terrain::maree`]). La mer au-delà n'est que de l'eau : les zombies s'arrêtent à
 //! l'estran.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use beta1_common::batiment;
@@ -22,7 +23,7 @@ use beta1_common::tile::sections::{self, CELLS, GRID};
 use beta1_common::tile::{self, SectionId};
 
 /// Bits de passage d'une case, communs au serveur et au client (`beta1_common::tile::passage`).
-pub use beta1_common::tile::passage::{P_BATI, P_EAU, P_PIETON, P_ZOMBIE};
+pub use beta1_common::tile::passage::{P_BATI, P_EAU, P_PIETON, P_TABLIER, P_ZOMBIE};
 
 /// Côté d'une case, en mètres.
 pub const CASE: f32 = 2.0;
@@ -77,9 +78,35 @@ pub struct Terrain {
     pub batiments: Arc<Vec<Batiment>>,
     /// Communes de la tile (fragments et carte à 2 m), pour la vue contrôle (A-19).
     pub communes: Option<Arc<sections::Communes>>,
+    /// Ponts qui passent au-dessus de l'eau de la tile (C-09, B-05), par identifiant de la BD
+    /// TOPO croissant.
+    pub ponts: Arc<Vec<PontSurLEau>>,
 }
 
+/// Un pont au-dessus de l'eau d'une tile : son identifiant de la BD TOPO, et les cases d'eau
+/// sous ses tabliers avec leur passage sous le pont debout.
+pub type PontSurLEau = (u64, Vec<(u32, u8)>);
+
 impl Terrain {
+    /// Rend à l'eau les cases sous les ponts `detruits` (identifiants de la BD TOPO), et à leur
+    /// passage sous le pont debout celles des autres (réparés) ; rend le nombre de cases qui ont
+    /// changé. Une case fermée depuis par une construction est rouverte à la réparation.
+    pub fn ponts_detruits(&mut self, detruits: &BTreeSet<u64>) -> usize {
+        let mut n = 0;
+        for (id, cases) in self.ponts.iter() {
+            let tombe = detruits.contains(id);
+            for &(k, debout) in cases {
+                let k = k as usize;
+                let voulu = if tombe { passage::sans_tablier(self.occupation[k]) } else { debout };
+                if self.passage[k] != voulu {
+                    self.passage[k] = voulu;
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
     /// Bâtiment occupable `id` de la tile.
     pub fn batiment(&self, id: u64) -> Option<&Batiment> {
         self.batiments.binary_search_by_key(&id, |b| b.id).ok().map(|k| &self.batiments[k])
@@ -214,6 +241,7 @@ impl Terrain {
             couvertes: 0,
             batiments: Arc::default(),
             communes: None,
+            ponts: Arc::default(),
         }
     }
 
@@ -238,7 +266,19 @@ impl Terrain {
             Some(b) => sections::zone(&b).map_err(|_| "zone invalide".to_owned())?.excluded,
             None => None,
         };
-        let mut passage = passage::calculer(&occupation, franchissable.as_ref(), exclues.as_ref());
+        // Sous un pont debout, l'eau d'affichage ne compte pas (C-09) ; un pont détruit la rend.
+        let ponts_section = match section(SectionId::Bridges)? {
+            Some(b) => sections::bridges(&b).map_err(|_| "ponts invalides".to_owned())?,
+            None => Vec::new(),
+        };
+        let tabliers: Vec<u32> = ponts_section.iter().flat_map(|p| p.water.iter().copied()).collect();
+        let mut passage = passage::calculer(&occupation, franchissable.as_ref(), exclues.as_ref(), &tabliers);
+        let mut ponts: Vec<PontSurLEau> = ponts_section
+            .into_iter()
+            .filter(|p| !p.water.is_empty())
+            .map(|p| (p.id, p.water.iter().map(|&k| (k, passage[k as usize])).collect()))
+            .collect();
+        ponts.sort_by_key(|p| p.0);
         let relief = match section(SectionId::Relief)? {
             Some(b) => Some(Arc::new(relief::decode(&b, 2).map_err(|_| "relief invalide".to_owned())?)),
             None => None,
@@ -283,6 +323,7 @@ impl Terrain {
             relief,
             couvertes: estran.len(),
             estran: Arc::new(estran),
+            ponts: Arc::new(ponts),
         })
     }
 
@@ -334,6 +375,24 @@ impl Terrain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eau_sous_un_pont_detruit_puis_repare() {
+        use beta1_common::tile::codes::OCC_WATER;
+        let mut t = Terrain::mer(TileId { ix: 146, iy: 6836 });
+        // Deux cases sous le pont 7 : la mer et une rivière ; debout, de la terre.
+        t.occupation[1] = OCC_WATER;
+        let debout = P_ZOMBIE | P_PIETON | P_TABLIER;
+        t.passage[0] = debout;
+        t.passage[1] = debout;
+        t.ponts = Arc::new(vec![(7, vec![(0, debout), (1, debout)])]);
+        assert_eq!(t.ponts_detruits(&BTreeSet::from([3])), 0, "un autre pont");
+        assert_eq!(t.ponts_detruits(&BTreeSet::from([7])), 2);
+        assert_eq!(t.passage[..2], [P_EAU, P_ZOMBIE | P_EAU | P_PIETON]);
+        assert_eq!(t.ponts_detruits(&BTreeSet::from([7])), 0, "déjà de l'eau");
+        assert_eq!(t.ponts_detruits(&BTreeSet::new()), 2, "réparé");
+        assert_eq!(t.passage[..2], [debout; 2]);
+    }
 
     #[test]
     fn cases() {

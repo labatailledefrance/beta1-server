@@ -186,6 +186,19 @@
       ]
     },
     {
+      "description": "Marquage des routes : les nombres de l'IISR (C-09). De l'affichage : hors du hash\nd'état ; un objet de ce genre au plus.",
+      "type": "object",
+      "properties": {
+        "marquage": {
+          "$ref": "#/$defs/Marquage"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "marquage"
+      ]
+    },
+    {
       "description": "Surcharge des constantes de marée là où FES2022 se trompe (A-11).",
       "type": "object",
       "properties": {
@@ -1876,6 +1889,224 @@
         "intervalle"
       ]
     },
+    "Largeurs": {
+      "description": "Largeurs par nature de route, dans l'ordre des natures de la BD TOPO.",
+      "type": "object",
+      "properties": {
+        "bac_ou_liaison_fluviale": {
+          "type": "number",
+          "format": "double"
+        },
+        "bac_ou_liaison_maritime": {
+          "type": "number",
+          "format": "double"
+        },
+        "bretelle": {
+          "type": "number",
+          "format": "double"
+        },
+        "chemin": {
+          "type": "number",
+          "format": "double"
+        },
+        "escalier": {
+          "type": "number",
+          "format": "double"
+        },
+        "piste_cyclable": {
+          "type": "number",
+          "format": "double"
+        },
+        "rond_point": {
+          "type": "number",
+          "format": "double"
+        },
+        "route_a_1_chaussee": {
+          "type": "number",
+          "format": "double"
+        },
+        "route_a_2_chaussees": {
+          "type": "number",
+          "format": "double"
+        },
+        "route_empierree": {
+          "type": "number",
+          "format": "double"
+        },
+        "sentier": {
+          "type": "number",
+          "format": "double"
+        },
+        "type_autoroutier": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type_autoroutier",
+        "route_a_2_chaussees",
+        "route_a_1_chaussee",
+        "bretelle",
+        "rond_point",
+        "route_empierree",
+        "chemin",
+        "sentier",
+        "escalier",
+        "bac_ou_liaison_maritime",
+        "piste_cyclable",
+        "bac_ou_liaison_fluviale"
+      ]
+    },
+    "Marquage": {
+      "description": "Marquage des routes : un objet de ce genre au plus ; sans lui, les valeurs de P-28.",
+      "type": "object",
+      "properties": {
+        "accotement": {
+          "description": "Accotement de part et d'autre de la chaussée (m).",
+          "type": "number",
+          "format": "double"
+        },
+        "amont": {
+          "description": "Ligne axiale continue en amont d'un STOP ou d'un cédez-le-passage (m, art. 117-4).",
+          "type": "number",
+          "format": "double"
+        },
+        "axe_min": {
+          "description": "Pas de ligne axiale sous cette largeur de chaussée (m, art. 114).",
+          "type": "number",
+          "format": "double"
+        },
+        "largeur_min": {
+          "description": "Largeur de chaussée minimale, quand la BD TOPO la donne (m).",
+          "type": "number",
+          "format": "double"
+        },
+        "largeurs": {
+          "description": "Largeur de chaussée par nature de route quand la BD TOPO ne la donne pas (m).",
+          "$ref": "#/$defs/Largeurs"
+        },
+        "modulations": {
+          "description": "Modulations des lignes : [trait, vide] (m, art. 113-1 B).",
+          "$ref": "#/$defs/Modulations"
+        },
+        "passage": {
+          "description": "Passage piéton (m, art. 118).",
+          "$ref": "#/$defs/Passage"
+        },
+        "retrait_rive": {
+          "description": "Retrait d'une ligne de rive depuis le bord de la chaussée (m ; le texte ne le fixe pas).",
+          "type": "number",
+          "format": "double"
+        },
+        "transversales": {
+          "description": "Largeur des lignes de STOP, de cédez-le-passage et d'effet des feux (m, art. 117).",
+          "$ref": "#/$defs/Transversales"
+        },
+        "unites": {
+          "description": "Unité u des lignes (m, art. 113-1 C).",
+          "$ref": "#/$defs/Unites"
+        },
+        "voie": {
+          "description": "Largeur d'une voie, pour compter celles d'une chaussée séparée (m).",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unites",
+        "modulations",
+        "largeurs",
+        "largeur_min",
+        "accotement",
+        "axe_min",
+        "voie",
+        "retrait_rive",
+        "transversales",
+        "passage",
+        "amont"
+      ]
+    },
+    "Modulations": {
+      "description": "Modulations (trait, vide).",
+      "type": "object",
+      "properties": {
+        "t1": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "t1p": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "t2": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "t2p": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "t3": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "t3p": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "t4": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "t1",
+        "t1p",
+        "t2",
+        "t3",
+        "t3p",
+        "t4",
+        "t2p"
+      ]
+    },
     "MunitionArme": {
       "description": "Une munition d'une arme (RESOURCES.md : une ressource par variante) et son effet.",
       "type": "object",
@@ -2875,6 +3106,30 @@
         "brulure_zombie"
       ]
     },
+    "Passage": {
+      "description": "Passage piéton : longueur le long de la route, largeur d'une bande, vide entre deux.",
+      "type": "object",
+      "properties": {
+        "bande": {
+          "type": "number",
+          "format": "double"
+        },
+        "longueur": {
+          "type": "number",
+          "format": "double"
+        },
+        "vide": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "longueur",
+        "bande",
+        "vide"
+      ]
+    },
     "Plan": {
       "description": "Plan (CONSTRUCTIONS.md, 2026-12-13) : un groupe de constructions (poste de combat, FOB)\nque le joueur pose d'un coup, tourné à sa guise ; chaque élément devient un chantier.\nEnregistré depuis l'éditeur de scénario, au format des constructions du scénario, autour\nd'un pivot.",
       "type": "object",
@@ -3446,6 +3701,30 @@
         "beton"
       ]
     },
+    "Transversales": {
+      "description": "Lignes transversales.",
+      "type": "object",
+      "properties": {
+        "cedez": {
+          "type": "number",
+          "format": "double"
+        },
+        "feux": {
+          "type": "number",
+          "format": "double"
+        },
+        "stop": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "stop",
+        "cedez",
+        "feux"
+      ]
+    },
     "Unite": {
       "description": "Type d'unité. Valeurs de départ : hypothèses, à régler en tests de jeu (D-06).",
       "type": "object",
@@ -3570,6 +3849,39 @@
           "type": "string",
           "const": "piece"
         }
+      ]
+    },
+    "Unites": {
+      "description": "Unité u par catégorie de route.",
+      "type": "object",
+      "properties": {
+        "autoroute": {
+          "description": "Autoroutes, chaussées séparées, bretelles.",
+          "type": "number",
+          "format": "double"
+        },
+        "autre": {
+          "description": "Autres routes.",
+          "type": "number",
+          "format": "double"
+        },
+        "cyclable": {
+          "description": "Pistes cyclables.",
+          "type": "number",
+          "format": "double"
+        },
+        "importante": {
+          "description": "Routes importantes (importance 1 et 2 de la BD TOPO).",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "autoroute",
+        "importante",
+        "autre",
+        "cyclable"
       ]
     },
     "Vehicule": {

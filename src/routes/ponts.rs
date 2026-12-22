@@ -11,7 +11,8 @@
 //! contre les seuils de son type d'ouvrage au catalogue, choisi par sa charge limite ; les pertes
 //! se cumulent. Endommagée (la moitié perdue), sa charge limite est réduite de moitié : les
 //! classes d'itinéraire plus lourdes n'y passent plus ; détruite, elle est coupée à toutes, à
-//! pied compris (sur le réseau routier).
+//! pied compris (sur le réseau routier), et les cases d'eau sous ses tabliers redeviennent de
+//! l'eau (message [`PontsDetruits`] au domaine des tiles, C-09) ; réparée, elle les rend.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,6 +30,7 @@ use beta1_common::catalogue::IMMOBILISE;
 
 use crate::catalogue::Catalogue;
 use crate::explosions::{Eclair, perte};
+use crate::tiles::PontsDetruits;
 
 /// Écart au plus entre deux tabliers d'une même traversée, d'axe à axe (m).
 const ECART_TABLIERS: f64 = 40.0;
@@ -61,6 +63,15 @@ impl Ponts {
             .collect();
         self.0.iter().filter(|(_, t)| t.aretes.iter().any(|a| pres.contains(a))).map(|(&k, _)| k).collect()
     }
+}
+
+/// Ponts de la BD TOPO d'une traversée : ceux de ses arêtes, croissants.
+fn ponts_bdtopo(g: &RoadGraph, aretes: &[u32]) -> Vec<u64> {
+    let ponts: BTreeSet<u64> = aretes
+        .iter()
+        .filter_map(|&a| g.structure_of[a as usize].and_then(|s| g.structures[s as usize].bridge))
+        .collect();
+    ponts.into_iter().collect()
 }
 
 /// Corde d'une arête : premier et dernier point (1/16 m).
@@ -155,6 +166,7 @@ pub fn souffler(
     mut eclairs: MessageReader<Eclair>,
     mut ponts: ResMut<Ponts>,
     mut coupures: ResMut<Coupures>,
+    mut detruits: MessageWriter<PontsDetruits>,
 ) {
     let explosions: Vec<_> = eclairs.read().map(|x| x.0).collect();
     let Some(r) = routes.0.as_ref() else { return };
@@ -198,7 +210,11 @@ pub fn souffler(
                 continue;
             }
             let t = ponts.0.entry(k).or_insert(Traversee { aretes, perte: 0 });
+            let debout = t.perte < u8::MAX;
             t.perte = t.perte.saturating_add(p);
+            if debout && t.perte == u8::MAX {
+                detruits.write(PontsDetruits { ponts: ponts_bdtopo(g, &t.aretes), detruits: true });
+            }
             info!(
                 "pont {k} ({} arêtes) touché par le souffle : {}/255 de sa barre de vie perdue",
                 t.aretes.len(),
@@ -218,6 +234,7 @@ pub fn remettre(
     mut combles: MessageReader<crate::explosions::Comble>,
     mut ponts: ResMut<Ponts>,
     mut coupures: ResMut<Coupures>,
+    mut detruits: MessageWriter<PontsDetruits>,
 ) {
     for c in combles.read() {
         coupures.poser(Cause::Cratere(c.0), Vec::new());
@@ -226,7 +243,11 @@ pub fn remettre(
     let Some(r) = routes.0.as_ref() else { return };
     for f in reparations {
         for k in ponts.sous(r, &f.emprise) {
-            ponts.0.remove(&k);
+            if let Some(t) = ponts.0.remove(&k)
+                && t.perte == u8::MAX
+            {
+                detruits.write(PontsDetruits { ponts: ponts_bdtopo(r.graphe(), &t.aretes), detruits: false });
+            }
             coupures.poser(Cause::Pont(k), Vec::new());
             info!("pont {k} réparé");
         }
