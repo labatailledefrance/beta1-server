@@ -18,8 +18,9 @@ embarcations = 4
 portee_bruit = 3000.0
 modele = "pha-mistral"
 
-# Pont d'envol : six spots, de l'avant à l'arrière, sur bâbord (l'îlot est à tribord).
-# Ceux du modèle (beta1-assets, blender/provisoires.py) ; à vérifier.
+# Pont d'envol : six spots, de l'avant à l'arrière ; le premier et le dernier dans l'axe, les
+# autres sur bâbord (l'îlot est à tribord). Hauteur et spots du modèle (beta1-assets,
+# blender/pha-mistral.py), relevés sur un plan et des photographies ; à vérifier.
 [navire.pont]
-hauteur = 15.6
-spots = [[70.0, 8.0], [40.0, 8.0], [10.0, 8.0], [-20.0, 8.0], [-50.0, 8.0], [-80.0, 8.0]]
+hauteur = 22.0
+spots = [[84.0, 0.0], [53.0, 7.0], [22.0, 7.0], [-9.0, 7.0], [-40.0, 7.0], [-72.0, 0.0]]
