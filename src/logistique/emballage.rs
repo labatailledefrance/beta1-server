@@ -119,7 +119,13 @@ impl Depot {
     pub fn ajouter_parts(&mut self, r: IdRessource, x: Parts) {
         let p = self.parts(r);
         self.ajouter(r, x.total());
-        fixer(&mut self.emballes, r, self.quantite(r), p.caisses + x.caisses, p.palettes + x.palettes);
+        self.fixer(r, p.caisses + x.caisses, p.palettes + x.palettes);
+    }
+
+    /// Fixe la part emballée de `r`, bornée par son total.
+    fn fixer(&mut self, r: IdRessource, caisses: f32, palettes: f32) {
+        let total = self.quantite(r);
+        fixer(&mut self.emballes, r, total, caisses, palettes);
     }
 
     /// Retire `x` de `r`, qu'il a. Un dépôt qui n'est pas au sol garde la ligne d'une ressource
@@ -127,9 +133,8 @@ impl Depot {
     pub fn retirer_parts(&mut self, r: IdRessource, x: Parts) {
         let p = self.parts(r);
         let pris = super::retirer(&mut self.stocks, r, x.total());
-        let total = self.quantite(r);
-        fixer(&mut self.emballes, r, total, p.caisses - x.caisses, p.palettes - x.palettes);
-        if !self.sol && total == 0.0 && pris > 0.0 {
+        self.fixer(r, p.caisses - x.caisses, p.palettes - x.palettes);
+        if !self.sol && self.quantite(r) == 0.0 && pris > 0.0 {
             self.ajouter(r, 0.0);
         }
     }
@@ -227,7 +232,7 @@ fn traiter(d: &mut Depot, e: &Emballages, t: &TypeRessource, r: IdRessource, col
         // Un reste d'arrondi ne garde pas de contenant.
         *plein = if *plein - q > VIDE { *plein - q } else { 0.0 };
         let rendus = avant - x.colis(t, *plein);
-        fixer(&mut d.emballes, r, d.quantite(r), p.caisses, p.palettes);
+        d.fixer(r, p.caisses, p.palettes);
         if let Some(v) = x.contenant.filter(|_| rendus > 0) {
             d.ajouter(v, rendus as f32);
         }
@@ -257,7 +262,7 @@ fn traiter(d: &mut Depot, e: &Emballages, t: &TypeRessource, r: IdRessource, col
             p.palettes += q;
         }
     }
-    fixer(&mut d.emballes, r, d.quantite(r), p.caisses, p.palettes);
+    d.fixer(r, p.caisses, p.palettes);
     q
 }
 
