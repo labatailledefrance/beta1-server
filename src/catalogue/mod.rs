@@ -207,17 +207,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             objets.insert(cle, Lu { objet, chemin });
         }
     }
-    // Chaque objet a son nom affiché ; sauf les styles, de l'affichage pur : leur
-    // nom entrerait dans les textes, donc dans le hash d'état ; et les règles (marée, santé).
-    for ((genre, id), lu) in &objets {
-        if matches!(*genre, "style" | "surcharge_maree" | "sante") {
-            continue;
-        }
-        let cle = format!("{genre}-{id}");
-        if !cles.contains(&cle) {
-            erreurs.ajouter(&lu.chemin, format!("texte « {cle} » absent des fichiers {LOCALES}/{LANGUE}/*.ftl"));
-        }
-    }
+    verifier_textes(&objets, &cles, &mut erreurs);
     // Les ressources d'abord : tout le reste y renvoie.
     let mut ressources: Vec<TypeRessource> = Vec::new();
     for ((_, id), lu) in &objets {
@@ -275,6 +265,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::Navire(_)
             | Objet::Unite(_)
             | Objet::Style(_)
+            | Objet::Marquage(_)
             | Objet::SurchargeMaree(_)
             | Objet::Sante(_)
             | Objet::Regiment(_)
@@ -1176,6 +1167,20 @@ fn compiler_formations(
     formations
 }
 
+/// Chaque objet a son nom affiché ; sauf les styles et le marquage, de l'affichage pur : leur
+/// nom entrerait dans les textes, donc dans le hash d'état ; et les règles (marée, santé).
+fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
+    for ((genre, id), lu) in objets {
+        if matches!(*genre, "style" | "marquage" | "surcharge_maree" | "sante") {
+            continue;
+        }
+        let cle = format!("{genre}-{id}");
+        if !cles.contains(&cle) {
+            erreurs.ajouter(&lu.chemin, format!("texte « {cle} » absent des fichiers {LOCALES}/{LANGUE}/*.ftl"));
+        }
+    }
+}
+
 /// Styles régionaux (B-02) : `defaut` obligatoire, chaque département dans un seul style.
 fn compiler_styles(
     objets: &BTreeMap<(&'static str, String), Lu>,
@@ -1227,7 +1232,18 @@ fn compiler_styles(
         }
     }
     modeles.sort_by(|a, b| (a.genre, &a.id).cmp(&(b.genre, &b.id)));
-    aff::Contenu { styles, modeles }
+    // Marquage des routes (C-09) : un objet au plus ; sans lui, les valeurs de P-28.
+    let mut marquage = aff::Marquage::default();
+    let mut vus = 0;
+    for lu in objets.values() {
+        let Objet::Marquage(m) = &lu.objet else { continue };
+        vus += 1;
+        if vus > 1 {
+            erreurs.ajouter(&lu.chemin, "marquage : un seul objet de ce genre");
+        }
+        marquage = m.compiler();
+    }
+    aff::Contenu { styles, modeles, marquage }
 }
 
 /// Liste les fichiers d'un mod (chemins relatifs), sauf `mod.toml` ; refuse ce qui n'a rien à y faire.
