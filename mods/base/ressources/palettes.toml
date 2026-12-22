@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Palettes (RESOURCES.md, matériaux de construction) : compté à la pièce ; vide, réutilisable,
+# prise à l'emballage et rendue au déballage.
+# Masse et volume, emballage compris : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 25.0
+volume = 140.0

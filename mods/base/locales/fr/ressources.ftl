@@ -87,6 +87,7 @@ ressource-gabions-hesco = Gabions HESCO
 ressource-elements-en-beton-prefabriques = Éléments en béton préfabriqués
 ressource-conteneurs-maritimes-20-pieds = Conteneurs maritimes 20 pieds
 ressource-conteneurs-maritimes-40-pieds = Conteneurs maritimes 40 pieds
+ressource-palettes = Palettes
 ressource-barbeles-et-piquets = Barbelés et piquets
 ressource-sacs-de-sable = Sacs de sable
 ressource-tentes-et-filets-de-camouflage = Tentes et filets de camouflage

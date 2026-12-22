@@ -424,8 +424,15 @@ fn constructions_et_depots_envoyes_quand_ils_changent() {
     assert_eq!(tiles.len(), 1);
     assert_eq!(tiles[0].liste[0].avancement, 40);
 
-    let depot =
-        |q| DepotVue { numero: 0, pos: CAMERA, rayon: 600.0, stocks: vec![(0, q)], mairie: false, navire: None };
+    let depot = |q| DepotVue {
+        numero: 0,
+        pos: CAMERA,
+        rayon: 600.0,
+        stocks: vec![(0, q)],
+        emballes: vec![],
+        mairie: false,
+        navire: None,
+    };
     let mut envoyes = None;
     assert!(depots_vus(&inst, CAMERA, &mut envoyes).is_none(), "pas de dépôts dans cet instantané");
     inst.depots = Some(Arc::new(vec![depot(100.0)]));

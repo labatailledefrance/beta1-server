@@ -20,6 +20,7 @@ use serde::Deserialize;
 mod bombes;
 mod combustibles;
 mod constructions;
+mod emballages;
 mod marquage;
 mod ouvrages;
 mod styles;
@@ -30,6 +31,7 @@ pub use constructions::{
     CategorieConstruction, Construction, EmplacementAvion, GabaritAvion, HopitalCampagne, Incinerateur,
     RemiseConstruction,
 };
+pub use emballages::{Emballage, Emballages};
 pub use marquage::Marquage;
 pub use ouvrages::Ouvrage;
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
@@ -78,6 +80,9 @@ pub enum Objet {
     /// Règles de santé, de moral et d'usure (A-16 à A-18) : un objet de ce genre au plus ;
     /// sans lui, la santé n'est pas simulée.
     Sante(Box<Sante>),
+    /// Emballages : caisses et palettes (D-05) : un objet de ce genre au plus ; sans lui, rien ne
+    /// s'emballe.
+    Emballages(Emballages),
     /// Régiment et ses traits (SYSTEMES, traits de régiment).
     Regiment(Regiment),
     /// Plan : un groupe de constructions que le joueur pose d'un coup (CONSTRUCTIONS.md),
@@ -109,6 +114,7 @@ impl Objet {
             Objet::Marquage(_) => "marquage",
             Objet::SurchargeMaree(_) => "surcharge_maree",
             Objet::Sante(_) => "sante",
+            Objet::Emballages(_) => "emballages",
             Objet::Regiment(_) => "regiment",
             Objet::Plan(_) => "plan",
             Objet::Formation(_) => "formation",
@@ -135,6 +141,7 @@ impl Objet {
             Objet::Marquage(m) => m.verifier(erreurs),
             Objet::SurchargeMaree(s) => s.verifier(erreurs),
             Objet::Sante(s) => s.parametres.verifier(erreurs),
+            Objet::Emballages(e) => e.verifier(erreurs),
             Objet::Regiment(r) => r.verifier(erreurs),
             Objet::Plan(p) => p.verifier(erreurs),
             Objet::Formation(f) => f.verifier(erreurs),

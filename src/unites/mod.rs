@@ -82,12 +82,13 @@ pub mod evitement;
 pub mod explosions;
 pub mod incineration;
 mod instantane;
+pub mod manutention;
 pub mod trajet;
 pub mod travail;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::IdRessource;
+use beta1_common::catalogue::{Colis, IdRessource};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, Destination};
 
@@ -289,6 +290,43 @@ pub enum Ordre {
         /// Tick du dernier départ vers le dépôt : il distingue un chargement du précédent.
         depuis: u64,
     },
+    /// Emballer une ressource d'un dépôt en caisses ou sur palettes, ou la déballer (D-05).
+    Emballer {
+        /// Dépôt où travailler.
+        depot: u32,
+        /// Ressource.
+        ressource: IdRessource,
+        /// Quantité voulue ; 0 : tout.
+        quantite: f32,
+        /// Colis à faire ; `None` : déballer.
+        colis: Option<Colis>,
+        /// Où en est l'ordre.
+        etape: EtapeTravail,
+        /// Point où il roule.
+        but: Option<Pos>,
+        /// Tick de l'ordre : il distingue ce travail du précédent.
+        depuis: u64,
+    },
+    /// Passer sa cargaison au véhicule `vers`, colis compris (D-05).
+    Transvaser {
+        /// Numéro du véhicule qui la reçoit.
+        vers: u32,
+        /// Où en est l'ordre.
+        etape: EtapeTravail,
+        /// Point où il roule.
+        but: Option<Pos>,
+        /// Tick de l'ordre.
+        depuis: u64,
+    },
+}
+
+/// Étapes d'un ordre [`Ordre::Emballer`] ou [`Ordre::Transvaser`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum EtapeTravail {
+    /// Il roule jusqu'au dépôt ou au véhicule.
+    EnRoute = 0,
+    /// Il travaille, à l'arrêt.
+    Travail = 1,
 }
 
 /// Étapes d'un ordre [`Ordre::Ravitailler`].
@@ -355,6 +393,7 @@ impl Ordre {
             Ordre::Charger { etape: Etape::VersA | Etape::VersB, but, .. } => but,
             Ordre::Charger { .. } => None,
             Ordre::Ravitailler { but, .. } | Ordre::Incinerer { but, .. } | Ordre::Approvisionner { but, .. } => but,
+            Ordre::Emballer { but, .. } | Ordre::Transvaser { but, .. } => but,
         }
     }
 }
@@ -495,6 +534,7 @@ impl Plugin for UnitesPlugin {
                     trajet::replanifier,
                     trajet::replanifier_coupures,
                     suivre_logistique,
+                    manutention::suivre,
                     choisir_chantiers,
                     choisir_corps,
                     ecarter,
@@ -973,13 +1013,6 @@ fn appliquer_ordres(
                     }
                     Ordre::Batir { zone, rayon: RAYON_ZONE, chantier: None, but: None }
                 }
-                Consigne::Approvisionner { zone } => {
-                    let logistique = a_du_fret(&catalogue, liste[k].1.genre);
-                    if !logistique {
-                        continue;
-                    }
-                    Ordre::Approvisionner { zone, depot: None, etape: EtapeAppro::Bilan, but: None, depuis: tick.0 }
-                }
                 Consigne::Decontaminer { zone } => {
                     if vehicule {
                         continue;
@@ -1008,28 +1041,16 @@ fn appliquer_ordres(
                         },
                     }
                 }
-                Consigne::Ravitailler { unite, depot } => {
-                    let logistique = a_du_fret(&catalogue, liste[k].1.genre);
-                    let groupe = groupes.get(&unite).copied();
-                    let a = depots.iter().find(|d| d.numero == depot && d.navire.is_none()).map(|d| d.pos);
-                    let (true, Some(groupe), Some(_)) = (logistique, groupe, a) else { continue };
-                    Ordre::Ravitailler { groupe, depot, etape: EtapeRavitaillement::Suivre, but: None, depuis: tick.0 }
-                }
-                Consigne::Charger { depot, ressource, quantite, vers, navette } => {
-                    let logistique = a_du_fret(&catalogue, liste[k].1.genre);
-                    let a = depots.iter().find(|d| d.numero == depot && d.navire.is_none()).map(|d| d.pos);
-                    let ressource = IdRessource(ressource);
-                    let (true, Some(a), Some(_)) = (logistique, a, catalogue.ressource(ressource)) else { continue };
-                    Ordre::Charger {
-                        depot,
-                        ressource,
-                        quantite,
-                        vers,
-                        etape: Etape::VersA,
-                        but: Some(a),
-                        depuis: tick.0,
-                        navette,
-                    }
+                Consigne::Approvisionner { .. }
+                | Consigne::Ravitailler { .. }
+                | Consigne::Charger { .. }
+                | Consigne::Emballer { .. }
+                | Consigne::Deballer { .. }
+                | Consigne::Transvaser { .. } => {
+                    let u = liste[k].1;
+                    let ordre = manutention::ordre(&o.consigne, &catalogue, u, &groupes, &depots, tick.0);
+                    let Some(ordre) = ordre else { continue };
+                    ordre
                 }
                 Consigne::Entrer { tile, batiment } => {
                     let porte = actives
@@ -1170,6 +1191,18 @@ fn reconcilier(
     embarquements.write_batch(demandes);
 }
 
+/// Le trajet vers `but` est fini (ou n'a pas de chemin).
+fn trajet_fini(t: &Trajet, but: Pos) -> bool {
+    t.pour == Some(but) && (t.echec || t.pas.is_empty())
+}
+
+/// Arrivé à un dépôt (position, rayon) par le trajet vers `but` : dans son rayon, près du centre
+/// ou au bout du trajet.
+fn au_depot((pos, rayon): (Pos, f32), m: &Mobile, t: &Trajet, but: Pos) -> bool {
+    let d = m.pos.distance(pos);
+    d <= rayon && (d <= ARRIVEE_DEPOT || trajet_fini(t, but))
+}
+
 /// Ce que [`suivre_logistique`] lit des unités au sol : identité, position, munitions, carburant.
 type EtatMembre =
     (&'static Unite, &'static Mobile, Option<&'static combat::Feu>, Option<&'static crate::vehicules::Carburant>);
@@ -1209,15 +1242,8 @@ fn suivre_logistique(
     liste.sort_unstable_by_key(|(u, ..)| u.numero);
     let depot = |n: u32| depots.iter().find(|d| d.numero == n).map(|d| (d.pos, d.rayon));
     let unite = |n: u32| membres.iter().find(|(u, ..)| u.numero == n).map(|(_, m, ..)| m.pos);
-    // Le trajet vers `but` est fini (ou n'a pas de chemin).
-    let fini = |t: &Trajet, but: Pos| t.pour == Some(but) && (t.echec || t.pas.is_empty());
-    // Arrivé à un dépôt : dans son rayon, près du centre ou au bout du trajet.
-    let au_depot = |n: u32, m: &Mobile, t: &Trajet, but: Pos| {
-        depot(n).is_some_and(|(pos, rayon)| {
-            let d = m.pos.distance(pos);
-            d <= rayon && (d <= ARRIVEE_DEPOT || fini(t, but))
-        })
-    };
+    let fini = trajet_fini;
+    let au_depot = |n: u32, m: &Mobile, t: &Trajet, but: Pos| depot(n).is_some_and(|d| au_depot(d, m, t, but));
     let seconde = tick.0.is_multiple_of(PERIODE_CHANTIER);
     for (u, m, trajet, ordre) in liste.iter_mut() {
         let nouveau = match **ordre {
@@ -1291,7 +1317,7 @@ fn suivre_logistique(
                         let besoins =
                             crate::logistique::besoins_zone(&catalogue, chantiers.iter(), depots.iter(), zone);
                         let cargo = cargaisons.iter().find(|(x, _)| x.numero == u.numero).map(|(_, c)| c);
-                        let porte = |r| cargo.map_or(0.0, |c| c.quantite(r));
+                        let porte = |r| cargo.map_or(0.0, |c| c.disponible(r));
                         if besoins.keys().any(|&r| porte(r) > crate::logistique::VIDE) {
                             avec(None, EtapeAppro::VersZone, Some(zone), tick.0)
                         } else if besoins.is_empty() {
@@ -1349,7 +1375,7 @@ fn suivre_logistique(
                 match etape {
                     EtapeRavitaillement::Suivre => {
                         let cargo = cargaisons.iter().find(|(x, _)| x.numero == u.numero).map(|(_, c)| c);
-                        let porte = |r| cargo.map_or(0.0, |c| c.quantite(r));
+                        let porte = |r| cargo.map_or(0.0, |c| c.disponible(r));
                         // Besoins des membres à l'arrêt : ressources qui leur manquent.
                         let mut besoins = std::collections::BTreeSet::new();
                         for (x, mx, feu, carburant) in &groupe_ {

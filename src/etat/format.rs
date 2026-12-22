@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use beta1_common::catalogue::{
-    AeronefInitial, ConstructionInitiale, Echelon, GroupeInitial, IdAeronef, IdArme, IdBombe, IdConstruction,
+    AeronefInitial, Colis, ConstructionInitiale, Echelon, GroupeInitial, IdAeronef, IdArme, IdBombe, IdConstruction,
     IdFormation, IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, NavireInitial,
 };
 use beta1_common::codec::{Invalid, Reader, Result, Writer};
@@ -285,6 +285,15 @@ impl Sauver for Consigne {
     }
     fn lire(r: &mut Reader) -> Result<Self> {
         lire_consigne(r)
+    }
+}
+
+impl Sauver for Colis {
+    fn ecrire(&self, w: &mut Writer) {
+        w.u8(*self as u8);
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        Colis::TOUTES.get(usize::from(r.u8()?)).copied().ok_or(Invalid)
     }
 }
 

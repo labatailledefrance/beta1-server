@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# Emballages (SYSTEMES, cargaison et logistique ; D-05) : un seul objet de ce genre. Emballer est
+# facultatif : une cargaison emballée se charge et se décharge bien plus vite. Une caisse ou une
+# palette ne porte qu'une ressource. Toutes les valeurs sont des hypothèses, à régler en tests de
+# jeu (D-06).
+
+# Caisse : maniée à la main, comprise dans l'objet emballé ; ce qu'elle contient se distribue
+# sans la déballer.
+[emballages.caisse]
+masse = 40.0
+volume = 60.0
+rapidite = 2.0
+debit = 0.6
+
+# Palette : maniée au hayon ou au chariot ; à déballer avant de distribuer ce qu'elle porte.
+[emballages.palette]
+masse = 1000.0
+volume = 1500.0
+contenant = "palettes"
+rapidite = 5.0
+debit = 1.0

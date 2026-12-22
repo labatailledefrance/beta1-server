@@ -15,11 +15,12 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
+use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    AeronefVue, AlerteVue, BatimentVue, CorpsTile, DepotVue, EtapeFret, ExplosionVue, FeuTile, FretVue, MAX_LOTS,
-    MAX_PASSAGERS_VUS, MAX_STOCKS_DEPOT, MunitionVue, NavireVue, PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX,
-    ServerMessage, TirVue, cap_octet,
+    AeronefVue, AlerteVue, BatimentVue, CargaisonVue, CorpsTile, DepotVue, EmballeVue, EtapeFret, ExplosionVue,
+    FeuTile, FretVue, MAX_LOTS, MAX_PASSAGERS_VUS, MAX_STOCKS_DEPOT, MunitionVue, NavireVue, PassagerVue, PhaseVol,
+    PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, cap_octet,
 };
 
 use super::{
@@ -39,7 +40,7 @@ use crate::corps::Corps;
 use crate::explosions::Eclair;
 use crate::frappes::BombesEnVol;
 use crate::incendies::Incendies;
-use crate::logistique::{Cargaison, Depot};
+use crate::logistique::{Cargaison, Depot, Emballe};
 use crate::navires::Embarquee;
 use crate::sante::Sante;
 use crate::tiles::{Donnees, TilesActives};
@@ -105,7 +106,7 @@ pub struct VueBord {
 #[derive(Resource, Debug, Default)]
 pub struct VueLogistique {
     /// Numéro → lots (plateau et citerne réunis), recalculés quand une cargaison a changé.
-    cargaisons: Arc<BTreeMap<u32, Vec<(u16, f32)>>>,
+    cargaisons: Arc<BTreeMap<u32, CargaisonVue>>,
     /// Porteurs d'une cargaison au dernier passage.
     effectif: usize,
     /// Dépôts, numéros croissants.
@@ -338,6 +339,17 @@ fn aeronef_vu(
     }
 }
 
+/// Lots d'une liste de stocks, `max` au plus, jamais négatifs.
+fn lots_vus(lots: &[(IdRessource, f32)], max: usize) -> Vec<(u16, f32)> {
+    lots.iter().take(max).map(|(r, q)| (r.0, if *q > 0.0 { *q } else { 0.0 })).collect()
+}
+
+/// Part emballée de ces lots, `max` au plus.
+fn emballes_vus(emballes: &[Emballe], max: usize) -> Vec<EmballeVue> {
+    let vue = |e: &Emballe| EmballeVue { ressource: e.ressource.0, caisses: e.caisses, palettes: e.palettes };
+    emballes.iter().take(max).map(vue).collect()
+}
+
 /// Cargaisons (recalculées quand l'une a changé) et dépôts ([`VueLogistique`]).
 #[allow(clippy::type_complexity)]
 fn voir_logistique(
@@ -354,8 +366,8 @@ fn voir_logistique(
             (cargaisons.0.iter().map(|(u, c)| (u.numero, c)))
                 .chain(cargaisons.1.iter().map(|(a, c)| (a.numero, c)))
                 .map(|(numero, c)| {
-                    let lots = c.tout().into_iter().take(MAX_LOTS);
-                    (numero, lots.map(|(r, q)| (r.0, if q > 0.0 { q } else { 0.0 })).collect())
+                    let lots = lots_vus(&c.tout(), MAX_LOTS);
+                    (numero, CargaisonVue { numero, lots, emballes: emballes_vus(&c.emballes, MAX_LOTS) })
                 })
                 .collect(),
         );
@@ -371,12 +383,8 @@ fn voir_logistique(
                 rayon: d.rayon,
                 mairie: d.mairie,
                 navire: d.navire,
-                stocks: d
-                    .stocks
-                    .iter()
-                    .take(MAX_STOCKS_DEPOT)
-                    .map(|(r, q)| (r.0, if *q > 0.0 { *q } else { 0.0 }))
-                    .collect(),
+                stocks: lots_vus(&d.stocks, MAX_STOCKS_DEPOT),
+                emballes: emballes_vus(&d.emballes, MAX_STOCKS_DEPOT),
             })
             .collect();
         d.sort_unstable_by_key(|d| d.numero);

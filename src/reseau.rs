@@ -184,7 +184,7 @@ pub struct Instantane {
     /// Itinéraires des unités au sol.
     pub itineraires: Arc<Itineraires>,
     /// Cargaisons des véhicules logistiques : numéro → lots (plateau et citerne réunis).
-    pub cargaisons: Arc<BTreeMap<u32, Vec<(u16, f32)>>>,
+    pub cargaisons: Arc<BTreeMap<u32, CargaisonVue>>,
     /// Passagers des véhicules et des aéronefs qui en ont : numéro → unités à bord, croissantes.
     pub passagers: Arc<BTreeMap<u32, Vec<PassagerVue>>>,
     /// Actions en cours, avec leur avancement.
@@ -214,15 +214,15 @@ pub struct Instantane {
 pub fn cargaisons_vues(
     inst: &Instantane,
     suivies: &[u32],
-    envoyees: &mut BTreeMap<u32, Vec<(u16, f32)>>,
+    envoyees: &mut BTreeMap<u32, CargaisonVue>,
 ) -> Option<ServerMessage> {
     envoyees.retain(|n, _| suivies.binary_search(n).is_ok());
     let mut cargaisons = Vec::new();
     for n in suivies {
-        let Some(lots) = inst.cargaisons.get(n) else { continue };
-        if envoyees.get(n) != Some(lots) {
-            envoyees.insert(*n, lots.clone());
-            cargaisons.push(CargaisonVue { numero: *n, lots: lots.clone() });
+        let Some(c) = inst.cargaisons.get(n) else { continue };
+        if envoyees.get(n) != Some(c) {
+            envoyees.insert(*n, c.clone());
+            cargaisons.push(c.clone());
         }
     }
     (!cargaisons.is_empty()).then_some(ServerMessage::Cargaisons { tick: inst.tick, cargaisons })
@@ -1162,7 +1162,7 @@ struct Client {
     /// Explosions nucléaires envoyées.
     nucleaires: usize,
     /// Cargaisons et passagers envoyés, des véhicules suivis.
-    cargaisons: BTreeMap<u32, Vec<(u16, f32)>>,
+    cargaisons: BTreeMap<u32, CargaisonVue>,
     passagers: BTreeMap<u32, Vec<PassagerVue>>,
     /// Version des alertes envoyées.
     alertes: Option<u64>,

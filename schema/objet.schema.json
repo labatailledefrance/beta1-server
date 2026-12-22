@@ -225,6 +225,19 @@
       ]
     },
     {
+      "description": "Emballages : caisses et palettes (D-05) : un objet de ce genre au plus ; sans lui, rien ne\ns'emballe.",
+      "type": "object",
+      "properties": {
+        "emballages": {
+          "$ref": "#/$defs/Emballages"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "emballages"
+      ]
+    },
+    {
       "description": "Régiment et ses traits (SYSTEMES, traits de régiment).",
       "type": "object",
       "properties": {
@@ -1403,6 +1416,74 @@
         "x",
         "y",
         "type"
+      ]
+    },
+    "Emballage": {
+      "description": "Un genre de colis : ce qu'il contient au plus, et ce qu'y gagne la manutention.",
+      "type": "object",
+      "properties": {
+        "contenant": {
+          "description": "Contenant vide pris par colis à l'emballage et rendu au déballage (identifiant d'un objet\n`ressource`) ; aucun par défaut.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "debit": {
+          "description": "Débit de l'emballage et du déballage (t/min).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 0.01
+        },
+        "masse": {
+          "description": "Masse au plus d'un colis (kg).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100000.0,
+          "minimum": 1.0
+        },
+        "rapidite": {
+          "description": "Le chargement et le déchargement vont tant de fois plus vite qu'en vrac.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 1.0
+        },
+        "volume": {
+          "description": "Volume au plus d'un colis (L).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100000.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "masse",
+        "volume",
+        "rapidite",
+        "debit"
+      ]
+    },
+    "Emballages": {
+      "description": "Emballages (D-05) : un objet `emballages` au plus dans le catalogue. Hypothèses, à régler en\ntests de jeu (D-06).",
+      "type": "object",
+      "properties": {
+        "caisse": {
+          "description": "Caisse, maniée à la main : `[emballages.caisse]`.",
+          "$ref": "#/$defs/Emballage"
+        },
+        "palette": {
+          "description": "Palette, à déballer avant de distribuer : `[emballages.palette]`.",
+          "$ref": "#/$defs/Emballage"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "caisse",
+        "palette"
       ]
     },
     "EmplacementAvion": {

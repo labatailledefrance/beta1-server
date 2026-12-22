@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::Fret;
+use beta1_common::catalogue::{Colis, Fret};
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{ActionVue, EtapeNavette, GenreAction, TICKS_PER_SECOND, ZoneActive};
 
@@ -28,7 +28,9 @@ use crate::logistique::{Cargaison, Depot};
 use crate::navires::{Cale, Nage, Navire, OrdreNavire};
 use crate::sante::{Blessure, Sante};
 use crate::unites::combat::Feu;
-use crate::unites::{ABord, Etape, EtapeAppro, EtapeIncineration, EtapeRavitaillement, Mobile, Ordre, Unite};
+use crate::unites::{
+    ABord, Etape, EtapeAppro, EtapeIncineration, EtapeRavitaillement, EtapeTravail, Mobile, Ordre, Unite,
+};
 use crate::vehicules::Carburant;
 
 /// Période du calcul (ticks) : 0,5 s.
@@ -140,6 +142,68 @@ fn chargement(
     part(reste, pris + reste)
 }
 
+/// Travail de l'ordre d'une unité, à cette observation (tick `t`) : son genre et sa part faite.
+fn travail<'a>(
+    catalogue: &Catalogue,
+    suivi: &mut Suivi,
+    t: u64,
+    u: &Unite,
+    ordre: &Ordre,
+    fret: Option<(Fret, &Cargaison)>,
+    depot: &impl Fn(u32) -> Option<&'a Depot>,
+) -> Option<(GenreAction, u8)> {
+    use GenreAction::*;
+    let qui = u64::from(u.numero);
+    match (*ordre, &fret) {
+        (Ordre::Charger { depot: d, ressource, quantite, etape: Etape::Chargement, depuis, .. }, Some((f, c))) => {
+            Some((Chargement, chargement(catalogue, f, c, depot(d), (ressource, quantite, depuis))))
+        }
+        (Ordre::Charger { ressource, etape: Etape::Dechargement, depuis, vers, .. }, Some((_, c)))
+            if !matches!(vers, beta1_common::protocol::Destination::Unite(_)) =>
+        {
+            // Le compteur du camion cumule chargement et déchargement : on part de ce qu'il a à bord.
+            Some((Dechargement, suivi.avancement(t, Dechargement, qui, depuis, c.quantite(ressource))))
+        }
+        (Ordre::Approvisionner { etape: EtapeAppro::Chargement, .. }, Some((f, c)))
+        | (Ordre::Ravitailler { etape: EtapeRavitaillement::Chargement, .. }, Some((f, c))) => {
+            Some((Chargement, remplissage(catalogue, f, c)))
+        }
+        (Ordre::Approvisionner { etape: EtapeAppro::Dechargement, depuis, .. }, Some((_, c)))
+        | (Ordre::Incinerer { etape: EtapeIncineration::Dechargement, depuis, .. }, Some((_, c))) => {
+            Some((Dechargement, suivi.avancement(t, Dechargement, qui, depuis, c.masse(catalogue))))
+        }
+        (Ordre::MissionDeFeu { coups, depuis, .. }, _) => {
+            let pose = catalogue
+                .unite(u.genre)
+                .into_iter()
+                .flat_map(|x| &x.armes)
+                .find_map(|a| catalogue.arme(a.arme).and_then(|a| a.indirect))
+                .map_or(0.0, |i| i.mise_en_batterie);
+            let mission = suivi.avancement(t, MissionDeFeu, qui, depuis, f32::from(coups));
+            let reste = pose - t.saturating_sub(depuis) as f32 / TICKS_PER_SECOND as f32;
+            Some(if reste > 0.0 { (MiseEnBatterie, part(reste, pose)) } else { (MissionDeFeu, mission) })
+        }
+        (
+            Ordre::Emballer { depot: d, ressource, quantite, colis, etape: EtapeTravail::Travail, depuis, .. },
+            Some((_, c)),
+        ) => {
+            let fait = if c.transfert.0 == depuis { c.transfert.1 } else { 0.0 };
+            let p = depot(d).map(|d| d.parts(ressource)).unwrap_or_default();
+            let (genre, contenu) = match colis {
+                Some(Colis::Caisse) => (Emballage, p.vrac),
+                Some(Colis::Palette) => (Emballage, p.disponible()),
+                None => (Deballage, p.caisses + p.palettes),
+            };
+            let reste = if quantite > 0.0 { (quantite - fait).clamp(0.0, contenu) } else { contenu };
+            Some((genre, part(reste, fait + reste)))
+        }
+        (Ordre::Transvaser { etape: EtapeTravail::Travail, depuis, .. }, Some((_, c))) => {
+            Some((Dechargement, suivi.avancement(t, Dechargement, qui, depuis, c.masse(catalogue))))
+        }
+        _ => None,
+    }
+}
+
 type VueUnite = (
     &'static Unite,
     &'static Mobile,
@@ -190,37 +254,7 @@ fn observer(
         let ty = catalogue.unite(u.genre);
         let vehicule = ty.and_then(|x| x.vehicule.as_ref());
         let fret = vehicule.and_then(|v| v.fret).zip(cargaison);
-        let qui = u64::from(u.numero);
-        let travail = match (*ordre, &fret) {
-            (Ordre::Charger { depot: d, ressource, quantite, etape: Etape::Chargement, depuis, .. }, Some((f, c))) => {
-                Some((Chargement, chargement(&catalogue, f, c, depot(d), (ressource, quantite, depuis))))
-            }
-            (Ordre::Charger { ressource, etape: Etape::Dechargement, depuis, vers, .. }, Some((_, c)))
-                if !matches!(vers, beta1_common::protocol::Destination::Unite(_)) =>
-            {
-                // Le compteur du camion cumule chargement et déchargement : on part de ce qu'il a à bord.
-                Some((Dechargement, suivi.avancement(t, Dechargement, qui, depuis, c.quantite(ressource))))
-            }
-            (Ordre::Approvisionner { etape: EtapeAppro::Chargement, .. }, Some((f, c)))
-            | (Ordre::Ravitailler { etape: EtapeRavitaillement::Chargement, .. }, Some((f, c))) => {
-                Some((Chargement, remplissage(&catalogue, f, c)))
-            }
-            (Ordre::Approvisionner { etape: EtapeAppro::Dechargement, depuis, .. }, Some((_, c)))
-            | (Ordre::Incinerer { etape: EtapeIncineration::Dechargement, depuis, .. }, Some((_, c))) => {
-                Some((Dechargement, suivi.avancement(t, Dechargement, qui, depuis, masse(c))))
-            }
-            (Ordre::MissionDeFeu { coups, depuis, .. }, _) => {
-                let pose = ty
-                    .into_iter()
-                    .flat_map(|x| &x.armes)
-                    .find_map(|a| catalogue.arme(a.arme).and_then(|a| a.indirect))
-                    .map_or(0.0, |i| i.mise_en_batterie);
-                let mission = suivi.avancement(t, MissionDeFeu, qui, depuis, f32::from(coups));
-                let reste = pose - secondes(depuis);
-                Some(if reste > 0.0 { (MiseEnBatterie, part(reste, pose)) } else { (MissionDeFeu, mission) })
-            }
-            _ => None,
-        };
+        let travail = travail(&catalogue, &mut suivi, t, u, ordre, fret, &depot);
         if let Ordre::Decontaminer { zone, .. } = *ordre {
             zones.insert(cle_de(zone), zone);
         }
