@@ -1,5 +1,6 @@
 //! Emballage (A-09, D-05) : la part d'un stock ou d'une cargaison en caisses et sur palettes,
-//! ce que la manutention y gagne, et les ordres `Emballer`, `Deballer` et `Transvaser`.
+//! ce que la manutention y gagne, et les ordres `Emballer`, `Deballer` et `Transvaser`. Les
+//! conteneurs, qui mélangent des palettes, sont à part ([`super::conteneurs`]).
 //!
 //! - Une caisse ou une palette ne porte qu'une ressource : un stock garde son total par
 //!   ressource, et à côté sa part emballée ([`Emballe`]), **comprise dans ce total**. Le nombre
@@ -15,7 +16,7 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{Colis, Emballages, Fret, IdRessource, TypeEmballage, TypeRessource};
 
-use super::{Cargaison, Depot, EtapeFinie, RAYON_MOBILE, VIDE, a_l_arret, fret};
+use super::{Cargaison, Depot, EtapeFinie, RAYON_MOBILE, VIDE, a_l_arret, conteneurs, fret};
 use crate::catalogue::Catalogue;
 use crate::unites::{EtapeTravail, Mobile, Ordre, Unite};
 use crate::zombies::DT;
@@ -23,7 +24,7 @@ use crate::zombies::DT;
 /// Part d'un tick sous laquelle il est tout employé (arrondis).
 const TICK_EMPLOYE: f32 = 1e-4;
 /// Part d'un colis que l'arrondi peut lui ôter : il est entier quand même.
-const ARRONDI: f32 = 1e-3;
+pub(super) const ARRONDI: f32 = 1e-3;
 
 /// Part emballée d'une ressource, comprise dans sa quantité totale.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -181,7 +182,7 @@ impl Cargaison {
 pub fn debits(catalogue: &Catalogue, f: &Fret, r: IdRessource) -> Parts {
     let masse = catalogue.ressource(r).map_or(0.0, |t| t.masse);
     let vrac = if masse > 0.0 { f.debit * DT / masse } else { f32::INFINITY };
-    let fois = |c: Colis| vrac * catalogue.emballages().map_or(1.0, |e| e.de(c).rapidite);
+    let fois = |c: Colis| vrac * catalogue.emballages().and_then(|e| e.de(c)).map_or(1.0, |x| x.rapidite);
     Parts { vrac, caisses: fois(Colis::Caisse), palettes: fois(Colis::Palette) }
 }
 
@@ -238,16 +239,14 @@ fn traiter(d: &mut Depot, e: &Emballages, t: &TypeRessource, r: IdRessource, col
         }
         return q;
     };
-    let x = e.de(genre);
+    let Some(x) = e.de(genre) else { return 0.0 };
     let par = x.par_colis(t);
     if par <= 0.0 || x.contenant == Some(r) {
         return 0.0;
     }
     // Les caisses se mettent sur palettes, après le vrac.
-    let (source, deja) = match genre {
-        Colis::Caisse => (p.vrac, p.caisses),
-        Colis::Palette => (p.disponible(), p.palettes),
-    };
+    let en_caisses = genre == Colis::Caisse;
+    let (source, deja) = if en_caisses { (p.vrac, p.caisses) } else { (p.disponible(), p.palettes) };
     let mut q = source.min(debit(x)).min(voulu);
     if let Some(v) = x.contenant {
         let ouverts = x.colis(t, deja);
@@ -255,12 +254,11 @@ fn traiter(d: &mut Depot, e: &Emballages, t: &TypeRessource, r: IdRessource, col
         q = q.min((ouverts as f32 + vides) * par - deja).max(0.0);
         d.puiser(v, (x.colis(t, deja + q) - ouverts) as f32);
     }
-    match genre {
-        Colis::Caisse => p.caisses += q,
-        Colis::Palette => {
-            p.caisses -= (q - p.vrac).max(0.0);
-            p.palettes += q;
-        }
+    if en_caisses {
+        p.caisses += q;
+    } else {
+        p.caisses -= (q - p.vrac).max(0.0);
+        p.palettes += q;
     }
     d.fixer(r, p.caisses, p.palettes);
     q
@@ -268,7 +266,8 @@ fn traiter(d: &mut Depot, e: &Emballages, t: &TypeRessource, r: IdRessource, col
 
 /// Les véhicules au travail d'un ordre `Emballer` ou `Deballer` (D-05), au débit du genre de
 /// colis, par numéro croissant ; [`EtapeFinie`] une fois la quantité voulue atteinte, ou quand
-/// il n'y a plus rien à emballer, à déballer, ou plus de contenant vide.
+/// il n'y a plus rien à emballer, à déballer, ou plus de contenant vide. Déballer la ressource
+/// des conteneurs vides, c'est ouvrir les pleins.
 pub(super) fn emballer(
     catalogue: Res<Catalogue>,
     mut vehicules: Query<(&Unite, &Mobile, &Ordre, &mut Cargaison)>,
@@ -282,17 +281,25 @@ pub(super) fn emballer(
     liste.sort_by_key(|(u, ..)| u.numero);
     for (u, m, o, c) in &mut liste {
         let Ordre::Emballer { depot, ressource, quantite, colis, depuis, .. } = **o else { continue };
-        if c.transfert.0 != depuis {
-            c.transfert = (depuis, 0.0);
-        }
+        c.commencer(depuis);
         let voulu = if quantite > 0.0 { quantite - c.transfert.1 } else { f32::INFINITY };
         let ici = depots.iter_mut().find(|d| d.numero == depot && d.libre && m.pos.distance(d.pos) <= d.rayon);
-        let fait = match (ici, catalogue.emballages(), catalogue.ressource(ressource)) {
-            (Some(mut d), Some(e), Some(t)) => traiter(&mut d, e, t, ressource, colis, voulu),
-            _ => 0.0,
+        let fini = match (ici, catalogue.emballages(), catalogue.ressource(ressource)) {
+            (Some(mut d), Some(e), _) if colis.is_none() && e.vide(Colis::Conteneur) == Some(ressource) => {
+                conteneurs::ouvrir(&mut d, c, &catalogue, ressource, quantite)
+            }
+            (Some(mut d), Some(e), Some(t)) => {
+                let fait = if colis == Some(Colis::Conteneur) {
+                    conteneurs::remplir(&mut d, &catalogue, e, ressource, voulu)
+                } else {
+                    traiter(&mut d, e, t, ressource, colis, voulu)
+                };
+                c.transfert.1 += fait;
+                fait <= VIDE || voulu - fait <= VIDE
+            }
+            _ => true,
         };
-        c.transfert.1 += fait;
-        if fait <= VIDE || voulu - fait <= VIDE {
+        if fini {
             let quoi = if colis.is_some() { "emballés" } else { "déballés" };
             info!("véhicule {} : {:.1} {quoi} au dépôt {depot}", u.numero, c.transfert.1);
             finies.write(EtapeFinie { unite: u.numero, depuis });
@@ -303,7 +310,8 @@ pub(super) fn emballer(
 /// Les véhicules au travail d'un ordre `Transvaser` (D-05) passent leur cargaison, colis
 /// compris, au véhicule visé, à l'arrêt près d'eux, tant qu'il a de la place, au débit de leur
 /// fret, par numéro croissant ; [`EtapeFinie`] une fois vides, ou quand plus rien n'y tient. Un
-/// véhicule qui transvase lui-même ne reçoit rien : deux camions ne se renvoient pas leur charge.
+/// conteneur ne se transvase pas. Un véhicule qui transvase lui-même ne reçoit rien : deux
+/// camions ne se renvoient pas leur charge.
 pub(super) fn transvaser(
     catalogue: Res<Catalogue>,
     mut vehicules: Query<(&Unite, &Mobile, &Ordre, &mut Cargaison)>,
@@ -373,6 +381,7 @@ mod tests {
         Emballages {
             caisse: x,
             palette: TypeEmballage { masse: 1000.0, volume: 1500.0, contenant: Some(PALETTES), rapidite: 5.0, ..x },
+            conteneur: None,
         }
     }
 

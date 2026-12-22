@@ -82,8 +82,8 @@ pub enum Objet {
     /// Règles de santé, de moral et d'usure (A-16 à A-18) : un objet de ce genre au plus ;
     /// sans lui, la santé n'est pas simulée.
     Sante(Box<Sante>),
-    /// Emballages : caisses et palettes (D-05) : un objet de ce genre au plus ; sans lui, rien ne
-    /// s'emballe.
+    /// Emballages : caisses, palettes et conteneurs (D-05) : un objet de ce genre au plus ; sans
+    /// lui, rien ne s'emballe.
     Emballages(Emballages),
     /// Régiment et ses traits (SYSTEMES, traits de régiment).
     Regiment(Regiment),
@@ -1361,6 +1361,11 @@ pub struct Fret {
     /// Débit du chargement et du déchargement (t/min) : grue, hayon, équipage.
     #[schemars(range(min = 0.01, max = 1000.0))]
     pub debit: f64,
+    /// Temps qu'il met à prendre ou à poser un conteneur plein (s), au bras hydraulique ou à la
+    /// grue ; 0 (par défaut) : il n'en porte pas.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 3600.0))]
+    pub levage: f64,
 }
 
 impl Fret {
@@ -1369,15 +1374,17 @@ impl Fret {
         borne(&format!("{prefixe}.volume"), self.volume, 0.0, 10000.0, erreurs);
         borne(&format!("{prefixe}.citerne"), self.citerne, 0.0, 1.0e6, erreurs);
         borne(&format!("{prefixe}.debit"), self.debit, 0.01, 1000.0, erreurs);
+        borne(&format!("{prefixe}.levage"), self.levage, 0.0, 3600.0, erreurs);
     }
 
-    /// Fret compilé : kg, L, L et kg/s.
+    /// Fret compilé : kg, L, L, kg/s et s.
     pub fn compiler(&self) -> beta1_common::catalogue::Fret {
         beta1_common::catalogue::Fret {
             masse: self.charge_utile as f32,
             volume: (self.volume * 1000.0) as f32,
             citerne: self.citerne as f32,
             debit: (self.debit * 1000.0 / 60.0) as f32,
+            levage: self.levage as f32,
         }
     }
 }

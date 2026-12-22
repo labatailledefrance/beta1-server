@@ -184,6 +184,14 @@ y = 6848418.2
 membres = ["lru"]
 cap = 148.5
 
+# Entre le VPS et le GBC 180.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104625.1
+y = 6848567.5
+membres = ["pplog"]
+cap = 148.5
+
 [[scenario.groupes]]
 zone = "LAMB93"
 x = 104014.8
@@ -2153,7 +2161,7 @@ zone = "LAMB93"
 x = 104753.3
 y = 6848569.9
 rayon = 100.0
-stocks = { "f-34" = 600000.0, "rations-de-combat" = 100000.0, "eau-potable" = 200000.0, "cartouche-5-56x45" = 2000000.0, "cartouche-7-62x51" = 1500000.0, "cartouche-12-7x99" = 200000.0, "grenades-a-fragmentation" = 20000.0, "obus-25x137-explosif" = 30000.0, "obus-25x137-perforant" = 10000.0, "obus-40-cta" = 8000.0, "obus-120-explosif" = 2000.0, "obus-120-fleche" = 400.0, "obus-155-explosif" = 5000.0, "obus-mortier-120-explosif" = 3000.0, "gabions-hesco" = 8000.0, "sacs-de-sable" = 200000.0, "barbeles-et-piquets" = 50000.0, "bois" = 100000.0, "materiaux-de-construction" = 300000.0, "tentes-et-filets-de-camouflage" = 400.0, "materiel-medical" = 8000.0, "medicaments" = 4000.0, "couvertures" = 5000.0, "vetements-chauds" = 5000.0, "pieces-detachees" = 16000.0, "batteries-et-piles" = 4000.0, "palettes" = 2000.0 }
+stocks = { "f-34" = 600000.0, "rations-de-combat" = 100000.0, "eau-potable" = 200000.0, "cartouche-5-56x45" = 2000000.0, "cartouche-7-62x51" = 1500000.0, "cartouche-12-7x99" = 200000.0, "grenades-a-fragmentation" = 20000.0, "obus-25x137-explosif" = 30000.0, "obus-25x137-perforant" = 10000.0, "obus-40-cta" = 8000.0, "obus-120-explosif" = 2000.0, "obus-120-fleche" = 400.0, "obus-155-explosif" = 5000.0, "obus-mortier-120-explosif" = 3000.0, "gabions-hesco" = 8000.0, "sacs-de-sable" = 200000.0, "barbeles-et-piquets" = 50000.0, "bois" = 100000.0, "materiaux-de-construction" = 300000.0, "tentes-et-filets-de-camouflage" = 400.0, "materiel-medical" = 8000.0, "medicaments" = 4000.0, "couvertures" = 5000.0, "vetements-chauds" = 5000.0, "pieces-detachees" = 16000.0, "batteries-et-piles" = 4000.0, "palettes" = 2000.0, "conteneurs-maritimes-20-pieds" = 40.0 }
 
 # Dépôt du parc de véhicules de la FOB, sans modèle (D-05) : au milieu de la ligne, les
 # véhicules à l'arrêt à moins de 450 m y font le plein. Quantité : hypothèse (D-06).

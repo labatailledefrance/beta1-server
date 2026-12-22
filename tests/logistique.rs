@@ -1,7 +1,7 @@
 //! Chaîne 1 (logistique, D-03, D-05) : un groupe à court de munitions lève l'alerte, un
 //! camion charge au dépôt, le rejoint et le ravitaille en dépôt mobile ; déchargement au
-//! sol (dépôt au sol) et dans un dépôt ; réapprovisionnement au dépôt ; emballage sur palettes,
-//! déballage et transvasement ; déterminisme.
+//! sol (dépôt au sol) et dans un dépôt ; réapprovisionnement au dépôt ; emballage sur palettes et
+//! en conteneurs, déballage et transvasement ; déterminisme.
 
 mod commun;
 
@@ -35,6 +35,11 @@ fn catalogue() -> Catalogue {
 
 /// Le même, avec `suite` à la fin du scénario.
 fn catalogue_avec(suite: &str) -> Catalogue {
+    catalogue_de(&format!("{SCENARIO}{suite}"))
+}
+
+/// Mod `base` et un mod d'essai de ce scénario.
+fn catalogue_de(scenario: &str) -> Catalogue {
     let d = commun::dossier();
     std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
     std::fs::create_dir_all(d.join("essai-logistique/scenarios")).unwrap();
@@ -43,7 +48,7 @@ fn catalogue_avec(suite: &str) -> Catalogue {
         "id = \"essai-logistique\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n",
     )
     .unwrap();
-    std::fs::write(d.join("essai-logistique/scenarios/officiel.toml"), format!("{SCENARIO}{suite}")).unwrap();
+    std::fs::write(d.join("essai-logistique/scenarios/officiel.toml"), scenario).unwrap();
     catalogue::charger(&d, &["base".to_owned(), "essai-logistique".to_owned()]).unwrap()
 }
 
@@ -455,7 +460,67 @@ fn transvaser_vers_un_autre_camion() {
     }
 }
 
-/// Un instantané pris en plein emballage se reprend à l'identique.
+/// Conteneurs (D-05) : des palettes de deux ressources dans un même conteneur, que le PPLOG prend
+/// au dépôt et pose entier ; ouvert, il rend ses palettes et le conteneur vide.
+#[test]
+fn conteneur_du_depot_au_point_de_dechargement() {
+    let pplog = SCENARIO.replace("gbc-180", "pplog").replace(
+        "\"palettes\" = 5.0",
+        "\"palettes\" = 5.0, \"rations-de-combat\" = 200.0, \"conteneurs-maritimes-20-pieds\" = 2.0",
+    );
+    let mut a = monde_de(catalogue_de(&pplog), 2);
+    let [cartouches, rations, vides] =
+        ["cartouche-5-56x45", "rations-de-combat", "conteneurs-maritimes-20-pieds"].map(|id| ressource(&a, id));
+    let presque = |q: f32, attendu: f32| (q - attendu).abs() < 1.0;
+    let emballer = |r: IdRessource, colis| Consigne::Emballer { depot: 0, ressource: r.0, quantite: 0.0, colis };
+    for r in [cartouches, rations] {
+        accomplir(&mut a, emballer(r, Colis::Palette));
+        accomplir(&mut a, emballer(r, Colis::Conteneur));
+    }
+    let d = depots(&mut a).remove(0);
+    assert_eq!((d.conteneurs.len(), d.quantite(vides)), (1, 1.0), "un seul conteneur, mélangé : {d:?}");
+    assert!(presque(d.conteneurs[0].quantite(cartouches), 10_000.0) && d.quantite(cartouches) < 1.0, "{d:?}");
+    assert!(presque(d.conteneurs[0].quantite(rations), 200.0) && d.quantite(rations) < 1.0, "{d:?}");
+
+    let vers = Destination::Point(Pos { tile: T, local: [0.0, 200.0] });
+    let consigne = Consigne::Charger { depot: 0, ressource: rations.0, quantite: 0.0, vers, navette: false };
+    ordonner(&mut a, vec![GBC], consigne);
+    jusqu_a(&mut a, 12_000, |a| cargaison(a).geste > 0.0);
+    reprise_exacte(&mut a, catalogue_de(&pplog));
+    assert!(a.world().resource::<ActionsEnCours>().0.unites.iter().any(|(_, x)| x.genre == GenreAction::Chargement));
+    jusqu_a(&mut a, 12_000, |a| !cargaison(a).conteneurs.is_empty());
+    assert!(depots(&mut a)[0].conteneurs.is_empty());
+    let c = a.world().resource::<Catalogue>().clone();
+    assert!(cargaison(&mut a).masse(&c) > 2300.0, "la tare et le contenu");
+    jusqu_a(&mut a, 12_000, |a| ordre(a, GBC) == Ordre::Tenir);
+    let d = depots(&mut a).remove(1);
+    assert!(d.sol && d.conteneurs.len() == 1 && d.stocks.is_empty(), "posé entier : {d:?}");
+    assert!(cargaison(&mut a).conteneurs.is_empty());
+
+    accomplir(&mut a, Consigne::Deballer { depot: d.numero, ressource: vides.0, quantite: 0.0 });
+    let d = depots(&mut a).remove(1);
+    assert_eq!((d.conteneurs.len(), d.quantite(vides)), (0, 1.0));
+    assert!(presque(d.parts(cartouches).palettes, 10_000.0) && presque(d.parts(rations).palettes, 200.0), "{d:?}");
+}
+
+/// Un camion sans bras ne prend pas un conteneur : il repart avec ce qui est hors de lui.
+#[test]
+fn un_gbc_ne_prend_pas_de_conteneur() {
+    let avec = SCENARIO.replace("\"palettes\" = 5.0", "\"palettes\" = 5.0, \"conteneurs-maritimes-20-pieds\" = 1.0");
+    let mut a = monde_de(catalogue_de(&avec), 2);
+    let cartouches = ressource(&a, "cartouche-5-56x45");
+    let emballer = |quantite, colis| Consigne::Emballer { depot: 0, ressource: cartouches.0, quantite, colis };
+    accomplir(&mut a, emballer(5000.0, Colis::Palette));
+    accomplir(&mut a, emballer(0.0, Colis::Conteneur));
+    let vers = Destination::Point(Pos { tile: T, local: [0.0, 200.0] });
+    accomplir(&mut a, Consigne::Charger { depot: 0, ressource: cartouches.0, quantite: 0.0, vers, navette: false });
+    let v = depots(&mut a);
+    assert!((v[0].conteneurs[0].quantite(cartouches) - 5000.0).abs() < 1.0, "{:?}", v[0]);
+    assert!((v[1].quantite(cartouches) - 5000.0).abs() < 1.0 && v[1].conteneurs.is_empty(), "{:?}", v[1]);
+}
+
+/// Un instantané pris en plein emballage se reprend à l'identique ; en plein levage d'un
+/// conteneur aussi ([`conteneur_du_depot_au_point_de_dechargement`]).
 #[test]
 fn reprise_exacte_en_plein_emballage() {
     let mut a = monde(2);
@@ -465,12 +530,17 @@ fn reprise_exacte_en_plein_emballage() {
     jusqu_a(&mut a, 3000, |a| matches!(ordre(a, GBC), Ordre::Emballer { etape: EtapeTravail::Travail, .. }));
     app::avancer_de(&mut a, 10);
     assert!(depots(&mut a)[0].parts(cartouches).caisses > 0.0);
+    reprise_exacte(&mut a, catalogue());
+}
+
+/// L'instantané de `a`, repris avec le catalogue `c`, avance comme lui.
+fn reprise_exacte(a: &mut App, c: Catalogue) {
     let p = commun::ouvrir(&[&[T, EST]]);
-    let mut m = Monde::new(catalogue(), Some(p), "officiel").unwrap();
-    m.reprise = Some(commun::instantane(&mut a));
+    let mut m = Monde::new(c, Some(p), "officiel").unwrap();
+    m.reprise = Some(commun::instantane(a));
     let mut b = app::app(m, 2, false);
     app::verifier(&mut b).unwrap();
-    commun::avancer_ensemble(&mut a, &mut b, 300);
+    commun::avancer_ensemble(a, &mut b, 300);
 }
 
 /// Sonde sur les vraies tiles d'Ouessant (publication locale, sautée sans elle ; lancée à la

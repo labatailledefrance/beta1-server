@@ -43,6 +43,7 @@ unite-jaguar = Jaguar
 unite-leclerc = Leclerc
 unite-leclerc-xlr = Leclerc XLR
 unite-lru = LRU
+unite-pplog = PPLOG
 unite-pvp = PVP
 unite-samp-t = SAMP/T Mamba
 unite-serval-vpb = Serval VPB

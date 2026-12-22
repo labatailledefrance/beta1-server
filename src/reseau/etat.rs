@@ -18,9 +18,10 @@ use bevy::prelude::*;
 use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    AeronefVue, AlerteVue, BatimentVue, CargaisonVue, CorpsTile, DepotVue, EmballeVue, EtapeFret, ExplosionVue,
-    FeuTile, FretVue, MAX_LOTS, MAX_PASSAGERS_VUS, MAX_STOCKS_DEPOT, MunitionVue, NavireVue, PassagerVue, PhaseVol,
-    PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, cap_octet,
+    AeronefVue, AlerteVue, BatimentVue, CargaisonVue, ConteneurVue, CorpsTile, DepotVue, EmballeVue, EtapeFret,
+    ExplosionVue, FeuTile, FretVue, MAX_CONTENEURS_VUS, MAX_LOTS, MAX_LOTS_CONTENEUR, MAX_PASSAGERS_VUS,
+    MAX_STOCKS_DEPOT, MunitionVue, NavireVue, PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX, ServerMessage, TirVue,
+    cap_octet,
 };
 
 use super::{
@@ -40,7 +41,7 @@ use crate::corps::Corps;
 use crate::explosions::Eclair;
 use crate::frappes::BombesEnVol;
 use crate::incendies::Incendies;
-use crate::logistique::{Cargaison, Depot, Emballe};
+use crate::logistique::{Cargaison, Conteneur, Depot, Emballe};
 use crate::navires::Embarquee;
 use crate::sante::Sante;
 use crate::tiles::{Donnees, TilesActives};
@@ -350,6 +351,12 @@ fn emballes_vus(emballes: &[Emballe], max: usize) -> Vec<EmballeVue> {
     emballes.iter().take(max).map(vue).collect()
 }
 
+/// Conteneurs pleins, [`MAX_CONTENEURS_VUS`] au plus.
+fn conteneurs_vus(conteneurs: &[Conteneur]) -> Vec<ConteneurVue> {
+    let vue = |k: &Conteneur| ConteneurVue { contenu: lots_vus(&k.contenu, MAX_LOTS_CONTENEUR) };
+    conteneurs.iter().take(MAX_CONTENEURS_VUS).map(vue).collect()
+}
+
 /// Cargaisons (recalculées quand l'une a changé) et dépôts ([`VueLogistique`]).
 #[allow(clippy::type_complexity)]
 fn voir_logistique(
@@ -367,7 +374,8 @@ fn voir_logistique(
                 .chain(cargaisons.1.iter().map(|(a, c)| (a.numero, c)))
                 .map(|(numero, c)| {
                     let lots = lots_vus(&c.tout(), MAX_LOTS);
-                    (numero, CargaisonVue { numero, lots, emballes: emballes_vus(&c.emballes, MAX_LOTS) })
+                    let emballes = emballes_vus(&c.emballes, MAX_LOTS);
+                    (numero, CargaisonVue { numero, lots, emballes, conteneurs: conteneurs_vus(&c.conteneurs) })
                 })
                 .collect(),
         );
@@ -385,6 +393,7 @@ fn voir_logistique(
                 navire: d.navire,
                 stocks: lots_vus(&d.stocks, MAX_STOCKS_DEPOT),
                 emballes: emballes_vus(&d.emballes, MAX_STOCKS_DEPOT),
+                conteneurs: conteneurs_vus(&d.conteneurs),
             })
             .collect();
         d.sort_unstable_by_key(|d| d.numero);

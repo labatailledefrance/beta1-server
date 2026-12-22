@@ -382,6 +382,20 @@ fn sante_regiments_et_reaffectation() {
     refuse(&d, &["base"], "debandade = 2 hors des bornes");
 }
 
+/// D-05 : le camion à bras porte un conteneur aussi plein que le permettent les règles ; les
+/// autres camions n'en portent pas.
+#[test]
+fn le_pplog_porte_un_conteneur_au_plus_lourd() {
+    let base = charger(&mods_du_depot(), &["base"]).unwrap();
+    let fret = |id: &str| base.unite(base.id_unite(id).unwrap()).unwrap().vehicule.as_ref().unwrap().fret.unwrap();
+    let x = base.emballages().unwrap().conteneur.unwrap();
+    let vide = base.ressource(x.vide).unwrap();
+    let f = fret("pplog");
+    assert!(f.levage > 0.0 && vide.masse + x.masse <= f.masse && vide.volume <= f.volume, "{x:?} sur {f:?}");
+    assert!(x.volume < vide.volume, "l'intérieur est plus petit que l'extérieur");
+    assert_eq!(fret("gbc-180").levage, 0.0);
+}
+
 #[test]
 fn le_plein_d_un_soldat_tient_dans_son_inventaire() {
     let base = charger(&mods_du_depot(), &["base"]).unwrap();

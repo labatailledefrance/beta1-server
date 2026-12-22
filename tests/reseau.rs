@@ -430,6 +430,7 @@ fn constructions_et_depots_envoyes_quand_ils_changent() {
         rayon: 600.0,
         stocks: vec![(0, q)],
         emballes: vec![],
+        conteneurs: vec![],
         mairie: false,
         navire: None,
     };

@@ -189,6 +189,14 @@ y = 6848418.2
 membres = ["lru"]
 cap = 148.5
 
+# Entre le VPS et le GBC 180.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104625.1
+y = 6848567.5
+membres = ["pplog"]
+cap = 148.5
+
 # Avions sur leurs emplacements, prêts à décoller : l'A400M sur un emplacement gros porteur,
 # au nord-ouest de la piste ; les deux versions du Rafale sur ceux de la FOB.
 [[scenario.constructions]]

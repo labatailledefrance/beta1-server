@@ -1,8 +1,8 @@
 #:schema ../../../schema/objet.schema.json
 # Emballages (SYSTEMES, cargaison et logistique ; D-05) : un seul objet de ce genre. Emballer est
 # facultatif : une cargaison emballée se charge et se décharge bien plus vite. Une caisse ou une
-# palette ne porte qu'une ressource. Toutes les valeurs sont des hypothèses, à régler en tests de
-# jeu (D-06).
+# palette ne porte qu'une ressource, un conteneur mélange des palettes. Toutes les valeurs sont
+# des hypothèses, à régler en tests de jeu (D-06).
 
 # Caisse : maniée à la main, comprise dans l'objet emballé ; ce qu'elle contient se distribue
 # sans la déballer.
@@ -19,3 +19,12 @@ volume = 1500.0
 contenant = "palettes"
 rapidite = 5.0
 debit = 1.0
+
+# Conteneur de 20 pieds : il ne prend que des palettes, et se porte plein sur un camion à bras
+# (unites/pplog.toml). Volume intérieur d'un conteneur ISO ; la masse est celle que porte encore
+# le camion, tare déduite, pas celle qu'admet le conteneur (environ 28 t).
+[emballages.conteneur]
+masse = 13500.0
+volume = 33000.0
+vide = "conteneurs-maritimes-20-pieds"
+debit = 2.0

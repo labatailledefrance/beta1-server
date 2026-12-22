@@ -24,7 +24,7 @@ use crate::app::{Phase, Tick};
 use crate::catalogue::{Catalogue, IdRessource};
 use crate::constructions::RAYON_ZONE;
 use crate::corps::Corps;
-use crate::logistique::{Cargaison, Depot};
+use crate::logistique::{Cargaison, Depot, conteneurs};
 use crate::navires::{Cale, Nage, Navire, OrdreNavire};
 use crate::sante::{Blessure, Sante};
 use crate::unites::combat::Feu;
@@ -155,6 +155,13 @@ fn travail<'a>(
     use GenreAction::*;
     let qui = u64::from(u.numero);
     match (*ordre, &fret) {
+        // Un conteneur qu'il prend ou qu'il pose (D-05) : le temps passé, sur celui qu'il faut.
+        (Ordre::Charger { etape: etape @ (Etape::Chargement | Etape::Dechargement), .. }, Some((f, c)))
+            if c.geste > 0.0 =>
+        {
+            let genre = if etape == Etape::Chargement { Chargement } else { Dechargement };
+            Some((genre, part(f.levage - c.geste, f.levage)))
+        }
         (Ordre::Charger { depot: d, ressource, quantite, etape: Etape::Chargement, depuis, .. }, Some((f, c))) => {
             Some((Chargement, chargement(catalogue, f, c, depot(d), (ressource, quantite, depuis))))
         }
@@ -187,11 +194,18 @@ fn travail<'a>(
             Ordre::Emballer { depot: d, ressource, quantite, colis, etape: EtapeTravail::Travail, depuis, .. },
             Some((_, c)),
         ) => {
+            // Un conteneur qu'il ouvre : la ressource est celle des conteneurs vides.
+            if c.geste > 0.0
+                && let Some(duree) = depot(d).and_then(|d| conteneurs::duree_ouverture(d, catalogue))
+            {
+                return Some((Deballage, part(duree - c.geste, duree)));
+            }
             let fait = if c.transfert.0 == depuis { c.transfert.1 } else { 0.0 };
             let p = depot(d).map(|d| d.parts(ressource)).unwrap_or_default();
             let (genre, contenu) = match colis {
                 Some(Colis::Caisse) => (Emballage, p.vrac),
                 Some(Colis::Palette) => (Emballage, p.disponible()),
+                Some(Colis::Conteneur) => (Emballage, p.palettes),
                 None => (Deballage, p.caisses + p.palettes),
             };
             let reste = if quantite > 0.0 { (quantite - fait).clamp(0.0, contenu) } else { contenu };
