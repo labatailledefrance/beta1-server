@@ -1221,10 +1221,9 @@ type EtatMembre = (
 /// s'arrête là, il tient.
 ///
 /// `Ravitailler` : il suit le chef du groupe à [`ESCORTE`] ; quand un membre à l'arrêt manque de
-/// munitions, de provisions ou de carburant qu'il porte, il s'en approche à [`ARRIVEE_UNITE`]
-/// (dépôt mobile) ; quand il n'a plus de quoi servir un besoin et que le dépôt en a, ou plus rien
-/// pour le groupe, il retourne au dépôt charger de quoi refaire la dotation complète du groupe,
-/// puis revient.
+/// ce qu'il porte (munitions, provisions, carburant), il s'en approche à [`ARRIVEE_UNITE`] (dépôt
+/// mobile) ; s'il n'a plus rien pour le groupe, ou pas ce qui manque quand le dépôt l'a, il y
+/// retourne charger de quoi refaire la dotation complète du groupe, puis revient.
 #[allow(clippy::too_many_arguments)]
 fn suivre_logistique(
     tick: Res<Tick>,
