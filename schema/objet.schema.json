@@ -1254,6 +1254,31 @@
         "type"
       ]
     },
+    "Contenance": {
+      "description": "Masse et volume que porte un contenant.",
+      "type": "object",
+      "properties": {
+        "masse": {
+          "description": "Masse au plus (kg).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
+        },
+        "volume": {
+          "description": "Volume au plus (L).",
+          "type": "number",
+          "format": "double",
+          "maximum": 200.0,
+          "minimum": 0.1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "masse",
+        "volume"
+      ]
+    },
     "Depot": {
       "description": "Dépôt sans modèle au départ (SYSTEMES, logistique) : un point, un rayon où l'on y puise,\ndes stocks ; un dépôt avec modèle est une construction bâtie au départ (D-05).",
       "type": "object",
@@ -1898,6 +1923,63 @@
       "required": [
         "debit",
         "portee"
+      ]
+    },
+    "Inventaire": {
+      "description": "Inventaire d'un fantassin : ce qu'il peut porter, et les provisions qu'il emporte au plein en\nplus des munitions de ses armes. Le plein doit y tenir.",
+      "type": "object",
+      "properties": {
+        "eau": {
+          "description": "Eau potable (L).",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "materiel_medical": {
+          "description": "Matériel médical (kg) : son pansement individuel, la trousse d'un infirmier.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "medicaments": {
+          "description": "Médicaments (kg).",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "porte": {
+          "description": "Ce qu'il porte sur lui (gilet, ceinturon, poches).",
+          "$ref": "#/$defs/Contenance"
+        },
+        "rations": {
+          "description": "Rations de combat.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "sac_a_dos": {
+          "description": "Ce que son sac à dos y ajoute ; pas de sac par défaut.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Contenance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "porte"
       ]
     },
     "Itineraire": {
@@ -3032,13 +3114,6 @@
           "maximum": 40.0,
           "minimum": -50.0
         },
-        "trousse": {
-          "description": "Matériel médical de la trousse d'un infirmier.",
-          "type": "number",
-          "format": "double",
-          "maximum": 100.0,
-          "minimum": 0.0
-        },
         "usure_combat_par_heure": {
           "description": "Usure gagnée par heure de combat.",
           "type": "number",
@@ -3176,7 +3251,6 @@
         "risque_decontamination",
         "debit_decontamination",
         "rayon_soins",
-        "trousse",
         "stabilisation",
         "materiel_stabilisation_par_heure",
         "brulure_mortelle",
@@ -3834,9 +3908,20 @@
           "minimum": 0.0
         },
         "infirmier": {
-          "description": "Infirmier de combat (A-18), un fantassin : il soigne les blessés légers à portée avec sa\ntrousse et stabilise les blessés graves (paramètres dans l'objet `sante`).",
+          "description": "Infirmier de combat (A-18), un fantassin : il soigne les blessés légers à portée avec sa\ntrousse (le matériel médical de son inventaire) et stabilise les blessés graves\n(paramètres dans l'objet `sante`).",
           "type": "boolean",
           "default": false
+        },
+        "inventaire": {
+          "description": "Inventaire individuel d'un fantassin (D-05) : `[unite.inventaire]` ; absent : il ne porte\nque les munitions de ses armes.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Inventaire"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "itineraire": {
           "description": "Classe d'itinéraire sur le réseau routier (identifiant d'un objet `itineraire`).",

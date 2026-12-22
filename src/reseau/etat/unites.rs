@@ -274,7 +274,7 @@ fn revoir(
         }
         let mut chemin = None;
         if let Some(s) = sante.as_ref().filter(|s| s.is_changed()) {
-            w.sante = Some(s.vue());
+            w.sante = Some(s.vue(&crate::sante::plein(c.catalogue.unite(u.genre))));
             w.but = crate::unites::but_voulu(o, Some(s));
             chemin = (w.but != v.but).then_some(w.but);
         }
@@ -367,7 +367,7 @@ fn unite_vue(catalogue: &Catalogue, avaries: &Avaries, tick: u64, x: &Lecture, b
         vehicule,
         munitions,
         tourelle,
-        sante: x.sante.map(Sante::vue),
+        sante: x.sante.map(|s| s.vue(&crate::sante::plein(catalogue.unite(u.genre)))),
     }
 }
 

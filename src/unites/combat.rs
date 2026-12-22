@@ -94,7 +94,7 @@ pub const REAPPRO: f32 = 0.1;
 /// Période du réapprovisionnement (ticks) : 1 s.
 const PERIODE_REAPPRO: u64 = crate::app::secondes(1);
 /// Sous cette vitesse lissée, une unité est à l'arrêt (m/s).
-const ARRET: f32 = 0.2;
+pub(super) const ARRET: f32 = 0.2;
 /// Hauteur au-dessus de laquelle un aéronef tire par-dessus le bâti (m).
 const AU_DESSUS: f32 = 30.0;
 /// Coups au plus par seconde et par occupant, au combat à l'intérieur d'un bâtiment.

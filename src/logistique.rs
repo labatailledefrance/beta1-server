@@ -429,8 +429,8 @@ pub fn fret(catalogue: &Catalogue, u: &Unite) -> Option<Fret> {
 }
 
 /// Ce qu'il faut pour refaire la dotation complète d'un groupe (ordre `Ravitailler`) : les
-/// munitions des armes de ses membres et le carburant de ses véhicules, sauf `sauf` (le
-/// véhicule logistique lui-même). Ressource → quantité.
+/// munitions des armes de ses membres, les provisions de ses soldats (D-05) et le carburant de
+/// ses véhicules, sauf `sauf` (le véhicule logistique lui-même). Ressource → quantité.
 pub fn dotation_du_groupe<'a>(
     catalogue: &Catalogue,
     membres: impl Iterator<Item = &'a Unite>,
@@ -447,6 +447,11 @@ pub fn dotation_du_groupe<'a>(
         }
         if let Some(m) = &t.vehicule {
             *v.entry(m.carburant).or_insert(0.0) += m.reservoir;
+        }
+        if let Some((i, r)) = t.inventaire.as_ref().zip(catalogue.sante()) {
+            for (x, q) in i.provisions.par_ressource(r) {
+                *v.entry(x).or_insert(0.0) += q;
+            }
         }
     }
     v.retain(|_, q| *q > 0.0);

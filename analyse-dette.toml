@@ -25,12 +25,12 @@ motifs = []
 "aeronefs::avion::decider" = 294
 "aeronefs::decider" = 277
 "aeronefs::deployer" = 191
-"catalogue::charger" = 864
+"catalogue::charger" = 852
 "navires::naviguer" = 162
 "unites::appliquer_ordres" = 195
 "unites::combat::tirer" = 174
 "unites::evitement::eviter" = 157
 "unites::incineration::incinerer" = 222
-"unites::suivre_logistique" = 238
+"unites::suivre_logistique" = 218
 
 [fichiers]

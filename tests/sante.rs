@@ -1,6 +1,6 @@
-//! Santé, moral et usure (A-16 à A-18) : vivres au dépôt et alerte sans dépôt, blessé grave
-//! opéré à l'hôpital de campagne ou mort sans lui, pansement par l'infirmier, débandade,
-//! décontamination, mises à jour étalées sur la seconde, déterminisme.
+//! Santé, moral et usure (A-16 à A-18) : provisions de l'inventaire (D-05) complétées au dépôt et
+//! alerte sans dépôt, blessé grave opéré à l'hôpital de campagne ou mort sans lui, pansement par
+//! l'infirmier, débandade, décontamination, mises à jour étalées sur la seconde, déterminisme.
 
 mod commun;
 
@@ -8,7 +8,7 @@ use std::path::Path;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::IdRessource;
+use beta1_common::catalogue::{IdRessource, Provisions};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, GenreAlerte};
 use beta1_server::alertes::Alertes;
@@ -17,7 +17,7 @@ use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::corps::{Corps, Tombe};
 use beta1_server::determinisme::StateHash;
 use beta1_server::logistique::Depot;
-use beta1_server::sante::{Blesse, Blessure, PERIODE, Sante, UnitePerdue, creneau};
+use beta1_server::sante::{self, Blesse, Blessure, PERIODE, Sante, UnitePerdue, creneau};
 use beta1_server::unites::{OrdreJoueur, Unite};
 
 /// Tile des groupes (tiles d'essai : bâti pour i < 100, rivière en j = 250, mer en j = 0).
@@ -138,15 +138,51 @@ fn chacun_a_sa_sante_sauf_les_vehicules() {
     assert!(v.iter().all(|(_, s)| s.moral == 1.0 && s.fatigue == 0.0 && s.experience == 0.0));
 }
 
+/// Provisions qu'un fusilier emporte au complet.
+fn plein(a: &App) -> Provisions {
+    let c = a.world().resource::<Catalogue>();
+    sante::plein(c.unite(c.id_unite("fusilier").unwrap()))
+}
+
 #[test]
-fn vivres_au_depot_alerte_sans_depot() {
+fn chacun_mange_ses_provisions_et_les_refait_au_depot() {
     let mut a = monde(2);
     let (rations, eau) = (ressource(&a, "rations-de-combat"), ressource(&a, "eau-potable"));
+    let plein = plein(&a);
+    assert!(plein.rations > 1.0 && plein.eau > 2.0 && plein.materiel > 0.0);
+    assert!(santes(&mut a).iter().all(|(n, s)| *n == INFIRMIER || s.provisions == plein), "au complet au départ");
     changer(&mut a, &(1..=ISOLE).collect::<Vec<_>>(), |s| {
         s.faim = 0.6;
         s.soif = 0.8;
     });
-    app::avancer_de(&mut a, 40);
+    app::avancer_de(&mut a, PERIODE);
+    for (n, s) in santes(&mut a) {
+        assert!(s.faim < 0.01 && s.soif < 0.01, "{n} : nourri de son inventaire ({s:?})");
+    }
+    // Au dépôt, l'inventaire se complète en dix secondes ; l'isolé garde ce qui lui reste.
+    app::avancer_de(&mut a, 11 * PERIODE);
+    for (n, s) in santes(&mut a).into_iter().filter(|x| x.0 != INFIRMIER) {
+        let p = s.provisions;
+        if n == ISOLE {
+            assert_eq!((p.rations, p.eau), (plein.rations - 1.0, plein.eau - 2.0));
+        } else {
+            assert_eq!(p, plein, "{n}");
+        }
+    }
+    let d = depot(&mut a);
+    assert_eq!(d.quantite(rations), 100.0 - 8.0);
+    assert_eq!(d.quantite(eau), 1000.0 - 16.0);
+}
+
+#[test]
+fn inventaire_vide_servi_au_depot_alerte_sans_depot() {
+    let mut a = monde(2);
+    changer(&mut a, &(1..=ISOLE).collect::<Vec<_>>(), |s| {
+        s.provisions = Provisions::default();
+        s.faim = 0.6;
+        s.soif = 0.8;
+    });
+    app::avancer_de(&mut a, 2 * PERIODE);
     for (n, s) in santes(&mut a) {
         if n == ISOLE {
             assert!(s.faim > 0.6 && s.soif > 0.8, "{n} : personne ne le sert");
@@ -154,9 +190,6 @@ fn vivres_au_depot_alerte_sans_depot() {
             assert!(s.faim < 0.01 && s.soif < 0.01, "{n} : servi au dépôt ({s:?})");
         }
     }
-    let d = depot(&mut a);
-    assert_eq!(d.quantite(rations), 100.0 - 8.0);
-    assert_eq!(d.quantite(eau), 1000.0 - 16.0);
     assert!(alertes(&a).contains(&(ISOLE, GenreAlerte::Vivres)));
     assert!(!alertes(&a).iter().any(|x| x.0 < ISOLE && x.1 == GenreAlerte::Vivres));
 }
@@ -192,15 +225,19 @@ fn l_infirmier_panse_un_blesse_leger() {
         d.stocks.retain(|x| x.0 != materiel);
     }
     let pansement = a.world().resource::<Catalogue>().sante().unwrap().materiel_legere;
-    changer(&mut a, &[INFIRMIER], |s| s.reserve[1] = 3.0);
+    let trousse = sante(&mut a, INFIRMIER).unwrap().provisions.materiel;
     // Le blessé et l'infirmier sont du même créneau : les soins passent par leurs santés lues.
     assert_eq!(creneau(3), creneau(INFIRMIER));
-    changer(&mut a, &[3], |s| s.blessure = Blessure::Legere { gueri_au: 0 });
+    // Son propre pansement a déjà servi.
+    changer(&mut a, &[3], |s| {
+        s.provisions.materiel = 0.0;
+        s.blessure = Blessure::Legere { gueri_au: 0 };
+    });
     app::avancer_de(&mut a, PERIODE);
     let s = sante(&mut a, 3).unwrap();
     assert!(matches!(s.blessure, Blessure::Legere { gueri_au } if gueri_au > 0), "pansé : {s:?}");
-    assert_eq!(s.reserve[1], 0.0, "le pansement employé");
-    assert_eq!(sante(&mut a, INFIRMIER).unwrap().reserve[1], 3.0 - pansement, "pris à sa trousse");
+    assert_eq!(s.provisions.materiel, 0.0, "le pansement employé");
+    assert_eq!(sante(&mut a, INFIRMIER).unwrap().provisions.materiel, trousse - pansement, "pris à sa trousse");
 }
 
 #[test]

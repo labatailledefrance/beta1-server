@@ -493,21 +493,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     guidage: u.guidage as f32,
                     reconnaissance: u.reconnaissance as f32,
                     experience: u.experience as f32,
-                    vehicule: u.vehicule.as_ref().zip(carburant).map(|(v, (carburant, souffle))| Motorisation {
-                        places: v.places,
-                        carburant,
-                        reservoir: v.reservoir as f32,
-                        consommation: (v.consommation / 100_000.0) as f32,
-                        debit_plein: (v.debit_plein / 60.0) as f32,
-                        portee_bruit: v.portee_bruit as f32,
-                        ecart: v.ecart as f32,
-                        longueur: v.longueur as f32,
-                        largeur: v.largeur as f32,
-                        vitesse_tourelle: v.vitesse_tourelle.to_radians() as f32,
-                        seuil_alerte: v.seuil_alerte as f32,
-                        souffle,
-                        fret: v.fret.as_ref().map(objets::Fret::compiler),
-                    }),
+                    inventaire: u.inventaire.as_ref().map(objets::Inventaire::compiler),
+                    vehicule: u.vehicule.as_ref().zip(carburant).map(|(v, (c, souffle))| v.compiler(c, souffle)),
                 }),
                 Err(_) => {
                     erreurs.ajouter(&lu.chemin, format!("itineraire « {} » : aucune classe de ce nom", u.itineraire))
@@ -658,6 +645,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         .collect();
     let formations = compiler_formations(&objets, &unites, &mut erreurs);
     let sante = compiler_sante(&objets, &ressources, racine, &mut erreurs);
+    verifier_inventaires(&objets, &unites, (&ressources, &armes, sante.as_ref()), &mut erreurs);
     let emballages = compiler_emballages(&objets, &ressources, racine, &mut erreurs);
     // Les scénarios renvoient aux zombies et aux unités : après eux.
     for ((_, id), lu) in &objets {
@@ -1203,6 +1191,30 @@ fn compiler_sante(
         erreurs.ajouter(racine, format!("{objets_sante} objets « sante » : un seul au plus"));
     }
     sante
+}
+
+/// Le plein de chaque soldat (munitions et provisions) tient dans son inventaire (D-05).
+fn verifier_inventaires(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    unites: &[TypeUnite],
+    (ressources, armes, sante): (&[TypeRessource], &[TypeArme], Option<&ReglesSante>),
+    erreurs: &mut Erreurs,
+) {
+    for u in unites {
+        let Some(i) = &u.inventaire else { continue };
+        let (plein, place) = (u.charge(ressources, armes, sante, &i.provisions), i.place());
+        if !plein.tient_dans(place)
+            && let Some(lu) = objets.get(&("unite", u.id.clone()))
+        {
+            erreurs.ajouter(
+                &lu.chemin,
+                format!(
+                    "inventaire : le plein fait {:.1} kg et {:.1} L, pour {:.1} kg et {:.1} L au plus",
+                    plein.masse, plein.volume, place.masse, place.volume
+                ),
+            );
+        }
+    }
 }
 
 /// Emballages (D-05) : un objet `emballages` au plus ; sans lui, rien ne s'emballe.

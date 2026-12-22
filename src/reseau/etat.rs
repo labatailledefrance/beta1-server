@@ -229,7 +229,7 @@ fn passagers(
     let infos: BTreeMap<u32, (u16, u8)> = a_bord
         .iter()
         .filter(|(_, b, _)| contenants.contains_key(&b.vehicule))
-        .map(|(u, _, s)| (u.numero, (u.genre.0, s.map_or(0, |s| s.vue().etat))))
+        .map(|(u, _, s)| (u.numero, (u.genre.0, s.map_or(0, Sante::drapeaux))))
         .collect();
     contenants
         .into_iter()
