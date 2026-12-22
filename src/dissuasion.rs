@@ -270,7 +270,7 @@ fn tenir_ctm(
     let carburant = depots
         .iter()
         .filter(|x| x.libre && x.navire.is_none() && x.pos.distance(ctm) <= regles.rayon)
-        .map(|x| x.quantite(regles.carburant))
+        .map(|x| x.disponible(regles.carburant))
         .sum::<f32>();
     if d.garnison != garnison || (d.carburant - carburant).abs() > 0.5 {
         d.garnison = garnison;

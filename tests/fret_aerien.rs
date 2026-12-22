@@ -292,17 +292,7 @@ fn plateformes_a_tour_de_role() {
     let corps = c.sante().unwrap().corps;
     let mut stocks: Vec<_> = ressources.iter().map(|&r| (r, 100_000.0 / masse(r))).chain([(corps, 50.0)]).collect();
     stocks.sort_unstable_by_key(|x| x.0);
-    let depot = Depot {
-        numero: 1,
-        pos: Pos { tile: T1, local: [0.0; 2] },
-        rayon: 100.0,
-        stocks,
-        sol: false,
-        mairie: false,
-        libre: true,
-        four: None,
-        navire: None,
-    };
+    let depot = Depot::fixe(1, Pos { tile: T1, local: [0.0; 2] }, 100.0, stocks);
     let charger = |suivante: u16| {
         let mut x = Cargaison::default();
         let mut ordre: Vec<IdRessource> = Vec::new();

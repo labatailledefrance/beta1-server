@@ -23,7 +23,10 @@
 //!   le dépôt où le charger ([`depot_pour`]) ; ici, le chargement au dépôt et le
 //!   déchargement dans la zone ; le plugin des unités enchaîne les étapes.
 //!
-//! Viendront la production et l'emballage (caisses, palettes, conteneurs ; A-09).
+//! - **Emballage** ([`emballage`]) : caisses et palettes d'un stock ou d'une cargaison ; les
+//!   dépôts ne distribuent pas ce qui est sur palettes.
+//!
+//! Viendront la production et les conteneurs (A-09).
 
 use std::collections::BTreeMap;
 
@@ -41,9 +44,11 @@ use crate::etat::Inscrire;
 use crate::navires::{Nage, Navire};
 use crate::unites::incineration::{Apport, CorpsApportes};
 use crate::unites::{Etape, EtapeAppro, EtapeIncineration, EtapeRavitaillement, Mobile, Ordre, Unite};
-use crate::zombies::DT;
 
+pub mod emballage;
 pub mod plateformes;
+
+pub use emballage::{Emballe, Parts};
 
 /// Rayon où un véhicule logistique à l'arrêt ravitaille ceux qui l'entourent (m).
 pub const RAYON_MOBILE: f32 = 25.0;
@@ -72,6 +77,8 @@ pub struct Depot {
     pub rayon: f32,
     /// (ressource, quantité), ressources strictement croissantes.
     pub stocks: Vec<(IdRessource, f32)>,
+    /// Part emballée de ces stocks, ressources strictement croissantes.
+    pub emballes: Vec<Emballe>,
     /// Dépôt au sol, né d'un déchargement : il disparaît une fois vide.
     pub sol: bool,
     /// Dépôt d'une mairie (stocks des lieux, LOCATIONS.md) : utilisable seulement reprise.
@@ -100,7 +107,28 @@ pub struct Four {
 pub struct Incineres(pub u64);
 
 impl Depot {
-    /// Quantité de `r`.
+    /// Dépôt qui reste une fois vide, utilisable, tout en vrac.
+    pub fn fixe(numero: u32, pos: Pos, rayon: f32, stocks: Vec<(IdRessource, f32)>) -> Depot {
+        Depot {
+            numero,
+            pos,
+            rayon,
+            stocks,
+            emballes: Vec::new(),
+            sol: false,
+            mairie: false,
+            libre: true,
+            four: None,
+            navire: None,
+        }
+    }
+
+    /// Dépôt au sol, tout en vrac.
+    pub fn au_sol(numero: u32, pos: Pos, stocks: Vec<(IdRessource, f32)>) -> Depot {
+        Depot { sol: true, ..Depot::fixe(numero, pos, RAYON_SOL, stocks) }
+    }
+
+    /// Quantité de `r`, emballée ou non.
     pub fn quantite(&self, r: IdRessource) -> f32 {
         quantite(&self.stocks, r)
     }
@@ -117,6 +145,8 @@ pub struct Cargaison {
     pub lots: Vec<(IdRessource, f32)>,
     /// Citerne : un liquide à la fois.
     pub citerne: Option<(IdRessource, f32)>,
+    /// Part emballée des lots, ressources strictement croissantes.
+    pub emballes: Vec<Emballe>,
     /// Manutention en cours : (tick de l'ordre, quantité déjà chargée ou déchargée).
     pub transfert: (u64, f32),
 }
@@ -169,7 +199,8 @@ impl Cargaison {
         }
     }
 
-    /// Retire jusqu'à `q` de `r`, la citerne d'abord ; rend ce qui a été retiré.
+    /// Retire jusqu'à `q` de `r`, la citerne d'abord, les palettes en dernier ; rend ce qui a été
+    /// retiré.
     pub fn retirer(&mut self, r: IdRessource, q: f32) -> f32 {
         let mut reste = q;
         if let Some((c, v)) = self.citerne
@@ -180,6 +211,8 @@ impl Cargaison {
             self.citerne = (v - pris > VIDE).then_some((c, v - pris));
         }
         reste -= retirer(&mut self.lots, r, reste);
+        let p = self.parts(r);
+        self.fixer(r, p.caisses, p.palettes);
         q - reste
     }
 
@@ -312,17 +345,7 @@ impl Plugin for LogistiquePlugin {
                 s.depots
                     .iter()
                     .enumerate()
-                    .map(|(k, d)| Depot {
-                        numero: k as u32,
-                        pos: d.position,
-                        rayon: d.rayon,
-                        stocks: d.stocks.clone(),
-                        sol: false,
-                        mairie: false,
-                        libre: true,
-                        four: None,
-                        navire: None,
-                    })
+                    .map(|(k, d)| Depot::fixe(k as u32, d.position, d.rayon, d.stocks.clone()))
                     .collect()
             })
             .unwrap_or_default();
@@ -340,17 +363,8 @@ impl Plugin for LogistiquePlugin {
                             let avant = depots.len();
                             let mairie = mairies == Some(usize::from(x.categorie));
                             for l in lieux.lieux().iter().filter(|l| l.categorie == x.categorie) {
-                                depots.push(Depot {
-                                    numero: depots.len() as u32,
-                                    pos: l.pos,
-                                    rayon: x.rayon,
-                                    stocks: x.stocks.clone(),
-                                    sol: false,
-                                    mairie,
-                                    libre: !mairie,
-                                    four: None,
-                                    navire: None,
-                                });
+                                let d = Depot::fixe(depots.len() as u32, l.pos, x.rayon, x.stocks.clone());
+                                depots.push(Depot { mairie, libre: !mairie, ..d });
                             }
                             let nom = beta1_common::lieux::CATEGORIES[usize::from(x.categorie)];
                             info!("stocks partiels : {} dépôts « {nom} »", depots.len() - avant);
@@ -379,11 +393,15 @@ impl Plugin for LogistiquePlugin {
             .add_systems(FixedUpdate, servir.in_set(Phase::Logistique).in_set(Service))
             .add_systems(
                 FixedUpdate,
-                manutentionner.in_set(Phase::Logistique).after(Service).after(crate::constructions::Travaux),
+                (manutentionner, emballage::emballer, emballage::transvaser)
+                    .chain()
+                    .in_set(Phase::Logistique)
+                    .after(Service)
+                    .after(crate::constructions::Travaux),
             )
             .add_systems(
                 FixedUpdate,
-                deposer_corps.in_set(Phase::Logistique).after(manutentionner).after(crate::corps::Ramassage),
+                deposer_corps.in_set(Phase::Logistique).after(emballage::transvaser).after(crate::corps::Ramassage),
             )
             .add_systems(
                 FixedUpdate,
@@ -457,7 +475,7 @@ pub fn besoins_zone<'a>(
     type Stock = (u32, Pos, f32, Vec<(IdRessource, f32)>);
     let mut stocks: Vec<Stock> = depots
         .filter(|d| d.libre && d.navire.is_none() && d.pos.distance(zone) <= PORTEE_ZONE)
-        .map(|d| (d.numero, d.pos, d.rayon, d.stocks.clone()))
+        .map(|d| (d.numero, d.pos, d.rayon, d.disponibles()))
         .collect();
     stocks.sort_unstable_by_key(|d| d.0);
     for c in liste {
@@ -488,7 +506,9 @@ pub fn depot_pour<'a>(
     zone: Pos,
 ) -> Option<u32> {
     depots
-        .filter(|d| d.libre && d.four.is_none() && d.navire.is_none() && besoins.keys().any(|&r| d.quantite(r) > VIDE))
+        .filter(|d| {
+            d.libre && d.four.is_none() && d.navire.is_none() && besoins.keys().any(|&r| d.disponible(r) > VIDE)
+        })
         .map(|d| (d.pos.distance(zone), d.numero))
         .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
         .map(|x| x.1)
@@ -572,7 +592,7 @@ fn servir(
         for r in rendus {
             if let Some(d) = liste.iter_mut().find(|d| d.libre && d.four.is_none() && d.pos.distance(r.pos) <= d.rayon)
             {
-                ajouter(&mut d.stocks, r.ressource, r.quantite);
+                d.ajouter(r.ressource, r.quantite);
                 repris.write(Repris { demandeur: r.demandeur, ressource: r.ressource, quantite: r.quantite });
             }
         }
@@ -598,24 +618,20 @@ fn servir(
         for k in index_depots.autour(d.pos, portee(rayon_depots)) {
             let depot = &mut liste[k];
             let interdit = !depot.libre || depot.navire.is_some() && d.chantier;
-            if interdit || depot.pos.distance(d.pos) > portee(depot.rayon) || depot.quantite(d.ressource) <= 0.0 {
+            if interdit || depot.pos.distance(d.pos) > portee(depot.rayon) || depot.disponible(d.ressource) <= 0.0 {
                 continue;
             }
-            donne = retirer(&mut depot.stocks, d.ressource, d.quantite);
-            // Un dépôt du scénario garde la ligne d'une ressource épuisée (le client la voit à 0).
-            if !depot.sol && depot.quantite(d.ressource) == 0.0 && donne > 0.0 {
-                ajouter(&mut depot.stocks, d.ressource, 0.0);
-            }
+            donne = depot.puiser(d.ressource, d.quantite);
             break;
         }
         if donne == 0.0 {
             for k in index_vehicules.autour(d.pos, portee(RAYON_MOBILE)) {
                 let (u, m, c) = &mut vehicules[k];
                 let soi = !d.chantier && u.numero == d.demandeur;
-                if soi || m.pos.distance(d.pos) > portee(RAYON_MOBILE) || c.quantite(d.ressource) <= 0.0 {
+                if soi || m.pos.distance(d.pos) > portee(RAYON_MOBILE) || c.disponible(d.ressource) <= 0.0 {
                     continue;
                 }
-                donne = c.retirer(d.ressource, d.quantite);
+                donne = c.puiser(d.ressource, d.quantite);
                 break;
             }
         }
@@ -703,24 +719,19 @@ fn manutentionner(
             };
             let voulu = dotation_du_groupe(ctx.catalogue, membres.iter().filter(|x| x.formation == groupe), u.numero);
             let suivante = voulu.iter().find_map(|(&r, &q)| {
-                let manque = (q - c.quantite(r)).min(c.place(ctx.catalogue, &f, r)).min(d.quantite(r));
+                let manque = (q - c.disponible(r)).min(c.place(ctx.catalogue, &f, r)).min(d.disponible(r));
                 (manque > VIDE).then_some((r, manque))
             });
             let Some((r, manque)) = suivante else {
                 // Rien chargé et rien à bord pour le groupe : il attend au dépôt qu'il y en ait.
-                let rien = c.transfert.1 <= VIDE && voulu.keys().all(|&r| c.quantite(r) <= VIDE);
+                let rien = c.transfert.1 <= VIDE && voulu.keys().all(|&r| c.disponible(r) <= VIDE);
                 if !rien {
                     info!("véhicule {} : chargé au dépôt {depot} pour le groupe {groupe} : {:?}", u.numero, c.tout());
                     ctx.finies.push(fin);
                 }
                 continue;
             };
-            let masse = ctx.catalogue.ressource(r).map_or(0.0, |t| t.masse);
-            let debit = if masse > 0.0 { f.debit * DT / masse } else { f32::INFINITY };
-            let pris = retirer(&mut d.stocks, r, debit.min(manque));
-            if !d.sol && d.quantite(r) == 0.0 {
-                ajouter(&mut d.stocks, r, 0.0);
-            }
+            let pris = d.puiser(r, emballage::debits(ctx.catalogue, &f, r).vrac.min(manque));
             c.ajouter(ctx.catalogue, &f, r, pris);
             c.transfert.1 += pris;
             continue;
@@ -779,12 +790,7 @@ fn charger_plateformes(
         ctx.finies.push(EtapeFinie { unite: numero, depuis: r.depuis });
         return;
     };
-    let masse = ctx.catalogue.ressource(ressource).map_or(0.0, |t| t.masse);
-    let debit = if masse > 0.0 { f.debit * DT / masse } else { f32::INFINITY };
-    let pris = retirer(&mut d.stocks, ressource, debit.min(manque));
-    if !d.sol && d.quantite(ressource) == 0.0 {
-        ajouter(&mut d.stocks, ressource, 0.0);
-    }
+    let pris = d.puiser(ressource, emballage::debits(ctx.catalogue, f, ressource).vrac.min(manque));
     c.ajouter(ctx.catalogue, f, ressource, pris);
 }
 
@@ -804,10 +810,7 @@ fn approvisionner(
     let ((numero, pos), (zone, depot, etape, depuis)) = (qui, ordre);
     let catalogue = ctx.catalogue;
     let fin = EtapeFinie { unite: numero, depuis };
-    let debit = |r: IdRessource| {
-        let masse = catalogue.ressource(r).map_or(0.0, |t| t.masse);
-        if masse > 0.0 { f.debit * DT / masse } else { f32::INFINITY }
-    };
+    let debit = |r: IdRessource| emballage::debits(catalogue, f, r).vrac;
     match etape {
         EtapeAppro::Chargement => {
             let besoins = besoins_zone(catalogue, chantiers.iter(), ctx.stocks.iter().map(|d| &**d), zone);
@@ -818,7 +821,7 @@ fn approvisionner(
                 return;
             };
             let suivante = besoins.iter().find_map(|(&r, &q)| {
-                let manque = (q - c.quantite(r)).min(c.place(catalogue, f, r)).min(d.quantite(r));
+                let manque = (q - c.disponible(r)).min(c.place(catalogue, f, r)).min(d.disponible(r));
                 (manque > VIDE).then_some((r, manque))
             });
             let Some((r, manque)) = suivante else {
@@ -826,10 +829,7 @@ fn approvisionner(
                 ctx.finies.push(fin);
                 return;
             };
-            let pris = retirer(&mut d.stocks, r, debit(r).min(manque));
-            if !d.sol && d.quantite(r) == 0.0 {
-                ajouter(&mut d.stocks, r, 0.0);
-            }
+            let pris = d.puiser(r, debit(r).min(manque));
             c.ajouter(catalogue, f, r, pris);
             c.transfert.1 += pris;
         }
@@ -840,32 +840,23 @@ fn approvisionner(
                 .filter(|x| !x.batie() && x.pos.distance(zone) <= crate::constructions::RAYON_ZONE)
                 .flat_map(|x| x.manque.iter().map(|m| m.0))
                 .collect();
-            let Some(r) = c.tout().into_iter().find(|(r, q)| voulues.contains(r) && *q > VIDE).map(|x| x.0) else {
+            let utile = |r: &IdRessource| voulues.contains(r) && c.disponible(*r) > VIDE;
+            let Some(r) = c.tout().into_iter().map(|x| x.0).find(utile) else {
                 info!("véhicule {numero} : {:.1} déchargés pour les chantiers", c.transfert.1);
                 ctx.finies.push(fin);
                 return;
             };
-            let donne = c.retirer(r, debit(r));
+            let donne = c.puiser(r, debit(r));
             c.transfert.1 += donne;
             match ctx.stocks.iter_mut().find(|d| d.libre && d.four.is_none() && d.pos.distance(pos) <= d.rayon) {
-                Some(d) => ajouter(&mut d.stocks, r, donne),
+                Some(d) => d.ajouter(r, donne),
                 None => match ctx.nouveaux.iter_mut().find(|d| d.pos.distance(pos) <= d.rayon) {
-                    Some(d) => ajouter(&mut d.stocks, r, donne),
+                    Some(d) => d.ajouter(r, donne),
                     None => {
                         let n = ctx.prochain.0;
                         ctx.prochain.0 += 1;
                         info!("dépôt au sol {n} posé par le véhicule {numero} pour les chantiers");
-                        ctx.nouveaux.push(Depot {
-                            numero: n,
-                            pos,
-                            rayon: RAYON_SOL,
-                            stocks: vec![(r, donne)],
-                            sol: true,
-                            mairie: false,
-                            libre: true,
-                            four: None,
-                            navire: None,
-                        });
+                        ctx.nouveaux.push(Depot::au_sol(n, pos, vec![(r, donne)]));
                     }
                 },
             }
@@ -904,12 +895,13 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
     let Travail { depot, ressource, quantite, vers, etape, depuis, navette, mobile } = travail;
     let (quoi, numero) = qui;
     let catalogue = ctx.catalogue;
-    let Some(t) = catalogue.ressource(ressource) else { return };
+    if catalogue.ressource(ressource).is_none() {
+        return;
+    }
     if c.transfert.0 != depuis {
         c.transfert = (depuis, 0.0);
     }
-    // Ce que le débit permet en un tick, dans l'unité de compte de la ressource.
-    let debit = if t.masse > 0.0 { f.debit * DT / t.masse } else { f32::INFINITY };
+    let debits = emballage::debits(catalogue, f, ressource);
     let fin = EtapeFinie { unite: numero, depuis };
     match etape {
         Etape::Chargement => {
@@ -919,20 +911,21 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
                 ctx.finies.push(fin);
                 return;
             };
-            let pris = if d.libre && pos.distance(d.pos) <= d.rayon {
-                retirer(&mut d.stocks, ressource, debit.min(voulu).min(place))
-            } else {
-                0.0
-            };
-            if !d.sol && pris > 0.0 && d.quantite(ressource) == 0.0 {
-                ajouter(&mut d.stocks, ressource, 0.0);
+            let mut contenu =
+                if d.libre && pos.distance(d.pos) <= d.rayon { d.parts(ressource) } else { Parts::default() };
+            // Vers une unité, il la ravitaille en dépôt mobile : pas de palettes, à déballer d'abord.
+            if mobile && matches!(vers, Destination::Unite(_)) {
+                contenu.palettes = 0.0;
             }
-            c.ajouter(catalogue, f, ressource, pris);
-            c.transfert.1 += pris;
+            let contenu = emballage::chargeable(catalogue, ressource, contenu, c.parts(ressource), place);
+            let (pris, sans_emploi) = emballage::prises(contenu, debits, voulu.min(place));
+            d.retirer_parts(ressource, pris);
+            c.ajouter_parts(catalogue, f, ressource, pris);
+            c.transfert.1 += pris.total();
             // Fini : la quantité voulue, le plein, ou plus rien à prendre ; en navette, il
             // attend au dépôt d'avoir quelque chose à porter.
             let attend = navette && c.transfert.1 <= VIDE && place > VIDE;
-            if !attend && (pris < debit.min(voulu) || voulu - pris <= VIDE) {
+            if !attend && (sans_emploi > 0.0 || voulu - pris.total() <= VIDE) {
                 info!("{quoi} {numero} : {:.1} chargés au dépôt {depot}", c.transfert.1);
                 ctx.finies.push(fin);
             }
@@ -941,7 +934,7 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
             let pose = match vers {
                 // Auprès d'une unité : il reste là, dépôt mobile ; en navette, jusqu'à être vide.
                 Destination::Unite(_) if mobile => {
-                    if !navette || c.quantite(ressource) <= VIDE {
+                    if !navette || c.disponible(ressource) <= VIDE {
                         ctx.finies.push(fin);
                     }
                     return;
@@ -949,9 +942,10 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
                 Destination::Depot(n) => Some(n),
                 Destination::Point(_) | Destination::Unite(_) => None,
             };
-            let donne = c.retirer(ressource, debit);
-            c.transfert.1 += donne;
-            if donne > 0.0 {
+            let (donne, _) = emballage::prises(c.parts(ressource), debits, f32::INFINITY);
+            c.retirer_parts(ressource, donne);
+            c.transfert.1 += donne.total();
+            if donne.total() > 0.0 {
                 let cible = match pose {
                     // Le dépôt visé, s'il est à portée.
                     Some(n) => ctx
@@ -962,24 +956,16 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
                     None => ctx.stocks.iter_mut().find(|d| d.libre && d.pos.distance(pos) <= d.rayon),
                 };
                 match cible {
-                    Some(d) => ajouter(&mut d.stocks, ressource, donne),
+                    Some(d) => d.ajouter_parts(ressource, donne),
                     // Hors d'un dépôt (ou le dépôt visé a disparu) : un dépôt au sol
                     // naît sous le porteur.
                     None => {
                         let n = ctx.prochain.0;
                         ctx.prochain.0 += 1;
                         info!("dépôt au sol {n} posé par le {quoi} {numero}");
-                        ctx.nouveaux.push(Depot {
-                            numero: n,
-                            pos,
-                            rayon: RAYON_SOL,
-                            stocks: vec![(ressource, donne)],
-                            sol: true,
-                            mairie: false,
-                            libre: true,
-                            four: None,
-                            navire: None,
-                        });
+                        let mut d = Depot::au_sol(n, pos, Vec::new());
+                        d.ajouter_parts(ressource, donne);
+                        ctx.nouveaux.push(d);
                     }
                 }
             }
@@ -1009,24 +995,14 @@ fn deposer_corps(
     for x in ramasses {
         let q = f32::from(x.nombre);
         if let Some(d) = liste.iter_mut().find(|d| d.pos.distance(x.zone) <= RAYON_SOL) {
-            ajouter(&mut d.stocks, r, q);
+            d.ajouter(r, q);
         } else if let Some(d) = nouveaux.iter_mut().find(|d| d.pos.distance(x.zone) <= RAYON_SOL) {
-            ajouter(&mut d.stocks, r, q);
+            d.ajouter(r, q);
         } else {
             let numero = prochain.0;
             prochain.0 += 1;
             info!("tas de corps {numero} commencé");
-            nouveaux.push(Depot {
-                numero,
-                pos: x.zone,
-                rayon: RAYON_SOL,
-                stocks: vec![(r, q)],
-                sol: true,
-                mairie: false,
-                libre: true,
-                four: None,
-                navire: None,
-            });
+            nouveaux.push(Depot::au_sol(numero, x.zone, vec![(r, q)]));
         }
     }
     for d in nouveaux {
@@ -1049,7 +1025,7 @@ fn apporter_corps(
         match x.vers {
             Apport::Depot(n) => {
                 if let Some(mut d) = depots.iter_mut().find(|d| d.numero == n) {
-                    ajouter(&mut d.stocks, r, q);
+                    d.ajouter(r, q);
                 }
             }
             Apport::Vehicule(n) => {
@@ -1089,10 +1065,8 @@ fn decharger_corps(
             finies.write(fin);
             continue;
         };
-        let masse = catalogue.ressource(r).map_or(0.0, |t| t.masse);
-        let debit = if masse > 0.0 { f.debit * DT / masse } else { f32::INFINITY };
-        let pose = c.retirer(r, debit);
-        ajouter(&mut d.stocks, r, pose);
+        let pose = c.retirer(r, emballage::debits(&catalogue, &f, r).vrac);
+        d.ajouter(r, pose);
         if c.quantite(r) <= VIDE {
             info!("véhicule {} : corps déchargés à l'incinérateur {site}", u.numero);
             finies.write(fin);
@@ -1127,17 +1101,8 @@ fn ouvrir_fours(
         let numero = prochain.0;
         prochain.0 += 1;
         info!("incinérateur {} : dépôt {numero} ouvert", c.numero);
-        commands.spawn(Depot {
-            numero,
-            pos: c.pos,
-            rayon: RAYON_SOL,
-            stocks: Vec::new(),
-            sol: false,
-            mairie: false,
-            libre: true,
-            four: Some(Four { site: c.numero, progres: 0.0 }),
-            navire: None,
-        });
+        let four = Some(Four { site: c.numero, progres: 0.0 });
+        commands.spawn(Depot { four, ..Depot::fixe(numero, c.pos, RAYON_SOL, Vec::new()) });
     }
 }
 
@@ -1171,17 +1136,7 @@ fn ouvrir_soutes(
         let numero = prochain.0;
         prochain.0 += 1;
         info!("navire {navire} : soute d'aviation, dépôt {numero}");
-        commands.spawn(Depot {
-            numero,
-            pos,
-            rayon,
-            stocks,
-            sol: false,
-            mairie: false,
-            libre: true,
-            four: None,
-            navire: Some(navire),
-        });
+        commands.spawn(Depot { navire: Some(navire), ..Depot::fixe(numero, pos, rayon, stocks) });
     }
 }
 
@@ -1225,15 +1180,15 @@ fn bruler(
         else {
             continue;
         };
-        let assez = |d: &Depot| d.quantite(r) >= PRESQUE_UN && t.combustible.is_none_or(|(b, q)| d.quantite(b) >= q);
+        let assez = |d: &Depot| d.quantite(r) >= PRESQUE_UN && t.combustible.is_none_or(|(b, q)| d.disponible(b) >= q);
         if !assez(&d) {
             continue;
         }
         four.progres += t.debit * PERIODE_MAIRIES as f32 / (beta1_common::protocol::TICKS_PER_SECOND as f32 * 3600.0);
         while four.progres >= 1.0 && assez(&d) {
-            retirer(&mut d.stocks, r, 1.0);
+            d.puiser(r, 1.0);
             if let Some((b, q)) = t.combustible {
-                retirer(&mut d.stocks, b, q);
+                d.puiser(b, q);
             }
             four.progres -= 1.0;
             incineres.0 += 1;
@@ -1308,22 +1263,12 @@ fn deposer_fret(
             .filter(|d| corps.is_none_or(|r| d.quantite(r) <= 0.0))
             .min_by(|a, b| a.pos.distance(p.pos).total_cmp(&b.pos.distance(p.pos)).then(a.numero.cmp(&b.numero)));
         if let Some(mut d) = proche {
-            ajouter(&mut d.stocks, p.ressource, p.quantite);
+            d.ajouter(p.ressource, p.quantite);
             continue;
         }
         let numero = prochain.0;
         prochain.0 += 1;
-        commands.spawn(Depot {
-            numero,
-            pos: p.pos,
-            rayon: RAYON_SOL,
-            stocks: vec![(p.ressource, p.quantite)],
-            sol: true,
-            mairie: false,
-            libre: true,
-            four: None,
-            navire: None,
-        });
+        commands.spawn(Depot::au_sol(numero, p.pos, vec![(p.ressource, p.quantite)]));
     }
 }
 
@@ -1351,24 +1296,14 @@ fn deposer_a_terre(
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.numero.cmp(&b.1.numero)));
         if let Some((_, d)) = proche {
             for &(r, q) in &x.stocks {
-                ajouter(&mut d.stocks, r, q);
+                d.ajouter(r, q);
             }
             continue;
         }
         let numero = prochain.0;
         prochain.0 += 1;
         info!("dépôt au sol {numero} ouvert sur la grève");
-        nouveaux.push(Depot {
-            numero,
-            pos: x.pos,
-            rayon: RAYON_SOL,
-            stocks: x.stocks.clone(),
-            sol: true,
-            mairie: false,
-            libre: true,
-            four: None,
-            navire: None,
-        });
+        nouveaux.push(Depot::au_sol(numero, x.pos, x.stocks.clone()));
     }
     commands.spawn_batch(nouveaux);
 }
@@ -1389,10 +1324,10 @@ impl crate::etat::Identite for Depot {
 }
 
 crate::etat::format::sauver_newtype!(ProchainDepot, Incineres);
-crate::etat::format::sauver_struct!(Depot { numero, pos, rayon, stocks, sol, mairie, libre, four, navire });
+crate::etat::format::sauver_struct!(Depot { numero, pos, rayon, stocks, emballes, sol, mairie, libre, four, navire });
 crate::etat::format::sauver_struct!(EtapeFinie { unite, depuis });
 crate::etat::format::sauver_struct!(Four { site, progres });
-crate::etat::format::sauver_struct!(Cargaison { lots, citerne, transfert });
+crate::etat::format::sauver_struct!(Cargaison { lots, citerne, emballes, transfert });
 
 #[cfg(test)]
 mod tests {

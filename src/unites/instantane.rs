@@ -9,8 +9,8 @@ use super::colonne::{Colonne, ProchaineColonne};
 use super::combat::{CoupsEnVol, Feu};
 use super::trajet::{EnAttente, Planifications, Trajet};
 use super::{
-    ABord, Dedans, Etape, EtapeAppro, EtapeIncineration, EtapeRavitaillement, GroupesEnAttente, Intention, Mobile,
-    Mordue, Ordre, ProchaineUnite, Unite,
+    ABord, Dedans, Etape, EtapeAppro, EtapeIncineration, EtapeRavitaillement, EtapeTravail, GroupesEnAttente,
+    Intention, Mobile, Mordue, Ordre, ProchaineUnite, Unite,
 };
 use crate::etat::format::{Sauver, sauver_newtype, sauver_struct};
 use crate::etat::{Identite, Inscrire, Rang, Section, lire};
@@ -119,6 +119,23 @@ impl Sauver for Ordre {
                 but.ecrire(w);
                 depuis.ecrire(w);
             }
+            Ordre::Emballer { depot, ressource, quantite, colis, etape, but, depuis } => {
+                w.u8(11);
+                depot.ecrire(w);
+                ressource.ecrire(w);
+                quantite.ecrire(w);
+                colis.ecrire(w);
+                etape.ecrire(w);
+                but.ecrire(w);
+                depuis.ecrire(w);
+            }
+            Ordre::Transvaser { vers, etape, but, depuis } => {
+                w.u8(12);
+                vers.ecrire(w);
+                etape.ecrire(w);
+                but.ecrire(w);
+                depuis.ecrire(w);
+            }
             Ordre::Charger { depot, ressource, quantite, vers, etape, but, depuis, navette } => {
                 w.u8(4);
                 navette.ecrire(w);
@@ -146,6 +163,21 @@ impl Sauver for Ordre {
             10 => Ordre::Approvisionner {
                 zone: Sauver::lire(r)?,
                 depot: Sauver::lire(r)?,
+                etape: Sauver::lire(r)?,
+                but: Sauver::lire(r)?,
+                depuis: Sauver::lire(r)?,
+            },
+            11 => Ordre::Emballer {
+                depot: Sauver::lire(r)?,
+                ressource: Sauver::lire(r)?,
+                quantite: Sauver::lire(r)?,
+                colis: Sauver::lire(r)?,
+                etape: Sauver::lire(r)?,
+                but: Sauver::lire(r)?,
+                depuis: Sauver::lire(r)?,
+            },
+            12 => Ordre::Transvaser {
+                vers: Sauver::lire(r)?,
                 etape: Sauver::lire(r)?,
                 but: Sauver::lire(r)?,
                 depuis: Sauver::lire(r)?,
@@ -191,6 +223,19 @@ impl Sauver for Ordre {
             }
             _ => return Err(Invalid),
         })
+    }
+}
+
+impl Sauver for EtapeTravail {
+    fn ecrire(&self, w: &mut Writer) {
+        w.u8(*self as u8);
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        match r.u8()? {
+            0 => Ok(EtapeTravail::EnRoute),
+            1 => Ok(EtapeTravail::Travail),
+            _ => Err(Invalid),
+        }
     }
 }
 

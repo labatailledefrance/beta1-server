@@ -106,11 +106,11 @@ impl std::error::Error for Erreurs {}
 
 pub use beta1_common::catalogue::{
     AeronefInitial, ArmeDeBord, Categorie, Charge, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation,
-    Echelon, Eclats, ElementFormation, ElementPlan, Emplacement, FormationInitiale, Fret, Gabarit, GroupeInitial,
-    Hopital, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdFormation, IdItineraire, IdNavire,
-    IdRegiment, IdRessource, IdUnite, IdZombie, Incinerateur, LargageFret, MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME,
-    Motorisation, MunitionArme, NavireInitial, Plan, PontEnvol, Regiment, ReglesSante, Scenario, SnleInitial,
-    StocksLieux, SurchargeMaree, Textes, TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible,
+    Echelon, Eclats, ElementFormation, ElementPlan, Emballages, Emplacement, FormationInitiale, Fret, Gabarit,
+    GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdFormation, IdItineraire,
+    IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, Incinerateur, LargageFret, MAX_EFFECTIF_FORMATION,
+    MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial, Plan, PontEnvol, Regiment, ReglesSante, Scenario,
+    SnleInitial, StocksLieux, SurchargeMaree, Textes, TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible,
     TypeConstruction, TypeFormation, TypeNavire, TypeOuvrage, TypeRessource, TypeUnite, TypeZombie, UniteCompte,
     VoilureFixe, identifiant_valide,
 };
@@ -228,13 +228,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     }
     // Ressource par identifiant ; une erreur sur le fichier sinon.
     let ressource = |nom: &str, champ: &str, chemin: &Path, erreurs: &mut Erreurs| -> Option<IdRessource> {
-        match ressources.binary_search_by(|x| x.id.as_str().cmp(nom)) {
-            Ok(i) => Some(IdRessource(i as u16)),
-            Err(_) => {
-                erreurs.ajouter(chemin, format!("{champ} « {nom} » : aucune ressource de ce nom"));
-                None
-            }
-        }
+        id_ressource(&ressources, nom, champ, chemin, erreurs)
     };
     // Seuils de souffle d'une catégorie de blindage, par identifiant.
     let blindage = |v: &objets::Vehicule| {
@@ -268,6 +262,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::Marquage(_)
             | Objet::SurchargeMaree(_)
             | Objet::Sante(_)
+            | Objet::Emballages(_)
             | Objet::Regiment(_)
             | Objet::Plan(_)
             | Objet::Formation(_)
@@ -662,42 +657,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         })
         .collect();
     let formations = compiler_formations(&objets, &unites, &mut erreurs);
-    // Règles de santé : un objet `sante` au plus ; sans lui, la santé n'est pas simulée.
-    let mut sante = None;
-    let mut objets_sante = 0;
-    for lu in objets.values() {
-        let Objet::Sante(x) = &lu.objet else { continue };
-        objets_sante += 1;
-        let r = &x.ressources;
-        let mut ids = Vec::new();
-        for (nom, valeur) in [
-            ("ration", &r.ration),
-            ("eau", &r.eau),
-            ("medicaments", &r.medicaments),
-            ("materiel", &r.materiel),
-            ("vetements", &r.vetements),
-            ("couvertures", &r.couvertures),
-            ("corps", &r.corps),
-        ] {
-            ids.extend(ressource(valeur, &format!("ressources.{nom}"), &lu.chemin, &mut erreurs));
-        }
-        if let [ration, eau, medicaments, materiel, vetements, couvertures, corps] = ids[..] {
-            let base = ReglesSante {
-                ration,
-                eau,
-                medicaments,
-                materiel,
-                vetements,
-                couvertures,
-                corps,
-                ..ReglesSante::uniformes(ration, 0.0)
-            };
-            sante = Some(x.parametres.regles(base));
-        }
-    }
-    if objets_sante > 1 {
-        erreurs.ajouter(racine, format!("{objets_sante} objets « sante » : un seul au plus"));
-    }
+    let sante = compiler_sante(&objets, &ressources, racine, &mut erreurs);
+    let emballages = compiler_emballages(&objets, &ressources, racine, &mut erreurs);
     // Les scénarios renvoient aux zombies et aux unités : après eux.
     for ((_, id), lu) in &objets {
         if let Objet::Scenario(s) = &lu.objet {
@@ -1005,6 +966,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     let contenu = Contenu {
         mods: ordre.iter().map(|m| (m.manifeste.id.clone(), m.manifeste.version.clone())).collect(),
         ressources,
+        emballages,
         zombies,
         scenarios,
         itineraires,
@@ -1171,7 +1133,7 @@ fn compiler_formations(
 /// nom entrerait dans les textes, donc dans le hash d'état ; et les règles (marée, santé).
 fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
     for ((genre, id), lu) in objets {
-        if matches!(*genre, "style" | "marquage" | "surcharge_maree" | "sante") {
+        if matches!(*genre, "style" | "marquage" | "surcharge_maree" | "sante" | "emballages") {
             continue;
         }
         let cle = format!("{genre}-{id}");
@@ -1179,6 +1141,90 @@ fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSe
             erreurs.ajouter(&lu.chemin, format!("texte « {cle} » absent des fichiers {LOCALES}/{LANGUE}/*.ftl"));
         }
     }
+}
+
+/// Ressource par identifiant ; une erreur sur le fichier sinon.
+fn id_ressource(
+    ressources: &[TypeRessource],
+    nom: &str,
+    champ: &str,
+    chemin: &Path,
+    erreurs: &mut Erreurs,
+) -> Option<IdRessource> {
+    match ressources.binary_search_by(|x| x.id.as_str().cmp(nom)) {
+        Ok(i) => Some(IdRessource(i as u16)),
+        Err(_) => {
+            erreurs.ajouter(chemin, format!("{champ} « {nom} » : aucune ressource de ce nom"));
+            None
+        }
+    }
+}
+
+/// Règles de santé : un objet `sante` au plus ; sans lui, la santé n'est pas simulée.
+fn compiler_sante(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    ressources: &[TypeRessource],
+    racine: &Path,
+    erreurs: &mut Erreurs,
+) -> Option<ReglesSante> {
+    let mut sante = None;
+    let mut objets_sante = 0;
+    for lu in objets.values() {
+        let Objet::Sante(x) = &lu.objet else { continue };
+        objets_sante += 1;
+        let r = &x.ressources;
+        let mut ids = Vec::new();
+        for (nom, valeur) in [
+            ("ration", &r.ration),
+            ("eau", &r.eau),
+            ("medicaments", &r.medicaments),
+            ("materiel", &r.materiel),
+            ("vetements", &r.vetements),
+            ("couvertures", &r.couvertures),
+            ("corps", &r.corps),
+        ] {
+            ids.extend(id_ressource(ressources, valeur, &format!("ressources.{nom}"), &lu.chemin, erreurs));
+        }
+        if let [ration, eau, medicaments, materiel, vetements, couvertures, corps] = ids[..] {
+            let base = ReglesSante {
+                ration,
+                eau,
+                medicaments,
+                materiel,
+                vetements,
+                couvertures,
+                corps,
+                ..ReglesSante::uniformes(ration, 0.0)
+            };
+            sante = Some(x.parametres.regles(base));
+        }
+    }
+    if objets_sante > 1 {
+        erreurs.ajouter(racine, format!("{objets_sante} objets « sante » : un seul au plus"));
+    }
+    sante
+}
+
+/// Emballages (D-05) : un objet `emballages` au plus ; sans lui, rien ne s'emballe.
+fn compiler_emballages(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    ressources: &[TypeRessource],
+    racine: &Path,
+    erreurs: &mut Erreurs,
+) -> Option<Emballages> {
+    let mut trouves = objets.values().filter_map(|lu| match &lu.objet {
+        Objet::Emballages(e) => Some((e, &lu.chemin)),
+        _ => None,
+    });
+    let (e, chemin) = trouves.next()?;
+    if trouves.next().is_some() {
+        erreurs.ajouter(racine, "plusieurs objets « emballages » : un seul au plus");
+    }
+    let mut compiler = |nom: &str, x: &objets::Emballage| {
+        let id = |v: &String| id_ressource(ressources, v, &format!("{nom}.contenant"), chemin, erreurs);
+        x.compiler(x.contenant.as_ref().and_then(id))
+    };
+    Some(Emballages { caisse: compiler("caisse", &e.caisse), palette: compiler("palette", &e.palette) })
 }
 
 /// Styles régionaux (B-02) : `defaut` obligatoire, chaque département dans un seul style.

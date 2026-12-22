@@ -77,10 +77,10 @@ pub fn a_charger(
                 return None;
             }
             let par_masse = if masse > 0.0 { (charge - entamee) / masse } else { f32::INFINITY };
-            let q = par_masse.min(c.place(catalogue, f, r)).min(depot.quantite(r));
+            let q = par_masse.min(c.place(catalogue, f, r)).min(depot.disponible(r));
             let tour = (k + n - usize::from(suivante) % n) % n;
             // À l'arrondi près, elle est pleine, ou il n'y a plus de place.
-            let utile = q > VIDE && (masse <= 0.0 || q * masse > charge * ARRONDI || q >= depot.quantite(r));
+            let utile = q > VIDE && (masse <= 0.0 || q * masse > charge * ARRONDI || q >= depot.disponible(r));
             utile.then_some(((entamee == 0.0, pleines, tour), r, q))
         })
         .min_by_key(|x| x.0)

@@ -738,6 +738,9 @@ fn appliquer_ordres(
                 | Consigne::Rattacher { .. }
                 | Consigne::NavetteLargage { .. }
                 | Consigne::Transborder { .. }
+                | Consigne::Emballer { .. }
+                | Consigne::Deballer { .. }
+                | Consigne::Transvaser { .. }
                 | Consigne::Armer { .. } => continue,
             };
             if mission.0.is_some() {
@@ -955,7 +958,7 @@ fn decider(
             };
             let depot = depots
                 .iter()
-                .filter(|d| d.libre && besoins.iter().any(|&r| d.quantite(r) > 0.0))
+                .filter(|d| d.libre && besoins.iter().any(|&r| d.disponible(r) > 0.0))
                 .filter(|d| d.navire.is_none_or(|n| ponts.get(&n).is_some_and(|p: &Pont| p.libre(n, &spots).is_some())))
                 .min_by(|x, y| {
                     let d = |d: &Depot| (!tenu(d), d.pos.distance(v.pos));
