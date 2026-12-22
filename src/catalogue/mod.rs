@@ -1236,7 +1236,12 @@ fn compiler_emballages(
         let id = |v: &String| id_ressource(ressources, v, &format!("{nom}.contenant"), chemin, erreurs);
         x.compiler(x.contenant.as_ref().and_then(id))
     };
-    Some(Emballages { caisse: compiler("caisse", &e.caisse), palette: compiler("palette", &e.palette) })
+    let (caisse, palette) = (compiler("caisse", &e.caisse), compiler("palette", &e.palette));
+    let conteneur = e
+        .conteneur
+        .as_ref()
+        .and_then(|x| Some(x.compiler(id_ressource(ressources, &x.vide, "conteneur.vide", chemin, erreurs)?)));
+    Some(Emballages { caisse, palette, conteneur })
 }
 
 /// Styles régionaux (B-02) : `defaut` obligatoire, chaque département dans un seul style.

@@ -1,5 +1,5 @@
 #:schema ../../../schema/objet.schema.json
-# Porteur logistique chargé (PPLD, PPT : masse à vérifier). Valeurs de P-09 et P-26 : hypothèses, à vérifier.
+# Porteur logistique chargé (PPLOG : 33 t en charge, fiche du constructeur). Valeurs de P-09 et P-26 : hypothèses, à vérifier.
 [itineraire]
 chenille = false
 gabarit = { masse = 32.0, largeur = 2.6, hauteur = 3.6 }

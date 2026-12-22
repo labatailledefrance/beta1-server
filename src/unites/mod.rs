@@ -290,7 +290,8 @@ pub enum Ordre {
         /// Tick du dernier départ vers le dépôt : il distingue un chargement du précédent.
         depuis: u64,
     },
-    /// Emballer une ressource d'un dépôt en caisses ou sur palettes, ou la déballer (D-05).
+    /// Emballer une ressource d'un dépôt en caisses, sur palettes ou en conteneurs, ou la
+    /// déballer (D-05).
     Emballer {
         /// Dépôt où travailler.
         depot: u32,

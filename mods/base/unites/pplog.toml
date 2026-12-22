@@ -1,0 +1,35 @@
+#:schema ../../../schema/objet.schema.json
+# PPLOG (documentation/game-elements/units/vehicules-legers/camions-logistiques.md).
+# Porteur polyvalent logistique, 8x8 à bras hydraulique : il prend et pose seul un conteneur de 20
+# pieds plein (D-05) ; dépôt mobile à l'arrêt, comme les autres camions. Charge utile, gabarit et
+# vitesse sur route : fiche du constructeur (Soframe). Le reste : hypothèses, à régler en tests de
+# jeu (D-06). Version non blindée, sans arme.
+[unite]
+itineraire = "camion"
+# Hors route (25 km/h), puis sur la route au plus (90 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 6.9
+vitesse_course = 25.0
+modele = "pplog"
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "non-blinde"
+# En plus du conducteur.
+places = 2
+carburant = "f-34"
+# Litres ; consommation en L/100 km.
+reservoir = 400.0
+consommation = 60.0
+debit_plein = 100.0
+portee_bruit = 1000.0
+ecart = 15.0
+longueur = 9.6
+largeur = 2.5
+
+# Fret : le plateau porte un conteneur, ou du vrac et des palettes chargés au hayon (t/min) ;
+# secondes pour prendre ou poser un conteneur.
+[unite.vehicule.fret]
+charge_utile = 16000.0
+volume = 38.5
+debit = 0.5
+levage = 180.0

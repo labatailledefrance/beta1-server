@@ -225,7 +225,7 @@
       ]
     },
     {
-      "description": "Emballages : caisses et palettes (D-05) : un objet de ce genre au plus ; sans lui, rien ne\ns'emballe.",
+      "description": "Emballages : caisses, palettes et conteneurs (D-05) : un objet de ce genre au plus ; sans\nlui, rien ne s'emballe.",
       "type": "object",
       "properties": {
         "emballages": {
@@ -1279,6 +1279,44 @@
         "volume"
       ]
     },
+    "Conteneur": {
+      "description": "Le conteneur : ce qu'il contient au plus, en palettes de plusieurs ressources.",
+      "type": "object",
+      "properties": {
+        "debit": {
+          "description": "Débit des palettes qu'on y met ou qu'on en sort (t/min).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 0.01
+        },
+        "masse": {
+          "description": "Masse au plus de ce qu'il contient (kg).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100000.0,
+          "minimum": 1.0
+        },
+        "vide": {
+          "description": "Conteneur vide (identifiant d'un objet `ressource`), pris pour en remplir un et rendu une\nfois ouvert : sa tare et son encombrement sont ceux de cette ressource.",
+          "type": "string"
+        },
+        "volume": {
+          "description": "Volume au plus de ce qu'il contient (L).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100000.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "masse",
+        "volume",
+        "vide",
+        "debit"
+      ]
+    },
     "Depot": {
       "description": "Dépôt sans modèle au départ (SYSTEMES, logistique) : un point, un rayon où l'on y puise,\ndes stocks ; un dépôt avec modèle est une construction bâtie au départ (D-05).",
       "type": "object",
@@ -1499,6 +1537,17 @@
         "caisse": {
           "description": "Caisse, maniée à la main : `[emballages.caisse]`.",
           "$ref": "#/$defs/Emballage"
+        },
+        "conteneur": {
+          "description": "Conteneur, qui ne prend que des palettes : `[emballages.conteneur]` ; aucun par défaut.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Conteneur"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "palette": {
           "description": "Palette, à déballer avant de distribuer : `[emballages.palette]`.",
@@ -1736,6 +1785,14 @@
           "format": "double",
           "maximum": 1000.0,
           "minimum": 0.01
+        },
+        "levage": {
+          "description": "Temps qu'il met à prendre ou à poser un conteneur plein (s), au bras hydraulique ou à la\ngrue ; 0 (par défaut) : il n'en porte pas.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 3600.0,
+          "minimum": 0.0
         },
         "volume": {
           "description": "Volume utile du plateau (m³), hors citerne.",
