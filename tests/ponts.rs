@@ -124,9 +124,9 @@ fn se_pose_suit_le_navire_se_ravitaille_et_repart() {
     jusqu_a(&mut a, 6000, "appontage", |a| helicos(a)[0].1.phase == PhaseVol::Pose && helicos(a)[0].4.0.is_some());
     let sur_le_pont = |a: &mut App| {
         let ((_, p, cap), (_, v, ..)) = (pha(a), helicos(a)[0]);
-        // Premier spot : 70 m devant le milieu, 8 m à bâbord.
-        let spot = p.offset([70.0 * cap.cos() - 8.0 * cap.sin(), 70.0 * cap.sin() + 8.0 * cap.cos()]);
-        assert!(v.pos.distance(spot) < 0.1 && (v.hauteur - 15.6).abs() < 1e-3 && v.cap == cap, "{v:?} {spot:?}");
+        // Premier spot : 84 m devant le milieu, dans l'axe.
+        let spot = p.offset([84.0 * cap.cos(), 84.0 * cap.sin()]);
+        assert!(v.pos.distance(spot) < 0.1 && (v.hauteur - 22.0).abs() < 1e-3 && v.cap == cap, "{v:?} {spot:?}");
         p
     };
     let avant = sur_le_pont(&mut a);
