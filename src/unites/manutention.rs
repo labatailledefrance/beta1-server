@@ -1,7 +1,7 @@
 //! Ordres logistiques donnés aux véhicules qui ont du fret (D-03, D-05) : l'ordre que devient
 //! une consigne ([`ordre`]), et l'avancement de ceux qui emballent, déballent ou transvasent
-//! ([`suivre`]). Le travail lui-même est au plugin de la logistique
-//! ([`crate::logistique::emballage`]).
+//! ([`suivre`]) ; ce qui manque à un groupe à ravitailler ([`besoins_des_membres`]). Le travail
+//! lui-même est au plugin de la logistique ([`crate::logistique::emballage`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,6 +11,7 @@ use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::Pos;
 use beta1_common::protocol::Consigne;
 
+use super::combat::{ARRET, Feu};
 use super::{
     ARRIVEE_UNITE, Etape, EtapeAppro, EtapeRavitaillement, EtapeTravail, Mobile, Ordre, PERIODE_CHANTIER, SUIVRE_UNITE,
     Trajet, Unite, a_du_fret, au_depot, trajet_fini,
@@ -18,6 +19,8 @@ use super::{
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::logistique::{Depot, EtapeFinie, RAYON_MOBILE};
+use crate::sante::Sante;
+use crate::vehicules::Carburant;
 
 /// Ordre d'un véhicule `u` qui reçoit une consigne logistique au tick `depuis` ; `None` : il
 /// n'a pas de fret, ou ce qu'elle désigne n'existe pas. `groupes` : groupe de chaque unité.
@@ -121,4 +124,38 @@ pub(super) fn suivre(
         }
         *ordre = nouveau;
     }
+}
+
+/// Un membre d'un groupe à ravitailler : identité, position, munitions, carburant, provisions.
+type Membre<'a> = (&'a Unite, &'a Mobile, Option<&'a Feu>, Option<&'a Carburant>, Option<&'a Sante>);
+
+/// Ressources qui manquent aux membres à l'arrêt d'un groupe (ordre `Ravitailler`) : munitions de
+/// leurs armes, carburant, provisions de leur inventaire (D-05).
+pub(super) fn besoins_des_membres<'a>(
+    catalogue: &Catalogue,
+    membres: impl Iterator<Item = Membre<'a>>,
+) -> BTreeSet<IdRessource> {
+    let mut besoins = BTreeSet::new();
+    for (u, m, feu, carburant, sante) in membres {
+        if m.vitesse[0].hypot(m.vitesse[1]) >= ARRET {
+            continue;
+        }
+        let Some(t) = catalogue.unite(u.genre) else { continue };
+        for (d, e) in t.armes.iter().zip(feu.map(|f| f.armes.as_slice()).unwrap_or_default()) {
+            let Some(arme) = catalogue.arme(d.arme) else { continue };
+            let coups = arme.munitions.iter().zip(&d.coups).zip(&e.munitions);
+            besoins.extend(coups.filter(|((_, dotation), porte)| porte < dotation).map(|((x, _), _)| x.ressource));
+        }
+        if let (Some(c), Some(v)) = (carburant, t.vehicule.as_ref())
+            && c.litres < v.reservoir
+        {
+            besoins.insert(v.carburant);
+        }
+        if let (Some(s), Some(r)) = (sante, catalogue.sante()) {
+            let plein = crate::sante::plein(Some(t)).par_ressource(r);
+            let porte = s.provisions.par_ressource(r);
+            besoins.extend(plein.iter().zip(porte).filter(|(plein, porte)| porte.1 < plein.1).map(|(x, _)| x.0));
+        }
+    }
+    besoins
 }

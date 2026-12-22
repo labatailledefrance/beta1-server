@@ -21,6 +21,7 @@ mod bombes;
 mod combustibles;
 mod constructions;
 mod emballages;
+mod inventaire;
 mod marquage;
 mod ouvrages;
 mod styles;
@@ -32,6 +33,7 @@ pub use constructions::{
     RemiseConstruction,
 };
 pub use emballages::{Emballage, Emballages};
+pub use inventaire::{Contenance, Inventaire};
 pub use marquage::Marquage;
 pub use ouvrages::Ouvrage;
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
@@ -967,7 +969,8 @@ pub struct Unite {
     #[serde(default)]
     pub reaffectation: Option<String>,
     /// Infirmier de combat (A-18), un fantassin : il soigne les blessés légers à portée avec sa
-    /// trousse et stabilise les blessés graves (paramètres dans l'objet `sante`).
+    /// trousse (le matériel médical de son inventaire) et stabilise les blessés graves
+    /// (paramètres dans l'objet `sante`).
     #[serde(default)]
     pub infirmier: bool,
     /// JTAC : distance (m) sous laquelle il guide une frappe (bombe, obus, roquette) sur son
@@ -984,6 +987,10 @@ pub struct Unite {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 1.0))]
     pub experience: f64,
+    /// Inventaire individuel d'un fantassin (D-05) : `[unite.inventaire]` ; absent : il ne porte
+    /// que les munitions de ses armes.
+    #[serde(default)]
+    pub inventaire: Option<Inventaire>,
 }
 
 /// Déclare [`ParametresSante`] (réels bornés, comme [`parametres!`]) et sa compilation : mêmes
@@ -1153,8 +1160,6 @@ parametres_sante! {
     debit_decontamination: [0.0, 100.0],
     /// Portée des soins d'un infirmier (m).
     rayon_soins: [0.0, 1000.0],
-    /// Matériel médical de la trousse d'un infirmier.
-    trousse: [0.0, 100.0],
     /// Vitesse du délai avant la mort d'un blessé grave stabilisé par un infirmier, dans [0, 1].
     stabilisation: [0.0, 1.0],
     /// Matériel médical par heure pour stabiliser un blessé grave.
@@ -1321,6 +1326,12 @@ impl Unite {
         borne("experience", self.experience, 0.0, 1.0, erreurs);
         if self.infirmier && self.vehicule.is_some() {
             erreurs.push("infirmier : seulement un fantassin".to_owned());
+        }
+        if let Some(i) = &self.inventaire {
+            i.verifier(erreurs);
+            if self.vehicule.is_some() {
+                erreurs.push("inventaire : seulement un fantassin".to_owned());
+            }
         }
     }
 }

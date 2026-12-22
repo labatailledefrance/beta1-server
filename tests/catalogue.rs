@@ -383,6 +383,28 @@ fn sante_regiments_et_reaffectation() {
 }
 
 #[test]
+fn le_plein_d_un_soldat_tient_dans_son_inventaire() {
+    let base = charger(&mods_du_depot(), &["base"]).unwrap();
+    let u = base.unite(base.id_unite("fusilier").unwrap()).unwrap();
+    let i = u.inventaire.unwrap();
+    let plein = u.charge(base.ressources(), base.armes(), base.sante(), &i.provisions);
+    // Sans son sac à dos, il n'emporterait pas tout.
+    assert!(plein.tient_dans(i.place()) && !plein.tient_dans(i.porte), "{plein:?} dans {i:?}");
+    let d = dossier();
+    std::os::unix::fs::symlink(mods_du_depot().join("base"), d.join("base")).unwrap();
+    ecrire(&d, "essai/mod.toml", "id = \"essai\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n");
+    let fusilier = std::fs::read_to_string(d.join("base/unites/fusilier.toml")).unwrap();
+    for (de, a, attendu) in [
+        ("eau = 4.0", "eau = 40.0", "inventaire : le plein fait"),
+        ("rations = 2.0", "rations = 1.5", "inventaire.rations = 1.5 : un nombre entier"),
+    ] {
+        assert!(fusilier.contains(de), "{de}");
+        ecrire(&d, "essai/unites/fusilier.toml", &fusilier.replace(de, a));
+        refuse(&d, &["base", "essai"], attendu);
+    }
+}
+
+#[test]
 fn toutes_les_erreurs_d_un_coup() {
     let d = dossier();
     mod_valide(&d, "base", &[]);

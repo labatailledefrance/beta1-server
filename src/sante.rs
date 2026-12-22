@@ -17,9 +17,13 @@
 //! relit depuis son dernier passage, plutôt qu'une alerte traitée à chaud.
 //!
 //! - **Besoins** : faim et soif montent (sauf à bord d'un navire, qui nourrit ses passagers) ;
-//!   au-delà du seuil, la personne demande une ration ou de l'eau au dépôt à portée (ou à un
-//!   véhicule logistique arrêté près d'elle, [`crate::logistique`]) ; servie, sa jauge retombe à zéro. Par temps froid, elle demande
-//!   aussi des vêtements chauds et une couverture, gardés ensuite.
+//!   au-delà du seuil, la personne mange ou boit ce que porte son inventaire, et sa jauge
+//!   retombe à zéro. Par temps froid, elle demande des vêtements chauds et une couverture,
+//!   gardés ensuite.
+//! - **Inventaire** (D-05) : des rations, de l'eau et des soins ([`Sante::provisions`]), en plus
+//!   des munitions de ses armes ([`Feu`]). Elle en refait le plein seule, sans ordre, au dépôt à
+//!   portée (ou à un véhicule logistique arrêté près d'elle, [`crate::logistique`]) : toutes les
+//!   [`PERIODE_PLEIN`], ou tout de suite s'il lui manque de quoi manger, boire ou se soigner.
 //! - **Fatigue** : la marche, la course, le travail et le combat la font monter, le repos
 //!   la fait baisser. Elle augmente le risque d'accident et de maladie.
 //! - **Moral** : le combat, les besoins pressants, les pertes et les corps le font baisser ;
@@ -63,11 +67,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{IdRegiment, IdRessource, IdUnite, ReglesSante, TypeUnite};
+use beta1_common::catalogue::{IdRegiment, IdRessource, IdUnite, Provisions, ReglesSante, TypeUnite};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    CASE_CORPS, CASES_CORPS, S_BLESSE, S_BLESSE_GUERRE, S_DEBANDADE, S_GRAVE, S_INAPTE, S_MALADE, S_OPERE, S_PSYCHIQUE,
-    SanteVue,
+    CASE_CORPS, CASES_CORPS, PROVISIONS_VUES, S_BLESSE, S_BLESSE_GUERRE, S_DEBANDADE, S_GRAVE, S_INAPTE, S_MALADE,
+    S_OPERE, S_PSYCHIQUE, SanteVue,
 };
 use beta1_common::rng::{hash3, uniform};
 
@@ -96,6 +100,9 @@ const BLOC: u32 = 32; // analyse: autorise duree-en-ticks : un nombre de numéro
 pub fn creneau(numero: u32) -> u64 {
     u64::from(numero / BLOC) % PERIODE
 }
+/// Période où une personne complète son inventaire au dépôt (ticks) : 10 s, un multiple de
+/// [`PERIODE`].
+const PERIODE_PLEIN: u64 = crate::app::secondes(10);
 /// Période de la carte de risque sanitaire (ticks) : 1 min de jeu.
 pub const PERIODE_CARTE: u64 = crate::app::secondes(60);
 /// Tick de la carte dans sa période : à l'écart des autres tâches à la minute.
@@ -181,8 +188,8 @@ pub struct Sante {
     pub blesse_guerre: bool,
     /// Équipement contre le froid : [`VETEMENTS`], [`COUVERTURE`].
     pub equipement: u8,
-    /// Soins reçus pas encore employés : médicaments, matériel médical.
-    pub reserve: [f32; 2],
+    /// Vivres, eau et soins de son inventaire (D-05).
+    pub provisions: Provisions,
     /// Régiment, dont les traits s'appliquent.
     pub regiment: Option<IdRegiment>,
     /// Facteur de précision du tir (expérience, chef, blessure, maladie), recalculé chaque seconde.
@@ -192,7 +199,8 @@ pub struct Sante {
 }
 
 impl Sante {
-    /// Personne fraîche au départ : reposée, nourrie, moral entier, sans expérience.
+    /// Personne fraîche au départ : reposée, nourrie, moral entier, sans expérience ni
+    /// provisions.
     pub fn neuve(regiment: Option<IdRegiment>) -> Sante {
         Sante {
             fatigue: 0.0,
@@ -207,7 +215,7 @@ impl Sante {
             debandade: None,
             blesse_guerre: false,
             equipement: 0,
-            reserve: [0.0; 2],
+            provisions: Provisions::default(),
             regiment,
             precision: 1.0,
             vitesse: 1.0,
@@ -234,9 +242,8 @@ impl Sante {
         self.peut_tirer()
     }
 
-    /// État vu par le client.
-    pub fn vue(&self) -> SanteVue {
-        let o = |x: f32| (x * 255.0).round().clamp(0.0, 255.0) as u8;
+    /// Drapeaux de santé vus par le client (`S_*`).
+    pub fn drapeaux(&self) -> u8 {
         let mut etat = 0;
         match self.blessure {
             Blessure::Aucune => {}
@@ -260,6 +267,12 @@ impl Sante {
         if self.blesse_guerre {
             etat |= S_BLESSE_GUERRE;
         }
+        etat
+    }
+
+    /// État vu par le client ; `plein` : ses provisions au complet ([`plein`]).
+    pub fn vue(&self, plein: &Provisions) -> SanteVue {
+        let o = |x: f32| (x * 255.0).round().clamp(0.0, 255.0) as u8;
         SanteVue {
             fatigue: o(self.fatigue),
             moral: o(self.moral),
@@ -267,9 +280,40 @@ impl Sante {
             soif: o(self.soif),
             usure: o(self.usure),
             experience: o(self.experience),
-            etat,
+            etat: self.drapeaux(),
+            provisions: self.provisions_vues(plein),
         }
     }
+
+    /// Ce qui reste de chaque provision, en 1/255 du `plein` ; 255 s'il n'en emporte pas.
+    fn provisions_vues(&self, plein: &Provisions) -> [u8; PROVISIONS_VUES] {
+        let (p, q) = (&self.provisions, plein);
+        [(p.rations, q.rations), (p.eau, q.eau), (p.medicaments, q.medicaments), (p.materiel, q.materiel)].map(
+            |(reste, plein)| {
+                if plein > 0.0 { (reste / plein * 255.0).round().clamp(0.0, 255.0) as u8 } else { u8::MAX }
+            },
+        )
+    }
+}
+
+/// Provisions qu'un type d'unité emporte au complet (D-05) ; aucune sans inventaire.
+pub fn plein(ty: Option<&TypeUnite>) -> Provisions {
+    ty.and_then(|t| t.inventaire).map(|i| i.provisions).unwrap_or_default()
+}
+
+/// Prend `q` d'une provision `reste` si elle y est, aux arrondis près : ce qu'on portait et ce que
+/// donne un dépôt s'additionnent.
+fn employer(reste: &mut f32, q: f32) -> bool {
+    let assez = suffit(*reste, q);
+    if assez {
+        *reste = (*reste - q).max(0.0);
+    }
+    assez
+}
+
+/// Une provision `reste` suffit-elle pour en prendre `q`, aux arrondis près ?
+fn suffit(reste: f32, q: f32) -> bool {
+    reste >= q * 0.999
 }
 
 /// Une unité est morte, ou devenue zombie (phase Combat ou Nettoyage) : ses voisins la pleurent.
@@ -537,6 +581,7 @@ fn equiper(
             let mut s = Sante::neuve(regiment);
             // Expérience au départ : celle des forces spéciales.
             s.experience = t.experience;
+            s.provisions = plein(Some(t));
             commands.entity(e).insert(s);
         }
     }
@@ -723,8 +768,9 @@ pub fn tile_sure(
     true
 }
 
-/// Ce que les personnes du créneau de ce tick demandent aux dépôts : vivres, eau, équipement
-/// contre le froid, soins ; et celles d'entre elles choisies pour une opération ([`operations`]).
+/// Ce que les personnes du créneau de ce tick demandent aux dépôts : de quoi compléter leur
+/// inventaire ([`manque`]), équipement contre le froid ; et celles d'entre elles choisies pour
+/// une opération ([`operations`]).
 #[allow(clippy::too_many_arguments)]
 fn demander(
     tick: Res<Tick>,
@@ -750,18 +796,13 @@ fn demander(
         affectations.0 = operations(&hop, tous, creneau_du_tick);
     }
     let heure = horloge.heure(tick.0);
+    let complete = tick.0 % PERIODE_PLEIN < PERIODE;
     let mut d = |u: &Unite, pos: Pos, ressource: IdRessource, quantite: f32| {
         if quantite > 0.0 {
             demandes.write(Demande { demandeur: u.numero, chantier: false, portee: 0.0, pos, ressource, quantite });
         }
     };
     for (u, m, s) in liste {
-        if s.faim > r.seuil_vivres {
-            d(u, m.pos, r.ration, 1.0);
-        }
-        if s.soif > r.seuil_vivres {
-            d(u, m.pos, r.eau, r.eau_par_prise);
-        }
         if froid_brut(&r, meteo.au_point(m.pos, heure)) > 0.0 {
             if s.equipement & VETEMENTS == 0 {
                 d(u, m.pos, r.vetements, 1.0);
@@ -770,26 +811,37 @@ fn demander(
                 d(u, m.pos, r.couvertures, 1.0);
             }
         }
-        // Soins : ce qui manque à la réserve.
-        let (mut medicaments, mut materiel) = (0.0f32, 0.0f32);
-        if s.malade == Some(0) {
-            medicaments += r.medicaments_maladie;
+        let affectation = affectations.0.get(&u.numero).map(|x| x.1);
+        let vide = Provisions::default();
+        let emporte = if complete { plein(catalogue.unite(u.genre)) } else { vide };
+        for (k, (ressource, q)) in
+            manque(&r, s, &emporte, affectation.is_some()).par_ressource(&r).into_iter().enumerate()
+        {
+            // L'opération puise ses soins au dépôt de l'hôpital.
+            let pos = affectation.filter(|_| k >= 2).unwrap_or(m.pos);
+            d(u, pos, ressource, q);
         }
-        if s.blessure == (Blessure::Legere { gueri_au: 0 }) {
-            materiel += r.materiel_legere;
-        }
-        // Trousse de l'infirmier : il la refait au dépôt.
-        if catalogue.unite(u.genre).is_some_and(|t| t.infirmier) {
-            materiel += r.trousse;
-        }
-        if let Some(&(_, q)) = affectations.0.get(&u.numero) {
-            // L'opération puise au dépôt de l'hôpital.
-            d(u, q, r.medicaments, (r.medicaments_chirurgie + medicaments - s.reserve[0]).max(0.0));
-            d(u, q, r.materiel, (r.materiel_chirurgie + materiel - s.reserve[1]).max(0.0));
-            continue;
-        }
-        d(u, m.pos, r.medicaments, (medicaments - s.reserve[0]).max(0.0));
-        d(u, m.pos, r.materiel, (materiel - s.reserve[1]).max(0.0));
+    }
+}
+
+/// Ce qui manque à l'inventaire d'une personne : de quoi avoir `plein`, ou au moins ce dont elle a
+/// besoin tout de suite (une ration, une prise d'eau, les soins de son état, d'une opération).
+fn manque(r: &ReglesSante, s: &Sante, plein: &Provisions, operation: bool) -> Provisions {
+    let si = |oui: bool, q: f32| if oui { q } else { 0.0 };
+    let besoin = Provisions {
+        rations: si(s.faim > r.seuil_vivres, 1.0),
+        eau: si(s.soif > r.seuil_vivres, r.eau_par_prise),
+        medicaments: si(s.malade == Some(0), r.medicaments_maladie) + si(operation, r.medicaments_chirurgie),
+        materiel: si(s.blessure == (Blessure::Legere { gueri_au: 0 }), r.materiel_legere)
+            + si(operation, r.materiel_chirurgie),
+    };
+    let reste = |plein: f32, besoin: f32, porte: f32| (plein.max(besoin) - porte).max(0.0);
+    let p = &s.provisions;
+    Provisions {
+        rations: reste(plein.rations, besoin.rations, p.rations),
+        eau: reste(plein.eau, besoin.eau, p.eau),
+        medicaments: reste(plein.medicaments, besoin.medicaments, p.medicaments),
+        materiel: reste(plein.materiel, besoin.materiel, p.materiel),
     }
 }
 
@@ -850,7 +902,7 @@ fn jauge(x: &mut f32, d: f32) {
 struct Patient {
     /// Position, au sol (ni à bord ni sans position).
     pos: Option<Pos>,
-    /// Matériel médical de sa réserve.
+    /// Matériel médical de son inventaire.
     materiel: f32,
     /// Blessure.
     blessure: Blessure,
@@ -904,7 +956,7 @@ fn soins(r: &ReglesSante, patients: &[Patient], infirmiers: &mut [Infirmier], h:
             .min_by(|a, b| q.distance(a.pos).total_cmp(&q.distance(b.pos)).then(a.numero.cmp(&b.numero)));
         let Some(i) = choisi else { continue };
         i.materiel -= besoin;
-        // Pansement : le matériel passe dans sa réserve ; stabilisation : le matériel est usé.
+        // Pansement : le matériel passe dans son inventaire ; stabilisation : le matériel est usé.
         faits.push((k, if gagne == 0 { besoin } else { 0.0 }, gagne));
     }
     faits
@@ -1182,7 +1234,7 @@ impl Lue {
     fn patient(&self) -> Patient {
         Patient {
             pos: self.mobile.filter(|_| self.a_bord.is_none()).map(|m| m.pos),
-            materiel: self.sante.reserve[1],
+            materiel: self.sante.provisions.materiel,
             blessure: self.sante.blessure,
         }
     }
@@ -1252,7 +1304,7 @@ fn soigner(r: &ReglesSante, registre: &Registre, personnes: &mut Query<Personne>
         .filter(|(.., s)| s.peut_travailler())
         .filter_map(|(e, u, m, a_bord, .., s)| {
             let pos = m.filter(|_| a_bord.is_none()).map(|m| m.pos)?;
-            Some(Infirmier { numero: u.numero, entite: e, pos, materiel: s.reserve[1] })
+            Some(Infirmier { numero: u.numero, entite: e, pos, materiel: s.provisions.materiel })
         })
         .collect();
     let avant: Vec<f32> = infirmiers.iter().map(|i| i.materiel).collect();
@@ -1263,12 +1315,12 @@ fn soigner(r: &ReglesSante, registre: &Registre, personnes: &mut Query<Personne>
         }
         match lues.binary_search_by_key(&i.numero, |l| l.unite.numero) {
             Ok(k) => {
-                lues[k].sante.reserve[1] = i.materiel;
+                lues[k].sante.provisions.materiel = i.materiel;
                 lues[k].soignee = true;
             }
             Err(_) => {
                 if let Ok(mut x) = personnes.get_mut(i.entite) {
-                    x.6.reserve[1] = i.materiel;
+                    x.6.provisions.materiel = i.materiel;
                 }
             }
         }
@@ -1276,7 +1328,7 @@ fn soigner(r: &ReglesSante, registre: &Registre, personnes: &mut Query<Personne>
     for (k, materiel, sursis) in faits {
         lues[k].soignee = true;
         let s = &mut lues[k].sante;
-        s.reserve[1] = (s.reserve[1] + materiel).max(0.0);
+        s.provisions.materiel = (s.provisions.materiel + materiel).max(0.0);
         if let Blessure::Grave { meurt_au } = s.blessure {
             s.blessure = Blessure::Grave { meurt_au: meurt_au + sursis };
         }
@@ -1310,7 +1362,7 @@ fn une_personne(c: &Contexte, u: &Unite, ty: &TypeUnite, a: &Activite, s: &mut S
     let (trait_moral, trait_debandade) = regiment.map_or((1.0, 1.0), |x| (x.moral, x.debandade));
     let resistance = 1.0 - r.resistance_xp * s.experience;
     recevoir(c, u.numero, s);
-    let pressant = besoins(c, a, s);
+    let pressant = besoins(c, a, &plein(Some(ty)), s);
     let chef = c.chef_a_portee(u, a.pos);
     // Moral et usure : les pertes de ce qui s'est passé.
     let (mut moral, mut usure) = (0.0f32, 0.0f32);
@@ -1360,35 +1412,42 @@ fn une_personne(c: &Contexte, u: &Unite, ty: &TypeUnite, a: &Activite, s: &mut S
     suite
 }
 
-/// Livraisons reçues à ce tick : vivres, eau, équipement contre le froid, soins.
+/// Livraisons reçues à ce tick, rangées dans son inventaire ; équipement contre le froid.
 fn recevoir(c: &Contexte, numero: u32, s: &mut Sante) {
     let r = &c.r;
     let recu = |ressource: IdRessource| c.recues.get(&(numero, ressource)).copied();
-    if recu(r.ration).is_some_and(|q| q >= 1.0) {
-        s.faim = 0.0;
-    }
-    if recu(r.eau).is_some_and(|q| q >= r.eau_par_prise * 0.999) {
-        s.soif = 0.0;
-    }
     if recu(r.vetements).is_some_and(|q| q >= 1.0) {
         s.equipement |= VETEMENTS;
     }
     if recu(r.couvertures).is_some_and(|q| q >= 1.0) {
         s.equipement |= COUVERTURE;
     }
-    s.reserve[0] += recu(r.medicaments).unwrap_or(0.0);
-    s.reserve[1] += recu(r.materiel).unwrap_or(0.0);
+    let p = &mut s.provisions;
+    p.rations += recu(r.ration).unwrap_or(0.0);
+    p.eau += recu(r.eau).unwrap_or(0.0);
+    p.medicaments += recu(r.medicaments).unwrap_or(0.0);
+    p.materiel += recu(r.materiel).unwrap_or(0.0);
 }
 
-/// Faim, soif (à bord d'un navire, les vivres et l'eau du bord, G-06) et fatigue ; rend si un
-/// besoin est pressant.
-fn besoins(c: &Contexte, a: &Activite, s: &mut Sante) -> bool {
+/// Faim, soif (à bord d'un navire, les vivres et l'eau du bord, G-06 ; sinon, ce que porte son
+/// inventaire, D-05) et fatigue ; `plein` : ses provisions au complet. Rend si un besoin est
+/// pressant.
+fn besoins(c: &Contexte, a: &Activite, plein: &Provisions, s: &mut Sante) -> bool {
     let r = &c.r;
     if a.a_bord.is_some_and(|v| c.transports.nourriciers.contains(&v)) {
         (s.faim, s.soif) = (0.0, 0.0);
+        // Elle débarque l'inventaire plein.
+        let p = &mut s.provisions;
+        (p.rations, p.eau) = (p.rations.max(plein.rations), p.eau.max(plein.eau));
     } else {
         jauge(&mut s.faim, r.faim_par_heure * H);
         jauge(&mut s.soif, r.soif_par_heure * H);
+        if s.faim > r.seuil_vivres && employer(&mut s.provisions.rations, 1.0) {
+            s.faim = 0.0;
+        }
+        if s.soif > r.seuil_vivres && employer(&mut s.provisions.eau, r.eau_par_prise) {
+            s.soif = 0.0;
+        }
     }
     let mut fatigue = 0.0;
     if !a.arret {
@@ -1473,15 +1532,14 @@ fn blessures(c: &Contexte, numero: u32, a: &Activite, s: &mut Sante) {
 }
 
 /// Soins et suites des blessures : pansement, guérison, opération si elle a été choisie (et
-/// que la réserve suffit), mort sans elle, convalescence, amputation.
+/// que ses provisions suffisent), mort sans elle, convalescence, amputation.
 fn suites_des_blessures(c: &Contexte, numero: u32, ty: &TypeUnite, s: &mut Sante) -> Suite {
     let (r, t) = (&c.r, c.t);
     let mut suite = Suite::default();
     match s.blessure {
         Blessure::Aucune => {}
         Blessure::Legere { gueri_au: 0 } => {
-            if s.reserve[1] >= r.materiel_legere {
-                s.reserve[1] -= r.materiel_legere;
+            if employer(&mut s.provisions.materiel, r.materiel_legere) {
                 s.blessure = Blessure::Legere { gueri_au: t + crate::app::ticks_de(r.duree_legere) };
             }
         }
@@ -1491,10 +1549,11 @@ fn suites_des_blessures(c: &Contexte, numero: u32, ty: &TypeUnite, s: &mut Sante
             }
         }
         Blessure::Grave { meurt_au } => {
-            let soins = s.reserve[0] >= r.medicaments_chirurgie && s.reserve[1] >= r.materiel_chirurgie;
+            let soins = suffit(s.provisions.medicaments, r.medicaments_chirurgie)
+                && suffit(s.provisions.materiel, r.materiel_chirurgie);
             if let (Some(&(hopital, _)), true) = (c.affectations.0.get(&numero), soins) {
-                s.reserve[0] -= r.medicaments_chirurgie;
-                s.reserve[1] -= r.materiel_chirurgie;
+                employer(&mut s.provisions.medicaments, r.medicaments_chirurgie);
+                employer(&mut s.provisions.materiel, r.materiel_chirurgie);
                 s.blessure = Blessure::Operee { hopital, fin: t + crate::app::ticks_de(r.duree_chirurgie) };
                 info!("unité {numero} opérée à l'hôpital {hopital:#x} au tick {t}");
             } else if t >= meurt_au {
@@ -1558,8 +1617,7 @@ fn maladie(c: &Contexte, numero: u32, ty: &TypeUnite, a: &Activite, mort: bool, 
             }
         }
         Some(0) => {
-            if s.reserve[0] >= r.medicaments_maladie {
-                s.reserve[0] -= r.medicaments_maladie;
+            if employer(&mut s.provisions.medicaments, r.medicaments_maladie) {
                 s.malade = Some(t + crate::app::ticks_de(r.duree_guerison));
             } else if c.alea(numero, 7) < r.mortalite_par_heure * H {
                 info!("unité {numero} morte de maladie au tick {t}");
@@ -1632,11 +1690,12 @@ crate::etat::format::sauver_struct!(Sante {
     debandade,
     blesse_guerre,
     equipement,
-    reserve,
+    provisions,
     regiment,
     precision,
     vitesse
 });
+crate::etat::format::sauver_struct!(Provisions { rations, eau, medicaments, materiel });
 crate::etat::format::sauver_struct!(FileSante { pertes, abattus, blesses, eclats });
 crate::etat::format::sauver_struct!(UnitePerdue { numero, formation, rang, pos });
 crate::etat::format::sauver_struct!(Eclats { tick, pos, rayon, tirage });
@@ -1685,7 +1744,7 @@ mod tests {
     #[test]
     fn l_infirmier_soigne_et_stabilise_a_portee() {
         let mut r = ReglesSante::uniformes(IdRessource(0), 1.0);
-        (r.rayon_soins, r.trousse, r.stabilisation, r.materiel_stabilisation_par_heure) = (30.0, 3.0, 0.25, 0.25);
+        (r.rayon_soins, r.stabilisation, r.materiel_stabilisation_par_heure) = (30.0, 0.25, 0.25);
         r.materiel_legere = 0.2;
         let o = Pos { tile: TileId { ix: 104, iy: 6848 }, local: [0.0, 0.0] };
         let p = |pos: Option<Pos>, materiel: f32, blessure: Blessure| Patient { pos, materiel, blessure };
@@ -1724,6 +1783,31 @@ mod tests {
     }
 
     #[test]
+    fn inventaire_complete_ou_besoin_du_moment() {
+        let mut r = ReglesSante::uniformes(IdRessource(0), 1.0);
+        (r.seuil_vivres, r.eau_par_prise, r.materiel_legere, r.materiel_chirurgie) = (0.5, 2.0, 0.2, 2.0);
+        let plein = Provisions { rations: 2.0, eau: 4.0, medicaments: 0.0, materiel: 0.2 };
+        let mut s = Sante::neuve(None);
+        s.provisions = Provisions { eau: 1.0, ..plein };
+        let vide = Provisions::default();
+        // Rien ne presse : seulement de quoi compléter, quand c'est le moment.
+        assert_eq!(manque(&r, &s, &vide, false), vide);
+        assert_eq!(manque(&r, &s, &plein, false), Provisions { eau: 3.0, ..vide });
+        // La soif, une blessure légère déjà couverte par son pansement, une opération.
+        (s.soif, s.blessure) = (0.8, Blessure::Legere { gueri_au: 0 });
+        assert_eq!(manque(&r, &s, &vide, false), Provisions { eau: 1.0, ..vide });
+        s.blessure = Blessure::Grave { meurt_au: 10 };
+        let o = manque(&r, &s, &vide, true);
+        assert!((o.materiel - 1.8).abs() < 1e-6 && o.medicaments == 1.0, "{o:?}");
+        // Son pansement, complété au dépôt de l'hôpital : assez pour opérer, malgré l'arrondi.
+        let mut materiel = s.provisions.materiel + o.materiel;
+        assert!(employer(&mut materiel, r.materiel_chirurgie) && materiel < 1e-6, "{materiel}");
+        assert!(!employer(&mut 1.5, 2.0));
+        // Vue du client : en part du plein, au complet s'il n'en emporte pas.
+        assert_eq!(s.vue(&plein).provisions, [255, 64, 255, 255]);
+    }
+
+    #[test]
     fn creneaux_par_blocs_repartis_sur_la_seconde() {
         // Un bloc de numéros consécutifs partage son créneau.
         assert!((0..BLOC).all(|n| creneau(n) == 0));
@@ -1756,7 +1840,7 @@ mod tests {
         assert!(s.inapte() && !s.peut_tirer());
         blesser(&mut s, &r, false, 20);
         assert_eq!(s.blessure, Blessure::Grave { meurt_au: 30 });
-        let v = s.vue();
+        let v = s.vue(&Provisions::default());
         assert_eq!(v.etat & (S_GRAVE | S_INAPTE), S_GRAVE | S_INAPTE);
     }
 

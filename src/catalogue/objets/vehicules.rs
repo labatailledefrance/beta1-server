@@ -4,6 +4,8 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+use beta1_common::catalogue::{IdRessource, Motorisation};
+
 use super::{Fret, borne, ecart_vehicules, seuil_alerte};
 
 /// Catégorie de blindage d'un véhicule (G-05) : non blindé, blindé léger, blindé lourd. Ordres de
@@ -70,6 +72,25 @@ pub struct Vehicule {
 }
 
 impl Vehicule {
+    /// Motorisation compilée : litres par mètre, litres par seconde, radians par seconde.
+    pub fn compiler(&self, carburant: IdRessource, souffle: [f32; 2]) -> Motorisation {
+        Motorisation {
+            places: self.places,
+            carburant,
+            reservoir: self.reservoir as f32,
+            consommation: (self.consommation / 100_000.0) as f32,
+            debit_plein: (self.debit_plein / 60.0) as f32,
+            portee_bruit: self.portee_bruit as f32,
+            ecart: self.ecart as f32,
+            longueur: self.longueur as f32,
+            largeur: self.largeur as f32,
+            vitesse_tourelle: self.vitesse_tourelle.to_radians() as f32,
+            seuil_alerte: self.seuil_alerte as f32,
+            souffle,
+            fret: self.fret.as_ref().map(Fret::compiler),
+        }
+    }
+
     pub(super) fn verifier(&self, erreurs: &mut Vec<String>) {
         borne("vehicule.reservoir", self.reservoir, 1.0, 1.0e5, erreurs);
         borne("vehicule.consommation", self.consommation, 0.0, 1.0e4, erreurs);

@@ -9,3 +9,11 @@ vitesse_course = 3.5
 # Personnage provisoire (beta1-assets, blender/personnages.py) en attendant un vrai modèle : modeles/sanitaire.vat.
 modele = "sanitaire"
 sanitaire = true
+
+# Inventaire (D-05) : deux jours de rations, 4 L d'eau, un pansement ; armes non comptées. À vérifier.
+[unite.inventaire]
+porte = { masse = 12.0, volume = 15.0 }
+sac_a_dos = { masse = 20.0, volume = 50.0 }
+rations = 2.0
+eau = 4.0
+materiel_medical = 0.2

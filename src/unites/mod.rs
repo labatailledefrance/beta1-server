@@ -1203,9 +1203,15 @@ fn au_depot((pos, rayon): (Pos, f32), m: &Mobile, t: &Trajet, but: Pos) -> bool 
     d <= rayon && (d <= ARRIVEE_DEPOT || trajet_fini(t, but))
 }
 
-/// Ce que [`suivre_logistique`] lit des unités au sol : identité, position, munitions, carburant.
-type EtatMembre =
-    (&'static Unite, &'static Mobile, Option<&'static combat::Feu>, Option<&'static crate::vehicules::Carburant>);
+/// Ce que [`suivre_logistique`] lit des unités au sol : identité, position, munitions, carburant,
+/// provisions.
+type EtatMembre = (
+    &'static Unite,
+    &'static Mobile,
+    Option<&'static combat::Feu>,
+    Option<&'static crate::vehicules::Carburant>,
+    Option<&'static crate::sante::Sante>,
+);
 
 /// Fait avancer les ordres logistiques (D-03).
 ///
@@ -1215,9 +1221,10 @@ type EtatMembre =
 /// s'arrête là, il tient.
 ///
 /// `Ravitailler` : il suit le chef du groupe à [`ESCORTE`] ; quand un membre à l'arrêt manque de
-/// munitions ou de carburant qu'il porte, il s'en approche à [`ARRIVEE_UNITE`] (dépôt mobile) ;
-/// quand il n'a plus de quoi servir un besoin, ou plus rien pour le groupe, il retourne au dépôt
-/// charger de quoi refaire la dotation complète du groupe, puis revient.
+/// munitions, de provisions ou de carburant qu'il porte, il s'en approche à [`ARRIVEE_UNITE`]
+/// (dépôt mobile) ; quand il n'a plus de quoi servir un besoin et que le dépôt en a, ou plus rien
+/// pour le groupe, il retourne au dépôt charger de quoi refaire la dotation complète du groupe,
+/// puis revient.
 #[allow(clippy::too_many_arguments)]
 fn suivre_logistique(
     tick: Res<Tick>,
@@ -1376,34 +1383,14 @@ fn suivre_logistique(
                     EtapeRavitaillement::Suivre => {
                         let cargo = cargaisons.iter().find(|(x, _)| x.numero == u.numero).map(|(_, c)| c);
                         let porte = |r| cargo.map_or(0.0, |c| c.disponible(r));
-                        // Besoins des membres à l'arrêt : ressources qui leur manquent.
-                        let mut besoins = std::collections::BTreeSet::new();
-                        for (x, mx, feu, carburant) in &groupe_ {
-                            if mx.vitesse[0].hypot(mx.vitesse[1]) >= 0.2 {
-                                continue;
-                            }
-                            let Some(t) = catalogue.unite(x.genre) else { continue };
-                            if let Some(f) = feu {
-                                for (d, e) in t.armes.iter().zip(&f.armes) {
-                                    let Some(arme) = catalogue.arme(d.arme) else { continue };
-                                    for ((mu, &dot), &n) in arme.munitions.iter().zip(&d.coups).zip(&e.munitions) {
-                                        if n < dot {
-                                            besoins.insert(mu.ressource);
-                                        }
-                                    }
-                                }
-                            }
-                            if let (Some(c), Some(v)) = (carburant, t.vehicule.as_ref())
-                                && c.litres < v.reservoir
-                            {
-                                besoins.insert(v.carburant);
-                            }
-                        }
+                        let besoins = manutention::besoins_des_membres(&catalogue, groupe_.iter().copied());
                         let dotation =
                             crate::logistique::dotation_du_groupe(&catalogue, groupe_.iter().map(|x| x.0), u.numero);
                         let vide = dotation.keys().all(|&r| porte(r) <= 0.0);
                         let sert = besoins.iter().any(|&r| porte(r) > 0.0);
-                        if vide || (!besoins.is_empty() && !sert) {
+                        // Ce que le dépôt n'a pas non plus ne vaut pas le voyage.
+                        let au_depot_a = |r| depots.iter().any(|d| d.numero == a && d.disponible(r) > 0.0);
+                        if vide || (!sert && besoins.iter().any(|&r| au_depot_a(r))) {
                             info!("véhicule {} : retour au dépôt {a} pour le groupe {groupe}", u.numero);
                             avec(EtapeRavitaillement::VersDepot, Some(pos_depot), tick.0)
                         } else {
