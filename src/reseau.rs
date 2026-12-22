@@ -12,11 +12,13 @@
 //! protocole. Le coût par client reste hors de la simulation, comme un proxy
 //! qui filtre un flux commun pour chaque abonné.
 //!
-//! Les **ordres** des joueurs passent par un token bucket par client (H-02)
-//! ([`ORDRES_PAR_SECONDE`], rafale de [`RAFALE_ORDRES`]) puis par une file
-//! commune bornée ([`FILE_ORDRES`]) ; la simulation la vide en phase Entrees.
-//! Au-delà, les ordres sont perdus et comptés : comme un rate limit d'API, un
-//! client bavard ne ralentit ni les autres ni la simulation.
+//! Les **ordres** des joueurs passent par deux token buckets par client (H-02),
+//! puis par une file commune bornée ([`FILE_ORDRES`]) ; la simulation la vide en
+//! phase Entrees. Le premier compte les ordres ([`ORDRES_PAR_SECONDE`], rafale de
+//! [`RAFALE_ORDRES`]), le second les unités qu'ils font marcher
+//! ([`UNITES_PAR_SECONDE`], rafale de [`RAFALE_UNITES`]) : chacune demande un
+//! itinéraire. Au-delà, les ordres sont perdus et comptés : comme un rate limit
+//! d'API, un client bavard ne ralentit ni les autres ni la simulation.
 //!
 //! Toutes les 2 s, l'instantané porte aussi la densité des zombies par case de
 //! 50 m ; chaque client reçoit celle des tiles à moins de 5 km de sa vue. Il
@@ -77,7 +79,7 @@ use tungstenite::protocol::WebSocketConfig;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
-    ActionVue, AeronefVue, AlerteVue, BatimentVue, CASE_DENSITE, CASES_DENSITE, CargaisonVue, ClientMessage,
+    ActionVue, AeronefVue, AlerteVue, BatimentVue, CASE_DENSITE, CASES_DENSITE, CargaisonVue, ClientMessage, Consigne,
     ConstructionsTile, CorpsTile, DensiteTile, Depart, DepotVue, ExplosionVue, FeuTile, MAX_ACTIONS, MAX_AERONEFS_VUS,
     MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_FORMATIONS_VUES,
     MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS,
@@ -103,6 +105,12 @@ use crate::zombies::{Stocks, Zombies};
 pub const ORDRES_PAR_SECONDE: f32 = 5.0;
 /// Rafale d'ordres permise à un client.
 pub const RAFALE_ORDRES: f32 = 20.0;
+/// Unités par seconde qu'un client peut faire marcher, en régime : une compagnie toutes les deux
+/// secondes, un régiment toutes les sept.
+pub const UNITES_PAR_SECONDE: f32 = 64.0;
+/// Rafale d'unités permise à un client : le plus grand régiment, deux fois de suite (un ordre et
+/// sa correction).
+pub const RAFALE_UNITES: f32 = 1024.0;
 /// Ordres en attente au plus, tous clients confondus.
 pub const FILE_ORDRES: usize = 1024;
 /// Ordres appliqués au plus par tick.
@@ -562,28 +570,67 @@ impl Default for FileOrdres {
     }
 }
 
-/// Token bucket d'un client.
+/// Token bucket.
 struct Seau {
     jetons: f32,
     depuis: Instant,
+    /// Jetons rendus par seconde.
+    debit: f32,
+    /// Jetons au plus.
+    rafale: f32,
 }
 
 impl Seau {
-    fn new() -> Seau {
-        Seau { jetons: RAFALE_ORDRES, depuis: Instant::now() }
+    fn new(debit: f32, rafale: f32, jetons: f32) -> Seau {
+        Seau { jetons, depuis: Instant::now(), debit, rafale }
     }
-    /// Prend un jeton s'il y en a.
-    fn prendre(&mut self) -> bool {
+    /// Prend `n` jetons s'ils y sont ; plus que la rafale : un seau plein suffit.
+    fn prendre(&mut self, n: f32) -> bool {
         let maintenant = Instant::now();
         let dt = maintenant.duration_since(self.depuis).as_secs_f32();
         self.depuis = maintenant;
-        self.jetons = (self.jetons + dt * ORDRES_PAR_SECONDE).min(RAFALE_ORDRES);
-        if self.jetons >= 1.0 {
-            self.jetons -= 1.0;
-            true
-        } else {
-            false
+        self.jetons = (self.jetons + dt * self.debit).min(self.rafale);
+        let n = n.min(self.rafale);
+        let assez = self.jetons >= n;
+        if assez {
+            self.jetons -= n;
         }
+        assez
+    }
+}
+
+/// Ce qu'un client peut demander (H-02) : des ordres et des requêtes, des unités à faire marcher.
+struct Quota {
+    ordres: Seau,
+    unites: Seau,
+}
+
+impl Quota {
+    /// Quota d'une nouvelle connexion. Ses unités ne sont qu'à une seconde de crédit, qui se
+    /// remplit ensuite : se reconnecter ne le remplit pas plus vite.
+    fn new() -> Quota {
+        Quota {
+            ordres: Seau::new(ORDRES_PAR_SECONDE, RAFALE_ORDRES, RAFALE_ORDRES),
+            unites: Seau::new(UNITES_PAR_SECONDE, RAFALE_UNITES, UNITES_PAR_SECONDE),
+        }
+    }
+    /// Un ordre qui fait marcher `unites` unités passe.
+    fn ordre(&mut self, unites: usize) -> bool {
+        self.ordres.prendre(1.0) && self.unites.prendre(unites as f32)
+    }
+    /// Une requête (demande de frappe, voix) passe.
+    fn requete(&mut self) -> bool {
+        self.ordres.prendre(1.0)
+    }
+}
+
+/// Unités que `ordre` fait marcher, d'après l'organigramme `vue` : `Tenir` les arrête, sans
+/// itinéraire ; il passe toujours.
+fn unites_en_marche(ordre: &OrdreRecu, vue: &VueOrganigramme) -> usize {
+    match (&ordre.consigne, &ordre.cible) {
+        (Consigne::Tenir, _) => 0,
+        (_, Cible::Unites(u)) => u.len(),
+        (_, Cible::Formation(n)) => vue.effectif(*n),
     }
 }
 
@@ -595,6 +642,8 @@ pub struct Shared {
     depart: Mutex<Option<Depart>>,
     catalogue: Arc<Vec<u8>>,
     affichage: Arc<Vec<u8>>,
+    /// Dernier organigramme publié : l'effectif des formations, que pèse le quota des ordres.
+    organigramme: Mutex<Arc<VueOrganigramme>>,
     /// Files d'envoi des clients, avec leur numéro de connexion.
     clients: Mutex<Vec<(u64, Sender<Envoi>)>>,
     /// Dernier numéro de connexion donné (0 : aucun ; l'auteur d'un ordre interne).
@@ -749,6 +798,7 @@ impl Shared {
     }
     /// Envoie l'état et l'instantané des zombies, que chaque client filtre selon sa vue.
     pub fn broadcast_etat(&self, bytes: Vec<u8>, zombies: Arc<Instantane>) {
+        *self.organigramme.lock().unwrap_or_else(PoisonError::into_inner) = zombies.organigramme.clone();
         self.envoyer(Envoi { octets: Arc::new(bytes), zombies: Some(zombies) });
     }
     fn envoyer(&self, e: Envoi) {
@@ -789,10 +839,10 @@ impl Shared {
     pub fn prendre_ordres(&self, max: usize) -> Vec<OrdreRecu> {
         self.ordres.reception.try_iter().take(max).collect()
     }
-    fn recevoir_requete(&self, seau: &mut Seau, r: crate::dissuasion::RequeteRecue) {
+    fn recevoir_requete(&self, quota: &mut Quota, r: crate::dissuasion::RequeteRecue) {
         let mut v = self.requetes.lock().unwrap_or_else(PoisonError::into_inner);
         // Bornées comme les ordres ; la file ne grossit pas sans fin.
-        if seau.prendre() && v.len() < ORDRES_PAR_TICK {
+        if quota.requete() && v.len() < ORDRES_PAR_TICK {
             v.push(r);
         } else {
             self.ordres_perdus.fetch_add(1, Ordering::Relaxed);
@@ -809,8 +859,9 @@ impl Shared {
         let a = self.adresses.lock().unwrap_or_else(PoisonError::into_inner);
         c.iter().filter_map(|(n, _)| a.get(n).cloned()).collect()
     }
-    fn recevoir_ordre(&self, seau: &mut Seau, ordre: OrdreRecu) {
-        if !seau.prendre() || self.ordres.envoi.try_send(ordre).is_err() {
+    fn recevoir_ordre(&self, quota: &mut Quota, ordre: OrdreRecu) {
+        let organigramme = self.organigramme.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if !quota.ordre(unites_en_marche(&ordre, &organigramme)) || self.ordres.envoi.try_send(ordre).is_err() {
             self.ordres_perdus.fetch_add(1, Ordering::Relaxed);
             JAUGES.ordres_perdus.fetch_add(1, Ordering::Relaxed);
         }
@@ -1089,7 +1140,7 @@ struct Client {
     /// Vue : centre, rayon.
     vue: Option<(Pos, f32)>,
     /// Ordres et requêtes permis.
-    seau: Seau,
+    quota: Quota,
     /// Zombies envoyés.
     suivi: Suivi,
     /// Unités suivies et leurs itinéraires.
@@ -1131,7 +1182,7 @@ impl Client {
             connexion,
             adresse,
             vue: None,
-            seau: Seau::new(),
+            quota: Quota::new(),
             suivi: Suivi::default(),
             itineraires: SuiviItineraires::default(),
             comptes: SuiviComptes::default(),
@@ -1156,7 +1207,7 @@ impl Client {
 
     /// Un message du joueur ; `false` : il faut couper (Hello en double, octets invalides).
     fn recevoir(&mut self, b: &[u8], shared: &Shared) -> bool {
-        let (connexion, seau) = (self.connexion, &mut self.seau);
+        let (connexion, quota) = (self.connexion, &mut self.quota);
         let requete =
             |requete| crate::dissuasion::RequeteRecue { origine: connexion, ip: self.adresse.clone(), requete };
         match ClientMessage::decode(b) {
@@ -1165,16 +1216,19 @@ impl Client {
                 self.vue = Some((centre, rayon));
             }
             Ok(ClientMessage::Ordre { unites, consigne }) => {
-                shared.recevoir_ordre(seau, OrdreRecu { origine: connexion, cible: Cible::Unites(unites), consigne })
+                let ordre = OrdreRecu { origine: connexion, cible: Cible::Unites(unites), consigne };
+                shared.recevoir_ordre(quota, ordre);
             }
-            Ok(ClientMessage::OrdreFormation { formation, consigne }) => shared
-                .recevoir_ordre(seau, OrdreRecu { origine: connexion, cible: Cible::Formation(formation), consigne }),
+            Ok(ClientMessage::OrdreFormation { formation, consigne }) => {
+                let ordre = OrdreRecu { origine: connexion, cible: Cible::Formation(formation), consigne };
+                shared.recevoir_ordre(quota, ordre);
+            }
             Ok(ClientMessage::Suivre { unites }) => self.itineraires.suivre(unites),
             Ok(ClientMessage::Demander(d)) => {
-                shared.recevoir_requete(seau, requete(crate::dissuasion::Requete::Demander(d)));
+                shared.recevoir_requete(quota, requete(crate::dissuasion::Requete::Demander(d)));
             }
             Ok(ClientMessage::Voter { vote, pour }) => {
-                shared.recevoir_requete(seau, requete(crate::dissuasion::Requete::Voter { vote, pour }));
+                shared.recevoir_requete(quota, requete(crate::dissuasion::Requete::Voter { vote, pour }));
             }
             Ok(ClientMessage::Hello { .. }) | Err(_) => return false,
         }
@@ -1397,6 +1451,69 @@ mod tests {
         assert!(shared.prendre_place().is_none(), "serveur plein");
         drop(a);
         assert!(shared.prendre_place().is_some(), "place rendue à la déconnexion");
+    }
+
+    #[test]
+    fn un_ordre_pese_ses_unites() {
+        let mut q = Quota::new();
+        // `depuis` reculé : le temps passe.
+        let attendre = |q: &mut Quota, s: u64| {
+            for seau in [&mut q.ordres, &mut q.unites] {
+                seau.depuis = seau.depuis.checked_sub(Duration::from_secs(s)).unwrap();
+            }
+        };
+        assert!(!q.ordre(256), "une connexion neuve n'a qu'une seconde de crédit");
+        assert!(q.ordre(60));
+        attendre(&mut q, 60);
+        assert!(q.ordre(432) && q.ordre(432), "le plus grand régiment, deux fois de suite");
+        assert!(!q.ordre(432));
+        assert!(q.ordre(8) && q.ordre(0) && q.requete(), "les petits ordres passent encore");
+        attendre(&mut q, 6);
+        assert!(q.ordre(432));
+        // Plus que la rafale (une formation d'un mod) : un seau plein suffit.
+        attendre(&mut q, 60);
+        assert!(q.ordre(5_000));
+        assert!(!q.ordre(100));
+    }
+
+    #[test]
+    fn unites_que_fait_marcher_un_ordre() {
+        let formation = |numero, parent, membres: std::ops::Range<u32>| {
+            let f = beta1_common::protocol::FormationVue {
+                numero,
+                modele: None,
+                echelon: beta1_common::catalogue::Echelon::Groupe,
+                parent,
+                ordinal: 0,
+                regiment: None,
+                membres: beta1_common::protocol::Plages::depuis(membres),
+                consigne: 0,
+                but: None,
+                propre: false,
+                dissoute: false,
+                navire: None,
+            };
+            (0, f)
+        };
+        // 3 commande 5, qui commande 4 et 9 ; 7 est à part.
+        let formations = vec![
+            formation(3, None, 0..6),
+            formation(4, Some(5), 6..16),
+            formation(5, Some(3), 16..18),
+            formation(7, None, 18..50),
+            formation(9, Some(5), 50..59),
+        ];
+        let vue = VueOrganigramme { generation: 1, formations };
+        let marcher = Consigne::Rejoindre { but: Pos::new(146, 6837, 0.0, 0.0) };
+        let poids = |cible, consigne: &Consigne| {
+            unites_en_marche(&OrdreRecu { origine: 1, cible, consigne: consigne.clone() }, &vue)
+        };
+        assert_eq!(poids(Cible::Formation(3), &marcher), 6 + 10 + 2 + 9);
+        assert_eq!(poids(Cible::Formation(5), &marcher), 10 + 2 + 9);
+        assert_eq!(poids(Cible::Formation(7), &marcher), 32);
+        assert_eq!(poids(Cible::Formation(8), &marcher), 0, "inconnue");
+        assert_eq!(poids(Cible::Unites(vec![1, 2, 80]), &marcher), 3);
+        assert_eq!(poids(Cible::Formation(3), &Consigne::Tenir), 0, "tenir passe toujours");
     }
 
     #[test]

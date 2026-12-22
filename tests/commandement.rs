@@ -11,7 +11,7 @@ use beta1_common::protocol::Consigne;
 use beta1_server::app::{self, Monde};
 use beta1_server::commandement::{Cible, OrdreRecu, Organigramme, OrganigrammeVu};
 use beta1_server::determinisme::StateHash;
-use beta1_server::unites::{Ordre, Unite};
+use beta1_server::unites::{DELAI_CHEMIN, MAX_LANCEMENTS, Ordre, Trajet, Unite};
 
 /// Tiles d'essai (Saint-Martin, à Brest), et sa voisine à l'est.
 const T: TileId = TileId { ix: 146, iy: 6837 };
@@ -21,6 +21,14 @@ const CENTRE: Pos = Pos { tile: T, local: [-100.0, 100.0] };
 
 /// Une compagnie d'infanterie du mod `base` posée face au nord, sans zombie autour.
 fn monde(threads: usize) -> App {
+    let mut a = app::app(depart("compagnie-infanterie"), threads, false);
+    // Activation des tiles, puis déploiement.
+    app::avancer_de(&mut a, 40);
+    a
+}
+
+/// Départ d'une partie où la formation `modele` est posée au centre, face au nord.
+fn depart(modele: &str) -> Monde {
     let p = commun::ouvrir(&[&[T, EST]]);
     let c = commun::base();
     let mut s = c.scenario("officiel").unwrap().clone();
@@ -30,7 +38,7 @@ fn monde(threads: usize) -> App {
     s.aeronefs.clear();
     s.navires.clear();
     s.constructions.clear();
-    let modele = c.id_formation("compagnie-infanterie").unwrap();
+    let modele = c.id_formation(modele).unwrap();
     s.formations = vec![FormationInitiale {
         modele,
         position: CENTRE,
@@ -39,11 +47,7 @@ fn monde(threads: usize) -> App {
         regiment: None,
         navire: None,
     }];
-    let mut a =
-        app::app(Monde { catalogue: c, publication: Some(p), scenario: Some(s), reprise: None }, threads, false);
-    // Activation des tiles, puis déploiement.
-    app::avancer_de(&mut a, 40);
-    a
+    Monde { catalogue: c, publication: Some(p), scenario: Some(s), reprise: None }
 }
 
 fn unites(a: &mut App) -> Vec<(Unite, Ordre)> {
@@ -222,4 +226,62 @@ fn deterministe_avec_des_ordres() {
         a.world().resource::<StateHash>().0
     };
     assert_eq!(jouer(1), jouer(4));
+}
+
+/// Chaque unité a son itinéraire à son tour, même quand beaucoup d'autres changent sans cesse de
+/// but (H-02).
+#[test]
+fn un_ordre_a_son_itineraire_malgre_ceux_des_autres() {
+    let jouer = |threads: usize| {
+        let mut a = app::app(depart("regiment-infanterie"), threads, false);
+        app::avancer_de(&mut a, 40);
+        let derniere = unites(&mut a).last().unwrap().0.numero;
+        assert!(derniere as usize > 256);
+        let en_marche = |a: &mut App, but: Pos| {
+            let mut q = a.world_mut().query::<(&Unite, &Trajet)>();
+            q.iter(a.world()).any(|(u, t)| u.numero == derniere && t.pour == Some(but))
+        };
+        let mien = CENTRE.offset([50.0, 50.0]);
+        let mut delai = None;
+        for k in 0..200u64 {
+            if k.is_multiple_of(4) {
+                let but = CENTRE.offset([(k % 97) as f32, 100.0 + (k % 31) as f32]);
+                let cible = Cible::Unites((0..256).collect());
+                a.world_mut().write_message(OrdreRecu { origine: 0, cible, consigne: Consigne::Rejoindre { but } });
+            }
+            if k == 40 {
+                let cible = Cible::Unites(vec![derniere]);
+                let consigne = Consigne::Rejoindre { but: mien };
+                a.world_mut().write_message(OrdreRecu { origine: 0, cible, consigne });
+            }
+            app::avancer_de(&mut a, 1);
+            if en_marche(&mut a, mien) {
+                delai.get_or_insert(k - 40);
+            }
+        }
+        // Une fournée de 256 devant elle, au plus.
+        let au_plus = DELAI_CHEMIN + (256 / MAX_LANCEMENTS) as u64 + 1;
+        assert!(delai.is_some_and(|d| d <= au_plus), "itinéraire en {delai:?} ticks, {au_plus} au plus");
+        a.world().resource::<StateHash>().0
+    };
+    assert_eq!(jouer(1), jouer(4));
+}
+
+/// Un régiment ordonné d'un coup : ceux qui attendent leur itinéraire sont dans l'instantané, avec
+/// leur tour ; la partie reprise est la même.
+#[test]
+fn reprise_avec_des_itineraires_en_attente() {
+    let m = depart("regiment-infanterie");
+    let (publication, scenario) = (m.publication.clone(), m.scenario.clone());
+    let mut a = app::app(m, 4, false);
+    app::avancer_de(&mut a, 40);
+    let consigne = Consigne::Rejoindre { but: CENTRE.offset([0.0, 300.0]) };
+    ordonner(&mut a, Cible::Formation(0), consigne);
+    let reprise = commun::instantane(&mut a);
+    let attendent = reprise.etat.valeur::<std::collections::BTreeMap<u32, u64>>("unites.itineraires_en_attente");
+    assert!(attendent.unwrap().len() > 2 * MAX_LANCEMENTS);
+    let m = Monde { catalogue: commun::base(), publication, scenario, reprise: Some(reprise) };
+    let mut b = app::app(m, 4, false);
+    app::verifier(&mut b).unwrap();
+    commun::avancer_ensemble(&mut a, &mut b, 100);
 }

@@ -604,6 +604,21 @@ pub struct VueOrganigramme {
     pub formations: Vec<(u64, FormationVue)>,
 }
 
+impl VueOrganigramme {
+    /// Unités de la formation `n`, subordonnées comprises ; 0 si elle n'y est pas.
+    pub fn effectif(&self, n: u32) -> usize {
+        let parent = |x: &u32| {
+            let k = self.formations.binary_search_by_key(x, |(_, f)| f.numero).ok()?;
+            self.formations[k].1.parent
+        };
+        // Borné : un cycle (impossible, refusé au rattachement) ne bouclerait pas.
+        let sous_n = |x: u32| {
+            std::iter::successors(Some(x), parent).take(self.formations.len()).any(|superieure| superieure == n)
+        };
+        self.formations.iter().filter(|(_, f)| sous_n(f.numero)).map(|(_, f)| f.membres.len() as usize).sum()
+    }
+}
+
 /// Décomposition des ordres : les lecteurs d'[`OrdreJoueur`] se rangent après (dans
 /// [`ReceptionOrdres`]).
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]

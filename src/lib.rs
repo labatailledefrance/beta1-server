@@ -15,6 +15,7 @@
 //! - [`sante`] : jauges, moral, usure, blessures, hôpitaux, maladies, expérience (A-16 à A-18) ;
 //! - [`commandement`] : organigramme des formations, décomposition des ordres par le chef (D-01) ;
 //! - [`unites`] : unités amies, ordres (états désirés) et boucle de réconciliation (D-02) ;
+//! - [`calculs`] : ouvriers des tâches de fond à tick fixé, file par ancienneté (A-12, H-02) ;
 //! - [`etat`] : registre de l'état du monde, où chaque domaine inscrit le sien (A-13) ;
 //! - [`determinisme`] : hash d'état ;
 //! - [`sauvegarde`] : instantanés sur disque, reprise, archives ;
@@ -36,6 +37,7 @@ pub mod aeronefs;
 pub mod alertes;
 pub mod app;
 pub mod batiments;
+pub mod calculs;
 pub mod catalogue;
 pub mod commandement;
 pub mod constructions;
