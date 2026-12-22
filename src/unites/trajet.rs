@@ -4,21 +4,19 @@
 //! Quand l'ordre d'une unité demande un but que son [`Trajet`] ne mène pas,
 //! les tiles du but sont demandées s'il n'est pas dans une tile active (le
 //! calcul attend qu'elle soit en service), puis la planification prend un
-//! instantané (terrains des tiles actives, réseau routier) et confie le calcul à un pool fixe d'[`OUVRIERS`]. Le résultat est
-//! repris au tick `lancement + DELAI_CHEMIN`, que la simulation attend si le
-//! calcul n'a pas fini : comme un job dont on lit le résultat à une heure fixée
-//! d'avance, le monde ne dépend ni de la charge de la machine ni du nombre de
+//! instantané (terrains des tiles actives, réseau routier) et confie le calcul à des
+//! [`OUVRIERS`] ([`crate::calculs`]). Le résultat est repris au tick `lancement + DELAI_CHEMIN`,
+//! que la simulation attend si le calcul n'a pas fini : comme un job dont on lit le résultat à
+//! une heure fixée d'avance, le monde ne dépend ni de la charge de la machine ni du nombre de
 //! threads.
 //!
-//! Au plus [`MAX_LANCEMENTS`] calculs lancés par tick, par numéro d'unité
-//! croissant ; les autres unités réessaient au tick suivant. Un joueur qui
-//! ordonne sans arrêt à 256 unités ne fait ni exploser le nombre de threads
-//! ni attendre la simulation plus que de raison (H-05).
+//! Au plus [`MAX_LANCEMENTS`] calculs lancés par tick, et [`COUT_EN_COURS`] de coût estimé en
+//! cours : ce que les ouvriers finissent avant l'échéance, pour que le tick n'attende pas (H-05).
+//! Les autres unités attendent leur tour ([`EnAttente`]), la plus ancienne demande d'abord ; un
+//! ordre remplacé abandonne son calcul et rend sa place (H-02).
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
-
-use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 
 use bevy::prelude::*;
 
@@ -26,6 +24,7 @@ use beta1_common::geo::Pos;
 
 use super::{Mobile, Ordre, Unite};
 use crate::app::Tick;
+use crate::calculs::{Attente, Calcul, Ouvriers};
 use crate::catalogue::Catalogue;
 use crate::routes::grille::Grille;
 use crate::routes::itineraire::{self, Demande, Itineraire, Pas};
@@ -39,6 +38,10 @@ pub const MAX_LANCEMENTS: usize = 64;
 /// Threads du pool de calcul (le résultat n'en dépend pas) : un convoi lance autant de calculs
 /// que de véhicules, qui doivent finir dans le délai.
 pub const OUVRIERS: usize = 8;
+/// Coût estimé des calculs en cours au plus ([`itineraire::cout`], ms) : la moitié de ce que les
+/// ouvriers font dans le délai ; l'autre moitié couvre une machine plus lente ou chargée.
+pub const COUT_EN_COURS: u32 =
+    OUVRIERS as u32 * (DELAI_CHEMIN as u32 * 1000 / beta1_common::protocol::TICKS_PER_SECOND) / 2;
 
 /// Attente des calculs au-delà de laquelle le tick le dit au journal.
 const ATTENTE_LONGUE: std::time::Duration = std::time::Duration::from_millis(100);
@@ -110,62 +113,34 @@ impl Trajet {
 struct EnCours {
     but: Pos,
     pret_au: u64,
-    tache: Tache,
+    /// Coût estimé ([`itineraire::cout`]).
+    cout: u32,
+    calcul: Calcul<Demande, Itineraire>,
     /// Réseau en service au lancement : s'il l'est encore à la reprise, rien n'a été coupé
     /// depuis, l'itinéraire n'a pas à être revérifié.
     reseau: Option<Arc<Reseau>>,
 }
 
-/// Calcul confié au pool, ou déjà fait (pool hors service : calculé sur place, même résultat).
-enum Tache {
-    Pool(Receiver<Option<Itineraire>>),
-    Fait(Option<Itineraire>),
-}
+/// Unités dont l'itinéraire attend son lancement.
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct EnAttente(pub Attente);
 
-impl Tache {
-    fn resultat(self) -> Option<Itineraire> {
-        match self {
-            // Un ouvrier qui a paniqué ne rend pas de chemin.
-            Tache::Pool(r) => r.recv().ok().flatten(),
-            Tache::Fait(r) => r,
-        }
-    }
-}
-
-type Travail = (Arc<Demande>, Sender<Option<Itineraire>>);
-
-/// Calculs en cours, par numéro d'unité, et pool d'ouvriers.
+/// Calculs en cours, par numéro d'unité, et leurs ouvriers.
 #[derive(Resource)]
 pub struct Planifications {
     en_cours: Mutex<BTreeMap<u32, EnCours>>,
     /// Calculs en cours au tick d'un instantané repris : (but, tick de reprise), relancés
     /// au premier tick pour être repris au même tick qu'avant l'arrêt.
     relances: Mutex<BTreeMap<u32, (Pos, u64)>>,
-    /// File du pool ; fermée quand la ressource disparaît, les ouvriers s'arrêtent.
-    travaux: Option<Sender<Travail>>,
+    ouvriers: Ouvriers<Demande, Itineraire>,
 }
 
 impl Default for Planifications {
     fn default() -> Self {
-        let (envoi, file) = unbounded::<Travail>();
-        let mut lances = 0;
-        for k in 0..OUVRIERS {
-            let file = file.clone();
-            let ouvrier = std::thread::Builder::new().name(format!("itineraires-{k}")).spawn(move || {
-                for (demande, reponse) in file.iter() {
-                    let r = std::panic::catch_unwind(|| itineraire::calculer(&demande)).ok().flatten();
-                    let _ = reponse.send(r);
-                }
-            });
-            match ouvrier {
-                Ok(_) => lances += 1,
-                Err(e) => error!("itinéraires : ouvrier {k} impossible : {e}"),
-            }
-        }
         Planifications {
             en_cours: Mutex::default(),
             relances: Mutex::default(),
-            travaux: (lances > 0).then_some(envoi),
+            ouvriers: Ouvriers::new("itineraires", OUVRIERS, itineraire::calculer),
         }
     }
 }
@@ -193,15 +168,10 @@ impl Planifications {
     pub fn oublier(&self, numero: u32) {
         self.en_cours.lock().unwrap_or_else(PoisonError::into_inner).remove(&numero);
     }
-    fn lancer(&self, demande: Demande) -> Tache {
-        let demande = Arc::new(demande);
-        if let Some(t) = &self.travaux {
-            let (reponse, recu) = bounded(1);
-            if t.send((demande.clone(), reponse)).is_ok() {
-                return Tache::Pool(recu);
-            }
-        }
-        Tache::Fait(itineraire::calculer(&demande))
+    /// Lance le calcul de `d`, repris au tick `pret_au`.
+    fn lancer(&self, d: Demande, pret_au: u64) -> EnCours {
+        let (but, cout, reseau) = (d.but, itineraire::cout(d.depart, d.but), d.reseau.clone());
+        EnCours { but, pret_au, cout, calcul: self.ouvriers.lancer(d), reseau }
     }
 }
 
@@ -214,6 +184,7 @@ pub fn planifier(
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
     planifications: Res<Planifications>,
+    mut attente: ResMut<EnAttente>,
     mut unites: Query<(&Unite, &Mobile, &Ordre, &mut Trajet, Option<&crate::sante::Sante>)>,
     mut activer: MessageWriter<ActiverTile>,
 ) {
@@ -230,15 +201,14 @@ pub fn planifier(
         for (u, m, ..) in &unites {
             let Some(&(but, pret_au)) = relances.get(&u.numero) else { continue };
             let Some(d) = demande(&catalogue, &routes, &grille, u.genre, m.pos, but) else { continue };
-            let reseau = routes.0.clone();
-            en_cours.insert(u.numero, EnCours { but, pret_au, tache: planifications.lancer(d), reseau });
+            en_cours.insert(u.numero, planifications.lancer(d, pret_au));
         }
     }
-    // Unités à lancer : (numéro, type, départ, but), triées par numéro.
+    // Unités à lancer : (numéro, (type, départ, but)).
     let mut a_lancer = Vec::new();
     let mut a_activer = std::collections::BTreeSet::new();
     let debut = std::time::Instant::now();
-    let (mut attente, mut attendus) = (std::time::Duration::ZERO, 0);
+    let (mut attendu, mut attendus) = (std::time::Duration::ZERO, 0);
     for (u, m, ordre, mut trajet, sante) in &mut unites {
         let voulu = super::but_voulu(ordre, sante);
         // Reprise : à son tick, jamais avant ni après.
@@ -246,8 +216,8 @@ pub fn planifier(
             && let Some(c) = en_cours.remove(&u.numero)
         {
             let avant = debut.elapsed();
-            let it = c.tache.resultat();
-            attente += debut.elapsed() - avant;
+            let it = c.calcul.resultat();
+            attendu += debut.elapsed() - avant;
             attendus += 1;
             // Calculé avant une coupure qui le rend faux : il est refait tout de suite (B-05). Sur
             // le réseau encore en service, il n'emprunte aucun arc coupé (la recherche les évite).
@@ -267,7 +237,11 @@ pub fn planifier(
             }
             continue;
         };
-        if trajet.pour == Some(but) || en_cours.get(&u.numero).is_some_and(|c| c.but == but) {
+        // Un ordre a remplacé celui du calcul en cours : abandonné, il rend sa place.
+        if en_cours.get(&u.numero).is_some_and(|c| c.but != but) {
+            en_cours.remove(&u.numero);
+        }
+        if trajet.pour == Some(but) || en_cours.contains_key(&u.numero) {
             continue;
         }
         // But hors des tiles actives : elles sont demandées (le but et ses voisines), et le
@@ -280,23 +254,27 @@ pub fn planifier(
             }
             continue;
         }
-        a_lancer.push((u.numero, u.genre, m.pos, but));
+        a_lancer.push((u.numero, (u.genre, m.pos, but)));
     }
-    if attente > ATTENTE_LONGUE {
-        warn!("itinéraires : le tick {} a attendu {} ms ({attendus} calculs repris)", tick.0, attente.as_millis());
+    if attendu > ATTENTE_LONGUE {
+        warn!("itinéraires : le tick {} a attendu {} ms ({attendus} calculs repris)", tick.0, attendu.as_millis());
     }
     a_activer.retain(|t| !actives.0.contains_key(t));
     activer.write_batch(a_activer.into_iter().map(ActiverTile));
-    if a_lancer.is_empty() {
+    let mut cout: u32 = en_cours.values().map(|c| c.cout).sum();
+    let mut lances = 0;
+    let servies = attente.0.servir(tick.0, a_lancer, |&(_, depart, but)| {
+        lances += 1;
+        cout += itineraire::cout(depart, but);
+        lances <= MAX_LANCEMENTS && cout <= COUT_EN_COURS
+    });
+    if servies.is_empty() {
         return;
     }
-    a_lancer.sort_unstable_by_key(|x| x.0);
     let grille = grille_active();
-    for (numero, genre, depart, but) in a_lancer.into_iter().take(MAX_LANCEMENTS) {
+    for (numero, (genre, depart, but)) in servies {
         let Some(d) = demande(&catalogue, &routes, &grille, genre, depart, but) else { continue };
-        let tache = planifications.lancer(d);
-        let reseau = routes.0.clone();
-        en_cours.insert(numero, EnCours { but, pret_au: tick.0 + DELAI_CHEMIN, tache, reseau });
+        en_cours.insert(numero, planifications.lancer(d, tick.0 + DELAI_CHEMIN));
     }
 }
 
@@ -401,6 +379,7 @@ fn demande(
     })
 }
 
+crate::etat::format::sauver_newtype!(EnAttente);
 crate::etat::format::sauver_struct!(Trajet { pour, pas, arrivee, echec, reste, detour_apres, version, arcs });
 
 #[cfg(test)]

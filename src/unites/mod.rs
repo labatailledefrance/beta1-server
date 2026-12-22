@@ -459,6 +459,7 @@ impl Plugin for UnitesPlugin {
             .init_resource::<ProchaineUnite>()
             .init_resource::<ProchaineColonne>()
             .init_resource::<Planifications>()
+            .init_resource::<trajet::EnAttente>()
             .add_message::<OrdreJoueur>()
             .add_message::<incineration::CorpsApportes>()
             // Le réflexe d'abri écrit ses ordres avant ceux des joueurs : tous les lecteurs le suivent.

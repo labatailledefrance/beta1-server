@@ -6,7 +6,8 @@
 //!
 //! Le calcul part en tâche de fond et rend son résultat à un tick fixé, comme les itinéraires à
 //! terre ([`crate::unites`], A-12) : [`DELAI_ROUTE`] ticks après la demande, que la simulation
-//! attend s'il le faut. D'ici là, le navire stoppe.
+//! attend s'il le faut. D'ici là, le navire stoppe. Au plus [`CALCULS_MAX`] à la fois ; les autres
+//! navires attendent leur tour, la plus ancienne demande d'abord ([`crate::calculs`]).
 
 pub mod carte;
 pub mod postes;
@@ -15,14 +16,13 @@ pub mod route;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
-
 use bevy::prelude::*;
 
 use beta1_common::geo::Pos;
 use beta1_common::protocol::EtapeNavette;
 
 use crate::app::{Phase, Tick};
+use crate::calculs::{Attente, Calcul, Ouvriers};
 use crate::catalogue::Catalogue;
 use crate::etat::{Inscrire, Rang, Section, lire};
 use crate::navires::{Nage, Navire, OrdreNavire};
@@ -69,14 +69,18 @@ struct Demande {
     a: Pos,
 }
 
-type Reponse = Option<Vec<Pos>>;
-
 /// Route en cours de calcul.
 struct EnCours {
     but: Pos,
     pret_au: u64,
-    reponse: Receiver<Reponse>,
+    calcul: Calcul<Demande, Vec<Pos>>,
 }
+
+/// Navires dont la route attend son calcul.
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+struct EnAttente(Attente);
+
+crate::etat::format::sauver_newtype!(EnAttente);
 
 /// Routes en cours de calcul, par numéro de navire, et leurs ouvriers.
 #[derive(Resource)]
@@ -84,25 +88,17 @@ pub struct Routeur {
     en_cours: Mutex<BTreeMap<u32, EnCours>>,
     /// Calculs en cours au tick d'un instantané repris, relancés pour être repris au même tick.
     relances: Mutex<BTreeMap<u32, (Pos, u64)>>,
-    travaux: Sender<(Demande, Sender<Reponse>)>,
+    ouvriers: Ouvriers<Demande, Vec<Pos>>,
 }
 
 impl Default for Routeur {
     fn default() -> Self {
-        let (travaux, file) = unbounded::<(Demande, Sender<Reponse>)>();
-        for k in 0..OUVRIERS {
-            let file = file.clone();
-            let ouvrier = std::thread::Builder::new().name(format!("routes-mer-{k}")).spawn(move || {
-                for (d, reponse) in file.iter() {
-                    let r = std::panic::catch_unwind(|| route::chercher(&d.carte, d.gabarit, d.de, d.a));
-                    let _ = reponse.send(r.ok().flatten());
-                }
-            });
-            if let Err(e) = ouvrier {
-                error!("routes maritimes : ouvrier {k} impossible : {e}");
-            }
+        let calculer = |d: &Demande| route::chercher(&d.carte, d.gabarit, d.de, d.a);
+        Routeur {
+            en_cours: Mutex::default(),
+            relances: Mutex::default(),
+            ouvriers: Ouvriers::new("routes-mer", OUVRIERS, calculer),
         }
-        Routeur { en_cours: Mutex::default(), relances: Mutex::default(), travaux }
     }
 }
 
@@ -120,11 +116,8 @@ impl Routeur {
         r.extend(liste.iter().map(|&(n, but, pret_au)| (n, (but, pret_au))));
     }
 
-    fn lancer(&self, d: Demande, but: Pos, pret_au: u64) -> EnCours {
-        let (envoi, reponse) = bounded(1);
-        // Sans ouvrier, la file se ferme et la réponse aussi : pas de route.
-        let _ = self.travaux.send((d, envoi));
-        EnCours { but, pret_au, reponse }
+    fn lancer(&self, d: Demande, pret_au: u64) -> EnCours {
+        EnCours { but: d.a, pret_au, calcul: self.ouvriers.lancer(d) }
     }
 }
 
@@ -142,7 +135,8 @@ impl Plugin for NavigationPlugin {
                 w.resource::<Routeur>().relancer(&lire::<Vec<(u32, Pos, u64)>>(r)?);
                 Ok(())
             },
-        );
+        )
+        .inscrire_ressource::<EnAttente>("navigation.routes_en_attente");
         let publication = app.world().get_resource::<Donnees>().and_then(|d| d.0.clone());
         let carte = publication.map(|p| {
             let debut = std::time::Instant::now();
@@ -158,6 +152,7 @@ impl Plugin for NavigationPlugin {
         };
         app.insert_resource(Carte(Arc::new(carte)))
             .init_resource::<Routeur>()
+            .init_resource::<EnAttente>()
             .add_systems(Startup, annoncer)
             .add_systems(FixedUpdate, router.in_set(Phase::Decision));
     }
@@ -182,12 +177,13 @@ fn destination(o: &OrdreNavire, nage: &Nage, poste: Option<&Poste>) -> Option<Po
 }
 
 /// Donne sa route à chaque navire qui va quelque part : tout droit si la voie est libre, sinon
-/// calculée en tâche de fond ; reprend celles dont c'est le tick. Par numéro croissant.
+/// calculée en tâche de fond ; reprend celles dont c'est le tick.
 fn router(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     carte: Res<Carte>,
     routeur: Res<Routeur>,
+    mut attente: ResMut<EnAttente>,
     mut navires: Query<(&Navire, &Nage, &OrdreNavire, &mut RouteMer)>,
 ) {
     let postes = postes(&catalogue, navires.iter().map(|(n, x, o, _)| (n, x, o)));
@@ -196,6 +192,7 @@ fn router(
     let mut en_cours = routeur.en_cours.lock().unwrap_or_else(PoisonError::into_inner);
     let mut relances = std::mem::take(&mut *routeur.relances.lock().unwrap_or_else(PoisonError::into_inner));
     let mut restent = BTreeMap::new();
+    let mut a_lancer = Vec::new();
     for (n, nage, ordre, trajet) in &mut liste {
         let Some(gabarit) = catalogue.navire(n.genre).map(Gabarit::de) else { continue };
         let Some(but) = destination(ordre, nage, postes.get(&n.numero)) else {
@@ -207,15 +204,15 @@ fn router(
         let demande = |a: Pos| Demande { carte: carte.0.clone(), gabarit, de: nage.pos, a };
         let calcul = en_cours.remove(&n.numero).or_else(|| {
             let (but, pret_au) = relances.remove(&n.numero)?;
-            Some(routeur.lancer(demande(but), but, pret_au))
+            Some(routeur.lancer(demande(but), pret_au))
         });
-        // Un nouveau but remplace le calcul en cours.
+        // Un nouveau but remplace le calcul en cours, abandonné.
         if let Some(c) = calcul.filter(|c| meme_but(ordre, c.but, but)) {
             if tick.0 < c.pret_au {
                 restent.insert(n.numero, c);
                 continue;
             }
-            let points = c.reponse.recv().ok().flatten();
+            let points = c.calcul.resultat();
             let vitesse = catalogue.navire(n.genre).map_or(0.0, |t| t.vitesse);
             let pas = points.map(|p| p.into_iter().map(|pos| Pas { pos, vitesse }).collect::<Vec<_>>());
             if pas.is_none() {
@@ -238,10 +235,14 @@ fn router(
         if trajet.pour.is_some() {
             trajet.0 = Trajet { version: trajet.version.wrapping_add(1), ..Trajet::default() };
         }
-        if restent.len() + en_cours.len() < CALCULS_MAX {
-            restent.insert(n.numero, routeur.lancer(demande(but), but, tick.0 + DELAI_ROUTE));
-        }
+        a_lancer.push((n.numero, demande(but)));
     }
+    let mut occupees = restent.len();
+    let servies = attente.0.servir(tick.0, a_lancer, |_| {
+        occupees += 1;
+        occupees <= CALCULS_MAX
+    });
+    restent.extend(servies.into_iter().map(|(n, d)| (n, routeur.lancer(d, tick.0 + DELAI_ROUTE))));
     *en_cours = restent;
 }
 

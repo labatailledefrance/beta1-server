@@ -20,6 +20,9 @@ pub const COURT: f32 = 2000.0;
 pub const SANS_ROUTE: f32 = 3000.0;
 /// Cases ouvertes au plus par une recherche sur la grille.
 const MAX_CASES: usize = 300_000;
+/// Coût d'une recherche sur la grille qui ouvre [`MAX_CASES`] cases (ms), arrondi au-dessus
+/// (mesuré : 33 ms sur le Ryzen 7 5700X des mesures, F-02).
+const COUT_MAX: f32 = 35.0;
 /// Rayon de recherche d'une case praticable autour du départ et du but (cases de 2 m).
 const RAYON_CASE: i32 = 100;
 
@@ -58,6 +61,15 @@ pub struct Demande {
     pub depart: Pos,
     /// But.
     pub but: Pos,
+}
+
+/// Coût estimé du calcul d'un itinéraire de `depart` à `but` (ms) : l'aire que la recherche à
+/// pied peut fouiller, qui croît comme le carré de la distance, jusqu'à [`COURT`]. Il ne dépend
+/// que des deux points, jamais du temps passé : on peut s'en servir pour décider combien de
+/// calculs lancer (A-12).
+pub fn cout(depart: Pos, but: Pos) -> u32 {
+    let d = (depart.distance(but) / COURT).min(1.0);
+    1 + (COUT_MAX * d * d) as u32
 }
 
 /// Itinéraire de `d.depart` à `d.but` ; le dernier pas est le but ramené sur

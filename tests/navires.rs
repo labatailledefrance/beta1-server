@@ -407,3 +407,37 @@ fn une_flotte_contourne_une_ile() {
         assert!(fin[..k].iter().all(|q| q.distance(*p) > 450.0), "la place d'éviter : {fin:?}");
     }
 }
+
+/// Chaque navire a sa route à son tour, même quand les autres changent sans cesse de but (H-02).
+#[test]
+fn un_navire_a_sa_route_malgre_les_ordres_des_autres() {
+    use beta1_server::navigation::{DELAI_ROUTE, RouteMer};
+    let flotte: String = (0..10)
+        .map(|k| {
+            let x = 143_000 - 1_000 * k;
+            format!("[[scenario.navires]]\nzone = \"LAMB93\"\nx = {x}.0\ny = 6837500.0\ntype = \"ferry\"\n\n")
+        })
+        .collect();
+    let mut a = monde_de(scenario(&flotte).unwrap());
+    let numeros: Vec<u32> = navires(&mut a).iter().map(|n| n.0).collect();
+    let (dernier, autres) = numeros.split_last().unwrap();
+    let ordonner = |a: &mut App, unites: Vec<u32>, but: Pos| {
+        a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne: Consigne::Rejoindre { but } });
+    };
+    let route = |a: &mut App| {
+        let mut q = a.world_mut().query::<(&Navire, &RouteMer)>();
+        q.iter(a.world()).any(|(n, r)| n.numero == *dernier && !r.pas.is_empty())
+    };
+    let mut delai = 0;
+    while !route(&mut a) {
+        // De l'autre côté de l'île : une route à calculer.
+        ordonner(&mut a, autres.to_vec(), Pos::new(152, 6837, delai as f32, 0.0));
+        if delai == 0 {
+            ordonner(&mut a, vec![*dernier], Pos::new(150, 6837, 0.0, 0.0));
+        }
+        app::avancer_de(&mut a, 1);
+        delai += 1;
+        assert!(delai <= DELAI_ROUTE + 3, "toujours pas de route");
+    }
+    assert!(delai > DELAI_ROUTE, "la route a été calculée");
+}
