@@ -1320,7 +1320,8 @@ fn compiler_styles(
     if !styles.iter().any(|s| s.id == aff::DEFAUT) {
         erreurs.ajouter(racine, format!("style « {} » absent (styles/{}.toml)", aff::DEFAUT, aff::DEFAUT));
     }
-    // Modèles 3D des unités, aéronefs, constructions et ressources : triés par (genre, identifiant), comme la table.
+    // Modèles 3D des unités, aéronefs, navires, constructions, ressources et armes : triés par (genre,
+    // identifiant), comme la table.
     let mut modeles = Vec::new();
     for ((_, id), lu) in objets {
         let (genre, modele) = match &lu.objet {
@@ -1329,6 +1330,7 @@ fn compiler_styles(
             Objet::Navire(n) => (aff::GenreModele::Navire, &n.modele),
             Objet::Construction(c) => (aff::GenreModele::Construction, &c.modele),
             Objet::Ressource(r) => (aff::GenreModele::Ressource, &r.modele),
+            Objet::Arme(a) => (aff::GenreModele::Arme, &a.modele),
             _ => continue,
         };
         if let Some(m) = modele {

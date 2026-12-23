@@ -17,6 +17,7 @@ distance_touche = 500.0
 touche_plancher = 0.05
 facteur_mouvement = 0.3
 portee_bruit = 800.0
+modele = "hk417"
 
 [[arme.munitions]]
 ressource = "cartouche-7-62x51"

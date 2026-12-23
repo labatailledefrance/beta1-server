@@ -19,6 +19,7 @@ touche_plancher = 0.05
 facteur_mouvement = 0.1
 portee_bruit = 2000.0
 groupe_min = 5
+modele = "poste-akeron-mp"
 
 [[arme.munitions]]
 ressource = "akeron-mp"

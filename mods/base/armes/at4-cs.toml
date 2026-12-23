@@ -19,6 +19,7 @@ touche_plancher = 0.05
 facteur_mouvement = 0.1
 portee_bruit = 1500.0
 groupe_min = 3
+modele = "at4-cs"
 
 [[arme.munitions]]
 ressource = "roquettes-84"

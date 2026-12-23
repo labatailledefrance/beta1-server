@@ -18,6 +18,7 @@ touche_plancher = 0.1
 facteur_mouvement = 0.5
 portee_bruit = 100.0
 groupe_min = 2
+modele = "grenade-incendiaire"
 
 [[arme.munitions]]
 ressource = "grenades-incendiaires"

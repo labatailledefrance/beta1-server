@@ -65,9 +65,8 @@ pub struct Construction {
     #[serde(default = "portee_materiaux")]
     #[schemars(range(min = 0.0, max = 5000.0))]
     pub portee_materiaux: f64,
-    /// Modèle 3D (nom dans `modeles/constructions.p24v` de beta1-assets, ou dans
-    /// `modeles/constructions-provisoires.p24v` pour un modèle provisoire) : de l'affichage,
-    /// hors du hash d'état.
+    /// Modèle 3D (nom dans `modeles/constructions.p24v` ou `modeles/constructions-projet.p24v`
+    /// de beta1-assets) : de l'affichage, hors du hash d'état.
     #[serde(default)]
     pub modele: Option<String>,
     /// Bâtie, elle ne ferme pas le passage et ne coupe pas la vue (filet de camouflage,

@@ -388,6 +388,17 @@ fn familles_de_modeles_des_ressources() {
     refuse(&d, &["base"], "modele « Bois » invalide");
 }
 
+/// Le modèle d'une arme part dans l'affichage ; une arme de bord sans modèle montre son porteur.
+#[test]
+fn modeles_des_armes() {
+    use beta1_common::affichage::GenreModele::Arme;
+    let base = charger(&mods_du_depot(), &["base"]).unwrap();
+    assert_eq!(base.affichage.modele(Arme, "hk416f"), Some("hk416f"));
+    assert_eq!(base.affichage.modele(Arme, "mitrailleuse-7-62"), Some("mag-58"));
+    assert_eq!(base.affichage.modele(Arme, "akeron-mp"), Some("poste-akeron-mp"));
+    assert_eq!(base.affichage.modele(Arme, "canon-155"), None);
+}
+
 #[test]
 fn hors_bornes() {
     let d = dossier();
