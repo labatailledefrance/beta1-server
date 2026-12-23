@@ -17,6 +17,7 @@ distance_touche = 1500.0
 touche_plancher = 0.05
 facteur_mouvement = 0.1
 portee_bruit = 3000.0
+modele = "hecate-ii"
 
 [[arme.munitions]]
 ressource = "cartouche-12-7x99"

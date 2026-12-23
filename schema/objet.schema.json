@@ -626,6 +626,14 @@
             }
           ]
         },
+        "modele": {
+          "description": "Modèle 3D de l'arme seule, que montre l'encyclopédie (nom dans `modeles/vehicules/` de\nbeta1-assets) ; sans lui, ce qui la porte. De l'affichage, hors du hash d'état.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "munitions": {
           "description": "Munitions qu'elle tire, dans l'ordre de préférence (`[[arme.munitions]]`, 1 à 4) : elle\ntire la première qu'elle a.",
           "type": "array",
@@ -1326,7 +1334,7 @@
           "minimum": 0.1
         },
         "modele": {
-          "description": "Modèle 3D (nom dans `modeles/constructions.p24v` de beta1-assets, ou dans\n`modeles/constructions-provisoires.p24v` pour un modèle provisoire) : de l'affichage,\nhors du hash d'état.",
+          "description": "Modèle 3D (nom dans `modeles/constructions.p24v` ou `modeles/constructions-projet.p24v`\nde beta1-assets) : de l'affichage, hors du hash d'état.",
           "type": [
             "string",
             "null"

@@ -1758,6 +1758,10 @@ pub struct Arme {
     #[serde(default = "un_u16")]
     #[schemars(range(min = 1))]
     pub groupe_min: u16,
+    /// Modèle 3D de l'arme seule, que montre l'encyclopédie (nom dans `modeles/vehicules/` de
+    /// beta1-assets) ; sans lui, ce qui la porte. De l'affichage, hors du hash d'état.
+    #[serde(default)]
+    pub modele: Option<String>,
 }
 
 fn un_u16() -> u16 {
@@ -1770,6 +1774,7 @@ fn seuil_alerte() -> f64 {
 
 impl Arme {
     fn verifier(&self, erreurs: &mut Vec<String>) {
+        verifier_modele(&self.modele, erreurs);
         borne("portee", self.portee, 1.0, 5000.0, erreurs);
         borne("portee_errants", self.portee_errants, 0.0, 5000.0, erreurs);
         borne("cadence", self.cadence, 1.0, 6000.0, erreurs);
