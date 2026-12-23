@@ -14,7 +14,6 @@ batisseurs = ["equipier-sanitaire"]
 batisseurs_min = 2
 # min.
 duree = 15.0
-# Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
 modele = "incinerateur"
 
 [construction.incinerateur]

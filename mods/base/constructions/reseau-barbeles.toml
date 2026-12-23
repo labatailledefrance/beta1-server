@@ -13,5 +13,4 @@ batisseurs = ["chef-de-groupe", "equipier-sanitaire", "forces-speciales", "fusil
 batisseurs_min = 2
 # min.
 duree = 2.0
-# Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
 modele = "reseau-barbeles"

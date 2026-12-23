@@ -2,7 +2,7 @@
 # Chevaux de frise, un élément de 3 m (CONSTRUCTIONS.md, obstacles et défenses) : poutre et
 # piquets croisés en acier, mobiles et réutilisables. Il devrait ralentir sans arrêter (A-05, à
 # venir) ; pour l'instant il ferme le passage comme les autres. Bas : il ne coupe pas la vue.
-# Bâti par toute l'infanterie (2026-12-13). Dimensions (celles du modèle provisoire), coût et
+# Bâti par toute l'infanterie (2026-12-13). Dimensions (celles du modèle), coût et
 # durée : hypothèses (D-06), masse d'acier à vérifier.
 [construction]
 categorie = "defenses"
@@ -14,5 +14,4 @@ batisseurs = ["chef-de-groupe", "equipier-sanitaire", "forces-speciales", "fusil
 batisseurs_min = 2
 # min.
 duree = 2.0
-# Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
 modele = "chevaux-de-frise"
