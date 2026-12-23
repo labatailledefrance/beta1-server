@@ -29,3 +29,10 @@ volets_fermes = 0.15
 vitres_brisees = 0.05
 fenetres_murees = 0.03
 balcons = 0.6
+
+[style.habitat]
+ancienne = "meuliere"
+recente = "pavillon"
+ville = "pierre"
+immeuble = "rapport"
+ensemble = "barre"

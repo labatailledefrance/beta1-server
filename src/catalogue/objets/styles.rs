@@ -1,7 +1,8 @@
 //! Styles régionaux des bâtiments (B-02) : teintes des murs et des toits par matériau, par
-//! département, et façades dessinées par le shader du client. De l'affichage : hors du hash
+//! département, façades dessinées par le shader du client et familles d'habitat. De l'affichage : hors du hash
 //! d'état.
 
+use beta1_common::affichage::{HABITATS, Habitat, habitat};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -48,8 +49,8 @@ pub struct ToitsStyle {
     pub beton: Teintes,
 }
 
-/// Style régional des bâtiments (B-02) : les départements qu'il couvre et ses
-/// teintes. Le style `defaut` (obligatoire) ne cite aucun département et
+/// Style régional des bâtiments (B-02) : les départements qu'il couvre, ses
+/// teintes et ses familles d'habitat. Le style `defaut` (obligatoire) ne cite aucun département et
 /// couvre tous les autres ; un département est dans un seul style.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -64,6 +65,62 @@ pub struct Style {
     /// Façades ; absente : valeurs de départ (travées de 3 m, un volet fermé sur cinq).
     #[serde(default)]
     pub facade: FacadeStyle,
+    /// Familles d'habitat ; absentes : celles du style `defaut` de `base`.
+    #[serde(default)]
+    pub habitat: HabitatStyle,
+}
+
+/// Familles d'habitat d'un style (B-02) : le client en choisit une par bâtiment, d'après ses murs,
+/// ses étages et ses voisins. Valeurs : `pierre`, `rangee`, `rapport`, `meuliere`, `pavillon`,
+/// `mas`, `colombages`, `toulousaine`, `chalet`, `creole`, `atlantique`, `barre`.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HabitatStyle {
+    /// Maison ancienne : murs de pierre, de brique ou de bois, ou inconnus.
+    pub ancienne: String,
+    /// Maison récente : murs de béton ou d'aggloméré.
+    pub recente: String,
+    /// Maison de ville, étroite, prise entre deux voisines.
+    pub ville: String,
+    /// Immeuble ancien.
+    pub immeuble: String,
+    /// Immeuble récent : béton, toit-terrasse, ou beaucoup d'étages.
+    pub ensemble: String,
+}
+
+impl Default for HabitatStyle {
+    fn default() -> HabitatStyle {
+        let [ancienne, recente, ville, immeuble, ensemble] =
+            Habitat::default().rangs().map(|k| HABITATS[usize::from(k)].to_owned());
+        HabitatStyle { ancienne, recente, ville, immeuble, ensemble }
+    }
+}
+
+impl HabitatStyle {
+    fn champs(&self) -> [(&'static str, &str); 5] {
+        [
+            ("ancienne", &self.ancienne),
+            ("recente", &self.recente),
+            ("ville", &self.ville),
+            ("immeuble", &self.immeuble),
+            ("ensemble", &self.ensemble),
+        ]
+    }
+
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        for (nom, id) in self.champs() {
+            if habitat(id).is_none() {
+                erreurs.push(format!("habitat.{nom} : famille « {id} » inconnue ({})", HABITATS.join(", ")));
+            }
+        }
+    }
+
+    /// Compilé en rangs dans `beta1_common::affichage::HABITATS` ; une famille inconnue, déjà
+    /// refusée par `verifier`, prend le rang 0.
+    pub fn compiler(&self) -> Habitat {
+        let [ancienne, recente, ville, immeuble, ensemble] = self.champs().map(|(_, id)| habitat(id).unwrap_or(0));
+        Habitat { ancienne, recente, ville, immeuble, ensemble }
+    }
 }
 
 /// Façades d'un style (B-02) : dessinées par le shader du client.
@@ -199,6 +256,7 @@ impl Style {
             }
         }
         self.facade.verifier(erreurs);
+        self.habitat.verifier(erreurs);
         let listes = self.murs.listes().map(|(n, l)| (format!("murs.{n}"), l));
         let toits = self.toits.listes().map(|(n, l)| (format!("toits.{n}"), l));
         for (nom, l) in listes.into_iter().chain(toits) {
@@ -211,5 +269,23 @@ impl Style {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn habitats() {
+        let mut h = HabitatStyle::default();
+        assert_eq!(h.compiler(), Habitat::default());
+        let mut erreurs = Vec::new();
+        h.verifier(&mut erreurs);
+        assert!(erreurs.is_empty(), "{erreurs:?}");
+        h.ville = "igloo".into();
+        h.verifier(&mut erreurs);
+        assert_eq!(erreurs.len(), 1);
+        assert!(erreurs[0].starts_with("habitat.ville : famille « igloo » inconnue (pierre, "), "{}", erreurs[0]);
     }
 }

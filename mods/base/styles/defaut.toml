@@ -31,3 +31,11 @@ volets_fermes = 0.2
 vitres_brisees = 0.06
 fenetres_murees = 0.04
 balcons = 0.0
+
+# Familles d'habitat : maison ancienne, récente, de ville ; immeuble ancien, récent.
+[style.habitat]
+ancienne = "pierre"
+recente = "pavillon"
+ville = "pierre"
+immeuble = "rapport"
+ensemble = "barre"

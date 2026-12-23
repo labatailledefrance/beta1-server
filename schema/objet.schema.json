@@ -1970,6 +1970,40 @@
         "membres"
       ]
     },
+    "HabitatStyle": {
+      "description": "Familles d'habitat d'un style (B-02) : le client en choisit une par bâtiment, d'après ses murs,\nses étages et ses voisins. Valeurs : `pierre`, `rangee`, `rapport`, `meuliere`, `pavillon`,\n`mas`, `colombages`, `toulousaine`, `chalet`, `creole`, `atlantique`, `barre`.",
+      "type": "object",
+      "properties": {
+        "ancienne": {
+          "description": "Maison ancienne : murs de pierre, de brique ou de bois, ou inconnus.",
+          "type": "string"
+        },
+        "ensemble": {
+          "description": "Immeuble récent : béton, toit-terrasse, ou beaucoup d'étages.",
+          "type": "string"
+        },
+        "immeuble": {
+          "description": "Immeuble ancien.",
+          "type": "string"
+        },
+        "recente": {
+          "description": "Maison récente : murs de béton ou d'aggloméré.",
+          "type": "string"
+        },
+        "ville": {
+          "description": "Maison de ville, étroite, prise entre deux voisines.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ancienne",
+        "recente",
+        "ville",
+        "immeuble",
+        "ensemble"
+      ]
+    },
     "HopitalCampagne": {
       "description": "Ce qu'un hôpital de campagne a de plus qu'une autre construction (A-18).",
       "type": "object",
@@ -3884,7 +3918,7 @@
       ]
     },
     "Style": {
-      "description": "Style régional des bâtiments (B-02) : les départements qu'il couvre et ses\nteintes. Le style `defaut` (obligatoire) ne cite aucun département et\ncouvre tous les autres ; un département est dans un seul style.",
+      "description": "Style régional des bâtiments (B-02) : les départements qu'il couvre, ses\nteintes et ses familles d'habitat. Le style `defaut` (obligatoire) ne cite aucun département et\ncouvre tous les autres ; un département est dans un seul style.",
       "type": "object",
       "properties": {
         "departements": {
@@ -3898,6 +3932,10 @@
         "facade": {
           "description": "Façades ; absente : valeurs de départ (travées de 3 m, un volet fermé sur cinq).",
           "$ref": "#/$defs/FacadeStyle"
+        },
+        "habitat": {
+          "description": "Familles d'habitat ; absentes : celles du style `defaut` de `base`.",
+          "$ref": "#/$defs/HabitatStyle"
         },
         "murs": {
           "description": "Teintes des murs.",

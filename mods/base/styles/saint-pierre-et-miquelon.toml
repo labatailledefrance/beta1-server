@@ -29,3 +29,10 @@ volets_fermes = 0.1
 vitres_brisees = 0.06
 fenetres_murees = 0.04
 balcons = 0.0
+
+[style.habitat]
+ancienne = "atlantique"
+recente = "atlantique"
+ville = "atlantique"
+immeuble = "atlantique"
+ensemble = "barre"
