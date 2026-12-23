@@ -1,8 +1,9 @@
 #:schema ../../../schema/objet.schema.json
 # Marquage des routes (C-09) : nombres de l'Instruction interministérielle sur la signalisation
-# routière, 7e partie, « Marques sur chaussées » (version consolidée VC20250404), en mètres.
-# Les règles sont dans le client, qui trace les lignes ; ces nombres sont de l'affichage, hors du
-# hash d'état. Valeurs de P-28.
+# routière, 7e partie, « Marques sur chaussées » (version consolidée VC20250404), en mètres, puis
+# ceux du profil en long, des ponts générés, des têtes de tunnel et des voies ferrées. Les règles
+# sont dans le client, qui trace les lignes et bâtit les ouvrages ; ces nombres sont de
+# l'affichage, hors du hash d'état. Valeurs de P-28.
 [marquage]
 # Pas de ligne axiale sous cette largeur de chaussée (art. 114).
 axe_min = 5.2
@@ -60,3 +61,39 @@ feux = 0.15
 longueur = 2.5
 bande = 0.5
 vide = 0.6
+
+# Profil en long des routes au sol, tabliers et piles des ponts générés.
+[marquage.ouvrages]
+# Demi-fenêtre du lissage du relief le long d'une route.
+lissage = 14.0
+# Longueur du raccord d'une route au sol à un tablier.
+rampe = 40.0
+# Épaisseur d'un tablier.
+tablier = 1.4
+# Portée visée entre deux piles.
+portee = 32.0
+
+# Garde-corps : hauteur au-dessus du tablier.
+[marquage.ouvrages.garde_corps]
+hauteur = 1.0
+epaisseur = 0.25
+
+# Pile : épaisseur le long du pont ; largeur, une part de celle du tablier, entre deux bornes.
+[marquage.ouvrages.pile]
+epaisseur = 1.6
+part = 0.6
+largeur_min = 1.5
+largeur_max = 12.0
+
+# Tête de tunnel : hauteur au-dessus de la chaussée, épaisseur le long de la route, débord de
+# part et d'autre de la chaussée, hauteur du linteau.
+[marquage.ouvrages.tunnel]
+hauteur = 6.5
+epaisseur = 1.2
+debord = 1.5
+linteau = 1.5
+
+# Voies ferrées : largeur du ballast d'une voie seule, entraxe de deux voies.
+[marquage.ouvrages.rails]
+ballast = 3.2
+entraxe = 4.5

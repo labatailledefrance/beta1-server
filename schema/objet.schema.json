@@ -1857,6 +1857,25 @@
         }
       ]
     },
+    "GardeCorps": {
+      "description": "Garde-corps d'un pont : hauteur au-dessus du tablier, épaisseur.",
+      "type": "object",
+      "properties": {
+        "epaisseur": {
+          "type": "number",
+          "format": "double"
+        },
+        "hauteur": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "hauteur",
+        "epaisseur"
+      ]
+    },
     "Groupe": {
       "description": "Groupe ad hoc placé au départ (D-01) : le premier membre commande ; une organisation réelle\nse pose plutôt en formation.",
       "type": "object",
@@ -2210,6 +2229,10 @@
           "description": "Modulations des lignes : [trait, vide] (m, art. 113-1 B).",
           "$ref": "#/$defs/Modulations"
         },
+        "ouvrages": {
+          "description": "Profil en long, ponts générés, têtes de tunnel et voies ferrées.",
+          "$ref": "#/$defs/OuvragesRoute"
+        },
         "passage": {
           "description": "Passage piéton (m, art. 118).",
           "$ref": "#/$defs/Passage"
@@ -2245,7 +2268,8 @@
         "retrait_rive",
         "transversales",
         "passage",
-        "amont"
+        "amont",
+        "ouvrages"
       ]
     },
     "Modulations": {
@@ -2675,6 +2699,59 @@
       "required": [
         "charge",
         "seuils"
+      ]
+    },
+    "OuvragesRoute": {
+      "description": "Profil en long, ponts générés, têtes de tunnel et voies ferrées (m).",
+      "type": "object",
+      "properties": {
+        "garde_corps": {
+          "description": "Garde-corps.",
+          "$ref": "#/$defs/GardeCorps"
+        },
+        "lissage": {
+          "description": "Demi-fenêtre du lissage du profil en long d'une route au sol.",
+          "type": "number",
+          "format": "double"
+        },
+        "pile": {
+          "description": "Piles.",
+          "$ref": "#/$defs/Pile"
+        },
+        "portee": {
+          "description": "Portée visée entre deux piles.",
+          "type": "number",
+          "format": "double"
+        },
+        "rails": {
+          "description": "Voies ferrées.",
+          "$ref": "#/$defs/Rails"
+        },
+        "rampe": {
+          "description": "Longueur du raccord d'une route au sol à un tablier.",
+          "type": "number",
+          "format": "double"
+        },
+        "tablier": {
+          "description": "Épaisseur d'un tablier.",
+          "type": "number",
+          "format": "double"
+        },
+        "tunnel": {
+          "description": "Têtes de tunnel.",
+          "$ref": "#/$defs/TeteTunnel"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "lissage",
+        "rampe",
+        "tablier",
+        "portee",
+        "garde_corps",
+        "pile",
+        "tunnel",
+        "rails"
       ]
     },
     "ParametresSante": {
@@ -3342,6 +3419,35 @@
         "vide"
       ]
     },
+    "Pile": {
+      "description": "Pile d'un pont : épaisseur le long du pont ; largeur, une part (0 à 1) de celle du tablier,\nentre deux bornes.",
+      "type": "object",
+      "properties": {
+        "epaisseur": {
+          "type": "number",
+          "format": "double"
+        },
+        "largeur_max": {
+          "type": "number",
+          "format": "double"
+        },
+        "largeur_min": {
+          "type": "number",
+          "format": "double"
+        },
+        "part": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "epaisseur",
+        "part",
+        "largeur_min",
+        "largeur_max"
+      ]
+    },
     "Plan": {
       "description": "Plan (CONSTRUCTIONS.md, 2026-12-13) : un groupe de constructions (poste de combat, FOB)\nque le joueur pose d'un coup, tourné à sa guise ; chaque élément devient un chantier.\nEnregistré depuis l'éditeur de scénario, au format des constructions du scénario, autour\nd'un pivot.",
       "type": "object",
@@ -3393,6 +3499,25 @@
       "required": [
         "hauteur",
         "spots"
+      ]
+    },
+    "Rails": {
+      "description": "Voies ferrées : largeur du ballast d'une voie seule, entraxe de deux voies.",
+      "type": "object",
+      "properties": {
+        "ballast": {
+          "type": "number",
+          "format": "double"
+        },
+        "entraxe": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ballast",
+        "entraxe"
       ]
     },
     "Rectangle": {
@@ -3803,6 +3928,35 @@
       "required": [
         "source",
         "tiles"
+      ]
+    },
+    "TeteTunnel": {
+      "description": "Tête de tunnel : hauteur au-dessus de la chaussée, épaisseur le long de la route, débord de\npart et d'autre de la chaussée, hauteur du linteau.",
+      "type": "object",
+      "properties": {
+        "debord": {
+          "type": "number",
+          "format": "double"
+        },
+        "epaisseur": {
+          "type": "number",
+          "format": "double"
+        },
+        "hauteur": {
+          "type": "number",
+          "format": "double"
+        },
+        "linteau": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "hauteur",
+        "epaisseur",
+        "debord",
+        "linteau"
       ]
     },
     "TileDuMod": {
