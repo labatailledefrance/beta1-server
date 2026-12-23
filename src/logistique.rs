@@ -93,6 +93,9 @@ pub struct Depot {
     /// Utilisable : toujours, sauf une mairie, tant que des zombies sont dans son rayon ou
     /// que sa tile dort ([`reprendre_mairies`]).
     pub libre: bool,
+    /// Construction bâtie dont c'est le dépôt (son numéro, [`ouvrir_depots`]) : dépôt de carburant ou
+    /// de munitions, incinérateur.
+    pub construction: Option<u32>,
     /// Dépôt d'un incinérateur (A-16) : il brûle ses corps ([`bruler`]).
     pub four: Option<Four>,
     /// Soute d'aviation de ce navire (son numéro), qu'elle suit ([`suivre_navires`]) : elle ne
@@ -103,8 +106,6 @@ pub struct Depot {
 /// Ce qu'un dépôt d'incinérateur a de plus (A-16).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Four {
-    /// Numéro de l'incinérateur (une construction).
-    pub site: u32,
     /// Combustion du corps en cours, de 0 à 1.
     pub progres: f32,
 }
@@ -126,6 +127,7 @@ impl Depot {
             sol: false,
             mairie: false,
             libre: true,
+            construction: None,
             four: None,
             navire: None,
         }
@@ -434,7 +436,7 @@ impl Plugin for LogistiquePlugin {
             .init_resource::<Incineres>()
             .add_systems(
                 FixedUpdate,
-                (apporter_corps, decharger_corps, ouvrir_fours, bruler)
+                (apporter_corps, decharger_corps, ouvrir_depots, bruler)
                     .chain()
                     .in_set(Phase::Logistique)
                     .after(deposer_corps)
@@ -1106,8 +1108,7 @@ fn decharger_corps(
     for (u, m, o, c) in liste.iter_mut() {
         let Ordre::Incinerer { site, depuis, .. } = **o else { continue };
         let fin = EtapeFinie { unite: u.numero, depuis };
-        let four =
-            depots.iter_mut().find(|d| d.four.is_some_and(|f| f.site == site) && m.pos.distance(d.pos) <= PORTEE_FOUR);
+        let four = depots.iter_mut().find(|d| d.construction == Some(site) && m.pos.distance(d.pos) <= PORTEE_FOUR);
         let (Some(f), Some(mut d)) = (fret(&catalogue, u), four) else {
             finies.write(fin);
             continue;
@@ -1121,9 +1122,10 @@ fn decharger_corps(
     }
 }
 
-/// Une fois par seconde, chaque incinérateur bâti qui n'a pas encore son dépôt en reçoit un, à
-/// son centre (A-16) : on y porte les corps et le combustible.
-fn ouvrir_fours(
+/// Une fois par seconde, chaque construction bâtie qui a un dépôt et ne l'a pas encore ouvert en
+/// reçoit un, vide, à son centre : dépôt de carburant ou de munitions (D-05), incinérateur (A-16),
+/// où l'on porte les corps et le combustible.
+fn ouvrir_depots(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     constructions: Query<&crate::constructions::Construction>,
@@ -1134,22 +1136,23 @@ fn ouvrir_fours(
     if !tick.0.is_multiple_of(PERIODE_MAIRIES) {
         return;
     }
-    let ouverts: std::collections::BTreeSet<u32> = depots.iter().filter_map(|d| d.four.map(|f| f.site)).collect();
-    let mut fours: Vec<_> = constructions
+    let ouverts: std::collections::BTreeSet<u32> = depots.iter().filter_map(|d| d.construction).collect();
+    let mut nouveaux: Vec<_> = constructions
         .iter()
-        .filter(|c| {
-            c.batie()
-                && !ouverts.contains(&c.numero)
-                && catalogue.construction(c.genre).is_some_and(|t| t.incinerateur.is_some())
+        .filter(|c| c.batie() && !ouverts.contains(&c.numero))
+        .filter_map(|c| {
+            let four = catalogue.construction(c.genre)?.incinerateur.map(|_| Four { progres: 0.0 });
+            let rayon = if four.is_some() { RAYON_SOL } else { catalogue.rayon_depot(c.genre)? };
+            Some((c.numero, c.pos, rayon, four))
         })
         .collect();
-    fours.sort_by_key(|c| c.numero);
-    for c in fours {
+    nouveaux.sort_by_key(|x| x.0);
+    for (construction, pos, rayon, four) in nouveaux {
         let numero = prochain.0;
         prochain.0 += 1;
-        info!("incinérateur {} : dépôt {numero} ouvert", c.numero);
-        let four = Some(Four { site: c.numero, progres: 0.0 });
-        commands.spawn(Depot { four, ..Depot::fixe(numero, c.pos, RAYON_SOL, Vec::new()) });
+        info!("construction {construction} : dépôt {numero} ouvert");
+        let construction = Some(construction);
+        commands.spawn(Depot { construction, four, ..Depot::fixe(numero, pos, rayon, Vec::new()) });
     }
 }
 
@@ -1221,7 +1224,7 @@ fn bruler(
         let Some(mut four) = d.four else { continue };
         let Some(t) = constructions
             .iter()
-            .find(|c| c.numero == four.site)
+            .find(|c| Some(c.numero) == d.construction)
             .and_then(|c| catalogue.construction(c.genre))
             .and_then(|t| t.incinerateur)
         else {
@@ -1381,11 +1384,12 @@ crate::etat::format::sauver_struct!(Depot {
     sol,
     mairie,
     libre,
+    construction,
     four,
     navire
 });
 crate::etat::format::sauver_struct!(EtapeFinie { unite, depuis });
-crate::etat::format::sauver_struct!(Four { site, progres });
+crate::etat::format::sauver_struct!(Four { progres });
 crate::etat::format::sauver_struct!(Cargaison { lots, citerne, emballes, conteneurs, transfert, geste });
 
 #[cfg(test)]

@@ -247,7 +247,7 @@ pub(crate) fn incinerer(
                 demi: t.longueur.hypot(t.largeur) / 2.0,
                 commune: c.commune,
                 portee: i.portee,
-                depot: depots.iter().find(|d| d.four.is_some_and(|f| f.site == site)).map(|d| d.numero),
+                depot: depots.iter().find(|d| d.construction == Some(site)).map(|d| d.numero),
             })
         });
     }

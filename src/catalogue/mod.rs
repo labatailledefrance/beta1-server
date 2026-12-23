@@ -127,6 +127,16 @@ pub struct Catalogue {
     pub donnees: beta1_common::catalogue::Catalogue,
     /// Affichage : envoyé au client, hors du hash d'état (hash d'affichage).
     pub affichage: Affichage,
+    /// Rayon (m) des dépôts bâtis, par type de construction. Hors du catalogue commun : le client
+    /// le reçoit avec chaque dépôt ouvert ([`crate::logistique::Depot`]), qui entre dans le hash d'état.
+    rayons_depots: BTreeMap<IdConstruction, f32>,
+}
+
+impl Catalogue {
+    /// Rayon (m) du dépôt qu'ouvre une construction de ce type, une fois bâtie ; `None` : aucun.
+    pub fn rayon_depot(&self, genre: IdConstruction) -> Option<f32> {
+        self.rayons_depots.get(&genre).copied()
+    }
 }
 
 /// Objet lu, avec son fichier.
@@ -975,7 +985,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     };
     // Ce que la validation laisse passer, le décodage du client l'accepte : sinon, c'est un défaut ici.
     match (beta1_common::catalogue::Catalogue::new(contenu), Affichage::new(affichage)) {
-        (Ok(donnees), Ok(affichage)) => Ok(Catalogue { donnees, affichage }),
+        (Ok(d), Ok(affichage)) => Ok(Catalogue { rayons_depots: rayons_depots(&objets, &d), donnees: d, affichage }),
         (d, a) => {
             for (refus, quoi) in [(d.is_err(), "catalogue"), (a.is_err(), "affichage")] {
                 if refus {
@@ -1115,6 +1125,18 @@ fn compiler_formations(
         }
     }
     formations
+}
+
+/// Rayon des dépôts bâtis, par type de construction ([`Catalogue::rayon_depot`]).
+fn rayons_depots(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    donnees: &beta1_common::catalogue::Catalogue,
+) -> BTreeMap<IdConstruction, f32> {
+    let rayon = |id: &str, lu: &Lu| match &lu.objet {
+        Objet::Construction(c) => Some((donnees.id_construction(id)?, c.depot.as_ref()?.rayon as f32)),
+        _ => None,
+    };
+    objets.iter().filter_map(|((_, id), lu)| rayon(id, lu)).collect()
 }
 
 /// Chaque objet a son nom affiché ; sauf les styles et le marquage, de l'affichage pur : leur

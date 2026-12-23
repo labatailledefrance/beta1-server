@@ -1,7 +1,7 @@
 //! Chaîne 1 (logistique, D-03, D-05) : un groupe à court de munitions lève l'alerte, un
 //! camion charge au dépôt, le rejoint et le ravitaille en dépôt mobile ; déchargement au
-//! sol (dépôt au sol) et dans un dépôt ; réapprovisionnement au dépôt ; emballage sur palettes et
-//! en conteneurs, déballage et transvasement ; déterminisme.
+//! sol (dépôt au sol), dans un dépôt et dans un dépôt bâti ; réapprovisionnement au dépôt ;
+//! emballage sur palettes et en conteneurs, déballage et transvasement ; déterminisme.
 
 mod commun;
 
@@ -278,6 +278,55 @@ fn decharger_au_sol_puis_au_depot() {
     let apres = depots(&mut a)[0].quantite(f34);
     // Le camion a peut-être refait son plein au dépôt : au moins 150 L rendus.
     assert!(apres > avant + 150.0, "{avant} → {apres}");
+}
+
+/// Dépôt de carburant et dépôt de munitions bâtis au départ, à 150 m au nord et à l'est de celui
+/// du scénario.
+const DEPOTS_BATIS: &str = r#"
+[[scenario.constructions]]
+type = "depot-carburant"
+zone = "LAMB93"
+x = 146690.0
+y = 6837750.0
+[[scenario.constructions]]
+type = "depot-munitions"
+zone = "LAMB93"
+x = 146840.0
+y = 6837600.0
+"#;
+
+#[test]
+fn un_depot_bati_s_ouvre_vide_et_se_remplit() {
+    let c = catalogue_avec(DEPOTS_BATIS);
+    let rayon = |id: &str| c.rayon_depot(c.id_construction(id).unwrap());
+    assert_eq!(rayon("tente"), None);
+    let rayons = [rayon("depot-carburant").unwrap(), rayon("depot-munitions").unwrap()];
+    let mut a = monde_de(c, 2);
+    app::avancer_de(&mut a, 60);
+    // Un dépôt chacun, au rayon du catalogue, qui reste ouvert vide.
+    let ouverts: Vec<Depot> = depots(&mut a).into_iter().filter(|d| d.construction.is_some()).collect();
+    assert_eq!(ouverts.iter().map(|d| d.rayon).collect::<Vec<_>>(), rayons);
+    assert!(ouverts.iter().all(|d| d.stocks.is_empty() && !d.sol && d.libre && d.four.is_none()), "{ouverts:?}");
+    // Le camion (numéroté après les deux constructions) y porte des cartouches : leur emprise
+    // ferme le passage, il s'arrête à portée.
+    let (cartouches, vers) = (ressource(&a, "cartouche-5-56x45"), ouverts[1].numero);
+    let camion = GBC + 2;
+    ordonner(
+        &mut a,
+        vec![camion],
+        Consigne::Charger {
+            depot: 0,
+            ressource: cartouches.0,
+            quantite: 1000.0,
+            vers: Destination::Depot(vers),
+            navette: false,
+        },
+    );
+    jusqu_a(&mut a, 6000, |a| matches!(ordre(a, camion), Ordre::Charger { etape: Etape::Dechargement, .. }));
+    jusqu_a(&mut a, 2000, |a| ordre(a, camion) == Ordre::Tenir);
+    let munitions = depots(&mut a).into_iter().find(|d| d.numero == vers).unwrap();
+    assert!((munitions.quantite(cartouches) - 1000.0).abs() < 0.1, "{munitions:?}");
+    assert_eq!(depots(&mut a).len(), 3, "ni dépôt au sol, ni second dépôt pour la même construction");
 }
 
 #[test]
