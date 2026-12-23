@@ -1,0 +1,72 @@
+#:schema ../../../schema/objet.schema.json
+# Pont de Normandie (A29, 1995), du Havre à Honfleur : pont à haubans, travée centrale de 856 m,
+# pylônes de béton en Y inversé de 214 m, 184 haubans (Structurae). Travées des viaducs d'accès :
+# 27,75 + 32,5 + 9 × 43,5 + 96 m au sud, 96 + 14 × 43,5 + 32,5 m au nord, à vérifier.
+# Axe : milieu des chaussées de la BD TOPO, à leur altitude.
+[grand_ouvrage]
+ponts = [13963953, 66469668]
+zone = "LAMB93"
+axe = [
+    [502287.6, 6928305.8, 21.0],
+    [502258.3, 6928840.0, 53.6],
+    [502254.7, 6928904.9, 57.2],
+    [502248.6, 6929014.8, 61.7],
+    [502238.2, 6929199.5, 66.9],
+    [502236.3, 6929234.5, 67.2],
+    [502223.0, 6929479.1, 64.9],
+    [502216.2, 6929603.9, 60.1],
+    [502213.8, 6929648.9, 57.9],
+    [502200.5, 6929883.5, 43.8],
+    [502192.9, 6930023.3, 35.1],
+    [502181.4, 6930228.1, 21.6],
+    [502172.6, 6930387.8, 13.2],
+    [502170.1, 6930432.3, 11.6],
+]
+travees = [
+    27.75, 32.5, 43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 96.0, 856.0, 96.0, 43.5,
+    43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 32.5,
+]
+
+[[grand_ouvrage.poutres]]
+appuis = [0, 29]
+largeur = 22.3
+hauteur = 3.0
+teinte = "#c4c0b4"
+
+[[grand_ouvrage.piles]]
+appuis = [1, 28]
+haut = [2.6, 9.0]
+bas = [3.0, 10.0]
+fond = -10.0
+teinte = "#c4c0b4"
+
+[[grand_ouvrage.pylones]]
+appuis = [12, 13]
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, 23.0, -68.0]
+a = [0.0, 2.6, 92.0]
+sections = [[10.0, 7.0], [6.5, 5.0]]
+miroir = [true, false]
+teinte = "#c4c0b4"
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, 0.0, 88.0]
+a = [0.0, 0.0, 157.0]
+sections = [[6.5, 9.0], [5.0, 5.0]]
+teinte = "#c4c0b4"
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, -14.5, -6.0]
+a = [0.0, 14.5, -6.0]
+sections = [[7.0, 5.0], [7.0, 5.0]]
+teinte = "#c4c0b4"
+
+[grand_ouvrage.pylones.haubans]
+nombre = [23, 23]
+premier = 25.0
+pas = [14.5, 17.9]
+tete = [96.0, 152.0]
+ecart = [10.4, 1.6]
+diametre = 0.25
+teinte = "#d8d8d4"

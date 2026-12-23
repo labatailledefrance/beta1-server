@@ -260,7 +260,7 @@ fn horloge(depart: Option<i64>, reprise: Option<u64>) -> Horloge {
 fn lancer_routes(args: &Args, catalogue: &catalogue::Catalogue) -> routes::Chargement {
     match (&args.tiles, args.check || args.determinism.is_some()) {
         (Some(d), false) if d.join("graphe.bin").is_file() => {
-            routes::Chargement::lancer(d.join("graphe.bin"), catalogue.itineraires().to_vec())
+            routes::Chargement::lancer(d.join("graphe.bin"), catalogue)
         }
         _ => routes::Chargement::default(),
     }

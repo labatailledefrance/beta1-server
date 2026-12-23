@@ -105,14 +105,14 @@ impl fmt::Display for Erreurs {
 impl std::error::Error for Erreurs {}
 
 pub use beta1_common::catalogue::{
-    AeronefInitial, ArmeDeBord, Categorie, Charge, ClasseItineraire, ConstructionInitiale, DepotInitial, Dotation,
-    Echelon, Eclats, ElementFormation, ElementPlan, Emballages, Emplacement, FormationInitiale, Fret, Gabarit,
-    GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdFormation, IdItineraire,
-    IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, Incinerateur, LargageFret, MAX_EFFECTIF_FORMATION,
-    MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial, Plan, PontEnvol, Regiment, ReglesSante, Scenario,
-    SnleInitial, StocksLieux, SurchargeMaree, Textes, TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible,
-    TypeConstruction, TypeFormation, TypeNavire, TypeOuvrage, TypeRessource, TypeUnite, TypeZombie, UniteCompte,
-    VoilureFixe, identifiant_valide,
+    AeronefInitial, ArmeDeBord, Categorie, Charge, ChargePont, ClasseItineraire, ConstructionInitiale, DepotInitial,
+    Dotation, Echelon, Eclats, ElementFormation, ElementPlan, Emballages, Emplacement, FormationInitiale, Fret,
+    Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdFormation,
+    IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, Incinerateur, LargageFret,
+    MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial, Plan, PontEnvol, Regiment,
+    ReglesSante, Scenario, SnleInitial, StocksLieux, SurchargeMaree, Textes, TirIndirect, TypeAeronef, TypeArme,
+    TypeBombe, TypeCombustible, TypeConstruction, TypeFormation, TypeNavire, TypeOuvrage, TypeRessource, TypeUnite,
+    TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
 };
 use beta1_common::catalogue::{Chargement, cap_scenario};
 
@@ -270,6 +270,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::Unite(_)
             | Objet::Style(_)
             | Objet::Marquage(_)
+            | Objet::GrandOuvrage(_)
             | Objet::SurchargeMaree(_)
             | Objet::Sante(_)
             | Objet::Emballages(_)
@@ -957,7 +958,10 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     if zombies.len() > u16::MAX as usize {
         erreurs.ajouter(racine, "plus de 65 535 types de zombies");
     }
-    let affichage = compiler_styles(&objets, racine, &mut erreurs);
+    let mut affichage = compiler_styles(&objets, racine, &mut erreurs);
+    let charges_ponts;
+    (affichage.grands_ouvrages, charges_ponts) = compiler_grands_ouvrages(&objets, &mut erreurs);
+    let surcharges_marees = compiler_surcharges_marees(&objets, &mut erreurs);
     if !erreurs.vide() {
         return Err(erreurs);
     }
@@ -977,16 +981,28 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         navires,
         constructions,
         plans,
-        surcharges_marees: compiler_surcharges_marees(&objets, &mut erreurs),
+        surcharges_marees,
+        charges_ponts,
         regiments,
         formations,
         sante,
         textes,
     };
-    // Ce que la validation laisse passer, le décodage du client l'accepte : sinon, c'est un défaut ici.
+    assembler(contenu, affichage, &objets, racine)
+}
+
+/// Catalogue des données compilées. Ce que la validation laisse passer, le décodage du client
+/// l'accepte : sinon, c'est un défaut du serveur.
+fn assembler(
+    contenu: Contenu,
+    affichage: aff::Contenu,
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    racine: &Path,
+) -> Result<Catalogue, Erreurs> {
     match (beta1_common::catalogue::Catalogue::new(contenu), Affichage::new(affichage)) {
-        (Ok(d), Ok(affichage)) => Ok(Catalogue { rayons_depots: rayons_depots(&objets, &d), donnees: d, affichage }),
+        (Ok(d), Ok(affichage)) => Ok(Catalogue { rayons_depots: rayons_depots(objets, &d), donnees: d, affichage }),
         (d, a) => {
+            let mut erreurs = Erreurs::default();
             for (refus, quoi) in [(d.is_err(), "catalogue"), (a.is_err(), "affichage")] {
                 if refus {
                     erreurs
@@ -1139,11 +1155,12 @@ fn rayons_depots(
     objets.iter().filter_map(|((_, id), lu)| rayon(id, lu)).collect()
 }
 
-/// Chaque objet a son nom affiché ; sauf les styles et le marquage, de l'affichage pur : leur
-/// nom entrerait dans les textes, donc dans le hash d'état ; et les règles (marée, santé).
+/// Chaque objet a son nom affiché ; sauf les styles, le marquage et les grands ouvrages, de
+/// l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; et les règles
+/// (marée, santé).
 fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
     for ((genre, id), lu) in objets {
-        if matches!(*genre, "style" | "marquage" | "surcharge_maree" | "sante" | "emballages") {
+        if matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "surcharge_maree" | "sante" | "emballages") {
             continue;
         }
         let cle = format!("{genre}-{id}");
@@ -1303,7 +1320,7 @@ fn compiler_styles(
     if !styles.iter().any(|s| s.id == aff::DEFAUT) {
         erreurs.ajouter(racine, format!("style « {} » absent (styles/{}.toml)", aff::DEFAUT, aff::DEFAUT));
     }
-    // Modèles 3D des unités, des aéronefs et des constructions : triés par (genre, identifiant), comme la table.
+    // Modèles 3D des unités, aéronefs, constructions et ressources : triés par (genre, identifiant), comme la table.
     let mut modeles = Vec::new();
     for ((_, id), lu) in objets {
         let (genre, modele) = match &lu.objet {
@@ -1311,6 +1328,7 @@ fn compiler_styles(
             Objet::Aeronef(a) => (aff::GenreModele::Aeronef, &a.modele),
             Objet::Navire(n) => (aff::GenreModele::Navire, &n.modele),
             Objet::Construction(c) => (aff::GenreModele::Construction, &c.modele),
+            Objet::Ressource(r) => (aff::GenreModele::Ressource, &r.modele),
             _ => continue,
         };
         if let Some(m) = modele {
@@ -1329,7 +1347,29 @@ fn compiler_styles(
         }
         marquage = m.compiler();
     }
-    aff::Contenu { styles, modeles, marquage }
+    aff::Contenu { styles, modeles, marquage, grands_ouvrages: Vec::new() }
+}
+
+/// Grands ouvrages (C-09), dans l'ordre des identifiants, et les charges limites qu'ils donnent
+/// (B-03), par pont croissant ; un pont n'est que dans un ouvrage.
+fn compiler_grands_ouvrages(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    erreurs: &mut Erreurs,
+) -> (Vec<aff::grands_ouvrages::GrandOuvrage>, Vec<ChargePont>) {
+    let mut deja: BTreeMap<u64, &String> = BTreeMap::new();
+    let (mut ouvrages, mut charges) = (Vec::new(), Vec::new());
+    for ((_, id), lu) in objets {
+        let Objet::GrandOuvrage(o) = &lu.objet else { continue };
+        for &pont in &o.ponts {
+            if let Some(autre) = deja.insert(pont, id) {
+                erreurs.ajouter(&lu.chemin, format!("pont {pont} déjà dans « {autre} »"));
+            }
+            charges.extend(o.charge.map(|charge_t| ChargePont { pont, charge_t }));
+        }
+        ouvrages.push(o.compiler(id));
+    }
+    charges.sort_unstable_by_key(|c| c.pont);
+    (ouvrages, charges)
 }
 
 /// Liste les fichiers d'un mod (chemins relatifs), sauf `mod.toml` ; refuse ce qui n'a rien à y faire.

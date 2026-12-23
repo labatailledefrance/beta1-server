@@ -1,0 +1,76 @@
+#:schema ../../../schema/objet.schema.json
+# Pont Albert-Louppe (1930, Eugène Freyssinet), à côté du pont de l'Iroise : trois arcs de béton de
+# 186 m sous un tablier en treillis à deux niveaux. Fermé aux véhicules à moteur depuis 2019.
+# Clés des arcs relevées sur la photographie aérienne ; hauteurs de l'arc et du tablier à vérifier.
+# Axe : milieu des chaussées de la BD TOPO, à leur altitude.
+[grand_ouvrage]
+ponts = [23279418]
+zone = "LAMB93"
+axe = [
+    [152805.3, 6835709.1, 27.7],
+    [152826.8, 6835658.4, 34.2],
+    [152844.0, 6835616.8, 37.5],
+    [152850.0, 6835603.0, 38.1],
+    [152885.9, 6835520.4, 38.3],
+    [153041.2, 6835156.6, 37.8],
+    [153078.6, 6835069.1, 38.3],
+    [153088.0, 6835045.9, 37.6],
+    [153118.5, 6834971.8, 37.3],
+    [153128.0, 6834954.2, 38.6],
+    [153144.8, 6834929.3, 38.7],
+    [153154.8, 6834918.1, 38.8],
+    [153162.4, 6834911.6, 38.6],
+]
+travees = [37.75, 37.75, 37.75, 37.75, 187.5, 187.5, 187.5, 40.6, 40.6, 40.6, 40.6]
+
+[[grand_ouvrage.poutres]]
+appuis = [0, 11]
+largeur = 9.0
+hauteur = 7.0
+treillis = true
+teinte = "#a9a498"
+
+[[grand_ouvrage.piles]]
+appuis = [1, 3]
+haut = [2.0, 8.0]
+bas = [2.6, 9.0]
+fond = -10.0
+teinte = "#a9a498"
+
+[[grand_ouvrage.piles]]
+appuis = [4, 7]
+haut = [5.0, 9.0]
+bas = [10.0, 14.0]
+fond = -20.0
+teinte = "#a9a498"
+
+[[grand_ouvrage.piles]]
+appuis = [8, 10]
+haut = [2.0, 8.0]
+bas = [2.6, 9.0]
+fond = -10.0
+teinte = "#a9a498"
+
+[[grand_ouvrage.arcs]]
+appuis = [4, 5]
+altitudes = [1.0, 31.0]
+epaisseurs = [5.0, 5.0]
+largeurs = [9.5, 9.5]
+montants = 12.5
+teinte = "#a9a498"
+
+[[grand_ouvrage.arcs]]
+appuis = [5, 6]
+altitudes = [1.0, 31.0]
+epaisseurs = [5.0, 5.0]
+largeurs = [9.5, 9.5]
+montants = 12.5
+teinte = "#a9a498"
+
+[[grand_ouvrage.arcs]]
+appuis = [6, 7]
+altitudes = [1.0, 31.0]
+epaisseurs = [5.0, 5.0]
+largeurs = [9.5, 9.5]
+montants = 12.5
+teinte = "#a9a498"

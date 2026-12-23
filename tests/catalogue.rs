@@ -179,12 +179,116 @@ fn styles_refuses() {
     refuse(&d, &["base"], "département D029 déjà dans le style « bretagne »");
 }
 
+/// Pont suspendu de 300 m, sur un pont de la BD TOPO ; `{plus}` : lignes de l'ouvrage.
+const GRAND_OUVRAGE: &str = "[grand_ouvrage]
+ponts = [7]
+zone = \"LAMB93\"
+axe = [[500000.0, 6800000.0, 50.0], [500300.0, 6800000.0, 52.0]]
+travees = [50.0, 200.0, 50.0]
+{plus}
+
+[[grand_ouvrage.poutres]]
+appuis = [0, 3]
+largeur = 12.0
+hauteur = 2.5
+teinte = \"#a9a498\"
+
+[[grand_ouvrage.pylones]]
+appuis = [1, 2]
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, 7.0, -60.0]
+a = [0.0, 6.0, 40.0]
+sections = [[4.0, 3.0], [3.0, 2.0]]
+miroir = [true, false]
+teinte = \"#a9a498\"
+
+[grand_ouvrage.suspension]
+pylones = [1, 2]
+ancrages = [0, 3]
+tete = 90.0
+milieu = 3.0
+ecart = 6.0
+pas = 10.0
+diametres = [0.5, 0.1]
+teinte = \"#d8d8d4\"
+";
+
+/// Les ouvrages de `base` sont lus, en centimètres, et hors du hash d'état ; une charge limite
+/// écrite à la main y entre (B-03).
+#[test]
+fn grands_ouvrages() {
+    let base = charger(&mods_du_depot(), &["base"]).unwrap();
+    let millau = base.affichage.grands_ouvrages().iter().find(|o| o.id == "viaduc-de-millau").unwrap();
+    assert_eq!((millau.ponts.as_slice(), millau.piles.len()), ([240107924].as_slice(), 1));
+    let d = dossier();
+    mod_valide(&d, "base", &[]);
+    let avant = charger(&d, &["base"]).unwrap();
+    ecrire(&d, "base/grands-ouvrages/pont.toml", &GRAND_OUVRAGE.replace("{plus}", ""));
+    let sans = charger(&d, &["base"]).unwrap();
+    assert_eq!(avant.hash(), sans.hash(), "un ouvrage ne change pas le hash du catalogue");
+    let o = &sans.affichage.grands_ouvrages()[0];
+    assert_eq!((o.axe[1], o.travees[1]), ([50_030_000, 680_000_000, 5_200], 20_000));
+    assert_eq!((o.pylones[0].barres[0].de, o.suspension.unwrap().tete), ([0, 700, -6_000], 9_000));
+    assert!(sans.charges_ponts().is_empty());
+    ecrire(&d, "base/grands-ouvrages/pont.toml", &GRAND_OUVRAGE.replace("{plus}", "charge = 40"));
+    let avec = charger(&d, &["base"]).unwrap();
+    assert_eq!((avec.charge_pont(7), avec.charge_pont(8)), (Some(40), None));
+    assert_ne!(sans.hash(), avec.hash(), "une charge change le hash du catalogue");
+}
+
+/// Une tile surchargée deux fois est refusée (A-11) : les refus des marées comptent comme les autres.
+#[test]
+fn surcharges_de_maree_refusees() {
+    let d = dossier();
+    mod_valide(&d, "base", &[]);
+    let maree = "[surcharge_maree]\nsource = { zone = \"LAMB93\", x = 124, y = 6834 }\n\
+                 tiles = [{ zone = \"LAMB93\", x = [141, 142], y = [6820, 6820] }]\n";
+    ecrire(&d, "base/marees/a.toml", maree);
+    ecrire(&d, "base/marees/b.toml", maree);
+    refuse(&d, &["base"], "déjà surchargée par « a »");
+}
+
+#[test]
+fn grands_ouvrages_refuses() {
+    let ouvrage = GRAND_OUVRAGE.replace("{plus}", "");
+    for (de, a, attendu) in [
+        ("travees = [50.0, 200.0, 50.0]", "travees = [50.0, 250.0, 50.0]", "350 m en tout, pour un axe de 300 m"),
+        ("appuis = [0, 3]", "appuis = [0, 4]", "appuis hors de l'ouvrage"),
+        ("ponts = [7]", "ponts = [7, 7]", "pont en double"),
+        ("largeur = 12.0", "largeur = 0.0", "poutres = 0 hors des bornes"),
+        ("#d8d8d4", "blanc", "suspension.teinte : « blanc » n'est pas une couleur"),
+        ("hauteur = 2.5", "epaisseur = 2.5", "epaisseur"),
+    ] {
+        let d = dossier();
+        mod_valide(&d, "base", &[]);
+        assert_eq!(ouvrage.matches(de).count(), 1, "{de}");
+        ecrire(&d, "base/grands-ouvrages/pont.toml", &ouvrage.replace(de, a));
+        refuse(&d, &["base"], attendu);
+    }
+    let d = dossier();
+    mod_valide(&d, "base", &[]);
+    ecrire(&d, "base/grands-ouvrages/a.toml", &ouvrage);
+    ecrire(&d, "base/grands-ouvrages/b.toml", &ouvrage);
+    refuse(&d, &["base"], "pont 7 déjà dans « a »");
+}
+
 #[test]
 fn schema_a_jour() {
     let dossier = Path::new(env!("CARGO_MANIFEST_DIR")).join("schema");
     for (nom, contenu) in catalogue::schemas() {
         let versionne = std::fs::read_to_string(dossier.join(nom)).unwrap_or_default();
-        assert!(versionne == contenu, "schema/{nom} n'est pas à jour : cargo run -- --schema schema");
+        // Ce qui manque, de la première à la dernière différence : la CI est seule à le régénérer.
+        let (a, b): (Vec<&str>, Vec<&str>) = (versionne.lines().collect(), contenu.lines().collect());
+        let debut = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+        let fin = a[debut..].iter().rev().zip(b[debut..].iter().rev()).take_while(|(x, y)| x == y).count();
+        assert!(
+            versionne == contenu,
+            "schema/{nom} n'est pas à jour (cargo run -- --schema schema) ; ligne {}, versionné :\n{}\nattendu :\n{}",
+            debut + 1,
+            a[debut..a.len() - fin].join("\n"),
+            b[debut..b.len() - fin].join("\n")
+        );
     }
 }
 
@@ -257,6 +361,29 @@ fn ressources() {
     ecrire(&d, "base/armes/hk416f.toml", &arme.replace("\"cartouche-5-56x45\"", "\"f-35\""));
     ecrire(&d, "base/locales/fr/base.ftl", "zombie-ordinaire = Zombie\nressource-f-34 = F-34\narme-hk416f = HK416F\n");
     refuse(&d, &["base"], "munition « f-35 » : aucune ressource de ce nom");
+}
+
+/// La famille de modèles d'une ressource (D-05) part dans l'affichage, hors du hash d'état.
+#[test]
+fn familles_de_modeles_des_ressources() {
+    use beta1_common::affichage::GenreModele::Ressource;
+    let base = charger(&mods_du_depot(), &["base"]).unwrap();
+    assert_eq!(base.affichage.modele(Ressource, "obus-155-explosif"), Some("obus"));
+    assert_eq!(base.affichage.modele(Ressource, "conteneurs-maritimes-20-pieds"), Some("conteneur-20"));
+    assert_eq!(base.affichage.modele(Ressource, "gazole-routier"), Some("futs"));
+    assert_eq!(base.affichage.modele(Ressource, "eau-non-potable"), None);
+    let d = dossier();
+    mod_valide(&d, "base", &[]);
+    let bois = "[ressource]\nunite = \"kilogramme\"\nmasse = 1.0\nvolume = 2.0\n";
+    ecrire(&d, "base/ressources/bois.toml", bois);
+    ecrire(&d, "base/locales/fr/base.ftl", "zombie-ordinaire = Zombie\nressource-bois = Bois\n");
+    let sans = charger(&d, &["base"]).unwrap();
+    ecrire(&d, "base/ressources/bois.toml", &format!("{bois}modele = \"bois\"\n"));
+    let avec = charger(&d, &["base"]).unwrap();
+    assert_eq!(sans.hash(), avec.hash(), "une famille ne change pas le hash du catalogue");
+    assert_ne!(sans.affichage.hash(), avec.affichage.hash(), "elle change le hash d'affichage");
+    ecrire(&d, "base/ressources/bois.toml", &format!("{bois}modele = \"Bois\"\n"));
+    refuse(&d, &["base"], "modele « Bois » invalide");
 }
 
 #[test]

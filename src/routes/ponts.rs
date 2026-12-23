@@ -26,7 +26,7 @@ use beta1_common::nucleaire::PSI;
 use super::coupures::{Cause, Coupures};
 use super::grille::depuis_absolue;
 use super::{Reseau, Routes};
-use beta1_common::catalogue::IMMOBILISE;
+use beta1_common::catalogue::{ChargePont, IMMOBILISE};
 
 use crate::catalogue::Catalogue;
 use crate::explosions::{Eclair, perte};
@@ -63,6 +63,18 @@ impl Ponts {
             .collect();
         self.0.iter().filter(|(_, t)| t.aretes.iter().any(|a| pres.contains(a))).map(|(&k, _)| k).collect()
     }
+}
+
+/// Charges limites écrites à la main (B-03) : elles remplacent, avant toute métrique, celles que
+/// la chaîne estime. Rend le nombre d'ouvrages du graphe qu'elles changent.
+pub fn limiter(g: &mut RoadGraph, charges: &[ChargePont]) -> usize {
+    let mut n = 0;
+    for s in &mut g.structures {
+        let Some(c) = s.bridge.and_then(|b| charges.iter().find(|c| c.pont == b)) else { continue };
+        s.load_t = c.charge_t;
+        n += 1;
+    }
+    n
 }
 
 /// Ponts de la BD TOPO d'une traversée : ceux de ses arêtes, croissants.

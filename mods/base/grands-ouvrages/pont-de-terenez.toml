@@ -1,0 +1,66 @@
+#:schema ../../../schema/objet.schema.json
+# Pont de Térénez (D791, 2011), entrée de la presqu'île de Crozon : pont à haubans courbe, travée
+# centrale de 285 m, rives de 115 m. Pylônes « en lambda » de 100 m inclinés de 15° : le mât passe à
+# côté du tablier et vient au-dessus, une jambe le retient de l'autre côté (AFGC). Côté du mât, nombre
+# et pas des haubans relevés sur la photographie aérienne, à vérifier.
+# Axe : milieu des chaussées de la BD TOPO, à leur altitude.
+[grand_ouvrage]
+ponts = [2340957318]
+zone = "LAMB93"
+axe = [
+    [161888.8, 6821538.9, 39.2],
+    [161890.7, 6821520.6, 39.2],
+    [161891.0, 6821510.9, 39.4],
+    [161890.6, 6821501.7, 39.5],
+    [161888.3, 6821482.2, 39.6],
+    [161886.7, 6821472.3, 39.8],
+    [161879.4, 6821444.3, 40.0],
+    [161869.1, 6821415.8, 40.0],
+    [161849.2, 6821371.5, 39.9],
+    [161835.9, 6821345.0, 40.0],
+    [161821.9, 6821318.8, 40.3],
+    [161804.0, 6821288.9, 40.3],
+    [161790.6, 6821267.8, 40.3],
+    [161785.1, 6821260.0, 40.2],
+    [161761.4, 6821227.9, 40.2],
+    [161733.7, 6821193.2, 40.0],
+    [161722.4, 6821181.5, 40.0],
+    [161710.4, 6821167.5, 40.0],
+    [161688.5, 6821147.6, 39.9],
+    [161685.1, 6821145.0, 39.9],
+    [161663.9, 6821131.1, 39.8],
+    [161652.7, 6821125.3, 39.8],
+    [161644.6, 6821121.9, 39.8],
+]
+travees = [109.0, 285.0, 109.0]
+
+[[grand_ouvrage.poutres]]
+appuis = [0, 3]
+largeur = 13.0
+hauteur = 1.6
+teinte = "#c4c0b4"
+
+[[grand_ouvrage.pylones]]
+appuis = [1, 2]
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, -23.5, -50.0]
+a = [0.0, 4.5, 58.0]
+sections = [[7.0, 5.0], [3.6, 2.6]]
+teinte = "#c4c0b4"
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, 15.0, -50.0]
+a = [0.0, -9.0, -4.0]
+sections = [[6.0, 4.0], [4.0, 3.0]]
+teinte = "#c4c0b4"
+
+[grand_ouvrage.pylones.haubans]
+nombre = [18, 18]
+premier = 12.0
+pas = [5.4, 7.4]
+tete = [32.0, 56.0]
+ecart = [6.0, 0.8]
+decalage = [-2.4, 4.0]
+diametre = 0.2
+teinte = "#d8d8d4"

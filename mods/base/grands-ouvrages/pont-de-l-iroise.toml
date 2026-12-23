@@ -1,0 +1,62 @@
+#:schema ../../../schema/objet.schema.json
+# Pont de l'Iroise (N165, 1994), de Brest à Plougastel-Daoulas : pont à haubans en béton, une
+# seule nappe axiale. Travée centrale de 400 m, pylônes de 83 m au-dessus du tablier, tablier de
+# 23,1 m (Structurae). Nombre et pas des haubans relevés sur la photographie aérienne, à vérifier.
+# Axe : milieu des chaussées de la BD TOPO, à leur altitude.
+[grand_ouvrage]
+ponts = [83297306]
+zone = "LAMB93"
+axe = [
+    [152843.5, 6835764.6, 28.9],
+    [152900.3, 6835675.9, 31.1],
+    [152908.4, 6835663.0, 32.1],
+    [152969.1, 6835565.1, 32.2],
+    [152971.8, 6835560.9, 33.0],
+    [152974.4, 6835556.6, 33.2],
+    [153087.9, 6835373.4, 32.4],
+    [153176.5, 6835233.7, 31.6],
+    [153227.3, 6835152.8, 31.2],
+    [153248.0, 6835118.5, 32.2],
+    [153264.0, 6835092.6, 31.8],
+    [153276.7, 6835072.0, 34.6],
+]
+travees = [200.0, 400.0, 200.0, 17.0]
+
+[[grand_ouvrage.poutres]]
+appuis = [0, 4]
+largeur = 23.1
+hauteur = 3.5
+teinte = "#a9a498"
+
+[[grand_ouvrage.piles]]
+appuis = [1, 2]
+haut = [7.0, 9.0]
+bas = [9.0, 14.0]
+fond = -20.0
+teinte = "#a9a498"
+
+[[grand_ouvrage.piles]]
+appuis = [3, 3]
+haut = [3.0, 10.0]
+bas = [3.0, 10.0]
+fond = -5.0
+teinte = "#a9a498"
+
+[[grand_ouvrage.pylones]]
+appuis = [1, 2]
+sur_pile = true
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, 0.0, -3.0]
+a = [0.0, 0.0, 83.0]
+sections = [[6.0, 3.0], [4.0, 2.4]]
+teinte = "#a9a498"
+
+[grand_ouvrage.pylones.haubans]
+nombre = [25, 25]
+premier = 16.0
+pas = [6.7, 6.9]
+tete = [36.0, 80.0]
+ecart = [0.0, 0.0]
+diametre = 0.25
+teinte = "#d8d8d4"

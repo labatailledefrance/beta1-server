@@ -36,7 +36,7 @@ use std::thread::JoinHandle;
 use bevy::prelude::*;
 
 use crate::app::{Phase, Tick};
-use crate::catalogue::{Catalogue, ClasseItineraire};
+use crate::catalogue::{Catalogue, ChargePont, ClasseItineraire};
 use crate::etat::Inscrire;
 pub use coupures::{Coupures, ReseauModifie};
 pub use reseau::{Accroche, Chemin, PointRoute, Reseau};
@@ -53,10 +53,11 @@ pub struct Routes(pub Option<Arc<Reseau>>);
 pub struct Chargement(Mutex<Option<JoinHandle<Result<Reseau, String>>>>);
 
 impl Chargement {
-    /// Lance le chargement de `graphe` (et du `cch.bin` d'à côté) pour les `classes`
-    /// d'itinéraires, dans un thread à part.
-    pub fn lancer(graphe: PathBuf, classes: Vec<ClasseItineraire>) -> Chargement {
-        match std::thread::Builder::new().name("routes".into()).spawn(move || charger(&graphe, &classes)) {
+    /// Lance le chargement de `graphe` (et du `cch.bin` d'à côté) pour les classes d'itinéraires
+    /// et avec les charges de ponts du `catalogue`, dans un thread à part.
+    pub fn lancer(graphe: PathBuf, catalogue: &Catalogue) -> Chargement {
+        let (classes, charges) = (catalogue.itineraires().to_vec(), catalogue.charges_ponts().to_vec());
+        match std::thread::Builder::new().name("routes".into()).spawn(move || charger(&graphe, &classes, &charges)) {
             Ok(t) => Chargement(Mutex::new(Some(t))),
             Err(e) => {
                 error!("routes : thread de chargement impossible : {e}");
@@ -135,19 +136,22 @@ impl Plugin for RoutesPlugin {
             return;
         }
         let Some(chemin) = self.graphe.clone() else { return };
-        let classes = app.world().resource::<Catalogue>().itineraires().to_vec();
-        *tache = Chargement::lancer(chemin, classes).prendre();
+        *tache = Chargement::lancer(chemin, app.world().resource::<Catalogue>()).prendre();
     }
 }
 
-/// Charge le réseau : graphe, structure CCH (lue à côté, ou construite), personnalisation de
-/// chaque classe d'itinéraire, index.
-fn charger(chemin: &std::path::Path, classes: &[ClasseItineraire]) -> Result<Reseau, String> {
+/// Charge le réseau : graphe et charges de ponts écrites à la main, structure CCH (lue à côté, ou
+/// construite), personnalisation de chaque classe d'itinéraire, index.
+fn charger(chemin: &std::path::Path, classes: &[ClasseItineraire], charges: &[ChargePont]) -> Result<Reseau, String> {
     let debut = std::time::Instant::now();
     let octets = std::fs::read(chemin).map_err(|e| format!("{} : {e}", chemin.display()))?;
-    let graphe = beta1_common::graph::RoadGraph::decode(&octets)
+    let mut graphe = beta1_common::graph::RoadGraph::decode(&octets)
         .map_err(|_| format!("{} : graphe illisible", chemin.display()))?;
     drop(octets);
+    let limites = ponts::limiter(&mut graphe, charges);
+    if !charges.is_empty() {
+        info!("routes : charge limite du mod sur {limites} ouvrages du graphe ({} ponts)", charges.len());
+    }
     // Structure livrée par la chaîne, à côté du graphe (publications récentes).
     let cch = chemin.with_file_name("cch.bin");
     let cch = cch.exists().then_some(cch);

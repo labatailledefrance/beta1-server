@@ -1,0 +1,114 @@
+#:schema ../../../schema/objet.schema.json
+# Pont de Tancarville (N182, 1959) : pont suspendu, travées de 176, 608 et 176 m, pylônes de béton de
+# 123 m, viaduc d'accès de huit travées de 50 m au sud (Structurae). Suspentes et teinte du treillis à
+# vérifier.
+# Axe : milieu des chaussées de la BD TOPO, à leur altitude.
+[grand_ouvrage]
+ponts = [859741]
+zone = "LAMB93"
+axe = [
+    [516699.4, 6932526.6, 20.4],
+    [516215.4, 6933317.8, 60.3],
+    [516061.9, 6933564.8, 57.1],
+    [515944.8, 6933739.8, 54.9],
+]
+travees = [46.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 176.0, 608.0, 176.0, 23.0]
+
+[[grand_ouvrage.poutres]]
+appuis = [0, 9]
+largeur = 14.0
+hauteur = 3.0
+teinte = "#a9a498"
+
+[[grand_ouvrage.poutres]]
+appuis = [9, 12]
+largeur = 16.0
+hauteur = 6.0
+treillis = true
+teinte = "#8f9894"
+
+[[grand_ouvrage.poutres]]
+appuis = [12, 13]
+largeur = 14.0
+hauteur = 3.0
+teinte = "#a9a498"
+
+[[grand_ouvrage.piles]]
+appuis = [1, 8]
+haut = [2.4, 10.0]
+bas = [3.0, 11.0]
+fond = -5.0
+teinte = "#a9a498"
+
+[[grand_ouvrage.piles]]
+appuis = [9, 9]
+haut = [14.0, 16.0]
+bas = [20.0, 18.0]
+fond = -5.0
+teinte = "#a9a498"
+
+[[grand_ouvrage.pylones]]
+appuis = [10]
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, 12.0, -60.0]
+a = [0.0, 8.6, 78.0]
+sections = [[8.0, 5.0], [5.0, 4.0]]
+miroir = [true, false]
+teinte = "#a9a498"
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, -9.0, 75.0]
+a = [0.0, 9.0, 75.0]
+sections = [[4.0, 6.0], [4.0, 6.0]]
+teinte = "#a9a498"
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, -10.0, 35.1]
+a = [0.0, 10.0, 35.1]
+sections = [[4.0, 5.0], [4.0, 5.0]]
+teinte = "#a9a498"
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, -10.0, -10.0]
+a = [0.0, 10.0, -10.0]
+sections = [[4.0, 5.0], [4.0, 5.0]]
+teinte = "#a9a498"
+
+[[grand_ouvrage.pylones]]
+appuis = [11]
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, 12.0, -60.0]
+a = [0.0, 8.6, 66.5]
+sections = [[8.0, 5.0], [5.0, 4.0]]
+miroir = [true, false]
+teinte = "#a9a498"
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, -9.0, 63.5]
+a = [0.0, 9.0, 63.5]
+sections = [[4.0, 6.0], [4.0, 6.0]]
+teinte = "#a9a498"
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, -10.0, 29.9]
+a = [0.0, 10.0, 29.9]
+sections = [[4.0, 5.0], [4.0, 5.0]]
+teinte = "#a9a498"
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, -10.0, -10.0]
+a = [0.0, 10.0, -10.0]
+sections = [[4.0, 5.0], [4.0, 5.0]]
+teinte = "#a9a498"
+
+[grand_ouvrage.suspension]
+pylones = [10, 11]
+ancrages = [9, 12]
+tete = 125.0
+milieu = 3.0
+ecart = 8.6
+pas = 11.0
+diametres = [0.7, 0.14]
+teinte = "#8f9894"

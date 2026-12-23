@@ -1,0 +1,68 @@
+#:schema ../../../schema/objet.schema.json
+# Viaduc de Garabit (Cantal, 1884, Gustave Eiffel) : viaduc ferroviaire de 565 m, arc de fer de 165 m
+# d'ouverture et 52 m de flèche, 122 m au-dessus de la Truyère, accès de maçonnerie (Structurae).
+# Appuis relevés sur la photographie aérienne ; sections à vérifier.
+# Axe : milieu des chaussées de la BD TOPO, à leur altitude.
+[grand_ouvrage]
+ponts = [108048360]
+zone = "LAMB93"
+axe = [
+    [713912.1, 6430886.8, 834.6],
+    [713928.1, 6430825.6, 834.5],
+    [713996.8, 6430592.3, 834.3],
+    [714010.4, 6430548.3, 834.2],
+    [714025.0, 6430496.9, 834.2],
+    [714052.4, 6430404.2, 834.2],
+    [714071.5, 6430337.2, 834.4],
+]
+travees = [51.0, 56.0, 176.0, 55.0, 55.0, 56.0, 56.0, 67.3]
+
+[[grand_ouvrage.poutres]]
+appuis = [0, 1]
+largeur = 7.0
+hauteur = 5.0
+teinte = "#8f8674"
+
+[[grand_ouvrage.poutres]]
+appuis = [1, 7]
+largeur = 6.0
+hauteur = 5.2
+treillis = true
+teinte = "#a5523f"
+
+[[grand_ouvrage.poutres]]
+appuis = [7, 8]
+largeur = 7.0
+hauteur = 5.0
+teinte = "#8f8674"
+
+[[grand_ouvrage.piles]]
+appuis = [1, 1]
+haut = [6.0, 7.0]
+bas = [8.0, 9.0]
+fond = 700.0
+teinte = "#8f8674"
+
+[[grand_ouvrage.piles]]
+appuis = [2, 6]
+haut = [3.0, 5.0]
+bas = [9.0, 17.0]
+fond = 710.0
+treillis = true
+teinte = "#a5523f"
+
+[[grand_ouvrage.piles]]
+appuis = [7, 7]
+haut = [6.0, 7.0]
+bas = [8.0, 9.0]
+fond = 700.0
+teinte = "#8f8674"
+
+[[grand_ouvrage.arcs]]
+appuis = [2, 3]
+altitudes = [768.0, 822.0]
+epaisseurs = [2.0, 10.0]
+largeurs = [20.0, 6.3]
+montants = 24.0
+treillis = true
+teinte = "#a5523f"

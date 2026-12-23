@@ -1,0 +1,68 @@
+#:schema ../../../schema/objet.schema.json
+# Pont Gustave-Flaubert (Rouen, 2008) : pont levant, deux tabliers indépendants de part et d'autre de
+# deux tours de 86 m aux têtes « en papillon », travée levante de 120 m, accès de 404 m au sud et de
+# 145 m au nord (AFGC, Structurae). Montré baissé ; les tabliers sont ceux des tiles. Tours et têtes
+# simplifiées, à vérifier.
+# Axe : milieu des chaussées de la BD TOPO, à leur altitude.
+[grand_ouvrage]
+ponts = [2327228750, 2327228751]
+zone = "LAMB93"
+axe = [
+    [559692.9, 6928407.3, 15.2],
+    [559690.8, 6928431.4, 15.6],
+    [559688.0, 6928456.0, 15.8],
+    [559682.8, 6928490.1, 16.0],
+    [559674.7, 6928528.7, 16.2],
+    [559665.9, 6928562.6, 16.5],
+    [559659.1, 6928586.6, 16.6],
+    [559636.8, 6928658.8, 17.0],
+    [559582.1, 6928831.2, 18.4],
+    [559567.1, 6928879.2, 18.2],
+    [559540.8, 6928960.4, 17.5],
+    [559530.7, 6928988.6, 17.0],
+    [559521.2, 6929011.6, 16.4],
+    [559513.0, 6929029.1, 15.8],
+    [559504.0, 6929046.7, 14.9],
+]
+travees = [57.7, 57.7, 57.7, 57.7, 57.7, 57.7, 57.7, 120.0, 48.3, 48.3, 48.3]
+
+[[grand_ouvrage.piles]]
+appuis = [1, 6]
+haut = [2.6, 5.0]
+bas = [2.6, 5.0]
+fond = -5.0
+ecart = 11.0
+teinte = "#c4c0b4"
+
+[[grand_ouvrage.piles]]
+appuis = [9, 10]
+haut = [2.6, 5.0]
+bas = [2.6, 5.0]
+fond = -5.0
+ecart = 11.0
+teinte = "#c4c0b4"
+
+[[grand_ouvrage.pylones]]
+appuis = [7, 8]
+
+[[grand_ouvrage.pylones.barres]]
+de = [-3.4, 0.0, -25.0]
+a = [-3.4, 0.0, 66.0]
+sections = [[4.4, 5.0], [4.0, 4.4]]
+ronde = true
+miroir = [false, true]
+teinte = "#c4c0b4"
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, 0.0, 58.0]
+a = [0.0, 13.5, 70.0]
+sections = [[9.0, 5.0], [7.0, 1.6]]
+miroir = [true, false]
+teinte = "#b4bcc0"
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, 13.2, 69.0]
+a = [0.0, 13.2, 0.0]
+sections = [[3.0, 0.3], [3.0, 0.3]]
+miroir = [true, false]
+teinte = "#7c8488"
