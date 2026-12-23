@@ -1,0 +1,63 @@
+#:schema ../../../schema/objet.schema.json
+# Pont Jacques-Chaban-Delmas (Bordeaux, 2013) : pont levant sur la Garonne, travée levante de 117 m
+# entre quatre tours d'environ 80 m, tablier de 35 à 45 m de large (Structurae, AFGC). Montré baissé.
+# Place des tours relevée sur la photographie aérienne ; piles des travées de rive à vérifier.
+# Axe : milieu des chaussées de la BD TOPO, à leur altitude.
+[grand_ouvrage]
+ponts = [320971591]
+zone = "LAMB93"
+axe = [
+    [419637.1, 6423798.1, 7.5],
+    [419545.0, 6423935.7, 13.3],
+    [419506.0, 6423994.1, 14.5],
+    [419482.9, 6424028.2, 13.8],
+    [419444.0, 6424086.4, 11.1],
+    [419393.7, 6424161.3, 6.9],
+    [419386.4, 6424173.0, 6.3],
+]
+travees = [83.0, 83.0, 127.0, 79.0, 79.0]
+
+[[grand_ouvrage.poutres]]
+appuis = [0, 5]
+largeur = 34.0
+hauteur = 3.6
+teinte = "#d8d8d4"
+
+[[grand_ouvrage.piles]]
+appuis = [1, 1]
+haut = [4.0, 22.0]
+bas = [4.0, 22.0]
+fond = -15.0
+teinte = "#c4c0b4"
+
+[[grand_ouvrage.piles]]
+appuis = [4, 4]
+haut = [4.0, 22.0]
+bas = [4.0, 22.0]
+fond = -15.0
+teinte = "#c4c0b4"
+
+[[grand_ouvrage.pylones]]
+appuis = [2, 3]
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, 14.6, -28.0]
+a = [0.0, 14.6, 62.0]
+sections = [[9.0, 5.6], [7.4, 4.8]]
+miroir = [true, false]
+teinte = "#d8d8d4"
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, 14.6, 62.0]
+a = [0.0, 14.6, 66.5]
+sections = [[7.4, 4.8], [4.0, 4.6]]
+miroir = [true, false]
+teinte = "#9fb0b8"
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, 14.6, -28.0]
+a = [0.0, 14.6, -9.0]
+sections = [[18.0, 18.0], [18.0, 18.0]]
+ronde = true
+miroir = [true, false]
+teinte = "#a9a498"

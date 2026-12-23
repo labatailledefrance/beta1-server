@@ -1,0 +1,64 @@
+#:schema ../../../schema/objet.schema.json
+# Pont de Recouvrance (Brest, 1954) : pont levant sur la Penfeld, travée mobile de 88 m en treillis
+# entre deux portiques de béton de 70 m (Wikipédia, Structurae). Montré baissé : il porte la route
+# et le tramway. Place des portiques, sections et teintes à vérifier.
+# Axe : milieu des chaussées de la BD TOPO, à leur altitude.
+[grand_ouvrage]
+ponts = [301369036]
+zone = "LAMB93"
+axe = [
+    [145938.9, 6835665.9, 23.7],
+    [145933.8, 6835665.8, 22.8],
+    [145918.7, 6835665.0, 23.4],
+    [145888.4, 6835664.2, 24.9],
+    [145868.2, 6835663.4, 24.5],
+    [145847.9, 6835663.4, 25.4],
+    [145827.7, 6835663.0, 24.5],
+    [145787.3, 6835661.5, 24.7],
+    [145757.0, 6835661.3, 23.1],
+    [145741.8, 6835661.2, 24.4],
+    [145736.8, 6835661.1, 24.2],
+    [145711.5, 6835660.8, 21.3],
+]
+travees = [70.0, 88.0, 69.5]
+
+[[grand_ouvrage.poutres]]
+appuis = [0, 1]
+largeur = 15.0
+hauteur = 2.0
+teinte = "#a9a498"
+
+[[grand_ouvrage.poutres]]
+appuis = [1, 2]
+largeur = 15.0
+hauteur = 5.0
+treillis = true
+teinte = "#7d8a84"
+
+[[grand_ouvrage.poutres]]
+appuis = [2, 3]
+largeur = 15.0
+hauteur = 2.0
+teinte = "#a9a498"
+
+[[grand_ouvrage.pylones]]
+appuis = [1, 2]
+
+[[grand_ouvrage.pylones.barres]]
+de = [-2.0, 9.6, -32.0]
+a = [-2.0, 9.6, 46.0]
+sections = [[4.4, 3.4], [3.6, 2.8]]
+miroir = [true, false]
+teinte = "#c4c0b4"
+
+[[grand_ouvrage.pylones.barres]]
+de = [-2.0, -11.0, 47.5]
+a = [-2.0, 11.0, 47.5]
+sections = [[5.6, 4.0], [5.6, 4.0]]
+teinte = "#c4c0b4"
+
+[[grand_ouvrage.pylones.barres]]
+de = [-2.0, -9.6, -4.0]
+a = [-2.0, 9.6, -4.0]
+sections = [[4.0, 3.0], [4.0, 3.0]]
+teinte = "#c4c0b4"

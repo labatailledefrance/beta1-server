@@ -21,6 +21,7 @@ mod bombes;
 mod combustibles;
 mod constructions;
 mod emballages;
+mod grands_ouvrages;
 mod inventaire;
 mod marquage;
 mod ouvrages;
@@ -33,6 +34,7 @@ pub use constructions::{
     RemiseConstruction,
 };
 pub use emballages::{Emballage, Emballages};
+pub use grands_ouvrages::GrandOuvrage;
 pub use inventaire::{Contenance, Inventaire};
 pub use marquage::Marquage;
 pub use ouvrages::Ouvrage;
@@ -77,6 +79,9 @@ pub enum Objet {
     /// Marquage des routes : les nombres de l'IISR (C-09). De l'affichage : hors du hash
     /// d'état ; un objet de ce genre au plus.
     Marquage(Box<Marquage>),
+    /// Grand ouvrage célèbre : un pont à haubans, suspendu, levant ou en arc, décrit en données
+    /// (C-09). De l'affichage, sauf sa charge limite (B-03).
+    GrandOuvrage(Box<GrandOuvrage>),
     /// Surcharge des constantes de marée là où FES2022 se trompe (A-11).
     SurchargeMaree(SurchargeMaree),
     /// Règles de santé, de moral et d'usure (A-16 à A-18) : un objet de ce genre au plus ;
@@ -114,6 +119,7 @@ impl Objet {
             Objet::Construction(_) => "construction",
             Objet::Style(_) => "style",
             Objet::Marquage(_) => "marquage",
+            Objet::GrandOuvrage(_) => "grand_ouvrage",
             Objet::SurchargeMaree(_) => "surcharge_maree",
             Objet::Sante(_) => "sante",
             Objet::Emballages(_) => "emballages",
@@ -141,6 +147,7 @@ impl Objet {
             Objet::Construction(c) => c.verifier(erreurs),
             Objet::Style(s) => s.verifier(erreurs),
             Objet::Marquage(m) => m.verifier(erreurs),
+            Objet::GrandOuvrage(o) => o.verifier(erreurs),
             Objet::SurchargeMaree(s) => s.verifier(erreurs),
             Objet::Sante(s) => s.parametres.verifier(erreurs),
             Objet::Emballages(e) => e.verifier(erreurs),
@@ -269,12 +276,18 @@ pub struct Ressource {
     /// Volume d'une unité de compte (L).
     #[schemars(range(min = 0.0, max = 100000.0))]
     pub volume: f64,
+    /// Famille de modèles 3D d'un stock posé au sol (D-05) : `palette-<famille>` et
+    /// `tas-<famille>` dans `modeles/objets-projet.p24v` de beta1-assets, ou le nom d'un modèle de
+    /// construction (conteneur) ; sans elle, rien n'est dessiné. De l'affichage, hors du hash d'état.
+    #[serde(default)]
+    pub modele: Option<String>,
 }
 
 impl Ressource {
     fn verifier(&self, erreurs: &mut Vec<String>) {
         borne("masse", self.masse, 0.0, 100000.0, erreurs);
         borne("volume", self.volume, 0.0, 100000.0, erreurs);
+        verifier_modele(&self.modele, erreurs);
     }
 }
 

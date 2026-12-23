@@ -199,6 +199,19 @@
       ]
     },
     {
+      "description": "Grand ouvrage célèbre : un pont à haubans, suspendu, levant ou en arc, décrit en données\n(C-09). De l'affichage, sauf sa charge limite (B-03).",
+      "type": "object",
+      "properties": {
+        "grand_ouvrage": {
+          "$ref": "#/$defs/GrandOuvrage"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "grand_ouvrage"
+      ]
+    },
+    {
       "description": "Surcharge des constantes de marée là où FES2022 se trompe (A-11).",
       "type": "object",
       "properties": {
@@ -489,6 +502,77 @@
         "x",
         "y",
         "type"
+      ]
+    },
+    "ArcOuvrage": {
+      "description": "Arc sous le tablier, entre deux appuis (m) ; chaque couple : [aux naissances, à la clé].",
+      "type": "object",
+      "properties": {
+        "altitudes": {
+          "description": "Altitudes de sa ligne moyenne.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "appuis": {
+          "description": "Appuis de ses naissances ; entre eux, pas de piles.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "epaisseurs": {
+          "description": "Épaisseurs.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "largeurs": {
+          "description": "Largeurs.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "montants": {
+          "description": "Distance entre deux montants de l'arc au tablier ; 0 : aucun.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "teinte": {
+          "description": "Teinte `#rrggbb`.",
+          "type": "string"
+        },
+        "treillis": {
+          "description": "En treillis, sinon plein.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "appuis",
+        "altitudes",
+        "epaisseurs",
+        "largeurs",
+        "teinte"
       ]
     },
     "Arme": {
@@ -795,6 +879,76 @@
         "unites_garnison",
         "carburant",
         "consommation"
+      ]
+    },
+    "BarrePylone": {
+      "description": "Barre droite d'un pylône, dans le repère de son appui (m) : [le long de l'axe, vers le milieu\nde l'ouvrage ; en travers, vers la gauche du sens de l'axe ; au-dessus de la chaussée].",
+      "type": "object",
+      "properties": {
+        "a": {
+          "description": "Fin.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "de": {
+          "description": "Début.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "miroir": {
+          "description": "Doublée par symétrie : [en travers, le long de l'axe].",
+          "type": "array",
+          "default": [
+            false,
+            false
+          ],
+          "items": {
+            "type": "boolean"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "ronde": {
+          "description": "Section ronde, sinon rectangulaire.",
+          "type": "boolean",
+          "default": false
+        },
+        "sections": {
+          "description": "Sections au début et à la fin : ses dimensions dans les deux directions du repère autres\nque celle où elle s'étend le plus.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "maxItems": 2,
+            "minItems": 2
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "teinte": {
+          "description": "Teinte `#rrggbb`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "de",
+        "a",
+        "sections",
+        "teinte"
       ]
     },
     "Blindage": {
@@ -1904,6 +2058,102 @@
         "epaisseur"
       ]
     },
+    "GrandOuvrage": {
+      "description": "Grand ouvrage célèbre : ce que les ponts générés ne savent pas montrer. Le long de l'ouvrage,\nun appui est une limite de travée : 0 au début de l'axe, le dernier à sa fin.",
+      "type": "object",
+      "properties": {
+        "arcs": {
+          "description": "Arcs sous le tablier.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArcOuvrage"
+          }
+        },
+        "axe": {
+          "description": "Axe, au milieu des chaussées et à leur altitude : [x, y, altitude] (m).",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "maxItems": 3,
+            "minItems": 3
+          }
+        },
+        "charge": {
+          "description": "Charge limite (t), quand une source la donne (B-03) ; absente : celle qu'estime la chaîne.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 1000,
+          "minimum": 1
+        },
+        "piles": {
+          "description": "Piles, une par partie de l'ouvrage.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PileOuvrage"
+          }
+        },
+        "ponts": {
+          "description": "Ponts de la BD TOPO qu'il habille : leurs piles générées ne sont pas dessinées.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        },
+        "poutres": {
+          "description": "Poutres sous la chaussée, une par partie de l'ouvrage.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PoutreOuvrage"
+          }
+        },
+        "pylones": {
+          "description": "Pylônes et tours.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Pylone"
+          }
+        },
+        "suspension": {
+          "description": "Câbles porteurs d'un pont suspendu.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Suspension"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "travees": {
+          "description": "Travées dans le sens de l'axe (m) ; leur somme est sa longueur, à 2 % près.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "zone": {
+          "description": "Zone de projection de l'axe.",
+          "$ref": "#/$defs/ZoneProjection"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ponts",
+        "zone",
+        "axe",
+        "travees"
+      ]
+    },
     "Groupe": {
       "description": "Groupe ad hoc placé au départ (D-01) : le premier membre commande ; une organisation réelle\nse pose plutôt en formation.",
       "type": "object",
@@ -2002,6 +2252,92 @@
         "ville",
         "immeuble",
         "ensemble"
+      ]
+    },
+    "Haubans": {
+      "description": "Haubans d'un pylône (m) : un éventail de chaque côté, le long de l'axe.",
+      "type": "object",
+      "properties": {
+        "decalage": {
+          "description": "Décalage en travers des ancrages sur le pylône : [premier, dernier hauban].",
+          "type": "array",
+          "default": [
+            0.0,
+            0.0
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "diametre": {
+          "description": "Diamètre.",
+          "type": "number",
+          "format": "double"
+        },
+        "ecart": {
+          "description": "Écart des nappes à l'axe : [sur le tablier (0 : une seule nappe, axiale), en tête].",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "nombre": {
+          "description": "Nombre par nappe : [côté rive, côté milieu de l'ouvrage].",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "pas": {
+          "description": "Distance entre deux ancrages : [côté rive, côté milieu].",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "premier": {
+          "description": "Distance du pylône au premier ancrage sur le tablier.",
+          "type": "number",
+          "format": "double"
+        },
+        "teinte": {
+          "description": "Teinte `#rrggbb`.",
+          "type": "string"
+        },
+        "tete": {
+          "description": "Hauteurs des ancrages sur le pylône, au-dessus de la chaussée : [premier, dernier hauban].",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "nombre",
+        "premier",
+        "pas",
+        "tete",
+        "ecart",
+        "diametre",
+        "teinte"
       ]
     },
     "HopitalCampagne": {
@@ -3510,6 +3846,78 @@
         "largeur_max"
       ]
     },
+    "PileOuvrage": {
+      "description": "Piles d'une partie de l'ouvrage, à chacun de ses appuis qu'aucun pylône ni arc ne remplace :\nsections [le long de l'axe, en travers] (m).",
+      "type": "object",
+      "properties": {
+        "appuis": {
+          "description": "Premier et dernier appuis de la partie.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "bas": {
+          "description": "Section en bas.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "ecart": {
+          "description": "Écart à l'axe de deux piles côte à côte ; 0 : une seule, sur l'axe.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "fond": {
+          "description": "Altitude du bas, sous le terrain le plus bas que l'ouvrage franchit, qui la cache.",
+          "type": "number",
+          "format": "double"
+        },
+        "fourche": {
+          "description": "Hauteur, sous la poutre, où la pile est dédoublée le long de l'axe ; 0 : pile simple.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "haut": {
+          "description": "Section sous la poutre.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "teinte": {
+          "description": "Teinte `#rrggbb`.",
+          "type": "string"
+        },
+        "treillis": {
+          "description": "En treillis, sinon pleine.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "appuis",
+        "haut",
+        "bas",
+        "fond",
+        "teinte"
+      ]
+    },
     "Plan": {
       "description": "Plan (CONSTRUCTIONS.md, 2026-12-13) : un groupe de constructions (poste de combat, FOB)\nque le joueur pose d'un coup, tourné à sa guise ; chaque élément devient un chantier.\nEnregistré depuis l'éditeur de scénario, au format des constructions du scénario, autour\nd'un pivot.",
       "type": "object",
@@ -3561,6 +3969,94 @@
       "required": [
         "hauteur",
         "spots"
+      ]
+    },
+    "PoutreOuvrage": {
+      "description": "Poutre sous la chaussée, d'un appui à un autre (m).",
+      "type": "object",
+      "properties": {
+        "appuis": {
+          "description": "Appuis de ses bouts.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "hauteur": {
+          "description": "Hauteur, sous la chaussée.",
+          "type": "number",
+          "format": "double"
+        },
+        "largeur": {
+          "description": "Largeur.",
+          "type": "number",
+          "format": "double"
+        },
+        "teinte": {
+          "description": "Teinte `#rrggbb`.",
+          "type": "string"
+        },
+        "treillis": {
+          "description": "En treillis, sinon pleine.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "appuis",
+        "largeur",
+        "hauteur",
+        "teinte"
+      ]
+    },
+    "Pylone": {
+      "description": "Pylône, à un ou plusieurs appuis.",
+      "type": "object",
+      "properties": {
+        "appuis": {
+          "description": "Appuis où il est posé, croissants.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          }
+        },
+        "barres": {
+          "description": "Barres.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BarrePylone"
+          }
+        },
+        "haubans": {
+          "description": "Haubans.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Haubans"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sur_pile": {
+          "description": "Posé sur la pile de l'appui, qui reste ; sinon ses barres descendent au sol.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "appuis",
+        "barres"
       ]
     },
     "Rails": {
@@ -3666,6 +4162,14 @@
           "format": "double",
           "maximum": 100000.0,
           "minimum": 0.0
+        },
+        "modele": {
+          "description": "Famille de modèles 3D d'un stock posé au sol (D-05) : `palette-<famille>` et\n`tas-<famille>` dans `modeles/objets-projet.p24v` de beta1-assets, ou le nom d'un modèle de\nconstruction (conteneur) ; sans elle, rien n'est dessiné. De l'affichage, hors du hash d'état.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         },
         "unite": {
           "description": "Unité de compte des stocks, des cargaisons et des consommations.",
@@ -3994,6 +4498,81 @@
       "required": [
         "source",
         "tiles"
+      ]
+    },
+    "Suspension": {
+      "description": "Câbles porteurs d'un pont suspendu et leurs suspentes, une nappe de chaque côté (m).",
+      "type": "object",
+      "properties": {
+        "ancrages": {
+          "description": "Appuis où les câbles rejoignent le tablier, avant et après les pylônes.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "diametres": {
+          "description": "Diamètres : [du câble, d'une suspente].",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "ecart": {
+          "description": "Écart des câbles à l'axe.",
+          "type": "number",
+          "format": "double"
+        },
+        "milieu": {
+          "description": "Hauteur des câbles au milieu de la travée centrale, au-dessus de la chaussée.",
+          "type": "number",
+          "format": "double"
+        },
+        "pas": {
+          "description": "Distance entre deux suspentes.",
+          "type": "number",
+          "format": "double"
+        },
+        "pylones": {
+          "description": "Appuis des deux pylônes.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "teinte": {
+          "description": "Teinte `#rrggbb`.",
+          "type": "string"
+        },
+        "tete": {
+          "description": "Altitude des câbles en tête des pylônes.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "pylones",
+        "ancrages",
+        "tete",
+        "milieu",
+        "ecart",
+        "pas",
+        "diametres",
+        "teinte"
       ]
     },
     "TeteTunnel": {

@@ -1,0 +1,72 @@
+#:schema ../../../schema/objet.schema.json
+# Viaduc de Millau (A75, 2004) : pont multihaubané, travées de 204, 6 × 342 et 204 m, tablier d'acier de
+# 32 m sur 4,20 m, sept piles dédoublées sur leurs 90 derniers mètres (la plus haute : 245 m), pylônes
+# de 87 m en Y inversé le long de l'axe, jambes de 38 m, onze paires de haubans axiaux tous les
+# 12,51 m (Structurae, base Mérimée). Sections des piles et des pylônes à vérifier.
+# Axe : milieu des chaussées de la BD TOPO, à leur altitude.
+[grand_ouvrage]
+ponts = [240107924]
+zone = "LAMB93"
+axe = [
+    [701692.5, 6332471.5, 598.2],
+    [701701.2, 6332311.6, 603.1],
+    [701711.3, 6332151.8, 608.0],
+    [701718.8, 6332042.0, 611.5],
+    [701729.6, 6331902.1, 617.1],
+    [701736.2, 6331817.3, 620.1],
+    [701748.5, 6331672.7, 623.7],
+    [701762.7, 6331523.1, 628.2],
+    [701772.1, 6331428.5, 630.8],
+    [701791.4, 6331244.3, 636.0],
+    [701813.2, 6331060.3, 641.5],
+    [701827.8, 6330941.1, 645.3],
+    [701846.2, 6330802.2, 650.0],
+    [701859.2, 6330708.0, 653.6],
+    [701872.6, 6330613.8, 656.3],
+    [701886.3, 6330519.6, 659.1],
+    [701899.1, 6330435.6, 661.9],
+    [701917.4, 6330316.8, 664.6],
+    [701943.5, 6330158.8, 669.8],
+    [701977.4, 6329961.4, 676.1],
+]
+travees = [11.0, 204.0, 342.0, 342.0, 342.0, 342.0, 342.0, 342.0, 204.0, 57.0]
+
+[[grand_ouvrage.poutres]]
+appuis = [0, 10]
+largeur = 32.0
+hauteur = 4.2
+teinte = "#d8d8d4"
+
+[[grand_ouvrage.piles]]
+appuis = [2, 8]
+haut = [16.0, 11.0]
+bas = [17.0, 25.0]
+fond = 340.0
+fourche = 90.0
+teinte = "#c4c0b4"
+
+[[grand_ouvrage.pylones]]
+appuis = [2, 3, 4, 5, 6, 7, 8]
+sur_pile = true
+
+[[grand_ouvrage.pylones.barres]]
+de = [7.5, 0.0, -1.0]
+a = [1.0, 0.0, 38.0]
+sections = [[2.6, 4.0], [2.2, 3.4]]
+miroir = [false, true]
+teinte = "#d8d8d4"
+
+[[grand_ouvrage.pylones.barres]]
+de = [0.0, 0.0, 36.0]
+a = [0.0, 0.0, 87.0]
+sections = [[4.0, 3.4], [2.0, 2.0]]
+teinte = "#d8d8d4"
+
+[grand_ouvrage.pylones.haubans]
+nombre = [11, 11]
+premier = 35.0
+pas = [12.51, 12.51]
+tete = [42.0, 74.0]
+ecart = [0.0, 0.0]
+diametre = 0.3
+teinte = "#d8d8d4"

@@ -11,8 +11,9 @@ use beta1_common::geo::TileId;
 use beta1_common::graph::{RoadAttr, RoadGraph, Structure};
 use beta1_common::rng::hash3;
 use beta1_server::app;
-use beta1_server::catalogue::{Catalogue, IdItineraire};
+use beta1_server::catalogue::{Catalogue, ChargePont, IdItineraire};
 use beta1_server::routes::classes::metrique;
+use beta1_server::routes::ponts::limiter;
 use beta1_server::routes::{EN_SERVICE, Reseau, Routes};
 use beta1_server::tiles::Publication;
 use commun::{base, dossier, monde, publication};
@@ -60,6 +61,21 @@ fn classes_du_mod_base() {
     assert_eq!(ids, ["blinde", "camion", "char", "leger", "pieton"]);
     let camion = &c.itineraires()[classe(&c, "camion").0 as usize];
     assert_eq!((camion.masse_t, camion.largeur_dm, camion.vmax[0]), (32, 26, 90));
+}
+
+/// Une charge limite écrite à la main remplace celle de la chaîne (B-03) : le camion de 32 t passe
+/// alors sur le pont.
+#[test]
+fn charge_ecrite_a_la_main() {
+    let c = base();
+    let camion = classe(&c, "camion");
+    let mut g = petit_reseau();
+    let charge = |pont| [ChargePont { pont, charge_t: 40 }];
+    assert_eq!(limiter(&mut g, &charge(76)), 0);
+    assert_eq!(g, petit_reseau(), "un autre pont ne change rien");
+    assert_eq!(limiter(&mut g, &charge(77)), 1);
+    let noeuds = |g| Reseau::construire(g, c.itineraires()).chemin(camion, 0, 2).unwrap().noeuds;
+    assert_eq!((noeuds(petit_reseau()), noeuds(g)), (vec![0, 3, 2], vec![0, 1, 2]));
 }
 
 #[test]
