@@ -1,0 +1,38 @@
+#:schema ../../../schema/objet.schema.json
+# Alpes du Nord et Hautes-Alpes : bois sombre sur un rez-de-chaussée maçonné, tôle, lauze ou ardoise.
+[style]
+departements = ["D005", "D038", "D073", "D074"]
+
+[style.murs]
+inconnu = ["#d6cfc0", "#e0d8c8", "#c8bca6"]
+pierre = ["#9a948a", "#a8a094"]
+meuliere = ["#9a948a", "#a8a094"]
+beton = ["#d6cfc0", "#e2dcce", "#ccc0aa", "#c4c4be"]
+briques = ["#a0624a"]
+agglomere = ["#d6cfc0", "#e2dcce", "#ccc0aa", "#d8c4a4"]
+bois = ["#7a5638", "#6a4a30", "#8a6644"]
+
+[style.toits]
+inconnu = ["#6f6a66", "#5c626e", "#7a5a4a"]
+tuiles = ["#8a5644", "#7a5a4a"]
+ardoises = ["#5c626e", "#6a6c70"]
+zinc = ["#6f6a66", "#7c7672"]
+beton = ["#96948e"]
+
+# Petites fenêtres, volets de bois peints ou laissés bruts.
+[style.facade]
+travee = 3.0
+fenetre_largeur = 0.38
+fenetre_hauteur = 0.48
+volets = ["#8a3a2e", "#4a6a4a", "#6a4a30"]
+volets_fermes = 0.25
+vitres_brisees = 0.06
+fenetres_murees = 0.03
+balcons = 0.0
+
+[style.habitat]
+ancienne = "chalet"
+recente = "pavillon"
+ville = "pierre"
+immeuble = "rapport"
+ensemble = "barre"

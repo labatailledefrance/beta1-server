@@ -29,3 +29,10 @@ volets_fermes = 0.35
 vitres_brisees = 0.05
 fenetres_murees = 0.04
 balcons = 0.1
+
+[style.habitat]
+ancienne = "mas"
+recente = "mas"
+ville = "pierre"
+immeuble = "rapport"
+ensemble = "barre"
