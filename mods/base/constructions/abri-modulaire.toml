@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+# Abri modulaire (CONSTRUCTIONS.md, logistique et soutien) : un conteneur de 20 pieds aménagé,
+# bureau ou poste de commandement. Il se pose bord à bord et s'empile sur deux niveaux ; il
+# ferme le passage et coupe la vue. Y loger ou y nourrir du monde viendra ensuite. Dimensions
+# du modèle 3D (à vérifier) ; coût et durée : hypothèses (D-06).
+[construction]
+categorie = "soutien"
+longueur = 6.06
+largeur = 2.42
+hauteur = 2.591
+niveaux = 2
+cout = { "conteneurs-maritimes-20-pieds" = 1.0 }
+# Pour l'instant sans engin de levage, qui viendra avec lui.
+batisseurs = ["sapeur"]
+batisseurs_min = 2
+# min.
+duree = 8.0
+modele = "abri-modulaire"

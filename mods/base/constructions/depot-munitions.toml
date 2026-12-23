@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# Dépôt de munitions (CONSTRUCTIONS.md, logistique et soutien ; D-05) : deux conteneurs et une
+# cour dans un merlon de gabions. Bâti, il ouvre un dépôt vide : on y décharge les munitions ;
+# les unités à l'arrêt à sa portée y refont les leurs seules. Il ferme le passage, cour comprise,
+# et coupe la vue. Bâti par les sapeurs en attendant les ouvriers. Coût : ses conteneurs et ses
+# gabions, 37 cases sur deux rangs. Dimensions, durée et rayon : hypothèses (D-06).
+[construction]
+categorie = "soutien"
+longueur = 16.0
+largeur = 10.0
+hauteur = 3.0
+cout = { "conteneurs-maritimes-20-pieds" = 2.0, "gabions-hesco" = 74.0 }
+batisseurs = ["sapeur"]
+batisseurs_min = 4
+# min.
+duree = 30.0
+modele = "depot-munitions"
+
+[construction.depot]
+# m : celui des dépôts de la FOB Ouessant.
+rayon = 100.0

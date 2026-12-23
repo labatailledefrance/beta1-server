@@ -1,6 +1,6 @@
 //! Constructions du catalogue, telles qu'on les écrit (CONSTRUCTIONS.md, B-05) : leur pavé, leurs
 //! bâtisseurs et matériaux, ce que certaines ont de plus (emplacement d'avion, hôpital,
-//! incinérateur, remise en état).
+//! incinérateur, dépôt, remise en état).
 
 use beta1_common::catalogue::{
     Categorie, Emplacement, Gabarit, Hopital, IdRessource, IdUnite, Remise, TypeConstruction,
@@ -83,6 +83,9 @@ pub struct Construction {
     /// Incinérateur : on y brûle les corps (A-16) ; un par commune au plus.
     #[serde(default)]
     pub incinerateur: Option<Incinerateur>,
+    /// Dépôt de carburant ou de munitions : bâti, on y décharge et on y puise (D-05).
+    #[serde(default)]
+    pub depot: Option<DepotBati>,
     /// Remise en état (B-05) : bâtie, elle comble les cratères dont le centre est sous son
     /// emprise, ou répare les ponts qu'elle touche, puis disparaît ; un seul niveau.
     #[serde(default)]
@@ -114,6 +117,16 @@ pub struct Incinerateur {
     /// `ressource`), prise à son dépôt ; sans elle, il s'arrête. Vide : il brûle sans.
     #[serde(default)]
     pub combustible: std::collections::BTreeMap<String, f64>,
+}
+
+/// Ce qu'un dépôt de carburant ou de munitions a de plus qu'une autre construction (D-05) :
+/// bâti, il ouvre un dépôt vide, sans limite de capacité, qui reste une fois vidé.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct DepotBati {
+    /// Rayon où l'on y puise et où l'on y décharge, depuis son centre (m).
+    #[schemars(range(min = 1.0, max = 5000.0))]
+    pub rayon: f64,
 }
 
 /// Ce qu'un hôpital de campagne a de plus qu'une autre construction (A-18).
@@ -191,6 +204,14 @@ impl Construction {
         }
         if let Some(e) = &self.emplacement {
             borne("emplacement.portee", e.portee, 1.0, 5000.0, erreurs);
+        }
+        if let Some(d) = &self.depot {
+            borne("depot.rayon", d.rayon, 1.0, 5000.0, erreurs);
+            if self.incinerateur.is_some() || self.remise.is_some() {
+                erreurs.push(
+                    "depot : ni avec incinerateur (il a déjà le sien), ni avec remise (elle disparaît)".to_owned(),
+                );
+            }
         }
         if let Some(i) = &self.incinerateur {
             borne("incinerateur.debit", i.debit, 0.1, 10000.0, erreurs);

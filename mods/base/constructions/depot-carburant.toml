@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+# Dépôt de carburant (CONSTRUCTIONS.md, logistique et soutien ; D-05) : deux citernes souples
+# dans leur cuvette et une aire de distribution. Bâti, il ouvre un dépôt vide : on y décharge le
+# carburant ; les véhicules à l'arrêt et les aéronefs posés à sa portée y font le plein seuls.
+# Plus bas que l'œil : il ferme le passage sans couper la vue. Bâti par les sapeurs en attendant
+# les ouvriers. Les citernes souples n'ont pas de ressource à elles : des matériaux de
+# construction. Dimensions, coût, durée et rayon : hypothèses (D-06).
+[construction]
+categorie = "soutien"
+longueur = 14.0
+largeur = 8.0
+hauteur = 1.6
+cout = { "materiaux-de-construction" = 1500.0 }
+batisseurs = ["sapeur"]
+batisseurs_min = 3
+# min.
+duree = 15.0
+modele = "depot-carburant"
+
+[construction.depot]
+# m : celui des dépôts de la FOB Ouessant.
+rayon = 100.0

@@ -1094,6 +1094,17 @@
           },
           "default": {}
         },
+        "depot": {
+          "description": "Dépôt de carburant ou de munitions : bâti, on y décharge et on y puise (D-05).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DepotBati"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "duree": {
           "description": "Durée du travail (min) avec `batisseurs_min` bâtisseurs ; la moitié avec le double.",
           "type": "number",
@@ -1358,6 +1369,23 @@
         "y",
         "rayon",
         "stocks"
+      ]
+    },
+    "DepotBati": {
+      "description": "Ce qu'un dépôt de carburant ou de munitions a de plus qu'une autre construction (D-05) :\nbâti, il ouvre un dépôt vide, sans limite de capacité, qui reste une fois vidé.",
+      "type": "object",
+      "properties": {
+        "rayon": {
+          "description": "Rayon où l'on y puise et où l'on y décharge, depuis son centre (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rayon"
       ]
     },
     "DotationArme": {
