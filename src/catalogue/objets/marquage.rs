@@ -1,11 +1,13 @@
 //! Marquage des routes (C-09) : les nombres de l'Instruction interministérielle sur la
-//! signalisation routière, 7e partie (« Marques sur chaussées »), en mètres. Les règles sont dans
-//! le client, comme celles des façades ; ces nombres sont de l'affichage, hors du hash d'état.
+//! signalisation routière, 7e partie (« Marques sur chaussées »), en mètres, et ceux des
+//! ouvrages (profil en long, ponts générés, têtes de tunnel, voies ferrées). Les règles sont
+//! dans le client, comme celles des façades ; ces nombres sont de l'affichage, hors du hash
+//! d'état.
 
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use beta1_common::affichage::{MARQUAGE_MAX, Marquage as Compile};
+use beta1_common::affichage::{MARQUAGE_MAX, Marquage as Compile, Ouvrages as OuvragesCompiles};
 
 use super::borne;
 
@@ -38,6 +40,124 @@ pub struct Marquage {
     pub passage: Passage,
     /// Ligne axiale continue en amont d'un STOP ou d'un cédez-le-passage (m, art. 117-4).
     pub amont: f64,
+    /// Profil en long, ponts générés, têtes de tunnel et voies ferrées.
+    pub ouvrages: OuvragesRoute,
+}
+
+/// Profil en long, ponts générés, têtes de tunnel et voies ferrées (m).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct OuvragesRoute {
+    /// Demi-fenêtre du lissage du profil en long d'une route au sol.
+    pub lissage: f64,
+    /// Longueur du raccord d'une route au sol à un tablier.
+    pub rampe: f64,
+    /// Épaisseur d'un tablier.
+    pub tablier: f64,
+    /// Portée visée entre deux piles.
+    pub portee: f64,
+    /// Garde-corps.
+    pub garde_corps: GardeCorps,
+    /// Piles.
+    pub pile: Pile,
+    /// Têtes de tunnel.
+    pub tunnel: TeteTunnel,
+    /// Voies ferrées.
+    pub rails: Rails,
+}
+
+/// Garde-corps d'un pont : hauteur au-dessus du tablier, épaisseur.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GardeCorps {
+    pub hauteur: f64,
+    pub epaisseur: f64,
+}
+
+/// Pile d'un pont : épaisseur le long du pont ; largeur, une part (0 à 1) de celle du tablier,
+/// entre deux bornes.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Pile {
+    pub epaisseur: f64,
+    pub part: f64,
+    pub largeur_min: f64,
+    pub largeur_max: f64,
+}
+
+/// Tête de tunnel : hauteur au-dessus de la chaussée, épaisseur le long de la route, débord de
+/// part et d'autre de la chaussée, hauteur du linteau.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TeteTunnel {
+    pub hauteur: f64,
+    pub epaisseur: f64,
+    pub debord: f64,
+    pub linteau: f64,
+}
+
+/// Voies ferrées : largeur du ballast d'une voie seule, entraxe de deux voies.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Rails {
+    pub ballast: f64,
+    pub entraxe: f64,
+}
+
+/// Millimètres d'un nombre en mètres (et millièmes d'une part).
+fn mm(v: f64) -> u32 {
+    (v * 1000.0).round() as u32
+}
+
+impl OuvragesRoute {
+    /// Bornes : de 1 mm à 100 m, une part d'au plus 1 ; largeurs de pile ordonnées, linteau
+    /// pas plus haut que sa tête de tunnel.
+    fn verifier(&self, max: f64, erreurs: &mut Vec<String>) {
+        let (g, p, t, r) = (&self.garde_corps, &self.pile, &self.tunnel, &self.rails);
+        for (nom, v) in [
+            ("ouvrages.lissage", self.lissage),
+            ("ouvrages.rampe", self.rampe),
+            ("ouvrages.tablier", self.tablier),
+            ("ouvrages.portee", self.portee),
+            ("ouvrages.garde_corps.hauteur", g.hauteur),
+            ("ouvrages.garde_corps.epaisseur", g.epaisseur),
+            ("ouvrages.pile.epaisseur", p.epaisseur),
+            ("ouvrages.pile.largeur_min", p.largeur_min),
+            ("ouvrages.pile.largeur_max", p.largeur_max),
+            ("ouvrages.tunnel.hauteur", t.hauteur),
+            ("ouvrages.tunnel.epaisseur", t.epaisseur),
+            ("ouvrages.tunnel.debord", t.debord),
+            ("ouvrages.tunnel.linteau", t.linteau),
+            ("ouvrages.rails.ballast", r.ballast),
+            ("ouvrages.rails.entraxe", r.entraxe),
+        ] {
+            borne(nom, v, MIN, max, erreurs);
+        }
+        borne("ouvrages.pile.part", p.part, MIN, 1.0, erreurs);
+        if p.largeur_min > p.largeur_max {
+            erreurs.push("ouvrages.pile : largeur_min dépasse largeur_max".into());
+        }
+        if t.linteau > t.hauteur {
+            erreurs.push("ouvrages.tunnel : linteau plus haut que la tête".into());
+        }
+    }
+
+    /// Ouvrages de l'affichage, en millimètres.
+    fn compiler(&self) -> OuvragesCompiles {
+        let (g, p, t, r) = (&self.garde_corps, &self.pile, &self.tunnel, &self.rails);
+        OuvragesCompiles {
+            lissage: mm(self.lissage),
+            rampe: mm(self.rampe),
+            tablier: mm(self.tablier),
+            garde_corps: [g.hauteur, g.epaisseur].map(mm),
+            portee: mm(self.portee),
+            pile: mm(p.epaisseur),
+            pile_part: mm(p.part),
+            pile_bornes: [p.largeur_min, p.largeur_max].map(mm),
+            tunnel: [t.hauteur, t.epaisseur, t.debord, t.linteau].map(mm),
+            rails: [r.ballast, r.entraxe].map(mm),
+        }
+    }
 }
 
 /// Unité u par catégorie de route.
@@ -153,11 +273,11 @@ impl Marquage {
             borne(nom, v, MIN, max, erreurs);
         }
         borne("retrait_rive", self.retrait_rive, 0.0, max, erreurs);
+        self.ouvrages.verifier(max, erreurs);
     }
 
     /// Marquage de l'affichage, en millimètres.
     pub fn compiler(&self) -> Compile {
-        let mm = |v: f64| (v * 1000.0).round() as u32;
         let n: Vec<u32> = self.nombres().into_iter().map(|(_, v)| mm(v)).collect();
         let tableau = |de: usize| -> [u32; 2] { [n[de], n[de + 1]] };
         Compile {
@@ -172,6 +292,7 @@ impl Marquage {
             transversales: [n[34], n[35], n[36]],
             passage: [n[37], n[38], n[39]],
             amont: n[40],
+            ouvrages: self.ouvrages.compiler(),
         }
     }
 }
