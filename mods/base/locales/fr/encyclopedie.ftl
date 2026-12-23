@@ -1,0 +1,198 @@
+# Encyclopédie (touche F7 du client) : une description par objet, d'après les fiches de la
+# documentation. Clé : encyclopedie-<genre>-<identifiant>. Un objet sans description garde sa
+# fiche, faite du catalogue seul (armes, vitesse, coût…) : ne pas répéter ici ces nombres.
+
+## Soldats
+
+encyclopedie-unite-chef-de-groupe = Il commande un groupe de combat. Un ordre donné au groupe entier (touche E) passe par lui : il place ses hommes et répartit le travail. S'il tombe, le suivant dans l'ordre de commandement prend sa place, et le moral du groupe en souffre.
+encyclopedie-unite-fusilier = Le combattant de base. Précis et économe en munitions, il monte dans tout véhicule de transport et bâtit les défenses légères. Au corps à corps, il est perdu : une morsure suffit.
+encyclopedie-unite-mitrailleur = Il tient un passage étroit face à une horde, par rafales courtes. Il consomme énormément de cartouches : un mitrailleur à court de munitions est un poste perdu.
+encyclopedie-unite-sapeur = Le fantassin du génie. Il bâtit tout ce que l'infanterie ne sait pas faire (gabions, murs de béton, dépôts, hôpitaux), répare les ponts et comble les cratères. C'est lui qui canalise les hordes vers les zones de tir.
+encyclopedie-unite-equipier-sanitaire = Il ramasse les corps et les porte à l'incinérateur sans risquer de tomber malade. Sans arme, il travaille dans les zones déjà nettoyées et doit être protégé.
+encyclopedie-unite-tireur-de-precision = Un tireur à lunette au sein du groupe de combat. Il abat les zombies isolés avant le contact, à une cadence correcte ; contre une foule, il ne suffit pas.
+encyclopedie-unite-tireur-elite = Il tire à très longue distance, depuis un point haut, avec un fusil lourd. Sa cadence est très faible et son arme s'entend de loin : il lui faut une escorte.
+encyclopedie-unite-grenadier-antichar = Il porte des roquettes et des missiles faits contre les blindés. Contre des zombies, c'est cher payé : il ne les tire que sur un groupe, et garde son fusil d'assaut pour le reste.
+encyclopedie-unite-specialiste-incendiaire = Lance-flammes et grenades incendiaires, un rôle improvisé pour cette guerre. Le feu finit par détruire la tête des zombies, mais pas tout de suite : ils avancent en brûlant et propagent l'incendie. À employer loin des bois et des maisons qu'on veut garder.
+encyclopedie-unite-infirmier = Il soigne les blessés légers autour de lui et stabilise les blessés graves en attendant l'hôpital. Il ne peut rien contre une morsure : dix secondes après, le soldat se transforme.
+encyclopedie-unite-operateur-radio-jtac = Il guide les frappes. Il n'en déclenche aucune, mais une bombe ou un obus dont le point visé est à sa portée tombe bien plus près de sa cible.
+encyclopedie-unite-telepilote = Ses micro-drones repèrent les zombies autour de lui, par-dessus les rues et les bâtiments, sans exposer personne. Il les emploie de lui-même : ils ne reçoivent pas d'ordre.
+encyclopedie-unite-forces-speciales = D'excellents combattants, aux armes silencieuses, faits pour la reconnaissance profonde et les raids. Ils sont peu nombreux : chaque perte compte.
+
+## Véhicules
+
+encyclopedie-unite-caesar = Un canon de 155 mm sur camion. Il se met en batterie, tire sur une zone désignée par un joueur, à des dizaines de kilomètres, puis repart. Efficace sur une horde regroupée ; chaque frappe se paye en camions d'obus.
+encyclopedie-unite-crotale-ng = Un système antiaérien de courte portée, qui garde les bases aériennes. Ses missiles visent des aéronefs : contre les zombies, il ne sert à rien.
+encyclopedie-unite-gbc-180 = Le camion de l'armée de Terre. Il emporte des soldats, ou du fret. À l'arrêt, il ravitaille seul les unités proches et fournit les chantiers. Un convoi perdu affame tout un front : il faut l'escorter.
+encyclopedie-unite-griffon-epc = Le Griffon poste de commandement. Un état-major y travaille : il n'emporte pas de passagers.
+encyclopedie-unite-griffon-mepac = Le Griffon porte-mortier. Son mortier de 120 mm ne tire pas encore : il n'a pour l'instant que sa mitrailleuse.
+encyclopedie-unite-griffon-voa = Le Griffon des observateurs d'artillerie. Il accompagne les batteries et n'emporte pas de passagers.
+encyclopedie-unite-griffon-vtt = Le principal transport blindé de l'infanterie. Portes fermées, ses occupants sont à l'abri des morsures ; sa mitrailleuse de tourelleau les couvre quand ils débarquent.
+encyclopedie-unite-jaguar = Un blindé à roues de reconnaissance et de combat. Son canon de 40 mm est l'une des meilleures armes contre une horde ; ses obus sont rares au départ.
+encyclopedie-unite-leclerc = Le char de combat. Ses obus explosifs font le vide ; ses obus flèches traversent un zombie sans rien arrêter. Sa vraie force est ailleurs : bloquer une rue et servir de rempart. Il boit beaucoup de carburant.
+encyclopedie-unite-leclerc-xlr = Le Leclerc rénové. Même canon, même blindage lourd, même appétit que le char d'origine.
+encyclopedie-unite-lru = Un lance-roquettes sur chenilles. Ses roquettes guidées frappent très loin, au point voulu, sur ordre d'un joueur. Précieuses et rares : à garder pour ce que le canon n'atteint pas.
+encyclopedie-unite-pplog = Un camion à bras hydraulique. Seul véhicule à porter un conteneur plein : il le prend et le pose entier, bien plus vite que son contenu en vrac. À l'arrêt, c'est un dépôt mobile.
+encyclopedie-unite-pvp = Un petit véhicule blindé de liaison, d'escorte et de commandement. L'équipage est à l'abri des morsures, mais il est trop léger pour forcer un passage dans une horde.
+encyclopedie-unite-samp-t = Un lanceur de missiles antiaériens de moyenne portée. Contre les zombies, il ne sert à rien.
+encyclopedie-unite-serval-vpb = Le petit frère du Griffon : un groupe réduit à bord, plus de mobilité, et une mitrailleuse téléopérée qui tire sans exposer de soldat.
+encyclopedie-unite-vbci = Il transporte un groupe de combat et l'appuie au canon de 25 mm. Ses obus explosifs sont efficaces ; ses obus perforants, bien moins.
+encyclopedie-unite-vbl = Un petit blindé de reconnaissance, rapide et discret. Fait pour voir et repartir, pas pour tenir.
+encyclopedie-unite-vcp = Un véhicule de commandement à roues. Il n'emporte pas de passagers.
+encyclopedie-unite-vps = Le véhicule des raids des forces spéciales. Ses mitrailleuses font un très bon appui, mais il est ouvert : à l'arrêt au contact, ses occupants sont mordus comme à pied.
+encyclopedie-unite-vt4 = Un tout-terrain de liaison pour une petite équipe. Ni arme ni protection : rapide pour fuir, pas pour tenir.
+
+## Aéronefs
+
+encyclopedie-aeronef-a400m = Le grand avion de transport. Il se pose sur une piste qui a un emplacement à sa taille, ou largue sa cargaison en plateformes sous voile. C'est lui qui ravitaille une troupe encerclée.
+encyclopedie-aeronef-nh90-caiman-tth = L'hélicoptère de transport. Il passe au-dessus des routes infestées, se pose presque partout, y compris sur le pont d'un porte-hélicoptères. Son rotor attire les zombies : la zone de poser doit être tenue.
+encyclopedie-aeronef-tigre-had-antichar = L'hélicoptère d'attaque, armé de missiles antichars. Son armement ne tire pas encore : il ne fait pour l'instant que voler et patrouiller.
+encyclopedie-aeronef-tigre-had-mistral = L'hélicoptère d'attaque, armé de missiles air-air. Son armement ne tire pas encore : il ne fait pour l'instant que voler et patrouiller.
+encyclopedie-aeronef-tigre-hap = La version d'appui et de protection du Tigre, au canon de 30 mm. Son armement ne tire pas encore : il ne fait pour l'instant que voler et patrouiller.
+encyclopedie-aeronef-spyranger = Un petit drone de reconnaissance. Il tourne au-dessus d'un point et y repère les zombies, presque sans bruit : il ne les attire pas.
+encyclopedie-aeronef-rafale-c = Le chasseur de l'armée de l'Air. Il largue ses bombes le long d'un axe tracé par un joueur, puis rentre. Rentable contre une très grosse horde, ou pour couper un pont.
+encyclopedie-aeronef-rafale-m = Le chasseur de la Marine, catapulté du Charles de Gaulle. Il porte des bombes, ou un seul missile nucléaire ASMP-A, qui ne part que sur un vote des joueurs.
+
+## Navires
+
+encyclopedie-navire-charles-de-gaulle = Le porte-avions. Il porte les Rafale M et leur permet de frapper sans aucune base à terre. Au large, aucun zombie ne l'atteint.
+encyclopedie-navire-pha-mistral = Le porte-hélicoptères amphibie, cœur du débarquement. Il porte des hélicoptères sur son pont, qu'il ravitaille, et des engins de débarquement dans son radier. Au large, c'est un refuge.
+encyclopedie-navire-eda-r = L'engin de débarquement rapide. Il s'échoue sur la grève et y dépose troupes, véhicules et stocks. En navette, il vide un navire sans autre ordre.
+encyclopedie-navire-eda-s = L'engin de débarquement qui remplace les vieux chalands. Plus lent que l'EDA-R, il fait le même travail.
+encyclopedie-navire-ctm = Un ancien chaland de débarquement, gardé pour la reconquête. Lent, il porte un véhicule à la fois.
+encyclopedie-navire-ferry = Un ferry civil réquisitionné. Il porte des régiments entiers et leurs véhicules, mais ne sait pas les mettre à terre seul : il attend les engins de débarquement.
+encyclopedie-navire-roulier = Un navire de charge réquisitionné. Il porte les véhicules et les stocks de la logistique, que les engins de débarquement viennent chercher bord à bord.
+
+## Armes
+
+encyclopedie-arme-hk416f = Le fusil d'assaut de l'infanterie. Tiré au coup par coup, il est précis et économe.
+encyclopedie-arme-hk416f-silencieux = Le fusil d'assaut des forces spéciales. Son silencieux fait la différence : les zombies l'entendent de bien moins loin.
+encyclopedie-arme-hk417 = Le fusil à lunette du tireur de précision, plus puissant et plus juste que le fusil d'assaut.
+encyclopedie-arme-hecate-ii = Un fusil de très gros calibre, à verrou. Il touche très loin, quelques fois par minute, et s'entend d'encore plus loin.
+encyclopedie-arme-at4-cs = Un tube jetable, une roquette. Le grenadier ne le tire que sur un groupe de zombies.
+encyclopedie-arme-akeron-mp = Un missile antichar moderne, long à mettre en œuvre. Contre des zombies, c'est un gaspillage : il ne part que sur un groupe.
+encyclopedie-arme-lance-flammes = Il enflamme ce qu'il touche, à courte portée. Les zombies en feu continuent d'avancer et allument ce qu'ils traversent.
+encyclopedie-arme-grenade-incendiaire = Lancée à la main, elle enflamme un groupe de zombies et la végétation autour.
+encyclopedie-arme-lance-roquettes-227 = Douze roquettes guidées, tirées sur ordre d'un joueur, à très longue portée.
+encyclopedie-arme-minimi = La mitrailleuse du groupe de combat. Des rafales courtes, une longue bande, beaucoup de bruit.
+encyclopedie-arme-canon-120 = Le canon du Leclerc. Il tire d'abord ses obus explosifs ; ses obus flèches ne servent presque à rien contre des zombies.
+encyclopedie-arme-canon-155 = Le canon du CAESAR. Il ne tire que sur ordre, sur une zone, par-dessus le relief et les bâtiments.
+encyclopedie-arme-canon-25 = Le canon du VBCI. Ses obus explosifs fauchent une petite foule.
+encyclopedie-arme-canon-40-cta = Le canon du Jaguar. Ses obus explosifs portent loin et comptent parmi les meilleurs contre une horde.
+encyclopedie-arme-mitrailleuse-12-7 = Une mitrailleuse lourde, sur tourelleau ou sur affût. Elle tire tout autour.
+encyclopedie-arme-mitrailleuse-12-7-coaxiale = Une mitrailleuse lourde montée dans l'axe du canon : la tourelle la pointe.
+encyclopedie-arme-mitrailleuse-7-62 = La mitrailleuse de bord la plus courante, sur les véhicules comme aux portes des hélicoptères.
+encyclopedie-arme-mitrailleuse-7-62-coaxiale = Une mitrailleuse montée dans l'axe du canon : la tourelle la pointe.
+
+## Bombes, obus, missiles
+
+encyclopedie-bombe-aasm-hammer = La bombe guidée du Rafale, larguée de loin. Elle tue près de l'impact, par le souffle et les éclats, et creuse un cratère qui peut couper une route ou une piste.
+encyclopedie-bombe-aasm-hammer-incendiaire = Une arme fictive, propre au jeu. Son souffle est faible, mais elle allume la végétation sur un large disque. Le vent fait le reste.
+encyclopedie-bombe-asmp-a = Le missile nucléaire des Rafale M. Il explose en altitude, sans cratère : le rayonnement allume tout ce qui voit l'éclair, le souffle abat arbres et bâtiments à des kilomètres. Il ne part que sur un vote des joueurs.
+encyclopedie-bombe-m51 = Le missile des sous-marins nucléaires. Dix têtes, dix cibles choisies par un joueur. Il ne part que sur un vote, et seulement si le centre de transmissions de Rosnay est tenu et alimenté en gazole. Il arrive longtemps après l'ordre : la horde a pu bouger.
+encyclopedie-bombe-obus-155-explosif = L'obus du CAESAR. Seul, il disperse une foule ; en tir groupé, il la détruit. Un opérateur radio à portée du point visé resserre le tir.
+encyclopedie-bombe-roquette-227 = La roquette du LRU. Guidée par satellite, elle est précise même sans observateur.
+
+## Constructions
+
+encyclopedie-construction-hesco = Un panier de grillage et de toile, rempli de terre prise sur place. Le mur le plus rapide à monter. On tire par-dessus ; deux rangs empilés coupent la vue.
+encyclopedie-construction-bremer = Un pan de mur en béton préfabriqué. Plus haut qu'un homme, il ferme le passage et coupe la vue. Lourd à livrer.
+encyclopedie-construction-sacs-de-sable = Un muret que toute l'infanterie sait monter, avec la terre du lieu. Il protège les tireurs, qui voient par-dessus.
+encyclopedie-construction-reseau-barbeles = Des rouleaux de barbelés sur piquets, vite posés par toute l'infanterie. Bas, ils laissent voir et tirer.
+encyclopedie-construction-chevaux-de-frise = Une poutre et des piquets croisés en acier, pour barrer une rue. Toute l'infanterie sait les poser.
+encyclopedie-construction-tour-de-guet = Un poste de guet en bois. Pour l'instant, il ferme le passage et coupe la vue ; on n'y monte pas encore.
+encyclopedie-construction-comblement = Un chantier du génie, posé sur un cratère. Une fois le trou comblé, la route ou la piste qu'il coupait se rouvre.
+encyclopedie-construction-reparation-pont = Un chantier du génie, posé sur le tablier d'un pont endommagé ou détruit, même au-dessus de l'eau. Le pont retrouve sa solidité, et les routes leurs itinéraires.
+encyclopedie-construction-zone-de-poser-helicoptere = Un balisage au sol, pour les hélicoptères. Le rotor attire les zombies : la zone doit être gardée.
+encyclopedie-construction-depot-carburant = Un dépôt bâti vide : on y décharge le carburant. Les véhicules à l'arrêt et les aéronefs posés à sa portée font leur plein seuls.
+encyclopedie-construction-depot-munitions = Une cour entourée de gabions, bâtie vide : on y décharge les munitions. Les unités à l'arrêt à sa portée refont les leurs seules.
+encyclopedie-construction-hopital-de-campagne = On y opère les blessés graves, avec les médicaments et le matériel médical du dépôt à portée. Plus il est près du front, moins on perd d'hommes en route.
+encyclopedie-construction-incinerateur = On y brûle les corps, au bois. Un seul par commune. Les équipes sanitaires qu'on y affecte d'un clic droit y portent seules les corps des environs. Sa fumée attire les zombies.
+encyclopedie-construction-tente = Une tente militaire, que toute l'infanterie sait monter. Elle ferme le passage.
+encyclopedie-construction-abri-modulaire = Un conteneur aménagé en bureau ou en poste de commandement. Il se pose bord à bord et s'empile sur deux niveaux.
+encyclopedie-construction-filet-de-camouflage = Il se tend par-dessus des véhicules, des hélicoptères posés ou une autre construction, et les cache d'en haut. On passe dessous librement.
+encyclopedie-construction-conteneur-20 = Un conteneur maritime posé au sol : un abri, un pan de mur. Il s'empile sur deux niveaux.
+encyclopedie-construction-conteneur-40 = Un conteneur maritime deux fois plus long. Il s'empile sur deux niveaux.
+encyclopedie-construction-emplacement-avion = L'aire où stationne un chasseur, près d'une piste en dur. Sans emplacement libre, un avion posé bloque la piste.
+encyclopedie-construction-emplacement-avion-gros-porteur = L'aire où stationne un A400M, près d'une piste en dur. Un chasseur peut aussi s'y garer.
+encyclopedie-construction-plateforme-largage-lourd = Elle ne se bâtit pas : elle arrive sous voile, larguée par un A400M, et sert de dépôt là où elle se pose. Vidée, elle reste sur place.
+
+## Ressources
+
+encyclopedie-ressource-f-34 = Le carburant militaire unique : véhicules, hélicoptères et avions basés à terre. Sans lui, tout s'arrête.
+encyclopedie-ressource-f-44 = Le kérosène de la Marine, moins inflammable, exigé à bord des navires.
+encyclopedie-ressource-f-76 = Le gazole marin des navires.
+encyclopedie-ressource-gazole-routier = Le gazole civil. Il alimente les groupes électrogènes, dont ceux du centre de transmissions de Rosnay.
+encyclopedie-ressource-batteries-et-piles = Les piles des radios et des lunettes de nuit, et les batteries des drones.
+encyclopedie-ressource-bois = Il sert à bâtir, et à brûler les corps.
+encyclopedie-ressource-cartouche-5-56x45 = La cartouche du fusil d'assaut et de la Minimi : la munition la plus consommée de la guerre.
+encyclopedie-ressource-obus-120-fleche = Un obus fait pour percer un blindage. Il traverse un zombie et continue : presque inutile ici.
+encyclopedie-ressource-obus-25x137-perforant = Un obus fait pour percer un blindage léger, bien moins efficace qu'un obus explosif contre une foule.
+encyclopedie-ressource-obus-155-bonus = Un obus antichar à sous-munitions. Contre des zombies, c'est un gaspillage.
+encyclopedie-ressource-carburant-epaissi = Le carburant du lance-flammes, fabriqué sur place.
+encyclopedie-ressource-rations-de-combat = Les repas du soldat en campagne, sans cuisine.
+encyclopedie-ressource-eau-potable = Un soldat sans eau ne tient pas longtemps, surtout par temps chaud.
+encyclopedie-ressource-materiel-medical = Les trousses de l'infirmier et les instruments de l'hôpital.
+encyclopedie-ressource-medicaments = Il en faut pour chaque blessé opéré et pour chaque malade.
+encyclopedie-ressource-corps = Les morts, zombies compris. Ils ne transmettent pas l'infection, mais ils rendent malade, pèsent sur le moral et bloquent les chantiers. Il faut les ramasser et les brûler.
+encyclopedie-ressource-gabions-hesco = Des paniers pliés, à déplier et à remplir de terre sur place.
+encyclopedie-ressource-palettes = Vides, elles servent à grouper une cargaison : une palette se charge bien plus vite que du vrac.
+encyclopedie-ressource-conteneurs-maritimes-20-pieds = Vides, ils se remplissent de palettes, que le PPLOG porte d'un bloc ; ou ils se posent au sol, en abris et en murs.
+encyclopedie-ressource-tentes-et-filets-de-camouflage = De quoi monter les tentes et les filets d'un camp.
+encyclopedie-ressource-materiaux-de-construction = Le ciment, les poutres et le reste : les gros travaux du génie en demandent beaucoup.
+
+## Zombies
+
+encyclopedie-zombie-ordinaire = Il court, ne se fatigue jamais et ne meurt que si sa tête est détruite. Il chasse à la vue et au bruit : un tir, un moteur, un rotor ou une fumée l'attirent. Il prévient ses voisins, et une foule entière se met en marche. Une morsure suffit : dix secondes plus tard, la victime est des leurs. Les rivières ne l'arrêtent pas ; la mer, si.
+
+## Formations
+
+encyclopedie-formation-groupe-de-combat = La plus petite troupe qui se commande d'un bloc : un chef, des fusiliers, une mitrailleuse. La touche E la choisit entière depuis l'un de ses hommes.
+encyclopedie-formation-section-infanterie = Plusieurs groupes de combat sous un même chef. De quoi tenir un village.
+encyclopedie-formation-compagnie-infanterie = L'infanterie à pied d'un secteur : ses sections, et ce qui les appuie.
+encyclopedie-formation-groupe-genie = Les sapeurs. À envoyer sur un chantier d'un clic droit : chacun y choisit son travail.
+encyclopedie-formation-groupe-sanitaire = Les équipiers qui ramassent les corps. À affecter à un incinérateur d'un clic droit.
+encyclopedie-formation-section-caesar = Plusieurs canons qui tirent ensemble sur une même zone.
+encyclopedie-formation-peloton-leclerc = Des chars qui manœuvrent ensemble. De quoi fermer une avenue.
+
+## Bâtiments
+
+encyclopedie-batiment-mairie = Le cœur d'une commune. Une fois la commune reprise, sa mairie est un dépôt : on y décharge des stocks, et les unités proches s'y ravitaillent.
+encyclopedie-batiment-eglise = Son clocher se voit de loin. Ses murs épais en font un abri solide.
+encyclopedie-batiment-chapelle = Une petite église, souvent isolée, au toit d'ardoise ou de pierre.
+encyclopedie-batiment-chateau = De longues façades et de hauts toits, au milieu d'un parc.
+encyclopedie-batiment-fort = Des murs de pierre très épais, faits pour tenir un siège.
+encyclopedie-batiment-moulin = Une tour ronde sur une hauteur, visible de loin.
+encyclopedie-batiment-phare = La plus haute tour de la côte. Celui du Créac'h, à Ouessant, garde l'entrée de la Manche.
+encyclopedie-batiment-arc-de-triomphe = Un monument de pierre au milieu de sa place.
+encyclopedie-batiment-immeuble = L'immeuble de ville, à plusieurs étages. En rangs serrés, ces façades coupent la vue et font des rues autant de couloirs.
+encyclopedie-batiment-barre = Un grand ensemble : une longue façade et des dizaines de logements.
+encyclopedie-batiment-pavillon = La maison des lotissements, un étage et un jardin.
+encyclopedie-batiment-maison-bretonne = Granit ou enduit clair, toit d'ardoise à forte pente.
+encyclopedie-batiment-maison-du-nord = Brique rouge, façade étroite, toit de tuiles.
+encyclopedie-batiment-maison-provencale = Enduit ocre, tuiles rondes et toit peu pentu.
+encyclopedie-batiment-maison-alsacienne = Des pans de bois et un grand toit de tuiles très pentu.
+encyclopedie-batiment-chalet = Du bois sur un socle de pierre, sous un large toit fait pour la neige.
+encyclopedie-batiment-case-creole = La maison légère des Antilles et de La Réunion, au toit de tôle.
+encyclopedie-batiment-ferme = Un long corps de bâtiment et ses granges, au milieu des champs.
+encyclopedie-batiment-silo = Des cylindres de tôle ou de béton où l'on garde le grain.
+encyclopedie-batiment-serre = Du verre et de l'acier : elle n'abrite personne d'une explosion.
+encyclopedie-batiment-usine = De grandes halles de tôle, avec peu de fenêtres.
+encyclopedie-batiment-supermarche = Une boîte basse et large, au milieu de son parking.
+encyclopedie-batiment-gymnase = Une grande salle sans étage, sous un seul toit.
+
+## Lieux
+
+encyclopedie-lieu-ctm = À Rosnay, le seul centre de transmissions de la Marine encore en état. Tenu par le génie et alimenté en gazole, il transmet aux sous-marins l'ordre de tirer un M51. Sans lui, pas de tir.
+encyclopedie-lieu-fob = La base avancée d'Ouessant, île déjà nettoyée et tenue par l'armée. Hélicoptères, avions, hôpitaux et premiers stocks : la reconquête part d'ici.
+encyclopedie-lieu-cnpe = Les centrales nucléaires, à l'arrêt mais intactes. Leur remise en service n'est pas encore possible.
+encyclopedie-lieu-barrages = Les dix plus grands barrages du pays, intacts mais à l'arrêt. Leur remise en service n'est pas encore possible.
+encyclopedie-lieu-aerien = Bases aériennes et aéroports. Un avion ne se pose que sur une piste qui a un emplacement libre à sa taille. Un cratère coupe une piste, le génie le comble.
+encyclopedie-lieu-gares = Toutes les gares du pays. Les trains ne roulent pas encore.
+encyclopedie-lieu-ports = Tous les ports, de commerce, de guerre et de pêche. Les navires n'accostent pas encore à quai : les engins de débarquement livrent sur la grève.
+encyclopedie-lieu-mairies = Une par commune. Reprise, elle sert de dépôt. La vue contrôle de la carte montre les communes reprises, en vert.
+encyclopedie-lieu-survivants = De petites communautés qui tiennent encore, retranchées, connues dès le début de la partie. Leur secours n'est pas encore possible.
+encyclopedie-lieu-militaire = Bases navales, quartiers de régiments, dépôts de munitions et camps. Leurs stocks sont restés sur place : les reprendre, c'est se ravitailler.
+encyclopedie-lieu-raffineries = Raffineries et dépôts pétroliers. Les dépôts gardent du carburant ; le raffinage n'est pas encore remis en service.
+encyclopedie-lieu-armement = Les usines de munitions, de missiles et de blindés. Leur production n'est pas encore remise en service.
+encyclopedie-lieu-hopitaux = Les hôpitaux civils et militaires. Repris, ils opèrent les blessés graves et gardent une partie de leurs stocks.
+encyclopedie-lieu-eau = Les usines d'eau potable et les grands réservoirs. Leur remise en service n'est pas encore possible.
