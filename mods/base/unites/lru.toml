@@ -9,7 +9,6 @@ itineraire = "char"
 # Hors route (30 km/h), puis sur la route au plus (64 km/h), bornée par la classe d'itinéraire.
 vitesse_marche = 8.3
 vitesse_course = 17.8
-# Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
 modele = "lru"
 
 # Roquettes de 227 mm : tir indirect, sur ordre (mission de feu) ; douze à bord.

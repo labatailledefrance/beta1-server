@@ -14,5 +14,4 @@ batisseurs_min = 2
 # min.
 duree = 2.0
 franchissable = true
-# Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
 modele = "filet-de-camouflage"

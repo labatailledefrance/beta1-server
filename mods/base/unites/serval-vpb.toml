@@ -8,7 +8,6 @@ itineraire = "camion"
 # Hors route (40 km/h), puis sur la route au plus (90 km/h), bornée par la classe d'itinéraire.
 vitesse_marche = 11.1
 vitesse_course = 25.0
-# Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
 modele = "serval-vpb"
 
 # Tourelleau téléopéré : tout autour.

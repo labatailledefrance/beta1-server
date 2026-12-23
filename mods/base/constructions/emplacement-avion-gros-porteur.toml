@@ -15,7 +15,6 @@ batisseurs_min = 4
 # min.
 duree = 80.0
 franchissable = true
-# Modèle provisoire (beta1-assets, blender/provisoires.py) en attendant un vrai modèle.
 modele = "emplacement-avion-gros-porteur"
 
 [construction.emplacement]
