@@ -17,7 +17,7 @@ reservoir = 5900.0
 consommation = 3800.0
 debit_plein = 800.0
 portee_bruit = 8000.0
-modele = "rafale-c-cas-aasm"
+modele = "rafale-c"
 
 [aeronef.voilure_fixe]
 # Rotation et approche.
