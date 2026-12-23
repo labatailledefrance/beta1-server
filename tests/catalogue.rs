@@ -371,7 +371,9 @@ fn familles_de_modeles_des_ressources() {
     assert_eq!(base.affichage.modele(Ressource, "obus-155-explosif"), Some("obus"));
     assert_eq!(base.affichage.modele(Ressource, "conteneurs-maritimes-20-pieds"), Some("conteneur-20"));
     assert_eq!(base.affichage.modele(Ressource, "gazole-routier"), Some("futs"));
-    assert_eq!(base.affichage.modele(Ressource, "eau-non-potable"), None);
+    assert_eq!(base.affichage.modele(Ressource, "eau-non-potable"), Some("cuve-eau"));
+    // Une arme nucléaire ne se montre pas.
+    assert_eq!(base.affichage.modele(Ressource, "asmp-a"), None);
     let d = dossier();
     mod_valide(&d, "base", &[]);
     let bois = "[ressource]\nunite = \"kilogramme\"\nmasse = 1.0\nvolume = 2.0\n";
