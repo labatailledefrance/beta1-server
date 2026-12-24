@@ -1,0 +1,13 @@
+#:schema ../../../schema/objet.schema.json
+# Verger, planté en rangs (B-04). Hypothèses, à régler en tests de jeu (D-06).
+[peuplement]
+vegetation = "Verger"
+# Un arbre possible toutes les 4 cases de 2 m.
+pas = 4
+densite = 0.9
+rangs = true
+[[peuplement.essences]]
+essence = "fruitier"
+part = 1.0
+hauteur_min = 3.5
+hauteur_max = 6.0

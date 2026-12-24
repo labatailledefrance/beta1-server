@@ -173,6 +173,45 @@
       ]
     },
     {
+      "description": "Règles des gravats d'un bâtiment effondré (B-02) : un objet de ce genre au plus ; sans lui, il\nne laisse rien au sol.",
+      "type": "object",
+      "properties": {
+        "gravats": {
+          "$ref": "#/$defs/Gravats"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "gravats"
+      ]
+    },
+    {
+      "description": "Essence d'arbre : ses modèles, le souffle qui l'abat (B-04, G-05).",
+      "type": "object",
+      "properties": {
+        "essence": {
+          "$ref": "#/$defs/Essence"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "essence"
+      ]
+    },
+    {
+      "description": "Peuplement : les arbres d'une classe de végétation, et leur densité (B-04).",
+      "type": "object",
+      "properties": {
+        "peuplement": {
+          "$ref": "#/$defs/Peuplement"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "peuplement"
+      ]
+    },
+    {
       "description": "Construction : un élément posé en chantier, bâti par des bâtisseurs (CONSTRUCTIONS.md).",
       "type": "object",
       "properties": {
@@ -1310,6 +1349,42 @@
         "nombre"
       ]
     },
+    "ChuteArbre": {
+      "description": "Ce qui abat une essence (G-05), et ce qu'elle barre une fois couchée (B-05).",
+      "type": "object",
+      "properties": {
+        "encombrement": {
+          "description": "Part de sa hauteur qui barre le passage, depuis le pied.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "reponse": {
+          "description": "Temps de réponse de l'arbre (s) : un souffle qui ne dure pas plus doit être deux fois plus fort.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "seuils": {
+          "description": "Surpressions de crête (psi) d'un souffle qui dure, où tombent 30 % et 90 % des arbres.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "seuils",
+        "reponse",
+        "encombrement"
+      ]
+    },
     "Combustible": {
       "description": "Combustible : une classe de végétation de l'occupation du sol et comment elle brûle.\nOrdres de grandeur des feux de forêt réels, à vérifier ; à régler en tests de jeu (D-06).",
       "type": "object",
@@ -1544,7 +1619,7 @@
           "minimum": 0.0
         },
         "remise": {
-          "description": "Remise en état (B-05) : bâtie, elle comble les cratères dont le centre est sous son\nemprise, ou répare les ponts qu'elle touche, puis disparaît ; un seul niveau.",
+          "description": "Remise en état (B-05) : bâtie, elle comble les cratères dont le centre est sous son\nemprise, répare les ponts qu'elle touche ou en dégage les gravats, puis disparaît ; un seul\nniveau.",
           "anyOf": [
             {
               "$ref": "#/$defs/RemiseConstruction"
@@ -2025,6 +2100,69 @@
       "required": [
         "portee",
         "gabarit"
+      ]
+    },
+    "Essence": {
+      "description": "Essence d'arbre : ses modèles, et le souffle qui l'abat.",
+      "type": "object",
+      "properties": {
+        "chute": {
+          "description": "Ce qui l'abat : `[essence.chute]` ; absent : elle plie sans tomber.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChuteArbre"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "modele": {
+          "description": "Modèles d'arbres qui la dessinent ; une seule essence par modèle.",
+          "$ref": "#/$defs/ModeleArbre"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "modele"
+      ]
+    },
+    "EssencePeuplement": {
+      "description": "Une essence d'un peuplement.",
+      "type": "object",
+      "properties": {
+        "essence": {
+          "description": "Identifiant de l'essence.",
+          "type": "string"
+        },
+        "hauteur_max": {
+          "description": "Hauteur au plus (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
+        },
+        "hauteur_min": {
+          "description": "Hauteur au moins des grands arbres (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
+        },
+        "part": {
+          "description": "Part des arbres du peuplement.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.001
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "essence",
+        "part",
+        "hauteur_min",
+        "hauteur_max"
       ]
     },
     "Extinction": {
@@ -2530,6 +2668,39 @@
         "zone",
         "axe",
         "travees"
+      ]
+    },
+    "Gravats": {
+      "description": "Règles des gravats qu'un bâtiment effondré laisse sur son emprise et autour : ni humain ni\nvéhicule n'y passe tant que le génie ne les a pas dégagés.",
+      "type": "object",
+      "properties": {
+        "cout": {
+          "description": "Coût d'une case de gravats dans le chemin des zombies, en cases de rue.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 0.0
+        },
+        "etalement": {
+          "description": "Étalement autour de l'emprise, en part de la hauteur du bâtiment.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "hauteur": {
+          "description": "Hauteur du tas (m) : ce que les zombies ont à monter ; au-dessus de 1,8 m, il coupe la vue.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "etalement",
+        "hauteur",
+        "cout"
       ]
     },
     "Groupe": {
@@ -3149,6 +3320,36 @@
         "passage",
         "amont",
         "ouvrages"
+      ]
+    },
+    "ModeleArbre": {
+      "description": "Modèles d'arbres du jeu ; feuillus et conifères sont des arbres tropicaux en outre-mer.",
+      "oneOf": [
+        {
+          "description": "Chêne, hêtre, frêne, châtaignier, bouleau.",
+          "type": "string",
+          "const": "feuillu"
+        },
+        {
+          "description": "Sapin, épicéa, pin.",
+          "type": "string",
+          "const": "conifere"
+        },
+        {
+          "description": "Peuplier.",
+          "type": "string",
+          "const": "peuplier"
+        },
+        {
+          "description": "Pommier, poirier, olivier.",
+          "type": "string",
+          "const": "fruitier"
+        },
+        {
+          "description": "Arbuste de lande ou de haie.",
+          "type": "string",
+          "const": "buisson"
+        }
       ]
     },
     "Modulations": {
@@ -4455,6 +4656,60 @@
         "vide"
       ]
     },
+    "Peuplement": {
+      "description": "Peuplement : ce qui pousse sur une classe de végétation de l'occupation du sol, et à quelle densité.",
+      "type": "object",
+      "properties": {
+        "densite": {
+          "description": "Probabilité d'un grand arbre à chaque nœud de la grille.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.001
+        },
+        "essences": {
+          "description": "Essences, dont les parts font 1 : `[[peuplement.essences]]`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EssencePeuplement"
+          }
+        },
+        "pas": {
+          "description": "Pas de la grille des grands arbres, en cases de 2 m.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 50,
+          "minimum": 1
+        },
+        "rangs": {
+          "description": "Plantés en rangs (verger, peupleraie) ; sinon, par défaut, dispersés.",
+          "type": "boolean",
+          "default": false
+        },
+        "sous_etage": {
+          "description": "Jeunes arbres entre les grands : `[peuplement.sous_etage]` ; aucun par défaut.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SousEtage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vegetation": {
+          "description": "Classe de végétation (libellé exact de l'occupation, `beta1_common::tile::codes::VEGETATION`).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "vegetation",
+        "pas",
+        "densite",
+        "essences"
+      ]
+    },
     "Pile": {
       "description": "Pile d'un pont : épaisseur le long du pont ; largeur, une part (0 à 1) de celle du tablier,\nentre deux bornes.",
       "type": "object",
@@ -4787,6 +5042,11 @@
           "description": "Réparation des ponts.",
           "type": "string",
           "const": "pont"
+        },
+        {
+          "description": "Déblaiement des gravats d'un bâtiment effondré (B-02).",
+          "type": "string",
+          "const": "gravats"
         }
       ]
     },
@@ -5101,6 +5361,39 @@
       "required": [
         "points",
         "seuils"
+      ]
+    },
+    "SousEtage": {
+      "description": "Jeunes arbres d'un peuplement.",
+      "type": "object",
+      "properties": {
+        "densite": {
+          "description": "Probabilité d'un jeune arbre par case de 2 m hors de la grille des grands.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.001
+        },
+        "hauteur_max": {
+          "description": "Hauteur au plus (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
+        },
+        "hauteur_min": {
+          "description": "Hauteur au moins (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "densite",
+        "hauteur_min",
+        "hauteur_max"
       ]
     },
     "StocksLieux": {

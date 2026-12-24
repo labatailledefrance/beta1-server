@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Buissons de lande et de haie (B-04). Hypothèses, à régler en tests de jeu (D-06).
+[essence]
+modele = "buisson"
+# Sans `[essence.chute]` : il plie sous le souffle, et ne barre rien.

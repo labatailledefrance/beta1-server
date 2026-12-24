@@ -10,7 +10,7 @@
 //! tournant qu'aux ticks de l'état, ses `Changed` voient tout ce qui a changé depuis le
 //! précédent ; un retrait, qui ne laisse pas de trace, se voit à la baisse d'un effectif.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bevy::prelude::*;
@@ -18,10 +18,10 @@ use bevy::prelude::*;
 use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    AeronefVue, AlerteVue, BatimentVue, CargaisonVue, ConteneurVue, CorpsTile, DepotVue, EmballeVue, EtapeFret,
-    ExplosionVue, FeuTile, FosseVue, FretVue, MAX_CONTENEURS_VUS, MAX_LOTS, MAX_LOTS_CONTENEUR, MAX_PASSAGERS_VUS,
-    MAX_STOCKS_DEPOT, MunitionVue, NavireVue, PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX, ServerMessage, TirVue,
-    cap_octet,
+    AeronefVue, AlerteVue, BatimentVue, CargaisonVue, ConteneurVue, CorpsTile, DegatsTile, DepotVue, EmballeVue,
+    EtapeFret, ExplosionVue, FeuTile, FosseVue, FretVue, MAX_CONTENEURS_VUS, MAX_LOTS, MAX_LOTS_CONTENEUR,
+    MAX_PASSAGERS_VUS, MAX_STOCKS_DEPOT, MunitionVue, NavireVue, PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX,
+    ServerMessage, TirVue, cap_octet,
 };
 
 use super::{
@@ -34,6 +34,8 @@ use crate::aeronefs::pont::SurPont;
 use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
 use crate::alertes::Alertes;
 use crate::app::{Phase, Tick};
+use crate::arbres::Abattis;
+use crate::batiments::Degats;
 use crate::catalogue::Catalogue;
 use crate::commandement::OrganigrammeVu;
 use crate::commandement::parcours::Suites;
@@ -45,7 +47,7 @@ use crate::incendies::Incendies;
 use crate::logistique::{Cargaison, Conteneur, Depot, Emballe};
 use crate::navires::Embarquee;
 use crate::sante::Sante;
-use crate::tiles::{Donnees, TilesActives};
+use crate::tiles::{Donnees, Gravats, TilesActives};
 use crate::unites::{ABord, Dedans, Feu, Mobile, TirEffectue, Unite};
 use crate::vehicules::Passagers;
 use crate::zombies::batiments::ZombiesDedans;
@@ -456,7 +458,7 @@ struct Versions {
     /// Alertes, à leur version.
     alertes: Arc<(u64, Vec<AlerteVue>)>,
     /// Dégâts des bâtiments : version, et chaque tile à la sienne.
-    degats: (u64, Arc<ParTile<beta1_common::protocol::DegatsTile>>),
+    degats: (u64, Arc<ParTile<DegatsTile>>),
     /// Votes en cours et récents.
     votes: Arc<crate::dissuasion::Votes>,
     /// Dissuasion, à sa version.
@@ -465,6 +467,24 @@ struct Versions {
     feux: Feux,
     /// Corps des tiles qui en ont eu.
     corps: CorpsVus,
+}
+
+/// Dégâts et feu des bâtiments, cases dégagées de leurs gravats, souffles qui ont abattu des arbres, par
+/// tile à sa version.
+fn degats_vus(degats: &Degats, gravats: &Gravats, abattis: &Abattis) -> ParTile<DegatsTile> {
+    let touchees = degats.tiles.keys().chain(gravats.tiles.keys()).chain(abattis.tiles.keys());
+    let tiles: BTreeSet<TileId> = touchees.copied().collect();
+    let vue = |tile: TileId| {
+        let (e, g) = (degats.tiles.get(&tile), gravats.tiles.get(&tile));
+        let (etats, feux) = e.map(|e| (e.etats.clone(), e.feux.clone())).unwrap_or_default();
+        let deblayees = g.map(|g| g.deblayees.clone()).unwrap_or_default();
+        let a = abattis.tiles.get(&tile);
+        let souffles = a.map(|a| a.souffles.clone()).unwrap_or_default();
+        let versions = [e.map(|e| e.version), g.map(|g| g.version), a.map(|a| a.version)];
+        let version = versions.into_iter().flatten().max().unwrap_or(0);
+        (tile, (version, Arc::new(DegatsTile { tile, etats, feux, deblayees, souffles })))
+    };
+    tiles.into_iter().map(vue).collect()
 }
 
 /// L'état : les vues réunies dans l'instantané, avec les zombies des tiles actives, et toutes
@@ -489,9 +509,9 @@ fn broadcast_state(
         (Res<OrganigrammeVu>, Res<Suites>),
         Res<crate::actions::ActionsEnCours>,
     ),
-    (nucleaires, degats, votes, dissuasion, votants): (
+    (nucleaires, (degats, gravats, abattis), votes, dissuasion, votants): (
         Res<crate::explosions::Nucleaires>,
-        Res<crate::batiments::Degats>,
+        (Res<Degats>, Res<Gravats>, Res<Abattis>),
         Res<crate::dissuasion::Votes>,
         Res<crate::dissuasion::Dissuasion>,
         Res<crate::dissuasion::Votants>,
@@ -509,12 +529,9 @@ fn broadcast_state(
     if v.dissuasion.0 != dissuasion.version || v.dissuasion.1.missiles.len() != dissuasion.missiles.len() {
         v.dissuasion = Arc::new((dissuasion.version, dissuasion.vue()));
     }
-    if degats.version != v.degats.0 {
-        let tiles = degats.tiles.iter().map(|(t, e)| {
-            let d = beta1_common::protocol::DegatsTile { tile: *t, etats: e.etats.clone(), feux: e.feux.clone() };
-            (*t, (e.version, Arc::new(d)))
-        });
-        v.degats = (degats.version, Arc::new(tiles.collect()));
+    let version = degats.version.max(gravats.version).max(abattis.version);
+    if version != v.degats.0 {
+        v.degats = (version, Arc::new(degats_vus(&degats, &gravats, &abattis)));
     }
     let (u, f, a, e) = (&mut *unites, &mut *flotte, &mut *armes, &mut *evenements);
     let mut inst = Instantane {

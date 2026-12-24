@@ -13,7 +13,8 @@
 //! cases perdent le passage ([`Bloquer`]), et le retrouvent quand elle disparaît
 //! ([`Debloquer`]). Le terrain est remplacé par une copie modifiée ; les calculs en
 //! cours dans les threads gardent l'instantané qu'ils ont pris, comme une lecture à une
-//! version donnée d'une base de données.
+//! version donnée d'une base de données. Les gravats d'un bâtiment effondré et les arbres abattus
+//! ferment des cases par le même chemin, et sont retenus ici ([`gravats`]).
 //!
 //! **Marée** (A-11, G-02) : une fois par minute de jeu, à tick fixé, la mer de chaque
 //! tile côtière active monte ou descend sur son estran ; une tile mise en service prend
@@ -36,6 +37,7 @@
 //! **Lire sans activer** ([`lecture`]) : le terrain autour d'un but lointain, pour le calcul de
 //! l'itinéraire, ne demande pas d'y simuler quoi que ce soit.
 
+pub mod gravats;
 pub mod lecture;
 pub mod publication;
 pub mod terrain;
@@ -50,8 +52,10 @@ use beta1_common::codec::Reader;
 use beta1_common::geo::TileId;
 
 use crate::app::{Phase, Tick, TickDeDepart};
+use crate::etat::format::Sauver;
 use crate::etat::{Inscrire, Rang, Section, lire};
 use crate::meteo::Horloge;
+pub use gravats::Gravats;
 pub use lecture::{FermerLu, LireTile, Terrains, TerrainsLus};
 pub use publication::Publication;
 pub use terrain::Terrain;
@@ -98,28 +102,55 @@ pub struct TileDesactivee {
     pub entite: Entity,
 }
 
-/// Cases d'une tile qu'une construction bâtie occupe (B-05) : elles perdent le passage
-/// des piétons et des zombies, sauf ceux qui franchissent l'`obstacle` (A-05), et coupent la
-/// vue s'il la coupe. Appliqué en phase Tiles du tick suivant.
+/// Cases d'une tile qu'une construction bâtie occupe (B-05), ou que couvrent les gravats d'un bâtiment
+/// effondré (B-02) : elles perdent le passage des piétons et des zombies, sauf ceux qui franchissent
+/// l'`obstacle` (A-05), et coupent la vue s'il la coupe. Appliqué en phase Tiles du tick suivant.
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
 pub struct Bloquer {
     /// Tile.
     pub tile: TileId,
     /// Indices des cases de 2 m (`j * 500 + i`).
     pub cases: Vec<u32>,
-    /// Ce que la construction y oppose.
+    /// Ce qu'ils y opposent.
     pub obstacle: terrain::Obstacle,
+    /// Des gravats ; sinon, une construction bâtie.
+    pub gravats: bool,
 }
 
-/// Cases d'une tile que ne ferme plus une construction disparue (B-05) : elles reprennent leur
-/// passage. Appliqué au même tick que les [`Bloquer`], avant eux : une case qu'une autre
-/// construction ferme encore est aussi dans un [`Bloquer`].
+/// Cases d'une tile que ne ferme plus une construction disparue (B-05), ou que le génie dégage de
+/// leurs gravats (B-02) : elles reprennent leur passage, si rien d'autre ne les ferme. Appliqué au
+/// même tick que les [`Bloquer`], avant eux : une case qu'une autre construction ferme encore est
+/// aussi dans un [`Bloquer`].
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
 pub struct Debloquer {
     /// Tile.
     pub tile: TileId,
     /// Indices des cases de 2 m (`j * 500 + i`).
     pub cases: Vec<u32>,
+    /// De leurs gravats ; sinon, des constructions.
+    pub gravats: bool,
+}
+
+impl Bloquer {
+    /// Ferme les cases sur le terrain de la tile.
+    fn appliquer(&self, terrain: &mut Terrain) {
+        if self.gravats {
+            terrain.ensevelir(&self.cases, self.obstacle);
+        } else {
+            terrain.fermer(&self.cases, self.obstacle);
+        }
+    }
+}
+
+impl Debloquer {
+    /// Rouvre les cases sur le terrain de la tile.
+    fn appliquer(&self, terrain: &mut Terrain) {
+        if self.gravats {
+            terrain.deblayer(&self.cases);
+        } else {
+            terrain.rouvrir(&self.cases);
+        }
+    }
 }
 
 /// Ponts détruits ou réparés (B-05) : identifiants de la BD TOPO des tabliers d'une traversée.
@@ -200,9 +231,10 @@ impl Plugin for TilesPlugin {
             .init_resource::<TilesActives>()
             .init_resource::<Chargements>()
             .init_resource::<PontsTombes>()
+            .init_resource::<Gravats>()
             .init_resource::<TerrainsLus>()
             .inscrire("tiles", Rang::Tiles, relever, reprendre)
-            // Après « tiles », dont il prend les ponts détruits.
+            // Après « tiles », dont il prend les ponts détruits et les gravats.
             .inscrire("tiles.lues", Rang::Tiles, lecture::relever, lecture::reprendre)
             .inscrire(
                 "tiles.chargements",
@@ -223,7 +255,7 @@ impl Plugin for TilesPlugin {
                 FixedUpdate,
                 (
                     (
-                        (bloquer, lecture::bloquer),
+                        (bloquer, lecture::bloquer, gravats::retenir),
                         ponts_detruits,
                         lancer,
                         crate::etat::lus::<ActiverTile>,
@@ -233,7 +265,7 @@ impl Plugin for TilesPlugin {
                         .chain()
                         .in_set(Expiration),
                     retirer.in_set(Retrait),
-                    (mettre_en_service, ponts_des_nouvelles, lecture::mettre_en_service, maree)
+                    (mettre_en_service, changer_les_nouvelles, lecture::mettre_en_service, maree)
                         .chain()
                         .in_set(MiseEnService),
                 ),
@@ -245,39 +277,58 @@ fn premier_tick(tick: Res<Tick>, depart: Res<TickDeDepart>) -> bool {
     tick.0 == depart.0 + 1
 }
 
-/// Tiles actives : tile, tick de mise en service, dernière demande ; et les ponts détruits. Leur
-/// terrain se relit dans la publication ; ponts détruits, constructions et marée le modifient de
-/// nouveau.
-fn relever(actives: Res<TilesActives>, tiles: Query<&TileActive>, tombes: Res<PontsTombes>) -> Section {
+/// Tiles actives : tile, tick de mise en service, dernière demande ; les ponts détruits et les gravats.
+/// Leur terrain se relit dans la publication ; ponts détruits, gravats, constructions et marée le
+/// modifient de nouveau.
+fn relever(
+    actives: Res<TilesActives>,
+    tiles: Query<&TileActive>,
+    tombes: Res<PontsTombes>,
+    gravats: Res<Gravats>,
+) -> Section {
     let v: Vec<(TileId, u64, u64)> =
         actives.0.iter().filter_map(|(id, &e)| tiles.get(e).ok().map(|t| (*id, t.depuis, t.requise))).collect();
-    Section::de(&(v, tombes.0.iter().copied().collect::<Vec<u64>>()))
+    Section::ecrite(|w| {
+        v.ecrire(w);
+        tombes.0.iter().copied().collect::<Vec<u64>>().ecrire(w);
+        gravats.ecrire(w);
+    })
 }
 
 /// Les tiles de l'instantané, lues tout de suite : rien ne bouge sur une tile absente. Les cases
-/// d'eau des ponts détruits y redeviennent de l'eau.
+/// d'eau des ponts détruits y redeviennent de l'eau, les bâtiments effondrés des gravats.
 fn reprendre(world: &mut World, r: &mut Reader) -> Result<(), String> {
     let publication = world.resource::<Donnees>().0.clone();
-    let (actives, tombes) = lire::<(Vec<(TileId, u64, u64)>, Vec<u64>)>(r)?;
+    let (actives, tombes, gravats) = lire::<(Vec<(TileId, u64, u64)>, Vec<u64>, Gravats)>(r)?;
     let tombes = PontsTombes(tombes.into_iter().collect());
     for (id, depuis, requise) in actives {
         let mut terrain = charger(publication.as_deref(), id)?;
         terrain.ponts_detruits(&tombes.0);
+        gravats.poser(&mut terrain);
         let e = world.spawn(TileActive { id, terrain: Arc::new(terrain), depuis, requise }).id();
         world.resource_mut::<TilesActives>().0.insert(id, e);
     }
     world.insert_resource(tombes);
+    world.insert_resource(gravats);
     Ok(())
 }
 
-/// Les tiles qui viennent d'être mises en service prennent les ponts détruits (B-05).
-fn ponts_des_nouvelles(tombes: Res<PontsTombes>, mut tiles: Query<&mut TileActive, Added<TileActive>>) {
-    if tombes.0.is_empty() {
+/// Les tiles qui viennent d'être mises en service prennent les ponts détruits (B-05) et les gravats
+/// (B-02).
+fn changer_les_nouvelles(
+    tombes: Res<PontsTombes>,
+    gravats: Res<Gravats>,
+    mut tiles: Query<&mut TileActive, Added<TileActive>>,
+) {
+    if tombes.0.is_empty() && gravats.tiles.is_empty() {
         return;
     }
     for mut tile in &mut tiles {
         if tile.terrain.ponts.iter().any(|(id, _)| tombes.0.contains(id)) {
             Arc::make_mut(&mut tile.terrain).ponts_detruits(&tombes.0);
+        }
+        if gravats.tiles.contains_key(&tile.id) {
+            gravats.poser(Arc::make_mut(&mut tile.terrain));
         }
     }
 }
@@ -332,7 +383,8 @@ fn demander_le_scenario(scenario: Res<TilesDuScenario>, mut demandes: MessageWri
     demandes.write_batch(scenario.0.iter().map(|t| ActiverTile(*t)));
 }
 
-/// Rouvre les cases des constructions disparues, puis ferme celles des constructions bâties.
+/// Rouvre les cases des constructions disparues et des gravats dégagés, puis ferme celles des
+/// constructions bâties et des gravats tombés.
 fn bloquer(
     actives: Res<TilesActives>,
     mut disparues: MessageReader<Debloquer>,
@@ -341,11 +393,11 @@ fn bloquer(
 ) {
     for d in disparues.read() {
         let Some(mut tile) = actives.0.get(&d.tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
-        Arc::make_mut(&mut tile.terrain).rouvrir(&d.cases);
+        d.appliquer(Arc::make_mut(&mut tile.terrain));
     }
     for b in baties.read() {
         let Some(mut tile) = actives.0.get(&b.tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
-        Arc::make_mut(&mut tile.terrain).fermer(&b.cases, b.obstacle);
+        b.appliquer(Arc::make_mut(&mut tile.terrain));
     }
 }
 
@@ -516,6 +568,6 @@ fn mettre_en_service(
 }
 
 crate::etat::format::sauver_newtype!(ActiverTile);
-crate::etat::format::sauver_struct!(Bloquer { tile, cases, obstacle });
-crate::etat::format::sauver_struct!(Debloquer { tile, cases });
+crate::etat::format::sauver_struct!(Bloquer { tile, cases, obstacle, gravats });
+crate::etat::format::sauver_struct!(Debloquer { tile, cases, gravats });
 crate::etat::format::sauver_struct!(PontsDetruits { ponts, detruits });

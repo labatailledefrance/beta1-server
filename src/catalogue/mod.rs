@@ -19,6 +19,7 @@
 //! Les noms affichés du matériel, réels (HK416, Rafale…), sont dans ces textes, jamais dans le
 //! code (E-04) : en changer un ne touche que des données.
 
+mod arbres;
 mod constructions;
 pub mod mods;
 pub mod objets;
@@ -113,9 +114,9 @@ pub use beta1_common::catalogue::{
     FormationInitiale, Fret, Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible,
     IdConstruction, IdFormation, IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, LargageEau,
     LargageFret, MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial, Plan,
-    PontEnvol, Regiment, ReglesFeu, ReglesSante, Scenario, SnleInitial, StocksLieux, SurchargeMaree, Textes,
-    TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeFormation, TypeNavire,
-    TypeOuvrage, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
+    PontEnvol, Regiment, ReglesFeu, ReglesGravats, ReglesSante, Scenario, SnleInitial, StocksLieux, SurchargeMaree,
+    Textes, TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeFormation,
+    TypeNavire, TypeOuvrage, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
 };
 use beta1_common::catalogue::{Chargement, VueDeNuit, cap_scenario};
 
@@ -212,23 +213,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     }
     verifier_textes(&objets, &cles, &mut erreurs);
     // Les ressources d'abord : tout le reste y renvoie.
-    let mut ressources: Vec<TypeRessource> = Vec::new();
-    for ((_, id), lu) in &objets {
-        let Objet::Ressource(x) = &lu.objet else { continue };
-        ressources.push(TypeRessource {
-            id: id.clone(),
-            unite: match x.unite {
-                objets::UniteCompte::Litre => UniteCompte::Litre,
-                objets::UniteCompte::Kilogramme => UniteCompte::Kilogramme,
-                objets::UniteCompte::Piece => UniteCompte::Piece,
-            },
-            masse: x.masse as f32,
-            volume: x.volume as f32,
-        });
-    }
-    if ressources.len() > u16::MAX as usize {
-        erreurs.ajouter(racine, "plus de 65 535 ressources");
-    }
+    let ressources = compiler_ressources(&objets, racine, &mut erreurs);
     // Ressource par identifiant ; une erreur sur le fichier sinon.
     let ressource = |nom: &str, champ: &str, chemin: &Path, erreurs: &mut Erreurs| -> Option<IdRessource> {
         id_ressource(&ressources, nom, champ, chemin, erreurs)
@@ -260,6 +245,9 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::SurchargeMaree(_)
             | Objet::Sante(_)
             | Objet::Feu(_)
+            | Objet::Gravats(_)
+            | Objet::Essence(_)
+            | Objet::Peuplement(_)
             | Objet::Emballages(_)
             | Objet::Regiment(_)
             | Objet::Plan(_)
@@ -404,30 +392,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             vue_de_nuit: a.vue_de_nuit.map(|v| v.compiler()),
         });
     }
-    let mut navires: Vec<TypeNavire> = Vec::new();
-    for ((_, id), lu) in &objets {
-        let Objet::Navire(n) = &lu.objet else { continue };
-        navires.push(TypeNavire {
-            id: id.clone(),
-            vitesse: (n.vitesse / 3.6) as f32,
-            virage: n.virage.to_radians() as f32,
-            tirant_eau: n.tirant_eau as f32,
-            longueur: n.longueur as f32,
-            largeur: n.largeur as f32,
-            passagers: n.passagers,
-            vehicules: n.vehicules,
-            embarcations: n.embarcations,
-            embarcation: n.embarcation,
-            portee_bruit: n.portee_bruit as f32,
-            chargement: n.chargement as f32,
-            charge: n.charge as f32,
-            pont: n.pont.as_ref().map(|p| PontEnvol {
-                hauteur: p.hauteur as f32,
-                spots: p.spots.iter().map(|x| [x[0] as f32, x[1] as f32]).collect(),
-                avions: p.avions,
-            }),
-        });
-    }
+    let navires = compiler_navires(&objets);
     // Une coupure du réseau désigne les classes par un masque de 64 bits (B-05).
     if itineraires.len() > 64 {
         erreurs.ajouter(racine, "plus de 64 classes d'itinéraire");
@@ -546,19 +511,12 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         let Objet::Plan(p) = &lu.objet else { continue };
         plans.push(plans::compiler(id, p, &constructions, &lu.chemin, &mut erreurs));
     }
-    // Régiments : les identifiants sont triés, donc leurs indices aussi.
-    let regiments: Vec<Regiment> = objets
-        .iter()
-        .filter_map(|((_, id), lu)| match &lu.objet {
-            Objet::Regiment(r) => {
-                Some(Regiment { id: id.clone(), moral: r.moral as f32, debandade: r.debandade as f32 })
-            }
-            _ => None,
-        })
-        .collect();
+    let regiments = compiler_regiments(&objets);
     let formations = compiler_formations(&objets, &unites, &mut erreurs);
     let sante = compiler_sante(&objets, &ressources, racine, &mut erreurs);
     let feu = compiler_feu(&objets, racine, &mut erreurs);
+    let gravats = compiler_gravats(&objets, racine, &mut erreurs);
+    let (essences, peuplements) = arbres::compiler(&objets, &mut erreurs);
     verifier_inventaires(&objets, &unites, (&ressources, &armes, sante.as_ref()), &mut erreurs);
     let emballages = compiler_emballages(&objets, &ressources, racine, &mut erreurs);
     // Les scénarios renvoient aux zombies et aux unités : après eux.
@@ -854,6 +812,9 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         formations,
         sante,
         feu,
+        gravats,
+        essences,
+        peuplements,
         textes,
     };
     assembler(contenu, affichage, racine)
@@ -1054,13 +1015,49 @@ fn compiler_formations(
     formations
 }
 
+/// Ressources, par identifiant croissant.
+fn compiler_ressources(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    racine: &Path,
+    erreurs: &mut Erreurs,
+) -> Vec<TypeRessource> {
+    let mut ressources: Vec<TypeRessource> = Vec::new();
+    for ((_, id), lu) in objets {
+        let Objet::Ressource(x) = &lu.objet else { continue };
+        ressources.push(TypeRessource {
+            id: id.clone(),
+            unite: match x.unite {
+                objets::UniteCompte::Litre => UniteCompte::Litre,
+                objets::UniteCompte::Kilogramme => UniteCompte::Kilogramme,
+                objets::UniteCompte::Piece => UniteCompte::Piece,
+            },
+            masse: x.masse as f32,
+            volume: x.volume as f32,
+        });
+    }
+    if ressources.len() > u16::MAX as usize {
+        erreurs.ajouter(racine, "plus de 65 535 ressources");
+    }
+    ressources
+}
+
+/// Régiments : les identifiants sont triés, donc leurs indices aussi.
+fn compiler_regiments(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Regiment> {
+    let regiment = |((_, id), lu): (&(&'static str, String), &Lu)| match &lu.objet {
+        Objet::Regiment(r) => Some(Regiment { id: id.clone(), moral: r.moral as f32, debandade: r.debandade as f32 }),
+        _ => None,
+    };
+    objets.iter().filter_map(regiment).collect()
+}
+
 /// Chaque objet a son nom affiché ; sauf les styles, le marquage et les grands ouvrages, de
-/// l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; et les règles
-/// (marée, santé, feu).
+/// l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; les règles (marée,
+/// santé, feu, gravats) ; et les arbres, que le jeu ne nomme pas.
 fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
     for ((genre, id), lu) in objets {
-        if matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "surcharge_maree" | "sante" | "feu" | "emballages")
-        {
+        let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage");
+        let regle = matches!(*genre, "surcharge_maree" | "sante" | "feu" | "gravats" | "emballages");
+        if affichage || regle || matches!(*genre, "essence" | "peuplement") {
             continue;
         }
         let cle = format!("{genre}-{id}");
@@ -1087,21 +1084,77 @@ fn id_ressource(
     }
 }
 
+/// Navires, par identifiant.
+fn compiler_navires(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<TypeNavire> {
+    let navire = |((_, id), lu): (&(&'static str, String), &Lu)| {
+        let Objet::Navire(n) = &lu.objet else { return None };
+        Some(TypeNavire {
+            id: id.clone(),
+            vitesse: (n.vitesse / 3.6) as f32,
+            virage: n.virage.to_radians() as f32,
+            tirant_eau: n.tirant_eau as f32,
+            longueur: n.longueur as f32,
+            largeur: n.largeur as f32,
+            passagers: n.passagers,
+            vehicules: n.vehicules,
+            embarcations: n.embarcations,
+            embarcation: n.embarcation,
+            portee_bruit: n.portee_bruit as f32,
+            chargement: n.chargement as f32,
+            charge: n.charge as f32,
+            pont: n.pont.as_ref().map(|p| PontEnvol {
+                hauteur: p.hauteur as f32,
+                spots: p.spots.iter().map(|x| [x[0] as f32, x[1] as f32]).collect(),
+                avions: p.avions,
+            }),
+        })
+    };
+    objets.iter().filter_map(navire).collect()
+}
+
 /// Règles du feu : un objet `feu`, et un seul, dès qu'un combustible brûle.
 fn compiler_feu(
     objets: &BTreeMap<(&'static str, String), Lu>,
     racine: &Path,
     erreurs: &mut Erreurs,
 ) -> Option<ReglesFeu> {
-    let regles: Vec<ReglesFeu> = objets
-        .values()
-        .filter_map(|lu| if let Objet::Feu(f) = &lu.objet { Some(f.compiler()) } else { None })
-        .collect();
-    let brule = objets.values().any(|lu| matches!(lu.objet, Objet::Combustible(_)));
-    if regles.len() > 1 || (regles.is_empty() && brule) {
-        erreurs.ajouter(racine, format!("{} objets « feu » : il en faut un pour les combustibles", regles.len()));
+    let regle = |o: &Objet| if let Objet::Feu(f) = o { Some(f.compiler()) } else { None };
+    let brule = |o: &Objet| matches!(o, Objet::Combustible(_));
+    compiler_regle(objets, regle, brule, "« feu » : il en faut un pour les combustibles").unwrap_or_else(|e| {
+        erreurs.ajouter(racine, e);
+        None
+    })
+}
+
+/// Règles des gravats : un objet `gravats` au plus, et un dès qu'une construction les dégage.
+fn compiler_gravats(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    racine: &Path,
+    erreurs: &mut Erreurs,
+) -> Option<ReglesGravats> {
+    let regle = |o: &Objet| if let Objet::Gravats(g) = o { Some(g.compiler()) } else { None };
+    let deblaie =
+        |o: &Objet| matches!(o, Objet::Construction(c) if c.remise == Some(objets::RemiseConstruction::Gravats));
+    compiler_regle(objets, regle, deblaie, "« gravats » : il en faut un pour les déblayer").unwrap_or_else(|e| {
+        erreurs.ajouter(racine, e);
+        None
+    })
+}
+
+/// La règle que donne le seul objet de son genre ; en erreur (`faute`) s'il y en a plusieurs, ou
+/// aucun alors qu'un autre objet la demande (`requise`).
+fn compiler_regle<T: Copy>(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    regle: impl Fn(&Objet) -> Option<T>,
+    requise: impl Fn(&Objet) -> bool,
+    faute: &str,
+) -> Result<Option<T>, String> {
+    let regles: Vec<T> = objets.values().filter_map(|lu| regle(&lu.objet)).collect();
+    let manque = regles.is_empty() && objets.values().any(|lu| requise(&lu.objet));
+    if regles.len() > 1 || manque {
+        return Err(format!("{} objets {faute}", regles.len()));
     }
-    regles.first().copied()
+    Ok(regles.first().copied())
 }
 
 /// Règles de santé : un objet `sante` au plus ; sans lui, la santé n'est pas simulée.

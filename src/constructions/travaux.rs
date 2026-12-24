@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{IdConstruction, IdRessource, IdUnite, TypeConstruction};
+use beta1_common::catalogue::{IdConstruction, IdRessource, IdUnite, Remise, TypeConstruction};
 use beta1_common::emprise::Emprise;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{ATTENTE_BLOQUE, C_BATISSEURS, C_BLOQUE, C_DEMONTAGE, C_MATERIAUX, C_OCCUPEE, INTACTE};
@@ -109,15 +109,23 @@ fn a_pied_d_oeuvre(t: &TypeConstruction, emprise: &Emprise, annonces: &[(IdUnite
     (bonus.len().min(usize::from(u16::MAX)) as u16, bonus.iter().sum::<f32>() / bonus.len().max(1) as f32)
 }
 
-/// Des zombies ou des corps (à évacuer avant de bâtir, A-16) sont dans l'emprise.
-fn emprise_occupee(emprise: &Emprise, actives: &TilesActives, zombies: &Query<&Zombies>, corps: &Corps) -> bool {
+/// Des zombies ou des corps (à évacuer avant de bâtir, A-16) sont dans l'emprise. Les corps pris
+/// sous des gravats n'arrêtent pas leur déblaiement : personne ne peut les y ramasser avant.
+fn emprise_occupee(
+    t: &TypeConstruction,
+    emprise: &Emprise,
+    actives: &TilesActives,
+    zombies: &Query<&Zombies>,
+    corps: &Corps,
+) -> bool {
+    let corps_genants = t.remise != Some(Remise::Gravats);
     emprise.cases().iter().any(|(id, k)| {
         actives
             .0
             .get(id)
             .and_then(|&e| zombies.get(e).ok())
             .is_some_and(|z| z.occupation.get(*k).is_some_and(|n| *n > 0))
-            || corps.en(centre_de_case(*id, *k)) > 0
+            || (corps_genants && corps.en(centre_de_case(*id, *k)) > 0)
     })
 }
 
@@ -180,7 +188,7 @@ pub(super) fn travailler(
         // Emprise d'un chantier occupée (unités, zombies, corps) : examinée une fois par seconde.
         let occupee = ouvrage == Ouvrage::Batir
             && if examen {
-                occupes.contains(&c.numero) || emprise_occupee(&emprise, &actives, &zombies, &corps)
+                occupes.contains(&c.numero) || emprise_occupee(t, &emprise, &actives, &zombies, &corps)
             } else {
                 c.drapeaux & C_OCCUPEE != 0
             };
@@ -235,7 +243,12 @@ pub(super) fn travailler(
         }
     }
     rouvrir(&catalogue, &entamees, liste.iter().map(|c| &**c), &mut debloquer, &mut bloquer);
-    bloquer.write_batch(a_bloquer.into_iter().map(|((tile, obstacle), cases)| Bloquer { tile, cases, obstacle }));
+    bloquer.write_batch(a_bloquer.into_iter().map(|((tile, obstacle), cases)| Bloquer {
+        tile,
+        cases,
+        obstacle,
+        gravats: false,
+    }));
 }
 
 /// Les constructions démontées disparaissent et laissent une part de leurs matériaux.

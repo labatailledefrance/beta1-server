@@ -1,0 +1,12 @@
+#:schema ../../../schema/objet.schema.json
+# Lande ligneuse (B-04). Hypothèses, à régler en tests de jeu (D-06).
+[peuplement]
+vegetation = "Lande ligneuse"
+# Un arbre possible toutes les 3 cases de 2 m.
+pas = 3
+densite = 0.12
+[[peuplement.essences]]
+essence = "buisson"
+part = 1.0
+hauteur_min = 1.2
+hauteur_max = 3.0

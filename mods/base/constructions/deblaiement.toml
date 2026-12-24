@@ -1,0 +1,24 @@
+#:schema ../../../schema/objet.schema.json
+# Déblaiement (B-02, CONSTRUCTIONS.md, franchissement) : posé sur les gravats d'un bâtiment effondré,
+# bâti par le génie ; bâti, les cases sous son emprise sont dégagées, on y passe et on y bâtit, la
+# route qu'elles coupaient se rouvre, et il disparaît. Une ligne ouvre un passage à travers une ruine.
+# Pour l'instant sans engin (EBG, EGAME), qui viendra avec eux, et sans gravats à évacuer.
+# Dimensions, effectif et durée : hypothèses (D-06).
+[construction]
+categorie = "franchissement"
+longueur = 8.0
+largeur = 8.0
+hauteur = 0.3
+batisseurs = ["sapeur"]
+batisseurs_min = 4
+# min.
+duree = 15.0
+franchissable = true
+remise = "gravats"
+
+# Bâti, il disparaît aussitôt : rien ne l'entame.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 20000.0
+seuils = [30.0, 100.0]

@@ -16,10 +16,12 @@
 //! Sans publication de tiles, pas de réseau ([`Routes`] reste vide).
 //!
 //! Le réseau se coupe en cours de partie ([`coupures`]) : ponts endommagés ou détruits par le
-//! souffle des explosions ([`ponts`]), cratères (B-05).
+//! souffle des explosions ([`ponts`]), cratères (B-05), gravats des bâtiments effondrés
+//! ([`gravats`]).
 
 pub mod classes;
 pub mod coupures;
+mod gravats;
 pub mod grille;
 pub mod itineraire;
 pub mod partielle;
@@ -116,7 +118,10 @@ impl Plugin for RoutesPlugin {
             .add_message::<ReseauModifie>()
             .add_systems(
                 FixedUpdate,
-                (mettre_en_service.run_if(au_tick_de_service), coupures::appliquer)
+                (
+                    (mettre_en_service, gravats::couper_au_service).chain().run_if(au_tick_de_service),
+                    coupures::appliquer,
+                )
                     .chain()
                     .in_set(Phase::Entrees)
                     .in_set(ReseauAJour),
@@ -124,7 +129,8 @@ impl Plugin for RoutesPlugin {
             .add_systems(FixedUpdate, (ponts::souffler, coupures::creuser).chain().in_set(crate::explosions::Effets))
             .add_systems(
                 FixedUpdate,
-                (ponts::remettre.after(crate::explosions::combler), vue::publier.after(ponts::remettre))
+                (ponts::remettre.after(crate::explosions::combler), gravats::couper, vue::publier)
+                    .chain()
                     .in_set(Phase::Nettoyage),
             );
     }

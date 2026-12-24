@@ -25,7 +25,7 @@ use beta1_common::codec::Reader;
 use beta1_common::geo::TileId;
 
 use super::{
-    Bloquer, Chargement, DELAI_ACTIVATION, Debloquer, Donnees, PontsTombes, Terrain, TileActive, TilesActives,
+    Bloquer, Chargement, DELAI_ACTIVATION, Debloquer, Donnees, Gravats, PontsTombes, Terrain, TileActive, TilesActives,
     a_la_maree, autour, charger,
 };
 use crate::app::Tick;
@@ -169,23 +169,23 @@ pub(super) fn bloquer(
     mut deja: MessageReader<FermerLu>,
 ) {
     for FermerLu(b) in deja.read() {
-        lus.changer(b.tile, |x| x.fermer(&b.cases, b.obstacle));
+        lus.changer(b.tile, |x| b.appliquer(x));
     }
     for d in disparues.read() {
-        lus.changer(d.tile, |x| x.rouvrir(&d.cases));
+        lus.changer(d.tile, |x| d.appliquer(x));
     }
     for b in baties.read() {
-        lus.changer(b.tile, |x| x.fermer(&b.cases, b.obstacle));
+        lus.changer(b.tile, |x| b.appliquer(x));
     }
 }
 
-/// Met en service les terrains dont le tick est venu, avec la marée de la dernière minute et les
-/// ponts détruits ; attend leur lecture au besoin.
+/// Met en service les terrains dont le tick est venu, avec la marée de la dernière minute, les ponts
+/// détruits et les gravats ; attend leur lecture au besoin.
 pub(super) fn mettre_en_service(
     tick: Res<Tick>,
     horloge: Res<Horloge>,
     donnees: Res<Donnees>,
-    tombes: Res<PontsTombes>,
+    (tombes, gravats): (Res<PontsTombes>, Res<Gravats>),
     mut lus: ResMut<TerrainsLus>,
     mut sortie: MessageWriter<AppExit>,
 ) {
@@ -196,6 +196,7 @@ pub(super) fn mettre_en_service(
             Ok(mut terrain) => {
                 a_la_maree(&mut terrain, &donnees, &horloge, tick.0);
                 terrain.ponts_detruits(&tombes.0);
+                gravats.poser(&mut terrain);
                 lus.lus.insert(t, Lu { terrain: Arc::new(terrain), depuis: tick.0, requis: tick.0 });
             }
             Err(e) => {
@@ -226,6 +227,7 @@ pub(super) fn reprendre(world: &mut World, r: &mut Reader) -> Result<(), String>
     for (t, depuis, requis) in lus {
         let mut terrain = charger(donnees.0.as_deref(), t)?;
         terrain.ponts_detruits(&world.resource::<PontsTombes>().0);
+        world.resource::<Gravats>().poser(&mut terrain);
         repris.lus.insert(t, Lu { terrain: Arc::new(terrain), depuis, requis });
     }
     for (t, pret_au) in lectures {

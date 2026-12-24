@@ -269,7 +269,7 @@ fn un_terrain_lu_porte_les_constructions_baties() {
     a.world_mut().write_message(LireTile(LOIN));
     app::avancer_de(&mut a, DELAI_ACTIVATION + 3);
     assert_eq!(ouvertes(&a), 0);
-    a.world_mut().write_message(Debloquer { tile: LOIN, cases: cases.clone() });
+    a.world_mut().write_message(Debloquer { tile: LOIN, cases: cases.clone(), gravats: false });
     app::avancer_de(&mut a, 2);
     assert_eq!(ouvertes(&a), cases.len());
 }

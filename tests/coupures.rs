@@ -1,7 +1,8 @@
 //! Coupures du réseau routier (A-07, B-05) : personnalisation partielle exacte sur un vrai graphe,
 //! pont détruit par une bombe, cratère qui arrête les roues et pas les chenilles, arêtes
 //! nouvellement coupées annoncées à la bascule, reprise d'un instantané pendant une application ;
-//! remise en état (comblement, réparation de pont) et vue des coupures envoyée aux clients.
+//! remise en état (comblement, réparation de pont) et vue des coupures envoyée aux clients ; gravats
+//! d'un bâtiment effondré sur une chaussée (B-02).
 
 mod commun;
 
@@ -26,7 +27,8 @@ use beta1_server::routes::grille::depuis_absolue;
 use beta1_server::routes::ponts::Ponts;
 use beta1_server::routes::vue::{PERIODE_VUE, VueCoupures};
 use beta1_server::routes::{Coupures, EN_SERVICE, Reseau, ReseauModifie, Routes};
-use beta1_server::tiles::{PontsTombes, Publication};
+use beta1_server::tiles::terrain::{Obstacle, case};
+use beta1_server::tiles::{Bloquer, Debloquer, PontsTombes, Publication};
 use beta1_server::unites::OrdreJoueur;
 use commun::base;
 
@@ -130,15 +132,20 @@ fn losange() -> RoadGraph {
 
 /// Monde avec le losange pour réseau, en service.
 fn monde_losange(threads: usize) -> App {
+    let mut a = monde_avant_service(threads);
+    app::avancer_de(&mut a, EN_SERVICE);
+    assert!(a.world().resource::<Routes>().0.is_some());
+    a
+}
+
+/// Le même, à son premier tick : le réseau n'est pas encore en service.
+fn monde_avant_service(threads: usize) -> App {
     let d = commun::dossier();
     commun::publication(&d, &[&[TileId { ix: 145, iy: 6838 }]]);
     let compresser = |b: &[u8]| compress_to_vec(b, CompressionLevel::Fastest);
     std::fs::write(d.join("graphe.bin"), losange().encode(compresser).unwrap()).unwrap();
     let p = Arc::new(Publication::ouvrir(&d, 1).unwrap());
-    let mut a = app::app(commun::monde(Some(p), vec![]), threads, false);
-    app::avancer_de(&mut a, EN_SERVICE);
-    assert!(a.world().resource::<Routes>().0.is_some());
-    a
+    app::app(commun::monde(Some(p), vec![]), threads, false)
 }
 
 /// Tire l'arme `bombe` sur le point (x, y) du losange, qui y explose au tick suivant.
@@ -330,24 +337,82 @@ fn une_reparation_batie_rouvre_le_pont() {
     assert!(!commun::alertes(&a).contains(&(1, GenreAlerte::PontDetruit)), "réparé, plus d'alerte");
 }
 
+/// Pose d'un seul ordre ces remises en état, chacune en (x, y) du losange ; rend les refus.
+fn poser(a: &mut App, remises: &[(&str, f64, f64)]) -> Vec<(u16, RefusChantier)> {
+    let c = a.world().resource::<Catalogue>();
+    let element = |&(id, x, y): &(&str, f64, f64)| {
+        let construction = c.id_construction(id).unwrap().0;
+        ElementPose { construction, pos: depuis_absolue(x, y), cap: 0, niveau: 0 }
+    };
+    let elements: Vec<ElementPose> = remises.iter().map(element).collect();
+    let zone = beta1_common::protocol::ZonePose::de(&elements).unwrap();
+    let consigne = Consigne::Construire { elements, zone, jeton: 4 };
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites: Vec::new(), consigne });
+    app::avancer_de(a, 1);
+    let messages = a.world().resource::<bevy::ecs::message::Messages<PoseJugee>>();
+    let jugees: Vec<PoseJugee> = messages.get_cursor().read(messages).cloned().collect();
+    assert_eq!(jugees.len(), 1);
+    jugees[0].refus.clone()
+}
+
 /// Une remise en état posée sur rien à remettre en état est refusée (`Rien`) : comblement sans
 /// cratère, réparation sur un pont intact.
 #[test]
 fn une_remise_sur_rien_est_refusee() {
     let mut a = monde_losange(1);
-    let c = a.world().resource::<Catalogue>();
-    let (comblement, reparation) = ["comblement", "reparation-pont"].map(|id| c.id_construction(id).unwrap().0).into();
-    let elements = vec![
-        ElementPose { construction: comblement, pos: depuis_absolue(500.0, 150.0), cap: 0, niveau: 0 },
-        ElementPose { construction: reparation, pos: depuis_absolue(1500.0, 150.0), cap: 0, niveau: 0 },
-    ];
-    let zone = beta1_common::protocol::ZonePose::de(&elements).unwrap();
-    let consigne = Consigne::Construire { elements, zone, jeton: 4 };
-    a.world_mut().write_message(OrdreJoueur { origine: 0, unites: Vec::new(), consigne });
-    app::avancer_de(&mut a, 1);
-    let messages = a.world().resource::<bevy::ecs::message::Messages<PoseJugee>>();
-    let jugees: Vec<PoseJugee> = messages.get_cursor().read(messages).cloned().collect();
-    assert_eq!(jugees.len(), 1);
-    assert_eq!(jugees[0].refus, [(0, RefusChantier::Rien), (1, RefusChantier::Rien)]);
+    let refus = poser(&mut a, &[("comblement", 500.0, 150.0), ("reparation-pont", 1500.0, 150.0)]);
+    assert_eq!(refus, [(0, RefusChantier::Rien), (1, RefusChantier::Rien)]);
     assert_eq!(constructions(&mut a), 0);
+}
+
+/// Une réparation se pose sur le tablier d'un pont détruit, au-dessus de l'eau : au sol, elle n'a
+/// besoin de rien dessous.
+#[test]
+fn une_reparation_se_pose_sur_un_pont_detruit() {
+    let mut a = monde_losange(1);
+    tirer(&mut a, "aasm-hammer", 1500.0, 152.0, 1);
+    app::avancer_de(&mut a, 3);
+    let refus = poser(&mut a, &[("reparation-pont", 1500.0, 150.0)]);
+    assert!(refus.is_empty(), "{refus:?}");
+    assert_eq!(constructions(&mut a), 1);
+}
+
+/// Gravats sur la case de (x, y) du losange.
+fn gravats(x: f64, y: f64) -> Bloquer {
+    let p = depuis_absolue(x, y);
+    let obstacle = Obstacle { vue: false, hauteur: 150, cout: 10, allure: 0 };
+    Bloquer { tile: p.tile, cases: vec![case(p.local).unwrap() as u32], obstacle, gravats: true }
+}
+
+/// Des gravats sur l'axe d'une route la coupent à tous, à pied compris ; à côté, ils laissent
+/// passer ; dégagés, elle se rouvre.
+#[test]
+fn des_gravats_coupent_la_route_a_tous() {
+    let mut a = monde_losange(2);
+    let classes = ["camion", "char", "pieton"].map(|id| classe(&base(), id));
+    // À 6 m de l'axe de la route 0 → 1.
+    a.world_mut().write_message(gravats(499.0, 156.0));
+    app::avancer_de(&mut a, 3 + DELAI);
+    assert!(a.world().resource::<Coupures>().appliquees().is_empty());
+    let sur_l_axe = gravats(499.0, 149.7);
+    a.world_mut().write_message(sur_l_axe.clone());
+    app::avancer_de(&mut a, 3 + DELAI);
+    for k in classes {
+        assert_eq!(noeuds(&a, k), [0, 3, 2], "{k:?} : la route est ensevelie");
+    }
+    let Bloquer { tile, cases, .. } = sur_l_axe;
+    a.world_mut().write_message(Debloquer { tile, cases, gravats: true });
+    app::avancer_de(&mut a, 3 + DELAI);
+    for k in classes {
+        assert_eq!(noeuds(&a, k), [0, 1, 2], "{k:?} : la route est dégagée");
+    }
+}
+
+/// Tombés avant la mise en service du réseau, ils la coupent quand elle vient.
+#[test]
+fn des_gravats_d_avant_le_reseau_le_coupent_a_sa_mise_en_service() {
+    let mut a = monde_avant_service(2);
+    a.world_mut().write_message(gravats(499.0, 149.7));
+    app::avancer_de(&mut a, EN_SERVICE + 3 + DELAI);
+    assert_eq!(noeuds(&a, classe(&base(), "pieton")), [0, 3, 2]);
 }

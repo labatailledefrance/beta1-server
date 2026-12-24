@@ -98,7 +98,7 @@ pub mod travail;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{Colis, IdRessource};
+use beta1_common::catalogue::{Colis, IdRessource, Remise};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, Destination};
 
@@ -1328,11 +1328,13 @@ fn suivre_logistique(
 /// plus ouvert) tout de suite, ceux qui n'en ont pas une fois par seconde. Par numéro, parmi les
 /// chantiers ouverts de la zone, réparations et démontages compris : d'abord un chantier commencé
 /// sous son minimum, puis un sous le double de son minimum, puis un vide, le plus proche à chaque
-/// fois.
+/// fois. Un déblaiement (B-02) attend qu'on puisse se tenir à côté : une ruine se dégage de proche
+/// en proche, depuis ses bords.
 fn choisir_chantiers(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     chantiers: Query<&Construction>,
+    (actives, terrains): (Res<TilesActives>, Query<&TileActive>),
     mut unites: Query<(&Unite, &Mobile, &mut Ordre)>,
 ) {
     let mut toutes: Vec<&Construction> = chantiers.iter().collect();
@@ -1363,6 +1365,10 @@ fn choisir_chantiers(
         return;
     }
     a_choisir.sort_unstable_by_key(|x| x.0);
+    let deblaie = |c: &Construction| catalogue.construction(c.genre).is_some_and(|t| t.remise == Some(Remise::Gravats));
+    let debout = |p: &Pos| praticable(&actives, &terrains, *p);
+    let abordables: Vec<&(&Construction, Emprise)> =
+        ouverts.iter().filter(|(c, e)| !deblaie(c) || e.places(ECART_PLACE).iter().any(debout)).collect();
     let mut choix: std::collections::BTreeMap<u32, Option<(u32, Pos)>> = std::collections::BTreeMap::new();
     for (numero, genre, pos) in a_choisir {
         let zone = unites.iter().find(|(u, ..)| u.numero == numero).and_then(|(_, _, o)| match *o {
@@ -1370,7 +1376,7 @@ fn choisir_chantiers(
             _ => None,
         });
         let Some((zone, rayon)) = zone else { continue };
-        let meilleur = ouverts
+        let meilleur = abordables
             .iter()
             .filter(|(c, _)| {
                 c.pos.distance(zone) <= rayon
@@ -1388,17 +1394,17 @@ fn choisir_chantiers(
                     0 => 2,
                     _ => 3,
                 };
-                (complet, e.distance(pos), c.numero, *e)
+                (complet, e.distance(pos), c.numero, *e, deblaie(c))
             })
             .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
-        let retenu = meilleur.map(|(_, _, n, e)| {
+        let retenu = meilleur.map(|(_, _, n, e, gravats)| {
             *affectes.entry(n).or_insert(0) += 1;
             let voisines: Vec<&Emprise> = emprises
                 .iter()
                 .filter(|(m, o)| *m != n && o.centre.distance(e.centre) < 40.0)
                 .map(|(_, o)| o)
                 .collect();
-            let libre = |p: &Pos| !voisines.iter().any(|o| o.contient(*p, MARGE_PLACE));
+            let libre = |p: &Pos| !voisines.iter().any(|o| o.contient(*p, MARGE_PLACE)) && (!gravats || debout(p));
             let place = Some(e.place(pos, ECART_PLACE))
                 .filter(libre)
                 .or_else(|| {

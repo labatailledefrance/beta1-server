@@ -45,6 +45,8 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "meteo::Meteo",
     // Calculs en cours et index, refaits depuis l'état.
     "aeronefs::ecopage::Recherches",
+    "arbres::Calculs",
+    "batiments::effondrement::Calculs",
     "batiments::lecture::Lectures",
     "batiments::souffle::Precalculs",
     "incendies::LecturesFeu",

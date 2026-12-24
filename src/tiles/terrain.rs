@@ -15,6 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use beta1_common::batiment;
+use beta1_common::catalogue::ReglesGravats;
+use beta1_common::emprise::HAUTEUR_OEIL;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::tile::codes::OCC_SEA;
 use beta1_common::tile::passage;
@@ -81,20 +83,27 @@ pub struct Terrain {
     /// Ponts qui passent au-dessus de l'eau de la tile (C-09, B-05), par identifiant de la BD
     /// TOPO croissant.
     pub ponts: Arc<Vec<PontSurLEau>>,
-    /// Cases fermées par des constructions bâties (B-05) : ce qu'elles seraient sans elles.
+    /// Cases fermées par des constructions bâties (B-05) ou des gravats (B-02) : ce qu'elles seraient
+    /// sans eux.
     pub fermees: BTreeMap<u32, Fermee>,
 }
 
-/// Une case fermée par une construction bâtie ([`Terrain::fermer`]).
+/// Une case fermée par une construction bâtie ([`Terrain::fermer`]), les gravats d'un bâtiment
+/// effondré ([`Terrain::ensevelir`]), ou les deux.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fermee {
-    /// Son passage sans la construction, que la marée et les ponts continuent de changer.
+    /// Son passage sans eux, que la marée et les ponts continuent de changer.
     pub naturel: u8,
-    /// Ce que la construction oppose.
+    /// Ce qu'ils opposent, ensemble.
     pub obstacle: Obstacle,
+    /// Ce qu'y opposent les constructions bâties.
+    batie: Option<Obstacle>,
+    /// Ce qu'y opposent les gravats.
+    gravats: Option<Obstacle>,
 }
 
-/// Ce qu'une construction bâtie oppose sur ses cases : à la vue, et aux zombies (A-05).
+/// Ce qu'une construction bâtie ou des gravats opposent sur leurs cases : à la vue, et aux zombies
+/// (A-05).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Obstacle {
     /// Elle coupe la vue.
@@ -109,6 +118,16 @@ pub struct Obstacle {
 crate::etat::format::sauver_struct!(Obstacle { vue, hauteur, cout, allure });
 
 impl Obstacle {
+    /// Rien.
+    const AUCUN: Obstacle = Obstacle { vue: false, hauteur: 0, cout: 0, allure: 0 };
+
+    /// Ce qu'opposent des gravats, ou des arbres couchés : un tas que les zombies escaladent, et qui cache
+    /// ce qui est derrière s'il dépasse l'œil.
+    pub fn des_gravats(r: &ReglesGravats) -> Obstacle {
+        let hauteur = (r.hauteur * 100.0).round() as u16;
+        Obstacle { vue: r.hauteur > HAUTEUR_OEIL, hauteur, cout: r.cout, allure: 0 }
+    }
+
     /// Les deux sur la même case : le plus dur de chacun (une allure nulle arrête).
     fn avec(self, o: Obstacle) -> Obstacle {
         Obstacle {
@@ -134,7 +153,7 @@ pub type PontSurLEau = (u64, Vec<(u32, u8)>);
 impl Terrain {
     /// Rend à l'eau les cases sous les ponts `detruits` (identifiants de la BD TOPO), et à leur
     /// passage sous le pont debout celles des autres (réparés) ; rend le nombre de cases qui ont
-    /// changé. Une case fermée par une construction le reste.
+    /// changé. Une case fermée le reste.
     pub fn ponts_detruits(&mut self, detruits: &BTreeSet<u64>) -> usize {
         let mut n = 0;
         for (id, cases) in self.ponts.clone().iter() {
@@ -150,13 +169,13 @@ impl Terrain {
         n
     }
 
-    /// Passage de la case `k` sans les constructions qui la ferment ; 0 hors de la tile.
+    /// Passage de la case `k` sans ce qui la ferme ; 0 hors de la tile.
     pub fn naturel(&self, k: u32) -> u8 {
         let ouverte = || self.passage.get(k as usize).copied().unwrap_or(0);
         self.fermees.get(&k).map_or_else(ouverte, |f| f.naturel)
     }
 
-    /// Change le passage naturel de la case `k` : fermée par une construction, elle le reste.
+    /// Change le passage naturel de la case `k` : fermée, elle le reste.
     fn changer(&mut self, k: u32, naturel: u8) {
         self.passage[k as usize] = match self.fermees.get_mut(&k) {
             Some(f) => {
@@ -171,19 +190,55 @@ impl Terrain {
     /// l'`obstacle` (A-05), et la vue s'il la coupe ; il s'ajoute à celui qu'une autre y oppose déjà.
     pub fn fermer(&mut self, cases: &[u32], obstacle: Obstacle) {
         for &k in cases {
-            let Some(p) = self.passage.get_mut(k as usize) else { continue };
-            let f = self.fermees.entry(k).or_insert(Fermee { naturel: *p, obstacle });
-            f.obstacle = f.obstacle.avec(obstacle);
-            *p = f.passage();
+            self.opposer(k, |f| f.batie = Some(f.batie.map_or(obstacle, |o| o.avec(obstacle))));
         }
     }
 
-    /// Plus aucune construction ne ferme les `cases` : elles reprennent leur passage naturel.
+    /// Plus aucune construction ne ferme les `cases` : elles reprennent leur passage naturel, sauf
+    /// sous des gravats.
     pub fn rouvrir(&mut self, cases: &[u32]) {
-        for k in cases {
-            if let Some(f) = self.fermees.remove(k) {
-                self.passage[*k as usize] = f.naturel;
+        for &k in cases {
+            self.opposer(k, |f| f.batie = None);
+        }
+    }
+
+    /// Un bâtiment effondré couvre les `cases` de gravats (B-02) : ni piéton ni zombie, sauf ceux qui
+    /// franchissent l'`obstacle`. Là où il se dressait, il n'y a plus qu'eux sur un sol nu.
+    pub fn ensevelir(&mut self, cases: &[u32], obstacle: Obstacle) {
+        for &k in cases {
+            if self.naturel(k) & P_BATI != 0 {
+                self.changer(k, P_PIETON | P_ZOMBIE);
             }
+            self.opposer(k, |f| f.gravats = Some(obstacle));
+        }
+    }
+
+    /// Le génie dégage les gravats des `cases` : elles reprennent leur passage, sauf sous une
+    /// construction bâtie.
+    pub fn deblayer(&mut self, cases: &[u32]) {
+        for &k in cases {
+            self.opposer(k, |f| f.gravats = None);
+        }
+    }
+
+    /// La case `k` est sous des gravats.
+    pub fn ensevelie(&self, k: u32) -> bool {
+        self.fermees.get(&k).is_some_and(|f| f.gravats.is_some())
+    }
+
+    /// Change ce qui ferme la case `k` ; plus rien : elle reprend son passage naturel.
+    fn opposer(&mut self, k: u32, changer: impl FnOnce(&mut Fermee)) {
+        let Some(passage) = self.passage.get_mut(k as usize) else { return };
+        let ouverte = Fermee { naturel: *passage, obstacle: Obstacle::AUCUN, batie: None, gravats: None };
+        let mut f = self.fermees.get(&k).copied().unwrap_or(ouverte);
+        changer(&mut f);
+        if let Some(obstacle) = f.batie.into_iter().chain(f.gravats).reduce(Obstacle::avec) {
+            f.obstacle = obstacle;
+            *passage = f.passage();
+            self.fermees.insert(k, f);
+        } else {
+            *passage = f.naturel;
+            self.fermees.remove(&k);
         }
     }
 
@@ -420,8 +475,8 @@ impl Terrain {
     }
 
     /// Marée : la mer à `hauteur` (cm, système du relief) couvre les cases de l'estran plus
-    /// basses et découvre les autres ; une case fermée par une construction le reste. Rend
-    /// le nombre de cases qui ont changé.
+    /// basses et découvre les autres ; une case fermée le reste. Rend le nombre de cases qui ont
+    /// changé.
     pub fn maree(&mut self, hauteur: i32) -> usize {
         let n = self.estran.partition_point(|c| c.altitude < hauteur);
         let (de, a) = (n.min(self.couvertes), n.max(self.couvertes));

@@ -110,6 +110,7 @@ encyclopedie-construction-reseau-barbeles = Des rouleaux de barbelés sur piquet
 encyclopedie-construction-chevaux-de-frise = Une poutre et des piquets croisés en acier, pour barrer une rue. Toute l'infanterie sait les poser.
 encyclopedie-construction-tour-de-guet = Un poste de guet en bois. Pour l'instant, il ferme le passage et coupe la vue ; on n'y monte pas encore.
 encyclopedie-construction-comblement = Un chantier du génie, posé sur un cratère. Une fois le trou comblé, la route ou la piste qu'il coupait se rouvre.
+encyclopedie-construction-deblaiement = Un chantier du génie, posé sur les gravats d'un bâtiment effondré. Une fois la place dégagée, on y passe et on y bâtit. Une ruine se dégage depuis ses bords : tracé en ligne, le déblaiement y ouvre un passage de proche en proche.
 encyclopedie-construction-reparation-pont = Un chantier du génie, posé sur le tablier d'un pont endommagé ou détruit, même au-dessus de l'eau. Le pont retrouve sa solidité, et les routes leurs itinéraires.
 encyclopedie-construction-zone-de-poser-helicoptere = Un balisage au sol, pour les hélicoptères. Le rotor attire les zombies : la zone doit être gardée.
 encyclopedie-construction-depot-carburant = Un dépôt bâti vide : on y décharge le carburant. Les véhicules à l'arrêt et les aéronefs posés à sa portée font leur plein seuls.

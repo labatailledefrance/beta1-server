@@ -168,7 +168,8 @@ impl Crateres {
 }
 
 /// Une remise en état est bâtie (B-05) : ce qu'elle remet en état sous son emprise. Les cratères
-/// sont comblés ici, les ponts réparés par le domaine des routes.
+/// sont comblés ici, les ponts réparés par le domaine des routes, les gravats dégagés par celui des
+/// tiles ([`crate::tiles::Debloquer`]).
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct RemiseFaite {
     /// Ce qu'elle remet en état.

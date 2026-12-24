@@ -11,6 +11,7 @@
 //! - [`aeronefs`] : hélicoptères et avions, vol, transport, carburant, bombes ;
 //! - [`frappes`] : bombes guidées en vol, explosions ;
 //! - [`incendies`] : feu de la végétation, case par case (A-06) ;
+//! - [`arbres`] : arbres abattus par le souffle, cases que barrent leurs troncs (G-05) ;
 //! - [`constructions`] : chantiers, bâtisseurs, matériaux, cases fermées (B-05) ;
 //! - [`sante`] : jauges, moral, usure, blessures, hôpitaux, maladies, expérience (A-16 à A-18) ;
 //! - [`commandement`] : organigramme des formations, décomposition des ordres par le chef (D-01) ;
@@ -37,6 +38,7 @@ pub mod actions;
 pub mod aeronefs;
 pub mod alertes;
 pub mod app;
+pub mod arbres;
 pub mod arret;
 pub mod batiments;
 pub mod calculs;

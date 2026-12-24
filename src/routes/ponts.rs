@@ -23,7 +23,7 @@ use beta1_common::geo::Pos;
 use beta1_common::graph::{RoadGraph, Structure};
 use beta1_common::nucleaire::PSI;
 
-use super::coupures::{Cause, Coupures};
+use super::coupures::{Cause, Coupures, toutes_classes};
 use super::grille::depuis_absolue;
 use super::{Reseau, Routes};
 use beta1_common::catalogue::{ChargePont, IMMOBILISE};
@@ -162,10 +162,10 @@ pub fn traversee(r: &Reseau, e0: u32) -> Vec<u32> {
 /// perdu `perte` de sa barre de vie : toutes si elle est détruite ; endommagée, celles qui
 /// pèsent plus de la moitié de sa charge.
 fn classes_coupees(catalogue: &Catalogue, charge: u16, perte: u8) -> u64 {
-    let classes = catalogue.itineraires().iter().take(64).enumerate();
     match perte {
-        u8::MAX => classes.fold(0, |m, (k, _)| m | 1 << k),
+        u8::MAX => toutes_classes(catalogue),
         p if p >= IMMOBILISE => {
+            let classes = catalogue.itineraires().iter().take(64).enumerate();
             classes.filter(|(_, c)| 2 * u32::from(c.masse_t) > u32::from(charge)).fold(0, |m, (k, _)| m | 1 << k)
         }
         _ => 0,
