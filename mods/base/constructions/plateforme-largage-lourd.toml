@@ -14,3 +14,10 @@ batisseurs_min = 1
 # min.
 duree = 1.0
 modele = "plateforme-largage-lourd"
+
+# Plateau d'aluminium.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 3000.0
+seuils = [8.0, 25.0]

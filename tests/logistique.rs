@@ -327,6 +327,15 @@ fn un_depot_bati_s_ouvre_vide_et_se_remplit() {
     let munitions = depots(&mut a).into_iter().find(|d| d.numero == vers).unwrap();
     assert!((munitions.quantite(cartouches) - 1000.0).abs() < 0.1, "{munitions:?}");
     assert_eq!(depots(&mut a).len(), 3, "ni dépôt au sol, ni second dépôt pour la même construction");
+    // Les deux constructions détruites : les munitions restent au sol, le dépôt vide disparaît.
+    let mut q = a.world_mut().query::<&mut beta1_server::constructions::Construction>();
+    q.iter_mut(a.world_mut()).for_each(|mut c| c.vie = 0.0);
+    app::avancer_de(&mut a, 25);
+    let restants = depots(&mut a);
+    assert_eq!(restants.len(), 2, "{restants:?}");
+    assert_eq!(restants[1].numero, vers);
+    assert!(restants[1].sol && restants[1].construction.is_none(), "{:?}", restants[1]);
+    assert!((restants[1].quantite(cartouches) - 1000.0).abs() < 0.1);
 }
 
 #[test]

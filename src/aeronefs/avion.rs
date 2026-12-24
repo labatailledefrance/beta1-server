@@ -911,15 +911,15 @@ fn au_sol(
 ) {
     match (av.emplacement, av.piste) {
         // Sur son emplacement : il demande la piste pour partir. Arrêté en chemin (à sec),
-        // il le rejoint quand il a de nouveau du carburant.
+        // il le rejoint quand il a de nouveau du carburant. L'emplacement détruit ou démonté sous
+        // lui, il part quand même vers sa piste.
         (Some(e), None) => {
             let x = emplacements.iter().find(|x| x.numero == e);
-            av.demande = match x {
-                Some(x) if veut_voler => {
-                    Some(Demande { piste: x.piste, depuis: av.demande.map_or(tick, |d| d.depuis), atterrissage: false })
-                }
-                _ => None,
-            };
+            av.demande = x.map(|x| x.piste).or(av.base_piste).filter(|_| veut_voler).map(|piste| Demande {
+                piste,
+                depuis: av.demande.map_or(tick, |d| d.depuis),
+                atterrissage: false,
+            });
             if let Some(x) = x
                 && !veut_voler
                 && carburant

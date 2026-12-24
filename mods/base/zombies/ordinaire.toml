@@ -30,3 +30,6 @@ duree_brulure = 120.0
 # d'une bombe de 250 kg. Hypothèse, à régler en jeu.
 souffle_letal = 50.0
 morsure_interieur = 0.2
+# Coups portés à la construction qui l'arrête, points par seconde : les barres de vie des
+# constructions se lisent en secondes de coups d'un zombie.
+coups = 1.0

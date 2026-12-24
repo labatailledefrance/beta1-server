@@ -397,6 +397,7 @@ fn constructions_et_depots_envoyes_quand_ils_changent() {
         niveau: 0,
         avancement,
         drapeaux: 0,
+        vie: beta1_common::protocol::INTACTE,
     };
     let tile = |t: TileId, v: u64, liste| (t, (v, Arc::new(ConstructionsTile { tile: t, liste, manques: vec![] })));
     let loin = TileId { ix: BREST.ix + 20, iy: BREST.iy };

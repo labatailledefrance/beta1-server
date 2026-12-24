@@ -17,7 +17,7 @@ use beta1_common::protocol::{Consigne, ElementPose, PONT_DETRUIT, RefusChantier}
 use beta1_common::rng::hash3;
 use beta1_server::app::{self, Tick};
 use beta1_server::catalogue::{Catalogue, IdItineraire};
-use beta1_server::constructions::{Construction, PoseJugee, duree_de};
+use beta1_server::constructions::{Construction, PoseJugee};
 use beta1_server::determinisme::StateHash;
 use beta1_server::explosions::{Crateres, Tir};
 use beta1_server::routes::classes::{INFINI, metrique};
@@ -265,22 +265,9 @@ fn reprise_pendant_une_application() {
 fn remise_batie(a: &mut App, id: &str, x: f64, y: f64) {
     let c = a.world().resource::<Catalogue>();
     let genre = c.id_construction(id).unwrap();
-    let duree = duree_de(c.construction(genre).unwrap());
-    a.world_mut().spawn(Construction {
-        numero: 1000,
-        genre,
-        pos: depuis_absolue(x, y),
-        cap: 0,
-        niveau: 0,
-        travail: duree,
-        duree,
-        attente: 0,
-        manque: Vec::new(),
-        presents: 0,
-        drapeaux: 0,
-        piste: None,
-        commune: None,
-    });
+    let t = c.construction(genre).unwrap();
+    let remise = Construction::nouvelle(1000, (genre, t), (depuis_absolue(x, y), 0, 0), true);
+    a.world_mut().spawn(remise);
 }
 
 /// Cratères et ponts touchés de la vue des coupures, toutes tiles confondues.

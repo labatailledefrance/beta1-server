@@ -13,3 +13,10 @@ batisseurs_min = 3
 # min.
 duree = 10.0
 modele = "tour-de-guet"
+
+# Charpente de bois.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 4000.0
+seuils = [3.0, 8.0]

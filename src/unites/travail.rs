@@ -15,7 +15,7 @@ use beta1_common::geo::Pos;
 use super::{EtapeIncineration, Gabarit, Mobile, Ordre, Unite};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
-use crate::constructions::{Batisseur, Construction, Degager, Emprise, par_dessus};
+use crate::constructions::{Batisseur, Construction, Degager, Emprise, Ouvrage, par_dessus};
 use crate::corps::Ramasseur;
 use crate::sante::{AU_TRAVAIL, Sante};
 
@@ -66,12 +66,13 @@ pub fn signaler(
     }
 }
 
-/// Chantiers dont des unités occupent l'emprise, par numéro croissant ; pas ceux qui
+/// Chantiers à bâtir dont des unités occupent l'emprise, par numéro croissant ; pas ceux qui
 /// s'élèvent par-dessus elles ([`par_dessus`]).
 fn emprises_occupees(catalogue: &Catalogue, unites: &AuSol, constructions: &Query<&Construction>) -> Vec<Degager> {
     let positions: Vec<(Pos, f32, Option<Gabarit>)> =
         unites.iter().map(|(u, m, ..)| (m.pos, m.cap, Gabarit::de(catalogue, u.genre))).collect();
-    let mut chantiers: Vec<&Construction> = constructions.iter().filter(|c| !c.batie()).collect();
+    let mut chantiers: Vec<&Construction> =
+        constructions.iter().filter(|c| c.ouvrage() == Some(Ouvrage::Batir)).collect();
     chantiers.sort_unstable_by_key(|c| c.numero);
     chantiers
         .into_iter()

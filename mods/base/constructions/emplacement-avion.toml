@@ -22,3 +22,10 @@ modele = "emplacement-avion"
 portee = 300.0
 # Il accueille les chasseurs (B-07).
 gabarit = "chasseur"
+
+# Dalle au ras du sol : franchissable, seul un souffle tout proche l'atteint.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 20000.0
+seuils = [30.0, 100.0]

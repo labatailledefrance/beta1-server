@@ -20,3 +20,10 @@ modele = "depot-carburant"
 [construction.depot]
 # m : celui des dépôts de la FOB Ouessant.
 rayon = 100.0
+
+# Réservoirs souples derrière un merlon.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 6000.0
+seuils = [4.0, 12.0]

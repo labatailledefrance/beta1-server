@@ -26,6 +26,8 @@
 //! - **Emballage** ([`emballage`]) : caisses et palettes d'un stock ou d'une cargaison ; les
 //!   dépôts ne distribuent pas ce qui est sur palettes.
 //!
+//! - **Constructions disparues** ([`batis`]) : leurs matériaux et leur dépôt restent au sol.
+//!
 //! - **Conteneurs** ([`conteneurs`]) : des palettes de plusieurs ressources, portées ensemble par
 //!   un camion à bras.
 //!
@@ -48,6 +50,7 @@ use crate::navires::{Nage, Navire};
 use crate::unites::incineration::{Apport, CorpsApportes};
 use crate::unites::{Etape, EtapeAppro, EtapeIncineration, EtapeRavitaillement, Mobile, Ordre, Unite};
 
+mod batis;
 pub mod conteneurs;
 pub mod emballage;
 pub mod plateformes;
@@ -436,7 +439,7 @@ impl Plugin for LogistiquePlugin {
             .init_resource::<Incineres>()
             .add_systems(
                 FixedUpdate,
-                (apporter_corps, decharger_corps, ouvrir_depots, bruler)
+                (batis::poser_materiaux, apporter_corps, decharger_corps, batis::fermer_depots, ouvrir_depots, bruler)
                     .chain()
                     .in_set(Phase::Logistique)
                     .after(deposer_corps)
@@ -492,7 +495,7 @@ pub fn besoins_zone<'a>(
     zone: Pos,
 ) -> BTreeMap<IdRessource, f32> {
     let mut liste: Vec<_> = chantiers
-        .filter(|c| !c.batie() && !c.manque.is_empty() && c.pos.distance(zone) <= crate::constructions::RAYON_ZONE)
+        .filter(|c| !c.manque.is_empty() && c.pos.distance(zone) <= crate::constructions::RAYON_ZONE)
         .collect();
     let mut besoins = BTreeMap::new();
     if liste.is_empty() {
@@ -864,7 +867,7 @@ fn approvisionner(
             // Ce qui manque encore aux chantiers de la zone, quel que soit le dépôt qui l'a.
             let voulues: std::collections::BTreeSet<IdRessource> = chantiers
                 .iter()
-                .filter(|x| !x.batie() && x.pos.distance(zone) <= crate::constructions::RAYON_ZONE)
+                .filter(|x| x.pos.distance(zone) <= crate::constructions::RAYON_ZONE)
                 .flat_map(|x| x.manque.iter().map(|m| m.0))
                 .collect();
             let utile = |r: &IdRessource| voulues.contains(r) && c.disponible(*r) > VIDE;
@@ -1333,29 +1336,44 @@ fn deposer_a_terre(
     if lus.is_empty() {
         return;
     }
-    let mut liste: Vec<Mut<Depot>> = depots.iter_mut().filter(|d| d.sol).collect();
+    let apports = lus.read().map(|x| (x.pos, x.stocks.as_slice()));
+    let nouveaux = laisser_au_sol(apports, PORTEE_GREVE, None, &mut depots, &mut prochain);
+    commands.spawn_batch(nouveaux);
+}
+
+/// Laisse au sol des stocks, chacun en un point : ils vont au dépôt au sol le plus proche à moins
+/// de `portee`, jamais sur un tas de `corps`, ou dans un nouveau, à poser.
+fn laisser_au_sol<'a>(
+    apports: impl Iterator<Item = (Pos, &'a [(IdRessource, f32)])>,
+    portee: f32,
+    corps: Option<IdRessource>,
+    depots: &mut Query<&mut Depot>,
+    prochain: &mut ProchainDepot,
+) -> Vec<Depot> {
+    let mut liste: Vec<Mut<Depot>> =
+        depots.iter_mut().filter(|d| d.sol && corps.is_none_or(|r| d.quantite(r) <= 0.0)).collect();
     liste.sort_by_key(|d| d.numero);
     let mut nouveaux: Vec<Depot> = Vec::new();
-    for x in lus.read() {
+    for (pos, stocks) in apports {
         let proche = liste
             .iter_mut()
             .map(|d| &mut **d)
             .chain(nouveaux.iter_mut())
-            .map(|d| (d.pos.distance(x.pos), d))
-            .filter(|(m, _)| *m <= PORTEE_GREVE)
+            .map(|d| (d.pos.distance(pos), d))
+            .filter(|(m, _)| *m <= portee)
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.numero.cmp(&b.1.numero)));
         if let Some((_, d)) = proche {
-            for &(r, q) in &x.stocks {
+            for &(r, q) in stocks {
                 d.ajouter(r, q);
             }
             continue;
         }
         let numero = prochain.0;
         prochain.0 += 1;
-        info!("dépôt au sol {numero} ouvert sur la grève");
-        nouveaux.push(Depot::au_sol(numero, x.pos, x.stocks.clone()));
+        info!("dépôt au sol {numero} ouvert en ({}, {})", pos.tile.ix, pos.tile.iy);
+        nouveaux.push(Depot::au_sol(numero, pos, stocks.to_vec()));
     }
-    commands.spawn_batch(nouveaux);
+    nouveaux
 }
 
 /// Les dépôts au sol vides disparaissent.

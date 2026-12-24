@@ -23,3 +23,10 @@ debit = 60.0
 portee = 5000.0
 # kg par corps.
 combustible = { "bois" = 20.0 }
+
+# Bâti de bois et de tôle.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 8000.0
+seuils = [6.0, 18.0]

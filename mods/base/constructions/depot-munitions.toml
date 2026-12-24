@@ -19,3 +19,10 @@ modele = "depot-munitions"
 [construction.depot]
 # m : celui des dépôts de la FOB Ouessant.
 rayon = 100.0
+
+# Conteneurs derrière des gabions.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 30000.0
+seuils = [15.0, 40.0]

@@ -14,3 +14,10 @@ batisseurs_min = 2
 duree = 3.0
 franchissable = true
 modele = "zone-de-poser-helicoptere"
+
+# Au ras du sol : franchissable, seul un souffle tout proche l'atteint.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 5000.0
+seuils = [20.0, 60.0]
