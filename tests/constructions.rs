@@ -619,7 +619,8 @@ fn un_aeronef_pose_bloque_le_chantier() {
     // Tous ceux qui savent bâtir : l'aéronef a pu prendre un numéro avant eux.
     let tous: Vec<u32> = a.world_mut().query::<&Unite>().iter(a.world()).map(|u| u.numero).collect();
     construire(&mut a, tous, mur, pos, 0, 0);
-    jusqu_a(&mut a, 20 * 240, |a| constructions(a)[0].presents >= 2 && constructions(a)[0].manque.is_empty());
+    let pret = |c: &Construction| c.presents >= 2 && c.manque.is_empty();
+    jusqu_a(&mut a, 20 * 240, |a| constructions(a).first().is_some_and(pret));
     app::avancer_de(&mut a, 20 * 5);
     let c = &constructions(&mut a)[0];
     assert_ne!(c.drapeaux & C_OCCUPEE, 0, "sous le fuselage");
