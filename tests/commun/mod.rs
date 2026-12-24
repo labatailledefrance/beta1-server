@@ -9,9 +9,11 @@ use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
 use beta1_common::geo::TileId;
 use beta1_common::index::{NationalIndex, TileInfo};
+use beta1_common::marees::{Constantes, Marees, onde_par_nom};
 use beta1_common::meteo::{Grille, Prevision};
 use beta1_common::protocol::{GenreAlerte, MeteoLocale};
 use beta1_common::tile::codes::{OCC_SEA, OCC_WATER};
+use beta1_common::tile::relief::{self, NONE, Nodes};
 use beta1_common::tile::sections::{BITMAP_LEN, CELLS, GRID};
 use beta1_common::tile::{self, Header, Section, SectionId};
 use beta1_server::alertes::Alertes;
@@ -218,6 +220,65 @@ pub fn publication_de(racine: &Path, paquets: &[&[TileId]], fabrique: impl Fn(Ti
     // Une tile en double est refusée par les paquets, avant l'index : index vide.
     ecrire_index(racine, NationalIndex::new(infos).unwrap_or_default());
     std::fs::write(racine.join("COMPLET"), "").unwrap();
+}
+
+/// Tile côtière : mer au sud (j < 10, sans relief), grève en pente de -3 m (j = 10) à
+/// +7 m (j = 110), terre au-dessus ; un mur sur la grève en (300, 40).
+pub fn tile_cote(t: TileId) -> Vec<u8> {
+    tile_littorale(t, |j| -300 + (j as i32 - 10) * 10)
+}
+
+/// Comme [`tile_cote`], mais la grève ne monte qu'à 50 cm : un banc de sable, que la pleine mer
+/// couvre tout entier.
+pub fn tile_banc(t: TileId) -> Vec<u8> {
+    tile_littorale(t, |j| (-300 + (j as i32 - 10) * 10).min(50))
+}
+
+/// Tile côtière dont le relief suit `altitude` (cm) par ligne de nœuds, au nord de la mer.
+fn tile_littorale(t: TileId, altitude: impl Fn(usize) -> i32) -> Vec<u8> {
+    let mut occupation = vec![0u8; CELLS];
+    let mut franchissable = vec![!0u64; BITMAP_LEN / 8];
+    let mut nodes = Nodes::new(2);
+    for j in 0..=GRID {
+        for i in 0..=GRID {
+            nodes.cm[j * (GRID + 1) + i] = if j < 10 { NONE } else { altitude(j) };
+        }
+    }
+    for j in 0..10 {
+        for i in 0..GRID {
+            occupation[j * GRID + i] = OCC_SEA;
+        }
+    }
+    let mur = 40 * GRID + 300;
+    franchissable[mur >> 6] &= !(1 << (mur & 63));
+    let bits: Vec<u8> = franchissable.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let h =
+        Header { zone: t.zone(), ix: t.zone_ix(), iy: t.iy, flags: 3, built_share: 0, inhabitants: 0, buildings: 0 };
+    tile::encode(
+        &h,
+        &[
+            section(SectionId::Relief, &relief::encode(&nodes, 1)),
+            section(SectionId::Passable, &bits),
+            section(SectionId::Occupation, &occupation),
+        ],
+    )
+}
+
+/// `marees.bin` d'une onde M2, son amplitude (mm) par tile : niveau moyen 0, plus haute mer +4 m.
+pub fn marees_cote(racine: &Path, amplitudes: &[(TileId, u16)]) {
+    let c = |&(tile, amplitude): &(TileId, u16)| Constantes {
+        tile,
+        niveau_moyen: 0,
+        plus_haute: 400,
+        plus_basse: -400,
+        ondes: vec![(amplitude, 0)],
+    };
+    let m = Marees::new(vec![onde_par_nom("M2").unwrap() as u8], amplitudes.iter().map(c).collect()).unwrap();
+    let b = m.encode(|x| compress_to_vec(x, CompressionLevel::Fastest));
+    std::fs::write(racine.join("marees.bin"), &b).unwrap();
+    let manifeste = std::fs::read_to_string(racine.join("MANIFESTE")).unwrap();
+    std::fs::write(racine.join("MANIFESTE"), format!("{manifeste}marees {}\n", &blake3::hash(&b).to_hex()[..16]))
+        .unwrap();
 }
 
 /// Écrit `index.bin` et le MANIFESTE qui annonce son empreinte.

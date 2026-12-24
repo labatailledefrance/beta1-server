@@ -24,7 +24,7 @@ use crossbeam_channel::{Receiver, bounded};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::geodesie::geo_de;
 use beta1_common::meteo::Prevision;
-use beta1_common::protocol::{MeteoLocale, TICKS_PER_SECOND};
+use beta1_common::protocol::{MeteoLocale, PrevisionVue, TICKS_PER_SECOND};
 use beta1_common::vue::Conditions;
 
 use crate::app::{Phase, Tick};
@@ -91,6 +91,12 @@ impl Meteo {
 /// Météo en `p` à l'heure `heure` d'après `prevision` ; calme sans prévision ou hors des grilles.
 pub fn locale(prevision: Option<&Prevision>, p: Pos, heure: i64) -> MeteoLocale {
     prevision.and_then(|x| x.au_point(geo_de(p)?, heure)).unwrap_or(MeteoLocale::CALME)
+}
+
+/// Prévision à montrer au joueur en `p`, à partir de l'heure `heure` ; aucune sans prévision, une fois
+/// la dernière passée, ou hors des grilles.
+pub fn a_venir(prevision: Option<&Prevision>, p: Pos, heure: i64) -> PrevisionVue {
+    prevision.zip(geo_de(p)).map_or(PrevisionVue::AUCUNE, |(x, g)| x.a_venir(g, heure))
 }
 
 /// Météo et conditions de vue d'un tick, en tout lieu (A-11).

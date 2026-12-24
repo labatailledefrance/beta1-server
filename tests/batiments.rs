@@ -9,14 +9,15 @@ use bevy::prelude::*;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::Consigne;
 use beta1_server::app::{self, Tick};
+use beta1_server::commandement::Organigramme;
 use beta1_server::determinisme::StateHash;
 use beta1_server::tiles::terrain::Batiment;
 use beta1_server::tiles::{TileActive, TilesActives};
-use beta1_server::unites::{Dedans, Feu, Mobile, Mordue, OrdreJoueur, Unite};
+use beta1_server::unites::{Dedans, Feu, Mobile, Mordue, Ordre, OrdreJoueur, Unite};
 use beta1_server::zombies::batiments::ZombiesDedans;
 use beta1_server::zombies::chasse::Abattus;
 use beta1_server::zombies::rangees::{self, Rangees};
-use beta1_server::zombies::{Zombie, Zombies};
+use beta1_server::zombies::{Etat, Zombie, Zombies};
 
 /// Tile du groupe du scénario officiel ; le groupe est à (-100, 100).
 const T: TileId = TileId { ix: 146, iy: 6837 };
@@ -207,17 +208,15 @@ fn combat_interieur_deterministe_et_sauvegarde() {
     assert_eq!(hashes[0], hashes[1]);
 }
 
-/// Réflexe d'abri : un groupe sans ordre, chargé par plus de zombies qu'il n'a de
-/// membres, entre de lui-même dans le bâtiment voisin ; un nouvel ordre l'annule.
-#[test]
-fn le_groupe_charge_se_met_a_l_abri() {
-    use beta1_server::unites::Ordre;
-    use beta1_server::zombies::Etat;
-    let mut a = monde(2);
-    // Assez de place pour tout le groupe.
+/// Assez de place dans le bâtiment pour tout le groupe.
+fn agrandir(a: &mut App) {
     let e = a.world().resource::<TilesActives>().0[&T];
     let mut t = a.world_mut().get_mut::<TileActive>(e).unwrap();
     Arc::make_mut(&mut t.terrain).batiments = Arc::new(vec![Batiment { id: BATIMENT, porte: PORTE, capacite: 10 }]);
+}
+
+/// `n` zombies en chasse, à une quarantaine de mètres du chef du groupe.
+fn charge(a: &mut App, n: u32) {
     let chef = {
         let mut q = a.world_mut().query::<(&Unite, &Mobile)>();
         q.iter(a.world()).min_by_key(|(u, _)| (u.rang, u.numero)).map(|(_, m)| m.pos).unwrap()
@@ -225,7 +224,7 @@ fn le_groupe_charge_se_met_a_l_abri() {
     let genre = commun::base().id_zombie("ordinaire").unwrap();
     let e = a.world().resource::<TilesActives>().0[&T];
     let mut z = a.world_mut().get_mut::<Zombies>(e).unwrap();
-    for k in 0..20u32 {
+    for k in 0..n {
         let local = chef.offset([-45.0 + (k % 10) as f32 * 2.0, 40.0 + (k / 10) as f32 * 2.0]).local;
         let c = beta1_server::tiles::terrain::case(local).unwrap();
         z.occupation[c] += 1;
@@ -233,14 +232,58 @@ fn le_groupe_charge_se_met_a_l_abri() {
         (x.etat, x.but, x.alerte, x.fin) = (Etat::Chasse, chef, 1, 1_000_000);
         z.liste.push(x);
     }
-    app::avancer_de(&mut a, 20 * 3);
+}
+
+fn ordres(a: &mut App) -> Vec<Ordre> {
     let mut q = a.world_mut().query::<&Ordre>();
-    let ordres: Vec<Ordre> = q.iter(a.world()).copied().collect();
-    assert!(ordres.iter().all(|o| matches!(o, Ordre::Entrer { batiment: BATIMENT, .. })), "{ordres:?}");
+    q.iter(a.world()).copied().collect()
+}
+
+/// Réflexe d'abri : un groupe sans ordre, chargé par plus de zombies qu'il n'a de
+/// membres, entre de lui-même dans le bâtiment voisin ; un nouvel ordre l'annule.
+#[test]
+fn le_groupe_charge_se_met_a_l_abri() {
+    let mut a = monde(2);
+    agrandir(&mut a);
+    charge(&mut a, 20);
+    app::avancer_de(&mut a, 20 * 3);
+    let o = ordres(&mut a);
+    assert!(o.iter().all(|o| matches!(o, Ordre::Entrer { batiment: BATIMENT, .. })), "{o:?}");
     // Un nouvel ordre l'annule ; le réflexe ne revient pas sur un groupe qui a un ordre.
     let tous = numeros(&mut a);
     ordonner(&mut a, tous, Consigne::Rejoindre { but: porte().offset([0.0, 60.0]) });
     app::avancer_de(&mut a, 20 * 2);
-    let mut q = a.world_mut().query::<&Ordre>();
-    assert!(q.iter(a.world()).all(|o| matches!(o, Ordre::Rejoindre { .. })));
+    assert!(ordres(&mut a).iter().all(|o| matches!(o, Ordre::Rejoindre { .. })));
+}
+
+/// Réflexe d'abri : un seul zombie en chasse ne fait pas reculer un groupe presque complet ; il
+/// suffit à celui qui a perdu la moitié de l'effectif de son modèle.
+#[test]
+fn le_groupe_reduit_de_moitie_s_abrite_devant_un_seul_zombie() {
+    for (vivants, abrite) in [(8, false), (4, true)] {
+        let mut a = monde(2);
+        agrandir(&mut a);
+        let modele = commun::base().id_formation("groupe-de-combat");
+        assert!(modele.is_some());
+        for f in a.world_mut().resource_mut::<Organigramme>().formations.values_mut() {
+            f.modele = modele;
+        }
+        let (tick, genre) = (a.world().resource::<Tick>().0, commun::base().id_zombie("ordinaire").unwrap());
+        let mut q = a.world_mut().query::<(Entity, &Unite)>();
+        let mut unites: Vec<(u32, Entity)> = q.iter(a.world()).map(|(e, u)| (u.numero, e)).collect();
+        unites.sort_unstable();
+        for &(_, e) in &unites[vivants..] {
+            a.world_mut().despawn(e);
+        }
+        // Au combat sans tirer (mordu) : le zombie est encore là quand le réflexe juge.
+        for &(_, e) in &unites[..vivants] {
+            a.world_mut().entity_mut(e).remove::<Feu>().insert(Mordue { depuis: tick, au: tick + 100_000, genre });
+        }
+        charge(&mut a, 1);
+        app::avancer_de(&mut a, 20 * 2);
+        let o = ordres(&mut a);
+        assert_eq!(o.len(), vivants);
+        assert_eq!(o.iter().all(|o| matches!(o, Ordre::Entrer { batiment: BATIMENT, .. })), abrite, "{o:?}");
+        assert!(abrite || o.iter().all(|o| *o == Ordre::Tenir), "{o:?}");
+    }
 }

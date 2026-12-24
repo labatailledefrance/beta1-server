@@ -12,7 +12,8 @@ src/
   app.rs              la simulation : un tick et l'ordre de ses phases
   catalogue/          chargement et validation des mods
   tiles/              terrain du monde, lu dans les tiles de la chaîne de données ; tiles
-                      actives : bail renouvelé chaque seconde, désactivation après 60 s
+                      actives : bail renouvelé chaque seconde, désactivation après 60 s ;
+                      terrain d'un but lointain, lu sans activer sa tile
   routes/             recherche de chemin : réseau routier national, grille à pied
   zombies/            peuplement par lots, rangement, errance, perception, poursuite
   commandement.rs     organigramme des formations, ordres décomposés par le chef
@@ -31,6 +32,7 @@ src/
                       viennent l'instantané, la reprise et le hash d'état
   sauvegarde/         fichiers des instantanés, reprise au redémarrage, archives des mondes finis
   reseau.rs, reseau/  WebSocket, handshake, envoi de l'état à chaque client
+  identite.rs         adresse d'un joueur derrière le reverse proxy : sa voix aux votes
   telemetrie.rs       journal (heure et tick en tête de ligne) et télémétrie OpenTelemetry
 mods/base/            contenu du jeu : un fichier TOML par objet (unités, armes, ressources,
                       aéronefs, navires, scénario, régiments, formations, règles de santé,
@@ -57,7 +59,8 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 |---|---|---|
 | `--listen ADRESSE` | Adresse d'écoute du WebSocket, en clair : en production, le TLS est porté par un reverse proxy, qui sert aussi les données sur le même hôte (le client n'accepte que HTTPS, hors variables d'essai). Le même port répond à `GET /etat` (empreinte du protocole, joueurs, scénario, cadence du temps, tiles actives), que le menu du client lit sans rejoindre la partie, et à `GET /catalogue` (catalogue et affichage du handshake, pour la scène du fond du menu) | `0.0.0.0:7425` |
 | `--threads N` | Threads de la simulation | `16` |
-| `--entete-ip EN-TETE` | En-tête HTTP de l'adresse du client posé par le reverse proxy de confiance (`x-real-ip` derrière Traefik) : l'identité d'un votant aux votes sur les frappes nucléaires ; sans lui, l'adresse du pair TCP | aucun |
+| `--entete-ip EN-TETE` | En-tête HTTP de l'adresse du client posé par le reverse proxy de confiance (`x-real-ip` derrière Traefik) : l'identité d'un votant aux votes sur les frappes nucléaires (une voix par adresse IPv4, par réseau /64 en IPv6) ; sans lui, l'adresse du pair TCP | aucun |
+| `LBDF_PREUVE_PROXY` (ou `--preuve-proxy SECRET`, lisible dans la liste des processus) | Secret d'au moins 32 caractères que le reverse proxy joint à chaque connexion, dans l'en-tête `x-lbdf-preuve` : `--entete-ip` n'est alors cru que d'une connexion qui le porte, et ce qui joint le serveur sans passer par le proxy n'a qu'une voix | aucun : l'en-tête est cru de tout pair, avec un avertissement au journal |
 | `--mods DOSSIER` ou `MODS` | Dossier des mods, un sous-dossier par mod | `mods` (`/mods` dans l'image) |
 | `--mod ID,…` | Mods à charger, dans l'ordre (dépendances d'abord) ; un mod chargé plus tard remplace les objets de même identifiant | `base` |
 | `--scenario ID` | Scénario à jouer, pris dans les mods | `officiel` |

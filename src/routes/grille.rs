@@ -160,6 +160,14 @@ impl Grille {
         Grille::new(actives.0.iter().filter_map(|(&t, &e)| Some((t, terrain(e)?))).collect())
     }
 
+    /// La même, avec les terrains de tiles qui n'y sont pas encore.
+    pub fn avec(mut self, terrains: impl IntoIterator<Item = (TileId, Arc<Terrain>)>) -> Grille {
+        for (t, terrain) in terrains {
+            self.tiles.entry(t).or_insert(terrain);
+        }
+        self
+    }
+
     /// Rend ces cases globales infranchissables (aucun bit de passage).
     pub fn bloquer(&mut self, cases: impl IntoIterator<Item = [i32; 2]>) {
         self.bloquees.extend(cases);

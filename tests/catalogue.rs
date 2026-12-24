@@ -448,6 +448,23 @@ fn hors_bornes() {
     refuse(&d, &["base"], "vitesse_course = 300 hors des bornes");
 }
 
+/// Seuils du réflexe d'abri (D-02) : sans bloc, ceux par défaut ; un seuil donné change seul.
+#[test]
+fn seuils_du_reflexe_d_abri() {
+    let d = dossier();
+    std::os::unix::fs::symlink(mods_du_depot().join("base"), d.join("base")).unwrap();
+    let fusilier = std::fs::read_to_string(mods_du_depot().join("base/unites/fusilier.toml")).unwrap();
+    let abri = |c: &Catalogue, id: &str| c.unite(c.id_unite(id).unwrap()).unwrap().abri;
+    ecrire(&d, "essai/mod.toml", "id = \"essai\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n");
+    ecrire(&d, "essai/unites/fusilier.toml", &format!("{fusilier}\n[unite.abri]\nmenace = 3.0\n"));
+    let c = charger(&d, &["base", "essai"]).unwrap();
+    let defaut = abri(&c, "sapeur");
+    assert_eq!((defaut.menace, defaut.rayon_menace, defaut.pertes, defaut.portee), (1.0, 60.0, 0.5, 150.0));
+    assert_eq!(abri(&c, "fusilier"), beta1_common::catalogue::Abri { menace: 3.0, ..defaut });
+    ecrire(&d, "essai/unites/fusilier.toml", &format!("{fusilier}\n[unite.abri]\npertes = 1.5\n"));
+    refuse(&d, &["base", "essai"], "abri.pertes = 1.5 hors des bornes");
+}
+
 #[test]
 fn duree_hors_tick() {
     let d = dossier();

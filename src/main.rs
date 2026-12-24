@@ -13,6 +13,7 @@ use beta1_server::app;
 use beta1_server::arret::{Arret, ArretPlugin};
 use beta1_server::catalogue;
 use beta1_server::determinisme::StateHash;
+use beta1_server::identite::Proxy;
 use beta1_server::meteo::{self, Horloge};
 use beta1_server::reseau::{self, ReseauPlugin, Shared};
 use beta1_server::routes;
@@ -66,10 +67,16 @@ struct Args {
     /// chaque minute.
     #[arg(long, value_name = "INSTANTANE", conflicts_with = "sauvegardes")]
     banc: Option<PathBuf>,
-    /// En-tête HTTP de l'adresse du client, posé par le proxy de confiance (Traefik : `x-real-ip`),
-    /// seul à joindre le serveur : l'identité d'un votant (H-04) ; sans lui, l'adresse du pair.
+    /// En-tête HTTP de l'adresse du client, posé par le proxy de confiance (Traefik : `x-real-ip`) :
+    /// l'identité d'un votant (H-04) ; sans lui, l'adresse du pair.
     #[arg(long, value_name = "EN-TETE")]
     entete_ip: Option<String>,
+    /// Preuve du proxy de confiance (au moins 32 caractères) : le secret qu'il joint à chaque
+    /// connexion dans l'en-tête `x-lbdf-preuve`. Avec elle, `--entete-ip` n'est cru que d'une
+    /// connexion qui la porte ; sans elle, de tout pair. À donner par l'environnement : une
+    /// ligne de commande se lit dans la liste des processus.
+    #[arg(long, env = "LBDF_PREUVE_PROXY", hide_env_values = true, value_name = "SECRET", requires = "entete_ip")]
+    preuve_proxy: Option<String>,
     /// Télémétrie (H-08) : exporte journaux et métriques en OpenTelemetry (OTLP HTTP), vers la
     /// destination des variables standard `OTEL_*` (`OTEL_EXPORTER_OTLP_ENDPOINT`…). Éteinte par
     /// défaut.
@@ -182,7 +189,10 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         monde.catalogue.octets().to_vec(),
         monde.catalogue.affichage.octets().to_vec(),
     );
-    shared.entete_ip = args.entete_ip.clone().map(|x| x.to_ascii_lowercase());
+    shared.proxy = args.entete_ip.as_deref().map(|e| Proxy::new(e, args.preuve_proxy.as_deref())).transpose()?;
+    if shared.proxy.is_some() && args.preuve_proxy.is_none() {
+        warn!("--entete-ip sans preuve du proxy (LBDF_PREUVE_PROXY) : l'adresse d'un joueur est crue de tout pair");
+    }
     shared.joueurs_max = args.joueurs_max as usize;
     reseau::budgets::fixer(args.debit_client);
     match args.joueurs_max {

@@ -353,14 +353,12 @@ pub fn profondeur(terrain: &Terrain, local: [f32; 2], hauteur: i32) -> Option<i3
         return Some(PROFOND);
     }
     let k = case(local)?;
-    let altitude = terrain.relief.as_ref().and_then(|r| altitude_case(r, k));
     if terrain.occupation.get(k).is_some_and(|o| o & OCC_SEA != 0) {
+        let altitude = terrain.relief.as_ref().and_then(|r| altitude_case(r, k));
         return Some(altitude.map_or(PROFOND, |a| hauteur - a));
     }
-    // Estran couvert : sous l'eau et relié à la mer (rangé par altitude, puis par case).
-    let a = altitude?;
-    let estran = terrain.estran.binary_search_by_key(&(a, k as u32), |c| (c.altitude, c.case)).is_ok();
-    (estran && a < hauteur).then_some(hauteur - a)
+    // Estran couvert : sous l'eau et relié à la mer.
+    terrain.altitude_estran(k).filter(|&a| a < hauteur).map(|a| hauteur - a)
 }
 
 /// Met à flot les navires du scénario, par rang ; une embarcation à bord prend
@@ -815,12 +813,7 @@ impl Greve<'_, '_, '_> {
     pub fn place_stocks(&self, etrave: Pos, cap: f32) -> Option<Pos> {
         let mut estran_proche = None;
         for (p, t, k) in self.decouvertes(etrave, cap, PORTEE_STOCKS) {
-            let estran = t
-                .relief
-                .as_ref()
-                .and_then(|r| altitude_case(r, k))
-                .is_some_and(|a| t.estran.binary_search_by_key(&(a, k as u32), |c| (c.altitude, c.case)).is_ok());
-            if !estran {
+            if t.altitude_estran(k).is_none() {
                 return Some(p);
             }
             estran_proche.get_or_insert(p);

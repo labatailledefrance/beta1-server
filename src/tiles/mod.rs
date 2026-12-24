@@ -32,7 +32,11 @@
 //! Une unité garde donc ses tiles actives où qu'elle soit : elle est toujours simulée, sans
 //! auto-résolution (A-03), sauf le combat à l'intérieur d'un bâtiment
 //! ([`crate::zombies::batiments`], B-02).
+//!
+//! **Lire sans activer** ([`lecture`]) : le terrain autour d'un but lointain, pour le calcul de
+//! l'itinéraire, ne demande pas d'y simuler quoi que ce soit.
 
+pub mod lecture;
 pub mod publication;
 pub mod terrain;
 
@@ -48,6 +52,7 @@ use beta1_common::geo::TileId;
 use crate::app::{Phase, Tick, TickDeDepart};
 use crate::etat::{Inscrire, Rang, Section, lire};
 use crate::meteo::Horloge;
+pub use lecture::{FermerLu, LireTile, Terrains, TerrainsLus};
 pub use publication::Publication;
 pub use terrain::Terrain;
 
@@ -195,7 +200,10 @@ impl Plugin for TilesPlugin {
             .init_resource::<TilesActives>()
             .init_resource::<Chargements>()
             .init_resource::<PontsTombes>()
+            .init_resource::<TerrainsLus>()
             .inscrire("tiles", Rang::Tiles, relever, reprendre)
+            // Après « tiles », dont il prend les ponts détruits.
+            .inscrire("tiles.lues", Rang::Tiles, lecture::relever, lecture::reprendre)
             .inscrire(
                 "tiles.chargements",
                 Rang::Reste,
@@ -203,6 +211,8 @@ impl Plugin for TilesPlugin {
                 relancer_chargements,
             )
             .inscrire_messages::<ActiverTile>("tiles.demandes")
+            .inscrire_messages::<LireTile>("tiles.a_lire")
+            .inscrire_messages::<FermerLu>("tiles.lues_a_fermer")
             .inscrire_messages::<Bloquer>("tiles.a_fermer")
             .inscrire_messages::<Debloquer>("tiles.a_rouvrir")
             .inscrire_messages::<PontsDetruits>("tiles.ponts_detruits")
@@ -212,11 +222,20 @@ impl Plugin for TilesPlugin {
             .add_systems(
                 FixedUpdate,
                 (
-                    (bloquer, ponts_detruits, lancer, crate::etat::lus::<ActiverTile>, expirer)
+                    (
+                        (bloquer, lecture::bloquer),
+                        ponts_detruits,
+                        lancer,
+                        crate::etat::lus::<ActiverTile>,
+                        expirer,
+                        lecture::demander,
+                    )
                         .chain()
                         .in_set(Expiration),
                     retirer.in_set(Retrait),
-                    (mettre_en_service, ponts_des_nouvelles, maree).chain().in_set(MiseEnService),
+                    (mettre_en_service, ponts_des_nouvelles, lecture::mettre_en_service, maree)
+                        .chain()
+                        .in_set(MiseEnService),
                 ),
             );
     }
@@ -270,6 +289,7 @@ fn ponts_detruits(
     mut lus: MessageReader<PontsDetruits>,
     mut tombes: ResMut<PontsTombes>,
     mut tiles: Query<&mut TileActive>,
+    mut terrains: ResMut<TerrainsLus>,
 ) {
     let mut touches = BTreeSet::new();
     for m in lus.read() {
@@ -290,6 +310,11 @@ fn ponts_detruits(
         if tile.terrain.ponts.iter().any(|(id, _)| touches.contains(id)) {
             let n = Arc::make_mut(&mut tile.terrain).ponts_detruits(&tombes.0);
             info!("tile ({}, {}) : {n} cases d'eau sous les ponts changent de passage", tile.id.ix, tile.id.iy);
+        }
+    }
+    for (_, terrain) in terrains.tous_mut() {
+        if terrain.ponts.iter().any(|(id, _)| touches.contains(id)) {
+            Arc::make_mut(terrain).ponts_detruits(&tombes.0);
         }
     }
 }
@@ -381,6 +406,11 @@ fn retirer(mut desactivees: MessageReader<TileDesactivee>, mut commands: Command
     }
 }
 
+/// Les 9 tiles autour de `t`, elle comprise.
+pub fn autour(t: TileId) -> impl Iterator<Item = TileId> {
+    (-1..=1).flat_map(move |dy| (-1..=1).map(move |dx| TileId { ix: t.ix + dx, iy: t.iy + dy }))
+}
+
 /// Lit et décode une tile (tâche de fond).
 pub fn charger(publication: Option<&Publication>, t: TileId) -> Result<Terrain, String> {
     let octets = match publication {
@@ -408,29 +438,47 @@ fn tick_de_maree(tick: u64) -> u64 {
     tick - tick % PERIODE_MAREE
 }
 
-/// Marée, une fois par minute, sur les tiles côtières actives, dans l'ordre des tiles ; au premier
-/// tick aussi, pour les tiles d'un instantané, relues sans elle.
+/// Couvre et découvre l'estran d'un terrain qui vient d'être lu, à la marée de la dernière minute.
+fn a_la_maree(terrain: &mut Terrain, donnees: &Donnees, horloge: &Horloge, tick: u64) {
+    if !terrain.estran.is_empty()
+        && let Some(h) = hauteur_maree(donnees.0.as_deref(), horloge, tick_de_maree(tick), terrain.id)
+    {
+        terrain.maree(h);
+    }
+}
+
+/// Marée, une fois par minute, sur les tiles côtières actives ou lues, dans l'ordre des tiles ; au
+/// premier tick aussi, pour les tiles d'un instantané, relues sans elle.
 fn maree(
     (tick, depart): (Res<Tick>, Res<TickDeDepart>),
     horloge: Res<Horloge>,
     donnees: Res<Donnees>,
     actives: Res<TilesActives>,
     mut tiles: Query<&mut TileActive>,
+    mut terrains: ResMut<TerrainsLus>,
 ) {
     if !tick.0.is_multiple_of(PERIODE_MAREE) && tick.0 != depart.0 + 1 {
         return;
     }
     let Some(marees) = donnees.0.as_deref().and_then(|p| p.marees.as_ref()) else { return };
     let a = beta1_common::marees::Arguments::new(horloge.heure(tick_de_maree(tick.0)));
+    // Hauteur de la mer sur la tile `t`, si elle y couvre ou découvre des cases.
+    let nouvelle = |t: TileId, terrain: &Terrain| {
+        if terrain.estran.is_empty() {
+            return None;
+        }
+        let h = (marees.hauteur(t, &a)? * 100.0).round() as i32;
+        (terrain.estran.partition_point(|c| c.altitude < h) != terrain.couvertes).then_some(h)
+    };
     for &e in actives.0.values() {
         let Ok(mut tile) = tiles.get_mut(e) else { continue };
-        if tile.terrain.estran.is_empty() {
-            continue;
-        }
-        let Some(h) = marees.hauteur(tile.id, &a) else { continue };
-        let h = (h * 100.0).round() as i32;
-        if tile.terrain.estran.partition_point(|c| c.altitude < h) != tile.terrain.couvertes {
+        if let Some(h) = nouvelle(tile.id, &tile.terrain) {
             Arc::make_mut(&mut tile.terrain).maree(h);
+        }
+    }
+    for (t, terrain) in terrains.tous_mut() {
+        if let Some(h) = nouvelle(t, terrain) {
+            Arc::make_mut(terrain).maree(h);
         }
     }
 }
@@ -451,11 +499,7 @@ fn mettre_en_service(
         let Some(c) = chargements.0.remove(&t) else { continue };
         match crate::telemetrie::attendre("tile", c.tache) {
             Ok(mut terrain) => {
-                if !terrain.estran.is_empty()
-                    && let Some(h) = hauteur_maree(donnees.0.as_deref(), &horloge, tick_de_maree(tick.0), t)
-                {
-                    terrain.maree(h);
-                }
+                a_la_maree(&mut terrain, &donnees, &horloge, tick.0);
                 let e = commands
                     .spawn(TileActive { id: t, terrain: Arc::new(terrain), depuis: tick.0, requise: tick.0 })
                     .id();

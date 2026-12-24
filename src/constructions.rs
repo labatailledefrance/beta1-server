@@ -76,7 +76,7 @@ use crate::etat::{Inscrire, Rang, relever_entites, reprendre_entites};
 use crate::explosions::{Crateres, RemiseFaite};
 use crate::logistique::{Demande, Service};
 use crate::tiles::terrain::{CASE, Obstacle, P_EAU, P_PIETON};
-use crate::tiles::{Bloquer, Debloquer, MiseEnService, TileActive, TilesActives};
+use crate::tiles::{Bloquer, Debloquer, FermerLu, MiseEnService, TerrainsLus, TileActive, TilesActives};
 use crate::unites::{OrdreJoueur, ProchaineUnite, ReceptionOrdres};
 
 /// Période des demandes de matériaux et de l'examen de l'emprise (ticks) : 1 s.
@@ -442,28 +442,42 @@ pub fn tiles_des_constructions(
 
 /// Une tile qui entre de nouveau en service a relu son terrain dans les données : les cases
 /// que ferment les constructions bâties s'y referment (A-01), avant que les zombies et les
-/// groupes s'y placent. Les constructions restent en mémoire quand leur tile se désactive.
+/// groupes s'y placent. Les constructions restent en mémoire quand leur tile se désactive. Un
+/// terrain lu sans activer sa tile les retrouve au tick suivant ([`FermerLu`]).
 fn refermer(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     actives: Res<TilesActives>,
+    lus: Res<TerrainsLus>,
     mut tiles: Query<&mut TileActive>,
     constructions: Query<&Construction>,
+    mut fermer_lus: MessageWriter<FermerLu>,
 ) {
-    let neuves: std::collections::BTreeSet<TileId> =
+    let neuves: BTreeSet<TileId> =
         actives.0.iter().filter(|(_, e)| tiles.get(**e).is_ok_and(|t| t.depuis == tick.0)).map(|(t, _)| *t).collect();
-    if neuves.is_empty() {
+    let lues: BTreeSet<TileId> = lus.neufs(tick.0).collect();
+    if neuves.is_empty() && lues.is_empty() {
         return;
     }
+    let mut dans_les_lues: BTreeMap<(TileId, Obstacle), Vec<u32>> = BTreeMap::new();
     let mut baties: Vec<&Construction> = constructions.iter().filter(|c| c.batie()).collect();
     baties.sort_unstable_by_key(|c| c.numero);
     for c in baties {
         let Some((mur, cases)) = catalogue.construction(c.genre).and_then(|t| cases_fermees(c, t)) else { continue };
-        for (tile, k) in cases.into_iter().filter(|(t, _)| neuves.contains(t)) {
+        for (tile, k) in cases {
+            if lues.contains(&tile) {
+                dans_les_lues.entry((tile, mur)).or_default().push(k as u32);
+            }
+            if !neuves.contains(&tile) {
+                continue;
+            }
             let Some(mut t) = actives.0.get(&tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
             Arc::make_mut(&mut t.terrain).fermer(&[k as u32], mur);
         }
     }
+    fermer_lus.write_batch(
+        dans_les_lues.into_iter().map(|((tile, obstacle), cases)| FermerLu(Bloquer { tile, cases, obstacle })),
+    );
 }
 
 /// Pose, bâties, les constructions du scénario dont les tiles viennent d'entrer en service,
@@ -939,6 +953,7 @@ fn reprendre(world: &mut World, r: &mut Reader) -> Result<(), String> {
         .collect();
     for (obstacle, cases) in fermees {
         for (tile, k) in cases {
+            world.resource_mut::<TerrainsLus>().refermer(tile, &[k as u32], obstacle);
             let Some(&e) = world.resource::<TilesActives>().0.get(&tile) else { continue };
             if let Some(mut t) = world.get_mut::<TileActive>(e) {
                 Arc::make_mut(&mut t.terrain).fermer(&[k as u32], obstacle);

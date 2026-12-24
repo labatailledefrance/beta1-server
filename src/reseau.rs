@@ -68,7 +68,7 @@ pub mod suivi;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -87,9 +87,9 @@ use beta1_common::protocol::{
     MAX_ACTIONS, MAX_AERONEFS_VUS, MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES,
     MAX_FORMATIONS_VUES, MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS,
     MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue,
-    NavireVue, PassagerVue, PassagersVue, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX,
-    RAYON_TIRS, RAYON_UNITES, RaisonPerdu, RejectReason, ServerMessage, Sorte, TirVue, UniteVue, ZoneActive, handshake,
-    niveau,
+    NavireVue, PassagerVue, PassagersVue, PlateformeVue, PositionVue, PrevisionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS,
+    RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, RaisonPerdu, RejectReason, ServerMessage, Sorte, TirVue, UniteVue,
+    ZoneActive, handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -100,7 +100,8 @@ pub use suivi::Suivi;
 use crate::app::Phase;
 use crate::commandement::parcours::Suites;
 use crate::commandement::{Cible, OrdreRecu, VueOrganigramme};
-use crate::meteo::{Horloge, Meteo, locale};
+use crate::identite::{self, Lecture, Proxy};
+use crate::meteo::{Horloge, Meteo, a_venir, locale};
 use crate::telemetrie::{JAUGES, Present, instruments};
 use crate::tiles::{Donnees, TilesActives};
 use crate::unites::ReceptionOrdres;
@@ -135,6 +136,8 @@ pub const RAYON_DENSITES: f32 = 5000.0;
 pub const PERIODE_METEO: u64 = crate::app::secondes(5);
 /// Saut de la vue qui recalcule la météo sans attendre (m).
 pub const SAUT_METEO: f32 = 2000.0;
+/// La vue a bougé de plus que cela : sa prévision est à refaire (m). La grille d'ARPEGE a 25 km de pas.
+pub const SAUT_PREVISION: f32 = 10_000.0;
 
 /// Un zombie dans l'instantané.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -703,9 +706,10 @@ pub struct Shared {
     /// Tirs nucléaires reçus (P-27, essai), pris au tick suivant.
     /// Demandes et voix reçues (H-04), en attente du prochain tick.
     requetes: Mutex<Vec<crate::dissuasion::RequeteRecue>>,
-    /// En-tête HTTP qui porte l'adresse du client, posé par le proxy de confiance (Traefik :
-    /// `x-real-ip`) ; sans lui, l'adresse du pair TCP.
-    pub entete_ip: Option<String>,
+    /// Proxy de confiance, qui donne l'adresse du client ; sans lui, l'adresse du pair TCP.
+    pub proxy: Option<Proxy>,
+    /// Le journal a déjà dit qu'une connexion est arrivée sans la preuve du proxy.
+    sans_preuve_dit: AtomicBool,
     /// Centre de la vue de chaque client connecté : seules les tiles de feu proches d'une vue
     /// sont recodées (P-27 : des milliers de tiles en feu à la fois).
     vues: Mutex<BTreeMap<u64, Pos>>,
@@ -821,6 +825,11 @@ impl Shared {
         let prevision = self.meteo.lock().unwrap_or_else(PoisonError::into_inner).clone();
         locale(prevision.as_deref(), p, self.horloge().heure(tick))
     }
+    /// Prévision en `p`, à partir du tick `tick`.
+    fn prevision_en(&self, p: Pos, tick: u64) -> PrevisionVue {
+        let prevision = self.meteo.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        a_venir(prevision.as_deref(), p, self.horloge().heure(tick))
+    }
     /// Publie le tick courant (lu au handshake).
     pub fn publish_tick(&self, t: u64) {
         self.tick.store(t, Ordering::Relaxed);
@@ -905,6 +914,16 @@ impl Shared {
         }
         self.ordres.envoi.try_send(ordre).map_err(|_| self.perdre(RaisonPerdu::Charge))
     }
+    /// Une connexion est arrivée sans la preuve du proxy : dit une fois au journal, sans adresse.
+    fn dire_sans_preuve(&self) {
+        if !self.sans_preuve_dit.swap(true, Ordering::Relaxed) {
+            warn!(
+                "connexion sans la preuve du proxy ({}) : l'adresse du joueur n'est pas crue, celle du pair TCP \
+                 porte sa voix ; si tous les joueurs sont dans ce cas, le proxy n'envoie pas la bonne preuve",
+                identite::ENTETE_PREUVE
+            );
+        }
+    }
     /// Nombre de clients connectés.
     pub fn client_count(&self) -> usize {
         self.clients.lock().unwrap_or_else(PoisonError::into_inner).len()
@@ -964,8 +983,11 @@ pub fn listen(listener: TcpListener, shared: Arc<Shared>) {
 
 /// Format de la réponse de `GET /etat`.
 pub const FORMAT_ETAT: u32 = 2;
-/// Une connexion qui ne dit pas ce qu'elle veut dans ce délai est fermée.
+/// Une connexion qui ne dit pas ce qu'elle veut dans ce délai est fermée : requête HTTP, poignée
+/// de main WebSocket, premier message.
 const ATTENTE_REQUETE: Duration = Duration::from_secs(5);
+/// Un client qui ne lit plus rien pendant ce délai est déconnecté : il rend sa place et son thread.
+const ATTENTE_ECRITURE: Duration = Duration::from_secs(30);
 /// Octets lus au plus d'une requête HTTP (ligne et en-têtes), qu'on jette.
 const MAX_REQUETE_ETAT: usize = 8 * 1024;
 
@@ -1106,29 +1128,35 @@ fn accueillir(
 ) -> Result<Option<(tungstenite::WebSocket<TcpStream>, String, Place<'_>)>, Box<dyn std::error::Error>> {
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(ATTENTE_REQUETE))?;
+    stream.set_write_timeout(Some(ATTENTE_ECRITURE))?;
     if let Some(route) = route_http(&stream)? {
         repondre_http(stream, route, shared)?;
         return Ok(None);
     }
-    stream.set_read_timeout(None)?;
     let config =
         WebSocketConfig::default().max_message_size(Some(MAX_CLIENT_MESSAGE)).max_frame_size(Some(MAX_CLIENT_MESSAGE));
-    let pair = stream.peer_addr().map(|a| a.ip().to_string()).unwrap_or_default();
-    // L'adresse du client : celle de l'en-tête du proxy de confiance, s'il est configuré.
-    let lue: Arc<Mutex<Option<String>>> = Arc::default();
-    let (entete, ecrite) = (shared.entete_ip.clone(), lue.clone());
+    let pair = stream.peer_addr()?.ip();
+    // L'adresse du client : celle que donne le proxy de confiance, s'il est configuré.
+    let lue = Arc::new(Mutex::new(Lecture::Pair));
+    let (proxy, ecrite) = (shared.proxy.clone(), lue.clone());
     #[allow(clippy::result_large_err)]
     let lire_adresse = move |req: &tungstenite::handshake::server::Request, rep| {
-        if let Some(nom) = &entete
-            && let Some(v) = req.headers().get(nom.as_str()).and_then(|v| v.to_str().ok())
-            && let Some(ip) = v.split(',').next_back().map(str::trim).filter(|x| x.parse::<std::net::IpAddr>().is_ok())
-        {
-            *ecrite.lock().unwrap_or_else(PoisonError::into_inner) = Some(ip.to_string());
+        if let Some(p) = &proxy {
+            *ecrite.lock().unwrap_or_else(PoisonError::into_inner) =
+                p.lire(|nom| req.headers().get(nom).map(|v| v.as_bytes()));
         }
         Ok(rep)
     };
     let mut ws = tungstenite::accept_hdr_with_config(stream, lire_adresse, Some(config))?;
-    let adresse = lue.lock().unwrap_or_else(PoisonError::into_inner).take().unwrap_or(pair);
+    let lue = *lue.lock().unwrap_or_else(PoisonError::into_inner);
+    let adresse = identite::votant(match lue {
+        Lecture::Client(ip) => ip,
+        Lecture::Pair => pair,
+        Lecture::SansPreuve => {
+            shared.dire_sans_preuve();
+            pair
+        }
+    });
     let first = match ws.read()? {
         Message::Binary(b) => b,
         _ => return Ok(None),
@@ -1212,6 +1240,8 @@ struct Client {
     dissuasion: Option<u64>,
     /// Dernière météo envoyée, tick et lieu de son calcul.
     meteo: Option<(MeteoLocale, u64, Pos)>,
+    /// Dernière prévision envoyée, tick et lieu de son calcul.
+    prevision: Option<(PrevisionVue, u64, Pos)>,
 }
 
 impl Client {
@@ -1242,6 +1272,7 @@ impl Client {
             votes: Some((0, 0)),
             dissuasion: Some(0),
             meteo: None,
+            prevision: None,
         }
     }
 
@@ -1334,6 +1365,7 @@ impl Client {
             self.organigramme.maj(inst),
             shared.controle().and_then(|e| self.controle.maj(&e, centre, inst.tick)),
             self.meteo(inst, centre, shared),
+            self.prevision(inst, centre, shared),
         ];
         for m in messages.into_iter().flatten() {
             emettre(ws, m.encode())?;
@@ -1381,6 +1413,25 @@ impl Client {
         let change = self.meteo.is_none_or(|(x, ..)| x != m);
         self.meteo = Some((m, inst.tick, centre));
         change.then_some(ServerMessage::Meteo { tick: inst.tick, meteo: m })
+    }
+
+    /// La prévision au centre de la vue (A-11), calculée toutes les [`PERIODE_METEO`] au même endroit,
+    /// ou ailleurs quand la vue s'en est éloignée de plus de [`SAUT_PREVISION`] ; envoyée quand elle
+    /// change : nouvelle échéance, nouveau run, autre lieu.
+    fn prevision(&mut self, inst: &Instantane, centre: Pos, shared: &Shared) -> Option<ServerMessage> {
+        let lieu = match &self.prevision {
+            Some((_, t, p)) if p.distance(centre) <= SAUT_PREVISION => {
+                if inst.tick < t + PERIODE_METEO {
+                    return None;
+                }
+                *p
+            }
+            _ => centre,
+        };
+        let v = shared.prevision_en(lieu, inst.tick);
+        let change = self.prevision.as_ref().map_or(!v.echeances.is_empty(), |(x, ..)| *x != v);
+        self.prevision = Some((v.clone(), inst.tick, lieu));
+        change.then_some(ServerMessage::Prevision(v))
     }
 }
 

@@ -1,6 +1,7 @@
 //! Handshake, état et zombies vus, sur un vrai socket ; sélection des zombies.
 
 use beta1_common::protocol::MeteoLocale;
+use beta1_server::identite::{ENTETE_PREUVE, Proxy};
 use beta1_server::meteo::{HEURE_FIXE, Horloge};
 use std::collections::BTreeMap;
 use std::net::TcpListener;
@@ -27,10 +28,16 @@ fn catalogue() -> beta1_server::catalogue::Catalogue {
 }
 
 fn server() -> (String, Arc<Shared>) {
+    server_derriere(None)
+}
+
+/// Serveur derrière un reverse proxy de confiance.
+fn server_derriere(proxy: Option<Proxy>) -> (String, Arc<Shared>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("ws://{}", l.local_addr().unwrap());
-    let s =
-        Arc::new(Shared::new(CAMERA, depart(), catalogue().octets().to_vec(), catalogue().affichage.octets().to_vec()));
+    let mut s = Shared::new(CAMERA, depart(), catalogue().octets().to_vec(), catalogue().affichage.octets().to_vec());
+    s.proxy = proxy;
+    let s = Arc::new(s);
     s.publish_tick(5);
     s.fixer_horloge(Horloge::default());
     listen(l, s.clone());
@@ -234,6 +241,48 @@ fn estime_fidele_sous_budget() {
 }
 
 #[test]
+fn l_adresse_d_un_joueur_n_est_crue_que_du_proxy() {
+    use tungstenite::client::IntoClientRequest;
+    const PREUVE: &str = "0123456789abcdef0123456789abcdef";
+    let (url, s) = server_derriere(Some(Proxy::new("x-real-ip", Some(PREUVE)).unwrap()));
+    // Un joueur, avec les en-têtes que porte sa connexion.
+    let rejoindre = |entetes: &[(&'static str, &str)]| {
+        let mut r = url.as_str().into_client_request().unwrap();
+        for (nom, valeur) in entetes {
+            r.headers_mut().insert(*nom, valeur.parse().unwrap());
+        }
+        let (mut ws, _) = connect(r).unwrap();
+        ws.send(Message::Binary(ClientMessage::Hello { fingerprint: FINGERPRINT }.encode().into())).unwrap();
+        assert!(matches!(read(&mut ws), ServerMessage::Welcome { .. }));
+        ws
+    };
+    let voix = |n: usize| {
+        while s.client_count() < n {
+            std::thread::yield_now();
+        }
+        s.adresses().into_iter().collect::<Vec<_>>()
+    };
+    // Par le proxy : l'adresse qu'il donne.
+    let _a = rejoindre(&[("x-real-ip", "203.0.113.7"), (ENTETE_PREUVE, PREUVE)]);
+    assert_eq!(voix(1), ["203.0.113.7"]);
+    // Sans passer par lui : autant d'adresses inventées que l'on veut, une seule voix.
+    let _b = rejoindre(&[("x-real-ip", "198.51.100.1")]);
+    let _c = rejoindre(&[("x-real-ip", "198.51.100.2"), (ENTETE_PREUVE, "fedcba9876543210fedcba9876543210")]);
+    assert_eq!(voix(3), ["127.0.0.1", "203.0.113.7"]);
+}
+
+#[test]
+fn une_connexion_muette_est_fermee() {
+    let (url, s) = server();
+    // La poignée de main du WebSocket faite, puis plus rien : pas même le premier message du jeu.
+    let (mut ws, _) = connect(url).unwrap();
+    let debut = std::time::Instant::now();
+    assert!(!matches!(ws.read(), Ok(Message::Binary(_))));
+    assert!(debut.elapsed() < std::time::Duration::from_secs(20), "{:?}", debut.elapsed());
+    assert_eq!(s.client_count(), 0);
+}
+
+#[test]
 fn mauvais_fingerprint_rejete() {
     let (url, s) = server();
     let (mut ws, _) = connect(&url).unwrap();
@@ -358,6 +407,50 @@ fn comptes_des_tiles_eloignees() {
     assert!(matches!(read(&mut ws), ServerMessage::Zombies { .. }));
     assert!(matches!(read(&mut ws), ServerMessage::Unites { .. }));
     assert_eq!(read_ou_rien(&mut ws), ServerMessage::State { tick: 0, joueurs: 0, cadence: 100 }, "pas de comptes");
+}
+
+/// La prévision du lieu de la vue suit la météo, une fois ; elle revient à un nouveau run (A-11).
+#[test]
+fn prevision_au_centre_de_la_vue() {
+    use beta1_common::meteo::{Grille, Prevision};
+    let (url, s) = server();
+    let mut ws = bonjour(&url, &s);
+    ws.send(Message::Binary(ClientMessage::vue(CAMERA, 500.0).encode().into())).unwrap();
+    const HEURE: i64 = 3_600_000;
+    let run = |run| {
+        let g = Grille { sud: 46_000, ouest: -7_000, pas: 500, lignes: 8, colonnes: 12 };
+        Some(Arc::new(Prevision::new(run, HEURE as u32, 6, vec![g]).unwrap()))
+    };
+    // Republie jusqu'à recevoir une prévision, cinquante fois au plus ; rend ce qui est arrivé.
+    let mut attendre = |tick: u64| {
+        let inst = Arc::new(Instantane { tick, ..Default::default() });
+        let etat = |tick| ServerMessage::State { tick, joueurs: 0, cadence: 100 };
+        for k in 0..50 {
+            s.broadcast_etat(etat(tick + k).encode(), inst.clone());
+            // Un état sans instantané ferme la série.
+            s.broadcast(etat(0).encode());
+            loop {
+                match read(&mut ws) {
+                    ServerMessage::Prevision(p) => return Some(p),
+                    m if m == etat(0) => break,
+                    _ => {}
+                }
+            }
+        }
+        None
+    };
+    assert_eq!(attendre(40), None, "sans prévision, rien à dire");
+    // Deux heures après le run : il reste quatre échéances sur six.
+    s.publier_meteo(run(HEURE_FIXE - 2 * HEURE));
+    let p = attendre(200).unwrap();
+    assert_eq!((p.run, p.debut, p.pas), (HEURE_FIXE - 2 * HEURE, HEURE_FIXE, HEURE as u32));
+    assert_eq!(p.echeances, [MeteoLocale::CALME; 4]);
+    assert_eq!(attendre(400), None, "inchangée");
+    s.publier_meteo(run(HEURE_FIXE));
+    assert_eq!(attendre(600).unwrap().echeances.len(), 6);
+    // Plus de prévision : dit aussi.
+    s.publier_meteo(None);
+    assert_eq!(attendre(800), Some(beta1_common::protocol::PrevisionVue::AUCUNE));
 }
 
 /// Unités et tirs : seulement ceux proches de la vue.

@@ -16,7 +16,8 @@ use beta1_server::determinisme::StateHash;
 use beta1_server::tiles::terrain::{P_BATI, P_EAU, P_PIETON, P_ZOMBIE};
 use beta1_server::tiles::{DELAI_ACTIVATION, Publication, Terrain, TileActive, TilesActives};
 use commun::{
-    dossier, ecrire_index, index_des_paquets, monde, ouvrir, publication, publication_de, section, tile_essai,
+    dossier, ecrire_index, index_des_paquets, marees_cote, monde, ouvrir, publication, publication_de, tile_cote,
+    tile_essai,
 };
 
 const A: TileId = TileId { ix: 145, iy: 6838 };
@@ -173,60 +174,6 @@ fn tiles_de_brest() {
     assert!(bati > 1000 && pieton > 10_000, "bâti {bati}, piéton {pieton}");
 }
 
-/// Tile côtière : mer au sud (j < 10, sans relief), grève en pente de -3 m (j = 10) à
-/// +7 m (j = 110), terre au-dessus ; un mur sur la grève en (300, 40).
-fn tile_cote(t: TileId) -> Vec<u8> {
-    use beta1_common::tile::codes::OCC_SEA;
-    use beta1_common::tile::relief::{self, NONE, Nodes};
-    use beta1_common::tile::sections::{BITMAP_LEN, CELLS};
-    use beta1_common::tile::{self, Header, SectionId};
-    let mut occupation = vec![0u8; CELLS];
-    let mut franchissable = vec![!0u64; BITMAP_LEN / 8];
-    let mut nodes = Nodes::new(2);
-    for j in 0..=GRID {
-        for i in 0..=GRID {
-            nodes.cm[j * (GRID + 1) + i] = if j < 10 { NONE } else { -300 + (j as i32 - 10) * 10 };
-        }
-    }
-    for j in 0..10 {
-        for i in 0..GRID {
-            occupation[j * GRID + i] = OCC_SEA;
-        }
-    }
-    let mur = 40 * GRID + 300;
-    franchissable[mur >> 6] &= !(1 << (mur & 63));
-    let bits: Vec<u8> = franchissable.iter().flat_map(|w| w.to_le_bytes()).collect();
-    let h =
-        Header { zone: t.zone(), ix: t.zone_ix(), iy: t.iy, flags: 3, built_share: 0, inhabitants: 0, buildings: 0 };
-    tile::encode(
-        &h,
-        &[
-            section(SectionId::Relief, &relief::encode(&nodes, 1)),
-            section(SectionId::Passable, &bits),
-            section(SectionId::Occupation, &occupation),
-        ],
-    )
-}
-
-/// `marees.bin` d'une onde M2 de 3 m d'amplitude : niveau moyen 0, plus haute mer +4 m sur
-/// A ; B, autre amplitude, est surchargée depuis A par le mod.
-fn marees_cote(racine: &Path) {
-    use beta1_common::marees::{Constantes, Marees, onde_par_nom};
-    let c = |tile, amplitude| Constantes {
-        tile,
-        niveau_moyen: 0,
-        plus_haute: 400,
-        plus_basse: -400,
-        ondes: vec![(amplitude, 0)],
-    };
-    let m = Marees::new(vec![onde_par_nom("M2").unwrap() as u8], vec![c(A, 3000), c(B, 1000)]).unwrap();
-    let b = m.encode(|x| ruzstd::encoding::compress_to_vec(x, ruzstd::encoding::CompressionLevel::Fastest));
-    std::fs::write(racine.join("marees.bin"), &b).unwrap();
-    let manifeste = std::fs::read_to_string(racine.join("MANIFESTE")).unwrap();
-    std::fs::write(racine.join("MANIFESTE"), format!("{manifeste}marees {}\n", &blake3::hash(&b).to_hex()[..16]))
-        .unwrap();
-}
-
 #[test]
 fn estran_et_maree() {
     use beta1_common::catalogue::SurchargeMaree;
@@ -234,7 +181,7 @@ fn estran_et_maree() {
     use beta1_server::tiles::{PERIODE_MAREE, hauteur_maree};
     let d = dossier();
     publication_de(&d, &[&[A, B]], tile_cote);
-    marees_cote(&d);
+    marees_cote(&d, &[(A, 3000), (B, 1000)]);
     let mut p = Publication::ouvrir(&d, 1).unwrap();
     // Surcharge du mod : B prend les constantes de A.
     p.surcharger_marees(&[SurchargeMaree { id: "essai".into(), source: A, tiles: vec![B] }]);
