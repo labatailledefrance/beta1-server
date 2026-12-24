@@ -184,14 +184,15 @@ pub(super) fn travailler(
                 c.drapeaux & C_OCCUPEE != 0
             };
         // Sans l'élément du dessous, le chantier attend aussi, sans que son emprise soit occupée ;
-        // on démonte une pile par le haut.
-        let a_son_tour = match ouvrage {
+        // on démonte une pile par le haut. Cherché seulement s'il est prêt : un plan a des milliers
+        // d'éléments.
+        let a_son_tour = || match ouvrage {
             Ouvrage::Batir => c.niveau == 0 || etages.iter().any(|e| e.batie && e.en(c, c.niveau - 1)),
             Ouvrage::Reparer => true,
             Ouvrage::Demonter => !etages.iter().any(|e| e.en(c, c.niveau + 1)),
         };
         let etait_batie = c.batie();
-        let pret = assez && c.manque.is_empty() && !occupee && a_son_tour;
+        let pret = assez && c.manque.is_empty() && !occupee && a_son_tour();
         if pret {
             // Rendement : les parts d'un tick de plus, avec la chance du bonus moyen.
             let x = beta1_common::rng::uniform(beta1_common::rng::hash3(graine, u64::from(c.numero), tick.0));

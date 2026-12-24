@@ -140,6 +140,9 @@ construction-conteneur-40 = Conteneur 40 pieds
 construction-emplacement-avion = Emplacement d'avion
 construction-emplacement-avion-gros-porteur = Emplacement d'avion gros porteur
 
+plan-poste-de-combat = Poste de combat
+plan-fob = FOB
+
 # Régiments (organigramme du site) ; ceux de la Légion étrangère ont des traits.
 regiment-rima-2 = 2e RIMa
 regiment-rima-3 = 3e RIMa

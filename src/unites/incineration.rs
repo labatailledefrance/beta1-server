@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
+use beta1_common::catalogue::TypeUnite;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{CASE_CORPS, CASES_CORPS};
 
@@ -53,6 +54,21 @@ const ARRIVEE_FOUR: f32 = 12.0;
 const RAYON_COLLECTE: f32 = 150.0;
 /// Une case de corps à moins de cela d'un zombie est laissée (m) : les équipes n'ont pas d'arme.
 pub const DANGER: f32 = 50.0;
+
+/// Ordre d'une unité du type `t`, à l'ordre `actuel`, affectée à l'incinérateur `site` au tick
+/// `depuis` : les personnes sanitaires et les véhicules qui ont un plateau ; `None` : les autres,
+/// et celle qui y est déjà affectée, qui continue ce qu'elle faisait.
+pub(super) fn affecter(site: u32, t: Option<&TypeUnite>, actuel: Ordre, depuis: u64) -> Option<Ordre> {
+    let etape = match &t?.vehicule {
+        Some(v) if v.fret.is_some_and(|f| f.volume > 0.0) => EtapeIncineration::Collecte,
+        None if t?.sanitaire => EtapeIncineration::Cherche,
+        _ => return None,
+    };
+    if matches!(actuel, Ordre::Incinerer { site: s, .. } if s == site) {
+        return None;
+    }
+    Some(Ordre::Incinerer { site, etape, but: None, depuis })
+}
 
 /// Position absolue (m) d'une position, dans la zone de sa tile.
 fn absolu(p: Pos) -> [f64; 2] {

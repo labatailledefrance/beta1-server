@@ -8,6 +8,9 @@ vitesse = 260.0
 vitesse_verticale = 6.0
 # Vol tactique à basse hauteur.
 hauteur_croisiere = 150.0
+# Fuselage, et diamètre du rotor.
+longueur = 16.1
+envergure = 16.3
 # Environ 20 soldats équipés ; l'équipage (pilote, copilote, mécanicien) en plus.
 places = 20
 carburant = "f-34"

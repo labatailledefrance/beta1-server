@@ -335,7 +335,8 @@ fn une_remise_sur_rien_est_refusee() {
         ElementPose { construction: comblement, pos: depuis_absolue(500.0, 150.0), cap: 0, niveau: 0 },
         ElementPose { construction: reparation, pos: depuis_absolue(1500.0, 150.0), cap: 0, niveau: 0 },
     ];
-    let consigne = Consigne::Construire { elements, jeton: 4 };
+    let zone = beta1_common::protocol::ZonePose::de(&elements).unwrap();
+    let consigne = Consigne::Construire { elements, zone, jeton: 4 };
     a.world_mut().write_message(OrdreJoueur { origine: 0, unites: Vec::new(), consigne });
     app::avancer_de(&mut a, 1);
     let messages = a.world().resource::<bevy::ecs::message::Messages<PoseJugee>>();

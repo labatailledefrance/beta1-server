@@ -425,8 +425,9 @@ impl Organigramme {
                     self.unites(n, membres).into_iter().filter(|u| !self.propres.contains(u)).collect();
                 // Les chantiers se posent une fois, même sans unité ; ensuite, on les bâtit.
                 let garde = match consigne {
-                    Consigne::Construire { elements, .. } => crate::constructions::zone_de_pose(elements)
-                        .map_or(Consigne::Tenir, |(zone, _)| Consigne::Batir { zone }),
+                    Consigne::Construire { elements, zone, .. } => {
+                        Consigne::Batir { zone: crate::constructions::zone::de_la_pose(elements, *zone).centre }
+                    }
                     c => c.clone(),
                 };
                 if !unites.is_empty() || consigne.sans_unite() {
@@ -1070,7 +1071,8 @@ mod tests {
     fn construire_une_fois() {
         let (mut o, membres) = compagnie();
         let e = beta1_common::protocol::ElementPose { construction: 0, pos: CENTRE, cap: 0, niveau: 0 };
-        let c = Consigne::Construire { elements: vec![e], jeton: 1 };
+        let zone = beta1_common::protocol::ZonePose::de(&[e]).unwrap();
+        let c = Consigne::Construire { elements: vec![e], zone, jeton: 1 };
         let mut sortie = Vec::new();
         o.ordonner(0, &c, 1, &membres, &BTreeMap::new(), &mut sortie);
         assert_eq!(sortie.len(), 1);

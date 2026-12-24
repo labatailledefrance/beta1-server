@@ -12,8 +12,9 @@ use bevy::prelude::*;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
     C_BATISSEURS, C_BLOQUE, C_DEMONTAGE, C_MATERIAUX, C_OCCUPEE, Consigne, ElementPose, GenreAlerte, INTACTE,
-    RefusChantier,
+    RefusChantier, ZonePose,
 };
+use beta1_server::aeronefs::{Aeronef, Vol};
 use beta1_server::alertes::Alertes;
 use beta1_server::app::{self, Monde, Tick};
 use beta1_server::catalogue::{self, Catalogue};
@@ -142,11 +143,13 @@ fn id(a: &App, nom: &str) -> u16 {
 
 fn construire(a: &mut App, unites: Vec<u32>, construction: u16, pos: Pos, cap: u8, niveau: u8) {
     let elements = vec![ElementPose { construction, pos, cap, niveau }];
-    a.world_mut().write_message(OrdreJoueur {
-        origine: 0,
-        unites,
-        consigne: Consigne::Construire { elements, jeton: 0 },
-    });
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne: pose(elements, 0) });
+}
+
+/// Ordre `Construire` d'une pose d'un seul ordre.
+fn pose(elements: Vec<ElementPose>, jeton: u16) -> Consigne {
+    let zone = ZonePose::de(&elements).unwrap();
+    Consigne::Construire { elements, zone, jeton }
 }
 
 fn ordonner(a: &mut App, unites: Vec<u32>, consigne: Consigne) {
@@ -489,7 +492,7 @@ fn une_ligne_d_un_seul_ordre_et_ses_refus() {
     // un au niveau 1 (le mur n'en a qu'un).
     let elements =
         vec![e(0.0, 0.0, 0), e(4.0, 0.0, 0), e(6.0, 0.0, 0), e(8.0, 0.0, 0), e(0.0, -99.5, 0), e(12.0, 0.0, 1)];
-    ordonner(&mut a, SAPEURS.to_vec(), Consigne::Construire { elements, jeton: 7 });
+    ordonner(&mut a, SAPEURS.to_vec(), pose(elements, 7));
     app::avancer_de(&mut a, 1);
     assert_eq!(constructions(&mut a).len(), 3, "trois murs posés");
     let messages = a.world().resource::<bevy::ecs::message::Messages<PoseJugee>>();
@@ -502,6 +505,38 @@ fn une_ligne_d_un_seul_ordre_et_ses_refus() {
     );
     // Les sapeurs bâtissent toute la ligne (une zone qui la couvre), sans autre ordre.
     assert!(matches!(ordre(&mut a, 1), Ordre::Batir { rayon, .. } if rayon >= 60.0));
+}
+
+#[test]
+fn une_pose_en_plusieurs_ordres_a_une_seule_zone() {
+    let mut a = monde(2, 146_500.0);
+    let mur = id(&a, "essai-mur");
+    let e = |x: f32| ElementPose { construction: mur, pos: ICI.offset([x, 0.0]), cap: 0, niveau: 0 };
+    let zone = ZonePose::de(&[e(0.0), e(4.0), e(150.0), e(200.0)]).unwrap();
+    for (jeton, elements) in [vec![e(0.0), e(4.0)], vec![e(150.0), e(200.0)]].into_iter().enumerate() {
+        ordonner(&mut a, vec![1, 2], Consigne::Construire { elements, zone, jeton: jeton as u16 });
+    }
+    app::avancer_de(&mut a, 1);
+    assert_eq!(constructions(&mut a).len(), 4);
+    let zone_de = |a: &mut App, n: u32| match ordre(a, n) {
+        Ordre::Batir { zone, rayon, .. } => (zone, rayon),
+        o => panic!("{o:?}"),
+    };
+    let entiere = (zone.centre, f32::from(zone.rayon));
+    assert_eq!((zone_de(&mut a, 1), zone_de(&mut a, 2)), (entiere, entiere), "pas la zone de la dernière part");
+    // Un clic sur l'un de ses chantiers, au bord : toute la pose ; à côté : 60 m autour du point.
+    ordonner(&mut a, vec![3], Consigne::Batir { zone: ICI.offset([201.5, 0.3]) });
+    app::avancer_de(&mut a, 1);
+    assert_eq!(zone_de(&mut a, 3), entiere);
+    ordonner(&mut a, vec![3], Consigne::Batir { zone: ICI.offset([80.0, 0.0]) });
+    app::avancer_de(&mut a, 1);
+    assert_eq!(zone_de(&mut a, 3), (ICI.offset([80.0, 0.0]), 60.0));
+    // Une zone qui ne couvre pas ses éléments ne compte pas : la leur.
+    let ailleurs = ZonePose { centre: ICI.offset([-200.0, 0.0]), rayon: 60 };
+    ordonner(&mut a, vec![3], Consigne::Construire { elements: vec![e(100.0)], zone: ailleurs, jeton: 2 });
+    app::avancer_de(&mut a, 1);
+    let (centre, rayon) = zone_de(&mut a, 3);
+    assert!(centre.distance(e(100.0).pos) < 0.1 && rayon == 60.0, "{centre:?} {rayon}");
 }
 
 #[test]
@@ -554,6 +589,47 @@ fn un_camion_approvisionne_les_chantiers_de_la_zone() {
     // Plus rien n'y manque : il tient ; les deux gabions sont venus du dépôt lointain.
     jusqu_a(&mut a, 20 * 10, |a| ordre(a, 4) == Ordre::Tenir);
     assert_eq!(gabions(&mut a), 0.0);
+}
+
+#[test]
+fn un_camion_livre_chaque_bout_d_une_grande_pose() {
+    // Deux murs à 200 m l'un de l'autre, d'une même pose : un gabion posé près de l'un ne sert pas
+    // l'autre (portée de 50 m). Le dépôt du scénario (deux gabions) est hors de portée des deux.
+    let camion = "[[scenario.groupes]]\nzone = \"LAMB93\"\nx = 146440.0\ny = 6837640.0\nmembres = [\"gbc-180\"]\n";
+    let mut a = monde_avec(2, 146_900.0, camion);
+    let mur = id(&a, "essai-mur");
+    let e = |x: f32| ElementPose { construction: mur, pos: ICI.offset([x, 0.0]), cap: 0, niveau: 0 };
+    ordonner(&mut a, SAPEURS.to_vec(), pose(vec![e(0.0), e(200.0)], 0));
+    app::avancer_de(&mut a, 1);
+    ordonner(&mut a, vec![4], Consigne::Approvisionner { zone: ICI });
+    app::avancer_de(&mut a, 1);
+    assert!(matches!(ordre(&mut a, 4), Ordre::Approvisionner { rayon, .. } if rayon > 100.0));
+    jusqu_a(&mut a, 20 * 1200, |a| constructions(a).iter().all(Construction::batie));
+    jusqu_a(&mut a, 20 * 10, |a| ordre(a, 4) == Ordre::Tenir);
+    assert_eq!(gabions(&mut a), 0.0);
+}
+
+#[test]
+fn un_aeronef_pose_bloque_le_chantier() {
+    let nh90 = "[[scenario.aeronefs]]\nzone = \"LAMB93\"\nx = 146600.0\ny = 6837600.0\ntype = \"nh90-caiman-tth\"\n";
+    let mut a = monde_avec(2, 146_600.0, nh90);
+    let mur = id(&a, "essai-mur");
+    let (e, pos) =
+        a.world_mut().query::<(Entity, &Aeronef, &Vol)>().single(a.world()).map(|(e, _, v)| (e, v.pos)).unwrap();
+    // Tous ceux qui savent bâtir : l'aéronef a pu prendre un numéro avant eux.
+    let tous: Vec<u32> = a.world_mut().query::<&Unite>().iter(a.world()).map(|u| u.numero).collect();
+    construire(&mut a, tous, mur, pos, 0, 0);
+    let pret = |c: &Construction| c.presents >= 2 && c.manque.is_empty();
+    jusqu_a(&mut a, 20 * 240, |a| constructions(a).first().is_some_and(pret));
+    app::avancer_de(&mut a, 20 * 5);
+    let c = &constructions(&mut a)[0];
+    assert_ne!(c.drapeaux & C_OCCUPEE, 0, "sous le fuselage");
+    let travail = c.travail;
+    app::avancer_de(&mut a, 20 * 30);
+    assert_eq!(constructions(&mut a)[0].travail, travail, "le travail attend");
+    // Parti, le mur se bâtit.
+    a.world_mut().despawn(e);
+    jusqu_a(&mut a, 20 * 120, |a| constructions(a)[0].batie());
 }
 
 #[test]

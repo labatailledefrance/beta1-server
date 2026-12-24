@@ -78,9 +78,10 @@ impl Sauver for Ordre {
                 chantier.ecrire(w);
                 but.ecrire(w);
             }
-            Ordre::Approvisionner { zone, depot, etape, but, depuis } => {
+            Ordre::Approvisionner { zone, rayon, depot, etape, but, depuis } => {
                 w.u8(10);
                 zone.ecrire(w);
+                rayon.ecrire(w);
                 depot.ecrire(w);
                 etape.ecrire(w);
                 but.ecrire(w);
@@ -162,6 +163,7 @@ impl Sauver for Ordre {
             },
             10 => Ordre::Approvisionner {
                 zone: Sauver::lire(r)?,
+                rayon: Sauver::lire(r)?,
                 depot: Sauver::lire(r)?,
                 etape: Sauver::lire(r)?,
                 but: Sauver::lire(r)?,

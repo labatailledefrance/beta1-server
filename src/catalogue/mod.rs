@@ -19,8 +19,10 @@
 //! Les noms affichés du matériel, réels (HK416, Rafale…), sont dans ces textes, jamais dans le
 //! code (E-04) : en changer un ne touche que des données.
 
+pub mod emprises;
 pub mod mods;
 pub mod objets;
+mod plans;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -409,20 +411,15 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             vitesse: (a.vitesse / 3.6) as f32,
             vitesse_verticale: a.vitesse_verticale as f32,
             hauteur_croisiere: a.hauteur_croisiere as f32,
+            longueur: a.longueur as f32,
+            envergure: a.envergure as f32,
             places: a.places,
             carburant,
             reservoir: a.reservoir as f32,
             consommation: (a.consommation / 3600.0) as f32,
             debit_plein: (a.debit_plein / 60.0) as f32,
             portee_bruit: a.portee_bruit as f32,
-            voilure_fixe: a.voilure_fixe.as_ref().map(|f| VoilureFixe {
-                vitesse_min: (f.vitesse_min / 3.6) as f32,
-                roulage: f.roulage as f32,
-                virage: f.virage.to_radians() as f32,
-                vitesse_roulage: (f.vitesse_roulage / 3.6) as f32,
-                gabarit: gabarit(f.gabarit),
-                embarque: f.embarque,
-            }),
+            voilure_fixe: a.voilure_fixe.as_ref().map(objets::VoilureFixe::compiler),
             chargements,
             fret: a.fret.as_ref().map(objets::Fret::compiler),
             // Plateforme : une construction, rattachée une fois toutes lues.
@@ -609,40 +606,11 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             ),
         }
     }
-    // Plans : leurs éléments renvoient aux constructions ; un élément empilé suit celui du dessous.
+    // Plans : leurs éléments renvoient aux constructions.
     let mut plans = Vec::new();
     for ((_, id), lu) in &objets {
         let Objet::Plan(p) = &lu.objet else { continue };
-        let mut elements: Vec<ElementPlan> = Vec::with_capacity(p.constructions.len());
-        for (k, e) in p.constructions.iter().enumerate() {
-            let Ok(i) = constructions.binary_search_by(|c: &TypeConstruction| c.id.as_str().cmp(&e.genre)) else {
-                erreurs.ajouter(&lu.chemin, format!("constructions[{k}] : aucune construction « {} »", e.genre));
-                continue;
-            };
-            let x = ElementPlan {
-                genre: IdConstruction(i as u16),
-                decalage: [e.x as f32, e.y as f32],
-                cap: cap_scenario(e.cap),
-                niveau: e.niveau,
-            };
-            let dessous = x.niveau == 0
-                || elements.iter().any(|o| {
-                    o.genre == x.genre
-                        && o.cap == x.cap
-                        && o.niveau + 1 == x.niveau
-                        && (o.decalage[0] - x.decalage[0]).hypot(o.decalage[1] - x.decalage[1])
-                            < crate::constructions::EMPILE
-                });
-            if x.niveau >= constructions[i].niveaux || !dessous {
-                erreurs.ajouter(
-                    &lu.chemin,
-                    format!("constructions[{k}] : niveau {} sans l'élément du dessous, ou au-delà du type", e.niveau),
-                );
-                continue;
-            }
-            elements.push(x);
-        }
-        plans.push(Plan { id: id.clone(), elements });
+        plans.push(plans::compiler(id, p, &constructions, &lu.chemin, &mut erreurs));
     }
     // Régiments : les identifiants sont triés, donc leurs indices aussi.
     let regiments: Vec<Regiment> = objets

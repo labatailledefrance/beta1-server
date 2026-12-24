@@ -35,6 +35,8 @@
 //!                                proche du point, et ce qu'elle porte, par SEL (`-` : aucun)
 //! ligne SEL TYPE X Y N CAP [NIVEAU]  N chantiers bout à bout depuis (X, Y) le long de leur
 //!                                axe, en un seul ordre, ses bâtisseurs SEL (`-` : aucun)
+//! plan SEL ID X Y [TOUR]         le plan ID d'un coup, son pivot en (X, Y), tourné de TOUR degrés
+//!                                (sens horaire), ses bâtisseurs SEL (`-` : aucun)
 //! capture FICHIER X Y [ECHELLE INCLINAISON CAP [ATTENTE]] [CLE=VALEUR…]
 //!                                lance le client (PILOTE_CLIENT) qui capture et quitte ;
 //!                                ATTENTE = S[,N,I] : une rafale de N captures tous les I s
@@ -54,9 +56,9 @@ use std::time::Duration;
 use beta1_common::catalogue::Catalogue;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    AeronefVue, BATIE, ClientMessage, Consigne, ConstructionsTile, DepotVue, Destination, FINGERPRINT, FeuTile,
-    FormationVue, Forme, NavireVue, Patrouille, PhaseVol, ServerMessage, Sorte, U_EN_MARCHE, U_MORDUE, U_TIRE,
-    UniteVue, de_niveau,
+    AeronefVue, BATIE, ClientMessage, Consigne, ConstructionsTile, DepotVue, Destination, ElementPose, FINGERPRINT,
+    FeuTile, FormationVue, Forme, MAX_ELEMENTS_POSE, NavireVue, Patrouille, PhaseVol, ServerMessage, Sorte,
+    U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, ZonePose, de_niveau,
 };
 use tungstenite::{Message, WebSocket};
 
@@ -80,6 +82,27 @@ fn l93(p: Pos) -> (f32, f32) {
 fn pos(x: f64, y: f64) -> Pos {
     let (ix, iy) = ((x / 1000.0).floor(), (y / 1000.0).floor());
     Pos::new(ix as i32, iy as i32, (x - ix * 1000.0 - 500.0) as f32, (y - iy * 1000.0 - 500.0) as f32)
+}
+
+/// Ordre `Construire` d'une pose d'un seul ordre.
+fn pose(elements: Vec<ElementPose>, jeton: u16) -> Result<Consigne, Erreur> {
+    let zone = ZonePose::de(&elements).ok_or("aucun élément")?;
+    Ok(Consigne::Construire { elements, zone, jeton })
+}
+
+/// Ordres `Construire` du plan `id`, le pivot en `pivot`, tourné de `degres` dans le sens horaire :
+/// autant qu'il en faut pour tous ses éléments, dans une seule zone.
+fn poser_plan(catalogue: &Catalogue, id: &str, pivot: Pos, degres: f64) -> Result<Vec<Consigne>, Erreur> {
+    let plan = catalogue.plans().iter().find(|p| p.id == id).ok_or("plan inconnu")?;
+    let tour = (-degres / 360.0 * 256.0).round().rem_euclid(256.0) as u8;
+    let elements: Vec<ElementPose> = plan
+        .poser(pivot, tour)
+        .into_iter()
+        .map(|(genre, pos, cap, niveau)| ElementPose { construction: genre.0, pos, cap, niveau })
+        .collect();
+    let zone = ZonePose::de(&elements).ok_or("aucun élément")?;
+    let parts = elements.chunks(MAX_ELEMENTS_POSE).zip(2..);
+    Ok(parts.map(|(part, jeton)| Consigne::Construire { elements: part.to_vec(), zone, jeton }).collect())
 }
 
 fn nombre(s: Option<&str>) -> Result<f64, Erreur> {
@@ -926,8 +949,8 @@ fn main() -> Result<(), Erreur> {
                     let compas = nombre(mots.get(4).copied())?;
                     let cap = ((90.0 - compas) / 360.0 * 256.0).round().rem_euclid(256.0) as u8;
                     let niveau = mots.get(5).map_or(Ok(0), |n| n.parse::<u8>())?;
-                    let element = beta1_common::protocol::ElementPose { construction, pos: p, cap, niveau };
-                    let consigne = Consigne::Construire { elements: vec![element], jeton: 0 };
+                    let element = ElementPose { construction, pos: p, cap, niveau };
+                    let consigne = pose(vec![element], 0)?;
                     envoyer(&mut ws, &ClientMessage::Ordre { unites: Vec::new(), consigne })?;
                 }
                 "ligne" => {
@@ -951,7 +974,7 @@ fn main() -> Result<(), Erreur> {
                     let niveau = mots.get(7).map_or(Ok(0), |n| n.parse::<u8>())?;
                     let a = f32::from(cap) / 256.0 * std::f32::consts::TAU;
                     let elements = (0..n)
-                        .map(|k| beta1_common::protocol::ElementPose {
+                        .map(|k| ElementPose {
                             construction,
                             pos: p.offset([longueur * k as f32 * a.cos(), longueur * k as f32 * a.sin()]),
                             cap,
@@ -959,8 +982,22 @@ fn main() -> Result<(), Erreur> {
                         })
                         .collect();
                     println!("    unités {unites:?}");
-                    let consigne = Consigne::Construire { elements, jeton: 1 };
+                    let consigne = pose(elements, 1)?;
                     envoyer(&mut ws, &ClientMessage::Ordre { unites, consigne })?;
+                }
+                "plan" => {
+                    let unites = match mots.get(1).copied() {
+                        Some("-") => Vec::new(),
+                        Some(s) => monde.selection(s)?,
+                        None => return Err("SEL".into()),
+                    };
+                    let id = mots.get(2).ok_or("ID")?;
+                    let p = pos(nombre(mots.get(3).copied())?, nombre(mots.get(4).copied())?);
+                    let tour = mots.get(5).copied().map_or(Ok(0.0), |t| nombre(Some(t)))?;
+                    println!("    unités {unites:?}");
+                    for consigne in poser_plan(monde.cat().ok_or("pas de catalogue")?, id, p, tour)? {
+                        envoyer(&mut ws, &ClientMessage::Ordre { unites: unites.clone(), consigne })?;
+                    }
                 }
                 "demonter" => {
                     let unites = match mots.get(1).copied() {

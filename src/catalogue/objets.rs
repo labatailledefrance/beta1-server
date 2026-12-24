@@ -1421,6 +1421,12 @@ pub struct Aeronef {
     /// Hauteur de croisière au-dessus du sol (m).
     #[schemars(range(min = 1.0, max = 15000.0))]
     pub hauteur_croisiere: f64,
+    /// Longueur (m) : posé, l'aéronef occupe sa longueur et son envergure au sol.
+    #[schemars(range(min = 0.5, max = 100.0))]
+    pub longueur: f64,
+    /// Envergure, ou diamètre du rotor (m).
+    #[schemars(range(min = 0.5, max = 100.0))]
+    pub envergure: f64,
     /// Passagers au plus (l'équipage n'en fait pas partie).
     pub places: u16,
     /// Carburant (identifiant d'un objet `ressource`).
@@ -1624,6 +1630,20 @@ pub struct VoilureFixe {
     pub embarque: bool,
 }
 
+impl VoilureFixe {
+    /// Voilure compilée : m/s, m, radians par seconde.
+    pub fn compiler(&self) -> beta1_common::catalogue::VoilureFixe {
+        beta1_common::catalogue::VoilureFixe {
+            vitesse_min: (self.vitesse_min / 3.6) as f32,
+            roulage: self.roulage as f32,
+            virage: self.virage.to_radians() as f32,
+            vitesse_roulage: (self.vitesse_roulage / 3.6) as f32,
+            gabarit: super::gabarit(self.gabarit),
+            embarque: self.embarque,
+        }
+    }
+}
+
 /// Un chargement d'armement d'un aéronef (preset) : des bombes d'un seul type.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -1644,6 +1664,8 @@ impl Aeronef {
         borne("reconnaissance", self.reconnaissance, 0.0, 5000.0, erreurs);
         borne("vitesse_verticale", self.vitesse_verticale, 0.1, 100.0, erreurs);
         borne("hauteur_croisiere", self.hauteur_croisiere, 1.0, 15000.0, erreurs);
+        borne("longueur", self.longueur, 0.5, 100.0, erreurs);
+        borne("envergure", self.envergure, 0.5, 100.0, erreurs);
         if let Some(l) = &self.largage {
             borne("largage.charge", l.charge, 1.0, 100000.0, erreurs);
             borne("largage.hauteur", l.hauteur, 50.0, 5000.0, erreurs);

@@ -42,12 +42,15 @@
 //!   remet en état (refusé sinon) ; bâti, il comble les cratères dont le centre est sous son
 //!   emprise, ou répare les ponts qu'elle touche ([`RemiseFaite`]), puis disparaît. Une
 //!   réparation de pont se pose sur le tablier, au-dessus de l'eau.
+//! - **Une pose, une zone** ([`zone`]) : les chantiers d'une ligne ou d'un plan se bâtissent et
+//!   s'approvisionnent ensemble.
 //!
 //! Viendront : tirs directs sur les constructions, franchissement par entassement (A-05),
 //! remblai compté, engins du génie.
 
 mod travaux;
 pub mod vie;
+pub mod zone;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -61,12 +64,14 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::RefPiste;
 use beta1_common::protocol::{
     BATIE, C_BATISSEURS, C_MATERIAUX, Consigne, ConstructionVue, ConstructionsTile, ElementPose, INTACTE,
-    MAX_MANQUES_TILE, ManqueChantier, RefusChantier,
+    MAX_MANQUES_TILE, ManqueChantier, RefusChantier, ZonePose,
 };
 use beta1_common::tile::sections::GRID;
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
+use crate::catalogue::emprises::genent;
+pub use crate::catalogue::emprises::par_dessus;
 use crate::etat::{Inscrire, Rang, relever_entites, reprendre_entites};
 use crate::explosions::{Crateres, RemiseFaite};
 use crate::logistique::{Demande, Service};
@@ -83,10 +88,9 @@ pub const PERIODE_VUE: u64 = crate::app::fraction(1, 2);
 pub const PORTEE_TRAVAIL: f32 = 4.0;
 /// Écart entre l'emprise et la place d'un bâtisseur (m).
 pub const ECART_PLACE: f32 = 1.2;
-/// Rayon de la zone d'un ordre `Batir` (m) : les chantiers ouverts dont le centre y est.
-pub const RAYON_ZONE: f32 = 60.0;
-/// Marge ajoutée au rayon de la zone d'une pose, au-delà de son élément le plus éloigné du centre (m).
-const MARGE_ZONE: f32 = 10.0;
+/// Rayon de la zone d'un ordre `Batir` donné en un point (m) : les chantiers ouverts dont le centre
+/// y est.
+pub const RAYON_ZONE: f32 = beta1_common::protocol::RAYON_ZONE as f32;
 /// Hauteur de l'œil (m) : un élément dont le haut la dépasse coupe la vue.
 pub const HAUTEUR_OEIL: f32 = 1.8;
 /// Écart de centre (m) sous lequel un élément est posé sur un autre.
@@ -130,6 +134,8 @@ pub struct Construction {
     /// Incinérateur : la commune de sa case de 10 m, à la pose (un par commune, A-16) ;
     /// `None` hors d'une commune connue, et pour les autres constructions.
     pub commune: Option<u32>,
+    /// Zone de la pose dont elle fait partie ([`zone`]) ; `None` : bâtie au départ.
+    pub pose: Option<ZonePose>,
 }
 
 /// Une tranche de réparation, fixée quand ses bâtisseurs arrivent : la barre de vie remonte à
@@ -205,6 +211,7 @@ impl Construction {
             demontage: false,
             piste: None,
             commune: None,
+            pose: None,
         }
     }
 
@@ -268,20 +275,6 @@ pub fn commune_incinerateur(
 ) -> Option<u32> {
     t.incinerateur?;
     terrain?.communes.as_ref()?.code_10m(pos.local)
-}
-
-/// Zone d'un ordre `Construire` (ligne, plan) : le centre de ses éléments, et un rayon qui les
-/// couvre tous, [`RAYON_ZONE`] au moins ; `None` sans élément.
-pub fn zone_de_pose(elements: &[beta1_common::protocol::ElementPose]) -> Option<(Pos, f32)> {
-    let p0 = elements.first()?.pos;
-    let n = elements.len() as f32;
-    let s = elements.iter().fold([0.0f32; 2], |s, e| {
-        let v = p0.vector_to(e.pos);
-        [s[0] + v[0] / n, s[1] + v[1] / n]
-    });
-    let centre = p0.offset(s).normalized();
-    let loin = elements.iter().map(|e| centre.distance(e.pos)).fold(0.0f32, f32::max);
-    Some((centre, (loin + MARGE_ZONE).max(RAYON_ZONE)))
 }
 
 /// Un incinérateur est déjà posé dans la commune `commune` (en chantier ou bâti).
@@ -414,21 +407,6 @@ impl Plugin for ConstructionsPlugin {
             .add_systems(FixedUpdate, poser_plateformes.in_set(Phase::Logistique).after(Travaux))
             .add_systems(FixedUpdate, publier.in_set(Phase::Nettoyage));
     }
-}
-
-/// Une construction qui se pose **par-dessus** les autres et les unités (filet de camouflage,
-/// CONSTRUCTIONS.md) : franchissable, ni emplacement d'avion ni hôpital, plus haute que l'œil (elle
-/// couvre) ; elle ne gêne aucune construction et aucune ne la gêne, son chantier accepte des
-/// unités dans son emprise. Une construction franchissable au ras du sol (zone de poser, emplacement)
-/// n'est pas « par-dessus ».
-pub fn par_dessus(t: &TypeConstruction) -> bool {
-    t.franchissable && t.emplacement.is_none() && t.hopital.is_none() && t.hauteur >= HAUTEUR_OEIL
-}
-
-/// Deux constructions `a` et `b` posées sur le même niveau se gênent : leurs emprises se
-/// recouvrent, et aucune n'est par-dessus.
-fn genent(a: (&TypeConstruction, &Emprise), b: (&TypeConstruction, &Emprise)) -> bool {
-    !par_dessus(a.0) && !par_dessus(b.0) && a.1.recouvre(b.1)
 }
 
 /// Une case où l'on peut poser un élément au sol : terre où l'on marche, hors de l'eau, même
@@ -637,7 +615,8 @@ fn poser(
     };
     let mut nouvelles: Vec<Construction> = Vec::new();
     for o in lus.read() {
-        let Consigne::Construire { elements, jeton } = &o.consigne else { continue };
+        let Consigne::Construire { elements, zone, jeton } = &o.consigne else { continue };
+        let pose = Some(zone::de_la_pose(elements, *zone));
         let mut refus = Vec::new();
         for (rang, e) in elements.iter().enumerate() {
             let toutes: Vec<&Construction> = existantes.iter().chain(nouvelles.iter()).collect();
@@ -647,7 +626,7 @@ fn poser(
                     prochaine.0 += 1;
                     let place = (e.pos.normalized(), e.cap, e.niveau);
                     let c = Construction::nouvelle(numero, (IdConstruction(e.construction), t), place, false);
-                    nouvelles.push(Construction { piste, commune, ..c });
+                    nouvelles.push(Construction { piste, commune, pose, ..c });
                 }
                 Err(r) => {
                     debug!("chantier refusé en {:?} (niveau {}) : {r:?}", e.pos, e.niveau);
@@ -696,8 +675,12 @@ fn juger<'a>(
     }) {
         return Err(RefusChantier::Dessous);
     }
+    // Un plan pose des milliers d'éléments d'un coup : l'emprise des seuls voisins.
+    let demi = |t: &TypeConstruction| t.longueur.hypot(t.largeur) / 2.0;
     let libre = toutes.iter().filter(|o| o.niveau == e.niveau).all(|o| {
-        catalogue.construction(o.genre).is_none_or(|to| !genent((t, &emprise), (to, &Emprise::de(to, o.pos, o.cap))))
+        catalogue.construction(o.genre).is_none_or(|to| {
+            o.pos.distance(pos) > demi(t) + demi(to) || !genent((t, &emprise), (to, &Emprise::de(to, o.pos, o.cap)))
+        })
     });
     if !libre {
         return Err(RefusChantier::Occupee);
@@ -973,5 +956,6 @@ crate::etat::format::sauver_struct!(Construction {
     reparation,
     demontage,
     piste,
-    commune
+    commune,
+    pose
 });

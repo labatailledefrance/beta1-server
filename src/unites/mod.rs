@@ -56,7 +56,7 @@
 //! autres constructions, et y tient ([`ecarter`], sur un [`crate::constructions::Degager`]).
 //!
 //! Un ordre `Approvisionner` (D-03, véhicules logistiques) enchaîne sans fin le bilan
-//! de ce qui manque aux chantiers de la zone ([`crate::logistique::besoins_zone`]), le
+//! de ce qui manque aux chantiers de la zone ([`crate::logistique::chantiers::besoins_zone`]), le
 //! trajet au dépôt le plus proche qui l'a, le chargement, le retour dans la zone et le
 //! déchargement ; plus rien n'y manque, il tient.
 //!
@@ -94,8 +94,9 @@ use beta1_common::protocol::{Consigne, Destination};
 
 use crate::aeronefs::{Aeronef, Debarque, DemandeEmbarquement, Embarque, Perdue, Vol};
 use crate::app::{Phase, Tick};
-use crate::catalogue::{Catalogue, GroupeInitial, IdConstruction, IdUnite};
-use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE, zone_de_pose};
+use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
+use crate::constructions::zone::ZoneDeTravail;
+use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE};
 use crate::tiles::terrain::{P_EAU, P_PIETON, case};
 use crate::tiles::{ActiverTile, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives};
 use crate::zombies::DT;
@@ -263,11 +264,12 @@ pub enum Ordre {
         /// Tick de l'ordre, puis du déchargement en cours : il distingue un déchargement d'un autre.
         depuis: u64,
     },
-    /// Ordre permanent (D-03, 2026-12-13) : approvisionner les chantiers de la zone autour de
-    /// `zone` ([`crate::constructions::RAYON_ZONE`]).
+    /// Ordre permanent (D-03, 2026-12-13) : approvisionner les chantiers d'une zone.
     Approvisionner {
         /// Centre de la zone.
         zone: Pos,
+        /// Rayon de la zone (m), comme pour [`Ordre::Batir`].
+        rayon: f32,
         /// Dépôt où il charge (étapes [`EtapeAppro::VersDepot`] et [`EtapeAppro::Chargement`]).
         depot: Option<u32>,
         /// Où en est l'ordre.
@@ -925,30 +927,6 @@ fn ecarter(
     }
 }
 
-/// Zone (centre, rayon) où une unité du type `genre` va travailler pour `consigne` : la zone d'une
-/// pose, celle d'un ordre `Batir`, les alentours d'une construction à démonter ; `None` si elle ne
-/// sait pas bâtir ce qui s'y trouve.
-fn zone_a_batir(
-    consigne: &Consigne,
-    catalogue: &Catalogue,
-    genre: IdUnite,
-    constructions: &Query<&Construction>,
-) -> Option<(Pos, f32)> {
-    let sait = |c: IdConstruction| catalogue.construction(c).is_some_and(|t| t.batisseurs.contains(&genre));
-    match consigne {
-        Consigne::Construire { elements, .. } => {
-            zone_de_pose(elements).filter(|_| elements.iter().any(|e| sait(IdConstruction(e.construction))))
-        }
-        Consigne::Batir { zone } => {
-            catalogue.constructions().iter().any(|t| t.batisseurs.contains(&genre)).then_some((*zone, RAYON_ZONE))
-        }
-        Consigne::Demonter { construction, annuler: false } => {
-            constructions.iter().find(|c| c.numero == *construction && sait(c.genre)).map(|c| (c.pos, RAYON_ZONE))
-        }
-        _ => None,
-    }
-}
-
 /// Applique les ordres reçus, dans l'ordre de réception ; numéros inconnus ignorés,
 /// unités à bord aussi. Plusieurs unités à pied envoyées au même point s'y placent
 /// en formation, par numéro croissant : en carré, le premier au centre du premier
@@ -1004,6 +982,7 @@ fn appliquer_ordres(
             .map(|g| g.longueur / 2.0 + colonne::INTERVALLE)
             .fold(0.0f32, f32::max);
         let mut rang_a_pied = 0;
+        let zone = ZoneDeTravail::de(&o.consigne, &catalogue, &constructions);
         for (rang, k) in connues.into_iter().enumerate() {
             let vehicule = est_vehicule(&catalogue, liste[k].1.genre);
             let nouveau = match o.consigne {
@@ -1028,9 +1007,9 @@ fn appliquer_ordres(
                     Ordre::Embarquer { vehicule, but }
                 }
                 Consigne::Construire { .. } | Consigne::Batir { .. } | Consigne::Demonter { .. } => {
-                    let zone = zone_a_batir(&o.consigne, &catalogue, liste[k].1.genre, &constructions);
-                    let Some((zone, rayon)) = zone else { continue };
-                    Ordre::Batir { zone, rayon, chantier: None, but: None }
+                    let zone = zone.as_ref().filter(|z| z.emploie(&catalogue, liste[k].1.genre));
+                    let Some(z) = zone else { continue };
+                    Ordre::Batir { zone: z.centre, rayon: z.rayon, chantier: None, but: None }
                 }
                 Consigne::Decontaminer { zone } => {
                     if vehicule {
@@ -1039,26 +1018,9 @@ fn appliquer_ordres(
                     Ordre::Decontaminer { zone, but: None }
                 }
                 Consigne::Incinerer { site } => {
-                    // Les personnes sanitaires, et les véhicules qui ont un plateau ; les autres l'ignorent.
                     let t = catalogue.unite(liste[k].1.genre);
-                    let peut = if vehicule {
-                        t.and_then(|t| t.vehicule.as_ref()).and_then(|v| v.fret).is_some_and(|f| f.volume > 0.0)
-                    } else {
-                        t.is_some_and(|t| t.sanitaire)
-                    };
-                    if !peut {
-                        continue;
-                    }
-                    match *liste[k].2 {
-                        // Déjà affectée à ce site : elle continue ce qu'elle faisait.
-                        Ordre::Incinerer { site: s, .. } if s == site => continue,
-                        _ => Ordre::Incinerer {
-                            site,
-                            etape: if vehicule { EtapeIncineration::Collecte } else { EtapeIncineration::Cherche },
-                            but: None,
-                            depuis: tick.0,
-                        },
-                    }
+                    let Some(ordre) = incineration::affecter(site, t, *liste[k].2, tick.0) else { continue };
+                    ordre
                 }
                 Consigne::Approvisionner { .. }
                 | Consigne::Ravitailler { .. }
@@ -1067,7 +1029,8 @@ fn appliquer_ordres(
                 | Consigne::Deballer { .. }
                 | Consigne::Transvaser { .. } => {
                     let u = liste[k].1;
-                    let ordre = manutention::ordre(&o.consigne, &catalogue, u, &groupes, &depots, tick.0);
+                    let ordre =
+                        manutention::ordre(&o.consigne, zone.as_ref(), &catalogue, u, &groupes, &depots, tick.0);
                     let Some(ordre) = ordre else { continue };
                     ordre
                 }
@@ -1332,56 +1295,18 @@ fn suivre_logistique(
                     _ => continue,
                 }
             }
-            Ordre::Approvisionner { zone, depot: d, etape, but, depuis } => {
-                let avec = |depot, etape, but, depuis| Ordre::Approvisionner { zone, depot, etape, but, depuis };
-                let fin = finies.contains(&(u.numero, depuis));
-                match etape {
-                    // Une fois par seconde : ce qu'il porte d'utile va à la zone ; sinon, au dépôt
-                    // le plus proche qui a ce qui manque ; rien ne manque, l'ordre est rempli.
-                    EtapeAppro::Bilan if seconde => {
-                        let besoins =
-                            crate::logistique::besoins_zone(&catalogue, chantiers.iter(), depots.iter(), zone);
-                        let cargo = cargaisons.iter().find(|(x, _)| x.numero == u.numero).map(|(_, c)| c);
-                        let porte = |r| cargo.map_or(0.0, |c| c.disponible(r));
-                        if besoins.keys().any(|&r| porte(r) > crate::logistique::VIDE) {
-                            avec(None, EtapeAppro::VersZone, Some(zone), tick.0)
-                        } else if besoins.is_empty() {
-                            info!("véhicule {} : plus aucun chantier de la zone n'attend de matériaux", u.numero);
-                            Ordre::Tenir
-                        } else {
-                            match crate::logistique::depot_pour(&besoins, depots.iter(), zone) {
-                                Some(n) => avec(Some(n), EtapeAppro::VersDepot, depot(n).map(|x| x.0), tick.0),
-                                // Rien nulle part : il attend sur place qu'un dépôt en ait.
-                                None => continue,
-                            }
-                        }
-                    }
-                    EtapeAppro::VersDepot => match (d, but) {
-                        (Some(_), Some(b)) if trajet.pour == Some(b) && trajet.echec => Ordre::Tenir,
-                        (Some(n), Some(b)) if au_depot(n, m, trajet, b) => {
-                            avec(Some(n), EtapeAppro::Chargement, None, tick.0)
-                        }
-                        (Some(n), Some(_)) if depot(n).is_some() => continue,
-                        _ => avec(None, EtapeAppro::Bilan, None, depuis),
-                    },
-                    EtapeAppro::Chargement if fin => avec(None, EtapeAppro::Bilan, None, depuis),
-                    EtapeAppro::VersZone => match but {
-                        Some(b) if trajet.pour == Some(b) && trajet.echec => {
-                            if m.pos.distance(zone) <= RAYON_ZONE {
-                                avec(None, EtapeAppro::Dechargement, None, tick.0)
-                            } else {
-                                Ordre::Tenir
-                            }
-                        }
-                        Some(b) if m.pos.distance(zone) <= ARRIVEE_DEPOT || fini(trajet, b) => {
-                            avec(None, EtapeAppro::Dechargement, None, tick.0)
-                        }
-                        Some(_) => continue,
-                        None => avec(None, EtapeAppro::VersZone, Some(zone), depuis),
-                    },
-                    EtapeAppro::Dechargement if fin => avec(None, EtapeAppro::Bilan, None, depuis),
-                    _ => continue,
-                }
+            Ordre::Approvisionner { .. } => {
+                let suite = manutention::approvisionner(
+                    **ordre,
+                    (*u, *m, *trajet),
+                    &finies,
+                    tick.0,
+                    &catalogue,
+                    (&depots, &chantiers),
+                    &cargaisons,
+                );
+                let Some(suite) = suite else { continue };
+                suite
             }
             Ordre::Ravitailler { groupe, depot: a, etape, but, depuis } => {
                 let avec = |etape, but, depuis| Ordre::Ravitailler { groupe, depot: a, etape, but, depuis };
