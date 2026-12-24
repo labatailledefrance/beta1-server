@@ -8,6 +8,8 @@
 vitesse = 80.0
 vitesse_verticale = 3.0
 hauteur_croisiere = 300.0
+longueur = 1.5
+envergure = 3.9
 places = 0
 carburant = "batteries-et-piles"
 # Un jeu de batteries pour environ 2 h 30 de vol.

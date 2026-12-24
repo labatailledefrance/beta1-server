@@ -10,6 +10,8 @@ vitesse = 750.0
 vitesse_verticale = 15.0
 # Moyenne altitude, comme les Rafale.
 hauteur_croisiere = 6000.0
+longueur = 45.1
+envergure = 42.4
 # Environ 116 parachutistes équipés ; l'équipage en plus.
 places = 116
 carburant = "f-34"

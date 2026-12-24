@@ -1,18 +1,22 @@
 //! Unités au travail (D-02, A-16, A-18) : ce plugin sait qui travaille, où, et s'il en est
 //! capable. Il l'annonce aux domaines dont c'est l'ouvrage, qui n'ont ainsi à connaître ni les
 //! ordres ni la santé des unités : à chaque tick, les bâtisseurs aptes à leur chantier
-//! ([`Batisseur`]) ; une fois par seconde, les chantiers dont des unités occupent l'emprise
-//! ([`Degager`], qui les en écarte aussi) ; à chaque période de santé, ceux qui ramassent des
+//! ([`Batisseur`]) ; une fois par seconde, les chantiers dont des unités ou des aéronefs au sol
+//! occupent l'emprise ([`Degager`], qui en écarte aussi les unités) ; à chaque période de santé, ceux qui ramassent des
 //! corps ([`Ramasseur`]).
 //!
 //! L'annonce part en début de phase Logistique, après le combat et avant le ramassage et les
 //! travaux : rien n'écrit entre-temps les ordres, les positions ni la santé qu'elle lit.
 
+use std::collections::BTreeSet;
+
 use bevy::prelude::*;
 
-use beta1_common::geo::Pos;
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::{PhaseVol, cap_octet};
 
 use super::{EtapeIncineration, Gabarit, Mobile, Ordre, Unite};
+use crate::aeronefs::{Aeronef, Vol};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::constructions::{Batisseur, Construction, Degager, Emprise, Ouvrage, par_dessus};
@@ -29,7 +33,7 @@ type AuSol<'w, 's> = Query<'w, 's, (&'static Unite, &'static Mobile, &'static Or
 /// point y est (à [`MARGE_UNITE`] près) ; un véhicule (son `gabarit`), si sa caisse la recouvre.
 pub fn gene(emprise: &Emprise, pos: Pos, cap: f32, gabarit: Option<Gabarit>) -> bool {
     match gabarit {
-        Some(g) => Emprise::new(pos, beta1_common::protocol::cap_octet(cap), g.longueur, g.largeur).recouvre(emprise),
+        Some(g) => Emprise::new(pos, cap_octet(cap), g.longueur, g.largeur).recouvre(emprise),
         None => emprise.contient(pos, MARGE_UNITE),
     }
 }
@@ -41,6 +45,7 @@ pub fn signaler(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     unites: AuSol,
+    aeronefs: Query<(&Aeronef, &Vol)>,
     constructions: Query<&Construction>,
     (mut batisseurs, mut occupes, mut ramasseurs): (
         MessageWriter<Batisseur>,
@@ -59,27 +64,52 @@ pub fn signaler(
         _ => None,
     }));
     if tick.0.is_multiple_of(crate::constructions::PERIODE) {
-        occupes.write_batch(emprises_occupees(&catalogue, &unites, &constructions));
+        occupes.write_batch(emprises_occupees(&catalogue, &unites, &aeronefs, &constructions));
     }
     if tick.0.is_multiple_of(crate::sante::PERIODE) {
         ramasseurs.write_batch(unites.iter().filter_map(|(u, m, o, s)| ramasseur(u, m, o, s?)));
     }
 }
 
-/// Chantiers à bâtir dont des unités occupent l'emprise, par numéro croissant ; pas ceux qui
-/// s'élèvent par-dessus elles ([`par_dessus`]).
-fn emprises_occupees(catalogue: &Catalogue, unites: &AuSol, constructions: &Query<&Construction>) -> Vec<Degager> {
-    let positions: Vec<(Pos, f32, Option<Gabarit>)> =
-        unites.iter().map(|(u, m, ..)| (m.pos, m.cap, Gabarit::de(catalogue, u.genre))).collect();
+/// Emprise d'un aéronef au sol : posé, au roulage ou sur la piste ; `None` en vol.
+fn emprise_au_sol(catalogue: &Catalogue, a: &Aeronef, v: &Vol) -> Option<Emprise> {
+    let au_sol = matches!(v.phase, PhaseVol::Pose | PhaseVol::Taxi | PhaseVol::Roulage);
+    let t = catalogue.aeronef(a.genre).filter(|_| au_sol)?;
+    Some(Emprise::new(v.pos, cap_octet(v.cap), t.longueur, t.envergure))
+}
+
+/// Chantiers à bâtir dont des unités ou des aéronefs au sol occupent l'emprise, par numéro
+/// croissant ; pas ceux qui s'élèvent par-dessus eux ([`par_dessus`]).
+fn emprises_occupees(
+    catalogue: &Catalogue,
+    unites: &AuSol,
+    aeronefs: &Query<(&Aeronef, &Vol)>,
+    constructions: &Query<&Construction>,
+) -> Vec<Degager> {
     let mut chantiers: Vec<&Construction> =
         constructions.iter().filter(|c| c.ouvrage() == Some(Ouvrage::Batir)).collect();
     chantiers.sort_unstable_by_key(|c| c.numero);
+    // Un plan ouvre des milliers de chantiers : les seules unités de leurs tiles et des voisines.
+    let autour = |t: TileId| (-1..=1).flat_map(move |x| (-1..=1).map(move |y| TileId { ix: t.ix + x, iy: t.iy + y }));
+    let tiles: BTreeSet<TileId> = chantiers.iter().flat_map(|c| autour(c.pos.tile)).collect();
+    let au_sol: Vec<Emprise> = aeronefs
+        .iter()
+        .filter(|(_, v)| tiles.contains(&v.pos.tile))
+        .filter_map(|(a, v)| emprise_au_sol(catalogue, a, v))
+        .collect();
+    let positions: Vec<(Pos, f32, Option<Gabarit>)> = unites
+        .iter()
+        .filter(|(_, m, ..)| tiles.contains(&m.pos.tile))
+        .map(|(u, m, ..)| (m.pos, m.cap, Gabarit::de(catalogue, u.genre)))
+        .collect();
     chantiers
         .into_iter()
         .filter_map(|c| {
             let t = catalogue.construction(c.genre)?;
             let emprise = Emprise::de(t, c.pos, c.cap);
-            let dedans = !par_dessus(t) && positions.iter().any(|&(p, cap, g)| gene(&emprise, p, cap, g));
+            let dedans = !par_dessus(t)
+                && (positions.iter().any(|&(p, cap, g)| gene(&emprise, p, cap, g))
+                    || au_sol.iter().any(|a| a.recouvre(&emprise)));
             dedans.then_some(Degager { chantier: c.numero, emprise })
         })
         .collect()

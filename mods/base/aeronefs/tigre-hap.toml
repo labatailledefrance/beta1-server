@@ -7,6 +7,9 @@
 vitesse = 250.0
 vitesse_verticale = 8.0
 hauteur_croisiere = 100.0
+# Fuselage, et diamètre du rotor.
+longueur = 14.1
+envergure = 13.0
 # Pilote et tireur : aucun passager.
 places = 0
 carburant = "f-34"

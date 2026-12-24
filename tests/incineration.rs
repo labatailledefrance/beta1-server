@@ -213,19 +213,11 @@ fn un_incinerateur_par_commune_et_ses_seuls_corps() {
     let genre = a.world().resource::<Catalogue>().constructions().iter().position(|t| t.id == "incinerateur").unwrap();
     let poser = |a: &mut App, x: f32| {
         let pos = Pos { tile: T, local: [x, 300.0] };
-        a.world_mut().write_message(OrdreJoueur {
-            origine: 0,
-            unites: vec![],
-            consigne: Consigne::Construire {
-                elements: vec![beta1_common::protocol::ElementPose {
-                    construction: genre as u16,
-                    pos,
-                    cap: 0,
-                    niveau: 0,
-                }],
-                jeton: 0,
-            },
-        });
+        let construction = genre as u16;
+        let elements = vec![beta1_common::protocol::ElementPose { construction, pos, cap: 0, niveau: 0 }];
+        let zone = beta1_common::protocol::ZonePose::de(&elements).unwrap();
+        let consigne = Consigne::Construire { elements, zone, jeton: 0 };
+        a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![], consigne });
         app::avancer_de(a, 2);
     };
     poser(&mut a, -200.0);

@@ -9,6 +9,8 @@ vitesse = 900.0
 vitesse_verticale = 60.0
 # Moyenne altitude : hors de portée de tout ce qui est au sol.
 hauteur_croisiere = 6000.0
+longueur = 15.3
+envergure = 10.9
 places = 0
 carburant = "f-34"
 # Environ 4 700 kg de carburant interne, sans bidons.

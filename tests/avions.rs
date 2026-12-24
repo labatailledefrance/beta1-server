@@ -283,14 +283,11 @@ fn chantier_d_emplacement_refuse_sans_piste_a_portee() {
     let mut a = monde(1);
     let genre = a.world().resource::<Catalogue>().id_construction("emplacement-avion").unwrap().0;
     let avant = emplacements(&mut a).len();
-    let construire = |x: f32, y: f32| Consigne::Construire {
-        elements: vec![beta1_common::protocol::ElementPose {
-            construction: genre,
-            pos: Pos { tile: T1, local: [x, y] },
-            cap: 0,
-            niveau: 0,
-        }],
-        jeton: 0,
+    let construire = |x: f32, y: f32| {
+        let pos = Pos { tile: T1, local: [x, y] };
+        let elements = vec![beta1_common::protocol::ElementPose { construction: genre, pos, cap: 0, niveau: 0 }];
+        let zone = beta1_common::protocol::ZonePose::de(&elements).unwrap();
+        Consigne::Construire { elements, zone, jeton: 0 }
     };
     // À 340 m de l'axe : au-delà de la portée.
     ordonner(&mut a, vec![], construire(200.0, 400.0));

@@ -274,6 +274,38 @@ fn grands_ouvrages_refuses() {
     refuse(&d, &["base"], "pont 7 déjà dans « a »");
 }
 
+/// Les plans du mod `base` se compilent entiers ; un plan dont un élément en recouvre un autre, ou
+/// s'empile sur rien, est refusé (CONSTRUCTIONS.md, Plans).
+#[test]
+fn plans_de_pose() {
+    let base = charger(&mods_du_depot(), &["base"]).unwrap();
+    let taille = |id: &str| base.plans().iter().find(|p| p.id == id).unwrap().elements.len();
+    assert_eq!((taille("poste-de-combat"), taille("fob")), (72, 463));
+
+    let d = dossier();
+    std::os::unix::fs::symlink(mods_du_depot().join("base"), d.join("base")).unwrap();
+    ecrire(&d, "essai/mod.toml", "id = \"essai\"\nversion = \"1.0.0\"\ndependances = [\"base\"]\n");
+    ecrire(&d, "essai/locales/fr/essai.ftl", "plan-essai = Essai\n");
+    let plan =
+        |elements: &str| ecrire(&d, "essai/plans/essai.toml", &format!("[plan]\nconstructions = [{elements}]\n"));
+    let hesco = "{ type = \"hesco\", x = 0.0, y = 0.0 }";
+    // Accolés, empilés, et un filet par-dessus : rien ne se gêne.
+    plan(&format!(
+        "{hesco}, {{ type = \"hesco\", x = 1.18, y = 0.0 }}, {{ type = \"hesco\", x = 0.0, y = 0.0, niveau = 1 }}, \
+         {{ type = \"filet-de-camouflage\", x = 0.0, y = 0.0 }}"
+    ));
+    let c = charger(&d, &["base", "essai"]).unwrap();
+    assert_eq!(c.plans().iter().find(|p| p.id == "essai").unwrap().elements.len(), 4);
+    for (de_plus, attendu) in [
+        ("{ type = \"hesco\", x = 1.0, y = 0.0 }", "recouvre l'élément 0 du plan"),
+        ("{ type = \"hesco\", x = 1.18, y = 0.0, niveau = 1 }", "sans l'élément du dessous"),
+        ("{ type = \"donjon\", x = 5.0, y = 0.0 }", "aucune construction « donjon »"),
+    ] {
+        plan(&format!("{hesco}, {de_plus}"));
+        refuse(&d, &["base", "essai"], attendu);
+    }
+}
+
 #[test]
 fn schema_a_jour() {
     let dossier = Path::new(env!("CARGO_MANIFEST_DIR")).join("schema");

@@ -327,6 +327,13 @@
           "maximum": 10000.0,
           "minimum": 1.0
         },
+        "envergure": {
+          "description": "Envergure, ou diamètre du rotor (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.5
+        },
         "fret": {
           "description": "Fret d'un avion de transport, comme celui d'un véhicule logistique (D-05) : des lots\nchargés et déchargés posé, à un dépôt à portée ; absent : passagers seulement.",
           "anyOf": [
@@ -355,6 +362,13 @@
               "type": "null"
             }
           ]
+        },
+        "longueur": {
+          "description": "Longueur (m) : posé, l'aéronef occupe sa longueur et son envergure au sol.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.5
         },
         "modele": {
           "description": "Modèle 3D (nom dans `modeles/vehicules.p24v` de beta1-assets) : de l'affichage,\nhors du hash d'état.",
@@ -424,6 +438,8 @@
         "vitesse",
         "vitesse_verticale",
         "hauteur_croisiere",
+        "longueur",
+        "envergure",
         "places",
         "carburant",
         "reservoir",
