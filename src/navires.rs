@@ -43,6 +43,7 @@ use beta1_common::tile::sections::GRID;
 use crate::aeronefs::{BruitRotor, Debarque, SoutesAeronefs};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
+use crate::commandement::parcours::{Marche, Releve};
 use crate::etat::Inscrire;
 use crate::meteo::Horloge;
 use crate::navigation::RouteMer;
@@ -313,6 +314,7 @@ impl Plugin for NaviresPlugin {
             .add_message::<MiseATerre>()
             .add_message::<StocksATerre>()
             .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
+            .add_systems(FixedUpdate, relever_marches.in_set(Releve).after(crate::unites::relever_marches))
             .add_systems(
                 FixedUpdate,
                 deployer
@@ -906,6 +908,19 @@ pub fn but_de_route(o: &OrdreNavire, trajet: &Trajet) -> Option<Pos> {
         OrdreNavire::Navette(_) | OrdreNavire::Patrouiller { .. } => trajet.pour,
         OrdreNavire::Tenir | OrdreNavire::Debarquer => None,
     }
+}
+
+/// Dit au chef qui suit un parcours où en sont les navires envoyés à un point (D-02) : arrivé, un
+/// navire stoppe ([`OrdreNavire::Tenir`]).
+fn relever_marches(navires: Query<(&Navire, &OrdreNavire, &RouteMer)>, mut marches: MessageWriter<Marche>) {
+    marches.write_batch(navires.iter().filter_map(|(n, o, route)| {
+        let arrivee = match *o {
+            OrdreNavire::Tenir => true,
+            OrdreNavire::Rejoindre { but } => route.0.pour == Some(but) && route.0.echec,
+            _ => return None,
+        };
+        Some(Marche { numero: n.numero, arrivee })
+    }));
 }
 
 /// Un navire tel que le client le voit ; `a_bord` : (unités, embarcations) à son bord.

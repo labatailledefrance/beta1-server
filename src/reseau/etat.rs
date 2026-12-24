@@ -36,6 +36,7 @@ use crate::alertes::Alertes;
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::commandement::OrganigrammeVu;
+use crate::commandement::parcours::Suites;
 use crate::constructions::VueConstructions;
 use crate::corps::Corps;
 use crate::explosions::Eclair;
@@ -481,10 +482,10 @@ fn broadcast_state(
         ResMut<VueArmes>,
         ResMut<Evenements>,
     ),
-    ((constructions, coupures), alertes, organigramme, actions): (
+    ((constructions, coupures), alertes, (organigramme, suites), actions): (
         (Res<VueConstructions>, Res<crate::routes::vue::VueCoupures>),
         Res<Alertes>,
-        Res<OrganigrammeVu>,
+        (Res<OrganigrammeVu>, Res<Suites>),
         Res<crate::actions::ActionsEnCours>,
     ),
     (nucleaires, degats, votes, dissuasion, votants): (
@@ -533,6 +534,7 @@ fn broadcast_state(
         constructions: constructions.0.clone(),
         depots: logistique.depots.take(),
         itineraires: u.itineraires().clone(),
+        suites: Suites::clone(&suites),
         cargaisons: logistique.cargaisons.clone(),
         passagers: bord.passagers.clone(),
         alertes: v.alertes.clone(),

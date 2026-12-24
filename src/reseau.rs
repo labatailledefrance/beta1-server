@@ -95,6 +95,7 @@ pub use itineraires::{Itineraires, SuiviItineraires};
 pub use suivi::Suivi;
 
 use crate::app::Phase;
+use crate::commandement::parcours::Suites;
 use crate::commandement::{Cible, OrdreRecu, VueOrganigramme};
 use crate::meteo::{Horloge, Meteo, locale};
 use crate::telemetrie::{JAUGES, Present, instruments};
@@ -184,6 +185,8 @@ pub struct Instantane {
     pub depots: Option<Arc<Vec<DepotVue>>>,
     /// Itinéraires des unités au sol.
     pub itineraires: Arc<Itineraires>,
+    /// Suite du parcours des unités et des navires qui en suivent un.
+    pub suites: Suites,
     /// Cargaisons des véhicules logistiques : numéro → lots (plateau et citerne réunis).
     pub cargaisons: Arc<BTreeMap<u32, CargaisonVue>>,
     /// Passagers des véhicules et des aéronefs qui en ont : numéro → unités à bord, croissantes.
@@ -1288,7 +1291,7 @@ impl Client {
             messages.push(Some(ServerMessage::Nucleaire { explosions: inst.nucleaires.to_vec() }));
             self.nucleaires = inst.nucleaires.len();
         }
-        messages.push(self.itineraires.maj(inst.tick, &inst.itineraires));
+        messages.push(self.itineraires.maj(inst.tick, &inst.itineraires, &inst.suites));
         for m in messages.into_iter().flatten() {
             emettre(ws, m.encode())?;
         }

@@ -6,7 +6,8 @@
 //! de version (nouvel itinéraire, détour). Le thread de chaque client n'envoie
 //! que ce qui a changé pour les unités qu'il suit, à partir du prochain pas,
 //! dans le budget du protocole ; le client retire lui-même les pas franchis
-//! ensuite. Comme un `watch` sur quelques clés : on reçoit l'état complet de la
+//! ensuite. La suite d'un parcours (les points de passage d'après) vient avec, et la renvoie
+//! aussi quand elle change. Comme un `watch` sur quelques clés : on reçoit l'état complet de la
 //! clé quand on s'abonne, puis chaque nouvelle version.
 //!
 //! [`ClientMessage::Suivre`]: beta1_common::protocol::ClientMessage::Suivre
@@ -16,10 +17,11 @@ use std::sync::Arc;
 
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{
-    EtatItineraire, ItineraireVue, MAX_ECART_ITINERAIRE, MAX_POINTS_ITINERAIRE, MAX_SUIVIES, PointItineraire,
-    ServerMessage,
+    EtatItineraire, ItineraireVue, MAX_ECART_ITINERAIRE, MAX_POINTS_ITINERAIRE, MAX_POINTS_PARCOURS, MAX_SUIVIES,
+    Parcours, PointItineraire, ServerMessage,
 };
 
+use crate::commandement::parcours::Suites;
 use crate::routes::itineraire::Pas;
 use crate::unites::Trajet;
 
@@ -32,8 +34,9 @@ const ENTETE: usize = 1 + 8 + 1;
 /// Octets au plus d'un point : deux écarts (3 octets chacun sous [`MAX_ECART_ITINERAIRE`]) et la vitesse.
 const POINT_MAX: usize = 7;
 /// Octets au plus d'un itinéraire en plus de [`POINT_MAX`] par point : écart de numéro (5),
-/// état (1), nombre de points (2), et le premier point, absolu (deux fois 10 au lieu de 3).
-const ITINERAIRE_MAX: usize = 5 + 1 + 2 + 2 * (10 - 3);
+/// état (1), nombre de points (2), le premier point, absolu (deux fois 10 au lieu de 3), et la
+/// suite du parcours (un octet, puis 12 par point).
+const ITINERAIRE_MAX: usize = 5 + 1 + 2 + 2 * (10 - 3) + 1 + 12 * (MAX_POINTS_PARCOURS - 1);
 
 /// Itinéraire d'une unité dans l'instantané.
 #[derive(Debug, Clone, PartialEq)]
@@ -51,7 +54,7 @@ pub struct ItineraireInst {
 
 impl ItineraireInst {
     /// Ce que le client doit voir : les points encore devant l'unité.
-    fn vue(&self, numero: u32) -> ItineraireVue {
+    fn vue(&self, numero: u32, suite: Parcours) -> ItineraireVue {
         let mut points: Vec<PointItineraire> =
             self.points.iter().filter(|(k, _)| *k >= self.franchis).map(|(_, p)| *p).collect();
         let etat = if self.etat == EtatItineraire::Pret && points.is_empty() {
@@ -66,7 +69,7 @@ impl ItineraireInst {
         } else {
             self.etat
         };
-        ItineraireVue { numero, etat, points }
+        ItineraireVue { numero, etat, points, suite }
     }
 }
 
@@ -215,8 +218,8 @@ fn douglas_peucker(pas: &[Pas], a: usize, b: usize, tol: f32, garde: &mut [bool]
 pub struct SuiviItineraires {
     /// Unités suivies, croissantes.
     suivies: Vec<u32>,
-    /// Unité → (état, version) envoyés.
-    envoyes: BTreeMap<u32, (EtatItineraire, u32)>,
+    /// Unité → (état, version, suite) envoyés.
+    envoyes: BTreeMap<u32, (EtatItineraire, u32, Parcours)>,
 }
 
 impl SuiviItineraires {
@@ -235,18 +238,19 @@ impl SuiviItineraires {
     }
 
     /// Itinéraires qui ont changé pour les unités suivies ; `None` si rien n'a changé.
-    pub fn maj(&mut self, tick: u64, itineraires: &Itineraires) -> Option<ServerMessage> {
+    pub fn maj(&mut self, tick: u64, itineraires: &Itineraires, suites: &Suites) -> Option<ServerMessage> {
         let absent =
             ItineraireInst { etat: EtatItineraire::Aucun, version: 0, points: Arc::new(Vec::new()), franchis: 0 };
         let mut taille = ENTETE;
         let mut liste = Vec::new();
         for &n in &self.suivies {
             let it = itineraires.get(&n).unwrap_or(&absent);
-            let cle = (it.etat, it.version);
+            let suite = suites.0.get(&n).map(|s| Parcours::clone(s)).unwrap_or_default();
+            let cle = (it.etat, it.version, suite.clone());
             if self.envoyes.get(&n) == Some(&cle) {
                 continue;
             }
-            let vue = it.vue(n);
+            let vue = it.vue(n, suite);
             let t = ITINERAIRE_MAX + vue.points.len() * POINT_MAX;
             // Le premier passe toujours (il tient seul dans un message) ; les autres attendent l'état suivant.
             if !liste.is_empty() && taille + t > super::budgets::budgets().itineraires {
@@ -303,6 +307,7 @@ mod tests {
                 numero: 1,
                 etat: EtatItineraire::Pret,
                 points: s.iter().map(|(_, p)| *p).collect(),
+                suite: Parcours::default(),
             }],
         };
         assert!(ServerMessage::decode(&m.encode()).is_ok());
@@ -321,9 +326,11 @@ mod tests {
             m.insert(7, cache.itineraire(7, b, t));
             m
         };
-        assert_eq!(c.maj(1, &inst(&mut cache, Some(but), &trajet)), None, "rien de suivi");
+        let seul = Suites::default();
+        assert_eq!(c.maj(1, &inst(&mut cache, Some(but), &trajet), &seul), None, "rien de suivi");
         c.suivre(vec![7, 9]);
-        let Some(ServerMessage::Itineraires { itineraires, .. }) = c.maj(2, &inst(&mut cache, Some(but), &trajet))
+        let Some(ServerMessage::Itineraires { itineraires, .. }) =
+            c.maj(2, &inst(&mut cache, Some(but), &trajet), &seul)
         else {
             panic!("itinéraires attendus")
         };
@@ -333,18 +340,25 @@ mod tests {
         // Un pas franchi : rien à envoyer ; un nouveau client reçoit les points restants.
         trajet.franchir();
         let i = inst(&mut cache, Some(but), &trajet);
-        assert_eq!(c.maj(3, &i), None);
+        assert_eq!(c.maj(3, &i, &seul), None);
         let mut d = SuiviItineraires::default();
         d.suivre(vec![7]);
-        let Some(ServerMessage::Itineraires { itineraires, .. }) = d.maj(3, &i) else { panic!("attendu") };
+        let Some(ServerMessage::Itineraires { itineraires, .. }) = d.maj(3, &i, &seul) else { panic!("attendu") };
         assert_eq!(itineraires[0].points.len(), 2);
+        assert_eq!(itineraires[0].suite, Parcours::default());
+        // La suite d'un parcours : envoyée avec l'itinéraire, une fois.
+        let suite = Parcours { points: vec![but, ICI], boucle: true };
+        let suites = Suites(Arc::new([(7, Arc::new(suite.clone()))].into()));
+        let Some(ServerMessage::Itineraires { itineraires, .. }) = d.maj(3, &i, &suites) else { panic!("attendu") };
+        assert_eq!(itineraires[0].suite, suite);
+        assert_eq!(d.maj(3, &i, &suites), None);
         // Détour : nouvelle version, renvoyée.
         trajet.pas = VecDeque::from(pas(&l[1..]));
         trajet.version = 4;
-        assert!(c.maj(4, &inst(&mut cache, Some(but), &trajet)).is_some());
+        assert!(c.maj(4, &inst(&mut cache, Some(but), &trajet), &seul).is_some());
         // Nouveau but : en calcul.
         let Some(ServerMessage::Itineraires { itineraires, .. }) =
-            c.maj(5, &inst(&mut cache, Some(ICI.offset([0.0, 900.0])), &trajet))
+            c.maj(5, &inst(&mut cache, Some(ICI.offset([0.0, 900.0])), &trajet), &seul)
         else {
             panic!("attendu")
         };
@@ -352,7 +366,7 @@ mod tests {
         // Plus suivie puis suivie de nouveau : renvoyée.
         c.suivre(vec![9]);
         c.suivre(vec![7, 9]);
-        assert!(c.maj(6, &inst(&mut cache, Some(ICI.offset([0.0, 900.0])), &trajet)).is_some());
+        assert!(c.maj(6, &inst(&mut cache, Some(ICI.offset([0.0, 900.0])), &trajet), &seul).is_some());
     }
 
     #[test]
@@ -365,7 +379,10 @@ mod tests {
         let mut c = SuiviItineraires::default();
         c.suivre((0..32).collect());
         let mut recus = 0;
-        while let Some(m) = c.maj(1, &i) {
+        // Tous sur le plus long parcours : au pire.
+        let suite = Arc::new(Parcours { points: vec![but; MAX_POINTS_PARCOURS - 1], boucle: true });
+        let suites = Suites(Arc::new((0..32).map(|n| (n, suite.clone())).collect()));
+        while let Some(m) = c.maj(1, &i, &suites) {
             assert!(m.encode().len() <= super::super::budgets::budgets().itineraires);
             let ServerMessage::Itineraires { itineraires, .. } = m else { panic!("attendu") };
             recus += itineraires.len();

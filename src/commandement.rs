@@ -32,6 +32,9 @@
 //! formation à une autre leur donne sa consigne en cours, quand elle dure ([`durable`]) : le
 //! chef repasse alors.
 //!
+//! **Parcours** ([`parcours`]) : des points de passage, une fois ou en boucle ; le chef envoie
+//! ses unités de l'un à l'autre par des `Rejoindre` ordinaires.
+//!
 //! Les ordres passent ici avant les plugins des unités : le réseau et les réflexes écrivent des
 //! [`OrdreRecu`], ce plugin écrit des [`OrdreJoueur`] adressés à des unités, que les autres
 //! lisent. Les membres d'une formation sont les unités dont c'est la formation
@@ -51,6 +54,10 @@ use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::unites::{ABord, Mobile, OrdreJoueur, ReceptionOrdres, Unite};
+
+pub mod parcours;
+
+use parcours::{ParcoursSuivis, Suites};
 
 /// Écart entre les subordonnées d'une formation sans modèle (m).
 pub const ECART_AD_HOC: f32 = 30.0;
@@ -188,7 +195,8 @@ pub fn durable(c: &Consigne) -> bool {
         | Consigne::Approvisionner { .. }
         | Consigne::Incinerer { .. }
         | Consigne::NavetteLargage { .. }
-        | Consigne::Transborder { .. } => true,
+        | Consigne::Transborder { .. }
+        | Consigne::Parcourir(_) => true,
         Consigne::Charger { navette, .. } => *navette,
         Consigne::Embarquer { .. }
         | Consigne::Debarquer
@@ -347,6 +355,19 @@ impl Organigramme {
         let mut v: Vec<u32> =
             self.sous(n).iter().filter_map(|x| membres.get(x)).flat_map(|m| m.iter().map(|&(_, u)| u)).collect();
         v.sort_unstable();
+        v
+    }
+
+    /// Unités qui obéissent à la consigne de `n` : les siennes et celles de ses subordonnées,
+    /// sans ce qui a reçu un ordre propre.
+    fn obeissantes(&self, n: u32, membres: &Membres) -> Vec<u32> {
+        let (mut v, mut pile) = (Vec::new(), vec![n]);
+        while let Some(x) = pile.pop() {
+            let Some(f) = self.formations.get(&x).filter(|f| x == n || !f.propre) else { continue };
+            let directs = membres.get(&x).map(Vec::as_slice).unwrap_or_default();
+            v.extend(directs.iter().map(|&(_, u)| u).filter(|u| !self.propres.contains(u)));
+            pile.extend(&f.subordonnees);
+        }
         v
     }
 
@@ -639,14 +660,34 @@ pub struct CommandementPlugin;
 
 impl Plugin for CommandementPlugin {
     fn build(&self, app: &mut App) {
-        app.inscrire_ressource::<Organigramme>("commandement");
+        app.inscrire_ressource::<Organigramme>("commandement")
+            .inscrire_ressource::<ParcoursSuivis>("commandement.parcours");
         app.init_resource::<Organigramme>()
             .init_resource::<OrganigrammeVu>()
+            .init_resource::<ParcoursSuivis>()
+            .init_resource::<Suites>()
             .add_message::<OrdreRecu>()
             .add_message::<Affectation>()
-            .add_systems(FixedUpdate, decomposer.in_set(Phase::Entrees).in_set(ReceptionOrdres).in_set(Decomposition))
+            .add_message::<parcours::Marche>()
+            .configure_sets(
+                FixedUpdate,
+                parcours::Releve
+                    .in_set(Phase::Entrees)
+                    .in_set(ReceptionOrdres)
+                    .before(Decomposition)
+                    .run_if(parcours::a_relever),
+            )
+            .add_systems(
+                FixedUpdate,
+                (decomposer, parcours::avancer)
+                    .chain()
+                    .in_set(Phase::Entrees)
+                    .in_set(ReceptionOrdres)
+                    .in_set(Decomposition),
+            )
             .add_systems(FixedUpdate, noter_arrivees.in_set(Phase::Nettoyage))
-            .add_systems(FixedUpdate, voir.in_set(Phase::Sortie).in_set(VueSet).run_if(seconde_de_vue));
+            .add_systems(FixedUpdate, voir.in_set(Phase::Sortie).in_set(VueSet).run_if(seconde_de_vue))
+            .add_systems(FixedUpdate, parcours::montrer.in_set(Phase::Sortie).in_set(VueSet));
     }
 }
 
@@ -677,8 +718,8 @@ fn noter_arrivees(mut lues: MessageReader<crate::navires::MiseATerre>, mut organ
 fn decomposer(
     tick: Res<Tick>,
     mut lus: MessageReader<OrdreRecu>,
-    mut organigramme: ResMut<Organigramme>,
-    unites: Query<(&Unite, Option<&Mobile>)>,
+    (mut organigramme, mut suivis): (ResMut<Organigramme>, ResMut<ParcoursSuivis>),
+    (unites, navires): (Query<(&Unite, Option<&Mobile>)>, Query<&crate::navires::Navire>),
     mut ordres: MessageWriter<OrdreJoueur>,
     mut affectations: MessageWriter<Affectation>,
 ) {
@@ -702,8 +743,11 @@ fn decomposer(
             }
         }
     }
+    let mobiles: BTreeSet<u32> = connues.iter().copied().chain(navires.iter().map(|n| n.numero)).collect();
     for r in recus {
         let mut sortie: Vec<(Vec<u32>, Consigne)> = Vec::new();
+        let premier_point = suivis.prendre(r, o, &membres, &mobiles, tick.0);
+        let r = premier_point.as_ref().unwrap_or(r);
         match (&r.cible, &r.consigne) {
             (Cible::Formation(n), Consigne::Detacher) => {
                 o.detacher(*n);
