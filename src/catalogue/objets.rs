@@ -1199,8 +1199,24 @@ parametres_sante! {
     protection_vetements: [0.0, 1.0],
     /// Part du froid qu'enlèvent les couvertures.
     protection_couvertures: [0.0, 1.0],
-    /// Part du froid qu'enlève un abri (à bord).
+    /// Part du froid et de la chaleur qu'enlève un abri (bâtiment, tente, abri modulaire).
     protection_abri: [0.0, 1.0],
+    /// Part du froid qu'enlève un abri chauffé, au lieu de `protection_abri`.
+    protection_chauffage: [0.0, 1.0],
+    /// Bois brûlé par heure et par personne pour chauffer un abri (kg).
+    bois_par_heure: [0.0, 100.0],
+    /// Chance par heure de froid que des vêtements chauds soient usés, à remplacer.
+    usure_vetements_par_heure: [0.0, 1.0],
+    /// Chance par heure de froid qu'une couverture soit usée, à remplacer.
+    usure_couvertures_par_heure: [0.0, 1.0],
+    /// Température ressentie, humidité comprise (humidex, °C), au-dessus de laquelle on a chaud.
+    temperature_chaude: [0.0, 60.0],
+    /// Écart de température (°C) qui vaut une chaleur de 1.
+    echelle_chaleur: [0.1, 100.0],
+    /// Soif gagnée en plus à une chaleur de 1 (part).
+    soif_chaleur: [0.0, 10.0],
+    /// Fatigue gagnée en plus à une chaleur de 1 (part).
+    fatigue_chaleur: [0.0, 10.0],
     /// Médicaments pour soigner un malade (kg).
     medicaments_maladie: [0.0, 100.0],
     /// Guérison d'un malade soigné (s).
@@ -1253,6 +1269,8 @@ pub struct RessourcesSante {
     pub vetements: String,
     /// Couvertures (une par personne).
     pub couvertures: String,
+    /// Bois : chauffe un abri quand il fait froid (en kilogrammes).
+    pub bois: String,
     /// Corps : ce que ramasse la décontamination.
     pub corps: String,
 }

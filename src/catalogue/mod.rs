@@ -1102,11 +1102,12 @@ fn compiler_sante(
             ("materiel", &r.materiel),
             ("vetements", &r.vetements),
             ("couvertures", &r.couvertures),
+            ("bois", &r.bois),
             ("corps", &r.corps),
         ] {
             ids.extend(id_ressource(ressources, valeur, &format!("ressources.{nom}"), &lu.chemin, erreurs));
         }
-        if let [ration, eau, medicaments, materiel, vetements, couvertures, corps] = ids[..] {
+        if let [ration, eau, medicaments, materiel, vetements, couvertures, bois, corps] = ids[..] {
             let base = ReglesSante {
                 ration,
                 eau,
@@ -1114,6 +1115,7 @@ fn compiler_sante(
                 materiel,
                 vetements,
                 couvertures,
+                bois,
                 corps,
                 ..ReglesSante::uniformes(ration, 0.0)
             };

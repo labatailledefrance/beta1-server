@@ -1,7 +1,7 @@
 #:schema ../../../schema/objet.schema.json
 # Abri modulaire (CONSTRUCTIONS.md, logistique et soutien) : un conteneur de 20 pieds aménagé,
 # bureau ou poste de commandement. Il se pose bord à bord et s'empile sur deux niveaux ; il
-# ferme le passage et coupe la vue. Y loger ou y nourrir du monde viendra ensuite. Dimensions
+# ferme le passage et coupe la vue. Y nourrir du monde viendra ensuite. Dimensions
 # du modèle 3D (à vérifier) ; coût et durée : hypothèses (D-06).
 [construction]
 categorie = "soutien"
@@ -27,3 +27,8 @@ seuils = [6.0, 18.0]
 # Haut et solide : ils font jusqu'à 240 m de détour.
 [construction.obstacle]
 cout = 120
+
+# Quatre personnes s'y abritent du froid et de la chaleur, chauffées au bois (A-17).
+[construction.logement]
+places = 4
+rayon = 10.0

@@ -10,6 +10,7 @@ medicaments = "medicaments"
 materiel = "materiel-medical"
 vetements = "vetements-chauds"
 couvertures = "couvertures"
+bois = "bois"
 corps = "corps"
 
 [sante.parametres]
@@ -87,6 +88,18 @@ echelle_froid = 10.0
 protection_vetements = 0.4
 protection_couvertures = 0.3
 protection_abri = 0.5
+# Un abri chauffé (1 kg de bois par heure et par personne) protège bien mieux. Des vêtements chauds
+# s'usent en deux mois de froid environ, une couverture en trois.
+protection_chauffage = 0.9
+bois_par_heure = 1.0
+usure_vetements_par_heure = 0.0007
+usure_couvertures_par_heure = 0.0005
+# Chaleur : au-delà de 30 °C ressentis (humidex : l'humidité compte), un malaise certain ; à 40, on
+# boit deux fois plus et on se fatigue moitié plus vite.
+temperature_chaude = 30.0
+echelle_chaleur = 10.0
+soif_chaleur = 1.0
+fatigue_chaleur = 0.5
 medicaments_maladie = 0.1
 duree_guerison = 172800.0
 mortalite_par_heure = 0.005

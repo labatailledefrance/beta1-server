@@ -24,3 +24,8 @@ seuils = [1.0, 3.0]
 # De la toile : vite déchirée, ils ne font pas plus de 20 m de détour.
 [construction.obstacle]
 cout = 10
+
+# Un groupe s'y abrite du froid et de la chaleur, chauffé au bois (A-17).
+[construction.logement]
+places = 10
+rayon = 12.0

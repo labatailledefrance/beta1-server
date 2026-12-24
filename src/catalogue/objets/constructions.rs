@@ -3,7 +3,7 @@
 //! incinérateur, fosse commune, dépôt, remise en état).
 
 use beta1_common::catalogue::{
-    Categorie, Emplacement, Gabarit, Hopital, IdRessource, IdUnite, Obstacle, Remise, Solidite, Traitement,
+    Categorie, Emplacement, Gabarit, Hopital, IdRessource, IdUnite, Logement, Obstacle, Remise, Solidite, Traitement,
     TypeConstruction,
 };
 use schemars::JsonSchema;
@@ -92,6 +92,9 @@ pub struct Construction {
     /// Hôpital de campagne : on y opère les blessés graves (A-18).
     #[serde(default)]
     pub hopital: Option<HopitalCampagne>,
+    /// Tente, abri modulaire : des personnes s'y abritent du froid et de la chaleur (A-17).
+    #[serde(default)]
+    pub logement: Option<LogementBati>,
     /// Incinérateur : on y brûle les corps (A-16) ; un par commune au plus.
     #[serde(default)]
     pub incinerateur: Option<Incinerateur>,
@@ -317,6 +320,19 @@ pub struct HopitalCampagne {
     pub rayon: f64,
 }
 
+/// Ce qu'une tente ou un abri modulaire a de plus qu'une autre construction (A-17) : ceux qui se
+/// tiennent autour, à l'arrêt, sont comptés dedans.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LogementBati {
+    /// Personnes abritées à la fois, au plus.
+    #[schemars(range(min = 1, max = 1000))]
+    pub places: u16,
+    /// Rayon où elle les prend, depuis son centre (m).
+    #[schemars(range(min = 1.0, max = 100.0))]
+    pub rayon: f64,
+}
+
 /// Ce qu'un emplacement d'avion a de plus qu'une autre construction.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -355,6 +371,12 @@ impl Construction {
                 erreurs.push(format!("hopital.lits = {} : de 1 à 1000", h.lits));
             }
             borne("hopital.rayon", h.rayon, 1.0, 1000.0, erreurs);
+        }
+        if let Some(l) = &self.logement {
+            if !(1..=1000).contains(&l.places) {
+                erreurs.push(format!("logement.places = {} : de 1 à 1000", l.places));
+            }
+            borne("logement.rayon", l.rayon, 1.0, 100.0, erreurs);
         }
         if !(1..=beta1_common::catalogue::MAX_NIVEAUX).contains(&self.niveaux) {
             erreurs.push(format!("niveaux = {} : de 1 à {}", self.niveaux, beta1_common::catalogue::MAX_NIVEAUX));
@@ -441,6 +463,7 @@ impl Construction {
                 },
             }),
             hopital: self.hopital.as_ref().map(|h| Hopital { lits: h.lits, rayon: h.rayon as f32 }),
+            logement: self.logement.as_ref().map(|l| Logement { places: l.places, rayon: l.rayon as f32 }),
             traitement: traitement.or(self.fosse.as_ref().map(FosseCommune::compiler)),
             remise: self.remise.map(|r| match r {
                 RemiseConstruction::Cratere => Remise::Cratere,
