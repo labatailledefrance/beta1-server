@@ -22,3 +22,7 @@ modele = "conteneur-20"
 [construction.solidite]
 points = 30000.0
 seuils = [8.0, 25.0]
+
+# Haut et solide : ils font jusqu'à 240 m de détour.
+[construction.obstacle]
+cout = 120

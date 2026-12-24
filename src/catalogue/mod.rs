@@ -19,7 +19,6 @@
 //! Les noms affichés du matériel, réels (HK416, Rafale…), sont dans ces textes, jamais dans le
 //! code (E-04) : en changer un ne touche que des données.
 
-pub mod emprises;
 pub mod mods;
 pub mod objets;
 mod plans;
@@ -129,16 +128,6 @@ pub struct Catalogue {
     pub donnees: beta1_common::catalogue::Catalogue,
     /// Affichage : envoyé au client, hors du hash d'état (hash d'affichage).
     pub affichage: Affichage,
-    /// Rayon (m) des dépôts bâtis, par type de construction. Hors du catalogue commun : le client
-    /// le reçoit avec chaque dépôt ouvert ([`crate::logistique::Depot`]), qui entre dans le hash d'état.
-    rayons_depots: BTreeMap<IdConstruction, f32>,
-}
-
-impl Catalogue {
-    /// Rayon (m) du dépôt qu'ouvre une construction de ce type, une fois bâtie ; `None` : aucun.
-    pub fn rayon_depot(&self, genre: IdConstruction) -> Option<f32> {
-        self.rayons_depots.get(&genre).copied()
-    }
 }
 
 /// Objet lu, avec son fichier.
@@ -956,19 +945,14 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         sante,
         textes,
     };
-    assembler(contenu, affichage, &objets, racine)
+    assembler(contenu, affichage, racine)
 }
 
 /// Catalogue des données compilées. Ce que la validation laisse passer, le décodage du client
 /// l'accepte : sinon, c'est un défaut du serveur.
-fn assembler(
-    contenu: Contenu,
-    affichage: aff::Contenu,
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    racine: &Path,
-) -> Result<Catalogue, Erreurs> {
+fn assembler(contenu: Contenu, affichage: aff::Contenu, racine: &Path) -> Result<Catalogue, Erreurs> {
     match (beta1_common::catalogue::Catalogue::new(contenu), Affichage::new(affichage)) {
-        (Ok(d), Ok(affichage)) => Ok(Catalogue { rayons_depots: rayons_depots(objets, &d), donnees: d, affichage }),
+        (Ok(d), Ok(affichage)) => Ok(Catalogue { donnees: d, affichage }),
         (d, a) => {
             let mut erreurs = Erreurs::default();
             for (refus, quoi) in [(d.is_err(), "catalogue"), (a.is_err(), "affichage")] {
@@ -1109,18 +1093,6 @@ fn compiler_formations(
         }
     }
     formations
-}
-
-/// Rayon des dépôts bâtis, par type de construction ([`Catalogue::rayon_depot`]).
-fn rayons_depots(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    donnees: &beta1_common::catalogue::Catalogue,
-) -> BTreeMap<IdConstruction, f32> {
-    let rayon = |id: &str, lu: &Lu| match &lu.objet {
-        Objet::Construction(c) => Some((donnees.id_construction(id)?, c.depot.as_ref()?.rayon as f32)),
-        _ => None,
-    };
-    objets.iter().filter_map(|((_, id), lu)| rayon(id, lu)).collect()
 }
 
 /// Chaque objet a son nom affiché ; sauf les styles, le marquage et les grands ouvrages, de
@@ -1427,6 +1399,8 @@ fn compiler_zombie(id: &str, z: &objets::Zombie) -> Result<TypeZombie, Vec<Strin
         souffle_letal: z.souffle_letal as f32,
         morsure_interieur: z.morsure_interieur as f32,
         coups: z.coups as f32,
+        entassement: z.entassement as f32,
+        escalade: z.escalade as f32,
     };
     if z.vitesse_course < z.vitesse_errance {
         e.push("vitesse_course inférieure à vitesse_errance".to_owned());

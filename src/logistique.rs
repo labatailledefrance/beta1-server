@@ -1008,8 +1008,9 @@ fn ouvrir_depots(
         .iter()
         .filter(|c| c.batie() && !ouverts.contains(&c.numero))
         .filter_map(|c| {
-            let four = catalogue.construction(c.genre)?.incinerateur.map(|_| Four { progres: 0.0 });
-            let rayon = if four.is_some() { RAYON_SOL } else { catalogue.rayon_depot(c.genre)? };
+            let t = catalogue.construction(c.genre)?;
+            let four = t.incinerateur.map(|_| Four { progres: 0.0 });
+            let rayon = if four.is_some() { RAYON_SOL } else { t.depot? };
             Some((c.numero, c.pos, rayon, four))
         })
         .collect();

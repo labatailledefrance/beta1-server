@@ -90,14 +90,40 @@ pub struct Terrain {
 pub struct Fermee {
     /// Son passage sans la construction, que la marée et les ponts continuent de changer.
     pub naturel: u8,
-    /// La construction coupe aussi la vue.
+    /// Ce que la construction oppose.
+    pub obstacle: Obstacle,
+}
+
+/// Ce qu'une construction bâtie oppose sur ses cases : à la vue, et aux zombies (A-05).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Obstacle {
+    /// Elle coupe la vue.
     pub vue: bool,
+    /// Hauteur de son sommet (cm) : ce que les zombies ont à monter.
+    pub hauteur: u16,
+    /// Coût de son franchissement dans leur chemin, en cases de rue.
+    pub cout: u16,
+    /// Allure d'un zombie qui la traverse, en centièmes de sa vitesse ; 0 : elle l'arrête.
+    pub allure: u8,
+}
+crate::etat::format::sauver_struct!(Obstacle { vue, hauteur, cout, allure });
+
+impl Obstacle {
+    /// Les deux sur la même case : le plus dur de chacun (une allure nulle arrête).
+    fn avec(self, o: Obstacle) -> Obstacle {
+        Obstacle {
+            vue: self.vue || o.vue,
+            hauteur: self.hauteur.max(o.hauteur),
+            cout: self.cout.max(o.cout),
+            allure: self.allure.min(o.allure),
+        }
+    }
 }
 
 impl Fermee {
     /// Passage de la case fermée : ni piéton ni zombie.
     fn passage(self) -> u8 {
-        (self.naturel & !(P_PIETON | P_ZOMBIE)) | if self.vue { P_BATI } else { 0 }
+        (self.naturel & !(P_PIETON | P_ZOMBIE)) | if self.obstacle.vue { P_BATI } else { 0 }
     }
 }
 
@@ -141,13 +167,13 @@ impl Terrain {
         };
     }
 
-    /// Des constructions bâties ferment les `cases` : ni piéton ni zombie, et la vue avec `vue`
-    /// (une case dont la vue est déjà coupée le reste).
-    pub fn fermer(&mut self, cases: &[u32], vue: bool) {
+    /// Des constructions bâties ferment les `cases` : ni piéton ni zombie, sauf ceux qui franchissent
+    /// l'`obstacle` (A-05), et la vue s'il la coupe ; il s'ajoute à celui qu'une autre y oppose déjà.
+    pub fn fermer(&mut self, cases: &[u32], obstacle: Obstacle) {
         for &k in cases {
             let Some(p) = self.passage.get_mut(k as usize) else { continue };
-            let f = self.fermees.entry(k).or_insert(Fermee { naturel: *p, vue: false });
-            f.vue |= vue;
+            let f = self.fermees.entry(k).or_insert(Fermee { naturel: *p, obstacle });
+            f.obstacle = f.obstacle.avec(obstacle);
             *p = f.passage();
         }
     }
@@ -428,6 +454,20 @@ impl Terrain {
 mod tests {
     use super::*;
 
+    const MUR: Obstacle = Obstacle { vue: false, hauteur: 100, cout: 40, allure: 0 };
+
+    #[test]
+    fn deux_obstacles_sur_une_case() {
+        let mut t = Terrain::mer(TileId { ix: 146, iy: 6836 });
+        t.passage[0] = P_ZOMBIE | P_PIETON;
+        t.fermer(&[0], Obstacle { allure: 20, cout: 4, ..MUR });
+        assert_eq!((t.passage[0], t.fermees[&0].obstacle.allure), (0, 20));
+        // Un mur plus haut que l'œil par-dessus : il arrête, et coupe la vue.
+        t.fermer(&[0], Obstacle { vue: true, hauteur: 250, ..MUR });
+        assert_eq!(t.fermees[&0].obstacle, Obstacle { vue: true, hauteur: 250, cout: 40, allure: 0 });
+        assert_eq!((t.passage[0], t.naturel(0)), (P_BATI, P_ZOMBIE | P_PIETON));
+    }
+
     #[test]
     fn eau_sous_un_pont_detruit_puis_repare() {
         use beta1_common::tile::codes::OCC_WATER;
@@ -443,7 +483,7 @@ mod tests {
         assert_eq!(t.passage[..2], [P_EAU, P_ZOMBIE | P_EAU | P_PIETON]);
         assert_eq!(t.ponts_detruits(&BTreeSet::from([7])), 0, "déjà de l'eau");
         // Une construction ferme la première : réparé, le pont ne la rouvre pas.
-        t.fermer(&[0], false);
+        t.fermer(&[0], MUR);
         assert_eq!(t.ponts_detruits(&BTreeSet::new()), 2, "réparé");
         assert_eq!(t.passage[..2], [P_TABLIER, debout]);
         t.rouvrir(&[0]);
@@ -483,7 +523,7 @@ mod tests {
         // Basse mer à -2 m : tout est découvert.
         assert_eq!(t.maree(-200), 3);
         assert_eq!(t.passage[..3], [P_ZOMBIE | P_PIETON; 3]);
-        t.fermer(&[1], true);
+        t.fermer(&[1], Obstacle { vue: true, ..MUR });
         // Mi-marée à +0,5 m : les deux premières couvertes, la construction reste.
         assert_eq!(t.maree(50), 2);
         assert_eq!(t.passage[..3], [P_ZOMBIE | P_EAU, P_BATI | P_EAU, P_ZOMBIE | P_PIETON]);

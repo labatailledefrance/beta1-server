@@ -25,6 +25,9 @@
 //! L'eau douce ne les arrête pas (A-08) : ils marchent au fond, ralentis (`facteur_eau` au
 //! catalogue), quelle que soit la profondeur, que les données ne donnent pas.
 //!
+//! Une construction ne les arrête que s'ils sont trop peu : entassés à son pied, ils montent
+//! dessus ([`entassement`], A-05).
+//!
 //! **Activation étalée** (A-01, P-04, F-02) : une tile qui entre en service se peuple par
 //! lots ([`LOT`] zombies par tick pour toutes les tiles), d'abord ses zombies rangés à sa
 //! dernière désactivation ([`rangees`]), puis ceux de son compteur. Une tile de 20 000
@@ -35,6 +38,7 @@
 pub mod batiments;
 pub mod champs;
 pub mod chasse;
+mod entassement;
 pub mod feu;
 mod instantane;
 pub mod placement;
@@ -49,8 +53,10 @@ use beta1_common::rng::{hash3, uniform};
 
 use crate::app::{DepartEnCours, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdZombie, TypeZombie};
-use crate::tiles::terrain::{self, P_EAU, P_ZOMBIE, Terrain};
+use crate::corps::Corps;
+use crate::tiles::terrain::{self, P_ZOMBIE, Terrain};
 use crate::tiles::{Donnees, MiseEnService, Rangement, TileActive, TilesActives};
+use entassement::Grimpeur;
 pub use stocks::Stocks;
 
 /// Zombies au plus par case de 2 m.
@@ -373,10 +379,7 @@ fn decision_errance(z: &Zombie, tz: &TypeZombie, terrain: &Terrain, tick: u64, g
     if (z.id as u64 + tick).is_multiple_of(tz.periode_cap as u64) {
         cap = uniform(hash3(graine, z.id as u64, tick)) * std::f32::consts::TAU;
     }
-    let mut v = tz.vitesse_errance;
-    if terrain::case(z.local).is_some_and(|k| terrain.passage[k] & P_EAU != 0) {
-        v *= tz.facteur_eau;
-    }
+    let mut v = tz.vitesse_errance * entassement::allure(z, tz, terrain);
     // Chacun sa vitesse, de -écart à +écart.
     v *= 1.0 - tz.ecart_vitesse + 2.0 * tz.ecart_vitesse * (z.id % 64) as f32 / 64.0;
     let (s, c) = cap.sin_cos();
@@ -401,10 +404,7 @@ fn ecarter(pente: [f32; 2], z: &Zombie, tz: &TypeZombie, tick: u64, graine: u64)
 
 /// Course dans la direction `dir` (unitaire, ou nulle : il attend).
 fn decision_de_course(z: &Zombie, tz: &TypeZombie, terrain: &Terrain, dir: [f32; 2]) -> Decision {
-    let mut v = tz.vitesse_course;
-    if terrain::case(z.local).is_some_and(|k| terrain.passage[k] & P_EAU != 0) {
-        v *= tz.facteur_eau;
-    }
+    let mut v = tz.vitesse_course * entassement::allure(z, tz, terrain);
     v *= 1.0 - tz.ecart_vitesse + 2.0 * tz.ecart_vitesse * (z.id % 64) as f32 / 64.0;
     let cap = if dir == [0.0; 2] { z.cap } else { dir[1].atan2(dir[0]) };
     Decision { cap, pas: [dir[0] * v * DT, dir[1] * v * DT] }
@@ -449,16 +449,31 @@ fn decider(
     });
 }
 
-/// Passage de tile demandé : (tile de départ, rang du zombie, arrivée, case de départ).
+/// Passage de tile demandé : (tile de départ, rang du zombie, arrivée, case de départ), et ce qu'il
+/// peut franchir de l'autre côté.
 struct Sortie {
     depart: Entity,
     rang: usize,
     arrivee: Pos,
     case: usize,
+    grimpeur: Grimpeur,
+}
+
+/// Un zombie entre-t-il sur la case `k` ? Praticable, ou fermée par un obstacle qu'il franchit
+/// (A-05) ; `grimpeur` n'est calculé que devant un obstacle.
+fn entre(terrain: &Terrain, k: usize, tz: &TypeZombie, grimpeur: impl FnOnce() -> Grimpeur) -> bool {
+    terrain.passage[k] & P_ZOMBIE != 0 || terrain.fermees.get(&(k as u32)).is_some_and(|f| grimpeur().passe(f, tz))
 }
 
 /// Phases 2 et 3 : déplacements dans l'ordre des tiles, puis passages de tile, triés.
-fn deplacer(actives: Res<TilesActives>, mut tiles: Query<(&TileActive, &mut Zombies)>) {
+fn deplacer(
+    actives: Res<TilesActives>,
+    catalogue: Res<Catalogue>,
+    corps: Res<Corps>,
+    mut tiles: Query<(&TileActive, &mut Zombies)>,
+) {
+    // Le genre vient du scénario, validé au chargement : toujours dans le catalogue.
+    let type_de = |z: &Zombie| &catalogue.zombies()[z.genre.0 as usize];
     let mut sorties: Vec<Sortie> = Vec::new();
     for &e in actives.0.values() {
         let Ok((tile, mut z)) = tiles.get_mut(e) else { continue };
@@ -467,6 +482,8 @@ fn deplacer(actives: Res<TilesActives>, mut tiles: Query<(&TileActive, &mut Zomb
         for (rang, (zombie, d)) in z.liste.iter_mut().zip(&z.decisions).enumerate() {
             zombie.cap = d.cap;
             let Some(k0) = terrain::case(zombie.local) else { continue };
+            // Devant un obstacle : sa hauteur et le tas à son pied, le même pour les trois pas essayés.
+            let mut devant: Option<Grimpeur> = None;
             let mut bouge = false;
             let mut sort = false;
             let mut fait = [0.0f32; 2];
@@ -476,14 +493,17 @@ fn deplacer(actives: Res<TilesActives>, mut tiles: Query<(&TileActive, &mut Zomb
                     continue;
                 }
                 let n = Pos { tile: tile.id, local: [zombie.local[0] + pas[0], zombie.local[1] + pas[1]] }.normalized();
+                let mut grimpeur =
+                    || *devant.get_or_insert_with(|| Grimpeur::new(zombie, tile.id, terrain, &z.occupation, &corps));
                 if n.tile != tile.id {
-                    sorties.push(Sortie { depart: e, rang, arrivee: n, case: k0 });
+                    let grimpeur = grimpeur();
+                    sorties.push(Sortie { depart: e, rang, arrivee: n, case: k0, grimpeur });
                     sort = true;
                     fait = pas;
                     break;
                 }
                 let Some(k1) = terrain::case(n.local) else { continue };
-                if terrain.passage[k1] & P_ZOMBIE == 0 || (k1 != k0 && z.occupation[k1] >= PAR_CASE) {
+                if (k1 != k0 && z.occupation[k1] >= PAR_CASE) || !entre(terrain, k1, type_de(zombie), grimpeur) {
                     continue;
                 }
                 z.occupation[k0] -= 1;
@@ -508,14 +528,15 @@ fn deplacer(actives: Res<TilesActives>, mut tiles: Query<(&TileActive, &mut Zomb
     let mut partis: Vec<(Entity, usize)> = Vec::new();
     for s in &sorties {
         let arrivee = actives.0.get(&s.arrivee.tile).copied();
-        let place = arrivee.and_then(|a| {
+        let tz = tiles.get(s.depart).ok().and_then(|(_, z)| z.liste.get(s.rang)).map(type_de);
+        let place = arrivee.zip(tz).and_then(|(a, tz)| {
             let (tile, z) = tiles.get(a).ok()?;
             // Tile qui se peuple, ou pleine : il attend au bord (A-01).
             if !z.accueille() {
                 return None;
             }
             let k1 = terrain::case(s.arrivee.local)?;
-            (tile.terrain.passage[k1] & P_ZOMBIE != 0 && z.occupation[k1] < PAR_CASE).then_some((a, k1))
+            (z.occupation[k1] < PAR_CASE && entre(&tile.terrain, k1, tz, || s.grimpeur)).then_some((a, k1))
         });
         let Ok((_, mut depart)) = tiles.get_mut(s.depart) else { continue };
         let Some((a, k1)) = place else {

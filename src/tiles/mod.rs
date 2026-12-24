@@ -94,16 +94,16 @@ pub struct TileDesactivee {
 }
 
 /// Cases d'une tile qu'une construction bâtie occupe (B-05) : elles perdent le passage
-/// des piétons et des zombies ; avec `vue`, elles coupent aussi la vue (élément plus
-/// haut que l'œil). Appliqué en phase Tiles du tick suivant.
+/// des piétons et des zombies, sauf ceux qui franchissent l'`obstacle` (A-05), et coupent la
+/// vue s'il la coupe. Appliqué en phase Tiles du tick suivant.
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
 pub struct Bloquer {
     /// Tile.
     pub tile: TileId,
     /// Indices des cases de 2 m (`j * 500 + i`).
     pub cases: Vec<u32>,
-    /// Les cases coupent aussi la vue.
-    pub vue: bool,
+    /// Ce que la construction y oppose.
+    pub obstacle: terrain::Obstacle,
 }
 
 /// Cases d'une tile que ne ferme plus une construction disparue (B-05) : elles reprennent leur
@@ -320,7 +320,7 @@ fn bloquer(
     }
     for b in baties.read() {
         let Some(mut tile) = actives.0.get(&b.tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
-        Arc::make_mut(&mut tile.terrain).fermer(&b.cases, b.vue);
+        Arc::make_mut(&mut tile.terrain).fermer(&b.cases, b.obstacle);
     }
 }
 
@@ -472,6 +472,6 @@ fn mettre_en_service(
 }
 
 crate::etat::format::sauver_newtype!(ActiverTile);
-crate::etat::format::sauver_struct!(Bloquer { tile, cases, vue });
+crate::etat::format::sauver_struct!(Bloquer { tile, cases, obstacle });
 crate::etat::format::sauver_struct!(Debloquer { tile, cases });
 crate::etat::format::sauver_struct!(PontsDetruits { ponts, detruits });

@@ -21,3 +21,7 @@ modele = "bremer"
 [construction.solidite]
 points = 60000.0
 seuils = [25.0, 70.0]
+
+# Le plus haut et le plus solide : ils font jusqu'à 400 m de détour.
+[construction.obstacle]
+cout = 200

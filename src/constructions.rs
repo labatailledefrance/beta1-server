@@ -45,8 +45,10 @@
 //! - **Une pose, une zone** ([`zone`]) : les chantiers d'une ligne ou d'un plan se bâtissent et
 //!   s'approvisionnent ensemble.
 //!
-//! Viendront : tirs directs sur les constructions, franchissement par entassement (A-05),
-//! remblai compté, engins du génie.
+//! Les zombies la franchissent en s'entassant à son pied, ou la traversent au ralenti si elle
+//! n'arrête personne (A-05, `zombies/entassement.rs`).
+//!
+//! Viendront : tirs directs sur les constructions, remblai compté, engins du génie.
 
 mod travaux;
 pub mod vie;
@@ -59,7 +61,7 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{ConstructionInitiale, IdConstruction, IdRessource, IdUnite, Remise, TypeConstruction};
 use beta1_common::codec::Reader;
-pub use beta1_common::emprise::{Emprise, TOLERANCE};
+pub use beta1_common::emprise::{EMPILE, Emprise, HAUTEUR_OEIL, TOLERANCE, genent};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::RefPiste;
 use beta1_common::protocol::{
@@ -70,12 +72,10 @@ use beta1_common::tile::sections::GRID;
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
-use crate::catalogue::emprises::genent;
-pub use crate::catalogue::emprises::par_dessus;
 use crate::etat::{Inscrire, Rang, relever_entites, reprendre_entites};
 use crate::explosions::{Crateres, RemiseFaite};
 use crate::logistique::{Demande, Service};
-use crate::tiles::terrain::{CASE, P_EAU, P_PIETON};
+use crate::tiles::terrain::{CASE, Obstacle, P_EAU, P_PIETON};
 use crate::tiles::{Bloquer, Debloquer, MiseEnService, TileActive, TilesActives};
 use crate::unites::{OrdreJoueur, ProchaineUnite, ReceptionOrdres};
 
@@ -91,10 +91,6 @@ pub const ECART_PLACE: f32 = 1.2;
 /// Rayon de la zone d'un ordre `Batir` donné en un point (m) : les chantiers ouverts dont le centre
 /// y est.
 pub const RAYON_ZONE: f32 = beta1_common::protocol::RAYON_ZONE as f32;
-/// Hauteur de l'œil (m) : un élément dont le haut la dépasse coupe la vue.
-pub const HAUTEUR_OEIL: f32 = 1.8;
-/// Écart de centre (m) sous lequel un élément est posé sur un autre.
-pub const EMPILE: f32 = 0.1;
 
 /// Une construction posée : un chantier tant que son travail n'est pas fait, bâtie ensuite.
 #[derive(Component, Debug, Clone, PartialEq)]
@@ -449,10 +445,10 @@ fn refermer(
     let mut baties: Vec<&Construction> = constructions.iter().filter(|c| c.batie()).collect();
     baties.sort_unstable_by_key(|c| c.numero);
     for c in baties {
-        let Some((vue, cases)) = catalogue.construction(c.genre).and_then(|t| cases_fermees(c, t)) else { continue };
+        let Some((mur, cases)) = catalogue.construction(c.genre).and_then(|t| cases_fermees(c, t)) else { continue };
         for (tile, k) in cases.into_iter().filter(|(t, _)| neuves.contains(t)) {
             let Some(mut t) = actives.0.get(&tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
-            Arc::make_mut(&mut t.terrain).fermer(&[k as u32], vue);
+            Arc::make_mut(&mut t.terrain).fermer(&[k as u32], mur);
         }
     }
 }
@@ -536,10 +532,10 @@ fn deployer(
         let nouvelle = Construction::nouvelle(prochaine.0, (x.genre, t), (pos, x.cap, x.niveau), true);
         let c = Construction { piste, commune, ..nouvelle };
         prochaine.0 += 1;
-        if let Some((vue, fermees)) = cases_fermees(&c, t) {
+        if let Some((mur, fermees)) = cases_fermees(&c, t) {
             for (id, case) in fermees {
                 if let Some(mut tile) = actives.0.get(&id).and_then(|&e| tiles.get_mut(e).ok()) {
-                    Arc::make_mut(&mut tile.terrain).fermer(&[case as u32], vue);
+                    Arc::make_mut(&mut tile.terrain).fermer(&[case as u32], mur);
                 }
             }
         }
@@ -582,10 +578,10 @@ fn poser_plateformes(
         }
         let c = Construction::nouvelle(prochaine.0, (p.plateforme, t), (p.pos, p.cap, 0), true);
         prochaine.0 += 1;
-        if let Some((vue, fermees)) = cases_fermees(&c, t) {
+        if let Some((mur, fermees)) = cases_fermees(&c, t) {
             for (id, case) in fermees {
                 if let Some(mut tile) = actives.0.get(&id).and_then(|&e| tiles.get_mut(e).ok()) {
-                    Arc::make_mut(&mut tile.terrain).fermer(&[case as u32], vue);
+                    Arc::make_mut(&mut tile.terrain).fermer(&[case as u32], mur);
                 }
             }
         }
@@ -803,15 +799,22 @@ fn centre_de_case(tile: TileId, k: usize) -> Pos {
     Pos { tile, local: [(i + 0.5) * CASE - 500.0, (j + 0.5) * CASE - 500.0] }
 }
 
-/// Cases que ferme une construction bâtie, et si elles coupent la vue ; `None` : aucune
-/// (un élément empilé plus bas que l'œil ne change rien au passage, déjà fermé dessous ;
-/// une construction franchissable, filet ou emplacement d'avion, ne ferme rien).
-pub fn cases_fermees(c: &Construction, t: &TypeConstruction) -> Option<(bool, Vec<(TileId, usize)>)> {
+/// Cases que ferme une construction bâtie, et ce qu'elle y oppose à la vue et aux zombies (A-05) :
+/// un élément empilé rend la pile plus haute. `None` : aucune (une construction franchissable, filet
+/// ou emplacement d'avion, ne ferme rien).
+pub fn cases_fermees(c: &Construction, t: &TypeConstruction) -> Option<(Obstacle, Vec<(TileId, usize)>)> {
     if t.franchissable || t.remise.is_some() {
         return None;
     }
-    let vue = t.hauteur * f32::from(c.niveau + 1) > HAUTEUR_OEIL;
-    (c.niveau == 0 || vue).then(|| (vue, Emprise::de(t, c.pos, c.cap).cases()))
+    let sommet = t.hauteur * f32::from(c.niveau + 1);
+    let obstacle = Obstacle {
+        vue: sommet > HAUTEUR_OEIL,
+        hauteur: (sommet * 100.0).round() as u16,
+        cout: t.obstacle.cout.saturating_mul(u16::from(c.niveau) + 1),
+        // Une allure infime traverse encore : jamais arrondie à 0, qui arrête.
+        allure: t.obstacle.traversee.map_or(0, |a| (a * 100.0).round().max(1.0) as u8),
+    };
+    Some((obstacle, Emprise::de(t, c.pos, c.cap).cases()))
 }
 
 /// Rouvre les cases que fermaient les constructions `parties` ; celles que les `restantes` ferment
@@ -832,17 +835,17 @@ fn rouvrir<'a>(
     for &(tile, k) in &ouvertes {
         par_tile.entry(tile).or_default().push(k as u32);
     }
-    let mut encore: BTreeMap<(TileId, bool), BTreeSet<u32>> = BTreeMap::new();
-    for (vue, cases) in restantes.filter(|c| c.batie()).filter_map(fermees) {
+    let mut encore: BTreeMap<(TileId, Obstacle), BTreeSet<u32>> = BTreeMap::new();
+    for (obstacle, cases) in restantes.filter(|c| c.batie()).filter_map(fermees) {
         for (tile, k) in cases.into_iter().filter(|x| ouvertes.contains(x)) {
-            encore.entry((tile, vue)).or_default().insert(k as u32);
+            encore.entry((tile, obstacle)).or_default().insert(k as u32);
         }
     }
     debloquer.write_batch(par_tile.into_iter().map(|(tile, cases)| Debloquer { tile, cases }));
-    bloquer.write_batch(encore.into_iter().map(|((tile, vue), k)| Bloquer {
+    bloquer.write_batch(encore.into_iter().map(|((tile, obstacle), k)| Bloquer {
         tile,
         cases: k.into_iter().collect(),
-        vue,
+        obstacle,
     }));
 }
 
@@ -919,11 +922,11 @@ fn reprendre(world: &mut World, r: &mut Reader) -> Result<(), String> {
         .filter(|c| c.batie())
         .filter_map(|c| catalogue.construction(c.genre).and_then(|t| cases_fermees(c, t)))
         .collect();
-    for (vue, cases) in fermees {
+    for (obstacle, cases) in fermees {
         for (tile, k) in cases {
             let Some(&e) = world.resource::<TilesActives>().0.get(&tile) else { continue };
             if let Some(mut t) = world.get_mut::<TileActive>(e) {
-                Arc::make_mut(&mut t.terrain).fermer(&[k as u32], vue);
+                Arc::make_mut(&mut t.terrain).fermer(&[k as u32], obstacle);
             }
         }
     }

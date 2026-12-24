@@ -19,7 +19,7 @@ use super::{EtapeIncineration, Gabarit, Mobile, Ordre, Unite};
 use crate::aeronefs::{Aeronef, Vol};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
-use crate::constructions::{Batisseur, Construction, Degager, Emprise, Ouvrage, par_dessus};
+use crate::constructions::{Batisseur, Construction, Degager, Emprise, Ouvrage};
 use crate::corps::Ramasseur;
 use crate::sante::{AU_TRAVAIL, Sante};
 
@@ -79,7 +79,7 @@ fn emprise_au_sol(catalogue: &Catalogue, a: &Aeronef, v: &Vol) -> Option<Emprise
 }
 
 /// Chantiers à bâtir dont des unités ou des aéronefs au sol occupent l'emprise, par numéro
-/// croissant ; pas ceux qui s'élèvent par-dessus eux ([`par_dessus`]).
+/// croissant ; pas ceux qui s'élèvent par-dessus eux (`TypeConstruction::par_dessus`).
 fn emprises_occupees(
     catalogue: &Catalogue,
     unites: &AuSol,
@@ -107,7 +107,7 @@ fn emprises_occupees(
         .filter_map(|c| {
             let t = catalogue.construction(c.genre)?;
             let emprise = Emprise::de(t, c.pos, c.cap);
-            let dedans = !par_dessus(t)
+            let dedans = !t.par_dessus()
                 && (positions.iter().any(|&(p, cap, g)| gene(&emprise, p, cap, g))
                     || au_sol.iter().any(|a| a.recouvre(&emprise)));
             dedans.then_some(Degager { chantier: c.numero, emprise })

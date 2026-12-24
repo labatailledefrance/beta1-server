@@ -33,3 +33,10 @@ morsure_interieur = 0.2
 # Coups portés à la construction qui l'arrête, points par seconde : les barres de vie des
 # constructions se lisent en secondes de coups d'un zombie.
 coups = 1.0
+# Entassement (A-05) : zombies et corps sur 100 m² au pied d'un obstacle pour monter dessus, par
+# mètre de hauteur au carré. Une quinzaine devant des sacs de sable, une trentaine devant 1,4 m ; un
+# mur de 2 m demande des corps en plus des zombies, qui ne tiennent qu'à trois par case de 2 m.
+# Hypothèse, à régler en jeu.
+entassement = 16.0
+# Allure en escaladant, en part de sa vitesse. Hypothèse, à régler en jeu.
+escalade = 0.25

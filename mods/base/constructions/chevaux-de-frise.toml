@@ -1,7 +1,7 @@
 #:schema ../../../schema/objet.schema.json
 # Chevaux de frise, un élément de 3 m (CONSTRUCTIONS.md, obstacles et défenses) : poutre et
-# piquets croisés en acier, mobiles et réutilisables. Il devrait ralentir sans arrêter (A-05, à
-# venir) ; pour l'instant il ferme le passage comme les autres. Bas : il ne coupe pas la vue.
+# piquets croisés en acier, mobiles et réutilisables. Il ralentit les zombies sans les arrêter
+# (A-05) ; il ferme le passage aux unités. Bas : il ne coupe pas la vue.
 # Bâti par toute l'infanterie (2026-12-13). Dimensions (celles du modèle), coût et
 # durée : hypothèses (D-06), masse d'acier à vérifier.
 [construction]
@@ -22,3 +22,11 @@ modele = "chevaux-de-frise"
 [construction.solidite]
 points = 1800.0
 seuils = [10.0, 30.0]
+# Réutilisable : on le relève en quelques secondes, et tout son acier ressert.
+demontage = 0.25
+recuperation = 1.0
+
+# Les zombies passent entre les piquets au tiers de leur vitesse.
+[construction.obstacle]
+cout = 3
+traversee = 0.33

@@ -1,7 +1,8 @@
 //! Constructions : pose d'un chantier ou d'une ligne, refus, bâtisseurs (et leur nombre),
 //! matériaux pris au dépôt, approvisionnement par camion, unités écartées de l'emprise,
 //! alerte de chantier bloqué, travail, cases fermées, empilement, déterminisme ; barre de vie
-//! entamée par les zombies et le souffle, destruction, réparation, démontage.
+//! entamée par les zombies et le souffle, destruction, réparation, démontage ; mur et barbelés
+//! franchis par les zombies (A-05).
 
 mod commun;
 
@@ -20,6 +21,7 @@ use beta1_server::app::{self, Monde, Tick};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::constructions::PoseJugee;
 use beta1_server::constructions::{Construction, Emprise};
+use beta1_server::corps::Corps;
 use beta1_server::determinisme::StateHash;
 use beta1_server::explosions::Tir;
 use beta1_server::logistique::Depot;
@@ -474,12 +476,22 @@ fn cap_du_groupe_au_depart() {
 }
 
 #[test]
+fn seuls_barbeles_et_chevaux_de_frise_se_traversent() {
+    let c = catalogue_avec(146_500.0, "");
+    let traversees = c.constructions().iter().filter(|t| t.obstacle.traversee.is_some());
+    assert_eq!(traversees.map(|t| t.id.as_str()).collect::<Vec<_>>(), ["chevaux-de-frise", "reseau-barbeles"]);
+    // Sans bloc `obstacle`, elle arrête les zombies, au coût par défaut.
+    let mur = c.construction(c.id_construction("essai-mur").unwrap()).unwrap();
+    assert_eq!((mur.obstacle.cout, mur.obstacle.traversee), (40, None));
+}
+
+#[test]
 fn seul_le_filet_se_pose_par_dessus() {
     let c = commun::base();
     let t = |id: &str| c.construction(c.id_construction(id).unwrap()).unwrap().clone();
-    assert!(beta1_server::constructions::par_dessus(&t("filet-de-camouflage")));
+    assert!(t("filet-de-camouflage").par_dessus());
     for id in ["tente", "zone-de-poser-helicoptere", "hopital-de-campagne", "emplacement-avion", "sacs-de-sable"] {
-        assert!(!beta1_server::constructions::par_dessus(&t(id)), "{id}");
+        assert!(!t(id).par_dessus(), "{id}");
     }
 }
 
@@ -675,26 +687,80 @@ fn ouvertes(a: &mut App, e: &Emprise) -> bool {
     ouverte
 }
 
+/// Des zombies de plus, dans cet `etat`, aux `places` de la tile, leur but au nord, en y = 126 ; sans
+/// humain (retirés), rien d'autre ne les attire.
+fn assaillants(a: &mut App, etat: zombies::Etat, places: &[[f32; 2]]) {
+    let humains: Vec<Entity> = a.world_mut().query_filtered::<Entity, With<Unite>>().iter(a.world()).collect();
+    for e in humains {
+        a.world_mut().despawn(e);
+    }
+    let genre = a.world().resource::<Catalogue>().id_zombie("ordinaire").unwrap();
+    let e = a.world().resource::<TilesActives>().0[&T];
+    let mut z = a.world_mut().get_mut::<Zombies>(e).unwrap();
+    for (k, &local) in places.iter().enumerate() {
+        let mut zombie = Zombie::new(ASSAILLANT + k as u32, genre, local, 0.0);
+        (zombie.etat, zombie.but, zombie.fin) = (etat, Pos { tile: T, local: [local[0], 126.0] }, 1_000_000);
+        z.occupation[beta1_server::tiles::terrain::case(local).unwrap()] += 1;
+        z.liste.push(zombie);
+    }
+}
+
+/// Numéro du premier des [`assaillants`].
+const ASSAILLANT: u32 = 90_000;
+
+/// Assaillants passés au nord du mur (y de 118 à 122, cases entières).
+fn passes(a: &App) -> usize {
+    let e = a.world().resource::<TilesActives>().0[&T];
+    let z = a.world().get::<Zombies>(e).unwrap();
+    z.liste.iter().filter(|z| z.id >= ASSAILLANT && z.local[1] > 122.0).count()
+}
+
+#[test]
+fn assez_entasses_les_zombies_passent_le_mur() {
+    // Le mur haut de 1 m demande seize zombies ou corps sur 100 m² à son pied (A-05).
+    let trois = [[-1.0, 117.5], [0.5, 117.5], [1.0, 117.5]];
+    // Trois zombies, et vingt corps devant chaque moitié du mur : ils montent dessus et passent tous.
+    let mut a = monde_bati();
+    assaillants(&mut a, zombies::Etat::Chasse, &trois);
+    let mut corps = a.world_mut().resource_mut::<Corps>();
+    for x in [-1.0, 1.0] {
+        corps.deposer(Pos { tile: T, local: [x, 117.5] }, 20, 0);
+    }
+    app::avancer_de(&mut a, 20 * 20);
+    assert_eq!(passes(&a), 3);
+    // Sans les corps, le mur les arrête.
+    let mut a = monde_bati();
+    assaillants(&mut a, zombies::Etat::Chasse, &trois);
+    app::avancer_de(&mut a, 20 * 20);
+    assert_eq!(passes(&a), 0);
+    // Dix-huit zombies, trois par case : le premier rang passe sur le dos des autres.
+    let mut a = monde_bati();
+    let foule: Vec<[f32; 2]> = (0..18).map(|k| [(k % 6) as f32 * 0.6 - 1.5, 117.0 - (k / 6) as f32 * 2.0]).collect();
+    assaillants(&mut a, zombies::Etat::Chasse, &foule);
+    app::avancer_de(&mut a, 20 * 20);
+    assert!(passes(&a) >= 3, "{} passés", passes(&a));
+}
+
+#[test]
+fn les_barbeles_ralentissent_les_zombies() {
+    // Même place que le mur, sur 10 m : 4 m de cases à traverser au cinquième de leur vitesse.
+    let mut a = monde_avec(2, 146_500.0, &BATIES.replacen("essai-mur", "reseau-barbeles", 1));
+    assaillants(&mut a, zombies::Etat::Chasse, &[[-1.0, 117.5], [0.5, 117.5], [1.0, 117.5]]);
+    app::avancer_de(&mut a, 20 * 4);
+    assert_eq!(passes(&a), 0, "sans eux, ils seraient déjà passés");
+    app::avancer_de(&mut a, 20 * 10);
+    assert_eq!(passes(&a), 3);
+    // Ils les ont écrasés en passant.
+    let vie = constructions(&mut a)[0].vie;
+    assert!(vie < 1.0 && vie > 0.9, "{vie}");
+}
+
 #[test]
 fn les_zombies_en_chasse_frappent_le_mur_qui_les_arrete() {
-    // Trois zombies au pied du mur, leur but 6 m derrière ; sans humain (retirés), rien d'autre ne
-    // les attire. En chasse, ils le frappent ; en errance, non.
+    // Trois zombies au pied du mur, leur but 6 m derrière. En chasse, ils le frappent ; en errance, non.
     for (etat, frappe) in [(zombies::Etat::Chasse, true), (zombies::Etat::Errance, false)] {
         let mut a = monde_bati();
-        let humains: Vec<Entity> = a.world_mut().query_filtered::<Entity, With<Unite>>().iter(a.world()).collect();
-        for e in humains {
-            a.world_mut().despawn(e);
-        }
-        let genre = a.world().resource::<Catalogue>().id_zombie("ordinaire").unwrap();
-        let e = a.world().resource::<TilesActives>().0[&T];
-        let mut z = a.world_mut().get_mut::<Zombies>(e).unwrap();
-        for (k, x) in [-1.0f32, 0.5, 1.0].into_iter().enumerate() {
-            let local = [x, 117.5];
-            let mut zombie = Zombie::new(90_000 + k as u32, genre, local, 0.0);
-            (zombie.etat, zombie.but, zombie.fin) = (etat, Pos { tile: T, local: [x, 126.0] }, 1_000_000);
-            z.occupation[beta1_server::tiles::terrain::case(local).unwrap()] += 1;
-            z.liste.push(zombie);
-        }
+        assaillants(&mut a, etat, &[[-1.0, 117.5], [0.5, 117.5], [1.0, 117.5]]);
         app::avancer_de(&mut a, 20 * 10);
         let c = constructions(&mut a);
         assert_eq!(c.len(), 3);

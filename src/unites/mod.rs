@@ -885,10 +885,7 @@ fn ecarter(
     let emprises: Vec<Emprise> = constructions
         .iter()
         .filter_map(|c| {
-            catalogue
-                .construction(c.genre)
-                .filter(|t| !crate::constructions::par_dessus(t))
-                .map(|t| Emprise::de(t, c.pos, c.cap))
+            catalogue.construction(c.genre).filter(|t| !t.par_dessus()).map(|t| Emprise::de(t, c.pos, c.cap))
         })
         .collect();
     let praticable = |p: Pos| {
