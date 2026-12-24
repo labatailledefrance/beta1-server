@@ -129,3 +129,11 @@ brulure_zombie = 6.0
 avance_maree = 1200.0
 profondeur_noyade = 1.3
 delai_noyade = 300.0
+
+# Feu (A-06) : une unité sans ordre s'écarte d'un feu à moins de 25 m (rayonnement, fumée, brandons).
+# À pied dans les flammes, on est brûlé en quelques secondes. Un bâtiment qui s'effondre projette ses
+# débris à 10 m de ses murs. Ordres de grandeur, à vérifier.
+distance_feu = 25.0
+risque_brulure = 0.15
+rayon_effondrement = 10.0
+risque_effondrement = 0.5

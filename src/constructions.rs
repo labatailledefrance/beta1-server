@@ -75,7 +75,7 @@ use crate::catalogue::Catalogue;
 use crate::etat::{Inscrire, Rang, relever_entites, reprendre_entites};
 use crate::explosions::{Crateres, RemiseFaite};
 use crate::logistique::{Demande, Service};
-use crate::tiles::terrain::{CASE, Obstacle, P_EAU, P_PIETON};
+use crate::tiles::terrain::{CASE, Obstacle, a_pied};
 use crate::tiles::{Bloquer, Debloquer, FermerLu, MiseEnService, TerrainsLus, TileActive, TilesActives};
 use crate::unites::{OrdreJoueur, ProchaineUnite, ReceptionOrdres};
 
@@ -421,8 +421,7 @@ impl Plugin for ConstructionsPlugin {
 /// Une case où l'on peut poser un élément au sol : terre où l'on marche, hors de l'eau, même
 /// fermée par une construction voisine (un élément accolé y déborde).
 fn case_constructible(tile: &TileActive, k: usize) -> bool {
-    let p = tile.terrain.naturel(k as u32);
-    p & P_PIETON != 0 && p & P_EAU == 0
+    a_pied(tile.terrain.naturel(k as u32))
 }
 
 /// Tiles d'un monde neuf où le scénario pose des constructions : celles de leurs emprises.

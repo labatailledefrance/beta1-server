@@ -52,10 +52,9 @@ pub mod stocks;
 use bevy::prelude::*;
 
 use beta1_common::geo::Pos;
-use beta1_common::protocol::TICKS_PER_SECOND;
 use beta1_common::rng::{hash3, uniform};
 
-use crate::app::{DepartEnCours, Phase, ScenarioEnCours, Tick};
+use crate::app::{DT, DepartEnCours, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdZombie, TypeZombie};
 use crate::corps::Corps;
 use crate::tiles::terrain::{self, P_ZOMBIE, Terrain};
@@ -72,8 +71,6 @@ pub const CAPACITE: usize = 65_000;
 /// Zombies placés ou remis à leur place par tick, toutes tiles confondues (P-04 : une
 /// activation étalée ne dépasse pas 3 ms par tick).
 pub const LOT: u32 = 1_000; // analyse: autorise duree-en-ticks : un nombre de zombies, pas une durée
-/// Durée d'un tick (s).
-pub const DT: f32 = 1.0 / TICKS_PER_SECOND as f32;
 
 /// État d'un zombie.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -316,8 +313,7 @@ impl Plugin for ZombiesPlugin {
                     crate::etat::lus::<crate::incendies::Fumee>,
                     migration::noter,
                     // Seuls les zombies déjà entrés, qui ont essuyé les tirs de la seconde, mordent.
-                    batiments::abattre,
-                    batiments::mordre,
+                    (batiments::perir, batiments::abattre, batiments::mordre).chain(),
                     batiments::entrer,
                     chasse::contacts.in_set(chasse::Contacts),
                 )

@@ -13,6 +13,8 @@
 //! devient zombie au bout du délai, comme dehors, devant la porte : il entre aussitôt
 //! s'il reste des humains.
 //!
+//! Un bâtiment perdu (brûlé ou effondré) emporte les zombies qui y étaient entrés ([`perir`]).
+//!
 //! Quand un bâtiment n'a plus d'humains (morts, zombifiés ou sortis), ses zombies en
 //! **sortent aussitôt**, devant la porte, en chasse ([`sortir`]).
 
@@ -25,6 +27,7 @@ use beta1_common::rng::{hash3, uniform};
 
 use super::{Etat, ProchainZombie, Zombie, Zombies};
 use crate::app::{ScenarioEnCours, Tick};
+use crate::batiments::BatimentPerdu;
 use crate::catalogue::{Catalogue, IdZombie};
 use crate::tiles::terrain;
 use crate::tiles::{TileActive, TilesActives};
@@ -136,6 +139,29 @@ pub fn abattre(
             tombes.write(crate::corps::Tombe { pos, nombre: 1 });
         }
         compte.0 += 1;
+    }
+}
+
+/// Les zombies entrés dans un bâtiment perdu à ce tick y meurent avec ses occupants : leurs corps
+/// sont devant la porte, comptés avec les autres abattus.
+pub fn perir(
+    occupants: Query<(&Unite, &Mobile, &Dedans)>,
+    mut lus: MessageReader<BatimentPerdu>,
+    mut dedans: ResMut<ZombiesDedans>,
+    mut compte: ResMut<super::chasse::Abattus>,
+    mut tombes: MessageWriter<crate::corps::Tombe>,
+) {
+    let perdus: Vec<(TileId, u64)> = lus.read().map(|b| (b.tile, b.batiment)).collect();
+    if perdus.is_empty() || dedans.0.is_empty() {
+        return;
+    }
+    let portes = portes(&occupants);
+    for cle in perdus {
+        let Some(liste) = dedans.0.remove(&cle).filter(|l| !l.is_empty()) else { continue };
+        if let Some(&pos) = portes.get(&cle) {
+            tombes.write(crate::corps::Tombe { pos, nombre: liste.len() as u16 });
+        }
+        compte.0 += liste.len() as u64;
     }
 }
 

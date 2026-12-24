@@ -98,6 +98,9 @@ pub fn tick_duration() -> Duration {
     Duration::from_secs(1) / TICKS_PER_SECOND
 }
 
+/// Durée d'un tick (s).
+pub const DT: f32 = 1.0 / TICKS_PER_SECOND as f32;
+
 /// Paliers de la cadence du temps, en pour cent du temps réel (A-02).
 pub const PALIERS: [u8; 4] = [100, 50, 25, 12];
 

@@ -26,13 +26,12 @@ use bevy::prelude::*;
 use beta1_common::geo::Pos;
 use beta1_common::rng::{hash3, uniform};
 
-use crate::app::{Phase, ScenarioEnCours, Tick};
+use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdBombe};
 use crate::etat::Inscrire;
 use crate::sante::Sante;
 use crate::tiles::{ActiverTile, PERIODE_DEMANDE};
 use crate::unites::{Mobile, ProchaineUnite, Unite};
-use crate::zombies::DT;
 
 /// Une bombe larguée par un aéronef (phase Mouvement), ou un obus tiré par une pièce
 /// d'artillerie (phase Combat, avant [`Explosions`]).

@@ -8,7 +8,8 @@ use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::Consigne;
-use beta1_server::app::{self, Tick};
+use beta1_server::app::{self, Tick, secondes};
+use beta1_server::batiments::{BatimentPerdu, BatimentsTile, FeuxBatiments};
 use beta1_server::commandement::Organigramme;
 use beta1_server::determinisme::StateHash;
 use beta1_server::tiles::terrain::Batiment;
@@ -286,4 +287,53 @@ fn le_groupe_reduit_de_moitie_s_abrite_devant_un_seul_zombie() {
         assert_eq!(o.iter().all(|o| matches!(o, Ordre::Entrer { batiment: BATIMENT, .. })), abrite, "{o:?}");
         assert!(abrite || o.iter().all(|o| *o == Ordre::Tenir), "{o:?}");
     }
+}
+
+/// Le bâtiment d'essai, connu du feu : une maçonnerie, à 4 m au nord de sa porte.
+fn connu_du_feu(a: &mut App) -> Pos {
+    let centre = porte().offset([0.0, 10.0]);
+    let b = BatimentsTile::new(vec![BATIMENT], vec![centre.local], vec![6.0], vec![2]);
+    a.world_mut().resource_mut::<FeuxBatiments>().tiles.insert(T, b);
+    centre
+}
+
+/// Un bâtiment en feu s'évacue : ses occupants en sortent et s'en écartent, sans perte ; personne n'y
+/// entre plus.
+#[test]
+fn un_batiment_en_feu_s_evacue() {
+    let mut a = quatre_dedans(2);
+    let centre = connu_du_feu(&mut a);
+    let tick = a.world().resource::<Tick>().0;
+    a.world_mut().resource_mut::<FeuxBatiments>().programmer(tick + 1, T, 0, false);
+    app::avancer_de(&mut a, secondes(6));
+    assert_eq!(a.world().resource::<FeuxBatiments>().en_feu, 1);
+    assert!(dedans(&mut a).is_empty());
+    app::avancer_de(&mut a, secondes(60));
+    let mut q = a.world_mut().query::<&Mobile>();
+    let ecarts: Vec<f32> = q.iter(a.world()).map(|m| m.pos.distance(centre) - 6.0).collect();
+    assert!(ecarts.len() == 8 && ecarts.iter().all(|d| *d >= 24.0), "{ecarts:?}");
+    let tous = numeros(&mut a);
+    ordonner(&mut a, tous, Consigne::Entrer { tile: T, batiment: BATIMENT });
+    for _ in 0..30 {
+        app::avancer_de(&mut a, secondes(1));
+        assert!(dedans(&mut a).is_empty());
+    }
+    assert!(ordres(&mut a).iter().all(|o| !matches!(o, Ordre::Entrer { .. })));
+}
+
+/// Un bâtiment perdu emporte ses occupants et les zombies qui y étaient entrés.
+#[test]
+fn un_batiment_perdu_emporte_ceux_qui_y_sont() {
+    let mut a = quatre_dedans(2);
+    let occupants: Vec<u32> = dedans(&mut a).iter().map(|x| x.0).collect();
+    zombies_a_la_porte(&mut a, 30);
+    app::avancer_de(&mut a, 2);
+    let (n, avant) = (entres(&a), a.world().resource::<Abattus>().0);
+    assert!(n > 0, "des zombies entrés");
+    let centre = porte().offset([0.0, 10.0]);
+    a.world_mut().write_message(BatimentPerdu { tile: T, batiment: BATIMENT, centre, rayon: 6.0, effondre: true });
+    app::avancer_de(&mut a, 1);
+    let restent = numeros(&mut a);
+    assert!(restent.len() == 4 && restent.iter().all(|x| !occupants.contains(x)), "{restent:?}");
+    assert!(a.world().resource::<Abattus>().0 - avant >= u64::from(n));
 }

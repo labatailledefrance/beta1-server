@@ -191,8 +191,13 @@ pub fn tile_communes(t: TileId, ouest: u32, est: u32) -> Vec<u8> {
 
 /// Tile toute de végétation `veg`, praticable partout.
 pub fn tile_foret(t: TileId, veg: u8) -> Vec<u8> {
+    tile_lisiere(t, veg, GRID)
+}
+
+/// Tile praticable partout : végétation `veg` à l'ouest (cases i < `lisiere`), terre nue à l'est.
+pub fn tile_lisiere(t: TileId, veg: u8, lisiere: usize) -> Vec<u8> {
     let bits = vec![0xFFu8; BITMAP_LEN];
-    let occupation = vec![veg; CELLS];
+    let occupation: Vec<u8> = (0..CELLS).map(|k| if k % GRID < lisiere { veg } else { 0 }).collect();
     let h =
         Header { zone: t.zone(), ix: t.zone_ix(), iy: t.iy, flags: 3, built_share: 0, inhabitants: 0, buildings: 0 };
     tile::encode(&h, &[section(SectionId::Passable, &bits), section(SectionId::Occupation, &occupation)])

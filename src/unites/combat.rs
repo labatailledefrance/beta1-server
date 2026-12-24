@@ -70,13 +70,13 @@ use beta1_common::vue::Conditions;
 
 use super::{Intention, Mobile, Unite};
 use crate::aeronefs::{Aeronef, Vol};
-use crate::app::{ScenarioEnCours, Tick};
+use crate::app::{DT, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdArme, MAX_MUNITIONS_ARME, TypeArme};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::routes::grille::Grille;
 use crate::tiles::terrain::P_BATI;
 use crate::tiles::{TileActive, TilesActives};
-use crate::zombies::{DT, Etat, Zombies};
+use crate::zombies::{Etat, Zombies};
 
 /// Zombies candidats au plus, les plus proches, pour la ligne de vue.
 const CANDIDATS: usize = 6;

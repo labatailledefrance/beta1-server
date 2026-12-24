@@ -44,7 +44,7 @@ use beta1_common::protocol::PhaseVol;
 
 use super::pont::{self, Appontage, SurPont};
 use super::{Aeronef, BruitRotor, Emport, OrdreVol, Reservoir, Vol, vers};
-use crate::app::Tick;
+use crate::app::{DT, Tick};
 use crate::catalogue::{Catalogue, Gabarit, IdBombe, IdConstruction, TypeAeronef, VoilureFixe};
 use crate::constructions::Construction;
 use crate::frappes::Largage;
@@ -52,7 +52,6 @@ use crate::meteo::{Horloge, Meteo};
 use crate::navires::{Nage, Navire};
 use crate::tiles::terrain::{Piste, Terrain, pistes_autour};
 use crate::tiles::{ActiverTile, Terrains, TileActive, TilesActives, autour};
-use crate::zombies::DT;
 
 /// Distance du point d'approche finale au seuil de piste (m).
 pub const FINALE: f32 = 10_000.0;
