@@ -15,7 +15,7 @@ use bevy::prelude::*;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{PhaseVol, cap_octet};
 
-use super::{EtapeIncineration, Gabarit, Mobile, Ordre, Unite};
+use super::{EtapeCorps, Gabarit, Mobile, Ordre, Unite};
 use crate::aeronefs::{Aeronef, Vol};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
@@ -116,14 +116,14 @@ fn emprises_occupees(
 }
 
 /// L'unité ramasse des corps là où elle est : elle décontamine une zone (A-16), ou cherche un
-/// corps pour un incinérateur ; apte, et arrivée.
+/// corps pour un site de traitement ; apte, et arrivée.
 fn ramasseur(u: &Unite, m: &Mobile, o: &Ordre, s: &Sante) -> Option<Ramasseur> {
     if !s.peut_travailler() {
         return None;
     }
     let (zone, but) = match *o {
         Ordre::Decontaminer { zone, but: Some(b) } => (Some(zone), b),
-        Ordre::Incinerer { etape: EtapeIncineration::Cherche, but: Some(b), .. } => (None, b),
+        Ordre::TraiterCorps { etape: EtapeCorps::Cherche, but: Some(b), .. } => (None, b),
         _ => return None,
     };
     (m.pos.distance(but) < AU_TRAVAIL).then_some(Ramasseur { unite: u.numero, zone, but })

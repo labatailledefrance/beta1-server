@@ -127,6 +127,7 @@ construction-sacs-de-sable = Mur de sacs de sable
 construction-reseau-barbeles = Réseau de barbelés
 construction-chevaux-de-frise = Chevaux de frise
 construction-incinerateur = Incinérateur
+construction-fosse-commune = Fosse commune
 construction-tente = Tente
 construction-filet-de-camouflage = Filet de camouflage
 construction-tour-de-guet = Tour de guet

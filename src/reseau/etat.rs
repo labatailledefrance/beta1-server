@@ -19,7 +19,7 @@ use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
     AeronefVue, AlerteVue, BatimentVue, CargaisonVue, ConteneurVue, CorpsTile, DepotVue, EmballeVue, EtapeFret,
-    ExplosionVue, FeuTile, FretVue, MAX_CONTENEURS_VUS, MAX_LOTS, MAX_LOTS_CONTENEUR, MAX_PASSAGERS_VUS,
+    ExplosionVue, FeuTile, FosseVue, FretVue, MAX_CONTENEURS_VUS, MAX_LOTS, MAX_LOTS_CONTENEUR, MAX_PASSAGERS_VUS,
     MAX_STOCKS_DEPOT, MunitionVue, NavireVue, PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX, ServerMessage, TirVue,
     cap_octet,
 };
@@ -392,6 +392,7 @@ fn voir_logistique(
                 rayon: d.rayon,
                 mairie: d.mairie,
                 navire: d.navire,
+                fosse: d.traites.and_then(|x| Some(FosseVue { corps: x.corps, capacite: x.capacite? })),
                 stocks: lots_vus(&d.stocks, MAX_STOCKS_DEPOT),
                 emballes: emballes_vus(&d.emballes, MAX_STOCKS_DEPOT),
                 conteneurs: conteneurs_vus(&d.conteneurs),

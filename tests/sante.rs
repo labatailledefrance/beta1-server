@@ -1,6 +1,6 @@
 //! Santé, moral et usure (A-16 à A-18) : provisions de l'inventaire (D-05) complétées au dépôt et
 //! alerte sans dépôt, blessé grave opéré à l'hôpital de campagne ou mort sans lui, pansement par
-//! l'infirmier, débandade, décontamination, mises à jour étalées sur la seconde, déterminisme.
+//! l'infirmier, débandade, perte du chef, décontamination, mises à jour étalées sur la seconde, déterminisme.
 
 mod commun;
 
@@ -16,7 +16,7 @@ use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::corps::{Corps, Tombe};
 use beta1_server::determinisme::StateHash;
 use beta1_server::logistique::Depot;
-use beta1_server::sante::{self, Blesse, Blessure, PERIODE, Sante, UnitePerdue, creneau};
+use beta1_server::sante::{self, Blesse, Blessure, Deces, PERIODE, Sante, UnitePerdue, creneau};
 use beta1_server::unites::{OrdreJoueur, Unite};
 use commun::alertes;
 
@@ -308,6 +308,31 @@ fn chacun_a_son_tick_dans_la_seconde() {
         avant = apres;
     }
     assert!(vus.iter().all(|&x| x == 2), "{vus:?}");
+}
+
+#[test]
+fn la_perte_du_chef_pese_plus_que_celle_d_un_ami() {
+    /// Chef du groupe, puis son second dans l'ordre de commandement.
+    const CHEF: u32 = 1;
+    const SECOND: u32 = 2;
+    let mut a = monde(2);
+    let precision = |a: &mut App, n| sante(a, n).unwrap().precision;
+    assert!(precision(&mut a, SECOND) > 1.0, "le chef à portée améliore le tir de son groupe");
+    assert_eq!((precision(&mut a, CHEF), precision(&mut a, ISOLE)), (1.0, 1.0), "pas le sien, ni d'un isolé");
+    a.world_mut().write_message(Deces { unite: CHEF });
+    app::avancer_de(&mut a, 3 * PERIODE);
+    let v = santes(&mut a);
+    let de = |n: u32| v.iter().find(|x| x.0 == n).unwrap().1;
+    for n in SECOND..ISOLE {
+        // 0,15 de moral perdu et 0,08 d'usure (base), à peine repris par trois secondes de repos.
+        let s = de(n);
+        assert!((0.84..0.86).contains(&s.moral) && (0.07..0.09).contains(&s.usure), "{n} : {s:?}");
+    }
+    let voisin = de(INFIRMIER);
+    assert!((0.94..0.96).contains(&voisin.moral), "d'un autre groupe : un ami tué près de lui, {voisin:?}");
+    assert_eq!(de(ISOLE).moral, 1.0, "trop loin");
+    // Le second commande : il n'a plus de chef, les autres en ont un.
+    assert!(de(SECOND).precision == 1.0 && de(3).precision > 1.0);
 }
 
 #[test]

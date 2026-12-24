@@ -1317,6 +1317,17 @@
             }
           ]
         },
+        "fosse": {
+          "description": "Fosse commune : elle reçoit les corps (A-16), jusqu'à être pleine ; on ne la démonte pas.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FosseCommune"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "franchissable": {
           "description": "Bâtie, elle ne ferme pas le passage et ne coupe pas la vue (filet de camouflage,\nemplacement d'avion).",
           "type": "boolean",
@@ -2004,6 +2015,47 @@
         "y"
       ]
     },
+    "FosseCommune": {
+      "description": "Ce qu'une fosse commune a de plus qu'une autre construction (A-16) : un incinérateur sans feu ni\nfumée, qui pèse moins sur le moral, mais se remplit.",
+      "type": "object",
+      "properties": {
+        "capacite": {
+          "description": "Corps qu'elle reçoit au plus.",
+          "type": "integer",
+          "format": "uint32",
+          "maximum": 1000000,
+          "minimum": 1
+        },
+        "debit": {
+          "description": "Corps mis en terre par heure, au plus.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 0.1
+        },
+        "moral": {
+          "description": "Moral perdu par ses équipes, en multiple de `moral_corps_par_heure` (objet `sante`).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "portee": {
+          "description": "Distance où ses équipes cherchent les corps, dans sa commune (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 50000.0,
+          "minimum": 10.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "capacite",
+        "debit",
+        "portee",
+        "moral"
+      ]
+    },
     "Fret": {
       "description": "Fret d'un véhicule logistique (D-05). Valeurs publiques approchées, à vérifier (D-06).",
       "type": "object",
@@ -2447,6 +2499,20 @@
           "maximum": 10000.0,
           "minimum": 0.1
         },
+        "fumee": {
+          "description": "Portée de sa fumée par temps calme, tant qu'il brûle (m) : elle attire les zombies.",
+          "type": "number",
+          "format": "double",
+          "maximum": 20000.0,
+          "minimum": 0.0
+        },
+        "moral": {
+          "description": "Moral perdu par ses équipes, en multiple de `moral_corps_par_heure` (objet `sante`).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
         "portee": {
           "description": "Distance où ses équipes cherchent les corps, dans sa commune (m).",
           "type": "number",
@@ -2458,7 +2524,9 @@
       "additionalProperties": false,
       "required": [
         "debit",
-        "portee"
+        "portee",
+        "fumee",
+        "moral"
       ]
     },
     "Inventaire": {
@@ -3506,7 +3574,7 @@
           "minimum": 0.0
         },
         "moral_corps_par_heure": {
-          "description": "Moral perdu par heure de manipulation des corps.",
+          "description": "Moral perdu par heure de manipulation des corps ; un site de traitement le multiplie.",
           "type": "number",
           "format": "double",
           "maximum": 10.0,
@@ -5466,7 +5534,7 @@
           "minimum": 0.1
         },
         "rayon_fumee": {
-          "description": "Distance sous laquelle une fumée l'attire (m).",
+          "description": "Distance sous laquelle la fumée d'un incendie l'attire, par temps calme (m).",
           "type": "number",
           "format": "double",
           "maximum": 20000.0,
@@ -5492,6 +5560,13 @@
           "format": "double",
           "maximum": 1000.0,
           "minimum": 1.0
+        },
+        "vent_fumee": {
+          "description": "Vent (m/s) à partir duquel une fumée porte deux fois plus loin sous le vent, et plus du tout contre lui.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
         },
         "vitesse_course": {
           "description": "Vitesse de course, en chasse (m/s).",
@@ -5543,6 +5618,7 @@
         "rayon_relais",
         "fraicheur_alerte",
         "rayon_fumee",
+        "vent_fumee",
         "duree_attirance",
         "rayon_contact",
         "delai_zombification",

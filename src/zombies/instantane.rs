@@ -8,7 +8,7 @@ use beta1_common::codec::Reader;
 use beta1_common::geo::TileId;
 
 use super::champs::{Champs, ChampsSauves};
-use super::chasse::{Abattus, Bruits};
+use super::chasse::{Abattus, Bruit, Bruits};
 use super::feu::Pertes;
 use super::rangees::Rangees;
 use super::{Peuplement, ProchainZombie, Stocks, Zombie, Zombies, batiments::ZombiesDedans};
@@ -19,6 +19,7 @@ use crate::tiles::{TileActive, TilesActives};
 
 sauver_newtype!(ProchainZombie, Abattus, Bruits, ZombiesDedans);
 sauver_struct!(Pertes { souffle, brules, enflammes });
+sauver_struct!(Bruit { de, portee, tick, derive });
 
 /// Zombies d'une tile active : ceux en place, ceux sans place, et le peuplement en cours.
 type DeTile = (Vec<Zombie>, u32, Option<Peuplement>);

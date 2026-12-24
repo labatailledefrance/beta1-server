@@ -733,7 +733,7 @@ fn appliquer_ordres(
                 | Consigne::Batir { .. }
                 | Consigne::Approvisionner { .. }
                 | Consigne::Decontaminer { .. }
-                | Consigne::Incinerer { .. }
+                | Consigne::TraiterCorps { .. }
                 | Consigne::MissionDeFeu { .. }
                 | Consigne::Larguer { .. }
                 | Consigne::Entrer { .. }

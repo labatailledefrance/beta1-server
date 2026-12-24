@@ -86,7 +86,7 @@ pub fn depot_pour<'a>(besoins: &[Besoin], depots: impl Iterator<Item = &'a Depot
     let voulues: BTreeSet<IdRessource> = besoins.iter().map(|b| b.ressource).collect();
     depots
         .filter(|d| {
-            d.libre && d.four.is_none() && d.navire.is_none() && voulues.iter().any(|&r| d.disponible(r) > VIDE)
+            d.libre && d.traites.is_none() && d.navire.is_none() && voulues.iter().any(|&r| d.disponible(r) > VIDE)
         })
         .map(|d| (d.pos.distance(centre), d.numero))
         .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
@@ -176,7 +176,7 @@ pub(super) fn approvisionner(
             };
             let donne = c.puiser(r, debit(r));
             c.transfert.1 += donne;
-            match ctx.stocks.iter_mut().find(|d| d.libre && d.four.is_none() && d.pos.distance(pos) <= d.rayon) {
+            match ctx.stocks.iter_mut().find(|d| d.libre && d.traites.is_none() && d.pos.distance(pos) <= d.rayon) {
                 Some(d) => d.ajouter(r, donne),
                 None => match ctx.nouveaux.iter_mut().find(|d| d.pos.distance(pos) <= d.rayon) {
                     Some(d) => d.ajouter(r, donne),

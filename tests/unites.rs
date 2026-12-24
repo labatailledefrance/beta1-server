@@ -716,7 +716,7 @@ fn on_ne_tire_pas_de_loin_sur_un_zombie_qui_erre() {
 #[test]
 fn un_tir_attire_les_zombies_qui_l_entendent() {
     use beta1_server::zombies::Etat;
-    use beta1_server::zombies::chasse::Bruits;
+    use beta1_server::zombies::chasse::{Bruit, Bruits};
     let mut a = monde(2);
     sans_zombies(&mut a);
     // Sans armes : le seul bruit est celui de l'essai, pas un vrai tir sur le premier.
@@ -728,7 +728,7 @@ fn un_tir_attire_les_zombies_qui_l_entendent() {
     let depart = |a: &mut App, id| u0.distance(position_zombie(a, id));
     let d0 = depart(&mut a, 1000);
     let t = a.world().resource::<beta1_server::app::Tick>().0;
-    a.world_mut().resource_mut::<Bruits>().0.push((u0, 350.0, t));
+    a.world_mut().resource_mut::<Bruits>().0.push(Bruit::new(u0, 350.0, t));
     app::avancer_de(&mut a, 120);
     // Le premier l'entend et court vers le tireur ; le second est trop loin.
     let z = zombie(&mut a, 1000).unwrap();

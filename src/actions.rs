@@ -24,13 +24,11 @@ use crate::app::{Phase, Tick};
 use crate::catalogue::{Catalogue, IdRessource};
 use crate::constructions::RAYON_ZONE;
 use crate::corps::Corps;
-use crate::logistique::{Cargaison, Depot, conteneurs};
+use crate::logistique::{Cargaison, Depot, Traites, conteneurs};
 use crate::navires::{Cale, Nage, Navire, OrdreNavire};
 use crate::sante::{Blessure, Sante};
 use crate::unites::combat::Feu;
-use crate::unites::{
-    ABord, Etape, EtapeAppro, EtapeIncineration, EtapeRavitaillement, EtapeTravail, Mobile, Ordre, Unite,
-};
+use crate::unites::{ABord, Etape, EtapeAppro, EtapeCorps, EtapeRavitaillement, EtapeTravail, Mobile, Ordre, Unite};
 use crate::vehicules::Carburant;
 
 /// Période du calcul (ticks) : 0,5 s.
@@ -176,7 +174,7 @@ fn travail<'a>(
             Some((Chargement, remplissage(catalogue, f, c)))
         }
         (Ordre::Approvisionner { etape: EtapeAppro::Dechargement, depuis, .. }, Some((_, c)))
-        | (Ordre::Incinerer { etape: EtapeIncineration::Dechargement, depuis, .. }, Some((_, c))) => {
+        | (Ordre::TraiterCorps { etape: EtapeCorps::Dechargement, depuis, .. }, Some((_, c))) => {
             Some((Dechargement, suivi.avancement(t, Dechargement, qui, depuis, c.masse(catalogue))))
         }
         (Ordre::MissionDeFeu { coups, depuis, .. }, _) => {
@@ -357,7 +355,7 @@ fn observer(
     }
     actions.sort_unstable_by_key(|(_, a)| a.numero);
 
-    // Zones décontaminées : les corps qui y restent à ramasser ; incinérateurs en marche.
+    // Zones décontaminées : les corps qui y restent à ramasser ; incinérateurs et fosses en marche.
     let mut lieux: Vec<ZoneActive> = Vec::new();
     for (cle, pos) in zones {
         let reste: u32 = corps.autour(pos, RAYON_ZONE).map(|(_, n)| u32::from(n)).sum();
@@ -366,15 +364,13 @@ fn observer(
             lieux.push(ZoneActive { pos, genre: GenreAction::Decontamination, part });
         }
     }
-    let mut fours: Vec<(u32, Pos, f32)> = depots
-        .iter()
-        .filter_map(|d| d.four.filter(|f| f.progres > 0.0).map(|f| (d.numero, d.pos, f.progres)))
-        .collect();
-    fours.sort_unstable_by_key(|x| x.0);
-    lieux.extend(fours.into_iter().map(|(_, pos, progres)| ZoneActive {
+    let mut sites: Vec<(u32, Pos, Traites)> =
+        depots.iter().filter_map(|d| d.traites.filter(|x| x.progres > 0.0).map(|x| (d.numero, d.pos, x))).collect();
+    sites.sort_unstable_by_key(|x| x.0);
+    lieux.extend(sites.into_iter().map(|(_, pos, x)| ZoneActive {
         pos,
-        genre: GenreAction::Incineration,
-        part: part(1.0 - progres, 1.0),
+        genre: if x.capacite.is_some() { GenreAction::Inhumation } else { GenreAction::Incineration },
+        part: part(1.0 - x.progres, 1.0),
     }));
     suivi.oublier(t);
     let nouvelles = Actions { unites: actions, zones: lieux };

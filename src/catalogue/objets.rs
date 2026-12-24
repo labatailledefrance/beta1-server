@@ -31,7 +31,7 @@ mod vue;
 pub use bombes::{ArmeNucleaire, Balistique, Bombe, Charge, Eclats};
 pub use combustibles::Combustible;
 pub use constructions::{
-    CategorieConstruction, Construction, EmplacementAvion, GabaritAvion, HopitalCampagne, Incinerateur,
+    CategorieConstruction, Construction, EmplacementAvion, FosseCommune, GabaritAvion, HopitalCampagne, Incinerateur,
     RemiseConstruction,
 };
 pub use emballages::{Emballage, Emballages};
@@ -243,8 +243,10 @@ parametres! {
         rayon_relais: [0.0, 50.0],
         /// Âge maximal d'une alerte encore relayée (s).
         fraicheur_alerte: [0.05, 600.0],
-        /// Distance sous laquelle une fumée l'attire (m).
+        /// Distance sous laquelle la fumée d'un incendie l'attire, par temps calme (m).
         rayon_fumee: [0.0, 20000.0],
+        /// Vent (m/s) à partir duquel une fumée porte deux fois plus loin sous le vent, et plus du tout contre lui.
+        vent_fumee: [0.1, 100.0],
         /// Durée d'attirance par un bruit ou une fumée (s).
         duree_attirance: [0.05, 3600.0],
         /// Distance de contact, de morsure (m).
@@ -1094,7 +1096,7 @@ parametres_sante! {
     moral_perte_ami: [0.0, 1.0],
     /// Moral perdu par le groupe à la mort de son chef.
     moral_perte_chef: [0.0, 1.0],
-    /// Moral perdu par heure de manipulation des corps.
+    /// Moral perdu par heure de manipulation des corps ; un site de traitement le multiplie.
     moral_corps_par_heure: [0.0, 10.0],
     /// Portée où la mort d'un ami se ressent (m).
     rayon_pertes: [0.0, 5000.0],
