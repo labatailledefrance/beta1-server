@@ -219,8 +219,12 @@ parametres! {
         periode_cap: [0.05, 600.0],
         /// Cône de vision en errance (degrés) ; en chasse, il voit tout autour.
         cone_vision: [0.0, 360.0],
-        /// Portée de la vue (m) ; le bâti coupe la ligne de vue.
+        /// Portée de la vue à découvert (m) ; le bâti coupe la ligne de vue.
         portee_vue: [0.0, 5000.0],
+        /// Portée de la vue en ville (m), au plus celle à découvert ; entre les deux, selon la part de bâti de la tile.
+        portee_vue_ville: [0.0, 5000.0],
+        /// Part de bâti d'une tile à partir de laquelle elle compte comme ville (0,2 : un cinquième du sol).
+        bati_ville: [0.01, 1.0],
         /// Distance sous laquelle il sent une proie hors de son cône (m).
         rayon_odorat: [0.0, 100.0],
         /// Période de perception en errance (s).

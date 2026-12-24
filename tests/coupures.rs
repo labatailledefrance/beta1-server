@@ -13,7 +13,7 @@ use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
 use beta1_common::geo::TileId;
 use beta1_common::graph::{RoadAttr, RoadGraph, Structure};
-use beta1_common::protocol::{Consigne, ElementPose, PONT_DETRUIT, RefusChantier};
+use beta1_common::protocol::{Consigne, ElementPose, GenreAlerte, PONT_DETRUIT, RefusChantier};
 use beta1_common::rng::hash3;
 use beta1_server::app::{self, Tick};
 use beta1_server::catalogue::{Catalogue, IdItineraire};
@@ -176,6 +176,11 @@ fn une_bombe_sur_le_pont_le_detruit_et_le_coupe_a_tous() {
         assert_eq!(noeuds(&a, k), [0, 3, 2], "{k:?} : le pont est détruit");
     }
     assert!(a.world().resource::<Coupures>().appliquees().contains_key(&1));
+    // Une alerte le dit à tous (D-04), deux minutes.
+    app::avancer_de(&mut a, 20);
+    assert!(commun::alertes(&a).contains(&(1, GenreAlerte::PontDetruit)));
+    app::avancer_de(&mut a, 2400);
+    assert!(!commun::alertes(&a).contains(&(1, GenreAlerte::PontDetruit)), "ce n'est plus une nouvelle");
 }
 
 #[test]
@@ -322,6 +327,7 @@ fn une_reparation_batie_rouvre_le_pont() {
     }
     // Le cratère de la bombe reste au sol, sous le tablier, sans rien couper.
     assert_eq!(vue(&a), (vec![false], vec![]));
+    assert!(!commun::alertes(&a).contains(&(1, GenreAlerte::PontDetruit)), "réparé, plus d'alerte");
 }
 
 /// Une remise en état posée sur rien à remettre en état est refusée (`Rien`) : comblement sans

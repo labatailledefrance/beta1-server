@@ -36,6 +36,7 @@ pub mod actions;
 pub mod aeronefs;
 pub mod alertes;
 pub mod app;
+pub mod arret;
 pub mod batiments;
 pub mod calculs;
 pub mod catalogue;

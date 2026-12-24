@@ -379,7 +379,7 @@ fn itineraire_suivi_par_le_reseau() {
 
 #[test]
 fn rafale_d_ordres_limitee() {
-    use beta1_common::protocol::Consigne;
+    use beta1_common::protocol::{Consigne, RaisonPerdu, ServerMessage};
     let (mut a, url, shared) = monde_en_ligne();
     let mut ws = client(&url);
     let p = unites(&mut a)[0].1.pos;
@@ -390,6 +390,21 @@ fn rafale_d_ordres_limitee() {
     jusqu_a(&mut a, |_| shared.ordres_perdus() >= 35);
     let perdus = shared.ordres_perdus();
     assert!((35..=40).contains(&perdus), "{perdus} ordres perdus");
+    // Le joueur l'apprend, sans un message par ordre perdu.
+    if let tungstenite::stream::MaybeTlsStream::Plain(s) = ws.get_mut() {
+        s.set_nonblocking(true).unwrap();
+    }
+    let debut = std::time::Instant::now();
+    let mut dits = Vec::new();
+    jusqu_a(&mut a, |_| {
+        while let Ok(tungstenite::Message::Binary(b)) = ws.read() {
+            if let Ok(ServerMessage::OrdrePerdu { raison }) = ServerMessage::decode(&b) {
+                dits.push(raison);
+            }
+        }
+        !dits.is_empty() && debut.elapsed().as_millis() > 500
+    });
+    assert!(dits.len() <= 2 && dits.iter().all(|r| *r == RaisonPerdu::Debit), "{dits:?}");
 }
 
 /// Vraies tiles de Brest, un zombie par habitant : le groupe, sans armes, est perçu,
@@ -473,6 +488,24 @@ fn position_zombie(a: &mut App, id: u32) -> Pos {
 fn zombie(a: &mut App, id: u32) -> Option<beta1_server::zombies::Zombie> {
     let mut q = a.world_mut().query::<&beta1_server::zombies::Zombies>();
     q.iter(a.world()).flat_map(|z| z.liste.iter()).find(|z| z.id == id).cloned()
+}
+
+/// La tile d'essai a un cinquième de son sol bâti, une ville (A-01) : à 440 m, plus loin que la vue
+/// en ville et moins qu'à découvert, un zombie tourné vers le groupe ne le voit pas ; à 360 m, si.
+#[test]
+fn en_ville_un_zombie_voit_moins_loin() {
+    use beta1_server::zombies::Etat;
+    let mut a = monde(2);
+    sans_zombies(&mut a);
+    desarmer(&mut a);
+    let u0 = unites(&mut a)[0].1.pos;
+    // Identifiants multiples de 20 : tous deux regardent au tick 60.
+    for (id, d) in [(1000, 440.0), (1020, 360.0)] {
+        poser_zombie(&mut a, id, [u0.local[0] + d, u0.local[1]], std::f32::consts::PI);
+    }
+    app::avancer_de(&mut a, 20);
+    let etats = [1000, 1020].map(|id| zombie(&mut a, id).unwrap().etat);
+    assert_eq!(etats, [Etat::Errance, Etat::Chasse]);
 }
 
 #[test]

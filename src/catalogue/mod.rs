@@ -1385,6 +1385,8 @@ fn compiler_zombie(id: &str, z: &objets::Zombie) -> Result<TypeZombie, Vec<Strin
         periode_cap: ticks("periode_cap", z.periode_cap, &mut e),
         cos_demi_cone: (z.cone_vision / 2.0).to_radians().cos() as f32,
         portee_vue: z.portee_vue as f32,
+        portee_vue_ville: z.portee_vue_ville as f32,
+        bati_ville: z.bati_ville as f32,
         rayon_odorat: z.rayon_odorat as f32,
         perception_errance: ticks("perception_errance", z.perception_errance, &mut e),
         perception_chasse: ticks("perception_chasse", z.perception_chasse, &mut e),
@@ -1404,6 +1406,9 @@ fn compiler_zombie(id: &str, z: &objets::Zombie) -> Result<TypeZombie, Vec<Strin
     };
     if z.vitesse_course < z.vitesse_errance {
         e.push("vitesse_course inférieure à vitesse_errance".to_owned());
+    }
+    if z.portee_vue_ville > z.portee_vue {
+        e.push("portee_vue_ville supérieure à portee_vue".to_owned());
     }
     if e.is_empty() { Ok(t) } else { Err(e) }
 }

@@ -28,6 +28,7 @@ use super::grille::depuis_absolue;
 use super::{Reseau, Routes};
 use beta1_common::catalogue::{ChargePont, IMMOBILISE};
 
+use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::explosions::{Eclair, perte};
 use crate::tiles::PontsDetruits;
@@ -46,6 +47,8 @@ pub struct Traversee {
     pub aretes: Vec<u32>,
     /// Barre de vie perdue, sur 255.
     pub perte: u8,
+    /// Tick de sa destruction ; 0 : debout.
+    pub detruit: u64,
 }
 
 /// Traversées touchées, par leur plus petite arête.
@@ -173,6 +176,7 @@ fn classes_coupees(catalogue: &Catalogue, charge: u16, perte: u8) -> u64 {
 /// sa barre de vie, selon la plus forte surpression sur ses arêtes, contre les seuils de son type
 /// d'ouvrage ; endommagée ou détruite, elle est coupée (B-05).
 pub fn souffler(
+    tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     routes: Res<Routes>,
     mut eclairs: MessageReader<Eclair>,
@@ -221,10 +225,11 @@ pub fn souffler(
             if p == 0 {
                 continue;
             }
-            let t = ponts.0.entry(k).or_insert(Traversee { aretes, perte: 0 });
+            let t = ponts.0.entry(k).or_insert(Traversee { aretes, perte: 0, detruit: 0 });
             let debout = t.perte < u8::MAX;
             t.perte = t.perte.saturating_add(p);
             if debout && t.perte == u8::MAX {
+                t.detruit = tick.0;
                 detruits.write(PontsDetruits { ponts: ponts_bdtopo(g, &t.aretes), detruits: true });
             }
             info!(
@@ -274,5 +279,5 @@ pub fn milieu(r: &Reseau, t: &Traversee) -> Option<Pos> {
     (n > 0.0).then(|| depuis_absolue(s[0] / (32.0 * n), s[1] / (32.0 * n)))
 }
 
-crate::etat::format::sauver_struct!(Traversee { aretes, perte });
+crate::etat::format::sauver_struct!(Traversee { aretes, perte, detruit });
 crate::etat::format::sauver_newtype!(Ponts);

@@ -85,7 +85,8 @@ use beta1_common::protocol::{
     MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS,
     MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue,
     NavireVue, PassagerVue, PassagersVue, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX,
-    RAYON_TIRS, RAYON_UNITES, RejectReason, ServerMessage, Sorte, TirVue, UniteVue, ZoneActive, handshake, niveau,
+    RAYON_TIRS, RAYON_UNITES, RaisonPerdu, RejectReason, ServerMessage, Sorte, TirVue, UniteVue, ZoneActive, handshake,
+    niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -839,15 +840,23 @@ impl Shared {
     pub fn prendre_ordres(&self, max: usize) -> Vec<OrdreRecu> {
         self.ordres.reception.try_iter().take(max).collect()
     }
-    fn recevoir_requete(&self, quota: &mut Quota, r: crate::dissuasion::RequeteRecue) {
+    fn recevoir_requete(&self, quota: &mut Quota, r: crate::dissuasion::RequeteRecue) -> Result<(), RaisonPerdu> {
+        if !quota.requete() {
+            return Err(self.perdre(RaisonPerdu::Debit));
+        }
         let mut v = self.requetes.lock().unwrap_or_else(PoisonError::into_inner);
         // Bornées comme les ordres ; la file ne grossit pas sans fin.
-        if quota.requete() && v.len() < ORDRES_PAR_TICK {
-            v.push(r);
-        } else {
-            self.ordres_perdus.fetch_add(1, Ordering::Relaxed);
-            JAUGES.ordres_perdus.fetch_add(1, Ordering::Relaxed);
+        if v.len() >= ORDRES_PAR_TICK {
+            return Err(self.perdre(RaisonPerdu::Charge));
         }
+        v.push(r);
+        Ok(())
+    }
+    /// Compte un ordre perdu.
+    fn perdre(&self, raison: RaisonPerdu) -> RaisonPerdu {
+        self.ordres_perdus.fetch_add(1, Ordering::Relaxed);
+        JAUGES.ordres_perdus.fetch_add(1, Ordering::Relaxed);
+        raison
     }
     /// Retire les demandes et les voix reçues, dans l'ordre d'arrivée.
     pub fn prendre_requetes(&self) -> Vec<crate::dissuasion::RequeteRecue> {
@@ -859,12 +868,12 @@ impl Shared {
         let a = self.adresses.lock().unwrap_or_else(PoisonError::into_inner);
         c.iter().filter_map(|(n, _)| a.get(n).cloned()).collect()
     }
-    fn recevoir_ordre(&self, quota: &mut Quota, ordre: OrdreRecu) {
+    fn recevoir_ordre(&self, quota: &mut Quota, ordre: OrdreRecu) -> Result<(), RaisonPerdu> {
         let organigramme = self.organigramme.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        if !quota.ordre(unites_en_marche(&ordre, &organigramme)) || self.ordres.envoi.try_send(ordre).is_err() {
-            self.ordres_perdus.fetch_add(1, Ordering::Relaxed);
-            JAUGES.ordres_perdus.fetch_add(1, Ordering::Relaxed);
+        if !quota.ordre(unites_en_marche(&ordre, &organigramme)) {
+            return Err(self.perdre(RaisonPerdu::Debit));
         }
+        self.ordres.envoi.try_send(ordre).map_err(|_| self.perdre(RaisonPerdu::Charge))
     }
     /// Nombre de clients connectés.
     pub fn client_count(&self) -> usize {
@@ -1141,6 +1150,8 @@ struct Client {
     vue: Option<(Pos, f32)>,
     /// Ordres et requêtes permis.
     quota: Quota,
+    /// Quand on lui a dit, la dernière fois, qu'un de ses ordres est perdu.
+    perte_dite: Option<Instant>,
     /// Zombies envoyés.
     suivi: Suivi,
     /// Unités suivies et leurs itinéraires.
@@ -1183,6 +1194,7 @@ impl Client {
             adresse,
             vue: None,
             quota: Quota::new(),
+            perte_dite: None,
             suivi: Suivi::default(),
             itineraires: SuiviItineraires::default(),
             comptes: SuiviComptes::default(),
@@ -1210,27 +1222,38 @@ impl Client {
         let (connexion, quota) = (self.connexion, &mut self.quota);
         let requete =
             |requete| crate::dissuasion::RequeteRecue { origine: connexion, ip: self.adresse.clone(), requete };
-        match ClientMessage::decode(b) {
+        let recu = match ClientMessage::decode(b) {
             Ok(ClientMessage::Vue { centre, rayon }) => {
                 shared.poser_vue(connexion, centre);
                 self.vue = Some((centre, rayon));
+                Ok(())
             }
             Ok(ClientMessage::Ordre { unites, consigne }) => {
                 let ordre = OrdreRecu { origine: connexion, cible: Cible::Unites(unites), consigne };
-                shared.recevoir_ordre(quota, ordre);
+                shared.recevoir_ordre(quota, ordre)
             }
             Ok(ClientMessage::OrdreFormation { formation, consigne }) => {
                 let ordre = OrdreRecu { origine: connexion, cible: Cible::Formation(formation), consigne };
-                shared.recevoir_ordre(quota, ordre);
+                shared.recevoir_ordre(quota, ordre)
             }
-            Ok(ClientMessage::Suivre { unites }) => self.itineraires.suivre(unites),
+            Ok(ClientMessage::Suivre { unites }) => {
+                self.itineraires.suivre(unites);
+                Ok(())
+            }
             Ok(ClientMessage::Demander(d)) => {
-                shared.recevoir_requete(quota, requete(crate::dissuasion::Requete::Demander(d)));
+                shared.recevoir_requete(quota, requete(crate::dissuasion::Requete::Demander(d)))
             }
             Ok(ClientMessage::Voter { vote, pour }) => {
-                shared.recevoir_requete(quota, requete(crate::dissuasion::Requete::Voter { vote, pour }));
+                shared.recevoir_requete(quota, requete(crate::dissuasion::Requete::Voter { vote, pour }))
             }
             Ok(ClientMessage::Hello { .. }) | Err(_) => return false,
+        };
+        // Dit au joueur (H-02), sans le noyer : une fois par seconde au plus.
+        if let Err(raison) = recu
+            && self.perte_dite.is_none_or(|d| d.elapsed() >= Duration::from_secs(1))
+        {
+            self.perte_dite = Some(Instant::now());
+            shared.envoyer_a(connexion, ServerMessage::OrdrePerdu { raison }.encode());
         }
         true
     }

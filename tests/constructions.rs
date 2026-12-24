@@ -16,7 +16,6 @@ use beta1_common::protocol::{
     RefusChantier, ZonePose,
 };
 use beta1_server::aeronefs::{Aeronef, Vol};
-use beta1_server::alertes::Alertes;
 use beta1_server::app::{self, Monde, Tick};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::constructions::PoseJugee;
@@ -650,9 +649,7 @@ fn un_chantier_prive_de_materiaux_declenche_l_alerte() {
     let mut a = monde(2, 146_900.0);
     let mur = id(&a, "essai-mur");
     construire(&mut a, SAPEURS.to_vec(), mur, ICI, 0, 0);
-    let bloque = |a: &mut App| {
-        a.world().resource::<Alertes>().liste.iter().any(|x| x.genre == GenreAlerte::ChantierBloque && x.unite == 4)
-    };
+    let bloque = |a: &mut App| alertes(a, GenreAlerte::ChantierBloque).contains(&4);
     app::avancer_de(&mut a, 20 * 90);
     assert!(!bloque(&mut a), "pas avant 2 min");
     assert_eq!(constructions(&mut a)[0].drapeaux & C_BLOQUE, 0);
@@ -676,7 +673,7 @@ fn changer(a: &mut App, numero: u32, f: impl Fn(&mut Construction)) {
 
 /// Les alertes de ce genre, par numéro.
 fn alertes(a: &App, genre: GenreAlerte) -> Vec<u32> {
-    a.world().resource::<Alertes>().liste.iter().filter(|x| x.genre == genre).map(|x| x.unite).collect()
+    commun::alertes(a).into_iter().filter(|x| x.1 == genre).map(|x| x.0).collect()
 }
 
 /// Les cases de l'emprise laissent passer (`true`) ou arrêtent les piétons et les zombies.

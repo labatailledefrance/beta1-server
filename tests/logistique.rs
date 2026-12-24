@@ -19,6 +19,7 @@ use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::determinisme::StateHash;
 use beta1_server::logistique::{Cargaison, Depot, Parts, fret};
 use beta1_server::unites::{Etape, EtapeTravail, Feu, Ordre, OrdreJoueur, Unite};
+use commun::alertes;
 
 /// Tile des groupes et sa voisine à l'est (tiles d'essai : bâti pour i < 100,
 /// rivière en j = 250, mer en j = 0).
@@ -150,10 +151,6 @@ fn vider(a: &mut App) {
             }
         }
     }
-}
-
-fn alertes(a: &App) -> Vec<(u32, GenreAlerte)> {
-    a.world().resource::<Alertes>().liste.iter().map(|x| (x.unite, x.genre)).collect()
 }
 
 #[test]
