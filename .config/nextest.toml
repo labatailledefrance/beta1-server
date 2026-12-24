@@ -1,0 +1,4 @@
+# Un essai bloqué (interblocage, attente sans fin) est arrêté, et sa sortie montrée, au lieu de tenir la
+# CI jusqu'à sa limite de six heures. Le plus long essai prend sept minutes sur les machines de GitHub.
+[profile.default]
+slow-timeout = { period = "60s", terminate-after = 20 }

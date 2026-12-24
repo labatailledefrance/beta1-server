@@ -558,6 +558,17 @@ struct Envoi {
     zombies: Option<Arc<Instantane>>,
 }
 
+/// Un client connecté. Tout ce que la simulation en lit est sous un seul verrou : deux verrous pris
+/// dans des ordres différents par la simulation et par une arrivée gèleraient la partie.
+struct Abonne {
+    /// Numéro de connexion.
+    connexion: u64,
+    /// Adresse (sa voix aux votes, H-04).
+    adresse: String,
+    /// File d'envoi.
+    file: Sender<Envoi>,
+}
+
 /// File commune des ordres : des threads des clients vers la simulation.
 struct FileOrdres {
     envoi: Sender<OrdreRecu>,
@@ -645,8 +656,8 @@ pub struct Shared {
     affichage: Arc<Vec<u8>>,
     /// Dernier organigramme publié : l'effectif des formations, que pèse le quota des ordres.
     organigramme: Mutex<Arc<VueOrganigramme>>,
-    /// Files d'envoi des clients, avec leur numéro de connexion.
-    clients: Mutex<Vec<(u64, Sender<Envoi>)>>,
+    /// Clients connectés.
+    clients: Mutex<Vec<Abonne>>,
     /// Dernier numéro de connexion donné (0 : aucun ; l'auteur d'un ordre interne).
     connexions: AtomicU64,
     ordres: FileOrdres,
@@ -669,8 +680,6 @@ pub struct Shared {
     /// Tirs nucléaires reçus (P-27, essai), pris au tick suivant.
     /// Demandes et voix reçues (H-04), en attente du prochain tick.
     requetes: Mutex<Vec<crate::dissuasion::RequeteRecue>>,
-    /// Adresse de chaque connexion : les votants.
-    adresses: Mutex<BTreeMap<u64, String>>,
     /// En-tête HTTP qui porte l'adresse du client, posé par le proxy de confiance (Traefik :
     /// `x-real-ip`) ; sans lui, l'adresse du pair TCP.
     pub entete_ip: Option<String>,
@@ -804,7 +813,7 @@ impl Shared {
     }
     fn envoyer(&self, e: Envoi) {
         let mut c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
-        c.retain(|(_, s)| match s.try_send(e.clone()) {
+        c.retain(|a| match a.file.try_send(e.clone()) {
             Err(TrySendError::Disconnected(_)) => false,
             Err(TrySendError::Full(_)) => {
                 JAUGES.envois_perdus.fetch_add(1, Ordering::Relaxed);
@@ -813,7 +822,7 @@ impl Shared {
             Ok(()) => true,
         });
         let mut v = self.vues.lock().unwrap_or_else(PoisonError::into_inner);
-        v.retain(|n, _| c.iter().any(|(m, _)| m == n));
+        v.retain(|n, _| c.iter().any(|a| a.connexion == *n));
     }
     fn poser_vue(&self, client: u64, centre: Pos) {
         self.vues.lock().unwrap_or_else(PoisonError::into_inner).insert(client, centre);
@@ -826,8 +835,8 @@ impl Shared {
     /// encore là ; une file pleine le perd, comme un état.
     pub fn envoyer_a(&self, client: u64, bytes: Vec<u8>) {
         let c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, s)) = c.iter().find(|(n, _)| *n == client)
-            && let Err(TrySendError::Full(_)) = s.try_send(Envoi { octets: Arc::new(bytes), zombies: None })
+        if let Some(a) = c.iter().find(|a| a.connexion == client)
+            && let Err(TrySendError::Full(_)) = a.file.try_send(Envoi { octets: Arc::new(bytes), zombies: None })
         {
             JAUGES.envois_perdus.fetch_add(1, Ordering::Relaxed);
         }
@@ -864,9 +873,7 @@ impl Shared {
     }
     /// Adresses des clients connectés, sans doublon.
     pub fn adresses(&self) -> std::collections::BTreeSet<String> {
-        let c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
-        let a = self.adresses.lock().unwrap_or_else(PoisonError::into_inner);
-        c.iter().filter_map(|(n, _)| a.get(n).cloned()).collect()
+        self.clients.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|a| a.adresse.clone()).collect()
     }
     fn recevoir_ordre(&self, quota: &mut Quota, ordre: OrdreRecu) -> Result<(), RaisonPerdu> {
         let organigramme = self.organigramme.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -895,15 +902,10 @@ impl Shared {
     }
     /// Abonne un nouveau client : son numéro de connexion, sa file d'envoi.
     fn subscribe(&self, adresse: String) -> (u64, Receiver<Envoi>) {
-        let (s, r) = bounded(QUEUE_DEPTH);
-        let n = self.connexions.fetch_add(1, Ordering::Relaxed) + 1;
-        self.clients.lock().unwrap_or_else(PoisonError::into_inner).push((n, s));
-        let mut a = self.adresses.lock().unwrap_or_else(PoisonError::into_inner);
-        a.insert(n, adresse);
-        // Les adresses des connexions parties : oubliées.
-        let c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
-        a.retain(|k, _| c.iter().any(|(m, _)| m == k));
-        (n, r)
+        let (file, r) = bounded(QUEUE_DEPTH);
+        let connexion = self.connexions.fetch_add(1, Ordering::Relaxed) + 1;
+        self.clients.lock().unwrap_or_else(PoisonError::into_inner).push(Abonne { connexion, adresse, file });
+        (connexion, r)
     }
 }
 
@@ -1474,6 +1476,35 @@ mod tests {
         assert!(shared.prendre_place().is_none(), "serveur plein");
         drop(a);
         assert!(shared.prendre_place().is_some(), "place rendue à la déconnexion");
+    }
+
+    /// Des arrivées pendant que la simulation lit les votants et publie : aucune n'attend l'autre.
+    #[test]
+    fn des_arrivees_ne_bloquent_pas_la_simulation() {
+        let shared = Arc::new(Shared::default());
+        let (fini, attente) = bounded(2);
+        for arrivee in [true, false] {
+            let (s, fini) = (shared.clone(), fini.clone());
+            thread::spawn(move || {
+                for k in 0..20_000 {
+                    if arrivee {
+                        // Partie aussitôt : sa file est lâchée.
+                        s.subscribe(format!("192.0.2.{}", k % 256));
+                    } else {
+                        s.adresses();
+                        s.broadcast(Vec::new());
+                    }
+                }
+                let _ = fini.send(());
+            });
+        }
+        for _ in 0..2 {
+            attente.recv_timeout(Duration::from_secs(60)).expect("arrivées et simulation se bloquent");
+        }
+        let (n, _file) = shared.subscribe("192.0.2.1".into());
+        shared.broadcast(Vec::new());
+        assert_eq!((n, shared.client_count()), (20_001, 1), "les connexions parties sont oubliées");
+        assert_eq!(shared.adresses(), BTreeSet::from(["192.0.2.1".to_owned()]));
     }
 
     #[test]
