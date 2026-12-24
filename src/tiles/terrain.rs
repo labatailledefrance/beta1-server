@@ -258,6 +258,11 @@ pub struct CaseEstran {
     pub decouverte: u8,
 }
 
+/// On marche sur une case de ce `passage`, hors de l'eau.
+pub fn a_pied(passage: u8) -> bool {
+    passage & P_PIETON != 0 && passage & P_EAU == 0
+}
+
 /// Indice de la case d'une position locale (m, centrée sur la tile).
 pub fn case(local: [f32; 2]) -> Option<usize> {
     let (i, j) = ((local[0] + 500.0) / CASE, (local[1] + 500.0) / CASE);
@@ -284,8 +289,7 @@ pub fn places_espacees(terrain: &Terrain, centre: Pos, n: usize, ecart: f32, cap
             if !(0..GRID as i32).contains(&i) || !(0..GRID as i32).contains(&j) {
                 continue;
             }
-            let p = terrain.passage(i as usize, j as usize);
-            if p & P_PIETON != 0 && p & P_EAU == 0 {
+            if a_pied(terrain.passage(i as usize, j as usize)) {
                 let local = [(i as f32 + 0.5) * CASE - 500.0, (j as f32 + 0.5) * CASE - 500.0];
                 let q = Pos { tile: centre.tile, local };
                 if places.iter().any(|x| x.distance(q) < ecart) {

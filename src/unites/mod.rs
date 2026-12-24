@@ -57,6 +57,7 @@
 //! **Réflexe d'écartement** (D-02) : une unité dans l'emprise d'un chantier, qui y tient
 //! sa position ou y a son point d'arrivée, se range au bord le plus proche, hors des
 //! autres constructions, et y tient ([`ecarter`], sur un [`crate::constructions::Degager`]).
+//! Elle fuit aussi la mer qui monte ([`maree`]) et le feu qui approche ([`flammes`]).
 //!
 //! Un ordre `Approvisionner` (D-03, véhicules logistiques) enchaîne sans fin le bilan
 //! de ce qui manque aux chantiers de la zone ([`crate::logistique::chantiers::besoins_zone`]), le
@@ -85,9 +86,11 @@ pub mod combat;
 pub mod depannage;
 pub mod evitement;
 pub mod explosions;
+pub mod flammes;
 mod instantane;
 pub mod manutention;
 pub mod maree;
+mod refuge;
 pub mod traitement;
 pub mod trajet;
 pub mod travail;
@@ -99,15 +102,15 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, Destination};
 
 use crate::aeronefs::{Aeronef, Debarque, DemandeEmbarquement, Embarque, Perdue, Vol};
-use crate::app::{Phase, Tick};
+use crate::app::{DT, Phase, Tick};
+use crate::batiments::{self, Degats, FeuxBatiments};
 use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
 use crate::commandement::parcours::Marche;
 use crate::constructions::zone::ZoneDeTravail;
 use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE};
 use crate::meteo::{Ciel, Horloge, Meteo};
-use crate::tiles::terrain::{P_EAU, P_PIETON, case};
+use crate::tiles::terrain::{a_pied, case};
 use crate::tiles::{ActiverTile, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives};
-use crate::zombies::DT;
 use beta1_common::catalogue::MAX_MUNITIONS_ARME as MAX_MUNITIONS;
 pub use colonne::{Colonne, Gabarit, ProchaineColonne};
 pub use combat::{Abattu, CoupsEnVol, Feu, TirEffectue, Tirs};
@@ -509,6 +512,7 @@ impl Plugin for UnitesPlugin {
     fn build(&self, app: &mut App) {
         instantane::inscrire(app);
         maree::brancher(app);
+        flammes::brancher(app);
         // Les groupes à déployer viennent de l'organigramme du départ (posé par l'`App`).
         app.init_resource::<GroupesEnAttente>()
             .init_resource::<ProchaineUnite>()
@@ -774,9 +778,11 @@ const ECART_DEGAGER: f32 = 1.5;
 /// On marche sur la case de `p` : ni bâtiment, ni eau, ni construction ; oui hors des tiles actives.
 fn praticable(actives: &TilesActives, terrains: &Query<&TileActive>, p: Pos) -> bool {
     let p = p.normalized();
-    actives.0.get(&p.tile).and_then(|&e| terrains.get(e).ok()).is_none_or(|t| {
-        case(p.local).and_then(|k| t.terrain.passage.get(k)).is_some_and(|x| x & P_PIETON != 0 && x & P_EAU == 0)
-    })
+    actives
+        .0
+        .get(&p.tile)
+        .and_then(|&e| terrains.get(e).ok())
+        .is_none_or(|t| case(p.local).and_then(|k| t.terrain.passage.get(k)).is_some_and(|x| a_pied(*x)))
 }
 
 /// Réflexe d'écartement (D-02, CONSTRUCTIONS.md) : une unité dans l'emprise d'un chantier
@@ -848,6 +854,17 @@ fn abords(
 fn porte(actives: &TilesActives, terrains: &Query<&TileActive>, tile: TileId, batiment: u64) -> Option<Pos> {
     let t = terrains.get(*actives.0.get(&tile)?).ok()?;
     Some(Pos { tile, local: t.terrain.batiment(batiment)?.porte })
+}
+
+/// L'ordre d'une unité entrée dans le bâtiment `d`, quand elle reçoit `nouveau` à la place d'`ancien` :
+/// tenir, ou entrer dans ce même bâtiment, c'est y rester ; `None` : elle en sort.
+fn rester(d: &Dedans, ancien: Ordre, nouveau: Ordre) -> Option<Ordre> {
+    let ici = |o: Ordre| matches!(o, Ordre::Entrer { tile, batiment, .. } if (tile, batiment) == (d.tile, d.batiment));
+    match nouveau {
+        Ordre::Tenir if ici(ancien) => Some(ancien),
+        Ordre::Tenir => Some(Ordre::Tenir),
+        _ => ici(nouveau).then_some(nouveau),
+    }
 }
 
 /// Applique les ordres reçus, dans l'ordre de réception ; numéros inconnus ignorés,
@@ -977,26 +994,13 @@ fn appliquer_ordres(
                 | Consigne::Armer { .. } => continue,
             };
             let (e, _, ordre, dedans, _) = &mut liste[k];
-            // Entrée : elle sort pour tout autre ordre que tenir ou rester dans ce bâtiment.
-            if let Some(d) = dedans {
-                let reste = match nouveau {
-                    Ordre::Tenir => true,
-                    Ordre::Entrer { tile, batiment, .. } => (tile, batiment) == (d.tile, d.batiment),
-                    _ => false,
-                };
-                if !reste {
+            let nouveau = match dedans.map(|d| rester(d, **ordre, nouveau)) {
+                Some(Some(reste)) => reste,
+                Some(None) => {
                     commands.entity(*e).remove::<Dedans>();
+                    nouveau
                 }
-            }
-            let nouveau = match (nouveau, dedans) {
-                // Tenir, dedans : y rester.
-                (Ordre::Tenir, Some(d)) => match **ordre {
-                    Ordre::Entrer { tile, batiment, but } if (tile, batiment) == (d.tile, d.batiment) => {
-                        Ordre::Entrer { tile, batiment, but }
-                    }
-                    _ => Ordre::Tenir,
-                },
-                (n, _) => n,
+                None => nouveau,
             };
             match colonne.filter(|_| vehicule) {
                 Some(numero) => commands.entity(*e).insert(Colonne { numero, rang: colonne::NON_RANGE }),
@@ -1520,9 +1524,10 @@ fn monter(
 
 /// Les unités arrivées devant la porte du bâtiment de leur ordre `Entrer` y entrent, par
 /// numéro croissant, tant qu'il reste de la place ; les autres attendent devant (B-02).
-/// Entrée, une unité se tient devant la porte.
+/// On n'entre pas dans un bâtiment en feu ou perdu. Entrée, une unité se tient devant la porte.
 #[allow(clippy::type_complexity)]
 fn entrer(
+    (feux, degats): (Res<FeuxBatiments>, Res<Degats>),
     actives: Res<TilesActives>,
     terrains: Query<&TileActive>,
     mut unites: Query<(Entity, &Unite, &Ordre, &mut Mobile, Option<&crate::sante::Sante>), Without<Dedans>>,
@@ -1546,6 +1551,9 @@ fn entrer(
     }
     for (e, _, ordre, mut m, _) in candidates {
         let Ordre::Entrer { tile, batiment, but } = *ordre else { continue };
+        if !batiments::habitable(&feux, &degats, tile, batiment) {
+            continue;
+        }
         let Some(b) = actives
             .0
             .get(&tile)
@@ -1680,6 +1688,18 @@ fn avancer(mut unites: Query<(&Intention, &mut Mobile)>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn entree_elle_reste_ou_sort() {
+        let d = Dedans { tile: TileId { ix: 1, iy: 2 }, batiment: 7 };
+        let but = Pos { tile: d.tile, local: [0.0; 2] };
+        let entrer = |batiment| Ordre::Entrer { tile: d.tile, batiment, but };
+        assert_eq!(rester(&d, entrer(7), Ordre::Tenir), Some(entrer(7)));
+        assert_eq!(rester(&d, Ordre::Tenir, Ordre::Tenir), Some(Ordre::Tenir));
+        assert_eq!(rester(&d, Ordre::Tenir, entrer(7)), Some(entrer(7)));
+        assert_eq!(rester(&d, entrer(7), entrer(8)), None);
+        assert_eq!(rester(&d, entrer(7), Ordre::Rejoindre { but }), None);
+    }
 
     #[test]
     fn debandade_suit_la_fuite() {

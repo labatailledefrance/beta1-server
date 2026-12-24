@@ -44,6 +44,7 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "dissuasion::Votes",
     "meteo::Meteo",
     // Calculs en cours et index, refaits depuis l'état.
+    "batiments::lecture::Lectures",
     "batiments::souffle::Precalculs",
     "incendies::LecturesFeu",
     "incendies::eclair::Precalculs",

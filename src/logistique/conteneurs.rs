@@ -15,7 +15,7 @@ use beta1_common::protocol::MAX_LOTS_CONTENEUR;
 
 use super::emballage::{ARRONDI, Parts};
 use super::{Cargaison, Depot, VIDE};
-use crate::zombies::DT;
+use crate::app::DT;
 
 /// Un conteneur plein.
 #[derive(Debug, Clone, PartialEq, Default)]

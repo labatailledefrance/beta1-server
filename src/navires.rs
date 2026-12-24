@@ -37,21 +37,20 @@ use beta1_common::catalogue::{IdNavire, IdRessource, NavireInitial, TypeNavire};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, EtapeNavette, NavetteVue, NavireVue, Patrouille, cap_octet};
 use beta1_common::tile::codes::OCC_SEA;
-use beta1_common::tile::passage::{P_EAU, P_PIETON, altitude_case};
+use beta1_common::tile::passage::altitude_case;
 use beta1_common::tile::sections::GRID;
 
 use crate::aeronefs::{BruitRotor, Debarque, SoutesAeronefs};
-use crate::app::{Phase, ScenarioEnCours, Tick};
+use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::commandement::parcours::{Marche, Releve};
 use crate::etat::Inscrire;
 use crate::meteo::Horloge;
 use crate::navigation::RouteMer;
 use crate::navigation::postes::{ECART_REJOINDRE, postes};
-use crate::tiles::terrain::{CASE, Terrain, case};
+use crate::tiles::terrain::{CASE, Terrain, a_pied, case};
 use crate::tiles::{ActiverTile, Donnees, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives, hauteur_maree};
 use crate::unites::{ABord, Deploiement, Mobile, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Trajet, Unite};
-use crate::zombies::DT;
 
 /// Profondeur d'une case de mer sans relief (cm) : le large.
 pub const PROFOND: i32 = 100_000;
@@ -782,8 +781,7 @@ impl Greve<'_, '_, '_> {
                 return None;
             }
             let (t, k) = self.case_de(p)?;
-            let passage = t.passage(k % GRID, k / GRID);
-            (passage & P_PIETON != 0 && passage & P_EAU == 0).then_some((p, t, k))
+            a_pied(t.passage(k % GRID, k / GRID)).then_some((p, t, k))
         })
     }
 

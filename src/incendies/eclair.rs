@@ -20,12 +20,11 @@ use beta1_common::protocol::{ExplosionNucleaire, MeteoLocale};
 use beta1_common::tile::sections::CELLS;
 
 use super::{AUCUN, Incendies, Lecteur, PRECALCULE, evenement};
-use crate::app::ScenarioEnCours;
+use crate::app::{DT, ScenarioEnCours};
 use crate::catalogue::Catalogue;
 use crate::explosions::{Annonce, Eclair};
 use crate::meteo::{Horloge, Meteo};
 use crate::tiles::Donnees;
-use crate::zombies::DT;
 
 /// Marge de tiles autour de la zone d'allumage (le feu en sort).
 const MARGE: i32 = 3;

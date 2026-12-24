@@ -21,12 +21,11 @@ use beta1_common::geo::Pos;
 use beta1_common::protocol::{Attelage, Consigne};
 
 use super::{Gabarit, Mobile, Ordre, OrdreJoueur, Trajet, Unite, praticable, trajet_fini};
-use crate::app::{Tick, ticks_de};
+use crate::app::{DT, Tick, ticks_de};
 use crate::catalogue::{Catalogue, IdUnite};
 use crate::constructions::{Construction, Emprise};
 use crate::tiles::{TileActive, TilesActives};
 use crate::vehicules::{Avaries, Carburant, a_l_arret};
-use crate::zombies::DT;
 
 /// Longueur de la barre de remorquage, d'un pare-chocs à l'autre (m).
 const BARRE: f32 = 1.0;

@@ -108,6 +108,21 @@ fn cellule(p: Pos) -> [i64; 2] {
 /// Ce que l'évitement lit et écrit d'une unité.
 type Roulant = (&'static Unite, &'static Mobile, Option<&'static Colonne>, &'static mut Trajet, &'static mut Intention);
 
+/// Les véhicules arrêtés, que les autres évitent, par numéro.
+fn arretes(catalogue: &Catalogue, unites: &Query<Roulant>) -> Vec<Obstacle> {
+    let mut obstacles = Vec::new();
+    for (u, m, c, _, _) in unites {
+        if let Some(gabarit) = Gabarit::de(catalogue, u.genre)
+            && norme(m.vitesse) < ARRET
+        {
+            let colonne = c.filter(|c| c.active()).map(|c| (c.numero, c.rang));
+            obstacles.push(Obstacle { unite: u.numero, pos: m.pos, cap: m.cap, gabarit, colonne });
+        }
+    }
+    obstacles.sort_unstable_by_key(|o| o.unite);
+    obstacles
+}
+
 /// Évitement des véhicules arrêtés, après la colonne (phase Decision).
 pub fn eviter(
     tick: Res<Tick>,
@@ -116,19 +131,10 @@ pub fn eviter(
     tiles: Query<&TileActive>,
     mut unites: Query<Roulant>,
 ) {
-    let mut obstacles = Vec::new();
-    for (u, m, c, _, _) in &unites {
-        if let Some(gabarit) = Gabarit::de(&catalogue, u.genre)
-            && norme(m.vitesse) < ARRET
-        {
-            let colonne = c.filter(|c| c.active()).map(|c| (c.numero, c.rang));
-            obstacles.push(Obstacle { unite: u.numero, pos: m.pos, cap: m.cap, gabarit, colonne });
-        }
-    }
+    let obstacles = arretes(&catalogue, &unites);
     if obstacles.is_empty() {
         return;
     }
-    obstacles.sort_unstable_by_key(|o| o.unite);
     let mut index: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
     for (k, o) in obstacles.iter().enumerate() {
         index.entry(cellule(o.pos)).or_default().push(k);

@@ -12,6 +12,7 @@ use beta1_common::protocol::Consigne;
 use super::combat::Feu;
 use super::{Dedans, Mobile, Mordue, Ordre, Unite, est_vehicule};
 use crate::app::Tick;
+use crate::batiments::{self, Degats, FeuxBatiments};
 use crate::catalogue::{Catalogue, IdUnite};
 use crate::commandement::{Cible, OrdreRecu, Organigramme};
 use crate::tiles::{TileActive, TilesActives};
@@ -51,7 +52,7 @@ type Etats = (
 /// les zombies en chasse autour de son chef sont trop nombreux pour lui, ou s'il a déjà trop perdu
 /// ([`beta1_common::catalogue::Abri::decide`]) : il embarque dans le véhicule ami le plus proche qui a assez de places
 /// libres, ou, sinon, entre dans le bâtiment le plus proche qui peut tous les loger et où aucun
-/// zombie n'est entré. Tout nouvel ordre l'annule.
+/// zombie n'est entré, ni en feu ni perdu. Tout nouvel ordre l'annule.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn abriter(
     tick: Res<Tick>,
@@ -63,6 +64,7 @@ pub(super) fn abriter(
         Query<&Zombies>,
         Res<ZombiesDedans>,
     ),
+    (feux, degats): (Res<FeuxBatiments>, Res<Degats>),
     unites: Query<Etats>,
     vehicules: Query<(&Unite, &Mobile, &Passagers)>,
     occupants: Query<&Dedans>,
@@ -115,7 +117,7 @@ pub(super) fn abriter(
                         b.capacite.saturating_sub(deja) >= n && zombies_dedans.nombre(*x, b.id) == 0
                     })
                     .map(|(x, b)| (Pos { tile: x, local: b.porte }.distance(chef), x, b.id))
-                    .filter(|(d, ..)| *d < abri.portee)
+                    .filter(|&(d, t, b)| d < abri.portee && batiments::habitable(&feux, &degats, t, b))
                     .min_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
                 let Some((_, tile, batiment)) = batiment else { continue };
                 Consigne::Entrer { tile, batiment }

@@ -18,12 +18,11 @@ use beta1_common::catalogue::{IdConstruction, IdRessource, Reparation, UniteComp
 use beta1_common::geo::Pos;
 
 use super::{Avaries, Carburant, PERIODE, a_l_arret};
-use crate::app::Tick;
+use crate::app::{DT, Tick};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
 use crate::logistique::{Demande, Livraison, livrees};
 use crate::unites::{Mobile, Unite};
-use crate::zombies::DT;
 
 /// Barre de vie entière, en points.
 const PLEINE: f32 = u8::MAX as f32;

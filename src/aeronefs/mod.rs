@@ -50,7 +50,7 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, Destination, Patrouille, PhaseVol};
 use beta1_common::tile::sections::GRID;
 
-use crate::app::{Phase, ScenarioEnCours, Tick};
+use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{AeronefInitial, Catalogue, Gabarit, IdAeronef};
 use crate::constructions::{Construction, ConstructionsEnAttente};
 use crate::etat::Inscrire;
@@ -61,7 +61,6 @@ use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives, autour}
 use crate::unites::{
     ABord, Deploiement, Etape, Feu, Mobile, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Unite, anneau,
 };
-use crate::zombies::DT;
 use avion::Avion;
 use navette::{EtapeRotation, NavetteLargage, Rotation};
 use pont::{Appontage, Pont, SurPont, ponts};

@@ -17,9 +17,9 @@ use bevy::prelude::*;
 use beta1_common::catalogue::{Colis, Emballages, Fret, IdRessource, TypeEmballage, TypeRessource};
 
 use super::{Cargaison, Depot, EtapeFinie, RAYON_MOBILE, VIDE, a_l_arret, conteneurs, fret};
+use crate::app::DT;
 use crate::catalogue::Catalogue;
 use crate::unites::{EtapeTravail, Mobile, Ordre, Unite};
-use crate::zombies::DT;
 
 /// Part d'un tick sous laquelle il est tout employé (arrondis).
 const TICK_EMPLOYE: f32 = 1e-4;

@@ -30,13 +30,12 @@ use beta1_common::geo::Pos;
 use beta1_common::protocol::{Demande, EtatDissuasion, EtatVote, RefusDemande, TirBalistiqueVue};
 
 use crate::aeronefs::{Aeronef, Emport};
-use crate::app::{Phase, ScenarioEnCours, Tick};
+use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::{Inscrire, Rang, Sauver, Section, lire};
 use crate::explosions::Tir;
 use crate::logistique::Depot;
 use crate::unites::{ABord, Mobile, Unite};
-use crate::zombies::DT;
 
 /// Durée d'un vote (s, H-04).
 pub const DUREE_VOTE: f32 = 120.0;

@@ -15,14 +15,15 @@ use bevy::prelude::*;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::marees::{Arguments, Marees};
 
+use super::refuge::{self, Autour, Groupes, Menacee, Tenue};
 use super::trajet::Trajet;
-use super::{Dedans, Deplacement, Mobile, Ordre, Unite, ecart, ecarter, traitement, trajet_fini};
+use super::{Dedans, Deplacement, Mobile, Ordre, Unite, ecarter, traitement};
 use crate::app::{Phase, Tick, secondes};
 use crate::catalogue::{Catalogue, IdUnite};
 use crate::etat::Inscrire;
 use crate::meteo::Horloge;
 use crate::sante::{Deces, Sante};
-use crate::tiles::terrain::{P_EAU, P_PIETON, Terrain, case};
+use crate::tiles::terrain::{P_EAU, P_PIETON, Terrain, a_pied, case};
 use crate::tiles::{Donnees, PERIODE_MAREE, TileActive, TilesActives};
 use crate::vehicules::Noye;
 
@@ -34,12 +35,8 @@ const PAS_MAREE: u64 = secondes(300);
 const UNE_MAREE: i64 = 13 * 3_600_000;
 /// Marge au-dessus de la prochaine pleine mer (cm).
 const MARGE: i32 = 20;
-/// Pas de la recherche d'une place au sec (m), et son rayon (en pas) : 1 km.
-const PAS: f32 = 4.0;
-const RAYON: i32 = 250;
-/// Côté des carrés dont toutes les unités partagent un même refuge (m) : une troupe entière surprise
-/// sur une grève ne cherche qu'une fois où aller.
-const VOISINAGE: f32 = 50.0;
+/// Rayon de la recherche d'une place au sec (m).
+const RAYON: f32 = 1000.0;
 
 /// Unités que la mer a surprises, par numéro.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
@@ -75,8 +72,6 @@ struct Cote<'a> {
     marees: &'a Marees,
     horloge: &'a Horloge,
     terrains: BTreeMap<TileId, &'a Terrain>,
-    /// Décalages des places cherchées autour d'un point (en pas), des plus proches aux plus lointains.
-    autour: Vec<(i32, i32)>,
 }
 
 impl Cote<'_> {
@@ -102,43 +97,7 @@ impl Cote<'_> {
     fn au_sec(&self, p: Pos, hauteur: i32) -> bool {
         let Some((t, k)) = self.terrains.get(&p.tile).zip(case(p.local)) else { return false };
         let x = t.passage.get(k).copied().unwrap_or(0);
-        x & P_PIETON != 0 && x & P_EAU == 0 && t.altitude_estran(k).is_none_or(|a| a >= hauteur)
-    }
-
-    /// La place la plus proche de `centre`, à [`RAYON`] pas au plus, qui convient, et son rang parmi
-    /// celles qu'on regarde ; les `passees` premières sont déjà vues.
-    fn place(&self, centre: Pos, passees: usize, convient: impl Fn(Pos) -> bool) -> Option<(usize, Pos)> {
-        let en = |&(i, j): &(i32, i32)| centre.offset([i as f32 * PAS, j as f32 * PAS]).normalized();
-        self.autour.iter().map(en).enumerate().skip(passees).find(|(_, p)| convient(*p))
-    }
-
-    /// Où se mettre au sec depuis `p`.
-    fn refuge(&self, p: Pos, tick: u64) -> Refuge {
-        let hauteur = self.hors_d_eau(p.tile, tick);
-        let centre = self.place(p, 0, |q| self.au_sec(q, hauteur)).map(|x| x.1);
-        Refuge { hauteur, centre, vues: BTreeMap::new() }
-    }
-}
-
-/// Un refuge au-dessus de la prochaine pleine mer, que se partagent les unités d'un voisinage.
-struct Refuge {
-    /// Hauteur que la mer n'atteint pas (cm).
-    hauteur: i32,
-    /// Sa place la plus proche de la mer ; `None` : rien au sec à portée.
-    centre: Option<Pos>,
-    /// Places déjà vues autour du centre, par écart entre unités (cm) : prises ou refusées, elles le
-    /// restent.
-    vues: BTreeMap<u32, usize>,
-}
-
-impl Refuge {
-    /// Une place libre à `ecart` m au moins de celles déjà données.
-    fn place(&mut self, cote: &Cote, ecart: f32, donnees: &BTreeMap<u32, Pos>) -> Option<Pos> {
-        let vues = self.vues.entry((ecart * 100.0) as u32).or_default();
-        let libre = |p: Pos| cote.au_sec(p, self.hauteur) && donnees.values().all(|q| q.distance(p) >= ecart);
-        let trouvee = cote.place(self.centre?, *vues, libre);
-        *vues = trouvee.map_or(cote.autour.len(), |x| x.0 + 1);
-        trouvee.map(|x| x.1)
+        a_pied(x) && t.altitude_estran(k).is_none_or(|a| a >= hauteur)
     }
 }
 
@@ -147,40 +106,21 @@ fn hauteur(marees: &Marees, horloge: &Horloge, tick: u64, t: TileId) -> Option<i
     marees.hauteur(t, &Arguments::new(horloge.heure(tick))).map(|h| (h * 100.0).round() as i32)
 }
 
-/// Une unité que la mer va rattraper.
-struct Menacee {
-    pos: Pos,
-    genre: IdUnite,
-    /// Le but qu'elle n'a pas pu atteindre, faute de chemin.
-    sans_chemin: Option<Pos>,
-}
-
-/// Les unités qui tiennent une place que la mer couvrira d'ici `avance` ticks, par groupe et par
-/// numéro. En route, au travail ou en débandade, elles ont autre chose à faire.
+/// Les unités qui tiennent une place que la mer couvrira d'ici `avance` ticks.
 fn menacees(tick: u64, avance: u64, cote: &Cote, unites: &Query<Etats, Without<Dedans>>) -> Groupes {
     let mut mers: BTreeMap<TileId, Option<i32>> = BTreeMap::new();
     let mut groupes = Groupes::new();
     for (u, m, trajet, ordre, sante) in unites {
-        let (tient, sans_chemin) = match *ordre {
-            Ordre::Tenir => (true, None),
-            Ordre::Rejoindre { but } => (trajet_fini(trajet, but), trajet.echec.then_some(but)),
-            _ => (false, None),
-        };
-        if !tient || sante.is_some_and(|s| s.debandade.is_some()) {
-            continue;
-        }
+        let Some(tenue) = Tenue::de(ordre, trajet, sante) else { continue };
         let Some(altitude) = cote.estran(m.pos) else { continue };
         let mer = *mers.entry(m.pos.tile).or_insert_with(|| cote.plus_haute(m.pos.tile, tick, avance));
         if mer.is_some_and(|h| altitude < h) {
-            let x = Menacee { pos: m.pos, genre: u.genre, sans_chemin };
+            let x = Menacee { pos: m.pos, genre: u.genre, sans_chemin: tenue.sans_chemin };
             groupes.entry(u.formation).or_default().insert(u.numero, x);
         }
     }
     groupes
 }
-
-/// Unités menacées, par groupe puis par numéro.
-type Groupes = BTreeMap<u32, BTreeMap<u32, Menacee>>;
 
 /// Ce que le réflexe lit d'une unité.
 type Etats = (&'static Unite, &'static Mobile, &'static Trajet, &'static mut Ordre, Option<&'static Sante>);
@@ -188,7 +128,7 @@ type Etats = (&'static Unite, &'static Mobile, &'static Trajet, &'static mut Ord
 /// Réflexe de marée, chaque minute de marée : les unités qui tiennent une place que la mer couvrira
 /// d'ici `avance_maree` vont au sec, chacune à sa place autour de celle qu'on trouve depuis la première
 /// de son groupe. Rien au sec à portée, ou aucun chemin pour y aller : elles sont cernées.
-fn fuir(
+pub(super) fn fuir(
     (tick, horloge, catalogue, donnees): (Res<Tick>, Res<Horloge>, Res<Catalogue>, Res<Donnees>),
     terrains: Query<&TileActive>,
     mut unites: Query<Etats, Without<Dedans>>,
@@ -200,30 +140,18 @@ fn fuir(
     let avance = catalogue.sante().map_or(0.0, |r| r.avance_maree);
     let Some(marees) = donnees.0.as_deref().and_then(|p| p.marees.as_ref()).filter(|_| avance > 0.0) else { return };
     let terrains = terrains.iter().map(|t| (t.id, t.terrain.as_ref())).collect();
-    let mut cote = Cote { marees, horloge: &horloge, terrains, autour: Vec::new() };
+    let cote = Cote { marees, horloge: &horloge, terrains };
     let groupes = menacees(tick.0, secondes(avance as u64), &cote, &unites);
-    if !groupes.is_empty() {
-        cote.autour = beta1_common::formation::cases(beta1_common::formation::NORD, RAYON);
-    }
-    let mut cernees: BTreeSet<u32> = BTreeSet::new();
     let mut places: BTreeMap<u32, Pos> = BTreeMap::new();
-    let mut refuges: BTreeMap<(TileId, [i32; 2]), Refuge> = BTreeMap::new();
-    for membres in groupes.values() {
-        let Some((_, premiere)) = membres.first_key_value() else { continue };
-        let p = premiere.pos;
-        let voisinage = (p.tile, p.local.map(|x| (x / VOISINAGE).floor() as i32));
-        let refuge = refuges.entry(voisinage).or_insert_with(|| cote.refuge(p, tick.0));
-        for (&n, x) in membres {
-            // La même place qu'à la minute d'avant, et toujours aucun chemin : elle n'ira nulle part.
-            match refuge.place(&cote, ecart(&catalogue, x.genre), &places) {
-                Some(p) if x.sans_chemin.is_none_or(|b| b.distance(p) >= PAS) => {
-                    places.insert(n, p);
-                }
-                _ => {
-                    cernees.insert(n);
-                }
-            }
-        }
+    let mut cernees: BTreeSet<u32> = BTreeSet::new();
+    if !groupes.is_empty() {
+        let critere = |p: Pos| {
+            let hauteur = cote.hors_d_eau(p.tile, tick.0);
+            let cote = &cote;
+            move |q: Pos| cote.au_sec(q, hauteur)
+        };
+        let restent = refuge::repartir(&catalogue, &Autour::new(RAYON), &groupes, critere, &mut places);
+        cernees = refuge::numeros(&restent).collect();
     }
     if !places.is_empty() {
         info!("la mer monte : {} unités remontent au sec", places.len());

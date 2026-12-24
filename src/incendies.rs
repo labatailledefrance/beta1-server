@@ -48,7 +48,7 @@ use beta1_common::protocol::{MeteoLocale, Plages};
 use beta1_common::rng::{hash3, uniform};
 use beta1_common::tile::sections::{CELLS, GRID};
 
-use crate::app::{Phase, ScenarioEnCours, Tick};
+use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, TypeCombustible};
 use crate::etat::{Inscrire, Morceaux, Rang, Sauver, Section, lire as lire_section, reprendre_ressource};
 use crate::explosions::Eclair;
@@ -56,7 +56,6 @@ use crate::frappes::Explosions;
 use crate::meteo::{Horloge, Meteo};
 use crate::tiles::terrain::{CASE, case};
 use crate::tiles::{Donnees, TileActive, TilesActives};
-use crate::zombies::DT;
 
 pub mod eclair;
 
@@ -315,6 +314,33 @@ impl Incendies {
     /// La case `k` de la tile `t` est en feu.
     pub fn en_feu(&self, t: TileId, k: u32) -> bool {
         self.tuile(t).is_some_and(|f| f.en_feu.contient(k))
+    }
+    /// Il y a le feu en `p`.
+    pub fn brule(&self, p: Pos) -> bool {
+        let p = p.normalized();
+        case(p.local).is_some_and(|k| self.en_feu(p.tile, k as u32))
+    }
+    /// Une case en feu à moins de `d` m de `p`.
+    pub fn proche(&self, p: Pos, d: f32) -> bool {
+        let p = p.normalized();
+        let Some(k) = case(p.local) else { return false };
+        // Les tiles autour, une seule recherche chacune : la plupart du temps, aucune ne brûle.
+        let feux: [Option<&FeuDeTile>; 9] = std::array::from_fn(|n| {
+            let (di, dj) = ((n % 3) as i32 - 1, (n / 3) as i32 - 1);
+            self.tuile(TileId { ix: p.tile.ix + di, iy: p.tile.iy + dj }).filter(|f| f.nb_en_feu > 0)
+        });
+        if feux.iter().all(Option::is_none) {
+            return false;
+        }
+        let n = (d / CASE).ceil() as i32;
+        let (i, j) = ((k % GRID) as i32, (k / GRID) as i32);
+        (-n..=n).any(|dj| {
+            (-n..=n).filter(|di| ((di * di + dj * dj) as f32) * CASE * CASE < d * d).any(|di| {
+                let (t, k) = voisine(p.tile, i, j, di, dj);
+                let f = feux[((t.iy - p.tile.iy + 1) * 3 + t.ix - p.tile.ix + 1) as usize];
+                f.is_some_and(|f| f.en_feu.contient(k))
+            })
+        })
     }
     /// Cases en feu, toutes tiles.
     pub fn nb_en_feu(&self) -> usize {

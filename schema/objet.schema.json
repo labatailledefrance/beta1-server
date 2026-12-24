@@ -3547,6 +3547,13 @@
           "maximum": 21600.0,
           "minimum": 0.0
         },
+        "distance_feu": {
+          "description": "Feu (A-06, A-18) : une unité sans ordre s'écarte d'un feu plus proche que cela (m) ; 0 : jamais.",
+          "type": "number",
+          "format": "double",
+          "maximum": 200.0,
+          "minimum": 0.0
+        },
         "distance_fuite": {
           "description": "Distance de fuite d'une débandade (m).",
           "type": "number",
@@ -3862,6 +3869,13 @@
           "maximum": 1000.0,
           "minimum": 0.0
         },
+        "rayon_effondrement": {
+          "description": "Portée des débris d'un bâtiment qui s'effondre, depuis ses murs (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
         "rayon_hopital": {
           "description": "Rayon où un hôpital fixe prend les blessés (m).",
           "type": "number",
@@ -3911,6 +3925,13 @@
           "maximum": 1.0,
           "minimum": 0.0
         },
+        "risque_brulure": {
+          "description": "Chance par seconde d'être brûlé, à pied dans une case en feu.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
         "risque_corps": {
           "description": "Risque sanitaire par corps dans la case de 100 m.",
           "type": "number",
@@ -3923,6 +3944,13 @@
           "type": "number",
           "format": "double",
           "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "risque_effondrement": {
+          "description": "Chance d'être blessé contre ses murs, nulle au bout de cette portée.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
           "minimum": 0.0
         },
         "risque_fond": {
@@ -4199,7 +4227,11 @@
         "brulure_zombie",
         "avance_maree",
         "profondeur_noyade",
-        "delai_noyade"
+        "delai_noyade",
+        "distance_feu",
+        "risque_brulure",
+        "rayon_effondrement",
+        "risque_effondrement"
       ]
     },
     "Passage": {

@@ -19,15 +19,15 @@ use bevy::tasks::{AsyncComputeTaskPool, Task};
 
 use beta1_common::allumage::{phi, phi_inverse};
 use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::BATIMENT_EFFONDRE;
 use beta1_common::rng::{hash3, uniform};
 use beta1_common::tile::sections::{self, Building};
 use beta1_common::tile::{self, SectionId};
 
-use super::{BatimentsTile, Degats, FeuxBatiments};
-use crate::app::{ScenarioEnCours, Tick};
+use super::{BatimentPerdu, BatimentsTile, Degats, FeuxBatiments};
+use crate::app::{DT, ScenarioEnCours, Tick};
 use crate::explosions::{Annonce, Eclair, Explosion};
 use crate::tiles::Donnees;
-use crate::zombies::DT;
 
 /// Classes de bâtiments face au souffle et leurs seuils de surpression de crête (psi) : vitres
 /// soufflées, toit arraché et façade éventrée, effondrement. Ordres de grandeur de Glasstone &
@@ -123,13 +123,27 @@ pub fn etat(perte: u8) -> u8 {
 }
 
 /// Bâtiments d'une tile, dans l'ordre de sa section (celui du client).
-fn lire_batiments(p: Option<&crate::tiles::publication::Publication>, t: TileId) -> Vec<Building> {
+pub(super) fn lire_batiments(p: Option<&crate::tiles::publication::Publication>, t: TileId) -> Vec<Building> {
     let Some(octets) = p.and_then(|p| p.lire(t).ok().flatten()) else { return Vec::new() };
     let Ok(tl) = tile::decode(&octets, true) else { return Vec::new() };
     match tl.section(SectionId::Buildings) {
         Ok(Some(b)) => sections::buildings(&b).unwrap_or_default(),
         _ => Vec::new(),
     }
+}
+
+/// Ce que le feu connaît de bâtiments, dans leur ordre.
+pub(super) fn batiments_du_feu(bats: &[Building]) -> BatimentsTile {
+    let rayon = |b: &Building| {
+        let s = b.polygons.first().and_then(|p| p.first()).map_or(0.0, |r| aire(r));
+        (s / std::f32::consts::PI).sqrt().max(1.0)
+    };
+    BatimentsTile::new(
+        bats.iter().map(|b| b.id).collect(),
+        bats.iter().map(|b| centre_batiment(b).unwrap_or([0.0, 0.0])).collect(),
+        bats.iter().map(rayon).collect(),
+        bats.iter().map(|b| classe_batiment(b) as u8).collect(),
+    )
 }
 
 /// Aire (m²) d'un contour.
@@ -195,6 +209,7 @@ pub fn appliquer(
     mut precalculs: ResMut<Precalculs>,
     mut degats: ResMut<Degats>,
     mut feux: ResMut<FeuxBatiments>,
+    mut perdus: MessageWriter<BatimentPerdu>,
 ) {
     for Eclair(x) in eclairs.read() {
         let Some(i) = precalculs.0.iter().position(|(y, _)| y == x) else { continue };
@@ -213,10 +228,13 @@ pub fn appliquer(
                 }
                 let cumul = entree.pertes[i].saturating_add(q);
                 let e = etat(cumul);
+                if e == BATIMENT_EFFONDRE && entree.etats[i] < BATIMENT_EFFONDRE {
+                    perdus.write(BatimentPerdu::de(t, &batiments, i, true));
+                    effondres += 1;
+                }
                 entree.pertes[i] = cumul;
                 entree.etats[i] = entree.etats[i].max(e);
                 touches += usize::from(q > 0);
-                effondres += usize::from(e == 3);
                 // Le feu : l'éclair par les fenêtres, le souffle qui l'a éventré ou effondré ;
                 // l'intérieur prend en quelques minutes (de 1 à 8, tirées).
                 let souffle = if q > 0 { ALLUMAGE_SOUFFLE[usize::from(e)] } else { 0.0 };
@@ -279,13 +297,12 @@ fn tile_soufflee(x: &Entree, t: TileId) -> Option<TileSoufflee> {
     }
     let e = &x.explosion;
     let graine_degats = hash3(x.graine ^ e.id, e.tick, 0x6465_6761);
+    let batiments = batiments_du_feu(&bats);
     let n = bats.len();
     let (mut pertes, mut eclairs) = (Vec::with_capacity(n), Vec::with_capacity(n));
-    let (mut centres, mut rayons, mut classes) = (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n));
-    for b in &bats {
-        let c = centre_batiment(b).unwrap_or([0.0, 0.0]);
-        let classe = classe_batiment(b);
-        let (q, psi) = e.effets_en(Pos { tile: t, local: c });
+    for (i, b) in bats.iter().enumerate() {
+        let classe = usize::from(batiments.classes[i]);
+        let (q, psi) = e.effets_en(Pos { tile: t, local: batiments.centres[i] });
         pertes.push(perte(classe, b.id, psi, graine_degats));
         let eclair = if e.loi.thermique {
             let (q50, pmax) = ALLUMAGE_BATIMENTS[classe];
@@ -294,13 +311,8 @@ fn tile_soufflee(x: &Entree, t: TileId) -> Option<TileSoufflee> {
             0.0
         };
         eclairs.push(eclair);
-        centres.push(c);
-        let s = b.polygons.first().and_then(|p| p.first()).map_or(0.0, |r| aire(r));
-        rayons.push((s / std::f32::consts::PI).sqrt().max(1.0));
-        classes.push(classe as u8);
     }
-    let ids = bats.iter().map(|b| b.id).collect();
-    Some(TileSoufflee { tile: t, batiments: BatimentsTile::new(ids, centres, rayons, classes), pertes, eclairs })
+    Some(TileSoufflee { tile: t, batiments, pertes, eclairs })
 }
 
 #[cfg(test)]

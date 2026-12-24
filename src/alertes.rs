@@ -55,6 +55,7 @@ use crate::logistique::Depot;
 use crate::routes::Routes;
 use crate::routes::ponts::{Ponts, milieu, remettre};
 use crate::sante::{Blessure, Sante};
+use crate::unites::flammes::Flammes;
 use crate::unites::maree::Surprises;
 use crate::unites::{Feu, Mobile, Mordue, Ordre, Unite};
 use crate::vehicules::{Avaries, Carburant};
@@ -176,17 +177,17 @@ fn des_groupes(tick: u64, catalogue: &Catalogue, unites: &[Releve]) -> Vec<Fait>
     au_combat.iter().map(|g| (ancres[g].1, GenreAlerte::Attaquee, ancres[g].2)).collect()
 }
 
-/// Unités que la mer surprend sur l'estran (A-11), cernées ou à la nage : une alerte par groupe, sur
-/// son membre touché de plus petit rang.
-fn des_marees(surprises: &Surprises, unites: &[Releve]) -> Vec<Fait> {
+/// Unités qu'un danger surprend : la mer sur l'estran (A-11), le feu (A-06) ; une alerte `genre` par
+/// groupe, sur son membre touché de plus petit rang.
+fn des_surprises(genre: GenreAlerte, touche: impl Fn(u32) -> bool, unites: &[Releve]) -> Vec<Fait> {
     let mut groupes: BTreeMap<u32, (u16, u32, Pos)> = BTreeMap::new();
-    for (u, m, ..) in unites.iter().filter(|x| surprises.touchent(x.0.numero)) {
+    for (u, m, ..) in unites.iter().filter(|x| touche(x.0.numero)) {
         let x = groupes.entry(u.formation).or_insert((u.rang, u.numero, m.pos));
         if (u.rang, u.numero) < (x.0, x.1) {
             *x = (u.rang, u.numero, m.pos);
         }
     }
-    groupes.into_values().map(|(_, n, pos)| (n, GenreAlerte::Maree, pos)).collect()
+    groupes.into_values().map(|(_, n, pos)| (n, genre, pos)).collect()
 }
 
 /// Alertes propres à une unité : munitions, carburant, véhicule immobilisé, santé.
@@ -247,7 +248,7 @@ fn ranger(toutes: &mut Vec<AlerteVue>) {
 /// Relève les alertes, une fois par seconde.
 fn relever(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
-    (unites, avaries, surprises): (Query<EtatAlerte>, Res<Avaries>, Res<Surprises>),
+    (unites, avaries, surprises, flammes): (Query<EtatAlerte>, Res<Avaries>, Res<Surprises>, Res<Flammes>),
     avions: Query<(&Aeronef, &Vol, &Avion)>,
     (constructions, detruites): (Query<&Construction>, Res<Detruites>),
     (depots, ordres): (Query<&Depot>, Query<&Ordre>),
@@ -260,7 +261,8 @@ fn relever(
     let mut liste: Vec<Releve> = unites.iter().collect();
     liste.sort_unstable_by_key(|(u, ..)| u.numero);
     let mut faits = des_groupes(tick.0, &catalogue, &liste);
-    faits.extend(des_marees(&surprises, &liste));
+    faits.extend(des_surprises(GenreAlerte::Maree, |n| surprises.touchent(n), &liste));
+    faits.extend(des_surprises(GenreAlerte::Incendie, |n| flammes.touchent(n), &liste));
     faits.extend(liste.iter().flat_map(|x| d_une_unite(&catalogue, &avaries, x)));
     let bloques = avions.iter().filter(|(_, _, av)| av.bloque);
     faits.extend(bloques.map(|(a, v, _)| (a.numero, GenreAlerte::PisteBloquee, v.pos)));

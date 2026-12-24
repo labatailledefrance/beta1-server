@@ -19,14 +19,13 @@ use beta1_common::geo::Pos;
 use beta1_common::protocol::PlateformeVue;
 use beta1_common::rng::{hash3, uniform};
 
-use crate::app::{Phase, ScenarioEnCours, Tick};
+use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{IdConstruction, IdRessource};
 use crate::etat::Inscrire;
 use crate::meteo::{Horloge, Meteo};
 use crate::tiles::terrain::{P_BATI, P_EAU, P_PIETON};
 use crate::tiles::{ActiverTile, PERIODE_DEMANDE, TileActive, TilesActives};
 use crate::unites::ProchaineUnite;
-use crate::zombies::DT;
 
 /// Écart au plus d'une plateforme à son point de chute sans vent (m) : voile, largage.
 pub const DISPERSION: f32 = 40.0;

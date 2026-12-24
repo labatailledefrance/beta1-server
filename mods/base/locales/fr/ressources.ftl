@@ -1,4 +1,6 @@
 # Ressources : noms exacts de RESOURCES.md (documentation). Clé : ressource-<identifiant>.
+# ressource-<identifiant>-un : son singulier dans une phrase (« 1 gabion HESCO »), pour ce qui se
+# compte à la pièce ; facultatif.
 
 ressource-f-34 = F-34
 ressource-f-44 = F-44
@@ -84,13 +86,19 @@ ressource-chenilles = Chenilles
 ressource-tubes-de-canon = Tubes de canon
 ressource-lubrifiants-et-liquides-techniques = Lubrifiants et liquides techniques
 ressource-gabions-hesco = Gabions HESCO
+ressource-gabions-hesco-un = gabion HESCO
 ressource-elements-en-beton-prefabriques = Éléments en béton préfabriqués
+ressource-elements-en-beton-prefabriques-un = élément en béton préfabriqué
 ressource-conteneurs-maritimes-20-pieds = Conteneurs maritimes 20 pieds
+ressource-conteneurs-maritimes-20-pieds-un = conteneur maritime 20 pieds
 ressource-conteneurs-maritimes-40-pieds = Conteneurs maritimes 40 pieds
+ressource-conteneurs-maritimes-40-pieds-un = conteneur maritime 40 pieds
 ressource-palettes = Palettes
 ressource-barbeles-et-piquets = Barbelés et piquets
 ressource-sacs-de-sable = Sacs de sable
+ressource-sacs-de-sable-un = sac de sable
 ressource-tentes-et-filets-de-camouflage = Tentes et filets de camouflage
+ressource-tentes-et-filets-de-camouflage-un = tente ou filet de camouflage
 ressource-materiaux-de-construction = Matériaux de construction
 ressource-petrole-brut = Pétrole brut
 ressource-acier = Acier
