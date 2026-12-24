@@ -23,6 +23,7 @@ mod constructions;
 pub mod mods;
 pub mod objets;
 mod plans;
+mod vehicules;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -231,13 +232,6 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     // Ressource par identifiant ; une erreur sur le fichier sinon.
     let ressource = |nom: &str, champ: &str, chemin: &Path, erreurs: &mut Erreurs| -> Option<IdRessource> {
         id_ressource(&ressources, nom, champ, chemin, erreurs)
-    };
-    // Seuils de souffle d'une catégorie de blindage, par identifiant.
-    let blindage = |v: &objets::Vehicule| {
-        objets.iter().find_map(|((_, id), lu)| match &lu.objet {
-            Objet::Blindage(b) if *id == v.blindage => Some(b.seuils.map(|x| x as f32)),
-            _ => None,
-        })
     };
     let mut zombies = Vec::new();
     let mut scenarios = Vec::new();
@@ -453,18 +447,12 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     .ajouter(&lu.chemin, format!("arme « {nom} » en tourelle : il faut vehicule.vitesse_tourelle > 0"));
                 continue;
             }
-            let carburant = match &u.vehicule {
-                None => None,
-                Some(v) => match (ressource(&v.carburant, "vehicule.carburant", &lu.chemin, &mut erreurs), blindage(v))
-                {
-                    (Some(c), Some(b)) => Some((c, b)),
-                    (_, None) => {
-                        erreurs.ajouter(&lu.chemin, format!("blindage « {} » : aucun de ce nom", v.blindage));
-                        continue;
-                    }
-                    _ => continue,
-                },
-            };
+            let types = (ressources.as_slice(), itineraires.as_slice());
+            let vehicule =
+                u.vehicule.as_ref().map(|v| vehicules::motorisation(&objets, v, types, &lu.chemin, &mut erreurs));
+            if matches!(vehicule, Some(None)) {
+                continue;
+            }
             match itineraires.binary_search_by(|c| c.id.as_str().cmp(&u.itineraire)) {
                 Ok(i) => unites.push(TypeUnite {
                     id: id.clone(),
@@ -483,7 +471,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     inventaire: u.inventaire.as_ref().map(objets::Inventaire::compiler),
                     vue_de_nuit: u.vue_de_nuit.map(|v| v.compiler()),
                     abri: u.abri.unwrap_or_default().compiler(),
-                    vehicule: u.vehicule.as_ref().zip(carburant).map(|(v, (c, souffle))| v.compiler(c, souffle)),
+                    vehicule: vehicule.flatten(),
                 }),
                 Err(_) => {
                     erreurs.ajouter(&lu.chemin, format!("itineraire « {} » : aucune classe de ce nom", u.itineraire))
@@ -1102,11 +1090,12 @@ fn compiler_sante(
             ("materiel", &r.materiel),
             ("vetements", &r.vetements),
             ("couvertures", &r.couvertures),
+            ("bois", &r.bois),
             ("corps", &r.corps),
         ] {
             ids.extend(id_ressource(ressources, valeur, &format!("ressources.{nom}"), &lu.chemin, erreurs));
         }
-        if let [ration, eau, medicaments, materiel, vetements, couvertures, corps] = ids[..] {
+        if let [ration, eau, medicaments, materiel, vetements, couvertures, bois, corps] = ids[..] {
             let base = ReglesSante {
                 ration,
                 eau,
@@ -1114,6 +1103,7 @@ fn compiler_sante(
                 materiel,
                 vetements,
                 couvertures,
+                bois,
                 corps,
                 ..ReglesSante::uniformes(ration, 0.0)
             };

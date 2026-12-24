@@ -7,10 +7,11 @@ use beta1_common::geo::Pos;
 
 use super::colonne::{Colonne, ProchaineColonne};
 use super::combat::{CoupsEnVol, Feu};
+use super::depannage::Attelages;
 use super::trajet::{EnAttente, EnLecture, Planifications, Trajet};
 use super::{
-    ABord, Dedans, Etape, EtapeAppro, EtapeCorps, EtapeRavitaillement, EtapeTravail, GroupesEnAttente, Intention,
-    Mobile, Mordue, Ordre, ProchaineUnite, Unite,
+    ABord, Dedans, Etape, EtapeAppro, EtapeCorps, EtapeDepannage, EtapeRavitaillement, EtapeTravail, GroupesEnAttente,
+    Intention, Mobile, Mordue, Ordre, ProchaineUnite, Unite,
 };
 use crate::etat::format::{Sauver, sauver_newtype, sauver_struct};
 use crate::etat::{Identite, Inscrire, Rang, Section, lire};
@@ -31,6 +32,7 @@ pub fn inscrire(app: &mut App) {
         .inscrire_ressource::<ProchaineColonne>("unites.prochaine_colonne")
         .inscrire_ressource::<GroupesEnAttente>("unites.attente")
         .inscrire_ressource::<CoupsEnVol>("unites.coups")
+        .inscrire_ressource::<Attelages>("unites.attelages")
         .inscrire_ressource::<EnAttente>("unites.itineraires_en_attente")
         .inscrire_ressource::<EnLecture>("unites.buts_en_lecture")
         // Itinéraires en calcul : (unité, but, tick de reprise), relancés pour le même tick.
@@ -138,6 +140,13 @@ impl Sauver for Ordre {
                 but.ecrire(w);
                 depuis.ecrire(w);
             }
+            Ordre::Depanner { vehicule, etape, but, depuis } => {
+                w.u8(13);
+                vehicule.ecrire(w);
+                etape.ecrire(w);
+                but.ecrire(w);
+                depuis.ecrire(w);
+            }
             Ordre::Charger { depot, ressource, quantite, vers, etape, but, depuis, navette } => {
                 w.u8(4);
                 navette.ecrire(w);
@@ -181,6 +190,12 @@ impl Sauver for Ordre {
             },
             12 => Ordre::Transvaser {
                 vers: Sauver::lire(r)?,
+                etape: Sauver::lire(r)?,
+                but: Sauver::lire(r)?,
+                depuis: Sauver::lire(r)?,
+            },
+            13 => Ordre::Depanner {
+                vehicule: Sauver::lire(r)?,
                 etape: Sauver::lire(r)?,
                 but: Sauver::lire(r)?,
                 depuis: Sauver::lire(r)?,
@@ -239,6 +254,20 @@ impl Sauver for EtapeTravail {
             1 => Ok(EtapeTravail::Travail),
             _ => Err(Invalid),
         }
+    }
+}
+
+impl Sauver for EtapeDepannage {
+    fn ecrire(&self, w: &mut Writer) {
+        w.u8(*self as u8);
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        Ok(match r.u8()? {
+            0 => EtapeDepannage::VersVehicule,
+            1 => EtapeDepannage::Attelage,
+            2 => EtapeDepannage::VersAtelier,
+            _ => return Err(Invalid),
+        })
     }
 }
 

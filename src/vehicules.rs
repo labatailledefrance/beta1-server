@@ -24,7 +24,11 @@
 //! - [`Avaries`] : le souffle d'une explosion (G-05) enlève une part de sa barre de vie, selon la
 //!   surpression contre les seuils de sa catégorie de blindage ; les pertes se cumulent.
 //!   **Immobilisé** à la moitié (le plugin des unités le lit), **détruit** à la fin : une épave qui
-//!   ne roule ni ne tire plus, dont les passagers descendent.
+//!   ne roule ni ne tire plus, dont les passagers descendent. Une épave exceptée, un véhicule se
+//!   répare en atelier de maintenance, et là seulement ([`atelier`]) ; immobilisé, un dépanneur l'y
+//!   remorque ([`crate::unites::depannage`]).
+
+pub mod atelier;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -180,10 +184,12 @@ impl Plugin for VehiculesPlugin {
     fn build(&self, app: &mut App) {
         app.inscrire_composant::<Unite, Carburant>("vehicules.carburant")
             .inscrire_composant::<Unite, Passagers>("vehicules.passagers")
-            .inscrire_ressource::<Avaries>("vehicules.avaries");
+            .inscrire_ressource::<Avaries>("vehicules.avaries")
+            .inscrire_ressource::<atelier::Reparations>("vehicules.reparations");
         app.add_message::<BruitMoteur>()
             .add_message::<Noye>()
             .init_resource::<Avaries>()
+            .init_resource::<atelier::Reparations>()
             .add_systems(FixedUpdate, souffler.in_set(crate::explosions::Effets))
             .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(Deploiement))
@@ -197,14 +203,14 @@ impl Plugin for VehiculesPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (embarquer, debarquer, demander_plein)
+                (embarquer, debarquer, demander_plein, atelier::demander_pieces)
                     .chain()
                     .in_set(Phase::Logistique)
                     .in_set(PleinsVehicules)
                     .after(SoutesAeronefs)
                     .before(Service),
             )
-            .add_systems(FixedUpdate, recevoir_plein.in_set(Phase::Logistique).after(Service));
+            .add_systems(FixedUpdate, (recevoir_plein, atelier::reparer).in_set(Phase::Logistique).after(Service));
     }
 }
 
@@ -280,7 +286,7 @@ fn rouler(
 }
 
 /// Le véhicule est à l'arrêt.
-fn a_l_arret(m: &Mobile) -> bool {
+pub fn a_l_arret(m: &Mobile) -> bool {
     m.vitesse[0].hypot(m.vitesse[1]) < ARRET
 }
 

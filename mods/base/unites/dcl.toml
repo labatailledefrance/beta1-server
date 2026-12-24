@@ -1,0 +1,40 @@
+#:schema ../../../schema/objet.schema.json
+# DCL (documentation/game-elements/units/vehicules-lourds/depanneurs-porte-chars.md).
+# Dépanneur du char Leclerc : châssis chenillé, treuil et grue ; il remorque tout véhicule, chars
+# compris. Valeurs publiques approchées, toutes à vérifier ; bruit, écart et dépannage :
+# hypothèses, à régler en tests de jeu (D-06).
+[unite]
+itineraire = "char"
+# Hors route (40 km/h), puis sur la route au plus (60 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 11.1
+vitesse_course = 16.7
+modele = "dcl"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+# Autodéfense.
+[[unite.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1000
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "blinde-lourd"
+places = 0
+carburant = "f-34"
+# Litres ; consommation en L/100 km.
+reservoir = 1300.0
+consommation = 300.0
+debit_plein = 100.0
+portee_bruit = 1500.0
+ecart = 15.0
+# Gabarit au sol (m), lame comprise : à vérifier.
+longueur = 9.6
+largeur = 3.7
+
+[unite.vehicule.depannage]
+classes = ["blinde", "camion", "char", "leger"]
+# km/h, un véhicule derrière lui.
+vitesse = 25.0
+# s : barre de remorquage, élingues.
+attelage = 60.0

@@ -4,3 +4,8 @@
 # chapitre V : véhicules de transport), à vérifier ; à régler en tests de jeu (D-06).
 [blindage]
 seuils = [5.0, 15.0]
+
+# En atelier, d'une barre de vie vide à pleine : kg et litres, puis min. Hypothèses (D-06).
+[blindage.reparation]
+cout = { "pieces-detachees" = 400.0, "lubrifiants-et-liquides-techniques" = 40.0 }
+duree = 20.0

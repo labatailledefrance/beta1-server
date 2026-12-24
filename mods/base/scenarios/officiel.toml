@@ -192,6 +192,21 @@ y = 6848567.5
 membres = ["pplog"]
 cap = 148.5
 
+# Dépanneurs : entre le GBC 180 et le CAESAR, puis entre le VCP et le VPS.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104587.6
+y = 6848544.5
+membres = ["dcl"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104662.6
+y = 6848590.4
+membres = ["depanneur-roues"]
+cap = 148.5
+
 [[scenario.groupes]]
 zone = "LAMB93"
 x = 104014.8
@@ -2139,7 +2154,7 @@ type = "roulier"
 cap = 90.0
 nom = "allier"
 nom_affiche = "Allier"
-stocks = { "f-34" = 900000.0, "rations-de-combat" = 200000.0, "eau-potable" = 300000.0, "materiel-medical" = 20000.0, "medicaments" = 5000.0, "sang-et-produits-sanguins" = 500.0, "vetements-chauds" = 15000.0, "couvertures" = 15000.0, "batteries-et-piles" = 5000.0, "pieces-detachees" = 20000.0 }
+stocks = { "f-34" = 900000.0, "rations-de-combat" = 200000.0, "eau-potable" = 300000.0, "materiel-medical" = 20000.0, "medicaments" = 5000.0, "sang-et-produits-sanguins" = 500.0, "vetements-chauds" = 15000.0, "couvertures" = 15000.0, "batteries-et-piles" = 5000.0, "pieces-detachees" = 20000.0, "lubrifiants-et-liquides-techniques" = 2000.0 }
 
 # Ravitaillement : matériaux du génie. Débarqué par navette une fois pris ce qu'il y a d'unités à bord.
 [[scenario.navires]]
@@ -2161,7 +2176,7 @@ zone = "LAMB93"
 x = 104753.3
 y = 6848569.9
 rayon = 100.0
-stocks = { "f-34" = 600000.0, "rations-de-combat" = 100000.0, "eau-potable" = 200000.0, "cartouche-5-56x45" = 2000000.0, "cartouche-7-62x51" = 1500000.0, "cartouche-12-7x99" = 200000.0, "grenades-a-fragmentation" = 20000.0, "obus-25x137-explosif" = 30000.0, "obus-25x137-perforant" = 10000.0, "obus-40-cta" = 8000.0, "obus-120-explosif" = 2000.0, "obus-120-fleche" = 400.0, "obus-155-explosif" = 5000.0, "obus-mortier-120-explosif" = 3000.0, "gabions-hesco" = 8000.0, "sacs-de-sable" = 200000.0, "barbeles-et-piquets" = 50000.0, "bois" = 100000.0, "materiaux-de-construction" = 300000.0, "tentes-et-filets-de-camouflage" = 400.0, "materiel-medical" = 8000.0, "medicaments" = 4000.0, "couvertures" = 5000.0, "vetements-chauds" = 5000.0, "pieces-detachees" = 16000.0, "batteries-et-piles" = 4000.0, "palettes" = 2000.0, "conteneurs-maritimes-20-pieds" = 40.0 }
+stocks = { "f-34" = 600000.0, "rations-de-combat" = 100000.0, "eau-potable" = 200000.0, "cartouche-5-56x45" = 2000000.0, "cartouche-7-62x51" = 1500000.0, "cartouche-12-7x99" = 200000.0, "grenades-a-fragmentation" = 20000.0, "obus-25x137-explosif" = 30000.0, "obus-25x137-perforant" = 10000.0, "obus-40-cta" = 8000.0, "obus-120-explosif" = 2000.0, "obus-120-fleche" = 400.0, "obus-155-explosif" = 5000.0, "obus-mortier-120-explosif" = 3000.0, "gabions-hesco" = 8000.0, "sacs-de-sable" = 200000.0, "barbeles-et-piquets" = 50000.0, "bois" = 100000.0, "materiaux-de-construction" = 300000.0, "tentes-et-filets-de-camouflage" = 400.0, "materiel-medical" = 8000.0, "medicaments" = 4000.0, "couvertures" = 5000.0, "vetements-chauds" = 5000.0, "pieces-detachees" = 16000.0, "lubrifiants-et-liquides-techniques" = 1600.0, "acier" = 20000.0, "batteries-et-piles" = 4000.0, "palettes" = 2000.0, "conteneurs-maritimes-20-pieds" = 40.0 }
 
 # Dépôt du parc de véhicules de la FOB, sans modèle (D-05) : au milieu de la ligne, les
 # véhicules à l'arrêt à moins de 450 m y font le plein. Quantité : hypothèse (D-06).
@@ -2191,7 +2206,7 @@ stocks = { "f-34" = 30000.0, "batteries-et-piles" = 50.0, "aasm-hammer" = 12.0, 
 [[scenario.stocks_lieux]]
 categorie = "militaire"
 rayon = 300.0
-stocks = { "f-34" = 20000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "grenades-a-fragmentation" = 200.0, "rations-de-combat" = 1000.0, "eau-potable" = 5000.0, "pieces-detachees" = 500.0, "materiel-medical" = 50.0 }
+stocks = { "f-34" = 20000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "grenades-a-fragmentation" = 200.0, "rations-de-combat" = 1000.0, "eau-potable" = 5000.0, "pieces-detachees" = 500.0, "lubrifiants-et-liquides-techniques" = 50.0, "materiel-medical" = 50.0 }
 
 # Raffineries et dépôts pétroliers : carburants.
 [[scenario.stocks_lieux]]

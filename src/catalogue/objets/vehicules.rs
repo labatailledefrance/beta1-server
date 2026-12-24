@@ -1,10 +1,12 @@
 //! Véhicules terrestres du catalogue : leur motorisation, et leur catégorie de blindage, ce que
-//! le souffle d'une explosion leur fait (G-05).
+//! le souffle d'une explosion leur fait (G-05) et ce que coûte leur réparation.
+
+use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use beta1_common::catalogue::{IdRessource, Motorisation};
+use beta1_common::catalogue::{Depannage, IdRessource, Motorisation, Reparation};
 
 use super::{Fret, borne, ecart_vehicules, seuil_alerte};
 
@@ -17,11 +19,67 @@ pub struct Blindage {
     /// détruisent.
     #[schemars(range(min = 0.1, max = 1000.0))]
     pub seuils: [f64; 2],
+    /// Sa réparation en atelier de maintenance, d'une barre de vie vide à pleine.
+    pub reparation: ReparationVehicule,
+}
+
+/// Réparation d'un véhicule en atelier (SYSTEMES, véhicules) : une avarie partielle en coûte sa part.
+/// Hypothèses, à régler en tests de jeu (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ReparationVehicule {
+    /// Pièces et liquides pris au dépôt : quantité par ressource (identifiant d'un objet `ressource`).
+    #[serde(default)]
+    pub cout: BTreeMap<String, f64>,
+    /// Durée (min).
+    #[schemars(range(min = 0.1, max = 10080.0))]
+    pub duree: f64,
+}
+
+/// Ce qu'un dépanneur a de plus qu'un autre véhicule (SYSTEMES, véhicules).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct DepannageVehicule {
+    /// Classes des véhicules qu'il remorque (identifiants d'objets `itineraire`).
+    pub classes: Vec<String>,
+    /// Vitesse au plus, un véhicule derrière lui (km/h).
+    #[schemars(range(min = 1.0, max = 100.0))]
+    pub vitesse: f64,
+    /// Temps qu'il met à atteler (s).
+    #[schemars(range(min = 0.0, max = 3600.0))]
+    pub attelage: f64,
+}
+
+impl DepannageVehicule {
+    /// Dépannage compilé, ses `classes` déjà résolues en indices : m/s et secondes.
+    pub fn compiler(&self, mut classes: Vec<beta1_common::catalogue::IdItineraire>) -> Depannage {
+        classes.sort_unstable();
+        Depannage { classes, vitesse: (self.vitesse / 3.6) as f32, attelage: self.attelage as f32 }
+    }
+
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("vehicule.depannage.vitesse", self.vitesse, 1.0, 100.0, erreurs);
+        borne("vehicule.depannage.attelage", self.attelage, 0.0, 3600.0, erreurs);
+        if self.classes.is_empty() {
+            erreurs.push("vehicule.depannage.classes vide : au moins une classe d'itinéraire".to_owned());
+        }
+        for (k, c) in self.classes.iter().enumerate() {
+            if self.classes[..k].contains(c) {
+                erreurs.push(format!("vehicule.depannage.classes : « {c} » deux fois"));
+            }
+        }
+    }
 }
 
 impl Blindage {
     pub(super) fn verifier(&self, erreurs: &mut Vec<String>) {
         super::verifier_seuils(self.seuils, 1000.0, "immobilisé", erreurs);
+        borne("reparation.duree", self.reparation.duree, 0.1, 10080.0, erreurs);
+        for (r, &q) in &self.reparation.cout {
+            if !(q > 0.0 && q.is_finite()) {
+                erreurs.push(format!("reparation.cout « {r} » = {q} : plus de 0"));
+            }
+        }
     }
 }
 
@@ -77,11 +135,21 @@ pub struct Vehicule {
     /// munitions de ses armes.
     #[serde(default)]
     pub fret: Option<Fret>,
+    /// Dépanneur : il remorque les véhicules immobilisés ; absent : il n'en est pas un.
+    #[serde(default)]
+    pub depannage: Option<DepannageVehicule>,
 }
 
 impl Vehicule {
-    /// Motorisation compilée : litres par mètre, litres par seconde, radians par seconde.
-    pub fn compiler(&self, carburant: IdRessource, souffle: [f32; 2]) -> Motorisation {
+    /// Motorisation compilée : litres par mètre, litres par seconde, radians par seconde ; ce qui
+    /// renvoie à d'autres objets est déjà résolu.
+    pub fn compiler(
+        &self,
+        carburant: IdRessource,
+        souffle: [f32; 2],
+        depannage: Option<Depannage>,
+        reparation: Reparation,
+    ) -> Motorisation {
         Motorisation {
             places: self.places,
             carburant,
@@ -97,6 +165,8 @@ impl Vehicule {
             souffle,
             gue: self.gue as f32,
             fret: self.fret.as_ref().map(Fret::compiler),
+            depannage,
+            reparation,
         }
     }
 
@@ -113,6 +183,9 @@ impl Vehicule {
         borne("vehicule.gue", self.gue, 0.0, 10.0, erreurs);
         if let Some(f) = &self.fret {
             f.verifier("vehicule.fret", erreurs);
+        }
+        if let Some(d) = &self.depannage {
+            d.verifier(erreurs);
         }
         if self.largeur > self.longueur {
             erreurs.push("vehicule.largeur plus grande que vehicule.longueur".to_owned());

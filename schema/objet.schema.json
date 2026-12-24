@@ -890,6 +890,31 @@
         "dotation"
       ]
     },
+    "AtelierBati": {
+      "description": "Ce qu'un atelier de maintenance a de plus qu'une autre construction (SYSTEMES, véhicules) : les\nvéhicules endommagés qui se tiennent autour, à l'arrêt, y sont réparés avec les pièces d'un dépôt à\nmoins de `portee_materiaux`.",
+      "type": "object",
+      "properties": {
+        "postes": {
+          "description": "Véhicules réparés à la fois, au plus.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 1000,
+          "minimum": 1
+        },
+        "rayon": {
+          "description": "Rayon où il les prend, depuis son centre (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "postes",
+        "rayon"
+      ]
+    },
     "Balistique": {
       "description": "Missile balistique d'un SNLE : délais et ce qu'il faut au CTM pour transmettre l'ordre.",
       "type": "object",
@@ -1034,6 +1059,10 @@
       "description": "Catégorie de blindage d'un véhicule (G-05) : non blindé, blindé léger, blindé lourd. Ordres de\ngrandeur de Glasstone et Dolan (1977, chapitre V), à vérifier ; à régler en tests de jeu (D-06).",
       "type": "object",
       "properties": {
+        "reparation": {
+          "description": "Sa réparation en atelier de maintenance, d'une barre de vie vide à pleine.",
+          "$ref": "#/$defs/ReparationVehicule"
+        },
         "seuils": {
           "description": "Surpressions de crête (psi) qui l'immobilisent (la moitié de sa barre de vie), puis le\ndétruisent.",
           "type": "array",
@@ -1047,7 +1076,8 @@
       },
       "additionalProperties": false,
       "required": [
-        "seuils"
+        "seuils",
+        "reparation"
       ]
     },
     "Bombe": {
@@ -1300,6 +1330,17 @@
       "description": "Construction (CONSTRUCTIONS.md) : un élément en forme de pavé, posé en chantier, que des\nbâtisseurs bâtissent avec des matériaux pris au dépôt. Dimensions des éléments réels,\nà vérifier ; coût et durée : hypothèses, à régler en tests de jeu (D-06).",
       "type": "object",
       "properties": {
+        "atelier": {
+          "description": "Atelier de maintenance : on y répare les véhicules (SYSTEMES, véhicules).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AtelierBati"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "batisseurs": {
           "description": "Types d'unités qui la bâtissent (identifiants d'objets `unite`).",
           "type": "array",
@@ -1407,6 +1448,17 @@
           "format": "double",
           "maximum": 100.0,
           "minimum": 0.1
+        },
+        "logement": {
+          "description": "Tente, abri modulaire : des personnes s'y abritent du froid et de la chaleur (A-17).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LogementBati"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "longueur": {
           "description": "Longueur (m), le long de son axe.",
@@ -1592,6 +1644,39 @@
         "volume",
         "vide",
         "debit"
+      ]
+    },
+    "DepannageVehicule": {
+      "description": "Ce qu'un dépanneur a de plus qu'un autre véhicule (SYSTEMES, véhicules).",
+      "type": "object",
+      "properties": {
+        "attelage": {
+          "description": "Temps qu'il met à atteler (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 3600.0,
+          "minimum": 0.0
+        },
+        "classes": {
+          "description": "Classes des véhicules qu'il remorque (identifiants d'objets `itineraire`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "vitesse": {
+          "description": "Vitesse au plus, un véhicule derrière lui (km/h).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "classes",
+        "vitesse",
+        "attelage"
       ]
     },
     "Depot": {
@@ -2780,6 +2865,31 @@
         "bac_ou_liaison_fluviale"
       ]
     },
+    "LogementBati": {
+      "description": "Ce qu'une tente ou un abri modulaire a de plus qu'une autre construction (A-17) : ceux qui se\ntiennent autour, à l'arrêt, sont comptés dedans.",
+      "type": "object",
+      "properties": {
+        "places": {
+          "description": "Personnes abritées à la fois, au plus.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 1000,
+          "minimum": 1
+        },
+        "rayon": {
+          "description": "Rayon où elle les prend, depuis son centre (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "places",
+        "rayon"
+      ]
+    },
     "Marquage": {
       "description": "Marquage des routes : un objet de ce genre au plus ; sans lui, les valeurs de P-28.",
       "type": "object",
@@ -3388,6 +3498,13 @@
           "maximum": 21600.0,
           "minimum": 0.0
         },
+        "bois_par_heure": {
+          "description": "Bois brûlé par heure et par personne pour chauffer un abri (kg).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
         "brulure_blessure": {
           "description": "Fluence (cal/cm²) qui blesse un humain exposé, sous la mortelle.",
           "type": "number",
@@ -3479,6 +3596,13 @@
           "maximum": 20.0,
           "minimum": 0.0
         },
+        "echelle_chaleur": {
+          "description": "Écart de température (°C) qui vaut une chaleur de 1.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
+        },
         "echelle_froid": {
           "description": "Écart de température (°C) qui double la chance de tomber malade.",
           "type": "number",
@@ -3505,6 +3629,13 @@
           "type": "number",
           "format": "double",
           "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "fatigue_chaleur": {
+          "description": "Fatigue gagnée en plus à une chaleur de 1 (part).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
           "minimum": 0.0
         },
         "fatigue_combat_par_heure": {
@@ -3697,7 +3828,14 @@
           "minimum": 0.0
         },
         "protection_abri": {
-          "description": "Part du froid qu'enlève un abri (à bord).",
+          "description": "Part du froid et de la chaleur qu'enlève un abri (bâtiment, tente, abri modulaire).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "protection_chauffage": {
+          "description": "Part du froid qu'enlève un abri chauffé, au lieu de `protection_abri`.",
           "type": "number",
           "format": "double",
           "maximum": 1.0,
@@ -3829,6 +3967,13 @@
           "maximum": 1.0,
           "minimum": 0.0
         },
+        "soif_chaleur": {
+          "description": "Soif gagnée en plus à une chaleur de 1 (part).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
         "soif_par_heure": {
           "description": "Soif gagnée par heure.",
           "type": "number",
@@ -3871,6 +4016,13 @@
           "maximum": 1.0,
           "minimum": 0.0
         },
+        "temperature_chaude": {
+          "description": "Température ressentie, humidité comprise (humidex, °C), au-dessus de laquelle on a chaud.",
+          "type": "number",
+          "format": "double",
+          "maximum": 60.0,
+          "minimum": 0.0
+        },
         "temperature_froid": {
           "description": "Température ressentie (°C) sous laquelle on a froid.",
           "type": "number",
@@ -3892,6 +4044,13 @@
           "maximum": 10.0,
           "minimum": 0.0
         },
+        "usure_couvertures_par_heure": {
+          "description": "Chance par heure de froid qu'une couverture soit usée, à remplacer.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
         "usure_perte_ami": {
           "description": "Usure gagnée à la mort d'un ami à portée.",
           "type": "number",
@@ -3911,6 +4070,13 @@
           "type": "number",
           "format": "double",
           "maximum": 10.0,
+          "minimum": 0.0
+        },
+        "usure_vetements_par_heure": {
+          "description": "Chance par heure de froid que des vêtements chauds soient usés, à remplacer.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
           "minimum": 0.0
         },
         "vitesse_grave": {
@@ -4009,6 +4175,14 @@
         "protection_vetements",
         "protection_couvertures",
         "protection_abri",
+        "protection_chauffage",
+        "bois_par_heure",
+        "usure_vetements_par_heure",
+        "usure_couvertures_par_heure",
+        "temperature_chaude",
+        "echelle_chaleur",
+        "soif_chaleur",
+        "fatigue_chaleur",
         "medicaments_maladie",
         "duree_guerison",
         "mortalite_par_heure",
@@ -4387,6 +4561,32 @@
         }
       ]
     },
+    "ReparationVehicule": {
+      "description": "Réparation d'un véhicule en atelier (SYSTEMES, véhicules) : une avarie partielle en coûte sa part.\nHypothèses, à régler en tests de jeu (D-06).",
+      "type": "object",
+      "properties": {
+        "cout": {
+          "description": "Pièces et liquides pris au dépôt : quantité par ressource (identifiant d'un objet `ressource`).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          },
+          "default": {}
+        },
+        "duree": {
+          "description": "Durée (min).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10080.0,
+          "minimum": 0.1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "duree"
+      ]
+    },
     "Ressource": {
       "description": "Ressource (RESOURCES.md). Son nom affiché, nom exact de RESOURCES.md, est le texte\n`ressource-<identifiant>`. Masse et volume d'une unité de compte, emballage compris :\nordres de grandeur, à vérifier (D-06).",
       "type": "object",
@@ -4429,6 +4629,10 @@
       "description": "Ressources des règles de santé (identifiants d'objets `ressource`).",
       "type": "object",
       "properties": {
+        "bois": {
+          "description": "Bois : chauffe un abri quand il fait froid (en kilogrammes).",
+          "type": "string"
+        },
         "corps": {
           "description": "Corps : ce que ramasse la décontamination.",
           "type": "string"
@@ -4466,6 +4670,7 @@
         "materiel",
         "vetements",
         "couvertures",
+        "bois",
         "corps"
       ]
     },
@@ -5237,6 +5442,17 @@
           "format": "double",
           "maximum": 10000.0,
           "minimum": 1.0
+        },
+        "depannage": {
+          "description": "Dépanneur : il remorque les véhicules immobilisés ; absent : il n'en est pas un.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DepannageVehicule"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "ecart": {
           "description": "Écart entre deux véhicules d'une formation, ou au déploiement (m) ; 12 par défaut.",

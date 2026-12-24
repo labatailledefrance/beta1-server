@@ -197,6 +197,21 @@ y = 6848567.5
 membres = ["pplog"]
 cap = 148.5
 
+# Dépanneurs : entre le GBC 180 et le CAESAR, puis entre le VCP et le VPS.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104587.6
+y = 6848544.5
+membres = ["dcl"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104662.6
+y = 6848590.4
+membres = ["depanneur-roues"]
+cap = 148.5
+
 # Avions sur leurs emplacements, prêts à décoller : l'A400M sur un emplacement gros porteur,
 # au nord-ouest de la piste ; les deux versions du Rafale sur ceux de la FOB.
 [[scenario.constructions]]

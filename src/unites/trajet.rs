@@ -21,9 +21,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy::prelude::*;
 
+use beta1_common::catalogue::IdItineraire;
 use beta1_common::geo::{Pos, TileId};
 
-use super::{Mobile, Ordre, Unite};
+use super::{Attelages, Mobile, Ordre, Unite};
 use crate::app::Tick;
 use crate::calculs::{Attente, Calcul, Ouvriers};
 use crate::catalogue::Catalogue;
@@ -184,7 +185,7 @@ impl Planifications {
 #[allow(clippy::too_many_arguments)]
 pub fn planifier(
     tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
+    (catalogue, attelages): (Res<Catalogue>, Res<Attelages>),
     routes: Res<Routes>,
     (actives, lus): (Res<TilesActives>, Res<TerrainsLus>),
     tiles: Query<&TileActive>,
@@ -204,11 +205,12 @@ pub fn planifier(
         let grille = grille_lue();
         for (u, m, ..) in &unites {
             let Some(&(but, pret_au)) = relances.get(&u.numero) else { continue };
-            let Some(d) = demande(&catalogue, &routes, &grille, u.genre, m.pos, but) else { continue };
+            let classe = attelages.itineraire(&catalogue, u);
+            let Some(d) = demande(&catalogue, &routes, &grille, (u.genre, classe), m.pos, but) else { continue };
             en_cours.insert(u.numero, planifications.lancer(d, pret_au));
         }
     }
-    // Unités à lancer : (numéro, (type, départ, but)).
+    // Unités à lancer : (numéro, ((type, classe d'itinéraire), départ, but)).
     let mut a_lancer = Vec::new();
     // Terrains lus à garder pour elles, et celles dont le but n'est pas encore lu.
     let mut a_lire = BTreeSet::new();
@@ -216,7 +218,9 @@ pub fn planifier(
     let debut = std::time::Instant::now();
     let (mut attendu, mut attendus) = (std::time::Duration::ZERO, 0);
     for (u, m, ordre, mut trajet, sante) in &mut unites {
-        let voulu = super::but_voulu(ordre, sante);
+        // Remorquée, elle ne roule pas : elle refera son trajet une fois dételée.
+        let voulu = super::but_voulu(ordre, sante).filter(|_| !attelages.est_remorquee(u.numero));
+        let classe = attelages.itineraire(&catalogue, u);
         // Reprise : à son tick, jamais avant ni après.
         if en_cours.get(&u.numero).is_some_and(|c| c.pret_au <= tick.0)
             && let Some(c) = en_cours.remove(&u.numero)
@@ -228,7 +232,7 @@ pub fn planifier(
             // Calculé avant une coupure qui le rend faux : il est refait tout de suite (B-05). Sur
             // le réseau encore en service, il n'emprunte aucun arc coupé (la recherche les évite).
             let coupe = !meme_reseau(&c.reseau, &routes)
-                && it.as_ref().is_some_and(|i| passe_par_une_coupure(&routes, &catalogue, u.genre, &i.arcs));
+                && it.as_ref().is_some_and(|i| passe_par_une_coupure(&routes, classe, &i.arcs));
             if voulu == Some(c.but) && !coupe {
                 let version = trajet.version.wrapping_add(1);
                 *trajet = Trajet { version, ..Trajet::calcule(c.but, it) };
@@ -259,7 +263,7 @@ pub fn planifier(
             }
             a_lire.extend(autour(but.tile));
         }
-        a_lancer.push((u.numero, (u.genre, m.pos, but)));
+        a_lancer.push((u.numero, ((u.genre, classe), m.pos, but)));
     }
     if attendu > ATTENTE_LONGUE {
         warn!("itinéraires : le tick {} a attendu {} ms ({attendus} calculs repris)", tick.0, attendu.as_millis());
@@ -287,8 +291,8 @@ pub fn planifier(
         return;
     }
     let grille = grille_lue();
-    for (numero, (genre, depart, but)) in servies {
-        let Some(d) = demande(&catalogue, &routes, &grille, genre, depart, but) else { continue };
+    for (numero, (types, depart, but)) in servies {
+        let Some(d) = demande(&catalogue, &routes, &grille, types, depart, but) else { continue };
         en_cours.insert(numero, planifications.lancer(d, tick.0 + DELAI_CHEMIN));
     }
 }
@@ -303,15 +307,10 @@ fn meme_reseau(lance: &Option<Arc<Reseau>>, routes: &Routes) -> bool {
     }
 }
 
-/// Un des `arcs` est-il coupé pour la classe d'itinéraire du type `genre` (B-05) ?
-fn passe_par_une_coupure(
-    routes: &Routes,
-    catalogue: &Catalogue,
-    genre: beta1_common::catalogue::IdUnite,
-    arcs: &[u32],
-) -> bool {
-    let (Some(r), Some(t)) = (routes.0.as_ref(), catalogue.unite(genre)) else { return false };
-    arcs.iter().any(|&a| r.poids(t.itineraire, a) >= crate::routes::classes::INFINI)
+/// Un des `arcs` est-il coupé pour la classe d'itinéraire `classe` (B-05) ?
+fn passe_par_une_coupure(routes: &Routes, classe: Option<IdItineraire>, arcs: &[u32]) -> bool {
+    let (Some(r), Some(classe)) = (routes.0.as_ref(), classe) else { return false };
+    arcs.iter().any(|&a| r.poids(classe, a) >= crate::routes::classes::INFINI)
 }
 
 /// Distance d'une tile dont des cases ferment ou se rouvrent, sous laquelle une unité refait son
@@ -344,7 +343,7 @@ pub fn replanifier(
 /// trajet n'y passe (la recherche les évite, et cette vérification suit chaque bascule).
 pub fn replanifier_coupures(
     mut lus: MessageReader<ReseauModifie>,
-    catalogue: Res<Catalogue>,
+    (catalogue, attelages): (Res<Catalogue>, Res<Attelages>),
     mut unites: Query<(&Unite, &mut Trajet)>,
 ) {
     let mut coupees: BTreeMap<u32, u64> = BTreeMap::new();
@@ -362,7 +361,7 @@ pub fn replanifier_coupures(
         if trajet.pour.is_none() || trajet.arcs.is_empty() {
             return;
         }
-        let Some(k) = catalogue.unite(u.genre).map(|t| t.itineraire.0) else { return };
+        let Some(IdItineraire(k)) = attelages.itineraire(&catalogue, u) else { return };
         let bit = 1u64.checked_shl(u32::from(k)).unwrap_or(0);
         if emprunte(&trajet.arcs, &coupees, bit) {
             trajet.pour = None;
@@ -379,12 +378,13 @@ fn emprunte(arcs: &[u32], coupees: &[(u32, u64)], bit: u64) -> bool {
     arcs.iter().any(|&a| coupees.binary_search_by_key(&(a >> 1), |c| c.0).is_ok_and(|i| coupees[i].1 & bit != 0))
 }
 
-/// Demande d'itinéraire d'une unité de type `genre`, de `depart` à `but`.
+/// Demande d'itinéraire d'une unité de type `genre`, de `depart` à `but`, par la classe d'itinéraire
+/// `classe` : la sienne, ou celle de ce qu'elle remorque.
 fn demande(
     catalogue: &Catalogue,
     routes: &Routes,
     grille: &Grille,
-    genre: beta1_common::catalogue::IdUnite,
+    (genre, classe): (beta1_common::catalogue::IdUnite, Option<IdItineraire>),
     depart: Pos,
     but: Pos,
 ) -> Option<Demande> {
@@ -392,7 +392,7 @@ fn demande(
     Some(Demande {
         grille: grille.clone(),
         reseau: routes.0.clone(),
-        classe: t.itineraire,
+        classe: classe?,
         vitesse: t.vitesse_marche,
         // Véhicule : sa vitesse maximale sur la route ; à pied, on marche aussi sur la route.
         vitesse_route: if t.vehicule.is_some() { t.vitesse_course } else { t.vitesse_marche },

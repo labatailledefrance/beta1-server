@@ -1,0 +1,40 @@
+#:schema ../../../schema/objet.schema.json
+# Dépanneur à roues (documentation/game-elements/units/vehicules-lourds/depanneurs-porte-chars.md).
+# Porteur 8x8 à grue et bras de relevage : il remorque les véhicules à roues, pas les engins
+# chenillés. Valeurs publiques approchées, toutes à vérifier ; bruit, écart et dépannage :
+# hypothèses, à régler en tests de jeu (D-06).
+[unite]
+itineraire = "camion"
+# Hors route (25 km/h), puis sur la route au plus (90 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 6.9
+vitesse_course = 25.0
+modele = "depanneur-roues"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+# Autodéfense.
+[[unite.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1000
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "non-blinde"
+places = 1
+carburant = "f-34"
+# Litres ; consommation en L/100 km.
+reservoir = 400.0
+consommation = 60.0
+debit_plein = 100.0
+portee_bruit = 1000.0
+ecart = 15.0
+# Gabarit au sol (m) : à vérifier.
+longueur = 9.6
+largeur = 2.5
+
+[unite.vehicule.depannage]
+classes = ["blinde", "camion", "leger"]
+# km/h, un véhicule derrière lui.
+vitesse = 45.0
+# s : bras de relevage.
+attelage = 40.0

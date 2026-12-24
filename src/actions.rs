@@ -1,6 +1,6 @@
 //! Actions en cours et leur avancement, pour les barres de progression des clients (D-04) :
-//! chargement, plein, munitions, mise en batterie, mission de feu, soins, corps ramassés ou
-//! brûlés, largage, navettes. Celui d'un chantier est déjà dans sa construction.
+//! chargement, plein, munitions, mise en batterie, mission de feu, soins, attelage et réparation
+//! d'un véhicule, corps ramassés ou brûlés, largage, navettes. Celui d'un chantier est déjà dans sa construction.
 //!
 //! Rien de tout cela n'entre dans la simulation : le plugin **lit** l'état, deux fois par
 //! seconde, et en déduit une part. Quand l'état ne dit pas d'où l'action est partie (coups
@@ -28,8 +28,12 @@ use crate::logistique::{Cargaison, Depot, Traites, conteneurs};
 use crate::navires::{Cale, Nage, Navire, OrdreNavire};
 use crate::sante::{Blessure, Sante};
 use crate::unites::combat::Feu;
-use crate::unites::{ABord, Etape, EtapeAppro, EtapeCorps, EtapeRavitaillement, EtapeTravail, Mobile, Ordre, Unite};
-use crate::vehicules::Carburant;
+use crate::unites::depannage::depannage;
+use crate::unites::{
+    ABord, Etape, EtapeAppro, EtapeCorps, EtapeDepannage, EtapeRavitaillement, EtapeTravail, Mobile, Ordre, Unite,
+};
+use crate::vehicules::atelier::Reparations;
+use crate::vehicules::{Avaries, Carburant};
 
 /// Période du calcul (ticks) : 0,5 s.
 pub const PERIODE: u64 = crate::app::fraction(1, 2);
@@ -212,6 +216,10 @@ fn travail<'a>(
         (Ordre::Transvaser { etape: EtapeTravail::Travail, depuis, .. }, Some((_, c))) => {
             Some((Dechargement, suivi.avancement(t, Dechargement, qui, depuis, c.masse(catalogue))))
         }
+        (Ordre::Depanner { etape: EtapeDepannage::Attelage, depuis, .. }, _) => {
+            let duree = depannage(catalogue, u.genre).map_or(0.0, |d| d.attelage);
+            Some((Attelage, part(duree - t.saturating_sub(depuis) as f32 / TICKS_PER_SECOND as f32, duree)))
+        }
         _ => None,
     }
 }
@@ -243,6 +251,7 @@ fn observer(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     corps: Res<Corps>,
+    (reparations, avaries): (Res<Reparations>, Res<Avaries>),
     unites: Query<VueUnite>,
     aeronefs: Query<VueAeronef>,
     navires: Query<(&Navire, &Nage, &OrdreNavire, &Cale)>,
@@ -287,7 +296,9 @@ fn observer(
             }
             _ => None,
         };
-        let action = travail.or(soins).or(plein.map(|p| (Carburant, p))).or(munitions.map(|p| (Munitions, p)));
+        let repare = reparations.part(u.numero, avaries.perte(u.numero)).map(|p| (Reparation, part(1.0 - p, 1.0)));
+        let niveaux = plein.map(|p| (Carburant, p)).or(munitions.map(|p| (Munitions, p)));
+        let action = travail.or(soins).or(repare).or(niveaux);
         if let Some((genre, part)) = action {
             actions.push((m.pos, ActionVue { numero: u.numero, genre, part }));
         }

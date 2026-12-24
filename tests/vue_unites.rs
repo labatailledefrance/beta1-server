@@ -11,7 +11,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, U_EN_MARCHE, U_MORDUE, U_TIRE};
+use beta1_common::protocol::{Attelage, Consigne, U_EN_MARCHE, U_MORDUE, U_TIRE};
 use beta1_server::app::{self, Monde, Tick};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::reseau::etat::{PERIODE_ETAT, VueUnites, vue_complete};
@@ -19,7 +19,8 @@ use beta1_server::reseau::itineraires::Cache;
 use beta1_server::reseau::{ReseauPlugin, Shared};
 use beta1_server::sante::Sante;
 use beta1_server::tiles::TilesActives;
-use beta1_server::unites::{Feu, Mobile, Mordue, OrdreJoueur, Unite};
+use beta1_server::unites::depannage::Remorque;
+use beta1_server::unites::{Attelages, Feu, Mobile, Mordue, OrdreJoueur, Unite};
 use beta1_server::vehicules::Avaries;
 use beta1_server::zombies::{Zombie, Zombies};
 
@@ -172,6 +173,19 @@ fn la_vue_par_differences_est_la_vue_complete() {
     a.world_mut().resource_mut::<Avaries>().0.remove(&vbci);
     avancer_en_comparant(&mut a, &mut c, 10);
     assert_eq!(perte(&a), Some(0));
+
+    // Il remorque le Leclerc, puis le dételle.
+    let attelages = |a: &App| {
+        let v = a.world().resource::<VueUnites>();
+        [vbci, leclerc].map(|n| v.unites().iter().find(|u| u.numero == n).and_then(|u| u.vehicule).unwrap().attelage)
+    };
+    let remorque = Remorque { numero: leclerc, genre: commun::base().id_unite("leclerc").unwrap() };
+    a.world_mut().resource_mut::<Attelages>().0.insert(vbci, remorque);
+    avancer_en_comparant(&mut a, &mut c, 10);
+    assert_eq!(attelages(&a), [Attelage::Tracteur, Attelage::Remorque]);
+    a.world_mut().resource_mut::<Attelages>().0.clear();
+    avancer_en_comparant(&mut a, &mut c, 10);
+    assert_eq!(attelages(&a), [Attelage::Libre; 2]);
 
     // Composants facultatifs ajoutés puis retirés sans marque de changement : morsure, feu, santé.
     let fusiliers = unites(&mut a, "fusilier");

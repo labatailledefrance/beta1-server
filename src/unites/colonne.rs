@@ -26,7 +26,7 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
-use super::{Intention, Mobile, Ordre, Trajet, Unite};
+use super::{Attelages, Intention, Mobile, Ordre, Trajet, Unite};
 use crate::catalogue::{Catalogue, IdUnite};
 
 /// Intervalle entre deux véhicules qui se suivent, pare-chocs à pare-chocs (m).
@@ -92,11 +92,13 @@ pub fn distance_de_suivi(a: Gabarit, b: Gabarit) -> f32 {
 }
 
 /// Range les colonnes dont tous les membres ont leur trajet : par longueur
-/// restante croissante, puis par numéro. Un membre sans chemin est exclu.
-pub fn ranger(mut membres: Query<(&Unite, &Mobile, &Ordre, &Trajet, &mut Colonne)>) {
+/// restante croissante, puis par numéro. Un membre sans chemin est exclu ; un membre remorqué
+/// ([`super::depannage`]) n'est pas attendu, il prendra son rang une fois dételé.
+pub fn ranger(attelages: Res<Attelages>, mut membres: Query<(&Unite, &Mobile, &Ordre, &Trajet, &mut Colonne)>) {
+    let libre = |u: &Unite| !attelages.est_remorquee(u.numero);
     // Par colonne : (un membre n'est pas rangé, tous ont leur trajet).
     let mut etat: BTreeMap<u32, (bool, bool)> = BTreeMap::new();
-    for (_, _, o, t, c) in &membres {
+    for (_, _, o, t, c) in membres.iter().filter(|x| libre(x.0)) {
         let e = etat.entry(c.numero).or_insert((false, true));
         e.0 |= c.rang == NON_RANGE;
         e.1 &= o.but().is_some() && t.pour == o.but();
@@ -107,7 +109,7 @@ pub fn ranger(mut membres: Query<(&Unite, &Mobile, &Ordre, &Trajet, &mut Colonne
     }
     // (sans chemin, restant, unité) par colonne.
     let mut listes: BTreeMap<u32, Vec<(bool, f32, u32)>> = BTreeMap::new();
-    for (u, m, _, t, c) in &membres {
+    for (u, m, _, t, c) in membres.iter().filter(|x| libre(x.0)) {
         if etat.contains_key(&c.numero) {
             listes.entry(c.numero).or_default().push((t.echec, t.restant(m.pos), u.numero));
         }
@@ -137,11 +139,11 @@ type Suivi = (u16, u32, f32, Gabarit, bool);
 type Membre = (&'static Unite, &'static Mobile, &'static Trajet, &'static Colonne, &'static mut Intention);
 
 /// Distance de suivi et regroupement : réduit la vitesse voulue de chaque membre.
-pub fn suivre(catalogue: Res<Catalogue>, mut membres: Query<Membre>) {
+pub fn suivre(catalogue: Res<Catalogue>, attelages: Res<Attelages>, mut membres: Query<Membre>) {
     // Par colonne, les membres actifs dans l'ordre des rangs.
     let mut colonnes: BTreeMap<u32, Vec<Suivi>> = BTreeMap::new();
     for (u, m, t, c, _) in &membres {
-        let Some(g) = Gabarit::de(&catalogue, u.genre) else { continue };
+        let Some(g) = attelages.gabarit(&catalogue, u) else { continue };
         if c.active() {
             let en_route = !t.pas.is_empty() && !t.echec;
             colonnes.entry(c.numero).or_default().push((c.rang, u.numero, t.restant(m.pos), g, en_route));
