@@ -95,6 +95,7 @@ use beta1_common::protocol::{Consigne, Destination};
 use crate::aeronefs::{Aeronef, Debarque, DemandeEmbarquement, Embarque, Perdue, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
+use crate::commandement::parcours::Marche;
 use crate::constructions::zone::ZoneDeTravail;
 use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE};
 use crate::meteo::{Ciel, Horloge, Meteo};
@@ -505,6 +506,7 @@ impl Plugin for UnitesPlugin {
             .init_resource::<trajet::EnAttente>()
             .add_message::<OrdreJoueur>()
             .add_message::<incineration::CorpsApportes>()
+            .add_systems(FixedUpdate, relever_marches.in_set(crate::commandement::parcours::Releve))
             // Le réflexe d'abri écrit ses ordres avant ceux des joueurs : tous les lecteurs le suivent.
             .add_systems(FixedUpdate, abriter.in_set(Phase::Entrees).before(ReceptionOrdres))
             .add_systems(
@@ -925,6 +927,19 @@ fn ecarter(
     }
 }
 
+/// Où se placer pour monter dans un aéronef posé ou un véhicule : (centre, rayon) d'un cercle.
+fn abords(
+    vehicule: u32,
+    aeronefs: &Query<(&Aeronef, &Vol)>,
+    vehicules: &Query<(&Unite, &Mobile), With<crate::vehicules::Passagers>>,
+) -> Option<(Pos, f32)> {
+    let pose = aeronefs
+        .iter()
+        .find(|(a, v)| a.numero == vehicule && v.phase == beta1_common::protocol::PhaseVol::Pose)
+        .map(|(_, v)| (v.pos, RAYON_EMBARQUEMENT));
+    pose.or_else(|| vehicules.iter().find(|(u, _)| u.numero == vehicule).map(|(_, m)| (m.pos, RAYON_VEHICULE)))
+}
+
 /// Applique les ordres reçus, dans l'ordre de réception ; numéros inconnus ignorés,
 /// unités à bord aussi. Plusieurs unités à pied envoyées au même point s'y placent
 /// en formation, par numéro croissant : en carré, le premier au centre du premier
@@ -993,13 +1008,7 @@ fn appliquer_ordres(
                     Ordre::Rejoindre { but: but.offset([dx, -(l as f32) * ecart_formation - recul]) }
                 }
                 Consigne::Embarquer { vehicule } => {
-                    let pose = aeronefs
-                        .iter()
-                        .find(|(a, v)| a.numero == vehicule && v.phase == beta1_common::protocol::PhaseVol::Pose)
-                        .map(|(_, v)| (v.pos, RAYON_EMBARQUEMENT));
-                    let terrestre =
-                        || vehicules.iter().find(|(u, _)| u.numero == vehicule).map(|(_, m)| (m.pos, RAYON_VEHICULE));
-                    let Some((centre, rayon)) = pose.or_else(terrestre) else { continue };
+                    let Some((centre, rayon)) = abords(vehicule, &aeronefs, &vehicules) else { continue };
                     let angle = std::f32::consts::TAU * rang as f32 / n as f32;
                     let but = centre.offset([rayon * angle.cos(), rayon * angle.sin()]);
                     Ordre::Embarquer { vehicule, but }
@@ -1053,6 +1062,7 @@ fn appliquer_ordres(
                 }
                 Consigne::Debarquer
                 | Consigne::Patrouiller(_)
+                | Consigne::Parcourir(_)
                 | Consigne::Frapper { .. }
                 | Consigne::Larguer { .. }
                 | Consigne::Detacher
@@ -1180,6 +1190,17 @@ fn reconcilier(
 /// Le trajet vers `but` est fini (ou n'a pas de chemin).
 fn trajet_fini(t: &Trajet, but: Pos) -> bool {
     t.pour == Some(but) && (t.echec || t.pas.is_empty())
+}
+
+/// Dit au chef qui suit un parcours où en sont celles qui rejoignent un point (D-02).
+pub(crate) fn relever_marches(
+    unites: Query<(&Unite, &Ordre, &Trajet), With<Mobile>>,
+    mut marches: MessageWriter<Marche>,
+) {
+    marches.write_batch(unites.iter().filter_map(|(u, o, t)| match *o {
+        Ordre::Rejoindre { but } => Some(Marche { numero: u.numero, arrivee: trajet_fini(t, but) }),
+        _ => None,
+    }));
 }
 
 /// Arrivé à un dépôt (position, rayon) par le trajet vers `but` : dans son rayon, près du centre

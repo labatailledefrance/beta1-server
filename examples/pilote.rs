@@ -18,6 +18,7 @@
 //!     | stock DEPOT RESSOURCE QTE | bati TYPE N | sans-plateforme | sans-chantier
 //!     | alerte (un chantier bloqué)
 //! ordre SEL CONSIGNE             tenir | rejoindre X Y | embarquer SEL | debarquer
+//!     | parcourir (une-fois | boucle) X1 Y1 X2 Y2… (points de passage, dans l'ordre)
 //!     | feu X Y RAYON COUPS | frapper X1 Y1 X2 Y2 | larguer X1 Y1 X2 Y2 | batir X Y
 //!     | charger DEPOT RESSOURCE QTE (depot:N | depot=DEPOT | unite:N | X,Y) [navette]
 //!     | ravitailler UNITE DEPOT | patrouiller X Y RAYON | decontaminer X Y
@@ -57,8 +58,8 @@ use beta1_common::catalogue::Catalogue;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
     AeronefVue, BATIE, ClientMessage, Consigne, ConstructionsTile, DepotVue, Destination, ElementPose, FINGERPRINT,
-    FeuTile, FormationVue, Forme, MAX_ELEMENTS_POSE, NavireVue, Patrouille, PhaseVol, ServerMessage, Sorte,
-    U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, ZonePose, de_niveau,
+    FeuTile, FormationVue, Forme, MAX_ELEMENTS_POSE, MAX_POINTS_PARCOURS, NavireVue, Parcours, Patrouille, PhaseVol,
+    ServerMessage, Sorte, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, ZonePose, de_niveau,
 };
 use tungstenite::{Message, WebSocket};
 
@@ -730,6 +731,18 @@ impl Monde {
         Ok(match mots.first().copied() {
             Some("tenir") => Consigne::Tenir,
             Some("rejoindre") => Consigne::Rejoindre { but: p(1)? },
+            Some("parcourir") => {
+                let boucle = match mots.get(1).copied() {
+                    Some("boucle") => true,
+                    Some("une-fois") => false,
+                    _ => return Err("une-fois ou boucle".into()),
+                };
+                let points = (2..mots.len()).step_by(2).map(p).collect::<Result<Vec<Pos>, Erreur>>()?;
+                if !(2..=MAX_POINTS_PARCOURS).contains(&points.len()) {
+                    return Err(format!("de 2 à {MAX_POINTS_PARCOURS} points").into());
+                }
+                Consigne::Parcourir(Parcours { points, boucle })
+            }
             Some("embarquer") => {
                 let v = self.selection(mots.get(1).ok_or("SEL")?)?;
                 Consigne::Embarquer { vehicule: *v.first().ok_or("véhicule")? }
