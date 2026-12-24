@@ -667,6 +667,8 @@ fn un_tir_attire_les_zombies_qui_l_entendent() {
     use beta1_server::zombies::chasse::Bruits;
     let mut a = monde(2);
     sans_zombies(&mut a);
+    // Sans armes : le seul bruit est celui de l'essai, pas un vrai tir sur le premier.
+    desarmer(&mut a);
     let u0 = unites(&mut a)[0].1.pos;
     // Dos tourné : il ne voit pas le groupe, il l'entend (le second est hors de portée).
     poser_zombie_en(&mut a, 1000, u0.offset([300.0, 0.0]), 0.0);
@@ -680,8 +682,7 @@ fn un_tir_attire_les_zombies_qui_l_entendent() {
     let z = zombie(&mut a, 1000).unwrap();
     assert_ne!(z.etat, Etat::Errance);
     assert!(depart(&mut a, 1000) < d0 - 10.0, "{} → {}", d0, depart(&mut a, 1000));
-    // Il peut voir le groupe en errant, mais pas l'entendre.
-    assert_ne!(zombie(&mut a, 1001).unwrap().etat, Etat::Attire);
+    assert_eq!(zombie(&mut a, 1001).unwrap().etat, Etat::Errance);
 }
 
 /// Bilan d'un combat du groupe armé du scénario sur les vraies tiles de Brest.
