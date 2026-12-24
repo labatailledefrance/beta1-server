@@ -214,7 +214,9 @@ pub fn eclair(
                 // Tile inerte : ses zombies rangés un par un, sinon la part exposée de son compteur.
                 let Some(k) = donnees.0.as_ref().and_then(|p| p.national.rank(t)) else { continue };
                 let tues = match rangees.retirer(t) {
-                    Some(mut rg) => {
+                    Some((mut rg, arrivees)) => {
+                        // Ceux arrivés depuis sa désactivation n'ont pas encore de place.
+                        rg.a_placer += arrivees.iter().sum::<u32>();
                         let avant = rg.total();
                         let mut gardes = Vec::with_capacity(rg.octets.len());
                         for i in 0..rg.places() as usize {
@@ -225,7 +227,7 @@ pub fn eclair(
                                 );
                             }
                         }
-                        let part = part_exposee(&expose);
+                        let part = part_de_tile(&expose);
                         rg.a_placer -= (rg.a_placer as f32 * part).round() as u32;
                         rg.octets = gardes;
                         let apres = rg.total();
@@ -240,7 +242,7 @@ pub fn eclair(
                     }
                     None => {
                         let n = stocks.n(k);
-                        (n as f32 * part_exposee(&expose)).round() as u32
+                        (n as f32 * part_de_tile(&expose)).round() as u32
                     }
                 };
                 if tues > 0 {
@@ -262,12 +264,12 @@ pub fn eclair(
     }
 }
 
-/// Part d'une tile exposée à l'éclair : 8 × 8 points.
-fn part_exposee(expose: &dyn Fn([f32; 2]) -> bool) -> f32 {
+/// Part d'une tile, de 0 à 1, où `atteint` est vrai : 8 × 8 points locaux.
+pub(super) fn part_de_tile(atteint: &dyn Fn([f32; 2]) -> bool) -> f32 {
     let mut n = 0;
     for j in 0..8 {
         for i in 0..8 {
-            if expose([(i as f32 + 0.5) * 125.0 - 500.0, (j as f32 + 0.5) * 125.0 - 500.0]) {
+            if atteint([(i as f32 + 0.5) * 125.0 - 500.0, (j as f32 + 0.5) * 125.0 - 500.0]) {
                 n += 1;
             }
         }

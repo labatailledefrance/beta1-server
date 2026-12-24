@@ -5484,6 +5484,13 @@
           "maximum": 3600.0,
           "minimum": 0.05
         },
+        "migration": {
+          "description": "Part des zombies d'une tile inerte qui passent à la tile voisine, par minute, vers un bruit ou une fumée à leur portée.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
         "morsure_interieur": {
           "description": "Chance, par seconde, qu'un zombie entré dans un bâtiment occupé y expose un humain (B-02).",
           "type": "number",
@@ -5619,6 +5626,7 @@
         "fraicheur_alerte",
         "rayon_fumee",
         "vent_fumee",
+        "migration",
         "duree_attirance",
         "rayon_contact",
         "delai_zombification",

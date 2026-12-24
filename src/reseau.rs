@@ -51,6 +51,9 @@
 //! Alertes (D-04) : communes, chaque client reçoit la liste entière à la connexion
 //! et quand elle change ([`crate::alertes`]).
 //!
+//! Tiles actives (A-01) : un bit par tile autour de la vue, quand elles changent
+//! ([`actives_vues`]) ; le client met les autres sous le brouillard de guerre.
+//!
 //! Positions (C-02) : toutes les 2 s, la position de toutes les unités et de tous
 //! les aéronefs, pour la carte et le globe ; le même message pour tous, encodé une
 //! fois dans l'instantané ([`positions`]).
@@ -79,10 +82,10 @@ use tungstenite::protocol::WebSocketConfig;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
-    ActionVue, AeronefVue, AlerteVue, BatimentVue, CASE_DENSITE, CASES_DENSITE, CargaisonVue, ClientMessage, Consigne,
-    ConstructionsTile, CorpsTile, DensiteTile, Depart, DepotVue, ExplosionVue, FeuTile, MAX_ACTIONS, MAX_AERONEFS_VUS,
-    MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_FORMATIONS_VUES,
-    MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS,
+    ActionVue, ActivesVues, AeronefVue, AlerteVue, BatimentVue, CASE_DENSITE, CASES_DENSITE, CargaisonVue,
+    ClientMessage, Consigne, ConstructionsTile, CorpsTile, DensiteTile, Depart, DepotVue, ExplosionVue, FeuTile,
+    MAX_ACTIONS, MAX_AERONEFS_VUS, MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES,
+    MAX_FORMATIONS_VUES, MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS,
     MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue,
     NavireVue, PassagerVue, PassagersVue, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX,
     RAYON_TIRS, RAYON_UNITES, RaisonPerdu, RejectReason, ServerMessage, Sorte, TirVue, UniteVue, ZoneActive, handshake,
@@ -552,6 +555,23 @@ pub fn densites_vues(inst: &Instantane, centre: Pos) -> Option<ServerMessage> {
         tiles.push(d.clone());
     }
     Some(ServerMessage::Densites { tick: inst.tick, tiles })
+}
+
+/// Tiles actives autour de `centre` (A-01), si elles ont changé depuis le dernier envoi (`envoyees` :
+/// tile de la vue, et ce qu'elle a reçu). Cherchées au rythme des densités, ou dès que la vue
+/// change de tile.
+pub fn actives_vues(
+    inst: &Instantane,
+    centre: Pos,
+    envoyees: &mut Option<(TileId, ActivesVues)>,
+) -> Option<ServerMessage> {
+    if inst.densites.is_none() && envoyees.is_some_and(|(t, _)| t == centre.tile) {
+        return None;
+    }
+    let v = ActivesVues::autour(centre.tile, |t| inst.tiles.contains_key(&t));
+    let change = envoyees.is_none_or(|(_, x)| x != v);
+    *envoyees = Some((centre.tile, v));
+    change.then_some(ServerMessage::Actives(v))
 }
 
 /// Ce que la simulation envoie à chaque client.
@@ -1163,6 +1183,8 @@ struct Client {
     itineraires: SuiviItineraires,
     /// Population des tiles.
     comptes: SuiviComptes,
+    /// Tiles actives envoyées, et la tile de la vue d'alors.
+    actives: Option<(TileId, ActivesVues)>,
     /// Vue contrôle.
     controle: SuiviControle,
     /// Organigramme.
@@ -1203,6 +1225,7 @@ impl Client {
             suivi: Suivi::default(),
             itineraires: SuiviItineraires::default(),
             comptes: SuiviComptes::default(),
+            actives: None,
             controle: SuiviControle::default(),
             organigramme: SuiviOrganigramme::default(),
             feux: BTreeMap::new(),
@@ -1303,6 +1326,7 @@ impl Client {
         }
         let suivies = self.itineraires.suivies();
         let messages = [
+            actives_vues(inst, centre, &mut self.actives),
             cargaisons_vues(inst, suivies, &mut self.cargaisons),
             passagers_vus(inst, suivies, &mut self.passagers),
             actions_vues(inst, centre, &mut self.actions),

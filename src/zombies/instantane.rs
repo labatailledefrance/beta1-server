@@ -10,6 +10,7 @@ use beta1_common::geo::TileId;
 use super::champs::{Champs, ChampsSauves};
 use super::chasse::{Abattus, Bruit, Bruits};
 use super::feu::Pertes;
+use super::migration::Appels;
 use super::rangees::Rangees;
 use super::{Peuplement, ProchainZombie, Stocks, Zombie, Zombies, batiments::ZombiesDedans};
 use crate::etat::format::{Sauver, sauver_newtype, sauver_struct};
@@ -17,7 +18,7 @@ use crate::etat::{Inscrire, Rang, Section, lire, reprendre_ressource};
 use crate::routes::grille::Grille;
 use crate::tiles::{TileActive, TilesActives};
 
-sauver_newtype!(ProchainZombie, Abattus, Bruits, ZombiesDedans);
+sauver_newtype!(ProchainZombie, Abattus, Appels, Bruits, ZombiesDedans);
 sauver_struct!(Pertes { souffle, brules, enflammes });
 sauver_struct!(Bruit { de, portee, tick, derive });
 
@@ -43,6 +44,7 @@ pub fn inscrire(app: &mut App) {
         )
         .inscrire_ressource::<ProchainZombie>("zombies.prochain")
         .inscrire_ressource::<Bruits>("zombies.bruits")
+        .inscrire_ressource::<Appels>("zombies.appels")
         .inscrire_ressource::<Abattus>("zombies.abattus")
         .inscrire_ressource::<Pertes>("zombies.pertes")
         .inscrire_ressource::<ZombiesDedans>("zombies.dedans");

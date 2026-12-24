@@ -7,6 +7,9 @@
 //! là où vivaient les habitants, et toujours sur une case de terre ouverte
 //! aux piétons : jamais en mer ni dans une cour fermée (P-26 l'acceptait dans
 //! ses derniers essais).
+//!
+//! Ceux qui viennent d'une tile inerte voisine ([`super::migration`]) se placent dans une bande le
+//! long du bord par lequel ils entrent ([`au_bord`]).
 
 use beta1_common::rng::{hash3, uniform};
 use beta1_common::tile::sections::GRID;
@@ -19,6 +22,34 @@ const ESSAIS: u64 = 300;
 const ESSAIS_PRES_DU_BATI: u64 = 200;
 /// Proximité du bâti, en cases (6 cases = 12 m).
 const PRES: i32 = 6;
+
+/// Bords d'une tile : vers sa voisine de l'ouest, de l'est, du sud, du nord. En face du bord `b` : `b ^ 1`.
+pub const BORDS: [(i32, i32); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+/// Largeur de la bande où se placent les zombies qui entrent par un bord (m, P-04).
+const BANDE: f32 = 20.0;
+/// Essais par zombie qui entre par un bord.
+const ESSAIS_AU_BORD: u64 = 32;
+
+/// Point à `fond` m du centre de la tile vers le bord `bord`, à `long` m de son milieu.
+pub fn point_du_bord(bord: usize, long: f32, fond: f32) -> [f32; 2] {
+    let (x, y) = BORDS[bord];
+    if x != 0 { [x as f32 * fond, long] } else { [long, y as f32 * fond] }
+}
+
+/// Place d'un zombie qui entre par `bord` : (position locale, cap vers l'intérieur, case), sur la terre
+/// ouverte, dans une case libre ; `None` s'il n'en trouve pas.
+pub fn au_bord(terrain: &Terrain, occupation: &[u8], bord: usize, graine: u64) -> Option<([f32; 2], f32, usize)> {
+    let (x, y) = BORDS[bord];
+    (0..ESSAIS_AU_BORD).find_map(|essai| {
+        let h = hash3(graine, bord as u64, essai);
+        let long = (h & 0xFFFF) as f32 / 65_536.0 * 1000.0 - 500.0;
+        // Jamais sur le bord même : il est à la voisine.
+        let local = point_du_bord(bord, long, 500.0 - ((h >> 16 & 0xFFFF) + 1) as f32 / 65_536.0 * BANDE);
+        let case = terrain::case(local)?;
+        let ouverte = terrain.passage[case] & (P_ZOMBIE | P_PIETON) == P_ZOMBIE | P_PIETON;
+        (ouverte && occupation[case] < PAR_CASE).then(|| (local, (-y as f32).atan2(-x as f32), case))
+    })
+}
 
 /// Zombies placés : (position locale, cap), occupation des cases, zombies sans place.
 pub struct Places {
@@ -140,6 +171,27 @@ mod tests {
         assert_eq!(zombies, entier.zombies);
         assert_eq!(occupation, entier.occupation);
         assert_eq!(sans_place, entier.sans_place);
+    }
+
+    #[test]
+    fn le_long_du_bord() {
+        let mut t = Terrain::mer(TileId { ix: 0, iy: 0 });
+        assert_eq!(au_bord(&t, &vec![0; GRID * GRID], 0, 7), None, "en mer");
+        t.passage.iter_mut().for_each(|p| *p = P_ZOMBIE | P_PIETON);
+        for (bord, &(x, y)) in BORDS.iter().enumerate() {
+            let mut occupation = vec![0; GRID * GRID];
+            let mut colonnes = std::collections::BTreeSet::new();
+            for k in 0..2000 {
+                let (l, cap, case) = au_bord(&t, &occupation, bord, k).unwrap();
+                occupation[case] += 1;
+                let (fond, long) = if x != 0 { (l[0] * x as f32, l[1]) } else { (l[1] * y as f32, l[0]) };
+                assert!((480.0..500.0).contains(&fond), "{l:?}");
+                assert!(cap.cos() * (x as f32) + cap.sin() * (y as f32) < -0.99, "tourné vers l'intérieur");
+                colonnes.insert((long / 100.0).floor() as i32);
+            }
+            assert_eq!(colonnes.len(), 10, "tout le long");
+            assert!(occupation.iter().all(|o| *o <= PAR_CASE));
+        }
     }
 
     #[test]

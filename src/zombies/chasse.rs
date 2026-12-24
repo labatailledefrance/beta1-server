@@ -76,8 +76,16 @@ impl Bruit {
     }
 
     /// Distance où il porte le plus loin (m).
-    fn etendue(&self) -> f32 {
+    pub fn etendue(&self) -> f32 {
         self.portee * (1.0 + self.derive[0].hypot(self.derive[1]))
+    }
+
+    /// Part de la tile `t` jusqu'où il porte, de 0 à 1.
+    pub fn couverture(&self, t: TileId) -> f32 {
+        let centre = self.de.vector_to(Pos { tile: t, local: [0.0; 2] });
+        let porte = |l: [f32; 2]| self.porte([centre[0] + l[0], centre[1] + l[1]]);
+        let coins = [[-500.0, -500.0], [500.0, -500.0], [-500.0, 500.0], [500.0, 500.0]];
+        if coins.into_iter().all(porte) { 1.0 } else { super::feu::part_de_tile(&porte) }
     }
 
     /// Il porte jusqu'à qui en est à `v` (m, de lui à l'autre).
@@ -470,6 +478,15 @@ mod tests {
         assert_eq!(tempete.etendue(), 2000.0);
         assert!(tempete.porte([0.0, -1999.0]) && !tempete.porte([0.0, 1.0]));
         assert_eq!(derive([5.0, 5.0], f32::INFINITY), [0.0; 2], "sans type de zombie");
+    }
+
+    #[test]
+    fn part_de_tile_a_portee() {
+        let b = Bruit::new(Pos { tile: TileId { ix: 10, iy: 10 }, local: [0.0; 2] }, 2000.0, 0);
+        let a = |dx| b.couverture(TileId { ix: 10 + dx, iy: 10 });
+        assert_eq!((a(0), a(1), a(3)), (1.0, 1.0, 0.0));
+        assert!((0.4..0.6).contains(&a(2)), "{}", a(2));
+        assert_eq!(a(-2), a(2));
     }
 
     #[test]

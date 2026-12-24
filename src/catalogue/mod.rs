@@ -1386,6 +1386,7 @@ fn compiler_zombie(id: &str, z: &objets::Zombie) -> Result<TypeZombie, Vec<Strin
         fraicheur_alerte: ticks("fraicheur_alerte", z.fraicheur_alerte, &mut e),
         rayon_fumee: z.rayon_fumee as f32,
         vent_fumee: z.vent_fumee as f32,
+        migration: z.migration as f32,
         duree_attirance: ticks("duree_attirance", z.duree_attirance, &mut e),
         rayon_contact: z.rayon_contact as f32,
         delai_zombification: ticks("delai_zombification", z.delai_zombification, &mut e),

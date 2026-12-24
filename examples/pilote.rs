@@ -460,6 +460,8 @@ impl Monde {
                     println!("{} pose {jeton} : {} sur {elements} refusés : {refus:?}", self.entete(), refus.len());
                 }
             }
+            // Le brouillard de guerre n'est que de l'affichage.
+            ServerMessage::Actives(_) => {}
             ServerMessage::Meteo { tick, .. }
             | ServerMessage::Densites { tick, .. }
             | ServerMessage::Corps { tick, .. }

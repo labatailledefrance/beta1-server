@@ -247,6 +247,8 @@ parametres! {
         rayon_fumee: [0.0, 20000.0],
         /// Vent (m/s) à partir duquel une fumée porte deux fois plus loin sous le vent, et plus du tout contre lui.
         vent_fumee: [0.1, 100.0],
+        /// Part des zombies d'une tile inerte qui passent à la tile voisine, par minute, vers un bruit ou une fumée à leur portée.
+        migration: [0.0, 1.0],
         /// Durée d'attirance par un bruit ou une fumée (s).
         duree_attirance: [0.05, 3600.0],
         /// Distance de contact, de morsure (m).
