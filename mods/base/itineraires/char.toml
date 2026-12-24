@@ -4,3 +4,6 @@
 chenille = true
 gabarit = { masse = 60.0, largeur = 3.7, hauteur = 2.5 }
 vitesses = { autoroute = 50.0, deux_chaussees = 50.0, une_chaussee = 50.0, bretelle = 40.0, rond_point = 30.0, empierree = 30.0, chemin = 25.0 }
+# Boue, neige et verglas (A-11) : hypothèses, à régler en tests de jeu (D-06).
+pluie_hors_route = 0.85
+neige_sur_route = 0.7

@@ -9,7 +9,8 @@ use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
 use beta1_common::geo::TileId;
 use beta1_common::index::{NationalIndex, TileInfo};
-use beta1_common::protocol::GenreAlerte;
+use beta1_common::meteo::{Grille, Prevision};
+use beta1_common::protocol::{GenreAlerte, MeteoLocale};
 use beta1_common::tile::codes::{OCC_SEA, OCC_WATER};
 use beta1_common::tile::sections::{BITMAP_LEN, CELLS, GRID};
 use beta1_common::tile::{self, Header, Section, SectionId};
@@ -18,6 +19,7 @@ use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::determinisme::StateHash;
 use beta1_server::etat::{Etat, relever};
+use beta1_server::meteo::{HEURE_FIXE, Horloge, Meteo};
 use beta1_server::sauvegarde::reprise::Reprise;
 use beta1_server::sauvegarde::{decoder, encoder, entete_du_monde};
 use beta1_server::tiles::{Donnees, Publication};
@@ -267,6 +269,20 @@ pub fn monde(publication: Option<Arc<Publication>>, tiles: Vec<TileId>) -> Monde
 /// Alertes en cours (D-04), relevées une fois par seconde : numéro, genre.
 pub fn alertes(a: &bevy::prelude::App) -> Vec<(u32, GenreAlerte)> {
     a.world().resource::<Alertes>().liste.iter().map(|x| (x.unite, x.genre)).collect()
+}
+
+/// Prévision uniforme sur la Bretagne.
+pub fn meteo(a: &mut bevy::prelude::App, m: MeteoLocale) {
+    let depart = a.world().resource::<Horloge>().depart;
+    let g = Grille { sud: 46_000, ouest: -7_000, pas: 500, lignes: 8, colonnes: 12 };
+    let mut pr = Prevision::new(depart - 3_600_000, 6 * 3_600_000, 4, vec![g]).unwrap();
+    pr.valeurs.iter_mut().for_each(|v| *v = m);
+    a.world_mut().resource_mut::<Meteo>().prevision = Some(Arc::new(pr));
+}
+
+/// Il est minuit (UTC), douze heures avant l'heure fixe des essais.
+pub fn minuit(a: &mut bevy::prelude::App) {
+    a.world_mut().resource_mut::<Horloge>().depart = HEURE_FIXE - 12 * 3_600_000;
 }
 
 /// Garde `tiles` actives, comme si des unités s'y tenaient : leur demande est renouvelée

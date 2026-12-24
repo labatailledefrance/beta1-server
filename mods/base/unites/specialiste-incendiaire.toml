@@ -7,6 +7,8 @@ itineraire = "pieton"
 vitesse_marche = 1.4
 vitesse_course = 3.5
 modele = "soldat-incendiaire"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
 
 # Réservoirs dorsaux : 20 L de carburant épaissi.
 [[unite.armes]]

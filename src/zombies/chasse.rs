@@ -3,9 +3,11 @@
 //!
 //! - **Perception** (phase Perception, en parallèle par tile) : chaque zombie
 //!   regarde à sa période (1 s en errance, 0,25 s en chasse, étalée par
-//!   identifiant) : sans stimulus, il perçoit au ralenti (A-03). Il voit un humain à moins de sa portée, dans son cône en
-//!   errance (tout autour en chasse, ou s'il le sent de près), si le bâti ne
-//!   coupe pas la ligne de vue. Il le chasse : but = position vue, mémoire de
+//!   identifiant) : sans stimulus, il perçoit au ralenti (A-03). Il voit un humain
+//!   à moins de sa portée (selon le bâti de la tile, la nuit et la météo, A-01,
+//!   A-11), dans son cône en errance (tout autour en chasse, ou s'il le sent de
+//!   près), si le bâti ne coupe pas la ligne de vue. Il le chasse : but = position
+//!   vue, mémoire de
 //!   la proie.
 //! - **Relais** : un chasseur à l'alerte fraîche la passe à ses voisins
 //!   proches, qui chassent le même but. Comme une rumeur de proche en proche :
@@ -34,6 +36,7 @@ use beta1_common::tile::sections::GRID;
 use super::{Etat, ProchainZombie, Zombie, Zombies};
 use crate::app::Tick;
 use crate::catalogue::{Catalogue, IdZombie};
+use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::routes::grille::Grille;
 use crate::tiles::terrain::{self, P_BATI};
 use crate::tiles::{TileActive, TilesActives};
@@ -121,9 +124,7 @@ fn humains(unites: &Query<(&Unite, &Mobile)>) -> Vec<(u32, Pos)> {
 
 /// Terrains des tiles actives (ligne de vue d'une tile à l'autre).
 fn grille(actives: &TilesActives, tiles: &Query<(&TileActive, &mut Zombies)>) -> Grille {
-    Grille::new(
-        actives.0.iter().filter_map(|(t, &e)| tiles.get(e).ok().map(|(a, _)| (*t, a.terrain.clone()))).collect(),
-    )
+    Grille::active(actives, |e| tiles.get(e).ok().map(|(a, _)| a.terrain.clone()))
 }
 
 /// Le bâti ne coupe pas la ligne de vue de `a` à `b`.
@@ -135,6 +136,7 @@ fn vue_libre(g: &Grille, a: Pos, b: Pos) -> bool {
 pub fn percevoir(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
+    (horloge, meteo): (Res<Horloge>, Res<Meteo>),
     actives: Res<TilesActives>,
     bruits: Res<Bruits>,
     unites: Query<(&Unite, &Mobile)>,
@@ -147,6 +149,7 @@ pub fn percevoir(
     let g = grille(&actives, &tiles);
     let portee = catalogue.zombies().iter().map(|z| z.portee_vue).fold(0.0f32, f32::max);
     let t = tick.0;
+    let ciel = Ciel::new(t, &horloge, &meteo);
     let lots = bevy::ecs::batching::BatchingStrategy::fixed(1);
     tiles.par_iter_mut().batching_strategy(lots).for_each(|(tile, mut z)| {
         let centre = Pos { tile: tile.id, local: [0.0; 2] };
@@ -170,8 +173,10 @@ pub fn percevoir(
         if proches.is_empty() && sons.is_empty() {
             return;
         }
-        // Portée de la vue de chaque type dans cette tile, selon sa part de bâti (A-01).
-        let portees: Vec<f32> = catalogue.zombies().iter().map(|x| x.vue_en(tile.terrain.part_bati)).collect();
+        // Portée de la vue de chaque type dans cette tile : sa part de bâti (A-01), la nuit, la météo (A-11).
+        let (bati, vue) = (tile.terrain.part_bati, ciel.conditions(tile.id));
+        let portees: Vec<f32> =
+            catalogue.zombies().iter().map(|x| vue.distance(x.vue_en(bati), Some(x.vue_de_nuit))).collect();
         let mut candidats: Vec<(f32, u32, Pos)> = Vec::new();
         for zombie in z.liste.iter_mut() {
             let tz = &catalogue.zombies()[zombie.genre.0 as usize];

@@ -4,3 +4,6 @@
 chenille = true
 gabarit = { masse = 0.0, largeur = 0.0, hauteur = 0.0 }
 vitesses = { autoroute = 8.0, deux_chaussees = 8.0, une_chaussee = 8.0, bretelle = 8.0, rond_point = 8.0, empierree = 8.0, chemin = 8.0 }
+# La météo ne ralentit que les véhicules (A-11).
+pluie_hors_route = 1.0
+neige_sur_route = 1.0

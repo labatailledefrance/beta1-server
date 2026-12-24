@@ -10,7 +10,7 @@
 use beta1_common::geo::Pos;
 
 use super::grille::Grille;
-use super::reseau::Reseau;
+use super::reseau::{PointRoute, Reseau};
 use crate::catalogue::IdItineraire;
 use crate::tiles::terrain::P_PIETON;
 
@@ -33,6 +33,8 @@ pub struct Pas {
     pub pos: Pos,
     /// Vitesse permise (m/s) ; l'unité va au plus à la sienne.
     pub vitesse: f32,
+    /// On y va par une chaussée revêtue : ce que la météo en ralentit (A-11).
+    pub revetu: bool,
 }
 
 /// Itinéraire calculé : ses pas, et les arcs routiers qu'il emprunte (aucun à pied) ; une
@@ -79,7 +81,7 @@ pub fn calculer(d: &Demande) -> Option<Itineraire> {
     let g = &d.grille;
     let a = g.case_proche(d.depart, RAYON_CASE, P_PIETON).unwrap_or(d.depart);
     let b = g.case_accessible(a, d.but, RAYON_CASE, P_PIETON)?;
-    let hors = |l: Vec<Pos>| l.into_iter().map(|pos| Pas { pos, vitesse: d.vitesse });
+    let hors = |l: Vec<Pos>| l.into_iter().map(|pos| Pas { pos, vitesse: d.vitesse, revetu: false });
     let dist = a.distance(b);
     let a_pied = |l: Vec<Pos>| Itineraire { pas: hors(l).collect(), arcs: Vec::new() };
     if dist < COURT
@@ -99,14 +101,15 @@ pub fn calculer(d: &Demande) -> Option<Itineraire> {
     // Jusqu'à la route : à pied si on peut, sinon tout droit (la route peut sortir des tiles actives).
     match g.chemin(a, premier, P_PIETON, MAX_CASES) {
         Some(l) => out.extend(hors(l)),
-        None => out.push(Pas { pos: premier, vitesse: d.vitesse }),
+        None => out.push(Pas { pos: premier, vitesse: d.vitesse, revetu: false }),
     }
-    out.extend(route.iter().skip(1).map(|p| Pas { pos: p.pos, vitesse: p.vitesse.min(d.vitesse_route) }));
+    let sur_route = |p: &PointRoute| Pas { pos: p.pos, vitesse: p.vitesse.min(d.vitesse_route), revetu: p.revetue };
+    out.extend(route.iter().skip(1).map(sur_route));
     match g.chemin(dernier, b, P_PIETON, MAX_CASES) {
         Some(l) => out.extend(hors(l)),
-        None => out.push(Pas { pos: b, vitesse: d.vitesse }),
+        None => out.push(Pas { pos: b, vitesse: d.vitesse, revetu: false }),
     }
     Some(Itineraire { pas: out, arcs })
 }
 
-crate::etat::format::sauver_struct!(Pas { pos, vitesse });
+crate::etat::format::sauver_struct!(Pas { pos, vitesse, revetu });

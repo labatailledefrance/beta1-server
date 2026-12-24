@@ -12,9 +12,12 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use std::sync::Arc;
 
+use bevy::prelude::Entity;
+
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::tile::sections::GRID;
 
+use crate::tiles::TilesActives;
 use crate::tiles::terrain::{CASE, P_EAU, Terrain};
 
 const G: i32 = GRID as i32;
@@ -150,6 +153,11 @@ impl Grille {
     /// Grille de ces terrains.
     pub fn new(tiles: BTreeMap<TileId, Arc<Terrain>>) -> Grille {
         Grille { tiles, bloquees: BTreeSet::new() }
+    }
+
+    /// Grille des tiles actives ; `terrain` : celui de la tile que porte une entité.
+    pub fn active(actives: &TilesActives, terrain: impl Fn(Entity) -> Option<Arc<Terrain>>) -> Grille {
+        Grille::new(actives.0.iter().filter_map(|(&t, &e)| Some((t, terrain(e)?))).collect())
     }
 
     /// Rend ces cases globales infranchissables (aucun bit de passage).

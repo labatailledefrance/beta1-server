@@ -9,6 +9,8 @@ itineraire = "camion"
 vitesse_marche = 8.3
 vitesse_course = 22.2
 modele = "caesar"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
 
 # Canon de 155 mm : tir indirect, sur ordre (mission de feu) ; 18 obus à bord.
 [[unite.armes]]

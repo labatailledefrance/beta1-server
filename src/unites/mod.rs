@@ -97,6 +97,7 @@ use crate::app::{Phase, Tick};
 use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
 use crate::constructions::zone::ZoneDeTravail;
 use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE};
+use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::tiles::terrain::{P_EAU, P_PIETON, case};
 use crate::tiles::{ActiverTile, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives};
 use crate::zombies::DT;
@@ -1109,10 +1110,12 @@ type EtatReconcilie = (
 /// Arrivée à sa place près d'un aéronef, l'unité demande à monter à bord.
 fn reconcilier(
     (catalogue, avaries): (Res<Catalogue>, Res<crate::vehicules::Avaries>),
+    (tick, horloge, meteo): (Res<Tick>, Res<Horloge>, Res<Meteo>),
     mut unites: Query<EtatReconcilie>,
     mut embarquements: MessageWriter<DemandeEmbarquement>,
 ) {
     let mut demandes = Vec::new();
+    let ciel = Ciel::new(tick.0, &horloge, &meteo);
     for (u, m, ordre, mut trajet, mut intention, carburant, sante, dedans) in &mut unites {
         let Some(t) = catalogue.unite(u.genre) else { continue };
         // Entrée dans un bâtiment : elle ne bouge plus (B-02).
@@ -1149,7 +1152,11 @@ fn reconcilier(
                         }
                         // Le pas porte la vitesse permise : hors route, celle de l'unité ; sur la route,
                         // celle de sa classe d'itinéraire, bornée par la sienne.
-                        vers(m.pos, p.pos, if debandade { p.vitesse.max(t.vitesse_course) } else { p.vitesse })
+                        let vitesse = if debandade { p.vitesse.max(t.vitesse_course) } else { p.vitesse };
+                        // La boue, la neige et le verglas ralentissent les véhicules (A-11).
+                        let classe = t.vehicule.as_ref().and(catalogue.itineraire(t.itineraire));
+                        let allure = classe.map_or(1.0, |c| c.allure(p.revetu, &ciel.meteo(m.pos)));
+                        vers(m.pos, p.pos, vitesse * allure)
                     }
                     // Arrivée : l'état désiré reste. Poussée loin, l'unité refait son itinéraire.
                     (None, Some(a)) if m.pos.distance(a) > ECART_REPLANIFIER => {

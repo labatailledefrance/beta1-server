@@ -99,7 +99,7 @@ impl Cache {
         let a_jour = self.0.get(&numero).is_some_and(|e| e.0 == trajet.version && total <= e.2);
         if !a_jour {
             let pas: Vec<Pas> = match (trajet.pas.is_empty(), trajet.arrivee) {
-                (true, Some(a)) => vec![Pas { pos: a, vitesse: 0.0 }],
+                (true, Some(a)) => vec![Pas { pos: a, vitesse: 0.0, revetu: false }],
                 _ => trajet.pas.iter().copied().collect(),
             };
             let n = pas.len() as u32;
@@ -269,7 +269,7 @@ mod tests {
     const ICI: Pos = Pos { tile: TileId { ix: 145, iy: 6838 }, local: [0.0, 0.0] };
 
     fn pas(points: &[([f32; 2], f32)]) -> Vec<Pas> {
-        points.iter().map(|&(d, vitesse)| Pas { pos: ICI.offset(d), vitesse }).collect()
+        points.iter().map(|&(d, vitesse)| Pas { pos: ICI.offset(d), vitesse, revetu: true }).collect()
     }
 
     #[test]
