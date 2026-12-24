@@ -63,7 +63,7 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 | `--scenario ID` | Scénario à jouer, pris dans les mods | `officiel` |
 | `--tiles DOSSIER` ou `TILES` | Publication de tiles produite par [beta1-datachain](https://github.com/labatailledefrance/beta1-datachain) | aucune : tout est mer |
 | `--meteo FICHIER` ou `METEO` | Prévisions météo (`meteo.bin`, produit par beta1-datachain), relues quand le fichier change | aucune : météo calme |
-| `--sauvegardes DOSSIER` ou `SAUVEGARDES` | Instantanés du monde, écrits régulièrement (`--instantanes-periode`), les plus récents gardés (`--instantanes-gardes`) ; au démarrage, le serveur reprend le plus récent s'il vient du même monde ; le dernier d'un monde fini est archivé dans `archives/`, jamais repris, à vider par l'opérateur | aucun instantané |
+| `--sauvegardes DOSSIER` ou `SAUVEGARDES` | Instantanés du monde, écrits régulièrement (`--instantanes-periode`), les plus récents gardés (`--instantanes-gardes`), et un dernier à l'arrêt demandé (SIGTERM, Ctrl+C) ; au démarrage, le serveur reprend le plus récent s'il vient du même monde ; le dernier d'un monde fini est archivé dans `archives/`, jamais repris, à vider par l'opérateur | aucun instantané |
 | `--instantanes-periode MINUTES` ou `LBDF_INSTANTANES_PERIODE` | Un instantané toutes les N minutes (de 1 à 1 440) | `5` |
 | `--instantanes-gardes N` ou `LBDF_INSTANTANES_GARDES` | Instantanés du monde gardés, les plus récents (de 1 à 1 000) ; l'archive d'un monde fini ne compte pas | `3` |
 | `--joueurs-max N` ou `LBDF_JOUEURS_MAX` | Joueurs connectés au plus ; au-delà, le handshake répond « serveur plein » ; `GET /etat` le donne (`joueurs_max`) | `0` : sans limite |

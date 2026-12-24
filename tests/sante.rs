@@ -11,7 +11,6 @@ use bevy::prelude::*;
 use beta1_common::catalogue::{IdRessource, Provisions};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, GenreAlerte};
-use beta1_server::alertes::Alertes;
 use beta1_server::app::{self, Monde, Tick};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::corps::{Corps, Tombe};
@@ -19,6 +18,7 @@ use beta1_server::determinisme::StateHash;
 use beta1_server::logistique::Depot;
 use beta1_server::sante::{self, Blesse, Blessure, PERIODE, Sante, UnitePerdue, creneau};
 use beta1_server::unites::{OrdreJoueur, Unite};
+use commun::alertes;
 
 /// Tile des groupes (tiles d'essai : bâti pour i < 100, rivière en j = 250, mer en j = 0).
 const T: TileId = TileId { ix: 146, iy: 6837 };
@@ -124,10 +124,6 @@ fn changer(a: &mut App, numeros: &[u32], f: impl Fn(&mut Sante)) {
 fn depot(a: &mut App) -> Depot {
     let mut q = a.world_mut().query::<&Depot>();
     q.iter(a.world()).find(|d| d.numero == 0).unwrap().clone()
-}
-
-fn alertes(a: &App) -> Vec<(u32, GenreAlerte)> {
-    a.world().resource::<Alertes>().liste.iter().map(|x| (x.unite, x.genre)).collect()
 }
 
 #[test]

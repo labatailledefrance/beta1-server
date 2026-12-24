@@ -451,6 +451,7 @@ impl Monde {
                     }
                 }
             }
+            ServerMessage::OrdrePerdu { raison } => println!("ordre refusé : {raison:?}"),
             ServerMessage::AccusePose { jeton, elements, refus } => {
                 if refus.is_empty() {
                     println!("{} pose {jeton} : {elements} chantiers posés", self.entete());

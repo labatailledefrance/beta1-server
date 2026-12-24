@@ -85,7 +85,8 @@ use beta1_common::protocol::{
     MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS,
     MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue,
     NavireVue, PassagerVue, PassagersVue, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX,
-    RAYON_TIRS, RAYON_UNITES, RejectReason, ServerMessage, Sorte, TirVue, UniteVue, ZoneActive, handshake, niveau,
+    RAYON_TIRS, RAYON_UNITES, RaisonPerdu, RejectReason, ServerMessage, Sorte, TirVue, UniteVue, ZoneActive, handshake,
+    niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -557,6 +558,17 @@ struct Envoi {
     zombies: Option<Arc<Instantane>>,
 }
 
+/// Un client connecté. Tout ce que la simulation en lit est sous un seul verrou : deux verrous pris
+/// dans des ordres différents par la simulation et par une arrivée gèleraient la partie.
+struct Abonne {
+    /// Numéro de connexion.
+    connexion: u64,
+    /// Adresse (sa voix aux votes, H-04).
+    adresse: String,
+    /// File d'envoi.
+    file: Sender<Envoi>,
+}
+
 /// File commune des ordres : des threads des clients vers la simulation.
 struct FileOrdres {
     envoi: Sender<OrdreRecu>,
@@ -644,8 +656,8 @@ pub struct Shared {
     affichage: Arc<Vec<u8>>,
     /// Dernier organigramme publié : l'effectif des formations, que pèse le quota des ordres.
     organigramme: Mutex<Arc<VueOrganigramme>>,
-    /// Files d'envoi des clients, avec leur numéro de connexion.
-    clients: Mutex<Vec<(u64, Sender<Envoi>)>>,
+    /// Clients connectés.
+    clients: Mutex<Vec<Abonne>>,
     /// Dernier numéro de connexion donné (0 : aucun ; l'auteur d'un ordre interne).
     connexions: AtomicU64,
     ordres: FileOrdres,
@@ -668,8 +680,6 @@ pub struct Shared {
     /// Tirs nucléaires reçus (P-27, essai), pris au tick suivant.
     /// Demandes et voix reçues (H-04), en attente du prochain tick.
     requetes: Mutex<Vec<crate::dissuasion::RequeteRecue>>,
-    /// Adresse de chaque connexion : les votants.
-    adresses: Mutex<BTreeMap<u64, String>>,
     /// En-tête HTTP qui porte l'adresse du client, posé par le proxy de confiance (Traefik :
     /// `x-real-ip`) ; sans lui, l'adresse du pair TCP.
     pub entete_ip: Option<String>,
@@ -803,7 +813,7 @@ impl Shared {
     }
     fn envoyer(&self, e: Envoi) {
         let mut c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
-        c.retain(|(_, s)| match s.try_send(e.clone()) {
+        c.retain(|a| match a.file.try_send(e.clone()) {
             Err(TrySendError::Disconnected(_)) => false,
             Err(TrySendError::Full(_)) => {
                 JAUGES.envois_perdus.fetch_add(1, Ordering::Relaxed);
@@ -812,7 +822,7 @@ impl Shared {
             Ok(()) => true,
         });
         let mut v = self.vues.lock().unwrap_or_else(PoisonError::into_inner);
-        v.retain(|n, _| c.iter().any(|(m, _)| m == n));
+        v.retain(|n, _| c.iter().any(|a| a.connexion == *n));
     }
     fn poser_vue(&self, client: u64, centre: Pos) {
         self.vues.lock().unwrap_or_else(PoisonError::into_inner).insert(client, centre);
@@ -825,8 +835,8 @@ impl Shared {
     /// encore là ; une file pleine le perd, comme un état.
     pub fn envoyer_a(&self, client: u64, bytes: Vec<u8>) {
         let c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, s)) = c.iter().find(|(n, _)| *n == client)
-            && let Err(TrySendError::Full(_)) = s.try_send(Envoi { octets: Arc::new(bytes), zombies: None })
+        if let Some(a) = c.iter().find(|a| a.connexion == client)
+            && let Err(TrySendError::Full(_)) = a.file.try_send(Envoi { octets: Arc::new(bytes), zombies: None })
         {
             JAUGES.envois_perdus.fetch_add(1, Ordering::Relaxed);
         }
@@ -839,15 +849,23 @@ impl Shared {
     pub fn prendre_ordres(&self, max: usize) -> Vec<OrdreRecu> {
         self.ordres.reception.try_iter().take(max).collect()
     }
-    fn recevoir_requete(&self, quota: &mut Quota, r: crate::dissuasion::RequeteRecue) {
+    fn recevoir_requete(&self, quota: &mut Quota, r: crate::dissuasion::RequeteRecue) -> Result<(), RaisonPerdu> {
+        if !quota.requete() {
+            return Err(self.perdre(RaisonPerdu::Debit));
+        }
         let mut v = self.requetes.lock().unwrap_or_else(PoisonError::into_inner);
         // Bornées comme les ordres ; la file ne grossit pas sans fin.
-        if quota.requete() && v.len() < ORDRES_PAR_TICK {
-            v.push(r);
-        } else {
-            self.ordres_perdus.fetch_add(1, Ordering::Relaxed);
-            JAUGES.ordres_perdus.fetch_add(1, Ordering::Relaxed);
+        if v.len() >= ORDRES_PAR_TICK {
+            return Err(self.perdre(RaisonPerdu::Charge));
         }
+        v.push(r);
+        Ok(())
+    }
+    /// Compte un ordre perdu.
+    fn perdre(&self, raison: RaisonPerdu) -> RaisonPerdu {
+        self.ordres_perdus.fetch_add(1, Ordering::Relaxed);
+        JAUGES.ordres_perdus.fetch_add(1, Ordering::Relaxed);
+        raison
     }
     /// Retire les demandes et les voix reçues, dans l'ordre d'arrivée.
     pub fn prendre_requetes(&self) -> Vec<crate::dissuasion::RequeteRecue> {
@@ -855,16 +873,14 @@ impl Shared {
     }
     /// Adresses des clients connectés, sans doublon.
     pub fn adresses(&self) -> std::collections::BTreeSet<String> {
-        let c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
-        let a = self.adresses.lock().unwrap_or_else(PoisonError::into_inner);
-        c.iter().filter_map(|(n, _)| a.get(n).cloned()).collect()
+        self.clients.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|a| a.adresse.clone()).collect()
     }
-    fn recevoir_ordre(&self, quota: &mut Quota, ordre: OrdreRecu) {
+    fn recevoir_ordre(&self, quota: &mut Quota, ordre: OrdreRecu) -> Result<(), RaisonPerdu> {
         let organigramme = self.organigramme.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        if !quota.ordre(unites_en_marche(&ordre, &organigramme)) || self.ordres.envoi.try_send(ordre).is_err() {
-            self.ordres_perdus.fetch_add(1, Ordering::Relaxed);
-            JAUGES.ordres_perdus.fetch_add(1, Ordering::Relaxed);
+        if !quota.ordre(unites_en_marche(&ordre, &organigramme)) {
+            return Err(self.perdre(RaisonPerdu::Debit));
         }
+        self.ordres.envoi.try_send(ordre).map_err(|_| self.perdre(RaisonPerdu::Charge))
     }
     /// Nombre de clients connectés.
     pub fn client_count(&self) -> usize {
@@ -886,15 +902,10 @@ impl Shared {
     }
     /// Abonne un nouveau client : son numéro de connexion, sa file d'envoi.
     fn subscribe(&self, adresse: String) -> (u64, Receiver<Envoi>) {
-        let (s, r) = bounded(QUEUE_DEPTH);
-        let n = self.connexions.fetch_add(1, Ordering::Relaxed) + 1;
-        self.clients.lock().unwrap_or_else(PoisonError::into_inner).push((n, s));
-        let mut a = self.adresses.lock().unwrap_or_else(PoisonError::into_inner);
-        a.insert(n, adresse);
-        // Les adresses des connexions parties : oubliées.
-        let c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
-        a.retain(|k, _| c.iter().any(|(m, _)| m == k));
-        (n, r)
+        let (file, r) = bounded(QUEUE_DEPTH);
+        let connexion = self.connexions.fetch_add(1, Ordering::Relaxed) + 1;
+        self.clients.lock().unwrap_or_else(PoisonError::into_inner).push(Abonne { connexion, adresse, file });
+        (connexion, r)
     }
 }
 
@@ -1141,6 +1152,8 @@ struct Client {
     vue: Option<(Pos, f32)>,
     /// Ordres et requêtes permis.
     quota: Quota,
+    /// Quand on lui a dit, la dernière fois, qu'un de ses ordres est perdu.
+    perte_dite: Option<Instant>,
     /// Zombies envoyés.
     suivi: Suivi,
     /// Unités suivies et leurs itinéraires.
@@ -1183,6 +1196,7 @@ impl Client {
             adresse,
             vue: None,
             quota: Quota::new(),
+            perte_dite: None,
             suivi: Suivi::default(),
             itineraires: SuiviItineraires::default(),
             comptes: SuiviComptes::default(),
@@ -1210,27 +1224,38 @@ impl Client {
         let (connexion, quota) = (self.connexion, &mut self.quota);
         let requete =
             |requete| crate::dissuasion::RequeteRecue { origine: connexion, ip: self.adresse.clone(), requete };
-        match ClientMessage::decode(b) {
+        let recu = match ClientMessage::decode(b) {
             Ok(ClientMessage::Vue { centre, rayon }) => {
                 shared.poser_vue(connexion, centre);
                 self.vue = Some((centre, rayon));
+                Ok(())
             }
             Ok(ClientMessage::Ordre { unites, consigne }) => {
                 let ordre = OrdreRecu { origine: connexion, cible: Cible::Unites(unites), consigne };
-                shared.recevoir_ordre(quota, ordre);
+                shared.recevoir_ordre(quota, ordre)
             }
             Ok(ClientMessage::OrdreFormation { formation, consigne }) => {
                 let ordre = OrdreRecu { origine: connexion, cible: Cible::Formation(formation), consigne };
-                shared.recevoir_ordre(quota, ordre);
+                shared.recevoir_ordre(quota, ordre)
             }
-            Ok(ClientMessage::Suivre { unites }) => self.itineraires.suivre(unites),
+            Ok(ClientMessage::Suivre { unites }) => {
+                self.itineraires.suivre(unites);
+                Ok(())
+            }
             Ok(ClientMessage::Demander(d)) => {
-                shared.recevoir_requete(quota, requete(crate::dissuasion::Requete::Demander(d)));
+                shared.recevoir_requete(quota, requete(crate::dissuasion::Requete::Demander(d)))
             }
             Ok(ClientMessage::Voter { vote, pour }) => {
-                shared.recevoir_requete(quota, requete(crate::dissuasion::Requete::Voter { vote, pour }));
+                shared.recevoir_requete(quota, requete(crate::dissuasion::Requete::Voter { vote, pour }))
             }
             Ok(ClientMessage::Hello { .. }) | Err(_) => return false,
+        };
+        // Dit au joueur (H-02), sans le noyer : une fois par seconde au plus.
+        if let Err(raison) = recu
+            && self.perte_dite.is_none_or(|d| d.elapsed() >= Duration::from_secs(1))
+        {
+            self.perte_dite = Some(Instant::now());
+            shared.envoyer_a(connexion, ServerMessage::OrdrePerdu { raison }.encode());
         }
         true
     }
@@ -1451,6 +1476,35 @@ mod tests {
         assert!(shared.prendre_place().is_none(), "serveur plein");
         drop(a);
         assert!(shared.prendre_place().is_some(), "place rendue à la déconnexion");
+    }
+
+    /// Des arrivées pendant que la simulation lit les votants et publie : aucune n'attend l'autre.
+    #[test]
+    fn des_arrivees_ne_bloquent_pas_la_simulation() {
+        let shared = Arc::new(Shared::default());
+        let (fini, attente) = bounded(2);
+        for arrivee in [true, false] {
+            let (s, fini) = (shared.clone(), fini.clone());
+            thread::spawn(move || {
+                for k in 0..20_000 {
+                    if arrivee {
+                        // Partie aussitôt : sa file est lâchée.
+                        s.subscribe(format!("192.0.2.{}", k % 256));
+                    } else {
+                        s.adresses();
+                        s.broadcast(Vec::new());
+                    }
+                }
+                let _ = fini.send(());
+            });
+        }
+        for _ in 0..2 {
+            attente.recv_timeout(Duration::from_secs(60)).expect("arrivées et simulation se bloquent");
+        }
+        let (n, _file) = shared.subscribe("192.0.2.1".into());
+        shared.broadcast(Vec::new());
+        assert_eq!((n, shared.client_count()), (20_001, 1), "les connexions parties sont oubliées");
+        assert_eq!(shared.adresses(), BTreeSet::from(["192.0.2.1".to_owned()]));
     }
 
     #[test]

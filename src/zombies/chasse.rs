@@ -170,6 +170,8 @@ pub fn percevoir(
         if proches.is_empty() && sons.is_empty() {
             return;
         }
+        // Portée de la vue de chaque type dans cette tile, selon sa part de bâti (A-01).
+        let portees: Vec<f32> = catalogue.zombies().iter().map(|x| x.vue_en(tile.terrain.part_bati)).collect();
         let mut candidats: Vec<(f32, u32, Pos)> = Vec::new();
         for zombie in z.liste.iter_mut() {
             let tz = &catalogue.zombies()[zombie.genre.0 as usize];
@@ -183,7 +185,8 @@ pub fn percevoir(
             for &(n, p, v) in &proches {
                 let d = [v[0] - zombie.local[0], v[1] - zombie.local[1]];
                 let d2 = d[0] * d[0] + d[1] * d[1];
-                if d2 > tz.portee_vue * tz.portee_vue {
+                let vue = portees[zombie.genre.0 as usize];
+                if d2 > vue * vue {
                     continue;
                 }
                 let dist = d2.sqrt();

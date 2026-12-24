@@ -10,6 +10,7 @@ use bevy::log::{info, warn};
 use clap::Parser;
 
 use beta1_server::app;
+use beta1_server::arret::{Arret, ArretPlugin};
 use beta1_server::catalogue;
 use beta1_server::determinisme::StateHash;
 use beta1_server::meteo::{self, Horloge};
@@ -143,6 +144,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         "catalogue {hash} ; affichage {affichage} ({styles} styles, hors du hash d'état) ; scénario « {} » : {initiales} tiles actives au démarrage",
         args.scenario
     );
+    let arret = Arret::installer();
     // Reprise du plus récent instantané de ce monde, s'il y en a un (A-13).
     if let Some(d) = &args.sauvegardes {
         let attendu = sauvegarde::entete_de(&monde.catalogue, monde.publication.as_deref());
@@ -153,6 +155,9 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         match reprise {
             Some(r) => {
                 info!("reprise du tick {} (hash d'état {:016x})", r.entete.tick, r.entete.hash);
+                if r.entete.affichage != attendu.affichage {
+                    info!("affichage changé depuis l'instantané (il était {})", blake3::Hash::from(r.entete.affichage));
+                }
                 monde.reprise = Some(Arc::new(r));
             }
             None => info!("aucun instantané de ce monde dans {} : partie neuve", d.display()),
@@ -221,6 +226,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             periode: periode_instantanes,
             gardes: args.instantanes_gardes as usize,
         },
+        ArretPlugin(arret.clone()),
     ));
     app::verifier(&mut app)?;
     // Le premier tick attend le réseau routier : les ticks qui tournaient pendant son
@@ -233,6 +239,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     shared.fixer_horloge(horloge);
     app.insert_resource(horloge);
     reseau::listen(ecoute, shared);
+    arret.commencer();
     // Arrêt sur erreur (tile illisible, construction du scénario refusée…) : code d'échec.
     if app.run().is_error() {
         return Err("arrêt sur erreur (voir le journal)".into());

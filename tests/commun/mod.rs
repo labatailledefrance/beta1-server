@@ -9,9 +9,11 @@ use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
 use beta1_common::geo::TileId;
 use beta1_common::index::{NationalIndex, TileInfo};
+use beta1_common::protocol::GenreAlerte;
 use beta1_common::tile::codes::{OCC_SEA, OCC_WATER};
 use beta1_common::tile::sections::{BITMAP_LEN, CELLS, GRID};
 use beta1_common::tile::{self, Header, Section, SectionId};
+use beta1_server::alertes::Alertes;
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::determinisme::StateHash;
@@ -260,6 +262,11 @@ pub fn monde(publication: Option<Arc<Publication>>, tiles: Vec<TileId>) -> Monde
     s.aeronefs.clear();
     s.constructions.clear();
     Monde { catalogue: c, publication, scenario: Some(s), reprise: None }
+}
+
+/// Alertes en cours (D-04), relevées une fois par seconde : numéro, genre.
+pub fn alertes(a: &bevy::prelude::App) -> Vec<(u32, GenreAlerte)> {
+    a.world().resource::<Alertes>().liste.iter().map(|x| (x.unite, x.genre)).collect()
 }
 
 /// Garde `tiles` actives, comme si des unités s'y tenaient : leur demande est renouvelée

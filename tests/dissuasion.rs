@@ -11,7 +11,7 @@ use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::lieux::{CATEGORIES, Lieu, Lieux};
-use beta1_common::protocol::{Consigne, Demande, EtatVote, PhaseVol};
+use beta1_common::protocol::{Consigne, Demande, EtatVote, GenreAlerte, PhaseVol};
 use beta1_server::aeronefs::pont::SurPont;
 use beta1_server::aeronefs::{Aeronef, Emport, OrdreVol, Vol};
 use beta1_server::app::{self, Monde};
@@ -174,10 +174,13 @@ fn armer_frapper_sur_un_vote_et_rentrer_apponter() {
     assert!(x.pos.distance(cible) <= 50.0, "à la précision du missile");
     // Puis il rentre au porte-avions et s'y pose.
     jusqu_a(&mut a, 400, "retour", |a| matches!(rafale(a).3, OrdreVol::Apponter { .. }));
+    let mut annoncee = false;
     jusqu_a(&mut a, 12_000, "appontage", |a| {
         let (_, v, _, _, p) = rafale(a);
+        annoncee |= commun::alertes(a).contains(&(0, GenreAlerte::ExplosionNucleaire));
         v.phase == PhaseVol::Pose && p.0.is_some()
     });
+    assert!(annoncee, "l'explosion est une alerte (D-04)");
 }
 
 #[test]
@@ -189,7 +192,9 @@ fn vote_a_egalite_refuse() {
     a.world_mut().resource_mut::<Votants>().0 = BTreeSet::from(["10.0.0.1".to_owned(), "10.0.0.2".to_owned()]);
     let cible = Pos { tile: T, local: [0.0, 0.0] };
     demander(&mut a, "10.0.0.1", Requete::Demander(Demande::FrappeNucleaire { avion: n, cible }));
-    app::avancer_de(&mut a, 1);
+    app::avancer_de(&mut a, 20);
+    // Tant qu'il est ouvert, une alerte y mène (D-04).
+    assert!(commun::alertes(&a).contains(&(0, GenreAlerte::Vote)));
     // Une seconde demande pour le même avion : refusée tant que le vote est ouvert.
     demander(&mut a, "10.0.0.2", Requete::Demander(Demande::FrappeNucleaire { avion: n, cible }));
     demander(&mut a, "10.0.0.2", Requete::Voter { vote: 0, pour: false });
@@ -198,6 +203,7 @@ fn vote_a_egalite_refuse() {
     assert_eq!(votes.liste.len(), 1);
     assert_eq!(votes.liste[0].etat, EtatVote::Refuse, "un pour, un contre");
     app::avancer_de(&mut a, 200);
+    assert!(!commun::alertes(&a).contains(&(0, GenreAlerte::Vote)), "clos");
     assert_eq!(rafale(&mut a).3, OrdreVol::Tenir);
     assert!(a.world().resource::<Nucleaires>().0.is_empty());
 }

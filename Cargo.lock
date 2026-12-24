@@ -299,8 +299,8 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "beta1-common"
-version = "0.79.0"
-source = "git+https://github.com/labatailledefrance/beta1-common?tag=v0.79.0#0e3ed8c3311f75e609983c765f1699c15a6630d5"
+version = "0.80.0"
+source = "git+https://github.com/labatailledefrance/beta1-common?tag=v0.80.0#7a691460886546a51c565ff233ebe35ef453c65f"
 dependencies = [
  "blake3",
  "libm",
@@ -318,6 +318,7 @@ dependencies = [
  "cch",
  "clap",
  "crossbeam-channel",
+ "ctrlc",
  "fluent-syntax",
  "opentelemetry",
  "opentelemetry-appender-tracing",

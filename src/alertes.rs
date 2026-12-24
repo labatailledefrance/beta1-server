@@ -2,8 +2,8 @@
 //!
 //! Une fois par seconde, le plugin relève les unités au sol dont une arme est sous le
 //! seuil « munitions basses » de son type (part de la dotation, comparée arme par arme)
-//! et les véhicules dont le réservoir est sous le seuil « carburant bas » de leur
-//! motorisation, et les avions qui attendent une piste bloquée par un avion posé dessus
+//! les véhicules dont le réservoir est sous le seuil « carburant bas » de leur motorisation, ceux
+//! que le souffle a immobilisés, et les avions qui attendent une piste bloquée par un avion posé dessus
 //! sans emplacement (bases aériennes). Une alerte garde sa position et son tick d'apparition tant qu'elle
 //! dure ; elle disparaît quand l'unité est ravitaillée (ou n'est plus). Le réseau envoie
 //! la liste entière à tous les clients quand elle change ([`Alertes::version`]).
@@ -23,15 +23,22 @@
 //! depuis moins de [`COMBAT`] ; une alerte par tile et par genre, sur le plus petit numéro : un mur
 //! de cent éléments ne noie pas les autres alertes.
 //!
+//! **Vote ouvert, explosion nucléaire, pont détruit** (H-04, G-05, B-05) : le vote jusqu'à sa
+//! clôture, les deux autres [`NOUVELLE`] après l'événement.
+//!
+//! Chaque genre a sa priorité ([`GenreAlerte::priorite`]) : au-delà de [`MAX_ALERTES`], les plus
+//! pressantes sont gardées.
+//!
 //! Elles se déduisent de l'état : ni dans le hash d'état, ni dans l'instantané (après une
 //! reprise, elles réapparaissent à la première seconde, avec ce tick d'apparition).
 
-use std::collections::BTreeMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{AlerteVue, C_BLOQUE, GenreAlerte, MAX_ALERTES};
+use beta1_common::protocol::{AlerteVue, C_BLOQUE, Demande, EtatVote, GenreAlerte, MAX_ALERTES};
 
 use crate::aeronefs::Aeronef;
 use crate::aeronefs::Vol;
@@ -40,14 +47,22 @@ use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
 use crate::constructions::vie::Detruites;
+use crate::dissuasion::Votes;
+use crate::explosions::Nucleaires;
+use crate::routes::Routes;
+use crate::routes::ponts::{Ponts, milieu, remettre};
+use crate::sante::{Blessure, Sante};
 use crate::unites::{Feu, Mobile, Mordue, Unite};
-use crate::vehicules::Carburant;
+use crate::vehicules::{Avaries, Carburant};
 
 /// Période du relevé (ticks) : 1 s.
 const PERIODE: u64 = crate::app::secondes(1);
 /// Un groupe reste « attaqué » ce temps après le dernier coup ou la dernière morsure (ticks) :
 /// 30 s, plus long que les pauses entre deux rafales et qu'un rechargement.
 pub const COMBAT: u64 = crate::app::secondes(30);
+/// Un pont détruit, une explosion nucléaire : une nouvelle ce temps après l'événement (ticks), 2 min,
+/// le temps que tous les joueurs la lisent.
+pub const NOUVELLE: u64 = crate::app::secondes(120);
 
 /// Alertes en cours, (unité, genre) strictement croissants, [`MAX_ALERTES`] au plus.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
@@ -65,7 +80,11 @@ impl Plugin for AlertesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Alertes>().add_systems(
             FixedUpdate,
-            relever.in_set(Phase::Nettoyage).after(crate::unites::Deceder).after(crate::unites::Embarquements),
+            relever
+                .in_set(Phase::Nettoyage)
+                .after(crate::unites::Deceder)
+                .after(crate::unites::Embarquements)
+                .after(remettre),
         );
     }
 }
@@ -76,9 +95,14 @@ type EtatAlerte = (
     &'static Mobile,
     Option<&'static Feu>,
     Option<&'static Carburant>,
-    Option<&'static crate::sante::Sante>,
+    Option<&'static Sante>,
     Option<&'static Mordue>,
 );
+/// Une unité relevée.
+type Releve<'a> =
+    (&'a Unite, &'a Mobile, Option<&'a Feu>, Option<&'a Carburant>, Option<&'a Sante>, Option<&'a Mordue>);
+/// Ce qui mérite une alerte : le numéro de ce qu'elle concerne, son genre, où.
+type Fait = (u32, GenreAlerte, Pos);
 
 /// Alertes des constructions : chantiers bloqués, et par tile, la première construction attaquée et
 /// la première détruite depuis moins de [`COMBAT`].
@@ -86,7 +110,7 @@ fn des_constructions<'a>(
     tick: u64,
     constructions: impl Iterator<Item = &'a Construction>,
     detruites: &Detruites,
-) -> Vec<(u32, GenreAlerte, Pos)> {
+) -> Vec<Fait> {
     let mut v = Vec::new();
     let mut par_tile: BTreeMap<(TileId, GenreAlerte), (u32, Pos)> = BTreeMap::new();
     let mut premiere = |genre: GenreAlerte, numero: u32, pos: Pos| {
@@ -110,33 +134,12 @@ fn des_constructions<'a>(
     v
 }
 
-/// Relève les alertes, une fois par seconde.
-fn relever(
-    tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
-    unites: Query<EtatAlerte>,
-    avions: Query<(&Aeronef, &Vol, &Avion)>,
-    (constructions, detruites): (Query<&Construction>, Res<Detruites>),
-    mut alertes: ResMut<Alertes>,
-) {
-    if !tick.0.is_multiple_of(PERIODE) {
-        return;
-    }
-    let mut liste: Vec<_> = unites.iter().collect();
-    liste.sort_unstable_by_key(|(u, ..)| u.numero);
-    let avant = &alertes.liste;
-    let deja = |numero: u32, genre: GenreAlerte| {
-        avant.binary_search_by_key(&(numero, genre), |a| (a.unite, a.genre)).ok().map(|k| avant[k])
-    };
-    // Relevées par unité puis par avion (même suite de numéros), triées ensuite.
-    let mut toutes = Vec::new();
-    let regles = catalogue.sante().copied();
-    // Groupes au combat : groupe → (rang, numéro, position) de son membre de plus petit rang.
-    let mut combats: BTreeMap<u32, (u16, u32, Pos)> = Default::default();
-    let t = tick.0;
-    let recent = |dernier: u64| dernier + COMBAT > t;
-    let mut ancres: BTreeMap<u32, (u16, u32, Pos)> = Default::default();
-    for &(u, m, feu, _, _, mordue) in &liste {
+/// Groupes au combat : une alerte par groupe, sur son membre de plus petit rang.
+fn des_groupes(tick: u64, catalogue: &Catalogue, unites: &[Releve]) -> Vec<Fait> {
+    let recent = |dernier: u64| dernier + COMBAT > tick;
+    let mut ancres: BTreeMap<u32, (u16, u32, Pos)> = BTreeMap::new();
+    let mut au_combat: BTreeSet<u32> = BTreeSet::new();
+    for &(u, m, feu, _, _, mordue) in unites {
         let a = ancres.entry(u.formation).or_insert((u.rang, u.numero, m.pos));
         if (u.rang, u.numero) < (a.0, a.1) {
             *a = (u.rang, u.numero, m.pos);
@@ -148,71 +151,118 @@ fn relever(
         let tire =
             feu.is_some_and(|f| f.armes.iter().enumerate().any(|(k, a)| a.total > 0 && recent(a.dernier) && direct(k)));
         if tire || mordue.is_some_and(|x| recent(x.depuis)) {
-            combats.insert(u.formation, (0, 0, m.pos));
+            au_combat.insert(u.formation);
         }
     }
-    for (g, c) in combats.iter_mut() {
-        *c = ancres[g];
-    }
-    for (_, numero, pos) in combats.into_values() {
-        let genre = GenreAlerte::Attaquee;
-        toutes.push(deja(numero, genre).unwrap_or(AlerteVue { unite: numero, genre, pos, depuis: t }));
-    }
-    for (u, m, feu, carburant, sante, _) in liste {
-        let Some(t) = catalogue.unite(u.genre) else { continue };
-        let munitions = feu.is_some_and(|f| {
-            t.armes.iter().zip(&f.armes).any(|(d, e)| (e.restant() as f32) < t.seuil_alerte * d.total() as f32)
-        });
-        let carburant = match (carburant, t.vehicule.as_ref()) {
-            (Some(c), Some(v)) => c.litres < v.seuil_alerte * v.reservoir,
-            _ => false,
+    au_combat.iter().map(|g| (ancres[g].1, GenreAlerte::Attaquee, ancres[g].2)).collect()
+}
+
+/// Alertes propres à une unité : munitions, carburant, véhicule immobilisé, santé.
+fn d_une_unite(catalogue: &Catalogue, avaries: &Avaries, &(u, m, feu, carburant, sante, _): &Releve) -> Vec<Fait> {
+    let Some(t) = catalogue.unite(u.genre) else { return Vec::new() };
+    let munitions = feu.is_some_and(|f| {
+        t.armes.iter().zip(&f.armes).any(|(d, e)| (e.restant() as f32) < t.seuil_alerte * d.total() as f32)
+    });
+    let carburant = match (carburant, t.vehicule.as_ref()) {
+        (Some(c), Some(v)) => c.litres < v.seuil_alerte * v.reservoir,
+        _ => false,
+    };
+    let s = sante.zip(catalogue.sante());
+    let vrais = [
+        (munitions, GenreAlerte::MunitionsBasses),
+        (carburant, GenreAlerte::CarburantBas),
+        (avaries.immobilise(u.numero) && !avaries.detruit(u.numero), GenreAlerte::VehiculeImmobilise),
+        (sante.is_some_and(|s| matches!(s.blessure, Blessure::Grave { .. })), GenreAlerte::BlesseGrave),
+        (sante.is_some_and(|s| s.psychique > 0.0), GenreAlerte::BlessePsychique),
+        (sante.is_some_and(|s| s.debandade.is_some()), GenreAlerte::Debandade),
+        (s.is_some_and(|(s, r)| s.usure >= r.seuil_releve && s.psychique == 0.0), GenreAlerte::Releve),
+        (sante.is_some_and(|s| s.malade == Some(0)), GenreAlerte::Malade),
+        (s.is_some_and(|(s, r)| s.faim > r.seuil_besoins || s.soif > r.seuil_besoins), GenreAlerte::Vivres),
+    ];
+    vrais.into_iter().filter(|x| x.0).map(|(_, genre)| (u.numero, genre, m.pos)).collect()
+}
+
+/// Ce qui vient d'arriver, montré [`NOUVELLE`] : pont détruit, explosion nucléaire ; et les votes
+/// ouverts, jusqu'à leur clôture.
+fn nouvelles(tick: u64, votes: &Votes, nucleaires: &Nucleaires, ponts: &Ponts, routes: &Routes) -> Vec<Fait> {
+    let recent = |quand: u64| quand <= tick && quand + NOUVELLE > tick;
+    let ouverts = votes.liste.iter().filter(|v| v.etat == EtatVote::EnCours).filter_map(|v| {
+        let cible = match &v.demande {
+            Demande::FrappeNucleaire { cible, .. } => Some(*cible),
+            Demande::TirBalistique { cibles, .. } => cibles.first().copied(),
         };
-        let s = sante.zip(regles);
-        let grave = sante.is_some_and(|s| matches!(s.blessure, crate::sante::Blessure::Grave { .. }));
-        let psychique = sante.is_some_and(|s| s.psychique > 0.0);
-        let debandade = sante.is_some_and(|s| s.debandade.is_some());
-        let releve = s.is_some_and(|(s, r)| s.usure >= r.seuil_releve && s.psychique == 0.0);
-        let malade = sante.is_some_and(|s| s.malade == Some(0));
-        let vivres = s.is_some_and(|(s, r)| s.faim > r.seuil_besoins || s.soif > r.seuil_besoins);
-        for (vrai, genre) in [
-            (munitions, GenreAlerte::MunitionsBasses),
-            (carburant, GenreAlerte::CarburantBas),
-            (grave, GenreAlerte::BlesseGrave),
-            (psychique, GenreAlerte::BlessePsychique),
-            (debandade, GenreAlerte::Debandade),
-            (releve, GenreAlerte::Releve),
-            (malade, GenreAlerte::Malade),
-            (vivres, GenreAlerte::Vivres),
-        ] {
-            if vrai {
-                toutes.push(deja(u.numero, genre).unwrap_or(AlerteVue {
-                    unite: u.numero,
-                    genre,
-                    pos: m.pos,
-                    depuis: tick.0,
-                }));
-            }
-        }
+        cible.map(|p| (v.numero, GenreAlerte::Vote, p))
+    });
+    let mut v: Vec<Fait> = ouverts.collect();
+    let explosions = nucleaires.0.iter().enumerate().filter(|(_, x)| recent(x.tick));
+    v.extend(explosions.map(|(k, x)| (k as u32, GenreAlerte::ExplosionNucleaire, x.pos)));
+    if let Some(r) = routes.0.as_ref() {
+        let tombes = ponts.0.iter().filter(|(_, t)| t.perte == u8::MAX && recent(t.detruit));
+        v.extend(tombes.filter_map(|(&k, t)| milieu(r, t).map(|p| (k, GenreAlerte::PontDetruit, p.normalized()))));
     }
-    for (a, v, av) in &avions {
-        if av.bloque {
-            let genre = GenreAlerte::PisteBloquee;
-            toutes.push(deja(a.numero, genre).unwrap_or(AlerteVue {
-                unite: a.numero,
-                genre,
-                pos: v.pos,
-                depuis: tick.0,
-            }));
-        }
-    }
-    for (unite, genre, pos) in des_constructions(tick.0, constructions.iter(), &detruites) {
-        toutes.push(deja(unite, genre).unwrap_or(AlerteVue { unite, genre, pos, depuis: tick.0 }));
+    v
+}
+
+/// Range les alertes dans l'ordre de leur envoi ; s'il y en a trop, les moins pressantes partent.
+fn ranger(toutes: &mut Vec<AlerteVue>) {
+    if toutes.len() > MAX_ALERTES {
+        toutes.sort_unstable_by_key(|a| (Reverse(a.genre.priorite()), a.unite, a.genre));
+        toutes.truncate(MAX_ALERTES);
     }
     toutes.sort_unstable_by_key(|a| (a.unite, a.genre));
-    toutes.truncate(MAX_ALERTES);
-    let nouvelles = toutes;
-    if nouvelles != alertes.liste {
-        alertes.liste = nouvelles;
+}
+
+/// Relève les alertes, une fois par seconde.
+fn relever(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    (unites, avaries): (Query<EtatAlerte>, Res<Avaries>),
+    avions: Query<(&Aeronef, &Vol, &Avion)>,
+    (constructions, detruites): (Query<&Construction>, Res<Detruites>),
+    (votes, nucleaires, ponts, routes): (Res<Votes>, Res<Nucleaires>, Res<Ponts>, Res<Routes>),
+    mut alertes: ResMut<Alertes>,
+) {
+    if !tick.0.is_multiple_of(PERIODE) {
+        return;
+    }
+    let mut liste: Vec<Releve> = unites.iter().collect();
+    liste.sort_unstable_by_key(|(u, ..)| u.numero);
+    let mut faits = des_groupes(tick.0, &catalogue, &liste);
+    faits.extend(liste.iter().flat_map(|x| d_une_unite(&catalogue, &avaries, x)));
+    let bloques = avions.iter().filter(|(_, _, av)| av.bloque);
+    faits.extend(bloques.map(|(a, v, _)| (a.numero, GenreAlerte::PisteBloquee, v.pos)));
+    faits.extend(des_constructions(tick.0, constructions.iter(), &detruites));
+    faits.extend(nouvelles(tick.0, &votes, &nucleaires, &ponts, &routes));
+    let avant = &alertes.liste;
+    let vue = |(unite, genre, pos): Fait| match avant.binary_search_by_key(&(unite, genre), |a| (a.unite, a.genre)) {
+        // Elle garde sa position et son tick d'apparition tant qu'elle dure.
+        Ok(k) => avant[k],
+        Err(_) => AlerteVue { unite, genre, pos, depuis: tick.0 },
+    };
+    let mut toutes: Vec<AlerteVue> = faits.into_iter().map(vue).collect();
+    ranger(&mut toutes);
+    if toutes != alertes.liste {
+        alertes.liste = toutes;
         alertes.version += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trop_d_alertes_les_plus_pressantes_restent() {
+        let pos = Pos { tile: TileId { ix: 145, iy: 6838 }, local: [0.0; 2] };
+        let a = |unite, genre| AlerteVue { unite, genre, pos, depuis: 20 };
+        let mut v: Vec<AlerteVue> = (0..MAX_ALERTES as u32).map(|n| a(n, GenreAlerte::Releve)).collect();
+        v.push(a(3, GenreAlerte::MunitionsBasses));
+        v.push(a(9000, GenreAlerte::Vote));
+        ranger(&mut v);
+        assert_eq!(v.len(), MAX_ALERTES);
+        assert!(v.windows(2).all(|w| (w[0].unite, w[0].genre) < (w[1].unite, w[1].genre)));
+        assert_eq!(v.last().map(|x| x.genre), Some(GenreAlerte::Vote));
+        assert!(v.contains(&a(3, GenreAlerte::MunitionsBasses)));
+        assert_eq!(v.iter().filter(|x| x.genre == GenreAlerte::Releve).count(), MAX_ALERTES - 2);
     }
 }

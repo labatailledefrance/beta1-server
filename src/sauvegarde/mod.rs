@@ -18,6 +18,9 @@
 //! tick. Le ménage des archives revient à l'opérateur. Une somme BLAKE3 du contenu
 //! est vérifiée à la lecture.
 //!
+//! À l'arrêt demandé ([`crate::arret`]), un dernier instantané est écrit avant de quitter
+//! ([`dernier`]).
+//!
 //! **Contenu** : les sections que les domaines ont inscrites ([`crate::etat`]), flottants au
 //! bit près (P-06) ; ce module n'en connaît aucune. Les calculs en tâche de fond en cours
 //! (itinéraires, champs de poursuite, chargement des tiles) ne sont pas gardés : ils sont
@@ -51,7 +54,7 @@ pub const ARCHIVES: &str = "archives";
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 33;
+pub const FORMAT: u32 = 34;
 /// Octets lus au début d'un fichier pour son en-tête (largement plus que l'en-tête).
 const OCTETS_ENTETE: u64 = 64 * 1024;
 
@@ -83,6 +86,9 @@ pub fn version_serveur() -> &'static str {
 pub struct Entete {
     /// Hash BLAKE3 du catalogue compilé (mods).
     pub catalogue: [u8; 32],
+    /// Hash d'affichage (modèles, styles…), pour mémoire : il ne change pas le monde, un
+    /// instantané d'un autre affichage se reprend.
+    pub affichage: [u8; 32],
     /// Identifiant de la publication de tiles ; vide sans publication.
     pub publication: String,
     /// Version du serveur qui l'a écrit.
@@ -130,6 +136,7 @@ pub fn encoder(e: &Entete, etat: &Etat) -> Vec<u8> {
     w.bytes(&MAGIQUE);
     w.u32(FORMAT);
     w.bytes(&e.catalogue);
+    w.bytes(&e.affichage);
     w.string(&e.publication);
     w.string(&e.serveur);
     w.u64(e.tick);
@@ -157,6 +164,7 @@ fn entete(r: &mut Reader) -> Result<Entete, String> {
     }
     Ok(Entete {
         catalogue: r.bytes().map_err(invalide)?,
+        affichage: r.bytes().map_err(invalide)?,
         publication: r.string().map_err(invalide)?,
         serveur: r.string().map_err(invalide)?,
         tick: r.u64().map_err(invalide)?,
@@ -289,6 +297,7 @@ pub fn entete_du_monde(catalogue: &Catalogue, donnees: &Donnees) -> Entete {
 pub fn entete_de(catalogue: &Catalogue, publication: Option<&crate::tiles::Publication>) -> Entete {
     Entete {
         catalogue: catalogue.hash(),
+        affichage: catalogue.affichage.hash(),
         publication: publication.map(|p| p.id.clone()).unwrap_or_default(),
         serveur: version_serveur().to_owned(),
         tick: 0,
@@ -314,39 +323,33 @@ struct Periode(u64);
 /// File vers le thread d'écriture (un instantané en attente au plus : si le disque ne
 /// suit pas, le suivant est sauté plutôt que de faire attendre la simulation).
 #[derive(Resource)]
-struct Ecrivain(Sender<(Entete, Etat)>);
+struct Ecrivain(Sender<Demande>);
+
+/// Ce qu'on demande au thread d'écriture, dans l'ordre.
+enum Demande {
+    Ecrire(Box<(Entete, Etat)>),
+    /// Prévenir quand tout ce qui précède est écrit.
+    Prevenir(Sender<()>),
+}
+
+/// Relevé des instantanés, en fin de tick.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Instantanes;
 
 impl Plugin for SauvegardePlugin {
     fn build(&self, app: &mut App) {
         let Some(dossier) = self.dossier.clone() else { return };
-        let (envoi, file) = bounded::<(Entete, Etat)>(1);
+        let (envoi, file) = bounded::<Demande>(1);
         let gardes = self.gardes;
         let lance = std::thread::Builder::new().name("sauvegarde".into()).spawn(move || {
-            for (e, etat) in file.iter() {
-                let debut = std::time::Instant::now();
-                let octets = encoder(&e, &etat);
-                let resultat = ecrire(&dossier, &e, &octets, gardes);
-                let duree = debut.elapsed().as_secs_f64();
-                let issue = match resultat {
-                    Ok(()) => {
-                        info!(
-                            "instantané du tick {} : {} Mo en {:.0} ms",
-                            e.tick,
-                            octets.len() / 1_000_000,
-                            duree * 1000.0
-                        );
-                        let j = &crate::telemetrie::JAUGES;
-                        j.instantane_dernier.store(crate::telemetrie::maintenant_s(), Ordering::Relaxed);
-                        j.instantane_octets.store(octets.len() as u64, Ordering::Relaxed);
-                        crate::telemetrie::instruments().instantane.record(duree, &[]);
-                        "ecrit"
+            for d in file.iter() {
+                match d {
+                    Demande::Ecrire(x) => compter_instantane(ecrire_et_mesurer(&dossier, &x.0, &x.1, gardes)),
+                    Demande::Prevenir(fait) => {
+                        // Une erreur : plus personne n'attend.
+                        let _ = fait.send(());
                     }
-                    Err(err) => {
-                        error!("instantané du tick {} : {err}", e.tick);
-                        "erreur"
-                    }
-                };
-                compter_instantane(issue);
+                }
             }
         });
         if let Err(e) = lance {
@@ -355,7 +358,11 @@ impl Plugin for SauvegardePlugin {
         }
         app.insert_resource(Ecrivain(envoi)).insert_resource(Periode(self.periode.max(1))).add_systems(
             FixedPostUpdate,
-            photographier.after(Hachage).before(signal_message_update_system).run_if(au_tick_d_instantane),
+            photographier
+                .in_set(Instantanes)
+                .after(Hachage)
+                .before(signal_message_update_system)
+                .run_if(au_tick_d_instantane),
         );
     }
 }
@@ -364,8 +371,25 @@ fn au_tick_d_instantane(tick: Res<Tick>, periode: Res<Periode>) -> bool {
     tick.0 > 0 && tick.0.is_multiple_of(periode.0)
 }
 
-/// Relève l'état de ce tick, avec son hash, et le confie au thread d'écriture.
-fn photographier(world: &mut World) {
+/// Écrit un instantané ; son issue, pour la télémétrie.
+fn ecrire_et_mesurer(dossier: &Path, e: &Entete, etat: &Etat, gardes: usize) -> &'static str {
+    let debut = std::time::Instant::now();
+    let octets = encoder(e, etat);
+    if let Err(err) = ecrire(dossier, e, &octets, gardes) {
+        error!("instantané du tick {} : {err}", e.tick);
+        return "erreur";
+    }
+    let duree = debut.elapsed().as_secs_f64();
+    info!("instantané du tick {} : {} Mo en {:.0} ms", e.tick, octets.len() / 1_000_000, duree * 1000.0);
+    let j = &crate::telemetrie::JAUGES;
+    j.instantane_dernier.store(crate::telemetrie::maintenant_s(), Ordering::Relaxed);
+    j.instantane_octets.store(octets.len() as u64, Ordering::Relaxed);
+    crate::telemetrie::instruments().instantane.record(duree, &[]);
+    "ecrit"
+}
+
+/// L'état de ce tick, avec son hash.
+fn relever(world: &mut World) -> Box<(Entete, Etat)> {
     let etat = hacher(world);
     let e = Entete {
         tick: world.resource::<Tick>().0,
@@ -373,14 +397,33 @@ fn photographier(world: &mut World) {
         depart: world.resource::<Horloge>().depart,
         ..entete_du_monde(world.resource::<Catalogue>(), world.resource::<Donnees>())
     };
-    let tick = e.tick;
-    match world.resource::<Ecrivain>().0.try_send((e, etat)) {
+    Box::new((e, etat))
+}
+
+/// Relève l'état de ce tick et le confie au thread d'écriture.
+fn photographier(world: &mut World) {
+    let releve = relever(world);
+    let tick = releve.0.tick;
+    match world.resource::<Ecrivain>().0.try_send(Demande::Ecrire(releve)) {
         Ok(()) => {}
         Err(TrySendError::Full(_)) => {
             warn!("instantané du tick {tick} sauté : le précédent s'écrit encore");
             compter_instantane("saute");
         }
         Err(TrySendError::Disconnected(_)) => error!("instantané du tick {tick} : thread d'écriture arrêté"),
+    }
+}
+
+/// À l'arrêt : relève l'état de ce tick et attend qu'il soit écrit, après celui qui s'écrivait
+/// peut-être. Sans dossier d'instantanés, rien.
+pub fn dernier(world: &mut World) {
+    let Some(file) = world.get_resource::<Ecrivain>().map(|e| e.0.clone()) else { return };
+    let releve = relever(world);
+    let tick = releve.0.tick;
+    let (fait, ecrit) = bounded(1);
+    let confie = file.send(Demande::Ecrire(releve)).and_then(|()| file.send(Demande::Prevenir(fait)));
+    if confie.is_err() || ecrit.recv().is_err() {
+        error!("instantané du tick {tick} : thread d'écriture arrêté");
     }
 }
 

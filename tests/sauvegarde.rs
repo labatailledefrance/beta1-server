@@ -3,7 +3,10 @@
 mod commun;
 
 use beta1_common::geo::TileId;
+use bevy::app::AppExit;
+
 use beta1_server::app;
+use beta1_server::arret::{Arret, ArretPlugin};
 use beta1_server::catalogue::Catalogue;
 use beta1_server::determinisme::StateHash;
 use beta1_server::etat::relever;
@@ -12,6 +15,34 @@ use beta1_server::tiles::Donnees;
 use beta1_server::unites::Unite;
 
 const T: TileId = TileId { ix: 145, iy: 6838 };
+
+#[test]
+fn a_l_arret_un_dernier_instantane() {
+    let d = commun::dossier();
+    let p = commun::ouvrir(&[&[T]]);
+    let m = app::Monde::new(commun::brest(), Some(p), "officiel").unwrap();
+    let mut a = app::app(m, 2, false);
+    let arret = Arret::default();
+    // Une période jamais atteinte : le seul instantané est celui de l'arrêt.
+    a.add_plugins((
+        SauvegardePlugin { dossier: Some(d.clone()), periode: 1_000_000, gardes: sauvegarde::GARDES },
+        ArretPlugin(arret.clone()),
+    ));
+    app::verifier(&mut a).unwrap();
+    arret.commencer();
+    app::avancer_de(&mut a, 30);
+    assert!(a.should_exit().is_none() && instantanes(&d).is_empty());
+    arret.demander();
+    app::avancer_de(&mut a, 1);
+    // Écrit avant que la partie s'arrête : rien à attendre.
+    assert_eq!(a.should_exit(), Some(AppExit::Success));
+    let liste = instantanes(&d);
+    assert_eq!(liste.len(), 1);
+    let (e, _) = decoder(&std::fs::read(&liste[0]).unwrap()).unwrap();
+    let attendu = entete_du_monde(a.world().resource::<Catalogue>(), a.world().resource::<Donnees>());
+    assert_eq!((e.tick, e.hash, e.affichage), (31, a.world().resource::<StateHash>().0, attendu.affichage));
+    assert_eq!(e.reprendre_dans(&attendu), Ok(()));
+}
 
 #[test]
 fn instantanes_ecrits_relus_et_tries() {
@@ -60,6 +91,9 @@ fn instantanes_ecrits_relus_et_tries() {
     // Un autre catalogue, d'autres tiles, un autre serveur : refusés, avec la raison.
     let autre = sauvegarde::Entete { catalogue: [7; 32], ..attendu.clone() };
     assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("catalogue"));
+    // Un autre affichage ne change pas le monde : repris.
+    let autre = sauvegarde::Entete { affichage: [7; 32], ..attendu.clone() };
+    assert_eq!(e.reprendre_dans(&autre), Ok(()));
     let autre = sauvegarde::Entete { publication: "x".into(), ..attendu.clone() };
     assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("tiles"));
     let autre = sauvegarde::Entete { serveur: "0.0.0".into(), ..attendu.clone() };

@@ -12,7 +12,9 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
+use beta1_common::catalogue::IMMOBILISE;
 use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::GenreAlerte;
 use beta1_server::app::{self, Monde, Tick};
 use beta1_server::batiments::Degats;
 use beta1_server::batiments::souffle::etat;
@@ -20,6 +22,7 @@ use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::explosions::Tir;
 use beta1_server::tiles::TilesActives;
 use beta1_server::unites::{Mobile, Unite};
+use beta1_server::vehicules::Avaries;
 use beta1_server::zombies::feu::Pertes;
 use beta1_server::zombies::{Zombie, Zombies};
 
@@ -143,7 +146,7 @@ fn le_souffle_immobilise_puis_detruit_un_vehicule_selon_son_blindage() {
     // Une bombe de 250 kg à 5 m du camion, à une quarantaine de mètres du char.
     tirer(&mut a, "aasm-hammer", pos_camion.offset([5.0, 0.0]), 20, 9);
     app::avancer_de(&mut a, 21);
-    let avaries = a.world().resource::<beta1_server::vehicules::Avaries>().clone();
+    let avaries = a.world().resource::<Avaries>().clone();
     assert!(avaries.detruit(camion), "camion à 5 m : détruit ({})", avaries.perte(camion));
     assert!(!avaries.immobilise(char), "char à 40 m : en état ({})", avaries.perte(char));
     // Même ordre aux deux : le char roule, l'épave ne bouge plus.
@@ -158,6 +161,13 @@ fn le_souffle_immobilise_puis_detruit_un_vehicule_selon_son_blindage() {
     app::avancer_de(&mut a, 400);
     assert!(numero(&mut a, "gbc-180").1.distance(avant) < 0.5, "l'épave est restée sur place");
     assert!(numero(&mut a, "leclerc").1.distance(avant_char) > 10.0, "le char a roulé");
+    // Immobilisé, il lève une alerte (D-04) ; l'épave, non : on n'y peut plus rien.
+    assert!(!commun::alertes(&a).iter().any(|x| x.1 == GenreAlerte::VehiculeImmobilise));
+    a.world_mut().resource_mut::<Avaries>().0.insert(char, IMMOBILISE);
+    app::avancer_de(&mut a, 20);
+    let immobilises: Vec<_> =
+        commun::alertes(&a).into_iter().filter(|x| x.1 == GenreAlerte::VehiculeImmobilise).collect();
+    assert_eq!(immobilises, [(char, GenreAlerte::VehiculeImmobilise)]);
 }
 
 #[test]
