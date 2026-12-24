@@ -27,6 +27,7 @@ delai_zombification = 10.0
 duree_brulure = 120.0
 souffle_letal = 50.0
 morsure_interieur = 0.2
+coups = 1.0
 ";
 
 /// Style par défaut, toutes teintes grises ; `{deps}` : ligne des départements.

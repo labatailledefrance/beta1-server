@@ -21,3 +21,10 @@ modele = "hopital-de-campagne"
 [construction.hopital]
 lits = 4
 rayon = 30.0
+
+# Conteneurs et toile : franchissable, seul un souffle l'atteint.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 8000.0
+seuils = [3.0, 10.0]

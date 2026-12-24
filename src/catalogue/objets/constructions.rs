@@ -3,7 +3,7 @@
 //! incinérateur, dépôt, remise en état).
 
 use beta1_common::catalogue::{
-    Categorie, Emplacement, Gabarit, Hopital, IdRessource, IdUnite, Remise, TypeConstruction,
+    Categorie, Emplacement, Gabarit, Hopital, IdRessource, IdUnite, Remise, Solidite, TypeConstruction,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -24,6 +24,14 @@ pub enum CategorieConstruction {
 
 fn portee_materiaux() -> f64 {
     300.0
+}
+
+fn demontage() -> f64 {
+    0.5
+}
+
+fn recuperation() -> f64 {
+    0.25
 }
 
 /// Construction (CONSTRUCTIONS.md) : un élément en forme de pavé, posé en chantier, que des
@@ -89,6 +97,56 @@ pub struct Construction {
     /// emprise, ou répare les ponts qu'elle touche, puis disparaît ; un seul niveau.
     #[serde(default)]
     pub remise: Option<RemiseConstruction>,
+    /// Barre de vie et démontage ; sans ce bloc, ceux d'un mur de sacs de sable.
+    #[serde(default)]
+    pub solidite: Option<SoliditeConstruction>,
+}
+
+/// Barre de vie d'une construction bâtie, et ce que rend son démontage (CONSTRUCTIONS.md).
+/// Hypothèses, à régler en tests de jeu (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SoliditeConstruction {
+    /// Points de sa barre de vie : les zombies en chasse qu'elle arrête lui enlèvent leurs `coups`.
+    #[schemars(range(min = 1.0, max = 100000000.0))]
+    pub points: f64,
+    /// Surpression de crête (psi) qui lui enlève la moitié de sa barre de vie, puis le tout.
+    pub seuils: [f64; 2],
+    /// Durée du démontage, en part de celle du chantier. La moitié par défaut.
+    #[serde(default = "demontage")]
+    #[schemars(range(min = 0.01, max = 10.0))]
+    pub demontage: f64,
+    /// Part de ses matériaux que rend son démontage. Un quart par défaut.
+    #[serde(default = "recuperation")]
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub recuperation: f64,
+}
+
+impl SoliditeConstruction {
+    /// Sans bloc `solidite` : un mur de sacs de sable.
+    const DEFAUT: SoliditeConstruction =
+        SoliditeConstruction { points: 3600.0, seuils: [5.0, 15.0], demontage: 0.5, recuperation: 0.25 };
+
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("solidite.points", self.points, 1.0, 100_000_000.0, erreurs);
+        let [s1, s2] = self.seuils;
+        borne("solidite.seuils[0]", s1, 0.1, 10_000.0, erreurs);
+        borne("solidite.seuils[1]", s2, 0.1, 10_000.0, erreurs);
+        if s1 >= s2 {
+            erreurs.push(format!("solidite.seuils = [{s1}, {s2}] : croissants"));
+        }
+        borne("solidite.demontage", self.demontage, 0.01, 10.0, erreurs);
+        borne("solidite.recuperation", self.recuperation, 0.0, 1.0, erreurs);
+    }
+
+    fn compiler(&self) -> Solidite {
+        Solidite {
+            points: self.points as f32,
+            seuils: self.seuils.map(|s| s as f32),
+            demontage: self.demontage as f32,
+            recuperation: self.recuperation as f32,
+        }
+    }
 }
 
 /// Ce que remet en état une construction (B-05).
@@ -201,6 +259,9 @@ impl Construction {
         if self.batisseurs_min == 0 {
             erreurs.push("batisseurs_min = 0 : au moins 1".to_owned());
         }
+        if let Some(s) = &self.solidite {
+            s.verifier(erreurs);
+        }
         if let Some(e) = &self.emplacement {
             borne("emplacement.portee", e.portee, 1.0, 5000.0, erreurs);
         }
@@ -265,6 +326,7 @@ impl Construction {
                 RemiseConstruction::Cratere => Remise::Cratere,
                 RemiseConstruction::Pont => Remise::Pont,
             }),
+            solidite: self.solidite.as_ref().unwrap_or(&SoliditeConstruction::DEFAUT).compiler(),
         }
     }
 }

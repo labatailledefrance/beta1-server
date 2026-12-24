@@ -45,7 +45,6 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "meteo::Meteo",
     // Calculs en cours et index, refaits depuis l'état.
     "batiments::souffle::Precalculs",
-    "constructions::CasesBaties",
     "incendies::LecturesFeu",
     "incendies::eclair::Precalculs",
     "sante::Affectations",
@@ -82,7 +81,7 @@ fn tout_message_en_transit_est_inscrit() {
     /// Relus sans effet : (message, lecteur).
     const RELUS: &[(&str, &str)] = &[
         // Émis et lu au tick d'examen des chantiers ; au tick suivant, il ne regarde pas.
-        ("constructions::Degager", "constructions::travailler"),
+        ("constructions::Degager", "constructions::travaux::travailler"),
     ];
     #[derive(Default)]
     struct Acces {

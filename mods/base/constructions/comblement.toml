@@ -15,3 +15,10 @@ batisseurs_min = 4
 duree = 15.0
 franchissable = true
 remise = "cratere"
+
+# Bâti, il disparaît aussitôt : rien ne l'entame.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 20000.0
+seuils = [30.0, 100.0]

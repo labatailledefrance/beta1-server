@@ -95,7 +95,7 @@ use beta1_common::protocol::{Consigne, Destination};
 use crate::aeronefs::{Aeronef, Debarque, DemandeEmbarquement, Embarque, Perdue, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::{Catalogue, GroupeInitial, IdConstruction, IdUnite};
-use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE, dessous_bati, zone_de_pose};
+use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE, zone_de_pose};
 use crate::tiles::terrain::{P_EAU, P_PIETON, case};
 use crate::tiles::{ActiverTile, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives};
 use crate::zombies::DT;
@@ -508,7 +508,13 @@ impl Plugin for UnitesPlugin {
                 FixedUpdate,
                 affecter.in_set(Phase::Entrees).in_set(ReceptionOrdres).after(crate::commandement::Decomposition),
             )
-            .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
+            .add_systems(
+                FixedUpdate,
+                appliquer_ordres
+                    .in_set(Phase::Entrees)
+                    .after(ReceptionOrdres)
+                    .after(crate::constructions::OrdresDeChantier),
+            )
             .add_systems(
                 FixedUpdate,
                 combat::demander_munitions
@@ -919,6 +925,30 @@ fn ecarter(
     }
 }
 
+/// Zone (centre, rayon) où une unité du type `genre` va travailler pour `consigne` : la zone d'une
+/// pose, celle d'un ordre `Batir`, les alentours d'une construction à démonter ; `None` si elle ne
+/// sait pas bâtir ce qui s'y trouve.
+fn zone_a_batir(
+    consigne: &Consigne,
+    catalogue: &Catalogue,
+    genre: IdUnite,
+    constructions: &Query<&Construction>,
+) -> Option<(Pos, f32)> {
+    let sait = |c: IdConstruction| catalogue.construction(c).is_some_and(|t| t.batisseurs.contains(&genre));
+    match consigne {
+        Consigne::Construire { elements, .. } => {
+            zone_de_pose(elements).filter(|_| elements.iter().any(|e| sait(IdConstruction(e.construction))))
+        }
+        Consigne::Batir { zone } => {
+            catalogue.constructions().iter().any(|t| t.batisseurs.contains(&genre)).then_some((*zone, RAYON_ZONE))
+        }
+        Consigne::Demonter { construction, annuler: false } => {
+            constructions.iter().find(|c| c.numero == *construction && sait(c.genre)).map(|c| (c.pos, RAYON_ZONE))
+        }
+        _ => None,
+    }
+}
+
 /// Applique les ordres reçus, dans l'ordre de réception ; numéros inconnus ignorés,
 /// unités à bord aussi. Plusieurs unités à pied envoyées au même point s'y placent
 /// en formation, par numéro croissant : en carré, le premier au centre du premier
@@ -934,7 +964,7 @@ fn appliquer_ordres(
     depots: Query<&crate::logistique::Depot>,
     mut lus: MessageReader<OrdreJoueur>,
     mut unites: Query<(Entity, &Unite, &mut Ordre, Option<&Dedans>, &Mobile)>,
-    (actives, terrains): (Res<TilesActives>, Query<&TileActive>),
+    (actives, terrains, constructions): (Res<TilesActives>, Query<&TileActive>, Query<&Construction>),
     aeronefs: Query<(&Aeronef, &Vol)>,
     vehicules: Query<(&Unite, &Mobile), With<crate::vehicules::Passagers>>,
     mut colonnes: ResMut<ProchaineColonne>,
@@ -997,22 +1027,10 @@ fn appliquer_ordres(
                     let but = centre.offset([rayon * angle.cos(), rayon * angle.sin()]);
                     Ordre::Embarquer { vehicule, but }
                 }
-                Consigne::Construire { ref elements, .. } => {
-                    let sait = elements.iter().any(|e| {
-                        catalogue
-                            .construction(IdConstruction(e.construction))
-                            .is_some_and(|t| t.batisseurs.contains(&liste[k].1.genre))
-                    });
-                    let Some((zone, rayon)) = zone_de_pose(elements).filter(|_| sait) else {
-                        continue;
-                    };
+                Consigne::Construire { .. } | Consigne::Batir { .. } | Consigne::Demonter { .. } => {
+                    let zone = zone_a_batir(&o.consigne, &catalogue, liste[k].1.genre, &constructions);
+                    let Some((zone, rayon)) = zone else { continue };
                     Ordre::Batir { zone, rayon, chantier: None, but: None }
-                }
-                Consigne::Batir { zone } => {
-                    if !catalogue.constructions().iter().any(|t| t.batisseurs.contains(&liste[k].1.genre)) {
-                        continue;
-                    }
-                    Ordre::Batir { zone, rayon: RAYON_ZONE, chantier: None, but: None }
                 }
                 Consigne::Decontaminer { zone } => {
                     if vehicule {
@@ -1435,8 +1453,9 @@ fn suivre_logistique(
 
 /// Les bâtisseurs choisissent leur chantier : ceux dont le chantier vient d'être bâti (ou n'est
 /// plus ouvert) tout de suite, ceux qui n'en ont pas une fois par seconde. Par numéro, parmi les
-/// chantiers ouverts de la zone : d'abord un chantier commencé sous son minimum, puis un sous le
-/// double de son minimum, puis un vide, le plus proche à chaque fois.
+/// chantiers ouverts de la zone, réparations et démontages compris : d'abord un chantier commencé
+/// sous son minimum, puis un sous le double de son minimum, puis un vide, le plus proche à chaque
+/// fois.
 fn choisir_chantiers(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
@@ -1447,7 +1466,7 @@ fn choisir_chantiers(
     toutes.sort_unstable_by_key(|c| c.numero);
     let ouverts: Vec<(&Construction, Emprise)> = toutes
         .iter()
-        .filter(|c| !c.batie() && dessous_bati(c, &toutes))
+        .filter(|c| c.ouverte(toutes.iter().copied()))
         .filter_map(|c| catalogue.construction(c.genre).map(|t| (*c, Emprise::de(t, c.pos, c.cap))))
         .collect();
     let ouvert = |n: u32| ouverts.binary_search_by_key(&n, |(c, _)| c.numero).ok();

@@ -31,6 +31,8 @@
 //!     de ce modèle), ou `MODELE#K` (la K-ième)
 //! organigramme                   formations reçues : place, membres, consigne
 //! construire TYPE X Y CAP [NIVEAU]   chantier, cap en degrés (0 = nord, sens horaire)
+//! demonter SEL TYPE X Y [annuler]    démonter (ou y renoncer) la construction de ce type la plus
+//!                                proche du point, et ce qu'elle porte, par SEL (`-` : aucun)
 //! ligne SEL TYPE X Y N CAP [NIVEAU]  N chantiers bout à bout depuis (X, Y) le long de leur
 //!                                axe, en un seul ordre, ses bâtisseurs SEL (`-` : aucun)
 //! capture FICHIER X Y [ECHELLE INCLINAISON CAP [ATTENTE]] [CLE=VALEUR…]
@@ -334,7 +336,7 @@ impl Monde {
                         let avant =
                             self.constructions.get(&t.tile).and_then(|a| a.liste.iter().find(|x| x.numero == c.numero));
                         let devenue_batie = c.avancement == BATIE && avant.is_none_or(|a| a.avancement != BATIE);
-                        let changement = avant.is_none_or(|a| a.drapeaux != c.drapeaux);
+                        let changement = avant.is_none_or(|a| a.drapeaux != c.drapeaux || a.vie.abs_diff(c.vie) >= 16);
                         if (devenue_batie && avant.is_some())
                             || (avant.is_none() && c.avancement != BATIE)
                             || (changement && avant.is_some())
@@ -350,9 +352,18 @@ impl Monde {
                                 } else {
                                     format!("{} %", u32::from(c.avancement) * 100 / 255)
                                 },
-                                drapeaux_chantier(c.drapeaux)
+                                etat_construction(c)
                             );
                         }
+                    }
+                    let avant = self.constructions.get(&t.tile).map(|a| a.liste.as_slice()).unwrap_or_default();
+                    for c in avant.iter().filter(|a| !t.liste.iter().any(|x| x.numero == a.numero)) {
+                        println!(
+                            "{} construction #{} {} disparue",
+                            self.entete(),
+                            c.numero,
+                            self.construction(c.genre)
+                        );
                     }
                     self.constructions.insert(t.tile, t);
                 }
@@ -766,10 +777,16 @@ impl Monde {
     }
 }
 
-fn drapeaux_chantier(d: u8) -> String {
+fn etat_construction(c: &beta1_common::protocol::ConstructionVue) -> String {
     let mut s = String::new();
+    if c.vie < beta1_common::protocol::INTACTE {
+        s.push_str(&format!(", barre de vie à {} %", u32::from(c.vie) * 100 / 255));
+    }
+    if c.drapeaux & beta1_common::protocol::C_DEMONTAGE != 0 {
+        s.push_str(", à démonter");
+    }
     for (bit, nom) in [(1, "matériaux"), (2, "bâtisseurs"), (4, "occupée"), (8, "bloqué")] {
-        if d & bit != 0 {
+        if c.drapeaux & bit != 0 {
             s.push_str(&format!(" (attend : {nom})"));
         }
     }
@@ -943,6 +960,30 @@ fn main() -> Result<(), Erreur> {
                         .collect();
                     println!("    unités {unites:?}");
                     let consigne = Consigne::Construire { elements, jeton: 1 };
+                    envoyer(&mut ws, &ClientMessage::Ordre { unites, consigne })?;
+                }
+                "demonter" => {
+                    let unites = match mots.get(1).copied() {
+                        Some("-") => Vec::new(),
+                        Some(s) => monde.selection(s)?,
+                        None => return Err("SEL".into()),
+                    };
+                    let genre = *mots.get(2).ok_or("TYPE")?;
+                    let p = pos(nombre(mots.get(3).copied())?, nombre(mots.get(4).copied())?);
+                    let loin = |t: TileId, c: &beta1_common::protocol::ConstructionVue| {
+                        p.distance(Pos { tile: t, local: c.local })
+                    };
+                    let construction = monde
+                        .constructions
+                        .iter()
+                        .flat_map(|(&t, l)| l.liste.iter().map(move |c| (t, c)))
+                        .filter(|(_, c)| monde.construction(c.genre) == genre)
+                        .min_by(|a, b| loin(a.0, a.1).total_cmp(&loin(b.0, b.1)).then(a.1.niveau.cmp(&b.1.niveau)))
+                        .map(|(_, c)| c.numero)
+                        .ok_or("aucune construction de ce type en vue")?;
+                    let annuler = mots.get(5) == Some(&"annuler");
+                    println!("    construction #{construction}, unités {unites:?}");
+                    let consigne = Consigne::Demonter { construction, annuler };
                     envoyer(&mut ws, &ClientMessage::Ordre { unites, consigne })?;
                 }
                 "capture" => capture(&mots)?,

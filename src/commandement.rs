@@ -194,6 +194,7 @@ pub fn durable(c: &Consigne) -> bool {
         | Consigne::Debarquer
         | Consigne::Frapper { .. }
         | Consigne::Construire { .. }
+        | Consigne::Demonter { .. }
         | Consigne::MissionDeFeu { .. }
         | Consigne::Larguer { .. }
         | Consigne::Detacher
@@ -428,7 +429,7 @@ impl Organigramme {
                         .map_or(Consigne::Tenir, |(zone, _)| Consigne::Batir { zone }),
                     c => c.clone(),
                 };
-                if !unites.is_empty() || matches!(consigne, Consigne::Construire { .. }) {
+                if !unites.is_empty() || consigne.sans_unite() {
                     sortie.push((unites, consigne.clone()));
                 }
                 for x in self.sous(n) {

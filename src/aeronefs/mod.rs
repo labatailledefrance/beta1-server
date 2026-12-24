@@ -727,6 +727,7 @@ fn appliquer_ordres(
                 | Consigne::Ravitailler { .. }
                 | Consigne::Frapper { .. }
                 | Consigne::Construire { .. }
+                | Consigne::Demonter { .. }
                 | Consigne::Batir { .. }
                 | Consigne::Approvisionner { .. }
                 | Consigne::Decontaminer { .. }

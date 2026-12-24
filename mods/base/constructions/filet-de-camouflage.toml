@@ -15,3 +15,10 @@ batisseurs_min = 2
 duree = 2.0
 franchissable = true
 modele = "filet-de-camouflage"
+
+# Toile sur mâts : franchissable, seul un souffle l'atteint.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 300.0
+seuils = [1.0, 3.0]

@@ -15,3 +15,10 @@ batisseurs_min = 2
 # min.
 duree = 2.0
 modele = "conteneur-40"
+
+# Tôle d'acier : plus de huit heures sous les coups d'un seul zombie.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 30000.0
+seuils = [8.0, 25.0]

@@ -11,7 +11,7 @@
 //! ([`Terrain::maree`]). La mer au-delà n'est que de l'eau : les zombies s'arrêtent à
 //! l'estran.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use beta1_common::batiment;
@@ -81,6 +81,24 @@ pub struct Terrain {
     /// Ponts qui passent au-dessus de l'eau de la tile (C-09, B-05), par identifiant de la BD
     /// TOPO croissant.
     pub ponts: Arc<Vec<PontSurLEau>>,
+    /// Cases fermées par des constructions bâties (B-05) : ce qu'elles seraient sans elles.
+    pub fermees: BTreeMap<u32, Fermee>,
+}
+
+/// Une case fermée par une construction bâtie ([`Terrain::fermer`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fermee {
+    /// Son passage sans la construction, que la marée et les ponts continuent de changer.
+    pub naturel: u8,
+    /// La construction coupe aussi la vue.
+    pub vue: bool,
+}
+
+impl Fermee {
+    /// Passage de la case fermée : ni piéton ni zombie.
+    fn passage(self) -> u8 {
+        (self.naturel & !(P_PIETON | P_ZOMBIE)) | if self.vue { P_BATI } else { 0 }
+    }
 }
 
 /// Un pont au-dessus de l'eau d'une tile : son identifiant de la BD TOPO, et les cases d'eau
@@ -90,21 +108,57 @@ pub type PontSurLEau = (u64, Vec<(u32, u8)>);
 impl Terrain {
     /// Rend à l'eau les cases sous les ponts `detruits` (identifiants de la BD TOPO), et à leur
     /// passage sous le pont debout celles des autres (réparés) ; rend le nombre de cases qui ont
-    /// changé. Une case fermée depuis par une construction est rouverte à la réparation.
+    /// changé. Une case fermée par une construction le reste.
     pub fn ponts_detruits(&mut self, detruits: &BTreeSet<u64>) -> usize {
         let mut n = 0;
-        for (id, cases) in self.ponts.iter() {
+        for (id, cases) in self.ponts.clone().iter() {
             let tombe = detruits.contains(id);
             for &(k, debout) in cases {
-                let k = k as usize;
-                let voulu = if tombe { passage::sans_tablier(self.occupation[k]) } else { debout };
-                if self.passage[k] != voulu {
-                    self.passage[k] = voulu;
+                let voulu = if tombe { passage::sans_tablier(self.occupation[k as usize]) } else { debout };
+                if self.naturel(k) != voulu {
+                    self.changer(k, voulu);
                     n += 1;
                 }
             }
         }
         n
+    }
+
+    /// Passage de la case `k` sans les constructions qui la ferment ; 0 hors de la tile.
+    pub fn naturel(&self, k: u32) -> u8 {
+        let ouverte = || self.passage.get(k as usize).copied().unwrap_or(0);
+        self.fermees.get(&k).map_or_else(ouverte, |f| f.naturel)
+    }
+
+    /// Change le passage naturel de la case `k` : fermée par une construction, elle le reste.
+    fn changer(&mut self, k: u32, naturel: u8) {
+        self.passage[k as usize] = match self.fermees.get_mut(&k) {
+            Some(f) => {
+                f.naturel = naturel;
+                f.passage()
+            }
+            None => naturel,
+        };
+    }
+
+    /// Des constructions bâties ferment les `cases` : ni piéton ni zombie, et la vue avec `vue`
+    /// (une case dont la vue est déjà coupée le reste).
+    pub fn fermer(&mut self, cases: &[u32], vue: bool) {
+        for &k in cases {
+            let Some(p) = self.passage.get_mut(k as usize) else { continue };
+            let f = self.fermees.entry(k).or_insert(Fermee { naturel: *p, vue: false });
+            f.vue |= vue;
+            *p = f.passage();
+        }
+    }
+
+    /// Plus aucune construction ne ferme les `cases` : elles reprennent leur passage naturel.
+    pub fn rouvrir(&mut self, cases: &[u32]) {
+        for k in cases {
+            if let Some(f) = self.fermees.remove(k) {
+                self.passage[*k as usize] = f.naturel;
+            }
+        }
     }
 
     /// Bâtiment occupable `id` de la tile.
@@ -242,6 +296,7 @@ impl Terrain {
             batiments: Arc::default(),
             communes: None,
             ponts: Arc::default(),
+            fermees: BTreeMap::new(),
         }
     }
 
@@ -324,6 +379,7 @@ impl Terrain {
             couvertes: estran.len(),
             estran: Arc::new(estran),
             ponts: Arc::new(ponts),
+            fermees: BTreeMap::new(),
         })
     }
 
@@ -333,13 +389,9 @@ impl Terrain {
     pub fn maree(&mut self, hauteur: i32) -> usize {
         let n = self.estran.partition_point(|c| c.altitude < hauteur);
         let (de, a) = (n.min(self.couvertes), n.max(self.couvertes));
-        for c in &self.estran[de..a] {
-            let p = &mut self.passage[c.case as usize];
-            // Fermée par une construction : ni piéton ni zombie, elle reste fermée.
-            if *p & P_ZOMBIE == 0 {
-                continue;
-            }
-            *p = if n > self.couvertes { passage::passage_estran(*p, OCC_SEA, true) } else { c.decouverte };
+        let monte = n > self.couvertes;
+        for c in &self.estran.clone()[de..a] {
+            self.changer(c.case, if monte { passage::passage_estran(0, OCC_SEA, true) } else { c.decouverte });
         }
         self.couvertes = n;
         a - de
@@ -390,7 +442,11 @@ mod tests {
         assert_eq!(t.ponts_detruits(&BTreeSet::from([7])), 2);
         assert_eq!(t.passage[..2], [P_EAU, P_ZOMBIE | P_EAU | P_PIETON]);
         assert_eq!(t.ponts_detruits(&BTreeSet::from([7])), 0, "déjà de l'eau");
+        // Une construction ferme la première : réparé, le pont ne la rouvre pas.
+        t.fermer(&[0], false);
         assert_eq!(t.ponts_detruits(&BTreeSet::new()), 2, "réparé");
+        assert_eq!(t.passage[..2], [P_TABLIER, debout]);
+        t.rouvrir(&[0]);
         assert_eq!(t.passage[..2], [debout; 2]);
     }
 
@@ -427,13 +483,19 @@ mod tests {
         // Basse mer à -2 m : tout est découvert.
         assert_eq!(t.maree(-200), 3);
         assert_eq!(t.passage[..3], [P_ZOMBIE | P_PIETON; 3]);
-        crate::tiles::fermer(&mut t, &[1], true);
+        t.fermer(&[1], true);
         // Mi-marée à +0,5 m : les deux premières couvertes, la construction reste.
         assert_eq!(t.maree(50), 2);
-        assert_eq!(t.passage[..3], [P_ZOMBIE | P_EAU, P_BATI, P_ZOMBIE | P_PIETON]);
+        assert_eq!(t.passage[..3], [P_ZOMBIE | P_EAU, P_BATI | P_EAU, P_ZOMBIE | P_PIETON]);
         assert_eq!(t.maree(50), 0);
         // Pleine mer : la dernière aussi.
         assert_eq!(t.maree(300), 1);
         assert_eq!(t.passage[2], P_ZOMBIE | P_EAU);
+        // La construction disparue, la case est couverte comme les autres, puis découverte.
+        t.rouvrir(&[1, 1, 7]);
+        assert_eq!(t.passage[..3], [P_ZOMBIE | P_EAU; 3]);
+        assert!(t.fermees.is_empty());
+        t.maree(-200);
+        assert_eq!(t.passage[..3], [P_ZOMBIE | P_PIETON; 3]);
     }
 }

@@ -210,6 +210,21 @@ fn decollent_l_un_apres_l_autre_depuis_leurs_emplacements() {
 }
 
 #[test]
+fn emplacement_detruit_sous_lui_l_avion_part_quand_meme() {
+    let mut a = monde(1);
+    let n = avions(&mut a)[0].0;
+    let e = emplacements(&mut a)[0].0;
+    let mut q = a.world_mut().query::<&mut Construction>();
+    q.iter_mut(a.world_mut()).filter(|c| c.numero == e).for_each(|mut c| c.vie = 0.0);
+    app::avancer_de(&mut a, 2);
+    assert!(emplacements(&mut a).iter().all(|x| x.0 != e));
+    assert_eq!(avion(&mut a, n).0.phase, PhaseVol::Pose, "il reste où il est");
+    ordonner(&mut a, vec![n], circuit());
+    jusqu_a(&mut a, 40, |a| avion(a, n).0.phase == PhaseVol::Taxi);
+    jusqu_a(&mut a, 12_000, |a| avion(a, n).0.phase == PhaseVol::Montee);
+}
+
+#[test]
 fn se_pose_sur_l_autre_piste_et_roule_a_l_emplacement_libre() {
     let mut a = monde(1);
     let n: Vec<u32> = avions(&mut a).iter().map(|x| x.0).collect();

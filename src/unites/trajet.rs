@@ -299,12 +299,19 @@ fn passe_par_une_coupure(
     arcs.iter().any(|&a| r.poids(t.itineraire, a) >= crate::routes::classes::INFINI)
 }
 
-/// Distance d'une tile dont des cases ferment, sous laquelle une unité refait son trajet (m).
+/// Distance d'une tile dont des cases ferment ou se rouvrent, sous laquelle une unité refait son
+/// trajet (m).
 pub const RAYON_REPLANIFIER: f32 = 2000.0;
 
-/// Quand des cases se ferment (construction bâtie), les unités proches refont leur trajet.
-pub fn replanifier(mut lus: MessageReader<crate::tiles::Bloquer>, mut unites: Query<(&Mobile, &mut Trajet)>) {
-    let tiles: std::collections::BTreeSet<beta1_common::geo::TileId> = lus.read().map(|b| b.tile).collect();
+/// Quand des cases se ferment (construction bâtie) ou se rouvrent (construction disparue), les
+/// unités proches refont leur trajet.
+pub fn replanifier(
+    mut fermees: MessageReader<crate::tiles::Bloquer>,
+    mut rouvertes: MessageReader<crate::tiles::Debloquer>,
+    mut unites: Query<(&Mobile, &mut Trajet)>,
+) {
+    let tiles: std::collections::BTreeSet<beta1_common::geo::TileId> =
+        fermees.read().map(|b| b.tile).chain(rouvertes.read().map(|d| d.tile)).collect();
     if tiles.is_empty() {
         return;
     }

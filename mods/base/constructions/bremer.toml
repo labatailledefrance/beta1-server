@@ -14,3 +14,10 @@ batisseurs_min = 2
 # min.
 duree = 2.0
 modele = "bremer"
+
+# Béton armé : seize heures sous les coups d'un seul zombie.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 60000.0
+seuils = [25.0, 70.0]

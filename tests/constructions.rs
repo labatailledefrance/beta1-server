@@ -1,6 +1,7 @@
 //! Constructions : pose d'un chantier ou d'une ligne, refus, bâtisseurs (et leur nombre),
 //! matériaux pris au dépôt, approvisionnement par camion, unités écartées de l'emprise,
-//! alerte de chantier bloqué, travail, cases fermées, empilement, déterminisme.
+//! alerte de chantier bloqué, travail, cases fermées, empilement, déterminisme ; barre de vie
+//! entamée par les zombies et le souffle, destruction, réparation, démontage.
 
 mod commun;
 
@@ -10,19 +11,21 @@ use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    C_BATISSEURS, C_BLOQUE, C_MATERIAUX, C_OCCUPEE, Consigne, ElementPose, GenreAlerte, RefusChantier,
+    C_BATISSEURS, C_BLOQUE, C_DEMONTAGE, C_MATERIAUX, C_OCCUPEE, Consigne, ElementPose, GenreAlerte, INTACTE,
+    RefusChantier,
 };
 use beta1_server::alertes::Alertes;
-use beta1_server::app::{self, Monde};
+use beta1_server::app::{self, Monde, Tick};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::constructions::PoseJugee;
 use beta1_server::constructions::{Construction, Emprise};
 use beta1_server::determinisme::StateHash;
+use beta1_server::explosions::Tir;
 use beta1_server::logistique::Depot;
 use beta1_server::tiles::terrain::{P_BATI, P_PIETON, P_ZOMBIE};
 use beta1_server::tiles::{self, TileActive, TilesActives};
 use beta1_server::unites::{Mobile, Ordre, OrdreJoueur, Unite};
-use beta1_server::zombies;
+use beta1_server::zombies::{self, Zombie, Zombies};
 
 /// Tile du groupe (tiles d'essai : bâti pour i < 100, rivière en j = 250, mer en j = 0).
 const T: TileId = TileId { ix: 146, iy: 6837 };
@@ -567,4 +570,235 @@ fn un_chantier_prive_de_materiaux_declenche_l_alerte() {
     assert_eq!(constructions(&mut a)[0].drapeaux & C_BLOQUE, 0);
     jusqu_a(&mut a, 20 * 120, |a| bloque(a));
     assert_ne!(constructions(&mut a)[0].drapeaux & (C_BLOQUE | C_MATERIAUX), 0);
+}
+
+/// Les constructions du scénario ([`BATIES`]), intactes : le mur (0), les deux caisses empilées (1, 2) ;
+/// puis le chef (3) et les sapeurs (4 à 6).
+fn monde_bati() -> App {
+    let mut a = monde_avec(2, 146_500.0, BATIES);
+    assert!(constructions(&mut a).iter().all(|c| c.batie() && c.vie_vue() == INTACTE && c.ouvrage().is_none()));
+    a
+}
+
+/// Change une construction, par numéro.
+fn changer(a: &mut App, numero: u32, f: impl Fn(&mut Construction)) {
+    let mut q = a.world_mut().query::<&mut Construction>();
+    q.iter_mut(a.world_mut()).filter(|c| c.numero == numero).for_each(|mut c| f(&mut c));
+}
+
+/// Les alertes de ce genre, par numéro.
+fn alertes(a: &App, genre: GenreAlerte) -> Vec<u32> {
+    a.world().resource::<Alertes>().liste.iter().filter(|x| x.genre == genre).map(|x| x.unite).collect()
+}
+
+/// Les cases de l'emprise laissent passer (`true`) ou arrêtent les piétons et les zombies.
+fn ouvertes(a: &mut App, e: &Emprise) -> bool {
+    let p: Vec<u8> = e.cases().into_iter().map(|(t, k)| passage(a, t, k) & (P_PIETON | P_ZOMBIE | P_BATI)).collect();
+    let ouverte = p.iter().all(|x| *x == P_PIETON | P_ZOMBIE);
+    assert!(ouverte || p.iter().all(|x| x & (P_PIETON | P_ZOMBIE) == 0), "{p:?}");
+    ouverte
+}
+
+#[test]
+fn les_zombies_en_chasse_frappent_le_mur_qui_les_arrete() {
+    // Trois zombies au pied du mur, leur but 6 m derrière ; sans humain (retirés), rien d'autre ne
+    // les attire. En chasse, ils le frappent ; en errance, non.
+    for (etat, frappe) in [(zombies::Etat::Chasse, true), (zombies::Etat::Errance, false)] {
+        let mut a = monde_bati();
+        let humains: Vec<Entity> = a.world_mut().query_filtered::<Entity, With<Unite>>().iter(a.world()).collect();
+        for e in humains {
+            a.world_mut().despawn(e);
+        }
+        let genre = a.world().resource::<Catalogue>().id_zombie("ordinaire").unwrap();
+        let e = a.world().resource::<TilesActives>().0[&T];
+        let mut z = a.world_mut().get_mut::<Zombies>(e).unwrap();
+        for (k, x) in [-1.0f32, 0.5, 1.0].into_iter().enumerate() {
+            let local = [x, 117.5];
+            let mut zombie = Zombie::new(90_000 + k as u32, genre, local, 0.0);
+            (zombie.etat, zombie.but, zombie.fin) = (etat, Pos { tile: T, local: [x, 126.0] }, 1_000_000);
+            z.occupation[beta1_server::tiles::terrain::case(local).unwrap()] += 1;
+            z.liste.push(zombie);
+        }
+        app::avancer_de(&mut a, 20 * 10);
+        let c = constructions(&mut a);
+        assert_eq!(c.len(), 3);
+        if frappe {
+            // Un point par seconde chacun, sur 3 600 : une trentaine en dix secondes.
+            let perdu = (1.0 - c[0].vie) * 3600.0;
+            assert!((15.0..=33.0).contains(&perdu), "{perdu} points");
+            assert_eq!(c[0].drapeaux, C_BATISSEURS, "à réparer");
+            assert_eq!(alertes(&a, GenreAlerte::ConstructionAttaquee), [0]);
+        } else {
+            assert_eq!(c[0].vie, 1.0);
+            assert!(alertes(&a, GenreAlerte::ConstructionAttaquee).is_empty());
+        }
+        assert!(c[1..].iter().all(|c| c.vie == 1.0), "les caisses, à l'écart, n'ont rien");
+    }
+}
+
+#[test]
+fn detruite_elle_tombe_avec_ce_qu_elle_porte_et_rouvre_ses_cases() {
+    let mut a = monde_bati();
+    let caisses = Emprise::new(Pos { tile: T, local: [0.0, 100.0] }, 64, 2.0, 2.0);
+    let mur = Emprise::new(Pos { tile: T, local: [0.0, 120.0] }, 0, 4.0, 1.0);
+    assert!(!ouvertes(&mut a, &caisses) && !ouvertes(&mut a, &mur));
+    // La caisse du dessous : celle du dessus tombe avec elle, pas le mur.
+    changer(&mut a, 1, |c| c.vie = 0.0);
+    app::avancer_de(&mut a, 25);
+    assert_eq!(constructions(&mut a).iter().map(|c| c.numero).collect::<Vec<_>>(), [0]);
+    assert!(ouvertes(&mut a, &caisses) && !ouvertes(&mut a, &mur));
+    // Une seule alerte pour la tile, qui retombe.
+    assert_eq!(alertes(&a, GenreAlerte::ConstructionDetruite), [1]);
+    app::avancer_de(&mut a, 20 * 31);
+    assert!(alertes(&a, GenreAlerte::ConstructionDetruite).is_empty());
+    // La place est libre : on peut y rebâtir.
+    let caisse = id(&a, "essai-caisse");
+    construire(&mut a, vec![], caisse, Pos { tile: T, local: [0.0, 100.0] }, 64, 0);
+    app::avancer_de(&mut a, 1);
+    assert_eq!(constructions(&mut a).len(), 2);
+}
+
+#[test]
+fn une_case_partagee_reste_fermee_tant_qu_une_construction_la_ferme() {
+    // Deux murs de part et d'autre de la limite d'une case : le premier (y de 119,5 à 120,5) et un
+    // second accolé (y de 120,6 à 121,6) ferment tous deux la rangée de cases de 120 à 122 m.
+    let voisin = "[[scenario.constructions]]\nzone = \"LAMB93\"\nx = 146500.0\ny = 6837621.1\ntype = \"essai-mur\"\ncap = 90.0\n";
+    let mut a = monde_avec(2, 146_500.0, &format!("{BATIES}{voisin}"));
+    assert_eq!(constructions(&mut a).len(), 4);
+    let case = |y: f32| beta1_server::tiles::terrain::case([0.5, y]).unwrap();
+    changer(&mut a, 0, |c| c.vie = 0.0);
+    app::avancer_de(&mut a, 3);
+    assert_eq!(constructions(&mut a).len(), 3);
+    assert_eq!(passage(&mut a, T, case(119.0)) & (P_PIETON | P_ZOMBIE), P_PIETON | P_ZOMBIE, "elle seule");
+    assert_eq!(passage(&mut a, T, case(121.0)) & (P_PIETON | P_ZOMBIE), 0, "le voisin la ferme encore");
+    changer(&mut a, 3, |c| c.vie = 0.0);
+    app::avancer_de(&mut a, 3);
+    assert_eq!(passage(&mut a, T, case(121.0)) & (P_PIETON | P_ZOMBIE), P_PIETON | P_ZOMBIE);
+}
+
+#[test]
+fn le_souffle_d_une_bombe_detruit_un_mur() {
+    let mut a = monde_bati();
+    let bombe = a.world().resource::<Catalogue>().id_bombe("aasm-hammer").unwrap();
+    let tick = a.world().resource::<Tick>().0 + 10;
+    a.world_mut().write_message(Tir { pos: Pos { tile: T, local: [1.0, 121.5] }, bombe, tick, id: 1 });
+    app::avancer_de(&mut a, 9);
+    assert_eq!(constructions(&mut a).len(), 3, "rien avant l'explosion");
+    app::avancer_de(&mut a, 3);
+    assert!(constructions(&mut a).iter().all(|c| c.numero != 0), "le mur, à 1,5 m");
+}
+
+#[test]
+fn les_batisseurs_reparent_avec_des_materiaux_au_prorata() {
+    let mut a = monde_bati();
+    changer(&mut a, 0, |c| c.vie = 0.5);
+    app::avancer_de(&mut a, 1);
+    let c = &constructions(&mut a)[0];
+    assert_eq!((c.drapeaux, c.vie_vue()), (C_BATISSEURS, 128), "bâtie, à réparer");
+    ordonner(&mut a, SAPEURS.map(|n| n + 3).to_vec(), Consigne::Batir { zone: ICI });
+    let ticks = jusqu_a(&mut a, 20 * 180, |a| constructions(a)[0].vie == 1.0);
+    // La moitié de 30 s à deux, un peu moins à trois.
+    assert!(ticks >= 200, "{ticks} ticks");
+    assert!((gabions(&mut a) - 1.5).abs() < 1e-3, "un demi-gabion sur les deux du dépôt");
+    app::avancer_de(&mut a, 1);
+    let c = &constructions(&mut a)[0];
+    assert!(c.batie() && c.manque.is_empty() && c.reparation.is_none() && c.drapeaux == 0, "{c:?}");
+}
+
+#[test]
+fn demonter_rend_un_quart_des_materiaux() {
+    let mut a = monde_bati();
+    let mur = Emprise::new(Pos { tile: T, local: [0.0, 120.0] }, 0, 4.0, 1.0);
+    // Sans unité : marqué, il attend des bâtisseurs ; on peut y renoncer.
+    ordonner(&mut a, vec![], Consigne::Demonter { construction: 0, annuler: false });
+    app::avancer_de(&mut a, 1);
+    assert_eq!(constructions(&mut a)[0].drapeaux, C_BATISSEURS | C_DEMONTAGE);
+    ordonner(&mut a, vec![], Consigne::Demonter { construction: 0, annuler: true });
+    app::avancer_de(&mut a, 1);
+    assert_eq!((constructions(&mut a)[0].drapeaux, constructions(&mut a)[0].ouvrage()), (0, None));
+    // Donné aux sapeurs, ils y vont : commencé, le mur n'est plus bâti et rouvre ses cases.
+    ordonner(&mut a, SAPEURS.map(|n| n + 3).to_vec(), Consigne::Demonter { construction: 0, annuler: false });
+    jusqu_a(&mut a, 20 * 180, |a| !constructions(a)[0].batie());
+    app::avancer_de(&mut a, 2);
+    assert_eq!(constructions(&mut a)[0].numero, 0, "pas encore démonté");
+    assert!(ouvertes(&mut a, &mur));
+    jusqu_a(&mut a, 20 * 60, |a| constructions(a).iter().all(|c| c.numero != 0));
+    app::avancer_de(&mut a, 2);
+    assert!((gabions(&mut a) - 2.25).abs() < 1e-3, "un quart de gabion rendu");
+    let mut q = a.world_mut().query::<&Depot>();
+    let sol: Vec<Pos> = q.iter(a.world()).filter(|d| d.sol).map(|d| d.pos).collect();
+    assert_eq!(sol.len(), 1, "au sol, à sa place");
+    assert!(sol[0].distance(mur.centre) < 0.1);
+}
+
+#[test]
+fn on_demonte_une_pile_par_le_haut() {
+    let mut a = monde_bati();
+    let caisses = Emprise::new(Pos { tile: T, local: [0.0, 100.0] }, 64, 2.0, 2.0);
+    // La caisse du dessous : celle qu'elle porte est à démonter aussi, et d'abord.
+    ordonner(&mut a, SAPEURS.map(|n| n + 3).to_vec(), Consigne::Demonter { construction: 1, annuler: false });
+    app::avancer_de(&mut a, 1);
+    assert!(constructions(&mut a)[1..].iter().all(|c| c.demontage));
+    // On n'y empile plus rien.
+    let caisse = id(&a, "essai-caisse");
+    jusqu_a(&mut a, 20 * 180, |a| {
+        let c = constructions(a);
+        let haut = c.iter().any(|c| c.numero == 2);
+        assert!(!haut || c.iter().any(|c| c.numero == 1 && c.batie()), "le dessous d'abord");
+        !haut
+    });
+    construire(&mut a, vec![], caisse, caisses.centre, 64, 1);
+    app::avancer_de(&mut a, 1);
+    assert!(constructions(&mut a).iter().all(|c| c.niveau == 0));
+    jusqu_a(&mut a, 20 * 180, |a| constructions(a).len() == 1);
+    app::avancer_de(&mut a, 2);
+    assert!(ouvertes(&mut a, &caisses));
+}
+
+#[test]
+fn un_chantier_sans_travail_disparait_aussitot() {
+    let mut a = monde(2, 146_500.0);
+    let mur = id(&a, "essai-mur");
+    construire(&mut a, vec![], mur, ICI, 0, 0);
+    app::avancer_de(&mut a, 1);
+    let numero = constructions(&mut a)[0].numero;
+    ordonner(&mut a, vec![], Consigne::Demonter { construction: numero, annuler: false });
+    app::avancer_de(&mut a, 2);
+    assert!(constructions(&mut a).is_empty());
+    assert_eq!(gabions(&mut a), 2.0, "rien ne lui avait été livré");
+    // Livré, mais pas commencé (un chantier demande deux sapeurs) : tout est rendu.
+    construire(&mut a, vec![1], mur, ICI, 0, 0);
+    jusqu_a(&mut a, 20 * 120, |a| constructions(a).first().is_some_and(|c| c.manque.is_empty()));
+    assert!((gabions(&mut a) - 1.0).abs() < 1e-3);
+    let c = constructions(&mut a)[0].clone();
+    assert_eq!(c.travail, 0);
+    ordonner(&mut a, vec![], Consigne::Demonter { construction: c.numero, annuler: false });
+    app::avancer_de(&mut a, 2);
+    assert!(constructions(&mut a).is_empty());
+    assert!((gabions(&mut a) - 2.0).abs() < 1e-3);
+}
+
+/// Reprise d'un instantané au tick où une pile en cours de démontage est détruite (ses cases se
+/// rouvrent au suivant) ; ses bâtisseurs vont ensuite réparer le mur.
+#[test]
+fn reprise_exacte_au_tick_d_une_destruction() {
+    let p = commun::ouvrir(&[&[T]]);
+    let scene = || Monde::new(catalogue_avec(146_500.0, BATIES), Some(p.clone()), "officiel").unwrap();
+    let mut a = app::app(scene(), 2, false);
+    app::avancer_de(&mut a, 40);
+    ordonner(&mut a, vec![4, 5, 6], Consigne::Demonter { construction: 2, annuler: false });
+    jusqu_a(&mut a, 20 * 180, |a| constructions(a).iter().any(|c| c.demontage && !c.batie()));
+    changer(&mut a, 0, |c| c.vie = 0.3);
+    changer(&mut a, 1, |c| c.vie = 0.0);
+    app::avancer_de(&mut a, 1);
+    assert_eq!(constructions(&mut a).len(), 1);
+    let r = commun::instantane(&mut a);
+    let a_rouvrir: Vec<tiles::Debloquer> = r.etat.valeur("tiles.a_rouvrir").unwrap();
+    assert!(!a_rouvrir.is_empty());
+    let mut m = scene();
+    m.reprise = Some(r);
+    let mut b = app::app(m, 4, false);
+    app::verifier(&mut b).unwrap();
+    commun::avancer_ensemble(&mut a, &mut b, 600);
+    assert!(constructions(&mut b)[0].reparation.is_some() || constructions(&mut b)[0].vie == 1.0);
 }

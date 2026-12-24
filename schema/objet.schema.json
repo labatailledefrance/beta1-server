@@ -1367,6 +1367,17 @@
               "type": "null"
             }
           ]
+        },
+        "solidite": {
+          "description": "Barre de vie et démontage ; sans ce bloc, ceux d'un mur de sacs de sable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SoliditeConstruction"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -4398,6 +4409,50 @@
         "nombre"
       ]
     },
+    "SoliditeConstruction": {
+      "description": "Barre de vie d'une construction bâtie, et ce que rend son démontage (CONSTRUCTIONS.md).\nHypothèses, à régler en tests de jeu (D-06).",
+      "type": "object",
+      "properties": {
+        "demontage": {
+          "description": "Durée du démontage, en part de celle du chantier. La moitié par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 0.5,
+          "maximum": 10.0,
+          "minimum": 0.01
+        },
+        "points": {
+          "description": "Points de sa barre de vie : les zombies en chasse qu'elle arrête lui enlèvent leurs `coups`.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100000000.0,
+          "minimum": 1.0
+        },
+        "recuperation": {
+          "description": "Part de ses matériaux que rend son démontage. Un quart par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 0.25,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "seuils": {
+          "description": "Surpression de crête (psi) qui lui enlève la moitié de sa barre de vie, puis le tout.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "points",
+        "seuils"
+      ]
+    },
     "StocksLieux": {
       "description": "Stocks partiels des lieux d'une catégorie (bases et dépôts militaires, dépôts pétroliers,\nhôpitaux…) : le serveur pose un dépôt sur chaque lieu de la catégorie au démarrage.",
       "type": "object",
@@ -5151,6 +5206,13 @@
           "maximum": 360.0,
           "minimum": 0.0
         },
+        "coups": {
+          "description": "Points de barre de vie qu'il enlève par seconde à une construction qui l'arrête, en chasse.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 0.0
+        },
         "delai_zombification": {
           "description": "Délai de zombification d'un humain mordu (s).",
           "type": "number",
@@ -5314,7 +5376,8 @@
         "delai_zombification",
         "duree_brulure",
         "souffle_letal",
-        "morsure_interieur"
+        "morsure_interieur",
+        "coups"
       ]
     },
     "ZoneProjection": {

@@ -19,18 +19,27 @@
 //! 2 min, ses bâtisseurs à pied d'œuvre (`C_BLOQUE`, posé par [`crate::constructions`]) ; le
 //! numéro de l'alerte est celui du chantier (même suite que les unités).
 //!
+//! **Construction attaquée, construction détruite** (CONSTRUCTIONS.md) : endommagée, ou détruite,
+//! depuis moins de [`COMBAT`] ; une alerte par tile et par genre, sur le plus petit numéro : un mur
+//! de cent éléments ne noie pas les autres alertes.
+//!
 //! Elles se déduisent de l'état : ni dans le hash d'état, ni dans l'instantané (après une
 //! reprise, elles réapparaissent à la première seconde, avec ce tick d'apparition).
 
+use std::collections::BTreeMap;
+
 use bevy::prelude::*;
 
-use beta1_common::protocol::{AlerteVue, GenreAlerte, MAX_ALERTES};
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::{AlerteVue, C_BLOQUE, GenreAlerte, MAX_ALERTES};
 
 use crate::aeronefs::Aeronef;
 use crate::aeronefs::Vol;
 use crate::aeronefs::avion::Avion;
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
+use crate::constructions::Construction;
+use crate::constructions::vie::Detruites;
 use crate::unites::{Feu, Mobile, Mordue, Unite};
 use crate::vehicules::Carburant;
 
@@ -71,13 +80,43 @@ type EtatAlerte = (
     Option<&'static Mordue>,
 );
 
+/// Alertes des constructions : chantiers bloqués, et par tile, la première construction attaquée et
+/// la première détruite depuis moins de [`COMBAT`].
+fn des_constructions<'a>(
+    tick: u64,
+    constructions: impl Iterator<Item = &'a Construction>,
+    detruites: &Detruites,
+) -> Vec<(u32, GenreAlerte, Pos)> {
+    let mut v = Vec::new();
+    let mut par_tile: BTreeMap<(TileId, GenreAlerte), (u32, Pos)> = BTreeMap::new();
+    let mut premiere = |genre: GenreAlerte, numero: u32, pos: Pos| {
+        let x = par_tile.entry((pos.tile, genre)).or_insert((numero, pos));
+        if numero < x.0 {
+            *x = (numero, pos);
+        }
+    };
+    for c in constructions {
+        if c.drapeaux & C_BLOQUE != 0 {
+            v.push((c.numero, GenreAlerte::ChantierBloque, c.pos));
+        }
+        if c.attaquee > 0 && c.attaquee + COMBAT > tick {
+            premiere(GenreAlerte::ConstructionAttaquee, c.numero, c.pos);
+        }
+    }
+    for d in &detruites.0 {
+        premiere(GenreAlerte::ConstructionDetruite, d.numero, d.pos);
+    }
+    v.extend(par_tile.into_iter().map(|((_, genre), (numero, pos))| (numero, genre, pos)));
+    v
+}
+
 /// Relève les alertes, une fois par seconde.
 fn relever(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     unites: Query<EtatAlerte>,
     avions: Query<(&Aeronef, &Vol, &Avion)>,
-    chantiers: Query<&crate::constructions::Construction>,
+    (constructions, detruites): (Query<&Construction>, Res<Detruites>),
     mut alertes: ResMut<Alertes>,
 ) {
     if !tick.0.is_multiple_of(PERIODE) {
@@ -93,10 +132,10 @@ fn relever(
     let mut toutes = Vec::new();
     let regles = catalogue.sante().copied();
     // Groupes au combat : groupe → (rang, numéro, position) de son membre de plus petit rang.
-    let mut combats: std::collections::BTreeMap<u32, (u16, u32, beta1_common::geo::Pos)> = Default::default();
+    let mut combats: BTreeMap<u32, (u16, u32, Pos)> = Default::default();
     let t = tick.0;
     let recent = |dernier: u64| dernier + COMBAT > t;
-    let mut ancres: std::collections::BTreeMap<u32, (u16, u32, beta1_common::geo::Pos)> = Default::default();
+    let mut ancres: BTreeMap<u32, (u16, u32, Pos)> = Default::default();
     for &(u, m, feu, _, _, mordue) in &liste {
         let a = ancres.entry(u.formation).or_insert((u.rang, u.numero, m.pos));
         if (u.rang, u.numero) < (a.0, a.1) {
@@ -166,9 +205,8 @@ fn relever(
             }));
         }
     }
-    for c in chantiers.iter().filter(|c| c.drapeaux & beta1_common::protocol::C_BLOQUE != 0) {
-        let genre = GenreAlerte::ChantierBloque;
-        toutes.push(deja(c.numero, genre).unwrap_or(AlerteVue { unite: c.numero, genre, pos: c.pos, depuis: tick.0 }));
+    for (unite, genre, pos) in des_constructions(tick.0, constructions.iter(), &detruites) {
+        toutes.push(deja(unite, genre).unwrap_or(AlerteVue { unite, genre, pos, depuis: tick.0 }));
     }
     toutes.sort_unstable_by_key(|a| (a.unite, a.genre));
     toutes.truncate(MAX_ALERTES);

@@ -1458,6 +1458,7 @@ fn compiler_zombie(id: &str, z: &objets::Zombie) -> Result<TypeZombie, Vec<Strin
         duree_brulure: ticks("duree_brulure", z.duree_brulure, &mut e),
         souffle_letal: z.souffle_letal as f32,
         morsure_interieur: z.morsure_interieur as f32,
+        coups: z.coups as f32,
     };
     if z.vitesse_course < z.vitesse_errance {
         e.push("vitesse_course inférieure à vitesse_errance".to_owned());

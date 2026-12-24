@@ -10,9 +10,10 @@
 //! range par `TileId`, pour tout parcours qui doit être déterministe.
 //!
 //! Le terrain d'une tile change quand une construction y est bâtie (B-05) : ses
-//! cases perdent le passage ([`Bloquer`]). Le terrain est remplacé par une copie
-//! modifiée ; les calculs en cours dans les threads gardent l'instantané qu'ils
-//! ont pris, comme une lecture à une version donnée d'une base de données.
+//! cases perdent le passage ([`Bloquer`]), et le retrouvent quand elle disparaît
+//! ([`Debloquer`]). Le terrain est remplacé par une copie modifiée ; les calculs en
+//! cours dans les threads gardent l'instantané qu'ils ont pris, comme une lecture à une
+//! version donnée d'une base de données.
 //!
 //! **Marée** (A-11, G-02) : une fois par minute de jeu, à tick fixé, la mer de chaque
 //! tile côtière active monte ou descend sur son estran ; une tile mise en service prend
@@ -105,6 +106,17 @@ pub struct Bloquer {
     pub vue: bool,
 }
 
+/// Cases d'une tile que ne ferme plus une construction disparue (B-05) : elles reprennent leur
+/// passage. Appliqué au même tick que les [`Bloquer`], avant eux : une case qu'une autre
+/// construction ferme encore est aussi dans un [`Bloquer`].
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub struct Debloquer {
+    /// Tile.
+    pub tile: TileId,
+    /// Indices des cases de 2 m (`j * 500 + i`).
+    pub cases: Vec<u32>,
+}
+
 /// Ponts détruits ou réparés (B-05) : identifiants de la BD TOPO des tabliers d'une traversée.
 /// Le domaine des routes l'écrit ; les cases d'eau sous ces tabliers (C-09) redeviennent de
 /// l'eau, ou leur passage sous le pont debout. Lu au tick suivant, en phase Tiles.
@@ -192,6 +204,7 @@ impl Plugin for TilesPlugin {
             )
             .inscrire_messages::<ActiverTile>("tiles.demandes")
             .inscrire_messages::<Bloquer>("tiles.a_fermer")
+            .inscrire_messages::<Debloquer>("tiles.a_rouvrir")
             .inscrire_messages::<PontsDetruits>("tiles.ponts_detruits")
             .add_systems(FixedUpdate, demander_le_scenario.in_set(Phase::Entrees).run_if(premier_tick))
             .configure_sets(FixedUpdate, (Expiration, Rangement, Retrait, MiseEnService).chain().in_set(Phase::Tiles))
@@ -294,22 +307,20 @@ fn demander_le_scenario(scenario: Res<TilesDuScenario>, mut demandes: MessageWri
     demandes.write_batch(scenario.0.iter().map(|t| ActiverTile(*t)));
 }
 
-/// Ferme le passage des cases bâties, dans l'ordre des messages (une case fermée le reste).
-fn bloquer(actives: Res<TilesActives>, mut lus: MessageReader<Bloquer>, mut tiles: Query<&mut TileActive>) {
-    for b in lus.read() {
-        let Some(mut tile) = actives.0.get(&b.tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
-        fermer(Arc::make_mut(&mut tile.terrain), &b.cases, b.vue);
+/// Rouvre les cases des constructions disparues, puis ferme celles des constructions bâties.
+fn bloquer(
+    actives: Res<TilesActives>,
+    mut disparues: MessageReader<Debloquer>,
+    mut baties: MessageReader<Bloquer>,
+    mut tiles: Query<&mut TileActive>,
+) {
+    for d in disparues.read() {
+        let Some(mut tile) = actives.0.get(&d.tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
+        Arc::make_mut(&mut tile.terrain).rouvrir(&d.cases);
     }
-}
-
-/// Ferme le passage des `cases` du terrain (et la vue, avec `vue`).
-pub fn fermer(terrain: &mut Terrain, cases: &[u32], vue: bool) {
-    for &c in cases {
-        let Some(p) = terrain.passage.get_mut(c as usize) else { continue };
-        *p &= !(terrain::P_PIETON | terrain::P_ZOMBIE);
-        if vue {
-            *p |= terrain::P_BATI;
-        }
+    for b in baties.read() {
+        let Some(mut tile) = actives.0.get(&b.tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
+        Arc::make_mut(&mut tile.terrain).fermer(&b.cases, b.vue);
     }
 }
 
@@ -462,4 +473,5 @@ fn mettre_en_service(
 
 crate::etat::format::sauver_newtype!(ActiverTile);
 crate::etat::format::sauver_struct!(Bloquer { tile, cases, vue });
+crate::etat::format::sauver_struct!(Debloquer { tile, cases });
 crate::etat::format::sauver_struct!(PontsDetruits { ponts, detruits });

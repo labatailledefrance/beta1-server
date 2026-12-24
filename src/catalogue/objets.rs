@@ -247,6 +247,8 @@ parametres! {
         souffle_letal: [1.0, 1000.0],
         /// Chance, par seconde, qu'un zombie entré dans un bâtiment occupé y expose un humain (B-02).
         morsure_interieur: [0.0, 1.0],
+        /// Points de barre de vie qu'il enlève par seconde à une construction qui l'arrête, en chasse.
+        coups: [0.0, 10000.0],
     }
 }
 
