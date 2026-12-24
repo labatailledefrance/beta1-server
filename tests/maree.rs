@@ -164,6 +164,7 @@ fn pris_par_la_mer_on_se_noie() {
     let mut m = commun::monde(p, vec![T]);
     m.reprise = Some(commun::instantane(&mut a));
     let mut b = app::app(m, 2, false);
+    app::verifier(&mut b).unwrap();
     *b.world_mut().resource_mut::<Horloge>() = *a.world().resource::<Horloge>();
     commun::avancer_ensemble(&mut a, &mut b, 40);
 
