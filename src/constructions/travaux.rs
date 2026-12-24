@@ -29,6 +29,7 @@ use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::corps::Corps;
 use crate::logistique::Livraison;
+use crate::tiles::terrain::Obstacle;
 use crate::tiles::{Bloquer, Debloquer, TilesActives};
 use crate::zombies::Zombies;
 
@@ -150,7 +151,7 @@ pub(super) fn travailler(
     let mut liste: Vec<Mut<Construction>> = constructions.iter_mut().collect();
     liste.sort_unstable_by_key(|c| c.numero);
     let etages: Vec<Etage> = liste.iter().map(|c| Etage::de(c)).collect();
-    let mut a_bloquer: BTreeMap<(TileId, bool), Vec<u32>> = BTreeMap::new();
+    let mut a_bloquer: BTreeMap<(TileId, Obstacle), Vec<u32>> = BTreeMap::new();
     let mut entamees: Vec<Construction> = Vec::new();
     for c in liste.iter_mut() {
         let Some(ouvrage) = c.ouvrage() else {
@@ -224,9 +225,9 @@ pub(super) fn travailler(
         }
         if !etait_batie && c.batie() {
             info!("construction {} bâtie : {} niveau {}", c.numero, t.id, c.niveau);
-            for (vue, (id, k)) in cases_fermees(c, t).into_iter().flat_map(|(v, l)| l.into_iter().map(move |x| (v, x)))
+            for (mur, (id, k)) in cases_fermees(c, t).into_iter().flat_map(|(m, l)| l.into_iter().map(move |x| (m, x)))
             {
-                a_bloquer.entry((id, vue)).or_default().push(k as u32);
+                a_bloquer.entry((id, mur)).or_default().push(k as u32);
             }
         } else if etait_batie && !c.batie() {
             info!("construction {} : démontage commencé", c.numero);
@@ -234,7 +235,7 @@ pub(super) fn travailler(
         }
     }
     rouvrir(&catalogue, &entamees, liste.iter().map(|c| &**c), &mut debloquer, &mut bloquer);
-    bloquer.write_batch(a_bloquer.into_iter().map(|((tile, vue), cases)| Bloquer { tile, cases, vue }));
+    bloquer.write_batch(a_bloquer.into_iter().map(|((tile, obstacle), cases)| Bloquer { tile, cases, obstacle }));
 }
 
 /// Les constructions démontées disparaissent et laissent une part de leurs matériaux.

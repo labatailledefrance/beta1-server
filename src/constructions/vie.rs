@@ -1,8 +1,8 @@
 //! Barre de vie des constructions bâties (CONSTRUCTIONS.md), en fin de phase Combat : le souffle
 //! des explosions l'entame ([`souffler`]), selon les seuils de son type et la même loi que les
-//! véhicules ; les zombies **en chasse** qu'elle arrête la frappent ([`frapper`]). Un zombie qui
-//! n'a ni vu d'humain ni reçu d'alerte n'y touche pas. À zéro, elle est détruite avec ce qui est
-//! empilé dessus, et ses cases se rouvrent ([`detruire`]).
+//! véhicules ; les zombies **en chasse** qu'elle arrête, ou qui passent dessus (A-05), la frappent
+//! ([`frapper`]). Un zombie qui n'a ni vu d'humain ni reçu d'alerte n'y touche pas. À zéro, elle
+//! est détruite avec ce qui est empilé dessus, et ses cases se rouvrent ([`detruire`]).
 
 use std::collections::BTreeMap;
 
@@ -65,7 +65,7 @@ fn souffler(
 }
 
 /// Une fois par seconde, chaque zombie en chasse qui n'avance plus, une construction devant lui à
-/// portée de bras, la frappe : elle perd ses `coups`.
+/// portée de bras, la frappe, et celui qui la franchit l'écrase : elle perd ses `coups`.
 fn frapper(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
@@ -82,6 +82,12 @@ fn frapper(
         let Ok((tile, z)) = tiles.get(e) else { continue };
         for x in z.liste.iter().filter(|x| x.etat == Etat::Chasse) {
             let Some(tz) = catalogue.zombies().get(usize::from(x.genre.0)) else { continue };
+            // Dessus, ou dans des barbelés.
+            let sous = case(x.local).filter(|k| tile.terrain.fermees.contains_key(&(*k as u32)));
+            if let Some(k) = sous {
+                frappees.entry((tile.id, k)).or_default().push((Pos { tile: tile.id, local: x.local }, tz.coups));
+                continue;
+            }
             // Bloqué : moins vite qu'en errance.
             if x.vitesse[0].hypot(x.vitesse[1]) >= tz.vitesse_errance {
                 continue;

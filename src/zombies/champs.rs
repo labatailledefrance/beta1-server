@@ -15,6 +15,10 @@
 //! recalculé toutes les secondes dans un thread, et repris au tick
 //! `lancement + DELAI` (A-12) : le résultat ne dépend pas de la machine.
 //!
+//! **Obstacles** (A-05) : une construction ne ferme pas le champ, elle le rend plus long de son coût
+//! de franchissement ([`crate::tiles::terrain::Obstacle::cout`]). La foule contourne quand le détour
+//! est court ; sinon la pente la mène à l'obstacle, qu'elle frappe et franchit en s'entassant.
+//!
 //! Le champ mène au but le plus proche à pied, qui n'est pas toujours celui
 //! du zombie ; à moins de [`DROIT`] de son but, ou hors du champ, le zombie va
 //! droit. Les champs couvrent les tiles actives, dont la couronne : les 3 × 3
@@ -35,7 +39,7 @@ use beta1_common::tile::sections::GRID;
 use super::{Etat, Zombies};
 use crate::app::Tick;
 use crate::routes::grille::{Grille, case_globale, centre};
-use crate::tiles::terrain::{CASE, P_ZOMBIE};
+use crate::tiles::terrain::{CASE, P_ZOMBIE, Terrain};
 use crate::tiles::{TileActive, TilesActives};
 
 /// Distance infinie (case hors du champ ou infranchissable).
@@ -54,11 +58,13 @@ pub const DROIT: f32 = 15.0;
 const ACCROCHE: i32 = 10;
 
 const G: i32 = GRID as i32;
-/// Voisins : (di, dj, coût) ; 10 par pas de 2 m, soit 0,2 m par unité.
+/// Coût d'un pas de 2 m, en ligne droite.
+const PAS: u32 = 10;
+/// Voisins : (di, dj, coût) ; [`PAS`] par pas de 2 m, soit 0,2 m par unité.
 const VOISINS: [(i32, i32, u32); 8] =
-    [(1, 0, 10), (-1, 0, 10), (0, 1, 10), (0, -1, 10), (1, 1, 14), (1, -1, 14), (-1, 1, 14), (-1, -1, 14)];
+    [(1, 0, PAS), (-1, 0, PAS), (0, 1, PAS), (0, -1, PAS), (1, 1, 14), (1, -1, 14), (-1, 1, 14), (-1, -1, 14)];
 /// Mètres par unité de distance.
-const UNITE: f32 = CASE / 10.0;
+const UNITE: f32 = CASE / PAS as f32;
 
 /// Champ de distance : une page de `GRID × GRID` distances par tile atteinte.
 #[derive(Debug, Default, Clone)]
@@ -122,11 +128,12 @@ pub fn calculer(grille: &Grille, sources: &[[i32; 2]]) -> Champ {
         return Champ::default();
     };
     let (y0, y1) = (terrains.keys().map(|t| t.iy).min().unwrap_or(0), terrains.keys().map(|t| t.iy).max().unwrap_or(0));
-    // Tableau dense sur la boîte des tiles : des calculs d'indices, pas de recherche dans une table.
+    // Tableau dense sur la boîte des tiles : des calculs d'indices, pas de recherche dans une table
+    // (sauf devant une case fermée : est-ce un obstacle ?).
     let (l, h) = ((x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize);
-    let mut passages: Vec<Option<&[u8]>> = vec![None; l * h];
+    let mut tiles: Vec<Option<&Terrain>> = vec![None; l * h];
     for (t, te) in terrains {
-        passages[(t.iy - y0) as usize * l + (t.ix - x0) as usize] = Some(&te.passage);
+        tiles[(t.iy - y0) as usize * l + (t.ix - x0) as usize] = Some(te);
     }
     let mut pages: Vec<Vec<u16>> = vec![Vec::new(); l * h];
     // (tile dans la boîte, case dans la tile) d'une case globale.
@@ -135,7 +142,17 @@ pub fn calculer(grille: &Grille, sources: &[[i32; 2]]) -> Champ {
         (a >= 0 && b >= 0 && (a as usize) < l && (b as usize) < h)
             .then(|| (b as usize * l + a as usize, (c[1].rem_euclid(G) * G + c[0].rem_euclid(G)) as usize))
     };
-    let passe = |c: [i32; 2]| ou(c).is_some_and(|(s, k)| passages[s].is_some_and(|p| p[k] & P_ZOMBIE != 0));
+    let passe = |c: [i32; 2]| ou(c).is_some_and(|(s, k)| tiles[s].is_some_and(|t| t.passage[k] & P_ZOMBIE != 0));
+    // Ce que coûte l'entrée sur une case, en plus du pas ; `None` : infranchissable.
+    let surcout = |c: [i32; 2]| -> Option<u32> {
+        let (s, k) = ou(c)?;
+        let t = tiles[s]?;
+        if t.passage[k] & P_ZOMBIE != 0 {
+            return Some(0);
+        }
+        let f = t.fermees.get(&(k as u32)).filter(|f| f.naturel & P_ZOMBIE != 0)?;
+        Some(PAS * u32::from(f.obstacle.cout))
+    };
     let lim = (PORTEE / UNITE) as u32;
     let mut seaux: Vec<Vec<[i32; 2]>> = vec![Vec::new(); lim as usize + 15];
     let ecrire = |pages: &mut Vec<Vec<u16>>, c: [i32; 2], d: u16| -> bool {
@@ -162,9 +179,10 @@ pub fn calculer(grille: &Grille, sources: &[[i32; 2]]) -> Champ {
                 continue;
             }
             for &(di, dj, cout) in &VOISINS {
-                let nd = d as u32 + cout;
                 let n = [c[0] + di, c[1] + dj];
-                if nd > lim || !passe(n) || (di != 0 && dj != 0 && (!passe([n[0], c[1]]) || !passe([c[0], n[1]]))) {
+                let Some(plus) = surcout(n) else { continue };
+                let nd = d as u32 + cout + plus;
+                if nd > lim || (di != 0 && dj != 0 && (!passe([n[0], c[1]]) || !passe([c[0], n[1]]))) {
                     continue;
                 }
                 if ecrire(&mut pages, n, nd as u16) {
@@ -330,7 +348,7 @@ pub fn mettre_a_jour(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tiles::terrain::{P_BATI, P_PIETON, Terrain};
+    use crate::tiles::terrain::{Obstacle, P_BATI, P_PIETON};
 
     const T: TileId = TileId { ix: 146, iy: 6837 };
 
@@ -370,6 +388,29 @@ mod tests {
             assert!(g.passe(q, P_ZOMBIE), "dans le mur en {q:?}");
         }
         assert!(case_globale(q) == source || q.distance(centre(source)) < 3.0, "{q:?}");
+    }
+
+    #[test]
+    fn la_foule_contourne_ou_attaque_selon_le_cout() {
+        // Le même mur, bâti : 20 m tout droit ou 220 m de détour.
+        let champ = |cout: u16| {
+            let mut te = Terrain::mer(T);
+            te.passage.fill(P_PIETON | P_ZOMBIE);
+            let mur: Vec<u32> = (200..=300).map(|j| j * GRID as u32 + 250).collect();
+            te.fermer(&mur, Obstacle { vue: false, hauteur: 110, cout, allure: 0 });
+            calculer(&Grille::new([(T, Arc::new(te))].into_iter().collect()), &[[T.ix * G + 260, T.iy * G + 250]])
+        };
+        let derriere = [T.ix * G + 240, T.iy * G + 250];
+        // Quarante cases de rue (80 m) : on y va tout droit.
+        let court = champ(40);
+        assert!((f32::from(court.valeur(derriere)) * UNITE - 120.0).abs() < 0.1, "20 cases et 40 de plus");
+        let dir = court.pente(centre(derriere)).unwrap();
+        assert!(dir[0] > 0.9, "{dir:?}");
+        // Deux cents cases (400 m) : le détour est plus court.
+        let long = champ(200);
+        let d = f32::from(long.valeur(derriere)) * UNITE;
+        assert!(d > 200.0 && d < 250.0, "{d} m");
+        assert!(long.pente(centre(derriere)).unwrap()[1].abs() > 0.7);
     }
 
     #[test]

@@ -249,6 +249,10 @@ parametres! {
         morsure_interieur: [0.0, 1.0],
         /// Points de barre de vie qu'il enlève par seconde à une construction qui l'arrête, en chasse.
         coups: [0.0, 10000.0],
+        /// Zombies et corps sur 100 m² au pied d'un obstacle pour qu'il y monte, par mètre de hauteur au carré.
+        entassement: [0.0, 10000.0],
+        /// Facteur de vitesse sur l'obstacle qu'il escalade.
+        escalade: [0.01, 1.0],
     }
 }
 

@@ -298,7 +298,7 @@ y = 6837600.0
 #[test]
 fn un_depot_bati_s_ouvre_vide_et_se_remplit() {
     let c = catalogue_avec(DEPOTS_BATIS);
-    let rayon = |id: &str| c.rayon_depot(c.id_construction(id).unwrap());
+    let rayon = |id: &str| c.construction(c.id_construction(id).unwrap()).unwrap().depot;
     assert_eq!(rayon("tente"), None);
     let rayons = [rayon("depot-carburant").unwrap(), rayon("depot-munitions").unwrap()];
     let mut a = monde_de(c, 2);

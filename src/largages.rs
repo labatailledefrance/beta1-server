@@ -111,6 +111,7 @@ impl PlateformeEnVol {
             numero: self.numero,
             pos,
             hauteur: (h * 10.0).round().clamp(0.0, f32::from(u16::MAX)) as u16,
+            cap: self.cap,
             ressource: self.ressource.0,
         }
     }

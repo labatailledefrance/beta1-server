@@ -5,12 +5,10 @@
 use std::path::Path;
 
 use beta1_common::catalogue::{ElementPlan, IdConstruction, Plan, TypeConstruction};
-use beta1_common::emprise::Emprise;
+use beta1_common::emprise::{EMPILE, Emprise, genent};
 use beta1_common::geo::{Pos, TileId};
 
-use super::emprises::genent;
 use super::{Erreurs, cap_scenario, objets};
-use crate::constructions::EMPILE;
 
 /// Compile le plan `id` du fichier `chemin` ; `constructions` : tous les types, triés par
 /// identifiant.

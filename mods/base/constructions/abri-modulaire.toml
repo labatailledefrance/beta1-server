@@ -23,3 +23,7 @@ modele = "abri-modulaire"
 [construction.solidite]
 points = 20000.0
 seuils = [6.0, 18.0]
+
+# Haut et solide : ils font jusqu'à 240 m de détour.
+[construction.obstacle]
+cout = 120

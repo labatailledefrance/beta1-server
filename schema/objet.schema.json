@@ -1365,6 +1365,17 @@
           "maximum": 4,
           "minimum": 1
         },
+        "obstacle": {
+          "description": "Ce qu'elle oppose aux zombies (A-05) ; sans ce bloc, elle les arrête.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ObstacleConstruction"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "portee_materiaux": {
           "description": "Distance (m) sous laquelle le chantier prend ses matériaux à un dépôt, ou à un véhicule\nlogistique à l'arrêt, même hors de son rayon : les bâtisseurs les portent. 300 m par défaut.",
           "type": "number",
@@ -3105,6 +3116,32 @@
         "y",
         "type"
       ]
+    },
+    "ObstacleConstruction": {
+      "description": "Ce qu'une construction bâtie oppose aux zombies (A-05), si elle ferme le passage. Hypothèses, à\nrégler en tests de jeu (D-06).",
+      "type": "object",
+      "properties": {
+        "cout": {
+          "description": "Coût de son franchissement dans leur chemin, en cases de rue (2 m) : quand le détour est plus\nlong, ils viennent à elle au lieu de la contourner. 40 par défaut.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 40,
+          "maximum": 1000,
+          "minimum": 0
+        },
+        "traversee": {
+          "description": "Facteur de vitesse d'un zombie qui la traverse (barbelés) ; sans lui, elle l'arrête tant que\nle tas de zombies et de corps à son pied est trop bas.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null,
+          "maximum": 1.0,
+          "minimum": 0.01
+        }
+      },
+      "additionalProperties": false
     },
     "Ouvrage": {
       "description": "Type d'ouvrage d'art (passerelle, pont, grand pont) : un pont du jeu prend celui de la plus\ngrande charge qui ne dépasse pas sa charge limite (B-03). Ordres de grandeur, à vérifier ; à\nrégler en tests de jeu (D-06).",
@@ -5264,6 +5301,20 @@
           "maximum": 0.5,
           "minimum": 0.0
         },
+        "entassement": {
+          "description": "Zombies et corps sur 100 m² au pied d'un obstacle pour qu'il y monte, par mètre de hauteur au carré.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 0.0
+        },
+        "escalade": {
+          "description": "Facteur de vitesse sur l'obstacle qu'il escalade.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.01
+        },
         "facteur_eau": {
           "description": "Facteur de vitesse dans l'eau peu profonde.",
           "type": "number",
@@ -5393,7 +5444,9 @@
         "duree_brulure",
         "souffle_letal",
         "morsure_interieur",
-        "coups"
+        "coups",
+        "entassement",
+        "escalade"
       ]
     },
     "ZoneProjection": {

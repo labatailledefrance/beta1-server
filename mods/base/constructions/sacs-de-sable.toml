@@ -22,3 +22,7 @@ modele = "sacs-de-sable"
 [construction.solidite]
 points = 3600.0
 seuils = [5.0, 15.0]
+
+# Bas : les zombies y viennent plutôt que de faire plus de 40 m de détour.
+[construction.obstacle]
+cout = 20

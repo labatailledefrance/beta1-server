@@ -3,7 +3,7 @@
 //! incinérateur, dépôt, remise en état).
 
 use beta1_common::catalogue::{
-    Categorie, Emplacement, Gabarit, Hopital, IdRessource, IdUnite, Remise, Solidite, TypeConstruction,
+    Categorie, Emplacement, Gabarit, Hopital, IdRessource, IdUnite, Obstacle, Remise, Solidite, TypeConstruction,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -32,6 +32,10 @@ fn demontage() -> f64 {
 
 fn recuperation() -> f64 {
     0.25
+}
+
+fn cout_obstacle() -> u16 {
+    40
 }
 
 /// Construction (CONSTRUCTIONS.md) : un élément en forme de pavé, posé en chantier, que des
@@ -100,6 +104,40 @@ pub struct Construction {
     /// Barre de vie et démontage ; sans ce bloc, ceux d'un mur de sacs de sable.
     #[serde(default)]
     pub solidite: Option<SoliditeConstruction>,
+    /// Ce qu'elle oppose aux zombies (A-05) ; sans ce bloc, elle les arrête.
+    #[serde(default)]
+    pub obstacle: Option<ObstacleConstruction>,
+}
+
+/// Ce qu'une construction bâtie oppose aux zombies (A-05), si elle ferme le passage. Hypothèses, à
+/// régler en tests de jeu (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ObstacleConstruction {
+    /// Coût de son franchissement dans leur chemin, en cases de rue (2 m) : quand le détour est plus
+    /// long, ils viennent à elle au lieu de la contourner. 40 par défaut.
+    #[serde(default = "cout_obstacle")]
+    #[schemars(range(min = 0, max = 1000))]
+    pub cout: u16,
+    /// Facteur de vitesse d'un zombie qui la traverse (barbelés) ; sans lui, elle l'arrête tant que
+    /// le tas de zombies et de corps à son pied est trop bas.
+    #[serde(default)]
+    #[schemars(range(min = 0.01, max = 1.0))]
+    pub traversee: Option<f64>,
+}
+
+impl ObstacleConstruction {
+    fn verifier(&self, franchissable: bool, erreurs: &mut Vec<String>) {
+        if franchissable {
+            erreurs.push("obstacle : une construction franchissable n'arrête personne".to_owned());
+        }
+        if self.cout > 1000 {
+            erreurs.push(format!("obstacle.cout = {} : de 0 à 1000", self.cout));
+        }
+        if let Some(t) = self.traversee {
+            borne("obstacle.traversee", t, 0.01, 1.0, erreurs);
+        }
+    }
 }
 
 /// Barre de vie d'une construction bâtie, et ce que rend son démontage (CONSTRUCTIONS.md).
@@ -262,6 +300,9 @@ impl Construction {
         if let Some(s) = &self.solidite {
             s.verifier(erreurs);
         }
+        if let Some(o) = &self.obstacle {
+            o.verifier(self.franchissable, erreurs);
+        }
         if let Some(e) = &self.emplacement {
             borne("emplacement.portee", e.portee, 1.0, 5000.0, erreurs);
         }
@@ -327,6 +368,11 @@ impl Construction {
                 RemiseConstruction::Pont => Remise::Pont,
             }),
             solidite: self.solidite.as_ref().unwrap_or(&SoliditeConstruction::DEFAUT).compiler(),
+            obstacle: Obstacle {
+                cout: self.obstacle.as_ref().map_or_else(cout_obstacle, |o| o.cout),
+                traversee: self.obstacle.as_ref().and_then(|o| o.traversee).map(|t| t as f32),
+            },
+            depot: self.depot.as_ref().map(|d| d.rayon as f32),
         }
     }
 }
