@@ -285,15 +285,25 @@ pub fn minuit(a: &mut bevy::prelude::App) {
     a.world_mut().resource_mut::<Horloge>().depart = HEURE_FIXE - 12 * 3_600_000;
 }
 
-/// Garde `tiles` actives, comme si des unités s'y tenaient : leur demande est renouvelée
-/// chaque seconde (A-01). Sans elle, une tile sans unité se désactive au bout d'une minute.
+/// Tiles que [`maintenir`] garde actives.
+#[derive(bevy::prelude::Resource)]
+struct Maintenues(Vec<TileId>);
+
+/// Garde `tiles` actives, en plus de celles d'un appel d'avant, comme si des unités s'y tenaient :
+/// leur demande est renouvelée chaque seconde (A-01). Sans elle, une tile sans unité se désactive
+/// au bout d'une minute.
 pub fn maintenir(a: &mut bevy::prelude::App, tiles: Vec<TileId>) {
     use beta1_server::app::{Phase, Tick};
     use beta1_server::tiles::{ActiverTile, Expiration, PERIODE_DEMANDE};
     use bevy::prelude::*;
-    let demander = move |tick: Res<Tick>, mut w: MessageWriter<ActiverTile>| {
+    if let Some(mut m) = a.world_mut().get_resource_mut::<Maintenues>() {
+        m.0.extend(tiles);
+        return;
+    }
+    a.insert_resource(Maintenues(tiles));
+    let demander = |tick: Res<Tick>, tiles: Res<Maintenues>, mut w: MessageWriter<ActiverTile>| {
         if tick.0.is_multiple_of(PERIODE_DEMANDE) {
-            w.write_batch(tiles.iter().copied().map(ActiverTile));
+            w.write_batch(tiles.0.iter().copied().map(ActiverTile));
         }
     };
     a.add_systems(FixedUpdate, demander.in_set(Phase::Tiles).before(Expiration));
