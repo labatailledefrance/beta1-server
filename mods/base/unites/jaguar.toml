@@ -9,6 +9,8 @@ itineraire = "blinde"
 vitesse_marche = 11.1
 vitesse_course = 25.0
 modele = "ebrc-jaguar"
+# Optiques jour/nuit (A-11).
+vision_nocturne = true
 
 [[unite.armes]]
 arme = "canon-40-cta"

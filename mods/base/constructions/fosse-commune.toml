@@ -1,0 +1,36 @@
+#:schema ../../../schema/objet.schema.json
+# Fosse commune (CONSTRUCTIONS.md ; A-16) : on y met en terre les corps de la commune, sans feu
+# ni fumée, et elle pèse moins sur le moral qu'un incinérateur ; mais elle se remplit, et on ne la
+# rouvre pas. Bâtie, c'est un dépôt : les équipes sanitaires qu'on lui affecte y portent les
+# corps. Dimensions du modèle 3D ; durée, capacité, débit et moral : hypothèses (D-06).
+[construction]
+categorie = "soutien"
+longueur = 12.0
+largeur = 5.0
+hauteur = 0.8
+# Le génie, et les équipes de la brigade d'évacuation des corps, qui creusent leurs fosses. À la
+# pelle pour l'instant : les engins (EGAME, EBG) et leur carburant viendront avec eux.
+batisseurs = ["equipier-sanitaire", "sapeur"]
+batisseurs_min = 6
+# min.
+duree = 25.0
+# On y marche : elle est recouverte à mesure.
+franchissable = true
+modele = "fosse-commune"
+
+[construction.fosse]
+# Corps.
+capacite = 500
+# Corps par heure.
+debit = 240.0
+# m : de quoi couvrir une commune.
+portee = 5000.0
+# Fois ce que pèse un corps ramassé sans le traiter.
+moral = 1.5
+
+# De la terre : rien ne l'entame, sauf un souffle tout proche.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 100000.0
+seuils = [100.0, 300.0]

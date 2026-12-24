@@ -302,6 +302,29 @@ fn densites_par_case_et_par_distance() {
     assert!(densites_vues(&inst, CAMERA).is_none());
 }
 
+/// Tiles actives : à la première vue, puis seulement quand elles changent autour d'elle.
+#[test]
+fn tiles_actives_envoyees_quand_elles_changent() {
+    use beta1_server::reseau::actives_vues;
+    let t = |dx| TileId { ix: BREST.ix + dx, iy: BREST.iy };
+    let mut inst = Instantane { tiles: BTreeMap::from([(BREST, vec![]), (t(2), vec![])]), ..Default::default() };
+    let mut envoyees = None;
+    let Some(ServerMessage::Actives(v)) = actives_vues(&inst, CAMERA, &mut envoyees) else { panic!() };
+    assert_eq!([0, 1, 2, 3].map(|dx| v.active(t(dx))), [true, false, true, false]);
+    // Une tile s'éveille : dite au prochain calcul des densités, une fois.
+    inst.tiles.insert(t(1), vec![]);
+    assert!(actives_vues(&inst, CAMERA, &mut envoyees).is_none());
+    inst.densites = Some(BTreeMap::new());
+    let Some(ServerMessage::Actives(v)) = actives_vues(&inst, CAMERA, &mut envoyees) else { panic!() };
+    assert!(v.active(t(1)));
+    assert!(actives_vues(&inst, CAMERA, &mut envoyees).is_none());
+    // La vue passe à la tile d'à côté : tout de suite.
+    inst.densites = None;
+    let la = Pos { tile: t(1), local: [0.0; 2] };
+    let Some(ServerMessage::Actives(v)) = actives_vues(&inst, la, &mut envoyees) else { panic!() };
+    assert_eq!([0, 1, 2, 3].map(|dx| v.active(t(dx))), [true, true, true, false]);
+}
+
 /// Comptes : le client ne reçoit que les tiles qui ne sont plus à ce qu'il croit.
 #[test]
 fn comptes_des_tiles_eloignees() {
@@ -319,6 +342,9 @@ fn comptes_des_tiles_eloignees() {
         let ServerMessage::Zombies { .. } = read_ou_rien(&mut ws) else { continue };
         assert!(matches!(read(&mut ws), ServerMessage::Unites { .. }));
         let ServerMessage::Comptes { tiles, .. } = read(&mut ws) else { panic!("comptes attendus") };
+        // Les tiles actives autour de la vue, à la première : aucune.
+        let ServerMessage::Actives(v) = read(&mut ws) else { panic!("tiles actives attendues") };
+        assert!(!v.active(BREST));
         // Les alertes communes, à la connexion : aucune.
         assert_eq!(read(&mut ws), ServerMessage::Alertes { tick: 40, alertes: vec![] });
         // Puis la météo du centre de la vue, une fois : calme, sans prévision.
@@ -434,6 +460,7 @@ fn constructions_et_depots_envoyes_quand_ils_changent() {
         conteneurs: vec![],
         mairie: false,
         navire: None,
+        fosse: None,
     };
     let mut envoyes = None;
     assert!(depots_vus(&inst, CAMERA, &mut envoyes).is_none(), "pas de dépôts dans cet instantané");

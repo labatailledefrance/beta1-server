@@ -21,6 +21,8 @@ consommation = 650.0
 debit_plein = 400.0
 portee_bruit = 2000.0
 modele = "nh90-caiman"
+# Tireurs de sabord sans optique de nuit (A-11) : hypothèses.
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
 
 # Deux mitrailleuses de 7,62 mm (MAG 58) aux portes, une par bord, servies par l'équipage :
 # secteurs et coups, hypothèses à régler en tests de jeu (D-06).

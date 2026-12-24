@@ -8,13 +8,12 @@ use std::sync::Arc;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::meteo::{Grille, Prevision};
 use beta1_common::protocol::MeteoLocale;
 use beta1_common::tile::sections::GRID;
 use beta1_server::app::{self, Monde};
 use beta1_server::determinisme::StateHash;
 use beta1_server::incendies::{Allumage, Incendies};
-use beta1_server::meteo::{Horloge, Meteo};
+use beta1_server::meteo::Meteo;
 use beta1_server::tiles::Publication;
 
 /// Trois tiles d'ouest en est (tiles d'essai : bâti pour i < 100, rivière en j = 250, mer en j = 0).
@@ -38,18 +37,9 @@ fn monde_de(m: MeteoLocale, threads: usize, fabrique: impl Fn(TileId) -> Vec<u8>
     }
     let mut a = app::app(x, threads, false);
     app::avancer_de(&mut a, 2);
-    meteo(&mut a, m);
+    commun::meteo(&mut a, m);
     app::avancer_de(&mut a, 20);
     a
-}
-
-/// Prévision uniforme sur la Bretagne.
-fn meteo(a: &mut App, m: MeteoLocale) {
-    let depart = a.world().resource::<Horloge>().depart;
-    let g = Grille { sud: 46_000, ouest: -7_000, pas: 500, lignes: 8, colonnes: 12 };
-    let mut pr = Prevision::new(depart - 3_600_000, 6 * 3_600_000, 4, vec![g]).unwrap();
-    pr.valeurs.iter_mut().for_each(|v| *v = m);
-    a.world_mut().resource_mut::<Meteo>().prevision = Some(Arc::new(pr));
 }
 
 /// Sec, vent d'ouest de 6 m/s (l'air va vers l'est).
@@ -149,7 +139,7 @@ fn reprise_exacte_d_un_incendie_en_tile_inerte() {
     let mut a = app::app(monde(None), 2, false);
     commun::maintenir(&mut a, vec![C]);
     app::avancer_de(&mut a, 2);
-    meteo(&mut a, SEC);
+    commun::meteo(&mut a, SEC);
     app::avancer_de(&mut a, 20);
     a.world_mut().write_message(Allumage { pos: Pos { tile: C, local: [470.0, 100.0] } });
     let touche = |a: &App, t| a.world().resource::<Incendies>().tuile(t).is_some_and(|f| f.nb_en_feu > 0);
@@ -228,7 +218,7 @@ fn sonde_instantane_d_une_frappe_nucleaire() {
     let mut a = app::app(commun::monde(Some(p), vec![]), 8, false);
     a.insert_resource(beta1_server::determinisme::HashParTick(false));
     app::avancer_de(&mut a, 2);
-    meteo(&mut a, SEC);
+    commun::meteo(&mut a, SEC);
     let bombe = a.world().resource::<Catalogue>().id_bombe("m51").unwrap();
     for k in 0..10 {
         let pos = Pos::new(170 + 15 * (k % 5), 6810 + 15 * (k / 5), 0.0, 0.0);

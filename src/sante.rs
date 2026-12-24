@@ -84,7 +84,7 @@ use crate::etat::Inscrire;
 use crate::logistique::{Demande, Depot, Livraison, Service};
 use crate::meteo::{Horloge, Meteo};
 use crate::tiles::{Donnees, TilesActives};
-use crate::unites::{ABord, Feu, Mobile, Ordre, Unite};
+use crate::unites::{ABord, EtapeCorps, Feu, Mobile, Ordre, Unite};
 use crate::zombies::{Stocks, Zombies};
 
 /// Période de la mise à jour des jauges (ticks) : 1 s.
@@ -1032,6 +1032,8 @@ struct Contexte<'a, 'w, 's, 'z> {
     chefs: Chefs,
     /// Ce qui porte les personnes du créneau.
     transports: Transports,
+    /// Ce que pèse sur le moral chaque site de traitement des corps, par numéro.
+    sites: BTreeMap<u32, f32>,
 }
 
 impl Contexte<'_, '_, '_, '_> {
@@ -1068,8 +1070,8 @@ struct Activite {
     combat: bool,
     /// À sa place sur un chantier.
     chantier: bool,
-    /// À sa place auprès des corps (décontamination, incinération).
-    corps: bool,
+    /// Elle manipule des corps.
+    corps: Option<Corvee>,
     /// Elle travaille : à sa place, et apte.
     travail: bool,
 }
@@ -1086,7 +1088,7 @@ impl Activite {
             combat: l.dernier > 0 && t.saturating_sub(l.dernier) < COMBAT,
             chantier: l.chantier,
             corps: l.corps,
-            travail: (l.chantier || l.corps) && s.peut_travailler(),
+            travail: (l.chantier || l.corps.is_some()) && s.peut_travailler(),
         }
     }
 
@@ -1096,17 +1098,41 @@ impl Activite {
     }
 }
 
-/// À sa place sur un chantier, auprès des corps (décontamination, incinération) : d'après son
-/// ordre et sa position au sol.
-fn au_travail(ordre: &Ordre, pos: Option<Pos>) -> (bool, bool) {
-    match (*ordre, pos) {
-        (Ordre::Batir { chantier: Some(_), but: Some(b), .. }, Some(p)) => (p.distance(b) < AU_TRAVAIL, false),
-        (Ordre::Decontaminer { but: Some(b), .. }, Some(p)) => (false, p.distance(b) < AU_TRAVAIL),
-        (Ordre::Incinerer { etape: crate::unites::EtapeIncineration::Cherche, but: Some(b), .. }, Some(p)) => {
-            (false, p.distance(b) < AU_TRAVAIL)
+/// À sa place sur un chantier ; auprès des corps, et le site où elle les porte : d'après son ordre et
+/// sa position au sol.
+fn au_travail(ordre: &Ordre, pos: Option<Pos>) -> (bool, Option<Corvee>) {
+    let Some(p) = pos else { return (false, None) };
+    let ici = |b: Option<Pos>| b.is_some_and(|b| p.distance(b) < AU_TRAVAIL);
+    match *ordre {
+        Ordre::Batir { chantier: Some(_), but, .. } => (ici(but), None),
+        Ordre::Decontaminer { but, .. } => (false, ici(but).then_some(Corvee { site: None })),
+        // Porter un corps, c'est encore le manipuler.
+        Ordre::TraiterCorps { site, etape, but, .. } => {
+            let la = etape == EtapeCorps::Porte || (etape == EtapeCorps::Cherche && ici(but));
+            (false, la.then_some(Corvee { site: Some(site) }))
         }
-        _ => (false, false),
+        _ => (false, None),
     }
+}
+
+/// Une personne manipule des corps (A-16).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Corvee {
+    /// Incinérateur ou fosse commune où elle les porte (son numéro) ; `None` : au tas de la zone
+    /// qu'elle décontamine.
+    site: Option<u32>,
+}
+
+/// Ce que pèse sur le moral chaque site de traitement où travaille une des personnes `lues`
+/// ([`beta1_common::catalogue::Traitement::moral`]).
+fn poids_des_sites(catalogue: &Catalogue, constructions: &Query<&Construction>, lues: &[Lue]) -> BTreeMap<u32, f32> {
+    let sites: BTreeSet<u32> = lues.iter().filter_map(|l| l.corps?.site).collect();
+    if sites.is_empty() {
+        return BTreeMap::new();
+    }
+    let traitement = |c: &Construction| catalogue.construction(c.genre)?.traitement;
+    let siens = constructions.iter().filter(|c| sites.contains(&c.numero));
+    siens.filter_map(|c| Some((c.numero, traitement(c)?.moral))).collect()
 }
 
 /// Ce que le plugin des unités doit faire d'une personne mise à jour.
@@ -1145,7 +1171,7 @@ fn mettre_a_jour(
     scenario: Res<ScenarioEnCours>,
     (meteo, horloge, carte): (Res<Meteo>, Res<Horloge>, Res<CarteSanitaire>),
     (actives, stocks, donnees): (Res<TilesActives>, Res<Stocks>, Res<Donnees>),
-    zombies: Query<&Zombies>,
+    (zombies, constructions): (Query<&Zombies>, Query<&Construction>),
     transports: Porteurs,
     (registre, affectations): (Res<Registre>, Res<Affectations>),
     mut livraisons: MessageReader<Livraison>,
@@ -1180,6 +1206,7 @@ fn mettre_a_jour(
             blesses,
             chefs,
             transports: porteurs(&catalogue, &portes, &transports),
+            sites: poids_des_sites(&catalogue, &constructions, &lues),
         };
         for l in &lues {
             let (u, mut s) = (&l.unite, l.sante);
@@ -1219,8 +1246,8 @@ struct Lue {
     a_bord: Option<u32>,
     /// À sa place sur un chantier ([`au_travail`]).
     chantier: bool,
-    /// À sa place auprès des corps ([`au_travail`]).
-    corps: bool,
+    /// Elle manipule des corps ([`au_travail`]).
+    corps: Option<Corvee>,
     /// Tick du dernier coup ou contact de ses armes (0 : jamais, ou sans arme).
     dernier: u64,
     /// Santé, telle que lue puis soignée ([`soigner`]).
@@ -1373,8 +1400,10 @@ fn une_personne(c: &Contexte, u: &Unite, ty: &TypeUnite, a: &Activite, s: &mut S
     if pressant {
         moral -= r.moral_besoins_par_heure * H;
     }
-    if a.corps && s.peut_travailler() {
-        moral -= r.moral_corps_par_heure * H;
+    if let Some(x) = a.corps.filter(|_| s.peut_travailler()) {
+        // Brûler les corps pèse plus que les mettre en terre (A-16) ; personne ne s'y habitue.
+        let poids = x.site.and_then(|n| c.sites.get(&n)).copied().unwrap_or(1.0);
+        moral -= r.moral_corps_par_heure * poids * H;
         usure += r.usure_corps_par_heure * H;
     }
     (moral, usure) = pertes(c, u, a.pos, (moral, usure));
@@ -1607,7 +1636,7 @@ fn maladie(c: &Contexte, numero: u32, ty: &TypeUnite, a: &Activite, mort: bool, 
                 froid *= 1.0 - r.protection_abri;
             }
             let mut risque = r.risque_fond + a.pos.map_or(0.0, |p| c.carte.en(p));
-            if a.corps && !ty.sanitaire {
+            if a.corps.is_some() && !ty.sanitaire {
                 risque += r.risque_decontamination;
             }
             let p = r.maladie_par_heure * H * risque * (1.0 + froid) * (1.0 + s.faim + s.fatigue);

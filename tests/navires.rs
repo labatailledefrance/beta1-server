@@ -408,6 +408,28 @@ fn une_flotte_contourne_une_ile() {
     }
 }
 
+/// Un navire en patrouille passe d'un point à l'autre ; un autre ordre l'arrête (D-02).
+#[test]
+fn un_navire_patrouille() {
+    use beta1_common::protocol::Parcours;
+    use beta1_server::commandement::parcours::ParcoursSuivis;
+    let navire = "[[scenario.navires]]\nzone = \"LAMB93\"\nx = 143000.0\ny = 6835500.0\ntype = \"ferry\"\n";
+    let mut a = monde_de(scenario(navire).unwrap());
+    let n = navires(&mut a)[0].0;
+    let points = vec![Pos::new(143, 6834, 0.0, 0.0), Pos::new(142, 6834, 0.0, 0.0)];
+    let ordonner = |a: &mut App, consigne: Consigne| {
+        a.world_mut().write_message(OrdreRecu { origine: 0, cible: Cible::Unites(vec![n]), consigne });
+        app::avancer_de(a, 2);
+    };
+    let etape = |a: &App| a.world().resource::<ParcoursSuivis>().0.first().map(|s| s.etape);
+    ordonner(&mut a, Consigne::Parcourir(Parcours { points, boucle: true }));
+    for attendue in [1, 0, 1] {
+        attendre(&mut a, 1_200, "le point suivant", |a| etape(a) == Some(attendue));
+    }
+    ordonner(&mut a, Consigne::Tenir);
+    assert_eq!(etape(&a), None);
+}
+
 /// Chaque navire a sa route à son tour, même quand les autres changent sans cesse de but (H-02).
 #[test]
 fn un_navire_a_sa_route_malgre_les_ordres_des_autres() {

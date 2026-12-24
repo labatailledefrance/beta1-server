@@ -27,10 +27,11 @@ mod marquage;
 mod ouvrages;
 mod styles;
 mod vehicules;
+mod vue;
 pub use bombes::{ArmeNucleaire, Balistique, Bombe, Charge, Eclats};
 pub use combustibles::Combustible;
 pub use constructions::{
-    CategorieConstruction, Construction, EmplacementAvion, GabaritAvion, HopitalCampagne, Incinerateur,
+    CategorieConstruction, Construction, EmplacementAvion, FosseCommune, GabaritAvion, HopitalCampagne, Incinerateur,
     RemiseConstruction,
 };
 pub use emballages::{Emballage, Emballages};
@@ -40,6 +41,7 @@ pub use marquage::Marquage;
 pub use ouvrages::Ouvrage;
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
 pub use vehicules::{Blindage, Vehicule};
+pub use vue::VueDeNuit;
 
 /// Un objet du catalogue : une table, nommée par son genre.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
@@ -225,6 +227,10 @@ parametres! {
         portee_vue_ville: [0.0, 5000.0],
         /// Part de bâti d'une tile à partir de laquelle elle compte comme ville (0,2 : un cinquième du sol).
         bati_ville: [0.01, 1.0],
+        /// Distance de vue par nuit noire (m) ; son ouïe ne change pas.
+        vue_nuit_noire: [1.0, 5000.0],
+        /// Distance de vue la nuit sous la pleine lune (m), par temps clair ; au moins celle de la nuit noire.
+        vue_pleine_lune: [1.0, 5000.0],
         /// Distance sous laquelle il sent une proie hors de son cône (m).
         rayon_odorat: [0.0, 100.0],
         /// Période de perception en errance (s).
@@ -237,8 +243,12 @@ parametres! {
         rayon_relais: [0.0, 50.0],
         /// Âge maximal d'une alerte encore relayée (s).
         fraicheur_alerte: [0.05, 600.0],
-        /// Distance sous laquelle une fumée l'attire (m).
+        /// Distance sous laquelle la fumée d'un incendie l'attire, par temps calme (m).
         rayon_fumee: [0.0, 20000.0],
+        /// Vent (m/s) à partir duquel une fumée porte deux fois plus loin sous le vent, et plus du tout contre lui.
+        vent_fumee: [0.1, 100.0],
+        /// Part des zombies d'une tile inerte qui passent à la tile voisine, par minute, vers un bruit ou une fumée à leur portée.
+        migration: [0.0, 1.0],
         /// Durée d'attirance par un bruit ou une fumée (s).
         duree_attirance: [0.05, 3600.0],
         /// Distance de contact, de morsure (m).
@@ -947,12 +957,20 @@ pub struct Itineraire {
     pub chenille: bool,
     /// Vitesse maximale par nature de route.
     pub vitesses: Vitesses,
+    /// Part de sa vitesse qui lui reste sous une forte pluie hors des chaussées revêtues.
+    #[schemars(range(min = 0.05, max = 1.0))]
+    pub pluie_hors_route: f64,
+    /// Part de sa vitesse qui lui reste sur une chaussée revêtue sous une forte neige ou le verglas.
+    #[schemars(range(min = 0.05, max = 1.0))]
+    pub neige_sur_route: f64,
 }
 
 impl Itineraire {
     fn verifier(&self, erreurs: &mut Vec<String>) {
         self.gabarit.verifier(erreurs);
         self.vitesses.verifier(erreurs);
+        borne("pluie_hors_route", self.pluie_hors_route, 0.05, 1.0, erreurs);
+        borne("neige_sur_route", self.neige_sur_route, 0.05, 1.0, erreurs);
     }
 }
 
@@ -1014,6 +1032,13 @@ pub struct Unite {
     /// que les munitions de ses armes.
     #[serde(default)]
     pub inventaire: Option<Inventaire>,
+    /// Vision ou optique de nuit : il voit la nuit comme le jour. Armé, il a l'une ou l'autre :
+    /// elle, ou `vue_de_nuit`.
+    #[serde(default)]
+    pub vision_nocturne: bool,
+    /// Vue la nuit sans optique : `[unite.vue_de_nuit]`.
+    #[serde(default)]
+    pub vue_de_nuit: Option<VueDeNuit>,
 }
 
 /// Déclare [`ParametresSante`] (réels bornés, comme [`parametres!`]) et sa compilation : mêmes
@@ -1073,7 +1098,7 @@ parametres_sante! {
     moral_perte_ami: [0.0, 1.0],
     /// Moral perdu par le groupe à la mort de son chef.
     moral_perte_chef: [0.0, 1.0],
-    /// Moral perdu par heure de manipulation des corps.
+    /// Moral perdu par heure de manipulation des corps ; un site de traitement le multiplie.
     moral_corps_par_heure: [0.0, 10.0],
     /// Portée où la mort d'un ami se ressent (m).
     rayon_pertes: [0.0, 5000.0],
@@ -1347,6 +1372,7 @@ impl Unite {
         borne("guidage", self.guidage, 0.0, 20000.0, erreurs);
         borne("reconnaissance", self.reconnaissance, 0.0, 5000.0, erreurs);
         borne("experience", self.experience, 0.0, 1.0, erreurs);
+        vue::verifier(!self.armes.is_empty(), self.vision_nocturne, self.vue_de_nuit, erreurs);
         if self.infirmier && self.vehicule.is_some() {
             erreurs.push("infirmier : seulement un fantassin".to_owned());
         }
@@ -1478,6 +1504,12 @@ pub struct Aeronef {
     /// par bord. La hauteur de croisière d'un aéronef armé ne dépasse pas 255 m.
     #[serde(default)]
     pub armes: Vec<ArmeDeBord>,
+    /// Ses tireurs ont une optique de nuit ; armé, il a l'une ou l'autre : elle, ou `vue_de_nuit`.
+    #[serde(default)]
+    pub vision_nocturne: bool,
+    /// Vue de ses tireurs la nuit, sans optique : `[aeronef.vue_de_nuit]`.
+    #[serde(default)]
+    pub vue_de_nuit: Option<VueDeNuit>,
 }
 
 /// Une arme de bord d'un aéronef : mitrailleuse de sabord.
@@ -1674,6 +1706,7 @@ impl Aeronef {
         borne("hauteur_croisiere", self.hauteur_croisiere, 1.0, 15000.0, erreurs);
         borne("longueur", self.longueur, 0.5, 100.0, erreurs);
         borne("envergure", self.envergure, 0.5, 100.0, erreurs);
+        vue::verifier(!self.armes.is_empty(), self.vision_nocturne, self.vue_de_nuit, erreurs);
         if let Some(l) = &self.largage {
             borne("largage.charge", l.charge, 1.0, 100000.0, erreurs);
             borne("largage.hauteur", l.hauteur, 50.0, 5000.0, erreurs);

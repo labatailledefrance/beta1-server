@@ -7,6 +7,8 @@ itineraire = "pieton"
 vitesse_marche = 1.4
 vitesse_course = 3.5
 modele = "soldat-antichar"
+# Optique thermique de l'Akeron MP (A-11).
+vision_nocturne = true
 
 # Deux tubes (à vérifier).
 [[unite.armes]]

@@ -62,14 +62,17 @@
 
 use bevy::prelude::*;
 
+use beta1_common::catalogue::VueDeNuit;
 use beta1_common::geo::{Pos, TILE_SIZE, TileId};
 use beta1_common::protocol::PhaseVol;
 use beta1_common::rng::{hash3, uniform};
+use beta1_common::vue::Conditions;
 
 use super::{Intention, Mobile, Unite};
 use crate::aeronefs::{Aeronef, Vol};
 use crate::app::{ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdArme, MAX_MUNITIONS_ARME, TypeArme};
+use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::routes::grille::Grille;
 use crate::tiles::terrain::P_BATI;
 use crate::tiles::{TileActive, TilesActives};
@@ -441,12 +444,18 @@ struct Monde<'a, 'w, 's, 'z> {
     hauteur: f32,
     /// Secteur de l'arme : milieu (rad, repère de la carte) et demi-ouverture ; `None` : partout.
     secteur: Option<(f32, f32)>,
+    /// Conditions de vue là où il est, et sa vue de nuit s'il n'a pas d'optique (A-11).
+    vue: (Conditions, Option<VueDeNuit>),
 }
 
 impl Monde<'_, '_, '_, '_> {
     /// Distance du tireur à un point du sol à `d` m de lui à l'horizontale.
     fn distance(&self, d: f32) -> f32 {
         if self.hauteur > 0.0 { d.hypot(self.hauteur) } else { d }
+    }
+    /// Portée d'une arme qui porte à `portee` m : pas plus loin que ne voit le tireur (A-11).
+    fn portee(&self, portee: f32) -> f32 {
+        self.vue.0.distance(portee, self.vue.1)
     }
     /// Il le voit : rien du bâti entre eux, ou il tire d'assez haut.
     fn voit(&self, p: Pos, q: Pos) -> bool {
@@ -461,9 +470,10 @@ impl Monde<'_, '_, '_, '_> {
 /// Cible pour une unité en `p` : (tile, identifiant, position, distance).
 fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Option<(TileId, u32, Pos, f32)> {
     let _m = crate::mesure!("chercher");
+    let [portee, portee_errants] = [arme.portee, arme.portee_errants].map(|x| m.portee(x));
     let proches = {
         let _a = crate::mesure!("chercher:autour");
-        index.autour(p, arme.portee, m.actives, m.zombies)
+        index.autour(p, portee, m.actives, m.zombies)
     };
     let _f = crate::mesure!("chercher:filtre");
     // Contrôles bon marché d'abord (portée, secteur, déjà en feu) ; les autres (abattus et
@@ -473,7 +483,7 @@ fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Opt
         .into_iter()
         .map(|z| Proche { d: m.distance(z.d), ..z })
         .filter(|z| {
-            let lim = if z.errance && m.hauteur <= 0.0 { arme.portee_errants } else { arme.portee };
+            let lim = if z.errance && m.hauteur <= 0.0 { portee_errants } else { portee };
             z.d < lim && m.dans_le_secteur(p, z.pos) && !(m.incendiaire && z.en_feu)
         })
         .map(|z| (z.d, z.tile, z.id, z.pos))
@@ -554,7 +564,8 @@ fn suivre(p: Pos, cible: (TileId, u32), arme: &TypeArme, m: &Monde) -> Option<(T
     let z = m.actives.0.get(&t).and_then(|&e| m.zombies.get(e).ok())?;
     let q = Pos { tile: t, local: z.liste.iter().find(|z| z.id == id)?.local };
     let d = m.distance(p.distance(q));
-    let bonne = d < arme.portee && m.dans_le_secteur(p, q) && m.voit(p, q) && sans_danger(m.rayon, p, q, m.amis);
+    let bonne =
+        d < m.portee(arme.portee) && m.dans_le_secteur(p, q) && m.voit(p, q) && sans_danger(m.rayon, p, q, m.amis);
     bonne.then_some((t, id, q, d))
 }
 
@@ -568,6 +579,8 @@ struct Tireur<'a> {
     /// Multiplie sa chance de toucher.
     precision: f32,
     vitesse_tourelle: f32,
+    /// Vue la nuit ; `None` : il a une optique de nuit.
+    vue_de_nuit: Option<VueDeNuit>,
     /// Ses armes : dotation, et secteur (milieu dans le repère de la carte, demi-ouverture).
     armes: Vec<(crate::catalogue::Dotation, Option<(f32, f32)>)>,
     feu: Mut<'a, Feu>,
@@ -595,6 +608,7 @@ fn tireurs<'a>(
                 en_mouvement: intention.vitesse != [0.0; 2],
                 precision: sante.map_or(1.0, |s| s.precision),
                 vitesse_tourelle: ty.vehicule.as_ref().map_or(0.0, |v| v.vitesse_tourelle),
+                vue_de_nuit: ty.vue_de_nuit,
                 armes: ty.armes.iter().map(|d| (*d, None)).collect(),
                 feu,
             })
@@ -609,6 +623,7 @@ fn tireurs<'a>(
             en_mouvement: v.vitesse != [0.0; 2],
             precision: 1.0,
             vitesse_tourelle: 0.0,
+            vue_de_nuit: ty.vue_de_nuit,
             armes: ty.armes.iter().map(|x| (x.dotation, Some((v.cap + x.axe, x.ouverture)))).collect(),
             feu,
         })
@@ -636,7 +651,7 @@ fn ecrire(mut feu: Mut<Feu>, f: Feu) {
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn tirer(
     (tick, catalogue, avaries): (Res<Tick>, Res<Catalogue>, Res<crate::vehicules::Avaries>),
-    scenario: Res<ScenarioEnCours>,
+    (scenario, horloge, meteo): (Res<ScenarioEnCours>, Res<Horloge>, Res<Meteo>),
     actives: Res<TilesActives>,
     terrains: Query<&TileActive>,
     zombies: Query<&Zombies>,
@@ -662,8 +677,11 @@ pub fn tirer(
     };
     let mut abattus: std::collections::HashSet<(TileId, u32)> = condamnes(false).collect();
     let mut enflammes: Vec<(TileId, u32)> = condamnes(true).collect();
-    for Tireur { numero, pos, hauteur, en_mouvement, precision, vitesse_tourelle, armes, feu } in liste {
+    let ciel = Ciel::new(t, &horloge, &meteo);
+    let mut vues: std::collections::HashMap<TileId, Conditions> = Default::default();
+    for Tireur { numero, pos, hauteur, en_mouvement, precision, vitesse_tourelle, vue_de_nuit, armes, feu } in liste {
         let mut f = feu.clone();
+        let vue = (*vues.entry(pos.tile).or_insert_with(|| ciel.conditions(pos.tile)), vue_de_nuit);
         // Cap voulu pour la tourelle, donné par la première arme en tourelle qui cherche.
         let mut voulu: Option<f32> = None;
         for (k, &(dot, secteur)) in armes.iter().enumerate() {
@@ -683,13 +701,7 @@ pub fn tirer(
                 let rayon = munition.rayon_effet;
                 let g = grille.get_or_insert_with(|| {
                     let _m = crate::mesure!("tirer:grille");
-                    Grille::new(
-                        actives
-                            .0
-                            .iter()
-                            .filter_map(|(id, &x)| terrains.get(x).ok().map(|x| (*id, x.terrain.clone())))
-                            .collect(),
-                    )
+                    Grille::active(&actives, |x| terrains.get(x).ok().map(|x| x.terrain.clone()))
                 });
                 let monde = Monde {
                     actives: &actives,
@@ -702,6 +714,7 @@ pub fn tirer(
                     enflammes: &enflammes,
                     hauteur,
                     secteur,
+                    vue,
                 };
                 let suite = e.rafale > 0;
                 let vise = e

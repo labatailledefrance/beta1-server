@@ -1,9 +1,10 @@
 //! Constructions du catalogue, telles qu'on les écrit (CONSTRUCTIONS.md, B-05) : leur pavé, leurs
 //! bâtisseurs et matériaux, ce que certaines ont de plus (emplacement d'avion, hôpital,
-//! incinérateur, dépôt, remise en état).
+//! incinérateur, fosse commune, dépôt, remise en état).
 
 use beta1_common::catalogue::{
-    Categorie, Emplacement, Gabarit, Hopital, IdRessource, IdUnite, Obstacle, Remise, Solidite, TypeConstruction,
+    Categorie, Emplacement, Gabarit, Hopital, IdRessource, IdUnite, Obstacle, Remise, Solidite, Traitement,
+    TypeConstruction,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -94,6 +95,9 @@ pub struct Construction {
     /// Incinérateur : on y brûle les corps (A-16) ; un par commune au plus.
     #[serde(default)]
     pub incinerateur: Option<Incinerateur>,
+    /// Fosse commune : elle reçoit les corps (A-16), jusqu'à être pleine ; on ne la démonte pas.
+    #[serde(default)]
+    pub fosse: Option<FosseCommune>,
     /// Dépôt de carburant ou de munitions : bâti, on y décharge et on y puise (D-05).
     #[serde(default)]
     pub depot: Option<DepotBati>,
@@ -212,6 +216,83 @@ pub struct Incinerateur {
     /// `ressource`), prise à son dépôt ; sans elle, il s'arrête. Vide : il brûle sans.
     #[serde(default)]
     pub combustible: std::collections::BTreeMap<String, f64>,
+    /// Portée de sa fumée par temps calme, tant qu'il brûle (m) : elle attire les zombies.
+    #[schemars(range(min = 0.0, max = 20000.0))]
+    pub fumee: f64,
+    /// Moral perdu par ses équipes, en multiple de `moral_corps_par_heure` (objet `sante`).
+    #[schemars(range(min = 0.0, max = 100.0))]
+    pub moral: f64,
+}
+
+/// Ce qu'une fosse commune a de plus qu'une autre construction (A-16) : un incinérateur sans feu ni
+/// fumée, qui pèse moins sur le moral, mais se remplit.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FosseCommune {
+    /// Corps qu'elle reçoit au plus.
+    #[schemars(range(min = 1, max = 1000000))]
+    pub capacite: u32,
+    /// Corps mis en terre par heure, au plus.
+    #[schemars(range(min = 0.1, max = 10000.0))]
+    pub debit: f64,
+    /// Distance où ses équipes cherchent les corps, dans sa commune (m).
+    #[schemars(range(min = 10.0, max = 50000.0))]
+    pub portee: f64,
+    /// Moral perdu par ses équipes, en multiple de `moral_corps_par_heure` (objet `sante`).
+    #[schemars(range(min = 0.0, max = 100.0))]
+    pub moral: f64,
+}
+
+impl Incinerateur {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("incinerateur.debit", self.debit, 0.1, 10000.0, erreurs);
+        borne("incinerateur.portee", self.portee, 10.0, 50000.0, erreurs);
+        borne("incinerateur.fumee", self.fumee, 0.0, 20000.0, erreurs);
+        borne("incinerateur.moral", self.moral, 0.0, 100.0, erreurs);
+        if self.combustible.len() > 1 {
+            erreurs.push("incinerateur.combustible : une ressource au plus".to_owned());
+        }
+        for (r, &q) in &self.combustible {
+            if !(q > 0.0 && q.is_finite()) {
+                erreurs.push(format!("incinerateur.combustible « {r} » = {q} : plus de 0"));
+            }
+        }
+    }
+
+    /// Site compilé, son `combustible` déjà résolu en indice.
+    pub fn compiler(&self, combustible: Option<(IdRessource, f32)>) -> Traitement {
+        Traitement {
+            debit: self.debit as f32,
+            portee: self.portee as f32,
+            combustible,
+            capacite: None,
+            fumee: self.fumee as f32,
+            moral: self.moral as f32,
+        }
+    }
+}
+
+impl FosseCommune {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        if !(1..=1_000_000).contains(&self.capacite) {
+            erreurs.push(format!("fosse.capacite = {} hors des bornes [1, 1000000]", self.capacite));
+        }
+        borne("fosse.debit", self.debit, 0.1, 10000.0, erreurs);
+        borne("fosse.portee", self.portee, 10.0, 50000.0, erreurs);
+        borne("fosse.moral", self.moral, 0.0, 100.0, erreurs);
+    }
+
+    /// Site compilé.
+    pub fn compiler(&self) -> Traitement {
+        Traitement {
+            debit: self.debit as f32,
+            portee: self.portee as f32,
+            combustible: None,
+            capacite: Some(self.capacite),
+            fumee: 0.0,
+            moral: self.moral as f32,
+        }
+    }
 }
 
 /// Ce qu'un dépôt de carburant ou de munitions a de plus qu'une autre construction (D-05) :
@@ -308,34 +389,32 @@ impl Construction {
         }
         if let Some(d) = &self.depot {
             borne("depot.rayon", d.rayon, 1.0, 5000.0, erreurs);
-            if self.incinerateur.is_some() || self.remise.is_some() {
+            if self.incinerateur.is_some() || self.fosse.is_some() || self.remise.is_some() {
                 erreurs.push(
-                    "depot : ni avec incinerateur (il a déjà le sien), ni avec remise (elle disparaît)".to_owned(),
+                    "depot : ni avec incinerateur ou fosse (ils ont déjà le leur), ni avec remise (elle disparaît)"
+                        .to_owned(),
                 );
             }
         }
         if let Some(i) = &self.incinerateur {
-            borne("incinerateur.debit", i.debit, 0.1, 10000.0, erreurs);
-            borne("incinerateur.portee", i.portee, 10.0, 50000.0, erreurs);
-            if i.combustible.len() > 1 {
-                erreurs.push("incinerateur.combustible : une ressource au plus".to_owned());
+            i.verifier(erreurs);
+            if self.fosse.is_some() {
+                erreurs.push("incinerateur et fosse : l'un ou l'autre".to_owned());
             }
-            for (r, &q) in &i.combustible {
-                if !(q > 0.0 && q.is_finite()) {
-                    erreurs.push(format!("incinerateur.combustible « {r} » = {q} : plus de 0"));
-                }
-            }
+        }
+        if let Some(f) = &self.fosse {
+            f.verifier(erreurs);
         }
         verifier_modele(&self.modele, erreurs);
     }
 
-    /// Type compilé : `batisseurs`, `cout` et `incinerateur` déjà résolus en indices.
+    /// Type compilé : `batisseurs`, `cout` et l'incinérateur de `traitement` déjà résolus en indices.
     pub fn compiler(
         &self,
         id: &str,
         batisseurs: Vec<IdUnite>,
         cout: Vec<(IdRessource, f32)>,
-        incinerateur: Option<beta1_common::catalogue::Incinerateur>,
+        traitement: Option<Traitement>,
     ) -> TypeConstruction {
         TypeConstruction {
             id: id.to_owned(),
@@ -362,7 +441,7 @@ impl Construction {
                 },
             }),
             hopital: self.hopital.as_ref().map(|h| Hopital { lits: h.lits, rayon: h.rayon as f32 }),
-            incinerateur,
+            traitement: traitement.or(self.fosse.as_ref().map(FosseCommune::compiler)),
             remise: self.remise.map(|r| match r {
                 RemiseConstruction::Cratere => Remise::Cratere,
                 RemiseConstruction::Pont => Remise::Pont,

@@ -10,6 +10,9 @@
 //! par minute), comme un ordre de joueur : le tick n'attend jamais le disque
 //! (A-12). Sans fichier, ou s'il est illisible, la dernière prévision reste ;
 //! sans aucune, la météo est calme ([`MeteoLocale::CALME`]).
+//!
+//! **Ciel** : [`Ciel`] donne à chaque domaine la météo et les conditions de vue d'un lieu au tick
+//! en cours (jour, nuit, lune, brouillard) : la vue des zombies et des tireurs, l'allure des véhicules.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,10 +21,11 @@ use std::time::{Duration, SystemTime};
 use bevy::prelude::*;
 use crossbeam_channel::{Receiver, bounded};
 
-use beta1_common::geo::Pos;
+use beta1_common::geo::{Pos, TileId};
 use beta1_common::geodesie::geo_de;
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{MeteoLocale, TICKS_PER_SECOND};
+use beta1_common::vue::Conditions;
 
 use crate::app::{Phase, Tick};
 
@@ -87,6 +91,30 @@ impl Meteo {
 /// Météo en `p` à l'heure `heure` d'après `prevision` ; calme sans prévision ou hors des grilles.
 pub fn locale(prevision: Option<&Prevision>, p: Pos, heure: i64) -> MeteoLocale {
     prevision.and_then(|x| x.au_point(geo_de(p)?, heure)).unwrap_or(MeteoLocale::CALME)
+}
+
+/// Météo et conditions de vue d'un tick, en tout lieu (A-11).
+#[derive(Clone, Copy)]
+pub struct Ciel<'a> {
+    heure: i64,
+    meteo: &'a Meteo,
+}
+
+impl<'a> Ciel<'a> {
+    /// Ciel du tick `tick`.
+    pub fn new(tick: u64, horloge: &Horloge, meteo: &'a Meteo) -> Ciel<'a> {
+        Ciel { heure: horloge.heure(tick), meteo }
+    }
+    /// Météo en `p`.
+    pub fn meteo(&self, p: Pos) -> MeteoLocale {
+        self.meteo.au_point(p, self.heure)
+    }
+    /// Conditions de vue dans la tile `t`, prises en son centre.
+    pub fn conditions(&self, t: TileId) -> Conditions {
+        let centre = Pos { tile: t, local: [0.0; 2] };
+        let m = self.meteo(centre);
+        geo_de(centre).map_or(Conditions::PLEIN_JOUR, |g| Conditions::new(self.heure, g, &m))
+    }
 }
 
 /// Surveille `fichier` (`meteo.bin`) : ses prévisions seront ingérées à tick fixé.

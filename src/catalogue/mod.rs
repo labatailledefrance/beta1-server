@@ -109,13 +109,13 @@ pub use beta1_common::catalogue::{
     AeronefInitial, ArmeDeBord, Categorie, Charge, ChargePont, ClasseItineraire, ConstructionInitiale, DepotInitial,
     Dotation, Echelon, Eclats, ElementFormation, ElementPlan, Emballages, Emplacement, FormationInitiale, Fret,
     Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdFormation,
-    IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, Incinerateur, LargageFret,
-    MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial, Plan, PontEnvol, Regiment,
-    ReglesSante, Scenario, SnleInitial, StocksLieux, SurchargeMaree, Textes, TirIndirect, TypeAeronef, TypeArme,
-    TypeBombe, TypeCombustible, TypeConstruction, TypeFormation, TypeNavire, TypeOuvrage, TypeRessource, TypeUnite,
-    TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
+    IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, LargageFret, MAX_EFFECTIF_FORMATION,
+    MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial, Plan, PontEnvol, Regiment, ReglesSante, Scenario,
+    SnleInitial, StocksLieux, SurchargeMaree, Textes, TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible,
+    TypeConstruction, TypeFormation, TypeNavire, TypeOuvrage, TypeRessource, TypeUnite, TypeZombie, UniteCompte,
+    VoilureFixe, identifiant_valide,
 };
-use beta1_common::catalogue::{Chargement, cap_scenario};
+use beta1_common::catalogue::{Chargement, VueDeNuit, cap_scenario};
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
 /// l'identique) : ressource Bevy, en lecture seule pendant la partie.
@@ -359,21 +359,9 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     let mut aeronefs: Vec<TypeAeronef> = Vec::new();
     for ((_, id), lu) in &objets {
         let Objet::Aeronef(a) = &lu.objet else { continue };
-        let mut chargements = Vec::with_capacity(a.chargements.len());
-        for (k, c) in a.chargements.iter().enumerate() {
-            match bombes.binary_search_by(|b| b.id.as_str().cmp(&c.bombe)) {
-                Ok(i) if bombes[i].nucleaire.as_ref().is_some_and(|n| n.balistique.is_some()) => erreurs.ajouter(
-                    &lu.chemin,
-                    format!("chargements[{k}].bombe « {} » : un missile balistique ne part pas d'un avion", c.bombe),
-                ),
-                Ok(i) => chargements.push(Chargement { id: c.id.clone(), bombe: IdBombe(i as u16), nombre: c.nombre }),
-                Err(_) => erreurs
-                    .ajouter(&lu.chemin, format!("chargements[{k}].bombe « {} » : aucune bombe de ce nom", c.bombe)),
-            }
-        }
-        if chargements.len() < a.chargements.len() {
+        let Some(chargements) = compiler_chargements(&bombes, &a.chargements, &lu.chemin, &mut erreurs) else {
             continue;
-        }
+        };
         let Some(carburant) = ressource(&a.carburant, "carburant", &lu.chemin, &mut erreurs) else { continue };
         let mut armes_de_bord = Vec::with_capacity(a.armes.len());
         for x in &a.armes {
@@ -415,6 +403,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             largage: None,
             reconnaissance: a.reconnaissance as f32,
             armes: armes_de_bord,
+            vue_de_nuit: a.vue_de_nuit.map(|v| v.compiler()),
         });
     }
     let mut navires: Vec<TypeNavire> = Vec::new();
@@ -491,6 +480,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     reconnaissance: u.reconnaissance as f32,
                     experience: u.experience as f32,
                     inventaire: u.inventaire.as_ref().map(objets::Inventaire::compiler),
+                    vue_de_nuit: u.vue_de_nuit.map(|v| v.compiler()),
                     vehicule: u.vehicule.as_ref().zip(carburant).map(|(v, (c, souffle))| v.compiler(c, souffle)),
                 }),
                 Err(_) => {
@@ -556,7 +546,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         if cout.len() < c.cout.len() {
             continue;
         }
-        let incinerateur = match &c.incinerateur {
+        let four = match &c.incinerateur {
             Some(i) => {
                 let combustible = match i.combustible.iter().next() {
                     Some((r, &q)) => match ressource(r, "incinerateur.combustible", &lu.chemin, &mut erreurs) {
@@ -565,12 +555,12 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     },
                     None => None,
                 };
-                Some(Incinerateur { debit: i.debit as f32, portee: i.portee as f32, combustible })
+                Some(i.compiler(combustible))
             }
             None => None,
         };
         // Les identifiants sont triés, donc leurs indices aussi.
-        constructions.push(c.compiler(id, batisseurs, cout, incinerateur));
+        constructions.push(c.compiler(id, batisseurs, cout, four));
     }
     if constructions.len() > u16::MAX as usize {
         erreurs.ajouter(racine, "plus de 65 535 types de constructions");
@@ -1387,6 +1377,7 @@ fn compiler_zombie(id: &str, z: &objets::Zombie) -> Result<TypeZombie, Vec<Strin
         portee_vue: z.portee_vue as f32,
         portee_vue_ville: z.portee_vue_ville as f32,
         bati_ville: z.bati_ville as f32,
+        vue_de_nuit: VueDeNuit { noire: z.vue_nuit_noire as f32, pleine_lune: z.vue_pleine_lune as f32 },
         rayon_odorat: z.rayon_odorat as f32,
         perception_errance: ticks("perception_errance", z.perception_errance, &mut e),
         perception_chasse: ticks("perception_chasse", z.perception_chasse, &mut e),
@@ -1394,6 +1385,8 @@ fn compiler_zombie(id: &str, z: &objets::Zombie) -> Result<TypeZombie, Vec<Strin
         rayon_relais: z.rayon_relais as f32,
         fraicheur_alerte: ticks("fraicheur_alerte", z.fraicheur_alerte, &mut e),
         rayon_fumee: z.rayon_fumee as f32,
+        vent_fumee: z.vent_fumee as f32,
+        migration: z.migration as f32,
         duree_attirance: ticks("duree_attirance", z.duree_attirance, &mut e),
         rayon_contact: z.rayon_contact as f32,
         delai_zombification: ticks("delai_zombification", z.delai_zombification, &mut e),
@@ -1410,7 +1403,33 @@ fn compiler_zombie(id: &str, z: &objets::Zombie) -> Result<TypeZombie, Vec<Strin
     if z.portee_vue_ville > z.portee_vue {
         e.push("portee_vue_ville supérieure à portee_vue".to_owned());
     }
+    if z.vue_pleine_lune < z.vue_nuit_noire {
+        e.push("vue_pleine_lune inférieure à vue_nuit_noire".to_owned());
+    }
     if e.is_empty() { Ok(t) } else { Err(e) }
+}
+
+/// Chargements d'un aéronef, dans l'ordre ; `None` si l'un d'eux est refusé.
+fn compiler_chargements(
+    bombes: &[TypeBombe],
+    chargements: &[objets::Chargement],
+    chemin: &Path,
+    erreurs: &mut Erreurs,
+) -> Option<Vec<Chargement>> {
+    let mut compiles = Vec::with_capacity(chargements.len());
+    for (k, c) in chargements.iter().enumerate() {
+        match bombes.binary_search_by(|b| b.id.as_str().cmp(&c.bombe)) {
+            Ok(i) if bombes[i].nucleaire.as_ref().is_some_and(|n| n.balistique.is_some()) => erreurs.ajouter(
+                chemin,
+                format!("chargements[{k}].bombe « {} » : un missile balistique ne part pas d'un avion", c.bombe),
+            ),
+            Ok(i) => compiles.push(Chargement { id: c.id.clone(), bombe: IdBombe(i as u16), nombre: c.nombre }),
+            Err(_) => {
+                erreurs.ajouter(chemin, format!("chargements[{k}].bombe « {} » : aucune bombe de ce nom", c.bombe));
+            }
+        }
+    }
+    (compiles.len() == chargements.len()).then_some(compiles)
 }
 
 fn compiler_itineraire(id: &str, i: &objets::Itineraire) -> ClasseItineraire {
@@ -1423,6 +1442,8 @@ fn compiler_itineraire(id: &str, i: &objets::Itineraire) -> ClasseItineraire {
         hauteur_dm: (i.gabarit.hauteur * 10.0).round() as u16,
         chenille: i.chenille,
         vmax: [v.autoroute, v.deux_chaussees, v.une_chaussee, v.bretelle, v.rond_point, v.empierree, v.chemin].map(kmh),
+        pluie: i.pluie_hors_route as f32,
+        neige: i.neige_sur_route as f32,
     }
 }
 

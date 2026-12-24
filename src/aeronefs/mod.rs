@@ -606,6 +606,12 @@ fn deployer(
     attente.0 = restants;
 }
 
+/// L'aéronef emporte une arme nucléaire.
+fn porte_du_nucleaire(catalogue: &Catalogue, a: &Aeronef, emport: &Emport) -> bool {
+    let bombe = catalogue.aeronef(a.genre).and_then(|t| t.emport(emport.chargement));
+    bombe.and_then(|(b, _)| catalogue.bombe(b)).is_some_and(|b| b.nucleaire.is_some())
+}
+
 /// Applique les ordres reçus aux aéronefs, dans l'ordre de réception ; le reste est aux unités.
 #[allow(clippy::type_complexity)]
 fn appliquer_ordres(
@@ -646,11 +652,7 @@ fn appliquer_ordres(
             }
             let bombardier = catalogue.aeronef(a.genre).is_some_and(|t| !t.chargements.is_empty());
             // Une arme nucléaire ne part que sur un vote acquis ([`autoriser_frappes`]).
-            let nucleaire = catalogue
-                .aeronef(a.genre)
-                .and_then(|t| t.emport(emport.chargement))
-                .and_then(|(b, _)| catalogue.bombe(b))
-                .is_some_and(|b| b.nucleaire.is_some());
+            let nucleaire = porte_du_nucleaire(&catalogue, a, emport);
             // Largage : un avion qui en est capable.
             let largueur = catalogue.aeronef(a.genre).is_some_and(|t| t.largage.is_some() && t.voilure_fixe.is_some());
             let transport = catalogue.aeronef(a.genre).is_some_and(|t| t.fret.is_some());
@@ -731,7 +733,7 @@ fn appliquer_ordres(
                 | Consigne::Batir { .. }
                 | Consigne::Approvisionner { .. }
                 | Consigne::Decontaminer { .. }
-                | Consigne::Incinerer { .. }
+                | Consigne::TraiterCorps { .. }
                 | Consigne::MissionDeFeu { .. }
                 | Consigne::Larguer { .. }
                 | Consigne::Entrer { .. }
@@ -742,6 +744,7 @@ fn appliquer_ordres(
                 | Consigne::Emballer { .. }
                 | Consigne::Deballer { .. }
                 | Consigne::Transvaser { .. }
+                | Consigne::Parcourir(_)
                 | Consigne::Armer { .. } => continue,
             };
             if mission.0.is_some() {

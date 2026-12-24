@@ -127,8 +127,9 @@ pub struct Construction {
     pub demontage: bool,
     /// Emplacement d'avion : la piste où il s'est rattaché à la pose (il n'en change jamais).
     pub piste: Option<RefPiste>,
-    /// Incinérateur : la commune de sa case de 10 m, à la pose (un par commune, A-16) ;
-    /// `None` hors d'une commune connue, et pour les autres constructions.
+    /// Site de traitement des corps : la commune de sa case de 10 m, à la pose (ses équipes n'en
+    /// sortent pas ; un seul incinérateur par commune, A-16) ; `None` hors d'une commune connue, et
+    /// pour les autres constructions.
     pub commune: Option<u32>,
     /// Zone de la pose dont elle fait partie ([`zone`]) ; `None` : bâtie au départ.
     pub pose: Option<ZonePose>,
@@ -262,20 +263,32 @@ impl Construction {
     }
 }
 
-/// Commune d'un incinérateur posé en `pos` (celle de sa case de 10 m, A-16), lue dans la carte
-/// des communes de sa tile ; `None` pour une autre construction, ou sans carte.
-pub fn commune_incinerateur(
+/// Commune d'un site de traitement des corps posé en `pos` (celle de sa case de 10 m, A-16), lue dans
+/// la carte des communes de sa tile ; `None` pour une autre construction, ou sans carte.
+pub fn commune_du_site(
     t: &TypeConstruction,
     pos: Pos,
     terrain: Option<&crate::tiles::terrain::Terrain>,
 ) -> Option<u32> {
-    t.incinerateur?;
+    t.traitement?;
     terrain?.communes.as_ref()?.code_10m(pos.local)
 }
 
-/// Un incinérateur est déjà posé dans la commune `commune` (en chantier ou bâti).
-pub fn incinerateur_dans(commune: Option<u32>, toutes: &[&Construction]) -> bool {
-    commune.is_some() && toutes.iter().any(|o| o.commune == commune)
+/// Un incinérateur ; pas une fosse commune, dont une commune peut avoir plusieurs (A-16).
+pub fn est_incinerateur(t: &TypeConstruction) -> bool {
+    t.traitement.is_some_and(|x| !x.fosse())
+}
+
+/// `t` est un incinérateur, et la commune `commune` en a déjà un (en chantier ou bâti).
+fn incinerateur_de_trop(
+    catalogue: &Catalogue,
+    t: &TypeConstruction,
+    commune: Option<u32>,
+    toutes: &[&Construction],
+) -> bool {
+    let deja =
+        |o: &&Construction| o.commune == commune && catalogue.construction(o.genre).is_some_and(est_incinerateur);
+    est_incinerateur(t) && commune.is_some() && toutes.iter().any(deja)
 }
 
 /// Constructions vues par les clients, par tile : (version : tick du dernier changement, état).
@@ -507,15 +520,13 @@ fn deployer(
         let piste = rattacher(t, pos, |id| actives.0.get(&id).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain));
         // Sans publication (essais), il n'y a pas de piste : l'emplacement n'est pas examiné.
         let sans_piste = donnees.0.is_some() && t.emplacement.is_some() && piste.is_none();
-        let commune = commune_incinerateur(
-            t,
-            pos,
-            actives.0.get(&pos.tile).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain),
-        );
+        let commune =
+            commune_du_site(t, pos, actives.0.get(&pos.tile).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain));
         let refus = refus
             .or(recouvre.then_some("emprise prise par une autre construction"))
             .or(sans_piste.then_some("emplacement d'avion sans piste en dur à portée"))
-            .or(incinerateur_dans(commune, &toutes).then_some("un incinérateur est déjà dans cette commune"));
+            .or(incinerateur_de_trop(&catalogue, t, commune, &toutes)
+                .then_some("un incinérateur est déjà dans cette commune"));
         if let Some(r) = refus {
             let l = crate::catalogue::lieu_de(pos);
             error!(
@@ -686,8 +697,8 @@ fn juger<'a>(
     if t.emplacement.is_some() && piste.is_none() {
         return Err(RefusChantier::Piste);
     }
-    let commune = commune_incinerateur(t, pos, terrain(pos.tile));
-    if incinerateur_dans(commune, toutes) {
+    let commune = commune_du_site(t, pos, terrain(pos.tile));
+    if incinerateur_de_trop(catalogue, t, commune, toutes) {
         return Err(RefusChantier::Incinerateur);
     }
     Ok((t, piste, commune))
@@ -707,6 +718,10 @@ fn demonter(
         let Some(base) = constructions.iter().find(|(_, c)| c.numero == construction).map(|(_, c)| c.clone()) else {
             continue;
         };
+        if base.batie() && !catalogue.construction(base.genre).is_some_and(TypeConstruction::demontable) {
+            info!("construction {construction} : on ne rouvre pas une fosse commune");
+            continue;
+        }
         let mut pile: Vec<(Entity, Mut<Construction>)> =
             constructions.iter_mut().filter(|(_, c)| c.niveau >= base.niveau && c.empilee_avec(&base)).collect();
         pile.sort_unstable_by_key(|(_, c)| c.numero);

@@ -1,4 +1,5 @@
-//! Zombies : peuplement à l'activation, errance, passages de tile, déterminisme.
+//! Zombies : peuplement à l'activation, errance, passages de tile, migration entre tiles inertes,
+//! déterminisme.
 
 mod commun;
 
@@ -7,13 +8,14 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use beta1_common::geo::TileId;
+use beta1_common::geo::{Pos, TileId};
+use beta1_server::aeronefs::BruitRotor;
 use beta1_server::app::{self, Monde};
 use beta1_server::determinisme::StateHash;
 use beta1_server::tiles::terrain::{self, P_PIETON, P_ZOMBIE};
 use beta1_server::tiles::{DELAI_ACTIVATION, DELAI_DESACTIVATION, Donnees, Publication, TileActive, TilesActives};
 use beta1_server::zombies::rangees::{self, Rangees};
-use beta1_server::zombies::{LOT, PAR_CASE, Stocks, Zombies};
+use beta1_server::zombies::{Etat, LOT, PAR_CASE, Stocks, Zombies, migration};
 use commun::{dossier, maintenir, monde, ouvrir};
 
 const A: TileId = TileId { ix: 145, iy: 6838 };
@@ -211,6 +213,104 @@ fn desactivation_puis_reactivation() {
         // Elle tient tant qu'on la demande.
         app::avancer_de(&mut a, DELAI_DESACTIVATION + 20);
         assert!(a.world().resource::<TilesActives>().0.contains_key(&A));
+        a.world().resource::<StateHash>().0
+    };
+    assert_eq!(cycle(1), cycle(4));
+}
+
+/// Zombies du compteur de `t`.
+fn compteur(a: &App, t: TileId) -> u32 {
+    let rang = a.world().resource::<Donnees>().0.as_ref().unwrap().national.rank(t).unwrap();
+    a.world().resource::<Stocks>().n(rang)
+}
+
+/// Tous les zombies du monde : ceux des tiles actives et ceux des compteurs.
+fn tous(a: &mut App) -> u64 {
+    etat(a).iter().map(|(_, z)| u64::from(z.total())).sum::<u64>() + a.world().resource::<Stocks>().total()
+}
+
+/// Un rotor tourne au centre de `t`, entendu à `portee` m, pendant `ticks` ticks : personne ne se perd.
+fn gronder(a: &mut App, t: TileId, portee: f32, ticks: u64) {
+    let n = tous(a);
+    for _ in 0..ticks.div_ceil(20) {
+        a.world_mut().write_message(BruitRotor { de: Pos { tile: t, local: [0.0; 2] }, portee });
+        app::avancer_de(a, 20);
+        assert_eq!(tous(a), n, "un zombie s'est perdu ou dédoublé");
+    }
+}
+
+/// Un bruit dans une tile active attire ceux d'une tile inerte voisine : une part d'entre eux, une fois
+/// par minute, entre par le bord commun en courant vers lui (A-01).
+#[test]
+fn un_bruit_fait_venir_ceux_des_tiles_inertes() {
+    let mut a = app::app(monde_dense(vec![A], 60.0), 2, false);
+    maintenir(&mut a, vec![A]);
+    app::avancer_de(&mut a, 20);
+    peuplees(&mut a);
+    let depart = compteur(&a, NORD);
+    assert_eq!(depart, 42 * 60);
+    let fait = a.world().resource::<app::Tick>().0;
+    gronder(&mut a, A, 3000.0, migration::PERIODE - 20 - fait);
+    assert_eq!(compteur(&a, NORD), depart, "une fois par minute seulement");
+    let avant: std::collections::BTreeSet<u32> = etat(&mut a)[0].1.liste.iter().map(|z| z.id).collect();
+    // Au tick même de la migration, avant qu'ils ne soient loin du bord.
+    let reste = migration::PERIODE - a.world().resource::<app::Tick>().0;
+    app::avancer_de(&mut a, reste);
+    let venus = depart - compteur(&a, NORD);
+    assert!((50..=51).contains(&venus), "2 % de {depart} : {venus}");
+    let z = etat(&mut a).remove(0).1;
+    let nouveaux: Vec<_> = z.liste.iter().filter(|z| !avant.contains(&z.id)).collect();
+    assert_eq!(nouveaux.len() as u32, venus);
+    for x in nouveaux {
+        assert!(x.local[1] > 470.0 && x.etat == Etat::Attire, "par le nord, vers le bruit : {x:?}");
+    }
+    verifier_invariants(&mut a);
+    // Sans bruit, plus personne ne vient.
+    let reste = compteur(&a, NORD);
+    app::avancer_de(&mut a, 2 * migration::PERIODE);
+    assert_eq!(compteur(&a, NORD), reste);
+}
+
+/// Dans l'autre sens, un zombie attiré hors des tiles actives rejoint le compteur de la tile où il
+/// entre ; ceux qui errent font demi-tour.
+#[test]
+fn un_zombie_attire_sort_des_tiles_actives() {
+    let mut a = app::app(monde_dense(vec![A], 60.0), 2, false);
+    maintenir(&mut a, vec![A]);
+    app::avancer_de(&mut a, 20);
+    peuplees(&mut a);
+    app::avancer_de(&mut a, 400);
+    assert_eq!(compteur(&a, NORD), 42 * 60);
+    gronder(&mut a, NORD, 3000.0, 700);
+    assert!(compteur(&a, NORD) > 42 * 60, "personne n'est passé");
+    verifier_invariants(&mut a);
+}
+
+/// Une tile rangée note ceux qui en partent dans son journal ; réactivée, elle n'a plus qu'eux en moins.
+/// L'instantané garde le journal. Même hash d'état à 1 et 4 threads, tout le long.
+#[test]
+fn une_tile_rangee_se_vide_vers_le_bruit() {
+    let cycle = |threads| {
+        let mut a = app::app(monde_dense(vec![A, NORD], 20.0), threads, false);
+        maintenir(&mut a, vec![A]);
+        app::avancer_de(&mut a, 20);
+        peuplees(&mut a);
+        // Au nord, plus personne ne la demande : elle se range, puis se vide vers le bruit.
+        gronder(&mut a, A, 400.0, DELAI_DESACTIVATION + 40);
+        assert!(a.world().resource::<Rangees>().de(NORD).is_some(), "rangée");
+        let ranges = compteur(&a, NORD);
+        gronder(&mut a, A, 3000.0, 3 * migration::PERIODE);
+        let reste = compteur(&a, NORD);
+        let journal = a.world().resource::<Rangees>().journal(NORD);
+        assert!(reste < ranges);
+        assert_eq!((journal.arrivees, journal.departs), ([0; 4], [0, 0, ranges - reste, 0]), "par le bord sud");
+        commun::instantane(&mut a);
+        maintenir(&mut a, vec![NORD]);
+        app::avancer_de(&mut a, 20 + 2 * DELAI_ACTIVATION);
+        peuplees(&mut a);
+        assert_eq!(compteur(&a, NORD), 0);
+        assert_eq!(tous(&mut a), 2 * 42 * 20);
+        verifier_invariants(&mut a);
         a.world().resource::<StateHash>().0
     };
     assert_eq!(cycle(1), cycle(4));

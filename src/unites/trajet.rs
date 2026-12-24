@@ -189,11 +189,7 @@ pub fn planifier(
     mut activer: MessageWriter<ActiverTile>,
 ) {
     let mut en_cours = planifications.en_cours.lock().unwrap_or_else(PoisonError::into_inner);
-    let grille_active = || {
-        Grille::new(
-            actives.0.iter().filter_map(|(id, &e)| tiles.get(e).ok().map(|t| (*id, t.terrain.clone()))).collect(),
-        )
-    };
+    let grille_active = || Grille::active(&actives, |e| tiles.get(e).ok().map(|t| t.terrain.clone()));
     // Reprise d'un instantané : les calculs qui étaient en cours, relancés pour leur tick.
     let relances = std::mem::take(&mut *planifications.relances.lock().unwrap_or_else(PoisonError::into_inner));
     if !relances.is_empty() {

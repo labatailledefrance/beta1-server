@@ -9,8 +9,8 @@ use super::colonne::{Colonne, ProchaineColonne};
 use super::combat::{CoupsEnVol, Feu};
 use super::trajet::{EnAttente, Planifications, Trajet};
 use super::{
-    ABord, Dedans, Etape, EtapeAppro, EtapeIncineration, EtapeRavitaillement, EtapeTravail, GroupesEnAttente,
-    Intention, Mobile, Mordue, Ordre, ProchaineUnite, Unite,
+    ABord, Dedans, Etape, EtapeAppro, EtapeCorps, EtapeRavitaillement, EtapeTravail, GroupesEnAttente, Intention,
+    Mobile, Mordue, Ordre, ProchaineUnite, Unite,
 };
 use crate::etat::format::{Sauver, sauver_newtype, sauver_struct};
 use crate::etat::{Identite, Inscrire, Rang, Section, lire};
@@ -113,7 +113,7 @@ impl Sauver for Ordre {
                 but.ecrire(w);
                 depuis.ecrire(w);
             }
-            Ordre::Incinerer { site, etape, but, depuis } => {
+            Ordre::TraiterCorps { site, etape, but, depuis } => {
                 w.u8(9);
                 site.ecrire(w);
                 etape.ecrire(w);
@@ -185,7 +185,7 @@ impl Sauver for Ordre {
                 depuis: Sauver::lire(r)?,
             },
             6 => Ordre::Decontaminer { zone: Sauver::lire(r)?, but: Sauver::lire(r)? },
-            9 => Ordre::Incinerer {
+            9 => Ordre::TraiterCorps {
                 site: Sauver::lire(r)?,
                 etape: Sauver::lire(r)?,
                 but: Sauver::lire(r)?,
@@ -257,17 +257,17 @@ impl Sauver for EtapeAppro {
     }
 }
 
-impl Sauver for EtapeIncineration {
+impl Sauver for EtapeCorps {
     fn ecrire(&self, w: &mut Writer) {
         w.u8(*self as u8);
     }
     fn lire(r: &mut Reader) -> Result<Self> {
         Ok(match r.u8()? {
-            0 => EtapeIncineration::Cherche,
-            1 => EtapeIncineration::Porte,
-            2 => EtapeIncineration::Collecte,
-            3 => EtapeIncineration::Retour,
-            4 => EtapeIncineration::Dechargement,
+            0 => EtapeCorps::Cherche,
+            1 => EtapeCorps::Porte,
+            2 => EtapeCorps::Collecte,
+            3 => EtapeCorps::Retour,
+            4 => EtapeCorps::Dechargement,
             _ => return Err(Invalid),
         })
     }

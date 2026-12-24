@@ -18,10 +18,11 @@
 //!     | stock DEPOT RESSOURCE QTE | bati TYPE N | sans-plateforme | sans-chantier
 //!     | alerte (un chantier bloqué)
 //! ordre SEL CONSIGNE             tenir | rejoindre X Y | embarquer SEL | debarquer
+//!     | parcourir (une-fois | boucle) X1 Y1 X2 Y2… (points de passage, dans l'ordre)
 //!     | feu X Y RAYON COUPS | frapper X1 Y1 X2 Y2 | larguer X1 Y1 X2 Y2 | batir X Y
 //!     | charger DEPOT RESSOURCE QTE (depot:N | depot=DEPOT | unite:N | X,Y) [navette]
 //!     | ravitailler UNITE DEPOT | patrouiller X Y RAYON | decontaminer X Y
-//!     | incinerer X Y (s'affecter à l'incinérateur vu le plus proche du point)
+//!     | traiter X Y (s'affecter à l'incinérateur ou à la fosse commune vus les plus proches du point)
 //!     | approvisionner X Y (les chantiers de la zone, véhicules à fret)
 //!     | detacher (un groupe ad hoc) | rattacher N (à la formation N)
 //!     | navette-largage DEPOT (RESSOURCE,… | tout) X1 Y1 X2 Y2 (navette de largage d'un A400M)
@@ -57,8 +58,8 @@ use beta1_common::catalogue::Catalogue;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
     AeronefVue, BATIE, ClientMessage, Consigne, ConstructionsTile, DepotVue, Destination, ElementPose, FINGERPRINT,
-    FeuTile, FormationVue, Forme, MAX_ELEMENTS_POSE, NavireVue, Patrouille, PhaseVol, ServerMessage, Sorte,
-    U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, ZonePose, de_niveau,
+    FeuTile, FormationVue, Forme, MAX_ELEMENTS_POSE, MAX_POINTS_PARCOURS, NavireVue, Parcours, Patrouille, PhaseVol,
+    ServerMessage, Sorte, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, ZonePose, de_niveau,
 };
 use tungstenite::{Message, WebSocket};
 
@@ -459,6 +460,8 @@ impl Monde {
                     println!("{} pose {jeton} : {} sur {elements} refusés : {refus:?}", self.entete(), refus.len());
                 }
             }
+            // Le brouillard de guerre n'est que de l'affichage.
+            ServerMessage::Actives(_) => {}
             ServerMessage::Meteo { tick, .. }
             | ServerMessage::Densites { tick, .. }
             | ServerMessage::Corps { tick, .. }
@@ -730,6 +733,18 @@ impl Monde {
         Ok(match mots.first().copied() {
             Some("tenir") => Consigne::Tenir,
             Some("rejoindre") => Consigne::Rejoindre { but: p(1)? },
+            Some("parcourir") => {
+                let boucle = match mots.get(1).copied() {
+                    Some("boucle") => true,
+                    Some("une-fois") => false,
+                    _ => return Err("une-fois ou boucle".into()),
+                };
+                let points = (2..mots.len()).step_by(2).map(p).collect::<Result<Vec<Pos>, Erreur>>()?;
+                if !(2..=MAX_POINTS_PARCOURS).contains(&points.len()) {
+                    return Err(format!("de 2 à {MAX_POINTS_PARCOURS} points").into());
+                }
+                Consigne::Parcourir(Parcours { points, boucle })
+            }
             Some("embarquer") => {
                 let v = self.selection(mots.get(1).ok_or("SEL")?)?;
                 Consigne::Embarquer { vehicule: *v.first().ok_or("véhicule")? }
@@ -755,22 +770,22 @@ impl Monde {
             Some("batir") => Consigne::Batir { zone: p(1)? },
             Some("decontaminer") => Consigne::Decontaminer { zone: p(1)? },
             Some("approvisionner") => Consigne::Approvisionner { zone: p(1)? },
-            Some("incinerer") => {
+            Some("traiter") => {
                 let ici = p(1)?;
-                let four = |g: u16| {
+                let traite = |g: u16| {
                     self.cat()
                         .and_then(|c| c.contenu().constructions.get(usize::from(g)))
-                        .is_some_and(|t| t.incinerateur.is_some())
+                        .is_some_and(|t| t.traitement.is_some())
                 };
                 let site = self
                     .constructions
                     .iter()
                     .flat_map(|(t, l)| l.liste.iter().map(move |c| (Pos { tile: *t, local: c.local }, c)))
-                    .filter(|(_, c)| four(c.genre))
+                    .filter(|(_, c)| traite(c.genre))
                     .min_by(|a, b| a.0.distance(ici).total_cmp(&b.0.distance(ici)))
                     .map(|(_, c)| c.numero)
-                    .ok_or("aucun incinérateur vu")?;
-                Consigne::Incinerer { site }
+                    .ok_or("aucun incinérateur ni fosse commune en vue")?;
+                Consigne::TraiterCorps { site }
             }
             Some("patrouiller") => {
                 Consigne::Patrouiller(Patrouille { centre: p(1)?, rayon: n(3)? as u16, axe: 0, forme: Forme::Cercle })

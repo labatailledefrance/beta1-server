@@ -508,6 +508,30 @@ fn en_ville_un_zombie_voit_moins_loin() {
     assert_eq!(etats, [Etat::Errance, Etat::Chasse]);
 }
 
+/// La nuit, ou dans le brouillard, un zombie ne voit plus que de près (A-11).
+#[test]
+fn la_nuit_et_le_brouillard_cachent_aux_zombies() {
+    use beta1_common::protocol::MeteoLocale;
+    use beta1_server::zombies::Etat;
+    let etats = |prepare: &dyn Fn(&mut App), distances: [f32; 2]| {
+        let mut a = monde(2);
+        sans_zombies(&mut a);
+        desarmer(&mut a);
+        prepare(&mut a);
+        let u0 = unites(&mut a)[0].1.pos;
+        for (id, d) in [1000, 1020].into_iter().zip(distances) {
+            poser_zombie(&mut a, id, [u0.local[0] + d, u0.local[1]], std::f32::consts::PI);
+        }
+        app::avancer_de(&mut a, 20);
+        [1000, 1020].map(|id| zombie(&mut a, id).unwrap().etat)
+    };
+    let attendu = [Etat::Errance, Etat::Chasse];
+    // De jour, il verrait à 400 m dans cette tile.
+    assert_eq!(etats(&commun::minuit, [200.0, 40.0]), attendu, "nuit");
+    let brouillard = MeteoLocale { humidite: 100, ..MeteoLocale::CALME };
+    assert_eq!(etats(&|a| commun::meteo(a, brouillard), [200.0, 100.0]), attendu, "brouillard");
+}
+
 #[test]
 fn zombie_voit_relaie_poursuit_mord_et_zombifie() {
     use beta1_server::unites::Mordue;
@@ -646,6 +670,34 @@ fn le_groupe_au_combat_leve_l_alerte_unite_attaquee() {
     assert!(attaquees(&a).is_empty(), "alerte encore là 30 s après le combat");
 }
 
+/// La nuit, qui n'a pas d'optique ne voit plus l'errant qu'un autre vise encore (A-11).
+#[test]
+fn la_nuit_sans_optique_on_ne_vise_que_de_pres() {
+    use beta1_server::unites::Feu;
+    // Seul armé, `numero` vise-t-il, en quatre secondes, un zombie qui erre à 65 m ?
+    let vise = |numero: u32, nuit: bool| {
+        let mut a = monde(2);
+        sans_zombies(&mut a);
+        let mut q = a.world_mut().query_filtered::<(Entity, &Unite), With<Feu>>();
+        let autres: Vec<Entity> = q.iter(a.world()).filter(|(_, u)| u.numero != numero).map(|(e, _)| e).collect();
+        for e in autres {
+            a.world_mut().entity_mut(e).remove::<Feu>();
+        }
+        if nuit {
+            commun::minuit(&mut a);
+        }
+        let u = unites(&mut a).into_iter().find(|(u, ..)| u.numero == numero).unwrap().1.pos;
+        poser_zombie_en(&mut a, 1000, u.offset([65.0, 0.0]), 0.0);
+        (0..80).any(|_| {
+            app::avancer_de(&mut a, 1);
+            a.world_mut().query::<&Feu>().iter(a.world()).any(|f| f.armes[0].cible.is_some_and(|(_, id)| id == 1000))
+        })
+    };
+    // Le chef de groupe n'a pas d'optique de nuit, le fusilier si.
+    assert!(vise(0, false) && vise(1, false), "de jour");
+    assert!(!vise(0, true) && vise(1, true), "de nuit");
+}
+
 #[test]
 fn on_ne_tire_pas_de_loin_sur_un_zombie_qui_erre() {
     use beta1_server::unites::Feu;
@@ -664,7 +716,7 @@ fn on_ne_tire_pas_de_loin_sur_un_zombie_qui_erre() {
 #[test]
 fn un_tir_attire_les_zombies_qui_l_entendent() {
     use beta1_server::zombies::Etat;
-    use beta1_server::zombies::chasse::Bruits;
+    use beta1_server::zombies::chasse::{Bruit, Bruits};
     let mut a = monde(2);
     sans_zombies(&mut a);
     // Sans armes : le seul bruit est celui de l'essai, pas un vrai tir sur le premier.
@@ -676,7 +728,7 @@ fn un_tir_attire_les_zombies_qui_l_entendent() {
     let depart = |a: &mut App, id| u0.distance(position_zombie(a, id));
     let d0 = depart(&mut a, 1000);
     let t = a.world().resource::<beta1_server::app::Tick>().0;
-    a.world_mut().resource_mut::<Bruits>().0.push((u0, 350.0, t));
+    a.world_mut().resource_mut::<Bruits>().0.push(Bruit::new(u0, 350.0, t));
     app::avancer_de(&mut a, 120);
     // Le premier l'entend et court vers le tireur ; le second est trop loin.
     let z = zombie(&mut a, 1000).unwrap();

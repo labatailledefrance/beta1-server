@@ -16,6 +16,9 @@ portee_vue = 800.0
 portee_vue_ville = 400.0
 # Un cinquième du sol bâti : une ville. Hypothèse, à régler en jeu.
 bati_ville = 0.2
+# La nuit, par temps clair (A-11) : hypothèses, celles d'un homme sans optique ; son ouïe ne change pas.
+vue_nuit_noire = 50.0
+vue_pleine_lune = 150.0
 rayon_odorat = 10.0
 perception_errance = 1.0
 perception_chasse = 0.25
@@ -23,6 +26,12 @@ memoire_proie = 60.0
 rayon_relais = 2.5
 fraicheur_alerte = 3.0
 rayon_fumee = 2500.0
+# Une brise fraîche (12 m/s) porte une fumée deux fois plus loin sous le vent, et plus rien contre
+# lui (A-16). Hypothèse, à régler en jeu.
+vent_fumee = 12.0
+# Loin des humains (tiles inertes, A-01) : la part qui avance d'un kilomètre par minute vers un bruit
+# ou une fumée à sa portée. Hypothèse de P-04, à régler en jeu.
+migration = 0.02
 duree_attirance = 30.0
 rayon_contact = 1.0
 delai_zombification = 10.0

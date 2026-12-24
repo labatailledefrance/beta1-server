@@ -186,6 +186,13 @@ fn itineraire_accroche_aux_deux_bouts() {
     assert!(xs.windows(2).all(|w| w[1][0] >= w[0][0]));
     // 8 km/h sur toute la route.
     assert!(it.iter().all(|p| (p.vitesse - 8.0 / 3.6).abs() < 0.01), "{it:?}");
+    // Autoroute, puis route revêtue ; empierrée, celle-ci ne l'est plus : la pluie y fait de la boue (A-11).
+    assert!(it.iter().all(|p| p.revetue), "{it:?}");
+    let mut g = petit_reseau_dessine();
+    g.attrs[1].nature = 5;
+    let it = Reseau::construire(g, c.itineraires()).itineraire(pieton, a, b, 50.0).unwrap().0;
+    let revetus: Vec<bool> = it.iter().map(|p| p.revetue).collect();
+    assert!(revetus[0] && !revetus[revetus.len() - 1], "{it:?}");
     // Le long d'une même arête, à rebours.
     let it = r.itineraire(pieton, depuis_absolue(1900.0, 0.0), depuis_absolue(1200.0, 0.0), 50.0).unwrap().0;
     let xs: Vec<f64> = it.iter().map(|p| absolue(p.pos)[0]).collect();

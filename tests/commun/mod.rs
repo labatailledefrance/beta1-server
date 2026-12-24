@@ -9,7 +9,8 @@ use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
 use beta1_common::geo::TileId;
 use beta1_common::index::{NationalIndex, TileInfo};
-use beta1_common::protocol::GenreAlerte;
+use beta1_common::meteo::{Grille, Prevision};
+use beta1_common::protocol::{GenreAlerte, MeteoLocale};
 use beta1_common::tile::codes::{OCC_SEA, OCC_WATER};
 use beta1_common::tile::sections::{BITMAP_LEN, CELLS, GRID};
 use beta1_common::tile::{self, Header, Section, SectionId};
@@ -18,6 +19,7 @@ use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::determinisme::StateHash;
 use beta1_server::etat::{Etat, relever};
+use beta1_server::meteo::{HEURE_FIXE, Horloge, Meteo};
 use beta1_server::sauvegarde::reprise::Reprise;
 use beta1_server::sauvegarde::{decoder, encoder, entete_du_monde};
 use beta1_server::tiles::{Donnees, Publication};
@@ -269,15 +271,39 @@ pub fn alertes(a: &bevy::prelude::App) -> Vec<(u32, GenreAlerte)> {
     a.world().resource::<Alertes>().liste.iter().map(|x| (x.unite, x.genre)).collect()
 }
 
-/// Garde `tiles` actives, comme si des unités s'y tenaient : leur demande est renouvelée
-/// chaque seconde (A-01). Sans elle, une tile sans unité se désactive au bout d'une minute.
+/// Prévision uniforme sur la Bretagne.
+pub fn meteo(a: &mut bevy::prelude::App, m: MeteoLocale) {
+    let depart = a.world().resource::<Horloge>().depart;
+    let g = Grille { sud: 46_000, ouest: -7_000, pas: 500, lignes: 8, colonnes: 12 };
+    let mut pr = Prevision::new(depart - 3_600_000, 6 * 3_600_000, 4, vec![g]).unwrap();
+    pr.valeurs.iter_mut().for_each(|v| *v = m);
+    a.world_mut().resource_mut::<Meteo>().prevision = Some(Arc::new(pr));
+}
+
+/// Il est minuit (UTC), douze heures avant l'heure fixe des essais.
+pub fn minuit(a: &mut bevy::prelude::App) {
+    a.world_mut().resource_mut::<Horloge>().depart = HEURE_FIXE - 12 * 3_600_000;
+}
+
+/// Tiles que [`maintenir`] garde actives.
+#[derive(bevy::prelude::Resource)]
+struct Maintenues(Vec<TileId>);
+
+/// Garde `tiles` actives, en plus de celles d'un appel d'avant, comme si des unités s'y tenaient :
+/// leur demande est renouvelée chaque seconde (A-01). Sans elle, une tile sans unité se désactive
+/// au bout d'une minute.
 pub fn maintenir(a: &mut bevy::prelude::App, tiles: Vec<TileId>) {
     use beta1_server::app::{Phase, Tick};
     use beta1_server::tiles::{ActiverTile, Expiration, PERIODE_DEMANDE};
     use bevy::prelude::*;
-    let demander = move |tick: Res<Tick>, mut w: MessageWriter<ActiverTile>| {
+    if let Some(mut m) = a.world_mut().get_resource_mut::<Maintenues>() {
+        m.0.extend(tiles);
+        return;
+    }
+    a.insert_resource(Maintenues(tiles));
+    let demander = |tick: Res<Tick>, tiles: Res<Maintenues>, mut w: MessageWriter<ActiverTile>| {
         if tick.0.is_multiple_of(PERIODE_DEMANDE) {
-            w.write_batch(tiles.iter().copied().map(ActiverTile));
+            w.write_batch(tiles.0.iter().copied().map(ActiverTile));
         }
     };
     a.add_systems(FixedUpdate, demander.in_set(Phase::Tiles).before(Expiration));

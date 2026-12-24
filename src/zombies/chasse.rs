@@ -3,9 +3,11 @@
 //!
 //! - **Perception** (phase Perception, en parallèle par tile) : chaque zombie
 //!   regarde à sa période (1 s en errance, 0,25 s en chasse, étalée par
-//!   identifiant) : sans stimulus, il perçoit au ralenti (A-03). Il voit un humain à moins de sa portée, dans son cône en
-//!   errance (tout autour en chasse, ou s'il le sent de près), si le bâti ne
-//!   coupe pas la ligne de vue. Il le chasse : but = position vue, mémoire de
+//!   identifiant) : sans stimulus, il perçoit au ralenti (A-03). Il voit un humain
+//!   à moins de sa portée (selon le bâti de la tile, la nuit et la météo, A-01,
+//!   A-11), dans son cône en errance (tout autour en chasse, ou s'il le sent de
+//!   près), si le bâti ne coupe pas la ligne de vue. Il le chasse : but = position
+//!   vue, mémoire de
 //!   la proie.
 //! - **Relais** : un chasseur à l'alerte fraîche la passe à ses voisins
 //!   proches, qui chassent le même but. Comme une rumeur de proche en proche :
@@ -16,6 +18,8 @@
 //!   perception, est attiré : il court vers le tireur pendant la durée
 //!   d'attirance, sans relayer d'alerte ; s'il y voit un humain, il le
 //!   chasse. Les bruits restent entendus le temps d'une période d'errance.
+//! - **Fumée** (A-16) : elle attire de même. Le vent la porte : plus loin sous le vent, moins loin
+//!   contre lui ; le brouillard, la pluie et la neige la cachent.
 //! - **Poursuite** (phase Mouvement) : droit vers le but, à la vitesse de
 //!   course, en glissant le long des obstacles ; fin de la mémoire, ou but
 //!   atteint sans alerte fraîche : retour à l'errance. Les obstacles se
@@ -34,6 +38,7 @@ use beta1_common::tile::sections::GRID;
 use super::{Etat, ProchainZombie, Zombie, Zombies};
 use crate::app::Tick;
 use crate::catalogue::{Catalogue, IdZombie};
+use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::routes::grille::Grille;
 use crate::tiles::terrain::{self, P_BATI};
 use crate::tiles::{TileActive, TilesActives};
@@ -50,17 +55,67 @@ const BUT_ATTEINT: f32 = 0.5;
 /// Deux tirs à moins de cela l'un de l'autre font un seul bruit (m).
 const FUSION_BRUITS: f32 = 10.0;
 
-/// Bruits récents (phase Combat) : (où, portée, tick), par tick puis ordre des tirs.
+/// Ce qui attire les zombies : un bruit, ou une fumée.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bruit {
+    /// D'où il vient : ils y vont.
+    pub de: Pos,
+    /// Jusqu'où on l'entend, sans vent (m).
+    pub portee: f32,
+    /// Tick où il s'est produit.
+    pub tick: u64,
+    /// Une fumée : ce que le vent ajoute à sa portée, dans le sens où il souffle, en part d'elle (1 au
+    /// plus : deux fois plus loin sous le vent, rien contre lui). Nul pour un bruit.
+    pub derive: [f32; 2],
+}
+
+impl Bruit {
+    /// Bruit entendu à `portee` m tout autour.
+    pub fn new(de: Pos, portee: f32, tick: u64) -> Bruit {
+        Bruit { de, portee, tick, derive: [0.0; 2] }
+    }
+
+    /// Distance où il porte le plus loin (m).
+    pub fn etendue(&self) -> f32 {
+        self.portee * (1.0 + self.derive[0].hypot(self.derive[1]))
+    }
+
+    /// Part de la tile `t` jusqu'où il porte, de 0 à 1.
+    pub fn couverture(&self, t: TileId) -> f32 {
+        let centre = self.de.vector_to(Pos { tile: t, local: [0.0; 2] });
+        let porte = |l: [f32; 2]| self.porte([centre[0] + l[0], centre[1] + l[1]]);
+        let coins = [[-500.0, -500.0], [500.0, -500.0], [-500.0, 500.0], [500.0, 500.0]];
+        if coins.into_iter().all(porte) { 1.0 } else { super::feu::part_de_tile(&porte) }
+    }
+
+    /// Il porte jusqu'à qui en est à `v` (m, de lui à l'autre).
+    fn porte(&self, v: [f32; 2]) -> bool {
+        let d2 = v[0] * v[0] + v[1] * v[1];
+        if self.derive == [0.0; 2] {
+            return d2 < self.portee * self.portee;
+        }
+        d2 < self.portee * (d2.sqrt() + self.derive[0] * v[0] + self.derive[1] * v[1])
+    }
+}
+
+/// Dérive d'une fumée ([`Bruit::derive`]) sous un vent de `vent` (m/s), entière à partir de `plein` m/s.
+fn derive(vent: [f32; 2], plein: f32) -> [f32; 2] {
+    let v = vent[0].hypot(vent[1]);
+    vent.map(|x| x / v.max(plein))
+}
+
+/// Bruits récents (phase Combat), par tick puis ordre des tirs.
 #[derive(Resource, Debug, Default, Clone, PartialEq)]
-pub struct Bruits(pub Vec<(Pos, f32, u64)>);
+pub struct Bruits(pub Vec<Bruit>);
 
 /// Note les bruits des tirs, des rotors, des moteurs et des explosions de ce tick, et
-/// les fumées des incendies (vues de loin, elles attirent de même) ; oublie ceux
+/// les fumées (vues de loin, elles attirent de même) ; oublie ceux
 /// qu'aucun zombie n'entendra plus.
 #[allow(clippy::too_many_arguments)]
 pub fn entendre(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
+    (horloge, meteo): (Res<Horloge>, Res<Meteo>),
     mut tirs: MessageReader<crate::unites::TirEffectue>,
     mut rotors: MessageReader<crate::aeronefs::BruitRotor>,
     mut moteurs: MessageReader<crate::vehicules::BruitMoteur>,
@@ -71,20 +126,27 @@ pub fn entendre(
     let t = tick.0;
     let duree = catalogue.zombies().iter().map(|z| u64::from(z.perception_errance)).max().unwrap_or(1).max(1);
     let fumee = catalogue.zombies().iter().map(|z| z.rayon_fumee).fold(0.0, f32::max);
+    let vent_plein = catalogue.zombies().iter().map(|z| z.vent_fumee).fold(f32::INFINITY, f32::min);
+    let ciel = Ciel::new(t, &horloge, &meteo);
     let b = &mut bruits.0;
-    b.retain(|x| t - x.2 < duree);
+    b.retain(|x| t - x.tick < duree);
     let sources = tirs
         .read()
         .map(|x| (x.de, x.bruit))
         .chain(rotors.read().map(|x| (x.de, x.portee)))
         .chain(moteurs.read().map(|x| (x.de, x.portee)))
         .chain(explosions.read().map(|x| (x.0.pos, x.0.charge.bruit)))
-        .chain(fumees.read().map(|x| (x.de, fumee)));
-    for (de, portee) in sources {
+        .map(|(de, portee)| Bruit::new(de, portee, t));
+    let fumees = fumees.read().map(|x| {
+        let portee = ciel.conditions(x.de.tile).distance(x.portee.unwrap_or(fumee), None);
+        Bruit { derive: derive(ciel.meteo(x.de).vent_ms(), vent_plein), ..Bruit::new(x.de, portee, t) }
+    });
+    for x in sources.chain(fumees) {
         // Une rafale au même endroit : un seul bruit, le plus fort.
-        match b.iter_mut().find(|x| x.2 == t && x.0.distance(de) < FUSION_BRUITS) {
-            Some(x) => x.1 = x.1.max(portee),
-            None if portee > 0.0 => b.push((de, portee, t)),
+        let meme = |y: &&mut Bruit| y.tick == t && y.derive == x.derive && y.de.distance(x.de) < FUSION_BRUITS;
+        match b.iter_mut().find(meme) {
+            Some(y) => y.portee = y.portee.max(x.portee),
+            None if x.portee > 0.0 => b.push(x),
             None => {}
         }
     }
@@ -121,9 +183,7 @@ fn humains(unites: &Query<(&Unite, &Mobile)>) -> Vec<(u32, Pos)> {
 
 /// Terrains des tiles actives (ligne de vue d'une tile à l'autre).
 fn grille(actives: &TilesActives, tiles: &Query<(&TileActive, &mut Zombies)>) -> Grille {
-    Grille::new(
-        actives.0.iter().filter_map(|(t, &e)| tiles.get(e).ok().map(|(a, _)| (*t, a.terrain.clone()))).collect(),
-    )
+    Grille::active(actives, |e| tiles.get(e).ok().map(|(a, _)| a.terrain.clone()))
 }
 
 /// Le bâti ne coupe pas la ligne de vue de `a` à `b`.
@@ -135,6 +195,7 @@ fn vue_libre(g: &Grille, a: Pos, b: Pos) -> bool {
 pub fn percevoir(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
+    (horloge, meteo): (Res<Horloge>, Res<Meteo>),
     actives: Res<TilesActives>,
     bruits: Res<Bruits>,
     unites: Query<(&Unite, &Mobile)>,
@@ -147,6 +208,7 @@ pub fn percevoir(
     let g = grille(&actives, &tiles);
     let portee = catalogue.zombies().iter().map(|z| z.portee_vue).fold(0.0f32, f32::max);
     let t = tick.0;
+    let ciel = Ciel::new(t, &horloge, &meteo);
     let lots = bevy::ecs::batching::BatchingStrategy::fixed(1);
     tiles.par_iter_mut().batching_strategy(lots).for_each(|(tile, mut z)| {
         let centre = Pos { tile: tile.id, local: [0.0; 2] };
@@ -158,20 +220,22 @@ pub fn percevoir(
                 (v[0].abs() < 500.0 + portee && v[1].abs() < 500.0 + portee).then_some((n, p, v))
             })
             .collect();
-        // Bruits qui atteignent la tile : (position, portée, vecteur depuis le centre).
-        let sons: Vec<(Pos, f32, [f32; 2])> = bruits
+        // Bruits qui atteignent la tile, et leur vecteur depuis le centre.
+        let sons: Vec<(&Bruit, [f32; 2])> = bruits
             .0
             .iter()
-            .filter_map(|&(p, r, _)| {
-                let v = centre.vector_to(p);
-                (v[0].abs() < 500.0 + r && v[1].abs() < 500.0 + r).then_some((p, r, v))
+            .filter_map(|x| {
+                let (v, r) = (centre.vector_to(x.de), 500.0 + x.etendue());
+                (v[0].abs() < r && v[1].abs() < r).then_some((x, v))
             })
             .collect();
         if proches.is_empty() && sons.is_empty() {
             return;
         }
-        // Portée de la vue de chaque type dans cette tile, selon sa part de bâti (A-01).
-        let portees: Vec<f32> = catalogue.zombies().iter().map(|x| x.vue_en(tile.terrain.part_bati)).collect();
+        // Portée de la vue de chaque type dans cette tile : sa part de bâti (A-01), la nuit, la météo (A-11).
+        let (bati, vue) = (tile.terrain.part_bati, ciel.conditions(tile.id));
+        let portees: Vec<f32> =
+            catalogue.zombies().iter().map(|x| vue.distance(x.vue_en(bati), Some(x.vue_de_nuit))).collect();
         let mut candidats: Vec<(f32, u32, Pos)> = Vec::new();
         for zombie in z.liste.iter_mut() {
             let tz = &catalogue.zombies()[zombie.genre.0 as usize];
@@ -212,13 +276,10 @@ pub fn percevoir(
                 continue;
             }
             // Le dernier bruit entendu (le plus récent, puis le dernier tir) l'attire.
-            let entendu = sons.iter().rev().find(|&&(_, r, v)| {
-                let d = [v[0] - zombie.local[0], v[1] - zombie.local[1]];
-                d[0] * d[0] + d[1] * d[1] < r * r
-            });
-            if let Some(&(p, _, _)) = entendu {
+            let entendu = sons.iter().rev().find(|(x, v)| x.porte([zombie.local[0] - v[0], zombie.local[1] - v[1]]));
+            if let Some((x, _)) = entendu {
                 zombie.etat = Etat::Attire;
-                zombie.but = p;
+                zombie.but = x.de;
                 zombie.fin = zombie.fin.max(t + u64::from(tz.duree_attirance));
             }
         }
@@ -399,6 +460,34 @@ mod tests {
 
     use super::*;
     use crate::tiles::terrain::{P_PIETON, P_ZOMBIE, Terrain};
+
+    #[test]
+    fn le_vent_porte_la_fumee() {
+        let de = Pos { tile: TileId { ix: 0, iy: 0 }, local: [0.0; 2] };
+        let fumee = |vent| Bruit { derive: derive(vent, 12.0), ..Bruit::new(de, 1000.0, 0) };
+        let calme = fumee([0.0, 0.0]);
+        assert_eq!(calme, Bruit::new(de, 1000.0, 0), "sans vent, un bruit");
+        assert!(calme.porte([-999.0, 0.0]) && !calme.porte([0.0, 1001.0]));
+        // Vent d'ouest à la moitié du plein : une fois et demie à l'est, la moitié à l'ouest.
+        let brise = fumee([6.0, 0.0]);
+        assert!(brise.porte([1499.0, 0.0]) && !brise.porte([1501.0, 0.0]));
+        assert!(brise.porte([-499.0, 0.0]) && !brise.porte([-501.0, 0.0]));
+        assert!(brise.porte([0.0, 999.0]) && !brise.porte([0.0, 1001.0]), "en travers, comme sans vent");
+        // Au-delà du plein, le vent n'ajoute plus rien.
+        let tempete = fumee([0.0, -40.0]);
+        assert_eq!(tempete.etendue(), 2000.0);
+        assert!(tempete.porte([0.0, -1999.0]) && !tempete.porte([0.0, 1.0]));
+        assert_eq!(derive([5.0, 5.0], f32::INFINITY), [0.0; 2], "sans type de zombie");
+    }
+
+    #[test]
+    fn part_de_tile_a_portee() {
+        let b = Bruit::new(Pos { tile: TileId { ix: 10, iy: 10 }, local: [0.0; 2] }, 2000.0, 0);
+        let a = |dx| b.couverture(TileId { ix: 10 + dx, iy: 10 });
+        assert_eq!((a(0), a(1), a(3)), (1.0, 1.0, 0.0));
+        assert!((0.4..0.6).contains(&a(2)), "{}", a(2));
+        assert_eq!(a(-2), a(2));
+    }
 
     #[test]
     fn le_bati_coupe_la_vue() {

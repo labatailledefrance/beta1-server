@@ -34,6 +34,9 @@
 //! zombies se peuple en une seconde. Pendant ce temps, elle reste inerte pour ses voisines :
 //! aucun zombie n'y entre. Une tile active compte au plus [`CAPACITE`] zombies ; au-delà,
 //! ceux qui arrivent attendent au bord, comme devant une case pleine.
+//!
+//! Les zombies des tiles inertes marchent aussi vers les bruits et les fumées, une tile après
+//! l'autre ([`migration`], A-01).
 
 pub mod batiments;
 pub mod champs;
@@ -41,6 +44,7 @@ pub mod chasse;
 mod entassement;
 pub mod feu;
 mod instantane;
+pub mod migration;
 pub mod placement;
 pub mod rangees;
 pub mod stocks;
@@ -57,6 +61,7 @@ use crate::corps::Corps;
 use crate::tiles::terrain::{self, P_ZOMBIE, Terrain};
 use crate::tiles::{Donnees, MiseEnService, Rangement, TileActive, TilesActives};
 use entassement::Grimpeur;
+use migration::Inertes;
 pub use stocks::Stocks;
 
 /// Zombies au plus par case de 2 m.
@@ -132,6 +137,9 @@ pub struct Peuplement {
     pub graine: u64,
     /// Rangs des zombies du compteur déjà placés.
     pub place: u32,
+    /// Zombies arrivés d'une tile voisine pendant qu'elle était inerte, à placer le long du bord par
+    /// lequel ils sont entrés ([`placement::BORDS`]).
+    pub arrivees: [u32; 4],
     /// Zombies du compteur à placer en tout (rangs `0..a_placer`).
     pub a_placer: u32,
     /// Type des zombies placés depuis le compteur.
@@ -140,12 +148,13 @@ pub struct Peuplement {
     pub degages: Vec<([f32; 2], f32)>,
 }
 
-crate::etat::format::sauver_struct!(Peuplement { ranges, lus, graine, place, a_placer, genre, degages });
+crate::etat::format::sauver_struct!(Peuplement { ranges, lus, graine, place, arrivees, a_placer, genre, degages });
 
 impl Peuplement {
     /// Zombies qui attendent encore leur place.
     pub fn restants(&self) -> u32 {
-        (self.ranges.len() / rangees::OCTETS) as u32 - self.lus + self.a_placer - self.place
+        let ranges = (self.ranges.len() / rangees::OCTETS) as u32 - self.lus;
+        ranges + self.arrivees.iter().sum::<u32>() + self.a_placer - self.place
     }
 }
 
@@ -212,7 +221,24 @@ impl Zombies {
                 None => p.a_placer += 1,
             }
         }
-        if p.lus == ranges {
+        // Puis ceux arrivés par un bord, le long de lui ; sans place libre, comme ceux du compteur.
+        while *budget > 0
+            && p.lus == ranges
+            && let Some(bord) = p.arrivees.iter().position(|&n| n > 0)
+        {
+            let graine = hash3(p.graine, bord as u64, u64::from(p.arrivees[bord]));
+            p.arrivees[bord] -= 1;
+            *budget -= 1;
+            let place = placement::au_bord(terrain, &self.occupation, bord, graine);
+            match place.filter(|_| self.liste.len() < CAPACITE) {
+                Some((local, cap, case)) => {
+                    self.occupation[case] += 1;
+                    self.liste.push(Zombie::new(id(), p.genre, local, cap));
+                }
+                None => p.a_placer += 1,
+            }
+        }
+        if p.lus == ranges && p.arrivees == [0; 4] {
             let n = (p.a_placer - p.place).min(*budget);
             let place = (CAPACITE.saturating_sub(self.liste.len()) as u32).min(n);
             let mut poses = Vec::with_capacity(place as usize);
@@ -224,7 +250,7 @@ impl Zombies {
             p.place += n;
             *budget -= n;
         }
-        if p.lus < ranges || p.place < p.a_placer {
+        if p.restants() > 0 {
             self.peuplement = Some(p);
         }
     }
@@ -265,13 +291,14 @@ impl Plugin for ZombiesPlugin {
             .init_resource::<Degages>()
             .init_resource::<Stocks>()
             .init_resource::<rangees::Rangees>()
+            .init_resource::<migration::Appels>()
             .add_message::<chasse::Morsure>()
             .add_message::<chasse::Zombification>()
             .init_resource::<chasse::Bruits>()
             .init_resource::<champs::Champs>()
             .add_systems(FixedUpdate, champs::mettre_a_jour.in_set(Phase::Decision))
             .add_systems(FixedUpdate, rangees::ranger.in_set(Rangement))
-            .add_systems(FixedUpdate, peupler.in_set(Phase::Tiles).after(MiseEnService))
+            .add_systems(FixedUpdate, (peupler, migration::migrer).chain().in_set(Phase::Tiles).after(MiseEnService))
             .add_systems(FixedUpdate, (chasse::percevoir, chasse::relayer).chain().in_set(Phase::Perception))
             .add_systems(FixedUpdate, (decider, deplacer).chain().in_set(Phase::Mouvement))
             .init_resource::<chasse::Abattus>()
@@ -286,6 +313,8 @@ impl Plugin for ZombiesPlugin {
                     feu::enflammer,
                     feu::bruler,
                     chasse::entendre,
+                    crate::etat::lus::<crate::incendies::Fumee>,
+                    migration::noter,
                     // Seuls les zombies déjà entrés, qui ont essuyé les tirs de la seconde, mordent.
                     batiments::abattre,
                     batiments::mordre,
@@ -339,16 +368,18 @@ pub(crate) fn peupler(
         let compteur = donnees.0.as_ref().and_then(|p| p.national.rank(*t)).map(|k| stocks.prendre(k));
         let rangee = rangees.retirer(*t);
         let deja = rangee.is_some();
-        let rangees::Rangee { octets: mut ranges, mut a_placer, .. } = rangee.unwrap_or_default();
+        let (rangees::Rangee { octets: mut ranges, mut a_placer, .. }, mut arrivees) = rangee.unwrap_or_default();
         if let Some(n) = compteur {
-            let total = (ranges.len() / rangees::OCTETS) as u32 + a_placer;
+            let total = (ranges.len() / rangees::OCTETS) as u32 + a_placer + arrivees.iter().sum::<u32>();
             if n >= total {
                 a_placer += n - total;
             } else {
                 let mut trop = total - n;
-                let moins = trop.min(a_placer);
-                a_placer -= moins;
-                trop -= moins;
+                for x in std::iter::once(&mut a_placer).chain(&mut arrivees) {
+                    let moins = trop.min(*x);
+                    *x -= moins;
+                    trop -= moins;
+                }
                 ranges.truncate(ranges.len() - trop as usize * rangees::OCTETS);
             }
         }
@@ -363,7 +394,7 @@ pub(crate) fn peupler(
         // Première activation : le placement ne dépend que de la tile ; ensuite, du tick.
         let graine_tile = hash3(graine, t.ix as u32 as u64, t.iy as u32 as u64);
         let graine = if deja { hash3(graine_tile, tick.0, 0x5045_5550) } else { graine_tile };
-        let p = Peuplement { ranges, lus: 0, graine, place: 0, a_placer, genre, degages };
+        let p = Peuplement { ranges, lus: 0, graine, place: 0, arrivees, a_placer, genre, degages };
         if p.restants() > 0 {
             info!("tile ({}, {}) : {} zombies à placer", t.ix, t.iy, p.restants());
         }
@@ -470,6 +501,8 @@ fn deplacer(
     actives: Res<TilesActives>,
     catalogue: Res<Catalogue>,
     corps: Res<Corps>,
+    donnees: Res<Donnees>,
+    (mut stocks, mut rangees): (ResMut<Stocks>, ResMut<rangees::Rangees>),
     mut tiles: Query<(&TileActive, &mut Zombies)>,
 ) {
     // Le genre vient du scénario, validé au chargement : toujours dans le catalogue.
@@ -538,9 +571,20 @@ fn deplacer(
             let k1 = terrain::case(s.arrivee.local)?;
             (z.occupation[k1] < PAR_CASE && entre(&tile.terrain, k1, tz, || s.grimpeur)).then_some((a, k1))
         });
-        let Ok((_, mut depart)) = tiles.get_mut(s.depart) else { continue };
+        let Ok((tile, mut depart)) = tiles.get_mut(s.depart) else { continue };
         let Some((a, k1)) = place else {
-            // Bord d'une tile inactive, qui se peuple ou pleine, ou case pleine : il se détourne
+            // Il poursuit quelque chose dans une tile inerte : il en rejoint le compteur (P-04).
+            let zombie = &depart.liste[s.rang];
+            let suit = arrivee.is_none() && zombie.etat != Etat::Errance && zombie.brule == 0;
+            if let Some(p) = donnees.0.as_ref().filter(|_| suit) {
+                let mut inertes = Inertes { index: &p.national, stocks: &mut stocks, rangees: &mut rangees };
+                if inertes.arriver(s.arrivee.tile, migration::entree(tile.id, s.arrivee.tile), 1) == 1 {
+                    depart.occupation[s.case] -= 1;
+                    partis.push((s.depart, s.rang));
+                    continue;
+                }
+            }
+            // Bord d'une tile inerte, qui se peuple ou pleine, ou case pleine : il se détourne
             // (bord réfléchissant, P-04).
             depart.liste[s.rang].cap += 2.0;
             continue;

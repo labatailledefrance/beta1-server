@@ -80,9 +80,9 @@ pub mod colonne;
 pub mod combat;
 pub mod evitement;
 pub mod explosions;
-pub mod incineration;
 mod instantane;
 pub mod manutention;
+pub mod traitement;
 pub mod trajet;
 pub mod travail;
 
@@ -95,8 +95,10 @@ use beta1_common::protocol::{Consigne, Destination};
 use crate::aeronefs::{Aeronef, Debarque, DemandeEmbarquement, Embarque, Perdue, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
+use crate::commandement::parcours::Marche;
 use crate::constructions::zone::ZoneDeTravail;
 use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE};
+use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::tiles::terrain::{P_EAU, P_PIETON, case};
 use crate::tiles::{ActiverTile, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives};
 use crate::zombies::DT;
@@ -251,15 +253,15 @@ pub enum Ordre {
         /// Tick de l'ordre : la mise en batterie se compte depuis lui.
         depuis: u64,
     },
-    /// Affectation à un incinérateur (A-16) : une personne sanitaire cherche les corps de sa
-    /// commune et les y porte un à un ; un véhicule qui a du fret est leur camion
-    /// ([`incineration`]).
-    Incinerer {
-        /// Numéro de l'incinérateur (une construction).
+    /// Affectation à un incinérateur ou à une fosse commune (A-16) : une personne sanitaire cherche
+    /// les corps de sa commune et les y porte un à un ; un véhicule qui a du fret est leur camion
+    /// ([`traitement`]).
+    TraiterCorps {
+        /// Numéro du site (une construction).
         site: u32,
         /// Où en est l'ordre.
-        etape: EtapeIncineration,
-        /// Point où elle va : une case de corps, l'incinérateur, un camion, un point de collecte.
+        etape: EtapeCorps,
+        /// Point où elle va : une case de corps, le site, un camion, un point de collecte.
         but: Option<Pos>,
         /// Tick de l'ordre, puis du déchargement en cours : il distingue un déchargement d'un autre.
         depuis: u64,
@@ -358,18 +360,18 @@ pub enum EtapeAppro {
     Dechargement = 4,
 }
 
-/// Étapes d'un ordre [`Ordre::Incinerer`].
+/// Étapes d'un ordre [`Ordre::TraiterCorps`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum EtapeIncineration {
+pub enum EtapeCorps {
     /// Une personne va chercher un corps.
     Cherche = 0,
     /// Une personne porte un corps au point de dépôt.
     Porte = 1,
     /// Un camion va à son point de collecte, ou y attend d'être chargé.
     Collecte = 2,
-    /// Un camion rentre à l'incinérateur.
+    /// Un camion rentre au site.
     Retour = 3,
-    /// Un camion décharge à l'incinérateur.
+    /// Un camion décharge au site.
     Dechargement = 4,
 }
 
@@ -395,7 +397,7 @@ impl Ordre {
             Ordre::Batir { but, .. } | Ordre::Decontaminer { but, .. } => but,
             Ordre::Charger { etape: Etape::VersA | Etape::VersB, but, .. } => but,
             Ordre::Charger { .. } => None,
-            Ordre::Ravitailler { but, .. } | Ordre::Incinerer { but, .. } | Ordre::Approvisionner { but, .. } => but,
+            Ordre::Ravitailler { but, .. } | Ordre::TraiterCorps { but, .. } | Ordre::Approvisionner { but, .. } => but,
             Ordre::Emballer { but, .. } | Ordre::Transvaser { but, .. } => but,
         }
     }
@@ -503,7 +505,8 @@ impl Plugin for UnitesPlugin {
             .init_resource::<Planifications>()
             .init_resource::<trajet::EnAttente>()
             .add_message::<OrdreJoueur>()
-            .add_message::<incineration::CorpsApportes>()
+            .add_message::<traitement::CorpsApportes>()
+            .add_systems(FixedUpdate, relever_marches.in_set(crate::commandement::parcours::Releve))
             // Le réflexe d'abri écrit ses ordres avant ceux des joueurs : tous les lecteurs le suivent.
             .add_systems(FixedUpdate, abriter.in_set(Phase::Entrees).before(ReceptionOrdres))
             .add_systems(
@@ -547,7 +550,7 @@ impl Plugin for UnitesPlugin {
                     choisir_chantiers,
                     choisir_corps,
                     ecarter,
-                    incineration::incinerer,
+                    traitement::traiter,
                     trajet::planifier,
                     colonne::ranger,
                     reconcilier,
@@ -924,6 +927,19 @@ fn ecarter(
     }
 }
 
+/// Où se placer pour monter dans un aéronef posé ou un véhicule : (centre, rayon) d'un cercle.
+fn abords(
+    vehicule: u32,
+    aeronefs: &Query<(&Aeronef, &Vol)>,
+    vehicules: &Query<(&Unite, &Mobile), With<crate::vehicules::Passagers>>,
+) -> Option<(Pos, f32)> {
+    let pose = aeronefs
+        .iter()
+        .find(|(a, v)| a.numero == vehicule && v.phase == beta1_common::protocol::PhaseVol::Pose)
+        .map(|(_, v)| (v.pos, RAYON_EMBARQUEMENT));
+    pose.or_else(|| vehicules.iter().find(|(u, _)| u.numero == vehicule).map(|(_, m)| (m.pos, RAYON_VEHICULE)))
+}
+
 /// Applique les ordres reçus, dans l'ordre de réception ; numéros inconnus ignorés,
 /// unités à bord aussi. Plusieurs unités à pied envoyées au même point s'y placent
 /// en formation, par numéro croissant : en carré, le premier au centre du premier
@@ -992,13 +1008,7 @@ fn appliquer_ordres(
                     Ordre::Rejoindre { but: but.offset([dx, -(l as f32) * ecart_formation - recul]) }
                 }
                 Consigne::Embarquer { vehicule } => {
-                    let pose = aeronefs
-                        .iter()
-                        .find(|(a, v)| a.numero == vehicule && v.phase == beta1_common::protocol::PhaseVol::Pose)
-                        .map(|(_, v)| (v.pos, RAYON_EMBARQUEMENT));
-                    let terrestre =
-                        || vehicules.iter().find(|(u, _)| u.numero == vehicule).map(|(_, m)| (m.pos, RAYON_VEHICULE));
-                    let Some((centre, rayon)) = pose.or_else(terrestre) else { continue };
+                    let Some((centre, rayon)) = abords(vehicule, &aeronefs, &vehicules) else { continue };
                     let angle = std::f32::consts::TAU * rang as f32 / n as f32;
                     let but = centre.offset([rayon * angle.cos(), rayon * angle.sin()]);
                     Ordre::Embarquer { vehicule, but }
@@ -1014,9 +1024,9 @@ fn appliquer_ordres(
                     }
                     Ordre::Decontaminer { zone, but: None }
                 }
-                Consigne::Incinerer { site } => {
+                Consigne::TraiterCorps { site } => {
                     let t = catalogue.unite(liste[k].1.genre);
-                    let Some(ordre) = incineration::affecter(site, t, *liste[k].2, tick.0) else { continue };
+                    let Some(ordre) = traitement::affecter(site, t, *liste[k].2, tick.0) else { continue };
                     ordre
                 }
                 Consigne::Approvisionner { .. }
@@ -1052,6 +1062,7 @@ fn appliquer_ordres(
                 }
                 Consigne::Debarquer
                 | Consigne::Patrouiller(_)
+                | Consigne::Parcourir(_)
                 | Consigne::Frapper { .. }
                 | Consigne::Larguer { .. }
                 | Consigne::Detacher
@@ -1109,10 +1120,12 @@ type EtatReconcilie = (
 /// Arrivée à sa place près d'un aéronef, l'unité demande à monter à bord.
 fn reconcilier(
     (catalogue, avaries): (Res<Catalogue>, Res<crate::vehicules::Avaries>),
+    (tick, horloge, meteo): (Res<Tick>, Res<Horloge>, Res<Meteo>),
     mut unites: Query<EtatReconcilie>,
     mut embarquements: MessageWriter<DemandeEmbarquement>,
 ) {
     let mut demandes = Vec::new();
+    let ciel = Ciel::new(tick.0, &horloge, &meteo);
     for (u, m, ordre, mut trajet, mut intention, carburant, sante, dedans) in &mut unites {
         let Some(t) = catalogue.unite(u.genre) else { continue };
         // Entrée dans un bâtiment : elle ne bouge plus (B-02).
@@ -1149,7 +1162,11 @@ fn reconcilier(
                         }
                         // Le pas porte la vitesse permise : hors route, celle de l'unité ; sur la route,
                         // celle de sa classe d'itinéraire, bornée par la sienne.
-                        vers(m.pos, p.pos, if debandade { p.vitesse.max(t.vitesse_course) } else { p.vitesse })
+                        let vitesse = if debandade { p.vitesse.max(t.vitesse_course) } else { p.vitesse };
+                        // La boue, la neige et le verglas ralentissent les véhicules (A-11).
+                        let classe = t.vehicule.as_ref().and(catalogue.itineraire(t.itineraire));
+                        let allure = classe.map_or(1.0, |c| c.allure(p.revetu, &ciel.meteo(m.pos)));
+                        vers(m.pos, p.pos, vitesse * allure)
                     }
                     // Arrivée : l'état désiré reste. Poussée loin, l'unité refait son itinéraire.
                     (None, Some(a)) if m.pos.distance(a) > ECART_REPLANIFIER => {
@@ -1173,6 +1190,17 @@ fn reconcilier(
 /// Le trajet vers `but` est fini (ou n'a pas de chemin).
 fn trajet_fini(t: &Trajet, but: Pos) -> bool {
     t.pour == Some(but) && (t.echec || t.pas.is_empty())
+}
+
+/// Dit au chef qui suit un parcours où en sont celles qui rejoignent un point (D-02).
+pub(crate) fn relever_marches(
+    unites: Query<(&Unite, &Ordre, &Trajet), With<Mobile>>,
+    mut marches: MessageWriter<Marche>,
+) {
+    marches.write_batch(unites.iter().filter_map(|(u, o, t)| match *o {
+        Ordre::Rejoindre { but } => Some(Marche { numero: u.numero, arrivee: trajet_fini(t, but) }),
+        _ => None,
+    }));
 }
 
 /// Arrivé à un dépôt (position, rayon) par le trajet vers `but` : dans son rayon, près du centre

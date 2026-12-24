@@ -56,7 +56,7 @@ pub fn poser_tick(tick: u64) {
 }
 
 /// Types de messages du serveur, dans l'ordre de leur octet de tête (`S_*` de `beta1-common`).
-const MESSAGES_SERVEUR: [&str; 27] = [
+const MESSAGES_SERVEUR: [&str; 30] = [
     "autre",
     "welcome",
     "rejected",
@@ -84,6 +84,9 @@ const MESSAGES_SERVEUR: [&str; 27] = [
     "votes",
     "accuse_demande",
     "dissuasion",
+    "coupures",
+    "ordre_perdu",
+    "actives",
 ];
 /// Types de messages des clients (`C_*` de `beta1-common`).
 const MESSAGES_CLIENT: [&str; 8] = ["autre", "hello", "vue", "ordre", "suivre", "ordre_formation", "demander", "voter"];
@@ -565,7 +568,11 @@ mod tests {
 
     #[test]
     fn les_noms_des_messages_suivent_le_protocole() {
-        use beta1_common::protocol::ServerMessage;
+        use beta1_common::geo::TileId;
+        use beta1_common::protocol::{ActivesVues, ServerMessage};
+        // Le dernier type du protocole : la table n'en oublie aucun.
+        let m = ServerMessage::Actives(ActivesVues::autour(TileId { ix: 0, iy: 0 }, |_| false)).encode();
+        assert_eq!((MESSAGES_SERVEUR.len(), MESSAGES_SERVEUR.last()), (usize::from(m[0]) + 1, Some(&"actives")));
         let m = ServerMessage::Votes { tick: 1, votes: Vec::new() }.encode();
         assert_eq!(MESSAGES_SERVEUR[usize::from(m[0])], "votes");
         let m = ServerMessage::Alertes { tick: 1, alertes: Vec::new() }.encode();

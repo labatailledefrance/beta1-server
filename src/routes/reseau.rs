@@ -129,6 +129,8 @@ pub struct PointRoute {
     pub pos: Pos,
     /// Vitesse permise sur le tronçon qui y mène (m/s).
     pub vitesse: f32,
+    /// Le tronçon qui y mène a une chaussée revêtue.
+    pub revetue: bool,
 }
 
 impl Reseau {
@@ -434,14 +436,17 @@ impl Topologie {
         let g = &self.graphe;
         let (ex, ey) = (x.arete as usize, y.arete as usize);
         let mut out = Vec::new();
-        let vitesse = |e: usize, arc: usize| (g.length_mm[e] as f32 / w[arc].max(1) as f32).clamp(0.5, 40.0);
-        let mut pousser = |q: [f64; 2], v: f32| {
+        let voie = |e: usize, arc: usize| {
+            let v = (g.length_mm[e] as f32 / w[arc].max(1) as f32).clamp(0.5, 40.0);
+            (v, classes::revetue(g.attrs[e].nature))
+        };
+        let mut pousser = |q: [f64; 2], (vitesse, revetue): (f32, bool)| {
             let pos = depuis_absolue(q[0] / 16.0, q[1] / 16.0);
-            out.push(PointRoute { pos, vitesse: v });
+            out.push(PointRoute { pos, vitesse, revetue });
         };
         let pt = |q: &[i32; 2]| [f64::from(q[0]), f64::from(q[1])];
         let px = g.edge_points(ex);
-        let vx = vitesse(ex, 2 * ex + usize::from(!vers_v));
+        let vx = voie(ex, 2 * ex + usize::from(!vers_v));
         pousser(x.point, vx);
         if direct {
             if vers_v {
@@ -457,7 +462,7 @@ impl Topologie {
             }
             for &arc in arcs {
                 let e = arc as usize / 2;
-                let v = vitesse(e, arc as usize);
+                let v = voie(e, arc as usize);
                 let p = g.edge_points(e);
                 if arc % 2 == 0 {
                     p.iter().skip(1).for_each(|q| pousser(pt(q), v));
@@ -466,14 +471,14 @@ impl Topologie {
                 }
             }
             let py = g.edge_points(ey);
-            let vy = vitesse(ey, 2 * ey + usize::from(!depuis_u));
+            let vy = voie(ey, 2 * ey + usize::from(!depuis_u));
             if depuis_u {
                 py[1..=y.segment].iter().for_each(|q| pousser(pt(q), vy));
             } else {
                 py[y.segment + 1..py.len().saturating_sub(1)].iter().rev().for_each(|q| pousser(pt(q), vy));
             }
         }
-        let vy = vitesse(ey, 2 * ey + usize::from(!depuis_u));
+        let vy = voie(ey, 2 * ey + usize::from(!depuis_u));
         pousser(y.point, vy);
         out
     }

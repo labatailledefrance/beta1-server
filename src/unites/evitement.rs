@@ -226,15 +226,8 @@ pub fn eviter(
             if let Some(fin) = fin {
                 let s_jonction = (fin + g.longueur / 2.0 + DEVANT).min(total);
                 let jonction = m.pos.offset(point_a(&points, s_jonction));
-                let base = grille.get_or_insert_with(|| {
-                    Grille::new(
-                        actives
-                            .0
-                            .iter()
-                            .filter_map(|(id, &e)| tiles.get(e).ok().map(|t| (*id, t.terrain.clone())))
-                            .collect(),
-                    )
-                });
+                let base = grille
+                    .get_or_insert_with(|| Grille::active(&actives, |e| tiles.get(e).ok().map(|t| t.terrain.clone())));
                 let mut gr = base.clone();
                 gr.bloquer(cases_bloquees(m.pos, &genes));
                 let detour = gr
@@ -242,9 +235,11 @@ pub fn eviter(
                     // Un détour qui fait le tour du pâté de maisons ne vaut pas mieux que l'attente.
                     .filter(|d| longueur(m.pos, d) <= 3.0 * s_jonction + 30.0);
                 if let Some(detour) = detour {
-                    let vitesse = trajet.pas.front().map_or(type_unite.vitesse_marche, |p| p.vitesse);
+                    let (vitesse, revetu) =
+                        trajet.pas.front().map_or((type_unite.vitesse_marche, false), |p| (p.vitesse, p.revetu));
                     let vitesse = vitesse.min(type_unite.vitesse_marche);
-                    let mut pas: VecDeque<Pas> = detour.into_iter().map(|pos| Pas { pos, vitesse }).collect();
+                    let detour = detour.into_iter().map(|pos| Pas { pos, vitesse, revetu });
+                    let mut pas: VecDeque<Pas> = detour.collect();
                     pas.extend(
                         trajet
                             .pas

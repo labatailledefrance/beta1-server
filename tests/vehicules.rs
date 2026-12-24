@@ -8,7 +8,7 @@ use std::path::Path;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::Consigne;
+use beta1_common::protocol::{Consigne, MeteoLocale};
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::determinisme::StateHash;
@@ -207,6 +207,39 @@ fn a_sec_il_s_arrete_puis_fait_le_plein_au_depot() {
     assert_eq!(c2.litres, 400.0);
     assert!(m2.pos.distance(m.pos) < 1.0, "immobile pendant le plein");
     jusqu_a(&mut a, 4000, |a| vehicule(a, GRIFFON).0.pos.distance(but) < 1.0);
+}
+
+/// Sous une forte pluie, les roues s'enlisent hors route ; à pied, on marche du même pas (A-11).
+#[test]
+fn la_pluie_ralentit_les_roues_hors_route() {
+    // Vitesses les plus hautes du VBCI et du fusilier 1, sur 100 m hors route.
+    let vitesses = |m: MeteoLocale| {
+        let mut a = monde(2);
+        commun::meteo(&mut a, m);
+        for (n, local) in [(VBCI, [100.0, 100.0]), (1, [-50.0, 60.0])] {
+            ordonner(&mut a, vec![n], Consigne::Rejoindre { but: Pos { tile: T, local } });
+        }
+        let mut max = [0.0f32; 2];
+        for _ in 0..120 {
+            app::avancer_de(&mut a, 1);
+            for (u, m) in a.world_mut().query::<(&Unite, &Mobile)>().iter(a.world()) {
+                let v = m.vitesse[0].hypot(m.vitesse[1]);
+                match u.numero {
+                    VBCI => max[0] = max[0].max(v),
+                    1 => max[1] = max[1].max(v),
+                    _ => {}
+                }
+            }
+        }
+        max
+    };
+    let (sec, averse) = (vitesses(MeteoLocale::CALME), vitesses(MeteoLocale { pluie: 80, ..MeteoLocale::CALME }));
+    let c = commun::base();
+    let vbci = c.unites().iter().find(|u| u.id == "vbci").unwrap();
+    let part = c.itineraire(vbci.itineraire).unwrap().pluie;
+    assert!(part < 1.0 && sec[0] > 5.0 && sec[1] > 1.0, "{sec:?}");
+    assert!((averse[0] / sec[0] - part).abs() < 0.02, "{sec:?} {averse:?}");
+    assert!((averse[1] - sec[1]).abs() < 1e-3, "{sec:?} {averse:?}");
 }
 
 #[test]

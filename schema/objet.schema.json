@@ -407,6 +407,11 @@
           "maximum": 1000000.0,
           "minimum": 1.0
         },
+        "vision_nocturne": {
+          "description": "Ses tireurs ont une optique de nuit ; armé, il a l'une ou l'autre : elle, ou `vue_de_nuit`.",
+          "type": "boolean",
+          "default": false
+        },
         "vitesse": {
           "description": "Vitesse de croisière (km/h).",
           "type": "number",
@@ -426,6 +431,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/VoilureFixe"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vue_de_nuit": {
+          "description": "Vue de ses tireurs la nuit, sans optique : `[aeronef.vue_de_nuit]`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VueDeNuit"
             },
             {
               "type": "null"
@@ -1301,6 +1317,17 @@
             }
           ]
         },
+        "fosse": {
+          "description": "Fosse commune : elle reçoit les corps (A-16), jusqu'à être pleine ; on ne la démonte pas.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FosseCommune"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "franchissable": {
           "description": "Bâtie, elle ne ferme pas le passage et ne coupe pas la vue (filet de camouflage,\nemplacement d'avion).",
           "type": "boolean",
@@ -1988,6 +2015,47 @@
         "y"
       ]
     },
+    "FosseCommune": {
+      "description": "Ce qu'une fosse commune a de plus qu'une autre construction (A-16) : un incinérateur sans feu ni\nfumée, qui pèse moins sur le moral, mais se remplit.",
+      "type": "object",
+      "properties": {
+        "capacite": {
+          "description": "Corps qu'elle reçoit au plus.",
+          "type": "integer",
+          "format": "uint32",
+          "maximum": 1000000,
+          "minimum": 1
+        },
+        "debit": {
+          "description": "Corps mis en terre par heure, au plus.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 0.1
+        },
+        "moral": {
+          "description": "Moral perdu par ses équipes, en multiple de `moral_corps_par_heure` (objet `sante`).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "portee": {
+          "description": "Distance où ses équipes cherchent les corps, dans sa commune (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 50000.0,
+          "minimum": 10.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "capacite",
+        "debit",
+        "portee",
+        "moral"
+      ]
+    },
     "Fret": {
       "description": "Fret d'un véhicule logistique (D-05). Valeurs publiques approchées, à vérifier (D-06).",
       "type": "object",
@@ -2431,6 +2499,20 @@
           "maximum": 10000.0,
           "minimum": 0.1
         },
+        "fumee": {
+          "description": "Portée de sa fumée par temps calme, tant qu'il brûle (m) : elle attire les zombies.",
+          "type": "number",
+          "format": "double",
+          "maximum": 20000.0,
+          "minimum": 0.0
+        },
+        "moral": {
+          "description": "Moral perdu par ses équipes, en multiple de `moral_corps_par_heure` (objet `sante`).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
         "portee": {
           "description": "Distance où ses équipes cherchent les corps, dans sa commune (m).",
           "type": "number",
@@ -2442,7 +2524,9 @@
       "additionalProperties": false,
       "required": [
         "debit",
-        "portee"
+        "portee",
+        "fumee",
+        "moral"
       ]
     },
     "Inventaire": {
@@ -2514,6 +2598,20 @@
           "description": "Masse et gabarit.",
           "$ref": "#/$defs/Gabarit"
         },
+        "neige_sur_route": {
+          "description": "Part de sa vitesse qui lui reste sur une chaussée revêtue sous une forte neige ou le verglas.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.05
+        },
+        "pluie_hors_route": {
+          "description": "Part de sa vitesse qui lui reste sous une forte pluie hors des chaussées revêtues.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.05
+        },
         "vitesses": {
           "description": "Vitesse maximale par nature de route.",
           "$ref": "#/$defs/Vitesses"
@@ -2523,7 +2621,9 @@
       "required": [
         "gabarit",
         "chenille",
-        "vitesses"
+        "vitesses",
+        "pluie_hors_route",
+        "neige_sur_route"
       ]
     },
     "LargageFret": {
@@ -3474,7 +3574,7 @@
           "minimum": 0.0
         },
         "moral_corps_par_heure": {
-          "description": "Moral perdu par heure de manipulation des corps.",
+          "description": "Moral perdu par heure de manipulation des corps ; un site de traitement le multiplie.",
           "type": "number",
           "format": "double",
           "maximum": 10.0,
@@ -4947,6 +5047,11 @@
             }
           ]
         },
+        "vision_nocturne": {
+          "description": "Vision ou optique de nuit : il voit la nuit comme le jour. Armé, il a l'une ou l'autre :\nelle, ou `vue_de_nuit`.",
+          "type": "boolean",
+          "default": false
+        },
         "vitesse_course": {
           "description": "Vitesse de course, ou maximale (m/s).",
           "type": "number",
@@ -4960,6 +5065,17 @@
           "format": "double",
           "maximum": 100.0,
           "minimum": 0.1
+        },
+        "vue_de_nuit": {
+          "description": "Vue la nuit sans optique : `[unite.vue_de_nuit]`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VueDeNuit"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -5248,6 +5364,31 @@
         "gabarit"
       ]
     },
+    "VueDeNuit": {
+      "description": "Vue la nuit, par temps clair, sans optique ; entre les deux, la lune.",
+      "type": "object",
+      "properties": {
+        "noire": {
+          "description": "Par nuit noire (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 1.0
+        },
+        "pleine_lune": {
+          "description": "Sous la pleine lune (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "noire",
+        "pleine_lune"
+      ]
+    },
     "Zombie": {
       "description": "Paramètres d'un type de zombie. Valeurs de départ : celles de P-26.",
       "type": "object",
@@ -5343,6 +5484,13 @@
           "maximum": 3600.0,
           "minimum": 0.05
         },
+        "migration": {
+          "description": "Part des zombies d'une tile inerte qui passent à la tile voisine, par minute, vers un bruit ou une fumée à leur portée.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
         "morsure_interieur": {
           "description": "Chance, par seconde, qu'un zombie entré dans un bâtiment occupé y expose un humain (B-02).",
           "type": "number",
@@ -5393,7 +5541,7 @@
           "minimum": 0.1
         },
         "rayon_fumee": {
-          "description": "Distance sous laquelle une fumée l'attire (m).",
+          "description": "Distance sous laquelle la fumée d'un incendie l'attire, par temps calme (m).",
           "type": "number",
           "format": "double",
           "maximum": 20000.0,
@@ -5420,6 +5568,13 @@
           "maximum": 1000.0,
           "minimum": 1.0
         },
+        "vent_fumee": {
+          "description": "Vent (m/s) à partir duquel une fumée porte deux fois plus loin sous le vent, et plus du tout contre lui.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
+        },
         "vitesse_course": {
           "description": "Vitesse de course, en chasse (m/s).",
           "type": "number",
@@ -5433,6 +5588,20 @@
           "format": "double",
           "maximum": 5.0,
           "minimum": 0.05
+        },
+        "vue_nuit_noire": {
+          "description": "Distance de vue par nuit noire (m) ; son ouïe ne change pas.",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 1.0
+        },
+        "vue_pleine_lune": {
+          "description": "Distance de vue la nuit sous la pleine lune (m), par temps clair ; au moins celle de la nuit noire.",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 1.0
         }
       },
       "additionalProperties": false,
@@ -5447,6 +5616,8 @@
         "portee_vue",
         "portee_vue_ville",
         "bati_ville",
+        "vue_nuit_noire",
+        "vue_pleine_lune",
         "rayon_odorat",
         "perception_errance",
         "perception_chasse",
@@ -5454,6 +5625,8 @@
         "rayon_relais",
         "fraicheur_alerte",
         "rayon_fumee",
+        "vent_fumee",
+        "migration",
         "duree_attirance",
         "rayon_contact",
         "delai_zombification",

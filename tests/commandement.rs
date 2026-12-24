@@ -1,5 +1,5 @@
 //! Commandement (D-01) : une compagnie posée par le scénario, ordres décomposés par le chef,
-//! ordre propre, détacher et rattacher, déterminisme.
+//! ordre propre, détacher et rattacher, parcours (D-02), déterminisme.
 
 mod commun;
 
@@ -7,8 +7,9 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{Echelon, FormationInitiale};
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::Consigne;
+use beta1_common::protocol::{Consigne, Parcours};
 use beta1_server::app::{self, Monde};
+use beta1_server::commandement::parcours::{ParcoursSuivis, Suites};
 use beta1_server::commandement::{Cible, OrdreRecu, Organigramme, OrganigrammeVu};
 use beta1_server::determinisme::StateHash;
 use beta1_server::unites::{DELAI_CHEMIN, MAX_LANCEMENTS, Ordre, Trajet, Unite};
@@ -211,6 +212,103 @@ fn detacher_puis_rattacher() {
     ordonner(&mut a, Cible::Formation(0), Consigne::Rattacher { formation: 1 });
     ordonner(&mut a, Cible::Formation(1), Consigne::Rattacher { formation: 5 });
     assert_eq!(a.world().resource::<Organigramme>().formations, avant.formations);
+}
+
+/// Points d'un parcours autour du centre, à 25 m les uns des autres.
+fn points() -> Vec<Pos> {
+    [[0.0, 25.0], [25.0, 25.0], [25.0, 0.0]].map(|d| CENTRE.offset(d)).to_vec()
+}
+
+/// Rangs des `combien` prochains points de passage où l'unité `n` est envoyée, au plus près de ses
+/// buts successifs.
+fn passages(a: &mut App, n: u32, combien: usize) -> Vec<usize> {
+    let (mut vus, mut dernier) = (Vec::new(), None);
+    for _ in 0..150 * combien {
+        let b = unites(a).iter().find(|(u, _)| u.numero == n).map(|(_, o)| but(o)).unwrap();
+        if dernier != Some(b) {
+            dernier = Some(b);
+            let p = points();
+            vus.push((0..p.len()).min_by(|&i, &j| p[i].distance(b).total_cmp(&p[j].distance(b))).unwrap());
+        }
+        if vus.len() == combien {
+            return vus;
+        }
+        app::avancer_de(a, 20);
+    }
+    panic!("{combien} points attendus, {vus:?} passés");
+}
+
+#[test]
+fn un_parcours_point_par_point_puis_en_boucle() {
+    let mut a = monde(2);
+    let g = membres(&mut a, 2);
+    let parcourir = |boucle| Consigne::Parcourir(Parcours { points: points(), boucle });
+    // Une fois : le dernier point n'est plus qu'un ordre de rejoindre.
+    ordonner(&mut a, Cible::Unites(g[..2].to_vec()), parcourir(false));
+    assert_eq!(a.world().resource::<Suites>().0[&g[0]].points, points()[1..]);
+    assert_eq!(passages(&mut a, g[0], 3), [0, 1, 2]);
+    assert!(a.world().resource::<ParcoursSuivis>().0.is_empty());
+    assert!(a.world().resource::<Suites>().0.is_empty());
+    // En boucle : du dernier, on revient au premier.
+    ordonner(&mut a, Cible::Unites(g[..2].to_vec()), parcourir(true));
+    assert_eq!(passages(&mut a, g[0], 4), [0, 1, 2, 0]);
+    assert_eq!(a.world().resource::<ParcoursSuivis>().0.len(), 1);
+}
+
+#[test]
+fn un_autre_ordre_fait_quitter_le_parcours() {
+    let mut a = monde(2);
+    let suivis =
+        |a: &App| -> Vec<Cible> { a.world().resource::<ParcoursSuivis>().0.iter().map(|s| s.cible.clone()).collect() };
+    let parcourir = || Consigne::Parcourir(Parcours { points: points(), boucle: true });
+    let (g, h) = (membres(&mut a, 2), membres(&mut a, 3));
+    ordonner(&mut a, Cible::Unites(g[..3].to_vec()), parcourir());
+    // Une seule reçoit un autre ordre : les autres continuent.
+    ordonner(&mut a, Cible::Unites(vec![g[0]]), Consigne::Tenir);
+    assert_eq!(suivis(&a), [Cible::Unites(g[1..3].to_vec())]);
+    // La section (1) part à son tour : elle emmène tout son monde, et sa suite est montrée.
+    ordonner(&mut a, Cible::Formation(1), parcourir());
+    assert_eq!(suivis(&a), [Cible::Formation(1)]);
+    app::avancer_de(&mut a, 1);
+    assert!(a.world().resource::<Suites>().0.contains_key(&h[0]));
+    // Un ordre à l'un de ses groupes : il la quitte, elle continue sans lui.
+    ordonner(&mut a, Cible::Formation(3), Consigne::Tenir);
+    app::avancer_de(&mut a, 1);
+    assert_eq!(suivis(&a), [Cible::Formation(1)]);
+    let suites = a.world().resource::<Suites>().0.clone();
+    assert!(!suites.contains_key(&h[0]) && suites.contains_key(&g[0]));
+    // Un ordre à la compagnie remplace tout.
+    ordonner(&mut a, Cible::Formation(0), Consigne::Tenir);
+    assert!(suivis(&a).is_empty());
+    assert!(unites(&mut a).iter().all(|(_, o)| *o == Ordre::Tenir));
+}
+
+/// Une section en patrouille : la même partie à 1 et 4 threads, et reprise d'un instantané.
+#[test]
+fn une_section_patrouille_et_reprend() {
+    let jouer = |threads: usize| {
+        let m = depart("compagnie-infanterie");
+        let (publication, scenario) = (m.publication.clone(), m.scenario.clone());
+        let mut a = app::app(m, threads, false);
+        app::avancer_de(&mut a, 40);
+        let consigne = Consigne::Parcourir(Parcours { points: points(), boucle: true });
+        ordonner(&mut a, Cible::Formation(1), consigne);
+        let mut secondes = 0;
+        while a.world().resource::<ParcoursSuivis>().0[0].etape == 0 {
+            app::avancer_de(&mut a, 20);
+            secondes += 1;
+            assert!(secondes < 200, "toujours au premier point");
+        }
+        (a, publication, scenario)
+    };
+    let (mut a, publication, scenario) = jouer(1);
+    let (b, ..) = jouer(4);
+    assert_eq!(a.world().resource::<StateHash>().0, b.world().resource::<StateHash>().0);
+    let reprise = Some(commun::instantane(&mut a));
+    let mut b = app::app(Monde { catalogue: commun::base(), publication, scenario, reprise }, 4, false);
+    app::verifier(&mut b).unwrap();
+    commun::avancer_ensemble(&mut a, &mut b, 200);
+    assert_eq!(a.world().resource::<ParcoursSuivis>(), b.world().resource::<ParcoursSuivis>());
 }
 
 #[test]

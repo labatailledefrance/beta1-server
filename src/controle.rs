@@ -155,7 +155,7 @@ fn repartir_dans(compte: &mut [u64], n: u32, f: &[(u32, u32)], signe: i64) {
 
 /// Zombies des tiles inertes par commune : le départ, corrigé des tiles dont le compteur a changé,
 /// puis des tiles rangées, dont chaque zombie compte dans sa commune (A-19) tant que leur
-/// compteur est celui de leur rangée.
+/// compteur est celui de leur rangée, départs et arrivées compris.
 pub fn zombies_inertes(c: &CommunesJeu, stocks: &Stocks, rangees: &Rangees) -> Vec<u64> {
     let mut z = c.depart.clone();
     for k in stocks.ecarts() {
@@ -163,14 +163,14 @@ pub fn zombies_inertes(c: &CommunesJeu, stocks: &Stocks, rangees: &Rangees) -> V
         repartir_dans(&mut z, stocks.au_depart(k), f, -1);
         repartir_dans(&mut z, stocks.n(k), f, 1);
     }
-    for (t, r) in rangees.toutes() {
-        let Some(k) = c.rang(*t) else { continue };
+    for (t, total, communes) in rangees.par_commune() {
+        let Some(k) = c.rang(t) else { continue };
         let (Some(f), n) = (c.fragments.get(k), stocks.n(k)) else { continue };
-        if r.total() != n {
+        if total != n {
             continue;
         }
         repartir_dans(&mut z, n, f, -1);
-        for &(code, nb) in &r.communes {
+        for (code, nb) in communes {
             if let Some(i) = c.indice(code) {
                 z[i] += u64::from(nb);
             }
@@ -344,7 +344,11 @@ fn calculer(
             mairies[k] = true;
         }
     }
-    let incinerateurs: std::collections::BTreeSet<u32> = constructions.iter().filter_map(|x| x.commune).collect();
+    let incinerateurs: std::collections::BTreeSet<u32> = constructions
+        .iter()
+        .filter(|x| catalogue.construction(x.genre).is_some_and(crate::constructions::est_incinerateur))
+        .filter_map(|x| x.commune)
+        .collect();
     let communes = (0..n)
         .map(|k| {
             let e = EtatCommune {

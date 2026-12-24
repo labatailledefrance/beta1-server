@@ -9,6 +9,8 @@ itineraire = "blinde"
 vitesse_marche = 11.1
 vitesse_course = 27.8
 modele = "vbci"
+# Optiques jour/nuit (A-11).
+vision_nocturne = true
 
 # 150 prêts au tir, le reste en caisse.
 [[unite.armes]]

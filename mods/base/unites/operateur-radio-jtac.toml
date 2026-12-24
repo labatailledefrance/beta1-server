@@ -9,6 +9,8 @@ vitesse_course = 3.5
 modele = "soldat-radio"
 # Désignateur laser et jumelles : il guide à 3 km (m).
 guidage = 3000.0
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
 
 # Dotation : dix chargeurs de 30 (à vérifier).
 [[unite.armes]]

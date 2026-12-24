@@ -9,6 +9,8 @@ itineraire = "blinde"
 vitesse_marche = 11.1
 vitesse_course = 25.0
 modele = "vcp"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
 
 # Calibre à vérifier.
 [[unite.armes]]

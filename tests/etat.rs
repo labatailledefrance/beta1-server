@@ -53,6 +53,7 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "actions::ActionsEnCours",
     "alertes::Alertes",
     "commandement::OrganigrammeVu",
+    "commandement::parcours::Suites",
     "constructions::VueConstructions",
     "controle::Controle",
     "routes::vue::VueCoupures",
