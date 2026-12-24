@@ -275,7 +275,17 @@ mod tests {
     use super::*;
 
     fn classe(id: &str, largeur_dm: u16, chenille: bool) -> ClasseItineraire {
-        ClasseItineraire { id: id.into(), masse_t: 10, largeur_dm, hauteur_dm: 30, chenille, vmax: [50; 7] }
+        let (pluie, neige) = (1.0, 1.0);
+        ClasseItineraire {
+            id: id.into(),
+            masse_t: 10,
+            largeur_dm,
+            hauteur_dm: 30,
+            chenille,
+            vmax: [50; 7],
+            pluie,
+            neige,
+        }
     }
 
     #[test]

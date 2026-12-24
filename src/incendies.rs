@@ -63,7 +63,7 @@ pub mod eclair;
 /// Humidité de l'air (%) à laquelle le feu va à pleine vitesse.
 const HUMIDITE_SECHE: f32 = 20.0;
 /// Pluie (mm/h) au-delà de laquelle le feu ne se propage plus et les cases en feu s'éteignent.
-pub const PLUIE_EXTINCTION: f32 = 4.0;
+pub const PLUIE_EXTINCTION: f32 = beta1_common::protocol::PLUIE_FORTE;
 /// Écart de vitesse d'une case à l'autre (fraction) : un front irrégulier.
 const ECART: f32 = 0.3;
 /// Période de la fumée et de l'extinction par la pluie (ticks) : 1 s.

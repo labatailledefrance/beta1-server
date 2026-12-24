@@ -333,9 +333,7 @@ pub fn mettre_a_jour(
             }
             continue;
         }
-        let grille = Grille::new(
-            actives.0.iter().filter_map(|(id, &e)| tiles.get(e).ok().map(|(a, _)| (*id, a.terrain.clone()))).collect(),
-        );
+        let grille = Grille::active(&actives, |e| tiles.get(e).ok().map(|(a, _)| a.terrain.clone()));
         // Un but sur un mur ou dans un bâtiment : la case praticable la plus proche.
         let sources: BTreeSet<[i32; 2]> =
             buts.into_values().filter_map(|p| grille.case_proche(p, ACCROCHE, P_ZOMBIE)).map(case_globale).collect();

@@ -9,6 +9,8 @@ itineraire = "char"
 vitesse_marche = 11.1
 vitesse_course = 19.4
 modele = "leclerc-xlr"
+# Optiques jour/nuit (A-11).
+vision_nocturne = true
 
 # 22 au chargeur automatique et 18 en caisse.
 [[unite.armes]]

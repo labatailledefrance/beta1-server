@@ -16,6 +16,9 @@ portee_vue = 800.0
 portee_vue_ville = 400.0
 # Un cinquième du sol bâti : une ville. Hypothèse, à régler en jeu.
 bati_ville = 0.2
+# La nuit, par temps clair (A-11) : hypothèses, celles d'un homme sans optique ; son ouïe ne change pas.
+vue_nuit_noire = 50.0
+vue_pleine_lune = 150.0
 rayon_odorat = 10.0
 perception_errance = 1.0
 perception_chasse = 0.25

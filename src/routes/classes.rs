@@ -29,6 +29,11 @@ fn separee(nature: u8) -> bool {
 
 /// Nature à partir de laquelle la voie n'est pas revêtue : route empierrée, chemin.
 const EMPIERREE: u8 = 5;
+/// Une voie de cette nature a une chaussée revêtue : la pluie n'y fait pas de boue (A-11).
+pub fn revetue(nature: u8) -> bool {
+    nature < EMPIERREE
+}
+
 /// En deçà (km/h), la vitesse de la BD TOPO est convenue : elle détourne les voitures d'une rue
 /// piétonne ou d'une voie privée, elle ne dit pas à quelle vitesse on peut y rouler.
 const VITESSE_CONVENUE: u8 = 20;
@@ -116,7 +121,7 @@ pub fn refus(c: &ClasseItineraire, a: &RoadAttr, o: Option<&Structure>) -> Refus
 pub fn vitesse(c: &ClasseItineraire, a: &RoadAttr) -> u16 {
     let classe = c.vmax[a.nature.min(6) as usize];
     let v = match a.speed {
-        _ if a.nature >= EMPIERREE => classe,
+        _ if !revetue(a.nature) => classe,
         0 => vitesse_defaut(a),
         v => u16::from(v.max(VITESSE_CONVENUE)),
     };
@@ -162,6 +167,8 @@ mod tests {
             hauteur_dm: 36,
             chenille: false,
             vmax: [90, 90, 80, 60, 40, 30, 20],
+            pluie: 1.0,
+            neige: 1.0,
         }
     }
 

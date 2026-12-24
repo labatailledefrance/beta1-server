@@ -7,6 +7,8 @@ itineraire = "pieton"
 vitesse_marche = 1.4
 vitesse_course = 3.5
 modele = "soldat-forces-speciales"
+# Équipement de vision nocturne (A-11).
+vision_nocturne = true
 
 # Dotation : dix chargeurs de 30 (à vérifier).
 [[unite.armes]]

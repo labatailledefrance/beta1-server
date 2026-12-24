@@ -214,7 +214,7 @@ fn router(
             }
             let points = c.calcul.resultat();
             let vitesse = catalogue.navire(n.genre).map_or(0.0, |t| t.vitesse);
-            let pas = points.map(|p| p.into_iter().map(|pos| Pas { pos, vitesse }).collect::<Vec<_>>());
+            let pas = points.map(|p| p.into_iter().map(|pos| Pas { pos, vitesse, revetu: false }).collect::<Vec<_>>());
             if pas.is_none() {
                 info!("navire {} : pas de route vers son but", n.numero);
             }
@@ -228,7 +228,7 @@ fn router(
         if route::libre(&carte.0, gabarit, nage.pos, but) {
             let vitesse = catalogue.navire(n.genre).map_or(0.0, |t| t.vitesse);
             let version = trajet.version.wrapping_add(1);
-            trajet.0 = Trajet { version, ..Trajet::nouveau(but, Some(vec![Pas { pos: but, vitesse }])) };
+            trajet.0 = Trajet { version, ..Trajet::nouveau(but, Some(vec![Pas { pos: but, vitesse, revetu: false }])) };
             continue;
         }
         // L'ancienne route ne mène plus au but : il stoppe en attendant la nouvelle.
