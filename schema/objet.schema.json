@@ -160,6 +160,19 @@
       ]
     },
     {
+      "description": "Règles du feu : l'eau d'un bâtiment, la tempête de feu (A-06) ; un objet de ce genre.",
+      "type": "object",
+      "properties": {
+        "feu": {
+          "$ref": "#/$defs/Feu"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "feu"
+      ]
+    },
+    {
       "description": "Construction : un élément posé en chantier, bâti par des bâtisseurs (CONSTRUCTIONS.md).",
       "type": "object",
       "properties": {
@@ -365,6 +378,17 @@
           "format": "double",
           "maximum": 10000.0,
           "minimum": 1.0
+        },
+        "ecopage": {
+          "description": "Écopage d'un avion bombardier d'eau ; il lui faut un chargement d'eau.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Ecopage"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "envergure": {
           "description": "Envergure, ou diamètre du rotor (m).",
@@ -1085,8 +1109,26 @@
       "type": "object",
       "properties": {
         "charge": {
-          "description": "Sa charge : ce que fait son explosion (une par tête).",
-          "$ref": "#/$defs/Charge"
+          "description": "Sa charge : ce que fait son explosion (une par tête) ; sans elle, de l'eau.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Charge"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "eau": {
+          "description": "Eau ou retardant (A-06), au lieu d'une charge : elle mouille son point d'impact.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LargageEau"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "ecart_sans_guidage": {
           "description": "Écart de l'impact au point visé, au plus (m), sans JTAC à portée du point visé : au\nmoins la précision ; la précision par défaut.",
@@ -1147,8 +1189,7 @@
       "additionalProperties": false,
       "required": [
         "munition",
-        "precision",
-        "charge"
+        "precision"
       ]
     },
     "CategorieConstruction": {
@@ -1814,6 +1855,31 @@
         "tete"
       ]
     },
+    "Ecopage": {
+      "description": "Écopage (`[aeronef.ecopage]`) : l'avion refait son plein d'eau en rasant un plan d'eau.",
+      "type": "object",
+      "properties": {
+        "longueur": {
+          "description": "Longueur d'eau libre, en ligne droite, qu'il lui faut (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 4000.0,
+          "minimum": 100.0
+        },
+        "rayon": {
+          "description": "Distance au plus entre l'axe arrosé et le plan d'eau (km).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "longueur",
+        "rayon"
+      ]
+    },
     "ElementPlan": {
       "description": "Un élément d'un [`Plan`].",
       "type": "object",
@@ -1961,6 +2027,31 @@
         "gabarit"
       ]
     },
+    "Extinction": {
+      "description": "Eau d'une lance (munition d'une arme) : un coup est un litre, il vise les flammes et mouille son\npoint d'impact.",
+      "type": "object",
+      "properties": {
+        "duree": {
+          "description": "Durée pendant laquelle ce qui est mouillé ne prend plus feu (min).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1440.0,
+          "minimum": 0.0
+        },
+        "rayon": {
+          "description": "Rayon mouillé (m) : les flammes s'y éteignent.",
+          "type": "number",
+          "format": "double",
+          "maximum": 50.0,
+          "minimum": 0.1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rayon",
+        "duree"
+      ]
+    },
     "FacadeStyle": {
       "description": "Façades d'un style (B-02) : dessinées par le shader du client.",
       "type": "object",
@@ -2032,6 +2123,55 @@
         "vitres_brisees",
         "fenetres_murees",
         "balcons"
+      ]
+    },
+    "Feu": {
+      "description": "Règles communes du feu : l'eau d'un bâtiment, la tempête de feu (vents qui convergent vers un\nincendie dense et étendu).",
+      "type": "object",
+      "properties": {
+        "aspiration": {
+          "description": "Air aspiré par une surface en feu (1/s) : au bord d'un incendie de rayon R, un vent de sa moitié × R.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "densite": {
+          "description": "Part du sol en feu à partir de laquelle un carré de 250 m compte pour une tempête de feu.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.01
+        },
+        "eau_batiment": {
+          "description": "Eau qui éteint un bâtiment en feu (L par m² d'emprise).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 0.1
+        },
+        "surface": {
+          "description": "Surface d'un seul tenant, à cette densité, à partir de laquelle la tempête se lève (km²).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 0.01
+        },
+        "vent_max": {
+          "description": "Vent au plus que crée une tempête de feu (m/s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "eau_batiment",
+        "densite",
+        "surface",
+        "aspiration",
+        "vent_max"
       ]
     },
     "Formation": {
@@ -2750,6 +2890,52 @@
         "neige_sur_route"
       ]
     },
+    "LargageEau": {
+      "description": "Largage d'eau ou de retardant (`[bombe.eau]`) : il vole comme une bombe et mouille son point\nd'impact au lieu d'exploser.",
+      "type": "object",
+      "properties": {
+        "duree": {
+          "description": "Durée pendant laquelle ce qui est mouillé ne prend plus feu (min).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1440.0,
+          "minimum": 0.0
+        },
+        "hauteur": {
+          "description": "Hauteur à laquelle l'avion descend pour larguer (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 500.0,
+          "minimum": 10.0
+        },
+        "litres": {
+          "description": "Eau ou retardant pris au dépôt et versés par un largage (L) ; un avion en porte plusieurs.",
+          "type": "number",
+          "format": "double",
+          "maximum": 50000.0,
+          "minimum": 1.0
+        },
+        "rayon": {
+          "description": "Rayon mouillé (m) : les flammes s'y éteignent.",
+          "type": "number",
+          "format": "double",
+          "maximum": 50.0,
+          "minimum": 0.1
+        },
+        "retardant": {
+          "description": "Retardant : il laisse une trace rouge, et ne s'écope pas ; non par défaut.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rayon",
+        "duree",
+        "litres",
+        "hauteur"
+      ]
+    },
     "LargageFret": {
       "description": "Largage de fret en plateformes de largage lourd sous voile. Valeurs publiques\napprochées, à vérifier (D-06).",
       "type": "object",
@@ -3055,6 +3241,17 @@
           "default": 1.0,
           "maximum": 1.0,
           "minimum": 0.0
+        },
+        "extinction": {
+          "description": "Eau d'une lance à incendie (tir direct seulement) : elle vise les flammes et jamais un\nzombie ; toutes les munitions de l'arme en sont, ou aucune.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Extinction"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "incendiaire": {
           "description": "Munition incendiaire (lance-flammes, grenade incendiaire ; tir direct seulement) : au\nlieu d'abattre, elle enflamme le zombie touché (ceux de son rayon d'effet) et allume la\nvégétation au point d'impact ; non par défaut.",

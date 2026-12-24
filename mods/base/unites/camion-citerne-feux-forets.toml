@@ -1,0 +1,32 @@
+#:schema ../../../schema/objet.schema.json
+# Camion-citerne feux de forêts (documentation/game-elements/units/soutien/sapeurs-pompiers.md).
+# Porteur 4x4 tout-terrain, citerne de 4 000 L et lance : il va au feu hors des routes. Valeurs
+# publiques approchées, toutes à vérifier ; bruit, écart et vue : hypothèses, à régler en tests de
+# jeu (D-06).
+[unite]
+itineraire = "camion"
+# Hors route (25 km/h), puis sur la route au plus (90 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 6.9
+vitesse_course = 25.0
+modele = "camion-citerne-feux-forets"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+[[unite.armes]]
+arme = "lance-incendie"
+dotation = 4000
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "non-blinde"
+places = 3
+carburant = "f-34"
+# Litres ; consommation en L/100 km.
+reservoir = 200.0
+consommation = 45.0
+debit_plein = 100.0
+portee_bruit = 800.0
+ecart = 15.0
+# Gabarit au sol (m) : à vérifier.
+longueur = 7.2
+largeur = 2.5

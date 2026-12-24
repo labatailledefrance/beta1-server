@@ -13,6 +13,9 @@
 //! ([`crate::catalogue::TypeBombe::ecart_sans_guidage`]). Le JTAC ne déclenche rien : il rend
 //! précises les frappes ordonnées par le joueur.
 //!
+//! De l'**eau** ou du **retardant** (A-06) tombe de même, sans exploser : à l'impact, il mouille
+//! ([`Arrosage`]).
+//!
 //! Une arme **nucléaire** (ASMP-A, G-05) explose de même, en l'air ; elle n'active pas les tiles de
 //! son point d'impact (le feu brûle dans les inertes).
 //!
@@ -29,6 +32,7 @@ use beta1_common::rng::{hash3, uniform};
 use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdBombe};
 use crate::etat::Inscrire;
+use crate::incendies::eau::Arrosage;
 use crate::sante::Sante;
 use crate::tiles::{ActiverTile, PERIODE_DEMANDE};
 use crate::unites::{Mobile, ProchaineUnite, Unite};
@@ -133,7 +137,7 @@ impl Plugin for FrappesPlugin {
         app.inscrire_ressource::<BombesEnVol>("frappes.bombes").inscrire_ressource::<Bilan>("frappes.bilan");
         app.add_message::<Largage>().init_resource::<BombesEnVol>().init_resource::<Bilan>().add_systems(
             FixedUpdate,
-            (lancer, exploser).chain().in_set(Phase::Combat).in_set(Explosions).after(crate::unites::Tirs),
+            (lancer, arriver).chain().in_set(Phase::Combat).in_set(Explosions).after(crate::unites::Tirs),
         );
     }
 }
@@ -177,7 +181,9 @@ fn lancer(
         let pos = l.vise.offset([ecart * angle.cos(), ecart * angle.sin()]);
         let numero = prochain.0;
         prochain.0 += 1;
-        tirs.write(crate::explosions::Tir { pos, bombe: l.bombe, tick: tick.0 + ticks, id });
+        if b.eau.is_none() {
+            tirs.write(crate::explosions::Tir { pos, bombe: l.bombe, tick: tick.0 + ticks, id });
+        }
         en_vol.0.push(BombeEnVol {
             impact: tick.0 + ticks,
             pos,
@@ -207,20 +213,36 @@ fn lancer(
     if nouvelles {
         en_vol.0.sort_unstable_by_key(|b| (b.impact, b.id));
     }
-    // Les tiles des impacts restent demandées jusqu'à l'arrivée des bombes (A-01).
+    // Les tiles des impacts restent demandées jusqu'à l'arrivée des bombes (A-01) ; le feu et l'eau n'en
+    // réveillent pas.
     if tick.0.is_multiple_of(PERIODE_DEMANDE) {
-        let nucleaire = |b: &BombeEnVol| catalogue.bombe(b.bombe).is_some_and(|t| t.nucleaire.is_some());
+        let au_sol =
+            |b: &BombeEnVol| catalogue.bombe(b.bombe).is_some_and(|t| t.nucleaire.is_none() && t.eau.is_none());
         let voulues: std::collections::BTreeSet<_> =
-            en_vol.0.iter().filter(|b| !nucleaire(b)).map(|b| b.pos.normalized().tile).collect();
+            en_vol.0.iter().filter(|b| au_sol(b)).map(|b| b.pos.normalized().tile).collect();
         activer.write_batch(voulues.into_iter().map(ActiverTile));
     }
 }
 
-/// Les bombes arrivées quittent le vol : leur explosion a lieu ([`crate::explosions`]).
-fn exploser(tick: Res<Tick>, mut en_vol: ResMut<BombesEnVol>, mut bilan: ResMut<Bilan>) {
+/// Les bombes arrivées quittent le vol : leur explosion a lieu ([`crate::explosions`]) ; l'eau mouille.
+fn arriver(
+    (tick, catalogue): (Res<Tick>, Res<Catalogue>),
+    mut en_vol: ResMut<BombesEnVol>,
+    mut bilan: ResMut<Bilan>,
+    mut arrosages: MessageWriter<Arrosage>,
+) {
     let n = en_vol.0.iter().take_while(|b| b.impact <= tick.0).count();
-    en_vol.0.drain(..n);
-    bilan.explosions += n as u64;
+    if n == 0 {
+        return;
+    }
+    for b in en_vol.0.drain(..n) {
+        match catalogue.bombe(b.bombe).and_then(|t| t.eau) {
+            Some(e) => {
+                arrosages.write(Arrosage { pos: b.pos, litres: e.litres, extinction: e.extinction });
+            }
+            None => bilan.explosions += 1,
+        }
+    }
 }
 
 crate::etat::format::sauver_newtype!(BombesEnVol);

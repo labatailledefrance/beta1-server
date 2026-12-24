@@ -68,14 +68,13 @@ use beta1_common::protocol::{
     BATIE, C_BATISSEURS, C_MATERIAUX, Consigne, ConstructionVue, ConstructionsTile, ElementPose, INTACTE,
     MAX_MANQUES_TILE, ManqueChantier, RefusChantier, ZonePose,
 };
-use beta1_common::tile::sections::GRID;
 
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::{Inscrire, Rang, relever_entites, reprendre_entites};
 use crate::explosions::{Crateres, RemiseFaite};
 use crate::logistique::{Demande, Service};
-use crate::tiles::terrain::{CASE, Obstacle, a_pied};
+use crate::tiles::terrain::{Obstacle, a_pied};
 use crate::tiles::{Bloquer, Debloquer, FermerLu, MiseEnService, TerrainsLus, TileActive, TilesActives};
 use crate::unites::{OrdreJoueur, ProchaineUnite, ReceptionOrdres};
 
@@ -819,12 +818,6 @@ fn remettre_en_etat(
         faites.write(RemiseFaite { quoi, emprise });
         commands.entity(x).despawn();
     }
-}
-
-/// Centre de la case de 2 m `k` (`j * 500 + i`) de la tile `tile`.
-fn centre_de_case(tile: TileId, k: usize) -> Pos {
-    let (i, j) = ((k % GRID) as f32, (k / GRID) as f32);
-    Pos { tile, local: [(i + 0.5) * CASE - 500.0, (j + 0.5) * CASE - 500.0] }
 }
 
 /// Cases que ferme une construction bâtie, et ce qu'elle y oppose à la vue et aux zombies (A-05) :

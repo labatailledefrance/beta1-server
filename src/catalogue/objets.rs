@@ -22,6 +22,7 @@ mod bombes;
 mod combustibles;
 mod constructions;
 mod emballages;
+mod feu;
 mod grands_ouvrages;
 mod inventaire;
 mod marquage;
@@ -38,6 +39,7 @@ pub use constructions::{
     RemiseConstruction,
 };
 pub use emballages::{Emballage, Emballages};
+pub use feu::{Ecopage, Extinction, Feu, LargageEau};
 pub use grands_ouvrages::GrandOuvrage;
 pub use inventaire::{Contenance, Inventaire};
 pub use marquage::Marquage;
@@ -77,6 +79,8 @@ pub enum Objet {
     Ouvrage(Ouvrage),
     /// Combustible : comment brûle une classe de végétation (SYSTEMES, feu ; A-06).
     Combustible(Combustible),
+    /// Règles du feu : l'eau d'un bâtiment, la tempête de feu (A-06) ; un objet de ce genre.
+    Feu(Feu),
     /// Construction : un élément posé en chantier, bâti par des bâtisseurs (CONSTRUCTIONS.md).
     Construction(Construction),
     /// Style régional des bâtiments : teintes par matériau, par département (B-02).
@@ -122,6 +126,7 @@ impl Objet {
             Objet::Blindage(_) => "blindage",
             Objet::Ouvrage(_) => "ouvrage",
             Objet::Combustible(_) => "combustible",
+            Objet::Feu(_) => "feu",
             Objet::Construction(_) => "construction",
             Objet::Style(_) => "style",
             Objet::Marquage(_) => "marquage",
@@ -150,6 +155,7 @@ impl Objet {
             Objet::Blindage(b) => b.verifier(erreurs),
             Objet::Ouvrage(o) => o.verifier(erreurs),
             Objet::Combustible(c) => c.verifier(erreurs),
+            Objet::Feu(f) => f.verifier(erreurs),
             Objet::Construction(c) => c.verifier(erreurs),
             Objet::Style(s) => s.verifier(erreurs),
             Objet::Marquage(m) => m.verifier(erreurs),
@@ -1094,6 +1100,10 @@ pub struct MunitionArme {
     /// végétation au point d'impact ; non par défaut.
     #[serde(default)]
     pub incendiaire: bool,
+    /// Eau d'une lance à incendie (tir direct seulement) : elle vise les flammes et jamais un
+    /// zombie ; toutes les munitions de l'arme en sont, ou aucune.
+    #[serde(default)]
+    pub extinction: Option<Extinction>,
     /// Vitesse du projectile au départ (m/s) ; obligatoire au tir direct, interdite au tir
     /// indirect (l'obus vole comme une bombe). Le coup produit son effet à son arrivée, et les
     /// clients dessinent le projectile à cette vitesse. Valeurs publiques approchées.
@@ -1290,6 +1300,9 @@ pub struct Aeronef {
     /// Largage de son fret en plateformes sous voile (ordre Larguer) ; il lui faut du fret.
     #[serde(default)]
     pub largage: Option<LargageFret>,
+    /// Écopage d'un avion bombardier d'eau ; il lui faut un chargement d'eau.
+    #[serde(default)]
+    pub ecopage: Option<Ecopage>,
     /// Rayon (m) de sa reconnaissance en vol (drone) : les tiles à cette distance de son
     /// point d'observation s'activent ; 0 (par défaut) : aucune.
     #[serde(default)]
@@ -1512,6 +1525,9 @@ impl Aeronef {
                 erreurs.push("largage sans fret".to_owned());
             }
         }
+        if let Some(e) = &self.ecopage {
+            e.verifier(erreurs);
+        }
         if let Some(f) = &self.voilure_fixe {
             borne("voilure_fixe.vitesse_min", f.vitesse_min, 50.0, 1000.0, erreurs);
             borne("voilure_fixe.roulage", f.roulage, 10.0, 5000.0, erreurs);
@@ -1673,6 +1689,15 @@ impl Arme {
                 erreurs.push(format!("munitions[{k}].incendiaire : seulement pour le tir direct"));
             }
             borne(&format!("munitions[{k}].efficacite"), m.efficacite, 0.0, 1.0, erreurs);
+            if let Some(e) = &m.extinction {
+                e.verifier(&format!("munitions[{k}].extinction"), erreurs);
+                if m.incendiaire || m.rayon_effet > 0.0 || self.indirect.is_some() {
+                    erreurs.push(format!("munitions[{k}].extinction : ni incendiaire, ni explosive, au tir direct"));
+                }
+            }
+            if m.extinction.is_some() != self.munitions[0].extinction.is_some() {
+                erreurs.push("extinction : toutes les munitions d'une lance en ont une, ou aucune".to_owned());
+            }
             if self.munitions[..k].iter().any(|x| x.ressource == m.ressource) {
                 erreurs.push(format!("munition « {} » deux fois", m.ressource));
             }

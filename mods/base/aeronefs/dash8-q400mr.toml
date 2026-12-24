@@ -1,0 +1,44 @@
+#:schema ../../../schema/objet.schema.json
+# Dash 8 Q400 MR (documentation/game-elements/units/aerien/dash8.md) : gros bombardier d'eau ou de
+# retardant, rempli au sol. Il pose de longues lignes d'arrêt, puis rentre refaire son plein (A-06).
+# Le transport de passagers, son autre emploi, viendra plus tard. Valeurs publiques approchées,
+# toutes à vérifier ; hauteur, débit du plein et bruit : hypothèses, à régler en tests de jeu (D-06).
+[aeronef]
+# Croisière.
+vitesse = 600.0
+vitesse_verticale = 10.0
+hauteur_croisiere = 1500.0
+longueur = 32.8
+envergure = 28.4
+places = 0
+carburant = "f-34"
+# Environ 5 300 kg de carburant interne.
+reservoir = 6600.0
+consommation = 1300.0
+# Carburant, et eau ou retardant au sol.
+debit_plein = 1500.0
+portee_bruit = 6000.0
+modele = "dash8-q400mr"
+
+[aeronef.voilure_fixe]
+# Rotation et approche.
+vitesse_min = 215.0
+# Roulage au décollage et à l'atterrissage : à vérifier ; il lui faut une vraie piste, celle
+# d'Ouessant (environ 950 m) est trop courte.
+roulage = 1000.0
+virage = 4.0
+# Roulage au sol, entre son emplacement et la piste (km/h) : à vérifier.
+vitesse_roulage = 30.0
+# Gabarit des emplacements où il stationne (B-07).
+gabarit = "gros_porteur"
+
+# Une soute de 10 000 L, en vingt largages : le joueur choisit, posé, servi par un dépôt à portée.
+[[aeronef.chargements]]
+id = "retardant-20"
+bombe = "retardant"
+nombre = 20
+
+[[aeronef.chargements]]
+id = "eau-20"
+bombe = "eau"
+nombre = 20

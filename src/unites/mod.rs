@@ -88,6 +88,7 @@ pub mod evitement;
 pub mod explosions;
 pub mod flammes;
 mod instantane;
+mod lances;
 pub mod manutention;
 pub mod maree;
 mod refuge;
@@ -325,6 +326,14 @@ pub enum Ordre {
         /// Tick de l'ordre.
         depuis: u64,
     },
+    /// Éteindre le feu d'une zone (A-06) : l'état désiré est la zone, l'unité choisit elle-même les
+    /// flammes et sa place ([`lances`]).
+    Eteindre {
+        /// Centre de la zone.
+        zone: Pos,
+        /// Place d'où les arroser ; `None` : elle y est, ou n'a plus d'eau.
+        but: Option<Pos>,
+    },
     /// Dépanner le véhicule `vehicule` : l'atteler et le ramener à l'atelier ([`depannage`]).
     Depanner {
         /// Numéro du véhicule.
@@ -407,7 +416,7 @@ impl Ordre {
         match *self {
             Ordre::Tenir | Ordre::MissionDeFeu { .. } => None,
             Ordre::Rejoindre { but } | Ordre::Embarquer { but, .. } | Ordre::Entrer { but, .. } => Some(but),
-            Ordre::Batir { but, .. } | Ordre::Decontaminer { but, .. } => but,
+            Ordre::Batir { but, .. } | Ordre::Decontaminer { but, .. } | Ordre::Eteindre { but, .. } => but,
             Ordre::Charger { etape: Etape::VersA | Etape::VersB, but, .. } => but,
             Ordre::Charger { .. } => None,
             Ordre::Ravitailler { but, .. } | Ordre::TraiterCorps { but, .. } | Ordre::Approvisionner { but, .. } => but,
@@ -513,6 +522,7 @@ impl Plugin for UnitesPlugin {
         instantane::inscrire(app);
         maree::brancher(app);
         flammes::brancher(app);
+        lances::brancher(app);
         // Les groupes à déployer viennent de l'organigramme du départ (posé par l'`App`).
         app.init_resource::<GroupesEnAttente>()
             .init_resource::<ProchaineUnite>()
@@ -972,6 +982,9 @@ fn appliquer_ordres(
                     let Some(ordre) = depannage::ordre(&o.consigne, &catalogue, liste[k].1, tick.0) else { continue };
                     ordre
                 }
+                Consigne::Eteindre { zone } if lances::lance(&catalogue, liste[k].1.genre).is_some() => {
+                    Ordre::Eteindre { zone, but: None }
+                }
                 Consigne::Entrer { tile, batiment } => {
                     let (false, Some(but)) = (vehicule, porte(&actives, &terrains, tile, batiment)) else { continue };
                     Ordre::Entrer { tile, batiment, but }
@@ -991,6 +1004,7 @@ fn appliquer_ordres(
                 | Consigne::Rattacher { .. }
                 | Consigne::NavetteLargage { .. }
                 | Consigne::Transborder { .. }
+                | Consigne::Eteindre { .. }
                 | Consigne::Armer { .. } => continue,
             };
             let (e, _, ordre, dedans, _) = &mut liste[k];

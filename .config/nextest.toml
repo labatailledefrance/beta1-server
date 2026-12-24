@@ -2,3 +2,5 @@
 # CI jusqu'à sa limite de six heures. Le plus long essai prend sept minutes sur les machines de GitHub.
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 20 }
+# Les essais ne tournent que dans la CI : un passage montre tous ceux qui échouent, pas le premier seul.
+fail-fast = false

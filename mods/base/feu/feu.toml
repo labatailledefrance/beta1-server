@@ -1,0 +1,14 @@
+#:schema ../../../schema/objet.schema.json
+# Règles communes du feu (SYSTEMES, feu ; A-06) : un seul objet de ce genre. Hypothèses, à régler en
+# tests de jeu (D-06).
+[feu]
+# Litres par m² d'emprise pour éteindre un bâtiment en feu : une maison de 100 m², une tonne d'eau.
+eau_batiment = 10.0
+
+# Tempête de feu : au-delà d'un tiers du sol en feu sur un demi-kilomètre carré d'un seul tenant,
+# l'air chaud qui monte aspire celui des alentours (Hambourg, 1943 : à vérifier).
+densite = 0.3
+surface = 0.5
+# Au bord d'un incendie de 1 km de rayon, entièrement en feu : 10 m/s.
+aspiration = 0.02
+vent_max = 25.0

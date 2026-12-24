@@ -197,6 +197,21 @@ y = 6848567.5
 membres = ["pplog"]
 cap = 148.5
 
+# Pompiers (A-06) : entre le Serval et le VBL, puis entre le VBL et le SAMP/T.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104437.5
+y = 6848452.6
+membres = ["camion-citerne-feux-forets"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104475.0
+y = 6848475.6
+membres = ["fourgon-pompe"]
+cap = 148.5
+
 # Dépanneurs : entre le GBC 180 et le CAESAR, puis entre le VCP et le VPS.
 [[scenario.groupes]]
 zone = "LAMB93"
@@ -3224,6 +3239,36 @@ y = 6848417.74
 type = "rafale-c"
 chargement = "aasm-incendiaire"
 cap = 315.0
+
+# Bombardiers d'eau (A-06), au nord-ouest de la piste.
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104896.8
+y = 6848583.9
+type = "emplacement-avion-gros-porteur"
+cap = 148.5
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 104896.8
+y = 6848583.9
+type = "canadair-cl415"
+cap = 148.5
+
+# La piste est trop courte pour le Dash 8 : il est là pour être vu.
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104956.5
+y = 6848620.4
+type = "emplacement-avion-gros-porteur"
+cap = 148.5
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 104956.5
+y = 6848620.4
+type = "dash8-q400mr"
+cap = 148.5
 
 # Hélicoptères et drone, posés en ligne à côté de l'aérodrome.
 

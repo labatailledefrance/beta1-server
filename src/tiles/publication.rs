@@ -24,6 +24,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
+use beta1_common::carte;
 use beta1_common::geo::TileId;
 use beta1_common::index::NationalIndex;
 use beta1_common::tile::{self, PACK_SIDE, pack_index_len};
@@ -195,6 +196,22 @@ impl Publication {
         let mut b = vec![0; e.taille as usize];
         f.read_exact(&mut b).map_err(|x| erreur(chemin, format!("tile ({}, {}) : {x}", t.ix, t.iy)))?;
         Ok(Some(b))
+    }
+
+    /// Tuile (`x`, `y`) du niveau `n` de la carte de fond ; `None` si la publication ne l'a pas.
+    pub fn lire_carte(&self, n: u32, x: i32, y: i32) -> Result<Option<carte::Tuile>, Erreur> {
+        let (bx, by) = (x.div_euclid(PACK_SIDE), y.div_euclid(PACK_SIDE));
+        let chemin = self.racine.join(format!("carte/n{n}/{bx}_{by}.p07"));
+        let Ok(mut f) = File::open(&chemin) else { return Ok(None) };
+        let mut b = Vec::new();
+        let index = pack_index_len((PACK_SIDE * PACK_SIDE) as usize) as u64;
+        (&mut f).take(index).read_to_end(&mut b).map_err(|e| erreur(&chemin, e))?;
+        let entrees = tile::decode_pack_index(&b).map_err(|_| erreur(&chemin, "index de paquet invalide"))?;
+        let Some(e) = entrees.iter().find(|e| (e.ix, e.iy) == (x, y)) else { return Ok(None) };
+        f.seek(SeekFrom::Start(e.offset)).map_err(|e| erreur(&chemin, e))?;
+        let mut b = vec![0; e.len as usize];
+        f.read_exact(&mut b).map_err(|e| erreur(&chemin, e))?;
+        carte::Tuile::decode(&b).map(Some).map_err(|_| erreur(&chemin, format!("tuile ({x}, {y}) illisible")))
     }
 }
 

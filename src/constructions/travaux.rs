@@ -23,13 +23,13 @@ use beta1_common::protocol::{ATTENTE_BLOQUE, C_BATISSEURS, C_BLOQUE, C_DEMONTAGE
 
 use super::{
     Batisseur, Construction, Degager, EMPILE, MateriauxRendus, Ouvrage, PERIODE, PORTEE_TRAVAIL, Reparation,
-    cases_fermees, centre_de_case, parts, rendre, rouvrir,
+    cases_fermees, parts, rendre, rouvrir,
 };
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::corps::Corps;
 use crate::logistique::Livraison;
-use crate::tiles::terrain::Obstacle;
+use crate::tiles::terrain::{Obstacle, centre_de_case};
 use crate::tiles::{Bloquer, Debloquer, TilesActives};
 use crate::zombies::Zombies;
 

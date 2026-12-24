@@ -71,7 +71,8 @@ use beta1_common::vue::Conditions;
 use super::{Intention, Mobile, Unite};
 use crate::aeronefs::{Aeronef, Vol};
 use crate::app::{DT, ScenarioEnCours, Tick};
-use crate::catalogue::{Catalogue, IdArme, MAX_MUNITIONS_ARME, TypeArme};
+use crate::catalogue::{Catalogue, IdArme, MAX_MUNITIONS_ARME, MunitionArme, TypeArme};
+use crate::incendies::{self, Allumage};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::routes::grille::Grille;
 use crate::tiles::terrain::P_BATI;
@@ -288,9 +289,6 @@ fn cap_vers(de: Pos, vers: Pos) -> f32 {
     let v = de.vector_to(vers);
     v[1].atan2(v[0])
 }
-
-/// Pas des points allumés dans le rayon d'un coup incendiaire (m) : une case de feu.
-const PAS_FEU: f32 = 2.0;
 
 /// Un zombie trouvé par [`IndexZombies::autour`].
 #[derive(Debug, Clone, Copy)]
@@ -541,22 +539,6 @@ fn plus_proches(
     retenus
 }
 
-/// Points où un coup incendiaire allume la végétation : le point d'impact, et ceux d'une grille
-/// de [`PAS_FEU`] dans son rayon d'effet.
-fn points_feu(impact: Pos, rayon: f32) -> Vec<Pos> {
-    let n = (rayon / PAS_FEU).floor() as i32;
-    let mut v = Vec::new();
-    for j in -n..=n {
-        for i in -n..=n {
-            let o = [i as f32 * PAS_FEU, j as f32 * PAS_FEU];
-            if o[0].hypot(o[1]) <= rayon {
-                v.push(impact.offset(o));
-            }
-        }
-    }
-    v
-}
-
 /// Position de la cible de la rafale en cours, si elle est encore là, à portée et visible.
 fn suivre(p: Pos, cible: (TileId, u32), arme: &TypeArme, m: &Monde) -> Option<(TileId, u32, Pos, f32)> {
     let _m = crate::mesure!("suivre");
@@ -686,8 +668,8 @@ pub fn tirer(
         let mut voulu: Option<f32> = None;
         for (k, &(dot, secteur)) in armes.iter().enumerate() {
             let (Some(arme), Some(e)) = (catalogue.arme(dot.arme), f.armes.get_mut(k)) else { continue };
-            // Artillerie : sur ordre seulement ([`tirer_indirect`]).
-            if arme.indirect.is_some() {
+            // Artillerie : sur ordre seulement ([`tirer_indirect`]) ; une lance vise le feu ([`super::lances`]).
+            if arme.indirect.is_some() || arme.lance() {
                 continue;
             }
             // Le temps hors combat ne s'accumule pas.
@@ -831,7 +813,7 @@ pub fn arriver(
     mut coups: ResMut<CoupsEnVol>,
     mut abattus_ecrits: MessageWriter<Abattu>,
     mut impacts: MessageWriter<Impact>,
-    (mut enflammes_ecrits, mut allumages): (MessageWriter<Enflamme>, MessageWriter<crate::incendies::Allumage>),
+    (mut enflammes_ecrits, mut allumages): (MessageWriter<Enflamme>, MessageWriter<Allumage>),
 ) {
     let t = tick.0;
     if coups.0.iter().all(|c| c.arrivee > t) {
@@ -867,8 +849,7 @@ pub fn arriver(
             for (tz, iz) in tues {
                 enflammes_ecrits.write(Enflamme { tile: tz, zombie: iz, tireur: c.tireur });
             }
-            allumages
-                .write_batch(points_feu(c.impact, c.rayon).into_iter().map(|pos| crate::incendies::Allumage { pos }));
+            allumages.write_batch(incendies::disque(c.impact, c.rayon).map(|pos| Allumage { pos }));
         } else {
             for (tz, iz) in tues {
                 abattus.insert((tz, iz));
@@ -1005,7 +986,8 @@ pub fn tirer_dedans(
         for (k, dot) in ty.armes.iter().enumerate() {
             let Some(arme) = catalogue.arme(dot.arme) else { continue };
             let Some(mi) = feu.armes.get(k).and_then(EtatArme::chargee) else { continue };
-            if arme.indirect.is_some() || arme.munitions.get(mi).is_none_or(|x| x.rayon_effet > 0.0 || x.incendiaire) {
+            let balle = |x: &MunitionArme| x.rayon_effet <= 0.0 && !x.incendiaire && x.extinction.is_none();
+            if arme.indirect.is_some() || !arme.munitions.get(mi).is_some_and(balle) {
                 continue;
             }
             let n = u.numero ^ (k as u32) << 24;

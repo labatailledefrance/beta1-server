@@ -22,10 +22,10 @@ doublons = []
 motifs = []
 
 [fonctions]
-"aeronefs::avion::decider" = 291
+"aeronefs::avion::decider" = 240
 "aeronefs::decider" = 277
-"aeronefs::deployer" = 191
-"catalogue::charger" = 751
+"aeronefs::deployer" = 183
+"catalogue::charger" = 720
 "navires::naviguer" = 162
 "unites::combat::tirer" = 172
 "unites::suivre_logistique" = 180

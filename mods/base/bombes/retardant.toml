@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+# Largage de retardant (documentation/game-elements/units/aerien/dash8.md, A-06) : il enduit la
+# végétation, qui ne prend plus feu, et laisse une trace rouge : une ligne d'arrêt posée devant
+# l'incendie. Ordres de grandeur, à vérifier ; à régler en tests de jeu (D-06).
+[bombe]
+munition = "retardant"
+# Lâché en avant du point visé, à la vitesse de l'avion.
+portee_largage = 0.15
+vitesse = 75.0
+precision = 3.0
+ecart_sans_guidage = 5.0
+
+# Environ 2 L/m² sur 18 m de large ; il tient une journée.
+[bombe.eau]
+litres = 500.0
+rayon = 9.0
+duree = 1440.0
+retardant = true
+hauteur = 50.0

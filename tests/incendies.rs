@@ -1,5 +1,5 @@
-//! Incendies : propagation sous le vent, pluie, coupe-feu, passage d'une tile à
-//! l'autre, zombies enflammés, déterminisme ; frappe d'un avion sur les vraies tiles.
+//! Incendies : propagation sous le vent, pluie, coupe-feu, eau et retardant, tempête de feu, passage
+//! d'une tile à l'autre, zombies enflammés, déterminisme ; frappe d'un avion sur les vraies tiles.
 
 mod commun;
 
@@ -7,11 +7,13 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
+use beta1_common::catalogue::Extinction;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::MeteoLocale;
 use beta1_common::tile::sections::GRID;
 use beta1_server::app::{self, Monde};
 use beta1_server::determinisme::StateHash;
+use beta1_server::incendies::eau::Arrosage;
 use beta1_server::incendies::{Allumage, Incendies};
 use beta1_server::meteo::Meteo;
 use beta1_server::tiles::Publication;
@@ -157,6 +159,70 @@ fn reprise_exacte_d_un_incendie_en_tile_inerte() {
         b.world_mut().resource_mut::<Meteo>().prevision = prevision;
         commun::avancer_ensemble(&mut a, &mut b, 20 * 30);
     }
+}
+
+/// Une ligne de 200 m du nord au sud, mouillée pour `duree` secondes à 30 m sous le vent d'un feu de
+/// lande ; rend jusqu'où il va vers l'est en cinq minutes (m, depuis la ligne).
+fn devant_une_ligne(duree: f32, retardant: bool) -> f32 {
+    let mut a = monde_de(SEC, 4, |t| commun::tile_foret(t, LANDE));
+    let p = Pos { tile: C, local: [0.0, 100.0] };
+    for k in -10..=10 {
+        let pos = p.offset([30.0, 10.0 * k as f32]);
+        a.world_mut().write_message(Arrosage {
+            pos,
+            litres: 500.0,
+            extinction: Extinction { rayon: 9.0, duree, retardant },
+        });
+    }
+    a.world_mut().write_message(Allumage { pos: p });
+    app::avancer_de(&mut a, 20 * 300);
+    touchees(&a, p).iter().map(|d| d[0] - 30.0).fold(f32::MIN, f32::max)
+}
+
+#[test]
+fn une_ligne_mouillee_arrete_le_feu_tant_qu_elle_l_est() {
+    for retardant in [false, true] {
+        let est = devant_une_ligne(3600.0, retardant);
+        assert!((-12.0..0.0).contains(&est), "le feu bute sur la ligne : {est} m");
+    }
+    let est = devant_une_ligne(60.0, false);
+    assert!(est > 9.0, "sèche avant la fin du feu, elle brûle : {est} m");
+}
+
+#[test]
+fn l_eau_eteint_ce_qui_brule() {
+    let mut a = monde(LANDE, SEC, 4);
+    let p = Pos { tile: C, local: [0.0, 100.0] };
+    a.world_mut().write_message(Allumage { pos: p });
+    app::avancer_de(&mut a, 20 * 20);
+    let n = a.world().resource::<Incendies>().nb_en_feu();
+    assert!(n > 1, "{n} cases en feu");
+    let extinction = Extinction { rayon: 40.0, duree: 600.0, retardant: false };
+    a.world_mut().write_message(Arrosage { pos: p, litres: 5000.0, extinction });
+    app::avancer_de(&mut a, 1);
+    assert_eq!(a.world().resource::<Incendies>().nb_en_feu(), 0);
+    app::avancer_de(&mut a, 20 * 60);
+    let inc = a.world().resource::<Incendies>();
+    assert_eq!((inc.nb_en_feu(), inc.nb_brulees()), (0, n as u64), "rien ne reprend");
+}
+
+/// Un incendie dense de plus d'un demi-kilomètre carré aspire l'air autour de lui.
+#[test]
+fn tempete_de_feu() {
+    let essai = |threads| {
+        let mut a = monde_de(SEC, threads, |t| commun::tile_foret(t, LANDE));
+        let lignes = (0..GRID).flat_map(|j| (0..GRID / 2).map(move |i| (2 * i, j)));
+        a.world_mut().write_message_batch(
+            lignes.map(|(i, j)| Allumage {
+                pos: Pos { tile: C, local: [i as f32 * 2.0 - 499.0, j as f32 * 2.0 - 499.0] },
+            }),
+        );
+        app::avancer_de(&mut a, 20 * 20);
+        let vent = |x| a.world().resource::<Incendies>().tempete.vent(Pos { tile: C, local: [x, 0.0] }.normalized())[0];
+        assert!(vent(-600.0) > 1.0 && vent(600.0) < -1.0, "{} et {} m/s", vent(-600.0), vent(600.0));
+        a.world().resource::<StateHash>().0
+    };
+    assert_eq!(essai(1), essai(8));
 }
 
 /// Une bombe larguée est une unité en vol : numéro neuf dans la suite des unités, position

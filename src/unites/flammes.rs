@@ -3,7 +3,8 @@
 //! - **Réflexe de fuite** : une unité qui tient sa place s'écarte d'un feu trop proche (`distance_feu`,
 //!   au catalogue) vers la place la plus proche où rien ne peut plus brûler (terre nue, route, sol déjà
 //!   brûlé), sinon là où le feu est encore loin, sans traverser les flammes. Rien à portée : elle est
-//!   **cernée**, et une alerte le dit.
+//!   **cernée**, et une alerte le dit. Celle qui a une lance et de l'eau tient tête ([`super::lances`]) :
+//!   elle ne s'écarte que des flammes qui la touchent presque.
 //! - **Évacuation** : les occupants d'un bâtiment en feu en sortent. Ceux qui y sont encore quand il est
 //!   perdu ([`BatimentPerdu`]) meurent ; s'il s'effondre, ceux qui sont dehors contre ses murs peuvent
 //!   être blessés.
@@ -21,7 +22,7 @@ use beta1_common::rng::{hash3, uniform};
 
 use super::refuge::{self, Autour, Groupes, Menacee, Tenue};
 use super::trajet::Trajet;
-use super::{Dedans, Intention, Mobile, Ordre, Unite, est_vehicule, evitement, maree, traitement};
+use super::{Dedans, Feu, Intention, Mobile, Ordre, Unite, est_vehicule, evitement, lances, maree, traitement};
 use crate::app::{Phase, ScenarioEnCours, Tick, secondes};
 use crate::batiments::{self, BatimentPerdu, Degats, FeuDesBatiments, FeuxBatiments};
 use crate::catalogue::Catalogue;
@@ -44,6 +45,8 @@ const HALTE: f32 = 4.0;
 /// Une unité arrêtée devant les flammes s'en écarte quand elles sont à moins que cela (m) : la case
 /// d'à côté.
 const RECUL: f32 = 3.0;
+/// Distance des flammes que tient une unité qui les arrose (m).
+const TETE: f32 = 8.0;
 /// Tirages : brûlure, sa gravité, blessure par un effondrement, sa gravité.
 const TIRAGES: [u64; 4] = [0x6665_7501, 0x6665_7502, 0x6665_7503, 0x6665_7504];
 
@@ -132,14 +135,22 @@ type Etats = (
     &'static mut Ordre,
     Option<&'static Sante>,
     Option<&'static Dedans>,
+    Option<&'static Feu>,
 );
 
 /// Les unités que le feu menace : celles qui tiennent une place à moins de `distance` m d'un feu, les
 /// occupants d'un bâtiment en feu, celles des `arretees` que les flammes rejoignent. Celles qui
 /// voulaient entrer dans un bâtiment en feu ou perdu tiennent là où elles sont.
-fn menacees(foyers: &Foyers, distance: f32, arretees: &BTreeSet<u32>, unites: &mut Query<Etats>) -> Groupes {
+fn menacees(
+    (catalogue, foyers): (&Catalogue, &Foyers),
+    distance: f32,
+    arretees: &BTreeSet<u32>,
+    unites: &mut Query<Etats>,
+) -> Groupes {
     let mut groupes = Groupes::new();
-    for (_, u, m, trajet, mut ordre, sante, dedans) in unites {
+    for (_, u, m, trajet, mut ordre, sante, dedans, feu) in unites {
+        let arrose = feu.is_some_and(|f| lances::a_de_l_eau(catalogue, u.genre, f));
+        let distance = if arrose { distance.min(TETE) } else { distance };
         let sans_chemin = match dedans {
             Some(d) if foyers.inhabitable(d.tile, d.batiment) => None,
             Some(_) => continue,
@@ -186,7 +197,7 @@ pub(super) fn fuir(
             terrains: terrains.iter().map(|t| (t.id, t.terrain.as_ref())).collect(),
             combustibles: table_combustibles(&catalogue),
         };
-        let groupes = menacees(&foyers, distance, &flammes.arretees, &mut unites);
+        let groupes = menacees((&catalogue, &foyers), distance, &flammes.arretees, &mut unites);
         if !groupes.is_empty() {
             let (foyers, autour) = (&foyers, Autour::new(RAYON));
             let loin = move |p: Pos, d: f32| {
@@ -204,7 +215,7 @@ pub(super) fn fuir(
     if !places.is_empty() {
         info!("le feu approche : {} unités s'en écartent", places.len());
     }
-    for (e, u, _, _, mut ordre, _, dedans) in &mut unites {
+    for (e, u, _, _, mut ordre, _, dedans, _) in &mut unites {
         let place = places.get(&u.numero);
         if place.is_none() && !cernees.contains(&u.numero) {
             continue;

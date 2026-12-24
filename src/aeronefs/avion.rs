@@ -18,7 +18,9 @@
 //! - **axe de frappe** (D-02) : il rejoint un point d'entrée en amont de l'axe,
 //!   le suit, et largue chaque bombe quand son point visé est à portée de largage ;
 //!   la bombe, guidée, vole seule jusqu'au point ([`crate::frappes`]). Toutes
-//!   larguées, il rentre se poser d'où il est parti ;
+//!   larguées, il rentre se poser d'où il est parti ([`super::axe`]) ;
+//! - **bombardier d'eau** (A-06) : le même axe, suivi bas ; celui qui écope refait son plein
+//!   sur le plan d'eau le plus proche et recommence tant que ça brûle ([`super::ecopage`]) ;
 //! - **largage de fret** (D-05) : comme un axe de frappe, à sa hauteur de largage ; il
 //!   largue une plateforme quand il passe sur son point ([`crate::largages`]) ; tout
 //!   largué, il rentre se poser d'où il est parti ;
@@ -42,12 +44,14 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::{self, RefPiste};
 use beta1_common::protocol::PhaseVol;
 
+use super::axe::{self, ALIGNE, ATTEINT, Frappe, Largue, VISEE, scalaire};
 use super::pont::{self, Appontage, SurPont};
-use super::{Aeronef, BruitRotor, Emport, OrdreVol, Reservoir, Vol, vers};
+use super::{Aeronef, BruitRotor, Emport, OrdreVol, Reservoir, Vol, bombe_de, ecopage, vers};
 use crate::app::{DT, Tick};
-use crate::catalogue::{Catalogue, Gabarit, IdBombe, IdConstruction, TypeAeronef, VoilureFixe};
+use crate::catalogue::{Catalogue, Gabarit, IdConstruction, TypeAeronef, VoilureFixe};
 use crate::constructions::Construction;
 use crate::frappes::Largage;
+use crate::incendies::Incendies;
 use crate::meteo::{Horloge, Meteo};
 use crate::navires::{Nage, Navire};
 use crate::tiles::terrain::{Piste, Terrain, pistes_autour};
@@ -57,8 +61,6 @@ use crate::tiles::{ActiverTile, Terrains, TileActive, TilesActives, autour};
 pub const FINALE: f32 = 10_000.0;
 /// Hauteur au point d'approche finale (m) : pente d'environ 3°.
 pub const HAUTEUR_FINALE: f32 = 520.0;
-/// Le point d'approche finale (ou le point d'entrée de l'axe) est atteint à moins de cela (m).
-const ATTEINT: f32 = 1500.0;
 /// Appontage : distance du point d'approche, dans l'axe du porte-avions et derrière lui (m),
 /// hauteur à ce point (m), et distance au milieu du navire sous laquelle il se pose (brins
 /// d'arrêt).
@@ -67,18 +69,6 @@ const HAUTEUR_APPROCHE_PONT: f32 = 300.0;
 const ARRIVEE_PONT: f32 = 150.0;
 /// Écart latéral à l'axe de la piste au-delà duquel l'approche est reprise (m).
 const REMISE_DE_GAZ: f32 = 400.0;
-/// Visée en avant de l'avion sur un axe (piste ou frappe) (m).
-const VISEE: f32 = 2500.0;
-/// Le point d'entrée de l'axe de frappe est à cela en amont du premier point visé, en plus de la portée de largage (m).
-const ENTREE: f32 = 6000.0;
-/// Cosinus de l'écart de cap au-delà duquel il n'est pas aligné sur un axe de frappe (45°) :
-/// il ne le prend pas à contre-sens.
-const ALIGNE: f32 = std::f32::consts::FRAC_1_SQRT_2;
-/// Fret : une plateforme ne part qu'avec l'avion à moins de cela de l'axe (m), cap sur l'axe
-/// à 20° près, et à moins d'un intervalle après son point ; sinon il refait un passage.
-const ECART_LARGAGE: f32 = 150.0;
-/// Cosinus de 20°.
-const ALIGNE_LARGAGE: f32 = 0.94;
 /// Posé à moins de cela du point demandé, il ne redécolle pas (m).
 pub(crate) const DEJA_LA: f32 = 3000.0;
 /// Rayon minimal de l'attente (m).
@@ -149,40 +139,6 @@ impl Taxi {
             e[k] = *p;
         }
         Taxi { etapes: e, nombre: etapes.len().min(2) as u8, suivante: 0, vers_emplacement, cap }
-    }
-}
-
-/// Axe de frappe en cours.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Frappe {
-    /// Premier point visé.
-    pub de: Pos,
-    /// Dernier point visé.
-    pub a: Pos,
-    /// Sens de l'axe (vecteur unitaire).
-    pub axe: [f32; 2],
-    /// Bombes à larguer sur l'axe, au début.
-    pub total: u16,
-    /// Bombes déjà larguées.
-    pub larguees: u16,
-    /// Il suit l'axe (sinon, il va au point d'entrée).
-    pub sur_axe: bool,
-}
-
-impl Frappe {
-    /// Point visé par la bombe `k` : réparties régulièrement de `de` à `a`.
-    pub fn vise(&self, k: u16) -> Pos {
-        if self.total <= 1 {
-            return self.de;
-        }
-        let f = f32::from(k) / f32::from(self.total - 1);
-        let v = self.de.vector_to(self.a);
-        self.de.offset([v[0] * f, v[1] * f])
-    }
-    /// Point d'entrée, en amont du premier point visé.
-    pub fn entree(&self, portee_largage: f32) -> Pos {
-        let d = portee_largage + ENTREE;
-        self.de.offset([-self.axe[0] * d, -self.axe[1] * d])
     }
 }
 
@@ -287,15 +243,6 @@ pub fn emplacements<'a>(
 /// Cap d'un emplacement en radians depuis l'est.
 pub fn cap_radians(cap: u8) -> f32 {
     f32::from(cap) / 256.0 * std::f32::consts::TAU
-}
-
-fn unitaire(v: [f32; 2]) -> [f32; 2] {
-    let n = v[0].hypot(v[1]);
-    if n < 1e-6 { [1.0, 0.0] } else { [v[0] / n, v[1] / n] }
-}
-
-fn scalaire(a: [f32; 2], b: [f32; 2]) -> f32 {
-    a[0] * b[0] + a[1] * b[1]
 }
 
 /// Terrain d'une tile active.
@@ -414,12 +361,14 @@ pub fn controler(mut avions: Query<(&Aeronef, &Vol, &mut Avion)>) {
     }
 }
 
-/// Tiles que les avions gardent actives (vol, avion, ordre, sur un pont). Un ordre de se poser
-/// pas encore accepté n'en demande aucune : ses pistes se lisent sans les activer ([`valider`]).
-fn tiles_voulues<'a>(avions: impl Iterator<Item = (&'a Vol, &'a Avion, OrdreVol, bool)>) -> BTreeSet<TileId> {
+/// Tiles que les avions gardent actives (vol, avion, ordre, sur un pont, chargé d'eau). Un ordre de
+/// se poser pas encore accepté n'en demande aucune : ses pistes se lisent sans les activer
+/// ([`valider`]) ; un largage d'eau non plus, le feu brûle sans elles.
+fn tiles_voulues<'a>(avions: impl Iterator<Item = (&'a Vol, &'a Avion, OrdreVol, [bool; 2])>) -> BTreeSet<TileId> {
     let mut voulues = BTreeSet::new();
-    for (vol, avion, ordre, pont) in avions {
+    for (vol, avion, ordre, [pont, eau]) in avions {
         let o = match ordre {
+            OrdreVol::Frapper { .. } if eau => OrdreVol::Tenir,
             OrdreVol::Poser { but } if avion.destination.is_none_or(|(b, _)| b != but) => OrdreVol::Tenir,
             o => o,
         };
@@ -449,6 +398,7 @@ pub fn decider(
         &mut SurPont,
     )>,
     (navires, autres_ponts): (Query<(&Navire, &Nage)>, Query<&SurPont, Without<Avion>>),
+    incendies: Res<Incendies>,
     mut activer: MessageWriter<ActiverTile>,
 ) {
     let heure = horloge.heure(tick.0);
@@ -462,7 +412,8 @@ pub fn decider(
     // Emplacements pris : ceux où un avion stationne ou vers lesquels il roule.
     let mut pris: BTreeSet<u32> = liste.iter().filter_map(|(_, _, av, ..)| av.emplacement).collect();
     if tick.0.is_multiple_of(crate::tiles::PERIODE_DEMANDE) {
-        let vols = liste.iter().map(|x| (&*x.1, &*x.2, *x.5, x.7.0.is_some()));
+        let eau = |a: &Aeronef, e: &Emport| bombe_de(&catalogue, a, e).is_some_and(|b| b.eau.is_some());
+        let vols = liste.iter().map(|x| (&*x.1, &*x.2, *x.5, [x.7.0.is_some(), eau(x.0, x.4)]));
         activer.write_batch(tiles_voulues(vols).into_iter().map(ActiverTile));
     }
     for (a, vol, avion, reservoir, emport, ordre, cargaison, sur_pont) in &mut liste {
@@ -491,10 +442,11 @@ pub fn decider(
             info!("avion {} : réserve de carburant, il rentre", a.numero);
             o = rentrer(&mut av);
         }
-        // Frappe finie : il rentre.
+        // Frappe finie : il rentre, sauf s'il va écoper.
         if let OrdreVol::Frapper { .. } = o
             && emport.nombre == 0
             && v.phase != PhaseVol::Pose
+            && !ecopage::reprend(tick.0, t, av.frappe.as_ref(), &incendies)
         {
             info!("avion {} : bombes larguées, il rentre", a.numero);
             av.frappe = None;
@@ -537,7 +489,10 @@ pub fn decider(
                         v.pos.distance(but) > DEJA_LA && av.destination.is_some_and(|(b, _)| b == but)
                     }
                     OrdreVol::Patrouiller { .. } => reservoir.0 > t.reservoir * RESERVE,
-                    OrdreVol::Frapper { .. } => emport.nombre > 0 && reservoir.0 > t.reservoir * RESERVE,
+                    // Celui qui écope part vide : il fera son plein en route.
+                    OrdreVol::Frapper { .. } => {
+                        (emport.nombre > 0 || t.ecopage.is_some()) && reservoir.0 > t.reservoir * RESERVE
+                    }
                     OrdreVol::Larguer { .. } => a_larguer > 0 && reservoir.0 > t.reservoir * RESERVE,
                     // Un avion embarqué posé à terre décolle pour rejoindre son porte-avions.
                     OrdreVol::Apponter { .. } => f.embarque && reservoir.0 > t.reservoir * RESERVE,
@@ -595,71 +550,14 @@ pub fn decider(
                         (circuit.point(v.avance + visee), t.vitesse, t.hauteur_croisiere)
                     }
                     OrdreVol::Frapper { de, a: fin } | OrdreVol::Larguer { de, a: fin } => {
-                        // Fret : largué à l'aplomb de chaque point, à sa hauteur de largage.
                         let fret = matches!(o, OrdreVol::Larguer { .. });
-                        let bombe = t.emport(emport.chargement).and_then(|(b, _)| catalogue.bombe(b));
-                        let portee = if fret { 0.0 } else { bombe.map_or(5000.0, |b| b.portee_largage) };
-                        // Missile à longue portée (ASMP-A) : il vole vers le point et tire dès
-                        // qu'il est à portée, sans prendre d'axe.
-                        let a_distance = !fret && bombe.is_some_and(|b| b.nucleaire.is_some());
                         let total = if fret { a_larguer } else { emport.nombre };
-                        let hauteur = match t.largage {
-                            Some(l) if fret => l.hauteur.min(t.hauteur_croisiere),
-                            _ => t.hauteur_croisiere,
-                        };
-                        let fr = match av.frappe {
-                            Some(x) if x.de == de && x.a == fin => x,
-                            _ => {
-                                // Axe dégénéré (un seul point) : dans le sens où il arrive.
-                                let axe = if de.distance(fin) > 1.0 {
-                                    unitaire(de.vector_to(fin))
-                                } else {
-                                    unitaire(v.pos.vector_to(de))
-                                };
-                                Frappe { de, a: fin, axe, total, larguees: 0, sur_axe: false }
-                            }
-                        };
-                        let mut fr = fr;
-                        if a_distance {
-                            fr.sur_axe = v.pos.distance(de) <= portee;
-                            fr.axe = unitaire(v.pos.vector_to(de));
-                            av.frappe = Some(fr);
-                            (de, t.vitesse, t.hauteur_croisiere)
-                        } else {
-                            let entree = fr.entree(portee);
-                            let rel = fr.de.vector_to(v.pos);
-                            let s = scalaire(rel, fr.axe);
-                            // Il prend l'axe aligné dessus, dans le couloir d'entrée (en amont du
-                            // premier point, près de l'axe) ; jamais à contre-sens.
-                            let aligne = scalaire([v.cap.cos(), v.cap.sin()], fr.axe) >= ALIGNE;
-                            let ecart = (rel[0] * fr.axe[1] - rel[1] * fr.axe[0]).abs();
-                            if !fr.sur_axe && aligne && ecart < ATTEINT && s <= 0.0 && s >= -(portee + ENTREE + ATTEINT)
-                            {
-                                fr.sur_axe = true;
-                            }
-                            // Au-delà du dernier point sans avoir tout largué : il refait un passage.
-                            if fr.sur_axe && s > fr.de.distance(fr.a) + portee + ATTEINT {
-                                fr.sur_axe = false;
-                            }
-                            av.frappe = Some(fr);
-                            // Les tiles des points visés : lues avant l'arrivée des bombes.
-                            let manquantes: BTreeSet<TileId> = (fr.larguees..fr.total)
-                                .flat_map(|k| autour(fr.vise(k).tile))
-                                .filter(|x| !actives.0.contains_key(x))
-                                .collect();
-                            activer.write_batch(manquantes.into_iter().map(ActiverTile));
-                            // À contre-sens près du point d'entrée : il va plus en amont, assez loin
-                            // pour y faire demi-tour, puis revient vers le point d'entrée, aligné.
-                            let rayon = t.vitesse / f.virage.max(1e-3);
-                            let cible = if fr.sur_axe {
-                                fr.de.offset([fr.axe[0] * (s + VISEE), fr.axe[1] * (s + VISEE)])
-                            } else if !aligne && v.pos.distance(entree) < 3.0 * rayon {
-                                entree.offset([-fr.axe[0] * 4.0 * rayon, -fr.axe[1] * 4.0 * rayon])
-                            } else {
-                                entree
-                            };
-                            (cible, t.vitesse, hauteur)
+                        let largue = Largue::de(&catalogue, t, &o, emport.chargement);
+                        let voulu = axe::piloter(&mut av.frappe, largue, [de, fin], total, &v, t);
+                        if let Some(fr) = av.frappe.filter(|_| largue.is_some_and(|l| l.touche_le_sol())) {
+                            activer.write_batch(fr.tiles_manquantes(&actives).into_iter().map(ActiverTile));
                         }
+                        voulu
                     }
                     OrdreVol::Poser { but } => match av.destination.filter(|(b, _)| *b == but) {
                         // Ordre pas encore accepté (tiles à lire) : il va vers le point.
@@ -1163,18 +1061,23 @@ pub fn voler(
             bruits.write(BruitRotor { de: v.pos, portee: t.portee_bruit });
         }
         // Largages : chaque bombe dont le point visé est à portée.
-        if let (OrdreVol::Frapper { .. }, Some(fr), Some((b, _))) =
+        if let (OrdreVol::Frapper { .. }, Some(fr), Some((b, n))) =
             (**ordre, &mut av.frappe, t.emport(emport.chargement))
-            && fr.sur_axe
+            && let Some(tb) = catalogue.bombe(b)
         {
-            largage(a.numero, b, &catalogue, v, fr, &mut emport.nombre, &mut largages);
+            if fr.sur_axe {
+                axe::larguer(a.numero, (b, tb), v, fr, &mut emport.nombre, &mut largages);
+            } else if emport.nombre == 0 && ecopage::ecoper(v, fr, n, tb) {
+                emport.nombre = n;
+                info!("avion {} : écopage fait au tick {}", a.numero, tick.0);
+            }
         }
         // Fret : une plateforme à l'aplomb de chaque point passé.
         if let (OrdreVol::Larguer { .. }, Some(fr), Some(l), Some(c)) =
             (**ordre, &mut av.frappe, t.largage, cargaison.as_deref_mut())
             && fr.sur_axe
         {
-            larguer_fret(a.numero, &catalogue, v, fr, l, c, &mut plateformes);
+            axe::larguer_fret(a.numero, &catalogue, v, fr, l, c, &mut plateformes);
         }
         if v.phase == PhaseVol::Panne && v.hauteur <= 0.0 {
             info!("avion {} écrasé en panne sèche au tick {}", a.numero, tick.0);
@@ -1239,88 +1142,6 @@ fn rouler_au_sol(
     av.taxi = Some(tx);
 }
 
-/// Largue une plateforme pour chaque point de l'axe que l'avion a passé, un tous les
-/// `intervalle` mètres depuis le début de l'axe : la première ressource de sa cargaison,
-/// jusqu'à la charge d'une plateforme.
-fn larguer_fret(
-    numero: u32,
-    catalogue: &Catalogue,
-    v: &Vol,
-    fr: &mut Frappe,
-    l: crate::catalogue::LargageFret,
-    c: &mut crate::logistique::Cargaison,
-    plateformes: &mut MessageWriter<crate::largages::PlateformeLarguee>,
-) {
-    while fr.larguees < fr.total {
-        let d = f32::from(fr.larguees) * l.intervalle;
-        let rel = fr.de.offset([fr.axe[0] * d, fr.axe[1] * d]).vector_to(v.pos);
-        let passe = scalaire(rel, fr.axe);
-        if passe < 0.0 {
-            break;
-        }
-        // À l'aplomb du point seulement : trop loin de l'axe, mal aligné ou point dépassé, il
-        // le manque et refera un passage.
-        let ecart = (rel[0] * fr.axe[1] - rel[1] * fr.axe[0]).abs();
-        let aligne = scalaire([v.cap.cos(), v.cap.sin()], fr.axe) >= ALIGNE_LARGAGE;
-        if passe > l.intervalle || ecart > ECART_LARGAGE || !aligne {
-            break;
-        }
-        let Some(&(r, q)) = c.lots.iter().find(|(_, q)| *q > crate::logistique::VIDE) else {
-            fr.larguees = fr.total;
-            break;
-        };
-        let masse = catalogue.ressource(r).map_or(0.0, |t| t.masse);
-        let par_plateforme = if masse > 0.0 { l.charge / masse } else { q };
-        let pris = c.retirer(
-            r,
-            if q <= par_plateforme * (1.0 + crate::logistique::plateformes::ARRONDI) { q } else { par_plateforme },
-        );
-        plateformes.write(crate::largages::PlateformeLarguee {
-            aeronef: numero,
-            de: v.pos,
-            hauteur: v.hauteur,
-            cap: v.cap,
-            ressource: r,
-            quantite: pris,
-            plateforme: l.plateforme,
-            descente: l.descente,
-            rang: fr.larguees,
-        });
-        fr.larguees += 1;
-    }
-}
-
-/// Largue les bombes dont le point visé est à portée de largage, devant ou à côté de l'avion.
-fn largage(
-    numero: u32,
-    bombe: IdBombe,
-    catalogue: &Catalogue,
-    v: &Vol,
-    fr: &mut Frappe,
-    emport: &mut u16,
-    largages: &mut MessageWriter<Largage>,
-) {
-    let Some(tb) = catalogue.bombe(bombe) else { return };
-    while *emport > 0 && fr.larguees < fr.total {
-        let vise = fr.vise(fr.larguees);
-        let rel = v.pos.vector_to(vise);
-        if rel[0].hypot(rel[1]) > tb.portee_largage || scalaire(rel, fr.axe) < -tb.portee_largage / 2.0 {
-            break;
-        }
-        largages.write(Largage {
-            aeronef: numero,
-            bombe,
-            de: v.pos,
-            hauteur: v.hauteur,
-            vise,
-            rang: fr.larguees,
-            balistique: false,
-        });
-        fr.larguees += 1;
-        *emport -= 1;
-    }
-}
-
 crate::etat::format::sauver_struct!(Avion {
     vitesse,
     base,
@@ -1341,7 +1162,6 @@ crate::etat::format::sauver_struct!(Avion {
 crate::etat::format::sauver_struct!(Approche { but, piste, seuil, axe, finale, arrivee });
 crate::etat::format::sauver_struct!(Demande { piste, depuis, atterrissage });
 crate::etat::format::sauver_struct!(Taxi { etapes, nombre, suivante, vers_emplacement, cap });
-crate::etat::format::sauver_struct!(Frappe { de, a, axe, total, larguees, sur_axe });
 
 impl crate::etat::format::Sauver for Roulage {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {

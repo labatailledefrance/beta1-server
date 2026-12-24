@@ -1,0 +1,29 @@
+#:schema ../../../schema/objet.schema.json
+# Lance à incendie d'un véhicule de pompiers (A-06) : un coup est un litre d'eau. Elle vise les
+# flammes les plus proches, végétation ou bâtiment, jamais un zombie : précision et réaction n'ont
+# pas de sens pour elle. Ordres de grandeur d'une lance de 500 L/min, à vérifier (D-06).
+[arme]
+portee = 40.0
+portee_errants = 0.0
+cadence = 500.0
+# Un jet de 20 L, puis le temps de viser ailleurs.
+rafale = [20, 20]
+pause = [0.6, 0.6]
+chargeur = 20
+rechargement = 0.0
+reaction = [0.0, 0.0]
+touche_pres = 0.0
+distance_touche = 40.0
+touche_plancher = 0.0
+facteur_mouvement = 1.0
+# Motopompe.
+portee_bruit = 300.0
+
+[[arme.munitions]]
+ressource = "eau-non-potable"
+vitesse = 30.0
+
+# Un litre par m² : l'herbe et la broussaille mouillées ne reprennent pas avant vingt minutes.
+[arme.munitions.extinction]
+rayon = 2.5
+duree = 20.0

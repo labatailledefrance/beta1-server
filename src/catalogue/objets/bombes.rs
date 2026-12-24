@@ -10,7 +10,7 @@ use beta1_common::catalogue::{
     Eclats as EclatsCompiles, IdRessource, ReglesCtm, TypeBombe,
 };
 
-use super::borne;
+use super::{LargageEau, borne};
 
 /// Bombe guidée, obus, roquette ou missile (G-05). Valeurs publiques approchées, à vérifier ;
 /// rayons et bruit : hypothèses, à régler en tests de jeu (D-06).
@@ -37,11 +37,15 @@ pub struct Bombe {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 1000.0))]
     pub ecart_sans_guidage: Option<f64>,
-    /// Sa charge : ce que fait son explosion (une par tête).
-    pub charge: Charge,
+    /// Sa charge : ce que fait son explosion (une par tête) ; sans elle, de l'eau.
+    #[serde(default)]
+    pub charge: Option<Charge>,
     /// Arme nucléaire (G-05, H-04) : têtes, tir balistique ; sa charge est nucléaire.
     #[serde(default)]
     pub nucleaire: Option<ArmeNucleaire>,
+    /// Eau ou retardant (A-06), au lieu d'une charge : elle mouille son point d'impact.
+    #[serde(default)]
+    pub eau: Option<LargageEau>,
 }
 
 /// Charge d'une arme (G-05) : ce que fait son explosion, une partie par effet.
@@ -140,7 +144,6 @@ impl Bombe {
     /// Compilée, sa munition et le carburant du CTM résolus (les unités de la garnison sont
     /// rattachées une fois les unités lues).
     pub fn compiler(&self, id: &str, munition: IdRessource, carburant: Option<IdRessource>) -> TypeBombe {
-        let c = &self.charge;
         let nucleaire = self.nucleaire.as_ref().map(|n| ArmeNucleaireCompilee {
             tetes: n.tetes,
             balistique: n.balistique.as_ref().zip(carburant).map(|(x, carburant)| BalistiqueCompilee {
@@ -164,16 +167,9 @@ impl Bombe {
             vitesse: self.vitesse.unwrap_or(1000.0) as f32,
             precision: self.precision as f32,
             ecart_sans_guidage: self.ecart_sans_guidage.unwrap_or(self.precision) as f32,
-            charge: ChargeCompilee {
-                rendement: c.rendement as f32,
-                hauteur: c.hauteur as f32,
-                bruit: c.bruit as f32,
-                eclats: c.eclats.as_ref().map(|e| EclatsCompiles { rayon: e.rayon as f32, tete: e.tete as f32 }),
-                incendiaire: c.incendiaire.map(|r| r as f32),
-                cratere: c.cratere.map(|r| r as f32),
-                nucleaire: c.nucleaire,
-            },
+            charge: Charge::compiler(self.charge.as_ref()),
             nucleaire,
+            eau: self.eau.as_ref().map(LargageEau::compiler),
         }
     }
 
@@ -187,21 +183,12 @@ impl Bombe {
             _ if balistique => {}
             _ => erreurs.push("portee_largage et vitesse : obligatoires, sauf pour un missile balistique".into()),
         }
-        let c = &self.charge;
-        borne("charge.rendement", c.rendement, 0.001, 1.0e12, erreurs);
-        borne("charge.hauteur", c.hauteur, 0.0, 5000.0, erreurs);
-        borne("charge.bruit", c.bruit, 0.0, 100000.0, erreurs);
-        if let Some(e) = &c.eclats {
-            borne("charge.eclats.rayon", e.rayon, 0.1, 2000.0, erreurs);
-            borne("charge.eclats.tete", e.tete, 0.0, 1.0, erreurs);
+        match (&self.charge, &self.eau) {
+            (Some(c), None) => c.verifier(erreurs),
+            (None, Some(e)) => e.verifier(erreurs),
+            _ => erreurs.push("charge ou eau : l'une des deux ([bombe.charge] ou [bombe.eau])".into()),
         }
-        if let Some(i) = c.incendiaire {
-            borne("charge.incendiaire", i, 0.0, 1000.0, erreurs);
-        }
-        if let Some(r) = c.cratere {
-            borne("charge.cratere", r, 0.0, 500.0, erreurs);
-        }
-        if c.nucleaire != self.nucleaire.is_some() {
+        if self.charge.as_ref().is_some_and(|c| c.nucleaire) != self.nucleaire.is_some() {
             erreurs
                 .push("charge.nucleaire : une charge nucléaire va avec une arme nucléaire ([bombe.nucleaire])".into());
         }
@@ -232,6 +219,40 @@ impl Bombe {
         }
         if self.munition.trim().is_empty() {
             erreurs.push("munition vide".to_owned());
+        }
+    }
+}
+
+impl Charge {
+    /// Compilée ; de l'eau n'en a pas : rien n'explose.
+    fn compiler(c: Option<&Charge>) -> ChargeCompilee {
+        let reel = |v: f64| v as f32;
+        ChargeCompilee {
+            rendement: c.map_or(0.0, |c| reel(c.rendement)),
+            hauteur: c.map_or(0.0, |c| reel(c.hauteur)),
+            bruit: c.map_or(0.0, |c| reel(c.bruit)),
+            eclats: c
+                .and_then(|c| c.eclats.as_ref())
+                .map(|e| EclatsCompiles { rayon: reel(e.rayon), tete: reel(e.tete) }),
+            incendiaire: c.and_then(|c| c.incendiaire).map(reel),
+            cratere: c.and_then(|c| c.cratere).map(reel),
+            nucleaire: c.is_some_and(|c| c.nucleaire),
+        }
+    }
+
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("charge.rendement", self.rendement, 0.001, 1.0e12, erreurs);
+        borne("charge.hauteur", self.hauteur, 0.0, 5000.0, erreurs);
+        borne("charge.bruit", self.bruit, 0.0, 100000.0, erreurs);
+        if let Some(e) = &self.eclats {
+            borne("charge.eclats.rayon", e.rayon, 0.1, 2000.0, erreurs);
+            borne("charge.eclats.tete", e.tete, 0.0, 1.0, erreurs);
+        }
+        if let Some(i) = self.incendiaire {
+            borne("charge.incendiaire", i, 0.0, 1000.0, erreurs);
+        }
+        if let Some(r) = self.cratere {
+            borne("charge.cratere", r, 0.0, 500.0, erreurs);
         }
     }
 }
