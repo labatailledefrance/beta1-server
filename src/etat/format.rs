@@ -18,7 +18,7 @@ use beta1_common::emprise::Emprise;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::RefPiste;
 use beta1_common::protocol::{
-    Consigne, Destination, EtapeNavette, Forme, Patrouille, PhaseVol, ecrire_consigne, lire_consigne,
+    Consigne, Destination, EtapeNavette, Forme, Patrouille, PhaseVol, ZonePose, ecrire_consigne, lire_consigne,
 };
 
 /// Un type qui s'écrit dans un instantané et s'y relit à l'identique.
