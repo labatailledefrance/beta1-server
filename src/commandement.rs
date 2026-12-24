@@ -193,7 +193,7 @@ pub fn durable(c: &Consigne) -> bool {
         | Consigne::Ravitailler { .. }
         | Consigne::Decontaminer { .. }
         | Consigne::Approvisionner { .. }
-        | Consigne::Incinerer { .. }
+        | Consigne::TraiterCorps { .. }
         | Consigne::NavetteLargage { .. }
         | Consigne::Transborder { .. }
         | Consigne::Parcourir(_) => true,

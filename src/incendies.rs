@@ -92,13 +92,18 @@ pub struct Allumage {
     pub pos: Pos,
 }
 
-/// Fumée d'un incendie, une fois par seconde par tile en feu : les zombies qui la
-/// voient y vont, comme vers un bruit.
+/// Une fumée, une fois par seconde : les zombies qui la voient ou la sentent y vont, comme vers un
+/// bruit ; le vent et la météo la portent ([`crate::zombies::chasse`]).
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct Fumee {
-    /// Où, au sol (au milieu des cases en feu de la tile).
+    /// Où, au sol (d'un incendie : au milieu des cases en feu de la tile).
     pub de: Pos,
+    /// Sa portée par temps calme (m), pour un incinérateur (A-16) ; `None` : un incendie, à la portée
+    /// du type de zombie.
+    pub portee: Option<f32>,
 }
+
+crate::etat::format::sauver_struct!(Fumee { de, portee });
 
 /// Masque de bits d'une tile, une case par bit ; vide tant que rien n'y est posé.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -522,11 +527,12 @@ impl Plugin for IncendiesPlugin {
     fn build(&self, app: &mut App) {
         app.inscrire("incendies", Rang::Reste, relever, reprendre_ressource::<Incendies>)
             .inscrire("incendies.lues", Rang::Reste, relever_lues, reprendre_lues)
-            .inscrire_messages::<Allumage>("incendies.allumages");
+            .inscrire_messages::<Allumage>("incendies.allumages")
+            // Celle d'un incinérateur s'écrit après les zombies : ils la voient au tick suivant.
+            .inscrire_messages::<Fumee>("incendies.fumees");
         app.init_resource::<Incendies>()
             .init_resource::<LecturesFeu>()
             .init_resource::<eclair::Precalculs>()
-            .add_message::<Fumee>()
             .add_systems(FixedUpdate, eclair::lancer.in_set(crate::explosions::Annonces))
             .add_systems(FixedUpdate, eclair::installer.in_set(crate::explosions::Effets))
             .add_systems(
@@ -735,7 +741,7 @@ fn propager_tick(
             }
             if n > 0.0 {
                 let local = [(sx / n + 0.5) * CASE - 500.0, (sy / n + 0.5) * CASE - 500.0];
-                fumees.write(Fumee { de: Pos { tile: f.id, local } });
+                fumees.write(Fumee { de: Pos { tile: f.id, local }, portee: None });
             }
         }
     }

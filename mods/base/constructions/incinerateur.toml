@@ -1,15 +1,17 @@
 #:schema ../../../schema/objet.schema.json
 # Incinérateur (CONSTRUCTIONS.md, site d'incinération ; A-16) : on y brûle les corps de la
 # commune, au bois. Un par commune au plus. Bâti, c'est aussi un dépôt : les équipes
-# sanitaires qu'on lui affecte y portent les corps, la logistique le bois. Dimensions,
-# coût, durée, débit et bois par corps : hypothèses, à régler en tests de jeu (D-06).
+# sanitaires qu'on lui affecte y portent les corps, la logistique le bois. Il ne se remplit
+# jamais, mais sa fumée attire les zombies et il pèse plus sur le moral qu'une fosse commune.
+# Dimensions, coût, durée, débit, bois par corps, fumée et moral : hypothèses, à régler en tests
+# de jeu (D-06).
 [construction]
 categorie = "soutien"
 longueur = 8.0
 largeur = 4.0
 hauteur = 2.5
 cout = { "bois" = 500.0 }
-# Les équipes sanitaires ; viendront la brigade d'évacuation des corps et les ouvriers.
+# Les équipes sanitaires, civiles ou de la brigade d'évacuation des corps ; viendront les ouvriers.
 batisseurs = ["equipier-sanitaire"]
 batisseurs_min = 2
 # min.
@@ -23,6 +25,10 @@ debit = 60.0
 portee = 5000.0
 # kg par corps.
 combustible = { "bois" = 20.0 }
+# m, par temps calme : le vent la porte jusqu'à deux fois plus loin.
+fumee = 1000.0
+# Fois ce que pèse un corps ramassé sans le traiter.
+moral = 2.5
 
 # Bâti de bois et de tôle.
 # Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.

@@ -434,6 +434,7 @@ fn constructions_et_depots_envoyes_quand_ils_changent() {
         conteneurs: vec![],
         mairie: false,
         navire: None,
+        fosse: None,
     };
     let mut envoyes = None;
     assert!(depots_vus(&inst, CAMERA, &mut envoyes).is_none(), "pas de dépôts dans cet instantané");

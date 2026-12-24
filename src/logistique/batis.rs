@@ -38,6 +38,6 @@ pub(super) fn fermer_depots(tick: Res<Tick>, constructions: Query<&Construction>
             continue;
         }
         info!("construction {n} disparue : son dépôt {} reste au sol", d.numero);
-        (d.construction, d.four, d.sol, d.rayon) = (None, None, true, RAYON_SOL);
+        (d.construction, d.traites, d.sol, d.rayon) = (None, None, true, RAYON_SOL);
     }
 }

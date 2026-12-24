@@ -286,6 +286,7 @@ impl Plugin for ZombiesPlugin {
                     feu::enflammer,
                     feu::bruler,
                     chasse::entendre,
+                    crate::etat::lus::<crate::incendies::Fumee>,
                     // Seuls les zombies déjà entrés, qui ont essuyé les tirs de la seconde, mordent.
                     batiments::abattre,
                     batiments::mordre,

@@ -344,7 +344,11 @@ fn calculer(
             mairies[k] = true;
         }
     }
-    let incinerateurs: std::collections::BTreeSet<u32> = constructions.iter().filter_map(|x| x.commune).collect();
+    let incinerateurs: std::collections::BTreeSet<u32> = constructions
+        .iter()
+        .filter(|x| catalogue.construction(x.genre).is_some_and(crate::constructions::est_incinerateur))
+        .filter_map(|x| x.commune)
+        .collect();
     let communes = (0..n)
         .map(|k| {
             let e = EtatCommune {

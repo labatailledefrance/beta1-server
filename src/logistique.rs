@@ -44,17 +44,18 @@ use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::navires::{Nage, Navire};
-use crate::unites::incineration::{Apport, CorpsApportes};
-use crate::unites::{Etape, EtapeAppro, EtapeIncineration, EtapeRavitaillement, Mobile, Ordre, Unite};
+use crate::unites::{Etape, EtapeAppro, EtapeRavitaillement, Mobile, Ordre, Unite};
 
 mod batis;
 pub mod chantiers;
 pub mod conteneurs;
 pub mod emballage;
 pub mod plateformes;
+pub mod traitement;
 
 pub use conteneurs::Conteneur;
 pub use emballage::{Emballe, Parts};
+pub use traitement::{Incineres, Traites};
 
 /// Rayon où un véhicule logistique à l'arrêt ravitaille ceux qui l'entourent (m).
 pub const RAYON_MOBILE: f32 = 25.0;
@@ -62,8 +63,6 @@ pub const RAYON_MOBILE: f32 = 25.0;
 pub const RAYON_SOL: f32 = 15.0;
 /// Les stocks débarqués d'une même grève se rassemblent à cette portée (m).
 const PORTEE_GREVE: f32 = 100.0;
-/// Un camion affecté à un incinérateur y décharge ses corps à moins de cela (m) de son dépôt.
-pub const PORTEE_FOUR: f32 = 50.0;
 /// Sous cette vitesse lissée, un véhicule est à l'arrêt (m/s).
 const ARRET: f32 = 0.2;
 /// Quantité sous laquelle un lot est vide.
@@ -92,25 +91,15 @@ pub struct Depot {
     /// que sa tile dort ([`reprendre_mairies`]).
     pub libre: bool,
     /// Construction bâtie dont c'est le dépôt (son numéro, [`ouvrir_depots`]) : dépôt de carburant ou
-    /// de munitions, incinérateur.
+    /// de munitions, incinérateur, fosse commune.
     pub construction: Option<u32>,
-    /// Dépôt d'un incinérateur (A-16) : il brûle ses corps ([`bruler`]).
-    pub four: Option<Four>,
+    /// Dépôt d'un site de traitement des corps (A-16) : il les brûle, ou les met en terre
+    /// ([`traitement`]).
+    pub traites: Option<Traites>,
     /// Soute d'aviation de ce navire (son numéro), qu'elle suit ([`suivre_navires`]) : elle ne
     /// sert que les hélicoptères de son pont, ni chantier, ni véhicule, ni avion.
     pub navire: Option<u32>,
 }
-
-/// Ce qu'un dépôt d'incinérateur a de plus (A-16).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Four {
-    /// Combustion du corps en cours, de 0 à 1.
-    pub progres: f32,
-}
-
-/// Corps brûlés dans les incinérateurs depuis le début (D-04, bandeau).
-#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct Incineres(pub u64);
 
 impl Depot {
     /// Dépôt qui reste une fois vide, utilisable, tout en vrac.
@@ -126,7 +115,7 @@ impl Depot {
             mairie: false,
             libre: true,
             construction: None,
-            four: None,
+            traites: None,
             navire: None,
         }
     }
@@ -434,7 +423,14 @@ impl Plugin for LogistiquePlugin {
             .init_resource::<Incineres>()
             .add_systems(
                 FixedUpdate,
-                (batis::poser_materiaux, apporter_corps, decharger_corps, batis::fermer_depots, ouvrir_depots, bruler)
+                (
+                    batis::poser_materiaux,
+                    traitement::apporter_corps,
+                    traitement::decharger_corps,
+                    batis::fermer_depots,
+                    ouvrir_depots,
+                    traitement::traiter,
+                )
                     .chain()
                     .in_set(Phase::Logistique)
                     .after(deposer_corps)
@@ -555,7 +551,8 @@ fn servir(
         let mut liste: Vec<Mut<Depot>> = depots.iter_mut().collect();
         liste.sort_by_key(|d| d.numero);
         for r in rendus {
-            if let Some(d) = liste.iter_mut().find(|d| d.libre && d.four.is_none() && d.pos.distance(r.pos) <= d.rayon)
+            if let Some(d) =
+                liste.iter_mut().find(|d| d.libre && d.traites.is_none() && d.pos.distance(r.pos) <= d.rayon)
             {
                 d.ajouter(r.ressource, r.quantite);
                 repris.write(Repris { demandeur: r.demandeur, ressource: r.ressource, quantite: r.quantite });
@@ -926,72 +923,9 @@ fn deposer_corps(
     }
 }
 
-/// Les corps qu'apportent les équipes d'un incinérateur (A-16) : au dépôt de l'incinérateur, ou
-/// sur le plateau de son camion.
-fn apporter_corps(
-    catalogue: Res<Catalogue>,
-    mut lus: MessageReader<CorpsApportes>,
-    mut depots: Query<&mut Depot>,
-    mut vehicules: Query<(&Unite, &mut Cargaison)>,
-) {
-    let apports: Vec<_> = lus.read().copied().collect();
-    let Some(r) = catalogue.sante().map(|s| s.corps).filter(|_| !apports.is_empty()) else { return };
-    for x in apports {
-        let q = f32::from(x.nombre);
-        match x.vers {
-            Apport::Depot(n) => {
-                if let Some(mut d) = depots.iter_mut().find(|d| d.numero == n) {
-                    d.ajouter(r, q);
-                }
-            }
-            Apport::Vehicule(n) => {
-                if let Some((u, mut c)) = vehicules.iter_mut().find(|(u, _)| u.numero == n)
-                    && let Some(f) = fret(&catalogue, u)
-                {
-                    c.ajouter(&catalogue, &f, r, q);
-                }
-            }
-        }
-    }
-}
-
-/// Les camions d'un incinérateur à l'étape du déchargement (A-16) posent leurs corps à son
-/// dépôt, au débit de leur fret ; vides, ils l'annoncent ([`EtapeFinie`]).
-fn decharger_corps(
-    catalogue: Res<Catalogue>,
-    mut vehicules: Query<(&Unite, &Mobile, &Ordre, &mut Cargaison)>,
-    mut depots: Query<&mut Depot>,
-    mut finies: MessageWriter<EtapeFinie>,
-) {
-    let Some(r) = catalogue.sante().map(|s| s.corps) else { return };
-    let mut liste: Vec<_> = vehicules
-        .iter_mut()
-        .filter(|(_, _, o, _)| matches!(o, Ordre::Incinerer { etape: EtapeIncineration::Dechargement, .. }))
-        .collect();
-    if liste.is_empty() {
-        return;
-    }
-    liste.sort_by_key(|(u, ..)| u.numero);
-    for (u, m, o, c) in liste.iter_mut() {
-        let Ordre::Incinerer { site, depuis, .. } = **o else { continue };
-        let fin = EtapeFinie { unite: u.numero, depuis };
-        let four = depots.iter_mut().find(|d| d.construction == Some(site) && m.pos.distance(d.pos) <= PORTEE_FOUR);
-        let (Some(f), Some(mut d)) = (fret(&catalogue, u), four) else {
-            finies.write(fin);
-            continue;
-        };
-        let pose = c.retirer(r, emballage::debits(&catalogue, &f, r).vrac);
-        d.ajouter(r, pose);
-        if c.quantite(r) <= VIDE {
-            info!("véhicule {} : corps déchargés à l'incinérateur {site}", u.numero);
-            finies.write(fin);
-        }
-    }
-}
-
 /// Une fois par seconde, chaque construction bâtie qui a un dépôt et ne l'a pas encore ouvert en
-/// reçoit un, vide, à son centre : dépôt de carburant ou de munitions (D-05), incinérateur (A-16),
-/// où l'on porte les corps et le combustible.
+/// reçoit un, vide, à son centre : dépôt de carburant ou de munitions (D-05), incinérateur ou fosse
+/// commune (A-16), où l'on porte les corps.
 fn ouvrir_depots(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
@@ -1009,18 +943,18 @@ fn ouvrir_depots(
         .filter(|c| c.batie() && !ouverts.contains(&c.numero))
         .filter_map(|c| {
             let t = catalogue.construction(c.genre)?;
-            let four = t.incinerateur.map(|_| Four { progres: 0.0 });
-            let rayon = if four.is_some() { RAYON_SOL } else { t.depot? };
-            Some((c.numero, c.pos, rayon, four))
+            let traites = t.traitement.map(|x| Traites::neuf(x.capacite));
+            let rayon = if traites.is_some() { RAYON_SOL } else { t.depot? };
+            Some((c.numero, c.pos, rayon, traites))
         })
         .collect();
     nouveaux.sort_by_key(|x| x.0);
-    for (construction, pos, rayon, four) in nouveaux {
+    for (construction, pos, rayon, traites) in nouveaux {
         let numero = prochain.0;
         prochain.0 += 1;
         info!("construction {construction} : dépôt {numero} ouvert");
         let construction = Some(construction);
-        commands.spawn(Depot { construction, four, ..Depot::fixe(numero, pos, rayon, Vec::new()) });
+        commands.spawn(Depot { construction, traites, ..Depot::fixe(numero, pos, rayon, Vec::new()) });
     }
 }
 
@@ -1067,52 +1001,6 @@ fn suivre_navires(navires: Query<(&Navire, &Nage)>, mut depots: Query<&mut Depot
         {
             d.pos = x.pos;
         }
-    }
-}
-
-/// Corps sous lequel un dépôt n'en a plus un entier (les déchargements se font au débit).
-const PRESQUE_UN: f32 = 1.0 - 1e-3;
-
-/// Une fois par seconde, chaque incinérateur brûle les corps de son dépôt, à son débit, tant
-/// qu'il a son combustible (A-16) ; sans rien à brûler, le feu ne prend pas d'avance.
-fn bruler(
-    tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
-    constructions: Query<&crate::constructions::Construction>,
-    mut depots: Query<&mut Depot>,
-    mut incineres: ResMut<Incineres>,
-) {
-    if !tick.0.is_multiple_of(PERIODE_MAIRIES) {
-        return;
-    }
-    let Some(r) = catalogue.sante().map(|s| s.corps) else { return };
-    let mut liste: Vec<Mut<Depot>> = depots.iter_mut().filter(|d| d.four.is_some()).collect();
-    liste.sort_by_key(|d| d.numero);
-    for mut d in liste {
-        let Some(mut four) = d.four else { continue };
-        let Some(t) = constructions
-            .iter()
-            .find(|c| Some(c.numero) == d.construction)
-            .and_then(|c| catalogue.construction(c.genre))
-            .and_then(|t| t.incinerateur)
-        else {
-            continue;
-        };
-        let assez = |d: &Depot| d.quantite(r) >= PRESQUE_UN && t.combustible.is_none_or(|(b, q)| d.disponible(b) >= q);
-        if !assez(&d) {
-            continue;
-        }
-        four.progres += t.debit * PERIODE_MAIRIES as f32 / (beta1_common::protocol::TICKS_PER_SECOND as f32 * 3600.0);
-        while four.progres >= 1.0 && assez(&d) {
-            d.puiser(r, 1.0);
-            if let Some((b, q)) = t.combustible {
-                d.puiser(b, q);
-            }
-            four.progres -= 1.0;
-            incineres.0 += 1;
-        }
-        four.progres = four.progres.min(1.0);
-        d.four = Some(four);
     }
 }
 
@@ -1256,7 +1144,7 @@ impl crate::etat::Identite for Depot {
     }
 }
 
-crate::etat::format::sauver_newtype!(ProchainDepot, Incineres);
+crate::etat::format::sauver_newtype!(ProchainDepot);
 crate::etat::format::sauver_struct!(Depot {
     numero,
     pos,
@@ -1268,11 +1156,10 @@ crate::etat::format::sauver_struct!(Depot {
     mairie,
     libre,
     construction,
-    four,
+    traites,
     navire
 });
 crate::etat::format::sauver_struct!(EtapeFinie { unite, depuis });
-crate::etat::format::sauver_struct!(Four { progres });
 crate::etat::format::sauver_struct!(Cargaison { lots, citerne, emballes, conteneurs, transfert, geste });
 
 #[cfg(test)]

@@ -23,6 +23,8 @@
 //! depuis moins de [`COMBAT`] ; une alerte par tile et par genre, sur le plus petit numéro : un mur
 //! de cent éléments ne noie pas les autres alertes.
 //!
+//! **Fosse commune pleine** (A-16) : tant que des équipes y sont affectées, sans plus rien à y faire.
+//!
 //! **Vote ouvert, explosion nucléaire, pont détruit** (H-04, G-05, B-05) : le vote jusqu'à sa
 //! clôture, les deux autres [`NOUVELLE`] après l'événement.
 //!
@@ -49,10 +51,11 @@ use crate::constructions::Construction;
 use crate::constructions::vie::Detruites;
 use crate::dissuasion::Votes;
 use crate::explosions::Nucleaires;
+use crate::logistique::Depot;
 use crate::routes::Routes;
 use crate::routes::ponts::{Ponts, milieu, remettre};
 use crate::sante::{Blessure, Sante};
-use crate::unites::{Feu, Mobile, Mordue, Unite};
+use crate::unites::{Feu, Mobile, Mordue, Ordre, Unite};
 use crate::vehicules::{Avaries, Carburant};
 
 /// Période du relevé (ticks) : 1 s.
@@ -132,6 +135,21 @@ fn des_constructions<'a>(
     }
     v.extend(par_tile.into_iter().map(|((_, genre), (numero, pos))| (numero, genre, pos)));
     v
+}
+
+/// Fosses communes pleines où des équipes sont encore affectées.
+fn des_fosses(depots: &Query<&Depot>, ordres: &Query<&Ordre>) -> Vec<Fait> {
+    let pleine = |d: &Depot| d.construction.filter(|_| d.traites.is_some_and(|x| x.plein())).map(|n| (n, d.pos));
+    let pleines: BTreeMap<u32, Pos> = depots.iter().filter_map(pleine).collect();
+    if pleines.is_empty() {
+        return Vec::new();
+    }
+    let affectees = ordres.iter().filter_map(|o| match o {
+        Ordre::TraiterCorps { site, .. } => pleines.get_key_value(site),
+        _ => None,
+    });
+    let attendues: BTreeMap<u32, Pos> = affectees.map(|(n, p)| (*n, *p)).collect();
+    attendues.into_iter().map(|(n, p)| (n, GenreAlerte::FossePleine, p)).collect()
 }
 
 /// Groupes au combat : une alerte par groupe, sur son membre de plus petit rang.
@@ -214,11 +232,11 @@ fn ranger(toutes: &mut Vec<AlerteVue>) {
 
 /// Relève les alertes, une fois par seconde.
 fn relever(
-    tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
+    (tick, catalogue): (Res<Tick>, Res<Catalogue>),
     (unites, avaries): (Query<EtatAlerte>, Res<Avaries>),
     avions: Query<(&Aeronef, &Vol, &Avion)>,
     (constructions, detruites): (Query<&Construction>, Res<Detruites>),
+    (depots, ordres): (Query<&Depot>, Query<&Ordre>),
     (votes, nucleaires, ponts, routes): (Res<Votes>, Res<Nucleaires>, Res<Ponts>, Res<Routes>),
     mut alertes: ResMut<Alertes>,
 ) {
@@ -232,6 +250,7 @@ fn relever(
     let bloques = avions.iter().filter(|(_, _, av)| av.bloque);
     faits.extend(bloques.map(|(a, v, _)| (a.numero, GenreAlerte::PisteBloquee, v.pos)));
     faits.extend(des_constructions(tick.0, constructions.iter(), &detruites));
+    faits.extend(des_fosses(&depots, &ordres));
     faits.extend(nouvelles(tick.0, &votes, &nucleaires, &ponts, &routes));
     let avant = &alertes.liste;
     let vue = |(unite, genre, pos): Fait| match avant.binary_search_by_key(&(unite, genre), |a| (a.unite, a.genre)) {

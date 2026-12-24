@@ -109,11 +109,11 @@ pub use beta1_common::catalogue::{
     AeronefInitial, ArmeDeBord, Categorie, Charge, ChargePont, ClasseItineraire, ConstructionInitiale, DepotInitial,
     Dotation, Echelon, Eclats, ElementFormation, ElementPlan, Emballages, Emplacement, FormationInitiale, Fret,
     Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdFormation,
-    IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, Incinerateur, LargageFret,
-    MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial, Plan, PontEnvol, Regiment,
-    ReglesSante, Scenario, SnleInitial, StocksLieux, SurchargeMaree, Textes, TirIndirect, TypeAeronef, TypeArme,
-    TypeBombe, TypeCombustible, TypeConstruction, TypeFormation, TypeNavire, TypeOuvrage, TypeRessource, TypeUnite,
-    TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
+    IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, LargageFret, MAX_EFFECTIF_FORMATION,
+    MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial, Plan, PontEnvol, Regiment, ReglesSante, Scenario,
+    SnleInitial, StocksLieux, SurchargeMaree, Textes, TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible,
+    TypeConstruction, TypeFormation, TypeNavire, TypeOuvrage, TypeRessource, TypeUnite, TypeZombie, UniteCompte,
+    VoilureFixe, identifiant_valide,
 };
 use beta1_common::catalogue::{Chargement, VueDeNuit, cap_scenario};
 
@@ -546,7 +546,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         if cout.len() < c.cout.len() {
             continue;
         }
-        let incinerateur = match &c.incinerateur {
+        let four = match &c.incinerateur {
             Some(i) => {
                 let combustible = match i.combustible.iter().next() {
                     Some((r, &q)) => match ressource(r, "incinerateur.combustible", &lu.chemin, &mut erreurs) {
@@ -555,12 +555,12 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     },
                     None => None,
                 };
-                Some(Incinerateur { debit: i.debit as f32, portee: i.portee as f32, combustible })
+                Some(i.compiler(combustible))
             }
             None => None,
         };
         // Les identifiants sont triés, donc leurs indices aussi.
-        constructions.push(c.compiler(id, batisseurs, cout, incinerateur));
+        constructions.push(c.compiler(id, batisseurs, cout, four));
     }
     if constructions.len() > u16::MAX as usize {
         erreurs.ajouter(racine, "plus de 65 535 types de constructions");
@@ -1385,6 +1385,7 @@ fn compiler_zombie(id: &str, z: &objets::Zombie) -> Result<TypeZombie, Vec<Strin
         rayon_relais: z.rayon_relais as f32,
         fraicheur_alerte: ticks("fraicheur_alerte", z.fraicheur_alerte, &mut e),
         rayon_fumee: z.rayon_fumee as f32,
+        vent_fumee: z.vent_fumee as f32,
         duree_attirance: ticks("duree_attirance", z.duree_attirance, &mut e),
         rayon_contact: z.rayon_contact as f32,
         delai_zombification: ticks("delai_zombification", z.delai_zombification, &mut e),

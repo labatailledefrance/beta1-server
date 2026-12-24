@@ -48,8 +48,8 @@ pub struct CorpsRamasses {
     pub nombre: u16,
 }
 
-/// Une personne affectée à un incinérateur a ramassé un corps (phase Logistique) : elle le
-/// porte ([`crate::unites::incineration`]).
+/// Une personne affectée à un site de traitement a ramassé un corps (phase Logistique) : elle le
+/// porte ([`crate::unites::traitement`]).
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CorpsPris {
     /// Numéro de l'unité.
@@ -155,7 +155,7 @@ pub fn case(local: [f32; 2]) -> Option<u16> {
 pub struct Ramasseur {
     /// Numéro de l'unité.
     pub unite: u32,
-    /// Zone qu'elle décontamine (A-16) ; `None` : elle cherche un corps pour un incinérateur.
+    /// Zone qu'elle décontamine (A-16) ; `None` : elle cherche un corps pour un site de traitement.
     pub zone: Option<Pos>,
     /// Où elle ramasse.
     pub but: Pos,
@@ -189,7 +189,7 @@ fn compter(tick: Res<Tick>, mut lus: MessageReader<Tombe>, mut corps: ResMut<Cor
 
 /// Une fois par seconde, ceux qui ramassent des corps sur leur case ([`Ramasseur`]), par numéro
 /// croissant : chacun un corps avec la chance que donne le débit des règles de santé. Ceux qui
-/// décontaminent les mettent en tas ([`CorpsRamasses`]) ; ceux d'un incinérateur les portent
+/// décontaminent les mettent en tas ([`CorpsRamasses`]) ; ceux d'un site de traitement les portent
 /// ensuite ([`CorpsPris`]).
 fn ramasser(
     (tick, catalogue, scenario): (Res<Tick>, Res<Catalogue>, Res<ScenarioEnCours>),

@@ -80,9 +80,9 @@ pub mod colonne;
 pub mod combat;
 pub mod evitement;
 pub mod explosions;
-pub mod incineration;
 mod instantane;
 pub mod manutention;
+pub mod traitement;
 pub mod trajet;
 pub mod travail;
 
@@ -253,15 +253,15 @@ pub enum Ordre {
         /// Tick de l'ordre : la mise en batterie se compte depuis lui.
         depuis: u64,
     },
-    /// Affectation à un incinérateur (A-16) : une personne sanitaire cherche les corps de sa
-    /// commune et les y porte un à un ; un véhicule qui a du fret est leur camion
-    /// ([`incineration`]).
-    Incinerer {
-        /// Numéro de l'incinérateur (une construction).
+    /// Affectation à un incinérateur ou à une fosse commune (A-16) : une personne sanitaire cherche
+    /// les corps de sa commune et les y porte un à un ; un véhicule qui a du fret est leur camion
+    /// ([`traitement`]).
+    TraiterCorps {
+        /// Numéro du site (une construction).
         site: u32,
         /// Où en est l'ordre.
-        etape: EtapeIncineration,
-        /// Point où elle va : une case de corps, l'incinérateur, un camion, un point de collecte.
+        etape: EtapeCorps,
+        /// Point où elle va : une case de corps, le site, un camion, un point de collecte.
         but: Option<Pos>,
         /// Tick de l'ordre, puis du déchargement en cours : il distingue un déchargement d'un autre.
         depuis: u64,
@@ -360,18 +360,18 @@ pub enum EtapeAppro {
     Dechargement = 4,
 }
 
-/// Étapes d'un ordre [`Ordre::Incinerer`].
+/// Étapes d'un ordre [`Ordre::TraiterCorps`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum EtapeIncineration {
+pub enum EtapeCorps {
     /// Une personne va chercher un corps.
     Cherche = 0,
     /// Une personne porte un corps au point de dépôt.
     Porte = 1,
     /// Un camion va à son point de collecte, ou y attend d'être chargé.
     Collecte = 2,
-    /// Un camion rentre à l'incinérateur.
+    /// Un camion rentre au site.
     Retour = 3,
-    /// Un camion décharge à l'incinérateur.
+    /// Un camion décharge au site.
     Dechargement = 4,
 }
 
@@ -397,7 +397,7 @@ impl Ordre {
             Ordre::Batir { but, .. } | Ordre::Decontaminer { but, .. } => but,
             Ordre::Charger { etape: Etape::VersA | Etape::VersB, but, .. } => but,
             Ordre::Charger { .. } => None,
-            Ordre::Ravitailler { but, .. } | Ordre::Incinerer { but, .. } | Ordre::Approvisionner { but, .. } => but,
+            Ordre::Ravitailler { but, .. } | Ordre::TraiterCorps { but, .. } | Ordre::Approvisionner { but, .. } => but,
             Ordre::Emballer { but, .. } | Ordre::Transvaser { but, .. } => but,
         }
     }
@@ -505,7 +505,7 @@ impl Plugin for UnitesPlugin {
             .init_resource::<Planifications>()
             .init_resource::<trajet::EnAttente>()
             .add_message::<OrdreJoueur>()
-            .add_message::<incineration::CorpsApportes>()
+            .add_message::<traitement::CorpsApportes>()
             .add_systems(FixedUpdate, relever_marches.in_set(crate::commandement::parcours::Releve))
             // Le réflexe d'abri écrit ses ordres avant ceux des joueurs : tous les lecteurs le suivent.
             .add_systems(FixedUpdate, abriter.in_set(Phase::Entrees).before(ReceptionOrdres))
@@ -550,7 +550,7 @@ impl Plugin for UnitesPlugin {
                     choisir_chantiers,
                     choisir_corps,
                     ecarter,
-                    incineration::incinerer,
+                    traitement::traiter,
                     trajet::planifier,
                     colonne::ranger,
                     reconcilier,
@@ -1024,9 +1024,9 @@ fn appliquer_ordres(
                     }
                     Ordre::Decontaminer { zone, but: None }
                 }
-                Consigne::Incinerer { site } => {
+                Consigne::TraiterCorps { site } => {
                     let t = catalogue.unite(liste[k].1.genre);
-                    let Some(ordre) = incineration::affecter(site, t, *liste[k].2, tick.0) else { continue };
+                    let Some(ordre) = traitement::affecter(site, t, *liste[k].2, tick.0) else { continue };
                     ordre
                 }
                 Consigne::Approvisionner { .. }

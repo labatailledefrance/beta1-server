@@ -30,7 +30,6 @@ motifs = []
 "unites::appliquer_ordres" = 163
 "unites::combat::tirer" = 172
 "unites::evitement::eviter" = 152
-"unites::incineration::incinerer" = 222
 "unites::suivre_logistique" = 180
 
 [fichiers]

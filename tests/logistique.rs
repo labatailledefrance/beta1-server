@@ -303,7 +303,7 @@ fn un_depot_bati_s_ouvre_vide_et_se_remplit() {
     // Un dépôt chacun, au rayon du catalogue, qui reste ouvert vide.
     let ouverts: Vec<Depot> = depots(&mut a).into_iter().filter(|d| d.construction.is_some()).collect();
     assert_eq!(ouverts.iter().map(|d| d.rayon).collect::<Vec<_>>(), rayons);
-    assert!(ouverts.iter().all(|d| d.stocks.is_empty() && !d.sol && d.libre && d.four.is_none()), "{ouverts:?}");
+    assert!(ouverts.iter().all(|d| d.stocks.is_empty() && !d.sol && d.libre && d.traites.is_none()), "{ouverts:?}");
     // Le camion (numéroté après les deux constructions) y porte des cartouches : leur emprise
     // ferme le passage, il s'arrête à portée.
     let (cartouches, vers) = (ressource(&a, "cartouche-5-56x45"), ouverts[1].numero);
