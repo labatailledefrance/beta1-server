@@ -43,7 +43,7 @@ use beta1_common::piste::{self, RefPiste};
 use beta1_common::protocol::PhaseVol;
 
 use super::pont::{self, Appontage, SurPont};
-use super::{Aeronef, BruitRotor, Emport, OrdreVol, Reservoir, Vol, autour, vers};
+use super::{Aeronef, BruitRotor, Emport, OrdreVol, Reservoir, Vol, vers};
 use crate::app::Tick;
 use crate::catalogue::{Catalogue, Gabarit, IdBombe, IdConstruction, TypeAeronef, VoilureFixe};
 use crate::constructions::Construction;
@@ -51,7 +51,7 @@ use crate::frappes::Largage;
 use crate::meteo::{Horloge, Meteo};
 use crate::navires::{Nage, Navire};
 use crate::tiles::terrain::{Piste, Terrain, pistes_autour};
-use crate::tiles::{ActiverTile, TileActive, TilesActives};
+use crate::tiles::{ActiverTile, Terrains, TileActive, TilesActives, autour};
 use crate::zombies::DT;
 
 /// Distance du point d'approche finale au seuil de piste (m).
@@ -311,7 +311,7 @@ fn piste_de(actives: &TilesActives, tiles: &Query<&TileActive>, r: RefPiste) -> 
 
 /// Ce que donne un ordre de se poser.
 enum Validation {
-    /// Tiles autour du point pas encore lues : il attend.
+    /// Terrain autour du point pas encore lu : il attend.
     Attente,
     /// Refusé : pourquoi.
     Refus(&'static str),
@@ -321,22 +321,19 @@ enum Validation {
 
 /// Ordre de se poser en `but` pour un avion qui roule `roulage` m : la piste assez longue la
 /// plus proche du point, si elle a un emplacement libre qui l'accueille ([`piste::designee`]).
-#[allow(clippy::too_many_arguments)]
+/// Les pistes se lisent sans activer leurs tiles : un ordre refusé n'a rien réveillé (A-01, H-02).
 fn valider(
     but: Pos,
     roulage: f32,
     gabarit: Gabarit,
-    actives: &TilesActives,
-    tiles: &Query<&TileActive>,
+    terrains: &mut Terrains,
     emplacements: &[Emplacement],
     pris: &BTreeSet<u32>,
-    activer: &mut MessageWriter<ActiverTile>,
 ) -> Validation {
-    if !autour(but.tile).all(|x| actives.0.contains_key(&x)) {
-        activer.write_batch(autour(but.tile).filter(|x| !actives.0.contains_key(x)).map(ActiverTile));
+    if !terrains.autour_lus(but.tile) {
         return Validation::Attente;
     }
-    let pistes = pistes_autour(but, |t| terrain(actives, tiles, t));
+    let pistes = pistes_autour(but, |t| terrains.terrain(t));
     let designee =
         piste::designee(pistes.iter().map(|(r, p)| (*r, p)), but, piste::RAYON_DESIGNATION, roulage * piste::MARGE);
     let Some(r) = designee else { return Validation::Refus("aucune piste en dur assez longue près du point") };
@@ -418,6 +415,20 @@ pub fn controler(mut avions: Query<(&Aeronef, &Vol, &mut Avion)>) {
     }
 }
 
+/// Tiles que les avions gardent actives (vol, avion, ordre, sur un pont). Un ordre de se poser
+/// pas encore accepté n'en demande aucune : ses pistes se lisent sans les activer ([`valider`]).
+fn tiles_voulues<'a>(avions: impl Iterator<Item = (&'a Vol, &'a Avion, OrdreVol, bool)>) -> BTreeSet<TileId> {
+    let mut voulues = BTreeSet::new();
+    for (vol, avion, ordre, pont) in avions {
+        let o = match ordre {
+            OrdreVol::Poser { but } if avion.destination.is_none_or(|(b, _)| b != but) => OrdreVol::Tenir,
+            o => o,
+        };
+        super::tiles_demandees(vol, &o, pont, false, &mut voulues);
+    }
+    voulues
+}
+
 /// Décisions des avions (phase Decision, après le contrôle des pistes).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn decider(
@@ -425,8 +436,8 @@ pub fn decider(
     catalogue: Res<Catalogue>,
     horloge: Res<Horloge>,
     meteo: Res<Meteo>,
-    actives: Res<TilesActives>,
-    tiles: Query<&TileActive>,
+    (actives, tiles): (Res<TilesActives>, Query<&TileActive>),
+    mut terrains: Terrains,
     constructions: Query<&Construction>,
     mut avions: Query<(
         &Aeronef,
@@ -452,11 +463,8 @@ pub fn decider(
     // Emplacements pris : ceux où un avion stationne ou vers lesquels il roule.
     let mut pris: BTreeSet<u32> = liste.iter().filter_map(|(_, _, av, ..)| av.emplacement).collect();
     if tick.0.is_multiple_of(crate::tiles::PERIODE_DEMANDE) {
-        let mut voulues = BTreeSet::new();
-        for (_, vol, _, _, _, ordre, _, sur_pont) in &liste {
-            super::tiles_demandees(vol, ordre, sur_pont.0.is_some(), false, &mut voulues);
-        }
-        activer.write_batch(voulues.into_iter().map(ActiverTile));
+        let vols = liste.iter().map(|x| (&*x.1, &*x.2, *x.5, x.7.0.is_some()));
+        activer.write_batch(tiles_voulues(vols).into_iter().map(ActiverTile));
     }
     for (a, vol, avion, reservoir, emport, ordre, cargaison, sur_pont) in &mut liste {
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
@@ -514,7 +522,7 @@ pub fn decider(
         {
             av.approche = None;
             av.destination = None;
-            match valider(but, f.roulage, f.gabarit, &actives, &tiles, &emplacements, &pris, &mut activer) {
+            match valider(but, f.roulage, f.gabarit, &mut terrains, &emplacements, &pris) {
                 Validation::Attente => attend_les_tiles = true,
                 Validation::Refus(r) => {
                     info!("avion {} : ordre de se poser refusé, {r}", a.numero);

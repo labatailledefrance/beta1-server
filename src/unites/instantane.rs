@@ -7,7 +7,7 @@ use beta1_common::geo::Pos;
 
 use super::colonne::{Colonne, ProchaineColonne};
 use super::combat::{CoupsEnVol, Feu};
-use super::trajet::{EnAttente, Planifications, Trajet};
+use super::trajet::{EnAttente, EnLecture, Planifications, Trajet};
 use super::{
     ABord, Dedans, Etape, EtapeAppro, EtapeCorps, EtapeRavitaillement, EtapeTravail, GroupesEnAttente, Intention,
     Mobile, Mordue, Ordre, ProchaineUnite, Unite,
@@ -32,6 +32,7 @@ pub fn inscrire(app: &mut App) {
         .inscrire_ressource::<GroupesEnAttente>("unites.attente")
         .inscrire_ressource::<CoupsEnVol>("unites.coups")
         .inscrire_ressource::<EnAttente>("unites.itineraires_en_attente")
+        .inscrire_ressource::<EnLecture>("unites.buts_en_lecture")
         // Itinéraires en calcul : (unité, but, tick de reprise), relancés pour le même tick.
         .inscrire(
             "unites.itineraires",

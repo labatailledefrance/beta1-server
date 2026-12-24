@@ -110,3 +110,9 @@ souffle_mortel = 15.0
 souffle_blessure = 4.0
 souffle_leger = 1.5
 brulure_zombie = 6.0
+
+# Marée (A-11) : vingt minutes avant que la mer ne vienne où elle se tient, une unité sans ordre
+# remonte au sec. Prise par l'eau, une personne équipée perd pied à 1,3 m et tient cinq minutes.
+avance_maree = 1200.0
+profondeur_noyade = 1.3
+delai_noyade = 300.0

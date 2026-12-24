@@ -1,7 +1,7 @@
 //! Avions (bases aériennes, B-07) : posés sur leurs emplacements au départ, scénario refusé
 //! sans emplacement libre (ou à son gabarit), roulage au sol et décollage, une piste à la fois, atterrissage
 //! sur une autre piste puis roulage jusqu'à un emplacement libre, ordre refusé sans
-//! emplacement libre, piste bloquée et son alerte, chantier d'emplacement sans piste,
+//! emplacement libre et sans réveiller les tiles du but, piste bloquée et son alerte, chantier d'emplacement sans piste,
 //! déterminisme.
 
 mod commun;
@@ -20,6 +20,7 @@ use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::constructions::Construction;
 use beta1_server::determinisme::StateHash;
+use beta1_server::tiles::{TerrainsLus, TilesActives};
 use beta1_server::unites::OrdreJoueur;
 
 /// Deux pistes en dur d'est en ouest, à 4 km l'une de l'autre : P1 dans T1, P2 dans T2.
@@ -276,6 +277,27 @@ fn sans_emplacement_libre_a_l_arrivee_il_bloque_la_piste() {
     jusqu_a(&mut a, 6000, |a| avion(a, bloqueur).0.phase == PhaseVol::Montee);
     jusqu_a(&mut a, 6000, |a| avion(a, gare).0.phase == PhaseVol::Montee);
     jusqu_a(&mut a, 40, |a| a.world().resource::<Alertes>().liste.is_empty());
+}
+
+/// Loin de tout, sans piste : l'ordre est refusé sur le terrain lu, aucune tile n'est activée.
+#[test]
+fn un_ordre_refuse_ne_reveille_pas_les_tiles_du_but() {
+    const LOIN: TileId = TileId { ix: 170, iy: 6837 };
+    let mut a = monde(2);
+    let n = avions(&mut a)[0].0;
+    ordonner(&mut a, vec![n], Consigne::Rejoindre { but: Pos { tile: LOIN, local: [0.0; 2] } });
+    app::avancer_de(&mut a, 2);
+    assert!(matches!(avion(&mut a, n).2, OrdreVol::Poser { .. }), "l'ordre attend la lecture");
+    let (mut lu, mut active) = (false, false);
+    let ticks = jusqu_a(&mut a, 60, |a| {
+        lu |= a.world().resource::<TerrainsLus>().connu(LOIN);
+        active |= a.world().resource::<TilesActives>().0.contains_key(&LOIN);
+        avion(a, n).2 == OrdreVol::Tenir
+    });
+    // Une demande par seconde, si l'ordre en faisait une, serait en service à la suivante.
+    app::avancer_de(&mut a, 40);
+    active |= a.world().resource::<TilesActives>().0.contains_key(&LOIN);
+    assert_eq!((lu, active), (true, false), "refusé en {ticks} ticks");
 }
 
 #[test]

@@ -57,7 +57,7 @@ use crate::etat::Inscrire;
 use crate::logistique::{Cargaison, Demande, Depot, EtapeFinie, Livraison, Rendu, Repris, Service};
 use crate::navires::{Nage, Navire, Transborde};
 use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case, places_a_pied};
-use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives};
+use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives, autour};
 use crate::unites::{
     ABord, Deploiement, Etape, Feu, Mobile, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Unite, anneau,
 };
@@ -348,11 +348,6 @@ impl Plugin for AeronefsPlugin {
 pub fn tiles_des_aeronefs(aeronefs: &[AeronefInitial]) -> Vec<TileId> {
     // Sur un pont : en mer, rien à activer.
     aeronefs.iter().filter(|a| a.pont.is_none()).map(|a| a.position.tile).collect()
-}
-
-/// Les 9 tiles autour de `t`, elle comprise.
-pub(crate) fn autour(t: TileId) -> impl Iterator<Item = TileId> {
-    (-1..=1).flat_map(move |dy| (-1..=1).map(move |dx| TileId { ix: t.ix + dx, iy: t.iy + dy }))
 }
 
 /// Tiles qu'un aéronef demande chaque seconde ([`crate::tiles::PERIODE_DEMANDE`], A-01) :

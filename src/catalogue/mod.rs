@@ -19,6 +19,7 @@
 //! Les noms affichés du matériel, réels (HK416, Rafale…), sont dans ces textes, jamais dans le
 //! code (E-04) : en changer un ne touche que des données.
 
+mod constructions;
 pub mod mods;
 pub mod objets;
 mod plans;
@@ -481,6 +482,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     experience: u.experience as f32,
                     inventaire: u.inventaire.as_ref().map(objets::Inventaire::compiler),
                     vue_de_nuit: u.vue_de_nuit.map(|v| v.compiler()),
+                    abri: u.abri.unwrap_or_default().compiler(),
                     vehicule: u.vehicule.as_ref().zip(carburant).map(|(v, (c, souffle))| v.compiler(c, souffle)),
                 }),
                 Err(_) => {
@@ -523,45 +525,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         }
     }
     // Les constructions renvoient aux unités (bâtisseurs) : après elles.
-    let mut constructions = Vec::new();
-    for ((_, id), lu) in &objets {
-        let Objet::Construction(c) = &lu.objet else { continue };
-        let mut batisseurs = Vec::with_capacity(c.batisseurs.len());
-        for b in &c.batisseurs {
-            match unites.binary_search_by(|u| u.id.as_str().cmp(b)) {
-                Ok(i) => batisseurs.push(IdUnite(i as u16)),
-                Err(_) => erreurs.ajouter(&lu.chemin, format!("batisseurs : aucune unité « {b} »")),
-            }
-        }
-        if batisseurs.len() < c.batisseurs.len() {
-            continue;
-        }
-        batisseurs.sort_unstable();
-        let mut cout = Vec::with_capacity(c.cout.len());
-        for (r, &q) in &c.cout {
-            if let Some(x) = ressource(r, "cout", &lu.chemin, &mut erreurs) {
-                cout.push((x, q as f32));
-            }
-        }
-        if cout.len() < c.cout.len() {
-            continue;
-        }
-        let four = match &c.incinerateur {
-            Some(i) => {
-                let combustible = match i.combustible.iter().next() {
-                    Some((r, &q)) => match ressource(r, "incinerateur.combustible", &lu.chemin, &mut erreurs) {
-                        Some(x) => Some((x, q as f32)),
-                        None => continue,
-                    },
-                    None => None,
-                };
-                Some(i.compiler(combustible))
-            }
-            None => None,
-        };
-        // Les identifiants sont triés, donc leurs indices aussi.
-        constructions.push(c.compiler(id, batisseurs, cout, four));
-    }
+    let constructions = constructions::compiler(&objets, &ressources, &unites, &mut erreurs);
     if constructions.len() > u16::MAX as usize {
         erreurs.ajouter(racine, "plus de 65 535 types de constructions");
     }

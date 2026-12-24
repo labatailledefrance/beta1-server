@@ -291,6 +291,45 @@
     }
   ],
   "$defs": {
+    "Abri": {
+      "description": "Quand un groupe à pied sans ordre, au combat, se met à l'abri dans un véhicule ou un bâtiment :\nles seuils du type de son chef. Hypothèses, à régler en tests de jeu (D-06).",
+      "type": "object",
+      "properties": {
+        "menace": {
+          "description": "Zombies en chasse autour du chef, par membre du groupe, à partir desquels il s'abrite ; 1\npar défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 1.0,
+          "maximum": 1000.0,
+          "minimum": 0.0
+        },
+        "pertes": {
+          "description": "Part de l'effectif de sa formation perdue à partir de laquelle un seul zombie suffit ; 1 :\njamais ; 0,5 par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 0.5,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "portee": {
+          "description": "Distance au chef où il cherche un véhicule ou un bâtiment (m) ; 150 par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 150.0,
+          "maximum": 1000.0,
+          "minimum": 0.0
+        },
+        "rayon_menace": {
+          "description": "Distance au chef où ils comptent (m) ; 60 par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 60.0,
+          "maximum": 1000.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false
+    },
     "Aeronef": {
       "description": "Aéronef. Valeurs publiques approchées, à vérifier (D-06).",
       "type": "object",
@@ -3342,6 +3381,13 @@
           "maximum": 1.0,
           "minimum": 0.0
         },
+        "avance_maree": {
+          "description": "Marée (A-11) : une unité sans ordre quitte l'estran ce temps avant que la mer n'y vienne (s) ; 0 : jamais.",
+          "type": "number",
+          "format": "double",
+          "maximum": 21600.0,
+          "minimum": 0.0
+        },
         "brulure_blessure": {
           "description": "Fluence (cal/cm²) qui blesse un humain exposé, sous la mortelle.",
           "type": "number",
@@ -3376,6 +3422,13 @@
           "format": "double",
           "maximum": 604800.0,
           "minimum": 60.0
+        },
+        "delai_noyade": {
+          "description": "Temps qu'il y tient avant de se noyer (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 21600.0,
+          "minimum": 0.0
         },
         "distance_fuite": {
           "description": "Distance de fuite d'une débandade (m).",
@@ -3634,6 +3687,13 @@
           "type": "number",
           "format": "double",
           "maximum": 2.0,
+          "minimum": 0.0
+        },
+        "profondeur_noyade": {
+          "description": "Profondeur d'eau où un humain à pied perd pied (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
           "minimum": 0.0
         },
         "protection_abri": {
@@ -3962,7 +4022,10 @@
         "souffle_mortel",
         "souffle_blessure",
         "souffle_leger",
-        "brulure_zombie"
+        "brulure_zombie",
+        "avance_maree",
+        "profondeur_noyade",
+        "delai_noyade"
       ]
     },
     "Passage": {
@@ -4956,6 +5019,17 @@
       "description": "Type d'unité. Valeurs de départ : hypothèses, à régler en tests de jeu (D-06).",
       "type": "object",
       "properties": {
+        "abri": {
+          "description": "Seuils du réflexe d'abri (D-02) d'un groupe à pied qu'elle commande : `[unite.abri]`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Abri"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "armes": {
           "description": "Armes, la principale d'abord (4 au plus, chacune une fois) : `[[unite.armes]]`.",
           "type": "array",
@@ -5182,6 +5256,14 @@
               "type": "null"
             }
           ]
+        },
+        "gue": {
+          "description": "Profondeur d'eau qu'il passe à gué (m) ; au-delà, son moteur se noie (A-11) ; 1 par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 1.0,
+          "maximum": 10.0,
+          "minimum": 0.0
         },
         "largeur": {
           "description": "Gabarit au sol : largeur hors tout (m), au plus la longueur.",

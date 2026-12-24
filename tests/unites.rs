@@ -1,15 +1,22 @@
-//! Unités : déploiement du scénario, ordre comme état désiré, déterminisme.
+//! Unités : déploiement du scénario, ordre comme état désiré, but lointain lu sans activer sa
+//! tile, déterminisme.
 
 mod commun;
+
+use std::sync::Arc;
 
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_server::app::{self, Tick};
+use beta1_server::app::{self, Monde, Tick};
+use beta1_server::catalogue::Catalogue;
+use beta1_server::constructions::{Construction, cases_fermees};
 use beta1_server::determinisme::StateHash;
 use beta1_server::routes::grille::Grille;
+use beta1_server::sauvegarde::reprise::Reprise;
+use beta1_server::tiles::lecture::{DELAI_OUBLI, TERRAINS_LUS_MAX};
 use beta1_server::tiles::terrain::{P_EAU, P_PIETON};
-use beta1_server::tiles::{TileActive, TilesActives};
+use beta1_server::tiles::{DELAI_ACTIVATION, Debloquer, LireTile, Publication, TerrainsLus, TileActive, TilesActives};
 use beta1_server::unites::{DELAI_CHEMIN, Mobile, Ordre, Trajet, Unite};
 
 /// Tile du groupe du scénario officiel (Saint-Martin), et sa voisine à l'est.
@@ -164,6 +171,129 @@ fn sans_chemin_on_attend() {
     app::avancer_de(&mut a, DELAI_CHEMIN + 40);
     assert!(trajet(&mut a, 1).echec);
     assert_eq!(unites(&mut a)[1].1.pos, depart);
+}
+
+/// Deux tiles au nord de `T` : hors des tiles que le groupe garde actives (la sienne et ses
+/// voisines), à portée de marche.
+const LOIN: TileId = TileId { ix: 146, iy: 6839 };
+/// But dans `LOIN`, à 1 600 m du groupe.
+const BUT: Pos = Pos { tile: LOIN, local: [51.0, -299.0] };
+
+/// Tiles toutes praticables, de celle du groupe à la voisine au nord de `LOIN`.
+fn plaine() -> Arc<Publication> {
+    let d = commun::dossier();
+    let tiles: Vec<TileId> = (0..4).map(|k| TileId { ix: T.ix, iy: T.iy + k }).collect();
+    commun::publication_de(&d, &[&tiles], |t| commun::tile_foret(t, 0));
+    Arc::new(Publication::ouvrir(&d, 4).unwrap())
+}
+
+/// Le groupe seul, sans zombie, dans la plaine `p` : au départ, ou repris d'un instantané.
+fn monde_en_plaine(p: &Arc<Publication>, threads: usize, reprise: Option<Arc<Reprise>>) -> App {
+    let catalogue = commun::brest();
+    let mut s = catalogue.scenario("officiel").unwrap().clone();
+    (s.tiles_actives, s.densite_zombies) = (vec![T], 0.0);
+    app::app(Monde { catalogue, publication: Some(p.clone()), scenario: Some(s), reprise }, threads, false)
+}
+
+fn active(a: &App, t: TileId) -> bool {
+    a.world().resource::<TilesActives>().0.contains_key(&t)
+}
+
+fn lue(a: &App, t: TileId) -> bool {
+    a.world().resource::<TerrainsLus>().connu(t)
+}
+
+/// Pose un gabion bâti en `BUT` ; rend ses cases dans `LOIN`.
+fn gabion(a: &mut App) -> Vec<u32> {
+    let c = a.world().resource::<Catalogue>();
+    let genre = c.id_construction("hesco").unwrap();
+    let t = c.construction(genre).unwrap();
+    let mur = Construction::nouvelle(1000, (genre, t), (BUT, 0, 0), true);
+    let cases = cases_fermees(&mur, t).unwrap().1.into_iter().map(|(tile, k)| {
+        assert_eq!(tile, LOIN);
+        k as u32
+    });
+    let cases = cases.collect();
+    a.world_mut().spawn(mur);
+    cases
+}
+
+/// Un but lointain donne un itinéraire sans que sa tile soit activée ; son terrain est oublié
+/// quand plus rien ne le demande (A-01, H-02).
+#[test]
+fn un_but_lointain_est_lu_sans_activer_sa_tile() {
+    let mut a = monde_en_plaine(&plaine(), 2, None);
+    app::avancer_de(&mut a, 40);
+    donner(&mut a, 2, Ordre::Rejoindre { but: BUT });
+    let mut vue = false;
+    for _ in 0..DELAI_ACTIVATION + DELAI_CHEMIN + 5 {
+        app::avancer_de(&mut a, 1);
+        vue |= lue(&a, LOIN);
+        assert!(!active(&a, LOIN), "le but est lu, pas activé");
+    }
+    assert!(vue);
+    let t = trajet(&mut a, 2);
+    assert_eq!((t.pour, t.echec), (Some(BUT), false));
+    assert!(t.arrivee.unwrap().distance(BUT) < 3.0, "{:?}", t.arrivee);
+    app::avancer_de(&mut a, DELAI_OUBLI);
+    assert!(!lue(&a, LOIN) && !active(&a, LOIN), "oublié");
+}
+
+/// Au plus [`TERRAINS_LUS_MAX`] à la fois ; un ordre qui n'a pas de place attend son tour.
+#[test]
+fn les_terrains_lus_sont_bornes() {
+    let mut a = monde_en_plaine(&plaine(), 2, None);
+    app::avancer_de(&mut a, 40);
+    for k in 0..TERRAINS_LUS_MAX as i32 + 50 {
+        a.world_mut().write_message(LireTile(TileId { ix: 200 + k, iy: 6500 }));
+    }
+    donner(&mut a, 2, Ordre::Rejoindre { but: BUT });
+    app::avancer_de(&mut a, 5);
+    assert_eq!(a.world().resource::<TerrainsLus>().places(), 0);
+    assert!(lue(&a, TileId { ix: 200, iy: 6500 }) && !lue(&a, LOIN), "l'ordre attend une place");
+    app::avancer_de(&mut a, 2 * DELAI_ACTIVATION + DELAI_OUBLI + DELAI_CHEMIN + 5);
+    let t = trajet(&mut a, 2);
+    assert_eq!((t.pour, t.echec), (Some(BUT), false));
+}
+
+/// Un terrain lu porte les constructions bâties, et les perd avec elles.
+#[test]
+fn un_terrain_lu_porte_les_constructions_baties() {
+    let mut a = monde_en_plaine(&plaine(), 2, None);
+    app::avancer_de(&mut a, 40);
+    let cases = gabion(&mut a);
+    let ouvertes = |a: &App| {
+        let t = a.world().resource::<TerrainsLus>().terrain(LOIN, a.world().resource::<Tick>().0).unwrap();
+        cases.iter().filter(|&&k| t.passage[k as usize] & P_PIETON != 0).count()
+    };
+    a.world_mut().write_message(LireTile(LOIN));
+    app::avancer_de(&mut a, DELAI_ACTIVATION + 3);
+    assert_eq!(ouvertes(&a), 0);
+    a.world_mut().write_message(Debloquer { tile: LOIN, cases: cases.clone() });
+    app::avancer_de(&mut a, 2);
+    assert_eq!(ouvertes(&a), cases.len());
+}
+
+/// Un instantané pris pendant la lecture du but, au tick où son terrain entre en service, puis
+/// pendant le calcul de l'itinéraire : la reprise rejoue la même suite.
+#[test]
+fn reprise_avec_un_but_lointain() {
+    let p = plaine();
+    for ticks in [5, DELAI_ACTIVATION + 2, DELAI_ACTIVATION + 10] {
+        let mut a = monde_en_plaine(&p, 1, None);
+        app::avancer_de(&mut a, 40);
+        gabion(&mut a);
+        donner(&mut a, 2, Ordre::Rejoindre { but: BUT });
+        app::avancer_de(&mut a, ticks);
+        assert!(lue(&a, LOIN), "après {ticks} ticks");
+        let r = commun::instantane(&mut a);
+        let mut b = monde_en_plaine(&p, 8, Some(r));
+        app::verifier(&mut b).unwrap();
+        commun::avancer_ensemble(&mut a, &mut b, DELAI_ACTIVATION + DELAI_CHEMIN + 5);
+        let (x, y) = (trajet(&mut a, 2), trajet(&mut b, 2));
+        assert_eq!((x.pour, x.echec), (Some(BUT), false));
+        assert_eq!((x.pas, x.arrivee), (y.pas, y.arrivee));
+    }
 }
 
 #[test]

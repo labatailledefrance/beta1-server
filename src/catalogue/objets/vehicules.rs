@@ -25,6 +25,10 @@ impl Blindage {
     }
 }
 
+fn gue() -> f64 {
+    1.0
+}
+
 /// Motorisation d'un véhicule terrestre. Valeurs publiques approchées, à vérifier (D-06).
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -65,6 +69,10 @@ pub struct Vehicule {
     #[serde(default = "seuil_alerte")]
     #[schemars(range(min = 0.0, max = 1.0))]
     pub seuil_alerte: f64,
+    /// Profondeur d'eau qu'il passe à gué (m) ; au-delà, son moteur se noie (A-11) ; 1 par défaut.
+    #[serde(default = "gue")]
+    #[schemars(range(min = 0.0, max = 10.0))]
+    pub gue: f64,
     /// Fret d'un véhicule logistique (D-05) ; absent : il n'emporte que ses passagers et les
     /// munitions de ses armes.
     #[serde(default)]
@@ -87,6 +95,7 @@ impl Vehicule {
             vitesse_tourelle: self.vitesse_tourelle.to_radians() as f32,
             seuil_alerte: self.seuil_alerte as f32,
             souffle,
+            gue: self.gue as f32,
             fret: self.fret.as_ref().map(Fret::compiler),
         }
     }
@@ -101,6 +110,7 @@ impl Vehicule {
         borne("vehicule.largeur", self.largeur, 0.5, 10.0, erreurs);
         borne("vehicule.vitesse_tourelle", self.vitesse_tourelle, 0.0, 360.0, erreurs);
         borne("vehicule.seuil_alerte", self.seuil_alerte, 0.0, 1.0, erreurs);
+        borne("vehicule.gue", self.gue, 0.0, 10.0, erreurs);
         if let Some(f) = &self.fret {
             f.verifier("vehicule.fret", erreurs);
         }

@@ -17,6 +17,7 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+mod abri;
 mod bombes;
 mod combustibles;
 mod constructions;
@@ -28,6 +29,7 @@ mod ouvrages;
 mod styles;
 mod vehicules;
 mod vue;
+pub use abri::Abri;
 pub use bombes::{ArmeNucleaire, Balistique, Bombe, Charge, Eclats};
 pub use combustibles::Combustible;
 pub use constructions::{
@@ -1039,6 +1041,9 @@ pub struct Unite {
     /// Vue la nuit sans optique : `[unite.vue_de_nuit]`.
     #[serde(default)]
     pub vue_de_nuit: Option<VueDeNuit>,
+    /// Seuils du réflexe d'abri (D-02) d'un groupe à pied qu'elle commande : `[unite.abri]`.
+    #[serde(default)]
+    pub abri: Option<Abri>,
 }
 
 /// Déclare [`ParametresSante`] (réels bornés, comme [`parametres!`]) et sa compilation : mêmes
@@ -1224,6 +1229,12 @@ parametres_sante! {
     souffle_leger: [0.1, 1000.0],
     /// Fluence (cal/cm²) qui enflamme un zombie exposé.
     brulure_zombie: [0.1, 1000.0],
+    /// Marée (A-11) : une unité sans ordre quitte l'estran ce temps avant que la mer n'y vienne (s) ; 0 : jamais.
+    avance_maree: [0.0, 21600.0],
+    /// Profondeur d'eau où un humain à pied perd pied (m).
+    profondeur_noyade: [0.0, 10.0],
+    /// Temps qu'il y tient avant de se noyer (s).
+    delai_noyade: [0.0, 21600.0],
 }
 
 /// Ressources des règles de santé (identifiants d'objets `ressource`).
@@ -1373,6 +1384,9 @@ impl Unite {
         borne("reconnaissance", self.reconnaissance, 0.0, 5000.0, erreurs);
         borne("experience", self.experience, 0.0, 1.0, erreurs);
         vue::verifier(!self.armes.is_empty(), self.vision_nocturne, self.vue_de_nuit, erreurs);
+        if let Some(a) = &self.abri {
+            a.verifier(erreurs);
+        }
         if self.infirmier && self.vehicule.is_some() {
             erreurs.push("infirmier : seulement un fantassin".to_owned());
         }

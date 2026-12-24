@@ -76,12 +76,14 @@
 //! Les unités au sol activent les tiles autour d'elles (A-13 ; la
 //! désactivation viendra avec la sauvegarde des tiles).
 
+mod abri;
 pub mod colonne;
 pub mod combat;
 pub mod evitement;
 pub mod explosions;
 mod instantane;
 pub mod manutention;
+pub mod maree;
 pub mod traitement;
 pub mod trajet;
 pub mod travail;
@@ -122,14 +124,6 @@ const RAYON_VEHICULE: f32 = 5.0;
 /// À moins de cela de sa place, l'unité demande à monter à bord (m) : avec
 /// [`RAYON_EMBARQUEMENT`], elle est à portée de l'aéronef.
 const PRES_DE_LA_PLACE: f32 = 6.0;
-/// Période du réflexe d'abri (ticks) : 1 s.
-const PERIODE_ABRI: u64 = crate::app::secondes(1);
-/// Le réflexe d'abri cherche un véhicule ou un bâtiment à moins de cela du chef (m).
-const RAYON_ABRI: f32 = 150.0;
-/// Rayon autour du chef où l'on compte les zombies qui chargent, pour juger la menace (m).
-const RAYON_MENACE: f32 = 60.0;
-/// Un groupe est au combat s'il a tiré, ou été mordu, depuis moins que cela (ticks) : 10 s.
-const COMBAT_RECENT: u64 = crate::app::secondes(10);
 /// À moins de cela de la porte, l'unité entre dans le bâtiment (m).
 const PRES_DE_LA_PORTE: f32 = 3.0;
 /// Marge autour des constructions voisines où une place de travail ne se met pas (m).
@@ -498,17 +492,19 @@ pub struct UnitesPlugin;
 impl Plugin for UnitesPlugin {
     fn build(&self, app: &mut App) {
         instantane::inscrire(app);
+        maree::brancher(app);
         // Les groupes à déployer viennent de l'organigramme du départ (posé par l'`App`).
         app.init_resource::<GroupesEnAttente>()
             .init_resource::<ProchaineUnite>()
             .init_resource::<ProchaineColonne>()
             .init_resource::<Planifications>()
             .init_resource::<trajet::EnAttente>()
+            .init_resource::<trajet::EnLecture>()
             .add_message::<OrdreJoueur>()
             .add_message::<traitement::CorpsApportes>()
             .add_systems(FixedUpdate, relever_marches.in_set(crate::commandement::parcours::Releve))
             // Le réflexe d'abri écrit ses ordres avant ceux des joueurs : tous les lecteurs le suivent.
-            .add_systems(FixedUpdate, abriter.in_set(Phase::Entrees).before(ReceptionOrdres))
+            .add_systems(FixedUpdate, abri::abriter.in_set(Phase::Entrees).before(ReceptionOrdres))
             .add_systems(
                 FixedUpdate,
                 affecter.in_set(Phase::Entrees).in_set(ReceptionOrdres).after(crate::commandement::Decomposition),
@@ -749,119 +745,6 @@ fn zombifier(
         planifications.oublier(u.numero);
         commands.entity(e).despawn();
         info!("unité {} perdue : zombie au tick {}", u.numero, tick.0);
-    }
-}
-
-/// Un groupe pour le réflexe d'abri : ses membres (rang, numéro, position), tous sans
-/// ordre et dehors, au combat.
-type GroupeAbri = (Vec<(u16, u32, Pos)>, bool, bool);
-
-/// Ce que le réflexe d'abri lit d'une unité.
-type EtatAbri = (
-    &'static Unite,
-    &'static Mobile,
-    &'static Ordre,
-    Option<&'static combat::Feu>,
-    Option<&'static Mordue>,
-    Has<Dedans>,
-);
-
-/// **Réflexe d'abri** (D-02), une fois par seconde : un groupe à pied qui tient sa position
-/// (sans ordre), au combat (un membre a tiré ou a été mordu depuis moins de
-/// [`COMBAT_RECENT`]) et menacé (au moins autant de zombies qui chargent à moins de
-/// [`RAYON_MENACE`] de son chef que de membres) se met à l'abri, comme sur un ordre : il
-/// embarque dans le véhicule ami le plus proche qui a assez de places libres, ou, sinon,
-/// entre dans le bâtiment le plus proche qui peut tous les loger et où aucun zombie n'est
-/// entré, à moins de [`RAYON_ABRI`]. Tout nouvel ordre l'annule.
-#[allow(clippy::too_many_arguments)]
-fn abriter(
-    tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
-    (actives, terrains, zombies, zombies_dedans): (
-        Res<TilesActives>,
-        Query<&TileActive>,
-        Query<&crate::zombies::Zombies>,
-        Res<crate::zombies::batiments::ZombiesDedans>,
-    ),
-    unites: Query<EtatAbri>,
-    vehicules: Query<(&Unite, &Mobile, &crate::vehicules::Passagers)>,
-    occupants: Query<&Dedans>,
-    mut ordres: MessageWriter<crate::commandement::OrdreRecu>,
-) {
-    if !tick.0.is_multiple_of(PERIODE_ABRI) {
-        return;
-    }
-    let t = tick.0;
-    // Groupes à pied : (rang, numéro, position) ; le groupe est écarté si un membre a un
-    // ordre ou est déjà entré.
-    let mut groupes: std::collections::BTreeMap<u32, GroupeAbri> = std::collections::BTreeMap::new();
-    for (u, m, o, feu, mordue, dedans) in &unites {
-        if est_vehicule(&catalogue, u.genre) {
-            continue;
-        }
-        let g = groupes.entry(u.formation).or_insert_with(|| (Vec::new(), true, false));
-        g.0.push((u.rang, u.numero, m.pos));
-        g.1 &= *o == Ordre::Tenir && !dedans;
-        g.2 |= feu.is_some_and(|f| f.total() > 0 && f.dernier() + COMBAT_RECENT > t)
-            || mordue.is_some_and(|x| x.depuis + COMBAT_RECENT > t);
-    }
-    let mut occupes: std::collections::BTreeMap<(TileId, u64), u32> = std::collections::BTreeMap::new();
-    for d in &occupants {
-        *occupes.entry((d.tile, d.batiment)).or_default() += 1;
-    }
-    for (membres, libres, au_combat) in groupes.into_values() {
-        if !libres || !au_combat {
-            continue;
-        }
-        let n = membres.len() as u32;
-        let Some(&(_, _, chef)) = membres.iter().min_by_key(|(r, numero, _)| (*r, *numero)) else { continue };
-        let tiles: Vec<TileId> = (-1..=1)
-            .flat_map(|dy| (-1..=1).map(move |dx| TileId { ix: chef.tile.ix + dx, iy: chef.tile.iy + dy }))
-            .collect();
-        let menace = tiles
-            .iter()
-            .filter_map(|x| actives.0.get(x).and_then(|&e| zombies.get(e).ok()).map(|z| (*x, z)))
-            .flat_map(|(x, z)| {
-                z.liste.iter().filter(move |z| {
-                    z.etat != crate::zombies::Etat::Errance
-                        && Pos { tile: x, local: z.local }.distance(chef) < RAYON_MENACE
-                })
-            })
-            .count() as u32;
-        if menace < n {
-            continue;
-        }
-        let vehicule = vehicules
-            .iter()
-            .filter(|(v, m, p)| {
-                let places = catalogue.unite(v.genre).and_then(|t| t.vehicule.as_ref()).map_or(0, |x| x.places);
-                u32::from(places).saturating_sub(p.liste.len() as u32) >= n && m.pos.distance(chef) < RAYON_ABRI
-            })
-            .map(|(v, m, _)| (m.pos.distance(chef), v.numero))
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let consigne = match vehicule {
-            Some((_, numero)) => Consigne::Embarquer { vehicule: numero },
-            None => {
-                let batiment = tiles
-                    .iter()
-                    .filter_map(|x| actives.0.get(x).and_then(|&e| terrains.get(e).ok()).map(|a| (*x, a)))
-                    .flat_map(|(x, a)| a.terrain.batiments.iter().map(move |b| (x, *b)))
-                    .filter(|(x, b)| {
-                        let deja = occupes.get(&(*x, b.id)).copied().unwrap_or(0);
-                        b.capacite.saturating_sub(deja) >= n && zombies_dedans.nombre(*x, b.id) == 0
-                    })
-                    .map(|(x, b)| (Pos { tile: x, local: b.porte }.distance(chef), x, b.id))
-                    .filter(|(d, ..)| *d < RAYON_ABRI)
-                    .min_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
-                let Some((_, tile, batiment)) = batiment else { continue };
-                Consigne::Entrer { tile, batiment }
-            }
-        };
-        let mut numeros: Vec<u32> = membres.iter().map(|x| x.1).collect();
-        numeros.sort_unstable();
-        // Un réflexe : ordre propre au groupe, que son chef ne remplace pas (D-01).
-        let cible = crate::commandement::Cible::Unites(numeros);
-        ordres.write(crate::commandement::OrdreRecu { origine: 0, cible, consigne });
     }
 }
 

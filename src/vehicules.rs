@@ -26,7 +26,7 @@
 //!   **Immobilisé** à la moitié (le plugin des unités le lit), **détruit** à la fin : une épave qui
 //!   ne roule ni ne tire plus, dont les passagers descendent.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
@@ -103,6 +103,27 @@ impl Avaries {
     }
 }
 
+/// Un véhicule pris par la mer au-delà de son gué (A-11) : son moteur est noyé.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Noye {
+    /// Numéro.
+    pub unite: u32,
+}
+
+/// Moteurs noyés : le véhicule est immobilisé pour de bon, comme par le souffle, et ses passagers
+/// descendent.
+fn noyer(mut lus: MessageReader<Noye>, mut avaries: ResMut<Avaries>, mut vehicules: Query<(&Unite, &mut Passagers)>) {
+    let noyes: BTreeSet<u32> = lus.read().map(|n| n.unite).filter(|&n| !avaries.immobilise(n)).collect();
+    if noyes.is_empty() {
+        return;
+    }
+    for (u, mut passagers) in vehicules.iter_mut().filter(|(u, _)| noyes.contains(&u.numero)) {
+        info!("véhicule {} : moteur noyé par la marée", u.numero);
+        passagers.debarquer |= !passagers.liste.is_empty();
+    }
+    avaries.0.extend(noyes.into_iter().map(|n| (n, IMMOBILISE)));
+}
+
 /// Écart type (log) des seuils de souffle d'un véhicule à l'autre.
 const SIGMA_SOUFFLE: f32 = 0.2;
 
@@ -161,11 +182,19 @@ impl Plugin for VehiculesPlugin {
             .inscrire_composant::<Unite, Passagers>("vehicules.passagers")
             .inscrire_ressource::<Avaries>("vehicules.avaries");
         app.add_message::<BruitMoteur>()
+            .add_message::<Noye>()
             .init_resource::<Avaries>()
             .add_systems(FixedUpdate, souffler.in_set(crate::explosions::Effets))
             .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(Deploiement))
-            .add_systems(FixedUpdate, rouler.in_set(Phase::Mouvement).after(Deplacement))
+            .add_systems(
+                FixedUpdate,
+                (rouler, noyer)
+                    .chain()
+                    .in_set(Phase::Mouvement)
+                    .after(Deplacement)
+                    .after(crate::unites::maree::Submersion),
+            )
             .add_systems(
                 FixedUpdate,
                 (embarquer, debarquer, demander_plein)

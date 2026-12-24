@@ -2,9 +2,9 @@
 //! tick fixé (A-12, P-24).
 //!
 //! Quand l'ordre d'une unité demande un but que son [`Trajet`] ne mène pas,
-//! les tiles du but sont demandées s'il n'est pas dans une tile active (le
-//! calcul attend qu'elle soit en service), puis la planification prend un
-//! instantané (terrains des tiles actives, réseau routier) et confie le calcul à des
+//! le terrain autour du but est lu s'il n'est pas dans une tile active, sans l'activer
+//! ([`crate::tiles::lecture`]) ; le calcul attend cette lecture, puis la planification prend un
+//! instantané (terrains des tiles actives et lues, réseau routier) et confie le calcul à des
 //! [`OUVRIERS`] ([`crate::calculs`]). Le résultat est repris au tick `lancement + DELAI_CHEMIN`,
 //! que la simulation attend si le calcul n'a pas fini : comme un job dont on lit le résultat à
 //! une heure fixée d'avance, le monde ne dépend ni de la charge de la machine ni du nombre de
@@ -13,14 +13,15 @@
 //! Au plus [`MAX_LANCEMENTS`] calculs lancés par tick, et [`COUT_EN_COURS`] de coût estimé en
 //! cours : ce que les ouvriers finissent avant l'échéance, pour que le tick n'attende pas (H-05).
 //! Les autres unités attendent leur tour ([`EnAttente`]), la plus ancienne demande d'abord ; un
-//! ordre remplacé abandonne son calcul et rend sa place (H-02).
+//! ordre remplacé abandonne son calcul et rend sa place (H-02). Les terrains lus sont bornés
+//! aussi : un but dont le terrain n'a pas de place attend de même ([`EnLecture`]).
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy::prelude::*;
 
-use beta1_common::geo::Pos;
+use beta1_common::geo::{Pos, TileId};
 
 use super::{Mobile, Ordre, Unite};
 use crate::app::Tick;
@@ -29,7 +30,7 @@ use crate::catalogue::Catalogue;
 use crate::routes::grille::Grille;
 use crate::routes::itineraire::{self, Demande, Itineraire, Pas};
 use crate::routes::{Reseau, ReseauModifie, Routes};
-use crate::tiles::{ActiverTile, TileActive, TilesActives};
+use crate::tiles::{LireTile, TerrainsLus, TileActive, TilesActives, autour};
 
 /// Délai entre le lancement d'un calcul d'itinéraire et sa reprise (ticks) : 1,5 s.
 pub const DELAI_CHEMIN: u64 = crate::app::fraction(3, 2);
@@ -125,6 +126,10 @@ struct EnCours {
 #[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
 pub struct EnAttente(pub Attente);
 
+/// Unités dont le but attend une place parmi les terrains lus.
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct EnLecture(pub Attente);
+
 /// Calculs en cours, par numéro d'unité, et leurs ouvriers.
 #[derive(Resource)]
 pub struct Planifications {
@@ -181,19 +186,22 @@ pub fn planifier(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     routes: Res<Routes>,
-    actives: Res<TilesActives>,
+    (actives, lus): (Res<TilesActives>, Res<TerrainsLus>),
     tiles: Query<&TileActive>,
     planifications: Res<Planifications>,
-    mut attente: ResMut<EnAttente>,
+    (mut attente, mut en_lecture): (ResMut<EnAttente>, ResMut<EnLecture>),
     mut unites: Query<(&Unite, &Mobile, &Ordre, &mut Trajet, Option<&crate::sante::Sante>)>,
-    mut activer: MessageWriter<ActiverTile>,
+    mut lire: MessageWriter<LireTile>,
 ) {
     let mut en_cours = planifications.en_cours.lock().unwrap_or_else(PoisonError::into_inner);
-    let grille_active = || Grille::active(&actives, |e| tiles.get(e).ok().map(|t| t.terrain.clone()));
+    let grille_lue = || {
+        Grille::active(&actives, |e| tiles.get(e).ok().map(|t| t.terrain.clone()))
+            .avec(lus.terrains(tick.0).map(|(t, terrain)| (t, terrain.clone())))
+    };
     // Reprise d'un instantané : les calculs qui étaient en cours, relancés pour leur tick.
     let relances = std::mem::take(&mut *planifications.relances.lock().unwrap_or_else(PoisonError::into_inner));
     if !relances.is_empty() {
-        let grille = grille_active();
+        let grille = grille_lue();
         for (u, m, ..) in &unites {
             let Some(&(but, pret_au)) = relances.get(&u.numero) else { continue };
             let Some(d) = demande(&catalogue, &routes, &grille, u.genre, m.pos, but) else { continue };
@@ -202,7 +210,9 @@ pub fn planifier(
     }
     // Unités à lancer : (numéro, (type, départ, but)).
     let mut a_lancer = Vec::new();
-    let mut a_activer = std::collections::BTreeSet::new();
+    // Terrains lus à garder pour elles, et celles dont le but n'est pas encore lu.
+    let mut a_lire = BTreeSet::new();
+    let mut non_lus = Vec::new();
     let debut = std::time::Instant::now();
     let (mut attendu, mut attendus) = (std::time::Duration::ZERO, 0);
     for (u, m, ordre, mut trajet, sante) in &mut unites {
@@ -240,23 +250,32 @@ pub fn planifier(
         if trajet.pour == Some(but) || en_cours.contains_key(&u.numero) {
             continue;
         }
-        // But hors des tiles actives : elles sont demandées (le but et ses voisines), et le
-        // calcul attend qu'il soit en service (l'itinéraire finit sur une case de sa tile).
+        // But hors des tiles actives : son terrain et celui des voisines sont lus, sans les activer,
+        // et le calcul attend (l'itinéraire finit sur une case de sa tile).
         if !actives.0.contains_key(&but.tile) {
-            for dy in -1..=1 {
-                for dx in -1..=1 {
-                    a_activer.insert(beta1_common::geo::TileId { ix: but.tile.ix + dx, iy: but.tile.iy + dy });
-                }
+            if autour(but.tile).any(|t| !actives.0.contains_key(&t) && lus.terrain(t, tick.0).is_none()) {
+                non_lus.push((u.numero, but.tile));
+                continue;
             }
-            continue;
+            a_lire.extend(autour(but.tile));
         }
         a_lancer.push((u.numero, (u.genre, m.pos, but)));
     }
     if attendu > ATTENTE_LONGUE {
         warn!("itinéraires : le tick {} a attendu {} ms ({attendus} calculs repris)", tick.0, attendu.as_millis());
     }
-    a_activer.retain(|t| !actives.0.contains_key(t));
-    activer.write_batch(a_activer.into_iter().map(ActiverTile));
+    let connue = |t: &TileId| actives.0.contains_key(t) || lus.connu(*t);
+    let mut places = lus.places();
+    en_lecture.0.servir(tick.0, non_lus, |&but| {
+        let nouvelles = autour(but).filter(|t| !connue(t) && !a_lire.contains(t)).count();
+        let place = nouvelles <= places;
+        if place {
+            places -= nouvelles;
+            a_lire.extend(autour(but));
+        }
+        place
+    });
+    lire.write_batch(a_lire.into_iter().filter(|t| !actives.0.contains_key(t)).map(LireTile));
     let mut cout: u32 = en_cours.values().map(|c| c.cout).sum();
     let mut lances = 0;
     let servies = attente.0.servir(tick.0, a_lancer, |&(_, depart, but)| {
@@ -267,7 +286,7 @@ pub fn planifier(
     if servies.is_empty() {
         return;
     }
-    let grille = grille_active();
+    let grille = grille_lue();
     for (numero, (genre, depart, but)) in servies {
         let Some(d) = demande(&catalogue, &routes, &grille, genre, depart, but) else { continue };
         en_cours.insert(numero, planifications.lancer(d, tick.0 + DELAI_CHEMIN));
@@ -382,7 +401,7 @@ fn demande(
     })
 }
 
-crate::etat::format::sauver_newtype!(EnAttente);
+crate::etat::format::sauver_newtype!(EnAttente, EnLecture);
 crate::etat::format::sauver_struct!(Trajet { pour, pas, arrivee, echec, reste, detour_apres, version, arcs });
 
 #[cfg(test)]

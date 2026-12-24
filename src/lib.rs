@@ -19,6 +19,7 @@
 //! - [`etat`] : registre de l'état du monde, où chaque domaine inscrit le sien (A-13) ;
 //! - [`determinisme`] : hash d'état ;
 //! - [`sauvegarde`] : instantanés sur disque, reprise, archives ;
+//! - [`identite`] : adresse d'un joueur derrière le proxy de confiance, votant (H-02, H-04) ;
 //! - [`reseau`] : WebSocket, handshake, send queue bornée par client ;
 //! - [`telemetrie`] : journal et métriques en OpenTelemetry, éteinte par défaut (H-08).
 
@@ -49,6 +50,7 @@ pub mod dissuasion;
 pub mod etat;
 pub mod explosions;
 pub mod frappes;
+pub mod identite;
 pub mod incendies;
 pub mod largages;
 pub mod logistique;
