@@ -132,8 +132,9 @@ pub struct Construction {
     pub commune: Option<u32>,
 }
 
-/// Une tranche de réparation, fixée quand ses bâtisseurs arrivent : les dégâts d'après attendent
-/// la suivante. Ses matériaux sont dans [`Construction::manque`], au prorata de la part.
+/// Une tranche de réparation, fixée quand ses bâtisseurs arrivent : la barre de vie remonte à
+/// mesure du travail, les dégâts d'après attendent la suivante. Ses matériaux sont dans
+/// [`Construction::manque`], au prorata de la part.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Reparation {
     /// Part de la barre de vie qu'elle rend.
@@ -166,7 +167,7 @@ pub struct MateriauxRendus {
 }
 
 /// Travail d'un élément du type `t`, en parts ([`Construction::duree`]).
-pub fn duree_de(t: &TypeConstruction) -> u32 {
+fn duree_de(t: &TypeConstruction) -> u32 {
     let ticks = ((t.duree * beta1_common::protocol::TICKS_PER_SECOND as f32).round() as u32).max(1);
     ticks.saturating_mul(u32::from(t.batisseurs_min.max(1)))
 }
@@ -179,7 +180,7 @@ pub fn parts(t: &TypeConstruction, presents: u16) -> u32 {
 
 impl Construction {
     /// Élément intact du type `t` posé en (centre, cap, niveau) : un chantier, ou `batie` d'emblée.
-    fn nouvelle(
+    pub fn nouvelle(
         numero: u32,
         (genre, t): (IdConstruction, &TypeConstruction),
         (pos, cap, niveau): (Pos, u8, u8),

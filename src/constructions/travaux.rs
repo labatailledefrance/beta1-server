@@ -6,8 +6,8 @@
 //! - **Bâtir** : l'emprise doit être libre et l'élément du dessous bâti ; bâtie, elle ferme ses
 //!   cases.
 //! - **Réparer** : à l'arrivée de ses bâtisseurs, une tranche est fixée ([`Reparation`]) : les
-//!   dégâts du moment, leurs matériaux et leur travail au prorata. Finie, elle rend sa part de
-//!   barre de vie ; les dégâts subis entre-temps font la tranche suivante.
+//!   dégâts du moment, leurs matériaux et leur travail au prorata. La barre de vie remonte à
+//!   mesure du travail ; les dégâts subis entre-temps font la tranche suivante.
 //! - **Démonter** : le travail du chantier se défait, plus vite qu'il ne s'est fait
 //!   (`solidite.demontage`) ; dès le premier, elle n'est plus bâtie et rouvre ses cases ; à zéro,
 //!   elle disparaît et laisse une part de ses matériaux ([`retirer`]).
@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use beta1_common::catalogue::{IdConstruction, IdRessource, IdUnite, TypeConstruction};
 use beta1_common::emprise::Emprise;
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{ATTENTE_BLOQUE, C_BATISSEURS, C_BLOQUE, C_DEMONTAGE, C_MATERIAUX, C_OCCUPEE};
+use beta1_common::protocol::{ATTENTE_BLOQUE, C_BATISSEURS, C_BLOQUE, C_DEMONTAGE, C_MATERIAUX, C_OCCUPEE, INTACTE};
 
 use super::{
     Batisseur, Construction, Degager, EMPILE, MateriauxRendus, Ouvrage, PERIODE, PORTEE_TRAVAIL, Reparation,
@@ -79,10 +79,15 @@ impl Construction {
             Ouvrage::Batir => self.travail = (self.travail + gain).min(self.duree.max(self.travail + 1)),
             Ouvrage::Reparer => {
                 let Some(r) = &mut self.reparation else { return };
-                r.travail += gain;
+                let fait = gain.min(r.duree - r.travail);
+                r.travail += fait;
+                self.vie = (self.vie + r.part * fait as f32 / r.duree as f32).min(1.0);
                 if r.travail >= r.duree {
-                    self.vie = (self.vie + r.part).min(1.0);
                     self.reparation = None;
+                }
+                // Intacte à la vue : elle l'est, sans reste d'arrondi.
+                if self.vie_vue() == INTACTE {
+                    (self.vie, self.reparation) = (1.0, None);
                 }
             }
             Ouvrage::Demonter => {
