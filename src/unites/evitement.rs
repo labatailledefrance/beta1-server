@@ -16,8 +16,8 @@
 //!
 //! Ne comptent pas comme obstacles : les véhicules en marche (pas encore de
 //! croisement ni de dépassement), ceux qui le précèdent dans sa colonne (la
-//! colonne les suit déjà, [`super::colonne`]) et ceux qu'il touche déjà (il
-//! s'en dégage). Les unités à pied ne sont ni obstacles ni concernées.
+//! colonne les suit déjà, [`super::colonne`]), celui qu'il remorque et ceux qu'il
+//! touche déjà (il s'en dégage). Les unités à pied ne sont ni obstacles ni concernées.
 //!
 //! Calcul dans le tick, en ordre de numéro d'unité, au plus [`MAX_DETOURS`] A\*
 //! par tick, de [`MAX_CASES`] cases chacun : le résultat ne dépend que de l'état.
@@ -29,7 +29,7 @@ use bevy::prelude::*;
 use beta1_common::geo::Pos;
 
 use super::colonne::{Colonne, FREINAGE, Gabarit};
-use super::{Intention, Mobile, Trajet, Unite};
+use super::{Attelages, Intention, Mobile, Trajet, Unite};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::routes::grille::{Grille, absolue, case_globale, centre};
@@ -111,7 +111,7 @@ type Roulant = (&'static Unite, &'static Mobile, Option<&'static Colonne>, &'sta
 /// Évitement des véhicules arrêtés, après la colonne (phase Decision).
 pub fn eviter(
     tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
+    (catalogue, attelages): (Res<Catalogue>, Res<Attelages>),
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
     mut unites: Query<Roulant>,
@@ -164,7 +164,7 @@ pub fn eviter(
         let genes: Vec<Gene> = candidats
             .into_iter()
             .map(|k| &obstacles[k])
-            .filter(|o| o.unite != u.numero)
+            .filter(|o| o.unite != u.numero && attelages.remorque(u.numero) != Some(o.unite))
             // Ceux qui le précèdent dans sa colonne : la colonne s'en charge.
             .filter(|o| !matches!((moi, o.colonne), (Some((c, r)), Some((oc, or))) if c == oc && or < r))
             .filter_map(|o| {

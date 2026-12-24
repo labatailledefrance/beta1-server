@@ -210,6 +210,8 @@ pub fn durable(c: &Consigne) -> bool {
         | Consigne::Emballer { .. }
         | Consigne::Deballer { .. }
         | Consigne::Transvaser { .. }
+        | Consigne::Depanner { .. }
+        | Consigne::Deteler
         | Consigne::Armer { .. } => false,
     }
 }

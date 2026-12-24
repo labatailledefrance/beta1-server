@@ -18,8 +18,8 @@
 //!
 //! - **Besoins** : faim et soif montent (sauf à bord d'un navire, qui nourrit ses passagers) ;
 //!   au-delà du seuil, la personne mange ou boit ce que porte son inventaire, et sa jauge
-//!   retombe à zéro. Par temps froid, elle demande des vêtements chauds et une couverture,
-//!   gardés ensuite.
+//!   retombe à zéro. Par temps froid, elle demande des vêtements chauds, une couverture et de
+//!   quoi chauffer son abri ; par forte chaleur, elle boit et se fatigue davantage ([`abris`]).
 //! - **Inventaire** (D-05) : des rations, de l'eau et des soins ([`Sante::provisions`]), en plus
 //!   des munitions de ses armes ([`Feu`]). Elle en refait le plein seule, sans ordre, au dépôt à
 //!   portée (ou à un véhicule logistique arrêté près d'elle, [`crate::logistique`]) : toutes les
@@ -63,6 +63,8 @@
 //! Le hasard est un hachage de (graine, unité, tick, tirage) : le résultat ne dépend ni des
 //! threads ni de l'ordre d'itération.
 
+pub mod abris;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use bevy::prelude::*;
@@ -84,7 +86,7 @@ use crate::etat::Inscrire;
 use crate::logistique::{Demande, Depot, Livraison, Service};
 use crate::meteo::{Horloge, Meteo};
 use crate::tiles::{Donnees, TilesActives};
-use crate::unites::{ABord, EtapeCorps, Feu, Mobile, Ordre, Unite};
+use crate::unites::{ABord, Dedans, EtapeCorps, Feu, Mobile, Ordre, Unite};
 use crate::zombies::{Stocks, Zombies};
 
 /// Période de la mise à jour des jauges (ticks) : 1 s.
@@ -188,6 +190,8 @@ pub struct Sante {
     pub blesse_guerre: bool,
     /// Équipement contre le froid : [`VETEMENTS`], [`COUVERTURE`].
     pub equipement: u8,
+    /// Tick jusqu'où le bois qu'elle a reçu chauffe son abri.
+    pub chauffe: u64,
     /// Vivres, eau et soins de son inventaire (D-05).
     pub provisions: Provisions,
     /// Régiment, dont les traits s'appliquent.
@@ -215,6 +219,7 @@ impl Sante {
             debandade: None,
             blesse_guerre: false,
             equipement: 0,
+            chauffe: 0,
             provisions: Provisions::default(),
             regiment,
             precision: 1.0,
@@ -512,11 +517,13 @@ impl Plugin for SantePlugin {
     fn build(&self, app: &mut App) {
         app.inscrire_composant::<Unite, Sante>("sante")
             .inscrire_ressource::<FileSante>("sante.file")
-            .inscrire_ressource::<CarteSanitaire>("sante.carte");
+            .inscrire_ressource::<CarteSanitaire>("sante.carte")
+            .inscrire_ressource::<abris::Loges>("sante.loges");
         let hopitaux = hopitaux_fixes(app);
         app.insert_resource(HopitauxFixes(hopitaux))
             .init_resource::<FileSante>()
             .init_resource::<CarteSanitaire>()
+            .init_resource::<abris::Loges>()
             .init_resource::<Affectations>()
             .init_resource::<Registre>()
             .add_message::<UnitePerdue>()
@@ -525,6 +532,7 @@ impl Plugin for SantePlugin {
             .add_message::<Reaffectation>()
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
             .add_systems(FixedUpdate, cartographier.in_set(Phase::Perception))
+            .add_systems(FixedUpdate, abris::loger.in_set(Phase::Perception))
             .add_systems(FixedUpdate, inscrire.in_set(Phase::Logistique).before(demander))
             .add_systems(
                 FixedUpdate,
@@ -780,7 +788,8 @@ fn demander(
     actives: Res<TilesActives>,
     zombies: Query<&Zombies>,
     constructions: Query<&Construction>,
-    (registre, personnes): (Res<Registre>, Query<(&Unite, &Mobile, &Sante)>),
+    (registre, loges): (Res<Registre>, Res<abris::Loges>),
+    personnes: Query<(&Unite, &Mobile, &Sante, Has<Dedans>)>,
     mut affectations: ResMut<Affectations>,
     mut demandes: MessageWriter<Demande>,
 ) {
@@ -790,9 +799,9 @@ fn demander(
     // Au sol seulement (à bord, ni demande ni opération).
     let liste: Vec<_> =
         registre.du_creneau(creneau_du_tick).iter().filter_map(|&(_, e)| personnes.get(e).ok()).collect();
-    if liste.iter().any(|(.., s)| matches!(s.blessure, Blessure::Grave { .. })) {
+    if liste.iter().any(|(.., s, _)| matches!(s.blessure, Blessure::Grave { .. })) {
         let hop = hopitaux(&catalogue, &r, &fixes, &constructions, &actives, &zombies);
-        let tous = personnes.iter().map(|(u, m, s)| (u.numero, m.pos, s.blessure));
+        let tous = personnes.iter().map(|(u, m, s, _)| (u.numero, m.pos, s.blessure));
         affectations.0 = operations(&hop, tous, creneau_du_tick);
     }
     let heure = horloge.heure(tick.0);
@@ -802,13 +811,17 @@ fn demander(
             demandes.write(Demande { demandeur: u.numero, chantier: false, portee: 0.0, pos, ressource, quantite });
         }
     };
-    for (u, m, s) in liste {
-        if froid_brut(&r, meteo.au_point(m.pos, heure)) > 0.0 {
+    for (u, m, s, dedans) in liste {
+        if abris::froid_brut(&r, meteo.au_point(m.pos, heure)) > 0.0 {
             if s.equipement & VETEMENTS == 0 {
                 d(u, m.pos, r.vetements, 1.0);
             }
             if s.equipement & COUVERTURE == 0 {
                 d(u, m.pos, r.couvertures, 1.0);
+            }
+            // Sa part du feu, pour une heure.
+            if s.chauffe <= tick.0 && (dedans || loges.0.contains_key(&u.numero)) {
+                d(u, m.pos, r.bois, r.bois_par_heure);
             }
         }
         let affectation = affectations.0.get(&u.numero).map(|x| x.1);
@@ -876,15 +889,6 @@ fn operations(
         }
     }
     choisis
-}
-
-/// Froid ressenti avant protection : 0 au-dessus de la température de froid, 1 un écart
-/// d'échelle plus bas. Le vent et la pluie refroidissent.
-fn froid_brut(r: &ReglesSante, m: beta1_common::protocol::MeteoLocale) -> f32 {
-    let vent = (f32::from(m.vent[0]).hypot(f32::from(m.vent[1]))) * 0.5;
-    let mouille = if m.pluie > 0 || m.neige > 0 { 3.0 } else { 0.0 };
-    let ressentie = f32::from(m.temperature) - 0.5 * vent - mouille;
-    ((r.temperature_froid - ressentie) / r.echelle_froid.max(0.1)).max(0.0)
 }
 
 /// Aléa uniforme dans [0, 1[ pour l'unité `numero` au tick `t`, tirage `sel`.
@@ -1062,6 +1066,8 @@ struct Activite {
     pos: Option<Pos>,
     /// Véhicule, aéronef ou navire qui la porte.
     a_bord: Option<u32>,
+    /// Elle est à l'abri : dans un bâtiment, une tente, un abri modulaire ([`abris`]).
+    logee: bool,
     /// À l'arrêt.
     arret: bool,
     /// Elle court.
@@ -1083,6 +1089,7 @@ impl Activite {
         Activite {
             pos: l.mobile.map(|m| m.pos),
             a_bord: l.a_bord,
+            logee: l.logee,
             arret: vitesse < ARRET,
             course: vitesse > ty.vitesse_marche * 1.2,
             combat: l.dernier > 0 && t.saturating_sub(l.dernier) < COMBAT,
@@ -1157,6 +1164,7 @@ type Personne = (
     &'static Unite,
     Option<&'static Mobile>,
     Option<&'static ABord>,
+    Has<Dedans>,
     &'static Ordre,
     Option<&'static Feu>,
     &'static mut Sante,
@@ -1173,7 +1181,7 @@ fn mettre_a_jour(
     (actives, stocks, donnees): (Res<TilesActives>, Res<Stocks>, Res<Donnees>),
     (zombies, constructions): (Query<&Zombies>, Query<&Construction>),
     transports: Porteurs,
-    (registre, affectations): (Res<Registre>, Res<Affectations>),
+    (registre, affectations, loges): (Res<Registre>, Res<Affectations>, Res<abris::Loges>),
     mut livraisons: MessageReader<Livraison>,
     mut file: ResMut<FileSante>,
     mut personnes: Query<Personne>,
@@ -1183,7 +1191,7 @@ fn mettre_a_jour(
     let t = tick.0;
     let (abattus, blesses) = file.prendre(t % PERIODE);
     if let Some(r) = catalogue.sante().copied() {
-        let mut lues = lire(&personnes, registre.du_creneau(t % PERIODE));
+        let mut lues = lire(&personnes, registre.du_creneau(t % PERIODE), &loges);
         let chefs = chefs(&registre, &personnes, &lues, &file.pertes);
         soigner(&r, &registre, &mut personnes, &mut lues);
         let portes: BTreeSet<u32> = lues.iter().filter_map(|l| l.a_bord).collect();
@@ -1221,9 +1229,9 @@ fn mettre_a_jour(
             }
             // La plupart, à bord d'un navire, ne changent pas d'une seconde à l'autre.
             if (l.soignee || s != l.sante)
-                && let Ok(mut x) = personnes.get_mut(l.entite)
+                && let Ok((.., mut sante)) = personnes.get_mut(l.entite)
             {
-                *x.6 = s;
+                *sante = s;
             }
         }
     }
@@ -1244,6 +1252,8 @@ struct Lue {
     mobile: Option<Mobile>,
     /// Véhicule, aéronef ou navire qui la porte.
     a_bord: Option<u32>,
+    /// Elle est à l'abri : dans un bâtiment, une tente, un abri modulaire ([`abris`]).
+    logee: bool,
     /// À sa place sur un chantier ([`au_travail`]).
     chantier: bool,
     /// Elle manipule des corps ([`au_travail`]).
@@ -1268,17 +1278,18 @@ impl Lue {
 }
 
 /// Lit les personnes du créneau (`du_creneau`, par numéro) qui existent encore.
-fn lire(personnes: &Query<Personne>, du_creneau: &[(u32, Entity)]) -> Vec<Lue> {
+fn lire(personnes: &Query<Personne>, du_creneau: &[(u32, Entity)], loges: &abris::Loges) -> Vec<Lue> {
     du_creneau
         .iter()
         .filter_map(|&(_, e)| personnes.get(e).ok())
-        .map(|(e, u, m, a_bord, ordre, feu, s)| {
+        .map(|(e, u, m, a_bord, dedans, ordre, feu, s)| {
             let (chantier, corps) = au_travail(ordre, m.map(|m| m.pos));
             Lue {
                 entite: e,
                 unite: *u,
                 mobile: m.copied(),
                 a_bord: a_bord.map(|b| b.vehicule),
+                logee: dedans || loges.0.contains_key(&u.numero),
                 chantier,
                 corps,
                 dernier: feu.map_or(0, Feu::dernier),
@@ -1346,8 +1357,8 @@ fn soigner(r: &ReglesSante, registre: &Registre, personnes: &mut Query<Personne>
                 lues[k].soignee = true;
             }
             Err(_) => {
-                if let Ok(mut x) = personnes.get_mut(i.entite) {
-                    x.6.provisions.materiel = i.materiel;
+                if let Ok((.., mut s)) = personnes.get_mut(i.entite) {
+                    s.provisions.materiel = i.materiel;
                 }
             }
         }
@@ -1389,7 +1400,8 @@ fn une_personne(c: &Contexte, u: &Unite, ty: &TypeUnite, a: &Activite, s: &mut S
     let (trait_moral, trait_debandade) = regiment.map_or((1.0, 1.0), |x| (x.moral, x.debandade));
     let resistance = 1.0 - r.resistance_xp * s.experience;
     recevoir(c, u.numero, s);
-    let pressant = besoins(c, a, &plein(Some(ty)), s);
+    let (froid, chaleur) = abris::temps(c, u.numero, a, s);
+    let pressant = besoins(c, a, chaleur, &plein(Some(ty)), s);
     let chef = c.chef_a_portee(u, a.pos);
     // Moral et usure : les pertes de ce qui s'est passé.
     let (mut moral, mut usure) = (0.0f32, 0.0f32);
@@ -1435,7 +1447,7 @@ fn une_personne(c: &Contexte, u: &Unite, ty: &TypeUnite, a: &Activite, s: &mut S
     jauge(&mut s.experience, xp);
     blessures(c, u.numero, a, s);
     let mut suite = suites_des_blessures(c, u.numero, ty, s);
-    suite.mort = maladie(c, u.numero, ty, a, suite.mort, s);
+    suite.mort = maladie(c, u, ty, (a, froid), suite.mort, s);
     debandade(c, u.numero, a.pos, r.seuil_debandade * trait_debandade, s);
     effets(r, chef, s);
     suite
@@ -1451,6 +1463,9 @@ fn recevoir(c: &Contexte, numero: u32, s: &mut Sante) {
     if recu(r.couvertures).is_some_and(|q| q >= 1.0) {
         s.equipement |= COUVERTURE;
     }
+    if let Some(bois) = recu(r.bois) {
+        s.chauffe = abris::chauffe_jusqua(r, c.t, bois);
+    }
     let p = &mut s.provisions;
     p.rations += recu(r.ration).unwrap_or(0.0);
     p.eau += recu(r.eau).unwrap_or(0.0);
@@ -1459,9 +1474,9 @@ fn recevoir(c: &Contexte, numero: u32, s: &mut Sante) {
 }
 
 /// Faim, soif (à bord d'un navire, les vivres et l'eau du bord, G-06 ; sinon, ce que porte son
-/// inventaire, D-05) et fatigue ; `plein` : ses provisions au complet. Rend si un besoin est
-/// pressant.
-fn besoins(c: &Contexte, a: &Activite, plein: &Provisions, s: &mut Sante) -> bool {
+/// inventaire, D-05) et fatigue, que la `chaleur` ressentie accroît ; `plein` : ses provisions au
+/// complet. Rend si un besoin est pressant.
+fn besoins(c: &Contexte, a: &Activite, chaleur: f32, plein: &Provisions, s: &mut Sante) -> bool {
     let r = &c.r;
     if a.a_bord.is_some_and(|v| c.transports.nourriciers.contains(&v)) {
         (s.faim, s.soif) = (0.0, 0.0);
@@ -1470,7 +1485,7 @@ fn besoins(c: &Contexte, a: &Activite, plein: &Provisions, s: &mut Sante) -> boo
         (p.rations, p.eau) = (p.rations.max(plein.rations), p.eau.max(plein.eau));
     } else {
         jauge(&mut s.faim, r.faim_par_heure * H);
-        jauge(&mut s.soif, r.soif_par_heure * H);
+        jauge(&mut s.soif, r.soif_par_heure * (1.0 + r.soif_chaleur * chaleur) * H);
         if s.faim > r.seuil_vivres && employer(&mut s.provisions.rations, 1.0) {
             s.faim = 0.0;
         }
@@ -1488,6 +1503,7 @@ fn besoins(c: &Contexte, a: &Activite, plein: &Provisions, s: &mut Sante) -> boo
     if a.combat {
         fatigue += r.fatigue_combat_par_heure;
     }
+    fatigue *= 1.0 + r.fatigue_chaleur * chaleur;
     if fatigue == 0.0 && a.au_repos() {
         fatigue = -r.repos_par_heure;
     }
@@ -1619,22 +1635,12 @@ fn suites_des_blessures(c: &Contexte, numero: u32, ty: &TypeUnite, s: &mut Sante
     suite
 }
 
-/// Maladie (A-17) : chance de tomber malade (risque sanitaire, froid, faim et fatigue),
+/// Maladie (A-17) : chance de tomber malade (risque sanitaire, `froid` ressenti, faim et fatigue),
 /// guérison par les médicaments, sinon une chance de mourir. Rend `mort`, ou la mort de maladie.
-fn maladie(c: &Contexte, numero: u32, ty: &TypeUnite, a: &Activite, mort: bool, s: &mut Sante) -> bool {
-    let (r, t) = (&c.r, c.t);
+fn maladie(c: &Contexte, u: &Unite, ty: &TypeUnite, (a, froid): (&Activite, f32), mort: bool, s: &mut Sante) -> bool {
+    let (r, t, numero) = (&c.r, c.t, u.numero);
     match s.malade {
         None if !mort => {
-            let mut froid = a.pos.map_or(0.0, |p| froid_brut(r, c.meteo.au_point(p, c.heure)));
-            if s.equipement & VETEMENTS != 0 {
-                froid *= 1.0 - r.protection_vetements;
-            }
-            if s.equipement & COUVERTURE != 0 {
-                froid *= 1.0 - r.protection_couvertures;
-            }
-            if a.a_bord.is_some() {
-                froid *= 1.0 - r.protection_abri;
-            }
             let mut risque = r.risque_fond + a.pos.map_or(0.0, |p| c.carte.en(p));
             if a.corps.is_some() && !ty.sanitaire {
                 risque += r.risque_decontamination;
@@ -1719,6 +1725,7 @@ crate::etat::format::sauver_struct!(Sante {
     debandade,
     blesse_guerre,
     equipement,
+    chauffe,
     provisions,
     regiment,
     precision,
@@ -1871,19 +1878,5 @@ mod tests {
         assert_eq!(s.blessure, Blessure::Grave { meurt_au: 30 });
         let v = s.vue(&Provisions::default());
         assert_eq!(v.etat & (S_GRAVE | S_INAPTE), S_GRAVE | S_INAPTE);
-    }
-
-    #[test]
-    fn froid_vent_et_pluie() {
-        let mut r = ReglesSante::uniformes(IdRessource(0), 1.0);
-        r.temperature_froid = 5.0;
-        r.echelle_froid = 10.0;
-        let calme = beta1_common::protocol::MeteoLocale::CALME;
-        let doux = beta1_common::protocol::MeteoLocale { temperature: 20, vent: [0, 0], pluie: 0, neige: 0, ..calme };
-        assert_eq!(froid_brut(&r, doux), 0.0);
-        let gel = beta1_common::protocol::MeteoLocale { temperature: -5, ..doux };
-        assert!((froid_brut(&r, gel) - 1.0).abs() < 1e-6);
-        let tempete = beta1_common::protocol::MeteoLocale { vent: [20, 0], pluie: 5, ..gel };
-        assert!(froid_brut(&r, tempete) > 1.5);
     }
 }

@@ -739,6 +739,8 @@ fn appliquer_ordres(
                 | Consigne::Emballer { .. }
                 | Consigne::Deballer { .. }
                 | Consigne::Transvaser { .. }
+                | Consigne::Depanner { .. }
+                | Consigne::Deteler
                 | Consigne::Parcourir(_)
                 | Consigne::Armer { .. } => continue,
             };

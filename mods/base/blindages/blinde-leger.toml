@@ -4,3 +4,8 @@
 # de jeu (D-06).
 [blindage]
 seuils = [15.0, 40.0]
+
+# En atelier, d'une barre de vie vide à pleine : kg et litres, puis min. Hypothèses (D-06).
+[blindage.reparation]
+cout = { "pieces-detachees" = 1200.0, "lubrifiants-et-liquides-techniques" = 80.0 }
+duree = 40.0

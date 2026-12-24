@@ -1062,6 +1062,13 @@ pub fn arme_indirecte(catalogue: &Catalogue, genre: crate::catalogue::IdUnite) -
         .find_map(|(k, d)| catalogue.arme(d.arme).filter(|a| a.indirect.is_some()).map(|a| (k, a)))
 }
 
+/// Une unité du type `genre`, en `de`, peut tirer une mission de feu sur `centre` : elle a une arme à
+/// tir indirect, et le point est entre ses portées.
+pub fn a_portee_de_mission(catalogue: &Catalogue, genre: crate::catalogue::IdUnite, de: Pos, centre: Pos) -> bool {
+    let tir = arme_indirecte(catalogue, genre).and_then(|(_, a)| a.indirect);
+    tir.is_some_and(|t| (t.portee_min..=t.portee_max).contains(&de.distance(centre)))
+}
+
 /// Missions de feu (artillerie) : unités par numéro croissant. Mise en batterie depuis
 /// l'ordre, puis un coup à chaque fois que l'arme est prête, jusqu'au compte ; sans
 /// munitions ou le compte fait, l'unité tient.

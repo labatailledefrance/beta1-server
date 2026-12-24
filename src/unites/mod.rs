@@ -44,6 +44,9 @@
 //! **colonne**, en file ([`colonne`]) ; un véhicule en marche contourne les
 //! véhicules arrêtés sur son chemin ([`evitement`]).
 //!
+//! Un ordre `Depanner` (dépanneurs seulement) ramène un véhicule immobilisé à l'atelier de
+//! maintenance le plus proche ([`depannage`]) ; un véhicule remorqué ne roule pas de lui-même.
+//!
 //! Un ordre `Batir` (ou `Construire`, qui pose aussi des chantiers : la zone couvre
 //! alors toute la pose) envoie les unités qui savent bâtir vers une zone ; chacune y
 //! choisit un chantier ouvert : d'abord un chantier commencé qui n'a pas encore son
@@ -79,6 +82,7 @@
 mod abri;
 pub mod colonne;
 pub mod combat;
+pub mod depannage;
 pub mod evitement;
 pub mod explosions;
 mod instantane;
@@ -107,6 +111,7 @@ use crate::zombies::DT;
 use beta1_common::catalogue::MAX_MUNITIONS_ARME as MAX_MUNITIONS;
 pub use colonne::{Colonne, Gabarit, ProchaineColonne};
 pub use combat::{Abattu, CoupsEnVol, Feu, TirEffectue, Tirs};
+pub use depannage::{Attelages, EtapeDepannage};
 pub use trajet::{DELAI_CHEMIN, MAX_LANCEMENTS, Planifications, Trajet};
 
 /// Distance sous laquelle le point visé est atteint (m).
@@ -317,6 +322,17 @@ pub enum Ordre {
         /// Tick de l'ordre.
         depuis: u64,
     },
+    /// Dépanner le véhicule `vehicule` : l'atteler et le ramener à l'atelier ([`depannage`]).
+    Depanner {
+        /// Numéro du véhicule.
+        vehicule: u32,
+        /// Où en est l'ordre.
+        etape: EtapeDepannage,
+        /// Point où il roule ; `None` : pas encore choisi, ou il attelle sur place.
+        but: Option<Pos>,
+        /// Tick du début de l'étape.
+        depuis: u64,
+    },
 }
 
 /// Étapes d'un ordre [`Ordre::Emballer`] ou [`Ordre::Transvaser`].
@@ -392,7 +408,7 @@ impl Ordre {
             Ordre::Charger { etape: Etape::VersA | Etape::VersB, but, .. } => but,
             Ordre::Charger { .. } => None,
             Ordre::Ravitailler { but, .. } | Ordre::TraiterCorps { but, .. } | Ordre::Approvisionner { but, .. } => but,
-            Ordre::Emballer { but, .. } | Ordre::Transvaser { but, .. } => but,
+            Ordre::Emballer { but, .. } | Ordre::Transvaser { but, .. } | Ordre::Depanner { but, .. } => but,
         }
     }
 }
@@ -500,6 +516,7 @@ impl Plugin for UnitesPlugin {
             .init_resource::<Planifications>()
             .init_resource::<trajet::EnAttente>()
             .init_resource::<trajet::EnLecture>()
+            .init_resource::<Attelages>()
             .add_message::<OrdreJoueur>()
             .add_message::<traitement::CorpsApportes>()
             .add_systems(FixedUpdate, relever_marches.in_set(crate::commandement::parcours::Releve))
@@ -516,6 +533,7 @@ impl Plugin for UnitesPlugin {
                     .after(ReceptionOrdres)
                     .after(crate::constructions::OrdresDeChantier),
             )
+            .add_systems(FixedUpdate, depannage::deteler.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(
                 FixedUpdate,
                 combat::demander_munitions
@@ -543,6 +561,7 @@ impl Plugin for UnitesPlugin {
                     trajet::replanifier_coupures,
                     suivre_logistique,
                     manutention::suivre,
+                    depannage::suivre,
                     choisir_chantiers,
                     choisir_corps,
                     ecarter,
@@ -557,7 +576,7 @@ impl Plugin for UnitesPlugin {
                     .in_set(Phase::Decision)
                     .before(crate::aeronefs::Pilotage),
             )
-            .add_systems(FixedUpdate, avancer.in_set(Phase::Mouvement).in_set(Deplacement))
+            .add_systems(FixedUpdate, (avancer, depannage::tirer).chain().in_set(Phase::Mouvement).in_set(Deplacement))
             .add_message::<Abattu>()
             .add_message::<combat::Enflamme>()
             .add_message::<TirEffectue>()
@@ -752,6 +771,14 @@ fn zombifier(
 /// en plus de sa demi-longueur.
 const ECART_DEGAGER: f32 = 1.5;
 
+/// On marche sur la case de `p` : ni bâtiment, ni eau, ni construction ; oui hors des tiles actives.
+fn praticable(actives: &TilesActives, terrains: &Query<&TileActive>, p: Pos) -> bool {
+    let p = p.normalized();
+    actives.0.get(&p.tile).and_then(|&e| terrains.get(e).ok()).is_none_or(|t| {
+        case(p.local).and_then(|k| t.terrain.passage.get(k)).is_some_and(|x| x & P_PIETON != 0 && x & P_EAU == 0)
+    })
+}
+
 /// Réflexe d'écartement (D-02, CONSTRUCTIONS.md) : une unité dans l'emprise d'un chantier
 /// ([`crate::constructions::Degager`]), qui y tient sa position ou y a son point d'arrivée, va
 /// tenir à la place libre la plus proche autour de l'emprise : hors des autres constructions,
@@ -774,12 +801,6 @@ fn ecarter(
             catalogue.construction(c.genre).filter(|t| !t.par_dessus()).map(|t| Emprise::de(t, c.pos, c.cap))
         })
         .collect();
-    let praticable = |p: Pos| {
-        let p = p.normalized();
-        actives.0.get(&p.tile).and_then(|&e| terrains.get(e).ok()).is_none_or(|t| {
-            case(p.local).and_then(|k| t.terrain.passage.get(k)).is_some_and(|x| x & P_PIETON != 0 && x & P_EAU == 0)
-        })
-    };
     for d in liste {
         let voisines: Vec<&Emprise> = emprises.iter().filter(|e| e.centre.distance(d.emprise.centre) < 80.0).collect();
         for (u, m, mut o) in &mut unites {
@@ -801,7 +822,7 @@ fn ecarter(
                 .emprise
                 .places(ecart)
                 .into_iter()
-                .filter(|p| !voisines.iter().any(|e| e.contient(*p, demi)) && praticable(*p))
+                .filter(|p| !voisines.iter().any(|e| e.contient(*p, demi)) && praticable(&actives, &terrains, *p))
                 .min_by(|a, b| m.pos.distance(*a).total_cmp(&m.pos.distance(*b)))
                 .unwrap_or_else(|| d.emprise.place(m.pos, 2.0 * ecart));
             info!("unité {} : s'écarte du chantier {}", u.numero, d.chantier);
@@ -821,6 +842,12 @@ fn abords(
         .find(|(a, v)| a.numero == vehicule && v.phase == beta1_common::protocol::PhaseVol::Pose)
         .map(|(_, v)| (v.pos, RAYON_EMBARQUEMENT));
     pose.or_else(|| vehicules.iter().find(|(u, _)| u.numero == vehicule).map(|(_, m)| (m.pos, RAYON_VEHICULE)))
+}
+
+/// Porte du bâtiment `batiment` de la tile `tile`, si elle est active et l'a.
+fn porte(actives: &TilesActives, terrains: &Query<&TileActive>, tile: TileId, batiment: u64) -> Option<Pos> {
+    let t = terrains.get(*actives.0.get(&tile)?).ok()?;
+    Some(Pos { tile, local: t.terrain.batiment(batiment)?.porte })
 }
 
 /// Applique les ordres reçus, dans l'ordre de réception ; numéros inconnus ignorés,
@@ -924,21 +951,16 @@ fn appliquer_ordres(
                     let Some(ordre) = ordre else { continue };
                     ordre
                 }
+                Consigne::Depanner { .. } | Consigne::Deteler => {
+                    let Some(ordre) = depannage::ordre(&o.consigne, &catalogue, liste[k].1, tick.0) else { continue };
+                    ordre
+                }
                 Consigne::Entrer { tile, batiment } => {
-                    let porte = actives
-                        .0
-                        .get(&tile)
-                        .and_then(|&x| terrains.get(x).ok())
-                        .and_then(|t| t.terrain.batiment(batiment).map(|b| b.porte));
-                    let (false, Some(porte)) = (vehicule, porte) else { continue };
-                    Ordre::Entrer { tile, batiment, but: Pos { tile, local: porte } }
+                    let (false, Some(but)) = (vehicule, porte(&actives, &terrains, tile, batiment)) else { continue };
+                    Ordre::Entrer { tile, batiment, but }
                 }
                 Consigne::MissionDeFeu { centre, rayon, coups } => {
-                    // Artillerie, et le centre à sa portée ; les autres l'ignorent.
-                    let Some((_, arme)) = combat::arme_indirecte(&catalogue, liste[k].1.genre) else { continue };
-                    let Some(t) = arme.indirect else { continue };
-                    let d = liste[k].4.pos.distance(centre);
-                    if !(t.portee_min..=t.portee_max).contains(&d) {
+                    if !combat::a_portee_de_mission(&catalogue, liste[k].1.genre, liste[k].4.pos, centre) {
                         continue;
                     }
                     Ordre::MissionDeFeu { centre, rayon: f32::from(rayon), coups, depuis: tick.0 }
@@ -1002,7 +1024,7 @@ type EtatReconcilie = (
 /// Boucle de réconciliation : de l'ordre (état désiré) et du trajet à l'intention de ce tick.
 /// Arrivée à sa place près d'un aéronef, l'unité demande à monter à bord.
 fn reconcilier(
-    (catalogue, avaries): (Res<Catalogue>, Res<crate::vehicules::Avaries>),
+    (catalogue, avaries, attelages): (Res<Catalogue>, Res<crate::vehicules::Avaries>, Res<Attelages>),
     (tick, horloge, meteo): (Res<Tick>, Res<Horloge>, Res<Meteo>),
     mut unites: Query<EtatReconcilie>,
     mut embarquements: MessageWriter<DemandeEmbarquement>,
@@ -1061,7 +1083,7 @@ fn reconcilier(
                 }
             }
         };
-        let vitesse = [vitesse[0] * facteur, vitesse[1] * facteur];
+        let vitesse = attelages.brider(&catalogue, u, [vitesse[0] * facteur, vitesse[1] * facteur]);
         if intention.vitesse != vitesse {
             intention.vitesse = vitesse;
         }

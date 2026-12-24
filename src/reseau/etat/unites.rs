@@ -14,7 +14,7 @@
 //!   [`Feu::recherche_seule`]) : seuls ses coups, ses munitions et sa tourelle sont alors revus,
 //!   et à chaque passage pour une unité qui tirait au précédent ([`U_TIRE`] tient au tick du
 //!   dernier coup) ;
-//! - c'est un véhicule dont la barre de vie n'est plus celle de sa vue.
+//! - c'est un véhicule dont la barre de vie ou l'attelage n'est plus celui de sa vue.
 //!
 //! Une unité sortie de la requête (morte, embarquée) sort de la vue. Son itinéraire n'est revu que
 //! si son ordre, son trajet ou sa santé ont changé. La vue et les itinéraires sont partagés avec
@@ -36,7 +36,7 @@ use crate::catalogue::Catalogue;
 use crate::navigation::RouteMer;
 use crate::navires::{Navire, OrdreNavire};
 use crate::sante::Sante;
-use crate::unites::{Feu, Intention, Mobile, Mordue, Ordre, Trajet, Unite};
+use crate::unites::{Attelages, Feu, Intention, Mobile, Mordue, Ordre, Trajet, Unite};
 use crate::vehicules::{Avaries, Carburant, Passagers};
 
 /// Unités au sol, numéros croissants, et itinéraires des unités et des navires.
@@ -116,16 +116,24 @@ struct Lecture<'a> {
 struct Contexte<'a> {
     catalogue: &'a Catalogue,
     avaries: &'a Avaries,
-    /// Les avaries ont changé depuis le passage précédent.
-    avaries_changees: bool,
+    attelages: &'a Attelages,
+    /// Les avaries ou les attelages ont changé depuis le passage précédent.
+    vehicules_changes: bool,
     tick: u64,
+}
+
+impl Contexte<'_> {
+    /// La barre de vie ou l'attelage du véhicule `numero` n'est plus celui de sa vue `v`.
+    fn a_change(&self, numero: u32, v: &EtatVehicule) -> bool {
+        self.vehicules_changes && (v.perte != self.avaries.perte(numero) || v.attelage != self.attelages.etat(numero))
+    }
 }
 
 /// Unités au sol et itinéraires, par différences avec le passage précédent.
 #[allow(clippy::type_complexity)]
 pub(super) fn voir_unites(
     tick: Res<Tick>,
-    (catalogue, avaries): (Res<Catalogue>, Res<Avaries>),
+    (catalogue, avaries, attelages): (Res<Catalogue>, Res<Avaries>, Res<Attelages>),
     unites: Query<(
         &Unite,
         Ref<Mobile>,
@@ -142,7 +150,13 @@ pub(super) fn voir_unites(
     mut vue: ResMut<VueUnites>,
 ) {
     let vue = &mut *vue;
-    let c = Contexte { catalogue: &catalogue, avaries: &avaries, avaries_changees: avaries.is_changed(), tick: tick.0 };
+    let c = Contexte {
+        catalogue: &catalogue,
+        avaries: &avaries,
+        attelages: &attelages,
+        vehicules_changes: avaries.is_changed() || attelages.is_changed(),
+        tick: tick.0,
+    };
     let mut changees: Vec<Changee> = Vec::new();
     // Unités de la vue précédente encore dans la requête, à leur place.
     let mut restees = vec![false; vue.unites.len()];
@@ -263,7 +277,7 @@ fn revoir(
     if let Some((v, p)) = ancienne
         && !autre
         && p == pres
-        && !(c.avaries_changees && v.vehicule.is_some_and(|e| e.perte != c.avaries.perte(u.numero)))
+        && !v.vehicule.is_some_and(|e| c.a_change(u.numero, &e))
     {
         // Seuls le feu et la santé ont pu changer, ce que font ceux d'une unité qui tire à chaque
         // coup et d'une personne à chaque seconde (faim, soif, fatigue) : seul ce que la vue en
@@ -290,7 +304,7 @@ fn revoir(
         vehicule: vehicule.as_ref().map(|(c, p)| (&**c, &**p)),
         sante: sante.as_deref(),
     };
-    let w = unite_vue(c.catalogue, c.avaries, c.tick, &lue, but);
+    let w = unite_vue(c, &lue, but);
     let chemin = (ancienne.is_none_or(|a| a.0.but != but) || o.is_changed() || trajet.is_changed()).then_some(but);
     (w, pres, chemin)
 }
@@ -336,9 +350,9 @@ fn avec_tir(mut v: UniteVue, catalogue: &Catalogue, tick: u64, u: &Unite, feu: O
 }
 
 /// Une unité au sol telle que le client la voit, qui veut aller à `but`.
-fn unite_vue(catalogue: &Catalogue, avaries: &Avaries, tick: u64, x: &Lecture, but: Option<Pos>) -> UniteVue {
-    let (u, m, i) = (x.unite, x.mobile, x.intention);
-    let (tire, munitions, tourelle) = tir(catalogue, tick, u, x.feu);
+fn unite_vue(c: &Contexte, x: &Lecture, but: Option<Pos>) -> UniteVue {
+    let (u, m, i, catalogue) = (x.unite, x.mobile, x.intention, c.catalogue);
+    let (tire, munitions, tourelle) = tir(catalogue, c.tick, u, x.feu);
     let mut drapeaux = 0;
     if x.mordue {
         drapeaux |= U_MORDUE;
@@ -349,12 +363,13 @@ fn unite_vue(catalogue: &Catalogue, avaries: &Avaries, tick: u64, x: &Lecture, b
     if tire {
         drapeaux |= U_TIRE;
     }
-    let vehicule = x.vehicule.map(|(c, p)| {
+    let vehicule = x.vehicule.map(|(carburant, p)| {
         let plein = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()).map_or(1.0, |v| v.reservoir);
         EtatVehicule {
-            carburant: (c.litres / plein * 255.0).round().clamp(0.0, 255.0) as u8,
+            carburant: (carburant.litres / plein * 255.0).round().clamp(0.0, 255.0) as u8,
             passagers: p.liste.len().min(255) as u8,
-            perte: avaries.perte(u.numero),
+            perte: c.avaries.perte(u.numero),
+            attelage: c.attelages.etat(u.numero),
         }
     });
     UniteVue {
@@ -387,14 +402,19 @@ pub fn vue_complete(world: &mut World, cache: &mut Cache) -> (Vec<UniteVue>, Iti
         Option<&Sante>,
     )>();
     let mut qn = world.query::<(&Navire, &OrdreNavire, &RouteMer)>();
-    let (tick, catalogue, avaries) =
-        (world.resource::<Tick>().0, world.resource::<Catalogue>(), world.resource::<Avaries>());
+    let c = Contexte {
+        catalogue: world.resource::<Catalogue>(),
+        avaries: world.resource::<Avaries>(),
+        attelages: world.resource::<Attelages>(),
+        vehicules_changes: true,
+        tick: world.resource::<Tick>().0,
+    };
     let mut chemins = Itineraires::new();
     let mut vues = Vec::new();
     for (unite, mobile, o, intention, mordue, feu, vehicule, trajet, sante) in q.iter(world) {
         let but = crate::unites::but_voulu(o, sante);
         let x = Lecture { unite, mobile, intention, mordue: mordue.is_some(), feu, vehicule, sante };
-        vues.push(unite_vue(catalogue, avaries, tick, &x, but));
+        vues.push(unite_vue(&c, &x, but));
         chemins.insert(unite.numero, cache.itineraire(unite.numero, but, trajet));
     }
     vues.sort_unstable_by_key(|u| u.numero);

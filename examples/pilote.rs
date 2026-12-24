@@ -25,6 +25,7 @@
 //!     | traiter X Y (s'affecter à l'incinérateur ou à la fosse commune vus les plus proches du point)
 //!     | approvisionner X Y (les chantiers de la zone, véhicules à fret)
 //!     | detacher (un groupe ad hoc) | rattacher N (à la formation N)
+//!     | depanner SEL (ramener ce véhicule à l'atelier) | deteler
 //!     | navette-largage DEPOT (RESSOURCE,… | tout) X1 Y1 X2 Y2 (navette de largage d'un A400M)
 //!     | transborder N X Y (navette d'un engin de débarquement, du navire N à la grève)
 //! formation F CONSIGNE          ordre à la formation F (D-01), même CONSIGNE que `ordre`,
@@ -750,6 +751,11 @@ impl Monde {
                 Consigne::Embarquer { vehicule: *v.first().ok_or("véhicule")? }
             }
             Some("debarquer") => Consigne::Debarquer,
+            Some("depanner") => {
+                let v = self.selection(mots.get(1).ok_or("SEL")?)?;
+                Consigne::Depanner { vehicule: *v.first().ok_or("véhicule")? }
+            }
+            Some("deteler") => Consigne::Deteler,
             Some("detacher") => Consigne::Detacher,
             Some("rattacher") => Consigne::Rattacher { formation: self.numero_formation(mots.get(1).ok_or("N")?)? },
             Some("transborder") => Consigne::Transborder { navire: n(1)? as u32, plage: p(2)? },

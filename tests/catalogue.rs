@@ -548,14 +548,28 @@ fn sante_regiments_et_reaffectation() {
     mod_valide(&d, "base", &[]);
     let base = mods_du_depot().join("base");
     let sante = std::fs::read_to_string(base.join("sante/sante.toml")).unwrap();
-    for r in ["rations-de-combat", "eau-potable", "medicaments", "materiel-medical", "vetements-chauds", "couvertures"]
-    {
+    for r in [
+        "rations-de-combat",
+        "eau-potable",
+        "medicaments",
+        "materiel-medical",
+        "vetements-chauds",
+        "couvertures",
+        "bois",
+    ] {
         let t = std::fs::read_to_string(base.join(format!("ressources/{r}.toml"))).unwrap();
         ecrire(&d, &format!("base/ressources/{r}.toml"), &t);
     }
     let mut textes = "zombie-ordinaire = Zombie\nregiment-a = A\n".to_owned();
-    for r in ["rations-de-combat", "eau-potable", "medicaments", "materiel-medical", "vetements-chauds", "couvertures"]
-    {
+    for r in [
+        "rations-de-combat",
+        "eau-potable",
+        "medicaments",
+        "materiel-medical",
+        "vetements-chauds",
+        "couvertures",
+        "bois",
+    ] {
         textes.push_str(&format!("ressource-{r} = {r}\n"));
     }
     ecrire(&d, "base/locales/fr/base.ftl", &textes);
