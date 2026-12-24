@@ -218,7 +218,9 @@ fn precalculer(x: Entree) -> Precalcul {
 
     // 3. Suites : fin de combustion et voisines non promises, l'état de la zone figé. Pendant
     // l'impulsion, le feu ne franchit pas 2 m : les allumages ne dépendent pas de la propagation.
-    let lecteur = Lecteur { feu: &zone, catalogue: &x.catalogue, meteos: &x.meteos, graine: x.graine };
+    // Aucune tempête de feu dans le précalcul : elle se lève après.
+    let calme = BTreeMap::new();
+    let lecteur = Lecteur { feu: &zone, catalogue: &x.catalogue, meteos: &x.meteos, vents: &calme, graine: x.graine };
     let lecteur = &lecteur;
     let morceaux: Vec<Vec<(u64, u64)>> = std::thread::scope(|s| {
         let hs: Vec<_> = allumages

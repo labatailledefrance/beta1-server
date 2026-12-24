@@ -21,9 +21,11 @@ encyclopedie-unite-forces-speciales = D'excellents combattants, aux armes silenc
 ## Véhicules
 
 encyclopedie-unite-caesar = Un canon de 155 mm sur camion. Il se met en batterie, tire sur une zone désignée par un joueur, à des dizaines de kilomètres, puis repart. Efficace sur une horde regroupée ; chaque frappe se paye en camions d'obus.
+encyclopedie-unite-camion-citerne-feux-forets = L'engin des feux de lande et de forêt. À l'arrêt comme en marche, il arrose seul les flammes à portée de sa lance ; envoyé éteindre une zone, il y va d'un foyer à l'autre. Sa citerne se vide en quelques minutes : il lui faut un dépôt d'eau, ou un camion qui l'approvisionne.
 encyclopedie-unite-crotale-ng = Un système antiaérien de courte portée, qui garde les bases aériennes. Ses missiles visent des aéronefs : contre les zombies, il ne sert à rien.
 encyclopedie-unite-dcl = Le dépanneur du char Leclerc. Il attelle n'importe quel véhicule immobilisé, char compris, et le ramène à l'atelier le plus proche. Lent et lourd, il lui faut une escorte ; mais un char récupéré vaut mieux qu'un char abandonné.
 encyclopedie-unite-depanneur-roues = Un camion à grue et bras de relevage. Il ramène à l'atelier les véhicules à roues, plus vite que le DCL et par des ponts plus faibles. Les engins chenillés sont trop lourds pour lui.
+encyclopedie-unite-fourgon-pompe = L'engin des feux de bâtiments. Il arrose les maisons en flammes depuis la rue et mouille leurs voisines, qui ne prennent plus. Lourd et bas, il quitte mal les routes. Un bâtiment éteint à temps reste debout et s'occupe de nouveau.
 encyclopedie-unite-gbc-180 = Le camion de l'armée de Terre. Il emporte des soldats, ou du fret. À l'arrêt, il ravitaille seul les unités proches et fournit les chantiers. Un convoi perdu affame tout un front : il faut l'escorter.
 encyclopedie-unite-griffon-epc = Le Griffon poste de commandement. Un état-major y travaille : il n'emporte pas de passagers.
 encyclopedie-unite-griffon-mepac = Le Griffon porte-mortier. Son mortier de 120 mm ne tire pas encore : il n'a pour l'instant que sa mitrailleuse.
@@ -46,6 +48,8 @@ encyclopedie-unite-vt4 = Un tout-terrain de liaison pour une petite équipe. Ni 
 ## Aéronefs
 
 encyclopedie-aeronef-a400m = Le grand avion de transport. Il se pose sur une piste qui a un emplacement à sa taille, ou largue sa cargaison en plateformes sous voile. C'est lui qui ravitaille une troupe encerclée.
+encyclopedie-aeronef-canadair-cl415 = Le bombardier d'eau. Il arrose l'axe qu'un joueur lui trace, puis écope sur la mer ou le lac le plus proche et revient, sans autre ordre, tant que ça brûle. Sans plan d'eau à portée, il rentre faire son plein au sol.
+encyclopedie-aeronef-dash8-q400mr = Le gros porteur des feux de forêt, rempli au sol. Il trace devant l'incendie une ligne rouge de retardant que les flammes ne franchissent pas, sauf portées par le vent. Il lui faut une longue piste et un dépôt de retardant ou d'eau.
 encyclopedie-aeronef-nh90-caiman-tth = L'hélicoptère de transport. Il passe au-dessus des routes infestées, se pose presque partout, y compris sur le pont d'un porte-hélicoptères. Son rotor attire les zombies : la zone de poser doit être tenue.
 encyclopedie-aeronef-tigre-had-antichar = L'hélicoptère d'attaque, armé de missiles antichars. Son armement ne tire pas encore : il ne fait pour l'instant que voler et patrouiller.
 encyclopedie-aeronef-tigre-had-mistral = L'hélicoptère d'attaque, armé de missiles air-air. Son armement ne tire pas encore : il ne fait pour l'instant que voler et patrouiller.
@@ -73,6 +77,7 @@ encyclopedie-arme-hecate-ii = Un fusil de très gros calibre, à verrou. Il touc
 encyclopedie-arme-at4-cs = Un tube jetable, une roquette. Le grenadier ne le tire que sur un groupe de zombies.
 encyclopedie-arme-akeron-mp = Un missile antichar moderne, long à mettre en œuvre. Contre des zombies, c'est un gaspillage : il ne part que sur un groupe.
 encyclopedie-arme-lance-flammes = Il enflamme ce qu'il touche, à courte portée. Les zombies en feu continuent d'avancer et allument ce qu'ils traversent.
+encyclopedie-arme-lance-incendie = Elle vise les flammes, jamais les zombies. L'eau éteint ce qui brûle et mouille le reste : une bande mouillée arrête le feu un moment.
 encyclopedie-arme-grenade-incendiaire = Lancée à la main, elle enflamme un groupe de zombies et la végétation autour.
 encyclopedie-arme-lance-roquettes-227 = Douze roquettes guidées, tirées sur ordre d'un joueur, à très longue portée.
 encyclopedie-arme-minimi = La mitrailleuse du groupe de combat. Des rafales courtes, une longue bande, beaucoup de bruit.
@@ -90,8 +95,10 @@ encyclopedie-arme-mitrailleuse-7-62-coaxiale = Une mitrailleuse montée dans l'a
 encyclopedie-bombe-aasm-hammer = La bombe guidée du Rafale, larguée de loin. Elle tue près de l'impact, par le souffle et les éclats, et creuse un cratère qui peut couper une route ou une piste.
 encyclopedie-bombe-aasm-hammer-incendiaire = Une arme fictive, propre au jeu. Son souffle est faible, mais elle allume la végétation sur un large disque. Le vent fait le reste.
 encyclopedie-bombe-asmp-a = Le missile nucléaire des Rafale M. Il explose en altitude, sans cratère : le rayonnement allume tout ce qui voit l'éclair, le souffle abat arbres et bâtiments à des kilomètres. Il ne part que sur un vote des joueurs.
+encyclopedie-bombe-eau = Un demi-millier de litres lâchés au ras des flammes. Les largages se suivent sans trou le long de l'axe. L'eau s'évapore en une demi-heure : un feu mal éteint repart.
 encyclopedie-bombe-m51 = Le missile des sous-marins nucléaires. Dix têtes, dix cibles choisies par un joueur. Il ne part que sur un vote, et seulement si le centre de transmissions de Rosnay est tenu et alimenté en gazole. Il arrive longtemps après l'ordre : la horde a pu bouger.
 encyclopedie-bombe-obus-155-explosif = L'obus du CAESAR. Seul, il disperse une foule ; en tir groupé, il la détruit. Un opérateur radio à portée du point visé resserre le tir.
+encyclopedie-bombe-retardant = Un enduit rouge qui colle à la végétation et l'empêche de brûler toute une journée. On le pose devant l'incendie, pas dessus.
 encyclopedie-bombe-roquette-227 = La roquette du LRU. Guidée par satellite, elle est précise même sans observateur.
 
 ## Constructions

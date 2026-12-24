@@ -6,12 +6,14 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
+use beta1_common::catalogue::Extinction;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::Consigne;
 use beta1_server::app::{self, Tick, secondes};
 use beta1_server::batiments::{BatimentPerdu, BatimentsTile, FeuxBatiments};
 use beta1_server::commandement::Organigramme;
 use beta1_server::determinisme::StateHash;
+use beta1_server::incendies::eau::Arrosage;
 use beta1_server::tiles::terrain::Batiment;
 use beta1_server::tiles::{TileActive, TilesActives};
 use beta1_server::unites::{Dedans, Feu, Mobile, Mordue, Ordre, OrdreJoueur, Unite};
@@ -336,4 +338,25 @@ fn un_batiment_perdu_emporte_ceux_qui_y_sont() {
     let restent = numeros(&mut a);
     assert!(restent.len() == 4 && restent.iter().all(|x| !occupants.contains(x)), "{restent:?}");
     assert!(a.world().resource::<Abattus>().0 - avant >= u64::from(n));
+}
+
+/// Un bâtiment en feu qui reçoit assez d'eau s'éteint, et n'est pas perdu.
+#[test]
+fn assez_d_eau_eteint_un_batiment() {
+    let mut a = monde(2);
+    let centre = connu_du_feu(&mut a);
+    let tick = a.world().resource::<Tick>().0;
+    a.world_mut().resource_mut::<FeuxBatiments>().programmer(tick + 1, T, 0, false);
+    app::avancer_de(&mut a, secondes(1));
+    let en_feu = |a: &App| a.world().resource::<FeuxBatiments>().en_feu;
+    // Dix litres par mètre carré, pour un rayon de 6 m : un peu plus d'une tonne.
+    for (litres, reste) in [(600.0, 1), (600.0, 0)] {
+        let extinction = Extinction { rayon: 5.0, duree: 600.0, retardant: false };
+        a.world_mut().write_message(Arrosage { pos: centre, litres, extinction });
+        app::avancer_de(&mut a, 1);
+        assert_eq!(en_feu(&a), reste);
+    }
+    app::avancer_de(&mut a, secondes(60));
+    let f = a.world().resource::<FeuxBatiments>();
+    assert_eq!((f.en_feu, f.brules), (0, 0));
 }

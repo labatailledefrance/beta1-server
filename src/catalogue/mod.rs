@@ -109,13 +109,13 @@ impl std::error::Error for Erreurs {}
 
 pub use beta1_common::catalogue::{
     AeronefInitial, ArmeDeBord, Categorie, Charge, ChargePont, ClasseItineraire, ConstructionInitiale, DepotInitial,
-    Dotation, Echelon, Eclats, ElementFormation, ElementPlan, Emballages, Emplacement, FormationInitiale, Fret,
-    Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible, IdConstruction, IdFormation,
-    IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, LargageFret, MAX_EFFECTIF_FORMATION,
-    MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial, Plan, PontEnvol, Regiment, ReglesSante, Scenario,
-    SnleInitial, StocksLieux, SurchargeMaree, Textes, TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible,
-    TypeConstruction, TypeFormation, TypeNavire, TypeOuvrage, TypeRessource, TypeUnite, TypeZombie, UniteCompte,
-    VoilureFixe, identifiant_valide,
+    Dotation, Echelon, Eclats, Ecopage, ElementFormation, ElementPlan, Emballages, Emplacement, Extinction,
+    FormationInitiale, Fret, Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible,
+    IdConstruction, IdFormation, IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, LargageEau,
+    LargageFret, MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial, Plan,
+    PontEnvol, Regiment, ReglesFeu, ReglesSante, Scenario, SnleInitial, StocksLieux, SurchargeMaree, Textes,
+    TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeFormation, TypeNavire,
+    TypeOuvrage, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
 };
 use beta1_common::catalogue::{Chargement, VueDeNuit, cap_scenario};
 
@@ -259,6 +259,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::GrandOuvrage(_)
             | Objet::SurchargeMaree(_)
             | Objet::Sante(_)
+            | Objet::Feu(_)
             | Objet::Emballages(_)
             | Objet::Regiment(_)
             | Objet::Plan(_)
@@ -301,6 +302,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                             // Obus : des bombes, rattachées une fois toutes lues.
                             obus: None,
                             incendiaire: m.incendiaire,
+                            extinction: m.extinction.as_ref().map(objets::Extinction::compiler),
                             vitesse: m.vitesse.unwrap_or(0.0) as f32,
                         })
                     })
@@ -396,6 +398,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             fret: a.fret.as_ref().map(objets::Fret::compiler),
             // Plateforme : une construction, rattachée une fois toutes lues.
             largage: None,
+            ecopage: a.ecopage.as_ref().map(objets::Ecopage::compiler),
             reconnaissance: a.reconnaissance as f32,
             armes: armes_de_bord,
             vue_de_nuit: a.vue_de_nuit.map(|v| v.compiler()),
@@ -555,6 +558,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         .collect();
     let formations = compiler_formations(&objets, &unites, &mut erreurs);
     let sante = compiler_sante(&objets, &ressources, racine, &mut erreurs);
+    let feu = compiler_feu(&objets, racine, &mut erreurs);
     verifier_inventaires(&objets, &unites, (&ressources, &armes, sante.as_ref()), &mut erreurs);
     let emballages = compiler_emballages(&objets, &ressources, racine, &mut erreurs);
     // Les scénarios renvoient aux zombies et aux unités : après eux.
@@ -793,27 +797,6 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     .collect();
                 depots.push(DepotInitial { position: position(d.zone, d.x, d.y), rayon: d.rayon as f32, stocks });
             }
-            let mut posees = Vec::with_capacity(s.constructions.len());
-            for (k, c) in s.constructions.iter().enumerate() {
-                match constructions.binary_search_by(|t| t.id.as_str().cmp(&c.genre)) {
-                    Ok(i) if c.niveau < constructions[i].niveaux => posees.push(ConstructionInitiale {
-                        genre: IdConstruction(i as u16),
-                        position: position(c.zone, c.x, c.y),
-                        cap: cap_scenario(c.cap),
-                        niveau: c.niveau,
-                    }),
-                    Ok(i) => erreurs.ajouter(
-                        &lu.chemin,
-                        format!(
-                            "constructions[{k}] : niveau {} pour « {} », qui a {} niveau(x)",
-                            c.niveau, c.genre, constructions[i].niveaux
-                        ),
-                    ),
-                    Err(_) => {
-                        erreurs.ajouter(&lu.chemin, format!("constructions[{k}] : aucune construction « {} »", c.genre))
-                    }
-                }
-            }
             let mut stocks_lieux: Vec<StocksLieux> = Vec::with_capacity(s.stocks_lieux.len());
             for (k, x) in s.stocks_lieux.iter().enumerate() {
                 let Some(categorie) = beta1_common::lieux::CATEGORIES.iter().position(|c| *c == x.categorie) else {
@@ -833,24 +816,9 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             sc.aeronefs = places;
             sc.navires = flotte;
             sc.depots = depots;
-            sc.constructions = posees;
+            sc.constructions = constructions_initiales(s, &constructions, &lu.chemin, &mut erreurs);
             sc.stocks_lieux = stocks_lieux;
-            for (k, x) in s.snle.iter().enumerate() {
-                let missile = bombes
-                    .binary_search_by(|b| b.id.as_str().cmp(&x.missile))
-                    .ok()
-                    .filter(|&i| bombes[i].nucleaire.as_ref().is_some_and(|n| n.balistique.is_some()));
-                match missile {
-                    Some(i) => {
-                        sc.snle.push(SnleInitial { nom: x.nom.clone(), missile: IdBombe(i as u16), nombre: x.nombre })
-                    }
-                    None => erreurs
-                        .ajouter(&lu.chemin, format!("snle[{k}] : « {} » n'est pas un missile balistique", x.missile)),
-                }
-            }
-            if sc.snle.len() > beta1_common::catalogue::MAX_SNLE {
-                erreurs.ajouter(&lu.chemin, "plus de 8 SNLE");
-            }
+            sc.snle = snle_initiaux(s, &bombes, &lu.chemin, &mut erreurs);
             scenarios.push(sc);
         }
     }
@@ -885,9 +853,58 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         regiments,
         formations,
         sante,
+        feu,
         textes,
     };
     assembler(contenu, affichage, racine)
+}
+
+/// Constructions déjà bâties d'un scénario (G-06).
+fn constructions_initiales(
+    s: &objets::Scenario,
+    constructions: &[TypeConstruction],
+    chemin: &Path,
+    erreurs: &mut Erreurs,
+) -> Vec<ConstructionInitiale> {
+    let mut posees = Vec::with_capacity(s.constructions.len());
+    for (k, c) in s.constructions.iter().enumerate() {
+        match constructions.binary_search_by(|t| t.id.as_str().cmp(&c.genre)) {
+            Ok(i) if c.niveau < constructions[i].niveaux => posees.push(ConstructionInitiale {
+                genre: IdConstruction(i as u16),
+                position: position(c.zone, c.x, c.y),
+                cap: cap_scenario(c.cap),
+                niveau: c.niveau,
+            }),
+            Ok(i) => erreurs.ajouter(
+                chemin,
+                format!(
+                    "constructions[{k}] : niveau {} pour « {} », qui a {} niveau(x)",
+                    c.niveau, c.genre, constructions[i].niveaux
+                ),
+            ),
+            Err(_) => erreurs.ajouter(chemin, format!("constructions[{k}] : aucune construction « {} »", c.genre)),
+        }
+    }
+    posees
+}
+
+/// SNLE en patrouille d'un scénario (G-05), chacun avec un missile balistique.
+fn snle_initiaux(s: &objets::Scenario, bombes: &[TypeBombe], chemin: &Path, erreurs: &mut Erreurs) -> Vec<SnleInitial> {
+    let mut posees = Vec::with_capacity(s.snle.len());
+    for (k, x) in s.snle.iter().enumerate() {
+        let missile = bombes
+            .binary_search_by(|b| b.id.as_str().cmp(&x.missile))
+            .ok()
+            .filter(|&i| bombes[i].nucleaire.as_ref().is_some_and(|n| n.balistique.is_some()));
+        match missile {
+            Some(i) => posees.push(SnleInitial { nom: x.nom.clone(), missile: IdBombe(i as u16), nombre: x.nombre }),
+            None => erreurs.ajouter(chemin, format!("snle[{k}] : « {} » n'est pas un missile balistique", x.missile)),
+        }
+    }
+    if posees.len() > beta1_common::catalogue::MAX_SNLE {
+        erreurs.ajouter(chemin, "plus de 8 SNLE");
+    }
+    posees
 }
 
 /// Catalogue des données compilées. Ce que la validation laisse passer, le décodage du client
@@ -1039,10 +1056,11 @@ fn compiler_formations(
 
 /// Chaque objet a son nom affiché ; sauf les styles, le marquage et les grands ouvrages, de
 /// l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; et les règles
-/// (marée, santé).
+/// (marée, santé, feu).
 fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
     for ((genre, id), lu) in objets {
-        if matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "surcharge_maree" | "sante" | "emballages") {
+        if matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "surcharge_maree" | "sante" | "feu" | "emballages")
+        {
             continue;
         }
         let cle = format!("{genre}-{id}");
@@ -1067,6 +1085,23 @@ fn id_ressource(
             None
         }
     }
+}
+
+/// Règles du feu : un objet `feu`, et un seul, dès qu'un combustible brûle.
+fn compiler_feu(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    racine: &Path,
+    erreurs: &mut Erreurs,
+) -> Option<ReglesFeu> {
+    let regles: Vec<ReglesFeu> = objets
+        .values()
+        .filter_map(|lu| if let Objet::Feu(f) = &lu.objet { Some(f.compiler()) } else { None })
+        .collect();
+    let brule = objets.values().any(|lu| matches!(lu.objet, Objet::Combustible(_)));
+    if regles.len() > 1 || (regles.is_empty() && brule) {
+        erreurs.ajouter(racine, format!("{} objets « feu » : il en faut un pour les combustibles", regles.len()));
+    }
+    regles.first().copied()
 }
 
 /// Règles de santé : un objet `sante` au plus ; sans lui, la santé n'est pas simulée.

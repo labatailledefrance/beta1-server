@@ -44,10 +44,12 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "dissuasion::Votes",
     "meteo::Meteo",
     // Calculs en cours et index, refaits depuis l'état.
+    "aeronefs::ecopage::Recherches",
     "batiments::lecture::Lectures",
     "batiments::souffle::Precalculs",
     "incendies::LecturesFeu",
     "incendies::eclair::Precalculs",
+    "incendies::tempete::Champs",
     "sante::Affectations",
     "sante::Registre",
     // Vues et journaux pour les joueurs.

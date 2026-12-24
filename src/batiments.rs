@@ -39,8 +39,11 @@ use crate::etat::Inscrire;
 use crate::incendies::{self, Allumage, FeuDeTile, Incendies};
 use crate::tiles::terrain::case;
 
+mod foyers;
 mod lecture;
 pub mod souffle;
+
+pub use foyers::mur_en_feu;
 
 /// Intact.
 pub const INTACT: u8 = 0;
@@ -108,6 +111,8 @@ pub struct FeuxBatiments {
     lectures: BTreeMap<TileId, u64>,
     /// Par tick : (tile, bâtiment, s'éteint).
     agenda: BTreeMap<u64, Vec<(TileId, u32, bool)>>,
+    /// Bâtiments mouillés, et ceux qu'on éteint : (tile, bâtiment).
+    eau: BTreeMap<(TileId, u32), foyers::Eau>,
     /// Bâtiments en feu, brûlés.
     pub en_feu: u64,
     pub brules: u64,
@@ -234,7 +239,7 @@ impl Plugin for BatimentsPlugin {
             .add_systems(FixedUpdate, souffle::appliquer.in_set(crate::explosions::Effets))
             .add_systems(
                 FixedUpdate,
-                (lecture::connaitre, bruler)
+                (lecture::connaitre, foyers::arroser, bruler, foyers::embraser)
                     .chain()
                     .in_set(Phase::Combat)
                     .in_set(FeuDesBatiments)
@@ -277,11 +282,13 @@ fn bruler(
                 }
             }
         }
+        nouveaux.retain(|&(tile, i)| !feux.mouille(tile, i, t));
         nouveaux.sort_unstable();
         nouveaux.dedup();
         for (tile, i) in nouveaux {
             feux.programmer(t + 1, tile, i, false);
         }
+        foyers::secher(t, feux, &degats);
     }
     // Journal : chaque minute.
     if t.is_multiple_of(crate::app::secondes(60)) && feux.en_feu + feux.brules > 0 {
@@ -387,6 +394,6 @@ impl crate::etat::format::Sauver for BatimentsTile {
         Ok(BatimentsTile::new(ids, centres, rayons, classes))
     }
 }
-crate::etat::format::sauver_struct!(FeuxBatiments { tiles, lectures, agenda, en_feu, brules });
+crate::etat::format::sauver_struct!(FeuxBatiments { tiles, lectures, agenda, eau, en_feu, brules });
 crate::etat::format::sauver_struct!(EtatBatiments { version, pertes, etats, feux });
 crate::etat::format::sauver_struct!(Degats { tiles, version });

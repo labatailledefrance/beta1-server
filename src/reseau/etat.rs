@@ -585,7 +585,7 @@ fn zombies_vus(actives: &TilesActives, zombies: &Query<&Zombies>) -> BTreeMap<Ti
 fn feux_vus(shared: &SharedRes, incendies: &Incendies, vus: &mut Feux) -> Option<Arc<Feux>> {
     let vues = shared.0.vues();
     for (t, f) in incendies.iter() {
-        if f.nb_brulees == 0 && f.nb_en_feu == 0 {
+        if f.version == 0 {
             continue;
         }
         let c = Pos { tile: t, local: [0.0; 2] };
@@ -593,7 +593,13 @@ fn feux_vus(shared: &SharedRes, incendies: &Incendies, vus: &mut Feux) -> Option
             continue;
         }
         if vus.get(&t).is_none_or(|(v, _)| *v != f.version) {
-            let etat = FeuTile { tile: t, en_feu: f.en_feu.plages(), brulees: f.brulees.plages() };
+            let etat = FeuTile {
+                tile: t,
+                en_feu: f.en_feu.plages(),
+                brulees: f.brulees.plages(),
+                mouillees: f.mouillees.plages(false),
+                retardant: f.mouillees.plages(true),
+            };
             vus.insert(t, (f.version, Arc::new(etat)));
         }
     }

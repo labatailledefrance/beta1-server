@@ -270,6 +270,12 @@ pub fn case(local: [f32; 2]) -> Option<usize> {
     ((0.0..g).contains(&i) && (0.0..g).contains(&j)).then(|| j as usize * GRID + i as usize)
 }
 
+/// Centre de la case de 2 m `k` (`j * 500 + i`) de la tile `tile`.
+pub fn centre_de_case(tile: TileId, k: usize) -> Pos {
+    let (i, j) = ((k % GRID) as f32, (k / GRID) as f32);
+    Pos { tile, local: [(i + 0.5) * CASE - 500.0, (j + 0.5) * CASE - 500.0] }
+}
+
 /// `n` places sur des cases praticables à pied, hors de l'eau, les plus proches
 /// de `centre` (spirale carrée, ordre fixe). Faute de cases (hors des données),
 /// en ligne derrière le centre, une case par membre.

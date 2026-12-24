@@ -192,6 +192,21 @@ y = 6848567.5
 membres = ["pplog"]
 cap = 148.5
 
+# Pompiers (A-06) : entre le Serval et le VBL, puis entre le VBL et le SAMP/T.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104437.5
+y = 6848452.6
+membres = ["camion-citerne-feux-forets"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104475.0
+y = 6848475.6
+membres = ["fourgon-pompe"]
+cap = 148.5
+
 # Dépanneurs : entre le GBC 180 et le CAESAR, puis entre le VCP et le VPS.
 [[scenario.groupes]]
 zone = "LAMB93"
@@ -2176,7 +2191,7 @@ zone = "LAMB93"
 x = 104753.3
 y = 6848569.9
 rayon = 100.0
-stocks = { "f-34" = 600000.0, "rations-de-combat" = 100000.0, "eau-potable" = 200000.0, "cartouche-5-56x45" = 2000000.0, "cartouche-7-62x51" = 1500000.0, "cartouche-12-7x99" = 200000.0, "grenades-a-fragmentation" = 20000.0, "obus-25x137-explosif" = 30000.0, "obus-25x137-perforant" = 10000.0, "obus-40-cta" = 8000.0, "obus-120-explosif" = 2000.0, "obus-120-fleche" = 400.0, "obus-155-explosif" = 5000.0, "obus-mortier-120-explosif" = 3000.0, "gabions-hesco" = 8000.0, "sacs-de-sable" = 200000.0, "barbeles-et-piquets" = 50000.0, "bois" = 100000.0, "materiaux-de-construction" = 300000.0, "tentes-et-filets-de-camouflage" = 400.0, "materiel-medical" = 8000.0, "medicaments" = 4000.0, "couvertures" = 5000.0, "vetements-chauds" = 5000.0, "pieces-detachees" = 16000.0, "lubrifiants-et-liquides-techniques" = 1600.0, "acier" = 20000.0, "batteries-et-piles" = 4000.0, "palettes" = 2000.0, "conteneurs-maritimes-20-pieds" = 40.0 }
+stocks = { "f-34" = 600000.0, "rations-de-combat" = 100000.0, "eau-potable" = 200000.0, "eau-non-potable" = 60000.0, "cartouche-5-56x45" = 2000000.0, "cartouche-7-62x51" = 1500000.0, "cartouche-12-7x99" = 200000.0, "grenades-a-fragmentation" = 20000.0, "obus-25x137-explosif" = 30000.0, "obus-25x137-perforant" = 10000.0, "obus-40-cta" = 8000.0, "obus-120-explosif" = 2000.0, "obus-120-fleche" = 400.0, "obus-155-explosif" = 5000.0, "obus-mortier-120-explosif" = 3000.0, "gabions-hesco" = 8000.0, "sacs-de-sable" = 200000.0, "barbeles-et-piquets" = 50000.0, "bois" = 100000.0, "materiaux-de-construction" = 300000.0, "tentes-et-filets-de-camouflage" = 400.0, "materiel-medical" = 8000.0, "medicaments" = 4000.0, "couvertures" = 5000.0, "vetements-chauds" = 5000.0, "pieces-detachees" = 16000.0, "lubrifiants-et-liquides-techniques" = 1600.0, "acier" = 20000.0, "batteries-et-piles" = 4000.0, "palettes" = 2000.0, "conteneurs-maritimes-20-pieds" = 40.0 }
 
 # Dépôt du parc de véhicules de la FOB, sans modèle (D-05) : au milieu de la ligne, les
 # véhicules à l'arrêt à moins de 450 m y font le plein. Quantité : hypothèse (D-06).
@@ -2185,9 +2200,9 @@ zone = "LAMB93"
 x = 104719.0
 y = 6848625.0
 rayon = 450.0
-# Carburant, munitions des armes du parc et matériaux : quantités de départ, hypothèses
-# (G-06, D-06). Une unité à l'arrêt à portée y refait ses munitions.
-stocks = { "f-34" = 30000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 10000.0, "cartouche-12-7x99" = 4000.0, "obus-25x137-explosif" = 1200.0, "obus-25x137-perforant" = 600.0, "obus-40-cta" = 600.0, "obus-120-explosif" = 160.0, "obus-120-fleche" = 80.0, "rations-de-combat" = 400.0, "eau-potable" = 2000.0, "medicaments" = 20.0, "materiel-medical" = 100.0, "vetements-chauds" = 40.0, "couvertures" = 40.0, "gabions-hesco" = 48.0, "elements-en-beton-prefabriques" = 24.0, "conteneurs-maritimes-20-pieds" = 4.0, "conteneurs-maritimes-40-pieds" = 2.0, "palettes" = 40.0 }
+# Carburant, munitions des armes du parc, eau des pompiers et matériaux : quantités de départ,
+# hypothèses (G-06, D-06). Une unité à l'arrêt à portée y refait ses munitions.
+stocks = { "f-34" = 30000.0, "eau-non-potable" = 40000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 10000.0, "cartouche-12-7x99" = 4000.0, "obus-25x137-explosif" = 1200.0, "obus-25x137-perforant" = 600.0, "obus-40-cta" = 600.0, "obus-120-explosif" = 160.0, "obus-120-fleche" = 80.0, "rations-de-combat" = 400.0, "eau-potable" = 2000.0, "medicaments" = 20.0, "materiel-medical" = 100.0, "vetements-chauds" = 40.0, "couvertures" = 40.0, "gabions-hesco" = 48.0, "elements-en-beton-prefabriques" = 24.0, "conteneurs-maritimes-20-pieds" = 4.0, "conteneurs-maritimes-40-pieds" = 2.0, "palettes" = 40.0 }
 
 [[scenario.depots]]
 zone = "LAMB93"
@@ -5361,6 +5376,21 @@ type = "a400m"
 cap = 148.5
 cargaison = { "gabions-hesco" = 440.0, "sacs-de-sable" = 53000.0, "barbeles-et-piquets" = 8000.0, "bois" = 5000.0, "materiaux-de-construction" = 8000.0 }
 
+# Bombardier d'eau (A-06), au nord-ouest de la piste.
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 104896.8
+y = 6848583.9
+type = "emplacement-avion-gros-porteur"
+cap = 148.5
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 104896.8
+y = 6848583.9
+type = "canadair-cl415"
+cap = 148.5
+
 # --- La Réunion : forces de la zone sud de l'océan Indien au départ, inspirées des forces
 # réelles ; effectifs et matériels : hypothèses de jeu (G-06). Pas de zombie outre-mer
 # (zones_peuplees). Coordonnées en UTM 40S (RGR92).
@@ -5382,13 +5412,29 @@ y = 7689060.0
 rayon = 150.0
 # Carburant, munitions des armes des unités de l'île, rations, eau et soins : quantités de départ,
 # hypothèses (D-06).
-stocks = { "f-34" = 120000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "rations-de-combat" = 2000.0, "eau-potable" = 10000.0, "medicaments" = 50.0, "materiel-medical" = 200.0, "palettes" = 60.0 }
+stocks = { "f-34" = 120000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "rations-de-combat" = 2000.0, "eau-potable" = 10000.0, "medicaments" = 50.0, "materiel-medical" = 200.0, "palettes" = 60.0, "eau-non-potable" = 60000.0, "retardant" = 40000.0 }
 
 [[scenario.aeronefs]]
 zone = "UTM40S"
 x = 346811.2
 y = 7689127.0
 type = "a400m"
+cap = 101.7
+
+# Un Dash 8 bombardier d'eau y est posté à la saison des feux (A-06) : à côté de l'A400M, rempli
+# par le même dépôt.
+[[scenario.constructions]]
+zone = "UTM40S"
+x = 346869.2
+y = 7689126.2
+type = "emplacement-avion-gros-porteur"
+cap = 101.7
+
+[[scenario.aeronefs]]
+zone = "UTM40S"
+x = 346869.2
+y = 7689126.2
+type = "dash8-q400mr"
 cap = 101.7
 
 [[scenario.aeronefs]]

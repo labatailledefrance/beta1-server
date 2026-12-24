@@ -1,0 +1,44 @@
+#:schema ../../../schema/objet.schema.json
+# Canadair CL-415 (documentation/game-elements/units/aerien/canadair.md) : bombardier d'eau
+# amphibie. Il arrose l'axe qu'on lui trace, puis écope seul sur le plan d'eau le plus proche et
+# recommence tant que ça brûle (A-06). Valeurs publiques approchées, toutes à vérifier ; hauteur,
+# débit du plein et bruit : hypothèses, à régler en tests de jeu (D-06).
+[aeronef]
+# Croisière.
+vitesse = 280.0
+vitesse_verticale = 7.0
+# Bas : il va et vient entre l'eau et le feu.
+hauteur_croisiere = 500.0
+longueur = 19.8
+envergure = 28.6
+places = 0
+carburant = "f-34"
+# Environ 4 650 kg de carburant interne.
+reservoir = 5800.0
+consommation = 950.0
+# Carburant, et eau au sol.
+debit_plein = 1000.0
+portee_bruit = 5000.0
+modele = "canadair-cl415"
+
+[aeronef.voilure_fixe]
+# Rotation et approche.
+vitesse_min = 150.0
+# Roulage au décollage et à l'atterrissage : à vérifier (la piste d'Ouessant fait environ 950 m).
+roulage = 650.0
+virage = 7.0
+# Roulage au sol, entre son emplacement et la piste (km/h) : à vérifier.
+vitesse_roulage = 30.0
+# Gabarit des emplacements où il stationne (B-07) : son envergure est celle d'un gros porteur.
+gabarit = "gros_porteur"
+
+# Une soute de 6 000 L environ, en douze largages.
+[[aeronef.chargements]]
+id = "eau-12"
+bombe = "eau"
+nombre = 12
+
+# Écopage : longueur d'eau libre, du toucher à l'envol (m), et distance au plus de l'axe (km).
+[aeronef.ecopage]
+longueur = 1300.0
+rayon = 40.0

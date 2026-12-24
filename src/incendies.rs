@@ -24,8 +24,9 @@
 //!
 //! **Vitesse** : celle du combustible (sans vent, végétation sèche), multipliée par
 //! exp(facteur × vent dans le sens de la propagation), par l'effet de l'**humidité** de l'air
-//! et de la **pluie** ; la météo réelle de la tile qui s'allume (A-11). Une **forte pluie**
-//! éteint les cases en feu.
+//! et de la **pluie** ; la météo réelle de la tile qui s'allume (A-11), et le vent des **tempêtes
+//! de feu** ([`tempete`]). Une **forte pluie** éteint les cases en feu, l'**eau** des lances et des
+//! bombardiers d'eau aussi, et protège les autres un temps ([`eau`]).
 //!
 //! **Tiles inertes** : le feu y brûle sans les activer. Le combustible d'une tile active vient
 //! de son terrain ; celui d'une tile inerte est lu en tâche de fond, mis en service à un tick
@@ -39,6 +40,7 @@
 
 use std::collections::BTreeMap;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
 
@@ -46,18 +48,23 @@ use beta1_common::codec::{Reader, Writer};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{MeteoLocale, Plages};
 use beta1_common::rng::{hash3, uniform};
+use beta1_common::tempete::{Comptes, Tempete, maille};
 use beta1_common::tile::sections::{CELLS, GRID};
 
 use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, TypeCombustible};
 use crate::etat::{Inscrire, Morceaux, Rang, Sauver, Section, lire as lire_section, reprendre_ressource};
 use crate::explosions::Eclair;
-use crate::frappes::Explosions;
 use crate::meteo::{Horloge, Meteo};
-use crate::tiles::terrain::{CASE, case};
+use crate::tiles::terrain::{CASE, case, centre_de_case};
 use crate::tiles::{Donnees, TileActive, TilesActives};
 
+pub mod eau;
 pub mod eclair;
+pub mod tempete;
+
+use eau::{Arrosage, Mouillees};
+use tempete::{Brasier, Champ, Champs};
 
 /// Humidité de l'air (%) à laquelle le feu va à pleine vitesse.
 const HUMIDITE_SECHE: f32 = 20.0;
@@ -124,6 +131,17 @@ impl Masque {
             *m &= !(1 << (k % 64));
         }
     }
+    /// Cases posées des colonnes `i` et des lignes `j`, bornes comprises.
+    fn dans(&self, i: [usize; 2], j: [usize; 2]) -> impl Iterator<Item = u32> + '_ {
+        (j[0]..=j[1]).flat_map(move |j| {
+            let (a, b) = (j * GRID + i[0], j * GRID + i[1]);
+            (a / 64..=b / 64)
+                .filter_map(move |w| self.0.get(w).filter(|m| **m != 0).map(|&m| (w, m)))
+                .flat_map(|(w, m)| (0..64).filter(move |b| m >> b & 1 == 1).map(move |b| w * 64 + b))
+                .filter(move |k| (a..=b).contains(k))
+                .map(|k| k as u32)
+        })
+    }
     /// Cases posées, dans l'ordre.
     pub fn cases(&self) -> impl Iterator<Item = u32> + '_ {
         self.0
@@ -182,9 +200,13 @@ pub struct FeuDeTile {
     comb: Vec<u8>,
     /// Cases en feu.
     pub nb_en_feu: u32,
+    /// Cases en feu de chaque maille ([`tempete`]).
+    comptes: Comptes,
     /// Cases brûlées.
     pub nb_brulees: u32,
-    /// Tick du dernier changement : l'envoi aux clients le suit.
+    /// Cases mouillées.
+    pub mouillees: Mouillees,
+    /// Tick du dernier changement (0 : aucun) : l'envoi aux clients le suit.
     pub version: u64,
 }
 
@@ -197,9 +219,32 @@ impl FeuDeTile {
             promises: Masque::default(),
             comb: Vec::new(),
             nb_en_feu: 0,
+            comptes: Comptes::default(),
             nb_brulees: 0,
+            mouillees: Mouillees::default(),
             version: 0,
         }
+    }
+    /// La case `k` prend feu.
+    fn allumer(&mut self, k: u32, t: u64) {
+        self.en_feu.poser(k);
+        self.promises.oter(k);
+        self.nb_en_feu += 1;
+        self.comptes[maille(k)] += 1;
+        self.version = t;
+    }
+    /// La case `k` s'éteint, brûlée ; rend si elle était en feu.
+    fn eteindre(&mut self, k: u32, t: u64) -> bool {
+        if !self.en_feu.contient(k) {
+            return false;
+        }
+        self.en_feu.oter(k);
+        self.brulees.poser(k);
+        self.nb_en_feu -= 1;
+        self.comptes[maille(k)] -= 1;
+        self.nb_brulees += 1;
+        self.version = t;
+        true
     }
     /// La case est brûlée.
     pub fn brulee(&self, k: u32) -> bool {
@@ -215,7 +260,8 @@ impl FeuDeTile {
     }
 }
 
-/// Événement : précalculé (bit 43), nature (bit 42 : éteindre), tile (24 bits), case (18 bits).
+/// Événement : reporté par l'eau (bit 44, [`eau`]), précalculé (bit 43), nature (bit 42 : éteindre),
+/// tile (24 bits), case (18 bits).
 pub fn evenement(eteindre: bool, tuile: u32, case: u32) -> u64 {
     (u64::from(eteindre) << 42) | (u64::from(tuile) << 18) | u64::from(case)
 }
@@ -308,6 +354,8 @@ pub struct Incendies {
     lectures: BTreeMap<TileId, u64>,
     /// Cases allumées depuis le démarrage.
     pub allumees: u64,
+    /// Tempêtes de feu en cours.
+    pub tempete: Tempete,
 }
 
 impl Incendies {
@@ -341,6 +389,23 @@ impl Incendies {
                 f.is_some_and(|f| f.en_feu.contient(k))
             })
         })
+    }
+    /// La case en feu la plus proche de `p`, parmi celles à `rayon` m au plus de `centre` (moins d'une
+    /// tile).
+    pub fn plus_proche(&self, p: Pos, centre: Pos, rayon: f32) -> Option<Pos> {
+        let centre = centre.normalized();
+        let tiles = crate::tiles::autour(centre.tile).filter_map(|t| Some((t, self.tuile(t)?)));
+        let cases = tiles.filter(|(_, f)| f.nb_en_feu > 0).flat_map(|(t, f)| {
+            let c = Pos { tile: t, local: [0.0; 2] }.vector_to(centre);
+            // Colonnes, puis lignes, que touche le disque.
+            let bornes = c.map(|x| {
+                let (a, b) = ((x - rayon + 500.0) / CASE, (x + rayon + 500.0) / CASE);
+                (b >= 0.0 && a < GRID as f32).then(|| [a.max(0.0) as usize, (b as usize).min(GRID - 1)])
+            });
+            let [i, j] = bornes;
+            i.zip(j).into_iter().flat_map(move |(i, j)| f.en_feu.dans(i, j)).map(move |k| centre_de_case(t, k as usize))
+        });
+        cases.filter(|q| q.distance(centre) <= rayon).min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
     }
     /// Cases en feu, toutes tiles.
     pub fn nb_en_feu(&self) -> usize {
@@ -443,15 +508,24 @@ pub fn combustibles(table: &[u8; 16], occupation: &[u8]) -> Vec<u8> {
     beta1_common::allumage::combustibles(table, occupation)
 }
 
-/// Vitesse du feu (m/s) vers la direction `dir` (unitaire), dans ce combustible, avec cette météo.
-pub fn vitesse(tc: &TypeCombustible, m: &MeteoLocale, dir: [f32; 2]) -> f32 {
+/// Points des cases à moins de `rayon` m de `centre`, un par case.
+pub(crate) fn disque(centre: Pos, rayon: f32) -> impl Iterator<Item = Pos> {
+    let n = (rayon / CASE).ceil() as i32;
+    (-n..=n)
+        .flat_map(move |dj| (-n..=n).map(move |di| [di as f32 * CASE, dj as f32 * CASE]))
+        .filter(move |d| d[0].hypot(d[1]) <= rayon)
+        .map(move |d| centre.offset(d).normalized())
+}
+
+/// Vitesse du feu (m/s) vers la direction `dir` (unitaire), dans ce combustible, avec cette météo et
+/// ce vent `w` (m/s, est puis nord).
+fn vitesse(tc: &TypeCombustible, m: &MeteoLocale, w: [f32; 2], dir: [f32; 2]) -> f32 {
     let pluie = m.pluie_mmh() + m.neige_mmh();
     if pluie >= PLUIE_EXTINCTION {
         return 0.0;
     }
     let h = f32::from(m.humidite);
     let humidite = ((tc.humidite_extinction - h) / (tc.humidite_extinction - HUMIDITE_SECHE).max(1.0)).clamp(0.0, 1.0);
-    let w = m.vent_ms();
     let vent = (tc.facteur_vent * (w[0] * dir[0] + w[1] * dir[1])).exp();
     tc.vitesse * humidite * vent / (1.0 + 2.0 * pluie)
 }
@@ -492,6 +566,8 @@ pub struct Lecteur<'a> {
     pub catalogue: &'a Catalogue,
     /// Météo des tiles qui s'allument.
     pub meteos: &'a BTreeMap<TileId, MeteoLocale>,
+    /// Vent des tempêtes de feu sur ces tiles ; vide sans tempête.
+    pub vents: &'a BTreeMap<TileId, Champ>,
     /// Graine du scénario.
     pub graine: u64,
 }
@@ -508,6 +584,8 @@ impl Lecteur<'_> {
         let duree = tc.duree / DT * ecart(self.graine, id, k ^ 0x5555);
         out.push((tick + duree.ceil().max(1.0) as u64, evenement(true, ti, k)));
         let m = self.meteos.get(&id).copied().unwrap_or(MeteoLocale::CALME);
+        let (reel, tempete) = (m.vent_ms(), self.vents.get(&id).map_or([0.0; 2], |c| c[maille(k)]));
+        let vent = [reel[0] + tempete[0], reel[1] + tempete[1]];
         let (i, j) = ((k as usize % GRID) as i32, (k as usize / GRID) as i32);
         let g = GRID as i32;
         for (di, dj) in VOISINES {
@@ -528,7 +606,7 @@ impl Lecteur<'_> {
             }
             let Some(tcv) = self.catalogue.combustible(crate::catalogue::IdCombustible(cv)) else { continue };
             let d = CASE * ((di * di + dj * dj) as f32).sqrt();
-            let v = vitesse(tcv, &m, [di as f32 * CASE / d, dj as f32 * CASE / d]);
+            let v = vitesse(tcv, &m, vent, [di as f32 * CASE / d, dj as f32 * CASE / d]);
             if v <= 0.0 {
                 continue;
             }
@@ -558,17 +636,20 @@ impl Plugin for IncendiesPlugin {
             .inscrire_messages::<Fumee>("incendies.fumees");
         app.init_resource::<Incendies>()
             .init_resource::<LecturesFeu>()
+            .init_resource::<Champs>()
             .init_resource::<eclair::Precalculs>()
+            .add_message::<Arrosage>()
+            .add_message::<Brasier>()
             .add_systems(FixedUpdate, eclair::lancer.in_set(crate::explosions::Annonces))
             .add_systems(FixedUpdate, eclair::installer.in_set(crate::explosions::Effets))
             .add_systems(
                 FixedUpdate,
                 // Un zombie en feu allume sa case après la propagation : pour le tick suivant.
-                (allumer, crate::etat::lus::<Allumage>, propager)
+                (allumer, crate::etat::lus::<Allumage>, eau::arroser, tempete::lever, propager)
                     .chain()
                     .in_set(Phase::Combat)
                     .in_set(Propagation)
-                    .after(Explosions)
+                    // Donc après les frappes : bombes et largages d'eau.
                     .after(crate::explosions::Effets),
             );
     }
@@ -583,15 +664,7 @@ fn allumer(
     let mut cases: Vec<Pos> = allumages.read().map(|a| a.pos).collect();
     for Eclair(x) in eclairs.read() {
         let Some(rayon) = x.charge.incendiaire else { continue };
-        let n = (rayon / CASE).ceil() as i32;
-        for dj in -n..=n {
-            for di in -n..=n {
-                let d = [di as f32 * CASE, dj as f32 * CASE];
-                if d[0].hypot(d[1]) <= rayon {
-                    cases.push(x.pos.offset(d));
-                }
-            }
-        }
+        cases.extend(disque(x.pos, rayon));
     }
     for p in cases {
         let p = p.normalized();
@@ -601,38 +674,32 @@ fn allumer(
     }
 }
 
+/// Ce que le feu lit du monde.
+#[derive(SystemParam)]
+struct Milieu<'w, 's> {
+    scenario: Res<'w, ScenarioEnCours>,
+    catalogue: Res<'w, Catalogue>,
+    horloge: Res<'w, Horloge>,
+    meteo: Res<'w, Meteo>,
+    donnees: Res<'w, Donnees>,
+    actives: Res<'w, TilesActives>,
+    tiles: Query<'w, 's, &'static TileActive>,
+}
+
 /// Le feu avance : lectures mises en service, allumages et fins du tick (agenda, agenda
 /// nucléaire, allumages immédiats), extinction par la pluie, fumée.
-#[allow(clippy::too_many_arguments)]
 fn propager(
     tick: Res<Tick>,
-    scenario: Res<ScenarioEnCours>,
-    catalogue: Res<Catalogue>,
-    horloge: Res<Horloge>,
-    meteo: Res<Meteo>,
-    donnees: Res<Donnees>,
-    actives: Res<TilesActives>,
-    tiles: Query<&TileActive>,
+    milieu: Milieu,
     mut incendies: ResMut<Incendies>,
     mut lectures: ResMut<LecturesFeu>,
+    mut champs: ResMut<Champs>,
     mut fumees: MessageWriter<Fumee>,
     mut journal: Local<(f32, f32, usize)>,
 ) {
     let t = tick.0;
     let debut = std::time::Instant::now();
-    propager_tick(
-        t,
-        &scenario,
-        &catalogue,
-        &horloge,
-        &meteo,
-        &donnees,
-        &actives,
-        &tiles,
-        &mut incendies,
-        &mut lectures,
-        &mut fumees,
-    );
+    propager_tick(t, &milieu, &mut incendies, &mut lectures, &mut champs, &mut fumees);
     // Journal : pire tick et total de la période, toutes les 10 s s'il y a du feu.
     let ms = debut.elapsed().as_secs_f32() * 1000.0;
     journal.0 = journal.0.max(ms);
@@ -654,21 +721,15 @@ fn propager(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn propager_tick(
     t: u64,
-    scenario: &ScenarioEnCours,
-    catalogue: &Catalogue,
-    horloge: &Horloge,
-    meteo: &Meteo,
-    donnees: &Donnees,
-    actives: &TilesActives,
-    tiles: &Query<&TileActive>,
-    incendies: &mut Incendies,
+    milieu: &Milieu,
+    inc: &mut Incendies,
     lectures: &mut LecturesFeu,
+    champs: &mut Champs,
     fumees: &mut MessageWriter<Fumee>,
 ) {
-    let inc = incendies;
+    let Milieu { scenario, catalogue, horloge, meteo, donnees, actives, tiles } = milieu;
     // Lectures mises en service à leur tick (le tick attend la tâche s'il le faut).
     let pretes: Vec<TileId> = inc.lectures.iter().filter(|(_, q)| **q <= t).map(|(id, _)| *id).collect();
     for id in pretes {
@@ -706,9 +767,12 @@ fn propager_tick(
         return;
     }
     // Combustible des tiles touchées : terrain d'une tile active, sinon lecture en tâche de fond ;
-    // leurs événements sont reportés à la mise en service.
+    // leurs événements sont reportés à la mise en service. L'eau en retient d'autres.
     let mut jouables = Vec::with_capacity(evs.len());
     for e in evs {
+        if inc.retenir(t, e) {
+            continue;
+        }
         let (_, _, ti, _) = lire(e);
         if inc.lue(ti) {
             jouables.push(e);
@@ -728,7 +792,7 @@ fn propager_tick(
         });
         inc.agenda.programmer(t, quand, e);
     }
-    // Météo des tiles qui s'allument (vitesse vers leurs voisines).
+    // Météo et vent des tempêtes sur les tiles qui s'allument (vitesse vers leurs voisines).
     for &e in &jouables {
         let (_, eteindre, ti, _) = lire(e);
         if !eteindre {
@@ -736,24 +800,27 @@ fn propager_tick(
             meteos.entry(id).or_insert_with(|| meteo.au_point(Pos { tile: id, local: [0.0; 2] }, heure));
         }
     }
+    let vents = champs.sur(&inc.tempete, meteos.keys().copied());
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let fils = if jouables.len() > SEUIL_PARALLELE { fils() } else { 1 };
     if !jouables.is_empty() {
-        jouer(inc, t, jouables, fils, catalogue, &meteos, graine);
+        jouer(inc, t, jouables, fils, (catalogue, &meteos, vents, graine));
     }
     if t.is_multiple_of(PERIODE) {
-        for f in inc.tuiles.iter_mut().filter(|f| f.nb_en_feu > 0) {
+        for f in &mut inc.tuiles {
+            if f.mouillees.secher(t) {
+                f.version = t;
+            }
+            if f.nb_en_feu == 0 {
+                continue;
+            }
             // Forte pluie : les cases en feu de la tile s'éteignent.
             let m = meteo.au_point(Pos { tile: f.id, local: [0.0; 2] }, heure);
             if m.pluie_mmh() + m.neige_mmh() >= PLUIE_EXTINCTION {
                 let cases: Vec<u32> = f.en_feu.cases().collect();
                 for k in cases {
-                    f.en_feu.oter(k);
-                    f.brulees.poser(k);
+                    f.eteindre(k, t);
                 }
-                f.nb_brulees += f.nb_en_feu;
-                f.nb_en_feu = 0;
-                f.version = t;
                 continue;
             }
             // Fumée, au milieu des cases en feu : par mots de 64 cases (128 m d'une ligne).
@@ -798,9 +865,7 @@ fn jouer(
     tick: u64,
     evs: Vec<u64>,
     fils: usize,
-    catalogue: &Catalogue,
-    meteos: &BTreeMap<TileId, MeteoLocale>,
-    graine: u64,
+    (catalogue, meteos, vents, graine): (&Catalogue, &BTreeMap<TileId, MeteoLocale>, &BTreeMap<TileId, Champ>, u64),
 ) {
     let n = inc.tuiles.len().max(1);
     let par = n.div_ceil(fils);
@@ -822,21 +887,12 @@ fn jouer(
                     for (pre, eteindre, ti, k) in evs {
                         let f = &mut tuiles[ti as usize - b * par];
                         if eteindre {
-                            if f.en_feu.contient(k) {
-                                f.en_feu.oter(k);
-                                f.brulees.poser(k);
-                                f.nb_en_feu -= 1;
-                                f.nb_brulees += 1;
-                                f.version = tick;
-                            }
+                            f.eteindre(k, tick);
                         } else if !f.en_feu.contient(k)
                             && !f.brulees.contient(k)
                             && f.comb.get(k as usize).is_some_and(|&c| c != AUCUN)
                         {
-                            f.en_feu.poser(k);
-                            f.promises.oter(k);
-                            f.nb_en_feu += 1;
-                            f.version = tick;
+                            f.allumer(k, tick);
                             if pre { pre_n += 1 } else { nouv.push((ti, k)) }
                         }
                     }
@@ -863,7 +919,7 @@ fn jouer(
         }
     }
     // Phase 2 : programmer, l'état figé.
-    let lecteur = Lecteur { feu: inc, catalogue, meteos, graine };
+    let lecteur = Lecteur { feu: inc, catalogue, meteos, vents, graine };
     let lecteur = &lecteur;
     let suites: Vec<Vec<(u64, u64)>> = std::thread::scope(|s| {
         let hs: Vec<_> = nouvelles
@@ -893,7 +949,7 @@ fn jouer(
 
 /// Les feux, en morceaux : une frappe nucléaire en laisse des dizaines de millions de cases.
 fn relever(incendies: Res<Incendies>) -> Section {
-    let Incendies { tuiles, index, agenda, nucleaire, immediats, lectures, allumees } = &*incendies;
+    let Incendies { tuiles, index, agenda, nucleaire, immediats, lectures, allumees, tempete } = &*incendies;
     let paquet = |(_, v): &(&u64, &Vec<u64>)| v.len() * 8;
     let ecrire_paquet = |(t, v): &(&u64, &Vec<u64>), w: &mut Writer| {
         t.ecrire(w);
@@ -909,6 +965,7 @@ fn relever(incendies: Res<Incendies>) -> Section {
     m.valeur(immediats);
     m.valeur(lectures);
     m.valeur(allumees);
+    m.valeur(tempete);
     m.section()
 }
 
@@ -953,7 +1010,9 @@ impl Sauver for FeuDeTile {
         self.brulees.ecrire(w);
         self.promises.ecrire(w);
         self.nb_en_feu.ecrire(w);
+        self.comptes.ecrire(w);
         self.nb_brulees.ecrire(w);
+        self.mouillees.ecrire(w);
         self.version.ecrire(w);
     }
     fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
@@ -964,14 +1023,25 @@ impl Sauver for FeuDeTile {
             promises: Sauver::lire(r)?,
             comb: Vec::new(),
             nb_en_feu: Sauver::lire(r)?,
+            comptes: Sauver::lire(r)?,
             nb_brulees: Sauver::lire(r)?,
+            mouillees: Sauver::lire(r)?,
             version: Sauver::lire(r)?,
         })
     }
 }
 crate::etat::format::sauver_struct!(Allumage { pos });
 crate::etat::format::sauver_struct!(Agenda { anneau, loin, taille });
-crate::etat::format::sauver_struct!(Incendies { tuiles, index, agenda, nucleaire, immediats, lectures, allumees });
+crate::etat::format::sauver_struct!(Incendies {
+    tuiles,
+    index,
+    agenda,
+    nucleaire,
+    immediats,
+    lectures,
+    allumees,
+    tempete
+});
 
 #[cfg(test)]
 mod tests {
