@@ -83,6 +83,12 @@ impl Erreurs {
     fn ajouter(&mut self, chemin: &Path, message: impl fmt::Display) {
         self.0.push(format!("{} : {message}", chemin.display()));
     }
+    /// Tous les refus d'un même fichier.
+    fn tous(&mut self, chemin: &Path, messages: impl IntoIterator<Item = impl fmt::Display>) {
+        for m in messages {
+            self.ajouter(chemin, m);
+        }
+    }
     fn vide(&self) -> bool {
         self.0.is_empty()
     }
@@ -237,11 +243,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         match &lu.objet {
             Objet::Zombie(z) => match compiler_zombie(id, z) {
                 Ok(t) => zombies.push(t),
-                Err(e) => {
-                    for m in e {
-                        erreurs.ajouter(&lu.chemin, m);
-                    }
-                }
+                Err(e) => erreurs.tous(&lu.chemin, e),
             },
             Objet::Ressource(_)
             | Objet::Scenario(_)
@@ -250,6 +252,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::Style(_)
             | Objet::Marquage(_)
             | Objet::GrandOuvrage(_)
+            | Objet::Mobilier(_)
             | Objet::SurchargeMaree(_)
             | Objet::Sante(_)
             | Objet::Feu(_)
@@ -812,12 +815,12 @@ fn compiler_regiments(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Regi
     objets.iter().filter_map(regiment).collect()
 }
 
-/// Chaque objet a son nom affiché ; sauf les styles, le marquage et les grands ouvrages, de
+/// Chaque objet a son nom affiché ; sauf les styles, le marquage, les grands ouvrages et le mobilier, de
 /// l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; les règles (marée,
 /// santé, feu, gravats, cratères, colons) ; et les arbres, que le jeu ne nomme pas.
 fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
     for ((genre, id), lu) in objets {
-        let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage");
+        let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "mobilier");
         let regle =
             matches!(*genre, "surcharge_maree" | "sante" | "feu" | "gravats" | "crateres" | "colons" | "emballages");
         if affichage || regle || matches!(*genre, "essence" | "peuplement") {
@@ -1105,7 +1108,13 @@ fn compiler_styles(
         }
         marquage = m.compiler();
     }
-    aff::Contenu { styles, modeles, marquage, grands_ouvrages: Vec::new() }
+    aff::Contenu {
+        styles,
+        modeles,
+        marquage,
+        grands_ouvrages: Vec::new(),
+        mobilier: compiler_mobilier(objets, erreurs),
+    }
 }
 
 /// Grands ouvrages (C-09), dans l'ordre des identifiants, et les charges limites qu'ils donnent
@@ -1128,6 +1137,31 @@ fn compiler_grands_ouvrages(
     }
     charges.sort_unstable_by_key(|c| c.pont);
     (ouvrages, charges)
+}
+
+/// Mobilier et signalisation des rues (G-06, C-09), dans l'ordre des identifiants ; un signal n'a qu'un
+/// élément.
+fn compiler_mobilier(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    erreurs: &mut Erreurs,
+) -> Vec<aff::mobilier::Element> {
+    let mut signaux: BTreeMap<u8, &String> = BTreeMap::new();
+    let mut elements = Vec::new();
+    for ((_, id), lu) in objets {
+        let Objet::Mobilier(m) = &lu.objet else { continue };
+        let Some(e) = m.compiler(id) else { continue };
+        if let aff::mobilier::Place::Signal { signal, .. } = e.place
+            && let Some(autre) = signaux.insert(signal, id)
+        {
+            erreurs.ajouter(&lu.chemin, format!("signal déjà donné par « {autre} »"));
+        }
+        elements.push(e);
+    }
+    if elements.len() > aff::mobilier::ELEMENTS_MAX {
+        let max = aff::mobilier::ELEMENTS_MAX;
+        erreurs.ajouter(Path::new("mobilier"), format!("{} éléments, {max} au plus", elements.len()));
+    }
+    elements
 }
 
 /// Liste les fichiers d'un mod (chemins relatifs), sauf `mod.toml` ; refuse ce qui n'a rien à y faire.

@@ -1,0 +1,12 @@
+#:schema ../../../schema/objet.schema.json
+# Bac roulant (G-06), resté sur le trottoir depuis l'évacuation.
+[mobilier]
+modele = "poubelle"
+recul = 1.3
+part = 60
+
+[mobilier.rue]
+ecart = 45.0
+largeur_min = 3.0
+deux_cotes = 9.0
+importance = 6

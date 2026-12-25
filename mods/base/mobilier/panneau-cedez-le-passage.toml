@@ -1,0 +1,9 @@
+#:schema ../../../schema/objet.schema.json
+# Panneau « cédez le passage » (AB3a, C-09), à la ligne des tiles.
+[mobilier]
+modele = "panneau-cedez-le-passage"
+recul = 1.0
+
+[mobilier.signal]
+sorte = "cedez"
+avance = 0.5

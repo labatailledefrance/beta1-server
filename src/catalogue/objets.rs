@@ -30,6 +30,7 @@ mod grands_ouvrages;
 mod gravats;
 mod inventaire;
 mod marquage;
+mod mobilier;
 mod ouvrages;
 mod poches;
 mod sante;
@@ -52,6 +53,7 @@ pub use grands_ouvrages::GrandOuvrage;
 pub use gravats::Gravats;
 pub use inventaire::{Contenance, Inventaire};
 pub use marquage::Marquage;
+pub use mobilier::{Mobilier, RueMobilier, SignalMobilier};
 pub use ouvrages::Ouvrage;
 pub use poches::{PochePosee, SitePose};
 pub use sante::{ParametresSante, RessourcesSante, Sante};
@@ -114,6 +116,9 @@ pub enum Objet {
     /// Grand ouvrage célèbre : un pont à haubans, suspendu, levant ou en arc, décrit en données
     /// (C-09). De l'affichage, sauf sa charge limite (B-03).
     GrandOuvrage(Box<GrandOuvrage>),
+    /// Mobilier ou signalisation des rues : un modèle et sa règle (G-06, C-09). De l'affichage :
+    /// hors du hash d'état.
+    Mobilier(Mobilier),
     /// Surcharge des constantes de marée là où FES2022 se trompe (A-11).
     SurchargeMaree(SurchargeMaree),
     /// Règles de santé, de moral et d'usure (A-16 à A-18) : un objet de ce genre au plus ;
@@ -158,6 +163,7 @@ impl Objet {
             Objet::Style(_) => "style",
             Objet::Marquage(_) => "marquage",
             Objet::GrandOuvrage(_) => "grand_ouvrage",
+            Objet::Mobilier(_) => "mobilier",
             Objet::SurchargeMaree(_) => "surcharge_maree",
             Objet::Sante(_) => "sante",
             Objet::Emballages(_) => "emballages",
@@ -192,6 +198,7 @@ impl Objet {
             Objet::Style(s) => s.verifier(erreurs),
             Objet::Marquage(m) => m.verifier(erreurs),
             Objet::GrandOuvrage(o) => o.verifier(erreurs),
+            Objet::Mobilier(m) => m.verifier(erreurs),
             Objet::SurchargeMaree(s) => s.verifier(erreurs),
             Objet::Sante(s) => s.parametres.verifier(erreurs),
             Objet::Emballages(e) => e.verifier(erreurs),

@@ -290,6 +290,19 @@
       ]
     },
     {
+      "description": "Mobilier ou signalisation des rues : un modèle et sa règle (G-06, C-09). De l'affichage :\nhors du hash d'état.",
+      "type": "object",
+      "properties": {
+        "mobilier": {
+          "$ref": "#/$defs/Mobilier"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "mobilier"
+      ]
+    },
+    {
       "description": "Surcharge des constantes de marée là où FES2022 se trompe (A-11).",
       "type": "object",
       "properties": {
@@ -3408,6 +3421,64 @@
         "ouvrages"
       ]
     },
+    "Mobilier": {
+      "description": "Un élément au bord des rues : semé le long d'elles (`rue`), ou au bout d'une route (`signal`).",
+      "type": "object",
+      "properties": {
+        "face": {
+          "description": "Côté du modèle tourné vers la rue, ou vers le conducteur (degrés, 0 : son +X, sens direct).",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "modele": {
+          "description": "Nom du modèle dans `modeles/objets-projet.p24v` (beta1-assets).",
+          "type": "string"
+        },
+        "part": {
+          "description": "Part des places prises (%), les autres restant vides.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 100,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "recul": {
+          "description": "Du bord de la chaussée au milieu de l'élément (m).",
+          "type": "number",
+          "format": "double"
+        },
+        "rue": {
+          "description": "Semé le long des rues, en agglomération.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RueMobilier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signal": {
+          "description": "Au bout d'une route qui arrive à un carrefour.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SignalMobilier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "modele",
+        "recul"
+      ]
+    },
     "ModeleArbre": {
       "description": "Modèles d'arbres du jeu ; feuillus et conifères sont des arbres tropicaux en outre-mer.",
       "oneOf": [
@@ -5416,6 +5487,41 @@
         "corps"
       ]
     },
+    "RueMobilier": {
+      "description": "Semis le long des rues.",
+      "type": "object",
+      "properties": {
+        "deux_cotes": {
+          "description": "Des deux côtés à partir de cette largeur de chaussée (m) ; d'un seul en deçà.",
+          "type": "number",
+          "format": "double"
+        },
+        "ecart": {
+          "description": "Écart visé entre deux éléments d'un même côté (m).",
+          "type": "number",
+          "format": "double"
+        },
+        "importance": {
+          "description": "Pas dans une rue de moindre importance (de 1, la plus grande, à 6 : BD TOPO).",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "largeur_min": {
+          "description": "Pas dans une rue dont la chaussée est plus étroite (m).",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ecart",
+        "largeur_min",
+        "deux_cotes",
+        "importance"
+      ]
+    },
     "Sante": {
       "description": "Règles de santé, de moral et d'usure (A-16 à A-18) : un objet `sante` au plus dans le catalogue.",
       "type": "object",
@@ -5555,6 +5661,26 @@
         "type_zombie",
         "zones_peuplees",
         "tiles_actives"
+      ]
+    },
+    "SignalMobilier": {
+      "description": "Signal au bout d'une route.",
+      "type": "object",
+      "properties": {
+        "avance": {
+          "description": "Distance en amont de la marque qu'il annonce (m).",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "sorte": {
+          "description": "`feux`, `stop`, `cedez`, `sens_interdit`, `priorite` ou `direction`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sorte"
       ]
     },
     "SitePose": {

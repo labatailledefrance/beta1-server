@@ -1,0 +1,9 @@
+#:schema ../../../schema/objet.schema.json
+# Feu tricolore (C-09), éteint, à la ligne d'effet des feux que la chaîne range dans les tiles.
+[mobilier]
+modele = "feu-tricolore"
+recul = 1.0
+
+[mobilier.signal]
+sorte = "feux"
+avance = 0.3

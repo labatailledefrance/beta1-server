@@ -1,0 +1,10 @@
+#:schema ../../../schema/objet.schema.json
+# Panneau « route à caractère prioritaire » (AB6, C-09), hors agglomération, avant un carrefour où les
+# autres routes cèdent le passage. Distance à vérifier.
+[mobilier]
+modele = "panneau-priorite"
+recul = 1.4
+
+[mobilier.signal]
+sorte = "priorite"
+avance = 50.0

@@ -157,6 +157,28 @@ fn styles_hors_du_hash_d_etat() {
     assert_eq!(apres.affichage.style("D029").facade, beta1_common::affichage::Facade::default());
 }
 
+/// Le mobilier et la signalisation des rues (G-06, C-09) sont de l'affichage : hors du hash d'état ; un
+/// signal n'a qu'un élément.
+#[test]
+fn mobilier_des_rues() {
+    use beta1_common::affichage::mobilier::{Place, SIGNAUX};
+    let base = charger(&mods_du_depot(), &["base"]).unwrap();
+    let mobilier = base.affichage.mobilier();
+    let signaux = mobilier.iter().filter(|e| matches!(e.place, Place::Signal { .. })).count();
+    assert_eq!((signaux, mobilier.len() > signaux), (SIGNAUX.len(), true), "tous les signaux, et des rues meublées");
+    let d = dossier();
+    mod_valide(&d, "base", &[]);
+    let avant = charger(&d, &["base"]).unwrap();
+    let stop = "[mobilier]\nmodele = \"panneau-stop\"\nrecul = 1.0\n[mobilier.signal]\nsorte = \"stop\"\n";
+    ecrire(&d, "base/mobilier/stop.toml", stop);
+    let apres = charger(&d, &["base"]).unwrap();
+    assert_eq!((avant.affichage.mobilier().len(), apres.affichage.mobilier().len()), (0, 1));
+    assert_eq!(avant.hash(), apres.hash(), "le mobilier ne change pas le hash du catalogue");
+    assert_ne!(avant.affichage.hash(), apres.affichage.hash(), "il change le hash d'affichage");
+    ecrire(&d, "base/mobilier/stop-bis.toml", stop);
+    refuse(&d, &["base"], "signal déjà donné par « stop »");
+}
+
 #[test]
 fn styles_refuses() {
     let d = dossier();
