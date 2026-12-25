@@ -281,6 +281,8 @@ pub enum Demandeur {
     Commune(u32),
     /// Les groupes électrogènes d'un lieu, par son indice (G-04) : une centrale qui redémarre, un lieu sans courant.
     Lieu(u32),
+    /// Une installation électrique bâtie, par son numéro : un groupe électrogène, un point d'eau.
+    Installation(u32),
     /// La production d'une usine ou d'une raffinerie (A-09), par son indice dans les lieux : après ses groupes.
     Usine(u32),
     /// Les soutes d'un navire au port, par son numéro : son carburant, ses obus, sa soute d'aviation.
@@ -303,8 +305,8 @@ pub struct Demande {
     /// Quantité voulue.
     pub quantite: f32,
     /// Le demandeur puise aussi aux dépôts (et véhicules à l'arrêt) à moins de cela, même hors de
-    /// leur rayon : un chantier (sa portée des matériaux, catalogue), un lieu (son emprise) ; 0
-    /// pour les autres.
+    /// leur rayon : un chantier ou une installation électrique (sa portée des matériaux, catalogue), un
+    /// lieu (son emprise) ; 0 pour les autres.
     pub portee: f32,
 }
 
@@ -397,6 +399,16 @@ pub struct StocksDeSoute {
     pub stocks: Vec<(IdRessource, f32)>,
 }
 
+/// Des stocks livrés au dépôt d'une construction bâtie (phase Logistique, avant [`MisesAuSol`]) : l'eau d'un point
+/// d'eau.
+#[derive(Message, Debug, Clone, PartialEq)]
+pub struct StocksDeConstruction {
+    /// Numéro de la construction.
+    pub construction: u32,
+    /// (ressource, quantité), ressources différentes.
+    pub stocks: Vec<(IdRessource, f32)>,
+}
+
 /// Les dépôts sont ouverts, fermés et à leur place pour ce tick (phase Logistique) : qui lit leurs stocks avant le
 /// [`Service`] se range après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -456,6 +468,7 @@ impl Plugin for LogistiquePlugin {
             .add_message::<StocksATerre>()
             .add_message::<StocksDeLieu>()
             .add_message::<StocksDeSoute>()
+            .add_message::<StocksDeConstruction>()
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
             .add_systems(
                 FixedUpdate,
@@ -482,7 +495,7 @@ impl Plugin for LogistiquePlugin {
             .add_systems(
                 FixedUpdate,
                 (
-                    (deposer_a_terre, lieux::deposer, remplir_soutes).chain().in_set(MisesAuSol),
+                    (deposer_a_terre, lieux::deposer, remplir_soutes, batis::remplir).chain().in_set(MisesAuSol),
                     traitement::apporter_corps,
                     traitement::decharger_corps,
                     batis::fermer_depots,

@@ -1,0 +1,36 @@
+#:schema ../../../schema/objet.schema.json
+# Point de traitement de l'eau (CONSTRUCTIONS.md, logistique et soutien) : une station d'osmose en conteneur et
+# deux cuves souples. Alimenté, il pompe l'eau douce à sa portée ; loin d'elle, il traite l'eau non potable d'un
+# dépôt ou d'une citerne voisine. L'eau potable se prend à son propre dépôt. Bâti par les sapeurs et les ouvriers.
+# Dimensions : celles du modèle ; débit, portée, cuves, coût et durée : hypothèses (D-06).
+[construction]
+categorie = "soutien"
+longueur = 8.0
+largeur = 5.0
+hauteur = 2.6
+cout = { "acier" = 2500.0, "pieces-detachees" = 300.0, "produits-chimiques-et-electronique" = 100.0 }
+batisseurs = ["ouvrier", "sapeur"]
+batisseurs_min = 3
+# min.
+duree = 12.0
+modele = "point-traitement-eau"
+
+[construction.depot]
+# m : de quoi ranger ses citernes autour.
+rayon = 40.0
+
+[construction.eau]
+brute = "eau-non-potable"
+potable = "eau-potable"
+# L/h.
+par_heure = 2000.0
+# m : celle de sa pompe et de ses tuyaux.
+portee = 100.0
+# L.
+cuves = 20000.0
+
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 5000.0
+seuils = [3.0, 10.0]

@@ -1679,6 +1679,28 @@
           "maximum": 10080.0,
           "minimum": 0.1
         },
+        "eau": {
+          "description": "Point de traitement de l'eau : il fait de l'eau potable, rangée dans son dépôt.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EauBatie"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "eclairage": {
+          "description": "Éclairage de périmètre : la nuit, on voit comme de jour ce qu'il éclaire (A-11).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EclairageBati"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "emplacement": {
           "description": "Emplacement d'avion : où stationne un avion, rattaché à une piste (bases aériennes).",
           "anyOf": [
@@ -1705,6 +1727,17 @@
           "description": "Bâtie, elle ne ferme pas le passage et ne coupe pas la vue (filet de camouflage,\nemplacement d'avion).",
           "type": "boolean",
           "default": false
+        },
+        "groupe": {
+          "description": "Groupe électrogène : il alimente les installations qui l'entourent (G-04).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupeBati"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "hauteur": {
           "description": "Hauteur (m).",
@@ -2134,6 +2167,49 @@
         }
       ]
     },
+    "EauBatie": {
+      "description": "Ce qu'un point de traitement de l'eau a de plus qu'une autre construction : alimenté, il fait de l'eau potable, qu'il\nrange dans son dépôt (`depot`).",
+      "type": "object",
+      "properties": {
+        "brute": {
+          "description": "Ce qu'il traite (identifiant d'un objet `ressource`), pris à un dépôt à moins de `portee_materiaux` là où sa pompe\nn'atteint pas l'eau douce.",
+          "type": "string"
+        },
+        "cuves": {
+          "description": "Ce que ses cuves gardent de ce qu'il en fait : pleines, il s'arrête.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000000.0,
+          "minimum": 1.0
+        },
+        "par_heure": {
+          "description": "Quantité traitée par heure de marche.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000000.0,
+          "minimum": 0.1
+        },
+        "portee": {
+          "description": "Portée de sa pompe, depuis son centre (m) : cours d'eau, étang ou lac.",
+          "type": "number",
+          "format": "double",
+          "maximum": 400.0,
+          "minimum": 0.0
+        },
+        "potable": {
+          "description": "Ce qu'il en fait (identifiant d'un objet `ressource`), litre pour litre.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "brute",
+        "potable",
+        "par_heure",
+        "portee",
+        "cuves"
+      ]
+    },
     "Eaux": {
       "description": "Règles des cours d'eau : les étroits se passent à gué, les autres arrêtent les humains et les\nvéhicules, pas les zombies, qui marchent au fond.",
       "type": "object",
@@ -2187,6 +2263,31 @@
           "type": "string",
           "const": "regiment"
         }
+      ]
+    },
+    "EclairageBati": {
+      "description": "Ce qu'un éclairage de périmètre a de plus qu'une autre construction (A-11) : alimenté, il s'allume la nuit, et l'on\nvoit comme de jour ce qu'il éclaire.",
+      "type": "object",
+      "properties": {
+        "attirance": {
+          "description": "Distance d'où il attire les zombies, comme un bruit (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 0.0
+        },
+        "rayon": {
+          "description": "Rayon de ce qu'il éclaire, depuis son centre (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rayon",
+        "attirance"
       ]
     },
     "Eclats": {
@@ -3187,6 +3288,36 @@
         "x",
         "y",
         "membres"
+      ]
+    },
+    "GroupeBati": {
+      "description": "Ce qu'un groupe électrogène a de plus qu'une autre construction (G-04) : dans une région éteinte, il alimente les\ninstallations qui l'entourent, et ne tourne que si l'une d'elles a besoin de lui.",
+      "type": "object",
+      "properties": {
+        "par_heure": {
+          "description": "Ce qu'il en brûle par heure de marche.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 0.01
+        },
+        "rayon": {
+          "description": "Rayon où il alimente les installations, depuis son centre (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 1.0
+        },
+        "ressource": {
+          "description": "Carburant (identifiant d'un objet `ressource`), pris à un dépôt à moins de `portee_materiaux`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ressource",
+        "par_heure",
+        "rayon"
       ]
     },
     "Groupes": {

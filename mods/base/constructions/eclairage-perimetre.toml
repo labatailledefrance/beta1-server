@@ -1,0 +1,29 @@
+#:schema ../../../schema/objet.schema.json
+# Éclairage de périmètre (CONSTRUCTIONS.md, obstacles et défenses ; A-11) : un mât de quatre projecteurs. La
+# nuit, et s'il a du courant, tireurs et zombies voient comme de jour ce qu'il éclaire, et sa lumière attire
+# les zombies comme un bruit. Bâti par les sapeurs et les ouvriers.
+# Dimensions : celles du modèle ; rayon, attirance, coût et durée : hypothèses (D-06).
+[construction]
+categorie = "defenses"
+longueur = 2.0
+largeur = 2.0
+hauteur = 7.0
+cout = { "acier" = 400.0, "pieces-detachees" = 80.0 }
+batisseurs = ["ouvrier", "sapeur"]
+batisseurs_min = 2
+# min.
+duree = 5.0
+modele = "eclairage-perimetre"
+
+[construction.eclairage]
+# m, depuis son pied.
+rayon = 80.0
+# m.
+attirance = 400.0
+
+# Un mât sur sa remorque : peu de chose.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 1500.0
+seuils = [2.0, 6.0]

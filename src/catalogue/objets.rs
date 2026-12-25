@@ -25,6 +25,7 @@ mod combustibles;
 mod constructions;
 mod crateres;
 mod eaux;
+mod electriques;
 mod emballages;
 mod epaves;
 mod feu;
@@ -56,6 +57,7 @@ pub use constructions::{
 };
 pub use crateres::Crateres;
 pub use eaux::Eaux;
+pub use electriques::{EauBatie, EclairageBati, GroupeBati, compiler as compiler_electrique};
 pub use emballages::{Emballage, Emballages};
 pub use epaves::{Epaves, ModeleEpave, RemiseEnRoute};
 pub use feu::{Ecopage, Extinction, Feu, LargageEau};
