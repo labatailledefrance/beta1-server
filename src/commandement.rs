@@ -191,6 +191,7 @@ pub fn durable(c: &Consigne) -> bool {
         Consigne::Tenir
         | Consigne::Rejoindre { .. }
         | Consigne::Entrer { .. }
+        | Consigne::Poster { .. }
         | Consigne::Patrouiller(_)
         | Consigne::Batir { .. }
         | Consigne::Ravitailler { .. }

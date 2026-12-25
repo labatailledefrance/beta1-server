@@ -55,6 +55,9 @@
 //! compte la hauteur, le bâti ne cache rien, et l'arme tire aussi de loin sur les zombies qui
 //! errent : le rotor les a déjà réveillés.
 //!
+//! **En haut d'une tour de guet** ([`super::postes`]), une unité tire comme au sol, mais par-dessus tout
+//! ce qui monte moins haut que son regard, sauf un bâtiment.
+//!
 //! **Réapprovisionnement** (D-05) : une fois par seconde, une unité armée à l'arrêt
 //! demande aux dépôts les munitions qui manquent à chaque arme pour refaire sa
 //! dotation, au plus [`REAPPRO`] de la dotation par seconde ; un dépôt à portée, ou
@@ -218,7 +221,7 @@ pub struct TirEffectue {
     pub arme: IdArme,
     /// Munition tirée (indice dans les munitions de l'arme).
     pub munition: u8,
-    /// Hauteur du tireur au-dessus du sol (m) : un aéronef en vol ; 0 pour une unité.
+    /// Hauteur du tireur au-dessus du sol (m) : un aéronef en vol, une tour de guet ; 0 au sol.
     pub hauteur: f32,
 }
 
@@ -254,6 +257,14 @@ pub struct CoupEnVol {
 /// Coups de tir direct en vol, dans l'ordre de leur départ.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct CoupsEnVol(pub Vec<CoupEnVol>);
+
+impl CoupsEnVol {
+    /// Zombies qu'une balle en vol, incendiaire ou non, va toucher.
+    fn condamnes(&self, incendiaire: bool) -> impl Iterator<Item = (TileId, u32)> {
+        let balles = self.0.iter().filter(move |c| c.touche && c.rayon <= 0.0 && c.incendiaire == incendiaire);
+        balles.map(|c| c.cible)
+    }
+}
 
 /// Un obus de tir direct a éclaté (phase Combat) : ses éclats blessent les fantassins proches.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
@@ -440,6 +451,8 @@ struct Monde<'a, 'w, 's, 'z> {
     enflammes: &'a [(TileId, u32)],
     /// Hauteur du tireur (m) : au-dessus de [`AU_DESSUS`], il tire par-dessus le bâti.
     hauteur: f32,
+    /// Il ne tire que de près sur un zombie qui erre : son bruit attirerait les autres.
+    discret: bool,
     /// Secteur de l'arme : milieu (rad, repère de la carte) et demi-ouverture ; `None` : partout.
     secteur: Option<(f32, f32)>,
     /// Conditions de vue là où il est, et sa vue de nuit s'il n'a pas d'optique (A-11).
@@ -457,7 +470,11 @@ impl Monde<'_, '_, '_, '_> {
     }
     /// Il le voit : rien du bâti entre eux, ou il tire d'assez haut.
     fn voit(&self, p: Pos, q: Pos) -> bool {
-        self.hauteur > AU_DESSUS || vue_libre(self.grille, p, q)
+        match self.hauteur {
+            h if h > AU_DESSUS => true,
+            h if h > 0.0 => self.grille.vue_plongeante((p, h), q, PAS_VUE),
+            _ => vue_libre(self.grille, p, q),
+        }
     }
     /// Dans le secteur de l'arme.
     fn dans_le_secteur(&self, p: Pos, q: Pos) -> bool {
@@ -481,7 +498,7 @@ fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Opt
         .into_iter()
         .map(|z| Proche { d: m.distance(z.d), ..z })
         .filter(|z| {
-            let lim = if z.errance && m.hauteur <= 0.0 { portee_errants } else { portee };
+            let lim = if z.errance && m.discret { portee_errants } else { portee };
             z.d < lim && m.dans_le_secteur(p, z.pos) && !(m.incendiaire && z.en_feu)
         })
         .map(|z| (z.d, z.tile, z.id, z.pos))
@@ -561,6 +578,8 @@ struct Tireur<'a> {
     pos: Pos,
     /// Hauteur au-dessus du sol (m).
     hauteur: f32,
+    /// Il ménage le bruit ([`Monde::discret`]) : tous, sauf un aéronef en vol.
+    discret: bool,
     en_mouvement: bool,
     /// Multiplie sa chance de toucher.
     precision: f32,
@@ -612,6 +631,7 @@ fn passagers_qui_tirent<'a>(
             numero: u.numero,
             pos: *pos,
             hauteur: 0.0,
+            discret: true,
             en_mouvement: *en_mouvement,
             precision: sante.map_or(1.0, |s| s.precision),
             vitesse_tourelle: 0.0,
@@ -628,6 +648,16 @@ type Passager = (&'static Unite, &'static ABord, &'static mut Feu, Option<&'stat
 /// Il n'est ni au sol ni un aéronef.
 type SansPlace = (Without<Mobile>, Without<Aeronef>);
 
+/// Une unité armée au sol, ou postée en haut d'une tour.
+type ArmeeAuSol = (
+    &'static Unite,
+    &'static Mobile,
+    &'static Intention,
+    &'static mut Feu,
+    Option<&'static crate::sante::Sante>,
+    Option<&'static super::Postee>,
+);
+
 /// Unités au sol et aéronefs armés, par numéro croissant. Inapte ou en débandade, il ne tire
 /// pas (A-18) ; sinon, sa précision (expérience, chef, blessure, maladie) multiplie sa chance de
 /// toucher ; une épave ne tire plus (G-05), un véhicule sans conducteur non plus.
@@ -635,19 +665,20 @@ type SansPlace = (Without<Mobile>, Without<Aeronef>);
 fn tireurs<'a>(
     catalogue: &Catalogue,
     (avaries, sans_conducteur): (&crate::vehicules::Avaries, &super::SansConducteur),
-    unites: &'a mut Query<(&Unite, &Mobile, &Intention, &mut Feu, Option<&crate::sante::Sante>), Without<Aeronef>>,
+    unites: &'a mut Query<ArmeeAuSol, Without<Aeronef>>,
     aeronefs: &'a mut Query<(&Aeronef, &Vol, &mut Feu), Without<Unite>>,
 ) -> Vec<Tireur<'a>> {
     let muet = |n: u32| avaries.detruit(n) || sans_conducteur.0.contains(&n);
     let au_sol = unites
         .iter_mut()
-        .filter(|(u, .., sante)| sante.is_none_or(|s| s.peut_tirer()) && !muet(u.numero))
-        .filter_map(|(u, m, intention, feu, sante)| {
+        .filter(|(u, .., sante, _)| sante.is_none_or(|s| s.peut_tirer()) && !muet(u.numero))
+        .filter_map(|(u, m, intention, feu, sante, postee)| {
             let ty = catalogue.unite(u.genre)?;
             Some(Tireur {
                 numero: u.numero,
                 pos: m.pos,
-                hauteur: 0.0,
+                hauteur: postee.map_or(0.0, |p| p.hauteur),
+                discret: true,
                 en_mouvement: intention.vitesse != [0.0; 2],
                 precision: sante.map_or(1.0, |s| s.precision),
                 vitesse_tourelle: ty.vehicule.as_ref().map_or(0.0, |v| v.vitesse_tourelle),
@@ -663,6 +694,7 @@ fn tireurs<'a>(
             numero: a.numero,
             pos: v.pos,
             hauteur: v.hauteur,
+            discret: v.hauteur <= 0.0,
             en_mouvement: v.vitesse != [0.0; 2],
             precision: 1.0,
             vitesse_tourelle: 0.0,
@@ -697,6 +729,37 @@ fn tourner(tourelle: f32, voulu: f32, vitesse: f32) -> f32 {
     (tourelle + ecart_angle(tourelle, voulu).clamp(-pas, pas)).rem_euclid(std::f32::consts::TAU)
 }
 
+/// Coups de la prochaine rafale de l'arme, d'après un tirage `x` de [0, 1[.
+fn rafale(arme: &TypeArme, x: f32) -> u16 {
+    let [a, b] = arme.rafale;
+    a + ((x * f32::from(b - a + 1)) as u16).min(b - a)
+}
+
+/// Compte un coup de l'arme `e`, avec sa munition `mi`, et l'attente avant le suivant : elle recharge, continue sa rafale,
+/// ou marque une pause. `alea` : un tirage de ce coup, d'après son sel et ses bornes.
+fn compter(e: &mut EtatArme, mi: usize, arme: &TypeArme, t: u64, alea: impl Fn(u64, [f32; 2]) -> f32) {
+    e.munitions[mi] -= 1;
+    e.tires += 1;
+    e.total += 1;
+    e.rafale -= 1;
+    e.dernier = t.max(1);
+    e.attente += if e.tires >= arme.chargeur {
+        e.tires = 0;
+        e.rafale = 0;
+        arme.rechargement * alea(5, [0.85, 1.25])
+    } else if e.rafale > 0 {
+        arme.intervalle
+    } else {
+        alea(6, arme.pause)
+    };
+}
+
+/// Où tombe un obus de `rayon` m d'effet qui manque `q`.
+fn a_cote(q: Pos, rayon: f32, alea: impl Fn(u64, [f32; 2]) -> f32) -> Pos {
+    let (a, r) = (alea(7, [0.0, std::f32::consts::TAU]), alea(8, [1.0, 2.0 * rayon + 5.0]));
+    q.offset([r * a.cos(), r * a.sin()])
+}
+
 /// Tirs de ce tick, unités, passagers et aéronefs armés par numéro croissant, armes dans l'ordre du
 /// catalogue.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -707,7 +770,7 @@ pub fn tirer(
     actives: Res<TilesActives>,
     terrains: Query<&TileActive>,
     zombies: Query<&Zombies>,
-    mut unites: Query<(&Unite, &Mobile, &Intention, &mut Feu, Option<&crate::sante::Sante>), Without<Aeronef>>,
+    mut unites: Query<ArmeeAuSol, Without<Aeronef>>,
     mut aeronefs: Query<(&Aeronef, &Vol, &mut Feu), Without<Unite>>,
     (toutes, mut passagers): (Query<(&Unite, &Mobile)>, Query<Passager, SansPlace>),
     mut en_vol: ResMut<CoupsEnVol>,
@@ -725,15 +788,13 @@ pub fn tirer(
     let mut grille: Option<Grille> = None;
     let mut index = IndexZombies::default();
     // Zombies condamnés : ceux qu'une balle en vol va toucher, puis ceux des coups de ce tick.
-    let condamnes = |incendiaire: bool| {
-        let c = en_vol.0.iter().filter(move |c| c.touche && c.rayon <= 0.0 && c.incendiaire == incendiaire);
-        c.map(|c| c.cible)
-    };
-    let mut abattus: std::collections::HashSet<(TileId, u32)> = condamnes(false).collect();
-    let mut enflammes: Vec<(TileId, u32)> = condamnes(true).collect();
+    let mut abattus: std::collections::HashSet<(TileId, u32)> = en_vol.condamnes(false).collect();
+    let mut enflammes: Vec<(TileId, u32)> = en_vol.condamnes(true).collect();
     let ciel = Ciel::new(t, &horloge, &meteo);
     let mut vues: std::collections::HashMap<TileId, Conditions> = Default::default();
-    for Tireur { numero, pos, hauteur, en_mouvement, precision, vitesse_tourelle, vue_de_nuit, armes, feu } in liste {
+    for tireur in liste {
+        let Tireur { numero, pos, hauteur, en_mouvement, precision, vitesse_tourelle, vue_de_nuit, .. } = tireur;
+        let (discret, armes, feu) = (tireur.discret, tireur.armes, tireur.feu);
         let mut f = feu.clone();
         let vue = (*vues.entry(pos.tile).or_insert_with(|| ciel.conditions(pos.tile)), vue_de_nuit);
         // Cap voulu pour la tourelle, donné par la première arme en tourelle qui cherche.
@@ -767,6 +828,7 @@ pub fn tirer(
                     incendiaire: munition.incendiaire,
                     enflammes: &enflammes,
                     hauteur,
+                    discret,
                     secteur,
                     vue,
                 };
@@ -795,9 +857,7 @@ pub fn tirer(
                     break;
                 }
                 if e.rafale == 0 {
-                    let x = entre(graine, n, t, 3 ^ e.total << 8, [0.0, 1.0]);
-                    let (a, b) = (arme.rafale[0], arme.rafale[1]);
-                    e.rafale = a + ((x * f32::from(b - a + 1)) as u16).min(b - a);
+                    e.rafale = rafale(arme, entre(graine, n, t, 3 ^ e.total << 8, [0.0, 1.0]));
                 }
                 e.cible = Some((tile, id));
                 // En tourelle : pas avant d'être pointée (la tourelle tourne en fin de tick).
@@ -806,34 +866,17 @@ pub fn tirer(
                 }
                 let touche = entre(graine, n, t, 4 ^ e.total << 8, [0.0, 1.0])
                     < (arme.probabilite(mi, d, en_mouvement) * precision).min(1.0);
-                e.munitions[mi] -= 1;
-                e.tires += 1;
-                e.total += 1;
-                e.rafale -= 1;
-                e.dernier = t.max(1);
-                e.attente += if e.tires >= arme.chargeur {
-                    e.tires = 0;
-                    e.rafale = 0;
-                    arme.rechargement * entre(graine, n, t, 5 ^ e.total << 8, [0.85, 1.25])
-                } else if e.rafale > 0 {
-                    arme.intervalle
-                } else {
-                    entre(graine, n, t, 6 ^ e.total << 8, arme.pause)
-                };
                 // Le coup part, et arrive à la vitesse de sa munition. Un obus qui manque tombe à côté.
-                let impact = if rayon > 0.0 && !touche {
-                    let a = entre(graine, n, t, 7 ^ e.total << 8, [0.0, std::f32::consts::TAU]);
-                    let r = entre(graine, n, t, 8 ^ e.total << 8, [1.0, 2.0 * rayon + 5.0]);
-                    q.offset([r * a.cos(), r * a.sin()])
-                } else {
-                    q
-                };
+                let rang = e.total + 1;
+                let alea = |sel: u64, bornes| entre(graine, n, t, sel ^ rang << 8, bornes);
+                compter(e, mi, arme, t, alea);
+                let impact = if rayon > 0.0 && !touche { a_cote(q, rayon, alea) } else { q };
                 en_vol.0.push(CoupEnVol {
                     arrivee: t + ticks_de_vol(pos.distance(impact).hypot(hauteur), munition.vitesse),
                     depart: t,
                     tireur: numero,
                     tirages: n,
-                    rang: e.total,
+                    rang,
                     cible: (tile, id),
                     impact,
                     touche,

@@ -14,11 +14,12 @@ use std::sync::Arc;
 
 use bevy::prelude::Entity;
 
+use beta1_common::emprise::HAUTEUR_OEIL;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::tile::sections::GRID;
 
 use crate::tiles::TilesActives;
-use crate::tiles::terrain::{CASE, P_EAU, P_PIETON, Terrain};
+use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain};
 
 const G: i32 = GRID as i32;
 /// Voisins : (di, dj, coût).
@@ -198,17 +199,45 @@ impl Grille {
         !self.ligne(a, b, CASE, |passage| passage & (P_EAU | P_PIETON) != P_EAU)
     }
 
+    /// Rien ne coupe la vue entre qui se tient en `a`, à `hauteur` m au-dessus du sol, et un point du sol `b`,
+    /// échantillonnés tous les `pas` m. Un bâtiment la coupe toujours ; une construction, des gravats ou une épave,
+    /// seulement s'ils montent plus haut que le regard là où il passe. Ce qui touche `a` n'y compte pas : c'est sa tour.
+    pub fn vue_plongeante(&self, (a, hauteur): (Pos, f32), b: Pos, pas: f32) -> bool {
+        let mut au_pied = true;
+        self.parcourir(a, b, pas, |part, case| {
+            let Some((terrain, k)) = case.filter(|(t, k)| t.passage[*k] & P_BATI != 0) else {
+                au_pied = false;
+                return true;
+            };
+            let bas = terrain.fermees.get(&(k as u32)).filter(|f| f.naturel & P_BATI == 0);
+            let regard = HAUTEUR_OEIL + hauteur * (1.0 - part);
+            bas.is_some_and(|f| au_pied || f32::from(f.obstacle.hauteur) / 100.0 <= regard)
+        })
+    }
+
     /// Toutes les cases entre `a` et `b`, échantillonnés tous les `pas` m (extrémités exclues), sont
-    /// `libre`s d'après leur passage (0 hors des tiles). La tile courante est gardée d'un
-    /// échantillon à l'autre : la table n'est relue qu'en changeant de tile.
+    /// `libre`s d'après leur passage (0 hors des tiles).
     fn ligne(&self, a: Pos, b: Pos, pas: f32, libre: impl Fn(u8) -> bool) -> bool {
+        self.parcourir(a, b, pas, |_, case| libre(case.map_or(0, |(t, k)| t.passage[k])))
+    }
+
+    /// Visite les cases entre `a` et `b`, échantillonnés tous les `pas` m (extrémités exclues), tant que `visiter` rend
+    /// vrai ; rend vrai si c'est jusqu'au bout. Il reçoit la part du chemin faite, et le terrain et l'indice de la case,
+    /// `None` hors des tiles. La tile courante est gardée d'un échantillon à l'autre : la table n'est relue qu'en
+    /// changeant de tile.
+    fn parcourir(
+        &self,
+        a: Pos,
+        b: Pos,
+        pas: f32,
+        mut visiter: impl FnMut(f32, Option<(&Terrain, usize)>) -> bool,
+    ) -> bool {
         let v = a.vector_to(b);
         let n = ((v[0] * v[0] + v[1] * v[1]).sqrt() / pas).ceil() as usize;
         let mut courante: Option<(TileId, Option<&Terrain>)> = None;
         (1..n).all(|s| {
             let f = s as f32 / n as f32;
-            let c = case_globale(a.offset([v[0] * f, v[1] * f]));
-            let t = TileId { ix: c[0].div_euclid(G), iy: c[1].div_euclid(G) };
+            let (t, k) = rang(case_globale(a.offset([v[0] * f, v[1] * f])));
             let te = match courante {
                 Some((id, te)) if id == t => te,
                 _ => {
@@ -217,7 +246,7 @@ impl Grille {
                     te
                 }
             };
-            libre(te.map_or(0, |te| te.passage(c[0].rem_euclid(G) as usize, c[1].rem_euclid(G) as usize)))
+            visiter(f, te.map(|te| (te, k)))
         })
     }
 
@@ -429,7 +458,7 @@ impl Grille {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tiles::terrain::{P_BATI, P_ZOMBIE};
+    use crate::tiles::terrain::{Obstacle, P_ZOMBIE};
 
     /// Tile de terre, avec un mur nord-sud en i = 250 sauf une porte en j = 10.
     fn grille() -> Grille {
@@ -441,6 +470,38 @@ mod tests {
             }
         }
         Grille::new([(t, Arc::new(te))].into_iter().collect())
+    }
+
+    #[test]
+    fn vue_plongeante_par_dessus_les_murs() {
+        let t = TileId { ix: 146, iy: 6837 };
+        let mut te = Terrain::mer(t);
+        te.passage.fill(P_PIETON | P_ZOMBIE);
+        let p = |x: f32, y: f32| Pos { tile: t, local: [x, y] };
+        let cases = |x: f32| -> Vec<u32> {
+            (-20..20).filter_map(|k| crate::tiles::terrain::case([x, 2.0 * k as f32 + 1.0])).map(|k| k as u32).collect()
+        };
+        let mur = |hauteur| Obstacle { vue: true, hauteur, cout: 40, allure: 0 };
+        // Sa tour, haute de 6 m, autour de (1, 1) ; à 20 m à l'est, un mur de 3 m.
+        te.fermer(&cases(1.0)[20..21], mur(600));
+        te.fermer(&cases(3.0)[20..21], mur(600));
+        te.fermer(&cases(21.0), mur(300));
+        let vue = |te: &Terrain, hauteur: f32, x: f32| {
+            Grille::new([(t, Arc::new(te.clone()))].into_iter().collect()).vue_plongeante(
+                (p(1.0, 1.0), hauteur),
+                p(x, 1.0),
+                1.5,
+            )
+        };
+        assert!(!vue(&te, 0.0, 61.0), "au sol, le mur la coupe");
+        // De 4 m de haut, le regard passe à plus de 4 m du sol là où est le mur s'il va loin, à moins de 3 m sinon.
+        assert!(vue(&te, 4.0, 61.0));
+        assert!(!vue(&te, 4.0, 27.0), "au ras du mur, derrière");
+        assert!(vue(&te, 4.0, 15.0), "devant le mur, sa propre tour ne compte pas");
+        // Un bâtiment la coupe toujours.
+        cases(41.0).into_iter().for_each(|k| te.passage[k as usize] = P_BATI);
+        assert!(!vue(&te, 4.0, 61.0));
+        assert!(vue(&te, 4.0, 39.0));
     }
 
     #[test]

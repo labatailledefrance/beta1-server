@@ -101,6 +101,7 @@ pub mod manutention;
 pub mod maree;
 mod morsures;
 pub mod numeros;
+pub mod postes;
 mod recrues;
 mod refuge;
 pub mod remise;
@@ -133,6 +134,7 @@ pub use depannage::{Attelages, EtapeDepannage};
 pub use garnisons::Garnisons;
 pub use instruction::{Eleve, FinInstruction, Instruites, Promotion, Sorties, part_faite};
 pub use morsures::{EquipageMordu, EquipagesMordus};
+pub use postes::Postee;
 pub use recrues::{Recrue, Recrutee};
 pub use trajet::{DELAI_CHEMIN, MAX_LANCEMENTS, Planifications, Trajet};
 
@@ -380,6 +382,13 @@ pub enum Ordre {
         /// Ticks du début et de la fin de son travail ; `None` : elle n'y travaille pas.
         travail: Option<(u64, u64)>,
     },
+    /// Monter à une tour de guet et y rester ([`postes`]).
+    Poster {
+        /// Numéro de la tour (une construction).
+        construction: u32,
+        /// Place à son pied, d'où l'on y monte.
+        but: Pos,
+    },
 }
 
 /// Étapes d'un ordre [`Ordre::Emballer`] ou [`Ordre::Transvaser`].
@@ -450,7 +459,8 @@ impl Ordre {
     pub fn but(&self) -> Option<Pos> {
         match *self {
             Ordre::Tenir | Ordre::MissionDeFeu { .. } | Ordre::Instruire { .. } => None,
-            Ordre::Rejoindre { but } | Ordre::Embarquer { but, .. } | Ordre::Entrer { but, .. } => Some(but),
+            Ordre::Rejoindre { but } | Ordre::Embarquer { but, .. } => Some(but),
+            Ordre::Entrer { but, .. } | Ordre::Poster { but, .. } => Some(but),
             Ordre::Batir { but, .. } | Ordre::Decontaminer { but, .. } | Ordre::Eteindre { but, .. } => but,
             Ordre::Charger { etape: Etape::VersA | Etape::VersB, but, .. } => but,
             Ordre::Charger { .. } => None,
@@ -484,6 +494,9 @@ pub struct Dedans {
     /// Identifiant du bâtiment.
     pub batiment: u64,
 }
+
+/// Unité ni entrée dans un bâtiment, ni postée en haut d'une tour.
+pub(crate) type AuSol = (Without<Dedans>, Without<Postee>);
 
 /// Ce que l'unité fait à ce tick, décidé en phase Decision.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
@@ -670,7 +683,7 @@ impl Plugin for UnitesPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (monter, transborder, descendre, perdre, entrer, activer_autour)
+                (monter, transborder, descendre, perdre, entrer, postes::suivre, activer_autour)
                     .chain()
                     .in_set(Phase::Nettoyage)
                     .in_set(Embarquements)
@@ -807,7 +820,7 @@ fn ecarter(
     mut lus: MessageReader<crate::constructions::Degager>,
     constructions: Query<&Construction>,
     (actives, terrains): (Res<TilesActives>, Query<&TileActive>),
-    mut unites: Query<(&Unite, &Mobile, &mut Ordre), Without<Dedans>>,
+    mut unites: Query<(&Unite, &Mobile, &mut Ordre), AuSol>,
 ) {
     let mut liste: Vec<crate::constructions::Degager> = lus.read().copied().collect();
     if liste.is_empty() {
@@ -905,6 +918,25 @@ fn rester(d: &Dedans, ancien: Ordre, nouveau: Ordre) -> Option<Ordre> {
         Ordre::Tenir => Some(Ordre::Tenir),
         _ => ici(nouveau).then_some(nouveau),
     }
+}
+
+/// Donne l'ordre `nouveau` à une unité : elle sort du bâtiment où elle est, sauf s'il l'y laisse ([`rester`]), et quitte sa
+/// colonne pour la `colonne`, s'il y en a une.
+fn donner(
+    commands: &mut Commands,
+    (e, ordre, dedans): (Entity, &mut Mut<Ordre>, Option<&Dedans>),
+    nouveau: Ordre,
+    colonne: Option<u32>,
+) {
+    let reste = dedans.map(|d| rester(d, **ordre, nouveau));
+    if reste == Some(None) {
+        commands.entity(e).remove::<Dedans>();
+    }
+    match colonne {
+        Some(numero) => commands.entity(e).insert(Colonne { numero, rang: colonne::NON_RANGE }),
+        None => commands.entity(e).remove::<Colonne>(),
+    };
+    ordre.set_if_neq(reste.flatten().unwrap_or(nouveau));
 }
 
 /// Applique les ordres reçus, dans l'ordre de réception ; numéros inconnus ignorés,
@@ -1012,6 +1044,12 @@ fn appliquer_ordres(
                     let (false, Some(but)) = (vehicule, porte(&actives, &terrains, tile, batiment)) else { continue };
                     Ordre::Entrer { tile, batiment, but }
                 }
+                Consigne::Poster { construction } if !vehicule => {
+                    let libre = |p| praticable(&actives, &terrains, p);
+                    let pied = postes::pied(construction, liste[k].4.pos, (&catalogue, &constructions), libre);
+                    let Some(but) = pied else { continue };
+                    Ordre::Poster { construction, but }
+                }
                 Consigne::MissionDeFeu { centre, rayon, coups } => {
                     if !combat::a_portee_de_mission(&catalogue, liste[k].1.genre, liste[k].4.pos, centre) {
                         continue;
@@ -1029,6 +1067,7 @@ fn appliquer_ordres(
                 | Consigne::Transborder { .. }
                 | Consigne::Fret(_)
                 | Consigne::Eteindre { .. }
+                | Consigne::Poster { .. }
                 | Consigne::Installer { .. }
                 | Consigne::Mobiliser { .. }
                 | Consigne::Produire { .. }
@@ -1037,21 +1076,7 @@ fn appliquer_ordres(
                 | Consigne::Armer { .. } => continue,
             };
             let (e, _, ordre, dedans, _) = &mut liste[k];
-            let nouveau = match dedans.map(|d| rester(d, **ordre, nouveau)) {
-                Some(Some(reste)) => reste,
-                Some(None) => {
-                    commands.entity(*e).remove::<Dedans>();
-                    nouveau
-                }
-                None => nouveau,
-            };
-            match colonne.filter(|_| vehicule) {
-                Some(numero) => commands.entity(*e).insert(Colonne { numero, rang: colonne::NON_RANGE }),
-                None => commands.entity(*e).remove::<Colonne>(),
-            };
-            if **ordre != nouveau {
-                **ordre = nouveau;
-            }
+            donner(&mut commands, (*e, ordre, *dedans), nouveau, colonne.filter(|_| vehicule));
         }
     }
 }
@@ -1066,6 +1091,7 @@ type EtatReconcilie = (
     Option<&'static crate::vehicules::Carburant>,
     Option<&'static crate::sante::Sante>,
     Has<Dedans>,
+    Has<Postee>,
 );
 
 /// Boucle de réconciliation : de l'ordre (état désiré) et du trajet à l'intention de ce tick.
@@ -1083,10 +1109,10 @@ fn reconcilier(
     // On passe un gué au ralenti (A-08) : la seule eau où l'on avance.
     let gue = catalogue.eaux().map_or(1.0, |e| e.allure);
     let dans_l_eau = |p: Pos| passage(&actives, &terrains, p).is_some_and(|x| x & P_EAU != 0);
-    for (u, m, ordre, mut trajet, mut intention, carburant, sante, dedans) in &mut unites {
+    for (u, m, ordre, mut trajet, mut intention, carburant, sante, dedans, postee) in &mut unites {
         let Some(t) = catalogue.unite(u.genre) else { continue };
-        // Entrée dans un bâtiment : elle ne bouge plus (B-02).
-        if dedans {
+        // Entrée dans un bâtiment (B-02) ou postée en haut d'une tour : elle ne bouge plus.
+        if dedans || postee {
             if intention.vitesse != [0.0; 2] {
                 intention.vitesse = [0.0; 2];
             }

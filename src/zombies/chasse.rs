@@ -46,7 +46,7 @@ use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::routes::grille::Grille;
 use crate::tiles::terrain::{self, P_BATI};
 use crate::tiles::{TileActive, TilesActives};
-use crate::unites::{Mobile, Unite};
+use crate::unites::{AuSol, Mobile, Postee, Unite};
 
 /// Humains candidats au plus, les plus proches, pour la ligne de vue.
 const CANDIDATS: usize = 4;
@@ -178,9 +178,19 @@ pub struct Zombification {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Contacts;
 
-/// Humains au sol, triés par numéro : (numéro, position).
-fn humains(unites: &Query<(&Unite, &Mobile)>) -> Vec<(u32, Pos)> {
-    let mut h: Vec<(u32, Pos)> = unites.iter().map(|(u, m)| (u.numero, m.pos)).collect();
+/// Un humain qu'un zombie peut voir : son numéro, où il est, et à quelle hauteur (0 : au sol).
+type Humain = (u32, Pos, f32);
+
+/// Ce qu'on lit d'une unité pour savoir d'où elle se voit.
+type Visible = (&'static Unite, &'static Mobile, Option<&'static Postee>);
+
+/// Humains au sol ou postés en haut d'une tour (vus au-dessus de son centre), triés par numéro.
+fn humains(unites: &Query<Visible>) -> Vec<Humain> {
+    let vu = |(u, m, p): (&Unite, &Mobile, Option<&Postee>)| match p {
+        Some(p) => (u.numero, p.tour, p.hauteur),
+        None => (u.numero, m.pos, 0.0),
+    };
+    let mut h: Vec<Humain> = unites.iter().map(vu).collect();
     h.sort_unstable_by_key(|x| x.0);
     h
 }
@@ -195,6 +205,11 @@ fn vue_libre(g: &Grille, a: Pos, b: Pos) -> bool {
     g.ligne_libre(a, b, PAS_VUE, P_BATI)
 }
 
+/// Un zombie en `moi` voit l'humain qui est en `p`, à `hauteur` m du sol.
+fn voit(g: &Grille, moi: Pos, (p, hauteur): (Pos, f32)) -> bool {
+    if hauteur > 0.0 { g.vue_plongeante((p, hauteur), moi, PAS_VUE) } else { vue_libre(g, moi, p) }
+}
+
 /// Perception, en parallèle par tile ; chaque zombie ne s'écrit que lui-même.
 pub fn percevoir(
     tick: Res<Tick>,
@@ -202,7 +217,7 @@ pub fn percevoir(
     (horloge, meteo): (Res<Horloge>, Res<Meteo>),
     actives: Res<TilesActives>,
     bruits: Res<Bruits>,
-    (unites, colonies): (Query<(&Unite, &Mobile)>, Res<Colonies>),
+    (unites, colonies): (Query<Visible>, Res<Colonies>),
     mut tiles: Query<(&TileActive, &mut Zombies)>,
 ) {
     let h = humains(&unites);
@@ -216,16 +231,17 @@ pub fn percevoir(
     let lots = bevy::ecs::batching::BatchingStrategy::fixed(1);
     tiles.par_iter_mut().batching_strategy(lots).for_each(|(tile, mut z)| {
         let centre = Pos { tile: tile.id, local: [0.0; 2] };
-        // Humains assez près de la tile pour être vus : (numéro, position, vecteur depuis le centre). Les
-        // colons sont derrière la porte de leur logement, sans numéro : les unités passent avant.
-        let des_colons = colonies.portes_autour(tile.id).filter(|_| !z.liste.is_empty()).map(|(_, p)| (u32::MAX, p));
-        let proches: Vec<(u32, Pos, [f32; 2])> = h
+        // Humains assez près de la tile pour être vus, et leur vecteur depuis le centre. Les colons sont
+        // derrière la porte de leur logement, sans numéro : les unités passent avant.
+        let portes = colonies.portes_autour(tile.id).filter(|_| !z.liste.is_empty());
+        let des_colons = portes.map(|(_, p)| (u32::MAX, p, 0.0));
+        let proches: Vec<(Humain, [f32; 2])> = h
             .iter()
             .copied()
             .chain(des_colons)
-            .filter_map(|(n, p)| {
-                let v = centre.vector_to(p);
-                (v[0].abs() < 500.0 + portee && v[1].abs() < 500.0 + portee).then_some((n, p, v))
+            .filter_map(|x| {
+                let v = centre.vector_to(x.1);
+                (v[0].abs() < 500.0 + portee && v[1].abs() < 500.0 + portee).then_some((x, v))
             })
             .collect();
         // Bruits qui atteignent la tile, et leur vecteur depuis le centre.
@@ -244,7 +260,7 @@ pub fn percevoir(
         let (bati, vue) = (tile.terrain.part_bati, ciel.conditions(tile.id));
         let portees: Vec<f32> =
             catalogue.zombies().iter().map(|x| vue.distance(x.vue_en(bati), Some(x.vue_de_nuit))).collect();
-        let mut candidats: Vec<(f32, u32, Pos)> = Vec::new();
+        let mut candidats: Vec<(f32, Humain)> = Vec::new();
         for zombie in z.liste.iter_mut() {
             let tz = &catalogue.zombies()[zombie.genre.0 as usize];
             let periode =
@@ -254,7 +270,7 @@ pub fn percevoir(
             }
             let (dir_x, dir_y) = (zombie.cap.cos(), zombie.cap.sin());
             candidats.clear();
-            for &(n, p, v) in &proches {
+            for &(humain, v) in &proches {
                 let d = [v[0] - zombie.local[0], v[1] - zombie.local[1]];
                 let d2 = d[0] * d[0] + d[1] * d[1];
                 let vue = portees[zombie.genre.0 as usize];
@@ -269,11 +285,12 @@ pub fn percevoir(
                 {
                     continue;
                 }
-                candidats.push((dist, n, p));
+                candidats.push((dist, humain));
             }
-            candidats.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            candidats.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.0.cmp(&b.1.0)));
             let moi = Pos { tile: tile.id, local: zombie.local };
-            if let Some(&(_, _, p)) = candidats.iter().take(CANDIDATS).find(|c| vue_libre(&g, moi, c.2)) {
+            let vue = |x: &&(f32, Humain)| voit(&g, moi, (x.1.1, x.1.2));
+            if let Some(&(_, (_, p, _))) = candidats.iter().take(CANDIDATS).find(vue) {
                 zombie.etat = Etat::Chasse;
                 zombie.but = p;
                 zombie.alerte = t;
@@ -430,14 +447,14 @@ fn au_contact<'a>(
 pub fn contacts(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
     actives: Res<TilesActives>,
-    unites: Query<(&Unite, &Mobile), Without<crate::unites::Dedans>>,
+    unites: Query<(&Unite, &Mobile), AuSol>,
     tiles: Query<&Zombies>,
     mut morsures: MessageWriter<Morsure>,
 ) {
     let seconde = tick.0.is_multiple_of(super::batiments::PERIODE);
     let monde = (&*catalogue, &*actives, &tiles);
-    // Les humains entrés dans un bâtiment ne sont pas mordus devant la porte : les zombies
-    // y entrent ([`super::batiments`]).
+    // Les humains entrés dans un bâtiment ne sont pas mordus devant la porte : les zombies y
+    // entrent ([`super::batiments`]) ; ceux d'une tour de guet non plus, tant qu'elle tient.
     let mut liste: Vec<(&Unite, &Mobile)> = unites.iter().collect();
     liste.sort_unstable_by_key(|x| x.0.numero);
     for (u, m) in liste {

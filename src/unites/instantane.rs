@@ -10,6 +10,7 @@ use super::combat::{CoupsEnVol, Feu};
 use super::conduite::SansConducteur;
 use super::depannage::Attelages;
 use super::morsures::EquipagesMordus;
+use super::postes::Postee;
 use super::trajet::{EnAttente, EnLecture, Planifications, Trajet};
 use super::{
     ABord, Dedans, Etape, EtapeAppro, EtapeCorps, EtapeDepannage, EtapeRavitaillement, EtapeTravail, GroupesEnAttente,
@@ -30,6 +31,7 @@ pub fn inscrire(app: &mut App) {
         .inscrire_composant::<Unite, Colonne>("unites.colonne")
         .inscrire_composant::<Unite, ABord>("unites.a_bord")
         .inscrire_composant::<Unite, Dedans>("unites.dedans")
+        .inscrire_composant::<Unite, Postee>("unites.postee")
         .inscrire_ressource::<ProchaineUnite>("unites.prochaine")
         .inscrire_ressource::<ProchaineColonne>("unites.prochaine_colonne")
         .inscrire_ressource::<GroupesEnAttente>("unites.attente")
@@ -167,6 +169,11 @@ impl Sauver for Ordre {
                 but.ecrire(w);
                 travail.ecrire(w);
             }
+            Ordre::Poster { construction, but } => {
+                w.u8(17);
+                construction.ecrire(w);
+                but.ecrire(w);
+            }
             Ordre::Charger { depot, ressource, quantite, vers, etape, but, depuis, navette } => {
                 w.u8(4);
                 navette.ecrire(w);
@@ -222,6 +229,7 @@ impl Sauver for Ordre {
                 but: Sauver::lire(r)?,
                 travail: Sauver::lire(r)?,
             },
+            17 => Ordre::Poster { construction: Sauver::lire(r)?, but: Sauver::lire(r)? },
             13 => Ordre::Depanner {
                 vehicule: Sauver::lire(r)?,
                 etape: Sauver::lire(r)?,

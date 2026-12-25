@@ -1806,6 +1806,17 @@
           "maximum": 5000.0,
           "minimum": 0.0
         },
+        "poste": {
+          "description": "Tour de guet : des unités à pied s'y postent. Un seul niveau, jamais franchissable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PosteBati"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "regiments": {
           "description": "Régiments seuls à la bâtir (identifiants d'objets `regiment`) : une voie ferrée n'est réparée que par le\nrégiment de chemin de fer (G-06). Absent : tous.",
           "type": "array",
@@ -5926,6 +5937,31 @@
       "required": [
         "zone",
         "bassin"
+      ]
+    },
+    "PosteBati": {
+      "description": "Ce qu'une tour de guet a de plus qu'une autre construction : on y monte, on y voit et on y tire\npar-dessus ce qui est moins haut, et les zombies n'y mordent personne tant qu'elle tient.",
+      "type": "object",
+      "properties": {
+        "hauteur": {
+          "description": "Hauteur de sa plateforme (m), au plus la sienne.",
+          "type": "number",
+          "format": "double",
+          "maximum": 30.0,
+          "minimum": 0.1
+        },
+        "places": {
+          "description": "Personnes à la fois, au plus.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 100,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "places",
+        "hauteur"
       ]
     },
     "PoutreOuvrage": {
