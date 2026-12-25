@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Section de milice (D-01, A-18) : trois groupes, de quoi garder un village.
+[formation]
+echelon = "section"
+subordonnees = [{ formation = "groupe-milice", nombre = 3 }]
+ecart = 40.0

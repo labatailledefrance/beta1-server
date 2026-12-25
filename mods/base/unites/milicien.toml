@@ -1,0 +1,25 @@
+#:schema ../../../schema/objet.schema.json
+# Milicien (documentation/game-elements/units/soutien/milices.md) : un colon mobilisé (A-18), armé de ce
+# qu'on a trouvé. Il garde un point fixe ou renforce une défense. Valeurs de départ : celles du fusilier,
+# un peu moins vite, à régler en tests de jeu (D-06).
+[unite]
+itineraire = "pieton"
+vitesse_marche = 1.4
+vitesse_course = 3.0
+modele = "milicien"
+civil = true
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 30.0, pleine_lune = 100.0 }
+
+# Dotation : deux boîtes de 25 (à vérifier).
+[[unite.armes]]
+arme = "fusil-de-chasse"
+dotation = 50
+
+# Inventaire (D-05) : deux repas de vivres frais, 4 L d'eau, un pansement ; armes non comptées. À vérifier.
+[unite.inventaire]
+porte = { masse = 12.0, volume = 15.0 }
+sac_a_dos = { masse = 15.0, volume = 30.0 }
+rations = 2.0
+eau = 4.0
+materiel_medical = 0.2

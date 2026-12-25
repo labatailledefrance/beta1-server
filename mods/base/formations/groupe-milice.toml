@@ -1,0 +1,16 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe de milice (D-01, A-18) : dix colons mobilisés d'un coup. Composition : hypothèse de jeu.
+[formation]
+echelon = "groupe"
+membres = [
+  "milicien",
+  "milicien",
+  "milicien",
+  "milicien",
+  "milicien",
+  "milicien",
+  "milicien",
+  "milicien",
+  "milicien",
+  "milicien",
+]

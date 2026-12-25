@@ -58,6 +58,7 @@ pub mod identite;
 pub mod incendies;
 pub mod largages;
 pub mod logistique;
+pub mod mairies;
 pub mod meteo;
 pub mod navettes;
 pub mod navigation;

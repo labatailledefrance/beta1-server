@@ -1063,6 +1063,10 @@ pub struct Unite {
     /// Équipe sanitaire (A-16) : elle manipule les corps sans risque de tomber malade.
     #[serde(default)]
     pub sanitaire: bool,
+    /// Civil (A-18), un fantassin : un colon mobilisé, ouvrier ou milicien. Il mange les vivres de l'objet
+    /// `colons`, pas des rations ; une formation toute de civils se lève parmi les colons.
+    #[serde(default)]
+    pub civil: bool,
     /// Poste à l'arrière d'un amputé de ce type, pertinent pour son métier (identifiant d'un
     /// objet `unite`, un fantassin) ; sans poste, l'amputé devient blessé de guerre (A-18).
     #[serde(default)]
@@ -1225,6 +1229,9 @@ impl Unite {
         vue::verifier(!self.armes.is_empty(), self.vision_nocturne, self.vue_de_nuit, erreurs);
         if let Some(a) = &self.abri {
             a.verifier(erreurs);
+        }
+        if self.civil && self.vehicule.is_some() {
+            erreurs.push("civil : seulement un fantassin".to_owned());
         }
         if self.infirmier && self.vehicule.is_some() {
             erreurs.push("infirmier : seulement un fantassin".to_owned());

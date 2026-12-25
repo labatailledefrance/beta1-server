@@ -15,7 +15,7 @@ use beta1_common::geo::TileId;
 use beta1_common::protocol::Plages;
 
 use super::terrain::{Obstacle, Terrain};
-use super::{Bloquer, Debloquer};
+use super::{Bloquer, Debloquer, Fermeture};
 use crate::app::Tick;
 
 /// Gravats d'une tile.
@@ -72,6 +72,15 @@ impl Gravats {
         g.deblayees = reunion(&g.deblayees, degagees);
         (g.version, self.version) = (tick, tick);
     }
+
+    /// Un bâtiment se relève sur les `cases` de la tile `t`.
+    fn oublier(&mut self, tick: u64, t: TileId, cases: &[u32]) {
+        let Some(g) = self.tiles.get_mut(&t) else { return };
+        let murs: BTreeSet<u32> = cases.iter().copied().collect();
+        let sans = |p: &Plages| Plages::depuis(p.cases().filter(|k| !murs.contains(k)));
+        (g.cases, g.deblayees) = (sans(&g.cases), sans(&g.deblayees));
+        (g.version, self.version) = (tick, tick);
+    }
 }
 
 fn reunion(a: &Plages, mut b: BTreeSet<u32>) -> Plages {
@@ -79,7 +88,8 @@ fn reunion(a: &Plages, mut b: BTreeSet<u32>) -> Plages {
     Plages::depuis(b)
 }
 
-/// Retient les gravats tombés et dégagés, dans l'ordre où le terrain les prend.
+/// Retient les gravats tombés et dégagés, dans l'ordre où le terrain les prend. Là où un bâtiment se relève,
+/// il n'y en a plus trace : ses cases redeviennent celles de la publication.
 pub(super) fn retenir(
     tick: Res<Tick>,
     mut degagees: MessageReader<Debloquer>,
@@ -89,8 +99,12 @@ pub(super) fn retenir(
     for d in degagees.read().filter(|d| d.gravats) {
         gravats.degager(tick.0, d.tile, &d.cases);
     }
-    for b in tombees.read().filter(|b| b.gravats) {
-        gravats.tomber(tick.0, b.tile, &b.cases, b.obstacle);
+    for b in tombees.read() {
+        match b.par {
+            Fermeture::Gravats(obstacle) => gravats.tomber(tick.0, b.tile, &b.cases, obstacle),
+            Fermeture::Murs => gravats.oublier(tick.0, b.tile, &b.cases),
+            Fermeture::Construction(_) => {}
+        }
     }
 }
 
@@ -123,6 +137,27 @@ mod tests {
         // Le voisin s'effondre à son tour dessus.
         g.tomber(10, T, &[2], TAS);
         assert_eq!((g.tiles[&T].cases.len(), g.tiles[&T].deblayees.is_empty()), (4, true));
+        // Le bâtiment se relève sur trois cases, dont une dégagée : plus trace de gravats là.
+        g.degager(11, T, &[2]);
+        g.oublier(12, T, &[1, 2, 3]);
+        let t = &g.tiles[&T];
+        assert_eq!((t.version, &t.cases, t.deblayees.is_empty()), (12, &Plages(vec![(7, 8)]), true));
+    }
+
+    #[test]
+    fn un_batiment_se_releve() {
+        // Le bâtiment (case 0) s'effondre sur la rue (case 1), puis se relève.
+        let mut t = Terrain::mer(T);
+        t.passage[..2].copy_from_slice(&[P_BATI, P_PIETON | P_ZOMBIE]);
+        t.ensevelir(&[0, 1], TAS);
+        t.deblayer(&[0, 1]);
+        assert_eq!(t.passage[..2], [P_PIETON | P_ZOMBIE; 2]);
+        t.relever(&[0]);
+        assert_eq!(t.passage[..2], [P_BATI, P_PIETON | P_ZOMBIE]);
+        // Sans que ses gravats aient été dégagés, aussi.
+        t.ensevelir(&[0], TAS);
+        t.relever(&[0]);
+        assert_eq!((t.passage[0], t.naturel(0), t.ensevelie(0)), (P_BATI, P_BATI, false));
     }
 
     #[test]

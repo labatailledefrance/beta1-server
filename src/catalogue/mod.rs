@@ -117,9 +117,9 @@ pub use beta1_common::catalogue::{
     FormationInitiale, Fret, Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible,
     IdConstruction, IdFormation, IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, LargageEau,
     LargageFret, MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial, Plan,
-    PontEnvol, Regiment, ReglesSante, Scenario, SnleInitial, StocksLieux, SurchargeMaree, Textes, TirIndirect,
-    TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeFormation, TypeNavire, TypeOuvrage,
-    TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
+    PontEnvol, Regiment, ReglesColons, ReglesSante, Scenario, SnleInitial, StocksLieux, SurchargeMaree, Textes,
+    TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeFormation, TypeNavire,
+    TypeOuvrage, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
 };
 use beta1_common::catalogue::{Chargement, VueDeNuit, cap_scenario};
 
@@ -408,58 +408,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         erreurs.ajouter(racine, "plus de 64 classes d'itinéraire");
     }
     // Les unités renvoient aux itinéraires et aux armes : après eux.
-    let mut unites = Vec::new();
-    for ((_, id), lu) in &objets {
-        if let Objet::Unite(u) = &lu.objet {
-            let mut dotations = Vec::with_capacity(u.armes.len());
-            for a in &u.armes {
-                dotations.extend(compiler_dotation(&armes, &a.arme, &a.dotation, &lu.chemin, &mut erreurs));
-            }
-            if dotations.len() < u.armes.len() {
-                continue;
-            }
-            let tourelle = u.vehicule.as_ref().is_some_and(|v| v.vitesse_tourelle > 0.0);
-            if !tourelle && let Some(d) = dotations.iter().find(|d| armes[d.arme.0 as usize].tourelle) {
-                let nom = &armes[d.arme.0 as usize].id;
-                erreurs
-                    .ajouter(&lu.chemin, format!("arme « {nom} » en tourelle : il faut vehicule.vitesse_tourelle > 0"));
-                continue;
-            }
-            let types = (ressources.as_slice(), itineraires.as_slice());
-            let vehicule =
-                u.vehicule.as_ref().map(|v| vehicules::motorisation(&objets, v, types, &lu.chemin, &mut erreurs));
-            if matches!(vehicule, Some(None)) {
-                continue;
-            }
-            match itineraires.binary_search_by(|c| c.id.as_str().cmp(&u.itineraire)) {
-                Ok(i) => unites.push(TypeUnite {
-                    id: id.clone(),
-                    itineraire: IdItineraire(i as u8),
-                    vitesse_marche: u.vitesse_marche as f32,
-                    vitesse_course: u.vitesse_course as f32,
-                    armes: dotations,
-                    seuil_alerte: u.seuil_alerte as f32,
-                    sanitaire: u.sanitaire,
-                    // Résolue une fois tous les types compilés (elle peut viser un type d'après).
-                    reaffectation: None,
-                    infirmier: u.infirmier,
-                    guidage: u.guidage as f32,
-                    reconnaissance: u.reconnaissance as f32,
-                    experience: u.experience as f32,
-                    inventaire: u.inventaire.as_ref().map(objets::Inventaire::compiler),
-                    vue_de_nuit: u.vue_de_nuit.map(|v| v.compiler()),
-                    abri: u.abri.unwrap_or_default().compiler(),
-                    vehicule: vehicule.flatten(),
-                }),
-                Err(_) => {
-                    erreurs.ajouter(&lu.chemin, format!("itineraire « {} » : aucune classe de ce nom", u.itineraire))
-                }
-            }
-        }
-    }
-    if unites.len() > u16::MAX as usize {
-        erreurs.ajouter(racine, "plus de 65 535 types d'unités");
-    }
+    let mut unites = compiler_unites(&objets, (&ressources, &itineraires, &armes), racine, &mut erreurs);
     // Garnison du CTM des missiles balistiques : des unités, toutes lues.
     for ((_, id), lu) in &objets {
         let Objet::Bombe(b) = &lu.objet else { continue };
@@ -526,7 +475,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     let sante = compiler_sante(&objets, &ressources, racine, &mut erreurs);
     let regles = regles::compiler(&objets, &ressources, racine, &mut erreurs);
     let (essences, peuplements) = arbres::compiler(&objets, &mut erreurs);
-    verifier_inventaires(&objets, &unites, (&ressources, &armes, sante.as_ref()), &mut erreurs);
+    let manges = (sante.as_ref(), regles.colons.as_ref());
+    verifier_inventaires(&objets, &unites, (&ressources, &armes), manges, &mut erreurs);
     let emballages = compiler_emballages(&objets, &ressources, racine, &mut erreurs);
     // Les scénarios renvoient aux zombies et aux unités : après eux.
     for ((_, id), lu) in &objets {
@@ -972,16 +922,82 @@ fn compiler_sante(
     sante
 }
 
+/// Unités, soldats et véhicules : elles renvoient aux ressources, aux itinéraires et aux armes ; leur poste à
+/// l'arrière se résout une fois toutes compilées.
+fn compiler_unites(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    (ressources, itineraires, armes): (&[TypeRessource], &[ClasseItineraire], &[TypeArme]),
+    racine: &Path,
+    erreurs: &mut Erreurs,
+) -> Vec<TypeUnite> {
+    let mut unites = Vec::new();
+    for ((_, id), lu) in objets {
+        if let Objet::Unite(u) = &lu.objet {
+            let mut dotations = Vec::with_capacity(u.armes.len());
+            for a in &u.armes {
+                dotations.extend(compiler_dotation(armes, &a.arme, &a.dotation, &lu.chemin, erreurs));
+            }
+            if dotations.len() < u.armes.len() {
+                continue;
+            }
+            let tourelle = u.vehicule.as_ref().is_some_and(|v| v.vitesse_tourelle > 0.0);
+            if !tourelle && let Some(d) = dotations.iter().find(|d| armes[d.arme.0 as usize].tourelle) {
+                let nom = &armes[d.arme.0 as usize].id;
+                erreurs
+                    .ajouter(&lu.chemin, format!("arme « {nom} » en tourelle : il faut vehicule.vitesse_tourelle > 0"));
+                continue;
+            }
+            let vehicule = u
+                .vehicule
+                .as_ref()
+                .map(|v| vehicules::motorisation(objets, v, (ressources, itineraires), &lu.chemin, erreurs));
+            if matches!(vehicule, Some(None)) {
+                continue;
+            }
+            match itineraires.binary_search_by(|c| c.id.as_str().cmp(&u.itineraire)) {
+                Ok(i) => unites.push(TypeUnite {
+                    id: id.clone(),
+                    itineraire: IdItineraire(i as u8),
+                    vitesse_marche: u.vitesse_marche as f32,
+                    vitesse_course: u.vitesse_course as f32,
+                    armes: dotations,
+                    seuil_alerte: u.seuil_alerte as f32,
+                    sanitaire: u.sanitaire,
+                    civil: u.civil,
+                    // Résolue une fois tous les types compilés (elle peut viser un type d'après).
+                    reaffectation: None,
+                    infirmier: u.infirmier,
+                    guidage: u.guidage as f32,
+                    reconnaissance: u.reconnaissance as f32,
+                    experience: u.experience as f32,
+                    inventaire: u.inventaire.as_ref().map(objets::Inventaire::compiler),
+                    vue_de_nuit: u.vue_de_nuit.map(|v| v.compiler()),
+                    abri: u.abri.unwrap_or_default().compiler(),
+                    vehicule: vehicule.flatten(),
+                }),
+                Err(_) => {
+                    erreurs.ajouter(&lu.chemin, format!("itineraire « {} » : aucune classe de ce nom", u.itineraire))
+                }
+            }
+        }
+    }
+    if unites.len() > u16::MAX as usize {
+        erreurs.ajouter(racine, "plus de 65 535 types d'unités");
+    }
+    unites
+}
+
 /// Le plein de chaque soldat (munitions et provisions) tient dans son inventaire (D-05).
 fn verifier_inventaires(
     objets: &BTreeMap<(&'static str, String), Lu>,
     unites: &[TypeUnite],
-    (ressources, armes, sante): (&[TypeRessource], &[TypeArme], Option<&ReglesSante>),
+    (ressources, armes): (&[TypeRessource], &[TypeArme]),
+    manges: (Option<&ReglesSante>, Option<&ReglesColons>),
     erreurs: &mut Erreurs,
 ) {
     for u in unites {
         let Some(i) = &u.inventaire else { continue };
-        let (plein, place) = (u.charge(ressources, armes, sante, &i.provisions), i.place());
+        let (plein, place) = (u.charge(ressources, armes, manges, &i.provisions), i.place());
         if !plein.tient_dans(place)
             && let Some(lu) = objets.get(&("unite", u.id.clone()))
         {

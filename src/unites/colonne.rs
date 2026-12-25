@@ -26,6 +26,8 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
+use beta1_common::geo::Pos;
+
 use super::{Attelages, Intention, Mobile, Ordre, Trajet, Unite};
 use crate::catalogue::{Catalogue, IdUnite};
 
@@ -83,6 +85,36 @@ impl Gabarit {
     /// Rayon de la capsule : la demi-largeur (m).
     pub fn rayon(&self) -> f32 {
         self.largeur / 2.0
+    }
+}
+
+/// Dispositif des unités à pied envoyées au même point : en carré, la première au centre du premier rang
+/// (vers le nord). Avec des véhicules, elles se forment derrière (au sud), hors de leur file d'arrivée.
+pub(super) struct Carre {
+    par_rang: usize,
+    ecart: f32,
+    recul: f32,
+    places: usize,
+}
+
+impl Carre {
+    /// Pour les types des unités à pied et ceux des véhicules qui les accompagnent.
+    pub(super) fn new(catalogue: &Catalogue, a_pied: &[IdUnite], roulants: &[IdUnite]) -> Carre {
+        let demi = |g: &IdUnite| Gabarit::de(catalogue, *g).map(|g| g.longueur / 2.0 + INTERVALLE);
+        Carre {
+            par_rang: (a_pied.len() as f32).sqrt().ceil().max(1.0) as usize,
+            ecart: a_pied.iter().map(|&g| super::ecart(catalogue, g)).fold(0.0f32, f32::max),
+            recul: roulants.iter().filter_map(demi).fold(0.0f32, f32::max),
+            places: 0,
+        }
+    }
+
+    /// La place de l'unité suivante, autour de `but`.
+    pub(super) fn prochaine(&mut self, but: Pos) -> Pos {
+        let (c, l) = (self.places % self.par_rang, self.places / self.par_rang);
+        self.places += 1;
+        let dx = (c as f32 - (self.par_rang - 1) as f32 / 2.0) * self.ecart;
+        but.offset([dx, -(l as f32) * self.ecart - self.recul])
     }
 }
 

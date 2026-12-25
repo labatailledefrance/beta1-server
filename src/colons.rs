@@ -17,8 +17,10 @@
 //!
 //! D'où viennent les colons et où ils logent n'est pas décidé ici : [`crate::colonisation`] annonce les
 //! arrivées ([`Installes`]) et les déménagements ([`Demenager`]) ; les poches de survivants
-//! ([`crate::poches`]) aussi, quand elles s'ouvrent.
+//! ([`crate::poches`]) aussi, quand elles s'ouvrent. Ils en sortent pour devenir des unités
+//! ([`mobilisation`]).
 
+mod mobilisation;
 mod vivre;
 
 use std::collections::BTreeMap;
@@ -38,6 +40,8 @@ use crate::etat::Inscrire;
 use crate::logistique::Service;
 use crate::sante::CivilsPerdus;
 use crate::tiles::{Donnees, autour};
+use crate::unites::ReceptionOrdres;
+pub use mobilisation::{Leve, Leves};
 pub use vivre::{Colon, besoins_par_heure};
 
 /// Période de l'examen d'un logement (ticks) : 10 s (P-05).
@@ -84,6 +88,13 @@ pub struct TileHabitee {
     pub version: u64,
     /// Foyers, par bâtiment.
     pub foyers: BTreeMap<u64, Foyer>,
+}
+
+impl Foyer {
+    /// Devant sa porte ; `t` : la tile qui le possède.
+    pub fn devant(&self, t: TileId) -> Pos {
+        Pos { tile: t, local: self.porte }
+    }
 }
 
 impl TileHabitee {
@@ -314,6 +325,10 @@ pub struct ColonZombifie {
 #[derive(Resource, Debug, Clone, Default)]
 pub struct Mairies(pub BTreeMap<u32, Pos>);
 
+/// Colons qui se lèvent en formation (phase Entrees, après les ordres) : qui lit [`Leves`] se range après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Mobilisation;
+
 /// Arrivées, examen des logements et demandes aux mairies (phase Logistique, avant [`Service`]) : qui
 /// installe des colons se range avant.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -340,6 +355,11 @@ impl Plugin for ColonsPlugin {
             .add_message::<Demenager>()
             .add_message::<ColonExpose>()
             .add_message::<ColonZombifie>()
+            .add_message::<Leves>()
+            .add_systems(
+                FixedUpdate,
+                mobilisation::lever.in_set(Phase::Entrees).in_set(Mobilisation).after(ReceptionOrdres),
+            )
             .add_systems(
                 FixedUpdate,
                 (installer, vivre::examiner)

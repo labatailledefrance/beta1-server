@@ -1,0 +1,23 @@
+#:schema ../../../schema/objet.schema.json
+# Fusil de chasse, calibre 12, deux coups : milicien (documentation/game-elements/units/soutien/milices.md).
+# À la chevrotine : il touche bien de tout près, et plus du tout au-delà de quelques dizaines de mètres. Entre
+# des mains peu entraînées, il se recharge lentement. Hypothèses, à régler en tests de jeu (D-06).
+[arme]
+portee = 60.0
+portee_errants = 40.0
+cadence = 60.0
+rafale = [1, 1]
+pause = [0.8, 2.0]
+chargeur = 2
+rechargement = 5.0
+reaction = [0.5, 2.5]
+touche_pres = 0.6
+distance_touche = 25.0
+touche_plancher = 0.01
+facteur_mouvement = 0.4
+portee_bruit = 500.0
+modele = "fusil-de-chasse"
+
+[[arme.munitions]]
+ressource = "cartouche-calibre-12"
+vitesse = 400.0  # à vérifier

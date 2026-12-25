@@ -108,8 +108,8 @@ pub struct Construction {
     #[serde(default)]
     pub depot: Option<DepotBati>,
     /// Remise en état (B-05) : bâtie, elle comble les cratères dont le centre est sous son
-    /// emprise, répare les ponts qu'elle touche ou en dégage les gravats, puis disparaît ; un seul
-    /// niveau.
+    /// emprise, répare les ponts qu'elle touche, en dégage les gravats ou relève la mairie en ruine
+    /// dont elle couvre la porte, puis disparaît ; un seul niveau.
     #[serde(default)]
     pub remise: Option<RemiseConstruction>,
     /// Barre de vie et démontage ; sans ce bloc, ceux d'un mur de sacs de sable.
@@ -208,6 +208,8 @@ pub enum RemiseConstruction {
     Pont,
     /// Déblaiement des gravats d'un bâtiment effondré (B-02).
     Gravats,
+    /// Reconstruction d'une mairie en ruine, devant sa porte.
+    Mairie,
 }
 
 /// Ce qu'un incinérateur a de plus qu'une autre construction (A-16) : bâti, il est aussi un
@@ -496,6 +498,7 @@ impl Construction {
                 RemiseConstruction::Cratere => Remise::Cratere,
                 RemiseConstruction::Pont => Remise::Pont,
                 RemiseConstruction::Gravats => Remise::Gravats,
+                RemiseConstruction::Mairie => Remise::Mairie,
             }),
             solidite: self.solidite.as_ref().unwrap_or(&SoliditeConstruction::DEFAUT).compiler(),
             obstacle: Obstacle {

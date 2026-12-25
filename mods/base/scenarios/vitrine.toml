@@ -40,6 +40,21 @@ y = 6848660.0
 membres = ["equipier-sanitaire", "equipier-sanitaire", "equipier-sanitaire", "equipier-sanitaire"]
 cap = 148.5
 
+# Des civils mobilisés : des ouvriers et des miliciens (A-18).
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104715.0
+y = 6848645.0
+membres = ["ouvrier", "ouvrier", "ouvrier", "ouvrier"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104735.0
+y = 6848645.0
+membres = ["milicien", "milicien", "milicien", "milicien"]
+cap = 148.5
+
 # Spécialistes de l'infanterie, un de chaque, et un groupe de forces spéciales.
 [[scenario.groupes]]
 zone = "LAMB93"

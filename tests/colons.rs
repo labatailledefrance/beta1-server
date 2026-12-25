@@ -3,7 +3,6 @@
 
 mod commun;
 
-use std::path::Path;
 use std::sync::Arc;
 
 use bevy::prelude::*;
@@ -12,18 +11,20 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, EtatPoche, GenreAlerte};
 use beta1_server::app::{self, Monde, Tick, secondes};
 use beta1_server::batiments::{BatimentPerdu, BatimentsTile, FeuxBatiments};
-use beta1_server::catalogue::{self, Catalogue};
+use beta1_server::catalogue::Catalogue;
 use beta1_server::colonisation::ColonsABord;
 use beta1_server::colons::{Cle, Colonies, Installes, Logement, Mairies};
+use beta1_server::commandement::Organigramme;
 use beta1_server::corps::Corps;
 use beta1_server::determinisme::StateHash;
 use beta1_server::logistique::Depot;
 use beta1_server::meteo::Horloge;
 use beta1_server::navires::Navire;
 use beta1_server::poches::Poches;
+use beta1_server::sante::Sante;
 use beta1_server::tiles::terrain::case;
 use beta1_server::tiles::{Donnees, Publication, TilesActives};
-use beta1_server::unites::OrdreJoueur;
+use beta1_server::unites::{Mobile, OrdreJoueur, Unite};
 use beta1_server::zombies::batiments::ZombiesDedans;
 use beta1_server::zombies::{Zombie, Zombies};
 
@@ -57,18 +58,8 @@ fn porte(maison: usize) -> Pos {
 
 /// Le mod `base`, et un scénario sans zombie : un ferry et ses colons, à 1 km au sud de la tile, et `plus`.
 fn catalogue(plus: &str) -> Catalogue {
-    let d = commun::dossier();
-    std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
-    std::fs::create_dir_all(d.join("essai-colons/scenarios")).unwrap();
-    std::fs::write(
-        d.join("essai-colons/mod.toml"),
-        "id = \"essai-colons\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n",
-    )
-    .unwrap();
-    std::fs::write(
-        d.join("essai-colons/scenarios/officiel.toml"),
-        format!(
-            r#"[scenario]
+    let scenario = format!(
+        r#"[scenario]
 graine = 2030
 densite_zombies = 0.0
 type_zombie = "ordinaire"
@@ -81,10 +72,8 @@ y = 6835800.0
 type = "ferry"
 colons = {A_BORD}
 {plus}"#
-        ),
-    )
-    .unwrap();
-    catalogue::charger(&d, &["base".to_owned(), "essai-colons".to_owned()]).unwrap()
+    );
+    commun::avec_scenario("essai-colons", &scenario)
 }
 
 /// La mairie de la commune : le contour des communes d'une vraie publication la donnerait.
@@ -356,6 +345,116 @@ fn une_poche_a_bout_de_stock() {
     a.world_mut().write_message(BatimentPerdu { tile: T, batiment: cle(2).1, centre, rayon: 7.0, effondre: true });
     app::avancer_de(&mut a, secondes(2));
     assert_eq!(etat_de_la_poche(&a), (EtatPoche::Perdue, 0));
+}
+
+/// Un ordre : l'équipe `formation` se lève autour de `zone`.
+fn mobiliser(a: &mut App, formation: &str, zone: Pos) {
+    let modele = a.world().resource::<Catalogue>().id_formation(formation).unwrap().0;
+    a.world_mut().write_message(OrdreJoueur {
+        origine: 0,
+        unites: vec![],
+        consigne: Consigne::Mobiliser { zone, modele },
+    });
+}
+
+/// Unités au sol : leur place, leur santé, leur formation.
+fn levees(a: &mut App) -> Vec<(Pos, Sante, u32)> {
+    let mut q = a.world_mut().query::<(&Unite, &Mobile, &Sante)>();
+    let mut v: Vec<_> = q.iter(a.world()).map(|(u, m, s)| (u.numero, (m.pos, *s, u.formation))).collect();
+    v.sort_unstable_by_key(|x| x.0);
+    v.into_iter().map(|x| x.1).collect()
+}
+
+/// Dix colons sur quatorze deviennent des ouvriers, les plus proches d'abord : chacun sort devant chez lui
+/// avec sa faim et sa soif, et l'équipe se rassemble au point.
+#[test]
+fn des_colons_deviennent_ouvriers() {
+    let mut a = monde(2);
+    for (maison, n) in [(0, 5), (1, 4), (2, 5)] {
+        installer(&mut a, maison, n);
+    }
+    app::avancer_de(&mut a, 2);
+    // Une heure de vie : la faim et la soif se voient.
+    a.world_mut().resource_mut::<Tick>().0 += secondes(3600);
+    app::avancer_de(&mut a, secondes(12));
+    let zone = en(0.0, -340.0);
+    let formations = a.world().resource::<Organigramme>().formations.len();
+    mobiliser(&mut a, "equipe-genie-civil", zone);
+    app::avancer_de(&mut a, 1);
+    assert_eq!([0, 1, 2].map(|m| presents(&a, m)), [0, 0, 4], "les plus proches du point");
+    // En une heure sans personne, la tile s'est endormie : ils sortent dès qu'elle est en service.
+    jusqu_a(&mut a, 3, "personne ne se perd entre le logement et la rue", |a| levees(a).len() == 10);
+    let equipe = levees(&mut a);
+    assert!(equipe.iter().all(|x| x.2 == equipe[0].2), "une seule formation");
+    assert_eq!(a.world().resource::<Organigramme>().formations.len(), formations + 1);
+    for (m, n) in [(0, 5), (1, 4), (2, 1)] {
+        let sortis = equipe.iter().filter(|x| x.0.distance(porte(m)) < 15.0).count();
+        assert_eq!(sortis, n, "devant la maison {m}");
+    }
+    assert!(equipe.iter().all(|(_, s, _)| s.soif > 0.0 && s.faim > 0.0), "leur vie d'avant");
+    app::avancer_de(&mut a, secondes(150));
+    let places = levees(&mut a);
+    assert!(places.iter().all(|x| x.0.distance(zone) < 30.0), "au point : {places:?}");
+}
+
+/// Pas assez de colons, ou une formation de soldats : personne ne sort.
+#[test]
+fn une_formation_se_leve_entiere_ou_pas_du_tout() {
+    let mut a = monde(1);
+    installer(&mut a, 0, 5);
+    installer(&mut a, 1, 4);
+    app::avancer_de(&mut a, 2);
+    mobiliser(&mut a, "equipe-genie-civil", porte(0));
+    mobiliser(&mut a, "groupe-de-combat", porte(0));
+    app::avancer_de(&mut a, 2);
+    assert_eq!((effectifs(&a), levees(&mut a).len()), ([9, 0, 0], 0));
+}
+
+/// Une colonie vit dans une tile sûre, que personne ne simule (A-14) : la tile se met en service, et les
+/// recrues sortent ; d'ici là, elles ne sont plus dans leur logement.
+#[test]
+fn une_tile_endormie_se_reveille_pour_ses_recrues() {
+    let mut a = monde(1);
+    installer(&mut a, 0, 5);
+    installer(&mut a, 1, 5);
+    let active = |a: &App| a.world().resource::<TilesActives>().0.contains_key(&T);
+    let endormie = (0..120).any(|_| {
+        app::avancer_de(&mut a, secondes(1));
+        !active(&a)
+    });
+    assert!(endormie, "sans personne, la tile s'endort");
+    assert_eq!(effectifs(&a), [10, 0, 0]);
+    mobiliser(&mut a, "equipe-genie-civil", porte(0));
+    app::avancer_de(&mut a, 1);
+    assert_eq!((effectifs(&a), levees(&mut a).len(), active(&a)), ([0, 0, 0], 0, false));
+    app::avancer_de(&mut a, secondes(2));
+    assert_eq!((levees(&mut a).len(), active(&a)), (10, true));
+}
+
+/// Un colon mobilisé garde ce qu'il est, même hash à 1 et 16 threads, et après la reprise d'un instantané
+/// pris pendant le rassemblement.
+#[test]
+fn la_mobilisation_se_reprend() {
+    let vivre = |threads| {
+        let mut a = monde(threads);
+        for maison in 0..3 {
+            installer(&mut a, maison, 5);
+        }
+        app::avancer_de(&mut a, 2);
+        mobiliser(&mut a, "groupe-milice", en(20.0, -340.0));
+        app::avancer_de(&mut a, 5);
+        a
+    };
+    let (mut a, b) = (vivre(1), vivre(16));
+    assert_eq!(a.world().resource::<StateHash>().0, b.world().resource::<StateHash>().0);
+    let mut m = Monde::new(catalogue(""), a.world().resource::<Donnees>().0.clone(), "officiel").unwrap();
+    m.reprise = Some(commun::instantane(&mut a));
+    let mut c = app::app(m, 4, false);
+    app::verifier(&mut c).unwrap();
+    placer(&mut c);
+    *c.world_mut().resource_mut::<Horloge>() = *a.world().resource::<Horloge>();
+    commun::avancer_ensemble(&mut a, &mut c, secondes(20));
+    assert_eq!((levees(&mut a).len(), levees(&mut c).len()), (10, 10));
 }
 
 /// Même hash à 1 et 16 threads, et après la reprise d'un instantané pris en pleine chute.

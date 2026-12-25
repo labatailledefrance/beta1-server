@@ -48,7 +48,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
 
-use beta1_common::codec::Reader;
+use beta1_common::codec::{Reader, Writer};
 use beta1_common::geo::TileId;
 
 use crate::app::{Phase, Tick, TickDeDepart};
@@ -102,19 +102,29 @@ pub struct TileDesactivee {
     pub entite: Entity,
 }
 
-/// Cases d'une tile qu'une construction bâtie occupe (B-05), ou que couvrent les gravats d'un bâtiment
-/// effondré (B-02) : elles perdent le passage des piétons et des zombies, sauf ceux qui franchissent
-/// l'`obstacle` (A-05), et coupent la vue s'il la coupe. Appliqué en phase Tiles du tick suivant.
+/// Cases d'une tile qu'une construction bâtie occupe (B-05), que couvrent les gravats d'un bâtiment
+/// effondré (B-02), ou où il se dresse de nouveau : elles perdent le passage des piétons et des zombies,
+/// sauf ceux qui franchissent l'obstacle (A-05), et coupent la vue s'il la coupe. Appliqué en phase Tiles du
+/// tick suivant.
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
 pub struct Bloquer {
     /// Tile.
     pub tile: TileId,
     /// Indices des cases de 2 m (`j * 500 + i`).
     pub cases: Vec<u32>,
-    /// Ce qu'ils y opposent.
-    pub obstacle: terrain::Obstacle,
-    /// Des gravats ; sinon, une construction bâtie.
-    pub gravats: bool,
+    /// Ce qui les ferme.
+    pub par: Fermeture,
+}
+
+/// Ce qui ferme des cases, et ce qu'il y oppose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fermeture {
+    /// Une construction bâtie.
+    Construction(terrain::Obstacle),
+    /// Des gravats.
+    Gravats(terrain::Obstacle),
+    /// Les murs d'un bâtiment relevé de sa ruine, comme dans la publication.
+    Murs,
 }
 
 /// Cases d'une tile que ne ferme plus une construction disparue (B-05), ou que le génie dégage de
@@ -134,10 +144,10 @@ pub struct Debloquer {
 impl Bloquer {
     /// Ferme les cases sur le terrain de la tile.
     fn appliquer(&self, terrain: &mut Terrain) {
-        if self.gravats {
-            terrain.ensevelir(&self.cases, self.obstacle);
-        } else {
-            terrain.fermer(&self.cases, self.obstacle);
+        match self.par {
+            Fermeture::Construction(obstacle) => terrain.fermer(&self.cases, obstacle),
+            Fermeture::Gravats(obstacle) => terrain.ensevelir(&self.cases, obstacle),
+            Fermeture::Murs => terrain.relever(&self.cases),
         }
     }
 }
@@ -568,6 +578,24 @@ fn mettre_en_service(
 }
 
 crate::etat::format::sauver_newtype!(ActiverTile);
-crate::etat::format::sauver_struct!(Bloquer { tile, cases, obstacle, gravats });
+crate::etat::format::sauver_struct!(Bloquer { tile, cases, par });
+
+impl Sauver for Fermeture {
+    fn ecrire(&self, w: &mut Writer) {
+        match self {
+            Fermeture::Construction(o) => (0u8, *o).ecrire(w),
+            Fermeture::Gravats(o) => (1u8, *o).ecrire(w),
+            Fermeture::Murs => w.u8(2),
+        }
+    }
+    fn lire(r: &mut Reader) -> beta1_common::codec::Result<Self> {
+        Ok(match r.u8()? {
+            0 => Fermeture::Construction(Sauver::lire(r)?),
+            1 => Fermeture::Gravats(Sauver::lire(r)?),
+            2 => Fermeture::Murs,
+            _ => return Err(beta1_common::codec::Invalid),
+        })
+    }
+}
 crate::etat::format::sauver_struct!(Debloquer { tile, cases, gravats });
 crate::etat::format::sauver_struct!(PontsDetruits { ponts, detruits });

@@ -10,7 +10,7 @@ longueur = 17.0
 largeur = 11.0
 hauteur = 0.1
 cout = { "materiaux-de-construction" = 5000.0 }
-batisseurs = ["sapeur"]
+batisseurs = ["ouvrier", "sapeur"]
 batisseurs_min = 4
 # min.
 duree = 25.0

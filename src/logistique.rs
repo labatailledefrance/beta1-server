@@ -43,6 +43,7 @@ use crate::aeronefs::{Aeronef, MissionFret, Vol};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
+use crate::mairies::Ruines;
 use crate::navires::{Nage, Navire};
 use crate::unites::{Etape, EtapeAppro, EtapeRavitaillement, Mobile, Ordre, Unite};
 use crate::zombies::presence::Presence;
@@ -89,7 +90,7 @@ pub struct Depot {
     /// Dépôt d'une mairie (stocks des lieux, LOCATIONS.md) : utilisable seulement reprise.
     pub mairie: bool,
     /// Utilisable : toujours, sauf une mairie, tant que des zombies sont dans son rayon, ou
-    /// que personne ne l'a reprise ([`reprendre_mairies`]).
+    /// que personne ne l'a reprise, ou qu'elle est en ruine ([`reprendre_mairies`]).
     pub libre: bool,
     /// Construction bâtie dont c'est le dépôt (son numéro, [`ouvrir_depots`]) : dépôt de carburant ou
     /// de munitions, incinérateur, fosse commune.
@@ -490,8 +491,8 @@ pub fn dotation_du_groupe<'a>(
         if let Some(m) = &t.vehicule {
             *v.entry(m.carburant).or_insert(0.0) += m.reservoir;
         }
-        if let Some((i, r)) = t.inventaire.as_ref().zip(catalogue.sante()) {
-            for (x, q) in i.provisions.par_ressource(r) {
+        if let (Some(i), Some(r), Some(repas)) = (&t.inventaire, catalogue.sante(), catalogue.repas(t)) {
+            for (x, q) in i.provisions.par_ressource(r, repas) {
                 *v.entry(x).or_insert(0.0) += q;
             }
         }
@@ -1029,8 +1030,8 @@ const PERIODE_MAIRIES: u64 = crate::app::secondes(1);
 
 /// Une fois par seconde, une mairie est reprise quand sa tile est active et qu'aucun zombie
 /// n'est dans son rayon ; perdue sinon. Reprise, elle le reste quand sa tile s'endort, tant qu'aucun
-/// zombie n'y vient (A-14). Ses stocks ne servent qu'une fois reprise.
-fn reprendre_mairies(tick: Res<Tick>, presence: Presence, mut depots: Query<&mut Depot>) {
+/// zombie n'y vient (A-14). Ses stocks ne servent qu'une fois reprise, et debout ([`crate::mairies`]).
+fn reprendre_mairies(tick: Res<Tick>, presence: Presence, ruines: Res<Ruines>, mut depots: Query<&mut Depot>) {
     if !tick.0.is_multiple_of(PERIODE_MAIRIES) {
         return;
     }
@@ -1038,7 +1039,8 @@ fn reprendre_mairies(tick: Res<Tick>, presence: Presence, mut depots: Query<&mut
         if !d.mairie {
             continue;
         }
-        let libre = presence.toujours_tenu(d.pos, d.rayon, d.libre);
+        let debout = !ruines.mairies.contains_key(&d.numero);
+        let libre = debout && presence.toujours_tenu(d.pos, d.rayon, d.libre);
         if d.libre != libre {
             info!("mairie {} {}", d.numero, if libre { "reprise" } else { "perdue" });
             d.libre = libre;

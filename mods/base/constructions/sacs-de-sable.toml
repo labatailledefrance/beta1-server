@@ -10,7 +10,7 @@ largeur = 0.7
 hauteur = 1.0
 niveaux = 2
 cout = { "sacs-de-sable" = 40.0 }
-batisseurs = ["chef-de-groupe", "equipier-sanitaire", "forces-speciales", "fusilier", "grenadier-antichar", "infirmier", "mitrailleur", "operateur-radio-jtac", "sapeur", "specialiste-incendiaire", "telepilote", "tireur-de-precision", "tireur-elite"]
+batisseurs = ["chef-de-groupe", "equipier-sanitaire", "forces-speciales", "fusilier", "grenadier-antichar", "infirmier", "milicien", "mitrailleur", "operateur-radio-jtac", "ouvrier", "sapeur", "specialiste-incendiaire", "telepilote", "tireur-de-precision", "tireur-elite"]
 batisseurs_min = 2
 # min.
 duree = 2.0

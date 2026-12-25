@@ -10,7 +10,7 @@ hauteur = 2.92
 niveaux = 2
 cout = { "conteneurs-maritimes-40-pieds" = 1.0 }
 # Pour l'instant sans engin de levage, qui viendra avec lui.
-batisseurs = ["sapeur"]
+batisseurs = ["ouvrier", "sapeur"]
 batisseurs_min = 2
 # min.
 duree = 2.0

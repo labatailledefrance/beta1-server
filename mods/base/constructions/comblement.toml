@@ -9,7 +9,7 @@ categorie = "franchissement"
 longueur = 8.0
 largeur = 8.0
 hauteur = 0.3
-batisseurs = ["sapeur"]
+batisseurs = ["ouvrier", "sapeur"]
 batisseurs_min = 4
 # min.
 duree = 15.0

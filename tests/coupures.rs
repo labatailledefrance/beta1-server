@@ -28,7 +28,7 @@ use beta1_server::routes::ponts::Ponts;
 use beta1_server::routes::vue::{PERIODE_VUE, VueCoupures};
 use beta1_server::routes::{Coupures, EN_SERVICE, Reseau, ReseauModifie, Routes};
 use beta1_server::tiles::terrain::{Obstacle, case};
-use beta1_server::tiles::{Bloquer, Debloquer, PontsTombes, Publication};
+use beta1_server::tiles::{Bloquer, Debloquer, Fermeture, PontsTombes, Publication};
 use beta1_server::unites::OrdreJoueur;
 use commun::base;
 
@@ -388,7 +388,7 @@ fn une_reparation_se_pose_sur_un_pont_detruit() {
 fn gravats(x: f64, y: f64) -> Bloquer {
     let p = depuis_absolue(x, y);
     let obstacle = Obstacle { vue: false, hauteur: 150, cout: 10, allure: 0 };
-    Bloquer { tile: p.tile, cases: vec![case(p.local).unwrap() as u32], obstacle, gravats: true }
+    Bloquer { tile: p.tile, cases: vec![case(p.local).unwrap() as u32], par: Fermeture::Gravats(obstacle) }
 }
 
 /// Des gravats sur l'axe d'une route la coupent à tous, à pied compris ; à côté, ils laissent

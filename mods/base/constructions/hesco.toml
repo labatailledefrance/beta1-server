@@ -11,7 +11,7 @@ hauteur = 1.12
 niveaux = 2
 cout = { "gabions-hesco" = 1.0 }
 # Pour l'instant sans engin (EBG, EGAME), qui viendra avec eux.
-batisseurs = ["sapeur"]
+batisseurs = ["ouvrier", "sapeur"]
 batisseurs_min = 2
 # min.
 duree = 3.0
