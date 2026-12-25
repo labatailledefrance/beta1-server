@@ -72,11 +72,13 @@ pub struct Reseaux {
     usines: BTreeMap<u32, Option<u32>>,
     /// Commune de chaque hôpital, par son code.
     hopitaux: BTreeMap<u32, u32>,
+    /// Toutes les communes : la source de ce que les joueurs bâtissent.
+    communes: Communes,
 }
 
 impl Reseaux {
     /// Rattache les centrales, les usines et les lieux qui ont besoin de courant à la carte.
-    pub fn new(catalogue: &Catalogue, lieux: &Lieux, communes: &Communes) -> Reseaux {
+    pub fn new(catalogue: &Catalogue, lieux: &Lieux, communes: Communes) -> Reseaux {
         let proche = |categorie: &str, p: Pos| {
             let distances = lieux.de(categorie).map(|(k, q)| (q.distance(p), k));
             distances.min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))).map(|(_, k)| k)
@@ -96,9 +98,9 @@ impl Reseaux {
         categories.dedup();
         let secourus = categories.into_iter().flat_map(|c| lieux.de(c));
         let secourus = secourus.filter(|(k, _)| lieux.genre(catalogue, *k).is_some_and(|t| t.groupes.is_some()));
-        let sources = secourus.map(|(k, p)| (k, Source::en(communes, p))).collect();
+        let sources = secourus.map(|(k, p)| (k, Source::en(&communes, p))).collect();
         let hopitaux = lieux.de("hopitaux").filter_map(|(k, p)| Some((k, communes.proche(p)?.code))).collect();
-        Reseaux { centrales, sources, usines, hopitaux }
+        Reseaux { centrales, sources, usines, hopitaux, communes }
     }
 }
 
@@ -167,6 +169,11 @@ impl Courant<'_> {
     /// Cette source donne du courant.
     pub fn donne(&self, s: Source) -> bool {
         self.energie.donne(s)
+    }
+
+    /// D'où vient le courant de ce qu'on bâtit en `p`. Parcourt toutes les communes : à garder.
+    pub fn source(&self, p: Pos) -> Source {
+        Source::en(&self.reseaux.communes, p)
     }
 
     /// Le lieu a du courant, de sa région ou de ses groupes, ou s'en passe.
@@ -243,7 +250,7 @@ impl Plugin for EnergiePlugin {
             warn!("communes.bin absent ou illisible : ni courant ni eau des régions");
         }
         let world = app.world();
-        let reseaux = Reseaux::new(world.resource(), world.resource(), &communes.unwrap_or_default());
+        let reseaux = Reseaux::new(world.resource(), world.resource(), communes.unwrap_or_default());
         if !reseaux.centrales.is_empty() {
             let secourus = reseaux.sources.len();
             info!("{} centrales, {secourus} lieux qui ont besoin de courant", reseaux.centrales.len());

@@ -58,6 +58,9 @@
 //! **En haut d'une tour de guet** ([`super::postes`]), une unité tire comme au sol, mais par-dessus tout
 //! ce qui monte moins haut que son regard, sauf un bâtiment.
 //!
+//! **La nuit** (A-11), qui n'a pas d'optique tire de moins loin, sauf sur ce qu'éclaire un projecteur
+//! ([`crate::lumieres`]).
+//!
 //! **Réapprovisionnement** (D-05) : une fois par seconde, une unité armée à l'arrêt
 //! demande aux dépôts les munitions qui manquent à chaque arme pour refaire sa
 //! dotation, au plus [`REAPPRO`] de la dotation par seconde ; un dépôt à portée, ou
@@ -76,6 +79,7 @@ use crate::aeronefs::{Aeronef, Vol};
 use crate::app::{DT, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdArme, MAX_MUNITIONS_ARME, MunitionArme, TypeArme};
 use crate::incendies::{self, Allumage};
+use crate::lumieres::{Lumieres, eclairees};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::routes::grille::Grille;
 use crate::tiles::terrain::P_BATI;
@@ -455,8 +459,8 @@ struct Monde<'a, 'w, 's, 'z> {
     discret: bool,
     /// Secteur de l'arme : milieu (rad, repère de la carte) et demi-ouverture ; `None` : partout.
     secteur: Option<(f32, f32)>,
-    /// Conditions de vue là où il est, et sa vue de nuit s'il n'a pas d'optique (A-11).
-    vue: (Conditions, Option<VueDeNuit>),
+    /// Conditions de vue là où il est, sa vue de nuit s'il n'a pas d'optique, et ce qui est éclairé (A-11).
+    vue: (Conditions, Option<VueDeNuit>, &'a Lumieres),
 }
 
 impl Monde<'_, '_, '_, '_> {
@@ -464,9 +468,14 @@ impl Monde<'_, '_, '_, '_> {
     fn distance(&self, d: f32) -> f32 {
         if self.hauteur > 0.0 { d.hypot(self.hauteur) } else { d }
     }
-    /// Portée d'une arme qui porte à `portee` m : pas plus loin que ne voit le tireur (A-11).
-    fn portee(&self, portee: f32) -> f32 {
-        self.vue.0.distance(portee, self.vue.1)
+    /// Portée d'une arme qui porte à `portee` m : pas plus loin que ne voit le tireur (A-11), dans le noir, puis sur ce
+    /// qui est éclairé.
+    fn portees(&self, portee: f32) -> [f32; 2] {
+        [self.vue.0, eclairees(self.vue.0)].map(|c| c.distance(portee, self.vue.1))
+    }
+    /// Une cible en `q`, à `d` m, est à portée.
+    fn a_portee(&self, q: Pos, d: f32, [noir, eclaire]: [f32; 2]) -> bool {
+        d < noir || (d < eclaire && self.vue.2.eclaire(q))
     }
     /// Il le voit : rien du bâti entre eux, ou il tire d'assez haut.
     fn voit(&self, p: Pos, q: Pos) -> bool {
@@ -485,10 +494,11 @@ impl Monde<'_, '_, '_, '_> {
 /// Cible pour une unité en `p` : (tile, identifiant, position, distance).
 fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Option<(TileId, u32, Pos, f32)> {
     let _m = crate::mesure!("chercher");
-    let [portee, portee_errants] = [arme.portee, arme.portee_errants].map(|x| m.portee(x));
+    let [portees, portees_errants] = [arme.portee, arme.portee_errants].map(|x| m.portees(x));
     let proches = {
         let _a = crate::mesure!("chercher:autour");
-        index.autour(p, portee, m.actives, m.zombies)
+        // Sans lumière, rien ne se voit de plus loin que dans le noir.
+        index.autour(p, portees[usize::from(!m.vue.2.est_vide())], m.actives, m.zombies)
     };
     let _f = crate::mesure!("chercher:filtre");
     // Contrôles bon marché d'abord (portée, secteur, déjà en feu) ; les autres (abattus et
@@ -498,8 +508,8 @@ fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Opt
         .into_iter()
         .map(|z| Proche { d: m.distance(z.d), ..z })
         .filter(|z| {
-            let lim = if z.errance && m.discret { portee_errants } else { portee };
-            z.d < lim && m.dans_le_secteur(p, z.pos) && !(m.incendiaire && z.en_feu)
+            let lim = if z.errance && m.discret { portees_errants } else { portees };
+            m.a_portee(z.pos, z.d, lim) && m.dans_le_secteur(p, z.pos) && !(m.incendiaire && z.en_feu)
         })
         .map(|z| (z.d, z.tile, z.id, z.pos))
         .collect();
@@ -563,8 +573,10 @@ fn suivre(p: Pos, cible: (TileId, u32), arme: &TypeArme, m: &Monde) -> Option<(T
     let z = m.actives.0.get(&t).and_then(|&e| m.zombies.get(e).ok())?;
     let q = Pos { tile: t, local: z.liste.iter().find(|z| z.id == id)?.local };
     let d = m.distance(p.distance(q));
-    let bonne =
-        d < m.portee(arme.portee) && m.dans_le_secteur(p, q) && m.voit(p, q) && sans_danger(m.rayon, p, q, m.amis);
+    let bonne = m.a_portee(q, d, m.portees(arme.portee))
+        && m.dans_le_secteur(p, q)
+        && m.voit(p, q)
+        && sans_danger(m.rayon, p, q, m.amis);
     bonne.then_some((t, id, q, d))
 }
 
@@ -766,7 +778,7 @@ fn a_cote(q: Pos, rayon: f32, alea: impl Fn(u64, [f32; 2]) -> f32) -> Pos {
 pub fn tirer(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
     (avaries, sans_conducteur): (Res<crate::vehicules::Avaries>, Res<super::SansConducteur>),
-    (scenario, horloge, meteo): (Res<ScenarioEnCours>, Res<Horloge>, Res<Meteo>),
+    (scenario, horloge, meteo, lumieres): (Res<ScenarioEnCours>, Res<Horloge>, Res<Meteo>, Res<Lumieres>),
     actives: Res<TilesActives>,
     terrains: Query<&TileActive>,
     zombies: Query<&Zombies>,
@@ -796,7 +808,7 @@ pub fn tirer(
         let Tireur { numero, pos, hauteur, en_mouvement, precision, vitesse_tourelle, vue_de_nuit, .. } = tireur;
         let (discret, armes, feu) = (tireur.discret, tireur.armes, tireur.feu);
         let mut f = feu.clone();
-        let vue = (*vues.entry(pos.tile).or_insert_with(|| ciel.conditions(pos.tile)), vue_de_nuit);
+        let vue = (*vues.entry(pos.tile).or_insert_with(|| ciel.conditions(pos.tile)), vue_de_nuit, &*lumieres);
         // Cap voulu pour la tourelle, donné par la première arme en tourelle qui cherche.
         let mut voulu: Option<f32> = None;
         for &(k, dot, secteur) in &armes {

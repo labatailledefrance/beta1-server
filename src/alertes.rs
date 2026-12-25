@@ -40,6 +40,8 @@
 //! **Usine arrêtée, arrivage** (A-09, G-03) : une usine tenue et alimentée, tant qu'une matière lui manque ; un
 //! port d'outre-mer, [`NOUVELLE`] après l'arrivage.
 //!
+//! **Groupe à sec** (G-04) : un groupe électrogène bâti n'a plus de carburant, et une installation compte sur lui.
+//!
 //! **Fin de traversée** (G-01) : un navire est au large du territoire où il allait ; [`NOUVELLE`].
 //!
 //! **Train arrêté** (D-03) : il attend, faute de conducteur, de courant ou de voie, ou un souffle l'a immobilisé.
@@ -82,6 +84,7 @@ use crate::quais::Quais;
 use crate::routes::Routes;
 use crate::routes::ponts::{Ponts, milieu, remettre};
 use crate::sante::{Blessure, Sante};
+use crate::soutien::Soutien;
 use crate::trains::Arretes;
 use crate::unites::flammes::Flammes;
 use crate::unites::maree::Surprises;
@@ -280,7 +283,7 @@ type PisteTenue = (&'static Aeronef, &'static Vol, &'static Avion);
 fn relever(
     (tick, catalogue, production, ports): (Res<Tick>, Res<Catalogue>, Res<Production>, Res<Ports>),
     (unites, avaries, surprises, flammes): (Query<EtatAlerte>, Res<Avaries>, Res<Surprises>, Res<Flammes>),
-    (constructions, detruites, depots): (Query<&Construction>, Res<Detruites>, Query<&Depot>),
+    (constructions, detruites, soutien, depots): (Query<&Construction>, Res<Detruites>, Res<Soutien>, Query<&Depot>),
     (avions, ordres, arrives, a_court, quais, trains): (
         Query<PisteTenue>,
         Query<&Ordre>,
@@ -317,6 +320,7 @@ fn relever(
     faits.extend(sorties.recentes(tick.0).map(|(unite, p)| (unite, GenreAlerte::InstructionFinie, p)));
     faits.extend(courant.demarrees(tick.0, NOUVELLE).map(|(k, p)| (k, GenreAlerte::CentraleEnMarche, p)));
     faits.extend(courant.eteints().map(|(k, p)| (k, GenreAlerte::LieuSansCourant, p)));
+    faits.extend(soutien.a_sec().map(|(n, p)| (n, GenreAlerte::GroupeASec, p)));
     let lieux = &courant.tenue.lieux;
     faits.extend(production.arretes(lieux).map(|(k, p)| (k, GenreAlerte::UsineArretee, p)));
     let arrivages = ports.recents(tick.0, NOUVELLE).filter_map(|k| Some((k, lieux.position(k)?)));

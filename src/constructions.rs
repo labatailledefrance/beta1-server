@@ -388,6 +388,11 @@ pub struct ConstructionsEnAttente(pub Vec<(u32, ConstructionInitiale)>);
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Travaux;
 
+/// Les plateformes de largage arrivées au sol y sont posées (phase Logistique, après [`Travaux`]) : qui lit ensuite le
+/// terrain se range après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PlateformesPosees;
+
 /// Déploiement des constructions du scénario : qui numérote après elles se range après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DeploiementConstructions;
@@ -406,10 +411,13 @@ impl Plugin for ConstructionsPlugin {
             .unwrap_or_default();
         app.inscrire("constructions", Rang::Entites, relever_entites::<Construction>, reprendre)
             .inscrire_ressource::<ConstructionsEnAttente>("constructions.attente")
+            .inscrire_ressource::<installations::Services>("constructions.services")
             .inscrire_messages::<Degager>("constructions.a_degager");
         vie::inscrire(app);
         app.init_resource::<VueConstructions>()
             .init_resource::<installations::VueInstallations>()
+            .init_resource::<installations::Services>()
+            .add_message::<installations::EnService>()
             .add_message::<PoseJugee>()
             .add_message::<Batisseur>()
             .insert_resource(ConstructionsEnAttente(attente))
@@ -449,8 +457,14 @@ impl Plugin for ConstructionsPlugin {
                     .in_set(Travaux)
                     .after(Service),
             )
-            .add_systems(FixedUpdate, poser_plateformes.in_set(Phase::Logistique).after(Travaux))
-            .add_systems(FixedUpdate, (publier, installations::relever).chain().in_set(Phase::Nettoyage));
+            .add_systems(
+                FixedUpdate,
+                poser_plateformes.in_set(Phase::Logistique).in_set(PlateformesPosees).after(Travaux),
+            )
+            .add_systems(
+                FixedUpdate,
+                (installations::retenir, publier, installations::relever).chain().in_set(Phase::Nettoyage),
+            );
     }
 }
 
@@ -943,7 +957,11 @@ fn rattacher<'a>(
 
 /// Deux fois par seconde, l'état des constructions par tile, pour les clients ; une tile
 /// change de version quand l'une de ses constructions change.
-fn publier(tick: Res<Tick>, constructions: Query<&Construction>, mut vue: ResMut<VueConstructions>) {
+fn publier(
+    (tick, services): (Res<Tick>, Res<installations::Services>),
+    constructions: Query<&Construction>,
+    mut vue: ResMut<VueConstructions>,
+) {
     if !tick.0.is_multiple_of(PERIODE_VUE) {
         return;
     }
@@ -957,6 +975,7 @@ fn publier(tick: Res<Tick>, constructions: Query<&Construction>, mut vue: ResMut
                 m.push(ManqueChantier { numero: c.numero, ressource: r.0, quantite: q });
             }
         }
+        let service = services.0.get(&c.numero).copied().filter(|_| c.batie()).unwrap_or(0);
         par_tile.entry(c.pos.tile).or_default().push(ConstructionVue {
             numero: c.numero,
             genre: c.genre.0,
@@ -964,7 +983,7 @@ fn publier(tick: Res<Tick>, constructions: Query<&Construction>, mut vue: ResMut
             cap: c.cap,
             niveau: c.niveau,
             avancement: c.avancement(),
-            drapeaux: c.drapeaux,
+            drapeaux: c.drapeaux | service,
             vie: c.vie_vue(),
         });
     }

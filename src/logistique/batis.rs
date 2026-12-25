@@ -1,9 +1,9 @@
-//! Dépôts des constructions qui disparaissent (CONSTRUCTIONS.md) : le dépôt d'une construction détruite ou
-//! démontée reste, au sol, avec ce qu'il contenait.
+//! Dépôts des constructions (CONSTRUCTIONS.md) : ils reçoivent ce qu'elles produisent ; celui d'une construction détruite
+//! ou démontée reste, au sol, avec ce qu'il contenait.
 
 use bevy::prelude::*;
 
-use super::{Depot, PERIODE_LIEUX, RAYON_SOL};
+use super::{Depot, PERIODE_LIEUX, RAYON_SOL, StocksDeConstruction};
 use crate::app::Tick;
 use crate::constructions::Construction;
 
@@ -20,5 +20,14 @@ pub(super) fn fermer_depots(tick: Res<Tick>, constructions: Query<&Construction>
         }
         info!("construction {n} disparue : son dépôt {} reste au sol", d.numero);
         (d.construction, d.traites, d.sol, d.rayon) = (None, None, true, RAYON_SOL);
+    }
+}
+
+/// Range dans les dépôts des constructions ce qu'elles ont produit.
+pub(super) fn remplir(mut lus: MessageReader<StocksDeConstruction>, mut depots: Query<&mut Depot>) {
+    for x in lus.read() {
+        if let Some(mut d) = depots.iter_mut().find(|d| d.construction == Some(x.construction)) {
+            x.stocks.iter().for_each(|&(r, q)| d.ajouter(r, q));
+        }
     }
 }

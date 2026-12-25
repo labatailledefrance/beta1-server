@@ -1,5 +1,5 @@
 //! Constructions du catalogue compilées (B-05) : leurs bâtisseurs, leurs matériaux et le
-//! combustible d'un incinérateur, par indice.
+//! combustible d'un incinérateur, ce que consomment ses installations électriques, par indice.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -8,7 +8,7 @@ use beta1_common::catalogue::{
     IdRegiment, IdRessource, IdUnite, Regiment, Traitement, TypeConstruction, TypeRessource, TypeUnite,
 };
 
-use super::objets::{Construction, Objet};
+use super::objets::{Construction, Objet, compiler_electrique};
 use super::{Erreurs, Lu, id_regiment, id_ressource};
 
 /// Compile les constructions, dans l'ordre de leurs identifiants ; `ressources`, `unites` et `regiments` : tous,
@@ -77,6 +77,7 @@ fn une(
         }
         None => None,
     };
+    let electrique = compiler_electrique(c, |champ, r| id_ressource(ressources, r, champ, chemin, erreurs))?;
     // Les identifiants sont triés, donc leurs indices aussi.
-    Some(c.compiler(id, (batisseurs, seuls), cout, four))
+    Some(c.compiler(id, (batisseurs, seuls), cout, (four, electrique)))
 }

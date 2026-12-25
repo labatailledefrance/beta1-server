@@ -5,7 +5,7 @@
 //!   regarde à sa période (1 s en errance, 0,25 s en chasse, étalée par
 //!   identifiant) : sans stimulus, il perçoit au ralenti (A-03). Il voit un humain
 //!   à moins de sa portée (selon le bâti de la tile, la nuit et la météo, A-01,
-//!   A-11), dans son cône en errance (tout autour en chasse, ou s'il le sent de
+//!   A-11 ; éclairé par un projecteur, il se voit comme de jour), dans son cône en errance (tout autour en chasse, ou s'il le sent de
 //!   près), si le bâti ne coupe pas la ligne de vue. Il le chasse : but = position
 //!   vue, mémoire de
 //!   la proie.
@@ -18,6 +18,7 @@
 //!   perception, est attiré : il court vers le tireur pendant la durée
 //!   d'attirance, sans relayer d'alerte ; s'il y voit un humain, il le
 //!   chasse. Les bruits restent entendus le temps d'une période d'errance.
+//!   Un projecteur allumé attire de même, tant qu'il éclaire.
 //! - **Fumée** (A-16) : elle attire de même. Le vent la porte : plus loin sous le vent, moins loin
 //!   contre lui ; le brouillard, la pluie et la neige la cachent.
 //! - **Poursuite** (phase Mouvement) : droit vers le but, à la vitesse de
@@ -42,6 +43,7 @@ use super::{Etat, ProchainZombie, Zombie, Zombies};
 use crate::app::Tick;
 use crate::catalogue::{Catalogue, IdZombie};
 use crate::colons::{ColonZombifie, Colonies};
+use crate::lumieres::{Lumieres, eclairees};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::routes::grille::Grille;
 use crate::tiles::terrain::{self, P_BATI};
@@ -112,14 +114,14 @@ fn derive(vent: [f32; 2], plein: f32) -> [f32; 2] {
 #[derive(Resource, Debug, Default, Clone, PartialEq)]
 pub struct Bruits(pub Vec<Bruit>);
 
-/// Note les bruits des tirs, des rotors, des moteurs et des explosions de ce tick, et
-/// les fumées (vues de loin, elles attirent de même) ; oublie ceux
+/// Note les bruits des tirs, des rotors, des moteurs et des explosions de ce tick, les projecteurs allumés et
+/// les fumées (vus de loin, ils attirent de même) ; oublie ceux
 /// qu'aucun zombie n'entendra plus.
 #[allow(clippy::too_many_arguments)]
 pub fn entendre(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
-    (horloge, meteo): (Res<Horloge>, Res<Meteo>),
+    (horloge, meteo, lumieres): (Res<Horloge>, Res<Meteo>, Res<Lumieres>),
     mut tirs: MessageReader<crate::unites::TirEffectue>,
     mut rotors: MessageReader<crate::aeronefs::BruitRotor>,
     mut moteurs: MessageReader<crate::vehicules::BruitMoteur>,
@@ -140,6 +142,7 @@ pub fn entendre(
         .chain(rotors.read().map(|x| (x.de, x.portee)))
         .chain(moteurs.read().map(|x| (x.de, x.portee)))
         .chain(explosions.read().map(|x| (x.0.pos, x.0.charge.bruit)))
+        .chain(lumieres.attirances(t))
         .map(|(de, portee)| Bruit::new(de, portee, t));
     let fumees = fumees.read().map(|x| {
         let portee = ciel.conditions(x.de.tile).distance(x.portee.unwrap_or(fumee), None);
@@ -178,17 +181,17 @@ pub struct Zombification {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Contacts;
 
-/// Un humain qu'un zombie peut voir : son numéro, où il est, et à quelle hauteur (0 : au sol).
-type Humain = (u32, Pos, f32);
+/// Un humain qu'un zombie peut voir : son numéro, où il est, à quelle hauteur (0 : au sol), et s'il est éclairé (A-11).
+type Humain = (u32, Pos, f32, bool);
 
 /// Ce qu'on lit d'une unité pour savoir d'où elle se voit.
 type Visible = (&'static Unite, &'static Mobile, Option<&'static Postee>);
 
 /// Humains au sol ou postés en haut d'une tour (vus au-dessus de son centre), triés par numéro.
-fn humains(unites: &Query<Visible>) -> Vec<Humain> {
+fn humains(unites: &Query<Visible>, lumieres: &Lumieres) -> Vec<Humain> {
     let vu = |(u, m, p): (&Unite, &Mobile, Option<&Postee>)| match p {
-        Some(p) => (u.numero, p.tour, p.hauteur),
-        None => (u.numero, m.pos, 0.0),
+        Some(p) => (u.numero, p.tour, p.hauteur, lumieres.eclaire(p.tour)),
+        None => (u.numero, m.pos, 0.0, lumieres.eclaire(m.pos)),
     };
     let mut h: Vec<Humain> = unites.iter().map(vu).collect();
     h.sort_unstable_by_key(|x| x.0);
@@ -214,13 +217,13 @@ fn voit(g: &Grille, moi: Pos, (p, hauteur): (Pos, f32)) -> bool {
 pub fn percevoir(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
-    (horloge, meteo): (Res<Horloge>, Res<Meteo>),
+    (horloge, meteo, lumieres): (Res<Horloge>, Res<Meteo>, Res<Lumieres>),
     actives: Res<TilesActives>,
     bruits: Res<Bruits>,
     (unites, colonies): (Query<Visible>, Res<Colonies>),
     mut tiles: Query<(&TileActive, &mut Zombies)>,
 ) {
-    let h = humains(&unites);
+    let h = humains(&unites, &lumieres);
     if h.is_empty() && bruits.0.is_empty() && colonies.est_vide() {
         return;
     }
@@ -234,7 +237,7 @@ pub fn percevoir(
         // Humains assez près de la tile pour être vus, et leur vecteur depuis le centre. Les colons sont
         // derrière la porte de leur logement, sans numéro : les unités passent avant.
         let portes = colonies.portes_autour(tile.id).filter(|_| !z.liste.is_empty());
-        let des_colons = portes.map(|(_, p)| (u32::MAX, p, 0.0));
+        let des_colons = portes.map(|(_, p)| (u32::MAX, p, 0.0, lumieres.eclaire(p)));
         let proches: Vec<(Humain, [f32; 2])> = h
             .iter()
             .copied()
@@ -256,10 +259,12 @@ pub fn percevoir(
         if proches.is_empty() && sons.is_empty() {
             return;
         }
-        // Portée de la vue de chaque type dans cette tile : sa part de bâti (A-01), la nuit, la météo (A-11).
+        // Portée de la vue de chaque type dans cette tile : sa part de bâti (A-01), la nuit, la météo (A-11) ; dans le
+        // noir, puis sur qui est éclairé.
         let (bati, vue) = (tile.terrain.part_bati, ciel.conditions(tile.id));
-        let portees: Vec<f32> =
-            catalogue.zombies().iter().map(|x| vue.distance(x.vue_en(bati), Some(x.vue_de_nuit))).collect();
+        let portees = [vue, eclairees(vue)].map(|c| -> Vec<f32> {
+            catalogue.zombies().iter().map(|x| c.distance(x.vue_en(bati), Some(x.vue_de_nuit))).collect()
+        });
         let mut candidats: Vec<(f32, Humain)> = Vec::new();
         for zombie in z.liste.iter_mut() {
             let tz = &catalogue.zombies()[zombie.genre.0 as usize];
@@ -273,7 +278,7 @@ pub fn percevoir(
             for &(humain, v) in &proches {
                 let d = [v[0] - zombie.local[0], v[1] - zombie.local[1]];
                 let d2 = d[0] * d[0] + d[1] * d[1];
-                let vue = portees[zombie.genre.0 as usize];
+                let vue = portees[usize::from(humain.3)][zombie.genre.0 as usize];
                 if d2 > vue * vue {
                     continue;
                 }
@@ -290,7 +295,7 @@ pub fn percevoir(
             candidats.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.0.cmp(&b.1.0)));
             let moi = Pos { tile: tile.id, local: zombie.local };
             let vue = |x: &&(f32, Humain)| voit(&g, moi, (x.1.1, x.1.2));
-            if let Some(&(_, (_, p, _))) = candidats.iter().take(CANDIDATS).find(vue) {
+            if let Some(&(_, (_, p, ..))) = candidats.iter().take(CANDIDATS).find(vue) {
                 zombie.etat = Etat::Chasse;
                 zombie.but = p;
                 zombie.alerte = t;

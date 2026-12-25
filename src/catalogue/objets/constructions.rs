@@ -1,15 +1,16 @@
 //! Constructions du catalogue, telles qu'on les écrit (CONSTRUCTIONS.md, B-05) : leur pavé, leurs
 //! bâtisseurs et matériaux, ce que certaines ont de plus (emplacement d'avion, hôpital,
-//! incinérateur, fosse commune, dépôt, remise en état, fossé ou talus, pont du génie).
+//! incinérateur, fosse commune, dépôt, remise en état, fossé ou talus, pont du génie) ; ses installations
+//! électriques sont dans [`super::electriques`].
 
 use beta1_common::catalogue::{
-    Atelier, Categorie, Emplacement, Gabarit, Hopital, IdRegiment, IdRessource, IdUnite, Logement, Obstacle,
-    PontDuGenie, Poste, Remise, Solidite, Terrassement, Traitement, TypeConstruction,
+    Atelier, Categorie, Electrique, Emplacement, Gabarit, Hopital, IdRegiment, IdRessource, IdUnite, Logement,
+    Obstacle, PontDuGenie, Poste, Remise, Solidite, Terrassement, Traitement, TypeConstruction,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use super::{borne, un, verifier_modele};
+use super::{EauBatie, EclairageBati, GroupeBati, borne, electriques, un, verifier_modele};
 
 /// Catégorie d'une construction (CONSTRUCTIONS.md).
 #[derive(Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,6 +119,15 @@ pub struct Construction {
     /// Dépôt de carburant ou de munitions : bâti, on y décharge et on y puise (D-05).
     #[serde(default)]
     pub depot: Option<DepotBati>,
+    /// Groupe électrogène : il alimente les installations qui l'entourent (G-04).
+    #[serde(default)]
+    pub groupe: Option<GroupeBati>,
+    /// Éclairage de périmètre : la nuit, on voit comme de jour ce qu'il éclaire (A-11).
+    #[serde(default)]
+    pub eclairage: Option<EclairageBati>,
+    /// Point de traitement de l'eau : il fait de l'eau potable, rangée dans son dépôt.
+    #[serde(default)]
+    pub eau: Option<EauBatie>,
     /// Remise en état (B-05) : bâtie, elle comble les cratères dont le centre est sous son
     /// emprise, répare les ponts ou les voies ferrées qu'elle touche, en dégage les gravats ou relève la
     /// mairie en ruine dont elle couvre la porte, puis disparaît ; un seul niveau.
@@ -547,17 +557,18 @@ impl Construction {
         if let Some(f) = &self.fosse {
             f.verifier(erreurs);
         }
+        electriques::verifier(self, erreurs);
         verifier_modele(&self.modele, erreurs);
     }
 
-    /// Type compilé : `batisseurs` et leurs `regiments`, `cout` et l'incinérateur de `traitement` déjà résolus en
-    /// indices.
+    /// Type compilé : `batisseurs` et leurs `regiments`, `cout`, l'incinérateur et l'installation électrique déjà résolus
+    /// en indices.
     pub fn compiler(
         &self,
         id: &str,
         (batisseurs, regiments): (Vec<IdUnite>, Vec<IdRegiment>),
         cout: Vec<(IdRessource, f32)>,
-        traitement: Option<Traitement>,
+        (traitement, electrique): (Option<Traitement>, Option<Electrique>),
     ) -> TypeConstruction {
         TypeConstruction {
             id: id.to_owned(),
@@ -608,6 +619,7 @@ impl Construction {
                 traversee: self.obstacle.as_ref().and_then(|o| o.traversee).map(|t| t as f32),
             },
             depot: self.depot.as_ref().map(|d| d.rayon as f32),
+            electrique,
         }
     }
 }

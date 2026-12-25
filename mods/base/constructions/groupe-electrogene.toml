@@ -1,0 +1,30 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe électrogène insonorisé (CONSTRUCTIONS.md, logistique et soutien ; G-04) : dans une région sans
+# courant, il alimente les installations qui l'entourent. Il ne brûle son gazole que si l'une d'elles
+# compte sur lui, et le prend à un dépôt ou à un camion voisin. Bâti par les sapeurs et les ouvriers.
+# Dimensions : celles du modèle ; consommation, rayon, coût et durée : hypothèses (D-06).
+[construction]
+categorie = "soutien"
+longueur = 3.5
+largeur = 1.4
+hauteur = 1.9
+cout = { "acier" = 1200.0, "pieces-detachees" = 200.0 }
+batisseurs = ["ouvrier", "sapeur"]
+batisseurs_min = 2
+# min.
+duree = 6.0
+modele = "groupe-electrogene"
+
+[construction.groupe]
+ressource = "gazole-routier"
+# L/h.
+par_heure = 20.0
+# m, depuis son centre : de quoi couvrir une base.
+rayon = 300.0
+
+# Capotage d'acier.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 3000.0
+seuils = [4.0, 12.0]

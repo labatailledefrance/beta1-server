@@ -604,7 +604,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         VehiculesPlugin,
         LogistiquePlugin,
         DeterminismePlugin,
-        MeteoPlugin,
+        (MeteoPlugin, crate::lumieres::LumieresPlugin),
         (FrappesPlugin, LargagesPlugin, crate::dissuasion::DissuasionPlugin),
         (
             IncendiesPlugin,
@@ -612,7 +612,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
             crate::batiments::BatimentsPlugin,
             crate::arbres::ArbresPlugin,
         ),
-        ConstructionsPlugin,
+        (ConstructionsPlugin, crate::soutien::SoutienPlugin),
         (
             CorpsPlugin,
             crate::colons::ColonsPlugin,
