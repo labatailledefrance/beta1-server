@@ -24,6 +24,7 @@ mod constructions;
 pub mod mods;
 pub mod objets;
 mod plans;
+mod regles;
 mod vehicules;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -114,9 +115,9 @@ pub use beta1_common::catalogue::{
     FormationInitiale, Fret, Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible,
     IdConstruction, IdFormation, IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, LargageEau,
     LargageFret, MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial, Plan,
-    PontEnvol, Regiment, ReglesFeu, ReglesGravats, ReglesSante, Scenario, SnleInitial, StocksLieux, SurchargeMaree,
-    Textes, TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeFormation,
-    TypeNavire, TypeOuvrage, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
+    PontEnvol, Regiment, ReglesSante, Scenario, SnleInitial, StocksLieux, SurchargeMaree, Textes, TirIndirect,
+    TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeFormation, TypeNavire, TypeOuvrage,
+    TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
 };
 use beta1_common::catalogue::{Chargement, VueDeNuit, cap_scenario};
 
@@ -139,26 +140,16 @@ struct Lu {
     chemin: PathBuf,
 }
 
-/// Charge les mods de `liste` depuis `racine`, les fusionne, les valide et les compile.
-pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
-    let mut erreurs = Erreurs::default();
-    if liste.is_empty() {
-        erreurs.ajouter(racine, "aucun mod à charger");
-        return Err(erreurs);
-    }
-    let ordre = mods::ordonner(racine, liste, &mut erreurs);
-    if !erreurs.vide() {
-        return Err(erreurs);
-    }
-    // (genre, identifiant) → objet ; un mod suivant remplace.
-    let mut objets: BTreeMap<(&'static str, String), Lu> = BTreeMap::new();
-    // Clés Fluent de tous les mods.
-    let mut cles: BTreeSet<String> = BTreeSet::new();
-    let mut textes = Vec::new();
-    for m in &ordre {
+/// Objets par (genre, identifiant), clés Fluent et textes de tous les mods.
+type Fusion = (BTreeMap<(&'static str, String), Lu>, BTreeSet<String>, Vec<Textes>);
+
+/// Lit les fichiers des mods, dans leur ordre : l'objet d'un mod suivant remplace celui du même nom.
+fn fusionner(ordre: &[mods::Mod], erreurs: &mut Erreurs) -> Fusion {
+    let (mut objets, mut cles, mut textes): Fusion = Default::default();
+    for m in ordre {
         let id_mod = &m.manifeste.id;
         let mut fichiers = Vec::new();
-        parcourir(&m.dossier, &m.dossier, &mut fichiers, &mut erreurs);
+        parcourir(&m.dossier, &m.dossier, &mut fichiers, erreurs);
         fichiers.sort();
         let mut dans_ce_mod: BTreeMap<(&'static str, String), PathBuf> = BTreeMap::new();
         let mut cles_du_mod: BTreeMap<String, PathBuf> = BTreeMap::new();
@@ -172,7 +163,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 }
             };
             if relatif.starts_with(LOCALES) {
-                for cle in lire_fluent(&chemin, texte.clone(), &mut erreurs) {
+                for cle in lire_fluent(&chemin, texte.clone(), erreurs) {
                     if let Some(avant) = cles_du_mod.insert(cle.clone(), chemin.clone()) {
                         erreurs.ajouter(&chemin, format!("clé « {cle} » déjà définie dans {}", avant.display()));
                     }
@@ -211,6 +202,21 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             objets.insert(cle, Lu { objet, chemin });
         }
     }
+    (objets, cles, textes)
+}
+
+/// Charge les mods de `liste` depuis `racine`, les fusionne, les valide et les compile.
+pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
+    let mut erreurs = Erreurs::default();
+    if liste.is_empty() {
+        erreurs.ajouter(racine, "aucun mod à charger");
+        return Err(erreurs);
+    }
+    let ordre = mods::ordonner(racine, liste, &mut erreurs);
+    if !erreurs.vide() {
+        return Err(erreurs);
+    }
+    let (objets, cles, textes) = fusionner(&ordre, &mut erreurs);
     verifier_textes(&objets, &cles, &mut erreurs);
     // Les ressources d'abord : tout le reste y renvoie.
     let ressources = compiler_ressources(&objets, racine, &mut erreurs);
@@ -246,6 +252,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::Sante(_)
             | Objet::Feu(_)
             | Objet::Gravats(_)
+            | Objet::Crateres(_)
             | Objet::Essence(_)
             | Objet::Peuplement(_)
             | Objet::Emballages(_)
@@ -514,8 +521,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     let regiments = compiler_regiments(&objets);
     let formations = compiler_formations(&objets, &unites, &mut erreurs);
     let sante = compiler_sante(&objets, &ressources, racine, &mut erreurs);
-    let feu = compiler_feu(&objets, racine, &mut erreurs);
-    let gravats = compiler_gravats(&objets, racine, &mut erreurs);
+    let (feu, gravats, crateres) = regles::compiler(&objets, racine, &mut erreurs);
     let (essences, peuplements) = arbres::compiler(&objets, &mut erreurs);
     verifier_inventaires(&objets, &unites, (&ressources, &armes, sante.as_ref()), &mut erreurs);
     let emballages = compiler_emballages(&objets, &ressources, racine, &mut erreurs);
@@ -813,6 +819,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         sante,
         feu,
         gravats,
+        crateres,
         essences,
         peuplements,
         textes,
@@ -1052,11 +1059,11 @@ fn compiler_regiments(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Regi
 
 /// Chaque objet a son nom affiché ; sauf les styles, le marquage et les grands ouvrages, de
 /// l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; les règles (marée,
-/// santé, feu, gravats) ; et les arbres, que le jeu ne nomme pas.
+/// santé, feu, gravats, cratères) ; et les arbres, que le jeu ne nomme pas.
 fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
     for ((genre, id), lu) in objets {
         let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage");
-        let regle = matches!(*genre, "surcharge_maree" | "sante" | "feu" | "gravats" | "emballages");
+        let regle = matches!(*genre, "surcharge_maree" | "sante" | "feu" | "gravats" | "crateres" | "emballages");
         if affichage || regle || matches!(*genre, "essence" | "peuplement") {
             continue;
         }
@@ -1110,51 +1117,6 @@ fn compiler_navires(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<TypeNa
         })
     };
     objets.iter().filter_map(navire).collect()
-}
-
-/// Règles du feu : un objet `feu`, et un seul, dès qu'un combustible brûle.
-fn compiler_feu(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    racine: &Path,
-    erreurs: &mut Erreurs,
-) -> Option<ReglesFeu> {
-    let regle = |o: &Objet| if let Objet::Feu(f) = o { Some(f.compiler()) } else { None };
-    let brule = |o: &Objet| matches!(o, Objet::Combustible(_));
-    compiler_regle(objets, regle, brule, "« feu » : il en faut un pour les combustibles").unwrap_or_else(|e| {
-        erreurs.ajouter(racine, e);
-        None
-    })
-}
-
-/// Règles des gravats : un objet `gravats` au plus, et un dès qu'une construction les dégage.
-fn compiler_gravats(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    racine: &Path,
-    erreurs: &mut Erreurs,
-) -> Option<ReglesGravats> {
-    let regle = |o: &Objet| if let Objet::Gravats(g) = o { Some(g.compiler()) } else { None };
-    let deblaie =
-        |o: &Objet| matches!(o, Objet::Construction(c) if c.remise == Some(objets::RemiseConstruction::Gravats));
-    compiler_regle(objets, regle, deblaie, "« gravats » : il en faut un pour les déblayer").unwrap_or_else(|e| {
-        erreurs.ajouter(racine, e);
-        None
-    })
-}
-
-/// La règle que donne le seul objet de son genre ; en erreur (`faute`) s'il y en a plusieurs, ou
-/// aucun alors qu'un autre objet la demande (`requise`).
-fn compiler_regle<T: Copy>(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    regle: impl Fn(&Objet) -> Option<T>,
-    requise: impl Fn(&Objet) -> bool,
-    faute: &str,
-) -> Result<Option<T>, String> {
-    let regles: Vec<T> = objets.values().filter_map(|lu| regle(&lu.objet)).collect();
-    let manque = regles.is_empty() && objets.values().any(|lu| requise(&lu.objet));
-    if regles.len() > 1 || manque {
-        return Err(format!("{} objets {faute}", regles.len()));
-    }
-    Ok(regles.first().copied())
 }
 
 /// Règles de santé : un objet `sante` au plus ; sans lui, la santé n'est pas simulée.

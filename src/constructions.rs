@@ -42,7 +42,8 @@
 //!   ce qu'il remet en état (refusé sinon) ; bâti, il comble les cratères dont le centre est sous
 //!   son emprise, répare les ponts qu'elle touche ([`RemiseFaite`]), ou en dégage les gravats
 //!   (B-02, [`Debloquer`]), puis disparaît. Une réparation de pont se pose sur le tablier,
-//!   au-dessus de l'eau ; un déblaiement, sur les gravats, où rien d'autre ne se bâtit.
+//!   au-dessus de l'eau ; un déblaiement, sur les gravats, où rien d'autre ne se bâtit. Rien ne se
+//!   bâtit non plus sur un cratère ([`Crateres::genent`]), sauf de quoi le combler.
 //! - **Une pose, une zone** ([`zone`]) : les chantiers d'une ligne ou d'un plan se bâtissent et
 //!   s'approvisionnent ensemble.
 //!
@@ -645,7 +646,7 @@ fn poser(
         let mut refus = Vec::new();
         for (rang, e) in elements.iter().enumerate() {
             let toutes: Vec<&Construction> = existantes.iter().chain(nouvelles.iter()).collect();
-            match juger(&catalogue, e, &toutes, (&actives, &tiles), &a_remettre) {
+            match juger(&catalogue, e, &toutes, (&actives, &tiles), &a_remettre, &crateres) {
                 Ok((t, piste, commune)) => {
                     let numero = prochaine.0;
                     prochaine.0 += 1;
@@ -677,6 +678,7 @@ fn juger<'a>(
     toutes: &[&Construction],
     (actives, tiles): (&TilesActives, &Query<&TileActive>),
     a_remettre: &dyn Fn(Remise, &Emprise) -> bool,
+    crateres: &Crateres,
 ) -> Result<(&'a TypeConstruction, Option<RefPiste>, Option<u32>), RefusChantier> {
     let genre = IdConstruction(e.construction);
     let t = catalogue.construction(genre).filter(|t| e.niveau < t.niveaux).ok_or(RefusChantier::Inconnu)?;
@@ -702,6 +704,9 @@ fn juger<'a>(
         });
         if !tient {
             return Err(RefusChantier::Terrain);
+        }
+        if crateres.genent(t, &emprise) {
+            return Err(RefusChantier::Cratere);
         }
     }
     // Un plan pose des milliers d'éléments d'un coup : l'emprise des seuls voisins.

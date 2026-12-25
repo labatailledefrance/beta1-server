@@ -1,5 +1,5 @@
 //! Évitement : un véhicule en marche contourne les véhicules arrêtés sur son
-//! chemin (SYSTEMES, véhicules).
+//! chemin (SYSTEMES, véhicules), et les cratères s'il est à roues (B-05).
 //!
 //! Chaque véhicule est une **capsule** : un segment le long de son cap, épaissi
 //! de sa demi-largeur ([`Gabarit`]). À chaque tick, un véhicule en marche
@@ -13,6 +13,10 @@
 //!   sont remplacés par le détour, roulé à sa vitesse hors route ;
 //! - faute de détour (route barrée, but occupé), il freine et s'arrête à
 //!   [`DEVANT`] m de la gêne, puis réessaie toutes les [`REESSAI`] ticks.
+//!
+//! Un cratère gêne de la même façon, sur tout son rayon, les seuls véhicules à roues : les chenillés le
+//! traversent, les unités à pied aussi. Sur une chaussée revêtue, il ne compte pas : le réseau routier a
+//! déjà jugé s'il laisse la place de passer ([`crate::routes::coupures`]), et il peut être sous un pont.
 //!
 //! Ne comptent pas comme obstacles : les véhicules en marche (pas encore de
 //! croisement ni de dépassement), ceux qui le précèdent dans sa colonne (la
@@ -32,6 +36,7 @@ use super::colonne::{Colonne, FREINAGE, Gabarit};
 use super::{Attelages, Intention, Mobile, Trajet, Unite};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
+use crate::explosions::Crateres;
 use crate::routes::grille::{Grille, absolue, case_globale, centre};
 use crate::routes::itineraire::Pas;
 use crate::tiles::terrain::{CASE, P_PIETON};
@@ -123,22 +128,62 @@ fn arretes(catalogue: &Catalogue, unites: &Query<Roulant>) -> Vec<Obstacle> {
     obstacles
 }
 
-/// Évitement des véhicules arrêtés, après la colonne (phase Decision).
+/// Obstacles, rangés par cellule de [`CELLULE`] m.
+struct Index<'a> {
+    obstacles: &'a [Obstacle],
+    cellules: HashMap<[i64; 2], Vec<usize>>,
+}
+
+impl<'a> Index<'a> {
+    fn new(obstacles: &'a [Obstacle]) -> Index<'a> {
+        let mut cellules: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
+        for (k, o) in obstacles.iter().enumerate() {
+            cellules.entry(cellule(o.pos)).or_default().push(k);
+        }
+        Index { obstacles, cellules }
+    }
+
+    /// Obstacles des cellules à moins de `portee` m de `p`, par numéro d'unité.
+    fn autour(&self, p: Pos, portee: f32) -> impl Iterator<Item = &'a Obstacle> {
+        let n = (f64::from(portee) / CELLULE).ceil() as i64;
+        let c0 = cellule(p);
+        let mut rangs = Vec::new();
+        for dy in -n..=n {
+            for dx in -n..=n {
+                if let Some(v) = self.cellules.get(&[c0[0] + dx, c0[1] + dy]) {
+                    rangs.extend_from_slice(v);
+                }
+            }
+        }
+        rangs.sort_unstable();
+        let obstacles = self.obstacles;
+        rangs.into_iter().map(move |k| &obstacles[k])
+    }
+}
+
+/// Gênes que font les cratères à un véhicule à roues en `pos`, à moins de `portee` m de lui (B-05).
+fn trous(crateres: &Crateres, pos: Pos, portee: f32, g: &Gabarit) -> Vec<Gene> {
+    crateres
+        .autour(pos, portee)
+        .map(|c| (pos.vector_to(c.pos), c.rayon))
+        .filter(|(c, rayon)| norme(*c) <= portee + rayon)
+        .map(|(c, rayon)| Gene { a: c, b: c, rayon: rayon + g.rayon() })
+        .collect()
+}
+
+/// Évitement des véhicules arrêtés et des cratères, après la colonne (phase Decision).
 pub fn eviter(
     tick: Res<Tick>,
-    (catalogue, attelages): (Res<Catalogue>, Res<Attelages>),
+    (catalogue, attelages, crateres): (Res<Catalogue>, Res<Attelages>, Res<Crateres>),
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
     mut unites: Query<Roulant>,
 ) {
     let obstacles = arretes(&catalogue, &unites);
-    if obstacles.is_empty() {
+    if obstacles.is_empty() && crateres.is_empty() {
         return;
     }
-    let mut index: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
-    for (k, o) in obstacles.iter().enumerate() {
-        index.entry(cellule(o.pos)).or_default().push(k);
-    }
+    let index = Index::new(&obstacles);
     let mut roulants: Vec<_> = unites
         .iter_mut()
         .filter(|(u, _, _, t, i)| {
@@ -156,20 +201,12 @@ pub fn eviter(
         let portee = vue + PORTEE_DETOUR;
         // Gênes proches, relatives au véhicule.
         let moi = colonne.filter(|c| c.active()).map(|c| (c.numero, c.rang));
-        let n = ((portee + 30.0) as f64 / CELLULE).ceil() as i64;
-        let c0 = cellule(m.pos);
-        let mut candidats = Vec::new();
-        for dy in -n..=n {
-            for dx in -n..=n {
-                if let Some(v) = index.get(&[c0[0] + dx, c0[1] + dy]) {
-                    candidats.extend_from_slice(v);
-                }
-            }
-        }
-        candidats.sort_unstable();
-        let genes: Vec<Gene> = candidats
-            .into_iter()
-            .map(|k| &obstacles[k])
+        let classe = attelages.itineraire(&catalogue, u).and_then(|i| catalogue.itineraire(i));
+        let hors_route = !crateres.is_empty() && trajet.pas.front().is_some_and(|p| !p.revetu);
+        let roues = hors_route && classe.is_some_and(|c| !c.chenille);
+        let trous = if roues { trous(&crateres, m.pos, portee, &g) } else { Vec::new() };
+        let genes: Vec<Gene> = index
+            .autour(m.pos, portee + 30.0)
             .filter(|o| o.unite != u.numero && attelages.remorque(u.numero) != Some(o.unite))
             // Ceux qui le précèdent dans sa colonne : la colonne s'en charge.
             .filter(|o| !matches!((moi, o.colonne), (Some((c, r)), Some((oc, or))) if c == oc && or < r))
@@ -186,6 +223,7 @@ pub fn eviter(
                     rayon: o.gabarit.rayon() + g.rayon() + MARGE,
                 })
             })
+            .chain(trous)
             // Déjà au contact : il s'en dégage.
             .filter(|x| !x.contient([0.0; 2], 0.0))
             .collect();

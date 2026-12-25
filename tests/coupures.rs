@@ -198,7 +198,7 @@ fn un_cratere_arrete_les_roues_pas_les_chenilles() {
     // Une AASM au milieu de la route 0 → 1, loin du pont : un cratère de 3,7 m sur 6 m de chaussée.
     tirer(&mut a, "aasm-hammer", 500.0, 150.0, 2);
     app::avancer_de(&mut a, 3 + DELAI);
-    let crateres = a.world().resource::<Crateres>().0.clone();
+    let crateres: Vec<_> = a.world().resource::<Crateres>().iter().copied().collect();
     assert_eq!(crateres.len(), 1);
     assert!((crateres[0].rayon - 3.7).abs() < 1e-6);
     assert!(a.world().resource::<Ponts>().0.is_empty(), "le pont est loin");
@@ -282,6 +282,12 @@ fn remise_batie(a: &mut App, id: &str, x: f64, y: f64) {
     a.world_mut().spawn(remise);
 }
 
+/// Tabliers (BD TOPO) des ponts touchés de la vue, que le client dessine tombés.
+fn tabliers(a: &App) -> Vec<u64> {
+    let v = &a.world().resource::<VueCoupures>().0;
+    v.values().flat_map(|(_, t)| t.ponts.iter().flat_map(|p| p.tabliers.clone())).collect()
+}
+
 /// Cratères et ponts touchés de la vue des coupures, toutes tiles confondues.
 fn vue(a: &App) -> (Vec<bool>, Vec<u8>) {
     let v = a.world().resource::<VueCoupures>().0.clone();
@@ -306,7 +312,7 @@ fn un_comblement_bati_rouvre_la_route() {
     assert_eq!(vue(&a), (vec![true], vec![]), "un cratère, qui coupe la route");
     remise_batie(&mut a, "comblement", 502.0, 151.0);
     app::avancer_de(&mut a, 2);
-    assert!(a.world().resource::<Crateres>().0.is_empty(), "comblé");
+    assert!(a.world().resource::<Crateres>().is_empty(), "comblé");
     assert_eq!(constructions(&mut a), 0, "le comblement a disparu");
     app::avancer_de(&mut a, DELAI + PERIODE_VUE);
     assert_eq!(noeuds(&a, camion), [0, 1, 2], "la route est rouverte");
@@ -324,6 +330,7 @@ fn une_reparation_batie_rouvre_le_pont() {
     app::avancer_de(&mut a, 3 + DELAI + PERIODE_VUE);
     assert_eq!(noeuds(&a, classes[0]), [0, 3, 2]);
     assert_eq!(vue(&a).1, [PONT_DETRUIT]);
+    assert_eq!(tabliers(&a), [77]);
     remise_batie(&mut a, "reparation-pont", 1500.0, 150.0);
     app::avancer_de(&mut a, 2);
     assert!(a.world().resource::<Ponts>().0.is_empty(), "réparé");

@@ -1,8 +1,8 @@
 //! Avions (bases aériennes, B-07) : posés sur leurs emplacements au départ, scénario refusé
 //! sans emplacement libre (ou à son gabarit), roulage au sol et décollage, une piste à la fois, atterrissage
 //! sur une autre piste puis roulage jusqu'à un emplacement libre, ordre refusé sans
-//! emplacement libre et sans réveiller les tiles du but, piste bloquée et son alerte, chantier d'emplacement sans piste,
-//! déterminisme.
+//! emplacement libre et sans réveiller les tiles du but, piste bloquée et son alerte, piste raccourcie ou coupée par des
+//! cratères (B-05), chantier d'emplacement sans piste, déterminisme.
 
 mod commun;
 
@@ -20,6 +20,7 @@ use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::constructions::Construction;
 use beta1_server::determinisme::StateHash;
+use beta1_server::explosions::{Cratere, Crateres};
 use beta1_server::tiles::{TerrainsLus, TilesActives};
 use beta1_server::unites::OrdreJoueur;
 
@@ -277,6 +278,92 @@ fn sans_emplacement_libre_a_l_arrivee_il_bloque_la_piste() {
     jusqu_a(&mut a, 6000, |a| avion(a, bloqueur).0.phase == PhaseVol::Montee);
     jusqu_a(&mut a, 6000, |a| avion(a, gare).0.phase == PhaseVol::Montee);
     jusqu_a(&mut a, 40, |a| a.world().resource::<Alertes>().liste.is_empty());
+}
+
+/// Creuse un cratère d'AASM sur l'axe de la piste de `tile`, en `x` (coordonnée locale).
+fn creuser(a: &mut App, tile: TileId, x: f32) -> Pos {
+    let pos = Pos { tile, local: [x, PISTE.0[1]] };
+    a.world_mut().resource_mut::<Crateres>().creuser(Cratere { pos, rayon: 3.7, tick: 1, id: 1 });
+    pos
+}
+
+/// Pose en `pos` un comblement déjà bâti.
+fn combler(a: &mut App, pos: Pos) {
+    let c = a.world().resource::<Catalogue>();
+    let genre = c.id_construction("comblement").unwrap();
+    let remise = Construction::nouvelle(1000, (genre, c.construction(genre).unwrap()), (pos, 0, 0), true);
+    a.world_mut().spawn(remise);
+}
+
+/// Un cratère au bout de la piste la raccourcit : un chasseur en part encore, sans rouler dessus.
+#[test]
+fn un_cratere_au_bout_raccourcit_la_piste() {
+    let mut a = monde(1);
+    let n = avions(&mut a)[0].0;
+    let cratere = creuser(&mut a, T1, -150.0);
+    ordonner(&mut a, vec![n], circuit());
+    let mut au_plus_pres = f32::MAX;
+    jusqu_a(&mut a, 12_000, |a| {
+        let (v, ..) = avion(a, n);
+        au_plus_pres = au_plus_pres.min(v.pos.distance(cratere));
+        v.phase == PhaseVol::Roulage
+    });
+    let base = avion(&mut a, n).1.base;
+    assert!(base.local[0] > 130.0, "le milieu de ce qu'il en reste : {base:?}");
+    jusqu_a(&mut a, 6000, |a| {
+        let (v, ..) = avion(a, n);
+        au_plus_pres = au_plus_pres.min(v.pos.distance(cratere));
+        v.phase == PhaseVol::Montee
+    });
+    assert!(au_plus_pres > 3.5, "à {au_plus_pres} m du cratère");
+}
+
+/// Un cratère au milieu la coupe : l'avion attend sur son emplacement, avec une alerte, et l'ordre de
+/// s'y poser est refusé ; le cratère comblé, il part.
+#[test]
+fn piste_coupee_il_attend_le_comblement() {
+    let mut a = monde(1);
+    let n: Vec<u32> = avions(&mut a).iter().map(|x| x.0).collect();
+    let cratere = creuser(&mut a, T1, 100.0);
+    creuser(&mut a, T2, 100.0);
+    ordonner(&mut a, vec![n[0]], circuit());
+    ordonner(&mut a, vec![n[1]], vers_p2());
+    jusqu_a(&mut a, 60, |a| {
+        a.world().resource::<Alertes>().liste.iter().any(|x| x.unite == n[0] && x.genre == GenreAlerte::PisteBloquee)
+    });
+    app::avancer_de(&mut a, 200);
+    let (v, av, _) = avion(&mut a, n[0]);
+    assert_eq!((v.phase, av.piste, av.bloque), (PhaseVol::Pose, None, true));
+    assert!(av.emplacement.is_some());
+    let (v, av, o) = avion(&mut a, n[1]);
+    assert_eq!((v.phase, o, av.destination), (PhaseVol::Pose, OrdreVol::Tenir, None), "aucune piste assez longue");
+    combler(&mut a, cratere);
+    jusqu_a(&mut a, 40, |a| avion(a, n[0]).0.phase == PhaseVol::Taxi);
+    assert!(!avion(&mut a, n[0]).1.bloque);
+}
+
+/// Coupée sous un avion en finale : il remet les gaz, tourne en l'attendant, et s'y pose comblée.
+#[test]
+fn piste_coupee_en_finale_il_remet_les_gaz() {
+    let mut a = monde(1);
+    let n = avions(&mut a)[0].0;
+    let e = emplacements(&mut a)[2].0;
+    ordonner(&mut a, vec![n], vers_p2());
+    jusqu_a(&mut a, 30_000, |a| avion(a, n).1.approche.is_some_and(|x| x.finale));
+    let cratere = creuser(&mut a, T2, 100.0);
+    app::avancer_de(&mut a, 2);
+    let (_, av, o) = avion(&mut a, n);
+    assert_eq!((av.piste, av.bloque), (None, true));
+    assert_eq!(av.demande.map(|d| (d.piste, d.atterrissage)), Some((P2, true)));
+    assert!(matches!(o, OrdreVol::Poser { .. }), "il garde son ordre");
+    app::avancer_de(&mut a, 2400);
+    let (v, av, _) = avion(&mut a, n);
+    assert!(v.hauteur > 100.0 && av.approche.is_some_and(|x| !x.finale), "deux minutes après, il tourne");
+    combler(&mut a, cratere);
+    jusqu_a(&mut a, 30_000, |a| {
+        let (v, av, _) = avion(a, n);
+        v.phase == PhaseVol::Pose && av.emplacement == Some(e)
+    });
 }
 
 /// Loin de tout, sans piste : l'ordre est refusé sur le terrain lu, aucune tile n'est activée.

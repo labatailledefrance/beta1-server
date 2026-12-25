@@ -1,0 +1,12 @@
+#:schema ../../../schema/objet.schema.json
+# Cratères des explosions au sol (B-05, CONSTRUCTIONS.md) : un seul objet de ce genre. Le rayon vient de
+# chaque arme (`bombe.charge.cratere`). Hypothèses, à régler en tests de jeu (D-06).
+[crateres]
+# La moitié du rayon : 1,8 m de fond pour une bombe de 250 kg, 0,8 m pour un obus de 155 mm, en sol
+# meuble.
+profondeur = 0.5
+# La terre rejetée fait un bourrelet, qui se perd un peu plus loin.
+levre = 0.12
+etendue = 1.6
+# m : une bande de 15 m de large, celle qu'on rétablit en urgence sur une piste bombardée.
+bande = 7.5

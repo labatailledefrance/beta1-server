@@ -41,6 +41,7 @@ pub mod avion;
 mod axe;
 mod ecopage;
 pub mod navette;
+pub mod pistes;
 pub mod pont;
 
 use std::collections::{BTreeMap, BTreeSet};

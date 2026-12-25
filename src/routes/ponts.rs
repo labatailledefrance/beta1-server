@@ -81,7 +81,7 @@ pub fn limiter(g: &mut RoadGraph, charges: &[ChargePont]) -> usize {
 }
 
 /// Ponts de la BD TOPO d'une traversée : ceux de ses arêtes, croissants.
-fn ponts_bdtopo(g: &RoadGraph, aretes: &[u32]) -> Vec<u64> {
+pub(super) fn ponts_bdtopo(g: &RoadGraph, aretes: &[u32]) -> Vec<u64> {
     let ponts: BTreeSet<u64> = aretes
         .iter()
         .filter_map(|&a| g.structure_of[a as usize].and_then(|s| g.structures[s as usize].bridge))

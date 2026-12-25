@@ -22,6 +22,7 @@ mod arbres;
 mod bombes;
 mod combustibles;
 mod constructions;
+mod crateres;
 mod emballages;
 mod feu;
 mod grands_ouvrages;
@@ -41,6 +42,7 @@ pub use constructions::{
     CategorieConstruction, Construction, EmplacementAvion, FosseCommune, GabaritAvion, HopitalCampagne, Incinerateur,
     RemiseConstruction,
 };
+pub use crateres::Crateres;
 pub use emballages::{Emballage, Emballages};
 pub use feu::{Ecopage, Extinction, Feu, LargageEau};
 pub use grands_ouvrages::GrandOuvrage;
@@ -88,6 +90,9 @@ pub enum Objet {
     /// Règles des gravats d'un bâtiment effondré (B-02) : un objet de ce genre au plus ; sans lui, il
     /// ne laisse rien au sol.
     Gravats(Gravats),
+    /// Règles des cratères des explosions au sol (B-05) : un objet de ce genre, dès qu'une arme en
+    /// creuse.
+    Crateres(Crateres),
     /// Essence d'arbre : ses modèles, le souffle qui l'abat (B-04, G-05).
     Essence(Essence),
     /// Peuplement : les arbres d'une classe de végétation, et leur densité (B-04).
@@ -139,6 +144,7 @@ impl Objet {
             Objet::Combustible(_) => "combustible",
             Objet::Feu(_) => "feu",
             Objet::Gravats(_) => "gravats",
+            Objet::Crateres(_) => "crateres",
             Objet::Essence(_) => "essence",
             Objet::Peuplement(_) => "peuplement",
             Objet::Construction(_) => "construction",
@@ -171,6 +177,7 @@ impl Objet {
             Objet::Combustible(c) => c.verifier(erreurs),
             Objet::Feu(f) => f.verifier(erreurs),
             Objet::Gravats(g) => g.verifier(erreurs),
+            Objet::Crateres(c) => c.verifier(erreurs),
             Objet::Essence(e) => e.verifier(erreurs),
             Objet::Peuplement(p) => p.verifier(erreurs),
             Objet::Construction(c) => c.verifier(erreurs),
