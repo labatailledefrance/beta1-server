@@ -43,6 +43,8 @@ pub mod arret;
 pub mod batiments;
 pub mod calculs;
 pub mod catalogue;
+pub mod colonisation;
+pub mod colons;
 pub mod commandement;
 pub mod constructions;
 pub mod controle;
@@ -63,6 +65,7 @@ pub mod navires;
 #[cfg(feature = "profilage")]
 pub mod profilage;
 pub mod reseau;
+pub mod ressenti;
 pub mod routes;
 pub mod sante;
 pub mod sauvegarde;

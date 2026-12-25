@@ -38,6 +38,7 @@ use beta1_common::tile::sections::GRID;
 use super::{Etat, ProchainZombie, Zombie, Zombies};
 use crate::app::Tick;
 use crate::catalogue::{Catalogue, IdZombie};
+use crate::colons::{ColonZombifie, Colonies};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::routes::grille::Grille;
 use crate::tiles::terrain::{self, P_BATI};
@@ -198,11 +199,11 @@ pub fn percevoir(
     (horloge, meteo): (Res<Horloge>, Res<Meteo>),
     actives: Res<TilesActives>,
     bruits: Res<Bruits>,
-    unites: Query<(&Unite, &Mobile)>,
+    (unites, colonies): (Query<(&Unite, &Mobile)>, Res<Colonies>),
     mut tiles: Query<(&TileActive, &mut Zombies)>,
 ) {
     let h = humains(&unites);
-    if h.is_empty() && bruits.0.is_empty() {
+    if h.is_empty() && bruits.0.is_empty() && colonies.est_vide() {
         return;
     }
     let g = grille(&actives, &tiles);
@@ -212,10 +213,14 @@ pub fn percevoir(
     let lots = bevy::ecs::batching::BatchingStrategy::fixed(1);
     tiles.par_iter_mut().batching_strategy(lots).for_each(|(tile, mut z)| {
         let centre = Pos { tile: tile.id, local: [0.0; 2] };
-        // Humains assez près de la tile pour être vus : (numéro, position, vecteur depuis le centre).
+        // Humains assez près de la tile pour être vus : (numéro, position, vecteur depuis le centre). Les
+        // colons sont derrière la porte de leur logement, sans numéro : les unités passent avant.
+        let des_colons = colonies.portes_autour(tile.id).filter(|_| !z.liste.is_empty()).map(|(_, p)| (u32::MAX, p));
         let proches: Vec<(u32, Pos, [f32; 2])> = h
             .iter()
-            .filter_map(|&(n, p)| {
+            .copied()
+            .chain(des_colons)
+            .filter_map(|(n, p)| {
                 let v = centre.vector_to(p);
                 (v[0].abs() < 500.0 + portee && v[1].abs() < 500.0 + portee).then_some((n, p, v))
             })
@@ -431,16 +436,17 @@ pub fn contacts(
     }
 }
 
-/// Les humains zombifiés se relèvent, en chasse, là où ils sont tombés.
+/// Les humains zombifiés, unités puis colons, se relèvent, en chasse, là où ils sont tombés.
 pub fn relever(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     actives: Res<TilesActives>,
-    mut lus: MessageReader<Zombification>,
+    (mut unites, mut colons): (MessageReader<Zombification>, MessageReader<ColonZombifie>),
     mut prochain: ResMut<ProchainZombie>,
     mut tiles: Query<(&TileActive, &mut Zombies)>,
 ) {
-    for z in lus.read() {
+    let colons = colons.read().map(|x| Zombification { pos: x.pos, genre: x.genre });
+    for z in unites.read().copied().chain(colons) {
         let Some((_, mut zs)) = actives.0.get(&z.pos.tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
         let Some(k) = terrain::case(z.pos.local) else { continue };
         let tz = &catalogue.zombies()[z.genre.0 as usize];

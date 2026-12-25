@@ -40,7 +40,7 @@ fn monde(threads: usize) -> App {
     let e = a.world().resource::<TilesActives>().0[&T];
     let mut t = a.world_mut().get_mut::<TileActive>(e).unwrap();
     Arc::make_mut(&mut t.terrain).batiments =
-        Arc::new(vec![Batiment { id: BATIMENT, porte: PORTE, capacite: CAPACITE }]);
+        Arc::new(vec![Batiment { id: BATIMENT, porte: PORTE, capacite: CAPACITE, plancher: 0 }]);
     sans_zombies(&mut a);
     a
 }
@@ -215,7 +215,8 @@ fn combat_interieur_deterministe_et_sauvegarde() {
 fn agrandir(a: &mut App) {
     let e = a.world().resource::<TilesActives>().0[&T];
     let mut t = a.world_mut().get_mut::<TileActive>(e).unwrap();
-    Arc::make_mut(&mut t.terrain).batiments = Arc::new(vec![Batiment { id: BATIMENT, porte: PORTE, capacite: 10 }]);
+    Arc::make_mut(&mut t.terrain).batiments =
+        Arc::new(vec![Batiment { id: BATIMENT, porte: PORTE, capacite: 10, plancher: 0 }]);
 }
 
 /// `n` zombies en chasse, à une quarantaine de mètres du chef du groupe.

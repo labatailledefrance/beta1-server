@@ -45,6 +45,7 @@ use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::navires::{Nage, Navire};
 use crate::unites::{Etape, EtapeAppro, EtapeRavitaillement, Mobile, Ordre, Unite};
+use crate::zombies::presence::Presence;
 
 mod batis;
 pub mod chantiers;
@@ -87,8 +88,8 @@ pub struct Depot {
     pub sol: bool,
     /// Dépôt d'une mairie (stocks des lieux, LOCATIONS.md) : utilisable seulement reprise.
     pub mairie: bool,
-    /// Utilisable : toujours, sauf une mairie, tant que des zombies sont dans son rayon ou
-    /// que sa tile dort ([`reprendre_mairies`]).
+    /// Utilisable : toujours, sauf une mairie, tant que des zombies sont dans son rayon, ou
+    /// que personne ne l'a reprise ([`reprendre_mairies`]).
     pub libre: bool,
     /// Construction bâtie dont c'est le dépôt (son numéro, [`ouvrir_depots`]) : dépôt de carburant ou
     /// de munitions, incinérateur, fosse commune.
@@ -260,13 +261,23 @@ fn retirer(liste: &mut Vec<(IdRessource, f32)>, r: IdRessource, q: f32) -> f32 {
     pris
 }
 
+/// Qui demande une ressource à un dépôt. Dans l'ordre où ils sont servis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Demandeur {
+    /// Unité ou aéronef, par son numéro.
+    Unite(u32),
+    /// Chantier, par son numéro.
+    Chantier(u32),
+    /// Les colons d'une commune (A-15), par son code : leur demande est celle de tous ceux que le tick
+    /// examine.
+    Commune(u32),
+}
+
 /// Demande d'une ressource (phase Logistique, avant [`Service`]).
 #[derive(Message, Debug, Clone, PartialEq)]
 pub struct Demande {
-    /// Numéro du demandeur : unité, aéronef, ou chantier.
-    pub demandeur: u32,
-    /// Le demandeur est un chantier (leurs numéros sont une autre suite).
-    pub chantier: bool,
+    /// Qui demande.
+    pub demandeur: Demandeur,
     /// Où il est.
     pub pos: Pos,
     /// Ressource.
@@ -307,22 +318,23 @@ pub struct Repris {
 /// Ce qu'un dépôt a donné (phase Logistique, après [`Service`]).
 #[derive(Message, Debug, Clone, PartialEq)]
 pub struct Livraison {
-    /// Numéro du demandeur.
-    pub demandeur: u32,
-    /// Le demandeur est un chantier.
-    pub chantier: bool,
+    /// Qui a demandé.
+    pub demandeur: Demandeur,
     /// Ressource donnée (celle de la demande).
     pub ressource: IdRessource,
     /// Quantité donnée, plus de zéro.
     pub quantite: f32,
 }
 
-/// Livraisons de ce tick aux unités et aéronefs (pas aux chantiers), par (demandeur, ressource).
+/// Livraisons de ce tick aux unités et aéronefs, par (numéro, ressource).
 pub fn livrees<'a>(livraisons: impl Iterator<Item = &'a Livraison>) -> BTreeMap<(u32, IdRessource), f32> {
-    livraisons.filter(|l| !l.chantier).fold(BTreeMap::new(), |mut m, l| {
-        *m.entry((l.demandeur, l.ressource)).or_insert(0.0) += l.quantite;
-        m
-    })
+    let mut recues = BTreeMap::new();
+    for l in livraisons {
+        if let Demandeur::Unite(n) = l.demandeur {
+            *recues.entry((n, l.ressource)).or_insert(0.0) += l.quantite;
+        }
+    }
+    recues
 }
 
 /// Une étape de manutention finie (phase Logistique) : le plugin des unités passe à la suivante.
@@ -532,7 +544,7 @@ impl ParTile {
     }
 }
 
-/// Sert les demandes par numéro de demandeur croissant : au premier dépôt à portée qui a la
+/// Sert les demandes dans l'ordre des demandeurs : au premier dépôt à portée qui a la
 /// ressource, sinon au premier véhicule logistique à l'arrêt à portée qui en porte. Dépôts et
 /// véhicules sont rangés par tile : une demande ne regarde que ceux de sa portée.
 #[allow(clippy::too_many_arguments)]
@@ -563,7 +575,7 @@ fn servir(
     if demandes.is_empty() {
         return;
     }
-    demandes.sort_by_key(|d| (d.chantier, d.demandeur));
+    demandes.sort_by_key(|d| d.demandeur);
     let mut liste: Vec<Mut<Depot>> = depots.iter_mut().collect();
     liste.sort_by_key(|d| d.numero);
     let mut vehicules: Vec<_> = mobiles.iter_mut().filter(|(_, m, _)| a_l_arret(m)).collect();
@@ -579,7 +591,7 @@ fn servir(
         let mut donne = 0.0;
         for k in index_depots.autour(d.pos, portee(rayon_depots)) {
             let depot = &mut liste[k];
-            let interdit = !depot.libre || depot.navire.is_some() && d.chantier;
+            let interdit = !depot.libre || depot.navire.is_some() && !matches!(d.demandeur, Demandeur::Unite(_));
             if interdit || depot.pos.distance(d.pos) > portee(depot.rayon) || depot.disponible(d.ressource) <= 0.0 {
                 continue;
             }
@@ -589,7 +601,7 @@ fn servir(
         if donne == 0.0 {
             for k in index_vehicules.autour(d.pos, portee(RAYON_MOBILE)) {
                 let (u, m, c) = &mut vehicules[k];
-                let soi = !d.chantier && u.numero == d.demandeur;
+                let soi = d.demandeur == Demandeur::Unite(u.numero);
                 if soi || m.pos.distance(d.pos) > portee(RAYON_MOBILE) || c.disponible(d.ressource) <= 0.0 {
                     continue;
                 }
@@ -598,12 +610,7 @@ fn servir(
             }
         }
         if donne > 0.0 {
-            livraisons.write(Livraison {
-                demandeur: d.demandeur,
-                chantier: d.chantier,
-                ressource: d.ressource,
-                quantite: donne,
-            });
+            livraisons.write(Livraison { demandeur: d.demandeur, ressource: d.ressource, quantite: donne });
         }
     }
 }
@@ -1008,13 +1015,9 @@ fn suivre_navires(navires: Query<(&Navire, &Nage)>, mut depots: Query<&mut Depot
 const PERIODE_MAIRIES: u64 = crate::app::secondes(1);
 
 /// Une fois par seconde, une mairie est reprise quand sa tile est active et qu'aucun zombie
-/// n'est dans son rayon ; perdue sinon. Ses stocks ne servent qu'une fois reprise.
-fn reprendre_mairies(
-    tick: Res<Tick>,
-    actives: Res<crate::tiles::TilesActives>,
-    zombies: Query<&crate::zombies::Zombies>,
-    mut depots: Query<&mut Depot>,
-) {
+/// n'est dans son rayon ; perdue sinon. Reprise, elle le reste quand sa tile s'endort, tant qu'aucun
+/// zombie n'y vient (A-14). Ses stocks ne servent qu'une fois reprise.
+fn reprendre_mairies(tick: Res<Tick>, presence: Presence, mut depots: Query<&mut Depot>) {
     if !tick.0.is_multiple_of(PERIODE_MAIRIES) {
         return;
     }
@@ -1022,32 +1025,12 @@ fn reprendre_mairies(
         if !d.mairie {
             continue;
         }
-        let active = actives.0.contains_key(&d.pos.tile);
-        let libre = active && !zombie_dans(d.pos, d.rayon, &actives, &zombies);
+        let libre = presence.toujours_tenu(d.pos, d.rayon, d.libre);
         if d.libre != libre {
             info!("mairie {} {}", d.numero, if libre { "reprise" } else { "perdue" });
             d.libre = libre;
         }
     }
-}
-
-/// Un zombie à moins de `rayon` de `p`, dans les tiles actives.
-fn zombie_dans(
-    p: Pos,
-    rayon: f32,
-    actives: &crate::tiles::TilesActives,
-    zombies: &Query<&crate::zombies::Zombies>,
-) -> bool {
-    (-1..=1).any(|dy| {
-        (-1..=1).any(|dx| {
-            let t = beta1_common::geo::TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy };
-            actives
-                .0
-                .get(&t)
-                .and_then(|&e| zombies.get(e).ok())
-                .is_some_and(|z| z.liste.iter().any(|x| p.distance(Pos { tile: t, local: x.local }) < rayon))
-        })
-    })
 }
 
 /// Les plateformes de largage arrivées au sol (D-05) : chacune un dépôt au sol qui porte sa

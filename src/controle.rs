@@ -14,6 +14,7 @@
 //!   (carte des communes gardée pour toute tile qui a été active), et les tas de corps.
 //! - **Mairie reprise** : le dépôt de mairie de la commune est utilisable.
 //! - **Incinérateur** : un incinérateur y est posé, en chantier ou bâti (un par commune).
+//! - **Colons** : ceux qui vivent dans ses logements (A-15).
 //!
 //! Ces totaux informent, rien de plus : ni victoire ni défaite (G-07), le monde tourne jusqu'à
 //! sa remise à zéro (H-07).
@@ -33,6 +34,7 @@ use beta1_common::tile::sections;
 
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
+use crate::colons::Colonies;
 use crate::constructions::Construction;
 use crate::corps::Corps;
 use crate::logistique::{Depot, Incineres};
@@ -258,7 +260,7 @@ fn calculer(
     actives: Res<TilesActives>,
     tiles: Query<(&TileActive, &Zombies)>,
     dedans: Res<ZombiesDedans>,
-    corps: Res<Corps>,
+    (corps, colonies): (Res<Corps>, Res<Colonies>),
     (depots, constructions, incineres): (Query<&Depot>, Query<&Construction>, Res<Incineres>),
     mut controle: ResMut<Controle>,
 ) {
@@ -349,9 +351,16 @@ fn calculer(
         .filter(|x| catalogue.construction(x.genre).is_some_and(crate::constructions::est_incinerateur))
         .filter_map(|x| x.commune)
         .collect();
+    let mut colons = vec![0u32; n];
+    for f in colonies.tiles().flat_map(|(_, h)| h.foyers.values()) {
+        if let Some(k) = c.indice(f.commune) {
+            colons[k] += f.presents;
+        }
+    }
     let communes = (0..n)
         .map(|k| {
             let e = EtatCommune {
+                colons: colons[k],
                 code: c.codes[k],
                 zombies: zombies[k].min(u64::from(u32::MAX)) as u32,
                 corps: cadavres[k].min(u64::from(u32::MAX)) as u32,

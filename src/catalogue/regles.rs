@@ -1,20 +1,29 @@
 //! Règles du jeu qui tiennent en un seul objet du catalogue : le feu (A-06), les gravats (B-02), les
-//! cratères (B-05). Un objet de chaque genre au plus, et un dès qu'un autre objet en a besoin.
+//! cratères (B-05), les colons (A-15). Un objet de chaque genre au plus, et un dès qu'un autre objet en a besoin.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use beta1_common::catalogue::{ReglesCrateres, ReglesFeu, ReglesGravats};
+use beta1_common::catalogue::{ReglesColons, ReglesCrateres, ReglesFeu, ReglesGravats, TypeRessource};
 
 use super::objets::{Objet, RemiseConstruction};
-use super::{Erreurs, Lu};
+use super::{Erreurs, Lu, id_ressource};
 
-/// Règles du feu, des gravats et des cratères.
+/// Règles en un seul objet chacune.
+pub(super) struct Regles {
+    pub(super) feu: Option<ReglesFeu>,
+    pub(super) gravats: Option<ReglesGravats>,
+    pub(super) crateres: Option<ReglesCrateres>,
+    pub(super) colons: Option<ReglesColons>,
+}
+
+/// Règles du feu, des gravats, des cratères et des colons.
 pub(super) fn compiler(
     objets: &BTreeMap<(&'static str, String), Lu>,
+    ressources: &[TypeRessource],
     racine: &Path,
     erreurs: &mut Erreurs,
-) -> (Option<ReglesFeu>, Option<ReglesGravats>, Option<ReglesCrateres>) {
+) -> Regles {
     let feu = seule(
         objets,
         |o| if let Objet::Feu(f) = o { Some(f.compiler()) } else { None },
@@ -37,7 +46,22 @@ pub(super) fn compiler(
         creuse,
         "« crateres » : il en faut un pour les armes qui en creusent",
     );
-    (garder(feu, racine, erreurs), garder(gravats, racine, erreurs), garder(crateres, racine, erreurs))
+    let vivres = objets.values().find_map(|lu| match &lu.objet {
+        Objet::Colons(c) => id_ressource(ressources, &c.vivres, "vivres", &lu.chemin, erreurs),
+        _ => None,
+    });
+    let colons = seule(
+        objets,
+        |o| if let Objet::Colons(c) = o { Some(vivres.map(|v| c.compiler(v))) } else { None },
+        |o| matches!(o, Objet::Scenario(s) if s.navires.iter().any(|n| n.colons > 0)),
+        "« colons » : il en faut un pour les navires qui en embarquent",
+    );
+    Regles {
+        feu: garder(feu, racine, erreurs),
+        gravats: garder(gravats, racine, erreurs),
+        crateres: garder(crateres, racine, erreurs),
+        colons: garder(colons, racine, erreurs).flatten(),
+    }
 }
 
 /// La règle, ou l'erreur rapportée.

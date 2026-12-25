@@ -7,12 +7,13 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
-use beta1_common::geo::TileId;
+use beta1_common::geo::{Pos, TileId};
 use beta1_common::index::{NationalIndex, TileInfo};
+use beta1_common::lieux::{CATEGORIES, Lieu, Lieux};
 use beta1_common::marees::{Constantes, Marees, onde_par_nom};
 use beta1_common::meteo::{Grille, Prevision};
 use beta1_common::protocol::{GenreAlerte, MeteoLocale};
-use beta1_common::tile::codes::{OCC_SEA, OCC_WATER};
+use beta1_common::tile::codes::{OCC_SEA, OCC_WATER, USAGE_RESIDENTIEL};
 use beta1_common::tile::relief::{self, NONE, Nodes};
 use beta1_common::tile::sections::{BITMAP_LEN, CELLS, GRID};
 use beta1_common::tile::{self, Header, Section, SectionId};
@@ -167,26 +168,27 @@ pub fn tile_pistes(t: TileId, pistes: &[([f32; 2], [f32; 2])]) -> Vec<u8> {
 /// tile), hauteur (dm).
 pub type Maison = (u64, [[f32; 2]; 2], u32);
 
-/// Tile d'essai (comme [`tile_essai`]) avec ces bâtiments, par identifiant croissant, sans porte.
-pub fn tile_batiments(t: TileId, maisons: &[Maison]) -> Vec<u8> {
+/// Section des bâtiments : ces maisons d'habitation, par identifiant croissant ; `porte` : une au milieu de
+/// leur mur sud.
+fn section_maisons(maisons: &[Maison], porte: bool) -> Section {
     use beta1_common::codec::Writer;
-    let octets = tile_essai(t);
-    let essai = tile::decode(&octets, true).unwrap();
-    let brut = |id| essai.section(id).unwrap().unwrap();
     let q = |v: f32| (f64::from(v) * tile::QUANT).round() as i64;
-    let centre = |i: usize| (i as f32 + 0.5) * 2.0 - 500.0;
-    let mut franchissable = brut(SectionId::Passable);
     let mut w = Writer::default();
     w.varint(maisons.len() as u64);
     let mut precedent = 0;
     for &(id, [[x0, y0], [x1, y1]], hauteur) in maisons {
         w.varint(id - precedent);
         precedent = id;
-        // Nature, usages, champs présents : la hauteur seule.
-        for o in [0, 0, 0, 2] {
+        // Nature, usages, champs présents : la hauteur, et la porte.
+        for o in [0, USAGE_RESIDENTIEL, 0, if porte { 2 | 64 } else { 2 }] {
             w.u8(o);
         }
         w.varint(u64::from(hauteur));
+        if porte {
+            // Première arête de l'emprise, abscisse en huitièmes de mètre.
+            w.varint(0);
+            w.varint(((x1 - x0) * 4.0) as u64);
+        }
         // Un polygone, un anneau, quatre points.
         for n in [1, 1, 4] {
             w.varint(n);
@@ -197,16 +199,57 @@ pub fn tile_batiments(t: TileId, maisons: &[Maison]) -> Vec<u8> {
             w.svarint(q(c[1]) - y);
             (x, y) = (q(c[0]), q(c[1]));
         }
+    }
+    section(SectionId::Buildings, &w.buf)
+}
+
+/// Section des cases praticables de `franchissable`, celles des maisons en moins.
+fn section_autour(mut franchissable: Vec<u8>, maisons: &[Maison]) -> Section {
+    let centre = |i: usize| (i as f32 + 0.5) * 2.0 - 500.0;
+    for &(_, [[x0, y0], [x1, y1]], _) in maisons {
         for k in (0..CELLS).filter(|k| (x0..x1).contains(&centre(k % GRID)) && (y0..y1).contains(&centre(k / GRID))) {
             franchissable[k >> 3] &= !(1 << (k & 7));
         }
     }
+    section(SectionId::Passable, &franchissable)
+}
+
+/// Tile d'essai (comme [`tile_essai`]) avec ces bâtiments, par identifiant croissant, sans porte.
+pub fn tile_batiments(t: TileId, maisons: &[Maison]) -> Vec<u8> {
+    let octets = tile_essai(t);
+    let essai = tile::decode(&octets, true).unwrap();
+    let brut = |id| essai.section(id).unwrap().unwrap();
     tile::encode(
         &essai.header,
         &[
-            section(SectionId::Buildings, &w.buf),
-            section(SectionId::Passable, &franchissable),
+            section_maisons(maisons, false),
+            section_autour(brut(SectionId::Passable), maisons),
             section(SectionId::Occupation, &brut(SectionId::Occupation)),
+        ],
+    )
+}
+
+/// Tile côtière ([`tile_cote`]), toute dans la commune `commune` ; ces maisons y sont des logements, leur
+/// porte au sud.
+pub fn tile_village(t: TileId, maisons: &[Maison], commune: u32) -> Vec<u8> {
+    use beta1_common::codec::Writer;
+    let octets = tile_cote(t);
+    let cote = tile::decode(&octets, true).unwrap();
+    let brut = |id| cote.section(id).unwrap().unwrap();
+    let mut communes = Writer::default();
+    communes.varint(1);
+    for v in [u64::from(commune), CELLS as u64, 100] {
+        communes.varint(v);
+    }
+    communes.bytes(&vec![0; BITMAP_LEN]);
+    tile::encode(
+        &cote.header,
+        &[
+            section(SectionId::Relief, &brut(SectionId::Relief)),
+            section_maisons(maisons, true),
+            section_autour(brut(SectionId::Passable), maisons),
+            section(SectionId::Occupation, &brut(SectionId::Occupation)),
+            section(SectionId::Communes, &communes.buf),
         ],
     )
 }
@@ -332,6 +375,15 @@ pub fn marees_cote(racine: &Path, amplitudes: &[(TileId, u16)]) {
     let manifeste = std::fs::read_to_string(racine.join("MANIFESTE")).unwrap();
     std::fs::write(racine.join("MANIFESTE"), format!("{manifeste}marees {}\n", &blake3::hash(&b).to_hex()[..16]))
         .unwrap();
+}
+
+/// Écrit `lieux.bin` : des lieux d'une même catégorie.
+pub fn ecrire_lieux(racine: &Path, categorie: &str, positions: &[Pos]) {
+    let categorie = CATEGORIES.iter().position(|c| *c == categorie).unwrap() as u8;
+    let lieu = |(k, &pos): (usize, &Pos)| Lieu { categorie, pos, nom: format!("Lieu {k}") };
+    let lieux = Lieux::new(positions.iter().enumerate().map(lieu).collect()).unwrap();
+    let b = lieux.encode(|x| compress_to_vec(x, CompressionLevel::Fastest));
+    std::fs::write(racine.join("lieux.bin"), b).unwrap();
 }
 
 /// Écrit `index.bin` et le MANIFESTE qui annonce son empreinte.

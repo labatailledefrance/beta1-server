@@ -155,7 +155,7 @@ impl CarteMarine {
                 .collect();
             parts.into_iter().flat_map(|x| x.join().unwrap_or_default()).collect()
         });
-        let mut cotes = HashMap::with_capacity(lues.len());
+        let (mut cotes, mut rives) = (HashMap::with_capacity(lues.len()), Vec::new());
         for (t, m) in lues {
             match m {
                 Some(m) if m.iter().all(|&s| s == PROFONDE) => {}
@@ -164,23 +164,26 @@ impl CarteMarine {
                 }
                 _ => {
                     fermees.insert(t);
+                    rives.push(t);
                 }
             }
         }
-        CarteMarine::finir(cotes, fermees, monde, threads)
+        CarteMarine::finir(cotes, (fermees, &rives), monde, threads)
     }
 
-    /// Mesure les écarts aux dangers, une fois toutes les sondes connues.
+    /// Mesure les écarts aux dangers, une fois toutes les sondes connues. Les `rives` sont les tiles
+    /// fermées qui ont de la mer, moins large qu'une maille : la grève suit leur bord, et la pleine mer
+    /// commence dans la tile voisine.
     fn finir(
         sondes: HashMap<TileId, Box<Mailles>>,
-        fermees: HashSet<TileId>,
+        (fermees, rives): (HashSet<TileId>, &[TileId]),
         monde: Option<Monde>,
         threads: usize,
     ) -> CarteMarine {
         // Les tiles côtières, et celles de pleine mer à portée d'un danger : leur fond n'est pas
         // connu, mais on ne longe pas des cailloux comme on traverse un océan.
         let portee = (i32::from(LARGE) + COTE as i32 - 1) / COTE as i32;
-        let voisines = sondes.keys().flat_map(|t| {
+        let voisines = sondes.keys().chain(rives).flat_map(|t| {
             (-portee..=portee).flat_map(move |i| (-portee..=portee).map(move |j| TileId { ix: t.ix + i, iy: t.iy + j }))
         });
         let mut tiles: Vec<TileId> = voisines.filter(|t| !fermees.contains(t)).collect();
@@ -216,7 +219,7 @@ impl CarteMarine {
     /// Carte écrite à la main (essais) : tiles côtières et tiles fermées.
     pub fn a_la_main(cotes: impl IntoIterator<Item = (TileId, Mailles)>, fermees: &[TileId]) -> CarteMarine {
         let cotes = cotes.into_iter().map(|(t, m)| (t, Box::new(m))).collect();
-        CarteMarine::finir(cotes, fermees.iter().copied().collect(), None, 1)
+        CarteMarine::finir(cotes, (fermees.iter().copied().collect(), &[]), None, 1)
     }
 
     /// Nombre de tiles côtières et de tiles fermées.
@@ -384,6 +387,19 @@ mod tests {
         let Nature::Cote(y) = c.nature(t(99)) else { panic!() };
         assert_eq!((y.sondes[0], y.ecarts[COTE - 1], y.ecarts[0]), (PROFONDE, 1, 20));
         assert_eq!(c.nature(t(95)), Nature::Large);
+    }
+
+    /// La grève suit le bord d'une tile : fermée, elle n'a pas de sonde, mais la mer qui la touche se
+    /// sait près de la terre.
+    #[test]
+    fn une_rive_sans_sonde_est_un_danger() {
+        let t = |iy| TileId { ix: 100, iy };
+        let rive = t(6800);
+        let c = CarteMarine::finir(HashMap::new(), (HashSet::from([rive]), &[rive]), None, 1);
+        assert_eq!(c.nature(rive), Nature::Fermee);
+        let Nature::Cote(x) = c.nature(t(6799)) else { panic!("la mer au sud longe la rive") };
+        assert_eq!((x.sondes[0], x.ecarts[19 * COTE], x.ecarts[0]), (PROFONDE, 1, 20));
+        assert_eq!(c.nature(t(6797)), Nature::Large);
     }
 
     #[test]

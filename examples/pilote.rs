@@ -399,9 +399,9 @@ impl Monde {
             | ServerMessage::Votes { .. }
             | ServerMessage::AccuseDemande { .. }
             | ServerMessage::Dissuasion(_) => {}
-            ServerMessage::Degats { tick, .. } | ServerMessage::Coupures { tick, .. } => {
-                self.tick = self.tick.max(tick)
-            }
+            ServerMessage::Degats { tick, .. }
+            | ServerMessage::Coupures { tick, .. }
+            | ServerMessage::Habitants { tick, .. } => self.tick = self.tick.max(tick),
             ServerMessage::Feux { tick, tiles } => {
                 self.tick = self.tick.max(tick);
                 for t in tiles {

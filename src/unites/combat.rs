@@ -904,8 +904,7 @@ pub fn demander_munitions(
                 }
                 let manque = (dotation - porte).min((dotation as f32 * REAPPRO).ceil().max(1.0) as u32);
                 demandes.write(crate::logistique::Demande {
-                    demandeur: numero,
-                    chantier: false,
+                    demandeur: crate::logistique::Demandeur::Unite(numero),
                     portee: 0.0,
                     pos,
                     ressource: x.ressource,

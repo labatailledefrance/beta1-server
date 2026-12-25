@@ -57,7 +57,7 @@ use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{AeronefInitial, Catalogue, Gabarit, IdAeronef, TypeAeronef, TypeBombe};
 use crate::constructions::{Construction, ConstructionsEnAttente};
 use crate::etat::Inscrire;
-use crate::logistique::{Cargaison, Demande, Depot, EtapeFinie, Livraison, Rendu, Repris, Service};
+use crate::logistique::{Cargaison, Demande, Demandeur, Depot, EtapeFinie, Livraison, Rendu, Repris, Service};
 use crate::navires::{Nage, Navire, Transborde};
 use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case, places_a_pied};
 use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives, autour};
@@ -634,6 +634,15 @@ fn porte_du_nucleaire(catalogue: &Catalogue, a: &Aeronef, emport: &Emport) -> bo
     bombe_de(catalogue, a, emport).is_some_and(|b| b.nucleaire.is_some())
 }
 
+/// Le navire de numéro `n` a un pont d'envol pour cet aéronef : tout pont pour un hélicoptère, celui d'un
+/// porte-avions pour un avion embarqué.
+fn pont_accueille(catalogue: &Catalogue, navires: &Query<&Navire>, genre: IdAeronef, n: u32) -> bool {
+    let Some(aeronef) = catalogue.aeronef(genre) else { return false };
+    let navire = navires.iter().find(|x| x.numero == n).and_then(|x| catalogue.navire(x.genre));
+    let pont = navire.and_then(|t| t.pont.as_ref());
+    pont.is_some_and(|p| aeronef.voilure_fixe.as_ref().is_none_or(|f| f.embarque && p.avions))
+}
+
 /// Applique les ordres reçus aux aéronefs, dans l'ordre de réception ; le reste est aux unités.
 #[allow(clippy::type_complexity)]
 fn appliquer_ordres(
@@ -727,15 +736,7 @@ fn appliquer_ordres(
                 **ordre = if charge { OrdreVol::Larguer { de, a: fin } } else { OrdreVol::Tenir };
                 continue;
             }
-            let voilure_tournante = catalogue.aeronef(a.genre).is_some_and(|t| t.voilure_fixe.is_none());
-            let embarque = catalogue.aeronef(a.genre).and_then(|t| t.voilure_fixe.as_ref()).is_some_and(|f| f.embarque);
-            // Un pont d'envol qui l'accueille : tout pont pour un hélicoptère, celui d'un
-            // porte-avions pour un avion embarqué.
-            let a_un_pont = |n: u32| {
-                let navire = navires.iter().find(|x| x.numero == n);
-                let pont = navire.and_then(|x| catalogue.navire(x.genre)).and_then(|t| t.pont.as_ref());
-                pont.is_some_and(|p| voilure_tournante || embarque && p.avions)
-            };
+            let a_un_pont = |n: u32| pont_accueille(&catalogue, &navires, a.genre, n);
             let nouveau = match o.consigne {
                 Consigne::Tenir => OrdreVol::Tenir,
                 Consigne::Rejoindre { but } => OrdreVol::Poser { but },
@@ -768,6 +769,7 @@ fn appliquer_ordres(
                 | Consigne::Transvaser { .. }
                 | Consigne::Depanner { .. }
                 | Consigne::Eteindre { .. }
+                | Consigne::Installer { .. }
                 | Consigne::Deteler
                 | Consigne::Parcourir(_)
                 | Consigne::Armer { .. } => continue,
@@ -1394,8 +1396,7 @@ fn demander_plein(
         let manque = (t.reservoir - r.0).min(t.debit_plein * PERIODE as f32 * DT);
         if manque > 0.0 {
             demandes.write(Demande {
-                demandeur: a.numero,
-                chantier: false,
+                demandeur: Demandeur::Unite(a.numero),
                 portee: 0.0,
                 pos: v.pos,
                 ressource: t.carburant,
@@ -1432,8 +1433,7 @@ fn demander_bombes(
         };
         if e.nombre < n {
             demandes.write(Demande {
-                demandeur: a.numero,
-                chantier: false,
+                demandeur: Demandeur::Unite(a.numero),
                 portee: 0.0,
                 pos: v.pos,
                 ressource: tb.munition,

@@ -25,6 +25,9 @@
 //!
 //! **Fosse commune pleine** (A-16) : tant que des équipes y sont affectées, sans plus rien à y faire.
 //!
+//! **Colonie menacée, colonie affamée** (A-15) : une alerte par commune, dont le numéro est le code :
+//! des zombies dans la tile d'un logement ou à côté ; des colons qui manquent de vivres ou d'eau.
+//!
 //! **Vote ouvert, explosion nucléaire, pont détruit** (H-04, G-05, B-05) : le vote jusqu'à sa
 //! clôture, les deux autres [`NOUVELLE`] après l'événement.
 //!
@@ -47,6 +50,8 @@ use crate::aeronefs::Vol;
 use crate::aeronefs::avion::Avion;
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
+use crate::colonisation::Menaces;
+use crate::colons::Colonies;
 use crate::constructions::Construction;
 use crate::constructions::vie::Detruites;
 use crate::dissuasion::Votes;
@@ -251,7 +256,7 @@ fn relever(
     (unites, avaries, surprises, flammes): (Query<EtatAlerte>, Res<Avaries>, Res<Surprises>, Res<Flammes>),
     avions: Query<(&Aeronef, &Vol, &Avion)>,
     (constructions, detruites): (Query<&Construction>, Res<Detruites>),
-    (depots, ordres): (Query<&Depot>, Query<&Ordre>),
+    (depots, ordres, colonies, menaces): (Query<&Depot>, Query<&Ordre>, Res<Colonies>, Res<Menaces>),
     (votes, nucleaires, ponts, routes): (Res<Votes>, Res<Nucleaires>, Res<Ponts>, Res<Routes>),
     mut alertes: ResMut<Alertes>,
 ) {
@@ -268,6 +273,8 @@ fn relever(
     faits.extend(bloques.map(|(a, v, _)| (a.numero, GenreAlerte::PisteBloquee, v.pos)));
     faits.extend(des_constructions(tick.0, constructions.iter(), &detruites));
     faits.extend(des_fosses(&depots, &ordres));
+    faits.extend(menaces.0.iter().map(|(commune, p)| (*commune, GenreAlerte::ColonieMenacee, *p)));
+    faits.extend(colonies.penuries(tick.0).map(|(commune, p)| (commune, GenreAlerte::ColonieAffamee, p)));
     faits.extend(nouvelles(tick.0, &votes, &nucleaires, &ponts, &routes));
     let avant = &alertes.liste;
     let vue = |(unite, genre, pos): Fait| match avant.binary_search_by_key(&(unite, genre), |a| (a.unite, a.genre)) {

@@ -42,7 +42,7 @@ use crate::app::{DT, Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::explosions::{Eclair, Explosion, perte};
-use crate::logistique::{Demande, Livraison, Service};
+use crate::logistique::{Demande, Demandeur, Livraison, Service};
 use crate::tiles::terrain::places_a_pied;
 use crate::tiles::{TileActive, TilesActives};
 use crate::unites::{Deplacement, Deploiement, Intention, Mobile, OrdreJoueur, ReceptionOrdres, Unite};
@@ -369,8 +369,7 @@ fn demander_plein(
         let manque = (t.reservoir - c.litres).min(t.debit_plein * PERIODE as f32 * DT);
         if manque > 0.0 {
             demandes.write(Demande {
-                demandeur: u.numero,
-                chantier: false,
+                demandeur: Demandeur::Unite(u.numero),
                 portee: 0.0,
                 pos: m.pos,
                 ressource: t.carburant,

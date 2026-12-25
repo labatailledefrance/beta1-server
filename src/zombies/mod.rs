@@ -46,6 +46,7 @@ pub mod feu;
 mod instantane;
 pub mod migration;
 pub mod placement;
+pub mod presence;
 pub mod rangees;
 pub mod stocks;
 
@@ -320,7 +321,8 @@ impl Plugin for ZombiesPlugin {
                     .chain()
                     .in_set(Phase::Combat)
                     .after(crate::unites::combat::Tirs)
-                    .after(crate::incendies::Propagation),
+                    .after(crate::incendies::Propagation)
+                    .before(crate::colons::Assauts),
             )
             .add_systems(
                 FixedUpdate,
@@ -328,7 +330,8 @@ impl Plugin for ZombiesPlugin {
                     .chain()
                     .in_set(Phase::Nettoyage)
                     .after(crate::unites::Pertes)
-                    .after(crate::unites::Deceder),
+                    .after(crate::unites::Deceder)
+                    .after(crate::colons::Zombifications),
             );
     }
 }

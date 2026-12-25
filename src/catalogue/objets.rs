@@ -20,6 +20,7 @@ use serde::Deserialize;
 mod abri;
 mod arbres;
 mod bombes;
+mod colons;
 mod combustibles;
 mod constructions;
 mod crateres;
@@ -37,6 +38,7 @@ mod vue;
 pub use abri::Abri;
 pub use arbres::{ChuteArbre, Essence, EssencePeuplement, ModeleArbre, Peuplement, SousEtage};
 pub use bombes::{ArmeNucleaire, Balistique, Bombe, Charge, Eclats};
+pub use colons::{Colons, ParametresColons};
 pub use combustibles::Combustible;
 pub use constructions::{
     CategorieConstruction, Construction, EmplacementAvion, FosseCommune, GabaritAvion, HopitalCampagne, Incinerateur,
@@ -93,6 +95,8 @@ pub enum Objet {
     /// Règles des cratères des explosions au sol (B-05) : un objet de ce genre, dès qu'une arme en
     /// creuse.
     Crateres(Crateres),
+    /// Règles des colons (A-15) : un objet de ce genre, dès qu'un navire d'un scénario en embarque.
+    Colons(Colons),
     /// Essence d'arbre : ses modèles, le souffle qui l'abat (B-04, G-05).
     Essence(Essence),
     /// Peuplement : les arbres d'une classe de végétation, et leur densité (B-04).
@@ -145,6 +149,7 @@ impl Objet {
             Objet::Feu(_) => "feu",
             Objet::Gravats(_) => "gravats",
             Objet::Crateres(_) => "crateres",
+            Objet::Colons(_) => "colons",
             Objet::Essence(_) => "essence",
             Objet::Peuplement(_) => "peuplement",
             Objet::Construction(_) => "construction",
@@ -178,6 +183,7 @@ impl Objet {
             Objet::Feu(f) => f.verifier(erreurs),
             Objet::Gravats(g) => g.verifier(erreurs),
             Objet::Crateres(c) => c.verifier(erreurs),
+            Objet::Colons(c) => c.parametres.verifier(erreurs),
             Objet::Essence(e) => e.verifier(erreurs),
             Objet::Peuplement(p) => p.verifier(erreurs),
             Objet::Construction(c) => c.verifier(erreurs),
@@ -566,6 +572,10 @@ pub struct NavirePose {
     /// sur son pont d'envol ; les navettes ne la débarquent pas.
     #[serde(default)]
     pub aviation: std::collections::BTreeMap<String, f64>,
+    /// Colons à bord (A-15), dans la limite des places de passagers du navire : ils débarquent par un
+    /// port repris.
+    #[serde(default)]
+    pub colons: u16,
 }
 
 /// Aéronef posé au départ, sur la case libre la plus proche du point.

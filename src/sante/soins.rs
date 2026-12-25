@@ -7,11 +7,10 @@ use bevy::prelude::*;
 use beta1_common::catalogue::ReglesSante;
 use beta1_common::geo::Pos;
 
-use super::{Blessure, H, HOPITAL_FIXE, HopitauxFixes, Lue, PERIODE, Personne, Registre, creneau, zombie_a_moins_de};
+use super::{Blessure, H, HOPITAL_FIXE, HopitauxFixes, Lue, PERIODE, Personne, Registre, creneau};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
-use crate::tiles::TilesActives;
-use crate::zombies::Zombies;
+use crate::zombies::presence::Presence;
 
 /// Hôpitaux en service : (numéro, position, rayon, lits).
 pub(super) fn hopitaux(
@@ -19,8 +18,7 @@ pub(super) fn hopitaux(
     r: &ReglesSante,
     fixes: &HopitauxFixes,
     constructions: &Query<&Construction>,
-    actives: &TilesActives,
-    zombies: &Query<&Zombies>,
+    presence: &Presence,
 ) -> Vec<(u32, Pos, f32, u16)> {
     let mut v: Vec<(u32, Pos, f32, u16)> = Vec::new();
     let mut liste: Vec<&Construction> = constructions.iter().filter(|c| c.batie()).collect();
@@ -34,7 +32,7 @@ pub(super) fn hopitaux(
     if lits > 0 {
         for (k, &p) in fixes.0.iter().enumerate() {
             // Un hôpital fixe opère dans une tile active, sans zombie autour.
-            if actives.0.contains_key(&p.tile) && !zombie_a_moins_de(p, r.rayon_tenu, actives, zombies) {
+            if presence.tenu(p, r.rayon_tenu) {
                 v.push((k as u32 | HOPITAL_FIXE, p, r.rayon_hopital, lits));
             }
         }

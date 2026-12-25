@@ -2169,7 +2169,7 @@ type = "roulier"
 cap = 90.0
 nom = "allier"
 nom_affiche = "Allier"
-stocks = { "f-34" = 900000.0, "rations-de-combat" = 200000.0, "eau-potable" = 300000.0, "materiel-medical" = 20000.0, "medicaments" = 5000.0, "sang-et-produits-sanguins" = 500.0, "vetements-chauds" = 15000.0, "couvertures" = 15000.0, "batteries-et-piles" = 5000.0, "pieces-detachees" = 20000.0, "lubrifiants-et-liquides-techniques" = 2000.0 }
+stocks = { "f-34" = 900000.0, "rations-de-combat" = 200000.0, "vivres-frais-et-en-vrac" = 300000.0, "eau-potable" = 300000.0, "materiel-medical" = 20000.0, "medicaments" = 5000.0, "sang-et-produits-sanguins" = 500.0, "vetements-chauds" = 15000.0, "couvertures" = 15000.0, "batteries-et-piles" = 5000.0, "pieces-detachees" = 20000.0, "lubrifiants-et-liquides-techniques" = 2000.0 }
 
 # Ravitaillement : matériaux du génie. Débarqué par navette une fois pris ce qu'il y a d'unités à bord.
 [[scenario.navires]]
@@ -2181,6 +2181,28 @@ cap = 90.0
 nom = "adour"
 nom_affiche = "Adour"
 stocks = { "gabions-hesco" = 4000.0, "elements-en-beton-prefabriques" = 120.0, "sacs-de-sable" = 100000.0, "barbeles-et-piquets" = 30000.0, "bois" = 200000.0, "tentes-et-filets-de-camouflage" = 1000.0, "materiaux-de-construction" = 300000.0 }
+
+# Premiers colons (A-15), à installer autour d'un port repris (ordre « Installer »). Nombre : hypothèse
+# (D-06).
+[[scenario.navires]]
+zone = "LAMB93"
+x = 122300.0
+y = 6823700.0
+type = "ferry"
+cap = 90.0
+nom = "anjou"
+nom_affiche = "Anjou"
+colons = 2400
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 121500.0
+y = 6823700.0
+type = "ferry"
+cap = 90.0
+nom = "touraine"
+nom_affiche = "Touraine"
+colons = 2400
 
 # Dépôt de largage de la FOB Ouessant (2026-12-15) : de quoi larguer en continu vers la
 # métropole dès le départ, derrière les deux emplacements des A400M. Le premier de la liste :

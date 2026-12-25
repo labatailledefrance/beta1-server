@@ -212,6 +212,8 @@ pub struct Instantane {
     pub degats: Arc<ParTile<beta1_common::protocol::DegatsTile>>,
     /// Cratères et ponts touchés, avec leur version (B-05).
     pub coupures: Arc<ParTile<beta1_common::protocol::CoupuresTile>>,
+    /// Logements des colons (A-15), les ticks où ils sont envoyés, avec leur version.
+    pub habitants: Option<Arc<HabitantsVus>>,
     /// Votes en cours et récents (H-04), à leur version.
     pub votes: Arc<crate::dissuasion::Votes>,
     /// Votants possibles : les adresses connectées.
@@ -363,6 +365,19 @@ pub fn coupures_vues(inst: &Instantane, centre: Pos, envoyes: &mut BTreeMap<Tile
     let limites = (budgets::budgets().coupures, MAX_TILES_COUPURES);
     let tiles = tiles_changees(&inst.coupures, centre, RAYON_COUPURES, limites, CoupuresTile::taille, envoyes)?;
     Some(ServerMessage::Coupures { tick: inst.tick, tiles })
+}
+
+/// Logements des colons de chaque tile qui en a eu : (version, état).
+pub type HabitantsVus = ParTile<beta1_common::protocol::HabitantsTile>;
+
+/// Logements des colons de l'instantané à moins de `RAYON_HABITANTS` de `centre` qui ont changé depuis
+/// l'envoi au client (`envoyes`), les plus proches d'abord, dans le budget (A-15).
+pub fn habitants_vus(inst: &Instantane, centre: Pos, envoyes: &mut BTreeMap<TileId, u64>) -> Option<ServerMessage> {
+    use beta1_common::protocol::{HabitantsTile, MAX_TILES_HABITANTS, RAYON_HABITANTS};
+    let limites = (budgets::budgets().habitants, MAX_TILES_HABITANTS);
+    let etats = inst.habitants.as_ref()?;
+    let tiles = tiles_changees(etats, centre, RAYON_HABITANTS, limites, HabitantsTile::taille, envoyes)?;
+    Some(ServerMessage::Habitants { tick: inst.tick, tiles })
 }
 
 /// Dépôts de l'instantané à portée de la vue (`centre`), s'ils diffèrent de ceux déjà envoyés.
@@ -1217,12 +1232,13 @@ struct Client {
     controle: SuiviControle,
     /// Organigramme.
     organigramme: SuiviOrganigramme,
-    /// Versions envoyées, par tile : feu, corps, constructions, dégâts, coupures.
+    /// Versions envoyées, par tile : feu, corps, constructions, dégâts, coupures, logements.
     feux: BTreeMap<TileId, u64>,
     corps: BTreeMap<TileId, u64>,
     constructions: BTreeMap<TileId, u64>,
     degats: BTreeMap<TileId, u64>,
     coupures: BTreeMap<TileId, u64>,
+    habitants: BTreeMap<TileId, u64>,
     /// Dépôts envoyés.
     depots: Option<Vec<DepotVue>>,
     /// Explosions nucléaires envoyées.
@@ -1263,6 +1279,7 @@ impl Client {
             constructions: BTreeMap::new(),
             degats: BTreeMap::new(),
             coupures: BTreeMap::new(),
+            habitants: BTreeMap::new(),
             depots: None,
             nucleaires: 0,
             cargaisons: BTreeMap::new(),
@@ -1333,6 +1350,7 @@ impl Client {
         messages.push(corps_vus(inst, centre, &mut self.corps));
         messages.push(constructions_vues(inst, centre, &mut self.constructions));
         messages.push(coupures_vues(inst, centre, &mut self.coupures));
+        messages.push(habitants_vus(inst, centre, &mut self.habitants));
         messages.push(depots_vus(inst, centre, &mut self.depots));
         // Dégâts : toutes les 2 s, comme les feux (16 ko/s au plus).
         if inst.tick.is_multiple_of(PERIODE_DENSITES) {

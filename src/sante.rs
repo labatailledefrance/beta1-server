@@ -32,7 +32,7 @@
 //!   proche ([`crate::unites::but_voulu`]) jusqu'à retrouver un moral suffisant. Les traits de son régiment
 //!   ([`beta1_common::catalogue::Regiment`]) réduisent ses pertes de moral et son seuil.
 //! - **Usure** : le combat, les pertes et les corps la font monter ; elle ne baisse qu'au
-//!   repos en **tile sûre** ([`tile_sure`]). Au-delà d'un seuil, la personne devient **blessé
+//!   repos en **tile sûre** ([`Presence::sure`]). Au-delà d'un seuil, la personne devient **blessé
 //!   psychique** : inapte, il ne guérit qu'en tile sûre, puis revient juste sous le seuil.
 //! - **Blessures** : jamais des zombies, qui contaminent : éclats d'obus amis, souffle, feu et
 //!   effondrements ([`crate::unites::flammes`]), accidents de chantier et de véhicule. Légère : la personne est diminuée jusqu'à être soignée
@@ -84,11 +84,12 @@ use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
 use crate::corps::Corps;
 use crate::etat::Inscrire;
-use crate::logistique::{Demande, Depot, Livraison, Service};
+use crate::logistique::{Demande, Demandeur, Depot, Livraison, Service};
 use crate::meteo::{Horloge, Meteo};
+use crate::ressenti::{COUVERTURE, HEURE, VETEMENTS, chauffe_jusqua, froid_brut};
 use crate::tiles::{Donnees, TilesActives};
 use crate::unites::{ABord, Dedans, EtapeCorps, Feu, Mobile, Ordre, Unite};
-use crate::zombies::{Stocks, Zombies};
+use crate::zombies::presence::Presence;
 use soins::{Patient, hopitaux, operations, soigner};
 
 /// Période de la mise à jour des jauges (ticks) : 1 s.
@@ -123,14 +124,8 @@ pub const CASE_RISQUE: f32 = 100.0;
 pub const CASES_RISQUE: usize = 10;
 /// Rayon où une personne en débandade cherche ce qui la menace (m).
 const RAYON_MENACE: f32 = 150.0;
-/// Bit de [`Sante::equipement`] : vêtements chauds.
-pub const VETEMENTS: u8 = 1;
-/// Bit de [`Sante::equipement`] : couverture.
-pub const COUVERTURE: u8 = 2;
 /// Bit des hôpitaux fixes dans le numéro d'hôpital (les autres : constructions).
 const HOPITAL_FIXE: u32 = 1 << 31;
-/// Une heure de jeu en secondes : les taux du catalogue sont par heure.
-const HEURE: f32 = 3600.0;
 
 /// Blessure d'une personne (A-18).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -508,6 +503,11 @@ pub struct HopitauxFixes(pub Vec<Pos>);
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MiseAJour;
 
+/// Demandes des personnes aux dépôts (phase Logistique, avant [`Service`]) : les dernières du tick, sauf
+/// celles des colons.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Demandes;
+
 /// Collecte des événements : après les pertes de ce tick.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Collecte;
@@ -540,6 +540,7 @@ impl Plugin for SantePlugin {
                 FixedUpdate,
                 demander
                     .in_set(Phase::Logistique)
+                    .in_set(Demandes)
                     .after(crate::vehicules::PleinsVehicules)
                     .after(crate::unites::combat::demander_munitions)
                     .after(crate::constructions::DemandesChantiers)
@@ -567,15 +568,8 @@ impl Plugin for SantePlugin {
 
 /// Positions des hôpitaux fixes : lieux de la catégorie « hopitaux » de la publication.
 fn hopitaux_fixes(app: &App) -> Vec<Pos> {
-    let Some(categorie) = beta1_common::lieux::CATEGORIES.iter().position(|c| *c == "hopitaux") else {
-        return Vec::new();
-    };
-    let racine = app.world().get_resource::<Donnees>().and_then(|d| d.0.clone()).map(|p| p.racine.clone());
-    let Some(Ok(octets)) = racine.map(|r| std::fs::read(r.join("lieux.bin"))) else { return Vec::new() };
-    match beta1_common::lieux::Lieux::decode(&octets) {
-        Ok(lieux) => lieux.lieux().iter().filter(|l| usize::from(l.categorie) == categorie).map(|l| l.pos).collect(),
-        Err(_) => Vec::new(),
-    }
+    let publication = app.world().get_resource::<Donnees>().and_then(|d| d.0.clone());
+    publication.map(|p| p.lieux("hopitaux")).unwrap_or_default()
 }
 
 /// Une santé neuve aux fantassins qui viennent d'être déployés (pas aux véhicules).
@@ -701,54 +695,6 @@ fn cartographier(
     }
 }
 
-/// Un zombie des tiles actives à moins de `rayon` de `p`.
-fn zombie_a_moins_de(p: Pos, rayon: f32, actives: &TilesActives, zombies: &Query<&Zombies>) -> bool {
-    plus_proche_zombie(p, rayon, actives, zombies).is_some()
-}
-
-/// Zombie des tiles actives le plus proche de `p`, à moins de `rayon`.
-fn plus_proche_zombie(p: Pos, rayon: f32, actives: &TilesActives, zombies: &Query<&Zombies>) -> Option<Pos> {
-    let mut meilleur: Option<(f32, Pos)> = None;
-    for di in -1..=1 {
-        for dj in -1..=1 {
-            let t = TileId { ix: p.tile.ix + di, iy: p.tile.iy + dj };
-            let Some(z) = actives.0.get(&t).and_then(|&e| zombies.get(e).ok()) else { continue };
-            for x in &z.liste {
-                let q = Pos { tile: t, local: x.local };
-                let d = p.distance(q);
-                if d < rayon && meilleur.is_none_or(|(m, _)| d < m) {
-                    meilleur = Some((d, q));
-                }
-            }
-        }
-    }
-    meilleur.map(|(_, q)| q)
-}
-
-/// Tile sûre (provisoire, en attendant l'état « sûre » des tiles, A-14) : la tile
-/// de `p` et ses huit voisines n'ont aucun zombie, actives ou inertes.
-pub fn tile_sure(
-    p: Pos,
-    actives: &TilesActives,
-    zombies: &Query<&Zombies>,
-    stocks: &Stocks,
-    donnees: &Donnees,
-) -> bool {
-    for di in -1..=1 {
-        for dj in -1..=1 {
-            let t = TileId { ix: p.tile.ix + di, iy: p.tile.iy + dj };
-            let vide = match actives.0.get(&t) {
-                Some(&e) => zombies.get(e).is_ok_and(|z| z.total() == 0),
-                None => donnees.0.as_ref().and_then(|x| x.national.rank(t)).is_none_or(|k| stocks.n(k) == 0),
-            };
-            if !vide {
-                return false;
-            }
-        }
-    }
-    true
-}
-
 /// Ce que les personnes du créneau de ce tick demandent aux dépôts : de quoi compléter leur
 /// inventaire ([`manque`]), équipement contre le froid ; et celles d'entre elles choisies pour
 /// une opération ([`operations`]).
@@ -758,8 +704,7 @@ fn demander(
     catalogue: Res<Catalogue>,
     (meteo, horloge): (Res<Meteo>, Res<Horloge>),
     fixes: Res<HopitauxFixes>,
-    actives: Res<TilesActives>,
-    zombies: Query<&Zombies>,
+    presence: Presence,
     constructions: Query<&Construction>,
     (registre, loges): (Res<Registre>, Res<abris::Loges>),
     personnes: Query<(&Unite, &Mobile, &Sante, Has<Dedans>)>,
@@ -773,7 +718,7 @@ fn demander(
     let liste: Vec<_> =
         registre.du_creneau(creneau_du_tick).iter().filter_map(|&(_, e)| personnes.get(e).ok()).collect();
     if liste.iter().any(|(.., s, _)| matches!(s.blessure, Blessure::Grave { .. })) {
-        let hop = hopitaux(&catalogue, &r, &fixes, &constructions, &actives, &zombies);
+        let hop = hopitaux(&catalogue, &r, &fixes, &constructions, &presence);
         let tous = personnes.iter().map(|(u, m, s, _)| (u.numero, m.pos, s.blessure));
         affectations.0 = operations(&hop, tous, creneau_du_tick);
     }
@@ -781,11 +726,11 @@ fn demander(
     let complete = tick.0 % PERIODE_PLEIN < PERIODE;
     let mut d = |u: &Unite, pos: Pos, ressource: IdRessource, quantite: f32| {
         if quantite > 0.0 {
-            demandes.write(Demande { demandeur: u.numero, chantier: false, portee: 0.0, pos, ressource, quantite });
+            demandes.write(Demande { demandeur: Demandeur::Unite(u.numero), portee: 0.0, pos, ressource, quantite });
         }
     };
     for (u, m, s, dedans) in liste {
-        if abris::froid_brut(&r, meteo.au_point(m.pos, heure)) > 0.0 {
+        if froid_brut(&r, meteo.au_point(m.pos, heure)) > 0.0 {
             if s.equipement & VETEMENTS == 0 {
                 d(u, m.pos, r.vetements, 1.0);
             }
@@ -874,7 +819,7 @@ struct Transports {
 }
 
 /// Ce que la mise à jour d'une personne sait du monde, à ce tick.
-struct Contexte<'a, 'w, 's, 'z> {
+struct Contexte<'a, 'w, 's> {
     /// Règles de santé.
     r: ReglesSante,
     /// Catalogue.
@@ -889,14 +834,8 @@ struct Contexte<'a, 'w, 's, 'z> {
     meteo: &'a Meteo,
     /// Carte de risque sanitaire.
     carte: &'a CarteSanitaire,
-    /// Tiles actives.
-    actives: &'a TilesActives,
-    /// Zombies des tiles actives.
-    zombies: &'a Query<'w, 's, &'z Zombies>,
-    /// Zombies des tiles inertes.
-    stocks: &'a Stocks,
-    /// Publication de tiles.
-    donnees: &'a Donnees,
+    /// Zombies autour d'elles.
+    presence: &'a Presence<'w, 's>,
     /// Livraisons de ce tick, par (demandeur, ressource).
     recues: BTreeMap<(u32, IdRessource), f32>,
     /// Opérations choisies à ce tick.
@@ -915,7 +854,7 @@ struct Contexte<'a, 'w, 's, 'z> {
     sites: BTreeMap<u32, f32>,
 }
 
-impl Contexte<'_, '_, '_, '_> {
+impl Contexte<'_, '_, '_> {
     /// Aléa uniforme dans [0, 1[ pour l'unité `numero` à ce tick, tirage `sel`.
     fn alea(&self, numero: u32, sel: u64) -> f32 {
         alea(self.graine, numero, self.t, sel)
@@ -1053,8 +992,7 @@ fn mettre_a_jour(
     catalogue: Res<Catalogue>,
     scenario: Res<ScenarioEnCours>,
     (meteo, horloge, carte): (Res<Meteo>, Res<Horloge>, Res<CarteSanitaire>),
-    (actives, stocks, donnees): (Res<TilesActives>, Res<Stocks>, Res<Donnees>),
-    (zombies, constructions): (Query<&Zombies>, Query<&Construction>),
+    (presence, constructions): (Presence, Query<&Construction>),
     transports: Porteurs,
     (registre, affectations, loges): (Res<Registre>, Res<Affectations>, Res<abris::Loges>),
     mut livraisons: MessageReader<Livraison>,
@@ -1078,10 +1016,7 @@ fn mettre_a_jour(
             heure: horloge.heure(t),
             meteo: &meteo,
             carte: &carte,
-            actives: &actives,
-            zombies: &zombies,
-            stocks: &stocks,
-            donnees: &donnees,
+            presence: &presence,
             recues,
             affectations: &affectations,
             file: &file,
@@ -1257,8 +1192,7 @@ fn une_personne(c: &Contexte, u: &Unite, ty: &TypeUnite, a: &Activite, s: &mut S
     }
     jauge(&mut s.moral, moral);
     // Repos en tile sûre : l'usure baisse, le blessé psychique guérit.
-    let sure =
-        a.au_repos() && !a.combat && a.pos.is_some_and(|p| tile_sure(p, c.actives, c.zombies, c.stocks, c.donnees));
+    let sure = a.au_repos() && !a.combat && a.pos.is_some_and(|p| c.presence.sure(p.tile));
     if sure {
         usure -= r.usure_repos_par_heure * H;
     }
@@ -1293,7 +1227,7 @@ fn recevoir(c: &Contexte, numero: u32, s: &mut Sante) {
         s.equipement |= COUVERTURE;
     }
     if let Some(bois) = recu(r.bois) {
-        s.chauffe = abris::chauffe_jusqua(r, c.t, bois);
+        s.chauffe = chauffe_jusqua(r, c.t, bois);
     }
     let p = &mut s.provisions;
     p.rations += recu(r.ration).unwrap_or(0.0);
@@ -1508,7 +1442,7 @@ fn debandade(c: &Contexte, numero: u32, pos: Option<Pos>, seuil: f32, s: &mut Sa
     } else if s.moral < seuil
         && let Some(p) = pos
     {
-        let menace = plus_proche_zombie(p, RAYON_MENACE, c.actives, c.zombies);
+        let menace = c.presence.plus_proche(p, RAYON_MENACE);
         let v = menace.map_or([0.0, 0.0], |z| z.vector_to(p));
         let n = v[0].hypot(v[1]);
         let fuite = if n > 0.0 {

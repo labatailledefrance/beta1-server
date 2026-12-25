@@ -1,0 +1,328 @@
+//! Colons (A-14, A-15) : du navire au logement, la mairie de leur commune, l'incendie, la chute d'une
+//! colonie zombie par zombie ; déterminisme et reprise.
+
+mod commun;
+
+use std::path::Path;
+use std::sync::Arc;
+
+use bevy::prelude::*;
+
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::{Consigne, GenreAlerte};
+use beta1_server::app::{self, Monde, Tick, secondes};
+use beta1_server::batiments::{BatimentPerdu, BatimentsTile, FeuxBatiments};
+use beta1_server::catalogue::{self, Catalogue};
+use beta1_server::colonisation::ColonsABord;
+use beta1_server::colons::{Cle, Colonies, Installes, Logement, Mairies};
+use beta1_server::corps::Corps;
+use beta1_server::determinisme::StateHash;
+use beta1_server::logistique::Depot;
+use beta1_server::meteo::Horloge;
+use beta1_server::navires::Navire;
+use beta1_server::tiles::terrain::case;
+use beta1_server::tiles::{Donnees, Publication, TilesActives};
+use beta1_server::unites::OrdreJoueur;
+use beta1_server::zombies::batiments::ZombiesDedans;
+use beta1_server::zombies::{Zombie, Zombies};
+
+/// Tile d'essai : un village au-dessus de la grève, la mer au sud.
+const T: TileId = TileId { ix: 146, iy: 6837 };
+const COMMUNE: u32 = 29_155;
+/// Quatre maisons de 100 m² au sol et deux niveaux, à 40 m l'une de l'autre : cinq colons chacune.
+const MAISONS: [commun::Maison; 4] = [
+    (3, [[0.0, -300.0], [10.0, -290.0]], 60),
+    (5, [[40.0, -300.0], [50.0, -290.0]], 60),
+    (8, [[80.0, -300.0], [90.0, -290.0]], 60),
+    (9, [[120.0, -300.0], [130.0, -290.0]], 60),
+];
+const PLACES: u32 = 5;
+/// Colons du navire.
+const A_BORD: u32 = 12;
+
+fn en(x: f32, y: f32) -> Pos {
+    Pos { tile: T, local: [x, y] }
+}
+
+fn cle(maison: usize) -> Cle {
+    (T, MAISONS[maison].0)
+}
+
+/// Devant la porte d'une maison.
+fn porte(maison: usize) -> Pos {
+    let (_, [[x, y], _], _) = MAISONS[maison];
+    en(x + 5.0, y - 1.0)
+}
+
+/// Le mod `base`, et un scénario sans zombie : un ferry et ses colons, à 1 km au sud de la tile.
+fn catalogue() -> Catalogue {
+    let d = commun::dossier();
+    std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
+    std::fs::create_dir_all(d.join("essai-colons/scenarios")).unwrap();
+    std::fs::write(
+        d.join("essai-colons/mod.toml"),
+        "id = \"essai-colons\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("essai-colons/scenarios/officiel.toml"),
+        format!(
+            r#"[scenario]
+graine = 2030
+densite_zombies = 0.0
+type_zombie = "ordinaire"
+zones_peuplees = []
+tiles_actives = [{{ zone = "LAMB93", x = [146, 146], y = [6837, 6837] }}]
+[[scenario.navires]]
+zone = "LAMB93"
+x = 146500.0
+y = 6835800.0
+type = "ferry"
+colons = {A_BORD}
+"#
+        ),
+    )
+    .unwrap();
+    catalogue::charger(&d, &["base".to_owned(), "essai-colons".to_owned()]).unwrap()
+}
+
+/// La mairie de la commune : le contour des communes d'une vraie publication la donnerait.
+fn placer(a: &mut App) {
+    a.insert_resource(Mairies([(COMMUNE, en(200.0, -300.0))].into()));
+}
+
+fn monde(threads: usize) -> App {
+    let d = commun::dossier();
+    commun::publication_de(&d, &[&[T]], |t| commun::tile_village(t, &MAISONS, COMMUNE));
+    commun::ecrire_lieux(&d, "ports", &[en(0.0, -470.0)]);
+    let p = Arc::new(Publication::ouvrir(&d, 4).unwrap());
+    let mut a = app::app(Monde::new(catalogue(), Some(p), "officiel").unwrap(), threads, false);
+    placer(&mut a);
+    app::avancer_de(&mut a, 40);
+    a
+}
+
+fn tick(a: &App) -> u64 {
+    a.world().resource::<Tick>().0
+}
+
+/// Colons présents, en route, mordus.
+fn effectifs(a: &App) -> [u64; 3] {
+    a.world().resource::<Colonies>().effectifs()
+}
+
+fn presents(a: &App, maison: usize) -> u32 {
+    a.world().resource::<Colonies>().presents(cle(maison))
+}
+
+fn navire(a: &mut App) -> (u32, ColonsABord) {
+    let mut q = a.world_mut().query::<(&Navire, &ColonsABord)>();
+    q.single(a.world()).map(|(n, x)| (n.numero, *x)).unwrap()
+}
+
+/// `nombre` colons s'installent tout de suite dans une maison.
+fn installer(a: &mut App, maison: usize, nombre: u32) {
+    let logement = Logement { cle: cle(maison), porte: porte(maison).local, commune: COMMUNE };
+    let depuis = tick(a);
+    a.world_mut().write_message(Installes { logement, nombre, depuis, arrivee: depuis + 1 });
+}
+
+/// `n` zombies devant la porte d'une maison.
+fn zombies_devant(a: &mut App, maison: usize, n: u32) {
+    let genre = a.world().resource::<Catalogue>().id_zombie("ordinaire").unwrap();
+    let e = a.world().resource::<TilesActives>().0[&T];
+    let mut z = a.world_mut().get_mut::<Zombies>(e).unwrap();
+    for k in 0..n {
+        let local = porte(maison).offset([0.1 * k as f32, -0.2]).local;
+        z.occupation[case(local).unwrap()] += 1;
+        z.liste.push(Zombie::new(90_000 + k, genre, local, 0.0));
+    }
+}
+
+/// Zombies de la tile, dehors et dans ses bâtiments.
+fn zombies(a: &mut App) -> u64 {
+    let mut q = a.world_mut().query::<&Zombies>();
+    let dehors: u32 = q.iter(a.world()).map(Zombies::total).sum();
+    let dedans: usize = a.world().resource::<ZombiesDedans>().0.values().map(Vec::len).sum();
+    u64::from(dehors) + dedans as u64
+}
+
+/// Avance seconde par seconde jusqu'à `f`, `max` secondes au plus.
+fn jusqu_a(a: &mut App, max: u64, quoi: &str, mut f: impl FnMut(&mut App) -> bool) {
+    for _ in 0..max {
+        if f(a) {
+            return;
+        }
+        app::avancer_de(a, secondes(1));
+    }
+    panic!("{quoi} : jamais en {max} s, {:?}, à bord {:?}", effectifs(a), navire(a).1);
+}
+
+/// Un seul ordre : le navire rejoint le port, débarque ses colons à son débit, et chacun marche jusqu'à un
+/// logement libre, le plus près du point d'abord. Personne ne se perd en route.
+#[test]
+fn du_navire_au_logement() {
+    let mut a = monde(2);
+    let (n, x) = navire(&mut a);
+    assert_eq!((x.nombre, x.installation), (A_BORD, None));
+    a.world_mut().write_message(OrdreJoueur {
+        origine: 0,
+        unites: vec![n],
+        consigne: Consigne::Installer { zone: porte(1) },
+    });
+    let total = |a: &mut App| effectifs(a).iter().sum::<u64>() + u64::from(navire(a).1.nombre);
+    jusqu_a(&mut a, 600, "débarqués", |a| {
+        assert_eq!(total(a), u64::from(A_BORD));
+        navire(a).1.nombre == 0
+    });
+    assert_eq!(navire(&mut a).1.installation, None, "l'ordre est fini");
+    jusqu_a(&mut a, 600, "installés", |a| {
+        assert_eq!(total(a), u64::from(A_BORD));
+        effectifs(a) == [u64::from(A_BORD), 0, 0]
+    });
+    // La maison du point, puis ses deux voisines ; la plus loin reste vide.
+    assert_eq!(presents(&a, 1), PLACES);
+    assert_eq!(presents(&a, 0) + presents(&a, 2), A_BORD - PLACES);
+    assert!(presents(&a, 0) <= PLACES && presents(&a, 2) <= PLACES);
+    assert_eq!(presents(&a, 3), 0);
+}
+
+/// Un port où il y a des zombies n'est pas repris : le navire attend, et part dès qu'ils n'y sont plus.
+#[test]
+fn le_navire_attend_un_port_repris() {
+    let mut a = monde(2);
+    zombies_devant(&mut a, 0, 1);
+    let (n, _) = navire(&mut a);
+    a.world_mut().write_message(OrdreJoueur {
+        origine: 0,
+        unites: vec![n],
+        consigne: Consigne::Installer { zone: porte(1) },
+    });
+    app::avancer_de(&mut a, secondes(10));
+    let x = navire(&mut a).1;
+    assert!(x.nombre == A_BORD && x.installation.is_some_and(|i| i.port.is_none()), "{x:?}");
+    let e = a.world().resource::<TilesActives>().0[&T];
+    let mut z = a.world_mut().get_mut::<Zombies>(e).unwrap();
+    z.liste.clear();
+    z.occupation.fill(0);
+    app::avancer_de(&mut a, secondes(3));
+    let x = navire(&mut a).1;
+    assert!(x.installation.is_some_and(|i| i.port.is_some()), "{x:?}");
+}
+
+/// Trente heures sans rien : la mairie qui a des vivres et de l'eau nourrit les colons de sa commune, et
+/// reste reprise sans personne pour la garder ; sans stock, l'alerte est donnée.
+#[test]
+fn la_mairie_nourrit_sa_commune() {
+    for approvisionnee in [true, false] {
+        let mut a = monde(2);
+        let id = |a: &App, nom: &str| a.world().resource::<Catalogue>().id_ressource(nom).unwrap();
+        let vivres = id(&a, "vivres-frais-et-en-vrac");
+        let mut stocks = vec![(vivres, 100.0), (id(&a, "eau-potable"), 100.0)];
+        stocks.sort_unstable_by_key(|s| s.0);
+        if approvisionnee {
+            let d = Depot::fixe(1, en(200.0, -300.0), 100.0, stocks);
+            a.world_mut().spawn(Depot { mairie: true, libre: false, ..d });
+        }
+        installer(&mut a, 0, 4);
+        installer(&mut a, 1, 3);
+        app::avancer_de(&mut a, secondes(2));
+        assert_eq!(effectifs(&a), [7, 0, 0]);
+        a.world_mut().resource_mut::<Tick>().0 += secondes(30 * 3600);
+        app::avancer_de(&mut a, secondes(12));
+        let c = a.world().resource::<Colonies>();
+        let pire = c.colons().map(|(_, x)| x.faim.max(x.soif)).fold(0.0, f32::max);
+        let affamees: Vec<u32> = c.penuries(tick(&a)).map(|(commune, _)| commune).collect();
+        let alerte = commun::alertes(&a).contains(&(COMMUNE, GenreAlerte::ColonieAffamee));
+        if approvisionnee {
+            assert!(pire < 0.01, "{pire}");
+            assert!(affamees.is_empty() && !alerte);
+            let mut q = a.world_mut().query::<&Depot>();
+            let d = q.single(a.world()).unwrap();
+            // Un repas de 2 kg chacun.
+            assert!(d.libre && (d.quantite(vivres) - 86.0).abs() < 0.01, "{}", d.quantite(vivres));
+        } else {
+            assert!(pire > 0.9, "{pire}");
+            assert!(affamees == [COMMUNE] && alerte);
+        }
+    }
+}
+
+/// Un seul zombie entre dans une maison : la colonie tombe maison par maison, sans que personne ne
+/// disparaisse ni n'apparaisse.
+#[test]
+fn une_colonie_tombe_zombie_par_zombie() {
+    let mut a = monde(2);
+    installer(&mut a, 0, 5);
+    installer(&mut a, 1, 4);
+    app::avancer_de(&mut a, 2);
+    zombies_devant(&mut a, 0, 1);
+    let mut menacee = false;
+    jusqu_a(&mut a, 900, "tous zombifiés", |a| {
+        let [presents, en_route, mordus] = effectifs(a);
+        assert_eq!(presents + en_route + mordus + zombies(a), 10);
+        menacee |= commun::alertes(a).contains(&(COMMUNE, GenreAlerte::ColonieMenacee));
+        presents + mordus == 0
+    });
+    assert!(menacee, "la commune est signalée");
+    assert_eq!(zombies(&mut a), 10);
+}
+
+/// Le feu, tel que le connaît le serveur : toutes les maisons, en maçonnerie.
+fn connues_du_feu(a: &mut App) {
+    let centres = MAISONS.iter().map(|(_, [[x, y], _], _)| [x + 5.0, y + 5.0]).collect();
+    let ids = MAISONS.iter().map(|m| m.0).collect();
+    let b = BatimentsTile::new(ids, centres, vec![7.0; MAISONS.len()], vec![2; MAISONS.len()]);
+    a.world_mut().resource_mut::<FeuxBatiments>().tiles.insert(T, b);
+}
+
+/// Une maison qui brûle est évacuée vers les logements libres voisins ; un bâtiment perdu emporte ceux
+/// qui y sont.
+#[test]
+fn incendie_puis_effondrement() {
+    let mut a = monde(2);
+    installer(&mut a, 0, 5);
+    installer(&mut a, 1, 3);
+    app::avancer_de(&mut a, secondes(1));
+    connues_du_feu(&mut a);
+    let t = tick(&a);
+    a.world_mut().resource_mut::<FeuxBatiments>().programmer(t + 1, T, 0, false);
+    app::avancer_de(&mut a, secondes(5));
+    assert_eq!(a.world().resource::<FeuxBatiments>().en_feu, 1);
+    // Deux places chez les voisins, le reste dans la maison suivante.
+    assert_eq!([0, 1, 2, 3].map(|m| presents(&a, m)), [0, 5, 3, 0]);
+    let centre = porte(1).offset([0.0, 6.0]);
+    a.world_mut().write_message(BatimentPerdu { tile: T, batiment: cle(1).1, centre, rayon: 7.0, effondre: true });
+    app::avancer_de(&mut a, 2);
+    assert_eq!([0, 1, 2, 3].map(|m| presents(&a, m)), [0, 0, 3, 0]);
+    assert_eq!(a.world().resource::<Corps>().alentour(porte(1), 5.0), 5);
+}
+
+/// Même hash à 1 et 16 threads, et après la reprise d'un instantané pris en pleine chute.
+#[test]
+fn meme_hash_et_reprise() {
+    let vivre = |threads| {
+        let mut a = monde(threads);
+        installer(&mut a, 0, 5);
+        installer(&mut a, 3, 4);
+        let (n, _) = navire(&mut a);
+        let consigne = Consigne::Installer { zone: porte(1) };
+        a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![n], consigne });
+        app::avancer_de(&mut a, 2);
+        zombies_devant(&mut a, 0, 3);
+        app::avancer_de(&mut a, secondes(18));
+        a
+    };
+    let (mut a, b) = (vivre(1), vivre(16));
+    assert_eq!(a.world().resource::<StateHash>().0, b.world().resource::<StateHash>().0);
+    let [presents, _, mordus] = effectifs(&a);
+    assert!(presents > 0 && presents + mordus < 9, "en pleine chute : {presents} et {mordus}");
+    let mut m = Monde::new(catalogue(), a.world().resource::<Donnees>().0.clone(), "officiel").unwrap();
+    m.reprise = Some(commun::instantane(&mut a));
+    let mut c = app::app(m, 2, false);
+    app::verifier(&mut c).unwrap();
+    placer(&mut c);
+    // L'heure n'est pas de l'état : la même, comme le serveur la relit au démarrage.
+    *c.world_mut().resource_mut::<Horloge>() = *a.world().resource::<Horloge>();
+    commun::avancer_ensemble(&mut a, &mut c, secondes(30));
+}

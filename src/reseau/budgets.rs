@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 use beta1_common::protocol::{
     BUDGET_COMPTES, BUDGET_CONSTRUCTIONS, BUDGET_CORPS, BUDGET_COUPURES, BUDGET_DEGATS, BUDGET_DENSITES, BUDGET_FEUX,
-    BUDGET_ITINERAIRES, BUDGET_ZOMBIES,
+    BUDGET_HABITANTS, BUDGET_ITINERAIRES, BUDGET_ZOMBIES,
 };
 
 /// Débit par client des budgets du protocole (octets/s) : 6 ko de zombies par état, à 10 Hz.
@@ -33,6 +33,8 @@ pub struct Budgets {
     pub degats: usize,
     /// Message `Coupures`.
     pub coupures: usize,
+    /// Message `Habitants`.
+    pub habitants: usize,
     /// Message `Constructions`.
     pub constructions: usize,
     /// Message `Itineraires`.
@@ -51,6 +53,7 @@ impl Budgets {
             corps: e(BUDGET_CORPS),
             degats: e(BUDGET_DEGATS),
             coupures: e(BUDGET_COUPURES),
+            habitants: e(BUDGET_HABITANTS),
             constructions: e(BUDGET_CONSTRUCTIONS),
             itineraires: e(BUDGET_ITINERAIRES),
         }
