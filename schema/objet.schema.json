@@ -225,6 +225,19 @@
       ]
     },
     {
+      "description": "Règles des épaves des routes (B-05) : un objet de ce genre au plus ; sans lui, les routes sont vides.",
+      "type": "object",
+      "properties": {
+        "epaves": {
+          "$ref": "#/$defs/Epaves"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "epaves"
+      ]
+    },
+    {
       "description": "Règles des colons (A-15) : un objet de ce genre, dès qu'un navire d'un scénario en embarque.",
       "type": "object",
       "properties": {
@@ -2354,6 +2367,87 @@
         "gabarit"
       ]
     },
+    "Epaves": {
+      "description": "Règles des épaves : des véhicules civils abandonnés le long des routes. La plupart sont au bord et laissent\npasser ; quelques-unes, en travers, coupent la route de tous tant que le génie ne les a pas dégagées.",
+      "type": "object",
+      "properties": {
+        "cout": {
+          "description": "Coût d'une de ses cases dans le chemin des zombies, en cases de rue.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "ecart": {
+          "description": "Écart entre deux places le long d'une route (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 5.0
+        },
+        "empiete": {
+          "description": "Ce qu'une épave au bord prend d'une chaussée assez large (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "largeur_min": {
+          "description": "Pas sur une chaussée plus étroite (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "libre": {
+          "description": "Libre de part et d'autre de l'axe devant une épave au bord (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "modeles": {
+          "description": "Modèles : `[[epaves.modeles]]`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModeleEpave"
+          }
+        },
+        "parts": {
+          "description": "Part des places prises, par importance de la route (de 1, la plus grande, à 6 : BD TOPO).",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 6,
+          "minItems": 6
+        },
+        "ressource": {
+          "description": "Ce qu'elles donnent une fois dégagées, compté en pièces (identifiant d'un objet `ressource`).",
+          "type": "string"
+        },
+        "travers": {
+          "description": "Part des épaves en travers de la chaussée, si elles sont assez longues pour la barrer ; les autres sont au bord.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ecart",
+        "parts",
+        "travers",
+        "largeur_min",
+        "libre",
+        "empiete",
+        "cout",
+        "ressource",
+        "modeles"
+      ]
+    },
     "Escale": {
       "description": "Escale d'un port, ou d'une gare : ce qu'un navire peut y faire, mouillé devant, ou un train, arrêté à quai.",
       "type": "object",
@@ -3913,6 +4007,60 @@
           "type": "string",
           "const": "buisson"
         }
+      ]
+    },
+    "ModeleEpave": {
+      "description": "Un modèle d'épave.",
+      "type": "object",
+      "properties": {
+        "hauteur": {
+          "description": "Hauteur (m) : ce que les zombies ont à monter ; au-dessus de 1,8 m, elle coupe la vue.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.1
+        },
+        "largeur": {
+          "description": "Encombrement au sol (m), en largeur : au plus sa longueur.",
+          "type": "number",
+          "format": "double",
+          "maximum": 30.0,
+          "minimum": 0.5
+        },
+        "longueur": {
+          "description": "Encombrement au sol (m), le long de la route.",
+          "type": "number",
+          "format": "double",
+          "maximum": 30.0,
+          "minimum": 0.5
+        },
+        "modele": {
+          "description": "Nom du modèle dans `modeles/epaves-projet.p24v` (beta1-assets).",
+          "type": "string"
+        },
+        "pieces": {
+          "description": "Pièces qu'elle donne une fois dégagée.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "poids": {
+          "description": "Fréquence, relative à celle des autres modèles.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "modele",
+        "longueur",
+        "largeur",
+        "hauteur",
+        "poids",
+        "pieces"
       ]
     },
     "Modulations": {
@@ -6074,6 +6222,11 @@
           "description": "Réparation des voies ferrées, cratères comblés.",
           "type": "string",
           "const": "voie"
+        },
+        {
+          "description": "Déblaiement des épaves d'une route.",
+          "type": "string",
+          "const": "epaves"
         }
       ]
     },

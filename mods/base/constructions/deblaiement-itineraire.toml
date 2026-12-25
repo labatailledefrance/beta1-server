@@ -1,0 +1,25 @@
+#:schema ../../../schema/objet.schema.json
+# Déblaiement d'itinéraire (B-05, CONSTRUCTIONS.md, franchissement) : posé sur des épaves, bâti par une
+# lame ou une grue ; bâti, les épaves dont le milieu est sous son emprise sont dégagées, on y passe et on y
+# bâtit, la route qu'elles barraient se rouvre, et il disparaît. Elles restent à côté, en stock au sol :
+# de quoi faire une barricade.
+# Dimensions, effectif et durée : hypothèses (D-06).
+[construction]
+categorie = "franchissement"
+longueur = 8.0
+largeur = 8.0
+hauteur = 0.3
+# Les seuls engins : une épave ne se pousse pas à la main.
+batisseurs = ["dcl", "depanneur-roues", "ebg-vt", "egame"]
+batisseurs_min = 10
+# min.
+duree = 5.0
+franchissable = true
+remise = "epaves"
+
+# Bâti, il disparaît aussitôt : rien ne l'entame.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 20000.0
+seuils = [30.0, 100.0]

@@ -1,9 +1,9 @@
-//! Routes sous les gravats d'un bâtiment effondré (A-07, B-02) : personne n'y passe, à roues, à
-//! chenilles ou à pied, tant que le génie ne les a pas dégagés.
+//! Routes sous les gravats d'un bâtiment effondré (A-07, B-02), ou barrées par une épave (B-05) : personne n'y passe, à
+//! roues, à chenilles ou à pied, tant que le génie ne les a pas dégagés.
 //!
-//! Une chaussée est coupée là où les gravats atteignent son axe : tombés sur un seul bord, ils
-//! laissent de quoi passer. Une cause par tile ([`Cause::Gravats`]), refaite en entier quand les
-//! gravats de la tile changent.
+//! Une chaussée est coupée là où ils atteignent son axe : tombés sur un seul bord, des gravats laissent de quoi passer ;
+//! les épaves du bord aussi, et seules celles qui sont en travers comptent, une fois découvertes. Une cause par tile
+//! ([`Cause::Gravats`], [`Cause::Epaves`]), refaite en entier quand elle change.
 
 use bevy::prelude::*;
 
@@ -15,44 +15,56 @@ use super::grille::absolue;
 use super::{Reseau, Routes};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
-use crate::tiles::Gravats;
 use crate::tiles::terrain::CASE;
+use crate::tiles::{Epaves, Gravats};
 
 /// Demi-diagonale d'une tile de 1 km (m).
 const DEMI_DIAGONALE: f64 = 708.0;
 /// Pas du parcours d'une chaussée (m) : la moitié d'une case.
 const PAS: f64 = 1.0;
 
-/// Coupe et rouvre les chaussées des tiles dont les gravats ont changé à ce tick.
+/// Coupe et rouvre les chaussées des tiles dont les gravats ou les épaves ont changé à ce tick.
 pub fn couper(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     routes: Res<Routes>,
-    gravats: Res<Gravats>,
+    (gravats, epaves): (Res<Gravats>, Res<Epaves>),
     mut coupures: ResMut<Coupures>,
 ) {
-    if gravats.version == tick.0 {
-        refaire(&catalogue, &routes, &gravats, tick.0, &mut coupures);
+    if gravats.version.max(epaves.version) == tick.0 {
+        refaire(&catalogue, &routes, (&gravats, &epaves), tick.0, &mut coupures);
     }
 }
 
-/// Le réseau entre en service : les gravats tombés avant coupent les chaussées.
+/// Le réseau entre en service : les gravats tombés et les épaves découvertes avant coupent les chaussées.
 pub fn couper_au_service(
     catalogue: Res<Catalogue>,
     routes: Res<Routes>,
-    gravats: Res<Gravats>,
+    (gravats, epaves): (Res<Gravats>, Res<Epaves>),
     mut coupures: ResMut<Coupures>,
 ) {
-    refaire(&catalogue, &routes, &gravats, 0, &mut coupures);
+    refaire(&catalogue, &routes, (&gravats, &epaves), 0, &mut coupures);
 }
 
-/// Refait les coupures des tiles dont les gravats ont changé depuis le tick `depuis`.
-fn refaire(catalogue: &Catalogue, routes: &Routes, gravats: &Gravats, depuis: u64, coupures: &mut Coupures) {
+/// Refait les coupures des tiles dont les gravats ou les épaves ont changé depuis le tick `depuis`.
+fn refaire(
+    catalogue: &Catalogue,
+    routes: &Routes,
+    (gravats, epaves): (&Gravats, &Epaves),
+    depuis: u64,
+    coupures: &mut Coupures,
+) {
     let Some(r) = routes.0.as_ref() else { return };
     let classes = toutes_classes(catalogue);
+    let mut poser = |cause: Cause, aretes: Vec<u32>| {
+        coupures.poser(cause, aretes.into_iter().map(|e| (e, classes)).collect());
+    };
     for (&t, g) in gravats.tiles.iter().filter(|(_, g)| g.version >= depuis) {
-        let aretes = aretes_sous(r, t, g.cases.cases());
-        coupures.poser(Cause::Gravats(t), aretes.into_iter().map(|e| (e, classes)).collect());
+        poser(Cause::Gravats(t), aretes_sous(r, t, g.cases.cases()));
+    }
+    for (&t, e) in epaves.tiles.iter().filter(|(_, e)| e.version >= depuis) {
+        let cases = e.barrages.values().flat_map(|b| b.cases.iter().copied());
+        poser(Cause::Epaves(t), aretes_sous(r, t, cases));
     }
 }
 

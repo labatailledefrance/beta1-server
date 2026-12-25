@@ -1,12 +1,13 @@
 //! Règles du jeu qui tiennent en un seul objet du catalogue : le feu (A-06), les gravats (B-02), les
-//! cratères (B-05), les cours d'eau (A-08), les colons (A-15) : un objet de chaque genre au plus, et un dès qu'un autre objet en a besoin.
+//! cratères et les épaves (B-05), les cours d'eau (A-08), les colons (A-15) : un objet de chaque genre au plus, et un dès
+//! qu'un autre objet en a besoin.
 //! Et la haute mer (G-01), dont tous les objets ne font qu'un réseau.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::catalogue::{
-    Oceans, ReglesColons, ReglesCrateres, ReglesEaux, ReglesFeu, ReglesGravats, TypeRessource,
+    Oceans, ReglesColons, ReglesCrateres, ReglesEaux, ReglesEpaves, ReglesFeu, ReglesGravats, TypeRessource,
 };
 
 use super::objets::{Objet, RemiseConstruction};
@@ -18,11 +19,12 @@ pub(super) struct Regles {
     pub(super) gravats: Option<ReglesGravats>,
     pub(super) crateres: Option<ReglesCrateres>,
     pub(super) eaux: Option<ReglesEaux>,
+    pub(super) epaves: Option<ReglesEpaves>,
     pub(super) colons: Option<ReglesColons>,
     pub(super) oceans: Option<Oceans>,
 }
 
-/// Règles du feu, des gravats, des cratères, des cours d'eau, des colons et de la haute mer.
+/// Règles du feu, des gravats, des cratères, des cours d'eau, des épaves, des colons et de la haute mer.
 pub(super) fn compiler(
     objets: &BTreeMap<(&'static str, String), Lu>,
     ressources: &[TypeRessource],
@@ -57,6 +59,16 @@ pub(super) fn compiler(
         |_| false,
         "« eaux » : un au plus",
     );
+    let en_epaves = objets.values().find_map(|lu| match &lu.objet {
+        Objet::Epaves(e) => id_ressource(ressources, &e.ressource, "ressource", &lu.chemin, erreurs),
+        _ => None,
+    });
+    let epaves = seule(
+        objets,
+        |o| if let Objet::Epaves(e) = o { Some(en_epaves.map(|r| e.compiler(r))) } else { None },
+        |o| matches!(o, Objet::Construction(c) if c.remise == Some(RemiseConstruction::Epaves)),
+        "« epaves » : il en faut un pour les dégager",
+    );
     let vivres = objets.values().find_map(|lu| match &lu.objet {
         Objet::Colons(c) => id_ressource(ressources, &c.vivres, "vivres", &lu.chemin, erreurs),
         _ => None,
@@ -77,6 +89,7 @@ pub(super) fn compiler(
         gravats: garder(gravats, racine, erreurs),
         crateres: garder(crateres, racine, erreurs),
         eaux: garder(eaux, racine, erreurs),
+        epaves: garder(epaves, racine, erreurs).flatten(),
         colons: garder(colons, racine, erreurs).flatten(),
         oceans: oceans::compiler(objets, erreurs),
     }

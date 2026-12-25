@@ -133,7 +133,7 @@ struct Entree {
 
 /// Combustible et relief grossier d'une tile de la zone.
 fn lire(p: Option<&crate::tiles::publication::Publication>, table: &[u8; 16], t: TileId) -> (Vec<u8>, Vec<f32>) {
-    let terr = crate::tiles::charger(p, t).ok();
+    let terr = crate::tiles::charger(p, t, None).ok();
     let comb = terr.as_ref().map_or_else(|| vec![AUCUN; CELLS], |t| super::combustibles(table, &t.occupation));
     let mut relief = vec![0.0f32; N_RELIEF * N_RELIEF];
     if let Some(terr) = &terr {

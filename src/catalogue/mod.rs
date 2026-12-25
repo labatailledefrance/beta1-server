@@ -19,6 +19,7 @@
 //! Les noms affichés du matériel, réels (HK416, Rafale…), sont dans ces textes, jamais dans le
 //! code (E-04) : en changer un ne touche que des données.
 
+mod aeronefs;
 mod arbres;
 mod armes;
 mod constructions;
@@ -131,7 +132,7 @@ pub use beta1_common::catalogue::{
     TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeFormation, TypeNavire,
     TypeOuvrage, TypeRessource, TypeTrain, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
 };
-use beta1_common::catalogue::{Chargement, VueDeNuit, cap_scenario};
+use beta1_common::catalogue::{VueDeNuit, cap_scenario};
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
 /// l'identique) : ressource Bevy, en lecture seule pendant la partie.
@@ -232,10 +233,6 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     verifier_textes(&objets, &cles, &mut erreurs);
     // Les ressources d'abord : tout le reste y renvoie.
     let ressources = compiler_ressources(&objets, racine, &mut erreurs);
-    // Ressource par identifiant ; une erreur sur le fichier sinon.
-    let ressource = |nom: &str, champ: &str, chemin: &Path, erreurs: &mut Erreurs| -> Option<IdRessource> {
-        id_ressource(&ressources, nom, champ, chemin, erreurs)
-    };
     let mut zombies = Vec::new();
     let mut scenarios = Vec::new();
     let mut itineraires = Vec::new();
@@ -264,58 +261,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         }
     }
     let (armes, bombes) = armes::compiler(&objets, &ressources, &mut erreurs);
-    // Les aéronefs renvoient aux bombes : après elles.
-    let mut aeronefs: Vec<TypeAeronef> = Vec::new();
-    for ((_, id), lu) in &objets {
-        let Objet::Aeronef(a) = &lu.objet else { continue };
-        let Some(chargements) = compiler_chargements(&bombes, &a.chargements, &lu.chemin, &mut erreurs) else {
-            continue;
-        };
-        let Some(carburant) = ressource(&a.carburant, "carburant", &lu.chemin, &mut erreurs) else { continue };
-        let mut armes_de_bord = Vec::with_capacity(a.armes.len());
-        for x in &a.armes {
-            let Some(dotation) = compiler_dotation(&armes, &x.arme, &x.dotation, &lu.chemin, &mut erreurs) else {
-                continue;
-            };
-            let t = &armes[usize::from(dotation.arme.0)];
-            if t.tourelle || t.indirect.is_some() {
-                let m = format!("arme « {} » : en tourelle ou à tir indirect, pas à bord d'un aéronef", x.arme);
-                erreurs.ajouter(&lu.chemin, m);
-                continue;
-            }
-            // Du sens horaire depuis le nez au sens trigonométrique, dans [-π, π].
-            let axe = if x.axe > 180.0 { 360.0 - x.axe } else { -x.axe };
-            let ouverture = (x.ouverture / 2.0).to_radians() as f32;
-            armes_de_bord.push(ArmeDeBord {
-                dotation,
-                axe: axe.to_radians() as f32,
-                ouverture: ouverture.min(std::f32::consts::PI),
-            });
-        }
-        aeronefs.push(TypeAeronef {
-            id: id.clone(),
-            vitesse: (a.vitesse / 3.6) as f32,
-            vitesse_verticale: a.vitesse_verticale as f32,
-            hauteur_croisiere: a.hauteur_croisiere as f32,
-            longueur: a.longueur as f32,
-            envergure: a.envergure as f32,
-            places: a.places,
-            carburant,
-            reservoir: a.reservoir as f32,
-            consommation: (a.consommation / 3600.0) as f32,
-            debit_plein: (a.debit_plein / 60.0) as f32,
-            portee_bruit: a.portee_bruit as f32,
-            voilure_fixe: a.voilure_fixe.as_ref().map(objets::VoilureFixe::compiler),
-            chargements,
-            fret: a.fret.as_ref().map(objets::Fret::compiler),
-            // Plateforme : une construction, rattachée une fois toutes lues.
-            largage: None,
-            ecopage: a.ecopage.as_ref().map(objets::Ecopage::compiler),
-            reconnaissance: a.reconnaissance as f32,
-            armes: armes_de_bord,
-            vue_de_nuit: a.vue_de_nuit.map(|v| v.compiler()),
-        });
-    }
+    // Les aéronefs renvoient aux bombes et aux armes : après elles.
+    let mut aeronefs = aeronefs::compiler(&objets, (&ressources, &bombes, &armes), &mut erreurs);
     let navires = navires::compiler(&objets, (&ressources, &armes), &mut erreurs);
     let trains = compiler_trains(&objets, racine, &mut erreurs);
     // Une coupure du réseau désigne les classes par un masque de 64 bits (B-05).
@@ -331,7 +278,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     if constructions.len() > u16::MAX as usize {
         erreurs.ajouter(racine, "plus de 65 535 types de constructions");
     }
-    rattacher_plateformes(&objets, &constructions, &mut aeronefs, &mut erreurs);
+    aeronefs::rattacher_plateformes(&objets, &constructions, &mut aeronefs, &mut erreurs);
     // Plans : leurs éléments renvoient aux constructions.
     let mut plans = Vec::new();
     for ((_, id), lu) in &objets {
@@ -519,6 +466,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         gravats: regles.gravats,
         crateres: regles.crateres,
         eaux: regles.eaux,
+        epaves: regles.epaves,
         colons: regles.colons,
         oceans: regles.oceans,
         essences,
@@ -574,34 +522,6 @@ fn compiler_trains(
         erreurs.ajouter(racine, format!("trains : part_des_gares de tous = {parts}, 1 au plus"));
     }
     trains
-}
-
-/// Largage des aéronefs (D-03) : leur plateforme est une construction, compilée après eux.
-fn rattacher_plateformes(
-    objets: &BTreeMap<(&'static str, String), Lu>,
-    constructions: &[TypeConstruction],
-    aeronefs: &mut [TypeAeronef],
-    erreurs: &mut Erreurs,
-) {
-    for ((_, id), lu) in objets {
-        let Objet::Aeronef(a) = &lu.objet else { continue };
-        let (Some(l), Ok(i)) = (&a.largage, aeronefs.binary_search_by(|x| x.id.as_str().cmp(id))) else { continue };
-        match constructions.binary_search_by(|c: &TypeConstruction| c.id.as_str().cmp(&l.plateforme)) {
-            Ok(c) => {
-                aeronefs[i].largage = Some(LargageFret {
-                    plateforme: IdConstruction(c as u16),
-                    charge: l.charge as f32,
-                    hauteur: l.hauteur as f32,
-                    descente: l.descente as f32,
-                    intervalle: l.intervalle as f32,
-                })
-            }
-            Err(_) => erreurs.ajouter(
-                &lu.chemin,
-                format!("largage.plateforme « {} » : aucune construction de ce nom", l.plateforme),
-            ),
-        }
-    }
 }
 
 /// Catalogue des données compilées. Ce que la validation laisse passer, le décodage du client
@@ -759,12 +679,12 @@ fn compiler_regiments(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Regi
 
 /// Chaque objet a son nom affiché ; sauf les styles, le marquage, les grands ouvrages et le mobilier, de
 /// l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; les règles (marée,
-/// santé, feu, gravats, cratères, cours d'eau, colons, océans) ; et les arbres, que le jeu ne nomme pas.
+/// santé, feu, gravats, cratères, cours d'eau, épaves, colons, océans) ; et les arbres, que le jeu ne nomme pas.
 fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
     for ((genre, id), lu) in objets {
         let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "mobilier");
         let regle = matches!(*genre, "surcharge_maree" | "sante" | "feu" | "gravats" | "crateres" | "emballages");
-        let regle = regle || matches!(*genre, "colons" | "eaux" | "ocean");
+        let regle = regle || matches!(*genre, "colons" | "eaux" | "epaves" | "ocean");
         if affichage || regle || matches!(*genre, "essence" | "peuplement") {
             continue;
         }
@@ -1218,29 +1138,6 @@ fn compiler_zombie(id: &str, z: &objets::Zombie) -> Result<TypeZombie, Vec<Strin
         e.push("vue_pleine_lune inférieure à vue_nuit_noire".to_owned());
     }
     if e.is_empty() { Ok(t) } else { Err(e) }
-}
-
-/// Chargements d'un aéronef, dans l'ordre ; `None` si l'un d'eux est refusé.
-fn compiler_chargements(
-    bombes: &[TypeBombe],
-    chargements: &[objets::Chargement],
-    chemin: &Path,
-    erreurs: &mut Erreurs,
-) -> Option<Vec<Chargement>> {
-    let mut compiles = Vec::with_capacity(chargements.len());
-    for (k, c) in chargements.iter().enumerate() {
-        match bombes.binary_search_by(|b| b.id.as_str().cmp(&c.bombe)) {
-            Ok(i) if bombes[i].nucleaire.as_ref().is_some_and(|n| n.balistique.is_some()) => erreurs.ajouter(
-                chemin,
-                format!("chargements[{k}].bombe « {} » : un missile balistique ne part pas d'un avion", c.bombe),
-            ),
-            Ok(i) => compiles.push(Chargement { id: c.id.clone(), bombe: IdBombe(i as u16), nombre: c.nombre }),
-            Err(_) => {
-                erreurs.ajouter(chemin, format!("chargements[{k}].bombe « {} » : aucune bombe de ce nom", c.bombe));
-            }
-        }
-    }
-    (compiles.len() == chargements.len()).then_some(compiles)
 }
 
 fn compiler_itineraire(id: &str, i: &objets::Itineraire) -> ClasseItineraire {

@@ -53,7 +53,7 @@ fn tiles_d_outre_mer_dans_leur_zone() {
     assert!(p.contient(guadeloupe));
     assert!(!p.contient(TileId { ix: 650, iy: 1790 }), "pas en métropole");
     assert_eq!(p.national.rank(guadeloupe), Some(1));
-    let t = beta1_server::tiles::charger(Some(&p), guadeloupe).unwrap();
+    let t = beta1_server::tiles::charger(Some(&p), guadeloupe, None).unwrap();
     assert!(t.dans_les_donnees);
 }
 
@@ -67,7 +67,7 @@ fn tile_en_double_refusee() {
 
 #[test]
 fn terrain_decode() {
-    let t = Terrain::decoder(A, &tile_essai(A), None).unwrap();
+    let t = Terrain::decoder(A, &tile_essai(A), None, None).unwrap();
     assert!(t.dans_les_donnees);
     assert_eq!(t.habitants, 42);
     assert!((t.part_bati - 0.2).abs() < 1e-4);
@@ -89,8 +89,8 @@ fn terrain_refuse_une_tile_corrompue_ou_deplacee() {
     let mut b = tile_essai(A);
     let n = b.len();
     b[n / 2] ^= 1;
-    assert!(Terrain::decoder(A, &b, None).unwrap_err().contains("empreinte"));
-    assert!(Terrain::decoder(B, &tile_essai(A), None).unwrap_err().contains("en-tête"));
+    assert!(Terrain::decoder(A, &b, None, None).unwrap_err().contains("empreinte"));
+    assert!(Terrain::decoder(B, &tile_essai(A), None, None).unwrap_err().contains("en-tête"));
 }
 
 fn actives(a: &App) -> Vec<TileId> {
@@ -165,7 +165,7 @@ fn tiles_de_brest() {
     assert_eq!(p.len(), 25);
     assert_eq!(p.national.tiles().iter().map(|t| u64::from(t.inhabitants)).sum::<u64>(), 83_422);
     let centre = TileId { ix: 146, iy: 6839 };
-    let t = beta1_server::tiles::charger(Some(&p), centre).unwrap();
+    let t = beta1_server::tiles::charger(Some(&p), centre, None).unwrap();
     let (bati, pieton, eau) = (t.compter(P_BATI), t.compter(P_PIETON), t.compter(P_EAU));
     eprintln!(
         "Brest ({}, {}) : bâti {bati}, piéton {pieton}, eau {eau}, part de bâti {:.2}",
@@ -187,7 +187,7 @@ fn estran_et_maree() {
     p.surcharger_marees(&[SurchargeMaree { id: "essai".into(), source: A, tiles: vec![B] }]);
     let m = p.marees.as_ref().unwrap();
     assert_eq!(m.constantes(B).unwrap().ondes, m.constantes(A).unwrap().ondes);
-    let mut t = beta1_server::tiles::charger(Some(&p), A).unwrap();
+    let mut t = beta1_server::tiles::charger(Some(&p), A, None).unwrap();
     // La grève de -3 m à +4 m (j de 10 à 79), sauf le mur ; couverte jusqu'à la première marée.
     assert_eq!(t.estran.len(), 70 * GRID - 1);
     assert_eq!(t.couvertes, t.estran.len());

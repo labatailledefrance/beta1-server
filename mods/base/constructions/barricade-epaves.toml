@@ -1,0 +1,32 @@
+#:schema ../../../schema/objet.schema.json
+# Barricade d'épaves (CONSTRUCTIONS.md, obstacles et défenses) : des voitures dégagées des routes, posées
+# bout à bout et empilées sur deux hauteurs. Rapide et sans autre matériau : de quoi fermer une rue ou un
+# pont. Basse, on tire par-dessus ; à deux hauteurs, elle coupe la vue.
+# Dimensions (celles du modèle), effectif et durée : hypothèses (D-06).
+[construction]
+categorie = "defenses"
+longueur = 4.6
+largeur = 2.2
+hauteur = 1.4
+niveaux = 2
+cout = { "vehicules-epaves" = 1.0 }
+# Une lame ou une grue : une épave ne se pousse pas à la main.
+batisseurs = ["dcl", "depanneur-roues", "ebg-vt"]
+batisseurs_min = 10
+# min.
+duree = 3.0
+modele = "epave-break"
+
+# De la tôle, que les coups plient et que le souffle renverse.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 15000.0
+seuils = [5.0, 15.0]
+# On les reprend comme on les a posées.
+demontage = 0.5
+recuperation = 1.0
+
+# Une horde fait un détour de 40 m plutôt que de s'y entasser.
+[construction.obstacle]
+cout = 20

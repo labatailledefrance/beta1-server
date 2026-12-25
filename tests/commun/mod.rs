@@ -17,7 +17,7 @@ use beta1_common::meteo::{Grille, Prevision};
 use beta1_common::protocol::{GenreAlerte, MeteoLocale};
 use beta1_common::tile::codes::{OCC_SEA, OCC_WATER, USAGE_RESIDENTIEL};
 use beta1_common::tile::relief::{self, NONE, Nodes};
-use beta1_common::tile::sections::{BITMAP_LEN, CELLS, GRID};
+use beta1_common::tile::sections::{BITMAP_LEN, CELLS, GRID, Road};
 use beta1_common::tile::{self, Header, Section, SectionId};
 use beta1_server::alertes::Alertes;
 use beta1_server::app::{self, Monde};
@@ -317,6 +317,42 @@ pub fn tile_fleuve(t: TileId, largeur: usize) -> Vec<u8> {
     let h =
         Header { zone: t.zone(), ix: t.zone_ix(), iy: t.iy, flags: 3, built_share: 0, inhabitants: 0, buildings: 0 };
     tile::encode(&h, &[section(SectionId::Passable, &bits), section(SectionId::Occupation, &occupation)])
+}
+
+/// Plaine que traverse ce morceau de route, au sol, seul de son réseau.
+pub fn tile_route(t: TileId, route: &Road) -> Vec<u8> {
+    use beta1_common::codec::Writer;
+    let mut w = Writer::default();
+    w.varint(1);
+    w.svarint(route.id as i64);
+    w.varint(u64::from(route.rank));
+    w.bytes(&[route.nature, route.importance, 0]);
+    w.varint(u64::from(route.width_dm));
+    // Ni voies, ni sens, ni accès, ni vitesse ; sans limite (poids, hauteur, largeur) ; ni classe, ni numéro ; sans
+    // aménagement cyclable ni bus.
+    w.bytes(&[0; 4]);
+    w.bytes(&[0; 3]);
+    w.u8(0);
+    w.string("");
+    w.bytes(&[0; 5]);
+    w.varint(u64::from(route.offset_dm));
+    w.varint(u64::from(route.length_dm));
+    // Ni marges, ni marques aux deux bouts ; aucune zone de ligne axiale.
+    w.bytes(&[0; 5]);
+    w.varint(route.points.len() as u64);
+    let mut de = [0i64; 2];
+    for p in &route.points {
+        let q = [p[0], p[1]].map(|v| (f64::from(v) * tile::QUANT).round() as i64);
+        w.svarint(q[0] - de[0]);
+        w.svarint(q[1] - de[1]);
+        de = q;
+    }
+    // Aucune voie ferrée.
+    w.varint(0);
+    let h =
+        Header { zone: t.zone(), ix: t.zone_ix(), iy: t.iy, flags: 3, built_share: 0, inhabitants: 0, buildings: 0 };
+    let plaine = [section(SectionId::Passable, &[0xFF; BITMAP_LEN]), section(SectionId::Occupation, &[0; CELLS])];
+    tile::encode(&h, &[plaine.as_slice(), &[section(SectionId::Network, &w.buf)]].concat())
 }
 
 /// Publication d'un département `D029`, un paquet par groupe de tiles (d'une même zone), avec son index national.

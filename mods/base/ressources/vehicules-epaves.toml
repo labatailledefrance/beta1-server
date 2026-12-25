@@ -1,0 +1,9 @@
+#:schema ../../../schema/objet.schema.json
+# Véhicules épaves (RESOURCES.md, matériaux de construction) : compté à la pièce, une voiture vidée de ses
+# fluides ; un poids lourd en donne plusieurs. Dégagés des routes par le génie et les dépanneurs, ils font
+# des barricades. Masse et volume : ordres de grandeur, à vérifier (D-06).
+[ressource]
+unite = "piece"
+masse = 1100.0
+volume = 10000.0
+modele = "epave-citadine"

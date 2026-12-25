@@ -28,7 +28,7 @@ use beta1_server::routes::ponts::Ponts;
 use beta1_server::routes::vue::{PERIODE_VUE, VueCoupures};
 use beta1_server::routes::{Coupures, EN_SERVICE, Reseau, ReseauModifie, Routes};
 use beta1_server::tiles::terrain::{Obstacle, case};
-use beta1_server::tiles::{Bloquer, Debloquer, Fermeture, PontsTombes, Publication};
+use beta1_server::tiles::{Bloquer, Debloquer, Fermeture, PontsTombes, Publication, Rouverture};
 use beta1_server::unites::OrdreJoueur;
 use commun::base;
 
@@ -409,7 +409,7 @@ fn des_gravats_coupent_la_route_a_tous() {
         assert_eq!(noeuds(&a, k), [0, 3, 2], "{k:?} : la route est ensevelie");
     }
     let Bloquer { tile, cases, .. } = sur_l_axe;
-    a.world_mut().write_message(Debloquer { tile, cases, gravats: true });
+    a.world_mut().write_message(Debloquer { tile, cases, de: Rouverture::Gravats });
     app::avancer_de(&mut a, 3 + DELAI);
     for k in classes {
         assert_eq!(noeuds(&a, k), [0, 1, 2], "{k:?} : la route est dégagée");

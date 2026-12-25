@@ -16,7 +16,9 @@ use beta1_server::routes::grille::Grille;
 use beta1_server::sauvegarde::reprise::Reprise;
 use beta1_server::tiles::lecture::{DELAI_OUBLI, TERRAINS_LUS_MAX};
 use beta1_server::tiles::terrain::{P_EAU, P_PIETON};
-use beta1_server::tiles::{DELAI_ACTIVATION, Debloquer, LireTile, Publication, TerrainsLus, TileActive, TilesActives};
+use beta1_server::tiles::{
+    DELAI_ACTIVATION, Debloquer, LireTile, Publication, Rouverture, TerrainsLus, TileActive, TilesActives,
+};
 use beta1_server::unites::{DELAI_CHEMIN, Mobile, Ordre, Trajet, Unite};
 
 /// Tile du groupe du scénario officiel (Saint-Martin), et sa voisine à l'est.
@@ -269,7 +271,7 @@ fn un_terrain_lu_porte_les_constructions_baties() {
     a.world_mut().write_message(LireTile(LOIN));
     app::avancer_de(&mut a, DELAI_ACTIVATION + 3);
     assert_eq!(ouvertes(&a), 0);
-    a.world_mut().write_message(Debloquer { tile: LOIN, cases: cases.clone(), gravats: false });
+    a.world_mut().write_message(Debloquer { tile: LOIN, cases: cases.clone(), de: Rouverture::Constructions });
     app::avancer_de(&mut a, 2);
     assert_eq!(ouvertes(&a), cases.len());
 }

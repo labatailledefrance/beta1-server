@@ -228,7 +228,7 @@ fn tirer(
                 let (visibilite, humidite) = (m0.visibilite(), f32::from(m0.humidite));
                 // Altitude de l'explosion : relief grossier au point zéro (celui du précalcul),
                 // envoyée aux clients avec la graine et la météo : ils refont l'allumage à l'identique.
-                let sol = crate::tiles::charger(donnees.0.as_deref(), pied.tile)
+                let sol = crate::tiles::charger(donnees.0.as_deref(), pied.tile, None)
                     .ok()
                     .and_then(|t| t.altitude(allumage::point_grossier(pied.local)))
                     .unwrap_or(0.0);

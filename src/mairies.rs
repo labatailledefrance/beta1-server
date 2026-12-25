@@ -26,7 +26,7 @@ use crate::etat::Inscrire;
 use crate::explosions::RemiseFaite;
 use crate::logistique::Depot;
 use crate::tiles::terrain::{P_BATI, centre_de_case};
-use crate::tiles::{Bloquer, Debloquer, Donnees, Fermeture, Publication, autour, charger};
+use crate::tiles::{Bloquer, Debloquer, Donnees, Fermeture, Publication, Rouverture, autour, charger};
 
 /// Délai entre la perte du bâtiment et la mise en ruine de la mairie (ticks).
 const ATTENTE: u64 = secondes(2);
@@ -135,7 +135,7 @@ fn lire(publication: Option<&Publication>, (tile, batiment): (TileId, u64), etal
     let mut murs = Cases::new();
     for (&t, cases) in &gravats {
         // Le terrain de la tile a déjà été lu, ou le sera : une tile illisible arrête le serveur ailleurs.
-        let Ok(terrain) = charger(publication, t) else { continue };
+        let Ok(terrain) = charger(publication, t, None) else { continue };
         if let Some(b) = terrain.batiment(batiment).filter(|_| t == tile) {
             porte = Pos { tile, local: b.porte };
         }
@@ -155,7 +155,11 @@ fn rebatir(
         let Some((n, r)) = ruines.sous(&f.emprise).and_then(|n| ruines.mairies.remove_entry(&n)) else { continue };
         info!("mairie {n} rebâtie");
         rebatis.write(BatimentRebati { tile: r.tile, batiment: r.batiment });
-        debloquer.write_batch(r.gravats.into_iter().map(|(tile, cases)| Debloquer { tile, cases, gravats: true }));
+        debloquer.write_batch(r.gravats.into_iter().map(|(tile, cases)| Debloquer {
+            tile,
+            cases,
+            de: Rouverture::Gravats,
+        }));
         bloquer.write_batch(r.murs.into_iter().map(|(tile, cases)| Bloquer { tile, cases, par: Fermeture::Murs }));
     }
 }

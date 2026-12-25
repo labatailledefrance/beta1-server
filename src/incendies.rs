@@ -851,7 +851,7 @@ pub fn fils() -> usize {
 
 /// Combustible d'une tile, lu dans la publication (tâche de fond).
 pub fn lire_combustible(p: Option<&crate::tiles::publication::Publication>, table: &[u8; 16], t: TileId) -> Vec<u8> {
-    match crate::tiles::charger(p, t) {
+    match crate::tiles::charger(p, t, None) {
         Ok(terr) => combustibles(table, &terr.occupation),
         Err(_) => vec![AUCUN; CELLS],
     }

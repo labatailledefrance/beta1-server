@@ -264,7 +264,7 @@ impl Entree {
         }
         // Un tronc ne ferme que ce qu'on passe à pied : ni l'eau, ni un bâtiment.
         a.cases.retain(|t, cases| {
-            let Ok(terrain) = tiles::charger(self.publication.as_deref(), *t) else { return false };
+            let Ok(terrain) = tiles::charger(self.publication.as_deref(), *t, None) else { return false };
             cases.retain(|&k| terrain.passage.get(k as usize).is_some_and(|p| a_pied(*p)));
             !cases.is_empty()
         });
