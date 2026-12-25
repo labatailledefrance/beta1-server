@@ -33,8 +33,11 @@ mod inventaire;
 mod lieux;
 mod marquage;
 mod mobilier;
+mod navires;
+mod oceans;
 mod ouvrages;
 mod poches;
+mod recettes;
 mod sante;
 mod styles;
 mod vehicules;
@@ -55,11 +58,14 @@ pub use grands_ouvrages::GrandOuvrage;
 pub use gravats::Gravats;
 pub use instruction::Instruction;
 pub use inventaire::{Contenance, Inventaire};
-pub use lieux::Lieu;
+pub use lieux::{Lieu, Renvois};
 pub use marquage::Marquage;
 pub use mobilier::{Mobilier, RueMobilier, SignalMobilier};
+pub use navires::{CanonNaval, Navire, PontEnvol, Propulsion, Ravitailleur};
+pub use oceans::{CanalMer, Ocean, PassageMer, PorteMer};
 pub use ouvrages::Ouvrage;
 pub use poches::{PochePosee, SitePose};
+pub use recettes::{Arrivages, Recette};
 pub use sante::{ParametresSante, RessourcesSante, Sante};
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
 pub use vehicules::{Blindage, Vehicule};
@@ -108,6 +114,10 @@ pub enum Objet {
     /// Type de lieu : la garnison qui le tient (LOCATIONS) ; un camp d'entraînement, dès qu'une formation
     /// s'instruit.
     Lieu(Lieu),
+    /// Recette de la production : ce qu'une usine ou une raffinerie consomme et rend (A-09).
+    Recette(Recette),
+    /// Océan : les passages où se croisent les routes maritimes, et les portes des territoires (G-01).
+    Ocean(Ocean),
     /// Essence d'arbre : ses modèles, le souffle qui l'abat (B-04, G-05).
     Essence(Essence),
     /// Peuplement : les arbres d'une classe de végétation, et leur densité (B-04).
@@ -165,6 +175,8 @@ impl Objet {
             Objet::Crateres(_) => "crateres",
             Objet::Colons(_) => "colons",
             Objet::Lieu(_) => "lieu",
+            Objet::Recette(_) => "recette",
+            Objet::Ocean(_) => "ocean",
             Objet::Essence(_) => "essence",
             Objet::Peuplement(_) => "peuplement",
             Objet::Construction(_) => "construction",
@@ -201,6 +213,8 @@ impl Objet {
             Objet::Crateres(c) => c.verifier(erreurs),
             Objet::Colons(c) => c.parametres.verifier(erreurs),
             Objet::Lieu(l) => l.verifier(erreurs),
+            Objet::Recette(r) => r.verifier(erreurs),
+            Objet::Ocean(o) => o.verifier(erreurs),
             Objet::Essence(e) => e.verifier(erreurs),
             Objet::Peuplement(p) => p.verifier(erreurs),
             Objet::Construction(c) => c.verifier(erreurs),
@@ -1412,102 +1426,6 @@ pub struct ArmeDeBord {
     /// Ouverture de son secteur de tir (degrés).
     #[schemars(range(min = 1.0, max = 360.0))]
     pub ouverture: f64,
-}
-
-/// Navire, version minimale (UNITS.md, naval) : il navigue là où la mer dépasse son tirant
-/// d'eau (G-02), porte des unités et des embarcations, reçoit des hélicoptères sur son pont ;
-/// ni armes, ni carburant, ni avions. Valeurs publiques approchées, à vérifier (D-06).
-#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct Navire {
-    /// Vitesse (km/h).
-    #[schemars(range(min = 1.0, max = 100.0))]
-    pub vitesse: f64,
-    /// Taux de virage (degrés par seconde).
-    #[schemars(range(min = 0.1, max = 30.0))]
-    pub virage: f64,
-    /// Tirant d'eau (m) : il ne va pas là où la mer est moins profonde.
-    #[schemars(range(min = 0.0, max = 20.0))]
-    pub tirant_eau: f64,
-    /// Longueur hors tout (m).
-    #[schemars(range(min = 1.0, max = 400.0))]
-    pub longueur: f64,
-    /// Largeur (m).
-    #[schemars(range(min = 1.0, max = 80.0))]
-    pub largeur: f64,
-    /// Unités à pied à bord au plus.
-    #[serde(default)]
-    pub passagers: u16,
-    /// Véhicules terrestres à bord au plus.
-    #[serde(default)]
-    pub vehicules: u16,
-    /// Embarcations à bord au plus (radier), mises à l'eau par l'ordre Débarquer.
-    #[serde(default)]
-    pub embarcations: u16,
-    /// Engin de débarquement : il s'échoue sur l'estran pour débarquer ses unités, et se met
-    /// à l'eau depuis le radier d'un autre navire.
-    #[serde(default)]
-    pub embarcation: bool,
-    /// Portée du bruit de ses moteurs en marche (m) : les zombies qui l'entendent y vont.
-    #[schemars(range(min = 0.0, max = 50000.0))]
-    pub portee_bruit: f64,
-    /// Engin de débarquement : durée d'un chargement bord à bord d'un navire (s).
-    #[serde(default)]
-    #[schemars(range(min = 0.0, max = 7200.0))]
-    pub chargement: f64,
-    /// Engin de débarquement : stocks qu'il porte d'un navire à la grève (kg).
-    #[serde(default)]
-    #[schemars(range(min = 0.0, max = 1000000.0))]
-    pub charge: f64,
-    /// Pont d'envol : des hélicoptères s'y posent et s'y ravitaillent.
-    #[serde(default)]
-    pub pont: Option<PontEnvol>,
-    /// Modèle 3D (nom dans les modèles des véhicules de beta1-assets) : de l'affichage,
-    /// hors du hash d'état.
-    #[serde(default)]
-    pub modele: Option<String>,
-}
-
-/// Pont d'envol d'un navire : des spots d'appontage, un hélicoptère chacun.
-#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct PontEnvol {
-    /// Hauteur du pont au-dessus de la flottaison (m).
-    #[schemars(range(min = 1.0, max = 40.0))]
-    pub hauteur: f64,
-    /// Spots, dans l'ordre où ils se remplissent (1 à 16) : écart au milieu du navire (m), vers
-    /// l'avant et vers bâbord.
-    pub spots: Vec<[f64; 2]>,
-    /// Catapultes et brins d'arrêt (porte-avions) : les avions embarqués s'y posent aussi ; non
-    /// par défaut.
-    #[serde(default)]
-    pub avions: bool,
-}
-
-impl Navire {
-    fn verifier(&self, erreurs: &mut Vec<String>) {
-        borne("vitesse", self.vitesse, 1.0, 100.0, erreurs);
-        borne("virage", self.virage, 0.1, 30.0, erreurs);
-        borne("tirant_eau", self.tirant_eau, 0.0, 20.0, erreurs);
-        borne("longueur", self.longueur, 1.0, 400.0, erreurs);
-        borne("largeur", self.largeur, 1.0, 80.0, erreurs);
-        borne("portee_bruit", self.portee_bruit, 0.0, 50000.0, erreurs);
-        borne("chargement", self.chargement, 0.0, 7200.0, erreurs);
-        borne("charge", self.charge, 0.0, 1_000_000.0, erreurs);
-        if !self.embarcation && (self.chargement > 0.0 || self.charge > 0.0) {
-            erreurs.push("chargement et charge : pour un engin de débarquement seulement (embarcation = true)".into());
-        }
-        if let Some(p) = &self.pont {
-            borne("pont.hauteur", p.hauteur, 1.0, 40.0, erreurs);
-            if !(1..=beta1_common::catalogue::MAX_SPOTS).contains(&p.spots.len()) {
-                erreurs.push(format!("pont.spots : {} spots, de 1 à 16", p.spots.len()));
-            }
-            for (k, x) in p.spots.iter().enumerate() {
-                borne(&format!("pont.spots[{k}] (avant)"), x[0], -self.longueur / 2.0, self.longueur / 2.0, erreurs);
-                borne(&format!("pont.spots[{k}] (bâbord)"), x[1], -self.largeur / 2.0, self.largeur / 2.0, erreurs);
-            }
-        }
-    }
 }
 
 /// Largage de fret en plateformes de largage lourd sous voile. Valeurs publiques

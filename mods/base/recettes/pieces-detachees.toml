@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Pièces des véhicules et des aéronefs.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 700.0, "cuivre" = 50.0, "produits-chimiques-et-electronique" = 100.0 }
+produits = { "pieces-detachees" = 800.0 }
+duree = 60.0

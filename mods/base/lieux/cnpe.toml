@@ -1,0 +1,13 @@
+#:schema ../../../schema/objet.schema.json
+# Centrale nucléaire (LOCATIONS, CNPE) : tenue, elle redémarre avec le carburant de ses groupes de secours,
+# puis alimente sa région, sans personne (G-04). Quantité et durée : hypothèses.
+[lieu]
+categorie = "cnpe"
+rayon = 1000.0
+garnison = 100
+unites = ["sapeur", "ouvrier"]
+
+[lieu.redemarrage]
+ressource = "gazole-routier"
+quantite = 40000.0
+duree = 120.0

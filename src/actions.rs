@@ -16,7 +16,7 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{Colis, Fret};
 use beta1_common::geo::Pos;
-use beta1_common::protocol::{ActionVue, EtapeNavette, GenreAction, TICKS_PER_SECOND, ZoneActive};
+use beta1_common::protocol::{ActionVue, EtapeNavette, EtatFret, GenreAction, TICKS_PER_SECOND, ZoneActive};
 
 use crate::aeronefs::navette::{EtapeRotation, NavetteLargage};
 use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Vol};
@@ -25,7 +25,9 @@ use crate::catalogue::{Catalogue, IdRessource};
 use crate::constructions::RAYON_ZONE;
 use crate::corps::Corps;
 use crate::logistique::{Cargaison, Depot, Traites, conteneurs};
-use crate::navires::{Cale, Nage, Navire, OrdreNavire};
+use crate::navires::fret::LiaisonFret;
+use crate::navires::soutes::Soutes;
+use crate::navires::{Cale, Nage, Navire, OrdreNavire, canon};
 use crate::sante::{Blessure, Sante};
 use crate::unites::combat::Feu;
 use crate::unites::depannage::depannage;
@@ -41,6 +43,8 @@ pub const PERIODE: u64 = crate::app::fraction(1, 2);
 /// Un plein ou un réapprovisionnement se voit encore ce temps après sa dernière hausse (ticks) :
 /// les dépôts servent par à-coups.
 const TENUE: u64 = 3 * TICKS_PER_SECOND as u64;
+/// De même pour un navire, dont les pleins se font toutes les 10 s.
+const TENUE_NAVIRE: u64 = crate::app::secondes(25);
 /// Une hausse plus petite que cette part de la contenance n'en est pas une.
 const HAUSSE: f32 = 0.001;
 
@@ -104,8 +108,8 @@ impl Suivi {
     }
 
     /// Avancement d'un niveau (part de la contenance, 0 à 1) qui monte ; `None` s'il n'a pas
-    /// monté depuis [`TENUE`], ou s'il est plein.
-    fn hausse(&mut self, t: u64, genre: GenreAction, numero: u32, niveau: f32) -> Option<u8> {
+    /// monté depuis `tenue` ticks, ou s'il est plein.
+    fn hausse(&mut self, (t, tenue): (u64, u64), genre: GenreAction, numero: u32, niveau: f32) -> Option<u8> {
         let (avant, vue) = self.niveaux.entry((genre, numero)).or_insert((niveau, None));
         if niveau > *avant + HAUSSE {
             *vue = Some(t);
@@ -113,7 +117,19 @@ impl Suivi {
         } else if niveau < *avant {
             *avant = niveau;
         }
-        (vue.is_some_and(|v| v + TENUE > t) && niveau < 1.0 - HAUSSE).then(|| part(1.0 - niveau, 1.0))
+        (vue.is_some_and(|v| v + tenue > t) && niveau < 1.0 - HAUSSE).then(|| part(1.0 - niveau, 1.0))
+    }
+
+    /// Avancement d'une mission de feu ordonnée au tick `depuis` : la mise en batterie, de `pose` secondes, puis les
+    /// `coups` qui restent.
+    fn mission_de_feu(&mut self, t: u64, qui: u64, depuis: u64, coups: u16, pose: f32) -> (GenreAction, u8) {
+        let mission = self.avancement(t, GenreAction::MissionDeFeu, qui, depuis, f32::from(coups));
+        let reste = pose - t.saturating_sub(depuis) as f32 / TICKS_PER_SECOND as f32;
+        if reste > 0.0 {
+            (GenreAction::MiseEnBatterie, part(reste, pose))
+        } else {
+            (GenreAction::MissionDeFeu, mission)
+        }
     }
 
     /// Oublie les actions finies depuis longtemps.
@@ -189,9 +205,7 @@ fn travail<'a>(
                 .flat_map(|x| &x.armes)
                 .find_map(|a| catalogue.arme(a.arme).and_then(|a| a.indirect))
                 .map_or(0.0, |i| i.mise_en_batterie);
-            let mission = suivi.avancement(t, MissionDeFeu, qui, depuis, f32::from(coups));
-            let reste = pose - t.saturating_sub(depuis) as f32 / TICKS_PER_SECOND as f32;
-            Some(if reste > 0.0 { (MiseEnBatterie, part(reste, pose)) } else { (MissionDeFeu, mission) })
+            Some(suivi.mission_de_feu(t, qui, depuis, coups, pose))
         }
         (
             Ordre::Emballer { depot: d, ressource, quantite, colis, etape: EtapeTravail::Travail, depuis, .. },
@@ -247,6 +261,61 @@ type VueAeronef = (
     &'static Emport,
 );
 
+type VueNavire =
+    (&'static Navire, &'static Nage, &'static OrdreNavire, &'static Cale, &'static LiaisonFret, &'static Soutes);
+
+/// Un navire qui charge ou décharge du fret dans un port (D-03) : ses cales pleines, ou vidées.
+fn au_port(
+    catalogue: &Catalogue,
+    suivi: &mut Suivi,
+    t: u64,
+    (n, cale, fret): (&Navire, &Cale, &LiaisonFret),
+) -> Option<(GenreAction, u8)> {
+    let v = fret.0.as_ref().filter(|v| v.etat == EtatFret::AuPort)?;
+    let masse = cale.masse(catalogue);
+    if v.decharge {
+        let part = suivi.avancement(t, GenreAction::Dechargement, u64::from(n.numero), 0, masse);
+        return Some((GenreAction::Dechargement, part));
+    }
+    let pleine = catalogue.navire(n.genre)?.charge;
+    Some((GenreAction::Chargement, part(pleine - masse, pleine)))
+}
+
+/// Action d'un navire à flot : mission de feu, étape d'une navette, fret, plein. `a_bord` : unités à son bord.
+fn d_un_navire(
+    catalogue: &Catalogue,
+    suivi: &mut Suivi,
+    t: u64,
+    (n, nage, ordre, cale, fret, soutes): (&Navire, &Nage, &OrdreNavire, &Cale, &LiaisonFret, &Soutes),
+    a_bord: u32,
+) -> Option<(GenreAction, u8)> {
+    use GenreAction::*;
+    let qui = u64::from(n.numero);
+    let ty = catalogue.navire(n.genre)?;
+    // Relevé à chaque fois, même si une autre action passe devant.
+    let plein = ty
+        .propulsion
+        .and_then(|p| suivi.hausse((t, TENUE_NAVIRE), Carburant, n.numero, soutes.carburant as f32 / p.reservoir));
+    let ordre = match ordre {
+        OrdreNavire::Feu(m) => {
+            let pose =
+                canon::arme(catalogue, n.genre).and_then(|(_, a)| a.indirect).map_or(0.0, |i| i.mise_en_batterie);
+            Some(suivi.mission_de_feu(t, qui, m.depuis, m.coups, pose))
+        }
+        OrdreNavire::Navette(x) if x.etape == EtapeNavette::Chargement => {
+            let fait = t.saturating_sub(x.depuis) as f32 / TICKS_PER_SECOND as f32;
+            Some((Chargement, part(ty.chargement - fait, ty.chargement)))
+        }
+        OrdreNavire::Navette(x) if x.etape == EtapeNavette::Dechargement && nage.echoue => {
+            // Une tonne de stocks compte pour une unité.
+            let reste = a_bord as f32 + cale.masse(catalogue) / 1000.0;
+            Some((Dechargement, suivi.avancement(t, Dechargement, qui, x.depuis, reste)))
+        }
+        _ => None,
+    };
+    ordre.or_else(|| au_port(catalogue, suivi, t, (n, cale, fret))).or(plein.map(|p| (Carburant, p)))
+}
+
 /// Relève les actions en cours, deux fois par seconde.
 #[allow(clippy::too_many_arguments)]
 fn observer(
@@ -256,7 +325,7 @@ fn observer(
     (reparations, avaries): (Res<Reparations>, Res<Avaries>),
     unites: Query<VueUnite>,
     aeronefs: Query<VueAeronef>,
-    navires: Query<(&Navire, &Nage, &OrdreNavire, &Cale)>,
+    navires: Query<VueNavire>,
     a_bord: Query<&ABord>,
     depots: Query<&Depot>,
     mut suivi: Local<Suivi>,
@@ -268,7 +337,6 @@ fn observer(
     }
     let depot = |n: u32| depots.iter().find(|d| d.numero == n);
     let masse = |c: &Cargaison| c.masse(&catalogue);
-    let secondes = |depuis: u64| t.saturating_sub(depuis) as f32 / TICKS_PER_SECOND as f32;
     let mut actions: Vec<(Pos, ActionVue)> = Vec::new();
     let mut zones: BTreeMap<u64, Pos> = BTreeMap::new();
 
@@ -283,14 +351,14 @@ fn observer(
         }
         // Les niveaux sont relevés à chaque fois, même si une autre action passe devant.
         let plein = vehicule.zip(carburant).and_then(|(v, c)| {
-            suivi.hausse(t, Carburant, u.numero, if v.reservoir > 0.0 { c.litres / v.reservoir } else { 1.0 })
+            suivi.hausse((t, TENUE), Carburant, u.numero, if v.reservoir > 0.0 { c.litres / v.reservoir } else { 1.0 })
         });
         // Munitions : des véhicules seuls, pas une barre par fantassin.
         let munitions = vehicule.and(feu).zip(ty).and_then(|(f, x)| {
             let dotation: u32 = x.armes.iter().map(|a| a.total()).sum();
             (dotation > 0).then(|| f.munitions() as f32 / dotation as f32)
         });
-        let munitions = munitions.and_then(|n| suivi.hausse(t, Munitions, u.numero, n));
+        let munitions = munitions.and_then(|n| suivi.hausse((t, TENUE), Munitions, u.numero, n));
         let soins = match sante.map(|s| s.blessure) {
             Some(Blessure::Operee { fin, .. }) => {
                 let duree = catalogue.sante().map_or(0.0, |r| r.duree_chirurgie);
@@ -332,10 +400,14 @@ fn observer(
             let p = suivi.avancement(t, Largage, qui, 0, masse(c));
             (p > 0).then_some((Largage, p))
         });
-        let plein =
-            suivi.hausse(t, Carburant, a.numero, if ty.reservoir > 0.0 { reservoir.0 / ty.reservoir } else { 1.0 });
+        let plein = suivi.hausse(
+            (t, TENUE),
+            Carburant,
+            a.numero,
+            if ty.reservoir > 0.0 { reservoir.0 / ty.reservoir } else { 1.0 },
+        );
         let bombes = ty.emport(emport.chargement).map(|x| f32::from(emport.nombre) / f32::from(x.1.max(1)));
-        let bombes = bombes.and_then(|n| suivi.hausse(t, Munitions, a.numero, n));
+        let bombes = bombes.and_then(|n| suivi.hausse((t, TENUE), Munitions, a.numero, n));
         let action =
             mission.or(rotation).or(largage).or(plein.map(|p| (Carburant, p))).or(bombes.map(|p| (Munitions, p)));
         if let Some((genre, part)) = action {
@@ -345,27 +417,17 @@ fn observer(
 
     // Engins de débarquement : ce qu'ils ont à bord n'est compté que s'il y a une navette.
     let mut bords: BTreeMap<u32, u32> = BTreeMap::new();
-    if navires.iter().any(|(_, _, o, _)| matches!(o, OrdreNavire::Navette(_))) {
+    if navires.iter().any(|(_, _, o, ..)| matches!(o, OrdreNavire::Navette(_))) {
         for b in &a_bord {
             *bords.entry(b.vehicule).or_insert(0) += 1;
         }
     }
-    for (n, nage, ordre, cale) in &navires {
-        use GenreAction::*;
-        let OrdreNavire::Navette(x) = ordre else { continue };
-        let (genre, part) = match x.etape {
-            EtapeNavette::Chargement => {
-                let duree = catalogue.navire(n.genre).map_or(0.0, |t| t.chargement);
-                (Chargement, part(duree - secondes(x.depuis), duree))
-            }
-            EtapeNavette::Dechargement if nage.echoue => {
-                // Une tonne de stocks compte pour une unité.
-                let reste = bords.get(&n.numero).copied().unwrap_or(0) as f32 + cale.masse(&catalogue) / 1000.0;
-                (Dechargement, suivi.avancement(t, Dechargement, u64::from(n.numero), x.depuis, reste))
-            }
-            _ => continue,
-        };
-        actions.push((nage.pos, ActionVue { numero: n.numero, genre, part }));
+    for navire in &navires {
+        let (n, nage, ..) = navire;
+        let a_bord = bords.get(&n.numero).copied().unwrap_or(0);
+        if let Some((genre, part)) = d_un_navire(&catalogue, &mut suivi, t, navire, a_bord) {
+            actions.push((nage.pos, ActionVue { numero: n.numero, genre, part }));
+        }
     }
     actions.sort_unstable_by_key(|(_, a)| a.numero);
 
@@ -415,7 +477,7 @@ mod tests {
     #[test]
     fn un_plein_se_voit_tant_qu_il_monte() {
         let mut s = Suivi::default();
-        let mut voir = |t, niveau| s.hausse(t, GenreAction::Carburant, 7, niveau);
+        let mut voir = |t, niveau| s.hausse((t, TENUE), GenreAction::Carburant, 7, niveau);
         assert_eq!(voir(10, 0.5), None, "jamais monté");
         assert_eq!(voir(20, 0.4), None, "il roule");
         assert_eq!(voir(30, 0.6), Some(60));

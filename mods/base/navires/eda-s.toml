@@ -19,3 +19,9 @@ chargement = 600.0
 charge = 65000.0
 portee_bruit = 1500.0
 modele = "eda-s"
+
+# Environ 1 500 km d'autonomie ; plein fait bord à bord d'un navire (hypothèse, D-06).
+[navire.propulsion]
+carburant = "f-76"
+reservoir = 9000.0
+consommation = 6.0

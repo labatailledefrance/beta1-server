@@ -3331,6 +3331,35 @@ y = 6848679.07
 type = "spyranger"
 cap = 315.0
 
+# La flotte : un ravitailleur et deux frégates au large d'Ouessant.
+[[scenario.navires]]
+zone = "LAMB93"
+x = 95000.0
+y = 6844100.0
+type = "brf"
+cap = 0.0
+nom = "jacques-chevallier"
+nom_affiche = "Jacques Chevallier"
+stocks = { "f-76" = 9000000.0, "f-44" = 2000000.0, "f-34" = 1000000.0, "obus-76" = 3000.0 }
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 94200.0
+y = 6843600.0
+type = "fremm"
+cap = 0.0
+nom = "normandie"
+nom_affiche = "Normandie"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 95800.0
+y = 6843600.0
+type = "fdi"
+cap = 0.0
+nom = "amiral-ronarch"
+nom_affiche = "Amiral Ronarc'h"
+
 # Dissuasion (G-05) : le Charles de Gaulle au large d'Ouessant, deux Rafale M sur son pont (un
 # ASMP-A, six AASM) et sa soute ; un SNLE et deux M51 ; au CTM de Rosnay, une garnison du génie
 # et du gazole pour ses groupes électrogènes.

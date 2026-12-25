@@ -1,7 +1,7 @@
 #:schema ../../../schema/objet.schema.json
 # Porte-avions Charles de Gaulle (documentation/game-elements/units/naval/charles-de-gaulle.md).
-# Il navigue au large et porte le groupe aérien embarqué (Rafale M) sur son pont d'envol ; sans
-# armes. Valeurs publiques approchées, toutes à vérifier (D-06).
+# Il navigue au large et porte le groupe aérien embarqué (Rafale M) sur son pont d'envol ; propulsion
+# nucléaire, il ne brûle pas de carburant ; sans armes. Valeurs publiques approchées, toutes à vérifier (D-06).
 [navire]
 # Environ 27 nœuds.
 vitesse = 50.0

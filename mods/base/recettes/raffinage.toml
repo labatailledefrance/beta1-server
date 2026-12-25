@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Raffinage (raffineries) : le pétrole brut importé donne tous les carburants (G-03).
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "petrole-brut" = 100000.0 }
+produits = { "essence" = 22000.0, "f-34" = 18000.0, "f-44" = 2000.0, "f-76" = 7000.0, "gazole-routier" = 38000.0, "jet-a1" = 8000.0 }
+duree = 60.0

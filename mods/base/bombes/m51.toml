@@ -23,8 +23,3 @@ tetes = 10
 transmission = 5.0
 vol = 20.0
 ecart_tetes = 2.0
-# Le CTM émet s'il est tenu (`lieux/ctm.toml`) et s'il a du gazole pour ses groupes électrogènes
-# (l'électricité régionale n'est pas simulée) : une transmission en consomme 100 L, pris aux dépôts de
-# son emprise.
-carburant = "gazole-routier"
-consommation = 100.0

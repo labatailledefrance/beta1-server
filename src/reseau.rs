@@ -100,6 +100,7 @@ pub use suivi::Suivi;
 use crate::app::Phase;
 use crate::commandement::parcours::Suites;
 use crate::commandement::{Cible, OrdreRecu, VueOrganigramme};
+use crate::energie::EnergieVue;
 use crate::identite::{self, Lecture, Proxy};
 use crate::meteo::{Horloge, Meteo, a_venir, locale};
 use crate::telemetrie::{JAUGES, Present, instruments};
@@ -224,6 +225,14 @@ pub struct Instantane {
     pub poches: Arc<(u64, Vec<beta1_common::protocol::PocheVue>)>,
     /// Garnisons des lieux (LOCATIONS), à leur version.
     pub garnisons: Arc<(u64, Vec<beta1_common::protocol::GarnisonVue>)>,
+    /// Électricité (G-04), à sa version.
+    pub energie: Arc<(u64, EnergieVue)>,
+    /// Production (A-09), à sa version.
+    pub production: Arc<(u64, Vec<beta1_common::protocol::ProductionVue>)>,
+    /// Traversées de la haute mer (G-01), au tick où elles ont été relevées.
+    pub traversees: Arc<(u64, Vec<beta1_common::protocol::TraverseeVue>)>,
+    /// Cales et liaisons de fret des navires (D-03), au tick où elles ont changé.
+    pub cales: Arc<(u64, Vec<beta1_common::protocol::CaleVue>)>,
 }
 
 /// Cargaisons des véhicules suivis qui ont changé depuis l'envoi au client (`envoyees`).
@@ -1254,12 +1263,16 @@ struct Client {
     alertes: Option<u64>,
     /// Actions et zones actives envoyées.
     actions: (Vec<ActionVue>, Vec<ZoneActive>),
-    /// Votes (version, nombre), dissuasion, poches de survivants et garnisons (versions) envoyés ; rien à
-    /// la connexion tant qu'il n'y en a pas (version 0).
+    /// Votes (version, nombre), dissuasion, poches de survivants, garnisons et électricité (versions) envoyés ;
+    /// rien à la connexion tant qu'il n'y en a pas (version 0).
     votes: Option<(u64, usize)>,
     dissuasion: Option<u64>,
     poches: u64,
     garnisons: u64,
+    energie: u64,
+    production: u64,
+    traversees: u64,
+    cales: u64,
     /// Dernière météo envoyée, tick et lieu de son calcul.
     meteo: Option<(MeteoLocale, u64, Pos)>,
     /// Dernière prévision envoyée, tick et lieu de son calcul.
@@ -1296,6 +1309,10 @@ impl Client {
             dissuasion: Some(0),
             poches: 0,
             garnisons: 0,
+            energie: 0,
+            production: 0,
+            traversees: 0,
+            cales: 0,
             meteo: None,
             prevision: None,
         }
@@ -1376,6 +1393,25 @@ impl Client {
         if self.garnisons != inst.garnisons.0 {
             messages.push(Some(ServerMessage::Garnisons { tick: inst.tick, lieux: inst.garnisons.1.clone() }));
             self.garnisons = inst.garnisons.0;
+        }
+        if self.energie != inst.energie.0 {
+            let (centrales, secours) = inst.energie.1.clone();
+            messages.push(Some(ServerMessage::Energie { tick: inst.tick, centrales, secours }));
+            self.energie = inst.energie.0;
+        }
+        if self.production != inst.production.0 {
+            messages.push(Some(ServerMessage::Production { tick: inst.tick, sites: inst.production.1.clone() }));
+            self.production = inst.production.0;
+        }
+        if self.traversees != inst.traversees.0 {
+            // Au tick du relevé : le client fait avancer les navires depuis.
+            let (tick, navires) = (inst.traversees.0, inst.traversees.1.clone());
+            messages.push(Some(ServerMessage::Traversees { tick, navires }));
+            self.traversees = inst.traversees.0;
+        }
+        if self.cales != inst.cales.0 {
+            messages.push(Some(ServerMessage::Cales { tick: inst.cales.0, navires: inst.cales.1.clone() }));
+            self.cales = inst.cales.0;
         }
         if inst.nucleaires.len() != self.nucleaires {
             messages.push(Some(ServerMessage::Nucleaire { explosions: inst.nucleaires.to_vec() }));

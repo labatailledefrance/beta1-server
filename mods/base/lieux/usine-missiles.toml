@@ -1,0 +1,15 @@
+#:schema ../../../schema/objet.schema.json
+# Usine de missiles (LOCATIONS, usines d'armement ; A-09). Consommation de ses groupes : hypothèse.
+[lieu]
+categorie = "armement"
+noms = [
+  "mbda",
+]
+rayon = 500.0
+garnison = 10
+unites = ["sapeur", "ouvrier"]
+recettes = ["akeron-mp", "mistral"]
+
+[lieu.groupes]
+ressource = "gazole-routier"
+par_heure = 300.0

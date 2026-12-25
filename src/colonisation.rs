@@ -5,7 +5,7 @@
 //! chacun marche jusqu'à un logement libre, le plus près du point d'abord ([`debarquer`]). Comme un
 //! ordonnanceur qui place des pods : le joueur donne une zone, pas un bâtiment.
 //!
-//! - **Un port est repris** quand il a sa garnison ([`Tenue`]) et qu'aucun zombie n'est à moins de
+//! - **Un port est repris** quand il a sa garnison ([`Tenue`](crate::lieux::Tenue)) et qu'aucun zombie n'est à moins de
 //!   `rayon_tenu` de lui (tile active), ou que sa tile est sûre (tile inerte).
 //! - **On ne loge que dans une tile sûre** (A-14 : ni elle ni ses voisines n'ont de zombie), dans un bâtiment
 //!   d'habitation encore debout, un colon pour `surface` m² de plancher. Sans place, ils restent à bord.
@@ -26,9 +26,8 @@ use crate::batiments::{Degats, FeuxBatiments, brulent, habitable};
 use crate::catalogue::Catalogue;
 use crate::colons::{Cle, Colonies, Demenager, Installes, Logement, Vie};
 use crate::etat::Inscrire;
-use crate::lieux::Tenue;
-use crate::navigation::{Carte, Gabarit, route::mouillage};
-use crate::navires::{Appareiller, Debarquements, DeploiementNavires, ECART_MOUILLAGE, Nage, Navire, OrdreNavire};
+use crate::navigation::escales::Escales;
+use crate::navires::{Appareiller, Debarquements, DeploiementNavires, Nage, Navire, OrdreNavire};
 use crate::routes::Routes;
 use crate::tiles::{ActiverTile, PERIODE_DEMANDE, Terrain, Terrains, autour};
 use crate::unites::{OrdreJoueur, ReceptionOrdres, tiles_autour};
@@ -59,8 +58,8 @@ pub struct ColonsABord {
 pub struct Installation {
     /// Point autour duquel les loger.
     pub zone: Pos,
-    /// Port repris où il les débarque ; `None` : il en attend un.
-    pub port: Option<Pos>,
+    /// Port repris où il les débarque (son indice dans les lieux) ; `None` : il en attend un.
+    pub port: Option<u32>,
     /// Part de colon déjà débarquée : le débit ne tombe pas juste.
     credit: f32,
 }
@@ -251,45 +250,43 @@ fn lire(
 
 /// Un navire qui installe ses colons choisit son port, et le garde tant qu'il est repris.
 fn faire_route(
-    (tick, catalogue, carte, routes): (Res<Tick>, Res<Catalogue>, Res<Carte>, Res<Routes>),
-    (tenue, presence): (Tenue, Presence),
+    (tick, catalogue, routes): (Res<Tick>, Res<Catalogue>, Res<Routes>),
+    (escales, presence): (Escales, Presence),
     mut navires: Query<(&Navire, &Nage, Option<&mut ColonsABord>)>,
     mut appareiller: MessageWriter<Appareiller>,
 ) {
     if !tick.0.is_multiple_of(PERIODE) {
         return;
     }
-    let (Some(r), Some(s)) = (catalogue.colons(), catalogue.sante()) else { return };
+    let Some(s) = catalogue.sante() else { return };
     if !navires.iter().any(|(.., x)| x.is_some_and(|x| x.installation.is_some())) {
         return;
     }
-    let ports = tenue.lieux.de("ports").filter(|&(k, p)| tenue.tenu(k) && presence.repris(p, s.rayon_tenu));
-    let ports: Vec<Pos> = ports.map(|(_, p)| p).collect();
-    let repris = |p: Pos| ports.contains(&p);
+    let ports = escales.ports().filter(|&(k, p)| escales.tenue.tenu(k) && presence.repris(p, s.rayon_tenu));
+    let ports: Vec<(u32, Pos)> = ports.collect();
+    let repris = |port: u32| ports.iter().any(|(k, _)| *k == port);
     let attend = |x: &ColonsABord| x.installation.is_some_and(|i| !i.port.is_some_and(repris));
     if !navires.iter().any(|(.., x)| x.is_some_and(attend)) {
         return;
     }
     let flotte: Vec<(u32, Pos)> = navires.iter().map(|(n, nage, _)| (n.numero, nage.pos)).collect();
-    let mut liste: Vec<_> = navires.iter_mut().filter_map(|(n, nage, x)| Some((*n, nage.pos, x?))).collect();
+    let mut liste: Vec<_> = navires.iter_mut().filter_map(|(n, _, x)| Some((*n, x?))).collect();
     liste.sort_unstable_by_key(|(n, ..)| n.numero);
     let mut choisis: Vec<Pos> = Vec::new();
-    for (n, pos, mut x) in liste {
+    for (n, mut x) in liste {
         let Some(i) = x.installation.filter(|_| attend(&x)) else { continue };
         let Some(genre) = catalogue.navire(n.genre) else { continue };
-        let ecart = f64::from(genre.longueur * ECART_MOUILLAGE);
         let mut pris: Vec<Pos> = flotte.iter().filter(|(k, _)| *k != n.numero).map(|(_, p)| *p).collect();
         pris.extend(&choisis);
-        let zone = pos.tile.zone();
-        let mut possibles: Vec<Pos> =
-            ports.iter().copied().filter(|p| p.tile.zone() == zone && i.zone.tile.zone() == zone).collect();
-        possibles.sort_by(|a, b| a.distance(i.zone).total_cmp(&b.distance(i.zone)));
-        let escale = possibles.into_iter().find_map(|p| {
+        // D'un autre territoire, il traverse (G-01).
+        let mut possibles: Vec<(u32, Pos)> =
+            ports.iter().copied().filter(|(_, p)| p.tile.zone() == i.zone.tile.zone()).collect();
+        possibles.sort_by(|a, b| a.1.distance(i.zone).total_cmp(&b.1.distance(i.zone)));
+        let escale = possibles.into_iter().find_map(|(k, p)| {
             let relie = routes.0.as_ref().is_none_or(|x| x.relies(p, i.zone, ACCROCHE));
-            let m = mouillage(&carte.0, Gabarit::de(genre), p, &pris, ecart).filter(|_| relie)?;
-            (m.distance(p) <= r.rayon_port).then_some((p, m))
+            relie.then(|| escales.mouillage(k, genre, &pris)).flatten().map(|m| (k, m))
         });
-        let port = escale.map(|(p, _)| p);
+        let port = escale.map(|(k, _)| k);
         if i.port != port {
             x.installation = Some(Installation { port, ..i });
         }
@@ -317,7 +314,7 @@ fn evacuer(tick: Res<Tick>, vacances: Vacances, mut departs: MessageWriter<Demen
 /// Un navire mouillé devant son port débarque ses colons, au débit du catalogue : chacun part à pied vers
 /// son logement.
 fn debarquer(
-    (tick, catalogue): (Res<Tick>, Res<Catalogue>),
+    (tick, catalogue, escales): (Res<Tick>, Res<Catalogue>, Escales),
     vacances: Vacances,
     presence: Presence,
     mut navires: Query<(&Navire, &Nage, &OrdreNavire, &mut ColonsABord)>,
@@ -332,8 +329,9 @@ fn debarquer(
     let debit = r.debit * PERIODE_DEBARQUEMENT as f32 / secondes(60) as f32;
     let mut pris = BTreeMap::new();
     for (n, nage, ordre, mut x) in liste {
-        let Some((mut i, port)) = x.installation.and_then(|i| Some((i, i.port?))) else { continue };
-        let a_quai = *ordre == OrdreNavire::Tenir && nage.vitesse == 0.0 && nage.pos.distance(port) <= r.rayon_port;
+        let au_port = |i: Installation| Some((i, i.port?, escales.escale(i.port?)?.0));
+        let Some((mut i, k, port)) = x.installation.and_then(au_port) else { continue };
+        let a_quai = *ordre == OrdreNavire::Tenir && nage.vitesse == 0.0 && escales.y_est(k, nage.pos);
         // Les plus proches d'abord : il faut les connaître tous.
         let connus = || tiles_autour(i.zone, r.rayon).iter().all(|t| vacances.logements.0.contains_key(t));
         if !a_quai || !connus() {

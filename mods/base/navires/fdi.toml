@@ -1,0 +1,29 @@
+#:schema ../../../schema/objet.schema.json
+# FDI, frégate de défense et d'intervention, classe Amiral Ronarc'h
+# (documentation/game-elements/units/naval/fdi.md). Son canon appuie les troupes à terre ; ni missiles, ni
+# torpilles : ils ne servent à rien contre des zombies. Valeurs publiques approchées, toutes à vérifier (D-06).
+[navire]
+# Environ 27 nœuds.
+vitesse = 50.0
+virage = 2.2
+tirant_eau = 6.3
+longueur = 122.0
+largeur = 17.7
+portee_bruit = 2500.0
+modele = "fdi"
+
+# Plateforme arrière, une place ; hauteur et place du modèle (beta1-assets, blender/fdi.py).
+[navire.pont]
+hauteur = 5.75
+spots = [[-49.5, 0.0]]
+
+# Environ 9 000 km d'autonomie (hypothèse, D-06).
+[navire.propulsion]
+carburant = "f-76"
+reservoir = 370000.0
+consommation = 40.0
+
+# Dotation : hypothèse (D-06).
+[navire.canon]
+arme = "canon-76"
+dotation = 300

@@ -52,6 +52,7 @@ pub mod controle;
 pub mod corps;
 pub mod determinisme;
 pub mod dissuasion;
+pub mod energie;
 pub mod etat;
 pub mod explosions;
 pub mod frappes;
@@ -66,6 +67,7 @@ pub mod navettes;
 pub mod navigation;
 pub mod navires;
 pub mod poches;
+pub mod production;
 #[cfg(feature = "profilage")]
 pub mod profilage;
 pub mod reseau;

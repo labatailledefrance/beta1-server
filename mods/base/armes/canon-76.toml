@@ -1,0 +1,32 @@
+#:schema ../../../schema/objet.schema.json
+# Canon de 76 mm des frégates (documentation/game-elements/units/naval/fremm.md) : appui-feu de la côte, en tir
+# indirect et sur ordre (mission de feu, D-02), comme le CAESAR. Portée : une quinzaine de kilomètres. Cadence d'un
+# tir d'appui, loin de celle du tir antiaérien. Valeurs publiques approchées, à vérifier (D-06).
+[arme]
+# Sans effet en tir indirect : la portée, les probabilités et la réaction ne servent pas.
+portee = 1.0
+portee_errants = 0.0
+touche_pres = 0.0
+distance_touche = 1.0
+touche_plancher = 0.0
+facteur_mouvement = 0.0
+reaction = [0.0, 0.0]
+cadence = 30.0
+rafale = [1, 1]
+pause = [2.0, 2.0]
+chargeur = 80
+# Recharge du barillet depuis la soute (s) : hypothèse.
+rechargement = 90.0
+# Départ du coup : hypothèse (D-06).
+portee_bruit = 8000.0
+
+[arme.indirect]
+# km.
+portee_min = 1.0
+portee_max = 15.0
+# De l'arrêt au premier coup (s) : hypothèse.
+mise_en_batterie = 20.0
+
+[[arme.munitions]]
+ressource = "obus-76"
+obus = "obus-76"

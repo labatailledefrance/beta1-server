@@ -1,0 +1,169 @@
+//! Navires du catalogue (UNITS.md, naval) : gabarit, emport, pont d'envol, moteurs, canon, ravitaillement à la mer.
+
+use schemars::JsonSchema;
+use serde::Deserialize;
+
+use super::{borne, seuil_alerte};
+
+/// Navire, version minimale (UNITS.md, naval) : il navigue là où la mer dépasse son tirant
+/// d'eau (G-02), porte des unités et des embarcations, reçoit des hélicoptères sur son pont,
+/// brûle du carburant, tire au canon sur la côte ; ni missiles, ni torpilles. Valeurs publiques approchées, à
+/// vérifier (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Navire {
+    /// Vitesse (km/h).
+    #[schemars(range(min = 1.0, max = 100.0))]
+    pub vitesse: f64,
+    /// Taux de virage (degrés par seconde).
+    #[schemars(range(min = 0.1, max = 30.0))]
+    pub virage: f64,
+    /// Tirant d'eau (m) : il ne va pas là où la mer est moins profonde.
+    #[schemars(range(min = 0.0, max = 20.0))]
+    pub tirant_eau: f64,
+    /// Longueur hors tout (m).
+    #[schemars(range(min = 1.0, max = 400.0))]
+    pub longueur: f64,
+    /// Largeur (m).
+    #[schemars(range(min = 1.0, max = 80.0))]
+    pub largeur: f64,
+    /// Unités à pied à bord au plus.
+    #[serde(default)]
+    pub passagers: u16,
+    /// Véhicules terrestres à bord au plus.
+    #[serde(default)]
+    pub vehicules: u16,
+    /// Embarcations à bord au plus (radier), mises à l'eau par l'ordre Débarquer.
+    #[serde(default)]
+    pub embarcations: u16,
+    /// Engin de débarquement : il s'échoue sur l'estran pour débarquer ses unités, et se met
+    /// à l'eau depuis le radier d'un autre navire.
+    #[serde(default)]
+    pub embarcation: bool,
+    /// Portée du bruit de ses moteurs en marche (m) : les zombies qui l'entendent y vont.
+    #[schemars(range(min = 0.0, max = 50000.0))]
+    pub portee_bruit: f64,
+    /// Engin de débarquement : durée d'un chargement bord à bord d'un navire (s).
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 7200.0))]
+    pub chargement: f64,
+    /// Stocks qu'il porte au plus dans ses cales (kg) : d'un port à l'autre (D-03) ou, pour un engin de
+    /// débarquement, d'un navire à la grève. Absent : aucun.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 100000000.0))]
+    pub charge: f64,
+    /// Pont d'envol : des hélicoptères s'y posent et s'y ravitaillent.
+    #[serde(default)]
+    pub pont: Option<PontEnvol>,
+    /// Moteurs à carburant. Absents : propulsion nucléaire, il navigue sans compter.
+    #[serde(default)]
+    pub propulsion: Option<Propulsion>,
+    /// Canon, pour l'appui-feu : il tire des missions de feu, comme l'artillerie (D-02).
+    #[serde(default)]
+    pub canon: Option<CanonNaval>,
+    /// Ravitailleur : il refait à la mer les pleins des navires proches, de ce qu'il a dans ses cales.
+    #[serde(default)]
+    pub ravitailleur: Option<Ravitailleur>,
+    /// Modèle 3D (nom dans les modèles des véhicules de beta1-assets) : de l'affichage,
+    /// hors du hash d'état.
+    #[serde(default)]
+    pub modele: Option<String>,
+}
+
+/// Pont d'envol d'un navire : des spots d'appontage, un hélicoptère chacun.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PontEnvol {
+    /// Hauteur du pont au-dessus de la flottaison (m).
+    #[schemars(range(min = 1.0, max = 40.0))]
+    pub hauteur: f64,
+    /// Spots, dans l'ordre où ils se remplissent (1 à 16) : écart au milieu du navire (m), vers
+    /// l'avant et vers bâbord.
+    pub spots: Vec<[f64; 2]>,
+    /// Catapultes et brins d'arrêt (porte-avions) : les avions embarqués s'y posent aussi ; non
+    /// par défaut.
+    #[serde(default)]
+    pub avions: bool,
+}
+
+/// Moteurs d'un navire (F-76) : il s'arrête à sec, et n'entreprend pas une traversée qu'il ne peut pas finir.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Propulsion {
+    /// Carburant (identifiant d'un objet `ressource`).
+    pub carburant: String,
+    /// Réservoir (L).
+    #[schemars(range(min = 1.0, max = 100000000.0))]
+    pub reservoir: f64,
+    /// Consommation à sa vitesse (L/km).
+    #[schemars(range(min = 0.01, max = 10000.0))]
+    pub consommation: f64,
+    /// Seuil de l'alerte « carburant bas » (D-04), part du réservoir ; 0,25 par défaut.
+    #[serde(default = "seuil_alerte")]
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub seuil_alerte: f64,
+}
+
+/// Canon d'un navire.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CanonNaval {
+    /// Arme à tir indirect (identifiant d'un objet `arme`), dont la première munition est un obus.
+    pub arme: String,
+    /// Obus à bord.
+    #[schemars(range(min = 1, max = 10000))]
+    pub dotation: u16,
+}
+
+/// Postes de ravitaillement à la mer.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Ravitailleur {
+    /// Il ravitaille les navires à moins de cette distance (m).
+    #[schemars(range(min = 50.0, max = 10000.0))]
+    pub portee: f64,
+    /// Débit, partagé entre eux (t/h).
+    #[schemars(range(min = 1.0, max = 10000.0))]
+    pub debit: f64,
+}
+
+impl Navire {
+    pub(super) fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("vitesse", self.vitesse, 1.0, 100.0, erreurs);
+        borne("virage", self.virage, 0.1, 30.0, erreurs);
+        borne("tirant_eau", self.tirant_eau, 0.0, 20.0, erreurs);
+        borne("longueur", self.longueur, 1.0, 400.0, erreurs);
+        borne("largeur", self.largeur, 1.0, 80.0, erreurs);
+        borne("portee_bruit", self.portee_bruit, 0.0, 50000.0, erreurs);
+        borne("chargement", self.chargement, 0.0, 7200.0, erreurs);
+        borne("charge", self.charge, 0.0, 100_000_000.0, erreurs);
+        if !self.embarcation && self.chargement > 0.0 {
+            erreurs.push("chargement : pour un engin de débarquement seulement (embarcation = true)".into());
+        }
+        if let Some(p) = &self.pont {
+            borne("pont.hauteur", p.hauteur, 1.0, 40.0, erreurs);
+            if !(1..=beta1_common::catalogue::MAX_SPOTS).contains(&p.spots.len()) {
+                erreurs.push(format!("pont.spots : {} spots, de 1 à 16", p.spots.len()));
+            }
+            for (k, x) in p.spots.iter().enumerate() {
+                borne(&format!("pont.spots[{k}] (avant)"), x[0], -self.longueur / 2.0, self.longueur / 2.0, erreurs);
+                borne(&format!("pont.spots[{k}] (bâbord)"), x[1], -self.largeur / 2.0, self.largeur / 2.0, erreurs);
+            }
+        }
+        if let Some(p) = &self.propulsion {
+            borne("propulsion.reservoir", p.reservoir, 1.0, 100_000_000.0, erreurs);
+            borne("propulsion.consommation", p.consommation, 0.01, 10_000.0, erreurs);
+            borne("propulsion.seuil_alerte", p.seuil_alerte, 0.0, 1.0, erreurs);
+        }
+        if let Some(c) = &self.canon {
+            borne("canon.dotation", f64::from(c.dotation), 1.0, 10_000.0, erreurs);
+        }
+        if let Some(r) = &self.ravitailleur {
+            borne("ravitailleur.portee", r.portee, 50.0, 10_000.0, erreurs);
+            borne("ravitailleur.debit", r.debit, 1.0, 10_000.0, erreurs);
+            if self.charge <= 0.0 {
+                erreurs.push("ravitailleur : il lui faut des cales (charge)".into());
+            }
+        }
+    }
+}

@@ -1,0 +1,12 @@
+#:schema ../../../schema/objet.schema.json
+# Usine d'eau potable (LOCATIONS, eau potable) : tenue et alimentée, elle donne l'eau aux communes qu'elle
+# dessert (G-04). Consommation de ses groupes : hypothèse.
+[lieu]
+categorie = "eau"
+rayon = 300.0
+garnison = 10
+unites = ["sapeur", "ouvrier"]
+
+[lieu.groupes]
+ressource = "gazole-routier"
+par_heure = 60.0

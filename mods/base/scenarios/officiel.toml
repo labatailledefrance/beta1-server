@@ -1307,7 +1307,8 @@ y = 6826000.0
 type = "ctm"
 cap = 90.0
 
-# Groupe aéronaval : le porte-avions, plus au large (sans escorte pour l'instant), et son groupe
+# Groupe aéronaval : le porte-avions, plus au large, son escorte (deux frégates, leur canon pour appuyer la
+# plage), le ravitailleur qui fait les pleins de toute la flotte, et son groupe
 # aérien : douze Rafale M sur le pont. Les ASMP-A et leurs têtes (TNA) sont dans sa soute (G-05) :
 # un Rafale M les charge (ordre Armer), sur un vote des joueurs pour les tirer (H-04). Stocks : à
 # vérifier.
@@ -1319,6 +1320,37 @@ type = "charles-de-gaulle"
 cap = 90.0
 nom = "charles-de-gaulle"
 aviation = { "f-44" = 3000000.0, "aasm-hammer" = 120.0, "aasm-hammer-incendiaire" = 120.0, "asmp-a" = 50.0 }
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 116500.0
+y = 6823900.0
+type = "brf"
+cap = 90.0
+nom = "jacques-chevallier"
+nom_affiche = "Jacques Chevallier"
+aviation = { "f-34" = 30000.0, "cartouche-7-62x51" = 10000.0 }
+stocks = { "f-76" = 9000000.0, "f-44" = 2000000.0, "f-34" = 1000000.0, "obus-76" = 3000.0, "cartouche-7-62x51" = 200000.0, "aasm-hammer" = 120.0, "aasm-hammer-incendiaire" = 60.0 }
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 117300.0
+y = 6824400.0
+type = "fremm"
+cap = 90.0
+nom = "normandie"
+nom_affiche = "Normandie"
+aviation = { "f-34" = 30000.0, "cartouche-7-62x51" = 10000.0 }
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 115700.0
+y = 6824400.0
+type = "fdi"
+cap = 90.0
+nom = "amiral-ronarch"
+nom_affiche = "Amiral Ronarc'h"
+aviation = { "f-34" = 30000.0, "cartouche-7-62x51" = 10000.0 }
 
 # Flotte de transport : navires civils réquisitionnés, noms de provinces pour les ferries, de
 # rivières pour les rouliers.
@@ -2209,6 +2241,26 @@ nom = "adour"
 nom_affiche = "Adour"
 stocks = { "gabions-hesco" = 4000.0, "elements-en-beton-prefabriques" = 120.0, "sacs-de-sable" = 100000.0, "barbeles-et-piquets" = 30000.0, "bois" = 200000.0, "tentes-et-filets-de-camouflage" = 1000.0, "materiaux-de-construction" = 300000.0 }
 
+# Fret (D-03) : deux rouliers vides devant les ports d'outre-mer qui reçoivent les importations (G-03), à Fort-de-France
+# et à La Réunion.
+[[scenario.navires]]
+zone = "UTM20"
+x = 704150.0
+y = 1612150.0
+type = "roulier"
+cap = 60.0
+nom = "lezarde"
+nom_affiche = "Lézarde"
+
+[[scenario.navires]]
+zone = "UTM40S"
+x = 321650.0
+y = 7687400.0
+type = "roulier"
+cap = 120.0
+nom = "langevin"
+nom_affiche = "Langevin"
+
 # Premiers colons (A-15), à installer autour d'un port repris (ordre « Installer »). Nombre : hypothèse
 # (D-06).
 [[scenario.navires]]
@@ -2283,6 +2335,12 @@ stocks = { "f-34" = 200000.0, "gazole-routier" = 300000.0, "essence" = 100000.0,
 categorie = "hopitaux"
 rayon = 100.0
 stocks = { "medicaments" = 200.0, "materiel-medical" = 300.0, "sang-et-produits-sanguins" = 50.0 }
+
+# Usines d'armement : ce qui restait de matières premières, et le gazole de leurs groupes. Quantités : hypothèses.
+[[scenario.stocks_lieux]]
+categorie = "armement"
+rayon = 300.0
+stocks = { "acier" = 5000.0, "cuivre" = 1000.0, "explosifs" = 500.0, "gazole-routier" = 3000.0, "nitrocellulose-poudres-et-propergols" = 500.0, "plomb" = 1000.0, "produits-chimiques-et-electronique" = 1000.0 }
 
 # Mairies : un dépôt vide chacune, utilisable une fois reprise. C'est là que les colons d'une commune
 # prennent leurs vivres (A-15), et c'est elle que montre la vue contrôle.

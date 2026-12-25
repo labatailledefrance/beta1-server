@@ -5,8 +5,11 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use beta1_common::affichage::mobilier::{self as aff, ECART_MIN, Element, LONGUEUR_MAX, Place, RECUL_MAX, SIGNAUX};
+use beta1_common::affichage::mobilier::{
+    self as aff, ECART_MIN, Element, HAUTEUR_MAX, LONGUEUR_MAX, Lumiere, Place, RECUL_MAX, SIGNAUX,
+};
 
+use super::styles::teinte;
 use super::{borne, verifier_modele};
 
 /// Un élément au bord des rues : semé le long d'elles (`rue`), ou au bout d'une route (`signal`).
@@ -27,6 +30,8 @@ pub struct Mobilier {
     pub rue: Option<RueMobilier>,
     /// Au bout d'une route qui arrive à un carrefour.
     pub signal: Option<SignalMobilier>,
+    /// Sa lumière, la nuit, dans une commune qui a le courant (G-04).
+    pub lumiere: Option<LumiereMobilier>,
 }
 
 /// Semis le long des rues.
@@ -52,6 +57,21 @@ pub struct SignalMobilier {
     /// Distance en amont de la marque qu'il annonce (m).
     #[serde(default)]
     pub avance: f64,
+}
+
+/// Lumière d'un élément.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LumiereMobilier {
+    /// Hauteur de la lampe au-dessus du sol (m).
+    pub hauteur: f64,
+    /// De l'élément à la lampe, du côté qu'il tourne vers la rue (m).
+    #[serde(default)]
+    pub avance: f64,
+    /// Rayon du sol qu'elle éclaire (m).
+    pub rayon: f64,
+    /// Teinte `#rrggbb`.
+    pub teinte: String,
 }
 
 fn toutes() -> u8 {
@@ -83,6 +103,14 @@ impl Mobilier {
             }
             borne("signal.avance", s.avance, 0.0, m(LONGUEUR_MAX), erreurs);
         }
+        if let Some(l) = &self.lumiere {
+            borne("lumiere.hauteur", l.hauteur, 0.0, m(HAUTEUR_MAX), erreurs);
+            borne("lumiere.avance", l.avance, 0.0, m(RECUL_MAX), erreurs);
+            borne("lumiere.rayon", l.rayon, m(ECART_MIN), m(LONGUEUR_MAX), erreurs);
+            if teinte(&l.teinte).is_none() {
+                erreurs.push(format!("lumiere.teinte : « {} » n'est pas une couleur #rrggbb", l.teinte));
+            }
+        }
         if self.rue.is_some() == self.signal.is_some() {
             erreurs.push("une règle, `rue` ou `signal`, et une seule".to_owned());
         }
@@ -100,8 +128,17 @@ impl Mobilier {
             (None, Some(s)) => Place::Signal { signal: aff::signal(&s.sorte)?, avance: mm(s.avance) },
             _ => return None,
         };
+        let lumiere = match &self.lumiere {
+            Some(l) => Some(Lumiere {
+                hauteur: mm(l.hauteur),
+                avance: mm(l.avance),
+                rayon: mm(l.rayon),
+                couleur: teinte(&l.teinte)?,
+            }),
+            None => None,
+        };
         let (id, modele) = (id.to_owned(), self.modele.clone());
-        let e = Element { id, modele, face: self.face, recul: mm(self.recul), part: self.part, place };
+        let e = Element { id, modele, face: self.face, recul: mm(self.recul), part: self.part, place, lumiere };
         e.valide().then_some(e)
     }
 }
@@ -135,6 +172,13 @@ mod tests {
             let (m, erreurs) = lire(&format!("modele = \"x\"\nrecul = 0.6\n{faux}"));
             assert_eq!((erreurs.len(), m.compiler("x")), (1, None), "{faux}");
         }
+        let lampe = "[lumiere]\nhauteur = 8.0\navance = 1.6\nrayon = 14.0\nteinte = \"#ffd9a0\"\n";
+        let (m, erreurs) = lire(&format!("modele = \"lampadaire\"\nrecul = 0.6\n{rue}{lampe}"));
+        assert!(erreurs.is_empty(), "{erreurs:?}");
+        let attendue = Lumiere { hauteur: 8_000, avance: 1_600, rayon: 14_000, couleur: [255, 217, 160] };
+        assert_eq!(m.compiler("lampadaire").unwrap().lumiere, Some(attendue));
+        let (m, erreurs) = lire(&format!("modele = \"x\"\nrecul = 0.6\n{rue}{}", lampe.replace('#', "")));
+        assert_eq!((erreurs.len(), m.compiler("x")), (1, None));
         // Un modèle mal nommé se dit : sinon l'élément disparaîtrait sans un mot.
         let (m, erreurs) = lire(&format!("modele = \"Panneau STOP\"\nrecul = 0.7\n{stop}"));
         assert_eq!((erreurs.len(), m.compiler("stop")), (1, None));

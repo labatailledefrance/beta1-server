@@ -21,7 +21,8 @@ src/
   aeronefs/           hélicoptères et avions, ponts d'envol des navires, navette de largage
   navigation/         carte marine (profondeurs, dangers) et routes des navires
   navires.rs,
-  navettes.rs         navires, engins de débarquement et leurs navettes vers la grève
+  navettes.rs         navires, carburant, canon, fret, haute mer, engins de débarquement et leurs
+                      navettes
   explosions.rs       une explosion, un seul événement : chaque domaine en applique l'effet
   batiments.rs,
   batiments/          dégâts et feu des bâtiments

@@ -8,7 +8,8 @@
 //! - **Vivre** : la faim, la soif, le froid et la maladie suivent les règles de santé des soldats (objet
 //!   `sante`) ; ce qui est propre aux colons (vivres, plancher, privation) est dans l'objet `colons`. Tout
 //!   vient de la **mairie** de leur commune, sans transport simulé : les logements d'une commune examinés au
-//!   même tick n'y font qu'une demande par ressource, partagée entre les plus pressés d'abord.
+//!   même tick n'y font qu'une demande par ressource, partagée entre les plus pressés d'abord. L'eau vient du
+//!   robinet là où l'usine de la commune est en service ([`crate::energie`]).
 //! - **Une colonie n'est pas un objet du jeu** : rien ne la fonde, rien n'en décide la chute. Des zombies
 //!   entrent dans un logement ([`crate::zombies::batiments`]) et y exposent des colons ([`ColonExpose`]) ;
 //!   au bout du délai du zombie qui les a mordus, ceux-ci se relèvent devant la porte
@@ -28,7 +29,6 @@ use std::collections::BTreeMap;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
-use beta1_common::communes::Communes;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::rng::hash3;
 
@@ -368,6 +368,7 @@ impl Plugin for ColonsPlugin {
                     .in_set(Vie)
                     .after(crate::corps::Ramassage)
                     .after(crate::sante::Demandes)
+                    .after(crate::energie::DemandesDesLieux)
                     .before(Service),
             )
             .add_systems(FixedUpdate, vivre::recevoir.in_set(Phase::Logistique).after(Service))
@@ -377,9 +378,8 @@ impl Plugin for ColonsPlugin {
 
     fn finish(&self, app: &mut App) {
         let Some(p) = app.world().get_resource::<Donnees>().and_then(|d| d.0.clone()) else { return };
-        let Ok(octets) = std::fs::read(p.racine.join("communes.bin")) else { return };
-        // Illisible : la vue contrôle le dit déjà.
-        let Ok(communes) = Communes::decode(&octets) else { return };
+        // Illisibles : la vue contrôle le dit déjà.
+        let Some(communes) = p.communes() else { return };
         let mairies = communes.communes().iter().filter_map(|c| Some((c.code, c.mairie?))).collect();
         app.insert_resource(Mairies(mairies));
     }

@@ -25,6 +25,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use beta1_common::carte;
+use beta1_common::communes::Communes;
 use beta1_common::geo::TileId;
 use beta1_common::index::NationalIndex;
 use beta1_common::lieux::Lieux;
@@ -203,6 +204,11 @@ impl Publication {
     pub fn tous_les_lieux(&self) -> Lieux {
         let octets = std::fs::read(self.racine.join("lieux.bin")).unwrap_or_default();
         Lieux::decode(&octets).unwrap_or_default()
+    }
+
+    /// Communes de la publication (`communes.bin`) ; `None` : absentes ou illisibles.
+    pub fn communes(&self) -> Option<Communes> {
+        Communes::decode(&std::fs::read(self.racine.join("communes.bin")).ok()?).ok()
     }
 
     /// Tuile (`x`, `y`) du niveau `n` de la carte de fond ; `None` si la publication ne l'a pas.

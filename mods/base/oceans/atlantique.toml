@@ -1,0 +1,213 @@
+#:schema ../../../schema/objet.schema.json
+# Atlantique : le large de la métropole, de Saint-Pierre-et-Miquelon, des Antilles et de la Guyane, et la
+# route du cap de Bonne-Espérance.
+# Hors des tiles, un navire va d'un passage au suivant par le plus court (G-01) : chaque route a été vérifiée
+# contre le masque des terres, à quelques kilomètres près dans les détroits. Positions choisies à la main.
+
+[[ocean.passages]]
+id = "mer-du-nord"
+latitude = 51.40
+longitude = 2.10
+porte = { zone = "LAMB93", bassin = "atlantique" }
+vers = ["pas-de-calais"]
+
+[[ocean.passages]]
+id = "pas-de-calais"
+latitude = 50.98
+longitude = 1.45
+vers = ["manche-est"]
+
+[[ocean.passages]]
+id = "manche-est"
+latitude = 50.15
+longitude = 0.00
+porte = { zone = "LAMB93", bassin = "atlantique" }
+vers = ["manche-ouest"]
+
+[[ocean.passages]]
+id = "manche-ouest"
+latitude = 49.60
+longitude = -3.60
+porte = { zone = "LAMB93", bassin = "atlantique" }
+vers = ["rail-d-ouessant"]
+
+[[ocean.passages]]
+id = "rail-d-ouessant"
+latitude = 48.90
+longitude = -5.90
+vers = ["iroise", "finisterre", "acores-nord", "cap-race"]
+
+[[ocean.passages]]
+id = "iroise"
+latitude = 48.35
+longitude = -5.90
+porte = { zone = "LAMB93", bassin = "atlantique" }
+vers = ["gascogne-nord", "finisterre"]
+
+[[ocean.passages]]
+id = "gascogne-nord"
+latitude = 46.60
+longitude = -3.60
+porte = { zone = "LAMB93", bassin = "atlantique" }
+vers = ["gascogne-sud", "ortegal"]
+
+[[ocean.passages]]
+id = "gascogne-sud"
+latitude = 44.40
+longitude = -2.30
+porte = { zone = "LAMB93", bassin = "atlantique" }
+vers = ["ortegal"]
+
+[[ocean.passages]]
+id = "ortegal"
+latitude = 44.25
+longitude = -8.30
+vers = ["finisterre"]
+
+[[ocean.passages]]
+id = "finisterre"
+latitude = 43.40
+longitude = -10.00
+vers = ["saint-vincent", "madere", "acores-nord", "acores-sud"]
+
+[[ocean.passages]]
+id = "saint-vincent"
+latitude = 36.80
+longitude = -9.50
+vers = ["gibraltar-ouest", "madere", "acores-sud"]
+
+[[ocean.passages]]
+id = "gibraltar-ouest"
+latitude = 35.95
+longitude = -6.30
+vers = ["gibraltar", "canaries-est"]
+
+[[ocean.passages]]
+id = "gibraltar"
+latitude = 35.95
+longitude = -5.55
+vers = ["gibraltar-est"]
+
+[[ocean.passages]]
+id = "le-cap"
+latitude = -34.00
+longitude = 17.40
+vers = ["liberia", "saint-roque"]
+
+[[ocean.passages]]
+id = "liberia"
+latitude = 4.00
+longitude = -11.50
+vers = ["guinee"]
+
+[[ocean.passages]]
+id = "guinee"
+latitude = 9.50
+longitude = -17.20
+vers = ["dakar"]
+
+[[ocean.passages]]
+id = "dakar"
+latitude = 14.70
+longitude = -18.40
+vers = ["canaries"]
+
+[[ocean.passages]]
+id = "canaries-est"
+latitude = 28.70
+longitude = -14.90
+vers = ["cap-blanc"]
+
+[[ocean.passages]]
+id = "cap-blanc"
+latitude = 20.80
+longitude = -18.40
+vers = ["dakar"]
+
+[[ocean.passages]]
+id = "canaries"
+latitude = 28.40
+longitude = -18.90
+vers = ["madere"]
+
+[[ocean.passages]]
+id = "madere"
+latitude = 32.80
+longitude = -18.20
+
+[[ocean.passages]]
+id = "saint-roque"
+latitude = -5.50
+longitude = -33.60
+vers = ["guyane"]
+
+[[ocean.passages]]
+id = "acores-nord"
+latitude = 41.00
+longitude = -30.50
+vers = ["saint-martin", "desirade", "martinique"]
+
+[[ocean.passages]]
+id = "acores-sud"
+latitude = 35.50
+longitude = -26.00
+vers = ["saint-martin", "desirade", "martinique", "guyane"]
+
+[[ocean.passages]]
+id = "cap-race"
+latitude = 45.90
+longitude = -52.90
+vers = ["saint-pierre"]
+
+[[ocean.passages]]
+id = "saint-pierre"
+latitude = 46.20
+longitude = -56.60
+porte = { zone = "UTM21", bassin = "saint-pierre-et-miquelon" }
+vers = ["saint-martin"]
+
+[[ocean.passages]]
+id = "saint-martin"
+latitude = 18.45
+longitude = -62.40
+porte = { zone = "UTM20", bassin = "antilles" }
+
+[[ocean.passages]]
+id = "desirade"
+latitude = 16.70
+longitude = -60.40
+porte = { zone = "UTM20", bassin = "antilles" }
+vers = ["saint-martin", "martinique"]
+
+[[ocean.passages]]
+id = "guadeloupe"
+latitude = 16.00
+longitude = -62.40
+porte = { zone = "UTM20", bassin = "antilles" }
+vers = ["martinique-ouest"]
+
+[[ocean.passages]]
+id = "martinique-ouest"
+latitude = 14.60
+longitude = -61.90
+porte = { zone = "UTM20", bassin = "antilles" }
+vers = ["sainte-lucie"]
+
+[[ocean.passages]]
+id = "sainte-lucie"
+latitude = 14.28
+longitude = -60.95
+vers = ["martinique"]
+
+[[ocean.passages]]
+id = "martinique"
+latitude = 14.60
+longitude = -60.20
+porte = { zone = "UTM20", bassin = "antilles" }
+vers = ["guyane"]
+
+[[ocean.passages]]
+id = "guyane"
+latitude = 5.70
+longitude = -51.40
+porte = { zone = "UTM22", bassin = "guyane" }

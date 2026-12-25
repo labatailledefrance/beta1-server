@@ -59,9 +59,9 @@ use std::time::Duration;
 use beta1_common::catalogue::Catalogue;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    AeronefVue, BATIE, ClientMessage, Consigne, ConstructionsTile, DepotVue, Destination, ElementPose, FINGERPRINT,
-    FeuTile, FormationVue, Forme, MAX_ELEMENTS_POSE, MAX_POINTS_PARCOURS, NavireVue, Parcours, Patrouille, PhaseVol,
-    ServerMessage, Sorte, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, ZonePose, de_niveau,
+    AeronefVue, BATIE, ClientMessage, Consigne, ConstructionsTile, DepotVue, Destination, EN_MARCHE, ElementPose,
+    FINGERPRINT, FeuTile, FormationVue, Forme, MAX_ELEMENTS_POSE, MAX_POINTS_PARCOURS, NavireVue, Parcours, Patrouille,
+    PhaseVol, ServerMessage, Sorte, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, ZonePose, de_niveau,
 };
 use tungstenite::{Message, WebSocket};
 
@@ -258,6 +258,42 @@ impl Monde {
             ServerMessage::Garnisons { tick, lieux } => {
                 self.tick = self.tick.max(tick);
                 println!("{} {} lieux gardés", self.entete(), lieux.len());
+            }
+            ServerMessage::Cales { tick, navires } => {
+                self.tick = self.tick.max(tick);
+                for n in &navires {
+                    let etat = n.liaison.as_ref().map(|l| (l.decharge, l.etat));
+                    println!(
+                        "{} navire {} : {} ressources à bord, fret {etat:?}, carburant {:?}/255{}, obus {:?}",
+                        self.entete(),
+                        n.numero,
+                        n.lots.len(),
+                        n.carburant,
+                        if n.attend { " (attend un plein pour traverser)" } else { "" },
+                        n.obus
+                    );
+                }
+            }
+            ServerMessage::Production { tick, sites } => {
+                self.tick = self.tick.max(tick);
+                for s in &sites {
+                    let part = u32::from(s.avancement) * 100 / 255;
+                    println!("{} site {} : {:?}, {part} %, {} lots", self.entete(), s.rang, s.etat, s.lots);
+                }
+            }
+            ServerMessage::Traversees { tick, navires } => {
+                self.tick = self.tick.max(tick);
+                for x in &navires {
+                    let (reste, ou) = (x.apres(0.0), if x.au_large { "en haute mer" } else { "va prendre le large" });
+                    let jours = reste.duree / 86_400.0;
+                    println!("{} navire {} : {ou}, {} étapes, {jours:.1} j", self.entete(), x.numero, x.etapes.len());
+                }
+            }
+            ServerMessage::Energie { tick, centrales, secours } => {
+                self.tick = self.tick.max(tick);
+                let en_marche = centrales.iter().filter(|c| **c == EN_MARCHE).count();
+                let eteints = secours.iter().filter(|s| !s.groupes).count();
+                println!("{} {en_marche} centrales en marche, {eteints} lieux tenus sans courant", self.entete());
             }
             ServerMessage::State { tick, joueurs, cadence } => {
                 self.tick = self.tick.max(tick);

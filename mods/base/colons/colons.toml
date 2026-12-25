@@ -13,8 +13,6 @@ surface = 35.0
 rayon = 1500.0
 # Un ferry de 2 400 passagers se vide en deux heures.
 debit = 20.0
-# Le navire mouille devant le port, ses passagers passent à quai par ses embarcations.
-rayon_port = 3000.0
 # À pied, valise à la main, par les rues.
 marche = 1.2
 detour = 1.3

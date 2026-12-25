@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+# Obus de 76 mm explosif, tiré par le canon des frégates (armes/canon-76.toml) : son vol, son souffle et son bruit,
+# comme une bombe. Rendement : ordre de grandeur, à vérifier ; écart, éclats et bruit : hypothèses, à régler en
+# tests de jeu (D-06).
+[bombe]
+munition = "obus-76"
+# Sans effet pour un obus (km).
+portee_largage = 0.1
+vitesse = 500.0
+# Dispersion au plus à grande portée (m) : réglé par un JTAC qui observe les impacts, puis sans.
+precision = 30.0
+ecart_sans_guidage = 100.0
+
+[bombe.charge]
+rendement = 0.8
+bruit = 2500.0
+# Cratère au sol (B-05) : environ 0,8 × W^⅓ m (W en kg d'équivalent TNT, sol meuble), à vérifier.
+cratere = 0.7
+
+[bombe.charge.eclats]
+rayon = 15.0
+tete = 0.4

@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Cartouches de fusil : production adaptée, la France n'en fabriquait plus.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 10.0, "laiton" = 60.0, "nitrocellulose-poudres-et-propergols" = 17.0, "plomb" = 35.0 }
+produits = { "cartouche-5-56x45" = 10000.0 }
+duree = 20.0

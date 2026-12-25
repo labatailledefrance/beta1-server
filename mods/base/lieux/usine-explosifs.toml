@@ -1,0 +1,16 @@
+#:schema ../../../schema/objet.schema.json
+# Usine d'explosifs et de poudres (LOCATIONS, usines d'armement) : ce que chargent les usines de munitions (A-09).
+# Consommation de ses groupes : hypothèse.
+[lieu]
+categorie = "armement"
+noms = [
+  "eurenco",
+]
+rayon = 500.0
+garnison = 10
+unites = ["sapeur", "ouvrier"]
+recettes = ["charges-propulsives", "explosifs", "poudres"]
+
+[lieu.groupes]
+ressource = "gazole-routier"
+par_heure = 300.0

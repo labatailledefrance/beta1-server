@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Tubes de canon : pièce de rechange, sans usure en jeu.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 3500.0 }
+produits = { "tubes-de-canon" = 2.0 }
+duree = 240.0

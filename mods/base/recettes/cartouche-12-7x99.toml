@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Cartouches de mitrailleuse lourde.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 20.0, "laiton" = 55.0, "nitrocellulose-poudres-et-propergols" = 15.0, "plomb" = 25.0 }
+produits = { "cartouche-12-7x99" = 1000.0 }
+duree = 20.0

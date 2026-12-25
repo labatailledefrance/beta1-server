@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+# Raffinerie en activité (LOCATIONS, raffineries) : tenue et alimentée, elle raffine le brut livré sur place.
+# Les autres lieux de la catégorie sont des dépôts pétroliers. Consommation de ses groupes : hypothèse.
+[lieu]
+categorie = "raffineries"
+noms = [
+  "raffinerie de donges",
+  "raffinerie de feyzin",
+  "raffinerie de fos-sur-mer",
+  "raffinerie de lavéra",
+  "raffinerie de normandie",
+  "raffinerie de port-jérôme",
+  "raffinerie des antilles",
+]
+rayon = 1000.0
+garnison = 10
+unites = ["sapeur", "ouvrier"]
+recettes = ["raffinage"]
+
+[lieu.groupes]
+ressource = "gazole-routier"
+par_heure = 600.0

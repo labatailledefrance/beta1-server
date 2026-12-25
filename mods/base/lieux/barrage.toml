@@ -1,0 +1,13 @@
+#:schema ../../../schema/objet.schema.json
+# Barrage hydroélectrique (LOCATIONS, barrages) : une centrale, plus simple à redémarrer qu'un CNPE (G-04).
+# Quantité et durée : hypothèses.
+[lieu]
+categorie = "barrages"
+rayon = 500.0
+garnison = 10
+unites = ["sapeur", "ouvrier"]
+
+[lieu.redemarrage]
+ressource = "gazole-routier"
+quantite = 5000.0
+duree = 30.0
