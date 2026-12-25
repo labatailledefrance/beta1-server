@@ -163,6 +163,54 @@ pub fn tile_pistes(t: TileId, pistes: &[([f32; 2], [f32; 2])]) -> Vec<u8> {
     )
 }
 
+/// Un bâtiment d'essai : identifiant, coins sud-ouest et nord-est de son emprise (m, repère de la
+/// tile), hauteur (dm).
+pub type Maison = (u64, [[f32; 2]; 2], u32);
+
+/// Tile d'essai (comme [`tile_essai`]) avec ces bâtiments, par identifiant croissant, sans porte.
+pub fn tile_batiments(t: TileId, maisons: &[Maison]) -> Vec<u8> {
+    use beta1_common::codec::Writer;
+    let octets = tile_essai(t);
+    let essai = tile::decode(&octets, true).unwrap();
+    let brut = |id| essai.section(id).unwrap().unwrap();
+    let q = |v: f32| (f64::from(v) * tile::QUANT).round() as i64;
+    let centre = |i: usize| (i as f32 + 0.5) * 2.0 - 500.0;
+    let mut franchissable = brut(SectionId::Passable);
+    let mut w = Writer::default();
+    w.varint(maisons.len() as u64);
+    let mut precedent = 0;
+    for &(id, [[x0, y0], [x1, y1]], hauteur) in maisons {
+        w.varint(id - precedent);
+        precedent = id;
+        // Nature, usages, champs présents : la hauteur seule.
+        for o in [0, 0, 0, 2] {
+            w.u8(o);
+        }
+        w.varint(u64::from(hauteur));
+        // Un polygone, un anneau, quatre points.
+        for n in [1, 1, 4] {
+            w.varint(n);
+        }
+        let (mut x, mut y) = (0i64, 0i64);
+        for c in [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] {
+            w.svarint(q(c[0]) - x);
+            w.svarint(q(c[1]) - y);
+            (x, y) = (q(c[0]), q(c[1]));
+        }
+        for k in (0..CELLS).filter(|k| (x0..x1).contains(&centre(k % GRID)) && (y0..y1).contains(&centre(k / GRID))) {
+            franchissable[k >> 3] &= !(1 << (k & 7));
+        }
+    }
+    tile::encode(
+        &essai.header,
+        &[
+            section(SectionId::Buildings, &w.buf),
+            section(SectionId::Passable, &franchissable),
+            section(SectionId::Occupation, &brut(SectionId::Occupation)),
+        ],
+    )
+}
+
 /// Tile d'essai (comme [`tile_essai`]) partagée entre deux communes : `ouest` (x < 0) et
 /// `est` (x ≥ 0), carte des communes à 2 m.
 pub fn tile_communes(t: TileId, ouest: u32, est: u32) -> Vec<u8> {

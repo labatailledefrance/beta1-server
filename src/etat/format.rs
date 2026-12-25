@@ -18,7 +18,7 @@ use beta1_common::emprise::Emprise;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::RefPiste;
 use beta1_common::protocol::{
-    Consigne, Destination, EtapeNavette, Forme, Parcours, Patrouille, PhaseVol, ZonePose, ecrire_consigne,
+    Consigne, Destination, EtapeNavette, Forme, Parcours, Patrouille, PhaseVol, Plages, ZonePose, ecrire_consigne,
     lire_consigne,
 };
 
@@ -250,7 +250,8 @@ sauver_newtype!(
     IdRegiment,
     IdRessource,
     IdUnite,
-    IdZombie
+    IdZombie,
+    Plages
 );
 
 impl Sauver for Destination {

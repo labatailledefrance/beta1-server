@@ -151,7 +151,8 @@ mod tests {
         let v = |x: f32| allure(&zombie(Etat::Chasse, x), &tz, &t);
         assert_eq!([v(-1.0), v(21.0), v(1.0)], [1.0, 0.2, 0.25]);
         // Un mur bâti au-dessus de l'eau profonde ne se franchit pas.
-        let mer = Fermee { naturel: P_EAU, ..barbeles };
+        let mut mer = barbeles;
+        mer.naturel = P_EAU;
         assert!(!seul(&zombie(Etat::Chasse, 19.0)).passe(&mer, &tz));
     }
 

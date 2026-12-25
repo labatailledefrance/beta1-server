@@ -1,0 +1,12 @@
+#:schema ../../../schema/objet.schema.json
+# Gravats d'un bâtiment effondré (B-02, CONSTRUCTIONS.md) : un seul objet de ce genre. Hypothèses, à
+# régler en tests de jeu (D-06).
+[gravats]
+# Autour de l'emprise, 30 % de la hauteur : une maison de 7 m s'étale sur 2 m, un immeuble de 30 m
+# sur 9 m, assez pour barrer sa rue.
+etalement = 0.3
+# m : un tas que les zombies escaladent en s'entassant, et par-dessus lequel on voit et on tire.
+hauteur = 1.5
+# Chaque case de 2 m en vaut dix de rue : une foule contourne une ruine de 10 m de large si le détour
+# est de moins de 100 m.
+cout = 10.0

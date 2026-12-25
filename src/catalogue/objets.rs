@@ -18,12 +18,14 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 mod abri;
+mod arbres;
 mod bombes;
 mod combustibles;
 mod constructions;
 mod emballages;
 mod feu;
 mod grands_ouvrages;
+mod gravats;
 mod inventaire;
 mod marquage;
 mod ouvrages;
@@ -32,6 +34,7 @@ mod styles;
 mod vehicules;
 mod vue;
 pub use abri::Abri;
+pub use arbres::{ChuteArbre, Essence, EssencePeuplement, ModeleArbre, Peuplement, SousEtage};
 pub use bombes::{ArmeNucleaire, Balistique, Bombe, Charge, Eclats};
 pub use combustibles::Combustible;
 pub use constructions::{
@@ -41,6 +44,7 @@ pub use constructions::{
 pub use emballages::{Emballage, Emballages};
 pub use feu::{Ecopage, Extinction, Feu, LargageEau};
 pub use grands_ouvrages::GrandOuvrage;
+pub use gravats::Gravats;
 pub use inventaire::{Contenance, Inventaire};
 pub use marquage::Marquage;
 pub use ouvrages::Ouvrage;
@@ -81,6 +85,13 @@ pub enum Objet {
     Combustible(Combustible),
     /// Règles du feu : l'eau d'un bâtiment, la tempête de feu (A-06) ; un objet de ce genre.
     Feu(Feu),
+    /// Règles des gravats d'un bâtiment effondré (B-02) : un objet de ce genre au plus ; sans lui, il
+    /// ne laisse rien au sol.
+    Gravats(Gravats),
+    /// Essence d'arbre : ses modèles, le souffle qui l'abat (B-04, G-05).
+    Essence(Essence),
+    /// Peuplement : les arbres d'une classe de végétation, et leur densité (B-04).
+    Peuplement(Peuplement),
     /// Construction : un élément posé en chantier, bâti par des bâtisseurs (CONSTRUCTIONS.md).
     Construction(Construction),
     /// Style régional des bâtiments : teintes par matériau, par département (B-02).
@@ -127,6 +138,9 @@ impl Objet {
             Objet::Ouvrage(_) => "ouvrage",
             Objet::Combustible(_) => "combustible",
             Objet::Feu(_) => "feu",
+            Objet::Gravats(_) => "gravats",
+            Objet::Essence(_) => "essence",
+            Objet::Peuplement(_) => "peuplement",
             Objet::Construction(_) => "construction",
             Objet::Style(_) => "style",
             Objet::Marquage(_) => "marquage",
@@ -156,6 +170,9 @@ impl Objet {
             Objet::Ouvrage(o) => o.verifier(erreurs),
             Objet::Combustible(c) => c.verifier(erreurs),
             Objet::Feu(f) => f.verifier(erreurs),
+            Objet::Gravats(g) => g.verifier(erreurs),
+            Objet::Essence(e) => e.verifier(erreurs),
+            Objet::Peuplement(p) => p.verifier(erreurs),
             Objet::Construction(c) => c.verifier(erreurs),
             Objet::Style(s) => s.verifier(erreurs),
             Objet::Marquage(m) => m.verifier(erreurs),

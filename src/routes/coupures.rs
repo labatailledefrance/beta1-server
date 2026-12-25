@@ -1,10 +1,10 @@
-//! Coupures du réseau routier (A-07, B-05) : ponts endommagés ou détruits, cratères.
+//! Coupures du réseau routier (A-07, B-05) : ponts endommagés ou détruits, cratères, gravats.
 //!
 //! Chaque **cause** ([`Cause`]) coupe des arêtes pour certaines classes d'itinéraire : un bit par
 //! classe, dans l'ordre du catalogue (un cratère n'arrête que les roues trop larges pour passer
-//! à côté, un pont détruit tout le monde). Les coupures voulues s'appliquent au réseau en
-//! **tâche de fond** : une nouvelle version du réseau est calculée à partir de celle en service
-//! (personnalisation partielle, poids en pages copiées sur écriture), et prend sa place au tick
+//! à côté, un pont détruit ou des gravats tout le monde). Les coupures voulues s'appliquent au
+//! réseau en **tâche de fond** : une nouvelle version du réseau est calculée à partir de celle en
+//! service (personnalisation partielle, poids en pages copiées sur écriture), et prend sa place au tick
 //! fixé [`DELAI`] après le lancement, que la simulation attend si besoin (A-12). Une seule à la
 //! fois : ce qui change pendant ce temps part au lancement suivant. Analogie : un déploiement
 //! bleu-vert de la table de routage, basculé à une heure fixée d'avance.
@@ -14,13 +14,17 @@
 //! trajets qui y passent.
 //!
 //! Avant la mise en service du réseau (la première minute de la partie), une explosion ne coupe
-//! aucune route : les arêtes ne sont pas encore connues.
+//! aucune route : les arêtes ne sont pas encore connues. Les gravats, retenus par tile, les coupent
+//! à ce moment ([`super::gravats`]).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
+
+use beta1_common::geo::TileId;
+use beta1_common::graph::RoadGraph;
 
 use super::{Reseau, Routes};
 use crate::app::Tick;
@@ -41,6 +45,8 @@ pub enum Cause {
     Pont(u32),
     /// Cratère, désigné par l'identifiant de son explosion.
     Cratere(u64),
+    /// Gravats des bâtiments effondrés, sur les cases de cette tile.
+    Gravats(TileId),
 }
 
 /// Le réseau en service vient de changer : les trajets qui passent par une arête qu'il vient de
@@ -190,6 +196,16 @@ pub fn appliquer(
     }
 }
 
+/// Toutes les classes d'itinéraire (bits).
+pub(super) fn toutes_classes(catalogue: &Catalogue) -> u64 {
+    (0..catalogue.itineraires().len().min(64)).fold(0, |m, k| m | 1 << k)
+}
+
+/// L'arête `e` est une chaussée au sol : ni sur un ouvrage, ni en tunnel.
+pub(super) fn au_sol(g: &RoadGraph, e: u32) -> bool {
+    g.structure_of[e as usize].is_none() && g.attrs[e as usize].level == 0
+}
+
 /// Classes d'itinéraire (bits) qu'un cratère de rayon `rayon` (m), à `d` m de l'axe d'une
 /// chaussée de largeur `largeur` (m), arrête : les roues plus larges que la plus large bande
 /// restée libre d'un côté ou de l'autre ; les chenillés et les piétons passent (B-05).
@@ -224,7 +240,7 @@ pub fn creuser(
         let aretes = r
             .aretes_pres(x.pos, rayon + DEMI_CHAUSSEE_MAX)
             .into_iter()
-            .filter(|&(e, _)| g.structure_of[e as usize].is_none() && g.attrs[e as usize].level == 0)
+            .filter(|&(e, _)| au_sol(g, e))
             .map(|(e, d)| {
                 let largeur = super::classes::largeur(&g.attrs[e as usize]);
                 (e, classes_arretees(catalogue.itineraires(), largeur, d, rayon))
@@ -246,12 +262,17 @@ impl crate::etat::format::Sauver for Cause {
                 w.u8(1);
                 w.u64(id);
             }
+            Cause::Gravats(t) => {
+                w.u8(2);
+                t.ecrire(w);
+            }
         }
     }
     fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
         match r.u8()? {
             0 => Ok(Cause::Pont(r.u32()?)),
             1 => Ok(Cause::Cratere(r.u64()?)),
+            2 => Ok(Cause::Gravats(TileId::lire(r)?)),
             _ => Err(beta1_common::codec::Invalid),
         }
     }

@@ -25,6 +25,7 @@
 //!
 //! Un bâtiment brûlé ou effondré est **perdu** ([`BatimentPerdu`]) : les autres domaines y font
 //! mourir ceux qui y sont restés. On n'entre plus dans un bâtiment en feu ou perdu ([`habitable`]).
+//! Effondré, il laisse des gravats ([`effondrement`]).
 
 use std::collections::BTreeMap;
 
@@ -39,6 +40,7 @@ use crate::etat::Inscrire;
 use crate::incendies::{self, Allumage, FeuDeTile, Incendies};
 use crate::tiles::terrain::case;
 
+mod effondrement;
 mod foyers;
 mod lecture;
 pub mod souffle;
@@ -230,10 +232,13 @@ pub struct BatimentsPlugin;
 impl Plugin for BatimentsPlugin {
     fn build(&self, app: &mut App) {
         app.inscrire_ressource::<Degats>("batiments.degats").inscrire_ressource::<FeuxBatiments>("batiments.feux");
+        app.inscrire_ressource::<effondrement::Chutes>("batiments.chutes");
         app.init_resource::<Degats>()
             .init_resource::<FeuxBatiments>()
             .init_resource::<souffle::Precalculs>()
             .init_resource::<lecture::Lectures>()
+            .init_resource::<effondrement::Chutes>()
+            .init_resource::<effondrement::Calculs>()
             .add_message::<BatimentPerdu>()
             .add_systems(FixedUpdate, souffle::lancer.in_set(crate::explosions::Annonces))
             .add_systems(FixedUpdate, souffle::appliquer.in_set(crate::explosions::Effets))
@@ -246,7 +251,8 @@ impl Plugin for BatimentsPlugin {
                     .after(crate::explosions::Effets)
                     .after(crate::unites::combat::Tirs)
                     .before(incendies::Propagation),
-            );
+            )
+            .add_systems(FixedUpdate, effondrement::tomber.in_set(Phase::Nettoyage));
     }
 }
 

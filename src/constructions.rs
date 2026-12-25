@@ -38,10 +38,11 @@
 //!   bâtisseurs, du haut de la pile vers le bas ; elle rend une part de ses matériaux, laissés
 //!   au sol ([`MateriauxRendus`]). Les travaux des trois sortes ([`Ouvrage`]) sont dans
 //!   [`travaux`].
-//! - **Remise en état** (B-05) : un comblement ou une réparation de pont se pose sur ce qu'il
-//!   remet en état (refusé sinon) ; bâti, il comble les cratères dont le centre est sous son
-//!   emprise, ou répare les ponts qu'elle touche ([`RemiseFaite`]), puis disparaît. Une
-//!   réparation de pont se pose sur le tablier, au-dessus de l'eau.
+//! - **Remise en état** (B-05) : un comblement, une réparation de pont ou un déblaiement se pose sur
+//!   ce qu'il remet en état (refusé sinon) ; bâti, il comble les cratères dont le centre est sous
+//!   son emprise, répare les ponts qu'elle touche ([`RemiseFaite`]), ou en dégage les gravats
+//!   (B-02, [`Debloquer`]), puis disparaît. Une réparation de pont se pose sur le tablier,
+//!   au-dessus de l'eau ; un déblaiement, sur les gravats, où rien d'autre ne se bâtit.
 //! - **Une pose, une zone** ([`zone`]) : les chantiers d'une ligne ou d'un plan se bâtissent et
 //!   s'approvisionnent ensemble.
 //!
@@ -417,10 +418,10 @@ impl Plugin for ConstructionsPlugin {
     }
 }
 
-/// Une case où l'on peut poser un élément au sol : terre où l'on marche, hors de l'eau, même
-/// fermée par une construction voisine (un élément accolé y déborde).
+/// Une case où l'on peut poser un élément au sol : terre où l'on marche, hors de l'eau et des
+/// gravats (B-02), même fermée par une construction voisine (un élément accolé y déborde).
 fn case_constructible(tile: &TileActive, k: usize) -> bool {
-    a_pied(tile.terrain.naturel(k as u32))
+    a_pied(tile.terrain.naturel(k as u32)) && !tile.terrain.ensevelie(k as u32)
 }
 
 /// Tiles d'un monde neuf où le scénario pose des constructions : celles de leurs emprises.
@@ -474,7 +475,9 @@ fn refermer(
         }
     }
     fermer_lus.write_batch(
-        dans_les_lues.into_iter().map(|((tile, obstacle), cases)| FermerLu(Bloquer { tile, cases, obstacle })),
+        dans_les_lues
+            .into_iter()
+            .map(|((tile, obstacle), cases)| FermerLu(Bloquer { tile, cases, obstacle, gravats: false })),
     );
 }
 
@@ -631,6 +634,9 @@ fn poser(
     let a_remettre = |q: Remise, e: &Emprise| match q {
         Remise::Cratere => crateres.sous(e),
         Remise::Pont => routes.0.as_ref().is_some_and(|r| !ponts.sous(r, e).is_empty()),
+        Remise::Gravats => e.cases().iter().any(|(id, k)| {
+            actives.0.get(id).and_then(|&x| tiles.get(x).ok()).is_some_and(|t| t.terrain.ensevelie(*k as u32))
+        }),
     };
     let mut nouvelles: Vec<Construction> = Vec::new();
     for o in lus.read() {
@@ -679,20 +685,24 @@ fn juger<'a>(
     if t.remise.is_some_and(|q| !a_remettre(q, &emprise)) {
         return Err(RefusChantier::Rien);
     }
-    // Une réparation de pont se pose sur le tablier, au-dessus de l'eau.
-    if e.niveau == 0 && t.remise != Some(Remise::Pont) {
+    if e.niveau > 0 {
+        // On n'empile rien sur ce qu'on démonte.
+        let dessous = toutes.iter().any(|o| {
+            let place = o.genre == genre && o.cap == e.cap && o.pos.distance(pos) < EMPILE;
+            place && o.niveau + 1 == e.niveau && !o.demontage
+        });
+        if !dessous {
+            return Err(RefusChantier::Dessous);
+        }
+    } else if !matches!(t.remise, Some(Remise::Pont | Remise::Gravats)) {
+        // Une réparation de pont se pose sur le tablier, au-dessus de l'eau ; un déblaiement, sur
+        // les gravats et ce qui les touche.
         let tient = emprise.cases().iter().all(|(id, k)| {
             actives.0.get(id).and_then(|&x| tiles.get(x).ok()).is_some_and(|tile| case_constructible(tile, *k))
         });
         if !tient {
             return Err(RefusChantier::Terrain);
         }
-    } else if !toutes.iter().any(|o| {
-        let dessous = o.genre == genre && o.cap == e.cap && o.niveau + 1 == e.niveau && o.pos.distance(pos) < EMPILE;
-        // On n'empile rien sur ce qu'on démonte.
-        dessous && !o.demontage
-    }) {
-        return Err(RefusChantier::Dessous);
     }
     // Un plan pose des milliers d'éléments d'un coup : l'emprise des seuls voisins.
     let demi = |t: &TypeConstruction| t.longueur.hypot(t.largeur) / 2.0;
@@ -801,7 +811,7 @@ fn demander_materiaux(
 fn remettre_en_etat(
     catalogue: Res<Catalogue>,
     constructions: Query<(Entity, &Construction)>,
-    mut faites: MessageWriter<RemiseFaite>,
+    (mut faites, mut debloquer): (MessageWriter<RemiseFaite>, MessageWriter<Debloquer>),
     mut commands: Commands,
 ) {
     let mut baties: Vec<(u32, Entity, Remise, Emprise)> = constructions
@@ -816,6 +826,13 @@ fn remettre_en_etat(
     for (numero, x, quoi, emprise) in baties {
         info!("remise en état {numero} faite : {quoi:?}");
         faites.write(RemiseFaite { quoi, emprise });
+        if quoi == Remise::Gravats {
+            let mut cases: BTreeMap<TileId, Vec<u32>> = BTreeMap::new();
+            for (tile, k) in emprise.cases() {
+                cases.entry(tile).or_default().push(k as u32);
+            }
+            debloquer.write_batch(cases.into_iter().map(|(tile, cases)| Debloquer { tile, cases, gravats: true }));
+        }
         commands.entity(x).despawn();
     }
 }
@@ -862,11 +879,12 @@ fn rouvrir<'a>(
             encore.entry((tile, obstacle)).or_default().insert(k as u32);
         }
     }
-    debloquer.write_batch(par_tile.into_iter().map(|(tile, cases)| Debloquer { tile, cases }));
+    debloquer.write_batch(par_tile.into_iter().map(|(tile, cases)| Debloquer { tile, cases, gravats: false }));
     bloquer.write_batch(encore.into_iter().map(|((tile, obstacle), k)| Bloquer {
         tile,
         cases: k.into_iter().collect(),
         obstacle,
+        gravats: false,
     }));
 }
 

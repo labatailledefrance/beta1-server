@@ -1,0 +1,13 @@
+#:schema ../../../schema/objet.schema.json
+# Peupleraie, plantée en rangs (B-04). Hypothèses, à régler en tests de jeu (D-06).
+[peuplement]
+vegetation = "Peupleraie"
+# Un arbre possible toutes les 3 cases de 2 m.
+pas = 3
+densite = 0.92
+rangs = true
+[[peuplement.essences]]
+essence = "peuplier"
+part = 1.0
+hauteur_min = 18.0
+hauteur_max = 26.0

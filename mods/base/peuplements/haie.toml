@@ -1,0 +1,17 @@
+#:schema ../../../schema/objet.schema.json
+# Haie : des buissons et quelques arbres (B-04). Hypothèses, à régler en tests de jeu (D-06).
+[peuplement]
+vegetation = "Haie"
+# Un arbre possible à chaque case de 2 m.
+pas = 1
+densite = 0.2
+[[peuplement.essences]]
+essence = "buisson"
+part = 0.35
+hauteur_min = 2.0
+hauteur_max = 4.0
+[[peuplement.essences]]
+essence = "feuillu"
+part = 0.65
+hauteur_min = 6.0
+hauteur_max = 13.0

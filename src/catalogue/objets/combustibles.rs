@@ -30,6 +30,12 @@ pub struct Combustible {
     pub seuils_allumage: [f64; 2],
 }
 
+/// Classe de végétation (1 à 10) d'un libellé de l'occupation du sol.
+pub(super) fn classe_de_vegetation(libelle: &str) -> Option<u8> {
+    let k = beta1_common::tile::codes::VEGETATION.iter().position(|v| *v == libelle)?;
+    (k > 0).then_some(k as u8)
+}
+
 impl Combustible {
     pub(super) fn verifier(&self, erreurs: &mut Vec<String>) {
         borne("seuils_allumage[0]", self.seuils_allumage[0], 0.1, 100.0, erreurs);
@@ -38,15 +44,14 @@ impl Combustible {
         borne("duree", self.duree, 0.05, 600.0, erreurs);
         borne("facteur_vent", self.facteur_vent, 0.0, 2.0, erreurs);
         borne("humidite_extinction", self.humidite_extinction, 0.0, 100.0, erreurs);
-        if !beta1_common::tile::codes::VEGETATION.iter().skip(1).any(|v| *v == self.vegetation) {
+        if self.classe().is_none() {
             erreurs.push(format!("vegetation « {} » : aucune classe de végétation de ce nom", self.vegetation));
         }
     }
 
     /// Classe de végétation (1 à 10) ; aucune si le libellé n'en est pas une.
     pub fn classe(&self) -> Option<u8> {
-        let k = beta1_common::tile::codes::VEGETATION.iter().position(|v| *v == self.vegetation)?;
-        (k > 0).then_some(k as u8)
+        classe_de_vegetation(&self.vegetation)
     }
 
     /// Combustible compilé, de classe `vegetation`.

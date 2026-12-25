@@ -1,0 +1,12 @@
+#:schema ../../../schema/objet.schema.json
+# Arbres fruitiers : pommier, poirier, olivier (B-04). Hypothèses, à régler en tests de jeu (D-06).
+[essence]
+modele = "fruitier"
+[essence.chute]
+# Souffle qui en abat 30 %, puis 90 % (psi, crête, s'il dure) : Glasstone et Dolan (1977, chapitre V),
+# comme les feuillus ; à vérifier (G-05).
+seuils = [1.6, 2.0]
+# s : un obus ne souffle que quelques millisecondes, il n'abat que les arbres tout près.
+reponse = 0.2
+# Le tronc et le bas de la houppe : 70 % de la hauteur.
+encombrement = 0.7

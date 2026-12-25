@@ -132,6 +132,7 @@ combustible-foret-ouverte = Forêt ouverte
 
 construction-hesco = HESCO
 construction-comblement = Comblement de cratère
+construction-deblaiement = Déblaiement de gravats
 construction-reparation-pont = Réparation de pont
 construction-bremer = Mur Bremer
 construction-plateforme-largage-lourd = Plateforme de largage lourd

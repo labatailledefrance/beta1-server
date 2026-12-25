@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+# Forêt fermée mixte : environ 200 grands arbres à l'hectare (B-04). Hypothèses, à régler en tests de jeu (D-06).
+[peuplement]
+vegetation = "Forêt fermée mixte"
+# Un arbre possible toutes les 3 cases de 2 m.
+pas = 3
+densite = 0.72
+[peuplement.sous_etage]
+# Jeunes arbres, par case de 2 m entre les grands.
+densite = 0.25
+hauteur_min = 3.0
+hauteur_max = 9.0
+[[peuplement.essences]]
+essence = "conifere"
+part = 0.45
+hauteur_min = 11.0
+hauteur_max = 22.0
+[[peuplement.essences]]
+essence = "feuillu"
+part = 0.55
+hauteur_min = 10.0
+hauteur_max = 20.0
