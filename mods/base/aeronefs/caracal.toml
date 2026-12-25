@@ -1,0 +1,37 @@
+#:schema ../../../schema/objet.schema.json
+# Caracal (H225M), hélicoptère de transport lourd et de sauvetage au combat (documentation/game-elements/units/aerien/caracal.md). Ni
+# ravitaillement en vol ni treuil pour l'instant.
+# Valeurs publiques approchées, toutes à vérifier ; hauteur, débit du plein et bruit : hypothèses, à régler en tests de jeu
+# (D-06).
+[aeronef]
+vitesse = 260.0
+vitesse_verticale = 6.0
+# Vol tactique à basse hauteur.
+hauteur_croisiere = 150.0
+# Fuselage, et diamètre du rotor.
+longueur = 16.8
+envergure = 16.2
+# Environ 28 soldats ; l'équipage (pilote, copilote, mécaniciens) en plus.
+places = 28
+carburant = "f-34"
+# Environ 2 050 kg de carburant interne.
+reservoir = 2550.0
+consommation = 780.0
+debit_plein = 400.0
+portee_bruit = 2000.0
+modele = "caracal"
+# Tireurs de sabord sans optique de nuit (A-11) : hypothèses.
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+# Deux mitrailleuses de 7,62 mm (MAG 58) aux portes, une par bord, servies par l'équipage : secteurs et coups, hypothèses.
+[[aeronef.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1200
+axe = 90.0
+ouverture = 130.0
+
+[[aeronef.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1200
+axe = 270.0
+ouverture = 130.0

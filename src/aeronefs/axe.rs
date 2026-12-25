@@ -1,5 +1,5 @@
 //! Axe au sol suivi par un avion : frappe (D-02), largage de fret (D-05), largage d'eau et écopage
-//! (A-06).
+//! (A-06). Un hélicoptère qui frappe suit le sien autrement ([`super::passe`]).
 //!
 //! L'avion rejoint un point d'entrée en amont ([`Trace`]), prend l'axe aligné dessus, et largue ce
 //! qu'il porte ([`Largue`]) point par point. Des bombes se répartissent de bout en bout de l'axe ;
@@ -100,7 +100,7 @@ pub struct Frappe {
 }
 
 impl Frappe {
-    fn new(de: Pos, a: Pos, arrivee: Pos, total: u16, l: Option<Largue>) -> Frappe {
+    pub(super) fn new(de: Pos, a: Pos, arrivee: Pos, total: u16, l: Option<Largue>) -> Frappe {
         // Axe dégénéré (un seul point) : dans le sens où il arrive.
         let axe = unitaire(if de.distance(a) > 1.0 { de.vector_to(a) } else { arrivee.vector_to(de) });
         let (larguees, sur_axe, debut, pas, plein) = (0, false, 0.0, 0.0, Plein::Inconnu);

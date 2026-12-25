@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+# Canon de 30 mm du Tigre (30M781, à vérifier), sous le nez : le viseur le pointe. Cadence et approvisionnement : valeurs
+# publiques approchées, à vérifier ; rayon d'effet, précision et bruit : hypothèses, à régler en tests de jeu (D-06).
+[arme]
+portee = 1500.0
+portee_errants = 300.0
+cadence = 750.0
+rafale = [5, 10]
+pause = [1.0, 2.5]
+chargeur = 450
+rechargement = 30.0
+reaction = [1.0, 2.0]
+touche_pres = 0.7
+distance_touche = 500.0
+touche_plancher = 0.05
+facteur_mouvement = 0.5
+portee_bruit = 2500.0
+
+[[arme.munitions]]
+ressource = "obus-30x113"
+vitesse = 1000.0
+rayon_effet = 2.5

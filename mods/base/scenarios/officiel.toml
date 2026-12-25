@@ -1119,7 +1119,7 @@ type = "pha-mistral"
 cap = 90.0
 nom = "mistral"
 nom_affiche = "Mistral"
-aviation = { "f-34" = 200000.0, "cartouche-7-62x51" = 100000.0 }
+aviation = { "f-34" = 200000.0, "cartouche-7-62x51" = 100000.0, "obus-30x113" = 18000.0, "roquettes-68" = 880.0 }
 
 [[scenario.navires]]
 zone = "LAMB93"
@@ -1154,7 +1154,7 @@ type = "pha-mistral"
 cap = 90.0
 nom = "tonnerre"
 nom_affiche = "Tonnerre"
-aviation = { "f-34" = 200000.0, "cartouche-7-62x51" = 100000.0 }
+aviation = { "f-34" = 200000.0, "cartouche-7-62x51" = 100000.0, "obus-30x113" = 18000.0, "roquettes-68" = 880.0 }
 
 [[scenario.navires]]
 zone = "LAMB93"
@@ -1189,7 +1189,7 @@ type = "pha-mistral"
 cap = 90.0
 nom = "dixmude"
 nom_affiche = "Dixmude"
-aviation = { "f-34" = 200000.0, "cartouche-7-62x51" = 100000.0 }
+aviation = { "f-34" = 200000.0, "cartouche-7-62x51" = 100000.0, "obus-30x113" = 18000.0, "roquettes-68" = 880.0 }
 
 [[scenario.navires]]
 zone = "LAMB93"
@@ -2340,9 +2340,19 @@ zone = "LAMB93"
 x = 104036.88
 y = 6848268.41
 rayon = 100.0
-# Dépôt de la FOB Ouessant (D-05) : F-34, batteries du Spy'Ranger, bombes des Rafale ; vivres,
-# eau, soins des hôpitaux et équipement contre le froid (A-17, A-18). Quantités : hypothèses (D-06).
-stocks = { "f-34" = 30000.0, "batteries-et-piles" = 50.0, "aasm-hammer" = 12.0, "aasm-hammer-incendiaire" = 12.0, "rations-de-combat" = 500.0, "eau-potable" = 3000.0, "medicaments" = 50.0, "sang-et-produits-sanguins" = 200.0, "materiel-medical" = 200.0, "vetements-chauds" = 60.0, "couvertures" = 60.0 }
+# Dépôt de la FOB Ouessant (D-05) : vivres, eau, piles, soins des hôpitaux et équipement contre le froid (A-17, A-18).
+# Quantités : hypothèses (D-06).
+stocks = { "batteries-et-piles" = 50.0, "rations-de-combat" = 500.0, "eau-potable" = 3000.0, "medicaments" = 50.0, "sang-et-produits-sanguins" = 200.0, "materiel-medical" = 200.0, "vetements-chauds" = 60.0, "couvertures" = 60.0 }
+
+[[scenario.depots]]
+zone = "LAMB93"
+x = 105160.0
+y = 6848520.0
+rayon = 300.0
+# Dépôt de l'aérodrome d'Ouessant : à portée des Rafale, dans leurs alvéoles, et des hélicoptères, ce qu'ils consomment
+# (carburant, batteries du Spy'Ranger, bombes, obus, roquettes, missiles, cartouches des sabords). Quantités : hypothèses
+# (D-06).
+stocks = { "f-34" = 60000.0, "batteries-et-piles" = 50.0, "aasm-hammer" = 24.0, "aasm-hammer-incendiaire" = 24.0, "obus-30x113" = 9000.0, "roquettes-68" = 440.0, "hellfire" = 32.0, "hot" = 16.0, "cartouche-7-62x51" = 40000.0 }
 
 
 # Stocks partiels d'avant l'effondrement (G-06) : le serveur pose un dépôt sur chaque lieu
@@ -5500,6 +5510,51 @@ zone = "LAMB93"
 x = 105328.02
 y = 6848662.6
 type = "nh90-caiman-tth"
+cap = 315.0
+
+# Seconde ligne d'hélicoptères de la FOB : trois Tigre, un Caracal, une Gazelle ; puis son Spy'Ranger.
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105311.8
+y = 6848569.1
+type = "tigre-hap"
+chargement = "roquettes-68-44"
+cap = 315.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105330.4
+y = 6848585.3
+type = "tigre-had-antichar"
+chargement = "hellfire-8"
+cap = 315.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105349.0
+y = 6848601.5
+type = "tigre-had-mistral"
+cap = 315.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105367.6
+y = 6848617.7
+type = "caracal"
+cap = 315.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105386.2
+y = 6848633.9
+type = "gazelle-viviane"
+cap = 315.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105346.8
+y = 6848679.07
+type = "spyranger"
 cap = 315.0
 
 # Deux A400M à Ouessant, pleins au départ (2026-12-15) : l'un de munitions, de carburant et de

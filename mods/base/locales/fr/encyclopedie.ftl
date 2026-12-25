@@ -65,12 +65,26 @@ encyclopedie-unite-car = Un autocar de ligne. Cinquante-cinq places et de l'allo
 ## Aéronefs
 
 encyclopedie-aeronef-a400m = Le grand avion de transport. Il se pose sur une piste qui a un emplacement à sa taille, ou largue sa cargaison en plateformes sous voile. C'est lui qui ravitaille une troupe encerclée.
+encyclopedie-aeronef-c-130h = Le vieux cargo tactique. Il porte la moitié d'un A400M, en brûle la moitié, et se pose sur les mêmes pistes courtes, même sommaires. L'avion des petites livraisons.
+encyclopedie-aeronef-c-130j = Le C-130 modernisé : plus rapide, plus sobre, un peu plus de fret. Il se pose ou largue, comme l'A400M.
 encyclopedie-aeronef-canadair-cl415 = Le bombardier d'eau. Il arrose l'axe qu'un joueur lui trace, puis écope sur la mer ou le lac le plus proche et revient, sans autre ordre, tant que ça brûle. Sans plan d'eau à portée, il rentre faire son plein au sol.
+encyclopedie-aeronef-caracal = L'hélicoptère lourd des sauvetages. Vingt-huit soldats d'un coup, plus que le Caïman, et deux mitrailleuses aux portes pour les attendre au sol. Bruyant : tout le quartier l'entend venir.
 encyclopedie-aeronef-dash8-q400mr = Le gros porteur des feux de forêt, rempli au sol. Il trace devant l'incendie une ligne rouge de retardant que les flammes ne franchissent pas, sauf portées par le vent. Il lui faut une longue piste et un dépôt de retardant ou d'eau.
+encyclopedie-aeronef-drone-mq-9-reaper = Un grand drone, presque un jour entier en l'air sans que personne l'entende. Il montre les hordes à cinq kilomètres à la ronde et rend précise toute frappe à sa portée, les siennes comprises. Il lui faut une longue piste.
+encyclopedie-aeronef-drone-patroller = Le drone de l'armée de Terre. Sans arme, mais il voit loin, longtemps, et désigne les cibles de l'artillerie et des avions. Une piste courte lui suffit.
+encyclopedie-aeronef-gazelle-canon = Un petit hélicoptère de reconnaissance, d'un autre âge, avec un canon de 20 mm sur le flanc. Il tire devant lui, sur de petits groupes.
+encyclopedie-aeronef-gazelle-hot = Un petit hélicoptère de reconnaissance. Il repère les hordes et boit peu. Ses quatre missiles antichars sont un gaspillage contre des zombies.
+encyclopedie-aeronef-gazelle-mistral = La Gazelle qui protégeait les autres des hélicoptères ennemis. Il n'y en a plus : il lui reste ses yeux.
+encyclopedie-aeronef-gazelle-viviane = La Gazelle au viseur thermique. Même appareil que la HOT, avec les mêmes quatre missiles.
+encyclopedie-aeronef-guepard-air = Le Guépard de l'armée de l'Air : reconnaissance, sauvetage, huit passagers, deux mitrailleuses et un panier de roquettes.
+encyclopedie-aeronef-guepard-marine = Le Guépard de la Marine. Il se pose sur les frégates et les porte-hélicoptères, et brûle le carburant des navires, ou du F-34 à défaut.
+encyclopedie-aeronef-guepard-terre = Le petit hélicoptère à tout faire, qui remplace la Gazelle. Il repère, transporte huit soldats, et appuie de ses mitrailleuses et de ses roquettes.
+encyclopedie-aeronef-mirage-2000-5f = Un chasseur de défense aérienne. Le ciel est vide : il n'a rien à abattre, et aucune bombe à larguer.
+encyclopedie-aeronef-mirage-2000d = Le bombardier de l'armée de l'Air. Il désigne lui-même les cibles de ses bombes, qui tombent à quelques mètres près, sans opérateur au sol.
 encyclopedie-aeronef-nh90-caiman-tth = L'hélicoptère de transport. Il passe au-dessus des routes infestées, se pose presque partout, y compris sur le pont d'un porte-hélicoptères. Son rotor attire les zombies : la zone de poser doit être tenue.
-encyclopedie-aeronef-tigre-had-antichar = L'hélicoptère d'attaque, armé de missiles antichars. Son armement ne tire pas encore : il ne fait pour l'instant que voler et patrouiller.
-encyclopedie-aeronef-tigre-had-mistral = L'hélicoptère d'attaque, armé de missiles air-air. Son armement ne tire pas encore : il ne fait pour l'instant que voler et patrouiller.
-encyclopedie-aeronef-tigre-hap = La version d'appui et de protection du Tigre, au canon de 30 mm. Son armement ne tire pas encore : il ne fait pour l'instant que voler et patrouiller.
+encyclopedie-aeronef-tigre-had-antichar = L'hélicoptère d'attaque, armé d'un canon de 30 mm et de missiles antichars. Contre des zombies, un missile est un gaspillage : son canon fait le travail. Son viseur désigne aussi les cibles des autres.
+encyclopedie-aeronef-tigre-had-mistral = L'hélicoptère d'attaque en version air-air. Ses missiles n'ont rien à abattre, les zombies ne volent pas : il lui reste son canon de 30 mm, et c'est déjà beaucoup.
+encyclopedie-aeronef-tigre-hap = L'hélicoptère d'attaque, version d'appui. Son canon de 30 mm fauche tout seul ce qui passe devant lui ; ses roquettes partent le long d'un axe tracé par un joueur. À court, il rentre au dépôt le plus proche qui en a.
 encyclopedie-aeronef-spyranger = Un petit drone de reconnaissance. Il tourne au-dessus d'un point et y repère les zombies, presque sans bruit : il ne les attire pas.
 encyclopedie-aeronef-rafale-c = Le chasseur de l'armée de l'Air. Il largue ses bombes le long d'un axe tracé par un joueur, puis rentre. Rentable contre une très grosse horde, ou pour couper un pont.
 encyclopedie-aeronef-rafale-m = Le chasseur de la Marine, catapulté du Charles de Gaulle. Il porte des bombes, ou un seul missile nucléaire ASMP-A, qui ne part que sur un vote des joueurs.
@@ -110,7 +124,9 @@ encyclopedie-arme-minimi = La mitrailleuse du groupe de combat. Des rafales cour
 encyclopedie-arme-canon-120 = Le canon du Leclerc. Il tire d'abord ses obus explosifs ; ses obus flèches ne servent presque à rien contre des zombies.
 encyclopedie-arme-canon-155 = Le canon du CAESAR. Il ne tire que sur ordre, sur une zone, par-dessus le relief et les bâtiments.
 encyclopedie-arme-canon-76 = Le canon des frégates. Il appuie un débarquement depuis la mer, sur ordre et sur une zone. Ses obus sont légers : il éclaircit une horde, il ne l'arrête pas.
+encyclopedie-arme-canon-20 = Le canon de la Gazelle, fixé sur son flanc. Il ne tire que devant l'appareil.
 encyclopedie-arme-canon-25 = Le canon du VBCI. Ses obus explosifs fauchent une petite foule.
+encyclopedie-arme-canon-30 = Le canon du Tigre, sous son nez. Le viseur le pointe sur tout l'avant ; ses obus éclatent au milieu d'une petite foule.
 encyclopedie-arme-canon-40-cta = Le canon du Jaguar. Ses obus explosifs portent loin et comptent parmi les meilleurs contre une horde.
 encyclopedie-arme-mitrailleuse-12-7 = Une mitrailleuse lourde, sur tourelleau ou sur affût. Elle tire tout autour.
 encyclopedie-arme-mitrailleuse-12-7-coaxiale = Une mitrailleuse lourde montée dans l'axe du canon : la tourelle la pointe.
@@ -123,12 +139,16 @@ encyclopedie-bombe-aasm-hammer = La bombe guidée du Rafale, larguée de loin. E
 encyclopedie-bombe-aasm-hammer-incendiaire = Une arme fictive, propre au jeu. Son souffle est faible, mais elle allume la végétation sur un large disque. Le vent fait le reste.
 encyclopedie-bombe-asmp-a = Le missile nucléaire des Rafale M. Il explose en altitude, sans cratère : le rayonnement allume tout ce qui voit l'éclair, le souffle abat arbres et bâtiments à des kilomètres. Il ne part que sur un vote des joueurs.
 encyclopedie-bombe-eau = Un demi-millier de litres lâchés au ras des flammes. Les largages se suivent sans trou le long de l'axe. L'eau s'évapore en une demi-heure : un feu mal éteint repart.
+encyclopedie-bombe-gbu = Une bombe guidée au laser. Désignée par un opérateur, un drone ou son propre avion, elle tombe à quelques mètres près ; sans personne pour la guider, elle tombe où elle peut.
+encyclopedie-bombe-hellfire = Un missile fait pour percer un char. Très précis, très cher, presque sans effet autour : contre une horde, c'est un gaspillage.
+encyclopedie-bombe-hot = Le missile antichar de la Gazelle, guidé par un fil. Il tue ce qu'il touche, et pas grand-chose autour.
 encyclopedie-bombe-m51 = Le missile des sous-marins nucléaires. Dix têtes, dix cibles choisies par un joueur. Il ne part que sur un vote, et seulement si le centre de transmissions de Rosnay est tenu et alimenté en gazole. Il arrive longtemps après l'ordre : la horde a pu bouger.
 encyclopedie-bombe-obus-155-eclairant = L'obus de nuit du CAESAR. Il s'ouvre en l'air et descend sous son parachute : une minute de plein jour, pour qui tire comme pour les zombies. Sa lumière attire ceux qui l'aperçoivent.
 encyclopedie-bombe-obus-155-explosif = L'obus du CAESAR. Seul, il disperse une foule ; en tir groupé, il la détruit. Un opérateur radio à portée du point visé resserre le tir.
 encyclopedie-bombe-obus-76 = L'obus des frégates. Bien plus léger que celui du CAESAR, il compte sur le nombre.
 encyclopedie-bombe-retardant = Un enduit rouge qui colle à la végétation et l'empêche de brûler toute une journée. On le pose devant l'incendie, pas dessus.
 encyclopedie-bombe-roquette-227 = La roquette du LRU. Guidée par satellite, elle est précise même sans observateur.
+encyclopedie-bombe-roquette-68 = La roquette des hélicoptères. Sans guidage, elle compte sur le nombre : une salve le long d'une rue pleine.
 
 ## Constructions
 

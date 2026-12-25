@@ -1,0 +1,31 @@
+#:schema ../../../schema/objet.schema.json
+# Gazelle SA341 canon (documentation/game-elements/units/aerien/gazelle.md).
+# Hélicoptère léger de reconnaissance, armé d'un canon de 20 mm ; en cours de retrait.
+# Valeurs publiques approchées, toutes à vérifier ; hauteur, débit du plein et bruit : hypothèses, à régler en tests de jeu
+# (D-06).
+[aeronef]
+vitesse = 240.0
+vitesse_verticale = 8.0
+hauteur_croisiere = 100.0
+# Fuselage, et diamètre du rotor.
+longueur = 9.5
+envergure = 10.5
+# Pilote et chef de bord : aucun passager.
+places = 0
+carburant = "f-34"
+reservoir = 545.0
+consommation = 190.0
+debit_plein = 200.0
+portee_bruit = 1500.0
+# Son rôle : repérer les hordes. En vol, les tiles dans ce rayon s'activent (m, hypothèse).
+reconnaissance = 2000.0
+modele = "gazelle-canon"
+# Pas d'optique de nuit (A-11) : hypothèses.
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+# Canon fixe, dans l'axe : un secteur étroit devant lui (hypothèse).
+[[aeronef.armes]]
+arme = "canon-20"
+dotation = 240
+axe = 0.0
+ouverture = 60.0

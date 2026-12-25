@@ -1,0 +1,27 @@
+#:schema ../../../schema/objet.schema.json
+# Gazelle SA342M HOT (documentation/game-elements/units/aerien/gazelle.md).
+# Hélicoptère léger de reconnaissance, armé de missiles antichars HOT ; en cours de retrait.
+# Valeurs publiques approchées, toutes à vérifier ; hauteur, débit du plein et bruit : hypothèses, à régler en tests de jeu
+# (D-06).
+[aeronef]
+vitesse = 240.0
+vitesse_verticale = 8.0
+hauteur_croisiere = 100.0
+# Fuselage, et diamètre du rotor.
+longueur = 9.5
+envergure = 10.5
+# Pilote et chef de bord : aucun passager.
+places = 0
+carburant = "f-34"
+reservoir = 545.0
+consommation = 190.0
+debit_plein = 200.0
+portee_bruit = 1500.0
+# Son rôle : repérer les hordes. En vol, les tiles dans ce rayon s'activent (m, hypothèse).
+reconnaissance = 2000.0
+modele = "gazelle-hot"
+
+[[aeronef.chargements]]
+id = "hot-4"
+bombe = "hot"
+nombre = 4
