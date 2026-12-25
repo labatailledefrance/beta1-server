@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Compagnie de franchissement (D-01) : 5 hommes, 16 véhicules, trois ponts d'assaut et 120 m de pont flottant.
+# Commandement, une section de SPRAT et deux de PFM. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "compagnie"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "vt4"]
+subordonnees = [
+  { formation = "section-ponts-assaut" },
+  { formation = "section-pont-flottant", nombre = 2 },
+]
+ecart = 150.0

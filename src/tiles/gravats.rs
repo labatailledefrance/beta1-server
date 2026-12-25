@@ -103,7 +103,7 @@ pub(super) fn retenir(
         match b.par {
             Fermeture::Gravats(obstacle) => gravats.tomber(tick.0, b.tile, &b.cases, obstacle),
             Fermeture::Murs => gravats.oublier(tick.0, b.tile, &b.cases),
-            Fermeture::Construction(_) => {}
+            Fermeture::Construction(_) | Fermeture::Pont => {}
         }
     }
 }

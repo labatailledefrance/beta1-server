@@ -28,6 +28,7 @@ use super::{Attelages, Mobile, Ordre, Unite};
 use crate::app::Tick;
 use crate::calculs::{Attente, Calcul, Ouvriers};
 use crate::catalogue::Catalogue;
+use crate::constructions::{Construction, ponts};
 use crate::routes::grille::Grille;
 use crate::routes::itineraire::{self, Demande, Itineraire, Pas};
 use crate::routes::{Reseau, ReseauModifie, Routes};
@@ -176,7 +177,7 @@ impl Planifications {
     }
     /// Lance le calcul de `d`, repris au tick `pret_au`.
     fn lancer(&self, d: Demande, pret_au: u64) -> EnCours {
-        let (but, cout, reseau) = (d.but, itineraire::cout(d.depart, d.but), d.reseau.clone());
+        let (but, cout, reseau) = (d.but, itineraire::cout(&d.grille, d.depart, d.but), d.reseau.clone());
         EnCours { but, pret_au, cout, calcul: self.ouvriers.lancer(d), reseau }
     }
 }
@@ -188,25 +189,27 @@ pub fn planifier(
     (catalogue, attelages): (Res<Catalogue>, Res<Attelages>),
     routes: Res<Routes>,
     (actives, lus): (Res<TilesActives>, Res<TerrainsLus>),
-    tiles: Query<&TileActive>,
+    (tiles, constructions): (Query<&TileActive>, Query<&Construction>),
     planifications: Res<Planifications>,
     (mut attente, mut en_lecture): (ResMut<EnAttente>, ResMut<EnLecture>),
     mut unites: Query<(&Unite, &Mobile, &Ordre, &mut Trajet, Option<&crate::sante::Sante>)>,
     mut lire: MessageWriter<LireTile>,
 ) {
     let mut en_cours = planifications.en_cours.lock().unwrap_or_else(PoisonError::into_inner);
-    let grille_lue = || {
-        Grille::active(&actives, |e| tiles.get(e).ok().map(|t| t.terrain.clone()))
-            .avec(lus.terrains(tick.0).map(|(t, terrain)| (t, terrain.clone())))
+    // Le monde d'un lancement : la grille des terrains actifs et lus, les ponts du génie.
+    let monde = || {
+        let grille = Grille::active(&actives, |e| tiles.get(e).ok().map(|t| t.terrain.clone()))
+            .avec(lus.terrains(tick.0).map(|(t, terrain)| (t, terrain.clone())));
+        (grille, Arc::new(ponts::passages(&catalogue, constructions.iter())))
     };
     // Reprise d'un instantané : les calculs qui étaient en cours, relancés pour leur tick.
     let relances = std::mem::take(&mut *planifications.relances.lock().unwrap_or_else(PoisonError::into_inner));
     if !relances.is_empty() {
-        let grille = grille_lue();
+        let monde = monde();
         for (u, m, ..) in &unites {
             let Some(&(but, pret_au)) = relances.get(&u.numero) else { continue };
             let classe = attelages.itineraire(&catalogue, u);
-            let Some(d) = demande(&catalogue, &routes, &grille, (u.genre, classe), m.pos, but) else { continue };
+            let Some(d) = demande(&catalogue, &routes, &monde, (u.genre, classe), m.pos, but) else { continue };
             en_cours.insert(u.numero, planifications.lancer(d, pret_au));
         }
     }
@@ -280,19 +283,22 @@ pub fn planifier(
         place
     });
     lire.write_batch(a_lire.into_iter().filter(|t| !actives.0.contains_key(t)).map(LireTile));
+    if a_lancer.is_empty() {
+        attente.0 = Attente::default();
+        return;
+    }
+    let monde = monde();
     let mut cout: u32 = en_cours.values().map(|c| c.cout).sum();
     let mut lances = 0;
     let servies = attente.0.servir(tick.0, a_lancer, |&(_, depart, but)| {
         lances += 1;
-        cout += itineraire::cout(depart, but);
-        lances <= MAX_LANCEMENTS && cout <= COUT_EN_COURS
+        lances <= MAX_LANCEMENTS && {
+            cout += itineraire::cout(&monde.0, depart, but);
+            cout <= COUT_EN_COURS
+        }
     });
-    if servies.is_empty() {
-        return;
-    }
-    let grille = grille_lue();
     for (numero, (types, depart, but)) in servies {
-        let Some(d) = demande(&catalogue, &routes, &grille, types, depart, but) else { continue };
+        let Some(d) = demande(&catalogue, &routes, &monde, types, depart, but) else { continue };
         en_cours.insert(numero, planifications.lancer(d, tick.0 + DELAI_CHEMIN));
     }
 }
@@ -318,20 +324,25 @@ fn passe_par_une_coupure(routes: &Routes, classe: Option<IdItineraire>, arcs: &[
 pub const RAYON_REPLANIFIER: f32 = 2000.0;
 
 /// Quand des cases se ferment (construction bâtie) ou se rouvrent (construction disparue), les
-/// unités proches refont leur trajet.
+/// unités proches refont leur trajet ; et, d'où qu'elles soient, celles dont il passe par une tile où une
+/// construction a disparu : c'était peut-être leur pont.
 pub fn replanifier(
     mut fermees: MessageReader<crate::tiles::Bloquer>,
     mut rouvertes: MessageReader<crate::tiles::Debloquer>,
     mut unites: Query<(&Mobile, &mut Trajet)>,
 ) {
-    let tiles: std::collections::BTreeSet<beta1_common::geo::TileId> =
-        fermees.read().map(|b| b.tile).chain(rouvertes.read().map(|d| d.tile)).collect();
+    let disparues: BTreeSet<TileId> = rouvertes.read().map(|d| d.tile).collect();
+    let tiles: BTreeSet<TileId> = fermees.read().map(|b| b.tile).chain(disparues.iter().copied()).collect();
     if tiles.is_empty() {
         return;
     }
     for (m, mut trajet) in &mut unites {
+        if trajet.pour.is_none() {
+            continue;
+        }
         let proche = tiles.iter().any(|&t| m.pos.distance(Pos { tile: t, local: [0.0; 2] }) < RAYON_REPLANIFIER);
-        if proche && trajet.pour.is_some() {
+        let passait = || !disparues.is_empty() && trajet.pas.iter().any(|p| disparues.contains(&p.pos.tile));
+        if proche || passait() {
             trajet.pour = None;
         }
     }
@@ -379,11 +390,12 @@ fn emprunte(arcs: &[u32], coupees: &[(u32, u64)], bit: u64) -> bool {
 }
 
 /// Demande d'itinéraire d'une unité de type `genre`, de `depart` à `but`, par la classe d'itinéraire
-/// `classe` : la sienne, ou celle de ce qu'elle remorque.
+/// `classe` : la sienne, ou celle de ce qu'elle remorque ; dans le monde du lancement (grille, ponts du
+/// génie).
 fn demande(
     catalogue: &Catalogue,
     routes: &Routes,
-    grille: &Grille,
+    (grille, ponts): &(Grille, Arc<Vec<[Pos; 2]>>),
     (genre, classe): (beta1_common::catalogue::IdUnite, Option<IdItineraire>),
     depart: Pos,
     but: Pos,
@@ -392,6 +404,7 @@ fn demande(
     Some(Demande {
         grille: grille.clone(),
         reseau: routes.0.clone(),
+        ponts: ponts.clone(),
         classe: classe?,
         vitesse: t.vitesse_marche,
         // Véhicule : sa vitesse maximale sur la route ; à pied, on marche aussi sur la route.

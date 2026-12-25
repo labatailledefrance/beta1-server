@@ -324,18 +324,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     }
     // Les unités renvoient aux itinéraires et aux armes : après eux.
     let mut unites = compiler_unites(&objets, (&ressources, &itineraires, &armes), racine, &mut erreurs);
-    // Postes à l'arrière des amputés (A-18) : un fantassin, autre que soi.
-    for ((_, id), lu) in &objets {
-        let Objet::Unite(u) = &lu.objet else { continue };
-        let (Some(x), Ok(k)) = (&u.reaffectation, unites.binary_search_by(|t| t.id.as_str().cmp(id))) else {
-            continue;
-        };
-        match unites.binary_search_by(|t| t.id.as_str().cmp(x)) {
-            Ok(i) if i != k && unites[i].vehicule.is_none() => unites[k].reaffectation = Some(IdUnite(i as u16)),
-            Ok(_) => erreurs.ajouter(&lu.chemin, format!("reaffectation « {x} » : un fantassin, autre que soi")),
-            Err(_) => erreurs.ajouter(&lu.chemin, format!("reaffectation : aucune unité « {x} »")),
-        }
-    }
+    reaffecter(&objets, &mut unites, &mut erreurs);
     // Les constructions renvoient aux unités et aux régiments (bâtisseurs) : après eux.
     let regiments = compiler_regiments(&objets);
     let constructions = constructions::compiler(&objets, &ressources, (&unites, &regiments), &mut erreurs);
@@ -367,7 +356,6 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             };
             // Navires d'abord : les groupes à bord renvoient à leur nom.
             let (flotte, noms) = flotte::compiler(s, &navires, &ressources, &lu.chemin, &mut erreurs);
-            let porteur = |nom: &str, noms: &[&str]| noms.iter().position(|n| *n == nom).map(|k| k as u16);
             let mut groupes = Vec::new();
             for (k, g) in s.groupes.iter().enumerate() {
                 let champ = format!("groupes[{k}]");
@@ -380,16 +368,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                         Err(_) => erreurs.ajouter(&lu.chemin, format!("groupes[{k}] : aucune unité « {m} »")),
                     }
                 }
-                let navire = match &g.a_bord {
-                    None => None,
-                    Some(nom) => {
-                        let p = porteur(nom, &noms);
-                        if p.is_none() {
-                            erreurs.ajouter(&lu.chemin, format!("groupes[{k}] : aucun navire « {nom} »"));
-                        }
-                        p
-                    }
-                };
+                let navire = a_bord(g.a_bord.as_deref(), &noms, &champ, &lu.chemin, &mut erreurs);
                 // À bord : la position du navire.
                 let pos = match navire {
                     Some(p) => flotte[usize::from(p)].position,
@@ -413,16 +392,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 let champ = format!("formations[{k}]");
                 let regiment =
                     f.regiment.as_ref().and_then(|r| id_regiment(&regiments, r, &champ, &lu.chemin, &mut erreurs));
-                let navire = match &f.a_bord {
-                    None => None,
-                    Some(nom) => {
-                        let p = porteur(nom, &noms);
-                        if p.is_none() {
-                            erreurs.ajouter(&lu.chemin, format!("formations[{k}] : aucun navire « {nom} »"));
-                        }
-                        p
-                    }
-                };
+                let navire = a_bord(f.a_bord.as_deref(), &noms, &champ, &lu.chemin, &mut erreurs);
                 let pos = match navire {
                     Some(p) => flotte[usize::from(p)].position,
                     None => position(f.zone, f.x, f.y),
@@ -548,6 +518,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         feu: regles.feu,
         gravats: regles.gravats,
         crateres: regles.crateres,
+        eaux: regles.eaux,
         colons: regles.colons,
         oceans: regles.oceans,
         essences,
@@ -555,6 +526,36 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         textes,
     };
     assembler(contenu, affichage, racine)
+}
+
+/// Postes à l'arrière des amputés (A-18) : un fantassin, autre que soi.
+fn reaffecter(objets: &BTreeMap<(&'static str, String), Lu>, unites: &mut [TypeUnite], erreurs: &mut Erreurs) {
+    for ((_, id), lu) in objets {
+        let Objet::Unite(u) = &lu.objet else { continue };
+        let (Some(x), Ok(k)) = (&u.reaffectation, unites.binary_search_by(|t| t.id.as_str().cmp(id))) else {
+            continue;
+        };
+        match unites.binary_search_by(|t| t.id.as_str().cmp(x)) {
+            Ok(i) if i != k && unites[i].vehicule.is_none() => unites[k].reaffectation = Some(IdUnite(i as u16)),
+            Ok(_) => erreurs.ajouter(&lu.chemin, format!("reaffectation « {x} » : un fantassin, autre que soi")),
+            Err(_) => erreurs.ajouter(&lu.chemin, format!("reaffectation : aucune unité « {x} »")),
+        }
+    }
+}
+
+/// Rang du navire `nom` parmi les `noms` de la flotte d'un scénario.
+fn porteur(nom: &str, noms: &[&str]) -> Option<u16> {
+    noms.iter().position(|n| *n == nom).map(|k| k as u16)
+}
+
+/// Le navire où le scénario met un groupe ou une formation (`champ`), s'il l'y met.
+fn a_bord(nom: Option<&str>, noms: &[&str], champ: &str, chemin: &Path, erreurs: &mut Erreurs) -> Option<u16> {
+    let nom = nom?;
+    let p = porteur(nom, noms);
+    if p.is_none() {
+        erreurs.ajouter(chemin, format!("{champ} : aucun navire « {nom} »"));
+    }
+    p
 }
 
 /// Trains, dans l'ordre de leurs identifiants : une gare en a un au plus.
@@ -758,12 +759,12 @@ fn compiler_regiments(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Regi
 
 /// Chaque objet a son nom affiché ; sauf les styles, le marquage, les grands ouvrages et le mobilier, de
 /// l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; les règles (marée,
-/// santé, feu, gravats, cratères, colons, océans) ; et les arbres, que le jeu ne nomme pas.
+/// santé, feu, gravats, cratères, cours d'eau, colons, océans) ; et les arbres, que le jeu ne nomme pas.
 fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
     for ((genre, id), lu) in objets {
         let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "mobilier");
         let regle = matches!(*genre, "surcharge_maree" | "sante" | "feu" | "gravats" | "crateres" | "emballages");
-        let regle = regle || matches!(*genre, "colons" | "ocean");
+        let regle = regle || matches!(*genre, "colons" | "eaux" | "ocean");
         if affichage || regle || matches!(*genre, "essence" | "peuplement") {
             continue;
         }

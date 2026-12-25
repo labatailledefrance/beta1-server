@@ -1,11 +1,13 @@
 //! Règles du jeu qui tiennent en un seul objet du catalogue : le feu (A-06), les gravats (B-02), les
-//! cratères (B-05), les colons (A-15) : un objet de chaque genre au plus, et un dès qu'un autre objet en a besoin.
+//! cratères (B-05), les cours d'eau (A-08), les colons (A-15) : un objet de chaque genre au plus, et un dès qu'un autre objet en a besoin.
 //! Et la haute mer (G-01), dont tous les objets ne font qu'un réseau.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use beta1_common::catalogue::{Oceans, ReglesColons, ReglesCrateres, ReglesFeu, ReglesGravats, TypeRessource};
+use beta1_common::catalogue::{
+    Oceans, ReglesColons, ReglesCrateres, ReglesEaux, ReglesFeu, ReglesGravats, TypeRessource,
+};
 
 use super::objets::{Objet, RemiseConstruction};
 use super::{Erreurs, Lu, id_ressource, oceans};
@@ -15,11 +17,12 @@ pub(super) struct Regles {
     pub(super) feu: Option<ReglesFeu>,
     pub(super) gravats: Option<ReglesGravats>,
     pub(super) crateres: Option<ReglesCrateres>,
+    pub(super) eaux: Option<ReglesEaux>,
     pub(super) colons: Option<ReglesColons>,
     pub(super) oceans: Option<Oceans>,
 }
 
-/// Règles du feu, des gravats, des cratères, des colons et de la haute mer.
+/// Règles du feu, des gravats, des cratères, des cours d'eau, des colons et de la haute mer.
 pub(super) fn compiler(
     objets: &BTreeMap<(&'static str, String), Lu>,
     ressources: &[TypeRessource],
@@ -48,6 +51,12 @@ pub(super) fn compiler(
         creuse,
         "« crateres » : il en faut un pour les armes qui en creusent",
     );
+    let eaux = seule(
+        objets,
+        |o| if let Objet::Eaux(e) = o { Some(e.compiler()) } else { None },
+        |_| false,
+        "« eaux » : un au plus",
+    );
     let vivres = objets.values().find_map(|lu| match &lu.objet {
         Objet::Colons(c) => id_ressource(ressources, &c.vivres, "vivres", &lu.chemin, erreurs),
         _ => None,
@@ -67,6 +76,7 @@ pub(super) fn compiler(
         feu: garder(feu, racine, erreurs),
         gravats: garder(gravats, racine, erreurs),
         crateres: garder(crateres, racine, erreurs),
+        eaux: garder(eaux, racine, erreurs),
         colons: garder(colons, racine, erreurs).flatten(),
         oceans: oceans::compiler(objets, erreurs),
     }

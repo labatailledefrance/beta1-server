@@ -19,7 +19,7 @@ use super::{Attelages, EtapeCorps, Gabarit, Mobile, Ordre, Unite};
 use crate::aeronefs::{Aeronef, Vol};
 use crate::app::Tick;
 use crate::catalogue::{Catalogue, IdUnite};
-use crate::constructions::{Batisseur, Construction, Degager, ECART_PLACE, Emprise, Engin, Ouvrage};
+use crate::constructions::{Batisseur, Construction, Degager, ECART_PLACE, Emprise, Engin};
 use crate::corps::Ramasseur;
 use crate::sante::{AU_TRAVAIL, Sante};
 use crate::vehicules::{Avaries, Carburant, a_l_arret};
@@ -100,7 +100,7 @@ fn emprise_au_sol(catalogue: &Catalogue, a: &Aeronef, v: &Vol) -> Option<Emprise
     Some(Emprise::new(v.pos, cap_octet(v.cap), t.longueur, t.envergure))
 }
 
-/// Chantiers à bâtir dont des unités ou des aéronefs au sol occupent l'emprise, par numéro
+/// Chantiers à bâtir, et ponts du génie à démonter, dont des unités ou des aéronefs au sol occupent l'emprise, par numéro
 /// croissant ; pas ceux qui s'élèvent par-dessus eux (`TypeConstruction::par_dessus`).
 fn emprises_occupees(
     catalogue: &Catalogue,
@@ -108,8 +108,8 @@ fn emprises_occupees(
     aeronefs: &Query<(&Aeronef, &Vol)>,
     constructions: &Query<&Construction>,
 ) -> Vec<Degager> {
-    let mut chantiers: Vec<&Construction> =
-        constructions.iter().filter(|c| c.ouvrage() == Some(Ouvrage::Batir)).collect();
+    let a_vider = |c: &&Construction| catalogue.construction(c.genre).is_some_and(|t| c.a_vider(t));
+    let mut chantiers: Vec<&Construction> = constructions.iter().filter(a_vider).collect();
     chantiers.sort_unstable_by_key(|c| c.numero);
     // Un plan ouvre des milliers de chantiers : les seules unités de leurs tiles et des voisines.
     let autour = |t: TileId| (-1..=1).flat_map(move |x| (-1..=1).map(move |y| TileId { ix: t.ix + x, iy: t.iy + y }));

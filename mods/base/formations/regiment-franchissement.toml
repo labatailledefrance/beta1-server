@@ -1,0 +1,13 @@
+#:schema ../../../schema/objet.schema.json
+# Régiment du génie d'appui et de franchissement (D-01) : 203 hommes, 47 véhicules.
+# Celui de travaux, une de ses compagnies remplacée par une compagnie de franchissement. Composition :
+# hypothèse de jeu, à vérifier.
+[formation]
+echelon = "regiment"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "vbl"]
+subordonnees = [
+  { formation = "compagnie-travaux", nombre = 2 },
+  { formation = "compagnie-franchissement" },
+  { formation = "compagnie-logistique" },
+]
+ecart = 500.0

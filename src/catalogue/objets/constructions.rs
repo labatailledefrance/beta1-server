@@ -1,10 +1,10 @@
 //! Constructions du catalogue, telles qu'on les écrit (CONSTRUCTIONS.md, B-05) : leur pavé, leurs
 //! bâtisseurs et matériaux, ce que certaines ont de plus (emplacement d'avion, hôpital,
-//! incinérateur, fosse commune, dépôt, remise en état, fossé ou talus).
+//! incinérateur, fosse commune, dépôt, remise en état, fossé ou talus, pont du génie).
 
 use beta1_common::catalogue::{
-    Atelier, Categorie, Emplacement, Gabarit, Hopital, IdRegiment, IdRessource, IdUnite, Logement, Obstacle, Remise,
-    Solidite, Terrassement, Traitement, TypeConstruction,
+    Atelier, Categorie, Emplacement, Gabarit, Hopital, IdRegiment, IdRessource, IdUnite, Logement, Obstacle,
+    PontDuGenie, Remise, Solidite, Terrassement, Traitement, TypeConstruction,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -120,6 +120,10 @@ pub struct Construction {
     /// mairie en ruine dont elle couvre la porte, puis disparaît ; un seul niveau.
     #[serde(default)]
     pub remise: Option<RemiseConstruction>,
+    /// Pont du génie (A-08) : il se pose par-dessus l'eau, et on le franchit (`franchissable`) ; un seul
+    /// niveau.
+    #[serde(default)]
+    pub pont: Option<PontConstruction>,
     /// Barre de vie et démontage ; sans ce bloc, ceux d'un mur de sacs de sable.
     #[serde(default)]
     pub solidite: Option<SoliditeConstruction>,
@@ -255,6 +259,16 @@ pub enum RemiseConstruction {
     Mairie,
     /// Réparation des voies ferrées, cratères comblés.
     Voie,
+}
+
+/// Ce qui porte un pont du génie (A-08).
+#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PontConstruction {
+    /// D'un seul tenant, posé sur la terre par ses deux bouts.
+    Assaut,
+    /// Des modules bout à bout, depuis la berge, sur l'eau douce.
+    Flottant,
 }
 
 /// Ce qu'un incinérateur a de plus qu'une autre construction (A-16) : bâti, il est aussi un
@@ -428,6 +442,9 @@ impl Construction {
         if self.remise.is_some() && self.niveaux != 1 {
             erreurs.push("remise : une remise en état ne s'empile pas (niveaux = 1)".to_owned());
         }
+        if self.pont.is_some() && (self.niveaux != 1 || !self.franchissable || self.remise.is_some()) {
+            erreurs.push("pont : un seul niveau, franchissable, et pas de remise en état".to_owned());
+        }
         borne("longueur", self.longueur, 0.1, 100.0, erreurs);
         borne("largeur", self.largeur, 0.1, 100.0, erreurs);
         borne("hauteur", self.hauteur, 0.1, 30.0, erreurs);
@@ -551,6 +568,10 @@ impl Construction {
                 RemiseConstruction::Gravats => Remise::Gravats,
                 RemiseConstruction::Mairie => Remise::Mairie,
                 RemiseConstruction::Voie => Remise::Voie,
+            }),
+            pont: self.pont.map(|p| match p {
+                PontConstruction::Assaut => PontDuGenie::Assaut,
+                PontConstruction::Flottant => PontDuGenie::Flottant,
             }),
             solidite: self.solidite.as_ref().unwrap_or(&SoliditeConstruction::DEFAUT).compiler(),
             obstacle: Obstacle {

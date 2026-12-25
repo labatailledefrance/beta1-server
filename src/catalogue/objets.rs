@@ -24,6 +24,7 @@ mod colons;
 mod combustibles;
 mod constructions;
 mod crateres;
+mod eaux;
 mod emballages;
 mod feu;
 mod grands_ouvrages;
@@ -53,6 +54,7 @@ pub use constructions::{
     RemiseConstruction,
 };
 pub use crateres::Crateres;
+pub use eaux::Eaux;
 pub use emballages::{Emballage, Emballages};
 pub use feu::{Ecopage, Extinction, Feu, LargageEau};
 pub use grands_ouvrages::GrandOuvrage;
@@ -113,6 +115,9 @@ pub enum Objet {
     /// Règles des cratères des explosions au sol (B-05) : un objet de ce genre, dès qu'une arme en
     /// creuse.
     Crateres(Crateres),
+    /// Règles des cours d'eau (A-08) : un objet de ce genre au plus ; sans lui, toute eau douce se passe à
+    /// gué, sans ralentir.
+    Eaux(Eaux),
     /// Règles des colons (A-15) : un objet de ce genre, dès qu'un navire d'un scénario en embarque.
     Colons(Colons),
     /// Type de lieu : la garnison qui le tient (LOCATIONS) ; un camp d'entraînement, dès qu'une formation
@@ -178,6 +183,7 @@ impl Objet {
             Objet::Feu(_) => "feu",
             Objet::Gravats(_) => "gravats",
             Objet::Crateres(_) => "crateres",
+            Objet::Eaux(_) => "eaux",
             Objet::Colons(_) => "colons",
             Objet::Lieu(_) => "lieu",
             Objet::Recette(_) => "recette",
@@ -217,6 +223,7 @@ impl Objet {
             Objet::Feu(f) => f.verifier(erreurs),
             Objet::Gravats(g) => g.verifier(erreurs),
             Objet::Crateres(c) => c.verifier(erreurs),
+            Objet::Eaux(e) => e.verifier(erreurs),
             Objet::Colons(c) => c.parametres.verifier(erreurs),
             Objet::Lieu(l) => l.verifier(erreurs),
             Objet::Recette(r) => r.verifier(erreurs),

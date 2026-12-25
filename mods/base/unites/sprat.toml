@@ -1,0 +1,39 @@
+#:schema ../../../schema/objet.schema.json
+# SPRAT (documentation/game-elements/units/vehicules-lourds/genie/sprat.md).
+# Système de pose rapide de travures : un camion à cinq essieux qui déplie un pont d'assaut par-dessus une
+# rivière et le reprend. Gabarit : cotes du modèle 3D ; le reste, valeurs approchées à vérifier ;
+# bruit, écart et bras : hypothèses, à régler en tests de jeu (D-06).
+[unite]
+itineraire = "camion"
+# Hors route (20 km/h), puis sur la route au plus (70 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 5.6
+vitesse_course = 19.4
+modele = "sprat"
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "non-blinde"
+places = 0
+carburant = "f-34"
+# Litres ; consommation en L/100 km.
+reservoir = 500.0
+consommation = 80.0
+debit_plein = 100.0
+portee_bruit = 1000.0
+ecart = 20.0
+longueur = 14.0
+largeur = 3.2
+
+# Il part avec un pont entier ; son bras le recharge (t/min).
+[unite.vehicule.fret]
+charge_utile = 11000.0
+volume = 36.0
+debit = 4.0
+
+[unite.vehicule.dotation]
+"travures-de-pont" = 2.0
+
+# Son équipage déplie le pont seul : il vaut autant de bâtisseurs, et brûle tant de litres par heure d'ouvrage.
+[unite.vehicule.travaux]
+bras = 4
+consommation = 20.0

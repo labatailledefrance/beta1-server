@@ -309,6 +309,16 @@ pub fn tile_lisiere(t: TileId, veg: u8, lisiere: usize) -> Vec<u8> {
     tile::encode(&h, &[section(SectionId::Passable, &bits), section(SectionId::Occupation, &occupation)])
 }
 
+/// Plaine que traverse, du nord au sud, un cours d'eau de `largeur` cases de 2 m, depuis le milieu de la tile (x = 0).
+pub fn tile_fleuve(t: TileId, largeur: usize) -> Vec<u8> {
+    let bits = vec![0xFFu8; BITMAP_LEN];
+    let eau = GRID / 2..GRID / 2 + largeur;
+    let occupation: Vec<u8> = (0..CELLS).map(|k| if eau.contains(&(k % GRID)) { OCC_WATER } else { 0 }).collect();
+    let h =
+        Header { zone: t.zone(), ix: t.zone_ix(), iy: t.iy, flags: 3, built_share: 0, inhabitants: 0, buildings: 0 };
+    tile::encode(&h, &[section(SectionId::Passable, &bits), section(SectionId::Occupation, &occupation)])
+}
+
 /// Publication d'un département `D029`, un paquet par groupe de tiles (d'une même zone), avec son index national.
 pub fn publication(racine: &Path, paquets: &[&[TileId]]) {
     publication_de(racine, paquets, tile_essai)

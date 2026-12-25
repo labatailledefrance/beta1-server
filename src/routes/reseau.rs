@@ -101,6 +101,24 @@ pub struct Reseau {
     metriques: Vec<Metrique>,
 }
 
+/// Où un bout d'itinéraire peut s'accrocher au réseau.
+#[derive(Clone, Copy)]
+pub struct Portee<'a> {
+    /// Classe d'itinéraire : seules les arêtes qu'elle emprunte.
+    pub classe: IdItineraire,
+    /// Distance au plus (m).
+    pub rayon: f64,
+    /// Un obstacle empêche d'aller à pied du bout de l'itinéraire à la route : elle ne l'accroche pas.
+    pub separes: &'a dyn Fn(Pos, Pos) -> bool,
+}
+
+impl Portee<'_> {
+    /// Rien ne sépare de la route.
+    fn libre(classe: IdItineraire, rayon: f64) -> Portee<'static> {
+        Portee { classe, rayon, separes: &|_, _| false }
+    }
+}
+
 /// Côté d'une case de l'index d'accroche, au 1/16 m.
 const CELLULE: i64 = 250 * 16;
 
@@ -121,6 +139,13 @@ pub struct Accroche {
     pub abscisse: f64,
     /// Distance de la position au point (m).
     pub distance: f64,
+}
+
+impl Accroche {
+    /// Position du point accroché.
+    fn pos(&self) -> Pos {
+        depuis_absolue(self.point[0] / 16.0, self.point[1] / 16.0)
+    }
 }
 
 /// Point d'un itinéraire routier : position, vitesse permise jusqu'à lui (m/s).
@@ -256,7 +281,7 @@ impl Reseau {
     /// Arête de la classe `c` la plus proche de `p`, à moins de `rayon` m ; à
     /// égalité, la plus petite. Seules les arêtes praticables dans un sens au moins.
     pub fn accrocher(&self, c: IdItineraire, p: Pos, rayon: f64) -> Option<Accroche> {
-        self.accrocher_dans(c, p, rayon, None)
+        self.accrocher_dans(&Portee::libre(c, rayon), p, None)
     }
 
     /// Arêtes dont la géométrie passe à moins de `rayon` m de `p`, avec leur distance (m), par
@@ -288,9 +313,10 @@ impl Reseau {
         !pres(a).is_disjoint(&pres(b))
     }
 
-    /// Comme [`Reseau::accrocher`], à une arête de la composante `dans` si elle est donnée.
-    fn accrocher_dans(&self, c: IdItineraire, p: Pos, rayon: f64, dans: Option<u32>) -> Option<Accroche> {
-        let w = &self.metriques.get(c.0 as usize)?.poids;
+    /// Comme [`Reseau::accrocher`], sans obstacle entre les deux, à une arête de la composante `dans` si
+    /// elle est donnée.
+    fn accrocher_dans(&self, ou: &Portee<'_>, p: Pos, dans: Option<u32>) -> Option<Accroche> {
+        let (rayon, w) = (ou.rayon, &self.metriques.get(ou.classe.0 as usize)?.poids);
         let q = point_global(p);
         let mut best: Option<Accroche> = None;
         for e in self.topo.autour(q, rayon) {
@@ -302,11 +328,12 @@ impl Reseau {
                 continue;
             }
             let a = self.topo.plus_proche(e, q);
-            if best.is_none_or(|b| a.distance < b.distance || (a.distance == b.distance && e < b.arete)) {
+            let mieux = best.is_none_or(|b| a.distance < b.distance || (a.distance == b.distance && e < b.arete));
+            if mieux && a.distance <= rayon && !(ou.separes)(p, a.pos()) {
                 best = Some(a);
             }
         }
-        best.filter(|b| b.distance <= rayon)
+        best
     }
 
     /// Itinéraire routier de `a` à `b` (accrochés à moins de `rayon` m) pour la
@@ -314,8 +341,13 @@ impl Reseau {
     /// accroché à l'arrivée, et les arcs empruntés, ceux des deux bouts compris. Les quatre
     /// combinaisons d'extrémités des deux arêtes sont comparées (P-26).
     pub fn itineraire(&self, c: IdItineraire, a: Pos, b: Pos, rayon: f64) -> Option<(Vec<PointRoute>, Vec<u32>)> {
-        let m = self.metriques.get(c.0 as usize)?;
-        let (x, y) = self.bouts(c, a, b, rayon)?;
+        self.itineraire_depuis(&Portee::libre(c, rayon), a, b)
+    }
+
+    /// Comme [`Reseau::itineraire`], ses deux bouts accrochés là où on peut aller à pied.
+    pub fn itineraire_depuis(&self, ou: &Portee<'_>, a: Pos, b: Pos) -> Option<(Vec<PointRoute>, Vec<u32>)> {
+        let m = self.metriques.get(ou.classe.0 as usize)?;
+        let (x, y) = self.bouts(ou, a, b)?;
         let (g, w) = (&self.topo.graphe, &m.poids);
         let (ex, ey) = (x.arete as usize, y.arete as usize);
         let long = |e: usize| (f64::from(g.length_mm[e]) / 1000.0).max(0.01);
@@ -366,8 +398,8 @@ impl Reseau {
     }
 
     /// Points d'accroche des deux bouts d'un itinéraire : dans un même morceau du réseau.
-    fn bouts(&self, c: IdItineraire, a: Pos, b: Pos, rayon: f64) -> Option<(Accroche, Accroche)> {
-        let (x, y) = (self.accrocher(c, a, rayon)?, self.accrocher(c, b, rayon)?);
+    fn bouts(&self, ou: &Portee<'_>, a: Pos, b: Pos) -> Option<(Accroche, Accroche)> {
+        let (x, y) = (self.accrocher_dans(ou, a, None)?, self.accrocher_dans(ou, b, None)?);
         // Deux bouts sur des morceaux du réseau qui ne se rejoignent pas (une piste
         // isolée, un parking) : chacun est réaccroché dans le morceau de l'autre, et
         // l'on garde le plus grand morceau atteignable des deux bouts.
@@ -376,10 +408,10 @@ impl Reseau {
             return Some((x, y));
         }
         let mut options = Vec::new();
-        if let Some(x2) = self.accrocher_dans(c, a, rayon, Some(ky)) {
+        if let Some(x2) = self.accrocher_dans(ou, a, Some(ky)) {
             options.push((self.topo.taille[ky as usize], x2, y));
         }
-        if let Some(y2) = self.accrocher_dans(c, b, rayon, Some(kx)) {
+        if let Some(y2) = self.accrocher_dans(ou, b, Some(kx)) {
             options.push((self.topo.taille[kx as usize], x, y2));
         }
         options.into_iter().max_by_key(|o| o.0).map(|o| (o.1, o.2))
