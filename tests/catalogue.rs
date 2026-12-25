@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use beta1_common::catalogue::DepotInitial;
 use beta1_server::catalogue::{self, Catalogue, Erreurs};
 
 const ZOMBIE: &str = "[zombie]
@@ -407,7 +408,14 @@ fn ressources() {
     assert_eq!(ids, ["obus-25x137-explosif", "obus-25x137-perforant"]);
     let vbci = c.unite(c.id_unite("vbci").unwrap()).unwrap();
     assert_eq!(vbci.armes[0].coups, [160, 240, 0, 0]);
-    assert!(c.scenario("officiel").unwrap().depots.iter().all(|d| d.stocks.iter().any(|(r, _)| *r == f34)));
+    // Chaque avion du scénario officiel est garé à portée d'un dépôt qui a son carburant.
+    let s = c.scenario("officiel").unwrap();
+    let avions = s.aeronefs.iter().filter(|a| a.pont.is_none() && c.aeronef(a.genre).unwrap().voilure_fixe.is_some());
+    for a in avions {
+        let plein = |d: &&DepotInitial| d.stocks.iter().any(|(r, _)| *r == f34);
+        let a_portee = |d: &DepotInitial| d.position.distance(a.position) <= d.rayon;
+        assert!(s.depots.iter().filter(plein).any(a_portee), "{a:?}");
+    }
 
     let d = dossier();
     mod_valide(&d, "base", &[]);

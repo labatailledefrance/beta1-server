@@ -1,0 +1,20 @@
+#:schema ../../../schema/objet.schema.json
+# Missile antichar Hellfire du Tigre HAD, guidé au laser : par l'appareil qui le tire, ou un autre. Contre des zombies, un
+# gaspillage (fiche). Portée, vitesse moyenne et rendement : ordres de grandeur, à vérifier ; écart, éclats et bruit :
+# hypothèses, à régler en tests de jeu (D-06).
+[bombe]
+munition = "hellfire"
+portee_largage = 6.0
+vitesse = 350.0
+precision = 1.0
+ecart_sans_guidage = 30.0
+
+[bombe.charge]
+rendement = 9.0
+bruit = 4000.0
+# Cratère au sol (B-05) : environ 0,8 × W^⅓ m (W en kg d'équivalent TNT, sol meuble), à vérifier.
+cratere = 1.7
+
+[bombe.charge.eclats]
+rayon = 15.0
+tete = 0.4

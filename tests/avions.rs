@@ -2,7 +2,7 @@
 //! sans emplacement libre (ou à son gabarit), roulage au sol et décollage, une piste à la fois, atterrissage
 //! sur une autre piste puis roulage jusqu'à un emplacement libre, ordre refusé sans
 //! emplacement libre et sans réveiller les tiles du but, piste bloquée et son alerte, piste raccourcie ou coupée par des
-//! cratères (B-05), chantier d'emplacement sans piste, déterminisme.
+//! cratères (B-05), chantier d'emplacement sans piste, reconnaissance d'un drone MALE, déterminisme.
 
 mod commun;
 
@@ -441,6 +441,33 @@ fn chantier_d_emplacement_refuse_sans_piste_a_portee() {
     let e = emplacements(&mut a);
     assert_eq!(e.len(), avant + 1);
     assert_eq!(e.last().unwrap().2, Some(P1));
+}
+
+#[test]
+fn un_drone_male_en_vol_reconnait_les_tiles_autour_de_lui() {
+    use beta1_server::tiles::ActiverTile;
+    // Un emplacement de gros porteur au bout est de P1, et le drone dessus.
+    let plus = "[[scenario.constructions]]\nzone = \"LAMB93\"\nx = 146700.0\ny = 6837615.0\n\
+        type = \"emplacement-avion-gros-porteur\"\ncap = 180.0\n\
+        [[scenario.aeronefs]]\nzone = \"LAMB93\"\nx = 146700.0\ny = 6837615.0\ntype = \"drone-patroller\"\n";
+    let mut a = app_du_catalogue(catalogue_avec(&[], plus), 1);
+    app::avancer_de(&mut a, 40);
+    let numero = avions(&mut a)[0].0;
+    // Demandée par personne d'autre : à 4 km au nord de la piste.
+    let loin = TileId { ix: 146, iy: 6841 };
+    let demandee = |a: &App| {
+        let messages = a.world().resource::<bevy::ecs::message::Messages<ActiverTile>>();
+        messages.get_cursor().read(messages).any(|m| m.0 == loin)
+    };
+    app::avancer_de(&mut a, 40);
+    assert!(!demandee(&a), "demandée avant le vol");
+    ordonner(&mut a, vec![numero], circuit());
+    let mut vue = false;
+    jusqu_a(&mut a, 4000, |a| {
+        vue |= demandee(a);
+        vue
+    });
+    assert!(avion(&mut a, numero).0.en_l_air());
 }
 
 #[test]

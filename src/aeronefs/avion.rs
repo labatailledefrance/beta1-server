@@ -453,7 +453,7 @@ pub fn decider(
         v.vz = 0.0;
         // Réserve : la patrouille ou la frappe s'arrête, il rentre (sans ordre à valider :
         // sans emplacement libre, il bloquera sa piste).
-        let en_l_air = matches!(v.phase, PhaseVol::Montee | PhaseVol::Croisiere | PhaseVol::Descente);
+        let en_l_air = v.en_l_air();
         if en_l_air
             && matches!(o, OrdreVol::Patrouiller { .. } | OrdreVol::Frapper { .. } | OrdreVol::Larguer { .. })
             && reservoir.0 <= t.reservoir * RESERVE
@@ -640,7 +640,7 @@ fn porte_avions(
     spots_pris: &mut BTreeSet<Appontage>,
 ) -> bool {
     let (mut v, mut av, mut o, mut sp) = (**vol, **avion, **ordre, **sur_pont);
-    let en_l_air = matches!(v.phase, PhaseVol::Montee | PhaseVol::Croisiere | PhaseVol::Descente);
+    let en_l_air = v.en_l_air();
     // À sec en l'air : la règle commune (panne sèche).
     if en_l_air && reservoir <= 0.0 {
         return false;

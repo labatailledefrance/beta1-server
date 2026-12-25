@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+# Missile antichar HOT de la Gazelle, guidé par fil depuis l'appareil : même écart avec ou sans JTAC. Contre des zombies, un
+# gaspillage (fiche). Portée, vitesse moyenne et rendement : ordres de grandeur, à vérifier ; écart, éclats et bruit :
+# hypothèses, à régler en tests de jeu (D-06).
+[bombe]
+munition = "hot"
+portee_largage = 4.0
+vitesse = 240.0
+precision = 2.0
+
+[bombe.charge]
+rendement = 6.0
+bruit = 4000.0
+# Cratère au sol (B-05) : environ 0,8 × W^⅓ m (W en kg d'équivalent TNT, sol meuble), à vérifier.
+cratere = 1.5
+
+[bombe.charge.eclats]
+rayon = 12.0
+tete = 0.4

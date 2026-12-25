@@ -114,7 +114,7 @@ pub fn enchainer(
         let gare = vol.phase == PhaseVol::Pose && av.roulage.is_none() && av.taxi.is_none() && av.piste.is_none();
         let tient = **ordre == OrdreVol::Tenir;
         // Au sol sans être garé (il roule) : on attend qu'il le soit.
-        let en_l_air = matches!(vol.phase, PhaseVol::Montee | PhaseVol::Croisiere | PhaseVol::Descente);
+        let en_l_air = vol.en_l_air();
         if vol.phase != PhaseVol::Pose {
             r.parti = true;
         }

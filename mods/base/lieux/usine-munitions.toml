@@ -10,7 +10,7 @@ noms = [
 rayon = 500.0
 garnison = 10
 unites = ["sapeur", "ouvrier"]
-recettes = ["cartouche-12-7x99", "cartouche-5-56x45", "cartouche-7-62x51", "cartouche-calibre-12", "grenades-a-fragmentation", "laiton", "obus-120-explosif", "obus-155-eclairant", "obus-155-explosif", "obus-25x137-explosif", "obus-40-cta", "obus-76", "obus-mortier-120-explosif", "obus-mortier-81-explosif"]
+recettes = ["cartouche-12-7x99", "cartouche-5-56x45", "cartouche-7-62x51", "cartouche-calibre-12", "grenades-a-fragmentation", "laiton", "obus-120-explosif", "obus-155-eclairant", "obus-155-explosif", "obus-25x137-explosif", "obus-30x113", "obus-40-cta", "obus-76", "obus-mortier-120-explosif", "obus-mortier-81-explosif", "roquettes-68"]
 
 [lieu.groupes]
 ressource = "gazole-routier"

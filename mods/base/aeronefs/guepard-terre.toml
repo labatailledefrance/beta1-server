@@ -1,0 +1,43 @@
+#:schema ../../../schema/objet.schema.json
+# Guépard (H160M), armée de Terre (documentation/game-elements/units/aerien/guepard.md) : reconnaissance, appui et transport légers ;
+# peu d'exemplaires en 2030.
+# Valeurs publiques approchées, toutes à vérifier ; hauteur, débit du plein et bruit : hypothèses, à régler en tests de jeu
+# (D-06).
+[aeronef]
+vitesse = 250.0
+vitesse_verticale = 8.0
+hauteur_croisiere = 120.0
+# Fuselage, et diamètre du rotor.
+longueur = 14.0
+envergure = 13.4
+# Quelques soldats ; l'équipage en plus.
+places = 8
+carburant = "f-34"
+reservoir = 1400.0
+consommation = 350.0
+debit_plein = 400.0
+portee_bruit = 1500.0
+# En vol, les tiles dans ce rayon s'activent (m, hypothèse).
+reconnaissance = 2000.0
+modele = "guepard-terre"
+# Tireurs de sabord sans optique de nuit (A-11) : hypothèses.
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+# Deux mitrailleuses de 7,62 mm (MAG 58) aux portes, une par bord, servies par l'équipage : secteurs et coups, hypothèses.
+[[aeronef.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1200
+axe = 90.0
+ouverture = 130.0
+
+[[aeronef.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1200
+axe = 270.0
+ouverture = 130.0
+
+# Un panier de roquettes.
+[[aeronef.chargements]]
+id = "roquettes-68-14"
+bombe = "roquette-68"
+nombre = 14

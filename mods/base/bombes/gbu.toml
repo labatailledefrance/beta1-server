@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# GBU, bombe de 250 kg guidée au laser (Mirage 2000D, Reaper) : très précise si un JTAC ou un aéronef désigne le point visé,
+# presque une bombe lisse sinon. Portée de largage, vitesse, précision et rendement : valeurs publiques approchées, à
+# vérifier ; éclats et bruit : hypothèses, à régler en tests de jeu (D-06).
+[bombe]
+munition = "gbu"
+portee_largage = 8.0
+vitesse = 250.0
+precision = 3.0
+ecart_sans_guidage = 100.0
+
+# Sa charge (G-05) : le même corps de bombe que l'AASM Hammer.
+[bombe.charge]
+rendement = 100.0
+bruit = 15000.0
+# Cratère au sol (B-05) : environ 0,8 × W^⅓ m (W en kg d'équivalent TNT, sol meuble), à vérifier.
+cratere = 3.7
+
+[bombe.charge.eclats]
+rayon = 90.0
+tete = 0.6

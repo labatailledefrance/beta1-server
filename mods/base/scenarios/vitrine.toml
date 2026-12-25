@@ -3287,10 +3287,10 @@ cap = 337.5
 # Dépôt de la FOB, comme au scénario officiel.
 [[scenario.depots]]
 zone = "LAMB93"
-x = 104036.88
-y = 6848268.41
-rayon = 100.0
-stocks = { "f-34" = 30000.0, "batteries-et-piles" = 50.0, "aasm-hammer" = 12.0, "aasm-hammer-incendiaire" = 12.0 }
+x = 105160.0
+y = 6848520.0
+rayon = 300.0
+stocks = { "f-34" = 30000.0, "batteries-et-piles" = 50.0, "aasm-hammer" = 24.0, "aasm-hammer-incendiaire" = 24.0, "gbu" = 24.0, "obus-20" = 2400.0, "obus-30x113" = 9000.0, "roquettes-68" = 440.0, "hellfire" = 32.0, "hot" = 32.0, "f-44" = 5000.0, "cartouche-7-62x51" = 40000.0 }
 
 [[scenario.aeronefs]]
 zone = "LAMB93"
@@ -3327,6 +3327,49 @@ zone = "LAMB93"
 x = 104896.8
 y = 6848583.9
 type = "canadair-cl415"
+cap = 148.5
+
+# Emplacements des cargos, des drones MALE et des Mirage.
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105016.2
+y = 6848656.9
+type = "emplacement-avion-gros-porteur"
+cap = 148.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105075.9
+y = 6848693.4
+type = "emplacement-avion-gros-porteur"
+cap = 148.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105135.6
+y = 6848729.9
+type = "emplacement-avion-gros-porteur"
+cap = 148.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105195.3
+y = 6848766.4
+type = "emplacement-avion-gros-porteur"
+cap = 148.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105238.0
+y = 6848792.5
+type = "emplacement-avion"
+cap = 148.5
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105260.0
+y = 6848806.0
+type = "emplacement-avion"
 cap = 148.5
 
 # La piste est trop courte pour le Dash 8 : il est là pour être vu.
@@ -3379,6 +3422,107 @@ zone = "LAMB93"
 x = 105346.8
 y = 6848679.07
 type = "spyranger"
+cap = 315.0
+
+# Le reste de l'aviation : cargos, drones et Mirage le long de la piste, hélicoptères en lignes au sud-est.
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105016.2
+y = 6848656.9
+type = "c-130h"
+cap = 148.5
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105075.9
+y = 6848693.4
+type = "c-130j"
+cap = 148.5
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105135.6
+y = 6848729.9
+type = "drone-mq-9-reaper"
+chargement = "gbu-4"
+cap = 148.5
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105195.3
+y = 6848766.4
+type = "drone-patroller"
+cap = 148.5
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105238.0
+y = 6848792.5
+type = "mirage-2000d"
+chargement = "gbu-4"
+cap = 148.5
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105260.0
+y = 6848806.0
+type = "mirage-2000-5f"
+cap = 148.5
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105311.8
+y = 6848569.1
+type = "caracal"
+cap = 315.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105330.4
+y = 6848585.3
+type = "gazelle-canon"
+cap = 315.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105349.0
+y = 6848601.5
+type = "gazelle-hot"
+cap = 315.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105367.6
+y = 6848617.7
+type = "gazelle-mistral"
+cap = 315.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105386.2
+y = 6848633.9
+type = "gazelle-viviane"
+cap = 315.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105335.44
+y = 6848541.98
+type = "guepard-terre"
+cap = 315.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105354.04
+y = 6848558.18
+type = "guepard-air"
+cap = 315.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105372.64
+y = 6848574.38
+type = "guepard-marine"
 cap = 315.0
 
 # La flotte : un ravitailleur et deux frégates au large d'Ouessant.

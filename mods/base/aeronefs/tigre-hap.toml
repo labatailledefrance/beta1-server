@@ -1,8 +1,8 @@
 #:schema ../../../schema/objet.schema.json
 # Tigre HAP (documentation/game-elements/units/aerien/tigre.md).
-# Tigre HAP (appui-protection) : canon de 30 mm et Mistral ; retiré du service vers 2025-2030 (à vérifier).
-# Valeurs publiques approchées, toutes à vérifier ; hauteur, débit du plein et
-# bruit : hypothèses, à régler en tests de jeu (D-06). Armement : à venir.
+# Tigre HAP (appui-protection) : canon de 30 mm et roquettes ; retiré du service vers 2025-2030 (à vérifier).
+# Valeurs publiques approchées, toutes à vérifier ; hauteur, débit du plein et bruit : hypothèses, à régler en tests de jeu
+# (D-06).
 [aeronef]
 vitesse = 250.0
 vitesse_verticale = 8.0
@@ -18,4 +18,20 @@ reservoir = 1350.0
 consommation = 500.0
 debit_plein = 400.0
 portee_bruit = 2000.0
+# Viseur jour et nuit, qui désigne aussi au laser (D-02).
+vision_nocturne = true
+guidage = 7000.0
 modele = "tigre-hap-aa"
+
+# Canon de 30 mm en tourelle sous le nez : tout l'avant.
+[[aeronef.armes]]
+arme = "canon-30"
+dotation = 450
+axe = 0.0
+ouverture = 180.0
+
+# Deux paniers de roquettes.
+[[aeronef.chargements]]
+id = "roquettes-68-44"
+bombe = "roquette-68"
+nombre = 44

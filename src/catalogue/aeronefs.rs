@@ -70,6 +70,7 @@ pub(super) fn compiler(
             // Plateforme : une construction, rattachée une fois toutes lues.
             largage: None,
             ecopage: a.ecopage.as_ref().map(objets::Ecopage::compiler),
+            guidage: a.guidage as f32,
             reconnaissance: a.reconnaissance as f32,
             armes: armes_de_bord,
             vue_de_nuit: a.vue_de_nuit.map(|v| v.compiler()),

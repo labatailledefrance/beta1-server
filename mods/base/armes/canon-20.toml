@@ -1,0 +1,23 @@
+#:schema ../../../schema/objet.schema.json
+# Canon de 20 mm de la Gazelle (M621, à vérifier), fixé sur le flanc, dans l'axe de l'appareil. Cadence et
+# approvisionnement : valeurs publiques approchées, à vérifier ; rayon d'effet, précision et bruit : hypothèses, à régler
+# en tests de jeu (D-06).
+[arme]
+portee = 1200.0
+portee_errants = 300.0
+cadence = 740.0
+rafale = [5, 10]
+pause = [1.0, 2.5]
+chargeur = 240
+rechargement = 30.0
+reaction = [1.0, 2.0]
+touche_pres = 0.5
+distance_touche = 350.0
+touche_plancher = 0.03
+facteur_mouvement = 0.5
+portee_bruit = 2000.0
+
+[[arme.munitions]]
+ressource = "obus-20"
+vitesse = 1000.0
+rayon_effet = 1.5

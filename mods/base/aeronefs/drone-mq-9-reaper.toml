@@ -1,0 +1,47 @@
+#:schema ../../../schema/objet.schema.json
+# Drone MALE MQ-9 Reaper (documentation/game-elements/units/aerien/drones-male.md) : reconnaissance de très longue durée, désignation laser
+# et bombes guidées.
+# Valeurs publiques approchées, toutes à vérifier ; hauteur, débit du plein et bruit : hypothèses, à régler en tests de jeu
+# (D-06).
+[aeronef]
+# Croisière.
+vitesse = 300.0
+vitesse_verticale = 6.0
+# Moyenne altitude : on ne l'entend pas du sol.
+hauteur_croisiere = 5000.0
+longueur = 11.0
+envergure = 20.1
+# Aucun humain à bord ; l'équipe de pilotage au sol n'est pas simulée.
+places = 0
+carburant = "f-34"
+# Environ 1 800 kg de carburant interne : plus de vingt heures de vol.
+reservoir = 2250.0
+consommation = 90.0
+debit_plein = 300.0
+portee_bruit = 0.0
+# Désignation laser (D-02) : il rend précises les frappes à cette distance (m).
+guidage = 10000.0
+# En vol, les tiles dans ce rayon s'activent (m, hypothèse).
+reconnaissance = 5000.0
+modele = "mq-9-reaper"
+
+[aeronef.voilure_fixe]
+# Rotation et approche.
+vitesse_min = 170.0
+# Il lui faut une longue piste : celle d'Ouessant est trop courte.
+roulage = 1200.0
+virage = 6.0
+# Roulage au sol, entre son emplacement et la piste (km/h).
+vitesse_roulage = 20.0
+# Trop large pour un emplacement de chasseur (B-07).
+gabarit = "gros_porteur"
+
+[[aeronef.chargements]]
+id = "gbu-4"
+bombe = "gbu"
+nombre = 4
+
+[[aeronef.chargements]]
+id = "hellfire-4"
+bombe = "hellfire"
+nombre = 4

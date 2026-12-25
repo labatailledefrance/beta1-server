@@ -1,0 +1,29 @@
+#:schema ../../../schema/objet.schema.json
+# Mirage 2000-5F (documentation/game-elements/units/aerien/mirage-2000.md) : monoplace de défense aérienne, retrait en cours (à vérifier). Ses
+# missiles air-air n'ont rien à abattre : il vole, sans arme en jeu.
+# Valeurs publiques approchées, toutes à vérifier ; hauteur, débit du plein et bruit : hypothèses, à régler en tests de jeu
+# (D-06).
+[aeronef]
+vitesse = 900.0
+vitesse_verticale = 80.0
+hauteur_croisiere = 6000.0
+longueur = 14.4
+envergure = 9.1
+places = 0
+carburant = "f-34"
+# Environ 3 200 kg de carburant interne, sans bidons.
+reservoir = 4000.0
+consommation = 3000.0
+debit_plein = 800.0
+portee_bruit = 8000.0
+modele = "mirage-2000-5f"
+
+[aeronef.voilure_fixe]
+# Rotation et approche.
+vitesse_min = 260.0
+roulage = 600.0
+virage = 9.0
+# Roulage au sol, entre son emplacement et la piste (km/h).
+vitesse_roulage = 40.0
+# Gabarit des emplacements où il stationne (B-07).
+gabarit = "chasseur"

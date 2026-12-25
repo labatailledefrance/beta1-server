@@ -1423,6 +1423,11 @@ pub struct Aeronef {
     /// Écopage d'un avion bombardier d'eau ; il lui faut un chargement d'eau.
     #[serde(default)]
     pub ecopage: Option<Ecopage>,
+    /// Portée (m) de sa désignation laser, en vol (drone MALE, nacelle, viseur) : une frappe sur un point à cette
+    /// distance a la précision de sa bombe, comme guidée par un JTAC ; 0 (par défaut) : il ne guide pas.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 20000.0))]
+    pub guidage: f64,
     /// Rayon (m) de sa reconnaissance en vol (drone) : les tiles à cette distance de son
     /// point d'observation s'activent ; 0 (par défaut) : aucune.
     #[serde(default)]
@@ -1441,7 +1446,7 @@ pub struct Aeronef {
     pub vue_de_nuit: Option<VueDeNuit>,
 }
 
-/// Une arme de bord d'un aéronef : mitrailleuse de sabord.
+/// Une arme de bord d'un aéronef : mitrailleuse de sabord, canon.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ArmeDeBord {
@@ -1538,6 +1543,7 @@ impl Aeronef {
     fn verifier(&self, erreurs: &mut Vec<String>) {
         verifier_modele(&self.modele, erreurs);
         borne("vitesse", self.vitesse, 1.0, 3000.0, erreurs);
+        borne("guidage", self.guidage, 0.0, 20000.0, erreurs);
         borne("reconnaissance", self.reconnaissance, 0.0, 5000.0, erreurs);
         borne("vitesse_verticale", self.vitesse_verticale, 0.1, 100.0, erreurs);
         borne("hauteur_croisiere", self.hauteur_croisiere, 1.0, 15000.0, erreurs);

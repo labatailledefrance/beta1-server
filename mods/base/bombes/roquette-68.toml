@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+# Roquette de 68 mm explosive, tirée par les hélicoptères le long d'un axe (ordre Frapper). Sans guidage : même écart avec ou
+# sans JTAC. Portée, vitesse moyenne et rendement : ordres de grandeur, à vérifier ; écart, éclats et bruit : hypothèses, à
+# régler en tests de jeu (D-06).
+[bombe]
+munition = "roquettes-68"
+portee_largage = 1.5
+vitesse = 500.0
+precision = 25.0
+
+[bombe.charge]
+rendement = 1.2
+bruit = 2500.0
+# Cratère au sol (B-05) : environ 0,8 × W^⅓ m (W en kg d'équivalent TNT, sol meuble), à vérifier.
+cratere = 0.8
+
+[bombe.charge.eclats]
+rayon = 15.0
+tete = 0.4

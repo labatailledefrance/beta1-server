@@ -564,6 +564,14 @@
             }
           ]
         },
+        "guidage": {
+          "description": "Portée (m) de sa désignation laser, en vol (drone MALE, nacelle, viseur) : une frappe sur un point à cette\ndistance a la précision de sa bombe, comme guidée par un JTAC ; 0 (par défaut) : il ne guide pas.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 20000.0,
+          "minimum": 0.0
+        },
         "hauteur_croisiere": {
           "description": "Hauteur de croisière au-dessus du sol (m).",
           "type": "number",
@@ -999,7 +1007,7 @@
       ]
     },
     "ArmeDeBord": {
-      "description": "Une arme de bord d'un aéronef : mitrailleuse de sabord.",
+      "description": "Une arme de bord d'un aéronef : mitrailleuse de sabord, canon.",
       "type": "object",
       "properties": {
         "arme": {
