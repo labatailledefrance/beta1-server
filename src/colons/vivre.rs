@@ -18,6 +18,7 @@ use super::{Cle, Colonies, Dossier, Leve, Mairies, Morts, PERIODE, phase};
 use crate::app::{ScenarioEnCours, Tick, secondes, ticks_de};
 use crate::catalogue::Catalogue;
 use crate::corps::Corps;
+use crate::energie::Courant;
 use crate::logistique::{Demande, Demandeur, Livraison};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::ressenti::{COUVERTURE, VETEMENTS, chaleur_brute, chauffe_jusqua, froid_brut, porter};
@@ -68,6 +69,8 @@ struct Milieu {
     risque: f32,
     /// Le logement est chauffé jusqu'à ce tick.
     chauffe: u64,
+    /// L'eau arrive au robinet : personne n'y a soif.
+    eau: bool,
 }
 
 impl Colon {
@@ -97,7 +100,8 @@ impl Colon {
         let froid = porter(r, m.froid * (1.0 - abri), &mut self.equipement, tirages, heures);
         let chaleur = m.chaleur * (1.0 - r.protection_abri);
         self.faim = (self.faim + r.faim_par_heure * heures).min(1.0);
-        self.soif = (self.soif + r.soif_par_heure * (1.0 + r.soif_chaleur * chaleur) * heures).min(1.0);
+        let soif = self.soif + r.soif_par_heure * (1.0 + r.soif_chaleur * chaleur) * heures;
+        self.soif = if m.eau { 0.0 } else { soif.min(1.0) };
         let privation = privation(r, e.c, self.faim.max(self.soif));
         match self.malade {
             None => {
@@ -161,7 +165,7 @@ pub(super) struct Besoins(Vec<Besoin>);
 pub(super) fn examiner(
     (tick, catalogue, scenario): (Res<Tick>, Res<Catalogue>, Res<ScenarioEnCours>),
     (meteo, horloge, corps): (Res<Meteo>, Res<Horloge>, Res<Corps>),
-    mairies: Res<Mairies>,
+    (mairies, courant): (Res<Mairies>, Courant),
     mut colonies: ResMut<Colonies>,
     mut besoins: ResMut<Besoins>,
     (mut demandes, mut deuil): (MessageWriter<Demande>, Morts),
@@ -185,6 +189,7 @@ pub(super) fn examiner(
             chaleur: chaleur_brute(r, temps),
             risque: r.risque_fond + r.risque_corps * corps.alentour(porte, PORTEE_CORPS) as f32,
             chauffe: dossier.chauffe,
+            eau: courant.eau(foyer.commune),
         };
         let avant = dossier.colons.len();
         dossier.colons.retain_mut(|x| x.vivre(&e, &m));
@@ -337,7 +342,7 @@ mod tests {
         (r, c)
     }
 
-    const DEHORS: Milieu = Milieu { froid: 0.0, chaleur: 0.0, risque: 1.0, chauffe: 0 };
+    const DEHORS: Milieu = Milieu { froid: 0.0, chaleur: 0.0, risque: 1.0, chauffe: 0, eau: false };
 
     #[test]
     fn les_jauges_ne_dependent_pas_du_decoupage() {
@@ -353,6 +358,16 @@ mod tests {
         assert_eq!(fin.maj, gros.maj);
         assert!((fin.faim - gros.faim).abs() < 1e-3 && (gros.faim - 0.04).abs() < 1e-4);
         assert!((fin.soif - gros.soif).abs() < 1e-3 && (gros.soif - 0.1).abs() < 1e-4);
+    }
+
+    #[test]
+    fn l_eau_du_robinet_eteint_la_soif() {
+        let (r, c) = regles();
+        let mut x = Colon { soif: 0.9, ..Colon::neuf(7, 0) };
+        let e = Examen { r: &r, c: &c, t: secondes(3600), graine: 1 };
+        assert!(x.vivre(&e, &Milieu { eau: true, ..DEHORS }));
+        assert_eq!(x.soif, 0.0);
+        assert!(x.faim > 0.0, "elle ne nourrit pas");
     }
 
     #[test]

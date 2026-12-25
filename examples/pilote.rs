@@ -59,9 +59,9 @@ use std::time::Duration;
 use beta1_common::catalogue::Catalogue;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    AeronefVue, BATIE, ClientMessage, Consigne, ConstructionsTile, DepotVue, Destination, ElementPose, FINGERPRINT,
-    FeuTile, FormationVue, Forme, MAX_ELEMENTS_POSE, MAX_POINTS_PARCOURS, NavireVue, Parcours, Patrouille, PhaseVol,
-    ServerMessage, Sorte, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, ZonePose, de_niveau,
+    AeronefVue, BATIE, ClientMessage, Consigne, ConstructionsTile, DepotVue, Destination, EN_MARCHE, ElementPose,
+    FINGERPRINT, FeuTile, FormationVue, Forme, MAX_ELEMENTS_POSE, MAX_POINTS_PARCOURS, NavireVue, Parcours, Patrouille,
+    PhaseVol, ServerMessage, Sorte, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, ZonePose, de_niveau,
 };
 use tungstenite::{Message, WebSocket};
 
@@ -258,6 +258,12 @@ impl Monde {
             ServerMessage::Garnisons { tick, lieux } => {
                 self.tick = self.tick.max(tick);
                 println!("{} {} lieux gardés", self.entete(), lieux.len());
+            }
+            ServerMessage::Energie { tick, centrales, secours } => {
+                self.tick = self.tick.max(tick);
+                let en_marche = centrales.iter().filter(|c| **c == EN_MARCHE).count();
+                let eteints = secours.iter().filter(|s| !s.groupes).count();
+                println!("{} {en_marche} centrales en marche, {eteints} lieux tenus sans courant", self.entete());
             }
             ServerMessage::State { tick, joueurs, cadence } => {
                 self.tick = self.tick.max(tick);

@@ -10,14 +10,14 @@ use beta1_common::geo::Pos;
 use super::{Blessure, H, HOPITAL_FIXE, Lue, PERIODE, Personne, Registre, creneau};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
-use crate::lieux::Tenue;
+use crate::energie::Courant;
 
 /// Hôpitaux en service : (numéro, position, rayon, lits). `soignants` : où sont les infirmiers en état de
 /// travailler.
 pub(super) fn hopitaux(
     catalogue: &Catalogue,
     r: &ReglesSante,
-    tenue: &Tenue,
+    courant: &Courant,
     soignants: &[Pos],
     constructions: &Query<&Construction>,
 ) -> Vec<(u32, Pos, f32, u16)> {
@@ -31,12 +31,13 @@ pub(super) fn hopitaux(
     }
     let lits = r.lits_hopital.round().clamp(0.0, f32::from(u16::MAX)) as u16;
     if lits > 0 {
-        // Un hôpital fixe opère quand il est tenu (LOCATIONS), avec les soignants qui s'y trouvent ; celui
-        // qui se passe de garnison a aussi son personnel.
-        for (k, p) in tenue.lieux.de("hopitaux").filter(|x| tenue.tenu(x.0)) {
+        // Un hôpital fixe opère tenu (LOCATIONS) et alimenté (G-04), avec les soignants qui s'y trouvent ;
+        // celui qui se passe de garnison a aussi son personnel.
+        let lieux = &courant.tenue.lieux;
+        for (k, p) in lieux.de("hopitaux").filter(|x| courant.en_service(x.0)) {
             let presents = soignants.iter().filter(|q| q.distance(p) <= r.rayon_hopital).count();
             let servis = (presents as f32 * r.lits_par_soignant) as u16;
-            let lits = if tenue.lieux.exigee(k) == 0 { lits } else { lits.min(servis) };
+            let lits = if lieux.exigee(k) == 0 { lits } else { lits.min(servis) };
             if lits > 0 {
                 v.push((k | HOPITAL_FIXE, p, r.rayon_hopital, lits));
             }

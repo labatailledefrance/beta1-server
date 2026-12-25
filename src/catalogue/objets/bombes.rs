@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use beta1_common::catalogue::{
     ArmeNucleaire as ArmeNucleaireCompilee, Balistique as BalistiqueCompilee, Charge as ChargeCompilee,
-    Eclats as EclatsCompiles, IdRessource, ReglesCtm, TypeBombe,
+    Eclats as EclatsCompiles, IdRessource, TypeBombe,
 };
 
 use super::{LargageEau, borne};
@@ -111,7 +111,7 @@ fn une_tete() -> u8 {
     1
 }
 
-/// Missile balistique d'un SNLE : délais et ce qu'il faut au CTM pour transmettre l'ordre.
+/// Missile balistique d'un SNLE : délais, une fois l'ordre donné par le CTM.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Balistique {
@@ -124,24 +124,17 @@ pub struct Balistique {
     /// Écart entre l'arrivée de deux têtes (s).
     #[schemars(range(min = 0.0, max = 600.0))]
     pub ecart_tetes: f64,
-    /// Carburant des groupes électrogènes du CTM (identifiant d'un objet `ressource`), pris
-    /// aux dépôts de l'emprise.
-    pub carburant: String,
-    /// Carburant consommé par une transmission (unité de la ressource).
-    #[schemars(range(min = 0.0, max = 100000.0))]
-    pub consommation: f64,
 }
 
 impl Bombe {
-    /// Compilée, sa munition et le carburant du CTM résolus.
-    pub fn compiler(&self, id: &str, munition: IdRessource, carburant: Option<IdRessource>) -> TypeBombe {
+    /// Compilée, sa munition résolue.
+    pub fn compiler(&self, id: &str, munition: IdRessource) -> TypeBombe {
         let nucleaire = self.nucleaire.as_ref().map(|n| ArmeNucleaireCompilee {
             tetes: n.tetes,
-            balistique: n.balistique.as_ref().zip(carburant).map(|(x, carburant)| BalistiqueCompilee {
+            balistique: n.balistique.as_ref().map(|x| BalistiqueCompilee {
                 transmission: (x.transmission * 60.0) as f32,
                 vol: (x.vol * 60.0) as f32,
                 ecart_tetes: x.ecart_tetes as f32,
-                ctm: ReglesCtm { carburant, consommation: x.consommation as f32 },
             }),
         });
         TypeBombe {
@@ -188,7 +181,6 @@ impl Bombe {
                 borne("nucleaire.balistique.transmission", b.transmission, 0.0, 120.0, erreurs);
                 borne("nucleaire.balistique.vol", b.vol, 0.1, 120.0, erreurs);
                 borne("nucleaire.balistique.ecart_tetes", b.ecart_tetes, 0.0, 600.0, erreurs);
-                borne("nucleaire.balistique.consommation", b.consommation, 0.0, 100000.0, erreurs);
             }
         }
         borne("precision", self.precision, 0.0, 500.0, erreurs);

@@ -1031,20 +1031,9 @@
       ]
     },
     "Balistique": {
-      "description": "Missile balistique d'un SNLE : délais et ce qu'il faut au CTM pour transmettre l'ordre.",
+      "description": "Missile balistique d'un SNLE : délais, une fois l'ordre donné par le CTM.",
       "type": "object",
       "properties": {
-        "carburant": {
-          "description": "Carburant des groupes électrogènes du CTM (identifiant d'un objet `ressource`), pris\naux dépôts de l'emprise.",
-          "type": "string"
-        },
-        "consommation": {
-          "description": "Carburant consommé par une transmission (unité de la ressource).",
-          "type": "number",
-          "format": "double",
-          "maximum": 100000.0,
-          "minimum": 0.0
-        },
         "ecart_tetes": {
           "description": "Écart entre l'arrivée de deux têtes (s).",
           "type": "number",
@@ -1071,9 +1060,7 @@
       "required": [
         "transmission",
         "vol",
-        "ecart_tetes",
-        "carburant",
-        "consommation"
+        "ecart_tetes"
       ]
     },
     "BarrePylone": {
@@ -2868,6 +2855,28 @@
         "membres"
       ]
     },
+    "Groupes": {
+      "description": "Groupes électrogènes d'un lieu : leur carburant, pris aux dépôts de son emprise.",
+      "type": "object",
+      "properties": {
+        "par_heure": {
+          "description": "Ce qu'ils en brûlent par heure (unité de la ressource).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100000.0,
+          "minimum": 0.1
+        },
+        "ressource": {
+          "description": "Carburant (identifiant d'un objet `ressource`).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ressource",
+        "par_heure"
+      ]
+    },
     "HabitatStyle": {
       "description": "Familles d'habitat d'un style (B-02) : le client en choisit une par bâtiment, d'après ses murs,\nses étages et ses voisins. Valeurs : `pierre`, `rangee`, `rapport`, `meuliere`, `pavillon`,\n`mas`, `colombages`, `toulousaine`, `chalet`, `creole`, `atlantique`, `barre`.",
       "type": "object",
@@ -3369,6 +3378,17 @@
           "maximum": 1000,
           "minimum": 1
         },
+        "groupes": {
+          "description": "Il ne sert pas sans courant : ce que brûlent ses groupes électrogènes quand sa région n'en a pas\n(G-04). Absent : il s'en passe.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Groupes"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "instruction": {
           "description": "C'est un camp d'entraînement : on s'y instruit (A-18).",
           "type": "boolean",
@@ -3388,6 +3408,17 @@
           "format": "double",
           "maximum": 5000.0,
           "minimum": 10.0
+        },
+        "redemarrage": {
+          "description": "C'est une centrale (catégories `cnpe` et `barrages`), à l'arrêt au départ : ce que coûte son\nredémarrage (G-04). Absent : elle ne redémarre pas.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Redemarrage"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "regiments": {
           "description": "Régiments seuls à le tenir (identifiants d'objets `regiment`) ; ils ne comptent alors dans aucun autre\ntype de lieu. Absent : tous les autres.",
@@ -3436,6 +3467,38 @@
       "required": [
         "places",
         "rayon"
+      ]
+    },
+    "LumiereMobilier": {
+      "description": "Lumière d'un élément.",
+      "type": "object",
+      "properties": {
+        "avance": {
+          "description": "De l'élément à la lampe, du côté qu'il tourne vers la rue (m).",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "hauteur": {
+          "description": "Hauteur de la lampe au-dessus du sol (m).",
+          "type": "number",
+          "format": "double"
+        },
+        "rayon": {
+          "description": "Rayon du sol qu'elle éclaire (m).",
+          "type": "number",
+          "format": "double"
+        },
+        "teinte": {
+          "description": "Teinte `#rrggbb`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "hauteur",
+        "rayon",
+        "teinte"
       ]
     },
     "Marquage": {
@@ -3524,6 +3587,17 @@
           "default": 0,
           "maximum": 65535,
           "minimum": 0
+        },
+        "lumiere": {
+          "description": "Sa lumière, la nuit, dans une commune qui a le courant (G-04).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LumiereMobilier"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "modele": {
           "description": "Nom du modèle dans `modeles/objets-projet.p24v` (beta1-assets).",
@@ -5424,6 +5498,36 @@
         "zone",
         "x",
         "y"
+      ]
+    },
+    "Redemarrage": {
+      "description": "Redémarrage d'une centrale : le carburant de ses groupes de secours, pris aux dépôts de son emprise tant\nque sa garnison la tient.",
+      "type": "object",
+      "properties": {
+        "duree": {
+          "description": "Durée, quand le carburant ne manque pas (min).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 1.0
+        },
+        "quantite": {
+          "description": "Ce qu'il en faut en tout (unité de la ressource).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000000.0,
+          "minimum": 1.0
+        },
+        "ressource": {
+          "description": "Carburant (identifiant d'un objet `ressource`).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ressource",
+        "quantite",
+        "duree"
       ]
     },
     "Regiment": {

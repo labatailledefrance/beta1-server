@@ -208,6 +208,8 @@ fn vote_a_egalite_refuse() {
 fn tir_de_m51_par_le_ctm() {
     let mut a = monde(true);
     jusqu_a(&mut a, 100, "garnison", |a| a.world().resource::<Dissuasion>().garnison == 10);
+    // Ses groupes électrogènes démarrent : la carte n'a pas de communes, donc pas de courant.
+    jusqu_a(&mut a, 300, "courant", |a| a.world().resource::<Dissuasion>().courant);
     assert_eq!(a.world().resource::<Dissuasion>().ctm, Some(ctm()));
     a.world_mut().resource_mut::<Votants>().0 = BTreeSet::from(["10.0.0.1".to_owned()]);
     // Pas autant de cibles que de têtes : refusé sans vote.
@@ -228,10 +230,11 @@ fn tir_de_m51_par_le_ctm() {
     assert!((premiere..premiere + 3).contains(&x[0].tick), "{} au lieu de {premiere}", x[0].tick);
     assert!(x.windows(2).all(|w| w[1].tick == w[0].tick + 40));
     assert!(x.iter().zip(&cibles).all(|(e, c)| e.pos == c.normalized() && e.kt == 100.0 && e.hauteur == 1000.0));
-    // La transmission a pris son gazole au dépôt du CTM.
+    // Ses groupes ont pris leur gazole au dépôt du CTM.
     let gazole = a.world().resource::<Catalogue>().id_ressource("gazole-routier").unwrap();
     let mut q = a.world_mut().query::<&Depot>();
-    assert_eq!(q.iter(a.world()).map(|d| d.quantite(gazole)).sum::<f32>(), 400.0);
+    let reste = q.iter(a.world()).map(|d| d.quantite(gazole)).sum::<f32>();
+    assert!((480.0..500.0).contains(&reste), "{reste} L");
 }
 
 #[test]

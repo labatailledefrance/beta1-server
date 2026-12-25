@@ -27,6 +27,7 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "app::ScenarioEnCours",
     "catalogue::Catalogue",
     "colons::Mairies",
+    "energie::Reseaux",
     "lieux::Lieux",
     "navigation::Carte",
     "routes::Chargement",

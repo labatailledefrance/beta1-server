@@ -225,16 +225,9 @@ impl Plugin for ControlePlugin {
 
     fn finish(&self, app: &mut App) {
         let Some(p) = app.world().resource::<Donnees>().0.clone() else { return };
-        let lire = |nom: &str| std::fs::read(p.racine.join(nom));
-        let (communes, frags) = match (lire("communes.bin"), lire("fragments.bin")) {
-            (Ok(c), Ok(f)) => (Communes::decode(&c), Fragments::decode(&f)),
-            _ => {
-                warn!("communes.bin ou fragments.bin absent : pas de vue contrôle");
-                return;
-            }
-        };
-        let (Ok(communes), Ok(frags)) = (communes, frags) else {
-            warn!("communes.bin ou fragments.bin illisible : pas de vue contrôle");
+        let frags = std::fs::read(p.racine.join("fragments.bin")).ok().and_then(|f| Fragments::decode(&f).ok());
+        let (Some(communes), Some(frags)) = (p.communes(), frags) else {
+            warn!("communes.bin ou fragments.bin absent ou illisible : pas de vue contrôle");
             return;
         };
         let Some(stocks) = app.world().get_resource::<Stocks>() else { return };

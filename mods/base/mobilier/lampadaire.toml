@@ -10,3 +10,10 @@ ecart = 30.0
 largeur_min = 3.5
 deux_cotes = 9.0
 importance = 5
+
+# Sa lanterne, au bout de la crosse ; allumée la nuit quand la région a le courant (G-04).
+[mobilier.lumiere]
+hauteur = 8.0
+avance = 1.6
+rayon = 16.0
+teinte = "#ffdba8"

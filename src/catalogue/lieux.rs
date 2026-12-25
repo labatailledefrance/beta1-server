@@ -1,16 +1,17 @@
-//! Types de lieux (LOCATIONS) : compile les objets `lieu`, qui renvoient aux unités et aux régiments.
+//! Types de lieux (LOCATIONS) : compile les objets `lieu`, qui renvoient aux unités, aux régiments et aux
+//! ressources.
 
 use std::collections::BTreeMap;
 
-use beta1_common::catalogue::{Regiment, TypeLieu, TypeUnite};
+use beta1_common::catalogue::{Regiment, TypeLieu, TypeRessource, TypeUnite};
 
-use super::objets::Objet;
-use super::{Erreurs, Lu, id_regiment, types_unites};
+use super::objets::{Objet, Renvois};
+use super::{Erreurs, Lu, id_regiment, id_ressource, types_unites};
 
 /// Les types de lieux, par identifiant croissant. Une formation qui s'instruit demande un camp d'entraînement.
 pub(super) fn compiler(
     objets: &BTreeMap<(&'static str, String), Lu>,
-    (unites, regiments): (&[TypeUnite], &[Regiment]),
+    (unites, regiments, ressources): (&[TypeUnite], &[Regiment], &[TypeRessource]),
     erreurs: &mut Erreurs,
 ) -> Vec<TypeLieu> {
     let mut types: Vec<TypeLieu> = Vec::new();
@@ -24,7 +25,16 @@ pub(super) fn compiler(
             l.regiments.iter().filter_map(|r| id_regiment(regiments, r, "regiments", &lu.chemin, erreurs)).collect();
         seuls.sort_unstable();
         seuls.dedup();
-        let Some(t) = l.compiler(id, gardes, seuls) else { continue };
+        let mut carburant = |nom: Option<&String>, champ: &str| {
+            nom.and_then(|n| id_ressource(ressources, n, champ, &lu.chemin, erreurs))
+        };
+        let renvois = Renvois {
+            unites: gardes,
+            regiments: seuls,
+            redemarrage: carburant(l.redemarrage.as_ref().map(|x| &x.ressource), "redemarrage.ressource"),
+            groupes: carburant(l.groupes.as_ref().map(|x| &x.ressource), "groupes.ressource"),
+        };
+        let Some(t) = l.compiler(id, renvois) else { continue };
         if t.noms.is_empty() && types.iter().any(|x| x.categorie == t.categorie && x.noms.is_empty()) {
             erreurs.ajouter(&lu.chemin, "noms : un autre type prend déjà tous les lieux de cette catégorie");
         }

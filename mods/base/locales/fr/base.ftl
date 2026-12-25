@@ -343,3 +343,6 @@ lieu-aeroport = Aéroport ou base aérienne
 lieu-aerodrome = Aérodrome
 lieu-hopital = Hôpital
 lieu-raffinerie = Dépôt pétrolier
+lieu-cnpe = Centrale nucléaire
+lieu-barrage = Barrage hydroélectrique
+lieu-usine-eau = Usine d'eau potable
