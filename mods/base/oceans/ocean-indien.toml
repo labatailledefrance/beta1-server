@@ -1,0 +1,138 @@
+#:schema ../../../schema/objet.schema.json
+# Mer Rouge et océan Indien : Mayotte et La Réunion, par Suez ou par l'Afrique du Sud.
+# Hors des tiles, un navire va d'un passage au suivant par le plus court (G-01) : chaque route a été vérifiée
+# contre le masque des terres, à quelques kilomètres près dans les détroits. Positions choisies à la main.
+
+[[ocean.passages]]
+id = "suez"
+latitude = 29.75
+longitude = 32.52
+vers = ["golfe-de-suez"]
+
+[[ocean.passages]]
+id = "golfe-de-suez"
+latitude = 28.75
+longitude = 32.95
+vers = ["golfe-de-suez-sud"]
+
+[[ocean.passages]]
+id = "golfe-de-suez-sud"
+latitude = 28.15
+longitude = 33.40
+vers = ["gobal"]
+
+[[ocean.passages]]
+id = "gobal"
+latitude = 27.80
+longitude = 33.85
+vers = ["mer-rouge-nord"]
+
+[[ocean.passages]]
+id = "mer-rouge-nord"
+latitude = 27.00
+longitude = 34.60
+vers = ["mer-rouge"]
+
+[[ocean.passages]]
+id = "mer-rouge"
+latitude = 20.00
+longitude = 38.60
+vers = ["hanich"]
+
+[[ocean.passages]]
+id = "hanich"
+latitude = 14.40
+longitude = 42.10
+vers = ["bab-el-mandeb"]
+
+[[ocean.passages]]
+id = "bab-el-mandeb"
+latitude = 12.55
+longitude = 43.30
+vers = ["aden"]
+
+[[ocean.passages]]
+id = "aden"
+latitude = 12.20
+longitude = 45.50
+vers = ["guardafui"]
+
+[[ocean.passages]]
+id = "guardafui"
+latitude = 12.05
+longitude = 51.65
+vers = ["seychelles"]
+
+[[ocean.passages]]
+id = "seychelles"
+latitude = -4.00
+longitude = 51.80
+vers = ["cap-d-ambre", "madagascar-nord-est"]
+
+[[ocean.passages]]
+id = "cap-d-ambre"
+latitude = -11.40
+longitude = 49.60
+vers = ["mayotte", "madagascar-nord-est"]
+
+[[ocean.passages]]
+id = "madagascar-nord-est"
+latitude = -15.40
+longitude = 51.40
+vers = ["reunion"]
+
+[[ocean.passages]]
+id = "mayotte"
+latitude = -12.45
+longitude = 45.75
+porte = { zone = "UTM38S", bassin = "mayotte" }
+vers = ["mozambique-nord"]
+
+[[ocean.passages]]
+id = "mozambique-nord"
+latitude = -17.20
+longitude = 41.60
+vers = ["mozambique-sud"]
+
+[[ocean.passages]]
+id = "mozambique-sud"
+latitude = -25.50
+longitude = 37.00
+vers = ["durban"]
+
+[[ocean.passages]]
+id = "reunion"
+latitude = -20.60
+longitude = 54.90
+porte = { zone = "UTM40S", bassin = "la-reunion" }
+vers = ["madagascar-sud-est"]
+
+[[ocean.passages]]
+id = "madagascar-sud-est"
+latitude = -26.00
+longitude = 48.20
+vers = ["madagascar-sud"]
+
+[[ocean.passages]]
+id = "madagascar-sud"
+latitude = -26.80
+longitude = 45.00
+vers = ["durban"]
+
+[[ocean.passages]]
+id = "durban"
+latitude = -31.20
+longitude = 31.60
+vers = ["port-elizabeth"]
+
+[[ocean.passages]]
+id = "port-elizabeth"
+latitude = -34.60
+longitude = 26.50
+vers = ["aiguilles"]
+
+[[ocean.passages]]
+id = "aiguilles"
+latitude = -35.60
+longitude = 20.00
+vers = ["le-cap"]

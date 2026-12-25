@@ -238,6 +238,19 @@
       ]
     },
     {
+      "description": "Océan : les passages où se croisent les routes maritimes, et les portes des territoires (G-01).",
+      "type": "object",
+      "properties": {
+        "ocean": {
+          "$ref": "#/$defs/Ocean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ocean"
+      ]
+    },
+    {
       "description": "Essence d'arbre : ses modèles, le souffle qui l'abat (B-04, G-05).",
       "type": "object",
       "properties": {
@@ -1283,6 +1296,28 @@
       "required": [
         "munition",
         "precision"
+      ]
+    },
+    "CanalMer": {
+      "description": "Une route par un canal.",
+      "type": "object",
+      "properties": {
+        "vers": {
+          "description": "Passage à l'autre bout.",
+          "type": "string"
+        },
+        "vitesse": {
+          "description": "Vitesse au plus (km/h).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "vers",
+        "vitesse"
       ]
     },
     "CategorieConstruction": {
@@ -4179,6 +4214,23 @@
       },
       "additionalProperties": false
     },
+    "Ocean": {
+      "description": "Les passages d'un océan : hors des tiles, un navire va de l'un à l'autre par le plus court. Les objets `ocean`\nde tous les mods ne font qu'un réseau, d'un seul tenant.",
+      "type": "object",
+      "properties": {
+        "passages": {
+          "description": "Passages.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PassageMer"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "passages"
+      ]
+    },
     "Ouvrage": {
       "description": "Type d'ouvrage d'art (passerelle, pont, grand pont) : un pont du jeu prend celui de la plus\ngrande charge qui ne dépasse pas sa charge limite (B-03). Ordres de grandeur, à vérifier ; à\nrégler en tests de jeu (D-06).",
       "type": "object",
@@ -5150,6 +5202,62 @@
         "vide"
       ]
     },
+    "PassageMer": {
+      "description": "Un passage : un cap qu'on double, un détroit, le large d'un territoire.",
+      "type": "object",
+      "properties": {
+        "canaux": {
+          "description": "De même, par un canal, où la vitesse est limitée.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CanalMer"
+          }
+        },
+        "id": {
+          "description": "Son nom, à lui seul dans tout le réseau.",
+          "type": "string"
+        },
+        "latitude": {
+          "description": "Latitude (degrés, positive au nord).",
+          "type": "number",
+          "format": "double",
+          "maximum": 80.0,
+          "minimum": -80.0
+        },
+        "longitude": {
+          "description": "Longitude (degrés, positive à l'est).",
+          "type": "number",
+          "format": "double",
+          "maximum": 180.0,
+          "minimum": -180.0
+        },
+        "porte": {
+          "description": "Ce qu'il ouvre, s'il est une porte : un navire y passe des tiles d'un territoire à la haute mer.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PorteMer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vers": {
+          "description": "Passages où l'on va d'ici tout droit, et d'où l'on revient : chaque route s'écrit une fois.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "latitude",
+        "longitude"
+      ]
+    },
     "Peuplement": {
       "description": "Peuplement : ce qui pousse sur une classe de végétation de l'occupation du sol, et à quelle densité.",
       "type": "object",
@@ -5413,6 +5521,25 @@
       "required": [
         "hauteur",
         "spots"
+      ]
+    },
+    "PorteMer": {
+      "description": "La mer qu'ouvre une porte. Deux points d'un même bassin se rejoignent par les tiles ; d'un bassin à l'autre, il\nfaut la haute mer.",
+      "type": "object",
+      "properties": {
+        "bassin": {
+          "description": "Nom du bassin : le même pour toutes ses portes.",
+          "type": "string"
+        },
+        "zone": {
+          "description": "Zone de projection du territoire.",
+          "$ref": "#/$defs/ZoneProjection"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "zone",
+        "bassin"
       ]
     },
     "PoutreOuvrage": {

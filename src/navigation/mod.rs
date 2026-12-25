@@ -25,6 +25,7 @@ use crate::app::{Phase, Tick};
 use crate::calculs::{Attente, Calcul, Ouvriers};
 use crate::catalogue::Catalogue;
 use crate::etat::{Inscrire, Rang, Section, lire};
+use crate::navires::traversee::{Traversee, Traversees};
 use crate::navires::{Nage, Navire, OrdreNavire};
 use crate::routes::itineraire::Pas;
 use crate::tiles::Donnees;
@@ -154,7 +155,7 @@ impl Plugin for NavigationPlugin {
             .init_resource::<Routeur>()
             .init_resource::<EnAttente>()
             .add_systems(Startup, annoncer)
-            .add_systems(FixedUpdate, router.in_set(Phase::Decision));
+            .add_systems(FixedUpdate, router.in_set(Phase::Decision).after(Traversees));
     }
 }
 
@@ -177,25 +178,26 @@ fn destination(o: &OrdreNavire, nage: &Nage, poste: Option<&Poste>) -> Option<Po
 }
 
 /// Donne sa route à chaque navire qui va quelque part : tout droit si la voie est libre, sinon
-/// calculée en tâche de fond ; reprend celles dont c'est le tick.
+/// calculée en tâche de fond ; reprend celles dont c'est le tick. Un navire qui va traverser la haute mer va
+/// d'abord à sa porte.
 fn router(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     carte: Res<Carte>,
     routeur: Res<Routeur>,
     mut attente: ResMut<EnAttente>,
-    mut navires: Query<(&Navire, &Nage, &OrdreNavire, &mut RouteMer)>,
+    mut navires: Query<(&Navire, &Nage, &OrdreNavire, &Traversee, &mut RouteMer)>,
 ) {
-    let postes = postes(&catalogue, navires.iter().map(|(n, x, o, _)| (n, x, o)));
+    let postes = postes(&catalogue, navires.iter().map(|(n, x, o, ..)| (n, x, o)));
     let mut liste: Vec<_> = navires.iter_mut().collect();
     liste.sort_unstable_by_key(|(n, ..)| n.numero);
     let mut en_cours = routeur.en_cours.lock().unwrap_or_else(PoisonError::into_inner);
     let mut relances = std::mem::take(&mut *routeur.relances.lock().unwrap_or_else(PoisonError::into_inner));
     let mut restent = BTreeMap::new();
     let mut a_lancer = Vec::new();
-    for (n, nage, ordre, trajet) in &mut liste {
+    for (n, nage, ordre, traversee, trajet) in &mut liste {
         let Some(gabarit) = catalogue.navire(n.genre).map(Gabarit::de) else { continue };
-        let Some(but) = destination(ordre, nage, postes.get(&n.numero)) else {
+        let Some(but) = traversee.porte.or_else(|| destination(ordre, nage, postes.get(&n.numero))) else {
             if trajet.pour.is_some() {
                 trajet.0 = Trajet { version: trajet.version.wrapping_add(1), ..Trajet::default() };
             }

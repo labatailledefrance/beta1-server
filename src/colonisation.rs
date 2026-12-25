@@ -271,18 +271,17 @@ fn faire_route(
         return;
     }
     let flotte: Vec<(u32, Pos)> = navires.iter().map(|(n, nage, _)| (n.numero, nage.pos)).collect();
-    let mut liste: Vec<_> = navires.iter_mut().filter_map(|(n, nage, x)| Some((*n, nage.pos, x?))).collect();
+    let mut liste: Vec<_> = navires.iter_mut().filter_map(|(n, _, x)| Some((*n, x?))).collect();
     liste.sort_unstable_by_key(|(n, ..)| n.numero);
     let mut choisis: Vec<Pos> = Vec::new();
-    for (n, pos, mut x) in liste {
+    for (n, mut x) in liste {
         let Some(i) = x.installation.filter(|_| attend(&x)) else { continue };
         let Some(genre) = catalogue.navire(n.genre) else { continue };
         let ecart = f64::from(genre.longueur * ECART_MOUILLAGE);
         let mut pris: Vec<Pos> = flotte.iter().filter(|(k, _)| *k != n.numero).map(|(_, p)| *p).collect();
         pris.extend(&choisis);
-        let zone = pos.tile.zone();
-        let mut possibles: Vec<Pos> =
-            ports.iter().copied().filter(|p| p.tile.zone() == zone && i.zone.tile.zone() == zone).collect();
+        // D'un autre territoire, il traverse (G-01).
+        let mut possibles: Vec<Pos> = ports.iter().copied().filter(|p| p.tile.zone() == i.zone.tile.zone()).collect();
         possibles.sort_by(|a, b| a.distance(i.zone).total_cmp(&b.distance(i.zone)));
         let escale = possibles.into_iter().find_map(|p| {
             let relie = routes.0.as_ref().is_none_or(|x| x.relies(p, i.zone, ACCROCHE));
