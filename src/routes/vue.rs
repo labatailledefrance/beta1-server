@@ -10,12 +10,13 @@ use bevy::prelude::*;
 use beta1_common::catalogue::IMMOBILISE;
 use beta1_common::geo::TileId;
 use beta1_common::protocol::{
-    CoupuresTile, CratereVue, MAX_CRATERES_TILE, MAX_PONTS_TILE, PONT_DETRUIT, PONT_ENDOMMAGE, PontVue,
+    CoupuresTile, CratereVue, MAX_CRATERES_TILE, MAX_PONTS_TILE, MAX_TABLIERS_PONT, PONT_DETRUIT, PONT_ENDOMMAGE,
+    PontVue,
 };
 
 use super::Routes;
 use super::coupures::{Cause, Coupures};
-use super::ponts::{Ponts, milieu};
+use super::ponts::{Ponts, milieu, ponts_bdtopo};
 use crate::app::Tick;
 use crate::explosions::Crateres;
 
@@ -40,7 +41,7 @@ pub fn publier(
         return;
     }
     let mut par_tile: BTreeMap<TileId, CoupuresTile> = BTreeMap::new();
-    for c in &crateres.0 {
+    for c in crateres.iter() {
         let coupe = !coupures.de(Cause::Cratere(c.id)).is_empty();
         let x = entree(&mut par_tile, c.pos.tile);
         if x.crateres.len() < MAX_CRATERES_TILE {
@@ -57,7 +58,9 @@ pub fn publier(
             let Some(p) = milieu(r, t).map(|p| p.normalized()) else { continue };
             let x = entree(&mut par_tile, p.tile);
             if x.ponts.len() < MAX_PONTS_TILE {
-                x.ponts.push(PontVue { local: p.local, etat });
+                let mut tabliers = ponts_bdtopo(r.graphe(), &t.aretes);
+                tabliers.truncate(MAX_TABLIERS_PONT);
+                x.ponts.push(PontVue { local: p.local, etat, tabliers });
             }
         }
     }

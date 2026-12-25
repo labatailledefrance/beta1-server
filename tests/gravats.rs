@@ -1,5 +1,5 @@
 //! Gravats d'un bâtiment effondré (B-02) : ils ferment son emprise et son tour après un délai fixé,
-//! on n'y bâtit pas, le génie les dégage depuis les bords de la ruine, et une partie reprise les
+//! on n'y bâtit pas (ni sur un cratère), le génie les dégage depuis les bords de la ruine, et une partie reprise les
 //! retrouve, tombés ou à venir. Les routes qu'ils coupent sont dans `coupures.rs`.
 
 mod commun;
@@ -16,6 +16,7 @@ use beta1_server::batiments::BatimentPerdu;
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::constructions::{Construction, PoseJugee};
 use beta1_server::determinisme::StateHash;
+use beta1_server::explosions::{Cratere, Crateres};
 use beta1_server::tiles::terrain::{P_BATI, P_PIETON, P_ZOMBIE, Terrain, a_pied, case};
 use beta1_server::tiles::{Gravats, Publication, TileActive, TilesActives};
 use beta1_server::unites::{OrdreJoueur, Unite};
@@ -153,6 +154,18 @@ fn sur_les_gravats_seul_le_deblaiement_se_pose() {
     let refus = construire(&mut a, vec![], &[("deblaiement", ruine), ("deblaiement", rue)]);
     assert_eq!(refus, [(1, RefusChantier::Rien)]);
     assert_eq!(constructions(&mut a).len(), 1);
+}
+
+/// Rien ne se bâtit sur un cratère (B-05), sauf de quoi le combler ; à côté, si.
+#[test]
+fn sur_un_cratere_seul_le_comblement_se_pose() {
+    let mut a = monde(1);
+    let pos = Pos { tile: T, local: [40.0, 44.0] };
+    a.world_mut().resource_mut::<Crateres>().creuser(Cratere { pos, rayon: 3.7, tick: 1, id: 1 });
+    let refus = construire(&mut a, vec![], &[("tente", [44.0, 44.0]), ("tente", [60.0, 44.0])]);
+    assert_eq!(refus, [(0, RefusChantier::Cratere)]);
+    assert!(construire(&mut a, vec![], &[("comblement", [40.0, 44.0])]).is_empty());
+    assert_eq!(constructions(&mut a).len(), 2);
 }
 
 /// Une ligne de déblaiements de l'ouest de la ruine jusqu'à son cœur : le plus proche des sapeurs est

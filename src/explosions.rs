@@ -22,17 +22,19 @@
 //! oubliées. Seules restent dans l'état toute la partie celles qui marquent le sol : les
 //! explosions nucléaires (sol roussi, ombres de l'éclair, [`Nucleaires`]), qui partent vers les
 //! clients, qui en tirent l'éclair, le souffle, le nuage et leur propre allumage (C-07), et les
-//! cratères des explosions au sol ([`Crateres`], B-05), qui coupent les chaussées
-//! ([`crate::routes::coupures`]). Un instantané repris annonce de nouveau les explosions encore à
-//! venir : leurs calculs sont relancés.
+//! cratères des explosions au sol ([`Crateres`], B-05). Un instantané repris annonce de nouveau les
+//! explosions encore à venir : leurs calculs sont relancés.
 //!
 //! Le souffle entame les barres de vie (véhicules, ponts) selon une même loi ([`perte`]).
+
+mod crateres;
+
+pub use crateres::{Comble, Cratere, Crateres, RemiseFaite, combler};
 
 use bevy::prelude::*;
 
 use beta1_common::allumage;
-use beta1_common::catalogue::{IMMOBILISE, Remise};
-use beta1_common::emprise::Emprise;
+use beta1_common::catalogue::IMMOBILISE;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::nucleaire::{CAL_CM2, PSI};
 use beta1_common::protocol::{ExplosionNucleaire, NUCLEAIRES_MAX};
@@ -142,63 +144,6 @@ pub struct AVenir(pub Vec<Explosion>);
 /// Explosions nucléaires de la partie, gardées toute la partie (G-05), envoyées aux clients.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct Nucleaires(pub Vec<ExplosionNucleaire>);
-
-/// Cratère d'une explosion au sol (B-05) : il reste jusqu'à ce que le génie le comble.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Cratere {
-    /// Centre.
-    pub pos: Pos,
-    /// Rayon (m).
-    pub rayon: f32,
-    /// Tick de l'explosion.
-    pub tick: u64,
-    /// Identifiant de l'explosion.
-    pub id: u64,
-}
-
-/// Cratères de la partie, dans l'ordre des explosions.
-#[derive(Resource, Debug, Clone, Default, PartialEq)]
-pub struct Crateres(pub Vec<Cratere>);
-
-impl Crateres {
-    /// Un cratère a-t-il son centre sous `emprise` ?
-    pub fn sous(&self, emprise: &Emprise) -> bool {
-        self.0.iter().any(|c| emprise.contient(c.pos, 0.0))
-    }
-}
-
-/// Une remise en état est bâtie (B-05) : ce qu'elle remet en état sous son emprise. Les cratères
-/// sont comblés ici, les ponts réparés par le domaine des routes, les gravats dégagés par celui des
-/// tiles ([`crate::tiles::Debloquer`]).
-#[derive(Message, Debug, Clone, Copy, PartialEq)]
-pub struct RemiseFaite {
-    /// Ce qu'elle remet en état.
-    pub quoi: Remise,
-    /// Son emprise.
-    pub emprise: Emprise,
-}
-
-/// Un cratère comblé (B-05) : l'identifiant de son explosion.
-#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Comble(pub u64);
-
-/// Les comblements bâtis comblent les cratères dont le centre est sous leur emprise.
-pub fn combler(
-    mut lues: MessageReader<RemiseFaite>,
-    mut crateres: ResMut<Crateres>,
-    mut combles: MessageWriter<Comble>,
-) {
-    for r in lues.read().filter(|r| r.quoi == Remise::Cratere) {
-        crateres.0.retain(|c| {
-            let dedans = r.emprise.contient(c.pos, 0.0);
-            if dedans {
-                info!("cratère {} comblé", c.id);
-                combles.write(Comble(c.id));
-            }
-            !dedans
-        });
-    }
-}
 
 /// Barre de vie (sur 255) qu'enlève une surpression de crête `psi` à ce qui a pour seuils
 /// `[endommagé, détruit]` (véhicule immobilisé, pont endommagé) : rien sous la moitié du premier,
@@ -340,7 +285,7 @@ fn exploser(
             info!("explosion nucléaire au tick {} : {} kt à {} m", tick.0, n.kt, n.hauteur);
         }
         if let Some(rayon) = x.cratere() {
-            crateres.0.push(Cratere { pos: x.pos, rayon, tick: tick.0, id: x.id });
+            crateres.creuser(Cratere { pos: x.pos, rayon, tick: tick.0, id: x.id });
         }
         eclairs.write(Eclair(x));
     }
@@ -417,8 +362,6 @@ impl crate::etat::format::Sauver for beta1_common::nucleaire::Explosion {
 }
 crate::etat::format::sauver_struct!(Explosion { pos, tick, id, charge, loi, nucleaire });
 crate::etat::format::sauver_struct!(Charge { rendement, hauteur, bruit, eclats, incendiaire, cratere, nucleaire });
-crate::etat::format::sauver_struct!(Cratere { pos, rayon, tick, id });
-crate::etat::format::sauver_newtype!(Crateres);
 crate::etat::format::sauver_struct!(Eclats { rayon, tete });
 crate::etat::format::sauver_newtype!(AVenir);
 crate::etat::format::sauver_newtype!(Nucleaires);

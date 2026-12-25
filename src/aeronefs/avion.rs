@@ -31,7 +31,9 @@
 //!   l'emplacement libre le plus proche. Sans emplacement libre (pris entre-temps, ou
 //!   retour automatique), il s'arrête sur la piste et la **bloque** jusqu'à son départ,
 //!   ou jusqu'à ce qu'un emplacement y soit bâti. Une remise des gaz rend la piste ; il
-//!   garde son rang d'arrivée.
+//!   garde son rang d'arrivée ;
+//! - **cratères** (B-05) : ils raccourcissent la piste ([`super::pistes`]). Trop courte pour lui, il
+//!   ne l'obtient plus et l'attend comme une piste bloquée ; s'il était en finale, il remet les gaz.
 //!
 //! Panne sèche en vol : il plane droit devant lui et s'écrase (l'éjection du pilote
 //! n'est pas simulée) ; à sec au sol, il s'arrête où il est (sur la piste, il la bloque).
@@ -45,6 +47,7 @@ use beta1_common::piste::{self, RefPiste};
 use beta1_common::protocol::PhaseVol;
 
 use super::axe::{self, ALIGNE, ATTEINT, Frappe, Largue, VISEE, scalaire};
+use super::pistes::{EtatPiste, Pistes};
 use super::pont::{self, Appontage, SurPont};
 use super::{Aeronef, BruitRotor, Emport, OrdreVol, Reservoir, Vol, bombe_de, ecopage, vers};
 use crate::app::{DT, Tick};
@@ -54,8 +57,8 @@ use crate::frappes::Largage;
 use crate::incendies::Incendies;
 use crate::meteo::{Horloge, Meteo};
 use crate::navires::{Nage, Navire};
-use crate::tiles::terrain::{Piste, Terrain, pistes_autour};
-use crate::tiles::{ActiverTile, Terrains, TileActive, TilesActives, autour};
+use crate::tiles::terrain::pistes_autour;
+use crate::tiles::{ActiverTile, Terrains, autour};
 
 /// Distance du point d'approche finale au seuil de piste (m).
 pub const FINALE: f32 = 10_000.0;
@@ -169,7 +172,8 @@ pub struct Avion {
     pub taxi: Option<Taxi>,
     /// Ordre de se poser accepté : le point demandé et la piste désignée.
     pub destination: Option<(Pos, RefPiste)>,
-    /// Il attend une piste bloquée par un avion posé dessus sans emplacement (alerte, D-04).
+    /// Il attend une piste bloquée par un avion posé dessus sans emplacement, ou coupée par des
+    /// cratères (alerte, D-04).
     pub bloque: bool,
     /// Porte-avions d'où il a été catapulté, ou sur lequel il est posé (numéro du navire) : il y
     /// rentre se poser.
@@ -245,16 +249,6 @@ pub fn cap_radians(cap: u8) -> f32 {
     f32::from(cap) / 256.0 * std::f32::consts::TAU
 }
 
-/// Terrain d'une tile active.
-fn terrain<'a>(actives: &TilesActives, tiles: &'a Query<&TileActive>, t: TileId) -> Option<&'a Terrain> {
-    actives.0.get(&t).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain)
-}
-
-/// Une piste, si sa tile est lue.
-fn piste_de(actives: &TilesActives, tiles: &Query<&TileActive>, r: RefPiste) -> Option<Piste> {
-    terrain(actives, tiles, r.tile).and_then(|x| x.pistes.get(usize::from(r.rang)).copied())
-}
-
 /// Ce que donne un ordre de se poser.
 enum Validation {
     /// Terrain autour du point pas encore lu : il attend.
@@ -268,18 +262,19 @@ enum Validation {
 /// Ordre de se poser en `but` pour un avion qui roule `roulage` m : la piste assez longue la
 /// plus proche du point, si elle a un emplacement libre qui l'accueille ([`piste::designee`]).
 /// Les pistes se lisent sans activer leurs tiles : un ordre refusé n'a rien réveillé (A-01, H-02).
+/// Seul compte ce que les cratères en laissent (B-05).
 fn valider(
     but: Pos,
-    roulage: f32,
-    gabarit: Gabarit,
+    (roulage, gabarit): (f32, Gabarit),
     terrains: &mut Terrains,
+    pistes: &Pistes,
     emplacements: &[Emplacement],
     pris: &BTreeSet<u32>,
 ) -> Validation {
     if !terrains.autour_lus(but.tile) {
         return Validation::Attente;
     }
-    let pistes = pistes_autour(but, |t| terrains.terrain(t));
+    let pistes = pistes.entamees(pistes_autour(but, |t| terrains.terrain(t)));
     let designee =
         piste::designee(pistes.iter().map(|(r, p)| (*r, p)), but, piste::RAYON_DESIGNATION, roulage * piste::MARGE);
     let Some(r) = designee else { return Validation::Refus("aucune piste en dur assez longue près du point") };
@@ -317,8 +312,9 @@ fn cercle(centre: Pos, pos: Pos, rayon: f32) -> Pos {
 /// Contrôle des pistes (phase Decision, avant les décisions des avions) : chaque piste
 /// libre va à la première demande, l'atterrissage avant le décollage, puis le premier
 /// arrivé, puis le plus petit numéro. Une piste est tenue par l'avion dont [`Avion::piste`]
-/// la désigne : un avion détruit la rend.
-pub fn controler(mut avions: Query<(&Aeronef, &Vol, &mut Avion)>) {
+/// la désigne : un avion détruit la rend. Coupée par des cratères pour celui qui la demande, elle
+/// passe au suivant (B-05).
+pub fn controler(catalogue: Res<Catalogue>, pistes: Pistes, mut avions: Query<(&Aeronef, &Vol, &mut Avion)>) {
     let mut liste: Vec<_> = avions.iter_mut().collect();
     liste.sort_unstable_by_key(|(a, ..)| a.numero);
     // Pistes tenues, et si l'avion qui la tient est posé dessus sans emplacement.
@@ -338,6 +334,11 @@ pub fn controler(mut avions: Query<(&Aeronef, &Vol, &mut Avion)>) {
     demandes.sort_unstable_by_key(|(k, d)| (!d.atterrissage, d.depuis, liste[*k].0.numero));
     let mut bloques: BTreeSet<usize> = BTreeSet::new();
     for (k, d) in demandes {
+        let voilure = catalogue.aeronef(liste[k].0.genre).and_then(|t| t.voilure_fixe.as_ref());
+        if voilure.and_then(|f| pistes.pour(d.piste, f.roulage)).is_some_and(|p| p.coupee) {
+            bloques.insert(k);
+            continue;
+        }
         match tenues.get(&d.piste) {
             None => {
                 tenues.insert(d.piste, false);
@@ -384,7 +385,7 @@ pub fn decider(
     catalogue: Res<Catalogue>,
     horloge: Res<Horloge>,
     meteo: Res<Meteo>,
-    (actives, tiles): (Res<TilesActives>, Query<&TileActive>),
+    pistes: Pistes,
     mut terrains: Terrains,
     constructions: Query<&Construction>,
     mut avions: Query<(
@@ -473,7 +474,7 @@ pub fn decider(
         {
             av.approche = None;
             av.destination = None;
-            match valider(but, f.roulage, f.gabarit, &mut terrains, &emplacements, &pris) {
+            match valider(but, (f.roulage, f.gabarit), &mut terrains, &pistes, &emplacements, &pris) {
                 Validation::Attente => attend_les_tiles = true,
                 Validation::Refus(r) => {
                     info!("avion {} : ordre de se poser refusé, {r}", a.numero);
@@ -511,7 +512,7 @@ pub fn decider(
                     f.gabarit,
                     &emplacements,
                     &mut pris,
-                    |r| piste_de(&actives, &tiles, r),
+                    |r| pistes.pour(r, f.roulage),
                     |p| meteo.au_point(p, heure).vent_ms(),
                     &mut activer,
                 );
@@ -555,7 +556,7 @@ pub fn decider(
                         let largue = Largue::de(&catalogue, t, &o, emport.chargement);
                         let voulu = axe::piloter(&mut av.frappe, largue, [de, fin], total, &v, t);
                         if let Some(fr) = av.frappe.filter(|_| largue.is_some_and(|l| l.touche_le_sol())) {
-                            activer.write_batch(fr.tiles_manquantes(&actives).into_iter().map(ActiverTile));
+                            activer.write_batch(fr.tiles_manquantes(&pistes.actives).into_iter().map(ActiverTile));
                         }
                         voulu
                     }
@@ -563,28 +564,13 @@ pub fn decider(
                         // Ordre pas encore accepté (tiles à lire) : il va vers le point.
                         None => (but, t.vitesse, t.hauteur_croisiere),
                         Some((_, r)) => {
-                            // Approche : choisie une fois par point demandé, sur une tile lue.
-                            if av.approche.is_none_or(|x| x.but != but || x.piste != r) {
-                                av.approche = None;
-                                match piste_de(&actives, &tiles, r) {
-                                    Some(p) => {
-                                        let axe = p.face_au_vent(meteo.au_point(but, heure).vent_ms());
-                                        av.approche = Some(Approche {
-                                            but,
-                                            piste: r,
-                                            seuil: p.seuil(r.tile, axe),
-                                            axe,
-                                            finale: false,
-                                            arrivee: None,
-                                        });
-                                    }
-                                    None => {
-                                        activer.write_batch(autour(r.tile).map(ActiverTile));
-                                    }
-                                }
-                            }
+                            let vent = meteo.au_point(but, heure).vent_ms();
+                            preparer_approche(a.numero, &mut av, (but, r), pistes.pour(r, f.roulage), vent, tick.0);
                             match av.approche {
-                                None => (but, t.vitesse, t.hauteur_croisiere),
+                                None => {
+                                    activer.write_batch(autour(r.tile).map(ActiverTile));
+                                    (but, t.vitesse, t.hauteur_croisiere)
+                                }
                                 Some(mut ap) => {
                                     let x = approcher(a.numero, &mut v, &mut av, &mut ap, t, f, tick.0);
                                     av.approche = Some(ap);
@@ -810,7 +796,7 @@ fn au_sol(
     gabarit: Gabarit,
     emplacements: &[Emplacement],
     pris: &mut BTreeSet<u32>,
-    piste_de: impl Fn(RefPiste) -> Option<Piste>,
+    piste_de: impl Fn(RefPiste) -> Option<EtatPiste>,
     vent: impl Fn(Pos) -> [f32; 2],
     activer: &mut MessageWriter<ActiverTile>,
 ) {
@@ -844,6 +830,11 @@ fn au_sol(
                 activer.write_batch(autour(r.tile).map(ActiverTile));
                 return;
             };
+            if p.coupee {
+                av.piste = None;
+                return;
+            }
+            let p = p.piste;
             let sens = p.face_au_vent(vent(v.pos));
             let seuil = p.seuil(r.tile, sens);
             av.taxi = Some(Taxi::new(&[p.entree(r.tile, v.pos), seuil], false, None));
@@ -860,7 +851,8 @@ fn au_sol(
                 activer.write_batch(autour(r.tile).map(ActiverTile));
                 return;
             };
-            if veut_voler {
+            let EtatPiste { piste: p, coupee } = p;
+            if veut_voler && !coupee {
                 let sens = p.face_au_vent(vent(v.pos));
                 let seuil = p.seuil(r.tile, sens);
                 if v.pos.distance(seuil) <= AU_SEUIL {
@@ -891,6 +883,37 @@ fn au_sol(
         }
         (None, None) => {}
     }
+}
+
+/// Approche de la piste `r` pour le point `but` : choisie une fois, face au vent `vent` ; aucune tant que
+/// la piste (`etat`) n'est pas lue. Un cratère en déplace le seuil, ou la coupe (B-05) : il la rend,
+/// remet les gaz s'il était en finale, et la redemande à son rang d'arrivée.
+fn preparer_approche(
+    numero: u32,
+    av: &mut Avion,
+    (but, r): (Pos, RefPiste),
+    etat: Option<EtatPiste>,
+    vent: [f32; 2],
+    tick: u64,
+) {
+    let choisie = av.approche.filter(|x| x.but == but && x.piste == r);
+    let Some(EtatPiste { piste, coupee }) = etat else {
+        av.approche = choisie;
+        return;
+    };
+    let axe = choisie.map_or_else(|| piste.face_au_vent(vent), |x| x.axe);
+    let seuil = piste.seuil(r.tile, axe);
+    let mut ap = choisie.unwrap_or(Approche { but, piste: r, seuil, axe, finale: false, arrivee: None });
+    let tenue = av.piste == Some(r);
+    if ap.seuil != seuil || (tenue && coupee) {
+        if tenue {
+            info!("avion {numero} : piste entamée par un cratère, il l'attend de nouveau");
+            av.piste = None;
+            av.demande = Some(Demande { piste: r, depuis: ap.arrivee.unwrap_or(tick), atterrissage: true });
+        }
+        (ap.seuil, ap.finale) = (seuil, false);
+    }
+    av.approche = Some(ap);
 }
 
 /// Approche d'une piste : (point visé, vitesse, hauteur voulue). Il demande la piste au point

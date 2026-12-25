@@ -1,5 +1,5 @@
 //! Colonnes et évitement des véhicules : en file sans se chevaucher, arrivée en
-//! file, détour autour d'un véhicule arrêté, arrêt devant un but occupé,
+//! file, détour autour d'un véhicule arrêté et d'un cratère, arrêt devant un but occupé,
 //! déterminisme.
 
 mod commun;
@@ -13,6 +13,7 @@ use beta1_common::protocol::Consigne;
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::determinisme::StateHash;
+use beta1_server::explosions::{Cratere, Crateres};
 use beta1_server::unites::colonne::{INTERVALLE, distance_de_suivi};
 use beta1_server::unites::evitement::distance_segment;
 use beta1_server::unites::{Colonne, Gabarit, Mobile, OrdreJoueur, Unite};
@@ -164,6 +165,30 @@ fn contourne_un_vehicule_arrete() {
     // 300 m à 40 km/h : moins de 40 s, détour compris.
     assert!(ticks < 20 * 40, "{ticks} ticks");
     assert!(vehicules(&mut a)[0].1.pos.distance(leclerc) < 0.01, "le Leclerc n'a pas bougé");
+}
+
+/// Un cratère sur le chemin : le VBCI le contourne, le Leclerc le traverse (B-05).
+#[test]
+fn un_cratere_se_contourne_a_roues_et_se_traverse_a_chenilles() {
+    let mut a = monde(2, &[(0.0, 100.0, &["vbci"]), (0.0, 200.0, &["leclerc"])]);
+    let en = |x: f32, y: f32| Pos { tile: T, local: [x, y] };
+    let crateres = [en(150.0, 100.0), en(150.0, 200.0)];
+    for (id, pos) in (1..).zip(crateres) {
+        a.world_mut().resource_mut::<Crateres>().creuser(Cratere { pos, rayon: 5.0, tick: 1, id });
+    }
+    for (unite, y) in [(0, 100.0), (1, 200.0)] {
+        ordonner(&mut a, vec![unite], Consigne::Rejoindre { but: en(300.0, y) });
+    }
+    let mut au_plus_pres = [f32::MAX; 2];
+    rouler(&mut a, 20 * 60, |a| {
+        let v = vehicules(a);
+        for (k, d) in au_plus_pres.iter_mut().enumerate() {
+            *d = d.min(v[k].1.pos.distance(crateres[k]));
+        }
+        (0..2).all(|k| v[k].1.pos.distance(en(300.0, [100.0, 200.0][k])) < 1.0)
+    });
+    assert!(au_plus_pres[0] > 5.0, "le VBCI passe à {} m du centre", au_plus_pres[0]);
+    assert!(au_plus_pres[1] < 1.0, "le Leclerc passe à {} m du centre", au_plus_pres[1]);
 }
 
 #[test]

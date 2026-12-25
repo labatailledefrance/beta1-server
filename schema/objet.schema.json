@@ -186,6 +186,19 @@
       ]
     },
     {
+      "description": "Règles des cratères des explosions au sol (B-05) : un objet de ce genre, dès qu'une arme en\ncreuse.",
+      "type": "object",
+      "properties": {
+        "crateres": {
+          "$ref": "#/$defs/Crateres"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "crateres"
+      ]
+    },
+    {
       "description": "Essence d'arbre : ses modèles, le souffle qui l'abat (B-04, G-05).",
       "type": "object",
       "properties": {
@@ -1760,6 +1773,47 @@
         "volume",
         "vide",
         "debit"
+      ]
+    },
+    "Crateres": {
+      "description": "Règles des cratères : la forme de ce qu'une explosion au sol creuse, selon le rayon que donne son\narme, et la piste qu'il faut à un avion.",
+      "type": "object",
+      "properties": {
+        "bande": {
+          "description": "Bande libre qu'il faut à un avion de part et d'autre de l'axe de sa piste (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "etendue": {
+          "description": "Jusqu'où le bourrelet s'étend depuis le centre, en rayons.",
+          "type": "number",
+          "format": "double",
+          "maximum": 4.0,
+          "minimum": 1.01
+        },
+        "levre": {
+          "description": "Hauteur du bourrelet de terre au bord, en part du rayon.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "profondeur": {
+          "description": "Profondeur au centre, en part du rayon.",
+          "type": "number",
+          "format": "double",
+          "maximum": 2.0,
+          "minimum": 0.01
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "profondeur",
+        "levre",
+        "etendue",
+        "bande"
       ]
     },
     "DepannageVehicule": {
