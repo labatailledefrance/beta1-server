@@ -255,6 +255,10 @@ impl Monde {
                     println!("{} poche {k} : {:?}, {} survivants", self.entete(), p.etat, p.survivants);
                 }
             }
+            ServerMessage::Garnisons { tick, lieux } => {
+                self.tick = self.tick.max(tick);
+                println!("{} {} lieux gardés", self.entete(), lieux.len());
+            }
             ServerMessage::State { tick, joueurs, cadence } => {
                 self.tick = self.tick.max(tick);
                 self.joueurs = joueurs;

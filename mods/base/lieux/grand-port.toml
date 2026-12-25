@@ -1,0 +1,12 @@
+#:schema ../../../schema/objet.schema.json
+# Port de commerce ou militaire (LOCATIONS, ports) : 100 soldats de la brigade portuaire, seule à le tenir
+# (G-06). Reconnu à son nom, en attendant la nature des ports dans les données.
+[lieu]
+categorie = "ports"
+noms = [
+  "port de commerce", "port d'intérêt national", "port autonome", "port industriel", "port militaire",
+  "port pétrolier", "port terminal", "terminal", "grand port maritime", "gare maritime internationale",
+]
+rayon = 1000.0
+garnison = 100
+regiments = ["gtm-519", "gtm-520", "gtm-521"]

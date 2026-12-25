@@ -130,7 +130,9 @@ parametres_sante! {
     lits_hopital: [0.0, 1000.0],
     /// Rayon où un hôpital fixe prend les blessés (m).
     rayon_hopital: [0.0, 2000.0],
-    /// Un hôpital fixe opère s'il n'a aucun zombie à moins de cette distance (m).
+    /// Lits que tient un soignant présent dans un hôpital fixe.
+    lits_par_soignant: [0.0, 1000.0],
+    /// Un lieu est repris s'il n'a aucun zombie à moins de cette distance (m).
     rayon_tenu: [0.0, 5000.0],
     /// Expérience gagnée par zombie abattu.
     xp_abattu: [0.0, 1.0],

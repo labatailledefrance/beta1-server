@@ -5,8 +5,8 @@
 //! chacun marche jusqu'à un logement libre, le plus près du point d'abord ([`debarquer`]). Comme un
 //! ordonnanceur qui place des pods : le joueur donne une zone, pas un bâtiment.
 //!
-//! - **Un port est repris** quand aucun zombie n'est à moins de `rayon_tenu` de lui (tile active), ou quand
-//!   sa tile est sûre (tile inerte).
+//! - **Un port est repris** quand il a sa garnison ([`Tenue`]) et qu'aucun zombie n'est à moins de
+//!   `rayon_tenu` de lui (tile active), ou que sa tile est sûre (tile inerte).
 //! - **On ne loge que dans une tile sûre** (A-14 : ni elle ni ses voisines n'ont de zombie), dans un bâtiment
 //!   d'habitation encore debout, un colon pour `surface` m² de plancher. Sans place, ils restent à bord.
 //! - **Un logement qui brûle** est évacué vers les logements libres les plus proches ([`evacuer`]).
@@ -26,10 +26,11 @@ use crate::batiments::{Degats, FeuxBatiments, brulent, habitable};
 use crate::catalogue::Catalogue;
 use crate::colons::{Cle, Colonies, Demenager, Installes, Logement, Vie};
 use crate::etat::Inscrire;
+use crate::lieux::Tenue;
 use crate::navigation::{Carte, Gabarit, route::mouillage};
 use crate::navires::{Appareiller, Debarquements, DeploiementNavires, ECART_MOUILLAGE, Nage, Navire, OrdreNavire};
 use crate::routes::Routes;
-use crate::tiles::{ActiverTile, Donnees, PERIODE_DEMANDE, Terrain, Terrains, autour};
+use crate::tiles::{ActiverTile, PERIODE_DEMANDE, Terrain, Terrains, autour};
 use crate::unites::{OrdreJoueur, ReceptionOrdres, tiles_autour};
 use crate::zombies::presence::Presence;
 
@@ -81,10 +82,6 @@ crate::etat::format::sauver_struct!(Installation { zone, port, credit });
 crate::etat::format::sauver_struct!(Offre { logement, places });
 crate::etat::format::sauver_newtype!(Logements);
 
-/// Ports de la publication (lieux de la catégorie « ports »).
-#[derive(Resource, Debug, Clone, Default)]
-pub struct Ports(pub Vec<Pos>);
-
 /// Communes dont des logements ont des zombies dans leur tile ou une voisine, et l'un d'eux ; hors de
 /// l'état : relevé chaque seconde.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
@@ -102,7 +99,6 @@ impl Plugin for ColonisationPlugin {
         app.inscrire_composant::<Navire, ColonsABord>("colonisation.a_bord")
             .inscrire_ressource::<Logements>("colonisation.logements");
         app.init_resource::<Logements>()
-            .init_resource::<Ports>()
             .init_resource::<Menaces>()
             .add_systems(FixedUpdate, embarquer.in_set(Phase::Tiles).after(DeploiementNavires))
             .add_systems(FixedUpdate, ordonner.in_set(Phase::Entrees).after(ReceptionOrdres))
@@ -116,12 +112,6 @@ impl Plugin for ColonisationPlugin {
                     .after(Debarquements)
                     .before(Vie),
             );
-    }
-
-    fn finish(&self, app: &mut App) {
-        if let Some(p) = app.world().get_resource::<Donnees>().and_then(|d| d.0.clone()) {
-            app.insert_resource(Ports(p.lieux("ports")));
-        }
     }
 }
 
@@ -262,8 +252,7 @@ fn lire(
 /// Un navire qui installe ses colons choisit son port, et le garde tant qu'il est repris.
 fn faire_route(
     (tick, catalogue, carte, routes): (Res<Tick>, Res<Catalogue>, Res<Carte>, Res<Routes>),
-    ports: Res<Ports>,
-    presence: Presence,
+    (tenue, presence): (Tenue, Presence),
     mut navires: Query<(&Navire, &Nage, Option<&mut ColonsABord>)>,
     mut appareiller: MessageWriter<Appareiller>,
 ) {
@@ -271,7 +260,12 @@ fn faire_route(
         return;
     }
     let (Some(r), Some(s)) = (catalogue.colons(), catalogue.sante()) else { return };
-    let repris = |p: Pos| presence.repris(p, s.rayon_tenu);
+    if !navires.iter().any(|(.., x)| x.is_some_and(|x| x.installation.is_some())) {
+        return;
+    }
+    let ports = tenue.lieux.de("ports").filter(|&(k, p)| tenue.tenu(k) && presence.repris(p, s.rayon_tenu));
+    let ports: Vec<Pos> = ports.map(|(_, p)| p).collect();
+    let repris = |p: Pos| ports.contains(&p);
     let attend = |x: &ColonsABord| x.installation.is_some_and(|i| !i.port.is_some_and(repris));
     if !navires.iter().any(|(.., x)| x.is_some_and(attend)) {
         return;
@@ -288,9 +282,9 @@ fn faire_route(
         pris.extend(&choisis);
         let zone = pos.tile.zone();
         let mut possibles: Vec<Pos> =
-            ports.0.iter().copied().filter(|p| p.tile.zone() == zone && i.zone.tile.zone() == zone).collect();
+            ports.iter().copied().filter(|p| p.tile.zone() == zone && i.zone.tile.zone() == zone).collect();
         possibles.sort_by(|a, b| a.distance(i.zone).total_cmp(&b.distance(i.zone)));
-        let escale = possibles.into_iter().filter(|p| repris(*p)).find_map(|p| {
+        let escale = possibles.into_iter().find_map(|p| {
             let relie = routes.0.as_ref().is_none_or(|x| x.relies(p, i.zone, ACCROCHE));
             let m = mouillage(&carte.0, Gabarit::de(genre), p, &pris, ecart).filter(|_| relie)?;
             (m.distance(p) <= r.rayon_port).then_some((p, m))

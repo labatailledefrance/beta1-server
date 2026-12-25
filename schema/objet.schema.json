@@ -212,16 +212,16 @@
       ]
     },
     {
-      "description": "Camps d'entraînement (G-06) : un objet de ce genre, dès qu'une formation s'instruit.",
+      "description": "Type de lieu : la garnison qui le tient (LOCATIONS) ; un camp d'entraînement, dès qu'une formation\ns'instruit.",
       "type": "object",
       "properties": {
-        "camps": {
-          "$ref": "#/$defs/Camps"
+        "lieu": {
+          "$ref": "#/$defs/Lieu"
         }
       },
       "additionalProperties": false,
       "required": [
-        "camps"
+        "lieu"
       ]
     },
     {
@@ -1052,33 +1052,12 @@
           "maximum": 600.0,
           "minimum": 0.0
         },
-        "garnison": {
-          "description": "Garnison du génie : au moins ce nombre d'unités de `unites_garnison` dans l'emprise.",
-          "type": "integer",
-          "format": "uint16",
-          "maximum": 1000,
-          "minimum": 0
-        },
-        "rayon_ctm": {
-          "description": "Rayon de l'emprise du CTM autour du lieu (m).",
-          "type": "number",
-          "format": "double",
-          "maximum": 5000.0,
-          "minimum": 10.0
-        },
         "transmission": {
           "description": "Transmission de l'ordre par le CTM, une fois le vote acquis (min).",
           "type": "number",
           "format": "double",
           "maximum": 120.0,
           "minimum": 0.0
-        },
-        "unites_garnison": {
-          "description": "Types d'unités qui comptent pour la garnison (identifiants d'objets `unite`).",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
         },
         "vol": {
           "description": "Vol du missile, quelle que soit la cible (min).",
@@ -1093,9 +1072,6 @@
         "transmission",
         "vol",
         "ecart_tetes",
-        "rayon_ctm",
-        "garnison",
-        "unites_garnison",
         "carburant",
         "consommation"
       ]
@@ -1281,47 +1257,6 @@
       "required": [
         "munition",
         "precision"
-      ]
-    },
-    "Camps": {
-      "description": "Camps d'entraînement : lesquels des lieux de la carte en sont, et la garnison qui les tient (LOCATIONS).\nSans elle, l'instruction s'arrête, et reprend quand elle revient.",
-      "type": "object",
-      "properties": {
-        "garnison": {
-          "description": "Garnison du génie : au moins ce nombre d'unités de `unites_garnison` dans l'emprise.",
-          "type": "integer",
-          "format": "uint16",
-          "maximum": 1000,
-          "minimum": 0
-        },
-        "lieux": {
-          "description": "Leurs noms, exactement ceux des lieux de la carte.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "rayon": {
-          "description": "Rayon de leur emprise autour du lieu (m).",
-          "type": "number",
-          "format": "double",
-          "maximum": 5000.0,
-          "minimum": 10.0
-        },
-        "unites_garnison": {
-          "description": "Types d'unités qui comptent pour la garnison (identifiants d'objets `unite`).",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "lieux",
-        "rayon",
-        "garnison",
-        "unites_garnison"
       ]
     },
     "CategorieConstruction": {
@@ -3419,6 +3354,65 @@
         "bac_ou_liaison_fluviale"
       ]
     },
+    "Lieu": {
+      "description": "Type de lieu : la garnison sans laquelle les lieux de la carte qui en sont ne s'utilisent pas. Un lieu sans\ntype s'utilise sans garnison ; outre-mer, un lieu est tenu d'office.",
+      "type": "object",
+      "properties": {
+        "categorie": {
+          "description": "Catégorie de ses lieux (nom de `beta1_common::lieux::CATEGORIES` : `ports`, `aerien`…).",
+          "type": "string"
+        },
+        "garnison": {
+          "description": "Garnison : au moins ce nombre de personnes aptes dans l'emprise.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 1000,
+          "minimum": 1
+        },
+        "instruction": {
+          "description": "C'est un camp d'entraînement : on s'y instruit (A-18).",
+          "type": "boolean",
+          "default": false
+        },
+        "noms": {
+          "description": "Morceaux de nom, en minuscules, qui reconnaissent ses lieux : l'un d'eux suffit. Absent : tous les lieux\nde la catégorie qu'aucun autre type ne reconnaît. De plusieurs types, celui de la plus forte garnison.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "rayon": {
+          "description": "Rayon de l'emprise autour du lieu (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 10.0
+        },
+        "regiments": {
+          "description": "Régiments seuls à le tenir (identifiants d'objets `regiment`) ; ils ne comptent alors dans aucun autre\ntype de lieu. Absent : tous les autres.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "unites": {
+          "description": "Types d'unités qui comptent, à pied (identifiants d'objets `unite`) ; absent : toutes.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "categorie",
+        "rayon",
+        "garnison"
+      ]
+    },
     "LogementBati": {
       "description": "Ce qu'une tente ou un abri modulaire a de plus qu'une autre construction (A-17) : ceux qui se\ntiennent autour, à l'arrêt, sont comptés dedans.",
       "type": "object",
@@ -4437,6 +4431,13 @@
           "maximum": 1000.0,
           "minimum": 0.0
         },
+        "lits_par_soignant": {
+          "description": "Lits que tient un soignant présent dans un hôpital fixe.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 0.0
+        },
         "maladie_par_heure": {
           "description": "Chance de tomber malade par heure, à risque 1, sans froid, ni faim ni fatigue.",
           "type": "number",
@@ -4655,7 +4656,7 @@
           "minimum": 0.0
         },
         "rayon_tenu": {
-          "description": "Un hôpital fixe opère s'il n'a aucun zombie à moins de cette distance (m).",
+          "description": "Un lieu est repris s'il n'a aucun zombie à moins de cette distance (m).",
           "type": "number",
           "format": "double",
           "maximum": 5000.0,
@@ -4945,6 +4946,7 @@
         "malus",
         "lits_hopital",
         "rayon_hopital",
+        "lits_par_soignant",
         "rayon_tenu",
         "xp_abattu",
         "xp_combat_par_heure",

@@ -23,11 +23,8 @@ tetes = 10
 transmission = 5.0
 vol = 20.0
 ecart_tetes = 2.0
-# Le CTM émet s'il a une garnison du génie de 10 dans son emprise (LOCATIONS, règles communes)
-# et du gazole pour ses groupes électrogènes (l'électricité régionale n'est pas simulée) : une
-# transmission en consomme 100 L, pris aux dépôts de l'emprise.
-rayon_ctm = 500.0
-garnison = 10
-unites_garnison = ["sapeur"]
+# Le CTM émet s'il est tenu (`lieux/ctm.toml`) et s'il a du gazole pour ses groupes électrogènes
+# (l'électricité régionale n'est pas simulée) : une transmission en consomme 100 L, pris aux dépôts de
+# son emprise.
 carburant = "gazole-routier"
 consommation = 100.0

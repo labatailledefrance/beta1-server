@@ -1,7 +1,7 @@
 //! Instruction (G-06, A-18) : des unités deviennent, dans un camp d'entraînement, une formation d'un autre
 //! genre (des miliciens un groupe de combat, des fantassins aguerris une équipe de forces spéciales).
 //!
-//! - Chacune apprend pour elle ([`Eleve`]) : une seconde par seconde passée au camp, tant qu'il a sa garnison.
+//! - Chacune apprend pour elle ([`Eleve`]) : une seconde par seconde passée au camp, tant qu'il est tenu ([`Tenue`]).
 //!   Appelée ailleurs, elle garde ce qu'elle a appris, et le reprend si on l'y renvoie.
 //! - Assez d'instruites au même camp, et la formation est faite ([`Instruites`]) : le commandement la crée et
 //!   donne sa place à chacune ([`Promotion`]), la plus aguerrie d'abord.
@@ -16,12 +16,12 @@ use beta1_common::catalogue::{IdFormation, IdUnite, Instruction};
 use beta1_common::geo::Pos;
 use beta1_common::protocol::Consigne;
 
-use super::{ABord, Dedans, Mobile, Ordre, OrdreJoueur, ReceptionOrdres, Recrutee, Unite, armer};
+use super::{Dedans, Mobile, Ordre, OrdreJoueur, ReceptionOrdres, Recrutee, Unite, armer};
 use crate::app::{Phase, Tick, secondes};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
+use crate::lieux::{Lieux, Tenue};
 use crate::sante::Sante;
-use crate::tiles::Donnees;
 
 /// Pas de l'instruction (s).
 const PAS: u64 = 1;
@@ -29,10 +29,6 @@ const PAS: u64 = 1;
 const PERIODE: u64 = secondes(PAS);
 /// Une instruction finie se dit pendant ce temps (ticks).
 const NOUVELLE: u64 = secondes(60);
-
-/// Camps d'entraînement de la carte.
-#[derive(Resource, Debug, Clone, Default)]
-pub struct Camps(pub Vec<Pos>);
 
 /// Ce qu'une unité a appris pour devenir membre d'une formation.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -89,7 +85,6 @@ pub struct FinInstruction;
 pub(super) fn brancher(app: &mut App) {
     app.inscrire_composant::<Unite, Eleve>("unites.eleves")
         .inscrire_ressource::<Sorties>("unites.sorties")
-        .init_resource::<Camps>()
         .init_resource::<Sorties>()
         .add_message::<Instruites>()
         .add_message::<Promotion>()
@@ -104,30 +99,6 @@ pub(super) fn brancher(app: &mut App) {
         );
 }
 
-/// Repère les camps du catalogue parmi les lieux de la publication, une fois les données lues.
-pub(super) fn reperer(app: &mut App) {
-    let monde = app.world();
-    let Some(p) = monde.get_resource::<Donnees>().and_then(|d| d.0.clone()) else { return };
-    let Some(regles) = monde.get_resource::<Catalogue>().and_then(|c| c.camps().cloned()) else { return };
-    let camps: Vec<Pos> = regles.camps(&p.tous_les_lieux()).map(|l| l.pos).collect();
-    if camps.len() < regles.lieux.len() {
-        warn!("{} camps d'entraînement sur {} dans les lieux de la publication", camps.len(), regles.lieux.len());
-    }
-    app.insert_resource(Camps(camps));
-}
-
-/// Garnison d'un lieu (LOCATIONS) : combien d'unités de ces types sont dans son emprise. Des zombies n'y
-/// changent rien.
-pub fn garnison<'a>(
-    unites: impl Iterator<Item = (&'a Unite, &'a Mobile)>,
-    genres: &[IdUnite],
-    lieu: Pos,
-    rayon: f32,
-) -> u16 {
-    let compte = unites.filter(|(u, m)| genres.contains(&u.genre) && m.pos.distance(lieu) <= rayon).count();
-    compte.min(usize::from(u16::MAX)) as u16
-}
-
 /// Instruction du modèle `modele`, s'il en a une.
 fn instruction(catalogue: &Catalogue, modele: IdFormation) -> Option<&Instruction> {
     catalogue.formation(modele)?.instruction.as_ref()
@@ -140,17 +111,17 @@ pub fn part_faite(catalogue: &Catalogue, ordre: &Ordre, eleve: Option<&Eleve>) -
     Some(eleve.filter(|e| e.modele == modele).map_or(0.0, |e| (e.fait / duree).min(1.0)))
 }
 
-/// Le camp où est `p` : son rang.
-fn camp(catalogue: &Catalogue, camps: &Camps, p: Pos) -> Option<usize> {
-    let rayon = catalogue.camps()?.rayon;
-    camps.0.iter().position(|c| c.distance(p) <= rayon)
+/// Le camp d'entraînement où est `p` : le lieu.
+fn camp(catalogue: &Catalogue, lieux: &Lieux, p: Pos) -> Option<u32> {
+    let instruit = |k: u32| lieux.genre(catalogue, k).is_some_and(|t| t.instruction);
+    lieux.autour(p).map(|(k, _)| k).find(|&k| instruit(k))
 }
 
 /// Met à l'instruction les unités qui en reçoivent l'ordre, si elle les admet et qu'elles sont dans un camp ;
 /// les autres gardent leur ordre. De plusieurs ordres du même tick, le dernier l'emporte.
 #[allow(clippy::type_complexity)]
 fn commencer(
-    (catalogue, camps): (Res<Catalogue>, Res<Camps>),
+    (catalogue, lieux): (Res<Catalogue>, Res<Lieux>),
     mut lus: MessageReader<OrdreJoueur>,
     mut unites: Query<(Entity, &Unite, &Mobile, Option<&Sante>, Option<&Eleve>, &mut Ordre)>,
     mut commands: Commands,
@@ -165,7 +136,7 @@ fn commencer(
         let modele = IdFormation(*modele);
         let experience = sante.map_or(0.0, |s| s.experience);
         let admise = instruction(&catalogue, modele).is_some_and(|i| i.admet(u.genre, experience));
-        if !admise || camp(&catalogue, &camps, m.pos).is_none() {
+        if !admise || camp(&catalogue, &lieux, m.pos).is_none() {
             continue;
         }
         ordre.set_if_neq(Ordre::Instruire { modele });
@@ -182,8 +153,7 @@ type Prete = (Reverse<u32>, u32, Entity, Pos);
 /// Une fois par seconde, avance l'instruction dans les camps tenus, et fait les formations qui ont leur compte.
 #[allow(clippy::type_complexity)]
 fn instruire(
-    (tick, catalogue, camps): (Res<Tick>, Res<Catalogue>, Res<Camps>),
-    presentes: Query<(&Unite, &Mobile), Without<ABord>>,
+    (tick, catalogue, tenue): (Res<Tick>, Res<Catalogue>, Tenue),
     mut eleves: Query<(Entity, &Unite, &Mobile, Option<&Sante>, &mut Ordre, &mut Eleve)>,
     mut sorties: ResMut<Sorties>,
     mut instruites: MessageWriter<Instruites>,
@@ -192,16 +162,11 @@ fn instruire(
     if !tick.0.is_multiple_of(PERIODE) || eleves.is_empty() {
         return;
     }
-    let Some(regles) = catalogue.camps() else { return };
-    let mut tenus: BTreeMap<usize, bool> = BTreeMap::new();
-    let mut pretes: BTreeMap<(usize, IdFormation), Vec<Prete>> = BTreeMap::new();
+    let mut pretes: BTreeMap<(u32, IdFormation), Vec<Prete>> = BTreeMap::new();
     for (e, u, m, sante, ordre, mut eleve) in &mut eleves {
         let Ordre::Instruire { modele } = *ordre else { continue };
-        let (Some(i), Some(k)) = (instruction(&catalogue, modele), camp(&catalogue, &camps, m.pos)) else { continue };
-        let compte = || garnison(presentes.iter(), &regles.unites, camps.0[k], regles.rayon);
-        if !*tenus.entry(k).or_insert_with(|| compte() >= regles.garnison) {
-            continue;
-        }
+        let camp = camp(&catalogue, &tenue.lieux, m.pos).filter(|&k| tenue.tenu(k));
+        let (Some(i), Some(k)) = (instruction(&catalogue, modele), camp) else { continue };
         if eleve.fait < i.duree {
             eleve.fait += PAS as f32;
         }

@@ -1,0 +1,10 @@
+#:schema ../../../schema/objet.schema.json
+# Camps d'entraînement (G-06, A-18) : ceux que la carte connaît déjà ; les autres restent à recenser.
+[lieu]
+categorie = "militaire"
+noms = ["camp de coëtquidan", "camp de canjuers", "camp de suippes", "camp de mailly", "camp de mourmelon"]
+# Le quartier et ses abords, pas les champs de tir : hypothèse, à régler en tests de jeu (D-06).
+rayon = 1500.0
+garnison = 10
+unites = ["sapeur", "ouvrier"]
+instruction = true

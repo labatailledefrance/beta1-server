@@ -43,6 +43,7 @@ use crate::aeronefs::{Aeronef, MissionFret, Vol};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
+use crate::lieux::{Lieux, Tenue};
 use crate::mairies::Ruines;
 use crate::navires::{Nage, Navire};
 use crate::unites::{Etape, EtapeAppro, EtapeRavitaillement, Mobile, Ordre, Unite};
@@ -87,10 +88,13 @@ pub struct Depot {
     pub conteneurs: Vec<Conteneur>,
     /// Dépôt au sol, né d'un déchargement : il disparaît une fois vide.
     pub sol: bool,
-    /// Dépôt d'une mairie (stocks des lieux, LOCATIONS.md) : utilisable seulement reprise.
+    /// Lieu dont ce sont les stocks (LOCATIONS, son indice dans [`Lieux`]).
+    pub lieu: Option<u32>,
+    /// Dépôt d'une mairie : utilisable seulement reprise.
     pub mairie: bool,
-    /// Utilisable : toujours, sauf une mairie, tant que des zombies sont dans son rayon, ou
-    /// que personne ne l'a reprise, ou qu'elle est en ruine ([`reprendre_mairies`]).
+    /// Utilisable : toujours, sauf un lieu qui n'a pas sa garnison, et une mairie, tant que des
+    /// zombies sont dans son rayon, ou que personne ne l'a reprise, ou qu'elle est en ruine
+    /// ([`ouvrir_lieux`]).
     pub libre: bool,
     /// Construction bâtie dont c'est le dépôt (son numéro, [`ouvrir_depots`]) : dépôt de carburant ou
     /// de munitions, incinérateur, fosse commune.
@@ -114,6 +118,7 @@ impl Depot {
             emballes: Vec::new(),
             conteneurs: Vec::new(),
             sol: false,
+            lieu: None,
             mairie: false,
             libre: true,
             construction: None,
@@ -392,29 +397,16 @@ impl Plugin for LogistiquePlugin {
         // Stocks partiels des lieux (G-06) : un dépôt par lieu des catégories du scénario,
         // dans l'ordre de `lieux.bin` (catégorie, tile, nom), après ceux du scénario.
         let stocks_lieux = scenario.as_ref().map(|s| s.stocks_lieux.clone()).unwrap_or_default();
-        if !stocks_lieux.is_empty() {
-            let racine =
-                app.world().get_resource::<crate::tiles::Donnees>().and_then(|d| d.0.clone()).map(|p| p.racine.clone());
-            match racine.map(|r| std::fs::read(r.join("lieux.bin"))) {
-                Some(Ok(octets)) => match beta1_common::lieux::Lieux::decode(&octets) {
-                    Ok(lieux) => {
-                        let mairies = beta1_common::lieux::CATEGORIES.iter().position(|c| *c == "mairies");
-                        for x in &stocks_lieux {
-                            let avant = depots.len();
-                            let mairie = mairies == Some(usize::from(x.categorie));
-                            for l in lieux.lieux().iter().filter(|l| l.categorie == x.categorie) {
-                                let d = Depot::fixe(depots.len() as u32, l.pos, x.rayon, x.stocks.clone());
-                                depots.push(Depot { mairie, libre: !mairie, ..d });
-                            }
-                            let nom = beta1_common::lieux::CATEGORIES[usize::from(x.categorie)];
-                            info!("stocks partiels : {} dépôts « {nom} »", depots.len() - avant);
-                        }
-                    }
-                    Err(_) => warn!("lieux.bin illisible : pas de stocks dans les lieux"),
-                },
-                Some(Err(e)) => warn!("lieux.bin absent ({e}) : pas de stocks dans les lieux"),
-                None => {}
+        let lieux = app.world().resource::<Lieux>();
+        for x in &stocks_lieux {
+            let avant = depots.len();
+            let nom = beta1_common::lieux::CATEGORIES[usize::from(x.categorie)];
+            let mairie = nom == "mairies";
+            for (k, pos) in lieux.de(nom) {
+                let d = Depot::fixe(depots.len() as u32, pos, x.rayon, x.stocks.clone());
+                depots.push(Depot { mairie, lieu: Some(k), libre: !mairie && lieux.exigee(k) == 0, ..d });
             }
+            info!("stocks partiels : {} dépôts « {nom} »", depots.len() - avant);
         }
         app.insert_resource(ProchainDepot(depots.len() as u32));
         for d in depots {
@@ -428,9 +420,9 @@ impl Plugin for LogistiquePlugin {
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
             .add_systems(
                 FixedUpdate,
-                (ouvrir_soutes, suivre_navires).chain().in_set(Phase::Logistique).before(reprendre_mairies),
+                (ouvrir_soutes, suivre_navires).chain().in_set(Phase::Logistique).before(ouvrir_lieux),
             )
-            .add_systems(FixedUpdate, reprendre_mairies.in_set(Phase::Logistique).before(Service))
+            .add_systems(FixedUpdate, ouvrir_lieux.in_set(Phase::Logistique).before(Service))
             .add_systems(FixedUpdate, servir.in_set(Phase::Logistique).in_set(Service))
             .add_systems(
                 FixedUpdate,
@@ -444,7 +436,7 @@ impl Plugin for LogistiquePlugin {
                 FixedUpdate,
                 deposer_corps.in_set(Phase::Logistique).after(emballage::transvaser).after(crate::corps::Ramassage),
             )
-            .add_systems(FixedUpdate, deposer_fret.in_set(Phase::Logistique).after(reprendre_mairies).before(Service))
+            .add_systems(FixedUpdate, deposer_fret.in_set(Phase::Logistique).after(ouvrir_lieux).before(Service))
             .init_resource::<Incineres>()
             .add_systems(
                 FixedUpdate,
@@ -955,7 +947,7 @@ fn ouvrir_depots(
     mut prochain: ResMut<ProchainDepot>,
     mut commands: Commands,
 ) {
-    if !tick.0.is_multiple_of(PERIODE_MAIRIES) {
+    if !tick.0.is_multiple_of(PERIODE_LIEUX) {
         return;
     }
     let ouverts: std::collections::BTreeSet<u32> = depots.iter().filter_map(|d| d.construction).collect();
@@ -990,7 +982,7 @@ fn ouvrir_soutes(
     mut prochain: ResMut<ProchainDepot>,
     mut commands: Commands,
 ) {
-    if !tick.0.is_multiple_of(PERIODE_MAIRIES) {
+    if !tick.0.is_multiple_of(PERIODE_LIEUX) {
         return;
     }
     let Some(s) = scenario.0.as_ref() else { return };
@@ -1025,24 +1017,35 @@ fn suivre_navires(navires: Query<(&Navire, &Nage)>, mut depots: Query<&mut Depot
     }
 }
 
-/// Période de la reprise des mairies (ticks) : 1 s.
-const PERIODE_MAIRIES: u64 = crate::app::secondes(1);
+/// Période de l'ouverture des lieux (ticks) : 1 s.
+const PERIODE_LIEUX: u64 = crate::app::secondes(1);
 
-/// Une fois par seconde, une mairie est reprise quand sa tile est active et qu'aucun zombie
+/// Une fois par seconde, les stocks d'un lieu s'ouvrent quand il a sa garnison ([`Tenue`]), et se
+/// ferment dès qu'il ne l'a plus. Une mairie s'en passe : elle est reprise quand sa tile est active et qu'aucun zombie
 /// n'est dans son rayon ; perdue sinon. Reprise, elle le reste quand sa tile s'endort, tant qu'aucun
 /// zombie n'y vient (A-14). Ses stocks ne servent qu'une fois reprise, et debout ([`crate::mairies`]).
-fn reprendre_mairies(tick: Res<Tick>, presence: Presence, ruines: Res<Ruines>, mut depots: Query<&mut Depot>) {
-    if !tick.0.is_multiple_of(PERIODE_MAIRIES) {
+fn ouvrir_lieux(
+    tick: Res<Tick>,
+    (tenue, presence): (Tenue, Presence),
+    ruines: Res<Ruines>,
+    mut depots: Query<&mut Depot>,
+) {
+    if !tick.0.is_multiple_of(PERIODE_LIEUX) {
         return;
     }
     for mut d in &mut depots {
-        if !d.mairie {
+        if d.lieu.is_none() && !d.mairie {
             continue;
         }
-        let debout = !ruines.mairies.contains_key(&d.numero);
-        let libre = debout && presence.toujours_tenu(d.pos, d.rayon, d.libre);
+        let reprise = || {
+            let debout = !ruines.mairies.contains_key(&d.numero);
+            debout && presence.toujours_tenu(d.pos, d.rayon, d.libre)
+        };
+        let libre = d.lieu.is_none_or(|k| tenue.tenu(k)) && (!d.mairie || reprise());
         if d.libre != libre {
-            info!("mairie {} {}", d.numero, if libre { "reprise" } else { "perdue" });
+            if d.mairie {
+                info!("mairie {} {}", d.numero, if libre { "reprise" } else { "perdue" });
+            }
             d.libre = libre;
         }
     }
@@ -1139,6 +1142,7 @@ crate::etat::format::sauver_struct!(Depot {
     emballes,
     conteneurs,
     sol,
+    lieu,
     mairie,
     libre,
     construction,

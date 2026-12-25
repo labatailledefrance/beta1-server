@@ -46,6 +46,7 @@ use crate::corps::Corps;
 use crate::explosions::Eclair;
 use crate::frappes::BombesEnVol;
 use crate::incendies::Incendies;
+use crate::lieux::Tenue;
 use crate::logistique::{Cargaison, Conteneur, Depot, Emballe};
 use crate::navires::{Embarquee, Navire};
 use crate::poches::Poches;
@@ -401,6 +402,7 @@ fn voir_logistique(
                 pos: if d.navire.is_some() { Pos { tile: d.pos.tile, local: [0.0; 2] } } else { d.pos },
                 rayon: d.rayon,
                 mairie: d.mairie,
+                ferme: !d.libre,
                 ruine: ruines.mairies.get(&d.numero).map(|r| r.porte),
                 navire: d.navire,
                 fosse: d.traites.and_then(|x| Some(FosseVue { corps: x.corps, capacite: x.capacite? })),
@@ -483,6 +485,8 @@ struct Versions {
     dissuasion: Arc<(u64, beta1_common::protocol::EtatDissuasion)>,
     /// Poches de survivants, à leur version.
     poches: Arc<(u64, Vec<beta1_common::protocol::PocheVue>)>,
+    /// Garnisons des lieux, à leur version.
+    garnisons: Arc<(u64, Vec<beta1_common::protocol::GarnisonVue>)>,
     /// Feu des tiles où il est passé, à portée d'une vue.
     feux: Feux,
     /// Corps des tiles qui en ont eu.
@@ -539,6 +543,7 @@ fn broadcast_state(
         Res<crate::dissuasion::Votants>,
     ),
     (incendies, corps, colonies, poches): (Res<Incendies>, Res<Corps>, Res<Colonies>, Res<Poches>),
+    tenue: Tenue,
     mut versions: Local<Versions>,
 ) {
     let v = &mut *versions;
@@ -553,6 +558,9 @@ fn broadcast_state(
     }
     if v.poches.0 != poches.version {
         v.poches = Arc::new((poches.version, poches.vue()));
+    }
+    if v.garnisons.0 != tenue.version() {
+        v.garnisons = Arc::new((tenue.version(), tenue.vue()));
     }
     let version = degats.version.max(gravats.version).max(abattis.version);
     if version != v.degats.0 {
@@ -589,6 +597,7 @@ fn broadcast_state(
         votes: v.votes.clone(),
         dissuasion: v.dissuasion.clone(),
         poches: v.poches.clone(),
+        garnisons: v.garnisons.clone(),
         degats: v.degats.1.clone(),
         coupures: coupures.0.clone(),
         habitants: None,

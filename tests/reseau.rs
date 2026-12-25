@@ -553,6 +553,7 @@ fn constructions_et_depots_envoyes_quand_ils_changent() {
         emballes: vec![],
         conteneurs: vec![],
         mairie: false,
+        ferme: false,
         navire: None,
         fosse: None,
         ruine: None,

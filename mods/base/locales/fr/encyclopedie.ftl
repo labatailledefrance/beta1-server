@@ -209,17 +209,17 @@ encyclopedie-batiment-gymnase = Une grande salle sans étage, sous un seul toit.
 
 ## Lieux
 
-encyclopedie-lieu-ctm = À Rosnay, le seul centre de transmissions de la Marine encore en état. Tenu par le génie et alimenté en gazole, il transmet aux sous-marins l'ordre de tirer un M51. Sans lui, pas de tir.
+encyclopedie-lieu-ctm = À Rosnay, le seul centre de transmissions de la Marine encore en état. Tenu par dix personnes du génie et alimenté en gazole, il transmet aux sous-marins l'ordre de tirer un M51. Sans lui, pas de tir.
 encyclopedie-lieu-fob = La base avancée d'Ouessant, île déjà nettoyée et tenue par l'armée. Hélicoptères, avions, hôpitaux et premiers stocks : la reconquête part d'ici.
 encyclopedie-lieu-cnpe = Les centrales nucléaires, à l'arrêt mais intactes. Leur remise en service n'est pas encore possible.
 encyclopedie-lieu-barrages = Les dix plus grands barrages du pays, intacts mais à l'arrêt. Leur remise en service n'est pas encore possible.
-encyclopedie-lieu-aerien = Bases aériennes et aéroports. Un avion ne se pose que sur une piste qui a un emplacement libre à sa taille. Un cratère coupe une piste, le génie le comble.
+encyclopedie-lieu-aerien = Bases aériennes et aéroports. On n'y envoie un avion que si le génie les tient : dix personnes pour un aérodrome, cent pour un aéroport. Il lui faut aussi un emplacement libre à sa taille. Un cratère coupe une piste, le génie le comble.
 encyclopedie-lieu-gares = Toutes les gares du pays. Les trains ne roulent pas encore.
-encyclopedie-lieu-ports = Tous les ports, de commerce, de guerre et de pêche. Les navires n'accostent pas encore à quai : les engins de débarquement livrent sur la grève.
+encyclopedie-lieu-ports = Tous les ports, de commerce, de guerre et de pêche. Seule la brigade portuaire les tient : dix soldats pour un petit port, cent pour un grand. Il en faut un pour débarquer des colons. Les navires n'accostent pas encore à quai : les engins de débarquement livrent sur la grève.
 encyclopedie-lieu-mairies = Une par commune. Reprise, elle sert de dépôt. La vue contrôle de la carte montre les communes reprises, en vert.
 encyclopedie-lieu-survivants = De petites communautés qui tiennent encore, retranchées, connues dès le début de la partie. Chacune tient sur son stock, puis tente une sortie. Une unité qui atteint leur porte, sans zombie alentour, les sauve : ils deviennent des colons.
-encyclopedie-lieu-militaire = Bases navales, quartiers de régiments, dépôts de munitions et camps. Leurs stocks sont restés sur place : les reprendre, c'est se ravitailler.
-encyclopedie-lieu-raffineries = Raffineries et dépôts pétroliers. Les dépôts gardent du carburant ; le raffinage n'est pas encore remis en service.
+encyclopedie-lieu-militaire = Bases navales, quartiers de régiments, dépôts de munitions et camps. Leurs stocks sont restés sur place : dix personnes du génie qui les tiennent, et on s'y ravitaille.
+encyclopedie-lieu-raffineries = Raffineries et dépôts pétroliers. Tenus par dix personnes du génie, les dépôts livrent le carburant qu'ils gardent ; le raffinage n'est pas encore remis en service.
 encyclopedie-lieu-armement = Les usines de munitions, de missiles et de blindés. Leur production n'est pas encore remise en service.
-encyclopedie-lieu-hopitaux = Les hôpitaux civils et militaires. Repris, ils opèrent les blessés graves et gardent une partie de leurs stocks.
+encyclopedie-lieu-hopitaux = Les hôpitaux civils et militaires. Tenus par dix personnes du génie, ils donnent ce qui reste de leurs stocks et opèrent les blessés graves, cinq par infirmier présent.
 encyclopedie-lieu-eau = Les usines d'eau potable et les grands réservoirs. Leur remise en service n'est pas encore possible.
