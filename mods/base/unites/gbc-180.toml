@@ -16,6 +16,8 @@ modele = "gbc-180"
 blindage = "non-blinde"
 places = 16
 carburant = "f-34"
+# Là où le F-34 manque.
+secours = "gazole-routier"
 # Litres ; consommation en L/100 km.
 reservoir = 400.0
 consommation = 45.0

@@ -13,6 +13,8 @@ longueur = 19.8
 envergure = 28.6
 places = 0
 carburant = "f-34"
+# Là où le F-34 manque : les stocks des aéroports civils.
+secours = "jet-a1"
 # Environ 4 650 kg de carburant interne.
 reservoir = 5800.0
 consommation = 950.0

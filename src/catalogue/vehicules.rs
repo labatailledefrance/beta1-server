@@ -4,10 +4,29 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use beta1_common::catalogue::{ClasseItineraire, IdItineraire, Motorisation, Reparation, TypeRessource};
+use beta1_common::catalogue::{ClasseItineraire, IdItineraire, IdRessource, Motorisation, Reparation, TypeRessource};
 
 use super::objets::{Objet, Vehicule};
 use super::{Erreurs, Lu, id_ressource};
+
+/// Le carburant d'un moteur et celui de secours, de ces noms, écrits dans `chemin` ; `None`, erreurs rapportées, si l'un
+/// n'existe pas, ou si c'est le même.
+pub(super) fn carburants(
+    ressources: &[TypeRessource],
+    (carburant, secours): (&String, Option<&String>),
+    champ: &str,
+    chemin: &Path,
+    erreurs: &mut Erreurs,
+) -> Option<(IdRessource, Option<IdRessource>)> {
+    let carburant = id_ressource(ressources, carburant, champ, chemin, erreurs)?;
+    let Some(nom) = secours else { return Some((carburant, None)) };
+    let secours = id_ressource(ressources, nom, "secours", chemin, erreurs)?;
+    if secours == carburant {
+        erreurs.ajouter(chemin, format!("secours « {nom} » : c'est déjà son carburant"));
+        return None;
+    }
+    Some((carburant, Some(secours)))
+}
 
 /// Motorisation du véhicule `v`, écrit dans `chemin` ; `ressources` et `itineraires` : tous les types,
 /// triés par identifiant. `None`, erreurs rapportées, s'il renvoie à un objet inconnu.
@@ -18,7 +37,8 @@ pub(super) fn motorisation(
     chemin: &Path,
     erreurs: &mut Erreurs,
 ) -> Option<Motorisation> {
-    let carburant = id_ressource(ressources, &v.carburant, "vehicule.carburant", chemin, erreurs);
+    let noms = (&v.carburant, v.secours.as_ref());
+    let carburants = carburants(ressources, noms, "vehicule.carburant", chemin, erreurs);
     let Some((b, fichier)) = objets.get(&("blindage", v.blindage.clone())).and_then(|lu| match &lu.objet {
         Objet::Blindage(b) => Some((b, &lu.chemin)),
         _ => None,
@@ -50,5 +70,5 @@ pub(super) fn motorisation(
             Some(d.compiler(classes))
         }
     };
-    Some(v.compiler(carburant?, b.seuils.map(|x| x as f32), depannage, (reparation, dotation)))
+    Some(v.compiler(carburants?, b.seuils.map(|x| x as f32), depannage, (reparation, dotation)))
 }

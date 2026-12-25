@@ -984,7 +984,7 @@ fn decider(
         let desarme = patrouille && feu.is_some_and(|f| f.munitions() == 0);
         if (a_sec || desarme) && v.phase != PhaseVol::Pose {
             let besoins: Vec<IdRessource> = if a_sec {
-                vec![t.carburant]
+                std::iter::once(t.carburant).chain(t.secours).collect()
             } else {
                 t.armes
                     .iter()
@@ -1405,6 +1405,7 @@ fn demander_plein(
                 portee: 0.0,
                 pos: v.pos,
                 ressource: t.carburant,
+                secours: t.secours,
                 quantite: manque,
             });
         }
@@ -1442,6 +1443,7 @@ fn demander_bombes(
                 portee: 0.0,
                 pos: v.pos,
                 ressource: tb.munition,
+                secours: None,
                 quantite,
             });
         }
@@ -1494,8 +1496,10 @@ fn recevoir_plein(
     }
     for (a, mut r, mut e) in &mut aeronefs {
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
-        if let Some(q) = recues.get(&(a.numero, t.carburant)) {
-            r.0 = (r.0 + q).min(t.reservoir);
+        for x in std::iter::once(t.carburant).chain(t.secours) {
+            if let Some(q) = recues.get(&(a.numero, x)) {
+                r.0 = (r.0 + q).min(t.reservoir);
+            }
         }
         let Some((tb, n)) = t.emport(e.chargement).and_then(|(b, n)| Some((catalogue.bombe(b)?, n))) else { continue };
         if let Some(q) = recues.get(&(a.numero, tb.munition)) {

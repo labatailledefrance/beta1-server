@@ -128,7 +128,7 @@ pub(super) fn demander_pieces(
             let quantite = besoin(&catalogue, ressource, q, points) - recu;
             if quantite > 0.0 {
                 let (demandeur, pos) = (Demandeur::Unite(u.numero), site.pos);
-                demandes.write(Demande { demandeur, pos, ressource, quantite, portee });
+                demandes.write(Demande { demandeur, pos, ressource, secours: None, quantite, portee });
             }
         }
         aux_postes.insert(u.numero, poste);

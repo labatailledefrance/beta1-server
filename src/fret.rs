@@ -175,7 +175,8 @@ pub fn remplir<'a>(
         });
     }
     let demandeur = Demandeur::Fret(c.numero);
-    let demande = |(ressource, quantite)| Demande { demandeur, pos, ressource, quantite, portee: genre.rayon };
+    let demande =
+        |(ressource, quantite)| Demande { demandeur, pos, ressource, secours: None, quantite, portee: genre.rayon };
     Ok(choix.into_iter().map(demande).collect())
 }
 

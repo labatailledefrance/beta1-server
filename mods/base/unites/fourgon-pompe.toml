@@ -19,7 +19,9 @@ dotation = 3000
 # Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
 blindage = "non-blinde"
 places = 6
-carburant = "f-34"
+carburant = "gazole-routier"
+# Là où le gazole routier manque.
+secours = "f-34"
 # Litres ; consommation en L/100 km.
 reservoir = 150.0
 consommation = 40.0

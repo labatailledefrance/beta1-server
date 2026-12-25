@@ -18,6 +18,8 @@ blindage = "non-blinde"
 # Conducteur compris.
 places = 3
 conducteur = true
+# Ses vitres n'arrêtent pas les zombies : à l'arrêt, ils mordent ses occupants (SYSTEMES.md).
+ouvert = { equipage = 0 }
 carburant = "gazole-routier"
 # Litres ; consommation en L/100 km.
 reservoir = 80.0

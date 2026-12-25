@@ -1380,6 +1380,10 @@ pub struct Aeronef {
     pub places: u16,
     /// Carburant (identifiant d'un objet `ressource`).
     pub carburant: String,
+    /// Carburant de secours, dont il fait le plein là où le sien manque (identifiant d'un objet `ressource`) ; absent :
+    /// aucun.
+    #[serde(default)]
+    pub secours: Option<String>,
     /// Contenance du réservoir (L).
     #[schemars(range(min = 1.0, max = 1000000.0))]
     pub reservoir: f64,

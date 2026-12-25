@@ -283,7 +283,14 @@ fn demander(
     let lieux = &tenue.lieux;
     let mut prendre = |k: u32, ressource: IdRessource, quantite: f32| {
         if let (Some(pos), Some(g)) = (lieux.position(k), lieux.genre(&catalogue, k)) {
-            demandes.write(Demande { demandeur: Demandeur::Lieu(k), pos, ressource, quantite, portee: g.rayon });
+            demandes.write(Demande {
+                demandeur: Demandeur::Lieu(k),
+                pos,
+                ressource,
+                secours: None,
+                quantite,
+                portee: g.rayon,
+            });
         }
     };
     for (lieu, c) in reseaux.centrales.iter().zip(&energie.centrales) {

@@ -188,7 +188,7 @@ pub fn ravitailler(
         let la = |r: IdRessource| la.get(&r).copied().unwrap_or(0.0);
         let pris = une_part(&catalogue, &mut m.lots, la, par_periode(escale.debit));
         let demandeur = Demandeur::Soutes(numero);
-        let demande = |(ressource, quantite)| Demande { demandeur, pos, ressource, quantite, portee };
+        let demande = |(ressource, quantite)| Demande { demandeur, pos, ressource, secours: None, quantite, portee };
         demandes.write_batch(pris.into_iter().map(demande));
     }
     recus.extend(a_la_mer(&catalogue, &mut manques, &mut liste));

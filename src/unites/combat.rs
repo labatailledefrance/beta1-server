@@ -68,7 +68,7 @@ use beta1_common::protocol::PhaseVol;
 use beta1_common::rng::{hash3, uniform};
 use beta1_common::vue::Conditions;
 
-use super::{Intention, Mobile, Unite};
+use super::{ABord, Intention, Mobile, Unite};
 use crate::aeronefs::{Aeronef, Vol};
 use crate::app::{DT, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdArme, MAX_MUNITIONS_ARME, MunitionArme, TypeArme};
@@ -551,6 +551,10 @@ fn suivre(p: Pos, cible: (TileId, u32), arme: &TypeArme, m: &Monde) -> Option<(T
     bonne.then_some((t, id, q, d))
 }
 
+/// Une arme de ce qui tire : rang dans son [`Feu`], dotation, et secteur (milieu dans le repère de la carte,
+/// demi-ouverture ; `None` : tout autour).
+type ArmeTenue = (usize, crate::catalogue::Dotation, Option<(f32, f32)>);
+
 /// Ce qui tire : une unité, ou un aéronef armé.
 struct Tireur<'a> {
     numero: u32,
@@ -563,24 +567,81 @@ struct Tireur<'a> {
     vitesse_tourelle: f32,
     /// Vue la nuit ; `None` : il a une optique de nuit.
     vue_de_nuit: Option<VueDeNuit>,
-    /// Ses armes : dotation, et secteur (milieu dans le repère de la carte, demi-ouverture).
-    armes: Vec<(crate::catalogue::Dotation, Option<(f32, f32)>)>,
+    armes: Vec<ArmeTenue>,
     feu: Mut<'a, Feu>,
 }
 
+/// Cette munition ne touche que sa cible : une balle.
+fn balle(x: &MunitionArme) -> bool {
+    x.rayon_effet <= 0.0 && !x.incendiaire && x.extinction.is_none()
+}
+
+/// Les passagers qui tirent sans descendre (SYSTEMES.md) : par les trappes ou de la benne de leur véhicule, autant que son
+/// type le permet, par numéro croissant. Seulement des balles : pas de roquette ni de flamme à bord.
+fn passagers_qui_tirent<'a>(
+    catalogue: &Catalogue,
+    avaries: &crate::vehicules::Avaries,
+    toutes: &Query<(&Unite, &Mobile)>,
+    passagers: &'a mut Query<Passager, SansPlace>,
+) -> Vec<Tireur<'a>> {
+    // Par véhicule d'où l'on tire : où il est, s'il roule, et combien y tirent encore.
+    let tirables = toutes.iter().filter(|(u, _)| !avaries.detruit(u.numero)).filter_map(|(u, m)| {
+        let n = catalogue.unite(u.genre)?.vehicule.as_ref()?.tireurs;
+        (n > 0).then_some((u.numero, (m.pos, !crate::vehicules::a_l_arret(m), n)))
+    });
+    let mut bords: std::collections::BTreeMap<u32, (Pos, bool, u16)> = tirables.collect();
+    if bords.is_empty() {
+        return Vec::new();
+    }
+    let mut liste: Vec<_> = passagers.iter_mut().filter(|(_, b, ..)| bords.contains_key(&b.vehicule)).collect();
+    liste.sort_unstable_by_key(|x| x.0.numero);
+    let tireur = |(u, b, feu, sante): (&Unite, &ABord, Mut<'a, Feu>, Option<&crate::sante::Sante>)| {
+        let (pos, en_mouvement, reste) = bords.get_mut(&b.vehicule)?;
+        let ty = catalogue.unite(u.genre)?;
+        let a_balles = |d: &crate::catalogue::Dotation| {
+            catalogue.arme(d.arme).is_some_and(|a| a.indirect.is_none() && a.munitions.iter().all(balle))
+        };
+        let armes: Vec<_> =
+            ty.armes.iter().enumerate().filter(|(_, d)| a_balles(d)).map(|(k, d)| (k, *d, None)).collect();
+        let charge = armes.iter().any(|&(k, ..)| feu.armes.get(k).is_some_and(|e| e.chargee().is_some()));
+        if !charge || *reste == 0 || !sante.is_none_or(|s| s.peut_tirer()) {
+            return None;
+        }
+        *reste -= 1;
+        Some(Tireur {
+            numero: u.numero,
+            pos: *pos,
+            hauteur: 0.0,
+            en_mouvement: *en_mouvement,
+            precision: sante.map_or(1.0, |s| s.precision),
+            vitesse_tourelle: 0.0,
+            vue_de_nuit: ty.vue_de_nuit,
+            armes,
+            feu,
+        })
+    };
+    liste.into_iter().filter_map(tireur).collect()
+}
+
+/// Un passager, d'un véhicule ou d'autre chose.
+type Passager = (&'static Unite, &'static ABord, &'static mut Feu, Option<&'static crate::sante::Sante>);
+/// Il n'est ni au sol ni un aéronef.
+type SansPlace = (Without<Mobile>, Without<Aeronef>);
+
 /// Unités au sol et aéronefs armés, par numéro croissant. Inapte ou en débandade, il ne tire
 /// pas (A-18) ; sinon, sa précision (expérience, chef, blessure, maladie) multiplie sa chance de
-/// toucher ; une épave ne tire plus (G-05).
+/// toucher ; une épave ne tire plus (G-05), un véhicule sans conducteur non plus.
 #[allow(clippy::type_complexity)]
 fn tireurs<'a>(
     catalogue: &Catalogue,
-    avaries: &crate::vehicules::Avaries,
+    (avaries, sans_conducteur): (&crate::vehicules::Avaries, &super::SansConducteur),
     unites: &'a mut Query<(&Unite, &Mobile, &Intention, &mut Feu, Option<&crate::sante::Sante>), Without<Aeronef>>,
     aeronefs: &'a mut Query<(&Aeronef, &Vol, &mut Feu), Without<Unite>>,
 ) -> Vec<Tireur<'a>> {
+    let muet = |n: u32| avaries.detruit(n) || sans_conducteur.0.contains(&n);
     let au_sol = unites
         .iter_mut()
-        .filter(|(u, .., sante)| sante.is_none_or(|s| s.peut_tirer()) && !avaries.detruit(u.numero))
+        .filter(|(u, .., sante)| sante.is_none_or(|s| s.peut_tirer()) && !muet(u.numero))
         .filter_map(|(u, m, intention, feu, sante)| {
             let ty = catalogue.unite(u.genre)?;
             Some(Tireur {
@@ -591,7 +652,7 @@ fn tireurs<'a>(
                 precision: sante.map_or(1.0, |s| s.precision),
                 vitesse_tourelle: ty.vehicule.as_ref().map_or(0.0, |v| v.vitesse_tourelle),
                 vue_de_nuit: ty.vue_de_nuit,
-                armes: ty.armes.iter().map(|d| (*d, None)).collect(),
+                armes: ty.armes.iter().enumerate().map(|(k, d)| (k, *d, None)).collect(),
                 feu,
             })
         });
@@ -606,11 +667,10 @@ fn tireurs<'a>(
             precision: 1.0,
             vitesse_tourelle: 0.0,
             vue_de_nuit: ty.vue_de_nuit,
-            armes: ty.armes.iter().map(|x| (x.dotation, Some((v.cap + x.axe, x.ouverture)))).collect(),
+            armes: (0..).zip(&ty.armes).map(|(k, x)| (k, x.dotation, Some((v.cap + x.axe, x.ouverture)))).collect(),
             feu,
         })
     }));
-    liste.sort_unstable_by_key(|t| t.numero);
     liste
 }
 
@@ -628,18 +688,28 @@ fn ecrire(mut feu: Mut<Feu>, f: Feu) {
     }
 }
 
-/// Tirs de ce tick, unités et aéronefs armés par numéro croissant, armes dans l'ordre du
+/// Cap d'une tourelle au tick suivant : elle tourne de `tourelle` vers `voulu`, à `vitesse` (rad/s ; 0 : elle est fixe).
+fn tourner(tourelle: f32, voulu: f32, vitesse: f32) -> f32 {
+    if vitesse <= 0.0 {
+        return tourelle;
+    }
+    let pas = vitesse * DT;
+    (tourelle + ecart_angle(tourelle, voulu).clamp(-pas, pas)).rem_euclid(std::f32::consts::TAU)
+}
+
+/// Tirs de ce tick, unités, passagers et aéronefs armés par numéro croissant, armes dans l'ordre du
 /// catalogue.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn tirer(
-    (tick, catalogue, avaries): (Res<Tick>, Res<Catalogue>, Res<crate::vehicules::Avaries>),
+    (tick, catalogue): (Res<Tick>, Res<Catalogue>),
+    (avaries, sans_conducteur): (Res<crate::vehicules::Avaries>, Res<super::SansConducteur>),
     (scenario, horloge, meteo): (Res<ScenarioEnCours>, Res<Horloge>, Res<Meteo>),
     actives: Res<TilesActives>,
     terrains: Query<&TileActive>,
     zombies: Query<&Zombies>,
     mut unites: Query<(&Unite, &Mobile, &Intention, &mut Feu, Option<&crate::sante::Sante>), Without<Aeronef>>,
     mut aeronefs: Query<(&Aeronef, &Vol, &mut Feu), Without<Unite>>,
-    toutes: Query<(&Unite, &Mobile)>,
+    (toutes, mut passagers): (Query<(&Unite, &Mobile)>, Query<Passager, SansPlace>),
     mut en_vol: ResMut<CoupsEnVol>,
     mut tirs: MessageWriter<TirEffectue>,
 ) {
@@ -648,7 +718,9 @@ pub fn tirer(
     let preparation = crate::mesure!("tirer:preparation");
     // Fantassins amis, armés ou non : la sécurité de tir des obus.
     let amis = Amis::new(toutes.iter().filter(|(u, _)| !catalogue.est_vehicule(u.genre)).map(|(_, m)| m.pos));
-    let liste = tireurs(&catalogue, &avaries, &mut unites, &mut aeronefs);
+    let mut liste = tireurs(&catalogue, (&avaries, &sans_conducteur), &mut unites, &mut aeronefs);
+    liste.extend(passagers_qui_tirent(&catalogue, &avaries, &toutes, &mut passagers));
+    liste.sort_unstable_by_key(|t| t.numero);
     drop(preparation);
     let mut grille: Option<Grille> = None;
     let mut index = IndexZombies::default();
@@ -666,7 +738,7 @@ pub fn tirer(
         let vue = (*vues.entry(pos.tile).or_insert_with(|| ciel.conditions(pos.tile)), vue_de_nuit);
         // Cap voulu pour la tourelle, donné par la première arme en tourelle qui cherche.
         let mut voulu: Option<f32> = None;
-        for (k, &(dot, secteur)) in armes.iter().enumerate() {
+        for &(k, dot, secteur) in &armes {
             let (Some(arme), Some(e)) = (catalogue.arme(dot.arme), f.armes.get_mut(k)) else { continue };
             // Artillerie : sur ordre seulement ([`tirer_indirect`]) ; une lance vise le feu ([`super::lances`]).
             if arme.indirect.is_some() || arme.lance() {
@@ -789,13 +861,8 @@ pub fn tirer(
                 }
             }
         }
-        // La tourelle tourne vers la cible, à sa vitesse.
-        if let Some(c) = voulu
-            && vitesse_tourelle > 0.0
-        {
-            let d = ecart_angle(f.tourelle, c);
-            let pas = vitesse_tourelle * DT;
-            f.tourelle = (f.tourelle + d.clamp(-pas, pas)).rem_euclid(std::f32::consts::TAU);
+        if let Some(c) = voulu {
+            f.tourelle = tourner(f.tourelle, c, vitesse_tourelle);
         }
         ecrire(feu, f);
     }
@@ -908,6 +975,7 @@ pub fn demander_munitions(
                     portee: 0.0,
                     pos,
                     ressource: x.ressource,
+                    secours: None,
                     quantite: manque as f32,
                 });
             }
@@ -985,7 +1053,6 @@ pub fn tirer_dedans(
         for (k, dot) in ty.armes.iter().enumerate() {
             let Some(arme) = catalogue.arme(dot.arme) else { continue };
             let Some(mi) = feu.armes.get(k).and_then(EtatArme::chargee) else { continue };
-            let balle = |x: &MunitionArme| x.rayon_effet <= 0.0 && !x.incendiaire && x.extinction.is_none();
             if arme.indirect.is_some() || !arme.munitions.get(mi).is_some_and(balle) {
                 continue;
             }

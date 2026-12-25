@@ -26,12 +26,15 @@
 //!   contournent par des champs de distance ([`super::champs`], P-03).
 //! - **Contact** (phase Combat) : un zombie à moins de son rayon de contact
 //!   mord ([`Morsure`]) ; l'humain mordu devient zombie après le délai de
-//!   zombification ([`Zombification`], relevé en phase Nettoyage).
+//!   zombification ([`Zombification`], relevé en phase Nettoyage). Un véhicule ouvert
+//!   à l'arrêt laisse mordre ses occupants : une fois par seconde, chaque zombie contre
+//!   sa caisse en mord un.
 
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
+use beta1_common::emprise::Emprise;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::tile::sections::GRID;
 
@@ -399,39 +402,54 @@ pub fn pas_de_chasse(z: &mut Zombie, tz: &crate::catalogue::TypeZombie, tile: Ti
     Some([v[0] / d, v[1] / d])
 }
 
-/// Contacts : pour chaque unité, dans l'ordre des numéros, le premier zombie à
-/// portée de morsure (tile de l'unité et tiles voisines).
+/// Types des zombies à portée de morsure d'une proie qui tient dans `rayon` m autour de `centre` ; `distance` : d'un point
+/// à elle. Sa tile d'abord, puis les voisines.
+fn au_contact<'a>(
+    (catalogue, actives, tiles): (&'a Catalogue, &'a TilesActives, &'a Query<&Zombies>),
+    (centre, rayon): (Pos, f32),
+    distance: impl Fn(Pos) -> f32 + 'a,
+) -> impl Iterator<Item = IdZombie> + 'a {
+    let portee = rayon + catalogue.zombies().iter().map(|z| z.rayon_contact).fold(0.0f32, f32::max);
+    let mut voisines = vec![centre.tile];
+    for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)] {
+        let t = TileId { ix: centre.tile.ix + dx, iy: centre.tile.iy + dy };
+        let c = Pos { tile: t, local: [0.0; 2] }.vector_to(centre);
+        if c[0].abs() < 500.0 + portee && c[1].abs() < 500.0 + portee {
+            voisines.push(t);
+        }
+    }
+    let peuplees = voisines.into_iter().filter_map(move |t| Some((t, tiles.get(*actives.0.get(&t)?).ok()?)));
+    peuplees.flat_map(|(tile, z)| z.liste.iter().map(move |z| (Pos { tile, local: z.local }, z.genre))).filter_map(
+        move |(p, genre)| (distance(p) < catalogue.zombies()[usize::from(genre.0)].rayon_contact).then_some(genre),
+    )
+}
+
+/// Contacts, dans l'ordre des numéros : pour chaque unité à pied, le premier zombie à portée de morsure ; une fois par
+/// seconde, pour chaque véhicule ouvert, tous ceux qui sont contre lui (SYSTEMES.md) : aux unités de voir s'il roule, et
+/// qui est mordu à bord.
 pub fn contacts(
-    catalogue: Res<Catalogue>,
+    (tick, catalogue): (Res<Tick>, Res<Catalogue>),
     actives: Res<TilesActives>,
     unites: Query<(&Unite, &Mobile), Without<crate::unites::Dedans>>,
     tiles: Query<&Zombies>,
     mut morsures: MessageWriter<Morsure>,
 ) {
-    let rayon = catalogue.zombies().iter().map(|z| z.rayon_contact).fold(0.0f32, f32::max);
+    let seconde = tick.0.is_multiple_of(super::batiments::PERIODE);
+    let monde = (&*catalogue, &*actives, &tiles);
     // Les humains entrés dans un bâtiment ne sont pas mordus devant la porte : les zombies
     // y entrent ([`super::batiments`]).
-    let mut liste: Vec<(u32, Pos)> = unites.iter().map(|(u, m)| (u.numero, m.pos)).collect();
-    liste.sort_unstable_by_key(|x| x.0);
-    for (numero, p) in liste {
-        let mut voisines = vec![p.tile];
-        for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)] {
-            let t = TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy };
-            let c = Pos { tile: t, local: [0.0; 2] }.vector_to(p);
-            if c[0].abs() < 500.0 + rayon && c[1].abs() < 500.0 + rayon {
-                voisines.push(t);
-            }
-        }
-        let mordeur = voisines.iter().find_map(|t| {
-            let z = tiles.get(*actives.0.get(t)?).ok()?;
-            z.liste.iter().find_map(|zombie| {
-                let tz = &catalogue.zombies()[zombie.genre.0 as usize];
-                let d = Pos { tile: *t, local: zombie.local }.distance(p);
-                (d < tz.rayon_contact).then_some(zombie.genre)
-            })
-        });
-        if let Some(genre) = mordeur {
-            morsures.write(Morsure { unite: numero, genre });
+    let mut liste: Vec<(&Unite, &Mobile)> = unites.iter().collect();
+    liste.sort_unstable_by_key(|x| x.0.numero);
+    for (u, m) in liste {
+        let morsure = |genre| Morsure { unite: u.numero, genre };
+        let Some(v) = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()) else {
+            morsures.write_batch(au_contact(monde, (m.pos, 0.0), |p| p.distance(m.pos)).next().map(morsure));
+            continue;
+        };
+        if seconde && v.ouvert.is_some() {
+            let cap = beta1_common::protocol::cap_octet(m.cap);
+            let caisse = Emprise::new(m.pos, cap, v.longueur, v.largeur);
+            morsures.write_batch(au_contact(monde, (m.pos, v.longueur), |p| caisse.distance(p)).map(morsure));
         }
     }
 }
