@@ -1,0 +1,17 @@
+#:schema ../../../schema/objet.schema.json
+# Équipe sanitaire à pied (D-01) : le groupe sanitaire sans son camion, pour les corps.
+[formation]
+echelon = "equipe"
+membres = [
+  "equipier-sanitaire",
+  "equipier-sanitaire",
+  "equipier-sanitaire",
+  "equipier-sanitaire",
+  "equipier-sanitaire",
+  "equipier-sanitaire",
+]
+
+# Des colons mobilisés, en un jour (G-06, A-18) : hypothèse, à régler en tests de jeu (D-06).
+[formation.instruction]
+duree = 24.0
+depuis = ["milicien", "ouvrier"]

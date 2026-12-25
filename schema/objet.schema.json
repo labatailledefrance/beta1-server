@@ -212,6 +212,19 @@
       ]
     },
     {
+      "description": "Camps d'entraînement (G-06) : un objet de ce genre, dès qu'une formation s'instruit.",
+      "type": "object",
+      "properties": {
+        "camps": {
+          "$ref": "#/$defs/Camps"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "camps"
+      ]
+    },
+    {
       "description": "Essence d'arbre : ses modèles, le souffle qui l'abat (B-04, G-05).",
       "type": "object",
       "properties": {
@@ -1268,6 +1281,47 @@
       "required": [
         "munition",
         "precision"
+      ]
+    },
+    "Camps": {
+      "description": "Camps d'entraînement : lesquels des lieux de la carte en sont, et la garnison qui les tient (LOCATIONS).\nSans elle, l'instruction s'arrête, et reprend quand elle revient.",
+      "type": "object",
+      "properties": {
+        "garnison": {
+          "description": "Garnison du génie : au moins ce nombre d'unités de `unites_garnison` dans l'emprise.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 1000,
+          "minimum": 0
+        },
+        "lieux": {
+          "description": "Leurs noms, exactement ceux des lieux de la carte.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rayon": {
+          "description": "Rayon de leur emprise autour du lieu (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 10.0
+        },
+        "unites_garnison": {
+          "description": "Types d'unités qui comptent pour la garnison (identifiants d'objets `unite`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "lieux",
+        "rayon",
+        "garnison",
+        "unites_garnison"
       ]
     },
     "CategorieConstruction": {
@@ -2427,6 +2481,17 @@
           "description": "Échelon.",
           "$ref": "#/$defs/Echelon"
         },
+        "instruction": {
+          "description": "Comment on l'instruit dans un camp d'entraînement (G-06) ; absente : pas en cours de partie.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Instruction"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "membres": {
           "description": "Membres directs (identifiants d'objets `unite`), son commandement, dans l'ordre de\ncommandement ; vide : le chef de sa première subordonnée la commande.",
           "type": "array",
@@ -3061,6 +3126,39 @@
         "portee",
         "fumee",
         "moral"
+      ]
+    },
+    "Instruction": {
+      "description": "Instruction d'une formation dans un camp d'entraînement : qui peut la suivre, et combien de temps.",
+      "type": "object",
+      "properties": {
+        "depuis": {
+          "description": "Types d'unités qui peuvent la suivre, à pied (identifiants d'objets `unite`).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "duree": {
+          "description": "Durée (h).",
+          "type": "number",
+          "format": "double",
+          "maximum": 2000.0,
+          "minimum": 0.01
+        },
+        "experience": {
+          "description": "Expérience qu'une unité doit déjà avoir (A-18) ; 0 par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 1.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "duree",
+        "depuis"
       ]
     },
     "Inventaire": {

@@ -10,7 +10,6 @@ use std::path::Path;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::lieux::{CATEGORIES, Lieu, Lieux};
 use beta1_common::protocol::{Consigne, Demande, EtatVote, GenreAlerte, PhaseVol};
 use beta1_server::aeronefs::pont::SurPont;
 use beta1_server::aeronefs::{Aeronef, Emport, OrdreVol, Vol};
@@ -100,10 +99,7 @@ fn monde(garnison: bool) -> App {
 
 fn monde_a(garnison: bool, threads: usize) -> App {
     let publication = commun::ouvrir(&[&[T]]);
-    let categorie = CATEGORIES.iter().position(|c| *c == "ctm").unwrap() as u8;
-    let lieux = Lieux::new(vec![Lieu { categorie, pos: ctm(), nom: "CTM de Rosnay".into() }]).unwrap();
-    let octets = lieux.encode(|b| ruzstd::encoding::compress_to_vec(b, ruzstd::encoding::CompressionLevel::Fastest));
-    std::fs::write(publication.racine.join("lieux.bin"), octets).unwrap();
+    commun::ecrire_lieux(&publication.racine, "ctm", &[("CTM de Rosnay", ctm())]);
     let m = Monde::new(catalogue(garnison), Some(publication), "officiel").unwrap();
     let mut a = app::app(m, threads, false);
     app::avancer_de(&mut a, 60);

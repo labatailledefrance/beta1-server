@@ -1,0 +1,10 @@
+#:schema ../../../schema/objet.schema.json
+# Équipe de télépilotes à pied (D-01) : le groupe sans son véhicule.
+[formation]
+echelon = "equipe"
+membres = ["telepilote", "telepilote"]
+
+# Deux jours (G-06, A-18) : hypothèse, à régler en tests de jeu (D-06).
+[formation.instruction]
+duree = 48.0
+depuis = ["fusilier", "milicien", "operateur-radio-jtac"]

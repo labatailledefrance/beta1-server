@@ -30,7 +30,8 @@ use crate::sante::{Blessure, Sante};
 use crate::unites::combat::Feu;
 use crate::unites::depannage::depannage;
 use crate::unites::{
-    ABord, Etape, EtapeAppro, EtapeCorps, EtapeDepannage, EtapeRavitaillement, EtapeTravail, Mobile, Ordre, Unite,
+    ABord, Eleve, Etape, EtapeAppro, EtapeCorps, EtapeDepannage, EtapeRavitaillement, EtapeTravail, Mobile, Ordre,
+    Unite, part_faite,
 };
 use crate::vehicules::atelier::Reparations;
 use crate::vehicules::{Avaries, Carburant};
@@ -232,6 +233,7 @@ type VueUnite = (
     Option<&'static Carburant>,
     Option<&'static Feu>,
     Option<&'static Sante>,
+    Option<&'static Eleve>,
 );
 
 type VueAeronef = (
@@ -270,7 +272,7 @@ fn observer(
     let mut actions: Vec<(Pos, ActionVue)> = Vec::new();
     let mut zones: BTreeMap<u64, Pos> = BTreeMap::new();
 
-    for (u, m, ordre, cargaison, carburant, feu, sante) in &unites {
+    for (u, m, ordre, cargaison, carburant, feu, sante, eleve) in &unites {
         use GenreAction::*;
         let ty = catalogue.unite(u.genre);
         let vehicule = ty.and_then(|x| x.vehicule.as_ref());
@@ -298,7 +300,8 @@ fn observer(
         };
         let repare = reparations.part(u.numero, avaries.perte(u.numero)).map(|p| (Reparation, part(1.0 - p, 1.0)));
         let niveaux = plein.map(|p| (Carburant, p)).or(munitions.map(|p| (Munitions, p)));
-        let action = travail.or(soins).or(repare).or(niveaux);
+        let instruction = part_faite(&catalogue, ordre, eleve).map(|p| (Instruction, part(1.0 - p, 1.0)));
+        let action = travail.or(instruction).or(soins).or(repare).or(niveaux);
         if let Some((genre, part)) = action {
             actions.push((m.pos, ActionVue { numero: u.numero, genre, part }));
         }

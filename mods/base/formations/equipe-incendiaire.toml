@@ -1,0 +1,10 @@
+#:schema ../../../schema/objet.schema.json
+# Équipe de spécialistes incendiaires à pied (D-01).
+[formation]
+echelon = "equipe"
+membres = ["specialiste-incendiaire", "specialiste-incendiaire", "specialiste-incendiaire"]
+
+# Des fantassins ou des sapeurs, en un jour (G-06, A-18) : hypothèse, à régler en tests de jeu (D-06).
+[formation.instruction]
+duree = 24.0
+depuis = ["fusilier", "mitrailleur", "sapeur"]

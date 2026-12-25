@@ -1,0 +1,10 @@
+#:schema ../../../schema/objet.schema.json
+# Équipe antichar à pied (D-01) : elle double un groupe de combat.
+[formation]
+echelon = "equipe"
+membres = ["grenadier-antichar", "grenadier-antichar", "grenadier-antichar"]
+
+# Des fantassins, en un jour (G-06, A-18) : hypothèse, à régler en tests de jeu (D-06).
+[formation.instruction]
+duree = 24.0
+depuis = ["fusilier", "mitrailleur"]

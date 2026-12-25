@@ -1,0 +1,10 @@
+#:schema ../../../schema/objet.schema.json
+# Équipe radio à pied (D-01) : le groupe de transmissions sans son véhicule.
+[formation]
+echelon = "equipe"
+membres = ["operateur-radio-jtac", "operateur-radio-jtac", "operateur-radio-jtac"]
+
+# Deux jours (G-06, A-18) : hypothèse, à régler en tests de jeu (D-06).
+[formation.instruction]
+duree = 48.0
+depuis = ["fusilier", "milicien", "telepilote"]

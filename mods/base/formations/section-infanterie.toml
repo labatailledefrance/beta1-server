@@ -6,3 +6,8 @@
 echelon = "section"
 subordonnees = [{ formation = "groupe-de-combat", nombre = 3 }]
 ecart = 40.0
+
+# D'un coup, ses trois groupes et son organisation (G-06, A-18) : même durée qu'un groupe.
+[formation.instruction]
+duree = 24.0
+depuis = ["milicien"]

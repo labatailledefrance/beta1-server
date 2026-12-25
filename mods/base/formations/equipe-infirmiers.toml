@@ -1,0 +1,10 @@
+#:schema ../../../schema/objet.schema.json
+# Équipe d'infirmiers de combat (D-01) : un pour chaque section, ou un hôpital de campagne.
+[formation]
+echelon = "equipe"
+membres = ["infirmier", "infirmier"]
+
+# Trois jours : on y apprend à stabiliser un blessé grave (G-06, A-18) : hypothèse, à régler en tests de jeu (D-06).
+[formation.instruction]
+duree = 72.0
+depuis = ["equipier-sanitaire", "fusilier", "milicien"]

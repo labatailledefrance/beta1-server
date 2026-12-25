@@ -259,6 +259,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::Gravats(_)
             | Objet::Crateres(_)
             | Objet::Colons(_)
+            | Objet::Camps(_)
             | Objet::Essence(_)
             | Objet::Peuplement(_)
             | Objet::Emballages(_)
@@ -417,15 +418,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         let Objet::Bombe(b) = &lu.objet else { continue };
         let Some(x) = b.nucleaire.as_ref().and_then(|n| n.balistique.as_ref()) else { continue };
         let Ok(i) = bombes.binary_search_by(|t| t.id.as_str().cmp(id)) else { continue };
-        let mut ids = Vec::with_capacity(x.unites_garnison.len());
-        for nom in &x.unites_garnison {
-            match unites.binary_search_by(|u: &TypeUnite| u.id.as_str().cmp(nom)) {
-                Ok(k) => ids.push(IdUnite(k as u16)),
-                Err(_) => erreurs.ajouter(&lu.chemin, format!("unites_garnison « {nom} » : aucune unité de ce nom")),
-            }
-        }
-        ids.sort_unstable();
-        ids.dedup();
+        let ids = types_unites(&unites, &x.unites_garnison, "unites_garnison", &lu.chemin, &mut erreurs);
         if let Some(b) = bombes[i].nucleaire.as_mut().and_then(|n| n.balistique.as_mut()) {
             b.ctm.unites = ids;
         }
@@ -476,7 +469,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     let regiments = compiler_regiments(&objets);
     let formations = compiler_formations(&objets, &unites, &mut erreurs);
     let sante = compiler_sante(&objets, &ressources, racine, &mut erreurs);
-    let regles = regles::compiler(&objets, &ressources, racine, &mut erreurs);
+    let regles = regles::compiler(&objets, (&ressources, &unites), racine, &mut erreurs);
     let (essences, peuplements) = arbres::compiler(&objets, &mut erreurs);
     let manges = (sante.as_ref(), regles.colons.as_ref());
     verifier_inventaires(&objets, &unites, (&ressources, &armes), manges, &mut erreurs);
@@ -684,6 +677,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         gravats: regles.gravats,
         crateres: regles.crateres,
         colons: regles.colons,
+        camps: regles.camps,
         essences,
         peuplements,
         textes,
@@ -759,6 +753,10 @@ fn compiler_formations(
             elements,
             ecart: f.ecart as f32,
             numerotee: f.numerotee,
+            instruction: f
+                .instruction
+                .as_ref()
+                .map(|i| i.compiler(types_unites(unites, &i.depuis, "instruction.depuis", chemin, erreurs))),
         });
     }
     // Effectifs, du plus petit échelon au plus grand.
@@ -777,7 +775,32 @@ fn compiler_formations(
             effectifs[k] = n.min(u64::from(MAX_EFFECTIF_FORMATION) + 1);
         }
     }
+    verifier_instructions(&formations, unites, &lus, erreurs);
     formations
+}
+
+/// On instruit des hommes, pas des véhicules (G-06) : ni parmi ceux qui suivent l'instruction, ni dans la
+/// formation qui en sort, ses subordonnées comprises (d'échelons décroissants : pas de cycle).
+fn verifier_instructions(
+    formations: &[TypeFormation],
+    unites: &[TypeUnite],
+    lus: &[(&String, &objets::Formation, &Path)],
+    erreurs: &mut Erreurs,
+) {
+    let a_pied = |u: &IdUnite| unites[usize::from(u.0)].a_pied();
+    for (f, (_, _, chemin)) in formations.iter().zip(lus) {
+        let Some(i) = &f.instruction else { continue };
+        if !i.depuis.iter().all(a_pied) {
+            erreurs.ajouter(chemin, "instruction.depuis : des unités à pied seulement");
+        }
+        let mut a_voir = vec![f];
+        while let Some(x) = a_voir.pop() {
+            if !x.membres.iter().all(a_pied) {
+                erreurs.ajouter(chemin, format!("instruction : « {} » a des véhicules", x.id));
+            }
+            a_voir.extend(x.elements.iter().map(|e| &formations[usize::from(e.modele.0)]));
+        }
+    }
 }
 
 /// Ressources, par identifiant croissant.
@@ -817,12 +840,14 @@ fn compiler_regiments(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Regi
 
 /// Chaque objet a son nom affiché ; sauf les styles, le marquage, les grands ouvrages et le mobilier, de
 /// l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; les règles (marée,
-/// santé, feu, gravats, cratères, colons) ; et les arbres, que le jeu ne nomme pas.
+/// santé, feu, gravats, cratères, colons, camps) ; et les arbres, que le jeu ne nomme pas.
 fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
     for ((genre, id), lu) in objets {
         let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "mobilier");
-        let regle =
-            matches!(*genre, "surcharge_maree" | "sante" | "feu" | "gravats" | "crateres" | "colons" | "emballages");
+        let regle = matches!(
+            *genre,
+            "surcharge_maree" | "sante" | "feu" | "gravats" | "crateres" | "colons" | "camps" | "emballages"
+        );
         if affichage || regle || matches!(*genre, "essence" | "peuplement") {
             continue;
         }
@@ -831,6 +856,26 @@ fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSe
             erreurs.ajouter(&lu.chemin, format!("texte « {cle} » absent des fichiers {LOCALES}/{LANGUE}/*.ftl"));
         }
     }
+}
+
+/// Types d'unités par identifiant, triés, sans doublon ; une erreur sur le fichier pour chacun qui manque.
+fn types_unites(
+    unites: &[TypeUnite],
+    noms: &[String],
+    champ: &str,
+    chemin: &Path,
+    erreurs: &mut Erreurs,
+) -> Vec<IdUnite> {
+    let mut ids = Vec::with_capacity(noms.len());
+    for nom in noms {
+        match unites.binary_search_by(|u| u.id.as_str().cmp(nom)) {
+            Ok(k) => ids.push(IdUnite(k as u16)),
+            Err(_) => erreurs.ajouter(chemin, format!("{champ} « {nom} » : aucune unité de ce nom")),
+        }
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    ids
 }
 
 /// Ressource par identifiant ; une erreur sur le fichier sinon.
