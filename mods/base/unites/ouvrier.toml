@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+# Ouvrier du génie civil (documentation/game-elements/units/soutien/equipes-genie-civil.md) : un colon
+# mobilisé (A-18). Il bâtit tout ce que bâtit un sapeur, sans arme. Valeurs de départ : celles du fusilier,
+# un peu moins vite, à régler en tests de jeu (D-06).
+[unite]
+itineraire = "pieton"
+vitesse_marche = 1.4
+vitesse_course = 3.0
+modele = "ouvrier"
+civil = true
+
+# Inventaire (D-05) : deux repas de vivres frais, 4 L d'eau, un pansement. À vérifier.
+[unite.inventaire]
+porte = { masse = 12.0, volume = 15.0 }
+sac_a_dos = { masse = 15.0, volume = 30.0 }
+rations = 2.0
+eau = 4.0
+materiel_medical = 0.2

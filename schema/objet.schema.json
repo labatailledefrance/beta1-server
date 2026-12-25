@@ -1664,7 +1664,7 @@
           "minimum": 0.0
         },
         "remise": {
-          "description": "Remise en état (B-05) : bâtie, elle comble les cratères dont le centre est sous son\nemprise, répare les ponts qu'elle touche ou en dégage les gravats, puis disparaît ; un seul\nniveau.",
+          "description": "Remise en état (B-05) : bâtie, elle comble les cratères dont le centre est sous son\nemprise, répare les ponts qu'elle touche, en dégage les gravats ou relève la mairie en ruine\ndont elle couvre la porte, puis disparaît ; un seul niveau.",
           "anyOf": [
             {
               "$ref": "#/$defs/RemiseConstruction"
@@ -5295,6 +5295,11 @@
           "description": "Déblaiement des gravats d'un bâtiment effondré (B-02).",
           "type": "string",
           "const": "gravats"
+        },
+        {
+          "description": "Reconstruction d'une mairie en ruine, devant sa porte.",
+          "type": "string",
+          "const": "mairie"
         }
       ]
     },
@@ -6058,6 +6063,11 @@
           "items": {
             "$ref": "#/$defs/ArmeUnite"
           }
+        },
+        "civil": {
+          "description": "Civil (A-18), un fantassin : un colon mobilisé, ouvrier ou milicien. Il mange les vivres de l'objet\n`colons`, pas des rations ; une formation toute de civils se lève parmi les colons.",
+          "type": "boolean",
+          "default": false
         },
         "experience": {
           "description": "Expérience au départ, dans [0, 1] (A-18) ; 0 par défaut.",

@@ -1,0 +1,24 @@
+#:schema ../../../schema/objet.schema.json
+# Reconstruction d'une mairie (documentation/game-elements/locations/mairies.md) : posée devant la porte d'une
+# mairie brûlée ou effondrée, bâtie par le génie, militaire ou civil ; bâtie, la mairie se dresse de nouveau,
+# intacte, et son dépôt sert encore. C'est le seul bâtiment qui se relève (B-02). L'emprise est celle du
+# chantier devant la façade, pas celle du bâtiment. Dimensions, coût, effectif et durée : hypothèses (D-06).
+[construction]
+categorie = "soutien"
+longueur = 8.0
+largeur = 8.0
+hauteur = 0.3
+cout = { "acier" = 3000.0, "bois" = 5000.0, "materiaux-de-construction" = 20000.0 }
+batisseurs = ["ouvrier", "sapeur"]
+batisseurs_min = 8
+# min.
+duree = 90.0
+franchissable = true
+remise = "mairie"
+
+# Bâtie, elle disparaît aussitôt : rien ne l'entame.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 20000.0
+seuils = [30.0, 100.0]

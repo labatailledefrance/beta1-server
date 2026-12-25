@@ -20,7 +20,7 @@ use crate::app::{Tick, secondes};
 use crate::catalogue::Catalogue;
 use crate::tiles::publication::Publication;
 use crate::tiles::terrain::Obstacle;
-use crate::tiles::{Bloquer, Donnees};
+use crate::tiles::{Bloquer, Donnees, Fermeture};
 
 /// Délai entre un effondrement et la fermeture de ses cases (ticks).
 const ATTENTE: u64 = secondes(2);
@@ -71,8 +71,8 @@ pub fn tomber(
             None => calculer(donnees.0.as_deref(), cle.1, &ids, regles.etalement),
         };
         info!("tile ({}, {}) : gravats de {} bâtiments effondrés", cle.1.ix, cle.1.iy, ids.len());
-        let obstacle = Obstacle::des_gravats(&regles);
-        bloquer.write_batch(cases.into_iter().map(|(tile, cases)| Bloquer { tile, cases, obstacle, gravats: true }));
+        let par = Fermeture::Gravats(Obstacle::des_gravats(&regles));
+        bloquer.write_batch(cases.into_iter().map(|(tile, cases)| Bloquer { tile, cases, par }));
     }
 }
 

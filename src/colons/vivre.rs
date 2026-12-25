@@ -14,7 +14,7 @@ use beta1_common::catalogue::{IdRessource, ReglesColons, ReglesSante};
 use beta1_common::geo::Pos;
 use beta1_common::rng::{hash3, uniform};
 
-use super::{Cle, Colonies, Dossier, Mairies, Morts, PERIODE, phase};
+use super::{Cle, Colonies, Dossier, Leve, Mairies, Morts, PERIODE, phase};
 use crate::app::{ScenarioEnCours, Tick, secondes, ticks_de};
 use crate::catalogue::Catalogue;
 use crate::corps::Corps;
@@ -74,6 +74,16 @@ impl Colon {
     /// Un colon qui arrive, parti au tick `depuis` : le ventre plein, sans rien contre le froid.
     pub(super) fn neuf(numero: u32, depuis: u64) -> Colon {
         Colon { numero, maj: depuis, faim: 0.0, soif: 0.0, malade: None, equipement: 0 }
+    }
+
+    /// Il peut être mobilisé : un malade ne travaille pas (A-17).
+    pub(super) fn valide(&self) -> bool {
+        self.malade.is_none()
+    }
+
+    /// Il se lève pour devenir une unité (A-18), devant sa `porte`.
+    pub(super) fn leve(&self, porte: Pos) -> Leve {
+        Leve { porte, faim: self.faim, soif: self.soif, equipement: self.equipement }
     }
 
     /// Sa vie depuis sa dernière mise à jour ; rend s'il est encore en vie.

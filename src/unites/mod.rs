@@ -14,7 +14,8 @@
 //! position, l'unité y revient. Sans ordre, elle tient sa position (D-02).
 //!
 //! Les groupes du scénario sont déployés quand leur tile entre en service :
-//! chaque membre sur la case praticable à pied la plus proche du point donné.
+//! chaque membre sur la case praticable à pied la plus proche du point donné. Les colons mobilisés le sont
+//! devant leur porte ([`recrues`]).
 //!
 //! Un ordre `Rejoindre` passe par un [`Trajet`] : l'itinéraire est calculé en
 //! tâche de fond et repris à un tick fixé ([`trajet`]) ; l'unité suit ses pas
@@ -91,6 +92,7 @@ mod instantane;
 mod lances;
 pub mod manutention;
 pub mod maree;
+mod recrues;
 mod refuge;
 pub mod traitement;
 pub mod trajet;
@@ -98,7 +100,7 @@ pub mod travail;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{Colis, IdRessource, Remise};
+use beta1_common::catalogue::{Colis, IdRessource, Remise, TypeConstruction};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, Destination};
 
@@ -116,6 +118,7 @@ use beta1_common::catalogue::MAX_MUNITIONS_ARME as MAX_MUNITIONS;
 pub use colonne::{Colonne, Gabarit, ProchaineColonne};
 pub use combat::{Abattu, CoupsEnVol, Feu, TirEffectue, Tirs};
 pub use depannage::{Attelages, EtapeDepannage};
+pub use recrues::{Recrue, Recrutee};
 pub use trajet::{DELAI_CHEMIN, MAX_LANCEMENTS, Planifications, Trajet};
 
 /// Distance sous laquelle le point visé est atteint (m).
@@ -523,6 +526,7 @@ impl Plugin for UnitesPlugin {
         maree::brancher(app);
         flammes::brancher(app);
         lances::brancher(app);
+        recrues::brancher(app);
         // Les groupes à déployer viennent de l'organigramme du départ (posé par l'`App`).
         app.init_resource::<GroupesEnAttente>()
             .init_resource::<ProchaineUnite>()
@@ -923,27 +927,15 @@ fn appliquer_ordres(
             colonnes.0 += 1;
             colonnes.0
         });
-        let colonnes_carre = (a_pied.len() as f32).sqrt().ceil().max(1.0) as usize;
-        let ecart_formation = a_pied.iter().map(|&k| ecart(&catalogue, liste[k].1.genre)).fold(0.0f32, f32::max);
-        // Avec des véhicules, l'infanterie se forme derrière (au sud) : hors de leur file d'arrivée.
-        let recul = roulants
-            .iter()
-            .filter_map(|&k| Gabarit::de(&catalogue, liste[k].1.genre))
-            .map(|g| g.longueur / 2.0 + colonne::INTERVALLE)
-            .fold(0.0f32, f32::max);
-        let mut rang_a_pied = 0;
+        let genres = |rangs: &[usize]| rangs.iter().map(|&k| liste[k].1.genre).collect::<Vec<IdUnite>>();
+        let mut carre = colonne::Carre::new(&catalogue, &genres(&a_pied), &genres(&roulants));
         let zone = ZoneDeTravail::de(&o.consigne, &catalogue, &constructions);
         for (rang, k) in connues.into_iter().enumerate() {
             let vehicule = est_vehicule(&catalogue, liste[k].1.genre);
             let nouveau = match o.consigne {
                 Consigne::Tenir => Ordre::Tenir,
                 Consigne::Rejoindre { but } if vehicule => Ordre::Rejoindre { but },
-                Consigne::Rejoindre { but } => {
-                    let (c, l) = (rang_a_pied % colonnes_carre, rang_a_pied / colonnes_carre);
-                    rang_a_pied += 1;
-                    let dx = (c as f32 - (colonnes_carre - 1) as f32 / 2.0) * ecart_formation;
-                    Ordre::Rejoindre { but: but.offset([dx, -(l as f32) * ecart_formation - recul]) }
-                }
+                Consigne::Rejoindre { but } => Ordre::Rejoindre { but: carre.prochaine(but) },
                 Consigne::Embarquer { vehicule } => {
                     let Some((centre, rayon)) = abords(vehicule, &aeronefs, &vehicules) else { continue };
                     let angle = std::f32::consts::TAU * rang as f32 / n as f32;
@@ -1006,6 +998,7 @@ fn appliquer_ordres(
                 | Consigne::Transborder { .. }
                 | Consigne::Eteindre { .. }
                 | Consigne::Installer { .. }
+                | Consigne::Mobiliser { .. }
                 | Consigne::Armer { .. } => continue,
             };
             let (e, _, ordre, dedans, _) = &mut liste[k];
@@ -1329,8 +1322,8 @@ fn suivre_logistique(
 /// plus ouvert) tout de suite, ceux qui n'en ont pas une fois par seconde. Par numéro, parmi les
 /// chantiers ouverts de la zone, réparations et démontages compris : d'abord un chantier commencé
 /// sous son minimum, puis un sous le double de son minimum, puis un vide, le plus proche à chaque
-/// fois. Un déblaiement (B-02) attend qu'on puisse se tenir à côté : une ruine se dégage de proche
-/// en proche, depuis ses bords.
+/// fois. Un déblaiement (B-02) ou la reconstruction d'une mairie attend qu'on puisse se tenir à côté : une
+/// ruine se dégage de proche en proche, depuis ses bords.
 fn choisir_chantiers(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
@@ -1366,7 +1359,8 @@ fn choisir_chantiers(
         return;
     }
     a_choisir.sort_unstable_by_key(|x| x.0);
-    let deblaie = |c: &Construction| catalogue.construction(c.genre).is_some_and(|t| t.remise == Some(Remise::Gravats));
+    let ruine = |t: &TypeConstruction| matches!(t.remise, Some(Remise::Gravats | Remise::Mairie));
+    let deblaie = |c: &Construction| catalogue.construction(c.genre).is_some_and(ruine);
     let debout = |p: &Pos| praticable(&actives, &terrains, *p);
     let abordables: Vec<&(&Construction, Emprise)> =
         ouverts.iter().filter(|(c, e)| !deblaie(c) || e.places(ECART_PLACE).iter().any(debout)).collect();

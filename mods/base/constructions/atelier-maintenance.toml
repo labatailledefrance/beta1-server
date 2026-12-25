@@ -2,7 +2,7 @@
 # Atelier de maintenance (CONSTRUCTIONS.md, logistique et soutien ; SYSTEMES, véhicules) : un hangar
 # démontable et son outillage. Les véhicules endommagés qui se tiennent autour, à l'arrêt, y sont
 # réparés avec les pièces d'un dépôt ou d'un camion voisin ; les dépanneurs y ramènent les
-# immobilisés. Bâti par les sapeurs en attendant les ouvriers. Dimensions : celles du modèle ;
+# immobilisés. Bâti par les sapeurs et les ouvriers. Dimensions : celles du modèle ;
 # postes, rayon, coût et durée : hypothèses, à régler en tests de jeu (D-06).
 [construction]
 categorie = "soutien"
@@ -10,7 +10,7 @@ longueur = 20.0
 largeur = 15.0
 hauteur = 8.0
 cout = { "acier" = 5000.0, "materiaux-de-construction" = 4000.0, "pieces-detachees" = 500.0 }
-batisseurs = ["sapeur"]
+batisseurs = ["ouvrier", "sapeur"]
 batisseurs_min = 4
 # min.
 duree = 40.0

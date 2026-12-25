@@ -9,7 +9,7 @@ largeur = 0.86
 hauteur = 4.43
 cout = { "elements-en-beton-prefabriques" = 1.0 }
 # Pour l'instant sans engin de levage, qui viendra avec lui.
-batisseurs = ["sapeur"]
+batisseurs = ["ouvrier", "sapeur"]
 batisseurs_min = 2
 # min.
 duree = 2.0

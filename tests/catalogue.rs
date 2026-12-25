@@ -613,7 +613,7 @@ fn le_plein_d_un_soldat_tient_dans_son_inventaire() {
     let base = charger(&mods_du_depot(), &["base"]).unwrap();
     let u = base.unite(base.id_unite("fusilier").unwrap()).unwrap();
     let i = u.inventaire.unwrap();
-    let plein = u.charge(base.ressources(), base.armes(), base.sante(), &i.provisions);
+    let plein = u.charge(base.ressources(), base.armes(), (base.sante(), base.colons()), &i.provisions);
     // Sans son sac à dos, il n'emporterait pas tout.
     assert!(plein.tient_dans(i.place()) && !plein.tient_dans(i.porte), "{plein:?} dans {i:?}");
     let d = dossier();

@@ -36,16 +36,8 @@ pub fn base() -> Catalogue {
 /// un groupe de combat dans le quartier Saint-Martin (tiles d'essai des tests),
 /// sans tile sans zombie.
 pub fn brest() -> Catalogue {
-    let d = dossier();
-    std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
-    std::fs::create_dir_all(d.join("essai-brest/scenarios")).unwrap();
-    std::fs::write(
-        d.join("essai-brest/mod.toml"),
-        "id = \"essai-brest\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n",
-    )
-    .unwrap();
-    std::fs::write(
-        d.join("essai-brest/scenarios/officiel.toml"),
+    avec_scenario(
+        "essai-brest",
         r#"[scenario]
 graine = 2030
 densite_zombies = 1.0
@@ -59,8 +51,18 @@ y = 6837600.0
 membres = ["chef-de-groupe", "fusilier", "fusilier", "mitrailleur", "fusilier", "fusilier", "fusilier", "mitrailleur"]
 "#,
     )
-    .unwrap();
-    catalogue::charger(&d, &["base".to_owned(), "essai-brest".to_owned()]).unwrap()
+}
+
+/// Le mod `base`, et le mod d'essai `nom` dont le scénario `officiel` est `scenario` (TOML).
+pub fn avec_scenario(nom: &str, scenario: &str) -> Catalogue {
+    let d = dossier();
+    std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
+    let essai = d.join(nom);
+    std::fs::create_dir_all(essai.join("scenarios")).unwrap();
+    let modele = format!("id = \"{nom}\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n");
+    std::fs::write(essai.join("mod.toml"), modele).unwrap();
+    std::fs::write(essai.join("scenarios/officiel.toml"), scenario).unwrap();
+    catalogue::charger(&d, &["base".to_owned(), nom.to_owned()]).unwrap()
 }
 
 pub fn dossier() -> PathBuf {

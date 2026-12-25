@@ -374,7 +374,7 @@ fn voir_logistique(
     tick: Res<Tick>,
     cargaisons: (Query<(&Unite, &Cargaison)>, Query<(&Aeronef, &Cargaison)>),
     changees: Query<(), Changed<Cargaison>>,
-    depots: Query<&Depot>,
+    (depots, ruines): (Query<&Depot>, Res<crate::mairies::Ruines>),
     mut vue: ResMut<VueLogistique>,
 ) {
     let effectif = cargaisons.0.iter().len() + cargaisons.1.iter().len();
@@ -401,6 +401,7 @@ fn voir_logistique(
                 pos: if d.navire.is_some() { Pos { tile: d.pos.tile, local: [0.0; 2] } } else { d.pos },
                 rayon: d.rayon,
                 mairie: d.mairie,
+                ruine: ruines.mairies.get(&d.numero).map(|r| r.porte),
                 navire: d.navire,
                 fosse: d.traites.and_then(|x| Some(FosseVue { corps: x.corps, capacite: x.capacite? })),
                 stocks: lots_vus(&d.stocks, MAX_STOCKS_DEPOT),

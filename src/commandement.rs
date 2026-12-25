@@ -35,6 +35,8 @@
 //! **Parcours** ([`parcours`]) : des points de passage, une fois ou en boucle ; le chef envoie
 //! ses unités de l'un à l'autre par des `Rejoindre` ordinaires.
 //!
+//! Une formation peut aussi se lever en cours de partie, parmi les colons ([`levees`]).
+//!
 //! Les ordres passent ici avant les plugins des unités : le réseau et les réflexes écrivent des
 //! [`OrdreRecu`], ce plugin écrit des [`OrdreJoueur`] adressés à des unités, que les autres
 //! lisent. Les membres d'une formation sont les unités dont c'est la formation
@@ -55,6 +57,7 @@ use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::unites::{ABord, Mobile, OrdreJoueur, ReceptionOrdres, Unite};
 
+mod levees;
 pub mod parcours;
 
 use parcours::{ParcoursSuivis, Suites};
@@ -176,8 +179,8 @@ pub struct Organigramme {
     pub prochaine: u32,
     /// Unités à l'ordre propre : leur chef ne le remplace pas.
     pub propres: BTreeSet<u32>,
-    /// Unités mises à terre par un navire au tick d'avant (G-06), qui prendront la consigne de
-    /// leur formation : ici, et pas dans un message, pour survivre à un instantané.
+    /// Unités mises à terre par un navire (G-06) ou levées parmi les colons (A-18) au tick d'avant, qui
+    /// prendront la consigne de leur formation : ici, et pas dans un message, pour survivre à un instantané.
     pub arrivees: BTreeSet<u32>,
 }
 
@@ -214,6 +217,7 @@ pub fn durable(c: &Consigne) -> bool {
         | Consigne::Depanner { .. }
         | Consigne::Deteler
         | Consigne::Installer { .. }
+        | Consigne::Mobiliser { .. }
         | Consigne::Armer { .. } => false,
     }
 }
@@ -689,6 +693,10 @@ impl Plugin for CommandementPlugin {
                     .in_set(ReceptionOrdres)
                     .in_set(Decomposition),
             )
+            .add_systems(
+                FixedUpdate,
+                levees::lever.in_set(Phase::Entrees).after(ReceptionOrdres).after(crate::colons::Mobilisation),
+            )
             .add_systems(FixedUpdate, noter_arrivees.in_set(Phase::Nettoyage))
             .add_systems(FixedUpdate, voir.in_set(Phase::Sortie).in_set(VueSet).run_if(seconde_de_vue))
             .add_systems(FixedUpdate, parcours::montrer.in_set(Phase::Sortie).in_set(VueSet));
@@ -711,10 +719,15 @@ fn effectifs<'a>(unites: impl Iterator<Item = (&'a Unite, Option<&'a Mobile>)>) 
     (membres, positions)
 }
 
-/// Note les unités mises à terre à ce tick ; au suivant, au sol, elles suivent leur formation.
-fn noter_arrivees(mut lues: MessageReader<crate::navires::MiseATerre>, mut organigramme: ResMut<Organigramme>) {
-    if !lues.is_empty() {
-        organigramme.arrivees.extend(lues.read().map(|x| x.unite));
+/// Note les unités mises à terre et les recrues déployées à ce tick ; au suivant, au sol, elles suivent
+/// leur formation.
+fn noter_arrivees(
+    mut a_terre: MessageReader<crate::navires::MiseATerre>,
+    mut recrues: MessageReader<crate::unites::Recrutee>,
+    mut organigramme: ResMut<Organigramme>,
+) {
+    if !a_terre.is_empty() || !recrues.is_empty() {
+        organigramme.arrivees.extend(a_terre.read().map(|x| x.unite).chain(recrues.read().map(|x| x.unite)));
     }
 }
 
@@ -735,7 +748,7 @@ fn decomposer(
     let connues: BTreeSet<u32> = unites.iter().map(|(u, _)| u.numero).collect();
     let o = &mut *organigramme;
     let arrivees = std::mem::take(&mut o.arrivees);
-    // Mises à terre par un navire au tick d'avant (G-06) : elles suivent leur formation.
+    // Mises à terre, ou levées, au tick d'avant : elles suivent leur formation.
     if !arrivees.is_empty() {
         let mut par_formation: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
         for (u, _) in unites.iter().filter(|(u, _)| arrivees.contains(&u.numero)) {
@@ -753,6 +766,8 @@ fn decomposer(
         let premier_point = suivis.prendre(r, o, &membres, &mobiles, tick.0);
         let r = premier_point.as_ref().unwrap_or(r);
         match (&r.cible, &r.consigne) {
+            // Il s'adresse à des colons, pas à qui le reçoit : personne ne change d'ordre.
+            (_, c @ Consigne::Mobiliser { .. }) => sortie.push((Vec::new(), c.clone())),
             (Cible::Formation(n), Consigne::Detacher) => {
                 o.detacher(*n);
                 if let Some(f) = o.formations.get_mut(n) {

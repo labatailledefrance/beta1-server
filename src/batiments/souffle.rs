@@ -123,7 +123,7 @@ pub fn etat(perte: u8) -> u8 {
 }
 
 /// Bâtiments d'une tile, dans l'ordre de sa section (celui du client).
-pub(super) fn lire_batiments(p: Option<&crate::tiles::publication::Publication>, t: TileId) -> Vec<Building> {
+pub fn lire_batiments(p: Option<&crate::tiles::publication::Publication>, t: TileId) -> Vec<Building> {
     let Some(octets) = p.and_then(|p| p.lire(t).ok().flatten()) else { return Vec::new() };
     let Ok(tl) = tile::decode(&octets, true) else { return Vec::new() };
     match tl.section(SectionId::Buildings) {

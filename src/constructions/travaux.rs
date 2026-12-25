@@ -29,8 +29,9 @@ use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::corps::Corps;
 use crate::logistique::{Demandeur, Livraison, StocksATerre};
+use crate::mairies::Ruines;
 use crate::tiles::terrain::{Obstacle, centre_de_case};
-use crate::tiles::{Bloquer, Debloquer, TilesActives};
+use crate::tiles::{Bloquer, Debloquer, Fermeture, TilesActives};
 use crate::zombies::Zombies;
 
 /// Place d'un élément dans sa pile, au début du tick.
@@ -110,23 +111,25 @@ fn a_pied_d_oeuvre(t: &TypeConstruction, emprise: &Emprise, annonces: &[(IdUnite
 }
 
 /// Des zombies ou des corps (à évacuer avant de bâtir, A-16) sont dans l'emprise. Les corps pris
-/// sous des gravats n'arrêtent pas leur déblaiement : personne ne peut les y ramasser avant.
+/// sous des gravats n'arrêtent pas leur déblaiement, ni la reconstruction d'une mairie : personne ne peut les
+/// y ramasser avant. Celle-ci attend aussi que les zombies quittent sa ruine, où ses murs les prendraient.
 fn emprise_occupee(
     t: &TypeConstruction,
     emprise: &Emprise,
-    actives: &TilesActives,
-    zombies: &Query<&Zombies>,
+    (actives, zombies): (&TilesActives, &Query<&Zombies>),
     corps: &Corps,
+    ruines: &Ruines,
 ) -> bool {
-    let corps_genants = t.remise != Some(Remise::Gravats);
-    emprise.cases().iter().any(|(id, k)| {
-        actives
-            .0
-            .get(id)
-            .and_then(|&e| zombies.get(e).ok())
-            .is_some_and(|z| z.occupation.get(*k).is_some_and(|n| *n > 0))
-            || (corps_genants && corps.en(centre_de_case(*id, *k)) > 0)
-    })
+    let zombie = |(id, k): (TileId, usize)| {
+        let z = actives.0.get(&id).and_then(|&e| zombies.get(e).ok());
+        z.and_then(|z| z.occupation.get(k)).is_some_and(|n| *n > 0)
+    };
+    let corps_genants = !matches!(t.remise, Some(Remise::Gravats | Remise::Mairie));
+    let ruine = ruines.sous(emprise).filter(|_| t.remise == Some(Remise::Mairie));
+    let murs = ruine.and_then(|n| ruines.mairies.get(&n)).into_iter().flat_map(|r| &r.murs);
+    let mut dans_les_murs = murs.flat_map(|(id, cases)| cases.iter().map(|k| (*id, *k as usize)));
+    emprise.cases().into_iter().any(|c| zombie(c) || (corps_genants && corps.en(centre_de_case(c.0, c.1)) > 0))
+        || dans_les_murs.any(zombie)
 }
 
 /// Reçoit les matériaux, compte les bâtisseurs ([`Batisseur`]), fait avancer les ouvrages ; une
@@ -139,7 +142,7 @@ pub(super) fn travailler(
     catalogue: Res<Catalogue>,
     mut livraisons: MessageReader<Livraison>,
     actives: Res<TilesActives>,
-    (zombies, corps): (Query<&Zombies>, Res<Corps>),
+    (zombies, corps, ruines): (Query<&Zombies>, Res<Corps>, Res<Ruines>),
     (mut lus, mut occupes): (MessageReader<Batisseur>, MessageReader<Degager>),
     mut constructions: Query<&mut Construction>,
     (mut debloquer, mut bloquer): (MessageWriter<Debloquer>, MessageWriter<Bloquer>),
@@ -190,7 +193,7 @@ pub(super) fn travailler(
         // Emprise d'un chantier occupée (unités, zombies, corps) : examinée une fois par seconde.
         let occupee = ouvrage == Ouvrage::Batir
             && if examen {
-                occupes.contains(&c.numero) || emprise_occupee(t, &emprise, &actives, &zombies, &corps)
+                occupes.contains(&c.numero) || emprise_occupee(t, &emprise, (&actives, &zombies), &corps, &ruines)
             } else {
                 c.drapeaux & C_OCCUPEE != 0
             };
@@ -248,8 +251,7 @@ pub(super) fn travailler(
     bloquer.write_batch(a_bloquer.into_iter().map(|((tile, obstacle), cases)| Bloquer {
         tile,
         cases,
-        obstacle,
-        gravats: false,
+        par: Fermeture::Construction(obstacle),
     }));
 }
 

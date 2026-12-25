@@ -221,6 +221,15 @@ impl Terrain {
         }
     }
 
+    /// Un bâtiment effondré se dresse de nouveau sur les `cases`, comme dans la publication : ni gravats ni
+    /// passage.
+    pub fn relever(&mut self, cases: &[u32]) {
+        for &k in cases.iter().filter(|k| (**k as usize) < CELLS) {
+            self.changer(k, P_BATI);
+            self.opposer(k, |f| f.gravats = None);
+        }
+    }
+
     /// La case `k` est sous des gravats.
     pub fn ensevelie(&self, k: u32) -> bool {
         self.fermees.get(&k).is_some_and(|f| f.gravats.is_some())

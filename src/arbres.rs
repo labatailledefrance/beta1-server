@@ -32,7 +32,7 @@ use crate::etat::Inscrire;
 use crate::explosions::{Eclair, Effets};
 use crate::tiles::publication::Publication;
 use crate::tiles::terrain::{Obstacle, a_pied};
-use crate::tiles::{self, Bloquer, Donnees};
+use crate::tiles::{self, Bloquer, Donnees, Fermeture};
 
 /// Délai entre le passage du front au milieu d'une tile et la fermeture des cases sous ses arbres, au
 /// moins (ticks) : le temps qu'ils se couchent.
@@ -135,8 +135,8 @@ fn tomber(
         tile.souffles.extend(a.souffles);
         tile.version = tick.0;
         abattis.version = tick.0;
-        let Some(obstacle) = catalogue.gravats().map(Obstacle::des_gravats) else { continue };
-        bloquer.write_batch(a.cases.into_iter().map(|(tile, cases)| Bloquer { tile, cases, obstacle, gravats: true }));
+        let Some(par) = catalogue.gravats().map(|r| Fermeture::Gravats(Obstacle::des_gravats(r))) else { continue };
+        bloquer.write_batch(a.cases.into_iter().map(|(tile, cases)| Bloquer { tile, cases, par }));
     }
 }
 

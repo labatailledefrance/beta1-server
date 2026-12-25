@@ -76,8 +76,9 @@ use crate::catalogue::Catalogue;
 use crate::etat::{Inscrire, Rang, relever_entites, reprendre_entites};
 use crate::explosions::{Crateres, RemiseFaite};
 use crate::logistique::{Demande, Demandeur, RAYON_SOL, Service, StocksATerre};
+use crate::mairies::Ruines;
 use crate::tiles::terrain::{Obstacle, a_pied};
-use crate::tiles::{Bloquer, Debloquer, FermerLu, MiseEnService, TerrainsLus, TileActive, TilesActives};
+use crate::tiles::{Bloquer, Debloquer, FermerLu, Fermeture, MiseEnService, TerrainsLus, TileActive, TilesActives};
 use crate::unites::{OrdreJoueur, ProchaineUnite, ReceptionOrdres};
 
 /// Période des demandes de matériaux et de l'examen de l'emprise (ticks) : 1 s.
@@ -467,7 +468,7 @@ fn refermer(
     fermer_lus.write_batch(
         dans_les_lues
             .into_iter()
-            .map(|((tile, obstacle), cases)| FermerLu(Bloquer { tile, cases, obstacle, gravats: false })),
+            .map(|((tile, obstacle), cases)| FermerLu(Bloquer { tile, cases, par: Fermeture::Construction(obstacle) })),
     );
 }
 
@@ -616,6 +617,7 @@ fn poser(
     mut lus: MessageReader<OrdreJoueur>,
     (actives, tiles): (Res<TilesActives>, Query<&TileActive>),
     (crateres, routes, ponts): (Res<Crateres>, Res<crate::routes::Routes>, Res<crate::routes::ponts::Ponts>),
+    ruines: Res<Ruines>,
     existantes: Query<&Construction>,
     mut prochaine: ResMut<ProchaineUnite>,
     mut jugees: MessageWriter<PoseJugee>,
@@ -627,6 +629,7 @@ fn poser(
         Remise::Gravats => e.cases().iter().any(|(id, k)| {
             actives.0.get(id).and_then(|&x| tiles.get(x).ok()).is_some_and(|t| t.terrain.ensevelie(*k as u32))
         }),
+        Remise::Mairie => ruines.sous(e).is_some(),
     };
     let mut nouvelles: Vec<Construction> = Vec::new();
     for o in lus.read() {
@@ -685,9 +688,9 @@ fn juger<'a>(
         if !dessous {
             return Err(RefusChantier::Dessous);
         }
-    } else if !matches!(t.remise, Some(Remise::Pont | Remise::Gravats)) {
+    } else if !matches!(t.remise, Some(Remise::Pont | Remise::Gravats | Remise::Mairie)) {
         // Une réparation de pont se pose sur le tablier, au-dessus de l'eau ; un déblaiement, sur
-        // les gravats et ce qui les touche.
+        // les gravats et ce qui les touche ; la reconstruction d'une mairie, contre ses murs.
         let tient = emprise.cases().iter().all(|(id, k)| {
             actives.0.get(id).and_then(|&x| tiles.get(x).ok()).is_some_and(|tile| case_constructible(tile, *k))
         });
@@ -876,8 +879,7 @@ fn rouvrir<'a>(
     bloquer.write_batch(encore.into_iter().map(|((tile, obstacle), k)| Bloquer {
         tile,
         cases: k.into_iter().collect(),
-        obstacle,
-        gravats: false,
+        par: Fermeture::Construction(obstacle),
     }));
 }
 

@@ -70,7 +70,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{IdRegiment, IdRessource, IdUnite, Provisions, ReglesSante, TypeUnite};
+use beta1_common::catalogue::{IdRegiment, IdRessource, IdUnite, Provisions, ReglesSante, Repas, TypeUnite};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
     CASE_CORPS, CASES_CORPS, PROVISIONS_VUES, S_BLESSE, S_BLESSE_GUERRE, S_DEBANDADE, S_GRAVE, S_INAPTE, S_MALADE,
@@ -760,8 +760,9 @@ fn demander(
         let affectation = affectations.0.get(&u.numero).map(|x| x.1);
         let vide = Provisions::default();
         let emporte = if complete { plein(catalogue.unite(u.genre)) } else { vide };
+        let Some(repas) = catalogue.unite(u.genre).and_then(|t| catalogue.repas(t)) else { continue };
         for (k, (ressource, q)) in
-            manque(&r, s, &emporte, affectation.is_some()).par_ressource(&r).into_iter().enumerate()
+            manque(&r, s, &emporte, affectation.is_some()).par_ressource(&r, repas).into_iter().enumerate()
         {
             // L'opération puise ses soins au dépôt de l'hôpital.
             let pos = affectation.filter(|_| k >= 2).unwrap_or(m.pos);
@@ -1178,7 +1179,7 @@ fn une_personne(c: &Contexte, u: &Unite, ty: &TypeUnite, a: &Activite, s: &mut S
     let regiment = s.regiment.and_then(|x| c.catalogue.regiment(x));
     let (trait_moral, trait_debandade) = regiment.map_or((1.0, 1.0), |x| (x.moral, x.debandade));
     let resistance = 1.0 - r.resistance_xp * s.experience;
-    recevoir(c, u.numero, s);
+    recevoir(c, u.numero, c.catalogue.repas(ty), s);
     let (froid, chaleur) = abris::temps(c, u.numero, a, s);
     let pressant = besoins(c, a, chaleur, &plein(Some(ty)), s);
     let chef = c.chef_a_portee(u, a.pos);
@@ -1231,8 +1232,9 @@ fn une_personne(c: &Contexte, u: &Unite, ty: &TypeUnite, a: &Activite, s: &mut S
     suite
 }
 
-/// Livraisons reçues à ce tick, rangées dans son inventaire ; équipement contre le froid.
-fn recevoir(c: &Contexte, numero: u32, s: &mut Sante) {
+/// Livraisons reçues à ce tick, rangées dans son inventaire (ce qu'elle mange, en `repas`) ; équipement
+/// contre le froid.
+fn recevoir(c: &Contexte, numero: u32, repas: Option<Repas>, s: &mut Sante) {
     let r = &c.r;
     let recu = |ressource: IdRessource| c.recues.get(&(numero, ressource)).copied();
     if recu(r.vetements).is_some_and(|q| q >= 1.0) {
@@ -1245,7 +1247,7 @@ fn recevoir(c: &Contexte, numero: u32, s: &mut Sante) {
         s.chauffe = chauffe_jusqua(r, c.t, bois);
     }
     let p = &mut s.provisions;
-    p.rations += recu(r.ration).unwrap_or(0.0);
+    p.rations += repas.and_then(|x| Some(recu(x.ressource)? / x.quantite)).unwrap_or(0.0);
     p.eau += recu(r.eau).unwrap_or(0.0);
     p.medicaments += recu(r.medicaments).unwrap_or(0.0);
     p.materiel += recu(r.materiel).unwrap_or(0.0);

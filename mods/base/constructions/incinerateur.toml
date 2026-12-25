@@ -11,8 +11,8 @@ longueur = 8.0
 largeur = 4.0
 hauteur = 2.5
 cout = { "bois" = 500.0 }
-# Les équipes sanitaires, civiles ou de la brigade d'évacuation des corps ; viendront les ouvriers.
-batisseurs = ["equipier-sanitaire"]
+# Les équipes sanitaires, civiles ou de la brigade d'évacuation des corps, et les ouvriers.
+batisseurs = ["equipier-sanitaire", "ouvrier"]
 batisseurs_min = 2
 # min.
 duree = 15.0

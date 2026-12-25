@@ -25,7 +25,8 @@
 //!
 //! Un bâtiment brûlé ou effondré est **perdu** ([`BatimentPerdu`]) : les autres domaines y font
 //! mourir ceux qui y sont restés. On n'entre plus dans un bâtiment en feu ou perdu ([`habitable`]).
-//! Effondré, il laisse des gravats ([`effondrement`]).
+//! Effondré, il laisse des gravats ([`effondrement`]). Celui d'une mairie se rebâtit
+//! ([`BatimentRebati`]).
 
 use std::collections::BTreeMap;
 
@@ -57,6 +58,8 @@ pub const BRULE: u8 = 2;
 /// Durée du feu d'un bâtiment par classe (s ; classes de [`souffle::CLASSES`] : léger, bois,
 /// maçonnerie, béton, hangar, massif, ouvrage). Ordres de grandeur, à vérifier.
 const DUREES: [f32; 7] = [900.0, 2700.0, 4500.0, 7200.0, 2400.0, 9000.0, 0.0];
+/// Classe des constructions légères.
+const LEGER: u8 = 0;
 /// Classes qui s'effondrent en brûlant (les autres restent en carcasse).
 const EFFONDRE_EN_BRULANT: [bool; 7] = [true, true, false, false, true, false, false];
 /// Période des propagations (ticks) : 30 s.
@@ -160,6 +163,30 @@ impl BatimentPerdu {
     }
 }
 
+/// Un bâtiment perdu a été rebâti : au tick suivant, il est intact.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BatimentRebati {
+    /// Tile qui le possède.
+    pub tile: TileId,
+    /// Son identifiant.
+    pub batiment: u64,
+}
+
+/// Le bâtiment le plus proche de `p` parmi ceux que le feu connaît : ses murs à [`PANIER`] m au plus, et ni
+/// abri ni cabane.
+pub fn le_plus_proche(feux: &FeuxBatiments, p: Pos) -> Option<(TileId, u64)> {
+    let ecarts = |t: TileId, b: &BatimentsTile, j: usize| {
+        let d = p.distance(Pos { tile: t, local: b.centres[j] });
+        [(d - b.rayons[j]).max(0.0), d]
+    };
+    feux.autour(p)
+        .filter(|(_, b, j)| b.classes[*j] != LEGER)
+        .map(|(t, b, j)| (ecarts(t, b, j), (t, b.ids[j])))
+        .filter(|x| x.0[0] <= PANIER)
+        .min_by(|a, b| a.0[0].total_cmp(&b.0[0]).then(a.0[1].total_cmp(&b.0[1])).then(a.1.cmp(&b.1)))
+        .map(|x| x.1)
+}
+
 /// On peut entrer, ou rester, dans le bâtiment `id` de la tile `t` : ni en feu, ni brûlé, ni
 /// effondré.
 pub fn habitable(feux: &FeuxBatiments, degats: &Degats, t: TileId, id: u64) -> bool {
@@ -232,13 +259,19 @@ impl Degats {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FeuDesBatiments;
 
+/// Les gravats des effondrements ferment leurs cases (phase Nettoyage) : qui en ferme ou en rouvre d'autres
+/// à cette phase se range après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Effondrements;
+
 /// Plugin des bâtiments.
 pub struct BatimentsPlugin;
 
 impl Plugin for BatimentsPlugin {
     fn build(&self, app: &mut App) {
         app.inscrire_ressource::<Degats>("batiments.degats").inscrire_ressource::<FeuxBatiments>("batiments.feux");
-        app.inscrire_ressource::<effondrement::Chutes>("batiments.chutes");
+        app.inscrire_ressource::<effondrement::Chutes>("batiments.chutes")
+            .inscrire_messages::<BatimentRebati>("batiments.rebatis");
         app.init_resource::<Degats>()
             .init_resource::<FeuxBatiments>()
             .init_resource::<souffle::Precalculs>()
@@ -250,7 +283,7 @@ impl Plugin for BatimentsPlugin {
             .add_systems(FixedUpdate, souffle::appliquer.in_set(crate::explosions::Effets))
             .add_systems(
                 FixedUpdate,
-                (lecture::connaitre, foyers::arroser, bruler, foyers::embraser)
+                (relever, lecture::connaitre, foyers::arroser, bruler, foyers::embraser)
                     .chain()
                     .in_set(Phase::Combat)
                     .in_set(FeuDesBatiments)
@@ -258,7 +291,25 @@ impl Plugin for BatimentsPlugin {
                     .after(crate::unites::combat::Tirs)
                     .before(incendies::Propagation),
             )
-            .add_systems(FixedUpdate, effondrement::tomber.in_set(Phase::Nettoyage));
+            .add_systems(FixedUpdate, effondrement::tomber.in_set(Phase::Nettoyage).in_set(Effondrements));
+    }
+}
+
+/// Les bâtiments rebâtis au tick d'avant sont intacts.
+fn relever(
+    tick: Res<Tick>,
+    mut lus: MessageReader<BatimentRebati>,
+    mut feux: ResMut<FeuxBatiments>,
+    mut degats: ResMut<Degats>,
+) {
+    for r in lus.read() {
+        let Some(k) = feux.tiles.get(&r.tile).and_then(|b| b.ids.iter().position(|id| *id == r.batiment)) else {
+            continue;
+        };
+        let Some(e) = degats.tiles.get_mut(&r.tile).filter(|e| k < e.etats.len()) else { continue };
+        feux.brules -= u64::from(e.feux[k] == BRULE);
+        (e.pertes[k], e.etats[k], e.feux[k], e.version) = (0, 0, INTACT, tick.0);
+        degats.version = tick.0;
     }
 }
 
@@ -407,5 +458,6 @@ impl crate::etat::format::Sauver for BatimentsTile {
     }
 }
 crate::etat::format::sauver_struct!(FeuxBatiments { tiles, lectures, agenda, eau, en_feu, brules });
+crate::etat::format::sauver_struct!(BatimentRebati { tile, batiment });
 crate::etat::format::sauver_struct!(EtatBatiments { version, pertes, etats, feux });
 crate::etat::format::sauver_struct!(Degats { tiles, version });

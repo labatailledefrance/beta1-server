@@ -214,9 +214,9 @@ pub(super) fn besoins_des_membres<'a>(
         {
             besoins.insert(v.carburant);
         }
-        if let (Some(s), Some(r)) = (sante, catalogue.sante()) {
-            let plein = crate::sante::plein(Some(t)).par_ressource(r);
-            let porte = s.provisions.par_ressource(r);
+        if let (Some(s), Some(r), Some(repas)) = (sante, catalogue.sante(), catalogue.repas(t)) {
+            let plein = crate::sante::plein(Some(t)).par_ressource(r, repas);
+            let porte = s.provisions.par_ressource(r, repas);
             besoins.extend(plein.iter().zip(porte).filter(|(plein, porte)| porte.1 < plein.1).map(|(x, _)| x.0));
         }
     }
