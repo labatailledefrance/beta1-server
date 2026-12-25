@@ -44,3 +44,13 @@ pub(super) fn verifier(arme: bool, vision_nocturne: bool, vue: Option<VueDeNuit>
         }
     }
 }
+
+/// Des `piles` vont avec l'optique d'un soldat, et elle seule : celle d'un véhicule marche sur sa batterie.
+pub(super) fn verifier_piles(optique: bool, piles: f64, erreurs: &mut Vec<String>) {
+    if optique && piles <= 0.0 {
+        erreurs.push("vision_nocturne : l'optique d'un soldat marche sur ses piles (inventaire.piles)".to_owned());
+    }
+    if !optique && piles > 0.0 {
+        erreurs.push("inventaire.piles : elles ne servent qu'à la vision_nocturne d'un soldat".to_owned());
+    }
+}

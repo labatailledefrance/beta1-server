@@ -14,7 +14,7 @@
 //! précises les frappes ordonnées par le joueur.
 //!
 //! De l'**eau** ou du **retardant** (A-06) tombe de même, sans exploser : à l'impact, il mouille
-//! ([`Arrosage`]).
+//! ([`Arrosage`]). Un **obus éclairant** (A-11) s'ouvre en l'air : sa fusée brûle en descendant ([`crate::lumieres`]).
 //!
 //! Une arme **nucléaire** (ASMP-A, G-05) explose de même, en l'air ; elle n'active pas les tiles de
 //! son point d'impact (le feu brûle dans les inertes).
@@ -26,6 +26,7 @@
 
 use bevy::prelude::*;
 
+use beta1_common::catalogue::Fusee;
 use beta1_common::geo::Pos;
 use beta1_common::rng::{hash3, uniform};
 
@@ -33,6 +34,7 @@ use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdBombe};
 use crate::etat::Inscrire;
 use crate::incendies::eau::Arrosage;
+use crate::lumieres::{Eclaire, FuseeOuverte, Ouvrir};
 use crate::sante::Sante;
 use crate::tiles::{ActiverTile, PERIODE_DEMANDE};
 use crate::unites::{Mobile, ProchaineUnite, Unite};
@@ -76,7 +78,7 @@ pub struct BombeEnVol {
     pub largage: u64,
     /// Point de largage, au sol sous l'aéronef.
     pub de: Pos,
-    /// Hauteur de largage (m).
+    /// Hauteur de largage (m) ; d'un obus, celle où il arrive : 0 au sol, plus haut s'il s'ouvre en l'air.
     pub hauteur: f32,
     /// Obus : trajectoire balistique depuis le sol.
     pub balistique: bool,
@@ -96,7 +98,7 @@ impl BombeEnVol {
     /// piqué final, comme une bombe planante guidée.
     ///
     /// Un obus suit une parabole : sa hauteur est g·τ·(T − τ)/2 (τ : temps écoulé, T : durée
-    /// du vol), une flèche de g·T²/8 à mi-vol.
+    /// du vol), une flèche de g·T²/8 à mi-vol, sur la droite qui monte à la hauteur où il s'ouvre.
     pub fn position(&self, t: u64) -> (Pos, f32, f32) {
         let duree = self.impact.saturating_sub(self.largage).max(1) as f32;
         let s = (t.saturating_sub(self.largage) as f32 / duree).min(1.0);
@@ -104,7 +106,7 @@ impl BombeEnVol {
         let cap = if v == [0.0; 2] { 0.0 } else { v[1].atan2(v[0]) };
         let hauteur = if self.balistique {
             let (tau, total) = (s * duree * DT, duree * DT);
-            PESANTEUR * tau * (total - tau) / 2.0
+            PESANTEUR * tau * (total - tau) / 2.0 + self.hauteur * s
         } else {
             self.hauteur * (1.0 - s * s)
         };
@@ -181,7 +183,7 @@ fn lancer(
         let pos = l.vise.offset([ecart * angle.cos(), ecart * angle.sin()]);
         let numero = prochain.0;
         prochain.0 += 1;
-        if b.eau.is_none() {
+        if !b.inerte() {
             tirs.write(crate::explosions::Tir { pos, bombe: l.bombe, tick: tick.0 + ticks, id });
         }
         en_vol.0.push(BombeEnVol {
@@ -193,7 +195,7 @@ fn lancer(
             tireur: l.aeronef,
             largage: tick.0,
             de: l.de,
-            hauteur: l.hauteur,
+            hauteur: if l.balistique { b.fusee.map_or(0.0, |f| f.hauteur) } else { l.hauteur },
             balistique: l.balistique,
         });
         bilan.larguees += 1;
@@ -224,23 +226,39 @@ fn lancer(
     }
 }
 
-/// Les bombes arrivées quittent le vol : leur explosion a lieu ([`crate::explosions`]) ; l'eau mouille.
+/// La fusée d'un obus éclairant arrivé au-dessus de son point visé.
+fn ouvrir(b: &BombeEnVol, f: Fusee) -> Ouvrir {
+    Ouvrir(FuseeOuverte {
+        numero: b.numero,
+        bombe: b.bombe,
+        tireur: b.tireur,
+        eclaire: Eclaire { pos: b.pos, rayon: f.rayon, attirance: f.attirance },
+        hauteur: f.hauteur,
+        ouverte: b.impact,
+        eteinte: b.impact + (f.duree / DT) as u64,
+    })
+}
+
+/// Les bombes arrivées quittent le vol : leur explosion a lieu ([`crate::explosions`]) ; l'eau mouille, une fusée
+/// s'ouvre.
 fn arriver(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
     mut en_vol: ResMut<BombesEnVol>,
     mut bilan: ResMut<Bilan>,
-    mut arrosages: MessageWriter<Arrosage>,
+    (mut arrosages, mut fusees): (MessageWriter<Arrosage>, MessageWriter<Ouvrir>),
 ) {
     let n = en_vol.0.iter().take_while(|b| b.impact <= tick.0).count();
     if n == 0 {
         return;
     }
     for b in en_vol.0.drain(..n) {
-        match catalogue.bombe(b.bombe).and_then(|t| t.eau) {
-            Some(e) => {
-                arrosages.write(Arrosage { pos: b.pos, litres: e.litres, extinction: e.extinction });
-            }
-            None => bilan.explosions += 1,
+        let t = catalogue.bombe(b.bombe);
+        if let Some(e) = t.and_then(|t| t.eau) {
+            arrosages.write(Arrosage { pos: b.pos, litres: e.litres, extinction: e.extinction });
+        } else if let Some(f) = t.and_then(|t| t.fusee) {
+            fusees.write(ouvrir(&b, f));
+        } else {
+            bilan.explosions += 1;
         }
     }
 }
@@ -319,5 +337,8 @@ mod tests {
         // Symétrique, et au sol à l'impact.
         assert!((b.position(1500).1 - b.position(2500).1).abs() < 1.0);
         assert!(b.position(3000).1.abs() < 0.01);
+        // Éclairant, il monte à la hauteur où sa fusée s'ouvre.
+        let eclairant = BombeEnVol { hauteur: 400.0, ..b };
+        assert!((eclairant.position(3000).1 - 400.0).abs() < 0.01 && eclairant.position(1000).1.abs() < 0.01);
     }
 }

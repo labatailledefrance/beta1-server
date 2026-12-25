@@ -113,7 +113,7 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{Colis, IdFormation, IdRessource, Remise, TypeConstruction};
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, Destination};
+use beta1_common::protocol::{Consigne, Destination, Obus};
 
 use crate::aeronefs::{Aeronef, Debarque, DemandeEmbarquement, Embarque, Perdue, Vol};
 use crate::app::{DT, Phase, Tick};
@@ -275,6 +275,8 @@ pub enum Ordre {
         coups: u16,
         /// Tick de l'ordre : la mise en batterie se compte depuis lui.
         depuis: u64,
+        /// Genre des obus.
+        obus: Obus,
     },
     /// Affectation à un incinérateur ou à une fosse commune (A-16) : une personne sanitaire cherche
     /// les corps de sa commune et les y porte un à un ; un véhicule qui a du fret est leur camion
@@ -1050,11 +1052,11 @@ fn appliquer_ordres(
                     let Some(but) = pied else { continue };
                     Ordre::Poster { construction, but }
                 }
-                Consigne::MissionDeFeu { centre, rayon, coups } => {
-                    if !combat::a_portee_de_mission(&catalogue, liste[k].1.genre, liste[k].4.pos, centre) {
+                Consigne::MissionDeFeu { centre, rayon, coups, obus } => {
+                    if !combat::a_portee_de_mission(&catalogue, liste[k].1.genre, (liste[k].4.pos, centre), obus) {
                         continue;
                     }
-                    Ordre::MissionDeFeu { centre, rayon: f32::from(rayon), coups, depuis: tick.0 }
+                    Ordre::MissionDeFeu { centre, rayon: f32::from(rayon), coups, depuis: tick.0, obus }
                 }
                 Consigne::Debarquer
                 | Consigne::Patrouiller(_)

@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+# Obus de 155 mm éclairant (A-11), tiré par le canon du CAESAR (armes/canon-155.toml) : il vole comme l'explosif,
+# s'ouvre au-dessus de son point visé, et sa fusée descend en brûlant sous son parachute. Vitesse, durée et rayon :
+# valeurs publiques approchées, à vérifier ; écart et attirance : hypothèses, à régler en tests de jeu (D-06).
+[bombe]
+munition = "obus-155-eclairant"
+# Sans effet pour un obus (km).
+portee_largage = 0.1
+vitesse = 400.0
+precision = 50.0
+ecart_sans_guidage = 150.0
+
+[bombe.fusee]
+rayon = 500.0
+duree = 70.0
+hauteur = 400.0
+# Un point très brillant dans le ciel : les zombies l'aperçoivent de bien plus loin qu'il n'éclaire.
+attirance = 2000.0

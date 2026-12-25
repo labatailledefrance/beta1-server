@@ -1262,7 +1262,7 @@
       "type": "object",
       "properties": {
         "charge": {
-          "description": "Sa charge : ce que fait son explosion (une par tête) ; sans elle, de l'eau.",
+          "description": "Sa charge : ce que fait son explosion (une par tête) ; sans elle, de l'eau ou une fusée.",
           "anyOf": [
             {
               "$ref": "#/$defs/Charge"
@@ -1293,6 +1293,17 @@
           "default": null,
           "maximum": 1000.0,
           "minimum": 0.0
+        },
+        "fusee": {
+          "description": "Fusée éclairante (A-11), au lieu d'une charge : elle s'ouvre en l'air, et brûle en descendant.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fusee"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "munition": {
           "description": "Munition (identifiant d'un objet `ressource`).",
@@ -3028,6 +3039,47 @@
         "debit"
       ]
     },
+    "Fusee": {
+      "description": "Fusée d'un obus éclairant (`[bombe.fusee]`) : la nuit, tireurs et zombies voient comme de jour ce qu'elle éclaire.",
+      "type": "object",
+      "properties": {
+        "attirance": {
+          "description": "Distance d'où sa lumière attire les zombies (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 20000.0,
+          "minimum": 0.0
+        },
+        "duree": {
+          "description": "Durée où elle brûle (s) : elle s'éteint au sol.",
+          "type": "number",
+          "format": "double",
+          "maximum": 600.0,
+          "minimum": 1.0
+        },
+        "hauteur": {
+          "description": "Hauteur où elle s'ouvre (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 1.0
+        },
+        "rayon": {
+          "description": "Rayon éclairé au sol (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rayon",
+        "duree",
+        "hauteur",
+        "attirance"
+      ]
+    },
     "Gabarit": {
       "description": "Masse et gabarit d'une classe d'itinéraire.",
       "type": "object",
@@ -3592,6 +3644,14 @@
         },
         "medicaments": {
           "description": "Médicaments (kg).",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "piles": {
+          "description": "Batteries et piles de son optique de nuit (`vision_nocturne`).",
           "type": "number",
           "format": "double",
           "default": 0.0,
@@ -5259,6 +5319,13 @@
           "maximum": 1.0,
           "minimum": 0.0
         },
+        "piles_par_heure": {
+          "description": "Nuit (A-11) : piles usées par heure de nuit par une optique.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
         "precision_chef": {
           "description": "Précision en plus, chef de groupe à portée (fraction).",
           "type": "number",
@@ -5348,6 +5415,13 @@
           "type": "number",
           "format": "double",
           "maximum": 5000.0,
+          "minimum": 0.0
+        },
+        "recharge_par_heure": {
+          "description": "Piles rechargées par heure, à l'arrêt là où il y a du courant.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
           "minimum": 0.0
         },
         "rendement_xp": {
@@ -5688,7 +5762,9 @@
         "distance_feu",
         "risque_brulure",
         "rayon_effondrement",
-        "risque_effondrement"
+        "risque_effondrement",
+        "piles_par_heure",
+        "recharge_par_heure"
       ]
     },
     "Passage": {
@@ -6605,6 +6681,10 @@
           "description": "Médicaments : malades, chirurgie.",
           "type": "string"
         },
+        "piles": {
+          "description": "Batteries et piles : optiques de nuit.",
+          "type": "string"
+        },
         "ration": {
           "description": "Ration consommée quand la faim passe le seuil.",
           "type": "string"
@@ -6628,7 +6708,8 @@
         "couvertures",
         "bois",
         "corps",
-        "sang"
+        "sang",
+        "piles"
       ]
     },
     "RueMobilier": {
@@ -7570,7 +7651,7 @@
           ]
         },
         "vision_nocturne": {
-          "description": "Vision ou optique de nuit : il voit la nuit comme le jour. Armé, il a l'une ou l'autre :\nelle, ou `vue_de_nuit`.",
+          "description": "Vision ou optique de nuit : il voit la nuit comme le jour. Armé, il a l'une ou l'autre :\nelle, ou `vue_de_nuit`. Un soldat a les deux : la sienne marche sur ses piles\n(`[unite.inventaire]`), et `vue_de_nuit` lui reste sans elles.",
           "type": "boolean",
           "default": false
         },

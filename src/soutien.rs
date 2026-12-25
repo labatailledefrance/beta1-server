@@ -3,7 +3,8 @@
 //!
 //! - Une installation qui consomme du courant prend celui de sa région ; région éteinte, celui du groupe bâti le plus
 //!   proche à portée, l'un de ceux qui ont du carburant s'il y en a.
-//! - Un **groupe** remplit son réservoir aux dépôts voisins, et ne brûle que si une installation compte sur lui.
+//! - Un **groupe** remplit son réservoir aux dépôts voisins, et ne brûle que si une installation compte sur lui, ou des
+//!   soldats qui rechargent leurs batteries ([`Brancher`]).
 //! - Un **éclairage** s'allume la nuit : il éclaire et attire les zombies ([`crate::lumieres`]).
 //! - Un **point d'eau** puise dans l'eau douce à portée de sa pompe ; sans elle, il traite l'eau non potable d'un dépôt
 //!   voisin. Il range l'eau potable dans son propre dépôt, et s'arrête quand ses cuves sont pleines.
@@ -24,12 +25,12 @@ use crate::app::{Phase, Tick, secondes};
 use crate::catalogue::Catalogue;
 use crate::constructions::installations::EnService;
 use crate::constructions::{Construction, PlateformesPosees};
-use crate::energie::{Courant, DemandesDesLieux, MiseEnMarche, Source};
+use crate::energie::{Brancher, Courant, DemandesDesLieux, GroupesEnMarche, MiseEnMarche, Source};
 use crate::etat::Inscrire;
 use crate::logistique::{
     Demande, Demandeur, Depot, DepotsPrets, Livraison, MisesAuSol, Service, StocksDeConstruction, VIDE,
 };
-use crate::lumieres::{Allumer, Eclaire};
+use crate::lumieres::{Allumer, Eclaire, nuit};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::tiles::terrain::{self, CASE, Terrain};
 use crate::tiles::{TileActive, TilesActives};
@@ -40,17 +41,19 @@ const PERIODE: u64 = secondes(10);
 const HEURES: f32 = PERIODE as f32 / secondes(3600) as f32;
 /// Réservoir d'un groupe, en périodes de marche : une minute.
 const RESERVOIR: f32 = 6.0;
-/// Sous cette part de la lumière du jour, les projecteurs s'allument.
-const PENOMBRE: f32 = 0.5;
 
 /// Un groupe électrogène bâti.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Groupe {
     pos: Pos,
+    /// Jusqu'où il porte (m).
+    rayon: f32,
     /// Carburant de son réservoir.
     reserve: f32,
-    /// Une installation compte sur lui.
+    /// On compte sur lui.
     sollicite: bool,
+    /// On s'y est branché depuis la dernière période.
+    branche: bool,
 }
 
 impl Groupe {
@@ -86,7 +89,7 @@ impl PointDEau {
     }
 }
 
-crate::etat::format::sauver_struct!(Groupe { pos, reserve, sollicite });
+crate::etat::format::sauver_struct!(Groupe { pos, rayon, reserve, sollicite, branche });
 crate::etat::format::sauver_struct!(PointDEau { douce, alimente, place });
 
 /// Où en sont les installations bâties, par numéro de construction.
@@ -101,7 +104,7 @@ pub struct Soutien {
 crate::etat::format::sauver_struct!(Soutien { groupes, eaux, services });
 
 impl Soutien {
-    /// Groupes à sec sur lesquels une installation compte : leur numéro, et où.
+    /// Groupes à sec sur lesquels on compte : leur numéro, et où.
     pub fn a_sec(&self) -> impl Iterator<Item = (u32, Pos)> + '_ {
         self.groupes.iter().filter(|(_, g)| g.sollicite && g.a_sec()).map(|(&n, g)| (n, g.pos))
     }
@@ -130,6 +133,7 @@ impl Plugin for SoutienPlugin {
                     .after(Service)
                     .after(PlateformesPosees)
                     .after(MiseEnMarche)
+                    .after(crate::sante::MiseAJour)
                     .before(MisesAuSol),
             );
     }
@@ -194,13 +198,12 @@ fn demander(
 }
 
 /// Groupe bâti qui alimente `p` : à portée, ceux qui ont du carburant d'abord, puis le plus proche.
-fn groupe_de(toutes: &[Installation], groupes: &BTreeMap<u32, Groupe>, p: Pos) -> Option<u32> {
-    let a_portee = toutes.iter().filter_map(|i| {
-        let Electrique::Groupe(g) = i.genre else { return None };
-        let d = i.pos.distance(p);
-        (d <= g.rayon).then(|| (groupes.get(&i.numero).is_none_or(Groupe::a_sec), d, i.numero))
+fn groupe_de(groupes: &mut BTreeMap<u32, Groupe>, p: Pos) -> Option<&mut Groupe> {
+    let a_portee = groupes.iter_mut().filter_map(|(n, g)| {
+        let d = g.pos.distance(p);
+        (d <= g.rayon).then(|| (g.a_sec(), d, *n, g))
     });
-    a_portee.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2))).map(|x| x.2)
+    a_portee.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2))).map(|x| x.3)
 }
 
 /// De l'eau douce à moins de `portee` m de `p` ; `None` : pas encore vue, une partie du terrain n'est pas lue.
@@ -247,20 +250,29 @@ fn recevoir(
     courant: Courant,
     (actives, tiles): (Res<TilesActives>, Query<&TileActive>),
     constructions: Query<&Construction>,
-    mut livraisons: MessageReader<Livraison>,
+    (mut livraisons, mut branches): (MessageReader<Livraison>, MessageReader<Brancher>),
     // D'où vient le courant de chacune : elles ne bougent pas, ni les régions.
     mut sources: Local<BTreeMap<u32, Source>>,
     mut soutien: ResMut<Soutien>,
-    (mut stocks, mut faits, mut lumieres): (
+    (mut stocks, mut faits, mut lumieres, mut en_marche): (
         MessageWriter<StocksDeConstruction>,
         MessageWriter<EnService>,
         MessageWriter<Allumer>,
+        MessageWriter<GroupesEnMarche>,
     ),
 ) {
     let mut recus: BTreeMap<u32, f32> = BTreeMap::new();
     for l in livraisons.read() {
         if let Demandeur::Installation(n) = l.demandeur {
             *recus.entry(n).or_insert(0.0) += l.quantite;
+        }
+    }
+    if soutien.groupes.is_empty() {
+        branches.clear();
+    }
+    for b in branches.read() {
+        if let Some(g) = groupe_de(&mut soutien.groupes, b.0) {
+            g.branche = true;
         }
     }
     if !tick.0.is_multiple_of(PERIODE) {
@@ -271,25 +283,27 @@ fn recevoir(
     let ciel = Ciel::new(tick.0, &horloge, &meteo);
     let terrain = |p: Pos| actives.0.get(&p.tile).and_then(|&e| tiles.get(e).ok()).map(|t| &*t.terrain);
     let mut suite = Soutien::default();
-    for i in toutes.iter().filter(|i| !i.genre.consomme()) {
-        let reserve = soutien.groupes.get(&i.numero).map_or(0.0, |g| g.reserve) + recu(i.numero);
-        suite.groupes.insert(i.numero, Groupe { pos: i.pos, reserve, sollicite: false });
+    for i in &toutes {
+        let Electrique::Groupe(g) = i.genre else { continue };
+        let avant = soutien.groupes.get(&i.numero);
+        let reserve = avant.map_or(0.0, |g| g.reserve) + recu(i.numero);
+        let sollicite = avant.is_some_and(|g| g.branche);
+        suite.groupes.insert(i.numero, Groupe { pos: i.pos, rayon: g.rayon, reserve, sollicite, branche: false });
     }
     let mut eclaires = Vec::new();
     for i in toutes.iter().filter(|i| i.genre.consomme()) {
         let source = *sources.entry(i.numero).or_insert_with(|| courant.source(i.pos));
         let region = courant.donne(source);
-        let groupe = if region { None } else { groupe_de(&toutes, &suite.groupes, i.pos) };
-        let groupe = groupe.and_then(|n| suite.groupes.get_mut(&n));
+        let groupe = if region { None } else { groupe_de(&mut suite.groupes, i.pos) };
         let alimente = region || groupe.as_ref().is_some_and(|g| !g.a_sec());
         // Ce qu'elle fait, et si elle a besoin de courant pour le faire.
         let (service, sert) = match i.genre {
             Electrique::Eclairage(e) => {
-                let nuit = ciel.conditions(i.pos.tile).jour < PENOMBRE;
-                if nuit && alimente {
+                let sombre = nuit(ciel.conditions(i.pos.tile));
+                if sombre && alimente {
                     eclaires.push(Eclaire { pos: i.pos, rayon: e.rayon, attirance: e.attirance });
                 }
-                (if nuit { C_EN_SERVICE } else { 0 }, nuit)
+                (if sombre { C_EN_SERVICE } else { 0 }, sombre)
             }
             Electrique::Eau(e) => {
                 let avant = soutien.eaux.get(&i.numero).copied().unwrap_or_default();
@@ -319,6 +333,8 @@ fn recevoir(
         }
     }
     suite.services.retain(|_, s| *s != 0);
+    let tournent = suite.groupes.values().filter(|g| g.service() == C_EN_SERVICE).map(|g| (g.pos, g.rayon));
+    en_marche.write(GroupesEnMarche(tournent.collect()));
     let eteintes = soutien.services.keys().filter(|n| !suite.services.contains_key(*n)).map(|&n| (n, 0));
     let neuves = suite.services.iter().filter(|&(n, s)| soutien.services.get(n) != Some(s)).map(|(&n, &s)| (n, s));
     faits.write_batch(eteintes.chain(neuves).map(|(numero, etat)| EnService { numero, etat }));
@@ -356,17 +372,23 @@ mod tests {
     #[test]
     fn le_groupe_le_plus_proche_qui_a_du_carburant() {
         let pos = |x| Pos { tile: TileId { ix: 146, iy: 6837 }, local: [x, 0.0] };
-        let g = beta1_common::catalogue::GroupeElectrogene { ressource: IdRessource(0), par_heure: 1.0, rayon: 100.0 };
-        let i = |numero, x| Installation { numero, pos: pos(x), portee: 300.0, genre: Electrique::Groupe(g) };
-        let toutes = [i(1, 10.0), i(2, 50.0), i(3, 300.0)];
-        let groupes = |reserves: [f32; 3]| -> BTreeMap<u32, Groupe> {
-            let g = |(i, reserve): (&Installation, f32)| (i.numero, Groupe { pos: i.pos, reserve, sollicite: false });
-            toutes.iter().zip(reserves).map(g).collect()
+        // Trois groupes, à 10, 50 et 300 m, avec ces réserves : où est celui qu'on prend.
+        let ou = |reserves: [f32; 3], x| {
+            let g = |(p, reserve): (f32, f32)| Groupe {
+                pos: pos(p),
+                rayon: 100.0,
+                reserve,
+                sollicite: false,
+                branche: false,
+            };
+            let mut groupes: BTreeMap<u32, Groupe> =
+                (1..).zip([10.0, 50.0, 300.0].into_iter().zip(reserves).map(g)).collect();
+            groupe_de(&mut groupes, pos(x)).map(|g| g.pos.local[0])
         };
-        assert_eq!(groupe_de(&toutes, &groupes([1.0, 1.0, 1.0]), pos(0.0)), Some(1));
-        assert_eq!(groupe_de(&toutes, &groupes([0.0, 1.0, 1.0]), pos(0.0)), Some(2));
+        assert_eq!(ou([1.0, 1.0, 1.0], 0.0), Some(10.0));
+        assert_eq!(ou([0.0, 1.0, 1.0], 0.0), Some(50.0));
         // Tous à sec : le plus proche, qui le dira.
-        assert_eq!(groupe_de(&toutes, &groupes([0.0, 0.0, 1.0]), pos(0.0)), Some(1));
-        assert_eq!(groupe_de(&toutes, &groupes([1.0, 1.0, 1.0]), pos(-200.0)), None);
+        assert_eq!(ou([0.0, 0.0, 1.0], 0.0), Some(10.0));
+        assert_eq!(ou([1.0, 1.0, 1.0], -200.0), None);
     }
 }

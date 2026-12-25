@@ -596,6 +596,7 @@ fn sante_regiments_et_reaffectation() {
         "vetements-chauds",
         "couvertures",
         "bois",
+        "batteries-et-piles",
     ] {
         let t = std::fs::read_to_string(base.join(format!("ressources/{r}.toml"))).unwrap();
         ecrire(&d, &format!("base/ressources/{r}.toml"), &t);
@@ -610,6 +611,7 @@ fn sante_regiments_et_reaffectation() {
         "vetements-chauds",
         "couvertures",
         "bois",
+        "batteries-et-piles",
     ] {
         textes.push_str(&format!("ressource-{r} = {r}\n"));
     }

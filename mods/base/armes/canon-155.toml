@@ -31,3 +31,8 @@ mise_en_batterie = 60.0
 [[arme.munitions]]
 ressource = "obus-155-explosif"
 obus = "obus-155-explosif"
+
+# Obus éclairant (A-11) : une mission de feu de nuit.
+[[arme.munitions]]
+ressource = "obus-155-eclairant"
+obus = "obus-155-eclairant"

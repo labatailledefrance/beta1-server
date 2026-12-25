@@ -146,7 +146,10 @@ fn chacun_mange_ses_provisions_et_les_refait_au_depot() {
     let (rations, eau) = (ressource(&a, "rations-de-combat"), ressource(&a, "eau-potable"));
     let plein = plein(&a);
     assert!(plein.rations > 1.0 && plein.eau > 2.0 && plein.materiel > 0.0);
-    assert!(santes(&mut a).iter().all(|(n, s)| *n == INFIRMIER || s.provisions == plein), "au complet au départ");
+    // Le chef de groupe n'a pas d'optique, donc pas de piles : `tests/piles.rs` les suit.
+    let sans_piles = |p: Provisions| Provisions { piles: 0.0, ..p };
+    let complet = |s: &Sante| sans_piles(s.provisions) == sans_piles(plein);
+    assert!(santes(&mut a).iter().all(|(n, s)| *n == INFIRMIER || complet(s)), "au complet au départ");
     changer(&mut a, &(1..=ISOLE).collect::<Vec<_>>(), |s| {
         s.faim = 0.6;
         s.soif = 0.8;
@@ -162,7 +165,7 @@ fn chacun_mange_ses_provisions_et_les_refait_au_depot() {
         if n == ISOLE {
             assert_eq!((p.rations, p.eau), (plein.rations - 1.0, plein.eau - 2.0));
         } else {
-            assert_eq!(p, plein, "{n}");
+            assert_eq!(sans_piles(p), sans_piles(plein), "{n}");
         }
     }
     let d = depot(&mut a);

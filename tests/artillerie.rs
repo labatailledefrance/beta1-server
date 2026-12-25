@@ -2,7 +2,8 @@
 //!
 //! Un CAESAR en batterie tire ses coups dans le disque désigné : munitions décomptées,
 //! obus en vol jusqu'à un impact fixé au départ du coup, le même d'une partie à l'autre ;
-//! une mission hors de sa portée est ignorée. Une plateforme larguée descend sous voile et
+//! une mission hors de sa portée est ignorée. Ses obus éclairants s'ouvrent au-dessus du point visé, éclairent en
+//! descendant et n'explosent pas (A-11). Une plateforme larguée descend sous voile et
 //! devient, sur la terre, un dépôt au sol et une construction ; hors des tiles, elle est
 //! perdue ; vidée, le dépôt disparaît, la plateforme reste.
 
@@ -13,14 +14,16 @@ use std::path::Path;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, GenreAlerte};
+use beta1_common::protocol::{Consigne, GenreAlerte, Obus};
 use beta1_server::alertes::Alertes;
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::constructions::Construction;
+use beta1_server::determinisme::StateHash;
 use beta1_server::frappes::{Bilan, BombesEnVol};
 use beta1_server::largages::{PlateformeLarguee, PlateformesEnVol};
 use beta1_server::logistique::Depot;
+use beta1_server::lumieres::Lumieres;
 use beta1_server::unites::{Feu, Mobile, Ordre, OrdreJoueur, Unite};
 
 /// Tile de la batterie et sa voisine au nord (tiles d'essai : bâti pour i < 100,
@@ -83,7 +86,7 @@ fn mission(distance: f32) -> (Vec<Pos>, Feu, Pos) {
     a.world_mut().write_message(OrdreJoueur {
         origine: 0,
         unites: vec![n],
-        consigne: Consigne::MissionDeFeu { centre, rayon: 200, coups: 3 },
+        consigne: Consigne::MissionDeFeu { centre, rayon: 200, coups: 3, obus: Obus::Explosif },
     });
     let mut impacts: Vec<(u32, Pos)> = Vec::new();
     let mut attaquee = false;
@@ -133,13 +136,63 @@ fn mission_hors_de_portee_ignoree() {
         a.world_mut().write_message(OrdreJoueur {
             origine: 0,
             unites: vec![n],
-            consigne: Consigne::MissionDeFeu { centre: p.offset([d, 0.0]), rayon: 100, coups: 2 },
+            consigne: Consigne::MissionDeFeu { centre: p.offset([d, 0.0]), rayon: 100, coups: 2, obus: Obus::Explosif },
         });
         app::avancer_de(&mut a, 5);
         assert_eq!(caesar(&mut a).2, Ordre::Tenir, "à {d} m");
     }
     app::avancer_de(&mut a, 2000);
     assert_eq!(caesar(&mut a).3.armes[0].total, 0);
+}
+
+/// Une mission éclairante de `coups` obus à 6 km, dans un monde neuf avancé de `ticks` ; et son centre.
+fn eclairer(coups: u16, ticks: u64) -> (App, Pos) {
+    let mut a = monde();
+    let (n, p, ..) = caesar(&mut a);
+    let centre = p.offset([6000.0, 0.0]);
+    let consigne = Consigne::MissionDeFeu { centre, rayon: 100, coups, obus: Obus::Eclairant };
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![n], consigne });
+    app::avancer_de(&mut a, ticks);
+    (a, centre)
+}
+
+/// Tick où les deux premières fusées brûlent : mise en batterie (60 s), deux coups à 10 s, vol de 15 s.
+const DEUX_FUSEES: u64 = app::secondes(100);
+
+#[test]
+fn les_obus_eclairants_brulent_en_descendant() {
+    let (mut a, centre) = eclairer(3, DEUX_FUSEES);
+    let fusees = a.world().resource::<Lumieres>().fusees().to_vec();
+    assert_eq!(fusees.len(), 2, "{fusees:?}");
+    let t = a.world().resource::<app::Tick>().0;
+    for f in &fusees {
+        assert!(f.eclaire.pos.distance(centre) <= 100.0 + 150.0 + 0.1);
+        let h = f.hauteur(t);
+        assert!(h > 0.0 && h < f.hauteur, "{h}");
+        assert!(a.world().resource::<Lumieres>().eclaire(f.eclaire.pos.offset([f.eclaire.rayon - 1.0, 0.0])));
+    }
+    // Il n'avait que deux obus éclairants : la mission s'arrête, et ses explosifs restent à bord.
+    let (_, _, ordre, feu) = caesar(&mut a);
+    assert_eq!(ordre, Ordre::Tenir);
+    assert_eq!(feu.armes[0].munitions[..2], [16, 0]);
+    app::avancer_de(&mut a, app::secondes(80));
+    assert!(a.world().resource::<Lumieres>().est_vide(), "éteintes au sol");
+    let bilan = a.world().resource::<Bilan>();
+    assert_eq!((bilan.larguees, bilan.explosions), (2, 0));
+}
+
+/// Repris pendant que les fusées brûlent, le monde continue à l'identique, et elles s'éteignent.
+#[test]
+fn fusees_ouvertes_reprises() {
+    let (mut a, _) = eclairer(2, DEUX_FUSEES);
+    let mut m = Monde::new(catalogue(), Some(commun::ouvrir(&[&[T, NORD]])), "officiel").unwrap();
+    m.reprise = Some(commun::instantane(&mut a));
+    let mut b = app::app(m, 4, false);
+    app::verifier(&mut b).unwrap();
+    assert_eq!(b.world().resource::<Lumieres>().fusees().len(), 2);
+    commun::avancer_ensemble(&mut a, &mut b, app::secondes(80));
+    assert!(b.world().resource::<Lumieres>().est_vide());
+    assert_eq!(a.world().resource::<StateHash>().0, b.world().resource::<StateHash>().0);
 }
 
 /// Largue une plateforme de `kg` kg de matériaux depuis `de`, à 300 m.

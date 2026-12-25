@@ -72,7 +72,7 @@ impl Operation {
         }
         let eau = if self.eau { 0.0 } else { r.eau_chirurgie };
         let (medicaments, materiel) = (r.medicaments_chirurgie, r.materiel_chirurgie);
-        (Provisions { rations: 0.0, eau, medicaments, materiel }, r.sang_chirurgie)
+        (Provisions { eau, medicaments, materiel, ..Provisions::default() }, r.sang_chirurgie)
     }
 
     /// Prend ce qu'elle coûte à ce que le blessé a reçu, et rend l'hôpital ; `None` : il en manque, rien n'est pris.
@@ -344,7 +344,7 @@ mod tests {
         (r.sang_chirurgie, r.eau_chirurgie) = (2.0, 20.0);
         let o = Pos { tile: TileId { ix: 104, iy: 6848 }, local: [0.0, 0.0] };
         let sans_eau = Operation { hopital: 7, depot: Some(o), eau: false };
-        let soins = Provisions { rations: 1.0, eau: 2.0, medicaments: 1.0, materiel: 1.5 };
+        let soins = Provisions { rations: 1.0, eau: 2.0, medicaments: 1.0, materiel: 1.5, piles: 0.0 };
         let mut s = Sante { provisions: soins, sang: 2.0, ..Sante::neuve(None) };
         let avant = s;
         assert_eq!(sans_eau.commencer(&r, &mut s), None);

@@ -58,7 +58,7 @@
 //! **En haut d'une tour de guet** ([`super::postes`]), une unité tire comme au sol, mais par-dessus tout
 //! ce qui monte moins haut que son regard, sauf un bâtiment.
 //!
-//! **La nuit** (A-11), qui n'a pas d'optique tire de moins loin, sauf sur ce qu'éclaire un projecteur
+//! **La nuit** (A-11), qui n'a pas d'optique, ou plus de piles, tire de moins loin, sauf sur ce qu'éclaire un projecteur
 //! ([`crate::lumieres`]).
 //!
 //! **Réapprovisionnement** (D-05) : une fois par seconde, une unité armée à l'arrêt
@@ -70,7 +70,7 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::VueDeNuit;
 use beta1_common::geo::{Pos, TILE_SIZE, TileId};
-use beta1_common::protocol::PhaseVol;
+use beta1_common::protocol::{Obus, PhaseVol};
 use beta1_common::rng::{hash3, uniform};
 use beta1_common::vue::Conditions;
 
@@ -647,12 +647,17 @@ fn passagers_qui_tirent<'a>(
             en_mouvement: *en_mouvement,
             precision: sante.map_or(1.0, |s| s.precision),
             vitesse_tourelle: 0.0,
-            vue_de_nuit: ty.vue_de_nuit,
+            vue_de_nuit: ty.nuit(piles(sante)),
             armes,
             feu,
         })
     };
     liste.into_iter().filter_map(tireur).collect()
+}
+
+/// Piles de l'optique de nuit d'un tireur (A-11).
+fn piles(sante: Option<&crate::sante::Sante>) -> f32 {
+    sante.map_or(0.0, |s| s.provisions.piles)
 }
 
 /// Un passager, d'un véhicule ou d'autre chose.
@@ -694,7 +699,7 @@ fn tireurs<'a>(
                 en_mouvement: intention.vitesse != [0.0; 2],
                 precision: sante.map_or(1.0, |s| s.precision),
                 vitesse_tourelle: ty.vehicule.as_ref().map_or(0.0, |v| v.vitesse_tourelle),
-                vue_de_nuit: ty.vue_de_nuit,
+                vue_de_nuit: ty.nuit(piles(sante)),
                 armes: ty.armes.iter().enumerate().map(|(k, d)| (k, *d, None)).collect(),
                 feu,
             })
@@ -1223,9 +1228,24 @@ pub fn arme_indirecte(catalogue: &Catalogue, genre: crate::catalogue::IdUnite) -
 }
 
 /// Une unité du type `genre`, en `de`, peut tirer une mission de feu sur `centre` : elle a une arme à
-/// tir indirect, et le point est entre ses portées.
-pub fn a_portee_de_mission(catalogue: &Catalogue, genre: crate::catalogue::IdUnite, de: Pos, centre: Pos) -> bool {
-    arme_indirecte(catalogue, genre).is_some_and(|(_, a)| porte_jusqu_a(a, de, centre))
+/// tir indirect qui tire ce genre d'`obus`, et le point est entre ses portées.
+pub fn a_portee_de_mission(
+    catalogue: &Catalogue,
+    genre: crate::catalogue::IdUnite,
+    (de, centre): (Pos, Pos),
+    obus: Obus,
+) -> bool {
+    arme_indirecte(catalogue, genre).is_some_and(|(_, a)| {
+        porte_jusqu_a(a, de, centre) && a.munitions.iter().any(|m| est_un_obus(catalogue, m, obus))
+    })
+}
+
+/// Cette munition est un obus de ce genre : il explose, ou il éclaire (A-11).
+fn est_un_obus(catalogue: &Catalogue, m: &MunitionArme, genre: Obus) -> bool {
+    m.obus.and_then(|b| catalogue.bombe(b)).is_some_and(|b| match genre {
+        Obus::Explosif => !b.inerte(),
+        Obus::Eclairant => b.fusee.is_some(),
+    })
 }
 
 /// Cette arme tire en indirect, et `centre` est entre ses portées depuis `de`.
@@ -1251,7 +1271,7 @@ pub fn tirer_indirect(
         unites.iter_mut().filter(|(_, _, o, ..)| matches!(**o, super::Ordre::MissionDeFeu { .. })).collect();
     liste.sort_unstable_by_key(|(u, ..)| u.numero);
     for (u, m, mut ordre, mut feu, sante) in liste {
-        let super::Ordre::MissionDeFeu { centre, rayon, coups, depuis } = *ordre else { continue };
+        let super::Ordre::MissionDeFeu { centre, rayon, coups, depuis, obus } = *ordre else { continue };
         let Some((k, arme)) = arme_indirecte(&catalogue, u.genre) else { continue };
         let Some(indirect) = arme.indirect else { continue };
         let Some(dot) = catalogue.unite(u.genre).and_then(|ty| ty.armes.get(k)) else { continue };
@@ -1259,8 +1279,9 @@ pub fn tirer_indirect(
             continue;
         }
         let Some(e) = feu.armes.get(k).copied() else { continue };
-        // Plus rien à tirer : la mission s'arrête, il tient.
-        let Some(mi) = e.chargee().filter(|_| coups > 0) else {
+        // Plus rien à tirer de ce genre : la mission s'arrête, il tient.
+        let chargees = arme.munitions.iter().zip(e.munitions).map(|(m, n)| n > 0 && est_un_obus(&catalogue, m, obus));
+        let Some(mi) = chargees.into_iter().position(|x| x && coups > 0) else {
             *ordre = super::Ordre::Tenir;
             continue;
         };
@@ -1272,9 +1293,6 @@ pub fn tirer_indirect(
             if feu.armes[k].attente != attente {
                 feu.armes[k].attente = attente;
             }
-            continue;
-        }
-        if arme.munitions.get(mi).is_none_or(|x| x.obus.is_none()) {
             continue;
         }
         let vise = point_vise(graine, u.numero, e.total, centre, rayon);
@@ -1289,7 +1307,7 @@ pub fn tirer_indirect(
         *ordre = if reste == 0 {
             super::Ordre::Tenir
         } else {
-            super::Ordre::MissionDeFeu { centre, rayon, coups: reste, depuis }
+            super::Ordre::MissionDeFeu { centre, rayon, coups: reste, depuis, obus }
         };
     }
 }

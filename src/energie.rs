@@ -145,6 +145,29 @@ pub struct Energie {
 
 crate::etat::format::sauver_struct!(Energie { centrales, secours, version });
 
+/// Tous les groupes électrogènes des bases qui tournent, à la place de ceux qui tournaient (phase Logistique) : où, et
+/// jusqu'où ils portent (m).
+#[derive(Message, Debug, Clone, PartialEq)]
+pub struct GroupesEnMarche(pub Vec<(Pos, f32)>);
+
+/// Quelqu'un en `0` voudrait du courant, et sa région n'en a pas (phase Logistique) : un groupe d'une base peut lui en
+/// donner.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Brancher(pub Pos);
+
+/// Les groupes électrogènes des bases qui tournent.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct GroupesDesBases(Vec<(Pos, f32)>);
+
+crate::etat::format::sauver_newtype!(GroupesDesBases);
+
+impl GroupesDesBases {
+    /// L'un d'eux porte jusqu'en `p`.
+    pub fn portent(&self, p: Pos) -> bool {
+        self.0.iter().any(|(q, rayon)| q.distance(p) <= *rayon)
+    }
+}
+
 impl Energie {
     /// Cette source donne-t-elle du courant, sans groupes ?
     fn donne(&self, s: Source) -> bool {
@@ -256,7 +279,11 @@ impl Plugin for EnergiePlugin {
             info!("{} centrales, {secourus} lieux qui ont besoin de courant", reseaux.centrales.len());
         }
         let centrales = vec![Centrale::default(); reseaux.centrales.len()];
-        app.inscrire_ressource::<Energie>("energie");
+        app.inscrire_ressource::<Energie>("energie").inscrire_ressource::<GroupesDesBases>("energie.bases");
+        app.init_resource::<GroupesDesBases>()
+            .add_message::<GroupesEnMarche>()
+            .add_message::<Brancher>()
+            .add_systems(FixedUpdate, retenir.in_set(Phase::Nettoyage));
         app.insert_resource(Energie { centrales, ..default() })
             .insert_resource(reseaux)
             .add_systems(
@@ -268,6 +295,15 @@ impl Plugin for EnergiePlugin {
                     .before(Service),
             )
             .add_systems(FixedUpdate, recevoir.in_set(Phase::Logistique).in_set(MiseEnMarche).after(Service));
+    }
+}
+
+/// Retient les groupes des bases qui tournent (phase Nettoyage).
+fn retenir(mut lus: MessageReader<GroupesEnMarche>, mut groupes: ResMut<GroupesDesBases>) {
+    if let Some(x) = lus.read().last()
+        && groupes.0 != x.0
+    {
+        groupes.0 = x.0.clone();
     }
 }
 

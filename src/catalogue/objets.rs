@@ -1152,7 +1152,8 @@ pub struct Unite {
     #[serde(default)]
     pub inventaire: Option<Inventaire>,
     /// Vision ou optique de nuit : il voit la nuit comme le jour. Armé, il a l'une ou l'autre :
-    /// elle, ou `vue_de_nuit`.
+    /// elle, ou `vue_de_nuit`. Un soldat a les deux : la sienne marche sur ses piles
+    /// (`[unite.inventaire]`), et `vue_de_nuit` lui reste sans elles.
     #[serde(default)]
     pub vision_nocturne: bool,
     /// Vue la nuit sans optique : `[unite.vue_de_nuit]`.
@@ -1283,7 +1284,11 @@ impl Unite {
         borne("guidage", self.guidage, 0.0, 20000.0, erreurs);
         borne("reconnaissance", self.reconnaissance, 0.0, 5000.0, erreurs);
         borne("experience", self.experience, 0.0, 1.0, erreurs);
-        vue::verifier(!self.armes.is_empty(), self.vision_nocturne, self.vue_de_nuit, erreurs);
+        let piles = self.inventaire.map_or(0.0, |i| i.piles);
+        // Un soldat voit, sans piles, comme qui n'a pas d'optique.
+        let sans_piles = self.vision_nocturne && self.vehicule.is_none();
+        vue::verifier_piles(sans_piles, piles, erreurs);
+        vue::verifier(!self.armes.is_empty(), self.vision_nocturne && !sans_piles, self.vue_de_nuit, erreurs);
         if let Some(a) = &self.abri {
             a.verifier(erreurs);
         }

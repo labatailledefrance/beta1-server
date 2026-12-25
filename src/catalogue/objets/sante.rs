@@ -226,6 +226,10 @@ parametres_sante! {
     rayon_effondrement: [0.0, 100.0],
     /// Chance d'être blessé contre ses murs, nulle au bout de cette portée.
     risque_effondrement: [0.0, 1.0],
+    /// Nuit (A-11) : piles usées par heure de nuit par une optique.
+    piles_par_heure: [0.0, 100.0],
+    /// Piles rechargées par heure, à l'arrêt là où il y a du courant.
+    recharge_par_heure: [0.0, 100.0],
 }
 
 /// Ressources des règles de santé (identifiants d'objets `ressource`).
@@ -250,6 +254,8 @@ pub struct RessourcesSante {
     pub corps: String,
     /// Sang et produits sanguins : chirurgie (en poches).
     pub sang: String,
+    /// Batteries et piles : optiques de nuit.
+    pub piles: String,
 }
 
 /// Règles de santé, de moral et d'usure (A-16 à A-18) : un objet `sante` au plus dans le catalogue.

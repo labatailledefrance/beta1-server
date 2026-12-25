@@ -9,6 +9,8 @@ vitesse_course = 3.5
 modele = "soldat-antichar"
 # Optique thermique de l'Akeron MP (A-11).
 vision_nocturne = true
+# Sans piles, il ne voit plus que de ses yeux : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
 
 # Deux tubes (à vérifier).
 [[unite.armes]]
@@ -25,10 +27,12 @@ dotation = 1
 arme = "hk416f"
 dotation = 300
 
-# Inventaire (D-05) : deux jours de rations, 4 L d'eau, un pansement ; armes non comptées. À vérifier.
+# Inventaire (D-05) : deux jours de rations, 4 L d'eau, un pansement, un jeu de piles pour son
+# optique ; armes non comptées. À vérifier.
 [unite.inventaire]
 porte = { masse = 12.0, volume = 15.0 }
 sac_a_dos = { masse = 35.0, volume = 65.0 }
 rations = 2.0
 eau = 4.0
 materiel_medical = 0.2
+piles = 1.0

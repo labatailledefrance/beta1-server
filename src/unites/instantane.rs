@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use beta1_common::codec::{Invalid, Reader, Result, Writer};
 use beta1_common::geo::Pos;
+use beta1_common::protocol::Obus;
 
 use super::colonne::{Colonne, ProchaineColonne};
 use super::combat::{CoupsEnVol, Feu};
@@ -102,12 +103,13 @@ impl Sauver for Ordre {
                 batiment.ecrire(w);
                 but.ecrire(w);
             }
-            Ordre::MissionDeFeu { centre, rayon, coups, depuis } => {
+            Ordre::MissionDeFeu { centre, rayon, coups, depuis, obus } => {
                 w.u8(8);
                 centre.ecrire(w);
                 rayon.ecrire(w);
                 coups.ecrire(w);
                 depuis.ecrire(w);
+                (*obus == Obus::Eclairant).ecrire(w);
             }
             Ordre::Decontaminer { zone, but } => {
                 w.u8(6);
@@ -249,6 +251,7 @@ impl Sauver for Ordre {
                 rayon: Sauver::lire(r)?,
                 coups: Sauver::lire(r)?,
                 depuis: Sauver::lire(r)?,
+                obus: if Sauver::lire(r)? { Obus::Eclairant } else { Obus::Explosif },
             },
             5 => {
                 let (groupe, depot) = (Sauver::lire(r)?, Sauver::lire(r)?);

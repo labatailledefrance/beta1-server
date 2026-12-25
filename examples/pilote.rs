@@ -19,7 +19,7 @@
 //!     | alerte (un chantier bloqué)
 //! ordre SEL CONSIGNE             tenir | rejoindre X Y | embarquer SEL | debarquer
 //!     | parcourir (une-fois | boucle) X1 Y1 X2 Y2… (points de passage, dans l'ordre)
-//!     | feu X Y RAYON COUPS | frapper X1 Y1 X2 Y2 | larguer X1 Y1 X2 Y2 | batir X Y
+//!     | feu X Y RAYON COUPS [eclairant] | frapper X1 Y1 X2 Y2 | larguer X1 Y1 X2 Y2 | batir X Y
 //!     | charger DEPOT RESSOURCE QTE (depot:N | depot=DEPOT | unite:N | X,Y) [navette]
 //!     | ravitailler UNITE DEPOT | patrouiller X Y RAYON | decontaminer X Y
 //!     | traiter X Y (s'affecter à l'incinérateur ou à la fosse commune vus les plus proches du point)
@@ -60,8 +60,8 @@ use beta1_common::catalogue::Catalogue;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
     AeronefVue, BATIE, ClientMessage, Consigne, ConstructionsTile, DepotVue, Destination, EN_MARCHE, ElementPose,
-    FINGERPRINT, FeuTile, FormationVue, Forme, MAX_ELEMENTS_POSE, MAX_POINTS_PARCOURS, NavireVue, Parcours, Patrouille,
-    PhaseVol, ServerMessage, Sorte, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, ZonePose, de_niveau,
+    FINGERPRINT, FeuTile, FormationVue, Forme, MAX_ELEMENTS_POSE, MAX_POINTS_PARCOURS, NavireVue, Obus, Parcours,
+    Patrouille, PhaseVol, ServerMessage, Sorte, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, ZonePose, de_niveau,
 };
 use tungstenite::{Message, WebSocket};
 
@@ -812,7 +812,10 @@ impl Monde {
             Some("rattacher") => Consigne::Rattacher { formation: self.numero_formation(mots.get(1).ok_or("N")?)? },
             Some("transborder") => Consigne::Transborder { navire: n(1)? as u32, plage: p(2)? },
             Some("eteindre") => Consigne::Eteindre { zone: p(1)? },
-            Some("feu") => Consigne::MissionDeFeu { centre: p(1)?, rayon: n(3)? as u16, coups: n(4)? as u16 },
+            Some("feu") => {
+                let obus = if mots.get(5) == Some(&"eclairant") { Obus::Eclairant } else { Obus::Explosif };
+                Consigne::MissionDeFeu { centre: p(1)?, rayon: n(3)? as u16, coups: n(4)? as u16, obus }
+            }
             Some("frapper") => Consigne::Frapper { de: p(1)?, a: p(3)? },
             Some("larguer") => Consigne::Larguer { de: p(1)?, a: p(3)? },
             Some("navette-largage") => {
