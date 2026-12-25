@@ -88,6 +88,7 @@ mod abri;
 pub mod colonne;
 pub mod combat;
 pub mod conduite;
+mod croisement;
 pub mod depannage;
 pub mod evitement;
 pub mod explosions;
@@ -636,6 +637,7 @@ impl Plugin for UnitesPlugin {
                     reconcilier,
                     colonne::suivre,
                     evitement::eviter,
+                    croisement::regler,
                 )
                     .chain()
                     .in_set(Phase::Decision)
@@ -1113,9 +1115,7 @@ fn reconcilier(
             Some(but) if trajet.pour != Some(but) || trajet.echec => [0.0; 2],
             Some(_) => {
                 // Pas franchis.
-                while trajet.pas.len() > 1 && trajet.pas.front().is_some_and(|p| m.pos.distance(p.pos) < PASSAGE) {
-                    trajet.franchir();
-                }
+                croisement::franchir(&mut trajet, m.pos);
                 match (trajet.pas.front().copied(), trajet.arrivee) {
                     (Some(p), _) => {
                         if trajet.pas.len() == 1 && m.pos.distance(p.pos) < ARRIVEE {
@@ -1127,7 +1127,7 @@ fn reconcilier(
                         // La boue, la neige et le verglas ralentissent les véhicules (A-11).
                         let classe = t.vehicule.as_ref().and(catalogue.itineraire(t.itineraire));
                         let allure = classe.map_or(1.0, |c| c.allure(p.revetu, &ciel.meteo(m.pos)));
-                        vers(m.pos, p.pos, vitesse * allure)
+                        croisement::vers_le_pas(&mut trajet, m, p.pos, vitesse * allure)
                     }
                     // Arrivée : l'état désiré reste. Poussée loin, l'unité refait son itinéraire.
                     (None, Some(a)) if m.pos.distance(a) > ECART_REPLANIFIER => {
@@ -1754,14 +1754,17 @@ fn vers(de: Pos, a: Pos, vitesse: f32) -> [f32; 2] {
     [v[0] * s, v[1] * s]
 }
 
-/// Déplacement : l'intention appliquée pendant un tick.
-fn avancer(mut unites: Query<(&Intention, &mut Mobile)>) {
-    for (i, mut m) in &mut unites {
-        let v = i.vitesse;
+/// Déplacement : l'intention appliquée pendant un tick, et ce qui écarte un véhicule de l'axe de son trajet
+/// ([`croisement::glisser`]).
+fn avancer(mut unites: Query<(&Intention, &mut Mobile, Option<&mut Trajet>)>) {
+    for (i, mut m, trajet) in &mut unites {
+        let mut v = i.vitesse;
         if v == [0.0; 2] && m.vitesse == [0.0; 2] {
             continue;
         }
         if v != [0.0; 2] {
+            let cote = trajet.map_or([0.0; 2], |mut t| croisement::glisser(&mut t, &m));
+            v = [v[0] + cote[0], v[1] + cote[1]];
             m.pos = m.pos.offset([v[0] * DT, v[1] * DT]);
             m.cap = v[1].atan2(v[0]);
         }

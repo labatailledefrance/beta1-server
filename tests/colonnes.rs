@@ -1,10 +1,11 @@
-//! Colonnes et évitement des véhicules : en file sans se chevaucher, arrivée en
-//! file, détour autour d'un véhicule arrêté et d'un cratère, arrêt devant un but occupé,
-//! déterminisme.
+//! Colonnes, évitement et croisement des véhicules : en file sans se chevaucher, arrivée en
+//! file, détour autour d'un véhicule arrêté et d'un cratère, arrêt devant un but occupé, rencontres
+//! entre véhicules en marche, fantassins qui s'écartent, déterminisme et reprise.
 
 mod commun;
 
 use std::path::Path;
+use std::sync::Arc;
 
 use bevy::prelude::*;
 
@@ -14,6 +15,8 @@ use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::determinisme::StateHash;
 use beta1_server::explosions::{Cratere, Crateres};
+use beta1_server::sauvegarde::reprise::Reprise;
+use beta1_server::tiles::Publication;
 use beta1_server::unites::colonne::{INTERVALLE, distance_de_suivi};
 use beta1_server::unites::evitement::distance_segment;
 use beta1_server::unites::{Colonne, Gabarit, Mobile, OrdreJoueur, Unite};
@@ -51,11 +54,21 @@ fn catalogue(groupes: &[(f32, f32, &[&str])]) -> Catalogue {
 }
 
 fn monde(threads: usize, groupes: &[(f32, f32, &[&str])]) -> App {
-    let p = commun::ouvrir(&[&[T, EST]]);
-    let m = Monde::new(catalogue(groupes), Some(p), "officiel").unwrap();
-    let mut a = app::app(m, threads, false);
+    let mut a = monde_de(&commun::ouvrir(&[&[T, EST]]), threads, groupes, None);
     app::avancer_de(&mut a, 40);
     a
+}
+
+/// Le monde des `groupes` sur `p`, neuf ou repris, avant son premier tick.
+fn monde_de(
+    p: &Arc<Publication>,
+    threads: usize,
+    groupes: &[(f32, f32, &[&str])],
+    reprise: Option<Arc<Reprise>>,
+) -> App {
+    let mut m = Monde::new(catalogue(groupes), Some(p.clone()), "officiel").unwrap();
+    m.reprise = reprise;
+    app::app(m, threads, false)
 }
 
 /// Véhicules au sol, par numéro : (numéro, mobile, gabarit).
@@ -211,4 +224,184 @@ fn meme_hash_quel_que_soit_le_nombre_de_threads() {
         a.world().resource::<StateHash>().0
     };
     assert_eq!(hash(1), hash(4));
+}
+
+/// Où se pose un groupe du scénario en y = 100 : au centre de sa case de 2 m.
+const AXE: f32 = 101.0;
+
+/// Point à `x` m à l'est du centre de la tile d'essai, sur la ligne des groupes.
+fn en(x: f32) -> Pos {
+    Pos { tile: T, local: [x, AXE] }
+}
+
+/// Envoie chaque unité à son but, seule.
+fn envoyer(a: &mut App, buts: &[(u32, Pos)]) {
+    for &(unite, but) in buts {
+        ordonner(a, vec![unite], Consigne::Rejoindre { but });
+    }
+}
+
+/// Tous les véhicules sont à leur but, dans l'ordre de `buts`.
+fn arrives(v: &[(u32, Mobile, Gabarit)], buts: &[(u32, Pos)]) -> bool {
+    buts.iter().all(|(n, but)| v.iter().any(|x| x.0 == *n && x.1.pos.distance(*but) < 1.0))
+}
+
+/// De face : chacun serre à droite sans ralentir, puis revient à son axe.
+#[test]
+fn deux_vehicules_se_croisent_par_la_droite() {
+    let mut a = monde(2, &[(0.0, 100.0, &["vbci"]), (300.0, 100.0, &["leclerc"])]);
+    let buts = [(0, en(300.0)), (1, en(0.0))];
+    envoyer(&mut a, &buts);
+    let (mut vbci, mut leclerc) = (0.0f32, 0.0f32);
+    let ticks = rouler(&mut a, 20 * 60, |a| {
+        let v = vehicules(a);
+        // À droite : au sud pour qui va vers l'est, au nord pour qui va vers l'ouest.
+        vbci = vbci.max(AXE - v[0].1.pos.local[1]);
+        leclerc = leclerc.max(v[1].1.pos.local[1] - AXE);
+        arrives(&v, &buts)
+    });
+    assert!(vbci > 1.0 && leclerc > 1.0, "écarts : {vbci} m, {leclerc} m");
+    // 300 m à 40 km/h, sans s'arrêter.
+    assert!(ticks < 20 * 36, "{ticks} ticks");
+}
+
+#[test]
+fn deux_colonnes_se_croisent() {
+    let mut a = monde(2, &[(-150.0, 100.0, QUATRE), (350.0, 100.0, QUATRE)]);
+    ordonner(&mut a, vec![0, 1, 2, 3], Consigne::Rejoindre { but: en(350.0) });
+    ordonner(&mut a, vec![4, 5, 6, 7], Consigne::Rejoindre { but: en(-150.0) });
+    rouler(&mut a, 20 * 180, |a| {
+        let v = vehicules(a);
+        let pres = |n: std::ops::Range<usize>, but: Pos| v[n].iter().any(|x| x.1.pos.distance(but) < 1.0);
+        pres(0..4, en(350.0)) && pres(4..8, en(-150.0))
+    });
+}
+
+/// Leurs routes ne se superposent pas : chacune passe d'un côté à l'autre de celle d'en face.
+#[test]
+fn deux_colonnes_se_croisent_de_biais() {
+    let mut a = monde(2, &[(-150.0, 94.0, QUATRE), (350.0, 94.0, QUATRE)]);
+    let buts = [Pos { tile: T, local: [350.0, 106.0] }, Pos { tile: T, local: [-150.0, 106.0] }];
+    ordonner(&mut a, vec![0, 1, 2, 3], Consigne::Rejoindre { but: buts[0] });
+    ordonner(&mut a, vec![4, 5, 6, 7], Consigne::Rejoindre { but: buts[1] });
+    rouler(&mut a, 20 * 180, |a| {
+        let v = vehicules(a);
+        let pres = |n: std::ops::Range<usize>, but: Pos| v[n].iter().any(|x| x.1.pos.distance(but) < 1.0);
+        pres(0..4, buts[0]) && pres(4..8, buts[1])
+    });
+}
+
+/// Assez loin l'un de l'autre pour se croiser par la gauche, deux véhicules gardent leur côté, même quand un troisième
+/// demande à l'un d'eux de serrer à droite.
+#[test]
+fn deux_colonnes_se_croisent_axes_decales() {
+    let (aller, retour) = (["gbc-180", "vbci", "pvp", "leclerc"], ["pvp", "leclerc", "gbc-180", "vbci"]);
+    let mut a = monde(2, &[(-143.0, 96.0, &aller), (350.0, 105.0, &retour)]);
+    let buts = [Pos { tile: T, local: [350.0, 99.0] }, Pos { tile: T, local: [-150.0, 98.0] }];
+    ordonner(&mut a, vec![0, 1, 2, 3], Consigne::Rejoindre { but: buts[0] });
+    ordonner(&mut a, vec![4, 5, 6, 7], Consigne::Rejoindre { but: buts[1] });
+    rouler(&mut a, 20 * 180, |a| {
+        let v = vehicules(a);
+        let pres = |n: std::ops::Range<usize>, but: Pos| v[n].iter().any(|x| x.1.pos.distance(but) < 1.0);
+        pres(0..4, buts[0]) && pres(4..8, buts[1])
+    });
+}
+
+/// Le plus rapide passe par la gauche, et se rabat.
+#[test]
+fn un_vehicule_en_double_un_plus_lent() {
+    let mut a = monde(2, &[(-250.0, 100.0, &["pvp"]), (-210.0, 100.0, &["gbc-180"])]);
+    let buts = [(0, en(450.0)), (1, en(400.0))];
+    envoyer(&mut a, &buts);
+    let (mut gauche, mut devant) = (0.0f32, None);
+    rouler(&mut a, 20 * 120, |a| {
+        let v = vehicules(a);
+        let (pvp, camion) = (v[0].1.pos.local, v[1].1.pos.local);
+        gauche = gauche.max(pvp[1] - AXE);
+        if camion[0] > 100.0 && devant.is_none() {
+            devant = Some((pvp[0] - camion[0], pvp[1] - AXE));
+        }
+        arrives(&v, &buts)
+    });
+    let (avance, ecart) = devant.unwrap();
+    assert!(gauche > 1.0, "écart à gauche : {gauche} m");
+    assert!(avance > 10.0 && ecart.abs() < 0.3, "devant de {avance} m, à {ecart} m de l'axe");
+}
+
+/// Quelqu'un arrive en face : on attend derrière, puis on double.
+#[test]
+fn on_ne_double_pas_quand_quelqu_un_arrive() {
+    let mut a = monde(2, &[(-250.0, 100.0, &["pvp"]), (-210.0, 100.0, &["gbc-180"]), (100.0, 100.0, &["vbci"])]);
+    let buts = [(0, en(450.0)), (1, en(400.0)), (2, en(-250.0))];
+    envoyer(&mut a, &buts);
+    let mut gauche = [0.0f32; 2];
+    rouler(&mut a, 20 * 150, |a| {
+        let v = vehicules(a);
+        let (pvp, vbci) = (v[0].1.pos.local, v[2].1.pos.local);
+        let k = usize::from(vbci[0] < pvp[0]);
+        gauche[k] = gauche[k].max(pvp[1] - AXE);
+        arrives(&v, &buts)
+    });
+    assert!(gauche[0] < 0.3, "à gauche de {} m face au VBCI", gauche[0]);
+    assert!(gauche[1] > 1.0, "jamais doublé : {} m", gauche[1]);
+}
+
+/// À un carrefour, l'un laisse passer l'autre.
+#[test]
+fn deux_routes_se_coupent() {
+    let mut a = monde(2, &[(0.0, 100.0, &["vbci"]), (150.0, 250.0, &["leclerc"])]);
+    let buts = [(0, en(300.0)), (1, Pos { tile: T, local: [150.0, 40.0] })];
+    envoyer(&mut a, &buts);
+    let ticks = rouler(&mut a, 20 * 60, |a| arrives(&vehicules(a), &buts));
+    assert!(ticks < 20 * 45, "{ticks} ticks");
+}
+
+/// À pied, on s'écarte de devant un véhicule en marche, de quelques pas.
+#[test]
+fn un_fantassin_s_ecarte_devant_un_vehicule() {
+    let mut a = monde(2, &[(0.0, 100.0, &["vbci"]), (150.0, 100.0, &["fusilier"])]);
+    let homme = |a: &mut App| {
+        let mut q = a.world_mut().query::<(&Unite, &Mobile)>();
+        q.iter(a.world()).find(|(u, _)| u.numero == 1).map(|(_, m)| m.pos).unwrap()
+    };
+    let depart = homme(&mut a);
+    let buts = [(0, en(300.0))];
+    envoyer(&mut a, &buts);
+    let mut au_plus_pres = f32::MAX;
+    rouler(&mut a, 20 * 60, |a| {
+        let p = homme(a);
+        let v = vehicules(a);
+        let (m, g) = (v[0].1, v[0].2);
+        let axe = [m.cap.cos() * g.demi_axe(), m.cap.sin() * g.demi_axe()];
+        let d = distance_segment(m.pos.vector_to(p), [-axe[0], -axe[1]], axe) - g.rayon();
+        au_plus_pres = au_plus_pres.min(d);
+        arrives(&v, &buts)
+    });
+    assert!(au_plus_pres > 0.3, "le VBCI passe à {au_plus_pres} m");
+    let ecart = homme(&mut a).distance(depart);
+    assert!(ecart < 5.0, "écarté de {ecart} m");
+}
+
+/// Un croisement en cours survit à une reprise, quel que soit le nombre de threads.
+#[test]
+fn un_croisement_reprend() {
+    let groupes: &[(f32, f32, &[&str])] = &[(0.0, 100.0, &["vbci"]), (300.0, 100.0, &["leclerc"])];
+    let p = commun::ouvrir(&[&[T, EST]]);
+    let hash = |x: &App| x.world().resource::<StateHash>().0;
+    let en_plein_croisement = |threads: usize| {
+        let mut a = monde_de(&p, threads, groupes, None);
+        app::avancer_de(&mut a, 40);
+        envoyer(&mut a, &[(0, en(300.0)), (1, en(0.0))]);
+        rouler(&mut a, 20 * 30, |a| {
+            let v = vehicules(a);
+            v[1].1.pos.local[0] - v[0].1.pos.local[0] < 20.0
+        });
+        a
+    };
+    let (a, mut b) = (en_plein_croisement(1), en_plein_croisement(8));
+    assert_eq!(hash(&a), hash(&b));
+    let reprise = commun::instantane(&mut b);
+    let mut c = monde_de(&p, 4, groupes, Some(reprise));
+    app::verifier(&mut c).unwrap();
+    commun::avancer_ensemble(&mut b, &mut c, 400);
 }

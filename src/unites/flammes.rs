@@ -22,7 +22,7 @@ use beta1_common::rng::{hash3, uniform};
 
 use super::refuge::{self, Autour, Groupes, Menacee, Tenue};
 use super::trajet::Trajet;
-use super::{Dedans, Feu, Intention, Mobile, Ordre, Unite, evitement, lances, maree, traitement};
+use super::{Dedans, Feu, Intention, Mobile, Ordre, Unite, croisement, lances, maree, traitement};
 use crate::app::{Phase, ScenarioEnCours, Tick, secondes};
 use crate::batiments::{self, BatimentPerdu, Degats, FeuDesBatiments, FeuxBatiments};
 use crate::catalogue::Catalogue;
@@ -76,7 +76,7 @@ pub(super) fn brancher(app: &mut App) {
         .add_systems(FixedUpdate, fuir.in_set(Phase::Decision).after(maree::fuir).before(traitement::traiter))
         .add_systems(
             FixedUpdate,
-            faire_halte.in_set(Phase::Decision).after(evitement::eviter).before(crate::aeronefs::Pilotage),
+            faire_halte.in_set(Phase::Decision).after(croisement::regler).before(crate::aeronefs::Pilotage),
         )
         .add_systems(
             FixedUpdate,

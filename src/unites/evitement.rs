@@ -18,10 +18,10 @@
 //! traversent, les unités à pied aussi. Sur une chaussée revêtue, il ne compte pas : le réseau routier a
 //! déjà jugé s'il laisse la place de passer ([`crate::routes::coupures`]), et il peut être sous un pont.
 //!
-//! Ne comptent pas comme obstacles : les véhicules en marche (pas encore de
-//! croisement ni de dépassement), ceux qui le précèdent dans sa colonne (la
-//! colonne les suit déjà, [`super::colonne`]), celui qu'il remorque et ceux qu'il
-//! touche déjà (il s'en dégage). Les unités à pied ne sont ni obstacles ni concernées.
+//! Ne comptent pas comme obstacles : les véhicules en marche ([`super::croisement`]
+//! règle ces rencontres), ceux qui le précèdent dans sa colonne (la colonne les suit
+//! déjà, [`super::colonne`]), celui qu'il remorque et ceux qu'il touche déjà (il s'en
+//! dégage). Les unités à pied ne sont ni obstacles ni concernées.
 //!
 //! Calcul dans le tick, en ordre de numéro d'unité, au plus [`MAX_DETOURS`] A\*
 //! par tick, de [`MAX_CASES`] cases chacun : le résultat ne dépend que de l'état.
@@ -55,7 +55,7 @@ const VUE_TEMPS: f32 = 2.0;
 /// Au-delà de la vue, longueur de trajet où chercher la fin de la gêne (m).
 const PORTEE_DETOUR: f32 = 120.0;
 /// Sous cette vitesse lissée, un véhicule est arrêté : c'est un obstacle (m/s).
-const ARRET: f32 = 0.2;
+pub(super) const ARRET: f32 = 0.2;
 /// Distance gardée entre l'avant du véhicule et la gêne quand il s'arrête (m).
 pub const DEVANT: f32 = 2.0;
 /// Pas d'échantillonnage du trajet (m).
@@ -70,13 +70,22 @@ pub const MAX_CASES: usize = 6_000;
 const CELLULE: f64 = 50.0;
 
 /// Véhicule arrêté.
-struct Obstacle {
-    unite: u32,
-    pos: Pos,
+pub(super) struct Obstacle {
+    pub(super) unite: u32,
+    pub(super) pos: Pos,
     cap: f32,
-    gabarit: Gabarit,
+    pub(super) gabarit: Gabarit,
     /// Colonne active : (numéro, rang).
     colonne: Option<(u32, u16)>,
+}
+
+impl Obstacle {
+    /// Les bouts du segment de sa capsule, vus de `p`.
+    pub(super) fn segment(&self, p: Pos) -> ([f32; 2], [f32; 2]) {
+        let (c, h) = (p.vector_to(self.pos), self.gabarit.demi_axe());
+        let (ux, uy) = (self.cap.cos() * h, self.cap.sin() * h);
+        ([c[0] - ux, c[1] - uy], [c[0] + ux, c[1] + uy])
+    }
 }
 
 /// Zone interdite au centre d'un véhicule, relative à lui : à moins de `rayon` du segment `a`-`b`.
@@ -101,7 +110,7 @@ pub fn distance_segment(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
     (dx * dx + dy * dy).sqrt()
 }
 
-fn norme(v: [f32; 2]) -> f32 {
+pub(super) fn norme(v: [f32; 2]) -> f32 {
     (v[0] * v[0] + v[1] * v[1]).sqrt()
 }
 
@@ -114,9 +123,12 @@ fn cellule(p: Pos) -> [i64; 2] {
 type Roulant = (&'static Unite, &'static Mobile, Option<&'static Colonne>, &'static mut Trajet, &'static mut Intention);
 
 /// Les véhicules arrêtés, que les autres évitent, par numéro.
-fn arretes(catalogue: &Catalogue, unites: &Query<Roulant>) -> Vec<Obstacle> {
+pub(super) fn arretes<'a>(
+    catalogue: &Catalogue,
+    unites: impl Iterator<Item = (&'a Unite, &'a Mobile, Option<&'a Colonne>)>,
+) -> Vec<Obstacle> {
     let mut obstacles = Vec::new();
-    for (u, m, c, _, _) in unites {
+    for (u, m, c) in unites {
         if let Some(gabarit) = Gabarit::de(catalogue, u.genre)
             && norme(m.vitesse) < ARRET
         {
@@ -128,23 +140,24 @@ fn arretes(catalogue: &Catalogue, unites: &Query<Roulant>) -> Vec<Obstacle> {
     obstacles
 }
 
-/// Obstacles, rangés par cellule de [`CELLULE`] m.
-struct Index<'a> {
-    obstacles: &'a [Obstacle],
+/// Des véhicules, rangés par cellule de [`CELLULE`] m.
+pub(super) struct Index<'a, T> {
+    liste: &'a [T],
     cellules: HashMap<[i64; 2], Vec<usize>>,
 }
 
-impl<'a> Index<'a> {
-    fn new(obstacles: &'a [Obstacle]) -> Index<'a> {
+impl<'a, T> Index<'a, T> {
+    /// Range `liste`, dont `pos` donne les positions.
+    pub(super) fn new(liste: &'a [T], pos: impl Fn(&T) -> Pos) -> Index<'a, T> {
         let mut cellules: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
-        for (k, o) in obstacles.iter().enumerate() {
-            cellules.entry(cellule(o.pos)).or_default().push(k);
+        for (k, x) in liste.iter().enumerate() {
+            cellules.entry(cellule(pos(x))).or_default().push(k);
         }
-        Index { obstacles, cellules }
+        Index { liste, cellules }
     }
 
-    /// Obstacles des cellules à moins de `portee` m de `p`, par numéro d'unité.
-    fn autour(&self, p: Pos, portee: f32) -> impl Iterator<Item = &'a Obstacle> {
+    /// Ceux des cellules à moins de `portee` m de `p`, dans l'ordre de la liste.
+    pub(super) fn autour(&self, p: Pos, portee: f32) -> impl Iterator<Item = &'a T> + use<'a, T> {
         let n = (f64::from(portee) / CELLULE).ceil() as i64;
         let c0 = cellule(p);
         let mut rangs = Vec::new();
@@ -156,8 +169,8 @@ impl<'a> Index<'a> {
             }
         }
         rangs.sort_unstable();
-        let obstacles = self.obstacles;
-        rangs.into_iter().map(move |k| &obstacles[k])
+        let liste = self.liste;
+        rangs.into_iter().map(move |k| &liste[k])
     }
 }
 
@@ -179,11 +192,11 @@ pub fn eviter(
     tiles: Query<&TileActive>,
     mut unites: Query<Roulant>,
 ) {
-    let obstacles = arretes(&catalogue, &unites);
+    let obstacles = arretes(&catalogue, unites.iter().map(|(u, m, c, ..)| (u, m, c)));
     if obstacles.is_empty() && crateres.is_empty() {
         return;
     }
-    let index = Index::new(&obstacles);
+    let index = Index::new(&obstacles, |o| o.pos);
     let mut roulants: Vec<_> = unites
         .iter_mut()
         .filter(|(u, _, _, t, i)| {
@@ -211,15 +224,10 @@ pub fn eviter(
             // Ceux qui le précèdent dans sa colonne : la colonne s'en charge.
             .filter(|o| !matches!((moi, o.colonne), (Some((c, r)), Some((oc, or))) if c == oc && or < r))
             .filter_map(|o| {
-                let c = m.pos.vector_to(o.pos);
-                if norme(c) > portee + 30.0 {
-                    return None;
-                }
-                let h = o.gabarit.demi_axe();
-                let (ux, uy) = (o.cap.cos() * h, o.cap.sin() * h);
-                Some(Gene {
-                    a: [c[0] - ux, c[1] - uy],
-                    b: [c[0] + ux, c[1] + uy],
+                let (a, b) = o.segment(m.pos);
+                (norme(m.pos.vector_to(o.pos)) <= portee + 30.0).then(|| Gene {
+                    a,
+                    b,
                     rayon: o.gabarit.rayon() + g.rayon() + MARGE,
                 })
             })
@@ -293,6 +301,8 @@ pub fn eviter(
                             .map(|(_, p)| *p),
                     );
                     trajet.pas = pas;
+                    // Le détour part d'où il est : c'est son nouvel axe.
+                    (trajet.ecart, trajet.serre) = (0.0, 0.0);
                     trajet.version = trajet.version.wrapping_add(1);
                     trajet.mesurer();
                     frein = 1.0;
@@ -319,7 +329,7 @@ fn echantillonner(points: &[([f32; 2], f32)]) -> Vec<(f32, [f32; 2])> {
 }
 
 /// Point de la ligne à la longueur `s`.
-fn point_a(points: &[([f32; 2], f32)], s: f32) -> [f32; 2] {
+pub(super) fn point_a(points: &[([f32; 2], f32)], s: f32) -> [f32; 2] {
     let k = points.partition_point(|x| x.1 < s).clamp(1, points.len() - 1);
     let ((a, sa), (b, sb)) = (points[k - 1], points[k]);
     let t = if sb > sa { ((s - sa) / (sb - sa)).clamp(0.0, 1.0) } else { 1.0 };
