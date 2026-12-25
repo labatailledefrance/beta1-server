@@ -727,7 +727,7 @@ fn effectifs<'a>(unites: impl Iterator<Item = (&'a Unite, Option<&'a Mobile>)>) 
 /// Note les unités mises à terre et les recrues déployées à ce tick ; au suivant, au sol, elles suivent
 /// leur formation.
 fn noter_arrivees(
-    mut a_terre: MessageReader<crate::navires::MiseATerre>,
+    mut a_terre: MessageReader<crate::quais::MiseATerre>,
     mut recrues: MessageReader<crate::unites::Recrutee>,
     mut organigramme: ResMut<Organigramme>,
 ) {

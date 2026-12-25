@@ -12,6 +12,9 @@ use beta1_common::lieux::CATEGORIES;
 
 use super::{Arrivages, borne};
 
+/// Catégorie des gares : on y vient en train, jamais en navire.
+const GARES: &str = "gares";
+
 /// Type de lieu : la garnison sans laquelle les lieux de la carte qui en sont ne s'utilisent pas. Un lieu sans
 /// type s'utilise sans garnison ; outre-mer, un lieu est tenu d'office.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
@@ -55,22 +58,22 @@ pub struct Lieu {
     /// Un port : ce qu'il reçoit s'il est en outre-mer (G-03). Absent : rien.
     #[serde(default)]
     pub arrivages: Option<Arrivages>,
-    /// C'est un port : les navires y font escale (D-03). Absent : aucun n'y vient.
+    /// C'est un port, ou une gare : les navires, ou les trains, y font escale (D-03). Absent : aucun n'y vient.
     #[serde(default)]
     pub escale: Option<Escale>,
 }
 
-/// Escale d'un port : ce qu'un navire peut y faire, mouillé devant.
+/// Escale d'un port, ou d'une gare : ce qu'un navire peut y faire, mouillé devant, ou un train, arrêté à quai.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Escale {
-    /// Distance du lieu où un navire mouille au plus (m).
+    /// Distance du lieu où un navire mouille au plus, ou d'une gare à sa voie (m).
     #[schemars(range(min = 100.0, max = 20000.0))]
     pub portee: f64,
-    /// Fret que ses dockers chargent ou déchargent, par navire (t/h).
+    /// Fret que ses dockers chargent ou déchargent, par navire ou par train (t/h).
     #[schemars(range(min = 1.0, max = 10000.0))]
     pub debit: f64,
-    /// Unités, à pied ou véhicules, qui montent à bord d'un navire ou en descendent (par minute).
+    /// Unités, à pied ou véhicules, qui montent à bord ou en descendent (par minute).
     #[schemars(range(min = 1.0, max = 1200.0))]
     pub passages: f64,
 }
@@ -193,6 +196,7 @@ impl Lieu {
                 portee: x.portee as f32,
                 debit: (x.debit / 3.6) as f32,
                 passages: x.passages as f32,
+                rail: self.categorie == GARES,
             }),
         })
     }

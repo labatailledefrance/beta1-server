@@ -42,6 +42,8 @@
 //!
 //! **Fin de traversée** (G-01) : un navire est au large du territoire où il allait ; [`NOUVELLE`].
 //!
+//! **Train arrêté** (D-03) : il attend, faute de conducteur, de courant ou de voie, ou un souffle l'a immobilisé.
+//!
 //! **Vote ouvert, explosion nucléaire, pont détruit** (H-04, G-05, B-05) : le vote jusqu'à sa
 //! clôture, les deux autres [`NOUVELLE`] après l'événement.
 //!
@@ -72,14 +74,15 @@ use crate::dissuasion::Votes;
 use crate::energie::Courant;
 use crate::explosions::Nucleaires;
 use crate::logistique::Depot;
-use crate::navires::quais::Quais;
 use crate::navires::soutes::ACourt;
 use crate::navires::traversee::Arrives;
 use crate::poches::Poches;
 use crate::production::{Ports, Production};
+use crate::quais::Quais;
 use crate::routes::Routes;
 use crate::routes::ponts::{Ponts, milieu, remettre};
 use crate::sante::{Blessure, Sante};
+use crate::trains::Arretes;
 use crate::unites::flammes::Flammes;
 use crate::unites::maree::Surprises;
 use crate::unites::{Feu, Mobile, Mordue, Ordre, Sorties, Unite};
@@ -278,7 +281,14 @@ fn relever(
     (tick, catalogue, production, ports): (Res<Tick>, Res<Catalogue>, Res<Production>, Res<Ports>),
     (unites, avaries, surprises, flammes): (Query<EtatAlerte>, Res<Avaries>, Res<Surprises>, Res<Flammes>),
     (constructions, detruites, depots): (Query<&Construction>, Res<Detruites>, Query<&Depot>),
-    (avions, ordres, arrives, a_court, quais): (Query<PisteTenue>, Query<&Ordre>, Arrives, ACourt, Res<Quais>),
+    (avions, ordres, arrives, a_court, quais, trains): (
+        Query<PisteTenue>,
+        Query<&Ordre>,
+        Arrives,
+        ACourt,
+        Res<Quais>,
+        Arretes,
+    ),
     (colonies, menaces, poches, sorties, courant): (Res<Colonies>, Res<Menaces>, Res<Poches>, Res<Sorties>, Courant),
     (votes, nucleaires, ponts, routes): (Res<Votes>, Res<Nucleaires>, Res<Ponts>, Res<Routes>),
     mut alertes: ResMut<Alertes>,
@@ -295,6 +305,7 @@ fn relever(
     let bloques = avions.iter().filter(|(_, _, av)| av.bloque);
     faits.extend(bloques.map(|(a, v, _)| (a.numero, GenreAlerte::PisteBloquee, v.pos)));
     faits.extend(a_court.alertes());
+    faits.extend(trains.alertes());
     faits.extend(arrives.recents(tick.0, NOUVELLE).map(|(n, p)| (n, GenreAlerte::FinDeTraversee, p)));
     faits.extend(quais.rapatriements(tick.0, NOUVELLE).map(|(n, p)| (n, GenreAlerte::Rapatriement, p)));
     faits.extend(des_constructions(tick.0, constructions.iter(), &detruites));

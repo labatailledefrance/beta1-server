@@ -171,6 +171,7 @@ impl Monde {
             Sorte::Unite => c.unites.get(g).map(|t| t.id.clone()),
             Sorte::Aeronef => c.aeronefs.get(g).map(|t| t.id.clone()),
             Sorte::Navire => c.navires.get(g).map(|t| t.id.clone()),
+            Sorte::Train => c.trains.get(g).map(|t| t.id.clone()),
         }
         .unwrap_or_else(|| format!("{genre}"))
     }

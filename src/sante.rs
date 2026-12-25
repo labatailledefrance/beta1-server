@@ -90,6 +90,7 @@ use crate::logistique::{Demande, Demandeur, Depot, Livraison, Service};
 use crate::meteo::{Horloge, Meteo};
 use crate::ressenti::{COUVERTURE, HEURE, VETEMENTS, chauffe_jusqua, froid_brut};
 use crate::tiles::TilesActives;
+use crate::trains::{Roulage, Train};
 use crate::unites::{ABord, Dedans, EtapeCorps, Feu, Mobile, Ordre, Unite};
 use crate::zombies::presence::Presence;
 use soins::{Bord, Endroit, Operation, Patient, hopitaux, operations, soigner};
@@ -978,12 +979,13 @@ struct Suite {
     reaffectation: Option<IdUnite>,
 }
 
-/// Ce qui peut porter une personne : véhicules (sans santé), aéronefs, navires.
+/// Ce qui peut porter une personne : véhicules (sans santé), aéronefs, navires, trains.
 type Porteurs<'w, 's> = (
     Query<'w, 's, (&'static Unite, &'static Mobile), Without<Sante>>,
     Query<'w, 's, &'static Aeronef>,
     Query<'w, 's, &'static crate::navires::Navire>,
     Query<'w, 's, (&'static Unite, &'static ABord), Without<Sante>>,
+    Query<'w, 's, (&'static Train, &'static Roulage)>,
 );
 
 /// Ce que la santé lit d'une personne, en plus d'elle.
@@ -1155,7 +1157,7 @@ fn chefs(registre: &Registre, personnes: &Query<Personne>, lues: &[Lue], pertes:
 fn porteurs(
     catalogue: &Catalogue,
     portes: &BTreeSet<u32>,
-    (vehicules, aeronefs, navires, embarques): &Porteurs,
+    (vehicules, aeronefs, navires, embarques, trains): &Porteurs,
 ) -> Transports {
     if portes.is_empty() {
         return Transports::default();
@@ -1171,6 +1173,7 @@ fn porteurs(
             .iter()
             .filter(|(u, m)| portes.contains(&u.numero) && m.vitesse[0].hypot(m.vitesse[1]) >= ARRET)
             .map(|(u, _)| u.numero)
+            .chain(trains.iter().filter(|(_, r)| r.vitesse >= ARRET).map(|(n, _)| n.numero))
             .collect(),
         volants: aeronefs.iter().filter(|a| portes.contains(&a.numero)).map(|a| a.numero).collect(),
         nourriciers,

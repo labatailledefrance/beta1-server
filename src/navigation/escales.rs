@@ -26,17 +26,18 @@ pub struct Escales<'w> {
 }
 
 impl Escales<'_> {
-    /// Tous les ports : indice du lieu ([`crate::lieux::Lieux`]), et où il est.
+    /// Tous les ports, gares exceptées : indice du lieu ([`crate::lieux::Lieux`]), et où il est.
     pub fn ports(&self) -> impl Iterator<Item = (u32, Pos)> + '_ {
         let lieux = &self.tenue.lieux;
-        let ports = lieux.types(&self.catalogue).filter(|(_, t)| t.escale.is_some());
+        let ports = lieux.types(&self.catalogue).filter(|(_, t)| t.escale.is_some_and(|e| !e.rail));
         ports.filter_map(|(k, _)| Some((k, lieux.position(k)?)))
     }
 
     /// Où est ce port, et son escale ; `None` : ce lieu n'est pas un port.
     pub fn escale(&self, port: u32) -> Option<(Pos, Escale)> {
         let lieux = &self.tenue.lieux;
-        Some((lieux.position(port)?, lieux.genre(&self.catalogue, port)?.escale?))
+        let escale = lieux.genre(&self.catalogue, port)?.escale.filter(|e| !e.rail)?;
+        Some((lieux.position(port)?, escale))
     }
 
     /// Un navire arrêté en `p` est à ce port.

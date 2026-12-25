@@ -14,14 +14,14 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::IMMOBILISE;
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::GenreAlerte;
+use beta1_common::protocol::{Consigne, GenreAlerte};
 use beta1_server::app::{self, Monde, Tick};
 use beta1_server::batiments::Degats;
 use beta1_server::batiments::souffle::etat;
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::explosions::Tir;
 use beta1_server::tiles::TilesActives;
-use beta1_server::unites::{Mobile, Unite};
+use beta1_server::unites::{ABord, Mobile, OrdreJoueur, Unite};
 use beta1_server::vehicules::Avaries;
 use beta1_server::zombies::feu::Pertes;
 use beta1_server::zombies::{Zombie, Zombies};
@@ -67,6 +67,13 @@ fn monde(groupes: &[(f64, f64, &[&str])]) -> App {
     let mut a = app::app(m, 2, false);
     app::avancer_de(&mut a, 40);
     a
+}
+
+/// Le véhicule de ce type, et où il est.
+fn vehicule(a: &mut App, genre: &str) -> (u32, Pos) {
+    let g = commun::base().id_unite(genre).unwrap();
+    let mut q = a.world_mut().query::<(&Unite, &Mobile)>();
+    q.iter(a.world()).find(|(u, _)| u.genre == g).map(|(u, m)| (u.numero, m.pos)).unwrap()
 }
 
 /// Tire l'arme `bombe` sur `pos`, qui y explose dans `dans` ticks.
@@ -136,13 +143,8 @@ fn les_eclats_d_un_obus_touchent_des_zombies_a_la_tete() {
 #[test]
 fn le_souffle_immobilise_puis_detruit_un_vehicule_selon_son_blindage() {
     let mut a = monde(&[(146_700.0, 6_837_600.0, &["gbc-180"]), (146_700.0, 6_837_640.0, &["leclerc"])]);
-    let numero = |a: &mut App, genre: &str| {
-        let g = commun::base().id_unite(genre).unwrap();
-        let mut q = a.world_mut().query::<(&Unite, &Mobile)>();
-        q.iter(a.world()).find(|(u, _)| u.genre == g).map(|(u, m)| (u.numero, m.pos)).unwrap()
-    };
-    let (camion, pos_camion) = numero(&mut a, "gbc-180");
-    let (char, _) = numero(&mut a, "leclerc");
+    let (camion, pos_camion) = vehicule(&mut a, "gbc-180");
+    let (char, _) = vehicule(&mut a, "leclerc");
     // Une bombe de 250 kg à 5 m du camion, à une quarantaine de mètres du char.
     tirer(&mut a, "aasm-hammer", pos_camion.offset([5.0, 0.0]), 20, 9);
     app::avancer_de(&mut a, 21);
@@ -150,17 +152,14 @@ fn le_souffle_immobilise_puis_detruit_un_vehicule_selon_son_blindage() {
     assert!(avaries.detruit(camion), "camion à 5 m : détruit ({})", avaries.perte(camion));
     assert!(!avaries.immobilise(char), "char à 40 m : en état ({})", avaries.perte(char));
     // Même ordre aux deux : le char roule, l'épave ne bouge plus.
-    let (avant, avant_char) = (numero(&mut a, "gbc-180").1, numero(&mut a, "leclerc").1);
+    let (avant, avant_char) = (vehicule(&mut a, "gbc-180").1, vehicule(&mut a, "leclerc").1);
     for u in [camion, char] {
-        a.world_mut().write_message(beta1_server::unites::OrdreJoueur {
-            origine: 0,
-            unites: vec![u],
-            consigne: beta1_common::protocol::Consigne::Rejoindre { but: avant.offset([200.0, 20.0]) },
-        });
+        let consigne = Consigne::Rejoindre { but: avant.offset([200.0, 20.0]) };
+        a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![u], consigne });
     }
     app::avancer_de(&mut a, 400);
-    assert!(numero(&mut a, "gbc-180").1.distance(avant) < 0.5, "l'épave est restée sur place");
-    assert!(numero(&mut a, "leclerc").1.distance(avant_char) > 10.0, "le char a roulé");
+    assert!(vehicule(&mut a, "gbc-180").1.distance(avant) < 0.5, "l'épave est restée sur place");
+    assert!(vehicule(&mut a, "leclerc").1.distance(avant_char) > 10.0, "le char a roulé");
     // Immobilisé, il lève une alerte (D-04) ; l'épave, non : on n'y peut plus rien.
     assert!(!commun::alertes(&a).iter().any(|x| x.1 == GenreAlerte::VehiculeImmobilise));
     a.world_mut().resource_mut::<Avaries>().0.insert(char, IMMOBILISE);
@@ -168,6 +167,27 @@ fn le_souffle_immobilise_puis_detruit_un_vehicule_selon_son_blindage() {
     let immobilises: Vec<_> =
         commun::alertes(&a).into_iter().filter(|x| x.1 == GenreAlerte::VehiculeImmobilise).collect();
     assert_eq!(immobilises, [(char, GenreAlerte::VehiculeImmobilise)]);
+}
+
+/// Un véhicule fermé ne protège pas : ceux qu'il porte meurent du souffle, là où il est.
+#[test]
+fn les_passagers_d_un_vehicule_sont_touches_avec_lui() {
+    let mut a = monde(&[(146_700.0, 6_837_600.0, &["vbci"]), (146_700.0, 6_837_620.0, &["fusilier"; 3])]);
+    let (vbci, pos) = vehicule(&mut a, "vbci");
+    let g = commun::base().id_unite("fusilier").unwrap();
+    let mut q = a.world_mut().query::<&Unite>();
+    let unites = q.iter(a.world()).filter(|u| u.genre == g).map(|u| u.numero).collect();
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne: Consigne::Embarquer { vehicule: vbci } });
+    let mut dedans = a.world_mut().query::<&ABord>();
+    for _ in 0..60 {
+        if dedans.iter(a.world()).count() < 3 {
+            app::avancer_de(&mut a, 20);
+        }
+    }
+    assert_eq!(dedans.iter(a.world()).count(), 3);
+    tirer(&mut a, "aasm-hammer", pos.offset([5.0, 0.0]), 20, 9);
+    app::avancer_de(&mut a, 22);
+    assert_eq!((dedans.iter(a.world()).count(), fusiliers(&mut a).len()), (0, 0));
 }
 
 #[test]

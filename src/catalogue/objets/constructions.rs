@@ -3,8 +3,8 @@
 //! incinérateur, fosse commune, dépôt, remise en état).
 
 use beta1_common::catalogue::{
-    Atelier, Categorie, Emplacement, Gabarit, Hopital, IdRessource, IdUnite, Logement, Obstacle, Remise, Solidite,
-    Traitement, TypeConstruction,
+    Atelier, Categorie, Emplacement, Gabarit, Hopital, IdRegiment, IdRessource, IdUnite, Logement, Obstacle, Remise,
+    Solidite, Traitement, TypeConstruction,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -66,6 +66,10 @@ pub struct Construction {
     pub cout: std::collections::BTreeMap<String, f64>,
     /// Types d'unités qui la bâtissent (identifiants d'objets `unite`).
     pub batisseurs: Vec<String>,
+    /// Régiments seuls à la bâtir (identifiants d'objets `regiment`) : une voie ferrée n'est réparée que par le
+    /// régiment de chemin de fer (G-06). Absent : tous.
+    #[serde(default)]
+    pub regiments: Vec<String>,
     /// Bâtisseurs présents au moins pour que le travail avance ; au-delà, chacun l'accélère, en
     /// proportion, jusqu'au double de ce minimum.
     #[schemars(range(min = 1))]
@@ -108,8 +112,8 @@ pub struct Construction {
     #[serde(default)]
     pub depot: Option<DepotBati>,
     /// Remise en état (B-05) : bâtie, elle comble les cratères dont le centre est sous son
-    /// emprise, répare les ponts qu'elle touche, en dégage les gravats ou relève la mairie en ruine
-    /// dont elle couvre la porte, puis disparaît ; un seul niveau.
+    /// emprise, répare les ponts ou les voies ferrées qu'elle touche, en dégage les gravats ou relève la
+    /// mairie en ruine dont elle couvre la porte, puis disparaît ; un seul niveau.
     #[serde(default)]
     pub remise: Option<RemiseConstruction>,
     /// Barre de vie et démontage ; sans ce bloc, ceux d'un mur de sacs de sable.
@@ -210,6 +214,8 @@ pub enum RemiseConstruction {
     Gravats,
     /// Reconstruction d'une mairie en ruine, devant sa porte.
     Mairie,
+    /// Réparation des voies ferrées, cratères comblés.
+    Voie,
 }
 
 /// Ce qu'un incinérateur a de plus qu'une autre construction (A-16) : bâti, il est aussi un
@@ -458,11 +464,12 @@ impl Construction {
         verifier_modele(&self.modele, erreurs);
     }
 
-    /// Type compilé : `batisseurs`, `cout` et l'incinérateur de `traitement` déjà résolus en indices.
+    /// Type compilé : `batisseurs` et leurs `regiments`, `cout` et l'incinérateur de `traitement` déjà résolus en
+    /// indices.
     pub fn compiler(
         &self,
         id: &str,
-        batisseurs: Vec<IdUnite>,
+        (batisseurs, regiments): (Vec<IdUnite>, Vec<IdRegiment>),
         cout: Vec<(IdRessource, f32)>,
         traitement: Option<Traitement>,
     ) -> TypeConstruction {
@@ -479,6 +486,7 @@ impl Construction {
             niveaux: self.niveaux,
             cout,
             batisseurs,
+            regiments,
             batisseurs_min: self.batisseurs_min,
             duree: (self.duree * 60.0) as f32,
             portee_materiaux: self.portee_materiaux as f32,
@@ -499,6 +507,7 @@ impl Construction {
                 RemiseConstruction::Pont => Remise::Pont,
                 RemiseConstruction::Gravats => Remise::Gravats,
                 RemiseConstruction::Mairie => Remise::Mairie,
+                RemiseConstruction::Voie => Remise::Voie,
             }),
             solidite: self.solidite.as_ref().unwrap_or(&SoliditeConstruction::DEFAUT).compiler(),
             obstacle: Obstacle {

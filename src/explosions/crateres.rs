@@ -89,8 +89,8 @@ impl Crateres {
 }
 
 /// Une remise en état est bâtie (B-05) : ce qu'elle remet en état sous son emprise. Les cratères
-/// sont comblés ici, les ponts réparés par le domaine des routes, les gravats dégagés par celui des
-/// tiles ([`crate::tiles::Debloquer`]).
+/// sont comblés ici, les ponts réparés par le domaine des routes, les voies ferrées par le leur, les gravats
+/// dégagés par celui des tiles ([`crate::tiles::Debloquer`]).
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct RemiseFaite {
     /// Ce qu'elle remet en état.
@@ -103,13 +103,13 @@ pub struct RemiseFaite {
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Comble(pub u64);
 
-/// Les comblements bâtis comblent les cratères dont le centre est sous leur emprise.
+/// Les comblements et les réparations de voie bâtis comblent les cratères dont le centre est sous leur emprise.
 pub fn combler(
     mut lues: MessageReader<RemiseFaite>,
     mut crateres: ResMut<Crateres>,
     mut combles: MessageWriter<Comble>,
 ) {
-    for r in lues.read().filter(|r| r.quoi == Remise::Cratere) {
+    for r in lues.read().filter(|r| matches!(r.quoi, Remise::Cratere | Remise::Voie)) {
         for id in crateres.combler(&r.emprise) {
             info!("cratère {id} comblé");
             combles.write(Comble(id));

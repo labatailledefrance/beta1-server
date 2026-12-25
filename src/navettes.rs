@@ -32,9 +32,9 @@ use crate::catalogue::Catalogue;
 use crate::commandement::Organigramme;
 use crate::logistique::{PORTEE_GREVE, StocksATerre};
 use crate::navigation::postes;
-use crate::navires::{
-    Cale, Greve, MiseATerre, Nage, Navette, Navire, OrdreNavire, PRES_DE_LA_GREVE, Transborde, etrave,
-};
+use crate::navires::{Cale, Nage, Navette, Navire, OrdreNavire, PRES_DE_LA_GREVE, Transborde, etrave};
+use crate::quais::MiseATerre;
+use crate::tiles::greve::Greve;
 use crate::tiles::{TileActive, TilesActives};
 use crate::unites::{ABord, Mobile, Unite};
 

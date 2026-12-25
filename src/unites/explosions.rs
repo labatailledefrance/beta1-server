@@ -2,8 +2,8 @@
 //! arme nucléaire, par la même loi.
 //!
 //! - **Souffle** : un humain est tué, blessé gravement ou légèrement selon la surpression de crête
-//!   reçue, contre les seuils des règles de santé. Un véhicule terrestre ne protège pas ses
-//!   occupants : ils sont là où il est ; à bord d'un aéronef ou d'un navire, ils sont épargnés.
+//!   reçue, contre les seuils des règles de santé. Un véhicule terrestre ou un train ne protège pas ses
+//!   occupants : ils sont là où il est, sauf en tunnel ; à bord d'un aéronef ou d'un navire, ils sont épargnés.
 //! - **Éclats** d'une bombe ou d'un obus : dans leur rayon au catalogue, un humain à découvert (ni
 //!   dans un bâtiment, ni à bord) est blessé, de moins en moins loin du point d'impact, gravement
 //!   près de lui.
@@ -15,11 +15,13 @@ use std::collections::BTreeMap;
 use bevy::prelude::*;
 
 use beta1_common::geo::Pos;
+use beta1_common::protocol::Assise;
 use beta1_common::rng::{hash3, uniform};
 
 use super::{ABord, Dedans, Mobile, Unite};
 use crate::catalogue::Catalogue;
 use crate::explosions::{Eclair, Explosion, Seuils, seuils_victimes};
+use crate::trains::{Roulage, Train};
 
 /// Blessé légèrement, gravement, tué.
 const LEGER: u8 = 1;
@@ -66,12 +68,31 @@ fn effet(x: &Explosion, eclats: f32, s: &Seuils, numero: u32, pos: Pos, dedans: 
     souffle.max(eclair).max(eclats)
 }
 
+/// Une unité : où elle est, à découvert, dans un bâtiment ou à bord.
+type Atteint = (&'static Unite, Option<&'static Mobile>, Option<&'static Dedans>, Option<&'static ABord>);
+
+/// Où est ce qui porte des humains sans les protéger : les trains hors des tunnels, les véhicules au sol ou à leur
+/// bord.
+fn porteurs(catalogue: &Catalogue, unites: &Query<Atteint>, trains: &Query<(&Train, &Roulage)>) -> BTreeMap<u32, Pos> {
+    let exposes = trains.iter().filter(|(_, r)| r.assise != Assise::Tunnel);
+    let mut porteurs: BTreeMap<u32, Pos> = exposes.map(|(n, r)| (n.numero, r.milieu)).collect();
+    let vehicules = unites.iter().filter(|(u, ..)| catalogue.est_vehicule(u.genre));
+    let places = vehicules.filter_map(|(u, m, _, abord)| {
+        let pos = m.map(|m| m.pos).or_else(|| porteurs.get(&abord?.vehicule).copied())?;
+        Some((u.numero, pos))
+    });
+    let places: Vec<(u32, Pos)> = places.collect();
+    porteurs.extend(places);
+    porteurs
+}
+
 /// Humains touchés par les explosions de ce tick : tués (décès), blessés gravement ou légèrement ;
 /// le pire des effets et des explosions.
 pub(super) fn victimes(
     catalogue: Res<Catalogue>,
     mut eclairs: MessageReader<Eclair>,
-    unites: Query<(&Unite, &Mobile, Option<&Dedans>, Option<&ABord>)>,
+    unites: Query<Atteint>,
+    trains: Query<(&Train, &Roulage)>,
     mut deces: MessageWriter<crate::sante::Deces>,
     mut blesses: MessageWriter<crate::sante::Blesse>,
 ) {
@@ -82,9 +103,7 @@ pub(super) fn victimes(
     let s = seuils_victimes(&catalogue);
     let mut liste: Vec<_> = unites.iter().filter(|(u, ..)| !catalogue.est_vehicule(u.genre)).collect();
     liste.sort_unstable_by_key(|(u, ..)| u.numero);
-    // Position des véhicules terrestres, pour leurs passagers.
-    let vehicules: BTreeMap<u32, Pos> =
-        unites.iter().filter(|(u, ..)| catalogue.est_vehicule(u.genre)).map(|(u, m, ..)| (u.numero, m.pos)).collect();
+    let porteurs = porteurs(&catalogue, &unites, &trains);
     let mut touches: BTreeMap<u32, u8> = BTreeMap::new();
     for x in &explosions {
         let eclats = x.charge.eclats.map_or(0.0, |e| e.rayon);
@@ -92,12 +111,10 @@ pub(super) fn victimes(
         let portee = if x.loi.thermique { f32::INFINITY } else { x.portee(s.souffle_leger).max(eclats) };
         for (u, m, dedans, abord) in &liste {
             let pos = match abord {
-                None => m.pos,
-                Some(b) => match vehicules.get(&b.vehicule) {
-                    Some(&p) => p,
-                    None => continue,
-                },
+                None => m.map(|m| m.pos),
+                Some(b) => porteurs.get(&b.vehicule).copied(),
             };
+            let Some(pos) = pos else { continue };
             if x.pos.distance(pos) > portee {
                 continue;
             }

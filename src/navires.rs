@@ -26,9 +26,9 @@
 //! ([`crate::navettes`] décide de l'étape et de ce qu'elle porte ; ici, elle navigue).
 //!
 //! Un navire envoyé sur un autre territoire passe par la haute mer ([`traversee`]). Il porte les stocks d'un port à
-//! un autre ([`fret`]). Il brûle du carburant, et refait ses pleins au port, ou à la mer auprès d'un ravitailleur
+//! un autre ([`fret`], [`crate::fret`]). Il brûle du carburant, et refait ses pleins au port, ou à la mer auprès d'un ravitailleur
 //! ([`soutes`]) ; son canon appuie les troupes à terre ([`canon`]). Arrêté à un port tenu, des unités y montent à
-//! son bord et en descendent ([`quais`]).
+//! son bord et en descendent ([`crate::quais`]).
 //!
 //! En marche, ses moteurs s'entendent : les zombies vont vers le bruit. Encore
 //! simplifié : ni missiles, ni torpilles, ni rembarquement depuis la grève, ni zombies à l'abordage d'une
@@ -36,7 +36,6 @@
 
 pub mod canon;
 pub mod fret;
-pub mod quais;
 pub mod soutes;
 pub mod traversee;
 
@@ -49,18 +48,18 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, EtapeNavette, NavetteVue, NavireVue, Patrouille, cap_octet};
 use beta1_common::tile::codes::OCC_SEA;
 use beta1_common::tile::passage::altitude_case;
-use beta1_common::tile::sections::GRID;
 
-use crate::aeronefs::{BruitRotor, Debarque, SoutesAeronefs};
+use crate::aeronefs::{BruitRotor, Debarque};
 use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::commandement::parcours::{Marche, Releve};
 use crate::etat::Inscrire;
-use crate::logistique::{self, VIDE, retirer};
 use crate::meteo::Horloge;
 use crate::navigation::RouteMer;
 use crate::navigation::postes::{ECART_REJOINDRE, postes};
-use crate::tiles::terrain::{CASE, Terrain, a_pied, case};
+use crate::quais::{Annonces, Arret, Debarquements, MiseATerre, Passages, Quais, TousATerre};
+use crate::tiles::greve::Greve;
+use crate::tiles::terrain::{Terrain, case};
 use crate::tiles::{ActiverTile, Donnees, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives, hauteur_maree};
 use crate::unites::{ABord, Deploiement, Mobile, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Trajet, Unite};
 
@@ -77,17 +76,6 @@ const ARRIVEE: f32 = 5.0;
 const FREINAGE: f32 = 20.0;
 /// Sur le circuit à moins de cela du point courant (m), il avance sur le circuit.
 const SUR_LE_CIRCUIT: f32 = 60.0;
-/// Débarquement : places cherchées à cette distance devant l'étrave (m).
-const DEVANT: f32 = 15.0;
-/// Une place de débarquement plus loin que cela de l'étrave est refusée (m).
-const PORTEE_DEBARQUEMENT: f32 = 80.0;
-/// Écart d'un véhicule débarqué à ses voisins (m).
-const ECART_VEHICULE: f32 = 6.0;
-/// Écart entre deux fantassins débarqués (m) : une case chacun.
-const ECART_FANTASSIN: f32 = 2.0;
-/// Stocks débarqués : place cherchée sur la terre ferme à cette distance au plus de l'étrave
-/// (m), au-dessus des plus hautes mers.
-const PORTEE_STOCKS: f32 = 300.0;
 /// À moins de cela de la grève visée (m), une navette avance droit devant jusqu'à s'échouer.
 pub const PRES_DE_LA_GREVE: f32 = 100.0;
 /// Vitesse d'une navette qui cherche à s'échouer (m/s).
@@ -130,26 +118,10 @@ pub struct Cale {
     pub stocks: Vec<(IdRessource, f32)>,
 }
 
-/// Masse (kg) de ces lots.
-fn masse(catalogue: &Catalogue, lots: &[(IdRessource, f32)]) -> f32 {
-    lots.iter().map(|&(r, q)| catalogue.ressource(r).map_or(0.0, |t| t.masse * q)).sum()
-}
-
-/// Ramène ces lots à `au_plus` kg : la même part de chaque ressource, en quantités entières, au moins une. Un navire
-/// trop petit pour ce qu'il y a emporte un peu de tout.
-fn reduire(catalogue: &Catalogue, lots: &mut Vec<(IdRessource, f32)>, au_plus: f32) {
-    let total = masse(catalogue, lots);
-    if total > au_plus {
-        let part = (au_plus / total).max(0.0);
-        lots.iter_mut().for_each(|(_, q)| *q = (*q * part).ceil().min(*q));
-    }
-    lots.retain(|(_, q)| *q > VIDE);
-}
-
 impl Cale {
     /// Masse (kg).
     pub fn masse(&self, catalogue: &Catalogue) -> f32 {
-        masse(catalogue, &self.stocks)
+        crate::fret::masse(catalogue, &self.stocks)
     }
 
     /// Masse (t), arrondie au-dessus.
@@ -160,12 +132,7 @@ impl Cale {
     /// Prend au plus `charge` kg, la même part de chaque ressource (au moins une unité) : le
     /// premier voyage porte déjà un peu de tout.
     pub fn prendre(&mut self, catalogue: &Catalogue, charge: f32) -> Vec<(IdRessource, f32)> {
-        let mut pris = self.stocks.clone();
-        reduire(catalogue, &mut pris, charge);
-        for &(r, q) in &pris {
-            retirer(&mut self.stocks, r, q);
-        }
-        pris
+        crate::fret::prendre(catalogue, &mut self.stocks, charge)
     }
 }
 
@@ -230,7 +197,7 @@ pub enum OrdreNavire {
     },
     /// Mettre ses embarcations à l'eau, ou débarquer ses unités s'il est échoué.
     Debarquer,
-    /// Mettre à terre, dans le port où il est, tous ceux qu'il porte ([`quais`]).
+    /// Mettre à terre, dans le port où il est, tous ceux qu'il porte ([`crate::quais`]).
     MettreATerre {
         /// Tick de l'ordre.
         depuis: u64,
@@ -259,14 +226,6 @@ pub struct Appareiller {
     pub navire: u32,
     /// Où il va.
     pub but: Pos,
-}
-
-/// Une unité vient d'être mise à terre par un navire (phase Logistique) : le commandement lui
-/// donne la consigne de sa formation.
-#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MiseATerre {
-    /// Numéro de l'unité.
-    pub unite: u32,
 }
 
 crate::etat::format::sauver_struct!(Navire { numero, genre, rang });
@@ -342,10 +301,6 @@ pub struct DeploiementNavires;
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Navigation;
 
-/// Débarquement et navettes (phase Logistique) : qui lit ce qu'ils mettent à terre se range après.
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Debarquements;
-
 /// Plugin des navires.
 pub struct NaviresPlugin;
 
@@ -371,7 +326,6 @@ impl Plugin for NaviresPlugin {
         app.insert_resource(NaviresEnAttente(navires))
             .insert_resource(numeros)
             .add_message::<Transborde>()
-            .add_message::<MiseATerre>()
             .add_systems(
                 FixedUpdate,
                 (appareiller, appliquer_ordres).chain().in_set(Phase::Entrees).after(ReceptionOrdres),
@@ -387,28 +341,18 @@ impl Plugin for NaviresPlugin {
                     .before(Deploiement),
             )
             .add_systems(FixedUpdate, naviguer.in_set(Phase::Mouvement).in_set(Navigation).after(crate::aeronefs::Vols))
+            .add_systems(FixedUpdate, annoncer.in_set(Annonces))
             .add_systems(
                 FixedUpdate,
-                (
-                    quais::accoster,
-                    quais::embarquer,
-                    quais::mettre_a_terre,
-                    quais::rapatrier,
-                    debarquer,
-                    crate::navettes::navetter,
-                    fret::conduire,
-                )
+                (tous_a_terre, debarquer, crate::navettes::navetter, fret::conduire)
                     .chain()
-                    .in_set(Phase::Logistique)
                     .in_set(Debarquements)
-                    .before(SoutesAeronefs)
-                    .before(logistique::Service),
+                    .after(Passages),
             );
         traversee::brancher(app);
         fret::brancher(app);
         soutes::brancher(app);
         canon::brancher(app);
-        quais::brancher(app);
     }
 }
 
@@ -554,7 +498,7 @@ fn appareiller(mut lus: MessageReader<Appareiller>, mut navires: Query<(&Navire,
 /// tel quel, sa route l'arrêtant au plus près.
 fn appliquer_ordres(
     (tick, catalogue, carte): (Res<Tick>, Res<Catalogue>, Res<crate::navigation::Carte>),
-    (quais, a_bord): (Res<quais::Quais>, Query<&ABord>),
+    (quais, a_bord): (Res<Quais>, Query<&ABord>),
     mut lus: MessageReader<OrdreJoueur>,
     mut navires: Query<(&Navire, &mut OrdreNavire, Option<&Nage>, Option<&Embarquee>)>,
 ) {
@@ -584,7 +528,7 @@ fn appliquer_ordres(
                 Consigne::Patrouiller(circuit) => OrdreNavire::Patrouiller { circuit, depart: rang as f32 / n },
                 Consigne::Debarquer => {
                     let (n, _, nage, _) = &liste[k];
-                    let au_port = quais.navires.contains_key(&n.numero) && nage.is_some_and(|x| !x.echoue);
+                    let au_port = quais.a_quai.contains_key(&n.numero) && nage.is_some_and(|x| !x.echoue);
                     // À quai, tous descendent dans le port ; ses engins restent au radier s'il porte quelqu'un.
                     match au_port && a_bord.iter().any(|b| b.vehicule == n.numero) {
                         true => OrdreNavire::MettreATerre { depuis: tick.0 },
@@ -867,79 +811,44 @@ fn naviguer(
     activer.write_batch(lues.into_iter().map(ActiverTile));
 }
 
-/// Places de mise à terre devant l'étrave d'une embarcation échouée : les cases praticables à
-/// pied et **découvertes** les plus proches, à moins de [`PORTEE_DEBARQUEMENT`], libres de ce
-/// qui y est déjà ; les véhicules d'abord, à leur écart. Faute de place, une unité n'en a pas :
-/// elle reste à bord.
-pub struct Greve<'a, 'w, 's> {
-    /// Tiles actives.
-    pub actives: &'a TilesActives,
-    /// Leur contenu.
-    pub tiles: &'a Query<'w, 's, &'static TileActive>,
-}
-
-impl Greve<'_, '_, '_> {
-    /// Passage de la case où est `p` (`None` : hors des tiles actives), et sa case.
-    fn case_de(&self, p: Pos) -> Option<(&Terrain, usize)> {
-        let t = &self.tiles.get(*self.actives.0.get(&p.tile)?).ok()?.terrain;
-        Some((t, case(p.local)?))
-    }
-
-    /// Cases à moins de `portee` de l'étrave qu'on peut fouler, la plus proche d'abord.
-    fn decouvertes(&self, etrave: Pos, cap: f32, portee: f32) -> impl Iterator<Item = (Pos, &Terrain, usize)> {
-        let devant = etrave.offset([cap.cos() * DEVANT, cap.sin() * DEVANT]).normalized();
-        // Centre de la case de `devant` : toutes les places sont des centres de case.
-        let centre = |x: f32| ((x + 500.0) / CASE).floor() * CASE - 500.0 + CASE / 2.0;
-        let o = Pos { tile: devant.tile, local: [centre(devant.local[0]), centre(devant.local[1])] };
-        let rayon = ((portee + DEVANT) / CASE) as i32;
-        beta1_common::formation::cases(cap_octet(cap), rayon).into_iter().filter_map(move |(i, j)| {
-            let p = o.offset([i as f32 * CASE, j as f32 * CASE]).normalized();
-            if p.distance(etrave) > portee {
-                return None;
-            }
-            let (t, k) = self.case_de(p)?;
-            a_pied(t.passage(k % GRID, k / GRID)).then_some((p, t, k))
-        })
-    }
-
-    /// Place de chaque unité `unites` (numéro, véhicule), rangées par numéro en sortie ;
-    /// `pris` : ce qui est déjà au sol autour (position, véhicule).
-    pub fn places(&self, etrave: Pos, cap: f32, unites: &[(u32, bool)], pris: &[(Pos, bool)]) -> Vec<(u32, Pos)> {
-        let ecart = |a: bool, b: bool| if a || b { ECART_VEHICULE } else { ECART_FANTASSIN };
-        let cases: Vec<Pos> = self.decouvertes(etrave, cap, PORTEE_DEBARQUEMENT).map(|(p, ..)| p).collect();
-        let mut occupees: Vec<(Pos, bool)> =
-            pris.iter().copied().filter(|(p, _)| p.distance(etrave) <= PORTEE_DEBARQUEMENT + ECART_VEHICULE).collect();
-        let mut places = Vec::with_capacity(unites.len());
-        for vehicule in [true, false] {
-            let mut libres = cases.iter();
-            for &(n, _) in unites.iter().filter(|u| u.1 == vehicule) {
-                let libre = |p: &&Pos| occupees.iter().all(|&(q, v)| p.distance(q) >= ecart(vehicule, v) - 0.01);
-                let Some(&p) = libres.by_ref().find(libre) else { break };
-                occupees.push((p, vehicule));
-                places.push((n, p));
-            }
-        }
-        places.sort_unstable_by_key(|x| x.0);
-        places
-    }
-
-    /// Où poser des stocks débarqués : la terre ferme la plus proche, hors de l'estran (la marée
-    /// n'y vient pas), à moins de [`PORTEE_STOCKS`] ; à défaut, la case découverte la plus proche.
-    pub fn place_stocks(&self, etrave: Pos, cap: f32) -> Option<Pos> {
-        let mut estran_proche = None;
-        for (p, t, k) in self.decouvertes(etrave, cap, PORTEE_STOCKS) {
-            if t.altitude_estran(k).is_none() {
-                return Some(p);
-            }
-            estran_proche.get_or_insert(p);
-        }
-        estran_proche
-    }
-}
-
 /// Étrave d'un navire.
 pub fn etrave(nage: &Nage, t: &TypeNavire) -> Pos {
     nage.pos.offset([nage.cap.cos() * t.longueur / 2.0, nage.cap.sin() * t.longueur / 2.0])
+}
+
+/// Annonce aux quais les navires à l'arrêt où l'on peut monter ([`crate::quais`]).
+pub fn annoncer(
+    (tick, catalogue): (Res<Tick>, Res<Catalogue>),
+    navires: Query<(&Navire, &Nage, &OrdreNavire)>,
+    mut arrets: MessageWriter<Arret>,
+) {
+    if !tick.0.is_multiple_of(PERIODE) {
+        return;
+    }
+    arrets.write_batch(navires.iter().filter_map(|(n, nage, ordre)| {
+        let t = catalogue.navire(n.genre)?;
+        let debarque = matches!(ordre, OrdreNavire::MettreATerre { .. });
+        let arrete = nage.vitesse == 0.0 && (debarque || *ordre == OrdreNavire::Tenir);
+        let places = (t.passagers, t.vehicules);
+        (arrete && places != (0, 0)).then_some(Arret {
+            contenant: n.numero,
+            pos: nage.pos,
+            lieu: None,
+            places,
+            debarque,
+        })
+    }));
+}
+
+/// Un navire qui a mis tout son monde à terre dans le port tient.
+fn tous_a_terre(mut finis: MessageReader<TousATerre>, mut navires: Query<(&Navire, &mut OrdreNavire)>) {
+    for f in finis.read() {
+        for (_, mut ordre) in navires.iter_mut().filter(|(n, _)| n.numero == f.contenant) {
+            if matches!(*ordre, OrdreNavire::MettreATerre { .. }) {
+                *ordre = OrdreNavire::Tenir;
+            }
+        }
+    }
 }
 
 /// `Debarquer` : un navire à radier met ses embarcations à l'eau derrière sa poupe, en

@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{IdConstruction, IdRessource, IdUnite, Remise, TypeConstruction};
+use beta1_common::catalogue::{IdConstruction, IdRessource, Remise, TypeConstruction};
 use beta1_common::emprise::Emprise;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{ATTENTE_BLOQUE, C_BATISSEURS, C_BLOQUE, C_DEMONTAGE, C_MATERIAUX, C_OCCUPEE, INTACTE};
@@ -101,11 +101,11 @@ impl Construction {
 }
 
 /// Bâtisseurs du type `t` à pied d'œuvre autour de l'emprise : leur nombre, et leur bonus moyen.
-fn a_pied_d_oeuvre(t: &TypeConstruction, emprise: &Emprise, annonces: &[(IdUnite, Pos, f32)]) -> (u16, f32) {
+fn a_pied_d_oeuvre(t: &TypeConstruction, emprise: &Emprise, annonces: &[Batisseur]) -> (u16, f32) {
     let bonus: Vec<f32> = annonces
         .iter()
-        .filter(|(g, p, _)| t.batisseurs.contains(g) && emprise.distance(*p) <= PORTEE_TRAVAIL)
-        .map(|x| x.2)
+        .filter(|b| t.batie_par(b.genre, b.regiment) && emprise.distance(b.pos) <= PORTEE_TRAVAIL)
+        .map(|b| b.bonus)
         .collect();
     (bonus.len().min(usize::from(u16::MAX)) as u16, bonus.iter().sum::<f32>() / bonus.len().max(1) as f32)
 }
@@ -154,9 +154,9 @@ pub(super) fn travailler(
         }
     }
     // Bâtisseurs à pied d'œuvre, par chantier, dans l'ordre où le plugin des unités les annonce.
-    let mut batisseurs: BTreeMap<u32, Vec<(IdUnite, Pos, f32)>> = BTreeMap::new();
+    let mut batisseurs: BTreeMap<u32, Vec<Batisseur>> = BTreeMap::new();
     for b in lus.read() {
-        batisseurs.entry(b.chantier).or_default().push((b.genre, b.pos, b.bonus));
+        batisseurs.entry(b.chantier).or_default().push(*b);
     }
     let occupes: BTreeSet<u32> = occupes.read().map(|d| d.chantier).collect();
     let graine = catalogue.hash_court();

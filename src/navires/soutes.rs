@@ -20,16 +20,18 @@ use beta1_common::catalogue::{IdRessource, NavireInitial, Propulsion, TypeNavire
 use beta1_common::geo::Pos;
 use beta1_common::protocol::GenreAlerte;
 
-use super::fret::{self, PERIODE, par_periode};
+use super::fret;
 use super::traversee::Traversee;
-use super::{Cale, Embarquee, Nage, Navire, canon, masse, reduire};
+use super::{Cale, Embarquee, Nage, Navire, canon};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
+use crate::fret::{PERIODE, masse, par_periode, reduire};
 use crate::logistique::{
     Demande, Demandeur, Depot, DepotsPrets, Livraison, MisesAuSol, Service, StocksDeSoute, VIDE, disponibles, retirer,
 };
 use crate::navigation::escales::Escales;
+use crate::quais::Debarquements;
 
 /// Un engin de débarquement fait son plein à un navire à moins de cette distance (m) : bord à bord.
 const BORD_A_BORD: f32 = 300.0;
@@ -55,7 +57,7 @@ pub(super) fn brancher(app: &mut App) {
         FixedUpdate,
         ravitailler
             .in_set(Phase::Logistique)
-            .after(super::Debarquements)
+            .after(Debarquements)
             .after(DepotsPrets)
             .after(fret::charger)
             .before(Service),
@@ -159,7 +161,7 @@ type Recus = Vec<(usize, Vec<(IdRessource, f32)>)>;
 
 /// Refait les pleins : ce que les cales d'un ravitailleur ou le réservoir d'un navire voisin donnent est rangé
 /// aussitôt, ce que les dépôts d'un port doivent servir est demandé à la logistique.
-fn ravitailler(
+pub fn ravitailler(
     (tick, catalogue, scenario, escales): (Res<Tick>, Res<Catalogue>, Res<ScenarioEnCours>, Escales),
     mut navires: Query<Ravitaille>,
     depots: Query<&Depot>,

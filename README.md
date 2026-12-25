@@ -21,8 +21,12 @@ src/
   aeronefs/           hélicoptères et avions, ponts d'envol des navires, navette de largage
   navigation/         carte marine (profondeurs, dangers) et routes des navires
   navires.rs,
-  navettes.rs         navires, carburant, canon, fret, haute mer, engins de débarquement et leurs
+  navettes.rs         navires, carburant, canon, haute mer, engins de débarquement et leurs
                       navettes
+  rails.rs, rails/    réseau ferré national, voies coupées et réparées, itinéraires des trains
+  trains.rs, trains/  trains : ordres, conduite, embarquement en gare, wagons de fret
+  quais.rs            monter à bord et descendre, dans un port ou une gare
+  fret.rs             règles communes du fret, sur l'eau et sur les rails
   explosions.rs       une explosion, un seul événement : chaque domaine en applique l'effet
   batiments.rs,
   batiments/          dégâts et feu des bâtiments

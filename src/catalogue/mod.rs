@@ -129,7 +129,7 @@ pub use beta1_common::catalogue::{
     LargageFret, MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial, Plan,
     PontEnvol, Regiment, ReglesColons, ReglesSante, Scenario, SnleInitial, StocksLieux, SurchargeMaree, Textes,
     TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeFormation, TypeNavire,
-    TypeOuvrage, TypeRessource, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
+    TypeOuvrage, TypeRessource, TypeTrain, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
 };
 use beta1_common::catalogue::{Chargement, VueDeNuit, cap_scenario};
 
@@ -247,34 +247,6 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 Ok(t) => zombies.push(t),
                 Err(e) => erreurs.tous(&lu.chemin, e),
             },
-            Objet::Ressource(_)
-            | Objet::Scenario(_)
-            | Objet::Navire(_)
-            | Objet::Unite(_)
-            | Objet::Style(_)
-            | Objet::Marquage(_)
-            | Objet::GrandOuvrage(_)
-            | Objet::Mobilier(_)
-            | Objet::SurchargeMaree(_)
-            | Objet::Sante(_)
-            | Objet::Feu(_)
-            | Objet::Gravats(_)
-            | Objet::Crateres(_)
-            | Objet::Colons(_)
-            | Objet::Lieu(_)
-            | Objet::Recette(_)
-            | Objet::Ocean(_)
-            | Objet::Bombe(_)
-            | Objet::Arme(_)
-            | Objet::Essence(_)
-            | Objet::Peuplement(_)
-            | Objet::Emballages(_)
-            | Objet::Regiment(_)
-            | Objet::Plan(_)
-            | Objet::Formation(_)
-            | Objet::Aeronef(_)
-            | Objet::Construction(_)
-            | Objet::Blindage(_) => {}
             Objet::Ouvrage(o) if ouvrages.iter().any(|x: &TypeOuvrage| x.charge == o.charge as f32) => {
                 erreurs.ajouter(&lu.chemin, "ouvrage : un autre type a déjà cette charge")
             }
@@ -287,6 +259,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 None => {}
             },
             Objet::Itineraire(i) => itineraires.push(compiler_itineraire(id, i)),
+            // Les autres genres se compilent plus loin, chacun après ceux qu'il désigne.
+            _ => {}
         }
     }
     let (armes, bombes) = armes::compiler(&objets, &ressources, &mut erreurs);
@@ -343,6 +317,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         });
     }
     let navires = navires::compiler(&objets, (&ressources, &armes), &mut erreurs);
+    let trains = compiler_trains(&objets, racine, &mut erreurs);
     // Une coupure du réseau désigne les classes par un masque de 64 bits (B-05).
     if itineraires.len() > 64 {
         erreurs.ajouter(racine, "plus de 64 classes d'itinéraire");
@@ -361,8 +336,9 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             Err(_) => erreurs.ajouter(&lu.chemin, format!("reaffectation : aucune unité « {x} »")),
         }
     }
-    // Les constructions renvoient aux unités (bâtisseurs) : après elles.
-    let constructions = constructions::compiler(&objets, &ressources, &unites, &mut erreurs);
+    // Les constructions renvoient aux unités et aux régiments (bâtisseurs) : après eux.
+    let regiments = compiler_regiments(&objets);
+    let constructions = constructions::compiler(&objets, &ressources, (&unites, &regiments), &mut erreurs);
     if constructions.len() > u16::MAX as usize {
         erreurs.ajouter(racine, "plus de 65 535 types de constructions");
     }
@@ -373,7 +349,6 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         let Objet::Plan(p) = &lu.objet else { continue };
         plans.push(plans::compiler(id, p, &constructions, &lu.chemin, &mut erreurs));
     }
-    let regiments = compiler_regiments(&objets);
     let formations = compiler_formations(&objets, &unites, &mut erreurs);
     let (recettes, lieux) = lieux::compiler(&objets, (&unites, &regiments, &ressources), &mut erreurs);
     let sante = compiler_sante(&objets, &ressources, racine, &mut erreurs);
@@ -560,6 +535,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         unites,
         aeronefs,
         navires,
+        trains,
         constructions,
         plans,
         surcharges_marees,
@@ -579,6 +555,24 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         textes,
     };
     assembler(contenu, affichage, racine)
+}
+
+/// Trains, dans l'ordre de leurs identifiants : une gare en a un au plus.
+fn compiler_trains(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    racine: &Path,
+    erreurs: &mut Erreurs,
+) -> Vec<TypeTrain> {
+    let un = |((_, id), lu): (&(&'static str, String), &Lu)| match &lu.objet {
+        Objet::Train(t) => Some(t.compiler(id)),
+        _ => None,
+    };
+    let trains: Vec<TypeTrain> = objets.iter().filter_map(un).collect();
+    let parts: f32 = trains.iter().map(|t| t.part_des_gares).sum();
+    if parts > 1.0 {
+        erreurs.ajouter(racine, format!("trains : part_des_gares de tous = {parts}, 1 au plus"));
+    }
+    trains
 }
 
 /// Largage des aéronefs (D-03) : leur plateforme est une construction, compilée après eux.

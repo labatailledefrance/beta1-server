@@ -94,6 +94,7 @@ mod instruction;
 mod lances;
 pub mod manutention;
 pub mod maree;
+pub mod numeros;
 mod recrues;
 mod refuge;
 pub mod traitement;
@@ -114,7 +115,7 @@ use crate::commandement::parcours::Marche;
 use crate::constructions::zone::ZoneDeTravail;
 use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE};
 use crate::meteo::{Ciel, Horloge, Meteo};
-use crate::navires::quais::{Quai, Quais, Rapatrie};
+use crate::quais::{Quai, Quais, Rapatrie};
 use crate::tiles::terrain::{a_pied, case};
 use crate::tiles::{ActiverTile, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives};
 use beta1_common::catalogue::MAX_MUNITIONS_ARME as MAX_MUNITIONS;
@@ -513,6 +514,10 @@ pub struct Embarquements;
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Deploiement;
 
+/// Ce que les explosions font aux humains, là où ils sont ([`explosions`]) : ce qui les porte en est touché après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Victimes;
+
 /// Déplacement des unités (phase Mouvement) : qui lit leur position se range après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Deplacement;
@@ -540,6 +545,7 @@ impl Plugin for UnitesPlugin {
         recrues::brancher(app);
         instruction::brancher(app);
         garnisons::brancher(app);
+        numeros::brancher(app);
         // Les groupes à déployer viennent de l'organigramme du départ (posé par l'`App`).
         app.init_resource::<GroupesEnAttente>()
             .init_resource::<ProchaineUnite>()
@@ -621,7 +627,7 @@ impl Plugin for UnitesPlugin {
                     .in_set(Tirs),
             )
             .add_systems(FixedUpdate, encaisser_morsures.in_set(Phase::Combat).after(crate::zombies::chasse::Contacts))
-            .add_systems(FixedUpdate, explosions::victimes.in_set(crate::explosions::Effets))
+            .add_systems(FixedUpdate, explosions::victimes.in_set(crate::explosions::Effets).in_set(Victimes))
             .add_systems(FixedUpdate, zombifier.in_set(Phase::Nettoyage).in_set(Pertes))
             .add_systems(
                 FixedUpdate,
@@ -864,7 +870,7 @@ fn ecarter(
 enum Abord {
     /// Autour d'un aéronef posé ou d'un véhicule : centre et rayon d'un cercle.
     Cercle(Pos, f32),
-    /// Sur la terre ferme d'un port, devant un navire.
+    /// Sur la terre ferme d'un port ou d'une gare, devant un navire ou un train.
     Quai(Pos),
 }
 
@@ -881,14 +887,14 @@ impl Abord {
     }
 }
 
-/// Où monter à bord de l'aéronef, du véhicule ou du navire de ce numéro ; `None` : on ne le peut pas maintenant.
+/// Où monter à bord de l'aéronef, du véhicule, du navire ou du train de ce numéro ; `None` : on ne le peut pas maintenant.
 fn abords(
     vehicule: u32,
     quais: &Quais,
     aeronefs: &Query<(&Aeronef, &Vol)>,
     vehicules: &Query<(&Unite, &Mobile), With<crate::vehicules::Passagers>>,
 ) -> Option<Abord> {
-    if let Some(q) = quais.navires.get(&vehicule) {
+    if let Some(q) = quais.a_quai.get(&vehicule) {
         return q.terre.map(Abord::Quai);
     }
     let pose = aeronefs
@@ -922,7 +928,7 @@ fn rester(d: &Dedans, ancien: Ordre, nouveau: Ordre) -> Option<Ordre> {
 /// rang (vers le nord). Plusieurs véhicules y vont en colonne, la tête au point
 /// visé ([`colonne`]) ; l'infanterie qui les accompagne se forme alors au sud, à
 /// l'écart de la colonne. Pour embarquer, en cercle autour de l'aéronef posé ou
-/// du véhicule, ou dans le port d'un navire ([`Abord`]) ; un véhicule n'embarque que là.
+/// du véhicule, ou dans le port d'un navire, la gare d'un train ([`Abord`]) ; un véhicule n'embarque que là.
 /// Une unité qui reçoit un ordre quitte sa colonne.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn appliquer_ordres(
@@ -955,7 +961,7 @@ fn appliquer_ordres(
             Consigne::Embarquer { vehicule } => abords(vehicule, &quais, &aeronefs, &vehicules),
             _ => None,
         };
-        // Un véhicule ne monte que sur un navire, dans un port.
+        // Un véhicule ne monte que sur un navire ou un train, à quai.
         if matches!(abord, Some(Abord::Cercle(..))) {
             connues.retain(|&k| !catalogue.est_vehicule(liste[k].1.genre));
         }
@@ -1098,7 +1104,7 @@ fn reconcilier(
         }
         let debandade = sante.is_some_and(|s| s.debandade.is_some());
         if let Ordre::Embarquer { vehicule, but } = *ordre
-            && arrivee_a_bord(quais.navires.get(&vehicule), m.pos, but)
+            && arrivee_a_bord(quais.a_quai.get(&vehicule), m.pos, but)
             && !debandade
         {
             demandes.push(DemandeEmbarquement { unite: u.numero, vehicule, pos: m.pos });
@@ -1148,8 +1154,8 @@ fn reconcilier(
     embarquements.write_batch(demandes);
 }
 
-/// Une unité en `pos`, envoyée à sa place `but`, peut demander à monter à bord : au port d'un navire, dès son
-/// emprise ; ailleurs, à sa place.
+/// Une unité en `pos`, envoyée à sa place `but`, peut demander à monter à bord : à un quai, dès l'emprise du
+/// lieu ; ailleurs, à sa place.
 fn arrivee_a_bord(quai: Option<&Quai>, pos: Pos, but: Pos) -> bool {
     match quai {
         Some(q) => pos.distance(q.centre) <= q.rayon,
@@ -1382,7 +1388,7 @@ fn choisir_chantiers(
     catalogue: Res<Catalogue>,
     chantiers: Query<&Construction>,
     (actives, terrains): (Res<TilesActives>, Query<&TileActive>),
-    mut unites: Query<(&Unite, &Mobile, &mut Ordre)>,
+    mut unites: Query<(&Unite, &Mobile, &mut Ordre, Option<&crate::sante::Sante>)>,
 ) {
     let mut toutes: Vec<&Construction> = chantiers.iter().collect();
     toutes.sort_unstable_by_key(|c| c.numero);
@@ -1400,11 +1406,13 @@ fn choisir_chantiers(
     let mut affectes: std::collections::BTreeMap<u32, u16> = std::collections::BTreeMap::new();
     let mut a_choisir = Vec::new();
     let cherche = tick.0.is_multiple_of(PERIODE_CHANTIER);
-    for (u, m, o) in &unites {
+    for (u, m, o, s) in &unites {
         let Ordre::Batir { chantier, .. } = *o else { continue };
         match chantier.and_then(ouvert) {
             Some(_) => *affectes.entry(chantier.unwrap_or_default()).or_insert(0) += 1,
-            None if chantier.is_some() || cherche => a_choisir.push((u.numero, u.genre, m.pos)),
+            None if chantier.is_some() || cherche => {
+                a_choisir.push((u.numero, (u.genre, s.and_then(|s| s.regiment)), m.pos));
+            }
             None => {}
         }
     }
@@ -1418,8 +1426,8 @@ fn choisir_chantiers(
     let abordables: Vec<&(&Construction, Emprise)> =
         ouverts.iter().filter(|(c, e)| !deblaie(c) || e.places(ECART_PLACE).iter().any(debout)).collect();
     let mut choix: std::collections::BTreeMap<u32, Option<(u32, Pos)>> = std::collections::BTreeMap::new();
-    for (numero, genre, pos) in a_choisir {
-        let zone = unites.iter().find(|(u, ..)| u.numero == numero).and_then(|(_, _, o)| match *o {
+    for (numero, (genre, regiment), pos) in a_choisir {
+        let zone = unites.iter().find(|(u, ..)| u.numero == numero).and_then(|(_, _, o, _)| match *o {
             Ordre::Batir { zone, rayon, .. } => Some((zone, rayon)),
             _ => None,
         });
@@ -1428,7 +1436,7 @@ fn choisir_chantiers(
             .iter()
             .filter(|(c, _)| {
                 c.pos.distance(zone) <= rayon
-                    && catalogue.construction(c.genre).is_some_and(|t| t.batisseurs.contains(&genre))
+                    && catalogue.construction(c.genre).is_some_and(|t| t.batie_par(genre, regiment))
             })
             .map(|(c, e)| {
                 let min = catalogue.construction(c.genre).map_or(1, |t| t.batisseurs_min);
@@ -1466,7 +1474,7 @@ fn choisir_chantiers(
         });
         choix.insert(numero, retenu);
     }
-    for (u, _, mut o) in &mut unites {
+    for (u, _, mut o, _) in &mut unites {
         let Some(retenu) = choix.get(&u.numero) else { continue };
         let Ordre::Batir { zone, rayon, .. } = *o else { continue };
         let nouveau = Ordre::Batir { zone, rayon, chantier: retenu.map(|r| r.0), but: retenu.map(|r| r.1) };

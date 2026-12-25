@@ -61,7 +61,9 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{ConstructionInitiale, IdConstruction, IdRessource, IdUnite, Remise, TypeConstruction};
+use beta1_common::catalogue::{
+    ConstructionInitiale, IdConstruction, IdRegiment, IdRessource, IdUnite, Remise, TypeConstruction,
+};
 use beta1_common::codec::Reader;
 pub use beta1_common::emprise::{EMPILE, Emprise, HAUTEUR_OEIL, TOLERANCE, genent};
 use beta1_common::geo::{Pos, TileId};
@@ -77,6 +79,7 @@ use crate::etat::{Inscrire, Rang, relever_entites, reprendre_entites};
 use crate::explosions::{Crateres, RemiseFaite};
 use crate::logistique::{Demande, Demandeur, RAYON_SOL, Service, StocksATerre};
 use crate::mairies::Ruines;
+use crate::rails::VoiesCoupees;
 use crate::tiles::terrain::{Obstacle, a_pied};
 use crate::tiles::{Bloquer, Debloquer, FermerLu, Fermeture, MiseEnService, TerrainsLus, TileActive, TilesActives};
 use crate::unites::{OrdreJoueur, ProchaineUnite, ReceptionOrdres};
@@ -320,6 +323,8 @@ pub struct Batisseur {
     pub chantier: u32,
     /// Type d'unité.
     pub genre: IdUnite,
+    /// Son régiment.
+    pub regiment: Option<IdRegiment>,
     /// Où il est.
     pub pos: Pos,
     /// Chance de rendement que lui donne son expérience (A-18).
@@ -617,6 +622,7 @@ fn poser(
     mut lus: MessageReader<OrdreJoueur>,
     (actives, tiles): (Res<TilesActives>, Query<&TileActive>),
     (crateres, routes, ponts): (Res<Crateres>, Res<crate::routes::Routes>, Res<crate::routes::ponts::Ponts>),
+    voies: Res<VoiesCoupees>,
     ruines: Res<Ruines>,
     existantes: Query<&Construction>,
     mut prochaine: ResMut<ProchaineUnite>,
@@ -630,6 +636,7 @@ fn poser(
             actives.0.get(id).and_then(|&x| tiles.get(x).ok()).is_some_and(|t| t.terrain.ensevelie(*k as u32))
         }),
         Remise::Mairie => ruines.sous(e).is_some(),
+        Remise::Voie => voies.sous(e),
     };
     let mut nouvelles: Vec<Construction> = Vec::new();
     for o in lus.read() {
@@ -688,9 +695,10 @@ fn juger<'a>(
         if !dessous {
             return Err(RefusChantier::Dessous);
         }
-    } else if !matches!(t.remise, Some(Remise::Pont | Remise::Gravats | Remise::Mairie)) {
+    } else if !matches!(t.remise, Some(Remise::Pont | Remise::Gravats | Remise::Mairie | Remise::Voie)) {
         // Une réparation de pont se pose sur le tablier, au-dessus de l'eau ; un déblaiement, sur
-        // les gravats et ce qui les touche ; la reconstruction d'une mairie, contre ses murs.
+        // les gravats et ce qui les touche ; la reconstruction d'une mairie, contre ses murs ; celle d'une
+        // voie ferrée, sur son ballast.
         let tient = emprise.cases().iter().all(|(id, k)| {
             actives.0.get(id).and_then(|&x| tiles.get(x).ok()).is_some_and(|tile| case_constructible(tile, *k))
         });

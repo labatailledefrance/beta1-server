@@ -1,0 +1,24 @@
+#:schema ../../../schema/objet.schema.json
+# Réparation d'une voie ferrée (B-05, gares) : posée sur la coupure, bâtie par le seul régiment de chemin de fer
+# (G-06), avec des rails et du ballast. Bâtie, elle comble les cratères sous son emprise, la voie se rouvre, et elle
+# disparaît. L'emprise couvre le cratère d'une bombe de 250 kg. Dimensions, coût, effectif et durée : hypothèses (D-06).
+[construction]
+categorie = "franchissement"
+longueur = 10.0
+largeur = 10.0
+hauteur = 0.5
+cout = { "acier" = 2000.0, "materiaux-de-construction" = 10000.0 }
+batisseurs = ["ouvrier", "sapeur"]
+regiments = ["rg-5"]
+batisseurs_min = 6
+# min.
+duree = 30.0
+franchissable = true
+remise = "voie"
+
+# Bâtie, elle disparaît aussitôt : rien ne l'entame.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 20000.0
+seuils = [30.0, 100.0]
