@@ -73,6 +73,11 @@ encyclopedie-navire-brf = Le pétrolier-ravitailleur. Les navires à sa portée 
 encyclopedie-navire-fremm = La frégate multimissions. Son canon de 76 mm tire sur ordre, à une quinzaine de kilomètres : un appui limité, mais qui arrive avant toute artillerie. Un hélicoptère se pose sur sa plateforme.
 encyclopedie-navire-fdi = La plus récente des frégates, plus petite que la FREMM. Même canon, même appui de la côte, moins d'obus et moins d'autonomie.
 
+## Trains
+
+encyclopedie-train-train-de-fret = Une locomotive électrique et ses wagons, trouvés en gare et en état de marche. Il porte d'une gare à l'autre bien plus de stocks qu'un convoi, et des véhicules lourds sur ses wagons plats. On ne choisit que sa destination ; il lui faut quelqu'un à bord, et du courant dans toutes les régions traversées.
+encyclopedie-train-train-de-passagers = Une rame électrique trouvée en gare, en état de marche. Elle emmène plusieurs compagnies d'un coup, plus vite que la route. Les zombies ne l'arrêtent pas et n'y montent pas ; une voie coupée ou une région sans courant, si.
+
 ## Armes
 
 encyclopedie-arme-hk416f = Le fusil d'assaut de l'infanterie. Tiré au coup par coup, il est précis et économe.
@@ -120,6 +125,7 @@ encyclopedie-construction-tour-de-guet = Un poste de guet en bois. Pour l'instan
 encyclopedie-construction-comblement = Un chantier du génie, posé sur un cratère. Une fois le trou comblé, la route ou la piste qu'il coupait se rouvre.
 encyclopedie-construction-deblaiement = Un chantier du génie, posé sur les gravats d'un bâtiment effondré. Une fois la place dégagée, on y passe et on y bâtit. Une ruine se dégage depuis ses bords : tracé en ligne, le déblaiement y ouvre un passage de proche en proche.
 encyclopedie-construction-reparation-pont = Un chantier du génie, posé sur le tablier d'un pont endommagé ou détruit, même au-dessus de l'eau. Le pont retrouve sa solidité, et les routes leurs itinéraires.
+encyclopedie-construction-reparation-voie = Un chantier posé sur une voie ferrée coupée, que seul le régiment de chemin de fer sait mener. Le cratère est comblé, la voie reposée, et les trains repassent.
 encyclopedie-construction-reconstruction-mairie = Un gros chantier, posé devant la porte d'une mairie brûlée ou effondrée. Une fois achevé, elle se dresse de nouveau et son dépôt sert encore ; ce qu'elle gardait est resté sous les gravats. C'est le seul bâtiment qui se relève.
 encyclopedie-construction-zone-de-poser-helicoptere = Un balisage au sol, pour les hélicoptères. Le rotor attire les zombies : la zone doit être gardée.
 encyclopedie-construction-depot-carburant = Un dépôt bâti vide : on y décharge le carburant. Les véhicules à l'arrêt et les aéronefs posés à sa portée font leur plein seuls.
@@ -219,7 +225,7 @@ encyclopedie-lieu-fob = La base avancée d'Ouessant, île déjà nettoyée et te
 encyclopedie-lieu-cnpe = Les centrales nucléaires, à l'arrêt mais intactes. Cent personnes du génie et du gazole livré sur place en redémarrent une ; elle rend alors le courant à toute sa région, et n'a plus besoin de personne. La couche « Électricité » de la carte montre les régions.
 encyclopedie-lieu-barrages = Les dix plus grands barrages du pays, intacts mais à l'arrêt. Dix personnes du génie et un peu de gazole suffisent à en redémarrer un : le courant le plus facile à rendre, là où il y en a.
 encyclopedie-lieu-aerien = Bases aériennes et aéroports. On n'y envoie un avion que si le génie les tient : dix personnes pour un aérodrome, cent pour un aéroport. Il lui faut aussi un emplacement libre à sa taille. Un cratère coupe une piste, le génie le comble.
-encyclopedie-lieu-gares = Toutes les gares du pays. Les trains ne roulent pas encore.
+encyclopedie-lieu-gares = Toutes les gares du pays. Des trains y attendent, en état de marche. Tenue par le régiment de chemin de fer, une gare embarque et débarque unités et véhicules, et charge ou décharge les trains de fret. Les voies n'ont de courant que si la région est alimentée.
 encyclopedie-lieu-ports = Tous les ports, de commerce, de guerre et de pêche. Seule la brigade portuaire les tient : dix soldats pour un petit port, cent pour un grand. Il en faut un pour débarquer des colons. Les navires n'accostent pas encore à quai : les engins de débarquement livrent sur la grève. Dans les grands ports d'outre-mer, brut, métaux et électronique arrivent d'ailleurs toutes les deux semaines : à vous de les emporter.
 encyclopedie-lieu-mairies = Une par commune. Reprise, elle sert de dépôt. La vue contrôle de la carte montre les communes reprises, en vert.
 encyclopedie-lieu-survivants = De petites communautés qui tiennent encore, retranchées, connues dès le début de la partie. Chacune tient sur son stock, puis tente une sortie. Une unité qui atteint leur porte, sans zombie alentour, les sauve : ils deviennent des colons.

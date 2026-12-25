@@ -121,9 +121,9 @@ fn seul_le_genie_compte_et_la_brigade_portuaire_ne_tient_que_les_ports() {
 /// Un lieu sans type s'utilise sans garnison : personne n'y est compté.
 #[test]
 fn un_lieu_sans_type_est_libre() {
-    let a = monde("gares", &[("sapeur", 10, None)], 1);
+    let a = monde("mairies", &[("sapeur", 10, None)], 1);
     let lieux = a.world().resource::<Lieux>();
-    assert_eq!((lieux.de("gares").count(), lieux.exigee(0)), (1, 0));
+    assert_eq!((lieux.de("mairies").count(), lieux.exigee(0)), (1, 0));
     assert!(a.world().resource::<Garnisons>().nombres.is_empty());
 }
 

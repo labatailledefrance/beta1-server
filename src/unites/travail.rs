@@ -58,6 +58,7 @@ pub fn signaler(
         Ordre::Batir { chantier: Some(n), .. } if s.is_none_or(|s| s.peut_travailler()) => Some(Batisseur {
             chantier: n,
             genre: u.genre,
+            regiment: s.and_then(|s| s.regiment),
             pos: m.pos,
             bonus: s.map_or(0.0, |s| s.experience * rendement),
         }),

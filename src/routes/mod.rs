@@ -129,7 +129,11 @@ impl Plugin for RoutesPlugin {
             .add_systems(FixedUpdate, (ponts::souffler, coupures::creuser).chain().in_set(crate::explosions::Effets))
             .add_systems(
                 FixedUpdate,
-                (ponts::remettre.after(crate::explosions::combler), gravats::couper, vue::publier)
+                (
+                    ponts::remettre.after(crate::explosions::combler),
+                    gravats::couper,
+                    vue::publier.after(crate::rails::Reparations),
+                )
                     .chain()
                     .in_set(Phase::Nettoyage),
             );

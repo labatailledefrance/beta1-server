@@ -109,6 +109,9 @@ navire-brf = BRF
 navire-fremm = Frégate FREMM
 navire-fdi = Frégate FDI
 
+train-train-de-fret = Train de fret
+train-train-de-passagers = Train de passagers
+
 bombe-aasm-hammer = AASM Hammer
 bombe-aasm-hammer-incendiaire = AASM Hammer incendiaire
 bombe-asmp-a = ASMP-A
@@ -142,6 +145,7 @@ construction-hesco = HESCO
 construction-comblement = Comblement de cratère
 construction-deblaiement = Déblaiement de gravats
 construction-reparation-pont = Réparation de pont
+construction-reparation-voie = Réparation de voie ferrée
 construction-reconstruction-mairie = Reconstruction de mairie
 construction-bremer = Mur Bremer
 construction-plateforme-largage-lourd = Plateforme de largage lourd
@@ -344,6 +348,7 @@ lieu-camp-d-entrainement = Camp d'entraînement
 lieu-base-navale = Base navale
 lieu-grand-port = Grand port
 lieu-port = Port
+lieu-gare = Gare
 lieu-aeroport = Aéroport ou base aérienne
 lieu-aerodrome = Aérodrome
 lieu-hopital = Hôpital

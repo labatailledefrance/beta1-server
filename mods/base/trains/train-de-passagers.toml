@@ -1,0 +1,16 @@
+#:schema ../../../schema/objet.schema.json
+# Train de passagers (UNITS.md, véhicules lourds, trains) : une rame électrique de huit voitures, telle qu'on la trouve
+# en gare ; il ne se recompose pas. Longueur : celle du modèle. Vitesse d'un train régional ; places, bruit et seuils :
+# hypothèses, à vérifier (D-06).
+[train]
+vitesse = 160.0
+acceleration = 0.5
+passagers = 800
+portee_bruit = 1500.0
+part_des_gares = 0.1
+seuils = [15.0, 40.0]
+
+[[train.voitures]]
+modele = "rame-electrique"
+longueur = 26.5
+nombre = 8

@@ -86,10 +86,10 @@ use beta1_common::protocol::{
     ClientMessage, Consigne, ConstructionsTile, CorpsTile, DensiteTile, Depart, DepotVue, ExplosionVue, FeuTile,
     MAX_ACTIONS, MAX_AERONEFS_VUS, MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES,
     MAX_FORMATIONS_VUES, MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS,
-    MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_UNITES_VUES, MeteoLocale, MunitionVue,
-    NavireVue, PassagerVue, PassagersVue, PlateformeVue, PositionVue, PrevisionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS,
-    RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, RaisonPerdu, RejectReason, ServerMessage, Sorte, TirVue, UniteVue,
-    ZoneActive, handshake, niveau,
+    MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_TRAINS_VUS, MAX_UNITES_VUES,
+    MeteoLocale, MunitionVue, NavireVue, PassagerVue, PassagersVue, PlateformeVue, PositionVue, PrevisionVue,
+    RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, RaisonPerdu, RejectReason, ServerMessage,
+    Sorte, TirVue, TrainVue, UniteVue, ZoneActive, handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -172,6 +172,8 @@ pub struct Instantane {
     pub aeronefs: Vec<AeronefVue>,
     /// Navires à flot, numéros croissants.
     pub navires: Vec<NavireVue>,
+    /// Trains, numéros croissants.
+    pub trains: Arc<Vec<TrainVue>>,
     /// Tirs depuis l'instantané précédent.
     pub tirs: Vec<TirVue>,
     /// Explosions depuis l'instantané précédent.
@@ -231,7 +233,7 @@ pub struct Instantane {
     pub production: Arc<(u64, Vec<beta1_common::protocol::ProductionVue>)>,
     /// Traversées de la haute mer (G-01), au tick où elles ont été relevées.
     pub traversees: Arc<(u64, Vec<beta1_common::protocol::TraverseeVue>)>,
-    /// Cales et liaisons de fret des navires (D-03), au tick où elles ont changé.
+    /// Cales, wagons et liaisons de fret des navires et des trains (D-03), au tick où ils ont changé.
     pub cales: Arc<(u64, Vec<beta1_common::protocol::CaleVue>)>,
 }
 
@@ -490,6 +492,8 @@ pub fn unites_vues(inst: &Instantane, centre: Pos) -> ServerMessage {
         .collect();
     let navires =
         inst.navires.iter().filter(|n| n.pos.distance(centre) <= RAYON_UNITES).take(MAX_NAVIRES_VUS).copied().collect();
+    let trains =
+        inst.trains.iter().filter(|t| t.pos().distance(centre) <= RAYON_UNITES).take(MAX_TRAINS_VUS).cloned().collect();
     let explosions = inst
         .explosions
         .iter()
@@ -526,6 +530,7 @@ pub fn unites_vues(inst: &Instantane, centre: Pos) -> ServerMessage {
         unites,
         aeronefs,
         navires,
+        trains,
         tirs,
         explosions,
         munitions,
@@ -534,14 +539,19 @@ pub fn unites_vues(inst: &Instantane, centre: Pos) -> ServerMessage {
     }
 }
 
-/// Toutes les unités, tous les aéronefs et tous les navires à flot de l'instantané,
+/// Toutes les unités, tous les aéronefs, tous les navires à flot et tous les trains de l'instantané,
 /// (tile, numéro) croissants, [`MAX_POSITIONS`] au plus.
-pub fn positions(tick: u64, unites: &[UniteVue], aeronefs: &[AeronefVue], navires: &[NavireVue]) -> ServerMessage {
+pub fn positions(
+    tick: u64,
+    (unites, aeronefs): (&[UniteVue], &[AeronefVue]),
+    (navires, trains): (&[NavireVue], &[TrainVue]),
+) -> ServerMessage {
     let mut positions: Vec<PositionVue> = unites
         .iter()
         .map(|u| PositionVue::new(u.numero, u.genre, Sorte::Unite, u.pos))
         .chain(aeronefs.iter().map(|a| PositionVue::new(a.numero, a.genre, Sorte::Aeronef, a.pos)))
         .chain(navires.iter().map(|n| PositionVue::new(n.numero, n.genre, Sorte::Navire, n.pos)))
+        .chain(trains.iter().map(|t| PositionVue::new(t.numero, t.genre, Sorte::Train, t.pos())))
         .collect();
     positions.sort_unstable_by_key(|p| (p.tile, p.numero));
     positions.truncate(MAX_POSITIONS);

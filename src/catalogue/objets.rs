@@ -40,6 +40,7 @@ mod poches;
 mod recettes;
 mod sante;
 mod styles;
+mod trains;
 mod vehicules;
 mod vue;
 pub use abri::Abri;
@@ -68,6 +69,7 @@ pub use poches::{PochePosee, SitePose};
 pub use recettes::{Arrivages, Recette};
 pub use sante::{ParametresSante, RessourcesSante, Sante};
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
+pub use trains::{Train, Voiture};
 pub use vehicules::{Blindage, Vehicule};
 pub use vue::VueDeNuit;
 
@@ -91,6 +93,8 @@ pub enum Objet {
     Aeronef(Aeronef),
     /// Navire : navigation, tirant d'eau, unités et embarcations à bord (UNITS.md, naval).
     Navire(Navire),
+    /// Train : voitures, marche, passagers et fret, part des gares qui en ont un (UNITS.md, véhicules lourds).
+    Train(Train),
     /// Bombe guidée : largage, vol, souffle, feu (UNITS.md, aérien ; SYSTEMES, appuis-feux).
     Bombe(Bombe),
     /// Catégorie de blindage d'un véhicule : les surpressions qui l'immobilisent, puis le
@@ -166,6 +170,7 @@ impl Objet {
             Objet::Arme(_) => "arme",
             Objet::Aeronef(_) => "aeronef",
             Objet::Navire(_) => "navire",
+            Objet::Train(_) => "train",
             Objet::Bombe(_) => "bombe",
             Objet::Blindage(_) => "blindage",
             Objet::Ouvrage(_) => "ouvrage",
@@ -204,6 +209,7 @@ impl Objet {
             Objet::Arme(a) => a.verifier(erreurs),
             Objet::Aeronef(a) => a.verifier(erreurs),
             Objet::Navire(n) => n.verifier(erreurs),
+            Objet::Train(t) => t.verifier(erreurs),
             Objet::Bombe(b) => b.verifier(erreurs),
             Objet::Blindage(b) => b.verifier(erreurs),
             Objet::Ouvrage(o) => o.verifier(erreurs),

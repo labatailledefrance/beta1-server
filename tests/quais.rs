@@ -14,8 +14,8 @@ use beta1_server::catalogue::Catalogue;
 use beta1_server::corps::Corps;
 use beta1_server::determinisme::StateHash;
 use beta1_server::meteo::Horloge;
-use beta1_server::navires::quais::Quais;
 use beta1_server::navires::{Navire, OrdreNavire};
+use beta1_server::quais::Quais;
 use beta1_server::sante::{Blesse, Blessure, Sante};
 use beta1_server::tiles::Donnees;
 use beta1_server::unites::{ABord, Mobile, OrdreJoueur, Unite};
@@ -145,7 +145,7 @@ fn jusqu_a(a: &mut App, quoi: &str, mut f: impl FnMut(&mut App) -> bool) {
 fn monter_a_bord_puis_descendre() {
     let mut a = monde("Port d'essai", catalogue(&GROUPES), 2);
     let (n, _) = ferry(&mut a);
-    let quai = *a.world().resource::<Quais>().navires.get(&n).expect("le ferry a son quai");
+    let quai = *a.world().resource::<Quais>().a_quai.get(&n).expect("le ferry a son quai");
     assert!(quai.centre.distance(PORT) < 1.0 && quai.terre.is_some() && !quai.outre_mer, "{quai:?}");
     let (fusiliers, vbci) = (du_type(&mut a, "fusilier"), du_type(&mut a, "vbci"));
     let (marcheurs, equipage) = fusiliers.split_at(6);
@@ -195,7 +195,7 @@ fn monter_a_bord_puis_descendre() {
 fn sans_garnison_personne_n_embarque() {
     let mut a = monde("Port d'essai", catalogue(&GROUPES[1..]), 1);
     let (n, _) = ferry(&mut a);
-    assert!(a.world().resource::<Quais>().navires.is_empty());
+    assert!(a.world().resource::<Quais>().a_quai.is_empty());
     let vbci = du_type(&mut a, "vbci");
     ordonner(&mut a, vbci.clone(), Consigne::Embarquer { vehicule: n });
     app::avancer_de(&mut a, secondes(20));
@@ -208,7 +208,7 @@ fn sans_garnison_personne_n_embarque() {
 fn rapatrier_et_operer_a_bord() {
     let mut a = monde("Port libre", catalogue(&[(0.0, 0.0, &["fusilier"; 4], true)]), 2);
     let (n, _) = ferry(&mut a);
-    assert!(a.world().resource::<Quais>().navires[&n].outre_mer);
+    assert!(a.world().resource::<Quais>().a_quai[&n].outre_mer);
     let tous = a_bord(&mut a, n);
     assert_eq!(tous.len(), 4);
     let corps = a.world().resource::<Corps>().total();

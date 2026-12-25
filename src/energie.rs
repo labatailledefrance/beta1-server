@@ -39,15 +39,26 @@ const AVANCE: f32 = 60.0;
 /// Part d'un redémarrage qui vaut le tout : les livraisons s'arrondissent.
 const PRESQUE: f32 = 0.999;
 
-/// D'où vient le courant d'un lieu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Source {
+/// D'où vient le courant d'un point de la carte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Source {
     /// D'office : sa commune n'a pas de centrale.
     Office,
     /// De cette centrale (rang dans `communes.bin`).
     Centrale(u32),
     /// De ses seuls groupes : la carte ne dit pas sa commune.
     Groupes,
+}
+
+impl Source {
+    /// Celle de la commune où est `p`. Parcourt toutes les communes.
+    pub fn en(communes: &Communes, p: Pos) -> Source {
+        match communes.proche(p).map(|c| c.centrale) {
+            Some(Some(c)) => Source::Centrale(c),
+            Some(None) => Source::Office,
+            None => Source::Groupes,
+        }
+    }
 }
 
 /// Ce que la carte dit du courant et de l'eau.
@@ -79,18 +90,13 @@ impl Reseaux {
             Some(u) => Some((c.code, Some(lieux_d_eau.get(u as usize).copied().flatten()?))),
         };
         let usines = communes.communes().iter().filter_map(usine).collect();
-        let source = |p: Pos| match communes.proche(p).map(|c| c.centrale) {
-            Some(Some(c)) => Source::Centrale(c),
-            Some(None) => Source::Office,
-            None => Source::Groupes,
-        };
         let types = catalogue.lieux().iter().filter(|t| t.groupes.is_some());
         let mut categories: Vec<&str> = types.map(|t| CATEGORIES[usize::from(t.categorie)]).collect();
         categories.sort_unstable();
         categories.dedup();
         let secourus = categories.into_iter().flat_map(|c| lieux.de(c));
         let secourus = secourus.filter(|(k, _)| lieux.genre(catalogue, *k).is_some_and(|t| t.groupes.is_some()));
-        let sources = secourus.map(|(k, p)| (k, source(p))).collect();
+        let sources = secourus.map(|(k, p)| (k, Source::en(communes, p))).collect();
         let hopitaux = lieux.de("hopitaux").filter_map(|(k, p)| Some((k, communes.proche(p)?.code))).collect();
         Reseaux { centrales, sources, usines, hopitaux }
     }
@@ -158,6 +164,11 @@ pub struct Courant<'w> {
 }
 
 impl Courant<'_> {
+    /// Cette source donne du courant.
+    pub fn donne(&self, s: Source) -> bool {
+        self.energie.donne(s)
+    }
+
     /// Le lieu a du courant, de sa région ou de ses groupes, ou s'en passe.
     pub fn alimente(&self, k: u32) -> bool {
         let source = self.reseaux.sources.get(&k);

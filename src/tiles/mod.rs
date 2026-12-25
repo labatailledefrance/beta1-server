@@ -38,6 +38,7 @@
 //! l'itinéraire, ne demande pas d'y simuler quoi que ce soit.
 
 pub mod gravats;
+pub mod greve;
 pub mod lecture;
 pub mod publication;
 pub mod terrain;

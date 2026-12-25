@@ -108,6 +108,19 @@
       ]
     },
     {
+      "description": "Train : voitures, marche, passagers et fret, part des gares qui en ont un (UNITS.md, véhicules lourds).",
+      "type": "object",
+      "properties": {
+        "train": {
+          "$ref": "#/$defs/Train"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "train"
+      ]
+    },
+    {
       "description": "Bombe guidée : largage, vol, souffle, feu (UNITS.md, aérien ; SYSTEMES, appuis-feux).",
       "type": "object",
       "properties": {
@@ -1748,8 +1761,16 @@
           "maximum": 5000.0,
           "minimum": 0.0
         },
+        "regiments": {
+          "description": "Régiments seuls à la bâtir (identifiants d'objets `regiment`) : une voie ferrée n'est réparée que par le\nrégiment de chemin de fer (G-06). Absent : tous.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "remise": {
-          "description": "Remise en état (B-05) : bâtie, elle comble les cratères dont le centre est sous son\nemprise, répare les ponts qu'elle touche, en dégage les gravats ou relève la mairie en ruine\ndont elle couvre la porte, puis disparaît ; un seul niveau.",
+          "description": "Remise en état (B-05) : bâtie, elle comble les cratères dont le centre est sous son\nemprise, répare les ponts ou les voies ferrées qu'elle touche, en dégage les gravats ou relève la\nmairie en ruine dont elle couvre la porte, puis disparaît ; un seul niveau.",
           "anyOf": [
             {
               "$ref": "#/$defs/RemiseConstruction"
@@ -2274,25 +2295,25 @@
       ]
     },
     "Escale": {
-      "description": "Escale d'un port : ce qu'un navire peut y faire, mouillé devant.",
+      "description": "Escale d'un port, ou d'une gare : ce qu'un navire peut y faire, mouillé devant, ou un train, arrêté à quai.",
       "type": "object",
       "properties": {
         "debit": {
-          "description": "Fret que ses dockers chargent ou déchargent, par navire (t/h).",
+          "description": "Fret que ses dockers chargent ou déchargent, par navire ou par train (t/h).",
           "type": "number",
           "format": "double",
           "maximum": 10000.0,
           "minimum": 1.0
         },
         "passages": {
-          "description": "Unités, à pied ou véhicules, qui montent à bord d'un navire ou en descendent (par minute).",
+          "description": "Unités, à pied ou véhicules, qui montent à bord ou en descendent (par minute).",
           "type": "number",
           "format": "double",
           "maximum": 1200.0,
           "minimum": 1.0
         },
         "portee": {
-          "description": "Distance du lieu où un navire mouille au plus (m).",
+          "description": "Distance du lieu où un navire mouille au plus, ou d'une gare à sa voie (m).",
           "type": "number",
           "format": "double",
           "maximum": 20000.0,
@@ -3512,7 +3533,7 @@
           "type": "string"
         },
         "escale": {
-          "description": "C'est un port : les navires y font escale (D-03). Absent : aucun n'y vient.",
+          "description": "C'est un port, ou une gare : les navires, ou les trains, y font escale (D-03). Absent : aucun n'y vient.",
           "anyOf": [
             {
               "$ref": "#/$defs/Escale"
@@ -5973,6 +5994,11 @@
           "description": "Reconstruction d'une mairie en ruine, devant sa porte.",
           "type": "string",
           "const": "mairie"
+        },
+        {
+          "description": "Réparation des voies ferrées, cratères comblés.",
+          "type": "string",
+          "const": "voie"
         }
       ]
     },
@@ -6751,6 +6777,90 @@
         "beton"
       ]
     },
+    "Train": {
+      "description": "Train (D-03) : du matériel électrique trouvé en gare, qui ne se recompose pas. Il roule d'une gare à l'autre tant\nque les régions qu'il traverse ont du courant ; ni carburant, ni arme. Valeurs publiques approchées, à vérifier\n(D-06).",
+      "type": "object",
+      "properties": {
+        "acceleration": {
+          "description": "Accélération et freinage (m/s²).",
+          "type": "number",
+          "format": "double",
+          "maximum": 3.0,
+          "minimum": 0.01
+        },
+        "charge": {
+          "description": "Stocks qu'il porte au plus, d'une gare à l'autre (kg). Absent : aucun.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 10000000.0,
+          "minimum": 0.0
+        },
+        "part_des_gares": {
+          "description": "Part des gares où il y en a un au départ ; celles de tous les trains font 1 au plus.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "passagers": {
+          "description": "Personnes à bord au plus, conducteur compris.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "portee_bruit": {
+          "description": "Portée du bruit de sa marche (m) : les zombies qui l'entendent y vont.",
+          "type": "number",
+          "format": "double",
+          "maximum": 50000.0,
+          "minimum": 0.0
+        },
+        "seuils": {
+          "description": "Surpression de crête (psi) qui l'immobilise, puis le détruit (G-05).",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "vehicules": {
+          "description": "Véhicules terrestres à bord au plus, sur ses wagons plats.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "vitesse": {
+          "description": "Vitesse (km/h).",
+          "type": "number",
+          "format": "double",
+          "maximum": 320.0,
+          "minimum": 1.0
+        },
+        "voitures": {
+          "description": "Ses voitures, de la tête à la queue, locomotive comprise.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Voiture"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "vitesse",
+        "acceleration",
+        "voitures",
+        "passagers",
+        "portee_bruit",
+        "part_des_gares",
+        "seuils"
+      ]
+    },
     "Transversales": {
       "description": "Lignes transversales.",
       "type": "object",
@@ -7220,6 +7330,36 @@
         "virage",
         "vitesse_roulage",
         "gabarit"
+      ]
+    },
+    "Voiture": {
+      "description": "Voitures semblables à la suite, dans un train.",
+      "type": "object",
+      "properties": {
+        "longueur": {
+          "description": "Longueur entre ses deux attelages (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 40.0,
+          "minimum": 1.0
+        },
+        "modele": {
+          "description": "Modèle 3D (nom dans `modeles/` de beta1-assets).",
+          "type": "string"
+        },
+        "nombre": {
+          "description": "Combien à la suite.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 1,
+          "maximum": 32,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "modele",
+        "longueur"
       ]
     },
     "VueDeNuit": {

@@ -357,6 +357,7 @@ impl Plugin for AeronefsPlugin {
                     .in_set(Phase::Tiles)
                     .after(MiseEnService)
                     .after(Deploiement)
+                    .before(crate::unites::numeros::Numerotation)
                     .after(crate::navires::DeploiementNavires),
             )
             .add_systems(

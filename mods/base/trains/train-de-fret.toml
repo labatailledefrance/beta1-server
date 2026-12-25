@@ -1,0 +1,35 @@
+#:schema ../../../schema/objet.schema.json
+# Train de fret (UNITS.md, véhicules lourds, trains) : une locomotive électrique et ses wagons, tels qu'on les trouve
+# en gare ; il ne se recompose pas. Longueurs : celles des modèles. Vitesse d'un train de fret courant ; places,
+# charge, bruit et seuils : hypothèses, à vérifier (D-06).
+[train]
+vitesse = 100.0
+acceleration = 0.15
+# L'escorte, et les équipages des véhicules sur les wagons plats.
+passagers = 150
+vehicules = 12
+# Environ 60 t par wagon.
+charge = 900000.0
+portee_bruit = 1500.0
+part_des_gares = 0.1
+# Ceux d'un véhicule blindé léger : une masse sur rails, mais des wagons légers.
+seuils = [15.0, 40.0]
+
+[[train.voitures]]
+modele = "locomotive-electrique"
+longueur = 19.0
+
+[[train.voitures]]
+modele = "wagon-plat"
+longueur = 19.9
+nombre = 6
+
+[[train.voitures]]
+modele = "wagon-conteneurs"
+longueur = 19.9
+nombre = 6
+
+[[train.voitures]]
+modele = "wagon-citerne"
+longueur = 16.3
+nombre = 3

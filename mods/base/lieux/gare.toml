@@ -1,0 +1,15 @@
+#:schema ../../../schema/objet.schema.json
+# Gare (LOCATIONS, gares) : dix soldats du régiment de chemin de fer, seul à la tenir et à la faire marcher (G-06).
+[lieu]
+categorie = "gares"
+rayon = 300.0
+garnison = 10
+regiments = ["rg-5"]
+
+# Quais, cours de marchandises et engins de la gare (hypothèses, D-06). Une gare à plus de `portee` d'une voie où un
+# train roule n'en reçoit aucun.
+[lieu.escale]
+portee = 300.0
+debit = 300.0
+# Unités par minute.
+passages = 90.0

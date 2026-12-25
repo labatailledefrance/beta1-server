@@ -659,7 +659,7 @@ fn positions_de_toutes_les_unites() {
     };
     // Une unité à 600 km, deux dans la tile de la caméra.
     let ServerMessage::Positions { tick, positions } =
-        positions(40, &[u(1, 600_000.0), u(2, 0.0), u(3, 10.0)], &[a], &[n])
+        positions(40, (&[u(1, 600_000.0), u(2, 0.0), u(3, 10.0)], &[a]), (&[n], &[]))
     else {
         panic!()
     };

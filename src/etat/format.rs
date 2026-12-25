@@ -11,15 +11,15 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use beta1_common::catalogue::{
     AeronefInitial, Colis, ConstructionInitiale, Echelon, GroupeInitial, IdAeronef, IdArme, IdBombe, IdConstruction,
-    IdFormation, IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, NavireInitial,
+    IdFormation, IdItineraire, IdNavire, IdRegiment, IdRessource, IdTrain, IdUnite, IdZombie, NavireInitial,
 };
 use beta1_common::codec::{Invalid, Reader, Result, Writer};
 use beta1_common::emprise::Emprise;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::RefPiste;
 use beta1_common::protocol::{
-    Consigne, Destination, EtapeNavette, EtatFret, EtatPoche, Forme, Liaison, Parcours, Patrouille, PhaseVol, Plages,
-    ZonePose, ecrire_consigne, lire_consigne,
+    Assise, Consigne, Destination, EtapeNavette, EtatFret, EtatPoche, EtatTrain, Forme, Liaison, Parcours, Patrouille,
+    PhaseVol, Plages, ZonePose, ecrire_consigne, lire_consigne,
 };
 
 /// Un type qui s'écrit dans un instantané et s'y relit à l'identique.
@@ -256,6 +256,7 @@ sauver_newtype!(
     IdFormation,
     IdItineraire,
     IdNavire,
+    IdTrain,
     IdRegiment,
     IdRessource,
     IdUnite,
@@ -339,6 +340,36 @@ impl Sauver for Echelon {
     }
     fn lire(r: &mut Reader) -> Result<Self> {
         Echelon::depuis(r.u8()?).ok_or(Invalid)
+    }
+}
+
+impl Sauver for EtatTrain {
+    fn ecrire(&self, w: &mut Writer) {
+        w.u8(*self as u8);
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        EtatTrain::TOUS.get(usize::from(r.u8()?)).copied().ok_or(Invalid)
+    }
+}
+
+impl Sauver for Assise {
+    fn ecrire(&self, w: &mut Writer) {
+        match *self {
+            Assise::Sol => w.u8(0),
+            Assise::Tunnel => w.u8(1),
+            Assise::Tablier(z) => {
+                w.u8(2);
+                w.i16(z);
+            }
+        }
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        Ok(match r.u8()? {
+            0 => Assise::Sol,
+            1 => Assise::Tunnel,
+            2 => Assise::Tablier(r.i16()?),
+            _ => return Err(Invalid),
+        })
     }
 }
 

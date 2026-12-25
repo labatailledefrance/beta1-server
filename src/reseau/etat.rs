@@ -21,7 +21,8 @@ use beta1_common::protocol::{
     AeronefVue, AlerteVue, BatimentVue, CaleVue, CargaisonVue, ConteneurVue, CorpsTile, DegatsTile, DepotVue,
     EmballeVue, EtapeFret, ExplosionVue, FeuTile, FosseVue, FretVue, HabitantsTile, MAX_CALES, MAX_CONTENEURS_VUS,
     MAX_LOGEMENTS_TILE, MAX_LOTS, MAX_LOTS_CONTENEUR, MAX_PASSAGERS_VUS, MAX_STOCKS_DEPOT, MAX_TRAVERSEES, MunitionVue,
-    NavireVue, PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, TraverseeVue, cap_octet,
+    NavireVue, PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, TrainVue, TraverseeVue,
+    cap_octet,
 };
 
 use super::{
@@ -47,6 +48,7 @@ use crate::energie::{Courant, EnergieVue};
 use crate::explosions::Eclair;
 use crate::frappes::BombesEnVol;
 use crate::incendies::Incendies;
+use crate::lieux::Lieux;
 use crate::logistique::{Cargaison, Conteneur, Depot, Emballe};
 use crate::navires::fret::{LiaisonFret, cale_vue};
 use crate::navires::soutes::Soutes;
@@ -54,8 +56,11 @@ use crate::navires::traversee::{Traversee, traversee_vue};
 use crate::navires::{Cale, Embarquee, Navire};
 use crate::poches::Poches;
 use crate::production::Production;
+use crate::rails::Reseau;
 use crate::sante::Sante;
 use crate::tiles::{Donnees, Gravats, TilesActives};
+use crate::trains::fret::{Wagons, wagons_vus};
+use crate::trains::{Roulage, Train, VueTrain, train_vu};
 use crate::unites::{ABord, Dedans, Feu, Mobile, TirEffectue, Unite};
 use crate::vehicules::Passagers;
 use crate::zombies::batiments::ZombiesDedans;
@@ -109,7 +114,11 @@ pub struct VueTraversees {
     vues: Arc<(u64, Vec<TraverseeVue>)>,
 }
 
-/// Cales et liaisons de fret des navires (D-03), numéros croissants, au tick où elles ont changé.
+/// Trains, numéros croissants.
+#[derive(Resource, Debug, Default)]
+pub struct VueTrains(Arc<Vec<TrainVue>>);
+
+/// Cales, wagons et liaisons de fret des navires et des trains (D-03), numéros croissants, au tick où ils ont changé.
 #[derive(Resource, Debug, Default)]
 pub struct VueCales(Arc<(u64, Vec<CaleVue>)>);
 
@@ -157,6 +166,7 @@ pub fn brancher(app: &mut App) {
     app.init_resource::<Evenements>()
         .init_resource::<VueUnites>()
         .init_resource::<VueFlotte>()
+        .init_resource::<VueTrains>()
         .init_resource::<VueTraversees>()
         .init_resource::<VueCales>()
         .init_resource::<VueBord>()
@@ -168,7 +178,7 @@ pub fn brancher(app: &mut App) {
             (
                 voir_unites,
                 voir_bord,
-                (voir_flotte, voir_traversees).after(voir_bord),
+                (voir_flotte, voir_trains, voir_traversees).after(voir_bord),
                 voir_cales,
                 voir_logistique,
                 voir_armes,
@@ -341,6 +351,34 @@ fn voir_traversees(
     vue.a_bord = a_bord;
 }
 
+/// Trains ([`VueTrains`]) ; les attelages de ceux qui n'ont pas bougé sont repris de la vue d'avant.
+fn voir_trains(
+    (catalogue, lieux, reseau, bord): (Res<Catalogue>, Res<Lieux>, Res<Reseau>, Res<VueBord>),
+    trains: Query<VueTrain>,
+    bouges: Query<&Train, Changed<Roulage>>,
+    mut vue: ResMut<VueTrains>,
+) {
+    let bouges: BTreeSet<u32> = bouges.iter().map(|n| n.numero).collect();
+    let mut nouvelle: Vec<TrainVue> = trains
+        .iter()
+        .filter_map(|x| {
+            let (n, r) = (x.0, x.1);
+            let avant =
+                vue.0.binary_search_by_key(&n.numero, |t| t.numero).ok().filter(|_| !bouges.contains(&n.numero));
+            let attaches = match avant {
+                Some(k) => vue.0[k].attaches.clone(),
+                None => r.attaches(&reseau, catalogue.train(n.genre)?),
+            };
+            let unites = bord.charges.get(&n.numero).map_or(0, |c| c.0);
+            Some(train_vu((&catalogue, &lieux), x, (attaches, unites as u32)))
+        })
+        .collect();
+    nouvelle.sort_unstable_by_key(|t| t.numero);
+    if nouvelle != *vue.0 {
+        vue.0 = Arc::new(nouvelle);
+    }
+}
+
 /// Navires dont les cales ou la liaison de fret ont changé.
 type CalesChangees = Or<(Changed<Cale>, Changed<LiaisonFret>)>;
 
@@ -350,13 +388,15 @@ fn voir_cales(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     navires: Query<(&Navire, &Cale, &LiaisonFret, &Soutes)>,
-    changees: Query<(), CalesChangees>,
+    trains: Query<(&Train, &Wagons)>,
+    (changees, wagons_changes): (Query<(), CalesChangees>, Query<(), Changed<Wagons>>),
     mut vue: ResMut<VueCales>,
 ) {
-    if changees.is_empty() && !tick.0.is_multiple_of(secondes(1)) {
+    if changees.is_empty() && wagons_changes.is_empty() && !tick.0.is_multiple_of(secondes(1)) {
         return;
     }
     let mut cales: Vec<CaleVue> = navires.iter().filter_map(|x| cale_vue(&catalogue, x)).collect();
+    cales.extend(trains.iter().filter_map(|(n, w)| wagons_vus(n, w)));
     cales.sort_unstable_by_key(|c| c.numero);
     cales.truncate(MAX_CALES);
     if cales != vue.0.1 {
@@ -603,9 +643,9 @@ fn broadcast_state(
     (tick, cadence): (Res<Tick>, Res<crate::app::Cadence>),
     shared: Res<SharedRes>,
     (donnees, stocks, actives, zombies): (Res<Donnees>, Res<Stocks>, Res<TilesActives>, Query<&Zombies>),
-    (mut unites, (mut flotte, traversees, cales), bord, mut logistique, mut armes, mut evenements): (
+    (mut unites, (mut flotte, trains, traversees, cales), bord, mut logistique, mut armes, mut evenements): (
         ResMut<VueUnites>,
-        (ResMut<VueFlotte>, Res<VueTraversees>, Res<VueCales>),
+        (ResMut<VueFlotte>, Res<VueTrains>, Res<VueTraversees>, Res<VueCales>),
         Res<VueBord>,
         ResMut<VueLogistique>,
         ResMut<VueArmes>,
@@ -664,6 +704,7 @@ fn broadcast_state(
         unites: u.unites().clone(),
         aeronefs: std::mem::take(&mut f.aeronefs),
         navires: std::mem::take(&mut f.navires),
+        trains: trains.0.clone(),
         tirs: std::mem::take(&mut e.tirs),
         explosions: std::mem::take(&mut e.explosions),
         munitions: std::mem::take(&mut a.munitions),
@@ -700,7 +741,8 @@ fn broadcast_state(
         inst.corps = corps_vus(&corps, &mut v.corps);
         inst.habitants = habitants_vus(&colonies, &mut v.habitants);
         inst.densites = Some(inst.tiles.iter().map(|(t, z)| (*t, densite(*t, z))).collect());
-        inst.positions = Some(Arc::new(positions(tick.0, &inst.unites, &inst.aeronefs, &inst.navires).encode()));
+        inst.positions =
+            Some(Arc::new(positions(tick.0, (&inst.unites, &inst.aeronefs), (&inst.navires, &inst.trains)).encode()));
         inst.ecarts = Some(ecarts(&donnees, &stocks, &actives, &zombies));
     }
     let joueurs = shared.0.client_count().min(usize::from(u16::MAX)) as u16;

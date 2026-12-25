@@ -285,8 +285,8 @@ pub enum Demandeur {
     Usine(u32),
     /// Les soutes d'un navire au port, par son numéro : son carburant, ses obus, sa soute d'aviation.
     Soutes(u32),
-    /// Un navire qui charge du fret au port (D-03), par son numéro : après tous les autres, il prend ce qui reste.
-    Navire(u32),
+    /// Un navire ou un train qui charge du fret (D-03), par son numéro : après tous les autres, il prend ce qui reste.
+    Fret(u32),
 }
 
 /// Demande d'une ressource (phase Logistique, avant [`Service`]).
@@ -490,7 +490,7 @@ impl Plugin for LogistiquePlugin {
                     .chain()
                     .in_set(Phase::Logistique)
                     .after(deposer_corps)
-                    .after(crate::navires::Debarquements)
+                    .after(crate::quais::Debarquements)
                     .after(crate::constructions::Travaux),
             )
             .add_systems(FixedUpdate, retirer_vides.in_set(Phase::Nettoyage));

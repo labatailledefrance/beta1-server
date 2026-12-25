@@ -24,11 +24,13 @@ use crate::app::{Phase, Tick};
 use crate::catalogue::{Catalogue, IdRessource};
 use crate::constructions::RAYON_ZONE;
 use crate::corps::Corps;
+use crate::fret::{Voyage, masse};
 use crate::logistique::{Cargaison, Depot, Traites, conteneurs};
 use crate::navires::fret::LiaisonFret;
 use crate::navires::soutes::Soutes;
 use crate::navires::{Cale, Nage, Navire, OrdreNavire, canon};
 use crate::sante::{Blessure, Sante};
+use crate::trains::{OrdreTrain, VueTrain};
 use crate::unites::combat::Feu;
 use crate::unites::depannage::depannage;
 use crate::unites::{
@@ -55,7 +57,7 @@ pub struct ActionsEnCours(pub Arc<Actions>);
 /// Contenu de [`ActionsEnCours`].
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Actions {
-    /// Actions des unités, aéronefs et navires, numéros croissants.
+    /// Actions des unités, aéronefs, navires et trains, numéros croissants.
     pub unites: Vec<(Pos, ActionVue)>,
     /// Actions des zones et des incinérateurs.
     pub zones: Vec<ZoneActive>,
@@ -264,20 +266,19 @@ type VueAeronef = (
 type VueNavire =
     (&'static Navire, &'static Nage, &'static OrdreNavire, &'static Cale, &'static LiaisonFret, &'static Soutes);
 
-/// Un navire qui charge ou décharge du fret dans un port (D-03) : ses cales pleines, ou vidées.
-fn au_port(
-    catalogue: &Catalogue,
+/// Un navire ou un train qui charge ou décharge du fret (D-03) : plein, ou vidé ; `masse` : ce qu'il a à bord, et ce
+/// qu'il porte au plus (kg).
+fn du_fret(
     suivi: &mut Suivi,
     t: u64,
-    (n, cale, fret): (&Navire, &Cale, &LiaisonFret),
+    (numero, voyage): (u32, Option<&Voyage>),
+    (masse, pleine): (f32, f32),
 ) -> Option<(GenreAction, u8)> {
-    let v = fret.0.as_ref().filter(|v| v.etat == EtatFret::AuPort)?;
-    let masse = cale.masse(catalogue);
+    let v = voyage.filter(|v| v.etat == EtatFret::AuPort)?;
     if v.decharge {
-        let part = suivi.avancement(t, GenreAction::Dechargement, u64::from(n.numero), 0, masse);
+        let part = suivi.avancement(t, GenreAction::Dechargement, u64::from(numero), 0, masse);
         return Some((GenreAction::Dechargement, part));
     }
-    let pleine = catalogue.navire(n.genre)?.charge;
     Some((GenreAction::Chargement, part(pleine - masse, pleine)))
 }
 
@@ -316,7 +317,25 @@ fn d_un_navire(
         }
         _ => None,
     };
-    ordre.or_else(|| au_port(catalogue, suivi, t, (n, cale, fret))).or(plein.map(|p| (Carburant, p)))
+    let masses = (cale.masse(catalogue), ty.charge);
+    ordre.or_else(|| du_fret(suivi, t, (n.numero, fret.0.as_ref()), masses)).or(plein.map(|p| (Carburant, p)))
+}
+
+/// Action d'un train : ceux qu'il laisse en gare, son fret. `a_bord` : unités à son bord.
+fn d_un_train(
+    catalogue: &Catalogue,
+    suivi: &mut Suivi,
+    t: u64,
+    (n, r, ordre, wagons, _): <VueTrain as bevy::ecs::query::QueryData>::Item<'_, '_>,
+    a_bord: u32,
+) -> Option<(GenreAction, u8)> {
+    if let OrdreTrain::Debarquer { depuis } = *ordre {
+        let genre = GenreAction::Dechargement;
+        let part = |s: &mut Suivi| s.avancement(t, genre, u64::from(n.numero), depuis, a_bord as f32);
+        return (r.vitesse == 0.0).then(|| (genre, part(suivi)));
+    }
+    let masses = (masse(catalogue, &wagons.stocks), catalogue.train(n.genre)?.charge);
+    du_fret(suivi, t, (n.numero, wagons.voyage.as_ref()), masses)
 }
 
 /// Relève les actions en cours, deux fois par seconde.
@@ -328,7 +347,7 @@ fn observer(
     (reparations, avaries): (Res<Reparations>, Res<Avaries>),
     unites: Query<VueUnite>,
     aeronefs: Query<VueAeronef>,
-    navires: Query<VueNavire>,
+    (navires, trains): (Query<VueNavire>, Query<VueTrain>),
     a_bord: Query<&ABord>,
     depots: Query<&Depot>,
     mut suivi: Local<Suivi>,
@@ -418,9 +437,11 @@ fn observer(
         }
     }
 
-    // Ce que les navires ont à bord n'est compté que si l'un d'eux débarque.
+    // Ce que les navires et les trains ont à bord n'est compté que si l'un d'eux débarque.
     let mut bords: BTreeMap<u32, u32> = BTreeMap::new();
-    if navires.iter().any(|(_, _, o, ..)| matches!(o, OrdreNavire::Navette(_) | OrdreNavire::MettreATerre { .. })) {
+    if navires.iter().any(|(_, _, o, ..)| matches!(o, OrdreNavire::Navette(_) | OrdreNavire::MettreATerre { .. }))
+        || trains.iter().any(|(_, _, o, ..)| matches!(o, OrdreTrain::Debarquer { .. }))
+    {
         for b in &a_bord {
             *bords.entry(b.vehicule).or_insert(0) += 1;
         }
@@ -430,6 +451,13 @@ fn observer(
         let a_bord = bords.get(&n.numero).copied().unwrap_or(0);
         if let Some((genre, part)) = d_un_navire(&catalogue, &mut suivi, t, navire, a_bord) {
             actions.push((nage.pos, ActionVue { numero: n.numero, genre, part }));
+        }
+    }
+    for train in &trains {
+        let (n, r, ..) = train;
+        let a_bord = bords.get(&n.numero).copied().unwrap_or(0);
+        if let Some((genre, part)) = d_un_train(&catalogue, &mut suivi, t, train, a_bord) {
+            actions.push((r.milieu, ActionVue { numero: n.numero, genre, part }));
         }
     }
     actions.sort_unstable_by_key(|(_, a)| a.numero);

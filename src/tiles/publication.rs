@@ -29,6 +29,7 @@ use beta1_common::communes::Communes;
 use beta1_common::geo::TileId;
 use beta1_common::index::NationalIndex;
 use beta1_common::lieux::Lieux;
+use beta1_common::rails::Rails;
 use beta1_common::tile::{self, PACK_SIDE, pack_index_len};
 
 /// Erreur d'ouverture ou de lecture d'une publication.
@@ -209,6 +210,11 @@ impl Publication {
     /// Communes de la publication (`communes.bin`) ; `None` : absentes ou illisibles.
     pub fn communes(&self) -> Option<Communes> {
         Communes::decode(&std::fs::read(self.racine.join("communes.bin")).ok()?).ok()
+    }
+
+    /// Réseau ferré de la publication (`rails.bin`) ; `None` : absent ou illisible.
+    pub fn rails(&self) -> Option<Rails> {
+        Rails::decode(&std::fs::read(self.racine.join("rails.bin")).ok()?).ok()
     }
 
     /// Tuile (`x`, `y`) du niveau `n` de la carte de fond ; `None` si la publication ne l'a pas.
