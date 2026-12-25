@@ -16,7 +16,7 @@ use super::coupures::{Cause, Coupures, toutes_classes};
 use super::gravats::aretes_sous;
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
-use crate::tiles::{Bloquer, Debloquer, Fermeture};
+use crate::tiles::{Bloquer, Debloquer, Fermeture, Rouverture};
 
 /// Cases que ferment les constructions bâties, par tile : une tile qui n'en a plus garde une liste vide.
 #[derive(Resource, Debug, Default)]
@@ -33,7 +33,7 @@ pub fn suivre(
     mut coupures: ResMut<Coupures>,
 ) {
     let mut touchees: BTreeSet<TileId> = BTreeSet::new();
-    for d in rouvertes.read().filter(|d| !d.gravats) {
+    for d in rouvertes.read().filter(|d| d.de == Rouverture::Constructions) {
         let cases = barrages.0.entry(d.tile).or_default();
         for k in &d.cases {
             cases.remove(k);

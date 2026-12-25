@@ -24,8 +24,8 @@ use beta1_common::codec::Reader;
 use beta1_common::geo::TileId;
 
 use super::{
-    Bloquer, Chargement, DELAI_ACTIVATION, Debloquer, Donnees, Gravats, Lecteur, PontsTombes, Terrain, TileActive,
-    TilesActives, a_la_maree, autour,
+    Bloquer, Chargement, DELAI_ACTIVATION, Debloquer, Donnees, Epaves, Gravats, Lecteur, PontsTombes, Terrain,
+    TileActive, TilesActives, a_la_maree, autour,
 };
 use crate::app::Tick;
 use crate::etat::{Section, lire};
@@ -179,12 +179,12 @@ pub(super) fn bloquer(
 }
 
 /// Met en service les terrains dont le tick est venu, avec la marée de la dernière minute, les ponts
-/// détruits et les gravats ; attend leur lecture au besoin.
+/// détruits et les gravats, sans les épaves dégagées ; attend leur lecture au besoin.
 pub(super) fn mettre_en_service(
     tick: Res<Tick>,
     horloge: Res<Horloge>,
     donnees: Res<Donnees>,
-    (tombes, gravats): (Res<PontsTombes>, Res<Gravats>),
+    (tombes, gravats, epaves): (Res<PontsTombes>, Res<Gravats>, Res<Epaves>),
     mut lus: ResMut<TerrainsLus>,
     mut sortie: MessageWriter<AppExit>,
 ) {
@@ -196,6 +196,7 @@ pub(super) fn mettre_en_service(
                 a_la_maree(&mut terrain, &donnees, &horloge, tick.0);
                 terrain.ponts_detruits(&tombes.0);
                 gravats.poser(&mut terrain);
+                epaves.poser(&mut terrain);
                 lus.lus.insert(t, Lu { terrain: Arc::new(terrain), depuis: tick.0, requis: tick.0 });
             }
             Err(e) => {
@@ -227,6 +228,7 @@ pub(super) fn reprendre(world: &mut World, r: &mut Reader) -> Result<(), String>
         let mut terrain = lecteur.lire(t)?;
         terrain.ponts_detruits(&world.resource::<PontsTombes>().0);
         world.resource::<Gravats>().poser(&mut terrain);
+        world.resource::<Epaves>().poser(&mut terrain);
         repris.lus.insert(t, Lu { terrain: Arc::new(terrain), depuis, requis });
     }
     for (t, pret_au) in lectures {

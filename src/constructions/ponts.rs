@@ -36,7 +36,8 @@ const RETRAIT: f32 = 1.0;
 fn dessous(terrain: &Terrain, k: usize) -> Dessous {
     let naturel = terrain.naturel(k as u32);
     if !terrain.pontee(k as u32) && a_pied(naturel) {
-        return if terrain.ensevelie(k as u32) { Dessous::Rien } else { Dessous::Terre };
+        let encombree = terrain.ensevelie(k as u32) || terrain.encombree(k as u32);
+        return if encombree { Dessous::Rien } else { Dessous::Terre };
     }
     let eau = naturel & P_BATI == 0 && terrain.occupation.get(k).is_some_and(|&o| eau_douce(o));
     if eau { Dessous::Eau } else { Dessous::Rien }

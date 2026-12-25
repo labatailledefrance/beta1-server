@@ -49,6 +49,8 @@ pub enum Cause {
     Gravats(TileId),
     /// Constructions bâties, sur les cases de cette tile.
     Barrage(TileId),
+    /// Épaves en travers des routes de cette tile.
+    Epaves(TileId),
 }
 
 /// Le réseau en service vient de changer : les trajets qui passent par une arête qu'il vient de
@@ -272,6 +274,10 @@ impl crate::etat::format::Sauver for Cause {
                 w.u8(3);
                 t.ecrire(w);
             }
+            Cause::Epaves(t) => {
+                w.u8(4);
+                t.ecrire(w);
+            }
         }
     }
     fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
@@ -280,6 +286,7 @@ impl crate::etat::format::Sauver for Cause {
             1 => Ok(Cause::Cratere(r.u64()?)),
             2 => Ok(Cause::Gravats(TileId::lire(r)?)),
             3 => Ok(Cause::Barrage(TileId::lire(r)?)),
+            4 => Ok(Cause::Epaves(TileId::lire(r)?)),
             _ => Err(beta1_common::codec::Invalid),
         }
     }

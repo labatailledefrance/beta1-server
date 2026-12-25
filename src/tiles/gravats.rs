@@ -15,7 +15,7 @@ use beta1_common::geo::TileId;
 use beta1_common::protocol::Plages;
 
 use super::terrain::{Obstacle, Terrain};
-use super::{Bloquer, Debloquer, Fermeture};
+use super::{Bloquer, Debloquer, Fermeture, Rouverture};
 use crate::app::Tick;
 
 /// Gravats d'une tile.
@@ -96,7 +96,7 @@ pub(super) fn retenir(
     mut tombees: MessageReader<Bloquer>,
     mut gravats: ResMut<Gravats>,
 ) {
-    for d in degagees.read().filter(|d| d.gravats) {
+    for d in degagees.read().filter(|d| d.de == Rouverture::Gravats) {
         gravats.degager(tick.0, d.tile, &d.cases);
     }
     for b in tombees.read() {

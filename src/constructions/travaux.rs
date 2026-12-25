@@ -143,7 +143,7 @@ impl Equipe {
 }
 
 /// Des zombies ou des corps (à évacuer avant de bâtir, A-16) sont dans l'emprise. Les corps pris
-/// sous des gravats n'arrêtent pas leur déblaiement, ni la reconstruction d'une mairie : personne ne peut les
+/// sous des gravats ou une épave n'arrêtent pas leur déblaiement, ni la reconstruction d'une mairie : personne ne peut les
 /// y ramasser avant. Celle-ci attend aussi que les zombies quittent sa ruine, où ses murs les prendraient. Sous un pont
 /// du génie, les zombies marchent au fond et les corps y restent : ils ne gênent pas.
 fn emprise_occupee(
@@ -160,7 +160,7 @@ fn emprise_occupee(
         let z = actives.0.get(&id).and_then(|&e| zombies.get(e).ok());
         z.and_then(|z| z.occupation.get(k)).is_some_and(|n| *n > 0)
     };
-    let corps_genants = !matches!(t.remise, Some(Remise::Gravats | Remise::Mairie));
+    let corps_genants = !matches!(t.remise, Some(Remise::Gravats | Remise::Epaves | Remise::Mairie));
     let ruine = ruines.sous(emprise).filter(|_| t.remise == Some(Remise::Mairie));
     let murs = ruine.and_then(|n| ruines.mairies.get(&n)).into_iter().flat_map(|r| &r.murs);
     let mut dans_les_murs = murs.flat_map(|(id, cases)| cases.iter().map(|k| (*id, *k as usize)));

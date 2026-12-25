@@ -55,7 +55,7 @@ use crate::meteo::MeteoPlugin;
 use crate::navires::{NaviresPlugin, tiles_des_navires};
 use crate::routes::RoutesPlugin;
 use crate::sauvegarde::reprise::{Reprise, ReprisePlugin};
-use crate::tiles::{Publication, TilesPlugin};
+use crate::tiles::{Publication, ReglesTerrain, TilesPlugin};
 use crate::unites::{UnitesPlugin, tiles_des_groupes};
 use crate::vehicules::VehiculesPlugin;
 use crate::zombies::ZombiesPlugin;
@@ -579,11 +579,14 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
     app.insert_resource(crate::zombies::Degages(a_terre.map(|(_, g)| (g.position, g.rayon_degage)).collect()));
     app.insert_resource(organigramme);
     app.insert_resource(crate::unites::GroupesEnAttente(groupes));
-    let gue = monde.catalogue.eaux().map(|e| e.gue);
+    let regles = ReglesTerrain {
+        gue: monde.catalogue.eaux().map(|e| e.gue),
+        epaves: monde.catalogue.epaves().map(|r| (r.clone(), app.world().resource::<DepartEnCours>().0.clone())),
+    };
     app.add_plugins((
         CataloguePlugin(monde.catalogue),
         (
-            TilesPlugin { publication: monde.publication, gue, scenario: tiles_initiales },
+            TilesPlugin { publication: monde.publication, regles, scenario: tiles_initiales },
             crate::lieux::LieuxPlugin,
             crate::energie::EnergiePlugin,
             crate::production::ProductionPlugin,

@@ -32,6 +32,12 @@ ecart = 15.0
 longueur = 9.6
 largeur = 2.5
 
+# Grue et treuil : il dégage les épaves et en fait des barricades (B-05). Il vaut autant de bâtisseurs, et
+# brûle tant de litres par heure d'ouvrage.
+[unite.vehicule.travaux]
+bras = 12
+consommation = 15.0
+
 [unite.vehicule.depannage]
 classes = ["blinde", "camion", "leger"]
 # km/h, un véhicule derrière lui.

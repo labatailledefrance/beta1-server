@@ -1,6 +1,7 @@
 //! Vue des coupures envoyée aux clients (B-05, C-02) : par tile, les cratères (et s'ils coupent
-//! une route), les ponts endommagés ou détruits et les voies ferrées coupées, chacune à sa version, comme la vue des
-//! constructions ; le réseau n'envoie à un client que les tiles proches de sa vue qui ont changé.
+//! une route), les ponts endommagés ou détruits, les voies ferrées coupées, les épaves qui barrent une route et le rang de
+//! celles qu'on a dégagées, chacune à sa version, comme la vue des constructions ; le réseau n'envoie à un client que les
+//! tiles proches de sa vue qui ont changé.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -10,8 +11,8 @@ use bevy::prelude::*;
 use beta1_common::catalogue::IMMOBILISE;
 use beta1_common::geo::TileId;
 use beta1_common::protocol::{
-    CoupuresTile, CratereVue, MAX_CRATERES_TILE, MAX_PONTS_TILE, MAX_TABLIERS_PONT, MAX_VOIES_COUPEES, PONT_DETRUIT,
-    PONT_ENDOMMAGE, PontVue,
+    CoupuresTile, CratereVue, MAX_CRATERES_TILE, MAX_EPAVES_TILE, MAX_PONTS_TILE, MAX_TABLIERS_PONT, MAX_VOIES_COUPEES,
+    PONT_DETRUIT, PONT_ENDOMMAGE, PontVue,
 };
 
 use super::Routes;
@@ -20,6 +21,7 @@ use super::ponts::{Ponts, milieu, ponts_bdtopo};
 use crate::app::Tick;
 use crate::explosions::Crateres;
 use crate::rails::VoiesCoupees;
+use crate::tiles::Epaves;
 
 /// Période de la vue (ticks) : 0,5 s.
 pub const PERIODE_VUE: u64 = crate::app::fraction(1, 2);
@@ -28,17 +30,18 @@ pub const PERIODE_VUE: u64 = crate::app::fraction(1, 2);
 #[derive(Resource, Default, Clone)]
 pub struct VueCoupures(pub Arc<BTreeMap<TileId, (u64, Arc<CoupuresTile>)>>);
 
-/// Refait la vue des coupures, deux fois par seconde, si les cratères, les ponts, les coupures ou les voies ferrées
-/// ont changé depuis.
+/// Refait la vue des coupures, deux fois par seconde, si les cratères, les ponts, les coupures, les voies ferrées ou
+/// les épaves ont changé depuis.
 pub fn publier(
     tick: Res<Tick>,
     routes: Res<Routes>,
     (crateres, ponts, coupures, voies): (Res<Crateres>, Res<Ponts>, Res<Coupures>, Res<VoiesCoupees>),
+    epaves: Res<Epaves>,
     mut vue: ResMut<VueCoupures>,
     mut a_refaire: Local<bool>,
 ) {
     *a_refaire |= crateres.is_changed() || ponts.is_changed() || coupures.is_changed() || routes.is_changed();
-    *a_refaire |= voies.is_changed();
+    *a_refaire |= voies.is_changed() || epaves.is_changed();
     if !tick.0.is_multiple_of(PERIODE_VUE) || !std::mem::take(&mut *a_refaire) {
         return;
     }
@@ -55,6 +58,11 @@ pub fn publier(
         if x.voies.len() < MAX_VOIES_COUPEES {
             x.voies.push(c.pos.local);
         }
+    }
+    for (&t, e) in &epaves.tiles {
+        let x = entree(&mut par_tile, t);
+        x.epaves_degagees = e.degagees.iter().copied().take(MAX_EPAVES_TILE).collect();
+        x.barrages = e.barrages.values().map(|b| b.centre).take(MAX_EPAVES_TILE).collect();
     }
     if let Some(r) = routes.0.as_ref() {
         for t in ponts.0.values() {
@@ -91,5 +99,12 @@ pub fn publier(
 
 /// Les coupures de la tile `t`, créées vides au besoin.
 fn entree(v: &mut BTreeMap<TileId, CoupuresTile>, t: TileId) -> &mut CoupuresTile {
-    v.entry(t).or_insert_with(|| CoupuresTile { tile: t, crateres: Vec::new(), ponts: Vec::new(), voies: Vec::new() })
+    v.entry(t).or_insert_with(|| CoupuresTile {
+        tile: t,
+        crateres: Vec::new(),
+        ponts: Vec::new(),
+        voies: Vec::new(),
+        epaves_degagees: Vec::new(),
+        barrages: Vec::new(),
+    })
 }

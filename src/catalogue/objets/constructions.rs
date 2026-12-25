@@ -259,6 +259,8 @@ pub enum RemiseConstruction {
     Mairie,
     /// Réparation des voies ferrées, cratères comblés.
     Voie,
+    /// Déblaiement des épaves d'une route.
+    Epaves,
 }
 
 /// Ce qui porte un pont du génie (A-08).
@@ -568,6 +570,7 @@ impl Construction {
                 RemiseConstruction::Gravats => Remise::Gravats,
                 RemiseConstruction::Mairie => Remise::Mairie,
                 RemiseConstruction::Voie => Remise::Voie,
+                RemiseConstruction::Epaves => Remise::Epaves,
             }),
             pont: self.pont.map(|p| match p {
                 PontConstruction::Assaut => PontDuGenie::Assaut,

@@ -111,7 +111,7 @@ fn souffles(a: &App, t: TileId) -> usize {
 fn rejouer(a: &App, p: &Publication, t: TileId) -> (usize, BTreeSet<u32>) {
     let c = a.world().resource::<Catalogue>();
     let abattis = a.world().resource::<Abattis>();
-    let intact = charger(Some(p), t).unwrap();
+    let intact = charger(Some(p), t, None).unwrap();
     let (mut couches_ici, mut cases) = (0, BTreeSet::new());
     for (&de, recette) in &abattis.tiles {
         let v = arbres(c, p, de);

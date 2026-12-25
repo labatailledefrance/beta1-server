@@ -14,7 +14,8 @@
 //! retrouvent quand elle disparaît ([`Debloquer`]). Le terrain est remplacé par une copie modifiée ; les calculs en
 //! cours dans les threads gardent l'instantané qu'ils ont pris, comme une lecture à une
 //! version donnée d'une base de données. Les gravats d'un bâtiment effondré et les arbres abattus
-//! ferment des cases par le même chemin, et sont retenus ici ([`gravats`]).
+//! ferment des cases par le même chemin, et sont retenus ici ([`gravats`]) ; les épaves des routes, semées à la
+//! lecture de la tile, aussi, jusqu'à ce qu'on les dégage ([`epaves`]).
 //!
 //! **Marée** (A-11, G-02) : une fois par minute de jeu, à tick fixé, la mer de chaque
 //! tile côtière active monte ou descend sur son estran ; une tile mise en service prend
@@ -37,6 +38,7 @@
 //! **Lire sans activer** ([`lecture`]) : le terrain autour d'un but lointain, pour le calcul de
 //! l'itinéraire, ne demande pas d'y simuler quoi que ce soit.
 
+pub mod epaves;
 pub mod gravats;
 pub mod greve;
 pub mod lecture;
@@ -49,13 +51,16 @@ use std::sync::Arc;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
 
+use beta1_common::catalogue::ReglesEpaves;
 use beta1_common::codec::{Reader, Writer};
 use beta1_common::geo::TileId;
+use beta1_common::protocol::Depart;
 
 use crate::app::{Phase, Tick, TickDeDepart};
 use crate::etat::format::Sauver;
 use crate::etat::{Inscrire, Rang, Section, lire};
 use crate::meteo::Horloge;
+pub use epaves::Epaves;
 pub use gravats::Gravats;
 pub use lecture::{FermerLu, LireTile, Terrains, TerrainsLus};
 pub use publication::Publication;
@@ -143,7 +148,7 @@ impl Fermeture {
 }
 
 /// Cases d'une tile que ne ferme plus une construction disparue (B-05), ou que le génie dégage de
-/// leurs gravats (B-02) : elles reprennent leur passage, si rien d'autre ne les ferme. Appliqué au
+/// leurs gravats (B-02) ou de leurs épaves : elles reprennent leur passage, si rien d'autre ne les ferme. Appliqué au
 /// même tick que les [`Bloquer`], avant eux : une case qu'une autre construction ferme encore est
 /// aussi dans un [`Bloquer`].
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
@@ -152,17 +157,31 @@ pub struct Debloquer {
     pub tile: TileId,
     /// Indices des cases de 2 m (`j * 500 + i`).
     pub cases: Vec<u32>,
-    /// De leurs gravats ; sinon, des constructions.
-    pub gravats: bool,
+    /// Ce qui n'est plus là.
+    pub de: Rouverture,
+}
+
+/// Ce qui ne ferme plus des cases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rouverture {
+    /// Des constructions.
+    Constructions,
+    /// Des gravats.
+    Gravats,
+    /// Les épaves dont le centre est sur ces cases, où que soient les leurs.
+    Epaves,
 }
 
 impl Debloquer {
     /// Rouvre les cases sur le terrain de la tile.
     fn appliquer(&self, terrain: &mut Terrain) {
-        if self.gravats {
-            terrain.deblayer(&self.cases);
-        } else {
-            terrain.rouvrir(&self.cases);
+        match self.de {
+            Rouverture::Constructions => terrain.rouvrir(&self.cases),
+            Rouverture::Gravats => terrain.deblayer(&self.cases),
+            Rouverture::Epaves => {
+                let rangs: BTreeSet<u32> = terrain.epaves_sous(&self.cases).map(|x| x.rang).collect();
+                terrain.degager(|x| rangs.contains(&x.rang));
+            }
         }
     }
 }
@@ -204,20 +223,29 @@ pub struct TilesActives(pub BTreeMap<TileId, Entity>);
 #[derive(Resource, Clone)]
 pub struct Donnees(pub Option<Arc<Publication>>);
 
-/// De quoi lire en tâche de fond le terrain d'une tile tel que la simulation le parcourt : la publication, et ce
-/// qui se passe à gué (A-08).
+/// De quoi lire en tâche de fond le terrain d'une tile tel que la simulation le parcourt : la publication, ce
+/// qui se passe à gué (A-08), et les épaves de ses routes (B-05).
 #[derive(Resource, Clone)]
 pub struct Lecteur {
     publication: Option<Arc<Publication>>,
-    /// Largeur au plus d'un gué (m) ; `None` : toute eau douce en est un.
-    gue: Option<f32>,
+    regles: Arc<ReglesTerrain>,
+}
+
+/// Règles du jeu qui changent le terrain d'une tile à sa lecture.
+#[derive(Debug, Clone, Default)]
+pub struct ReglesTerrain {
+    /// Largeur au plus d'un gué (m, A-08) ; `None` : toute eau douce en est un.
+    pub gue: Option<f32>,
+    /// Épaves des routes (B-05), et l'état de départ : elles sont là où le pays est tombé ; `None` : il n'y en a pas.
+    pub epaves: Option<(ReglesEpaves, Depart)>,
 }
 
 impl Lecteur {
-    /// Terrain de `t`, où l'eau trop large arrête les piétons.
+    /// Terrain de `t`, où l'eau trop large arrête les piétons, et où des épaves encombrent les routes.
     fn lire(&self, t: TileId) -> Result<Terrain, String> {
-        let mut terrain = charger(self.publication.as_deref(), t)?;
-        if let Some(largeur) = self.gue {
+        let epaves = self.regles.epaves.as_ref().filter(|(_, depart)| depart.tombee(t));
+        let mut terrain = charger(self.publication.as_deref(), t, epaves.map(|x| &x.0))?;
+        if let Some(largeur) = self.regles.gue {
             terrain.garder_les_gues(largeur);
         }
         Ok(terrain)
@@ -254,8 +282,8 @@ impl Chargements {
 pub struct TilesPlugin {
     /// Publication ouverte, ou aucune.
     pub publication: Option<Arc<Publication>>,
-    /// Largeur au plus d'un gué (m, A-08) ; `None` : toute eau douce en est un.
-    pub gue: Option<f32>,
+    /// Règles du jeu que la lecture d'une tile applique.
+    pub regles: ReglesTerrain,
     /// Tiles actives au démarrage.
     pub scenario: Vec<TileId>,
 }
@@ -264,15 +292,16 @@ impl Plugin for TilesPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<TileDesactivee>()
             .insert_resource(Donnees(self.publication.clone()))
-            .insert_resource(Lecteur { publication: self.publication.clone(), gue: self.gue })
+            .insert_resource(Lecteur { publication: self.publication.clone(), regles: Arc::new(self.regles.clone()) })
             .insert_resource(TilesDuScenario(self.scenario.clone()))
             .init_resource::<TilesActives>()
             .init_resource::<Chargements>()
             .init_resource::<PontsTombes>()
             .init_resource::<Gravats>()
+            .init_resource::<Epaves>()
             .init_resource::<TerrainsLus>()
             .inscrire("tiles", Rang::Tiles, relever, reprendre)
-            // Après « tiles », dont il prend les ponts détruits et les gravats.
+            // Après « tiles », dont il prend les ponts détruits, les gravats et les épaves dégagées.
             .inscrire("tiles.lues", Rang::Tiles, lecture::relever, lecture::reprendre)
             .inscrire(
                 "tiles.chargements",
@@ -293,6 +322,7 @@ impl Plugin for TilesPlugin {
                 FixedUpdate,
                 (
                     (
+                        epaves::retenir,
                         (bloquer, lecture::bloquer, gravats::retenir),
                         ponts_detruits,
                         lancer,
@@ -303,7 +333,7 @@ impl Plugin for TilesPlugin {
                         .chain()
                         .in_set(Expiration),
                     retirer.in_set(Retrait),
-                    (mettre_en_service, changer_les_nouvelles, lecture::mettre_en_service, maree)
+                    (mettre_en_service, changer_les_nouvelles, epaves::decouvrir, lecture::mettre_en_service, maree)
                         .chain()
                         .in_set(MiseEnService),
                 ),
@@ -315,14 +345,14 @@ fn premier_tick(tick: Res<Tick>, depart: Res<TickDeDepart>) -> bool {
     tick.0 == depart.0 + 1
 }
 
-/// Tiles actives : tile, tick de mise en service, dernière demande ; les ponts détruits et les gravats.
-/// Leur terrain se relit dans la publication ; ponts détruits, gravats, constructions et marée le
-/// modifient de nouveau.
+/// Tiles actives : tile, tick de mise en service, dernière demande ; les ponts détruits, les gravats et les
+/// épaves dégagées. Leur terrain se relit dans la publication ; ponts détruits, gravats, épaves, constructions
+/// et marée le modifient de nouveau.
 fn relever(
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
     tombes: Res<PontsTombes>,
-    gravats: Res<Gravats>,
+    (gravats, epaves): (Res<Gravats>, Res<Epaves>),
 ) -> Section {
     let v: Vec<(TileId, u64, u64)> =
         actives.0.iter().filter_map(|(id, &e)| tiles.get(e).ok().map(|t| (*id, t.depuis, t.requise))).collect();
@@ -330,35 +360,40 @@ fn relever(
         v.ecrire(w);
         tombes.0.iter().copied().collect::<Vec<u64>>().ecrire(w);
         gravats.ecrire(w);
+        epaves.ecrire(w);
     })
 }
 
 /// Les tiles de l'instantané, lues tout de suite : rien ne bouge sur une tile absente. Les cases
-/// d'eau des ponts détruits y redeviennent de l'eau, les bâtiments effondrés des gravats.
+/// d'eau des ponts détruits y redeviennent de l'eau, les bâtiments effondrés des gravats ; les épaves dégagées
+/// n'y sont plus.
 fn reprendre(world: &mut World, r: &mut Reader) -> Result<(), String> {
     let lecteur = world.resource::<Lecteur>().clone();
-    let (actives, tombes, gravats) = lire::<(Vec<(TileId, u64, u64)>, Vec<u64>, Gravats)>(r)?;
+    let ((actives, tombes), (gravats, epaves)) = lire::<((Vec<(TileId, u64, u64)>, Vec<u64>), (Gravats, Epaves))>(r)?;
     let tombes = PontsTombes(tombes.into_iter().collect());
     for (id, depuis, requise) in actives {
         let mut terrain = lecteur.lire(id)?;
         terrain.ponts_detruits(&tombes.0);
         gravats.poser(&mut terrain);
+        epaves.poser(&mut terrain);
         let e = world.spawn(TileActive { id, terrain: Arc::new(terrain), depuis, requise }).id();
         world.resource_mut::<TilesActives>().0.insert(id, e);
     }
     world.insert_resource(tombes);
     world.insert_resource(gravats);
+    world.insert_resource(epaves);
     Ok(())
 }
 
 /// Les tiles qui viennent d'être mises en service prennent les ponts détruits (B-05) et les gravats
-/// (B-02).
+/// (B-02), et perdent les épaves dégagées.
 fn changer_les_nouvelles(
     tombes: Res<PontsTombes>,
     gravats: Res<Gravats>,
+    epaves: Res<Epaves>,
     mut tiles: Query<&mut TileActive, Added<TileActive>>,
 ) {
-    if tombes.0.is_empty() && gravats.tiles.is_empty() {
+    if tombes.0.is_empty() && gravats.tiles.is_empty() && epaves.tiles.is_empty() {
         return;
     }
     for mut tile in &mut tiles {
@@ -367,6 +402,9 @@ fn changer_les_nouvelles(
         }
         if gravats.tiles.contains_key(&tile.id) {
             gravats.poser(Arc::make_mut(&mut tile.terrain));
+        }
+        if epaves.tiles.contains_key(&tile.id) {
+            epaves.poser(Arc::make_mut(&mut tile.terrain));
         }
     }
 }
@@ -421,7 +459,7 @@ fn demander_le_scenario(scenario: Res<TilesDuScenario>, mut demandes: MessageWri
     demandes.write_batch(scenario.0.iter().map(|t| ActiverTile(*t)));
 }
 
-/// Rouvre les cases des constructions disparues et des gravats dégagés, puis ferme celles des
+/// Rouvre les cases des constructions disparues, des gravats et des épaves dégagés, puis ferme celles des
 /// constructions bâties et des gravats tombés.
 fn bloquer(
     actives: Res<TilesActives>,
@@ -499,8 +537,9 @@ pub fn autour(t: TileId) -> impl Iterator<Item = TileId> {
     (-1..=1).flat_map(move |dy| (-1..=1).map(move |dx| TileId { ix: t.ix + dx, iy: t.iy + dy }))
 }
 
-/// Lit et décode une tile (tâche de fond), telle qu'elle est publiée : toute eau douce s'y passe à pied.
-pub fn charger(publication: Option<&Publication>, t: TileId) -> Result<Terrain, String> {
+/// Lit et décode une tile (tâche de fond), telle qu'elle est publiée : toute eau douce s'y passe à pied. `epaves` :
+/// de quoi en semer sur ses routes.
+pub fn charger(publication: Option<&Publication>, t: TileId, epaves: Option<&ReglesEpaves>) -> Result<Terrain, String> {
     let octets = match publication {
         Some(p) => p.lire(t).map_err(|e| e.to_string())?,
         None => None,
@@ -508,7 +547,7 @@ pub fn charger(publication: Option<&Publication>, t: TileId) -> Result<Terrain, 
     match octets {
         Some(b) => {
             let plus_haute_mer = publication.and_then(|p| p.marees.as_ref()?.constantes(t)).map(|c| c.plus_haute_mer());
-            Terrain::decoder(t, &b, plus_haute_mer).map_err(|e| format!("tile ({}, {}) : {e}", t.ix, t.iy))
+            Terrain::decoder(t, &b, plus_haute_mer, epaves).map_err(|e| format!("tile ({}, {}) : {e}", t.ix, t.iy))
         }
         None => Ok(Terrain::mer(t)),
     }
@@ -625,5 +664,17 @@ impl Sauver for Fermeture {
         })
     }
 }
-crate::etat::format::sauver_struct!(Debloquer { tile, cases, gravats });
+crate::etat::format::sauver_struct!(Debloquer { tile, cases, de });
+
+impl Sauver for Rouverture {
+    fn ecrire(&self, w: &mut Writer) {
+        w.u8(*self as u8);
+    }
+    fn lire(r: &mut Reader) -> beta1_common::codec::Result<Self> {
+        [Rouverture::Constructions, Rouverture::Gravats, Rouverture::Epaves]
+            .get(usize::from(r.u8()?))
+            .copied()
+            .ok_or(beta1_common::codec::Invalid)
+    }
+}
 crate::etat::format::sauver_struct!(PontsDetruits { ponts, detruits });

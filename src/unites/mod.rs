@@ -1432,8 +1432,9 @@ fn choisir_chantiers(
         return;
     }
     a_choisir.sort_unstable_by_key(|x| x.0);
-    let encombre =
-        |t: &TypeConstruction| t.pont.is_some() || matches!(t.remise, Some(Remise::Gravats | Remise::Mairie));
+    let encombre = |t: &TypeConstruction| {
+        t.pont.is_some() || matches!(t.remise, Some(Remise::Gravats | Remise::Epaves | Remise::Mairie))
+    };
     let de_proche = |c: &Construction| catalogue.construction(c.genre).is_some_and(encombre);
     let debout = |p: &Pos| praticable(&actives, &terrains, *p);
     let abordables: Vec<&(&Construction, Emprise)> =

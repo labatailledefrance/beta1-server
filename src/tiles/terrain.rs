@@ -15,8 +15,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use beta1_common::batiment;
-use beta1_common::catalogue::ReglesGravats;
+use beta1_common::catalogue::{ReglesEpaves, ReglesGravats};
 use beta1_common::emprise::HAUTEUR_OEIL;
+use beta1_common::epaves;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::tile::codes::OCC_SEA;
 use beta1_common::tile::passage;
@@ -83,16 +84,35 @@ pub struct Terrain {
     /// Ponts qui passent au-dessus de l'eau de la tile (C-09, B-05), par identifiant de la BD
     /// TOPO croissant.
     pub ponts: Arc<Vec<PontSurLEau>>,
-    /// Cases fermées par des constructions bâties (B-05) ou des gravats (B-02) : ce qu'elles seraient
-    /// sans eux.
+    /// Cases fermées par des constructions bâties (B-05), des gravats (B-02) ou des épaves : ce qu'elles
+    /// seraient sans eux.
     pub fermees: BTreeMap<u32, Fermee>,
+    /// Épaves des routes (B-05) qui y sont encore, par rang croissant : leurs cases sont fermées.
+    pub epaves: Arc<Vec<EpaveAuSol>>,
     /// Cases d'eau sous un pont du génie bâti (B-05) : leur passage sans lui, que la marée et les ponts
     /// continuent de changer.
     pontees: BTreeMap<u32, u8>,
 }
 
+/// Une épave de la tile, telle que la simulation la voit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EpaveAuSol {
+    /// Son rang parmi celles que la tile sème ([`epaves::semer`]) : son nom.
+    pub rang: u32,
+    /// Son centre, dans le repère de la tile (m).
+    pub centre: [f32; 2],
+    /// En travers : elle barre la chaussée.
+    pub barre: bool,
+    /// Pièces qu'elle donne une fois dégagée.
+    pub pieces: u8,
+    /// Cases qu'elle ferme.
+    pub cases: Vec<u32>,
+    /// Ce qu'elle y oppose.
+    obstacle: Obstacle,
+}
+
 /// Une case fermée par une construction bâtie ([`Terrain::fermer`]), les gravats d'un bâtiment
-/// effondré ([`Terrain::ensevelir`]), ou les deux.
+/// effondré ([`Terrain::ensevelir`]), une épave ([`Terrain::encombrer`]), ou plusieurs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fermee {
     /// Son passage sans eux, que la marée et les ponts continuent de changer.
@@ -103,10 +123,12 @@ pub struct Fermee {
     batie: Option<Obstacle>,
     /// Ce qu'y opposent les gravats.
     gravats: Option<Obstacle>,
+    /// Ce qu'y opposent les épaves.
+    epaves: Option<Obstacle>,
 }
 
-/// Ce qu'une construction bâtie ou des gravats opposent sur leurs cases : à la vue, et aux zombies
-/// (A-05).
+/// Ce qu'une construction bâtie, des gravats ou une épave opposent sur leurs cases : à la vue, et aux
+/// zombies (A-05).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Obstacle {
     /// Elle coupe la vue.
@@ -129,6 +151,12 @@ impl Obstacle {
     pub fn des_gravats(r: &ReglesGravats) -> Obstacle {
         let hauteur = (r.hauteur * 100.0).round() as u16;
         Obstacle { vue: r.hauteur > HAUTEUR_OEIL, hauteur, cout: r.cout, allure: 0 }
+    }
+
+    /// Ce qu'oppose une épave de `hauteur` m : les zombies l'escaladent, comme des gravats.
+    fn d_une_epave(r: &ReglesEpaves, hauteur: f32) -> Obstacle {
+        let sommet = (hauteur * 100.0).round() as u16;
+        Obstacle { vue: hauteur > HAUTEUR_OEIL, hauteur: sommet, cout: r.cout, allure: 0 }
     }
 
     /// Les deux sur la même case : le plus dur de chacun (une allure nulle arrête).
@@ -293,13 +321,60 @@ impl Terrain {
         self.fermees.get(&k).is_some_and(|f| f.gravats.is_some())
     }
 
+    /// Une épave est sur la case `k`.
+    pub fn encombree(&self, k: u32) -> bool {
+        self.fermees.get(&k).is_some_and(|f| f.epaves.is_some())
+    }
+
+    /// Les épaves `semees` ferment leurs cases (B-05) : ni piéton ni zombie, sauf ceux qui les escaladent.
+    fn encombrer(&mut self, r: &ReglesEpaves, semees: &[epaves::Epave]) {
+        let au_sol = (0u32..).zip(semees).filter_map(|(rang, x)| {
+            let m = x.modele(r)?;
+            let cases = x.emprise(m).cases().into_iter().map(|(_, k)| k as u32).collect();
+            let obstacle = Obstacle::d_une_epave(r, m.hauteur);
+            Some(EpaveAuSol { rang, centre: x.pos.local, barre: x.barre, pieces: m.pieces, cases, obstacle })
+        });
+        self.epaves = Arc::new(au_sol.collect());
+        for x in self.epaves.clone().iter() {
+            self.peser(x);
+        }
+    }
+
+    /// L'épave `x` ferme ses cases.
+    fn peser(&mut self, x: &EpaveAuSol) {
+        for &k in &x.cases {
+            self.opposer(k, |f| f.epaves = Some(f.epaves.map_or(x.obstacle, |o| o.avec(x.obstacle))));
+        }
+    }
+
+    /// Épaves dont le centre est sous une des `cases` : c'est là que le génie les prend.
+    pub fn epaves_sous<'a>(&'a self, cases: &'a [u32]) -> impl Iterator<Item = &'a EpaveAuSol> {
+        self.epaves.iter().filter(|x| case(x.centre).is_some_and(|k| cases.contains(&(k as u32))))
+    }
+
+    /// Les épaves que `partie` désigne ne sont plus là : leurs cases reprennent leur passage, sauf sous une autre.
+    pub fn degager(&mut self, partie: impl Fn(&EpaveAuSol) -> bool) {
+        let (parties, restent): (Vec<_>, Vec<_>) = self.epaves.iter().cloned().partition(partie);
+        if parties.is_empty() {
+            return;
+        }
+        let liberees: BTreeSet<u32> = parties.into_iter().flat_map(|x| x.cases).collect();
+        for &k in &liberees {
+            self.opposer(k, |f| f.epaves = None);
+        }
+        for x in restent.iter().filter(|x| x.cases.iter().any(|k| liberees.contains(k))) {
+            self.peser(x);
+        }
+        self.epaves = Arc::new(restent);
+    }
+
     /// Change ce qui ferme la case `k` ; plus rien : elle reprend son passage naturel.
     fn opposer(&mut self, k: u32, changer: impl FnOnce(&mut Fermee)) {
         let Some(passage) = self.passage.get_mut(k as usize) else { return };
-        let ouverte = Fermee { naturel: *passage, obstacle: Obstacle::AUCUN, batie: None, gravats: None };
+        let ouverte = Fermee { naturel: *passage, obstacle: Obstacle::AUCUN, batie: None, gravats: None, epaves: None };
         let mut f = self.fermees.get(&k).copied().unwrap_or(ouverte);
         changer(&mut f);
-        if let Some(obstacle) = f.batie.into_iter().chain(f.gravats).reduce(Obstacle::avec) {
+        if let Some(obstacle) = f.batie.into_iter().chain(f.gravats).chain(f.epaves).reduce(Obstacle::avec) {
             f.obstacle = obstacle;
             *passage = f.passage();
             self.fermees.insert(k, f);
@@ -457,6 +532,7 @@ impl Terrain {
             communes: None,
             ponts: Arc::default(),
             fermees: BTreeMap::new(),
+            epaves: Arc::default(),
             pontees: BTreeMap::new(),
         }
     }
@@ -464,8 +540,13 @@ impl Terrain {
     /// Décode une tile ; vérifie son empreinte (un disque peut se corrompre). `plus_haute_mer` :
     /// celle de la tile (cm, système du relief) si elle est côtière ; son estran est alors
     /// couvert, jusqu'à la première marée ([`Terrain::maree`]). Toute eau douce s'y passe à pied, jusqu'à
-    /// [`Terrain::garder_les_gues`].
-    pub fn decoder(id: TileId, octets: &[u8], plus_haute_mer: Option<i32>) -> Result<Terrain, String> {
+    /// [`Terrain::garder_les_gues`]. `epaves` : de quoi semer celles de ses routes.
+    pub fn decoder(
+        id: TileId,
+        octets: &[u8],
+        plus_haute_mer: Option<i32>,
+        epaves: Option<&ReglesEpaves>,
+    ) -> Result<Terrain, String> {
         let t = tile::decode(octets, true).map_err(|_| "tile illisible ou empreinte fausse".to_owned())?;
         if t.header.tile() != Some(id) {
             return Err(format!("en-tête de la tile différent : {:?}", t.header.tile()));
@@ -482,6 +563,14 @@ impl Terrain {
         let exclues = match section(SectionId::Zone)? {
             Some(b) => sections::zone(&b).map_err(|_| "zone invalide".to_owned())?.excluded,
             None => None,
+        };
+        let semees = match epaves {
+            Some(r) => {
+                let reseau = section(SectionId::Network)?.map(|b| sections::network(&b)).transpose();
+                let routes = reseau.map_err(|_| "réseau invalide".to_owned())?.unwrap_or_default().roads;
+                epaves::semer(r, id, &routes, &occupation, franchissable.as_ref())
+            }
+            None => Vec::new(),
         };
         // Sous un pont debout, l'eau d'affichage ne compte pas (C-09) ; un pont détruit la rend.
         let ponts_section = match section(SectionId::Bridges)? {
@@ -530,7 +619,7 @@ impl Terrain {
             Some(b) => Some(Arc::new(sections::communes(&b).map_err(|_| "communes invalides".to_owned())?)),
             None => None,
         };
-        Ok(Terrain {
+        let mut terrain = Terrain {
             id,
             communes,
             batiments: Arc::new(batiments),
@@ -545,8 +634,13 @@ impl Terrain {
             estran: Arc::new(estran),
             ponts: Arc::new(ponts),
             fermees: BTreeMap::new(),
+            epaves: Arc::default(),
             pontees: BTreeMap::new(),
-        })
+        };
+        if let Some(r) = epaves {
+            terrain.encombrer(r, &semees);
+        }
+        Ok(terrain)
     }
 
     /// Marée : la mer à `hauteur` (cm, système du relief) couvre les cases de l'estran plus
@@ -613,6 +707,34 @@ mod tests {
         t.fermer(&[0], Obstacle { vue: true, hauteur: 250, ..MUR });
         assert_eq!(t.fermees[&0].obstacle, Obstacle { vue: true, hauteur: 250, cout: 40, allure: 0 });
         assert_eq!((t.passage[0], t.naturel(0)), (P_BATI, P_ZOMBIE | P_PIETON));
+    }
+
+    #[test]
+    fn deux_epaves_l_une_contre_l_autre() {
+        let mut t = Terrain::mer(TileId { ix: 146, iy: 6836 });
+        let libre = P_ZOMBIE | P_PIETON;
+        t.passage[..4].fill(libre);
+        // La case 1 est sous les deux.
+        let epave = |rang: u32, x: f32, cases: [u32; 2]| EpaveAuSol {
+            rang,
+            centre: [x, -499.0],
+            barre: false,
+            pieces: 1,
+            cases: cases.to_vec(),
+            obstacle: MUR,
+        };
+        t.epaves = Arc::new(vec![epave(4, -499.0, [0, 1]), epave(9, -495.0, [1, 2])]);
+        for x in t.epaves.clone().iter() {
+            t.peser(x);
+        }
+        assert_eq!(t.passage[..4], [0, 0, 0, libre]);
+        let rangs = |t: &Terrain, cases: &[u32]| t.epaves_sous(cases).map(|x| x.rang).collect::<Vec<u32>>();
+        assert_eq!((rangs(&t, &[0]), rangs(&t, &[1])), (vec![4], vec![]), "par son centre");
+        t.degager(|x| x.rang == 4);
+        assert_eq!(t.passage[..4], [libre, 0, 0, libre], "l'autre est toujours là");
+        assert_eq!([0, 1].map(|k| t.encombree(k)), [false, true]);
+        t.degager(|_| true);
+        assert_eq!((t.passage[..3].to_vec(), t.fermees.len(), t.epaves.len()), (vec![libre; 3], 0, 0));
     }
 
     #[test]
