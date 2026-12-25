@@ -50,7 +50,7 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{Echelon, GroupeInitial, IdFormation, IdRegiment, Scenario};
 use beta1_common::geo::Pos;
-use beta1_common::protocol::{Consigne, FormationVue, Plages};
+use beta1_common::protocol::{Consigne, FormationVue, Liaison, Plages};
 
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
@@ -201,7 +201,7 @@ pub fn durable(c: &Consigne) -> bool {
         | Consigne::Transborder { .. }
         | Consigne::Eteindre { .. }
         | Consigne::Parcourir(_) => true,
-        Consigne::Charger { navette, .. } => *navette,
+        Consigne::Charger { navette, .. } | Consigne::Fret(Liaison { navette, .. }) => *navette,
         Consigne::Embarquer { .. }
         | Consigne::Debarquer
         | Consigne::Frapper { .. }
@@ -219,6 +219,7 @@ pub fn durable(c: &Consigne) -> bool {
         | Consigne::Installer { .. }
         | Consigne::Mobiliser { .. }
         | Consigne::Instruire { .. }
+        | Consigne::Produire { .. }
         | Consigne::Armer { .. } => false,
     }
 }
@@ -770,8 +771,8 @@ fn decomposer(
         let premier_point = suivis.prendre(r, o, &membres, &mobiles, tick.0);
         let r = premier_point.as_ref().unwrap_or(r);
         match (&r.cible, &r.consigne) {
-            // Il s'adresse à des colons, pas à qui le reçoit : personne ne change d'ordre.
-            (_, c @ Consigne::Mobiliser { .. }) => sortie.push((Vec::new(), c.clone())),
+            // Ils s'adressent à des colons, à une usine, pas à qui les reçoit : personne ne change d'ordre.
+            (_, c @ (Consigne::Mobiliser { .. } | Consigne::Produire { .. })) => sortie.push((Vec::new(), c.clone())),
             (Cible::Formation(n), Consigne::Detacher) => {
                 o.detacher(*n);
                 if let Some(f) = o.formations.get_mut(n) {

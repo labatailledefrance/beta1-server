@@ -1,13 +1,16 @@
 //! Types de lieux (LOCATIONS, règles communes) : l'objet `lieu` du catalogue, ce qu'il faut pour tenir un lieu
-//! de la carte.
+//! de la carte et pour qu'il serve.
 
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use beta1_common::catalogue::{IdRegiment, IdUnite, TypeLieu};
+use beta1_common::catalogue::{
+    Arrivages as ArrivagesCompiles, Escale as EscaleCompilee, Groupes as GroupesCompiles, IdRecette, IdRegiment,
+    IdRessource, IdUnite, Redemarrage as RedemarrageCompile, TypeLieu,
+};
 use beta1_common::lieux::CATEGORIES;
 
-use super::borne;
+use super::{Arrivages, borne};
 
 /// Type de lieu : la garnison sans laquelle les lieux de la carte qui en sont ne s'utilisent pas. Un lieu sans
 /// type s'utilise sans garnison ; outre-mer, un lieu est tenu d'office.
@@ -17,7 +20,8 @@ pub struct Lieu {
     /// Catégorie de ses lieux (nom de `beta1_common::lieux::CATEGORIES` : `ports`, `aerien`…).
     pub categorie: String,
     /// Morceaux de nom, en minuscules, qui reconnaissent ses lieux : l'un d'eux suffit. Absent : tous les lieux
-    /// de la catégorie qu'aucun autre type ne reconnaît. De plusieurs types, celui de la plus forte garnison.
+    /// de la catégorie qu'aucun autre type ne reconnaît. De plusieurs types, celui de la plus forte garnison,
+    /// puis celui qui en reconnaît le plus long morceau.
     #[serde(default)]
     pub noms: Vec<String>,
     /// Rayon de l'emprise autour du lieu (m).
@@ -36,6 +40,78 @@ pub struct Lieu {
     /// C'est un camp d'entraînement : on s'y instruit (A-18).
     #[serde(default)]
     pub instruction: bool,
+    /// C'est une centrale (catégories `cnpe` et `barrages`), à l'arrêt au départ : ce que coûte son
+    /// redémarrage (G-04). Absent : elle ne redémarre pas.
+    #[serde(default)]
+    pub redemarrage: Option<Redemarrage>,
+    /// Il ne sert pas sans courant : ce que brûlent ses groupes électrogènes quand sa région n'en a pas
+    /// (G-04). Absent : il s'en passe.
+    #[serde(default)]
+    pub groupes: Option<Groupes>,
+    /// Ce qu'il peut produire, une recette à la fois (identifiants d'objets `recette`) : une seule, il s'y met de
+    /// lui-même ; plusieurs, le joueur choisit (A-09). Absent : il ne produit rien.
+    #[serde(default)]
+    pub recettes: Vec<String>,
+    /// Un port : ce qu'il reçoit s'il est en outre-mer (G-03). Absent : rien.
+    #[serde(default)]
+    pub arrivages: Option<Arrivages>,
+    /// C'est un port : les navires y font escale (D-03). Absent : aucun n'y vient.
+    #[serde(default)]
+    pub escale: Option<Escale>,
+}
+
+/// Escale d'un port : ce qu'un navire peut y faire, mouillé devant.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Escale {
+    /// Distance du lieu où un navire mouille au plus (m).
+    #[schemars(range(min = 100.0, max = 20000.0))]
+    pub portee: f64,
+    /// Fret que ses dockers chargent ou déchargent, par navire (t/h).
+    #[schemars(range(min = 1.0, max = 10000.0))]
+    pub debit: f64,
+}
+
+/// Redémarrage d'une centrale : le carburant de ses groupes de secours, pris aux dépôts de son emprise tant
+/// que sa garnison la tient.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Redemarrage {
+    /// Carburant (identifiant d'un objet `ressource`).
+    pub ressource: String,
+    /// Ce qu'il en faut en tout (unité de la ressource).
+    #[schemars(range(min = 1.0, max = 1000000.0))]
+    pub quantite: f64,
+    /// Durée, quand le carburant ne manque pas (min).
+    #[schemars(range(min = 1.0, max = 10000.0))]
+    pub duree: f64,
+}
+
+/// Groupes électrogènes d'un lieu : leur carburant, pris aux dépôts de son emprise.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Groupes {
+    /// Carburant (identifiant d'un objet `ressource`).
+    pub ressource: String,
+    /// Ce qu'ils en brûlent par heure (unité de la ressource).
+    #[schemars(range(min = 0.1, max = 100000.0))]
+    pub par_heure: f64,
+}
+
+/// Renvois d'un type de lieu, résolus : les unités, les régiments et les recettes triés, les ressources.
+pub struct Renvois {
+    /// Unités qui comptent dans sa garnison.
+    pub unites: Vec<IdUnite>,
+    /// Régiments seuls à le tenir.
+    pub regiments: Vec<IdRegiment>,
+    /// Carburant de son redémarrage.
+    pub redemarrage: Option<IdRessource>,
+    /// Carburant de ses groupes.
+    pub groupes: Option<IdRessource>,
+    /// Ce qu'il peut produire.
+    pub recettes: Vec<IdRecette>,
+    /// Ce qu'apporte un arrivage.
+    pub arrivages: Vec<(IdRessource, f32)>,
 }
 
 impl Lieu {
@@ -50,6 +126,29 @@ impl Lieu {
         for n in self.noms.iter().filter(|n| n.trim().is_empty() || **n != n.to_lowercase()) {
             erreurs.push(format!("noms : « {n} » vide ou pas en minuscules"));
         }
+        if let Some(r) = &self.redemarrage {
+            borne("redemarrage.quantite", r.quantite, 1.0, 1_000_000.0, erreurs);
+            borne("redemarrage.duree", r.duree, 1.0, 10_000.0, erreurs);
+            if !["cnpe", "barrages"].contains(&self.categorie.as_str()) {
+                erreurs.push("redemarrage : pour une centrale seulement (catégories cnpe et barrages)".into());
+            }
+        }
+        if let Some(g) = &self.groupes {
+            borne("groupes.par_heure", g.par_heure, 0.1, 100_000.0, erreurs);
+            if self.redemarrage.is_some() {
+                erreurs.push("groupes : une centrale donne le courant, elle n'en attend pas".into());
+            }
+        }
+        if let Some(a) = &self.arrivages {
+            a.verifier(erreurs);
+            if self.categorie != "ports" {
+                erreurs.push("arrivages : pour un port seulement (catégorie ports)".into());
+            }
+        }
+        if let Some(e) = &self.escale {
+            borne("escale.portee", e.portee, 100.0, 20_000.0, erreurs);
+            borne("escale.debit", e.debit, 1.0, 10_000.0, erreurs);
+        }
     }
 
     /// Indice de sa catégorie.
@@ -57,8 +156,8 @@ impl Lieu {
         CATEGORIES.iter().position(|c| *c == self.categorie).map(|k| k as u8)
     }
 
-    /// Type compilé, ses unités et ses régiments résolus, triés ; `None` : catégorie inconnue.
-    pub fn compiler(&self, id: &str, unites: Vec<IdUnite>, regiments: Vec<IdRegiment>) -> Option<TypeLieu> {
+    /// Type compilé ; `None` : catégorie inconnue.
+    pub fn compiler(&self, id: &str, renvois: Renvois) -> Option<TypeLieu> {
         let mut noms = self.noms.clone();
         noms.sort_unstable();
         noms.dedup();
@@ -68,9 +167,28 @@ impl Lieu {
             noms,
             rayon: self.rayon as f32,
             garnison: self.garnison,
-            unites,
-            regiments,
+            unites: renvois.unites,
+            regiments: renvois.regiments,
             instruction: self.instruction,
+            redemarrage: self.redemarrage.as_ref().zip(renvois.redemarrage).map(|(x, ressource)| RedemarrageCompile {
+                ressource,
+                quantite: x.quantite as f32,
+                duree: (x.duree * 60.0) as f32,
+            }),
+            groupes: self
+                .groupes
+                .as_ref()
+                .zip(renvois.groupes)
+                .map(|(x, ressource)| GroupesCompiles { ressource, par_heure: x.par_heure as f32 }),
+            recettes: renvois.recettes,
+            arrivages: self
+                .arrivages
+                .as_ref()
+                .map(|x| ArrivagesCompiles { periode: (x.periode * 86_400.0) as f32, stocks: renvois.arrivages }),
+            escale: self
+                .escale
+                .as_ref()
+                .map(|x| EscaleCompilee { portee: x.portee as f32, debit: (x.debit / 3.6) as f32 }),
         })
     }
 }

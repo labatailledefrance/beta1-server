@@ -81,6 +81,27 @@ impl Lieux {
         suite.take_while(move |(_, l)| Some(l.categorie) == c).map(|(k, l)| (k as u32, l.pos))
     }
 
+    /// Où est un lieu.
+    pub fn position(&self, k: u32) -> Option<Pos> {
+        self.lieu(k).map(|l| l.pos)
+    }
+
+    /// Sa catégorie et son rang dans celle-ci : c'est ainsi que le client connaît un lieu.
+    pub fn rang(&self, k: u32) -> Option<(u8, u32)> {
+        self.carte.rang(k as usize)
+    }
+
+    /// Le lieu que le client désigne ainsi : l'inverse de [`Self::rang`].
+    pub fn indice(&self, categorie: u8, rang: u32) -> Option<u32> {
+        self.carte.indice(categorie, rang).map(|k| k as u32)
+    }
+
+    /// Tous les lieux qui ont un type, et celui-ci.
+    pub fn types<'a>(&'a self, catalogue: &'a Catalogue) -> impl Iterator<Item = (u32, &'a TypeLieu)> + 'a {
+        let genre = move |(k, r): (usize, &Option<Regle>)| Some((k as u32, catalogue.lieux().get(r.as_ref()?.genre)?));
+        self.regles.iter().enumerate().filter_map(genre)
+    }
+
     /// Nom d'un lieu, pour le journal.
     pub fn nom(&self, k: u32) -> &str {
         self.lieu(k).map_or("", |l| &l.nom)
@@ -148,10 +169,10 @@ impl Tenue<'_> {
         self.garnisons.version
     }
 
-    /// Les garnisons, comme le client les reçoit : il connaît un lieu par son rang dans sa catégorie.
+    /// Les garnisons, comme le client les reçoit.
     pub fn vue(&self) -> Vec<GarnisonVue> {
         let vue = |(&k, &nombre): (&u32, &u16)| {
-            let (categorie, rang) = self.lieux.carte.rang(k as usize)?;
+            let (categorie, rang) = self.lieux.rang(k)?;
             Some(GarnisonVue { categorie, rang, nombre })
         };
         self.garnisons.nombres.iter().filter_map(vue).take(MAX_GARNISONS).collect()

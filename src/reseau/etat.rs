@@ -18,10 +18,10 @@ use bevy::prelude::*;
 use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    AeronefVue, AlerteVue, BatimentVue, CargaisonVue, ConteneurVue, CorpsTile, DegatsTile, DepotVue, EmballeVue,
-    EtapeFret, ExplosionVue, FeuTile, FosseVue, FretVue, HabitantsTile, MAX_CONTENEURS_VUS, MAX_LOGEMENTS_TILE,
-    MAX_LOTS, MAX_LOTS_CONTENEUR, MAX_PASSAGERS_VUS, MAX_STOCKS_DEPOT, MunitionVue, NavireVue, PassagerVue, PhaseVol,
-    PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, cap_octet,
+    AeronefVue, AlerteVue, BatimentVue, CaleVue, CargaisonVue, ConteneurVue, CorpsTile, DegatsTile, DepotVue,
+    EmballeVue, EtapeFret, ExplosionVue, FeuTile, FosseVue, FretVue, HabitantsTile, MAX_CALES, MAX_CONTENEURS_VUS,
+    MAX_LOGEMENTS_TILE, MAX_LOTS, MAX_LOTS_CONTENEUR, MAX_PASSAGERS_VUS, MAX_STOCKS_DEPOT, MAX_TRAVERSEES, MunitionVue,
+    NavireVue, PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, TraverseeVue, cap_octet,
 };
 
 use super::{
@@ -30,10 +30,10 @@ use super::{
 };
 use crate::aeronefs::avion::Avion;
 use crate::aeronefs::navette::NavetteLargage;
-use crate::aeronefs::pont::SurPont;
+use crate::aeronefs::pont::{SurPont, en_haute_mer};
 use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
 use crate::alertes::Alertes;
-use crate::app::{Phase, Tick};
+use crate::app::{Phase, Tick, secondes};
 use crate::arbres::Abattis;
 use crate::batiments::Degats;
 use crate::catalogue::Catalogue;
@@ -43,13 +43,17 @@ use crate::commandement::OrganigrammeVu;
 use crate::commandement::parcours::Suites;
 use crate::constructions::VueConstructions;
 use crate::corps::Corps;
+use crate::energie::{Courant, EnergieVue};
 use crate::explosions::Eclair;
 use crate::frappes::BombesEnVol;
 use crate::incendies::Incendies;
-use crate::lieux::Tenue;
 use crate::logistique::{Cargaison, Conteneur, Depot, Emballe};
-use crate::navires::{Embarquee, Navire};
+use crate::navires::fret::{LiaisonFret, cale_vue};
+use crate::navires::soutes::Soutes;
+use crate::navires::traversee::{Traversee, traversee_vue};
+use crate::navires::{Cale, Embarquee, Navire};
 use crate::poches::Poches;
+use crate::production::Production;
 use crate::sante::Sante;
 use crate::tiles::{Donnees, Gravats, TilesActives};
 use crate::unites::{ABord, Dedans, Feu, Mobile, TirEffectue, Unite};
@@ -95,6 +99,20 @@ pub struct VueFlotte {
     navires: Vec<NavireVue>,
 }
 
+/// Traversées de la haute mer (G-01), relevées quand l'une change, ou ce qu'un navire y a à bord : entre-temps, le
+/// client les fait avancer.
+#[derive(Resource, Debug, Default)]
+pub struct VueTraversees {
+    /// Navires qui traversent, et ce qu'ils ont à bord : (unités, embarcations, colons).
+    a_bord: Vec<(u32, (usize, usize, u32))>,
+    /// Tick du relevé, et leurs vues, numéros croissants.
+    vues: Arc<(u64, Vec<TraverseeVue>)>,
+}
+
+/// Cales et liaisons de fret des navires (D-03), numéros croissants, au tick où elles ont changé.
+#[derive(Resource, Debug, Default)]
+pub struct VueCales(Arc<(u64, Vec<CaleVue>)>);
+
 /// Ce qui est à bord : ce que porte chaque véhicule ou navire, passagers des véhicules et des
 /// aéronefs. Recalculé à [`PERIODE_BORD`] au plus, quand un embarquement, un débarquement, une
 /// liste de passagers ou l'état de santé d'une personne à bord a changé.
@@ -139,13 +157,22 @@ pub fn brancher(app: &mut App) {
     app.init_resource::<Evenements>()
         .init_resource::<VueUnites>()
         .init_resource::<VueFlotte>()
+        .init_resource::<VueTraversees>()
+        .init_resource::<VueCales>()
         .init_resource::<VueBord>()
         .init_resource::<VueLogistique>()
         .init_resource::<VueArmes>()
         .add_systems(FixedUpdate, noter.in_set(phase))
         .add_systems(
             FixedUpdate,
-            (voir_unites, voir_bord, voir_flotte.after(voir_bord), voir_logistique, voir_armes)
+            (
+                voir_unites,
+                voir_bord,
+                (voir_flotte, voir_traversees).after(voir_bord),
+                voir_cales,
+                voir_logistique,
+                voir_armes,
+            )
                 .in_set(phase)
                 .in_set(Vues)
                 .run_if(a_l_etat),
@@ -265,7 +292,8 @@ type VueAeronef = (
     (&'static SurPont, &'static MissionFret, &'static NavetteLargage, Option<&'static Feu>),
 );
 
-/// Aéronefs et navires à flot ([`VueFlotte`]), avec ce que chaque navire a à bord, colons compris.
+/// Aéronefs et navires à flot ([`VueFlotte`]), avec ce que chaque navire a à bord, colons compris. Un aéronef posé
+/// sur un navire qui traverse la haute mer n'est nulle part.
 fn voir_flotte(
     catalogue: Res<Catalogue>,
     aeronefs: Query<VueAeronef>,
@@ -274,7 +302,9 @@ fn voir_flotte(
     mut vue: ResMut<VueFlotte>,
 ) {
     let colons: BTreeMap<u32, u32> = colons.iter().map(|(n, x)| (n.numero, x.nombre)).collect();
-    let mut a: Vec<AeronefVue> = aeronefs.iter().map(|x| aeronef_vu(&catalogue, x)).collect();
+    let a_flot: BTreeSet<u32> = navires.iter().map(|x| x.0.numero).collect();
+    let ici = aeronefs.iter().filter(|x| !en_haute_mer(x.1, x.7.0, |n| a_flot.contains(&n)));
+    let mut a: Vec<AeronefVue> = ici.map(|x| aeronef_vu(&catalogue, x)).collect();
     a.sort_unstable_by_key(|a| a.numero);
     let mut n: Vec<NavireVue> = navires
         .iter()
@@ -286,6 +316,52 @@ fn voir_flotte(
         .collect();
     n.sort_unstable_by_key(|n| n.numero);
     *vue = VueFlotte { aeronefs: a, navires: n };
+}
+
+/// Traversées de la haute mer ([`VueTraversees`]).
+fn voir_traversees(
+    (tick, catalogue, bord): (Res<Tick>, Res<Catalogue>, Res<VueBord>),
+    navires: Query<(&Navire, Ref<Traversee>, &Cale, Option<&ColonsABord>)>,
+    mut vue: ResMut<VueTraversees>,
+) {
+    let mut liste: Vec<_> = navires.iter().filter(|(_, x, ..)| !x.route.is_empty()).collect();
+    liste.sort_unstable_by_key(|(n, ..)| n.numero);
+    let charge = |n: u32, colons: Option<&ColonsABord>| {
+        let (unites, embarcations) = bord.charges.get(&n).copied().unwrap_or_default();
+        (unites, embarcations, colons.map_or(0, |x| x.nombre))
+    };
+    let a_bord: Vec<_> = liste.iter().map(|(n, .., c)| (n.numero, charge(n.numero, *c))).collect();
+    // Un navire qui commence ou finit change la liste.
+    if a_bord == vue.a_bord && !liste.iter().any(|(_, x, ..)| x.is_changed()) {
+        return;
+    }
+    let paires = liste.iter().zip(&a_bord);
+    let vues = paires.filter_map(|((n, x, cale, _), b)| traversee_vue(&catalogue, (n, x, cale), b.1, tick.0));
+    vue.vues = Arc::new((tick.0.max(1), vues.take(MAX_TRAVERSEES).collect()));
+    vue.a_bord = a_bord;
+}
+
+/// Navires dont les cales ou la liaison de fret ont changé.
+type CalesChangees = Or<(Changed<Cale>, Changed<LiaisonFret>)>;
+
+/// Cales, liaisons de fret et soutes ([`VueCales`]) : quand une cale ou une liaison a changé, et chaque seconde pour
+/// les soutes, dont le carburant baisse à chaque tick.
+fn voir_cales(
+    tick: Res<Tick>,
+    catalogue: Res<Catalogue>,
+    navires: Query<(&Navire, &Cale, &LiaisonFret, &Soutes)>,
+    changees: Query<(), CalesChangees>,
+    mut vue: ResMut<VueCales>,
+) {
+    if changees.is_empty() && !tick.0.is_multiple_of(secondes(1)) {
+        return;
+    }
+    let mut cales: Vec<CaleVue> = navires.iter().filter_map(|x| cale_vue(&catalogue, x)).collect();
+    cales.sort_unstable_by_key(|c| c.numero);
+    cales.truncate(MAX_CALES);
+    if cales != vue.0.1 {
+        vue.0 = Arc::new((tick.0.max(1), cales));
+    }
 }
 
 /// Un aéronef tel que le client le voit.
@@ -393,8 +469,10 @@ fn voir_logistique(
         );
     }
     vue.depots = tick.0.is_multiple_of(PERIODE_DEPOTS).then(|| {
+        // Une soute en haute mer avec son navire n'est nulle part.
         let mut d: Vec<DepotVue> = depots
             .iter()
+            .filter(|d| d.navire.is_none() || d.libre)
             .map(|d| DepotVue {
                 numero: d.numero,
                 // Une soute d'aviation bouge avec son navire : le client la trouve par celui-ci,
@@ -487,6 +565,10 @@ struct Versions {
     poches: Arc<(u64, Vec<beta1_common::protocol::PocheVue>)>,
     /// Garnisons des lieux, à leur version.
     garnisons: Arc<(u64, Vec<beta1_common::protocol::GarnisonVue>)>,
+    /// Électricité, à sa version.
+    energie: Arc<(u64, EnergieVue)>,
+    /// Production, à sa version.
+    production: Arc<(u64, Vec<beta1_common::protocol::ProductionVue>)>,
     /// Feu des tiles où il est passé, à portée d'une vue.
     feux: Feux,
     /// Corps des tiles qui en ont eu.
@@ -521,9 +603,9 @@ fn broadcast_state(
     (tick, cadence): (Res<Tick>, Res<crate::app::Cadence>),
     shared: Res<SharedRes>,
     (donnees, stocks, actives, zombies): (Res<Donnees>, Res<Stocks>, Res<TilesActives>, Query<&Zombies>),
-    (mut unites, mut flotte, bord, mut logistique, mut armes, mut evenements): (
+    (mut unites, (mut flotte, traversees, cales), bord, mut logistique, mut armes, mut evenements): (
         ResMut<VueUnites>,
-        ResMut<VueFlotte>,
+        (ResMut<VueFlotte>, Res<VueTraversees>, Res<VueCales>),
         Res<VueBord>,
         ResMut<VueLogistique>,
         ResMut<VueArmes>,
@@ -543,7 +625,7 @@ fn broadcast_state(
         Res<crate::dissuasion::Votants>,
     ),
     (incendies, corps, colonies, poches): (Res<Incendies>, Res<Corps>, Res<Colonies>, Res<Poches>),
-    tenue: Tenue,
+    (courant, production): (Courant, Res<Production>),
     mut versions: Local<Versions>,
 ) {
     let v = &mut *versions;
@@ -559,8 +641,15 @@ fn broadcast_state(
     if v.poches.0 != poches.version {
         v.poches = Arc::new((poches.version, poches.vue()));
     }
+    let tenue = &courant.tenue;
     if v.garnisons.0 != tenue.version() {
         v.garnisons = Arc::new((tenue.version(), tenue.vue()));
+    }
+    if v.energie.0 != courant.version() {
+        v.energie = Arc::new((courant.version(), courant.vue()));
+    }
+    if v.production.0 != production.version() {
+        v.production = Arc::new((production.version(), production.vue(&tenue.lieux)));
     }
     let version = degats.version.max(gravats.version).max(abattis.version);
     if version != v.degats.0 {
@@ -598,6 +687,10 @@ fn broadcast_state(
         dissuasion: v.dissuasion.clone(),
         poches: v.poches.clone(),
         garnisons: v.garnisons.clone(),
+        energie: v.energie.clone(),
+        production: v.production.clone(),
+        traversees: traversees.vues.clone(),
+        cales: cales.0.clone(),
         degats: v.degats.1.clone(),
         coupures: coupures.0.clone(),
         habitants: None,

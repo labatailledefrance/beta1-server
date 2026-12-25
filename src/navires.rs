@@ -25,9 +25,18 @@
 //! `Transborder` : une embarcation fait la **navette** entre un navire et la grève
 //! ([`crate::navettes`] décide de l'étape et de ce qu'elle porte ; ici, elle navigue).
 //!
+//! Un navire envoyé sur un autre territoire passe par la haute mer ([`traversee`]). Il porte les stocks d'un port à
+//! un autre ([`fret`]). Il brûle du carburant, et refait ses pleins au port, ou à la mer auprès d'un ravitailleur
+//! ([`soutes`]) ; son canon appuie les troupes à terre ([`canon`]).
+//!
 //! En marche, ses moteurs s'entendent : les zombies vont vers le bruit. Encore
-//! simplifié : ni carburant, ni armes, ni avions, ni rembarquement depuis la grève, ni
-//! zombies à l'abordage d'une embarcation échouée.
+//! simplifié : ni missiles, ni torpilles, ni rembarquement depuis la grève, ni zombies à l'abordage d'une
+//! embarcation échouée.
+
+pub mod canon;
+pub mod fret;
+pub mod soutes;
+pub mod traversee;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -45,12 +54,18 @@ use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::commandement::parcours::{Marche, Releve};
 use crate::etat::Inscrire;
+use crate::logistique::{self, VIDE, retirer};
 use crate::meteo::Horloge;
 use crate::navigation::RouteMer;
 use crate::navigation::postes::{ECART_REJOINDRE, postes};
 use crate::tiles::terrain::{CASE, Terrain, a_pied, case};
 use crate::tiles::{ActiverTile, Donnees, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives, hauteur_maree};
 use crate::unites::{ABord, Deploiement, Mobile, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Trajet, Unite};
+
+use canon::{Canon, Mission};
+use fret::LiaisonFret;
+use soutes::Soutes;
+use traversee::Traversee;
 
 /// Profondeur d'une case de mer sans relief (cm) : le large.
 pub const PROFOND: i32 = 100_000;
@@ -113,24 +128,41 @@ pub struct Cale {
     pub stocks: Vec<(IdRessource, f32)>,
 }
 
+/// Masse (kg) de ces lots.
+fn masse(catalogue: &Catalogue, lots: &[(IdRessource, f32)]) -> f32 {
+    lots.iter().map(|&(r, q)| catalogue.ressource(r).map_or(0.0, |t| t.masse * q)).sum()
+}
+
+/// Ramène ces lots à `au_plus` kg : la même part de chaque ressource, en quantités entières, au moins une. Un navire
+/// trop petit pour ce qu'il y a emporte un peu de tout.
+fn reduire(catalogue: &Catalogue, lots: &mut Vec<(IdRessource, f32)>, au_plus: f32) {
+    let total = masse(catalogue, lots);
+    if total > au_plus {
+        let part = (au_plus / total).max(0.0);
+        lots.iter_mut().for_each(|(_, q)| *q = (*q * part).ceil().min(*q));
+    }
+    lots.retain(|(_, q)| *q > VIDE);
+}
+
 impl Cale {
     /// Masse (kg).
     pub fn masse(&self, catalogue: &Catalogue) -> f32 {
-        self.stocks.iter().map(|&(r, q)| catalogue.ressource(r).map_or(0.0, |t| t.masse * q)).sum()
+        masse(catalogue, &self.stocks)
+    }
+
+    /// Masse (t), arrondie au-dessus.
+    fn tonnes(&self, catalogue: &Catalogue) -> u32 {
+        (self.masse(catalogue) / 1000.0).ceil() as u32
     }
 
     /// Prend au plus `charge` kg, la même part de chaque ressource (au moins une unité) : le
     /// premier voyage porte déjà un peu de tout.
     pub fn prendre(&mut self, catalogue: &Catalogue, charge: f32) -> Vec<(IdRessource, f32)> {
-        let masse = self.masse(catalogue);
-        let part = if masse > charge { charge / masse } else { 1.0 };
-        let mut pris = Vec::with_capacity(self.stocks.len());
-        for (r, q) in &mut self.stocks {
-            let x = if part < 1.0 { (*q * part).ceil().min(*q) } else { *q };
-            *q -= x;
-            pris.push((*r, x));
+        let mut pris = self.stocks.clone();
+        reduire(catalogue, &mut pris, charge);
+        for &(r, q) in &pris {
+            retirer(&mut self.stocks, r, q);
         }
-        self.stocks.retain(|(_, q)| *q > crate::logistique::VIDE);
         pris
     }
 }
@@ -165,6 +197,13 @@ pub struct Nage {
     pub avance: f32,
 }
 
+impl Nage {
+    /// À l'arrêt en `pos`, à flot.
+    fn a_l_arret(pos: Pos, cap: f32) -> Nage {
+        Nage { pos, cap, vitesse: 0.0, echoue: false, circuit: None, avance: 0.0 }
+    }
+}
+
 /// Embarcation à bord d'un navire à radier (son numéro) : elle n'a pas de [`Nage`].
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Embarquee(pub u32);
@@ -191,6 +230,8 @@ pub enum OrdreNavire {
     Debarquer,
     /// Navette de débarquement (une embarcation seulement).
     Navette(Navette),
+    /// Stopper, et tirer une mission de feu au canon.
+    Feu(Mission),
 }
 
 /// Une unité passe d'un navire à une embarcation bord à bord (phase Logistique) : le plugin
@@ -252,6 +293,10 @@ impl crate::etat::format::Sauver for OrdreNavire {
                 w.u8(4);
                 n.ecrire(w);
             }
+            OrdreNavire::Feu(m) => {
+                w.u8(5);
+                m.ecrire(w);
+            }
         }
     }
     fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
@@ -262,6 +307,7 @@ impl crate::etat::format::Sauver for OrdreNavire {
             2 => OrdreNavire::Patrouiller { circuit: Sauver::lire(r)?, depart: Sauver::lire(r)? },
             3 => OrdreNavire::Debarquer,
             4 => OrdreNavire::Navette(Sauver::lire(r)?),
+            5 => OrdreNavire::Feu(Sauver::lire(r)?),
             _ => return Err(beta1_common::codec::Invalid),
         })
     }
@@ -331,13 +377,17 @@ impl Plugin for NaviresPlugin {
             .add_systems(FixedUpdate, naviguer.in_set(Phase::Mouvement).in_set(Navigation).after(crate::aeronefs::Vols))
             .add_systems(
                 FixedUpdate,
-                (debarquer, crate::navettes::navetter)
+                (debarquer, crate::navettes::navetter, fret::conduire)
                     .chain()
                     .in_set(Phase::Logistique)
                     .in_set(Debarquements)
                     .before(SoutesAeronefs)
-                    .before(crate::logistique::Service),
+                    .before(logistique::Service),
             );
+        traversee::brancher(app);
+        fret::brancher(app);
+        soutes::brancher(app);
+        canon::brancher(app);
     }
 }
 
@@ -391,7 +441,8 @@ fn deployer(
         let porteur = n.porteur.and_then(|p| numeros.0.get(usize::from(p)).copied().flatten());
         let cale = Cale { stocks: n.stocks.clone() };
         let navire = Navire { numero, genre: n.genre, rang };
-        let mut e = commands.spawn((navire, OrdreNavire::Tenir, cale, RouteMer::default()));
+        let repos = (OrdreNavire::Tenir, RouteMer::default(), Traversee::default(), LiaisonFret::default());
+        let mut e = commands.spawn((navire, cale, repos, Soutes::pleines(t), Canon::default()));
         match porteur {
             Some(p) => {
                 e.insert(Embarquee(p));
@@ -402,14 +453,7 @@ fn deployer(
                 if !carte.0.sur(n.position, crate::navigation::Gabarit::de(t)) {
                     warn!("navire {numero} ({}) : posé hors d'une eau sûre à toute heure de la marée", t.id);
                 }
-                e.insert(Nage {
-                    pos: n.position,
-                    cap: cap_radians(n.cap),
-                    vitesse: 0.0,
-                    echoue: false,
-                    circuit: None,
-                    avance: 0.0,
-                });
+                e.insert(Nage::a_l_arret(n.position, cap_radians(n.cap)));
                 info!("navire {numero} ({}) à flot en ({}, {})", t.id, n.position.tile.ix, n.position.tile.iy);
             }
         }
@@ -517,6 +561,14 @@ fn appliquer_ordres(
                 Consigne::Rejoindre { but } => OrdreNavire::Rejoindre { but: places.get(rang).copied().unwrap_or(but) },
                 Consigne::Patrouiller(circuit) => OrdreNavire::Patrouiller { circuit, depart: rang as f32 / n },
                 Consigne::Debarquer => OrdreNavire::Debarquer,
+                Consigne::MissionDeFeu { centre, rayon, coups } => {
+                    let m = Mission { centre, rayon: f32::from(rayon), coups, depuis: tick.0 };
+                    let (n, _, nage, _) = &liste[k];
+                    let Some(ordre) = nage.and_then(|x| canon::mission(&catalogue, n.genre, x.pos, m)) else {
+                        continue;
+                    };
+                    ordre
+                }
                 // Une navette : les embarcations seules, vers un autre navire qu'elles-mêmes.
                 Consigne::Transborder { navire, plage } => {
                     let n = liste[k].0;
@@ -624,7 +676,7 @@ fn point_voulu(
     poste: Option<&crate::navigation::Poste>,
 ) -> Option<Pos> {
     match *ordre {
-        OrdreNavire::Tenir | OrdreNavire::Debarquer => None,
+        OrdreNavire::Tenir | OrdreNavire::Debarquer | OrdreNavire::Feu(_) => None,
         OrdreNavire::Rejoindre { .. } => prochain_point(nage, t, &mut trajet.0),
         OrdreNavire::Patrouiller { circuit, depart } => {
             if nage.circuit != Some((circuit, depart)) {
@@ -669,11 +721,11 @@ fn naviguer(
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
     carte: Res<crate::navigation::Carte>,
-    mut navires: Query<(&Navire, &mut Nage, &mut OrdreNavire, &mut RouteMer)>,
+    mut navires: Query<(&Navire, &mut Nage, &mut OrdreNavire, &mut RouteMer, &mut Soutes)>,
     mut activer: MessageWriter<ActiverTile>,
     mut bruit: MessageWriter<BruitRotor>,
 ) {
-    let postes = postes(&catalogue, navires.iter().map(|(n, x, o, _)| (n, x, o)));
+    let postes = postes(&catalogue, navires.iter().map(|(n, x, o, ..)| (n, x, o)));
     let mut liste: Vec<_> = navires.iter_mut().collect();
     liste.sort_unstable_by_key(|(n, ..)| n.numero);
     // Navires en marche au début du tick (les engins de débarquement se faufilent).
@@ -693,7 +745,7 @@ fn naviguer(
     // Tiles lues ce tick : redemandées chaque seconde, leur bail court tant qu'il y navigue (A-01).
     let mut lues: BTreeSet<TileId> = BTreeSet::new();
     let renouveler = tick.0.is_multiple_of(PERIODE_DEMANDE);
-    for (n, nage, ordre, trajet) in &mut liste {
+    for (n, nage, ordre, trajet, soutes) in &mut liste {
         let Some(t) = catalogue.navire(n.genre) else { continue };
         let tirant = (t.tirant_eau * 100.0).round() as i32;
         let mut eau = |p: Pos| -> Option<i32> {
@@ -724,7 +776,9 @@ fn naviguer(
         if !matches!(**ordre, OrdreNavire::Patrouiller { .. }) && nage.circuit.is_some() {
             nage.circuit = None;
         }
-        let Some(cible) = cible else {
+        // À sec, il s'arrête et garde son ordre.
+        let moteurs = t.propulsion.as_ref();
+        let Some(cible) = cible.filter(|_| !soutes.a_sec(moteurs)) else {
             nage.vitesse = 0.0;
             continue;
         };
@@ -765,6 +819,7 @@ fn naviguer(
             nage.pos = nage.pos.offset([dir[0] * avance, dir[1] * avance]);
             nage.vitesse = vitesse;
             nage.echoue = false;
+            soutes.bruler(moteurs, f64::from(avance));
         } else {
             nage.vitesse = 0.0;
             // Une embarcation contre la grève (eau trop basse ou terre, pas une tile en attente) est échouée.
@@ -892,14 +947,7 @@ fn debarquer(
             let lateral = (rang as f32 - (k - 1.0) / 2.0) * ECART_MISE_A_L_EAU;
             let recul = t.longueur / 2.0 + DERRIERE;
             let pos = nage.pos.offset([-dir[0] * recul - dir[1] * lateral, -dir[1] * recul + dir[0] * lateral]);
-            commands.entity(e).remove::<Embarquee>().insert(Nage {
-                pos,
-                cap: nage.cap,
-                vitesse: 0.0,
-                echoue: false,
-                circuit: None,
-                avance: 0.0,
-            });
+            commands.entity(e).remove::<Embarquee>().insert(Nage::a_l_arret(pos, nage.cap));
             info!("navire {} mis à l'eau par le navire {}", x.numero, n.numero);
         }
         // Unités à bord : débarquées devant l'étrave d'une embarcation échouée seulement.
@@ -924,22 +972,31 @@ fn debarquer(
 /// Type des lectures d'un navire pour l'état envoyé au client.
 pub type VueNavire = (&'static Navire, &'static Nage, &'static OrdreNavire, &'static Cale);
 
-/// Où va un navire dont la route se montre au client ([`Trajet`]).
-pub fn but_de_route(o: &OrdreNavire, trajet: &Trajet) -> Option<Pos> {
-    match *o {
-        OrdreNavire::Rejoindre { but } => Some(but),
-        OrdreNavire::Navette(_) | OrdreNavire::Patrouiller { .. } => trajet.pour,
-        OrdreNavire::Tenir | OrdreNavire::Debarquer => None,
+/// Où va un navire dont la route par les tiles se montre au client ([`Trajet`]) : la porte où il prendra le large,
+/// s'il traverse la haute mer.
+pub fn but_de_route(o: &OrdreNavire, traversee: &Traversee, trajet: &Trajet) -> Option<Pos> {
+    if traversee.au_large() {
+        return None;
     }
+    match *o {
+        OrdreNavire::Rejoindre { but } => Some(traversee.porte.unwrap_or(but)),
+        OrdreNavire::Navette(_) | OrdreNavire::Patrouiller { .. } => trajet.pour,
+        OrdreNavire::Tenir | OrdreNavire::Debarquer | OrdreNavire::Feu(_) => None,
+    }
+}
+
+/// Il n'y a pas de route jusqu'au point où il est envoyé : il n'ira pas.
+fn sans_route(o: &OrdreNavire, traversee: &Traversee, trajet: &Trajet) -> bool {
+    trajet.echec && trajet.pour.is_some() && trajet.pour == but_de_route(o, traversee, trajet)
 }
 
 /// Dit au chef qui suit un parcours où en sont les navires envoyés à un point (D-02) : arrivé, un
 /// navire stoppe ([`OrdreNavire::Tenir`]).
-fn relever_marches(navires: Query<(&Navire, &OrdreNavire, &RouteMer)>, mut marches: MessageWriter<Marche>) {
-    marches.write_batch(navires.iter().filter_map(|(n, o, route)| {
+fn relever_marches(navires: Query<(&Navire, &OrdreNavire, &Traversee, &RouteMer)>, mut marches: MessageWriter<Marche>) {
+    marches.write_batch(navires.iter().filter_map(|(n, o, traversee, route)| {
         let arrivee = match *o {
             OrdreNavire::Tenir => true,
-            OrdreNavire::Rejoindre { but } => route.0.pour == Some(but) && route.0.echec,
+            OrdreNavire::Rejoindre { .. } => sans_route(o, traversee, &route.0),
             _ => return None,
         };
         Some(Marche { numero: n.numero, arrivee })
@@ -970,7 +1027,7 @@ pub fn navire_vu(
         },
         unites: a_bord.0.min(usize::from(u16::MAX)) as u16,
         embarcations: a_bord.1.min(255) as u8,
-        tonnes: (cale.masse(catalogue) / 1000.0).ceil() as u32,
+        tonnes: cale.tonnes(catalogue),
         rang: n.rang,
         navette: match *o {
             OrdreNavire::Navette(x) => Some(NavetteVue { navire: x.navire, etape: x.etape }),

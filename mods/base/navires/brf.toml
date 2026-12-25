@@ -1,0 +1,33 @@
+#:schema ../../../schema/objet.schema.json
+# BRF, bâtiment ravitailleur de forces, classe Jacques Chevallier
+# (documentation/game-elements/units/naval/brf.md). Il refait à la mer les pleins des navires proches : carburant,
+# obus, soute d'aviation. Valeurs publiques approchées, toutes à vérifier (D-06).
+[navire]
+# Environ 20 nœuds.
+vitesse = 37.0
+virage = 0.8
+tirant_eau = 9.0
+longueur = 194.0
+largeur = 27.6
+passagers = 60
+portee_bruit = 3000.0
+# Environ 13 000 m³ de carburants, et des charges solides.
+charge = 13000000.0
+modele = "brf"
+
+# Plateforme arrière, une place ; hauteur et place du modèle (beta1-assets, blender/brf.py).
+[navire.pont]
+hauteur = 11.4
+spots = [[-83.0, 0.0]]
+
+# Son propre réservoir, à part de ses cales (hypothèse, D-06).
+[navire.propulsion]
+carburant = "f-76"
+reservoir = 1200000.0
+consommation = 60.0
+
+# Un navire de chaque bord, à quelques dizaines de mètres dans la réalité ; plus loin ici, où les navires ne se
+# tiennent pas bord à bord en marche. Débit : hypothèse (D-06).
+[navire.ravitailleur]
+portee = 1500.0
+debit = 500.0

@@ -1,0 +1,117 @@
+#:schema ../../../schema/objet.schema.json
+# Méditerranée, de Gibraltar à Port-Saïd : la côte sud de la métropole et la Corse. Rien ne la relie à
+# l'Atlantique par les tiles : d'une façade à l'autre, un navire fait le tour de l'Espagne.
+# Hors des tiles, un navire va d'un passage au suivant par le plus court (G-01) : chaque route a été vérifiée
+# contre le masque des terres, à quelques kilomètres près dans les détroits. Positions choisies à la main.
+
+[[ocean.passages]]
+id = "gibraltar-est"
+latitude = 36.05
+longitude = -4.90
+vers = ["gata"]
+
+[[ocean.passages]]
+id = "gata"
+latitude = 36.40
+longitude = -2.00
+vers = ["nao", "baleares-sud", "tunisie-nord"]
+
+[[ocean.passages]]
+id = "nao"
+latitude = 38.75
+longitude = 0.75
+vers = ["lion"]
+
+[[ocean.passages]]
+id = "baleares-sud"
+latitude = 38.20
+longitude = 3.50
+vers = ["provence", "corse-ouest", "sardaigne-sud"]
+
+[[ocean.passages]]
+id = "lion"
+latitude = 42.50
+longitude = 4.20
+porte = { zone = "LAMB93", bassin = "mediterranee" }
+vers = ["provence"]
+
+[[ocean.passages]]
+id = "provence"
+latitude = 42.55
+longitude = 6.30
+porte = { zone = "LAMB93", bassin = "mediterranee" }
+vers = ["corse-ouest", "cap-corse"]
+
+[[ocean.passages]]
+id = "corse-ouest"
+latitude = 42.00
+longitude = 7.90
+porte = { zone = "LAMB93", bassin = "mediterranee" }
+vers = ["sardaigne-ouest", "cap-corse"]
+
+[[ocean.passages]]
+id = "sardaigne-ouest"
+latitude = 39.80
+longitude = 7.70
+vers = ["sardaigne-sud"]
+
+[[ocean.passages]]
+id = "cap-corse"
+latitude = 43.28
+longitude = 9.40
+vers = ["corse-est-nord"]
+
+[[ocean.passages]]
+id = "corse-est-nord"
+latitude = 42.55
+longitude = 9.85
+vers = ["corse-est"]
+
+[[ocean.passages]]
+id = "corse-est"
+latitude = 41.95
+longitude = 10.10
+porte = { zone = "LAMB93", bassin = "mediterranee" }
+vers = ["sicile-ouest"]
+
+[[ocean.passages]]
+id = "sardaigne-sud"
+latitude = 38.30
+longitude = 8.60
+vers = ["tunisie-nord", "sicile-ouest"]
+
+[[ocean.passages]]
+id = "sicile-ouest"
+latitude = 38.20
+longitude = 11.60
+vers = ["canal-de-sicile"]
+
+[[ocean.passages]]
+id = "tunisie-nord"
+latitude = 37.60
+longitude = 9.60
+vers = ["canal-de-sicile"]
+
+[[ocean.passages]]
+id = "canal-de-sicile"
+latitude = 37.35
+longitude = 11.40
+vers = ["malte"]
+
+[[ocean.passages]]
+id = "malte"
+latitude = 35.40
+longitude = 14.40
+vers = ["crete"]
+
+[[ocean.passages]]
+id = "crete"
+latitude = 34.30
+longitude = 24.00
+vers = ["port-said"]
+
+[[ocean.passages]]
+id = "port-said"
+latitude = 31.55
+longitude = 32.40
+canaux = [{ vers = "suez", vitesse = 14.0 }]

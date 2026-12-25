@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Laiton des douilles.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "cuivre" = 1000.0 }
+produits = { "laiton" = 1400.0 }
+duree = 60.0

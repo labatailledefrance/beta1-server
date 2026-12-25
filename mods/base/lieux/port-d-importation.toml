@@ -1,0 +1,23 @@
+#:schema ../../../schema/objet.schema.json
+# Grand port d'outre-mer (LOCATIONS, ports) : les importations y arrivent (G-03), au joueur de les emporter. Le
+# brut, l'électronique, les métaux qu'aucun site du jeu ne produit, et le carburant des navires, sans lequel rien
+# n'en repartirait. Quantités : hypothèses (D-06).
+[lieu]
+categorie = "ports"
+noms = [
+  "grand port maritime de guyane", "port de fort-de-france", "port de jarry", "port de longoni",
+  "port réunion est", "quai en eau profonde",
+]
+rayon = 1000.0
+garnison = 100
+regiments = ["gtm-519", "gtm-520", "gtm-521"]
+
+[lieu.arrivages]
+periode = 14.0
+stocks = { "acier" = 100000.0, "cuivre" = 20000.0, "f-76" = 1000000.0, "petrole-brut" = 2000000.0, "plomb" = 20000.0, "produits-chimiques-et-electronique" = 50000.0 }
+
+# Un navire mouille devant le port, ses embarcations et les chalands du port font la navette. Débit d'un port équipé :
+# hypothèse (D-06).
+[lieu.escale]
+portee = 3000.0
+debit = 360.0

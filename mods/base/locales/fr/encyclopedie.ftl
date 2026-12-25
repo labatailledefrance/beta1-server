@@ -69,6 +69,9 @@ encyclopedie-navire-eda-s = L'engin de débarquement qui remplace les vieux chal
 encyclopedie-navire-ctm = Un ancien chaland de débarquement, gardé pour la reconquête. Lent, il porte un véhicule à la fois.
 encyclopedie-navire-ferry = Un ferry civil réquisitionné. Il porte des régiments entiers et leurs véhicules, mais ne sait pas les mettre à terre seul : il attend les engins de débarquement.
 encyclopedie-navire-roulier = Un navire de charge réquisitionné. Il porte les véhicules et les stocks de la logistique, que les engins de débarquement viennent chercher bord à bord.
+encyclopedie-navire-brf = Le pétrolier-ravitailleur. Les navires à sa portée refont leurs pleins sans ordre, de ce qu'il a dans ses cales : carburant, obus, soute d'aviation. Vide, il se recharge dans un port tenu.
+encyclopedie-navire-fremm = La frégate multimissions. Son canon de 76 mm tire sur ordre, à une quinzaine de kilomètres : un appui limité, mais qui arrive avant toute artillerie. Un hélicoptère se pose sur sa plateforme.
+encyclopedie-navire-fdi = La plus récente des frégates, plus petite que la FREMM. Même canon, même appui de la côte, moins d'obus et moins d'autonomie.
 
 ## Armes
 
@@ -86,6 +89,7 @@ encyclopedie-arme-lance-roquettes-227 = Douze roquettes guidées, tirées sur or
 encyclopedie-arme-minimi = La mitrailleuse du groupe de combat. Des rafales courtes, une longue bande, beaucoup de bruit.
 encyclopedie-arme-canon-120 = Le canon du Leclerc. Il tire d'abord ses obus explosifs ; ses obus flèches ne servent presque à rien contre des zombies.
 encyclopedie-arme-canon-155 = Le canon du CAESAR. Il ne tire que sur ordre, sur une zone, par-dessus le relief et les bâtiments.
+encyclopedie-arme-canon-76 = Le canon des frégates. Il appuie un débarquement depuis la mer, sur ordre et sur une zone. Ses obus sont légers : il éclaircit une horde, il ne l'arrête pas.
 encyclopedie-arme-canon-25 = Le canon du VBCI. Ses obus explosifs fauchent une petite foule.
 encyclopedie-arme-canon-40-cta = Le canon du Jaguar. Ses obus explosifs portent loin et comptent parmi les meilleurs contre une horde.
 encyclopedie-arme-mitrailleuse-12-7 = Une mitrailleuse lourde, sur tourelleau ou sur affût. Elle tire tout autour.
@@ -101,6 +105,7 @@ encyclopedie-bombe-asmp-a = Le missile nucléaire des Rafale M. Il explose en al
 encyclopedie-bombe-eau = Un demi-millier de litres lâchés au ras des flammes. Les largages se suivent sans trou le long de l'axe. L'eau s'évapore en une demi-heure : un feu mal éteint repart.
 encyclopedie-bombe-m51 = Le missile des sous-marins nucléaires. Dix têtes, dix cibles choisies par un joueur. Il ne part que sur un vote, et seulement si le centre de transmissions de Rosnay est tenu et alimenté en gazole. Il arrive longtemps après l'ordre : la horde a pu bouger.
 encyclopedie-bombe-obus-155-explosif = L'obus du CAESAR. Seul, il disperse une foule ; en tir groupé, il la détruit. Un opérateur radio à portée du point visé resserre le tir.
+encyclopedie-bombe-obus-76 = L'obus des frégates. Bien plus léger que celui du CAESAR, il compte sur le nombre.
 encyclopedie-bombe-retardant = Un enduit rouge qui colle à la végétation et l'empêche de brûler toute une journée. On le pose devant l'incendie, pas dessus.
 encyclopedie-bombe-roquette-227 = La roquette du LRU. Guidée par satellite, elle est précise même sans observateur.
 
@@ -209,17 +214,17 @@ encyclopedie-batiment-gymnase = Une grande salle sans étage, sous un seul toit.
 
 ## Lieux
 
-encyclopedie-lieu-ctm = À Rosnay, le seul centre de transmissions de la Marine encore en état. Tenu par dix personnes du génie et alimenté en gazole, il transmet aux sous-marins l'ordre de tirer un M51. Sans lui, pas de tir.
+encyclopedie-lieu-ctm = À Rosnay, le seul centre de transmissions de la Marine encore en état. Tenu par dix personnes du génie et alimenté en courant, il transmet aux sous-marins l'ordre de tirer un M51. Sans lui, pas de tir.
 encyclopedie-lieu-fob = La base avancée d'Ouessant, île déjà nettoyée et tenue par l'armée. Hélicoptères, avions, hôpitaux et premiers stocks : la reconquête part d'ici.
-encyclopedie-lieu-cnpe = Les centrales nucléaires, à l'arrêt mais intactes. Leur remise en service n'est pas encore possible.
-encyclopedie-lieu-barrages = Les dix plus grands barrages du pays, intacts mais à l'arrêt. Leur remise en service n'est pas encore possible.
+encyclopedie-lieu-cnpe = Les centrales nucléaires, à l'arrêt mais intactes. Cent personnes du génie et du gazole livré sur place en redémarrent une ; elle rend alors le courant à toute sa région, et n'a plus besoin de personne. La couche « Électricité » de la carte montre les régions.
+encyclopedie-lieu-barrages = Les dix plus grands barrages du pays, intacts mais à l'arrêt. Dix personnes du génie et un peu de gazole suffisent à en redémarrer un : le courant le plus facile à rendre, là où il y en a.
 encyclopedie-lieu-aerien = Bases aériennes et aéroports. On n'y envoie un avion que si le génie les tient : dix personnes pour un aérodrome, cent pour un aéroport. Il lui faut aussi un emplacement libre à sa taille. Un cratère coupe une piste, le génie le comble.
 encyclopedie-lieu-gares = Toutes les gares du pays. Les trains ne roulent pas encore.
-encyclopedie-lieu-ports = Tous les ports, de commerce, de guerre et de pêche. Seule la brigade portuaire les tient : dix soldats pour un petit port, cent pour un grand. Il en faut un pour débarquer des colons. Les navires n'accostent pas encore à quai : les engins de débarquement livrent sur la grève.
+encyclopedie-lieu-ports = Tous les ports, de commerce, de guerre et de pêche. Seule la brigade portuaire les tient : dix soldats pour un petit port, cent pour un grand. Il en faut un pour débarquer des colons. Les navires n'accostent pas encore à quai : les engins de débarquement livrent sur la grève. Dans les grands ports d'outre-mer, brut, métaux et électronique arrivent d'ailleurs toutes les deux semaines : à vous de les emporter.
 encyclopedie-lieu-mairies = Une par commune. Reprise, elle sert de dépôt. La vue contrôle de la carte montre les communes reprises, en vert.
 encyclopedie-lieu-survivants = De petites communautés qui tiennent encore, retranchées, connues dès le début de la partie. Chacune tient sur son stock, puis tente une sortie. Une unité qui atteint leur porte, sans zombie alentour, les sauve : ils deviennent des colons.
 encyclopedie-lieu-militaire = Bases navales, quartiers de régiments, dépôts de munitions et camps. Leurs stocks sont restés sur place : dix personnes du génie qui les tiennent, et on s'y ravitaille.
-encyclopedie-lieu-raffineries = Raffineries et dépôts pétroliers. Tenus par dix personnes du génie, les dépôts livrent le carburant qu'ils gardent ; le raffinage n'est pas encore remis en service.
-encyclopedie-lieu-armement = Les usines de munitions, de missiles et de blindés. Leur production n'est pas encore remise en service.
-encyclopedie-lieu-hopitaux = Les hôpitaux civils et militaires. Tenus par dix personnes du génie, ils donnent ce qui reste de leurs stocks et opèrent les blessés graves, cinq par infirmier présent.
-encyclopedie-lieu-eau = Les usines d'eau potable et les grands réservoirs. Leur remise en service n'est pas encore possible.
+encyclopedie-lieu-raffineries = Raffineries et dépôts pétroliers. Tenus par dix personnes du génie, les dépôts livrent le carburant qu'ils gardent. Une raffinerie tenue et alimentée en courant fait tous les carburants du pétrole brut qu'on lui livre : il n'arrive que dans les ports d'outre-mer.
+encyclopedie-lieu-armement = Les usines de munitions, d'explosifs, de missiles, de blindés, d'aéronefs et de navires. Tenue par dix personnes du génie et alimentée en courant, une usine fabrique ce qu'on lui demande, lot après lot, tant que les matières premières lui sont livrées ; plus de monde la fait aller jusqu'à deux fois plus vite. Elle ne fabrique pas encore de véhicules neufs.
+encyclopedie-lieu-hopitaux = Les hôpitaux civils et militaires. Tenus par dix personnes du génie, ils donnent ce qui reste de leurs stocks et opèrent les blessés graves, cinq par infirmier présent. Il leur faut du courant : celui de leur région, ou du gazole pour leurs groupes électrogènes.
+encyclopedie-lieu-eau = Les usines d'eau potable et les grands réservoirs. Tenue par dix personnes du génie et alimentée en courant, une usine remet l'eau au robinet des communes voisines : leurs colons n'ont plus à attendre des bouteilles.

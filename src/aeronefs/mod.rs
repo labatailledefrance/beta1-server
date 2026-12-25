@@ -749,6 +749,7 @@ fn appliquer_ordres(
                 Consigne::Debarquer
                 | Consigne::Embarquer { .. }
                 | Consigne::Charger { .. }
+                | Consigne::Fret(_)
                 | Consigne::Ravitailler { .. }
                 | Consigne::Frapper { .. }
                 | Consigne::Construire { .. }
@@ -772,6 +773,7 @@ fn appliquer_ordres(
                 | Consigne::Installer { .. }
                 | Consigne::Mobiliser { .. }
                 | Consigne::Instruire { .. }
+                | Consigne::Produire { .. }
                 | Consigne::Deteler
                 | Consigne::Parcourir(_)
                 | Consigne::Armer { .. } => continue,
@@ -922,6 +924,7 @@ fn decider(
     let mut depots: Vec<&Depot> = depots.iter().collect();
     depots.sort_unstable_by_key(|d| d.numero);
     let mut liste: Vec<_> = aeronefs.iter_mut().collect();
+    liste.retain_mut(|(_, v, _, o, p, _)| !pont::retenir(v, o, p, &ponts));
     liste.sort_unstable_by_key(|(a, ..)| a.numero);
     // Places prises : les posés, et les cases où d'autres descendent.
     let mut prises: Vec<Pos> = liste
@@ -933,11 +936,9 @@ fn decider(
     let mut en_attente = 0;
     let terrain = |t: TileId| actives.0.get(&t).and_then(|&e| tiles.get(e).ok()).map(|x| x.terrain.clone());
     if tick.0.is_multiple_of(crate::tiles::PERIODE_DEMANDE) {
+        let arme = |a: &Aeronef| catalogue.aeronef(a.genre).is_some_and(|t| !t.armes.is_empty());
         let mut voulues = BTreeSet::new();
-        for (a, vol, _, ordre, p, _) in &liste {
-            let arme = catalogue.aeronef(a.genre).is_some_and(|t| !t.armes.is_empty());
-            tiles_demandees(vol, ordre, p.0.is_some(), arme, &mut voulues);
-        }
+        liste.iter().for_each(|x| tiles_demandees(&x.1, &x.3, x.4.0.is_some(), arme(x.0), &mut voulues));
         activer.write_batch(voulues.into_iter().map(ActiverTile));
     }
     // Dépôts que l'on tient : ceux du scénario, les dépôts au sol et les ponts ; pas les stocks

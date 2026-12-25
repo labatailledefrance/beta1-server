@@ -657,11 +657,8 @@ fn porte_avions(
                     sp.0 = None;
                     info!("avion {numero} catapulté du navire {}", place.navire);
                 }
-                _ => {
-                    if !veut_voler && o != OrdreVol::Tenir {
-                        o = OrdreVol::Tenir;
-                    }
-                }
+                // Sans rien pour voler, ou en haute mer avec son navire (G-01).
+                _ => o = OrdreVol::Tenir,
             }
             true
         }

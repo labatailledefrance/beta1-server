@@ -53,11 +53,13 @@ mod batis;
 pub mod chantiers;
 pub mod conteneurs;
 pub mod emballage;
+mod lieux;
 pub mod plateformes;
 pub mod traitement;
 
 pub use conteneurs::Conteneur;
 pub use emballage::{Emballe, Parts};
+pub use lieux::disponibles;
 pub use traitement::{Incineres, Traites};
 
 /// Rayon où un véhicule logistique à l'arrêt ravitaille ceux qui l'entourent (m).
@@ -249,7 +251,7 @@ fn quantite(liste: &[(IdRessource, f32)], r: IdRessource) -> f32 {
 }
 
 /// Ajoute `q` de `r` à une liste triée.
-fn ajouter(liste: &mut Vec<(IdRessource, f32)>, r: IdRessource, q: f32) {
+pub fn ajouter(liste: &mut Vec<(IdRessource, f32)>, r: IdRessource, q: f32) {
     match liste.binary_search_by_key(&r, |x| x.0) {
         Ok(k) => liste[k].1 += q,
         Err(k) => liste.insert(k, (r, q)),
@@ -257,7 +259,7 @@ fn ajouter(liste: &mut Vec<(IdRessource, f32)>, r: IdRessource, q: f32) {
 }
 
 /// Retire jusqu'à `q` de `r` d'une liste triée (un lot vide disparaît) ; rend ce qui a été retiré.
-fn retirer(liste: &mut Vec<(IdRessource, f32)>, r: IdRessource, q: f32) -> f32 {
+pub fn retirer(liste: &mut Vec<(IdRessource, f32)>, r: IdRessource, q: f32) -> f32 {
     let Ok(k) = liste.binary_search_by_key(&r, |x| x.0) else { return 0.0 };
     let pris = liste[k].1.min(q).max(0.0);
     liste[k].1 -= pris;
@@ -277,6 +279,14 @@ pub enum Demandeur {
     /// Les colons d'une commune (A-15), par son code : leur demande est celle de tous ceux que le tick
     /// examine.
     Commune(u32),
+    /// Les groupes électrogènes d'un lieu, par son indice (G-04) : une centrale qui redémarre, un lieu sans courant.
+    Lieu(u32),
+    /// La production d'une usine ou d'une raffinerie (A-09), par son indice dans les lieux : après ses groupes.
+    Usine(u32),
+    /// Les soutes d'un navire au port, par son numéro : son carburant, ses obus, sa soute d'aviation.
+    Soutes(u32),
+    /// Un navire qui charge du fret au port (D-03), par son numéro : après tous les autres, il prend ce qui reste.
+    Navire(u32),
 }
 
 /// Demande d'une ressource (phase Logistique, avant [`Service`]).
@@ -291,7 +301,7 @@ pub struct Demande {
     /// Quantité voulue.
     pub quantite: f32,
     /// Le demandeur puise aussi aux dépôts (et véhicules à l'arrêt) à moins de cela, même hors de
-    /// leur rayon : un chantier (sa portée des matériaux, catalogue), le CTM (son emprise) ; 0
+    /// leur rayon : un chantier (sa portée des matériaux, catalogue), un lieu (son emprise) ; 0
     /// pour les autres.
     pub portee: f32,
 }
@@ -365,6 +375,31 @@ pub struct StocksATerre {
     pub stocks: Vec<(IdRessource, f32)>,
 }
 
+/// Des stocks laissés dans un lieu (phase Logistique, avant [`MisesAuSol`]) : ce qu'une usine a produit (A-09),
+/// un arrivage (G-03). Ils vont au dépôt du lieu, qui s'ouvre s'il n'en a pas.
+#[derive(Message, Debug, Clone, PartialEq)]
+pub struct StocksDeLieu {
+    /// Indice du lieu dans [`Lieux`].
+    pub lieu: u32,
+    /// (ressource, quantité), ressources strictement croissantes.
+    pub stocks: Vec<(IdRessource, f32)>,
+}
+
+/// Des stocks livrés à la soute d'aviation d'un navire (phase Logistique, avant [`MisesAuSol`]) : le carburant et les
+/// munitions des aéronefs de son pont.
+#[derive(Message, Debug, Clone, PartialEq)]
+pub struct StocksDeSoute {
+    /// Numéro du navire.
+    pub navire: u32,
+    /// (ressource, quantité), ressources différentes.
+    pub stocks: Vec<(IdRessource, f32)>,
+}
+
+/// Les dépôts sont ouverts, fermés et à leur place pour ce tick (phase Logistique) : qui lit leurs stocks avant le
+/// [`Service`] se range après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DepotsPrets;
+
 /// Service des demandes : les demandeurs se rangent avant, les livraisons se lisent après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Service;
@@ -417,12 +452,17 @@ impl Plugin for LogistiquePlugin {
             .add_message::<Rendu>()
             .add_message::<Repris>()
             .add_message::<StocksATerre>()
+            .add_message::<StocksDeLieu>()
+            .add_message::<StocksDeSoute>()
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
             .add_systems(
                 FixedUpdate,
-                (ouvrir_soutes, suivre_navires).chain().in_set(Phase::Logistique).before(ouvrir_lieux),
+                (ouvrir_soutes, suivre_navires, ouvrir_lieux, deposer_fret)
+                    .chain()
+                    .in_set(Phase::Logistique)
+                    .in_set(DepotsPrets)
+                    .before(Service),
             )
-            .add_systems(FixedUpdate, ouvrir_lieux.in_set(Phase::Logistique).before(Service))
             .add_systems(FixedUpdate, servir.in_set(Phase::Logistique).in_set(Service))
             .add_systems(
                 FixedUpdate,
@@ -436,12 +476,11 @@ impl Plugin for LogistiquePlugin {
                 FixedUpdate,
                 deposer_corps.in_set(Phase::Logistique).after(emballage::transvaser).after(crate::corps::Ramassage),
             )
-            .add_systems(FixedUpdate, deposer_fret.in_set(Phase::Logistique).after(ouvrir_lieux).before(Service))
             .init_resource::<Incineres>()
             .add_systems(
                 FixedUpdate,
                 (
-                    deposer_a_terre.in_set(MisesAuSol),
+                    (deposer_a_terre, lieux::deposer, remplir_soutes).chain().in_set(MisesAuSol),
                     traitement::apporter_corps,
                     traitement::decharger_corps,
                     batis::fermer_depots,
@@ -1005,14 +1044,23 @@ fn ouvrir_soutes(
     }
 }
 
-/// Les soutes d'aviation suivent leur navire.
+/// Range dans les soutes d'aviation ce qu'on leur livre.
+fn remplir_soutes(mut lus: MessageReader<StocksDeSoute>, mut depots: Query<&mut Depot>) {
+    for x in lus.read() {
+        if let Some(mut d) = depots.iter_mut().find(|d| d.navire == Some(x.navire)) {
+            x.stocks.iter().for_each(|&(r, q)| d.ajouter(r, q));
+        }
+    }
+}
+
+/// Les soutes d'aviation suivent leur navire ; en haute mer avec lui (G-01), elles sont fermées.
 fn suivre_navires(navires: Query<(&Navire, &Nage)>, mut depots: Query<&mut Depot>) {
     for mut d in &mut depots {
         let Some(n) = d.navire else { continue };
-        if let Some((_, x)) = navires.iter().find(|(x, _)| x.numero == n)
-            && d.pos != x.pos
-        {
-            d.pos = x.pos;
+        let ou = navires.iter().find(|(x, _)| x.numero == n).map(|(_, x)| x.pos);
+        let (pos, libre) = (ou.unwrap_or(d.pos), ou.is_some());
+        if d.pos != pos || d.libre != libre {
+            (d.pos, d.libre) = (pos, libre);
         }
     }
 }

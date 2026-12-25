@@ -1034,6 +1034,63 @@ pub fn point_vise(graine: u64, numero: u32, coup: u64, centre: Pos, rayon: f32) 
     centre.offset([r * angle.cos(), r * angle.sin()])
 }
 
+/// Un coup de tir indirect qui part : d'une pièce d'artillerie, ou du canon d'un navire.
+pub struct CoupIndirect<'a> {
+    /// Numéro du tireur.
+    pub tireur: u32,
+    /// Où il est.
+    pub de: Pos,
+    /// Son arme.
+    pub arme: (IdArme, &'a TypeArme),
+    /// Munition tirée (indice dans celles de l'arme).
+    pub munition: usize,
+    /// Coups tirés par cette arme, avec celui-ci.
+    pub total: u64,
+}
+
+impl CoupIndirect<'_> {
+    /// L'obus part vers `vise` : il vole, éclate et s'entend comme une bombe ([`crate::frappes`]).
+    pub fn partir(
+        &self,
+        vise: Pos,
+        largages: &mut MessageWriter<crate::frappes::Largage>,
+        tirs: &mut MessageWriter<TirEffectue>,
+    ) {
+        let Some(bombe) = self.arme.1.munitions.get(self.munition).and_then(|x| x.obus) else { return };
+        largages.write(crate::frappes::Largage {
+            aeronef: self.tireur,
+            bombe,
+            de: self.de,
+            hauteur: 0.0,
+            vise,
+            rang: (self.total & 0xFFFF) as u16,
+            balistique: true,
+        });
+        // Départ du coup : bruit à la pièce ; le tir vu va de la pièce vers sa cible, à 100 m.
+        let v = self.de.vector_to(vise);
+        let d = v[0].hypot(v[1]).max(1.0);
+        tirs.write(TirEffectue {
+            de: self.de,
+            bruit: self.arme.1.portee_bruit,
+            vers: self.de.offset([v[0] / d * 100.0, v[1] / d * 100.0]),
+            abat: false,
+            arme: self.arme.0,
+            munition: self.munition as u8,
+            hauteur: 0.0,
+        });
+    }
+
+    /// Temps (s) avant le coup suivant : la cadence de l'arme, ou sa recharge au bout du chargeur.
+    pub fn delai(&self, graine: u64, sel: u32, t: u64) -> f32 {
+        let arme = self.arme.1;
+        if self.total.is_multiple_of(u64::from(arme.chargeur)) {
+            arme.rechargement * entre(graine, sel, t, 5 ^ self.total << 8, [0.85, 1.25])
+        } else {
+            arme.intervalle
+        }
+    }
+}
+
 /// L'arme à tir indirect d'un type d'unité, sa première : (rang dans ses armes, arme).
 pub fn arme_indirecte(catalogue: &Catalogue, genre: crate::catalogue::IdUnite) -> Option<(usize, &TypeArme)> {
     let ty = catalogue.unite(genre)?;
@@ -1046,8 +1103,12 @@ pub fn arme_indirecte(catalogue: &Catalogue, genre: crate::catalogue::IdUnite) -
 /// Une unité du type `genre`, en `de`, peut tirer une mission de feu sur `centre` : elle a une arme à
 /// tir indirect, et le point est entre ses portées.
 pub fn a_portee_de_mission(catalogue: &Catalogue, genre: crate::catalogue::IdUnite, de: Pos, centre: Pos) -> bool {
-    let tir = arme_indirecte(catalogue, genre).and_then(|(_, a)| a.indirect);
-    tir.is_some_and(|t| (t.portee_min..=t.portee_max).contains(&de.distance(centre)))
+    arme_indirecte(catalogue, genre).is_some_and(|(_, a)| porte_jusqu_a(a, de, centre))
+}
+
+/// Cette arme tire en indirect, et `centre` est entre ses portées depuis `de`.
+pub fn porte_jusqu_a(arme: &TypeArme, de: Pos, centre: Pos) -> bool {
+    arme.indirect.is_some_and(|t| (t.portee_min..=t.portee_max).contains(&de.distance(centre)))
 }
 
 /// Missions de feu (artillerie) : unités par numéro croissant. Mise en batterie depuis
@@ -1091,40 +1152,17 @@ pub fn tirer_indirect(
             }
             continue;
         }
-        let Some(obus) = arme.munitions.get(mi).and_then(|x| x.obus) else { continue };
+        if arme.munitions.get(mi).is_none_or(|x| x.obus.is_none()) {
+            continue;
+        }
         let vise = point_vise(graine, u.numero, e.total, centre, rayon);
-        let n = u.numero ^ (k as u32) << 24;
         let e = &mut feu.armes[k];
         e.munitions[mi] -= 1;
         e.total += 1;
         e.dernier = t.max(1);
-        e.attente = attente
-            + if e.total.is_multiple_of(u64::from(arme.chargeur)) {
-                arme.rechargement * entre(graine, n, t, 5 ^ e.total << 8, [0.85, 1.25])
-            } else {
-                arme.intervalle
-            };
-        largages.write(crate::frappes::Largage {
-            aeronef: u.numero,
-            bombe: obus,
-            de: m.pos,
-            hauteur: 0.0,
-            vise,
-            rang: (e.total & 0xFFFF) as u16,
-            balistique: true,
-        });
-        // Départ du coup : bruit à la pièce ; le tir vu va de la pièce vers sa cible, à 100 m.
-        let v = m.pos.vector_to(vise);
-        let d = v[0].hypot(v[1]).max(1.0);
-        tirs.write(TirEffectue {
-            de: m.pos,
-            bruit: arme.portee_bruit,
-            vers: m.pos.offset([v[0] / d * 100.0, v[1] / d * 100.0]),
-            abat: false,
-            arme: dot.arme,
-            munition: mi as u8,
-            hauteur: 0.0,
-        });
+        let coup = CoupIndirect { tireur: u.numero, de: m.pos, arme: (dot.arme, arme), munition: mi, total: e.total };
+        e.attente = attente + coup.delai(graine, u.numero ^ (k as u32) << 24, t);
+        coup.partir(vise, &mut largages, &mut tirs);
         let reste = coups - 1;
         *ordre = if reste == 0 {
             super::Ordre::Tenir

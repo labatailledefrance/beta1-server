@@ -18,3 +18,9 @@ chargement = 600.0
 charge = 60000.0
 portee_bruit = 1500.0
 modele = "ctm"
+
+# Environ 1 500 km d'autonomie ; plein fait bord à bord d'un navire (hypothèse, D-06).
+[navire.propulsion]
+carburant = "f-76"
+reservoir = 6000.0
+consommation = 4.0

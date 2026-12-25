@@ -45,6 +45,12 @@ pub(super) fn compiler<'a>(
         }
         noms.push(nom);
         let stocks = quantites((ressources, chemin), &n.stocks, &format!("navires[{k}].stocks"), erreurs);
+        let masse: f32 = stocks.iter().map(|&(r, q)| ressources[usize::from(r.0)].masse * q).sum();
+        if masse > navires[i].charge {
+            let (porte, place) = (masse / 1000.0, navires[i].charge / 1000.0);
+            let m = format!("navires[{k}].stocks : {porte:.0} t pour {place:.0} t de cales (« {} »)", n.genre);
+            erreurs.ajouter(chemin, m);
+        }
         let aviation = quantites((ressources, chemin), &n.aviation, &format!("navires[{k}].aviation"), erreurs);
         if !aviation.is_empty() && navires[i].pont.is_none() {
             erreurs.ajouter(chemin, format!("navires[{k}].aviation : « {} » n'a pas de pont d'envol", n.genre));

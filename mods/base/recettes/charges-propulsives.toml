@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Charges modulaires des CAESAR.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "nitrocellulose-poudres-et-propergols" = 500.0, "produits-chimiques-et-electronique" = 20.0 }
+produits = { "charges-propulsives" = 200.0 }
+duree = 60.0

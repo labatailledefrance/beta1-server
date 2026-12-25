@@ -13,4 +13,12 @@ largeur = 31.0
 passagers = 2400
 vehicules = 180
 portee_bruit = 3000.0
+# Ses garages, sans leurs véhicules.
+charge = 2000000.0
 modele = "ferry"
+
+# Plus rapide, donc plus gourmand : environ 12 000 km d'autonomie (hypothèse, D-06).
+[navire.propulsion]
+carburant = "f-76"
+reservoir = 1200000.0
+consommation = 100.0

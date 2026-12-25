@@ -11,11 +11,11 @@
 //!   frapper le point ([`FrappeAutorisee`]) ; il décolle, tire à portée et rentre. Aucun autre
 //!   ordre ne le fait tirer : un ordre de frappe ordinaire est refusé à un avion armé ainsi.
 //! - **Tir de M51** d'un SNLE (invisible, en patrouille) : une cible par tête (MIRV). Il faut le
-//!   CTM (lieu de catégorie `ctm`) tenu, à la demande comme au vote acquis : une garnison du génie
-//!   dans son emprise et du carburant pour ses groupes électrogènes aux dépôts de l'emprise (pris
-//!   par la transmission) : l'électricité des régions (G-04) n'est pas encore simulée. Acquis, l'ordre est transmis, puis le missile vole un temps fixe ; les
-//!   têtes arrivent à l'écart du catalogue. Tout est fixé au vote : les tirs nucléaires partent
-//!   aussitôt ([`crate::explosions`]), chacun à son tick ; un tir ordonné part même si le CTM tombe.
+//!   CTM (lieu de catégorie `ctm`) en service, à la demande comme au vote acquis : une garnison du génie
+//!   dans son emprise, et du courant, de sa région ou de ses groupes électrogènes ([`crate::energie`]).
+//!   Acquis, l'ordre est transmis, puis le missile vole un temps fixe ; les têtes arrivent à l'écart du
+//!   catalogue. Tout est fixé au vote : les tirs nucléaires partent aussitôt ([`crate::explosions`]),
+//!   chacun à son tick ; un tir ordonné part même si le CTM tombe.
 //!
 //! Les votes ne sont pas sauvés : une reprise les perd (les adresses ne sont gardées que le temps
 //! du vote). Les missiles et les tirs en cours le sont.
@@ -32,10 +32,10 @@ use beta1_common::protocol::{Demande, EtatDissuasion, EtatVote, RefusDemande, Ti
 use crate::aeronefs::{Aeronef, Emport};
 use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
+use crate::energie::Courant;
 use crate::etat::{Inscrire, Rang, Sauver, Section, lire};
 use crate::explosions::Tir;
-use crate::lieux::{Lieux, Tenue};
-use crate::logistique::Depot;
+use crate::lieux::Lieux;
 
 /// Durée d'un vote (s, H-04).
 pub const DUREE_VOTE: f32 = 120.0;
@@ -43,8 +43,6 @@ pub const DUREE_VOTE: f32 = 120.0;
 const MONTRE: f32 = 30.0;
 /// Votes ouverts au plus à la fois.
 pub const VOTES_OUVERTS: usize = 4;
-/// Numéro du demandeur du carburant du CTM à la logistique (aucune unité ne l'a).
-pub const DEMANDEUR_CTM: u32 = u32::MAX;
 /// Période de la mise à jour de l'état du CTM (ticks) : 1 s.
 const PERIODE: u64 = crate::app::secondes(1);
 
@@ -160,8 +158,8 @@ pub struct Dissuasion {
     pub ctm: Option<Pos>,
     /// Garnison dans son emprise, à la dernière mise à jour.
     pub garnison: u16,
-    /// Carburant aux dépôts de son emprise, à la dernière mise à jour.
-    pub carburant: f32,
+    /// Il est en service (tenu, alimenté), à la dernière mise à jour.
+    pub courant: bool,
     /// Change à chaque changement (le réseau le suit).
     pub version: u64,
 }
@@ -172,7 +170,7 @@ impl Dissuasion {
         EtatDissuasion {
             ctm: self.ctm,
             garnison: self.garnison,
-            carburant: self.carburant,
+            courant: self.courant,
             missiles: self.missiles.clone(),
             tirs: self
                 .tirs
@@ -247,51 +245,27 @@ fn le_ctm(lieux: &Lieux) -> Option<(u32, Pos)> {
     lieux.de("ctm").next()
 }
 
-/// Rayon de l'emprise du CTM : ses groupes électrogènes y puisent leur gazole.
-fn rayon_ctm(catalogue: &Catalogue, lieux: &Lieux) -> f32 {
-    le_ctm(lieux).and_then(|(k, _)| lieux.genre(catalogue, k)).map_or(0.0, |t| t.rayon)
-}
-
-/// Garnison et carburant du CTM, une fois par seconde.
-fn tenir_ctm(
-    (tick, catalogue): (Res<Tick>, Res<Catalogue>),
-    tenue: Tenue,
-    depots: Query<&Depot>,
-    mut d: ResMut<Dissuasion>,
-) {
+/// Garnison et courant du CTM, une fois par seconde.
+fn tenir_ctm(tick: Res<Tick>, courant: Courant, mut d: ResMut<Dissuasion>) {
     if !tick.0.is_multiple_of(PERIODE) {
         return;
     }
-    let Some((k, ctm)) = le_ctm(&tenue.lieux) else { return };
-    let Some(regles) = regles_ctm(&catalogue) else { return };
-    let garnison = tenue.garnison(k);
-    let rayon = rayon_ctm(&catalogue, &tenue.lieux);
-    let carburant = depots
-        .iter()
-        .filter(|x| x.libre && x.navire.is_none() && x.pos.distance(ctm) <= rayon)
-        .map(|x| x.disponible(regles.carburant))
-        .sum::<f32>();
-    if d.garnison != garnison || (d.carburant - carburant).abs() > 0.5 {
-        d.garnison = garnison;
-        d.carburant = carburant;
+    let Some((k, _)) = le_ctm(&courant.tenue.lieux) else { return };
+    let etat = (courant.tenue.garnison(k), courant.en_service(k));
+    if (d.garnison, d.courant) != etat {
+        (d.garnison, d.courant) = etat;
         d.version = tick.0;
     }
 }
 
-/// Règles du CTM : celles du premier missile balistique du catalogue.
-fn regles_ctm(catalogue: &Catalogue) -> Option<&beta1_common::catalogue::ReglesCtm> {
-    catalogue.bombes().iter().find_map(|b| b.nucleaire.as_ref()?.balistique.as_ref()).map(|b| &b.ctm)
-}
-
-/// Le CTM peut-il transmettre un ordre de tir de ce missile ?
-fn ctm_tenu(d: &Dissuasion, tenue: &Tenue, n: &ArmeNucleaire) -> Result<(), RefusDemande> {
-    let Some(b) = &n.balistique else { return Err(RefusDemande::SansMissile) };
-    let Some((k, _)) = le_ctm(&tenue.lieux) else { return Err(RefusDemande::SansCtm) };
-    if !tenue.tenu(k) {
+/// Le CTM peut-il transmettre un ordre de tir ?
+fn ctm_en_service(courant: &Courant) -> Result<(), RefusDemande> {
+    let Some((k, _)) = le_ctm(&courant.tenue.lieux) else { return Err(RefusDemande::SansCtm) };
+    if !courant.tenue.tenu(k) {
         return Err(RefusDemande::CtmSansGarnison);
     }
-    if d.carburant < b.ctm.consommation {
-        return Err(RefusDemande::CtmSansCarburant);
+    if !courant.alimente(k) {
+        return Err(RefusDemande::CtmSansCourant);
     }
     Ok(())
 }
@@ -321,7 +295,7 @@ fn traiter(
     catalogue: Res<Catalogue>,
     scenario: Res<ScenarioEnCours>,
     donnees: Res<crate::tiles::Donnees>,
-    (d, tenue): (Res<Dissuasion>, Tenue),
+    (d, courant): (Res<Dissuasion>, Courant),
     aeronefs: Query<(&Aeronef, &Emport)>,
     mut lues: MessageReader<RequeteRecue>,
     mut votes: ResMut<Votes>,
@@ -366,7 +340,8 @@ fn traiter(
                             Some((_, n)) if cibles.len() != usize::from(n.tetes) => Err(RefusDemande::Cibles),
                             Some(_) if !cibles.iter().all(|c| dans_le_monde(*c)) => Err(RefusDemande::HorsMonde),
                             Some(_) if deja => Err(RefusDemande::DejaEnVote),
-                            Some((_, n)) => ctm_tenu(&d, &tenue, n),
+                            Some((_, n)) if n.balistique.is_none() => Err(RefusDemande::SansMissile),
+                            Some(_) => ctm_en_service(&courant),
                         }
                     }
                 };
@@ -397,13 +372,12 @@ fn clore(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     scenario: Res<ScenarioEnCours>,
-    (votants, tenue): (Res<Votants>, Tenue),
+    (votants, courant): (Res<Votants>, Courant),
     aeronefs: Query<(&Aeronef, &Emport)>,
     mut votes: ResMut<Votes>,
     mut d: ResMut<Dissuasion>,
     mut frappes: MessageWriter<FrappeAutorisee>,
     mut tirs: MessageWriter<Tir>,
-    mut demandes: MessageWriter<crate::logistique::Demande>,
 ) {
     let garde = (MONTRE / DT) as u64;
     let avant = votes.liste.len();
@@ -431,7 +405,7 @@ fn clore(
                 Demande::TirBalistique { snle, cibles } => {
                     let reste = d.missiles.get(usize::from(*snle)).copied().unwrap_or(0);
                     match missile(&catalogue, &scenario, *snle) {
-                        Some((bombe, n)) if reste > 0 && ctm_tenu(&d, &tenue, n).is_ok() => {
+                        Some((bombe, n)) if reste > 0 && ctm_en_service(&courant).is_ok() => {
                             let Some(b) = &n.balistique else { continue };
                             let depart = tick.0 + (b.transmission / DT).round() as u64;
                             let arrivee = depart + (b.vol / DT).round().max(1.0) as u64;
@@ -440,16 +414,6 @@ fn clore(
                                 let quand = arrivee + k as u64 * ecart;
                                 let id = beta1_common::rng::hash3(u64::from(*snle), quand, k as u64);
                                 tirs.write(Tir { pos: *c, bombe, tick: quand, id });
-                            }
-                            // Les groupes électrogènes du CTM : le carburant de la transmission.
-                            if let Some(ctm) = d.ctm {
-                                demandes.write(crate::logistique::Demande {
-                                    demandeur: crate::logistique::Demandeur::Unite(DEMANDEUR_CTM),
-                                    pos: ctm,
-                                    ressource: b.ctm.carburant,
-                                    quantite: b.ctm.consommation,
-                                    portee: rayon_ctm(&catalogue, &tenue.lieux),
-                                });
                             }
                             d.missiles[usize::from(*snle)] = reste - 1;
                             d.tirs.push(TirBalistique { snle: *snle, cibles: cibles.clone(), depart, arrivee, ecart });

@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+# Usine de blindés (LOCATIONS, usines d'armement ; A-09) : pièces, chenilles et tubes, pas encore de véhicules
+# neufs. Consommation de ses groupes : hypothèse.
+[lieu]
+categorie = "armement"
+noms = [
+  "arquus",
+  "knds france roanne",
+  "knds france saint-chamond",
+  "knds france tulle",
+]
+rayon = 500.0
+garnison = 10
+unites = ["sapeur", "ouvrier"]
+recettes = ["chenilles", "pieces-detachees", "tubes-de-canon"]
+
+[lieu.groupes]
+ressource = "gazole-routier"
+par_heure = 300.0

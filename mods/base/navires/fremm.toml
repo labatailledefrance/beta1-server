@@ -1,0 +1,29 @@
+#:schema ../../../schema/objet.schema.json
+# FREMM, frégate multimissions, classe Aquitaine (documentation/game-elements/units/naval/fremm.md). Son canon
+# appuie les troupes à terre ; ni missiles, ni torpilles : ils ne servent à rien contre des zombies. Valeurs
+# publiques approchées, toutes à vérifier (D-06).
+[navire]
+# Environ 27 nœuds.
+vitesse = 50.0
+virage = 2.0
+tirant_eau = 7.6
+longueur = 142.0
+largeur = 20.0
+portee_bruit = 2500.0
+modele = "fremm-asm"
+
+# Plateforme arrière, une place ; hauteur et place du modèle (beta1-assets, blender/fremm.py).
+[navire.pont]
+hauteur = 5.5
+spots = [[-58.5, 0.0]]
+
+# Environ 11 000 km d'autonomie (hypothèse, D-06).
+[navire.propulsion]
+carburant = "f-76"
+reservoir = 500000.0
+consommation = 45.0
+
+# Dotation : hypothèse (D-06).
+[navire.canon]
+arme = "canon-76"
+dotation = 400

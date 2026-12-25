@@ -1,9 +1,13 @@
 #:schema ../../../schema/objet.schema.json
-# Centre de transmissions de Rosnay (CTM) : il émet l'ordre de tir des SNLE s'il est tenu (G-05) ; le gazole
-# de ses groupes électrogènes est dans `bombes/m51.toml`.
+# Centre de transmissions de Rosnay (CTM) : il émet l'ordre de tir des SNLE s'il est tenu (G-05) et
+# alimenté (G-04). Consommation de ses groupes : hypothèse.
 [lieu]
 categorie = "ctm"
 rayon = 500.0
 # Le génie, militaire ou civil : la règle commune des lieux.
 garnison = 10
 unites = ["sapeur", "ouvrier"]
+
+[lieu.groupes]
+ressource = "gazole-routier"
+par_heure = 60.0

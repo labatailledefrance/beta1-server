@@ -34,7 +34,8 @@ use super::super::itineraires::{Cache, ItineraireInst};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::navigation::RouteMer;
-use crate::navires::{Navire, OrdreNavire};
+use crate::navires::traversee::Traversee;
+use crate::navires::{Navire, OrdreNavire, but_de_route};
 use crate::sante::Sante;
 use crate::unites::{Attelages, Etape, Feu, Intention, Mobile, Mordue, Ordre, Trajet, Unite};
 use crate::vehicules::{Avaries, Carburant, Passagers};
@@ -146,7 +147,7 @@ pub(super) fn voir_unites(
         Ref<Trajet>,
         Option<Ref<Sante>>,
     )>,
-    routes_mer: Query<(&Navire, Ref<OrdreNavire>, Ref<RouteMer>)>,
+    routes_mer: Query<(&Navire, Ref<OrdreNavire>, Ref<Traversee>, Ref<RouteMer>)>,
     mut cache: Local<Cache>,
     mut vue: ResMut<VueUnites>,
 ) {
@@ -192,10 +193,11 @@ pub(super) fn voir_unites(
     appliquer(vue, changees, &restees);
     // Routes des navires, montrées comme les itinéraires des unités.
     let mut navires: Vec<u32> = Vec::with_capacity(routes_mer.iter().len());
-    for (n, o, route) in &routes_mer {
+    for (n, o, traversee, route) in &routes_mer {
         navires.push(n.numero);
-        if vue.navires.binary_search(&n.numero).is_err() || o.is_changed() || route.is_changed() {
-            let but = crate::navires::but_de_route(&o, &route.0);
+        let change = o.is_changed() || traversee.is_changed() || route.is_changed();
+        if change || vue.navires.binary_search(&n.numero).is_err() {
+            let but = but_de_route(&o, &traversee, &route.0);
             let it = cache.itineraire(n.numero, but, &route.0);
             if vue.itineraires.get(&n.numero) != Some(&it) {
                 chemins.push((n.numero, it));
@@ -427,7 +429,7 @@ pub fn vue_complete(world: &mut World, cache: &mut Cache) -> (Vec<UniteVue>, Iti
         &Trajet,
         Option<&Sante>,
     )>();
-    let mut qn = world.query::<(&Navire, &OrdreNavire, &RouteMer)>();
+    let mut qn = world.query::<(&Navire, &OrdreNavire, &Traversee, &RouteMer)>();
     let c = Contexte {
         catalogue: world.resource::<Catalogue>(),
         avaries: world.resource::<Avaries>(),
@@ -444,8 +446,8 @@ pub fn vue_complete(world: &mut World, cache: &mut Cache) -> (Vec<UniteVue>, Iti
         chemins.insert(unite.numero, cache.itineraire(unite.numero, but, trajet));
     }
     vues.sort_unstable_by_key(|u| u.numero);
-    for (n, o, route) in qn.iter(world) {
-        let but = crate::navires::but_de_route(o, &route.0);
+    for (n, o, traversee, route) in qn.iter(world) {
+        let but = but_de_route(o, traversee, &route.0);
         chemins.insert(n.numero, cache.itineraire(n.numero, but, &route.0));
     }
     cache.garder(&chemins);

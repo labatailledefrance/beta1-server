@@ -240,7 +240,6 @@ mod tests {
             surface: 1.0,
             rayon: 1.0,
             debit: 1.0,
-            rayon_port: 1.0,
             marche: 1.0,
             detour: 1.0,
             privation: 0.0,

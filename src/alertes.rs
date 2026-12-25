@@ -34,6 +34,14 @@
 //! **Instruction finie** (G-06) : une formation neuve attend à son camp ; sur la première de ses unités,
 //! une minute.
 //!
+//! **Centrale en marche, lieu sans courant** (G-04) : la première [`NOUVELLE`] après sa mise en marche ; un lieu
+//! tenu qui ne sert pas, dans une région éteinte, tant que ses groupes électrogènes n'ont pas de carburant.
+//!
+//! **Usine arrêtée, arrivage** (A-09, G-03) : une usine tenue et alimentée, tant qu'une matière lui manque ; un
+//! port d'outre-mer, [`NOUVELLE`] après l'arrivage.
+//!
+//! **Fin de traversée** (G-01) : un navire est au large du territoire où il allait ; [`NOUVELLE`].
+//!
 //! **Vote ouvert, explosion nucléaire, pont détruit** (H-04, G-05, B-05) : le vote jusqu'à sa
 //! clôture, les deux autres [`NOUVELLE`] après l'événement.
 //!
@@ -61,9 +69,13 @@ use crate::colons::Colonies;
 use crate::constructions::Construction;
 use crate::constructions::vie::Detruites;
 use crate::dissuasion::Votes;
+use crate::energie::Courant;
 use crate::explosions::Nucleaires;
 use crate::logistique::Depot;
+use crate::navires::soutes::ACourt;
+use crate::navires::traversee::Arrives;
 use crate::poches::Poches;
+use crate::production::{Ports, Production};
 use crate::routes::Routes;
 use crate::routes::ponts::{Ponts, milieu, remettre};
 use crate::sante::{Blessure, Sante};
@@ -257,13 +269,16 @@ fn ranger(toutes: &mut Vec<AlerteVue>) {
     toutes.sort_unstable_by_key(|a| (a.unite, a.genre));
 }
 
+/// Un avion et ce qu'il fait de la piste.
+type PisteTenue = (&'static Aeronef, &'static Vol, &'static Avion);
+
 /// Relève les alertes, une fois par seconde.
 fn relever(
-    (tick, catalogue): (Res<Tick>, Res<Catalogue>),
+    (tick, catalogue, production, ports): (Res<Tick>, Res<Catalogue>, Res<Production>, Res<Ports>),
     (unites, avaries, surprises, flammes): (Query<EtatAlerte>, Res<Avaries>, Res<Surprises>, Res<Flammes>),
     (constructions, detruites, depots): (Query<&Construction>, Res<Detruites>, Query<&Depot>),
-    (avions, ordres): (Query<(&Aeronef, &Vol, &Avion)>, Query<&Ordre>),
-    (colonies, menaces, poches, sorties): (Res<Colonies>, Res<Menaces>, Res<Poches>, Res<Sorties>),
+    (avions, ordres, arrives, a_court): (Query<PisteTenue>, Query<&Ordre>, Arrives, ACourt),
+    (colonies, menaces, poches, sorties, courant): (Res<Colonies>, Res<Menaces>, Res<Poches>, Res<Sorties>, Courant),
     (votes, nucleaires, ponts, routes): (Res<Votes>, Res<Nucleaires>, Res<Ponts>, Res<Routes>),
     mut alertes: ResMut<Alertes>,
 ) {
@@ -278,6 +293,8 @@ fn relever(
     faits.extend(liste.iter().flat_map(|x| d_une_unite(&catalogue, &avaries, x)));
     let bloques = avions.iter().filter(|(_, _, av)| av.bloque);
     faits.extend(bloques.map(|(a, v, _)| (a.numero, GenreAlerte::PisteBloquee, v.pos)));
+    faits.extend(a_court.alertes());
+    faits.extend(arrives.recents(tick.0, NOUVELLE).map(|(n, p)| (n, GenreAlerte::FinDeTraversee, p)));
     faits.extend(des_constructions(tick.0, constructions.iter(), &detruites));
     faits.extend(des_fosses(&depots, &ordres));
     faits.extend(menaces.0.iter().map(|(commune, p)| (*commune, GenreAlerte::ColonieMenacee, *p)));
@@ -285,6 +302,12 @@ fn relever(
     let preavis = catalogue.colons().map_or(0, |c| ticks_de(c.preavis));
     faits.extend(poches.a_bout(tick.0, preavis).map(|(rang, p)| (rang, GenreAlerte::PocheABout, p)));
     faits.extend(sorties.recentes(tick.0).map(|(unite, p)| (unite, GenreAlerte::InstructionFinie, p)));
+    faits.extend(courant.demarrees(tick.0, NOUVELLE).map(|(k, p)| (k, GenreAlerte::CentraleEnMarche, p)));
+    faits.extend(courant.eteints().map(|(k, p)| (k, GenreAlerte::LieuSansCourant, p)));
+    let lieux = &courant.tenue.lieux;
+    faits.extend(production.arretes(lieux).map(|(k, p)| (k, GenreAlerte::UsineArretee, p)));
+    let arrivages = ports.recents(tick.0, NOUVELLE).filter_map(|k| Some((k, lieux.position(k)?)));
+    faits.extend(arrivages.map(|(k, p)| (k, GenreAlerte::Arrivage, p)));
     faits.extend(nouvelles(tick.0, &votes, &nucleaires, &ponts, &routes));
     let avant = &alertes.liste;
     let vue = |(unite, genre, pos): Fait| match avant.binary_search_by_key(&(unite, genre), |a| (a.unite, a.genre)) {

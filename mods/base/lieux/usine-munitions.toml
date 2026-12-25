@@ -1,0 +1,17 @@
+#:schema ../../../schema/objet.schema.json
+# Usine de munitions (LOCATIONS, usines d'armement) : toutes celles de sa famille, production adaptée comprise
+# (A-09). Consommation de ses groupes : hypothèse.
+[lieu]
+categorie = "armement"
+noms = [
+  "knds france la chapelle-saint-ursin",
+  "knds france tarbes",
+]
+rayon = 500.0
+garnison = 10
+unites = ["sapeur", "ouvrier"]
+recettes = ["cartouche-12-7x99", "cartouche-5-56x45", "cartouche-7-62x51", "cartouche-calibre-12", "grenades-a-fragmentation", "laiton", "obus-120-explosif", "obus-155-explosif", "obus-25x137-explosif", "obus-40-cta", "obus-76", "obus-mortier-120-explosif", "obus-mortier-81-explosif"]
+
+[lieu.groupes]
+ressource = "gazole-routier"
+par_heure = 300.0

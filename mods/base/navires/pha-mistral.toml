@@ -2,7 +2,7 @@
 # PHA classe Mistral, porte-hélicoptères amphibie
 # (documentation/game-elements/units/naval/pha-mistral.md).
 # Version minimale : navigation, unités et engins de débarquement à bord, pont d'envol ;
-# ni hangar, ni armes, ni carburant. Valeurs publiques approchées, toutes à vérifier (D-06).
+# ni hangar, ni armes. Valeurs publiques approchées, toutes à vérifier (D-06).
 [navire]
 # Environ 19 nœuds.
 vitesse = 35.0
@@ -15,6 +15,8 @@ passagers = 450
 vehicules = 60
 # Radier : deux EDA-R, ou quatre EDA-S ou CTM (compté sans distinguer leur taille).
 embarcations = 4
+# Soutes et hangar, pour du fret ou les stocks de la force qu'il porte (hypothèse, D-06).
+charge = 500000.0
 portee_bruit = 3000.0
 modele = "pha-mistral"
 
@@ -24,3 +26,9 @@ modele = "pha-mistral"
 [navire.pont]
 hauteur = 22.0
 spots = [[84.0, 0.0], [53.0, 7.0], [22.0, 7.0], [-9.0, 7.0], [-40.0, 7.0], [-72.0, 0.0]]
+
+# Environ 20 000 km d'autonomie ; réservoir et consommation : hypothèses (D-06).
+[navire.propulsion]
+carburant = "f-76"
+reservoir = 1000000.0
+consommation = 50.0
