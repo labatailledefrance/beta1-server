@@ -1,0 +1,9 @@
+#:schema ../../../schema/objet.schema.json
+# Panneau « sens interdit » (B1, C-09), au bout d'une rue à sens unique, face à qui y entrerait.
+[mobilier]
+modele = "panneau-sens-interdit"
+recul = 1.0
+
+[mobilier.signal]
+sorte = "sens_interdit"
+avance = 0.5

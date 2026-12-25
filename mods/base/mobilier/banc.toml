@@ -1,0 +1,13 @@
+#:schema ../../../schema/objet.schema.json
+# Banc public (G-06), tourné vers la rue.
+[mobilier]
+modele = "banc"
+face = 270
+recul = 1.8
+part = 60
+
+[mobilier.rue]
+ecart = 140.0
+largeur_min = 4.0
+deux_cotes = 9.0
+importance = 5

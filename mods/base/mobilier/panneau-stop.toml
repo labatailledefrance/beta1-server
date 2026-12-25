@@ -1,0 +1,9 @@
+#:schema ../../../schema/objet.schema.json
+# Panneau STOP (AB4, C-09), à la ligne de STOP des tiles.
+[mobilier]
+modele = "panneau-stop"
+recul = 1.0
+
+[mobilier.signal]
+sorte = "stop"
+avance = 0.5

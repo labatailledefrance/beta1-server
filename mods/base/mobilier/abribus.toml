@@ -1,0 +1,14 @@
+#:schema ../../../schema/objet.schema.json
+# Abribus (G-06), ouvert vers la chaussée, des deux côtés des rues qui portent une ligne : la BD TOPO ne
+# dit pas lesquelles, l'importance de la rue en tient lieu.
+[mobilier]
+modele = "abribus"
+face = 270
+recul = 1.8
+part = 60
+
+[mobilier.rue]
+ecart = 450.0
+largeur_min = 5.0
+deux_cotes = 0.0
+importance = 4

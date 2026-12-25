@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Panneau de direction (C-09), en agglomération, avant les carrefours des grandes rues ; seulement à
+# quelques-uns.
+[mobilier]
+modele = "panneau-direction"
+recul = 1.9
+part = 30
+
+[mobilier.signal]
+sorte = "direction"
+avance = 22.0

@@ -1,0 +1,12 @@
+#:schema ../../../schema/objet.schema.json
+# Lampadaire (G-06) : sa crosse au-dessus de la chaussée. D'un seul côté dans une rue ordinaire, des
+# deux sur un boulevard. Écarts courants en ville, à juger à l'écran.
+[mobilier]
+modele = "lampadaire"
+recul = 1.0
+
+[mobilier.rue]
+ecart = 30.0
+largeur_min = 3.5
+deux_cotes = 9.0
+importance = 5
