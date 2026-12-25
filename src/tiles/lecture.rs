@@ -19,14 +19,13 @@ use std::sync::Arc;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::tasks::IoTaskPool;
 
 use beta1_common::codec::Reader;
 use beta1_common::geo::TileId;
 
 use super::{
-    Bloquer, Chargement, DELAI_ACTIVATION, Debloquer, Donnees, Gravats, PontsTombes, Terrain, TileActive, TilesActives,
-    a_la_maree, autour, charger,
+    Bloquer, Chargement, DELAI_ACTIVATION, Debloquer, Donnees, Gravats, Lecteur, PontsTombes, Terrain, TileActive,
+    TilesActives, a_la_maree, autour,
 };
 use crate::app::Tick;
 use crate::etat::{Section, lire};
@@ -94,15 +93,9 @@ impl TerrainsLus {
     pub(super) fn tous_mut(&mut self) -> impl Iterator<Item = (TileId, &mut Arc<Terrain>)> {
         self.lus.iter_mut().map(|(t, l)| (*t, &mut l.terrain))
     }
-    /// Ferme des cases d'un terrain relu à la reprise d'un instantané (constructions bâties).
-    pub fn refermer(&mut self, t: TileId, cases: &[u32], obstacle: super::terrain::Obstacle) {
-        self.changer(t, |x| x.fermer(cases, obstacle));
-    }
-    /// Lance la lecture de `t`, en service au tick `pret_au`.
-    fn lancer(&mut self, donnees: &Donnees, t: TileId, pret_au: u64) {
-        let publication = donnees.0.clone();
-        let tache = IoTaskPool::get().spawn(async move { charger(publication.as_deref(), t) });
-        self.lectures.insert(t, Chargement { pret_au, tache });
+    /// Rend des cases d'un terrain relu à la reprise d'un instantané à ce que les constructions bâties y font.
+    pub fn refermer(&mut self, t: TileId, cases: &[u32], par: super::Fermeture) {
+        self.changer(t, |x| par.appliquer(x, cases));
     }
 }
 
@@ -148,7 +141,7 @@ impl Terrains<'_, '_> {
 /// ceux que plus rien ne demande et ceux dont la tile est devenue active.
 pub(super) fn demander(
     tick: Res<Tick>,
-    donnees: Res<Donnees>,
+    lecteur: Res<Lecteur>,
     actives: Res<TilesActives>,
     mut lus: ResMut<TerrainsLus>,
     mut demandes: MessageReader<LireTile>,
@@ -157,7 +150,7 @@ pub(super) fn demander(
         if let Some(l) = lus.lus.get_mut(&t) {
             l.requis = tick.0;
         } else if !actives.0.contains_key(&t) && !lus.connu(t) && lus.places() > 0 {
-            lus.lancer(&donnees, t, tick.0 + DELAI_ACTIVATION);
+            lus.lectures.insert(t, lecteur.lancer(t, tick.0 + DELAI_ACTIVATION));
         }
     }
     if !lus.lus.is_empty() {
@@ -175,13 +168,13 @@ pub(super) fn bloquer(
     mut deja: MessageReader<FermerLu>,
 ) {
     for FermerLu(b) in deja.read() {
-        lus.changer(b.tile, |x| b.appliquer(x));
+        lus.changer(b.tile, |x| b.par.appliquer(x, &b.cases));
     }
     for d in disparues.read() {
         lus.changer(d.tile, |x| d.appliquer(x));
     }
     for b in baties.read() {
-        lus.changer(b.tile, |x| b.appliquer(x));
+        lus.changer(b.tile, |x| b.par.appliquer(x, &b.cases));
     }
 }
 
@@ -227,17 +220,17 @@ pub(super) fn relever(lus: Res<TerrainsLus>) -> Section {
 /// Relit tout de suite les terrains de l'instantané, relance les lectures pour le même tick. La
 /// marée revient au premier tick, les constructions à leur propre reprise.
 pub(super) fn reprendre(world: &mut World, r: &mut Reader) -> Result<(), String> {
-    let donnees = world.resource::<Donnees>().clone();
+    let lecteur = world.resource::<Lecteur>().clone();
     let (lus, lectures) = lire::<(Vec<(TileId, u64, u64)>, Vec<(TileId, u64)>)>(r)?;
     let mut repris = TerrainsLus::default();
     for (t, depuis, requis) in lus {
-        let mut terrain = charger(donnees.0.as_deref(), t)?;
+        let mut terrain = lecteur.lire(t)?;
         terrain.ponts_detruits(&world.resource::<PontsTombes>().0);
         world.resource::<Gravats>().poser(&mut terrain);
         repris.lus.insert(t, Lu { terrain: Arc::new(terrain), depuis, requis });
     }
     for (t, pret_au) in lectures {
-        repris.lancer(&donnees, t, pret_au);
+        repris.lectures.insert(t, lecteur.lancer(t, pret_au));
     }
     world.insert_resource(repris);
     Ok(())

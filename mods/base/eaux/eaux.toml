@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Cours d'eau (A-08, SYSTEMES.md, monde) : un seul objet de ce genre. Hypothèses, à régler en tests de
+# jeu (D-06).
+[eaux]
+# m : un fossé, un ruisseau, une petite rivière. Au-delà, il faut un pont.
+gue = 6.0
+# On y avance à moins de la moitié de son allure.
+allure = 0.4

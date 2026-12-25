@@ -212,6 +212,19 @@
       ]
     },
     {
+      "description": "Règles des cours d'eau (A-08) : un objet de ce genre au plus ; sans lui, toute eau douce se passe à\ngué, sans ralentir.",
+      "type": "object",
+      "properties": {
+        "eaux": {
+          "$ref": "#/$defs/Eaux"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "eaux"
+      ]
+    },
+    {
       "description": "Règles des colons (A-15) : un objet de ce genre, dès qu'un navire d'un scénario en embarque.",
       "type": "object",
       "properties": {
@@ -1753,6 +1766,17 @@
             }
           ]
         },
+        "pont": {
+          "description": "Pont du génie (A-08) : il se pose par-dessus l'eau, et on le franchit (`franchissable`) ; un seul\nniveau.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PontConstruction"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "portee_materiaux": {
           "description": "Distance (m) sous laquelle le chantier prend ses matériaux à un dépôt, ou à un véhicule\nlogistique à l'arrêt, même hors de son rayon : les bâtisseurs les portent. 300 m par défaut.",
           "type": "number",
@@ -2076,6 +2100,31 @@
             "minimum": 0
           }
         }
+      ]
+    },
+    "Eaux": {
+      "description": "Règles des cours d'eau : les étroits se passent à gué, les autres arrêtent les humains et les\nvéhicules, pas les zombies, qui marchent au fond.",
+      "type": "object",
+      "properties": {
+        "allure": {
+          "description": "Allure de qui le passe, en part de sa vitesse.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.01
+        },
+        "gue": {
+          "description": "Largeur au plus d'un cours d'eau qui se passe à gué (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "gue",
+        "allure"
       ]
     },
     "Echelon": {
@@ -5634,6 +5683,21 @@
         "stocks"
       ]
     },
+    "PontConstruction": {
+      "description": "Ce qui porte un pont du génie (A-08).",
+      "oneOf": [
+        {
+          "description": "D'un seul tenant, posé sur la terre par ses deux bouts.",
+          "type": "string",
+          "const": "assaut"
+        },
+        {
+          "description": "Des modules bout à bout, depuis la berge, sur l'eau douce.",
+          "type": "string",
+          "const": "flottant"
+        }
+      ]
+    },
     "PontEnvol": {
       "description": "Pont d'envol d'un navire : des spots d'appontage, un hélicoptère chacun.",
       "type": "object",
@@ -7196,6 +7260,15 @@
               "type": "null"
             }
           ]
+        },
+        "dotation": {
+          "description": "Ce que son fret porte à son entrée en jeu : quantité par ressource (identifiant d'un objet `ressource`) ; la\ntravure d'un poseur de pont.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          },
+          "default": {}
         },
         "ecart": {
           "description": "Écart entre deux véhicules d'une formation, ou au déploiement (m) ; 12 par défaut.",

@@ -1,5 +1,5 @@
 //! Véhicules du catalogue compilés : ce que leur motorisation prend à d'autres objets (carburant,
-//! catégorie de blindage, classes qu'un dépanneur remorque), par indice.
+//! catégorie de blindage, classes qu'un dépanneur remorque, fret qu'il porte en entrant en jeu), par indice.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -32,6 +32,10 @@ pub(super) fn motorisation(
         cout.push((id_ressource(ressources, r, "reparation.cout", fichier, erreurs)?, q as f32));
     }
     let reparation = Reparation { cout, duree: (b.reparation.duree * 60.0) as f32 };
+    let mut dotation = Vec::with_capacity(v.dotation.len());
+    for (r, &q) in &v.dotation {
+        dotation.push((id_ressource(ressources, r, "vehicule.dotation", chemin, erreurs)?, q as f32));
+    }
     let depannage = match &v.depannage {
         None => None,
         Some(d) => {
@@ -46,5 +50,5 @@ pub(super) fn motorisation(
             Some(d.compiler(classes))
         }
     };
-    Some(v.compiler(carburant?, b.seuils.map(|x| x as f32), depannage, reparation))
+    Some(v.compiler(carburant?, b.seuils.map(|x| x as f32), depannage, (reparation, dotation)))
 }

@@ -564,6 +564,23 @@ fn mod_introuvable() {
     refuse(&d, &["base"], "lecture impossible");
 }
 
+/// Cours d'eau et ponts du génie (A-08) : les règles de `base`, et le chargement avec lequel leurs véhicules partent.
+#[test]
+fn eaux_et_ponts_du_genie() {
+    let c = charger(&mods_du_depot(), &["base"]).unwrap();
+    assert!(c.eaux().is_some_and(|e| e.gue > 0.0 && e.allure > 0.0 && e.allure < 1.0));
+    for (vehicule, pont) in [("sprat", "pont-assaut"), ("pfm", "pont-flottant")] {
+        let u = c.id_unite(vehicule).unwrap();
+        let v = c.unite(u).unwrap().vehicule.as_ref().unwrap();
+        let p = c.construction(c.id_construction(pont).unwrap()).unwrap();
+        assert!(p.pont.is_some() && p.batie_par(u, None) && p.solidite.recuperation == 1.0, "{pont}");
+        assert_eq!(v.dotation, p.cout, "un {vehicule} part avec un {pont}");
+        // Il l'emporte, et en vient seul à bout.
+        let masse: f32 = v.dotation.iter().map(|&(r, q)| c.ressource(r).unwrap().masse * q).sum();
+        assert!(masse <= v.fret.unwrap().masse && c.unite(u).unwrap().bras() >= p.batisseurs_min, "{vehicule}");
+    }
+}
+
 #[test]
 fn sante_regiments_et_reaffectation() {
     let d = dossier();

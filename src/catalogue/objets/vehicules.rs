@@ -162,6 +162,10 @@ pub struct Vehicule {
     /// munitions de ses armes.
     #[serde(default)]
     pub fret: Option<Fret>,
+    /// Ce que son fret porte à son entrée en jeu : quantité par ressource (identifiant d'un objet `ressource`) ; la
+    /// travure d'un poseur de pont.
+    #[serde(default)]
+    pub dotation: BTreeMap<String, f64>,
     /// Dépanneur : il remorque les véhicules immobilisés ; absent : il n'en est pas un.
     #[serde(default)]
     pub depannage: Option<DepannageVehicule>,
@@ -178,7 +182,7 @@ impl Vehicule {
         carburant: IdRessource,
         souffle: [f32; 2],
         depannage: Option<Depannage>,
-        reparation: Reparation,
+        (reparation, dotation): (Reparation, Vec<(IdRessource, f32)>),
     ) -> Motorisation {
         Motorisation {
             places: self.places,
@@ -195,6 +199,7 @@ impl Vehicule {
             souffle,
             gue: self.gue as f32,
             fret: self.fret.as_ref().map(Fret::compiler),
+            dotation,
             depannage,
             travaux: self.travaux.as_ref().map(TravauxVehicule::compiler),
             reparation,
@@ -214,6 +219,14 @@ impl Vehicule {
         borne("vehicule.gue", self.gue, 0.0, 10.0, erreurs);
         if let Some(f) = &self.fret {
             f.verifier("vehicule.fret", erreurs);
+        }
+        if !self.dotation.is_empty() && self.fret.is_none() {
+            erreurs.push("vehicule.dotation : sans fret, il ne porte rien".to_owned());
+        }
+        for (r, &q) in &self.dotation {
+            if !(q > 0.0 && q.is_finite()) {
+                erreurs.push(format!("vehicule.dotation « {r} » = {q} : plus de 0"));
+            }
         }
         if let Some(d) = &self.depannage {
             d.verifier(erreurs);

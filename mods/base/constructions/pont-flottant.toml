@@ -1,0 +1,27 @@
+#:schema ../../../schema/objet.schema.json
+# Pont flottant (A-08, CONSTRUCTIONS.md, franchissement) : un module du PFM, déplié sur l'eau. Le premier
+# touche la berge, chacun des autres celui d'avant ; il se replie par la fin et rend ses modules entiers.
+# Dimensions du modèle 3D ; coût, effectif et durée : hypothèses (D-06).
+[construction]
+categorie = "franchissement"
+longueur = 10.0
+largeur = 9.9
+# Tablier, au-dessus de l'eau.
+hauteur = 0.42
+cout = { "modules-de-pont-flottant" = 1.0 }
+batisseurs = ["pfm", "sapeur"]
+batisseurs_min = 8
+# min.
+duree = 6.0
+modele = "pont-flottant"
+franchissable = true
+pont = "flottant"
+
+# Flotteurs d'aluminium : une explosion proche le rompt plus vite qu'un pont d'assaut.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 15000.0
+seuils = [6.0, 20.0]
+demontage = 1.0
+recuperation = 1.0

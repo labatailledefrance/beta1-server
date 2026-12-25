@@ -30,7 +30,7 @@ use crate::catalogue::Catalogue;
 use crate::corps::Corps;
 use crate::logistique::{Demandeur, Livraison, StocksATerre};
 use crate::mairies::Ruines;
-use crate::tiles::terrain::{Obstacle, centre_de_case};
+use crate::tiles::terrain::centre_de_case;
 use crate::tiles::{Bloquer, Debloquer, Fermeture, TilesActives};
 use crate::vehicules::AuTravail;
 use crate::zombies::Zombies;
@@ -144,7 +144,8 @@ impl Equipe {
 
 /// Des zombies ou des corps (à évacuer avant de bâtir, A-16) sont dans l'emprise. Les corps pris
 /// sous des gravats n'arrêtent pas leur déblaiement, ni la reconstruction d'une mairie : personne ne peut les
-/// y ramasser avant. Celle-ci attend aussi que les zombies quittent sa ruine, où ses murs les prendraient.
+/// y ramasser avant. Celle-ci attend aussi que les zombies quittent sa ruine, où ses murs les prendraient. Sous un pont
+/// du génie, les zombies marchent au fond et les corps y restent : ils ne gênent pas.
 fn emprise_occupee(
     t: &TypeConstruction,
     emprise: &Emprise,
@@ -152,6 +153,9 @@ fn emprise_occupee(
     corps: &Corps,
     ruines: &Ruines,
 ) -> bool {
+    if t.pont.is_some() {
+        return false;
+    }
     let zombie = |(id, k): (TileId, usize)| {
         let z = actives.0.get(&id).and_then(|&e| zombies.get(e).ok());
         z.and_then(|z| z.occupation.get(k)).is_some_and(|n| *n > 0)
@@ -197,7 +201,7 @@ pub(super) fn travailler(
     let mut liste: Vec<Mut<Construction>> = constructions.iter_mut().collect();
     liste.sort_unstable_by_key(|c| c.numero);
     let etages: Vec<Etage> = liste.iter().map(|c| Etage::de(c)).collect();
-    let mut a_bloquer: BTreeMap<(TileId, Obstacle), Vec<u32>> = BTreeMap::new();
+    let mut a_bloquer: BTreeMap<(TileId, Fermeture), Vec<u32>> = BTreeMap::new();
     let mut entamees: Vec<Construction> = Vec::new();
     for c in liste.iter_mut() {
         let Some(ouvrage) = c.ouvrage() else {
@@ -224,9 +228,11 @@ pub(super) fn travailler(
             c.entamer_reparation(t);
         }
         // Emprise d'un chantier occupée (unités, zombies, corps) : examinée une fois par seconde.
-        let occupee = ouvrage == Ouvrage::Batir
+        let occupee = c.a_vider(t)
             && if examen {
-                occupes.contains(&c.numero) || emprise_occupee(t, &emprise, (&actives, &zombies), &corps, &ruines)
+                occupes.contains(&c.numero)
+                    || (ouvrage == Ouvrage::Batir
+                        && emprise_occupee(t, &emprise, (&actives, &zombies), &corps, &ruines))
             } else {
                 c.drapeaux & C_OCCUPEE != 0
             };
@@ -273,9 +279,9 @@ pub(super) fn travailler(
         }
         if !etait_batie && c.batie() {
             info!("construction {} bâtie : {} niveau {}", c.numero, t.id, c.niveau);
-            for (mur, (id, k)) in cases_fermees(c, t).into_iter().flat_map(|(m, l)| l.into_iter().map(move |x| (m, x)))
+            for (par, (id, k)) in cases_fermees(c, t).into_iter().flat_map(|(p, l)| l.into_iter().map(move |x| (p, x)))
             {
-                a_bloquer.entry((id, mur)).or_default().push(k as u32);
+                a_bloquer.entry((id, par)).or_default().push(k as u32);
             }
         } else if etait_batie && !c.batie() {
             info!("construction {} : démontage commencé", c.numero);
@@ -283,27 +289,31 @@ pub(super) fn travailler(
         }
     }
     rouvrir(&catalogue, &entamees, liste.iter().map(|c| &**c), &mut debloquer, &mut bloquer);
-    bloquer.write_batch(a_bloquer.into_iter().map(|((tile, obstacle), cases)| Bloquer {
-        tile,
-        cases,
-        par: Fermeture::Construction(obstacle),
-    }));
+    bloquer.write_batch(a_bloquer.into_iter().map(|((tile, par), cases)| Bloquer { tile, cases, par }));
 }
 
-/// Les constructions démontées disparaissent et laissent une part de leurs matériaux.
+/// Les constructions démontées disparaissent et laissent une part de leurs matériaux : où elles étaient, ou aux pieds
+/// de qui a replié un pont du génie, qui ne les laisse pas dans l'eau.
 pub(super) fn retirer(
     catalogue: Res<Catalogue>,
     constructions: Query<(Entity, &Construction)>,
+    mut lus: MessageReader<Batisseur>,
     mut rendus: MessageWriter<StocksATerre>,
     mut commands: Commands,
 ) {
+    let batisseurs: Vec<&Batisseur> = lus.read().collect();
     let mut finies: Vec<(Entity, &Construction)> =
         constructions.iter().filter(|(_, c)| c.demontage && c.travail == 0).collect();
     finies.sort_unstable_by_key(|(_, c)| c.numero);
     for (e, c) in finies {
         if let Some(t) = catalogue.construction(c.genre) {
             info!("construction {} démontée : {} niveau {}", c.numero, t.id, c.niveau);
-            rendre(c.pos, t.cout.iter().map(|&(r, q)| (r, q * t.solidite.recuperation)), &mut rendus);
+            let la = t.pont.and_then(|_| batisseurs.iter().find(|b| b.chantier == c.numero));
+            rendre(
+                la.map_or(c.pos, |b| b.pos),
+                t.cout.iter().map(|&(r, q)| (r, q * t.solidite.recuperation)),
+                &mut rendus,
+            );
         }
         commands.entity(e).despawn();
     }

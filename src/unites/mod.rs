@@ -113,10 +113,10 @@ use crate::batiments::{self, Degats, FeuxBatiments};
 use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
 use crate::commandement::parcours::Marche;
 use crate::constructions::zone::ZoneDeTravail;
-use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE};
+use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE, ponts};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::quais::{Quai, Quais, Rapatrie};
-use crate::tiles::terrain::{a_pied, case};
+use crate::tiles::terrain::{P_EAU, a_pied, case};
 use crate::tiles::{ActiverTile, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives};
 use beta1_common::catalogue::MAX_MUNITIONS_ARME as MAX_MUNITIONS;
 pub use colonne::{Colonne, Gabarit, ProchaineColonne};
@@ -803,14 +803,16 @@ fn zombifier(
 /// en plus de sa demi-longueur.
 const ECART_DEGAGER: f32 = 1.5;
 
+/// Passage de la case de `p` ; `None` hors des tiles actives.
+fn passage(actives: &TilesActives, terrains: &Query<&TileActive>, p: Pos) -> Option<u8> {
+    let p = p.normalized();
+    let t = actives.0.get(&p.tile).and_then(|&e| terrains.get(e).ok())?;
+    t.terrain.passage.get(case(p.local)?).copied()
+}
+
 /// On marche sur la case de `p` : ni bâtiment, ni eau, ni construction ; oui hors des tiles actives.
 fn praticable(actives: &TilesActives, terrains: &Query<&TileActive>, p: Pos) -> bool {
-    let p = p.normalized();
-    actives
-        .0
-        .get(&p.tile)
-        .and_then(|&e| terrains.get(e).ok())
-        .is_none_or(|t| case(p.local).and_then(|k| t.terrain.passage.get(k)).is_some_and(|x| a_pied(*x)))
+    passage(actives, terrains, p).is_none_or(a_pied)
 }
 
 /// Réflexe d'écartement (D-02, CONSTRUCTIONS.md) : une unité dans l'emprise d'un chantier
@@ -829,11 +831,11 @@ fn ecarter(
         return;
     }
     liste.sort_unstable_by_key(|d| d.chantier);
+    // On ne s'écarte pas dans une autre construction ; sur un pont du génie, si : il se replie de proche en proche.
+    let ferme = |t: &&TypeConstruction| !t.par_dessus() && t.pont.is_none();
     let emprises: Vec<Emprise> = constructions
         .iter()
-        .filter_map(|c| {
-            catalogue.construction(c.genre).filter(|t| !t.par_dessus()).map(|t| Emprise::de(t, c.pos, c.cap))
-        })
+        .filter_map(|c| catalogue.construction(c.genre).filter(ferme).map(|t| Emprise::de(t, c.pos, c.cap)))
         .collect();
     for d in liste {
         let voisines: Vec<&Emprise> = emprises.iter().filter(|e| e.centre.distance(d.emprise.centre) < 80.0).collect();
@@ -1086,13 +1088,16 @@ type EtatReconcilie = (
 /// Arrivée à sa place près d'un aéronef, l'unité demande à monter à bord.
 fn reconcilier(
     (catalogue, avaries, attelages): (Res<Catalogue>, Res<crate::vehicules::Avaries>, Res<Attelages>),
-    quais: Res<Quais>,
+    (quais, actives, terrains): (Res<Quais>, Res<TilesActives>, Query<&TileActive>),
     (tick, horloge, meteo): (Res<Tick>, Res<Horloge>, Res<Meteo>),
     mut unites: Query<EtatReconcilie>,
     mut embarquements: MessageWriter<DemandeEmbarquement>,
 ) {
     let mut demandes = Vec::new();
     let ciel = Ciel::new(tick.0, &horloge, &meteo);
+    // On passe un gué au ralenti (A-08) : la seule eau où l'on avance.
+    let gue = catalogue.eaux().map_or(1.0, |e| e.allure);
+    let dans_l_eau = |p: Pos| passage(&actives, &terrains, p).is_some_and(|x| x & P_EAU != 0);
     for (u, m, ordre, mut trajet, mut intention, carburant, sante, dedans) in &mut unites {
         let Some(t) = catalogue.unite(u.genre) else { continue };
         // Entrée dans un bâtiment : elle ne bouge plus (B-02).
@@ -1145,6 +1150,7 @@ fn reconcilier(
                 }
             }
         };
+        let facteur = if vitesse != [0.0; 2] && dans_l_eau(m.pos) { facteur * gue } else { facteur };
         let vitesse = attelages.brider(&catalogue, u, [vitesse[0] * facteur, vitesse[1] * facteur]);
         if intention.vitesse != vitesse {
             intention.vitesse = vitesse;
@@ -1381,8 +1387,8 @@ fn suivre_logistique(
 /// plus ouvert) tout de suite, ceux qui n'en ont pas une fois par seconde. Par numéro, parmi les
 /// chantiers ouverts de la zone, réparations et démontages compris : d'abord un chantier commencé
 /// sous son minimum, puis un sous le double de son minimum, puis un vide, le plus proche à chaque
-/// fois. Un déblaiement (B-02) ou la reconstruction d'une mairie attend qu'on puisse se tenir à côté : une
-/// ruine se dégage de proche en proche, depuis ses bords.
+/// fois. Un déblaiement (B-02), la reconstruction d'une mairie ou un pont du génie (A-08) attend qu'on puisse se tenir à
+/// côté : une ruine se dégage de proche en proche, depuis ses bords ; un pont avance depuis sa berge.
 fn choisir_chantiers(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
@@ -1394,15 +1400,16 @@ fn choisir_chantiers(
     toutes.sort_unstable_by_key(|c| c.numero);
     let ouverts: Vec<(&Construction, Emprise)> = toutes
         .iter()
-        .filter(|c| c.ouverte(toutes.iter().copied()))
+        .filter(|c| c.ouverte(toutes.iter().copied()) && ponts::a_son_tour(&catalogue, c, &toutes))
         .filter_map(|c| catalogue.construction(c.genre).map(|t| (*c, Emprise::de(t, c.pos, c.cap))))
         .collect();
     let ouvert = |n: u32| ouverts.binary_search_by_key(&n, |(c, _)| c.numero).ok();
-    // Emprises de toutes les constructions : une place de travail n'est dans aucune autre.
-    let emprises: Vec<(u32, Emprise)> = toutes
-        .iter()
-        .filter_map(|c| catalogue.construction(c.genre).map(|t| (c.numero, Emprise::de(t, c.pos, c.cap))))
-        .collect();
+    // Emprises de toutes les constructions : une place de travail n'est dans aucune autre, sauf sur un pont du génie.
+    let emprise = |c: &&Construction| {
+        let t = catalogue.construction(c.genre).filter(|t| t.pont.is_none())?;
+        Some((c.numero, Emprise::de(t, c.pos, c.cap)))
+    };
+    let emprises: Vec<(u32, Emprise)> = toutes.iter().filter_map(emprise).collect();
     // Bras déjà affectés à chaque chantier : une personne, un ; un engin du génie, plusieurs.
     let mut affectes: std::collections::BTreeMap<u32, u16> = std::collections::BTreeMap::new();
     let affecter_bras = |chantier: u32, genre: IdUnite, affectes: &mut std::collections::BTreeMap<u32, u16>| {
@@ -1425,11 +1432,12 @@ fn choisir_chantiers(
         return;
     }
     a_choisir.sort_unstable_by_key(|x| x.0);
-    let ruine = |t: &TypeConstruction| matches!(t.remise, Some(Remise::Gravats | Remise::Mairie));
-    let deblaie = |c: &Construction| catalogue.construction(c.genre).is_some_and(ruine);
+    let encombre =
+        |t: &TypeConstruction| t.pont.is_some() || matches!(t.remise, Some(Remise::Gravats | Remise::Mairie));
+    let de_proche = |c: &Construction| catalogue.construction(c.genre).is_some_and(encombre);
     let debout = |p: &Pos| praticable(&actives, &terrains, *p);
     let abordables: Vec<&(&Construction, Emprise)> =
-        ouverts.iter().filter(|(c, e)| !deblaie(c) || e.places(ECART_PLACE).iter().any(debout)).collect();
+        ouverts.iter().filter(|(c, e)| !de_proche(c) || e.places(ECART_PLACE).iter().any(debout)).collect();
     let mut choix: std::collections::BTreeMap<u32, Option<(u32, Pos)>> = std::collections::BTreeMap::new();
     for (numero, (genre, regiment), pos) in a_choisir {
         let zone = unites.iter().find(|(u, ..)| u.numero == numero).and_then(|(_, _, o, _)| match *o {
@@ -1455,11 +1463,11 @@ fn choisir_chantiers(
                     0 => 2,
                     _ => 3,
                 };
-                (complet, e.distance(pos), c.numero, *e, deblaie(c))
+                (complet, e.distance(pos), c.numero, *e, de_proche(c))
             })
             .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
         let ecart = travail::batisseur(&catalogue, genre).1;
-        let retenu = meilleur.map(|(_, _, n, e, gravats)| {
+        let retenu = meilleur.map(|(_, _, n, e, de_proche)| {
             affecter_bras(n, genre, &mut affectes);
             let voisines: Vec<&Emprise> = emprises
                 .iter()
@@ -1468,7 +1476,7 @@ fn choisir_chantiers(
                 .collect();
             // La caisse d'un engin tient hors des voisines, elle aussi.
             let marge = MARGE_PLACE + ecart - ECART_PLACE;
-            let libre = |p: &Pos| !voisines.iter().any(|o| o.contient(*p, marge)) && (!gravats || debout(p));
+            let libre = |p: &Pos| !voisines.iter().any(|o| o.contient(*p, marge)) && (!de_proche || debout(p));
             let place = Some(e.place(pos, ecart))
                 .filter(libre)
                 .or_else(|| {

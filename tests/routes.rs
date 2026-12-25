@@ -199,6 +199,63 @@ fn itineraire_accroche_aux_deux_bouts() {
     assert!((xs[0] - 1900.0).abs() < 0.01 && (xs.last().unwrap() - 1200.0).abs() < 0.01, "{xs:?}");
 }
 
+/// Une route à l'ouest d'un fleuve, une autre à l'est, et vingt kilomètres au nord la seule traversée : un pont du génie
+/// les relie, et l'itinéraire le prend (A-07, A-08).
+#[test]
+fn un_pont_du_genie_raccourcit_un_long_itineraire() {
+    use beta1_common::geo::Pos;
+    use beta1_server::routes::grille::{Grille, absolue};
+    use beta1_server::routes::itineraire::{Demande, calculer};
+    use beta1_server::tiles::terrain::Terrain;
+    let t = TileId { ix: 146, iy: 6837 };
+    let au = |x: f32, y: f32| Pos { tile: t, local: [0.0, 0.0] }.offset([x, y]);
+    let noeuds = [au(-3500.0, 0.0), au(-50.0, 0.0), au(100.0, 0.0), au(3500.0, 0.0), au(0.0, 20_000.0)];
+    let aretes: [(u32, u32, u32); 4] = [(0, 1, 3_450_000), (2, 3, 3_400_000), (0, 4, 20_304_000), (4, 3, 20_304_000)];
+    let mut g = RoadGraph {
+        nodes: noeuds.iter().map(|&p| absolue(p).map(|v| (v * 16.0) as _)).collect(),
+        u: aretes.iter().map(|a| a.0).collect(),
+        v: aretes.iter().map(|a| a.1).collect(),
+        length_mm: aretes.iter().map(|a| a.2).collect(),
+        ids: (1..=4).collect(),
+        first_rank: vec![0; 4],
+        attrs: vec![RoadAttr { nature: 2, importance: 3, ..Default::default() }; 4],
+        structure_of: vec![None; 4],
+        structures: vec![],
+        geometry_start: (0..=4).map(|e| 2 * e).collect(),
+        points: vec![],
+        order: vec![0, 3, 4, 1, 2],
+    };
+    g.points =
+        (0..g.edge_count()).flat_map(|e| [g.u[e], g.v[e]]).map(|n| g.nodes[n as usize].map(|v| v as i32)).collect();
+    let c = base();
+    let mut terrain = Terrain::decoder(t, &commun::tile_fleuve(t, 20), None).unwrap();
+    terrain.garder_les_gues(c.eaux().unwrap().gue);
+    // Celle du but aussi : on ne va qu'où l'on sait se poser.
+    let la_bas = au(3400.0, 5.0);
+    let plaine = Terrain::decoder(la_bas.tile, &commun::tile_fleuve(la_bas.tile, 0), None).unwrap();
+    let mut d = Demande {
+        grille: Grille::new([(t, Arc::new(terrain)), (la_bas.tile, Arc::new(plaine))].into()),
+        reseau: Some(Arc::new(Reseau::construire(g, c.itineraires()))),
+        ponts: Arc::default(),
+        classe: classe(&c, "camion"),
+        vitesse: 7.0,
+        vitesse_route: 20.0,
+        depart: au(-3400.0, 5.0),
+        but: la_bas,
+    };
+    let longueur = |d: &Demande| {
+        let i = calculer(d).unwrap();
+        let mut de = d.depart;
+        let total: f32 = i.pas.iter().map(|p| std::mem::replace(&mut de, p.pos).distance(p.pos)).sum();
+        (total, i.arcs.len())
+    };
+    let (detour, arcs) = longueur(&d);
+    assert!((40_500.0..41_500.0).contains(&detour) && arcs == 4, "{detour} m, {arcs} arcs");
+    d.ponts = Arc::new(vec![[au(-4.0, 0.0), au(44.0, 0.0)]]);
+    let (court, arcs) = longueur(&d);
+    assert!((6_800.0..7_000.0).contains(&court) && arcs == 2, "{court} m, {arcs} arcs");
+}
+
 #[test]
 fn bout_sur_un_morceau_isole_reaccroche_au_reseau() {
     use beta1_server::routes::grille::{absolue, depuis_absolue};

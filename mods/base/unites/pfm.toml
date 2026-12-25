@@ -1,0 +1,40 @@
+#:schema ../../../schema/objet.schema.json
+# PFM (documentation/game-elements/units/vehicules-lourds/genie/pfm.md).
+# Pont flottant motorisé : un camion porteur et son module de dix mètres, mis à l'eau depuis la berge ou depuis
+# le bout du pont. Gabarit : cotes du modèle 3D ; le reste, valeurs approchées à vérifier ; bruit,
+# écart et bras : hypothèses, à régler en tests de jeu (D-06).
+[unite]
+itineraire = "camion"
+# Hors route (20 km/h), puis sur la route au plus (70 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 5.6
+vitesse_course = 19.4
+modele = "pfm-porteur"
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "non-blinde"
+places = 0
+carburant = "f-34"
+# Litres ; consommation en L/100 km.
+reservoir = 400.0
+consommation = 70.0
+debit_plein = 100.0
+portee_bruit = 1000.0
+ecart = 20.0
+longueur = 13.3
+largeur = 2.9
+
+# Un module, rechargé au treuil (t/min).
+[unite.vehicule.fret]
+charge_utile = 10500.0
+volume = 36.0
+debit = 4.0
+
+[unite.vehicule.dotation]
+"modules-de-pont-flottant" = 1.0
+
+# Son équipage met le module à l'eau seul : il vaut autant de bâtisseurs, et brûle tant de litres par heure
+# d'ouvrage.
+[unite.vehicule.travaux]
+bras = 8
+consommation = 20.0

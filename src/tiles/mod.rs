@@ -10,8 +10,8 @@
 //! range par `TileId`, pour tout parcours qui doit être déterministe.
 //!
 //! Le terrain d'une tile change quand une construction y est bâtie (B-05) : ses
-//! cases perdent le passage ([`Bloquer`]), et le retrouvent quand elle disparaît
-//! ([`Debloquer`]). Le terrain est remplacé par une copie modifiée ; les calculs en
+//! cases perdent le passage ([`Bloquer`]), ou le gagnent sur l'eau sous un pont du génie, et le
+//! retrouvent quand elle disparaît ([`Debloquer`]). Le terrain est remplacé par une copie modifiée ; les calculs en
 //! cours dans les threads gardent l'instantané qu'ils ont pris, comme une lecture à une
 //! version donnée d'une base de données. Les gravats d'un bâtiment effondré et les arbres abattus
 //! ferment des cases par le même chemin, et sont retenus ici ([`gravats`]).
@@ -105,20 +105,20 @@ pub struct TileDesactivee {
 
 /// Cases d'une tile qu'une construction bâtie occupe (B-05), que couvrent les gravats d'un bâtiment
 /// effondré (B-02), ou où il se dresse de nouveau : elles perdent le passage des piétons et des zombies,
-/// sauf ceux qui franchissent l'obstacle (A-05), et coupent la vue s'il la coupe. Appliqué en phase Tiles du
-/// tick suivant.
+/// sauf ceux qui franchissent l'obstacle (A-05), et coupent la vue s'il la coupe. Un pont du génie, lui, les
+/// ouvre ([`Fermeture::Pont`]). Appliqué en phase Tiles du tick suivant.
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
 pub struct Bloquer {
     /// Tile.
     pub tile: TileId,
     /// Indices des cases de 2 m (`j * 500 + i`).
     pub cases: Vec<u32>,
-    /// Ce qui les ferme.
+    /// Ce qui les ferme, ou les ouvre.
     pub par: Fermeture,
 }
 
 /// Ce qui ferme des cases, et ce qu'il y oppose.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Fermeture {
     /// Une construction bâtie.
     Construction(terrain::Obstacle),
@@ -126,6 +126,20 @@ pub enum Fermeture {
     Gravats(terrain::Obstacle),
     /// Les murs d'un bâtiment relevé de sa ruine, comme dans la publication.
     Murs,
+    /// Un pont du génie bâti, qui n'oppose rien : on passe sur ses cases d'eau.
+    Pont,
+}
+
+impl Fermeture {
+    /// Ferme les `cases` sur le terrain de leur tile, ou les ouvre.
+    pub fn appliquer(self, terrain: &mut Terrain, cases: &[u32]) {
+        match self {
+            Fermeture::Construction(obstacle) => terrain.fermer(cases, obstacle),
+            Fermeture::Gravats(obstacle) => terrain.ensevelir(cases, obstacle),
+            Fermeture::Murs => terrain.relever(cases),
+            Fermeture::Pont => terrain.ponter(cases),
+        }
+    }
 }
 
 /// Cases d'une tile que ne ferme plus une construction disparue (B-05), ou que le génie dégage de
@@ -140,17 +154,6 @@ pub struct Debloquer {
     pub cases: Vec<u32>,
     /// De leurs gravats ; sinon, des constructions.
     pub gravats: bool,
-}
-
-impl Bloquer {
-    /// Ferme les cases sur le terrain de la tile.
-    fn appliquer(&self, terrain: &mut Terrain) {
-        match self.par {
-            Fermeture::Construction(obstacle) => terrain.fermer(&self.cases, obstacle),
-            Fermeture::Gravats(obstacle) => terrain.ensevelir(&self.cases, obstacle),
-            Fermeture::Murs => terrain.relever(&self.cases),
-        }
-    }
 }
 
 impl Debloquer {
@@ -201,6 +204,32 @@ pub struct TilesActives(pub BTreeMap<TileId, Entity>);
 #[derive(Resource, Clone)]
 pub struct Donnees(pub Option<Arc<Publication>>);
 
+/// De quoi lire en tâche de fond le terrain d'une tile tel que la simulation le parcourt : la publication, et ce
+/// qui se passe à gué (A-08).
+#[derive(Resource, Clone)]
+pub struct Lecteur {
+    publication: Option<Arc<Publication>>,
+    /// Largeur au plus d'un gué (m) ; `None` : toute eau douce en est un.
+    gue: Option<f32>,
+}
+
+impl Lecteur {
+    /// Terrain de `t`, où l'eau trop large arrête les piétons.
+    fn lire(&self, t: TileId) -> Result<Terrain, String> {
+        let mut terrain = charger(self.publication.as_deref(), t)?;
+        if let Some(largeur) = self.gue {
+            terrain.garder_les_gues(largeur);
+        }
+        Ok(terrain)
+    }
+
+    /// Lance la lecture de `t`, mise en service au tick `pret_au`.
+    fn lancer(&self, t: TileId, pret_au: u64) -> Chargement {
+        let lecteur = self.clone();
+        Chargement { pret_au, tache: IoTaskPool::get().spawn(async move { lecteur.lire(t) }) }
+    }
+}
+
 /// Tiles du scénario, activées au premier tick.
 #[derive(Resource, Clone, Default)]
 struct TilesDuScenario(Vec<TileId>);
@@ -219,17 +248,14 @@ impl Chargements {
     fn en_cours(&self) -> Vec<(TileId, u64)> {
         self.0.iter().map(|(t, c)| (*t, c.pret_au)).collect()
     }
-    /// Relance la lecture de `t`, mise en service à `pret_au` (reprise d'un instantané).
-    fn relancer(&mut self, publication: Option<Arc<Publication>>, t: TileId, pret_au: u64) {
-        let tache = IoTaskPool::get().spawn(async move { charger(publication.as_deref(), t) });
-        self.0.insert(t, Chargement { pret_au, tache });
-    }
 }
 
 /// Plugin des tiles.
 pub struct TilesPlugin {
     /// Publication ouverte, ou aucune.
     pub publication: Option<Arc<Publication>>,
+    /// Largeur au plus d'un gué (m, A-08) ; `None` : toute eau douce en est un.
+    pub gue: Option<f32>,
     /// Tiles actives au démarrage.
     pub scenario: Vec<TileId>,
 }
@@ -238,6 +264,7 @@ impl Plugin for TilesPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<TileDesactivee>()
             .insert_resource(Donnees(self.publication.clone()))
+            .insert_resource(Lecteur { publication: self.publication.clone(), gue: self.gue })
             .insert_resource(TilesDuScenario(self.scenario.clone()))
             .init_resource::<TilesActives>()
             .init_resource::<Chargements>()
@@ -309,11 +336,11 @@ fn relever(
 /// Les tiles de l'instantané, lues tout de suite : rien ne bouge sur une tile absente. Les cases
 /// d'eau des ponts détruits y redeviennent de l'eau, les bâtiments effondrés des gravats.
 fn reprendre(world: &mut World, r: &mut Reader) -> Result<(), String> {
-    let publication = world.resource::<Donnees>().0.clone();
+    let lecteur = world.resource::<Lecteur>().clone();
     let (actives, tombes, gravats) = lire::<(Vec<(TileId, u64, u64)>, Vec<u64>, Gravats)>(r)?;
     let tombes = PontsTombes(tombes.into_iter().collect());
     for (id, depuis, requise) in actives {
-        let mut terrain = charger(publication.as_deref(), id)?;
+        let mut terrain = lecteur.lire(id)?;
         terrain.ponts_detruits(&tombes.0);
         gravats.poser(&mut terrain);
         let e = world.spawn(TileActive { id, terrain: Arc::new(terrain), depuis, requise }).id();
@@ -383,9 +410,9 @@ fn ponts_detruits(
 
 /// Relance les lectures en cours, pour le même tick de mise en service.
 fn relancer_chargements(world: &mut World, r: &mut Reader) -> Result<(), String> {
-    let publication = world.resource::<Donnees>().0.clone();
+    let lecteur = world.resource::<Lecteur>().clone();
     for (t, pret_au) in lire::<Vec<(TileId, u64)>>(r)? {
-        world.resource_mut::<Chargements>().relancer(publication.clone(), t, pret_au);
+        world.resource_mut::<Chargements>().0.insert(t, lecteur.lancer(t, pret_au));
     }
     Ok(())
 }
@@ -408,7 +435,7 @@ fn bloquer(
     }
     for b in baties.read() {
         let Some(mut tile) = actives.0.get(&b.tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
-        b.appliquer(Arc::make_mut(&mut tile.terrain));
+        b.par.appliquer(Arc::make_mut(&mut tile.terrain), &b.cases);
     }
 }
 
@@ -416,7 +443,7 @@ fn bloquer(
 /// celles déjà en chargement.
 fn lancer(
     tick: Res<Tick>,
-    donnees: Res<Donnees>,
+    lecteur: Res<Lecteur>,
     actives: Res<TilesActives>,
     mut tiles: Query<&mut TileActive>,
     mut chargements: ResMut<Chargements>,
@@ -434,9 +461,7 @@ fn lancer(
         if chargements.0.contains_key(&t) {
             continue;
         }
-        let publication = donnees.0.clone();
-        let tache = IoTaskPool::get().spawn(async move { charger(publication.as_deref(), t) });
-        chargements.0.insert(t, Chargement { pret_au: tick.0 + DELAI_ACTIVATION, tache });
+        chargements.0.insert(t, lecteur.lancer(t, tick.0 + DELAI_ACTIVATION));
     }
 }
 
@@ -474,7 +499,7 @@ pub fn autour(t: TileId) -> impl Iterator<Item = TileId> {
     (-1..=1).flat_map(move |dy| (-1..=1).map(move |dx| TileId { ix: t.ix + dx, iy: t.iy + dy }))
 }
 
-/// Lit et décode une tile (tâche de fond).
+/// Lit et décode une tile (tâche de fond), telle qu'elle est publiée : toute eau douce s'y passe à pied.
 pub fn charger(publication: Option<&Publication>, t: TileId) -> Result<Terrain, String> {
     let octets = match publication {
         Some(p) => p.lire(t).map_err(|e| e.to_string())?,
@@ -587,6 +612,7 @@ impl Sauver for Fermeture {
             Fermeture::Construction(o) => (0u8, *o).ecrire(w),
             Fermeture::Gravats(o) => (1u8, *o).ecrire(w),
             Fermeture::Murs => w.u8(2),
+            Fermeture::Pont => w.u8(3),
         }
     }
     fn lire(r: &mut Reader) -> beta1_common::codec::Result<Self> {
@@ -594,6 +620,7 @@ impl Sauver for Fermeture {
             0 => Fermeture::Construction(Sauver::lire(r)?),
             1 => Fermeture::Gravats(Sauver::lire(r)?),
             2 => Fermeture::Murs,
+            3 => Fermeture::Pont,
             _ => return Err(beta1_common::codec::Invalid),
         })
     }

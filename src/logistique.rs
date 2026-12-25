@@ -532,8 +532,8 @@ pub fn dotation_du_groupe<'a>(
     v
 }
 
-/// Une cargaison vide aux véhicules logistiques et aux avions de transport qui viennent
-/// d'être déployés.
+/// Leur cargaison aux véhicules logistiques et aux avions de transport qui viennent d'être déployés : la
+/// dotation du type, ou rien.
 fn equiper(
     catalogue: Res<Catalogue>,
     nouveaux: Query<(Entity, &Unite), Without<Cargaison>>,
@@ -541,8 +541,9 @@ fn equiper(
     mut commands: Commands,
 ) {
     for (e, u) in &nouveaux {
-        if fret(&catalogue, u).is_some() {
-            commands.entity(e).insert(Cargaison::default());
+        let vehicule = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref());
+        if let Some(v) = vehicule.filter(|v| v.fret.is_some()) {
+            commands.entity(e).insert(Cargaison { lots: v.dotation.clone(), ..Cargaison::default() });
         }
     }
     for (e, a) in &aeronefs {

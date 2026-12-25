@@ -249,6 +249,21 @@ y = 6848521.5
 membres = ["egame"]
 cap = 148.5
 
+# Ponts du génie : entre le VCP et le VT4, puis entre le PVP et le Griffon des observateurs.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104700.1
+y = 6848613.4
+membres = ["sprat"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104775.2
+y = 6848659.4
+membres = ["pfm"]
+cap = 148.5
+
 # Dépanneurs : entre le GBC 180 et le CAESAR, puis entre le VCP et le VPS.
 [[scenario.groupes]]
 zone = "LAMB93"
@@ -1986,7 +2001,7 @@ a_bord = "rhone"
 
 # Brigade du génie.
 [[scenario.formations]]
-formation = "regiment-travaux"
+formation = "regiment-franchissement"
 zone = "LAMB93"
 x = 121500.0
 y = 6826100.0
@@ -1994,7 +2009,7 @@ regiment = "rg-3"
 a_bord = "rhone"
 
 [[scenario.formations]]
-formation = "regiment-travaux"
+formation = "regiment-franchissement"
 zone = "LAMB93"
 x = 121500.0
 y = 6826100.0

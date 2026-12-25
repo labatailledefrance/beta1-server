@@ -18,14 +18,13 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::tile::sections::GRID;
 
 use crate::tiles::TilesActives;
-use crate::tiles::terrain::{CASE, P_EAU, Terrain};
+use crate::tiles::terrain::{CASE, P_EAU, P_PIETON, Terrain};
 
 const G: i32 = GRID as i32;
 /// Voisins : (di, dj, coût).
 const VOISINS: [(i32, i32, u32); 8] =
     [(1, 0, 10), (-1, 0, 10), (0, 1, 10), (0, -1, 10), (1, 1, 14), (1, -1, 14), (-1, 1, 14), (-1, -1, 14)];
-/// Surcoût d'un pas dans l'eau (gué, A-08) dans la recherche de chemin. Toute eau douce se
-/// passe à gué : les tiles ne distinguent pas encore les cours d'eau étroits.
+/// Surcoût d'un pas dans l'eau d'un gué (A-08) dans la recherche de chemin.
 const GUE: u32 = 5;
 /// Une poche fermée a moins de cases que cela (8 ha) ; au-delà, on la tient pour ouverte.
 const POCHE: usize = 20_000;
@@ -188,9 +187,21 @@ impl Grille {
     }
 
     /// Aucune case n'a le bit `bloque` entre `a` et `b`, échantillonnés tous les
-    /// `pas` m (extrémités exclues). La tile courante est gardée d'un
-    /// échantillon à l'autre : la table n'est relue qu'en changeant de tile.
+    /// `pas` m (extrémités exclues).
     pub fn ligne_libre(&self, a: Pos, b: Pos, pas: f32, bloque: u8) -> bool {
+        self.ligne(a, b, pas, |passage| passage & bloque == 0)
+    }
+
+    /// De l'eau où aucun piéton ne passe sépare `a` et `b` en ligne droite (A-08) : ni gué ni pont. Hors des tiles, on ne
+    /// sait pas : rien ne les sépare.
+    pub fn eau_entre(&self, a: Pos, b: Pos) -> bool {
+        !self.ligne(a, b, CASE, |passage| passage & (P_EAU | P_PIETON) != P_EAU)
+    }
+
+    /// Toutes les cases entre `a` et `b`, échantillonnés tous les `pas` m (extrémités exclues), sont
+    /// `libre`s d'après leur passage (0 hors des tiles). La tile courante est gardée d'un
+    /// échantillon à l'autre : la table n'est relue qu'en changeant de tile.
+    fn ligne(&self, a: Pos, b: Pos, pas: f32, libre: impl Fn(u8) -> bool) -> bool {
         let v = a.vector_to(b);
         let n = ((v[0] * v[0] + v[1] * v[1]).sqrt() / pas).ceil() as usize;
         let mut courante: Option<(TileId, Option<&Terrain>)> = None;
@@ -206,7 +217,7 @@ impl Grille {
                     te
                 }
             };
-            te.map_or(0, |te| te.passage(c[0].rem_euclid(G) as usize, c[1].rem_euclid(G) as usize)) & bloque == 0
+            libre(te.map_or(0, |te| te.passage(c[0].rem_euclid(G) as usize, c[1].rem_euclid(G) as usize)))
         })
     }
 
@@ -418,7 +429,7 @@ impl Grille {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tiles::terrain::{P_BATI, P_PIETON, P_ZOMBIE};
+    use crate::tiles::terrain::{P_BATI, P_ZOMBIE};
 
     /// Tile de terre, avec un mur nord-sud en i = 250 sauf une porte en j = 10.
     fn grille() -> Grille {
@@ -483,6 +494,22 @@ mod tests {
         // Un départ hors des tiles n'a pas de chemin.
         let ailleurs = Pos { tile: TileId { ix: 150, iy: 6837 }, local: [0.0; 2] };
         assert!(g.chemin(ailleurs, dehors, P_PIETON, 100_000).is_none());
+    }
+
+    #[test]
+    fn un_fleuve_separe_ses_rives() {
+        let mut g = grille();
+        let t = TileId { ix: 146, iy: 6837 };
+        let te = Arc::make_mut(g.tiles.get_mut(&t).unwrap());
+        // Un fleuve d'ouest en est, un gué dans une moitié.
+        for i in 0..GRID {
+            te.passage[300 * GRID + i] = P_ZOMBIE | P_EAU | if i < 250 { P_PIETON } else { 0 };
+        }
+        let au = |x: f32, y: f32| Pos { tile: t, local: [x, y] };
+        assert!(g.eau_entre(au(100.0, 0.0), au(100.0, 300.0)));
+        assert!(!g.eau_entre(au(100.0, 0.0), au(200.0, 0.0)), "la même rive");
+        assert!(!g.eau_entre(au(-100.0, 0.0), au(-100.0, 300.0)), "à gué");
+        assert!(!g.eau_entre(au(0.0, 900.0), au(100.0, 900.0)), "tile inconnue");
     }
 
     #[test]

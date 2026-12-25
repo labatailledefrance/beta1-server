@@ -86,6 +86,9 @@ pub struct Terrain {
     /// Cases fermées par des constructions bâties (B-05) ou des gravats (B-02) : ce qu'elles seraient
     /// sans eux.
     pub fermees: BTreeMap<u32, Fermee>,
+    /// Cases d'eau sous un pont du génie bâti (B-05) : leur passage sans lui, que la marée et les ponts
+    /// continuent de changer.
+    pontees: BTreeMap<u32, u8>,
 }
 
 /// Une case fermée par une construction bâtie ([`Terrain::fermer`]), les gravats d'un bâtiment
@@ -147,8 +150,11 @@ impl Fermee {
 }
 
 /// Un pont au-dessus de l'eau d'une tile : son identifiant de la BD TOPO, et les cases d'eau
-/// sous ses tabliers avec leur passage sous le pont debout.
-pub type PontSurLEau = (u64, Vec<(u32, u8)>);
+/// sous ses tabliers, avec leur passage sous le pont debout, puis tombé.
+pub type PontSurLEau = (u64, Vec<(u32, [u8; 2])>);
+
+/// Passage d'une case d'eau sous un pont du génie bâti : on y marche au sec.
+const SUR_LE_PONT: u8 = P_ZOMBIE | P_PIETON | P_TABLIER;
 
 impl Terrain {
     /// Rend à l'eau les cases sous les ponts `detruits` (identifiants de la BD TOPO), et à leur
@@ -158,9 +164,9 @@ impl Terrain {
         let mut n = 0;
         for (id, cases) in self.ponts.clone().iter() {
             let tombe = detruits.contains(id);
-            for &(k, debout) in cases {
-                let voulu = if tombe { passage::sans_tablier(self.occupation[k as usize]) } else { debout };
-                if self.naturel(k) != voulu {
+            for &(k, etats) in cases {
+                let voulu = etats[usize::from(tombe)];
+                if self.sans_pont(k) != voulu {
                     self.changer(k, voulu);
                     n += 1;
                 }
@@ -175,8 +181,57 @@ impl Terrain {
         self.fermees.get(&k).map_or_else(ouverte, |f| f.naturel)
     }
 
-    /// Change le passage naturel de la case `k` : fermée, elle le reste.
+    /// Passage de la case `k` sans ce qui la ferme ni le pont du génie qui la couvre.
+    fn sans_pont(&self, k: u32) -> u8 {
+        self.pontees.get(&k).copied().unwrap_or_else(|| self.naturel(k))
+    }
+
+    /// Un pont du génie bâti couvre la case `k`.
+    pub fn pontee(&self, k: u32) -> bool {
+        self.pontees.contains_key(&k)
+    }
+
+    /// Un pont du génie bâti couvre les `cases` : on y passe sur l'eau douce ; à terre, il ne change rien.
+    pub fn ponter(&mut self, cases: &[u32]) {
+        for &k in cases {
+            let eau = self.occupation.get(k as usize).is_some_and(|&o| passage::eau_douce(o));
+            if eau && !self.pontee(k) {
+                let dessous = self.naturel(k);
+                self.passer(k, SUR_LE_PONT);
+                self.pontees.insert(k, dessous);
+            }
+        }
+    }
+
+    /// L'eau arrête les piétons, sauf aux gués de `largeur` m au plus (A-08) : sur la tile qu'on vient de lire, où elle se
+    /// passe partout, sous ses ponts tombés et à marée basse aussi.
+    pub fn garder_les_gues(&mut self, largeur: f32) {
+        let gues = passage::gues(&self.occupation, largeur);
+        let fermer = |k: u32, p: &mut u8| {
+            let gue = gues.words.get(k as usize >> 6).is_some_and(|w| w >> (k & 63) & 1 == 1);
+            if *p & P_EAU != 0 && !gue {
+                *p &= !P_PIETON;
+            }
+        };
+        (0..).zip(&mut self.passage).for_each(|(k, p)| fermer(k, p));
+        for (_, cases) in Arc::make_mut(&mut self.ponts) {
+            cases.iter_mut().for_each(|(k, etats)| fermer(*k, &mut etats[1]));
+        }
+        for c in Arc::make_mut(&mut self.estran) {
+            fermer(c.case, &mut c.decouverte);
+        }
+    }
+
+    /// Change le passage de la case `k` sans ce qui la ferme ; sous un pont du génie, il attend que le pont disparaisse.
     fn changer(&mut self, k: u32, naturel: u8) {
+        match self.pontees.get_mut(&k) {
+            Some(dessous) => *dessous = naturel,
+            None => self.passer(k, naturel),
+        }
+    }
+
+    /// Change le passage naturel de la case `k` : fermée, elle le reste.
+    fn passer(&mut self, k: u32, naturel: u8) {
         self.passage[k as usize] = match self.fermees.get_mut(&k) {
             Some(f) => {
                 f.naturel = naturel;
@@ -194,10 +249,13 @@ impl Terrain {
         }
     }
 
-    /// Plus aucune construction ne ferme les `cases` : elles reprennent leur passage naturel, sauf
-    /// sous des gravats.
+    /// Plus aucune construction ne ferme les `cases`, ni aucun pont du génie ne les couvre : elles
+    /// reprennent leur passage naturel, sauf sous des gravats.
     pub fn rouvrir(&mut self, cases: &[u32]) {
         for &k in cases {
+            if let Some(dessous) = self.pontees.remove(&k) {
+                self.passer(k, dessous);
+            }
             self.opposer(k, |f| f.batie = None);
         }
     }
@@ -399,12 +457,14 @@ impl Terrain {
             communes: None,
             ponts: Arc::default(),
             fermees: BTreeMap::new(),
+            pontees: BTreeMap::new(),
         }
     }
 
     /// Décode une tile ; vérifie son empreinte (un disque peut se corrompre). `plus_haute_mer` :
     /// celle de la tile (cm, système du relief) si elle est côtière ; son estran est alors
-    /// couvert, jusqu'à la première marée ([`Terrain::maree`]).
+    /// couvert, jusqu'à la première marée ([`Terrain::maree`]). Toute eau douce s'y passe à pied, jusqu'à
+    /// [`Terrain::garder_les_gues`].
     pub fn decoder(id: TileId, octets: &[u8], plus_haute_mer: Option<i32>) -> Result<Terrain, String> {
         let t = tile::decode(octets, true).map_err(|_| "tile illisible ou empreinte fausse".to_owned())?;
         if t.header.tile() != Some(id) {
@@ -429,11 +489,14 @@ impl Terrain {
             None => Vec::new(),
         };
         let tabliers: Vec<u32> = ponts_section.iter().flat_map(|p| p.water.iter().copied()).collect();
-        let mut passage = passage::calculer(&occupation, franchissable.as_ref(), exclues.as_ref(), &tabliers);
+        let mut passage = passage::calculer(&occupation, franchissable.as_ref(), exclues.as_ref(), &tabliers, None);
         let mut ponts: Vec<PontSurLEau> = ponts_section
             .into_iter()
             .filter(|p| !p.water.is_empty())
-            .map(|p| (p.id, p.water.iter().map(|&k| (k, passage[k as usize])).collect()))
+            .map(|p| {
+                let etats = |k: usize| [passage[k], passage::sans_tablier(occupation[k], true)];
+                (p.id, p.water.iter().map(|&k| (k, etats(k as usize))).collect())
+            })
             .collect();
         ponts.sort_by_key(|p| p.0);
         let relief = match section(SectionId::Relief)? {
@@ -445,8 +508,8 @@ impl Terrain {
                 .into_iter()
                 .map(|(case, altitude)| {
                     let k = case as usize;
-                    let decouverte = passage::passage_estran(passage[k], occupation[k], false);
-                    passage[k] = passage::passage_estran(passage[k], occupation[k], true);
+                    let decouverte = passage::passage_estran(passage[k], occupation[k], true, false);
+                    passage[k] = passage::passage_estran(passage[k], occupation[k], true, true);
                     CaseEstran { case, altitude, decouverte }
                 })
                 .collect(),
@@ -482,6 +545,7 @@ impl Terrain {
             estran: Arc::new(estran),
             ponts: Arc::new(ponts),
             fermees: BTreeMap::new(),
+            pontees: BTreeMap::new(),
         })
     }
 
@@ -493,7 +557,7 @@ impl Terrain {
         let (de, a) = (n.min(self.couvertes), n.max(self.couvertes));
         let monte = n > self.couvertes;
         for c in &self.estran.clone()[de..a] {
-            self.changer(c.case, if monte { passage::passage_estran(0, OCC_SEA, true) } else { c.decouverte });
+            self.changer(c.case, if monte { passage::passage_estran(0, OCC_SEA, false, true) } else { c.decouverte });
         }
         self.couvertes = n;
         a - de
@@ -560,7 +624,7 @@ mod tests {
         let debout = P_ZOMBIE | P_PIETON | P_TABLIER;
         t.passage[0] = debout;
         t.passage[1] = debout;
-        t.ponts = Arc::new(vec![(7, vec![(0, debout), (1, debout)])]);
+        t.ponts = Arc::new(vec![(7, vec![(0, [debout, P_EAU]), (1, [debout, P_ZOMBIE | P_EAU | P_PIETON])])]);
         assert_eq!(t.ponts_detruits(&BTreeSet::from([3])), 0, "un autre pont");
         assert_eq!(t.ponts_detruits(&BTreeSet::from([7])), 2);
         assert_eq!(t.passage[..2], [P_EAU, P_ZOMBIE | P_EAU | P_PIETON]);
@@ -571,6 +635,52 @@ mod tests {
         assert_eq!(t.passage[..2], [P_TABLIER, debout]);
         t.rouvrir(&[0]);
         assert_eq!(t.passage[..2], [debout; 2]);
+    }
+
+    #[test]
+    fn un_pont_du_genie_porte_sur_l_eau() {
+        use beta1_common::tile::codes::OCC_WATER;
+        let mut t = Terrain::mer(TileId { ix: 146, iy: 6836 });
+        let terre = P_ZOMBIE | P_PIETON;
+        t.occupation[..3].copy_from_slice(&[0, OCC_WATER, OCC_WATER]);
+        t.passage[..3].copy_from_slice(&[terre, P_ZOMBIE | P_EAU, SUR_LE_PONT]);
+        // La troisième case est sous un pont civil, qui tombe après lui.
+        t.ponts = Arc::new(vec![(7, vec![(2, [SUR_LE_PONT, P_ZOMBIE | P_EAU])])]);
+        t.ponter(&[0, 1, 2, 3, CELLS as u32]);
+        assert_eq!(t.passage[..4], [terre, SUR_LE_PONT, SUR_LE_PONT, P_EAU], "ni la terre, ni la mer");
+        assert_eq!(t.ponts_detruits(&BTreeSet::from([7])), 1);
+        assert_eq!((t.passage[2], t.pontee(2), t.pontee(0)), (SUR_LE_PONT, true, false));
+        // Des gravats tombés dessus le ferment ; dégagés, il porte de nouveau.
+        t.ensevelir(&[1], MUR);
+        assert_eq!(t.passage[1], P_TABLIER);
+        t.deblayer(&[1]);
+        // Retiré, l'eau revient partout.
+        t.rouvrir(&[0, 1, 2]);
+        assert_eq!(t.passage[..3], [terre, P_ZOMBIE | P_EAU, P_ZOMBIE | P_EAU]);
+        assert_eq!((t.pontees.len(), t.ponts_detruits(&BTreeSet::new())), (0, 1));
+    }
+
+    #[test]
+    fn l_eau_large_arrete_les_pietons() {
+        use beta1_common::tile::codes::OCC_WATER;
+        let mut t = Terrain::mer(TileId { ix: 146, iy: 6836 });
+        t.occupation.fill(0);
+        t.passage.fill(P_ZOMBIE | P_PIETON);
+        // Un ruisseau de 4 m en i = 100 et 101, un fleuve de 40 m de i = 200 à 219.
+        let gue = P_ZOMBIE | P_PIETON | P_EAU;
+        for k in 0..CELLS {
+            if matches!(k % GRID, 100..=101 | 200..=219) {
+                (t.occupation[k], t.passage[k]) = (OCC_WATER, gue);
+            }
+        }
+        let k = |i: usize| 250 * GRID + i;
+        t.ponts = Arc::new(vec![(7, vec![(k(210) as u32, [SUR_LE_PONT, gue])])]);
+        t.garder_les_gues(6.0);
+        assert_eq!([99, 100, 101, 200, 210].map(|i| t.passage(i, 250)), {
+            let terre = P_ZOMBIE | P_PIETON;
+            [terre, gue, gue, P_ZOMBIE | P_EAU, P_ZOMBIE | P_EAU]
+        });
+        assert_eq!(t.ponts[0].1[0].1, [SUR_LE_PONT, P_ZOMBIE | P_EAU], "tombé, le pont rend l'eau du fleuve");
     }
 
     #[test]

@@ -1,0 +1,26 @@
+#:schema ../../../schema/objet.schema.json
+# Pont d'assaut (A-08, CONSTRUCTIONS.md, franchissement) : deux travures bout à bout, que le SPRAT déplie
+# par-dessus une rivière, ses deux bouts au sec, en quelques minutes ; démonté, il rend ses travures
+# entières. Dimensions du modèle 3D ; coût, effectif et durée : hypothèses (D-06).
+[construction]
+categorie = "franchissement"
+longueur = 26.0
+largeur = 4.0
+hauteur = 1.0
+cout = { "travures-de-pont" = 2.0 }
+batisseurs = ["sprat"]
+batisseurs_min = 4
+# min.
+duree = 10.0
+modele = "pont-assaut"
+franchissable = true
+pont = "assaut"
+
+# Alliage d'aluminium ; ni les zombies ni leurs coups ne l'arrêtent.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 20000.0
+seuils = [10.0, 30.0]
+demontage = 1.0
+recuperation = 1.0

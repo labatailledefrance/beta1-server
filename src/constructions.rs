@@ -49,6 +49,7 @@
 //!   (B-02, [`Debloquer`]), puis disparaît. Une réparation de pont se pose sur le tablier,
 //!   au-dessus de l'eau ; un déblaiement, sur les gravats, où rien d'autre ne se bâtit. Rien ne se
 //!   bâtit non plus sur un cratère ([`Crateres::genent`]), sauf de quoi le combler.
+//! - **Ponts du génie** ([`ponts`], A-08) : posés par-dessus l'eau, ils ouvrent ses cases au lieu de les fermer.
 //! - **Une pose, une zone** ([`zone`]) : les chantiers d'une ligne ou d'un plan se bâtissent et
 //!   s'approvisionnent ensemble.
 //!
@@ -57,6 +58,7 @@
 //!
 //! Viendront : tirs directs sur les constructions, remblai compté.
 
+pub mod ponts;
 mod travaux;
 pub mod vie;
 pub mod zone;
@@ -88,6 +90,7 @@ use crate::rails::VoiesCoupees;
 use crate::tiles::terrain::{Obstacle, a_pied};
 use crate::tiles::{Bloquer, Debloquer, FermerLu, Fermeture, MiseEnService, TerrainsLus, TileActive, TilesActives};
 use crate::unites::{OrdreJoueur, ProchaineUnite, ReceptionOrdres};
+pub use ponts::Appuis;
 
 /// Période des demandes de matériaux et de l'examen de l'emprise (ticks) : 1 s.
 pub const PERIODE: u64 = crate::app::secondes(1);
@@ -143,6 +146,8 @@ pub struct Construction {
     pub commune: Option<u32>,
     /// Zone de la pose dont elle fait partie ([`zone`]) ; `None` : bâtie au départ.
     pub pose: Option<ZonePose>,
+    /// Pont du génie : ce qui en touche la terre, à la pose.
+    pub appuis: Appuis,
 }
 
 /// Une tranche de réparation, fixée quand ses bâtisseurs arrivent : la barre de vie remonte à
@@ -212,6 +217,7 @@ impl Construction {
             piste: None,
             commune: None,
             pose: None,
+            appuis: Appuis::default(),
         }
     }
 
@@ -253,8 +259,16 @@ impl Construction {
         o.niveau + 1 == self.niveau && self.empilee_avec(o)
     }
 
+    /// Son emprise doit être vide pour qu'on y travaille : un chantier, un pont du génie à démonter (`t` : son
+    /// type).
+    pub fn a_vider(&self, t: &TypeConstruction) -> bool {
+        let ouvrage = self.ouvrage();
+        ouvrage == Some(Ouvrage::Batir) || (ouvrage == Some(Ouvrage::Demonter) && t.pont.is_some())
+    }
+
     /// Des bâtisseurs peuvent y travailler : un chantier dont l'élément du dessous est bâti, une
-    /// construction à réparer, une construction à démonter qui ne porte plus rien.
+    /// construction à réparer, une construction à démonter qui ne porte plus rien ; un module de pont
+    /// flottant, quand c'est son tour ([`ponts::a_son_tour`]).
     pub fn ouverte<'a>(&self, toutes: impl IntoIterator<Item = &'a Construction>) -> bool {
         let mut toutes = toutes.into_iter();
         match self.ouvrage() {
@@ -475,27 +489,24 @@ fn refermer(
     if neuves.is_empty() && lues.is_empty() {
         return;
     }
-    let mut dans_les_lues: BTreeMap<(TileId, Obstacle), Vec<u32>> = BTreeMap::new();
+    let mut dans_les_lues: BTreeMap<(TileId, Fermeture), Vec<u32>> = BTreeMap::new();
     let mut baties: Vec<&Construction> = constructions.iter().filter(|c| c.batie()).collect();
     baties.sort_unstable_by_key(|c| c.numero);
     for c in baties {
-        let Some((mur, cases)) = catalogue.construction(c.genre).and_then(|t| cases_fermees(c, t)) else { continue };
+        let Some((par, cases)) = catalogue.construction(c.genre).and_then(|t| cases_fermees(c, t)) else { continue };
         for (tile, k) in cases {
             if lues.contains(&tile) {
-                dans_les_lues.entry((tile, mur)).or_default().push(k as u32);
+                dans_les_lues.entry((tile, par)).or_default().push(k as u32);
             }
             if !neuves.contains(&tile) {
                 continue;
             }
             let Some(mut t) = actives.0.get(&tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
-            Arc::make_mut(&mut t.terrain).fermer(&[k as u32], mur);
+            par.appliquer(Arc::make_mut(&mut t.terrain), &[k as u32]);
         }
     }
-    fermer_lus.write_batch(
-        dans_les_lues
-            .into_iter()
-            .map(|((tile, obstacle), cases)| FermerLu(Bloquer { tile, cases, par: Fermeture::Construction(obstacle) })),
-    );
+    fermer_lus
+        .write_batch(dans_les_lues.into_iter().map(|((tile, par), cases)| FermerLu(Bloquer { tile, cases, par })));
 }
 
 /// Pose, bâties, les constructions du scénario dont les tiles viennent d'entrer en service,
@@ -531,8 +542,14 @@ fn deployer(
             break;
         }
         let toutes: Vec<&Construction> = existantes.iter().chain(posees.iter()).collect();
+        let terrain = |id| actives.0.get(&id).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain);
+        let mut appuis = Appuis::default();
         // Sans publication (essais), tout est mer : les cases ne sont pas examinées.
-        let refus = if x.niveau == 0 {
+        let refus = if let Some(p) = t.pont.filter(|_| donnees.0.is_some()) {
+            let juge = ponts::juger(&catalogue, p, &emprise, &toutes, terrain);
+            appuis = juge.unwrap_or_default();
+            juge.is_err().then_some("un pont tient par ses bouts, ou flotte depuis la berge")
+        } else if x.niveau == 0 {
             let occupee = donnees.0.is_some()
                 && cases.iter().any(|(id, c)| {
                     !actives.0.get(id).and_then(|&e| tiles.get(e).ok()).is_some_and(|tile| case_constructible(tile, *c))
@@ -549,11 +566,10 @@ fn deployer(
                 .construction(o.genre)
                 .is_some_and(|to| genent((t, &emprise), (to, &Emprise::de(to, o.pos, o.cap))))
         });
-        let piste = rattacher(t, pos, |id| actives.0.get(&id).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain));
+        let piste = rattacher(t, pos, terrain);
         // Sans publication (essais), il n'y a pas de piste : l'emplacement n'est pas examiné.
         let sans_piste = donnees.0.is_some() && t.emplacement.is_some() && piste.is_none();
-        let commune =
-            commune_du_site(t, pos, actives.0.get(&pos.tile).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain));
+        let commune = commune_du_site(t, pos, terrain(pos.tile));
         let refus = refus
             .or(recouvre.then_some("emprise prise par une autre construction"))
             .or(sans_piste.then_some("emplacement d'avion sans piste en dur à portée"))
@@ -573,12 +589,12 @@ fn deployer(
             return;
         }
         let nouvelle = Construction::nouvelle(prochaine.0, (x.genre, t), (pos, x.cap, x.niveau), true);
-        let c = Construction { piste, commune, ..nouvelle };
+        let c = Construction { piste, commune, appuis, ..nouvelle };
         prochaine.0 += 1;
-        if let Some((mur, fermees)) = cases_fermees(&c, t) {
+        if let Some((par, fermees)) = cases_fermees(&c, t) {
             for (id, case) in fermees {
                 if let Some(mut tile) = actives.0.get(&id).and_then(|&e| tiles.get_mut(e).ok()) {
-                    Arc::make_mut(&mut tile.terrain).fermer(&[case as u32], mur);
+                    par.appliquer(Arc::make_mut(&mut tile.terrain), &[case as u32]);
                 }
             }
         }
@@ -621,10 +637,10 @@ fn poser_plateformes(
         }
         let c = Construction::nouvelle(prochaine.0, (p.plateforme, t), (p.pos, p.cap, 0), true);
         prochaine.0 += 1;
-        if let Some((mur, fermees)) = cases_fermees(&c, t) {
+        if let Some((par, fermees)) = cases_fermees(&c, t) {
             for (id, case) in fermees {
                 if let Some(mut tile) = actives.0.get(&id).and_then(|&e| tiles.get_mut(e).ok()) {
-                    Arc::make_mut(&mut tile.terrain).fermer(&[case as u32], mur);
+                    par.appliquer(Arc::make_mut(&mut tile.terrain), &[case as u32]);
                 }
             }
         }
@@ -667,12 +683,12 @@ fn poser(
         for (rang, e) in elements.iter().enumerate() {
             let toutes: Vec<&Construction> = existantes.iter().chain(nouvelles.iter()).collect();
             match juger(&catalogue, e, &toutes, (&actives, &tiles), &a_remettre, &crateres) {
-                Ok((t, piste, commune)) => {
+                Ok(Jugee { t, piste, commune, appuis }) => {
                     let numero = prochaine.0;
                     prochaine.0 += 1;
                     let place = (e.pos.normalized(), e.cap, e.niveau);
                     let c = Construction::nouvelle(numero, (IdConstruction(e.construction), t), place, false);
-                    nouvelles.push(Construction { piste, commune, pose, ..c });
+                    nouvelles.push(Construction { piste, commune, pose, appuis, ..c });
                 }
                 Err(r) => {
                     debug!("chantier refusé en {:?} (niveau {}) : {r:?}", e.pos, e.niveau);
@@ -690,8 +706,19 @@ fn poser(
     }
 }
 
-/// Un élément d'une pose tient-il ? Son type, la piste d'un emplacement d'avion et la commune
-/// d'un incinérateur s'il tient ; la raison du refus sinon.
+/// Un élément d'une pose, qui tient.
+struct Jugee<'a> {
+    /// Son type.
+    t: &'a TypeConstruction,
+    /// Piste où se rattache un emplacement d'avion.
+    piste: Option<RefPiste>,
+    /// Commune d'un site de traitement des corps.
+    commune: Option<u32>,
+    /// Ce qui touche la terre d'un pont du génie.
+    appuis: Appuis,
+}
+
+/// Un élément d'une pose tient-il ? Ce qu'il prend à son terrain ; la raison du refus sinon.
 fn juger<'a>(
     catalogue: &'a Catalogue,
     e: &ElementPose,
@@ -699,7 +726,7 @@ fn juger<'a>(
     (actives, tiles): (&TilesActives, &Query<&TileActive>),
     a_remettre: &dyn Fn(Remise, &Emprise) -> bool,
     crateres: &Crateres,
-) -> Result<(&'a TypeConstruction, Option<RefPiste>, Option<u32>), RefusChantier> {
+) -> Result<Jugee<'a>, RefusChantier> {
     let genre = IdConstruction(e.construction);
     let t = catalogue.construction(genre).filter(|t| e.niveau < t.niveaux).ok_or(RefusChantier::Inconnu)?;
     let pos = e.pos.normalized();
@@ -707,7 +734,11 @@ fn juger<'a>(
     if t.remise.is_some_and(|q| !a_remettre(q, &emprise)) {
         return Err(RefusChantier::Rien);
     }
-    if e.niveau > 0 {
+    let terrain = |id| actives.0.get(&id).and_then(|&x| tiles.get(x).ok()).map(|x| &*x.terrain);
+    let mut appuis = Appuis::default();
+    if let Some(p) = t.pont {
+        appuis = ponts::juger(catalogue, p, &emprise, toutes, terrain)?;
+    } else if e.niveau > 0 {
         // On n'empile rien sur ce qu'on démonte.
         let dessous = toutes.iter().any(|o| {
             let place = o.genre == genre && o.cap == e.cap && o.pos.distance(pos) < EMPILE;
@@ -740,7 +771,6 @@ fn juger<'a>(
     if !libre {
         return Err(RefusChantier::Occupee);
     }
-    let terrain = |id| actives.0.get(&id).and_then(|&x| tiles.get(x).ok()).map(|x| &*x.terrain);
     let piste = rattacher(t, pos, terrain);
     if t.emplacement.is_some() && piste.is_none() {
         return Err(RefusChantier::Piste);
@@ -749,11 +779,11 @@ fn juger<'a>(
     if incinerateur_de_trop(catalogue, t, commune, toutes) {
         return Err(RefusChantier::Incinerateur);
     }
-    Ok((t, piste, commune))
+    Ok(Jugee { t, piste, commune, appuis })
 }
 
-/// Ordres `Demonter` : la construction et celles empilées dessus sont à démonter, ou ne le sont
-/// plus. Un chantier sans travail disparaît aussitôt, et rend tout ce qui lui a été livré.
+/// Ordres `Demonter` : la construction et celles empilées dessus, ou tous les modules d'un pont flottant, sont à
+/// démonter, ou ne le sont plus. Un chantier sans travail disparaît aussitôt, et rend tout ce qui lui a été livré.
 fn demonter(
     catalogue: Res<Catalogue>,
     mut lus: MessageReader<OrdreJoueur>,
@@ -770,8 +800,9 @@ fn demonter(
             info!("construction {construction} : on ne rouvre pas une fosse commune");
             continue;
         }
-        let mut pile: Vec<(Entity, Mut<Construction>)> =
-            constructions.iter_mut().filter(|(_, c)| c.niveau >= base.niveau && c.empilee_avec(&base)).collect();
+        let pont = ponts::chaine(&catalogue, &base, constructions.iter().map(|x| x.1));
+        let avec = |c: &Construction| c.niveau >= base.niveau && c.empilee_avec(&base) || pont.contains(&c.numero);
+        let mut pile: Vec<(Entity, Mut<Construction>)> = constructions.iter_mut().filter(|(_, c)| avec(c)).collect();
         pile.sort_unstable_by_key(|(_, c)| c.numero);
         for (e, c) in &mut pile {
             if c.demontage == !annuler {
@@ -863,9 +894,13 @@ fn remettre_en_etat(
 }
 
 /// Cases que ferme une construction bâtie, et ce qu'elle y oppose à la vue et aux zombies (A-05) :
-/// un élément empilé rend la pile plus haute ; un fossé est haut de sa profondeur. `None` : aucune
-/// (une construction franchissable, filet ou emplacement d'avion, ne ferme rien).
-pub fn cases_fermees(c: &Construction, t: &TypeConstruction) -> Option<(Obstacle, Vec<(TileId, usize)>)> {
+/// un élément empilé rend la pile plus haute ; un fossé est haut de sa profondeur. Un pont du génie, lui, ouvre
+/// les siennes. `None` : aucune (une construction franchissable, filet ou emplacement d'avion, ne ferme rien).
+pub fn cases_fermees(c: &Construction, t: &TypeConstruction) -> Option<(Fermeture, Vec<(TileId, usize)>)> {
+    let cases = || Emprise::de(t, c.pos, c.cap).cases();
+    if t.pont.is_some() {
+        return Some((Fermeture::Pont, cases()));
+    }
     if !t.ferme_le_passage() {
         return None;
     }
@@ -877,7 +912,7 @@ pub fn cases_fermees(c: &Construction, t: &TypeConstruction) -> Option<(Obstacle
         // Une allure infime traverse encore : jamais arrondie à 0, qui arrête.
         allure: t.obstacle.traversee.map_or(0, |a| (a * 100.0).round().max(1.0) as u8),
     };
-    Some((obstacle, Emprise::de(t, c.pos, c.cap).cases()))
+    Some((Fermeture::Construction(obstacle), cases()))
 }
 
 /// Rouvre les cases que fermaient les constructions `parties` ; celles que les `restantes` ferment
@@ -898,18 +933,15 @@ fn rouvrir<'a>(
     for &(tile, k) in &ouvertes {
         par_tile.entry(tile).or_default().push(k as u32);
     }
-    let mut encore: BTreeMap<(TileId, Obstacle), BTreeSet<u32>> = BTreeMap::new();
-    for (obstacle, cases) in restantes.filter(|c| c.batie()).filter_map(fermees) {
+    let mut encore: BTreeMap<(TileId, Fermeture), BTreeSet<u32>> = BTreeMap::new();
+    for (par, cases) in restantes.filter(|c| c.batie()).filter_map(fermees) {
         for (tile, k) in cases.into_iter().filter(|x| ouvertes.contains(x)) {
-            encore.entry((tile, obstacle)).or_default().insert(k as u32);
+            encore.entry((tile, par)).or_default().insert(k as u32);
         }
     }
     debloquer.write_batch(par_tile.into_iter().map(|(tile, cases)| Debloquer { tile, cases, gravats: false }));
-    bloquer.write_batch(encore.into_iter().map(|((tile, obstacle), k)| Bloquer {
-        tile,
-        cases: k.into_iter().collect(),
-        par: Fermeture::Construction(obstacle),
-    }));
+    let encore = encore.into_iter().map(|((tile, par), k)| Bloquer { tile, cases: k.into_iter().collect(), par });
+    bloquer.write_batch(encore);
 }
 
 /// Piste où se rattache un emplacement d'avion du type `t` posé en `pos` : la piste en dur
@@ -985,12 +1017,12 @@ fn reprendre(world: &mut World, r: &mut Reader) -> Result<(), String> {
         .filter(|c| c.batie())
         .filter_map(|c| catalogue.construction(c.genre).and_then(|t| cases_fermees(c, t)))
         .collect();
-    for (obstacle, cases) in fermees {
+    for (par, cases) in fermees {
         for (tile, k) in cases {
-            world.resource_mut::<TerrainsLus>().refermer(tile, &[k as u32], obstacle);
+            world.resource_mut::<TerrainsLus>().refermer(tile, &[k as u32], par);
             let Some(&e) = world.resource::<TilesActives>().0.get(&tile) else { continue };
             if let Some(mut t) = world.get_mut::<TileActive>(e) {
-                Arc::make_mut(&mut t.terrain).fermer(&[k as u32], obstacle);
+                par.appliquer(Arc::make_mut(&mut t.terrain), &[k as u32]);
             }
         }
     }
@@ -1024,5 +1056,6 @@ crate::etat::format::sauver_struct!(Construction {
     demontage,
     piste,
     commune,
-    pose
+    pose,
+    appuis
 });
