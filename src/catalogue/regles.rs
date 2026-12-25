@@ -1,15 +1,13 @@
 //! Règles du jeu qui tiennent en un seul objet du catalogue : le feu (A-06), les gravats (B-02), les
-//! cratères (B-05), les colons (A-15), les camps d'entraînement (G-06). Un objet de chaque genre au plus, et un dès qu'un autre objet en a besoin.
+//! cratères (B-05), les colons (A-15). Un objet de chaque genre au plus, et un dès qu'un autre objet en a besoin.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use beta1_common::catalogue::{
-    ReglesCamps, ReglesColons, ReglesCrateres, ReglesFeu, ReglesGravats, TypeRessource, TypeUnite,
-};
+use beta1_common::catalogue::{ReglesColons, ReglesCrateres, ReglesFeu, ReglesGravats, TypeRessource};
 
 use super::objets::{Objet, RemiseConstruction};
-use super::{Erreurs, Lu, id_ressource, types_unites};
+use super::{Erreurs, Lu, id_ressource};
 
 /// Règles en un seul objet chacune.
 pub(super) struct Regles {
@@ -17,13 +15,12 @@ pub(super) struct Regles {
     pub(super) gravats: Option<ReglesGravats>,
     pub(super) crateres: Option<ReglesCrateres>,
     pub(super) colons: Option<ReglesColons>,
-    pub(super) camps: Option<ReglesCamps>,
 }
 
-/// Règles du feu, des gravats, des cratères, des colons et des camps d'entraînement.
+/// Règles du feu, des gravats, des cratères et des colons.
 pub(super) fn compiler(
     objets: &BTreeMap<(&'static str, String), Lu>,
-    (ressources, unites): (&[TypeRessource], &[TypeUnite]),
+    ressources: &[TypeRessource],
     racine: &Path,
     erreurs: &mut Erreurs,
 ) -> Regles {
@@ -64,22 +61,11 @@ pub(super) fn compiler(
         requis,
         "« colons » : il en faut un pour les navires qui en embarquent, les poches de survivants et les civils",
     );
-    let garnison = objets.values().find_map(|lu| match &lu.objet {
-        Objet::Camps(c) => Some(types_unites(unites, &c.unites_garnison, "unites_garnison", &lu.chemin, erreurs)),
-        _ => None,
-    });
-    let camps = seule(
-        objets,
-        |o| if let Objet::Camps(c) = o { Some(c.compiler(garnison.clone().unwrap_or_default())) } else { None },
-        |o| matches!(o, Objet::Formation(f) if f.instruction.is_some()),
-        "« camps » : il en faut un pour les formations qui s'instruisent",
-    );
     Regles {
         feu: garder(feu, racine, erreurs),
         gravats: garder(gravats, racine, erreurs),
         crateres: garder(crateres, racine, erreurs),
         colons: garder(colons, racine, erreurs).flatten(),
-        camps: garder(camps, racine, erreurs),
     }
 }
 

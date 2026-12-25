@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Aérodrome secondaire (LOCATIONS, bases aériennes).
+[lieu]
+categorie = "aerien"
+rayon = 1500.0
+garnison = 10
+unites = ["sapeur", "ouvrier"]

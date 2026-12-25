@@ -71,6 +71,8 @@ vitesse_grave = 0.3
 malus = 0.7
 lits_hopital = 20.0
 rayon_hopital = 150.0
+# Un hôpital fixe n'opère pas sans personnel : cinq lits par infirmier présent (hypothèse, D-06).
+lits_par_soignant = 5.0
 rayon_tenu = 300.0
 # Expérience.
 xp_abattu = 0.002

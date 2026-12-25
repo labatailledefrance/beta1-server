@@ -88,6 +88,7 @@ pub mod depannage;
 pub mod evitement;
 pub mod explosions;
 pub mod flammes;
+mod garnisons;
 mod instantane;
 mod instruction;
 mod lances;
@@ -119,7 +120,8 @@ use beta1_common::catalogue::MAX_MUNITIONS_ARME as MAX_MUNITIONS;
 pub use colonne::{Colonne, Gabarit, ProchaineColonne};
 pub use combat::{Abattu, CoupsEnVol, Feu, TirEffectue, Tirs};
 pub use depannage::{Attelages, EtapeDepannage};
-pub use instruction::{Camps, Eleve, FinInstruction, Instruites, Promotion, Sorties, garnison, part_faite};
+pub use garnisons::Garnisons;
+pub use instruction::{Eleve, FinInstruction, Instruites, Promotion, Sorties, part_faite};
 pub use recrues::{Recrue, Recrutee};
 pub use trajet::{DELAI_CHEMIN, MAX_LANCEMENTS, Planifications, Trajet};
 
@@ -536,6 +538,7 @@ impl Plugin for UnitesPlugin {
         lances::brancher(app);
         recrues::brancher(app);
         instruction::brancher(app);
+        garnisons::brancher(app);
         // Les groupes à déployer viennent de l'organigramme du départ (posé par l'`App`).
         app.init_resource::<GroupesEnAttente>()
             .init_resource::<ProchaineUnite>()
@@ -636,10 +639,6 @@ impl Plugin for UnitesPlugin {
                     .in_set(Embarquements)
                     .after(Deceder),
             );
-    }
-
-    fn finish(&self, app: &mut App) {
-        instruction::reperer(app);
     }
 }
 

@@ -32,6 +32,15 @@ y = 6848674.9
 membres = ["chef-de-groupe", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur"]
 cap = 148.5
 
+# Garnison de l'aérodrome : sans dix personnes du génie, aucun avion n'est envoyé s'y poser
+# (`lieux/aerodrome.toml`).
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104930.0
+y = 6848640.0
+membres = ["chef-de-groupe", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur"]
+cap = 148.5
+
 # Une équipe sanitaire : elle décontamine sans tomber malade (A-16).
 [[scenario.groupes]]
 zone = "LAMB93"

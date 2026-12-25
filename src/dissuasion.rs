@@ -34,8 +34,8 @@ use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::{Inscrire, Rang, Sauver, Section, lire};
 use crate::explosions::Tir;
+use crate::lieux::{Lieux, Tenue};
 use crate::logistique::Depot;
-use crate::unites::{ABord, Mobile, Unite, garnison};
 
 /// Durée d'un vote (s, H-04).
 pub const DUREE_VOTE: f32 = 120.0;
@@ -201,8 +201,7 @@ impl Plugin for DissuasionPlugin {
         let missiles: Vec<u16> =
             scenario.as_ref().map(|s| s.snle.iter().map(|x| x.nombre).collect()).unwrap_or_default();
         // Le CTM : le premier lieu de sa catégorie.
-        let publication = app.world().get_resource::<crate::tiles::Donnees>().and_then(|d| d.0.clone());
-        let ctm = publication.and_then(|p| p.lieux("ctm").first().copied());
+        let ctm = le_ctm(app.world().resource::<Lieux>()).map(|x| x.1);
         match ctm {
             Some(p) => info!("CTM en ({}, {})", p.tile.ix, p.tile.iy),
             None => info!("pas de CTM dans les données : pas de tir de missile balistique"),
@@ -243,23 +242,33 @@ fn noter_votants(mut lus: MessageReader<Connectes>, mut votants: ResMut<Votants>
     }
 }
 
+/// Le CTM : le premier lieu de sa catégorie, et où il est.
+fn le_ctm(lieux: &Lieux) -> Option<(u32, Pos)> {
+    lieux.de("ctm").next()
+}
+
+/// Rayon de l'emprise du CTM : ses groupes électrogènes y puisent leur gazole.
+fn rayon_ctm(catalogue: &Catalogue, lieux: &Lieux) -> f32 {
+    le_ctm(lieux).and_then(|(k, _)| lieux.genre(catalogue, k)).map_or(0.0, |t| t.rayon)
+}
+
 /// Garnison et carburant du CTM, une fois par seconde.
 fn tenir_ctm(
-    tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
-    unites: Query<(&Unite, &Mobile), Without<ABord>>,
+    (tick, catalogue): (Res<Tick>, Res<Catalogue>),
+    tenue: Tenue,
     depots: Query<&Depot>,
     mut d: ResMut<Dissuasion>,
 ) {
     if !tick.0.is_multiple_of(PERIODE) {
         return;
     }
-    let Some(ctm) = d.ctm else { return };
+    let Some((k, ctm)) = le_ctm(&tenue.lieux) else { return };
     let Some(regles) = regles_ctm(&catalogue) else { return };
-    let garnison = garnison(unites.iter(), &regles.unites, ctm, regles.rayon);
+    let garnison = tenue.garnison(k);
+    let rayon = rayon_ctm(&catalogue, &tenue.lieux);
     let carburant = depots
         .iter()
-        .filter(|x| x.libre && x.navire.is_none() && x.pos.distance(ctm) <= regles.rayon)
+        .filter(|x| x.libre && x.navire.is_none() && x.pos.distance(ctm) <= rayon)
         .map(|x| x.disponible(regles.carburant))
         .sum::<f32>();
     if d.garnison != garnison || (d.carburant - carburant).abs() > 0.5 {
@@ -275,12 +284,10 @@ fn regles_ctm(catalogue: &Catalogue) -> Option<&beta1_common::catalogue::ReglesC
 }
 
 /// Le CTM peut-il transmettre un ordre de tir de ce missile ?
-fn ctm_tenu(d: &Dissuasion, n: &ArmeNucleaire) -> Result<(), RefusDemande> {
+fn ctm_tenu(d: &Dissuasion, tenue: &Tenue, n: &ArmeNucleaire) -> Result<(), RefusDemande> {
     let Some(b) = &n.balistique else { return Err(RefusDemande::SansMissile) };
-    if d.ctm.is_none() {
-        return Err(RefusDemande::SansCtm);
-    }
-    if d.garnison < b.ctm.garnison {
+    let Some((k, _)) = le_ctm(&tenue.lieux) else { return Err(RefusDemande::SansCtm) };
+    if !tenue.tenu(k) {
         return Err(RefusDemande::CtmSansGarnison);
     }
     if d.carburant < b.ctm.consommation {
@@ -314,7 +321,7 @@ fn traiter(
     catalogue: Res<Catalogue>,
     scenario: Res<ScenarioEnCours>,
     donnees: Res<crate::tiles::Donnees>,
-    d: Res<Dissuasion>,
+    (d, tenue): (Res<Dissuasion>, Tenue),
     aeronefs: Query<(&Aeronef, &Emport)>,
     mut lues: MessageReader<RequeteRecue>,
     mut votes: ResMut<Votes>,
@@ -359,7 +366,7 @@ fn traiter(
                             Some((_, n)) if cibles.len() != usize::from(n.tetes) => Err(RefusDemande::Cibles),
                             Some(_) if !cibles.iter().all(|c| dans_le_monde(*c)) => Err(RefusDemande::HorsMonde),
                             Some(_) if deja => Err(RefusDemande::DejaEnVote),
-                            Some((_, n)) => ctm_tenu(&d, n),
+                            Some((_, n)) => ctm_tenu(&d, &tenue, n),
                         }
                     }
                 };
@@ -390,7 +397,7 @@ fn clore(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     scenario: Res<ScenarioEnCours>,
-    votants: Res<Votants>,
+    (votants, tenue): (Res<Votants>, Tenue),
     aeronefs: Query<(&Aeronef, &Emport)>,
     mut votes: ResMut<Votes>,
     mut d: ResMut<Dissuasion>,
@@ -424,7 +431,7 @@ fn clore(
                 Demande::TirBalistique { snle, cibles } => {
                     let reste = d.missiles.get(usize::from(*snle)).copied().unwrap_or(0);
                     match missile(&catalogue, &scenario, *snle) {
-                        Some((bombe, n)) if reste > 0 && ctm_tenu(&d, n).is_ok() => {
+                        Some((bombe, n)) if reste > 0 && ctm_tenu(&d, &tenue, n).is_ok() => {
                             let Some(b) = &n.balistique else { continue };
                             let depart = tick.0 + (b.transmission / DT).round() as u64;
                             let arrivee = depart + (b.vol / DT).round().max(1.0) as u64;
@@ -441,7 +448,7 @@ fn clore(
                                     pos: ctm,
                                     ressource: b.ctm.carburant,
                                     quantite: b.ctm.consommation,
-                                    portee: b.ctm.rayon,
+                                    portee: rayon_ctm(&catalogue, &tenue.lieux),
                                 });
                             }
                             d.missiles[usize::from(*snle)] = reste - 1;

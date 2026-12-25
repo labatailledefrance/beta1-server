@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Hôpital (LOCATIONS, hôpitaux) : tenu, il opère avec les soignants qui s'y trouvent (`sante/sante.toml`).
+[lieu]
+categorie = "hopitaux"
+rayon = 300.0
+garnison = 10
+unites = ["sapeur", "ouvrier"]

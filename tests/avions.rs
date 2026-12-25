@@ -46,6 +46,11 @@ fn catalogue(avions: usize) -> Catalogue {
 
 /// Comme [`catalogue`], avec ces types d'avions posés au départ près de P1.
 fn catalogue_de(avions: &[&str]) -> Catalogue {
+    catalogue_avec(avions, "")
+}
+
+/// Le même, `plus` ajouté au scénario.
+fn catalogue_avec(avions: &[&str], plus: &str) -> Catalogue {
     let d = commun::dossier();
     std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
     std::fs::create_dir_all(d.join("essai-avions/scenarios")).unwrap();
@@ -77,6 +82,7 @@ tiles_actives = [{ zone = "LAMB93", x = [145, 151], y = [6836, 6838] }]
             146_500.0 + 30.0 * k as f64
         );
     }
+    s += plus;
     std::fs::write(d.join("essai-avions/scenarios/officiel.toml"), s).unwrap();
     catalogue::charger(&d, &["base".to_owned(), "essai-avions".to_owned()]).unwrap()
 }
@@ -86,11 +92,17 @@ fn app_de(avions: usize, threads: usize) -> App {
 }
 
 fn app_du_catalogue(c: Catalogue, threads: usize) -> App {
+    app_des_lieux(c, threads, &[])
+}
+
+/// Le même, ces bases aériennes parmi les lieux de la publication.
+fn app_des_lieux(c: Catalogue, threads: usize, bases: &[(&str, Pos)]) -> App {
     let d = commun::dossier();
     let toutes = tiles();
     commun::publication_de(&d, &[&toutes], |t| {
         if t == T1 || t == T2 { commun::tile_pistes(t, &[PISTE]) } else { commun::tile_essai(t) }
     });
+    commun::ecrire_lieux(&d, "aerien", bases);
     let p = std::sync::Arc::new(beta1_server::tiles::Publication::ouvrir(&d, 4).unwrap());
     let m = Monde::new(c, Some(p), "officiel").unwrap();
     app::app(m, threads, false)
@@ -385,6 +397,27 @@ fn un_ordre_refuse_ne_reveille_pas_les_tiles_du_but() {
     app::avancer_de(&mut a, 40);
     active |= a.world().resource::<TilesActives>().0.contains_key(&LOIN);
     assert_eq!((lu, active), (true, false), "refusé en {ticks} ticks");
+}
+
+/// On n'envoie pas un avion se poser sur une base qui n'a pas sa garnison (LOCATIONS) ; un aéroport en
+/// demande dix fois plus qu'un aérodrome.
+#[test]
+fn se_poser_demande_une_base_tenue() {
+    let accepte = |base: &str, sapeurs: usize| {
+        let membres = vec!["sapeur"; sapeurs];
+        let groupe =
+            format!("[[scenario.groupes]]\nzone = \"LAMB93\"\nx = 150700.0\ny = 6837700.0\nmembres = {membres:?}\n");
+        let c = catalogue_avec(&["rafale-c"], &groupe);
+        let mut a = app_des_lieux(c, 2, &[(base, Pos { tile: T2, local: [100.0, 0.0] })]);
+        app::avancer_de(&mut a, 40);
+        let n = avions(&mut a)[0].0;
+        ordonner(&mut a, vec![n], vers_p2());
+        app::avancer_de(&mut a, 60);
+        avion(&mut a, n).1.destination.is_some()
+    };
+    assert!(accepte("Aérodrome d'essai", 10));
+    assert!(!accepte("Aérodrome d'essai", 9));
+    assert!(!accepte("Aéroport d'essai", 10));
 }
 
 #[test]

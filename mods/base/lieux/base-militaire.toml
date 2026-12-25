@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Quartier, base ou dépôt de munitions : ses stocks ne servent qu'une fois tenu (LOCATIONS, bases militaires).
+[lieu]
+categorie = "militaire"
+rayon = 500.0
+garnison = 10
+unites = ["sapeur", "ouvrier"]

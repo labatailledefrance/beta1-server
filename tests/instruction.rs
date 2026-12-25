@@ -13,10 +13,11 @@ use beta1_server::app::{self, Monde, secondes};
 use beta1_server::catalogue::Catalogue;
 use beta1_server::commandement::Organigramme;
 use beta1_server::determinisme::StateHash;
+use beta1_server::lieux::Lieux;
 use beta1_server::meteo::Horloge;
 use beta1_server::sante::Sante;
 use beta1_server::tiles::Donnees;
-use beta1_server::unites::{Camps, Eleve, Feu, Mobile, Ordre, OrdreJoueur, Unite};
+use beta1_server::unites::{Eleve, Feu, Mobile, Ordre, OrdreJoueur, Unite};
 
 const T: TileId = TileId { ix: 146, iy: 6837 };
 
@@ -47,8 +48,10 @@ fn monde(garnison: usize, threads: usize) -> App {
     let ailleurs = CAMP.offset([300.0, 0.0]);
     commun::ecrire_lieux(&publication.racine, "militaire", &[("Camp de Coëtquidan", CAMP), ("Quartier", ailleurs)]);
     let mut a = app::app(Monde::new(catalogue(garnison), Some(publication), "officiel").unwrap(), threads, false);
+    let (lieux, c) = (a.world().resource::<Lieux>(), a.world().resource::<Catalogue>());
+    let camps = lieux.de("militaire").filter(|x| lieux.genre(c, x.0).is_some_and(|t| t.instruction));
+    assert_eq!(camps.map(|x| x.1).collect::<Vec<_>>(), [CAMP], "un seul des deux lieux est un camp");
     app::avancer_de(&mut a, secondes(2));
-    assert_eq!(a.world().resource::<Camps>().0, [CAMP], "un seul des deux lieux est un camp");
     a
 }
 
@@ -190,7 +193,7 @@ fn qui_n_est_pas_admis_garde_son_ordre() {
     app::avancer_de(&mut a, 1);
     assert_eq!(ordre(&mut a, fusilier[0]), Ordre::Instruire { modele }, "aguerri");
 
-    a.world_mut().resource_mut::<Camps>().0 = vec![CAMP.offset([5000.0, 0.0])];
+    a.insert_resource(Lieux::default());
     instruire(&mut a, &miliciens, "groupe-de-combat");
     app::avancer_de(&mut a, 1);
     assert!(!matches!(ordre(&mut a, miliciens[0]), Ordre::Instruire { .. }), "hors d'un camp");
