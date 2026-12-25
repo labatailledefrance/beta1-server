@@ -875,11 +875,16 @@ fn avancer_fret(
                 info!("aéronef {} : rien chargé au dépôt {}, il tient", a.numero, m.depot);
                 fin = true;
             }
+            Etape::Chargement if finies.contains(&(a.numero, m.depuis)) && m.vers == Destination::ABord => {
+                info!("aéronef {} : chargé, il attend un ordre", a.numero);
+                fin = true;
+            }
             Etape::Chargement if finies.contains(&(a.numero, m.depuis)) => {
                 let but = match m.vers {
                     Destination::Depot(n) => depots.iter().find(|d| d.numero == n).map(|d| d.pos),
                     Destination::Point(p) => Some(p),
                     Destination::Unite(n) => unites.iter().find(|(u, _)| u.numero == n).map(|(_, x)| x.pos),
+                    Destination::ABord => None,
                 };
                 match but {
                     Some(but) => {

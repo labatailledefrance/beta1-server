@@ -1,6 +1,7 @@
 //! Ordres logistiques donnés aux véhicules qui ont du fret (D-03, D-05) : l'ordre que devient
 //! une consigne ([`ordre`]), l'avancement de ceux qui approvisionnent des chantiers
-//! ([`approvisionner`]) et de ceux qui emballent, déballent ou transvasent ([`suivre`]) ; ce qui manque à un groupe à ravitailler ([`besoins_des_membres`]). Le travail
+//! ([`approvisionner`]) et de ceux qui emballent, déballent ou transvasent ([`suivre`]) ;
+//! ce qui manque à un groupe à ravitailler ([`besoins_des_membres`]), et où le suivre ([`but_d_escorte`]). Le travail
 //! lui-même est au plugin de la logistique ([`crate::logistique::emballage`]).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -193,6 +194,16 @@ pub(super) fn approvisionner(
 /// Un membre d'un groupe à ravitailler : identité, position, munitions, carburant, provisions.
 type Membre<'a> = (&'a Unite, &'a Mobile, Option<&'a Feu>, Option<&'a Carburant>, Option<&'a Sante>);
 
+/// But d'un véhicule en `pos` qui suit le chef du groupe, en `chef`, à `cible` m de lui : aucun tant qu'il y est, à
+/// [`SUIVRE_UNITE`] près s'il est arrêté ; en route, son but suit le chef, une fois par `seconde`.
+pub(super) fn but_d_escorte(pos: Pos, chef: Pos, cible: f32, but: Option<Pos>, seconde: bool) -> Option<Pos> {
+    let d = pos.distance(chef);
+    if d <= cible || (but.is_none() && d <= cible + SUIVRE_UNITE) {
+        return None;
+    }
+    Some(but.filter(|b| !seconde || chef.distance(*b) <= SUIVRE_UNITE).unwrap_or(chef))
+}
+
 /// Ressources qui manquent aux membres à l'arrêt d'un groupe (ordre `Ravitailler`) : munitions de
 /// leurs armes, carburant, provisions de leur inventaire (D-05).
 pub(super) fn besoins_des_membres<'a>(
@@ -225,4 +236,26 @@ pub(super) fn besoins_des_membres<'a>(
         }
     }
     besoins
+}
+
+#[cfg(test)]
+mod tests {
+    use beta1_common::geo::TileId;
+
+    use super::*;
+
+    #[test]
+    fn l_escorte_suit_son_chef_sans_le_coller() {
+        let ici = Pos { tile: TileId { ix: 146, iy: 6837 }, local: [0.0; 2] };
+        let a = |x: f32| ici.offset([x, 0.0]);
+        let but = |chef: f32, but: Option<f32>, seconde| but_d_escorte(ici, a(chef), 30.0, but.map(a), seconde);
+        assert_eq!(but(29.0, Some(20.0), true), None, "arrivé");
+        assert_eq!(but(30.0 + SUIVRE_UNITE, None, true), None, "arrêté, il ne repart pas pour si peu");
+        assert_eq!(but(200.0, None, false), Some(a(200.0)));
+        // En route, le but ne change qu'une fois par seconde, et si le chef s'en est écarté.
+        let loin = 201.0 + SUIVRE_UNITE;
+        assert_eq!(but(loin, Some(200.0), false), Some(a(200.0)));
+        assert_eq!(but(loin, Some(200.0), true), Some(a(loin)));
+        assert_eq!(but(201.0, Some(200.0), true), Some(a(200.0)));
+    }
 }

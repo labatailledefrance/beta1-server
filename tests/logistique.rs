@@ -371,6 +371,21 @@ fn meme_hash_a_1_et_4_threads() {
     assert_eq!(un, hash(4));
 }
 
+/// Sans destination, le camion charge, garde tout à bord et tient au dépôt.
+#[test]
+fn charger_et_garder_a_bord() {
+    let mut a = monde(2);
+    let cartouches = ressource(&a, "cartouche-5-56x45");
+    let vers = Destination::ABord;
+    let consigne = Consigne::Charger { depot: 0, ressource: cartouches.0, quantite: 1000.0, vers, navette: false };
+    ordonner(&mut a, vec![GBC], consigne);
+    jusqu_a(&mut a, 6000, |a| matches!(ordre(a, GBC), Ordre::Charger { etape: Etape::Chargement, .. }));
+    jusqu_a(&mut a, 2000, |a| ordre(a, GBC) == Ordre::Tenir);
+    app::avancer_de(&mut a, 40);
+    assert!((cargaison(&mut a).quantite(cartouches) - 1000.0).abs() < 0.1, "tout est à bord");
+    assert!(depots(&mut a).iter().all(|d| !d.sol), "rien au sol");
+}
+
 /// Navette (ordre permanent) : le camion enchaîne les tours du dépôt au point de déchargement.
 #[test]
 fn navette_vers_un_point() {

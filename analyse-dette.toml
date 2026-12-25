@@ -26,6 +26,6 @@ motifs = []
 "aeronefs::decider" = 276
 "aeronefs::deployer" = 183
 "catalogue::charger" = 257
-"unites::suivre_logistique" = 180
+"unites::suivre_logistique" = 172
 
 [fichiers]

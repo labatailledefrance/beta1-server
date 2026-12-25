@@ -148,6 +148,29 @@ fn charge_au_depot_vole_et_decharge_a_l_autre_piste() {
     assert!((sol[0].2 - 200.0).abs() < 0.05 && sol[0].1.distance(v.pos) < 1.0, "{sol:?}");
 }
 
+/// Charger à bord, sans destination : il ne décolle pas, garde tout, et largue ensuite quand on le lui dit.
+#[test]
+fn charge_et_garde_tout_a_bord() {
+    let mut a = monde();
+    let rations = ressource(&a, "rations-de-combat");
+    let (n, depart, ..) = a400m(&mut a);
+    let depot = depots(&mut a, rations)[0].0;
+    let vers = Destination::ABord;
+    a.world_mut().write_message(OrdreJoueur {
+        origine: 0,
+        unites: vec![n],
+        consigne: Consigne::Charger { depot, ressource: rations.0, quantite: 200.0, vers, navette: false },
+    });
+    app::avancer_de(&mut a, 5);
+    jusqu_a(&mut a, 2000, |a| a400m(a).4.0.is_none());
+    app::avancer_de(&mut a, 200);
+    let (_, v, _, o, _, c) = a400m(&mut a);
+    assert_eq!((v.phase, o), (PhaseVol::Pose, OrdreVol::Tenir));
+    assert!(v.pos.distance(depart.pos) < 1.0, "il n'a pas bougé");
+    assert!((c.quantite(rations) - 200.0).abs() < 0.05, "tout est à bord");
+    assert!(depots(&mut a, rations).iter().all(|d| !d.3), "rien au sol");
+}
+
 #[test]
 fn un_autre_ordre_arrete_la_mission() {
     let mut a = monde();
