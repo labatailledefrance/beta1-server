@@ -1,7 +1,7 @@
 //! Barre de vie des constructions bâties (CONSTRUCTIONS.md), en fin de phase Combat : le souffle
 //! des explosions l'entame ([`souffler`]), selon les seuils de son type et la même loi que les
 //! véhicules ; les zombies **en chasse** qu'elle arrête, ou qui passent dessus (A-05), la frappent
-//! ([`frapper`]). Un zombie qui n'a ni vu d'humain ni reçu d'alerte n'y touche pas. À zéro, elle
+//! ([`frapper`]), sauf un fossé ou un talus. Un zombie qui n'a ni vu d'humain ni reçu d'alerte n'y touche pas. À zéro, elle
 //! est détruite avec ce qui est empilé dessus, et ses cases se rouvrent ([`detruire`]).
 
 use std::collections::BTreeMap;
@@ -114,7 +114,8 @@ fn frapper(
     liste.sort_unstable_by_key(|c| c.numero);
     let mut murs: BTreeMap<(TileId, usize), Vec<(usize, Emprise)>> = BTreeMap::new();
     for (rang, c) in liste.iter().enumerate() {
-        let Some(t) = catalogue.construction(c.genre) else { continue };
+        // Des poings n'entament pas la terre d'un fossé ou d'un talus.
+        let Some(t) = catalogue.construction(c.genre).filter(|t| t.terrassement.is_none()) else { continue };
         for cle in cases_fermees(c, t).map(|x| x.1).unwrap_or_default() {
             if frappees.contains_key(&cle) {
                 murs.entry(cle).or_default().push((rang, Emprise::de(t, c.pos, c.cap)));

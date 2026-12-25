@@ -1,0 +1,32 @@
+#:schema ../../../schema/objet.schema.json
+# Talus (B-05, CONSTRUCTIONS.md, obstacles et défenses) : une levée de terre poussée par les engins
+# du génie, plus haute qu'un homme : elle ferme le passage, coupe la vue et abrite ce qui est
+# derrière. Sans matériau : la terre est prise sur place. Dimensions, effectif et durée :
+# hypothèses (D-06).
+[construction]
+categorie = "defenses"
+longueur = 4.0
+largeur = 4.0
+# m.
+hauteur = 2.0
+# Les seuls engins : une telle levée ne se monte pas à la pelle.
+batisseurs = ["ebg-vt", "egame"]
+batisseurs_min = 20
+# min.
+duree = 8.0
+
+# Le relief qu'il fait : le sens, et ce que prend chaque flanc (m).
+[construction.terrassement]
+sens = "talus"
+flanc = 1.6
+
+# De la terre : ni les zombies ni un tir n'y font rien, seul un souffle tout proche l'entame.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 100000.0
+seuils = [100.0, 300.0]
+
+# Une horde y monte sur ses corps, à force : elle fait un détour de 120 m plutôt que de s'y entasser.
+[construction.obstacle]
+cout = 60

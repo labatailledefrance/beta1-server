@@ -1790,6 +1790,17 @@
               "type": "null"
             }
           ]
+        },
+        "terrassement": {
+          "description": "Fossé ou talus (B-05) : bâti, il change le relief au lieu de se dresser dessus ; `hauteur` est sa profondeur, ou la\nhauteur de sa crête. Un seul niveau, jamais franchissable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TerrassementConstruction"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -6296,6 +6307,21 @@
         "tiles_actives"
       ]
     },
+    "SensTerrassement": {
+      "description": "Sens d'un terrassement (B-05).",
+      "oneOf": [
+        {
+          "description": "Creusé : un fossé.",
+          "type": "string",
+          "const": "fosse"
+        },
+        {
+          "description": "Levé : un talus.",
+          "type": "string",
+          "const": "talus"
+        }
+      ]
+    },
     "SignalMobilier": {
       "description": "Signal au bout d'une route.",
       "type": "object",
@@ -6640,6 +6666,28 @@
         "teinte"
       ]
     },
+    "TerrassementConstruction": {
+      "description": "Ce qu'un fossé ou un talus a de plus qu'une autre construction (B-05).",
+      "type": "object",
+      "properties": {
+        "flanc": {
+          "description": "Largeur de chacun de ses flancs (m), du sol intact au fond ou à la crête : au plus la moitié de sa\nlargeur.",
+          "type": "number",
+          "format": "double",
+          "maximum": 50.0,
+          "minimum": 0.1
+        },
+        "sens": {
+          "description": "Creusé ou levé.",
+          "$ref": "#/$defs/SensTerrassement"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sens",
+        "flanc"
+      ]
+    },
     "TeteTunnel": {
       "description": "Tête de tunnel : hauteur au-dessus de la chaussée, épaisseur le long de la route, débord de\npart et d'autre de la chaussée, hauteur du linteau.",
       "type": "object",
@@ -6883,6 +6931,31 @@
         "stop",
         "cedez",
         "feux"
+      ]
+    },
+    "TravauxVehicule": {
+      "description": "Ce qu'un engin du génie a de plus qu'un autre véhicule (CONSTRUCTIONS.md) : il bâtit les constructions dont il\nest un des `batisseurs`.",
+      "type": "object",
+      "properties": {
+        "bras": {
+          "description": "Bâtisseurs qu'il vaut sur un chantier.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 1000,
+          "minimum": 1
+        },
+        "consommation": {
+          "description": "Consommation au travail, à l'arrêt (L/h).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "bras",
+        "consommation"
       ]
     },
     "Unite": {
@@ -7193,6 +7266,17 @@
           "default": 0.25,
           "maximum": 1.0,
           "minimum": 0.0
+        },
+        "travaux": {
+          "description": "Engin du génie : ce qu'il vaut sur un chantier ; absent : il n'y travaille pas.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TravauxVehicule"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "vitesse_tourelle": {
           "description": "Vitesse de rotation de la tourelle (°/s) ; 0 (par défaut) : pas de tourelle.",

@@ -2,7 +2,7 @@
 //! matériaux pris au dépôt, approvisionnement par camion, unités écartées de l'emprise,
 //! alerte de chantier bloqué, travail, cases fermées, empilement, déterminisme ; barre de vie
 //! entamée par les zombies et le souffle, destruction, réparation, démontage ; mur et barbelés
-//! franchis par les zombies (A-05).
+//! franchis par les zombies (A-05) ; fossé, talus et engin du génie qui les bâtit (B-05).
 
 mod commun;
 
@@ -27,6 +27,7 @@ use beta1_server::logistique::Depot;
 use beta1_server::tiles::terrain::{P_BATI, P_PIETON, P_ZOMBIE};
 use beta1_server::tiles::{self, TileActive, TilesActives};
 use beta1_server::unites::{Mobile, Ordre, OrdreJoueur, Unite};
+use beta1_server::vehicules::Carburant;
 use beta1_server::zombies::{self, Zombie, Zombies};
 
 /// Tile du groupe (tiles d'essai : bâti pour i < 100, rivière en j = 250, mer en j = 0).
@@ -940,4 +941,66 @@ fn reprise_exacte_au_tick_d_une_destruction() {
     app::verifier(&mut b).unwrap();
     commun::avancer_ensemble(&mut a, &mut b, 600);
     assert!(constructions(&mut b)[0].reparation.is_some() || constructions(&mut b)[0].vie == 1.0);
+}
+
+/// Un EGAME de plus, numéroté après le groupe.
+const EGAME: u32 = 4;
+const PARC: &str = "[[scenario.groupes]]\nzone = \"LAMB93\"\nx = 146460.0\ny = 6837600.0\nmembres = [\"egame\"]\n";
+
+/// Change le réservoir de l'EGAME, et rend ce qu'il a.
+fn reservoir(a: &mut App, litres: Option<f32>) -> f32 {
+    let mut q = a.world_mut().query::<(&Unite, &mut Carburant)>();
+    let (_, mut c) = q.iter_mut(a.world_mut()).find(|(u, _)| u.numero == EGAME).unwrap();
+    if let Some(l) = litres {
+        (c.litres, c.au_plein) = (l, false);
+    }
+    c.litres
+}
+
+#[test]
+fn un_engin_leve_seul_un_talus_et_brule_son_carburant() {
+    let mut a = monde_avec(2, 146_500.0, PARC);
+    let talus = id(&a, "talus");
+    construire(&mut a, vec![1, 2, 3, EGAME], talus, ICI, 0, 0);
+    app::avancer_de(&mut a, 1);
+    assert_eq!(ordre(&mut a, 1), Ordre::Tenir, "un talus ne se lève pas à la pelle");
+    assert!(matches!(ordre(&mut a, EGAME), Ordre::Batir { .. }));
+    // Il s'arrête au bord, la caisse hors de l'emprise, et vaut trente bâtisseurs.
+    jusqu_a(&mut a, 20 * 120, |a| constructions(a)[0].presents == 30);
+    app::avancer_de(&mut a, 40);
+    let (travail, litres) = (constructions(&mut a)[0].travail, reservoir(&mut a, None));
+    app::avancer_de(&mut a, 200);
+    assert_eq!(constructions(&mut a)[0].travail - travail, 200 * 30);
+    // 30 L/h, soit un douzième de litre en dix secondes.
+    let brule = litres - reservoir(&mut a, None);
+    assert!((0.07..0.10).contains(&brule), "{brule} L");
+    // À sec, il n'avance plus.
+    reservoir(&mut a, Some(0.0));
+    app::avancer_de(&mut a, 3);
+    let travail = constructions(&mut a)[0].travail;
+    app::avancer_de(&mut a, 40);
+    assert_eq!((constructions(&mut a)[0].presents, constructions(&mut a)[0].travail), (0, travail));
+    // Le plein fait, il finit : le talus ferme le passage et coupe la vue.
+    reservoir(&mut a, Some(100.0));
+    let numero = constructions(&mut a)[0].numero;
+    changer(&mut a, numero, |c| c.travail = c.duree - 60);
+    jusqu_a(&mut a, 20 * 20, |a| constructions(a)[0].batie());
+    app::avancer_de(&mut a, 2);
+    let e = Emprise::new(ICI, 0, 4.0, 4.0);
+    assert!(!ouvertes(&mut a, &e));
+    assert!(e.cases().into_iter().all(|(t, k)| passage(&mut a, t, k) & P_BATI != 0));
+}
+
+#[test]
+fn un_fosse_arrete_les_zombies_et_leurs_coups_n_y_font_rien() {
+    // À la place du mur : on voit par-dessus.
+    let mut a = monde_avec(2, 146_500.0, &BATIES.replacen("essai-mur", "fosse", 1));
+    let e = Emprise::new(Pos { tile: T, local: [0.0, 120.0] }, 0, 4.0, 4.0);
+    assert!(!ouvertes(&mut a, &e));
+    assert!(e.cases().into_iter().all(|(t, k)| passage(&mut a, t, k) & P_BATI == 0));
+    assaillants(&mut a, zombies::Etat::Chasse, &[[-1.0, 117.5], [0.5, 117.5], [1.0, 117.5]]);
+    app::avancer_de(&mut a, 20 * 10);
+    assert_eq!(passes(&a), 0);
+    assert_eq!(constructions(&mut a)[0].vie, 1.0);
+    assert!(alertes(&a, GenreAlerte::ConstructionAttaquee).is_empty());
 }

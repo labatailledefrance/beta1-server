@@ -1,0 +1,38 @@
+#:schema ../../../schema/objet.schema.json
+# EBG VT (documentation/game-elements/units/vehicules-lourds/genie/ebg.md).
+# Engin blindé du génie, sur châssis d'AMX-30 : sa lame dégage et terrasse sous la pression d'une
+# horde, à l'abri du blindage. Valeurs publiques approchées, toutes à vérifier ; bruit, écart et
+# travaux : hypothèses, à régler en tests de jeu (D-06).
+[unite]
+itineraire = "char"
+# Hors route (35 km/h), puis sur la route au plus (60 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 9.7
+vitesse_course = 16.7
+modele = "ebg-vt"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+# Autodéfense.
+[[unite.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1000
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "blinde-lourd"
+places = 0
+carburant = "f-34"
+# Litres ; consommation en L/100 km.
+reservoir = 960.0
+consommation = 200.0
+debit_plein = 100.0
+portee_bruit = 1500.0
+ecart = 15.0
+# Gabarit au sol (m), lame comprise : cotes du modèle 3D.
+longueur = 7.9
+largeur = 3.5
+
+# Lame et bras : il vaut autant de bâtisseurs, et brûle tant de litres par heure d'ouvrage.
+[unite.vehicule.travaux]
+bras = 20
+consommation = 60.0

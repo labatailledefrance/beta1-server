@@ -234,6 +234,21 @@ y = 6848475.6
 membres = ["fourgon-pompe"]
 cap = 148.5
 
+# Engins du génie : entre le Crotale NG et le SAMP/T, puis entre le CAESAR et le Crotale NG.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104512.5
+y = 6848498.5
+membres = ["ebg-vt"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104550.1
+y = 6848521.5
+membres = ["egame"]
+cap = 148.5
+
 # Dépanneurs : entre le GBC 180 et le CAESAR, puis entre le VCP et le VPS.
 [[scenario.groupes]]
 zone = "LAMB93"

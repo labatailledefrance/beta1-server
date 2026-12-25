@@ -1,7 +1,7 @@
 //! Unités au travail (D-02, A-16, A-18) : ce plugin sait qui travaille, où, et s'il en est
 //! capable. Il l'annonce aux domaines dont c'est l'ouvrage, qui n'ont ainsi à connaître ni les
 //! ordres ni la santé des unités : à chaque tick, les bâtisseurs aptes à leur chantier
-//! ([`Batisseur`]) ; une fois par seconde, les chantiers dont des unités ou des aéronefs au sol
+//! ([`Batisseur`]), engins du génie compris ; une fois par seconde, les chantiers dont des unités ou des aéronefs au sol
 //! occupent l'emprise ([`Degager`], qui en écarte aussi les unités) ; à chaque période de santé, ceux qui ramassent des
 //! corps ([`Ramasseur`]).
 //!
@@ -15,19 +15,31 @@ use bevy::prelude::*;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{PhaseVol, cap_octet};
 
-use super::{EtapeCorps, Gabarit, Mobile, Ordre, Unite};
+use super::{Attelages, EtapeCorps, Gabarit, Mobile, Ordre, Unite};
 use crate::aeronefs::{Aeronef, Vol};
 use crate::app::Tick;
-use crate::catalogue::Catalogue;
-use crate::constructions::{Batisseur, Construction, Degager, Emprise, Ouvrage};
+use crate::catalogue::{Catalogue, IdUnite};
+use crate::constructions::{Batisseur, Construction, Degager, ECART_PLACE, Emprise, Engin, Ouvrage};
 use crate::corps::Ramasseur;
 use crate::sante::{AU_TRAVAIL, Sante};
+use crate::vehicules::{Avaries, Carburant, a_l_arret};
 
 /// Marge autour de l'emprise d'un chantier où une unité la gêne (m).
 pub const MARGE_UNITE: f32 = 0.3;
 
-/// Unités au sol : type, position, ordre, santé (une unité sans santé travaille toujours).
-type AuSol<'w, 's> = Query<'w, 's, (&'static Unite, &'static Mobile, &'static Ordre, Option<&'static Sante>)>;
+/// Unités au sol : type, position, ordre, santé (une unité sans santé travaille toujours), réservoir d'un véhicule.
+type AuSol<'w, 's> = Query<
+    'w,
+    's,
+    (&'static Unite, &'static Mobile, &'static Ordre, Option<&'static Sante>, Option<&'static Carburant>),
+>;
+
+/// Bâtisseurs que vaut une unité du type `genre`, et l'écart de sa place à l'emprise de son chantier (m) : un engin s'en
+/// tient à sa demi-longueur de plus qu'une personne, pour que sa caisse n'y soit jamais.
+pub fn batisseur(catalogue: &Catalogue, genre: IdUnite) -> (u16, f32) {
+    let bras = catalogue.unite(genre).map_or(1, |t| t.bras());
+    (bras, ECART_PLACE + Gabarit::de(catalogue, genre).map_or(0.0, |g| g.longueur / 2.0))
+}
 
 /// Une unité en `pos`, au cap `cap` (radians), gêne-t-elle l'emprise ? Un fantassin, si son
 /// point y est (à [`MARGE_UNITE`] près) ; un véhicule (son `gabarit`), si sa caisse la recouvre.
@@ -47,6 +59,7 @@ pub fn signaler(
     unites: AuSol,
     aeronefs: Query<(&Aeronef, &Vol)>,
     constructions: Query<&Construction>,
+    (avaries, attelages): (Res<Avaries>, Res<Attelages>),
     (mut batisseurs, mut occupes, mut ramasseurs): (
         MessageWriter<Batisseur>,
         MessageWriter<Degager>,
@@ -54,13 +67,21 @@ pub fn signaler(
     ),
 ) {
     let rendement = catalogue.sante().map_or(0.0, |r| r.rendement_xp);
-    batisseurs.write_batch(unites.iter().filter_map(|(u, m, o, s)| match *o {
+    // Un engin arrêté, qui a du carburant et qui roulerait.
+    let engin = |u: &Unite, m: &Mobile, c: Option<&Carburant>| {
+        let roule = !avaries.immobilise(u.numero) && !attelages.est_remorquee(u.numero);
+        let pret = roule && a_l_arret(m) && c.is_some_and(|c| !c.immobile());
+        let longueur = Gabarit::de(&catalogue, u.genre).filter(|_| pret)?.longueur;
+        Some(Engin { numero: u.numero, bras: batisseur(&catalogue, u.genre).0, demi: longueur / 2.0 })
+    };
+    batisseurs.write_batch(unites.iter().filter_map(|(u, m, o, s, c)| match *o {
         Ordre::Batir { chantier: Some(n), .. } if s.is_none_or(|s| s.peut_travailler()) => Some(Batisseur {
             chantier: n,
             genre: u.genre,
             regiment: s.and_then(|s| s.regiment),
             pos: m.pos,
             bonus: s.map_or(0.0, |s| s.experience * rendement),
+            engin: if catalogue.est_vehicule(u.genre) { Some(engin(u, m, c)?) } else { None },
         }),
         _ => None,
     }));
@@ -68,7 +89,7 @@ pub fn signaler(
         occupes.write_batch(emprises_occupees(&catalogue, &unites, &aeronefs, &constructions));
     }
     if tick.0.is_multiple_of(crate::sante::PERIODE) {
-        ramasseurs.write_batch(unites.iter().filter_map(|(u, m, o, s)| ramasseur(u, m, o, s?)));
+        ramasseurs.write_batch(unites.iter().filter_map(|(u, m, o, s, _)| ramasseur(u, m, o, s?)));
     }
 }
 

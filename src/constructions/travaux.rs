@@ -32,6 +32,7 @@ use crate::logistique::{Demandeur, Livraison, StocksATerre};
 use crate::mairies::Ruines;
 use crate::tiles::terrain::{Obstacle, centre_de_case};
 use crate::tiles::{Bloquer, Debloquer, Fermeture, TilesActives};
+use crate::vehicules::AuTravail;
 use crate::zombies::Zombies;
 
 /// Place d'un élément dans sa pile, au début du tick.
@@ -100,14 +101,45 @@ impl Construction {
     }
 }
 
-/// Bâtisseurs du type `t` à pied d'œuvre autour de l'emprise : leur nombre, et leur bonus moyen.
-fn a_pied_d_oeuvre(t: &TypeConstruction, emprise: &Emprise, annonces: &[Batisseur]) -> (u16, f32) {
-    let bonus: Vec<f32> = annonces
-        .iter()
-        .filter(|b| t.batie_par(b.genre, b.regiment) && emprise.distance(b.pos) <= PORTEE_TRAVAIL)
-        .map(|b| b.bonus)
-        .collect();
-    (bonus.len().min(usize::from(u16::MAX)) as u16, bonus.iter().sum::<f32>() / bonus.len().max(1) as f32)
+/// Ceux qui sont à pied d'œuvre autour d'un ouvrage.
+#[derive(Debug, Default)]
+struct Equipe {
+    /// Personnes.
+    hommes: u16,
+    /// Leur bonus moyen.
+    bonus: f32,
+    /// Bras de leurs engins.
+    bras: u16,
+    /// Numéros de ces engins, dans l'ordre où ils sont annoncés.
+    engins: Vec<u32>,
+}
+
+impl Equipe {
+    /// Bâtisseurs du type `t` à pied d'œuvre autour de l'emprise.
+    fn autour(t: &TypeConstruction, emprise: &Emprise, annonces: &[Batisseur]) -> Equipe {
+        let mut e = Equipe::default();
+        for b in annonces.iter().filter(|b| t.batie_par(b.genre, b.regiment)) {
+            let d = emprise.distance(b.pos);
+            match b.engin {
+                Some(x) if d <= PORTEE_TRAVAIL + x.demi => {
+                    e.bras = e.bras.saturating_add(x.bras);
+                    e.engins.push(x.numero);
+                }
+                None if d <= PORTEE_TRAVAIL => {
+                    e.hommes = e.hommes.saturating_add(1);
+                    e.bonus += b.bonus;
+                }
+                _ => {}
+            }
+        }
+        e.bonus /= f32::from(e.hommes.max(1));
+        e
+    }
+
+    /// Bâtisseurs, bras des engins compris.
+    fn presents(&self) -> u16 {
+        self.hommes.saturating_add(self.bras)
+    }
 }
 
 /// Des zombies ou des corps (à évacuer avant de bâtir, A-16) sont dans l'emprise. Les corps pris
@@ -146,6 +178,7 @@ pub(super) fn travailler(
     (mut lus, mut occupes): (MessageReader<Batisseur>, MessageReader<Degager>),
     mut constructions: Query<&mut Construction>,
     (mut debloquer, mut bloquer): (MessageWriter<Debloquer>, MessageWriter<Bloquer>),
+    mut au_travail: MessageWriter<AuTravail>,
 ) {
     let mut recues: BTreeMap<u32, Vec<(IdRessource, f32)>> = BTreeMap::new();
     for l in livraisons.read() {
@@ -179,8 +212,8 @@ pub(super) fn travailler(
         if let Some(r) = recues.remove(&c.numero) {
             c.recevoir(r);
         }
-        let (presents, bonus) =
-            a_pied_d_oeuvre(t, &emprise, batisseurs.get(&c.numero).map(Vec::as_slice).unwrap_or_default());
+        let equipe = Equipe::autour(t, &emprise, batisseurs.get(&c.numero).map(Vec::as_slice).unwrap_or_default());
+        let presents = equipe.presents();
         // Au tick d'examen, les bâtisseurs du tick d'avant ont demandé les matériaux (et ont été servis).
         let avaient_demande = c.presents > 0 && !c.manque.is_empty();
         if c.presents != presents {
@@ -210,8 +243,10 @@ pub(super) fn travailler(
         if pret {
             // Rendement : les parts d'un tick de plus, avec la chance du bonus moyen.
             let x = beta1_common::rng::uniform(beta1_common::rng::hash3(graine, u64::from(c.numero), tick.0));
-            let gain = parts(t, presents) + if x < bonus { u32::from(t.batisseurs_min) } else { 0 };
+            let gain =
+                parts(t, equipe.hommes, equipe.bras) + if x < equipe.bonus { u32::from(t.batisseurs_min) } else { 0 };
             c.avancer(ouvrage, gain, t);
+            au_travail.write_batch(equipe.engins.into_iter().map(|unite| AuTravail { unite }));
         }
         // Sans avancer, ses bâtisseurs là (pas en route) : le temps compte, vers le blocage.
         let attente = if pret || presents == 0 { 0 } else { c.attente.saturating_add(1) };

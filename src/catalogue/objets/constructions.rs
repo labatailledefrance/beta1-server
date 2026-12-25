@@ -1,10 +1,10 @@
 //! Constructions du catalogue, telles qu'on les écrit (CONSTRUCTIONS.md, B-05) : leur pavé, leurs
 //! bâtisseurs et matériaux, ce que certaines ont de plus (emplacement d'avion, hôpital,
-//! incinérateur, fosse commune, dépôt, remise en état).
+//! incinérateur, fosse commune, dépôt, remise en état, fossé ou talus).
 
 use beta1_common::catalogue::{
     Atelier, Categorie, Emplacement, Gabarit, Hopital, IdRegiment, IdRessource, IdUnite, Logement, Obstacle, Remise,
-    Solidite, Traitement, TypeConstruction,
+    Solidite, Terrassement, Traitement, TypeConstruction,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -90,6 +90,10 @@ pub struct Construction {
     /// emplacement d'avion).
     #[serde(default)]
     pub franchissable: bool,
+    /// Fossé ou talus (B-05) : bâti, il change le relief au lieu de se dresser dessus ; `hauteur` est sa profondeur, ou la
+    /// hauteur de sa crête. Un seul niveau, jamais franchissable.
+    #[serde(default)]
+    pub terrassement: Option<TerrassementConstruction>,
     /// Emplacement d'avion : où stationne un avion, rattaché à une piste (bases aériennes).
     #[serde(default)]
     pub emplacement: Option<EmplacementAvion>,
@@ -122,6 +126,41 @@ pub struct Construction {
     /// Ce qu'elle oppose aux zombies (A-05) ; sans ce bloc, elle les arrête.
     #[serde(default)]
     pub obstacle: Option<ObstacleConstruction>,
+}
+
+/// Ce qu'un fossé ou un talus a de plus qu'une autre construction (B-05).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TerrassementConstruction {
+    /// Creusé ou levé.
+    pub sens: SensTerrassement,
+    /// Largeur de chacun de ses flancs (m), du sol intact au fond ou à la crête : au plus la moitié de sa
+    /// largeur.
+    #[schemars(range(min = 0.1, max = 50.0))]
+    pub flanc: f64,
+}
+
+/// Sens d'un terrassement (B-05).
+#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SensTerrassement {
+    /// Creusé : un fossé.
+    Fosse,
+    /// Levé : un talus.
+    Talus,
+}
+
+impl TerrassementConstruction {
+    fn compiler(&self) -> Terrassement {
+        Terrassement { creuse: self.sens == SensTerrassement::Fosse, flanc: self.flanc as f32 }
+    }
+
+    fn verifier(&self, c: &Construction, erreurs: &mut Vec<String>) {
+        borne("terrassement.flanc", self.flanc, 0.1, c.largeur / 2.0, erreurs);
+        if c.niveaux != 1 || c.franchissable || c.remise.is_some() {
+            erreurs.push("terrassement : un seul niveau, ni franchissable ni remise en état".to_owned());
+        }
+    }
 }
 
 /// Ce qu'une construction bâtie oppose aux zombies (A-05), si elle ferme le passage. Hypothèses, à
@@ -440,6 +479,9 @@ impl Construction {
         if let Some(o) = &self.obstacle {
             o.verifier(self.franchissable, erreurs);
         }
+        if let Some(x) = &self.terrassement {
+            x.verifier(self, erreurs);
+        }
         if let Some(e) = &self.emplacement {
             borne("emplacement.portee", e.portee, 1.0, 5000.0, erreurs);
         }
@@ -491,6 +533,7 @@ impl Construction {
             duree: (self.duree * 60.0) as f32,
             portee_materiaux: self.portee_materiaux as f32,
             franchissable: self.franchissable,
+            terrassement: self.terrassement.as_ref().map(TerrassementConstruction::compiler),
             emplacement: self.emplacement.as_ref().map(|e| Emplacement {
                 portee: e.portee as f32,
                 gabarit: match e.gabarit {

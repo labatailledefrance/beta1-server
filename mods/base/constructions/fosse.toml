@@ -1,0 +1,32 @@
+#:schema ../../../schema/objet.schema.json
+# Fossé (B-05, CONSTRUCTIONS.md, obstacles et défenses) : une tranchée trop large pour être sautée et
+# trop raide pour être remontée, qui arrête les zombies tant qu'ils ne s'y entassent pas ; on voit et
+# on tire par-dessus. Un élément se creuse à la pelle ou à l'engin, sans matériau ; ses voisins le
+# prolongent, une ligne ferme un front. Il coupe la route où il passe, pour tous. Dimensions,
+# effectif et durée : hypothèses (D-06).
+[construction]
+categorie = "defenses"
+longueur = 4.0
+largeur = 4.0
+# m : sa profondeur.
+hauteur = 2.0
+batisseurs = ["ebg-vt", "egame", "ouvrier", "sapeur"]
+batisseurs_min = 4
+# min.
+duree = 40.0
+
+# Le relief qu'il fait : le sens, et ce que prend chaque flanc (m).
+[construction.terrassement]
+sens = "fosse"
+flanc = 1.0
+
+# De la terre : ni les zombies ni un tir n'y font rien, seul un souffle tout proche l'entame.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 100000.0
+seuils = [100.0, 300.0]
+
+# Une horde le comble de ses corps, à force : elle fait un détour de 120 m plutôt que de s'y entasser.
+[construction.obstacle]
+cout = 60

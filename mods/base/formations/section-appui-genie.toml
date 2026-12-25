@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Section d'appui du génie (D-01) : les engins du régiment, prêtés aux compagnies.
+# Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "section"
+membres = ["chef-de-groupe", "ebg-vt", "ebg-vt", "egame", "egame", "egame"]
+ecart = 60.0

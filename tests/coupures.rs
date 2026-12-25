@@ -2,7 +2,7 @@
 //! pont détruit par une bombe, cratère qui arrête les roues et pas les chenilles, arêtes
 //! nouvellement coupées annoncées à la bascule, reprise d'un instantané pendant une application ;
 //! remise en état (comblement, réparation de pont) et vue des coupures envoyée aux clients ; gravats
-//! d'un bâtiment effondré sur une chaussée (B-02).
+//! d'un bâtiment effondré (B-02) et construction en travers d'une chaussée.
 
 mod commun;
 
@@ -242,7 +242,7 @@ fn la_bascule_annonce_les_aretes_nouvellement_coupees() {
 }
 
 /// Un instantané pris pendant une application des coupures : la reprise la relance pour le même
-/// tick et rejoue la même suite, avec les mêmes coupures.
+/// tick et rejoue la même suite, avec les mêmes coupures, fossé en travers d'une route compris.
 #[test]
 fn reprise_pendant_une_application() {
     use beta1_server::tiles::Donnees;
@@ -251,6 +251,7 @@ fn reprise_pendant_une_application() {
     let scene = |threads: usize| {
         let mut a = monde_losange(threads);
         tirer(&mut a, "aasm-hammer", 500.0, 150.0, 2);
+        batie(&mut a, "fosse", 700.0, 210.0);
         app::avancer_de(&mut a, 40);
         tirer(&mut a, "aasm-hammer", 1500.0, 152.0, 3);
         app::avancer_de(&mut a, 5);
@@ -272,9 +273,9 @@ fn reprise_pendant_une_application() {
     assert_eq!(c.world().resource::<Coupures>().appliquees(), b.world().resource::<Coupures>().appliquees());
 }
 
-/// Pose la remise en état `id` en (x, y) du losange, déjà bâtie : ses bâtisseurs, essayés
-/// ailleurs (`constructions.rs`), n'y changent rien.
-fn remise_batie(a: &mut App, id: &str, x: f64, y: f64) {
+/// Pose la construction ou la remise en état `id` en (x, y) du losange, déjà bâtie : ses
+/// bâtisseurs, essayés ailleurs (`constructions.rs`), n'y changent rien.
+fn batie(a: &mut App, id: &str, x: f64, y: f64) {
     let c = a.world().resource::<Catalogue>();
     let genre = c.id_construction(id).unwrap();
     let t = c.construction(genre).unwrap();
@@ -310,7 +311,7 @@ fn un_comblement_bati_rouvre_la_route() {
     app::avancer_de(&mut a, 3 + DELAI + PERIODE_VUE);
     assert_eq!(noeuds(&a, camion), [0, 3, 2]);
     assert_eq!(vue(&a), (vec![true], vec![]), "un cratère, qui coupe la route");
-    remise_batie(&mut a, "comblement", 502.0, 151.0);
+    batie(&mut a, "comblement", 502.0, 151.0);
     app::avancer_de(&mut a, 2);
     assert!(a.world().resource::<Crateres>().is_empty(), "comblé");
     assert_eq!(constructions(&mut a), 0, "le comblement a disparu");
@@ -331,7 +332,7 @@ fn une_reparation_batie_rouvre_le_pont() {
     assert_eq!(noeuds(&a, classes[0]), [0, 3, 2]);
     assert_eq!(vue(&a).1, [PONT_DETRUIT]);
     assert_eq!(tabliers(&a), [77]);
-    remise_batie(&mut a, "reparation-pont", 1500.0, 150.0);
+    batie(&mut a, "reparation-pont", 1500.0, 150.0);
     app::avancer_de(&mut a, 2);
     assert!(a.world().resource::<Ponts>().0.is_empty(), "réparé");
     assert!(a.world().resource::<PontsTombes>().0.is_empty(), "ses cases d'eau redeviennent praticables");
@@ -422,4 +423,37 @@ fn des_gravats_d_avant_le_reseau_le_coupent_a_sa_mise_en_service() {
     a.world_mut().write_message(gravats(499.0, 149.7));
     app::avancer_de(&mut a, EN_SERVICE + 3 + DELAI);
     assert_eq!(noeuds(&a, classe(&base(), "pieton")), [0, 3, 2]);
+}
+
+/// Un fossé creusé en travers d'une route la coupe à tous, chenilles comprises ; détruit, elle se rouvre.
+/// Un filet, qu'on franchit, la laisse ouverte.
+#[test]
+fn une_construction_en_travers_coupe_la_route_a_tous() {
+    let mut a = monde_losange(2);
+    let classes = ["camion", "char", "pieton"].map(|id| classe(&base(), id));
+    batie(&mut a, "filet-de-camouflage", 700.0, 210.0);
+    app::avancer_de(&mut a, 3 + DELAI);
+    assert!(a.world().resource::<Coupures>().appliquees().is_empty(), "on passe sous un filet");
+    batie(&mut a, "fosse", 500.0, 150.0);
+    app::avancer_de(&mut a, 3 + DELAI);
+    for k in classes {
+        assert_eq!(noeuds(&a, k), [0, 3, 2], "{k:?} : le fossé coupe la route");
+    }
+    let fosse = a.world().resource::<Catalogue>().id_construction("fosse").unwrap();
+    let mut q = a.world_mut().query::<&mut Construction>();
+    q.iter_mut(a.world_mut()).filter(|c| c.genre == fosse).for_each(|mut c| c.vie = 0.0);
+    app::avancer_de(&mut a, 25 + DELAI);
+    assert_eq!(constructions(&mut a), 1, "le filet seul");
+    for k in classes {
+        assert_eq!(noeuds(&a, k), [0, 1, 2], "{k:?} : la route est rouverte");
+    }
+}
+
+/// Bâti par le scénario avant la mise en service du réseau, un mur la coupe quand elle vient.
+#[test]
+fn une_construction_d_avant_le_reseau_le_coupe_a_sa_mise_en_service() {
+    let mut a = monde_avant_service(2);
+    batie(&mut a, "bremer", 500.0, 150.0);
+    app::avancer_de(&mut a, EN_SERVICE + 3 + DELAI);
+    assert_eq!(noeuds(&a, classe(&base(), "char")), [0, 3, 2]);
 }

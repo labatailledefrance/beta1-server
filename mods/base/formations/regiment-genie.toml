@@ -1,12 +1,13 @@
 #:schema ../../../schema/objet.schema.json
-# Régiment du génie (D-01) : 238 hommes, 41 véhicules.
-# Génie de combat : trois compagnies sur Griffon. Les engins (EBG, SPRAT, EGAME) viendront avec
-# leurs types d'unités. Composition : hypothèse de jeu, à vérifier.
+# Régiment du génie (D-01) : 239 hommes, 46 véhicules.
+# Génie de combat : trois compagnies sur Griffon, et une section d'engins. Le franchissement (SPRAT,
+# PFM) viendra avec ses types d'unités. Composition : hypothèse de jeu, à vérifier.
 [formation]
 echelon = "regiment"
 membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "vbl"]
 subordonnees = [
   { formation = "compagnie-genie", nombre = 3 },
+  { formation = "section-appui-genie" },
   { formation = "compagnie-logistique" },
 ]
 ecart = 500.0

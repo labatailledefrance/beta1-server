@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use beta1_common::catalogue::{Depannage, IdRessource, Motorisation, Reparation};
+use beta1_common::catalogue::{Depannage, IdRessource, Motorisation, Reparation, Travaux};
 
 use super::{Fret, borne, ecart_vehicules, seuil_alerte};
 
@@ -68,6 +68,33 @@ impl DepannageVehicule {
                 erreurs.push(format!("vehicule.depannage.classes : « {c} » deux fois"));
             }
         }
+    }
+}
+
+/// Ce qu'un engin du génie a de plus qu'un autre véhicule (CONSTRUCTIONS.md) : il bâtit les constructions dont il
+/// est un des `batisseurs`.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TravauxVehicule {
+    /// Bâtisseurs qu'il vaut sur un chantier.
+    #[schemars(range(min = 1, max = 1000))]
+    pub bras: u16,
+    /// Consommation au travail, à l'arrêt (L/h).
+    #[schemars(range(min = 0.0, max = 10000.0))]
+    pub consommation: f64,
+}
+
+impl TravauxVehicule {
+    /// Travaux compilés : litres par seconde.
+    fn compiler(&self) -> Travaux {
+        Travaux { bras: self.bras, consommation: (self.consommation / 3600.0) as f32 }
+    }
+
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        if !(1..=1000).contains(&self.bras) {
+            erreurs.push(format!("vehicule.travaux.bras = {} : de 1 à 1000", self.bras));
+        }
+        borne("vehicule.travaux.consommation", self.consommation, 0.0, 10000.0, erreurs);
     }
 }
 
@@ -138,6 +165,9 @@ pub struct Vehicule {
     /// Dépanneur : il remorque les véhicules immobilisés ; absent : il n'en est pas un.
     #[serde(default)]
     pub depannage: Option<DepannageVehicule>,
+    /// Engin du génie : ce qu'il vaut sur un chantier ; absent : il n'y travaille pas.
+    #[serde(default)]
+    pub travaux: Option<TravauxVehicule>,
 }
 
 impl Vehicule {
@@ -166,6 +196,7 @@ impl Vehicule {
             gue: self.gue as f32,
             fret: self.fret.as_ref().map(Fret::compiler),
             depannage,
+            travaux: self.travaux.as_ref().map(TravauxVehicule::compiler),
             reparation,
         }
     }
@@ -186,6 +217,9 @@ impl Vehicule {
         }
         if let Some(d) = &self.depannage {
             d.verifier(erreurs);
+        }
+        if let Some(t) = &self.travaux {
+            t.verifier(erreurs);
         }
         if self.largeur > self.longueur {
             erreurs.push("vehicule.largeur plus grande que vehicule.longueur".to_owned());
