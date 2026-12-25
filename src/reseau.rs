@@ -100,6 +100,7 @@ pub use suivi::Suivi;
 use crate::app::Phase;
 use crate::commandement::parcours::Suites;
 use crate::commandement::{Cible, OrdreRecu, VueOrganigramme};
+use crate::energie::EnergieVue;
 use crate::identite::{self, Lecture, Proxy};
 use crate::meteo::{Horloge, Meteo, a_venir, locale};
 use crate::telemetrie::{JAUGES, Present, instruments};
@@ -224,6 +225,8 @@ pub struct Instantane {
     pub poches: Arc<(u64, Vec<beta1_common::protocol::PocheVue>)>,
     /// Garnisons des lieux (LOCATIONS), à leur version.
     pub garnisons: Arc<(u64, Vec<beta1_common::protocol::GarnisonVue>)>,
+    /// Électricité (G-04), à sa version.
+    pub energie: Arc<(u64, EnergieVue)>,
 }
 
 /// Cargaisons des véhicules suivis qui ont changé depuis l'envoi au client (`envoyees`).
@@ -1254,12 +1257,13 @@ struct Client {
     alertes: Option<u64>,
     /// Actions et zones actives envoyées.
     actions: (Vec<ActionVue>, Vec<ZoneActive>),
-    /// Votes (version, nombre), dissuasion, poches de survivants et garnisons (versions) envoyés ; rien à
-    /// la connexion tant qu'il n'y en a pas (version 0).
+    /// Votes (version, nombre), dissuasion, poches de survivants, garnisons et électricité (versions) envoyés ;
+    /// rien à la connexion tant qu'il n'y en a pas (version 0).
     votes: Option<(u64, usize)>,
     dissuasion: Option<u64>,
     poches: u64,
     garnisons: u64,
+    energie: u64,
     /// Dernière météo envoyée, tick et lieu de son calcul.
     meteo: Option<(MeteoLocale, u64, Pos)>,
     /// Dernière prévision envoyée, tick et lieu de son calcul.
@@ -1296,6 +1300,7 @@ impl Client {
             dissuasion: Some(0),
             poches: 0,
             garnisons: 0,
+            energie: 0,
             meteo: None,
             prevision: None,
         }
@@ -1376,6 +1381,11 @@ impl Client {
         if self.garnisons != inst.garnisons.0 {
             messages.push(Some(ServerMessage::Garnisons { tick: inst.tick, lieux: inst.garnisons.1.clone() }));
             self.garnisons = inst.garnisons.0;
+        }
+        if self.energie != inst.energie.0 {
+            let (centrales, secours) = inst.energie.1.clone();
+            messages.push(Some(ServerMessage::Energie { tick: inst.tick, centrales, secours }));
+            self.energie = inst.energie.0;
         }
         if inst.nucleaires.len() != self.nucleaires {
             messages.push(Some(ServerMessage::Nucleaire { explosions: inst.nucleaires.to_vec() }));

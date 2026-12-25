@@ -277,6 +277,8 @@ pub enum Demandeur {
     /// Les colons d'une commune (A-15), par son code : leur demande est celle de tous ceux que le tick
     /// examine.
     Commune(u32),
+    /// Les groupes électrogènes d'un lieu, par son indice (G-04) : une centrale qui redémarre, un lieu sans courant.
+    Lieu(u32),
 }
 
 /// Demande d'une ressource (phase Logistique, avant [`Service`]).
@@ -291,7 +293,7 @@ pub struct Demande {
     /// Quantité voulue.
     pub quantite: f32,
     /// Le demandeur puise aussi aux dépôts (et véhicules à l'arrêt) à moins de cela, même hors de
-    /// leur rayon : un chantier (sa portée des matériaux, catalogue), le CTM (son emprise) ; 0
+    /// leur rayon : un chantier (sa portée des matériaux, catalogue), un lieu (son emprise) ; 0
     /// pour les autres.
     pub portee: f32,
 }

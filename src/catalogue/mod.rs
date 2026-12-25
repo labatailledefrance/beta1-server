@@ -276,14 +276,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             Objet::Ouvrage(o) => ouvrages.push(o.compiler(id)),
             Objet::Bombe(b) => {
                 let Some(munition) = ressource(&b.munition, "munition", &lu.chemin, &mut erreurs) else { continue };
-                let carburant = match b.nucleaire.as_ref().and_then(|n| n.balistique.as_ref()) {
-                    Some(x) => match ressource(&x.carburant, "carburant", &lu.chemin, &mut erreurs) {
-                        Some(c) => Some(c),
-                        None => continue,
-                    },
-                    None => None,
-                };
-                bombes.push(b.compiler(id, munition, carburant));
+                bombes.push(b.compiler(id, munition));
             }
             Objet::Combustible(c) => match c.classe() {
                 Some(k) if !combustibles.iter().any(|x| x.vegetation == k) => combustibles.push(c.compiler(id, k)),
@@ -459,7 +452,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     }
     let regiments = compiler_regiments(&objets);
     let formations = compiler_formations(&objets, &unites, &mut erreurs);
-    let lieux = lieux::compiler(&objets, (&unites, &regiments), &mut erreurs);
+    let lieux = lieux::compiler(&objets, (&unites, &regiments, &ressources), &mut erreurs);
     let sante = compiler_sante(&objets, &ressources, racine, &mut erreurs);
     let regles = regles::compiler(&objets, &ressources, racine, &mut erreurs);
     let (essences, peuplements) = arbres::compiler(&objets, &mut erreurs);

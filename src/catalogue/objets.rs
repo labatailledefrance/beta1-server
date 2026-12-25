@@ -55,7 +55,7 @@ pub use grands_ouvrages::GrandOuvrage;
 pub use gravats::Gravats;
 pub use instruction::Instruction;
 pub use inventaire::{Contenance, Inventaire};
-pub use lieux::Lieu;
+pub use lieux::{Lieu, Renvois};
 pub use marquage::Marquage;
 pub use mobilier::{Mobilier, RueMobilier, SignalMobilier};
 pub use ouvrages::Ouvrage;

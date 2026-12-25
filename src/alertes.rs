@@ -34,6 +34,9 @@
 //! **Instruction finie** (G-06) : une formation neuve attend à son camp ; sur la première de ses unités,
 //! une minute.
 //!
+//! **Centrale en marche, lieu sans courant** (G-04) : la première [`NOUVELLE`] après sa mise en marche ; un lieu
+//! tenu qui ne sert pas, dans une région éteinte, tant que ses groupes électrogènes n'ont pas de carburant.
+//!
 //! **Vote ouvert, explosion nucléaire, pont détruit** (H-04, G-05, B-05) : le vote jusqu'à sa
 //! clôture, les deux autres [`NOUVELLE`] après l'événement.
 //!
@@ -61,6 +64,7 @@ use crate::colons::Colonies;
 use crate::constructions::Construction;
 use crate::constructions::vie::Detruites;
 use crate::dissuasion::Votes;
+use crate::energie::Courant;
 use crate::explosions::Nucleaires;
 use crate::logistique::Depot;
 use crate::poches::Poches;
@@ -263,7 +267,7 @@ fn relever(
     (unites, avaries, surprises, flammes): (Query<EtatAlerte>, Res<Avaries>, Res<Surprises>, Res<Flammes>),
     (constructions, detruites, depots): (Query<&Construction>, Res<Detruites>, Query<&Depot>),
     (avions, ordres): (Query<(&Aeronef, &Vol, &Avion)>, Query<&Ordre>),
-    (colonies, menaces, poches, sorties): (Res<Colonies>, Res<Menaces>, Res<Poches>, Res<Sorties>),
+    (colonies, menaces, poches, sorties, courant): (Res<Colonies>, Res<Menaces>, Res<Poches>, Res<Sorties>, Courant),
     (votes, nucleaires, ponts, routes): (Res<Votes>, Res<Nucleaires>, Res<Ponts>, Res<Routes>),
     mut alertes: ResMut<Alertes>,
 ) {
@@ -285,6 +289,8 @@ fn relever(
     let preavis = catalogue.colons().map_or(0, |c| ticks_de(c.preavis));
     faits.extend(poches.a_bout(tick.0, preavis).map(|(rang, p)| (rang, GenreAlerte::PocheABout, p)));
     faits.extend(sorties.recentes(tick.0).map(|(unite, p)| (unite, GenreAlerte::InstructionFinie, p)));
+    faits.extend(courant.demarrees(tick.0, NOUVELLE).map(|(k, p)| (k, GenreAlerte::CentraleEnMarche, p)));
+    faits.extend(courant.eteints().map(|(k, p)| (k, GenreAlerte::LieuSansCourant, p)));
     faits.extend(nouvelles(tick.0, &votes, &nucleaires, &ponts, &routes));
     let avant = &alertes.liste;
     let vue = |(unite, genre, pos): Fait| match avant.binary_search_by_key(&(unite, genre), |a| (a.unite, a.genre)) {

@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
+use beta1_common::communes::Communes;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::index::{NationalIndex, TileInfo};
 use beta1_common::lieux::{CATEGORIES, Lieu, Lieux};
@@ -55,6 +56,11 @@ membres = ["chef-de-groupe", "fusilier", "fusilier", "mitrailleur", "fusilier", 
 
 /// Le mod `base`, et le mod d'essai `nom` dont le scénario `officiel` est `scenario` (TOML).
 pub fn avec_scenario(nom: &str, scenario: &str) -> Catalogue {
+    avec_objets(nom, scenario, &[])
+}
+
+/// De même, avec ces objets (fichier du mod, TOML), qui remplacent ceux de `base` du même nom.
+pub fn avec_objets(nom: &str, scenario: &str, objets: &[(&str, &str)]) -> Catalogue {
     let d = dossier();
     std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
     let essai = d.join(nom);
@@ -62,6 +68,11 @@ pub fn avec_scenario(nom: &str, scenario: &str) -> Catalogue {
     let modele = format!("id = \"{nom}\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n");
     std::fs::write(essai.join("mod.toml"), modele).unwrap();
     std::fs::write(essai.join("scenarios/officiel.toml"), scenario).unwrap();
+    for (fichier, toml) in objets {
+        let f = essai.join(fichier);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, toml).unwrap();
+    }
     catalogue::charger(&d, &["base".to_owned(), nom.to_owned()]).unwrap()
 }
 
@@ -381,11 +392,26 @@ pub fn marees_cote(racine: &Path, amplitudes: &[(TileId, u16)]) {
 
 /// Écrit `lieux.bin` : des lieux d'une même catégorie, avec leur nom.
 pub fn ecrire_lieux(racine: &Path, categorie: &str, noms: &[(&str, Pos)]) {
-    let categorie = CATEGORIES.iter().position(|c| *c == categorie).unwrap() as u8;
-    let lieu = |&(nom, pos): &(&str, Pos)| Lieu { categorie, pos, nom: nom.into() };
-    let lieux = Lieux::new(noms.iter().map(lieu).collect()).unwrap();
+    ecrire_les_lieux(racine, &noms.iter().map(|&(nom, pos)| (categorie, nom, pos)).collect::<Vec<_>>());
+}
+
+/// Écrit `lieux.bin` : des lieux, avec leur catégorie et leur nom.
+pub fn ecrire_les_lieux(racine: &Path, lieux: &[(&str, &str, Pos)]) {
+    let lieu = |&(categorie, nom, pos): &(&str, &str, Pos)| Lieu { categorie: indice(categorie), pos, nom: nom.into() };
+    let lieux = Lieux::new(lieux.iter().map(lieu).collect()).unwrap();
     let b = lieux.encode(|x| compress_to_vec(x, CompressionLevel::Fastest));
     std::fs::write(racine.join("lieux.bin"), b).unwrap();
+}
+
+/// Indice d'une catégorie de lieux.
+pub fn indice(categorie: &str) -> u8 {
+    CATEGORIES.iter().position(|c| *c == categorie).unwrap() as u8
+}
+
+/// Écrit `communes.bin`.
+pub fn ecrire_communes(racine: &Path, communes: &Communes) {
+    std::fs::write(racine.join("communes.bin"), communes.encode(|x| compress_to_vec(x, CompressionLevel::Fastest)))
+        .unwrap();
 }
 
 /// Écrit `index.bin` et le MANIFESTE qui annonce son empreinte.

@@ -43,10 +43,10 @@ use crate::commandement::OrganigrammeVu;
 use crate::commandement::parcours::Suites;
 use crate::constructions::VueConstructions;
 use crate::corps::Corps;
+use crate::energie::{Courant, EnergieVue};
 use crate::explosions::Eclair;
 use crate::frappes::BombesEnVol;
 use crate::incendies::Incendies;
-use crate::lieux::Tenue;
 use crate::logistique::{Cargaison, Conteneur, Depot, Emballe};
 use crate::navires::{Embarquee, Navire};
 use crate::poches::Poches;
@@ -487,6 +487,8 @@ struct Versions {
     poches: Arc<(u64, Vec<beta1_common::protocol::PocheVue>)>,
     /// Garnisons des lieux, à leur version.
     garnisons: Arc<(u64, Vec<beta1_common::protocol::GarnisonVue>)>,
+    /// Électricité, à sa version.
+    energie: Arc<(u64, EnergieVue)>,
     /// Feu des tiles où il est passé, à portée d'une vue.
     feux: Feux,
     /// Corps des tiles qui en ont eu.
@@ -543,7 +545,7 @@ fn broadcast_state(
         Res<crate::dissuasion::Votants>,
     ),
     (incendies, corps, colonies, poches): (Res<Incendies>, Res<Corps>, Res<Colonies>, Res<Poches>),
-    tenue: Tenue,
+    courant: Courant,
     mut versions: Local<Versions>,
 ) {
     let v = &mut *versions;
@@ -559,8 +561,12 @@ fn broadcast_state(
     if v.poches.0 != poches.version {
         v.poches = Arc::new((poches.version, poches.vue()));
     }
+    let tenue = &courant.tenue;
     if v.garnisons.0 != tenue.version() {
         v.garnisons = Arc::new((tenue.version(), tenue.vue()));
+    }
+    if v.energie.0 != courant.version() {
+        v.energie = Arc::new((courant.version(), courant.vue()));
     }
     let version = degats.version.max(gravats.version).max(abattis.version);
     if version != v.degats.0 {
@@ -598,6 +604,7 @@ fn broadcast_state(
         dissuasion: v.dissuasion.clone(),
         poches: v.poches.clone(),
         garnisons: v.garnisons.clone(),
+        energie: v.energie.clone(),
         degats: v.degats.1.clone(),
         coupures: coupures.0.clone(),
         habitants: None,

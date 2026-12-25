@@ -1,7 +1,12 @@
 #:schema ../../../schema/objet.schema.json
-# Hôpital (LOCATIONS, hôpitaux) : tenu, il opère avec les soignants qui s'y trouvent (`sante/sante.toml`).
+# Hôpital (LOCATIONS, hôpitaux) : tenu et alimenté (G-04), il opère avec les soignants qui s'y trouvent
+# (`sante/sante.toml`). Consommation de ses groupes : hypothèse.
 [lieu]
 categorie = "hopitaux"
 rayon = 300.0
 garnison = 10
 unites = ["sapeur", "ouvrier"]
+
+[lieu.groupes]
+ressource = "gazole-routier"
+par_heure = 60.0

@@ -81,6 +81,16 @@ impl Lieux {
         suite.take_while(move |(_, l)| Some(l.categorie) == c).map(|(k, l)| (k as u32, l.pos))
     }
 
+    /// Où est un lieu.
+    pub fn position(&self, k: u32) -> Option<Pos> {
+        self.lieu(k).map(|l| l.pos)
+    }
+
+    /// Sa catégorie et son rang dans celle-ci : c'est ainsi que le client connaît un lieu.
+    pub fn rang(&self, k: u32) -> Option<(u8, u32)> {
+        self.carte.rang(k as usize)
+    }
+
     /// Nom d'un lieu, pour le journal.
     pub fn nom(&self, k: u32) -> &str {
         self.lieu(k).map_or("", |l| &l.nom)
@@ -148,10 +158,10 @@ impl Tenue<'_> {
         self.garnisons.version
     }
 
-    /// Les garnisons, comme le client les reçoit : il connaît un lieu par son rang dans sa catégorie.
+    /// Les garnisons, comme le client les reçoit.
     pub fn vue(&self) -> Vec<GarnisonVue> {
         let vue = |(&k, &nombre): (&u32, &u16)| {
-            let (categorie, rang) = self.lieux.carte.rang(k as usize)?;
+            let (categorie, rang) = self.lieux.rang(k)?;
             Some(GarnisonVue { categorie, rang, nombre })
         };
         self.garnisons.nombres.iter().filter_map(vue).take(MAX_GARNISONS).collect()
