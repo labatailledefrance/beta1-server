@@ -19,6 +19,7 @@ use beta1_server::aeronefs::{Aeronef, Vol};
 use beta1_server::app::{self, Monde, Tick};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::constructions::PoseJugee;
+use beta1_server::constructions::installations::VueInstallations;
 use beta1_server::constructions::{Construction, Emprise};
 use beta1_server::corps::Corps;
 use beta1_server::determinisme::StateHash;
@@ -409,6 +410,30 @@ fn constructions_du_scenario_baties_au_depart() {
     for m in q.iter(a.world()) {
         assert!(emprises.iter().all(|e| !e.contient(m.pos, 0.0)), "{:?}", m.pos);
     }
+}
+
+/// La carte montre, partout dans le monde, les constructions bâties qui ont un rôle (C-02) : l'hôpital, pas le mur ni les
+/// caisses.
+#[test]
+fn les_installations_se_relevent_pour_la_carte() {
+    const HOPITAL: &str = r#"
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 146700.0
+y = 6837700.0
+type = "hopital-de-campagne"
+"#;
+    let mut a = monde_avec(2, 146_500.0, &format!("{BATIES}{HOPITAL}"));
+    app::avancer_de(&mut a, 40);
+    let genre = id(&a, "hopital-de-campagne");
+    let hopital = constructions(&mut a).into_iter().find(|c| c.genre.0 == genre).unwrap();
+    let vue = a.world().resource::<VueInstallations>().0.clone();
+    let [seule] = vue.1.as_slice() else { panic!("{:?}", vue.1) };
+    assert_eq!((seule.numero, seule.genre), (hopital.numero, genre));
+    assert!(seule.pos.distance(hopital.pos) < 0.1 && vue.0 > 0);
+    // Rien ne change : la même version, donc rien à envoyer.
+    app::avancer_de(&mut a, 40);
+    assert_eq!(a.world().resource::<VueInstallations>().0.0, vue.0);
 }
 
 /// Des zombies en chasse contournent des murs bâtis pendant qu'un chantier avance : repris d'un

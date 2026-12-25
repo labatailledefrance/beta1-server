@@ -43,6 +43,7 @@ use crate::colons::Colonies;
 use crate::commandement::OrganigrammeVu;
 use crate::commandement::parcours::Suites;
 use crate::constructions::VueConstructions;
+use crate::constructions::installations::VueInstallations;
 use crate::corps::Corps;
 use crate::energie::{Courant, EnergieVue};
 use crate::explosions::Eclair;
@@ -651,8 +652,8 @@ fn broadcast_state(
         ResMut<VueArmes>,
         ResMut<Evenements>,
     ),
-    ((constructions, coupures), alertes, (organigramme, suites), actions): (
-        (Res<VueConstructions>, Res<crate::routes::vue::VueCoupures>),
+    ((constructions, installations, coupures), alertes, (organigramme, suites), actions): (
+        (Res<VueConstructions>, Res<VueInstallations>, Res<crate::routes::vue::VueCoupures>),
         Res<Alertes>,
         (Res<OrganigrammeVu>, Res<Suites>),
         Res<crate::actions::ActionsEnCours>,
@@ -732,6 +733,7 @@ fn broadcast_state(
         production: v.production.clone(),
         traversees: traversees.vues.clone(),
         cales: cales.0.clone(),
+        installations: installations.0.clone(),
         degats: v.degats.1.clone(),
         coupures: coupures.0.clone(),
         habitants: None,

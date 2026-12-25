@@ -509,8 +509,12 @@ impl Monde {
                     println!("{} pose {jeton} : {} sur {elements} refusés : {refus:?}", self.entete(), refus.len());
                 }
             }
-            // Le brouillard de guerre et la prévision ne sont que de l'affichage.
-            ServerMessage::Actives(_) | ServerMessage::Prevision(_) => {}
+            ServerMessage::Installations { tick, installations } => {
+                self.tick = self.tick.max(tick);
+                println!("{} {} constructions sur la carte", self.entete(), installations.len());
+            }
+            // Le brouillard de guerre, la prévision et la météo de la carte ne sont que de l'affichage.
+            ServerMessage::Actives(_) | ServerMessage::Prevision(_) | ServerMessage::CarteMeteo { .. } => {}
             ServerMessage::Meteo { tick, .. }
             | ServerMessage::Densites { tick, .. }
             | ServerMessage::Corps { tick, .. }
