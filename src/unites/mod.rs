@@ -98,6 +98,7 @@ mod instruction;
 mod lances;
 pub mod manutention;
 pub mod maree;
+mod morsures;
 pub mod numeros;
 mod recrues;
 mod refuge;
@@ -130,6 +131,7 @@ pub use conduite::SansConducteur;
 pub use depannage::{Attelages, EtapeDepannage};
 pub use garnisons::Garnisons;
 pub use instruction::{Eleve, FinInstruction, Instruites, Promotion, Sorties, part_faite};
+pub use morsures::{EquipageMordu, EquipagesMordus};
 pub use recrues::{Recrue, Recrutee};
 pub use trajet::{DELAI_CHEMIN, MAX_LANCEMENTS, Planifications, Trajet};
 
@@ -574,11 +576,15 @@ impl Plugin for UnitesPlugin {
             .init_resource::<trajet::EnLecture>()
             .init_resource::<Attelages>()
             .init_resource::<SansConducteur>()
+            .init_resource::<EquipagesMordus>()
             .add_message::<OrdreJoueur>()
             .add_message::<traitement::CorpsApportes>()
             .add_systems(FixedUpdate, relever_marches.in_set(crate::commandement::parcours::Releve))
             // Le réflexe d'abri écrit ses ordres avant ceux des joueurs : tous les lecteurs le suivent.
-            .add_systems(FixedUpdate, abri::abriter.in_set(Phase::Entrees).before(ReceptionOrdres))
+            .add_systems(
+                FixedUpdate,
+                (abri::abriter, morsures::descendre).chain().in_set(Phase::Entrees).before(ReceptionOrdres),
+            )
             .add_systems(
                 FixedUpdate,
                 affecter.in_set(Phase::Entrees).in_set(ReceptionOrdres).after(crate::commandement::Decomposition),
@@ -648,9 +654,9 @@ impl Plugin for UnitesPlugin {
                     .in_set(Phase::Combat)
                     .in_set(Tirs),
             )
-            .add_systems(FixedUpdate, encaisser_morsures.in_set(Phase::Combat).after(crate::zombies::chasse::Contacts))
+            .add_systems(FixedUpdate, morsures::encaisser.in_set(Phase::Combat).after(crate::zombies::chasse::Contacts))
             .add_systems(FixedUpdate, explosions::victimes.in_set(crate::explosions::Effets).in_set(Victimes))
-            .add_systems(FixedUpdate, zombifier.in_set(Phase::Nettoyage).in_set(Pertes))
+            .add_systems(FixedUpdate, morsures::zombifier.in_set(Phase::Nettoyage).in_set(Pertes))
             .add_systems(
                 FixedUpdate,
                 (deceder, reaffecter, instruction::promouvoir)
@@ -773,53 +779,6 @@ fn a_du_fret(catalogue: &Catalogue, genre: IdUnite) -> bool {
 
 /// Cases de l'anneau carré de rayon `r`, dans un ordre fixe (celui de la formation de départ).
 pub use beta1_common::formation::anneau;
-
-/// Morsures de ce tick : la première compte, une unité déjà mordue ne l'est pas deux fois.
-fn encaisser_morsures(
-    tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
-    mut lues: MessageReader<crate::zombies::chasse::Morsure>,
-    unites: Query<(Entity, &Unite), Without<Mordue>>,
-    mut commands: Commands,
-) {
-    let morsures: Vec<_> = lues.read().copied().collect();
-    if morsures.is_empty() {
-        return;
-    }
-    // Un véhicule n'est pas mordu : l'équipage est à l'abri.
-    let par_numero: std::collections::BTreeMap<u32, Entity> =
-        unites.iter().filter(|(_, u)| !catalogue.est_vehicule(u.genre)).map(|(e, u)| (u.numero, e)).collect();
-    let mut deja = std::collections::BTreeSet::new();
-    for m in morsures {
-        let Some(&e) = par_numero.get(&m.unite) else { continue };
-        if !deja.insert(m.unite) {
-            continue;
-        }
-        let delai = catalogue.zombie(m.genre).map_or(0, |z| u64::from(z.delai_zombification));
-        commands.entity(e).insert(Mordue { depuis: tick.0, au: tick.0 + delai, genre: m.genre });
-        info!("unité {} mordue au tick {} : zombie dans {delai} ticks", m.unite, tick.0);
-    }
-}
-
-/// Les unités mordues dont le délai est passé deviennent zombies, par numéro croissant.
-fn zombifier(
-    tick: Res<Tick>,
-    planifications: Res<Planifications>,
-    unites: Query<(Entity, &Unite, &Mobile, &Mordue)>,
-    mut zombifications: MessageWriter<crate::zombies::chasse::Zombification>,
-    mut pertes: MessageWriter<crate::sante::UnitePerdue>,
-    mut commands: Commands,
-) {
-    let mut perdues: Vec<_> = unites.iter().filter(|(_, _, _, m)| m.au <= tick.0).collect();
-    perdues.sort_unstable_by_key(|(_, u, _, _)| u.numero);
-    for (e, u, m, mordue) in perdues {
-        zombifications.write(crate::zombies::chasse::Zombification { pos: m.pos, genre: mordue.genre });
-        pertes.write(crate::sante::UnitePerdue { numero: u.numero, formation: u.formation, rang: u.rang, pos: m.pos });
-        planifications.oublier(u.numero);
-        commands.entity(e).despawn();
-        info!("unité {} perdue : zombie au tick {}", u.numero, tick.0);
-    }
-}
 
 /// Écart entre l'emprise d'un chantier et la place où s'y range une unité qui s'en écarte (m),
 /// en plus de sa demi-longueur.

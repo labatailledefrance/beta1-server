@@ -21,6 +21,8 @@ dotation = 500
 # Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
 blindage = "blinde-leger"
 places = 8
+# Passagers qui tirent sans descendre, par les trappes de toit : nombre à vérifier.
+tireurs = 2
 carburant = "f-34"
 # Litres ; consommation en L/100 km.
 reservoir = 400.0

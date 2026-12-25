@@ -422,6 +422,7 @@ fn demander_plein(
                 portee: 0.0,
                 pos: m.pos,
                 ressource: t.carburant,
+                secours: t.secours,
                 quantite: manque,
             });
         }
@@ -443,7 +444,8 @@ fn recevoir_plein(
     }
     for (u, m, mut c) in &mut vehicules {
         let Some(t) = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()) else { continue };
-        let recu = recues.get(&(u.numero, t.carburant)).copied();
+        let sien = std::iter::once(t.carburant).chain(t.secours);
+        let recu = sien.filter_map(|x| recues.get(&(u.numero, x)).copied()).reduce(|a, b| a + b);
         if let Some(q) = recu {
             c.litres = (c.litres + q).min(t.reservoir);
         }

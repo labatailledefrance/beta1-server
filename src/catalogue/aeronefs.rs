@@ -10,7 +10,7 @@ use beta1_common::catalogue::{
 };
 
 use super::objets::{self, Objet};
-use super::{Erreurs, Lu, compiler_dotation, id_ressource};
+use super::{Erreurs, Lu, compiler_dotation, vehicules};
 
 /// Aéronefs, par identifiant ; `ressources`, `bombes` et `armes` : tous les types, triés par identifiant. Leur largage
 /// vient après ([`rattacher_plateformes`]).
@@ -25,7 +25,9 @@ pub(super) fn compiler(
         let Some(chargements) = compiler_chargements(bombes, &a.chargements, &lu.chemin, erreurs) else {
             continue;
         };
-        let Some(carburant) = id_ressource(ressources, &a.carburant, "carburant", &lu.chemin, erreurs) else {
+        let noms = (&a.carburant, a.secours.as_ref());
+        let Some((carburant, secours)) = vehicules::carburants(ressources, noms, "carburant", &lu.chemin, erreurs)
+        else {
             continue;
         };
         let mut armes_de_bord = Vec::with_capacity(a.armes.len());
@@ -57,6 +59,7 @@ pub(super) fn compiler(
             envergure: a.envergure as f32,
             places: a.places,
             carburant,
+            secours,
             reservoir: a.reservoir as f32,
             consommation: (a.consommation / 3600.0) as f32,
             debit_plein: (a.debit_plein / 60.0) as f32,

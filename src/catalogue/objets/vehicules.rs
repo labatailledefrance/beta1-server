@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use beta1_common::catalogue::{Depannage, IdRessource, Motorisation, Reparation, Travaux};
+use beta1_common::catalogue::{Depannage, IdRessource, Motorisation, Ouvert, Reparation, Travaux};
 
 use super::{Fret, borne, ecart_vehicules, seuil_alerte};
 
@@ -114,6 +114,14 @@ fn gue() -> f64 {
     1.0
 }
 
+/// Un véhicule qui n'abrite pas ses occupants des morsures (SYSTEMES.md).
+#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct VehiculeOuvert {
+    /// Son équipage, implicite, mordu après ses passagers ; 0 pour un véhicule qu'un passager conduit, et pour lui seul.
+    pub equipage: u8,
+}
+
 /// Motorisation d'un véhicule terrestre. Valeurs publiques approchées, à vérifier (D-06).
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -123,10 +131,20 @@ pub struct Vehicule {
     /// Sans équipage : un de ses passagers le conduit, et sans passager apte il ne roule pas ; un véhicule civil trouvé.
     #[serde(default)]
     pub conducteur: bool,
+    /// Ouvert : à l'arrêt, un zombie au contact mord ses occupants ; absent : fermé, il les abrite.
+    #[serde(default)]
+    pub ouvert: Option<VehiculeOuvert>,
+    /// Passagers qui peuvent tirer de leur arme sans descendre (trappes, benne), au plus `places` ; 0 par défaut.
+    #[serde(default)]
+    pub tireurs: u16,
     /// Catégorie de blindage (identifiant d'un objet `blindage`) : ce que le souffle lui fait.
     pub blindage: String,
     /// Carburant (identifiant d'un objet `ressource`).
     pub carburant: String,
+    /// Carburant de secours, dont il fait le plein là où le sien manque (identifiant d'un objet `ressource`) ; absent :
+    /// aucun.
+    #[serde(default)]
+    pub secours: Option<String>,
     /// Contenance du réservoir (L).
     #[schemars(range(min = 1.0, max = 100000.0))]
     pub reservoir: f64,
@@ -182,7 +200,7 @@ impl Vehicule {
     /// renvoie à d'autres objets est déjà résolu.
     pub fn compiler(
         &self,
-        carburant: IdRessource,
+        (carburant, secours): (IdRessource, Option<IdRessource>),
         souffle: [f32; 2],
         depannage: Option<Depannage>,
         (reparation, dotation): (Reparation, Vec<(IdRessource, f32)>),
@@ -190,7 +208,10 @@ impl Vehicule {
         Motorisation {
             places: self.places,
             conducteur: self.conducteur,
+            ouvert: self.ouvert.map(|x| Ouvert { equipage: x.equipage }),
+            tireurs: self.tireurs,
             carburant,
+            secours,
             reservoir: self.reservoir as f32,
             consommation: (self.consommation / 100_000.0) as f32,
             debit_plein: (self.debit_plein / 60.0) as f32,
@@ -243,6 +264,15 @@ impl Vehicule {
         }
         if self.carburant.trim().is_empty() {
             erreurs.push("vehicule.carburant vide".to_owned());
+        }
+        if let Some(x) = self.ouvert
+            && (x.equipage == 0) != self.conducteur
+        {
+            erreurs
+                .push(format!("vehicule.ouvert.equipage = {} : 0 si un passager le conduit, et lui seul", x.equipage));
+        }
+        if self.tireurs > self.places {
+            erreurs.push(format!("vehicule.tireurs = {} : au plus ses places ({})", self.tireurs, self.places));
         }
     }
 }

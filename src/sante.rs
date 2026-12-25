@@ -739,7 +739,14 @@ fn demander(
     let complete = tick.0 % PERIODE_PLEIN < PERIODE;
     let mut d = |u: &Unite, pos: Pos, ressource: IdRessource, quantite: f32| {
         if quantite > 0.0 {
-            demandes.write(Demande { demandeur: Demandeur::Unite(u.numero), portee: 0.0, pos, ressource, quantite });
+            demandes.write(Demande {
+                demandeur: Demandeur::Unite(u.numero),
+                portee: 0.0,
+                pos,
+                ressource,
+                secours: None,
+                quantite,
+            });
         }
     };
     for (u, m, s, dedans) in liste {

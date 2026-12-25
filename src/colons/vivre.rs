@@ -209,7 +209,7 @@ pub(super) fn examiner(
     }
     demandes.write_batch(totaux.into_iter().filter_map(|((commune, ressource), quantite)| {
         let pos = *mairies.0.get(&commune)?;
-        Some(Demande { demandeur: Demandeur::Commune(commune), pos, ressource, quantite, portee: 0.0 })
+        Some(Demande { demandeur: Demandeur::Commune(commune), pos, ressource, secours: None, quantite, portee: 0.0 })
     }));
 }
 

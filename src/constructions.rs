@@ -863,6 +863,7 @@ fn demander_materiaux(
                 demandeur: Demandeur::Chantier(c.numero),
                 pos: c.pos,
                 ressource: *ressource,
+                secours: None,
                 quantite: *quantite,
                 portee,
             });

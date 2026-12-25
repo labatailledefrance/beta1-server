@@ -226,7 +226,7 @@ fn demander(
         let cible = s.cible(r, allure(&courant.tenue, k));
         for (&(ressource, q), recu) in r.intrants.iter().zip(&s.recus) {
             let (demandeur, quantite) = (Demandeur::Usine(k), q * (cible - recu));
-            demandes.write(Demande { demandeur, pos, ressource, quantite, portee: genre.rayon });
+            demandes.write(Demande { demandeur, pos, ressource, secours: None, quantite, portee: genre.rayon });
         }
     }
 }

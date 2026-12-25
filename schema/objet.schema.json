@@ -626,6 +626,14 @@
           "maximum": 1000000.0,
           "minimum": 1.0
         },
+        "secours": {
+          "description": "Carburant de secours, dont il fait le plein là où le sien manque (identifiant d'un objet `ressource`) ; absent :\naucun.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "vision_nocturne": {
           "description": "Ses tireurs ont une optique de nuit ; armé, il a l'une ou l'autre : elle, ou `vue_de_nuit`.",
           "type": "boolean",
@@ -7577,6 +7585,17 @@
           "maximum": 40.0,
           "minimum": 1.0
         },
+        "ouvert": {
+          "description": "Ouvert : à l'arrêt, un zombie au contact mord ses occupants ; absent : fermé, il les abrite.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VehiculeOuvert"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "places": {
           "description": "Passagers au plus (l'équipage n'en fait pas partie).",
           "type": "integer",
@@ -7598,6 +7617,14 @@
           "maximum": 100000.0,
           "minimum": 1.0
         },
+        "secours": {
+          "description": "Carburant de secours, dont il fait le plein là où le sien manque (identifiant d'un objet `ressource`) ; absent :\naucun.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "seuil_alerte": {
           "description": "Seuil de l'alerte « carburant bas » (D-04), part du réservoir ; 0,25 par défaut.",
           "type": "number",
@@ -7605,6 +7632,14 @@
           "default": 0.25,
           "maximum": 1.0,
           "minimum": 0.0
+        },
+        "tireurs": {
+          "description": "Passagers qui peuvent tirer de leur arme sans descendre (trappes, benne), au plus `places` ; 0 par défaut.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
         },
         "travaux": {
           "description": "Engin du génie : ce qu'il vaut sur un chantier ; absent : il n'y travaille pas.",
@@ -7637,6 +7672,23 @@
         "portee_bruit",
         "longueur",
         "largeur"
+      ]
+    },
+    "VehiculeOuvert": {
+      "description": "Un véhicule qui n'abrite pas ses occupants des morsures (SYSTEMES.md).",
+      "type": "object",
+      "properties": {
+        "equipage": {
+          "description": "Son équipage, implicite, mordu après ses passagers ; 0 pour un véhicule qu'un passager conduit, et pour lui seul.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "equipage"
       ]
     },
     "Vitesses": {

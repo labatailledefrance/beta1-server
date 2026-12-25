@@ -298,6 +298,8 @@ pub struct Demande {
     pub pos: Pos,
     /// Ressource.
     pub ressource: IdRessource,
+    /// Ce qui la remplace là où elle manque (carburant de secours).
+    pub secours: Option<IdRessource>,
     /// Quantité voulue.
     pub quantite: f32,
     /// Le demandeur puise aussi aux dépôts (et véhicules à l'arrêt) à moins de cela, même hors de
@@ -336,7 +338,7 @@ pub struct Repris {
 pub struct Livraison {
     /// Qui a demandé.
     pub demandeur: Demandeur,
-    /// Ressource donnée (celle de la demande).
+    /// Ressource donnée : celle de la demande, ou son secours.
     pub ressource: IdRessource,
     /// Quantité donnée, plus de zéro.
     pub quantite: f32,
@@ -591,8 +593,8 @@ impl ParTile {
 }
 
 /// Sert les demandes dans l'ordre des demandeurs : au premier dépôt à portée qui a la
-/// ressource, sinon au premier véhicule logistique à l'arrêt à portée qui en porte. Dépôts et
-/// véhicules sont rangés par tile : une demande ne regarde que ceux de sa portée.
+/// ressource, sinon au premier véhicule logistique à l'arrêt à portée qui en porte ; à défaut, son secours
+/// de même. Dépôts et véhicules sont rangés par tile : une demande ne regarde que ceux de sa portée.
 #[allow(clippy::too_many_arguments)]
 fn servir(
     mut lues: MessageReader<Demande>,
@@ -634,29 +636,32 @@ fn servir(
             continue;
         }
         let portee = |rayon: f32| rayon.max(d.portee);
-        let mut donne = 0.0;
-        for k in index_depots.autour(d.pos, portee(rayon_depots)) {
-            let depot = &mut liste[k];
-            let interdit = !depot.libre || depot.navire.is_some() && !matches!(d.demandeur, Demandeur::Unite(_));
-            if interdit || depot.pos.distance(d.pos) > portee(depot.rayon) || depot.disponible(d.ressource) <= 0.0 {
-                continue;
-            }
-            donne = depot.puiser(d.ressource, d.quantite);
-            break;
-        }
-        if donne == 0.0 {
-            for k in index_vehicules.autour(d.pos, portee(RAYON_MOBILE)) {
-                let (u, m, c) = &mut vehicules[k];
-                let soi = d.demandeur == Demandeur::Unite(u.numero);
-                if soi || m.pos.distance(d.pos) > portee(RAYON_MOBILE) || c.disponible(d.ressource) <= 0.0 {
+        for ressource in std::iter::once(d.ressource).chain(d.secours) {
+            let mut donne = 0.0;
+            for k in index_depots.autour(d.pos, portee(rayon_depots)) {
+                let depot = &mut liste[k];
+                let interdit = !depot.libre || depot.navire.is_some() && !matches!(d.demandeur, Demandeur::Unite(_));
+                if interdit || depot.pos.distance(d.pos) > portee(depot.rayon) || depot.disponible(ressource) <= 0.0 {
                     continue;
                 }
-                donne = c.puiser(d.ressource, d.quantite);
+                donne = depot.puiser(ressource, d.quantite);
                 break;
             }
-        }
-        if donne > 0.0 {
-            livraisons.write(Livraison { demandeur: d.demandeur, ressource: d.ressource, quantite: donne });
+            if donne == 0.0 {
+                for k in index_vehicules.autour(d.pos, portee(RAYON_MOBILE)) {
+                    let (u, m, c) = &mut vehicules[k];
+                    let soi = d.demandeur == Demandeur::Unite(u.numero);
+                    if soi || m.pos.distance(d.pos) > portee(RAYON_MOBILE) || c.disponible(ressource) <= 0.0 {
+                        continue;
+                    }
+                    donne = c.puiser(ressource, d.quantite);
+                    break;
+                }
+            }
+            if donne > 0.0 {
+                livraisons.write(Livraison { demandeur: d.demandeur, ressource, quantite: donne });
+                break;
+            }
         }
     }
 }

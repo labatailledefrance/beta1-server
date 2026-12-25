@@ -51,7 +51,7 @@ type Etats = (
 /// Une fois par seconde, un groupe à pied sans ordre et au combat s'abrite, comme sur un ordre, si
 /// les zombies en chasse autour de son chef sont trop nombreux pour lui, ou s'il a déjà trop perdu
 /// ([`beta1_common::catalogue::Abri::decide`]) : il embarque dans le véhicule ami le plus proche qui a assez de places
-/// libres, ou, sinon, entre dans le bâtiment le plus proche qui peut tous les loger et où aucun
+/// libres, et qui n'est pas ouvert, ou, sinon, entre dans le bâtiment le plus proche qui peut tous les loger et où aucun
 /// zombie n'est entré, ni en feu ni perdu. Tout nouvel ordre l'annule.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn abriter(
@@ -100,7 +100,8 @@ pub(super) fn abriter(
         let vehicule = vehicules
             .iter()
             .filter(|(v, m, p)| {
-                let places = catalogue.unite(v.genre).and_then(|t| t.vehicule.as_ref()).map_or(0, |x| x.places);
+                let t = catalogue.unite(v.genre).and_then(|t| t.vehicule.as_ref()).filter(|x| x.ouvert.is_none());
+                let places = t.map_or(0, |x| x.places);
                 u32::from(places).saturating_sub(p.liste.len() as u32) >= n && m.pos.distance(chef) < abri.portee
             })
             .map(|(v, m, _)| (m.pos.distance(chef), v.numero))
