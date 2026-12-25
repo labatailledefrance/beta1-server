@@ -7,6 +7,9 @@
 //! sa place à bord : [`suivre`] le déplace avec le navire, après celui-ci. Sans spot libre, il
 //! attend en vol stationnaire à côté du navire qu'il s'en libère un.
 //!
+//! Un navire qui traverse la haute mer (G-01) n'est plus dans les tiles : ce qui est posé sur son pont non plus
+//! ([`en_haute_mer`]). Un aéronef n'y décolle pas ; en vol, il n'a plus de pont où rentrer.
+//!
 //! Le plein et les munitions passent par la logistique commune : la **soute d'aviation** du
 //! navire est un dépôt qui le suit ([`crate::logistique::Depot::navire`]).
 
@@ -17,7 +20,7 @@ use bevy::prelude::*;
 use beta1_common::geo::Pos;
 use beta1_common::protocol::PhaseVol;
 
-use super::{Aeronef, Vol};
+use super::{Aeronef, OrdreVol, Vol};
 use crate::catalogue::Catalogue;
 use crate::navires::{Nage, Navire};
 
@@ -84,6 +87,20 @@ pub fn ponts<'a>(catalogue: &Catalogue, navires: impl Iterator<Item = (&'a Navir
             Some((n.numero, Pont { centre: x.pos, cap: x.cap, hauteur: p.hauteur, spots, largeur: t.largeur }))
         })
         .collect()
+}
+
+/// Posé sur le pont d'un navire qui n'est pas à flot (`a_flot`, par numéro) : il traverse la haute mer avec lui.
+pub fn en_haute_mer(vol: &Vol, pont: &SurPont, a_flot: impl Fn(u32) -> bool) -> bool {
+    vol.phase == PhaseVol::Pose && pont.0.is_some_and(|a| !a_flot(a.navire))
+}
+
+/// Retient sur son pont un aéronef en haute mer : il n'a rien à décider, un ordre reçu là est sans objet.
+pub fn retenir(vol: &Vol, ordre: &mut Mut<OrdreVol>, pont: &SurPont, ponts: &BTreeMap<u32, Pont>) -> bool {
+    let retenu = en_haute_mer(vol, pont, |n| ponts.contains_key(&n));
+    if retenu {
+        ordre.set_if_neq(OrdreVol::Tenir);
+    }
+    retenu
 }
 
 /// Les hélicoptères posés sur un pont suivent leur navire (phase Mouvement, après lui).

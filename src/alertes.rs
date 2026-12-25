@@ -40,6 +40,8 @@
 //! **Usine arrêtée, arrivage** (A-09, G-03) : une usine tenue et alimentée, tant qu'une matière lui manque ; un
 //! port d'outre-mer, [`NOUVELLE`] après l'arrivage.
 //!
+//! **Fin de traversée** (G-01) : un navire est au large du territoire où il allait ; [`NOUVELLE`].
+//!
 //! **Vote ouvert, explosion nucléaire, pont détruit** (H-04, G-05, B-05) : le vote jusqu'à sa
 //! clôture, les deux autres [`NOUVELLE`] après l'événement.
 //!
@@ -70,6 +72,7 @@ use crate::dissuasion::Votes;
 use crate::energie::Courant;
 use crate::explosions::Nucleaires;
 use crate::logistique::Depot;
+use crate::navires::traversee::Arrives;
 use crate::poches::Poches;
 use crate::production::{Ports, Production};
 use crate::routes::Routes;
@@ -269,7 +272,7 @@ fn ranger(toutes: &mut Vec<AlerteVue>) {
 fn relever(
     (tick, catalogue, production, ports): (Res<Tick>, Res<Catalogue>, Res<Production>, Res<Ports>),
     (unites, avaries, surprises, flammes): (Query<EtatAlerte>, Res<Avaries>, Res<Surprises>, Res<Flammes>),
-    (constructions, detruites, depots): (Query<&Construction>, Res<Detruites>, Query<&Depot>),
+    (constructions, detruites, depots, navires): (Query<&Construction>, Res<Detruites>, Query<&Depot>, Arrives),
     (avions, ordres): (Query<(&Aeronef, &Vol, &Avion)>, Query<&Ordre>),
     (colonies, menaces, poches, sorties, courant): (Res<Colonies>, Res<Menaces>, Res<Poches>, Res<Sorties>, Courant),
     (votes, nucleaires, ponts, routes): (Res<Votes>, Res<Nucleaires>, Res<Ponts>, Res<Routes>),
@@ -286,6 +289,7 @@ fn relever(
     faits.extend(liste.iter().flat_map(|x| d_une_unite(&catalogue, &avaries, x)));
     let bloques = avions.iter().filter(|(_, _, av)| av.bloque);
     faits.extend(bloques.map(|(a, v, _)| (a.numero, GenreAlerte::PisteBloquee, v.pos)));
+    faits.extend(navires.recents(tick.0, NOUVELLE).map(|(n, p)| (n, GenreAlerte::FinDeTraversee, p)));
     faits.extend(des_constructions(tick.0, constructions.iter(), &detruites));
     faits.extend(des_fosses(&depots, &ordres));
     faits.extend(menaces.0.iter().map(|(commune, p)| (*commune, GenreAlerte::ColonieMenacee, *p)));

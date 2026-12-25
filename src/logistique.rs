@@ -1021,14 +1021,14 @@ fn ouvrir_soutes(
     }
 }
 
-/// Les soutes d'aviation suivent leur navire.
+/// Les soutes d'aviation suivent leur navire ; en haute mer avec lui (G-01), elles sont fermées.
 fn suivre_navires(navires: Query<(&Navire, &Nage)>, mut depots: Query<&mut Depot>) {
     for mut d in &mut depots {
         let Some(n) = d.navire else { continue };
-        if let Some((_, x)) = navires.iter().find(|(x, _)| x.numero == n)
-            && d.pos != x.pos
-        {
-            d.pos = x.pos;
+        let ou = navires.iter().find(|(x, _)| x.numero == n).map(|(_, x)| x.pos);
+        let (pos, libre) = (ou.unwrap_or(d.pos), ou.is_some());
+        if d.pos != pos || d.libre != libre {
+            (d.pos, d.libre) = (pos, libre);
         }
     }
 }

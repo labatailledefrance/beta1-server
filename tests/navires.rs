@@ -7,6 +7,8 @@
 //!
 //! Navette (G-06) : un engin vide un PHA de sa compagnie d'infanterie, en plusieurs voyages et
 //! par formations entières, puis de ses stocks ; les unités à terre suivent leur formation.
+//!
+//! Haute mer (G-01) : un navire passe d'un bassin à l'autre hors des tiles, un ordre l'y déroute.
 
 mod commun;
 
@@ -15,11 +17,15 @@ use std::path::Path;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, EtapeNavette, GenreAction};
+use beta1_common::geodesie::{Geo, dans_zone, geo_de};
+use beta1_common::protocol::{Consigne, EtapeNavette, GenreAction, GenreAlerte, PhaseVol};
+use beta1_server::aeronefs::{Aeronef, OrdreVol, Vol};
+use beta1_server::alertes::Alertes;
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::commandement::{Cible, OrdreRecu};
 use beta1_server::logistique::Depot;
+use beta1_server::navires::traversee::{Traversee, traversee_vue};
 use beta1_server::navires::{Cale, Embarquee, Nage, Navire, OrdreNavire};
 use beta1_server::unites::{ABord, Mobile, Ordre, OrdreJoueur, Unite};
 
@@ -60,6 +66,11 @@ a_bord = "eda"
 
 /// Mod `base` et un mod d'essai : un scénario sans zombie, et `objets`.
 fn scenario(objets: &str) -> Result<Catalogue, String> {
+    scenario_avec(objets, &[])
+}
+
+/// De même, avec d'autres fichiers du mod d'essai : (chemin, contenu).
+fn scenario_avec(objets: &str, fichiers: &[(&str, &str)]) -> Result<Catalogue, String> {
     let d = commun::dossier();
     std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
     std::fs::create_dir_all(d.join("essai-navires/scenarios")).unwrap();
@@ -91,6 +102,11 @@ tiles_actives = [{{ zone = "LAMB93", x = [146, 146], y = [6836, 6837] }}]
         ),
     )
     .unwrap();
+    for (chemin, contenu) in fichiers {
+        let chemin = d.join("essai-navires").join(chemin);
+        std::fs::create_dir_all(chemin.parent().unwrap()).unwrap();
+        std::fs::write(chemin, contenu).unwrap();
+    }
     catalogue::charger(&d, &["base".to_owned(), "essai-navires".to_owned()]).map_err(|e| e.to_string())
 }
 
@@ -462,4 +478,134 @@ fn un_navire_a_sa_route_malgre_les_ordres_des_autres() {
         assert!(delai <= DELAI_ROUTE + 3, "toujours pas de route");
     }
     assert!(delai > DELAI_ROUTE, "la route a été calculée");
+}
+
+/// Le cargo d'essai et son hélicoptère, au nord de deux bassins : de l'un à l'autre, il faut doubler un cap.
+fn haute_mer() -> App {
+    let passage = |id: &str, (ix, iy): (i32, i32), suite: &str| {
+        let g = geo_de(Pos::new(ix, iy, 0.0, 0.0)).unwrap();
+        format!("[[ocean.passages]]\nid = \"{id}\"\nlatitude = {:.5}\nlongitude = {:.5}\n{suite}\n", g.lat, g.lon)
+    };
+    let porte =
+        |bassin: &str| format!("porte = {{ zone = \"LAMB93\", bassin = \"{bassin}\" }}\nvers = [\"cap-d-essai\"]\n");
+    let ocean = passage("essai-nord", (141, 6835), &porte("essai-nord"))
+        + &passage("essai-sud", (141, 6831), &porte("essai-sud"))
+        + &passage("cap-d-essai", (138, 6833), "vers = [\"iroise\"]\n");
+    let cargo = "[navire]\nvitesse = 100.0\nvirage = 20.0\ntirant_eau = 6.0\nlongueur = 100.0\nlargeur = 20.0\n\
+                 portee_bruit = 0.0\n\n[navire.pont]\nhauteur = 12.0\nspots = [[0.0, 0.0]]\n";
+    let objets = "[[scenario.navires]]\nzone = \"LAMB93\"\nx = 143500.0\ny = 6835500.0\n\
+                  type = \"essai-navires-cargo\"\nnom = \"cargo\"\n\n[[scenario.aeronefs]]\nzone = \"LAMB93\"\n\
+                  x = 143500.0\ny = 6835500.0\ntype = \"nh90-caiman-tth\"\npont = \"cargo\"\n";
+    let fichiers = [
+        ("oceans/essai-navires-large.toml", ocean.as_str()),
+        ("navires/essai-navires-cargo.toml", cargo),
+        ("locales/fr/cargo.ftl", "navire-essai-navires-cargo = Cargo\n"),
+    ];
+    monde_de(scenario_avec(objets, &fichiers).unwrap())
+}
+
+/// Le seul navire du monde : son numéro, sa traversée.
+fn traversee(a: &mut App) -> (u32, Traversee) {
+    let mut q = a.world_mut().query::<(&Navire, &Traversee)>();
+    q.iter(a.world()).map(|(n, x)| (n.numero, x.clone())).next().unwrap()
+}
+
+/// Le seul aéronef du monde.
+fn helico(a: &mut App) -> (u32, Vol, OrdreVol) {
+    let mut q = a.world_mut().query::<(&Aeronef, &Vol, &OrdreVol)>();
+    q.iter(a.world()).map(|(x, v, o)| (x.numero, *v, *o)).next().unwrap()
+}
+
+/// Envoyé dans l'autre bassin, il va à sa porte, quitte les tiles, y revient à l'heure dite par l'autre porte et
+/// finit sa route. L'hélicoptère posé sur son pont traverse avec lui : en haute mer, il ne décolle pas.
+#[test]
+fn un_navire_traverse_la_haute_mer() {
+    let mut a = haute_mer();
+    let (n, but) = (navires(&mut a)[0].0, Pos::new(143, 6830, 0.0, 0.0));
+    let (h, depart, _) = helico(&mut a);
+    ordre(&mut a, n, Consigne::Rejoindre { but });
+    app::avancer_de(&mut a, 2);
+    let (_, t) = traversee(&mut a);
+    assert!(!t.au_large() && t.porte.is_some() && t.route.len() == 3, "{t:?}");
+    attendre(&mut a, 600, "prendre le large", |a| navires(a)[0].1.is_none());
+    let (_, t) = traversee(&mut a);
+    assert!(t.au_large() && t.but == Some(but), "{t:?}");
+    ordre(&mut a, h, Consigne::Rejoindre { but: depart.pos });
+    app::avancer_de(&mut a, 40);
+    let (_, v, o) = helico(&mut a);
+    assert_eq!((v.phase, o), (PhaseVol::Pose, OrdreVol::Tenir));
+    attendre(&mut a, 600, "revenir dans les tiles", |a| navires(a)[0].1.is_some());
+    let tick = a.world().resource::<app::Tick>().0;
+    assert!((t.arrivee..=t.arrivee + 20).contains(&tick), "attendu à {}, au tick {tick}", t.arrivee);
+    app::avancer_de(&mut a, 20);
+    let alertes = &a.world().resource::<Alertes>().liste;
+    assert!(alertes.iter().any(|x| x.genre == GenreAlerte::FinDeTraversee && x.unite == n), "{alertes:?}");
+    attendre(&mut a, 600, "arriver", |a| etat(a, n).0 == OrdreNavire::Tenir);
+    let p = navires(&mut a)[0].1.unwrap();
+    assert!(p.distance(but) < 10.0, "{p:?}");
+    assert!(helico(&mut a).1.pos.distance(p) < 1.0, "l'hélicoptère est resté sur le pont");
+}
+
+/// En haute mer, `Tenir` l'arrête sur place ; envoyé d'où il vient, il fait demi-tour et rentre par la même porte.
+#[test]
+fn un_ordre_deroute_un_navire_en_haute_mer() {
+    let mut a = haute_mer();
+    let n = navires(&mut a)[0].0;
+    ordre(&mut a, n, Consigne::Rejoindre { but: Pos::new(143, 6830, 0.0, 0.0) });
+    attendre(&mut a, 600, "prendre le large", |a| navires(a)[0].1.is_none());
+    app::avancer_de(&mut a, 400);
+    ordre(&mut a, n, Consigne::Tenir);
+    app::avancer_de(&mut a, 2);
+    let (_, arrete) = traversee(&mut a);
+    assert!(arrete.au_large() && arrete.but.is_none() && arrete.route.len() == 2, "{arrete:?}");
+    assert!(arrete.fait > 400.0, "{arrete:?}");
+    app::avancer_de(&mut a, 200);
+    assert_eq!(traversee(&mut a).1, arrete, "il n'a pas bougé");
+    let mut q = a.world_mut().query::<(&Navire, &Traversee, &Cale)>();
+    let x = q.iter(a.world()).next().unwrap();
+    let vue = traversee_vue(a.world().resource::<Catalogue>(), x, (3, 1, 7), 0).unwrap();
+    assert!(vue.au_large && vue.but.is_none() && vue.etapes.len() == 2, "{vue:?}");
+    assert_eq!((vue.unites, vue.embarcations, vue.colons), (3, 1, 7));
+
+    ordre(&mut a, n, Consigne::Rejoindre { but: Pos::new(143, 6835, 0.0, 0.0) });
+    app::avancer_de(&mut a, 2);
+    let (_, retour) = traversee(&mut a);
+    assert_eq!(retour.route.first(), arrete.route.last(), "il tourne le dos au cap : {retour:?}");
+    attendre(&mut a, 600, "rentrer", |a| navires(a)[0].1.is_some());
+    let p = navires(&mut a)[0].1.unwrap();
+    assert!(p.distance(Pos::new(141, 6835, 0.0, 0.0)) < 100.0, "par la porte du nord : {p:?}");
+}
+
+/// Les océans du mod `base` : chaque territoire a sa porte, et les routes ont les durées qu'on attend d'un navire
+/// de 19 nœuds.
+#[test]
+fn les_routes_du_monde() {
+    let c = scenario("").unwrap();
+    let o = c.oceans().unwrap();
+    for (zone, nom) in (0u8..).zip(beta1_common::geo::ZONES) {
+        assert!(o.passages().iter().any(|p| p.porte.is_some_and(|x| x.zone == zone)), "{nom} : pas de porte");
+    }
+    let ici = |zone, lat, lon| dans_zone(zone, Geo { lat, lon }).unwrap();
+    let (brest, marseille) = (ici(0, 48.3, -4.6), ici(0, 43.25, 5.3));
+    assert!(!o.separes(brest, ici(0, 51.05, 2.3)) && !o.separes(brest, ici(0, 43.5, -1.6)), "l'Atlantique");
+    assert!(!o.separes(marseille, ici(0, 41.9, 8.7)) && !o.separes(marseille, ici(0, 42.7, 9.5)), "la Méditerranée");
+    let vitesse = 9.8;
+    let jours = |de: Pos, a: Pos| {
+        assert!(o.separes(de, a));
+        let sorties: Vec<(u16, f64)> = o.sorties(de).into_iter().map(|(k, d)| (k, f64::from(d / vitesse))).collect();
+        o.duree(&o.route(&sorties, o.entree(a).unwrap(), vitesse).unwrap(), 0.0, vitesse) / 86_400.0
+    };
+    let (martinique, reunion) = (ici(1, 14.6, -61.1), ici(3, -20.9, 55.3));
+    for (de, a, attendu) in [
+        (brest, marseille, 3.0..5.0),
+        (brest, martinique, 6.0..9.0),
+        (brest, ici(2, 4.9, -52.2), 6.0..9.5),
+        (brest, ici(5, 46.8, -56.2), 3.5..5.5),
+        (brest, reunion, 13.0..17.0),
+        (reunion, ici(4, -12.8, 45.2), 1.0..3.0),
+    ] {
+        let j = jours(de, a);
+        assert!(attendu.contains(&j), "{de:?} à {a:?} : {j:.1} jours, attendu {attendu:?}");
+        assert!((jours(a, de) - j).abs() < 1.0, "le retour");
+    }
 }

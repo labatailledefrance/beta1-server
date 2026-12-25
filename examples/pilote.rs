@@ -266,6 +266,14 @@ impl Monde {
                     println!("{} site {} : {:?}, {part} %, {} lots", self.entete(), s.rang, s.etat, s.lots);
                 }
             }
+            ServerMessage::Traversees { tick, navires } => {
+                self.tick = self.tick.max(tick);
+                for x in &navires {
+                    let (reste, ou) = (x.apres(0.0), if x.au_large { "en haute mer" } else { "va prendre le large" });
+                    let jours = reste.duree / 86_400.0;
+                    println!("{} navire {} : {ou}, {} étapes, {jours:.1} j", self.entete(), x.numero, x.etapes.len());
+                }
+            }
             ServerMessage::Energie { tick, centrales, secours } => {
                 self.tick = self.tick.max(tick);
                 let en_marche = centrales.iter().filter(|c| **c == EN_MARCHE).count();

@@ -23,9 +23,9 @@ motifs = []
 
 [fonctions]
 "aeronefs::avion::decider" = 225
-"aeronefs::decider" = 277
+"aeronefs::decider" = 276
 "aeronefs::deployer" = 183
-"catalogue::charger" = 424
+"catalogue::charger" = 363
 "unites::combat::tirer" = 172
 "unites::suivre_logistique" = 180
 

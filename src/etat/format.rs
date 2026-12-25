@@ -96,6 +96,15 @@ impl Sauver for f32 {
     }
 }
 
+impl Sauver for f64 {
+    fn ecrire(&self, w: &mut Writer) {
+        w.u64(self.to_bits());
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        Ok(f64::from_bits(r.u64()?))
+    }
+}
+
 impl Sauver for bool {
     fn ecrire(&self, w: &mut Writer) {
         w.u8(u8::from(*self));
