@@ -261,6 +261,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::Crateres(_)
             | Objet::Colons(_)
             | Objet::Lieu(_)
+            | Objet::Recette(_)
             | Objet::Essence(_)
             | Objet::Peuplement(_)
             | Objet::Emballages(_)
@@ -424,26 +425,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     if constructions.len() > u16::MAX as usize {
         erreurs.ajouter(racine, "plus de 65 535 types de constructions");
     }
-    // Largage des aéronefs : leur plateforme est une construction.
-    for ((_, id), lu) in &objets {
-        let Objet::Aeronef(a) = &lu.objet else { continue };
-        let (Some(l), Ok(i)) = (&a.largage, aeronefs.binary_search_by(|x| x.id.as_str().cmp(id))) else { continue };
-        match constructions.binary_search_by(|c: &TypeConstruction| c.id.as_str().cmp(&l.plateforme)) {
-            Ok(c) => {
-                aeronefs[i].largage = Some(LargageFret {
-                    plateforme: IdConstruction(c as u16),
-                    charge: l.charge as f32,
-                    hauteur: l.hauteur as f32,
-                    descente: l.descente as f32,
-                    intervalle: l.intervalle as f32,
-                })
-            }
-            Err(_) => erreurs.ajouter(
-                &lu.chemin,
-                format!("largage.plateforme « {} » : aucune construction de ce nom", l.plateforme),
-            ),
-        }
-    }
+    rattacher_plateformes(&objets, &constructions, &mut aeronefs, &mut erreurs);
     // Plans : leurs éléments renvoient aux constructions.
     let mut plans = Vec::new();
     for ((_, id), lu) in &objets {
@@ -452,7 +434,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     }
     let regiments = compiler_regiments(&objets);
     let formations = compiler_formations(&objets, &unites, &mut erreurs);
-    let lieux = lieux::compiler(&objets, (&unites, &regiments, &ressources), &mut erreurs);
+    let (recettes, lieux) = lieux::compiler(&objets, (&unites, &regiments, &ressources), &mut erreurs);
     let sante = compiler_sante(&objets, &ressources, racine, &mut erreurs);
     let regles = regles::compiler(&objets, &ressources, racine, &mut erreurs);
     let (essences, peuplements) = arbres::compiler(&objets, &mut erreurs);
@@ -643,6 +625,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         charges_ponts,
         regiments,
         formations,
+        recettes,
         lieux,
         sante,
         feu: regles.feu,
@@ -654,6 +637,34 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         textes,
     };
     assembler(contenu, affichage, racine)
+}
+
+/// Largage des aéronefs (D-03) : leur plateforme est une construction, compilée après eux.
+fn rattacher_plateformes(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    constructions: &[TypeConstruction],
+    aeronefs: &mut [TypeAeronef],
+    erreurs: &mut Erreurs,
+) {
+    for ((_, id), lu) in objets {
+        let Objet::Aeronef(a) = &lu.objet else { continue };
+        let (Some(l), Ok(i)) = (&a.largage, aeronefs.binary_search_by(|x| x.id.as_str().cmp(id))) else { continue };
+        match constructions.binary_search_by(|c: &TypeConstruction| c.id.as_str().cmp(&l.plateforme)) {
+            Ok(c) => {
+                aeronefs[i].largage = Some(LargageFret {
+                    plateforme: IdConstruction(c as u16),
+                    charge: l.charge as f32,
+                    hauteur: l.hauteur as f32,
+                    descente: l.descente as f32,
+                    intervalle: l.intervalle as f32,
+                })
+            }
+            Err(_) => erreurs.ajouter(
+                &lu.chemin,
+                format!("largage.plateforme « {} » : aucune construction de ce nom", l.plateforme),
+            ),
+        }
+    }
 }
 
 /// Catalogue des données compilées. Ce que la validation laisse passer, le décodage du client

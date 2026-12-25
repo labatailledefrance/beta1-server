@@ -50,6 +50,7 @@ use crate::incendies::Incendies;
 use crate::logistique::{Cargaison, Conteneur, Depot, Emballe};
 use crate::navires::{Embarquee, Navire};
 use crate::poches::Poches;
+use crate::production::Production;
 use crate::sante::Sante;
 use crate::tiles::{Donnees, Gravats, TilesActives};
 use crate::unites::{ABord, Dedans, Feu, Mobile, TirEffectue, Unite};
@@ -489,6 +490,8 @@ struct Versions {
     garnisons: Arc<(u64, Vec<beta1_common::protocol::GarnisonVue>)>,
     /// Électricité, à sa version.
     energie: Arc<(u64, EnergieVue)>,
+    /// Production, à sa version.
+    production: Arc<(u64, Vec<beta1_common::protocol::ProductionVue>)>,
     /// Feu des tiles où il est passé, à portée d'une vue.
     feux: Feux,
     /// Corps des tiles qui en ont eu.
@@ -545,7 +548,7 @@ fn broadcast_state(
         Res<crate::dissuasion::Votants>,
     ),
     (incendies, corps, colonies, poches): (Res<Incendies>, Res<Corps>, Res<Colonies>, Res<Poches>),
-    courant: Courant,
+    (courant, production): (Courant, Res<Production>),
     mut versions: Local<Versions>,
 ) {
     let v = &mut *versions;
@@ -567,6 +570,9 @@ fn broadcast_state(
     }
     if v.energie.0 != courant.version() {
         v.energie = Arc::new((courant.version(), courant.vue()));
+    }
+    if v.production.0 != production.version() {
+        v.production = Arc::new((production.version(), production.vue(&tenue.lieux)));
     }
     let version = degats.version.max(gravats.version).max(abattis.version);
     if version != v.degats.0 {
@@ -605,6 +611,7 @@ fn broadcast_state(
         poches: v.poches.clone(),
         garnisons: v.garnisons.clone(),
         energie: v.energie.clone(),
+        production: v.production.clone(),
         degats: v.degats.1.clone(),
         coupures: coupures.0.clone(),
         habitants: None,

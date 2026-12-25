@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Obus de mortier de 120 mm.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 550.0, "explosifs" = 130.0, "nitrocellulose-poudres-et-propergols" = 20.0, "produits-chimiques-et-electronique" = 5.0 }
+produits = { "obus-mortier-120-explosif" = 50.0 }
+duree = 30.0

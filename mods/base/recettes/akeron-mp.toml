@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Missiles antichars.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 60.0, "explosifs" = 25.0, "nitrocellulose-poudres-et-propergols" = 30.0, "produits-chimiques-et-electronique" = 80.0 }
+produits = { "akeron-mp" = 10.0 }
+duree = 240.0

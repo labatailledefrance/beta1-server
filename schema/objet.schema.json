@@ -225,6 +225,19 @@
       ]
     },
     {
+      "description": "Recette de la production : ce qu'une usine ou une raffinerie consomme et rend (A-09).",
+      "type": "object",
+      "properties": {
+        "recette": {
+          "$ref": "#/$defs/Recette"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "recette"
+      ]
+    },
+    {
       "description": "Essence d'arbre : ses modèles, le souffle qui l'abat (B-04, G-05).",
       "type": "object",
       "properties": {
@@ -1003,6 +1016,32 @@
       "required": [
         "arme",
         "dotation"
+      ]
+    },
+    "Arrivages": {
+      "description": "Arrivages d'un port d'outre-mer : ce que des pays non spécifiés y livrent, sans que rien ne soit simulé hors\nde France.",
+      "type": "object",
+      "properties": {
+        "periode": {
+          "description": "D'un arrivage au suivant (jours) ; le premier est au début de la partie.",
+          "type": "number",
+          "format": "double",
+          "maximum": 365.0,
+          "minimum": 0.001
+        },
+        "stocks": {
+          "description": "Ce que chacun apporte, par ressource (identifiant d'un objet `ressource`).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "periode",
+        "stocks"
       ]
     },
     "AtelierBati": {
@@ -3367,6 +3406,17 @@
       "description": "Type de lieu : la garnison sans laquelle les lieux de la carte qui en sont ne s'utilisent pas. Un lieu sans\ntype s'utilise sans garnison ; outre-mer, un lieu est tenu d'office.",
       "type": "object",
       "properties": {
+        "arrivages": {
+          "description": "Un port : ce qu'il reçoit s'il est en outre-mer (G-03). Absent : rien.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Arrivages"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "categorie": {
           "description": "Catégorie de ses lieux (nom de `beta1_common::lieux::CATEGORIES` : `ports`, `aerien`…).",
           "type": "string"
@@ -3395,7 +3445,7 @@
           "default": false
         },
         "noms": {
-          "description": "Morceaux de nom, en minuscules, qui reconnaissent ses lieux : l'un d'eux suffit. Absent : tous les lieux\nde la catégorie qu'aucun autre type ne reconnaît. De plusieurs types, celui de la plus forte garnison.",
+          "description": "Morceaux de nom, en minuscules, qui reconnaissent ses lieux : l'un d'eux suffit. Absent : tous les lieux\nde la catégorie qu'aucun autre type ne reconnaît. De plusieurs types, celui de la plus forte garnison,\npuis celui qui en reconnaît le plus long morceau.",
           "type": "array",
           "default": [],
           "items": {
@@ -3408,6 +3458,14 @@
           "format": "double",
           "maximum": 5000.0,
           "minimum": 10.0
+        },
+        "recettes": {
+          "description": "Ce qu'il peut produire, une recette à la fois (identifiants d'objets `recette`) : une seule, il s'y met de\nlui-même ; plusieurs, le joueur choisit (A-09). Absent : il ne produit rien.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
         },
         "redemarrage": {
           "description": "C'est une centrale (catégories `cnpe` et `barrages`), à l'arrêt au départ : ce que coûte son\nredémarrage (G-04). Absent : elle ne redémarre pas.",
@@ -5462,6 +5520,41 @@
       "required": [
         "ballast",
         "entraxe"
+      ]
+    },
+    "Recette": {
+      "description": "Recette d'une usine ou d'une raffinerie : ce qu'un lot consomme et rend. Quel site la fait, son type de lieu\nle dit (`recettes`).",
+      "type": "object",
+      "properties": {
+        "duree": {
+          "description": "Durée d'un lot (min) quand le site a juste sa garnison ; deux fois plus de monde va deux fois plus vite,\npas davantage.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100000.0,
+          "minimum": 0.1
+        },
+        "intrants": {
+          "description": "Ce qu'un lot consomme, par ressource (identifiant d'un objet `ressource`), pris aux dépôts du site.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "produits": {
+          "description": "Ce qu'il rend, de même, au dépôt du site.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "intrants",
+        "produits",
+        "duree"
       ]
     },
     "Rectangle": {

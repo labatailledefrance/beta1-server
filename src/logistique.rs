@@ -53,6 +53,7 @@ mod batis;
 pub mod chantiers;
 pub mod conteneurs;
 pub mod emballage;
+mod lieux;
 pub mod plateformes;
 pub mod traitement;
 
@@ -279,6 +280,8 @@ pub enum Demandeur {
     Commune(u32),
     /// Les groupes électrogènes d'un lieu, par son indice (G-04) : une centrale qui redémarre, un lieu sans courant.
     Lieu(u32),
+    /// La production d'une usine ou d'une raffinerie (A-09), par son indice dans les lieux : après ses groupes.
+    Usine(u32),
 }
 
 /// Demande d'une ressource (phase Logistique, avant [`Service`]).
@@ -367,6 +370,16 @@ pub struct StocksATerre {
     pub stocks: Vec<(IdRessource, f32)>,
 }
 
+/// Des stocks laissés dans un lieu (phase Logistique, avant [`MisesAuSol`]) : ce qu'une usine a produit (A-09),
+/// un arrivage (G-03). Ils vont au dépôt du lieu, qui s'ouvre s'il n'en a pas.
+#[derive(Message, Debug, Clone, PartialEq)]
+pub struct StocksDeLieu {
+    /// Indice du lieu dans [`Lieux`].
+    pub lieu: u32,
+    /// (ressource, quantité), ressources strictement croissantes.
+    pub stocks: Vec<(IdRessource, f32)>,
+}
+
 /// Service des demandes : les demandeurs se rangent avant, les livraisons se lisent après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Service;
@@ -419,6 +432,7 @@ impl Plugin for LogistiquePlugin {
             .add_message::<Rendu>()
             .add_message::<Repris>()
             .add_message::<StocksATerre>()
+            .add_message::<StocksDeLieu>()
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
             .add_systems(
                 FixedUpdate,
@@ -443,7 +457,7 @@ impl Plugin for LogistiquePlugin {
             .add_systems(
                 FixedUpdate,
                 (
-                    deposer_a_terre.in_set(MisesAuSol),
+                    (deposer_a_terre, lieux::deposer).chain().in_set(MisesAuSol),
                     traitement::apporter_corps,
                     traitement::decharger_corps,
                     batis::fermer_depots,

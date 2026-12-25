@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Explosifs du chargement des munitions.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "produits-chimiques-et-electronique" = 1000.0 }
+produits = { "explosifs" = 900.0 }
+duree = 60.0

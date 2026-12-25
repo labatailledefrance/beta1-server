@@ -585,6 +585,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
             TilesPlugin { publication: monde.publication, scenario: tiles_initiales },
             crate::lieux::LieuxPlugin,
             crate::energie::EnergiePlugin,
+            crate::production::ProductionPlugin,
         ),
         RoutesPlugin { graphe },
         ZombiesPlugin,

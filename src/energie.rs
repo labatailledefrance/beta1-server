@@ -208,6 +208,11 @@ pub type EnergieVue = (Vec<u8>, Vec<SecoursVue>);
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DemandesDesLieux;
 
+/// Les centrales avancent, les groupes tournent (phase Logistique, après [`Service`]) : qui lit le courant qui
+/// valait quand il a demandé se range avant.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MiseEnMarche;
+
 /// Plugin de l'électricité et de l'eau.
 pub struct EnergiePlugin;
 
@@ -236,7 +241,7 @@ impl Plugin for EnergiePlugin {
                     .after(crate::unites::combat::demander_munitions)
                     .before(Service),
             )
-            .add_systems(FixedUpdate, recevoir.in_set(Phase::Logistique).after(Service));
+            .add_systems(FixedUpdate, recevoir.in_set(Phase::Logistique).in_set(MiseEnMarche).after(Service));
     }
 }
 

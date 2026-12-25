@@ -30,6 +30,7 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "energie::Reseaux",
     "lieux::Lieux",
     "navigation::Carte",
+    "production::Ports",
     "routes::Chargement",
     "routes::Routes",
     "tiles::Donnees",
