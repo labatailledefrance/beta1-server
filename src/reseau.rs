@@ -222,6 +222,8 @@ pub struct Instantane {
     pub dissuasion: Arc<(u64, beta1_common::protocol::EtatDissuasion)>,
     /// Poches de survivants (A-10), à leur version.
     pub poches: Arc<(u64, Vec<beta1_common::protocol::PocheVue>)>,
+    /// Garnisons des lieux (LOCATIONS), à leur version.
+    pub garnisons: Arc<(u64, Vec<beta1_common::protocol::GarnisonVue>)>,
 }
 
 /// Cargaisons des véhicules suivis qui ont changé depuis l'envoi au client (`envoyees`).
@@ -1252,11 +1254,12 @@ struct Client {
     alertes: Option<u64>,
     /// Actions et zones actives envoyées.
     actions: (Vec<ActionVue>, Vec<ZoneActive>),
-    /// Votes (version, nombre), dissuasion et poches de survivants (versions) envoyés ; rien à la
-    /// connexion tant qu'il n'y en a pas (version 0).
+    /// Votes (version, nombre), dissuasion, poches de survivants et garnisons (versions) envoyés ; rien à
+    /// la connexion tant qu'il n'y en a pas (version 0).
     votes: Option<(u64, usize)>,
     dissuasion: Option<u64>,
     poches: u64,
+    garnisons: u64,
     /// Dernière météo envoyée, tick et lieu de son calcul.
     meteo: Option<(MeteoLocale, u64, Pos)>,
     /// Dernière prévision envoyée, tick et lieu de son calcul.
@@ -1292,6 +1295,7 @@ impl Client {
             votes: Some((0, 0)),
             dissuasion: Some(0),
             poches: 0,
+            garnisons: 0,
             meteo: None,
             prevision: None,
         }
@@ -1368,6 +1372,10 @@ impl Client {
         if self.poches != inst.poches.0 {
             messages.push(Some(ServerMessage::Poches { tick: inst.tick, poches: inst.poches.1.clone() }));
             self.poches = inst.poches.0;
+        }
+        if self.garnisons != inst.garnisons.0 {
+            messages.push(Some(ServerMessage::Garnisons { tick: inst.tick, lieux: inst.garnisons.1.clone() }));
+            self.garnisons = inst.garnisons.0;
         }
         if inst.nucleaires.len() != self.nucleaires {
             messages.push(Some(ServerMessage::Nucleaire { explosions: inst.nucleaires.to_vec() }));

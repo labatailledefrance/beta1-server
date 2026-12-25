@@ -581,7 +581,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
     app.insert_resource(crate::unites::GroupesEnAttente(groupes));
     app.add_plugins((
         CataloguePlugin(monde.catalogue),
-        TilesPlugin { publication: monde.publication, scenario: tiles_initiales },
+        (TilesPlugin { publication: monde.publication, scenario: tiles_initiales }, crate::lieux::LieuxPlugin),
         RoutesPlugin { graphe },
         ZombiesPlugin,
         (crate::commandement::CommandementPlugin, UnitesPlugin),

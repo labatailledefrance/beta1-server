@@ -22,6 +22,7 @@
 mod arbres;
 mod constructions;
 mod flotte;
+mod lieux;
 pub mod mods;
 pub mod objets;
 mod plans;
@@ -259,7 +260,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::Gravats(_)
             | Objet::Crateres(_)
             | Objet::Colons(_)
-            | Objet::Camps(_)
+            | Objet::Lieu(_)
             | Objet::Essence(_)
             | Objet::Peuplement(_)
             | Objet::Emballages(_)
@@ -413,16 +414,6 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     }
     // Les unités renvoient aux itinéraires et aux armes : après eux.
     let mut unites = compiler_unites(&objets, (&ressources, &itineraires, &armes), racine, &mut erreurs);
-    // Garnison du CTM des missiles balistiques : des unités, toutes lues.
-    for ((_, id), lu) in &objets {
-        let Objet::Bombe(b) = &lu.objet else { continue };
-        let Some(x) = b.nucleaire.as_ref().and_then(|n| n.balistique.as_ref()) else { continue };
-        let Ok(i) = bombes.binary_search_by(|t| t.id.as_str().cmp(id)) else { continue };
-        let ids = types_unites(&unites, &x.unites_garnison, "unites_garnison", &lu.chemin, &mut erreurs);
-        if let Some(b) = bombes[i].nucleaire.as_mut().and_then(|n| n.balistique.as_mut()) {
-            b.ctm.unites = ids;
-        }
-    }
     // Postes à l'arrière des amputés (A-18) : un fantassin, autre que soi.
     for ((_, id), lu) in &objets {
         let Objet::Unite(u) = &lu.objet else { continue };
@@ -468,8 +459,9 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     }
     let regiments = compiler_regiments(&objets);
     let formations = compiler_formations(&objets, &unites, &mut erreurs);
+    let lieux = lieux::compiler(&objets, (&unites, &regiments), &mut erreurs);
     let sante = compiler_sante(&objets, &ressources, racine, &mut erreurs);
-    let regles = regles::compiler(&objets, (&ressources, &unites), racine, &mut erreurs);
+    let regles = regles::compiler(&objets, &ressources, racine, &mut erreurs);
     let (essences, peuplements) = arbres::compiler(&objets, &mut erreurs);
     let manges = (sante.as_ref(), regles.colons.as_ref());
     verifier_inventaires(&objets, &unites, (&ressources, &armes), manges, &mut erreurs);
@@ -487,16 +479,9 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             let porteur = |nom: &str, noms: &[&str]| noms.iter().position(|n| *n == nom).map(|k| k as u16);
             let mut groupes = Vec::new();
             for (k, g) in s.groupes.iter().enumerate() {
-                let regiment = match &g.regiment {
-                    None => None,
-                    Some(r) => match regiments.binary_search_by(|x| x.id.as_str().cmp(r)) {
-                        Ok(i) => Some(IdRegiment(i as u16)),
-                        Err(_) => {
-                            erreurs.ajouter(&lu.chemin, format!("groupes[{k}] : aucun régiment « {r} »"));
-                            None
-                        }
-                    },
-                };
+                let champ = format!("groupes[{k}]");
+                let regiment =
+                    g.regiment.as_ref().and_then(|r| id_regiment(&regiments, r, &champ, &lu.chemin, &mut erreurs));
                 let mut membres = Vec::new();
                 for m in &g.membres {
                     match unites.binary_search_by(|u| u.id.as_str().cmp(m)) {
@@ -534,16 +519,9 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     erreurs.ajouter(&lu.chemin, format!("formations[{k}] : aucune formation « {} »", f.formation));
                     continue;
                 };
-                let regiment = match &f.regiment {
-                    None => None,
-                    Some(r) => match regiments.binary_search_by(|x| x.id.as_str().cmp(r)) {
-                        Ok(i) => Some(IdRegiment(i as u16)),
-                        Err(_) => {
-                            erreurs.ajouter(&lu.chemin, format!("formations[{k}] : aucun régiment « {r} »"));
-                            None
-                        }
-                    },
-                };
+                let champ = format!("formations[{k}]");
+                let regiment =
+                    f.regiment.as_ref().and_then(|r| id_regiment(&regiments, r, &champ, &lu.chemin, &mut erreurs));
                 let navire = match &f.a_bord {
                     None => None,
                     Some(nom) => {
@@ -672,12 +650,12 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         charges_ponts,
         regiments,
         formations,
+        lieux,
         sante,
         feu: regles.feu,
         gravats: regles.gravats,
         crateres: regles.crateres,
         colons: regles.colons,
-        camps: regles.camps,
         essences,
         peuplements,
         textes,
@@ -840,14 +818,12 @@ fn compiler_regiments(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Regi
 
 /// Chaque objet a son nom affiché ; sauf les styles, le marquage, les grands ouvrages et le mobilier, de
 /// l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; les règles (marée,
-/// santé, feu, gravats, cratères, colons, camps) ; et les arbres, que le jeu ne nomme pas.
+/// santé, feu, gravats, cratères, colons) ; et les arbres, que le jeu ne nomme pas.
 fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
     for ((genre, id), lu) in objets {
         let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "mobilier");
-        let regle = matches!(
-            *genre,
-            "surcharge_maree" | "sante" | "feu" | "gravats" | "crateres" | "colons" | "camps" | "emballages"
-        );
+        let regle =
+            matches!(*genre, "surcharge_maree" | "sante" | "feu" | "gravats" | "crateres" | "colons" | "emballages");
         if affichage || regle || matches!(*genre, "essence" | "peuplement") {
             continue;
         }
@@ -876,6 +852,21 @@ fn types_unites(
     ids.sort_unstable();
     ids.dedup();
     ids
+}
+
+/// Régiment par identifiant ; une erreur sur le fichier sinon.
+fn id_regiment(
+    regiments: &[Regiment],
+    nom: &str,
+    champ: &str,
+    chemin: &Path,
+    erreurs: &mut Erreurs,
+) -> Option<IdRegiment> {
+    let trouve = regiments.binary_search_by(|x| x.id.as_str().cmp(nom)).ok();
+    if trouve.is_none() {
+        erreurs.ajouter(chemin, format!("{champ} : aucun régiment « {nom} »"));
+    }
+    trouve.map(|i| IdRegiment(i as u16))
 }
 
 /// Ressource par identifiant ; une erreur sur le fichier sinon.

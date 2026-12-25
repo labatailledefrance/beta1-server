@@ -1,0 +1,170 @@
+//! Garnisons des lieux (LOCATIONS, règles communes) : les stocks d'un lieu s'ouvrent avec sa garnison et se
+//! ferment sans elle ; qui compte, qui ne compte pas ; l'hôpital et ses soignants ; déterminisme et reprise.
+
+mod commun;
+
+use bevy::prelude::*;
+
+use beta1_common::geo::{Pos, TileId};
+use beta1_server::app::{self, Monde, secondes};
+use beta1_server::catalogue::Catalogue;
+use beta1_server::determinisme::StateHash;
+use beta1_server::lieux::Lieux;
+use beta1_server::logistique::Depot;
+use beta1_server::meteo::Horloge;
+use beta1_server::sante::{Blesse, Blessure, Sante};
+use beta1_server::tiles::Donnees;
+use beta1_server::unites::{Garnisons, Unite};
+
+const T: TileId = TileId { ix: 146, iy: 6837 };
+
+/// Le lieu, au milieu de la tile d'essai.
+const LIEU: Pos = Pos { tile: T, local: [0.0, 0.0] };
+
+/// Un groupe par type d'unité de `membres`, de ce régiment s'il en a un, au lieu ; des stocks dans les
+/// raffineries et les hôpitaux.
+fn catalogue(membres: &[(&str, usize, Option<&str>)]) -> Catalogue {
+    let groupes: String = membres
+        .iter()
+        .enumerate()
+        .map(|(k, &(genre, n, regiment))| {
+            let regiment = regiment.map(|r| format!("regiment = \"{r}\"\n")).unwrap_or_default();
+            let x = 146_440.0 + 40.0 * k as f64;
+            let membres = vec![genre; n];
+            format!(
+                "[[scenario.groupes]]\nzone = \"LAMB93\"\nx = {x:.1}\ny = 6837500.0\nmembres = {membres:?}\n{regiment}"
+            )
+        })
+        .collect();
+    commun::avec_scenario(
+        "essai-lieux",
+        &format!(
+            r#"[scenario]
+graine = 2030
+densite_zombies = 0.0
+type_zombie = "ordinaire"
+zones_peuplees = []
+tiles_actives = [{{ zone = "LAMB93", x = [146, 146], y = [6837, 6837] }}]
+{groupes}
+[[scenario.stocks_lieux]]
+categorie = "raffineries"
+rayon = 300.0
+stocks = {{ "gazole-routier" = 1000.0 }}
+[[scenario.stocks_lieux]]
+categorie = "hopitaux"
+rayon = 100.0
+stocks = {{ "medicaments" = 100.0, "materiel-medical" = 100.0 }}
+"#
+        ),
+    )
+}
+
+/// Le lieu est de cette catégorie, gardé par ces unités.
+fn monde(categorie: &str, membres: &[(&str, usize, Option<&str>)], threads: usize) -> App {
+    let publication = commun::ouvrir(&[&[T]]);
+    commun::ecrire_lieux(&publication.racine, categorie, &[("Lieu d'essai", LIEU)]);
+    let mut a = app::app(Monde::new(catalogue(membres), Some(publication), "officiel").unwrap(), threads, false);
+    app::avancer_de(&mut a, secondes(3));
+    a
+}
+
+/// Gardes du lieu, et son dépôt ouvert ou non.
+fn etat(a: &mut App) -> (u16, bool) {
+    let gardes = a.world().resource::<Garnisons>().nombres.get(&0).copied().unwrap_or(0);
+    let mut q = a.world_mut().query::<&Depot>();
+    (gardes, q.iter(a.world()).find(|d| d.lieu == Some(0)).unwrap().libre)
+}
+
+/// Numéros des unités de ce type, croissants.
+fn du_genre(a: &mut App, id: &str) -> Vec<u32> {
+    let genre = a.world().resource::<Catalogue>().id_unite(id).unwrap();
+    let mut q = a.world_mut().query::<&Unite>();
+    let mut v: Vec<u32> = q.iter(a.world()).filter(|u| u.genre == genre).map(|u| u.numero).collect();
+    v.sort_unstable();
+    v
+}
+
+/// Dix personnes du génie ouvrent les stocks ; une de moins, et ils se ferment aussitôt.
+#[test]
+fn les_stocks_s_ouvrent_avec_la_garnison_et_se_ferment_sans_elle() {
+    let mut a = monde("raffineries", &[("sapeur", 6, None), ("ouvrier", 4, None)], 2);
+    assert_eq!(etat(&mut a), (10, true), "militaires et civils comptent ensemble");
+    let version = a.world().resource::<Garnisons>().version;
+    app::avancer_de(&mut a, secondes(2));
+    assert_eq!(a.world().resource::<Garnisons>().version, version, "rien de changé, rien à envoyer");
+    let blesse = du_genre(&mut a, "sapeur")[0];
+    a.world_mut().write_message(Blesse { unite: blesse, grave: true });
+    app::avancer_de(&mut a, secondes(3));
+    assert_eq!(etat(&mut a), (9, false), "un blessé grave ne garde rien");
+}
+
+/// Des fantassins, un véhicule du génie et la brigade portuaire ne tiennent pas une raffinerie.
+#[test]
+fn seul_le_genie_compte_et_la_brigade_portuaire_ne_tient_que_les_ports() {
+    let brigade = Some("gtm-519");
+    let mut a = monde("raffineries", &[("fusilier", 12, None), ("sapeur", 10, brigade), ("ouvrier", 9, None)], 1);
+    assert_eq!(etat(&mut a), (9, false));
+    let ports = |membres: &[(&str, usize, Option<&str>)]| {
+        let a = monde("ports", membres, 1);
+        a.world().resource::<Garnisons>().nombres.get(&0).copied()
+    };
+    assert_eq!(ports(&[("sapeur", 10, brigade)]), Some(10));
+    assert_eq!(ports(&[("sapeur", 10, None)]), None);
+    assert_eq!(ports(&[("sapeur", 10, Some("rg-6"))]), None, "un autre régiment du génie");
+}
+
+/// Un lieu sans type s'utilise sans garnison : personne n'y est compté.
+#[test]
+fn un_lieu_sans_type_est_libre() {
+    let a = monde("gares", &[("sapeur", 10, None)], 1);
+    let lieux = a.world().resource::<Lieux>();
+    assert_eq!((lieux.de("gares").count(), lieux.exigee(0)), (1, 0));
+    assert!(a.world().resource::<Garnisons>().nombres.is_empty());
+}
+
+/// Un hôpital opère autant de blessés que ses soignants en suivent, et personne sans garnison ou sans eux.
+#[test]
+fn un_hopital_opere_avec_ses_soignants() {
+    let operes = |sapeurs: usize, infirmiers: usize| {
+        let mut membres = vec![("sapeur", sapeurs, None), ("fusilier", 8, None)];
+        if infirmiers > 0 {
+            membres.push(("infirmier", infirmiers, None));
+        }
+        let mut a = monde("hopitaux", &membres, 2);
+        for unite in du_genre(&mut a, "fusilier") {
+            a.world_mut().write_message(Blesse { unite, grave: true });
+        }
+        app::avancer_de(&mut a, secondes(5));
+        let mut q = a.world_mut().query::<&Sante>();
+        q.iter(a.world()).filter(|s| matches!(s.blessure, Blessure::Operee { .. })).count()
+    };
+    assert_eq!(operes(10, 1), 5, "cinq lits par infirmier");
+    assert_eq!(operes(10, 2), 8);
+    assert_eq!(operes(10, 0), 0, "sans soignant");
+    assert_eq!(operes(9, 2), 0, "sans garnison");
+}
+
+/// Même hash à 1 et 16 threads, et après la reprise d'un instantané pris juste avant la perte du lieu.
+#[test]
+fn meme_hash_et_reprise() {
+    let gardes = [("sapeur", 10, None), ("fusilier", 3, None)];
+    let vivre = |threads| {
+        let mut a = monde("raffineries", &gardes, threads);
+        assert!(etat(&mut a).1);
+        let unite = du_genre(&mut a, "sapeur")[0];
+        a.world_mut().write_message(Blesse { unite, grave: true });
+        app::avancer_de(&mut a, 1);
+        a
+    };
+    let (mut a, mut b) = (vivre(1), vivre(16));
+    let mut m = Monde::new(catalogue(&gardes), a.world().resource::<Donnees>().0.clone(), "officiel").unwrap();
+    m.reprise = Some(commun::instantane(&mut a));
+    let mut c = app::app(m, 4, false);
+    app::verifier(&mut c).unwrap();
+    // L'heure n'est pas de l'état : la même, comme le serveur la relit au démarrage.
+    *c.world_mut().resource_mut::<Horloge>() = *a.world().resource::<Horloge>();
+    commun::avancer_ensemble(&mut a, &mut c, secondes(3));
+    app::avancer_de(&mut b, secondes(3));
+    assert_eq!(a.world().resource::<StateHash>().0, b.world().resource::<StateHash>().0);
+    assert_eq!((etat(&mut a), etat(&mut c)), ((9, false), (9, false)));
+}

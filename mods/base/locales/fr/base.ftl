@@ -331,3 +331,15 @@ formation-regiment-transmissions = Régiment de transmissions
 formation-regiment-sanitaire = Régiment d'évacuation des corps
 formation-regiment-helicopteres = Régiment d'hélicoptères
 formation-regiment-forces-speciales = Régiment de forces spéciales
+
+# Types de lieux (LOCATIONS)
+lieu-ctm = Centre de transmissions
+lieu-base-militaire = Base militaire
+lieu-camp-d-entrainement = Camp d'entraînement
+lieu-base-navale = Base navale
+lieu-grand-port = Grand port
+lieu-port = Port
+lieu-aeroport = Aéroport ou base aérienne
+lieu-aerodrome = Aérodrome
+lieu-hopital = Hôpital
+lieu-raffinerie = Dépôt pétrolier

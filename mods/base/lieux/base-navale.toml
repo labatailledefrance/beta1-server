@@ -1,0 +1,9 @@
+#:schema ../../../schema/objet.schema.json
+# Une base navale et son port ne font qu'un lieu : la garnison d'un grand port, de la brigade portuaire seule
+# (LOCATIONS, bases militaires ; G-06).
+[lieu]
+categorie = "militaire"
+noms = ["base navale", "port militaire", "île longue"]
+rayon = 1500.0
+garnison = 100
+regiments = ["gtm-519", "gtm-520", "gtm-521"]

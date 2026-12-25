@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Raffinerie ou dépôt pétrolier (LOCATIONS, raffineries) : ses carburants ne servent qu'une fois tenu.
+[lieu]
+categorie = "raffineries"
+rayon = 500.0
+garnison = 10
+unites = ["sapeur", "ouvrier"]

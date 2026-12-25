@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Port de pêche ou de plaisance (LOCATIONS, ports) : dix soldats de la brigade portuaire, seule à le tenir (G-06).
+[lieu]
+categorie = "ports"
+rayon = 500.0
+garnison = 10
+regiments = ["gtm-519", "gtm-520", "gtm-521"]

@@ -20,7 +20,6 @@ use serde::Deserialize;
 mod abri;
 mod arbres;
 mod bombes;
-mod camps;
 mod colons;
 mod combustibles;
 mod constructions;
@@ -29,7 +28,9 @@ mod emballages;
 mod feu;
 mod grands_ouvrages;
 mod gravats;
+mod instruction;
 mod inventaire;
+mod lieux;
 mod marquage;
 mod mobilier;
 mod ouvrages;
@@ -41,7 +42,6 @@ mod vue;
 pub use abri::Abri;
 pub use arbres::{ChuteArbre, Essence, EssencePeuplement, ModeleArbre, Peuplement, SousEtage};
 pub use bombes::{ArmeNucleaire, Balistique, Bombe, Charge, Eclats};
-pub use camps::{Camps, Instruction};
 pub use colons::{Colons, ParametresColons};
 pub use combustibles::Combustible;
 pub use constructions::{
@@ -53,7 +53,9 @@ pub use emballages::{Emballage, Emballages};
 pub use feu::{Ecopage, Extinction, Feu, LargageEau};
 pub use grands_ouvrages::GrandOuvrage;
 pub use gravats::Gravats;
+pub use instruction::Instruction;
 pub use inventaire::{Contenance, Inventaire};
+pub use lieux::Lieu;
 pub use marquage::Marquage;
 pub use mobilier::{Mobilier, RueMobilier, SignalMobilier};
 pub use ouvrages::Ouvrage;
@@ -103,8 +105,9 @@ pub enum Objet {
     Crateres(Crateres),
     /// Règles des colons (A-15) : un objet de ce genre, dès qu'un navire d'un scénario en embarque.
     Colons(Colons),
-    /// Camps d'entraînement (G-06) : un objet de ce genre, dès qu'une formation s'instruit.
-    Camps(Camps),
+    /// Type de lieu : la garnison qui le tient (LOCATIONS) ; un camp d'entraînement, dès qu'une formation
+    /// s'instruit.
+    Lieu(Lieu),
     /// Essence d'arbre : ses modèles, le souffle qui l'abat (B-04, G-05).
     Essence(Essence),
     /// Peuplement : les arbres d'une classe de végétation, et leur densité (B-04).
@@ -161,7 +164,7 @@ impl Objet {
             Objet::Gravats(_) => "gravats",
             Objet::Crateres(_) => "crateres",
             Objet::Colons(_) => "colons",
-            Objet::Camps(_) => "camps",
+            Objet::Lieu(_) => "lieu",
             Objet::Essence(_) => "essence",
             Objet::Peuplement(_) => "peuplement",
             Objet::Construction(_) => "construction",
@@ -197,7 +200,7 @@ impl Objet {
             Objet::Gravats(g) => g.verifier(erreurs),
             Objet::Crateres(c) => c.verifier(erreurs),
             Objet::Colons(c) => c.parametres.verifier(erreurs),
-            Objet::Camps(c) => c.verifier(erreurs),
+            Objet::Lieu(l) => l.verifier(erreurs),
             Objet::Essence(e) => e.verifier(erreurs),
             Objet::Peuplement(p) => p.verifier(erreurs),
             Objet::Construction(c) => c.verifier(erreurs),

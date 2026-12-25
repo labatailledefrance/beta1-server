@@ -9,7 +9,7 @@ use bevy::prelude::*;
 
 use beta1_common::protocol::TICKS_PER_SECOND;
 
-use super::{Cargaison, Depot, EtapeFinie, PERIODE_MAIRIES, VIDE, emballage, fret};
+use super::{Cargaison, Depot, EtapeFinie, PERIODE_LIEUX, VIDE, emballage, fret};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
@@ -130,7 +130,7 @@ pub(super) fn traiter(
     mut incineres: ResMut<Incineres>,
     mut fumees: MessageWriter<Fumee>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE_MAIRIES) {
+    if !tick.0.is_multiple_of(PERIODE_LIEUX) {
         return;
     }
     let Some(r) = catalogue.sante().map(|s| s.corps) else { return };
@@ -158,7 +158,7 @@ pub(super) fn traiter(
         if t.fumee > 0.0 {
             fumees.write(Fumee { de: d.pos, portee: Some(t.fumee) });
         }
-        x.progres += t.debit * PERIODE_MAIRIES as f32 / (TICKS_PER_SECOND as f32 * 3600.0);
+        x.progres += t.debit * PERIODE_LIEUX as f32 / (TICKS_PER_SECOND as f32 * 3600.0);
         while x.progres >= 1.0 && peut(&d, &x) {
             d.puiser(r, 1.0);
             if let Some((b, q)) = t.combustible {

@@ -25,9 +25,9 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use beta1_common::carte;
-use beta1_common::geo::{Pos, TileId};
+use beta1_common::geo::TileId;
 use beta1_common::index::NationalIndex;
-use beta1_common::lieux::{CATEGORIES, Lieux};
+use beta1_common::lieux::Lieux;
 use beta1_common::tile::{self, PACK_SIDE, pack_index_len};
 
 /// Erreur d'ouverture ou de lecture d'une publication.
@@ -197,13 +197,6 @@ impl Publication {
         let mut b = vec![0; e.taille as usize];
         f.read_exact(&mut b).map_err(|x| erreur(chemin, format!("tile ({}, {}) : {x}", t.ix, t.iy)))?;
         Ok(Some(b))
-    }
-
-    /// Positions des lieux de la catégorie `categorie` (`lieux.bin`), dans l'ordre du fichier ; aucune si la
-    /// publication n'a pas de lieux lisibles.
-    pub fn lieux(&self, categorie: &str) -> Vec<Pos> {
-        let Some(k) = CATEGORIES.iter().position(|c| *c == categorie) else { return Vec::new() };
-        self.tous_les_lieux().lieux().iter().filter(|l| usize::from(l.categorie) == k).map(|l| l.pos).collect()
     }
 
     /// Lieux de la publication (`lieux.bin`), toutes catégories ; aucun si elle n'en a pas de lisibles.

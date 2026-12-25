@@ -55,6 +55,7 @@ use crate::catalogue::{Catalogue, Gabarit, IdConstruction, TypeAeronef, VoilureF
 use crate::constructions::Construction;
 use crate::frappes::Largage;
 use crate::incendies::Incendies;
+use crate::lieux::Tenue;
 use crate::meteo::{Horloge, Meteo};
 use crate::navires::{Nage, Navire};
 use crate::tiles::terrain::pistes_autour;
@@ -262,12 +263,13 @@ enum Validation {
 /// Ordre de se poser en `but` pour un avion qui roule `roulage` m : la piste assez longue la
 /// plus proche du point, si elle a un emplacement libre qui l'accueille ([`piste::designee`]).
 /// Les pistes se lisent sans activer leurs tiles : un ordre refusé n'a rien réveillé (A-01, H-02).
-/// Seul compte ce que les cratères en laissent (B-05).
+/// Seul compte ce que les cratères en laissent (B-05), et une base qui n'a pas sa garnison n'accueille
+/// personne (LOCATIONS).
 fn valider(
     but: Pos,
     (roulage, gabarit): (f32, Gabarit),
     terrains: &mut Terrains,
-    pistes: &Pistes,
+    (pistes, tenue): (&Pistes, &Tenue),
     emplacements: &[Emplacement],
     pris: &BTreeSet<u32>,
 ) -> Validation {
@@ -278,6 +280,10 @@ fn valider(
     let designee =
         piste::designee(pistes.iter().map(|(r, p)| (*r, p)), but, piste::RAYON_DESIGNATION, roulage * piste::MARGE);
     let Some(r) = designee else { return Validation::Refus("aucune piste en dur assez longue près du point") };
+    let milieu = pistes.iter().find(|x| x.0 == r).map(|(r, p)| p.milieu(r.tile));
+    if milieu.and_then(|p| tenue.lieux.autour_de(p, "aerien")).is_some_and(|k| !tenue.tenu(k)) {
+        return Validation::Refus("la base n'a pas sa garnison");
+    }
     if emplacements.iter().any(|e| e.piste == r && !pris.contains(&e.numero) && e.gabarit.accueille(gabarit)) {
         Validation::Piste(r)
     } else {
@@ -385,7 +391,7 @@ pub fn decider(
     catalogue: Res<Catalogue>,
     horloge: Res<Horloge>,
     meteo: Res<Meteo>,
-    pistes: Pistes,
+    (pistes, tenue): (Pistes, Tenue),
     mut terrains: Terrains,
     constructions: Query<&Construction>,
     mut avions: Query<(
@@ -474,7 +480,7 @@ pub fn decider(
         {
             av.approche = None;
             av.destination = None;
-            match valider(but, (f.roulage, f.gabarit), &mut terrains, &pistes, &emplacements, &pris) {
+            match valider(but, (f.roulage, f.gabarit), &mut terrains, (&pistes, &tenue), &emplacements, &pris) {
                 Validation::Attente => attend_les_tiles = true,
                 Validation::Refus(r) => {
                     info!("avion {} : ordre de se poser refusé, {r}", a.numero);
