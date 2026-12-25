@@ -380,6 +380,7 @@ fn tache(o: &Ordre) -> Tache {
         Ordre::Instruire { .. } => Tache::Instruire,
         Ordre::Depanner { .. } => Tache::Depanner,
         Ordre::RemettreEnRoute { .. } => Tache::RemettreEnRoute,
+        Ordre::Poster { .. } => Tache::Poster,
     }
 }
 

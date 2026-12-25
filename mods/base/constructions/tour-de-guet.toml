@@ -1,6 +1,6 @@
 #:schema ../../../schema/objet.schema.json
 # Tour de guet, poste de tir surélevé (CONSTRUCTIONS.md, obstacles et défenses) : bois. Elle
-# coupe la vue et ferme le passage ; la vue des tireurs qui y montent viendra ensuite.
+# coupe la vue et ferme le passage ; des unités à pied s'y postent.
 # Dimensions, coût et durée : hypothèses (D-06).
 [construction]
 categorie = "defenses"
@@ -13,6 +13,11 @@ batisseurs_min = 3
 # min.
 duree = 10.0
 modele = "tour-de-guet"
+
+# Plateforme au parapet, sous le toit. Hypothèses (D-06).
+[construction.poste]
+places = 4
+hauteur = 3.95
 
 # Charpente de bois.
 # Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.

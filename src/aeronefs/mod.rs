@@ -762,6 +762,7 @@ fn appliquer_ordres(
                 | Consigne::MissionDeFeu { .. }
                 | Consigne::Larguer { .. }
                 | Consigne::Entrer { .. }
+                | Consigne::Poster { .. }
                 | Consigne::Detacher
                 | Consigne::Rattacher { .. }
                 | Consigne::NavetteLargage { .. }

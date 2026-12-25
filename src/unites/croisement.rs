@@ -30,7 +30,7 @@ use beta1_common::geo::Pos;
 
 use super::colonne::{Colonne, FREINAGE, Gabarit};
 use super::evitement::{ARRET, DEVANT, Index, MARGE, Obstacle, arretes, distance_segment, norme, point_a};
-use super::{Attelages, Dedans, Intention, Mobile, PASSAGE, Trajet, Unite, praticable, vers};
+use super::{Attelages, AuSol, Intention, Mobile, PASSAGE, Trajet, Unite, praticable, vers};
 use crate::app::DT;
 use crate::catalogue::Catalogue;
 use crate::sante::Sante;
@@ -460,7 +460,7 @@ type Roulant = (
 pub(super) fn regler(
     (catalogue, attelages): (Res<Catalogue>, Res<Attelages>),
     (actives, tiles): (Res<TilesActives>, Query<&TileActive>),
-    mut unites: Query<Roulant, Without<Dedans>>,
+    mut unites: Query<Roulant, AuSol>,
 ) {
     let mut marche: Vec<EnMarche> = unites
         .iter()

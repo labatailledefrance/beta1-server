@@ -4,7 +4,7 @@
 
 use beta1_common::catalogue::{
     Atelier, Categorie, Emplacement, Gabarit, Hopital, IdRegiment, IdRessource, IdUnite, Logement, Obstacle,
-    PontDuGenie, Remise, Solidite, Terrassement, Traitement, TypeConstruction,
+    PontDuGenie, Poste, Remise, Solidite, Terrassement, Traitement, TypeConstruction,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -106,6 +106,9 @@ pub struct Construction {
     /// Atelier de maintenance : on y répare les véhicules (SYSTEMES, véhicules).
     #[serde(default)]
     pub atelier: Option<AtelierBati>,
+    /// Tour de guet : des unités à pied s'y postent. Un seul niveau, jamais franchissable.
+    #[serde(default)]
+    pub poste: Option<PosteBati>,
     /// Incinérateur : on y brûle les corps (A-16) ; un par commune au plus.
     #[serde(default)]
     pub incinerateur: Option<Incinerateur>,
@@ -416,6 +419,19 @@ pub struct AtelierBati {
     pub rayon: f64,
 }
 
+/// Ce qu'une tour de guet a de plus qu'une autre construction : on y monte, on y voit et on y tire
+/// par-dessus ce qui est moins haut, et les zombies n'y mordent personne tant qu'elle tient.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PosteBati {
+    /// Personnes à la fois, au plus.
+    #[schemars(range(min = 1, max = 100))]
+    pub places: u16,
+    /// Hauteur de sa plateforme (m), au plus la sienne.
+    #[schemars(range(min = 0.1, max = 30.0))]
+    pub hauteur: f64,
+}
+
 /// Ce qu'un emplacement d'avion a de plus qu'une autre construction.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -469,6 +485,15 @@ impl Construction {
                 erreurs.push(format!("atelier.postes = {} : de 1 à 1000", a.postes));
             }
             borne("atelier.rayon", a.rayon, 1.0, 1000.0, erreurs);
+        }
+        if let Some(p) = &self.poste {
+            if !(1..=100).contains(&p.places) {
+                erreurs.push(format!("poste.places = {} : de 1 à 100", p.places));
+            }
+            borne("poste.hauteur", p.hauteur, 0.1, self.hauteur, erreurs);
+            if self.niveaux != 1 || self.franchissable {
+                erreurs.push("poste : un seul niveau, et pas franchissable".to_owned());
+            }
         }
         if !(1..=beta1_common::catalogue::MAX_NIVEAUX).contains(&self.niveaux) {
             erreurs.push(format!("niveaux = {} : de 1 à {}", self.niveaux, beta1_common::catalogue::MAX_NIVEAUX));
@@ -563,6 +588,7 @@ impl Construction {
             hopital: self.hopital.as_ref().map(|h| Hopital { lits: h.lits, rayon: h.rayon as f32 }),
             logement: self.logement.as_ref().map(|l| Logement { places: l.places, rayon: l.rayon as f32 }),
             atelier: self.atelier.as_ref().map(|a| Atelier { postes: a.postes, rayon: a.rayon as f32 }),
+            poste: self.poste.as_ref().map(|p| Poste { places: p.places, hauteur: p.hauteur as f32 }),
             traitement: traitement.or(self.fosse.as_ref().map(FosseCommune::compiler)),
             remise: self.remise.map(|r| match r {
                 RemiseConstruction::Cratere => Remise::Cratere,
