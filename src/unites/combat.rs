@@ -647,7 +647,7 @@ pub fn tirer(
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let preparation = crate::mesure!("tirer:preparation");
     // Fantassins amis, armés ou non : la sécurité de tir des obus.
-    let amis = Amis::new(toutes.iter().filter(|(u, _)| !super::est_vehicule(&catalogue, u.genre)).map(|(_, m)| m.pos));
+    let amis = Amis::new(toutes.iter().filter(|(u, _)| !catalogue.est_vehicule(u.genre)).map(|(_, m)| m.pos));
     let liste = tireurs(&catalogue, &avaries, &mut unites, &mut aeronefs);
     drop(preparation);
     let mut grille: Option<Grille> = None;

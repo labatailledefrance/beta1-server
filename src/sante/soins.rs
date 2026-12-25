@@ -2,31 +2,147 @@
 
 use std::collections::BTreeMap;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
-use beta1_common::catalogue::ReglesSante;
+use beta1_common::catalogue::{Provisions, ReglesSante};
 use beta1_common::geo::Pos;
 
-use super::{Blessure, H, HOPITAL_FIXE, Lue, PERIODE, Personne, Registre, creneau};
+use super::{Blessure, H, HOPITAL_FIXE, Lue, PERIODE, Personne, Registre, Sante, creneau, employer, suffit};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
 use crate::energie::Courant;
+use crate::navires::Navire;
+use crate::unites::{ABord, Unite};
 
-/// Hôpitaux en service : (numéro, position, rayon, lits). `soignants` : où sont les infirmiers en état de
-/// travailler.
+/// Où est un blessé.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Endroit {
+    /// Au sol.
+    Sol(Pos),
+    /// À bord de ce navire.
+    Navire(u32),
+}
+
+/// Un hôpital en service.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Hopital {
+    /// Numéro de la construction, du navire, ou indice du lieu ([`HOPITAL_FIXE`]).
+    numero: u32,
+    /// Lits.
+    lits: u16,
+    /// Il prend les blessés au sol à moins de ce rayon de ce point ; `None` : ceux à bord de ce navire.
+    secteur: Option<(Pos, f32)>,
+    /// L'eau y arrive au robinet.
+    eau: bool,
+}
+
+impl Hopital {
+    /// Il prend un blessé qui est là.
+    fn prend(&self, ou: Endroit) -> bool {
+        match (self.secteur, ou) {
+            (Some((centre, rayon)), Endroit::Sol(p)) => p.distance(centre) <= rayon,
+            (None, Endroit::Navire(n)) => n == self.numero,
+            _ => false,
+        }
+    }
+}
+
+/// Une opération choisie : où, et avec quoi.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Operation {
+    /// L'hôpital.
+    hopital: u32,
+    /// Où il puise ce qu'elle coûte ; `None` : un navire a de quoi opérer à son bord.
+    depot: Option<Pos>,
+    /// L'eau y arrive au robinet.
+    eau: bool,
+}
+
+impl Operation {
+    /// Où elle puise.
+    pub(super) fn depot(&self) -> Option<Pos> {
+        self.depot
+    }
+
+    /// Ce qu'elle coûte au blessé : provisions, puis sang.
+    pub(super) fn cout(&self, r: &ReglesSante) -> (Provisions, f32) {
+        if self.depot.is_none() {
+            return (Provisions::default(), 0.0);
+        }
+        let eau = if self.eau { 0.0 } else { r.eau_chirurgie };
+        let (medicaments, materiel) = (r.medicaments_chirurgie, r.materiel_chirurgie);
+        (Provisions { rations: 0.0, eau, medicaments, materiel }, r.sang_chirurgie)
+    }
+
+    /// Prend ce qu'elle coûte à ce que le blessé a reçu, et rend l'hôpital ; `None` : il en manque, rien n'est pris.
+    pub(super) fn commencer(&self, r: &ReglesSante, s: &mut Sante) -> Option<u32> {
+        let (cout, sang) = self.cout(r);
+        let p = &mut s.provisions;
+        let mut parts = [
+            (&mut p.eau, cout.eau),
+            (&mut p.medicaments, cout.medicaments),
+            (&mut p.materiel, cout.materiel),
+            (&mut s.sang, sang),
+        ];
+        if !parts.iter().all(|(a, q)| suffit(**a, *q)) {
+            return None;
+        }
+        for (a, q) in &mut parts {
+            employer(a, *q);
+        }
+        Some(self.hopital)
+    }
+}
+
+/// Ceux qui sont à bord, et les navires qui ont un hôpital.
+#[derive(SystemParam)]
+pub(super) struct Bord<'w, 's> {
+    personnes: Query<'w, 's, (&'static Unite, &'static ABord, &'static Sante)>,
+    vehicules: Query<'w, 's, (&'static Unite, &'static ABord), Without<Sante>>,
+    navires: Query<'w, 's, &'static Navire>,
+}
+
+impl Bord<'_, '_> {
+    /// Une de ces personnes, à bord, est blessée grave.
+    pub(super) fn grave(&self, personnes: &[(u32, Entity)]) -> bool {
+        let sante = |e: Entity| self.personnes.get(e).ok().map(|(.., s)| s.blessure);
+        personnes.iter().any(|&(_, e)| matches!(sante(e), Some(Blessure::Grave { .. })))
+    }
+
+    /// Les personnes à bord : numéro, porteur, blessure. Celui qu'un véhicule porte est à bord du navire qui porte ce
+    /// véhicule.
+    pub(super) fn blesses(&self) -> Vec<(u32, Endroit, Blessure)> {
+        let portes: BTreeMap<u32, u32> = self.vehicules.iter().map(|(u, b)| (u.numero, b.vehicule)).collect();
+        let ou = |b: &ABord| Endroit::Navire(portes.get(&b.vehicule).copied().unwrap_or(b.vehicule));
+        self.personnes.iter().map(|(u, b, s)| (u.numero, ou(b), s.blessure)).collect()
+    }
+
+    /// Hôpitaux de bord, par numéro : ils ont de quoi opérer.
+    pub(super) fn hopitaux(&self, catalogue: &Catalogue) -> Vec<Hopital> {
+        let lits = |n: &Navire| catalogue.navire(n.genre).map_or(0, |t| t.lits);
+        let a_lits = self.navires.iter().filter(|n| lits(n) > 0);
+        let mut v: Vec<Hopital> =
+            a_lits.map(|n| Hopital { numero: n.numero, lits: lits(n), secteur: None, eau: true }).collect();
+        v.sort_unstable_by_key(|h| h.numero);
+        v
+    }
+}
+
+/// Hôpitaux en service à terre. `soignants` : où sont les infirmiers en état de travailler.
 pub(super) fn hopitaux(
     catalogue: &Catalogue,
     r: &ReglesSante,
     courant: &Courant,
     soignants: &[Pos],
     constructions: &Query<&Construction>,
-) -> Vec<(u32, Pos, f32, u16)> {
-    let mut v: Vec<(u32, Pos, f32, u16)> = Vec::new();
+) -> Vec<Hopital> {
+    let mut v: Vec<Hopital> = Vec::new();
     let mut liste: Vec<&Construction> = constructions.iter().filter(|c| c.batie()).collect();
     liste.sort_unstable_by_key(|c| c.numero);
     for c in liste {
         if let Some(h) = catalogue.construction(c.genre).and_then(|t| t.hopital) {
-            v.push((c.numero, c.pos, h.rayon, h.lits));
+            v.push(Hopital { numero: c.numero, lits: h.lits, secteur: Some((c.pos, h.rayon)), eau: false });
         }
     }
     let lits = r.lits_hopital.round().clamp(0.0, f32::from(u16::MAX)) as u16;
@@ -39,44 +155,43 @@ pub(super) fn hopitaux(
             let servis = (presents as f32 * r.lits_par_soignant) as u16;
             let lits = if lieux.exigee(k) == 0 { lits } else { lits.min(servis) };
             if lits > 0 {
-                v.push((k | HOPITAL_FIXE, p, r.rayon_hopital, lits));
+                let (numero, secteur) = (k | HOPITAL_FIXE, Some((p, r.rayon_hopital)));
+                v.push(Hopital { numero, lits, secteur, eau: courant.eau_de_l_hopital(k) });
             }
         }
     }
     v
 }
 
-/// Opérations (A-18) : les blessés graves au sol dans le rayon d'un hôpital (`hop`) qui a un lit
-/// libre, ceux qui ont le moins de temps d'abord, tous créneaux confondus ; rend ceux du créneau
-/// `creneau_du_tick` : patient → (hôpital, position de l'hôpital).
+/// Opérations (A-18) : les blessés graves que prend un hôpital qui a un lit libre, ceux qui ont le moins de temps
+/// d'abord, tous créneaux confondus ; rend celles des patients du créneau `creneau_du_tick`, par leur numéro.
 pub(super) fn operations(
-    hop: &[(u32, Pos, f32, u16)],
-    personnes: impl Iterator<Item = (u32, Pos, Blessure)>,
+    hopitaux: &[Hopital],
+    personnes: impl Iterator<Item = (u32, Endroit, Blessure)>,
     creneau_du_tick: u64,
-) -> BTreeMap<u32, (u32, Pos)> {
+) -> BTreeMap<u32, Operation> {
     let mut occupes: BTreeMap<u32, u16> = BTreeMap::new();
-    let mut graves: Vec<(u64, u32, Pos)> = Vec::new();
-    for (numero, pos, blessure) in personnes {
+    let mut graves: Vec<(u64, u32, Endroit)> = Vec::new();
+    for (numero, ou, blessure) in personnes {
         match blessure {
             Blessure::Operee { hopital, .. } => *occupes.entry(hopital).or_insert(0) += 1,
-            Blessure::Grave { meurt_au } => graves.push((meurt_au, numero, pos)),
+            Blessure::Grave { meurt_au } => graves.push((meurt_au, numero, ou)),
             _ => {}
         }
     }
     graves.sort_unstable_by_key(|g| (g.0, g.1));
-    let mut choisis = BTreeMap::new();
-    for (_, numero, p) in graves {
-        let libre = hop
-            .iter()
-            .find(|(n, q, rayon, lits)| p.distance(*q) <= *rayon && occupes.get(n).copied().unwrap_or(0) < *lits);
-        if let Some(&(n, q, _, _)) = libre {
-            *occupes.entry(n).or_insert(0) += 1;
+    let mut choisies = BTreeMap::new();
+    for (_, numero, ou) in graves {
+        let libre = |h: &&Hopital| h.prend(ou) && occupes.get(&h.numero).copied().unwrap_or(0) < h.lits;
+        if let Some(h) = hopitaux.iter().find(libre) {
+            *occupes.entry(h.numero).or_insert(0) += 1;
             if creneau(numero) == creneau_du_tick {
-                choisis.insert(numero, (n, q));
+                let operation = Operation { hopital: h.numero, depot: h.secteur.map(|x| x.0), eau: h.eau };
+                choisies.insert(numero, operation);
             }
         }
     }
-    choisis
+    choisies
 }
 
 /// Un blessé, pour [`soins`].
@@ -196,6 +311,50 @@ mod tests {
     use beta1_common::geo::TileId;
 
     use super::*;
+
+    #[test]
+    fn chacun_son_hopital_et_le_plus_presse_d_abord() {
+        let o = Pos { tile: TileId { ix: 104, iy: 6848 }, local: [0.0, 0.0] };
+        let (terre, navire) = (
+            Hopital { numero: 7, lits: 1, secteur: Some((o, 30.0)), eau: false },
+            Hopital { numero: 9, lits: 1, secteur: None, eau: true },
+        );
+        let grave = |meurt_au| Blessure::Grave { meurt_au };
+        let ici = Endroit::Sol(o.offset([10.0, 0.0]));
+        // Des numéros qui se suivent : tous du même créneau.
+        let blesses = [
+            (1, ici, grave(500)),
+            (2, ici, grave(400)),
+            (3, Endroit::Sol(o.offset([50.0, 0.0])), grave(100)),
+            (4, Endroit::Navire(9), grave(900)),
+            (5, Endroit::Navire(8), grave(100)),
+        ];
+        let faites = operations(&[terre, navire], blesses.into_iter(), creneau(1));
+        let ou: Vec<(u32, u32)> = faites.iter().map(|(&k, x)| (k, x.hopital)).collect();
+        assert_eq!(ou, [(2, 7), (4, 9)]);
+        // Un lit pris : le suivant attend.
+        let occupe = [(6, Endroit::Navire(9), Blessure::Operee { hopital: 9, fin: 50 })];
+        let faites = operations(&[navire], blesses.into_iter().chain(occupe), creneau(1));
+        assert!(faites.is_empty());
+    }
+
+    #[test]
+    fn une_operation_prend_tout_ou_rien() {
+        let mut r = ReglesSante::uniformes(IdRessource(0), 1.0);
+        (r.sang_chirurgie, r.eau_chirurgie) = (2.0, 20.0);
+        let o = Pos { tile: TileId { ix: 104, iy: 6848 }, local: [0.0, 0.0] };
+        let sans_eau = Operation { hopital: 7, depot: Some(o), eau: false };
+        let soins = Provisions { rations: 1.0, eau: 2.0, medicaments: 1.0, materiel: 1.5 };
+        let mut s = Sante { provisions: soins, sang: 2.0, ..Sante::neuve(None) };
+        let avant = s;
+        assert_eq!(sans_eau.commencer(&r, &mut s), None);
+        assert_eq!(s, avant, "rien n'est pris");
+        // Au robinet, l'eau ne coûte rien.
+        assert_eq!(Operation { eau: true, ..sans_eau }.commencer(&r, &mut s), Some(7));
+        assert_eq!((s.provisions.eau, s.provisions.materiel, s.sang), (2.0, 0.5, 0.0));
+        // À bord d'un navire, tout est fourni.
+        assert_eq!(Operation { depot: None, ..sans_eau }.commencer(&r, &mut s), Some(7));
+    }
 
     #[test]
     fn l_infirmier_soigne_et_stabilise_a_portee() {

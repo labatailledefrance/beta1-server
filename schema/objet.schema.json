@@ -2284,6 +2284,13 @@
           "maximum": 10000.0,
           "minimum": 1.0
         },
+        "passages": {
+          "description": "Unités, à pied ou véhicules, qui montent à bord d'un navire ou en descendent (par minute).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1200.0,
+          "minimum": 1.0
+        },
         "portee": {
           "description": "Distance du lieu où un navire mouille au plus (m).",
           "type": "number",
@@ -2295,7 +2302,8 @@
       "additionalProperties": false,
       "required": [
         "portee",
-        "debit"
+        "debit",
+        "passages"
       ]
     },
     "Essence": {
@@ -4086,6 +4094,14 @@
           "maximum": 80.0,
           "minimum": 1.0
         },
+        "lits": {
+          "description": "Lits de son hôpital de bord : il opère les blessés graves à son bord, avec ses propres stocks (A-18).",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
+        },
         "longueur": {
           "description": "Longueur hors tout (m).",
           "type": "number",
@@ -4607,6 +4623,13 @@
           "maximum": 2592000.0,
           "minimum": 0.0
         },
+        "eau_chirurgie": {
+          "description": "Eau d'une opération (L), là où elle n'arrive pas au robinet.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 0.0
+        },
         "eau_par_prise": {
           "description": "Eau bue par prise (L).",
           "type": "number",
@@ -4985,6 +5008,13 @@
           "maximum": 10.0,
           "minimum": 0.0
         },
+        "sang_chirurgie": {
+          "description": "Sang d'une opération (poches).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
         "seuil_besoins": {
           "description": "Seuil des besoins pressants (faim, soif, fatigue).",
           "type": "number",
@@ -5208,6 +5238,8 @@
         "duree_legere",
         "medicaments_chirurgie",
         "materiel_chirurgie",
+        "sang_chirurgie",
+        "eau_chirurgie",
         "materiel_legere",
         "vitesse_grave",
         "malus",
@@ -6040,6 +6072,10 @@
           "description": "Ration consommée quand la faim passe le seuil.",
           "type": "string"
         },
+        "sang": {
+          "description": "Sang et produits sanguins : chirurgie (en poches).",
+          "type": "string"
+        },
         "vetements": {
           "description": "Vêtements chauds (un par personne).",
           "type": "string"
@@ -6054,7 +6090,8 @@
         "vetements",
         "couvertures",
         "bois",
-        "corps"
+        "corps",
+        "sang"
       ]
     },
     "RueMobilier": {

@@ -38,6 +38,7 @@ pub(super) fn compiler(
             passagers: n.passagers,
             vehicules: n.vehicules,
             embarcations: n.embarcations,
+            lits: n.lits,
             embarcation: n.embarcation,
             portee_bruit: n.portee_bruit as f32,
             chargement: n.chargement as f32,

@@ -54,7 +54,7 @@ stocks = {{ "gazole-routier" = 1000.0 }}
 [[scenario.stocks_lieux]]
 categorie = "hopitaux"
 rayon = 100.0
-stocks = {{ "medicaments" = 100.0, "materiel-medical" = 100.0{gazole} }}
+stocks = {{ "eau-potable" = 500.0, "medicaments" = 100.0, "materiel-medical" = 100.0, "sang-et-produits-sanguins" = 50.0{gazole} }}
 "#
         ),
     )

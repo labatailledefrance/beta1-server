@@ -6,7 +6,6 @@ mod commun;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{Catalogue as Types, Contenu, TypeLieu};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::geodesie::geo_de;
 use beta1_common::protocol::{Consigne, EtatFret, GenreAlerte, Liaison, Port};
@@ -34,12 +33,12 @@ const PROCHE: Pos = Pos { tile: TileId { ix: 140, iy: 6836 }, local: [0.0, 0.0] 
 const PORTS: [(&str, &str); 2] = [
     (
         "lieux/port.toml",
-        "[lieu]\ncategorie = \"ports\"\nrayon = 400.0\ngarnison = 10\n[lieu.escale]\nportee = 3000.0\ndebit = 360.0\n",
+        "[lieu]\ncategorie = \"ports\"\nrayon = 400.0\ngarnison = 10\n[lieu.escale]\nportee = 3000.0\ndebit = 360.0\npassages = 60.0\n",
     ),
     (
         "lieux/port-d-importation.toml",
         "[lieu]\ncategorie = \"ports\"\nnoms = [\"port libre\"]\nrayon = 400.0\ngarnison = 1\n\
-         [lieu.escale]\nportee = 3000.0\ndebit = 360.0\n",
+         [lieu.escale]\nportee = 3000.0\ndebit = 360.0\npassages = 60.0\n",
     ),
 ];
 const CARGO: &str = "[navire]\nvitesse = 100.0\nvirage = 20.0\ntirant_eau = 6.0\nlongueur = 100.0\nlargeur = 20.0\n\
@@ -92,31 +91,13 @@ type = "essai-fret-cargo"
     commun::avec_objets("essai-fret", &scenario, &objets)
 }
 
-/// Le port du sud se passe de garnison : rien ne tient dans une tile sans données.
-fn placer(a: &mut App) {
-    let d_office = |t: &TypeLieu| TypeLieu {
-        garnison: if t.id == "port-d-importation" { 0 } else { t.garnison },
-        unites: vec![],
-        regiments: vec![],
-        redemarrage: None,
-        groupes: None,
-        recettes: vec![],
-        arrivages: None,
-        ..t.clone()
-    };
-    let types = a.world().resource::<Catalogue>().lieux().iter().map(d_office).collect();
-    let types = Types::new(Contenu { lieux: types, ..default() }).unwrap();
-    let carte = a.world().resource::<Donnees>().0.as_ref().unwrap().tous_les_lieux();
-    a.insert_resource(Lieux::new(&types, carte));
-}
-
 fn monde(gardes: usize, stocks: &str, threads: usize) -> App {
     let publication = commun::ouvrir(&[&[T]]);
     let lieux = [("ports", "Port d'essai", NORD), ("ports", "Port libre", SUD), ("ports", "Port libre", PROCHE)];
     commun::ecrire_les_lieux(&publication.racine, &lieux);
     let m = Monde::new(catalogue(gardes, stocks), Some(publication), "officiel").unwrap();
     let mut a = app::app(m, threads, false);
-    placer(&mut a);
+    commun::sans_garnison(&mut a, "port-d-importation");
     app::avancer_de(&mut a, 40);
     a
 }
@@ -254,7 +235,7 @@ fn meme_hash_et_reprise() {
     let mut m = Monde::new(catalogue(10, STOCKS), donnees, "officiel").unwrap();
     m.reprise = Some(commun::instantane(&mut a));
     let mut c = app::app(m, 4, false);
-    placer(&mut c);
+    commun::sans_garnison(&mut c, "port-d-importation");
     app::verifier(&mut c).unwrap();
     // L'heure n'est pas de l'état : la même, comme le serveur la relit au démarrage.
     *c.world_mut().resource_mut::<Horloge>() = *a.world().resource::<Horloge>();

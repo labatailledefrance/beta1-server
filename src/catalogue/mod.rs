@@ -855,10 +855,11 @@ fn compiler_sante(
             ("couvertures", &r.couvertures),
             ("bois", &r.bois),
             ("corps", &r.corps),
+            ("sang", &r.sang),
         ] {
             ids.extend(id_ressource(ressources, valeur, &format!("ressources.{nom}"), &lu.chemin, erreurs));
         }
-        if let [ration, eau, medicaments, materiel, vetements, couvertures, bois, corps] = ids[..] {
+        if let [ration, eau, medicaments, materiel, vetements, couvertures, bois, corps, sang] = ids[..] {
             let base = ReglesSante {
                 ration,
                 eau,
@@ -868,6 +869,7 @@ fn compiler_sante(
                 couvertures,
                 bois,
                 corps,
+                sang,
                 ..ReglesSante::uniformes(ration, 0.0)
             };
             sante = Some(x.parametres.regles(base));

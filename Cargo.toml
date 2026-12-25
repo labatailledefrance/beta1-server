@@ -10,7 +10,7 @@ publish = false
 
 # Versions exactes (dernière version publiée).
 [dependencies]
-beta1-common = { version = "=0.105.0", git = "https://github.com/labatailledefrance/beta1-common", tag = "v0.105.0" }
+beta1-common = { version = "=0.106.0", git = "https://github.com/labatailledefrance/beta1-common", tag = "v0.106.0" }
 # Bevy sans rendu : ECS, exécuteur multi-thread, MinimalPlugins (F-01) ; « debug » nomme
 # les systèmes dans les erreurs d'ambiguïté.
 bevy = { version = "=0.20.1", default-features = false, features = ["std", "multi_threaded", "async_executor", "bevy_log", "debug"] }
@@ -67,6 +67,14 @@ expect_used = "deny"
 [profile.release]
 lto = "thin"
 codegen-units = 16
+
+# Essais : ils simulent des heures de jeu. Optimisés, contrôles de débordement et assertions gardés.
+[profile.test]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.test.package."*"]
+opt-level = 3
 
 # Itération : sans LTO (P-24 : 2 min 40 avec).
 [profile.rapide]

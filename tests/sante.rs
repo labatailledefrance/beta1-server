@@ -75,7 +75,7 @@ zone = "LAMB93"
 x = 146420.0
 y = 6837600.0
 rayon = 60.0
-stocks = { "rations-de-combat" = 100.0, "eau-potable" = 1000.0, "medicaments" = 10.0, "materiel-medical" = 50.0 }
+stocks = { "rations-de-combat" = 100.0, "eau-potable" = 1000.0, "medicaments" = 10.0, "materiel-medical" = 50.0, "sang-et-produits-sanguins" = 10.0 }
 [[scenario.constructions]]
 type = "hopital-de-campagne"
 zone = "LAMB93"

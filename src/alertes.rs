@@ -72,6 +72,7 @@ use crate::dissuasion::Votes;
 use crate::energie::Courant;
 use crate::explosions::Nucleaires;
 use crate::logistique::Depot;
+use crate::navires::quais::Quais;
 use crate::navires::soutes::ACourt;
 use crate::navires::traversee::Arrives;
 use crate::poches::Poches;
@@ -277,7 +278,7 @@ fn relever(
     (tick, catalogue, production, ports): (Res<Tick>, Res<Catalogue>, Res<Production>, Res<Ports>),
     (unites, avaries, surprises, flammes): (Query<EtatAlerte>, Res<Avaries>, Res<Surprises>, Res<Flammes>),
     (constructions, detruites, depots): (Query<&Construction>, Res<Detruites>, Query<&Depot>),
-    (avions, ordres, arrives, a_court): (Query<PisteTenue>, Query<&Ordre>, Arrives, ACourt),
+    (avions, ordres, arrives, a_court, quais): (Query<PisteTenue>, Query<&Ordre>, Arrives, ACourt, Res<Quais>),
     (colonies, menaces, poches, sorties, courant): (Res<Colonies>, Res<Menaces>, Res<Poches>, Res<Sorties>, Courant),
     (votes, nucleaires, ponts, routes): (Res<Votes>, Res<Nucleaires>, Res<Ponts>, Res<Routes>),
     mut alertes: ResMut<Alertes>,
@@ -295,6 +296,7 @@ fn relever(
     faits.extend(bloques.map(|(a, v, _)| (a.numero, GenreAlerte::PisteBloquee, v.pos)));
     faits.extend(a_court.alertes());
     faits.extend(arrives.recents(tick.0, NOUVELLE).map(|(n, p)| (n, GenreAlerte::FinDeTraversee, p)));
+    faits.extend(quais.rapatriements(tick.0, NOUVELLE).map(|(n, p)| (n, GenreAlerte::Rapatriement, p)));
     faits.extend(des_constructions(tick.0, constructions.iter(), &detruites));
     faits.extend(des_fosses(&depots, &ordres));
     faits.extend(menaces.0.iter().map(|(commune, p)| (*commune, GenreAlerte::ColonieMenacee, *p)));

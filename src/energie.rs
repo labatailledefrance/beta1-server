@@ -59,6 +59,8 @@ pub struct Reseaux {
     sources: BTreeMap<u32, Source>,
     /// Usine d'eau de chaque commune, par son code ; `None` : elle a l'eau d'office.
     usines: BTreeMap<u32, Option<u32>>,
+    /// Commune de chaque hôpital, par son code.
+    hopitaux: BTreeMap<u32, u32>,
 }
 
 impl Reseaux {
@@ -89,7 +91,8 @@ impl Reseaux {
         let secourus = categories.into_iter().flat_map(|c| lieux.de(c));
         let secourus = secourus.filter(|(k, _)| lieux.genre(catalogue, *k).is_some_and(|t| t.groupes.is_some()));
         let sources = secourus.map(|(k, p)| (k, source(p))).collect();
-        Reseaux { centrales, sources, usines }
+        let hopitaux = lieux.de("hopitaux").filter_map(|(k, p)| Some((k, communes.proche(p)?.code))).collect();
+        Reseaux { centrales, sources, usines, hopitaux }
     }
 }
 
@@ -170,6 +173,11 @@ impl Courant<'_> {
     pub fn eau(&self, commune: u32) -> bool {
         let usine = self.reseaux.usines.get(&commune);
         usine.is_some_and(|u| u.is_none_or(|k| self.en_service(k)))
+    }
+
+    /// L'eau arrive à l'hôpital `k`.
+    pub fn eau_de_l_hopital(&self, k: u32) -> bool {
+        self.reseaux.hopitaux.get(&k).is_some_and(|&commune| self.eau(commune))
     }
 
     /// Centrales mises en marche depuis moins de `duree` ticks : leur lieu, et où.

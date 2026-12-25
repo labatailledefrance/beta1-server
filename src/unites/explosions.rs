@@ -17,7 +17,7 @@ use bevy::prelude::*;
 use beta1_common::geo::Pos;
 use beta1_common::rng::{hash3, uniform};
 
-use super::{ABord, Dedans, Mobile, Unite, est_vehicule};
+use super::{ABord, Dedans, Mobile, Unite};
 use crate::catalogue::Catalogue;
 use crate::explosions::{Eclair, Explosion, Seuils, seuils_victimes};
 
@@ -80,11 +80,11 @@ pub(super) fn victimes(
         return;
     }
     let s = seuils_victimes(&catalogue);
-    let mut liste: Vec<_> = unites.iter().filter(|(u, ..)| !est_vehicule(&catalogue, u.genre)).collect();
+    let mut liste: Vec<_> = unites.iter().filter(|(u, ..)| !catalogue.est_vehicule(u.genre)).collect();
     liste.sort_unstable_by_key(|(u, ..)| u.numero);
     // Position des véhicules terrestres, pour leurs passagers.
     let vehicules: BTreeMap<u32, Pos> =
-        unites.iter().filter(|(u, ..)| est_vehicule(&catalogue, u.genre)).map(|(u, m, ..)| (u.numero, m.pos)).collect();
+        unites.iter().filter(|(u, ..)| catalogue.est_vehicule(u.genre)).map(|(u, m, ..)| (u.numero, m.pos)).collect();
     let mut touches: BTreeMap<u32, u8> = BTreeMap::new();
     for x in &explosions {
         let eclats = x.charge.eclats.map_or(0.0, |e| e.rayon);

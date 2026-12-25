@@ -10,7 +10,7 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::Consigne;
 
 use super::combat::Feu;
-use super::{Dedans, Mobile, Mordue, Ordre, Unite, est_vehicule};
+use super::{Dedans, Mobile, Mordue, Ordre, Unite};
 use crate::app::Tick;
 use crate::batiments::{self, Degats, FeuxBatiments};
 use crate::catalogue::{Catalogue, IdUnite};
@@ -134,7 +134,7 @@ pub(super) fn abriter(
 fn groupes(tick: u64, catalogue: &Catalogue, unites: &Query<Etats>) -> BTreeMap<u32, Groupe> {
     let mut groupes: BTreeMap<u32, Groupe> = BTreeMap::new();
     for (u, m, o, feu, mordue, dedans) in unites {
-        if est_vehicule(catalogue, u.genre) {
+        if catalogue.est_vehicule(u.genre) {
             continue;
         }
         let g = groupes.entry(u.formation).or_default();
@@ -157,5 +157,5 @@ fn effectif_complet(catalogue: &Catalogue, organigramme: &Organigramme, numero: 
         .formations
         .get(&numero)
         .and_then(|f| catalogue.formation(f.modele?))
-        .map_or(0, |t| t.membres.iter().filter(|&&x| !est_vehicule(catalogue, x)).count() as u32)
+        .map_or(0, |t| t.membres.iter().filter(|&&x| !catalogue.est_vehicule(x)).count() as u32)
 }

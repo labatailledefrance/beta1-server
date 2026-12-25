@@ -70,6 +70,9 @@ pub struct Escale {
     /// Fret que ses dockers chargent ou déchargent, par navire (t/h).
     #[schemars(range(min = 1.0, max = 10000.0))]
     pub debit: f64,
+    /// Unités, à pied ou véhicules, qui montent à bord d'un navire ou en descendent (par minute).
+    #[schemars(range(min = 1.0, max = 1200.0))]
+    pub passages: f64,
 }
 
 /// Redémarrage d'une centrale : le carburant de ses groupes de secours, pris aux dépôts de son emprise tant
@@ -148,6 +151,7 @@ impl Lieu {
         if let Some(e) = &self.escale {
             borne("escale.portee", e.portee, 100.0, 20_000.0, erreurs);
             borne("escale.debit", e.debit, 1.0, 10_000.0, erreurs);
+            borne("escale.passages", e.passages, 1.0, 1200.0, erreurs);
         }
     }
 
@@ -185,10 +189,11 @@ impl Lieu {
                 .arrivages
                 .as_ref()
                 .map(|x| ArrivagesCompiles { periode: (x.periode * 86_400.0) as f32, stocks: renvois.arrivages }),
-            escale: self
-                .escale
-                .as_ref()
-                .map(|x| EscaleCompilee { portee: x.portee as f32, debit: (x.debit / 3.6) as f32 }),
+            escale: self.escale.as_ref().map(|x| EscaleCompilee {
+                portee: x.portee as f32,
+                debit: (x.debit / 3.6) as f32,
+                passages: x.passages as f32,
+            }),
         })
     }
 }

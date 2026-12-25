@@ -116,7 +116,7 @@ pub fn navetter(
     if !tick.0.is_multiple_of(PERIODE) || !navires.iter().any(|(_, _, o, _)| matches!(o, OrdreNavire::Navette(_))) {
         return;
     }
-    let vehicule = |u: &Unite| catalogue.unite(u.genre).is_some_and(|t| t.vehicule.is_some());
+    let vehicule = |u: &Unite| catalogue.est_vehicule(u.genre);
     let mut passagers: BTreeMap<u32, Vec<Passager>> = BTreeMap::new();
     for (u, b) in &a_bord {
         let p = Passager { formation: u.formation, rang: u.rang, numero: u.numero, vehicule: vehicule(u) };

@@ -2312,7 +2312,7 @@ y = 6848268.41
 rayon = 100.0
 # Dépôt de la FOB Ouessant (D-05) : F-34, batteries du Spy'Ranger, bombes des Rafale ; vivres,
 # eau, soins des hôpitaux et équipement contre le froid (A-17, A-18). Quantités : hypothèses (D-06).
-stocks = { "f-34" = 30000.0, "batteries-et-piles" = 50.0, "aasm-hammer" = 12.0, "aasm-hammer-incendiaire" = 12.0, "rations-de-combat" = 500.0, "eau-potable" = 3000.0, "medicaments" = 50.0, "materiel-medical" = 200.0, "vetements-chauds" = 60.0, "couvertures" = 60.0 }
+stocks = { "f-34" = 30000.0, "batteries-et-piles" = 50.0, "aasm-hammer" = 12.0, "aasm-hammer-incendiaire" = 12.0, "rations-de-combat" = 500.0, "eau-potable" = 3000.0, "medicaments" = 50.0, "sang-et-produits-sanguins" = 200.0, "materiel-medical" = 200.0, "vetements-chauds" = 60.0, "couvertures" = 60.0 }
 
 
 # Stocks partiels d'avant l'effondrement (G-06) : le serveur pose un dépôt sur chaque lieu
@@ -2330,11 +2330,11 @@ categorie = "raffineries"
 rayon = 300.0
 stocks = { "f-34" = 200000.0, "gazole-routier" = 300000.0, "essence" = 100000.0, "jet-a1" = 50000.0 }
 
-# Hôpitaux : médicaments, matériel médical, sang.
+# Hôpitaux : médicaments, matériel médical, sang, et l'eau de quelques opérations.
 [[scenario.stocks_lieux]]
 categorie = "hopitaux"
 rayon = 100.0
-stocks = { "medicaments" = 200.0, "materiel-medical" = 300.0, "sang-et-produits-sanguins" = 50.0 }
+stocks = { "eau-potable" = 500.0, "medicaments" = 200.0, "materiel-medical" = 300.0, "sang-et-produits-sanguins" = 50.0 }
 
 # Usines d'armement : ce qui restait de matières premières, et le gazole de leurs groupes. Quantités : hypothèses.
 [[scenario.stocks_lieux]]
@@ -5526,7 +5526,7 @@ y = 7689060.0
 rayon = 150.0
 # Carburant, munitions des armes des unités de l'île, rations, eau et soins : quantités de départ,
 # hypothèses (D-06).
-stocks = { "f-34" = 120000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "rations-de-combat" = 2000.0, "eau-potable" = 10000.0, "medicaments" = 50.0, "materiel-medical" = 200.0, "palettes" = 60.0, "eau-non-potable" = 60000.0, "retardant" = 40000.0 }
+stocks = { "f-34" = 120000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "rations-de-combat" = 2000.0, "eau-potable" = 10000.0, "medicaments" = 50.0, "sang-et-produits-sanguins" = 50.0, "materiel-medical" = 200.0, "palettes" = 60.0, "eau-non-potable" = 60000.0, "retardant" = 40000.0 }
 
 [[scenario.aeronefs]]
 zone = "UTM40S"

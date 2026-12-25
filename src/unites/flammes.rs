@@ -22,7 +22,7 @@ use beta1_common::rng::{hash3, uniform};
 
 use super::refuge::{self, Autour, Groupes, Menacee, Tenue};
 use super::trajet::Trajet;
-use super::{Dedans, Feu, Intention, Mobile, Ordre, Unite, est_vehicule, evitement, lances, maree, traitement};
+use super::{Dedans, Feu, Intention, Mobile, Ordre, Unite, evitement, lances, maree, traitement};
 use crate::app::{Phase, ScenarioEnCours, Tick, secondes};
 use crate::batiments::{self, BatimentPerdu, Degats, FeuDesBatiments, FeuxBatiments};
 use crate::catalogue::Catalogue;
@@ -318,7 +318,7 @@ fn ensevelir(
     }
     let Some(r) = catalogue.sante().filter(|_| !perdus.is_empty()) else { return };
     let graine = graine(&scenario);
-    let mut personnes: Vec<_> = unites.iter().filter(|(u, ..)| !est_vehicule(&catalogue, u.genre)).collect();
+    let mut personnes: Vec<_> = unites.iter().filter(|(u, ..)| !catalogue.est_vehicule(u.genre)).collect();
     personnes.sort_unstable_by_key(|(u, ..)| u.numero);
     for (u, m, dedans) in personnes {
         let unite = u.numero;

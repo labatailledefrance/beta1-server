@@ -36,6 +36,9 @@ pub struct Navire {
     /// Embarcations à bord au plus (radier), mises à l'eau par l'ordre Débarquer.
     #[serde(default)]
     pub embarcations: u16,
+    /// Lits de son hôpital de bord : il opère les blessés graves à son bord, avec ses propres stocks (A-18).
+    #[serde(default)]
+    pub lits: u16,
     /// Engin de débarquement : il s'échoue sur l'estran pour débarquer ses unités, et se met
     /// à l'eau depuis le radier d'un autre navire.
     #[serde(default)]
