@@ -148,6 +148,8 @@ pub struct VueLogistique {
     effectif: usize,
     /// Dépôts, numéros croissants.
     depots: Option<Arc<Vec<DepotVue>>>,
+    /// Véhicules logistiques et engins de débarquement embarqués : numéro → celui qui les porte.
+    embarques: Arc<BTreeMap<u32, u32>>,
 }
 
 /// Munitions en vol, plateformes sous voile, bâtiments occupés.
@@ -494,6 +496,7 @@ fn voir_logistique(
     cargaisons: (Query<(&Unite, &Cargaison)>, Query<(&Aeronef, &Cargaison)>),
     changees: Query<(), Changed<Cargaison>>,
     (depots, ruines): (Query<&Depot>, Res<crate::mairies::Ruines>),
+    a_bord: (Query<(&Unite, &ABord), With<Cargaison>>, Query<(&Navire, &Embarquee)>),
     mut vue: ResMut<VueLogistique>,
 ) {
     let effectif = cargaisons.0.iter().len() + cargaisons.1.iter().len();
@@ -509,6 +512,13 @@ fn voir_logistique(
                 })
                 .collect(),
         );
+    }
+    if tick.0.is_multiple_of(PERIODE_DEPOTS) {
+        let vehicules = a_bord.0.iter().map(|(u, b)| (u.numero, b.vehicule));
+        let embarques: BTreeMap<u32, u32> = vehicules.chain(a_bord.1.iter().map(|(n, e)| (n.numero, e.0))).collect();
+        if *vue.embarques != embarques {
+            vue.embarques = Arc::new(embarques);
+        }
     }
     vue.depots = tick.0.is_multiple_of(PERIODE_DEPOTS).then(|| {
         // Une soute en haute mer avec son navire n'est nulle part.
@@ -730,6 +740,7 @@ fn broadcast_state(
         itineraires: u.itineraires().clone(),
         suites: Suites::clone(&suites),
         cargaisons: logistique.cargaisons.clone(),
+        embarques: logistique.embarques.clone(),
         passagers: bord.passagers.clone(),
         alertes: v.alertes.clone(),
         organigramme: organigramme.0.clone(),

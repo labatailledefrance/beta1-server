@@ -48,7 +48,8 @@
 //!
 //! Itinéraires : chaque client reçoit ceux des unités qu'il suit
 //! ([`itineraires`]), quand ils changent ; de même, la cargaison des véhicules
-//! logistiques qu'il suit.
+//! logistiques qu'il suit, et ce qu'il reste dans le monde de la ressource qu'il
+//! cherche ([`recherche`]).
 //!
 //! Alertes (D-04) : communes, chaque client reçoit la liste entière à la connexion
 //! et quand elle change ([`crate::alertes`]).
@@ -66,6 +67,7 @@ pub mod controle;
 pub mod etat;
 pub mod itineraires;
 mod meteo;
+pub mod recherche;
 pub mod suivi;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -98,6 +100,7 @@ use beta1_common::protocol::{
 pub use comptes::{Ecarts, SuiviComptes};
 pub use controle::SuiviControle;
 pub use itineraires::{Itineraires, SuiviItineraires};
+pub use recherche::SuiviRecherche;
 pub use suivi::Suivi;
 
 use crate::app::Phase;
@@ -195,6 +198,9 @@ pub struct Instantane {
     pub suites: Suites,
     /// Cargaisons des véhicules logistiques : numéro → lots (plateau et citerne réunis).
     pub cargaisons: Arc<BTreeMap<u32, CargaisonVue>>,
+    /// Véhicules logistiques à bord d'un navire, et engins de débarquement dans un radier : numéro → celui qui les
+    /// porte.
+    pub embarques: Arc<BTreeMap<u32, u32>>,
     /// Passagers des véhicules et des aéronefs qui en ont : numéro → unités à bord, croissantes.
     pub passagers: Arc<BTreeMap<u32, Vec<PassagerVue>>>,
     /// Actions en cours, avec leur avancement.
@@ -1241,6 +1247,8 @@ struct Client {
     suivi: Suivi,
     /// Unités suivies et leurs itinéraires.
     itineraires: SuiviItineraires,
+    /// Ressource cherchée.
+    recherche: SuiviRecherche,
     /// Population des tiles.
     comptes: SuiviComptes,
     /// Tiles actives envoyées, et la tile de la vue d'alors.
@@ -1292,6 +1300,7 @@ impl Client {
             perte_dite: None,
             suivi: Suivi::default(),
             itineraires: SuiviItineraires::default(),
+            recherche: SuiviRecherche::default(),
             comptes: SuiviComptes::default(),
             actives: None,
             controle: SuiviControle::default(),
@@ -1342,6 +1351,10 @@ impl Client {
             }
             Ok(ClientMessage::Suivre { unites }) => {
                 self.itineraires.suivre(unites);
+                Ok(())
+            }
+            Ok(ClientMessage::Chercher { ressource }) => {
+                self.recherche.chercher(ressource);
                 Ok(())
             }
             Ok(ClientMessage::Demander(d)) => {
@@ -1438,6 +1451,7 @@ impl Client {
             actives_vues(inst, centre, &mut self.actives),
             cargaisons_vues(inst, suivies, &mut self.cargaisons),
             passagers_vus(inst, suivies, &mut self.passagers),
+            self.recherche.maj(inst),
             actions_vues(inst, centre, &mut self.actions),
             alertes_vues(inst, &mut self.alertes),
             self.organigramme.maj(inst),

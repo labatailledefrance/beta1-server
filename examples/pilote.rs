@@ -20,7 +20,7 @@
 //! ordre SEL CONSIGNE             tenir | rejoindre X Y | embarquer SEL | debarquer
 //!     | parcourir (une-fois | boucle) X1 Y1 X2 Y2… (points de passage, dans l'ordre)
 //!     | feu X Y RAYON COUPS [eclairant] | frapper X1 Y1 X2 Y2 | larguer X1 Y1 X2 Y2 | batir X Y
-//!     | charger DEPOT RESSOURCE QTE (depot:N | depot=DEPOT | unite:N | X,Y) [navette]
+//!     | charger DEPOT RESSOURCE QTE (depot:N | depot=DEPOT | unite:N | X,Y | a-bord) [navette]
 //!     | ravitailler UNITE DEPOT | patrouiller X Y RAYON | decontaminer X Y
 //!     | traiter X Y (s'affecter à l'incinérateur ou à la fosse commune vus les plus proches du point)
 //!     | approvisionner X Y (les chantiers de la zone, véhicules à fret)
@@ -32,6 +32,7 @@
 //! formation F CONSIGNE          ordre à la formation F (D-01), même CONSIGNE que `ordre`,
 //!     | detacher | rattacher N (à la formation N) ; F : numéro, ou `MODELE` (la première
 //!     de ce modèle), ou `MODELE#K` (la K-ième)
+//! chercher (RESSOURCE | rien)    ce qu'il en reste dans le monde, et où ; redit quand ça change
 //! organigramme                   formations reçues : place, membres, consigne
 //! construire TYPE X Y CAP [NIVEAU]   chantier, cap en degrés (0 = nord, sens horaire)
 //! demonter SEL TYPE X Y [annuler]    démonter (ou y renoncer) la construction de ce type la plus
@@ -254,6 +255,20 @@ impl Monde {
                 self.tick = self.tick.max(tick);
                 for (k, p) in poches.iter().enumerate() {
                     println!("{} poche {k} : {:?}, {} survivants", self.entete(), p.etat, p.survivants);
+                }
+            }
+            ServerMessage::Trouvailles { tick, trouvailles: t } => {
+                self.tick = self.tick.max(tick);
+                println!(
+                    "{} {} : {:.0} à prendre, {:.0} enfermé, {} endroits",
+                    self.entete(),
+                    self.ressource(t.ressource),
+                    t.total,
+                    t.ferme,
+                    t.endroits
+                );
+                for e in &t.gros {
+                    println!("    {:?} : {:.0}{}", e.garde, e.quantite, if e.ferme { " (fermé)" } else { "" });
                 }
             }
             ServerMessage::Garnisons { tick, lieux } => {
@@ -867,6 +882,8 @@ impl Monde {
                     Destination::Depot(self.numero_depot(d)?)
                 } else if let Some(u) = vers.strip_prefix("unite:") {
                     Destination::Unite(u.parse()?)
+                } else if *vers == "a-bord" {
+                    Destination::ABord
                 } else {
                     let (x, y) = vers.split_once(',').ok_or("X,Y")?;
                     Destination::Point(pos(x.parse()?, y.parse()?))
@@ -1015,6 +1032,13 @@ fn main() -> Result<(), Erreur> {
                     let consigne = monde.consigne(&mots[2..])?;
                     println!("    formation {formation}");
                     envoyer(&mut ws, &ClientMessage::OrdreFormation { formation, consigne })?;
+                }
+                "chercher" => {
+                    let ressource = match *mots.get(1).ok_or("RESSOURCE")? {
+                        "rien" => None,
+                        r => Some(monde.cat().and_then(|c| c.id_ressource(r)).ok_or("ressource inconnue")?.0),
+                    };
+                    envoyer(&mut ws, &ClientMessage::Chercher { ressource })?;
                 }
                 "organigramme" => monde.organigramme(),
                 "construire" => {

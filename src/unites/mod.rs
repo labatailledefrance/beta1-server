@@ -1268,6 +1268,8 @@ fn suivre_logistique(
                     Destination::Depot(n) => depot(n).map(|d| d.0),
                     Destination::Point(p) => Some(p),
                     Destination::Unite(n) => unite(n),
+                    // Il garde tout à bord : chargé, il tient.
+                    Destination::ABord => None,
                 };
                 match (etape, but) {
                     (Etape::VersA, Some(but)) => match depot(a) {
@@ -1291,6 +1293,7 @@ fn suivre_logistique(
                                 Destination::Unite(_) => {
                                     d <= ARRIVEE_UNITE || (fini(trajet, but) && d <= crate::logistique::RAYON_MOBILE)
                                 }
+                                Destination::ABord => true,
                             };
                             if arrive {
                                 avec(Etape::Dechargement, None)
@@ -1362,19 +1365,8 @@ fn suivre_logistique(
                             avec(EtapeRavitaillement::VersDepot, Some(pos_depot), tick.0)
                         } else {
                             let cible = if sert { ARRIVEE_UNITE } else { ESCORTE };
-                            let d = m.pos.distance(chef);
-                            let nouveau_but = if d <= cible {
-                                None
-                            } else if d > cible + SUIVRE_UNITE || but.is_some() {
-                                // En route : le but suit le chef, une fois par seconde.
-                                match but {
-                                    Some(b) if !(seconde && chef.distance(b) > SUIVRE_UNITE) => Some(b),
-                                    _ => Some(chef),
-                                }
-                            } else {
-                                None
-                            };
-                            avec(EtapeRavitaillement::Suivre, nouveau_but, depuis)
+                            let but = manutention::but_d_escorte(m.pos, chef, cible, but, seconde);
+                            avec(EtapeRavitaillement::Suivre, but, depuis)
                         }
                     }
                     EtapeRavitaillement::VersDepot => match but {

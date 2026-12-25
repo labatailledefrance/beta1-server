@@ -299,6 +299,7 @@ impl Sauver for Destination {
                 w.u8(2);
                 n.ecrire(w);
             }
+            Destination::ABord => w.u8(3),
         }
     }
     fn lire(r: &mut Reader) -> Result<Self> {
@@ -306,6 +307,7 @@ impl Sauver for Destination {
             0 => Destination::Depot(Sauver::lire(r)?),
             1 => Destination::Point(Sauver::lire(r)?),
             2 => Destination::Unite(Sauver::lire(r)?),
+            3 => Destination::ABord,
             _ => return Err(Invalid),
         })
     }

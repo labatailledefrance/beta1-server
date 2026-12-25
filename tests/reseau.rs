@@ -572,6 +572,85 @@ fn constructions_et_depots_envoyes_quand_ils_changent() {
     assert!(depots.is_empty());
 }
 
+/// Où il reste d'une ressource (D-05) : dépôts ouverts ou fermés, conteneurs, véhicules, cales ; à la demande, puis
+/// quand cela change.
+#[test]
+fn recherche_d_une_ressource_dans_le_monde() {
+    use beta1_common::protocol::{CaleVue, CargaisonVue, ConteneurVue, DepotVue, EndroitVu, Garde};
+    use beta1_server::reseau::SuiviRecherche;
+    use beta1_server::reseau::recherche::PERIODE_RECHERCHE;
+    let loin = Pos { tile: TileId { ix: BREST.ix + 300, iy: BREST.iy - 200 }, local: [5.0, 5.0] };
+    let depot = |numero, pos, q, conteneurs, mairie| DepotVue {
+        numero,
+        pos,
+        rayon: 60.0,
+        stocks: vec![(3, 1.0), (7, q)],
+        emballes: vec![],
+        conteneurs,
+        mairie,
+        ferme: mairie,
+        navire: None,
+        fosse: None,
+        ruine: None,
+    };
+    let conteneur = |q| ConteneurVue { contenu: vec![(7, q)] };
+    let soute = DepotVue { navire: Some(20), ..depot(3, CAMERA, 50.0, vec![], false) };
+    let depots = |q| {
+        let pres = depot(0, CAMERA, q, vec![conteneur(30.0), conteneur(20.0)], false);
+        Some(Arc::new(vec![
+            pres,
+            depot(1, loin, 900.0, vec![], true),
+            depot(2, loin, 0.0, vec![], false),
+            soute.clone(),
+        ]))
+    };
+    let cargaison = |numero, q| {
+        (numero, CargaisonVue { numero, lots: vec![(7, q)], emballes: vec![], conteneurs: vec![conteneur(1.0)] })
+    };
+    let mut inst = Instantane { tick: 100, ..Default::default() };
+    // Le navire 20 est en haute mer ; à bord, un engin de débarquement, et dans l'engin un camion chargé.
+    inst.cales = Arc::new((90, vec![CaleVue { numero: 20, lots: vec![(7, 400.0)], ..CaleVue::default() }]));
+    inst.cargaisons = Arc::new(BTreeMap::from([cargaison(5, 9.0)]));
+    inst.embarques = Arc::new(BTreeMap::from([(5, 21), (21, 20)]));
+    let mut suivi = SuiviRecherche::default();
+    inst.depots = depots(100.0);
+    assert!(suivi.maj(&inst).is_none(), "il ne cherche rien");
+    suivi.chercher(Some(7));
+    inst.depots = None;
+    assert!(suivi.maj(&inst).is_none(), "cet instantané est sans les dépôts");
+    inst.depots = depots(100.0);
+    let Some(ServerMessage::Trouvailles { tick: 100, trouvailles: t }) = suivi.maj(&inst) else {
+        panic!("des trouvailles attendues")
+    };
+    let endroit = |garde, pos, quantite, ferme| EndroitVu { garde, pos, quantite, ferme };
+    let attendus = [
+        endroit(Garde::Cale(20), None, 460.0, false),
+        endroit(Garde::Depot(0), Some(CAMERA), 150.0, false),
+        endroit(Garde::Mairie(1), Some(loin), 900.0, true),
+    ];
+    assert_eq!((t.ressource, t.total, t.ferme, t.endroits), (7, 610.0, 900.0, 3));
+    assert_eq!(t.gros, attendus);
+    // Rien de changé, puis un stock entamé : au plus tôt une période après.
+    inst.tick += PERIODE_RECHERCHE;
+    assert!(suivi.maj(&inst).is_none(), "inchangé");
+    inst.depots = depots(60.0);
+    assert!(suivi.maj(&inst).is_some(), "entamé");
+    inst.tick += PERIODE_RECHERCHE / 2;
+    inst.depots = depots(50.0);
+    assert!(suivi.maj(&inst).is_none(), "trop tôt");
+    inst.tick += PERIODE_RECHERCHE / 2;
+    assert!(suivi.maj(&inst).is_some());
+    // Une autre ressource, tout de suite ; puis plus aucune.
+    suivi.chercher(Some(4));
+    let Some(ServerMessage::Trouvailles { trouvailles, .. }) = suivi.maj(&inst) else {
+        panic!("rien trouvé, mais dit")
+    };
+    assert_eq!((trouvailles.ressource, trouvailles.total, trouvailles.endroits), (4, 0.0, 0));
+    suivi.chercher(None);
+    inst.tick += PERIODE_RECHERCHE;
+    assert!(suivi.maj(&inst).is_none());
+}
+
 #[test]
 fn corps_envoyes_quand_ils_changent() {
     use beta1_common::protocol::CorpsTile;

@@ -16,7 +16,8 @@
 //!   des unités fait avancer ([`crate::unites::Etape`]) ; ici, le chargement au dépôt A
 //!   et le déchargement en B, au débit de manutention du véhicule, puis un
 //!   [`EtapeFinie`]. Décharger auprès d'une unité, c'est s'arrêter près d'elle : le
-//!   véhicule la ravitaille ensuite en dépôt mobile.
+//!   véhicule la ravitaille ensuite en dépôt mobile. Sans destination, l'ordre finit au
+//!   chargement : il garde tout à bord.
 //!
 //! - **Approvisionnement des chantiers** ([`chantiers`], ordre permanent `Approvisionner`, D-03).
 //!
@@ -907,6 +908,11 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
                     if !navette || c.disponible(ressource) <= VIDE {
                         ctx.finies.push(fin);
                     }
+                    return;
+                }
+                // Il garde tout à bord.
+                Destination::ABord => {
+                    ctx.finies.push(fin);
                     return;
                 }
                 Destination::Depot(n) => Some(n),
