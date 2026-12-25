@@ -5,7 +5,7 @@
 
 use beta1_common::catalogue::{
     Atelier, Categorie, Electrique, Emplacement, Gabarit, Hopital, IdRegiment, IdRessource, IdUnite, Logement,
-    Obstacle, PontDuGenie, Poste, Remise, Solidite, Terrassement, Traitement, TypeConstruction,
+    Obstacle, PontDuGenie, Poste, Remise, Solidite, Terrassement, Traitement, TronconDePiste, TypeConstruction,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -95,6 +95,10 @@ pub struct Construction {
     /// hauteur de sa crête. Un seul niveau, jamais franchissable.
     #[serde(default)]
     pub terrassement: Option<TerrassementConstruction>,
+    /// Tronçon de piste sommaire (B-07) : bout à bout, ils font une piste ; `longueur` est dans son axe. Un seul niveau,
+    /// franchissable.
+    #[serde(default)]
+    pub piste: Option<PisteBatie>,
     /// Emplacement d'avion : où stationne un avion, rattaché à une piste (bases aériennes).
     #[serde(default)]
     pub emplacement: Option<EmplacementAvion>,
@@ -195,11 +199,15 @@ pub struct ObstacleConstruction {
     #[serde(default)]
     #[schemars(range(min = 0.01, max = 1.0))]
     pub traversee: Option<f64>,
+    /// Porte (point de contrôle) : elle arrête les zombies, mais les unités et les véhicules la passent, et elle ne
+    /// coupe pas la route. Un seul niveau, sans `traversee` ; non par défaut.
+    #[serde(default)]
+    pub porte: bool,
 }
 
 impl ObstacleConstruction {
-    fn verifier(&self, franchissable: bool, erreurs: &mut Vec<String>) {
-        if franchissable {
+    fn verifier(&self, c: &Construction, erreurs: &mut Vec<String>) {
+        if c.franchissable {
             erreurs.push("obstacle : une construction franchissable n'arrête personne".to_owned());
         }
         if self.cout > 1000 {
@@ -207,6 +215,9 @@ impl ObstacleConstruction {
         }
         if let Some(t) = self.traversee {
             borne("obstacle.traversee", t, 0.01, 1.0, erreurs);
+        }
+        if self.porte && (self.traversee.is_some() || c.niveaux != 1) {
+            erreurs.push("obstacle.porte : un seul niveau, et sans traversee".to_owned());
         }
     }
 }
@@ -442,12 +453,21 @@ pub struct PosteBati {
     pub hauteur: f64,
 }
 
+/// Ce qu'un tronçon de piste sommaire a de plus qu'une autre construction (B-07).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PisteBatie {
+    /// Dénivelé (m) du relief sous son emprise, au plus : au-delà, la pose est refusée.
+    #[schemars(range(min = 0.1, max = 20.0))]
+    pub denivele: f64,
+}
+
 /// Ce qu'un emplacement d'avion a de plus qu'une autre construction.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct EmplacementAvion {
-    /// Distance à l'axe d'une piste en dur sous laquelle il s'y rattache, à la pose (m) ;
-    /// au-delà de toute piste, la pose est refusée.
+    /// Distance à l'axe d'une piste en dur sous laquelle il s'y rattache, à la pose (m) ; sans elle, un
+    /// emplacement de gros porteur se rattache à une piste sommaire. Au-delà de toute piste, la pose est refusée.
     #[schemars(range(min = 1.0, max = 5000.0))]
     pub portee: f64,
     /// Gabarit : il accueille les avions de ce gabarit et des plus petits (B-07).
@@ -531,10 +551,16 @@ impl Construction {
             s.verifier(erreurs);
         }
         if let Some(o) = &self.obstacle {
-            o.verifier(self.franchissable, erreurs);
+            o.verifier(self, erreurs);
         }
         if let Some(x) = &self.terrassement {
             x.verifier(self, erreurs);
+        }
+        if let Some(p) = &self.piste {
+            borne("piste.denivele", p.denivele, 0.1, 20.0, erreurs);
+            if self.niveaux != 1 || !self.franchissable || self.remise.is_some() {
+                erreurs.push("piste : un seul niveau, franchissable, et pas de remise en état".to_owned());
+            }
         }
         if let Some(e) = &self.emplacement {
             borne("emplacement.portee", e.portee, 1.0, 5000.0, erreurs);
@@ -589,6 +615,7 @@ impl Construction {
             portee_materiaux: self.portee_materiaux as f32,
             franchissable: self.franchissable,
             terrassement: self.terrassement.as_ref().map(TerrassementConstruction::compiler),
+            piste: self.piste.as_ref().map(|p| TronconDePiste { denivele: p.denivele as f32 }),
             emplacement: self.emplacement.as_ref().map(|e| Emplacement {
                 portee: e.portee as f32,
                 gabarit: match e.gabarit {
@@ -617,6 +644,7 @@ impl Construction {
             obstacle: Obstacle {
                 cout: self.obstacle.as_ref().map_or_else(cout_obstacle, |o| o.cout),
                 traversee: self.obstacle.as_ref().and_then(|o| o.traversee).map(|t| t as f32),
+                porte: self.obstacle.as_ref().is_some_and(|o| o.porte),
             },
             depot: self.depot.as_ref().map(|d| d.rayon as f32),
             electrique,

@@ -165,7 +165,9 @@ encyclopedie-construction-filet-de-camouflage = Il se tend par-dessus des véhic
 encyclopedie-construction-conteneur-20 = Un conteneur maritime posé au sol : un abri, un pan de mur. Il s'empile sur deux niveaux.
 encyclopedie-construction-conteneur-40 = Un conteneur maritime deux fois plus long. Il s'empile sur deux niveaux.
 encyclopedie-construction-emplacement-avion = L'aire où stationne un chasseur, près d'une piste en dur. Sans emplacement libre, un avion posé bloque la piste.
-encyclopedie-construction-emplacement-avion-gros-porteur = L'aire où stationne un A400M, près d'une piste en dur. Un chasseur peut aussi s'y garer.
+encyclopedie-construction-emplacement-avion-gros-porteur = L'aire où stationne un A400M, près d'une piste, en dur ou sommaire. Un chasseur peut aussi s'y garer.
+encyclopedie-construction-piste-sommaire = Un tronçon de terre compactée. Alignés bout à bout sur un terrain plat, quinze suffisent à un A400M ; les autres avions n'en veulent pas. Il faut encore un emplacement de gros porteur à côté, et aucune garnison. Un cratère la raccourcit jusqu'à ce qu'on le comble.
+encyclopedie-construction-point-de-controle = La porte d'une enceinte. Les unités et les véhicules y passent sans s'arrêter, les zombies s'y heurtent. C'est aussi son point le plus faible : gardez-le.
 encyclopedie-construction-plateforme-largage-lourd = Elle ne se bâtit pas : elle arrive sous voile, larguée par un A400M, et sert de dépôt là où elle se pose. Vidée, elle reste sur place.
 
 ## Ressources

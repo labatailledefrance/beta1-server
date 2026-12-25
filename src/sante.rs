@@ -65,6 +65,7 @@
 //! threads ni de l'ordre d'itération.
 
 pub mod abris;
+mod cuisine;
 pub mod piles;
 mod soins;
 
@@ -759,7 +760,12 @@ fn demander(
             });
         }
     };
+    let chaud = catalogue.repas_chaud();
     for (u, m, s, dedans) in liste {
+        let logee = loges.0.contains_key(&u.numero);
+        if let Some(x) = cuisine::commander(&r, chaud, logee, s) {
+            d(u, m.pos, x.ressource, x.quantite);
+        }
         if froid_brut(&r, meteo.au_point(m.pos, heure)) > 0.0 {
             if s.equipement & VETEMENTS == 0 {
                 d(u, m.pos, r.vetements, 1.0);
@@ -768,7 +774,7 @@ fn demander(
                 d(u, m.pos, r.couvertures, 1.0);
             }
             // Sa part du feu, pour une heure.
-            if s.chauffe <= tick.0 && (dedans || loges.0.contains_key(&u.numero)) {
+            if s.chauffe <= tick.0 && (dedans || logee) {
                 d(u, m.pos, r.bois, r.bois_par_heure);
             }
         }
@@ -1215,7 +1221,7 @@ fn une_personne(c: &Contexte, u: &Unite, ty: &TypeUnite, a: &Activite, s: &mut S
     let regiment = s.regiment.and_then(|x| c.catalogue.regiment(x));
     let (trait_moral, trait_debandade) = regiment.map_or((1.0, 1.0), |x| (x.moral, x.debandade));
     let resistance = 1.0 - r.resistance_xp * s.experience;
-    recevoir(c, u.numero, c.catalogue.repas(ty), s);
+    recevoir(c, u.numero, (c.catalogue.repas(ty), a.logee), s);
     let (froid, chaleur) = abris::temps(c, u.numero, a, s);
     let pressant = besoins(c, a, chaleur, &plein(Some(ty)), s);
     let chef = c.chef_a_portee(u, a.pos);
@@ -1268,9 +1274,9 @@ fn une_personne(c: &Contexte, u: &Unite, ty: &TypeUnite, a: &Activite, s: &mut S
     suite
 }
 
-/// Livraisons reçues à ce tick, rangées dans son inventaire (ce qu'elle mange, en `repas`) ; équipement
-/// contre le froid.
-fn recevoir(c: &Contexte, numero: u32, repas: Option<Repas>, s: &mut Sante) {
+/// Livraisons reçues à ce tick, rangées dans son inventaire (ce qu'elle mange, en `repas`), ou mangées chaudes si elle est
+/// `logee` ; équipement contre le froid.
+fn recevoir(c: &Contexte, numero: u32, (repas, logee): (Option<Repas>, bool), s: &mut Sante) {
     let r = &c.r;
     let recu = |ressource: IdRessource| c.recues.get(&(numero, ressource)).copied();
     if recu(r.vetements).is_some_and(|q| q >= 1.0) {
@@ -1282,8 +1288,8 @@ fn recevoir(c: &Contexte, numero: u32, repas: Option<Repas>, s: &mut Sante) {
     if let Some(bois) = recu(r.bois) {
         s.chauffe = chauffe_jusqua(r, c.t, bois);
     }
+    cuisine::servir(r, (repas, c.catalogue.repas_chaud()), logee, recu, s);
     let p = &mut s.provisions;
-    p.rations += repas.and_then(|x| Some(recu(x.ressource)? / x.quantite)).unwrap_or(0.0);
     p.eau += recu(r.eau).unwrap_or(0.0);
     p.medicaments += recu(r.medicaments).unwrap_or(0.0);
     p.materiel += recu(r.materiel).unwrap_or(0.0);

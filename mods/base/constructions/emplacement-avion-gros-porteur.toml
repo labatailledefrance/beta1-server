@@ -1,7 +1,7 @@
 #:schema ../../../schema/objet.schema.json
 # Emplacement d'avion, gabarit gros porteur (CONSTRUCTIONS.md, logistique et soutien ; bases
 # aériennes) : une aire où stationne un avion de transport, rattachée à la pose à la piste
-# en dur la plus proche ; un A400M (45,1 m de long, 42,4 m d'envergure) y tient. Comme
+# en dur la plus proche, ou sans elle à une piste sommaire ; un A400M (45,1 m de long, 42,4 m d'envergure) y tient. Comme
 # l'emplacement de chasseur : franchissable, sans coupure de vue. Coût et durée :
 # hypothèses (D-06).
 [construction]
@@ -18,7 +18,7 @@ franchissable = true
 modele = "emplacement-avion-gros-porteur"
 
 [construction.emplacement]
-# Distance à l'axe d'une piste en dur sous laquelle il s'y rattache (m).
+# Distance à l'axe d'une piste sous laquelle il s'y rattache (m).
 portee = 300.0
 # Il accueille les gros porteurs et les chasseurs (B-07).
 gabarit = "gros_porteur"

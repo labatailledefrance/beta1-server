@@ -50,6 +50,8 @@
 //!   tablier, au-dessus de l'eau ; un déblaiement, sur les gravats ou les épaves, où rien d'autre ne se
 //!   bâtit. Rien ne se bâtit non plus sur un cratère ([`Crateres::genent`]), sauf de quoi le combler.
 //! - **Ponts du génie** ([`ponts`], A-08) : posés par-dessus l'eau, ils ouvrent ses cases au lieu de les fermer.
+//! - **Pistes sommaires** ([`pistes`], B-07) : des tronçons bâtis bout à bout en font une ; refusés sur un terrain en pente.
+//! - **Porte** (point de contrôle) : bâtie, elle n'arrête que les zombies, et ne coupe pas la route.
 //! - **Une pose, une zone** ([`zone`]) : les chantiers d'une ligne ou d'un plan se bâtissent et
 //!   s'approvisionnent ensemble.
 //!
@@ -59,6 +61,7 @@
 //! Viendront : tirs directs sur les constructions, remblai compté.
 
 pub mod installations;
+pub mod pistes;
 pub mod ponts;
 mod remises;
 mod travaux;
@@ -142,7 +145,8 @@ pub struct Construction {
     pub reparation: Option<Reparation>,
     /// À démonter.
     pub demontage: bool,
-    /// Emplacement d'avion : la piste où il s'est rattaché à la pose (il n'en change jamais).
+    /// Emplacement d'avion : la piste où il s'est rattaché à la pose ; il n'en change que si c'est une piste sommaire qui
+    /// change ([`pistes`]).
     pub piste: Option<RefPiste>,
     /// Site de traitement des corps : la commune de sa case de 10 m, à la pose (ses équipes n'en
     /// sortent pas ; un seul incinérateur par commune, A-16) ; `None` hors d'une commune connue, et
@@ -263,11 +267,12 @@ impl Construction {
         o.niveau + 1 == self.niveau && self.empilee_avec(o)
     }
 
-    /// Son emprise doit être vide pour qu'on y travaille : un chantier, un pont du génie à démonter (`t` : son
-    /// type).
+    /// Son emprise doit être vide pour qu'on y travaille : un chantier, un pont du génie ou un tronçon de piste à
+    /// démonter (`t` : son type).
     pub fn a_vider(&self, t: &TypeConstruction) -> bool {
         let ouvrage = self.ouvrage();
-        ouvrage == Some(Ouvrage::Batir) || (ouvrage == Some(Ouvrage::Demonter) && t.pont.is_some())
+        ouvrage == Some(Ouvrage::Batir)
+            || (ouvrage == Some(Ouvrage::Demonter) && (t.pont.is_some() || t.piste.is_some()))
     }
 
     /// Des bâtisseurs peuvent y travailler : un chantier dont l'élément du dessous est bâti, une
@@ -414,6 +419,7 @@ impl Plugin for ConstructionsPlugin {
             .inscrire_ressource::<installations::Services>("constructions.services")
             .inscrire_messages::<Degager>("constructions.a_degager");
         vie::inscrire(app);
+        pistes::inscrire(app);
         app.init_resource::<VueConstructions>()
             .init_resource::<installations::VueInstallations>()
             .init_resource::<installations::Services>()
@@ -451,7 +457,7 @@ impl Plugin for ConstructionsPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (travaux::travailler, travaux::retirer, remises::remettre_en_etat)
+                (travaux::travailler, travaux::retirer, remises::remettre_en_etat, pistes::suivre)
                     .chain()
                     .in_set(Phase::Logistique)
                     .in_set(Travaux)
@@ -586,13 +592,13 @@ fn deployer(
                 .construction(o.genre)
                 .is_some_and(|to| genent((t, &emprise), (to, &Emprise::de(to, o.pos, o.cap))))
         });
-        let piste = rattacher(t, pos, terrain);
+        let piste = rattacher(&catalogue, t, pos, terrain, &toutes);
         // Sans publication (essais), il n'y a pas de piste : l'emplacement n'est pas examiné.
         let sans_piste = donnees.0.is_some() && t.emplacement.is_some() && piste.is_none();
         let commune = commune_du_site(t, pos, terrain(pos.tile));
         let refus = refus
             .or(recouvre.then_some("emprise prise par une autre construction"))
-            .or(sans_piste.then_some("emplacement d'avion sans piste en dur à portée"))
+            .or(sans_piste.then_some("emplacement d'avion sans piste à portée"))
             .or(incinerateur_de_trop(&catalogue, t, commune, &toutes)
                 .then_some("un incinérateur est déjà dans cette commune"));
         if let Some(r) = refus {
@@ -795,7 +801,10 @@ fn juger<'a>(
     if !libre {
         return Err(RefusChantier::Occupee);
     }
-    let piste = rattacher(t, pos, terrain);
+    if t.piste.is_some_and(|p| pistes::en_pente(&emprise, p.denivele, terrain)) {
+        return Err(RefusChantier::Pente);
+    }
+    let piste = rattacher(catalogue, t, pos, terrain, toutes);
     if t.emplacement.is_some() && piste.is_none() {
         return Err(RefusChantier::Piste);
     }
@@ -905,6 +914,7 @@ pub fn cases_fermees(c: &Construction, t: &TypeConstruction) -> Option<(Fermetur
         cout: t.obstacle.cout.saturating_mul(u16::from(c.niveau) + 1),
         // Une allure infime traverse encore : jamais arrondie à 0, qui arrête.
         allure: t.obstacle.traversee.map_or(0, |a| (a * 100.0).round().max(1.0) as u8),
+        porte: t.obstacle.porte,
     };
     Some((Fermeture::Construction(obstacle), cases()))
 }
@@ -942,17 +952,19 @@ fn rouvrir<'a>(
     bloquer.write_batch(encore);
 }
 
-/// Piste où se rattache un emplacement d'avion du type `t` posé en `pos` : la piste en dur
-/// la plus proche, à sa portée, parmi celles des tiles actives autour de lui (B-07) ;
-/// `None` pour une autre construction, ou sans piste à portée.
+/// Piste où se rattache un emplacement d'avion du type `t` posé en `pos` (B-07), parmi celles des tiles actives autour
+/// de lui et celles que bâtissent `toutes` les constructions ([`beta1_common::piste::rattacher`]) ; `None` pour une
+/// autre construction, ou sans piste à portée.
 fn rattacher<'a>(
+    catalogue: &Catalogue,
     t: &TypeConstruction,
     pos: Pos,
     terrain: impl Fn(TileId) -> Option<&'a crate::tiles::terrain::Terrain>,
+    toutes: &[&Construction],
 ) -> Option<RefPiste> {
     let e = t.emplacement?;
-    let pistes = crate::tiles::terrain::pistes_autour(pos, terrain);
-    beta1_common::piste::rattacher(pistes.iter().map(|(r, p)| (*r, p)), pos, e.portee)
+    let proches = pistes::proches(catalogue, pos, terrain, toutes);
+    beta1_common::piste::rattacher(proches.iter().map(|(r, p)| (*r, p)), pos, &e)
 }
 
 /// Deux fois par seconde, l'état des constructions par tile, pour les clients ; une tile

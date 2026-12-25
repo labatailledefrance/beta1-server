@@ -11,7 +11,7 @@ use std::path::Path;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::piste::RefPiste;
+use beta1_common::piste::{Rang, RefPiste};
 use beta1_common::protocol::{Consigne, Forme, GenreAlerte, Patrouille, PhaseVol};
 use beta1_server::aeronefs::avion::Avion;
 use beta1_server::aeronefs::{Aeronef, OrdreVol, Vol};
@@ -27,8 +27,8 @@ use beta1_server::unites::OrdreJoueur;
 /// Deux pistes en dur d'est en ouest, à 4 km l'une de l'autre : P1 dans T1, P2 dans T2.
 const T1: TileId = TileId { ix: 146, iy: 6837 };
 const T2: TileId = TileId { ix: 150, iy: 6837 };
-const P1: RefPiste = RefPiste { tile: T1, rang: 0 };
-const P2: RefPiste = RefPiste { tile: T2, rang: 0 };
+const P1: RefPiste = RefPiste { tile: T1, rang: Rang::Dur(0) };
+const P2: RefPiste = RefPiste { tile: T2, rang: Rang::Dur(0) };
 /// Piste de 760 m sur 30 m, à 60 m au nord du centre de la tile (le bâti des tiles d'essai
 /// est à l'ouest, la rivière au centre, la mer au sud).
 const PISTE: ([f32; 2], [f32; 2]) = ([-280.0, 60.0], [480.0, 60.0]);

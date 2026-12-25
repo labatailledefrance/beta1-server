@@ -395,7 +395,7 @@ mod tests {
             let mut te = Terrain::mer(T);
             te.passage.fill(P_PIETON | P_ZOMBIE);
             let mur: Vec<u32> = (200..=300).map(|j| j * GRID as u32 + 250).collect();
-            te.fermer(&mur, Obstacle { vue: false, hauteur: 110, cout, allure: 0 });
+            te.fermer(&mur, Obstacle { vue: false, hauteur: 110, cout, allure: 0, porte: false });
             calculer(&Grille::new([(T, Arc::new(te))].into_iter().collect()), &[[T.ix * G + 260, T.iy * G + 250]])
         };
         let derriere = [T.ix * G + 240, T.iy * G + 250];

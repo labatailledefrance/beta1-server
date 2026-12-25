@@ -191,6 +191,8 @@ construction-point-traitement-eau = Point de traitement de l'eau
 construction-conteneur-20 = Conteneur 20 pieds
 construction-conteneur-40 = Conteneur 40 pieds
 construction-emplacement-avion = Emplacement d'avion
+construction-piste-sommaire = Piste sommaire
+construction-point-de-controle = Point de contrôle
 construction-emplacement-avion-gros-porteur = Emplacement d'avion gros porteur
 
 plan-poste-de-combat = Poste de combat

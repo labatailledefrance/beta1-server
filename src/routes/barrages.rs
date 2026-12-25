@@ -40,12 +40,13 @@ pub fn suivre(
         }
         touchees.insert(d.tile);
     }
-    for b in fermees.read().filter(|b| matches!(b.par, Fermeture::Construction(_))) {
+    // Une porte laisse passer les convois.
+    for b in fermees.read().filter(|b| matches!(b.par, Fermeture::Construction(o) if !o.porte)) {
         barrages.0.entry(b.tile).or_default().extend(&b.cases);
         touchees.insert(b.tile);
     }
     for c in neuves.iter().filter(|c| c.travail >= c.duree) {
-        let Some(t) = catalogue.construction(c.genre).filter(|t| t.ferme_le_passage()) else { continue };
+        let Some(t) = catalogue.construction(c.genre).filter(|t| t.arrete_les_notres()) else { continue };
         for (tile, k) in Emprise::de(t, c.pos, c.cap).cases() {
             barrages.0.entry(tile).or_default().insert(k as u32);
             touchees.insert(tile);

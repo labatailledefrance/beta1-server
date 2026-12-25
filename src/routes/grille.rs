@@ -481,7 +481,7 @@ mod tests {
         let cases = |x: f32| -> Vec<u32> {
             (-20..20).filter_map(|k| crate::tiles::terrain::case([x, 2.0 * k as f32 + 1.0])).map(|k| k as u32).collect()
         };
-        let mur = |hauteur| Obstacle { vue: true, hauteur, cout: 40, allure: 0 };
+        let mur = |hauteur| Obstacle { vue: true, hauteur, cout: 40, allure: 0, porte: false };
         // Sa tour, haute de 6 m, autour de (1, 1) ; à 20 m à l'est, un mur de 3 m.
         te.fermer(&cases(1.0)[20..21], mur(600));
         te.fermer(&cases(3.0)[20..21], mur(600));

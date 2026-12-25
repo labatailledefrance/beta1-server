@@ -34,6 +34,8 @@ parametres_sante! {
     faim_par_heure: [0.0, 1.0],
     /// Soif gagnée par heure.
     soif_par_heure: [0.0, 1.0],
+    /// Faim à laquelle une personne logée demande un repas chaud ; sous `seuil_vivres`, il passe avant la ration.
+    faim_cuisine: [0.0, 1.0],
     /// Au-delà, la personne demande une ration ou de l'eau ; une prise remet la jauge à zéro.
     seuil_vivres: [0.0, 1.0],
     /// Eau bue par prise (L).
@@ -50,6 +52,8 @@ parametres_sante! {
     repos_par_heure: [0.0, 10.0],
     /// Moral regagné par heure hors combat, besoins satisfaits.
     moral_repos_par_heure: [0.0, 10.0],
+    /// Moral que rend un repas chaud.
+    moral_repas_chaud: [0.0, 1.0],
     /// Moral regagné en plus par heure, chef de groupe vivant à portée.
     moral_chef_par_heure: [0.0, 10.0],
     /// Moral perdu par heure de combat.

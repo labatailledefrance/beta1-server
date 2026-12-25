@@ -388,7 +388,7 @@ fn une_reparation_se_pose_sur_un_pont_detruit() {
 /// Gravats sur la case de (x, y) du losange.
 fn gravats(x: f64, y: f64) -> Bloquer {
     let p = depuis_absolue(x, y);
-    let obstacle = Obstacle { vue: false, hauteur: 150, cout: 10, allure: 0 };
+    let obstacle = Obstacle { vue: false, hauteur: 150, cout: 10, allure: 0, porte: false };
     Bloquer { tile: p.tile, cases: vec![case(p.local).unwrap() as u32], par: Fermeture::Gravats(obstacle) }
 }
 
@@ -426,15 +426,16 @@ fn des_gravats_d_avant_le_reseau_le_coupent_a_sa_mise_en_service() {
 }
 
 /// Un fossé creusé en travers d'une route la coupe à tous, chenilles comprises ; détruit, elle se rouvre.
-/// Un filet, qu'on franchit, la laisse ouverte.
+/// Un filet, qu'on franchit, la laisse ouverte, et un point de contrôle aussi : c'est une porte.
 #[test]
 fn une_construction_en_travers_coupe_la_route_a_tous() {
     let mut a = monde_losange(2);
     let classes = ["camion", "char", "pieton"].map(|id| classe(&base(), id));
     batie(&mut a, "filet-de-camouflage", 700.0, 210.0);
+    batie(&mut a, "point-de-controle", 500.0, 150.0);
     app::avancer_de(&mut a, 3 + DELAI);
-    assert!(a.world().resource::<Coupures>().appliquees().is_empty(), "on passe sous un filet");
-    batie(&mut a, "fosse", 500.0, 150.0);
+    assert!(a.world().resource::<Coupures>().appliquees().is_empty(), "on passe sous un filet, et par une porte");
+    batie(&mut a, "fosse", 300.0, 90.0);
     app::avancer_de(&mut a, 3 + DELAI);
     for k in classes {
         assert_eq!(noeuds(&a, k), [0, 3, 2], "{k:?} : le fossé coupe la route");
@@ -443,7 +444,7 @@ fn une_construction_en_travers_coupe_la_route_a_tous() {
     let mut q = a.world_mut().query::<&mut Construction>();
     q.iter_mut(a.world_mut()).filter(|c| c.genre == fosse).for_each(|mut c| c.vie = 0.0);
     app::avancer_de(&mut a, 25 + DELAI);
-    assert_eq!(constructions(&mut a), 1, "le filet seul");
+    assert_eq!(constructions(&mut a), 2, "le filet et la porte");
     for k in classes {
         assert_eq!(noeuds(&a, k), [0, 1, 2], "{k:?} : la route est rouverte");
     }

@@ -85,7 +85,7 @@ mod tests {
     const T: TileId = TileId { ix: 146, iy: 6837 };
 
     fn obstacle(hauteur: u16, allure: u8) -> Obstacle {
-        Obstacle { vue: false, hauteur, cout: 40, allure }
+        Obstacle { vue: false, hauteur, cout: 40, allure, porte: false }
     }
 
     fn type_zombie() -> TypeZombie {

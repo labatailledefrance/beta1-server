@@ -34,6 +34,8 @@ virage = 4.0
 vitesse_roulage = 30.0
 # Gabarit des emplacements où il stationne (B-07) : ceux de gros porteur seulement.
 gabarit = "gros_porteur"
+# Fait pour les pistes courtes et non revêtues : 15 tronçons de piste sommaire lui suffisent.
+sommaire = true
 
 # Fret : charge utile, soute (17,7 × 4 × 3,85 m), chargement par la rampe arrière (t/min) :
 # le plein en cinq minutes, choix de jeu (2026-12-15).

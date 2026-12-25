@@ -1,5 +1,5 @@
 //! Abris, froid et chaleur (A-17, A-11) : une tente loge un groupe, chauffée au bois du dépôt ; un
-//! isolé a froid ; la chaleur donne soif, moins à l'abri ; déterminisme et reprise.
+//! isolé a froid ; la chaleur donne soif, moins à l'abri ; qui loge mange chaud ; déterminisme et reprise.
 
 mod commun;
 
@@ -146,6 +146,38 @@ fn la_chaleur_donne_soif_moins_a_l_abri() {
     // Aucun bois ne brûle quand il fait chaud.
     let mut a = monde(CANICULE, 1);
     assert_eq!(stock(&mut a, "bois"), 100.0);
+}
+
+#[test]
+fn qui_loge_mange_chaud() {
+    let mut a = monde(MeteoLocale::CALME, 2);
+    let chaud = a.world().resource::<Catalogue>().repas_chaud().unwrap();
+    let tente = a.world_mut().query::<&Construction>().single(a.world()).unwrap().pos;
+    let loges = a.world().resource::<Loges>().0.clone();
+    assert!(!loges.is_empty());
+    let affamer = |a: &mut App| {
+        a.world_mut().query::<&mut Sante>().iter_mut(a.world_mut()).for_each(|mut s| (s.faim, s.moral) = (0.45, 0.5));
+    };
+    // Sans vivres frais, ils attendent d'avoir assez faim pour leur ration.
+    affamer(&mut a);
+    app::avancer_de(&mut a, secondes(3));
+    assert!(personnes(&mut a).iter().all(|x| x.2.faim >= 0.45));
+    // Un dépôt en reçoit : ils mangent, et gardent leurs rations.
+    a.world_mut().spawn(Depot::fixe(9_000, tente, 60.0, vec![(chaud.ressource, 100.0)]));
+    affamer(&mut a);
+    let rations = |a: &mut App| personnes(a).iter().map(|x| x.2.provisions.rations).sum::<f32>();
+    let avant = rations(&mut a);
+    app::avancer_de(&mut a, secondes(3));
+    for (n, _, s) in personnes(&mut a) {
+        if loges.contains_key(&n) {
+            assert!(s.faim < 0.01 && s.moral > 0.55, "{n} : {s:?}");
+        } else {
+            assert!(s.faim >= 0.45 && s.moral < 0.55, "{n} : {s:?}");
+        }
+    }
+    assert_eq!(rations(&mut a), avant);
+    let d = a.world_mut().query::<&Depot>().iter(a.world()).find(|d| d.numero == 9_000).unwrap().clone();
+    assert!((d.quantite(chaud.ressource) - (100.0 - chaud.quantite * loges.len() as f32)).abs() < 0.01);
 }
 
 #[test]

@@ -391,6 +391,11 @@ pub fn tile_banc(t: TileId) -> Vec<u8> {
     tile_littorale(t, |j| (-300 + (j as i32 - 10) * 10).min(50))
 }
 
+/// Plaine à 10 m d'altitude au nord d'une plage, qui monte de 5 % à partir de y = 100.
+pub fn tile_coteau(t: TileId) -> Vec<u8> {
+    tile_littorale(t, |j| 1000 + (j as i32 - 300).max(0) * 10)
+}
+
 /// Tile côtière dont le relief suit `altitude` (cm) par ligne de nœuds, au nord de la mer.
 fn tile_littorale(t: TileId, altitude: impl Fn(usize) -> i32) -> Vec<u8> {
     let mut occupation = vec![0u8; CELLS];
