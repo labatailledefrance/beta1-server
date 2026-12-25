@@ -749,6 +749,7 @@ fn appliquer_ordres(
                 Consigne::Debarquer
                 | Consigne::Embarquer { .. }
                 | Consigne::Charger { .. }
+                | Consigne::Fret(_)
                 | Consigne::Ravitailler { .. }
                 | Consigne::Frapper { .. }
                 | Consigne::Construire { .. }

@@ -18,10 +18,10 @@ use bevy::prelude::*;
 use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    AeronefVue, AlerteVue, BatimentVue, CargaisonVue, ConteneurVue, CorpsTile, DegatsTile, DepotVue, EmballeVue,
-    EtapeFret, ExplosionVue, FeuTile, FosseVue, FretVue, HabitantsTile, MAX_CONTENEURS_VUS, MAX_LOGEMENTS_TILE,
-    MAX_LOTS, MAX_LOTS_CONTENEUR, MAX_PASSAGERS_VUS, MAX_STOCKS_DEPOT, MAX_TRAVERSEES, MunitionVue, NavireVue,
-    PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, TraverseeVue, cap_octet,
+    AeronefVue, AlerteVue, BatimentVue, CaleVue, CargaisonVue, ConteneurVue, CorpsTile, DegatsTile, DepotVue,
+    EmballeVue, EtapeFret, ExplosionVue, FeuTile, FosseVue, FretVue, HabitantsTile, MAX_CALES, MAX_CONTENEURS_VUS,
+    MAX_LOGEMENTS_TILE, MAX_LOTS, MAX_LOTS_CONTENEUR, MAX_PASSAGERS_VUS, MAX_STOCKS_DEPOT, MAX_TRAVERSEES, MunitionVue,
+    NavireVue, PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, TraverseeVue, cap_octet,
 };
 
 use super::{
@@ -48,6 +48,7 @@ use crate::explosions::Eclair;
 use crate::frappes::BombesEnVol;
 use crate::incendies::Incendies;
 use crate::logistique::{Cargaison, Conteneur, Depot, Emballe};
+use crate::navires::fret::{LiaisonFret, cale_vue};
 use crate::navires::traversee::{Traversee, traversee_vue};
 use crate::navires::{Cale, Embarquee, Navire};
 use crate::poches::Poches;
@@ -107,6 +108,10 @@ pub struct VueTraversees {
     vues: Arc<(u64, Vec<TraverseeVue>)>,
 }
 
+/// Cales et liaisons de fret des navires (D-03), numéros croissants, au tick où elles ont changé.
+#[derive(Resource, Debug, Default)]
+pub struct VueCales(Arc<(u64, Vec<CaleVue>)>);
+
 /// Ce qui est à bord : ce que porte chaque véhicule ou navire, passagers des véhicules et des
 /// aéronefs. Recalculé à [`PERIODE_BORD`] au plus, quand un embarquement, un débarquement, une
 /// liste de passagers ou l'état de santé d'une personne à bord a changé.
@@ -152,13 +157,21 @@ pub fn brancher(app: &mut App) {
         .init_resource::<VueUnites>()
         .init_resource::<VueFlotte>()
         .init_resource::<VueTraversees>()
+        .init_resource::<VueCales>()
         .init_resource::<VueBord>()
         .init_resource::<VueLogistique>()
         .init_resource::<VueArmes>()
         .add_systems(FixedUpdate, noter.in_set(phase))
         .add_systems(
             FixedUpdate,
-            (voir_unites, voir_bord, (voir_flotte, voir_traversees).after(voir_bord), voir_logistique, voir_armes)
+            (
+                voir_unites,
+                voir_bord,
+                (voir_flotte, voir_traversees).after(voir_bord),
+                voir_cales,
+                voir_logistique,
+                voir_armes,
+            )
                 .in_set(phase)
                 .in_set(Vues)
                 .run_if(a_l_etat),
@@ -325,6 +338,27 @@ fn voir_traversees(
     let vues = paires.filter_map(|((n, x, cale, _), b)| traversee_vue(&catalogue, (n, x, cale), b.1, tick.0));
     vue.vues = Arc::new((tick.0.max(1), vues.take(MAX_TRAVERSEES).collect()));
     vue.a_bord = a_bord;
+}
+
+/// Navires dont les cales ou la liaison de fret ont changé.
+type CalesChangees = Or<(Changed<Cale>, Changed<LiaisonFret>)>;
+
+/// Cales et liaisons de fret ([`VueCales`]), quand l'une d'elles a changé.
+fn voir_cales(
+    tick: Res<Tick>,
+    navires: Query<(&Navire, &Cale, &LiaisonFret)>,
+    changees: Query<(), CalesChangees>,
+    mut vue: ResMut<VueCales>,
+) {
+    if changees.is_empty() {
+        return;
+    }
+    let mut cales: Vec<CaleVue> = navires.iter().filter_map(|(n, cale, fret)| cale_vue(n, cale, fret)).collect();
+    cales.sort_unstable_by_key(|c| c.numero);
+    cales.truncate(MAX_CALES);
+    if cales != vue.0.1 {
+        vue.0 = Arc::new((tick.0.max(1), cales));
+    }
 }
 
 /// Un aéronef tel que le client le voit.
@@ -566,9 +600,9 @@ fn broadcast_state(
     (tick, cadence): (Res<Tick>, Res<crate::app::Cadence>),
     shared: Res<SharedRes>,
     (donnees, stocks, actives, zombies): (Res<Donnees>, Res<Stocks>, Res<TilesActives>, Query<&Zombies>),
-    (mut unites, (mut flotte, traversees), bord, mut logistique, mut armes, mut evenements): (
+    (mut unites, (mut flotte, traversees, cales), bord, mut logistique, mut armes, mut evenements): (
         ResMut<VueUnites>,
-        (ResMut<VueFlotte>, Res<VueTraversees>),
+        (ResMut<VueFlotte>, Res<VueTraversees>, Res<VueCales>),
         Res<VueBord>,
         ResMut<VueLogistique>,
         ResMut<VueArmes>,
@@ -653,6 +687,7 @@ fn broadcast_state(
         energie: v.energie.clone(),
         production: v.production.clone(),
         traversees: traversees.vues.clone(),
+        cales: cales.0.clone(),
         degats: v.degats.1.clone(),
         coupures: coupures.0.clone(),
         habitants: None,

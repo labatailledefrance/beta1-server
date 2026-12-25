@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{Catalogue as Sans, Contenu};
+use beta1_common::catalogue::{Catalogue as Sans, Contenu, TypeLieu};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, EtatPoche, GenreAlerte};
 use beta1_server::app::{self, Monde, Tick, secondes};
@@ -78,11 +78,23 @@ colons = {A_BORD}
     commun::avec_scenario("essai-colons", &scenario)
 }
 
-/// La mairie de la commune : le contour des communes d'une vraie publication la donnerait. Et un port sans
-/// type, qui s'utilise sans garnison : la sienne tirerait sur les zombies des essais.
+/// La mairie de la commune : le contour des communes d'une vraie publication la donnerait. Et un port qui
+/// s'utilise sans garnison : la sienne tirerait sur les zombies des essais.
 fn placer(a: &mut App) {
+    let sans_garnison = |t: &TypeLieu| TypeLieu {
+        garnison: 0,
+        unites: vec![],
+        regiments: vec![],
+        redemarrage: None,
+        groupes: None,
+        recettes: vec![],
+        arrivages: None,
+        ..t.clone()
+    };
+    let lieux = a.world().resource::<Catalogue>().lieux().iter().map(sans_garnison).collect();
+    let types = Sans::new(Contenu { lieux, ..default() }).unwrap();
     a.insert_resource(Mairies([(COMMUNE, en(200.0, -300.0))].into()));
-    a.insert_resource(Lieux::new(&Sans::new(Contenu::default()).unwrap(), carte(a)));
+    a.insert_resource(Lieux::new(&types, carte(a)));
 }
 
 /// Les lieux de la publication.
@@ -210,7 +222,7 @@ fn le_navire_attend_la_brigade_portuaire() {
         navire(&mut a).1.installation.unwrap().port
     };
     assert_eq!(port("rg-6"), None);
-    assert_eq!(port("gtm-519"), Some(en(0.0, -470.0)));
+    assert_eq!(port("gtm-519"), Some(0));
 }
 
 /// Un port où il y a des zombies n'est pas repris : le navire attend, et part dès qu'ils n'y sont plus.

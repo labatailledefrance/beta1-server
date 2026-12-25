@@ -5,8 +5,8 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use beta1_common::catalogue::{
-    Arrivages as ArrivagesCompiles, Groupes as GroupesCompiles, IdRecette, IdRegiment, IdRessource, IdUnite,
-    Redemarrage as RedemarrageCompile, TypeLieu,
+    Arrivages as ArrivagesCompiles, Escale as EscaleCompilee, Groupes as GroupesCompiles, IdRecette, IdRegiment,
+    IdRessource, IdUnite, Redemarrage as RedemarrageCompile, TypeLieu,
 };
 use beta1_common::lieux::CATEGORIES;
 
@@ -55,6 +55,21 @@ pub struct Lieu {
     /// Un port : ce qu'il reçoit s'il est en outre-mer (G-03). Absent : rien.
     #[serde(default)]
     pub arrivages: Option<Arrivages>,
+    /// C'est un port : les navires y font escale (D-03). Absent : aucun n'y vient.
+    #[serde(default)]
+    pub escale: Option<Escale>,
+}
+
+/// Escale d'un port : ce qu'un navire peut y faire, mouillé devant.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Escale {
+    /// Distance du lieu où un navire mouille au plus (m).
+    #[schemars(range(min = 100.0, max = 20000.0))]
+    pub portee: f64,
+    /// Fret que ses dockers chargent ou déchargent, par navire (t/h).
+    #[schemars(range(min = 1.0, max = 10000.0))]
+    pub debit: f64,
 }
 
 /// Redémarrage d'une centrale : le carburant de ses groupes de secours, pris aux dépôts de son emprise tant
@@ -130,6 +145,10 @@ impl Lieu {
                 erreurs.push("arrivages : pour un port seulement (catégorie ports)".into());
             }
         }
+        if let Some(e) = &self.escale {
+            borne("escale.portee", e.portee, 100.0, 20_000.0, erreurs);
+            borne("escale.debit", e.debit, 1.0, 10_000.0, erreurs);
+        }
     }
 
     /// Indice de sa catégorie.
@@ -166,6 +185,10 @@ impl Lieu {
                 .arrivages
                 .as_ref()
                 .map(|x| ArrivagesCompiles { periode: (x.periode * 86_400.0) as f32, stocks: renvois.arrivages }),
+            escale: self
+                .escale
+                .as_ref()
+                .map(|x| EscaleCompilee { portee: x.portee as f32, debit: (x.debit / 3.6) as f32 }),
         })
     }
 }

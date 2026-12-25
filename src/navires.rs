@@ -25,12 +25,14 @@
 //! `Transborder` : une embarcation fait la **navette** entre un navire et la grève
 //! ([`crate::navettes`] décide de l'étape et de ce qu'elle porte ; ici, elle navigue).
 //!
-//! Un navire envoyé sur un autre territoire passe par la haute mer ([`traversee`]).
+//! Un navire envoyé sur un autre territoire passe par la haute mer ([`traversee`]). Il porte les stocks d'un port à
+//! un autre ([`fret`]).
 //!
 //! En marche, ses moteurs s'entendent : les zombies vont vers le bruit. Encore
 //! simplifié : ni carburant, ni armes, ni avions, ni rembarquement depuis la grève, ni
 //! zombies à l'abordage d'une embarcation échouée.
 
+pub mod fret;
 pub mod traversee;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -56,6 +58,7 @@ use crate::tiles::terrain::{CASE, Terrain, a_pied, case};
 use crate::tiles::{ActiverTile, Donnees, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives, hauteur_maree};
 use crate::unites::{ABord, Deploiement, Mobile, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Trajet, Unite};
 
+use fret::LiaisonFret;
 use traversee::Traversee;
 
 /// Profondeur d'une case de mer sans relief (cm) : le large.
@@ -349,7 +352,7 @@ impl Plugin for NaviresPlugin {
             .add_systems(FixedUpdate, naviguer.in_set(Phase::Mouvement).in_set(Navigation).after(crate::aeronefs::Vols))
             .add_systems(
                 FixedUpdate,
-                (debarquer, crate::navettes::navetter)
+                (debarquer, crate::navettes::navetter, fret::conduire)
                     .chain()
                     .in_set(Phase::Logistique)
                     .in_set(Debarquements)
@@ -357,6 +360,7 @@ impl Plugin for NaviresPlugin {
                     .before(crate::logistique::Service),
             );
         traversee::brancher(app);
+        fret::brancher(app);
     }
 }
 
@@ -410,7 +414,8 @@ fn deployer(
         let porteur = n.porteur.and_then(|p| numeros.0.get(usize::from(p)).copied().flatten());
         let cale = Cale { stocks: n.stocks.clone() };
         let navire = Navire { numero, genre: n.genre, rang };
-        let mut e = commands.spawn((navire, OrdreNavire::Tenir, cale, RouteMer::default(), Traversee::default()));
+        let repos = (OrdreNavire::Tenir, RouteMer::default(), Traversee::default(), LiaisonFret::default());
+        let mut e = commands.spawn((navire, cale, repos));
         match porteur {
             Some(p) => {
                 e.insert(Embarquee(p));
@@ -942,15 +947,18 @@ pub fn but_de_route(o: &OrdreNavire, traversee: &Traversee, trajet: &Trajet) -> 
     }
 }
 
+/// Il n'y a pas de route jusqu'au point où il est envoyé : il n'ira pas.
+fn sans_route(o: &OrdreNavire, traversee: &Traversee, trajet: &Trajet) -> bool {
+    trajet.echec && trajet.pour.is_some() && trajet.pour == but_de_route(o, traversee, trajet)
+}
+
 /// Dit au chef qui suit un parcours où en sont les navires envoyés à un point (D-02) : arrivé, un
 /// navire stoppe ([`OrdreNavire::Tenir`]).
 fn relever_marches(navires: Query<(&Navire, &OrdreNavire, &Traversee, &RouteMer)>, mut marches: MessageWriter<Marche>) {
     marches.write_batch(navires.iter().filter_map(|(n, o, traversee, route)| {
         let arrivee = match *o {
             OrdreNavire::Tenir => true,
-            OrdreNavire::Rejoindre { .. } => {
-                route.0.echec && route.0.pour.is_some() && route.0.pour == but_de_route(o, traversee, &route.0)
-            }
+            OrdreNavire::Rejoindre { .. } => sans_route(o, traversee, &route.0),
             _ => return None,
         };
         Some(Marche { numero: n.numero, arrivee })

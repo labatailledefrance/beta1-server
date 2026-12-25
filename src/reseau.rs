@@ -231,6 +231,8 @@ pub struct Instantane {
     pub production: Arc<(u64, Vec<beta1_common::protocol::ProductionVue>)>,
     /// Traversées de la haute mer (G-01), au tick où elles ont été relevées.
     pub traversees: Arc<(u64, Vec<beta1_common::protocol::TraverseeVue>)>,
+    /// Cales et liaisons de fret des navires (D-03), au tick où elles ont changé.
+    pub cales: Arc<(u64, Vec<beta1_common::protocol::CaleVue>)>,
 }
 
 /// Cargaisons des véhicules suivis qui ont changé depuis l'envoi au client (`envoyees`).
@@ -1270,6 +1272,7 @@ struct Client {
     energie: u64,
     production: u64,
     traversees: u64,
+    cales: u64,
     /// Dernière météo envoyée, tick et lieu de son calcul.
     meteo: Option<(MeteoLocale, u64, Pos)>,
     /// Dernière prévision envoyée, tick et lieu de son calcul.
@@ -1309,6 +1312,7 @@ impl Client {
             energie: 0,
             production: 0,
             traversees: 0,
+            cales: 0,
             meteo: None,
             prevision: None,
         }
@@ -1404,6 +1408,10 @@ impl Client {
             let (tick, navires) = (inst.traversees.0, inst.traversees.1.clone());
             messages.push(Some(ServerMessage::Traversees { tick, navires }));
             self.traversees = inst.traversees.0;
+        }
+        if self.cales != inst.cales.0 {
+            messages.push(Some(ServerMessage::Cales { tick: inst.cales.0, navires: inst.cales.1.clone() }));
+            self.cales = inst.cales.0;
         }
         if inst.nucleaires.len() != self.nucleaires {
             messages.push(Some(ServerMessage::Nucleaire { explosions: inst.nucleaires.to_vec() }));

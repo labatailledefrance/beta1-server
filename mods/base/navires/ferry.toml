@@ -13,4 +13,6 @@ largeur = 31.0
 passagers = 2400
 vehicules = 180
 portee_bruit = 3000.0
+# Ses garages, sans leurs véhicules.
+charge = 2000000.0
 modele = "ferry"

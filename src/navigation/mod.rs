@@ -10,6 +10,7 @@
 //! navires attendent leur tour, la plus ancienne demande d'abord ([`crate::calculs`]).
 
 pub mod carte;
+pub mod escales;
 pub mod postes;
 pub mod route;
 

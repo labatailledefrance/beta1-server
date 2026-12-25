@@ -819,6 +819,7 @@ fn types_de_lieux() {
             lieu("gares", "[lieu.arrivages]\nperiode = 14.0\nstocks = { \"acier\" = 1.0 }"),
             "arrivages : pour un port seulement",
         ),
+        (lieu("gares", "[lieu.escale]\nportee = 3000.0\ndebit = 0.0"), "escale.debit"),
     ] {
         let d = dossier();
         std::os::unix::fs::symlink(mods_du_depot().join("base"), d.join("base")).unwrap();

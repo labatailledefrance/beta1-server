@@ -2209,6 +2209,26 @@ nom = "adour"
 nom_affiche = "Adour"
 stocks = { "gabions-hesco" = 4000.0, "elements-en-beton-prefabriques" = 120.0, "sacs-de-sable" = 100000.0, "barbeles-et-piquets" = 30000.0, "bois" = 200000.0, "tentes-et-filets-de-camouflage" = 1000.0, "materiaux-de-construction" = 300000.0 }
 
+# Fret (D-03) : deux rouliers vides devant les ports d'outre-mer qui reçoivent les importations (G-03), à Fort-de-France
+# et à La Réunion.
+[[scenario.navires]]
+zone = "UTM20"
+x = 704150.0
+y = 1612150.0
+type = "roulier"
+cap = 60.0
+nom = "lezarde"
+nom_affiche = "Lézarde"
+
+[[scenario.navires]]
+zone = "UTM40S"
+x = 321650.0
+y = 7687400.0
+type = "roulier"
+cap = 120.0
+nom = "langevin"
+nom_affiche = "Langevin"
+
 # Premiers colons (A-15), à installer autour d'un port repris (ordre « Installer »). Nombre : hypothèse
 # (D-06).
 [[scenario.navires]]

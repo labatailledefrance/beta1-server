@@ -1467,9 +1467,10 @@ pub struct Navire {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 7200.0))]
     pub chargement: f64,
-    /// Engin de débarquement : stocks qu'il porte d'un navire à la grève (kg).
+    /// Stocks qu'il porte au plus dans ses cales (kg) : d'un port à l'autre (D-03) ou, pour un engin de
+    /// débarquement, d'un navire à la grève. Absent : aucun.
     #[serde(default)]
-    #[schemars(range(min = 0.0, max = 1000000.0))]
+    #[schemars(range(min = 0.0, max = 100000000.0))]
     pub charge: f64,
     /// Pont d'envol : des hélicoptères s'y posent et s'y ravitaillent.
     #[serde(default)]
@@ -1505,9 +1506,9 @@ impl Navire {
         borne("largeur", self.largeur, 1.0, 80.0, erreurs);
         borne("portee_bruit", self.portee_bruit, 0.0, 50000.0, erreurs);
         borne("chargement", self.chargement, 0.0, 7200.0, erreurs);
-        borne("charge", self.charge, 0.0, 1_000_000.0, erreurs);
-        if !self.embarcation && (self.chargement > 0.0 || self.charge > 0.0) {
-            erreurs.push("chargement et charge : pour un engin de débarquement seulement (embarcation = true)".into());
+        borne("charge", self.charge, 0.0, 100_000_000.0, erreurs);
+        if !self.embarcation && self.chargement > 0.0 {
+            erreurs.push("chargement : pour un engin de débarquement seulement (embarcation = true)".into());
         }
         if let Some(p) = &self.pont {
             borne("pont.hauteur", p.hauteur, 1.0, 40.0, erreurs);

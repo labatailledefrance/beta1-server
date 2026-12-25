@@ -59,6 +59,7 @@ pub mod traitement;
 
 pub use conteneurs::Conteneur;
 pub use emballage::{Emballe, Parts};
+pub use lieux::disponibles;
 pub use traitement::{Incineres, Traites};
 
 /// Rayon où un véhicule logistique à l'arrêt ravitaille ceux qui l'entourent (m).
@@ -250,7 +251,7 @@ fn quantite(liste: &[(IdRessource, f32)], r: IdRessource) -> f32 {
 }
 
 /// Ajoute `q` de `r` à une liste triée.
-fn ajouter(liste: &mut Vec<(IdRessource, f32)>, r: IdRessource, q: f32) {
+pub fn ajouter(liste: &mut Vec<(IdRessource, f32)>, r: IdRessource, q: f32) {
     match liste.binary_search_by_key(&r, |x| x.0) {
         Ok(k) => liste[k].1 += q,
         Err(k) => liste.insert(k, (r, q)),
@@ -282,6 +283,8 @@ pub enum Demandeur {
     Lieu(u32),
     /// La production d'une usine ou d'une raffinerie (A-09), par son indice dans les lieux : après ses groupes.
     Usine(u32),
+    /// Un navire qui charge du fret au port (D-03), par son numéro : après tous les autres, il prend ce qui reste.
+    Navire(u32),
 }
 
 /// Demande d'une ressource (phase Logistique, avant [`Service`]).
@@ -380,6 +383,11 @@ pub struct StocksDeLieu {
     pub stocks: Vec<(IdRessource, f32)>,
 }
 
+/// Les dépôts sont ouverts, fermés et à leur place pour ce tick (phase Logistique) : qui lit leurs stocks avant le
+/// [`Service`] se range après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DepotsPrets;
+
 /// Service des demandes : les demandeurs se rangent avant, les livraisons se lisent après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Service;
@@ -436,9 +444,12 @@ impl Plugin for LogistiquePlugin {
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
             .add_systems(
                 FixedUpdate,
-                (ouvrir_soutes, suivre_navires).chain().in_set(Phase::Logistique).before(ouvrir_lieux),
+                (ouvrir_soutes, suivre_navires, ouvrir_lieux, deposer_fret)
+                    .chain()
+                    .in_set(Phase::Logistique)
+                    .in_set(DepotsPrets)
+                    .before(Service),
             )
-            .add_systems(FixedUpdate, ouvrir_lieux.in_set(Phase::Logistique).before(Service))
             .add_systems(FixedUpdate, servir.in_set(Phase::Logistique).in_set(Service))
             .add_systems(
                 FixedUpdate,
@@ -452,7 +463,6 @@ impl Plugin for LogistiquePlugin {
                 FixedUpdate,
                 deposer_corps.in_set(Phase::Logistique).after(emballage::transvaser).after(crate::corps::Ramassage),
             )
-            .add_systems(FixedUpdate, deposer_fret.in_set(Phase::Logistique).after(ouvrir_lieux).before(Service))
             .init_resource::<Incineres>()
             .add_systems(
                 FixedUpdate,

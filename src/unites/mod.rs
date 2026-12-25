@@ -1008,6 +1008,7 @@ fn appliquer_ordres(
                 | Consigne::Rattacher { .. }
                 | Consigne::NavetteLargage { .. }
                 | Consigne::Transborder { .. }
+                | Consigne::Fret(_)
                 | Consigne::Eteindre { .. }
                 | Consigne::Installer { .. }
                 | Consigne::Mobiliser { .. }

@@ -5,3 +5,8 @@ categorie = "ports"
 rayon = 500.0
 garnison = 10
 regiments = ["gtm-519", "gtm-520", "gtm-521"]
+
+# On y décharge à la main, d'un canot à l'autre : dix fois moins vite que dans un grand port (hypothèse, D-06).
+[lieu.escale]
+portee = 3000.0
+debit = 36.0

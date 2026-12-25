@@ -18,8 +18,6 @@ parametres! {
         rayon: [50.0, 3000.0],
         /// Colons qu'un navire débarque par minute.
         debit: [1.0, 10000.0],
-        /// Distance d'un port repris où un navire débarque ses colons (m).
-        rayon_port: [100.0, 20000.0],
         /// Vitesse de marche jusqu'au logement (m/s).
         marche: [0.1, 10.0],
         /// Longueur d'un trajet par rapport à la ligne droite.
@@ -54,7 +52,6 @@ impl Colons {
             surface: p.surface as f32,
             rayon: p.rayon as f32,
             debit: p.debit as f32,
-            rayon_port: p.rayon_port as f32,
             marche: p.marche as f32,
             detour: p.detour as f32,
             privation: p.privation as f32,

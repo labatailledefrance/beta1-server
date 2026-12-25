@@ -16,7 +16,7 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{Colis, Fret};
 use beta1_common::geo::Pos;
-use beta1_common::protocol::{ActionVue, EtapeNavette, GenreAction, TICKS_PER_SECOND, ZoneActive};
+use beta1_common::protocol::{ActionVue, EtapeNavette, EtatFret, GenreAction, TICKS_PER_SECOND, ZoneActive};
 
 use crate::aeronefs::navette::{EtapeRotation, NavetteLargage};
 use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Vol};
@@ -25,6 +25,7 @@ use crate::catalogue::{Catalogue, IdRessource};
 use crate::constructions::RAYON_ZONE;
 use crate::corps::Corps;
 use crate::logistique::{Cargaison, Depot, Traites, conteneurs};
+use crate::navires::fret::LiaisonFret;
 use crate::navires::{Cale, Nage, Navire, OrdreNavire};
 use crate::sante::{Blessure, Sante};
 use crate::unites::combat::Feu;
@@ -247,6 +248,23 @@ type VueAeronef = (
     &'static Emport,
 );
 
+/// Un navire qui charge ou décharge du fret dans un port (D-03) : ses cales pleines, ou vidées.
+fn au_port(
+    catalogue: &Catalogue,
+    suivi: &mut Suivi,
+    t: u64,
+    (n, cale, fret): (&Navire, &Cale, &LiaisonFret),
+) -> Option<(GenreAction, u8)> {
+    let v = fret.0.as_ref().filter(|v| v.etat == EtatFret::AuPort)?;
+    let masse = cale.masse(catalogue);
+    if v.decharge {
+        let part = suivi.avancement(t, GenreAction::Dechargement, u64::from(n.numero), 0, masse);
+        return Some((GenreAction::Dechargement, part));
+    }
+    let pleine = catalogue.navire(n.genre)?.charge;
+    Some((GenreAction::Chargement, part(pleine - masse, pleine)))
+}
+
 /// Relève les actions en cours, deux fois par seconde.
 #[allow(clippy::too_many_arguments)]
 fn observer(
@@ -256,7 +274,7 @@ fn observer(
     (reparations, avaries): (Res<Reparations>, Res<Avaries>),
     unites: Query<VueUnite>,
     aeronefs: Query<VueAeronef>,
-    navires: Query<(&Navire, &Nage, &OrdreNavire, &Cale)>,
+    navires: Query<(&Navire, &Nage, &OrdreNavire, &Cale, &LiaisonFret)>,
     a_bord: Query<&ABord>,
     depots: Query<&Depot>,
     mut suivi: Local<Suivi>,
@@ -345,13 +363,16 @@ fn observer(
 
     // Engins de débarquement : ce qu'ils ont à bord n'est compté que s'il y a une navette.
     let mut bords: BTreeMap<u32, u32> = BTreeMap::new();
-    if navires.iter().any(|(_, _, o, _)| matches!(o, OrdreNavire::Navette(_))) {
+    if navires.iter().any(|(_, _, o, ..)| matches!(o, OrdreNavire::Navette(_))) {
         for b in &a_bord {
             *bords.entry(b.vehicule).or_insert(0) += 1;
         }
     }
-    for (n, nage, ordre, cale) in &navires {
+    for (n, nage, ordre, cale, fret) in &navires {
         use GenreAction::*;
+        if let Some((genre, part)) = au_port(&catalogue, &mut suivi, t, (n, cale, fret)) {
+            actions.push((nage.pos, ActionVue { numero: n.numero, genre, part }));
+        }
         let OrdreNavire::Navette(x) = ordre else { continue };
         let (genre, part) = match x.etape {
             EtapeNavette::Chargement => {

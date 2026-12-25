@@ -50,7 +50,7 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{Echelon, GroupeInitial, IdFormation, IdRegiment, Scenario};
 use beta1_common::geo::Pos;
-use beta1_common::protocol::{Consigne, FormationVue, Plages};
+use beta1_common::protocol::{Consigne, FormationVue, Liaison, Plages};
 
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
@@ -201,7 +201,7 @@ pub fn durable(c: &Consigne) -> bool {
         | Consigne::Transborder { .. }
         | Consigne::Eteindre { .. }
         | Consigne::Parcourir(_) => true,
-        Consigne::Charger { navette, .. } => *navette,
+        Consigne::Charger { navette, .. } | Consigne::Fret(Liaison { navette, .. }) => *navette,
         Consigne::Embarquer { .. }
         | Consigne::Debarquer
         | Consigne::Frapper { .. }

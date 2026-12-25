@@ -18,8 +18,8 @@ use beta1_common::emprise::Emprise;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::RefPiste;
 use beta1_common::protocol::{
-    Consigne, Destination, EtapeNavette, EtatPoche, Forme, Parcours, Patrouille, PhaseVol, Plages, ZonePose,
-    ecrire_consigne, lire_consigne,
+    Consigne, Destination, EtapeNavette, EtatFret, EtatPoche, Forme, Liaison, Parcours, Patrouille, PhaseVol, Plages,
+    ZonePose, ecrire_consigne, lire_consigne,
 };
 
 /// Un type qui s'écrit dans un instantané et s'y relit à l'identique.
@@ -301,6 +301,28 @@ impl Sauver for Consigne {
 }
 
 sauver_struct!(Parcours { points, boucle });
+
+/// Liaison de fret d'un navire (D-03) : l'encodage du protocole, celui de son ordre.
+impl Sauver for Liaison {
+    fn ecrire(&self, w: &mut Writer) {
+        ecrire_consigne(w, &Consigne::Fret(self.clone()));
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        match lire_consigne(r)? {
+            Consigne::Fret(liaison) => Ok(liaison),
+            _ => Err(Invalid),
+        }
+    }
+}
+
+impl Sauver for EtatFret {
+    fn ecrire(&self, w: &mut Writer) {
+        w.u8(*self as u8);
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        EtatFret::TOUS.get(usize::from(r.u8()?)).copied().ok_or(Invalid)
+    }
+}
 
 impl Sauver for Colis {
     fn ecrire(&self, w: &mut Writer) {

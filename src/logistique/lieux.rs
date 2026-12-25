@@ -1,11 +1,14 @@
-//! Dépôts des lieux (LOCATIONS) que le scénario n'a pas dotés : ils s'ouvrent avec le premier stock qui y est
-//! laissé ([`StocksDeLieu`]).
+//! Dépôts des lieux (LOCATIONS) : ceux que le scénario n'a pas dotés s'ouvrent avec le premier stock qui y est
+//! laissé ([`StocksDeLieu`]) ; ce qu'il y a dans une emprise ([`disponibles`]).
 
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
-use super::{Depot, ProchainDepot, StocksDeLieu};
+use beta1_common::catalogue::IdRessource;
+use beta1_common::geo::Pos;
+
+use super::{Depot, ProchainDepot, StocksDeLieu, VIDE};
 use crate::catalogue::Catalogue;
 use crate::lieux::Lieux;
 
@@ -40,4 +43,17 @@ pub(super) fn deposer(
         nouveaux.insert(x.lieu, Depot { lieu: Some(x.lieu), ..d });
     }
     commands.spawn_batch(nouveaux.into_values());
+}
+
+/// Ce que distribuent ensemble les dépôts où l'on puise depuis `p`, ceux à moins de `portee` compris
+/// ([`super::Demande::portee`]) ; ni la soute d'un navire, ni ce qui est sur palettes.
+pub fn disponibles<'a>(depots: impl Iterator<Item = &'a Depot>, p: Pos, portee: f32) -> BTreeMap<IdRessource, f32> {
+    let mut total = BTreeMap::new();
+    let ici = |d: &&Depot| d.libre && d.navire.is_none() && d.pos.distance(p) <= d.rayon.max(portee);
+    for (r, q) in depots.filter(ici).flat_map(Depot::disponibles) {
+        if q > VIDE {
+            *total.entry(r).or_insert(0.0) += q;
+        }
+    }
+    total
 }

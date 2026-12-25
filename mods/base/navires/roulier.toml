@@ -13,4 +13,6 @@ largeur = 27.0
 passagers = 1200
 vehicules = 250
 portee_bruit = 3000.0
+# Port en lourd d'un roulier de ce gabarit.
+charge = 7000000.0
 modele = "roulier"

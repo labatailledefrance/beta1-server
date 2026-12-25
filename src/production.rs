@@ -142,6 +142,10 @@ impl Ports {
     }
 }
 
+/// Demandes des sites (phase Logistique, avant [`Service`]), après celles des colons.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DemandesDesSites;
+
 /// Plugin de la production.
 pub struct ProductionPlugin;
 
@@ -156,7 +160,10 @@ impl Plugin for ProductionPlugin {
         app.insert_resource(production)
             .insert_resource(ports)
             .add_systems(FixedUpdate, choisir.in_set(Phase::Entrees).after(ReceptionOrdres))
-            .add_systems(FixedUpdate, demander.in_set(Phase::Logistique).after(crate::colons::Vie).before(Service))
+            .add_systems(
+                FixedUpdate,
+                demander.in_set(Phase::Logistique).in_set(DemandesDesSites).after(crate::colons::Vie).before(Service),
+            )
             .add_systems(
                 FixedUpdate,
                 (produire.before(MiseEnMarche), livrer)

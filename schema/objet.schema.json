@@ -2251,6 +2251,31 @@
         "gabarit"
       ]
     },
+    "Escale": {
+      "description": "Escale d'un port : ce qu'un navire peut y faire, mouillé devant.",
+      "type": "object",
+      "properties": {
+        "debit": {
+          "description": "Fret que ses dockers chargent ou déchargent, par navire (t/h).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 1.0
+        },
+        "portee": {
+          "description": "Distance du lieu où un navire mouille au plus (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 20000.0,
+          "minimum": 100.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "portee",
+        "debit"
+      ]
+    },
     "Essence": {
       "description": "Essence d'arbre : ses modèles, et le souffle qui l'abat.",
       "type": "object",
@@ -3456,6 +3481,17 @@
           "description": "Catégorie de ses lieux (nom de `beta1_common::lieux::CATEGORIES` : `ports`, `aerien`…).",
           "type": "string"
         },
+        "escale": {
+          "description": "C'est un port : les navires y font escale (D-03). Absent : aucun n'y vient.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Escale"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "garnison": {
           "description": "Garnison : au moins ce nombre de personnes aptes dans l'emprise.",
           "type": "integer",
@@ -3982,11 +4018,11 @@
       "type": "object",
       "properties": {
         "charge": {
-          "description": "Engin de débarquement : stocks qu'il porte d'un navire à la grève (kg).",
+          "description": "Stocks qu'il porte au plus dans ses cales (kg) : d'un port à l'autre (D-03) ou, pour un engin de\ndébarquement, d'un navire à la grève. Absent : aucun.",
           "type": "number",
           "format": "double",
           "default": 0.0,
-          "maximum": 1000000.0,
+          "maximum": 100000000.0,
           "minimum": 0.0
         },
         "chargement": {
@@ -4358,13 +4394,6 @@
           "maximum": 3000.0,
           "minimum": 50.0
         },
-        "rayon_port": {
-          "description": "Distance d'un port repris où un navire débarque ses colons (m).",
-          "type": "number",
-          "format": "double",
-          "maximum": 20000.0,
-          "minimum": 100.0
-        },
         "repas": {
           "description": "Vivres mangés quand la faim passe `seuil_vivres` (objet `sante`), dans l'unité de la ressource.",
           "type": "number",
@@ -4393,7 +4422,6 @@
         "surface",
         "rayon",
         "debit",
-        "rayon_port",
         "marche",
         "detour",
         "privation",

@@ -259,6 +259,18 @@ impl Monde {
                 self.tick = self.tick.max(tick);
                 println!("{} {} lieux gardés", self.entete(), lieux.len());
             }
+            ServerMessage::Cales { tick, navires } => {
+                self.tick = self.tick.max(tick);
+                for n in &navires {
+                    let etat = n.liaison.as_ref().map(|l| (l.decharge, l.etat));
+                    println!(
+                        "{} navire {} : {} ressources à bord, fret {etat:?}",
+                        self.entete(),
+                        n.numero,
+                        n.lots.len()
+                    );
+                }
+            }
             ServerMessage::Production { tick, sites } => {
                 self.tick = self.tick.max(tick);
                 for s in &sites {

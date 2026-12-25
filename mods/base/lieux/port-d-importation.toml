@@ -14,3 +14,9 @@ regiments = ["gtm-519", "gtm-520", "gtm-521"]
 [lieu.arrivages]
 periode = 14.0
 stocks = { "acier" = 100000.0, "cuivre" = 20000.0, "petrole-brut" = 2000000.0, "plomb" = 20000.0, "produits-chimiques-et-electronique" = 50000.0 }
+
+# Un navire mouille devant le port, ses embarcations et les chalands du port font la navette. Débit d'un port équipé :
+# hypothèse (D-06).
+[lieu.escale]
+portee = 3000.0
+debit = 360.0
