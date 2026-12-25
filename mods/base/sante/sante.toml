@@ -32,6 +32,7 @@ moral_combat_par_heure = 0.04
 moral_besoins_par_heure = 0.05
 seuil_besoins = 0.7
 moral_perte_ami = 0.05
+moral_perte_civil = 0.01
 moral_perte_chef = 0.15
 moral_corps_par_heure = 0.06
 rayon_pertes = 100.0

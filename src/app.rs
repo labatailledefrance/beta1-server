@@ -598,7 +598,12 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
             crate::arbres::ArbresPlugin,
         ),
         ConstructionsPlugin,
-        (CorpsPlugin, crate::colons::ColonsPlugin, crate::colonisation::ColonisationPlugin),
+        (
+            CorpsPlugin,
+            crate::colons::ColonsPlugin,
+            crate::colonisation::ColonisationPlugin,
+            crate::poches::PochesPlugin,
+        ),
         // Le contrôle après les zombies : leurs compteurs de départ.
         (
             crate::sante::SantePlugin,

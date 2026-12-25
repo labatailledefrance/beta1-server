@@ -31,6 +31,7 @@ mod gravats;
 mod inventaire;
 mod marquage;
 mod ouvrages;
+mod poches;
 mod sante;
 mod styles;
 mod vehicules;
@@ -52,6 +53,7 @@ pub use gravats::Gravats;
 pub use inventaire::{Contenance, Inventaire};
 pub use marquage::Marquage;
 pub use ouvrages::Ouvrage;
+pub use poches::{PochePosee, SitePose};
 pub use sante::{ParametresSante, RessourcesSante, Sante};
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
 pub use vehicules::{Blindage, Vehicule};
@@ -505,6 +507,12 @@ pub struct Scenario {
     /// SNLE en patrouille (G-05) : invisibles, ils ne font que tirer leurs missiles.
     #[serde(default)]
     pub snle: Vec<SnlePose>,
+    /// Bases avancées montrées sur la carte (C-02).
+    #[serde(default)]
+    pub fob: Vec<SitePose>,
+    /// Poches de survivants (A-10), montrées sur la carte.
+    #[serde(default)]
+    pub poches: Vec<PochePosee>,
 }
 
 /// SNLE en patrouille au départ : invisible, sans besoins logistiques.
@@ -869,9 +877,8 @@ impl Scenario {
                 erreurs.push(format!("{nom} : {total} tiles, plus de {MAX_TILES_ACTIVES}"));
             }
         }
-        let cote = f64::from(beta1_common::geo::ZONE_STRIDE) * 1000.0;
         for (k, g) in self.groupes.iter().enumerate() {
-            if !(0.0..cote).contains(&g.x) || !(-2.0e7..=2.0e7).contains(&g.y) {
+            if hors_zone(g.x, g.y) {
                 erreurs.push(format!("groupes[{k}] : position hors de la zone"));
             }
             if g.membres.is_empty() {
@@ -881,27 +888,27 @@ impl Scenario {
             borne(&format!("groupes[{k}].cap"), g.cap, 0.0, 360.0, erreurs);
         }
         for (k, f) in self.formations.iter().enumerate() {
-            if !(0.0..cote).contains(&f.x) || !(-2.0e7..=2.0e7).contains(&f.y) {
+            if hors_zone(f.x, f.y) {
                 erreurs.push(format!("formations[{k}] : position hors de la zone"));
             }
             borne(&format!("formations[{k}].rayon_degage"), f.rayon_degage, 0.0, 1000.0, erreurs);
             borne(&format!("formations[{k}].cap"), f.cap, 0.0, 360.0, erreurs);
         }
         for (k, a) in self.aeronefs.iter().enumerate() {
-            if !(0.0..cote).contains(&a.x) || !(-2.0e7..=2.0e7).contains(&a.y) {
+            if hors_zone(a.x, a.y) {
                 erreurs.push(format!("aeronefs[{k}] : position hors de la zone"));
             }
             borne(&format!("aeronefs[{k}].carburant"), a.carburant, 0.0, 1.0, erreurs);
             borne(&format!("aeronefs[{k}].cap"), a.cap, 0.0, 360.0, erreurs);
         }
         for (k, c) in self.constructions.iter().enumerate() {
-            if !(0.0..cote).contains(&c.x) || !(-2.0e7..=2.0e7).contains(&c.y) {
+            if hors_zone(c.x, c.y) {
                 erreurs.push(format!("constructions[{k}] : position hors de la zone"));
             }
             borne(&format!("constructions[{k}].cap"), c.cap, 0.0, 360.0, erreurs);
         }
         for (k, d) in self.depots.iter().enumerate() {
-            if !(0.0..cote).contains(&d.x) || !(-2.0e7..=2.0e7).contains(&d.y) {
+            if hors_zone(d.x, d.y) {
                 erreurs.push(format!("depots[{k}] : position hors de la zone"));
             }
             borne(&format!("depots[{k}].rayon"), d.rayon, 0.0, 5000.0, erreurs);
@@ -921,7 +928,13 @@ impl Scenario {
             borne(&format!("stocks_lieux[{k}].rayon"), x.rayon, 0.0, 5000.0, erreurs);
             verifier_stocks(&format!("stocks_lieux[{k}]"), &x.stocks, erreurs);
         }
+        poches::verifier(&self.fob, &self.poches, erreurs);
     }
+}
+
+/// Un point (m vers l'est, m vers le nord) est hors de la projection d'une zone.
+fn hors_zone(x: f64, y: f64) -> bool {
+    !(0.0..f64::from(beta1_common::geo::ZONE_STRIDE) * 1000.0).contains(&x) || !(-2.0e7..=2.0e7).contains(&y)
 }
 
 /// Stocks d'un dépôt : ressources nommées, quantités dans [0, 1e9].

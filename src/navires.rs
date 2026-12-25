@@ -221,15 +221,6 @@ pub struct MiseATerre {
     pub unite: u32,
 }
 
-/// Des stocks débarqués sur la grève (phase Logistique) : la logistique en fait un dépôt au sol.
-#[derive(Message, Debug, Clone, PartialEq)]
-pub struct StocksATerre {
-    /// Où.
-    pub pos: Pos,
-    /// (ressource, quantité), ressources strictement croissantes.
-    pub stocks: Vec<(IdRessource, f32)>,
-}
-
 crate::etat::format::sauver_struct!(Navire { numero, genre, rang });
 crate::etat::format::sauver_struct!(Cale { stocks });
 crate::etat::format::sauver_struct!(Appareiller { navire, but });
@@ -323,7 +314,6 @@ impl Plugin for NaviresPlugin {
             .insert_resource(numeros)
             .add_message::<Transborde>()
             .add_message::<MiseATerre>()
-            .add_message::<StocksATerre>()
             .add_systems(
                 FixedUpdate,
                 (appareiller, appliquer_ordres).chain().in_set(Phase::Entrees).after(ReceptionOrdres),
@@ -345,7 +335,8 @@ impl Plugin for NaviresPlugin {
                     .chain()
                     .in_set(Phase::Logistique)
                     .in_set(Debarquements)
-                    .before(SoutesAeronefs),
+                    .before(SoutesAeronefs)
+                    .before(crate::logistique::Service),
             );
     }
 }

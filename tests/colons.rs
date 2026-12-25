@@ -1,5 +1,5 @@
 //! Colons (A-14, A-15) : du navire au logement, la mairie de leur commune, l'incendie, la chute d'une
-//! colonie zombie par zombie ; déterminisme et reprise.
+//! colonie zombie par zombie ; les poches de survivants (A-10) ; déterminisme et reprise.
 
 mod commun;
 
@@ -9,7 +9,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, GenreAlerte};
+use beta1_common::protocol::{Consigne, EtatPoche, GenreAlerte};
 use beta1_server::app::{self, Monde, Tick, secondes};
 use beta1_server::batiments::{BatimentPerdu, BatimentsTile, FeuxBatiments};
 use beta1_server::catalogue::{self, Catalogue};
@@ -20,6 +20,7 @@ use beta1_server::determinisme::StateHash;
 use beta1_server::logistique::Depot;
 use beta1_server::meteo::Horloge;
 use beta1_server::navires::Navire;
+use beta1_server::poches::Poches;
 use beta1_server::tiles::terrain::case;
 use beta1_server::tiles::{Donnees, Publication, TilesActives};
 use beta1_server::unites::OrdreJoueur;
@@ -54,8 +55,8 @@ fn porte(maison: usize) -> Pos {
     en(x + 5.0, y - 1.0)
 }
 
-/// Le mod `base`, et un scénario sans zombie : un ferry et ses colons, à 1 km au sud de la tile.
-fn catalogue() -> Catalogue {
+/// Le mod `base`, et un scénario sans zombie : un ferry et ses colons, à 1 km au sud de la tile, et `plus`.
+fn catalogue(plus: &str) -> Catalogue {
     let d = commun::dossier();
     std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
     std::fs::create_dir_all(d.join("essai-colons/scenarios")).unwrap();
@@ -79,7 +80,7 @@ x = 146500.0
 y = 6835800.0
 type = "ferry"
 colons = {A_BORD}
-"#
+{plus}"#
         ),
     )
     .unwrap();
@@ -92,11 +93,16 @@ fn placer(a: &mut App) {
 }
 
 fn monde(threads: usize) -> App {
+    monde_avec(threads, "")
+}
+
+/// Le même, `plus` ajouté au scénario.
+fn monde_avec(threads: usize, plus: &str) -> App {
     let d = commun::dossier();
     commun::publication_de(&d, &[&[T]], |t| commun::tile_village(t, &MAISONS, COMMUNE));
     commun::ecrire_lieux(&d, "ports", &[en(0.0, -470.0)]);
     let p = Arc::new(Publication::ouvrir(&d, 4).unwrap());
-    let mut a = app::app(Monde::new(catalogue(), Some(p), "officiel").unwrap(), threads, false);
+    let mut a = app::app(Monde::new(catalogue(plus), Some(p), "officiel").unwrap(), threads, false);
     placer(&mut a);
     app::avancer_de(&mut a, 40);
     a
@@ -298,11 +304,66 @@ fn incendie_puis_effondrement() {
     assert_eq!(a.world().resource::<Corps>().alentour(porte(1), 5.0), 5);
 }
 
+/// Une poche de `n` survivants dans la troisième maison, avec 100 L d'eau et `vivres` kg de vivres.
+fn poche(n: u32, vivres: f32) -> String {
+    let (x, y) = (146_585.0, 6_837_205.0);
+    format!(
+        "[[scenario.poches]]\nzone = \"LAMB93\"\nx = {x:?}\ny = {y:?}\nnom = \"Le fort\"\nbatiment = {}\n\
+         survivants = {n}\nstocks = {{ \"vivres-frais-et-en-vrac\" = {vivres:?}, \"eau-potable\" = 100.0 }}\n",
+        MAISONS[2].0
+    )
+}
+
+fn etat_de_la_poche(a: &App) -> (EtatPoche, u16) {
+    let p = &a.world().resource::<Poches>().liste[0];
+    (p.etat, p.survivants)
+}
+
+/// Des soldats à la porte d'un lieu sans zombie : les survivants deviennent des colons de leur maison, et ce
+/// qu'ils n'ont pas mangé est laissé devant.
+#[test]
+fn une_poche_secourue() {
+    let soldats = "[[scenario.groupes]]\nzone = \"LAMB93\"\nx = 146585.0\ny = 6837190.0\nmembres = [\"fusilier\"]\n";
+    let mut a = monde_avec(2, &format!("{}{soldats}", poche(4, 50.0)));
+    app::avancer_de(&mut a, secondes(3));
+    assert_eq!(etat_de_la_poche(&a), (EtatPoche::Secourue, 4));
+    assert_eq!(presents(&a, 2), 4);
+    let vivres = a.world().resource::<Catalogue>().id_ressource("vivres-frais-et-en-vrac").unwrap();
+    let mut q = a.world_mut().query::<&Depot>();
+    let d = q.iter(a.world()).find(|d| d.sol).unwrap();
+    assert!(d.pos.distance(porte(2)) < 5.0 && (d.quantite(vivres) - 50.0).abs() < 0.1, "{d:?}");
+    assert!(!commun::alertes(&a).contains(&(0, GenreAlerte::PocheABout)));
+}
+
+/// Personne ne vient : l'alerte est donnée, puis, à bout de stock, ils sortent ; le bâtiment perdu, il n'y a
+/// plus de poche.
+#[test]
+fn une_poche_a_bout_de_stock() {
+    // 20 g de vivres à quatre : 214 s à 0,084 kg par heure et par personne.
+    let mut a = monde_avec(2, &poche(4, 0.02));
+    app::avancer_de(&mut a, secondes(3));
+    assert_eq!(etat_de_la_poche(&a), (EtatPoche::Tient, 4));
+    assert_eq!(effectifs(&a), [0, 0, 0], "personne n'est simulé tant que la porte est close");
+    assert!(commun::alertes(&a).contains(&(0, GenreAlerte::PocheABout)));
+    let jusqu_au = a.world().resource::<Poches>().liste[0].jusqu_au;
+    assert!((secondes(210)..secondes(220)).contains(&jusqu_au), "{jusqu_au}");
+    jusqu_a(&mut a, 220, "sortie", |a| etat_de_la_poche(a).0 == EtatPoche::Sortie);
+    assert!(tick(&a) >= jusqu_au);
+    app::avancer_de(&mut a, secondes(2));
+    assert_eq!((presents(&a, 2), etat_de_la_poche(&a).1), (4, 4));
+    assert!(!commun::alertes(&a).contains(&(0, GenreAlerte::PocheABout)));
+    let centre = porte(2).offset([0.0, 6.0]);
+    a.world_mut().write_message(BatimentPerdu { tile: T, batiment: cle(2).1, centre, rayon: 7.0, effondre: true });
+    app::avancer_de(&mut a, secondes(2));
+    assert_eq!(etat_de_la_poche(&a), (EtatPoche::Perdue, 0));
+}
+
 /// Même hash à 1 et 16 threads, et après la reprise d'un instantané pris en pleine chute.
 #[test]
 fn meme_hash_et_reprise() {
     let vivre = |threads| {
-        let mut a = monde(threads);
+        // Une poche dans la troisième maison, qui sort après la reprise.
+        let mut a = monde_avec(threads, &poche(4, 0.002));
         installer(&mut a, 0, 5);
         installer(&mut a, 3, 4);
         let (n, _) = navire(&mut a);
@@ -317,7 +378,7 @@ fn meme_hash_et_reprise() {
     assert_eq!(a.world().resource::<StateHash>().0, b.world().resource::<StateHash>().0);
     let [presents, _, mordus] = effectifs(&a);
     assert!(presents > 0 && presents + mordus < 9, "en pleine chute : {presents} et {mordus}");
-    let mut m = Monde::new(catalogue(), a.world().resource::<Donnees>().0.clone(), "officiel").unwrap();
+    let mut m = Monde::new(catalogue(&poche(4, 0.002)), a.world().resource::<Donnees>().0.clone(), "officiel").unwrap();
     m.reprise = Some(commun::instantane(&mut a));
     let mut c = app::app(m, 2, false);
     app::verifier(&mut c).unwrap();

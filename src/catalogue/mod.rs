@@ -26,6 +26,7 @@ pub mod mods;
 pub mod objets;
 mod plans;
 mod regles;
+mod scenario;
 mod vehicules;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -628,11 +629,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 match aeronefs.binary_search_by(|t| t.id.as_str().cmp(&a.genre)) {
                     Ok(i) => {
                         let champ = format!("aeronefs[{k}].cargaison");
-                        let cargaison: Vec<(IdRessource, f32)> = a
-                            .cargaison
-                            .iter()
-                            .filter_map(|(r, &q)| ressource(r, &champ, &lu.chemin, &mut erreurs).map(|x| (x, q as f32)))
-                            .collect();
+                        let cargaison =
+                            scenario::quantites((&ressources, &lu.chemin), &a.cargaison, &champ, &mut erreurs);
                         let t = &aeronefs[i];
                         let chargement = match &a.chargement {
                             None => Some(0),
@@ -684,38 +682,17 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     Err(_) => erreurs.ajouter(&lu.chemin, format!("aeronefs[{k}] : aucun aéronef « {} »", a.genre)),
                 }
             }
-            let mut depots = Vec::with_capacity(s.depots.len());
-            for (k, d) in s.depots.iter().enumerate() {
-                let champ = format!("depots[{k}].stocks");
-                let stocks: Vec<(IdRessource, f32)> = d
-                    .stocks
-                    .iter()
-                    .filter_map(|(r, &q)| ressource(r, &champ, &lu.chemin, &mut erreurs).map(|x| (x, q as f32)))
-                    .collect();
-                depots.push(DepotInitial { position: position(d.zone, d.x, d.y), rayon: d.rayon as f32, stocks });
-            }
-            let mut stocks_lieux: Vec<StocksLieux> = Vec::with_capacity(s.stocks_lieux.len());
-            for (k, x) in s.stocks_lieux.iter().enumerate() {
-                let Some(categorie) = beta1_common::lieux::CATEGORIES.iter().position(|c| *c == x.categorie) else {
-                    continue;
-                };
-                let champ = format!("stocks_lieux[{k}].stocks");
-                let stocks: Vec<(IdRessource, f32)> = x
-                    .stocks
-                    .iter()
-                    .filter_map(|(r, &q)| ressource(r, &champ, &lu.chemin, &mut erreurs).map(|y| (y, q as f32)))
-                    .collect();
-                stocks_lieux.push(StocksLieux { categorie: categorie as u8, rayon: x.rayon as f32, stocks });
-            }
-            stocks_lieux.sort_by_key(|x| x.categorie);
             let mut sc = compiler_scenario(id, s, IdZombie(z as u16), groupes);
             sc.formations = posees_formations;
             sc.aeronefs = places;
             sc.navires = flotte;
-            sc.depots = depots;
-            sc.constructions = constructions_initiales(s, &constructions, &lu.chemin, &mut erreurs);
-            sc.stocks_lieux = stocks_lieux;
-            sc.snle = snle_initiaux(s, &bombes, &lu.chemin, &mut erreurs);
+            let nommes = scenario::Contexte {
+                ressources: &ressources,
+                constructions: &constructions,
+                bombes: &bombes,
+                chemin: &lu.chemin,
+            };
+            scenario::completer(&mut sc, s, &nommes, &mut erreurs);
             scenarios.push(sc);
         }
     }
@@ -759,54 +736,6 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         textes,
     };
     assembler(contenu, affichage, racine)
-}
-
-/// Constructions déjà bâties d'un scénario (G-06).
-fn constructions_initiales(
-    s: &objets::Scenario,
-    constructions: &[TypeConstruction],
-    chemin: &Path,
-    erreurs: &mut Erreurs,
-) -> Vec<ConstructionInitiale> {
-    let mut posees = Vec::with_capacity(s.constructions.len());
-    for (k, c) in s.constructions.iter().enumerate() {
-        match constructions.binary_search_by(|t| t.id.as_str().cmp(&c.genre)) {
-            Ok(i) if c.niveau < constructions[i].niveaux => posees.push(ConstructionInitiale {
-                genre: IdConstruction(i as u16),
-                position: position(c.zone, c.x, c.y),
-                cap: cap_scenario(c.cap),
-                niveau: c.niveau,
-            }),
-            Ok(i) => erreurs.ajouter(
-                chemin,
-                format!(
-                    "constructions[{k}] : niveau {} pour « {} », qui a {} niveau(x)",
-                    c.niveau, c.genre, constructions[i].niveaux
-                ),
-            ),
-            Err(_) => erreurs.ajouter(chemin, format!("constructions[{k}] : aucune construction « {} »", c.genre)),
-        }
-    }
-    posees
-}
-
-/// SNLE en patrouille d'un scénario (G-05), chacun avec un missile balistique.
-fn snle_initiaux(s: &objets::Scenario, bombes: &[TypeBombe], chemin: &Path, erreurs: &mut Erreurs) -> Vec<SnleInitial> {
-    let mut posees = Vec::with_capacity(s.snle.len());
-    for (k, x) in s.snle.iter().enumerate() {
-        let missile = bombes
-            .binary_search_by(|b| b.id.as_str().cmp(&x.missile))
-            .ok()
-            .filter(|&i| bombes[i].nucleaire.as_ref().is_some_and(|n| n.balistique.is_some()));
-        match missile {
-            Some(i) => posees.push(SnleInitial { nom: x.nom.clone(), missile: IdBombe(i as u16), nombre: x.nombre }),
-            None => erreurs.ajouter(chemin, format!("snle[{k}] : « {} » n'est pas un missile balistique", x.missile)),
-        }
-    }
-    if posees.len() > beta1_common::catalogue::MAX_SNLE {
-        erreurs.ajouter(chemin, "plus de 8 SNLE");
-    }
-    posees
 }
 
 /// Catalogue des données compilées. Ce que la validation laisse passer, le décodage du client
@@ -1419,6 +1348,8 @@ fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie, grou
         constructions: Vec::new(),
         stocks_lieux: Vec::new(),
         snle: Vec::new(),
+        fob: Vec::new(),
+        poches: Vec::new(),
     }
 }
 

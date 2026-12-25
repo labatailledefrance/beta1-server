@@ -1,13 +1,13 @@
 //! Flotte d'un scénario (G-06) : ses navires, ce qu'ils portent, et ce qu'ils peuvent porter.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::catalogue::cap_scenario;
 
+use super::scenario::quantites;
 use super::{
-    Echelon, Erreurs, FormationInitiale, GroupeInitial, IdNavire, IdRessource, IdUnite, NavireInitial, TypeFormation,
-    TypeNavire, TypeRessource, TypeUnite, id_ressource, objets, position,
+    Echelon, Erreurs, FormationInitiale, GroupeInitial, IdNavire, IdUnite, NavireInitial, TypeFormation, TypeNavire,
+    TypeRessource, TypeUnite, objets, position,
 };
 
 /// Navires du scénario `s`, dans l'ordre, et le nom de chacun (vide s'il n'en a pas) ; un navire de type
@@ -44,8 +44,8 @@ pub(super) fn compiler<'a>(
             erreurs.ajouter(chemin, format!("navires[{k}] : nom « {nom} » en double"));
         }
         noms.push(nom);
-        let stocks = quantites(ressources, &n.stocks, &format!("navires[{k}].stocks"), chemin, erreurs);
-        let aviation = quantites(ressources, &n.aviation, &format!("navires[{k}].aviation"), chemin, erreurs);
+        let stocks = quantites((ressources, chemin), &n.stocks, &format!("navires[{k}].stocks"), erreurs);
+        let aviation = quantites((ressources, chemin), &n.aviation, &format!("navires[{k}].aviation"), erreurs);
         if !aviation.is_empty() && navires[i].pont.is_none() {
             erreurs.ajouter(chemin, format!("navires[{k}].aviation : « {} » n'a pas de pont d'envol", n.genre));
         }
@@ -62,25 +62,6 @@ pub(super) fn compiler<'a>(
         });
     }
     (flotte, noms)
-}
-
-/// Les quantités `liste` du champ `champ`, par ressource croissante.
-fn quantites(
-    ressources: &[TypeRessource],
-    liste: &BTreeMap<String, f64>,
-    champ: &str,
-    chemin: &Path,
-    erreurs: &mut Erreurs,
-) -> Vec<(IdRessource, f32)> {
-    for (r, q) in liste.iter().filter(|(_, q)| !(**q > 0.0 && q.is_finite())) {
-        erreurs.ajouter(chemin, format!("{champ}.{r} = {q} : quantité nulle ou négative"));
-    }
-    let mut v: Vec<(IdRessource, f32)> = liste
-        .iter()
-        .filter_map(|(r, &q)| id_ressource(ressources, r, champ, chemin, erreurs).map(|x| (x, q as f32)))
-        .collect();
-    v.sort_unstable_by_key(|x| x.0);
-    v
 }
 
 /// Navires du scénario qui portent plus que leur capacité au catalogue (soldats et

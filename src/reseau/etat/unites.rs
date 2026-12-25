@@ -27,7 +27,7 @@ use bevy::ecs::query::QueryItem;
 use bevy::prelude::*;
 
 use beta1_common::geo::Pos;
-use beta1_common::protocol::{ARMES_VUES, EtatVehicule, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet};
+use beta1_common::protocol::{ARMES_VUES, EtatVehicule, Tache, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, cap_octet};
 
 use super::super::Itineraires;
 use super::super::itineraires::{Cache, ItineraireInst};
@@ -36,7 +36,7 @@ use crate::catalogue::Catalogue;
 use crate::navigation::RouteMer;
 use crate::navires::{Navire, OrdreNavire};
 use crate::sante::Sante;
-use crate::unites::{Attelages, Feu, Intention, Mobile, Mordue, Ordre, Trajet, Unite};
+use crate::unites::{Attelages, Etape, Feu, Intention, Mobile, Mordue, Ordre, Trajet, Unite};
 use crate::vehicules::{Avaries, Carburant, Passagers};
 
 /// Unités au sol, numéros croissants, et itinéraires des unités et des navires.
@@ -105,6 +105,7 @@ fn presence(mordue: bool, feu: bool, vehicule: bool, sante: bool) -> u8 {
 struct Lecture<'a> {
     unite: &'a Unite,
     mobile: &'a Mobile,
+    ordre: &'a Ordre,
     intention: &'a Intention,
     mordue: bool,
     feu: Option<&'a Feu>,
@@ -298,6 +299,7 @@ fn revoir(
     let lue = Lecture {
         unite: u,
         mobile: m,
+        ordre: o,
         intention: i,
         mordue: mordue.is_some(),
         feu: feu.as_deref(),
@@ -349,6 +351,28 @@ fn avec_tir(mut v: UniteVue, catalogue: &Catalogue, tick: u64, u: &Unite, feu: O
     v
 }
 
+/// Ce que fait une unité qui suit l'ordre `o`, à l'étape où elle en est.
+fn tache(o: &Ordre) -> Tache {
+    match o {
+        Ordre::Tenir => Tache::Tenir,
+        Ordre::Rejoindre { .. } => Tache::Rejoindre,
+        Ordre::Embarquer { .. } => Tache::Embarquer,
+        Ordre::Entrer { .. } => Tache::Entrer,
+        Ordre::Batir { .. } => Tache::Batir,
+        Ordre::Charger { etape: Etape::VersA | Etape::Chargement, .. } => Tache::Charger,
+        Ordre::Charger { .. } => Tache::Livrer,
+        Ordre::Decontaminer { .. } => Tache::Decontaminer,
+        Ordre::MissionDeFeu { .. } => Tache::MissionDeFeu,
+        Ordre::TraiterCorps { .. } => Tache::TraiterCorps,
+        Ordre::Approvisionner { .. } => Tache::Approvisionner,
+        Ordre::Ravitailler { .. } => Tache::Ravitailler,
+        Ordre::Emballer { .. } => Tache::Emballer,
+        Ordre::Transvaser { .. } => Tache::Transvaser,
+        Ordre::Eteindre { .. } => Tache::Eteindre,
+        Ordre::Depanner { .. } => Tache::Depanner,
+    }
+}
+
 /// Une unité au sol telle que le client la voit, qui veut aller à `but`.
 fn unite_vue(c: &Contexte, x: &Lecture, but: Option<Pos>) -> UniteVue {
     let (u, m, i, catalogue) = (x.unite, x.mobile, x.intention, c.catalogue);
@@ -378,6 +402,7 @@ fn unite_vue(c: &Contexte, x: &Lecture, but: Option<Pos>) -> UniteVue {
         pos: m.pos,
         cap: cap_octet(m.cap),
         drapeaux,
+        tache: tache(x.ordre),
         but,
         vehicule,
         munitions,
@@ -413,7 +438,7 @@ pub fn vue_complete(world: &mut World, cache: &mut Cache) -> (Vec<UniteVue>, Iti
     let mut vues = Vec::new();
     for (unite, mobile, o, intention, mordue, feu, vehicule, trajet, sante) in q.iter(world) {
         let but = crate::unites::but_voulu(o, sante);
-        let x = Lecture { unite, mobile, intention, mordue: mordue.is_some(), feu, vehicule, sante };
+        let x = Lecture { unite, mobile, ordre: o, intention, mordue: mordue.is_some(), feu, vehicule, sante };
         vues.push(unite_vue(&c, &x, but));
         chemins.insert(unite.numero, cache.itineraire(unite.numero, but, trajet));
     }

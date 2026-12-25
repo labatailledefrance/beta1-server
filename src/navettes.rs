@@ -30,9 +30,10 @@ use crate::aeronefs::Debarque;
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::commandement::Organigramme;
+use crate::logistique::{PORTEE_GREVE, StocksATerre};
 use crate::navigation::postes;
 use crate::navires::{
-    Cale, Greve, MiseATerre, Nage, Navette, Navire, OrdreNavire, PRES_DE_LA_GREVE, StocksATerre, Transborde, etrave,
+    Cale, Greve, MiseATerre, Nage, Navette, Navire, OrdreNavire, PRES_DE_LA_GREVE, Transborde, etrave,
 };
 use crate::tiles::{TileActive, TilesActives};
 use crate::unites::{ABord, Mobile, Unite};
@@ -203,7 +204,7 @@ pub fn navetter(
                 {
                     let stocks = std::mem::take(&mut liste[k].3.stocks);
                     info!("navette {} : stocks à terre", n.numero);
-                    stocks_a_terre.write(StocksATerre { pos, stocks });
+                    stocks_a_terre.write(StocksATerre { pos, portee: PORTEE_GREVE, stocks });
                 }
             }
             EtapeNavette::Dechargement if nage.pos.distance(poste.greve) > GREVE_INTROUVABLE => {

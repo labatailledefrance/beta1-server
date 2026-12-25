@@ -36,7 +36,7 @@
 //!   les bâtisseurs envoyés bâtir sa zone la **réparent**, avec des matériaux au prorata.
 //! - **Démontage** : l'ordre `Demonter`, avec ou sans unité, la fait démonter par les mêmes
 //!   bâtisseurs, du haut de la pile vers le bas ; elle rend une part de ses matériaux, laissés
-//!   au sol ([`MateriauxRendus`]). Les travaux des trois sortes ([`Ouvrage`]) sont dans
+//!   au sol ([`StocksATerre`]). Les travaux des trois sortes ([`Ouvrage`]) sont dans
 //!   [`travaux`].
 //! - **Remise en état** (B-05) : un comblement, une réparation de pont ou un déblaiement se pose sur
 //!   ce qu'il remet en état (refusé sinon) ; bâti, il comble les cratères dont le centre est sous
@@ -75,7 +75,7 @@ use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::{Inscrire, Rang, relever_entites, reprendre_entites};
 use crate::explosions::{Crateres, RemiseFaite};
-use crate::logistique::{Demande, Demandeur, Service};
+use crate::logistique::{Demande, Demandeur, RAYON_SOL, Service, StocksATerre};
 use crate::tiles::terrain::{Obstacle, a_pied};
 use crate::tiles::{Bloquer, Debloquer, FermerLu, MiseEnService, TerrainsLus, TileActive, TilesActives};
 use crate::unites::{OrdreJoueur, ProchaineUnite, ReceptionOrdres};
@@ -158,16 +158,6 @@ pub enum Ouvrage {
     Reparer,
     /// Une construction à démonter, bâtie ou non.
     Demonter,
-}
-
-/// Matériaux d'une construction démontée (phases Entrees et Logistique) : le plugin de la
-/// logistique les laisse au sol.
-#[derive(Message, Debug, Clone, PartialEq)]
-pub struct MateriauxRendus {
-    /// Où elle était.
-    pub pos: Pos,
-    /// Ressource et quantité, plus de zéro.
-    pub stocks: Vec<(IdRessource, f32)>,
 }
 
 /// Travail d'un élément du type `t`, en parts ([`Construction::duree`]).
@@ -376,7 +366,6 @@ impl Plugin for ConstructionsPlugin {
         app.init_resource::<VueConstructions>()
             .add_message::<PoseJugee>()
             .add_message::<Batisseur>()
-            .add_message::<MateriauxRendus>()
             .insert_resource(ConstructionsEnAttente(attente))
             // Avant les groupes, les aéronefs et les zombies : ils ne se posent pas dans un mur.
             .add_systems(
@@ -737,7 +726,7 @@ fn demonter(
     catalogue: Res<Catalogue>,
     mut lus: MessageReader<OrdreJoueur>,
     mut constructions: Query<(Entity, &mut Construction)>,
-    mut rendus: MessageWriter<MateriauxRendus>,
+    mut rendus: MessageWriter<StocksATerre>,
     mut commands: Commands,
 ) {
     for o in lus.read() {
@@ -775,11 +764,11 @@ fn demonter(
     }
 }
 
-/// Matériaux rendus en `pos` : rien s'il n'y en a pas.
-fn rendre(pos: Pos, stocks: impl Iterator<Item = (IdRessource, f32)>, rendus: &mut MessageWriter<MateriauxRendus>) {
+/// Matériaux rendus en `pos`, laissés au sol : rien s'il n'y en a pas.
+fn rendre(pos: Pos, stocks: impl Iterator<Item = (IdRessource, f32)>, rendus: &mut MessageWriter<StocksATerre>) {
     let stocks: Vec<(IdRessource, f32)> = stocks.filter(|x| x.1 > 1e-3).collect();
     if !stocks.is_empty() {
-        rendus.write(MateriauxRendus { pos, stocks });
+        rendus.write(StocksATerre { pos, portee: RAYON_SOL, stocks });
     }
 }
 

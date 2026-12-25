@@ -53,8 +53,8 @@ pub(super) fn compiler(
     let colons = seule(
         objets,
         |o| if let Objet::Colons(c) = o { Some(vivres.map(|v| c.compiler(v))) } else { None },
-        |o| matches!(o, Objet::Scenario(s) if s.navires.iter().any(|n| n.colons > 0)),
-        "« colons » : il en faut un pour les navires qui en embarquent",
+        |o| matches!(o, Objet::Scenario(s) if !s.poches.is_empty() || s.navires.iter().any(|n| n.colons > 0)),
+        "« colons » : il en faut un pour les navires qui en embarquent, et pour les poches de survivants",
     );
     Regles {
         feu: garder(feu, racine, erreurs),

@@ -20,3 +20,7 @@ marche = 1.2
 detour = 1.3
 # À bout de faim ou de soif, on tombe malade vingt fois plus, et on en meurt autant.
 privation = 20.0
+# Poches de survivants (A-10) : la porte s'ouvre à l'unité qui l'atteint, le lieu tenu.
+secours = 40.0
+# Un jour : de quoi monter une expédition par hélicoptère.
+preavis = 86400.0

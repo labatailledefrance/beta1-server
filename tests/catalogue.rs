@@ -696,3 +696,29 @@ fn stocks_des_lieux() {
     ecrire(&d, "base/locales/fr/base.ftl", "zombie-ordinaire = Zombie\nscenario-essai = Essai\n");
     refuse(&d, &["base"], "stocks_lieux[0].categorie « casernes »");
 }
+
+/// Le mod `base` montre la FOB et ses trois poches ; une poche mal écrite est refusée.
+#[test]
+fn poches_de_survivants() {
+    let c = charger(&mods_du_depot(), &["base"]).unwrap();
+    let s = c.scenario("officiel").unwrap();
+    let noms: Vec<String> = s.lieux().into_iter().map(|l| l.nom).collect();
+    assert_eq!(noms, ["FOB Ouessant", "Mont-Saint-Michel", "Château de Chambord", "Cité de Carcassonne"]);
+    assert!(s.poches.iter().all(|p| p.stocks.len() >= 2), "des vivres et de l'eau");
+    for (de, vers, attendu) in [
+        ("survivants = 80", "survivants = 1000", "poches[0].survivants = 1000"),
+        ("nom = \"Fort\"", "nom = \" \"", "poches[0] : nom vide"),
+        ("x = 588596.0", "x = -1.0", "poches[0] : position hors de la zone"),
+        ("stocks = {}", "stocks = { vin = 3.0 }", "poches[0].stocks « vin »"),
+        ("batiment = 7", "batiment = 7", "« colons »"),
+    ] {
+        let d = dossier();
+        mod_valide(&d, "base", &[]);
+        let poche = "\n[[scenario.poches]]\nzone = \"LAMB93\"\nx = 588596.0\ny = 6725035.0\nnom = \"Fort\"\n\
+                     batiment = 7\nsurvivants = 80\nstocks = {}\n"
+            .replace(de, vers);
+        ecrire(&d, "base/scenarios/essai.toml", &format!("{SCENARIO}{poche}"));
+        ecrire(&d, "base/locales/fr/base.ftl", "zombie-ordinaire = Zombie\nscenario-essai = Essai\n");
+        refuse(&d, &["base"], attendu);
+    }
+}

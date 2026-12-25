@@ -370,6 +370,8 @@ pub struct FileSante {
     pub blesses: Vec<(u32, bool)>,
     /// Éclats d'obus amis.
     pub eclats: Vec<Eclats>,
+    /// Civils morts : (tick, combien et où).
+    pub deuils: Vec<(u64, CivilsPerdus)>,
 }
 
 impl FileSante {
@@ -387,7 +389,18 @@ impl FileSante {
     fn oublier(&mut self, t: u64) {
         self.pertes.retain(|(c, _)| c + PERIODE > t);
         self.eclats.retain(|e| e.tick + PERIODE > t);
+        self.deuils.retain(|(c, _)| c + PERIODE > t);
     }
+}
+
+/// Des civils meurent, ou sont mordus (phases Combat et Logistique) : le moral des soldats qui sont là
+/// en souffre (A-18, `civils.md`).
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct CivilsPerdus {
+    /// Où.
+    pub pos: Pos,
+    /// Combien.
+    pub nombre: u16,
 }
 
 /// Éclats d'un obus ami qui a éclaté : ils blessent les fantassins proches.
@@ -529,6 +542,7 @@ impl Plugin for SantePlugin {
             .init_resource::<Affectations>()
             .init_resource::<Registre>()
             .add_message::<UnitePerdue>()
+            .add_message::<CivilsPerdus>()
             .add_message::<Blesse>()
             .add_message::<Deces>()
             .add_message::<Reaffectation>()
@@ -611,9 +625,9 @@ fn inscrire(
     }
 }
 
-/// Met en file les événements de ce tick : pertes, zombies abattus, blessures, éclats.
+/// Met en file les événements de ce tick : pertes, civils morts, zombies abattus, blessures, éclats.
 fn collecter(
-    mut pertes: MessageReader<UnitePerdue>,
+    (mut pertes, mut deuils): (MessageReader<UnitePerdue>, MessageReader<CivilsPerdus>),
     mut abattus: MessageReader<crate::unites::Abattu>,
     mut blesses: MessageReader<Blesse>,
     mut impacts: MessageReader<crate::unites::combat::Impact>,
@@ -624,6 +638,7 @@ fn collecter(
     for p in pertes.read() {
         f.pertes.push((tick.0, *p));
     }
+    f.deuils.extend(deuils.read().map(|d| (tick.0, *d)));
     for a in abattus.read() {
         *f.abattus.entry(a.tireur).or_insert(0) += 1;
     }
@@ -1275,7 +1290,8 @@ fn besoins(c: &Contexte, a: &Activite, chaleur: f32, plein: &Provisions, s: &mut
 }
 
 /// Moral et usure, ajoutés à `(moral, usure)`, perdus aux pertes arrivées depuis la dernière
-/// mise à jour : le chef de sa formation (il commandait les vivants), ou un ami tué près d'elle.
+/// mise à jour : le chef de sa formation (il commandait les vivants), un ami tué près d'elle, ou des
+/// civils, qui ne pèsent pas plus, d'un coup, qu'un ami.
 fn pertes(c: &Contexte, u: &Unite, pos: Option<Pos>, (mut moral, mut usure): (f32, f32)) -> (f32, f32) {
     let r = &c.r;
     for (_, p) in &c.file.pertes {
@@ -1289,6 +1305,11 @@ fn pertes(c: &Contexte, u: &Unite, pos: Option<Pos>, (mut moral, mut usure): (f3
         } else if pos.is_some_and(|q| q.distance(p.pos) <= r.rayon_pertes) {
             moral -= r.moral_perte_ami;
             usure += r.usure_perte_ami;
+        }
+    }
+    for (_, d) in &c.file.deuils {
+        if pos.is_some_and(|q| q.distance(d.pos) <= r.rayon_pertes) {
+            moral -= (f32::from(d.nombre) * r.moral_perte_civil).min(r.moral_perte_ami);
         }
     }
     (moral, usure)
@@ -1495,9 +1516,10 @@ crate::etat::format::sauver_struct!(Sante {
     vitesse
 });
 crate::etat::format::sauver_struct!(Provisions { rations, eau, medicaments, materiel });
-crate::etat::format::sauver_struct!(FileSante { pertes, abattus, blesses, eclats });
+crate::etat::format::sauver_struct!(FileSante { pertes, abattus, blesses, eclats, deuils });
 crate::etat::format::sauver_struct!(UnitePerdue { numero, formation, rang, pos });
 crate::etat::format::sauver_struct!(Eclats { tick, pos, rayon, tirage });
+crate::etat::format::sauver_struct!(CivilsPerdus { pos, nombre });
 crate::etat::format::sauver_struct!(CarteSanitaire { tiles });
 
 impl crate::etat::format::Sauver for Blessure {

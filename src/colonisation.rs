@@ -90,6 +90,10 @@ pub struct Ports(pub Vec<Pos>);
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct Menaces(pub BTreeMap<u32, Pos>);
 
+/// Du navire au logement (phase Logistique, avant [`Vie`]).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Colonisation;
+
 /// Plugin de la colonisation.
 pub struct ColonisationPlugin;
 
@@ -108,6 +112,7 @@ impl Plugin for ColonisationPlugin {
                 (lire, faire_route, evacuer, debarquer)
                     .chain()
                     .in_set(Phase::Logistique)
+                    .in_set(Colonisation)
                     .after(Debarquements)
                     .before(Vie),
             );

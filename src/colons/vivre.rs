@@ -14,10 +14,10 @@ use beta1_common::catalogue::{IdRessource, ReglesColons, ReglesSante};
 use beta1_common::geo::Pos;
 use beta1_common::rng::{hash3, uniform};
 
-use super::{Cle, Colonies, Dossier, Mairies, PERIODE, phase, tomber};
+use super::{Cle, Colonies, Dossier, Mairies, Morts, PERIODE, phase};
 use crate::app::{ScenarioEnCours, Tick, secondes, ticks_de};
 use crate::catalogue::Catalogue;
-use crate::corps::{Corps, Tombe};
+use crate::corps::Corps;
 use crate::logistique::{Demande, Demandeur, Livraison};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::ressenti::{COUVERTURE, VETEMENTS, chaleur_brute, chauffe_jusqua, froid_brut, porter};
@@ -104,6 +104,13 @@ impl Colon {
     }
 }
 
+/// Ce que mange et boit un colon par heure, hors canicule : les vivres, puis l'eau. Il se sert chaque fois
+/// que sa faim, ou sa soif, passe `seuil_vivres` ([`manquer`]).
+pub fn besoins_par_heure(r: &ReglesSante, c: &ReglesColons) -> [(IdRessource, f32); 2] {
+    let prises = |par_heure: f32| par_heure / r.seuil_vivres.max(f32::EPSILON);
+    [(c.vivres, c.repas * prises(r.faim_par_heure)), (r.eau, r.eau_par_prise * prises(r.soif_par_heure))]
+}
+
 /// Ce que la faim ou la soif (`manque`) multiplie du risque de tomber malade, et d'en mourir : rien tant que
 /// le besoin n'est pas pressant, `1 + privation` à son comble.
 fn privation(r: &ReglesSante, c: &ReglesColons, manque: f32) -> f32 {
@@ -147,7 +154,7 @@ pub(super) fn examiner(
     mairies: Res<Mairies>,
     mut colonies: ResMut<Colonies>,
     mut besoins: ResMut<Besoins>,
-    (mut demandes, mut tombes): (MessageWriter<Demande>, MessageWriter<Tombe>),
+    (mut demandes, mut deuil): (MessageWriter<Demande>, Morts),
 ) {
     let t = tick.0;
     let tour = (t % PERIODE) as usize;
@@ -173,7 +180,7 @@ pub(super) fn examiner(
         dossier.colons.retain_mut(|x| x.vivre(&e, &m));
         let morts = avant - dossier.colons.len();
         if morts > 0 {
-            tomber(&mut tombes, porte, morts);
+            deuil.mourir(porte, morts);
             endeuilles.push(cle);
         }
         manquer(&e, (cle, foyer.commune), dossier, m.froid > 0.0, &mut besoins.0);
@@ -314,6 +321,8 @@ mod tests {
             marche: 1.0,
             detour: 1.0,
             privation: 20.0,
+            secours: 40.0,
+            preavis: 0.0,
         };
         (r, c)
     }

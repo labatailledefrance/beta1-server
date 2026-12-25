@@ -22,13 +22,13 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{ATTENTE_BLOQUE, C_BATISSEURS, C_BLOQUE, C_DEMONTAGE, C_MATERIAUX, C_OCCUPEE, INTACTE};
 
 use super::{
-    Batisseur, Construction, Degager, EMPILE, MateriauxRendus, Ouvrage, PERIODE, PORTEE_TRAVAIL, Reparation,
-    cases_fermees, parts, rendre, rouvrir,
+    Batisseur, Construction, Degager, EMPILE, Ouvrage, PERIODE, PORTEE_TRAVAIL, Reparation, cases_fermees, parts,
+    rendre, rouvrir,
 };
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::corps::Corps;
-use crate::logistique::{Demandeur, Livraison};
+use crate::logistique::{Demandeur, Livraison, StocksATerre};
 use crate::tiles::terrain::{Obstacle, centre_de_case};
 use crate::tiles::{Bloquer, Debloquer, TilesActives};
 use crate::zombies::Zombies;
@@ -257,7 +257,7 @@ pub(super) fn travailler(
 pub(super) fn retirer(
     catalogue: Res<Catalogue>,
     constructions: Query<(Entity, &Construction)>,
-    mut rendus: MessageWriter<MateriauxRendus>,
+    mut rendus: MessageWriter<StocksATerre>,
     mut commands: Commands,
 ) {
     let mut finies: Vec<(Entity, &Construction)> =

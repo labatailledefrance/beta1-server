@@ -456,7 +456,7 @@ fn prevision_au_centre_de_la_vue() {
 /// Unités et tirs : seulement ceux proches de la vue.
 #[test]
 fn unites_et_tirs_proches_de_la_vue() {
-    use beta1_common::protocol::{TirVue, UniteVue};
+    use beta1_common::protocol::{Tache, TirVue, UniteVue};
     use beta1_server::reseau::unites_vues;
     let u = |numero, d: f32| UniteVue {
         numero,
@@ -464,6 +464,7 @@ fn unites_et_tirs_proches_de_la_vue() {
         pos: CAMERA.offset([d, 0.0]),
         cap: 0,
         drapeaux: 0,
+        tache: Tache::Tenir,
         but: None,
         vehicule: None,
         munitions: [None; 4],
@@ -604,7 +605,7 @@ fn corps_envoyes_quand_ils_changent() {
 /// Positions : toutes les unités et tous les aéronefs, où qu'ils soient, (tile, numéro) croissants.
 #[test]
 fn positions_de_toutes_les_unites() {
-    use beta1_common::protocol::{AeronefVue, PhaseVol, PositionVue, Sorte, UniteVue};
+    use beta1_common::protocol::{AeronefVue, PhaseVol, PositionVue, Sorte, Tache, UniteVue};
     use beta1_server::reseau::positions;
     let u = |numero, d: f32| UniteVue {
         numero,
@@ -612,6 +613,7 @@ fn positions_de_toutes_les_unites() {
         pos: CAMERA.offset([d, 0.0]),
         cap: 0,
         drapeaux: 0,
+        tache: Tache::Tenir,
         but: None,
         vehicule: None,
         munitions: [None; 4],

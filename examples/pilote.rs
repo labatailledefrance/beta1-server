@@ -249,6 +249,12 @@ impl Monde {
                 println!("{} connecté, vitesse ×{vitesse}", self.entete());
             }
             ServerMessage::Rejected { reason } => println!("refusé : {reason:?}"),
+            ServerMessage::Poches { tick, poches } => {
+                self.tick = self.tick.max(tick);
+                for (k, p) in poches.iter().enumerate() {
+                    println!("{} poche {k} : {:?}, {} survivants", self.entete(), p.etat, p.survivants);
+                }
+            }
             ServerMessage::State { tick, joueurs, cadence } => {
                 self.tick = self.tick.max(tick);
                 self.joueurs = joueurs;
