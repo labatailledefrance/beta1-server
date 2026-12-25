@@ -1,0 +1,30 @@
+#:schema ../../../schema/objet.schema.json
+# SUV (documentation/game-elements/units/vehicules-legers/vehicules-civils.md). Une voiture haute, un peu moins mal à l'aise que les autres hors des routes.
+# On n'en trouve que sur les routes, à remettre en route (`epaves`) : sans équipage, un de ses passagers le
+# conduit. Valeurs publiques approchées, toutes à vérifier ; bruit, écart et vue : hypothèses, à régler en
+# tests de jeu (D-06).
+[unite]
+itineraire = "leger"
+# Hors route (18 km/h), puis sur la route au plus (144 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 5.0
+vitesse_course = 40.0
+modele = "suv"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05).
+blindage = "non-blinde"
+# Conducteur compris.
+places = 5
+conducteur = true
+carburant = "essence"
+# Litres ; consommation en L/100 km.
+reservoir = 60.0
+consommation = 8.0
+debit_plein = 40.0
+portee_bruit = 300.0
+ecart = 6.0
+# Gabarit au sol (m).
+longueur = 4.5
+largeur = 1.95

@@ -237,6 +237,9 @@ fn travail<'a>(
             let duree = depannage(catalogue, u.genre).map_or(0.0, |d| d.attelage);
             Some((Attelage, part(duree - t.saturating_sub(depuis) as f32 / TICKS_PER_SECOND as f32, duree)))
         }
+        (Ordre::RemettreEnRoute { travail: Some((debut, fin)), .. }, _) => {
+            Some((RemiseEnRoute, part(fin.saturating_sub(t) as f32, fin.saturating_sub(debut) as f32)))
+        }
         _ => None,
     }
 }

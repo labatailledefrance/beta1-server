@@ -1,0 +1,36 @@
+#:schema ../../../schema/objet.schema.json
+# Camion porteur (documentation/game-elements/units/vehicules-legers/vehicules-civils.md). Un camion de distribution, à hayon.
+# On n'en trouve que sur les routes, à remettre en route (`epaves`) : sans équipage, un de ses passagers le
+# conduit. Valeurs publiques approchées, toutes à vérifier ; bruit, écart et vue : hypothèses, à régler en
+# tests de jeu (D-06).
+[unite]
+itineraire = "camion"
+# Hors route (11 km/h), puis sur la route au plus (90 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 3.0
+vitesse_course = 25.0
+modele = "camion-porteur"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05).
+blindage = "non-blinde"
+# Conducteur compris.
+places = 2
+conducteur = true
+carburant = "gazole-routier"
+# Litres ; consommation en L/100 km.
+reservoir = 300.0
+consommation = 28.0
+debit_plein = 100.0
+portee_bruit = 800.0
+ecart = 15.0
+# Gabarit au sol (m).
+longueur = 8.6
+largeur = 2.55
+
+[unite.vehicule.fret]
+# kg ; m³ ; t/min, à la main ou au hayon.
+charge_utile = 9000.0
+volume = 45.0
+debit = 0.3

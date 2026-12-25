@@ -2423,6 +2423,17 @@
           "maxItems": 6,
           "minItems": 6
         },
+        "remise": {
+          "description": "Celles qui peuvent repartir ; absent : aucune.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RemiseEnRoute"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "ressource": {
           "description": "Ce qu'elles donnent une fois dégagées, compté en pièces (identifiant d'un objet `ressource`).",
           "type": "string"
@@ -4051,6 +4062,14 @@
           "format": "uint16",
           "maximum": 65535,
           "minimum": 1
+        },
+        "unite": {
+          "description": "Le véhicule qu'elle redevient, remise en route (identifiant d'un objet `unite`) ; absent : aucun.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         }
       },
       "additionalProperties": false,
@@ -6230,6 +6249,95 @@
         }
       ]
     },
+    "RemiseEnRoute": {
+      "description": "Les épaves au bord des routes qui peuvent repartir : dans quel état on les trouve, et ce que coûte de les remettre en\nroute.",
+      "type": "object",
+      "properties": {
+        "a_sec": {
+          "description": "Part d'entre elles au réservoir vide.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "batterie": {
+          "description": "Part d'entre elles à la batterie à plat.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "cables": {
+          "description": "Batterie à plat : un véhicule en état de rouler, à l'arrêt à moins de cela (m), donne son courant.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "cles": {
+          "description": "Part d'entre elles sans leurs clés.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "degats": {
+          "description": "Ce qu'elles ont perdu au plus de leur barre de vie ; à la moitié, un véhicule est immobilisé.",
+          "type": "number",
+          "format": "double",
+          "maximum": 0.99,
+          "minimum": 0.0
+        },
+        "duree": {
+          "description": "Temps qu'une personne y passe (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 3600.0,
+          "minimum": 1.0
+        },
+        "duree_batterie": {
+          "description": "En plus, batterie à plat (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 3600.0,
+          "minimum": 0.0
+        },
+        "duree_cles": {
+          "description": "En plus, sans les clés (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 3600.0,
+          "minimum": 0.0
+        },
+        "part": {
+          "description": "Part de celles qui peuvent repartir, parmi celles dont le modèle a une `unite`.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "reste": {
+          "description": "Ce qu'il reste au plus dans le réservoir des autres, en part du plein.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "part",
+        "batterie",
+        "cles",
+        "a_sec",
+        "reste",
+        "degats",
+        "duree",
+        "duree_cles",
+        "duree_batterie",
+        "cables"
+      ]
+    },
     "ReparationVehicule": {
       "description": "Réparation d'un véhicule en atelier (SYSTEMES, véhicules) : une avarie partielle en coûte sa part.\nHypothèses, à régler en tests de jeu (D-06).",
       "type": "object",
@@ -7388,6 +7496,11 @@
         "carburant": {
           "description": "Carburant (identifiant d'un objet `ressource`).",
           "type": "string"
+        },
+        "conducteur": {
+          "description": "Sans équipage : un de ses passagers le conduit, et sans passager apte il ne roule pas ; un véhicule civil trouvé.",
+          "type": "boolean",
+          "default": false
         },
         "consommation": {
           "description": "Consommation en roulant (L/100 km).",

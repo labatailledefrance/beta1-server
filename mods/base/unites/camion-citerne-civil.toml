@@ -1,0 +1,37 @@
+#:schema ../../../schema/objet.schema.json
+# Camion-citerne civil (documentation/game-elements/units/vehicules-legers/vehicules-civils.md). Un tracteur et sa citerne routière, qui livrait les stations.
+# On n'en trouve que sur les routes, à remettre en route (`epaves`) : sans équipage, un de ses passagers le
+# conduit. Valeurs publiques approchées, toutes à vérifier ; bruit, écart et vue : hypothèses, à régler en
+# tests de jeu (D-06).
+[unite]
+itineraire = "camion"
+# Hors route (7 km/h), puis sur la route au plus (79 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 2.0
+vitesse_course = 22.0
+modele = "camion-citerne-civil"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05).
+blindage = "non-blinde"
+# Conducteur compris.
+places = 2
+conducteur = true
+carburant = "gazole-routier"
+# Litres ; consommation en L/100 km.
+reservoir = 400.0
+consommation = 33.0
+debit_plein = 100.0
+portee_bruit = 900.0
+ecart = 20.0
+# Gabarit au sol (m).
+longueur = 16.4
+largeur = 2.55
+
+[unite.vehicule.fret]
+# kg ; m³ ; L ; t/min, à la pompe.
+charge_utile = 26000.0
+volume = 0.0
+citerne = 32000.0
+debit = 1.0

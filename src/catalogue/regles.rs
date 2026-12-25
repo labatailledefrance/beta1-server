@@ -7,10 +7,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::catalogue::{
-    Oceans, ReglesColons, ReglesCrateres, ReglesEaux, ReglesEpaves, ReglesFeu, ReglesGravats, TypeRessource,
+    IdRessource, IdUnite, Oceans, ReglesColons, ReglesCrateres, ReglesEaux, ReglesEpaves, ReglesFeu, ReglesGravats,
+    TypeRessource, TypeUnite,
 };
 
-use super::objets::{Objet, RemiseConstruction};
+use super::objets::{Epaves, Objet, RemiseConstruction};
 use super::{Erreurs, Lu, id_ressource, oceans};
 
 /// Règles qui valent pour tout le jeu.
@@ -27,7 +28,7 @@ pub(super) struct Regles {
 /// Règles du feu, des gravats, des cratères, des cours d'eau, des épaves, des colons et de la haute mer.
 pub(super) fn compiler(
     objets: &BTreeMap<(&'static str, String), Lu>,
-    ressources: &[TypeRessource],
+    (ressources, unites): (&[TypeRessource], &[TypeUnite]),
     racine: &Path,
     erreurs: &mut Erreurs,
 ) -> Regles {
@@ -60,12 +61,12 @@ pub(super) fn compiler(
         "« eaux » : un au plus",
     );
     let en_epaves = objets.values().find_map(|lu| match &lu.objet {
-        Objet::Epaves(e) => id_ressource(ressources, &e.ressource, "ressource", &lu.chemin, erreurs),
+        Objet::Epaves(e) => en_vehicules(e, (ressources, unites), &lu.chemin, erreurs),
         _ => None,
     });
     let epaves = seule(
         objets,
-        |o| if let Objet::Epaves(e) = o { Some(en_epaves.map(|r| e.compiler(r))) } else { None },
+        |o| if let Objet::Epaves(e) = o { Some(en_epaves.as_ref().map(|(r, u)| e.compiler(*r, u))) } else { None },
         |o| matches!(o, Objet::Construction(c) if c.remise == Some(RemiseConstruction::Epaves)),
         "« epaves » : il en faut un pour les dégager",
     );
@@ -93,6 +94,29 @@ pub(super) fn compiler(
         colons: garder(colons, racine, erreurs).flatten(),
         oceans: oceans::compiler(objets, erreurs),
     }
+}
+
+/// Ce que donnent les épaves `e`, écrites dans `chemin` : leur ressource, et le véhicule que chaque modèle redevient ;
+/// `None`, erreurs rapportées, si l'un manque.
+fn en_vehicules(
+    e: &Epaves,
+    (ressources, unites): (&[TypeRessource], &[TypeUnite]),
+    chemin: &Path,
+    erreurs: &mut Erreurs,
+) -> Option<(IdRessource, Vec<Option<IdUnite>>)> {
+    let ressource = id_ressource(ressources, &e.ressource, "ressource", chemin, erreurs);
+    let mut vehicules = Vec::with_capacity(e.modeles.len());
+    for nom in e.modeles.iter().map(|m| m.unite.as_deref()) {
+        let Some(nom) = nom else {
+            vehicules.push(None);
+            continue;
+        };
+        match unites.binary_search_by(|u| u.id.as_str().cmp(nom)) {
+            Ok(k) if !unites[k].a_pied() => vehicules.push(Some(IdUnite(k as u16))),
+            _ => erreurs.ajouter(chemin, format!("modeles.unite « {nom} » : aucun véhicule de ce nom")),
+        }
+    }
+    (vehicules.len() == e.modeles.len()).then_some((ressource?, vehicules))
 }
 
 /// La règle, ou l'erreur rapportée.

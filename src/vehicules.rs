@@ -18,6 +18,9 @@
 //!   ([`DemandeEmbarquement`]) ; il l'accepte s'il est à l'arrêt et a de la
 //!   place. `Debarquer` : ses passagers descendent sur son flanc gauche.
 //!
+//! Un véhicule civil trouvé ([`Trouve`]) entre en jeu dans l'état où on l'a remis en route, le réservoir presque vide et la
+//! barre de vie entamée.
+//!
 //! En marche, le moteur s'entend : les zombies vont vers le bruit (ZOMBIES.md).
 //! L'équipage est à l'abri : un véhicule n'est pas mordu (encore simplifié :
 //! ni équipage blessé, ni zombies écrasés).
@@ -40,7 +43,7 @@ use beta1_common::protocol::Consigne;
 
 use crate::aeronefs::{Debarque, DemandeEmbarquement, Embarque, PORTEE_EMBARQUEMENT, SoutesAeronefs};
 use crate::app::{DT, Phase, Tick};
-use crate::catalogue::Catalogue;
+use crate::catalogue::{Catalogue, IdUnite};
 use crate::etat::Inscrire;
 use crate::explosions::{Eclair, Explosion, perte};
 use crate::logistique::{Demande, Demandeur, Livraison, Service};
@@ -112,6 +115,23 @@ impl Avaries {
 pub struct Noye {
     /// Numéro.
     pub unite: u32,
+}
+
+/// Une épave remise en route est devenue un véhicule (phase Tiles), dans l'état où on l'a trouvée.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Trouve {
+    /// Numéro du véhicule.
+    pub unite: u32,
+    /// Son type.
+    pub genre: IdUnite,
+    /// Où était l'épave : son centre.
+    pub pos: Pos,
+    /// Son rang dans sa tile.
+    pub epave: u32,
+    /// Ce qui reste dans son réservoir, en part du plein.
+    pub reservoir: f32,
+    /// Barre de vie perdue, sur 255.
+    pub perte: u8,
 }
 
 /// Moteurs noyés : le véhicule est immobilisé pour de bon, comme par le souffle, et ses passagers
@@ -197,6 +217,7 @@ impl Plugin for VehiculesPlugin {
         app.inscrire_messages::<AuTravail>("vehicules.au_travail");
         app.add_message::<BruitMoteur>()
             .add_message::<Noye>()
+            .add_message::<Trouve>()
             .init_resource::<Avaries>()
             .init_resource::<atelier::Reparations>()
             .add_systems(FixedUpdate, souffler.in_set(crate::explosions::Effets))
@@ -223,12 +244,26 @@ impl Plugin for VehiculesPlugin {
     }
 }
 
-/// Réservoir plein et soute vide aux véhicules qui viennent d'être déployés.
-fn equiper(catalogue: Res<Catalogue>, nouveaux: Query<(Entity, &Unite), Without<Carburant>>, mut commands: Commands) {
+/// Réservoir plein et soute vide aux véhicules qui viennent d'être déployés ; ceux qu'on a trouvés, dans leur état.
+fn equiper(
+    catalogue: Res<Catalogue>,
+    nouveaux: Query<(Entity, &Unite), Without<Carburant>>,
+    mut trouves: MessageReader<Trouve>,
+    mut avaries: ResMut<Avaries>,
+    mut commands: Commands,
+) {
+    let trouves: BTreeMap<u32, Trouve> = trouves.read().map(|t| (t.unite, *t)).collect();
     for (e, u) in &nouveaux {
-        if let Some(m) = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()) {
-            commands.entity(e).insert((Carburant::plein(m.reservoir), Passagers::default()));
-        }
+        let Some(m) = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()) else { continue };
+        let carburant = match trouves.get(&u.numero) {
+            None => Carburant::plein(m.reservoir),
+            Some(t) => Carburant { litres: m.reservoir * t.reservoir, au_plein: t.reservoir == 0.0 },
+        };
+        commands.entity(e).insert((carburant, Passagers::default()));
+    }
+    let abimes = trouves.values().filter(|t| t.perte > 0).map(|t| (t.unite, t.perte));
+    if trouves.values().any(|t| t.perte > 0) {
+        avaries.0.extend(abimes);
     }
 }
 
