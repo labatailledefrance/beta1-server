@@ -24,7 +24,7 @@ use crossbeam_channel::{Receiver, bounded};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::geodesie::geo_de;
 use beta1_common::meteo::Prevision;
-use beta1_common::protocol::{MeteoLocale, PrevisionVue, TICKS_PER_SECOND};
+use beta1_common::protocol::{CarteMeteo, MeteoLocale, PrevisionVue, TICKS_PER_SECOND};
 use beta1_common::vue::Conditions;
 
 use crate::app::{Phase, Tick};
@@ -91,6 +91,12 @@ impl Meteo {
 /// Météo en `p` à l'heure `heure` d'après `prevision` ; calme sans prévision ou hors des grilles.
 pub fn locale(prevision: Option<&Prevision>, p: Pos, heure: i64) -> MeteoLocale {
     prevision.and_then(|x| x.au_point(geo_de(p)?, heure)).unwrap_or(MeteoLocale::CALME)
+}
+
+/// Météo de tout le territoire de `p` à l'heure `heure`, pour la carte (C-02) ; aucune sans prévision ou hors des
+/// grilles.
+pub fn du_territoire(prevision: Option<&Prevision>, p: Pos, heure: i64) -> Option<CarteMeteo> {
+    prevision?.carte(geo_de(p)?, heure)
 }
 
 /// Prévision à montrer au joueur en `p`, à partir de l'heure `heure` ; aucune sans prévision, une fois

@@ -70,6 +70,7 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "commandement::OrganigrammeVu",
     "commandement::parcours::Suites",
     "constructions::VueConstructions",
+    "constructions::installations::VueInstallations",
     "controle::Controle",
     "routes::vue::VueCoupures",
     // Le registre et le hash eux-mêmes.

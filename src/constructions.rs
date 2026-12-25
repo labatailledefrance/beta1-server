@@ -58,6 +58,7 @@
 //!
 //! Viendront : tirs directs sur les constructions, remblai compté.
 
+pub mod installations;
 pub mod ponts;
 mod remises;
 mod travaux;
@@ -408,6 +409,7 @@ impl Plugin for ConstructionsPlugin {
             .inscrire_messages::<Degager>("constructions.a_degager");
         vie::inscrire(app);
         app.init_resource::<VueConstructions>()
+            .init_resource::<installations::VueInstallations>()
             .add_message::<PoseJugee>()
             .add_message::<Batisseur>()
             .insert_resource(ConstructionsEnAttente(attente))
@@ -448,7 +450,7 @@ impl Plugin for ConstructionsPlugin {
                     .after(Service),
             )
             .add_systems(FixedUpdate, poser_plateformes.in_set(Phase::Logistique).after(Travaux))
-            .add_systems(FixedUpdate, publier.in_set(Phase::Nettoyage));
+            .add_systems(FixedUpdate, (publier, installations::relever).chain().in_set(Phase::Nettoyage));
     }
 }
 

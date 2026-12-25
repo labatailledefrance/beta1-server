@@ -28,7 +28,8 @@
 //!
 //! Météo (A-11) : chaque client reçoit celle du centre de sa vue, calculée
 //! par son thread toutes les 5 s (ou quand sa vue saute de plus de 2 km), et
-//! envoyée seulement quand elle change.
+//! envoyée seulement quand elle change ; de même sa prévision, et la météo de tout
+//! le territoire de sa vue, pour la carte.
 //!
 //! Feu (A-06) : toutes les 2 s, l'instantané porte l'état du feu de chaque tile
 //! où il est passé, avec sa version (tick du dernier changement) ; chaque client
@@ -42,7 +43,8 @@
 //! constructions de chaque tile, avec sa version ([`crate::constructions`]) ;
 //! chaque client reçoit, dès qu'elles changent, celles des tiles à moins de 5 km
 //! de sa vue. Dépôts : une fois par seconde, ceux qui sont à portée de sa vue,
-//! tous, quand l'un d'eux a changé depuis le dernier envoi.
+//! tous, quand l'un d'eux a changé depuis le dernier envoi. Installations (C-02) :
+//! les constructions qui ont un rôle, partout dans le monde, quand l'une d'elles change.
 //!
 //! Itinéraires : chaque client reçoit ceux des unités qu'il suit
 //! ([`itineraires`]), quand ils changent ; de même, la cargaison des véhicules
@@ -63,6 +65,7 @@ pub mod comptes;
 pub mod controle;
 pub mod etat;
 pub mod itineraires;
+mod meteo;
 pub mod suivi;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -87,9 +90,9 @@ use beta1_common::protocol::{
     MAX_ACTIONS, MAX_AERONEFS_VUS, MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES,
     MAX_FORMATIONS_VUES, MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS,
     MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_TRAINS_VUS, MAX_UNITES_VUES,
-    MeteoLocale, MunitionVue, NavireVue, PassagerVue, PassagersVue, PlateformeVue, PositionVue, PrevisionVue,
-    RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, RaisonPerdu, RejectReason, ServerMessage,
-    Sorte, TirVue, TrainVue, UniteVue, ZoneActive, handshake, niveau,
+    MunitionVue, NavireVue, PassagerVue, PassagersVue, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS,
+    RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, RaisonPerdu, RejectReason, ServerMessage, Sorte, TirVue, TrainVue, UniteVue,
+    ZoneActive, handshake, niveau,
 };
 
 pub use comptes::{Ecarts, SuiviComptes};
@@ -102,7 +105,7 @@ use crate::commandement::parcours::Suites;
 use crate::commandement::{Cible, OrdreRecu, VueOrganigramme};
 use crate::energie::EnergieVue;
 use crate::identite::{self, Lecture, Proxy};
-use crate::meteo::{Horloge, Meteo, a_venir, locale};
+use crate::meteo::{Horloge, Meteo};
 use crate::telemetrie::{JAUGES, Present, instruments};
 use crate::tiles::{Donnees, TilesActives};
 use crate::unites::ReceptionOrdres;
@@ -133,12 +136,6 @@ pub const PERIODE_DENSITES: u64 = crate::app::secondes(2);
 pub const PERIODE_DEPOTS: u64 = crate::app::secondes(1);
 /// Portée des densités autour de la vue (m, jusqu'au centre des tiles).
 pub const RAYON_DENSITES: f32 = 5000.0;
-/// Période du calcul de la météo d'un client (ticks) : toutes les 5 s.
-pub const PERIODE_METEO: u64 = crate::app::secondes(5);
-/// Saut de la vue qui recalcule la météo sans attendre (m).
-pub const SAUT_METEO: f32 = 2000.0;
-/// La vue a bougé de plus que cela : sa prévision est à refaire (m). La grille d'ARPEGE a 25 km de pas.
-pub const SAUT_PREVISION: f32 = 10_000.0;
 
 /// Un zombie dans l'instantané.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -235,6 +232,8 @@ pub struct Instantane {
     pub traversees: Arc<(u64, Vec<beta1_common::protocol::TraverseeVue>)>,
     /// Cales, wagons et liaisons de fret des navires et des trains (D-03), au tick où ils ont changé.
     pub cales: Arc<(u64, Vec<beta1_common::protocol::CaleVue>)>,
+    /// Constructions bâties qui ont un rôle (C-02), au tick où elles ont changé.
+    pub installations: Arc<(u64, Vec<beta1_common::protocol::InstallationVue>)>,
 }
 
 /// Cargaisons des véhicules suivis qui ont changé depuis l'envoi au client (`envoyees`).
@@ -858,15 +857,10 @@ impl Shared {
     pub fn controle(&self) -> Option<Arc<crate::controle::EtatControle>> {
         self.controle.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
-    /// Météo en `p` au tick `tick`.
-    pub fn meteo_en(&self, p: Pos, tick: u64) -> MeteoLocale {
+    /// Ce que `f` tire de la prévision en vigueur, à l'heure du tick `tick`.
+    fn d_apres_prevision<T>(&self, tick: u64, f: impl FnOnce(Option<&Prevision>, i64) -> T) -> T {
         let prevision = self.meteo.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        locale(prevision.as_deref(), p, self.horloge().heure(tick))
-    }
-    /// Prévision en `p`, à partir du tick `tick`.
-    fn prevision_en(&self, p: Pos, tick: u64) -> PrevisionVue {
-        let prevision = self.meteo.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        a_venir(prevision.as_deref(), p, self.horloge().heure(tick))
+        f(prevision.as_deref(), self.horloge().heure(tick))
     }
     /// Publie le tick courant (lu au handshake).
     pub fn publish_tick(&self, t: u64) {
@@ -1283,10 +1277,9 @@ struct Client {
     production: u64,
     traversees: u64,
     cales: u64,
-    /// Dernière météo envoyée, tick et lieu de son calcul.
-    meteo: Option<(MeteoLocale, u64, Pos)>,
-    /// Dernière prévision envoyée, tick et lieu de son calcul.
-    prevision: Option<(PrevisionVue, u64, Pos)>,
+    installations: u64,
+    /// Météo et prévisions.
+    meteo: meteo::SuiviMeteo,
 }
 
 impl Client {
@@ -1323,8 +1316,8 @@ impl Client {
             production: 0,
             traversees: 0,
             cales: 0,
-            meteo: None,
-            prevision: None,
+            installations: 0,
+            meteo: meteo::SuiviMeteo::default(),
         }
     }
 
@@ -1423,6 +1416,11 @@ impl Client {
             messages.push(Some(ServerMessage::Cales { tick: inst.cales.0, navires: inst.cales.1.clone() }));
             self.cales = inst.cales.0;
         }
+        if self.installations != inst.installations.0 {
+            let (tick, installations) = (inst.tick, inst.installations.1.clone());
+            messages.push(Some(ServerMessage::Installations { tick, installations }));
+            self.installations = inst.installations.0;
+        }
         if inst.nucleaires.len() != self.nucleaires {
             messages.push(Some(ServerMessage::Nucleaire { explosions: inst.nucleaires.to_vec() }));
             self.nucleaires = inst.nucleaires.len();
@@ -1444,10 +1442,8 @@ impl Client {
             alertes_vues(inst, &mut self.alertes),
             self.organigramme.maj(inst),
             shared.controle().and_then(|e| self.controle.maj(&e, centre, inst.tick)),
-            self.meteo(inst, centre, shared),
-            self.prevision(inst, centre, shared),
         ];
-        for m in messages.into_iter().flatten() {
+        for m in messages.into_iter().chain(self.meteo.maj(inst.tick, centre, shared)).flatten() {
             emettre(ws, m.encode())?;
         }
         Ok(())
@@ -1479,39 +1475,6 @@ impl Client {
             })
             .collect();
         Some(ServerMessage::Votes { tick: inst.tick, votes })
-    }
-
-    /// La météo du centre de la vue, calculée toutes les [`PERIODE_METEO`] ou quand la vue saute
-    /// de plus de [`SAUT_METEO`], envoyée quand elle change.
-    fn meteo(&mut self, inst: &Instantane, centre: Pos, shared: &Shared) -> Option<ServerMessage> {
-        let a_calculer =
-            self.meteo.is_none_or(|(_, t, p)| inst.tick >= t + PERIODE_METEO || p.distance(centre) > SAUT_METEO);
-        if !a_calculer {
-            return None;
-        }
-        let m = shared.meteo_en(centre, inst.tick);
-        let change = self.meteo.is_none_or(|(x, ..)| x != m);
-        self.meteo = Some((m, inst.tick, centre));
-        change.then_some(ServerMessage::Meteo { tick: inst.tick, meteo: m })
-    }
-
-    /// La prévision au centre de la vue (A-11), calculée toutes les [`PERIODE_METEO`] au même endroit,
-    /// ou ailleurs quand la vue s'en est éloignée de plus de [`SAUT_PREVISION`] ; envoyée quand elle
-    /// change : nouvelle échéance, nouveau run, autre lieu.
-    fn prevision(&mut self, inst: &Instantane, centre: Pos, shared: &Shared) -> Option<ServerMessage> {
-        let lieu = match &self.prevision {
-            Some((_, t, p)) if p.distance(centre) <= SAUT_PREVISION => {
-                if inst.tick < t + PERIODE_METEO {
-                    return None;
-                }
-                *p
-            }
-            _ => centre,
-        };
-        let v = shared.prevision_en(lieu, inst.tick);
-        let change = self.prevision.as_ref().map_or(!v.echeances.is_empty(), |(x, ..)| *x != v);
-        self.prevision = Some((v.clone(), inst.tick, lieu));
-        change.then_some(ServerMessage::Prevision(v))
     }
 }
 
