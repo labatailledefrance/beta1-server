@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use beta1_common::batiment;
 use beta1_common::catalogue::{ReglesEpaves, ReglesGravats};
-use beta1_common::emprise::HAUTEUR_OEIL;
-use beta1_common::epaves;
+use beta1_common::emprise::{Emprise, HAUTEUR_OEIL};
+use beta1_common::epaves::{self, Trouvee};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::tile::codes::OCC_SEA;
 use beta1_common::tile::passage;
@@ -105,6 +105,10 @@ pub struct EpaveAuSol {
     pub barre: bool,
     /// Pièces qu'elle donne une fois dégagée.
     pub pieces: u8,
+    /// Son emprise au sol.
+    pub emprise: Emprise,
+    /// L'état où on la trouve, si elle peut repartir.
+    pub trouvee: Option<Trouvee>,
     /// Cases qu'elle ferme.
     pub cases: Vec<u32>,
     /// Ce qu'elle y oppose.
@@ -330,9 +334,11 @@ impl Terrain {
     fn encombrer(&mut self, r: &ReglesEpaves, semees: &[epaves::Epave]) {
         let au_sol = (0u32..).zip(semees).filter_map(|(rang, x)| {
             let m = x.modele(r)?;
-            let cases = x.emprise(m).cases().into_iter().map(|(_, k)| k as u32).collect();
+            let (emprise, trouvee) = (x.emprise(m), x.trouvee(r, rang));
+            let cases = emprise.cases().into_iter().map(|(_, k)| k as u32).collect();
             let obstacle = Obstacle::d_une_epave(r, m.hauteur);
-            Some(EpaveAuSol { rang, centre: x.pos.local, barre: x.barre, pieces: m.pieces, cases, obstacle })
+            let (centre, pieces) = (x.pos.local, m.pieces);
+            Some(EpaveAuSol { rang, centre, barre: x.barre, pieces, emprise, trouvee, cases, obstacle })
         });
         self.epaves = Arc::new(au_sol.collect());
         for x in self.epaves.clone().iter() {
@@ -720,6 +726,8 @@ mod tests {
             centre: [x, -499.0],
             barre: false,
             pieces: 1,
+            emprise: Emprise::new(Pos { tile: TileId { ix: 146, iy: 6836 }, local: [x, -499.0] }, 0, 4.0, 1.75),
+            trouvee: None,
             cases: cases.to_vec(),
             obstacle: MUR,
         };

@@ -57,7 +57,7 @@ pub use constructions::{
 pub use crateres::Crateres;
 pub use eaux::Eaux;
 pub use emballages::{Emballage, Emballages};
-pub use epaves::{Epaves, ModeleEpave};
+pub use epaves::{Epaves, ModeleEpave, RemiseEnRoute};
 pub use feu::{Ecopage, Extinction, Feu, LargageEau};
 pub use grands_ouvrages::GrandOuvrage;
 pub use gravats::Gravats;

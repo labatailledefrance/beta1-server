@@ -216,6 +216,7 @@ pub fn durable(c: &Consigne) -> bool {
         | Consigne::Transvaser { .. }
         | Consigne::Depanner { .. }
         | Consigne::Deteler
+        | Consigne::RemettreEnRoute { .. }
         | Consigne::Installer { .. }
         | Consigne::Mobiliser { .. }
         | Consigne::Instruire { .. }

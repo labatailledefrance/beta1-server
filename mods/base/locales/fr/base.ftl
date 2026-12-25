@@ -62,6 +62,17 @@ unite-vbl = VBL
 unite-vcp = VCP
 unite-vps = VPS
 unite-vt4 = VT4
+unite-citadine = Citadine
+unite-berline = Berline
+unite-break = Break
+unite-suv = SUV
+unite-fourgonnette = Fourgonnette
+unite-fourgon = Fourgon
+unite-camion-porteur = Camion porteur
+unite-semi-remorque = Semi-remorque
+unite-camion-citerne-civil = Camion-citerne civil
+unite-bus = Bus
+unite-car = Car
 
 arme-hk416f = HK416F
 arme-hk416f-silencieux = HK416F silencieux

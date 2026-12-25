@@ -236,6 +236,26 @@ y = 6848475.6
 membres = ["fourgon-pompe"]
 cap = 148.5
 
+# Véhicules civils trouvés sur les routes, au bout de la rangée : sans conducteur, ils ne bougent pas.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104313.0
+y = 6848376.0
+membres = [
+    "citadine",
+    "berline",
+    "break",
+    "suv",
+    "fourgonnette",
+    "fourgon",
+    "camion-porteur",
+    "semi-remorque",
+    "camion-citerne-civil",
+    "bus",
+    "car",
+]
+cap = 148.5
+
 # Engins du génie : entre le Crotale NG et le SAMP/T, puis entre le CAESAR et le Crotale NG.
 [[scenario.groupes]]
 zone = "LAMB93"

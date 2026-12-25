@@ -288,7 +288,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     let formations = compiler_formations(&objets, &unites, &mut erreurs);
     let (recettes, lieux) = lieux::compiler(&objets, (&unites, &regiments, &ressources), &mut erreurs);
     let sante = compiler_sante(&objets, &ressources, racine, &mut erreurs);
-    let regles = regles::compiler(&objets, &ressources, racine, &mut erreurs);
+    let regles = regles::compiler(&objets, (&ressources, &unites), racine, &mut erreurs);
     let (essences, peuplements) = arbres::compiler(&objets, &mut erreurs);
     let manges = (sante.as_ref(), regles.colons.as_ref());
     verifier_inventaires(&objets, &unites, (&ressources, &armes), manges, &mut erreurs);

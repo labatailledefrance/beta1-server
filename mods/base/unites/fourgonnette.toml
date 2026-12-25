@@ -1,0 +1,36 @@
+#:schema ../../../schema/objet.schema.json
+# Fourgonnette (documentation/game-elements/units/vehicules-legers/vehicules-civils.md). Une petite camionnette de livraison.
+# On n'en trouve que sur les routes, à remettre en route (`epaves`) : sans équipage, un de ses passagers le
+# conduit. Valeurs publiques approchées, toutes à vérifier ; bruit, écart et vue : hypothèses, à régler en
+# tests de jeu (D-06).
+[unite]
+itineraire = "leger"
+# Hors route (11 km/h), puis sur la route au plus (130 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 3.0
+vitesse_course = 36.0
+modele = "fourgonnette"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05).
+blindage = "non-blinde"
+# Conducteur compris.
+places = 2
+conducteur = true
+carburant = "gazole-routier"
+# Litres ; consommation en L/100 km.
+reservoir = 55.0
+consommation = 7.0
+debit_plein = 40.0
+portee_bruit = 350.0
+ecart = 6.0
+# Gabarit au sol (m).
+longueur = 4.3
+largeur = 1.9
+
+[unite.vehicule.fret]
+# kg ; m³ ; t/min, à la main ou au hayon.
+charge_utile = 650.0
+volume = 3.5
+debit = 0.1

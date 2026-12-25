@@ -20,7 +20,8 @@
 //! intervalles disjoints : la colonne ne se bloque pas elle-même.
 //!
 //! Un membre qui reçoit un autre ordre quitte la colonne ; ceux qui le
-//! suivaient serrent sur le précédent.
+//! suivaient serrent sur le précédent. Un membre qui ne peut plus rouler
+//! (immobilisé, sans conducteur) n'est ni suivi ni attendu.
 
 use std::collections::BTreeMap;
 
@@ -28,8 +29,9 @@ use bevy::prelude::*;
 
 use beta1_common::geo::Pos;
 
-use super::{Attelages, Intention, Mobile, Ordre, Trajet, Unite};
+use super::{Attelages, Intention, Mobile, Ordre, SansConducteur, Trajet, Unite};
 use crate::catalogue::{Catalogue, IdUnite};
+use crate::vehicules::Avaries;
 
 /// Intervalle entre deux véhicules qui se suivent, pare-chocs à pare-chocs (m).
 pub const INTERVALLE: f32 = 8.0;
@@ -170,13 +172,20 @@ type Suivi = (u16, u32, f32, Gabarit, bool);
 /// Ce que le suivi lit et écrit d'un membre.
 type Membre = (&'static Unite, &'static Mobile, &'static Trajet, &'static Colonne, &'static mut Intention);
 
-/// Distance de suivi et regroupement : réduit la vitesse voulue de chaque membre.
-pub fn suivre(catalogue: Res<Catalogue>, attelages: Res<Attelages>, mut membres: Query<Membre>) {
+/// Distance de suivi et regroupement : réduit la vitesse voulue de chaque membre. Un membre immobilisé ou sans conducteur
+/// n'est pas attendu : les autres le contournent.
+pub fn suivre(
+    catalogue: Res<Catalogue>,
+    attelages: Res<Attelages>,
+    (avaries, sans_conducteur): (Res<Avaries>, Res<SansConducteur>),
+    mut membres: Query<Membre>,
+) {
+    let reste = |numero: u32| avaries.immobilise(numero) || sans_conducteur.0.contains(&numero);
     // Par colonne, les membres actifs dans l'ordre des rangs.
     let mut colonnes: BTreeMap<u32, Vec<Suivi>> = BTreeMap::new();
     for (u, m, t, c, _) in &membres {
         let Some(g) = attelages.gabarit(&catalogue, u) else { continue };
-        if c.active() {
+        if c.active() && !reste(u.numero) {
             let en_route = !t.pas.is_empty() && !t.echec;
             colonnes.entry(c.numero).or_default().push((c.rang, u.numero, t.restant(m.pos), g, en_route));
         }

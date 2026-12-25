@@ -120,6 +120,9 @@ fn gue() -> f64 {
 pub struct Vehicule {
     /// Passagers au plus (l'équipage n'en fait pas partie).
     pub places: u16,
+    /// Sans équipage : un de ses passagers le conduit, et sans passager apte il ne roule pas ; un véhicule civil trouvé.
+    #[serde(default)]
+    pub conducteur: bool,
     /// Catégorie de blindage (identifiant d'un objet `blindage`) : ce que le souffle lui fait.
     pub blindage: String,
     /// Carburant (identifiant d'un objet `ressource`).
@@ -186,6 +189,7 @@ impl Vehicule {
     ) -> Motorisation {
         Motorisation {
             places: self.places,
+            conducteur: self.conducteur,
             carburant,
             reservoir: self.reservoir as f32,
             consommation: (self.consommation / 100_000.0) as f32,

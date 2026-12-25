@@ -1,9 +1,11 @@
 //! Épaves des routes (B-05, SYSTEMES.md, véhicules) : elles ferment leurs cases, celles qui sont en travers coupent la
 //! route une fois découvertes, aucune n'encombre une tile tenue au départ ; un engin en dégage une et en fait une
-//! barricade ; déterminisme et reprise d'un instantané.
+//! barricade. Celles qui peuvent repartir (véhicules civils trouvés) : une équipe la remet en route, y monte et la conduit ;
+//! batterie à plat, il faut un véhicule à côté. Déterminisme et reprise d'un instantané.
 
 mod commun;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bevy::prelude::*;
@@ -26,7 +28,8 @@ use beta1_server::tiles::terrain::{EpaveAuSol, P_PIETON, P_ZOMBIE, Terrain};
 use beta1_server::tiles::{
     ActiverTile, DELAI_ACTIVATION, DELAI_DESACTIVATION, Debloquer, Publication, Rouverture, TileActive, TilesActives,
 };
-use beta1_server::unites::OrdreJoueur;
+use beta1_server::unites::{Mobile, Ordre, OrdreJoueur, SansConducteur, Unite};
+use beta1_server::vehicules::{Avaries, Carburant};
 
 const T: TileId = TileId { ix: 146, iy: 6837 };
 /// La tile, telle qu'un scénario la désigne.
@@ -95,11 +98,16 @@ fn publication() -> Arc<Publication> {
 
 /// Le pays est tombé, sans zombie ; `actives` et `tenues` : des tiles du scénario ; `plus` : sa suite.
 fn scene(p: &Arc<Publication>, actives: &str, tenues: &str, plus: &str) -> Monde {
+    scene_de(p, EPAVES, actives, tenues, plus)
+}
+
+/// La même, avec ces règles des épaves.
+fn scene_de(p: &Arc<Publication>, epaves: &str, actives: &str, tenues: &str, plus: &str) -> Monde {
     let scenario = format!(
         "[scenario]\ngraine = 2030\ndensite_zombies = 0.0\ntype_zombie = \"ordinaire\"\nzones_peuplees = [\"LAMB93\"]\n\
          tiles_actives = [{actives}]\nsans_zombie = [{tenues}]\n{plus}"
     );
-    let c = commun::avec_objets("essai-epaves", &scenario, &[("epaves/epaves.toml", EPAVES)]);
+    let c = commun::avec_objets("essai-epaves", &scenario, &[("epaves/epaves.toml", epaves)]);
     Monde::new(c, Some(p.clone()), "officiel").unwrap()
 }
 
@@ -237,6 +245,124 @@ fn un_engin_rouvre_la_route_et_fait_une_barricade() {
     assert_eq!(en_depot(&mut a), 0.0);
 }
 
+/// Toutes les épaves au bord peuvent repartir, à demi abîmées au plus ; `a_plat` : la batterie à plat.
+fn qui_repartent(a_plat: bool) -> String {
+    let batterie = if a_plat { 1.0 } else { 0.0 };
+    format!(
+        "{EPAVES}unite = \"citadine\"\n[epaves.remise]\npart = 1.0\nbatterie = {batterie:.1}\ncles = 0.0\na_sec = 0.0\n\
+         reste = 0.5\ndegats = 0.4\nduree = 30.0\nduree_cles = 60.0\nduree_batterie = 10.0\ncables = 15.0\n"
+    )
+}
+
+/// Trois fusiliers au nord de la route (numéros 0 à 2) et un VT4 (numéro 3).
+const EQUIPE: &str = "[[scenario.groupes]]\nzone = \"LAMB93\"\nx = 146460.0\ny = 6837520.0\n\
+                      membres = [\"fusilier\", \"fusilier\", \"fusilier\"]\n\
+                      [[scenario.groupes]]\nzone = \"LAMB93\"\nx = 146460.0\ny = 6837560.0\nmembres = [\"vt4\"]\n";
+
+/// L'équipe, sur la tile en service, et l'épave au bord la plus proche d'elle.
+fn equipe(p: &Arc<Publication>, a_plat: bool, threads: usize) -> (App, EpaveAuSol) {
+    let mut a = app::app(scene_de(p, &qui_repartent(a_plat), LA_TILE, "", EQUIPE), threads, false);
+    app::avancer_de(&mut a, 40);
+    let t = terrain(&a);
+    let au_bord = t.epaves.iter().filter(|x| x.trouvee.is_some());
+    let x = au_bord.min_by_key(|x| (x.centre[0] + 40.0).abs() as u32).unwrap().clone();
+    assert!(!x.barre);
+    (a, x)
+}
+
+fn ordonner(a: &mut App, unites: &[u32], consigne: Consigne) {
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites: unites.to_vec(), consigne });
+    app::avancer_de(a, 1);
+}
+
+/// Où sont les unités au sol, et ce qu'elles font, par numéro.
+fn au_sol(a: &mut App) -> BTreeMap<u32, (Unite, Pos, Ordre)> {
+    let mut q = a.world_mut().query::<(&Unite, &Mobile, &Ordre)>();
+    q.iter(a.world()).map(|(u, m, o)| (u.numero, (*u, m.pos, *o))).collect()
+}
+
+/// Avance jusqu'à ce que `f` soit vrai, `duree` secondes au plus.
+fn jusqu_a(a: &mut App, duree: u64, quoi: &str, f: impl Fn(&mut App) -> bool) {
+    for _ in 0..duree * 4 {
+        if f(a) {
+            return;
+        }
+        app::avancer_de(a, 5);
+    }
+    panic!("pas en {duree} s : {quoi} ; {:?}", au_sol(a));
+}
+
+/// Celles qui travaillent à remettre une épave en route.
+fn a_l_ouvrage(a: &mut App) -> Vec<u32> {
+    let travaille = |o: &Ordre| matches!(o, Ordre::RemettreEnRoute { travail: Some(_), .. });
+    au_sol(a).into_iter().filter(|(_, (.., o))| travaille(o)).map(|(n, _)| n).collect()
+}
+
+/// Une équipe remet une épave en route : une seule personne y travaille, l'épave quitte la chaussée sans rien laisser, la
+/// voiture entre en jeu dans l'état où on l'a trouvée et dans leur formation ; elles y montent, et l'une d'elles conduit.
+#[test]
+fn une_epave_repart() {
+    let (mut a, x) = equipe(&publication(), false, 2);
+    let pos = Pos { tile: T, local: x.centre };
+    let formation = au_sol(&mut a)[&0].0.formation;
+    ordonner(&mut a, &[0, 1, 2], Consigne::RemettreEnRoute { pos, epave: x.rang });
+    jusqu_a(&mut a, 400, "on y travaille", |a| !a_l_ouvrage(a).is_empty());
+    assert_eq!((a_l_ouvrage(&mut a).len(), au_sol(&mut a).len()), (1, 4));
+    // Le numéro suivant est celui de la voiture.
+    jusqu_a(&mut a, 40, "la voiture", |a| au_sol(a).contains_key(&4));
+    let (voiture, ou, _) = au_sol(&mut a)[&4];
+    let citadine = a.world().resource::<Catalogue>().unites().iter().position(|t| t.id == "citadine").unwrap();
+    assert_eq!((usize::from(voiture.genre.0), voiture.formation), (citadine, formation));
+    assert!(ou.distance(pos) < 0.1);
+    let etat = x.trouvee.unwrap();
+    let litres =
+        a.world_mut().query::<(&Unite, &Carburant)>().iter(a.world()).find(|(u, _)| u.numero == 4).unwrap().1.litres;
+    assert!((litres - 45.0 * etat.reservoir).abs() < 1e-3 && litres > 0.0, "{litres} L");
+    assert_eq!(a.world().resource::<Avaries>().perte(4), etat.perte);
+    app::avancer_de(&mut a, 5);
+    assert!(terrain(&a).epaves.iter().all(|e| e.rang != x.rang), "elle n'est plus là");
+    assert_eq!((vue(&mut a).epaves_degagees, en_depot(&mut a)), (vec![x.rang], 0.0));
+
+    // Tous à bord : elle roule ; tous descendus, elle ne bouge plus.
+    let sans_conducteur = |a: &App| a.world().resource::<SansConducteur>().0.contains(&4);
+    jusqu_a(&mut a, 60, "tous à bord", |a| au_sol(a).len() == 2);
+    app::avancer_de(&mut a, 2);
+    assert!(!sans_conducteur(&a));
+    let cote = x.centre[1].signum();
+    let but = pos.offset([0.0, 30.0 * cote]);
+    ordonner(&mut a, &[4], Consigne::Rejoindre { but });
+    jusqu_a(&mut a, 120, "la voiture est arrivée", |a| au_sol(a)[&4].1.distance(but) < 5.0);
+    ordonner(&mut a, &[4], Consigne::Debarquer);
+    jusqu_a(&mut a, 30, "tous à terre", |a| au_sol(a).len() == 5);
+    app::avancer_de(&mut a, 2);
+    assert!(sans_conducteur(&a));
+    let ici = au_sol(&mut a)[&4].1;
+    ordonner(&mut a, &[4], Consigne::Rejoindre { but: pos });
+    app::avancer_de(&mut a, 200);
+    assert!(au_sol(&mut a)[&4].1.distance(ici) < 0.5, "personne au volant");
+    // Envoyée avec un blindé, elle reste là, et il ne l'attend pas.
+    let but = pos.offset([-30.0, 40.0 * cote]);
+    ordonner(&mut a, &[3, 4], Consigne::Rejoindre { but });
+    jusqu_a(&mut a, 200, "le blindé est arrivé", |a| au_sol(a)[&3].1.distance(but) < 25.0);
+    assert!(au_sol(&mut a)[&4].1.distance(ici) < 0.5);
+}
+
+/// Batterie à plat, rien ne se passe tant qu'aucun véhicule n'est à côté pour les câbles.
+#[test]
+fn batterie_a_plat() {
+    let (mut a, x) = equipe(&publication(), true, 2);
+    let pos = Pos { tile: T, local: x.centre };
+    ordonner(&mut a, &[0], Consigne::RemettreEnRoute { pos, epave: x.rang });
+    let pres = |a: &mut App| x.emprise.distance(au_sol(a)[&0].1) < 2.0;
+    jusqu_a(&mut a, 400, "le fusilier y est", pres);
+    app::avancer_de(&mut a, 200);
+    assert!(a_l_ouvrage(&mut a).is_empty());
+    // Dix mètres à l'écart de la route.
+    ordonner(&mut a, &[3], Consigne::Rejoindre { but: pos.offset([0.0, 10.0 * x.centre[1].signum()]) });
+    jusqu_a(&mut a, 200, "on y travaille", |a| a_l_ouvrage(a) == [0]);
+    jusqu_a(&mut a, 50, "la voiture", |a| au_sol(a).contains_key(&4));
+}
+
 /// Une épave dégagée ne revient pas à la reprise, et la route reste coupée par les autres ; même suite à un et à huit
 /// threads.
 #[test]
@@ -259,4 +385,28 @@ fn reprise() {
     app::verifier(&mut c).unwrap();
     assert_eq!((terrain(&c).epaves.len(), terrain(&c).passage == terrain(&b).passage), (9, true));
     commun::avancer_ensemble(&mut b, &mut c, 40);
+}
+
+/// Une équipe à l'ouvrage, puis la voiture qui entre en jeu : même suite après une reprise, à un et à huit threads.
+#[test]
+fn reprise_d_une_remise_en_route() {
+    let p = publication();
+    let hash = |x: &App| x.world().resource::<StateHash>().0;
+    let jusqu_ici = |threads: usize| {
+        let (mut a, x) = equipe(&p, false, threads);
+        let pos = Pos { tile: T, local: x.centre };
+        ordonner(&mut a, &[0, 1, 2], Consigne::RemettreEnRoute { pos, epave: x.rang });
+        jusqu_a(&mut a, 400, "on y travaille", |a| !a_l_ouvrage(a).is_empty());
+        app::avancer_de(&mut a, 100);
+        a
+    };
+    let (a, mut b) = (jusqu_ici(1), jusqu_ici(8));
+    assert_eq!(hash(&a), hash(&b));
+    let mut m = scene_de(&p, &qui_repartent(false), LA_TILE, "", EQUIPE);
+    m.reprise = Some(commun::instantane(&mut b));
+    let mut c = app::app(m, 4, false);
+    app::verifier(&mut c).unwrap();
+    // Trente secondes de travail, puis tous à bord.
+    commun::avancer_ensemble(&mut b, &mut c, 900);
+    assert!(au_sol(&mut c).contains_key(&4));
 }

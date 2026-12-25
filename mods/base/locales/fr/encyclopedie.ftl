@@ -50,6 +50,17 @@ encyclopedie-unite-vbl = Un petit blindé de reconnaissance, rapide et discret. 
 encyclopedie-unite-vcp = Un véhicule de commandement à roues. Il n'emporte pas de passagers.
 encyclopedie-unite-vps = Le véhicule des raids des forces spéciales. Ses mitrailleuses font un très bon appui, mais il est ouvert : à l'arrêt au contact, ses occupants sont mordus comme à pied.
 encyclopedie-unite-vt4 = Un tout-terrain de liaison pour une petite équipe. Ni arme ni protection : rapide pour fuir, pas pour tenir.
+encyclopedie-unite-citadine = Une petite voiture, trouvée au bord d'une route et remise en route. Cinq places, conducteur compris : personne à bord, elle ne bouge pas. Elle roule à l'essence, et sa tôle n'arrête rien.
+encyclopedie-unite-berline = Une voiture de route, remise en marche là où on l'avait laissée. Cinq soldats vont vite et loin avec peu de gazole, sans rien pour les protéger d'une explosion.
+encyclopedie-unite-break = Une voiture familiale abandonnée. Cinq places, un petit appétit : de quoi envoyer une équipe en reconnaissance sans immobiliser un blindé.
+encyclopedie-unite-suv = Une voiture haute, abandonnée elle aussi. Un peu moins lente que les autres hors des routes, un peu plus gourmande en essence.
+encyclopedie-unite-fourgonnette = La camionnette du livreur. Deux places et quelques centaines de kilos à l'arrière : assez pour ravitailler une équipe isolée. À l'arrêt, c'est un petit dépôt mobile.
+encyclopedie-unite-fourgon = Un utilitaire à portes arrière. Trois places et plus d'une tonne de fret : il double les camions de l'armée sur les petites livraisons.
+encyclopedie-unite-camion-porteur = Un camion de distribution. Il porte le double d'un GBC 180, mais reste sur les routes : dans un champ, il se traîne.
+encyclopedie-unite-semi-remorque = Le plus gros porteur des routes. Vingt-cinq tonnes d'un coup, chargées à la main, donc lentement. Il ne lève pas les conteneurs pleins, et se traîne hors des routes.
+encyclopedie-unite-camion-citerne-civil = La citerne qui livrait les stations-service. Trente-deux mille litres d'un seul liquide, pompés vite : de quoi faire le plein d'une colonne loin de tout dépôt. Une prise rare.
+encyclopedie-unite-bus = Un autobus de ville. Soixante personnes d'un coup, lentement, et rien pour les protéger d'une explosion : à garder pour une route sûre.
+encyclopedie-unite-car = Un autocar de ligne. Cinquante-cinq places et de l'allonge : il déplace une section et la suivante d'une ville à l'autre.
 
 ## Aéronefs
 

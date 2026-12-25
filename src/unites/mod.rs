@@ -60,6 +60,9 @@
 //! autres constructions, et y tient ([`ecarter`], sur un [`crate::constructions::Degager`]).
 //! Elle fuit aussi la mer qui monte ([`maree`]) et le feu qui approche ([`flammes`]).
 //!
+//! Un ordre `RemettreEnRoute` fait d'une épave un véhicule de la formation ([`remise`]), qu'un de ses passagers conduit
+//! ([`conduite`]).
+//!
 //! Un ordre `Approvisionner` (D-03, véhicules logistiques) enchaîne sans fin le bilan
 //! de ce qui manque aux chantiers de la zone ([`crate::logistique::chantiers::besoins_zone`]), le
 //! trajet au dépôt le plus proche qui l'a, le chargement, le retour dans la zone et le
@@ -84,6 +87,7 @@
 mod abri;
 pub mod colonne;
 pub mod combat;
+pub mod conduite;
 pub mod depannage;
 pub mod evitement;
 pub mod explosions;
@@ -97,6 +101,7 @@ pub mod maree;
 pub mod numeros;
 mod recrues;
 mod refuge;
+pub mod remise;
 pub mod traitement;
 pub mod trajet;
 pub mod travail;
@@ -121,6 +126,7 @@ use crate::tiles::{ActiverTile, MiseEnService, PERIODE_DEMANDE, TileActive, Tile
 use beta1_common::catalogue::MAX_MUNITIONS_ARME as MAX_MUNITIONS;
 pub use colonne::{Colonne, Gabarit, ProchaineColonne};
 pub use combat::{Abattu, CoupsEnVol, Feu, TirEffectue, Tirs};
+pub use conduite::SansConducteur;
 pub use depannage::{Attelages, EtapeDepannage};
 pub use garnisons::Garnisons;
 pub use instruction::{Eleve, FinInstruction, Instruites, Promotion, Sorties, part_faite};
@@ -360,6 +366,17 @@ pub enum Ordre {
         /// Tick du début de l'étape.
         depuis: u64,
     },
+    /// Remettre en route une épave ([`remise`]), puis monter à bord du véhicule qu'elle redevient.
+    RemettreEnRoute {
+        /// Où elle est.
+        pos: Pos,
+        /// Son rang dans sa tile.
+        epave: u32,
+        /// Place de l'unité autour d'elle ; `None` : pas encore choisie.
+        but: Option<Pos>,
+        /// Ticks du début et de la fin de son travail ; `None` : elle n'y travaille pas.
+        travail: Option<(u64, u64)>,
+    },
 }
 
 /// Étapes d'un ordre [`Ordre::Emballer`] ou [`Ordre::Transvaser`].
@@ -436,6 +453,7 @@ impl Ordre {
             Ordre::Charger { .. } => None,
             Ordre::Ravitailler { but, .. } | Ordre::TraiterCorps { but, .. } | Ordre::Approvisionner { but, .. } => but,
             Ordre::Emballer { but, .. } | Ordre::Transvaser { but, .. } | Ordre::Depanner { but, .. } => but,
+            Ordre::RemettreEnRoute { but, .. } => but,
         }
     }
 }
@@ -543,6 +561,7 @@ impl Plugin for UnitesPlugin {
         flammes::brancher(app);
         lances::brancher(app);
         recrues::brancher(app);
+        remise::brancher(app);
         instruction::brancher(app);
         garnisons::brancher(app);
         numeros::brancher(app);
@@ -554,6 +573,7 @@ impl Plugin for UnitesPlugin {
             .init_resource::<trajet::EnAttente>()
             .init_resource::<trajet::EnLecture>()
             .init_resource::<Attelages>()
+            .init_resource::<SansConducteur>()
             .add_message::<OrdreJoueur>()
             .add_message::<traitement::CorpsApportes>()
             .add_systems(FixedUpdate, relever_marches.in_set(crate::commandement::parcours::Releve))
@@ -599,12 +619,14 @@ impl Plugin for UnitesPlugin {
                     suivre_logistique,
                     manutention::suivre,
                     depannage::suivre,
+                    remise::suivre,
                     choisir_chantiers,
                     choisir_corps,
                     ecarter,
                     traitement::traiter,
                     trajet::planifier,
                     colonne::ranger,
+                    conduite::relever,
                     reconcilier,
                     colonne::suivre,
                     evitement::eviter,
@@ -1017,8 +1039,9 @@ fn appliquer_ordres(
                     let Some(ordre) = ordre else { continue };
                     ordre
                 }
-                Consigne::Depanner { .. } | Consigne::Deteler => {
-                    let Some(ordre) = depannage::ordre(&o.consigne, &catalogue, liste[k].1, tick.0) else { continue };
+                Consigne::Depanner { .. } | Consigne::Deteler | Consigne::RemettreEnRoute { .. } => {
+                    let remorque = || depannage::ordre(&o.consigne, &catalogue, liste[k].1, tick.0);
+                    let Some(ordre) = remise::ordre(&o.consigne, vehicule).or_else(remorque) else { continue };
                     ordre
                 }
                 Consigne::Eteindre { zone } if lances::lance(&catalogue, liste[k].1.genre).is_some() => {
@@ -1087,7 +1110,8 @@ type EtatReconcilie = (
 /// Boucle de réconciliation : de l'ordre (état désiré) et du trajet à l'intention de ce tick.
 /// Arrivée à sa place près d'un aéronef, l'unité demande à monter à bord.
 fn reconcilier(
-    (catalogue, avaries, attelages): (Res<Catalogue>, Res<crate::vehicules::Avaries>, Res<Attelages>),
+    (catalogue, avaries): (Res<Catalogue>, Res<crate::vehicules::Avaries>),
+    (attelages, sans_conducteur): (Res<Attelages>, Res<SansConducteur>),
     (quais, actives, terrains): (Res<Quais>, Res<TilesActives>, Query<&TileActive>),
     (tick, horloge, meteo): (Res<Tick>, Res<Horloge>, Res<Meteo>),
     mut unites: Query<EtatReconcilie>,
@@ -1118,8 +1142,14 @@ fn reconcilier(
         let facteur = sante.map_or(1.0, |s| s.vitesse);
         let vitesse = match but_voulu(ordre, sante) {
             None => [0.0; 2],
-            // Véhicule à sec, au plein ou immobilisé par le souffle : il attend, l'ordre reste.
-            Some(_) if carburant.is_some_and(|c| c.immobile()) || avaries.immobilise(u.numero) => [0.0; 2],
+            // Véhicule à sec, au plein, immobilisé par le souffle ou sans conducteur : il attend, l'ordre reste.
+            Some(_)
+                if carburant.is_some_and(|c| c.immobile())
+                    || avaries.immobilise(u.numero)
+                    || sans_conducteur.0.contains(&u.numero) =>
+            {
+                [0.0; 2]
+            }
             // Trajet pas encore calculé, ou sans chemin : on attend sur place.
             Some(but) if trajet.pour != Some(but) || trajet.echec => [0.0; 2],
             Some(_) => {
