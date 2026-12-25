@@ -3162,7 +3162,7 @@ zone = "LAMB93"
 x = 106940.0
 y = 6848280.0
 rayon = 120.0
-stocks = { "obus-155-explosif" = 240.0, "charges-propulsives" = 1440.0, "f-34" = 4000.0 }
+stocks = { "obus-155-eclairant" = 30.0, "obus-155-explosif" = 240.0, "charges-propulsives" = 1440.0, "f-34" = 4000.0 }
 
 # Mairies : un dépôt vide chacune, utilisable une fois reprise (celle de Roscanvel reçoit
 # les matériaux largués).

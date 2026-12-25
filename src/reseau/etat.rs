@@ -47,10 +47,11 @@ use crate::constructions::installations::VueInstallations;
 use crate::corps::Corps;
 use crate::energie::{Courant, EnergieVue};
 use crate::explosions::Eclair;
-use crate::frappes::BombesEnVol;
+use crate::frappes::{BombeEnVol, BombesEnVol};
 use crate::incendies::Incendies;
 use crate::lieux::Lieux;
 use crate::logistique::{Cargaison, Conteneur, Depot, Emballe};
+use crate::lumieres::FuseeOuverte;
 use crate::navires::fret::{LiaisonFret, cale_vue};
 use crate::navires::soutes::Soutes;
 use crate::navires::traversee::{Traversee, traversee_vue};
@@ -535,32 +536,43 @@ fn voir_logistique(
     });
 }
 
-/// Bombes en vol, plateformes sous voile, bâtiments occupés ([`VueArmes`]).
+/// Bombes en vol, fusées éclairantes, plateformes sous voile, bâtiments occupés ([`VueArmes`]).
 fn voir_armes(
     tick: Res<Tick>,
-    (bombes, plateformes): (Res<BombesEnVol>, Res<crate::largages::PlateformesEnVol>),
+    (bombes, lumieres): (Res<BombesEnVol>, Res<crate::lumieres::Lumieres>),
+    plateformes: Res<crate::largages::PlateformesEnVol>,
     occupants: Query<(&Unite, &Mobile, &Dedans)>,
     (colonies, zombies_dedans): (Res<Colonies>, Res<ZombiesDedans>),
     mut vue: ResMut<VueArmes>,
 ) {
     // Bombes en vol : position au tick de l'état, déduite du largage.
-    let mut munitions: Vec<MunitionVue> = bombes
-        .0
-        .iter()
-        .map(|b| {
-            let (pos, h, cap) = b.position(tick.0);
-            MunitionVue {
-                numero: b.numero,
-                bombe: b.bombe.0,
-                pos,
-                hauteur: (h * 10.0).round().clamp(0.0, f32::from(u16::MAX)) as u16,
-                cap: cap_octet(cap),
-                tireur: b.tireur,
-                but: b.pos,
-                reste: b.impact.saturating_sub(tick.0).min(u64::from(u16::MAX)) as u16,
-            }
-        })
-        .collect();
+    let dm = |h: f32| (h * 10.0).round().clamp(0.0, f32::from(u16::MAX)) as u16;
+    let bombe = |b: &BombeEnVol| {
+        let (pos, h, cap) = b.position(tick.0);
+        MunitionVue {
+            numero: b.numero,
+            bombe: b.bombe.0,
+            pos,
+            hauteur: dm(h),
+            cap: cap_octet(cap),
+            tireur: b.tireur,
+            but: b.pos,
+            reste: b.impact.saturating_sub(tick.0).min(u64::from(u16::MAX)) as u16,
+        }
+    };
+    // Une fusée ouverte n'a plus de temps de vol : elle brûle (A-11).
+    let fusee = |f: &FuseeOuverte| MunitionVue {
+        numero: f.numero,
+        bombe: f.bombe.0,
+        pos: f.eclaire.pos,
+        hauteur: dm(f.hauteur(tick.0)),
+        cap: 0,
+        tireur: f.tireur,
+        but: f.eclaire.pos,
+        reste: 0,
+    };
+    let mut munitions: Vec<MunitionVue> = bombes.0.iter().map(bombe).collect();
+    munitions.extend(lumieres.fusees().iter().map(fusee));
     munitions.sort_unstable_by_key(|m| m.numero);
     let mut sous_voile: Vec<PlateformeVue> = plateformes.0.iter().map(|p| p.vue(tick.0)).collect();
     sous_voile.sort_unstable_by_key(|p| p.numero);

@@ -45,7 +45,7 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{IdNavire, IdRessource, NavireInitial, TypeNavire};
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, EtapeNavette, NavetteVue, NavireVue, Patrouille, cap_octet};
+use beta1_common::protocol::{Consigne, EtapeNavette, NavetteVue, NavireVue, Obus, Patrouille, cap_octet};
 use beta1_common::tile::codes::OCC_SEA;
 use beta1_common::tile::passage::altitude_case;
 
@@ -535,7 +535,9 @@ fn appliquer_ordres(
                         false => OrdreNavire::Debarquer,
                     }
                 }
-                Consigne::MissionDeFeu { centre, rayon, coups } => {
+                // Leurs canons n'ont pas d'obus éclairants.
+                Consigne::MissionDeFeu { obus: Obus::Eclairant, .. } => continue,
+                Consigne::MissionDeFeu { centre, rayon, coups, obus: Obus::Explosif } => {
                     let m = Mission { centre, rayon: f32::from(rayon), coups, depuis: tick.0 };
                     let (n, _, nage, _) = &liste[k];
                     let Some(ordre) = nage.and_then(|x| canon::mission(&catalogue, n.genre, x.pos, m)) else {

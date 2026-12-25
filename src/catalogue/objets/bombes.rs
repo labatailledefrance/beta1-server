@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use beta1_common::catalogue::{
     ArmeNucleaire as ArmeNucleaireCompilee, Balistique as BalistiqueCompilee, Charge as ChargeCompilee,
-    Eclats as EclatsCompiles, IdRessource, TypeBombe,
+    Eclats as EclatsCompiles, Fusee as FuseeCompilee, IdRessource, TypeBombe,
 };
 
 use super::{LargageEau, borne};
@@ -37,7 +37,7 @@ pub struct Bombe {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 1000.0))]
     pub ecart_sans_guidage: Option<f64>,
-    /// Sa charge : ce que fait son explosion (une par tête) ; sans elle, de l'eau.
+    /// Sa charge : ce que fait son explosion (une par tête) ; sans elle, de l'eau ou une fusée.
     #[serde(default)]
     pub charge: Option<Charge>,
     /// Arme nucléaire (G-05, H-04) : têtes, tir balistique ; sa charge est nucléaire.
@@ -46,6 +46,46 @@ pub struct Bombe {
     /// Eau ou retardant (A-06), au lieu d'une charge : elle mouille son point d'impact.
     #[serde(default)]
     pub eau: Option<LargageEau>,
+    /// Fusée éclairante (A-11), au lieu d'une charge : elle s'ouvre en l'air, et brûle en descendant.
+    #[serde(default)]
+    pub fusee: Option<Fusee>,
+}
+
+/// Fusée d'un obus éclairant (`[bombe.fusee]`) : la nuit, tireurs et zombies voient comme de jour ce qu'elle éclaire.
+#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Fusee {
+    /// Rayon éclairé au sol (m).
+    #[schemars(range(min = 1.0, max = 5000.0))]
+    pub rayon: f64,
+    /// Durée où elle brûle (s) : elle s'éteint au sol.
+    #[schemars(range(min = 1.0, max = 600.0))]
+    pub duree: f64,
+    /// Hauteur où elle s'ouvre (m).
+    #[schemars(range(min = 1.0, max = 5000.0))]
+    pub hauteur: f64,
+    /// Distance d'où sa lumière attire les zombies (m).
+    #[schemars(range(min = 0.0, max = 20000.0))]
+    pub attirance: f64,
+}
+
+impl Fusee {
+    fn compiler(&self) -> FuseeCompilee {
+        let reel = |v: f64| v as f32;
+        FuseeCompilee {
+            rayon: reel(self.rayon),
+            duree: reel(self.duree),
+            hauteur: reel(self.hauteur),
+            attirance: reel(self.attirance),
+        }
+    }
+
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        borne("fusee.rayon", self.rayon, 1.0, 5000.0, erreurs);
+        borne("fusee.duree", self.duree, 1.0, 600.0, erreurs);
+        borne("fusee.hauteur", self.hauteur, 1.0, 5000.0, erreurs);
+        borne("fusee.attirance", self.attirance, 0.0, 20000.0, erreurs);
+    }
 }
 
 /// Charge d'une arme (G-05) : ce que fait son explosion, une partie par effet.
@@ -148,6 +188,7 @@ impl Bombe {
             charge: Charge::compiler(self.charge.as_ref()),
             nucleaire,
             eau: self.eau.as_ref().map(LargageEau::compiler),
+            fusee: self.fusee.as_ref().map(Fusee::compiler),
         }
     }
 
@@ -161,10 +202,12 @@ impl Bombe {
             _ if balistique => {}
             _ => erreurs.push("portee_largage et vitesse : obligatoires, sauf pour un missile balistique".into()),
         }
-        match (&self.charge, &self.eau) {
-            (Some(c), None) => c.verifier(erreurs),
-            (None, Some(e)) => e.verifier(erreurs),
-            _ => erreurs.push("charge ou eau : l'une des deux ([bombe.charge] ou [bombe.eau])".into()),
+        match (&self.charge, &self.eau, &self.fusee) {
+            (Some(c), None, None) => c.verifier(erreurs),
+            (None, Some(e), None) => e.verifier(erreurs),
+            (None, None, Some(f)) => f.verifier(erreurs),
+            _ => erreurs
+                .push("charge, eau ou fusee : l'une des trois ([bombe.charge], [bombe.eau] ou [bombe.fusee])".into()),
         }
         if self.charge.as_ref().is_some_and(|c| c.nucleaire) != self.nucleaire.is_some() {
             erreurs
@@ -197,7 +240,7 @@ impl Bombe {
 }
 
 impl Charge {
-    /// Compilée ; de l'eau n'en a pas : rien n'explose.
+    /// Compilée ; de l'eau, une fusée n'en ont pas : rien n'explose.
     fn compiler(c: Option<&Charge>) -> ChargeCompilee {
         let reel = |v: f64| v as f32;
         ChargeCompilee {

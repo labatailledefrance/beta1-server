@@ -13,6 +13,7 @@ couvertures = "couvertures"
 bois = "bois"
 corps = "corps"
 sang = "sang-et-produits-sanguins"
+piles = "batteries-et-piles"
 
 [sante.parametres]
 # Besoins : une ration par jour (au seuil de 0,5 après 24 h), 2 L d'eau toutes les 8 h.
@@ -144,3 +145,8 @@ distance_feu = 25.0
 risque_brulure = 0.15
 rayon_effondrement = 10.0
 risque_effondrement = 0.5
+
+# Nuit (A-11) : un jeu de piles tient deux nuits de dix heures dans une optique ; vide, il se recharge en
+# deux heures là où il y a du courant. Hypothèses (D-06).
+piles_par_heure = 0.05
+recharge_par_heure = 0.5

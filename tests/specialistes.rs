@@ -9,7 +9,7 @@ use std::path::Path;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::Consigne;
+use beta1_common::protocol::{Consigne, Obus};
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::frappes::BombesEnVol;
@@ -181,7 +181,7 @@ fn impacts(jtac: bool) -> Vec<f32> {
     a.world_mut().write_message(OrdreJoueur {
         origine: 0,
         unites: vec![n],
-        consigne: Consigne::MissionDeFeu { centre, rayon: 1, coups: 6 },
+        consigne: Consigne::MissionDeFeu { centre, rayon: 1, coups: 6, obus: Obus::Explosif },
     });
     let mut vus: Vec<(u32, Pos)> = Vec::new();
     for _ in 0..3000 {

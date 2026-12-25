@@ -56,6 +56,10 @@ pub struct Inventaire {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 100.0))]
     pub materiel_medical: f64,
+    /// Batteries et piles de son optique de nuit (`vision_nocturne`).
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 100.0))]
+    pub piles: f64,
 }
 
 impl Inventaire {
@@ -69,6 +73,7 @@ impl Inventaire {
             ("eau", self.eau),
             ("medicaments", self.medicaments),
             ("materiel_medical", self.materiel_medical),
+            ("piles", self.piles),
         ] {
             borne(&format!("inventaire.{nom}"), v, 0.0, 100.0, erreurs);
         }
@@ -87,6 +92,7 @@ impl Inventaire {
                 eau: self.eau as f32,
                 medicaments: self.medicaments as f32,
                 materiel: self.materiel_medical as f32,
+                piles: self.piles as f32,
             },
         }
     }

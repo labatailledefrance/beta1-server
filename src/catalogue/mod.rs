@@ -771,10 +771,11 @@ fn compiler_sante(
             ("bois", &r.bois),
             ("corps", &r.corps),
             ("sang", &r.sang),
+            ("piles", &r.piles),
         ] {
             ids.extend(id_ressource(ressources, valeur, &format!("ressources.{nom}"), &lu.chemin, erreurs));
         }
-        if let [ration, eau, medicaments, materiel, vetements, couvertures, bois, corps, sang] = ids[..] {
+        if let [ration, eau, medicaments, materiel, vetements, couvertures, bois, corps, sang, piles] = ids[..] {
             let base = ReglesSante {
                 ration,
                 eau,
@@ -785,6 +786,7 @@ fn compiler_sante(
                 bois,
                 corps,
                 sang,
+                piles,
                 ..ReglesSante::uniformes(ration, 0.0)
             };
             sante = Some(x.parametres.regles(base));
@@ -846,6 +848,8 @@ fn compiler_unites(
                     experience: u.experience as f32,
                     inventaire: u.inventaire.as_ref().map(objets::Inventaire::compiler),
                     vue_de_nuit: u.vue_de_nuit.map(|v| v.compiler()),
+                    // Celle d'un véhicule marche sur sa batterie.
+                    optique: u.vision_nocturne && u.vehicule.is_none(),
                     abri: u.abri.unwrap_or_default().compiler(),
                     vehicule: vehicule.flatten(),
                 }),

@@ -23,6 +23,7 @@ use crate::constructions::{Construction, RAYON_ZONE};
 use crate::logistique::chantiers::{besoins_zone, depot_pour, livraison};
 use crate::logistique::{Cargaison, Depot, EtapeFinie, RAYON_MOBILE, VIDE};
 use crate::sante::Sante;
+use crate::sante::piles::A_CHANGER;
 use crate::vehicules::Carburant;
 
 /// Ordre d'un véhicule `u` qui reçoit une consigne logistique au tick `depuis` ; `None` : il
@@ -217,7 +218,10 @@ pub(super) fn besoins_des_membres<'a>(
         if let (Some(s), Some(r), Some(repas)) = (sante, catalogue.sante(), catalogue.repas(t)) {
             let plein = crate::sante::plein(Some(t)).par_ressource(r, repas);
             let porte = s.provisions.par_ressource(r, repas);
-            besoins.extend(plein.iter().zip(porte).filter(|(plein, porte)| porte.1 < plein.1).map(|(x, _)| x.0));
+            // Ses piles, il ne les change qu'à moitié vides (A-11).
+            let part = |x: IdRessource| if x == r.piles { A_CHANGER } else { 1.0 };
+            let manque = |(plein, porte): &(&(IdRessource, f32), (IdRessource, f32))| porte.1 < plein.1 * part(plein.0);
+            besoins.extend(plein.iter().zip(porte).filter(manque).map(|(x, _)| x.0));
         }
     }
     besoins

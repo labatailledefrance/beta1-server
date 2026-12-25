@@ -65,6 +65,7 @@
 //! threads ni de l'ordre d'itération.
 
 pub mod abris;
+pub mod piles;
 mod soins;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -87,12 +88,13 @@ use crate::corps::Corps;
 use crate::energie::Courant;
 use crate::etat::Inscrire;
 use crate::logistique::{Demande, Demandeur, Depot, Livraison, Service};
-use crate::meteo::{Horloge, Meteo};
+use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::ressenti::{COUVERTURE, HEURE, VETEMENTS, chauffe_jusqua, froid_brut};
 use crate::tiles::TilesActives;
 use crate::trains::{Roulage, Train};
 use crate::unites::{ABord, Dedans, EtapeCorps, Feu, Mobile, Ordre, Unite};
 use crate::zombies::presence::Presence;
+use piles::{A_CHANGER, Optiques, Prises};
 use soins::{Bord, Endroit, Operation, Patient, hopitaux, operations, soigner};
 
 /// Période de la mise à jour des jauges (ticks) : 1 s.
@@ -192,7 +194,7 @@ pub struct Sante {
     pub equipement: u8,
     /// Tick jusqu'où le bois qu'elle a reçu chauffe son abri.
     pub chauffe: u64,
-    /// Vivres, eau et soins de son inventaire (D-05).
+    /// Vivres, eau, soins et piles de son inventaire (D-05).
     pub provisions: Provisions,
     /// Sang reçu pour son opération (poches).
     pub sang: f32,
@@ -296,7 +298,14 @@ impl Sante {
     /// Ce qui reste de chaque provision, en 1/255 du `plein` ; 255 s'il n'en emporte pas.
     fn provisions_vues(&self, plein: &Provisions) -> [u8; PROVISIONS_VUES] {
         let (p, q) = (&self.provisions, plein);
-        [(p.rations, q.rations), (p.eau, q.eau), (p.medicaments, q.medicaments), (p.materiel, q.materiel)].map(
+        let toutes = [
+            (p.rations, q.rations),
+            (p.eau, q.eau),
+            (p.medicaments, q.medicaments),
+            (p.materiel, q.materiel),
+            (p.piles, q.piles),
+        ];
+        toutes.map(
             |(reste, plein)| {
                 if plein > 0.0 { (reste / plein * 255.0).round().clamp(0.0, 255.0) as u8 } else { u8::MAX }
             },
@@ -567,6 +576,7 @@ impl Plugin for SantePlugin {
                     .after(Service)
                     .after(crate::constructions::Travaux)
                     .after(crate::unites::combat::recevoir_munitions)
+                    .after(crate::energie::MiseEnMarche)
                     .in_set(MiseAJour),
             )
             .add_systems(
@@ -771,7 +781,7 @@ fn demander(
         let Some(repas) = catalogue.unite(u.genre).and_then(|t| catalogue.repas(t)) else { continue };
         for (k, (ressource, q)) in manque(&r, s, &emporte, &cout).par_ressource(&r, repas).into_iter().enumerate() {
             // L'opération puise son eau et ses soins au dépôt de l'hôpital.
-            let pos = depot.filter(|_| k >= 1).unwrap_or(m.pos);
+            let pos = depot.filter(|_| (1..=3).contains(&k)).unwrap_or(m.pos);
             d(u, pos, ressource, q);
         }
     }
@@ -786,6 +796,7 @@ fn manque(r: &ReglesSante, s: &Sante, plein: &Provisions, operation: &Provisions
         eau: si(s.soif > r.seuil_vivres, r.eau_par_prise) + operation.eau,
         medicaments: si(s.malade == Some(0), r.medicaments_maladie) + operation.medicaments,
         materiel: si(s.blessure == (Blessure::Legere { gueri_au: 0 }), r.materiel_legere) + operation.materiel,
+        piles: 0.0,
     };
     let reste = |plein: f32, besoin: f32, porte: f32| (plein.max(besoin) - porte).max(0.0);
     let p = &s.provisions;
@@ -794,6 +805,8 @@ fn manque(r: &ReglesSante, s: &Sante, plein: &Provisions, operation: &Provisions
         eau: reste(plein.eau, besoin.eau, p.eau),
         medicaments: reste(plein.medicaments, besoin.medicaments, p.medicaments),
         materiel: reste(plein.materiel, besoin.materiel, p.materiel),
+        // On ne change pas des piles à peine entamées.
+        piles: si(p.piles < plein.piles * A_CHANGER, plein.piles - p.piles),
     }
 }
 
@@ -938,6 +951,11 @@ impl Activite {
     fn au_repos(&self) -> bool {
         self.arret || self.a_bord.is_some()
     }
+
+    /// Au repos dans une tile sûre, hors de tout combat.
+    fn en_lieu_sur(&self, presence: &Presence) -> bool {
+        self.au_repos() && !self.combat && self.pos.is_some_and(|p| presence.sure(p.tile))
+    }
 }
 
 /// À sa place sur un chantier ; auprès des corps, et le site où elle les porte : d'après son ordre et
@@ -1022,6 +1040,7 @@ fn mettre_a_jour(
     mut file: ResMut<FileSante>,
     mut personnes: Query<Personne>,
     (mut deces, mut reaffectations): (MessageWriter<Deces>, MessageWriter<Reaffectation>),
+    prises: Prises,
 ) {
     let recues = crate::logistique::livrees(livraisons.read());
     let t = tick.0;
@@ -1049,10 +1068,13 @@ fn mettre_a_jour(
             transports: porteurs(&catalogue, &portes, &transports),
             sites: poids_des_sites(&catalogue, &constructions, &lues),
         };
+        let mut optiques = Optiques::new(r, Ciel::new(t, &horloge, &meteo), prises);
         for l in &lues {
             let (u, mut s) = (&l.unite, l.sante);
             if let Some(ty) = catalogue.unite(u.genre) {
-                let suite = une_personne(&c, u, ty, &Activite::de(t, ty, l, &s), &mut s);
+                let a = Activite::de(t, ty, l, &s);
+                let suite = une_personne(&c, u, ty, &a, &mut s);
+                s.provisions.piles = optiques.suivre(ty, &a, a.en_lieu_sur(&presence), s.provisions.piles);
                 if let Some(genre) = suite.reaffectation {
                     reaffectations.write(Reaffectation { unite: u.numero, genre });
                 }
@@ -1222,7 +1244,7 @@ fn une_personne(c: &Contexte, u: &Unite, ty: &TypeUnite, a: &Activite, s: &mut S
     }
     jauge(&mut s.moral, moral);
     // Repos en tile sûre : l'usure baisse, le blessé psychique guérit.
-    let sure = a.au_repos() && !a.combat && a.pos.is_some_and(|p| c.presence.sure(p.tile));
+    let sure = a.en_lieu_sur(c.presence);
     if sure {
         usure -= r.usure_repos_par_heure * H;
     }
@@ -1265,10 +1287,11 @@ fn recevoir(c: &Contexte, numero: u32, repas: Option<Repas>, s: &mut Sante) {
     p.eau += recu(r.eau).unwrap_or(0.0);
     p.medicaments += recu(r.medicaments).unwrap_or(0.0);
     p.materiel += recu(r.materiel).unwrap_or(0.0);
+    p.piles += recu(r.piles).unwrap_or(0.0);
     s.sang += recu(r.sang).unwrap_or(0.0);
 }
 
-/// Faim, soif (à bord d'un navire, les vivres et l'eau du bord, G-06 ; sinon, ce que porte son
+/// Faim, soif (à bord d'un navire, les vivres, l'eau et le courant du bord, G-06 ; sinon, ce que porte son
 /// inventaire, D-05) et fatigue, que la `chaleur` ressentie accroît ; `plein` : ses provisions au
 /// complet. Rend si un besoin est pressant.
 fn besoins(c: &Contexte, a: &Activite, chaleur: f32, plein: &Provisions, s: &mut Sante) -> bool {
@@ -1278,6 +1301,7 @@ fn besoins(c: &Contexte, a: &Activite, chaleur: f32, plein: &Provisions, s: &mut
         // Elle débarque l'inventaire plein.
         let p = &mut s.provisions;
         (p.rations, p.eau) = (p.rations.max(plein.rations), p.eau.max(plein.eau));
+        p.piles = p.piles.max(plein.piles);
     } else {
         jauge(&mut s.faim, r.faim_par_heure * H);
         jauge(&mut s.soif, r.soif_par_heure * (1.0 + r.soif_chaleur * chaleur) * H);
@@ -1529,7 +1553,7 @@ crate::etat::format::sauver_struct!(Sante {
     precision,
     vitesse
 });
-crate::etat::format::sauver_struct!(Provisions { rations, eau, medicaments, materiel });
+crate::etat::format::sauver_struct!(Provisions { rations, eau, medicaments, materiel, piles });
 crate::etat::format::sauver_struct!(FileSante { pertes, abattus, blesses, eclats, deuils });
 crate::etat::format::sauver_struct!(UnitePerdue { numero, formation, rang, pos });
 crate::etat::format::sauver_struct!(Eclats { tick, pos, rayon, tirage });
@@ -1580,7 +1604,7 @@ mod tests {
     fn inventaire_complete_ou_besoin_du_moment() {
         let mut r = ReglesSante::uniformes(IdRessource(0), 1.0);
         (r.seuil_vivres, r.eau_par_prise, r.materiel_legere, r.materiel_chirurgie) = (0.5, 2.0, 0.2, 2.0);
-        let plein = Provisions { rations: 2.0, eau: 4.0, medicaments: 0.0, materiel: 0.2 };
+        let plein = Provisions { rations: 2.0, eau: 4.0, medicaments: 0.0, materiel: 0.2, piles: 1.0 };
         let mut s = Sante::neuve(None);
         s.provisions = Provisions { eau: 1.0, ..plein };
         let vide = Provisions::default();
@@ -1600,7 +1624,18 @@ mod tests {
         assert!(employer(&mut materiel, r.materiel_chirurgie) && materiel < 1e-6, "{materiel}");
         assert!(!employer(&mut 1.5, 2.0));
         // Vue du client : en part du plein, au complet s'il n'en emporte pas.
-        assert_eq!(s.vue(&plein).provisions, [255, 64, 255, 255]);
+        assert_eq!(s.vue(&plein).provisions, [255, 64, 255, 255, 255]);
+    }
+
+    #[test]
+    fn des_piles_a_peine_entamees_ne_se_changent_pas() {
+        let r = ReglesSante::uniformes(IdRessource(0), 1.0);
+        let plein = Provisions { piles: 2.0, ..Provisions::default() };
+        let mut s = Sante::neuve(None);
+        for (piles, demande) in [(2.0, 0.0), (1.1, 0.0), (0.9, 1.1), (0.0, 2.0)] {
+            s.provisions.piles = piles;
+            assert_eq!(manque(&r, &s, &plein, &Provisions::default()).piles, demande, "{piles}");
+        }
     }
 
     #[test]

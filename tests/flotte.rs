@@ -7,7 +7,7 @@ mod commun;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, GenreAlerte};
+use beta1_common::protocol::{Consigne, GenreAlerte, Obus};
 use beta1_server::app::{self, Monde, secondes};
 use beta1_server::catalogue::Catalogue;
 use beta1_server::determinisme::StateHash;
@@ -150,7 +150,7 @@ fn appui_feu_naval() {
     let mut a = monde(2);
     let feu = |d: f32| {
         let centre = Pos { tile: T, local: [d, 0.0] };
-        Consigne::MissionDeFeu { centre: centre.normalized(), rayon: 100, coups: 5 }
+        Consigne::MissionDeFeu { centre: centre.normalized(), rayon: 100, coups: 5, obus: Obus::Explosif }
     };
     ordre(&mut a, "fregate", feu(20_000.0));
     app::avancer_de(&mut a, secondes(60));
@@ -180,7 +180,7 @@ fn meme_hash_et_reprise() {
         let mut a = monde(threads);
         ordre(&mut a, "cargo", Consigne::Rejoindre { but: LOIN });
         let centre = Pos { tile: T, local: [0.0; 2] };
-        ordre(&mut a, "fregate", Consigne::MissionDeFeu { centre, rayon: 100, coups: 15 });
+        ordre(&mut a, "fregate", Consigne::MissionDeFeu { centre, rayon: 100, coups: 15, obus: Obus::Explosif });
         ordre(&mut a, "ravitailleur", Consigne::Rejoindre { but: LOIN });
         app::avancer_de(&mut a, secondes(25));
         a

@@ -411,6 +411,7 @@ mod tests {
                 litres: 500.0,
                 hauteur: 40.0,
             }),
+            fusee: None,
         }
     }
 
