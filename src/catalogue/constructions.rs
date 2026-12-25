@@ -40,6 +40,10 @@ fn une(
     let mut batisseurs = Vec::with_capacity(c.batisseurs.len());
     for b in &c.batisseurs {
         match unites.binary_search_by(|u| u.id.as_str().cmp(b)) {
+            // Un véhicule qui n'est pas un engin du génie n'a pas de bras.
+            Ok(i) if unites[i].bras() == 0 => {
+                erreurs.ajouter(chemin, format!("batisseurs : « {b} » est un véhicule sans `travaux`"));
+            }
             Ok(i) => batisseurs.push(IdUnite(i as u16)),
             Err(_) => erreurs.ajouter(chemin, format!("batisseurs : aucune unité « {b} »")),
         }

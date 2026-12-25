@@ -11,7 +11,8 @@
 //!   véhicule s'arrête (le plugin des unités lit le composant) ; à l'arrêt, à
 //!   portée d'un dépôt qui en a, il fait le plein ([`crate::logistique`]).
 //!   Tombé à sec, il attend le plein complet (ou que le dépôt n'ait plus rien à
-//!   lui donner) avant de repartir : il ne repart pas avec le premier litre ;
+//!   lui donner) avant de repartir : il ne repart pas avec le premier litre. Un engin du génie en
+//!   brûle aussi à l'ouvrage ([`AuTravail`]) ;
 //! - [`Passagers`] : comme un aéronef, c'est un **contenant**. Une unité à pied
 //!   qui a l'ordre `Embarquer` vient à côté de lui et demande à monter
 //!   ([`DemandeEmbarquement`]) ; il l'accepte s'il est à l'arrêt et a de la
@@ -172,6 +173,14 @@ pub struct BruitMoteur {
     pub portee: f32,
 }
 
+/// Un engin du génie a travaillé à ce tick (phase Logistique) : au suivant, il brûle le carburant de l'ouvrage, et son
+/// moteur s'entend. Le domaine des constructions l'annonce, quand l'ouvrage avance.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuTravail {
+    /// Numéro.
+    pub unite: u32,
+}
+
 /// Plugin des véhicules terrestres.
 pub struct VehiculesPlugin;
 
@@ -185,6 +194,7 @@ impl Plugin for VehiculesPlugin {
             .inscrire_composant::<Unite, Passagers>("vehicules.passagers")
             .inscrire_ressource::<Avaries>("vehicules.avaries")
             .inscrire_ressource::<atelier::Reparations>("vehicules.reparations");
+        app.inscrire_messages::<AuTravail>("vehicules.au_travail");
         app.add_message::<BruitMoteur>()
             .add_message::<Noye>()
             .init_resource::<Avaries>()
@@ -257,23 +267,27 @@ fn appliquer_ordres(mut lus: MessageReader<OrdreJoueur>, mut vehicules: Query<(&
     }
 }
 
-/// Consommation en roulant (au mètre parcouru) et bruit du moteur, par numéro croissant.
+/// Consommation en roulant (au mètre parcouru) ou à l'ouvrage, et bruit du moteur, par numéro croissant.
 fn rouler(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
+    mut au_travail: MessageReader<AuTravail>,
     mut vehicules: Query<(&Unite, &Mobile, &Intention, &mut Carburant)>,
     mut bruits: MessageWriter<BruitMoteur>,
 ) {
+    let au_travail: BTreeSet<u32> = au_travail.read().map(|x| x.unite).collect();
     let mut liste: Vec<_> = vehicules.iter_mut().collect();
     liste.sort_unstable_by_key(|(u, ..)| u.numero);
     let seconde = tick.0.is_multiple_of(PERIODE);
     for (u, m, i, carburant) in &mut liste {
         let Some(t) = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()) else { continue };
         let v = (i.vitesse[0] * i.vitesse[0] + i.vitesse[1] * i.vitesse[1]).sqrt();
-        if v == 0.0 {
+        let ouvrage = t.travaux.filter(|_| au_travail.contains(&u.numero));
+        if v == 0.0 && ouvrage.is_none() {
             continue;
         }
-        carburant.litres = (carburant.litres - v * DT * t.consommation).max(0.0);
+        let par_seconde = v * t.consommation + ouvrage.map_or(0.0, |x| x.consommation);
+        carburant.litres = (carburant.litres - par_seconde * DT).max(0.0);
         if carburant.litres == 0.0 {
             carburant.au_plein = true;
             info!("véhicule {} : à sec", u.numero);
@@ -408,3 +422,4 @@ fn recevoir_plein(
 crate::etat::format::sauver_struct!(Carburant { litres, au_plein });
 crate::etat::format::sauver_struct!(Passagers { liste, debarquer, sortants });
 crate::etat::format::sauver_newtype!(Avaries);
+crate::etat::format::sauver_struct!(AuTravail { unite });

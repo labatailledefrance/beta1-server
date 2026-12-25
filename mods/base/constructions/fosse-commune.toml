@@ -8,9 +8,8 @@ categorie = "soutien"
 longueur = 12.0
 largeur = 5.0
 hauteur = 0.8
-# Le génie, et les équipes de la brigade d'évacuation des corps, qui creusent leurs fosses. À la
-# pelle pour l'instant : les engins (EGAME, EBG) et leur carburant viendront avec eux.
-batisseurs = ["equipier-sanitaire", "ouvrier", "sapeur"]
+# Le génie, et les équipes de la brigade d'évacuation des corps, qui creusent leurs fosses.
+batisseurs = ["ebg-vt", "egame", "equipier-sanitaire", "ouvrier", "sapeur"]
 batisseurs_min = 6
 # min.
 duree = 25.0

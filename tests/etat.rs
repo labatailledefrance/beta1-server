@@ -59,6 +59,7 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "incendies::eclair::Precalculs",
     "incendies::tempete::Champs",
     "mairies::Lectures",
+    "routes::barrages::Barrages",
     "sante::Affectations",
     "sante::Registre",
     // Vues et journaux pour les joueurs.

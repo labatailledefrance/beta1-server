@@ -1,8 +1,8 @@
-//! Coupures du réseau routier (A-07, B-05) : ponts endommagés ou détruits, cratères, gravats.
+//! Coupures du réseau routier (A-07, B-05) : ponts endommagés ou détruits, cratères, gravats, constructions.
 //!
 //! Chaque **cause** ([`Cause`]) coupe des arêtes pour certaines classes d'itinéraire : un bit par
 //! classe, dans l'ordre du catalogue (un cratère n'arrête que les roues trop larges pour passer
-//! à côté, un pont détruit ou des gravats tout le monde). Les coupures voulues s'appliquent au
+//! à côté, un pont détruit, des gravats ou un mur tout le monde). Les coupures voulues s'appliquent au
 //! réseau en **tâche de fond** : une nouvelle version du réseau est calculée à partir de celle en
 //! service (personnalisation partielle, poids en pages copiées sur écriture), et prend sa place au tick
 //! fixé [`DELAI`] après le lancement, que la simulation attend si besoin (A-12). Une seule à la
@@ -14,8 +14,8 @@
 //! trajets qui y passent.
 //!
 //! Avant la mise en service du réseau (la première minute de la partie), une explosion ne coupe
-//! aucune route : les arêtes ne sont pas encore connues. Les gravats, retenus par tile, les coupent
-//! à ce moment ([`super::gravats`]).
+//! aucune route : les arêtes ne sont pas encore connues. Les gravats et les constructions, retenus par
+//! tile, les coupent à ce moment ([`super::gravats`], [`super::barrages`]).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -47,6 +47,8 @@ pub enum Cause {
     Cratere(u64),
     /// Gravats des bâtiments effondrés, sur les cases de cette tile.
     Gravats(TileId),
+    /// Constructions bâties, sur les cases de cette tile.
+    Barrage(TileId),
 }
 
 /// Le réseau en service vient de changer : les trajets qui passent par une arête qu'il vient de
@@ -266,6 +268,10 @@ impl crate::etat::format::Sauver for Cause {
                 w.u8(2);
                 t.ecrire(w);
             }
+            Cause::Barrage(t) => {
+                w.u8(3);
+                t.ecrire(w);
+            }
         }
     }
     fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
@@ -273,6 +279,7 @@ impl crate::etat::format::Sauver for Cause {
             0 => Ok(Cause::Pont(r.u32()?)),
             1 => Ok(Cause::Cratere(r.u64()?)),
             2 => Ok(Cause::Gravats(TileId::lire(r)?)),
+            3 => Ok(Cause::Barrage(TileId::lire(r)?)),
             _ => Err(beta1_common::codec::Invalid),
         }
     }

@@ -1403,13 +1403,18 @@ fn choisir_chantiers(
         .iter()
         .filter_map(|c| catalogue.construction(c.genre).map(|t| (c.numero, Emprise::de(t, c.pos, c.cap))))
         .collect();
+    // Bras déjà affectés à chaque chantier : une personne, un ; un engin du génie, plusieurs.
     let mut affectes: std::collections::BTreeMap<u32, u16> = std::collections::BTreeMap::new();
+    let affecter_bras = |chantier: u32, genre: IdUnite, affectes: &mut std::collections::BTreeMap<u32, u16>| {
+        let n = affectes.entry(chantier).or_insert(0);
+        *n = n.saturating_add(travail::batisseur(&catalogue, genre).0);
+    };
     let mut a_choisir = Vec::new();
     let cherche = tick.0.is_multiple_of(PERIODE_CHANTIER);
     for (u, m, o, s) in &unites {
         let Ordre::Batir { chantier, .. } = *o else { continue };
         match chantier.and_then(ouvert) {
-            Some(_) => *affectes.entry(chantier.unwrap_or_default()).or_insert(0) += 1,
+            Some(_) => affecter_bras(chantier.unwrap_or_default(), u.genre, &mut affectes),
             None if chantier.is_some() || cherche => {
                 a_choisir.push((u.numero, (u.genre, s.and_then(|s| s.regiment)), m.pos));
             }
@@ -1453,23 +1458,26 @@ fn choisir_chantiers(
                 (complet, e.distance(pos), c.numero, *e, deblaie(c))
             })
             .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+        let ecart = travail::batisseur(&catalogue, genre).1;
         let retenu = meilleur.map(|(_, _, n, e, gravats)| {
-            *affectes.entry(n).or_insert(0) += 1;
+            affecter_bras(n, genre, &mut affectes);
             let voisines: Vec<&Emprise> = emprises
                 .iter()
                 .filter(|(m, o)| *m != n && o.centre.distance(e.centre) < 40.0)
                 .map(|(_, o)| o)
                 .collect();
-            let libre = |p: &Pos| !voisines.iter().any(|o| o.contient(*p, MARGE_PLACE)) && (!gravats || debout(p));
-            let place = Some(e.place(pos, ECART_PLACE))
+            // La caisse d'un engin tient hors des voisines, elle aussi.
+            let marge = MARGE_PLACE + ecart - ECART_PLACE;
+            let libre = |p: &Pos| !voisines.iter().any(|o| o.contient(*p, marge)) && (!gravats || debout(p));
+            let place = Some(e.place(pos, ecart))
                 .filter(libre)
                 .or_else(|| {
-                    e.places(ECART_PLACE)
+                    e.places(ecart)
                         .into_iter()
                         .filter(libre)
                         .min_by(|a, b| pos.distance(*a).total_cmp(&pos.distance(*b)))
                 })
-                .unwrap_or_else(|| e.place(pos, ECART_PLACE));
+                .unwrap_or_else(|| e.place(pos, ecart));
             (n, place)
         });
         choix.insert(numero, retenu);

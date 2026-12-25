@@ -8,7 +8,6 @@
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::Plages;
 use beta1_common::tile::sections::{CELLS, GRID};
 
 use super::coupures::{Cause, Coupures, au_sol, toutes_classes};
@@ -52,18 +51,19 @@ fn refaire(catalogue: &Catalogue, routes: &Routes, gravats: &Gravats, depuis: u6
     let Some(r) = routes.0.as_ref() else { return };
     let classes = toutes_classes(catalogue);
     for (&t, g) in gravats.tiles.iter().filter(|(_, g)| g.version >= depuis) {
-        let aretes = aretes_sous(r, t, &g.cases);
+        let aretes = aretes_sous(r, t, g.cases.cases());
         coupures.poser(Cause::Gravats(t), aretes.into_iter().map(|e| (e, classes)).collect());
     }
 }
 
 /// Arêtes au sol dont l'axe passe par une des `cases` de la tile `t`, croissantes.
-fn aretes_sous(r: &Reseau, t: TileId, cases: &Plages) -> Vec<u32> {
-    if cases.is_empty() {
+pub(super) fn aretes_sous(r: &Reseau, t: TileId, cases: impl Iterator<Item = u32>) -> Vec<u32> {
+    let mut cases = cases.peekable();
+    if cases.peek().is_none() {
         return Vec::new();
     }
     let mut dessous = vec![false; CELLS];
-    for k in cases.cases() {
+    for k in cases {
         dessous[k as usize] = true;
     }
     let centre = Pos { tile: t, local: [0.0; 2] };

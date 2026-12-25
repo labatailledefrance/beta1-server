@@ -17,8 +17,9 @@
 //!
 //! Le réseau se coupe en cours de partie ([`coupures`]) : ponts endommagés ou détruits par le
 //! souffle des explosions ([`ponts`]), cratères (B-05), gravats des bâtiments effondrés
-//! ([`gravats`]).
+//! ([`gravats`]), constructions bâties en travers ([`barrages`]).
 
+pub mod barrages;
 pub mod classes;
 pub mod coupures;
 mod gravats;
@@ -114,18 +115,23 @@ impl Plugin for RoutesPlugin {
             .init_resource::<Chargement>()
             .init_resource::<Coupures>()
             .init_resource::<ponts::Ponts>()
+            .init_resource::<barrages::Barrages>()
             .init_resource::<vue::VueCoupures>()
             .add_message::<ReseauModifie>()
             .add_systems(
                 FixedUpdate,
                 (
-                    (mettre_en_service, gravats::couper_au_service).chain().run_if(au_tick_de_service),
+                    (mettre_en_service, gravats::couper_au_service, barrages::couper_au_service)
+                        .chain()
+                        .run_if(au_tick_de_service),
                     coupures::appliquer,
                 )
                     .chain()
                     .in_set(Phase::Entrees)
                     .in_set(ReseauAJour),
             )
+            // Avec le terrain, qui prend au même tick les cases fermées et rouvertes au précédent.
+            .add_systems(FixedUpdate, barrages::suivre.in_set(crate::tiles::Expiration))
             .add_systems(FixedUpdate, (ponts::souffler, coupures::creuser).chain().in_set(crate::explosions::Effets))
             .add_systems(
                 FixedUpdate,

@@ -1,0 +1,31 @@
+#:schema ../../../schema/objet.schema.json
+# EGAME (documentation/game-elements/units/vehicules-lourds/genie/egame.md).
+# Engin du génie d'aménagement : bouteur à quatre roues motrices, qui rejoint seul son chantier par
+# la route. Autonomie publiée : 450 km, ou dix heures de travail ; le reste, valeurs approchées à
+# vérifier ; bruit, écart et bras : hypothèses, à régler en tests de jeu (D-06).
+[unite]
+itineraire = "camion"
+# Hors route (25 km/h), puis sur la route au plus (60 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 6.9
+vitesse_course = 16.7
+modele = "egame"
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "non-blinde"
+places = 0
+carburant = "f-34"
+# Litres ; consommation en L/100 km.
+reservoir = 300.0
+consommation = 66.0
+debit_plein = 100.0
+portee_bruit = 900.0
+ecart = 15.0
+# Gabarit au sol (m), lame comprise : cotes du modèle 3D.
+longueur = 6.1
+largeur = 2.5
+
+# Lame : il vaut autant de bâtisseurs, et brûle tant de litres par heure d'ouvrage.
+[unite.vehicule.travaux]
+bras = 30
+consommation = 30.0

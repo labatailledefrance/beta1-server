@@ -22,15 +22,20 @@
 //!   tick où il a au moins `batisseurs_min` bâtisseurs à pied d'œuvre, tous ses
 //!   matériaux, une emprise libre (ni zombie, ni unité, ni corps) et l'élément du
 //!   dessous bâti ; d'autant plus vite qu'il a de bâtisseurs, jusqu'au double du
-//!   minimum (deux fois plus vite). Le plugin des unités, qui connaît leurs ordres et
-//!   leur santé, annonce les bâtisseurs ([`Batisseur`]) et les unités dans l'emprise
-//!   ([`Degager`]), qu'il en écarte. Sans avancer depuis 2 min, ses bâtisseurs là, il
+//!   minimum (deux fois plus vite). Un engin du génie en vaut plusieurs, sans ce
+//!   plafond, et brûle son carburant à l'ouvrage ([`crate::vehicules::AuTravail`]). Le plugin
+//!   des unités, qui connaît leurs ordres et leur santé, annonce les bâtisseurs ([`Batisseur`])
+//!   et les unités dans l'emprise ([`Degager`]), qu'il en écarte. Sans avancer depuis 2 min, ses bâtisseurs là, il
 //!   est bloqué (`C_BLOQUE`, alerte commune).
 //! - **Bâtie** : les cases de 2 m que touche son emprise perdent le passage des
 //!   piétons et des zombies ; un élément dont le haut dépasse l'œil coupe aussi
 //!   la vue (on tire par-dessus un mur de HESCO, pas par-dessus un conteneur).
 //!   Le plugin des tiles l'applique ([`Bloquer`]) ; disparue, il les rouvre
-//!   ([`crate::tiles::Debloquer`]).
+//!   ([`crate::tiles::Debloquer`]). Sur l'axe d'une route, elle la coupe
+//!   ([`crate::routes`]).
+//! - **Fossé, talus** (B-05) : bâti, il ferme ses cases comme un mur ; un fossé laisse voir et tirer
+//!   par-dessus. Les coups des zombies ne l'entament pas. Son relief se tire de son type, au client
+//!   ([`beta1_common::terrassement`]).
 //! - **Barre de vie** ([`vie`]) : le souffle et les zombies en chasse qu'elle arrête l'entament ;
 //!   à zéro, elle est détruite avec ce qui est empilé dessus. Endommagée, elle sert encore, et
 //!   les bâtisseurs envoyés bâtir sa zone la **réparent**, avec des matériaux au prorata.
@@ -50,7 +55,7 @@
 //! Les zombies la franchissent en s'entassant à son pied, ou la traversent au ralenti si elle
 //! n'arrête personne (A-05, `zombies/entassement.rs`).
 //!
-//! Viendront : tirs directs sur les constructions, remblai compté, engins du génie.
+//! Viendront : tirs directs sur les constructions, remblai compté.
 
 mod travaux;
 pub mod vie;
@@ -65,7 +70,7 @@ use beta1_common::catalogue::{
     ConstructionInitiale, IdConstruction, IdRegiment, IdRessource, IdUnite, Remise, TypeConstruction,
 };
 use beta1_common::codec::Reader;
-pub use beta1_common::emprise::{EMPILE, Emprise, HAUTEUR_OEIL, TOLERANCE, genent};
+pub use beta1_common::emprise::{EMPILE, Emprise, TOLERANCE, genent};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::RefPiste;
 use beta1_common::protocol::{
@@ -118,7 +123,7 @@ pub struct Construction {
     pub attente: u32,
     /// Matériaux qui manquent encore : (ressource, quantité), ressources triées.
     pub manque: Vec<(IdRessource, f32)>,
-    /// Bâtisseurs à pied d'œuvre au dernier tick.
+    /// Bâtisseurs à pied d'œuvre au dernier tick, bras de leurs engins compris.
     pub presents: u16,
     /// Drapeaux `C_*` du protocole, pour la vue (0 si l'on n'a rien à y faire).
     pub drapeaux: u8,
@@ -170,10 +175,13 @@ fn duree_de(t: &TypeConstruction) -> u32 {
     ticks.saturating_mul(u32::from(t.batisseurs_min.max(1)))
 }
 
-/// Parts de travail d'un tick avec `presents` bâtisseurs à pied d'œuvre : autant que de
-/// bâtisseurs, jusqu'au double du minimum ; rien sous le minimum.
-pub fn parts(t: &TypeConstruction, presents: u16) -> u32 {
-    if presents < t.batisseurs_min { 0 } else { u32::from(presents.min(t.batisseurs_min.saturating_mul(2))) }
+/// Parts de travail d'un tick avec `hommes` bâtisseurs à pied d'œuvre et les `bras` de leurs engins : autant que
+/// d'hommes, jusqu'au double du minimum (au-delà, ils se gênent), et que de bras ; rien sous le minimum.
+pub fn parts(t: &TypeConstruction, hommes: u16, bras: u16) -> u32 {
+    if hommes.saturating_add(bras) < t.batisseurs_min {
+        return 0;
+    }
+    u32::from(hommes.min(t.batisseurs_min.saturating_mul(2))) + u32::from(bras)
 }
 
 impl Construction {
@@ -329,6 +337,19 @@ pub struct Batisseur {
     pub pos: Pos,
     /// Chance de rendement que lui donne son expérience (A-18).
     pub bonus: f32,
+    /// Un engin du génie ; `None` : une personne.
+    pub engin: Option<Engin>,
+}
+
+/// Un engin du génie à son chantier.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Engin {
+    /// Son numéro.
+    pub numero: u32,
+    /// Bâtisseurs qu'il vaut.
+    pub bras: u16,
+    /// Sa demi-longueur (m) : sa lame porte d'autant plus loin de son centre.
+    pub demi: f32,
 }
 
 /// Ordres qui posent des chantiers et en font démonter (phase Entrees) : les unités qui les
@@ -842,15 +863,15 @@ fn remettre_en_etat(
 }
 
 /// Cases que ferme une construction bâtie, et ce qu'elle y oppose à la vue et aux zombies (A-05) :
-/// un élément empilé rend la pile plus haute. `None` : aucune (une construction franchissable, filet
-/// ou emplacement d'avion, ne ferme rien).
+/// un élément empilé rend la pile plus haute ; un fossé est haut de sa profondeur. `None` : aucune
+/// (une construction franchissable, filet ou emplacement d'avion, ne ferme rien).
 pub fn cases_fermees(c: &Construction, t: &TypeConstruction) -> Option<(Obstacle, Vec<(TileId, usize)>)> {
-    if t.franchissable || t.remise.is_some() {
+    if !t.ferme_le_passage() {
         return None;
     }
     let sommet = t.hauteur * f32::from(c.niveau + 1);
     let obstacle = Obstacle {
-        vue: sommet > HAUTEUR_OEIL,
+        vue: t.coupe_la_vue(c.niveau),
         hauteur: (sommet * 100.0).round() as u16,
         cout: t.obstacle.cout.saturating_mul(u16::from(c.niveau) + 1),
         // Une allure infime traverse encore : jamais arrondie à 0, qui arrête.

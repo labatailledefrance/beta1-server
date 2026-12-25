@@ -2,14 +2,14 @@
 # Comblement d'un cratère (B-05, CONSTRUCTIONS.md, franchissement) : posé sur un cratère, bâti
 # par le génie avec la terre prise sur place ; bâti, il comble les cratères dont le centre est
 # sous son emprise, la route qu'ils coupaient se rouvre, et il disparaît. L'emprise couvre le
-# cratère d'une bombe de 250 kg. Pour l'instant sans engin (EBG, EGAME), qui viendra avec eux.
+# cratère d'une bombe de 250 kg.
 # Dimensions, effectif et durée : hypothèses (D-06).
 [construction]
 categorie = "franchissement"
 longueur = 8.0
 largeur = 8.0
 hauteur = 0.3
-batisseurs = ["ouvrier", "sapeur"]
+batisseurs = ["ebg-vt", "egame", "ouvrier", "sapeur"]
 batisseurs_min = 4
 # min.
 duree = 15.0
