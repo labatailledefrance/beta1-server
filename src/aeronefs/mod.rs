@@ -771,6 +771,7 @@ fn appliquer_ordres(
                 | Consigne::Eteindre { .. }
                 | Consigne::Installer { .. }
                 | Consigne::Mobiliser { .. }
+                | Consigne::Instruire { .. }
                 | Consigne::Deteler
                 | Consigne::Parcourir(_)
                 | Consigne::Armer { .. } => continue,

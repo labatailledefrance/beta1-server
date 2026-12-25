@@ -31,6 +31,9 @@
 //! **Poche à bout** (A-10) : une poche de survivants dont le stock ne dure plus que `preavis` ; le numéro est
 //! son rang dans le scénario.
 //!
+//! **Instruction finie** (G-06) : une formation neuve attend à son camp ; sur la première de ses unités,
+//! une minute.
+//!
 //! **Vote ouvert, explosion nucléaire, pont détruit** (H-04, G-05, B-05) : le vote jusqu'à sa
 //! clôture, les deux autres [`NOUVELLE`] après l'événement.
 //!
@@ -66,7 +69,7 @@ use crate::routes::ponts::{Ponts, milieu, remettre};
 use crate::sante::{Blessure, Sante};
 use crate::unites::flammes::Flammes;
 use crate::unites::maree::Surprises;
-use crate::unites::{Feu, Mobile, Mordue, Ordre, Unite};
+use crate::unites::{Feu, Mobile, Mordue, Ordre, Sorties, Unite};
 use crate::vehicules::{Avaries, Carburant};
 
 /// Période du relevé (ticks) : 1 s.
@@ -260,7 +263,7 @@ fn relever(
     (unites, avaries, surprises, flammes): (Query<EtatAlerte>, Res<Avaries>, Res<Surprises>, Res<Flammes>),
     (constructions, detruites, depots): (Query<&Construction>, Res<Detruites>, Query<&Depot>),
     (avions, ordres): (Query<(&Aeronef, &Vol, &Avion)>, Query<&Ordre>),
-    (colonies, menaces, poches): (Res<Colonies>, Res<Menaces>, Res<Poches>),
+    (colonies, menaces, poches, sorties): (Res<Colonies>, Res<Menaces>, Res<Poches>, Res<Sorties>),
     (votes, nucleaires, ponts, routes): (Res<Votes>, Res<Nucleaires>, Res<Ponts>, Res<Routes>),
     mut alertes: ResMut<Alertes>,
 ) {
@@ -281,6 +284,7 @@ fn relever(
     faits.extend(colonies.penuries(tick.0).map(|(commune, p)| (commune, GenreAlerte::ColonieAffamee, p)));
     let preavis = catalogue.colons().map_or(0, |c| ticks_de(c.preavis));
     faits.extend(poches.a_bout(tick.0, preavis).map(|(rang, p)| (rang, GenreAlerte::PocheABout, p)));
+    faits.extend(sorties.recentes(tick.0).map(|(unite, p)| (unite, GenreAlerte::InstructionFinie, p)));
     faits.extend(nouvelles(tick.0, &votes, &nucleaires, &ponts, &routes));
     let avant = &alertes.liste;
     let vue = |(unite, genre, pos): Fait| match avant.binary_search_by_key(&(unite, genre), |a| (a.unite, a.genre)) {

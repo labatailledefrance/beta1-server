@@ -20,6 +20,7 @@ use serde::Deserialize;
 mod abri;
 mod arbres;
 mod bombes;
+mod camps;
 mod colons;
 mod combustibles;
 mod constructions;
@@ -40,6 +41,7 @@ mod vue;
 pub use abri::Abri;
 pub use arbres::{ChuteArbre, Essence, EssencePeuplement, ModeleArbre, Peuplement, SousEtage};
 pub use bombes::{ArmeNucleaire, Balistique, Bombe, Charge, Eclats};
+pub use camps::{Camps, Instruction};
 pub use colons::{Colons, ParametresColons};
 pub use combustibles::Combustible;
 pub use constructions::{
@@ -101,6 +103,8 @@ pub enum Objet {
     Crateres(Crateres),
     /// Règles des colons (A-15) : un objet de ce genre, dès qu'un navire d'un scénario en embarque.
     Colons(Colons),
+    /// Camps d'entraînement (G-06) : un objet de ce genre, dès qu'une formation s'instruit.
+    Camps(Camps),
     /// Essence d'arbre : ses modèles, le souffle qui l'abat (B-04, G-05).
     Essence(Essence),
     /// Peuplement : les arbres d'une classe de végétation, et leur densité (B-04).
@@ -157,6 +161,7 @@ impl Objet {
             Objet::Gravats(_) => "gravats",
             Objet::Crateres(_) => "crateres",
             Objet::Colons(_) => "colons",
+            Objet::Camps(_) => "camps",
             Objet::Essence(_) => "essence",
             Objet::Peuplement(_) => "peuplement",
             Objet::Construction(_) => "construction",
@@ -192,6 +197,7 @@ impl Objet {
             Objet::Gravats(g) => g.verifier(erreurs),
             Objet::Crateres(c) => c.verifier(erreurs),
             Objet::Colons(c) => c.parametres.verifier(erreurs),
+            Objet::Camps(c) => c.verifier(erreurs),
             Objet::Essence(e) => e.verifier(erreurs),
             Objet::Peuplement(p) => p.verifier(erreurs),
             Objet::Construction(c) => c.verifier(erreurs),
@@ -794,6 +800,9 @@ pub struct Formation {
     /// modèle (« Section de commandement ») ; oui par défaut.
     #[serde(default = "vrai")]
     pub numerotee: bool,
+    /// Comment on l'instruit dans un camp d'entraînement (G-06) ; absente : pas en cours de partie.
+    #[serde(default)]
+    pub instruction: Option<Instruction>,
 }
 
 /// Subordonnées d'un modèle de formation : `nombre` formations du modèle `formation`.
@@ -833,6 +842,9 @@ impl Formation {
             if x.nombre == 0 {
                 erreurs.push(format!("subordonnees[{k}].nombre nul"));
             }
+        }
+        if let Some(i) = &self.instruction {
+            i.verifier(erreurs);
         }
     }
 }

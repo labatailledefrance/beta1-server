@@ -89,7 +89,7 @@ fn monde(threads: usize) -> App {
 fn monde_avec(threads: usize, plus: &str) -> App {
     let d = commun::dossier();
     commun::publication_de(&d, &[&[T]], |t| commun::tile_village(t, &MAISONS, COMMUNE));
-    commun::ecrire_lieux(&d, "ports", &[en(0.0, -470.0)]);
+    commun::ecrire_lieux(&d, "ports", &[("Port", en(0.0, -470.0))]);
     let p = Arc::new(Publication::ouvrir(&d, 4).unwrap());
     let mut a = app::app(Monde::new(catalogue(plus), Some(p), "officiel").unwrap(), threads, false);
     placer(&mut a);

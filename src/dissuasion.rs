@@ -35,7 +35,7 @@ use crate::catalogue::Catalogue;
 use crate::etat::{Inscrire, Rang, Sauver, Section, lire};
 use crate::explosions::Tir;
 use crate::logistique::Depot;
-use crate::unites::{ABord, Mobile, Unite};
+use crate::unites::{ABord, Mobile, Unite, garnison};
 
 /// Durée d'un vote (s, H-04).
 pub const DUREE_VOTE: f32 = 120.0;
@@ -201,13 +201,8 @@ impl Plugin for DissuasionPlugin {
         let missiles: Vec<u16> =
             scenario.as_ref().map(|s| s.snle.iter().map(|x| x.nombre).collect()).unwrap_or_default();
         // Le CTM : le premier lieu de sa catégorie.
-        let racine =
-            app.world().get_resource::<crate::tiles::Donnees>().and_then(|d| d.0.clone()).map(|p| p.racine.clone());
-        let categorie = beta1_common::lieux::CATEGORIES.iter().position(|c| *c == "ctm");
-        let ctm = racine
-            .and_then(|r| std::fs::read(r.join("lieux.bin")).ok())
-            .and_then(|o| beta1_common::lieux::Lieux::decode(&o).ok())
-            .and_then(|l| l.lieux().iter().find(|x| Some(usize::from(x.categorie)) == categorie).map(|x| x.pos));
+        let publication = app.world().get_resource::<crate::tiles::Donnees>().and_then(|d| d.0.clone());
+        let ctm = publication.and_then(|p| p.lieux("ctm").first().copied());
         match ctm {
             Some(p) => info!("CTM en ({}, {})", p.tile.ix, p.tile.iy),
             None => info!("pas de CTM dans les données : pas de tir de missile balistique"),
@@ -261,11 +256,7 @@ fn tenir_ctm(
     }
     let Some(ctm) = d.ctm else { return };
     let Some(regles) = regles_ctm(&catalogue) else { return };
-    let garnison = unites
-        .iter()
-        .filter(|(u, m)| regles.unites.contains(&u.genre) && m.pos.distance(ctm) <= regles.rayon)
-        .count()
-        .min(usize::from(u16::MAX)) as u16;
+    let garnison = garnison(unites.iter(), &regles.unites, ctm, regles.rayon);
     let carburant = depots
         .iter()
         .filter(|x| x.libre && x.navire.is_none() && x.pos.distance(ctm) <= regles.rayon)

@@ -744,3 +744,37 @@ fn poches_de_survivants() {
         refuse(&d, &["base"], attendu);
     }
 }
+
+/// On instruit des hommes, dans des camps décrits une seule fois (G-06).
+#[test]
+fn instruction_dans_un_camp() {
+    let c = charger(&mods_du_depot(), &["base"]).unwrap();
+    let camps = c.camps().unwrap();
+    assert!(camps.lieux.len() >= 5 && camps.garnison == 10 && camps.unites.len() == 2);
+    // Tout soldat à pied peut être formé pendant la partie.
+    let formes: Vec<_> = c.formations().iter().filter(|f| f.instruction.is_some()).flat_map(|f| &f.membres).collect();
+    let mut soldats = c.unites().iter().enumerate().filter(|(_, u)| u.a_pied() && !u.civil);
+    let oublie = soldats.find(|(k, _)| !formes.iter().any(|x| usize::from(x.0) == *k)).map(|(_, u)| &u.id);
+    assert_eq!(oublie, None, "ce métier ne s'apprend nulle part");
+    let formation = |instruction: &str| {
+        format!("[formation]\nechelon = \"groupe\"\nmembres = [\"fusilier\"]\n[formation.instruction]\n{instruction}\n")
+    };
+    for (contenu, attendu) in [
+        (formation("duree = 1.0\ndepuis = [\"vbci\"]"), "instruction.depuis : des unités à pied seulement"),
+        (formation("duree = 1.0\ndepuis = [\"ninja\"]"), "instruction.depuis « ninja »"),
+        (formation("duree = 0.0\ndepuis = [\"milicien\"]"), "instruction.duree = 0"),
+        (formation("duree = 1.0\ndepuis = []"), "instruction.depuis vide"),
+        (
+            formation("duree = 1.0\ndepuis = [\"milicien\"]")
+                .replace("\"groupe\"\n", "\"compagnie\"\nsubordonnees = [{ formation = \"section-vbci\" }]\n"),
+            "instruction : « groupe-vbci » a des véhicules",
+        ),
+    ] {
+        let d = dossier();
+        std::os::unix::fs::symlink(mods_du_depot().join("base"), d.join("base")).unwrap();
+        ecrire(&d, "essai/mod.toml", "id = \"essai\"\nversion = \"1.0.0\"\ndependances = [\"base\"]\n");
+        ecrire(&d, "essai/formations/essai.toml", &contenu);
+        ecrire(&d, "essai/locales/fr/essai.ftl", "formation-essai = Essai\n");
+        refuse(&d, &["base", "essai"], attendu);
+    }
+}

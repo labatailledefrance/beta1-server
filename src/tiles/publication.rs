@@ -203,9 +203,13 @@ impl Publication {
     /// publication n'a pas de lieux lisibles.
     pub fn lieux(&self, categorie: &str) -> Vec<Pos> {
         let Some(k) = CATEGORIES.iter().position(|c| *c == categorie) else { return Vec::new() };
-        let Ok(octets) = std::fs::read(self.racine.join("lieux.bin")) else { return Vec::new() };
-        let lieux = Lieux::decode(&octets).unwrap_or_default();
-        lieux.lieux().iter().filter(|l| usize::from(l.categorie) == k).map(|l| l.pos).collect()
+        self.tous_les_lieux().lieux().iter().filter(|l| usize::from(l.categorie) == k).map(|l| l.pos).collect()
+    }
+
+    /// Lieux de la publication (`lieux.bin`), toutes catégories ; aucun si elle n'en a pas de lisibles.
+    pub fn tous_les_lieux(&self) -> Lieux {
+        let octets = std::fs::read(self.racine.join("lieux.bin")).unwrap_or_default();
+        Lieux::decode(&octets).unwrap_or_default()
     }
 
     /// Tuile (`x`, `y`) du niveau `n` de la carte de fond ; `None` si la publication ne l'a pas.

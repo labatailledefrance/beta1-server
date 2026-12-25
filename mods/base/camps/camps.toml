@@ -1,0 +1,16 @@
+#:schema ../../../schema/objet.schema.json
+# Camps d'entraînement (G-06, A-18 ; LOCATIONS, bases militaires) : un seul objet de ce genre. Ceux que la carte
+# connaît déjà, par leur nom exact ; les autres restent à recenser.
+[camps]
+lieux = [
+  "Camp de Coëtquidan",
+  "Camp de Canjuers, 3e RAMa",
+  "132e RIC, 40e RA, camp de Suippes",
+  "5e RD, camp de Mailly",
+  "501e RCC, 8e RMAT, camp de Mourmelon",
+]
+# Le quartier et ses abords, pas les champs de tir : hypothèse, à régler en tests de jeu (D-06).
+rayon = 1500.0
+# Garnison du génie de 10, la règle commune des lieux.
+garnison = 10
+unites_garnison = ["sapeur", "ouvrier"]
