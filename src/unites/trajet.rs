@@ -65,6 +65,11 @@ pub struct Trajet {
     pub reste: f32,
     /// Tick avant lequel l'unité ne cherche pas de nouveau détour ([`super::evitement`]).
     pub detour_apres: u64,
+    /// Distance à droite de l'axe où roule le véhicule (m ; négative : à gauche), le temps d'une rencontre
+    /// ([`super::croisement`]).
+    pub ecart: f32,
+    /// L'écart qu'il cherche à prendre (m).
+    pub serre: f32,
     /// Version : change à chaque nouvel itinéraire ou détour ; le réseau renvoie alors
     /// l'itinéraire aux clients qui suivent l'unité. Hors du hash d'état.
     pub version: u32,
@@ -415,7 +420,18 @@ fn demande(
 }
 
 crate::etat::format::sauver_newtype!(EnAttente, EnLecture);
-crate::etat::format::sauver_struct!(Trajet { pour, pas, arrivee, echec, reste, detour_apres, version, arcs });
+crate::etat::format::sauver_struct!(Trajet {
+    pour,
+    pas,
+    arrivee,
+    echec,
+    reste,
+    detour_apres,
+    ecart,
+    serre,
+    version,
+    arcs
+});
 
 #[cfg(test)]
 mod tests {
