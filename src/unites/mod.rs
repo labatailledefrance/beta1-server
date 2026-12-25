@@ -1005,6 +1005,7 @@ fn appliquer_ordres(
                 | Consigne::NavetteLargage { .. }
                 | Consigne::Transborder { .. }
                 | Consigne::Eteindre { .. }
+                | Consigne::Installer { .. }
                 | Consigne::Armer { .. } => continue,
             };
             let (e, _, ordre, dedans, _) = &mut liste[k];

@@ -124,6 +124,12 @@ impl Terrains<'_, '_> {
             None => self.lus.terrain(t, self.tick.0).map(|x| &**x),
         }
     }
+    /// Demande le terrain de `t`, s'il y a de la place : il sera là quelques ticks plus tard.
+    pub fn demander(&mut self, t: TileId) {
+        if self.lus.connu(t) || self.lus.places() > 0 {
+            self.lire.write(LireTile(t));
+        }
+    }
     /// Les terrains de `t` et de ses voisines sont là ; sinon, ceux qui manquent sont demandés,
     /// s'il y a de la place pour tous (deux demandes à moitié servies s'attendraient sans fin).
     pub fn autour_lus(&mut self, t: TileId) -> bool {

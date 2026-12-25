@@ -259,6 +259,8 @@ pub struct Batiment {
     pub porte: [f32; 2],
     /// Occupants au plus.
     pub capacite: u32,
+    /// Plancher où des colons peuvent loger (m², A-15) ; 0 : ce n'est pas un logement.
+    pub plancher: u32,
 }
 
 /// Distance du point de porte où l'on cherche une case praticable devant elle (cases).
@@ -294,7 +296,7 @@ fn batiments_occupables(liste: &[sections::Building], passage: &[u8]) -> Vec<Bat
                 }
             }
             let (_, porte) = meilleure?;
-            Some(Batiment { id: b.id, porte, capacite: batiment::capacite(b) })
+            Some(Batiment { id: b.id, porte, capacite: batiment::capacite(b), plancher: batiment::logement(b, 1.0) })
         })
         .collect();
     v.sort_unstable_by_key(|b| b.id);

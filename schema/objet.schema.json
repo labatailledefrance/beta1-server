@@ -199,6 +199,19 @@
       ]
     },
     {
+      "description": "Règles des colons (A-15) : un objet de ce genre, dès qu'un navire d'un scénario en embarque.",
+      "type": "object",
+      "properties": {
+        "colons": {
+          "$ref": "#/$defs/Colons"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "colons"
+      ]
+    },
+    {
       "description": "Essence d'arbre : ses modèles, le souffle qui l'abat (B-04, G-05).",
       "type": "object",
       "properties": {
@@ -1396,6 +1409,25 @@
         "seuils",
         "reponse",
         "encombrement"
+      ]
+    },
+    "Colons": {
+      "description": "Règles des colons (A-15) : où ils logent, ce qu'ils mangent, comment ils arrivent. Le reste de leur\nvie (soif, froid, maladie) suit les règles de l'objet `sante`.",
+      "type": "object",
+      "properties": {
+        "parametres": {
+          "description": "Paramètres : `[colons.parametres]`.",
+          "$ref": "#/$defs/ParametresColons"
+        },
+        "vivres": {
+          "description": "Vivres qu'ils consomment (identifiant d'un objet `ressource`).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "vivres",
+        "parametres"
       ]
     },
     "Combustible": {
@@ -3765,6 +3797,14 @@
           "maximum": 360.0,
           "minimum": 0.0
         },
+        "colons": {
+          "description": "Colons à bord (A-15), dans la limite des places de passagers du navire : ils débarquent par un\nport repris.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
+        },
         "nom": {
           "description": "Nom dans le scénario, unique : les groupes et les embarcations à bord y renvoient.",
           "type": [
@@ -3923,6 +3963,79 @@
         "pile",
         "tunnel",
         "rails"
+      ]
+    },
+    "ParametresColons": {
+      "description": "Paramètres des colons.",
+      "type": "object",
+      "properties": {
+        "debit": {
+          "description": "Colons qu'un navire débarque par minute.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 1.0
+        },
+        "detour": {
+          "description": "Longueur d'un trajet par rapport à la ligne droite.",
+          "type": "number",
+          "format": "double",
+          "maximum": 5.0,
+          "minimum": 1.0
+        },
+        "marche": {
+          "description": "Vitesse de marche jusqu'au logement (m/s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.1
+        },
+        "privation": {
+          "description": "Ce que la faim ou la soif, à son comble, ajoute au risque de tomber malade, et d'en mourir.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 0.0
+        },
+        "rayon": {
+          "description": "Distance où l'on cherche des logements autour du point choisi (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 3000.0,
+          "minimum": 50.0
+        },
+        "rayon_port": {
+          "description": "Distance d'un port repris où un navire débarque ses colons (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 20000.0,
+          "minimum": 100.0
+        },
+        "repas": {
+          "description": "Vivres mangés quand la faim passe `seuil_vivres` (objet `sante`), dans l'unité de la ressource.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.01
+        },
+        "surface": {
+          "description": "Plancher d'un logement par colon (m²).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "repas",
+        "surface",
+        "rayon",
+        "debit",
+        "rayon_port",
+        "marche",
+        "detour",
+        "privation"
       ]
     },
     "ParametresSante": {

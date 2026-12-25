@@ -19,14 +19,14 @@ use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
     AeronefVue, AlerteVue, BatimentVue, CargaisonVue, ConteneurVue, CorpsTile, DegatsTile, DepotVue, EmballeVue,
-    EtapeFret, ExplosionVue, FeuTile, FosseVue, FretVue, MAX_CONTENEURS_VUS, MAX_LOTS, MAX_LOTS_CONTENEUR,
-    MAX_PASSAGERS_VUS, MAX_STOCKS_DEPOT, MunitionVue, NavireVue, PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX,
-    ServerMessage, TirVue, cap_octet,
+    EtapeFret, ExplosionVue, FeuTile, FosseVue, FretVue, HabitantsTile, MAX_CONTENEURS_VUS, MAX_LOGEMENTS_TILE,
+    MAX_LOTS, MAX_LOTS_CONTENEUR, MAX_PASSAGERS_VUS, MAX_STOCKS_DEPOT, MunitionVue, NavireVue, PassagerVue, PhaseVol,
+    PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, cap_octet,
 };
 
 use super::{
-    CorpsVus, Feux, Instantane, PERIODE_DENSITES, PERIODE_DEPOTS, ParTile, SharedRes, ZombieInst, densite, ecarts,
-    positions,
+    CorpsVus, Feux, HabitantsVus, Instantane, PERIODE_DENSITES, PERIODE_DEPOTS, ParTile, SharedRes, ZombieInst,
+    densite, ecarts, positions,
 };
 use crate::aeronefs::avion::Avion;
 use crate::aeronefs::navette::NavetteLargage;
@@ -37,6 +37,8 @@ use crate::app::{Phase, Tick};
 use crate::arbres::Abattis;
 use crate::batiments::Degats;
 use crate::catalogue::Catalogue;
+use crate::colonisation::ColonsABord;
+use crate::colons::Colonies;
 use crate::commandement::OrganigrammeVu;
 use crate::commandement::parcours::Suites;
 use crate::constructions::VueConstructions;
@@ -45,7 +47,7 @@ use crate::explosions::Eclair;
 use crate::frappes::BombesEnVol;
 use crate::incendies::Incendies;
 use crate::logistique::{Cargaison, Conteneur, Depot, Emballe};
-use crate::navires::Embarquee;
+use crate::navires::{Embarquee, Navire};
 use crate::sante::Sante;
 use crate::tiles::{Donnees, Gravats, TilesActives};
 use crate::unites::{ABord, Dedans, Feu, Mobile, TirEffectue, Unite};
@@ -261,19 +263,24 @@ type VueAeronef = (
     (&'static SurPont, &'static MissionFret, &'static NavetteLargage, Option<&'static Feu>),
 );
 
-/// Aéronefs et navires à flot ([`VueFlotte`]), avec ce que chaque navire a à bord.
+/// Aéronefs et navires à flot ([`VueFlotte`]), avec ce que chaque navire a à bord, colons compris.
 fn voir_flotte(
     catalogue: Res<Catalogue>,
     aeronefs: Query<VueAeronef>,
     navires: Query<crate::navires::VueNavire>,
-    bord: Res<VueBord>,
+    (bord, colons): (Res<VueBord>, Query<(&Navire, &ColonsABord)>),
     mut vue: ResMut<VueFlotte>,
 ) {
+    let colons: BTreeMap<u32, u32> = colons.iter().map(|(n, x)| (n.numero, x.nombre)).collect();
     let mut a: Vec<AeronefVue> = aeronefs.iter().map(|x| aeronef_vu(&catalogue, x)).collect();
     a.sort_unstable_by_key(|a| a.numero);
     let mut n: Vec<NavireVue> = navires
         .iter()
-        .map(|x| crate::navires::navire_vu(&catalogue, x, bord.charges.get(&x.0.numero).copied().unwrap_or_default()))
+        .map(|x| {
+            let (unites, embarcations) = bord.charges.get(&x.0.numero).copied().unwrap_or_default();
+            let colons = colons.get(&x.0.numero).copied().unwrap_or(0);
+            crate::navires::navire_vu(&catalogue, x, (unites, embarcations, colons))
+        })
         .collect();
     n.sort_unstable_by_key(|n| n.numero);
     *vue = VueFlotte { aeronefs: a, navires: n };
@@ -409,7 +416,8 @@ fn voir_logistique(
 fn voir_armes(
     tick: Res<Tick>,
     (bombes, plateformes): (Res<BombesEnVol>, Res<crate::largages::PlateformesEnVol>),
-    (occupants, zombies_dedans): (Query<(&Unite, &Mobile, &Dedans)>, Res<ZombiesDedans>),
+    occupants: Query<(&Unite, &Mobile, &Dedans)>,
+    (colonies, zombies_dedans): (Res<Colonies>, Res<ZombiesDedans>),
     mut vue: ResMut<VueArmes>,
 ) {
     // Bombes en vol : position au tick de l'état, déduite du largage.
@@ -433,7 +441,8 @@ fn voir_armes(
     munitions.sort_unstable_by_key(|m| m.numero);
     let mut sous_voile: Vec<PlateformeVue> = plateformes.0.iter().map(|p| p.vue(tick.0)).collect();
     sous_voile.sort_unstable_by_key(|p| p.numero);
-    // Bâtiments occupés : leurs occupants, leurs zombies, devant la porte.
+    // Bâtiments occupés : leurs occupants, leurs zombies, devant la porte. Des logements de colons, seuls
+    // ceux où des zombies sont entrés : les autres sont dans la vue des habitants.
     let mut batiments: BTreeMap<(TileId, u64), (Pos, BatimentVue)> = BTreeMap::new();
     for (u, m, d) in &occupants {
         let (_, b) = batiments.entry((d.tile, d.batiment)).or_insert_with(|| {
@@ -441,6 +450,13 @@ fn voir_armes(
             (m.pos, BatimentVue { tile: d.tile, batiment: d.batiment, occupants: Vec::new(), zombies })
         });
         b.occupants.push(u.numero);
+    }
+    for (&(tile, batiment), entres) in zombies_dedans.0.iter().filter(|(_, v)| !v.is_empty()) {
+        if let Some(p) = colonies.porte((tile, batiment)) {
+            let zombies = entres.len() as u32;
+            let vue = BatimentVue { tile, batiment, occupants: Vec::new(), zombies };
+            batiments.entry((tile, batiment)).or_insert((p, vue));
+        }
     }
     let batiments = batiments
         .into_values()
@@ -467,6 +483,8 @@ struct Versions {
     feux: Feux,
     /// Corps des tiles qui en ont eu.
     corps: CorpsVus,
+    /// Logements des colons des tiles qui en ont eu.
+    habitants: HabitantsVus,
 }
 
 /// Dégâts et feu des bâtiments, cases dégagées de leurs gravats, souffles qui ont abattu des arbres, par
@@ -488,7 +506,7 @@ fn degats_vus(degats: &Degats, gravats: &Gravats, abattis: &Abattis) -> ParTile<
 }
 
 /// L'état : les vues réunies dans l'instantané, avec les zombies des tiles actives, et toutes
-/// les 2 s ([`PERIODE_DENSITES`]) les densités, le feu, les corps, les positions et les écarts
+/// les 2 s ([`PERIODE_DENSITES`]) les densités, le feu, les corps, les colons, les positions et les écarts
 /// de population ; publié aux threads des clients.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn broadcast_state(
@@ -516,7 +534,7 @@ fn broadcast_state(
         Res<crate::dissuasion::Dissuasion>,
         Res<crate::dissuasion::Votants>,
     ),
-    (incendies, corps): (Res<Incendies>, Res<Corps>),
+    (incendies, corps, colonies): (Res<Incendies>, Res<Corps>, Res<Colonies>),
     mut versions: Local<Versions>,
 ) {
     let v = &mut *versions;
@@ -565,10 +583,12 @@ fn broadcast_state(
         dissuasion: v.dissuasion.clone(),
         degats: v.degats.1.clone(),
         coupures: coupures.0.clone(),
+        habitants: None,
     };
     if tick.0.is_multiple_of(PERIODE_DENSITES) {
         inst.feux = feux_vus(&shared, &incendies, &mut v.feux);
         inst.corps = corps_vus(&corps, &mut v.corps);
+        inst.habitants = habitants_vus(&colonies, &mut v.habitants);
         inst.densites = Some(inst.tiles.iter().map(|(t, z)| (*t, densite(*t, z))).collect());
         inst.positions = Some(Arc::new(positions(tick.0, &inst.unites, &inst.aeronefs, &inst.navires).encode()));
         inst.ecarts = Some(ecarts(&donnees, &stocks, &actives, &zombies));
@@ -618,6 +638,17 @@ fn feux_vus(shared: &SharedRes, incendies: &Incendies, vus: &mut Feux) -> Option
                 retardant: f.mouillees.plages(true),
             };
             vus.insert(t, (f.version, Arc::new(etat)));
+        }
+    }
+    (!vus.is_empty()).then(|| Arc::new(vus.clone()))
+}
+
+/// Logements des colons des tiles qui en ont eu ; seules celles qui ont changé (`vus`) sont recodées.
+fn habitants_vus(colonies: &Colonies, vus: &mut HabitantsVus) -> Option<Arc<HabitantsVus>> {
+    for (tile, h) in colonies.tiles().filter(|(_, h)| h.version > 0) {
+        if vus.get(&tile).is_none_or(|(v, _)| *v != h.version) {
+            let logements = h.habites().map(|(b, f)| (b, f.presents)).take(MAX_LOGEMENTS_TILE).collect();
+            vus.insert(tile, (h.version, Arc::new(HabitantsTile { tile, logements })));
         }
     }
     (!vus.is_empty()).then(|| Arc::new(vus.clone()))

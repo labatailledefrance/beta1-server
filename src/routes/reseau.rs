@@ -22,6 +22,7 @@
 
 use beta1_common::geo::Pos;
 use beta1_common::graph::RoadGraph;
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -276,6 +277,15 @@ impl Reseau {
     /// Composante connexe d'une arête.
     fn composante_de(&self, e: u32) -> u32 {
         self.topo.composante[self.topo.graphe.u[e as usize] as usize]
+    }
+
+    /// On va de `a` à `b` par la route, coupures à part : des arêtes d'une même composante passent à moins
+    /// de `rayon` m de l'un et de l'autre (une île sans pont n'est reliée qu'à elle-même).
+    pub fn relies(&self, a: Pos, b: Pos, rayon: f64) -> bool {
+        let pres = |p: Pos| -> BTreeSet<u32> {
+            self.aretes_pres(p, rayon).into_iter().map(|(e, _)| self.composante_de(e)).collect()
+        };
+        !pres(a).is_disjoint(&pres(b))
     }
 
     /// Comme [`Reseau::accrocher`], à une arête de la composante `dans` si elle est donnée.

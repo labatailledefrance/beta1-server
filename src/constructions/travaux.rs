@@ -28,7 +28,7 @@ use super::{
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::corps::Corps;
-use crate::logistique::Livraison;
+use crate::logistique::{Demandeur, Livraison};
 use crate::tiles::terrain::{Obstacle, centre_de_case};
 use crate::tiles::{Bloquer, Debloquer, TilesActives};
 use crate::zombies::Zombies;
@@ -145,8 +145,10 @@ pub(super) fn travailler(
     (mut debloquer, mut bloquer): (MessageWriter<Debloquer>, MessageWriter<Bloquer>),
 ) {
     let mut recues: BTreeMap<u32, Vec<(IdRessource, f32)>> = BTreeMap::new();
-    for l in livraisons.read().filter(|l| l.chantier) {
-        recues.entry(l.demandeur).or_default().push((l.ressource, l.quantite));
+    for l in livraisons.read() {
+        if let Demandeur::Chantier(n) = l.demandeur {
+            recues.entry(n).or_default().push((l.ressource, l.quantite));
+        }
     }
     // Bâtisseurs à pied d'œuvre, par chantier, dans l'ordre où le plugin des unités les annonce.
     let mut batisseurs: BTreeMap<u32, Vec<(IdUnite, Pos, f32)>> = BTreeMap::new();

@@ -15,8 +15,9 @@ use beta1_server::constructions::Construction;
 use beta1_server::determinisme::StateHash;
 use beta1_server::logistique::Depot;
 use beta1_server::meteo::{Horloge, Meteo};
+use beta1_server::ressenti::{COUVERTURE, VETEMENTS};
+use beta1_server::sante::Sante;
 use beta1_server::sante::abris::Loges;
-use beta1_server::sante::{COUVERTURE, Sante, VETEMENTS};
 use beta1_server::tiles::Donnees;
 use beta1_server::unites::{Mobile, Unite};
 

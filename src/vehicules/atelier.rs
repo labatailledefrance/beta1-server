@@ -21,7 +21,7 @@ use super::{Avaries, Carburant, PERIODE, a_l_arret};
 use crate::app::{DT, Tick};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
-use crate::logistique::{Demande, Livraison, livrees};
+use crate::logistique::{Demande, Demandeur, Livraison, livrees};
 use crate::unites::{Mobile, Unite};
 
 /// Barre de vie entière, en points.
@@ -127,8 +127,8 @@ pub(super) fn demander_pieces(
         for (&(ressource, q), recu) in r.cout.iter().zip(&poste.pieces) {
             let quantite = besoin(&catalogue, ressource, q, points) - recu;
             if quantite > 0.0 {
-                let (demandeur, pos) = (u.numero, site.pos);
-                demandes.write(Demande { demandeur, chantier: false, pos, ressource, quantite, portee });
+                let (demandeur, pos) = (Demandeur::Unite(u.numero), site.pos);
+                demandes.write(Demande { demandeur, pos, ressource, quantite, portee });
             }
         }
         aux_postes.insert(u.numero, poste);

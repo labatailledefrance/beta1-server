@@ -170,6 +170,12 @@ pub fn habitable(feux: &FeuxBatiments, degats: &Degats, t: TileId, id: u64) -> b
         .is_none_or(|i| degats.feu(t, i) == INTACT && e.etats.get(i).is_none_or(|x| *x < BATIMENT_EFFONDRE))
 }
 
+/// Bâtiments en feu de la tile `t`.
+pub fn brulent(feux: &FeuxBatiments, degats: &Degats, t: TileId) -> impl Iterator<Item = u64> {
+    let connus = feux.tiles.get(&t).zip(degats.tiles.get(&t)).into_iter();
+    connus.flat_map(|(b, e)| b.ids.iter().zip(&e.feux)).filter(|(_, f)| **f == EN_FEU).map(|(id, _)| *id)
+}
+
 /// Un bâtiment brûle à moins de `d` m ([`PANIER`] au plus) de `p`, compté depuis ses murs.
 pub fn feu_proche(feux: &FeuxBatiments, degats: &Degats, p: Pos, d: f32) -> bool {
     feux.en_feu > 0

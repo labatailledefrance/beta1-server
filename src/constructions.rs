@@ -75,7 +75,7 @@ use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::{Inscrire, Rang, relever_entites, reprendre_entites};
 use crate::explosions::{Crateres, RemiseFaite};
-use crate::logistique::{Demande, Service};
+use crate::logistique::{Demande, Demandeur, Service};
 use crate::tiles::terrain::{Obstacle, a_pied};
 use crate::tiles::{Bloquer, Debloquer, FermerLu, MiseEnService, TerrainsLus, TileActive, TilesActives};
 use crate::unites::{OrdreJoueur, ProchaineUnite, ReceptionOrdres};
@@ -800,8 +800,7 @@ fn demander_materiaux(
         let portee = catalogue.construction(c.genre).map_or(0.0, |t| t.portee_materiaux);
         for (ressource, quantite) in &c.manque {
             demandes.write(Demande {
-                demandeur: c.numero,
-                chantier: true,
+                demandeur: Demandeur::Chantier(c.numero),
                 pos: c.pos,
                 ressource: *ressource,
                 quantite: *quantite,

@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+# Colons (A-14, A-15 ; SYSTEMES, colonisation) : un seul objet de ce genre. Ils boivent, ont froid et tombent
+# malades selon les règles de l'objet `sante` ; leurs vivres sont à la mairie de leur commune. Hypothèses, à
+# régler en tests de jeu (D-06).
+[colons]
+vivres = "vivres-frais-et-en-vrac"
+
+[colons.parametres]
+# Un repas par jour, tout compris : 2 kg de vivres.
+repas = 2.0
+# Un colon pour 35 m² de plancher, l'occupation ordinaire des logements en France.
+surface = 35.0
+rayon = 1500.0
+# Un ferry de 2 400 passagers se vide en deux heures.
+debit = 20.0
+# Le navire mouille devant le port, ses passagers passent à quai par ses embarcations.
+rayon_port = 3000.0
+# À pied, valise à la main, par les rues.
+marche = 1.2
+detour = 1.3
+# À bout de faim ou de soif, on tombe malade vingt fois plus, et on en meurt autant.
+privation = 20.0

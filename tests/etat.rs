@@ -26,6 +26,8 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "app::DepartEnCours",
     "app::ScenarioEnCours",
     "catalogue::Catalogue",
+    "colonisation::Ports",
+    "colons::Mairies",
     "navigation::Carte",
     "routes::Chargement",
     "routes::Routes",
@@ -43,6 +45,8 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "dissuasion::Votants",
     "dissuasion::Votes",
     "meteo::Meteo",
+    // Posés et servis au même tick.
+    "colons::vivre::Besoins",
     // Calculs en cours et index, refaits depuis l'état.
     "aeronefs::ecopage::Recherches",
     "arbres::Calculs",
@@ -57,6 +61,7 @@ const HORS_DE_L_ETAT: &[&str] = &[
     // Vues et journaux pour les joueurs.
     "actions::ActionsEnCours",
     "alertes::Alertes",
+    "colonisation::Menaces",
     "commandement::OrganigrammeVu",
     "commandement::parcours::Suites",
     "constructions::VueConstructions",

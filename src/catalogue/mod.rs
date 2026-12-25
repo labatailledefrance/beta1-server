@@ -21,6 +21,7 @@
 
 mod arbres;
 mod constructions;
+mod flotte;
 pub mod mods;
 pub mod objets;
 mod plans;
@@ -253,6 +254,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
             | Objet::Feu(_)
             | Objet::Gravats(_)
             | Objet::Crateres(_)
+            | Objet::Colons(_)
             | Objet::Essence(_)
             | Objet::Peuplement(_)
             | Objet::Emballages(_)
@@ -521,7 +523,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     let regiments = compiler_regiments(&objets);
     let formations = compiler_formations(&objets, &unites, &mut erreurs);
     let sante = compiler_sante(&objets, &ressources, racine, &mut erreurs);
-    let (feu, gravats, crateres) = regles::compiler(&objets, racine, &mut erreurs);
+    let regles = regles::compiler(&objets, &ressources, racine, &mut erreurs);
     let (essences, peuplements) = arbres::compiler(&objets, &mut erreurs);
     verifier_inventaires(&objets, &unites, (&ressources, &armes, sante.as_ref()), &mut erreurs);
     let emballages = compiler_emballages(&objets, &ressources, racine, &mut erreurs);
@@ -534,77 +536,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 continue;
             };
             // Navires d'abord : les groupes à bord renvoient à leur nom.
-            let mut flotte: Vec<NavireInitial> = Vec::with_capacity(s.navires.len());
-            let mut noms: Vec<&str> = Vec::with_capacity(s.navires.len());
+            let (flotte, noms) = flotte::compiler(s, &navires, &ressources, &lu.chemin, &mut erreurs);
             let porteur = |nom: &str, noms: &[&str]| noms.iter().position(|n| *n == nom).map(|k| k as u16);
-            for (k, n) in s.navires.iter().enumerate() {
-                let Ok(i) = navires.binary_search_by(|t| t.id.as_str().cmp(&n.genre)) else {
-                    erreurs.ajouter(&lu.chemin, format!("navires[{k}] : aucun navire « {} »", n.genre));
-                    noms.push("");
-                    continue;
-                };
-                let a_bord = match &n.a_bord {
-                    None => None,
-                    Some(nom) => {
-                        match porteur(nom, &noms) {
-                            Some(p)
-                                if navires[i].embarcation
-                                    && navires[flotte[usize::from(p)].genre.0 as usize].embarcations > 0 =>
-                            {
-                                Some(p)
-                            }
-                            Some(_) => {
-                                erreurs.ajouter(
-                                &lu.chemin,
-                                format!("navires[{k}] : « {} » n'est pas une embarcation, ou « {nom} » n'a pas de radier", n.genre),
-                            );
-                                None
-                            }
-                            None => {
-                                erreurs.ajouter(&lu.chemin, format!("navires[{k}] : aucun navire « {nom} » avant lui"));
-                                None
-                            }
-                        }
-                    }
-                };
-                let nom = n.nom.as_deref().unwrap_or("");
-                if !nom.is_empty() && noms.contains(&nom) {
-                    erreurs.ajouter(&lu.chemin, format!("navires[{k}] : nom « {nom} » en double"));
-                }
-                // À bord : la position du porteur.
-                let position = match a_bord {
-                    Some(p) => flotte[usize::from(p)].position,
-                    None => position(n.zone, n.x, n.y),
-                };
-                noms.push(nom);
-                let mut compiler = |champ: &str, liste: &BTreeMap<String, f64>| -> Vec<(IdRessource, f32)> {
-                    let champ = format!("navires[{k}].{champ}");
-                    for (r, q) in liste.iter().filter(|(_, q)| !(**q > 0.0 && q.is_finite())) {
-                        erreurs.ajouter(&lu.chemin, format!("{champ}.{r} = {q} : quantité nulle ou négative"));
-                    }
-                    let mut v: Vec<(IdRessource, f32)> = liste
-                        .iter()
-                        .filter_map(|(r, &q)| ressource(r, &champ, &lu.chemin, &mut erreurs).map(|x| (x, q as f32)))
-                        .collect();
-                    v.sort_unstable_by_key(|x| x.0);
-                    v
-                };
-                let stocks = compiler("stocks", &n.stocks);
-                let aviation = compiler("aviation", &n.aviation);
-                if !aviation.is_empty() && navires[i].pont.is_none() {
-                    let m = format!("navires[{k}].aviation : « {} » n'a pas de pont d'envol", n.genre);
-                    erreurs.ajouter(&lu.chemin, m);
-                }
-                flotte.push(NavireInitial {
-                    genre: IdNavire(i as u16),
-                    position,
-                    cap: cap_scenario(n.cap),
-                    porteur: a_bord,
-                    nom: n.nom_affiche.clone().unwrap_or_default(),
-                    stocks,
-                    aviation,
-                });
-            }
             let mut groupes = Vec::new();
             for (k, g) in s.groupes.iter().enumerate() {
                 let regiment = match &g.regiment {
@@ -687,7 +620,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                     navire,
                 });
             }
-            for e in surcharges_navires(&flotte, &noms, &groupes, &posees_formations, &navires, &unites, &formations) {
+            for e in flotte::surcharges(&flotte, &noms, &groupes, &posees_formations, &navires, &unites, &formations) {
                 erreurs.ajouter(&lu.chemin, e);
             }
             let mut places = Vec::new();
@@ -817,9 +750,10 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         regiments,
         formations,
         sante,
-        feu,
-        gravats,
-        crateres,
+        feu: regles.feu,
+        gravats: regles.gravats,
+        crateres: regles.crateres,
+        colons: regles.colons,
         essences,
         peuplements,
         textes,
@@ -891,64 +825,6 @@ fn assembler(contenu: Contenu, affichage: aff::Contenu, racine: &Path) -> Result
             Err(erreurs)
         }
     }
-}
-
-/// Navires du scénario qui portent plus que leur capacité au catalogue (soldats, véhicules,
-/// engins) : une erreur par navire et par dépassement.
-fn surcharges_navires(
-    flotte: &[NavireInitial],
-    noms: &[&str],
-    groupes: &[GroupeInitial],
-    posees: &[FormationInitiale],
-    navires: &[TypeNavire],
-    unites: &[TypeUnite],
-    formations: &[TypeFormation],
-) -> Vec<String> {
-    // (à pied, véhicules) d'une liste de membres, puis de chaque modèle avec ses subordonnées,
-    // du plus petit échelon au plus grand.
-    let compter = |membres: &[IdUnite]| {
-        let v = membres.iter().filter(|m| unites.get(m.0 as usize).is_some_and(|u| u.vehicule.is_some())).count();
-        (membres.len() - v, v)
-    };
-    let mut effectifs: Vec<(usize, usize)> = formations.iter().map(|f| compter(&f.membres)).collect();
-    for e in Echelon::TOUS {
-        for (k, f) in formations.iter().enumerate().filter(|(_, f)| f.echelon == e) {
-            for x in &f.elements {
-                let (a, v) = effectifs[x.modele.0 as usize];
-                effectifs[k].0 += a * usize::from(x.nombre);
-                effectifs[k].1 += v * usize::from(x.nombre);
-            }
-        }
-    }
-    let mut charges = vec![(0usize, 0usize, 0usize); flotte.len()];
-    let a_bord = groupes
-        .iter()
-        .map(|g| (g.navire, compter(&g.membres)))
-        .chain(posees.iter().map(|f| (f.navire, effectifs[f.modele.0 as usize])));
-    for (navire, (a, v)) in a_bord {
-        if let Some(c) = navire.and_then(|n| charges.get_mut(usize::from(n))) {
-            c.0 += a;
-            c.1 += v;
-        }
-    }
-    for n in flotte {
-        if let Some(c) = n.porteur.and_then(|p| charges.get_mut(usize::from(p))) {
-            c.2 += 1;
-        }
-    }
-    let mut erreurs = Vec::new();
-    for (k, (n, (a, v, e))) in flotte.iter().zip(charges).enumerate() {
-        let Some(t) = navires.get(n.genre.0 as usize) else { continue };
-        let nom = noms.get(k).copied().unwrap_or_default();
-        for (quoi, porte, place) in
-            [("à pied", a, t.passagers), ("véhicules", v, t.vehicules), ("engins", e, t.embarcations)]
-        {
-            if porte > usize::from(place) {
-                erreurs.push(format!("navires[{k}] « {nom} » ({}) : {porte} {quoi} à bord, {place} places", t.id));
-            }
-        }
-    }
-    erreurs
 }
 
 /// Modèles de formation (D-01), triés par identifiant : membres et subordonnées résolus ;
@@ -1059,11 +935,12 @@ fn compiler_regiments(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Regi
 
 /// Chaque objet a son nom affiché ; sauf les styles, le marquage et les grands ouvrages, de
 /// l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; les règles (marée,
-/// santé, feu, gravats, cratères) ; et les arbres, que le jeu ne nomme pas.
+/// santé, feu, gravats, cratères, colons) ; et les arbres, que le jeu ne nomme pas.
 fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
     for ((genre, id), lu) in objets {
         let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage");
-        let regle = matches!(*genre, "surcharge_maree" | "sante" | "feu" | "gravats" | "crateres" | "emballages");
+        let regle =
+            matches!(*genre, "surcharge_maree" | "sante" | "feu" | "gravats" | "crateres" | "colons" | "emballages");
         if affichage || regle || matches!(*genre, "essence" | "peuplement") {
             continue;
         }

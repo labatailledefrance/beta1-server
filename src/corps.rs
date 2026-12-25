@@ -108,6 +108,25 @@ impl Corps {
             .filter(move |(p, _)| p.distance(zone) <= rayon)
     }
 
+    /// Corps des cases que touche le carré de demi-côté `demi` m (moins d'une tile) autour de `p`.
+    pub fn alentour(&self, p: Pos, demi: f32) -> u32 {
+        let g = CASES_CORPS as i32;
+        let bornes = |x: f32| [x - demi, x + demi].map(|x| ((x + 500.0) / CASE_CORPS).floor() as i32);
+        let ([i0, i1], [j0, j1]) = (bornes(p.local[0]), bornes(p.local[1]));
+        let mut total = 0;
+        for dy in j0.div_euclid(g)..=j1.div_euclid(g) {
+            for dx in i0.div_euclid(g)..=i1.div_euclid(g) {
+                let Some(c) = self.tiles.get(&TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy }) else { continue };
+                let (a, b) = ((i0 - dx * g).max(0), (i1 - dx * g).min(g - 1));
+                for j in (j0 - dy * g).max(0)..=(j1 - dy * g).min(g - 1) {
+                    let rangee = c.cases.range((j * g + a) as u16..=(j * g + b) as u16);
+                    total += rangee.map(|(_, &n)| u32::from(n)).sum::<u32>();
+                }
+            }
+        }
+        total
+    }
+
     /// Ajoute `nombre` corps dans la case de `pos` (saturé au maximum d'une case).
     pub fn deposer(&mut self, pos: Pos, nombre: u16, tick: u64) {
         let Some(k) = case(pos.local) else { return };
@@ -229,6 +248,21 @@ crate::etat::format::sauver_struct!(Corps { tiles, tombes });
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corps_alentour() {
+        let t = TileId { ix: 146, iy: 6837 };
+        let en = |x: f32, y: f32| Pos { tile: t, local: [x, y] };
+        let mut c = Corps::default();
+        for p in [en(495.0, 0.0), en(-495.0, 0.0), en(495.0, 60.0)] {
+            c.deposer(p, 3, 1);
+        }
+        // Dans la tile voisine.
+        c.deposer(Pos { tile: TileId { ix: 147, ..t }, local: [-495.0, 0.0] }, 5, 1);
+        assert_eq!(c.alentour(en(480.0, 0.0), 50.0), 8);
+        assert_eq!(c.alentour(en(480.0, 30.0), 50.0), 11);
+        assert_eq!(c.alentour(en(0.0, 0.0), 50.0), 0);
+    }
 
     #[test]
     fn cases_de_10_m() {

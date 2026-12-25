@@ -446,8 +446,7 @@ fn clore(
                             // Les groupes électrogènes du CTM : le carburant de la transmission.
                             if let Some(ctm) = d.ctm {
                                 demandes.write(crate::logistique::Demande {
-                                    demandeur: DEMANDEUR_CTM,
-                                    chantier: false,
+                                    demandeur: crate::logistique::Demandeur::Unite(DEMANDEUR_CTM),
                                     pos: ctm,
                                     ressource: b.ctm.carburant,
                                     quantite: b.ctm.consommation,
