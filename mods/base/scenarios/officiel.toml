@@ -2284,6 +2284,12 @@ categorie = "hopitaux"
 rayon = 100.0
 stocks = { "medicaments" = 200.0, "materiel-medical" = 300.0, "sang-et-produits-sanguins" = 50.0 }
 
+# Usines d'armement : ce qui restait de matières premières, et le gazole de leurs groupes. Quantités : hypothèses.
+[[scenario.stocks_lieux]]
+categorie = "armement"
+rayon = 300.0
+stocks = { "acier" = 5000.0, "cuivre" = 1000.0, "explosifs" = 500.0, "gazole-routier" = 3000.0, "nitrocellulose-poudres-et-propergols" = 500.0, "plomb" = 1000.0, "produits-chimiques-et-electronique" = 1000.0 }
+
 # Mairies : un dépôt vide chacune, utilisable une fois reprise. C'est là que les colons d'une commune
 # prennent leurs vivres (A-15), et c'est elle que montre la vue contrôle.
 [[scenario.stocks_lieux]]

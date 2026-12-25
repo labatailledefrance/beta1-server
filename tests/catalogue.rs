@@ -704,12 +704,12 @@ fn scenario_zone_inconnue() {
 
 #[test]
 fn stocks_des_lieux() {
-    // Mod base : mairies, bases militaires, dépôts pétroliers et hôpitaux, catégories croissantes.
+    // Mod base : mairies, bases militaires, dépôts pétroliers, usines et hôpitaux, catégories croissantes.
     let c = charger(&mods_du_depot(), &["base"]).unwrap();
     let s = c.scenario("officiel").unwrap();
     let noms: Vec<_> =
         s.stocks_lieux.iter().map(|x| beta1_common::lieux::CATEGORIES[usize::from(x.categorie)]).collect();
-    assert_eq!(noms, ["mairies", "militaire", "raffineries", "hopitaux"]);
+    assert_eq!(noms, ["mairies", "militaire", "raffineries", "armement", "hopitaux"]);
     // Catégorie inconnue : refusée.
     let d = dossier();
     mod_valide(&d, "base", &[]);
@@ -788,6 +788,11 @@ fn types_de_lieux() {
         ("ports", "Port de Commerce de Brest", Some("grand-port")),
         ("ports", "Port Navalo", Some("port")),
         ("ports", "", Some("port")),
+        ("ports", "Grand Port Maritime de Guyane", Some("port-d-importation")),
+        ("raffineries", "Raffinerie de Donges", Some("raffinage")),
+        ("raffineries", "Dépôt pétrolier de Brest", Some("raffinerie")),
+        ("armement", "Eurenco Sorgues", Some("usine-explosifs")),
+        ("armement", "Naval Group Cherbourg", Some("usine-pieces")),
         ("militaire", "Base navale de Toulon", Some("base-navale")),
         ("militaire", "5e RD, camp de Mailly", Some("camp-d-entrainement")),
         ("militaire", "3e RIMa", Some("base-militaire")),
@@ -809,12 +814,44 @@ fn types_de_lieux() {
         (lieu("gares", "regiments = [\"ninja\"]"), "« ninja »"),
         (lieu("gares", "noms = [\"Gare\"]"), "noms : « Gare » vide ou pas en minuscules"),
         (lieu("ports", ""), "noms : un autre type prend déjà tous les lieux de cette catégorie"),
+        (lieu("gares", "recettes = [\"locomotive\"]"), "recettes : aucune recette « locomotive »"),
+        (
+            lieu("gares", "[lieu.arrivages]\nperiode = 14.0\nstocks = { \"acier\" = 1.0 }"),
+            "arrivages : pour un port seulement",
+        ),
     ] {
         let d = dossier();
         std::os::unix::fs::symlink(mods_du_depot().join("base"), d.join("base")).unwrap();
         ecrire(&d, "essai/mod.toml", "id = \"essai\"\nversion = \"1.0.0\"\ndependances = [\"base\"]\n");
         ecrire(&d, "essai/lieux/essai.toml", &contenu);
         ecrire(&d, "essai/locales/fr/essai.ftl", "lieu-essai = Essai\n");
+        refuse(&d, &["base", "essai"], attendu);
+    }
+}
+
+/// Les recettes du mod `base` (A-09) : chacune est faite quelque part, et tout ce qu'elles demandent se trouve :
+/// un autre site le fait, un port d'outre-mer le reçoit. Une recette qui ne prend ou ne rend rien est refusée.
+#[test]
+fn recettes_de_la_production() {
+    let c = charger(&mods_du_depot(), &["base"]).unwrap();
+    let faites: Vec<_> = c.lieux().iter().flat_map(|t| t.recettes.iter().copied()).collect();
+    let arrivages = c.lieux().iter().filter_map(|t| t.arrivages.as_ref()).flat_map(|a| &a.stocks);
+    let produits = c.recettes().iter().flat_map(|r| &r.produits);
+    let trouvees: Vec<_> = arrivages.chain(produits).map(|x| x.0).collect();
+    for (k, r) in c.recettes().iter().enumerate() {
+        assert!(faites.iter().any(|f| usize::from(f.0) == k), "{} : aucun site", r.id);
+        assert!(r.intrants.iter().all(|x| trouvees.contains(&x.0)), "{} : une matière introuvable", r.id);
+    }
+    for (contenu, attendu) in [
+        ("intrants = {}\nproduits = { \"acier\" = 1.0 }\nduree = 1.0", "intrants : aucune ressource"),
+        ("intrants = { \"acier\" = 1.0 }\nproduits = { \"or\" = 1.0 }\nduree = 1.0", "produits « or »"),
+        ("intrants = { \"acier\" = 1.0 }\nproduits = { \"cuivre\" = 1.0 }\nduree = 0.0", "duree = 0"),
+    ] {
+        let d = dossier();
+        std::os::unix::fs::symlink(mods_du_depot().join("base"), d.join("base")).unwrap();
+        ecrire(&d, "essai/mod.toml", "id = \"essai\"\nversion = \"1.0.0\"\ndependances = [\"base\"]\n");
+        ecrire(&d, "essai/recettes/essai.toml", &format!("[recette]\n{contenu}\n"));
+        ecrire(&d, "essai/locales/fr/essai.ftl", "recette-essai = Essai\n");
         refuse(&d, &["base", "essai"], attendu);
     }
 }

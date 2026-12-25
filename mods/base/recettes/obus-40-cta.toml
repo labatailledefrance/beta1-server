@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Obus télescopés des Jaguar.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 350.0, "explosifs" = 40.0, "nitrocellulose-poudres-et-propergols" = 100.0, "produits-chimiques-et-electronique" = 10.0 }
+produits = { "obus-40-cta" = 200.0 }
+duree = 40.0

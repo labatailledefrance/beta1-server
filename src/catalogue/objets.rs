@@ -35,6 +35,7 @@ mod marquage;
 mod mobilier;
 mod ouvrages;
 mod poches;
+mod recettes;
 mod sante;
 mod styles;
 mod vehicules;
@@ -60,6 +61,7 @@ pub use marquage::Marquage;
 pub use mobilier::{Mobilier, RueMobilier, SignalMobilier};
 pub use ouvrages::Ouvrage;
 pub use poches::{PochePosee, SitePose};
+pub use recettes::{Arrivages, Recette};
 pub use sante::{ParametresSante, RessourcesSante, Sante};
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
 pub use vehicules::{Blindage, Vehicule};
@@ -108,6 +110,8 @@ pub enum Objet {
     /// Type de lieu : la garnison qui le tient (LOCATIONS) ; un camp d'entraînement, dès qu'une formation
     /// s'instruit.
     Lieu(Lieu),
+    /// Recette de la production : ce qu'une usine ou une raffinerie consomme et rend (A-09).
+    Recette(Recette),
     /// Essence d'arbre : ses modèles, le souffle qui l'abat (B-04, G-05).
     Essence(Essence),
     /// Peuplement : les arbres d'une classe de végétation, et leur densité (B-04).
@@ -165,6 +169,7 @@ impl Objet {
             Objet::Crateres(_) => "crateres",
             Objet::Colons(_) => "colons",
             Objet::Lieu(_) => "lieu",
+            Objet::Recette(_) => "recette",
             Objet::Essence(_) => "essence",
             Objet::Peuplement(_) => "peuplement",
             Objet::Construction(_) => "construction",
@@ -201,6 +206,7 @@ impl Objet {
             Objet::Crateres(c) => c.verifier(erreurs),
             Objet::Colons(c) => c.parametres.verifier(erreurs),
             Objet::Lieu(l) => l.verifier(erreurs),
+            Objet::Recette(r) => r.verifier(erreurs),
             Objet::Essence(e) => e.verifier(erreurs),
             Objet::Peuplement(p) => p.verifier(erreurs),
             Objet::Construction(c) => c.verifier(erreurs),

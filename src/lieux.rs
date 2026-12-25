@@ -91,6 +91,17 @@ impl Lieux {
         self.carte.rang(k as usize)
     }
 
+    /// Le lieu que le client désigne ainsi : l'inverse de [`Self::rang`].
+    pub fn indice(&self, categorie: u8, rang: u32) -> Option<u32> {
+        self.carte.indice(categorie, rang).map(|k| k as u32)
+    }
+
+    /// Tous les lieux qui ont un type, et celui-ci.
+    pub fn types<'a>(&'a self, catalogue: &'a Catalogue) -> impl Iterator<Item = (u32, &'a TypeLieu)> + 'a {
+        let genre = move |(k, r): (usize, &Option<Regle>)| Some((k as u32, catalogue.lieux().get(r.as_ref()?.genre)?));
+        self.regles.iter().enumerate().filter_map(genre)
+    }
+
     /// Nom d'un lieu, pour le journal.
     pub fn nom(&self, k: u32) -> &str {
         self.lieu(k).map_or("", |l| &l.nom)

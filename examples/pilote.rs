@@ -259,6 +259,13 @@ impl Monde {
                 self.tick = self.tick.max(tick);
                 println!("{} {} lieux gardés", self.entete(), lieux.len());
             }
+            ServerMessage::Production { tick, sites } => {
+                self.tick = self.tick.max(tick);
+                for s in &sites {
+                    let part = u32::from(s.avancement) * 100 / 255;
+                    println!("{} site {} : {:?}, {part} %, {} lots", self.entete(), s.rang, s.etat, s.lots);
+                }
+            }
             ServerMessage::Energie { tick, centrales, secours } => {
                 self.tick = self.tick.max(tick);
                 let en_marche = centrales.iter().filter(|c| **c == EN_MARCHE).count();

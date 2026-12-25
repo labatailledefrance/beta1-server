@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Chenilles des chars.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 6500.0 }
+produits = { "chenilles" = 2.0 }
+duree = 120.0

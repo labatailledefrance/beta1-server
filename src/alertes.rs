@@ -37,6 +37,9 @@
 //! **Centrale en marche, lieu sans courant** (G-04) : la première [`NOUVELLE`] après sa mise en marche ; un lieu
 //! tenu qui ne sert pas, dans une région éteinte, tant que ses groupes électrogènes n'ont pas de carburant.
 //!
+//! **Usine arrêtée, arrivage** (A-09, G-03) : une usine tenue et alimentée, tant qu'une matière lui manque ; un
+//! port d'outre-mer, [`NOUVELLE`] après l'arrivage.
+//!
 //! **Vote ouvert, explosion nucléaire, pont détruit** (H-04, G-05, B-05) : le vote jusqu'à sa
 //! clôture, les deux autres [`NOUVELLE`] après l'événement.
 //!
@@ -68,6 +71,7 @@ use crate::energie::Courant;
 use crate::explosions::Nucleaires;
 use crate::logistique::Depot;
 use crate::poches::Poches;
+use crate::production::{Ports, Production};
 use crate::routes::Routes;
 use crate::routes::ponts::{Ponts, milieu, remettre};
 use crate::sante::{Blessure, Sante};
@@ -263,7 +267,7 @@ fn ranger(toutes: &mut Vec<AlerteVue>) {
 
 /// Relève les alertes, une fois par seconde.
 fn relever(
-    (tick, catalogue): (Res<Tick>, Res<Catalogue>),
+    (tick, catalogue, production, ports): (Res<Tick>, Res<Catalogue>, Res<Production>, Res<Ports>),
     (unites, avaries, surprises, flammes): (Query<EtatAlerte>, Res<Avaries>, Res<Surprises>, Res<Flammes>),
     (constructions, detruites, depots): (Query<&Construction>, Res<Detruites>, Query<&Depot>),
     (avions, ordres): (Query<(&Aeronef, &Vol, &Avion)>, Query<&Ordre>),
@@ -291,6 +295,10 @@ fn relever(
     faits.extend(sorties.recentes(tick.0).map(|(unite, p)| (unite, GenreAlerte::InstructionFinie, p)));
     faits.extend(courant.demarrees(tick.0, NOUVELLE).map(|(k, p)| (k, GenreAlerte::CentraleEnMarche, p)));
     faits.extend(courant.eteints().map(|(k, p)| (k, GenreAlerte::LieuSansCourant, p)));
+    let lieux = &courant.tenue.lieux;
+    faits.extend(production.arretes(lieux).map(|(k, p)| (k, GenreAlerte::UsineArretee, p)));
+    let arrivages = ports.recents(tick.0, NOUVELLE).filter_map(|k| Some((k, lieux.position(k)?)));
+    faits.extend(arrivages.map(|(k, p)| (k, GenreAlerte::Arrivage, p)));
     faits.extend(nouvelles(tick.0, &votes, &nucleaires, &ponts, &routes));
     let avant = &alertes.liste;
     let vue = |(unite, genre, pos): Fait| match avant.binary_search_by_key(&(unite, genre), |a| (a.unite, a.genre)) {

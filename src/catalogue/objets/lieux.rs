@@ -5,11 +5,12 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use beta1_common::catalogue::{
-    Groupes as GroupesCompiles, IdRegiment, IdRessource, IdUnite, Redemarrage as RedemarrageCompile, TypeLieu,
+    Arrivages as ArrivagesCompiles, Groupes as GroupesCompiles, IdRecette, IdRegiment, IdRessource, IdUnite,
+    Redemarrage as RedemarrageCompile, TypeLieu,
 };
 use beta1_common::lieux::CATEGORIES;
 
-use super::borne;
+use super::{Arrivages, borne};
 
 /// Type de lieu : la garnison sans laquelle les lieux de la carte qui en sont ne s'utilisent pas. Un lieu sans
 /// type s'utilise sans garnison ; outre-mer, un lieu est tenu d'office.
@@ -19,7 +20,8 @@ pub struct Lieu {
     /// Catégorie de ses lieux (nom de `beta1_common::lieux::CATEGORIES` : `ports`, `aerien`…).
     pub categorie: String,
     /// Morceaux de nom, en minuscules, qui reconnaissent ses lieux : l'un d'eux suffit. Absent : tous les lieux
-    /// de la catégorie qu'aucun autre type ne reconnaît. De plusieurs types, celui de la plus forte garnison.
+    /// de la catégorie qu'aucun autre type ne reconnaît. De plusieurs types, celui de la plus forte garnison,
+    /// puis celui qui en reconnaît le plus long morceau.
     #[serde(default)]
     pub noms: Vec<String>,
     /// Rayon de l'emprise autour du lieu (m).
@@ -46,6 +48,13 @@ pub struct Lieu {
     /// (G-04). Absent : il s'en passe.
     #[serde(default)]
     pub groupes: Option<Groupes>,
+    /// Ce qu'il peut produire, une recette à la fois (identifiants d'objets `recette`) : une seule, il s'y met de
+    /// lui-même ; plusieurs, le joueur choisit (A-09). Absent : il ne produit rien.
+    #[serde(default)]
+    pub recettes: Vec<String>,
+    /// Un port : ce qu'il reçoit s'il est en outre-mer (G-03). Absent : rien.
+    #[serde(default)]
+    pub arrivages: Option<Arrivages>,
 }
 
 /// Redémarrage d'une centrale : le carburant de ses groupes de secours, pris aux dépôts de son emprise tant
@@ -74,7 +83,7 @@ pub struct Groupes {
     pub par_heure: f64,
 }
 
-/// Renvois d'un type de lieu, résolus : les unités et les régiments triés, les carburants.
+/// Renvois d'un type de lieu, résolus : les unités, les régiments et les recettes triés, les ressources.
 pub struct Renvois {
     /// Unités qui comptent dans sa garnison.
     pub unites: Vec<IdUnite>,
@@ -84,6 +93,10 @@ pub struct Renvois {
     pub redemarrage: Option<IdRessource>,
     /// Carburant de ses groupes.
     pub groupes: Option<IdRessource>,
+    /// Ce qu'il peut produire.
+    pub recettes: Vec<IdRecette>,
+    /// Ce qu'apporte un arrivage.
+    pub arrivages: Vec<(IdRessource, f32)>,
 }
 
 impl Lieu {
@@ -109,6 +122,12 @@ impl Lieu {
             borne("groupes.par_heure", g.par_heure, 0.1, 100_000.0, erreurs);
             if self.redemarrage.is_some() {
                 erreurs.push("groupes : une centrale donne le courant, elle n'en attend pas".into());
+            }
+        }
+        if let Some(a) = &self.arrivages {
+            a.verifier(erreurs);
+            if self.categorie != "ports" {
+                erreurs.push("arrivages : pour un port seulement (catégorie ports)".into());
             }
         }
     }
@@ -142,6 +161,11 @@ impl Lieu {
                 .as_ref()
                 .zip(renvois.groupes)
                 .map(|(x, ressource)| GroupesCompiles { ressource, par_heure: x.par_heure as f32 }),
+            recettes: renvois.recettes,
+            arrivages: self
+                .arrivages
+                .as_ref()
+                .map(|x| ArrivagesCompiles { periode: (x.periode * 86_400.0) as f32, stocks: renvois.arrivages }),
         })
     }
 }
