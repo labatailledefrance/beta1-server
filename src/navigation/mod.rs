@@ -164,7 +164,7 @@ impl Plugin for NavigationPlugin {
 /// Où un navire veut aller par une route ; `None` : nulle part, ou tout droit.
 fn destination(o: &OrdreNavire, nage: &Nage, poste: Option<&Poste>) -> Option<Pos> {
     match *o {
-        OrdreNavire::Tenir | OrdreNavire::Debarquer | OrdreNavire::Feu(_) => None,
+        OrdreNavire::Tenir | OrdreNavire::Debarquer | OrdreNavire::MettreATerre { .. } | OrdreNavire::Feu(_) => None,
         OrdreNavire::Rejoindre { but } => Some(but),
         OrdreNavire::Patrouiller { circuit, depart } => {
             let avance = if nage.circuit == Some((circuit, depart)) { nage.avance } else { depart };

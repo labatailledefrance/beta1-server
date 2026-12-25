@@ -114,6 +114,7 @@ use crate::commandement::parcours::Marche;
 use crate::constructions::zone::ZoneDeTravail;
 use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE};
 use crate::meteo::{Ciel, Horloge, Meteo};
+use crate::navires::quais::{Quai, Quais, Rapatrie};
 use crate::tiles::terrain::{a_pied, case};
 use crate::tiles::{ActiverTile, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives};
 use beta1_common::catalogue::MAX_MUNITIONS_ARME as MAX_MUNITIONS;
@@ -737,11 +738,6 @@ fn ecart(catalogue: &Catalogue, genre: IdUnite) -> f32 {
     catalogue.unite(genre).and_then(|t| t.vehicule.as_ref()).map_or(ECART_FORMATION, |v| v.ecart)
 }
 
-/// Le type d'unité est un véhicule.
-fn est_vehicule(catalogue: &Catalogue, genre: IdUnite) -> bool {
-    catalogue.unite(genre).is_some_and(|t| t.vehicule.is_some())
-}
-
 /// Le type d'unité est un véhicule logistique : il a du fret (D-03).
 fn a_du_fret(catalogue: &Catalogue, genre: IdUnite) -> bool {
     catalogue.unite(genre).and_then(|t| t.vehicule.as_ref()).is_some_and(|v| v.fret.is_some())
@@ -764,7 +760,7 @@ fn encaisser_morsures(
     }
     // Un véhicule n'est pas mordu : l'équipage est à l'abri.
     let par_numero: std::collections::BTreeMap<u32, Entity> =
-        unites.iter().filter(|(_, u)| !est_vehicule(&catalogue, u.genre)).map(|(e, u)| (u.numero, e)).collect();
+        unites.iter().filter(|(_, u)| !catalogue.est_vehicule(u.genre)).map(|(e, u)| (u.numero, e)).collect();
     let mut deja = std::collections::BTreeSet::new();
     for m in morsures {
         let Some(&e) = par_numero.get(&m.unite) else { continue };
@@ -863,17 +859,44 @@ fn ecarter(
     }
 }
 
-/// Où se placer pour monter dans un aéronef posé ou un véhicule : (centre, rayon) d'un cercle.
+/// Où se placer pour monter à bord.
+#[derive(Debug, Clone, Copy)]
+enum Abord {
+    /// Autour d'un aéronef posé ou d'un véhicule : centre et rayon d'un cercle.
+    Cercle(Pos, f32),
+    /// Sur la terre ferme d'un port, devant un navire.
+    Quai(Pos),
+}
+
+impl Abord {
+    /// Place de l'unité de ce rang parmi `n` : en cercle, ou en `carre` dans le port, là où le sol est `libre`.
+    fn place(self, (rang, n): (usize, usize), carre: &mut colonne::Carre, libre: impl Fn(Pos) -> bool) -> Pos {
+        match self {
+            Abord::Cercle(centre, rayon) => {
+                let angle = std::f32::consts::TAU * rang as f32 / n as f32;
+                centre.offset([rayon * angle.cos(), rayon * angle.sin()])
+            }
+            Abord::Quai(terre) => Some(carre.prochaine(terre)).filter(|p| libre(*p)).unwrap_or(terre),
+        }
+    }
+}
+
+/// Où monter à bord de l'aéronef, du véhicule ou du navire de ce numéro ; `None` : on ne le peut pas maintenant.
 fn abords(
     vehicule: u32,
+    quais: &Quais,
     aeronefs: &Query<(&Aeronef, &Vol)>,
     vehicules: &Query<(&Unite, &Mobile), With<crate::vehicules::Passagers>>,
-) -> Option<(Pos, f32)> {
+) -> Option<Abord> {
+    if let Some(q) = quais.navires.get(&vehicule) {
+        return q.terre.map(Abord::Quai);
+    }
     let pose = aeronefs
         .iter()
         .find(|(a, v)| a.numero == vehicule && v.phase == beta1_common::protocol::PhaseVol::Pose)
-        .map(|(_, v)| (v.pos, RAYON_EMBARQUEMENT));
-    pose.or_else(|| vehicules.iter().find(|(u, _)| u.numero == vehicule).map(|(_, m)| (m.pos, RAYON_VEHICULE)))
+        .map(|(_, v)| Abord::Cercle(v.pos, RAYON_EMBARQUEMENT));
+    let roulant = || vehicules.iter().find(|(u, _)| u.numero == vehicule);
+    pose.or_else(|| roulant().map(|(_, m)| Abord::Cercle(m.pos, RAYON_VEHICULE)))
 }
 
 /// Porte du bâtiment `batiment` de la tile `tile`, si elle est active et l'a.
@@ -899,8 +922,8 @@ fn rester(d: &Dedans, ancien: Ordre, nouveau: Ordre) -> Option<Ordre> {
 /// rang (vers le nord). Plusieurs véhicules y vont en colonne, la tête au point
 /// visé ([`colonne`]) ; l'infanterie qui les accompagne se forme alors au sud, à
 /// l'écart de la colonne. Pour embarquer, en cercle autour de l'aéronef posé ou
-/// du véhicule ; un véhicule n'embarque pas. Une unité qui reçoit un ordre quitte
-/// sa colonne.
+/// du véhicule, ou dans le port d'un navire ([`Abord`]) ; un véhicule n'embarque que là.
+/// Une unité qui reçoit un ordre quitte sa colonne.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn appliquer_ordres(
     tick: Res<Tick>,
@@ -909,7 +932,7 @@ fn appliquer_ordres(
     mut lus: MessageReader<OrdreJoueur>,
     mut unites: Query<(Entity, &Unite, &mut Ordre, Option<&Dedans>, &Mobile)>,
     (actives, terrains, constructions): (Res<TilesActives>, Query<&TileActive>, Query<&Construction>),
-    aeronefs: Query<(&Aeronef, &Vol)>,
+    (aeronefs, quais): (Query<(&Aeronef, &Vol)>, Res<Quais>),
     vehicules: Query<(&Unite, &Mobile), With<crate::vehicules::Passagers>>,
     mut colonnes: ResMut<ProchaineColonne>,
     mut commands: Commands,
@@ -928,12 +951,17 @@ fn appliquer_ordres(
         liste.iter().map(|(_, u, ..)| (u.numero, u.formation)).collect();
     for o in ordres {
         let mut connues: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
-        if matches!(o.consigne, Consigne::Embarquer { .. }) {
-            connues.retain(|&k| !est_vehicule(&catalogue, liste[k].1.genre));
+        let abord = match o.consigne {
+            Consigne::Embarquer { vehicule } => abords(vehicule, &quais, &aeronefs, &vehicules),
+            _ => None,
+        };
+        // Un véhicule ne monte que sur un navire, dans un port.
+        if matches!(abord, Some(Abord::Cercle(..))) {
+            connues.retain(|&k| !catalogue.est_vehicule(liste[k].1.genre));
         }
         let n = connues.len();
         let (a_pied, roulants): (Vec<usize>, Vec<usize>) =
-            connues.iter().partition(|&&k| !est_vehicule(&catalogue, liste[k].1.genre));
+            connues.iter().partition(|&&k| !catalogue.est_vehicule(liste[k].1.genre));
         // Colonne : plusieurs véhicules envoyés au même point.
         let colonne = (matches!(o.consigne, Consigne::Rejoindre { .. }) && roulants.len() > 1).then(|| {
             colonnes.0 += 1;
@@ -943,16 +971,15 @@ fn appliquer_ordres(
         let mut carre = colonne::Carre::new(&catalogue, &genres(&a_pied), &genres(&roulants));
         let zone = ZoneDeTravail::de(&o.consigne, &catalogue, &constructions);
         for (rang, k) in connues.into_iter().enumerate() {
-            let vehicule = est_vehicule(&catalogue, liste[k].1.genre);
+            let vehicule = catalogue.est_vehicule(liste[k].1.genre);
             let nouveau = match o.consigne {
                 Consigne::Tenir => Ordre::Tenir,
                 Consigne::Rejoindre { but } if vehicule => Ordre::Rejoindre { but },
                 Consigne::Rejoindre { but } => Ordre::Rejoindre { but: carre.prochaine(but) },
-                Consigne::Embarquer { vehicule } => {
-                    let Some((centre, rayon)) = abords(vehicule, &aeronefs, &vehicules) else { continue };
-                    let angle = std::f32::consts::TAU * rang as f32 / n as f32;
-                    let but = centre.offset([rayon * angle.cos(), rayon * angle.sin()]);
-                    Ordre::Embarquer { vehicule, but }
+                Consigne::Embarquer { vehicule: porteur } => {
+                    let Some(abord) = abord else { continue };
+                    let libre = |p| !vehicule && praticable(&actives, &terrains, p);
+                    Ordre::Embarquer { vehicule: porteur, but: abord.place((rang, n), &mut carre, libre) }
                 }
                 Consigne::Construire { .. } | Consigne::Batir { .. } | Consigne::Demonter { .. } => {
                     let zone = zone.as_ref().filter(|z| z.emploie(&catalogue, liste[k].1.genre));
@@ -1053,6 +1080,7 @@ type EtatReconcilie = (
 /// Arrivée à sa place près d'un aéronef, l'unité demande à monter à bord.
 fn reconcilier(
     (catalogue, avaries, attelages): (Res<Catalogue>, Res<crate::vehicules::Avaries>, Res<Attelages>),
+    quais: Res<Quais>,
     (tick, horloge, meteo): (Res<Tick>, Res<Horloge>, Res<Meteo>),
     mut unites: Query<EtatReconcilie>,
     mut embarquements: MessageWriter<DemandeEmbarquement>,
@@ -1070,7 +1098,7 @@ fn reconcilier(
         }
         let debandade = sante.is_some_and(|s| s.debandade.is_some());
         if let Ordre::Embarquer { vehicule, but } = *ordre
-            && m.pos.distance(but) < PRES_DE_LA_PLACE
+            && arrivee_a_bord(quais.navires.get(&vehicule), m.pos, but)
             && !debandade
         {
             demandes.push(DemandeEmbarquement { unite: u.numero, vehicule, pos: m.pos });
@@ -1118,6 +1146,15 @@ fn reconcilier(
     }
     demandes.sort_unstable_by_key(|d| d.unite);
     embarquements.write_batch(demandes);
+}
+
+/// Une unité en `pos`, envoyée à sa place `but`, peut demander à monter à bord : au port d'un navire, dès son
+/// emprise ; ailleurs, à sa place.
+fn arrivee_a_bord(quai: Option<&Quai>, pos: Pos, but: Pos) -> bool {
+    match quai {
+        Some(q) => pos.distance(q.centre) <= q.rayon,
+        None => pos.distance(but) < PRES_DE_LA_PLACE,
+    }
 }
 
 /// Le trajet vers `but` est fini (ou n'a pas de chemin).
@@ -1473,16 +1510,17 @@ fn choisir_corps(tick: Res<Tick>, corps: Res<crate::corps::Corps>, mut unites: Q
 }
 
 /// Les morts de blessures ou de maladie (A-17, A-18) : retirés, leur corps reste ; ils ne se
-/// relèvent pas.
+/// relèvent pas. Les blessés de guerre rapatriés quittent la partie de même, d'un navire : sans corps.
 fn deceder(
     planifications: Res<Planifications>,
-    mut lus: MessageReader<crate::sante::Deces>,
+    (mut lus, mut rapatries): (MessageReader<crate::sante::Deces>, MessageReader<Rapatrie>),
     unites: Query<(Entity, &Unite, Option<&Mobile>)>,
     mut tombes: MessageWriter<crate::corps::Tombe>,
     mut pertes: MessageWriter<crate::sante::UnitePerdue>,
     mut commands: Commands,
 ) {
-    let morts: std::collections::BTreeSet<u32> = lus.read().map(|d| d.unite).collect();
+    let morts: std::collections::BTreeSet<u32> =
+        lus.read().map(|d| d.unite).chain(rapatries.read().map(|r| r.unite)).collect();
     if morts.is_empty() {
         return;
     }

@@ -1,0 +1,257 @@
+//! Quais (A-18, D-03) : dans un port tenu, des unités montent à bord d'un navire, véhicules compris avec ceux qu'ils
+//! portent, dans la limite de ses places et au débit du port, et en descendent ; en outre-mer, les blessés de guerre
+//! sont rapatriés ; un hôpital de bord opère ; déterminisme et reprise.
+
+mod commun;
+
+use bevy::prelude::*;
+
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::{Consigne, GenreAction, GenreAlerte};
+use beta1_server::actions::ActionsEnCours;
+use beta1_server::app::{self, Monde, secondes};
+use beta1_server::catalogue::Catalogue;
+use beta1_server::corps::Corps;
+use beta1_server::determinisme::StateHash;
+use beta1_server::meteo::Horloge;
+use beta1_server::navires::quais::Quais;
+use beta1_server::navires::{Navire, OrdreNavire};
+use beta1_server::sante::{Blesse, Blessure, Sante};
+use beta1_server::tiles::Donnees;
+use beta1_server::unites::{ABord, Mobile, OrdreJoueur, Unite};
+
+const T: TileId = TileId { ix: 146, iy: 6837 };
+/// Le port, sur la côte de la tile d'essai ; un ferry est mouillé au large, à un kilomètre et demi.
+const PORT: Pos = Pos { tile: T, local: [0.0, -450.0] };
+
+/// Une unité par seconde ; le même port, avec sa garnison ou comme en outre-mer.
+const PORTS: [(&str, &str); 2] = [
+    (
+        "lieux/port.toml",
+        "[lieu]\ncategorie = \"ports\"\nrayon = 400.0\ngarnison = 10\n\
+         [lieu.escale]\nportee = 3000.0\ndebit = 360.0\npassages = 60.0\n",
+    ),
+    (
+        "lieux/port-d-importation.toml",
+        "[lieu]\ncategorie = \"ports\"\nnoms = [\"port libre\"]\nrayon = 400.0\ngarnison = 1\n\
+         [lieu.escale]\nportee = 3000.0\ndebit = 360.0\npassages = 60.0\n",
+    ),
+];
+/// Cinq places à pied, une de véhicule, un lit.
+const FERRY: &str = "[navire]\nvitesse = 40.0\nvirage = 5.0\ntirant_eau = 6.0\nlongueur = 100.0\nlargeur = 20.0\n\
+                     portee_bruit = 0.0\npassagers = 5\nvehicules = 1\nlits = 1\n";
+
+/// Un ferry devant le port, et ces groupes : (est, nord, membres, à bord ou non), à partir du port.
+fn catalogue(groupes: &[(f64, f64, &[&str], bool)]) -> Catalogue {
+    let groupes: String = groupes
+        .iter()
+        .map(|(x, y, membres, a_bord)| {
+            let (x, y) = (146_500.0 + x, 6_837_050.0 + y);
+            let suite = if *a_bord { "a_bord = \"ferry\"\n" } else { "" };
+            format!("[[scenario.groupes]]\nzone = \"LAMB93\"\nx = {x:.1}\ny = {y:.1}\nmembres = {membres:?}\n{suite}")
+        })
+        .collect();
+    let scenario = format!(
+        r#"[scenario]
+graine = 2030
+densite_zombies = 0.0
+type_zombie = "ordinaire"
+zones_peuplees = []
+tiles_actives = [{{ zone = "LAMB93", x = [146, 146], y = [6837, 6837] }}]
+[[scenario.navires]]
+zone = "LAMB93"
+x = 146500.0
+y = 6835500.0
+type = "essai-quais-ferry"
+nom = "ferry"
+{groupes}"#
+    );
+    let mut objets = PORTS.to_vec();
+    objets.extend([
+        ("navires/essai-quais-ferry.toml", FERRY),
+        ("locales/fr/ferry.ftl", "navire-essai-quais-ferry = Ferry\n"),
+    ]);
+    commun::avec_objets("essai-quais", &scenario, &objets)
+}
+
+/// Le monde, avec ce port, jusqu'à ce que le ferry y ait son quai.
+fn monde(port: &str, catalogue: Catalogue, threads: usize) -> App {
+    let publication = commun::ouvrir(&[&[T]]);
+    commun::ecrire_lieux(&publication.racine, "ports", &[(port, PORT)]);
+    let m = Monde::new(catalogue, Some(publication), "officiel").unwrap();
+    let mut a = app::app(m, threads, false);
+    commun::sans_garnison(&mut a, "port-d-importation");
+    app::avancer_de(&mut a, secondes(5));
+    a
+}
+
+/// Garnison du port ; six fusiliers plus loin dans les terres ; un VBCI et deux fusiliers à côté.
+const GROUPES: [(f64, f64, &[&str], bool); 4] = [
+    (0.0, 100.0, &["sapeur"; 10], false),
+    (0.0, 430.0, &["fusilier"; 6], false),
+    (100.0, 200.0, &["vbci"], false),
+    (100.0, 190.0, &["fusilier"; 2], false),
+];
+
+/// Numéro du ferry, et l'ordre qu'il suit.
+fn ferry(a: &mut App) -> (u32, OrdreNavire) {
+    let mut q = a.world_mut().query::<(&Navire, &OrdreNavire)>();
+    let (n, o) = q.single(a.world()).unwrap();
+    (n.numero, *o)
+}
+
+/// Numéros des unités de ce type, croissants.
+fn du_type(a: &mut App, id: &str) -> Vec<u32> {
+    let genre = a.world().resource::<Catalogue>().id_unite(id).unwrap();
+    let mut q = a.world_mut().query::<&Unite>();
+    let mut v: Vec<u32> = q.iter(a.world()).filter(|u| u.genre == genre).map(|u| u.numero).collect();
+    v.sort_unstable();
+    v
+}
+
+/// Ce qui est à bord de `porteur`, par numéro.
+fn a_bord(a: &mut App, porteur: u32) -> Vec<u32> {
+    let mut q = a.world_mut().query::<(&Unite, &ABord)>();
+    let mut v: Vec<u32> = q.iter(a.world()).filter(|(_, b)| b.vehicule == porteur).map(|(u, _)| u.numero).collect();
+    v.sort_unstable();
+    v
+}
+
+/// Où sont ces unités, au sol.
+fn au_sol(a: &mut App, unites: &[u32]) -> Vec<Pos> {
+    let mut q = a.world_mut().query::<(&Unite, &Mobile)>();
+    q.iter(a.world()).filter(|(u, _)| unites.contains(&u.numero)).map(|(_, m)| m.pos).collect()
+}
+
+fn ordonner(a: &mut App, unites: Vec<u32>, consigne: Consigne) {
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne });
+}
+
+/// Avance de seconde en seconde jusqu'à `f`, dix minutes au plus.
+fn jusqu_a(a: &mut App, quoi: &str, mut f: impl FnMut(&mut App) -> bool) {
+    for _ in 0..600 {
+        if f(a) {
+            return;
+        }
+        app::avancer_de(a, secondes(1));
+    }
+    let n = ferry(a).0;
+    panic!("{quoi} : jamais ; à bord : {:?}, {:?}", a_bord(a, n), a.world().resource::<Quais>());
+}
+
+/// Les fusiliers marchent jusqu'au port et montent un à un, jusqu'aux cinq places du bord ; le VBCI monte avec ses
+/// deux passagers, qui y mangent ; puis tous descendent dans le port.
+#[test]
+fn monter_a_bord_puis_descendre() {
+    let mut a = monde("Port d'essai", catalogue(&GROUPES), 2);
+    let (n, _) = ferry(&mut a);
+    let quai = *a.world().resource::<Quais>().navires.get(&n).expect("le ferry a son quai");
+    assert!(quai.centre.distance(PORT) < 1.0 && quai.terre.is_some() && !quai.outre_mer, "{quai:?}");
+    let (fusiliers, vbci) = (du_type(&mut a, "fusilier"), du_type(&mut a, "vbci"));
+    let (marcheurs, equipage) = fusiliers.split_at(6);
+    ordonner(&mut a, equipage.to_vec(), Consigne::Embarquer { vehicule: vbci[0] });
+    jusqu_a(&mut a, "dans le VBCI", |a| a_bord(a, vbci[0]).len() == 2);
+    ordonner(&mut a, vbci.clone(), Consigne::Embarquer { vehicule: n });
+    jusqu_a(&mut a, "le VBCI à bord", |a| a_bord(a, n) == vbci);
+    ordonner(&mut a, marcheurs.to_vec(), Consigne::Embarquer { vehicule: n });
+    let mut avant = 1;
+    jusqu_a(&mut a, "plein", |a| {
+        let bord = a_bord(a, n).len();
+        assert!(bord <= avant + 1, "un par seconde : {avant} puis {bord}");
+        avant = bord;
+        // Trois places à pied : les deux passagers du VBCI ont les deux autres.
+        bord == 4
+    });
+    let mut q = a.world_mut().query::<(&Unite, &mut Sante)>();
+    for (_, mut s) in q.iter_mut(a.world_mut()).filter(|(u, _)| equipage.contains(&u.numero)) {
+        s.faim = 0.4;
+    }
+    app::avancer_de(&mut a, secondes(30));
+    assert_eq!(a_bord(&mut a, n).len(), 4, "les autres attendent à terre");
+    assert_eq!(au_sol(&mut a, marcheurs).len(), 3);
+    let mut q = a.world_mut().query::<(&Unite, &Sante)>();
+    assert!(q.iter(a.world()).filter(|(u, _)| equipage.contains(&u.numero)).all(|(_, s)| s.faim == 0.0));
+
+    // Un autre ordre à ceux qui attendent, puis tous à terre.
+    ordonner(&mut a, marcheurs.to_vec(), Consigne::Tenir);
+    ordonner(&mut a, vec![n], Consigne::Debarquer);
+    app::avancer_de(&mut a, 2);
+    assert!(matches!(ferry(&mut a).1, OrdreNavire::MettreATerre { .. }), "{:?}", ferry(&mut a));
+    let mut vue = false;
+    jusqu_a(&mut a, "tous à terre", |a| {
+        let actions = a.world().resource::<ActionsEnCours>().0.clone();
+        vue |= actions.unites.iter().any(|(_, x)| x.numero == n && x.genre == GenreAction::Dechargement);
+        a_bord(a, n).is_empty() && ferry(a).1 == OrdreNavire::Tenir
+    });
+    assert!(vue, "son avancement se voit");
+    let places = au_sol(&mut a, &[marcheurs, &vbci].concat());
+    assert_eq!(places.len(), 7);
+    assert!(au_sol(&mut a, &vbci)[0].distance(PORT) < 150.0);
+    assert_eq!(a_bord(&mut a, vbci[0]), equipage, "descendus avec lui");
+}
+
+/// Un port sans garnison n'a pas de quai : l'ordre d'y embarquer ne fait rien.
+#[test]
+fn sans_garnison_personne_n_embarque() {
+    let mut a = monde("Port d'essai", catalogue(&GROUPES[1..]), 1);
+    let (n, _) = ferry(&mut a);
+    assert!(a.world().resource::<Quais>().navires.is_empty());
+    let vbci = du_type(&mut a, "vbci");
+    ordonner(&mut a, vbci.clone(), Consigne::Embarquer { vehicule: n });
+    app::avancer_de(&mut a, secondes(20));
+    assert!(a_bord(&mut a, n).is_empty() && au_sol(&mut a, &vbci).len() == 1);
+}
+
+/// En outre-mer, les blessés de guerre à bord quittent la partie, sans corps, et l'alerte le dit ; un blessé grave
+/// est opéré dans l'hôpital de bord, et y reste ; l'autre descend.
+#[test]
+fn rapatrier_et_operer_a_bord() {
+    let mut a = monde("Port libre", catalogue(&[(0.0, 0.0, &["fusilier"; 4], true)]), 2);
+    let (n, _) = ferry(&mut a);
+    assert!(a.world().resource::<Quais>().navires[&n].outre_mer);
+    let tous = a_bord(&mut a, n);
+    assert_eq!(tous.len(), 4);
+    let corps = a.world().resource::<Corps>().total();
+    let mut q = a.world_mut().query::<(&Unite, &mut Sante)>();
+    for (_, mut s) in q.iter_mut(a.world_mut()).filter(|(u, _)| tous[..2].contains(&u.numero)) {
+        s.blesse_guerre = true;
+    }
+    a.world_mut().write_message(Blesse { unite: tous[2], grave: true });
+    app::avancer_de(&mut a, secondes(5));
+    assert_eq!(a_bord(&mut a, n), tous[2..]);
+    assert_eq!(a.world().resource::<Corps>().total(), corps);
+    assert!(commun::alertes(&a).contains(&(n, GenreAlerte::Rapatriement)));
+    let mut q = a.world_mut().query::<(&Unite, &Sante)>();
+    let blessure = q.iter(a.world()).find(|(u, _)| u.numero == tous[2]).unwrap().1.blessure;
+    assert!(matches!(blessure, Blessure::Operee { hopital, .. } if hopital == n), "{blessure:?}");
+    ordonner(&mut a, vec![n], Consigne::Debarquer);
+    jusqu_a(&mut a, "à terre", |a| ferry(a).1 == OrdreNavire::Tenir && au_sol(a, &tous).len() == 1);
+    assert_eq!(a_bord(&mut a, n), [tous[2]], "l'opéré garde son lit");
+}
+
+/// Même hash à 1 et 16 threads, et après la reprise d'un instantané pris pendant l'embarquement.
+#[test]
+fn meme_hash_et_reprise() {
+    let vivre = |threads| {
+        let mut a = monde("Port d'essai", catalogue(&GROUPES), threads);
+        let (n, _) = ferry(&mut a);
+        let unites = du_type(&mut a, "fusilier");
+        ordonner(&mut a, unites, Consigne::Embarquer { vehicule: n });
+        jusqu_a(&mut a, "le premier à bord", |a| !a_bord(a, n).is_empty());
+        a
+    };
+    let (mut a, mut b) = (vivre(1), vivre(16));
+    let donnees = a.world().resource::<Donnees>().0.clone();
+    let mut m = Monde::new(catalogue(&GROUPES), donnees, "officiel").unwrap();
+    m.reprise = Some(commun::instantane(&mut a));
+    let mut c = app::app(m, 4, false);
+    commun::sans_garnison(&mut c, "port-d-importation");
+    app::verifier(&mut c).unwrap();
+    // L'heure n'est pas de l'état : la même, comme le serveur la relit au démarrage.
+    *c.world_mut().resource_mut::<Horloge>() = *a.world().resource::<Horloge>();
+    commun::avancer_ensemble(&mut a, &mut c, secondes(60));
+    app::avancer_de(&mut b, secondes(60));
+    assert_eq!(a.world().resource::<StateHash>().0, b.world().resource::<StateHash>().0);
+    let n = ferry(&mut a).0;
+    assert_eq!(a_bord(&mut a, n), a_bord(&mut c, n));
+}

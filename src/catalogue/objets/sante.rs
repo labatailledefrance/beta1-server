@@ -120,6 +120,10 @@ parametres_sante! {
     medicaments_chirurgie: [0.0, 100.0],
     /// Matériel médical d'une opération (kg).
     materiel_chirurgie: [0.0, 100.0],
+    /// Sang d'une opération (poches).
+    sang_chirurgie: [0.0, 100.0],
+    /// Eau d'une opération (L), là où elle n'arrive pas au robinet.
+    eau_chirurgie: [0.0, 1000.0],
     /// Matériel médical d'une blessure légère (kg).
     materiel_legere: [0.0, 100.0],
     /// Facteur de vitesse d'un blessé grave (porté par ses camarades).
@@ -244,6 +248,8 @@ pub struct RessourcesSante {
     pub bois: String,
     /// Corps : ce que ramasse la décontamination.
     pub corps: String,
+    /// Sang et produits sanguins : chirurgie (en poches).
+    pub sang: String,
 }
 
 /// Règles de santé, de moral et d'usure (A-16 à A-18) : un objet `sante` au plus dans le catalogue.

@@ -92,7 +92,7 @@ use crate::ressenti::{COUVERTURE, HEURE, VETEMENTS, chauffe_jusqua, froid_brut};
 use crate::tiles::TilesActives;
 use crate::unites::{ABord, Dedans, EtapeCorps, Feu, Mobile, Ordre, Unite};
 use crate::zombies::presence::Presence;
-use soins::{Patient, hopitaux, operations, soigner};
+use soins::{Bord, Endroit, Operation, Patient, hopitaux, operations, soigner};
 
 /// Période de la mise à jour des jauges (ticks) : 1 s.
 pub const PERIODE: u64 = crate::app::secondes(1);
@@ -193,6 +193,8 @@ pub struct Sante {
     pub chauffe: u64,
     /// Vivres, eau et soins de son inventaire (D-05).
     pub provisions: Provisions,
+    /// Sang reçu pour son opération (poches).
+    pub sang: f32,
     /// Régiment, dont les traits s'appliquent.
     pub regiment: Option<IdRegiment>,
     /// Facteur de précision du tir (expérience, chef, blessure, maladie), recalculé chaque seconde.
@@ -220,6 +222,7 @@ impl Sante {
             equipement: 0,
             chauffe: 0,
             provisions: Provisions::default(),
+            sang: 0.0,
             regiment,
             precision: 1.0,
             vitesse: 1.0,
@@ -505,10 +508,9 @@ impl Registre {
     }
 }
 
-/// Patients du créneau de ce tick choisis pour une opération : patient → (hôpital, position de
-/// l'hôpital).
+/// Opérations des patients du créneau de ce tick, par leur numéro.
 #[derive(Resource, Debug, Clone, Default)]
-pub struct Affectations(pub BTreeMap<u32, (u32, Pos)>);
+pub struct Affectations(pub BTreeMap<u32, Operation>);
 
 /// Mise à jour des jauges : qui lit l'état de santé à jour se range après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -713,21 +715,24 @@ fn demander(
     constructions: Query<&Construction>,
     (registre, loges): (Res<Registre>, Res<abris::Loges>),
     personnes: Query<(&Unite, &Mobile, &Sante, Has<Dedans>)>,
+    a_bord: Bord,
     mut affectations: ResMut<Affectations>,
     mut demandes: MessageWriter<Demande>,
 ) {
     affectations.0.clear();
     let Some(r) = catalogue.sante().copied() else { return };
     let creneau_du_tick = tick.0 % PERIODE;
-    // Au sol seulement (à bord, ni demande ni opération).
-    let liste: Vec<_> =
-        registre.du_creneau(creneau_du_tick).iter().filter_map(|&(_, e)| personnes.get(e).ok()).collect();
-    if liste.iter().any(|(.., s, _)| matches!(s.blessure, Blessure::Grave { .. })) {
+    // Au sol seulement : à bord, rien à demander.
+    let du_creneau = registre.du_creneau(creneau_du_tick);
+    let liste: Vec<_> = du_creneau.iter().filter_map(|&(_, e)| personnes.get(e).ok()).collect();
+    let grave = liste.iter().any(|(.., s, _)| matches!(s.blessure, Blessure::Grave { .. }));
+    if grave || a_bord.grave(du_creneau) {
         let infirmiers = registre.infirmiers.values().filter_map(|&e| personnes.get(e).ok());
         let soignants: Vec<Pos> = infirmiers.filter(|(.., s, _)| s.peut_travailler()).map(|(_, m, ..)| m.pos).collect();
-        let hop = hopitaux(&catalogue, &r, &courant, &soignants, &constructions);
-        let tous = personnes.iter().map(|(u, m, s, _)| (u.numero, m.pos, s.blessure));
-        affectations.0 = operations(&hop, tous, creneau_du_tick);
+        let mut ouverts = hopitaux(&catalogue, &r, &courant, &soignants, &constructions);
+        ouverts.extend(a_bord.hopitaux(&catalogue));
+        let au_sol = personnes.iter().map(|(u, m, s, _)| (u.numero, Endroit::Sol(m.pos), s.blessure));
+        affectations.0 = operations(&ouverts, au_sol.chain(a_bord.blesses()), creneau_du_tick);
     }
     let heure = horloge.heure(tick.0);
     let complete = tick.0 % PERIODE_PLEIN < PERIODE;
@@ -749,30 +754,30 @@ fn demander(
                 d(u, m.pos, r.bois, r.bois_par_heure);
             }
         }
-        let affectation = affectations.0.get(&u.numero).map(|x| x.1);
+        let operation = affectations.0.get(&u.numero);
+        let depot = operation.and_then(Operation::depot);
+        let (cout, sang) = operation.map(|x| x.cout(&r)).unwrap_or_default();
+        d(u, depot.unwrap_or(m.pos), r.sang, sang - s.sang);
         let vide = Provisions::default();
         let emporte = if complete { plein(catalogue.unite(u.genre)) } else { vide };
         let Some(repas) = catalogue.unite(u.genre).and_then(|t| catalogue.repas(t)) else { continue };
-        for (k, (ressource, q)) in
-            manque(&r, s, &emporte, affectation.is_some()).par_ressource(&r, repas).into_iter().enumerate()
-        {
-            // L'opération puise ses soins au dépôt de l'hôpital.
-            let pos = affectation.filter(|_| k >= 2).unwrap_or(m.pos);
+        for (k, (ressource, q)) in manque(&r, s, &emporte, &cout).par_ressource(&r, repas).into_iter().enumerate() {
+            // L'opération puise son eau et ses soins au dépôt de l'hôpital.
+            let pos = depot.filter(|_| k >= 1).unwrap_or(m.pos);
             d(u, pos, ressource, q);
         }
     }
 }
 
 /// Ce qui manque à l'inventaire d'une personne : de quoi avoir `plein`, ou au moins ce dont elle a
-/// besoin tout de suite (une ration, une prise d'eau, les soins de son état, d'une opération).
-fn manque(r: &ReglesSante, s: &Sante, plein: &Provisions, operation: bool) -> Provisions {
+/// besoin tout de suite (une ration, une prise d'eau, les soins de son état, ce que coûte son `operation`).
+fn manque(r: &ReglesSante, s: &Sante, plein: &Provisions, operation: &Provisions) -> Provisions {
     let si = |oui: bool, q: f32| if oui { q } else { 0.0 };
     let besoin = Provisions {
         rations: si(s.faim > r.seuil_vivres, 1.0),
-        eau: si(s.soif > r.seuil_vivres, r.eau_par_prise),
-        medicaments: si(s.malade == Some(0), r.medicaments_maladie) + si(operation, r.medicaments_chirurgie),
-        materiel: si(s.blessure == (Blessure::Legere { gueri_au: 0 }), r.materiel_legere)
-            + si(operation, r.materiel_chirurgie),
+        eau: si(s.soif > r.seuil_vivres, r.eau_par_prise) + operation.eau,
+        medicaments: si(s.malade == Some(0), r.medicaments_maladie) + operation.medicaments,
+        materiel: si(s.blessure == (Blessure::Legere { gueri_au: 0 }), r.materiel_legere) + operation.materiel,
     };
     let reste = |plein: f32, besoin: f32, porte: f32| (plein.max(besoin) - porte).max(0.0);
     let p = &s.provisions;
@@ -822,7 +827,7 @@ struct Transports {
     en_marche: BTreeSet<u32>,
     /// Aéronefs : pas d'accident.
     volants: BTreeSet<u32>,
-    /// Navires qui nourrissent leurs passagers : tous, sauf les engins de débarquement.
+    /// Ce qui nourrit ses passagers : les navires, sauf les engins de débarquement, et les véhicules à leur bord.
     nourriciers: BTreeSet<u32>,
 }
 
@@ -978,6 +983,7 @@ type Porteurs<'w, 's> = (
     Query<'w, 's, (&'static Unite, &'static Mobile), Without<Sante>>,
     Query<'w, 's, &'static Aeronef>,
     Query<'w, 's, &'static crate::navires::Navire>,
+    Query<'w, 's, (&'static Unite, &'static ABord), Without<Sante>>,
 );
 
 /// Ce que la santé lit d'une personne, en plus d'elle.
@@ -1146,10 +1152,20 @@ fn chefs(registre: &Registre, personnes: &Query<Personne>, lues: &[Lue], pertes:
 }
 
 /// Ce que la santé sait des véhicules `portes`, qui portent des personnes du créneau.
-fn porteurs(catalogue: &Catalogue, portes: &BTreeSet<u32>, (vehicules, aeronefs, navires): &Porteurs) -> Transports {
+fn porteurs(
+    catalogue: &Catalogue,
+    portes: &BTreeSet<u32>,
+    (vehicules, aeronefs, navires, embarques): &Porteurs,
+) -> Transports {
     if portes.is_empty() {
         return Transports::default();
     }
+    let nourrit = |n: &&crate::navires::Navire| catalogue.navire(n.genre).is_some_and(|t| !t.embarcation);
+    let mut nourriciers: BTreeSet<u32> = navires.iter().filter(nourrit).map(|n| n.numero).collect();
+    // Qui est dans un véhicule à bord mange à bord.
+    let dedans = embarques.iter().filter(|(u, b)| portes.contains(&u.numero) && nourriciers.contains(&b.vehicule));
+    let dedans: Vec<u32> = dedans.map(|(u, _)| u.numero).collect();
+    nourriciers.extend(dedans);
     Transports {
         en_marche: vehicules
             .iter()
@@ -1157,11 +1173,7 @@ fn porteurs(catalogue: &Catalogue, portes: &BTreeSet<u32>, (vehicules, aeronefs,
             .map(|(u, _)| u.numero)
             .collect(),
         volants: aeronefs.iter().filter(|a| portes.contains(&a.numero)).map(|a| a.numero).collect(),
-        nourriciers: navires
-            .iter()
-            .filter(|n| portes.contains(&n.numero) && catalogue.navire(n.genre).is_some_and(|t| !t.embarcation))
-            .map(|n| n.numero)
-            .collect(),
+        nourriciers,
     }
 }
 
@@ -1243,6 +1255,7 @@ fn recevoir(c: &Contexte, numero: u32, repas: Option<Repas>, s: &mut Sante) {
     p.eau += recu(r.eau).unwrap_or(0.0);
     p.medicaments += recu(r.medicaments).unwrap_or(0.0);
     p.materiel += recu(r.materiel).unwrap_or(0.0);
+    s.sang += recu(r.sang).unwrap_or(0.0);
 }
 
 /// Faim, soif (à bord d'un navire, les vivres et l'eau du bord, G-06 ; sinon, ce que porte son
@@ -1372,11 +1385,7 @@ fn suites_des_blessures(c: &Contexte, numero: u32, ty: &TypeUnite, s: &mut Sante
             }
         }
         Blessure::Grave { meurt_au } => {
-            let soins = suffit(s.provisions.medicaments, r.medicaments_chirurgie)
-                && suffit(s.provisions.materiel, r.materiel_chirurgie);
-            if let (Some(&(hopital, _)), true) = (c.affectations.0.get(&numero), soins) {
-                employer(&mut s.provisions.medicaments, r.medicaments_chirurgie);
-                employer(&mut s.provisions.materiel, r.materiel_chirurgie);
+            if let Some(hopital) = c.affectations.0.get(&numero).and_then(|x| x.commencer(r, s)) {
                 s.blessure = Blessure::Operee { hopital, fin: t + crate::app::ticks_de(r.duree_chirurgie) };
                 info!("unité {numero} opérée à l'hôpital {hopital:#x} au tick {t}");
             } else if t >= meurt_au {
@@ -1505,6 +1514,7 @@ crate::etat::format::sauver_struct!(Sante {
     equipement,
     chauffe,
     provisions,
+    sang,
     regiment,
     precision,
     vitesse
@@ -1565,14 +1575,16 @@ mod tests {
         s.provisions = Provisions { eau: 1.0, ..plein };
         let vide = Provisions::default();
         // Rien ne presse : seulement de quoi compléter, quand c'est le moment.
-        assert_eq!(manque(&r, &s, &vide, false), vide);
-        assert_eq!(manque(&r, &s, &plein, false), Provisions { eau: 3.0, ..vide });
+        assert_eq!(manque(&r, &s, &vide, &vide), vide);
+        assert_eq!(manque(&r, &s, &plein, &vide), Provisions { eau: 3.0, ..vide });
         // La soif, une blessure légère déjà couverte par son pansement, une opération.
         (s.soif, s.blessure) = (0.8, Blessure::Legere { gueri_au: 0 });
-        assert_eq!(manque(&r, &s, &vide, false), Provisions { eau: 1.0, ..vide });
+        assert_eq!(manque(&r, &s, &vide, &vide), Provisions { eau: 1.0, ..vide });
         s.blessure = Blessure::Grave { meurt_au: 10 };
-        let o = manque(&r, &s, &vide, true);
+        let operation = Provisions { eau: 20.0, medicaments: 1.0, materiel: 2.0, ..vide };
+        let o = manque(&r, &s, &vide, &operation);
         assert!((o.materiel - 1.8).abs() < 1e-6 && o.medicaments == 1.0, "{o:?}");
+        assert_eq!(o.eau, r.eau_par_prise + 20.0 - s.provisions.eau, "il a soif, et on l'opère");
         // Son pansement, complété au dépôt de l'hôpital : assez pour opérer, malgré l'arrondi.
         let mut materiel = s.provisions.materiel + o.materiel;
         assert!(employer(&mut materiel, r.materiel_chirurgie) && materiel < 1e-6, "{materiel}");

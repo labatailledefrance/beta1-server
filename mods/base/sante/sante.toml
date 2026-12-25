@@ -12,6 +12,7 @@ vetements = "vetements-chauds"
 couvertures = "couvertures"
 bois = "bois"
 corps = "corps"
+sang = "sang-et-produits-sanguins"
 
 [sante.parametres]
 # Besoins : une ration par jour (au seuil de 0,5 après 24 h), 2 L d'eau toutes les 8 h.
@@ -66,6 +67,9 @@ part_amputation = 0.15
 duree_legere = 21600.0
 medicaments_chirurgie = 0.5
 materiel_chirurgie = 2.0
+# Quelques poches de sang ; de quoi stériliser et laver, là où l'usine d'eau ne dessert pas l'hôpital.
+sang_chirurgie = 2.0
+eau_chirurgie = 20.0
 materiel_legere = 0.2
 vitesse_grave = 0.3
 malus = 0.7

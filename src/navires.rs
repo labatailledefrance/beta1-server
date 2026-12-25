@@ -27,7 +27,8 @@
 //!
 //! Un navire envoyé sur un autre territoire passe par la haute mer ([`traversee`]). Il porte les stocks d'un port à
 //! un autre ([`fret`]). Il brûle du carburant, et refait ses pleins au port, ou à la mer auprès d'un ravitailleur
-//! ([`soutes`]) ; son canon appuie les troupes à terre ([`canon`]).
+//! ([`soutes`]) ; son canon appuie les troupes à terre ([`canon`]). Arrêté à un port tenu, des unités y montent à
+//! son bord et en descendent ([`quais`]).
 //!
 //! En marche, ses moteurs s'entendent : les zombies vont vers le bruit. Encore
 //! simplifié : ni missiles, ni torpilles, ni rembarquement depuis la grève, ni zombies à l'abordage d'une
@@ -35,6 +36,7 @@
 
 pub mod canon;
 pub mod fret;
+pub mod quais;
 pub mod soutes;
 pub mod traversee;
 
@@ -228,6 +230,11 @@ pub enum OrdreNavire {
     },
     /// Mettre ses embarcations à l'eau, ou débarquer ses unités s'il est échoué.
     Debarquer,
+    /// Mettre à terre, dans le port où il est, tous ceux qu'il porte ([`quais`]).
+    MettreATerre {
+        /// Tick de l'ordre.
+        depuis: u64,
+    },
     /// Navette de débarquement (une embarcation seulement).
     Navette(Navette),
     /// Stopper, et tirer une mission de feu au canon.
@@ -297,6 +304,10 @@ impl crate::etat::format::Sauver for OrdreNavire {
                 w.u8(5);
                 m.ecrire(w);
             }
+            OrdreNavire::MettreATerre { depuis } => {
+                w.u8(6);
+                depuis.ecrire(w);
+            }
         }
     }
     fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
@@ -308,6 +319,7 @@ impl crate::etat::format::Sauver for OrdreNavire {
             3 => OrdreNavire::Debarquer,
             4 => OrdreNavire::Navette(Sauver::lire(r)?),
             5 => OrdreNavire::Feu(Sauver::lire(r)?),
+            6 => OrdreNavire::MettreATerre { depuis: Sauver::lire(r)? },
             _ => return Err(beta1_common::codec::Invalid),
         })
     }
@@ -377,7 +389,15 @@ impl Plugin for NaviresPlugin {
             .add_systems(FixedUpdate, naviguer.in_set(Phase::Mouvement).in_set(Navigation).after(crate::aeronefs::Vols))
             .add_systems(
                 FixedUpdate,
-                (debarquer, crate::navettes::navetter, fret::conduire)
+                (
+                    quais::accoster,
+                    quais::embarquer,
+                    quais::mettre_a_terre,
+                    quais::rapatrier,
+                    debarquer,
+                    crate::navettes::navetter,
+                    fret::conduire,
+                )
                     .chain()
                     .in_set(Phase::Logistique)
                     .in_set(Debarquements)
@@ -388,6 +408,7 @@ impl Plugin for NaviresPlugin {
         fret::brancher(app);
         soutes::brancher(app);
         canon::brancher(app);
+        quais::brancher(app);
     }
 }
 
@@ -533,6 +554,7 @@ fn appareiller(mut lus: MessageReader<Appareiller>, mut navires: Query<(&Navire,
 /// tel quel, sa route l'arrêtant au plus près.
 fn appliquer_ordres(
     (tick, catalogue, carte): (Res<Tick>, Res<Catalogue>, Res<crate::navigation::Carte>),
+    (quais, a_bord): (Res<quais::Quais>, Query<&ABord>),
     mut lus: MessageReader<OrdreJoueur>,
     mut navires: Query<(&Navire, &mut OrdreNavire, Option<&Nage>, Option<&Embarquee>)>,
 ) {
@@ -560,7 +582,15 @@ fn appliquer_ordres(
                 Consigne::Tenir => OrdreNavire::Tenir,
                 Consigne::Rejoindre { but } => OrdreNavire::Rejoindre { but: places.get(rang).copied().unwrap_or(but) },
                 Consigne::Patrouiller(circuit) => OrdreNavire::Patrouiller { circuit, depart: rang as f32 / n },
-                Consigne::Debarquer => OrdreNavire::Debarquer,
+                Consigne::Debarquer => {
+                    let (n, _, nage, _) = &liste[k];
+                    let au_port = quais.navires.contains_key(&n.numero) && nage.is_some_and(|x| !x.echoue);
+                    // À quai, tous descendent dans le port ; ses engins restent au radier s'il porte quelqu'un.
+                    match au_port && a_bord.iter().any(|b| b.vehicule == n.numero) {
+                        true => OrdreNavire::MettreATerre { depuis: tick.0 },
+                        false => OrdreNavire::Debarquer,
+                    }
+                }
                 Consigne::MissionDeFeu { centre, rayon, coups } => {
                     let m = Mission { centre, rayon: f32::from(rayon), coups, depuis: tick.0 };
                     let (n, _, nage, _) = &liste[k];
@@ -676,7 +706,7 @@ fn point_voulu(
     poste: Option<&crate::navigation::Poste>,
 ) -> Option<Pos> {
     match *ordre {
-        OrdreNavire::Tenir | OrdreNavire::Debarquer | OrdreNavire::Feu(_) => None,
+        OrdreNavire::Tenir | OrdreNavire::Debarquer | OrdreNavire::MettreATerre { .. } | OrdreNavire::Feu(_) => None,
         OrdreNavire::Rejoindre { .. } => prochain_point(nage, t, &mut trajet.0),
         OrdreNavire::Patrouiller { circuit, depart } => {
             if nage.circuit != Some((circuit, depart)) {
@@ -932,7 +962,7 @@ fn debarquer(
         return;
     }
     liste.sort_unstable_by_key(|(n, ..)| n.numero);
-    let vehicule = |u: &Unite| catalogue.unite(u.genre).is_some_and(|t| t.vehicule.is_some());
+    let vehicule = |u: &Unite| catalogue.est_vehicule(u.genre);
     let greve = Greve { actives: &actives, tiles: &tiles };
     let mut pris: Option<Vec<(Pos, bool)>> = None;
     for (n, nage, mut ordre) in liste {
@@ -981,7 +1011,7 @@ pub fn but_de_route(o: &OrdreNavire, traversee: &Traversee, trajet: &Trajet) -> 
     match *o {
         OrdreNavire::Rejoindre { but } => Some(traversee.porte.unwrap_or(but)),
         OrdreNavire::Navette(_) | OrdreNavire::Patrouiller { .. } => trajet.pour,
-        OrdreNavire::Tenir | OrdreNavire::Debarquer | OrdreNavire::Feu(_) => None,
+        OrdreNavire::Tenir | OrdreNavire::Debarquer | OrdreNavire::MettreATerre { .. } | OrdreNavire::Feu(_) => None,
     }
 }
 

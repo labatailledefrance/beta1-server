@@ -311,6 +311,9 @@ fn d_un_navire(
             let reste = a_bord as f32 + cale.masse(catalogue) / 1000.0;
             Some((Dechargement, suivi.avancement(t, Dechargement, qui, x.depuis, reste)))
         }
+        OrdreNavire::MettreATerre { depuis } => {
+            Some((Dechargement, suivi.avancement(t, Dechargement, qui, *depuis, a_bord as f32)))
+        }
         _ => None,
     };
     ordre.or_else(|| au_port(catalogue, suivi, t, (n, cale, fret))).or(plein.map(|p| (Carburant, p)))
@@ -415,9 +418,9 @@ fn observer(
         }
     }
 
-    // Engins de débarquement : ce qu'ils ont à bord n'est compté que s'il y a une navette.
+    // Ce que les navires ont à bord n'est compté que si l'un d'eux débarque.
     let mut bords: BTreeMap<u32, u32> = BTreeMap::new();
-    if navires.iter().any(|(_, _, o, ..)| matches!(o, OrdreNavire::Navette(_))) {
+    if navires.iter().any(|(_, _, o, ..)| matches!(o, OrdreNavire::Navette(_) | OrdreNavire::MettreATerre { .. })) {
         for b in &a_bord {
             *bords.entry(b.vehicule).or_insert(0) += 1;
         }

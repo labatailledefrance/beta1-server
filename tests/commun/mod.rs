@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
+use beta1_common::catalogue::{Catalogue as Types, Contenu, TypeLieu};
 use beta1_common::communes::Communes;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::index::{NationalIndex, TileInfo};
@@ -23,6 +24,7 @@ use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::determinisme::StateHash;
 use beta1_server::etat::{Etat, relever};
+use beta1_server::lieux::Lieux as LieuxDuServeur;
 use beta1_server::meteo::{HEURE_FIXE, Horloge, Meteo};
 use beta1_server::sauvegarde::reprise::Reprise;
 use beta1_server::sauvegarde::{decoder, encoder, entete_du_monde};
@@ -401,6 +403,24 @@ pub fn ecrire_les_lieux(racine: &Path, lieux: &[(&str, &str, Pos)]) {
     let lieux = Lieux::new(lieux.iter().map(lieu).collect()).unwrap();
     let b = lieux.encode(|x| compress_to_vec(x, CompressionLevel::Fastest));
     std::fs::write(racine.join("lieux.bin"), b).unwrap();
+}
+
+/// Les lieux du type `sans` se passent de garnison, comme en outre-mer : rien ne tient dans une tile sans données.
+pub fn sans_garnison(a: &mut bevy::prelude::App, sans: &str) {
+    let d_office = |t: &TypeLieu| TypeLieu {
+        garnison: if t.id == sans { 0 } else { t.garnison },
+        unites: vec![],
+        regiments: vec![],
+        redemarrage: None,
+        groupes: None,
+        recettes: vec![],
+        arrivages: None,
+        ..t.clone()
+    };
+    let types = a.world().resource::<Catalogue>().lieux().iter().map(d_office).collect();
+    let types = Types::new(Contenu { lieux: types, ..Default::default() }).unwrap();
+    let carte = a.world().resource::<Donnees>().0.as_ref().unwrap().tous_les_lieux();
+    a.insert_resource(LieuxDuServeur::new(&types, carte));
 }
 
 /// Indice d'une catégorie de lieux.

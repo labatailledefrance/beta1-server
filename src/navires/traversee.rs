@@ -167,7 +167,11 @@ fn but_lointain(o: &OrdreNavire) -> Option<Pos> {
     match *o {
         OrdreNavire::Rejoindre { but } => Some(but),
         OrdreNavire::Patrouiller { circuit, depart } => Some(circuit.point(depart)),
-        OrdreNavire::Tenir | OrdreNavire::Debarquer | OrdreNavire::Navette(_) | OrdreNavire::Feu(_) => None,
+        OrdreNavire::Tenir
+        | OrdreNavire::Debarquer
+        | OrdreNavire::MettreATerre { .. }
+        | OrdreNavire::Navette(_)
+        | OrdreNavire::Feu(_) => None,
     }
 }
 

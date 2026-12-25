@@ -21,3 +21,5 @@ stocks = { "acier" = 100000.0, "cuivre" = 20000.0, "f-76" = 1000000.0, "petrole-
 [lieu.escale]
 portee = 3000.0
 debit = 360.0
+# Unités par minute, avec les chalands et les canots du port (hypothèse, D-06).
+passages = 60.0
