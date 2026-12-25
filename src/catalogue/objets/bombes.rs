@@ -124,14 +124,6 @@ pub struct Balistique {
     /// Écart entre l'arrivée de deux têtes (s).
     #[schemars(range(min = 0.0, max = 600.0))]
     pub ecart_tetes: f64,
-    /// Rayon de l'emprise du CTM autour du lieu (m).
-    #[schemars(range(min = 10.0, max = 5000.0))]
-    pub rayon_ctm: f64,
-    /// Garnison du génie : au moins ce nombre d'unités de `unites_garnison` dans l'emprise.
-    #[schemars(range(min = 0, max = 1000))]
-    pub garnison: u16,
-    /// Types d'unités qui comptent pour la garnison (identifiants d'objets `unite`).
-    pub unites_garnison: Vec<String>,
     /// Carburant des groupes électrogènes du CTM (identifiant d'un objet `ressource`), pris
     /// aux dépôts de l'emprise.
     pub carburant: String,
@@ -141,8 +133,7 @@ pub struct Balistique {
 }
 
 impl Bombe {
-    /// Compilée, sa munition et le carburant du CTM résolus (les unités de la garnison sont
-    /// rattachées une fois les unités lues).
+    /// Compilée, sa munition et le carburant du CTM résolus.
     pub fn compiler(&self, id: &str, munition: IdRessource, carburant: Option<IdRessource>) -> TypeBombe {
         let nucleaire = self.nucleaire.as_ref().map(|n| ArmeNucleaireCompilee {
             tetes: n.tetes,
@@ -150,13 +141,7 @@ impl Bombe {
                 transmission: (x.transmission * 60.0) as f32,
                 vol: (x.vol * 60.0) as f32,
                 ecart_tetes: x.ecart_tetes as f32,
-                ctm: ReglesCtm {
-                    rayon: x.rayon_ctm as f32,
-                    garnison: x.garnison,
-                    unites: Vec::new(),
-                    carburant,
-                    consommation: x.consommation as f32,
-                },
+                ctm: ReglesCtm { carburant, consommation: x.consommation as f32 },
             }),
         });
         TypeBombe {
@@ -203,11 +188,7 @@ impl Bombe {
                 borne("nucleaire.balistique.transmission", b.transmission, 0.0, 120.0, erreurs);
                 borne("nucleaire.balistique.vol", b.vol, 0.1, 120.0, erreurs);
                 borne("nucleaire.balistique.ecart_tetes", b.ecart_tetes, 0.0, 600.0, erreurs);
-                borne("nucleaire.balistique.rayon_ctm", b.rayon_ctm, 10.0, 5000.0, erreurs);
                 borne("nucleaire.balistique.consommation", b.consommation, 0.0, 100000.0, erreurs);
-                if b.garnison > 0 && b.unites_garnison.is_empty() {
-                    erreurs.push("nucleaire.balistique.unites_garnison vide avec une garnison".into());
-                }
             }
         }
         borne("precision", self.precision, 0.0, 500.0, erreurs);

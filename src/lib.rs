@@ -6,6 +6,7 @@
 //! - [`app`] : l'`App` sans rendu à 20 Hz et les phases d'un tick ;
 //! - [`catalogue`] : mods, objets TOML, textes Fluent, validation, compilation (E-02, F-03) ;
 //! - [`tiles`] : publication de tiles, terrain, activation à tick fixé ;
+//! - [`lieux`] : ce qu'est chaque lieu de la carte, et la garnison qu'il lui faut (LOCATIONS) ;
 //! - [`routes`] : réseau routier national, CCH, une métrique par classe d'itinéraire ;
 //! - [`zombies`] : peuplement des tiles actives, errance, chasse, souffle et feu ;
 //! - [`aeronefs`] : hélicoptères et avions, vol, transport, carburant, bombes ;
@@ -57,6 +58,7 @@ pub mod frappes;
 pub mod identite;
 pub mod incendies;
 pub mod largages;
+pub mod lieux;
 pub mod logistique;
 pub mod mairies;
 pub mod meteo;

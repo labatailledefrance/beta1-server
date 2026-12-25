@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
+use beta1_common::catalogue::{Catalogue as Sans, Contenu};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, EtatPoche, GenreAlerte};
 use beta1_server::app::{self, Monde, Tick, secondes};
@@ -17,6 +18,7 @@ use beta1_server::colons::{Cle, Colonies, Installes, Logement, Mairies};
 use beta1_server::commandement::Organigramme;
 use beta1_server::corps::Corps;
 use beta1_server::determinisme::StateHash;
+use beta1_server::lieux::Lieux;
 use beta1_server::logistique::Depot;
 use beta1_server::meteo::Horloge;
 use beta1_server::navires::Navire;
@@ -76,9 +78,16 @@ colons = {A_BORD}
     commun::avec_scenario("essai-colons", &scenario)
 }
 
-/// La mairie de la commune : le contour des communes d'une vraie publication la donnerait.
+/// La mairie de la commune : le contour des communes d'une vraie publication la donnerait. Et un port sans
+/// type, qui s'utilise sans garnison : la sienne tirerait sur les zombies des essais.
 fn placer(a: &mut App) {
     a.insert_resource(Mairies([(COMMUNE, en(200.0, -300.0))].into()));
+    a.insert_resource(Lieux::new(&Sans::new(Contenu::default()).unwrap(), carte(a)));
+}
+
+/// Les lieux de la publication.
+fn carte(a: &App) -> beta1_common::lieux::Lieux {
+    a.world().resource::<Donnees>().0.as_ref().unwrap().tous_les_lieux()
 }
 
 fn monde(threads: usize) -> App {
@@ -180,6 +189,28 @@ fn du_navire_au_logement() {
     assert_eq!(presents(&a, 0) + presents(&a, 2), A_BORD - PLACES);
     assert!(presents(&a, 0) <= PLACES && presents(&a, 2) <= PLACES);
     assert_eq!(presents(&a, 3), 0);
+}
+
+/// Un port n'est repris que tenu par la brigade portuaire, que des sapeurs ne remplacent pas.
+#[test]
+fn le_navire_attend_la_brigade_portuaire() {
+    let port = |regiment: &str| {
+        let membres = ["sapeur"; 10];
+        let groupe = format!(
+            "[[scenario.groupes]]\nzone = \"LAMB93\"\nx = 146500.0\ny = 6837050.0\nmembres = {membres:?}\nregiment = \"{regiment}\"\n"
+        );
+        let mut a = monde_avec(2, &groupe);
+        let lieux = Lieux::new(a.world().resource::<Catalogue>(), carte(&a));
+        a.insert_resource(lieux);
+        app::avancer_de(&mut a, secondes(1));
+        let (n, _) = navire(&mut a);
+        let consigne = Consigne::Installer { zone: porte(1) };
+        a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![n], consigne });
+        app::avancer_de(&mut a, secondes(3));
+        navire(&mut a).1.installation.unwrap().port
+    };
+    assert_eq!(port("rg-6"), None);
+    assert_eq!(port("gtm-519"), Some(en(0.0, -470.0)));
 }
 
 /// Un port où il y a des zombies n'est pas repris : le navire attend, et part dès qu'ils n'y sont plus.

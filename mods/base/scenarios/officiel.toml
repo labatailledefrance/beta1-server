@@ -51,6 +51,33 @@ y = 6848674.9
 membres = ["chef-de-groupe", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur"]
 cap = 148.5
 
+# Garnison de l'aérodrome : sans dix personnes du génie, aucun avion n'est envoyé s'y poser
+# (`lieux/aerodrome.toml`).
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104930.0
+y = 6848640.0
+membres = ["chef-de-groupe", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur"]
+cap = 148.5
+
+# Détachement de la brigade portuaire (fob-ouessant.md) : il tient le Port du Stiff, que lui seul peut
+# tenir (`lieux/port.toml`).
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 105500.0
+y = 6849020.0
+membres = ["chef-de-groupe", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur"]
+cap = 60.0
+regiment = "gtm-519"
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 105480.0
+y = 6849000.0
+membres = ["chef-de-groupe", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur", "sapeur"]
+cap = 60.0
+regiment = "gtm-519"
+
 [[scenario.groupes]]
 zone = "LAMB93"
 x = 105056.7
@@ -2256,6 +2283,13 @@ stocks = { "f-34" = 200000.0, "gazole-routier" = 300000.0, "essence" = 100000.0,
 categorie = "hopitaux"
 rayon = 100.0
 stocks = { "medicaments" = 200.0, "materiel-medical" = 300.0, "sang-et-produits-sanguins" = 50.0 }
+
+# Mairies : un dépôt vide chacune, utilisable une fois reprise. C'est là que les colons d'une commune
+# prennent leurs vivres (A-15), et c'est elle que montre la vue contrôle.
+[[scenario.stocks_lieux]]
+categorie = "mairies"
+rayon = 60.0
+stocks = {}
 
 # Emplacements des deux A400M, nez vers la piste, et les conteneurs du dépôt de largage.
 [[scenario.constructions]]

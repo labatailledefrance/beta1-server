@@ -704,12 +704,12 @@ fn scenario_zone_inconnue() {
 
 #[test]
 fn stocks_des_lieux() {
-    // Mod base : bases militaires, dépôts pétroliers et hôpitaux, catégories croissantes.
+    // Mod base : mairies, bases militaires, dépôts pétroliers et hôpitaux, catégories croissantes.
     let c = charger(&mods_du_depot(), &["base"]).unwrap();
     let s = c.scenario("officiel").unwrap();
     let noms: Vec<_> =
         s.stocks_lieux.iter().map(|x| beta1_common::lieux::CATEGORIES[usize::from(x.categorie)]).collect();
-    assert_eq!(noms, ["militaire", "raffineries", "hopitaux"]);
+    assert_eq!(noms, ["mairies", "militaire", "raffineries", "hopitaux"]);
     // Catégorie inconnue : refusée.
     let d = dossier();
     mod_valide(&d, "base", &[]);
@@ -749,8 +749,8 @@ fn poches_de_survivants() {
 #[test]
 fn instruction_dans_un_camp() {
     let c = charger(&mods_du_depot(), &["base"]).unwrap();
-    let camps = c.camps().unwrap();
-    assert!(camps.lieux.len() >= 5 && camps.garnison == 10 && camps.unites.len() == 2);
+    let camps: Vec<_> = c.lieux().iter().filter(|t| t.instruction).collect();
+    assert!(camps.len() == 1 && camps[0].noms.len() >= 5 && camps[0].garnison == 10 && camps[0].unites.len() == 2);
     // Tout soldat à pied peut être formé pendant la partie.
     let formes: Vec<_> = c.formations().iter().filter(|f| f.instruction.is_some()).flat_map(|f| &f.membres).collect();
     let mut soldats = c.unites().iter().enumerate().filter(|(_, u)| u.a_pied() && !u.civil);
@@ -775,6 +775,46 @@ fn instruction_dans_un_camp() {
         ecrire(&d, "essai/mod.toml", "id = \"essai\"\nversion = \"1.0.0\"\ndependances = [\"base\"]\n");
         ecrire(&d, "essai/formations/essai.toml", &contenu);
         ecrire(&d, "essai/locales/fr/essai.ftl", "formation-essai = Essai\n");
+        refuse(&d, &["base", "essai"], attendu);
+    }
+}
+
+/// Le type d'un lieu vient de sa catégorie et de son nom ; un type mal écrit est refusé.
+#[test]
+fn types_de_lieux() {
+    use beta1_common::lieux::{CATEGORIES, Lieu};
+    let c = charger(&mods_du_depot(), &["base"]).unwrap();
+    for (categorie, nom, attendu) in [
+        ("ports", "Port de Commerce de Brest", Some("grand-port")),
+        ("ports", "Port Navalo", Some("port")),
+        ("ports", "", Some("port")),
+        ("militaire", "Base navale de Toulon", Some("base-navale")),
+        ("militaire", "5e RD, camp de Mailly", Some("camp-d-entrainement")),
+        ("militaire", "3e RIMa", Some("base-militaire")),
+        ("aerien", "Aéroport de Brest-Bretagne", Some("aeroport")),
+        ("aerien", "Aérodrome d'Ouessant", Some("aerodrome")),
+        ("mairies", "Mairie de Brest", None),
+    ] {
+        let categorie = CATEGORIES.iter().position(|c| *c == categorie).unwrap() as u8;
+        let pos = beta1_common::geo::Pos { tile: beta1_common::geo::TileId { ix: 146, iy: 6837 }, local: [0.0; 2] };
+        let lieu = Lieu { categorie, pos, nom: nom.into() };
+        assert_eq!(c.type_lieu(&lieu).map(|t| t.id.as_str()), attendu, "{nom}");
+    }
+    let lieu = |categorie: &str, suite: &str| {
+        format!("[lieu]\ncategorie = \"{categorie}\"\nrayon = 100.0\ngarnison = 10\n{suite}\n")
+    };
+    for (contenu, attendu) in [
+        (lieu("casernes", ""), "categorie « casernes » inconnue"),
+        (lieu("gares", "unites = [\"vbci\"]"), "unites : des unités à pied seulement"),
+        (lieu("gares", "regiments = [\"ninja\"]"), "« ninja »"),
+        (lieu("gares", "noms = [\"Gare\"]"), "noms : « Gare » vide ou pas en minuscules"),
+        (lieu("ports", ""), "noms : un autre type prend déjà tous les lieux de cette catégorie"),
+    ] {
+        let d = dossier();
+        std::os::unix::fs::symlink(mods_du_depot().join("base"), d.join("base")).unwrap();
+        ecrire(&d, "essai/mod.toml", "id = \"essai\"\nversion = \"1.0.0\"\ndependances = [\"base\"]\n");
+        ecrire(&d, "essai/lieux/essai.toml", &contenu);
+        ecrire(&d, "essai/locales/fr/essai.ftl", "lieu-essai = Essai\n");
         refuse(&d, &["base", "essai"], attendu);
     }
 }

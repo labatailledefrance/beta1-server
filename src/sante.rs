@@ -38,7 +38,8 @@
 //!   effondrements ([`crate::unites::flammes`]), accidents de chantier et de véhicule. Légère : la personne est diminuée jusqu'à être soignée
 //!   (matériel médical, puis un temps de guérison). Grave : inapte, portée par ses camarades,
 //!   elle **meurt** si elle n'est pas opérée à temps dans un **hôpital** : un hôpital de
-//!   campagne bâti (construction) ou un hôpital fixe (lieu « hopitaux ») sans zombie autour.
+//!   campagne bâti (construction) ou un hôpital fixe (lieu « hopitaux ») tenu ([`Tenue`]), qui n'a de lits que
+//!   pour ses soignants présents.
 //!   Une opération prend un lit, des médicaments et du matériel médical (au dépôt à portée
 //!   de l'hôpital), puis la convalescence ; un **amputé** est réaffecté à un poste de son
 //!   métier ([`beta1_common::catalogue::TypeUnite::reaffectation`]), sinon il devient
@@ -84,10 +85,11 @@ use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
 use crate::corps::Corps;
 use crate::etat::Inscrire;
+use crate::lieux::Tenue;
 use crate::logistique::{Demande, Demandeur, Depot, Livraison, Service};
 use crate::meteo::{Horloge, Meteo};
 use crate::ressenti::{COUVERTURE, HEURE, VETEMENTS, chauffe_jusqua, froid_brut};
-use crate::tiles::{Donnees, TilesActives};
+use crate::tiles::TilesActives;
 use crate::unites::{ABord, Dedans, EtapeCorps, Feu, Mobile, Ordre, Unite};
 use crate::zombies::presence::Presence;
 use soins::{Patient, hopitaux, operations, soigner};
@@ -508,10 +510,6 @@ impl Registre {
 #[derive(Resource, Debug, Clone, Default)]
 pub struct Affectations(pub BTreeMap<u32, (u32, Pos)>);
 
-/// Hôpitaux fixes de la publication (lieux « hopitaux »), dans l'ordre de `lieux.bin`.
-#[derive(Resource, Debug, Clone, Default)]
-pub struct HopitauxFixes(pub Vec<Pos>);
-
 /// Mise à jour des jauges : qui lit l'état de santé à jour se range après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MiseAJour;
@@ -534,9 +532,7 @@ impl Plugin for SantePlugin {
             .inscrire_ressource::<FileSante>("sante.file")
             .inscrire_ressource::<CarteSanitaire>("sante.carte")
             .inscrire_ressource::<abris::Loges>("sante.loges");
-        let hopitaux = hopitaux_fixes(app);
-        app.insert_resource(HopitauxFixes(hopitaux))
-            .init_resource::<FileSante>()
+        app.init_resource::<FileSante>()
             .init_resource::<CarteSanitaire>()
             .init_resource::<abris::Loges>()
             .init_resource::<Affectations>()
@@ -578,12 +574,6 @@ impl Plugin for SantePlugin {
                     .after(crate::unites::Deceder),
             );
     }
-}
-
-/// Positions des hôpitaux fixes : lieux de la catégorie « hopitaux » de la publication.
-fn hopitaux_fixes(app: &App) -> Vec<Pos> {
-    let publication = app.world().get_resource::<Donnees>().and_then(|d| d.0.clone());
-    publication.map(|p| p.lieux("hopitaux")).unwrap_or_default()
 }
 
 /// Une santé neuve aux fantassins qui viennent d'être déployés (pas aux véhicules).
@@ -718,8 +708,7 @@ fn demander(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     (meteo, horloge): (Res<Meteo>, Res<Horloge>),
-    fixes: Res<HopitauxFixes>,
-    presence: Presence,
+    tenue: Tenue,
     constructions: Query<&Construction>,
     (registre, loges): (Res<Registre>, Res<abris::Loges>),
     personnes: Query<(&Unite, &Mobile, &Sante, Has<Dedans>)>,
@@ -733,7 +722,9 @@ fn demander(
     let liste: Vec<_> =
         registre.du_creneau(creneau_du_tick).iter().filter_map(|&(_, e)| personnes.get(e).ok()).collect();
     if liste.iter().any(|(.., s, _)| matches!(s.blessure, Blessure::Grave { .. })) {
-        let hop = hopitaux(&catalogue, &r, &fixes, &constructions, &presence);
+        let infirmiers = registre.infirmiers.values().filter_map(|&e| personnes.get(e).ok());
+        let soignants: Vec<Pos> = infirmiers.filter(|(.., s, _)| s.peut_travailler()).map(|(_, m, ..)| m.pos).collect();
+        let hop = hopitaux(&catalogue, &r, &tenue, &soignants, &constructions);
         let tous = personnes.iter().map(|(u, m, s, _)| (u.numero, m.pos, s.blessure));
         affectations.0 = operations(&hop, tous, creneau_du_tick);
     }

@@ -3,14 +3,14 @@
 
 use bevy::prelude::*;
 
-use super::{Depot, PERIODE_MAIRIES, RAYON_SOL};
+use super::{Depot, PERIODE_LIEUX, RAYON_SOL};
 use crate::app::Tick;
 use crate::constructions::Construction;
 
 /// Une fois par seconde, le dépôt d'une construction qui n'est plus bâtie (détruite, en cours de
 /// démontage) devient un dépôt au sol : vide, il disparaît.
 pub(super) fn fermer_depots(tick: Res<Tick>, constructions: Query<&Construction>, mut depots: Query<&mut Depot>) {
-    if !tick.0.is_multiple_of(PERIODE_MAIRIES) {
+    if !tick.0.is_multiple_of(PERIODE_LIEUX) {
         return;
     }
     for mut d in &mut depots {
