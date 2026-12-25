@@ -19,7 +19,7 @@
 //!     | alerte (un chantier bloqué)
 //! ordre SEL CONSIGNE             tenir | rejoindre X Y | embarquer SEL | debarquer
 //!     | parcourir (une-fois | boucle) X1 Y1 X2 Y2… (points de passage, dans l'ordre)
-//!     | feu X Y RAYON COUPS [eclairant] | frapper X1 Y1 X2 Y2 | larguer X1 Y1 X2 Y2 | batir X Y
+//!     | feu X Y RAYON COUPS [eclairant] | frapper X1 Y1 X2 Y2 | larguer X1 Y1 X2 Y2 [passagers] | batir X Y
 //!     | charger DEPOT RESSOURCE QTE (depot:N | depot=DEPOT | unite:N | X,Y | a-bord) [navette]
 //!     | ravitailler UNITE DEPOT | patrouiller X Y RAYON | decontaminer X Y
 //!     | traiter X Y (s'affecter à l'incinérateur ou à la fosse commune vus les plus proches du point)
@@ -61,8 +61,8 @@ use beta1_common::catalogue::Catalogue;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
     AeronefVue, BATIE, ClientMessage, Consigne, ConstructionsTile, DepotVue, Destination, EN_MARCHE, ElementPose,
-    FINGERPRINT, FeuTile, FormationVue, Forme, MAX_ELEMENTS_POSE, MAX_POINTS_PARCOURS, NavireVue, Obus, Parcours,
-    Patrouille, PhaseVol, ServerMessage, Sorte, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, ZonePose, de_niveau,
+    FINGERPRINT, FeuTile, FormationVue, Forme, Largage, MAX_ELEMENTS_POSE, MAX_POINTS_PARCOURS, NavireVue, Obus,
+    Parcours, Patrouille, PhaseVol, ServerMessage, Sorte, U_EN_MARCHE, U_MORDUE, U_TIRE, UniteVue, ZonePose, de_niveau,
 };
 use tungstenite::{Message, WebSocket};
 
@@ -832,7 +832,10 @@ impl Monde {
                 Consigne::MissionDeFeu { centre: p(1)?, rayon: n(3)? as u16, coups: n(4)? as u16, obus }
             }
             Some("frapper") => Consigne::Frapper { de: p(1)?, a: p(3)? },
-            Some("larguer") => Consigne::Larguer { de: p(1)?, a: p(3)? },
+            Some("larguer") => {
+                let quoi = if mots.get(5) == Some(&"passagers") { Largage::Passagers } else { Largage::Fret };
+                Consigne::Larguer { de: p(1)?, a: p(3)?, quoi }
+            }
             Some("navette-largage") => {
                 let depot = self.numero_depot(mots.get(1).ok_or("DEPOT")?)?;
                 let liste = mots.get(2).ok_or("RESSOURCE")?;

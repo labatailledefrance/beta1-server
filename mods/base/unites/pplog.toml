@@ -27,6 +27,8 @@ portee_bruit = 1000.0
 ecart = 15.0
 longueur = 9.6
 largeur = 2.5
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 32000.0
 
 # Fret : le plateau porte un conteneur, ou du vrac et des palettes chargés au hayon (t/min) ;
 # secondes pour prendre ou poser un conteneur.

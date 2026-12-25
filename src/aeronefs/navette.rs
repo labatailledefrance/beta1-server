@@ -18,7 +18,7 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::Pos;
-use beta1_common::protocol::{EtapeFret, PhaseVol};
+use beta1_common::protocol::{EtapeFret, Largage, PhaseVol};
 
 use super::avion::Avion;
 use super::{Aeronef, OrdreVol, Reservoir, Vol};
@@ -150,7 +150,7 @@ pub fn enchainer(
                             crate::logistique::plateformes::apres(&catalogue, cargaison, d, &r.ressources, r.suivante);
                         r.etape = EtapeRotation::Largage;
                         r.parti = false;
-                        **ordre = OrdreVol::Larguer { de: r.de, a: r.a };
+                        **ordre = OrdreVol::Larguer { de: r.de, a: r.a, quoi: Largage::Fret };
                         info!("aéronef {} : chargé, il part larguer", a.numero);
                     }
                 }

@@ -113,7 +113,7 @@ fn pose_au_depart_plein_et_numerote_apres_le_groupe() {
     assert_eq!(v.phase, PhaseVol::Pose);
     assert_eq!(v.hauteur, 0.0);
     assert_eq!(r.0, 2500.0);
-    assert!(s.0.is_empty());
+    assert_eq!(s.nombre(), 0);
     assert_eq!(o, OrdreVol::Tenir);
     // Sur une case libre près du point demandé, sur la terre de la tile.
     assert!(v.pos.distance(Pos { tile: T, local: [0.0, 50.0] }) < 20.0, "{v:?}");
@@ -153,7 +153,7 @@ fn embarque_le_groupe_le_transporte_et_le_debarque() {
     ordonner(&mut a, (0..8).collect(), Consigne::Embarquer { vehicule: NH90 });
     jusqu_a(&mut a, 4000, |a| a_bord(a) == 8);
     assert!(au_sol(&mut a).is_empty());
-    assert_eq!(aeronef(&mut a).unwrap().3.0.len(), 8);
+    assert_eq!(aeronef(&mut a).unwrap().3.a_pied.len(), 8);
     // Un ordre à une unité à bord est ignoré.
     ordonner(&mut a, vec![0], Consigne::Rejoindre { but: Pos { tile: T, local: [0.0, 0.0] } });
     app::avancer_de(&mut a, 2);
@@ -169,7 +169,7 @@ fn embarque_le_groupe_le_transporte_et_le_debarque() {
     ordonner(&mut a, vec![NH90], Consigne::Debarquer);
     jusqu_a(&mut a, 10, |a| a_bord(a) == 0);
     let (_, v, _, s, o) = aeronef(&mut a).unwrap();
-    assert!(s.0.is_empty());
+    assert_eq!(s.nombre(), 0);
     assert_eq!(o, OrdreVol::Tenir);
     let sol = au_sol(&mut a);
     assert_eq!(sol.len(), 8);
@@ -188,7 +188,7 @@ fn un_passager_debarque_seul_de_l_aeronef_pose() {
     app::avancer_de(&mut a, 2);
     assert_eq!(a_bord(&mut a), 7);
     let (_, v, _, s, o) = aeronef(&mut a).unwrap();
-    assert!(!s.0.contains(&2) && s.0.len() == 7);
+    assert!(!s.a_pied.contains(&2) && s.a_pied.len() == 7);
     assert_eq!(o, OrdreVol::Tenir);
     let sol = au_sol(&mut a);
     assert_eq!(sol.len(), 1);
@@ -242,7 +242,7 @@ fn panne_seche_sur_terre_il_se_pose_vide() {
     jusqu_a(&mut a, 2000, |a| aeronef(a).unwrap().1.phase == PhaseVol::Pose);
     let (_, v, r, s, _) = aeronef(&mut a).unwrap();
     assert_eq!(r.0, 0.0);
-    assert_eq!(s.0.len(), 8);
+    assert_eq!(s.a_pied.len(), 8);
     assert!(v.pos.distance(Pos { tile: EST, local: [0.0, 100.0] }) < 1e-3);
     // À sec, il ne redécolle pas.
     ordonner(&mut a, vec![NH90], Consigne::Rejoindre { but: Pos { tile: T, local: [0.0, 0.0] } });

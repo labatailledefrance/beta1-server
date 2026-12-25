@@ -3372,6 +3372,20 @@ y = 6848806.0
 type = "emplacement-avion"
 cap = 148.5
 
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 105298.4
+y = 6848829.5
+type = "emplacement-avion-gros-porteur"
+cap = 148.5
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 105298.4
+y = 6848829.5
+type = "kc-130j"
+cap = 148.5
+
 # La piste est trop courte pour le Dash 8 : il est là pour être vu.
 [[scenario.constructions]]
 zone = "LAMB93"

@@ -74,6 +74,7 @@ pub mod production;
 pub mod profilage;
 pub mod quais;
 pub mod rails;
+pub mod rampe;
 pub mod reseau;
 pub mod ressenti;
 pub mod routes;

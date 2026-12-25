@@ -605,6 +605,11 @@
           ],
           "default": null
         },
+        "perche": {
+          "description": "Perche de ravitaillement : il prend du carburant en vol à un avion ravitailleur ; non par défaut.",
+          "type": "boolean",
+          "default": false
+        },
         "places": {
           "description": "Passagers au plus (l'équipage n'en fait pas partie).",
           "type": "integer",
@@ -618,6 +623,17 @@
           "format": "double",
           "maximum": 50000.0,
           "minimum": 0.0
+        },
+        "ravitailleur": {
+          "description": "Il ravitaille en vol ceux qui ont une `perche` ; absent : non.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RavitailleurEnVol"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "reconnaissance": {
           "description": "Rayon (m) de sa reconnaissance en vol (drone) : les tiles à cette distance de son\npoint d'observation s'activent ; 0 (par défaut) : aucune.",
@@ -634,6 +650,17 @@
           "maximum": 1000000.0,
           "minimum": 1.0
         },
+        "saut": {
+          "description": "Saut de ses passagers en parachute (ordre Larguer) ; absent : ils ne sautent pas.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Saut"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "secours": {
           "description": "Carburant de secours, dont il fait le plein là où le sien manque (identifiant d'un objet `ressource`) ; absent :\naucun.",
           "type": [
@@ -641,6 +668,17 @@
             "null"
           ],
           "default": null
+        },
+        "soute": {
+          "description": "Soute à véhicules d'un avion de transport ; absente : ni véhicule, ni engin à bord.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SouteVehicules"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "vision_nocturne": {
           "description": "Ses tireurs ont une optique de nuit ; armé, il a l'une ou l'autre : elle, ou `vue_de_nuit`.",
@@ -6398,6 +6436,31 @@
         "debit"
       ]
     },
+    "RavitailleurEnVol": {
+      "description": "Avion ravitailleur (`[aeronef.ravitailleur]`) : en vol, il donne le carburant de son réservoir à ceux qui ont une\n`perche`. Valeurs publiques approchées, à vérifier (D-06).",
+      "type": "object",
+      "properties": {
+        "debit": {
+          "description": "Débit d'un tuyau (L/min).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 1.0
+        },
+        "tuyaux": {
+          "description": "Aéronefs servis à la fois.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 8,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tuyaux",
+        "debit"
+      ]
+    },
     "Recette": {
       "description": "Recette d'une usine ou d'une raffinerie : ce qu'un lot consomme et rend. Quel site la fait, son type de lieu\nle dit (`recettes`).",
       "type": "object",
@@ -6823,6 +6886,39 @@
         "parametres"
       ]
     },
+    "Saut": {
+      "description": "Saut de ses passagers en parachute (`[aeronef.saut]`, ordre Larguer). Valeurs publiques approchées, à vérifier\n(D-06).",
+      "type": "object",
+      "properties": {
+        "descente": {
+          "description": "Vitesse de descente sous voile (m/s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 30.0,
+          "minimum": 1.0
+        },
+        "hauteur": {
+          "description": "Hauteur du saut au-dessus du sol (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 50.0
+        },
+        "intervalle": {
+          "description": "Écart entre deux parachutistes le long de l'axe (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "hauteur",
+        "descente",
+        "intervalle"
+      ]
+    },
     "Scenario": {
       "description": "Scénario : ce qui existe au démarrage du monde.",
       "type": "object",
@@ -7117,6 +7213,39 @@
         "densite",
         "hauteur_min",
         "hauteur_max"
+      ]
+    },
+    "SouteVehicules": {
+      "description": "Soute à véhicules (`[aeronef.soute]`) : posé, des véhicules y montent par la rampe, l'un derrière l'autre. Valeurs\npubliques approchées, à vérifier (D-06).",
+      "type": "object",
+      "properties": {
+        "largeur": {
+          "description": "Largeur du plancher (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.5
+        },
+        "longueur": {
+          "description": "Longueur du plancher (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 1.0
+        },
+        "masse": {
+          "description": "Masse des véhicules au plus (kg).",
+          "type": "number",
+          "format": "double",
+          "maximum": 200000.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "masse",
+        "longueur",
+        "largeur"
       ]
     },
     "StocksLieux": {
@@ -7890,6 +8019,13 @@
           "maximum": 40.0,
           "minimum": 1.0
         },
+        "masse": {
+          "description": "Masse en ordre de combat (kg) : ce qu'il pèse dans la soute d'un avion.",
+          "type": "number",
+          "format": "double",
+          "maximum": 200000.0,
+          "minimum": 1.0
+        },
         "ouvert": {
           "description": "Ouvert : à l'arrêt, un zombie au contact mord ses occupants ; absent : fermé, il les abrite.",
           "anyOf": [
@@ -7976,7 +8112,8 @@
         "debit_plein",
         "portee_bruit",
         "longueur",
-        "largeur"
+        "largeur",
+        "masse"
       ]
     },
     "VehiculeOuvert": {

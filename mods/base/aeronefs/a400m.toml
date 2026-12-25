@@ -1,9 +1,9 @@
 #:schema ../../../schema/objet.schema.json
 # A400M Atlas, avion de transport tactique et stratégique de l'armée de l'Air et de
 # l'Espace (documentation/game-elements/units/aerien/a400m.md) : passagers et fret, chargé
-# et déchargé posé à un dépôt à portée, ou largué en plateformes sous voile (ordre Larguer) ;
-# ni parachutage de personnes ni ravitaillement en vol pour l'instant. Valeurs publiques approchées, toutes à vérifier ; hauteur, débit du plein,
-# débit de manutention et bruit : hypothèses, à régler en tests de jeu (D-06).
+# et déchargé posé à un dépôt à portée, ou largué en plateformes sous voile (ordre Larguer), comme ses
+# passagers en parachute ; un blindé en soute ; ravitailleur en vol. Valeurs publiques approchées, toutes à
+# vérifier ; hauteur, débit du plein, débit de manutention et bruit : hypothèses, à régler en tests de jeu (D-06).
 [aeronef]
 # Croisière.
 vitesse = 750.0
@@ -22,6 +22,8 @@ consommation = 6200.0
 debit_plein = 1500.0
 portee_bruit = 10000.0
 modele = "a400m"
+# Il se fait aussi ravitailler, par sa perche de nez.
+perche = true
 
 [aeronef.voilure_fixe]
 # Rotation et approche.
@@ -56,3 +58,27 @@ hauteur = 300.0
 descente = 7.0
 # m.
 intervalle = 60.0
+
+# Soute à véhicules : un blindé moyen (Griffon, Jaguar, VBCI), ou plusieurs véhicules légers.
+[aeronef.soute]
+# kg.
+masse = 37000.0
+# m.
+longueur = 17.7
+largeur = 4.0
+
+# Saut de ses passagers (ordre Larguer), par les deux portes : hauteur opérationnelle, descente sous voile hémisphérique ;
+# écart entre deux parachutistes : hypothèse (D-06).
+[aeronef.saut]
+# m.
+hauteur = 300.0
+# m/s.
+descente = 6.0
+# m.
+intervalle = 25.0
+
+# Ravitailleur en vol : une nacelle sous chaque aile ; débit d'une nacelle à vérifier.
+[aeronef.ravitailleur]
+tuyaux = 2
+# L/min.
+debit = 1500.0

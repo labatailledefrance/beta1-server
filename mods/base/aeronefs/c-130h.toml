@@ -1,7 +1,7 @@
 #:schema ../../../schema/objet.schema.json
 # C-130H Hercules, avion de transport tactique (documentation/game-elements/units/aerien/c130.md) : passagers et fret, posé à un
-# dépôt ou largué en plateformes sous voile, comme l'A400M ; ni parachutage de personnes ni ravitaillement en vol pour
-# l'instant.
+# dépôt ou largué en plateformes sous voile, comme l'A400M ; passagers en parachute, véhicules légers
+# en soute.
 # Valeurs publiques approchées, toutes à vérifier ; hauteur, débit du plein et bruit : hypothèses, à régler en tests de jeu
 # (D-06).
 [aeronef]
@@ -51,3 +51,21 @@ hauteur = 300.0
 descente = 7.0
 # m.
 intervalle = 60.0
+
+# Soute à véhicules : des véhicules légers (VBL, PVP, VT4) ; ni Griffon ni Serval, trop lourds.
+[aeronef.soute]
+# kg.
+masse = 16000.0
+# m.
+longueur = 12.2
+largeur = 3.0
+
+# Saut de ses passagers (ordre Larguer), par les deux portes : hauteur opérationnelle, descente sous voile hémisphérique ;
+# écart entre deux parachutistes : hypothèse (D-06).
+[aeronef.saut]
+# m.
+hauteur = 300.0
+# m/s.
+descente = 6.0
+# m.
+intervalle = 25.0

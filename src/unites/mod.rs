@@ -124,6 +124,7 @@ use crate::constructions::zone::ZoneDeTravail;
 use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE, ponts};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::quais::{Quai, Quais, Rapatrie};
+use crate::rampe::Rampe;
 use crate::tiles::terrain::{P_EAU, a_pied, case};
 use crate::tiles::{ActiverTile, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives};
 use beta1_common::catalogue::MAX_MUNITIONS_ARME as MAX_MUNITIONS;
@@ -868,8 +869,9 @@ fn ecarter(
 /// Où se placer pour monter à bord.
 #[derive(Debug, Clone, Copy)]
 enum Abord {
-    /// Autour d'un aéronef posé ou d'un véhicule : centre et rayon d'un cercle.
-    Cercle(Pos, f32),
+    /// Autour d'un aéronef posé ou d'un véhicule : centre et rayon d'un cercle ; la rampe où montent les
+    /// véhicules, s'il en a une.
+    Cercle(Pos, f32, Option<Rampe>),
     /// Sur la terre ferme d'un port ou d'une gare, devant un navire ou un train.
     Quai(Pos),
 }
@@ -878,11 +880,19 @@ impl Abord {
     /// Place de l'unité de ce rang parmi `n` : en cercle, ou en `carre` dans le port, là où le sol est `libre`.
     fn place(self, (rang, n): (usize, usize), carre: &mut colonne::Carre, libre: impl Fn(Pos) -> bool) -> Pos {
         match self {
-            Abord::Cercle(centre, rayon) => {
+            Abord::Cercle(centre, rayon, _) => {
                 let angle = std::f32::consts::TAU * rang as f32 / n as f32;
                 centre.offset([rayon * angle.cos(), rayon * angle.sin()])
             }
             Abord::Quai(terre) => Some(carre.prochaine(terre)).filter(|p| libre(*p)).unwrap_or(terre),
+        }
+    }
+
+    /// Où y monte le véhicule de ce rang ; `None` : il ne peut pas.
+    fn vehicule(self, rang: usize) -> Option<Pos> {
+        match self {
+            Abord::Cercle(.., rampe) => rampe.map(|r| r.place(rang)),
+            Abord::Quai(terre) => Some(terre),
         }
     }
 }
@@ -890,7 +900,7 @@ impl Abord {
 /// Où monter à bord de l'aéronef, du véhicule, du navire ou du train de ce numéro ; `None` : on ne le peut pas maintenant.
 fn abords(
     vehicule: u32,
-    quais: &Quais,
+    (catalogue, quais): (&Catalogue, &Quais),
     aeronefs: &Query<(&Aeronef, &Vol)>,
     vehicules: &Query<(&Unite, &Mobile), With<crate::vehicules::Passagers>>,
 ) -> Option<Abord> {
@@ -900,9 +910,12 @@ fn abords(
     let pose = aeronefs
         .iter()
         .find(|(a, v)| a.numero == vehicule && v.phase == beta1_common::protocol::PhaseVol::Pose)
-        .map(|(_, v)| Abord::Cercle(v.pos, RAYON_EMBARQUEMENT));
+        .map(|(a, v)| {
+            let t = catalogue.aeronef(a.genre).filter(|t| t.soute.is_some());
+            Abord::Cercle(v.pos, RAYON_EMBARQUEMENT, t.map(|t| Rampe::de(v.pos, v.cap, t.longueur)))
+        });
     let roulant = || vehicules.iter().find(|(u, _)| u.numero == vehicule);
-    pose.or_else(|| roulant().map(|(_, m)| Abord::Cercle(m.pos, RAYON_VEHICULE)))
+    pose.or_else(|| roulant().map(|(_, m)| Abord::Cercle(m.pos, RAYON_VEHICULE, None)))
 }
 
 /// Porte du bâtiment `batiment` de la tile `tile`, si elle est active et l'a.
@@ -947,7 +960,8 @@ fn donner(
 /// rang (vers le nord). Plusieurs véhicules y vont en colonne, la tête au point
 /// visé ([`colonne`]) ; l'infanterie qui les accompagne se forme alors au sud, à
 /// l'écart de la colonne. Pour embarquer, en cercle autour de l'aéronef posé ou
-/// du véhicule, ou dans le port d'un navire, la gare d'un train ([`Abord`]) ; un véhicule n'embarque que là.
+/// du véhicule, ou dans le port d'un navire, la gare d'un train ([`Abord`]) ; un véhicule n'embarque que là, ou par la
+/// rampe d'un avion.
 /// Une unité qui reçoit un ordre quitte sa colonne.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn appliquer_ordres(
@@ -977,11 +991,11 @@ fn appliquer_ordres(
     for o in ordres {
         let mut connues: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
         let abord = match o.consigne {
-            Consigne::Embarquer { vehicule } => abords(vehicule, &quais, &aeronefs, &vehicules),
+            Consigne::Embarquer { vehicule } => abords(vehicule, (&catalogue, &quais), &aeronefs, &vehicules),
             _ => None,
         };
-        // Un véhicule ne monte que sur un navire ou un train, à quai.
-        if matches!(abord, Some(Abord::Cercle(..))) {
+        // Un véhicule ne monte que sur un navire ou un train, à quai, ou dans un avion qui a une soute pour lui.
+        if abord.is_some_and(|x| x.vehicule(0).is_none()) {
             connues.retain(|&k| !catalogue.est_vehicule(liste[k].1.genre));
         }
         let n = connues.len();
@@ -1003,8 +1017,10 @@ fn appliquer_ordres(
                 Consigne::Rejoindre { but } => Ordre::Rejoindre { but: carre.prochaine(but) },
                 Consigne::Embarquer { vehicule: porteur } => {
                     let Some(abord) = abord else { continue };
-                    let libre = |p| !vehicule && praticable(&actives, &terrains, p);
-                    Ordre::Embarquer { vehicule: porteur, but: abord.place((rang, n), &mut carre, libre) }
+                    let libre = |p| praticable(&actives, &terrains, p);
+                    let but = roulants.iter().position(|&x| x == k).and_then(|rang| abord.vehicule(rang));
+                    let but = but.unwrap_or_else(|| abord.place((rang, n), &mut carre, libre));
+                    Ordre::Embarquer { vehicule: porteur, but }
                 }
                 Consigne::Construire { .. } | Consigne::Batir { .. } | Consigne::Demonter { .. } => {
                     let zone = zone.as_ref().filter(|z| z.emploie(&catalogue, liste[k].1.genre));
@@ -1707,18 +1723,15 @@ fn descendre(mut lus: MessageReader<Debarque>, unites: Query<(Entity, &Unite), W
     }
 }
 
-/// Les unités perdues avec leur aéronef disparaissent (sans corps ni zombie).
-fn perdre(mut lus: MessageReader<Perdue>, unites: Query<(Entity, &Unite), With<ABord>>, mut commands: Commands) {
-    let perdues: Vec<Perdue> = lus.read().copied().collect();
+/// Les unités perdues avec leur aéronef disparaissent (sans corps ni zombie), et ceux que portaient ses véhicules.
+fn perdre(mut lus: MessageReader<Perdue>, unites: Query<(Entity, &Unite, &ABord)>, mut commands: Commands) {
+    let perdues: std::collections::BTreeSet<u32> = lus.read().map(|x| x.unite).collect();
     if perdues.is_empty() {
         return;
     }
-    let index = par_numero(unites.iter());
-    for x in perdues {
-        if let Some(&e) = index.get(&x.unite) {
-            commands.entity(e).despawn();
-            info!("unité {} perdue avec son aéronef", x.unite);
-        }
+    for (e, u, _) in unites.iter().filter(|(_, u, b)| perdues.contains(&u.numero) || perdues.contains(&b.vehicule)) {
+        commands.entity(e).despawn();
+        info!("unité {} perdue avec son aéronef", u.numero);
     }
 }
 

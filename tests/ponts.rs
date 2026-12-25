@@ -115,7 +115,7 @@ fn se_pose_suit_le_navire_se_ravitaille_et_repart() {
     // Le groupe monte à bord, puis l'hélicoptère va au PHA.
     ordonner(&mut a, (0..10).collect(), Consigne::Embarquer { vehicule: n });
     jusqu_a(&mut a, 1200, "embarqués", |a| {
-        a.world_mut().query::<&Soute>().iter(a.world()).map(|s| s.0.len()).sum::<usize>() == 4
+        a.world_mut().query::<&Soute>().iter(a.world()).map(|s| s.a_pied.len()).sum::<usize>() == 4
     });
     ordonner(&mut a, vec![n], Consigne::Embarquer { vehicule: navire });
     // Le navire est en route : il se pose sur un pont qui bouge.

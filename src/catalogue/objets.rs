@@ -44,6 +44,7 @@ mod recettes;
 mod sante;
 mod styles;
 mod trains;
+mod transport;
 mod vehicules;
 mod vue;
 pub use abri::Abri;
@@ -76,6 +77,7 @@ pub use recettes::{Arrivages, Recette};
 pub use sante::{ParametresSante, RessourcesSante, Sante};
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
 pub use trains::{Train, Voiture};
+pub use transport::{RavitailleurEnVol, Saut, SouteVehicules};
 pub use vehicules::{Blindage, Vehicule};
 pub use vue::VueDeNuit;
 
@@ -1423,6 +1425,18 @@ pub struct Aeronef {
     /// Écopage d'un avion bombardier d'eau ; il lui faut un chargement d'eau.
     #[serde(default)]
     pub ecopage: Option<Ecopage>,
+    /// Soute à véhicules d'un avion de transport ; absente : ni véhicule, ni engin à bord.
+    #[serde(default)]
+    pub soute: Option<SouteVehicules>,
+    /// Saut de ses passagers en parachute (ordre Larguer) ; absent : ils ne sautent pas.
+    #[serde(default)]
+    pub saut: Option<Saut>,
+    /// Il ravitaille en vol ceux qui ont une `perche` ; absent : non.
+    #[serde(default)]
+    pub ravitailleur: Option<RavitailleurEnVol>,
+    /// Perche de ravitaillement : il prend du carburant en vol à un avion ravitailleur ; non par défaut.
+    #[serde(default)]
+    pub perche: bool,
     /// Portée (m) de sa désignation laser, en vol (drone MALE, nacelle, viseur) : une frappe sur un point à cette
     /// distance a la précision de sa bombe, comme guidée par un JTAC ; 0 (par défaut) : il ne guide pas.
     #[serde(default)]
@@ -1562,6 +1576,7 @@ impl Aeronef {
         if let Some(e) = &self.ecopage {
             e.verifier(erreurs);
         }
+        transport::verifier(self, erreurs);
         if let Some(f) = &self.voilure_fixe {
             borne("voilure_fixe.vitesse_min", f.vitesse_min, 50.0, 1000.0, erreurs);
             borne("voilure_fixe.roulage", f.roulage, 10.0, 5000.0, erreurs);

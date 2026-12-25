@@ -16,10 +16,10 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{Colis, Fret};
 use beta1_common::geo::Pos;
-use beta1_common::protocol::{ActionVue, EtapeNavette, EtatFret, GenreAction, TICKS_PER_SECOND, ZoneActive};
+use beta1_common::protocol::{ActionVue, EtapeNavette, EtatFret, GenreAction, Largage, TICKS_PER_SECOND, ZoneActive};
 
 use crate::aeronefs::navette::{EtapeRotation, NavetteLargage};
-use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Vol};
+use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::{Catalogue, IdRessource};
 use crate::constructions::RAYON_ZONE;
@@ -264,6 +264,7 @@ type VueAeronef = (
     Option<&'static Cargaison>,
     &'static Reservoir,
     &'static Emport,
+    &'static Soute,
 );
 
 type VueNavire =
@@ -341,6 +342,15 @@ fn d_un_train(
     du_fret(suivi, t, (n.numero, wagons.voyage.as_ref()), masses)
 }
 
+/// Ce qu'un avion a encore à larguer : la masse de sa cargaison, ou ses passagers à pied.
+fn a_larguer(o: &OrdreVol, cargaison: Option<f32>, soute: &Soute) -> Option<f32> {
+    match o {
+        OrdreVol::Larguer { quoi: Largage::Fret, .. } => cargaison,
+        OrdreVol::Larguer { quoi: Largage::Passagers, .. } => Some(soute.a_pied.len() as f32),
+        _ => None,
+    }
+}
+
 /// Relève les actions en cours, deux fois par seconde.
 #[allow(clippy::too_many_arguments)]
 fn observer(
@@ -400,7 +410,7 @@ fn observer(
         }
     }
 
-    for (a, vol, ordre, mission, navette, cargaison, reservoir, emport) in &aeronefs {
+    for (a, vol, ordre, mission, navette, cargaison, reservoir, emport, soute) in &aeronefs {
         use GenreAction::*;
         let Some(ty) = catalogue.aeronef(a.genre) else { continue };
         let fret = ty.fret.zip(cargaison);
@@ -420,9 +430,9 @@ fn observer(
             .filter(|r| r.etape == EtapeRotation::Chargement)
             .zip(fret)
             .map(|(_, (f, c))| (Chargement, remplissage(&catalogue, &f, c)));
-        // Largage : dès la première plateforme sortie.
-        let largage = cargaison.filter(|_| matches!(ordre, OrdreVol::Larguer { .. })).and_then(|c| {
-            let p = suivi.avancement(t, Largage, qui, 0, masse(c));
+        // Largage : dès la première plateforme ou le premier parachutiste sortis.
+        let largage = a_larguer(ordre, cargaison.map(masse), soute).and_then(|q| {
+            let p = suivi.avancement(t, Largage, qui, 0, q);
             (p > 0).then_some((Largage, p))
         });
         let plein = suivi.hausse(

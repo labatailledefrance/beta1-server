@@ -32,3 +32,5 @@ ecart = 8.0
 # Gabarit au sol (m) : à vérifier.
 longueur = 3.8
 largeur = 2.0
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 3900.0

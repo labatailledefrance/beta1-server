@@ -30,6 +30,8 @@ ecart = 6.0
 # Gabarit au sol (m).
 longueur = 4.3
 largeur = 1.9
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 1400.0
 
 [unite.vehicule.fret]
 # kg ; m³ ; t/min, à la main ou au hayon.

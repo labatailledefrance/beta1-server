@@ -1,0 +1,78 @@
+#:schema ../../../schema/objet.schema.json
+# KC-130J Super Hercules, ravitailleur en vol et avion de transport tactique (documentation/game-elements/units/aerien/c130.md) : passagers et fret, posé à un
+# dépôt ou largué en plateformes sous voile, comme l'A400M ; passagers en parachute, véhicules légers
+# en soute. Un C-130J avec une nacelle sous chaque aile et un réservoir de plus en soute.
+# Valeurs publiques approchées, toutes à vérifier ; hauteur, débit du plein et bruit : hypothèses, à régler en tests de jeu
+# (D-06).
+[aeronef]
+# Croisière.
+vitesse = 640.0
+vitesse_verticale = 12.0
+hauteur_croisiere = 5500.0
+longueur = 29.8
+envergure = 40.4
+# Environ 90 soldats ; l'équipage en plus.
+places = 92
+carburant = "f-34"
+# Réservoirs externes et de soute compris.
+reservoir = 38500.0
+consommation = 2600.0
+debit_plein = 1200.0
+portee_bruit = 8000.0
+modele = "c-130j"
+
+[aeronef.voilure_fixe]
+# Rotation et approche.
+vitesse_min = 190.0
+# Roulage au décollage et à l'atterrissage sur piste courte.
+roulage = 700.0
+virage = 5.0
+# Roulage au sol, entre son emplacement et la piste (km/h).
+vitesse_roulage = 30.0
+# Gabarit des emplacements où il stationne (B-07).
+gabarit = "gros_porteur"
+# Fait pour les pistes courtes et sommaires.
+sommaire = true
+
+# Fret : charge utile, soute (12,2 × 3 × 2,7 m, rampe comprise), chargement par la rampe arrière (t/min) : le plein en
+# quatre minutes, choix de jeu, comme l'A400M.
+[aeronef.fret]
+charge_utile = 12000.0
+volume = 128.0
+debit = 5.0
+
+# Largage lourd (ordre Larguer) : plateformes sous voile, une ressource chacune (hypothèses).
+[aeronef.largage]
+plateforme = "plateforme-largage-lourd"
+# kg.
+charge = 6000.0
+# m.
+hauteur = 300.0
+# m/s.
+descente = 7.0
+# m.
+intervalle = 60.0
+
+# Soute à véhicules : des véhicules légers (VBL, PVP, VT4) ; ni Griffon ni Serval, trop lourds.
+[aeronef.soute]
+# kg.
+masse = 16000.0
+# m.
+longueur = 12.2
+largeur = 3.0
+
+# Saut de ses passagers (ordre Larguer), par les deux portes : hauteur opérationnelle, descente sous voile hémisphérique ;
+# écart entre deux parachutistes : hypothèse (D-06).
+[aeronef.saut]
+# m.
+hauteur = 300.0
+# m/s.
+descente = 6.0
+# m.
+intervalle = 25.0
+
+# Ravitailleur en vol : une nacelle sous chaque aile, pour avions et hélicoptères ; débit d'une nacelle à vérifier.
+[aeronef.ravitailleur]
+tuyaux = 2
+# L/min.
+debit = 1100.0
