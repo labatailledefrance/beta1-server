@@ -20,6 +20,8 @@ piles = "batteries-et-piles"
 faim_par_heure = 0.021
 soif_par_heure = 0.0625
 seuil_vivres = 0.5
+# Logé, on demande un repas chaud au dépôt quelques heures avant d'entamer sa ration.
+faim_cuisine = 0.4
 eau_par_prise = 2.0
 # Fatigue : une journée de marche fatigue, une nuit de repos repose.
 fatigue_marche_par_heure = 0.06
@@ -29,6 +31,8 @@ fatigue_combat_par_heure = 0.15
 repos_par_heure = 0.12
 # Moral.
 moral_repos_par_heure = 0.05
+# Un repas chaud vaut deux heures de repos.
+moral_repas_chaud = 0.1
 moral_chef_par_heure = 0.03
 moral_combat_par_heure = 0.04
 moral_besoins_par_heure = 0.05

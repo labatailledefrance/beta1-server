@@ -362,7 +362,15 @@ impl Plugin for AeronefsPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (avancer_fret, navette::enchainer, decider, avion::controler, ecopage::chercher, avion::decider)
+                (
+                    avancer_fret,
+                    navette::enchainer,
+                    decider,
+                    pistes::suivre,
+                    avion::controler,
+                    ecopage::chercher,
+                    avion::decider,
+                )
                     .chain()
                     .in_set(Phase::Decision)
                     .in_set(Pilotage),

@@ -764,6 +764,34 @@ fn assez_entasses_les_zombies_passent_le_mur() {
     assert!(passes(&a) >= 3, "{} passés", passes(&a));
 }
 
+/// Un point de contrôle à la place du mur : une porte de 8 m sur 4, en travers du chemin.
+#[test]
+fn un_point_de_controle_laisse_passer_les_notres_pas_les_zombies() {
+    let porte = || monde_avec(2, 146_500.0, &BATIES.replacen("essai-mur", "point-de-controle", 1));
+    let mut a = porte();
+    let c = constructions(&mut a)[0].clone();
+    let e = Emprise::de(a.world().resource::<Catalogue>().construction(c.genre).unwrap(), c.pos, c.cap);
+    for (t, k) in e.cases() {
+        assert_eq!(passage(&mut a, t, k) & (P_PIETON | P_ZOMBIE | P_BATI), P_PIETON);
+    }
+    // Un sapeur va droit au nord : il passe dessous.
+    let vers = |a: &mut App, y: f32| {
+        let but = Pos { tile: T, local: [0.0, y] };
+        ordonner(a, vec![4], Consigne::Rejoindre { but });
+        jusqu_a(a, 20 * 90, |a| position(a, 4).distance(but) < 3.0);
+    };
+    vers(&mut a, 112.0);
+    ordonner(&mut a, vec![4], Consigne::Rejoindre { but: Pos { tile: T, local: [0.0, 130.0] } });
+    jusqu_a(&mut a, 20 * 30, |a| e.distance(position(a, 4)) == 0.0);
+    vers(&mut a, 130.0);
+    // Trois zombies en chasse s'y heurtent, et la frappent.
+    let mut a = porte();
+    assaillants(&mut a, zombies::Etat::Chasse, &[[-1.0, 117.5], [0.5, 117.5], [1.0, 117.5]]);
+    app::avancer_de(&mut a, 20 * 20);
+    assert_eq!(passes(&a), 0);
+    assert!(constructions(&mut a)[0].vie < 1.0);
+}
+
 #[test]
 fn les_barbeles_ralentissent_les_zombies() {
     // Même place que le mur, sur 10 m : 4 m de cases à traverser au cinquième de leur vitesse.

@@ -1,0 +1,28 @@
+#:schema ../../../schema/objet.schema.json
+# Tronçon de piste sommaire (CONSTRUCTIONS.md, franchissement et circulation ; B-07) : 60 m de terre compactée sur 30 de
+# large. Bout à bout, ils font une piste, où seuls se posent les avions de transport tactique (`sommaire`) ; un A400M en
+# demande quinze. Franchissable, sans coupure de vue. Bâti par les engins du génie et les ouvriers. Dimensions : celles du
+# modèle ; coût, effectif, durée et dénivelé : hypothèses (D-06).
+[construction]
+categorie = "franchissement"
+longueur = 60.0
+largeur = 30.0
+hauteur = 0.3
+cout = { "materiaux-de-construction" = 5000.0 }
+batisseurs = ["ebg-vt", "egame", "ouvrier"]
+batisseurs_min = 10
+# min.
+duree = 40.0
+franchissable = true
+modele = "piste-sommaire"
+
+[construction.piste]
+# m, sur les 60 du tronçon : une pente de 2,5 %.
+denivele = 1.5
+
+# De la terre au ras du sol : un cratère la coupe, seul un souffle tout proche l'emporte.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 20000.0
+seuils = [30.0, 100.0]

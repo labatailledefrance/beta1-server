@@ -43,12 +43,7 @@ pub fn pistes_autour<'a>(
     let mut v = Vec::new();
     for t in beta1_common::piste::tiles_autour(p.tile) {
         if let Some(x) = terrain(t) {
-            v.extend(
-                x.pistes
-                    .iter()
-                    .enumerate()
-                    .map(|(k, q)| (beta1_common::piste::RefPiste { tile: t, rang: k as u16 }, *q)),
-            );
+            v.extend(x.pistes.iter().enumerate().map(|(k, q)| (beta1_common::piste::RefPiste::dur(t, k), *q)));
         }
     }
     v
@@ -143,41 +138,45 @@ pub struct Obstacle {
     pub cout: u16,
     /// Allure d'un zombie qui la traverse, en centièmes de sa vitesse ; 0 : elle l'arrête.
     pub allure: u8,
+    /// Une porte : elle ne ferme le passage qu'aux zombies.
+    pub porte: bool,
 }
-crate::etat::format::sauver_struct!(Obstacle { vue, hauteur, cout, allure });
+crate::etat::format::sauver_struct!(Obstacle { vue, hauteur, cout, allure, porte });
 
 impl Obstacle {
     /// Rien.
-    const AUCUN: Obstacle = Obstacle { vue: false, hauteur: 0, cout: 0, allure: 0 };
+    const AUCUN: Obstacle = Obstacle { vue: false, hauteur: 0, cout: 0, allure: 0, porte: false };
 
     /// Ce qu'opposent des gravats, ou des arbres couchés : un tas que les zombies escaladent, et qui cache
     /// ce qui est derrière s'il dépasse l'œil.
     pub fn des_gravats(r: &ReglesGravats) -> Obstacle {
         let hauteur = (r.hauteur * 100.0).round() as u16;
-        Obstacle { vue: r.hauteur > HAUTEUR_OEIL, hauteur, cout: r.cout, allure: 0 }
+        Obstacle { vue: r.hauteur > HAUTEUR_OEIL, hauteur, cout: r.cout, allure: 0, porte: false }
     }
 
     /// Ce qu'oppose une épave de `hauteur` m : les zombies l'escaladent, comme des gravats.
     fn d_une_epave(r: &ReglesEpaves, hauteur: f32) -> Obstacle {
         let sommet = (hauteur * 100.0).round() as u16;
-        Obstacle { vue: hauteur > HAUTEUR_OEIL, hauteur: sommet, cout: r.cout, allure: 0 }
+        Obstacle { vue: hauteur > HAUTEUR_OEIL, hauteur: sommet, cout: r.cout, allure: 0, porte: false }
     }
 
-    /// Les deux sur la même case : le plus dur de chacun (une allure nulle arrête).
+    /// Les deux sur la même case : le plus dur de chacun (une allure nulle arrête, un mur ferme la porte).
     fn avec(self, o: Obstacle) -> Obstacle {
         Obstacle {
             vue: self.vue || o.vue,
             hauteur: self.hauteur.max(o.hauteur),
             cout: self.cout.max(o.cout),
             allure: self.allure.min(o.allure),
+            porte: self.porte && o.porte,
         }
     }
 }
 
 impl Fermee {
-    /// Passage de la case fermée : ni piéton ni zombie.
+    /// Passage de la case fermée : ni piéton ni zombie ; une porte laisse passer les nôtres.
     fn passage(self) -> u8 {
-        (self.naturel & !(P_PIETON | P_ZOMBIE)) | if self.obstacle.vue { P_BATI } else { 0 }
+        let ferme = if self.obstacle.porte { P_ZOMBIE } else { P_PIETON | P_ZOMBIE };
+        (self.naturel & !ferme) | if self.obstacle.vue { P_BATI } else { 0 }
     }
 }
 
@@ -273,7 +272,7 @@ impl Terrain {
         };
     }
 
-    /// Des constructions bâties ferment les `cases` : ni piéton ni zombie, sauf ceux qui franchissent
+    /// Des constructions bâties ferment les `cases` : ni piéton (sauf une porte) ni zombie, sauf ceux qui franchissent
     /// l'`obstacle` (A-05), et la vue s'il la coupe ; il s'ajoute à celui qu'une autre y oppose déjà.
     pub fn fermer(&mut self, cases: &[u32], obstacle: Obstacle) {
         for &k in cases {
@@ -701,7 +700,7 @@ impl Terrain {
 mod tests {
     use super::*;
 
-    const MUR: Obstacle = Obstacle { vue: false, hauteur: 100, cout: 40, allure: 0 };
+    const MUR: Obstacle = Obstacle { vue: false, hauteur: 100, cout: 40, allure: 0, porte: false };
 
     #[test]
     fn deux_obstacles_sur_une_case() {
@@ -711,8 +710,21 @@ mod tests {
         assert_eq!((t.passage[0], t.fermees[&0].obstacle.allure), (0, 20));
         // Un mur plus haut que l'œil par-dessus : il arrête, et coupe la vue.
         t.fermer(&[0], Obstacle { vue: true, hauteur: 250, ..MUR });
-        assert_eq!(t.fermees[&0].obstacle, Obstacle { vue: true, hauteur: 250, cout: 40, allure: 0 });
+        assert_eq!(t.fermees[&0].obstacle, Obstacle { vue: true, hauteur: 250, ..MUR });
         assert_eq!((t.passage[0], t.naturel(0)), (P_BATI, P_ZOMBIE | P_PIETON));
+    }
+
+    #[test]
+    fn une_porte_n_arrete_que_les_zombies() {
+        let mut t = Terrain::mer(TileId { ix: 146, iy: 6836 });
+        t.passage[0] = P_ZOMBIE | P_PIETON;
+        t.fermer(&[0], Obstacle { porte: true, ..MUR });
+        assert_eq!(t.passage[0], P_PIETON);
+        // Un mur bâti contre elle prend sa case.
+        t.fermer(&[0], MUR);
+        assert_eq!(t.passage[0], 0);
+        t.rouvrir(&[0]);
+        assert_eq!(t.passage[0], P_ZOMBIE | P_PIETON);
     }
 
     #[test]

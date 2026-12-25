@@ -16,7 +16,8 @@ use beta1_common::catalogue::{
 use beta1_common::codec::{Invalid, Reader, Result, Writer};
 use beta1_common::emprise::Emprise;
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::piste::RefPiste;
+use beta1_common::piste::sommaire::Sommaire;
+use beta1_common::piste::{Piste, Rang, RefPiste};
 use beta1_common::protocol::{
     Assise, Consigne, Destination, EtapeNavette, EtatFret, EtatPoche, EtatTrain, Forme, Liaison, Parcours, Patrouille,
     PhaseVol, Plages, ZonePose, ecrire_consigne, lire_consigne,
@@ -242,6 +243,25 @@ sauver_struct!(TileId { ix, iy });
 sauver_struct!(Pos { tile, local });
 sauver_struct!(Emprise { centre, axe, demi });
 sauver_struct!(RefPiste { tile, rang });
+sauver_struct!(Piste { centre, axe, longueur });
+sauver_struct!(Sommaire { reference, piste, troncons });
+
+impl Sauver for Rang {
+    fn ecrire(&self, w: &mut Writer) {
+        match *self {
+            Rang::Dur(k) => (0u8, k).ecrire(w),
+            Rang::Sommaire(n) => (1u8, n).ecrire(w),
+        }
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        match r.u8()? {
+            0 => Ok(Rang::Dur(r.u16()?)),
+            1 => Ok(Rang::Sommaire(r.u32()?)),
+            _ => Err(Invalid),
+        }
+    }
+}
+
 sauver_struct!(ZonePose { centre, rayon });
 sauver_struct!(Patrouille { centre, rayon, axe, forme });
 sauver_struct!(GroupeInitial { position, cap, membres, rayon_degage, regiment, navire });

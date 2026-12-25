@@ -117,7 +117,7 @@ mod tests {
     use crate::tiles::terrain::{P_BATI, P_PIETON, P_ZOMBIE};
 
     const T: TileId = TileId { ix: 146, iy: 6837 };
-    const TAS: Obstacle = Obstacle { vue: false, hauteur: 150, cout: 10, allure: 0 };
+    const TAS: Obstacle = Obstacle { vue: false, hauteur: 150, cout: 10, allure: 0, porte: false };
 
     #[test]
     fn tomber_degager_retomber() {

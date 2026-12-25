@@ -58,7 +58,6 @@ use crate::incendies::Incendies;
 use crate::lieux::Tenue;
 use crate::meteo::{Horloge, Meteo};
 use crate::navires::{Nage, Navire};
-use crate::tiles::terrain::pistes_autour;
 use crate::tiles::{ActiverTile, Terrains, autour};
 
 /// Distance du point d'approche finale au seuil de piste (m).
@@ -73,7 +72,7 @@ const HAUTEUR_APPROCHE_PONT: f32 = 300.0;
 const ARRIVEE_PONT: f32 = 150.0;
 /// Écart latéral à l'axe de la piste au-delà duquel l'approche est reprise (m).
 const REMISE_DE_GAZ: f32 = 400.0;
-/// Posé à moins de cela du point demandé, il ne redécolle pas (m).
+/// Posé à moins de cela du point demandé quand l'ordre arrive, il ne redécolle pas (m).
 pub(crate) const DEJA_LA: f32 = 3000.0;
 /// Rayon minimal de l'attente (m).
 const RAYON_ATTENTE: f32 = 3000.0;
@@ -260,14 +259,14 @@ enum Validation {
     Piste(RefPiste),
 }
 
-/// Ordre de se poser en `but` pour un avion qui roule `roulage` m : la piste assez longue la
-/// plus proche du point, si elle a un emplacement libre qui l'accueille ([`piste::designee`]).
+/// Ordre de se poser en `but` pour un avion de voilure `f` : la piste assez longue la plus proche du point où il sait se
+/// poser, si elle a un emplacement libre qui l'accueille ([`piste::designee`]).
 /// Les pistes se lisent sans activer leurs tiles : un ordre refusé n'a rien réveillé (A-01, H-02).
 /// Seul compte ce que les cratères en laissent (B-05), et une base qui n'a pas sa garnison n'accueille
-/// personne (LOCATIONS).
+/// personne (LOCATIONS) ; une piste sommaire n'en demande pas.
 fn valider(
     but: Pos,
-    (roulage, gabarit): (f32, Gabarit),
+    f: &VoilureFixe,
     terrains: &mut Terrains,
     (pistes, tenue): (&Pistes, &Tenue),
     emplacements: &[Emplacement],
@@ -276,15 +275,15 @@ fn valider(
     if !terrains.autour_lus(but.tile) {
         return Validation::Attente;
     }
-    let pistes = pistes.entamees(pistes_autour(but, |t| terrains.terrain(t)));
-    let designee =
-        piste::designee(pistes.iter().map(|(r, p)| (*r, p)), but, piste::RAYON_DESIGNATION, roulage * piste::MARGE);
-    let Some(r) = designee else { return Validation::Refus("aucune piste en dur assez longue près du point") };
-    let milieu = pistes.iter().find(|x| x.0 == r).map(|(r, p)| p.milieu(r.tile));
+    let pistes = pistes.autour(but, |t| terrains.terrain(t));
+    let Some(r) = piste::designee(pistes.iter().map(|(r, p)| (*r, p)), but, f) else {
+        return Validation::Refus("aucune piste assez longue près du point");
+    };
+    let milieu = pistes.iter().find(|x| x.0 == r && !r.sommaire()).map(|(r, p)| p.milieu(r.tile));
     if milieu.and_then(|p| tenue.lieux.autour_de(p, "aerien")).is_some_and(|k| !tenue.tenu(k)) {
         return Validation::Refus("la base n'a pas sa garnison");
     }
-    if emplacements.iter().any(|e| e.piste == r && !pris.contains(&e.numero) && e.gabarit.accueille(gabarit)) {
+    if emplacements.iter().any(|e| e.piste == r && !pris.contains(&e.numero) && e.gabarit.accueille(f.gabarit)) {
         Validation::Piste(r)
     } else {
         Validation::Refus("aucun emplacement libre à son gabarit sur la piste")
@@ -305,6 +304,19 @@ fn emplacement_libre(
         .filter(|e| e.piste == r && !pris.contains(&e.numero) && e.gabarit.accueille(gabarit))
         .min_by(|a, b| a.pos.distance(p).total_cmp(&b.pos.distance(p)).then(a.numero.cmp(&b.numero)))
         .copied()
+}
+
+/// Piste où il est posé : celle qu'il tient, sinon celle de son emplacement ; détruit sous lui, celle d'où il est parti.
+fn piste_ici(av: &Avion, emplacements: &[Emplacement]) -> Option<RefPiste> {
+    let sienne = emplacements.iter().find(|x| Some(x.numero) == av.emplacement).map(|x| x.piste);
+    av.piste.or(sienne).or(av.base_piste)
+}
+
+/// Posé en `pos`, il doit décoller pour aller se poser en `but` : l'ordre est accepté, et le point est loin, ou sur une
+/// autre piste que la sienne, si près soit-elle du seuil d'où il part.
+fn va_se_poser(av: &Avion, pos: Pos, but: Pos, emplacements: &[Emplacement]) -> bool {
+    let ailleurs = |r| pos.distance(but) > DEJA_LA || piste_ici(av, emplacements) != Some(r);
+    av.destination.is_some_and(|(b, r)| b == but && ailleurs(r))
 }
 
 /// Point d'une attente en cercle autour de `centre`, de rayon `rayon`, pour un avion en `pos` :
@@ -480,7 +492,7 @@ pub fn decider(
         {
             av.approche = None;
             av.destination = None;
-            match valider(but, (f.roulage, f.gabarit), &mut terrains, (&pistes, &tenue), &emplacements, &pris) {
+            match valider(but, f, &mut terrains, (&pistes, &tenue), &emplacements, &pris) {
                 Validation::Attente => attend_les_tiles = true,
                 Validation::Refus(r) => {
                     info!("avion {} : ordre de se poser refusé, {r}", a.numero);
@@ -492,9 +504,7 @@ pub fn decider(
         match v.phase {
             PhaseVol::Pose => {
                 let veut_voler = match o {
-                    OrdreVol::Poser { but } => {
-                        v.pos.distance(but) > DEJA_LA && av.destination.is_some_and(|(b, _)| b == but)
-                    }
+                    OrdreVol::Poser { but } => va_se_poser(&av, v.pos, but, &emplacements),
                     OrdreVol::Patrouiller { .. } => reservoir.0 > t.reservoir * RESERVE,
                     // Celui qui écope part vide : il fera son plein en route.
                     OrdreVol::Frapper { .. } => {
@@ -809,7 +819,7 @@ fn au_sol(
         // lui, il part quand même vers sa piste.
         (Some(e), None) => {
             let x = emplacements.iter().find(|x| x.numero == e);
-            av.demande = x.map(|x| x.piste).or(av.base_piste).filter(|_| veut_voler).map(|piste| Demande {
+            av.demande = piste_ici(av, emplacements).filter(|_| veut_voler).map(|piste| Demande {
                 piste,
                 depuis: av.demande.map_or(tick, |d| d.depuis),
                 atterrissage: false,

@@ -1407,7 +1407,7 @@ pub struct Aeronef {
     /// hors du hash d'état.
     #[serde(default)]
     pub modele: Option<String>,
-    /// Avion : il décolle et atterrit sur une piste en dur, et ne tient pas en l'air sur place.
+    /// Avion : il décolle et atterrit sur une piste, et ne tient pas en l'air sur place.
     #[serde(default)]
     pub voilure_fixe: Option<VoilureFixe>,
     /// Chargements d'armement possibles (presets), le premier au départ ; aucun par défaut.
@@ -1501,6 +1501,9 @@ pub struct VoilureFixe {
     /// par défaut.
     #[serde(default)]
     pub embarque: bool,
+    /// Il se pose aussi sur une piste sommaire, que bâtit le génie (B-07) ; non par défaut : en dur seulement.
+    #[serde(default)]
+    pub sommaire: bool,
 }
 
 impl VoilureFixe {
@@ -1513,6 +1516,7 @@ impl VoilureFixe {
             vitesse_roulage: (self.vitesse_roulage / 3.6) as f32,
             gabarit: super::gabarit(self.gabarit),
             embarque: self.embarque,
+            sommaire: self.sommaire,
         }
     }
 }

@@ -654,7 +654,7 @@
           "minimum": 0.1
         },
         "voilure_fixe": {
-          "description": "Avion : il décolle et atterrit sur une piste en dur, et ne tient pas en l'air sur place.",
+          "description": "Avion : il décolle et atterrit sur une piste, et ne tient pas en l'air sur place.",
           "anyOf": [
             {
               "$ref": "#/$defs/VoilureFixe"
@@ -1831,6 +1831,17 @@
             }
           ]
         },
+        "piste": {
+          "description": "Tronçon de piste sommaire (B-07) : bout à bout, ils font une piste ; `longueur` est dans son axe. Un seul niveau,\nfranchissable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PisteBatie"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "pont": {
           "description": "Pont du génie (A-08) : il se pose par-dessus l'eau, et on le franchit (`franchissable`) ; un seul\nniveau.",
           "anyOf": [
@@ -2485,7 +2496,7 @@
           "$ref": "#/$defs/GabaritAvion"
         },
         "portee": {
-          "description": "Distance à l'axe d'une piste en dur sous laquelle il s'y rattache, à la pose (m) ;\nau-delà de toute piste, la pose est refusée.",
+          "description": "Distance à l'axe d'une piste en dur sous laquelle il s'y rattache, à la pose (m) ; sans elle, un\nemplacement de gros porteur se rattache à une piste sommaire. Au-delà de toute piste, la pose est refusée.",
           "type": "number",
           "format": "double",
           "maximum": 5000.0,
@@ -4765,6 +4776,11 @@
           "maximum": 1000,
           "minimum": 0
         },
+        "porte": {
+          "description": "Porte (point de contrôle) : elle arrête les zombies, mais les unités et les véhicules la passent, et elle ne\ncoupe pas la route. Un seul niveau, sans `traversee` ; non par défaut.",
+          "type": "boolean",
+          "default": false
+        },
         "traversee": {
           "description": "Facteur de vitesse d'un zombie qui la traverse (barbelés) ; sans lui, elle l'arrête tant que\nle tas de zombies et de corps à son pied est trop bas.",
           "type": [
@@ -5123,6 +5139,13 @@
           "maximum": 100.0,
           "minimum": 0.0
         },
+        "faim_cuisine": {
+          "description": "Faim à laquelle une personne logée demande un repas chaud ; sous `seuil_vivres`, il passe avant la ration.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
         "faim_par_heure": {
           "description": "Faim gagnée par heure.",
           "type": "number",
@@ -5286,6 +5309,13 @@
         },
         "moral_perte_civil": {
           "description": "Moral perdu à la mort d'un civil à portée (`rayon_pertes`) ; pas plus, d'un coup, que pour un ami.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "moral_repas_chaud": {
+          "description": "Moral que rend un repas chaud.",
           "type": "number",
           "format": "double",
           "maximum": 1.0,
@@ -5667,6 +5697,7 @@
       "required": [
         "faim_par_heure",
         "soif_par_heure",
+        "faim_cuisine",
         "seuil_vivres",
         "eau_par_prise",
         "fatigue_marche_par_heure",
@@ -5675,6 +5706,7 @@
         "fatigue_combat_par_heure",
         "repos_par_heure",
         "moral_repos_par_heure",
+        "moral_repas_chaud",
         "moral_chef_par_heure",
         "moral_combat_par_heure",
         "moral_besoins_par_heure",
@@ -6000,6 +6032,23 @@
         "bas",
         "fond",
         "teinte"
+      ]
+    },
+    "PisteBatie": {
+      "description": "Ce qu'un tronçon de piste sommaire a de plus qu'une autre construction (B-07).",
+      "type": "object",
+      "properties": {
+        "denivele": {
+          "description": "Dénivelé (m) du relief sous son emprise, au plus : au-delà, la pose est refusée.",
+          "type": "number",
+          "format": "double",
+          "maximum": 20.0,
+          "minimum": 0.1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "denivele"
       ]
     },
     "Plan": {
@@ -8023,6 +8072,11 @@
           "format": "double",
           "maximum": 5000.0,
           "minimum": 10.0
+        },
+        "sommaire": {
+          "description": "Il se pose aussi sur une piste sommaire, que bâtit le génie (B-07) ; non par défaut : en dur seulement.",
+          "type": "boolean",
+          "default": false
         },
         "virage": {
           "description": "Taux de virage (degrés par seconde).",

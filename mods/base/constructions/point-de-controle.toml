@@ -1,0 +1,28 @@
+#:schema ../../../schema/objet.schema.json
+# Point de contrôle (CONSTRUCTIONS.md, logistique et soutien) : une barrière, une herse et une guérite, la porte d'une
+# enceinte. Unités et véhicules la passent, les zombies non. Bâti par les sapeurs. Dimensions : celles du modèle, la
+# barrière dans la longueur ; coût, durée et solidité : hypothèses (D-06).
+[construction]
+categorie = "soutien"
+longueur = 8.0
+largeur = 4.0
+# Celle de la barrière : on voit et on tire par-dessus.
+hauteur = 1.1
+cout = { "acier" = 300.0, "sacs-de-sable" = 60.0 }
+batisseurs = ["sapeur"]
+batisseurs_min = 2
+# min.
+duree = 8.0
+modele = "point-de-controle"
+
+# Une barrière de bois et de tôle : le point faible d'une enceinte.
+# Points : secondes de coups d'un zombie ; seuils : psi, la moitié de la barre de vie, puis le tout.
+# Hypothèses (D-06).
+[construction.solidite]
+points = 2400.0
+seuils = [2.0, 6.0]
+
+# Moins dure que les murs qui l'encadrent : c'est là qu'une horde vient pousser.
+[construction.obstacle]
+cout = 15
+porte = true
