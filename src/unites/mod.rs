@@ -89,6 +89,7 @@ pub mod evitement;
 pub mod explosions;
 pub mod flammes;
 mod instantane;
+mod instruction;
 mod lances;
 pub mod manutention;
 pub mod maree;
@@ -100,7 +101,7 @@ pub mod travail;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{Colis, IdRessource, Remise, TypeConstruction};
+use beta1_common::catalogue::{Colis, IdFormation, IdRessource, Remise, TypeConstruction};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, Destination};
 
@@ -118,6 +119,7 @@ use beta1_common::catalogue::MAX_MUNITIONS_ARME as MAX_MUNITIONS;
 pub use colonne::{Colonne, Gabarit, ProchaineColonne};
 pub use combat::{Abattu, CoupsEnVol, Feu, TirEffectue, Tirs};
 pub use depannage::{Attelages, EtapeDepannage};
+pub use instruction::{Camps, Eleve, FinInstruction, Instruites, Promotion, Sorties, garnison, part_faite};
 pub use recrues::{Recrue, Recrutee};
 pub use trajet::{DELAI_CHEMIN, MAX_LANCEMENTS, Planifications, Trajet};
 
@@ -272,6 +274,12 @@ pub enum Ordre {
         /// Tick de l'ordre, puis du déchargement en cours : il distingue un déchargement d'un autre.
         depuis: u64,
     },
+    /// S'instruire dans le camp où elle est, pour devenir membre d'une formation (G-06, A-18,
+    /// [`instruction`]).
+    Instruire {
+        /// Modèle de la formation.
+        modele: IdFormation,
+    },
     /// Ordre permanent (D-03, 2026-12-13) : approvisionner les chantiers d'une zone.
     Approvisionner {
         /// Centre de la zone.
@@ -417,7 +425,7 @@ impl Ordre {
     /// Point visé par l'ordre, s'il en a un.
     pub fn but(&self) -> Option<Pos> {
         match *self {
-            Ordre::Tenir | Ordre::MissionDeFeu { .. } => None,
+            Ordre::Tenir | Ordre::MissionDeFeu { .. } | Ordre::Instruire { .. } => None,
             Ordre::Rejoindre { but } | Ordre::Embarquer { but, .. } | Ordre::Entrer { but, .. } => Some(but),
             Ordre::Batir { but, .. } | Ordre::Decontaminer { but, .. } | Ordre::Eteindre { but, .. } => but,
             Ordre::Charger { etape: Etape::VersA | Etape::VersB, but, .. } => but,
@@ -527,6 +535,7 @@ impl Plugin for UnitesPlugin {
         flammes::brancher(app);
         lances::brancher(app);
         recrues::brancher(app);
+        instruction::brancher(app);
         // Les groupes à déployer viennent de l'organigramme du départ (posé par l'`App`).
         app.init_resource::<GroupesEnAttente>()
             .init_resource::<ProchaineUnite>()
@@ -612,7 +621,7 @@ impl Plugin for UnitesPlugin {
             .add_systems(FixedUpdate, zombifier.in_set(Phase::Nettoyage).in_set(Pertes))
             .add_systems(
                 FixedUpdate,
-                (deceder, reaffecter)
+                (deceder, reaffecter, instruction::promouvoir)
                     .chain()
                     .in_set(Phase::Nettoyage)
                     .in_set(Deceder)
@@ -627,6 +636,10 @@ impl Plugin for UnitesPlugin {
                     .in_set(Embarquements)
                     .after(Deceder),
             );
+    }
+
+    fn finish(&self, app: &mut App) {
+        instruction::reperer(app);
     }
 }
 
@@ -999,6 +1012,8 @@ fn appliquer_ordres(
                 | Consigne::Eteindre { .. }
                 | Consigne::Installer { .. }
                 | Consigne::Mobiliser { .. }
+                // Le camp en juge ([`instruction`]).
+                | Consigne::Instruire { .. }
                 | Consigne::Armer { .. } => continue,
             };
             let (e, _, ordre, dedans, _) = &mut liste[k];
@@ -1499,12 +1514,17 @@ fn reaffecter(
     for r in lus.read() {
         let Some((e, mut u, m)) = unites.iter_mut().find(|(_, u, _)| u.numero == r.unite) else { continue };
         u.genre = r.genre;
-        let Some(t) = catalogue.unite(r.genre) else { continue };
-        if t.armes.is_empty() {
-            commands.entity(e).remove::<Feu>();
-        } else {
-            commands.entity(e).insert(Feu::new(t.armes.iter().map(|_| [0; MAX_MUNITIONS]), m.map_or(0.0, |m| m.cap)));
-        }
+        armer(&catalogue, &mut commands, e, r.genre, m.map_or(0.0, |m| m.cap));
+    }
+}
+
+/// Les armes d'une unité qui change de type : celles du nouveau, sans munitions.
+fn armer(catalogue: &Catalogue, commands: &mut Commands, e: Entity, genre: IdUnite, cap: f32) {
+    let Some(t) = catalogue.unite(genre) else { return };
+    if t.armes.is_empty() {
+        commands.entity(e).remove::<Feu>();
+    } else {
+        commands.entity(e).insert(Feu::new(t.armes.iter().map(|_| [0; MAX_MUNITIONS]), cap));
     }
 }
 

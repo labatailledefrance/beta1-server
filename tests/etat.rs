@@ -34,6 +34,7 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "sante::HopitauxFixes",
     "tiles::Donnees",
     "tiles::TilesDuScenario",
+    "unites::instruction::Camps",
     "zombies::Degages",
     // Horloge du serveur : tick et heure de départ dans l'en-tête, cadence mesurée.
     "app::Cadence",

@@ -140,6 +140,10 @@ impl Sauver for Ordre {
                 but.ecrire(w);
                 depuis.ecrire(w);
             }
+            Ordre::Instruire { modele } => {
+                w.u8(15);
+                modele.ecrire(w);
+            }
             Ordre::Eteindre { zone, but } => {
                 w.u8(14);
                 zone.ecrire(w);
@@ -200,6 +204,7 @@ impl Sauver for Ordre {
                 depuis: Sauver::lire(r)?,
             },
             14 => Ordre::Eteindre { zone: Sauver::lire(r)?, but: Sauver::lire(r)? },
+            15 => Ordre::Instruire { modele: Sauver::lire(r)? },
             13 => Ordre::Depanner {
                 vehicule: Sauver::lire(r)?,
                 etape: Sauver::lire(r)?,

@@ -1,15 +1,46 @@
-//! Formations levées en cours de partie parmi les colons (A-18) : le modèle du catalogue et ses subordonnées
-//! entrent dans l'organigramme, avec pour consigne de se rassembler au point de l'ordre ; chaque colon levé
-//! ([`Leves`]) y prend une place, et devient une unité ([`Recrue`]). Les unités prennent la consigne de leur
-//! formation en arrivant ([`Recrutee`](crate::unites::Recrutee)), comme celles qu'un navire met à terre.
+//! Formations créées en cours de partie : levées parmi les colons (A-18), ou faites d'unités sorties
+//! d'instruction (G-06). Le modèle du catalogue et ses subordonnées entrent dans l'organigramme, avec pour
+//! consigne de se rassembler au point demandé ; chaque colon levé ([`Leves`]) y prend une place et devient
+//! une unité ([`Recrue`]), chaque unité instruite ([`Instruites`]) y prend la sienne ([`Promotion`]). Elles
+//! prennent la consigne de leur formation en y arrivant ([`Recrutee`](crate::unites::Recrutee)), comme celles
+//! qu'un navire met à terre.
 
 use bevy::prelude::*;
+
+use beta1_common::catalogue::{IdFormation, IdUnite};
+use beta1_common::geo::Pos;
 
 use super::{Membres, NORD, Organigramme, Pose};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::colons::Leves;
-use crate::unites::Recrue;
+use crate::unites::{Instruites, Promotion, Recrue};
+
+/// Une place dans une formation : son numéro, le rang parmi ses membres directs, le type d'unité.
+type Place = (u32, u16, IdUnite);
+
+/// Crée la formation `modele` et ses subordonnées, rassemblées en `zone` : son numéro, et leurs places dans
+/// l'ordre de commandement.
+fn creer(
+    organigramme: &mut Organigramme,
+    catalogue: &Catalogue,
+    modele: IdFormation,
+    zone: Pos,
+    tick: u64,
+) -> Option<(u32, Vec<Place>)> {
+    let pose = Pose { regiment: None, navire: None, rayon: 0.0, cap: NORD };
+    let mut groupes = Vec::new();
+    let n = organigramme.poser(catalogue, &mut groupes, modele, zone, None, 0, &pose)?;
+    // Le dispositif ne place que les formations qui ont des unités : leurs places, avant leurs numéros.
+    let rangs = |k: usize| (0..k as u16).map(|rang| (rang, u32::MAX)).collect();
+    let membres: Membres = groupes.iter().map(|(f, g)| (*f, rangs(g.membres.len()))).collect();
+    organigramme.repartir(n, zone, NORD, tick, &membres, &mut Vec::new());
+    let places = groupes
+        .iter()
+        .flat_map(|(f, g)| g.membres.iter().enumerate().map(|(rang, genre)| (*f, rang as u16, *genre)))
+        .collect();
+    Some((n, places))
+}
 
 /// Crée les formations levées à ce tick, dans l'ordre des levées.
 pub(super) fn lever(
@@ -19,17 +50,8 @@ pub(super) fn lever(
     mut recrues: MessageWriter<Recrue>,
 ) {
     for l in leves.read() {
-        let pose = Pose { regiment: None, navire: None, rayon: 0.0, cap: NORD };
-        let mut groupes = Vec::new();
-        let Some(n) = organigramme.poser(&catalogue, &mut groupes, l.modele, l.zone, None, 0, &pose) else { continue };
-        // Le dispositif ne place que les formations qui ont des unités : leurs places, avant leurs numéros.
-        let rangs = |k: usize| (0..k as u16).map(|rang| (rang, u32::MAX)).collect();
-        let membres: Membres = groupes.iter().map(|(f, g)| (*f, rangs(g.membres.len()))).collect();
-        organigramme.repartir(n, l.zone, NORD, tick.0, &membres, &mut Vec::new());
-        let places = groupes
-            .iter()
-            .flat_map(|(f, g)| g.membres.iter().enumerate().map(|(rang, genre)| (*f, rang as u16, *genre)));
-        recrues.write_batch(places.zip(&l.recrues).map(|((formation, rang, genre), c)| Recrue {
+        let Some((n, places)) = creer(&mut organigramme, &catalogue, l.modele, l.zone, tick.0) else { continue };
+        recrues.write_batch(places.into_iter().zip(&l.recrues).map(|((formation, rang, genre), c)| Recrue {
             genre,
             formation,
             rang,
@@ -39,5 +61,23 @@ pub(super) fn lever(
             equipement: c.equipement,
         }));
         info!("formation {n} levée : {} colons mobilisés", l.recrues.len());
+    }
+}
+
+/// Crée les formations sorties d'instruction à ce tick : leurs unités quittent celle d'avant, et les ordres
+/// qu'elles avaient reçus pour elles.
+pub(super) fn rassembler(
+    (tick, catalogue): (Res<Tick>, Res<Catalogue>),
+    mut instruites: MessageReader<Instruites>,
+    mut organigramme: ResMut<Organigramme>,
+    mut promotions: MessageWriter<Promotion>,
+) {
+    for i in instruites.read() {
+        let Some((n, places)) = creer(&mut organigramme, &catalogue, i.modele, i.zone, tick.0) else { continue };
+        for ((formation, rang, genre), &unite) in places.into_iter().zip(&i.unites) {
+            organigramme.propres.remove(&unite);
+            promotions.write(Promotion { unite, genre, formation, rang });
+        }
+        info!("formation {n} instruite : {} unités", i.unites.len());
     }
 }

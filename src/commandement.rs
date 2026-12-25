@@ -55,7 +55,7 @@ use beta1_common::protocol::{Consigne, FormationVue, Plages};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
-use crate::unites::{ABord, Mobile, OrdreJoueur, ReceptionOrdres, Unite};
+use crate::unites::{ABord, Deceder, FinInstruction, Mobile, OrdreJoueur, ReceptionOrdres, Unite};
 
 mod levees;
 pub mod parcours;
@@ -179,8 +179,8 @@ pub struct Organigramme {
     pub prochaine: u32,
     /// Unités à l'ordre propre : leur chef ne le remplace pas.
     pub propres: BTreeSet<u32>,
-    /// Unités mises à terre par un navire (G-06) ou levées parmi les colons (A-18) au tick d'avant, qui
-    /// prendront la consigne de leur formation : ici, et pas dans un message, pour survivre à un instantané.
+    /// Unités mises à terre par un navire (G-06), levées parmi les colons ou instruites (A-18) au tick d'avant,
+    /// qui prendront la consigne de leur formation : ici, et pas dans un message, pour survivre à un instantané.
     pub arrivees: BTreeSet<u32>,
 }
 
@@ -218,6 +218,7 @@ pub fn durable(c: &Consigne) -> bool {
         | Consigne::Deteler
         | Consigne::Installer { .. }
         | Consigne::Mobiliser { .. }
+        | Consigne::Instruire { .. }
         | Consigne::Armer { .. } => false,
     }
 }
@@ -695,9 +696,12 @@ impl Plugin for CommandementPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                levees::lever.in_set(Phase::Entrees).after(ReceptionOrdres).after(crate::colons::Mobilisation),
+                (levees::lever.after(crate::colons::Mobilisation), levees::rassembler.after(FinInstruction))
+                    .chain()
+                    .in_set(Phase::Entrees)
+                    .after(ReceptionOrdres),
             )
-            .add_systems(FixedUpdate, noter_arrivees.in_set(Phase::Nettoyage))
+            .add_systems(FixedUpdate, noter_arrivees.in_set(Phase::Nettoyage).after(Deceder))
             .add_systems(FixedUpdate, voir.in_set(Phase::Sortie).in_set(VueSet).run_if(seconde_de_vue))
             .add_systems(FixedUpdate, parcours::montrer.in_set(Phase::Sortie).in_set(VueSet));
     }

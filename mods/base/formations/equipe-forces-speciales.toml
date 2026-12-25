@@ -1,0 +1,29 @@
+#:schema ../../../schema/objet.schema.json
+# Équipe de forces spéciales à pied (D-01) : le groupe sans ses véhicules, tel qu'il sort d'un camp
+# d'entraînement (G-06).
+[formation]
+echelon = "equipe"
+membres = [
+  "forces-speciales",
+  "forces-speciales",
+  "forces-speciales",
+  "forces-speciales",
+  "forces-speciales",
+  "forces-speciales",
+]
+numerotee = false
+
+# Des combattants aguerris, pas des recrues : environ cent cinquante zombies abattus, ou l'équivalent en
+# heures de combat (A-18). Cinq jours. Hypothèses (D-06).
+[formation.instruction]
+duree = 120.0
+experience = 0.3
+depuis = [
+  "chef-de-groupe",
+  "fusilier",
+  "grenadier-antichar",
+  "mitrailleur",
+  "sapeur",
+  "tireur-de-precision",
+  "tireur-elite",
+]

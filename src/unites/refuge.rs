@@ -42,8 +42,10 @@ impl Tenue {
             return None;
         }
         match *ordre {
-            // Celle qui arrose le feu, sur place, n'est pas en route.
-            Ordre::Tenir | Ordre::Eteindre { but: None, .. } => Some(Tenue { sans_chemin: None }),
+            // Celle qui arrose le feu ou s'instruit, sur place, n'est pas en route.
+            Ordre::Tenir | Ordre::Eteindre { but: None, .. } | Ordre::Instruire { .. } => {
+                Some(Tenue { sans_chemin: None })
+            }
             Ordre::Rejoindre { but } => {
                 trajet_fini(trajet, but).then_some(Tenue { sans_chemin: trajet.echec.then_some(but) })
             }

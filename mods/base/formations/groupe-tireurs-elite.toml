@@ -5,3 +5,15 @@
 echelon = "groupe"
 membres = ["chef-de-groupe", "tireur-elite", "tireur-elite", "fusilier", "fusilier"]
 numerotee = false
+
+# Des fantassins qui ont déjà combattu (G-06, A-18), en deux jours : hypothèses (D-06).
+[formation.instruction]
+duree = 48.0
+experience = 0.1
+depuis = [
+  "chef-de-groupe",
+  "fusilier",
+  "grenadier-antichar",
+  "mitrailleur",
+  "tireur-de-precision",
+]

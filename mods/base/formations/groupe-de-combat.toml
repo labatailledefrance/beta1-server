@@ -15,3 +15,8 @@ membres = [
   "fusilier",
   "fusilier",
 ]
+
+# Des miliciens qui deviennent fantassins (G-06, A-18), en un jour : hypothèse (D-06).
+[formation.instruction]
+duree = 24.0
+depuis = ["milicien"]

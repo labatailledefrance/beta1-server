@@ -1,0 +1,20 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe de sapeurs à pied (D-01) : le groupe du génie sans son véhicule, tel qu'il sort d'un camp
+# d'entraînement (G-06).
+[formation]
+echelon = "groupe"
+membres = [
+  "chef-de-groupe",
+  "sapeur",
+  "sapeur",
+  "sapeur",
+  "sapeur",
+  "sapeur",
+  "sapeur",
+  "sapeur",
+]
+
+# Des colons mobilisés, surtout des ouvriers : le métier est déjà là. Durée : hypothèse (D-06).
+[formation.instruction]
+duree = 24.0
+depuis = ["milicien", "ouvrier"]

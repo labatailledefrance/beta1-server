@@ -379,11 +379,11 @@ pub fn marees_cote(racine: &Path, amplitudes: &[(TileId, u16)]) {
         .unwrap();
 }
 
-/// Écrit `lieux.bin` : des lieux d'une même catégorie.
-pub fn ecrire_lieux(racine: &Path, categorie: &str, positions: &[Pos]) {
+/// Écrit `lieux.bin` : des lieux d'une même catégorie, avec leur nom.
+pub fn ecrire_lieux(racine: &Path, categorie: &str, noms: &[(&str, Pos)]) {
     let categorie = CATEGORIES.iter().position(|c| *c == categorie).unwrap() as u8;
-    let lieu = |(k, &pos): (usize, &Pos)| Lieu { categorie, pos, nom: format!("Lieu {k}") };
-    let lieux = Lieux::new(positions.iter().enumerate().map(lieu).collect()).unwrap();
+    let lieu = |&(nom, pos): &(&str, Pos)| Lieu { categorie, pos, nom: nom.into() };
+    let lieux = Lieux::new(noms.iter().map(lieu).collect()).unwrap();
     let b = lieux.encode(|x| compress_to_vec(x, CompressionLevel::Fastest));
     std::fs::write(racine.join("lieux.bin"), b).unwrap();
 }

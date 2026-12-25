@@ -369,6 +369,7 @@ fn tache(o: &Ordre) -> Tache {
         Ordre::Emballer { .. } => Tache::Emballer,
         Ordre::Transvaser { .. } => Tache::Transvaser,
         Ordre::Eteindre { .. } => Tache::Eteindre,
+        Ordre::Instruire { .. } => Tache::Instruire,
         Ordre::Depanner { .. } => Tache::Depanner,
     }
 }
