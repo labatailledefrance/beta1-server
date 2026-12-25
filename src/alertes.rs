@@ -28,6 +28,9 @@
 //! **Colonie menacée, colonie affamée** (A-15) : une alerte par commune, dont le numéro est le code :
 //! des zombies dans la tile d'un logement ou à côté ; des colons qui manquent de vivres ou d'eau.
 //!
+//! **Poche à bout** (A-10) : une poche de survivants dont le stock ne dure plus que `preavis` ; le numéro est
+//! son rang dans le scénario.
+//!
 //! **Vote ouvert, explosion nucléaire, pont détruit** (H-04, G-05, B-05) : le vote jusqu'à sa
 //! clôture, les deux autres [`NOUVELLE`] après l'événement.
 //!
@@ -48,7 +51,7 @@ use beta1_common::protocol::{AlerteVue, C_BLOQUE, Demande, EtatVote, GenreAlerte
 use crate::aeronefs::Aeronef;
 use crate::aeronefs::Vol;
 use crate::aeronefs::avion::Avion;
-use crate::app::{Phase, Tick};
+use crate::app::{Phase, Tick, ticks_de};
 use crate::catalogue::Catalogue;
 use crate::colonisation::Menaces;
 use crate::colons::Colonies;
@@ -57,6 +60,7 @@ use crate::constructions::vie::Detruites;
 use crate::dissuasion::Votes;
 use crate::explosions::Nucleaires;
 use crate::logistique::Depot;
+use crate::poches::Poches;
 use crate::routes::Routes;
 use crate::routes::ponts::{Ponts, milieu, remettre};
 use crate::sante::{Blessure, Sante};
@@ -254,9 +258,9 @@ fn ranger(toutes: &mut Vec<AlerteVue>) {
 fn relever(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
     (unites, avaries, surprises, flammes): (Query<EtatAlerte>, Res<Avaries>, Res<Surprises>, Res<Flammes>),
-    avions: Query<(&Aeronef, &Vol, &Avion)>,
-    (constructions, detruites): (Query<&Construction>, Res<Detruites>),
-    (depots, ordres, colonies, menaces): (Query<&Depot>, Query<&Ordre>, Res<Colonies>, Res<Menaces>),
+    (constructions, detruites, depots): (Query<&Construction>, Res<Detruites>, Query<&Depot>),
+    (avions, ordres): (Query<(&Aeronef, &Vol, &Avion)>, Query<&Ordre>),
+    (colonies, menaces, poches): (Res<Colonies>, Res<Menaces>, Res<Poches>),
     (votes, nucleaires, ponts, routes): (Res<Votes>, Res<Nucleaires>, Res<Ponts>, Res<Routes>),
     mut alertes: ResMut<Alertes>,
 ) {
@@ -275,6 +279,8 @@ fn relever(
     faits.extend(des_fosses(&depots, &ordres));
     faits.extend(menaces.0.iter().map(|(commune, p)| (*commune, GenreAlerte::ColonieMenacee, *p)));
     faits.extend(colonies.penuries(tick.0).map(|(commune, p)| (commune, GenreAlerte::ColonieAffamee, p)));
+    let preavis = catalogue.colons().map_or(0, |c| ticks_de(c.preavis));
+    faits.extend(poches.a_bout(tick.0, preavis).map(|(rang, p)| (rang, GenreAlerte::PocheABout, p)));
     faits.extend(nouvelles(tick.0, &votes, &nucleaires, &ponts, &routes));
     let avant = &alertes.liste;
     let vue = |(unite, genre, pos): Fait| match avant.binary_search_by_key(&(unite, genre), |a| (a.unite, a.genre)) {

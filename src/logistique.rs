@@ -63,7 +63,7 @@ pub const RAYON_MOBILE: f32 = 25.0;
 /// Rayon d'un dépôt au sol (m).
 pub const RAYON_SOL: f32 = 15.0;
 /// Les stocks débarqués d'une même grève se rassemblent à cette portée (m).
-const PORTEE_GREVE: f32 = 100.0;
+pub const PORTEE_GREVE: f32 = 100.0;
 /// Sous cette vitesse lissée, un véhicule est à l'arrêt (m/s).
 const ARRET: f32 = 0.2;
 /// Quantité sous laquelle un lot est vide.
@@ -346,9 +346,26 @@ pub struct EtapeFinie {
     pub depuis: u64,
 }
 
+/// Des stocks laissés à terre (phases Entrees et Logistique, avant [`MisesAuSol`]) : débarqués sur la grève
+/// par une navette, rendus par un démontage, restes d'une poche de survivants. La logistique en fait un dépôt
+/// au sol.
+#[derive(Message, Debug, Clone, PartialEq)]
+pub struct StocksATerre {
+    /// Où.
+    pub pos: Pos,
+    /// Ils s'ajoutent au dépôt au sol le plus proche à moins de cette distance (m), s'il y en a un.
+    pub portee: f32,
+    /// (ressource, quantité), ressources strictement croissantes.
+    pub stocks: Vec<(IdRessource, f32)>,
+}
+
 /// Service des demandes : les demandeurs se rangent avant, les livraisons se lisent après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Service;
+
+/// Les stocks laissés à terre deviennent des dépôts au sol : qui en laisse se range avant.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MisesAuSol;
 
 /// Plugin de la logistique.
 pub struct LogistiquePlugin;
@@ -406,6 +423,7 @@ impl Plugin for LogistiquePlugin {
             .add_message::<Livraison>()
             .add_message::<Rendu>()
             .add_message::<Repris>()
+            .add_message::<StocksATerre>()
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
             .add_systems(
                 FixedUpdate,
@@ -425,18 +443,12 @@ impl Plugin for LogistiquePlugin {
                 FixedUpdate,
                 deposer_corps.in_set(Phase::Logistique).after(emballage::transvaser).after(crate::corps::Ramassage),
             )
-            .add_systems(
-                FixedUpdate,
-                (deposer_fret.after(reprendre_mairies), deposer_a_terre.after(crate::navires::Debarquements))
-                    .chain()
-                    .in_set(Phase::Logistique)
-                    .before(Service),
-            )
+            .add_systems(FixedUpdate, deposer_fret.in_set(Phase::Logistique).after(reprendre_mairies).before(Service))
             .init_resource::<Incineres>()
             .add_systems(
                 FixedUpdate,
                 (
-                    batis::poser_materiaux,
+                    deposer_a_terre.in_set(MisesAuSol),
                     traitement::apporter_corps,
                     traitement::decharger_corps,
                     batis::fermer_depots,
@@ -446,6 +458,7 @@ impl Plugin for LogistiquePlugin {
                     .chain()
                     .in_set(Phase::Logistique)
                     .after(deposer_corps)
+                    .after(crate::navires::Debarquements)
                     .after(crate::constructions::Travaux),
             )
             .add_systems(FixedUpdate, retirer_vides.in_set(Phase::Nettoyage));
@@ -1061,10 +1074,11 @@ fn deposer_fret(
     }
 }
 
-/// Les stocks débarqués par une navette (G-06) vont au dépôt au sol le plus proche à moins de
-/// [`PORTEE_GREVE`], ou en ouvrent un.
+/// Les stocks laissés à terre ([`StocksATerre`]) vont chacun au dépôt au sol le plus proche, à leur portée,
+/// jamais sur un tas de corps ; sinon, ils en ouvrent un.
 fn deposer_a_terre(
-    mut lus: MessageReader<crate::navires::StocksATerre>,
+    catalogue: Res<Catalogue>,
+    mut lus: MessageReader<StocksATerre>,
     mut prochain: ResMut<ProchainDepot>,
     mut depots: Query<&mut Depot>,
     mut commands: Commands,
@@ -1072,44 +1086,31 @@ fn deposer_a_terre(
     if lus.is_empty() {
         return;
     }
-    let apports = lus.read().map(|x| (x.pos, x.stocks.as_slice()));
-    let nouveaux = laisser_au_sol(apports, PORTEE_GREVE, None, &mut depots, &mut prochain);
-    commands.spawn_batch(nouveaux);
-}
-
-/// Laisse au sol des stocks, chacun en un point : ils vont au dépôt au sol le plus proche à moins
-/// de `portee`, jamais sur un tas de `corps`, ou dans un nouveau, à poser.
-fn laisser_au_sol<'a>(
-    apports: impl Iterator<Item = (Pos, &'a [(IdRessource, f32)])>,
-    portee: f32,
-    corps: Option<IdRessource>,
-    depots: &mut Query<&mut Depot>,
-    prochain: &mut ProchainDepot,
-) -> Vec<Depot> {
+    let corps = catalogue.sante().map(|s| s.corps);
     let mut liste: Vec<Mut<Depot>> =
         depots.iter_mut().filter(|d| d.sol && corps.is_none_or(|r| d.quantite(r) <= 0.0)).collect();
     liste.sort_by_key(|d| d.numero);
     let mut nouveaux: Vec<Depot> = Vec::new();
-    for (pos, stocks) in apports {
+    for x in lus.read() {
         let proche = liste
             .iter_mut()
             .map(|d| &mut **d)
             .chain(nouveaux.iter_mut())
-            .map(|d| (d.pos.distance(pos), d))
-            .filter(|(m, _)| *m <= portee)
+            .map(|d| (d.pos.distance(x.pos), d))
+            .filter(|(m, _)| *m <= x.portee)
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.numero.cmp(&b.1.numero)));
         if let Some((_, d)) = proche {
-            for &(r, q) in stocks {
+            for &(r, q) in &x.stocks {
                 d.ajouter(r, q);
             }
             continue;
         }
         let numero = prochain.0;
         prochain.0 += 1;
-        info!("dépôt au sol {numero} ouvert en ({}, {})", pos.tile.ix, pos.tile.iy);
-        nouveaux.push(Depot::au_sol(numero, pos, stocks.to_vec()));
+        info!("dépôt au sol {numero} ouvert en ({}, {})", x.pos.tile.ix, x.pos.tile.iy);
+        nouveaux.push(Depot::au_sol(numero, x.pos, x.stocks.clone()));
     }
-    nouveaux
+    commands.spawn_batch(nouveaux);
 }
 
 /// Les dépôts au sol vides disparaissent.

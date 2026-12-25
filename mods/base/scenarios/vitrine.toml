@@ -3351,3 +3351,10 @@ x = 565900.0
 y = 6625700.0
 rayon = 50.0
 stocks = { "gazole-routier" = 2000.0 }
+
+# La FOB Ouessant sur la carte (C-02).
+[[scenario.fob]]
+zone = "LAMB93"
+x = 102451.0
+y = 6847997.0
+nom = "FOB Ouessant"

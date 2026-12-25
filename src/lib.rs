@@ -62,6 +62,7 @@ pub mod meteo;
 pub mod navettes;
 pub mod navigation;
 pub mod navires;
+pub mod poches;
 #[cfg(feature = "profilage")]
 pub mod profilage;
 pub mod reseau;

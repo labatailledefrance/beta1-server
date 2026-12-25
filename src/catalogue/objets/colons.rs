@@ -26,6 +26,10 @@ parametres! {
         detour: [1.0, 5.0],
         /// Ce que la faim ou la soif, à son comble, ajoute au risque de tomber malade, et d'en mourir.
         privation: [0.0, 1000.0],
+        /// Distance où une unité secourt une poche de survivants, d'elle à leur porte (m).
+        secours: [1.0, 300.0],
+        /// Une poche alerte quand son stock ne dure plus que cela (s).
+        preavis: [0.0, 2592000.0],
     }
 }
 
@@ -54,6 +58,8 @@ impl Colons {
             marche: p.marche as f32,
             detour: p.detour as f32,
             privation: p.privation as f32,
+            secours: p.secours as f32,
+            preavis: p.preavis as f32,
         }
     }
 }

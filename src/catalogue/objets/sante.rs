@@ -60,6 +60,8 @@ parametres_sante! {
     seuil_besoins: [0.0, 1.0],
     /// Moral perdu à la mort d'un ami à portée.
     moral_perte_ami: [0.0, 1.0],
+    /// Moral perdu à la mort d'un civil à portée (`rayon_pertes`) ; pas plus, d'un coup, que pour un ami.
+    moral_perte_civil: [0.0, 1.0],
     /// Moral perdu par le groupe à la mort de son chef.
     moral_perte_chef: [0.0, 1.0],
     /// Moral perdu par heure de manipulation des corps ; un site de traitement le multiplie.

@@ -5674,3 +5674,43 @@ nombre = 16
 nom = "Le Terrible"
 missile = "m51"
 nombre = 16
+
+# La FOB Ouessant sur la carte (C-02).
+[[scenario.fob]]
+zone = "LAMB93"
+x = 102451.0
+y = 6847997.0
+nom = "FOB Ouessant"
+
+# Poches de survivants (A-10, survivants.md) : chacune dans un bâtiment de la BD TOPO, avec de quoi tenir
+# une résistance longue (environ 90 jours) ou courte (environ 20), à 2 kg de vivres et 6 L d'eau par
+# personne et par jour. Effectifs et stocks : hypothèses, à régler en tests de jeu (D-06).
+# L'abbaye du Mont-Saint-Michel.
+[[scenario.poches]]
+zone = "LAMB93"
+x = 367764.0
+y = 6846809.0
+nom = "Mont-Saint-Michel"
+batiment = 301499771
+survivants = 300
+stocks = { "vivres-frais-et-en-vrac" = 55000.0, "eau-potable" = 165000.0, "medicaments" = 100.0, "couvertures" = 200.0 }
+
+# Le château de Chambord : ni remparts ni réserves.
+[[scenario.poches]]
+zone = "LAMB93"
+x = 588596.0
+y = 6725035.0
+nom = "Château de Chambord"
+batiment = 321896007
+survivants = 80
+stocks = { "vivres-frais-et-en-vrac" = 3400.0, "eau-potable" = 10000.0 }
+
+# Le château comtal de la Cité de Carcassonne.
+[[scenario.poches]]
+zone = "LAMB93"
+x = 648200.0
+y = 6234449.0
+nom = "Cité de Carcassonne"
+batiment = 351172417
+survivants = 250
+stocks = { "vivres-frais-et-en-vrac" = 46000.0, "eau-potable" = 138000.0, "medicaments" = 100.0, "couvertures" = 100.0 }

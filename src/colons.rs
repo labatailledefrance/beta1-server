@@ -16,12 +16,14 @@
 //! - Un bâtiment perdu (brûlé, effondré) emporte ceux qui y sont encore.
 //!
 //! D'où viennent les colons et où ils logent n'est pas décidé ici : [`crate::colonisation`] annonce les
-//! arrivées ([`Installes`]) et les déménagements ([`Demenager`]).
+//! arrivées ([`Installes`]) et les déménagements ([`Demenager`]) ; les poches de survivants
+//! ([`crate::poches`]) aussi, quand elles s'ouvrent.
 
 mod vivre;
 
 use std::collections::BTreeMap;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use beta1_common::communes::Communes;
@@ -34,8 +36,9 @@ use crate::catalogue::{Catalogue, IdZombie};
 use crate::corps::Tombe;
 use crate::etat::Inscrire;
 use crate::logistique::Service;
+use crate::sante::CivilsPerdus;
 use crate::tiles::{Donnees, autour};
-pub use vivre::Colon;
+pub use vivre::{Colon, besoins_par_heure};
 
 /// Période de l'examen d'un logement (ticks) : 10 s (P-05).
 pub const PERIODE: u64 = secondes(10);
@@ -368,7 +371,7 @@ fn installer(
     tick: Res<Tick>,
     (mut departs, mut demenagements): (MessageReader<Installes>, MessageReader<Demenager>),
     mut colonies: ResMut<Colonies>,
-    mut tombes: MessageWriter<Tombe>,
+    mut morts: Morts,
 ) {
     let t = tick.0;
     for x in departs.read() {
@@ -395,7 +398,7 @@ fn installer(
             None => match colonies.voisin(x.logement.devant()) {
                 Some(l) => l,
                 None => {
-                    tomber(&mut tombes, x.logement.devant(), x.nombre as usize);
+                    morts.mourir(x.logement.devant(), x.nombre as usize);
                     continue;
                 }
             },
@@ -407,9 +410,20 @@ fn installer(
     }
 }
 
-/// `nombre` corps tombent en `pos`.
-fn tomber(tombes: &mut MessageWriter<Tombe>, pos: Pos, nombre: usize) {
-    tombes.write(Tombe { pos, nombre: nombre.min(usize::from(u16::MAX)) as u16 });
+/// Des civils meurent : leurs corps tombent, et le moral des soldats qui sont là avec eux (A-18).
+#[derive(SystemParam)]
+pub struct Morts<'w> {
+    tombes: MessageWriter<'w, Tombe>,
+    perdus: MessageWriter<'w, CivilsPerdus>,
+}
+
+impl Morts<'_> {
+    /// `nombre` civils meurent en `pos`.
+    pub fn mourir(&mut self, pos: Pos, nombre: usize) {
+        let nombre = nombre.min(usize::from(u16::MAX)) as u16;
+        self.tombes.write(Tombe { pos, nombre });
+        self.perdus.write(CivilsPerdus { pos, nombre });
+    }
 }
 
 /// Un colon exposé est mordu : il quitte son dossier, et se relèvera au bout du délai du zombie. Lequel :
@@ -418,6 +432,7 @@ fn exposer(
     (tick, catalogue, scenario): (Res<Tick>, Res<Catalogue>, Res<ScenarioEnCours>),
     mut lus: MessageReader<ColonExpose>,
     mut colonies: ResMut<Colonies>,
+    mut perdus: MessageWriter<CivilsPerdus>,
 ) {
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     for (k, x) in lus.read().enumerate() {
@@ -431,16 +446,12 @@ fn exposer(
         let delai = catalogue.zombie(x.genre).map_or(0, |z| u64::from(z.delai_zombification));
         let mordu = Mordu { cle: x.cle, porte, genre: x.genre };
         colonies.mordus.entry(tick.0 + delai).or_default().push(mordu);
+        perdus.write(CivilsPerdus { pos: Pos { tile: x.cle.0, local: porte }, nombre: 1 });
     }
 }
 
 /// Un bâtiment perdu emporte ses colons, mordus compris : leurs corps sont devant la porte.
-fn perdre(
-    tick: Res<Tick>,
-    mut lus: MessageReader<BatimentPerdu>,
-    mut colonies: ResMut<Colonies>,
-    mut tombes: MessageWriter<Tombe>,
-) {
+fn perdre(tick: Res<Tick>, mut lus: MessageReader<BatimentPerdu>, mut colonies: ResMut<Colonies>, mut deuil: Morts) {
     for b in lus.read() {
         let cle = (b.tile, b.batiment);
         let Some(porte) = colonies.foyer(cle).map(|f| Pos { tile: b.tile, local: f.porte }) else { continue };
@@ -455,7 +466,7 @@ fn perdre(
         }
         if morts > 0 {
             info!("bâtiment {} perdu : {morts} colons morts", b.batiment);
-            tomber(&mut tombes, porte, morts);
+            deuil.mourir(porte, morts);
         }
     }
 }

@@ -48,6 +48,7 @@ use crate::frappes::BombesEnVol;
 use crate::incendies::Incendies;
 use crate::logistique::{Cargaison, Conteneur, Depot, Emballe};
 use crate::navires::{Embarquee, Navire};
+use crate::poches::Poches;
 use crate::sante::Sante;
 use crate::tiles::{Donnees, Gravats, TilesActives};
 use crate::unites::{ABord, Dedans, Feu, Mobile, TirEffectue, Unite};
@@ -479,6 +480,8 @@ struct Versions {
     votes: Arc<crate::dissuasion::Votes>,
     /// Dissuasion, à sa version.
     dissuasion: Arc<(u64, beta1_common::protocol::EtatDissuasion)>,
+    /// Poches de survivants, à leur version.
+    poches: Arc<(u64, Vec<beta1_common::protocol::PocheVue>)>,
     /// Feu des tiles où il est passé, à portée d'une vue.
     feux: Feux,
     /// Corps des tiles qui en ont eu.
@@ -534,7 +537,7 @@ fn broadcast_state(
         Res<crate::dissuasion::Dissuasion>,
         Res<crate::dissuasion::Votants>,
     ),
-    (incendies, corps, colonies): (Res<Incendies>, Res<Corps>, Res<Colonies>),
+    (incendies, corps, colonies, poches): (Res<Incendies>, Res<Corps>, Res<Colonies>, Res<Poches>),
     mut versions: Local<Versions>,
 ) {
     let v = &mut *versions;
@@ -546,6 +549,9 @@ fn broadcast_state(
     }
     if v.dissuasion.0 != dissuasion.version || v.dissuasion.1.missiles.len() != dissuasion.missiles.len() {
         v.dissuasion = Arc::new((dissuasion.version, dissuasion.vue()));
+    }
+    if v.poches.0 != poches.version {
+        v.poches = Arc::new((poches.version, poches.vue()));
     }
     let version = degats.version.max(gravats.version).max(abattis.version);
     if version != v.degats.0 {
@@ -581,6 +587,7 @@ fn broadcast_state(
         votants: votants.0.len().min(usize::from(u16::MAX)) as u16,
         votes: v.votes.clone(),
         dissuasion: v.dissuasion.clone(),
+        poches: v.poches.clone(),
         degats: v.degats.1.clone(),
         coupures: coupures.0.clone(),
         habitants: None,

@@ -1,30 +1,11 @@
-//! Dépôts et matériaux des constructions qui disparaissent (CONSTRUCTIONS.md) : ce que rend un
-//! démontage est laissé au sol ; le dépôt d'une construction détruite ou démontée reste, au sol,
-//! avec ce qu'il contenait.
+//! Dépôts des constructions qui disparaissent (CONSTRUCTIONS.md) : le dépôt d'une construction détruite ou
+//! démontée reste, au sol, avec ce qu'il contenait.
 
 use bevy::prelude::*;
 
-use super::{Depot, PERIODE_MAIRIES, ProchainDepot, RAYON_SOL, laisser_au_sol};
+use super::{Depot, PERIODE_MAIRIES, RAYON_SOL};
 use crate::app::Tick;
-use crate::catalogue::Catalogue;
-use crate::constructions::{Construction, MateriauxRendus};
-
-/// Les matériaux des constructions démontées vont au dépôt au sol le plus proche, ou en ouvrent un.
-pub(super) fn poser_materiaux(
-    catalogue: Res<Catalogue>,
-    mut lus: MessageReader<MateriauxRendus>,
-    mut prochain: ResMut<ProchainDepot>,
-    mut depots: Query<&mut Depot>,
-    mut commands: Commands,
-) {
-    if lus.is_empty() {
-        return;
-    }
-    let corps = catalogue.sante().map(|s| s.corps);
-    let apports = lus.read().map(|x| (x.pos, x.stocks.as_slice()));
-    let nouveaux = laisser_au_sol(apports, RAYON_SOL, corps, &mut depots, &mut prochain);
-    commands.spawn_batch(nouveaux);
-}
+use crate::constructions::Construction;
 
 /// Une fois par seconde, le dépôt d'une construction qui n'est plus bâtie (détruite, en cours de
 /// démontage) devient un dépôt au sol : vide, il disparaît.

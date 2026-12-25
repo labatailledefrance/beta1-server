@@ -3990,6 +3990,13 @@
           "maximum": 10.0,
           "minimum": 0.1
         },
+        "preavis": {
+          "description": "Une poche alerte quand son stock ne dure plus que cela (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 2592000.0,
+          "minimum": 0.0
+        },
         "privation": {
           "description": "Ce que la faim ou la soif, à son comble, ajoute au risque de tomber malade, et d'en mourir.",
           "type": "number",
@@ -4018,6 +4025,13 @@
           "maximum": 100.0,
           "minimum": 0.01
         },
+        "secours": {
+          "description": "Distance où une unité secourt une poche de survivants, d'elle à leur porte (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 300.0,
+          "minimum": 1.0
+        },
         "surface": {
           "description": "Plancher d'un logement par colon (m²).",
           "type": "number",
@@ -4035,7 +4049,9 @@
         "rayon_port",
         "marche",
         "detour",
-        "privation"
+        "privation",
+        "secours",
+        "preavis"
       ]
     },
     "ParametresSante": {
@@ -4345,6 +4361,13 @@
         },
         "moral_perte_chef": {
           "description": "Moral perdu par le groupe à la mort de son chef.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "moral_perte_civil": {
+          "description": "Moral perdu à la mort d'un civil à portée (`rayon_pertes`) ; pas plus, d'un coup, que pour un ami.",
           "type": "number",
           "format": "double",
           "maximum": 1.0,
@@ -4718,6 +4741,7 @@
         "moral_besoins_par_heure",
         "seuil_besoins",
         "moral_perte_ami",
+        "moral_perte_civil",
         "moral_perte_chef",
         "moral_corps_par_heure",
         "rayon_pertes",
@@ -4993,6 +5017,63 @@
       "additionalProperties": false,
       "required": [
         "constructions"
+      ]
+    },
+    "PochePosee": {
+      "description": "Poche de survivants (A-10) : des gens retranchés dans un bâtiment, qui tiennent sur leur stock tant\nqu'il dure ; sans vivres ou sans eau, ils sortent aussitôt.",
+      "type": "object",
+      "properties": {
+        "batiment": {
+          "description": "Le bâtiment où ils sont : les chiffres de son identifiant dans la BD TOPO (`cleabs`).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "nom": {
+          "description": "Nom affiché : un nom propre (« Mont-Saint-Michel »).",
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1
+        },
+        "stocks": {
+          "description": "Leur stock par ressource (identifiant d'un objet `ressource`), dans son unité de compte.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "survivants": {
+          "description": "Combien ils sont : moins de 1 000.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 999,
+          "minimum": 1
+        },
+        "x": {
+          "description": "Abscisse du bâtiment dans la projection de la zone (m vers l'est).",
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "description": "Ordonnée du bâtiment (m vers le nord).",
+          "type": "number",
+          "format": "double"
+        },
+        "zone": {
+          "description": "Zone de projection.",
+          "$ref": "#/$defs/ZoneProjection"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "zone",
+        "x",
+        "y",
+        "nom",
+        "batiment",
+        "survivants",
+        "stocks"
       ]
     },
     "PontEnvol": {
@@ -5381,6 +5462,13 @@
             "$ref": "#/$defs/Depot"
           }
         },
+        "fob": {
+          "description": "Bases avancées montrées sur la carte (C-02).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SitePose"
+          }
+        },
         "formations": {
           "description": "Formations placées au départ (D-01) : un modèle, avec toutes ses subordonnées.",
           "type": "array",
@@ -5406,6 +5494,13 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/NavirePose"
+          }
+        },
+        "poches": {
+          "description": "Poches de survivants (A-10), montrées sur la carte.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PochePosee"
           }
         },
         "sans_zombie": {
@@ -5455,6 +5550,39 @@
         "type_zombie",
         "zones_peuplees",
         "tiles_actives"
+      ]
+    },
+    "SitePose": {
+      "description": "Site du scénario montré sur la carte : une base avancée (FOB Ouessant, G-06).",
+      "type": "object",
+      "properties": {
+        "nom": {
+          "description": "Nom affiché : un nom propre.",
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1
+        },
+        "x": {
+          "description": "Abscisse dans la projection de la zone (m vers l'est).",
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "description": "Ordonnée dans la projection de la zone (m vers le nord).",
+          "type": "number",
+          "format": "double"
+        },
+        "zone": {
+          "description": "Zone de projection.",
+          "$ref": "#/$defs/ZoneProjection"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "zone",
+        "x",
+        "y",
+        "nom"
       ]
     },
     "SnlePose": {
