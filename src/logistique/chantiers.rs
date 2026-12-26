@@ -31,7 +31,7 @@ pub struct Besoin {
 }
 
 /// Besoins des chantiers de la zone (centre, rayon) : ceux dont le centre y est. Le service des
-/// dépôts libres est simulé, chantier par chantier par numéro, sur une copie de leurs stocks.
+/// `depots`, ouverts, est simulé, chantier par chantier par numéro, sur une copie de leurs stocks.
 pub fn besoins_zone<'a>(
     catalogue: &Catalogue,
     chantiers: impl Iterator<Item = &'a Construction>,
@@ -44,10 +44,10 @@ pub fn besoins_zone<'a>(
         return besoins;
     }
     liste.sort_unstable_by_key(|c| c.numero);
-    // (numéro, position, rayon, copie des stocks) des dépôts libres proches de la zone.
+    // (numéro, position, rayon, copie des stocks) des dépôts proches de la zone.
     type Stock = (u32, Pos, f32, Vec<(IdRessource, f32)>);
     let mut stocks: Vec<Stock> = depots
-        .filter(|d| d.libre && d.navire.is_none() && d.pos.distance(centre) <= rayon + PORTEE_ZONE)
+        .filter(|d| d.navire.is_none() && d.pos.distance(centre) <= rayon + PORTEE_ZONE)
         .map(|d| (d.numero, d.pos, d.rayon, d.disponibles()))
         .collect();
     stocks.sort_unstable_by_key(|d| d.0);
@@ -80,14 +80,12 @@ pub fn totaux(besoins: &[Besoin]) -> BTreeMap<IdRessource, f32> {
     v
 }
 
-/// Dépôt où charger pour des `besoins` : le plus proche du centre de la zone, libre, qui a de
+/// Dépôt où charger pour des `besoins`, parmi les `depots` ouverts : le plus proche du centre de la zone qui a de
 /// l'une de ces ressources (pas un incinérateur) ; à distance égale, le plus petit numéro.
 pub fn depot_pour<'a>(besoins: &[Besoin], depots: impl Iterator<Item = &'a Depot>, centre: Pos) -> Option<u32> {
     let voulues: BTreeSet<IdRessource> = besoins.iter().map(|b| b.ressource).collect();
     depots
-        .filter(|d| {
-            d.libre && d.traites.is_none() && d.navire.is_none() && voulues.iter().any(|&r| d.disponible(r) > VIDE)
-        })
+        .filter(|d| d.traites.is_none() && d.navire.is_none() && voulues.iter().any(|&r| d.disponible(r) > VIDE))
         .map(|d| (d.pos.distance(centre), d.numero))
         .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
         .map(|x| x.1)
@@ -141,9 +139,10 @@ pub(super) fn approvisionner(
         EtapeAppro::Chargement => {
             let besoins =
                 totaux(&besoins_zone(catalogue, chantiers.iter(), ctx.stocks.iter().map(|d| &**d), ordre.zone));
-            let Some(d) = ordre.depot.and_then(|n| {
-                ctx.stocks.iter_mut().find(|d| d.numero == n && d.libre && pos.distance(d.pos) <= d.rayon)
-            }) else {
+            let Some(d) = ordre
+                .depot
+                .and_then(|n| ctx.stocks.iter_mut().find(|d| d.numero == n && pos.distance(d.pos) <= d.rayon))
+            else {
                 ctx.finies.push(fin);
                 return;
             };
@@ -176,7 +175,7 @@ pub(super) fn approvisionner(
             };
             let donne = c.puiser(r, debit(r));
             c.transfert.1 += donne;
-            match ctx.stocks.iter_mut().find(|d| d.libre && d.traites.is_none() && d.pos.distance(pos) <= d.rayon) {
+            match ctx.stocks.iter_mut().find(|d| d.traites.is_none() && d.pos.distance(pos) <= d.rayon) {
                 Some(d) => d.ajouter(r, donne),
                 None => match ctx.nouveaux.iter_mut().find(|d| d.pos.distance(pos) <= d.rayon) {
                     Some(d) => d.ajouter(r, donne),

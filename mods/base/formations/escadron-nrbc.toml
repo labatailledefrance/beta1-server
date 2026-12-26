@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Escadron NRBC (D-01) : 58 hommes, 10 véhicules.
+# Commandement et trois pelotons. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "compagnie"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc"]
+subordonnees = [{ formation = "peloton-nrbc", nombre = 3 }]
+ecart = 150.0

@@ -359,6 +359,133 @@ y = 6848797.0
 membres = ["porte-char"]
 cap = 148.5
 
+# Les autres versions, puis les engins civils : entre les précédents.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104390.5
+y = 6848423.9
+membres = ["griffon-vss"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104409.2
+y = 6848435.4
+membres = ["griffon-genie"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104428.0
+y = 6848446.9
+membres = ["vbci-vpc"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104446.8
+y = 6848458.4
+membres = ["serval-mct"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104465.5
+y = 6848469.9
+membres = ["serval-lad"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104484.3
+y = 6848481.3
+membres = ["serval-mistral"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104503.1
+y = 6848492.8
+membres = ["serval-genie"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104521.8
+y = 6848504.3
+membres = ["serval-nrbc"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104540.6
+y = 6848515.8
+membres = ["serval-ge"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104559.4
+y = 6848527.3
+membres = ["vbl-ultima"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104578.1
+y = 6848538.7
+membres = ["vbl-porte-missiles"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104596.9
+y = 6848550.2
+membres = ["vb2l"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104615.7
+y = 6848561.7
+membres = ["caesar-mk2"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104634.4
+y = 6848573.2
+membres = ["tracteur-agricole"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104653.2
+y = 6848584.7
+membres = ["pelle-mecanique"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104672.0
+y = 6848596.1
+membres = ["chargeuse"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104690.7
+y = 6848607.6
+membres = ["bulldozer"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104709.5
+y = 6848619.1
+membres = ["grue-mobile"]
+cap = 148.5
+
 # Avions sur leurs emplacements, prêts à décoller : l'A400M sur un emplacement gros porteur,
 # au nord-ouest de la piste ; les deux versions du Rafale sur ceux de la FOB.
 [[scenario.constructions]]

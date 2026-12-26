@@ -1,10 +1,10 @@
 #:schema ../../../schema/objet.schema.json
-# Régiment du génie (D-01) : 239 hommes, 46 véhicules.
+# Régiment du génie (D-01) : 239 hommes, 47 véhicules.
 # Génie de combat : trois compagnies sur Griffon, et une section d'engins. Composition : hypothèse de jeu,
 # à vérifier.
 [formation]
 echelon = "regiment"
-membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "vbl"]
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "griffon-vss"]
 subordonnees = [
   { formation = "compagnie-genie", nombre = 3 },
   { formation = "section-appui-genie" },

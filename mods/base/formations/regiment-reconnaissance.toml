@@ -3,7 +3,7 @@
 # Patrouilles d'observation dans la profondeur, sur VBL. Composition : hypothèse de jeu, à vérifier.
 [formation]
 echelon = "regiment"
-membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "vbl"]
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "serval-ge"]
 subordonnees = [
   { formation = "escadron-reconnaissance", nombre = 3 },
   { formation = "compagnie-logistique" },

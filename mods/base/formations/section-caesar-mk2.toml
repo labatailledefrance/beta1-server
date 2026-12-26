@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Section de CAESAR Mk II (D-01).
+# Quatre canons.
+[formation]
+echelon = "section"
+membres = ["caesar-mk2", "caesar-mk2", "caesar-mk2", "caesar-mk2"]

@@ -23,7 +23,7 @@ use super::{ARRET, Activite, Contexte, H, Sante};
 use crate::app::{Tick, secondes};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
-use crate::logistique::Depot;
+use crate::logistique::{Depot, Depots};
 use crate::ressenti::{chaleur_brute, froid_brut, porter};
 use crate::tiles::autour;
 use crate::unites::{ABord, Dedans, Mobile, Unite};
@@ -54,7 +54,7 @@ type Dehors = (With<Sante>, Without<ABord>, Without<Dedans>);
 /// au plus proche qui a une place ; et d'abord, chez l'habitant, les blessés de guerre près d'une mairie.
 pub(super) fn loger(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
-    (constructions, depots): (Query<&Construction>, Query<&Depot>),
+    (constructions, depots): (Query<&Construction>, Depots),
     personnes: Query<(&Unite, &Mobile, &Sante), Dehors>,
     mut loges: ResMut<Loges>,
 ) {
@@ -73,7 +73,7 @@ pub(super) fn loger(
     let blesses = personnes.iter().filter(|(_, m, s)| s.blesse_guerre && arret(m));
     let blesses: Vec<(u32, Pos)> = blesses.map(|(u, m, _)| (u.numero, m.pos)).collect();
     if !blesses.is_empty() {
-        let mairies: Vec<&Depot> = depots.iter().filter(|d| d.mairie && d.libre).collect();
+        let mairies: Vec<&Depot> = depots.ouverts().filter(|d| d.mairie).collect();
         loges_ici.extend(blesses.into_iter().filter_map(|(n, p)| Some((n, chez_l_habitant(&mairies, p)?))));
     }
     if !par_tile.is_empty() {

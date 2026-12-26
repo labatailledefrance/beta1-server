@@ -10,7 +10,7 @@ largeur = 4.0
 # m.
 hauteur = 2.0
 # Les seuls engins : une telle levée ne se monte pas à la pelle.
-batisseurs = ["ebg-vt", "egame"]
+batisseurs = ["bulldozer", "chargeuse", "ebg-vt", "egame", "pelle-mecanique"]
 batisseurs_min = 20
 # min.
 duree = 8.0

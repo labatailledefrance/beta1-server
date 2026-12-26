@@ -27,7 +27,7 @@ use crate::catalogue::{Catalogue, IdRessource};
 use crate::constructions::RAYON_ZONE;
 use crate::corps::Corps;
 use crate::fret::{Voyage, masse};
-use crate::logistique::{Cargaison, Depot, Traites, conteneurs};
+use crate::logistique::{Cargaison, Depot, Depots, Traites, conteneurs};
 use crate::navires::fret::LiaisonFret;
 use crate::navires::soutes::Soutes;
 use crate::navires::{Cale, Nage, Navire, OrdreNavire, canon};
@@ -415,7 +415,7 @@ fn observer(
     aeronefs: Query<VueAeronef>,
     (navires, trains): (Query<VueNavire>, Query<VueTrain>),
     a_bord: Query<&ABord>,
-    depots: Query<&Depot>,
+    depots: Depots,
     mut suivi: Local<Suivi>,
     mut vues: ResMut<ActionsEnCours>,
 ) {
@@ -423,7 +423,7 @@ fn observer(
     if !t.is_multiple_of(PERIODE) {
         return;
     }
-    let depot = |n: u32| depots.iter().find(|d| d.numero == n);
+    let depot = |n: u32| depots.de(n);
     let mut actions: Vec<(Pos, ActionVue)> = Vec::new();
     let mut zones: BTreeMap<u64, Pos> = BTreeMap::new();
 
@@ -504,7 +504,7 @@ fn observer(
         }
     }
     let mut sites: Vec<(u32, Pos, Traites)> =
-        depots.iter().filter_map(|d| d.traites.filter(|x| x.progres > 0.0).map(|x| (d.numero, d.pos, x))).collect();
+        depots.ouverts().filter_map(|d| d.traites.filter(|x| x.progres > 0.0).map(|x| (d.numero, d.pos, x))).collect();
     sites.sort_unstable_by_key(|x| x.0);
     lieux.extend(sites.into_iter().map(|(_, pos, x)| ZoneActive {
         pos,

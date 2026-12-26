@@ -1,0 +1,14 @@
+#:schema ../../../schema/objet.schema.json
+# Batterie de CAESAR Mk II (D-01) : 2 hommes, 11 véhicules.
+# Huit canons CAESAR Mk II et deux équipes d'observation. À vérifier.
+[formation]
+echelon = "compagnie"
+membres = [
+  "griffon-epc",
+  "griffon-voa",
+  "griffon-voa",
+  "operateur-radio-jtac",
+  "operateur-radio-jtac",
+]
+subordonnees = [{ formation = "section-caesar-mk2", nombre = 2 }]
+ecart = 150.0

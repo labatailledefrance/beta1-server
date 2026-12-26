@@ -134,3 +134,73 @@ largeur = 2.55
 hauteur = 3.4
 poids = 1
 pieces = 5
+
+# Ce que les champs et les chantiers ont laissé au bord des routes. La benne et les deux-roues ne repartent pas.
+[[epaves.modeles]]
+modele = "epave-tracteur-agricole"
+unite = "tracteur-agricole"
+longueur = 5.0
+largeur = 2.5
+hauteur = 3.0
+poids = 2
+pieces = 3
+
+[[epaves.modeles]]
+modele = "epave-remorque-agricole"
+longueur = 6.5
+largeur = 2.55
+hauteur = 2.35
+poids = 1
+pieces = 2
+
+[[epaves.modeles]]
+modele = "epave-moto-civile"
+longueur = 2.0
+largeur = 1.35
+hauteur = 0.75
+poids = 3
+pieces = 0
+
+[[epaves.modeles]]
+modele = "epave-scooter"
+longueur = 1.95
+largeur = 1.3
+hauteur = 0.85
+poids = 3
+pieces = 0
+
+[[epaves.modeles]]
+modele = "epave-pelle-mecanique"
+unite = "pelle-mecanique"
+longueur = 9.4
+largeur = 3.0
+hauteur = 4.7
+poids = 1
+pieces = 6
+
+[[epaves.modeles]]
+modele = "epave-chargeuse"
+unite = "chargeuse"
+longueur = 7.5
+largeur = 2.8
+hauteur = 3.35
+poids = 1
+pieces = 5
+
+[[epaves.modeles]]
+modele = "epave-bulldozer"
+unite = "bulldozer"
+longueur = 5.7
+largeur = 3.4
+hauteur = 3.15
+poids = 1
+pieces = 6
+
+[[epaves.modeles]]
+modele = "epave-grue-mobile"
+unite = "grue-mobile"
+longueur = 10.7
+largeur = 2.75
+hauteur = 3.7
+poids = 1
+pieces = 7

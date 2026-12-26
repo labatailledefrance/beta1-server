@@ -3,7 +3,7 @@
 # Infanterie mécanisée : quatre compagnies de combat. Composition : hypothèse de jeu, à vérifier.
 [formation]
 echelon = "regiment"
-membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "vbl"]
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "griffon-vss"]
 subordonnees = [
   { formation = "compagnie-vbci", nombre = 4 },
   { formation = "compagnie-appui" },

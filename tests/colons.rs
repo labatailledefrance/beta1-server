@@ -19,7 +19,7 @@ use beta1_server::commandement::Organigramme;
 use beta1_server::corps::Corps;
 use beta1_server::determinisme::StateHash;
 use beta1_server::lieux::Lieux;
-use beta1_server::logistique::Depot;
+use beta1_server::logistique::{Depot, Ferme};
 use beta1_server::meteo::Horloge;
 use beta1_server::navires::Navire;
 use beta1_server::poches::Poches;
@@ -261,7 +261,7 @@ fn la_mairie_nourrit_sa_commune() {
         stocks.sort_unstable_by_key(|s| s.0);
         if approvisionnee {
             let d = Depot::fixe(1, en(200.0, -300.0), 100.0, stocks);
-            a.world_mut().spawn(Depot { mairie: true, libre: false, ..d });
+            a.world_mut().spawn((Depot { mairie: true, ..d }, Ferme));
         }
         installer(&mut a, 0, 4);
         installer(&mut a, 1, 3);
@@ -276,10 +276,10 @@ fn la_mairie_nourrit_sa_commune() {
         if approvisionnee {
             assert!(pire < 0.01, "{pire}");
             assert!(affamees.is_empty() && !alerte);
-            let mut q = a.world_mut().query::<&Depot>();
+            let mut q = a.world_mut().query_filtered::<&Depot, Without<Ferme>>();
             let d = q.single(a.world()).unwrap();
             // Un repas de 2 kg chacun.
-            assert!(d.libre && (d.quantite(vivres) - 86.0).abs() < 0.01, "{}", d.quantite(vivres));
+            assert!((d.quantite(vivres) - 86.0).abs() < 0.01, "{}", d.quantite(vivres));
         } else {
             assert!(pire > 0.9, "{pire}");
             assert!(affamees == [COMMUNE] && alerte);
@@ -295,7 +295,7 @@ fn faute_d_eau_potable_on_boit_de_l_autre() {
     let id = |a: &App, nom: &str| a.world().resource::<Catalogue>().id_ressource(nom).unwrap();
     let (potable, douteuse) = (id(&a, "eau-potable"), id(&a, "eau-non-potable"));
     let d = Depot::fixe(1, en(200.0, -300.0), 100.0, vec![(douteuse, 100.0)]);
-    a.world_mut().spawn(Depot { mairie: true, libre: false, ..d });
+    a.world_mut().spawn((Depot { mairie: true, ..d }, Ferme));
     installer(&mut a, 0, 4);
     installer(&mut a, 1, 3);
     app::avancer_de(&mut a, secondes(2));

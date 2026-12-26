@@ -1,0 +1,36 @@
+#:schema ../../../schema/objet.schema.json
+# VBL porte-missiles (documentation/game-elements/units/vehicules-legers/vbl.md).
+# VBL antichar : un poste Akeron MP sur le toit, un missile prêt au tir et deux de réserve.
+# Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses, à régler en tests de jeu (D-06).
+# Arme de bord : dotation à vérifier.
+[unite]
+itineraire = "leger"
+# Hors route (50 km/h), puis sur la route au plus (95 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 13.9
+vitesse_course = 26.4
+modele = "vbl-porte-missiles"
+# Optiques jour/nuit (A-11).
+vision_nocturne = true
+
+[[unite.armes]]
+arme = "akeron-mp-affut"
+dotation = 3
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "blinde-leger"
+places = 1
+carburant = "f-34"
+# Là où le F-34 manque.
+secours = "gazole-routier"
+# Litres ; consommation en L/100 km.
+reservoir = 100.0
+consommation = 18.0
+debit_plein = 100.0
+portee_bruit = 400.0
+ecart = 8.0
+# Gabarit au sol (m) : à vérifier.
+longueur = 3.8
+largeur = 2.0
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 4100.0

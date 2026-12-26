@@ -13,7 +13,7 @@ use beta1_server::app::{self, Monde, Tick, secondes};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::constructions::Construction;
 use beta1_server::determinisme::StateHash;
-use beta1_server::logistique::Depot;
+use beta1_server::logistique::{Depot, Ferme};
 use beta1_server::meteo::{Horloge, Meteo};
 use beta1_server::ressenti::{COUVERTURE, VETEMENTS};
 use beta1_server::sante::Sante;
@@ -187,7 +187,7 @@ fn un_blesse_de_guerre_loge_chez_l_habitant() {
     let chaud = a.world().resource::<Catalogue>().repas_chaud().unwrap();
     let ou = personnes(&mut a).iter().find(|x| x.0 == ISOLE).unwrap().1;
     let mairie = Depot::fixe(9_001, ou, 60.0, vec![(chaud.ressource, 100.0)]);
-    a.world_mut().spawn(Depot { mairie: true, libre: false, ..mairie });
+    a.world_mut().spawn((Depot { mairie: true, ..mairie }, Ferme));
     app::avancer_de(&mut a, secondes(12));
     assert!(!a.world().resource::<Loges>().0.contains_key(&ISOLE), "un soldat valide campe dehors");
     for (u, mut s) in a.world_mut().query::<(&Unite, &mut Sante)>().iter_mut(a.world_mut()) {

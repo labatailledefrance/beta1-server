@@ -16,7 +16,7 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{Colis, Emballages, Fret, IdRessource, TypeEmballage, TypeRessource};
 
-use super::{Cargaison, Depot, EtapeFinie, RAYON_MOBILE, VIDE, a_l_arret, conteneurs, fret};
+use super::{Cargaison, Depot, EtapeFinie, Ferme, RAYON_MOBILE, VIDE, a_l_arret, conteneurs, fret};
 use crate::app::DT;
 use crate::catalogue::Catalogue;
 use crate::unites::{EtapeTravail, Mobile, Ordre, Unite};
@@ -271,7 +271,7 @@ fn traiter(d: &mut Depot, e: &Emballages, t: &TypeRessource, r: IdRessource, col
 pub(super) fn emballer(
     catalogue: Res<Catalogue>,
     mut vehicules: Query<(&Unite, &Mobile, &Ordre, &mut Cargaison)>,
-    mut depots: Query<&mut Depot>,
+    mut depots: Query<&mut Depot, Without<Ferme>>,
     mut finies: MessageWriter<EtapeFinie>,
 ) {
     let mut liste: Vec<_> = vehicules
@@ -283,7 +283,7 @@ pub(super) fn emballer(
         let Ordre::Emballer { depot, ressource, quantite, colis, depuis, .. } = **o else { continue };
         c.commencer(depuis);
         let voulu = if quantite > 0.0 { quantite - c.transfert.1 } else { f32::INFINITY };
-        let ici = depots.iter_mut().find(|d| d.numero == depot && d.libre && m.pos.distance(d.pos) <= d.rayon);
+        let ici = depots.iter_mut().find(|d| d.numero == depot && m.pos.distance(d.pos) <= d.rayon);
         let fini = match (ici, catalogue.emballages(), catalogue.ressource(ressource)) {
             (Some(mut d), Some(e), _) if colis.is_none() && e.vide(Colis::Conteneur) == Some(ressource) => {
                 conteneurs::ouvrir(&mut d, c, &catalogue, ressource, quantite)

@@ -1,7 +1,7 @@
 #:schema ../../../schema/objet.schema.json
-# Section d'appui du génie (D-01) : les engins du régiment, prêtés aux compagnies.
+# Section d'appui du génie (D-01) : les engins du régiment et leur équipe de sapeurs, prêtés aux compagnies.
 # Composition : hypothèse de jeu, à vérifier.
 [formation]
 echelon = "section"
-membres = ["chef-de-groupe", "ebg-vt", "ebg-vt", "egame", "egame", "egame"]
+membres = ["chef-de-groupe", "serval-genie", "ebg-vt", "ebg-vt", "egame", "egame", "egame"]
 ecart = 60.0

@@ -16,6 +16,11 @@ vision_nocturne = true
 arme = "canon-40-cta"
 dotation = 140
 
+# Deux missiles au flanc de la tourelle, deux de réserve (à vérifier).
+[[unite.armes]]
+arme = "akeron-mp-tourelleau"
+dotation = 4
+
 [[unite.armes]]
 arme = "mitrailleuse-7-62"
 dotation = 1000

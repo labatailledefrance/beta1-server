@@ -55,7 +55,7 @@ pub(super) fn manque(
     None
 }
 
-/// Les dépôts où se replier.
+/// Les dépôts ouverts, où se replier.
 pub(super) struct Depots<'a> {
     /// Par numéro croissant.
     pub liste: Vec<&'a Depot>,
@@ -79,7 +79,7 @@ impl Depots<'_> {
         m: &Manque,
         spot_libre: impl Fn(u32) -> bool,
     ) -> Option<OrdreVol> {
-        let ouverts = self.liste.iter().filter(|d| d.libre && d.navire.is_none_or(&spot_libre));
+        let ouverts = self.liste.iter().filter(|d| d.navire.is_none_or(&spot_libre));
         let depot = ouverts.filter(|d| m.besoins.iter().any(|&r| d.disponible(r) > 0.0)).min_by(|x, y| {
             let [(a, b), (c, d)] = [x, y].map(|d| (!self.tenu(d), d.pos.distance(pos)));
             a.cmp(&c).then(b.total_cmp(&d)).then(x.numero.cmp(&y.numero))

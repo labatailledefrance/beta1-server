@@ -1,6 +1,6 @@
-//! Soins des blessés (A-18) : infirmiers qui pansent et stabilisent, hôpitaux qui opèrent.
+//! Soins des blessés (A-18) : infirmiers et véhicules sanitaires qui pansent et stabilisent, hôpitaux qui opèrent.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -20,13 +20,29 @@ use crate::unites::{ABord, Unite};
 /// Période à laquelle les hôpitaux cherchent des soignants (ticks).
 const EMBAUCHE: u64 = secondes(10);
 
-/// Où est un blessé.
+/// Où est un blessé, ou qui le soigne.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Endroit {
     /// Au sol.
     Sol(Pos),
-    /// À bord de ce navire.
-    Navire(u32),
+    /// À bord de ce véhicule, de cet aéronef ou de ce navire.
+    Bord(u32),
+}
+
+impl Endroit {
+    /// Où est une unité posée en `pos`, ou à bord de `porteur` ; `None` : nulle part.
+    pub(super) fn de(pos: Option<Pos>, porteur: Option<u32>) -> Option<Endroit> {
+        porteur.map(Endroit::Bord).or(pos.map(Endroit::Sol))
+    }
+
+    /// Distance de l'un à l'autre (m) : aucune à bord du même porteur ; `None` : ils ne peuvent pas se joindre.
+    fn distance(self, autre: Endroit) -> Option<f32> {
+        match (self, autre) {
+            (Endroit::Sol(a), Endroit::Sol(b)) => Some(a.distance(b)),
+            (Endroit::Bord(a), Endroit::Bord(b)) => (a == b).then_some(0.0),
+            _ => None,
+        }
+    }
 }
 
 /// Un hôpital en service.
@@ -47,7 +63,7 @@ impl Hopital {
     fn prend(&self, ou: Endroit) -> bool {
         match (self.secteur, ou) {
             (Some((centre, rayon)), Endroit::Sol(p)) => p.distance(centre) <= rayon,
-            (None, Endroit::Navire(n)) => n == self.numero,
+            (None, Endroit::Bord(n)) => n == self.numero,
             _ => false,
         }
     }
@@ -119,7 +135,7 @@ impl Bord<'_, '_> {
     /// véhicule.
     pub(super) fn blesses(&self) -> Vec<(u32, Endroit, Blessure)> {
         let portes: BTreeMap<u32, u32> = self.vehicules.iter().map(|(u, b)| (u.numero, b.vehicule)).collect();
-        let ou = |b: &ABord| Endroit::Navire(portes.get(&b.vehicule).copied().unwrap_or(b.vehicule));
+        let ou = |b: &ABord| Endroit::Bord(portes.get(&b.vehicule).copied().unwrap_or(b.vehicule));
         self.personnes.iter().map(|(u, b, s)| (u.numero, ou(b), s.blessure)).collect()
     }
 
@@ -213,8 +229,8 @@ pub(super) fn operations(
 /// Un blessé, pour [`soins`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Patient {
-    /// Position, au sol (ni à bord ni sans position).
-    pub(super) pos: Option<Pos>,
+    /// Où il est ; `None` : nulle part, personne ne le soigne.
+    pub(super) ou: Option<Endroit>,
     /// Matériel médical de son inventaire.
     pub(super) materiel: f32,
     /// Blessure.
@@ -224,9 +240,9 @@ pub(super) struct Patient {
 impl Patient {
     /// Ce qu'un infirmier lui donnerait (matériel, ticks de sursis) : blessé léger pas encore
     /// soigné et sans matériel, ce qui manque à un pansement ; blessé grave, de quoi le
-    /// stabiliser (`h` : la période en heures). Rien sans position au sol.
+    /// stabiliser (`h` : la période en heures). Rien s'il n'est nulle part.
     fn besoin(&self, r: &ReglesSante, h: f32) -> Option<(f32, u64)> {
-        self.pos?;
+        self.ou?;
         match self.blessure {
             Blessure::Legere { gueri_au: 0 } if self.materiel < r.materiel_legere => {
                 Some((r.materiel_legere - self.materiel, 0))
@@ -240,44 +256,61 @@ impl Patient {
     }
 }
 
-/// Un infirmier apte au sol, pour [`soins`].
+/// Un infirmier apte, pour [`soins`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Infirmier {
     /// Numéro.
     numero: u32,
     /// Entité.
     entite: Entity,
-    /// Position.
-    pos: Pos,
+    /// Où il est.
+    ou: Endroit,
     /// Matériel médical de sa trousse.
     materiel: f32,
 }
 
 /// Soins des infirmiers (A-18), une fois par seconde (`h` : la période en heures) : chaque
-/// blessé au sol, par rang, est pris par l'infirmier le plus proche à moins de `rayon_soins`
-/// qui a de quoi (à égalité, le plus petit numéro). Blessé léger : l'infirmier lui donne de sa
+/// blessé, par rang, est pris par l'infirmier le plus proche à moins de `rayon_soins`, ou à bord du même porteur,
+/// qui a de quoi (à égalité, le plus petit numéro). À bord d'un véhicule sanitaire (`sanitaires`, par numéro), c'est son
+/// équipage qui le soigne, il a de quoi. Blessé léger : l'infirmier lui donne de sa
 /// trousse ce qui manque à un pansement. Blessé grave : il le stabilise, pour un peu de
 /// matériel ; le délai avant sa mort ne court plus qu'à la vitesse `stabilisation`. Rend (rang,
 /// matériel en plus, ticks de sursis) ; la trousse des infirmiers diminue dans `infirmiers`.
-fn soins(r: &ReglesSante, patients: &[Patient], infirmiers: &mut [Infirmier], h: f32) -> Vec<(usize, f32, u64)> {
+fn soins(
+    r: &ReglesSante,
+    patients: &[Patient],
+    infirmiers: &mut [Infirmier],
+    sanitaires: &BTreeSet<u32>,
+    h: f32,
+) -> Vec<(usize, f32, u64)> {
     let mut faits = Vec::new();
     for (k, p) in patients.iter().enumerate() {
-        let (Some(q), Some((besoin, gagne))) = (p.pos, p.besoin(r, h)) else { continue };
-        let choisi = infirmiers
-            .iter_mut()
-            .filter(|i| q.distance(i.pos) <= r.rayon_soins && i.materiel >= besoin)
-            .min_by(|a, b| q.distance(a.pos).total_cmp(&q.distance(b.pos)).then(a.numero.cmp(&b.numero)));
-        let Some(i) = choisi else { continue };
-        i.materiel -= besoin;
+        let (Some(ou), Some((besoin, gagne))) = (p.ou, p.besoin(r, h)) else { continue };
+        let equipage = matches!(ou, Endroit::Bord(n) if sanitaires.contains(&n));
+        if !equipage {
+            let choisi = infirmiers
+                .iter_mut()
+                .filter(|i| i.materiel >= besoin)
+                .filter_map(|i| Some((ou.distance(i.ou).filter(|d| *d <= r.rayon_soins)?, i)))
+                .min_by(|(a, i), (b, j)| a.total_cmp(b).then(i.numero.cmp(&j.numero)));
+            let Some((_, i)) = choisi else { continue };
+            i.materiel -= besoin;
+        }
         // Pansement : le matériel passe dans son inventaire ; stabilisation : le matériel est usé.
         faits.push((k, if gagne == 0 { besoin } else { 0.0 }, gagne));
     }
     faits
 }
 
-/// Soins des infirmiers aux blessés du créneau ([`soins`]), avant les suites des blessures : sur
+/// Soins aux blessés du créneau ([`soins`]), avant les suites des blessures : sur
 /// les santés lues (`lues`), et sur celles des infirmiers d'un autre créneau.
-pub(super) fn soigner(r: &ReglesSante, registre: &Registre, personnes: &mut Query<Personne>, lues: &mut [Lue]) {
+pub(super) fn soigner(
+    r: &ReglesSante,
+    registre: &Registre,
+    sanitaires: &BTreeSet<u32>,
+    personnes: &mut Query<Personne>,
+    lues: &mut [Lue],
+) {
     let patients: Vec<Patient> = lues.iter().map(Lue::patient).collect();
     // Les infirmiers ne sont cherchés que s'il y a quelqu'un à soigner.
     if !patients.iter().any(|p| p.besoin(r, H).is_some()) {
@@ -289,12 +322,12 @@ pub(super) fn soigner(r: &ReglesSante, registre: &Registre, personnes: &mut Quer
         .filter_map(|&e| personnes.get(e).ok())
         .filter(|(.., s)| s.peut_travailler())
         .filter_map(|(e, u, m, a_bord, .., s)| {
-            let pos = m.filter(|_| a_bord.is_none()).map(|m| m.pos)?;
-            Some(Infirmier { numero: u.numero, entite: e, pos, materiel: s.provisions.materiel })
+            let ou = Endroit::de(m.map(|m| m.pos), a_bord.map(|b| b.vehicule))?;
+            Some(Infirmier { numero: u.numero, entite: e, ou, materiel: s.provisions.materiel })
         })
         .collect();
     let avant: Vec<f32> = infirmiers.iter().map(|i| i.materiel).collect();
-    let faits = soins(r, &patients, &mut infirmiers, H);
+    let faits = soins(r, &patients, &mut infirmiers, sanitaires, H);
     for (i, materiel) in infirmiers.iter().zip(avant) {
         if i.materiel == materiel {
             continue;
@@ -342,14 +375,14 @@ mod tests {
             (1, ici, grave(500)),
             (2, ici, grave(400)),
             (3, Endroit::Sol(o.offset([50.0, 0.0])), grave(100)),
-            (4, Endroit::Navire(9), grave(900)),
-            (5, Endroit::Navire(8), grave(100)),
+            (4, Endroit::Bord(9), grave(900)),
+            (5, Endroit::Bord(8), grave(100)),
         ];
         let faites = operations(&[terre, navire], blesses.into_iter(), creneau(1));
         let ou: Vec<(u32, u32)> = faites.iter().map(|(&k, x)| (k, x.hopital)).collect();
         assert_eq!(ou, [(2, 7), (4, 9)]);
         // Un lit pris : le suivant attend.
-        let occupe = [(6, Endroit::Navire(9), Blessure::Operee { hopital: 9, fin: 50 })];
+        let occupe = [(6, Endroit::Bord(9), Blessure::Operee { hopital: 9, fin: 50 })];
         let faites = operations(&[navire], blesses.into_iter().chain(occupe), creneau(1));
         assert!(faites.is_empty());
     }
@@ -378,7 +411,11 @@ mod tests {
         (r.rayon_soins, r.stabilisation, r.materiel_stabilisation_par_heure) = (30.0, 0.25, 0.25);
         r.materiel_legere = 0.2;
         let o = Pos { tile: TileId { ix: 104, iy: 6848 }, local: [0.0, 0.0] };
-        let p = |pos: Option<Pos>, materiel: f32, blessure: Blessure| Patient { pos, materiel, blessure };
+        let p = |pos: Option<Pos>, materiel: f32, blessure: Blessure| Patient {
+            ou: Endroit::de(pos, None),
+            materiel,
+            blessure,
+        };
         let h = 1.0 / 3600.0;
         let patients = [
             // Un indemne.
@@ -386,7 +423,7 @@ mod tests {
             // Un blessé léger sans matériel à 10 m, un autre à 50 m (trop loin).
             p(Some(o.offset([10.0, 0.0])), 0.0, Blessure::Legere { gueri_au: 0 }),
             p(Some(o.offset([50.0, 0.0])), 0.0, Blessure::Legere { gueri_au: 0 }),
-            // Un blessé grave à 20 m ; un autre à bord (sans position au sol).
+            // Un blessé grave à 20 m ; un autre nulle part.
             p(Some(o.offset([0.0, 20.0])), 0.0, Blessure::Grave { meurt_au: 1000 }),
             p(None, 0.0, Blessure::Grave { meurt_au: 1000 }),
         ];
@@ -394,11 +431,12 @@ mod tests {
         let infirmier = |numero: u32, pos: Pos, materiel: f32| Infirmier {
             numero,
             entite: Entity::from_raw_u32(numero).unwrap(),
-            pos,
+            ou: Endroit::Sol(pos),
             materiel,
         };
+        let aucun = BTreeSet::new();
         let mut infirmiers = [infirmier(1, o, 3.0), infirmier(2, o.offset([-25.0, 0.0]), 3.0)];
-        let faits = soins(&r, &patients, &mut infirmiers, h);
+        let faits = soins(&r, &patients, &mut infirmiers, &aucun, h);
         // Pansement : 0,2 de la trousse au blessé léger proche.
         assert!(faits.iter().any(|&(k, m, s)| k == 1 && (m - 0.2).abs() < 1e-6 && s == 0));
         assert!(!faits.iter().any(|&(k, ..)| k == 0 || k == 2 || k == 4));
@@ -409,7 +447,32 @@ mod tests {
         assert_eq!(infirmiers[1].materiel, 3.0);
         // Trousses vides : rien.
         let mut vides = [infirmier(1, o, 0.0)];
-        assert!(soins(&r, &patients, &mut vides, h).is_empty());
-        assert!(soins(&r, &patients, &mut [], h).is_empty());
+        assert!(soins(&r, &patients, &mut vides, &aucun, h).is_empty());
+        assert!(soins(&r, &patients, &mut [], &aucun, h).is_empty());
+    }
+
+    #[test]
+    fn a_bord_l_infirmier_du_meme_vehicule_ou_l_equipage_sanitaire() {
+        let mut r = ReglesSante::uniformes(IdRessource(0), 1.0);
+        (r.rayon_soins, r.stabilisation, r.materiel_stabilisation_par_heure) = (30.0, 0.25, 0.25);
+        r.materiel_legere = 0.2;
+        let o = Pos { tile: TileId { ix: 104, iy: 6848 }, local: [0.0, 0.0] };
+        let blesse = |ou, blessure| Patient { ou: Some(ou), materiel: 0.0, blessure };
+        let grave = Blessure::Grave { meurt_au: 1000 };
+        // Dans le camion 5, qui roule avec un infirmier ; dans le camion 6, qui n'en a pas ; au sol, à côté du premier ;
+        // dans le véhicule sanitaire 7, sans infirmier.
+        let patients = [
+            blesse(Endroit::Bord(5), grave),
+            blesse(Endroit::Bord(6), grave),
+            blesse(Endroit::Sol(o), grave),
+            blesse(Endroit::Bord(7), grave),
+            blesse(Endroit::Bord(7), Blessure::Legere { gueri_au: 0 }),
+        ];
+        let entite = Entity::from_raw_u32(1).unwrap();
+        let mut infirmiers = [Infirmier { numero: 1, entite, ou: Endroit::Bord(5), materiel: 3.0 }];
+        let faits = soins(&r, &patients, &mut infirmiers, &BTreeSet::from([7]), 1.0);
+        assert_eq!(faits, [(0, 0.0, 15), (3, 0.0, 15), (4, 0.2, 0)]);
+        // Sa trousse n'a payé que le sien.
+        assert_eq!(infirmiers[0].materiel, 2.75);
     }
 }
