@@ -426,6 +426,7 @@ formation-regiment-forces-speciales = Régiment de forces spéciales
 
 # Types de lieux (LOCATIONS)
 lieu-ctm = Centre de transmissions
+lieu-base-alat = Base de l'aviation légère
 lieu-base-militaire = Base militaire
 lieu-camp-d-entrainement = Camp d'entraînement
 lieu-base-navale = Base navale

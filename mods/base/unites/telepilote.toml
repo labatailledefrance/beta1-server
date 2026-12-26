@@ -7,7 +7,7 @@ itineraire = "pieton"
 vitesse_marche = 1.4
 vitesse_course = 3.5
 modele = "soldat-telepilote"
-# Rayon des drones (m).
+# Rayon des drones (m), tant qu'il a des piles pour eux.
 reconnaissance = 2000.0
 # Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
 vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
@@ -17,10 +17,12 @@ vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
 arme = "hk416f"
 dotation = 300
 
-# Inventaire (D-05) : deux jours de rations, 4 L d'eau, un pansement ; armes non comptées. À vérifier.
+# Inventaire (D-05) : deux jours de rations, 4 L d'eau, un pansement, deux jeux de piles pour ses drones (huit heures
+# de vol) ; armes non comptées. À vérifier.
 [unite.inventaire]
 porte = { masse = 12.0, volume = 15.0 }
 sac_a_dos = { masse = 20.0, volume = 50.0 }
 rations = 2.0
 eau = 4.0
 materiel_medical = 0.2
+piles = 2.0

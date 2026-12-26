@@ -842,6 +842,7 @@ fn types_de_lieux() {
         ("militaire", "Base navale de Toulon", Some("base-navale")),
         ("militaire", "5e RD, camp de Mailly", Some("camp-d-entrainement")),
         ("militaire", "3e RIMa", Some("base-militaire")),
+        ("militaire", "4e RHFS, 5e RHC", Some("base-alat")),
         ("aerien", "Aéroport de Brest-Bretagne", Some("aeroport")),
         ("aerien", "Aérodrome d'Ouessant", Some("aerodrome")),
         ("aerien", "Base aérienne 118 Mont-de-Marsan", Some("base-aerienne")),

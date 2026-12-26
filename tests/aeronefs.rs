@@ -415,7 +415,12 @@ carburant = 1.0
     assert!(!active(&a), "active avant le vol");
     let centre = Pos { tile: T, local: [0.0, 200.0] };
     let circuit = Patrouille { centre, rayon: 300, axe: 0, forme: Forme::Cercle };
+    let depart = aeronef(&mut a).unwrap().1.pos;
     ordonner(&mut a, vec![0], Consigne::Patrouiller(circuit));
+    // Lancé par catapulte, il monte en avançant.
+    app::avancer_de(&mut a, 60);
+    let v = aeronef(&mut a).unwrap().1;
+    assert!(v.phase == PhaseVol::Montee && v.hauteur > 0.0 && v.pos.distance(depart) > 20.0, "{v:?}");
     let t = jusqu_a(&mut a, 3000, |a| active(a));
     eprintln!("tile à 2,5 km active {:.0} s après l'ordre", t as f32 / 20.0);
     assert_ne!(aeronef(&mut a).unwrap().1.phase, PhaseVol::Pose);

@@ -527,6 +527,11 @@
           "description": "Carburant (identifiant d'un objet `ressource`).",
           "type": "string"
         },
+        "catapulte": {
+          "description": "Drone léger sans piste ni place à bord, lancé par catapulte et récupéré sous parachute : il monte en avançant, et\nredescend sous sa voile ; non par défaut : il décolle et se pose à la verticale.",
+          "type": "boolean",
+          "default": false
+        },
         "chargements": {
           "description": "Chargements d'armement possibles (presets), le premier au départ ; aucun par défaut.",
           "type": "array",
@@ -3988,7 +3993,7 @@
           "minimum": 0.0
         },
         "piles": {
-          "description": "Batteries et piles de son optique de nuit (`vision_nocturne`).",
+          "description": "Batteries et piles de son optique de nuit (`vision_nocturne`) ou de ses drones (`reconnaissance`).",
           "type": "number",
           "format": "double",
           "default": 0.0,
@@ -5806,6 +5811,13 @@
           "maximum": 1.0,
           "minimum": 0.0
         },
+        "piles_drone_par_heure": {
+          "description": "Piles usées par heure de vol par les drones d'un télépilote, de jour comme de nuit.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
         "piles_par_heure": {
           "description": "Nuit (A-11) : piles usées par heure de nuit par une optique.",
           "type": "number",
@@ -6262,6 +6274,7 @@
         "rayon_effondrement",
         "risque_effondrement",
         "piles_par_heure",
+        "piles_drone_par_heure",
         "recharge_par_heure"
       ]
     },
@@ -7270,7 +7283,7 @@
           "type": "string"
         },
         "piles": {
-          "description": "Batteries et piles : optiques de nuit.",
+          "description": "Batteries et piles : optiques de nuit, drones d'un télépilote.",
           "type": "string"
         },
         "ration": {
@@ -8315,7 +8328,7 @@
           "default": null
         },
         "reconnaissance": {
-          "description": "Rayon (m) de ses drones de reconnaissance : les tiles à cette distance s'activent ;\n0 (par défaut) : sans drones.",
+          "description": "Rayon (m) de ses drones de reconnaissance : les tiles à cette distance s'activent ;\n0 (par défaut) : sans drones. Ceux d'un soldat marchent sur ses piles (`[unite.inventaire]`).",
           "type": "number",
           "format": "double",
           "default": 0.0,
