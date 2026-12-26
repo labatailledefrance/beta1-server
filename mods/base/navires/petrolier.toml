@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+# Pétrolier réquisitionné de la flotte de transport (G-06) : le brut et les carburants de l'outre-mer vers la métropole
+# (G-03). Gabarit d'un pétrolier de 250 m (type « aframax ») ; port en lourd et vitesse : ordres de grandeur, à vérifier
+# (D-06). Trop profond pour presque tous les quais : le port le sert alors par chalands.
+[navire]
+# Environ 14 nœuds.
+vitesse = 26.0
+virage = 0.4
+tirant_eau = 15.0
+longueur = 250.0
+largeur = 44.0
+passagers = 12
+portee_bruit = 3000.0
+charge = 100000000.0
+cargaison = "liquide"
+modele = "petrolier"
+
+# Environ 25 000 km d'autonomie (hypothèse, D-06).
+[navire.propulsion]
+carburant = "f-76"
+reservoir = 2500000.0
+consommation = 100.0

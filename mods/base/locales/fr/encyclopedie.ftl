@@ -116,11 +116,13 @@ encyclopedie-aeronef-kc-130j = Le C-130 des longues distances. Un réservoir de 
 encyclopedie-aeronef-mirage-2000-5f = Un chasseur de défense aérienne. Le ciel est vide : il n'a rien à abattre, et aucune bombe à larguer.
 encyclopedie-aeronef-mirage-2000d = Le bombardier de l'armée de l'Air. Il désigne lui-même les cibles de ses bombes, qui tombent à quelques mètres près, sans opérateur au sol.
 encyclopedie-aeronef-nh90-caiman-tth = L'hélicoptère de transport. Il passe au-dessus des routes infestées, se pose presque partout, y compris sur le pont d'un porte-hélicoptères. Son rotor attire les zombies : la zone de poser doit être tenue.
+encyclopedie-aeronef-nh90-caiman-nfh = Le Caïman des frégates. Il emporte moins de monde que celui de l'armée de Terre, mais il vit en mer : il se pose sur la plateforme d'une frégate, y refait son plein, et descend un groupe au treuil là où rien ne se pose.
 encyclopedie-aeronef-tigre-had-antichar = L'hélicoptère d'attaque, armé d'un canon de 30 mm et de missiles antichars. Contre des zombies, un missile est un gaspillage : son canon fait le travail. Son viseur désigne aussi les cibles des autres.
 encyclopedie-aeronef-tigre-had-mistral = L'hélicoptère d'attaque en version air-air. Ses missiles n'ont rien à abattre, les zombies ne volent pas : il lui reste son canon de 30 mm, et c'est déjà beaucoup.
 encyclopedie-aeronef-tigre-hap = L'hélicoptère d'attaque, version d'appui. Son canon de 30 mm fauche tout seul ce qui passe devant lui ; ses roquettes partent le long d'un axe tracé par un joueur. À court, il rentre au dépôt le plus proche qui en a.
 encyclopedie-aeronef-spyranger = Un petit drone de reconnaissance. Il tourne au-dessus d'un point et y repère les zombies, presque sans bruit : il ne les attire pas.
 encyclopedie-aeronef-rafale-c = Le chasseur de l'armée de l'Air. Il largue ses bombes le long d'un axe tracé par un joueur, puis rentre. Rentable contre une très grosse horde, ou pour couper un pont.
+encyclopedie-aeronef-rafale-b = Le Rafale à deux places de l'armée de l'Air : un pilote, et un navigateur qui s'occupe des armes. Mêmes bombes, même portée que le Rafale C, et deux personnes à perdre au lieu d'une.
 encyclopedie-aeronef-rafale-m = Le chasseur de la Marine, catapulté du Charles de Gaulle. Il porte des bombes, ou un seul missile nucléaire ASMP-A, qui ne part que sur un vote des joueurs.
 
 ## Navires
@@ -132,8 +134,13 @@ encyclopedie-navire-eda-s = L'engin de débarquement qui remplace les vieux chal
 encyclopedie-navire-ctm = Un ancien chaland de débarquement, gardé pour la reconquête. Lent, il porte un véhicule à la fois.
 encyclopedie-navire-ferry = Un ferry civil réquisitionné. Il porte des régiments entiers et leurs véhicules, mais ne sait pas les mettre à terre seul : il attend les engins de débarquement.
 encyclopedie-navire-roulier = Un navire de charge réquisitionné. Il porte les véhicules et les stocks de la logistique, que les engins de débarquement viennent chercher bord à bord.
+encyclopedie-navire-paquebot = Un paquebot de croisière réquisitionné. Des milliers de colons d'un seul voyage, entre l'outre-mer et un port repris, ou des régiments à pied. Il ne porte ni véhicules, ni stocks.
+encyclopedie-navire-petrolier = Le brut arrive outre-mer ; ce navire l'apporte aux raffineries de la métropole. Il ne prend que des liquides, et cale si profond que peu de quais le reçoivent : ailleurs, des chalands font la navette, lentement.
+encyclopedie-navire-porte-conteneurs = Un porte-conteneurs réquisitionné. Il prend tout, sauf les liquides, et entre dans presque tous les ports.
+encyclopedie-navire-vraquier = Un vraquier réquisitionné, pour l'acier, le bois, les matériaux et les vivres. Bien plus de place qu'un roulier, mais il cale profond, et n'emporte ni liquides, ni véhicules.
 encyclopedie-navire-brf = Le pétrolier-ravitailleur. Les navires à sa portée refont leurs pleins sans ordre, de ce qu'il a dans ses cales : carburant, obus, soute d'aviation. Vide, il se recharge dans un port tenu.
 encyclopedie-navire-fremm = La frégate multimissions. Son canon de 76 mm tire sur ordre, à une quinzaine de kilomètres : un appui limité, mais qui arrive avant toute artillerie. Un hélicoptère se pose sur sa plateforme.
+encyclopedie-navire-fremm-da = La FREMM de défense aérienne. Ses missiles n'ont plus de cible ; son canon, ses armes de bord et son hélicoptère servent comme ceux des autres frégates.
 encyclopedie-navire-fdi = La plus récente des frégates, plus petite que la FREMM. Même canon, même appui de la côte, moins d'obus et moins d'autonomie.
 encyclopedie-navire-patrouilleur-outre-mer = Le grand patrouilleur des territoires lointains. En patrouille ou à l'ancre près d'une côte, il tire sans ordre sur les zombies à sa portée. Il porte une section.
 encyclopedie-navire-patrouilleur-antilles-guyane = Un patrouilleur plus petit, au faible tirant d'eau : il s'approche des côtes basses où les autres s'échoueraient.

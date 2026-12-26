@@ -28,6 +28,10 @@ fn portee_materiaux() -> f64 {
     300.0
 }
 
+fn remblai() -> f64 {
+    240.0
+}
+
 fn demontage() -> f64 {
     0.5
 }
@@ -78,6 +82,11 @@ pub struct Construction {
     /// Durée du travail (min) avec `batisseurs_min` bâtisseurs ; la moitié avec le double.
     #[schemars(range(min = 0.1, max = 10080.0))]
     pub duree: f64,
+    /// Travail (s, d'un bâtisseur seul) de chaque mètre cube de terre à mettre sous elle, sur une pente : le chantier
+    /// s'allonge d'autant. 240 s par défaut (hypothèse, D-06).
+    #[serde(default = "remblai")]
+    #[schemars(range(min = 0.0, max = 36000.0))]
+    pub remblai: f64,
     /// Distance (m) sous laquelle le chantier prend ses matériaux à un dépôt, ou à un véhicule
     /// logistique à l'arrêt, même hors de son rayon : les bâtisseurs les portent. 300 m par défaut.
     #[serde(default = "portee_materiaux")]
@@ -512,6 +521,7 @@ impl Construction {
         borne("largeur", self.largeur, 0.1, 100.0, erreurs);
         borne("hauteur", self.hauteur, 0.1, 30.0, erreurs);
         borne("duree", self.duree, 0.1, 10080.0, erreurs);
+        borne("remblai", self.remblai, 0.0, 36000.0, erreurs);
         borne("portee_materiaux", self.portee_materiaux, 0.0, 5000.0, erreurs);
         if let Some(h) = &self.hopital {
             if !(1..=1000).contains(&h.lits) {
@@ -624,6 +634,7 @@ impl Construction {
             regiments,
             batisseurs_min: self.batisseurs_min,
             duree: (self.duree * 60.0) as f32,
+            remblai: self.remblai as f32,
             portee_materiaux: self.portee_materiaux as f32,
             franchissable: self.franchissable,
             terrassement: self.terrassement.as_ref().map(TerrassementConstruction::compiler),

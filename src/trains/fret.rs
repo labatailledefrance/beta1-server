@@ -6,7 +6,7 @@
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::IdTrain;
+use beta1_common::catalogue::{Cargaison, IdTrain};
 use beta1_common::protocol::{CaleVue, EtatFret, Liaison, MAX_LOTS};
 
 use super::{Gares, OrdreTrain, Roulage, Train};
@@ -114,7 +114,8 @@ fn charger(
         let Some(v) = wagons.voyage.as_ref().filter(|v| v.a_charger()) else { continue };
         let Some(t) = catalogue.train(n.genre) else { continue };
         let debit = v.lieu(&lieux).map_or(0.0, |gare| debit(&catalogue, &lieux, gare));
-        let c = Contenant { numero: n.numero, lots: &wagons.stocks, charge: t.charge, debit };
+        let c =
+            Contenant { numero: n.numero, lots: &wagons.stocks, charge: t.charge, cargaison: Cargaison::Mixte, debit };
         match remplir((&catalogue, &lieux), depots.ouverts(), v, c) {
             Ok(siennes) => {
                 demandes.write_batch(siennes);

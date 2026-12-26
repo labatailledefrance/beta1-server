@@ -1479,7 +1479,7 @@ y = 6826000.0
 type = "ctm"
 cap = 90.0
 
-# Groupe aéronaval : le porte-avions, plus au large, son escorte (deux frégates, leur canon pour appuyer la
+# Groupe aéronaval : le porte-avions, plus au large, son escorte (trois frégates, leur canon pour appuyer la
 # plage), le ravitailleur qui fait les pleins de toute la flotte, et son groupe
 # aérien : douze Rafale M sur le pont. Les ASMP-A et leurs têtes (TNA) sont dans sa soute (G-05) :
 # un Rafale M les charge (ordre Armer), sur un vote des joueurs pour les tirer (H-04). Stocks : à
@@ -1522,6 +1522,16 @@ type = "fdi"
 cap = 90.0
 nom = "amiral-ronarch"
 nom_affiche = "Amiral Ronarc'h"
+aviation = { "f-34" = 30000.0, "f-44" = 30000.0, "cartouche-7-62x51" = 10000.0, "roquettes-68" = 140.0, "pieces-detachees" = 500.0, "lubrifiants-et-liquides-techniques" = 100.0 }
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 117300.0
+y = 6823200.0
+type = "fremm-da"
+cap = 90.0
+nom = "lorraine"
+nom_affiche = "Lorraine"
 aviation = { "f-34" = 30000.0, "f-44" = 30000.0, "cartouche-7-62x51" = 10000.0, "roquettes-68" = 140.0, "pieces-detachees" = 500.0, "lubrifiants-et-liquides-techniques" = 100.0 }
 
 # Flotte de transport : navires civils réquisitionnés, noms de provinces pour les ferries, de
@@ -1661,8 +1671,8 @@ x = 123100.0
 y = 6825300.0
 type = "ferry"
 cap = 90.0
-nom = "lorraine"
-nom_affiche = "Lorraine"
+nom = "franche-comte"
+nom_affiche = "Franche-Comté"
 
 # 11e brigade parachutiste.
 [[scenario.formations]]
@@ -1671,7 +1681,7 @@ zone = "LAMB93"
 x = 123100.0
 y = 6825300.0
 regiment = "rep-2"
-a_bord = "lorraine"
+a_bord = "franche-comte"
 
 [[scenario.formations]]
 formation = "regiment-parachutiste"
@@ -1679,7 +1689,7 @@ zone = "LAMB93"
 x = 123100.0
 y = 6825300.0
 regiment = "rpima-3"
-a_bord = "lorraine"
+a_bord = "franche-comte"
 
 [[scenario.formations]]
 formation = "regiment-parachutiste"
@@ -1687,7 +1697,7 @@ zone = "LAMB93"
 x = 123100.0
 y = 6825300.0
 regiment = "rpima-8"
-a_bord = "lorraine"
+a_bord = "franche-comte"
 
 [[scenario.navires]]
 zone = "LAMB93"
@@ -2441,6 +2451,54 @@ type = "roulier"
 cap = 120.0
 nom = "langevin"
 nom_affiche = "Langevin"
+
+# Le reste de la flotte réquisitionnée, vide, aux deux mêmes ports : à la Martinique, un pétrolier pour le brut, un
+# porte-conteneurs, un paquebot pour les colons (A-15) ; à La Réunion, un pétrolier et un vraquier. Noms de phares pour ceux
+# qui portent du vrac.
+[[scenario.navires]]
+zone = "UTM20"
+x = 702900.0
+y = 1613000.0
+type = "petrolier"
+cap = 60.0
+nom = "chassiron"
+nom_affiche = "Chassiron"
+
+[[scenario.navires]]
+zone = "UTM20"
+x = 702900.0
+y = 1611000.0
+type = "porte-conteneurs"
+cap = 60.0
+nom = "seudre"
+nom_affiche = "Seudre"
+
+[[scenario.navires]]
+zone = "UTM20"
+x = 704200.0
+y = 1610900.0
+type = "paquebot"
+cap = 60.0
+nom = "belle-etoile"
+nom_affiche = "Belle Étoile"
+
+[[scenario.navires]]
+zone = "UTM40S"
+x = 322700.0
+y = 7688900.0
+type = "petrolier"
+cap = 120.0
+nom = "la-coubre"
+nom_affiche = "La Coubre"
+
+[[scenario.navires]]
+zone = "UTM40S"
+x = 321400.0
+y = 7689400.0
+type = "vraquier"
+cap = 120.0
+nom = "penmarch"
+nom_affiche = "Penmarc'h"
 
 # Patrouilleurs des forces de souveraineté (G-06), restés sur leur territoire : deux à La Réunion, deux au large de Cayenne,
 # un devant Fort-de-France. À Ouessant, deux vedettes de la gendarmerie maritime gardent le Port du Stiff. Affectations
@@ -6474,3 +6532,10 @@ x = 115700.0
 y = 6824400.0
 type = "guepard-marine"
 pont = "amiral-ronarch"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 117300.0
+y = 6823200.0
+type = "nh90-caiman-nfh"
+pont = "lorraine"

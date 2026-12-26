@@ -121,11 +121,13 @@ pub(super) fn en_pente<'a>(
     max: f32,
     terrain: impl Fn(beta1_common::geo::TileId) -> Option<&'a Terrain>,
 ) -> bool {
-    let altitude = |p: Pos| {
-        let p = p.normalized();
-        terrain(p.tile)?.altitude(p.local)
-    };
-    denivele(emprise, altitude).is_some_and(|d| d > max)
+    denivele(emprise, |p| altitude(p, &terrain)).is_some_and(|d| d > max)
+}
+
+/// Altitude du sol en `p` (m), là où le relief est connu.
+pub(super) fn altitude<'a>(p: Pos, terrain: &impl Fn(beta1_common::geo::TileId) -> Option<&'a Terrain>) -> Option<f32> {
+    let p = p.normalized();
+    terrain(p.tile)?.altitude(p.local)
 }
 
 #[cfg(test)]

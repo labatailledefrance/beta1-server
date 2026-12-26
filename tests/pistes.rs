@@ -193,6 +193,33 @@ fn pas_de_troncon_sur_un_terrain_en_pente() {
     assert_eq!(refus, [(1, RefusChantier::Pente)]);
 }
 
+/// Sur une pente, la terre à mettre sous une construction allonge son chantier (CONSTRUCTIONS.md).
+#[test]
+fn le_remblai_allonge_le_chantier() {
+    let mut a = monde("a400m", 1);
+    let c = a.world().resource::<Catalogue>();
+    let genre = c.id_construction("abri-modulaire").unwrap();
+    let t = c.construction(genre).unwrap().clone();
+    // Au pied du coteau, puis dans la pente de 5 %, l'axe dans le sens de la montée.
+    let element =
+        |y| ElementPose { construction: genre.0, pos: Pos { tile: COTEAU, local: [0.0, y] }, cap: 64, niveau: 0 };
+    let elements = vec![element(-300.0), element(300.0)];
+    let zone = ZonePose::de(&elements).unwrap();
+    ordonner(&mut a, Vec::new(), Consigne::Construire { elements, zone, jeton: 5 });
+    app::avancer_de(&mut a, 1);
+    let mut q = a.world_mut().query::<&Construction>();
+    let mut durees: Vec<(f32, u32)> =
+        q.iter(a.world()).filter(|x| x.genre == genre).map(|x| (x.pos.local[1], x.duree)).collect();
+    durees.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // La moitié de ce que le sol monte sous lui, sur toute son emprise.
+    let terre = t.longueur * t.largeur * t.longueur * 0.05 / 2.0;
+    let parts = |terre: f32| t.duree_sur(terre) * 20.0 * f32::from(t.batisseurs_min);
+    let [(_, plat), (_, pente)] = durees[..] else { panic!("{durees:?}") };
+    assert!((plat as f32 - parts(0.0)).abs() < 100.0, "{plat} pour {}", parts(0.0));
+    assert!((pente as f32 / parts(terre) - 1.0).abs() < 0.01, "{pente} pour {}", parts(terre));
+    assert!(pente > plat);
+}
+
 /// Même hash à 1 et 8 threads ; repris en vol, sa piste d'arrivée amputée de son premier tronçon, le monde continue à
 /// l'identique.
 #[test]

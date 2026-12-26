@@ -51,6 +51,13 @@ pub(super) fn compiler<'a>(
             let m = format!("navires[{k}].stocks : {porte:.0} t pour {place:.0} t de cales (« {} »)", n.genre);
             erreurs.ajouter(chemin, m);
         }
+        for &(r, _) in &stocks {
+            let r = &ressources[usize::from(r.0)];
+            if !navires[i].cargaison.prend(r.unite) {
+                let m = format!("navires[{k}].stocks : « {} » ne prend pas de « {} »", n.genre, r.id);
+                erreurs.ajouter(chemin, m);
+            }
+        }
         let aviation = quantites((ressources, chemin), &n.aviation, &format!("navires[{k}].aviation"), erreurs);
         if !aviation.is_empty() && navires[i].pont.is_none() {
             erreurs.ajouter(chemin, format!("navires[{k}].aviation : « {} » n'a pas de pont d'envol", n.genre));

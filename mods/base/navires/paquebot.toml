@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# Paquebot réquisitionné de la flotte de transport (G-06) : des colons, par milliers (A-15), ou des troupes à pied ; ni
+# véhicules, ni fret. Gabarit d'un paquebot de croisière (290 m sur 33 m, 7,7 m de tirant d'eau) ; places et vitesse :
+# ordres de grandeur, à vérifier (D-06).
+[navire]
+# Environ 21 nœuds.
+vitesse = 39.0
+virage = 0.6
+tirant_eau = 7.7
+longueur = 290.0
+largeur = 33.0
+passagers = 4000
+colons = 4000
+portee_bruit = 3000.0
+modele = "paquebot"
+
+# Environ 15 000 km d'autonomie (hypothèse, D-06).
+[navire.propulsion]
+carburant = "f-76"
+reservoir = 2000000.0
+consommation = 130.0

@@ -46,9 +46,9 @@ const CARGO: &str = "[navire]\nvitesse = 100.0\nvirage = 20.0\ntirant_eau = 6.0\
                      portee_bruit = 0.0\ncharge = 2000.0\n[navire.propulsion]\ncarburant = \"f-76\"\n\
                      reservoir = 100000.0\nconsommation = 100.0\n";
 
-/// `gardes` sapeurs au port du nord, un dépôt qui y a `stocks` (TOML), et un cargo de deux tonnes au large ; d'un
-/// bassin à l'autre, il faut doubler un cap.
-fn catalogue(gardes: usize, stocks: &str) -> Catalogue {
+/// `gardes` sapeurs au port du nord, un dépôt qui y a `stocks` (TOML), et un cargo de deux tonnes au large, dont les
+/// cales prennent `cargaison` ; d'un bassin à l'autre, il faut doubler un cap.
+fn catalogue(gardes: usize, stocks: &str, cargaison: &str) -> Catalogue {
     let passage = |id: &str, (ix, iy): (i32, i32), suite: &str| {
         let g = geo_de(Pos::new(ix, iy, 0.0, 0.0)).unwrap();
         format!("[[ocean.passages]]\nid = \"{id}\"\nlatitude = {:.5}\nlongitude = {:.5}\n{suite}\n", g.lat, g.lon)
@@ -83,20 +83,25 @@ y = 6835500.0
 type = "essai-fret-cargo"
 "#
     );
+    let cargo = CARGO.replace("charge = 2000.0\n", &format!("charge = 2000.0\ncargaison = \"{cargaison}\"\n"));
     let mut objets = PORTS.to_vec();
     objets.extend([
         ("oceans/essai-fret-large.toml", ocean.as_str()),
-        ("navires/essai-fret-cargo.toml", CARGO),
+        ("navires/essai-fret-cargo.toml", cargo.as_str()),
         ("locales/fr/cargo.ftl", "navire-essai-fret-cargo = Cargo\n"),
     ]);
     commun::avec_objets("essai-fret", &scenario, &objets)
 }
 
 fn monde(gardes: usize, stocks: &str, threads: usize) -> App {
+    monde_de(catalogue(gardes, stocks, "mixte"), threads)
+}
+
+fn monde_de(catalogue: Catalogue, threads: usize) -> App {
     let publication = commun::ouvrir(&[&[T]]);
     let lieux = [("ports", "Port d'essai", NORD), ("ports", "Port libre", SUD), ("ports", "Port libre", PROCHE)];
     commun::ecrire_les_lieux(&publication.racine, &lieux);
-    let m = Monde::new(catalogue(gardes, stocks), Some(publication), "officiel").unwrap();
+    let m = Monde::new(catalogue, Some(publication), "officiel").unwrap();
     let mut a = app::app(m, threads, false);
     commun::sans_garnison(&mut a, "port-d-importation");
     app::avancer_de(&mut a, 40);
@@ -174,6 +179,17 @@ fn d_un_port_a_l_autre() {
     assert!(*o == OrdreNavire::Tenir && nage.pos.distance(SUD) <= 3000.0, "{o:?} {nage:?}");
 }
 
+/// Un pétrolier n'emporte que des liquides, un vraquier que le reste (G-03).
+#[test]
+fn chacun_sa_cargaison() {
+    for (cargaison, pris, laisse) in [("liquide", "petrole-brut", "acier"), ("seche", "acier", "petrole-brut")] {
+        let mut a = monde_de(catalogue(10, r#""acier" = 1000.0, "petrole-brut" = 1000.0"#, cargaison), 2);
+        liaison(&mut a, PROCHE, &[], false);
+        jusqu_a(&mut a, cargaison, |a| stock(a, PROCHE, pris) == 1000.0);
+        assert_eq!((stock(&mut a, NORD, laisse), stock(&mut a, PROCHE, laisse)), (1000.0, 0.0), "{cargaison}");
+    }
+}
+
 /// Une navette fait autant de voyages qu'il en faut, pour la seule ressource demandée, puis attend au port de
 /// chargement ; tout autre ordre y met fin.
 #[test]
@@ -233,7 +249,7 @@ fn meme_hash_et_reprise() {
     };
     let (mut a, mut b) = (vivre(1), vivre(16));
     let donnees = a.world().resource::<Donnees>().0.clone();
-    let mut m = Monde::new(catalogue(10, STOCKS), donnees, "officiel").unwrap();
+    let mut m = Monde::new(catalogue(10, STOCKS, "mixte"), donnees, "officiel").unwrap();
     m.reprise = Some(commun::instantane(&mut a));
     let mut c = app::app(m, 4, false);
     commun::sans_garnison(&mut c, "port-d-importation");
