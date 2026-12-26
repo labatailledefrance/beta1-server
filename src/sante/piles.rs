@@ -1,7 +1,11 @@
-//! Piles des optiques de nuit (A-11) : une optique use celles que porte son soldat (D-05), et sans elles il ne voit plus
-//! la nuit que de ses yeux ([`beta1_common::catalogue::TypeUnite::nuit`]).
+//! Piles des soldats (D-05) : leur optique de nuit et leurs drones usent celles qu'ils portent.
 //!
-//! - Elle ne sert que la nuit, au sol : à bord, ou au repos dans une tile sûre, elle est éteinte.
+//! - **Optique** (A-11) : elle ne sert que la nuit. Sans piles, il ne voit plus que de ses yeux
+//!   ([`beta1_common::catalogue::TypeUnite::nuit`]).
+//! - **Drones** d'un télépilote : ils volent tour à tour, de jour comme de nuit, même là où tout est calme : c'est pour
+//!   voir plus loin. Sans piles, ils restent au sol, et les tiles au loin s'endorment
+//!   ([`beta1_common::catalogue::TypeUnite::drones`]).
+//! - Tout est éteint à bord, et l'optique, au repos dans une tile sûre.
 //! - À l'arrêt là où il y a du **courant** (sa région, un groupe électrogène en marche), les piles se rechargent peu à
 //!   peu ; un groupe proche démarre pour elles ([`Brancher`]).
 //! - Ailleurs, à moitié vides, il les change au dépôt à sa portée ([`A_CHANGER`]).
@@ -49,7 +53,7 @@ impl Prises<'_, '_> {
     }
 }
 
-/// Ce que les optiques trouvent à ce tick : où il fait nuit, où l'on recharge.
+/// Ce que les optiques et les drones trouvent à ce tick : où il fait nuit, où l'on recharge.
 pub(super) struct Optiques<'a, 'w, 's> {
     r: ReglesSante,
     ciel: Ciel<'a>,
@@ -65,10 +69,12 @@ impl<'a, 'w, 's> Optiques<'a, 'w, 's> {
 
     /// Les `piles` d'un soldat de type `ty`, une période plus tard ; `sure` : il se repose dans une tile sûre.
     pub(super) fn suivre(&mut self, ty: &TypeUnite, a: &Activite, sure: bool, piles: f32) -> f32 {
-        let Some(p) = a.pos.filter(|_| ty.optique && a.a_bord.is_none()) else { return piles };
         let plein = plein(Some(ty)).piles;
-        let sert = !sure && *self.nuits.entry(p.tile).or_insert_with(|| nuit(self.ciel.conditions(p.tile)));
-        let reste = if sert { (piles - self.r.piles_par_heure * H).max(0.0) } else { piles };
+        let Some(p) = a.pos.filter(|_| plein > 0.0 && a.a_bord.is_none()) else { return piles };
+        let mut nuit = || *self.nuits.entry(p.tile).or_insert_with(|| nuit(self.ciel.conditions(p.tile)));
+        let optique = if ty.optique && !sure && nuit() { self.r.piles_par_heure } else { 0.0 };
+        let drones = if ty.drones(piles) == 0.0 { 0.0 } else { self.r.piles_drone_par_heure };
+        let reste = (piles - (optique + drones) * H).max(0.0);
         if a.arret && reste < plein && self.prises.en(p, reste < plein * A_BRANCHER) {
             return (reste + self.r.recharge_par_heure * H).min(plein);
         }

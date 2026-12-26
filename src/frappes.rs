@@ -8,11 +8,9 @@
 //! L'heure et le point d'impact ne dépendent que du largage : comme un message
 //! programmé à une date fixe, il tombe au même tick quel que soit le nombre de threads.
 //!
-//! **Guidage** (D-02) : une frappe dont le point visé est à portée de guidage d'un JTAC apte, au
-//! sol, ou d'un aéronef en vol qui désigne au laser (drone MALE, nacelle, viseur ; celui qui tire
-//! compris), a la précision de sa bombe ; sinon, son écart est plus grand
-//! ([`crate::catalogue::TypeBombe::ecart_sans_guidage`]). Qui guide ne déclenche rien : il rend
-//! précises les frappes ordonnées par le joueur.
+//! **Guidage** (D-02, [`guidage`]) : une frappe dont un JTAC au sol voit le point visé, ou que désigne un
+//! aéronef en vol, a la précision de sa bombe ; sinon, son écart est plus grand
+//! ([`crate::catalogue::TypeBombe::ecart_sans_guidage`]).
 //!
 //! De l'**eau** ou du **retardant** (A-06) tombe de même, sans exploser : à l'impact, il mouille
 //! ([`Arrosage`]). Un **obus éclairant** (A-11) s'ouvre en l'air : sa fusée brûle en descendant ([`crate::lumieres`]).
@@ -25,23 +23,23 @@
 //! ([`BombeEnVol::position`]) : vol plané qui s'incline, puis piqué sur le point
 //! d'impact. Elle ne reçoit pas d'ordre.
 
-use bevy::ecs::system::SystemParam;
+mod guidage;
+
 use bevy::prelude::*;
 
 use beta1_common::catalogue::Fusee;
 use beta1_common::geo::Pos;
 use beta1_common::rng::{hash3, uniform};
 
-use crate::aeronefs::{Aeronef, Vol};
 use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdBombe};
 use crate::etat::Inscrire;
 use crate::incendies::eau::Arrosage;
 use crate::lumieres::{Eclaire, FuseeOuverte, Ouvrir};
-use crate::meteo::{Ciel, Horloge, Meteo};
-use crate::sante::Sante;
 use crate::tiles::{ActiverTile, PERIODE_DEMANDE};
-use crate::unites::{Mobile, ProchaineUnite, Unite};
+use crate::unites::ProchaineUnite;
+
+use guidage::Guides;
 
 /// Une bombe larguée par un aéronef (phase Mouvement), ou un obus tiré par une pièce
 /// d'artillerie (phase Combat, avant [`Explosions`]).
@@ -148,31 +146,6 @@ impl Plugin for FrappesPlugin {
     }
 }
 
-/// Ceux qui guident les frappes : JTAC au sol, aéronefs en vol, si les nuages ne leur cachent pas le point visé (A-11).
-#[derive(SystemParam)]
-struct Guides<'w, 's> {
-    tick: Res<'w, Tick>,
-    horloge: Res<'w, Horloge>,
-    meteo: Res<'w, Meteo>,
-    jtac: Query<'w, 's, (&'static Unite, &'static Mobile, Option<&'static Sante>)>,
-    aeronefs: Query<'w, 's, (&'static Aeronef, &'static Vol)>,
-}
-
-impl Guides<'_, '_> {
-    /// L'un d'eux, apte, a le point `vise` à sa portée de guidage.
-    fn guident(&self, catalogue: &Catalogue, vise: Pos) -> bool {
-        let a_portee = |guidage: f32, pos: Pos| guidage > 0.0 && pos.distance(vise) <= guidage;
-        self.jtac.iter().any(|(u, m, sante)| {
-            catalogue.unite(u.genre).is_some_and(|t| a_portee(t.guidage, m.pos)) && sante.is_none_or(Sante::peut_tirer)
-        }) || {
-            let ciel = Ciel::new(self.tick.0, &self.horloge, &self.meteo).meteo(vise);
-            self.aeronefs.iter().filter(|(_, v)| v.en_l_air()).any(|(a, v)| {
-                catalogue.aeronef(a.genre).is_some_and(|t| a_portee(t.guidage, v.pos) && !ciel.sol_cache(t.plafond))
-            })
-        }
-    }
-}
-
 /// Met en vol les bombes larguées : tick et point d'impact fixés dès le largage.
 #[allow(clippy::too_many_arguments)]
 fn lancer(
@@ -189,9 +162,10 @@ fn lancer(
 ) {
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let mut nouvelles = false;
+    let mut grille = None;
     for l in lus.read() {
         let Some(b) = catalogue.bombe(l.bombe) else { continue };
-        let guidee = guides.guident(&catalogue, l.vise);
+        let guidee = guides.guident(&catalogue, grille.get_or_insert_with(|| guides.grille()), l.vise);
         let id = hash3(graine ^ tick.0, u64::from(l.aeronef), u64::from(l.rang));
         // Vol : distance oblique à la vitesse moyenne ; impact à la précision près.
         let d = l.de.distance(l.vise).hypot(l.hauteur);

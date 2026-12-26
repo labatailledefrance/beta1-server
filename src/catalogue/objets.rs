@@ -1155,7 +1155,7 @@ pub struct Unite {
     #[schemars(range(min = 0.0, max = 20000.0))]
     pub guidage: f64,
     /// Rayon (m) de ses drones de reconnaissance : les tiles à cette distance s'activent ;
-    /// 0 (par défaut) : sans drones.
+    /// 0 (par défaut) : sans drones. Ceux d'un soldat marchent sur ses piles (`[unite.inventaire]`).
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 5000.0))]
     pub reconnaissance: f64,
@@ -1303,7 +1303,8 @@ impl Unite {
         let piles = self.inventaire.map_or(0.0, |i| i.piles);
         // Un soldat voit, sans piles, comme qui n'a pas d'optique.
         let sans_piles = self.vision_nocturne && self.vehicule.is_none();
-        vue::verifier_piles(sans_piles, piles, erreurs);
+        let drones = self.reconnaissance > 0.0 && self.vehicule.is_none();
+        vue::verifier_piles(sans_piles || drones, piles, erreurs);
         vue::verifier(!self.armes.is_empty(), self.vision_nocturne && !sans_piles, self.vue_de_nuit, erreurs);
         if let Some(a) = &self.abri {
             a.verifier(erreurs);
@@ -1466,6 +1467,10 @@ pub struct Aeronef {
     /// Perche de ravitaillement : il prend du carburant en vol à un avion ravitailleur ; non par défaut.
     #[serde(default)]
     pub perche: bool,
+    /// Drone léger sans piste ni place à bord, lancé par catapulte et récupéré sous parachute : il monte en avançant, et
+    /// redescend sous sa voile ; non par défaut : il décolle et se pose à la verticale.
+    #[serde(default)]
+    pub catapulte: bool,
     /// Portée (m) de sa désignation laser, en vol (drone MALE, nacelle, viseur) : une frappe sur un point à cette
     /// distance a la précision de sa bombe, comme guidée par un JTAC ; 0 (par défaut) : il ne guide pas.
     #[serde(default)]
@@ -1610,6 +1615,9 @@ impl Aeronef {
         borne("longueur", self.longueur, 0.5, 100.0, erreurs);
         borne("envergure", self.envergure, 0.5, 100.0, erreurs);
         vue::verifier(!self.armes.is_empty(), self.vision_nocturne, self.vue_de_nuit, erreurs);
+        if self.catapulte && (self.voilure_fixe.is_some() || self.places > 0) {
+            erreurs.push("catapulte : ni piste (voilure_fixe), ni place à bord".to_owned());
+        }
         if let Some(l) = &self.largage {
             borne("largage.charge", l.charge, 1.0, 100000.0, erreurs);
             borne("largage.hauteur", l.hauteur, 50.0, 5000.0, erreurs);

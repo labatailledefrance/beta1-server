@@ -61,6 +61,7 @@ pub(super) fn compiler(
             heliportage: a.heliportage.as_ref().map(objets::Heliportage::compiler),
             ravitailleur: a.ravitailleur.as_ref().map(objets::RavitailleurEnVol::compiler),
             perche: a.perche,
+            catapulte: a.catapulte,
             guidage: a.guidage as f32,
             plafond: a.plafond as f32,
             reconnaissance: a.reconnaissance as f32,

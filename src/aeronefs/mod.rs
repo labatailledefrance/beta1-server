@@ -898,6 +898,20 @@ fn au_repos(
     }
 }
 
+/// Il monte à sa hauteur de croisière, à la verticale ; lancé par catapulte, en avançant vers où il va, à la vitesse
+/// `allure`.
+fn monter(t: &TypeAeronef, (v, o): (&mut Vol, &OrdreVol), allure: f32) {
+    v.vz = t.vitesse_verticale;
+    let vers_ou = match *o {
+        OrdreVol::Poser { but } => but,
+        OrdreVol::Patrouiller { circuit, depart } => circuit.point(depart),
+        _ => return,
+    };
+    if t.catapulte {
+        v.vitesse = vers(v.pos, vers_ou, allure);
+    }
+}
+
 /// En croisière vers le point `but` où il va se poser, à la vitesse `allure` : arrivé au-dessus, il choisit la case où se
 /// poser, à l'écart des places `prises`, puis y descend. Il dépose d'abord sa charge suspendue, et se pose à l'écart d'elle ;
 /// sans place où se poser, il passe au treuil ([`treuil`]). `terrain` : celui de la tile du point, si elle est active.
@@ -1066,7 +1080,7 @@ fn decider(
                     spots.remove(&p);
                 }
             }
-            PhaseVol::Montee => v.vz = t.vitesse_verticale,
+            PhaseVol::Montee => monter(t, (&mut v, &o), allure),
             // Il va quelque part : à sa hauteur d'abord.
             PhaseVol::Croisiere if v.hauteur < t.hauteur_croisiere && va_quelque_part(&o) => {
                 v.phase = PhaseVol::Montee;

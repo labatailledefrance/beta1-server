@@ -1,6 +1,6 @@
 //! Piles des optiques de nuit (A-11, D-05) : elles s'usent la nuit, pas à l'arrière ; sans elles, un fusilier ne tire
 //! plus de loin ; à l'arrêt près d'un groupe électrogène, il les recharge ; à moitié vides, il les change au dépôt ;
-//! déterminisme et reprise.
+//! déterminisme et reprise. Celles d'un télépilote font voler ses drones, de jour comme de nuit.
 
 mod commun;
 
@@ -41,6 +41,11 @@ fn electrogene() -> String {
 
 /// Les fusiliers, et le reste.
 fn catalogue(reste: &str) -> Catalogue {
+    catalogue_de(&["fusilier"; 5], reste)
+}
+
+/// Ceux-ci, et le reste.
+fn catalogue_de(membres: &[&str], reste: &str) -> Catalogue {
     let mut s = String::from(
         r#"[scenario]
 graine = 2030
@@ -50,7 +55,7 @@ zones_peuplees = []
 tiles_actives = [{ zone = "LAMB93", x = [146, 146], y = [6837, 6837] }]
 "#,
     );
-    s += &format!("[[scenario.groupes]]\n{}membres = {:?}\n", xy(GROUPE), vec!["fusilier"; 5]);
+    s += &format!("[[scenario.groupes]]\n{}membres = {:?}\n", xy(GROUPE), membres);
     s += reste;
     commun::avec_scenario("essai-piles", &s)
 }
@@ -154,6 +159,29 @@ fn a_moitie_vides_ils_les_changent_au_depot() {
         assert!((stock - reste).abs() < 1e-3, "piles {charge} : {stock} au dépôt");
         assert!(charge > 0.5 || piles(&mut a)[0] > 0.999);
     }
+}
+
+#[test]
+fn les_drones_d_un_telepilote_volent_sur_ses_piles() {
+    // La troisième tile vers l'est, hors de vue d'un soldat, à portée des drones.
+    let loin = TileId { ix: T.ix + 2, ..T };
+    let tiles: Vec<TileId> = (0..4).map(|k| TileId { ix: T.ix + k, ..T }).collect();
+    let m = Monde::new(catalogue_de(&["telepilote"], ""), Some(commun::ouvrir(&[&tiles])), "officiel").unwrap();
+    let mut a = app::app(m, 2, false);
+    app::avancer_de(&mut a, secondes(20));
+    let active = |a: &App| a.world().resource::<TilesActives>().0.contains_key(&loin);
+    let restent = |a: &mut App| a.world_mut().query::<&Sante>().single(a.world()).unwrap().provisions.piles;
+    let r = a.world().resource::<Catalogue>().sante().unwrap().piles_drone_par_heure;
+    // De jour, sans rien en vue : ils volent quand même, et s'usent.
+    assert!(active(&a));
+    let avant = restent(&mut a);
+    app::avancer_de(&mut a, secondes(60));
+    let usure = avant - restent(&mut a);
+    assert!((usure - r / 60.0).abs() < 0.1 * r / 60.0, "{usure} en une minute");
+    // À plat, ils restent au sol : la tile s'endort.
+    a.world_mut().query::<&mut Sante>().iter_mut(a.world_mut()).for_each(|mut s| s.provisions.piles = 0.0);
+    app::avancer_de(&mut a, secondes(65));
+    assert!(!active(&a) && restent(&mut a) == 0.0);
 }
 
 /// Même hash à 1 et 8 threads ; repris pendant la recharge, le monde continue à l'identique.
