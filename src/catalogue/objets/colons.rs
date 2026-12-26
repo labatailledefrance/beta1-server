@@ -28,6 +28,12 @@ parametres! {
         secours: [1.0, 300.0],
         /// Une poche alerte quand son stock ne dure plus que cela (s).
         preavis: [0.0, 2592000.0],
+        /// Colons par place, au plus, dans un logement où se serrent ceux qui n'ont nulle part ailleurs où aller.
+        entassement: [1.0, 20.0],
+        /// Risque sanitaire en plus d'un logement qui a deux fois plus de colons que de places ; il croît avec leur nombre.
+        risque_entassement: [0.0, 10.0],
+        /// Part de malades parmi les colons d'une commune à laquelle une alerte le dit.
+        alerte_malades: [0.001, 1.0],
     }
 }
 
@@ -57,6 +63,9 @@ impl Colons {
             privation: p.privation as f32,
             secours: p.secours as f32,
             preavis: p.preavis as f32,
+            entassement: p.entassement as f32,
+            risque_entassement: p.risque_entassement as f32,
+            alerte_malades: p.alerte_malades as f32,
         }
     }
 }

@@ -9,12 +9,12 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{Catalogue as Sans, Contenu, TypeLieu};
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, EtatPoche, GenreAlerte};
+use beta1_common::protocol::{Consigne, EtatPoche, GenreAlerte, Hygiene};
 use beta1_server::app::{self, Monde, Tick, secondes};
 use beta1_server::batiments::{BatimentPerdu, BatimentsTile, FeuxBatiments};
 use beta1_server::catalogue::Catalogue;
 use beta1_server::colonisation::ColonsABord;
-use beta1_server::colons::{Cle, Colonies, Installes, Logement, Mairies};
+use beta1_server::colons::{Cle, Colonies, Installes, Logement, Mairies, Recensement};
 use beta1_server::commandement::Organigramme;
 use beta1_server::corps::Corps;
 use beta1_server::determinisme::StateHash;
@@ -138,7 +138,7 @@ fn navire(a: &mut App) -> (u32, ColonsABord) {
 
 /// `nombre` colons s'installent tout de suite dans une maison.
 fn installer(a: &mut App, maison: usize, nombre: u32) {
-    let logement = Logement { cle: cle(maison), porte: porte(maison).local, commune: COMMUNE };
+    let logement = Logement { cle: cle(maison), porte: porte(maison).local, commune: COMMUNE, places: PLACES };
     let depuis = tick(a);
     a.world_mut().write_message(Installes { logement, nombre, depuis, arrivee: depuis + 1 });
 }
@@ -286,6 +286,53 @@ fn la_mairie_nourrit_sa_commune() {
     }
 }
 
+/// Sans eau potable à la mairie, qui a grand soif boit l'autre, et la vue contrôle dit pourquoi on tombe malade ; dès
+/// qu'il y a de l'eau potable, plus personne ne touche à l'autre.
+#[test]
+fn faute_d_eau_potable_on_boit_de_l_autre() {
+    let mut a = monde(2);
+    let id = |a: &App, nom: &str| a.world().resource::<Catalogue>().id_ressource(nom).unwrap();
+    let (potable, douteuse) = (id(&a, "eau-potable"), id(&a, "eau-non-potable"));
+    let d = Depot::fixe(1, en(200.0, -300.0), 100.0, vec![(douteuse, 100.0)]);
+    a.world_mut().spawn(Depot { mairie: true, libre: false, ..d });
+    installer(&mut a, 0, 4);
+    installer(&mut a, 1, 3);
+    app::avancer_de(&mut a, secondes(2));
+    // Trente heures, puis de quoi examiner chacun deux fois, et les recenser.
+    let boire = |a: &mut App| {
+        a.world_mut().resource_mut::<Tick>().0 += secondes(30 * 3600);
+        app::avancer_de(a, secondes(32));
+        let soif = a.world().resource::<Colonies>().colons().map(|(_, x)| x.soif).fold(0.0, f32::max);
+        assert!(soif < 0.01, "{soif}");
+        let r = a.world().resource::<Recensement>().clone();
+        assert_eq!(r.eaux_usees[&T].values().sum::<u32>(), r.communes[&COMMUNE].colons, "personne n'a l'eau courante");
+        let mut q = a.world_mut().query::<&Depot>();
+        (r.communes[&COMMUNE].hygiene, q.single(a.world()).unwrap().quantite(douteuse))
+    };
+    let (hygiene, reste) = boire(&mut a);
+    assert_eq!(hygiene, Hygiene { eaux_usees: true, eau_douteuse: true, entasses: false });
+    assert!(reste < 100.0 - 2.0 * 4.0, "deux litres chacun : {reste}");
+    let mut q = a.world_mut().query::<&mut Depot>();
+    q.single_mut(a.world_mut()).unwrap().ajouter(potable, 100.0);
+    assert_eq!(boire(&mut a), (Hygiene { eaux_usees: true, ..Hygiene::default() }, reste));
+}
+
+/// Des colons serrés dans une maison passent dans la voisine dès qu'elle a de la place.
+#[test]
+fn les_colons_de_trop_se_desserrent() {
+    let mut a = monde(2);
+    installer(&mut a, 0, PLACES + 2);
+    app::avancer_de(&mut a, 2);
+    assert_eq!([0, 1].map(|m| presents(&a, m)), [PLACES + 2, 0]);
+    assert_eq!(
+        a.world().resource::<Colonies>().serres().map(|(cle, f)| (cle, f.surnombre())).last(),
+        Some((cle(0), 2))
+    );
+    jusqu_a(&mut a, 90, "desserrés", |a| presents(a, 0) == PLACES);
+    assert_eq!([0, 1, 2, 3].map(|m| presents(&a, m)), [PLACES, 2, 0, 0]);
+    assert_eq!(a.world().resource::<Colonies>().serres().count(), 0);
+}
+
 /// Un seul zombie entre dans une maison : la colonie tombe maison par maison, sans que personne ne
 /// disparaisse ni n'apparaisse.
 #[test]
@@ -334,6 +381,22 @@ fn incendie_puis_effondrement() {
     app::avancer_de(&mut a, 2);
     assert_eq!([0, 1, 2, 3].map(|m| presents(&a, m)), [0, 0, 3, 0]);
     assert_eq!(a.world().resource::<Corps>().alentour(porte(1), 5.0), 5);
+}
+
+/// Tout est plein alentour : ceux d'une maison en feu se serrent chez les voisins.
+#[test]
+fn un_incendie_entasse_les_voisins() {
+    let mut a = monde(2);
+    for maison in 0..4 {
+        installer(&mut a, maison, PLACES);
+    }
+    app::avancer_de(&mut a, secondes(1));
+    connues_du_feu(&mut a);
+    let t = tick(&a);
+    a.world_mut().resource_mut::<FeuxBatiments>().programmer(t + 1, T, 0, false);
+    app::avancer_de(&mut a, secondes(5));
+    // Trois par place au plus : la plus proche les prend tous.
+    assert_eq!([0, 1, 2, 3].map(|m| presents(&a, m)), [0, 2 * PLACES, PLACES, PLACES]);
 }
 
 /// Une poche de `n` survivants dans la troisième maison, avec 100 L d'eau et `vivres` kg de vivres.

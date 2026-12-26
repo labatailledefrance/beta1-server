@@ -75,7 +75,7 @@ use crate::aeronefs::{Aeronef, Vol, entretien, plafond};
 use crate::app::{Phase, Tick, ticks_de};
 use crate::catalogue::Catalogue;
 use crate::colonisation::Menaces;
-use crate::colons::Colonies;
+use crate::colons::{Colonies, Recensement};
 use crate::constructions::Construction;
 use crate::constructions::vie::Detruites;
 use crate::dissuasion::Votes;
@@ -294,6 +294,9 @@ type EnLAir<'w, 's> = (Query<'w, 's, PisteTenue>, Res<'w, PlateformesEnVol>, ent
 /// Ceux que le temps retient : sous des nuages trop bas, par mer trop forte.
 type ParLeTemps<'w, 's> = (plafond::Retenus<'w, 's>, houle::Retenus<'w, 's>);
 
+/// Les colons, et leur dernier recensement.
+type Colons<'w> = (Res<'w, Colonies>, Res<'w, Recensement>);
+
 /// Ce que deviennent les formations : sorties d'instruction, communes qu'elles sécurisent.
 type Formations<'w> = (Res<'w, Sorties>, Res<'w, Gardes>);
 
@@ -310,8 +313,8 @@ fn relever(
         Res<Quais>,
         Arretes,
     ),
-    (colonies, menaces, poches, (sorties, gardes), courant): (
-        Res<Colonies>,
+    ((colonies, recensement), menaces, poches, (sorties, gardes), courant): (
+        Colons,
         Res<Menaces>,
         Res<Poches>,
         Formations,
@@ -342,6 +345,8 @@ fn relever(
     faits.extend(des_fosses(&depots, &ordres));
     faits.extend(menaces.0.iter().map(|(commune, p)| (*commune, GenreAlerte::ColonieMenacee, *p)));
     faits.extend(colonies.penuries(tick.0).map(|(commune, p)| (commune, GenreAlerte::ColonieAffamee, p)));
+    let trop = catalogue.colons().map_or(1.0, |c| c.alerte_malades);
+    faits.extend(recensement.epidemies(trop).map(|(commune, p)| (commune, GenreAlerte::ColonieMalade, p)));
     faits.extend(gardes.sures(tick.0, NOUVELLE).map(|(commune, p)| (commune, GenreAlerte::CommuneSure, p)));
     faits.extend(gardes.hordes().map(|(commune, p)| (commune, GenreAlerte::HordeTropForte, p)));
     let preavis = catalogue.colons().map_or(0, |c| ticks_de(c.preavis));

@@ -29,7 +29,7 @@ use bevy::prelude::*;
 use beta1_common::communes::Communes;
 use beta1_common::fragments::{self, Fragments};
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Bilan, CASE_CORPS, CASES_CORPS, EtatCommune};
+use beta1_common::protocol::{Bilan, CASE_CORPS, CASES_CORPS, EtatCommune, Hygiene};
 use beta1_common::tile::sections;
 
 use crate::app::{Phase, Tick};
@@ -373,16 +373,20 @@ fn calculer(
         .filter(|x| catalogue.construction(x.genre).is_some_and(crate::constructions::est_incinerateur))
         .filter_map(|x| x.commune)
         .collect();
-    let mut colons = vec![0u32; n];
+    let mut colons = vec![(0u32, 0u32, Hygiene::default()); n];
     for f in colonies.tiles().flat_map(|(_, h)| h.foyers.values()) {
         if let Some(k) = c.indice(f.commune) {
-            colons[k] += f.presents;
+            let c = &mut colons[k];
+            *c = (c.0 + f.presents, c.1 + f.malades, c.2.avec(f.hygiene));
         }
     }
     let communes = (0..n)
         .map(|k| {
+            let (colons, malades, hygiene) = colons[k];
             let e = EtatCommune {
-                colons: colons[k],
+                colons,
+                malades,
+                hygiene,
                 code: c.codes[k],
                 zombies: zombies[k].min(u64::from(u32::MAX)) as u32,
                 corps: cadavres[k].min(u64::from(u32::MAX)) as u32,

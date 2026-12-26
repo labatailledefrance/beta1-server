@@ -180,6 +180,25 @@ fn qui_loge_mange_chaud() {
     assert!((d.quantite(chaud.ressource) - (100.0 - chaud.quantite * loges.len() as f32)).abs() < 0.01);
 }
 
+/// Près d'une mairie reprise, l'habitant loge les blessés de guerre, et eux seuls : ils y mangent chaud.
+#[test]
+fn un_blesse_de_guerre_loge_chez_l_habitant() {
+    let mut a = monde(MeteoLocale::CALME, 2);
+    let chaud = a.world().resource::<Catalogue>().repas_chaud().unwrap();
+    let ou = personnes(&mut a).iter().find(|x| x.0 == ISOLE).unwrap().1;
+    let mairie = Depot::fixe(9_001, ou, 60.0, vec![(chaud.ressource, 100.0)]);
+    a.world_mut().spawn(Depot { mairie: true, libre: false, ..mairie });
+    app::avancer_de(&mut a, secondes(12));
+    assert!(!a.world().resource::<Loges>().0.contains_key(&ISOLE), "un soldat valide campe dehors");
+    for (u, mut s) in a.world_mut().query::<(&Unite, &mut Sante)>().iter_mut(a.world_mut()) {
+        (s.blesse_guerre, s.faim) = (u.numero == ISOLE, 0.45);
+    }
+    app::avancer_de(&mut a, secondes(12));
+    assert_eq!(a.world().resource::<Loges>().0.get(&ISOLE), Some(&9_001));
+    let faim = personnes(&mut a).iter().find(|x| x.0 == ISOLE).unwrap().2.faim;
+    assert!(faim < 0.01, "{faim}");
+}
+
 #[test]
 fn meme_hash_et_reprise() {
     let mut a = monde(GEL, 1);

@@ -5236,6 +5236,13 @@
       "description": "Paramètres des colons.",
       "type": "object",
       "properties": {
+        "alerte_malades": {
+          "description": "Part de malades parmi les colons d'une commune à laquelle une alerte le dit.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.001
+        },
         "debit": {
           "description": "Colons qu'un navire débarque par minute.",
           "type": "number",
@@ -5248,6 +5255,13 @@
           "type": "number",
           "format": "double",
           "maximum": 5.0,
+          "minimum": 1.0
+        },
+        "entassement": {
+          "description": "Colons par place, au plus, dans un logement où se serrent ceux qui n'ont nulle part ailleurs où aller.",
+          "type": "number",
+          "format": "double",
+          "maximum": 20.0,
           "minimum": 1.0
         },
         "marche": {
@@ -5285,6 +5299,13 @@
           "maximum": 100.0,
           "minimum": 0.01
         },
+        "risque_entassement": {
+          "description": "Risque sanitaire en plus d'un logement qui a deux fois plus de colons que de places ; il croît avec leur nombre.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
         "secours": {
           "description": "Distance où une unité secourt une poche de survivants, d'elle à leur porte (m).",
           "type": "number",
@@ -5310,7 +5331,10 @@
         "detour",
         "privation",
         "secours",
-        "preavis"
+        "preavis",
+        "entassement",
+        "risque_entassement",
+        "alerte_malades"
       ]
     },
     "ParametresSante": {
@@ -5546,6 +5570,13 @@
           "type": "number",
           "format": "double",
           "maximum": 1000.0,
+          "minimum": 0.0
+        },
+        "maladie_eau": {
+          "description": "Chance de tomber malade en étanchant sa soif d'eau non potable.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
           "minimum": 0.0
         },
         "maladie_par_heure": {
@@ -5835,6 +5866,13 @@
           "maximum": 100.0,
           "minimum": 0.0
         },
+        "risque_eaux_usees": {
+          "description": "Risque sanitaire par colon logé dans la case de 100 m, là où il n'y a pas d'eau courante : ses eaux usées.",
+          "type": "number",
+          "format": "double",
+          "maximum": 10.0,
+          "minimum": 0.0
+        },
         "risque_effondrement": {
           "description": "Chance d'être blessé contre ses murs, nulle au bout de cette portée.",
           "type": "number",
@@ -6098,8 +6136,10 @@
         "rendement_xp",
         "risque_fond",
         "risque_corps",
+        "risque_eaux_usees",
         "flou",
         "maladie_par_heure",
+        "maladie_eau",
         "temperature_froid",
         "echelle_froid",
         "protection_vetements",
@@ -7130,6 +7170,10 @@
           "description": "Eau bue quand la soif passe le seuil (en litres).",
           "type": "string"
         },
+        "eau_douteuse": {
+          "description": "Eau non potable, bue par qui a grand soif et n'a pas d'eau potable à portée : elle rend malade.",
+          "type": "string"
+        },
         "materiel": {
           "description": "Matériel médical : chirurgie, blessures légères.",
           "type": "string"
@@ -7159,6 +7203,7 @@
       "required": [
         "ration",
         "eau",
+        "eau_douteuse",
         "medicaments",
         "materiel",
         "vetements",

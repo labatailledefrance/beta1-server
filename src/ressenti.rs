@@ -1,5 +1,6 @@
-//! Le froid et la chaleur tels qu'un humain les ressent (A-11, A-17) : fonctions pures des règles de santé et
-//! de la météo, les mêmes pour un soldat ([`crate::sante`]) et pour un colon ([`crate::colons`]).
+//! Le froid et la chaleur tels qu'un humain les ressent, et ce qu'il boit faute de mieux (A-11, A-17) : fonctions
+//! pures des règles de santé et de la météo, les mêmes pour un soldat ([`crate::sante`]) et pour un colon
+//! ([`crate::colons`]).
 
 use beta1_common::catalogue::ReglesSante;
 use beta1_common::protocol::MeteoLocale;
@@ -52,6 +53,13 @@ pub fn porter(r: &ReglesSante, mut froid: f32, equipement: &mut u8, tirages: [f3
         froid *= 1.0 - protection;
     }
     froid
+}
+
+/// Boit `eau` litres d'eau non potable : la `soif` s'apaise d'autant ; rend si le `tirage` en rend malade.
+pub fn boire(r: &ReglesSante, soif: &mut f32, eau: f32, tirage: f32) -> bool {
+    let part = (eau / r.eau_par_prise.max(f32::EPSILON)).clamp(0.0, 1.0);
+    *soif *= 1.0 - part;
+    tirage < r.maladie_eau * part
 }
 
 /// Tick jusqu'où `bois` chauffe sa part d'un abri, brûlé à partir de `t`.
@@ -126,5 +134,17 @@ mod tests {
         assert_eq!(chauffe_jusqua(&r, 100, 2.0), 100 + secondes(3600));
         assert_eq!(chauffe_jusqua(&r, 100, 1.0), 100 + secondes(1800));
         assert_eq!(chauffe_jusqua(&ReglesSante { bois_par_heure: 0.0, ..r }, 100, 1.0), 100);
+    }
+
+    #[test]
+    fn l_eau_non_potable_desaltere_et_rend_parfois_malade() {
+        let r = ReglesSante { eau_par_prise: 2.0, maladie_eau: 0.1, ..regles() };
+        let bue = |eau: f32, tirage: f32| {
+            let mut soif = 0.8;
+            (boire(&r, &mut soif, eau, tirage), soif)
+        };
+        assert_eq!(bue(2.0, 0.05), (true, 0.0));
+        assert_eq!(bue(2.0, 0.15), (false, 0.0));
+        assert_eq!(bue(1.0, 0.07), (false, 0.4), "à moitié servi, moitié moins de risque");
     }
 }
