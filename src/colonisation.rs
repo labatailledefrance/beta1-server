@@ -327,7 +327,6 @@ fn debarquer(
     let Some(r) = catalogue.colons() else { return };
     let mut liste: Vec<_> = navires.iter_mut().collect();
     liste.sort_unstable_by_key(|(n, ..)| n.numero);
-    let debit = r.debit * PERIODE_DEBARQUEMENT as f32 / secondes(60) as f32;
     let mut pris = BTreeMap::new();
     for (n, nage, ordre, mut x) in liste {
         let au_port = |i: Installation| Some((i, i.port?, escales.escale(i.port?)?.0));
@@ -338,6 +337,9 @@ fn debarquer(
         if !a_quai || !connus() {
             continue;
         }
+        // Au mouillage, les chalands en portent moins que la passerelle d'un quai.
+        let part = catalogue.navire(n.genre).map_or(0.0, |t| escales.part(k, t));
+        let debit = r.debit * part * PERIODE_DEBARQUEMENT as f32 / secondes(60) as f32;
         // Faute de place, le débit ne s'accumule pas.
         i.credit = (i.credit + debit).min(debit + 1.0);
         let nombre = (i.credit as u32).min(x.nombre);

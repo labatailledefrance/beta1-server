@@ -1,0 +1,26 @@
+#:schema ../../../schema/objet.schema.json
+# Port de Dégrad-des-Cannes, en Guyane (LOCATIONS, ports) : un grand port d'importation, au bord d'une rivière qui
+# s'envase. Quantités : celles des autres ports d'importation (hypothèses, D-06).
+[lieu]
+categorie = "ports"
+noms = ["grand port maritime de guyane"]
+rayon = 1000.0
+garnison = 100
+regiments = ["gtm-519", "gtm-520", "gtm-521"]
+
+[lieu.arrivages]
+periode = 14.0
+stocks = { "acier" = 100000.0, "cuivre" = 20000.0, "f-76" = 1000000.0, "petrole-brut" = 2000000.0, "plomb" = 20000.0, "produits-chimiques-et-electronique" = 50000.0 }
+
+# Débit et passages d'un navire à quai (hypothèses, D-06).
+[lieu.escale]
+portee = 3000.0
+debit = 360.0
+# Unités par minute.
+passages = 60.0
+
+# Le chenal n'a pas assez de fond à basse mer pour un grand navire : il attend la marée (hypothèses, D-06).
+[lieu.escale.quais]
+longueur = 200.0
+tirant_eau = 5.5
+chalands = 0.25

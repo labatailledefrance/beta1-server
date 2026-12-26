@@ -2839,6 +2839,17 @@
           "format": "double",
           "maximum": 20000.0,
           "minimum": 100.0
+        },
+        "quais": {
+          "description": "Les navires que ses quais reçoivent ; les autres restent au mouillage. Absent : tous y accostent.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuaisDePort"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -6623,6 +6634,39 @@
       "required": [
         "appuis",
         "barres"
+      ]
+    },
+    "QuaisDePort": {
+      "description": "Quais d'un port : `debit` et `passages` y sont ceux d'un navire à quai.",
+      "type": "object",
+      "properties": {
+        "chalands": {
+          "description": "Part du débit et des passages qui reste au mouillage, avec les chalands et les canots du port.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.01
+        },
+        "longueur": {
+          "description": "Longueur du plus grand navire qui y accoste (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 500.0,
+          "minimum": 5.0
+        },
+        "tirant_eau": {
+          "description": "Tirant d'eau qu'ils admettent à la plus basse mer (m) ; plus, la marée le donne à ses heures.",
+          "type": "number",
+          "format": "double",
+          "maximum": 30.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "longueur",
+        "tirant_eau",
+        "chalands"
       ]
     },
     "Rails": {

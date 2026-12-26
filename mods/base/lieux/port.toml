@@ -6,9 +6,15 @@ rayon = 500.0
 garnison = 10
 regiments = ["gtm-519", "gtm-520", "gtm-521"]
 
-# On y décharge à la main, d'un canot à l'autre : dix fois moins vite que dans un grand port (hypothèse, D-06).
+# On y décharge à la main, sans grue : dix fois moins vite que dans un grand port (hypothèse, D-06).
 [lieu.escale]
 portee = 3000.0
 debit = 36.0
-# Unités par minute, avec les chalands et les canots du port (hypothèse, D-06).
+# Unités par minute.
 passages = 6.0
+
+# Il ne reçoit que de petits navires ; les autres restent devant, servis par ses canots (hypothèses, D-06).
+[lieu.escale.quais]
+longueur = 90.0
+tirant_eau = 3.0
+chalands = 0.5

@@ -844,6 +844,7 @@ pub fn annoncer(
             contenant: n.numero,
             pos: nage.pos,
             lieu: None,
+            navire: Some(n.genre),
             places,
             debarque,
         })

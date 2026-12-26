@@ -146,6 +146,8 @@ pub struct Contenant<'a> {
     pub lots: &'a [(IdRessource, f32)],
     /// Charge utile (kg).
     pub charge: f32,
+    /// Ce que le lieu manipule pour lui (kg/s).
+    pub debit: f32,
 }
 
 /// Ce que demande aux dépôts du lieu un contenant qui y charge ([`Voyage::a_charger`]). `Err` : il est plein, ou le
@@ -166,8 +168,8 @@ pub fn remplir<'a>(
     let mut la: Lots = disponibles(depots, pos, genre.rayon).into_iter().collect();
     la.retain(|(r, _)| voulue(*r));
     let place = c.charge - masse(catalogue, c.lots);
-    let debit = genre.escale.map_or(0.0, |e| par_periode(e.debit));
-    let choix = if place > VIDE { choisir(catalogue, c.lots, &la, place.min(debit)) } else { Lots::new() };
+    let au_plus = place.min(par_periode(c.debit));
+    let choix = if place > VIDE { choisir(catalogue, c.lots, &la, au_plus) } else { Lots::new() };
     if choix.is_empty() {
         return Err(match c.lots.is_empty() {
             true => Some(Voyage { etat: EtatFret::RienACharger, ..v.clone() }),

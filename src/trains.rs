@@ -612,6 +612,7 @@ fn annoncer(
             contenant: n.numero,
             pos: r.milieu,
             lieu: Some(gare),
+            navire: None,
             places: (t.passagers, t.vehicules),
             debarque: matches!(ordre, OrdreTrain::Debarquer { .. }),
         })
