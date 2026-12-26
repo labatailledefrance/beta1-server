@@ -159,4 +159,6 @@ risque_effondrement = 0.5
 # Nuit (A-11) : un jeu de piles tient deux nuits de dix heures dans une optique ; vide, il se recharge en
 # deux heures là où il y a du courant. Hypothèses (D-06).
 piles_par_heure = 0.05
+# Les drones d'un télépilote, tour à tour en l'air : un jeu de piles pour quatre heures (hypothèse, D-06).
+piles_drone_par_heure = 0.25
 recharge_par_heure = 0.5

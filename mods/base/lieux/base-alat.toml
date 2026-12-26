@@ -1,0 +1,14 @@
+#:schema ../../../schema/objet.schema.json
+# Une base de l'aviation légère de l'armée de Terre est à la fois une base militaire et une base aérienne : un seul lieu,
+# avec la garnison la plus forte (LOCATIONS, bases militaires).
+[lieu]
+categorie = "militaire"
+noms = ["rhc", "rhfs"]
+# Le quartier et son aérodrome : hypothèse (D-06).
+rayon = 3000.0
+garnison = 100
+unites = ["sapeur", "ouvrier"]
+# On y entretient les aéronefs posés, avec les pièces de ses dépôts.
+entretien = true
+# Ses mécaniciens réparent les véhicules avec ses pièces, dans son rayon : postes, hypothèse (D-06).
+atelier = { postes = 4, rayon = 500.0 }

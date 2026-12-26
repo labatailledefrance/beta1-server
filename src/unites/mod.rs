@@ -1767,21 +1767,22 @@ fn perdre(mut lus: MessageReader<Perdue>, unites: Query<(Entity, &Unite, &ABord)
 }
 
 /// Une fois par seconde, les tiles autour des unités au sol (elle et ses 8 voisines) sont demandées ;
-/// autour d'une unité qui a des drones de reconnaissance (télépilote), toutes celles que touche
-/// le disque de leur rayon, comme si un soldat y était : ses drones y repèrent les zombies.
+/// autour d'une unité qui a des drones de reconnaissance (télépilote) et des piles pour eux, toutes celles que
+/// touche le disque de leur rayon, comme si un soldat y était : ses drones y repèrent les zombies.
 /// Une tile déjà active est demandée aussi : la demande renouvelle son bail (A-01).
 fn activer_autour(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
-    unites: Query<(&Unite, &Mobile)>,
+    unites: Query<(&Unite, &Mobile, Option<&crate::sante::Sante>)>,
     mut activer: MessageWriter<ActiverTile>,
 ) {
     if !tick.0.is_multiple_of(PERIODE_DEMANDE) {
         return;
     }
     let mut voulues = std::collections::BTreeSet::new();
-    for (u, m) in &unites {
-        let drones = catalogue.unite(u.genre).map_or(0.0, |t| t.reconnaissance);
+    for (u, m, sante) in &unites {
+        let piles = sante.map_or(0.0, |s| s.provisions.piles);
+        let drones = catalogue.unite(u.genre).map_or(0.0, |t| t.drones(piles));
         voulues.extend(tiles_autour(m.pos, drones));
     }
     activer.write_batch(voulues.into_iter().map(ActiverTile));

@@ -19,7 +19,7 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::tile::sections::GRID;
 
 use crate::tiles::TilesActives;
-use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain};
+use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, centre_de_case};
 
 const G: i32 = GRID as i32;
 /// Voisins : (di, dj, coût).
@@ -29,6 +29,8 @@ const VOISINS: [(i32, i32, u32); 8] =
 const GUE: u32 = 5;
 /// Une poche fermée a moins de cases que cela (8 ha) ; au-delà, on la tient pour ouverte.
 const POCHE: usize = 20_000;
+/// Hauteur (m) comptée pour un bâtiment quand on regarde par-dessus : la grille ne garde pas la sienne ; un étage et son toit.
+pub const HAUTEUR_BATI: f32 = 8.0;
 /// Poches écartées au plus autour d'un but.
 const MAX_POCHES: usize = 16;
 
@@ -141,6 +143,12 @@ pub fn centre(c: [i32; 2]) -> Pos {
     Pos { tile, local: [l(c[0]), l(c[1])] }
 }
 
+/// Hauteur (m) de la construction, des gravats ou de l'épave qui ferme la case `k` ; `None` : rien, ou un bâtiment.
+fn obstacle(t: &Terrain, k: usize) -> Option<f32> {
+    let f = t.fermees.get(&(k as u32)).filter(|f| f.naturel & P_BATI == 0)?;
+    Some(f32::from(f.obstacle.hauteur) / 100.0)
+}
+
 /// Terrains des tiles actives, instantané partagé avec les tâches de fond.
 #[derive(Clone, Default)]
 pub struct Grille {
@@ -209,10 +217,39 @@ impl Grille {
                 au_pied = false;
                 return true;
             };
-            let bas = terrain.fermees.get(&(k as u32)).filter(|f| f.naturel & P_BATI == 0);
             let regard = HAUTEUR_OEIL + hauteur * (1.0 - part);
-            bas.is_some_and(|f| au_pied || f32::from(f.obstacle.hauteur) / 100.0 <= regard)
+            obstacle(terrain, k).is_some_and(|haut| au_pied || haut <= regard)
         })
+    }
+
+    /// Ni le relief ni un bâtiment ne cachent un homme debout en `b` à qui se tient en `a`, à `hauteur` m au-dessus du sol ;
+    /// échantillonné tous les `pas` m. Le bâtiment qui porte `b` n'y compte pas : c'est lui qu'on regarde. Une construction,
+    /// des gravats ou une épave ne cachent que s'ils montent plus haut que le regard là où il passe. Hors des tiles, on ne
+    /// sait pas : rien ne cache.
+    pub fn vue_dominante(&self, (a, hauteur): (Pos, f32), b: Pos, pas: f32) -> bool {
+        let sol = |p: Pos| self.tiles.get(&p.normalized().tile)?.altitude(p.normalized().local);
+        // Sans le relief d'un des deux bouts, tout est à la même altitude.
+        let bouts = sol(a).zip(sol(b));
+        let (za, zb) = bouts.unwrap_or_default();
+        let (oeil, but) = (za + HAUTEUR_OEIL + hauteur, zb + HAUTEUR_OEIL);
+        // Le dernier bâtiment qui le cache, tant qu'on n'en est pas ressorti.
+        let mut cache = false;
+        let jusqu_au_bout = self.parcourir(a, b, pas, |part, case| {
+            let regard = oeil + (but - oeil) * part;
+            let Some((t, k)) = case else { return !cache };
+            let sol = if bouts.is_some() {
+                t.altitude(centre_de_case(t.id, k).local).unwrap_or(f32::NEG_INFINITY)
+            } else {
+                0.0
+            };
+            let bati = t.passage[k] & P_BATI != 0;
+            if sol > regard || cache && !bati {
+                return false;
+            }
+            cache |= bati && sol + obstacle(t, k).unwrap_or(HAUTEUR_BATI) > regard;
+            true
+        });
+        jusqu_au_bout && (!cache || self.passage(case_globale(b)) & P_BATI != 0)
     }
 
     /// Toutes les cases entre `a` et `b`, échantillonnés tous les `pas` m (extrémités exclues), sont
@@ -459,6 +496,7 @@ impl Grille {
 mod tests {
     use super::*;
     use crate::tiles::terrain::{Obstacle, P_ZOMBIE};
+    use beta1_common::tile::relief::Nodes;
 
     /// Tile de terre, avec un mur nord-sud en i = 250 sauf une porte en j = 10.
     fn grille() -> Grille {
@@ -502,6 +540,35 @@ mod tests {
         cases(41.0).into_iter().for_each(|k| te.passage[k as usize] = P_BATI);
         assert!(!vue(&te, 4.0, 61.0));
         assert!(vue(&te, 4.0, 39.0));
+    }
+
+    #[test]
+    fn vue_sur_le_relief_et_le_bati() {
+        let t = TileId { ix: 146, iy: 6837 };
+        let p = |x: f32| Pos { tile: t, local: [x, 1.0] };
+        // Terrain plat à 10 m, une crête de `crete` m entre x = 0 et x = 20 ; des bâtiments entre `bati`.
+        let vue = |crete: i32, bati: std::ops::Range<usize>, hauteur: f32, vers: f32| {
+            let mut te = Terrain::mer(t);
+            for (k, c) in te.passage.iter_mut().enumerate() {
+                *c = if bati.contains(&(k % GRID)) { P_BATI } else { P_PIETON | P_ZOMBIE };
+            }
+            let mut n = Nodes::new(2);
+            for (k, a) in n.cm.iter_mut().enumerate() {
+                *a = if (250..=260).contains(&(k % n.side)) { 1000 + crete * 100 } else { 1000 };
+            }
+            te.relief = Some(Arc::new(n));
+            Grille::new([(t, Arc::new(te))].into_iter().collect()).vue_dominante((p(-200.0), hauteur), p(vers), CASE)
+        };
+        assert!(vue(0, 0..0, 0.0, 200.0), "en plaine");
+        assert!(vue(1, 0..0, 0.0, 200.0), "une bosse sous le regard");
+        assert!(!vue(5, 0..0, 0.0, 200.0), "derrière la crête");
+        assert!(vue(5, 0..0, 0.0, -20.0), "devant la crête");
+        assert!(vue(5, 0..0, 12.0, 200.0), "du haut d'une tour");
+        // Un pâté de maisons entre x = 0 et x = 20 : il cache ce qui est derrière, pas lui-même.
+        assert!(!vue(0, 250..260, 0.0, 200.0));
+        assert!(vue(0, 250..260, 0.0, 11.0), "on voit le bâtiment visé");
+        assert!(vue(0, 250..260, 20.0, 200.0), "par-dessus les toits");
+        assert!(!vue(0, 250..260, 20.0, 31.0), "au pied du mur, derrière");
     }
 
     #[test]

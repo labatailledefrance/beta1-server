@@ -56,7 +56,7 @@ pub struct Inventaire {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 100.0))]
     pub materiel_medical: f64,
-    /// Batteries et piles de son optique de nuit (`vision_nocturne`).
+    /// Batteries et piles de son optique de nuit (`vision_nocturne`) ou de ses drones (`reconnaissance`).
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 100.0))]
     pub piles: f64,

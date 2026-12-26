@@ -168,12 +168,12 @@ fn le_lance_flammes_enflamme_sans_abattre() {
     assert_eq!(zombies(&mut a, 1000..1001).0, 0, "toujours vivant après sa brûlure");
 }
 
-/// Mission de feu de six coups d'un CAESAR sur un point à 6 km à l'est, avec ou sans JTAC
-/// à 2,5 km du point ; rend la distance des impacts au point visé.
-fn impacts(jtac: bool) -> Vec<f32> {
+/// Mission de feu de six coups d'un CAESAR sur un point à 6 km à l'est, en (152 500, 6 837 600), avec ou sans JTAC en
+/// `jtac` ; rend la distance des impacts au point visé.
+fn impacts(jtac: Option<(f64, f64)>) -> Vec<f32> {
     let mut groupes: Vec<(f64, f64, &[&str])> = vec![(146_500.0, 6_837_600.0, &["caesar"])];
-    if jtac {
-        groupes.push((150_000.0, 6_837_600.0, &["operateur-radio-jtac"]));
+    if let Some((x, y)) = jtac {
+        groupes.push((x, y, &["operateur-radio-jtac"]));
     }
     let mut a = monde(&groupes);
     let (n, p, _) = unite(&mut a, "caesar");
@@ -196,15 +196,18 @@ fn impacts(jtac: bool) -> Vec<f32> {
 }
 
 #[test]
-fn un_jtac_a_portee_rend_les_obus_precis() {
+fn un_jtac_qui_voit_le_point_vise_rend_les_obus_precis() {
     // Obus de 155 : 50 m guidé, 150 m sans JTAC ; le disque visé fait 1 m.
-    let guides = impacts(true);
+    let guides = impacts(Some((152_500.0, 6_838_500.0)));
     assert_eq!(guides.len(), 6);
     assert!(guides.iter().all(|&d| d <= 51.0), "{guides:?}");
-    let seuls = impacts(false);
-    assert_eq!(seuls.len(), 6);
-    assert!(seuls.iter().all(|&d| d <= 151.0), "{seuls:?}");
-    assert!(seuls.iter().any(|&d| d > 51.0), "sans JTAC, aussi précis : {seuls:?}");
+    // À portée aussi, mais le bâti de l'ouest de la tile lui cache le point visé.
+    for jtac in [None, Some((151_500.0, 6_837_600.0))] {
+        let seuls = impacts(jtac);
+        assert_eq!(seuls.len(), 6);
+        assert!(seuls.iter().all(|&d| d <= 151.0), "{seuls:?}");
+        assert!(seuls.iter().any(|&d| d > 51.0), "{jtac:?}, aussi précis : {seuls:?}");
+    }
 }
 
 #[test]

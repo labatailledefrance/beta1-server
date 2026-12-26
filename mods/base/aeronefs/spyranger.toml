@@ -1,8 +1,7 @@
 #:schema ../../../schema/objet.schema.json
 # Drone Spy'Ranger (documentation/game-elements/units/aerien/spyranger.md).
-# Drone à voilure fixe lancé par catapulte et récupéré sous parachute : simplifié
-# en aéronef qui « se pose » et tient en l'air (orbite rendue comme un vol
-# stationnaire). Électrique : le « réservoir » est un jeu de batteries
+# Drone à voilure fixe lancé par catapulte et récupéré sous parachute, sur toute case
+# dégagée ; il tient en l'air (orbite rendue comme un vol stationnaire). Électrique : le « réservoir » est un jeu de batteries
 # (« Batteries et piles », en unités), changé au sol. Valeurs approchées, à vérifier.
 [aeronef]
 vitesse = 80.0
@@ -23,6 +22,8 @@ plafond = 200.0
 # En vol, il repère les zombies autour de son point d'observation, comme les drones du
 # télépilote : les tiles dans ce rayon s'activent (m, hypothèse à régler, D-06).
 reconnaissance = 3000.0
+# Il monte en avançant, et redescend sous sa voile.
+catapulte = true
 modele = "spyranger"
 
 # Temps de vol entre deux entretiens (h), pièces, liquides et durée (min) de l'entretien : hypothèses, à régler en tests de
