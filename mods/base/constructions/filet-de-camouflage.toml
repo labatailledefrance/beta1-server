@@ -22,3 +22,5 @@ modele = "filet-de-camouflage"
 [construction.solidite]
 points = 300.0
 seuils = [1.0, 3.0]
+# La toile brûle en quelques minutes (A-06) : min.
+feu = 2.0

@@ -422,6 +422,10 @@ pub struct Ressource {
     /// Volume d'une unité de compte (L).
     #[schemars(range(min = 0.0, max = 100000.0))]
     pub volume: f64,
+    /// Part qui en brûle chaque minute dans un dépôt en feu ; elle ne brûle pas par défaut.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub feu: f64,
     /// Famille de modèles 3D d'un stock posé au sol (D-05) : `palette-<famille>` et
     /// `tas-<famille>` dans `modeles/objets-projet.p24v` de beta1-assets, ou le nom d'un modèle de
     /// construction (conteneur) ; sans elle, rien n'est dessiné. De l'affichage, hors du hash d'état.
@@ -433,6 +437,7 @@ impl Ressource {
     fn verifier(&self, erreurs: &mut Vec<String>) {
         borne("masse", self.masse, 0.0, 100000.0, erreurs);
         borne("volume", self.volume, 0.0, 100000.0, erreurs);
+        borne("feu", self.feu, 0.0, 1.0, erreurs);
         verifier_modele(&self.modele, erreurs);
     }
 }

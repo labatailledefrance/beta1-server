@@ -3576,7 +3576,7 @@
       ]
     },
     "Feu": {
-      "description": "Règles communes du feu : l'eau d'un bâtiment, la tempête de feu (vents qui convergent vers un\nincendie dense et étendu), la pente, la fumée.",
+      "description": "Règles communes du feu : l'eau d'un bâtiment, la tempête de feu (vents qui convergent vers un\nincendie dense et étendu), la pente, la fumée, les objets qui prennent feu.",
       "type": "object",
       "properties": {
         "aspiration": {
@@ -3614,12 +3614,26 @@
           "maximum": 10.0,
           "minimum": 0.0
         },
+        "prise": {
+          "description": "Chance qu'une construction ou un dépôt qui brûle prenne feu, chaque seconde où des flammes le touchent.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
         "surface": {
           "description": "Surface d'un seul tenant, à cette densité, à partir de laquelle la tempête se lève (km²).",
           "type": "number",
           "format": "double",
           "maximum": 1000.0,
           "minimum": 0.01
+        },
+        "vehicule": {
+          "description": "Temps que des flammes mettent à détruire un véhicule intact (min) ; 0 : elles ne lui font rien.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 0.0
         },
         "vent_max": {
           "description": "Vent au plus que crée une tempête de feu (m/s).",
@@ -3637,7 +3651,9 @@
         "aspiration",
         "vent_max",
         "pente",
-        "fumee"
+        "fumee",
+        "prise",
+        "vehicule"
       ]
     },
     "Formation": {
@@ -7909,6 +7925,14 @@
       "description": "Ressource (RESOURCES.md). Son nom affiché, nom exact de RESOURCES.md, est le texte\n`ressource-<identifiant>`. Masse et volume d'une unité de compte, emballage compris :\nordres de grandeur, à vérifier (D-06).",
       "type": "object",
       "properties": {
+        "feu": {
+          "description": "Part qui en brûle chaque minute dans un dépôt en feu ; elle ne brûle pas par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
         "masse": {
           "description": "Masse d'une unité de compte (kg).",
           "type": "number",
@@ -8385,6 +8409,14 @@
           "default": 0.5,
           "maximum": 10.0,
           "minimum": 0.01
+        },
+        "feu": {
+          "description": "Temps que le feu met à la détruire, bâtie et intacte (min) ; elle ne brûle pas par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 10000.0,
+          "minimum": 0.0
         },
         "points": {
           "description": "Points de sa barre de vie : les zombies en chasse qu'elle arrête lui enlèvent leurs `coups`.",

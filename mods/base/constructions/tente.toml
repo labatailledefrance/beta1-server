@@ -20,6 +20,8 @@ modele = "tente"
 [construction.solidite]
 points = 300.0
 seuils = [1.0, 3.0]
+# La toile brûle en quelques minutes (A-06) : min.
+feu = 3.0
 
 # De la toile : vite déchirée, ils ne font pas plus de 20 m de détour.
 [construction.obstacle]

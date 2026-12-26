@@ -102,7 +102,7 @@ struct Foyers<'a> {
 }
 
 impl Foyers<'_> {
-    /// Un feu, de végétation ou de bâtiment, à moins de `d` m de `p`.
+    /// Un feu, de végétation, d'objet ou de bâtiment, à moins de `d` m de `p`.
     fn proche(&self, p: Pos, d: f32) -> bool {
         self.incendies.proche(p, d) || batiments::feu_proche(self.batiments.0, self.batiments.1, p, d)
     }
@@ -198,7 +198,7 @@ pub(super) fn fuir(
     let distance = catalogue.sante().map_or(0.0, |r| r.distance_feu);
     let mut cernees = BTreeSet::new();
     let mut places: BTreeMap<u32, Pos> = BTreeMap::new();
-    if distance > 0.0 && (!degats.tiles.is_empty() || incendies.nb_en_feu() > 0) {
+    if distance > 0.0 && (!degats.tiles.is_empty() || !incendies.aucun()) {
         let foyers = Foyers {
             incendies: &incendies,
             batiments: (&feux, &degats),

@@ -35,7 +35,7 @@
 //! Ce qui l'allume : les bombes incendiaires ([`crate::frappes`]), les zombies en feu et les
 //! flammes ([`Allumage`]), l'éclair d'une explosion nucléaire ([`eclair`]). Il dégage une
 //! **fumée** qui attire les zombies, voile la vue et intoxique sous le vent ([`fumee`]), et les zombies
-//! pris dans une case en feu s'enflamment.
+//! pris dans une case en feu s'enflamment. Il gagne les constructions et les dépôts, et eux la végétation ([`objets`]).
 //!
 //! [combustible]: crate::catalogue::TypeCombustible
 
@@ -63,6 +63,7 @@ use crate::tiles::{Donnees, TileActive, TilesActives};
 pub mod eau;
 pub mod eclair;
 pub mod fumee;
+pub mod objets;
 mod sol;
 pub mod tempete;
 
@@ -210,6 +211,8 @@ pub struct FeuDeTile {
     pub nb_brulees: u32,
     /// Cases mouillées.
     pub mouillees: Mouillees,
+    /// Objets en feu ([`objets`]) : la case de leur centre, le rayon de leurs flammes (m).
+    pub objets: BTreeMap<u32, u8>,
     /// Tick du dernier changement (0 : aucun) : l'envoi aux clients le suit.
     pub version: u64,
 }
@@ -226,6 +229,7 @@ impl FeuDeTile {
             comptes: Comptes::default(),
             nb_brulees: 0,
             mouillees: Mouillees::default(),
+            objets: BTreeMap::new(),
             version: 0,
         }
     }
@@ -374,10 +378,13 @@ impl Incendies {
         let p = p.normalized();
         case(p.local).is_some_and(|k| self.en_feu(p.tile, k as u32))
     }
-    /// Une case en feu à moins de `d` m de `p`.
+    /// Une case ou un objet en feu à moins de `d` m de `p`.
     pub fn proche(&self, p: Pos, d: f32) -> bool {
         let p = p.normalized();
         let Some(k) = case(p.local) else { return false };
+        if self.objet_proche(p, d) {
+            return true;
+        }
         // Les tiles autour, une seule recherche chacune : la plupart du temps, aucune ne brûle.
         let feux: [Option<&FeuDeTile>; 9] = std::array::from_fn(|n| {
             let (di, dj) = ((n % 3) as i32 - 1, (n / 3) as i32 - 1);
@@ -396,7 +403,7 @@ impl Incendies {
             })
         })
     }
-    /// La case en feu la plus proche de `p`, parmi celles à `rayon` m au plus de `centre` (moins d'une
+    /// La case ou l'objet en feu le plus proche de `p`, parmi ceux à `rayon` m au plus de `centre` (moins d'une
     /// tile).
     pub fn plus_proche(&self, p: Pos, centre: Pos, rayon: f32) -> Option<Pos> {
         let centre = centre.normalized();
@@ -411,7 +418,9 @@ impl Incendies {
             let [i, j] = bornes;
             i.zip(j).into_iter().flat_map(move |(i, j)| f.en_feu.dans(i, j)).map(move |k| centre_de_case(t, k as usize))
         });
-        cases.filter(|q| q.distance(centre) <= rayon).min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
+        let cases = cases.filter(|q| q.distance(centre) <= rayon);
+        let flammes = cases.chain(self.objet_le_plus_proche(p, centre, rayon));
+        flammes.min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
     }
     /// Cases en feu, toutes tiles.
     pub fn nb_en_feu(&self) -> usize {
@@ -645,13 +654,22 @@ impl Plugin for IncendiesPlugin {
             .init_resource::<eclair::Precalculs>()
             .add_message::<Arrosage>()
             .add_message::<Brasier>()
+            .add_message::<objets::ObjetEnFeu>()
+            .configure_sets(
+                FixedUpdate,
+                (objets::Embrasement::Constructions, objets::Embrasement::Depots)
+                    .chain()
+                    .in_set(Phase::Combat)
+                    .after(crate::explosions::Effets)
+                    .before(Propagation),
+            )
             .add_systems(FixedUpdate, fumee::voiler.in_set(Phase::Perception).in_set(fumee::Voilement))
             .add_systems(FixedUpdate, eclair::lancer.in_set(crate::explosions::Annonces))
             .add_systems(FixedUpdate, eclair::installer.in_set(crate::explosions::Effets))
             .add_systems(
                 FixedUpdate,
                 // Un zombie en feu allume sa case après la propagation : pour le tick suivant.
-                (allumer, crate::etat::lus::<Allumage>, eau::arroser, tempete::lever, propager)
+                (allumer, crate::etat::lus::<Allumage>, eau::arroser, objets::relever, tempete::lever, propager)
                     .chain()
                     .in_set(Phase::Combat)
                     .in_set(Propagation)
@@ -815,6 +833,9 @@ fn propager_tick(
         for f in &mut inc.tuiles {
             if f.mouillees.secher(t) {
                 f.version = t;
+            }
+            if let Some((&k, _)) = f.objets.first_key_value().filter(|_| f.nb_en_feu == 0) {
+                fumees.write(Fumee { de: centre_de_case(f.id, k as usize), portee: None });
             }
             if f.nb_en_feu == 0 {
                 continue;
@@ -1013,6 +1034,7 @@ impl Sauver for FeuDeTile {
         self.comptes.ecrire(w);
         self.nb_brulees.ecrire(w);
         self.mouillees.ecrire(w);
+        self.objets.ecrire(w);
         self.version.ecrire(w);
     }
     fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
@@ -1026,6 +1048,7 @@ impl Sauver for FeuDeTile {
             comptes: Sauver::lire(r)?,
             nb_brulees: Sauver::lire(r)?,
             mouillees: Sauver::lire(r)?,
+            objets: Sauver::lire(r)?,
             version: Sauver::lire(r)?,
         })
     }

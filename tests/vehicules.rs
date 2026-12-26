@@ -7,13 +7,14 @@ use std::path::Path;
 
 use bevy::prelude::*;
 
+use beta1_common::catalogue::IMMOBILISE;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, MeteoLocale};
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::determinisme::StateHash;
 use beta1_server::unites::{ABord, Mobile, Ordre, OrdreJoueur, Unite};
-use beta1_server::vehicules::{Carburant, Passagers};
+use beta1_server::vehicules::{Avaries, Carburant, Passagers};
 
 /// Tile des groupes et sa voisine à l'est (tiles d'essai : bâti pour i < 100,
 /// rivière en j = 250, mer en j = 0).
@@ -252,4 +253,25 @@ fn meme_hash_quel_que_soit_le_nombre_de_threads() {
         a.world().resource::<StateHash>().0
     };
     assert_eq!(hash(1), hash(4));
+}
+
+/// Dans les flammes, un véhicule est immobilisé, puis détruit : ses passagers descendent (A-06).
+#[test]
+fn les_flammes_detruisent_un_vehicule() {
+    let mut a = monde(2);
+    ordonner(&mut a, (0..8).collect(), Consigne::Embarquer { vehicule: VBCI });
+    jusqu_a(&mut a, 2000, |a| a_bord(a).len() == 8);
+    // Où qu'il aille, elles le suivent.
+    let brule = |a: &mut App, max: u64, perte: u8| {
+        jusqu_a(a, max, |a| {
+            let pos = vehicule(a, VBCI).0.pos;
+            commun::flamme(a, pos);
+            a.world().resource::<Avaries>().perte(VBCI) >= perte
+        })
+    };
+    let ticks = brule(&mut a, 20 * 240, IMMOBILISE);
+    assert!(ticks > 20 * 120, "{ticks} ticks");
+    assert_eq!(a_bord(&mut a).len(), 8);
+    brule(&mut a, 20 * 240, u8::MAX);
+    jusqu_a(&mut a, 200, |a| a_bord(a).is_empty());
 }

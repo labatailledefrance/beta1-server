@@ -25,3 +25,5 @@ hauteur = 3.95
 [construction.solidite]
 points = 4000.0
 seuils = [3.0, 8.0]
+# Une charpente de bois (A-06) : min.
+feu = 15.0

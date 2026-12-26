@@ -25,6 +25,7 @@ use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::determinisme::StateHash;
 use beta1_server::etat::{Etat, relever};
+use beta1_server::incendies::objets::ObjetEnFeu;
 use beta1_server::lieux::Lieux as LieuxDuServeur;
 use beta1_server::meteo::{HEURE_FIXE, Horloge, Meteo};
 use beta1_server::sauvegarde::reprise::Reprise;
@@ -557,6 +558,11 @@ pub fn monde(publication: Option<Arc<Publication>>, tiles: Vec<TileId>) -> Monde
 /// Alertes en cours (D-04), relevées une fois par seconde : numéro, genre.
 pub fn alertes(a: &bevy::prelude::App) -> Vec<(u32, GenreAlerte)> {
     a.world().resource::<Alertes>().liste.iter().map(|x| (x.unite, x.genre)).collect()
+}
+
+/// Des flammes en `pos`, 3 m autour, jusqu'à la seconde suivante : celles d'un objet voisin.
+pub fn flamme(a: &mut bevy::prelude::App, pos: Pos) {
+    a.world_mut().write_message(ObjetEnFeu { pos, rayon: 3.0 });
 }
 
 /// Prévision uniforme sur la Bretagne ; s'il y a des vagues, la mer est partout.
