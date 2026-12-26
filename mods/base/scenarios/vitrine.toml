@@ -3539,7 +3539,7 @@ y = 6848574.38
 type = "guepard-marine"
 cap = 315.0
 
-# La flotte : un ravitailleur et deux frégates au large d'Ouessant.
+# La flotte : un ravitailleur, deux frégates, des patrouilleurs, des vedettes et un SNA au large d'Ouessant.
 [[scenario.navires]]
 zone = "LAMB93"
 x = 95000.0
@@ -3567,6 +3567,51 @@ type = "fdi"
 cap = 0.0
 nom = "amiral-ronarch"
 nom_affiche = "Amiral Ronarc'h"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 95000.0
+y = 6843100.0
+type = "patrouilleur-outre-mer"
+cap = 0.0
+nom = "felix-eboue"
+nom_affiche = "Félix Éboué"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 95800.0
+y = 6843000.0
+type = "patrouilleur-antilles-guyane"
+cap = 0.0
+nom = "la-confiance"
+nom_affiche = "La Confiance"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 94200.0
+y = 6843000.0
+type = "vedette-cotiere"
+cap = 0.0
+nom = "geranium"
+nom_affiche = "Géranium"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 94000.0
+y = 6843000.0
+type = "vedette-gendarmerie-maritime"
+cap = 0.0
+nom = "penfeld"
+nom_affiche = "Penfeld"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 96300.0
+y = 6843600.0
+type = "sna-suffren"
+cap = 0.0
+nom = "suffren"
+nom_affiche = "Suffren"
 
 # Dissuasion (G-05) : le Charles de Gaulle au large d'Ouessant, deux Rafale M sur son pont (un
 # ASMP-A, six AASM) et sa soute ; un SNLE et deux M51 ; au CTM de Rosnay, une garnison du génie

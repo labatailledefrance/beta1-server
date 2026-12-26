@@ -2,7 +2,7 @@
 # PHA classe Mistral, porte-hélicoptères amphibie
 # (documentation/game-elements/units/naval/pha-mistral.md).
 # Version minimale : navigation, unités et engins de débarquement à bord, pont d'envol ;
-# ni hangar, ni armes. Valeurs publiques approchées, toutes à vérifier (D-06).
+# ni hangar, ni missiles. Valeurs publiques approchées, toutes à vérifier (D-06).
 [navire]
 # Environ 19 nœuds.
 vitesse = 35.0
@@ -22,6 +22,7 @@ charge = 500000.0
 # Vagues (m) au-delà desquelles rien n'apponte plus (A-11) : hypothèse.
 mer = 4.0
 portee_bruit = 3000.0
+hauteur_tir = 18.0
 modele = "pha-mistral"
 
 # Pont d'envol : six spots, de l'avant à l'arrière ; le premier et le dernier dans l'axe, les
@@ -36,3 +37,28 @@ spots = [[84.0, 0.0], [53.0, 7.0], [22.0, 7.0], [-9.0, 7.0], [-40.0, 7.0], [-72.
 carburant = "f-76"
 reservoir = 1000000.0
 consommation = 50.0
+
+# Un canon de 20 mm téléopéré à l'avant et un à l'arrière, une mitrailleuse lourde par bord (à vérifier). Dotations : hypothèses (D-06).
+[[navire.armes]]
+arme = "canon-20-teleopere"
+dotation = 1000
+axe = 0.0
+ouverture = 220.0
+
+[[navire.armes]]
+arme = "canon-20-teleopere"
+dotation = 1000
+axe = 180.0
+ouverture = 220.0
+
+[[navire.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 3000
+axe = 90.0
+ouverture = 170.0
+
+[[navire.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 3000
+axe = 270.0
+ouverture = 170.0

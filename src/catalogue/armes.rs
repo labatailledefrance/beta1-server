@@ -2,11 +2,12 @@
 //! renvoie, une fois toutes lues.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
-use beta1_common::catalogue::{IdBombe, MunitionArme, TirIndirect, TypeArme, TypeBombe, TypeRessource};
+use beta1_common::catalogue::{ArmeDeBord, IdBombe, MunitionArme, TirIndirect, TypeArme, TypeBombe, TypeRessource};
 
 use super::objets::{self, Objet};
-use super::{Erreurs, Lu, id_ressource};
+use super::{Erreurs, Lu, compiler_dotation, id_ressource};
 
 /// Les armes et les bombes, par identifiant croissant.
 pub(super) fn compiler(
@@ -78,4 +79,32 @@ fn arme(id: &str, a: &objets::Arme, munitions: Vec<MunitionArme>) -> TypeArme {
         }),
         groupe_min: a.groupe_min,
     }
+}
+
+/// Armes de bord d'un aéronef ou d'un navire ; une arme inconnue, en tourelle ou à tir indirect est une erreur.
+pub(super) fn de_bord(
+    armes: &[TypeArme],
+    lues: &[objets::ArmeDeBord],
+    chemin: &Path,
+    erreurs: &mut Erreurs,
+) -> Vec<ArmeDeBord> {
+    let mut compilees = Vec::with_capacity(lues.len());
+    for x in lues {
+        let Some(dotation) = compiler_dotation(armes, &x.arme, &x.dotation, chemin, erreurs) else { continue };
+        let t = &armes[usize::from(dotation.arme.0)];
+        if t.tourelle || t.indirect.is_some() {
+            erreurs
+                .ajouter(chemin, format!("arme « {} » : en tourelle ou à tir indirect, pas une arme de bord", x.arme));
+            continue;
+        }
+        // Du sens horaire depuis le nez au sens trigonométrique, dans [-π, π].
+        let axe = if x.axe > 180.0 { 360.0 - x.axe } else { -x.axe };
+        let ouverture = (x.ouverture / 2.0).to_radians() as f32;
+        compilees.push(ArmeDeBord {
+            dotation,
+            axe: axe.to_radians() as f32,
+            ouverture: ouverture.min(std::f32::consts::PI),
+        });
+    }
+    compilees
 }

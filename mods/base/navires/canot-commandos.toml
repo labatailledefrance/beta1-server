@@ -1,0 +1,25 @@
+#:schema ../../../schema/objet.schema.json
+# Canot pneumatique des commandos, porté par un SNA (documentation/game-elements/units/naval/sna-suffren.md) : il dépose
+# un groupe à pied sur la grève, presque sans bruit, sans l'y reprendre. Valeurs approchées, à vérifier (D-06).
+[navire]
+# Environ 20 nœuds.
+vitesse = 37.0
+virage = 20.0
+tirant_eau = 0.6
+longueur = 5.9
+largeur = 2.5
+passagers = 10
+embarcation = true
+# Une minute bord à bord d'un navire.
+chargement = 60.0
+# Vagues (m) au-delà desquelles il ne s'échoue plus (A-11) : hypothèse.
+mer = 1.5
+portee_bruit = 150.0
+modele = "canot-commandos"
+
+# Environ 200 km d'autonomie ; le SNA n'a pas de carburant à lui donner : plein fait par un autre navire, ou dans un port
+# (hypothèse, D-06).
+[navire.propulsion]
+carburant = "f-76"
+reservoir = 100.0
+consommation = 0.5

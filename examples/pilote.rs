@@ -28,7 +28,8 @@
 //!     | depanner SEL (ramener ce véhicule à l'atelier) | deteler
 //!     | eteindre X Y (le feu de la zone, unités à lance)
 //!     | navette-largage DEPOT (RESSOURCE,… | tout) X1 Y1 X2 Y2 (navette de largage d'un A400M)
-//!     | transborder N X Y (navette d'un engin de débarquement, du navire N à la grève)
+//!     | transborder N X Y (navette d'un engin de débarquement, du navire N à la grève, ou d'un hélicoptère, de son pont
+//!       à ce point)
 //! formation F CONSIGNE          ordre à la formation F (D-01), même CONSIGNE que `ordre`,
 //!     | detacher | rattacher N (à la formation N) ; F : numéro, ou `MODELE` (la première
 //!     de ce modèle), ou `MODELE#K` (la K-ième)
@@ -71,8 +72,7 @@ type Erreur = Box<dyn std::error::Error>;
 /// Pont, munitions et fret d'un aéronef, en mots.
 fn etat_aeronef(a: &AeronefVue) -> String {
     let pont = a.pont.map_or(String::new(), |n| format!(", pont du navire #{n}"));
-    let fret =
-        a.fret.map_or(String::new(), |f| format!(", fret {:?}{}", f.etape, if f.navette { " en navette" } else { "" }));
+    let fret = a.fret.map_or(String::new(), |f| format!(", fret {:?} ({:?})", f.etape, f.tournee));
     format!("munitions {}{pont}{fret}", a.munitions)
 }
 

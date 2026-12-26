@@ -1,14 +1,14 @@
-//! Navires du catalogue (UNITS.md, naval) : gabarit, emport, pont d'envol, moteurs, canon, ravitaillement à la mer.
+//! Navires du catalogue (UNITS.md, naval) : gabarit, emport, pont d'envol, moteurs, canon et armes de bord, ravitaillement à la mer.
 
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use super::{borne, seuil_alerte};
+use super::{ArmeDeBord, armes_de_bord, borne, seuil_alerte};
 
 /// Navire, version minimale (UNITS.md, naval) : il navigue là où la mer dépasse son tirant
 /// d'eau (G-02), porte des unités et des embarcations, reçoit des hélicoptères sur son pont,
-/// brûle du carburant, tire au canon sur la côte ; ni missiles, ni torpilles. Valeurs publiques approchées, à
-/// vérifier (D-06).
+/// brûle du carburant, tire sur la côte au canon et avec ses armes de bord ; ni missiles, ni torpilles. Valeurs
+/// publiques approchées, à vérifier (D-06).
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Navire {
@@ -69,6 +69,14 @@ pub struct Navire {
     /// Canon, pour l'appui-feu : il tire des missions de feu, comme l'artillerie (D-02).
     #[serde(default)]
     pub canon: Option<CanonNaval>,
+    /// Armes de bord (`[[navire.armes]]`, 4 au plus) : elles tirent seules, à flot comme à quai, chacune dans son
+    /// secteur ; leurs servants ont une optique de nuit. La même peut y être deux fois, une par bord.
+    #[serde(default)]
+    pub armes: Vec<ArmeDeBord>,
+    /// Hauteur de leurs affûts au-dessus de l'eau (m), s'il en a.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 60.0))]
+    pub hauteur_tir: f64,
     /// Ravitailleur : il refait à la mer les pleins des navires proches, de ce qu'il a dans ses cales.
     #[serde(default)]
     pub ravitailleur: Option<Ravitailleur>,
@@ -146,6 +154,11 @@ impl Navire {
         borne("chargement", self.chargement, 0.0, 7200.0, erreurs);
         borne("charge", self.charge, 0.0, 100_000_000.0, erreurs);
         borne("mer", self.mer, 0.0, 20.0, erreurs);
+        armes_de_bord(&self.armes, erreurs);
+        borne("hauteur_tir", self.hauteur_tir, 0.0, 60.0, erreurs);
+        if self.armes.is_empty() != (self.hauteur_tir == 0.0) {
+            erreurs.push("hauteur_tir : celle des affûts des armes de bord, ni plus ni moins".into());
+        }
         if self.mer > 0.0 && !self.embarcation && self.pont.is_none() {
             erreurs.push("mer : pour un engin de débarquement (embarcation = true) ou un pont d'envol".into());
         }

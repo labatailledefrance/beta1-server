@@ -1,0 +1,23 @@
+#:schema ../../../schema/objet.schema.json
+# Canon de 20 mm téléopéré des navires (Narwhal, à vérifier) : son servant le pointe depuis la passerelle, par rafales
+# courtes. Cadence et approvisionnement : valeurs publiques approchées, à vérifier ; rayon d'effet, précision et bruit :
+# hypothèses, à régler en tests de jeu (D-06).
+[arme]
+portee = 2000.0
+portee_errants = 300.0
+cadence = 800.0
+rafale = [3, 6]
+pause = [1.5, 3.0]
+chargeur = 200
+rechargement = 60.0
+reaction = [1.5, 3.0]
+touche_pres = 0.5
+distance_touche = 450.0
+touche_plancher = 0.03
+facteur_mouvement = 0.6
+portee_bruit = 2000.0
+
+[[arme.munitions]]
+ressource = "obus-20"
+vitesse = 1000.0
+rayon_effet = 1.5

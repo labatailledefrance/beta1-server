@@ -1,0 +1,17 @@
+#:schema ../../../schema/objet.schema.json
+# SNA, sous-marin nucléaire d'attaque, classe Suffren (documentation/game-elements/units/naval/sna-suffren.md).
+# Il s'approche des côtes sans bruit et y met à l'eau le canot de ses commandos ; ni plongée, ni torpilles, ni missiles
+# simulés. Propulsion nucléaire : il ne brûle pas de carburant. Valeurs publiques approchées, toutes à vérifier (D-06).
+[navire]
+# Environ 25 nœuds.
+vitesse = 46.0
+virage = 1.5
+tirant_eau = 7.3
+longueur = 99.5
+largeur = 8.8
+# Un groupe de commandos, en plus de l'équipage.
+passagers = 15
+# Son canot, dans l'abri de pont.
+embarcations = 1
+portee_bruit = 0.0
+modele = "sna-suffren"

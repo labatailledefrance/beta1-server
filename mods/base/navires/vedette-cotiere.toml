@@ -1,0 +1,39 @@
+#:schema ../../../schema/objet.schema.json
+# Vedette côtière de 32 m, patrouilleur côtier de la gendarmerie maritime (P720 Géranium, à vérifier ;
+# documentation/game-elements/units/naval/patrouilleurs.md). Valeurs publiques approchées, toutes à vérifier (D-06).
+[navire]
+# Environ 23 nœuds.
+vitesse = 42.0
+virage = 5.0
+tirant_eau = 1.9
+longueur = 32.0
+largeur = 6.5
+passagers = 15
+portee_bruit = 1500.0
+hauteur_tir = 4.0
+modele = "vedette-cotiere"
+
+# Environ 2 000 km d'autonomie (hypothèse, D-06).
+[navire.propulsion]
+carburant = "f-76"
+reservoir = 12000.0
+consommation = 6.0
+
+# Une mitrailleuse lourde à l'avant, une de 7,62 mm par bord. Dotations : hypothèses (D-06).
+[[navire.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 1500
+axe = 0.0
+ouverture = 240.0
+
+[[navire.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 2000
+axe = 90.0
+ouverture = 180.0
+
+[[navire.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 2000
+axe = 270.0
+ouverture = 180.0

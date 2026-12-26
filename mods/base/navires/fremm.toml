@@ -10,6 +10,7 @@ tirant_eau = 7.6
 longueur = 142.0
 largeur = 20.0
 portee_bruit = 2500.0
+hauteur_tir = 12.0
 modele = "fremm-asm"
 
 # Plateforme arrière, une place ; hauteur et place du modèle (beta1-assets, blender/fremm.py).
@@ -27,3 +28,28 @@ consommation = 45.0
 [navire.canon]
 arme = "canon-76"
 dotation = 400
+
+# Un canon de 20 mm téléopéré et une mitrailleuse lourde par bord (à vérifier). Dotations : hypothèses (D-06).
+[[navire.armes]]
+arme = "canon-20-teleopere"
+dotation = 1000
+axe = 90.0
+ouverture = 170.0
+
+[[navire.armes]]
+arme = "canon-20-teleopere"
+dotation = 1000
+axe = 270.0
+ouverture = 170.0
+
+[[navire.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 3000
+axe = 90.0
+ouverture = 170.0
+
+[[navire.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 3000
+axe = 270.0
+ouverture = 170.0

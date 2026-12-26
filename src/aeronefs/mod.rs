@@ -38,7 +38,8 @@
 //! ([`crate::unites::Feu`], écrit par le combat) : en vol stationnaire ou en patrouille, il
 //! active les tiles qu'il survole, pour y trouver des cibles. Celui qui porte des roquettes ou des
 //! missiles les tire sur ordre, le long d'un axe ([`passe`]). Sans place où se poser, ou au-dessus d'un bâtiment, il fait
-//! monter et descendre au **treuil** ; il emporte un véhicule léger sous **élingue** ([`treuil`]).
+//! monter et descendre au **treuil** ; il emporte un véhicule léger sous **élingue** ([`treuil`]). Celui qui a des places
+//! vide un porte-hélicoptères de ses formations à pied, par rotations ([`heliportage`]).
 //!
 //! Un **avion de transport** prend des véhicules en soute ([`soute`]), porte du fret (mission,
 //! [`navette`]) et le largue, ou fait sauter ses passagers ([`saut`]) ; un ravitailleur donne du
@@ -48,6 +49,7 @@ pub mod avion;
 mod axe;
 mod ecopage;
 mod fret;
+pub mod heliportage;
 pub mod navette;
 pub mod passe;
 pub mod pistes;
@@ -80,6 +82,7 @@ use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives, autour}
 use crate::unites::{Deploiement, Feu, OrdreJoueur, ProchaineUnite, ReceptionOrdres, anneau};
 use avion::Avion;
 pub use fret::{Mission, MissionFret};
+use heliportage::Heliportage;
 use navette::NavetteLargage;
 use passe::Passe;
 use pont::{Appontage, SurPont, ponts};
@@ -343,6 +346,7 @@ impl Plugin for AeronefsPlugin {
             .inscrire_composant::<Aeronef, navette::NavetteLargage>("aeronefs.navette")
             .inscrire_composant::<Aeronef, Passe>("aeronefs.passe")
             .inscrire_composant::<Aeronef, Treuillage>("aeronefs.treuil")
+            .inscrire_composant::<Aeronef, Heliportage>("aeronefs.heliportage")
             .inscrire_composant::<Aeronef, Feu>("aeronefs.feu")
             .inscrire_ressource::<AeronefsEnAttente>("aeronefs.attente")
             .inscrire_ressource::<EnRavitaillement>("aeronefs.ravitaillement");
@@ -378,6 +382,7 @@ impl Plugin for AeronefsPlugin {
                 (
                     fret::avancer,
                     navette::enchainer,
+                    heliportage::enchainer,
                     decider,
                     pistes::suivre,
                     avion::controler,
@@ -407,6 +412,7 @@ impl Plugin for AeronefsPlugin {
                     soute::debarquer_un,
                     treuil::descendre_seuls,
                     treuil::descendre,
+                    heliportage::charger,
                     demander_plein,
                     changer_chargement,
                     demander_bombes,
@@ -503,7 +509,7 @@ fn mettre_en_service<'c>(
         OrdreVol::Tenir,
         MissionFret::default(),
         SurPont::default(),
-        NavetteLargage::default(),
+        (NavetteLargage::default(), Heliportage::default()),
         Passe::default(),
     ));
     if !t.armes.is_empty() {
@@ -678,7 +684,7 @@ fn appliquer_ordres(
         &mut NavetteLargage,
         Option<&Cargaison>,
         &mut Emport,
-        (&Soute, &mut Treuillage),
+        (&Soute, &mut Treuillage, &mut Heliportage),
     )>,
 ) {
     let ordres: Vec<&OrdreJoueur> = lus.read().collect();
@@ -692,7 +698,7 @@ fn appliquer_ordres(
         let concernes: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
         let n = concernes.len().max(1) as f32;
         for (rang, k) in concernes.into_iter().enumerate() {
-            let (a, vol, ordre, mission, navette, cargaison, emport, (soute, travail)) = &mut liste[k];
+            let (a, vol, ordre, mission, navette, cargaison, emport, (soute, travail, heliportage)) = &mut liste[k];
             // Armement : le chargement choisi, pris posé (le reste de l'ordre en cours demeure).
             if let Consigne::Armer { chargement } = o.consigne {
                 let existe = catalogue.aeronef(a.genre).is_some_and(|t| usize::from(chargement) < t.chargements.len());
@@ -710,16 +716,27 @@ fn appliquer_ordres(
             if let Consigne::Charger { .. } | Consigne::NavetteLargage { .. } = o.consigne {
                 let porteur = fret::Porteur { a, vol, soute, cargaison: *cargaison, rang: rang as u16 };
                 if let Some(d) = fret::depart(&catalogue, &depots, &porteur, &o.consigne, tick.0) {
-                    (mission.0, navette.0, **ordre) = (d.mission, d.navette, d.ordre);
+                    (mission.0, navette.0, heliportage.0, **ordre) = (d.mission, d.navette, None, d.ordre);
                 }
                 continue;
             }
             let suspendu = catalogue.aeronef(a.genre).is_some_and(|t| treuil::charge(t, soute).is_some());
             let a_un_pont = |n: u32| !suspendu && pont_accueille(&catalogue, &navires, a.genre, n);
             let treuille = || !suspendu && catalogue.aeronef(a.genre).is_some_and(|t| t.treuil.is_some());
+            // Héliportage : il vide le navire par étapes ([`heliportage::enchainer`]).
+            if let Consigne::Transborder { navire, plage } = o.consigne {
+                let t = catalogue.aeronef(a.genre).filter(|_| a_un_pont(navire));
+                if let Some((r, d)) = t.and_then(|t| heliportage::depart(t, soute, navire, plage)) {
+                    (mission.0, navette.0, heliportage.0, **ordre) = (None, None, Some(r), d);
+                }
+                continue;
+            }
             let nouveau = match o.consigne {
                 // Au treuil, il y reste.
-                Consigne::Tenir if vol.phase == PhaseVol::Treuil => continue,
+                Consigne::Tenir if vol.phase == PhaseVol::Treuil => {
+                    heliportage.0 = None;
+                    continue;
+                }
                 Consigne::Tenir => OrdreVol::Tenir,
                 Consigne::Rejoindre { but } => OrdreVol::Poser { but },
                 Consigne::Debarquer if vol.phase == PhaseVol::Pose => OrdreVol::Debarquer,
@@ -767,15 +784,10 @@ fn appliquer_ordres(
                 | Consigne::Parcourir(_)
                 | Consigne::Armer { .. } => continue,
             };
-            if mission.0.is_some() {
-                mission.0 = None;
-            }
-            if navette.0.is_some() {
-                navette.0 = None;
-            }
-            if **ordre != nouveau {
-                **ordre = nouveau;
-            }
+            mission.set_if_neq(MissionFret(None));
+            navette.set_if_neq(NavetteLargage(None));
+            heliportage.set_if_neq(Heliportage(None));
+            ordre.set_if_neq(nouveau);
         }
     }
 }

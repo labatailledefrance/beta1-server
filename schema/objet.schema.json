@@ -590,6 +590,17 @@
           "maximum": 15000.0,
           "minimum": 1.0
         },
+        "heliportage": {
+          "description": "Héliportage depuis un navire à pont d'envol (ordre Transborder) ; absent : il n'en fait pas.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Heliportage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "largage": {
           "description": "Largage de son fret en plateformes sous voile (ordre Larguer) ; il lui faut du fret.",
           "anyOf": [
@@ -1075,7 +1086,7 @@
       ]
     },
     "ArmeDeBord": {
-      "description": "Une arme de bord d'un aéronef : mitrailleuse de sabord, canon.",
+      "description": "Une arme de bord d'un aéronef ou d'un navire : mitrailleuse de sabord, canon.",
       "type": "object",
       "properties": {
         "arme": {
@@ -1083,7 +1094,7 @@
           "type": "string"
         },
         "axe": {
-          "description": "Milieu de son secteur de tir (degrés depuis le nez, sens horaire) : 90 à droite, 270 à\ngauche.",
+          "description": "Milieu de son secteur de tir (degrés depuis le nez ou l'étrave, sens horaire) : 90 à droite, 270 à\ngauche.",
           "type": "number",
           "format": "double",
           "maximum": 360.0,
@@ -3639,6 +3650,23 @@
         "teinte"
       ]
     },
+    "Heliportage": {
+      "description": "Héliportage (`[aeronef.heliportage]`, ordre Transborder) : un hélicoptère vide un navire à pont d'envol de ses\nformations à pied, par rotations. Durée : hypothèse, à régler en tests de jeu (D-06).",
+      "type": "object",
+      "properties": {
+        "chargement": {
+          "description": "Durée d'un embarquement sur le pont (s) : ceux d'une rotation montent ensemble.",
+          "type": "number",
+          "format": "double",
+          "maximum": 3600.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "chargement"
+      ]
+    },
     "HopitalCampagne": {
       "description": "Ce qu'un hôpital de campagne a de plus qu'une autre construction (A-18).",
       "type": "object",
@@ -4627,9 +4655,16 @@
       ]
     },
     "Navire": {
-      "description": "Navire, version minimale (UNITS.md, naval) : il navigue là où la mer dépasse son tirant\nd'eau (G-02), porte des unités et des embarcations, reçoit des hélicoptères sur son pont,\nbrûle du carburant, tire au canon sur la côte ; ni missiles, ni torpilles. Valeurs publiques approchées, à\nvérifier (D-06).",
+      "description": "Navire, version minimale (UNITS.md, naval) : il navigue là où la mer dépasse son tirant\nd'eau (G-02), porte des unités et des embarcations, reçoit des hélicoptères sur son pont,\nbrûle du carburant, tire sur la côte au canon et avec ses armes de bord ; ni missiles, ni torpilles. Valeurs\npubliques approchées, à vérifier (D-06).",
       "type": "object",
       "properties": {
+        "armes": {
+          "description": "Armes de bord (`[[navire.armes]]`, 4 au plus) : elles tirent seules, à flot comme à quai, chacune dans son\nsecteur ; leurs servants ont une optique de nuit. La même peut y être deux fois, une par bord.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ArmeDeBord"
+          }
+        },
         "canon": {
           "description": "Canon, pour l'appui-feu : il tire des missions de feu, comme l'artillerie (D-02).",
           "anyOf": [
@@ -4669,6 +4704,14 @@
           "default": 0,
           "maximum": 65535,
           "minimum": 0
+        },
+        "hauteur_tir": {
+          "description": "Hauteur de leurs affûts au-dessus de l'eau (m), s'il en a.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 60.0,
+          "minimum": 0.0
         },
         "largeur": {
           "description": "Largeur (m).",

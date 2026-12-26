@@ -55,6 +55,9 @@
 //! compte la hauteur, le bâti ne cache rien, et l'arme tire aussi de loin sur les zombies qui
 //! errent : le rotor les a déjà réveillés.
 //!
+//! **Armes de bord d'un navire** ([`crate::navires::bord`]) : de même, par secteur et sans ordre, par-dessus ce qui monte
+//! moins haut que leurs affûts ; en marche, ses moteurs aussi ont réveillé la côte.
+//!
 //! **En haut d'une tour de guet** ([`super::postes`]), une unité tire comme au sol, mais par-dessus tout
 //! ce qui monte moins haut que son regard, sauf un bâtiment.
 //!
@@ -66,9 +69,10 @@
 //! dotation, au plus [`REAPPRO`] de la dotation par seconde ; un dépôt à portée, ou
 //! un véhicule logistique à l'arrêt près d'elle, la sert ([`crate::logistique`]).
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
-use beta1_common::catalogue::VueDeNuit;
+use beta1_common::catalogue::{ArmeDeBord, IdRessource, VueDeNuit};
 use beta1_common::geo::{Pos, TILE_SIZE, TileId};
 use beta1_common::protocol::{Obus, PhaseVol};
 use beta1_common::rng::{hash3, uniform};
@@ -81,6 +85,7 @@ use crate::catalogue::{Catalogue, IdArme, MAX_MUNITIONS_ARME, MunitionArme, Type
 use crate::incendies::{self, Allumage};
 use crate::lumieres::{Lumieres, eclairees};
 use crate::meteo::{Ciel, Horloge, Meteo};
+use crate::navires::{Nage, Navire};
 use crate::routes::grille::Grille;
 use crate::tiles::terrain::P_BATI;
 use crate::tiles::{TileActive, TilesActives};
@@ -139,6 +144,11 @@ impl Feu {
     /// Munitions portées, toutes armes.
     pub fn munitions(&self) -> u64 {
         self.armes.iter().map(|a| u64::from(a.restant())).sum()
+    }
+    /// Munitions de ces armes de bord, en 1/255 de leurs dotations, telles que le client les voit ; `None` sans arme.
+    pub fn jauge(&self, armes: &[ArmeDeBord]) -> Option<u8> {
+        let dotation: u32 = armes.iter().map(|x| x.dotation.total()).sum();
+        (dotation > 0).then(|| (self.munitions() as f32 / dotation as f32 * 255.0).ceil().clamp(0.0, 255.0) as u8)
     }
     /// Tick du dernier coup ou contact, toutes armes.
     pub fn dernier(&self) -> u64 {
@@ -584,13 +594,13 @@ fn suivre(p: Pos, cible: (TileId, u32), arme: &TypeArme, m: &Monde) -> Option<(T
 /// demi-ouverture ; `None` : tout autour).
 type ArmeTenue = (usize, crate::catalogue::Dotation, Option<(f32, f32)>);
 
-/// Ce qui tire : une unité, ou un aéronef armé.
+/// Ce qui tire : une unité, un aéronef ou un navire armé.
 struct Tireur<'a> {
     numero: u32,
     pos: Pos,
-    /// Hauteur au-dessus du sol (m).
+    /// Hauteur au-dessus du sol ou de l'eau (m).
     hauteur: f32,
-    /// Il ménage le bruit ([`Monde::discret`]) : tous, sauf un aéronef en vol.
+    /// Il ménage le bruit ([`Monde::discret`]) : tous, sauf un aéronef en vol et un navire en marche.
     discret: bool,
     en_mouvement: bool,
     /// Multiplie sa chance de toucher.
@@ -675,7 +685,12 @@ type ArmeeAuSol = (
     Option<&'static super::Postee>,
 );
 
-/// Unités au sol et aéronefs armés, par numéro croissant. Inapte ou en débandade, il ne tire
+/// Un navire armé à flot.
+type NavireArme = (&'static Navire, &'static Nage, &'static mut Feu);
+/// Il n'est ni une unité ni un aéronef.
+type NiUniteNiAeronef = (Without<Unite>, Without<Aeronef>);
+
+/// Unités au sol, aéronefs et navires armés. Inapte ou en débandade, il ne tire
 /// pas (A-18) ; sinon, sa précision (expérience, chef, blessure, maladie) multiplie sa chance de
 /// toucher ; une épave ne tire plus (G-05), un véhicule sans conducteur non plus.
 #[allow(clippy::type_complexity)]
@@ -684,6 +699,7 @@ fn tireurs<'a>(
     (avaries, sans_conducteur): (&crate::vehicules::Avaries, &super::SansConducteur),
     unites: &'a mut Query<ArmeeAuSol, Without<Aeronef>>,
     aeronefs: &'a mut Query<(&Aeronef, &Vol, &mut Feu), Without<Unite>>,
+    navires: &'a mut Query<NavireArme, NiUniteNiAeronef>,
 ) -> Vec<Tireur<'a>> {
     let muet = |n: u32| avaries.detruit(n) || sans_conducteur.0.contains(&n);
     let au_sol = unites
@@ -716,11 +732,60 @@ fn tireurs<'a>(
             precision: 1.0,
             vitesse_tourelle: 0.0,
             vue_de_nuit: ty.vue_de_nuit,
-            armes: (0..).zip(&ty.armes).map(|(k, x)| (k, x.dotation, Some((v.cap + x.axe, x.ouverture)))).collect(),
+            armes: en_secteur(&ty.armes, v.cap),
+            feu,
+        })
+    }));
+    liste.extend(navires.iter_mut().filter_map(|(n, x, feu)| {
+        let ty = catalogue.navire(n.genre)?;
+        let en_marche = x.vitesse > 0.0;
+        Some(Tireur {
+            numero: n.numero,
+            pos: x.pos,
+            hauteur: ty.hauteur_tir,
+            discret: !en_marche,
+            en_mouvement: en_marche,
+            precision: 1.0,
+            vitesse_tourelle: 0.0,
+            vue_de_nuit: None,
+            armes: en_secteur(&ty.armes, x.cap),
             feu,
         })
     }));
     liste
+}
+
+/// Tout ce qui porte une arme : unités au sol et leurs passagers, aéronefs, navires.
+#[derive(SystemParam)]
+pub struct Armes<'w, 's> {
+    avaries: Res<'w, crate::vehicules::Avaries>,
+    sans_conducteur: Res<'w, super::SansConducteur>,
+    unites: Query<'w, 's, ArmeeAuSol, Without<Aeronef>>,
+    aeronefs: Query<'w, 's, (&'static Aeronef, &'static Vol, &'static mut Feu), Without<Unite>>,
+    navires: Query<'w, 's, NavireArme, NiUniteNiAeronef>,
+    toutes: Query<'w, 's, (&'static Unite, &'static Mobile)>,
+    passagers: Query<'w, 's, Passager, SansPlace>,
+}
+
+impl Armes<'_, '_> {
+    /// Fantassins amis, armés ou non : la sécurité de tir des obus.
+    fn amis(&self, catalogue: &Catalogue) -> Amis {
+        Amis::new(self.toutes.iter().filter(|(u, _)| !catalogue.est_vehicule(u.genre)).map(|(_, m)| m.pos))
+    }
+
+    /// Ceux qui tirent, par numéro croissant.
+    fn tireurs<'a>(&'a mut self, catalogue: &'a Catalogue) -> Vec<Tireur<'a>> {
+        let (unites, aeronefs, navires) = (&mut self.unites, &mut self.aeronefs, &mut self.navires);
+        let mut liste = tireurs(catalogue, (&self.avaries, &self.sans_conducteur), unites, aeronefs, navires);
+        liste.extend(passagers_qui_tirent(catalogue, &self.avaries, &self.toutes, &mut self.passagers));
+        liste.sort_unstable_by_key(|t| t.numero);
+        liste
+    }
+}
+
+/// Armes de bord, chacune dans son secteur, à bord de ce qui a le cap `cap`.
+fn en_secteur(armes: &[ArmeDeBord], cap: f32) -> Vec<ArmeTenue> {
+    (0..).zip(armes).map(|(k, x)| (k, x.dotation, Some((cap + x.axe, x.ouverture)))).collect()
 }
 
 /// Écrit le feu `f` d'un tireur, s'il a changé : sans marque de changement quand seule sa
@@ -777,30 +842,24 @@ fn a_cote(q: Pos, rayon: f32, alea: impl Fn(u64, [f32; 2]) -> f32) -> Pos {
     q.offset([r * a.cos(), r * a.sin()])
 }
 
-/// Tirs de ce tick, unités, passagers et aéronefs armés par numéro croissant, armes dans l'ordre du
+/// Tirs de ce tick, unités, passagers, aéronefs et navires armés par numéro croissant, armes dans l'ordre du
 /// catalogue.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn tirer(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
-    (avaries, sans_conducteur): (Res<crate::vehicules::Avaries>, Res<super::SansConducteur>),
     (scenario, horloge, meteo, lumieres): (Res<ScenarioEnCours>, Res<Horloge>, Res<Meteo>, Res<Lumieres>),
     actives: Res<TilesActives>,
     terrains: Query<&TileActive>,
     zombies: Query<&Zombies>,
-    mut unites: Query<ArmeeAuSol, Without<Aeronef>>,
-    mut aeronefs: Query<(&Aeronef, &Vol, &mut Feu), Without<Unite>>,
-    (toutes, mut passagers): (Query<(&Unite, &Mobile)>, Query<Passager, SansPlace>),
+    mut armes_a_feu: Armes,
     mut en_vol: ResMut<CoupsEnVol>,
     mut tirs: MessageWriter<TirEffectue>,
 ) {
     let t = tick.0;
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let preparation = crate::mesure!("tirer:preparation");
-    // Fantassins amis, armés ou non : la sécurité de tir des obus.
-    let amis = Amis::new(toutes.iter().filter(|(u, _)| !catalogue.est_vehicule(u.genre)).map(|(_, m)| m.pos));
-    let mut liste = tireurs(&catalogue, (&avaries, &sans_conducteur), &mut unites, &mut aeronefs);
-    liste.extend(passagers_qui_tirent(&catalogue, &avaries, &toutes, &mut passagers));
-    liste.sort_unstable_by_key(|t| t.numero);
+    let amis = armes_a_feu.amis(&catalogue);
+    let liste = armes_a_feu.tireurs(&catalogue);
     drop(preparation);
     let mut grille: Option<Grille> = None;
     let mut index = IndexZombies::default();
@@ -1043,25 +1102,42 @@ pub fn demander_munitions(
     }
 }
 
+/// Munitions remises aux armes de bord d'un navire, déjà prises où elles étaient ([`crate::navires::soutes`]).
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Rearmement {
+    /// Le navire.
+    pub numero: u32,
+    /// La munition.
+    pub ressource: IdRessource,
+    /// Coups, un nombre entier.
+    pub coups: f32,
+}
+
+/// Des armes, et ce qui les porte : l'un des trois.
+type ArmesDe = (Option<&'static Unite>, Option<&'static Aeronef>, Option<&'static Navire>, &'static mut Feu);
+
 /// Range dans les armes les munitions livrées, dans l'ordre des armes, jusqu'à leur dotation
 /// (en coups entiers : les demandes le sont).
 pub fn recevoir_munitions(
     catalogue: Res<Catalogue>,
     mut livraisons: MessageReader<crate::logistique::Livraison>,
-    mut armes: Query<(Option<&Unite>, Option<&Aeronef>, &mut Feu)>,
+    mut remises: MessageReader<Rearmement>,
+    mut armes: Query<ArmesDe>,
 ) {
     let mut recues = crate::logistique::livrees(livraisons.read());
+    for x in remises.read() {
+        *recues.entry((x.numero, x.ressource)).or_default() += x.coups;
+    }
     if recues.is_empty() {
         return;
     }
-    for (u, a, mut f) in &mut armes {
-        let (numero, dotations): (u32, Vec<_>) = match (u, a) {
-            (Some(u), _) => (u.numero, catalogue.unite(u.genre).map(|t| t.armes.clone()).unwrap_or_default()),
-            (None, Some(a)) => {
-                let t = catalogue.aeronef(a.genre);
-                (a.numero, t.map(|t| t.armes.iter().map(|x| x.dotation).collect()).unwrap_or_default())
-            }
-            (None, None) => continue,
+    let de_bord = |armes: Option<&[ArmeDeBord]>| armes.unwrap_or_default().iter().map(|x| x.dotation).collect();
+    for (u, a, n, mut f) in &mut armes {
+        let (numero, dotations): (u32, Vec<_>) = match (u, a, n) {
+            (Some(u), ..) => (u.numero, catalogue.unite(u.genre).map(|t| t.armes.clone()).unwrap_or_default()),
+            (_, Some(a), _) => (a.numero, de_bord(catalogue.aeronef(a.genre).map(|t| t.armes.as_slice()))),
+            (.., Some(n)) => (n.numero, de_bord(catalogue.navire(n.genre).map(|t| t.armes.as_slice()))),
+            _ => continue,
         };
         for (k, d) in dotations.iter().enumerate() {
             let Some(a) = catalogue.arme(d.arme) else { continue };

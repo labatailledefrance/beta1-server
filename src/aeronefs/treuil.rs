@@ -15,10 +15,12 @@ use beta1_common::catalogue::IdUnite;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, PhaseVol};
 
+use super::heliportage::Heliportage;
 use super::soute::Soute;
 use super::{ARRIVEE, Aeronef, Debarque, ECART_POSER, OrdreVol, PORTEE_EMBARQUEMENT, Vol, vers};
 use crate::app::{DT, Tick, ticks_de};
 use crate::catalogue::{Catalogue, TypeAeronef};
+use crate::quais::MiseATerre;
 use crate::tiles::greve::Greve;
 use crate::tiles::terrain::{P_EAU, Terrain, case, places_a_pied};
 use crate::tiles::{TileActive, TilesActives};
@@ -55,7 +57,7 @@ pub struct ParLeToit {
 
 impl Treuillage {
     /// Fait descendre `passagers`, à la suite de ceux qui attendent déjà.
-    fn descendre(&mut self, passagers: impl IntoIterator<Item = u32>) {
+    pub(super) fn descendre(&mut self, passagers: impl IntoIterator<Item = u32>) {
         for n in passagers {
             if !self.file.contains(&n) {
                 self.file.push(n);
@@ -179,12 +181,15 @@ pub(super) fn descendre(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
     (actives, tiles): (Res<TilesActives>, Query<&'static TileActive>),
     au_sol: Query<(&Unite, &Mobile)>,
-    mut aeronefs: Query<(&Aeronef, &Vol, &OrdreVol, &mut Soute, &mut Treuillage)>,
-    mut debarques: MessageWriter<Debarque>,
-    mut entrants: MessageWriter<ParLeToit>,
+    mut aeronefs: Query<(&Aeronef, &Vol, &OrdreVol, &mut Soute, &mut Treuillage, &Heliportage)>,
+    (mut debarques, mut entrants, mut a_terre): (
+        MessageWriter<Debarque>,
+        MessageWriter<ParLeToit>,
+        MessageWriter<MiseATerre>,
+    ),
 ) {
     let mut liste = Vec::new();
-    for (a, vol, ordre, soute, mut travail) in &mut aeronefs {
+    for (a, vol, ordre, soute, mut travail, heliportage) in &mut aeronefs {
         // Un autre ordre l'a emmené : plus personne ne descend ; posé, il a fini avec sa charge.
         if !travail.file.is_empty() && !matches!(ordre, OrdreVol::Treuiller { .. }) {
             travail.file.clear();
@@ -194,7 +199,7 @@ pub(super) fn descendre(
         }
         let a_faire = !travail.file.is_empty() || !soute.vehicules.is_empty();
         if en_place(vol) && tick.0 >= travail.libre && a_faire {
-            liste.push((a, vol, ordre, soute, travail));
+            liste.push((a, vol, ordre, soute, travail, heliportage));
         }
     }
     if liste.is_empty() {
@@ -203,7 +208,7 @@ pub(super) fn descendre(
     liste.sort_unstable_by_key(|(a, ..)| a.numero);
     let mut pris: Vec<(Pos, bool)> = au_sol.iter().map(|(u, m)| (m.pos, catalogue.est_vehicule(u.genre))).collect();
     let greve = Greve { actives: &actives, tiles: &tiles };
-    for (a, vol, ordre, soute, travail) in &mut liste {
+    for (a, vol, ordre, soute, travail, heliportage) in &mut liste {
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
         if let (Some(_), Some(&(unite, _))) = (t.elingue, soute.vehicules.first()) {
             let Some(pos) = greve.place_sous(vol.pos, vol.cap, &pris) else { continue };
@@ -238,6 +243,9 @@ pub(super) fn descendre(
         soute.a_pied.retain(|&n| n != unite);
         pris.push((pos, false));
         debarques.write(Debarque { unite, pos });
+        if heliportage.0.is_some() {
+            a_terre.write(MiseATerre { unite });
+        }
         if let Some((_, batiment)) = toit {
             entrants.write(ParLeToit { unite, batiment });
         }

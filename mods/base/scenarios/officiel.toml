@@ -1119,7 +1119,7 @@ type = "pha-mistral"
 cap = 90.0
 nom = "mistral"
 nom_affiche = "Mistral"
-aviation = { "f-34" = 200000.0, "cartouche-7-62x51" = 100000.0, "obus-30x113" = 18000.0, "roquettes-68" = 880.0 }
+aviation = { "f-34" = 200000.0, "cartouche-7-62x51" = 100000.0, "obus-30x113" = 18000.0, "roquettes-68" = 880.0, "hellfire" = 32.0 }
 
 [[scenario.navires]]
 zone = "LAMB93"
@@ -1172,13 +1172,13 @@ type = "eda-r"
 cap = 90.0
 a_bord = "tonnerre"
 
-# 9e brigade d'infanterie de marine.
+# 1re brigade de garnison : à pied, il peut débarquer par les airs (héliportage).
 [[scenario.formations]]
-formation = "regiment-infanterie-griffon"
+formation = "regiment-infanterie"
 zone = "LAMB93"
 x = 125100.0
 y = 6826500.0
-regiment = "rima-3"
+regiment = "ri-126"
 a_bord = "tonnerre"
 
 [[scenario.navires]]
@@ -1359,8 +1359,8 @@ type = "brf"
 cap = 90.0
 nom = "jacques-chevallier"
 nom_affiche = "Jacques Chevallier"
-aviation = { "f-34" = 30000.0, "cartouche-7-62x51" = 10000.0 }
-stocks = { "f-76" = 9000000.0, "f-44" = 2000000.0, "f-34" = 1000000.0, "obus-76" = 3000.0, "cartouche-7-62x51" = 200000.0, "aasm-hammer" = 120.0, "aasm-hammer-incendiaire" = 60.0 }
+aviation = { "f-34" = 30000.0, "f-44" = 30000.0, "cartouche-7-62x51" = 10000.0, "roquettes-68" = 140.0 }
+stocks = { "f-76" = 9000000.0, "f-44" = 2000000.0, "f-34" = 1000000.0, "obus-76" = 3000.0, "obus-20" = 20000.0, "cartouche-12-7x99" = 100000.0, "cartouche-7-62x51" = 200000.0, "aasm-hammer" = 120.0, "aasm-hammer-incendiaire" = 60.0 }
 
 [[scenario.navires]]
 zone = "LAMB93"
@@ -1370,7 +1370,7 @@ type = "fremm"
 cap = 90.0
 nom = "normandie"
 nom_affiche = "Normandie"
-aviation = { "f-34" = 30000.0, "cartouche-7-62x51" = 10000.0 }
+aviation = { "f-34" = 30000.0, "f-44" = 30000.0, "cartouche-7-62x51" = 10000.0, "roquettes-68" = 140.0 }
 
 [[scenario.navires]]
 zone = "LAMB93"
@@ -1380,7 +1380,7 @@ type = "fdi"
 cap = 90.0
 nom = "amiral-ronarch"
 nom_affiche = "Amiral Ronarc'h"
-aviation = { "f-34" = 30000.0, "cartouche-7-62x51" = 10000.0 }
+aviation = { "f-34" = 30000.0, "f-44" = 30000.0, "cartouche-7-62x51" = 10000.0, "roquettes-68" = 140.0 }
 
 # Flotte de transport : navires civils réquisitionnés, noms de provinces pour les ferries, de
 # rivières pour les rouliers.
@@ -1797,6 +1797,15 @@ y = 6828500.0
 regiment = "ram-93"
 a_bord = "savoie"
 
+# 9e brigade d'infanterie de marine.
+[[scenario.formations]]
+formation = "regiment-infanterie-griffon"
+zone = "LAMB93"
+x = 121500.0
+y = 6828500.0
+regiment = "rima-3"
+a_bord = "savoie"
+
 # 1re brigade de garnison.
 [[scenario.formations]]
 formation = "regiment-infanterie"
@@ -1804,14 +1813,6 @@ zone = "LAMB93"
 x = 121500.0
 y = 6828500.0
 regiment = "ri-110"
-a_bord = "savoie"
-
-[[scenario.formations]]
-formation = "regiment-infanterie"
-zone = "LAMB93"
-x = 121500.0
-y = 6828500.0
-regiment = "ri-126"
 a_bord = "savoie"
 
 [[scenario.formations]]
@@ -2290,6 +2291,72 @@ type = "roulier"
 cap = 120.0
 nom = "langevin"
 nom_affiche = "Langevin"
+
+# Patrouilleurs des forces de souveraineté (G-06), restés sur leur territoire : deux à La Réunion, deux au large de Cayenne,
+# un devant Fort-de-France. À Ouessant, deux vedettes de la gendarmerie maritime gardent le Port du Stiff. Affectations
+# réelles, à vérifier ; positions hypothétiques.
+[[scenario.navires]]
+zone = "UTM40S"
+x = 320900.0
+y = 7688300.0
+type = "patrouilleur-outre-mer"
+cap = 120.0
+nom = "felix-eboue"
+nom_affiche = "Félix Éboué"
+
+[[scenario.navires]]
+zone = "UTM40S"
+x = 320700.0
+y = 7686700.0
+type = "patrouilleur-outre-mer"
+cap = 120.0
+nom = "auguste-techer"
+nom_affiche = "Auguste Techer"
+
+[[scenario.navires]]
+zone = "UTM22"
+x = 373600.0
+y = 563800.0
+type = "patrouilleur-antilles-guyane"
+cap = 225.0
+nom = "la-confiance"
+nom_affiche = "La Confiance"
+
+[[scenario.navires]]
+zone = "UTM22"
+x = 372400.0
+y = 564900.0
+type = "patrouilleur-antilles-guyane"
+cap = 225.0
+nom = "la-resolue"
+nom_affiche = "La Résolue"
+
+[[scenario.navires]]
+zone = "UTM20"
+x = 703600.0
+y = 1611600.0
+type = "patrouilleur-antilles-guyane"
+cap = 60.0
+nom = "la-combattante"
+nom_affiche = "La Combattante"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 106900.0
+y = 6849600.0
+type = "vedette-cotiere"
+cap = 240.0
+nom = "geranium"
+nom_affiche = "Géranium"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 107000.0
+y = 6849250.0
+type = "vedette-gendarmerie-maritime"
+cap = 240.0
+nom = "penfeld"
+nom_affiche = "Penfeld"
 
 # Premiers colons (A-15), à installer autour d'un port repris (ordre « Installer »). Nombre : hypothèse
 # (D-06).
@@ -5830,6 +5897,33 @@ y = 6825000.0
 type = "rafale-m"
 pont = "charles-de-gaulle"
 
+# Sous-marin d'attaque (sna-suffren.md) : il escorte le porte-avions, et porte un groupe de forces spéciales avec son
+# canot, à déposer sans bruit sur une côte.
+[[scenario.navires]]
+zone = "LAMB93"
+x = 117300.0
+y = 6825600.0
+type = "sna-suffren"
+cap = 90.0
+nom = "suffren"
+nom_affiche = "Suffren"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 117300.0
+y = 6825600.0
+type = "canot-commandos"
+cap = 90.0
+nom = "canot-suffren"
+a_bord = "suffren"
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 117300.0
+y = 6825600.0
+membres = ["forces-speciales", "forces-speciales", "forces-speciales", "forces-speciales", "forces-speciales", "forces-speciales", "forces-speciales", "forces-speciales"]
+a_bord = "canot-suffren"
+
 # SNLE en patrouille (G-05), invisibles : seize M51 chacun, dix têtes par missile ; leurs tirs
 # passent par le CTM de Rosnay et un vote des joueurs. Nombre de missiles : à vérifier.
 [[scenario.snle]]
@@ -5891,3 +5985,115 @@ nom = "Cité de Carcassonne"
 batiment = 351172417
 survivants = 250
 stocks = { "vivres-frais-et-en-vrac" = 46000.0, "eau-potable" = 138000.0, "medicaments" = 100.0, "couvertures" = 100.0 }
+
+# Hélicoptères de la force, sur les ponts des trois PHA : l'appui sur le Mistral, la manœuvre sur le Tonnerre avec le
+# régiment à pied qu'elle met à terre, le reste sur le Dixmude ; au moins un spot libre sur chacun. Un Guépard sur chaque
+# frégate. Nombres : hypothèses (G-06).
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 125100.0
+y = 6827600.0
+type = "tigre-hap"
+pont = "mistral"
+chargement = "roquettes-68-44"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 125100.0
+y = 6827600.0
+type = "tigre-hap"
+pont = "mistral"
+chargement = "roquettes-68-44"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 125100.0
+y = 6827600.0
+type = "tigre-had-antichar"
+pont = "mistral"
+chargement = "hellfire-8"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 125100.0
+y = 6827600.0
+type = "caracal"
+pont = "mistral"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 125100.0
+y = 6826500.0
+type = "nh90-caiman-tth"
+pont = "tonnerre"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 125100.0
+y = 6826500.0
+type = "nh90-caiman-tth"
+pont = "tonnerre"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 125100.0
+y = 6826500.0
+type = "nh90-caiman-tth"
+pont = "tonnerre"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 125100.0
+y = 6826500.0
+type = "nh90-caiman-tth"
+pont = "tonnerre"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 125100.0
+y = 6826500.0
+type = "caracal"
+pont = "tonnerre"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 125100.0
+y = 6825400.0
+type = "nh90-caiman-tth"
+pont = "dixmude"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 125100.0
+y = 6825400.0
+type = "nh90-caiman-tth"
+pont = "dixmude"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 125100.0
+y = 6825400.0
+type = "gazelle-viviane"
+pont = "dixmude"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 125100.0
+y = 6825400.0
+type = "gazelle-viviane"
+pont = "dixmude"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 117300.0
+y = 6824400.0
+type = "guepard-marine"
+pont = "normandie"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 115700.0
+y = 6824400.0
+type = "guepard-marine"
+pont = "amiral-ronarch"

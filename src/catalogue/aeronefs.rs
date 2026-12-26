@@ -5,12 +5,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::catalogue::{
-    ArmeDeBord, Chargement, IdBombe, IdConstruction, LargageFret, TypeAeronef, TypeArme, TypeBombe, TypeConstruction,
-    TypeRessource,
+    Chargement, IdBombe, IdConstruction, LargageFret, TypeAeronef, TypeArme, TypeBombe, TypeConstruction, TypeRessource,
 };
 
 use super::objets::{self, Objet};
-use super::{Erreurs, Lu, compiler_dotation, vehicules};
+use super::{Erreurs, Lu, armes as compiler_armes, vehicules};
 
 /// Aéronefs, par identifiant ; `ressources`, `bombes` et `armes` : tous les types, triés par identifiant. Leur largage
 /// vient après ([`rattacher_plateformes`]).
@@ -30,26 +29,6 @@ pub(super) fn compiler(
         else {
             continue;
         };
-        let mut armes_de_bord = Vec::with_capacity(a.armes.len());
-        for x in &a.armes {
-            let Some(dotation) = compiler_dotation(armes, &x.arme, &x.dotation, &lu.chemin, erreurs) else {
-                continue;
-            };
-            let t = &armes[usize::from(dotation.arme.0)];
-            if t.tourelle || t.indirect.is_some() {
-                let m = format!("arme « {} » : en tourelle ou à tir indirect, pas à bord d'un aéronef", x.arme);
-                erreurs.ajouter(&lu.chemin, m);
-                continue;
-            }
-            // Du sens horaire depuis le nez au sens trigonométrique, dans [-π, π].
-            let axe = if x.axe > 180.0 { 360.0 - x.axe } else { -x.axe };
-            let ouverture = (x.ouverture / 2.0).to_radians() as f32;
-            armes_de_bord.push(ArmeDeBord {
-                dotation,
-                axe: axe.to_radians() as f32,
-                ouverture: ouverture.min(std::f32::consts::PI),
-            });
-        }
         aeronefs.push(TypeAeronef {
             id: id.clone(),
             vitesse: (a.vitesse / 3.6) as f32,
@@ -74,12 +53,13 @@ pub(super) fn compiler(
             saut: a.saut.as_ref().map(objets::Saut::compiler),
             treuil: a.treuil.as_ref().map(objets::Treuil::compiler),
             elingue: a.elingue.as_ref().map(objets::Elingue::compiler),
+            heliportage: a.heliportage.as_ref().map(objets::Heliportage::compiler),
             ravitailleur: a.ravitailleur.as_ref().map(objets::RavitailleurEnVol::compiler),
             perche: a.perche,
             guidage: a.guidage as f32,
             plafond: a.plafond as f32,
             reconnaissance: a.reconnaissance as f32,
-            armes: armes_de_bord,
+            armes: compiler_armes::de_bord(armes, &a.armes, &lu.chemin, erreurs),
             vue_de_nuit: a.vue_de_nuit.map(|v| v.compiler()),
         });
     }

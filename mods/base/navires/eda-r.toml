@@ -20,6 +20,7 @@ charge = 80000.0
 # Vagues (m) au-delà desquelles il ne s'échoue plus (A-11) : hypothèse.
 mer = 2.0
 portee_bruit = 1500.0
+hauteur_tir = 5.0
 modele = "eda-r"
 
 # Environ 1 500 km d'autonomie ; plein fait bord à bord d'un navire (hypothèse, D-06).
@@ -27,3 +28,16 @@ modele = "eda-r"
 carburant = "f-76"
 reservoir = 18000.0
 consommation = 12.0
+
+# Une mitrailleuse lourde par bord (à vérifier). Dotations : hypothèses (D-06).
+[[navire.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 1000
+axe = 90.0
+ouverture = 240.0
+
+[[navire.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 1000
+axe = 270.0
+ouverture = 240.0

@@ -21,8 +21,8 @@ use beta1_common::protocol::{
     AeronefVue, AlerteVue, BatimentVue, CaleVue, CargaisonVue, ConteneurVue, CorpsTile, DegatsTile, DepotVue,
     EmballeVue, EtapeFret, ExplosionVue, FeuTile, FosseVue, FretVue, HabitantsTile, MAX_CALES, MAX_CONTENEURS_VUS,
     MAX_LOGEMENTS_TILE, MAX_LOTS, MAX_LOTS_CONTENEUR, MAX_PASSAGERS_VUS, MAX_STOCKS_DEPOT, MAX_TRAVERSEES, MunitionVue,
-    NavireVue, PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, TrainVue, TraverseeVue,
-    cap_octet,
+    NavireVue, PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, Tournee, TrainVue,
+    TraverseeVue, cap_octet,
 };
 
 use super::{
@@ -30,6 +30,7 @@ use super::{
     densite, ecarts, positions,
 };
 use crate::aeronefs::avion::Avion;
+use crate::aeronefs::heliportage::Heliportage;
 use crate::aeronefs::navette::NavetteLargage;
 use crate::aeronefs::pont::{SurPont, en_haute_mer};
 use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
@@ -303,7 +304,7 @@ type VueAeronef = (
     &'static OrdreVol,
     &'static Emport,
     Option<&'static Avion>,
-    (&'static SurPont, &'static MissionFret, &'static NavetteLargage, Option<&'static Feu>),
+    (&'static SurPont, (&'static MissionFret, &'static NavetteLargage, &'static Heliportage), Option<&'static Feu>),
 );
 
 /// Aéronefs et navires à flot ([`VueFlotte`]), avec ce que chaque navire a à bord, colons compris. Un aéronef posé
@@ -391,7 +392,7 @@ type CalesChangees = Or<(Changed<Cale>, Changed<LiaisonFret>)>;
 fn voir_cales(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
-    navires: Query<(&Navire, &Cale, &LiaisonFret, &Soutes)>,
+    navires: Query<(&Navire, &Cale, &LiaisonFret, &Soutes, Option<&Feu>)>,
     trains: Query<(&Train, &Wagons)>,
     (changees, wagons_changes): (Query<(), CalesChangees>, Query<(), Changed<Wagons>>),
     mut vue: ResMut<VueCales>,
@@ -411,25 +412,23 @@ fn voir_cales(
 /// Un aéronef tel que le client le voit.
 fn aeronef_vu(
     catalogue: &Catalogue,
-    (a, v, r, s, o, e, avion, (pont, mission, navette, feu)): <VueAeronef as bevy::ecs::query::QueryData>::Item<'_, '_>,
+    (a, v, r, s, o, e, avion, (pont, (mission, navette, heliportage), feu)): <VueAeronef as bevy::ecs::query::QueryData>::Item<'_, '_>,
 ) -> AeronefVue {
     let plein = catalogue.aeronef(a.genre).map_or(1.0, |t| t.reservoir);
-    let dotation: u32 = catalogue.aeronef(a.genre).map_or(0, |t| t.armes.iter().map(|x| x.dotation.total()).sum());
-    let munitions = feu
-        .filter(|_| dotation > 0)
-        .map_or(0, |f| (f.munitions() as f32 / dotation as f32 * 255.0).ceil().clamp(0.0, 255.0) as u8);
-    let fret = match (&navette.0, mission.0) {
-        (Some(r), _) => Some(FretVue { etape: r.vue(), navette: true }),
-        (None, Some(m)) => Some(FretVue {
+    let munitions = feu.zip(catalogue.aeronef(a.genre)).and_then(|(f, t)| f.jauge(&t.armes)).unwrap_or(0);
+    let fret = match (&navette.0, heliportage.0, mission.0) {
+        (Some(r), ..) => Some(FretVue { etape: r.vue(), tournee: Tournee::Largage }),
+        (None, Some(r), _) => Some(FretVue { etape: r.vue(), tournee: Tournee::Heliportage }),
+        (None, None, Some(m)) => Some(FretVue {
             etape: match m.etape {
                 crate::unites::Etape::VersA => EtapeFret::VersDepot,
                 crate::unites::Etape::Chargement => EtapeFret::Chargement,
                 crate::unites::Etape::VersB => EtapeFret::VersDestination,
                 crate::unites::Etape::Dechargement => EtapeFret::Dechargement,
             },
-            navette: false,
+            tournee: Tournee::Simple,
         }),
-        (None, None) => None,
+        (None, None, None) => None,
     };
     // Un avion posé qui a un point où aller attend la piste : le client le montre.
     let but = match *o {

@@ -310,14 +310,7 @@ fn mettre_a_terre(
             let reste = |s: &Sante| matches!(s.blessure, Blessure::Operee { .. }) || q.outre_mer && s.blesse_guerre;
             b.vehicule == contenant && !s.is_some_and(reste)
         });
-        let mut siens: Vec<Passager> = siens
-            .map(|(u, ..)| Passager {
-                formation: u.formation,
-                rang: u.rang,
-                numero: u.numero,
-                vehicule: catalogue.est_vehicule(u.genre),
-            })
-            .collect();
+        let mut siens: Vec<Passager> = siens.map(|(u, _, s)| Passager::de(&catalogue, u, s)).collect();
         if siens.is_empty() {
             info!("{contenant} : fin du débarquement à quai");
             finis.write(TousATerre { contenant });

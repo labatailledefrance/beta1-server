@@ -294,11 +294,14 @@ fn nh90_sur_l_aerodrome_d_ouessant() {
     let p = Arc::new(Publication::ouvrir(&d, 4).unwrap());
     let mut a = app::app(Monde::new(commun::base(), Some(p), "officiel").unwrap(), 8, false);
     app::avancer_de(&mut a, 40);
-    // Le scénario officiel pose plusieurs aéronefs (et d'autres groupes avant eux) : le NH90 par son type.
+    // Le scénario officiel pose plusieurs aéronefs (et d'autres groupes avant eux) : le NH90 par son type, et sur l'île,
+    // pas sur le pont d'un navire.
     let genre = a.world().resource::<Catalogue>().id_aeronef("nh90-caiman-tth").unwrap();
     let nh90 = move |a: &mut App| {
         let mut q = a.world_mut().query::<(&Aeronef, &Vol, &Reservoir, &Soute, &OrdreVol)>();
-        q.iter(a.world()).find(|(x, ..)| x.genre == genre).map(|(x, v, r, s, o)| (*x, *v, *r, s.clone(), *o))
+        q.iter(a.world())
+            .find(|(x, v, ..)| x.genre == genre && v.pos.tile.ix < 110)
+            .map(|(x, v, r, s, o)| (*x, *v, *r, s.clone(), *o))
     };
     let (x, v, r, _, _) = nh90(&mut a).expect("NH90 posé");
     let numero = x.numero;

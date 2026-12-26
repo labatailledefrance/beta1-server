@@ -1,0 +1,27 @@
+#:schema ../../../schema/objet.schema.json
+# Vedette côtière de surveillance maritime de la gendarmerie, 20 m (P692 Maroni, à vérifier ;
+# documentation/game-elements/units/naval/patrouilleurs.md). Valeurs publiques approchées, toutes à vérifier (D-06).
+[navire]
+# Environ 25 nœuds.
+vitesse = 46.0
+virage = 7.0
+tirant_eau = 1.5
+longueur = 20.0
+largeur = 5.8
+passagers = 10
+portee_bruit = 1200.0
+hauteur_tir = 3.0
+modele = "vedette-gendarmerie-maritime"
+
+# Environ 800 km d'autonomie (hypothèse, D-06).
+[navire.propulsion]
+carburant = "f-76"
+reservoir = 3500.0
+consommation = 4.0
+
+# Une mitrailleuse de 7,62 mm à l'avant. Dotation : hypothèse (D-06).
+[[navire.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 2000
+axe = 0.0
+ouverture = 270.0
