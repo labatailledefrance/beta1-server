@@ -1,7 +1,7 @@
 #:schema ../../../schema/objet.schema.json
-# Régiment parachutiste (D-01) : 264 hommes, 55 véhicules.
+# Régiment parachutiste (D-01) : 264 hommes, 59 véhicules.
 # Infanterie parachutiste : quatre compagnies de combat sur Serval ; le saut viendra avec le
-# largage du personnel. Composition : hypothèse de jeu, à vérifier.
+# largage du personnel. Quatre fardiers aérolargables portent les munitions. Composition : hypothèse de jeu, à vérifier.
 [formation]
 echelon = "regiment"
 membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "pvp"]
@@ -9,5 +9,6 @@ subordonnees = [
   { formation = "compagnie-serval", nombre = 4 },
   { formation = "compagnie-appui" },
   { formation = "compagnie-logistique" },
+  { formation = "groupe-fardiers" },
 ]
 ecart = 700.0

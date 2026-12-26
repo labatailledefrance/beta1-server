@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use beta1_common::catalogue::{Depannage, IdRessource, Motorisation, Ouvert, Reparation, Travaux};
+use beta1_common::catalogue::{
+    Depannage, IdItineraire, IdRessource, Motorisation, Ouvert, Plateau, Reparation, Travaux,
+};
 
 use super::{Fret, borne, ecart_vehicules, seuil_alerte};
 
@@ -36,6 +38,20 @@ pub struct ReparationVehicule {
     pub duree: f64,
 }
 
+/// Le plateau d'un porte-char (SYSTEMES, véhicules) : il porte le véhicule au lieu de le tirer.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PlateauVehicule {
+    /// Classe d'itinéraire du porte-char, un véhicule dessus (identifiant d'un objet `itineraire`).
+    pub itineraire: String,
+    /// Milieu du plateau, en arrière du centre du porte-char (m).
+    #[schemars(range(min = 0.0, max = 20.0))]
+    pub recul: f64,
+    /// Hauteur du plancher au-dessus du sol (m).
+    #[schemars(range(min = 0.0, max = 3.0))]
+    pub hauteur: f64,
+}
+
 /// Ce qu'un dépanneur a de plus qu'un autre véhicule (SYSTEMES, véhicules).
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -45,21 +61,33 @@ pub struct DepannageVehicule {
     /// Vitesse au plus, un véhicule derrière lui (km/h).
     #[schemars(range(min = 1.0, max = 100.0))]
     pub vitesse: f64,
-    /// Temps qu'il met à atteler (s).
+    /// Temps qu'il met à atteler (s) ; un porte-char, à baisser ses rampes.
     #[schemars(range(min = 0.0, max = 3600.0))]
     pub attelage: f64,
+    /// Porte-char : son plateau, où il prend aussi un véhicule en état de rouler ; absent : il remorque.
+    #[serde(default)]
+    pub plateau: Option<PlateauVehicule>,
 }
 
 impl DepannageVehicule {
-    /// Dépannage compilé, ses `classes` déjà résolues en indices : m/s et secondes.
-    pub fn compiler(&self, mut classes: Vec<beta1_common::catalogue::IdItineraire>) -> Depannage {
+    /// Dépannage compilé, ses `classes` et celle de son plateau en charge déjà résolues en indices : m/s et secondes.
+    pub fn compiler(&self, mut classes: Vec<IdItineraire>, charge: Option<IdItineraire>) -> Depannage {
         classes.sort_unstable();
-        Depannage { classes, vitesse: (self.vitesse / 3.6) as f32, attelage: self.attelage as f32 }
+        let plateau = self.plateau.as_ref().zip(charge).map(|(p, charge)| Plateau {
+            charge,
+            recul: p.recul as f32,
+            hauteur: p.hauteur as f32,
+        });
+        Depannage { classes, vitesse: (self.vitesse / 3.6) as f32, attelage: self.attelage as f32, plateau }
     }
 
     fn verifier(&self, erreurs: &mut Vec<String>) {
         borne("vehicule.depannage.vitesse", self.vitesse, 1.0, 100.0, erreurs);
         borne("vehicule.depannage.attelage", self.attelage, 0.0, 3600.0, erreurs);
+        if let Some(p) = &self.plateau {
+            borne("vehicule.depannage.plateau.recul", p.recul, 0.0, 20.0, erreurs);
+            borne("vehicule.depannage.plateau.hauteur", p.hauteur, 0.0, 3.0, erreurs);
+        }
         if self.classes.is_empty() {
             erreurs.push("vehicule.depannage.classes vide : au moins une classe d'itinéraire".to_owned());
         }

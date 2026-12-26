@@ -1,6 +1,6 @@
 #:schema ../../../schema/objet.schema.json
 # Régiment de transport (D-01) : 16 hommes, 85 véhicules.
-# Soixante-douze camions GBC 180. À vérifier.
+# Soixante-douze camions, dont neuf citernes. À vérifier.
 [formation]
 echelon = "regiment"
 membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "vt4"]

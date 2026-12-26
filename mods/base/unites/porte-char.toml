@@ -1,0 +1,47 @@
+#:schema ../../../schema/objet.schema.json
+# Porte-char (documentation/game-elements/units/vehicules-lourds/depanneurs-porte-chars.md).
+# Tracteur 6x6 et semi-remorque surbaissée : il porte un char ou un blindé, en état ou en panne, sans user ni son
+# carburant ni ses chenilles. Sans grue, il ne fait rien des épaves. Valeurs publiques approchées,
+# toutes à vérifier ; bruit, écart et chargement : hypothèses, à régler en tests de jeu (D-06).
+[unite]
+itineraire = "camion"
+# Hors route (10 km/h), puis sur la route au plus (80 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 2.8
+vitesse_course = 22.2
+modele = "porte-char"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "non-blinde"
+# En plus du conducteur.
+places = 2
+carburant = "f-34"
+# Là où le F-34 manque.
+secours = "gazole-routier"
+# Litres ; consommation en L/100 km.
+reservoir = 800.0
+consommation = 90.0
+debit_plein = 100.0
+portee_bruit = 1200.0
+ecart = 25.0
+# Gabarit au sol (m), semi-remorque comprise, rampes relevées : à vérifier.
+longueur = 18.8
+largeur = 3.2
+# Masse en ordre de combat, à vide (kg) : à vérifier.
+masse = 40000.0
+
+[unite.vehicule.depannage]
+classes = ["blinde", "char"]
+# km/h, un véhicule sur le plateau.
+vitesse = 70.0
+# s : rampes et chaînes.
+attelage = 90.0
+
+[unite.vehicule.depannage.plateau]
+# Sa classe d'itinéraire en charge.
+itineraire = "porte-char"
+# m : celui du modèle.
+recul = 3.6
+hauteur = 1.1

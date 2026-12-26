@@ -2280,7 +2280,7 @@
       "type": "object",
       "properties": {
         "attelage": {
-          "description": "Temps qu'il met à atteler (s).",
+          "description": "Temps qu'il met à atteler (s) ; un porte-char, à baisser ses rampes.",
           "type": "number",
           "format": "double",
           "maximum": 3600.0,
@@ -2292,6 +2292,17 @@
           "items": {
             "type": "string"
           }
+        },
+        "plateau": {
+          "description": "Porte-char : son plateau, où il prend aussi un véhicule en état de rouler ; absent : il remorque.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlateauVehicule"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "vitesse": {
           "description": "Vitesse au plus, un véhicule derrière lui (km/h).",
@@ -6691,6 +6702,36 @@
       "additionalProperties": false,
       "required": [
         "constructions"
+      ]
+    },
+    "PlateauVehicule": {
+      "description": "Le plateau d'un porte-char (SYSTEMES, véhicules) : il porte le véhicule au lieu de le tirer.",
+      "type": "object",
+      "properties": {
+        "hauteur": {
+          "description": "Hauteur du plancher au-dessus du sol (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 3.0,
+          "minimum": 0.0
+        },
+        "itineraire": {
+          "description": "Classe d'itinéraire du porte-char, un véhicule dessus (identifiant d'un objet `itineraire`).",
+          "type": "string"
+        },
+        "recul": {
+          "description": "Milieu du plateau, en arrière du centre du porte-char (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 20.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "itineraire",
+        "recul",
+        "hauteur"
       ]
     },
     "PochePosee": {

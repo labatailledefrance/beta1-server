@@ -58,7 +58,7 @@ fn classe(c: &Catalogue, id: &str) -> IdItineraire {
 fn classes_du_mod_base() {
     let c = base();
     let ids: Vec<&str> = c.itineraires().iter().map(|i| i.id.as_str()).collect();
-    assert_eq!(ids, ["blinde", "camion", "char", "leger", "pieton"]);
+    assert_eq!(ids, ["blinde", "camion", "char", "leger", "pieton", "porte-char"]);
     let camion = &c.itineraires()[classe(&c, "camion").0 as usize];
     assert_eq!((camion.masse_t, camion.largeur_dm, camion.vmax[0]), (32, 26, 90));
 }

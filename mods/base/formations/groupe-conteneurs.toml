@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe de transport de conteneurs (D-01).
+# Deux PPLOG à bras hydraulique pour les conteneurs, deux GBC 180 pour les soldats et le vrac ; leur équipage compris.
+# Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "groupe"
+membres = ["gbc-180", "gbc-180", "pplog", "pplog"]

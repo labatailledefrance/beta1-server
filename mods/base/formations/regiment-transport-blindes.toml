@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Régiment de transport de blindés (D-01) : 20 hommes, 98 véhicules.
+# Un régiment de transport, et un escadron de porte-chars. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "regiment"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "vt4"]
+subordonnees = [{ formation = "escadron-transport", nombre = 3 }, { formation = "escadron-porte-chars" }]
+ecart = 500.0

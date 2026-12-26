@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Escadron de porte-chars (D-01) : 4 hommes, 13 véhicules.
+# Neuf porte-chars. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "compagnie"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "vt4"]
+subordonnees = [{ formation = "peloton-porte-chars", nombre = 3 }]
+ecart = 160.0
