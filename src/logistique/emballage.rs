@@ -387,7 +387,7 @@ mod tests {
 
     /// Ressource de 10 kg à la pièce : 4 par caisse, 100 par palette, une par tick au débit.
     fn piece() -> TypeRessource {
-        TypeRessource { id: "x".into(), unite: UniteCompte::Piece, masse: 10.0, volume: 1.0 }
+        TypeRessource { id: "x".into(), unite: UniteCompte::Piece, masse: 10.0, volume: 1.0, feu: 0.0 }
     }
 
     /// Répète le traitement jusqu'à ce qu'il ne fasse plus rien ; rend la quantité traitée.

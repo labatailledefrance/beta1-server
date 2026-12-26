@@ -9,7 +9,7 @@ use std::path::Path;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{Colis, IdRessource};
+use beta1_common::catalogue::{Colis, Extinction, IdRessource};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, Destination, GenreAction, GenreAlerte};
 use beta1_server::actions::{ActionsEnCours, PERIODE};
@@ -17,6 +17,7 @@ use beta1_server::alertes::Alertes;
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::determinisme::StateHash;
+use beta1_server::incendies::eau::Arrosage;
 use beta1_server::logistique::{Cargaison, Depot, Parts, fret};
 use beta1_server::unites::{Etape, EtapeTravail, Feu, Ordre, OrdreJoueur, Unite};
 use commun::alertes;
@@ -741,4 +742,29 @@ fn sonde_parc_ouessant() {
         debut.elapsed().as_secs_f32(),
         cargaison_de(&mut a, camion).tout()
     );
+}
+
+/// Un dépôt que des flammes touchent perd ce qui brûle, pas ses munitions ; l'eau l'éteint (A-06).
+#[test]
+fn un_depot_en_feu_perd_son_carburant_jusqu_a_ce_qu_on_l_eteigne() {
+    let mut a = monde(2);
+    let (f34, cartouches) = (ressource(&a, "f-34"), ressource(&a, "cartouche-5-56x45"));
+    let pos = depots(&mut a)[0].pos;
+    let en_feu = |a: &App| alertes(a).contains(&(0, GenreAlerte::DepotEnFeu));
+    jusqu_a(&mut a, 20 * 120, |a| {
+        commun::flamme(a, pos);
+        en_feu(a)
+    });
+    app::avancer_de(&mut a, 20 * 60);
+    let d = &depots(&mut a)[0];
+    assert!((800.0..950.0).contains(&d.quantite(f34)), "{} L", d.quantite(f34));
+    assert_eq!(d.quantite(cartouches), 10_000.0);
+    reprise_exacte(&mut a, catalogue());
+    let extinction = Extinction { rayon: 5.0, duree: 600.0, retardant: false };
+    a.world_mut().write_message(Arrosage { pos, litres: 600.0, extinction });
+    app::avancer_de(&mut a, 40);
+    let reste = depots(&mut a)[0].quantite(f34);
+    app::avancer_de(&mut a, 20 * 60);
+    assert!(!en_feu(&a));
+    assert_eq!(depots(&mut a)[0].quantite(f34), reste);
 }

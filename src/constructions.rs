@@ -61,6 +61,7 @@
 //!
 //! Viendront : tirs directs sur les constructions.
 
+pub mod feu;
 pub mod installations;
 pub mod pistes;
 pub mod ponts;

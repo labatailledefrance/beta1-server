@@ -1,7 +1,7 @@
 //! Barre de vie des constructions bâties (CONSTRUCTIONS.md), en fin de phase Combat : le souffle
 //! des explosions l'entame ([`souffler`]), selon les seuils de son type et la même loi que les
 //! véhicules ; les zombies **en chasse** qu'elle arrête, ou qui passent dessus (A-05), la frappent
-//! ([`frapper`]), sauf un fossé ou un talus. Un zombie qui n'a ni vu d'humain ni reçu d'alerte n'y touche pas. À zéro, elle
+//! ([`frapper`]), sauf un fossé ou un talus ; le feu la vide ([`super::feu`]). Un zombie qui n'a ni vu d'humain ni reçu d'alerte n'y touche pas. À zéro, elle
 //! est détruite avec ce qui est empilé dessus, et ses cases se rouvrent ([`detruire`]).
 
 use std::collections::BTreeMap;
@@ -16,6 +16,7 @@ use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::explosions::{Eclair, Effets, Explosion, perte};
+use crate::incendies::objets::Embrasement;
 use crate::tiles::terrain::case;
 use crate::tiles::{Bloquer, Debloquer, TileActive, TilesActives};
 use crate::zombies::{Etat, Zombies};
@@ -36,11 +37,20 @@ pub struct Detruite {
 pub struct Detruites(pub Vec<Detruite>);
 
 pub(super) fn inscrire(app: &mut App) {
-    app.inscrire_ressource::<Detruites>("constructions.detruites");
-    app.init_resource::<Detruites>().add_systems(FixedUpdate, souffler.in_set(Effets)).add_systems(
-        FixedUpdate,
-        (frapper, detruire).chain().in_set(Phase::Combat).after(Effets).after(crate::zombies::chasse::Contacts),
-    );
+    app.inscrire_ressource::<Detruites>("constructions.detruites")
+        .inscrire_ressource::<super::feu::EnFeu>("constructions.en_feu");
+    app.init_resource::<Detruites>()
+        .init_resource::<super::feu::EnFeu>()
+        .add_systems(FixedUpdate, souffler.in_set(Effets))
+        .add_systems(FixedUpdate, super::feu::bruler.in_set(Embrasement::Constructions))
+        .add_systems(
+            FixedUpdate,
+            (frapper, detruire)
+                .chain()
+                .in_set(Phase::Combat)
+                .after(Embrasement::Constructions)
+                .after(crate::zombies::chasse::Contacts),
+        );
 }
 
 /// Le souffle des explosions de ce tick entame la barre de vie des constructions bâties.

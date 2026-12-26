@@ -20,3 +20,9 @@ pente = 3.9
 # Fumée au sol : une litière qui brûle rend quelque 15 g de fumée par m² en un quart d'heure, dont un tiers reste au sol ;
 # un gramme arrête la lumière sur 4,6 m². Ordres de grandeur, à vérifier.
 fumee = 0.025
+
+# Constructions et dépôts : au contact des flammes, ils prennent en une dizaine de secondes ; ce que le feu met ensuite à
+# les détruire est dans chaque objet (`feu`).
+prise = 0.1
+# Un véhicule laissé dans les flammes : immobilisé en trois minutes, détruit en six.
+vehicule = 6.0

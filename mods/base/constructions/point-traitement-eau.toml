@@ -34,3 +34,5 @@ cuves = 20000.0
 [construction.solidite]
 points = 5000.0
 seuils = [3.0, 10.0]
+# Ses cuves souples (A-06) : min.
+feu = 20.0

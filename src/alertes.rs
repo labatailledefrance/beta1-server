@@ -23,6 +23,8 @@
 //! depuis moins de [`COMBAT`] ; une alerte par tile et par genre, sur le plus petit numéro : un mur
 //! de cent éléments ne noie pas les autres alertes.
 //!
+//! **Construction en feu, dépôt en feu** (A-06) : tant qu'ils brûlent ; une par tile et par genre, comme ci-dessus.
+//!
 //! **Fosse commune pleine** (A-16) : tant que des équipes y sont affectées, sans plus rien à y faire.
 //!
 //! **Colonie menacée, colonie affamée** (A-15) : une alerte par commune, dont le numéro est le code :
@@ -180,6 +182,23 @@ fn des_constructions<'a>(
     v
 }
 
+/// Constructions et dépôts en feu : par tile, le premier de chaque.
+fn des_objets_en_feu(constructions: &Query<&Construction>, depots: &Depots, feux: &EnFeu) -> Vec<Fait> {
+    let (c, d) = feux;
+    let brulent = constructions.iter().filter(|x| c.0.contient(x.numero));
+    let brulent = brulent.map(|x| (x.numero, GenreAlerte::ConstructionEnFeu, x.pos));
+    let stocks = depots.ouverts().filter(|x| d.0.contient(x.numero));
+    let stocks = stocks.map(|x| (x.numero, GenreAlerte::DepotEnFeu, x.pos));
+    let mut par_tile: BTreeMap<(TileId, GenreAlerte), Fait> = BTreeMap::new();
+    for f in brulent.chain(stocks) {
+        let x = par_tile.entry((f.2.tile, f.1)).or_insert(f);
+        if f.0 < x.0 {
+            *x = f;
+        }
+    }
+    par_tile.into_values().collect()
+}
+
 /// Fosses communes pleines où des équipes sont encore affectées.
 fn des_fosses(depots: &Depots, ordres: &Query<&Ordre>) -> Vec<Fait> {
     let pleine = |d: &Depot| d.construction.filter(|_| d.traites.is_some_and(|x| x.plein())).map(|n| (n, d.pos));
@@ -301,11 +320,20 @@ type Colons<'w> = (Res<'w, Colonies>, Res<'w, Recensement>);
 /// Ce que deviennent les formations : sorties d'instruction, communes qu'elles sécurisent.
 type Formations<'w> = (Res<'w, Sorties>, Res<'w, Gardes>);
 
+/// Ce qui brûle des constructions et des dépôts.
+type EnFeu<'w> = (Res<'w, crate::constructions::feu::EnFeu>, Res<'w, crate::logistique::feu::EnFeu>);
+
 /// Relève les alertes, une fois par seconde.
 fn relever(
     (tick, catalogue, production, ports): (Res<Tick>, Res<Catalogue>, Res<Production>, Res<Ports>),
     (unites, avaries, surprises, flammes): (Query<EtatAlerte>, Res<Avaries>, Res<Surprises>, Res<Flammes>),
-    (constructions, detruites, soutien, depots): (Query<&Construction>, Res<Detruites>, Res<Soutien>, Depots),
+    (constructions, detruites, soutien, depots, en_feu): (
+        Query<&Construction>,
+        Res<Detruites>,
+        Res<Soutien>,
+        Depots,
+        EnFeu,
+    ),
     ((avions, sous_voile, a_entretenir), ordres, arrives, a_court, quais, trains): (
         EnLAir,
         Query<&Ordre>,
@@ -344,6 +372,7 @@ fn relever(
     faits.extend(arrives.recents(tick.0, NOUVELLE).map(|(n, p)| (n, GenreAlerte::FinDeTraversee, p)));
     faits.extend(quais.rapatriements(tick.0, NOUVELLE).map(|(n, p)| (n, GenreAlerte::Rapatriement, p)));
     faits.extend(des_constructions(tick.0, constructions.iter(), &detruites));
+    faits.extend(des_objets_en_feu(&constructions, &depots, &en_feu));
     faits.extend(des_fosses(&depots, &ordres));
     faits.extend(menaces.0.iter().map(|(commune, p)| (*commune, GenreAlerte::ColonieMenacee, *p)));
     faits.extend(colonies.penuries(tick.0).map(|(commune, p)| (commune, GenreAlerte::ColonieAffamee, p)));

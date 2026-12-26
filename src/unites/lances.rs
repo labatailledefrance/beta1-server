@@ -1,7 +1,7 @@
 //! **Lances à incendie** (A-06, D-02) : une unité qui en a une combat le feu.
 //!
 //! - **Sans ordre**, à l'arrêt comme en marche, elle arrose les flammes les plus proches à portée de sa
-//!   lance, végétation ou bâtiment, tant qu'il lui reste de l'eau. Une lance est une arme dont la
+//!   lance, végétation, bâtiment, construction ou dépôt, tant qu'il lui reste de l'eau. Une lance est une arme dont la
 //!   munition est de l'eau : dotation, ravitaillement et alertes sont ceux des armes ([`super::combat`]).
 //! - L'ordre [`Ordre::Eteindre`] l'envoie aux flammes les plus proches d'une zone, puis aux suivantes
 //!   ([`combattre`]) ; plus rien n'y brûle, elle tient. À court d'eau, elle attend qu'on lui en apporte.
@@ -110,14 +110,14 @@ pub(super) struct Brasiers<'w> {
 impl Brasiers<'_> {
     /// Rien ne brûle nulle part.
     fn aucun(&self) -> bool {
-        self.feux.en_feu == 0 && self.incendies.nb_en_feu() == 0
+        self.feux.en_feu == 0 && self.incendies.aucun()
     }
 
     /// Les flammes les plus proches de `p`, parmi celles à `rayon` m au plus de `centre`.
     fn plus_proche(&self, p: Pos, centre: Pos, rayon: f32) -> Option<Pos> {
-        let vegetation = self.incendies.plus_proche(p, centre, rayon);
+        let flammes = self.incendies.plus_proche(p, centre, rayon);
         let mur = batiments::mur_en_feu(&self.feux, &self.degats, p, centre, rayon);
-        vegetation.into_iter().chain(mur).min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
+        flammes.into_iter().chain(mur).min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
     }
 }
 

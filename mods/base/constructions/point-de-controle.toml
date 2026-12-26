@@ -21,6 +21,8 @@ modele = "point-de-controle"
 [construction.solidite]
 points = 2400.0
 seuils = [2.0, 6.0]
+# La barrière et la guérite de bois (A-06) : min.
+feu = 10.0
 
 # Moins dure que les murs qui l'encadrent : c'est là qu'une horde vient pousser.
 [construction.obstacle]

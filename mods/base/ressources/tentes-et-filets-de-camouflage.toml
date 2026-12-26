@@ -6,4 +6,6 @@
 unite = "piece"
 masse = 120.0
 volume = 400.0
+# Part qui brûle chaque minute dans un dépôt en feu (A-06) : hypothèse.
+feu = 0.3
 modele = "cartons"
