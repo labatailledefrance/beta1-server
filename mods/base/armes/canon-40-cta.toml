@@ -17,6 +17,7 @@ touche_plancher = 0.05
 facteur_mouvement = 0.5
 portee_bruit = 3000.0
 tourelle = true
+sons = { tir = "tir-canon-40-cta" }
 
 # Munitions, dans l'ordre de préférence : elle tire la première qu'elle a.
 [[arme.munitions]]

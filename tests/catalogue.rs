@@ -513,6 +513,38 @@ fn modeles_des_armes() {
     assert_eq!(base.affichage.modele(Arme, "canon-155"), None);
 }
 
+/// Ce qu'on entend d'un objet, son signe sur la carte et les saisons des arbres viennent des données (E-02), hors du hash
+/// d'état ; un son que personne ne fournit est refusé.
+#[test]
+fn bruits_signes_et_saisons() {
+    use beta1_common::affichage::GenreModele::{Aeronef, Unite};
+    use beta1_common::affichage::bruits::Occasion;
+    use beta1_common::affichage::signes::Signe;
+    let base = charger(&mods_du_depot(), &["base"]).unwrap();
+    let a = &base.affichage;
+    let attendus = [
+        (Occasion::Tir, "hk416f", Some("tir-hk416f")),
+        (Occasion::TirLointain, "hk416f", Some("tir-hk416f-lointain")),
+        (Occasion::Arrivee, "obus-76", Some("sifflement-obus")),
+        (Occasion::Route, "hk416f", None),
+    ];
+    for (occasion, id, son) in attendus {
+        assert_eq!(a.bruit(occasion, id), son, "{occasion:?} {id}");
+    }
+    assert!(a.bruit(Occasion::Vol, "a400m").is_some() && a.bruit(Occasion::Montee, "rafale-c").is_some());
+    assert_eq!(a.signe(Unite, "chef-de-groupe"), Some(Signe::Chef));
+    assert_eq!(a.signe(Aeronef, "drone-patroller"), Some(Signe::Drone));
+    assert_eq!((a.signe(Unite, "fusilier"), a.signe(Aeronef, "a400m")), (None, None));
+    assert_eq!(a.saisons().len(), 11);
+
+    let d = dossier();
+    std::os::unix::fs::symlink(mods_du_depot().join("base"), d.join("base")).unwrap();
+    let hk = std::fs::read_to_string(mods_du_depot().join("base/armes/hk416f.toml")).unwrap();
+    ecrire(&d, "essai/mod.toml", "id = \"essai\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n");
+    ecrire(&d, "essai/armes/hk416f.toml", &hk.replace("\"tir-hk416f\"", "\"tir-inconnu\""));
+    refuse(&d, &["base", "essai"], "« tir-inconnu » : aucun asset de ce nom (son)");
+}
+
 #[test]
 fn hors_bornes() {
     let d = dossier();

@@ -21,6 +21,7 @@
 //! code (E-04) : en changer un ne touche que des données.
 
 mod aeronefs;
+mod apparence;
 mod arbres;
 mod armes;
 mod assets;
@@ -893,6 +894,9 @@ fn compiler_styles(
         civils: compiler_civils(objets, erreurs),
         lieux: Vec::new(),
         sieges: compiler_sieges(objets),
+        bruits: apparence::bruits(objets),
+        saisons: apparence::saisons(objets, erreurs),
+        signes: apparence::signes(objets),
     }
 }
 

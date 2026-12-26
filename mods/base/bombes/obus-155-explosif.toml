@@ -11,6 +11,7 @@ vitesse = 400.0
 # Dispersion au plus à grande portée (m) : réglé par un JTAC qui observe les impacts, puis sans.
 precision = 50.0
 ecart_sans_guidage = 150.0
+sons = { arrivee = "sifflement-obus" }
 
 # Sa charge (G-05) : une dizaine de kilos d'explosif ; obus à fragmentation optimisée contre les
 # hordes : ses éclats ont une chance sur deux de toucher la tête d'un zombie au point d'impact

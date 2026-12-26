@@ -24,6 +24,7 @@ portee_bruit = 10000.0
 # Plafond (m) qu'il lui faut pour larguer (A-11) : hypothèse.
 plafond = 300.0
 modele = "a400m"
+sons = { vol = "turbopropulseur" }
 # Il se fait aussi ravitailler, par sa perche de nez.
 perche = true
 

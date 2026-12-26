@@ -22,6 +22,7 @@ portee_bruit = 8000.0
 # Plafond (m) qu'il lui faut pour voir le point visé (A-11) : il descend sous les nuages (hypothèse).
 plafond = 1000.0
 modele = "rafale-b"
+sons = { montee = "postcombustion" }
 # Perche de ravitaillement en vol.
 perche = true
 

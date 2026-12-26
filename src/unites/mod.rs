@@ -78,8 +78,8 @@
 //! (ou d'un véhicule logistique arrêté près d'elle) refait la dotation de ses armes,
 //! sans ordre, comme un véhicule fait le plein.
 //!
-//! Quand une construction ferme des cases, les unités proches qui suivent un
-//! trajet le refont : il passait peut-être par là.
+//! Quand des cases se ferment (construction, gravats, arbres), les unités dont le
+//! trajet y passe le refont ; quand il s'en ouvre, les unités proches aussi.
 //!
 //! Les unités au sol activent les tiles autour d'elles (A-13 ; la
 //! désactivation viendra avec la sauvegarde des tiles).

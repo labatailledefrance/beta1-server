@@ -16,6 +16,7 @@ touche_plancher = 0.01
 facteur_mouvement = 0.5
 portee_bruit = 900.0
 tourelle = true
+sons = { tir = "tir-mitrailleuse-7-62", loin = "tir-mitrailleuse-7-62-lointain" }
 
 # Munitions, dans l'ordre de préférence : elle tire la première qu'elle a.
 [[arme.munitions]]

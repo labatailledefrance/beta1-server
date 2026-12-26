@@ -7,6 +7,7 @@ munition = "roquettes-68"
 portee_largage = 1.5
 vitesse = 500.0
 precision = 25.0
+sons = { depart = "depart-roquette" }
 
 [bombe.charge]
 rendement = 1.2

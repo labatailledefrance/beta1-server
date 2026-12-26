@@ -20,6 +20,7 @@ use serde::Deserialize;
 mod abri;
 mod arbres;
 mod bombes;
+mod bruits;
 mod categories;
 mod civils;
 mod colons;
@@ -54,8 +55,9 @@ mod transport;
 mod vehicules;
 mod vue;
 pub use abri::Abri;
-pub use arbres::{ChuteArbre, Essence, EssencePeuplement, ModeleArbre, Peuplement, SousEtage};
+pub use arbres::{ChuteArbre, Essence, EssencePeuplement, ModeleArbre, Peuplement, SaisonArbre, SousEtage};
 pub use bombes::{ArmeNucleaire, Balistique, Bombe, Charge, Eclats};
+pub use bruits::{SigneUnite, SonsAeronef, SonsArme, SonsBombe};
 pub use categories::{CategorieLieux, Symbole};
 pub use civils::Civils;
 pub use colons::{Colons, JourneeColons, ParametresColons, Refugies};
@@ -1125,6 +1127,9 @@ pub struct Itineraire {
     /// blindage : quantité par ressource (identifiant d'un objet `ressource`).
     #[serde(default)]
     pub roulement: std::collections::BTreeMap<String, f64>,
+    /// Son de leur moteur en marche ; sans lui, un moteur quelconque. De l'affichage, hors du hash d'état.
+    #[serde(default)]
+    pub son: Option<String>,
 }
 
 impl Itineraire {
@@ -1158,6 +1163,9 @@ pub struct Unite {
     /// Places où l'on voit son équipage et ses passagers, s'il est ouvert : `[[unite.sieges]]`. De l'affichage.
     #[serde(default)]
     pub sieges: Vec<Siege>,
+    /// Signe d'un fantassin sur la carte ; sans lui, l'infanterie. De l'affichage.
+    #[serde(default)]
+    pub signe: Option<SigneUnite>,
     /// Motorisation : l'unité est un véhicule terrestre. `vitesse_marche` est alors sa
     /// vitesse hors route, `vitesse_course` sa vitesse maximale sur route.
     #[serde(default)]
@@ -1473,6 +1481,12 @@ pub struct Aeronef {
     /// hors du hash d'état.
     #[serde(default)]
     pub modele: Option<String>,
+    /// Ses sons. De l'affichage, hors du hash d'état.
+    #[serde(default)]
+    pub sons: SonsAeronef,
+    /// Personne à bord : la carte le montre en drone, et il n'a qu'un petit moteur. De l'affichage.
+    #[serde(default)]
+    pub drone: bool,
     /// Avion : il décolle et atterrit sur une piste, et ne tient pas en l'air sur place.
     #[serde(default)]
     pub voilure_fixe: Option<VoilureFixe>,
@@ -1794,6 +1808,9 @@ pub struct Arme {
     /// beta1-assets) ; sans lui, ce qui la porte. De l'affichage, hors du hash d'état.
     #[serde(default)]
     pub modele: Option<String>,
+    /// Ses sons. De l'affichage, hors du hash d'état.
+    #[serde(default)]
+    pub sons: SonsArme,
 }
 
 fn un_u16() -> u16 {

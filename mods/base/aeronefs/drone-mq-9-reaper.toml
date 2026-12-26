@@ -26,6 +26,7 @@ guidage = 10000.0
 # En vol, les tiles dans ce rayon s'activent (m, hypothèse).
 reconnaissance = 5000.0
 modele = "mq-9-reaper"
+drone = true
 
 [aeronef.voilure_fixe]
 # Rotation et approche.

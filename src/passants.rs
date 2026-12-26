@@ -1,4 +1,4 @@
-//! Colons dans les rues (A-14, A-15) : ceux qu'on voit marcher dehors, dans les tiles sûres près d'un joueur.
+//! Gens dans les rues (A-14, A-15) : ceux qu'on voit marcher dehors, dans les tiles sûres près d'un joueur.
 //!
 //! Un colon vit dans le dossier de son logement ([`crate::colons`]). Ses sorties ([`journee`]) se retrouvent d'après son
 //! numéro, le jour et l'heure : il va travailler avec son équipe, chercher ses provisions à la mairie, voir un voisin.
@@ -8,8 +8,12 @@
 //! Rien de tout cela ne fait partie du monde simulé, et rien n'en dépend : hors de l'état et de son hash, sans attendre
 //! un calcul. Un aller-retour ne change rien au dossier (P-05), et où l'on ne regarde pas, il ne coûte rien : comme un
 //! cache rempli à la demande. Avec des zombies à côté, personne ne sort.
+//!
+//! Outre-mer, où personne n'a de dossier, on voit de même les habitants des maisons ([`outremer`]).
 
+mod departs;
 mod journee;
+mod outremer;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -17,25 +21,23 @@ use std::sync::Arc;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{IdItineraire, Journee, ReglesColons, ReglesSante};
+use beta1_common::catalogue::{IdItineraire, ReglesSante};
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::heure::{jour_legal, minuit};
-use beta1_common::protocol::{
-    MAX_PASSANTS_TILE, MAX_POINTS_TRAJET, Passant, PassantsTile, RAYON_PASSANTS, Sortie, Trajet,
-};
+use beta1_common::protocol::{MAX_PASSANTS_TILE, MAX_POINTS_TRAJET, Passant, PassantsTile, RAYON_PASSANTS, Trajet};
 
 use crate::app::{Phase, ScenarioEnCours, Tick, secondes, ticks_de};
 use crate::calculs::{Calcul, Ouvriers};
 use crate::catalogue::Catalogue;
-use crate::colons::{Cle, Colon, Colonies, Mairies, metier};
+use crate::colons::{Cle, Colonies, Mairies, metier};
 use crate::lieux::Lieux;
 use crate::meteo::Horloge;
 use crate::reseau::itineraires::simplifier;
 use crate::reseau::{ParTile, SharedRes, etat::Vues};
 use crate::routes::itineraire::Pas;
 use crate::routes::{Reseau, Routes};
+use crate::tiles::Donnees;
 use crate::zombies::presence::Presence;
-use journee::Trajets;
+use departs::{But, Depart, Fenetre, Habitant, Rythme};
 
 /// Période du suivi (ticks) : 1 s.
 const PERIODE: u64 = secondes(1);
@@ -56,45 +58,20 @@ const PERRON: f32 = 60.0;
 /// Un chemin plus long que cela (m) ne se fait pas à pied : on reste chez soi.
 const TROP_LOIN: f32 = 9_000.0;
 
-/// Colons dehors de chaque tile suivie, avec leur version.
+/// Ceux qui sont dehors dans chaque tile suivie, avec leur version.
 #[derive(Resource, Debug, Clone, Default)]
 pub struct Passants(pub Arc<ParTile<PassantsTile>>);
 
-/// Où l'on va, de chez soi.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum But {
-    /// Au travail : l'indice du lieu.
-    Lieu(u32),
-    /// À la mairie de cette commune.
-    Mairie(u32),
-    /// Chez les habitants de ce bâtiment.
-    Voisin(Cle),
-}
-
-/// Un départ tiré, qui attend son chemin.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Depart {
-    cle: Cle,
-    but: But,
-    /// Devant sa porte, et devant là où il va.
-    de: Pos,
-    vers: Pos,
-    numero: u32,
-    metier: Option<u16>,
-    sortie: Sortie,
-    retour: bool,
-    /// Heure (ms UTC).
-    heure: i64,
-}
-
 /// Une tile suivie.
-#[derive(Debug, Clone, Default)]
+#[derive(Default)]
 struct Rue {
     /// Heure (ms UTC) jusqu'à laquelle ses départs sont tirés.
     tires: i64,
     attendent: Vec<Depart>,
     /// Ceux qui sont dehors, ou vont sortir, et le tick où chacun arrive.
     dehors: Vec<(Passant, u64)>,
+    /// Outre-mer : ses habitants.
+    outre_mer: Option<outremer::Suivi>,
 }
 
 /// Un chemin à trouver.
@@ -119,6 +96,7 @@ struct Rues {
     tiles: BTreeMap<TileId, Rue>,
     chemins: BTreeMap<(Cle, But), Chemin>,
     ouvriers: Ouvriers<Demande, Trajet>,
+    habitants: Ouvriers<outremer::Demande, outremer::Tirage>,
 }
 
 /// Plugin des passants.
@@ -127,7 +105,8 @@ pub struct PassantsPlugin;
 impl Plugin for PassantsPlugin {
     fn build(&self, app: &mut App) {
         let ouvriers = Ouvriers::new("passants", 1, chercher);
-        app.insert_resource(Rues { tiles: BTreeMap::new(), chemins: BTreeMap::new(), ouvriers })
+        let habitants = Ouvriers::new("outre-mer", 1, outremer::tirer);
+        app.insert_resource(Rues { tiles: BTreeMap::new(), chemins: BTreeMap::new(), ouvriers, habitants })
             .init_resource::<Passants>()
             .add_systems(FixedUpdate, suivre.in_set(Phase::Sortie).before(Vues).run_if(chaque_seconde));
     }
@@ -158,73 +137,39 @@ struct Ville<'w, 's> {
     colonies: Res<'w, Colonies>,
     lieux: Res<'w, Lieux>,
     mairies: Res<'w, Mairies>,
+    donnees: Res<'w, Donnees>,
     routes: Res<'w, Routes>,
     presence: Presence<'w, 's>,
 }
 
-/// Les règles dont dépendent les sorties.
-type Regles<'a> = (&'a ReglesColons, &'a Journee, &'a ReglesSante);
-
 impl Ville<'_, '_> {
-    /// Départs de la tile `tile` entre les heures `de` et `a` (ms UTC).
-    fn departs(&self, tile: TileId, (de, a): (i64, i64), regles: Regles<'_>) -> Vec<Depart> {
-        let zone = tile.zone();
-        // La nuit d'hier finit aujourd'hui ; l'équipe de minuit part la veille.
-        let jours = jour_legal(zone, de) - 1..=jour_legal(zone, a) + 1;
-        let jours: Vec<(i64, i64)> = jours.map(|j| (j, minuit(zone, j))).collect();
+    /// Départs des colons de la tile `tile` dans la `fenetre`.
+    fn departs(&self, tile: TileId, fenetre: &Fenetre, (rythme, sante): (&Rythme, &ReglesSante)) -> Vec<Depart> {
         let voisins: Vec<(Cle, Pos)> = self.colonies.portes(tile).collect();
         let mut departs = Vec::new();
         for &(cle, porte) in &voisins {
             let commune = self.colonies.foyer(cle).map_or(0, |f| f.commune);
             let mairie = self.mairies.0.get(&commune).filter(|m| self.presence.sure(m.tile));
             let mairie = mairie.map(|m| (But::Mairie(commune), *m));
-            for c in self.colonies.habitants(cle).iter().filter(|c| c.peut_travailler(regles.2)) {
-                for &(jour, minuit) in &jours {
-                    let buts = self.buts(c, mairie, &voisins, (cle, jour));
-                    self.sorties(c, (cle, porte), (jour, minuit), &buts, regles, |d| {
-                        if (de..a).contains(&d.heure) {
-                            departs.push(d);
-                        }
-                    });
+            for c in self.colonies.habitants(cle).iter().filter(|c| c.peut_travailler(sante)) {
+                let travail = c.poste_tenu(self.tick.0).and_then(|l| Some((But::Lieu(l), self.lieux.position(l)?)));
+                let metier = metier(&self.catalogue, rythme.graine, c.numero).map(|m| m.0);
+                for jour in fenetre.jours() {
+                    let voisin = journee::voisin(rythme.graine, (c.numero, jour), voisins.len()).map(|k| voisins[k]);
+                    let voisin = voisin.filter(|v| v.0 != cle).map(|(v, porte)| (But::Batiment(v), porte));
+                    let h = Habitant { numero: c.numero, metier, cle, porte, buts: [travail, mairie, voisin] };
+                    rythme.tirer(&h, jour, fenetre, &mut departs);
                 }
             }
         }
         departs
     }
 
-    /// Où le colon `c` peut aller le jour `jour` : à son travail, à la `mairie`, chez l'un de ses `voisins`.
-    fn buts(
-        &self,
-        c: &Colon,
-        mairie: Option<(But, Pos)>,
-        voisins: &[(Cle, Pos)],
-        (cle, jour): (Cle, i64),
-    ) -> [Option<(But, Pos)>; 3] {
-        let travail = c.poste_tenu(self.tick.0).and_then(|l| Some((But::Lieu(l), self.lieux.position(l)?)));
-        let voisin = journee::voisin(self.graine(), (c.numero, jour), voisins.len()).map(|k| voisins[k]);
-        let voisin = voisin.filter(|v| v.0 != cle).map(|(v, porte)| (But::Voisin(v), porte));
-        [travail, mairie, voisin]
-    }
-
-    /// Donne à `prendre` les sorties du colon `c`, qui vit en `chez`, le `jour` qui commence à l'heure `minuit`.
-    fn sorties(
-        &self,
-        c: &Colon,
-        (cle, porte): (Cle, Pos),
-        (jour, minuit): (i64, i64),
-        buts: &[Option<(But, Pos)>; 3],
-        (r, j, _): Regles<'_>,
-        mut prendre: impl FnMut(Depart),
-    ) {
-        let duree = |b: &Option<(But, Pos)>| b.map(|(_, p)| porte.distance(p) * r.detour / r.marche);
-        let trajets = Trajets { travail: duree(&buts[0]), mairie: duree(&buts[1]), voisin: duree(&buts[2]) };
-        let metier = metier(&self.catalogue, self.graine(), c.numero).map(|m| m.0);
-        for p in journee::programme(j, (self.graine(), c.numero, jour), &trajets) {
-            let Some((but, vers)) = buts[p.sortie as usize] else { continue };
-            let heure = minuit + (f64::from(p.depart) * 1000.0) as i64;
-            let (numero, sortie, retour) = (c.numero, p.sortie, p.retour);
-            prendre(Depart { cle, but, de: porte, vers, numero, metier, sortie, retour, heure });
-        }
+    /// De quoi lire les habitants de la tile d'outre-mer `tile`.
+    fn recensement(&self, tile: TileId, surface: f32) -> Option<outremer::Recensement> {
+        let publication = self.donnees.0.clone()?;
+        let mairies = self.mairies.0.iter().filter(|(_, p)| p.tile.zone() == tile.zone());
+        Some(outremer::Recensement { publication, tile, surface, mairies: mairies.map(|(c, p)| (*c, *p)).collect() })
     }
 
     fn graine(&self) -> u64 {
@@ -249,6 +194,12 @@ impl Chemin {
 }
 
 impl Rue {
+    /// La rue d'une tile qu'on se met à suivre.
+    fn neuve(tile: TileId, maintenant: i64) -> Rue {
+        let outre_mer = outremer::outre_mer(tile).then(outremer::Suivi::default);
+        Rue { tires: maintenant - DEJA_DEHORS, outre_mer, ..Rue::default() }
+    }
+
     /// Fait sortir ceux dont le chemin est connu, et cherche les autres ; `vrai` si quelqu'un sort. `marche` : leur
     /// allure (m/s).
     fn sortir(
@@ -281,18 +232,23 @@ fn suivre(ville: Ville, shared: Option<Res<SharedRes>>, mut rues: ResMut<Rues>, 
         return;
     }
     let (Some(colons), Some(sante)) = (ville.catalogue.colons(), ville.catalogue.sante()) else { return };
-    let (Some(journee), Some(reseau)) = (&colons.journee, &ville.routes.0) else { return };
+    let (Some(rythme), Some(reseau)) = (Rythme::new(ville.graine(), colons), &ville.routes.0) else { return };
     let (t, maintenant) = (ville.tick.0, ville.horloge.heure(ville.tick.0));
     let proche = |tile: TileId, marge: f32| {
         let centre = Pos { tile, local: [0.0; 2] };
         vues.iter().any(|v| v.distance(centre) <= RAYON_PASSANTS + COIN + marge)
     };
-    let Rues { tiles, chemins, ouvriers } = &mut *rues;
+    let Rues { tiles, chemins, ouvriers, habitants } = &mut *rues;
     tiles.retain(|tile, _| proche(*tile, HYSTERESIS) && ville.presence.sure(*tile));
     for (tile, h) in ville.colonies.tiles() {
         if h.habites().next().is_some() && !tiles.contains_key(&tile) && proche(tile, 0.0) && ville.presence.sure(tile)
         {
-            tiles.insert(tile, Rue { tires: maintenant - DEJA_DEHORS, ..Rue::default() });
+            tiles.insert(tile, Rue::neuve(tile, maintenant));
+        }
+    }
+    for tile in outremer::regardees(&vues) {
+        if !tiles.contains_key(&tile) && ville.presence.sure(tile) {
+            tiles.insert(tile, Rue::neuve(tile, maintenant));
         }
     }
     // Un pont coupé, une route rouverte : les chemins se cherchent de nouveau.
@@ -303,7 +259,7 @@ fn suivre(ville: Ville, shared: Option<Res<SharedRes>>, mut rues: ResMut<Rues>, 
 
     let demander = |d: &Depart| {
         let (de, vers) = (d.de, d.vers);
-        Chemin::Cherche(ouvriers.lancer(Demande { reseau: reseau.clone(), classe: journee.itineraire, de, vers }))
+        Chemin::Cherche(ouvriers.lancer(Demande { reseau: reseau.clone(), classe: rythme.itineraire(), de, vers }))
     };
     // Plus personne dehors là où l'on n'est plus en sécurité ; loin des vues, rien à dire.
     let perdues: Vec<TileId> = passants.0.keys().filter(|t| !tiles.contains_key(t)).copied().collect();
@@ -319,8 +275,20 @@ fn suivre(ville: Ville, shared: Option<Res<SharedRes>>, mut rues: ResMut<Rues>, 
         rue.dehors.retain(|x| x.1 > t);
         if rue.tires < maintenant + RESERVE {
             let jusqu_a = maintenant + AVANCE;
-            rue.attendent.extend(ville.departs(tile, (rue.tires, jusqu_a), (colons, journee, sante)));
-            rue.tires = jusqu_a;
+            let fenetre = Fenetre::new(tile, (rue.tires, jusqu_a), maintenant);
+            let tires = match &mut rue.outre_mer {
+                Some(s) => s.demander(habitants, (rythme, fenetre), || ville.recensement(tile, colons.surface)),
+                None => {
+                    rue.attendent.extend(ville.departs(tile, &fenetre, (&rythme, sante)));
+                    true
+                }
+            };
+            if tires {
+                rue.tires = jusqu_a;
+            }
+        }
+        if let Some(s) = &mut rue.outre_mer {
+            rue.attendent.extend(s.recevoir());
         }
         // Un trajet fini se retire tout seul chez les clients : seul un départ change la version.
         if rue.sortir(chemins, demander, (&ville.horloge, t, colons.marche)) {

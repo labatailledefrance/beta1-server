@@ -592,6 +592,11 @@
           "maximum": 10000.0,
           "minimum": 1.0
         },
+        "drone": {
+          "description": "Personne à bord : la carte le montre en drone, et il n'a qu'un petit moteur. De l'affichage.",
+          "type": "boolean",
+          "default": false
+        },
         "ecopage": {
           "description": "Écopage d'un avion bombardier d'eau ; il lui faut un chargement d'eau.",
           "anyOf": [
@@ -777,6 +782,10 @@
             "null"
           ],
           "default": null
+        },
+        "sons": {
+          "description": "Ses sons. De l'affichage, hors du hash d'état.",
+          "$ref": "#/$defs/SonsAeronef"
         },
         "soute": {
           "description": "Soute à véhicules d'un avion de transport ; absente : ni véhicule, ni engin à bord.",
@@ -1136,6 +1145,10 @@
               "type": "null"
             }
           ]
+        },
+        "sons": {
+          "description": "Ses sons. De l'affichage, hors du hash d'état.",
+          "$ref": "#/$defs/SonsArme"
         },
         "touche_plancher": {
           "description": "Probabilité plancher, au loin.",
@@ -1795,6 +1808,10 @@
           "format": "double",
           "maximum": 500.0,
           "minimum": 0.0
+        },
+        "sons": {
+          "description": "Ses sons. De l'affichage, hors du hash d'état.",
+          "$ref": "#/$defs/SonsBombe"
         },
         "tous_temps": {
           "description": "Elle vise des coordonnées (GPS, inertie) : un aéronef la largue même si les nuages lui cachent le sol (A-11) ; non\npar défaut : il attend qu'ils se lèvent.",
@@ -3415,7 +3432,7 @@
       ]
     },
     "Essence": {
-      "description": "Essence d'arbre : ses modèles, et le souffle qui l'abat.",
+      "description": "Essence d'arbre : ses modèles, le souffle qui l'abat, et ses saisons.",
       "type": "object",
       "properties": {
         "chute": {
@@ -3432,6 +3449,13 @@
         "modele": {
           "description": "Modèles d'arbres qui la dessinent ; une seule essence par modèle.",
           "$ref": "#/$defs/ModeleArbre"
+        },
+        "saisons": {
+          "description": "Saisons de ceux de ses arbres dont les feuilles tombent (`[[essence.saisons]]`) ; les autres gardent les leurs.\nDe l'affichage, hors du hash d'état : un arbre nu cache et brûle comme avant.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SaisonArbre"
+          }
         }
       },
       "additionalProperties": false,
@@ -4561,6 +4585,14 @@
             "format": "double"
           },
           "default": {}
+        },
+        "son": {
+          "description": "Son de leur moteur en marche ; sans lui, un moteur quelconque. De l'affichage, hors du hash d'état.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         },
         "vitesses": {
           "description": "Vitesse maximale par nature de route.",
@@ -8066,6 +8098,50 @@
         "importance"
       ]
     },
+    "SaisonArbre": {
+      "description": "L'année du feuillage d'un arbre (A-11). Dates en jour/mois (`\"10/10\"`), celles d'un arbre moyen : chaque arbre a son\navance ou son retard. Le 1er août, tous sont en feuilles.",
+      "type": "object",
+      "properties": {
+        "arbre": {
+          "description": "Nom du modèle de l'arbre (`blender/arbres.py` de beta1-assets).",
+          "type": "string"
+        },
+        "bourgeons": {
+          "description": "Ses bourgeons s'ouvrent.",
+          "type": "string"
+        },
+        "chute": {
+          "description": "Elles commencent à tomber.",
+          "type": "string"
+        },
+        "couleur": {
+          "description": "Ses premières feuilles prennent leur couleur d'automne.",
+          "type": "string"
+        },
+        "feuilles": {
+          "description": "Il est en feuilles.",
+          "type": "string"
+        },
+        "nu": {
+          "description": "Il est nu.",
+          "type": "string"
+        },
+        "teinte": {
+          "description": "Couleur d'automne d'une feuille moyenne, `#rrggbb` (sRGB).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "arbre",
+        "couleur",
+        "chute",
+        "nu",
+        "bourgeons",
+        "feuilles",
+        "teinte"
+      ]
+    },
     "Sante": {
       "description": "Règles de santé, de moral et d'usure (A-16 à A-18) : un objet `sante` au plus dans le catalogue.",
       "type": "object",
@@ -8336,6 +8412,21 @@
         "sorte"
       ]
     },
+    "SigneUnite": {
+      "description": "Signe d'un fantassin dans son cadre, sur la carte.",
+      "oneOf": [
+        {
+          "description": "Chef : une barre de commandement.",
+          "type": "string",
+          "const": "chef"
+        },
+        {
+          "description": "Il sert une arme collective : une flèche.",
+          "type": "string",
+          "const": "mitrailleur"
+        }
+      ]
+    },
     "SitePose": {
       "description": "Site du scénario montré sur la carte : une base avancée (FOB Ouessant, G-06).",
       "type": "object",
@@ -8449,6 +8540,75 @@
         "points",
         "seuils"
       ]
+    },
+    "SonsAeronef": {
+      "description": "Sons d'un aéronef : `sons = { vol = \"…\", montee = \"…\" }`.",
+      "type": "object",
+      "properties": {
+        "montee": {
+          "description": "Ses moteurs à pleine puissance, quand il monte.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "vol": {
+          "description": "Ses moteurs, en vol.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "SonsArme": {
+      "description": "Sons d'une arme : `sons = { tir = \"…\", loin = \"…\" }`.",
+      "type": "object",
+      "properties": {
+        "loin": {
+          "description": "Le même, de loin.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "tir": {
+          "description": "Un coup, ou une rafale.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "SonsBombe": {
+      "description": "Sons d'une munition : `sons = { depart = \"…\", arrivee = \"…\" }`. Son explosion s'entend selon son souffle.",
+      "type": "object",
+      "properties": {
+        "arrivee": {
+          "description": "Ses dernières secondes de vol.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "depart": {
+          "description": "Elle part d'un aéronef.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
     },
     "SousEtage": {
       "description": "Jeunes arbres d'un peuplement.",
@@ -9164,6 +9324,17 @@
           "items": {
             "$ref": "#/$defs/Siege"
           }
+        },
+        "signe": {
+          "description": "Signe d'un fantassin sur la carte ; sans lui, l'infanterie. De l'affichage.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SigneUnite"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "vehicule": {
           "description": "Motorisation : l'unité est un véhicule terrestre. `vitesse_marche` est alors sa\nvitesse hors route, `vitesse_course` sa vitesse maximale sur route.",
