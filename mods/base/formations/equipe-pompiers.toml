@@ -1,0 +1,17 @@
+#:schema ../../../schema/objet.schema.json
+# Équipe de pompiers à pied (D-01, A-06) : le groupe d'incendie sans ses engins, tel qu'il sort d'un camp.
+[formation]
+echelon = "equipe"
+membres = [
+  "sapeur-pompier",
+  "sapeur-pompier",
+  "sapeur-pompier",
+  "sapeur-pompier",
+  "sapeur-pompier",
+  "sapeur-pompier",
+]
+
+# Des colons mobilisés, en un jour (G-06, A-18) : hypothèse, à régler en tests de jeu (D-06).
+[formation.instruction]
+duree = 24.0
+depuis = ["milicien", "ouvrier"]

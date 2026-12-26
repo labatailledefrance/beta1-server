@@ -86,6 +86,7 @@ use super::{ABord, Intention, Mobile, Unite};
 use crate::aeronefs::{Aeronef, Vol};
 use crate::app::{DT, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdArme, MAX_MUNITIONS_ARME, MunitionArme, TypeArme};
+use crate::incendies::fumee::Voiles;
 use crate::incendies::{self, Allumage};
 use crate::lumieres::{Lumieres, eclairees};
 use crate::meteo::{Ciel, Horloge, Meteo};
@@ -473,7 +474,7 @@ struct Monde<'a, 'w, 's, 'z> {
     discret: bool,
     /// Secteur de l'arme : milieu (rad, repère de la carte) et demi-ouverture ; `None` : partout.
     secteur: Option<(f32, f32)>,
-    /// Conditions de vue là où il est, sa vue de nuit s'il n'a pas d'optique, et ce qui est éclairé (A-11).
+    /// Conditions de vue là où il est, fumée comprise, sa vue de nuit s'il n'a pas d'optique, et ce qui est éclairé (A-11).
     vue: (Conditions, Option<VueDeNuit>, &'a Lumieres),
 }
 
@@ -870,7 +871,8 @@ fn a_cote(q: Pos, rayon: f32, alea: impl Fn(u64, [f32; 2]) -> f32) -> Pos {
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn tirer(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
-    (scenario, horloge, meteo, lumieres): (Res<ScenarioEnCours>, Res<Horloge>, Res<Meteo>, Res<Lumieres>),
+    (scenario, horloge, meteo): (Res<ScenarioEnCours>, Res<Horloge>, Res<Meteo>),
+    (lumieres, voiles): (Res<Lumieres>, Res<Voiles>),
     actives: Res<TilesActives>,
     terrains: Query<&TileActive>,
     zombies: Query<&Zombies>,
@@ -895,7 +897,8 @@ pub fn tirer(
         let Tireur { numero, pos, hauteur, en_mouvement, precision, vitesse_tourelle, vue_de_nuit, .. } = tireur;
         let (discret, secondee, armes, feu) = (tireur.discret, tireur.secondee, tireur.armes, tireur.feu);
         let mut f = feu.clone();
-        let vue = (*vues.entry(pos.tile).or_insert_with(|| ciel.conditions(pos.tile)), vue_de_nuit, &*lumieres);
+        let conditions = *vues.entry(pos.tile).or_insert_with(|| ciel.conditions(pos.tile));
+        let vue = (voiles.conditions(conditions, pos), vue_de_nuit, &*lumieres);
         // Cap voulu pour la tourelle, donné par la première arme en tourelle qui cherche.
         let mut voulu: Option<f32> = None;
         for &(k, dot, secteur) in &armes {

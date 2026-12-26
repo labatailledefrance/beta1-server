@@ -4,8 +4,9 @@
 //! - **À l'abri** : à bord d'un véhicule ou d'un aéronef, dans un bâtiment, ou logé par une tente ou un
 //!   abri modulaire bâti. Une construction prend ceux qui se tiennent autour d'elle, à l'arrêt, dans
 //!   la limite de ses places ([`Loges`]) ; personne n'y entre vraiment, comme dans un hôpital de
-//!   campagne. Un **blessé de guerre** (A-18) l'est aussi chez l'habitant, à l'arrêt près d'une mairie
-//!   reprise : il y a chaud, et mange et boit de ce qu'elle a, comme un colon.
+//!   campagne. Une base militaire tenue prend de même ceux qui se tiennent dans son emprise. Un
+//!   **blessé de guerre** (A-18) l'est aussi chez l'habitant, à l'arrêt près d'une mairie reprise :
+//!   il y a chaud, et mange et boit de ce qu'elle a, comme un colon.
 //! - **Chauffé** : quand il fait froid, chacun demande sa part de bois pour une heure au dépôt à portée
 //!   ([`Sante::chauffe`]) ; un abri sans bois protège moins.
 //! - **Froid** : il use les vêtements chauds et les couvertures, au hasard des heures passées dehors ;
@@ -23,6 +24,7 @@ use super::{ARRET, Activite, Contexte, H, Sante};
 use crate::app::{Tick, secondes};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
+use crate::lieux::{Lieux, Tenue};
 use crate::logistique::{Depot, Depots};
 use crate::ressenti::{chaleur_brute, froid_brut, porter};
 use crate::tiles::autour;
@@ -33,7 +35,7 @@ const PERIODE: u64 = secondes(10);
 /// Tick de ce compte dans sa période, à l'écart des autres tâches.
 const PHASE: u64 = secondes(7);
 
-/// Personnes logées : numéro de la personne, puis de la construction, ou du dépôt de la mairie, qui la loge.
+/// Personnes logées : numéro de la personne, puis de la construction, du dépôt de la mairie ou du lieu qui la loge.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct Loges(pub BTreeMap<u32, u32>);
 
@@ -51,10 +53,11 @@ struct Logis {
 type Dehors = (With<Sante>, Without<ABord>, Without<Dedans>);
 
 /// Loge ceux qui se tiennent à l'arrêt autour d'une tente ou d'un abri modulaire, par numéro : chacun
-/// au plus proche qui a une place ; et d'abord, chez l'habitant, les blessés de guerre près d'une mairie.
+/// au plus proche qui a une place, sinon dans les bâtiments du lieu tenu où il est ; et d'abord, chez l'habitant,
+/// les blessés de guerre près d'une mairie.
 pub(super) fn loger(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
-    (constructions, depots): (Query<&Construction>, Depots),
+    (constructions, depots, tenue): (Query<&Construction>, Depots, Tenue),
     personnes: Query<(&Unite, &Mobile, &Sante), Dehors>,
     mut loges: ResMut<Loges>,
 ) {
@@ -68,6 +71,8 @@ pub(super) fn loger(
             par_tile.entry(c.pos.tile).or_default().push(x);
         }
     }
+    let logent = tenue.lieux.types(&catalogue).filter(|(k, t)| t.logement > 0 && tenue.tenu(*k));
+    let mut lits: BTreeMap<u32, u16> = logent.map(|(k, t)| (k, t.logement)).collect();
     let mut loges_ici = BTreeMap::new();
     let arret = |m: &Mobile| m.vitesse[0].hypot(m.vitesse[1]) < ARRET;
     let blesses = personnes.iter().filter(|(_, m, s)| s.blesse_guerre && arret(m));
@@ -76,13 +81,13 @@ pub(super) fn loger(
         let mairies: Vec<&Depot> = depots.ouverts().filter(|d| d.mairie).collect();
         loges_ici.extend(blesses.into_iter().filter_map(|(n, p)| Some((n, chez_l_habitant(&mairies, p)?))));
     }
-    if !par_tile.is_empty() {
+    if !par_tile.is_empty() || !lits.is_empty() {
         let mut liste: Vec<(u32, Pos)> =
             personnes.iter().filter(|(_, m, _)| arret(m)).map(|(u, m, _)| (u.numero, m.pos)).collect();
         liste.retain(|(numero, _)| !loges_ici.contains_key(numero));
         liste.sort_unstable_by_key(|x| x.0);
         for (numero, p) in liste {
-            if let Some(n) = au_plus_proche(&mut par_tile, p) {
+            if let Some(n) = au_plus_proche(&mut par_tile, p).or_else(|| dans_un_lieu(&tenue.lieux, &mut lits, p)) {
                 loges_ici.insert(numero, n);
             }
         }
@@ -109,6 +114,14 @@ fn au_plus_proche(par_tile: &mut BTreeMap<TileId, Vec<Logis>>, p: Pos) -> Option
     let logis = par_tile.get_mut(&tile)?.iter_mut().find(|x| x.numero == numero)?;
     logis.places -= 1;
     Some(numero)
+}
+
+/// Le lieu le plus proche dont l'emprise couvre `p` et où il reste un lit, qu'elle prend ; `lits` : ceux des lieux tenus.
+fn dans_un_lieu(lieux: &Lieux, lits: &mut BTreeMap<u32, u16>, p: Pos) -> Option<u32> {
+    let libres = lieux.autour(p).filter(|(k, _)| lits.get(k).is_some_and(|n| *n > 0));
+    let (k, _) = libres.min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))?;
+    *lits.get_mut(&k)? -= 1;
+    Some(k)
 }
 
 /// Le froid et la chaleur que ressent une personne là où elle est, son abri et ce qu'elle porte

@@ -1,5 +1,6 @@
-//! Combattre le feu (A-06, D-02) : lances des engins de pompiers, ordre Éteindre ; bombardier d'eau et
-//! écopage ; déterminisme et reprise. L'eau elle-même est dans `incendies.rs` et `batiments.rs`.
+//! Combattre le feu (A-06, D-02) : lances des engins de pompiers, équipes au bout de leurs tuyaux, ordre
+//! Éteindre ; bombardier d'eau et écopage ; déterminisme et reprise. L'eau elle-même est dans `incendies.rs` et
+//! `batiments.rs`.
 
 mod commun;
 
@@ -21,6 +22,7 @@ use beta1_server::determinisme::StateHash;
 use beta1_server::incendies::{Allumage, Incendies};
 use beta1_server::meteo::Meteo;
 use beta1_server::tiles::Publication;
+use beta1_server::unites::flammes::Flammes;
 use beta1_server::unites::{Feu, Mobile, Ordre, OrdreJoueur, Unite};
 
 const T: TileId = TileId { ix: 146, iy: 6837 };
@@ -42,26 +44,34 @@ const SEC: MeteoLocale = MeteoLocale {
     ..MeteoLocale::CALME
 };
 
+const MILIEU: Pos = Pos { tile: T, local: [1.0, 1.0] };
+
 fn en(x: f32, y: f32) -> Pos {
     Pos { tile: T, local: [x, y] }
 }
 
 /// Une tile de forêt, sans zombie, et une unité de ce type au milieu.
 fn monde(genre: &str, meteo: MeteoLocale, threads: usize) -> App {
+    monde_de(&[(genre, MILIEU)], meteo, threads)
+}
+
+/// Une tile de forêt, sans zombie, et ces unités, numérotées dans l'ordre.
+fn monde_de(unites: &[(&str, Pos)], meteo: MeteoLocale, threads: usize) -> App {
     let d = commun::dossier();
     commun::publication_de(&d, &[&[T]], |t| commun::tile_foret(t, FUTAIE));
     let mut m = commun::monde(Some(Arc::new(Publication::ouvrir(&d, 1).unwrap())), vec![T]);
-    let membres = vec![m.catalogue.id_unite(genre).unwrap()];
-    let s = m.scenario.as_mut().unwrap();
-    s.densite_zombies = 0.0;
-    s.groupes = vec![GroupeInitial {
-        position: en(1.0, 1.0),
+    let groupe = |&(genre, position): &(&str, Pos)| GroupeInitial {
+        position,
         cap: NORD,
-        membres,
+        membres: vec![m.catalogue.id_unite(genre).unwrap()],
         rayon_degage: 0.0,
         regiment: None,
         navire: None,
-    }];
+    };
+    let groupes = unites.iter().map(groupe).collect();
+    let s = m.scenario.as_mut().unwrap();
+    s.densite_zombies = 0.0;
+    s.groupes = groupes;
     let mut a = app::app(m, threads, false);
     app::avancer_de(&mut a, 2);
     commun::meteo(&mut a, meteo);
@@ -80,16 +90,24 @@ fn en_feu(a: &App) -> usize {
     a.world().resource::<Incendies>().nb_en_feu()
 }
 
+/// Place, ordre et litres d'eau de la première unité.
 fn unite(a: &mut App) -> (Pos, Ordre, u64) {
-    let mut q = a.world_mut().query_filtered::<(&Mobile, &Ordre, &Feu), With<Unite>>();
-    let (m, o, f) = q.single(a.world()).unwrap();
+    numero(a, 0)
+}
+
+/// De même, de l'unité `n`.
+fn numero(a: &mut App, n: u32) -> (Pos, Ordre, u64) {
+    let mut q = a.world_mut().query::<(&Unite, &Mobile, &Ordre, &Feu)>();
+    let (_, m, o, f) = q.iter(a.world()).find(|x| x.0.numero == n).unwrap();
     (m.pos, *o, f.armes[0].restant().into())
 }
 
 fn ordonner(a: &mut App, consigne: Consigne) {
-    let mut q = a.world_mut().query::<&Unite>();
-    let unites = vec![q.single(a.world()).unwrap().numero];
-    a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne });
+    ordonner_a(a, 0, consigne);
+}
+
+fn ordonner_a(a: &mut App, n: u32, consigne: Consigne) {
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![n], consigne });
 }
 
 #[test]
@@ -152,6 +170,90 @@ fn sans_eau_elle_attend_et_sans_lance_l_ordre_est_ignore() {
     app::avancer_de(&mut a, secondes(2));
     let mut q = a.world_mut().query::<&Ordre>();
     assert_eq!(*q.single(a.world()).unwrap(), Ordre::Tenir);
+}
+
+/// Le feu est hors de portée de l'engin, pas de l'équipe ou de l'échelle qu'il alimente : son eau l'éteint.
+#[test]
+fn au_bout_de_ses_tuyaux_une_equipe_prend_l_eau_de_l_engin() {
+    for (genre, x, feu) in [("sapeur-pompier", 65.0, 81.0), ("echelle-pompiers", 51.0, 97.0)] {
+        let mut a = monde_de(&[("fourgon-pompe", MILIEU), (genre, en(x, 1.0))], MOITE, 2);
+        let (engin, _, citerne) = numero(&mut a, 0);
+        let (equipe, _, tuyaux) = numero(&mut a, 1);
+        allumer(&mut a, en(feu, 1.0), [4, 4]);
+        app::avancer_de(&mut a, secondes(120));
+        assert_eq!(en_feu(&a), 0, "{genre}");
+        let (p, o, reste) = numero(&mut a, 1);
+        assert_eq!((p, o), (equipe, Ordre::Tenir), "{genre} n'a pas bougé");
+        let (p, _, bu) = numero(&mut a, 0);
+        assert_eq!(p, engin);
+        // Rien ne se perd entre la citerne et le feu : l'équipe a versé plus que ne tiennent ses tuyaux.
+        let verse = citerne + tuyaux - bu - reste;
+        assert!(verse > 0 && verse < 800 && citerne > bu, "{genre} : {verse} L");
+    }
+}
+
+#[test]
+fn sans_engin_une_equipe_vide_ses_tuyaux() {
+    let mut a = monde("sapeur-pompier", MOITE, 2);
+    allumer(&mut a, en(17.0, 1.0), [8, 8]);
+    app::avancer_de(&mut a, secondes(60));
+    assert_eq!(unite(&mut a).2, 0);
+    assert!(en_feu(&a) > 0);
+}
+
+/// Envoyée éteindre, une équipe ne va pas plus loin que ses tuyaux : elle fait ce qu'elle peut, puis attend son engin.
+#[test]
+fn une_equipe_ne_quitte_pas_son_engin() {
+    let mut a = monde_de(&[("fourgon-pompe", MILIEU), ("sapeur-pompier", en(1.0, 21.0))], MOITE, 2);
+    allumer(&mut a, en(81.0, 1.0), [3, 3]);
+    allumer(&mut a, en(201.0, 1.0), [3, 3]);
+    app::avancer_de(&mut a, secondes(1));
+    let zone = en(141.0, 1.0);
+    ordonner_a(&mut a, 1, Consigne::Eteindre { zone });
+    for _ in 0..240 {
+        app::avancer_de(&mut a, secondes(1));
+        assert!(numero(&mut a, 1).0.distance(MILIEU) < 80.0);
+    }
+    assert_eq!(en_feu(&a), 9, "le plus loin brûle encore");
+    let (p, o, _) = numero(&mut a, 1);
+    assert_eq!(o, Ordre::Eteindre { zone, but: None });
+    assert!(p.distance(MILIEU) < 25.0, "revenue près de l'engin : {p:?}");
+    // L'engin avance : à eux deux, ils finissent.
+    ordonner_a(&mut a, 0, Consigne::Eteindre { zone });
+    app::avancer_de(&mut a, secondes(180));
+    assert_eq!((en_feu(&a), numero(&mut a, 0).1, numero(&mut a, 1).1), (0, Ordre::Tenir, Ordre::Tenir));
+}
+
+#[test]
+fn un_pompier_respire_dans_la_fumee() {
+    let ici = en(241.0, 125.0);
+    let mut a = monde_de(&[("sapeur-pompier", ici), ("fusilier", ici.offset([0.0, 4.0]))], MOITE, 2);
+    allumer(&mut a, en(1.0, 1.0), [75, 125]);
+    app::avancer_de(&mut a, secondes(22));
+    assert_eq!(a.world().resource::<Flammes>().enfumees.iter().copied().collect::<Vec<_>>(), [1]);
+}
+
+/// Une équipe et son engin combattent un feu qui court : même état quel que soit le nombre de threads.
+#[test]
+fn equipes_deterministes() {
+    let hash = |threads| {
+        let unites = [
+            ("fourgon-pompe", MILIEU),
+            ("sapeur-pompier", en(5.0, 11.0)),
+            ("sapeur-pompier", en(5.0, 13.0)),
+            ("echelle-pompiers", en(1.0, 31.0)),
+        ];
+        let mut a = monde_de(&unites, SEC, threads);
+        allumer(&mut a, en(101.0, 1.0), [3, 3]);
+        app::avancer_de(&mut a, secondes(1));
+        for n in 0..4 {
+            ordonner_a(&mut a, n, Consigne::Eteindre { zone: en(101.0, 1.0) });
+        }
+        app::avancer_de(&mut a, secondes(60));
+        assert!(numero(&mut a, 0).2 < 3000, "l'engin donne son eau");
+        a.world().resource::<StateHash>().0
+    };
+    assert_eq!(hash(1), hash(8));
 }
 
 /// Un feu qui court, une lance qui le combat : même état quel que soit le nombre de threads.

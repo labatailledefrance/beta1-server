@@ -13,7 +13,7 @@ use super::{borne, parametres};
 
 parametres! {
     /// Règles communes du feu : l'eau d'un bâtiment, la tempête de feu (vents qui convergent vers un
-    /// incendie dense et étendu).
+    /// incendie dense et étendu), la pente, la fumée.
     pub struct Feu {
         /// Eau qui éteint un bâtiment en feu (L par m² d'emprise).
         eau_batiment: [0.1, 1000.0],
@@ -25,6 +25,10 @@ parametres! {
         aspiration: [0.0, 1.0],
         /// Vent au plus que crée une tempête de feu (m/s).
         vent_max: [0.0, 100.0],
+        /// Effet de la pente : en montée, vitesse × exp(facteur × pente) ; moins vite en descente.
+        pente: [0.0, 10.0],
+        /// Fumée au sol : surface d'extinction (m²) que donne chaque seconde un mètre carré en feu.
+        fumee: [0.0, 10.0],
     }
 }
 
@@ -94,6 +98,8 @@ impl Feu {
             surface: (self.surface * 1.0e6) as f32,
             aspiration: self.aspiration as f32,
             vent_max: self.vent_max as f32,
+            pente: self.pente as f32,
+            fumee: self.fumee as f32,
         }
     }
 }

@@ -70,6 +70,9 @@ pub struct Lieu {
     /// On y entretient les aéronefs posés dans son emprise (bases aériennes).
     #[serde(default)]
     pub entretien: bool,
+    /// Personnes que logent ses bâtiments quand il est tenu, à l'arrêt dans son emprise (A-17). Absent : aucune.
+    #[serde(default)]
+    pub logement: u16,
 }
 
 /// Escale d'un port, ou d'une gare : ce qu'un navire peut y faire, mouillé devant, ou un train, arrêté à quai.
@@ -247,6 +250,7 @@ impl Lieu {
             }),
             atelier: self.atelier.as_ref().map(AtelierBati::compiler),
             entretien: self.entretien,
+            logement: self.logement,
         }
     }
 }

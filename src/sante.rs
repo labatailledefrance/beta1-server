@@ -94,7 +94,7 @@ use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::ressenti::{COUVERTURE, HEURE, VETEMENTS, boire, chauffe_jusqua, froid_brut};
 use crate::risque::CarteSanitaire;
 use crate::trains::{Roulage, Train};
-use crate::unites::{ABord, Dedans, EtapeCorps, Feu, Mobile, Ordre, Unite};
+use crate::unites::{ABord, Comptage, Dedans, EtapeCorps, Feu, Mobile, Ordre, Unite};
 use crate::zombies::presence::Presence;
 use piles::{A_CHANGER, Optiques, Prises};
 use soins::{Bord, Endroit, Operation, Patient, embaucher, hopitaux, operations, soigner};
@@ -532,7 +532,7 @@ impl Plugin for SantePlugin {
             .add_message::<Deces>()
             .add_message::<Reaffectation>()
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
-            .add_systems(FixedUpdate, abris::loger.in_set(Phase::Perception))
+            .add_systems(FixedUpdate, abris::loger.in_set(Phase::Perception).after(Comptage))
             .add_systems(FixedUpdate, inscrire.in_set(Phase::Logistique).before(demander))
             .add_systems(FixedUpdate, embaucher.in_set(Phase::Logistique).before(crate::production::DemandesDesSites))
             .add_systems(

@@ -397,6 +397,29 @@ pub fn tile_coteau(t: TileId) -> Vec<u8> {
     tile_littorale(t, |j| 1000 + (j as i32 - 300).max(0) * 10)
 }
 
+/// Versant d'une seule pente, qui monte vers le nord de `pas` cm par case de 2 m, tout de végétation `veg`.
+pub fn tile_versant(t: TileId, veg: u8, pas: i32) -> Vec<u8> {
+    let mut nodes = Nodes::new(2);
+    for (k, cm) in nodes.cm.iter_mut().enumerate() {
+        *cm = (k / (GRID + 1)) as i32 * pas;
+    }
+    tile_au_relief(t, &nodes, &[0xFF; BITMAP_LEN], &[veg; CELLS])
+}
+
+/// Tile de ce relief, de ces cases franchissables et de cette occupation du sol, sans rien de bâti.
+fn tile_au_relief(t: TileId, nodes: &Nodes, franchissable: &[u8], occupation: &[u8]) -> Vec<u8> {
+    let h =
+        Header { zone: t.zone(), ix: t.zone_ix(), iy: t.iy, flags: 3, built_share: 0, inhabitants: 0, buildings: 0 };
+    tile::encode(
+        &h,
+        &[
+            section(SectionId::Relief, &relief::encode(nodes, 1)),
+            section(SectionId::Passable, franchissable),
+            section(SectionId::Occupation, occupation),
+        ],
+    )
+}
+
 /// Tile côtière dont le relief suit `altitude` (cm) par ligne de nœuds, au nord de la mer.
 fn tile_littorale(t: TileId, altitude: impl Fn(usize) -> i32) -> Vec<u8> {
     let mut occupation = vec![0u8; CELLS];
@@ -415,16 +438,7 @@ fn tile_littorale(t: TileId, altitude: impl Fn(usize) -> i32) -> Vec<u8> {
     let mur = 40 * GRID + 300;
     franchissable[mur >> 6] &= !(1 << (mur & 63));
     let bits: Vec<u8> = franchissable.iter().flat_map(|w| w.to_le_bytes()).collect();
-    let h =
-        Header { zone: t.zone(), ix: t.zone_ix(), iy: t.iy, flags: 3, built_share: 0, inhabitants: 0, buildings: 0 };
-    tile::encode(
-        &h,
-        &[
-            section(SectionId::Relief, &relief::encode(&nodes, 1)),
-            section(SectionId::Passable, &bits),
-            section(SectionId::Occupation, &occupation),
-        ],
-    )
+    tile_au_relief(t, &nodes, &bits, &occupation)
 }
 
 /// `marees.bin` d'une onde M2, son amplitude (mm) par tile : niveau moyen 0, plus haute mer +4 m.

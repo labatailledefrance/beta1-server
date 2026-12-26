@@ -2,7 +2,7 @@
 //! vent réel de la propagation. Les lois sont dans [`beta1_common::tempete`], que suit aussi le client.
 //!
 //! Toutes les 10 s, les cases en feu de chaque maille de 250 m, végétation et bâtiments, disent s'il y
-//! a tempête, et où sont ses foyers ; le vent est ensuite calculé par tile, là où le feu avance.
+//! a tempête, où sont ses foyers, et ce qui fume ([`super::fumee`]) ; le vent est ensuite calculé par tile, là où le feu avance.
 
 use std::collections::BTreeMap;
 
@@ -64,6 +64,9 @@ pub(super) fn lever(
         c.iter_mut().zip(b.cases).for_each(|(x, n)| *x += n);
     }
     let tempete = Tempete::new(regles, &comptes);
+    if incendies.foyers != comptes {
+        incendies.foyers = comptes;
+    }
     if tempete == incendies.tempete {
         return;
     }

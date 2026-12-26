@@ -1,0 +1,29 @@
+#:schema ../../../schema/objet.schema.json
+# Lance à incendie d'une équipe à pied (A-06) : elle n'a pas de citerne, elle prend l'eau d'un engin arrêté au bout de
+# ses tuyaux. Un coup est un litre. Ordres de grandeur d'une lance de 250 à 500 L/min, à vérifier (D-06).
+[arme]
+portee = 25.0
+portee_errants = 0.0
+cadence = 500.0
+# Un jet de 10 L, puis le temps de viser ailleurs.
+rafale = [10, 10]
+pause = [0.6, 0.6]
+chargeur = 10
+rechargement = 0.0
+reaction = [0.0, 0.0]
+touche_pres = 0.0
+distance_touche = 25.0
+touche_plancher = 0.0
+facteur_mouvement = 1.0
+# La motopompe est sur l'engin.
+portee_bruit = 100.0
+# Quatre longueurs de 20 m.
+tuyaux = 80.0
+
+[[arme.munitions]]
+ressource = "eau-non-potable"
+vitesse = 30.0
+
+[arme.munitions.extinction]
+rayon = 2.0
+duree = 20.0

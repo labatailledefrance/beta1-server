@@ -23,7 +23,7 @@ use crate::unites::tiles_autour;
 
 /// Ajoute les armes de bord au plugin des navires.
 pub(super) fn brancher(app: &mut App) {
-    app.add_systems(FixedUpdate, veiller.in_set(Phase::Decision));
+    app.add_systems(FixedUpdate, veiller.in_set(Phase::Decision).after(crate::aeronefs::Pilotage));
 }
 
 /// Les armes de bord d'un navire de ce type, pleines ; `None` : il n'en a pas.

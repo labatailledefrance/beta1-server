@@ -29,11 +29,15 @@ pub struct Garnisons {
 
 crate::etat::format::sauver_struct!(Garnisons { nombres, version });
 
+/// Le compte des garnisons (phase Perception) : qui lit [`Garnisons`] dans cette phase se range après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Comptage;
+
 /// Branche le compte des garnisons sur le plugin des unités.
 pub(super) fn brancher(app: &mut App) {
     app.inscrire_ressource::<Garnisons>("unites.garnisons")
         .init_resource::<Garnisons>()
-        .add_systems(FixedUpdate, compter.in_set(Phase::Perception));
+        .add_systems(FixedUpdate, compter.in_set(Phase::Perception).in_set(Comptage));
 }
 
 /// Les lieux que garde cette unité, là où elle est (`p`) : ni malade, ni d'un métier ou d'un régiment que leur type n'admet pas.

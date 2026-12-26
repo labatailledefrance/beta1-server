@@ -136,7 +136,7 @@ pub use colonne::{Colonne, Gabarit, ProchaineColonne};
 pub use combat::{Abattu, CoupsEnVol, Feu, TirEffectue, Tirs};
 pub use conduite::SansConducteur;
 pub use depannage::{Attelages, EtapeDepannage};
-pub use garnisons::Garnisons;
+pub use garnisons::{Comptage, Garnisons};
 pub use instruction::{Eleve, FinInstruction, Instruites, Promotion, Sorties, part_faite};
 pub use morsures::{EquipageMordu, EquipagesMordus};
 pub use plateau::Place;
@@ -1438,8 +1438,8 @@ fn suivre_logistique(
 /// Les bâtisseurs choisissent leur chantier : ceux dont le chantier vient d'être bâti (ou n'est
 /// plus ouvert) tout de suite, ceux qui n'en ont pas une fois par seconde. Par numéro, parmi les
 /// chantiers ouverts de la zone, réparations et démontages compris : d'abord un chantier commencé
-/// sous son minimum, puis un sous le double de son minimum, puis un vide, le plus proche à chaque
-/// fois. Un déblaiement (B-02), la reconstruction d'une mairie ou un pont du génie (A-08) attend qu'on puisse se tenir à
+/// sous son minimum, puis un sous le double de son minimum, puis un démontage, dont les matériaux resservent, puis un
+/// vide, le plus proche à chaque fois. Un déblaiement (B-02), la reconstruction d'une mairie ou un pont du génie (A-08) attend qu'on puisse se tenir à
 /// côté : une ruine se dégage de proche en proche, depuis ses bords ; un pont avance depuis sa berge.
 fn choisir_chantiers(
     tick: Res<Tick>,
@@ -1507,14 +1507,15 @@ fn choisir_chantiers(
             .map(|(c, e)| {
                 let min = catalogue.construction(c.genre).map_or(1, |t| t.batisseurs_min);
                 // D'abord un chantier commencé sous son minimum (il attend), puis un sous le double
-                // (il ira plus vite), puis un chantier vide ; au-delà du double, un bâtisseur
+                // (il ira plus vite), puis un vide, démontage d'abord ; au-delà du double, un bâtisseur
                 // n'ajoute rien. Pas de bâtisseur seul sur un chantier quand un autre en manque.
                 let n = affectes.get(&c.numero).copied().unwrap_or(0);
                 let complet = match n {
                     n if n > 0 && n < min => 0u8,
                     n if n > 0 && n < min.saturating_mul(2) => 1,
-                    0 => 2,
-                    _ => 3,
+                    0 if c.demontage => 2,
+                    0 => 3,
+                    _ => 4,
                 };
                 (complet, e.distance(pos), c.numero, *e, de_proche(c))
             })

@@ -1127,7 +1127,7 @@ fn main() -> Result<(), Erreur> {
                         .ok_or("aucune construction de ce type en vue")?;
                     let annuler = mots.get(5) == Some(&"annuler");
                     println!("    construction #{construction}, unités {unites:?}");
-                    let consigne = Consigne::Demonter { construction, annuler };
+                    let consigne = Consigne::Demonter { constructions: vec![construction], annuler };
                     envoyer(&mut ws, &ClientMessage::Ordre { unites, consigne })?;
                 }
                 "capture" => capture(&mots)?,

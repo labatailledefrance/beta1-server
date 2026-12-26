@@ -129,6 +129,7 @@ impl Plugin for AlertesPlugin {
                 .in_set(Phase::Nettoyage)
                 .after(crate::unites::Deceder)
                 .after(crate::unites::Embarquements)
+                .after(crate::colons::Zombifications)
                 .after(remettre),
         );
     }
@@ -331,6 +332,7 @@ fn relever(
     let mut faits = des_groupes(tick.0, &catalogue, &liste);
     faits.extend(des_surprises(GenreAlerte::Maree, |n| surprises.touchent(n), &liste));
     faits.extend(des_surprises(GenreAlerte::Incendie, |n| flammes.touchent(n), &liste));
+    faits.extend(des_surprises(GenreAlerte::Fumee, |n| flammes.enfumees.contains(&n), &liste));
     faits.extend(liste.iter().flat_map(|x| d_une_unite(&catalogue, &avaries, x)));
     let bloques = avions.iter().filter(|(_, _, av)| av.bloque);
     faits.extend(bloques.map(|(a, v, _)| (a.numero, GenreAlerte::PisteBloquee, v.pos)));

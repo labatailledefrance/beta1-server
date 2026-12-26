@@ -59,9 +59,18 @@ impl ZoneDeTravail {
             Consigne::Batir { zone } | Consigne::Approvisionner { zone } => {
                 (autour(*zone, catalogue, constructions.iter()), None)
             }
-            Consigne::Demonter { construction, annuler: false } => {
-                let c = constructions.iter().find(|c| c.numero == *construction)?;
-                ((c.pos, RAYON_ZONE), Some(vec![c.genre]))
+            Consigne::Demonter { constructions: numeros, annuler: false } => {
+                let mut visees: Vec<&Construction> =
+                    constructions.iter().filter(|c| numeros.contains(&c.numero)).collect();
+                visees.sort_unstable_by_key(|c| c.numero);
+                let en = |c: &&Construction| ElementPose {
+                    construction: c.genre.0,
+                    pos: c.pos,
+                    cap: c.cap,
+                    niveau: c.niveau,
+                };
+                let zone = ZonePose::de(&visees.iter().map(en).collect::<Vec<_>>())?;
+                ((zone.centre, f32::from(zone.rayon)), Some(visees.iter().map(|c| c.genre).collect()))
             }
             _ => return None,
         };

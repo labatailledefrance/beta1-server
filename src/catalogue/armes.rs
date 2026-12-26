@@ -79,6 +79,7 @@ fn arme(id: &str, a: &objets::Arme, munitions: Vec<MunitionArme>) -> TypeArme {
         }),
         groupe_min: a.groupe_min,
         servie: a.servie.as_ref().map(objets::ArmeServie::compiler),
+        tuyaux: a.tuyaux as f32,
     }
 }
 

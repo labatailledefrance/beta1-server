@@ -58,6 +58,7 @@ use beta1_common::rng::{hash3, uniform};
 use crate::app::{DT, DepartEnCours, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdZombie, TypeZombie};
 use crate::corps::Corps;
+use crate::incendies::fumee::Voilement;
 use crate::tiles::terrain::{self, P_ZOMBIE, Terrain};
 use crate::tiles::{Donnees, MiseEnService, Rangement, TileActive, TilesActives};
 use entassement::Grimpeur;
@@ -297,7 +298,10 @@ impl Plugin for ZombiesPlugin {
             .add_systems(FixedUpdate, champs::mettre_a_jour.in_set(Phase::Decision))
             .add_systems(FixedUpdate, rangees::ranger.in_set(Rangement))
             .add_systems(FixedUpdate, (peupler, migration::migrer).chain().in_set(Phase::Tiles).after(MiseEnService))
-            .add_systems(FixedUpdate, (chasse::percevoir, chasse::relayer).chain().in_set(Phase::Perception))
+            .add_systems(
+                FixedUpdate,
+                (chasse::percevoir, chasse::relayer).chain().in_set(Phase::Perception).after(Voilement),
+            )
             .add_systems(FixedUpdate, (decider, deplacer).chain().in_set(Phase::Mouvement))
             .init_resource::<chasse::Abattus>()
             .init_resource::<batiments::ZombiesDedans>()

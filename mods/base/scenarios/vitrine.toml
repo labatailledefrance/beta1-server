@@ -236,6 +236,21 @@ y = 6848475.6
 membres = ["fourgon-pompe"]
 cap = 148.5
 
+# Son équipe, derrière lui ; l'échelle, entre les deux Leclerc.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104461.9
+y = 6848496.9
+membres = ["sapeur-pompier", "sapeur-pompier", "sapeur-pompier", "sapeur-pompier", "sapeur-pompier", "sapeur-pompier"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 105037.9
+y = 6848820.1
+membres = ["echelle-pompiers"]
+cap = 148.5
+
 # Gendarmerie mobile : ses véhicules dans les places libres de la rangée, et un groupe à pied.
 [[scenario.groupes]]
 zone = "LAMB93"

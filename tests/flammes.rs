@@ -1,5 +1,5 @@
 //! Les humains face au feu (A-06, A-18, D-02) : réflexe de fuite, unités cernées, halte devant les
-//! flammes, brûlures ; déterminisme et reprise. L'évacuation des bâtiments est dans `batiments.rs`.
+//! flammes, brûlures, fumée qui voile la vue et intoxique ; déterminisme et reprise. L'évacuation des bâtiments est dans `batiments.rs`.
 
 mod commun;
 
@@ -12,15 +12,20 @@ use beta1_common::formation::NORD;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, GenreAlerte, MeteoLocale};
 use beta1_common::tile::sections::GRID;
+use beta1_common::vue::Conditions;
 use beta1_server::app::{self, secondes};
 use beta1_server::batiments::FeuxBatiments;
+use beta1_server::catalogue::Catalogue;
 use beta1_server::determinisme::StateHash;
+use beta1_server::incendies::fumee::Voiles;
 use beta1_server::incendies::{Allumage, Incendies};
 use beta1_server::meteo::{Horloge, Meteo};
 use beta1_server::sante::{Blessure, Sante};
-use beta1_server::tiles::{Donnees, Publication};
+use beta1_server::tiles::terrain::case;
+use beta1_server::tiles::{Donnees, Publication, TilesActives};
 use beta1_server::unites::flammes::Flammes;
 use beta1_server::unites::{Mobile, Ordre, OrdreJoueur, Unite};
+use beta1_server::zombies::{Etat, Zombie, Zombies};
 
 const T: TileId = TileId { ix: 146, iy: 6837 };
 /// Numéros : trois fantassins (groupe 0), puis un VBCI (groupe 1).
@@ -51,9 +56,17 @@ fn en(x: f32, y: f32) -> Pos {
 
 /// Les deux groupes à terre sur une tile de lande jusqu'à la case `lisiere`, sans zombie.
 fn monde(lisiere: usize, meteo: MeteoLocale, threads: usize) -> App {
+    monde_de(None, lisiere, meteo, threads)
+}
+
+/// De même, avec ce catalogue au lieu de celui de `base`.
+fn monde_de(catalogue: Option<Catalogue>, lisiere: usize, meteo: MeteoLocale, threads: usize) -> App {
     let d = commun::dossier();
     commun::publication_de(&d, &[&[T]], |t| commun::tile_lisiere(t, LANDE, lisiere));
     let mut m = commun::monde(Some(Arc::new(Publication::ouvrir(&d, 1).unwrap())), vec![T]);
+    if let Some(c) = catalogue {
+        m.catalogue = c;
+    }
     let genre = |id| m.catalogue.id_unite(id).unwrap();
     let groupe = |membres, x| GroupeInitial {
         position: en(x, 101.0),
@@ -210,10 +223,86 @@ fn en_marche_on_s_arrete_devant_les_flammes() {
     assert!(matches!(ordre, Ordre::Rejoindre { but: b } if b.local[0] < p.local[0]), "{ordre:?}");
 }
 
+/// Dans la maille qui brûle, hors des flammes et sans qu'elles viennent ; loin, au vent.
+const FUMEE: Pos = Pos { tile: T, local: [241.0, 125.0] };
+const AU_VENT: Pos = Pos { tile: T, local: [-375.0, 125.0] };
+
+/// Quatre hectares de lande en feu, que rien n'étend : deux fantassins dans la fumée, un et le VBCI au vent.
+fn sous_la_fumee(catalogue: Option<Catalogue>, threads: usize) -> App {
+    let mut a = monde_de(catalogue, 325, MOITE, threads);
+    let places = [(0, FUMEE), (1, FUMEE.offset([0.0, 4.0])), (2, AU_VENT), (VBCI, AU_VENT.offset([0.0, 40.0]))];
+    placer(&mut a, &places);
+    allumer(&mut a, (0..75 * 125).map(|k| en(1.0 + 2.0 * (k % 75) as f32, 1.0 + 2.0 * (k / 75) as f32)));
+    app::avancer_de(&mut a, secondes(12));
+    a
+}
+
+#[test]
+fn dans_la_fumee_on_ne_voit_plus_et_on_s_intoxique() {
+    let base = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/mods/base/sante/sante.toml")).unwrap();
+    let sante = base.replace("risque_fumee = 0.012", "risque_fumee = 1.0");
+    assert_ne!(base, sante);
+    let scenario = "[scenario]\ngraine = 2030\ndensite_zombies = 0.0\ntype_zombie = \"ordinaire\"\nzones_peuplees = []\ntiles_actives = []\n";
+    let c = commun::avec_objets("essai-fumee", scenario, &[("sante/sante.toml", &sante)]);
+    let mut a = sous_la_fumee(Some(c), 2);
+    let voiles = a.world().resource::<Voiles>();
+    let vue = |p| voiles.conditions(Conditions::PLEIN_JOUR, p).distance(400.0, None);
+    assert!(vue(FUMEE) < 60.0, "{} m dans la fumée", vue(FUMEE));
+    assert!(vue(AU_VENT) > 300.0, "{} m au vent", vue(AU_VENT));
+    let enfumees = |a: &App| -> Vec<u32> { a.world().resource::<Flammes>().enfumees.iter().copied().collect() };
+    app::avancer_de(&mut a, secondes(12));
+    assert_eq!(enfumees(&a), [0, 1]);
+    // Une alerte par groupe.
+    let alertes = |a: &App| commun::alertes(a).into_iter().filter(|x| x.1 == GenreAlerte::Fumee).count();
+    assert_eq!(alertes(&a), 1);
+    app::avancer_de(&mut a, secondes(120));
+    let b = blessures(&mut a);
+    assert!(b[..2].iter().any(|x| matches!(x.1, Blessure::Legere { .. })), "{b:?}");
+    assert!(b[..2].iter().all(|x| !matches!(x.1, Blessure::Grave { .. })), "{b:?}");
+    assert!(b[2..].iter().all(|x| x.1 == Blessure::Aucune), "{b:?}");
+    // Tout a brûlé : plus de fumée, plus d'alerte.
+    app::avancer_de(&mut a, secondes(120));
+    assert!(a.world().resource::<Voiles>().est_vide() && enfumees(&a).is_empty() && alertes(&a) == 0);
+}
+
+#[test]
+fn les_zombies_ne_voient_pas_dans_la_fumee() {
+    let mut a = sous_la_fumee(None, 2);
+    let genre = commun::base().id_zombie("ordinaire").unwrap();
+    // À 90 m au sud des uns et des autres, tournés vers eux.
+    let groupes = [(10, FUMEE), (20, AU_VENT)];
+    let e = a.world().resource::<TilesActives>().0[&T];
+    let mut z = a.world_mut().get_mut::<Zombies>(e).unwrap();
+    for (premier, p) in groupes {
+        for k in 0..4 {
+            let local = [p.local[0] + 4.0 * k as f32 - 6.0, p.local[1] - 90.0];
+            z.occupation[case(local).unwrap()] += 1;
+            z.liste.push(Zombie::new(premier + k, genre, local, std::f32::consts::FRAC_PI_2));
+        }
+    }
+    let mut chassent = std::collections::BTreeSet::new();
+    for _ in 0..secondes(2) {
+        app::avancer_de(&mut a, 1);
+        let z = a.world().get::<Zombies>(e).unwrap();
+        chassent.extend(z.liste.iter().filter(|z| z.etat == Etat::Chasse).map(|z| z.id));
+    }
+    assert!(chassent.iter().any(|id| *id >= 20), "au clair, ils voient : {chassent:?}");
+    assert!(chassent.iter().all(|id| *id >= 20), "dans la fumée, non : {chassent:?}");
+}
+
 #[test]
 fn meme_hash_et_reprise() {
-    let mut a = devant_le_front(1);
-    let mut b = devant_le_front(8);
+    verifier_hash_et_reprise(devant_le_front);
+}
+
+#[test]
+fn meme_hash_et_reprise_dans_la_fumee() {
+    verifier_hash_et_reprise(|threads| sous_la_fumee(None, threads));
+}
+
+fn verifier_hash_et_reprise(scene: impl Fn(usize) -> App) {
+    let mut a = scene(1);
+    let mut b = scene(8);
     for x in [&mut a, &mut b] {
         app::avancer_de(x, secondes(12));
     }

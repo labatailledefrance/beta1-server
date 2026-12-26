@@ -1,0 +1,28 @@
+#:schema ../../../schema/objet.schema.json
+# Lance-canon au bout d'une échelle de pompiers (A-06) : elle arrose de haut, plus loin et plus fort qu'une lance au
+# sol, avec l'eau d'un engin arrêté à portée de tuyaux. Un coup est un litre. Ordres de grandeur d'une lance de
+# 1 000 L/min, à vérifier (D-06).
+[arme]
+portee = 55.0
+portee_errants = 0.0
+cadence = 1200.0
+# Un jet de 40 L, puis le temps de viser ailleurs.
+rafale = [40, 40]
+pause = [0.4, 0.4]
+chargeur = 40
+rechargement = 0.0
+reaction = [0.0, 0.0]
+touche_pres = 0.0
+distance_touche = 55.0
+touche_plancher = 0.0
+facteur_mouvement = 1.0
+portee_bruit = 100.0
+tuyaux = 60.0
+
+[[arme.munitions]]
+ressource = "eau-non-potable"
+vitesse = 35.0
+
+[arme.munitions.extinction]
+rayon = 3.0
+duree = 20.0

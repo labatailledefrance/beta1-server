@@ -821,7 +821,7 @@ fn remblai<'a>(t: &TypeConstruction, e: &Emprise, terrain: impl Fn(TileId) -> Op
     Assise::de(t, e, |p| pistes::altitude(p, &terrain)).map_or(0.0, |a| a.remblai(t, e))
 }
 
-/// Ordres `Demonter` : la construction et celles empilées dessus, ou tous les modules d'un pont flottant, sont à
+/// Ordres `Demonter` : chaque construction et celles empilées dessus, ou tous les modules d'un pont flottant, sont à
 /// démonter, ou ne le sont plus. Un chantier sans travail disparaît aussitôt, et rend tout ce qui lui a été livré.
 fn demonter(
     catalogue: Res<Catalogue>,
@@ -830,8 +830,11 @@ fn demonter(
     mut rendus: MessageWriter<StocksATerre>,
     mut commands: Commands,
 ) {
-    for o in lus.read() {
-        let Consigne::Demonter { construction, annuler } = o.consigne else { continue };
+    let ordres = lus.read().filter_map(|o| match &o.consigne {
+        Consigne::Demonter { constructions, annuler } => Some(constructions.iter().map(|&n| (n, *annuler))),
+        _ => None,
+    });
+    for (construction, annuler) in ordres.flatten() {
         let Some(base) = constructions.iter().find(|(_, c)| c.numero == construction).map(|(_, c)| c.clone()) else {
             continue;
         };

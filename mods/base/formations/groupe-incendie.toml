@@ -1,0 +1,15 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe d'incendie (D-01, A-06) : un fourgon-pompe et ses six pompiers, l'échelle qu'il alimente. Composition :
+# hypothèse de jeu.
+[formation]
+echelon = "groupe"
+membres = [
+  "fourgon-pompe",
+  "sapeur-pompier",
+  "sapeur-pompier",
+  "sapeur-pompier",
+  "sapeur-pompier",
+  "sapeur-pompier",
+  "sapeur-pompier",
+  "echelle-pompiers",
+]

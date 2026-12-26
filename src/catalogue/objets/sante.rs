@@ -230,6 +230,10 @@ parametres_sante! {
     distance_feu: [0.0, 200.0],
     /// Chance par seconde d'être brûlé, à pied dans une case en feu.
     risque_brulure: [0.0, 1.0],
+    /// Visibilité (m) sous laquelle la fumée d'un incendie intoxique qui la respire à pied ; 0 : jamais.
+    fumee_dense: [0.0, 1000.0],
+    /// Chance par minute d'y être intoxiqué.
+    risque_fumee: [0.0, 1.0],
     /// Portée des débris d'un bâtiment qui s'effondre, depuis ses murs (m).
     rayon_effondrement: [0.0, 100.0],
     /// Chance d'être blessé contre ses murs, nulle au bout de cette portée.
