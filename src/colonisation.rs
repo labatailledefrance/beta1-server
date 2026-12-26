@@ -9,7 +9,9 @@
 //!   `rayon_tenu` de lui (tile active), ou que sa tile est sûre (tile inerte).
 //! - **On ne loge que dans une tile sûre** (A-14 : ni elle ni ses voisines n'ont de zombie), dans un bâtiment
 //!   d'habitation encore debout, un colon pour `surface` m² de plancher. Sans place, ils restent à bord.
-//! - **Un logement qui brûle** est évacué vers les logements libres les plus proches ([`evacuer`]).
+//! - **Un logement qui brûle** est évacué vers les logements libres les plus proches ; sans place, on se serre chez
+//!   les voisins ([`evacuer`]), au risque d'y tomber malade. Dès que des logements se libèrent dans les tiles sûres
+//!   d'alentour, ceux qui sont de trop s'y répartissent ([`desserrer`]).
 //! - Les tiles habitées dont une voisine a des zombies sont tenues **actives** ([`veiller`]) : la chute
 //!   d'une colonie est simulée, zombie par zombie, sans qu'aucune règle n'en décide.
 
@@ -38,6 +40,11 @@ use crate::zombies::presence::Presence;
 const PERIODE: u64 = secondes(1);
 /// Période du débarquement (ticks) : 10 s.
 const PERIODE_DEBARQUEMENT: u64 = secondes(10);
+/// Tick où l'on desserre les logements trop pleins, dans la même période : ni évacuation ni débarquement à ce tick,
+/// qui prendraient les mêmes places.
+const PHASE_DESSERRER: u64 = PERIODE / 2;
+/// Passages pour voir tous les logements trop pleins : une minute.
+const TOURS: u64 = 6;
 /// Tiles dont on lit les logements en même temps, au plus.
 const LECTURES: usize = 9;
 /// Une route à moins de cela du port et du point choisi les relie (m).
@@ -65,21 +72,12 @@ pub struct Installation {
     credit: f32,
 }
 
-/// Un logement et ce qu'il contient.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Offre {
-    logement: Logement,
-    /// Colons au plus.
-    places: u32,
-}
-
 /// Logements des tiles où l'on cherche à loger des colons ; oubliés quand plus personne n'en cherche.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
-pub struct Logements(BTreeMap<TileId, Vec<Offre>>);
+pub struct Logements(BTreeMap<TileId, Vec<Logement>>);
 
 crate::etat::format::sauver_struct!(ColonsABord { nombre, installation });
 crate::etat::format::sauver_struct!(Installation { zone, port, credit });
-crate::etat::format::sauver_struct!(Offre { logement, places });
 crate::etat::format::sauver_newtype!(Logements);
 
 /// Communes dont des logements ont des zombies dans leur tile ou une voisine, et l'un d'eux ; hors de
@@ -105,7 +103,7 @@ impl Plugin for ColonisationPlugin {
             .add_systems(FixedUpdate, veiller.in_set(Phase::Perception).before(crate::zombies::chasse::percevoir))
             .add_systems(
                 FixedUpdate,
-                (lire, faire_route, evacuer, debarquer)
+                (lire, faire_route, evacuer, desserrer, debarquer)
                     .chain()
                     .in_set(Phase::Logistique)
                     .in_set(Colonisation)
@@ -147,13 +145,13 @@ fn ordonner(mut lus: MessageReader<OrdreJoueur>, mut navires: Query<(&Navire, &m
 }
 
 /// Logements d'une tile : ses bâtiments d'habitation où l'on peut entrer, dans une commune.
-fn logements(t: TileId, terrain: &Terrain, surface: f32) -> Vec<Offre> {
+fn logements(t: TileId, terrain: &Terrain, surface: f32) -> Vec<Logement> {
     let Some(communes) = terrain.communes.as_ref() else { return Vec::new() };
     let habitations = terrain.batiments.iter().filter(|b| b.plancher > 0);
     habitations
         .filter_map(|b| {
-            let logement = Logement { cle: (t, b.id), porte: b.porte, commune: communes.code_en(b.porte)? };
-            Some(Offre { logement, places: ((b.plancher as f32 / surface) as u32).max(1) })
+            let places = ((b.plancher as f32 / surface) as u32).max(1);
+            Some(Logement { cle: (t, b.id), porte: b.porte, commune: communes.code_en(b.porte)?, places })
         })
         .collect()
 }
@@ -169,10 +167,11 @@ struct Vacances<'w> {
 
 impl Vacances<'_> {
     /// Places pour `nombre` colons au plus, à moins de `rayon` m de `centre`, dans les tiles que `permise`
-    /// accepte : les plus proches d'abord. `pris` : ce que ce tick a déjà donné, complété.
+    /// accepte : les plus proches d'abord ; on y vit à `serres` colons par place au plus. `pris` : ce que ce tick a
+    /// déjà donné, complété.
     fn loger(
         &self,
-        (centre, rayon): (Pos, f32),
+        (centre, rayon, serres): (Pos, f32, f32),
         mut nombre: u32,
         permise: impl Fn(TileId) -> bool,
         pris: &mut BTreeMap<Cle, u32>,
@@ -181,12 +180,12 @@ impl Vacances<'_> {
         let mut offres: Vec<(f32, Logement, u32)> = tiles
             .filter_map(|t| self.logements.0.get(&t))
             .flatten()
-            .filter_map(|o| {
-                let l = o.logement;
+            .filter_map(|l| {
                 let occupes = self.colonies.foyer(l.cle).map_or(0, |f| f.presents + f.attendus);
-                let libres = o.places.saturating_sub(occupes + pris.get(&l.cle).copied().unwrap_or(0));
+                let places = (l.places as f32 * serres) as u32;
+                let libres = places.saturating_sub(occupes + pris.get(&l.cle).copied().unwrap_or(0));
                 let d = centre.distance(l.devant());
-                (libres > 0 && d <= rayon).then_some((d, l, libres))
+                (libres > 0 && d <= rayon).then_some((d, *l, libres))
             })
             .collect();
         offres.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cle.cmp(&b.1.cle)));
@@ -234,6 +233,7 @@ fn lire(
     let zones = navires.iter().filter_map(|x| x.installation).flat_map(|i| tiles_autour(i.zone, r.rayon));
     let mut voulues: BTreeSet<TileId> = zones.collect();
     voulues.extend(sinistres(&colonies, &feux, &degats).into_iter().flat_map(|(cle, ..)| autour(cle.0)));
+    voulues.extend(colonies.serres().flat_map(|((t, _), _)| autour(t)));
     if connus.0.keys().any(|t| !voulues.contains(t)) {
         connus.0.retain(|t, _| voulues.contains(t));
     }
@@ -299,15 +299,33 @@ fn faire_route(
     }
 }
 
-/// Les colons d'un bâtiment qui brûle passent dans les logements libres les plus proches ; sans place, ils
-/// y restent.
-fn evacuer(tick: Res<Tick>, vacances: Vacances, mut departs: MessageWriter<Demenager>) {
+/// Les colons d'un bâtiment qui brûle passent dans les logements libres les plus proches, puis se serrent chez les
+/// voisins ; sans place, ils y restent.
+fn evacuer((tick, catalogue): (Res<Tick>, Res<Catalogue>), vacances: Vacances, mut departs: MessageWriter<Demenager>) {
     if !tick.0.is_multiple_of(PERIODE) {
         return;
     }
+    let Some(r) = catalogue.colons() else { return };
     let mut pris = BTreeMap::new();
-    for (de, porte, nombre) in sinistres(&vacances.colonies, &vacances.feux, &vacances.degats) {
-        let choisis = vacances.loger((porte, EVACUATION), nombre, |_| true, &mut pris);
+    for (de, porte, mut nombre) in sinistres(&vacances.colonies, &vacances.feux, &vacances.degats) {
+        for serres in [1.0, r.entassement] {
+            let choisis = vacances.loger((porte, EVACUATION, serres), nombre, |_| true, &mut pris);
+            nombre -= choisis.iter().map(|(_, k)| k).sum::<u32>();
+            departs.write_batch(choisis.into_iter().map(|(vers, nombre)| Demenager { de, vers, nombre }));
+        }
+    }
+}
+
+/// Les colons de trop d'un logement passent dans les logements libres les plus proches, en tile sûre comme le leur.
+/// Chacun son tour, d'un passage à l'autre : la recherche s'étale sur [`TOURS`] passages.
+fn desserrer(tick: Res<Tick>, vacances: Vacances, presence: Presence, mut departs: MessageWriter<Demenager>) {
+    if tick.0 % PERIODE_DEBARQUEMENT != PHASE_DESSERRER {
+        return;
+    }
+    let tour = tick.0 / PERIODE_DEBARQUEMENT % TOURS;
+    let mut pris = BTreeMap::new();
+    for (de, f) in vacances.colonies.serres().filter(|(cle, _)| cle.1 % TOURS == tour && presence.sure(cle.0)) {
+        let choisis = vacances.loger((f.devant(de.0), EVACUATION, 1.0), f.surnombre(), |t| presence.sure(t), &mut pris);
         departs.write_batch(choisis.into_iter().map(|(vers, nombre)| Demenager { de, vers, nombre }));
     }
 }
@@ -343,7 +361,7 @@ fn debarquer(
         // Faute de place, le débit ne s'accumule pas.
         i.credit = (i.credit + debit).min(debit + 1.0);
         let nombre = (i.credit as u32).min(x.nombre);
-        let choisis = vacances.loger((i.zone, r.rayon), nombre, |t| presence.sure(t), &mut pris);
+        let choisis = vacances.loger((i.zone, r.rayon, 1.0), nombre, |t| presence.sure(t), &mut pris);
         let partis: u32 = choisis.iter().map(|(_, k)| k).sum();
         i.credit -= partis as f32;
         installes.write_batch(choisis.into_iter().map(|(logement, nombre)| {

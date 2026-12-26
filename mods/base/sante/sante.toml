@@ -6,6 +6,7 @@
 [sante.ressources]
 ration = "rations-de-combat"
 eau = "eau-potable"
+eau_douteuse = "eau-non-potable"
 medicaments = "medicaments"
 materiel = "materiel-medical"
 vetements = "vetements-chauds"
@@ -93,8 +94,13 @@ rendement_xp = 0.5
 # Maladie : cent corps dans une case de 100 m doublent le risque de fond vingt fois.
 risque_fond = 0.05
 risque_corps = 0.01
+# Sans eau courante, une rue serrée de ville (200 colons à l'hectare) a cinq fois plus de malades, un village à
+# peine plus.
+risque_eaux_usees = 0.001
 flou = 0.1
 maladie_par_heure = 0.002
+# De l'eau de rivière ou de citerne : malade une fois sur dix.
+maladie_eau = 0.1
 temperature_froid = 5.0
 echelle_froid = 10.0
 protection_vetements = 0.4

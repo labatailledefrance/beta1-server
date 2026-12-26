@@ -4,7 +4,8 @@
 //! Un logement est examiné toutes les [`PERIODE`] ticks : les jauges de chacun avancent de l'intervalle
 //! exact écoulé depuis sa dernière mise à jour, les morts sont retirés, puis ce qui manque est demandé
 //! ([`examiner`]). Au même tick, ce que la mairie a donné est partagé, les plus pressés d'abord
-//! ([`recevoir`]). La faim et la soif ne tuent pas seules : elles rendent malade, et empêchent de guérir.
+//! ([`recevoir`]). La faim et la soif ne tuent pas seules : elles rendent malade, et empêchent de guérir. Qui a
+//! grand soif boit de l'eau non potable s'il n'y en a pas d'autre, au risque d'en tomber malade.
 
 use std::collections::BTreeMap;
 
@@ -12,16 +13,17 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{IdRessource, ReglesColons, ReglesSante};
 use beta1_common::geo::Pos;
+use beta1_common::protocol::Hygiene;
 use beta1_common::rng::{hash3, uniform};
 
-use super::{Cle, Colonies, Dossier, Leve, Mairies, Morts, PERIODE, phase};
+use super::{Cle, Colonies, Dossier, Foyer, Leve, Mairies, Morts, PERIODE, Recensement, phase};
 use crate::app::{ScenarioEnCours, Tick, secondes, ticks_de};
 use crate::catalogue::Catalogue;
 use crate::corps::Corps;
 use crate::energie::Courant;
 use crate::logistique::{Demande, Demandeur, Livraison};
 use crate::meteo::{Ciel, Horloge, Meteo};
-use crate::ressenti::{COUVERTURE, VETEMENTS, chaleur_brute, chauffe_jusqua, froid_brut, porter};
+use crate::ressenti::{COUVERTURE, VETEMENTS, boire, chaleur_brute, chauffe_jusqua, froid_brut, porter};
 
 /// Ticks d'une heure : les taux du catalogue sont par heure.
 const PAR_HEURE: f32 = secondes(3600) as f32;
@@ -32,6 +34,14 @@ const PORTEE_CORPS: f32 = 50.0;
 const PRESQUE: f32 = 0.999;
 /// Sel du hasard des colons, à côté de celui des soldats.
 const SEL: u64 = 0x0063_6f6c_6f6e;
+
+/// Tirage d'un colon qui boit de l'eau non potable ; les premiers sont ceux de [`Colon::vivre`].
+const EAU: u64 = 4;
+
+/// Aléa uniforme dans [0, 1[ du colon `numero` au tick `t`, tirage `sel`.
+fn tirage(graine: u64, numero: u32, t: u64, sel: u64) -> f32 {
+    uniform(hash3(graine ^ SEL ^ u64::from(numero) << 32, t, sel))
+}
 
 /// Un colon.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -48,9 +58,11 @@ pub struct Colon {
     pub malade: Option<u64>,
     /// Ce qu'il porte contre le froid ([`VETEMENTS`], [`COUVERTURE`]).
     pub equipement: u8,
+    /// La dernière eau qu'il a bue n'était pas potable.
+    pub eau_douteuse: bool,
 }
 
-crate::etat::format::sauver_struct!(Colon { numero, maj, faim, soif, malade, equipement });
+crate::etat::format::sauver_struct!(Colon { numero, maj, faim, soif, malade, equipement, eau_douteuse });
 
 /// Ce qui ne dépend pas du logement examiné.
 struct Examen<'a> {
@@ -76,7 +88,7 @@ struct Milieu {
 impl Colon {
     /// Un colon qui arrive, parti au tick `depuis` : le ventre plein, sans rien contre le froid.
     pub(super) fn neuf(numero: u32, depuis: u64) -> Colon {
-        Colon { numero, maj: depuis, faim: 0.0, soif: 0.0, malade: None, equipement: 0 }
+        Colon { numero, maj: depuis, faim: 0.0, soif: 0.0, malade: None, equipement: 0, eau_douteuse: false }
     }
 
     /// Il peut être mobilisé : un malade ne travaille pas (A-17).
@@ -93,7 +105,7 @@ impl Colon {
     fn vivre(&mut self, e: &Examen, m: &Milieu) -> bool {
         let (r, depuis) = (e.r, std::mem::replace(&mut self.maj, e.t));
         let heures = e.t.saturating_sub(depuis) as f32 / PAR_HEURE;
-        let alea = |sel: u64| uniform(hash3(e.graine ^ SEL ^ u64::from(self.numero) << 32, e.t, sel));
+        let alea = |sel: u64| tirage(e.graine, self.numero, e.t, sel);
         let tirages = [alea(0), alea(1)];
         let (tombe_malade, meurt) = (alea(2), alea(3));
         let abri = if m.chauffe > depuis { r.protection_chauffage } else { r.protection_abri };
@@ -102,6 +114,7 @@ impl Colon {
         self.faim = (self.faim + r.faim_par_heure * heures).min(1.0);
         let soif = self.soif + r.soif_par_heure * (1.0 + r.soif_chaleur * chaleur) * heures;
         self.soif = if m.eau { 0.0 } else { soif.min(1.0) };
+        self.eau_douteuse &= !m.eau;
         let privation = privation(r, e.c, self.faim.max(self.soif));
         match self.malade {
             None => {
@@ -131,6 +144,16 @@ fn privation(r: &ReglesSante, c: &ReglesColons, manque: f32) -> f32 {
     1.0 + c.privation * ((manque - r.seuil_besoins) / (1.0 - r.seuil_besoins).max(0.01)).max(0.0)
 }
 
+/// Risque sanitaire d'un logement (A-17) : partout le même fond, plus les corps d'alentour, les eaux usées de ses
+/// voisins sans eau courante (`sans_egout`), et le nombre de ses colons s'il en a plus que de places.
+fn risque(r: &ReglesSante, c: &ReglesColons, foyer: &Foyer, corps: f32, sans_egout: u32) -> f32 {
+    let serres = foyer.surnombre() as f32 / foyer.places.max(1) as f32;
+    r.risque_fond
+        + r.risque_corps * corps
+        + r.risque_eaux_usees * sans_egout as f32
+        + c.risque_entassement * serres.min(c.entassement)
+}
+
 /// Ce qui manque à un colon, ou à son logement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Manque {
@@ -157,6 +180,13 @@ struct Besoin {
     rang: usize,
 }
 
+impl Besoin {
+    /// C'est de l'eau, et sa soif est telle qu'il en boira de non potable.
+    fn toute_eau(&self, r: &ReglesSante) -> bool {
+        self.manque == Manque::Eau && self.urgence > r.seuil_besoins
+    }
+}
+
 /// Besoins des logements examinés à ce tick : posés par [`examiner`], servis par [`recevoir`].
 #[derive(Resource, Debug, Default)]
 pub(super) struct Besoins(Vec<Besoin>);
@@ -165,7 +195,7 @@ pub(super) struct Besoins(Vec<Besoin>);
 pub(super) fn examiner(
     (tick, catalogue, scenario): (Res<Tick>, Res<Catalogue>, Res<ScenarioEnCours>),
     (meteo, horloge, corps): (Res<Meteo>, Res<Horloge>, Res<Corps>),
-    (mairies, courant): (Res<Mairies>, Courant),
+    (mairies, courant, recensement): (Res<Mairies>, Courant, Res<Recensement>),
     mut colonies: ResMut<Colonies>,
     mut besoins: ResMut<Besoins>,
     (mut demandes, mut deuil): (MessageWriter<Demande>, Morts),
@@ -181,15 +211,17 @@ pub(super) fn examiner(
     let mut endeuilles: Vec<Cle> = Vec::new();
     let Colonies { phases, tiles, .. } = &mut *colonies;
     for (&cle, dossier) in &mut phases[tour] {
-        let Some(foyer) = tiles.get(&cle.0).and_then(|h| h.foyers.get(&cle.1)) else { continue };
+        let Some(foyer) = tiles.get_mut(&cle.0).and_then(|h| h.foyers.get_mut(&cle.1)) else { continue };
         let porte = Pos { tile: cle.0, local: foyer.porte };
         let temps = ciel.meteo(porte);
+        let eau = courant.eau(foyer.commune);
+        let sans_egout = if eau { 0 } else { recensement.sans_egout(porte) };
         let m = Milieu {
             froid: froid_brut(r, temps),
             chaleur: chaleur_brute(r, temps),
-            risque: r.risque_fond + r.risque_corps * corps.alentour(porte, PORTEE_CORPS) as f32,
+            risque: risque(r, c, foyer, corps.alentour(porte, PORTEE_CORPS) as f32, sans_egout),
             chauffe: dossier.chauffe,
-            eau: courant.eau(foyer.commune),
+            eau,
         };
         let avant = dossier.colons.len();
         dossier.colons.retain_mut(|x| x.vivre(&e, &m));
@@ -198,18 +230,26 @@ pub(super) fn examiner(
             deuil.mourir(porte, morts);
             endeuilles.push(cle);
         }
+        foyer.malades = dossier.malades();
+        foyer.hygiene = Hygiene {
+            eaux_usees: !eau,
+            eau_douteuse: dossier.colons.iter().any(|x| x.eau_douteuse),
+            entasses: foyer.surnombre() > 0,
+        };
         manquer(&e, (cle, foyer.commune), dossier, m.froid > 0.0, &mut besoins.0);
     }
     for cle in endeuilles {
         colonies.recompter(cle, t);
     }
-    let mut totaux: BTreeMap<(u32, IdRessource), f32> = BTreeMap::new();
+    // À part, et d'abord : ce que boivent ceux qui prendront n'importe quelle eau.
+    let mut totaux: BTreeMap<(u32, IdRessource, bool), f32> = BTreeMap::new();
     for b in &besoins.0 {
-        *totaux.entry((b.commune, b.ressource)).or_insert(0.0) += b.quantite;
+        *totaux.entry((b.commune, b.ressource, !b.toute_eau(r))).or_insert(0.0) += b.quantite;
     }
-    demandes.write_batch(totaux.into_iter().filter_map(|((commune, ressource), quantite)| {
-        let pos = *mairies.0.get(&commune)?;
-        Some(Demande { demandeur: Demandeur::Commune(commune), pos, ressource, secours: None, quantite, portee: 0.0 })
+    demandes.write_batch(totaux.into_iter().filter_map(|((commune, ressource, difficiles), quantite)| {
+        let (demandeur, pos) = (Demandeur::Commune(commune), *mairies.0.get(&commune)?);
+        let secours = (!difficiles).then_some(r.eau_douteuse);
+        Some(Demande { demandeur, pos, ressource, secours, quantite, portee: 0.0 })
     }));
 }
 
@@ -246,7 +286,7 @@ fn manquer(e: &Examen, (cle, commune): (Cle, u32), d: &Dossier, froid: bool, bes
 /// Partage ce que les mairies ont donné à ce tick, les plus pressés d'abord ; note les communes où l'on
 /// manque encore de vivres ou d'eau.
 pub(super) fn recevoir(
-    (tick, catalogue): (Res<Tick>, Res<Catalogue>),
+    (tick, catalogue, scenario): (Res<Tick>, Res<Catalogue>, Res<ScenarioEnCours>),
     mut livraisons: MessageReader<Livraison>,
     mut besoins: ResMut<Besoins>,
     mut colonies: ResMut<Colonies>,
@@ -264,10 +304,15 @@ pub(super) fn recevoir(
     let Some(r) = catalogue.sante() else { return };
     liste.sort_by(|a, b| b.urgence.total_cmp(&a.urgence).then(a.cle.cmp(&b.cle)).then(a.rang.cmp(&b.rang)));
     let colonies = &mut *colonies;
-    for b in liste {
-        let reste = recus.entry((b.commune, b.ressource)).or_insert(0.0);
-        let pris = reste.min(b.quantite);
+    let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
+    let mut prendre = |commune: u32, ressource: IdRessource, quantite: f32| {
+        let reste = recus.entry((commune, ressource)).or_insert(0.0);
+        let pris = reste.min(quantite);
         *reste -= pris;
+        pris
+    };
+    for b in liste {
+        let pris = prendre(b.commune, b.ressource, b.quantite);
         let part = pris / b.quantite;
         let Some(d) = colonies.phases[phase(b.cle)].get_mut(&b.cle) else { continue };
         if b.manque == Manque::Bois {
@@ -286,6 +331,13 @@ pub(super) fn recevoir(
             }
             Manque::Eau => {
                 x.soif *= 1.0 - part;
+                let douteuse = if b.toute_eau(r) { prendre(b.commune, r.eau_douteuse, b.quantite - pris) } else { 0.0 };
+                if pris + douteuse > 0.0 {
+                    x.eau_douteuse = douteuse > 0.0;
+                }
+                if douteuse > 0.0 && boire(r, &mut x.soif, douteuse, tirage(graine, x.numero, tick.0, EAU)) {
+                    x.malade.get_or_insert(0);
+                }
                 x.soif > r.seuil_besoins
             }
             Manque::Remede if entier => {
@@ -337,6 +389,9 @@ mod tests {
             privation: 20.0,
             secours: 40.0,
             preavis: 0.0,
+            entassement: 3.0,
+            risque_entassement: 0.5,
+            alerte_malades: 0.1,
         };
         (r, c)
     }
@@ -374,6 +429,26 @@ mod tests {
         let (r, c) = regles();
         assert_eq!([0.0, 0.5, 0.7].map(|m| privation(&r, &c, m)), [1.0; 3]);
         assert!((privation(&r, &c, 1.0) - 21.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn un_logement_plein_ou_sans_egout_rend_malade() {
+        let (r, c) = regles();
+        let r = ReglesSante { risque_fond: 0.1, risque_corps: 0.01, risque_eaux_usees: 0.001, ..r };
+        let logement = super::super::Logement {
+            cle: (beta1_common::geo::TileId { ix: 146, iy: 6837 }, 3),
+            porte: [0.0; 2],
+            commune: 1,
+            places: 4,
+        };
+        let r_de = |presents, corps, sans_egout| {
+            let x = risque(&r, &c, &Foyer { presents, ..Foyer::neuf(&logement) }, corps, sans_egout);
+            (x * 1000.0).round() / 1000.0
+        };
+        assert_eq!(r_de(4, 0.0, 0), 0.1, "à l'aise");
+        assert_eq!(r_de(4, 5.0, 200), 0.35, "des corps, et les eaux usées de deux cents voisins");
+        assert_eq!(r_de(8, 0.0, 0), 0.6, "deux par place");
+        assert_eq!(r_de(100, 0.0, 0), 1.6, "au-delà de ce qu'on s'y serre, rien de plus");
     }
 
     #[test]

@@ -78,6 +78,7 @@ pub mod rails;
 pub mod rampe;
 pub mod reseau;
 pub mod ressenti;
+pub mod risque;
 pub mod routes;
 pub mod sante;
 pub mod sauvegarde;

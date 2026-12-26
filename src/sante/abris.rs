@@ -4,7 +4,8 @@
 //! - **À l'abri** : à bord d'un véhicule ou d'un aéronef, dans un bâtiment, ou logé par une tente ou un
 //!   abri modulaire bâti. Une construction prend ceux qui se tiennent autour d'elle, à l'arrêt, dans
 //!   la limite de ses places ([`Loges`]) ; personne n'y entre vraiment, comme dans un hôpital de
-//!   campagne.
+//!   campagne. Un **blessé de guerre** (A-18) l'est aussi chez l'habitant, à l'arrêt près d'une mairie
+//!   reprise : il y a chaud, et mange et boit de ce qu'elle a, comme un colon.
 //! - **Chauffé** : quand il fait froid, chacun demande sa part de bois pour une heure au dépôt à portée
 //!   ([`Sante::chauffe`]) ; un abri sans bois protège moins.
 //! - **Froid** : il use les vêtements chauds et les couvertures, au hasard des heures passées dehors ;
@@ -22,6 +23,7 @@ use super::{ARRET, Activite, Contexte, H, Sante};
 use crate::app::{Tick, secondes};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
+use crate::logistique::Depot;
 use crate::ressenti::{chaleur_brute, froid_brut, porter};
 use crate::tiles::autour;
 use crate::unites::{ABord, Dedans, Mobile, Unite};
@@ -31,7 +33,7 @@ const PERIODE: u64 = secondes(10);
 /// Tick de ce compte dans sa période, à l'écart des autres tâches.
 const PHASE: u64 = secondes(7);
 
-/// Personnes logées par une construction : numéro de la personne, puis de la construction.
+/// Personnes logées : numéro de la personne, puis de la construction, ou du dépôt de la mairie, qui la loge.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct Loges(pub BTreeMap<u32, u32>);
 
@@ -49,11 +51,11 @@ struct Logis {
 type Dehors = (With<Sante>, Without<ABord>, Without<Dedans>);
 
 /// Loge ceux qui se tiennent à l'arrêt autour d'une tente ou d'un abri modulaire, par numéro : chacun
-/// au plus proche qui a une place.
+/// au plus proche qui a une place ; et d'abord, chez l'habitant, les blessés de guerre près d'une mairie.
 pub(super) fn loger(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
-    constructions: Query<&Construction>,
-    personnes: Query<(&Unite, &Mobile), Dehors>,
+    (constructions, depots): (Query<&Construction>, Query<&Depot>),
+    personnes: Query<(&Unite, &Mobile, &Sante), Dehors>,
     mut loges: ResMut<Loges>,
 ) {
     if tick.0 % PERIODE != PHASE {
@@ -67,10 +69,17 @@ pub(super) fn loger(
         }
     }
     let mut loges_ici = BTreeMap::new();
+    let arret = |m: &Mobile| m.vitesse[0].hypot(m.vitesse[1]) < ARRET;
+    let blesses = personnes.iter().filter(|(_, m, s)| s.blesse_guerre && arret(m));
+    let blesses: Vec<(u32, Pos)> = blesses.map(|(u, m, _)| (u.numero, m.pos)).collect();
+    if !blesses.is_empty() {
+        let mairies: Vec<&Depot> = depots.iter().filter(|d| d.mairie && d.libre).collect();
+        loges_ici.extend(blesses.into_iter().filter_map(|(n, p)| Some((n, chez_l_habitant(&mairies, p)?))));
+    }
     if !par_tile.is_empty() {
-        let arret = |m: &Mobile| m.vitesse[0].hypot(m.vitesse[1]) < ARRET;
         let mut liste: Vec<(u32, Pos)> =
-            personnes.iter().filter(|(_, m)| arret(m)).map(|(u, m)| (u.numero, m.pos)).collect();
+            personnes.iter().filter(|(_, m, _)| arret(m)).map(|(u, m, _)| (u.numero, m.pos)).collect();
+        liste.retain(|(numero, _)| !loges_ici.contains_key(numero));
         liste.sort_unstable_by_key(|x| x.0);
         for (numero, p) in liste {
             if let Some(n) = au_plus_proche(&mut par_tile, p) {
@@ -81,6 +90,12 @@ pub(super) fn loger(
     if loges.0 != loges_ici {
         loges.0 = loges_ici;
     }
+}
+
+/// Dépôt de la mairie reprise la plus proche de `p`, à sa portée : ses habitants le logent.
+fn chez_l_habitant(mairies: &[&Depot], p: Pos) -> Option<u32> {
+    let a_portee = mairies.iter().map(|d| (d.pos.distance(p), d)).filter(|(e, d)| *e <= d.rayon);
+    a_portee.min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.numero.cmp(&b.1.numero))).map(|(_, d)| d.numero)
 }
 
 /// Numéro du logis le plus proche de `p` à sa portée où il reste une place, qu'elle prend.

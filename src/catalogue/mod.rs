@@ -639,6 +639,7 @@ fn compiler_sante(
         for (nom, valeur) in [
             ("ration", &r.ration),
             ("eau", &r.eau),
+            ("eau_douteuse", &r.eau_douteuse),
             ("medicaments", &r.medicaments),
             ("materiel", &r.materiel),
             ("vetements", &r.vetements),
@@ -650,10 +651,13 @@ fn compiler_sante(
         ] {
             ids.extend(id_ressource(ressources, valeur, &format!("ressources.{nom}"), &lu.chemin, erreurs));
         }
-        if let [ration, eau, medicaments, materiel, vetements, couvertures, bois, corps, sang, piles] = ids[..] {
+        if let [ration, eau, eau_douteuse, medicaments, materiel, vetements, couvertures, bois, corps, sang, piles] =
+            ids[..]
+        {
             let base = ReglesSante {
                 ration,
                 eau,
+                eau_douteuse,
                 medicaments,
                 materiel,
                 vetements,

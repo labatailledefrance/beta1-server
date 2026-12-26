@@ -15,6 +15,8 @@
 //!   au bout du délai du zombie qui les a mordus, ceux-ci se relèvent devant la porte
 //!   ([`ColonZombifie`]), et ainsi de suite.
 //! - Un bâtiment perdu (brûlé, effondré) emporte ceux qui y sont encore.
+//! - **Hygiène** (A-17) : les corps, les eaux usées là où l'eau courante n'arrive pas, l'eau non potable bue
+//!   faute d'autre et les logements trop pleins rendent malade ([`recensement`]).
 //!
 //! D'où viennent les colons et où ils logent n'est pas décidé ici : [`crate::colonisation`] annonce les
 //! arrivées ([`Installes`]) et les déménagements ([`Demenager`]) ; les poches de survivants
@@ -22,14 +24,16 @@
 //! ([`mobilisation`]).
 
 mod mobilisation;
+mod recensement;
 mod vivre;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::Hygiene;
 use beta1_common::rng::hash3;
 
 use crate::app::{Phase, ScenarioEnCours, Tick, secondes};
@@ -42,6 +46,7 @@ use crate::sante::CivilsPerdus;
 use crate::tiles::{Donnees, autour};
 use crate::unites::ReceptionOrdres;
 pub use mobilisation::{Leve, Leves};
+pub use recensement::{Colonie, Recensement};
 pub use vivre::{Colon, besoins_par_heure};
 
 /// Période de l'examen d'un logement (ticks) : 10 s (P-05).
@@ -59,6 +64,8 @@ pub struct Logement {
     pub porte: [f32; 2],
     /// Code de sa commune : sa mairie l'approvisionne.
     pub commune: u32,
+    /// Colons qui y vivent à l'aise.
+    pub places: u32,
 }
 
 impl Logement {
@@ -75,10 +82,16 @@ pub struct Foyer {
     pub porte: [f32; 2],
     /// Code de sa commune.
     pub commune: u32,
+    /// Colons qui y vivent à l'aise.
+    pub places: u32,
     /// Colons présents, ceux qu'un zombie a mordus à part.
     pub presents: u32,
     /// Colons en route pour y vivre.
     pub attendus: u32,
+    /// Malades parmi les présents, soignés ou non.
+    pub malades: u32,
+    /// Ce qui les rend malades, corps et froid à part, au dernier examen.
+    pub hygiene: Hygiene,
 }
 
 /// Logements d'une tile où vivent, ou ont vécu, des colons.
@@ -91,6 +104,17 @@ pub struct TileHabitee {
 }
 
 impl Foyer {
+    /// Le logement `l`, encore vide.
+    fn neuf(l: &Logement) -> Foyer {
+        let (porte, commune, places) = (l.porte, l.commune, l.places);
+        Foyer { porte, commune, places, presents: 0, attendus: 0, malades: 0, hygiene: Hygiene::default() }
+    }
+
+    /// Colons de trop.
+    pub fn surnombre(&self) -> u32 {
+        self.presents.saturating_sub(self.places)
+    }
+
     /// Devant sa porte ; `t` : la tile qui le possède.
     pub fn devant(&self, t: TileId) -> Pos {
         Pos { tile: t, local: self.porte }
@@ -111,6 +135,13 @@ struct Dossier {
     chauffe: u64,
     /// Colons présents.
     colons: Vec<Colon>,
+}
+
+impl Dossier {
+    /// Ses malades, soignés ou non.
+    fn malades(&self) -> u32 {
+        self.colons.iter().filter(|c| !c.valide()).count() as u32
+    }
 }
 
 /// Des colons marchent vers leur logement : ils n'y sont qu'au terme de leur trajet.
@@ -143,6 +174,8 @@ pub struct Colonies {
     mordus: BTreeMap<u64, Vec<Mordu>>,
     /// Dernière fois où des colons de chaque commune ont manqué de vivres ou d'eau : le tick, et où.
     penuries: BTreeMap<u32, (u64, Pos)>,
+    /// Logements qui ont plus de colons que de places.
+    serres: BTreeSet<Cle>,
     /// Prochain numéro de colon.
     prochain: u32,
 }
@@ -155,18 +188,20 @@ impl Default for Colonies {
             en_route: BTreeMap::new(),
             mordus: BTreeMap::new(),
             penuries: BTreeMap::new(),
+            serres: BTreeSet::new(),
             prochain: 0,
         }
     }
 }
 
-crate::etat::format::sauver_struct!(Logement { cle, porte, commune });
-crate::etat::format::sauver_struct!(Foyer { porte, commune, presents, attendus });
+crate::etat::format::sauver_struct!(Logement { cle, porte, commune, places });
+crate::etat::format::sauver_struct!(Hygiene { eaux_usees, eau_douteuse, entasses });
+crate::etat::format::sauver_struct!(Foyer { porte, commune, places, presents, attendus, malades, hygiene });
 crate::etat::format::sauver_struct!(TileHabitee { version, foyers });
 crate::etat::format::sauver_struct!(Dossier { chauffe, colons });
 crate::etat::format::sauver_struct!(EnRoute { logement, nombre, depuis });
 crate::etat::format::sauver_struct!(Mordu { cle, porte, genre });
-crate::etat::format::sauver_struct!(Colonies { phases, tiles, en_route, mordus, penuries, prochain });
+crate::etat::format::sauver_struct!(Colonies { phases, tiles, en_route, mordus, penuries, serres, prochain });
 
 /// Tick de la période où le logement `cle` est examiné : la charge s'étale sur les 10 s.
 fn phase((t, batiment): Cle) -> usize {
@@ -217,6 +252,11 @@ impl Colonies {
         [presents, en_route, self.mordus.values().map(|v| v.len() as u64).sum()]
     }
 
+    /// Logements qui ont plus de colons que de places.
+    pub fn serres(&self) -> impl Iterator<Item = (Cle, &Foyer)> {
+        self.serres.iter().filter_map(|&cle| Some((cle, self.foyer(cle)?)))
+    }
+
     /// Colons présents, un par un : dans l'ordre des examens, puis des logements.
     pub fn colons(&self) -> impl Iterator<Item = (Cle, &Colon)> {
         self.phases.iter().flatten().flat_map(|(cle, d)| d.colons.iter().map(move |c| (*cle, c)))
@@ -231,19 +271,17 @@ impl Colonies {
     /// Des colons partent s'installer.
     fn partir(&mut self, x: &Installes) {
         let l = &x.logement;
-        let neuf = Foyer { porte: l.porte, commune: l.commune, presents: 0, attendus: 0 };
-        self.tiles.entry(l.cle.0).or_default().foyers.entry(l.cle.1).or_insert(neuf).attendus += x.nombre;
+        let foyers = &mut self.tiles.entry(l.cle.0).or_default().foyers;
+        foyers.entry(l.cle.1).or_insert_with(|| Foyer::neuf(l)).attendus += x.nombre;
         let groupe = EnRoute { logement: *l, nombre: x.nombre, depuis: x.depuis };
         self.en_route.entry(x.arrivee).or_default().push(groupe);
     }
 
     /// Ajoute ces colons au logement `l`.
     fn loger(&mut self, l: &Logement, colons: Vec<Colon>, tick: u64) {
-        let h = self.tiles.entry(l.cle.0).or_default();
-        let neuf = Foyer { porte: l.porte, commune: l.commune, presents: 0, attendus: 0 };
-        h.foyers.entry(l.cle.1).or_insert(neuf).presents += colons.len() as u32;
-        h.version = tick;
+        self.tiles.entry(l.cle.0).or_default().foyers.entry(l.cle.1).or_insert_with(|| Foyer::neuf(l));
         self.phases[phase(l.cle)].entry(l.cle).or_default().colons.extend(colons);
+        self.recompter(l.cle, tick);
     }
 
     /// Retire `nombre` colons au plus du logement `cle` : les derniers arrivés.
@@ -257,7 +295,7 @@ impl Colonies {
     /// Met le foyer `cle` au compte de son dossier ; vide, sans personne en route, il disparaît.
     fn recompter(&mut self, cle: Cle, tick: u64) {
         let dossiers = &mut self.phases[phase(cle)];
-        let presents = dossiers.get(&cle).map_or(0, |d| d.colons.len() as u32);
+        let (presents, malades) = dossiers.get(&cle).map_or((0, 0), |d| (d.colons.len() as u32, d.malades()));
         if presents == 0 {
             dossiers.remove(&cle);
         }
@@ -265,6 +303,12 @@ impl Colonies {
         let Some(f) = h.foyers.get_mut(&cle.1) else { return };
         if f.presents != presents {
             (f.presents, h.version) = (presents, tick);
+        }
+        f.malades = malades;
+        if f.surnombre() > 0 {
+            self.serres.insert(cle);
+        } else {
+            self.serres.remove(&cle);
         }
         if presents == 0 && f.attendus == 0 {
             h.foyers.remove(&cle.1);
@@ -275,7 +319,7 @@ impl Colonies {
     fn voisin(&self, p: Pos) -> Option<Logement> {
         let portes = self.portes_autour(p.tile).map(|(cle, porte)| (p.distance(porte), cle));
         let (_, cle) = portes.min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))?;
-        self.foyer(cle).map(|f| Logement { cle, porte: f.porte, commune: f.commune })
+        self.foyer(cle).map(|f| Logement { cle, porte: f.porte, commune: f.commune, places: f.places })
     }
 }
 
@@ -292,7 +336,7 @@ pub struct Installes {
     pub arrivee: u64,
 }
 
-/// Des colons passent d'un logement à un autre (phase Logistique, avant [`Vie`]) : le leur brûle.
+/// Des colons passent d'un logement à un autre (phase Logistique, avant [`Vie`]) : le leur brûle, ou est trop plein.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct Demenager {
     /// Le bâtiment qu'ils quittent.
@@ -347,15 +391,17 @@ pub struct ColonsPlugin;
 
 impl Plugin for ColonsPlugin {
     fn build(&self, app: &mut App) {
-        app.inscrire_ressource::<Colonies>("colons");
+        app.inscrire_ressource::<Colonies>("colons").inscrire_ressource::<Recensement>("colons.recensement");
         app.init_resource::<Colonies>()
             .init_resource::<Mairies>()
+            .init_resource::<Recensement>()
             .init_resource::<vivre::Besoins>()
             .add_message::<Installes>()
             .add_message::<Demenager>()
             .add_message::<ColonExpose>()
             .add_message::<ColonZombifie>()
             .add_message::<Leves>()
+            .add_systems(FixedUpdate, recensement::relever.in_set(Phase::Tiles))
             .add_systems(
                 FixedUpdate,
                 mobilisation::lever.in_set(Phase::Entrees).in_set(Mobilisation).after(ReceptionOrdres),

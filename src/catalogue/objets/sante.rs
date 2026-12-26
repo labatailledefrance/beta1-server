@@ -158,10 +158,14 @@ parametres_sante! {
     risque_fond: [0.0, 10.0],
     /// Risque sanitaire par corps dans la case de 100 m.
     risque_corps: [0.0, 10.0],
+    /// Risque sanitaire par colon logé dans la case de 100 m, là où il n'y a pas d'eau courante : ses eaux usées.
+    risque_eaux_usees: [0.0, 10.0],
     /// Part du risque d'une case qui déborde sur chacune de ses voisines.
     flou: [0.0, 0.125],
     /// Chance de tomber malade par heure, à risque 1, sans froid, ni faim ni fatigue.
     maladie_par_heure: [0.0, 1.0],
+    /// Chance de tomber malade en étanchant sa soif d'eau non potable.
+    maladie_eau: [0.0, 1.0],
     /// Température ressentie (°C) sous laquelle on a froid.
     temperature_froid: [-50.0, 40.0],
     /// Écart de température (°C) qui double la chance de tomber malade.
@@ -244,6 +248,8 @@ pub struct RessourcesSante {
     pub ration: String,
     /// Eau bue quand la soif passe le seuil (en litres).
     pub eau: String,
+    /// Eau non potable, bue par qui a grand soif et n'a pas d'eau potable à portée : elle rend malade.
+    pub eau_douteuse: String,
     /// Médicaments : malades, chirurgie.
     pub medicaments: String,
     /// Matériel médical : chirurgie, blessures légères.
