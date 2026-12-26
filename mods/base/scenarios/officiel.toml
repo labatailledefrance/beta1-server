@@ -1102,6 +1102,13 @@ zone = "LAMB93"
 x = 103300.0
 y = 6848350.0
 
+# Télépilotes de la FOB (fob-ouessant.md) : leurs drones guettent les abords de l'île et suivent qui part vers Brest.
+[[scenario.formations]]
+formation = "equipe-telepilotes"
+zone = "LAMB93"
+x = 105270.0
+y = 6848660.0
+
 # Force d'invasion (G-06) : le corps de reconquête et les brigades d'appui, au mouillage
 # en mer d'Iroise, entre Brest et Ouessant, devant l'entrée du goulet. Chaque régiment de
 # l'organigramme du site est une formation du catalogue, à bord d'un navire, dans l'ordre où
@@ -2421,6 +2428,14 @@ rayon = 300.0
 # (D-06).
 stocks = { "f-34" = 60000.0, "batteries-et-piles" = 50.0, "aasm-hammer" = 24.0, "aasm-hammer-incendiaire" = 24.0, "obus-30x113" = 9000.0, "roquettes-68" = 440.0, "hellfire" = 32.0, "hot" = 16.0, "cartouche-7-62x51" = 40000.0 }
 
+# Dépôt avancé de la FOB (fob-ouessant.md) : le stock de la mairie d'Ouessant, la seule de métropole qui ne soit pas vide.
+# Posé sur elle, il s'ouvre et se ferme avec elle. Quantités : hypothèses (D-06).
+[[scenario.depots]]
+zone = "LAMB93"
+x = 102332.0
+y = 6847905.0
+rayon = 60.0
+stocks = { "rations-de-combat" = 5000.0, "eau-potable" = 20000.0, "materiel-medical" = 500.0, "medicaments" = 200.0, "sang-et-produits-sanguins" = 100.0, "cartouche-5-56x45" = 60000.0, "cartouche-7-62x51" = 40000.0, "f-34" = 20000.0, "gazole-routier" = 10000.0 }
 
 # Stocks partiels d'avant l'effondrement (G-06) : le serveur pose un dépôt sur chaque lieu
 # de la catégorie (lieux.bin de la publication), à reprendre. Quantités par lieu :
@@ -2437,6 +2452,20 @@ categorie = "raffineries"
 rayon = 300.0
 stocks = { "f-34" = 200000.0, "gazole-routier" = 300000.0, "essence" = 100000.0, "jet-a1" = 50000.0 }
 
+# Aéroports civils : du Jet A-1, dans toute leur emprise.
+[[scenario.stocks_lieux]]
+categorie = "aerien"
+lieu = "aeroport"
+rayon = 3000.0
+stocks = { "jet-a1" = 40000.0 }
+
+# Bases aériennes : ce qu'il faut pour y poser des avions et les faire repartir, dans toute leur emprise.
+[[scenario.stocks_lieux]]
+categorie = "aerien"
+lieu = "base-aerienne"
+rayon = 3000.0
+stocks = { "f-34" = 60000.0, "aasm-hammer" = 12.0, "cartouche-5-56x45" = 10000.0, "rations-de-combat" = 500.0, "eau-potable" = 3000.0, "pieces-detachees" = 300.0, "lubrifiants-et-liquides-techniques" = 50.0 }
+
 # Hôpitaux : médicaments, matériel médical, sang, et l'eau de quelques opérations.
 [[scenario.stocks_lieux]]
 categorie = "hopitaux"
@@ -2449,8 +2478,8 @@ categorie = "armement"
 rayon = 300.0
 stocks = { "acier" = 5000.0, "cuivre" = 1000.0, "explosifs" = 500.0, "gazole-routier" = 3000.0, "nitrocellulose-poudres-et-propergols" = 500.0, "plomb" = 1000.0, "produits-chimiques-et-electronique" = 1000.0 }
 
-# Mairies : un dépôt vide chacune, utilisable une fois reprise. C'est là que les colons d'une commune
-# prennent leurs vivres (A-15), et c'est elle que montre la vue contrôle.
+# Mairies : un dépôt vide chacune (sauf celle d'Ouessant, ci-dessus), utilisable une fois reprise. C'est là que les
+# colons d'une commune prennent leurs vivres (A-15), et c'est elle que montre la vue contrôle.
 [[scenario.stocks_lieux]]
 categorie = "mairies"
 rayon = 60.0
@@ -5760,6 +5789,7 @@ zone = "UTM40S"
 x = 337403.4
 y = 7641843.4
 membres = ["chef-de-groupe", "mitrailleur", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "mitrailleur", "fusilier"]
+regiment = "rpima-2"
 cap = 0.0
 
 [[scenario.groupes]]
@@ -5767,6 +5797,7 @@ zone = "UTM40S"
 x = 337433.4
 y = 7641843.4
 membres = ["chef-de-groupe", "mitrailleur", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "mitrailleur", "fusilier"]
+regiment = "rpima-2"
 cap = 0.0
 
 [[scenario.groupes]]
@@ -5774,6 +5805,7 @@ zone = "UTM40S"
 x = 337463.4
 y = 7641843.4
 membres = ["chef-de-groupe", "mitrailleur", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "mitrailleur", "fusilier"]
+regiment = "rpima-2"
 cap = 0.0
 
 [[scenario.groupes]]
@@ -5781,6 +5813,7 @@ zone = "UTM40S"
 x = 337403.4
 y = 7641883.4
 membres = ["griffon-vtt"]
+regiment = "rpima-2"
 cap = 0.0
 
 [[scenario.groupes]]
@@ -5788,6 +5821,7 @@ zone = "UTM40S"
 x = 337423.4
 y = 7641883.4
 membres = ["griffon-vtt"]
+regiment = "rpima-2"
 cap = 0.0
 
 [[scenario.groupes]]
@@ -5795,6 +5829,7 @@ zone = "UTM40S"
 x = 337443.4
 y = 7641883.4
 membres = ["pvp"]
+regiment = "rpima-2"
 cap = 0.0
 
 [[scenario.groupes]]
@@ -5802,6 +5837,7 @@ zone = "UTM40S"
 x = 337463.4
 y = 7641883.4
 membres = ["pvp"]
+regiment = "rpima-2"
 cap = 0.0
 
 [[scenario.groupes]]
@@ -5809,7 +5845,187 @@ zone = "UTM40S"
 x = 337483.4
 y = 7641883.4
 membres = ["vt4"]
+regiment = "rpima-2"
 cap = 0.0
+
+# --- Forces de souveraineté des Antilles, de Guyane et de Mayotte (G-06), restées sur leur territoire avec leurs
+# patrouilleurs : une compagnie ou une section par camp réel (emprises de la BD TOPO), ses véhicules légers et son dépôt. Effectifs, matériels
+# et stocks : hypothèses de jeu (D-06).
+
+# Fort-de-France, Fort Desaix : 33e RIMa. Coordonnées en UTM 20N (RGAF09).
+[[scenario.formations]]
+formation = "compagnie-infanterie"
+zone = "UTM20"
+x = 708440.0
+y = 1617335.0
+cap = 180.0
+regiment = "rima-33"
+
+[[scenario.groupes]]
+zone = "UTM20"
+x = 708380.0
+y = 1617180.0
+membres = ["vt4"]
+cap = 180.0
+regiment = "rima-33"
+
+[[scenario.groupes]]
+zone = "UTM20"
+x = 708400.0
+y = 1617180.0
+membres = ["vt4"]
+cap = 180.0
+regiment = "rima-33"
+
+[[scenario.groupes]]
+zone = "UTM20"
+x = 708420.0
+y = 1617180.0
+membres = ["pvp"]
+cap = 180.0
+regiment = "rima-33"
+
+[[scenario.depots]]
+zone = "UTM20"
+x = 708450.0
+y = 1617172.0
+rayon = 150.0
+stocks = { "f-34" = 20000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "rations-de-combat" = 4000.0, "eau-potable" = 20000.0, "medicaments" = 50.0, "materiel-medical" = 200.0 }
+
+# Baie-Mahault, camp de la Jaille : un détachement du 33e RIMa.
+[[scenario.formations]]
+formation = "section-infanterie"
+zone = "UTM20"
+x = 653920.0
+y = 1797855.0
+cap = 180.0
+regiment = "rima-33"
+
+[[scenario.groupes]]
+zone = "UTM20"
+x = 653860.0
+y = 1797820.0
+membres = ["vt4"]
+cap = 180.0
+regiment = "rima-33"
+
+[[scenario.depots]]
+zone = "UTM20"
+x = 653920.0
+y = 1797790.0
+rayon = 150.0
+stocks = { "f-34" = 10000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "rations-de-combat" = 1500.0, "eau-potable" = 8000.0, "medicaments" = 50.0, "materiel-medical" = 200.0 }
+
+# Cayenne, camp de la Madeleine : 9e RIMa. Coordonnées en UTM 22N (RGFG95).
+[[scenario.formations]]
+formation = "compagnie-infanterie"
+zone = "UTM22"
+x = 353116.0
+y = 543793.0
+cap = 0.0
+regiment = "rima-9"
+
+[[scenario.groupes]]
+zone = "UTM22"
+x = 353110.0
+y = 543740.0
+membres = ["vt4"]
+cap = 0.0
+regiment = "rima-9"
+
+[[scenario.groupes]]
+zone = "UTM22"
+x = 353125.0
+y = 543740.0
+membres = ["vt4"]
+cap = 0.0
+regiment = "rima-9"
+
+[[scenario.groupes]]
+zone = "UTM22"
+x = 353140.0
+y = 543740.0
+membres = ["pvp"]
+cap = 0.0
+regiment = "rima-9"
+
+[[scenario.depots]]
+zone = "UTM22"
+x = 353136.0
+y = 543729.0
+rayon = 150.0
+stocks = { "f-34" = 20000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "rations-de-combat" = 4000.0, "eau-potable" = 20000.0, "medicaments" = 50.0, "materiel-medical" = 200.0 }
+
+# Kourou : 3e REI, la Légion étrangère, qui garde aussi le centre spatial.
+[[scenario.formations]]
+formation = "compagnie-infanterie"
+zone = "UTM22"
+x = 317475.0
+y = 571820.0
+cap = 0.0
+regiment = "rei-3"
+
+[[scenario.groupes]]
+zone = "UTM22"
+x = 317600.0
+y = 571722.0
+membres = ["vt4"]
+cap = 0.0
+regiment = "rei-3"
+
+[[scenario.groupes]]
+zone = "UTM22"
+x = 317620.0
+y = 571722.0
+membres = ["vt4"]
+cap = 0.0
+regiment = "rei-3"
+
+[[scenario.depots]]
+zone = "UTM22"
+x = 317480.0
+y = 571754.0
+rayon = 150.0
+stocks = { "f-34" = 20000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "rations-de-combat" = 4000.0, "eau-potable" = 20000.0, "medicaments" = 50.0, "materiel-medical" = 200.0 }
+
+# Base aérienne 367, à l'aéroport de Cayenne : un Caracal, au bord de son dépôt.
+[[scenario.aeronefs]]
+zone = "UTM22"
+x = 347550.0
+y = 532693.0
+type = "caracal"
+cap = 80.0
+
+[[scenario.depots]]
+zone = "UTM22"
+x = 347500.0
+y = 532680.0
+rayon = 150.0
+stocks = { "f-34" = 60000.0, "cartouche-7-62x51" = 10000.0, "rations-de-combat" = 500.0, "eau-potable" = 3000.0, "medicaments" = 20.0, "materiel-medical" = 100.0 }
+
+# Mayotte, Dzaoudzi : 5e RE. Coordonnées en UTM 38S (RGM04).
+[[scenario.formations]]
+formation = "section-infanterie"
+zone = "UTM38S"
+x = 527814.0
+y = 8586826.0
+cap = 0.0
+regiment = "re-5"
+
+[[scenario.groupes]]
+zone = "UTM38S"
+x = 527886.0
+y = 8586798.0
+membres = ["vt4"]
+cap = 0.0
+regiment = "re-5"
+
+[[scenario.depots]]
+zone = "UTM38S"
+x = 527860.0
+y = 8586805.0
+rayon = 150.0
+stocks = { "f-34" = 10000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "rations-de-combat" = 1500.0, "eau-potable" = 8000.0, "medicaments" = 50.0, "materiel-medical" = 200.0 }
 
 # Groupe aérien du Charles de Gaulle : douze Rafale M sur son pont, six AASM chacun au départ.
 

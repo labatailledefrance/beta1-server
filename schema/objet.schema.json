@@ -546,6 +546,17 @@
             }
           ]
         },
+        "ejection": {
+          "description": "Sièges éjectables d'un avion ; absent : personne n'en réchappe s'il s'écrase.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Ejection"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "elingue": {
           "description": "Élingue d'un hélicoptère ; absente : il n'emporte pas de véhicule suspendu.",
           "anyOf": [
@@ -2452,6 +2463,39 @@
       "required": [
         "longueur",
         "rayon"
+      ]
+    },
+    "Ejection": {
+      "description": "Sièges éjectables d'un avion (`[aeronef.ejection]`) : à sec, son équipage le quitte et descend en parachute ; au sol, il\nest à récupérer. Valeurs publiques approchées, à vérifier (D-06).",
+      "type": "object",
+      "properties": {
+        "descente": {
+          "description": "Vitesse de descente sous voile (m/s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 30.0,
+          "minimum": 1.0
+        },
+        "equipage": {
+          "description": "Ceux qui s'éjectent (identifiants d'objets `unite`, à pied), quatre au plus.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hauteur": {
+          "description": "Hauteur sous laquelle ils quittent l'avion perdu (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10000.0,
+          "minimum": 50.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "equipage",
+        "hauteur",
+        "descente"
       ]
     },
     "ElementPlan": {
@@ -7372,8 +7416,16 @@
       "type": "object",
       "properties": {
         "categorie": {
-          "description": "Catégorie de lieux (nom de `beta1_common::lieux::CATEGORIES` : `militaire`, `raffineries`,\n`hopitaux`…), une fois par scénario.",
+          "description": "Catégorie de lieux (nom de `beta1_common::lieux::CATEGORIES` : `militaire`, `raffineries`,\n`hopitaux`…), une fois par scénario et par `lieu`.",
           "type": "string"
+        },
+        "lieu": {
+          "description": "Un seul type de lieu de cette catégorie (identifiant d'un objet `lieu`) ; absent : tous ses lieux, sauf ceux\nd'un type qui a ses propres stocks.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         },
         "rayon": {
           "description": "Rayon où l'on y puise (m).",

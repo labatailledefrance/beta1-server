@@ -77,7 +77,7 @@ pub use recettes::{Arrivages, Recette};
 pub use sante::{ParametresSante, RessourcesSante, Sante};
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
 pub use trains::{Train, Voiture};
-pub use transport::{Elingue, Heliportage, RavitailleurEnVol, Saut, SouteVehicules, Treuil};
+pub use transport::{Ejection, Elingue, Heliportage, RavitailleurEnVol, Saut, SouteVehicules, Treuil};
 pub use vehicules::{Blindage, Vehicule};
 pub use vue::VueDeNuit;
 
@@ -588,8 +588,12 @@ pub struct SnlePose {
 #[serde(deny_unknown_fields)]
 pub struct StocksLieux {
     /// Catégorie de lieux (nom de `beta1_common::lieux::CATEGORIES` : `militaire`, `raffineries`,
-    /// `hopitaux`…), une fois par scénario.
+    /// `hopitaux`…), une fois par scénario et par `lieu`.
     pub categorie: String,
+    /// Un seul type de lieu de cette catégorie (identifiant d'un objet `lieu`) ; absent : tous ses lieux, sauf ceux
+    /// d'un type qui a ses propres stocks.
+    #[serde(default)]
+    pub lieu: Option<String>,
     /// Rayon où l'on y puise (m).
     #[schemars(range(min = 0.0, max = 5000.0))]
     pub rayon: f64,
@@ -981,7 +985,7 @@ impl Scenario {
                     beta1_common::lieux::CATEGORIES
                 ));
             }
-            if self.stocks_lieux[..k].iter().any(|y| y.categorie == x.categorie) {
+            if self.stocks_lieux[..k].iter().any(|y| y.categorie == x.categorie && y.lieu == x.lieu) {
                 erreurs.push(format!("stocks_lieux[{k}] : catégorie « {} » deux fois", x.categorie));
             }
             borne(&format!("stocks_lieux[{k}].rayon"), x.rayon, 0.0, 5000.0, erreurs);
@@ -1431,6 +1435,9 @@ pub struct Aeronef {
     /// Saut de ses passagers en parachute (ordre Larguer) ; absent : ils ne sautent pas.
     #[serde(default)]
     pub saut: Option<Saut>,
+    /// Sièges éjectables d'un avion ; absent : personne n'en réchappe s'il s'écrase.
+    #[serde(default)]
+    pub ejection: Option<Ejection>,
     /// Treuil d'un hélicoptère ; absent : on n'y monte et on n'en descend que posé.
     #[serde(default)]
     pub treuil: Option<Treuil>,

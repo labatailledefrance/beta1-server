@@ -733,12 +733,20 @@ fn scenario_zone_inconnue() {
 
 #[test]
 fn stocks_des_lieux() {
-    // Mod base : mairies, bases militaires, dépôts pétroliers, usines et hôpitaux, catégories croissantes.
+    // Mod base : aéroports et bases aériennes, mairies, bases militaires, dépôts pétroliers, usines et hôpitaux, catégories
+    // croissantes.
     let c = charger(&mods_du_depot(), &["base"]).unwrap();
     let s = c.scenario("officiel").unwrap();
     let noms: Vec<_> =
         s.stocks_lieux.iter().map(|x| beta1_common::lieux::CATEGORIES[usize::from(x.categorie)]).collect();
-    assert_eq!(noms, ["mairies", "militaire", "raffineries", "armement", "hopitaux"]);
+    assert_eq!(noms, ["aerien", "aerien", "mairies", "militaire", "raffineries", "armement", "hopitaux"]);
+    // Du Jet A-1 aux aéroports civils, du F-34 aux bases aériennes.
+    let carburants = s.stocks_lieux[..2].iter().map(|x| {
+        let genre = x.genre.map_or("", |g| c.lieux()[usize::from(g)].id.as_str());
+        let a = |nom: &str| x.stocks.iter().any(|&(r, _)| Some(r) == c.id_ressource(nom));
+        (genre, a("jet-a1"), a("f-34"))
+    });
+    assert_eq!(carburants.collect::<Vec<_>>(), [("aeroport", true, false), ("base-aerienne", false, true)]);
     // Catégorie inconnue : refusée.
     let d = dossier();
     mod_valide(&d, "base", &[]);
@@ -746,6 +754,10 @@ fn stocks_des_lieux() {
     ecrire(&d, "base/scenarios/essai.toml", &format!("{SCENARIO}{lieux}"));
     ecrire(&d, "base/locales/fr/base.ftl", "zombie-ordinaire = Zombie\nscenario-essai = Essai\n");
     refuse(&d, &["base"], "stocks_lieux[0].categorie « casernes »");
+    // Un type de lieu qui n'est pas de cette catégorie.
+    let lieux = "\n[[scenario.stocks_lieux]]\ncategorie = \"aerien\"\nlieu = \"port\"\nrayon = 1.0\nstocks = {}\n";
+    ecrire(&d, "base/scenarios/essai.toml", &format!("{SCENARIO}{lieux}"));
+    refuse(&d, &["base"], "stocks_lieux[0].lieu « port »");
 }
 
 /// Le mod `base` montre la FOB et ses trois poches ; une poche mal écrite est refusée.
@@ -782,7 +794,10 @@ fn instruction_dans_un_camp() {
     assert!(camps.len() == 1 && camps[0].noms.len() >= 5 && camps[0].garnison == 10 && camps[0].unites.len() == 2);
     // Tout soldat à pied peut être formé pendant la partie.
     let formes: Vec<_> = c.formations().iter().filter(|f| f.instruction.is_some()).flat_map(|f| &f.membres).collect();
-    let mut soldats = c.unites().iter().enumerate().filter(|(_, u)| u.a_pied() && !u.civil);
+    // Un équipage éjecté est venu avec son avion : on ne le forme pas à terre.
+    let ejectes: Vec<_> = c.aeronefs().iter().filter_map(|a| a.ejection.as_ref()).flat_map(|e| &e.equipage).collect();
+    let ejecte = |k: usize| ejectes.iter().any(|x| usize::from(x.0) == k);
+    let mut soldats = c.unites().iter().enumerate().filter(|(k, u)| u.a_pied() && !u.civil && !ejecte(*k));
     let oublie = soldats.find(|(k, _)| !formes.iter().any(|x| usize::from(x.0) == *k)).map(|(_, u)| &u.id);
     assert_eq!(oublie, None, "ce métier ne s'apprend nulle part");
     let formation = |instruction: &str| {
@@ -827,6 +842,7 @@ fn types_de_lieux() {
         ("militaire", "3e RIMa", Some("base-militaire")),
         ("aerien", "Aéroport de Brest-Bretagne", Some("aeroport")),
         ("aerien", "Aérodrome d'Ouessant", Some("aerodrome")),
+        ("aerien", "Base aérienne 118 Mont-de-Marsan", Some("base-aerienne")),
         ("mairies", "Mairie de Brest", None),
     ] {
         let categorie = CATEGORIES.iter().position(|c| *c == categorie).unwrap() as u8;

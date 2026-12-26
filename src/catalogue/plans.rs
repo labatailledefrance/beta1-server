@@ -2,23 +2,32 @@
 //! élément empilé suit celui du dessous, et aucun n'en recouvre un autre : un plan posé sur un
 //! terrain libre l'est en entier.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
-use beta1_common::catalogue::{ElementPlan, IdConstruction, Plan, TypeConstruction};
+use beta1_common::catalogue::{ElementPlan, IdConstruction, Plan, TypeConstruction, cap_scenario};
 use beta1_common::emprise::{EMPILE, Emprise, genent};
 use beta1_common::geo::{Pos, TileId};
 
-use super::{Erreurs, cap_scenario, objets};
+use super::objets::{self, Objet};
+use super::{Erreurs, Lu};
 
-/// Compile le plan `id` du fichier `chemin` ; `constructions` : tous les types, triés par
-/// identifiant.
+/// Plans du catalogue, par identifiant ; `constructions` : tous les types, triés par identifiant.
 pub(super) fn compiler(
-    id: &str,
-    p: &objets::Plan,
+    objets: &BTreeMap<(&'static str, String), Lu>,
     constructions: &[TypeConstruction],
-    chemin: &Path,
     erreurs: &mut Erreurs,
-) -> Plan {
+) -> Vec<Plan> {
+    let mut plans = Vec::new();
+    for ((_, id), lu) in objets {
+        let Objet::Plan(p) = &lu.objet else { continue };
+        plans.push(plan(id, p, constructions, &lu.chemin, erreurs));
+    }
+    plans
+}
+
+/// Compile le plan `id` du fichier `chemin`.
+fn plan(id: &str, p: &objets::Plan, constructions: &[TypeConstruction], chemin: &Path, erreurs: &mut Erreurs) -> Plan {
     // Éléments gardés et leur emprise, le pivot à l'origine.
     let mut faits: Vec<(ElementPlan, Emprise)> = Vec::with_capacity(p.constructions.len());
     for (k, e) in p.constructions.iter().enumerate() {

@@ -31,6 +31,7 @@ unite-specialiste-incendiaire = Spécialiste incendiaire
 unite-infirmier = Infirmier
 unite-operateur-radio-jtac = Opérateur radio / JTAC
 unite-telepilote = Télépilote
+unite-pilote = Pilote
 unite-ouvrier = Ouvrier
 unite-milicien = Milicien
 unite-forces-speciales = Forces spéciales
@@ -316,6 +317,12 @@ regiment-rt-40 = 40e RT
 regiment-rt-41 = 41e RT
 regiment-rt-48 = 48e RT
 regiment-rt-53 = 53e RT
+# Forces de souveraineté.
+regiment-rima-33 = 33e RIMa
+regiment-rima-9 = 9e RIMa
+regiment-rei-3 = 3e REI
+regiment-rpima-2 = 2e RPIMa
+regiment-re-5 = 5e RE
 
 # Modèles de formation (D-01).
 formation-groupe-de-combat = Groupe de combat
@@ -416,7 +423,8 @@ lieu-base-navale = Base navale
 lieu-grand-port = Grand port
 lieu-port = Port
 lieu-gare = Gare
-lieu-aeroport = Aéroport ou base aérienne
+lieu-aeroport = Aéroport
+lieu-base-aerienne = Base aérienne
 lieu-aerodrome = Aérodrome
 lieu-hopital = Hôpital
 lieu-raffinerie = Dépôt pétrolier

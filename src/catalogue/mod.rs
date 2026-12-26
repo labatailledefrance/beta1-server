@@ -122,6 +122,7 @@ impl fmt::Display for Erreurs {
 
 impl std::error::Error for Erreurs {}
 
+use beta1_common::catalogue::VueDeNuit;
 pub use beta1_common::catalogue::{
     AeronefInitial, ArmeDeBord, Categorie, Charge, ChargePont, ClasseItineraire, ConstructionInitiale, DepotInitial,
     Dotation, Echelon, Eclats, Ecopage, ElementFormation, ElementPlan, Emballages, Emplacement, Extinction,
@@ -132,7 +133,6 @@ pub use beta1_common::catalogue::{
     TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeFormation, TypeNavire,
     TypeOuvrage, TypeRessource, TypeTrain, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
 };
-use beta1_common::catalogue::{VueDeNuit, cap_scenario};
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
 /// l'identique) : ressource Bevy, en lecture seule pendant la partie.
@@ -278,13 +278,9 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     if constructions.len() > u16::MAX as usize {
         erreurs.ajouter(racine, "plus de 65 535 types de constructions");
     }
-    aeronefs::rattacher_plateformes(&objets, &constructions, &mut aeronefs, &mut erreurs);
+    aeronefs::rattacher(&objets, (&constructions, &unites), &mut aeronefs, &mut erreurs);
     // Plans : leurs éléments renvoient aux constructions.
-    let mut plans = Vec::new();
-    for ((_, id), lu) in &objets {
-        let Objet::Plan(p) = &lu.objet else { continue };
-        plans.push(plans::compiler(id, p, &constructions, &lu.chemin, &mut erreurs));
-    }
+    let plans = plans::compiler(&objets, &constructions, &mut erreurs);
     let formations = compiler_formations(&objets, &unites, &mut erreurs);
     let (recettes, lieux) = lieux::compiler(&objets, (&unites, &regiments, &ressources), &mut erreurs);
     let sante = compiler_sante(&objets, &ressources, racine, &mut erreurs);
@@ -296,124 +292,20 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     // Les scénarios renvoient aux zombies et aux unités : après eux.
     for ((_, id), lu) in &objets {
         if let Objet::Scenario(s) = &lu.objet {
-            let ids: Vec<&str> = zombies.iter().map(|z| z.id.as_str()).collect();
-            let Ok(z) = ids.binary_search(&s.type_zombie.as_str()) else {
+            let Ok(z) = zombies.binary_search_by(|z: &TypeZombie| z.id.as_str().cmp(&s.type_zombie)) else {
                 erreurs.ajouter(&lu.chemin, format!("type_zombie « {} » : aucun zombie de ce nom", s.type_zombie));
                 continue;
             };
             // Navires d'abord : les groupes à bord renvoient à leur nom.
             let (flotte, noms) = flotte::compiler(s, &navires, &ressources, &lu.chemin, &mut erreurs);
-            let mut groupes = Vec::new();
-            for (k, g) in s.groupes.iter().enumerate() {
-                let champ = format!("groupes[{k}]");
-                let regiment =
-                    g.regiment.as_ref().and_then(|r| id_regiment(&regiments, r, &champ, &lu.chemin, &mut erreurs));
-                let mut membres = Vec::new();
-                for m in &g.membres {
-                    match unites.binary_search_by(|u| u.id.as_str().cmp(m)) {
-                        Ok(i) => membres.push(IdUnite(i as u16)),
-                        Err(_) => erreurs.ajouter(&lu.chemin, format!("groupes[{k}] : aucune unité « {m} »")),
-                    }
-                }
-                let navire = a_bord(g.a_bord.as_deref(), &noms, &champ, &lu.chemin, &mut erreurs);
-                // À bord : la position du navire.
-                let pos = match navire {
-                    Some(p) => flotte[usize::from(p)].position,
-                    None => position(g.zone, g.x, g.y),
-                };
-                groupes.push(GroupeInitial {
-                    position: pos,
-                    cap: cap_scenario(g.cap),
-                    membres,
-                    rayon_degage: g.rayon_degage as f32,
-                    regiment,
-                    navire,
-                });
-            }
-            let mut posees_formations = Vec::with_capacity(s.formations.len());
-            for (k, f) in s.formations.iter().enumerate() {
-                let Ok(i) = formations.binary_search_by(|x| x.id.as_str().cmp(&f.formation)) else {
-                    erreurs.ajouter(&lu.chemin, format!("formations[{k}] : aucune formation « {} »", f.formation));
-                    continue;
-                };
-                let champ = format!("formations[{k}]");
-                let regiment =
-                    f.regiment.as_ref().and_then(|r| id_regiment(&regiments, r, &champ, &lu.chemin, &mut erreurs));
-                let navire = a_bord(f.a_bord.as_deref(), &noms, &champ, &lu.chemin, &mut erreurs);
-                let pos = match navire {
-                    Some(p) => flotte[usize::from(p)].position,
-                    None => position(f.zone, f.x, f.y),
-                };
-                posees_formations.push(FormationInitiale {
-                    modele: IdFormation(i as u16),
-                    position: pos,
-                    cap: cap_scenario(f.cap),
-                    rayon_degage: f.rayon_degage as f32,
-                    regiment,
-                    navire,
-                });
-            }
+            let a_bord = scenario::ABord { regiments: &regiments, flotte: &flotte, noms: &noms, chemin: &lu.chemin };
+            let groupes = a_bord.groupes(s, &unites, &mut erreurs);
+            let posees_formations = a_bord.formations(s, &formations, &mut erreurs);
             for e in flotte::surcharges(&flotte, &noms, &groupes, &posees_formations, &navires, &unites, &formations) {
                 erreurs.ajouter(&lu.chemin, e);
             }
-            let mut places = Vec::new();
-            for (k, a) in s.aeronefs.iter().enumerate() {
-                match aeronefs.binary_search_by(|t| t.id.as_str().cmp(&a.genre)) {
-                    Ok(i) => {
-                        let champ = format!("aeronefs[{k}].cargaison");
-                        let cargaison =
-                            scenario::quantites((&ressources, &lu.chemin), &a.cargaison, &champ, &mut erreurs);
-                        let t = &aeronefs[i];
-                        let chargement = match &a.chargement {
-                            None => Some(0),
-                            Some(c) => t.chargements.iter().position(|x| x.id == *c).map(|k| k as u8),
-                        };
-                        let Some(chargement) = chargement else {
-                            let m =
-                                format!("aeronefs[{k}] : « {} » n'a pas de chargement « {:?} »", a.genre, a.chargement);
-                            erreurs.ajouter(&lu.chemin, m);
-                            continue;
-                        };
-                        // Sur un pont : un navire nommé, qui en a un, et qui accueille les avions
-                        // s'il en est un (embarqué).
-                        let pont = match &a.pont {
-                            None => None,
-                            Some(nom) => {
-                                let p = porteur(nom, &noms);
-                                let genre = p.map(|p| flotte[usize::from(p)].genre);
-                                let pont = genre.and_then(|g| navires[g.0 as usize].pont.as_ref());
-                                let accueille = pont.is_some_and(|x| match &t.voilure_fixe {
-                                    None => true,
-                                    Some(f) => f.embarque && x.avions,
-                                });
-                                if !accueille {
-                                    let m = format!(
-                                        "aeronefs[{k}] : pas de pont d'envol pour « {} » sur « {nom} »",
-                                        a.genre
-                                    );
-                                    erreurs.ajouter(&lu.chemin, m);
-                                    continue;
-                                }
-                                p
-                            }
-                        };
-                        let position = match pont {
-                            Some(p) => flotte[usize::from(p)].position,
-                            None => position(a.zone, a.x, a.y),
-                        };
-                        places.push(AeronefInitial {
-                            genre: IdAeronef(i as u16),
-                            position,
-                            cap: cap_scenario(a.cap),
-                            carburant: a.carburant as f32,
-                            cargaison,
-                            chargement,
-                            pont,
-                        })
-                    }
-                    Err(_) => erreurs.ajouter(&lu.chemin, format!("aeronefs[{k}] : aucun aéronef « {} »", a.genre)),
-                }
-            }
+            let places =
+                aeronefs::poser(s, (&aeronefs, &navires, &ressources), (&flotte, &noms), &lu.chemin, &mut erreurs);
             let mut sc = compiler_scenario(id, s, IdZombie(z as u16), groupes);
             sc.formations = posees_formations;
             sc.aeronefs = places;
@@ -422,6 +314,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
                 ressources: &ressources,
                 constructions: &constructions,
                 bombes: &bombes,
+                lieux: &lieux,
                 chemin: &lu.chemin,
             };
             scenario::completer(&mut sc, s, &nommes, &mut erreurs);

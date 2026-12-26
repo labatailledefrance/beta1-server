@@ -127,6 +127,51 @@ fn un_lieu_sans_type_est_libre() {
     assert!(a.world().resource::<Garnisons>().nombres.is_empty());
 }
 
+/// Un dépôt que le scénario pose sur une mairie en est le stock (la FOB d'Ouessant) ; plus loin, il reste le sien.
+#[test]
+fn un_depot_pose_sur_la_mairie_est_son_stock() {
+    let depot = |x: f64, rations: f32| {
+        format!(
+            "[[scenario.depots]]\nzone = \"LAMB93\"\nx = {x:.1}\ny = 6837500.0\nrayon = 50.0\n\
+             stocks = {{ \"rations-de-combat\" = {rations:.1} }}\n"
+        )
+    };
+    let scenario = format!(
+        "[scenario]\ngraine = 2030\ndensite_zombies = 0.0\ntype_zombie = \"ordinaire\"\nzones_peuplees = []\n\
+         tiles_actives = [{{ zone = \"LAMB93\", x = [146, 146], y = [6837, 6837] }}]\n\
+         [[scenario.stocks_lieux]]\ncategorie = \"mairies\"\nrayon = 60.0\nstocks = {{}}\n{}{}",
+        depot(146_540.0, 300.0),
+        depot(146_700.0, 20.0),
+    );
+    let mut a = monde_de("mairies", commun::avec_scenario("essai-mairie", &scenario), 1);
+    let mut q = a.world_mut().query::<&Depot>();
+    let mut depots: Vec<&Depot> = q.iter(a.world()).collect();
+    depots.sort_unstable_by_key(|d| d.numero);
+    let vus: Vec<_> = depots.iter().map(|d| (d.numero, d.lieu, d.mairie, d.libre, d.stocks[0].1)).collect();
+    assert_eq!(vus, [(0, None, false, true, 20.0), (1, Some(0), true, true, 300.0)], "reprise, sans zombie");
+    assert_eq!(depots[1].pos, LIEU);
+}
+
+/// Des stocks pour un seul type de lieu ne vont qu'à lui ; les autres de sa catégorie gardent les leurs.
+#[test]
+fn des_stocks_pour_un_type_de_lieu() {
+    let scenario = "[scenario]\ngraine = 2030\ndensite_zombies = 0.0\ntype_zombie = \"ordinaire\"\nzones_peuplees = []\n\
+                    tiles_actives = [{ zone = \"LAMB93\", x = [146, 146], y = [6837, 6837] }]\n\
+                    [[scenario.stocks_lieux]]\ncategorie = \"aerien\"\nlieu = \"aeroport\"\nrayon = 3000.0\n\
+                    stocks = { \"jet-a1\" = 40.0 }\n\
+                    [[scenario.stocks_lieux]]\ncategorie = \"aerien\"\nrayon = 300.0\nstocks = { \"f-34\" = 20.0 }\n";
+    let publication = commun::ouvrir(&[&[T]]);
+    let noms = [("Aéroport de Brest-Bretagne", LIEU), ("Base aérienne 118", LIEU.offset([100.0, 0.0]))];
+    commun::ecrire_lieux(&publication.racine, "aerien", &noms);
+    let c = commun::avec_scenario("essai-aeroport", scenario);
+    let mut a = app::app(Monde::new(c, Some(publication), "officiel").unwrap(), 1, false);
+    app::avancer_de(&mut a, 2);
+    let mut q = a.world_mut().query::<&Depot>();
+    let mut vus: Vec<_> = q.iter(a.world()).map(|d| (d.lieu, d.rayon, d.stocks.len(), d.stocks[0].1)).collect();
+    vus.sort_unstable_by_key(|x| x.0);
+    assert_eq!(vus, [(Some(0), 3000.0, 1, 40.0), (Some(1), 300.0, 1, 20.0)]);
+}
+
 /// Un hôpital opère autant de blessés que ses soignants en suivent, et personne sans garnison, sans eux ou
 /// sans courant : la carte n'a pas de communes, il n'a que ses groupes électrogènes.
 #[test]

@@ -1,8 +1,8 @@
 #:schema ../../../schema/objet.schema.json
-# Aéroport ou base aérienne (LOCATIONS, bases aériennes) : sans sa garnison, aucun avion n'est envoyé s'y poser.
+# Aéroport civil (LOCATIONS, bases aériennes) : sans sa garnison, aucun avion n'est envoyé s'y poser.
 [lieu]
 categorie = "aerien"
-noms = ["aéroport", "base aérienne", "aéronautique navale", "aérodrome militaire"]
+noms = ["aéroport"]
 # Toutes les pistes d'un grand aéroport : hypothèse (D-06).
 rayon = 3000.0
 garnison = 100

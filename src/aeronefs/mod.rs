@@ -458,7 +458,8 @@ pub(crate) fn tiles_demandees(v: &Vol, o: &OrdreVol, pont: bool, arme: bool, vou
 
 /// Case où se poser la plus proche de `centre` (spirale carrée, ordre fixe) : un
 /// carré de 18 m praticable à pied, sans eau ni bâti, dans la tile, à
-/// [`ECART_POSER`] au moins des places `prises`.
+/// [`ECART_POSER`] au moins des places `prises` ; hors de l'estran, que la mer
+/// recouvrira, sauf s'il n'y a que lui à portée.
 pub fn case_libre(terrain: &Terrain, centre: Pos, prises: &[Pos]) -> Option<Pos> {
     let k = case(centre.local)?;
     let (i0, j0) = ((k % GRID) as i32, (k / GRID) as i32);
@@ -474,6 +475,13 @@ pub fn case_libre(terrain: &Terrain, centre: Pos, prises: &[Pos]) -> Option<Pos>
             })
         })
     };
+    let au_sec = |i: i32, j: i32| {
+        [(-1, -1), (1, -1), (-1, 1), (1, 1)].iter().all(|(di, dj)| {
+            let (i, j) = ((i + di * DEGAGEMENT) as usize, (j + dj * DEGAGEMENT) as usize);
+            terrain.altitude_estran(j * GRID + i).is_none()
+        })
+    };
+    let mut sur_l_estran = None;
     for r in 0..=RAYON_POSER {
         for (di, dj) in anneau(r) {
             let (i, j) = (i0 + di, j0 + dj);
@@ -482,12 +490,16 @@ pub fn case_libre(terrain: &Terrain, centre: Pos, prises: &[Pos]) -> Option<Pos>
             }
             let local = [(i as f32 + 0.5) * CASE - 500.0, (j as f32 + 0.5) * CASE - 500.0];
             let p = Pos { tile: centre.tile, local };
-            if prises.iter().all(|q| q.distance(p) >= ECART_POSER) {
+            if prises.iter().any(|q| q.distance(p) < ECART_POSER) {
+                continue;
+            }
+            if au_sec(i, j) {
                 return Some(p);
             }
+            sur_l_estran.get_or_insert(p);
         }
     }
-    None
+    sur_l_estran
 }
 
 /// L'aéronef `a` du scénario, du type `t`, posé comme le dit `vol`, prend le numéro `numero` : plein et armé comme prévu,

@@ -25,6 +25,12 @@ modele = "rafale-c"
 # Perche de ravitaillement en vol.
 perche = true
 
+# Sièges éjectables : à sec, l'équipage quitte l'avion à cette hauteur (m) et descend sous voile (m/s) (hypothèses, D-06).
+[aeronef.ejection]
+equipage = ["pilote"]
+hauteur = 1000.0
+descente = 7.0
+
 [aeronef.voilure_fixe]
 # Rotation et approche.
 vitesse_min = 260.0
