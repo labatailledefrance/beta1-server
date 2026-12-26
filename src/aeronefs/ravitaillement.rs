@@ -97,7 +97,9 @@ fn deroutable(t: &TypeAeronef, v: &Vol, o: &OrdreVol, avion: Option<&Avion>) -> 
         OrdreVol::Patrouiller { .. } | OrdreVol::Tenir => true,
         OrdreVol::Frapper { .. } => !avion.and_then(|a| a.frappe.as_ref()).is_some_and(|f| f.sur_axe),
         OrdreVol::Poser { but } => v.pos.distance(*but) > PRES_DU_BUT,
-        OrdreVol::Debarquer | OrdreVol::Apponter { .. } | OrdreVol::Larguer { .. } => false,
+        OrdreVol::Debarquer | OrdreVol::Apponter { .. } | OrdreVol::Larguer { .. } | OrdreVol::Treuiller { .. } => {
+            false
+        }
     };
     t.perche && v.en_l_air() && libre
 }

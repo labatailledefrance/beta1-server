@@ -3,7 +3,8 @@
 //! À pied, on monte au plus près de l'appareil, dans la limite des places. Un avion de transport qui a une soute à
 //! **véhicules** (`soute` au catalogue) les prend par la rampe, l'un derrière l'autre, avec ceux qu'ils portent, tant que
 //! leur masse et leur gabarit y tiennent ; le plancher qu'ils prennent, les passagers à pied ne l'ont plus. Il porte des
-//! véhicules ou du fret, pas les deux.
+//! véhicules ou du fret, pas les deux. Un hélicoptère qui a une **élingue** en accroche un seul sous lui, et l'un des
+//! passagers à pied à la fois au **treuil** ([`super::treuil`]).
 //!
 //! L'ordre Débarquer fait descendre tout le monde : à pied sur son flanc gauche, les véhicules derrière la rampe.
 
@@ -18,7 +19,9 @@ use beta1_common::protocol::{Consigne, PhaseVol};
 use super::fret::MissionFret;
 use super::navette::NavetteLargage;
 use super::pont::SurPont;
+use super::treuil::{self, Treuillage};
 use super::{Aeronef, Debarque, DemandeEmbarquement, Embarque, OrdreVol, PORTEE_EMBARQUEMENT, Vol};
+use crate::app::Tick;
 use crate::catalogue::{Catalogue, TypeAeronef};
 use crate::logistique::{Cargaison, VIDE};
 use crate::navires::{Navire, Transborde};
@@ -65,7 +68,9 @@ impl Soute {
         let entre = |v: &Motorisation| {
             t.soute.is_some_and(|s| s.accueille(dedans(), v)) && self.a_pied.len() <= places(prise + v.longueur)
         };
-        motorisation(genre).map_or(self.a_pied.len() < places(prise), entre)
+        // À l'élingue : un seul, qui ne prend pas de place à bord.
+        let suspendu = |v: &Motorisation| t.elingue.is_some_and(|e| self.vehicules.is_empty() && v.masse <= e.masse);
+        motorisation(genre).map_or(self.a_pied.len() < places(prise), |v| entre(v) || suspendu(v))
     }
 }
 
@@ -78,10 +83,18 @@ fn flanc(v: &Vol) -> Pos {
 /// d'être dételé ; aucun ne monte dans un avion chargé de fret, ou qui va en charger.
 #[allow(clippy::type_complexity)]
 pub(super) fn embarquer(
-    (catalogue, attelages): (Res<Catalogue>, Res<Attelages>),
+    (tick, catalogue, attelages): (Res<Tick>, Res<Catalogue>, Res<Attelages>),
     mut lues: MessageReader<DemandeEmbarquement>,
     au_sol: Query<&Unite, With<Mobile>>,
-    mut aeronefs: Query<(&Aeronef, &Vol, &mut Soute, Option<&Cargaison>, &MissionFret, &NavetteLargage)>,
+    mut aeronefs: Query<(
+        &Aeronef,
+        &Vol,
+        &mut Soute,
+        Option<&Cargaison>,
+        &MissionFret,
+        &NavetteLargage,
+        &mut Treuillage,
+    )>,
     mut embarques: MessageWriter<Embarque>,
 ) {
     let mut demandes: Vec<DemandeEmbarquement> = lues.read().copied().collect();
@@ -98,7 +111,7 @@ pub(super) fn embarquer(
     let index: BTreeMap<u32, usize> = liste.iter().enumerate().map(|(k, (a, ..))| (a.numero, k)).collect();
     for d in demandes {
         let (Some(&k), Some(&genre)) = (index.get(&d.vehicule), genres.get(&d.unite)) else { continue };
-        let (a, vol, soute, cargaison, mission, navette) = &mut liste[k];
+        let (a, vol, soute, cargaison, mission, navette, travail) = &mut liste[k];
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
         let vehicule = catalogue.est_vehicule(genre);
         // Un véhicule, de sa place dans la file derrière la rampe.
@@ -108,12 +121,16 @@ pub(super) fn embarquer(
                 || navette.0.is_some()
                 || cargaison.is_some_and(|c| c.lots.iter().any(|(_, q)| *q > VIDE))
         };
-        if vol.phase != PhaseVol::Pose
-            || vol.pos.distance(d.pos) > portee
+        let pose = vol.phase == PhaseVol::Pose;
+        if vol.pos.distance(d.pos) > portee
             || soute.tous().any(|n| n == d.unite)
             || !soute.accueille(&catalogue, t, genre)
-            || vehicule && (fret() || attele(d.unite))
+            || vehicule && (!pose || fret() || attele(d.unite))
         {
+            continue;
+        }
+        // Au treuil, un par un, chacun son tour.
+        if !pose && !treuil::monter(t, vol, travail, tick.0) {
             continue;
         }
         if vehicule {

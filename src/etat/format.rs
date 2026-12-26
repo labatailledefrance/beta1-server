@@ -442,6 +442,7 @@ impl Sauver for PhaseVol {
             4 => PhaseVol::Panne,
             5 => PhaseVol::Roulage,
             6 => PhaseVol::Taxi,
+            7 => PhaseVol::Treuil,
             _ => return Err(Invalid),
         })
     }

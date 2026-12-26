@@ -39,13 +39,19 @@ impl Greve<'_, '_, '_> {
         Some((t, case(p.local)?))
     }
 
-    /// Cases à moins de `portee` de l'étrave qu'on peut fouler, la plus proche d'abord.
-    fn decouvertes(&self, etrave: Pos, cap: f32, portee: f32) -> impl Iterator<Item = (Pos, &Terrain, usize)> {
-        let devant = etrave.offset([cap.cos() * DEVANT, cap.sin() * DEVANT]).normalized();
+    /// Cases à moins de `portee` de l'étrave qu'on peut fouler, la plus proche du point à `avance` mètres devant elle
+    /// d'abord.
+    fn decouvertes(
+        &self,
+        etrave: Pos,
+        (cap, avance): (f32, f32),
+        portee: f32,
+    ) -> impl Iterator<Item = (Pos, &Terrain, usize)> {
+        let devant = etrave.offset([cap.cos() * avance, cap.sin() * avance]).normalized();
         // Centre de la case de `devant` : toutes les places sont des centres de case.
         let centre = |x: f32| ((x + 500.0) / CASE).floor() * CASE - 500.0 + CASE / 2.0;
         let o = Pos { tile: devant.tile, local: [centre(devant.local[0]), centre(devant.local[1])] };
-        let rayon = ((portee + DEVANT) / CASE) as i32;
+        let rayon = ((portee + avance) / CASE) as i32;
         beta1_common::formation::cases(cap_octet(cap), rayon).into_iter().filter_map(move |(i, j)| {
             let p = o.offset([i as f32 * CASE, j as f32 * CASE]).normalized();
             if p.distance(etrave) > portee {
@@ -60,7 +66,7 @@ impl Greve<'_, '_, '_> {
     /// `pris` : ce qui est déjà au sol autour (position, véhicule).
     pub fn places(&self, etrave: Pos, cap: f32, unites: &[(u32, bool)], pris: &[(Pos, bool)]) -> Vec<(u32, Pos)> {
         let ecart = |a: bool, b: bool| if a || b { ECART_VEHICULE } else { ECART_FANTASSIN };
-        let cases: Vec<Pos> = self.decouvertes(etrave, cap, PORTEE_DEBARQUEMENT).map(|(p, ..)| p).collect();
+        let cases: Vec<Pos> = self.decouvertes(etrave, (cap, DEVANT), PORTEE_DEBARQUEMENT).map(|(p, ..)| p).collect();
         let mut occupees: Vec<(Pos, bool)> =
             pris.iter().copied().filter(|(p, _)| p.distance(etrave) <= PORTEE_DEBARQUEMENT + ECART_VEHICULE).collect();
         let mut places = Vec::with_capacity(unites.len());
@@ -77,11 +83,18 @@ impl Greve<'_, '_, '_> {
         places
     }
 
+    /// Où poser le véhicule suspendu sous `crochet` (D-03) : la case libre la plus proche, à son écart de ce qui est
+    /// `pris`.
+    pub fn place_sous(&self, crochet: Pos, cap: f32, pris: &[(Pos, bool)]) -> Option<Pos> {
+        let libre = |p: &Pos| pris.iter().all(|(q, _)| p.distance(*q) >= ECART_VEHICULE - 0.01);
+        self.decouvertes(crochet, (cap, 0.0), PORTEE_DEBARQUEMENT).map(|(p, ..)| p).find(libre)
+    }
+
     /// Où poser des stocks débarqués : la terre ferme la plus proche, hors de l'estran (la marée
     /// n'y vient pas), à moins de [`PORTEE_STOCKS`] ; à défaut, la case découverte la plus proche.
     pub fn place_stocks(&self, etrave: Pos, cap: f32) -> Option<Pos> {
         let mut estran_proche = None;
-        for (p, t, k) in self.decouvertes(etrave, cap, PORTEE_STOCKS) {
+        for (p, t, k) in self.decouvertes(etrave, (cap, DEVANT), PORTEE_STOCKS) {
             if t.altitude_estran(k).is_none() {
                 return Some(p);
             }

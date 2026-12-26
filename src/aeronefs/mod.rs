@@ -11,7 +11,7 @@
 //! à bord quitte le sol (le plugin des unités lui retire sa position), et
 //! l'aéronef la compte dans sa [`Soute`] ; au débarquement, elle redescend sur
 //! une case praticable à côté de lui. Les deux plugins s'échangent des
-//! messages ([`DemandeEmbarquement`], [`Embarque`], [`Debarque`], [`Perdue`]),
+//! messages ([`DemandeEmbarquement`], [`Embarque`], [`Debarque`], [`ParLeToit`], [`Perdue`]),
 //! chacun n'écrit que ses composants. La suite des numéros est commune aux
 //! unités et aux aéronefs : un ordre les désigne de la même façon.
 //!
@@ -37,7 +37,8 @@
 //! aéronef **armé** (mitrailleuses de sabord) tire seul, comme une unité
 //! ([`crate::unites::Feu`], écrit par le combat) : en vol stationnaire ou en patrouille, il
 //! active les tiles qu'il survole, pour y trouver des cibles. Celui qui porte des roquettes ou des
-//! missiles les tire sur ordre, le long d'un axe ([`passe`]).
+//! missiles les tire sur ordre, le long d'un axe ([`passe`]). Sans place où se poser, ou au-dessus d'un bâtiment, il fait
+//! monter et descendre au **treuil** ; il emporte un véhicule léger sous **élingue** ([`treuil`]).
 //!
 //! Un **avion de transport** prend des véhicules en soute ([`soute`]), porte du fret (mission,
 //! [`navette`]) et le largue, ou fait sauter ses passagers ([`saut`]) ; un ravitailleur donne du
@@ -56,6 +57,7 @@ pub mod ravitaillement;
 mod repli;
 pub mod saut;
 pub mod soute;
+pub mod treuil;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -84,6 +86,8 @@ use pont::{Appontage, SurPont, ponts};
 use ravitaillement::EnRavitaillement;
 use saut::Sauteurs;
 pub use soute::Soute;
+pub use treuil::ParLeToit;
+use treuil::Treuillage;
 
 /// Période de l'activation des tiles par la reconnaissance d'un drone (ticks) : 1 s.
 const RECONNAISSANCE: u64 = crate::app::secondes(1);
@@ -152,7 +156,7 @@ impl Vol {
 
     /// Il vole : ni posé, ni au roulage, ni en panne.
     pub fn en_l_air(&self) -> bool {
-        matches!(self.phase, PhaseVol::Montee | PhaseVol::Croisiere | PhaseVol::Descente)
+        matches!(self.phase, PhaseVol::Montee | PhaseVol::Croisiere | PhaseVol::Descente | PhaseVol::Treuil)
     }
 }
 
@@ -222,6 +226,13 @@ pub enum OrdreVol {
     Apponter {
         /// Numéro du navire.
         navire: u32,
+    },
+    /// Se tenir au treuil au-dessus de ce point, ou de ce bâtiment ([`treuil`]).
+    Treuiller {
+        /// Point demandé ; pour un bâtiment, l'aplomb de sa porte, connu quand sa tile est active.
+        but: Pos,
+        /// Bâtiment de la tile du point.
+        toit: Option<u64>,
     },
     /// Patrouiller ce circuit, à partir de ce point (paramètre) : plusieurs aéronefs
     /// d'un même ordre s'y espacent.
@@ -331,6 +342,7 @@ impl Plugin for AeronefsPlugin {
             .inscrire_composant::<Aeronef, pont::SurPont>("aeronefs.pont")
             .inscrire_composant::<Aeronef, navette::NavetteLargage>("aeronefs.navette")
             .inscrire_composant::<Aeronef, Passe>("aeronefs.passe")
+            .inscrire_composant::<Aeronef, Treuillage>("aeronefs.treuil")
             .inscrire_composant::<Aeronef, Feu>("aeronefs.feu")
             .inscrire_ressource::<AeronefsEnAttente>("aeronefs.attente")
             .inscrire_ressource::<EnRavitaillement>("aeronefs.ravitaillement");
@@ -341,6 +353,7 @@ impl Plugin for AeronefsPlugin {
             .add_message::<DemandeEmbarquement>()
             .add_message::<Embarque>()
             .add_message::<Debarque>()
+            .add_message::<ParLeToit>()
             .add_message::<Perdue>()
             .add_message::<BruitRotor>()
             .add_systems(
@@ -392,6 +405,8 @@ impl Plugin for AeronefsPlugin {
                     soute::embarquer,
                     soute::debarquer,
                     soute::debarquer_un,
+                    treuil::descendre_seuls,
+                    treuil::descendre,
                     demander_plein,
                     changer_chargement,
                     demander_bombes,
@@ -416,14 +431,13 @@ pub fn tiles_des_aeronefs(aeronefs: &[AeronefInitial]) -> Vec<TileId> {
 /// long de l'axe d'une frappe ou d'un largage ; jamais celles qu'il survole, sauf s'il est armé
 /// et y reste (vol stationnaire, patrouille). `pont` : sur un navire, il n'en demande pas.
 pub(crate) fn tiles_demandees(v: &Vol, o: &OrdreVol, pont: bool, arme: bool, voulues: &mut BTreeSet<TileId>) {
-    let au_sol =
-        matches!(v.phase, PhaseVol::Pose | PhaseVol::Roulage | PhaseVol::Taxi | PhaseVol::Descente | PhaseVol::Panne);
+    let au_sol = !matches!(v.phase, PhaseVol::Montee | PhaseVol::Croisiere);
     let chasse = arme && matches!(o, OrdreVol::Tenir | OrdreVol::Patrouiller { .. });
     if au_sol && !pont || chasse && v.phase == PhaseVol::Croisiere {
         voulues.extend(autour(v.pos.tile));
     }
     match *o {
-        OrdreVol::Poser { but } => voulues.extend(autour(but.tile)),
+        OrdreVol::Poser { but } | OrdreVol::Treuiller { but, .. } => voulues.extend(autour(but.tile)),
         OrdreVol::Frapper { de, a } | OrdreVol::Larguer { de, a, .. } => {
             let d = de.vector_to(a);
             let n = (de.distance(a) / 500.0).ceil().max(1.0) as u32;
@@ -484,6 +498,7 @@ fn mettre_en_service<'c>(
         vol,
         Reservoir(t.reservoir * a.carburant),
         Soute::default(),
+        Treuillage::default(),
         Emport::plein(t, a.chargement),
         OrdreVol::Tenir,
         MissionFret::default(),
@@ -663,7 +678,7 @@ fn appliquer_ordres(
         &mut NavetteLargage,
         Option<&Cargaison>,
         &mut Emport,
-        &Soute,
+        (&Soute, &mut Treuillage),
     )>,
 ) {
     let ordres: Vec<&OrdreJoueur> = lus.read().collect();
@@ -677,7 +692,7 @@ fn appliquer_ordres(
         let concernes: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
         let n = concernes.len().max(1) as f32;
         for (rang, k) in concernes.into_iter().enumerate() {
-            let (a, vol, ordre, mission, navette, cargaison, emport, soute) = &mut liste[k];
+            let (a, vol, ordre, mission, navette, cargaison, emport, (soute, travail)) = &mut liste[k];
             // Armement : le chargement choisi, pris posé (le reste de l'ordre en cours demeure).
             if let Consigne::Armer { chargement } = o.consigne {
                 let existe = catalogue.aeronef(a.genre).is_some_and(|t| usize::from(chargement) < t.chargements.len());
@@ -699,11 +714,20 @@ fn appliquer_ordres(
                 }
                 continue;
             }
-            let a_un_pont = |n: u32| pont_accueille(&catalogue, &navires, a.genre, n);
+            let suspendu = catalogue.aeronef(a.genre).is_some_and(|t| treuil::charge(t, soute).is_some());
+            let a_un_pont = |n: u32| !suspendu && pont_accueille(&catalogue, &navires, a.genre, n);
+            let treuille = || !suspendu && catalogue.aeronef(a.genre).is_some_and(|t| t.treuil.is_some());
             let nouveau = match o.consigne {
+                // Au treuil, il y reste.
+                Consigne::Tenir if vol.phase == PhaseVol::Treuil => continue,
                 Consigne::Tenir => OrdreVol::Tenir,
                 Consigne::Rejoindre { but } => OrdreVol::Poser { but },
                 Consigne::Debarquer if vol.phase == PhaseVol::Pose => OrdreVol::Debarquer,
+                Consigne::Debarquer if treuil::debarquer(ordre, soute, travail) => continue,
+                // Au-dessus d'un bâtiment : son point sera celui de la porte, une fois la tile active.
+                Consigne::Entrer { tile, batiment } if treuille() => {
+                    OrdreVol::Treuiller { but: Pos { tile, local: [0.0; 2] }, toit: Some(batiment) }
+                }
                 // Un hélicoptère, ou un avion embarqué, sur un navire dont le pont l'accueille.
                 Consigne::Embarquer { vehicule } if a_un_pont(vehicule) => OrdreVol::Apponter { navire: vehicule },
                 Consigne::Patrouiller(circuit) => OrdreVol::Patrouiller { circuit, depart: rang as f32 / n },
@@ -826,6 +850,7 @@ fn au_repos(
         OrdreVol::Frapper { .. } => reservoir > t.reservoir * RESERVE && munitions > 0,
         OrdreVol::Patrouiller { .. } => reservoir > t.reservoir * RESERVE,
         OrdreVol::Poser { but } => reservoir > 0.0 && v.pos.distance(but) > DEJA_LA,
+        OrdreVol::Treuiller { .. } => reservoir > 0.0,
         OrdreVol::Apponter { navire } => reservoir > 0.0 && place.is_none_or(|p| p.navire != navire),
         OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Larguer { .. } => return,
     };
@@ -837,6 +862,43 @@ fn au_repos(
     }
 }
 
+/// En croisière vers le point `but` où il va se poser, à la vitesse `allure` : arrivé au-dessus, il choisit la case où se
+/// poser, à l'écart des places `prises`, puis y descend. Il dépose d'abord sa charge suspendue, et se pose à l'écart d'elle ;
+/// sans place où se poser, il passe au treuil ([`treuil`]). `terrain` : celui de la tile du point, si elle est active.
+fn aller_se_poser(
+    (a, t): (&Aeronef, &TypeAeronef),
+    (v, o): (&mut Vol, &mut OrdreVol),
+    (but, allure): (Pos, f32),
+    terrain: Option<&Terrain>,
+    (prises, (soute, travail)): (&mut Vec<Pos>, (&Soute, &Treuillage)),
+) {
+    // Case déjà choisie pour ce point, sinon le point lui-même.
+    v.poser = v.poser.filter(|(_, b)| *b == but);
+    let cible = v.poser.map_or(but, |(c, _)| c);
+    if v.pos.distance(cible) > ARRIVEE {
+        v.vitesse = vers(v.pos, cible, allure);
+    } else if v.poser.is_some() {
+        v.phase = PhaseVol::Descente;
+        v.vz = -t.vitesse_verticale;
+    } else if treuil::charge(t, soute).is_some() {
+        treuil::prendre_place(t, v);
+    } else if let Some(terrain) = terrain {
+        // Au-dessus du point : choisir la case (vol stationnaire en attendant la tile).
+        let occupees: Vec<Pos> = prises.iter().copied().chain(travail.depose).collect();
+        match case_libre(terrain, but, &occupees) {
+            Some(c) => {
+                v.poser = Some((c, but));
+                prises.push(c);
+                v.vitesse = vers(v.pos, c, allure);
+            }
+            None => {
+                info!("aéronef {} : aucune case où se poser", a.numero);
+                *o = treuil::a_defaut(t, but, terrain);
+            }
+        }
+    }
+}
+
 /// Boucle de réconciliation du vol : de l'ordre et de la phase à la vitesse voulue.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn decider(
@@ -845,7 +907,14 @@ fn decider(
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
     mut aeronefs: Query<
-        (&Aeronef, &mut Vol, &Reservoir, &mut OrdreVol, &mut SurPont, (Option<&Feu>, &Emport, &mut Passe)),
+        (
+            &Aeronef,
+            &mut Vol,
+            &Reservoir,
+            &mut OrdreVol,
+            &mut SurPont,
+            (Option<&Feu>, &Emport, &mut Passe, (&Soute, &Treuillage)),
+        ),
         Without<Avion>,
     >,
     (scenario, depots): (Res<ScenarioEnCours>, Query<&Depot>),
@@ -868,6 +937,7 @@ fn decider(
         .iter()
         .filter_map(|(_, v, ..)| if v.phase == PhaseVol::Pose { Some(v.pos) } else { v.poser.map(|(c, _)| c) })
         .collect();
+    let mut stationnaires = treuil::en_station(liste.iter().map(|x| &*x.1));
     // Spots pris : ceux où un hélicoptère est posé, ou va se poser.
     let mut spots: BTreeSet<Appontage> = liste.iter().filter_map(|(.., p, _)| p.0).collect();
     let mut en_attente = 0;
@@ -878,8 +948,10 @@ fn decider(
         liste.iter().for_each(|x| tiles_demandees(&x.1, &x.3, x.4.0.is_some(), arme(x.0), &mut voulues));
         activer.write_batch(voulues.into_iter().map(ActiverTile));
     }
-    for (a, vol, reservoir, ordre, sur_pont, (feu, emport, passe)) in &mut liste {
+    for (a, vol, reservoir, ordre, sur_pont, (feu, emport, passe, au_treuil)) in &mut liste {
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
+        let au_treuil = *au_treuil;
+        let (suspendu, allure) = (treuil::charge(t, au_treuil.0).is_some(), treuil::allure(t, au_treuil.0));
         let (mut v, mut o) = (**vol, **ordre);
         v.vitesse = [0.0; 2];
         v.vz = 0.0;
@@ -897,7 +969,7 @@ fn decider(
             o = OrdreVol::Tenir;
             place = None;
         }
-        if reservoir.0 <= 0.0 && matches!(v.phase, PhaseVol::Montee | PhaseVol::Croisiere | PhaseVol::Descente) {
+        if reservoir.0 <= 0.0 && v.en_l_air() {
             info!("aéronef {} : panne sèche", a.numero);
             v.phase = PhaseVol::Panne;
             v.poser = None;
@@ -910,8 +982,9 @@ fn decider(
         let attend_un_spot = matches!(o, OrdreVol::Apponter { .. }) && place.is_none();
         if v.phase != PhaseVol::Pose
             && let Some(m) = repli::manque(&catalogue, t, (&o, v.pos, attend_un_spot), (reservoir.0, *feu, emport))
-            && let Some(x) =
-                depots.ordre(a.numero, v.pos, &m, |n| ponts.get(&n).is_some_and(|p| p.libre(n, &spots).is_some()))
+            && let Some(x) = depots.ordre(a.numero, v.pos, &m, |n| {
+                !suspendu && ponts.get(&n).is_some_and(|p| p.libre(n, &spots).is_some())
+            })
         {
             o = x;
         }
@@ -942,7 +1015,7 @@ fn decider(
             _ => None,
         };
         // Le point demandé : ses tiles, dès qu'il y va.
-        if let OrdreVol::Poser { but } = o
+        if let OrdreVol::Poser { but } | OrdreVol::Treuiller { but, .. } = o
             && !actives.0.contains_key(&but.tile)
         {
             activer.write_batch(autour(but.tile).map(ActiverTile));
@@ -969,18 +1042,18 @@ fn decider(
                         v.circuit = Some((circuit, depart));
                         v.avance = depart;
                     }
-                    let pas = t.vitesse * DT / circuit.longueur();
+                    let pas = allure * DT / circuit.longueur();
                     if v.pos.distance(circuit.point(v.avance)) < SUR_LE_CIRCUIT {
                         v.avance += pas;
                     }
-                    v.vitesse = vers(v.pos, circuit.point(v.avance), t.vitesse);
+                    v.vitesse = vers(v.pos, circuit.point(v.avance), allure);
                 }
                 if let OrdreVol::Frapper { de, a: fin } = o
                     && !attend
                     && let Some(b) = bombe_de(&catalogue, a, emport)
                 {
                     let cible = passe.viser([de, fin], (emport.nombre, b.portee_largage), v.pos);
-                    v.vitesse = vers(v.pos, cible, t.vitesse);
+                    v.vitesse = vers(v.pos, cible, allure);
                 }
                 if let Some((cible, a_son_spot)) = appontage {
                     v.vitesse = vers(v.pos, cible, t.vitesse);
@@ -990,38 +1063,17 @@ fn decider(
                     }
                 }
                 if let OrdreVol::Poser { but } = o {
-                    // Case déjà choisie pour ce point, sinon le point lui-même.
-                    let cible = match v.poser {
-                        Some((c, b)) if b == but => Some(c),
-                        _ => {
-                            v.poser = None;
-                            None
-                        }
-                    };
-                    match cible {
-                        Some(c) if v.pos.distance(c) > ARRIVEE => v.vitesse = vers(v.pos, c, t.vitesse),
-                        Some(_) => {
-                            v.phase = PhaseVol::Descente;
-                            v.vz = -t.vitesse_verticale;
-                        }
-                        None if v.pos.distance(but) > ARRIVEE => v.vitesse = vers(v.pos, but, t.vitesse),
-                        // Au-dessus du point : choisir la case (vol stationnaire en attendant la tile).
-                        None => match terrain(but.tile) {
-                            None => {}
-                            Some(terr) => match case_libre(&terr, but, &prises) {
-                                Some(c) => {
-                                    v.poser = Some((c, but));
-                                    prises.push(c);
-                                    v.vitesse = vers(v.pos, c, t.vitesse);
-                                }
-                                None => {
-                                    info!("aéronef {} : aucune case où se poser, vol stationnaire", a.numero);
-                                    o = OrdreVol::Tenir;
-                                }
-                            },
-                        },
-                    }
+                    let (terrain, places) = (terrain(but.tile), (&mut prises, au_treuil));
+                    aller_se_poser((a, t), (&mut v, &mut o), (but, allure), terrain.as_deref(), places);
                 }
+                if let OrdreVol::Treuiller { but, .. } = o {
+                    let terrain = terrain(but.tile);
+                    treuil::aller(t, (&mut v, &mut o), terrain.as_deref(), allure, &mut stationnaires);
+                }
+            }
+            PhaseVol::Treuil => {
+                let toit = treuil::hauteur_du_toit(&o, terrain);
+                treuil::stationner(t, &mut v, &o, suspendu, toit);
             }
             PhaseVol::Descente => match o {
                 // Patrouille : il remonte.
@@ -1037,7 +1089,7 @@ fn decider(
                     v.vitesse = appontage.map_or([0.0; 2], |x| vers(v.pos, x.0, t.vitesse));
                 }
                 // Nouveau point : il remonte.
-                OrdreVol::Poser { .. } | OrdreVol::Apponter { .. } => {
+                OrdreVol::Poser { .. } | OrdreVol::Apponter { .. } | OrdreVol::Treuiller { .. } => {
                     v.phase = PhaseVol::Montee;
                     v.poser = None;
                     v.vz = t.vitesse_verticale;
@@ -1320,6 +1372,11 @@ impl crate::etat::format::Sauver for OrdreVol {
                 w.u8(6);
                 navire.ecrire(w);
             }
+            OrdreVol::Treuiller { but, toit } => {
+                w.u8(7);
+                but.ecrire(w);
+                toit.ecrire(w);
+            }
         }
     }
     fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
@@ -1340,6 +1397,7 @@ impl crate::etat::format::Sauver for OrdreVol {
                 OrdreVol::Larguer { de, a, quoi }
             }
             6 => OrdreVol::Apponter { navire: Sauver::lire(r)? },
+            7 => OrdreVol::Treuiller { but: Sauver::lire(r)?, toit: Sauver::lire(r)? },
             _ => return Err(beta1_common::codec::Invalid),
         })
     }

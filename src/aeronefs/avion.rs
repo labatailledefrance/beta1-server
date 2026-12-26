@@ -445,7 +445,7 @@ fn a_faire(o: &OrdreVol, t: &TypeAeronef, charge: (u16, u16)) -> bool {
         OrdreVol::Larguer { .. } => charge.1 > 0,
         // Un avion embarqué posé à terre décolle pour rejoindre son porte-avions.
         OrdreVol::Apponter { .. } => t.voilure_fixe.as_ref().is_some_and(|f| f.embarque),
-        OrdreVol::Poser { .. } | OrdreVol::Tenir | OrdreVol::Debarquer => false,
+        OrdreVol::Poser { .. } | OrdreVol::Treuiller { .. } | OrdreVol::Tenir | OrdreVol::Debarquer => false,
     }
 }
 
@@ -581,7 +581,7 @@ pub fn decider(
                 v.vz = -t.vitesse_verticale;
                 v.vitesse = [v.cap.cos() * f.vitesse_min, v.cap.sin() * f.vitesse_min];
             }
-            PhaseVol::Montee | PhaseVol::Croisiere | PhaseVol::Descente => {
+            PhaseVol::Montee | PhaseVol::Croisiere | PhaseVol::Descente | PhaseVol::Treuil => {
                 if o != OrdreVol::Tenir {
                     av.attente = None;
                 }
@@ -592,7 +592,7 @@ pub fn decider(
                     av.demande = None;
                 }
                 let (cible, vitesse, hauteur) = match o {
-                    OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Apponter { .. } => {
+                    OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Apponter { .. } | OrdreVol::Treuiller { .. } => {
                         let centre = *av.attente.get_or_insert(v.pos);
                         (cercle(centre, v.pos, rayon_attente(t, f)), t.vitesse, t.hauteur_croisiere)
                     }
@@ -686,7 +686,7 @@ fn porte_avions(
                 OrdreVol::Patrouiller { .. } | OrdreVol::Poser { .. } => reservoir > t.reservoir * RESERVE,
                 OrdreVol::Frapper { .. } => emport.nombre > 0 && reservoir > t.reservoir * RESERVE,
                 OrdreVol::Apponter { navire } => navire != place.navire && reservoir > t.reservoir * RESERVE,
-                OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Larguer { .. } => false,
+                OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Treuiller { .. } | OrdreVol::Larguer { .. } => false,
             };
             match ponts.get(&place.navire) {
                 Some(p) if veut_voler => {

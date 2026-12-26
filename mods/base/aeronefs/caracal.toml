@@ -1,6 +1,5 @@
 #:schema ../../../schema/objet.schema.json
-# Caracal (H225M), hélicoptère de transport lourd et de sauvetage au combat (documentation/game-elements/units/aerien/caracal.md). Ni
-# ravitaillement en vol ni treuil pour l'instant.
+# Caracal (H225M), hélicoptère de transport lourd et de sauvetage au combat (documentation/game-elements/units/aerien/caracal.md).
 # Valeurs publiques approchées, toutes à vérifier ; hauteur, débit du plein et bruit : hypothèses, à régler en tests de jeu
 # (D-06).
 [aeronef]
@@ -37,3 +36,15 @@ arme = "mitrailleuse-7-62"
 dotation = 1200
 axe = 270.0
 ouverture = 130.0
+
+# Treuil, et corde lisse pour descendre : hauteur et durées, hypothèses à régler en tests de jeu.
+[aeronef.treuil]
+hauteur = 30.0
+montee = 30.0
+descente = 5.0
+
+# Environ 4,75 t suspendues au crochet : un VBL, un VPS, un VT4.
+[aeronef.elingue]
+masse = 4750.0
+longueur = 12.0
+vitesse = 130.0

@@ -23,7 +23,7 @@ motifs = []
 
 [fonctions]
 "aeronefs::avion::decider" = 192
-"aeronefs::decider" = 226
+"aeronefs::decider" = 216
 "catalogue::charger" = 257
 "unites::suivre_logistique" = 172
 
