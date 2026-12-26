@@ -1,0 +1,45 @@
+#:schema ../../../schema/objet.schema.json
+# Moto civile (documentation/game-elements/units/vehicules-legers/vehicules-civils.md). Une routière de ville.
+# On n'en trouve que sur les routes, à remettre en route (`epaves`) : sans équipage, un de ses passagers le
+# conduit. Valeurs publiques approchées, toutes à vérifier ; bruit, écart et vue : hypothèses, à régler en
+# tests de jeu (D-06).
+[unite]
+itineraire = "leger"
+# Hors route (11 km/h), puis sur la route au plus (150 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 3.0
+vitesse_course = 42.0
+modele = "moto-civile"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05).
+blindage = "non-blinde"
+# Conducteur compris.
+places = 2
+conducteur = true
+# Rien n'arrête les zombies : à l'arrêt, ils mordent ses occupants (SYSTEMES.md).
+ouvert = { equipage = 0 }
+carburant = "essence"
+# Litres ; consommation en L/100 km.
+reservoir = 15.0
+consommation = 4.5
+debit_plein = 40.0
+portee_bruit = 400.0
+ecart = 5.0
+# Gabarit au sol (m).
+longueur = 2.0
+largeur = 0.8
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 190.0
+
+# Où l'on voit le conducteur et son passager (affichage), sur l'assise du modèle (m).
+[[unite.sieges]]
+passager = true
+posture = "guidon"
+position = [-0.24, 0.0, 0.83]
+
+[[unite.sieges]]
+passager = true
+posture = "guidon"
+position = [-0.66, 0.0, 0.89]

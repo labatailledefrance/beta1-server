@@ -68,8 +68,8 @@ pub struct EnginNeuf {
     pub portee: f64,
 }
 
-/// Arrivages d'un port d'outre-mer : ce que des pays non spécifiés y livrent, sans que rien ne soit simulé hors
-/// de France.
+/// Arrivages d'un port d'outre-mer : ce que des pays non spécifiés y livrent et ce que le territoire produit pour la
+/// métropole, sans que rien n'en soit simulé.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Arrivages {

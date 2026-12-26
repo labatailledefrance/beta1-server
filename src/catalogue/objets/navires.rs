@@ -3,6 +3,7 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+use super::sieges::{self, Siege};
 use super::{ArmeDeBord, armes_de_bord, borne, seuil_alerte};
 
 /// Navire, version minimale (UNITS.md, naval) : il navigue là où la mer dépasse son tirant
@@ -84,6 +85,9 @@ pub struct Navire {
     /// hors du hash d'état.
     #[serde(default)]
     pub modele: Option<String>,
+    /// Places où l'on voit son équipage et ses passagers, s'il est ouvert : `[[navire.sieges]]`. De l'affichage.
+    #[serde(default)]
+    pub sieges: Vec<Siege>,
 }
 
 /// Pont d'envol d'un navire : des spots d'appontage, un hélicoptère chacun.
@@ -155,6 +159,7 @@ impl Navire {
         borne("charge", self.charge, 0.0, 100_000_000.0, erreurs);
         borne("mer", self.mer, 0.0, 20.0, erreurs);
         armes_de_bord(&self.armes, erreurs);
+        sieges::verifier(&self.sieges, usize::from(self.passagers), erreurs);
         borne("hauteur_tir", self.hauteur_tir, 0.0, 60.0, erreurs);
         if self.armes.is_empty() != (self.hauteur_tir == 0.0) {
             erreurs.push("hauteur_tir : celle des affûts des armes de bord, ni plus ni moins".into());

@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe d'estafettes (D-01).
+# Deux motos : par la route, elles vont voir avant tout le monde. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "groupe"
+membres = ["moto", "moto"]

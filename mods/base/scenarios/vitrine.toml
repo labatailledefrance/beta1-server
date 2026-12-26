@@ -486,6 +486,35 @@ y = 6848619.1
 membres = ["grue-mobile"]
 cap = 148.5
 
+# Quad et motos : autour du fardier, du VBCI et du porte-char.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104953.4
+y = 6848768.3
+membres = ["quad"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104972.2
+y = 6848779.8
+membres = ["moto"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104991.0
+y = 6848791.3
+membres = ["moto-civile"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 105009.7
+y = 6848802.8
+membres = ["scooter"]
+cap = 148.5
+
 # Avions sur leurs emplacements, prêts à décoller : l'A400M sur un emplacement gros porteur,
 # au nord-ouest de la piste ; les deux versions du Rafale sur ceux de la FOB.
 [[scenario.constructions]]

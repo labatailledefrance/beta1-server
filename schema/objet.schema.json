@@ -1294,7 +1294,7 @@
       ]
     },
     "Arrivages": {
-      "description": "Arrivages d'un port d'outre-mer : ce que des pays non spécifiés y livrent, sans que rien ne soit simulé hors\nde France.",
+      "description": "Arrivages d'un port d'outre-mer : ce que des pays non spécifiés y livrent et ce que le territoire produit pour la\nmétropole, sans que rien n'en soit simulé.",
       "type": "object",
       "properties": {
         "periode": {
@@ -5588,6 +5588,13 @@
             }
           ]
         },
+        "sieges": {
+          "description": "Places où l'on voit son équipage et ses passagers, s'il est ouvert : `[[navire.sieges]]`. De l'affichage.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Siege"
+          }
+        },
         "tirant_eau": {
           "description": "Tirant d'eau (m) : il ne va pas là où la mer est moins profonde.",
           "type": "number",
@@ -8126,6 +8133,49 @@
         }
       ]
     },
+    "Siege": {
+      "description": "Une place où l'on voit quelqu'un : `[[unite.sieges]]`, `[[navire.sieges]]`.",
+      "type": "object",
+      "properties": {
+        "cap": {
+          "description": "Vers où il regarde : degrés depuis l'avant, sens horaire (0 par défaut).",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 359,
+          "minimum": 0
+        },
+        "passager": {
+          "description": "Celle d'un passager, prise dans l'ordre ; sinon (par défaut) de l'équipage, le conducteur d'abord.",
+          "type": "boolean",
+          "default": false
+        },
+        "personnage": {
+          "description": "Son personnage (`modeles/<nom>.vat` de beta1-assets), quand on ne sait pas qui l'occupe.",
+          "type": "string",
+          "default": "soldat"
+        },
+        "position": {
+          "description": "Sur l'assise, aux pieds pour un servant : vers l'avant, vers la gauche, vers le haut du modèle (m).",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "posture": {
+          "description": "`passager` (assis), `volant`, `guidon` (à califourchon) ou `servant` (debout, derrière une arme de bord).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "posture",
+        "position"
+      ]
+    },
     "SignalMobilier": {
       "description": "Signal au bout d'une route.",
       "type": "object",
@@ -8954,6 +9004,13 @@
           "default": 0.25,
           "maximum": 1.0,
           "minimum": 0.0
+        },
+        "sieges": {
+          "description": "Places où l'on voit son équipage et ses passagers, s'il est ouvert : `[[unite.sieges]]`. De l'affichage.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Siege"
+          }
         },
         "vehicule": {
           "description": "Motorisation : l'unité est un véhicule terrestre. `vitesse_marche` est alors sa\nvitesse hors route, `vitesse_course` sa vitesse maximale sur route.",

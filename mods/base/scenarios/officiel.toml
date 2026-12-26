@@ -402,6 +402,20 @@ cap = 148.5
 
 [[scenario.groupes]]
 zone = "LAMB93"
+x = 104953.4
+y = 6848768.3
+membres = ["quad"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104972.2
+y = 6848779.8
+membres = ["moto"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
 x = 104014.8
 y = 6848280.3
 membres = ["caesar"]

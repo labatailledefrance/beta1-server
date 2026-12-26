@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use beta1_common::catalogue::DepotInitial;
+use beta1_common::catalogue::{DepotInitial, IdRessource};
 use beta1_server::catalogue::{self, Catalogue, Erreurs};
 
 const ZOMBIE: &str = "[zombie]
@@ -996,15 +996,41 @@ fn types_de_lieux() {
     }
 }
 
+/// Les ressources qui arrivent encore une fois la partie commencée : un site les fait, un port d'outre-mer les
+/// reçoit.
+fn trouvees(c: &Catalogue) -> Vec<IdRessource> {
+    let arrivages = c.lieux().iter().filter_map(|t| t.arrivages.as_ref()).flat_map(|a| &a.stocks);
+    let produits = c.recettes().iter().flat_map(|r| &r.produits);
+    arrivages.chain(produits).map(|x| x.0).collect()
+}
+
+/// Rien de ce qu'on mange, porte, bâtit ou tire ne tient aux seuls stocks du départ (G-03, RESOURCES), hors ce qui se
+/// prend sur place et les deux armes nucléaires.
+#[test]
+fn ce_qui_se_consomme_a_une_source() {
+    const SUR_PLACE: [&str; 3] = ["eau-potable", "eau-non-potable", "vehicules-epaves"];
+    const COMPTEES: [&str; 2] = ["asmp-a", "m51"];
+    let c = charger(&mods_du_depot(), &["base"]).unwrap();
+    let trouvees = trouvees(&c);
+    let s = c.sante().unwrap();
+    let soldats = [s.ration, s.medicaments, s.materiel, s.vetements, s.couvertures, s.bois, s.sang, s.piles];
+    let colons = c.colons().map(|x| x.vivres);
+    let chantiers = c.constructions().iter().flat_map(|k| &k.cout).map(|x| x.0);
+    let armes = c.armes().iter().flat_map(|a| &a.munitions).map(|m| m.ressource);
+    let bombes = c.bombes().iter().map(|b| b.munition);
+    for r in soldats.into_iter().chain(colons).chain(chantiers).chain(armes).chain(bombes) {
+        let id = c.ressource(r).unwrap().id.as_str();
+        assert!(trouvees.contains(&r) || SUR_PLACE.contains(&id) || COMPTEES.contains(&id), "{id} : aucune source");
+    }
+}
+
 /// Les recettes du mod `base` (A-09) : chacune est faite quelque part, et tout ce qu'elles demandent se trouve :
 /// un autre site le fait, un port d'outre-mer le reçoit. Une recette qui ne prend ou ne rend rien est refusée.
 #[test]
 fn recettes_de_la_production() {
     let c = charger(&mods_du_depot(), &["base"]).unwrap();
     let faites: Vec<_> = c.lieux().iter().flat_map(|t| t.recettes.iter().copied()).collect();
-    let arrivages = c.lieux().iter().filter_map(|t| t.arrivages.as_ref()).flat_map(|a| &a.stocks);
-    let produits = c.recettes().iter().flat_map(|r| &r.produits);
-    let trouvees: Vec<_> = arrivages.chain(produits).map(|x| x.0).collect();
+    let trouvees = trouvees(&c);
     for (k, r) in c.recettes().iter().enumerate() {
         assert!(faites.iter().any(|f| usize::from(f.0) == k), "{} : aucun site", r.id);
         assert!(r.intrants.iter().all(|x| trouvees.contains(&x.0)), "{} : une matière introuvable", r.id);

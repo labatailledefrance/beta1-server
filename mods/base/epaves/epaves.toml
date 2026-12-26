@@ -155,6 +155,7 @@ pieces = 2
 
 [[epaves.modeles]]
 modele = "epave-moto-civile"
+unite = "moto-civile"
 longueur = 2.0
 largeur = 1.35
 hauteur = 0.75
@@ -163,6 +164,7 @@ pieces = 0
 
 [[epaves.modeles]]
 modele = "epave-scooter"
+unite = "scooter"
 longueur = 1.95
 largeur = 1.3
 hauteur = 0.85
