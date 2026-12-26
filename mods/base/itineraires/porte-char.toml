@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Porte-char, un char dessus (110 t, valeur de P-09 : ensemble à vérifier) : les grands axes et les ponts les plus solides.
+# Largeur : celle de ses roues, le char qui déborde passe au-dessus des accotements. À vide, un porte-char roule comme un
+# camion. Le reste : hypothèses, à vérifier.
+[itineraire]
+chenille = false
+gabarit = { masse = 110.0, largeur = 3.2, hauteur = 4.2 }
+vitesses = { autoroute = 70.0, deux_chaussees = 70.0, une_chaussee = 60.0, bretelle = 40.0, rond_point = 20.0, empierree = 0.0, chemin = 0.0 }
+# Boue, neige et verglas (A-11) : hypothèses, à régler en tests de jeu (D-06).
+pluie_hors_route = 0.2
+neige_sur_route = 0.3

@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# Peloton de porte-chars (D-01).
+# Trois porte-chars et le VT4 de leur chef : un peloton de chars en deux voyages. Composition : hypothèse de jeu, à
+# vérifier.
+[formation]
+echelon = "section"
+membres = ["vt4", "porte-char", "porte-char", "porte-char"]
+ecart = 80.0

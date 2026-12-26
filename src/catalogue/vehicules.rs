@@ -1,5 +1,5 @@
 //! Véhicules du catalogue compilés : ce que leur motorisation prend à d'autres objets (carburant,
-//! catégorie de blindage, classes qu'un dépanneur remorque, fret qu'il porte en entrant en jeu), par indice.
+//! catégorie de blindage, classes qu'un dépanneur remorque ou qu'un porte-char prend, fret qu'il porte en entrant en jeu), par indice.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -75,18 +75,19 @@ pub(super) fn motorisation(
     for (r, &q) in &v.dotation {
         dotation.push((id_ressource(ressources, r, "vehicule.dotation", chemin, erreurs)?, q as f32));
     }
+    let mut classe = |champ: &str, nom: &String| {
+        let i = itineraires.binary_search_by(|c| c.id.cmp(nom)).ok();
+        if i.is_none() {
+            erreurs.ajouter(chemin, format!("vehicule.depannage.{champ} « {nom} » : aucune classe de ce nom"));
+        }
+        i.map(|i| IdItineraire(i as u8))
+    };
     let depannage = match &v.depannage {
         None => None,
         Some(d) => {
-            let mut classes = Vec::with_capacity(d.classes.len());
-            for nom in &d.classes {
-                let Ok(i) = itineraires.binary_search_by(|c| c.id.as_str().cmp(nom)) else {
-                    erreurs.ajouter(chemin, format!("vehicule.depannage.classes « {nom} » : aucune classe de ce nom"));
-                    return None;
-                };
-                classes.push(IdItineraire(i as u8));
-            }
-            Some(d.compiler(classes))
+            let classes = d.classes.iter().map(|nom| classe("classes", nom)).collect::<Option<Vec<_>>>()?;
+            let charge = d.plateau.as_ref().map(|p| classe("plateau.itineraire", &p.itineraire));
+            Some(d.compiler(classes, charge.flatten()))
         }
     };
     Some(v.compiler(carburants?, b.seuils.map(|x| x as f32), depannage, (reparation, dotation)))

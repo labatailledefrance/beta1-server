@@ -8,6 +8,9 @@
 //! - [`Attelages`] : qui remorque qui. Le véhicule remorqué suit au bout de sa barre ([`tirer`]),
 //!   sans rouler de lui-même : son ordre reste, il le reprendra dételé. Le dépanneur roule moins
 //!   vite, par les seules routes et les seuls ponts qui portent le plus lourd des deux.
+//! - Un **porte-char** prend le véhicule sur son plateau ([`super::plateau`]), en état de rouler ou non : il le porte
+//!   où l'on veut, ou à l'atelier s'il est à réparer, par les routes de sa classe en charge. Porté, un véhicule en
+//!   état tient là où on le pose, sauf ordre reçu entre-temps.
 //!
 //! Encore simplifié : les masses des deux véhicules ne s'ajoutent pas sur un pont, et l'attelage ne
 //! se rompt pas.
@@ -16,10 +19,11 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{Depannage, IdItineraire};
+use beta1_common::catalogue::{Depannage, IdItineraire, Plateau};
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{Attelage, Consigne};
 
+use super::plateau::{Convoi, Place};
 use super::{Gabarit, Mobile, Ordre, OrdreJoueur, Trajet, Unite, praticable, trajet_fini};
 use crate::app::{DT, Tick, ticks_de};
 use crate::catalogue::{Catalogue, IdUnite};
@@ -61,6 +65,8 @@ pub struct Remorque {
     pub numero: u32,
     /// Son type.
     pub genre: IdUnite,
+    /// Au bout de la barre, ou sur le plateau d'un porte-char.
+    pub place: Place,
 }
 
 /// Véhicules remorqués, par numéro du dépanneur : quelques-uns au plus à la fois.
@@ -89,9 +95,22 @@ impl Attelages {
         }
     }
 
+    /// Le dépanneur `numero` lâche son véhicule : sur place, ou au bas de ses rampes, où il met un moment à descendre.
+    fn lacher(&mut self, numero: u32) {
+        match self.0.get_mut(&numero) {
+            Some(r) if r.place != Place::Barre => r.place = Place::Descend,
+            _ => {
+                self.0.remove(&numero);
+            }
+        }
+    }
+
     /// Classe d'itinéraire de l'unité `u` : la sienne, ou celle du véhicule qu'elle remorque s'il est
-    /// plus lourd.
+    /// plus lourd ; celle d'un porte-char en charge.
     pub fn itineraire(&self, catalogue: &Catalogue, u: &Unite) -> Option<IdItineraire> {
+        if let Some(p) = plateau(catalogue, u.genre).filter(|_| self.0.contains_key(&u.numero)) {
+            return Some(p.charge);
+        }
         let classe = |genre| catalogue.unite(genre).map(|t| t.itineraire);
         let masse = |i| catalogue.itineraire(i).map_or(0, |c| c.masse_t);
         let sienne = classe(u.genre)?;
@@ -100,21 +119,23 @@ impl Attelages {
     }
 
     /// Gabarit de l'unité `u` dans une colonne : celui qui suit un attelage compte aussi le véhicule
-    /// remorqué. La longueur est prise de part et d'autre de son centre.
+    /// remorqué, sauf s'il est porté. La longueur est prise de part et d'autre de son centre.
     pub fn gabarit(&self, catalogue: &Catalogue, u: &Unite) -> Option<Gabarit> {
         let sien = Gabarit::de(catalogue, u.genre)?;
-        let derriere = self.0.get(&u.numero).and_then(|r| Gabarit::de(catalogue, r.genre));
+        let tire = self.0.get(&u.numero).filter(|r| r.place == Place::Barre);
+        let derriere = tire.and_then(|r| Gabarit::de(catalogue, r.genre));
         let longueur = derriere.map_or(sien.longueur, |g| sien.longueur + 2.0 * (BARRE + g.longueur));
         Some(Gabarit { longueur, ..sien })
     }
 
-    /// Vitesse voulue `v` de l'unité `u`, attelage compris : nulle si on la remorque, bornée si elle
-    /// remorque.
+    /// Vitesse voulue `v` de l'unité `u`, attelage compris : nulle si on la remorque, ou si un véhicule monte sur son
+    /// plateau ou en descend ; bornée si elle remorque.
     pub fn brider(&self, catalogue: &Catalogue, u: &Unite, v: [f32; 2]) -> [f32; 2] {
         if self.0.is_empty() || v == [0.0; 2] {
             return v;
         }
-        if self.est_remorquee(u.numero) {
+        let rampes = self.0.get(&u.numero).is_some_and(|r| matches!(r.place, Place::Monte | Place::Descend));
+        if rampes || self.est_remorquee(u.numero) {
             return [0.0; 2];
         }
         let Some(d) = depannage(catalogue, u.genre).filter(|_| self.0.contains_key(&u.numero)) else { return v };
@@ -126,6 +147,11 @@ impl Attelages {
 /// Ce que remorque le type d'unité `genre` ; `None` : ce n'est pas un dépanneur.
 pub fn depannage(catalogue: &Catalogue, genre: IdUnite) -> Option<&Depannage> {
     catalogue.unite(genre)?.vehicule.as_ref()?.depannage.as_ref()
+}
+
+/// Le plateau du type d'unité `genre` ; `None` : ce n'est pas un porte-char.
+fn plateau(catalogue: &Catalogue, genre: IdUnite) -> Option<Plateau> {
+    depannage(catalogue, genre)?.plateau
 }
 
 /// Ordre de l'unité `u` qui reçoit `Depanner` ou `Deteler` au tick `depuis` ; `None` : ce n'est pas un
@@ -140,12 +166,12 @@ pub(super) fn ordre(consigne: &Consigne, catalogue: &Catalogue, u: &Unite, depui
     })
 }
 
-/// `Deteler` : le véhicule remorqué reste où il est.
+/// `Deteler` : le véhicule remorqué reste où il est ; porté, il descend du plateau.
 pub(super) fn deteler(mut lus: MessageReader<OrdreJoueur>, mut attelages: ResMut<Attelages>) {
     for o in lus.read().filter(|o| o.consigne == Consigne::Deteler) {
         for n in &o.unites {
             if attelages.0.contains_key(n) {
-                attelages.0.remove(n);
+                attelages.lacher(*n);
                 info!("dépanneur {n} : véhicule dételé");
             }
         }
@@ -168,14 +194,15 @@ struct Scene<'a, 'w, 's> {
 }
 
 impl Scene<'_, '_, '_> {
-    /// Le véhicule `numero`, si le dépanneur `u` peut l'atteler : arrêté, endommagé ou à sec, d'une
-    /// classe qu'il remorque, et qui n'est pas déjà d'un attelage.
+    /// Le véhicule `numero`, si le dépanneur `u` peut l'atteler : arrêté, endommagé ou à sec (un porte-char en prend
+    /// aussi un en état), d'une classe qu'il remorque, et qui n'est pas déjà d'un attelage.
     fn cible(&self, u: &Unite, numero: u32, attelages: &Attelages) -> Option<(&Unite, &Mobile, Gabarit)> {
         let (v, m, carburant) = self.vehicules.iter().find(|(v, ..)| v.numero == numero)?;
         let classe = self.catalogue.unite(v.genre)?.itineraire;
+        let d = depannage(self.catalogue, u.genre)?;
         let prenable = numero != u.numero
-            && depannage(self.catalogue, u.genre)?.classes.binary_search(&classe).is_ok()
-            && (self.avaries.perte(numero) > 0 || carburant.immobile())
+            && d.classes.binary_search(&classe).is_ok()
+            && (d.plateau.is_some() || self.avaries.perte(numero) > 0 || carburant.immobile())
             && a_l_arret(m)
             && attelages.etat(numero) == Attelage::Libre;
         prenable.then_some((v, m, Gabarit::de(self.catalogue, v.genre)?))
@@ -255,6 +282,16 @@ impl Scene<'_, '_, '_> {
         Some(proche.unwrap_or(defaut))
     }
 
+    /// Ce que fait le dépanneur qui vient d'atteler le véhicule `numero` : l'emmener à l'atelier ; une épave, ou un
+    /// véhicule en état de rouler sur un porte-char, il attend de savoir où.
+    fn une_fois_attele(&self, numero: u32) -> Ordre {
+        let a_sec = || self.vehicules.iter().any(|(v, _, c)| v.numero == numero && c.immobile());
+        if self.avaries.detruit(numero) || (self.avaries.perte(numero) == 0 && !a_sec()) {
+            return Ordre::Tenir;
+        }
+        Ordre::Depanner { vehicule: numero, etape: EtapeDepannage::VersAtelier, but: None, depuis: self.tick }
+    }
+
     /// Suite de l'ordre `o` du dépanneur `u` ; `None` : il continue ce qu'il fait.
     fn suite(&self, o: Ordre, (u, m, trajet): (&Unite, &Mobile, &Trajet), attelages: &mut Attelages) -> Option<Ordre> {
         let Ordre::Depanner { vehicule, etape, but, depuis } = o else { return None };
@@ -266,12 +303,15 @@ impl Scene<'_, '_, '_> {
         match (etape, but) {
             // Déjà attelé : la suite.
             (EtapeDepannage::VersVehicule, _) if attelages.remorque(u.numero) == Some(vehicule) => {
-                avec(EtapeDepannage::VersAtelier, None, self.tick)
+                Some(self.une_fois_attele(vehicule))
             }
             (EtapeDepannage::VersVehicule, _) => {
                 let Some((_, cible, g)) = self.cible(u, vehicule, attelages) else { return Some(Ordre::Tenir) };
-                // Il laisse sur place ce qu'il remorquait.
-                attelages.0.remove(&u.numero);
+                // Il laisse sur place ce qu'il remorquait ; un porte-char le pose d'abord.
+                attelages.lacher(u.numero);
+                if attelages.0.contains_key(&u.numero) {
+                    return None;
+                }
                 let Some(b) = but else {
                     return avec(EtapeDepannage::VersVehicule, Some(self.abord(cible, g, moi)), depuis);
                 };
@@ -286,16 +326,14 @@ impl Scene<'_, '_, '_> {
             }
             (EtapeDepannage::Attelage, _) => {
                 let Some((v, ..)) = self.cible(u, vehicule, attelages) else { return Some(Ordre::Tenir) };
-                let duree = depannage(self.catalogue, u.genre)?.attelage;
-                if self.tick < depuis + ticks_de(duree) {
+                let d = depannage(self.catalogue, u.genre)?;
+                if self.tick < depuis + ticks_de(d.attelage) {
                     return None;
                 }
-                attelages.0.insert(u.numero, Remorque { numero: vehicule, genre: v.genre });
+                let place = if d.plateau.is_some() { Place::Monte } else { Place::Barre };
+                attelages.0.insert(u.numero, Remorque { numero: vehicule, genre: v.genre, place });
                 info!("dépanneur {} : véhicule {vehicule} attelé", u.numero);
-                match self.avaries.detruit(vehicule) {
-                    true => Some(Ordre::Tenir),
-                    false => avec(EtapeDepannage::VersAtelier, None, self.tick),
-                }
+                Some(self.une_fois_attele(vehicule))
             }
             // Dételé entre-temps.
             (EtapeDepannage::VersAtelier, _) if attelages.remorque(u.numero) != Some(vehicule) => Some(Ordre::Tenir),
@@ -307,7 +345,7 @@ impl Scene<'_, '_, '_> {
             (EtapeDepannage::VersAtelier, Some(b)) => {
                 let remorque = self.vehicules.iter().find(|(v, ..)| v.numero == vehicule).map(|(_, m, _)| m.pos);
                 if remorque.is_some_and(|p| self.a_l_atelier(p)) {
-                    attelages.0.remove(&u.numero);
+                    attelages.lacher(u.numero);
                     info!("dépanneur {} : véhicule {vehicule} à l'atelier", u.numero);
                     return Some(Ordre::Tenir);
                 }
@@ -343,15 +381,21 @@ pub(super) fn suivre(
     };
     // Copie, écrite si elle change : la vue ne revoit les véhicules qu'à ce moment.
     let mut nouveaux = attelages.clone();
+    let mut portes = Vec::new();
     for (u, m, trajet, mut ordre) in liste {
         if let Some(suite) = scene.suite(*ordre, (u, m, trajet), &mut nouveaux)
             && *ordre != suite
         {
             if suite == Ordre::Tenir {
                 info!("dépanneur {} : ordre de dépannage terminé", u.numero);
+                portes.extend(nouveaux.0.get(&u.numero).filter(|r| r.place == Place::Monte).map(|r| r.numero));
             }
             *ordre = suite;
         }
+    }
+    // Un véhicule qui roulait tient là où on le posera : il ne repart pas vers son ancien but.
+    for (.., mut ordre) in unites.iter_mut().filter(|(u, ..)| portes.contains(&u.numero)) {
+        *ordre = Ordre::Tenir;
     }
     if *attelages != nouveaux {
         *attelages = nouveaux;
@@ -370,8 +414,9 @@ fn traine(m: &Mobile, longueur: f32, attache: Pos, pas: f32) -> (Pos, f32) {
     (m.pos.offset([v[0] / d * tire, v[1] / d * tire]), v[1].atan2(v[0]))
 }
 
-/// Les véhicules remorqués suivent leur dépanneur (phase Mouvement, après [`super::avancer`]).
-/// L'attelage se défait si l'un des deux n'est plus au sol, ou si le dépanneur est détruit.
+/// Les véhicules remorqués ou portés suivent leur dépanneur (phase Mouvement, après [`super::avancer`]).
+/// L'attelage se défait si l'un des deux n'est plus au sol, si le dépanneur est détruit, ou une fois le véhicule porté
+/// descendu.
 pub(super) fn tirer(
     (catalogue, avaries): (Res<Catalogue>, Res<Avaries>),
     mut attelages: ResMut<Attelages>,
@@ -381,23 +426,37 @@ pub(super) fn tirer(
         return;
     }
     // Les dépanneurs qui remorquent, puis la nouvelle place de chaque remorqué.
-    let tracteurs: BTreeMap<u32, (Mobile, f32)> = unites
+    let tracteurs: BTreeMap<u32, (Mobile, Gabarit, Option<Plateau>)> = unites
         .iter()
         .filter(|(u, _)| attelages.0.contains_key(&u.numero) && !avaries.detruit(u.numero))
-        .filter_map(|(u, m)| Some((u.numero, (*m, Gabarit::de(&catalogue, u.genre)?.longueur))))
+        .filter_map(|(u, m)| Some((u.numero, (*m, Gabarit::de(&catalogue, u.genre)?, plateau(&catalogue, u.genre)))))
         .collect();
     let mut tenus = attelages.0.clone();
     tenus.retain(|n, _| tracteurs.contains_key(n));
     let tireurs: BTreeMap<u32, u32> = tenus.iter().map(|(&n, r)| (r.numero, n)).collect();
     let mut suivis = Vec::with_capacity(tireurs.len());
     for (u, mut m) in &mut unites {
-        let Some((t, longueur)) = tireurs.get(&u.numero).and_then(|n| tracteurs.get(n)) else { continue };
+        let Some(n) = tireurs.get(&u.numero) else { continue };
+        let Some((&(t, tracteur, plateau), r)) = tracteurs.get(n).zip(tenus.get_mut(n)) else { continue };
         let Some(g) = Gabarit::de(&catalogue, u.genre) else { continue };
-        suivis.push(u.numero);
-        let arriere = t.pos.offset([-t.cap.cos() * longueur / 2.0, -t.cap.sin() * longueur / 2.0]);
-        let pas = if a_l_arret(t) { 0.0 } else { (t.vitesse[0].hypot(t.vitesse[1]) + TENSION) * DT };
-        let (pos, cap) = traine(&m, g.longueur, arriere, pas);
-        let suivi = Mobile { pos, cap, vitesse: t.vitesse };
+        let suivi = if let Some(plateau) = plateau {
+            let convoi = Convoi { porteur: t, plateau, gabarits: [tracteur, g] };
+            let (suivi, place) = convoi.avancer(&m, r.place);
+            if place == Place::Descend && convoi.descendu(&suivi) {
+                info!("porte-char {n} : véhicule {} posé", u.numero);
+            } else {
+                suivis.push(u.numero);
+            }
+            r.place = place;
+            suivi
+        } else {
+            suivis.push(u.numero);
+            let demi = tracteur.longueur / 2.0;
+            let arriere = t.pos.offset([-t.cap.cos() * demi, -t.cap.sin() * demi]);
+            let pas = if a_l_arret(&t) { 0.0 } else { (t.vitesse[0].hypot(t.vitesse[1]) + TENSION) * DT };
+            let (pos, cap) = traine(&m, g.longueur, arriere, pas);
+            Mobile { pos, cap, vitesse: t.vitesse }
+        };
         if *m != suivi {
             *m = suivi;
         }
@@ -409,7 +468,7 @@ pub(super) fn tirer(
 }
 
 crate::etat::format::sauver_newtype!(Attelages);
-crate::etat::format::sauver_struct!(Remorque { numero, genre });
+crate::etat::format::sauver_struct!(Remorque { numero, genre, place });
 
 #[cfg(test)]
 mod tests {
