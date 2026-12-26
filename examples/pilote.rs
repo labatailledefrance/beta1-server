@@ -34,6 +34,7 @@
 //!     | detacher | rattacher N (à la formation N) ; F : numéro, ou `MODELE` (la première
 //!     de ce modèle), ou `MODELE#K` (la K-ième)
 //! chercher (RESSOURCE | rien)    ce qu'il en reste dans le monde, et où ; redit quand ça change
+//! transports (oui | non)         ceux qui attendent un ordre, et les flux ; redits quand ça change
 //! organigramme                   formations reçues : place, membres, consigne
 //! construire TYPE X Y CAP [NIVEAU]   chantier, cap en degrés (0 = nord, sens horaire)
 //! demonter SEL TYPE X Y [annuler]    démonter (ou y renoncer) la construction de ce type la plus
@@ -255,6 +256,21 @@ impl Monde {
                 self.tick = self.tick.max(tick);
                 for (k, p) in poches.iter().enumerate() {
                     println!("{} poche {k} : {:?}, {} survivants", self.entete(), p.etat, p.survivants);
+                }
+            }
+            ServerMessage::Transports { tick, transports: t } => {
+                self.tick = self.tick.max(tick);
+                println!("{} transports", self.entete());
+                for p in &t.parcs {
+                    let libres: Vec<u32> = p.libres.iter().map(|l| l.numero).collect();
+                    println!("    {:?} {} : {} sur {} attendent {libres:?}", p.moyen, p.genre, p.attente, p.total);
+                }
+                for f in &t.flux {
+                    let suite = if f.permanent { ", sans fin" } else { "" };
+                    println!(
+                        "    {:?} × {} : {:?} de {:?} vers {:?}{suite}",
+                        f.moyen, f.transports, f.porte, f.de, f.vers
+                    );
                 }
             }
             ServerMessage::Trouvailles { tick, trouvailles: t } => {
@@ -1044,6 +1060,10 @@ fn main() -> Result<(), Erreur> {
                         r => Some(monde.cat().and_then(|c| c.id_ressource(r)).ok_or("ressource inconnue")?.0),
                     };
                     envoyer(&mut ws, &ClientMessage::Chercher { ressource })?;
+                }
+                "transports" => {
+                    let oui = mots.get(1).is_none_or(|m| *m == "oui");
+                    envoyer(&mut ws, &ClientMessage::VoirTransports { oui })?;
                 }
                 "organigramme" => monde.organigramme(),
                 "construire" => {

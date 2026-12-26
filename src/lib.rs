@@ -94,6 +94,7 @@ pub mod suivi;
 pub mod telemetrie;
 pub mod tiles;
 pub mod trains;
+pub mod transports;
 pub mod unites;
 pub mod vehicules;
 pub mod zombies;

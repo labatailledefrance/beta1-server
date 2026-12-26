@@ -664,6 +664,34 @@ fn recherche_d_une_ressource_dans_le_monde() {
     assert!(suivi.maj(&inst).is_none());
 }
 
+/// Les transports du monde (D-03) : à qui les regarde seulement, et quand ils changent.
+#[test]
+fn transports_a_qui_les_regarde() {
+    use beta1_common::protocol::{Moyen, ParcVu, TransportsVus};
+    use beta1_server::reseau::SuiviTransports;
+    let releve = |version, attente| {
+        let libres = vec![beta1_common::protocol::Libre { numero: 4, pos: CAMERA }; attente];
+        let parc = ParcVu { moyen: Moyen::Train, genre: 0, total: 2, attente: attente as u32, libres };
+        Arc::new((version, TransportsVus { parcs: vec![parc], ..Default::default() }))
+    };
+    let mut inst = Instantane { tick: 100, transports: releve(80, 1), ..Default::default() };
+    let mut suivi = SuiviTransports::default();
+    assert!(suivi.maj(&inst).is_none(), "il ne les regarde pas");
+    suivi.voir(true);
+    let transports = inst.transports.1.clone();
+    assert_eq!(suivi.maj(&inst), Some(ServerMessage::Transports { tick: 100, transports }));
+    inst.tick = 140;
+    suivi.voir(true);
+    assert!(suivi.maj(&inst).is_none(), "inchangés, et toujours regardés");
+    inst.transports = releve(140, 0);
+    assert!(suivi.maj(&inst).is_some());
+    // Il ferme l'affichage, puis le rouvre : tout, de nouveau.
+    suivi.voir(false);
+    assert!(suivi.maj(&inst).is_none());
+    suivi.voir(true);
+    assert!(suivi.maj(&inst).is_some());
+}
+
 #[test]
 fn corps_envoyes_quand_ils_changent() {
     use beta1_common::protocol::CorpsTile;
