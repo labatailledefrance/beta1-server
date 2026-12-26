@@ -161,7 +161,7 @@ pub(super) fn charger(
         let Some(t) = catalogue.navire(n.genre) else { continue };
         let lieux = &escales.tenue.lieux;
         let debit = v.lieu(lieux).map_or(0.0, |port| escales.debit(port, t));
-        let c = Contenant { numero: n.numero, lots: &cale.stocks, charge: t.charge, debit };
+        let c = Contenant { numero: n.numero, lots: &cale.stocks, charge: t.charge, cargaison: t.cargaison, debit };
         match remplir((&catalogue, lieux), depots.ouverts(), v, c) {
             Ok(siennes) => {
                 demandes.write_batch(siennes);

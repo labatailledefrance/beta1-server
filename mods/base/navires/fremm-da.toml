@@ -1,0 +1,55 @@
+#:schema ../../../schema/objet.schema.json
+# FREMM DA, frégate multimissions de défense aérienne : Alsace, Lorraine (documentation/game-elements/units/naval/fremm.md).
+# Ses missiles sol-air ne servent à rien contre des zombies ; son canon appuie les troupes à terre, comme celui de la FREMM.
+# Valeurs publiques approchées, toutes à vérifier (D-06).
+[navire]
+# Environ 27 nœuds.
+vitesse = 50.0
+virage = 2.0
+tirant_eau = 7.6
+longueur = 142.0
+largeur = 20.0
+portee_bruit = 2500.0
+hauteur_tir = 12.0
+modele = "fremm-da"
+
+# Plateforme arrière, une place ; hauteur et place du modèle (beta1-assets, blender/fremm.py).
+[navire.pont]
+hauteur = 5.5
+spots = [[-58.5, 0.0]]
+
+# Environ 11 000 km d'autonomie (hypothèse, D-06).
+[navire.propulsion]
+carburant = "f-76"
+reservoir = 500000.0
+consommation = 45.0
+
+# Dotation : hypothèse (D-06).
+[navire.canon]
+arme = "canon-76"
+dotation = 400
+
+# Un canon de 20 mm téléopéré et une mitrailleuse lourde par bord (à vérifier). Dotations : hypothèses (D-06).
+[[navire.armes]]
+arme = "canon-20-teleopere"
+dotation = 1000
+axe = 90.0
+ouverture = 170.0
+
+[[navire.armes]]
+arme = "canon-20-teleopere"
+dotation = 1000
+axe = 270.0
+ouverture = 170.0
+
+[[navire.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 3000
+axe = 90.0
+ouverture = 170.0
+
+[[navire.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 3000
+axe = 270.0
+ouverture = 170.0

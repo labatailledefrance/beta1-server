@@ -3528,6 +3528,13 @@ type = "rafale-c"
 chargement = "aasm-incendiaire"
 cap = 315.0
 
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 104966.49
+y = 6848394.07
+type = "rafale-b"
+cap = 337.5
+
 # Bombardiers d'eau (A-06), au nord-ouest de la piste.
 [[scenario.constructions]]
 zone = "LAMB93"
@@ -3753,7 +3760,8 @@ y = 6848574.38
 type = "guepard-marine"
 cap = 315.0
 
-# La flotte : un ravitailleur, deux frégates, des patrouilleurs, des vedettes et un SNA au large d'Ouessant.
+# La flotte : un ravitailleur, trois frégates, des patrouilleurs, des vedettes et un SNA au large d'Ouessant ; plus au sud,
+# les navires de commerce réquisitionnés.
 [[scenario.navires]]
 zone = "LAMB93"
 x = 95000.0
@@ -3781,6 +3789,51 @@ type = "fdi"
 cap = 0.0
 nom = "amiral-ronarch"
 nom_affiche = "Amiral Ronarc'h"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 93400.0
+y = 6843600.0
+type = "fremm-da"
+cap = 0.0
+nom = "lorraine"
+nom_affiche = "Lorraine"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 93200.0
+y = 6841600.0
+type = "vraquier"
+cap = 0.0
+nom = "penmarch"
+nom_affiche = "Penmarc'h"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 94100.0
+y = 6841600.0
+type = "petrolier"
+cap = 0.0
+nom = "chassiron"
+nom_affiche = "Chassiron"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 95000.0
+y = 6841600.0
+type = "porte-conteneurs"
+cap = 0.0
+nom = "seudre"
+nom_affiche = "Seudre"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 95900.0
+y = 6841600.0
+type = "paquebot"
+cap = 0.0
+nom = "belle-etoile"
+nom_affiche = "Belle Étoile"
 
 [[scenario.navires]]
 zone = "LAMB93"
@@ -3853,6 +3906,13 @@ x = 95000.0
 y = 6843000.0
 type = "rafale-m"
 pont = "charles-de-gaulle"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 93400.0
+y = 6843600.0
+type = "nh90-caiman-nfh"
+pont = "lorraine"
 
 [[scenario.snle]]
 nom = "Le Triomphant"

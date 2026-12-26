@@ -1,0 +1,61 @@
+#:schema ../../../schema/objet.schema.json
+# Rafale B (documentation/game-elements/units/aerien/rafale.md) : biplace de l'armée de l'Air
+# et de l'Espace, un pilote et un navigateur, en appui air-sol : six bombes sur deux lance-bombes triples, AASM Hammer ou
+# AASM Hammer incendiaires (arme fictive), au choix du joueur (chargements). Valeurs publiques approchées, toutes à
+# vérifier ; hauteur, débit du plein et bruit : hypothèses, à régler en tests de jeu (D-06).
+[aeronef]
+# Croisière vers la cible.
+vitesse = 900.0
+vitesse_verticale = 60.0
+# Moyenne altitude : hors de portée de tout ce qui est au sol.
+hauteur_croisiere = 6000.0
+longueur = 15.3
+envergure = 10.9
+places = 0
+carburant = "f-34"
+# Environ 4 700 kg de carburant interne, sans bidons.
+reservoir = 5900.0
+# Environ 3 000 kg/h en croisière.
+consommation = 3800.0
+debit_plein = 800.0
+portee_bruit = 8000.0
+# Plafond (m) qu'il lui faut pour voir le point visé (A-11) : il descend sous les nuages (hypothèse).
+plafond = 1000.0
+modele = "rafale-b"
+# Perche de ravitaillement en vol.
+perche = true
+
+# Sièges éjectables : à sec, l'équipage quitte l'avion à cette hauteur (m) et descend sous voile (m/s) (hypothèses, D-06).
+[aeronef.ejection]
+equipage = ["pilote", "pilote"]
+hauteur = 1000.0
+descente = 7.0
+
+[aeronef.voilure_fixe]
+# Rotation et approche.
+vitesse_min = 260.0
+# Roulage au décollage et à l'atterrissage, armé : à vérifier (la piste d'Ouessant fait environ 950 m).
+roulage = 450.0
+virage = 8.0
+# Roulage au sol, entre son emplacement et la piste (km/h) : à vérifier.
+vitesse_roulage = 40.0
+# Gabarit des emplacements où il stationne (B-07).
+gabarit = "chasseur"
+
+# Chargements d'armement (presets) : le joueur en choisit un, posé, servi par un dépôt à portée.
+[[aeronef.chargements]]
+id = "aasm"
+bombe = "aasm-hammer"
+nombre = 6
+
+[[aeronef.chargements]]
+id = "aasm-incendiaire"
+bombe = "aasm-hammer-incendiaire"
+nombre = 6
+
+# Temps de vol entre deux entretiens (h), pièces, liquides et durée (min) de l'entretien : hypothèses, à régler en tests de
+# jeu (D-06).
+[aeronef.entretien]
+intervalle = 10.0
+cout = { "lubrifiants-et-liquides-techniques" = 25.0, "pieces-detachees" = 150.0 }
+duree = 120.0

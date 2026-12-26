@@ -1,5 +1,6 @@
 //! Navires du catalogue (UNITS.md, naval) : gabarit, emport, pont d'envol, moteurs, canon et armes de bord, ravitaillement à la mer.
 
+use beta1_common::catalogue::Cargaison;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -59,6 +60,9 @@ pub struct Navire {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 100000000.0))]
     pub charge: f64,
+    /// Ce que prennent ces cales : tout (par défaut), des liquides en vrac, ou tout sauf eux.
+    #[serde(default)]
+    pub cargaison: CargaisonNavire,
     /// Hauteur des vagues (m) au-delà de laquelle un engin de débarquement ne s'échoue plus, et rien n'apponte plus sur ce
     /// navire (A-11) ; 0 (par défaut) : la mer ne le gêne pas.
     #[serde(default)]
@@ -91,6 +95,30 @@ pub struct Navire {
     /// Places où l'on voit son équipage et ses passagers, s'il est ouvert : `[[navire.sieges]]`. De l'affichage.
     #[serde(default)]
     pub sieges: Vec<Siege>,
+}
+
+/// Ce que prennent les cales d'un navire.
+#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CargaisonNavire {
+    /// Tout.
+    #[default]
+    Mixte,
+    /// Des liquides en vrac : un pétrolier.
+    Liquide,
+    /// Tout sauf des liquides en vrac : un vraquier, un porte-conteneurs.
+    Seche,
+}
+
+impl CargaisonNavire {
+    /// Compilée.
+    pub fn compiler(self) -> Cargaison {
+        match self {
+            CargaisonNavire::Mixte => Cargaison::Mixte,
+            CargaisonNavire::Liquide => Cargaison::Liquide,
+            CargaisonNavire::Seche => Cargaison::Seche,
+        }
+    }
 }
 
 /// Pont d'envol d'un navire : des spots d'appontage, un hélicoptère chacun.

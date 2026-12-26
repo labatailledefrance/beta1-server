@@ -11,6 +11,7 @@ unites = ["sapeur", "ouvrier"]
 recettes = [
   "caracal",
   "guepard-terre",
+  "nh90-caiman-nfh",
   "nh90-caiman-tth",
   "pieces-detachees",
   "tigre-had-antichar",

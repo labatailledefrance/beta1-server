@@ -44,6 +44,7 @@ pub(super) fn compiler(
             portee_bruit: n.portee_bruit as f32,
             chargement: n.chargement as f32,
             charge: n.charge as f32,
+            cargaison: n.cargaison.compiler(),
             pont: n.pont.as_ref().map(|p| PontEnvol {
                 hauteur: p.hauteur as f32,
                 spots: p.spots.iter().map(|x| [x[0] as f32, x[1] as f32]).collect(),

@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# Porte-conteneurs réquisitionné de la flotte de transport (G-06) : du fret sec, d'un port à l'autre. Gabarit d'un petit
+# porte-conteneurs de ligne (environ 140 m sur 22 m) ; port en lourd et tirant d'eau : hypothèses, à vérifier (D-06).
+[navire]
+# Environ 17 nœuds.
+vitesse = 31.0
+virage = 0.8
+tirant_eau = 8.0
+longueur = 140.0
+largeur = 22.0
+passagers = 12
+portee_bruit = 3000.0
+charge = 12000000.0
+cargaison = "seche"
+modele = "porte-conteneurs"
+
+# Environ 20 000 km d'autonomie (hypothèse, D-06).
+[navire.propulsion]
+carburant = "f-76"
+reservoir = 1000000.0
+consommation = 50.0

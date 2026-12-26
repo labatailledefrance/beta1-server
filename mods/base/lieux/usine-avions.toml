@@ -9,7 +9,7 @@ noms = [
 rayon = 500.0
 garnison = 10
 unites = ["sapeur", "ouvrier"]
-recettes = ["pieces-detachees", "rafale-c", "rafale-m"]
+recettes = ["pieces-detachees", "rafale-b", "rafale-c", "rafale-m"]
 
 # Colons des environs qui y travaillent : hypothèse.
 [lieu.emploi]

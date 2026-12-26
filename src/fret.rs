@@ -14,7 +14,7 @@
 
 use std::collections::BTreeMap;
 
-use beta1_common::catalogue::IdRessource;
+use beta1_common::catalogue::{Cargaison, IdRessource};
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{EtatFret, Liaison, LiaisonVue, MAX_LOTS, TICKS_PER_SECOND};
 
@@ -146,6 +146,8 @@ pub struct Contenant<'a> {
     pub lots: &'a [(IdRessource, f32)],
     /// Charge utile (kg).
     pub charge: f32,
+    /// Ce qu'il prend : un pétrolier n'emporte pas d'acier (G-03).
+    pub cargaison: Cargaison,
     /// Ce que le lieu manipule pour lui (kg/s).
     pub debit: f32,
 }
@@ -166,7 +168,7 @@ pub fn remplir<'a>(
         Some(r) != corps && (liste.is_empty() || liste.binary_search(&r.0).is_ok())
     };
     let mut la: Lots = disponibles(depots, pos, genre.rayon).into_iter().collect();
-    la.retain(|(r, _)| voulue(*r));
+    la.retain(|&(r, _)| voulue(r) && catalogue.ressource(r).is_some_and(|t| c.cargaison.prend(t.unite)));
     let place = c.charge - masse(catalogue, c.lots);
     let au_plus = place.min(par_periode(c.debit));
     let choix = if place > VIDE { choisir(catalogue, c.lots, &la, au_plus) } else { Lots::new() };

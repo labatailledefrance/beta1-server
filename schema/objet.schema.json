@@ -1855,6 +1855,26 @@
         "dotation"
       ]
     },
+    "CargaisonNavire": {
+      "description": "Ce que prennent les cales d'un navire.",
+      "oneOf": [
+        {
+          "description": "Tout.",
+          "type": "string",
+          "const": "mixte"
+        },
+        {
+          "description": "Des liquides en vrac : un pétrolier.",
+          "type": "string",
+          "const": "liquide"
+        },
+        {
+          "description": "Tout sauf des liquides en vrac : un vraquier, un porte-conteneurs.",
+          "type": "string",
+          "const": "seche"
+        }
+      ]
+    },
     "CategorieConstruction": {
       "description": "Catégorie d'une construction (CONSTRUCTIONS.md).",
       "oneOf": [
@@ -2430,6 +2450,14 @@
           "items": {
             "type": "string"
           }
+        },
+        "remblai": {
+          "description": "Travail (s, d'un bâtisseur seul) de chaque mètre cube de terre à mettre sous elle, sur une pente : le chantier\ns'allonge d'autant. 240 s par défaut (hypothèse, D-06).",
+          "type": "number",
+          "format": "double",
+          "default": 240.0,
+          "maximum": 36000.0,
+          "minimum": 0.0
         },
         "remise": {
           "description": "Remise en état (B-05) : bâtie, elle comble les cratères dont le centre est sous son\nemprise, répare les ponts ou les voies ferrées qu'elle touche, en dégage les gravats ou relève la\nmairie en ruine dont elle couvre la porte, puis disparaît ; un seul niveau.",
@@ -5464,6 +5492,10 @@
               "type": "null"
             }
           ]
+        },
+        "cargaison": {
+          "description": "Ce que prennent ces cales : tout (par défaut), des liquides en vrac, ou tout sauf eux.",
+          "$ref": "#/$defs/CargaisonNavire"
         },
         "charge": {
           "description": "Stocks qu'il porte au plus dans ses cales (kg) : d'un port à l'autre (D-03) ou, pour un engin de\ndébarquement, d'un navire à la grève. Absent : aucun.",

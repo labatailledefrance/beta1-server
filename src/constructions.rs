@@ -49,6 +49,7 @@
 //!   gravats (B-02) ou les épaves ([`Debloquer`]), puis disparaît. Une réparation de pont se pose sur le
 //!   tablier, au-dessus de l'eau ; un déblaiement, sur les gravats ou les épaves, où rien d'autre ne se
 //!   bâtit. Rien ne se bâtit non plus sur un cratère ([`Crateres::genent`]), sauf de quoi le combler.
+//! - **Remblai** ([`Assise`]) : sur une pente, la terre à mettre dessous allonge le chantier.
 //! - **Ponts du génie** ([`ponts`], A-08) : posés par-dessus l'eau, ils ouvrent ses cases au lieu de les fermer.
 //! - **Pistes sommaires** ([`pistes`], B-07) : des tronçons bâtis bout à bout en font une ; refusés sur un terrain en pente.
 //! - **Porte** (point de contrôle) : bâtie, elle n'arrête que les zombies, et ne coupe pas la route.
@@ -58,7 +59,7 @@
 //! Les zombies la franchissent en s'entassant à son pied, ou la traversent au ralenti si elle
 //! n'arrête personne (A-05, `zombies/entassement.rs`).
 //!
-//! Viendront : tirs directs sur les constructions, remblai compté.
+//! Viendront : tirs directs sur les constructions.
 
 pub mod installations;
 pub mod pistes;
@@ -73,6 +74,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
+use beta1_common::assise::Assise;
 use beta1_common::catalogue::{
     ConstructionInitiale, IdConstruction, IdRegiment, IdRessource, IdUnite, Remise, TypeConstruction,
 };
@@ -92,7 +94,7 @@ use crate::explosions::Crateres;
 use crate::logistique::{Demande, Demandeur, RAYON_SOL, Service, StocksATerre};
 use crate::mairies::Ruines;
 use crate::rails::VoiesCoupees;
-use crate::tiles::terrain::{Obstacle, a_pied};
+use crate::tiles::terrain::{Obstacle, Terrain, a_pied};
 use crate::tiles::{
     Bloquer, Debloquer, FermerLu, Fermeture, MiseEnService, Rouverture, TerrainsLus, TileActive, TilesActives,
 };
@@ -182,9 +184,9 @@ pub enum Ouvrage {
     Demonter,
 }
 
-/// Travail d'un élément du type `t`, en parts ([`Construction::duree`]).
-fn duree_de(t: &TypeConstruction) -> u32 {
-    let ticks = ((t.duree * beta1_common::protocol::TICKS_PER_SECOND as f32).round() as u32).max(1);
+/// Travail d'un élément du type `t` sur `terre` m³ de remblai, en parts ([`Construction::duree`]).
+fn duree_de(t: &TypeConstruction, terre: f32) -> u32 {
+    let ticks = ((t.duree_sur(terre) * beta1_common::protocol::TICKS_PER_SECOND as f32).round() as u32).max(1);
     ticks.saturating_mul(u32::from(t.batisseurs_min.max(1)))
 }
 
@@ -205,7 +207,7 @@ impl Construction {
         (pos, cap, niveau): (Pos, u8, u8),
         batie: bool,
     ) -> Construction {
-        let duree = duree_de(t);
+        let duree = duree_de(t, 0.0);
         Construction {
             numero,
             genre,
@@ -291,11 +293,7 @@ impl Construction {
 
 /// Commune d'un site de traitement des corps posé en `pos` (celle de sa case de 10 m, A-16), lue dans
 /// la carte des communes de sa tile ; `None` pour une autre construction, ou sans carte.
-pub fn commune_du_site(
-    t: &TypeConstruction,
-    pos: Pos,
-    terrain: Option<&crate::tiles::terrain::Terrain>,
-) -> Option<u32> {
+pub fn commune_du_site(t: &TypeConstruction, pos: Pos, terrain: Option<&Terrain>) -> Option<u32> {
     t.traitement?;
     terrain?.communes.as_ref()?.code_10m(pos.local)
 }
@@ -713,12 +711,12 @@ fn poser(
         for (rang, e) in elements.iter().enumerate() {
             let toutes: Vec<&Construction> = existantes.iter().chain(nouvelles.iter()).collect();
             match juger(&catalogue, e, &toutes, (&actives, &tiles), &a_remettre, &crateres) {
-                Ok(Jugee { t, piste, commune, appuis }) => {
+                Ok(Jugee { t, piste, commune, appuis, terre }) => {
                     let numero = prochaine.0;
                     prochaine.0 += 1;
                     let place = (e.pos.normalized(), e.cap, e.niveau);
                     let c = Construction::nouvelle(numero, (IdConstruction(e.construction), t), place, false);
-                    nouvelles.push(Construction { piste, commune, pose, appuis, ..c });
+                    nouvelles.push(Construction { piste, commune, pose, appuis, duree: duree_de(t, terre), ..c });
                 }
                 Err(r) => {
                     debug!("chantier refusé en {:?} (niveau {}) : {r:?}", e.pos, e.niveau);
@@ -746,6 +744,8 @@ struct Jugee<'a> {
     commune: Option<u32>,
     /// Ce qui touche la terre d'un pont du génie.
     appuis: Appuis,
+    /// Terre à mettre sous lui, sur une pente (m³) : elle allonge le chantier.
+    terre: f32,
 }
 
 /// Un élément d'une pose tient-il ? Ce qu'il prend à son terrain ; la raison du refus sinon.
@@ -812,7 +812,13 @@ fn juger<'a>(
     if incinerateur_de_trop(catalogue, t, commune, toutes) {
         return Err(RefusChantier::Incinerateur);
     }
-    Ok(Jugee { t, piste, commune, appuis })
+    let terre = if e.niveau == 0 { remblai(t, &emprise, terrain) } else { 0.0 };
+    Ok(Jugee { t, piste, commune, appuis, terre })
+}
+
+/// Terre à mettre sous un élément du type `t` posé sur `e` (m³) ; aucune là où le relief manque.
+fn remblai<'a>(t: &TypeConstruction, e: &Emprise, terrain: impl Fn(TileId) -> Option<&'a Terrain>) -> f32 {
+    Assise::de(t, e, |p| pistes::altitude(p, &terrain)).map_or(0.0, |a| a.remblai(t, e))
 }
 
 /// Ordres `Demonter` : la construction et celles empilées dessus, ou tous les modules d'un pont flottant, sont à
@@ -959,7 +965,7 @@ fn rattacher<'a>(
     catalogue: &Catalogue,
     t: &TypeConstruction,
     pos: Pos,
-    terrain: impl Fn(TileId) -> Option<&'a crate::tiles::terrain::Terrain>,
+    terrain: impl Fn(TileId) -> Option<&'a Terrain>,
     toutes: &[&Construction],
 ) -> Option<RefPiste> {
     let e = t.emplacement?;

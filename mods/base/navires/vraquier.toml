@@ -1,0 +1,22 @@
+#:schema ../../../schema/objet.schema.json
+# Vraquier réquisitionné de la flotte de transport (G-06) : acier, bois, matériaux, vivres en vrac. Gabarit d'un vraquier
+# de 190 m (type « supramax ») ; port en lourd et vitesse : ordres de grandeur, à vérifier (D-06). Trop profond pour la
+# plupart des quais : le port le sert alors par chalands.
+[navire]
+# Environ 14 nœuds.
+vitesse = 26.0
+virage = 0.5
+tirant_eau = 11.0
+longueur = 190.0
+largeur = 32.2
+passagers = 12
+portee_bruit = 3000.0
+charge = 50000000.0
+cargaison = "seche"
+modele = "vraquier"
+
+# Environ 25 000 km d'autonomie (hypothèse, D-06).
+[navire.propulsion]
+carburant = "f-76"
+reservoir = 1800000.0
+consommation = 70.0
