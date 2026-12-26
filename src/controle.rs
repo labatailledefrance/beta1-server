@@ -229,6 +229,23 @@ pub struct EtatControle {
     pub communes: Vec<(EtatCommune, Pos)>,
 }
 
+impl EtatControle {
+    /// Communes de métropole reprises (ni zombie ni cadavre, mairie reprise : vertes dans la vue contrôle), et
+    /// combien elle en compte.
+    pub fn reprises(&self) -> (usize, usize) {
+        let metropole = self.communes.iter().map(|(e, _)| e).filter(|e| !OUTRE_MER.contains(&e.code));
+        let (mut reprises, mut total) = (0, 0);
+        for e in metropole {
+            total += 1;
+            reprises += usize::from(e.zombies == 0 && e.corps == 0 && e.mairie);
+        }
+        (reprises, total)
+    }
+}
+
+/// Codes des communes d'outre-mer (`971…` à `976…`) ; ceux de Corse viennent bien après.
+const OUTRE_MER: std::ops::Range<u32> = 97_000..98_000;
+
 /// Ce que le plugin garde d'un calcul à l'autre.
 #[derive(Resource, Default)]
 pub struct Controle {

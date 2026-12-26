@@ -291,7 +291,7 @@ fn bruler(
                 continue;
             }
             if matches!(blessure, Blessure::Grave { .. }) {
-                info!("unité {unite} : morte dans les flammes");
+                info!(numero = unite, "unité : morte dans les flammes");
                 deces.write(Deces { unite });
             } else {
                 blesses.write(Blesse { unite, grave: alea(1) < r.part_grave });
@@ -324,7 +324,7 @@ fn ensevelir(
         let unite = u.numero;
         if let Some(d) = dedans {
             if perdus.get(&d.tile).is_some_and(|v| v.iter().any(|b| b.batiment == d.batiment)) {
-                info!("unité {unite} : morte dans un bâtiment perdu");
+                info!(numero = unite, "unité : morte dans un bâtiment perdu");
                 deces.write(Deces { unite });
             }
             continue;

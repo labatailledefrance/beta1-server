@@ -1,4 +1,5 @@
-//! Sites du scénario montrés sur la carte (C-02) : bases avancées et poches de survivants (A-10).
+//! Sites du scénario montrés sur la carte (C-02) : bases avancées, poches de survivants (A-10), et les lieux qu'il ajoute à
+//! ceux de la chaîne.
 
 use std::collections::BTreeMap;
 
@@ -6,7 +7,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use beta1_common::catalogue::MAX_POCHES;
-use beta1_common::lieux::MAX_NOM;
+use beta1_common::lieux::{DU_SCENARIO, MAX_NOM};
 
 use super::{ZoneProjection, hors_zone, verifier_stocks};
 
@@ -48,22 +49,44 @@ pub struct PochePosee {
     pub stocks: BTreeMap<String, f64>,
 }
 
-/// Vérifie les sites et les poches d'un scénario.
-pub(super) fn verifier(fob: &[SitePose], poches: &[PochePosee], erreurs: &mut Vec<String>) {
-    for (genre, n) in [("fob", fob.len()), ("poches", poches.len())] {
+/// Lieu ajouté à ceux de la carte : il sert comme eux, si un objet `lieu` en fait un type.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LieuPose {
+    /// Catégorie : une de la chaîne (`ports`, `gares`…), sauf `fob` et `survivants`, qui ont leur liste ; ou celle d'un
+    /// objet `categorie_lieux`.
+    pub categorie: String,
+    /// Zone de projection.
+    pub zone: ZoneProjection,
+    /// Abscisse dans la projection de la zone (m vers l'est).
+    pub x: f64,
+    /// Ordonnée dans la projection de la zone (m vers le nord).
+    pub y: f64,
+    /// Nom affiché : un nom propre. Un morceau de ce nom peut lui donner son type.
+    #[schemars(length(min = 1, max = 200))]
+    pub nom: String,
+}
+
+/// Vérifie les sites, les poches et les lieux d'un scénario.
+pub(super) fn verifier((fob, poches, lieux): (&[SitePose], &[PochePosee], &[LieuPose]), erreurs: &mut Vec<String>) {
+    for (genre, n) in [("fob", fob.len()), ("poches", poches.len()), ("lieux", lieux.len())] {
         if n > MAX_POCHES {
             erreurs.push(format!("{genre} : {n}, plus de {MAX_POCHES}"));
         }
     }
     let sites = fob.iter().enumerate().map(|(k, x)| (format!("fob[{k}]"), &x.nom, x.x, x.y));
     let retranches = poches.iter().enumerate().map(|(k, x)| (format!("poches[{k}]"), &x.nom, x.x, x.y));
-    for (ou, nom, x, y) in sites.chain(retranches) {
+    let autres = lieux.iter().enumerate().map(|(k, x)| (format!("lieux[{k}]"), &x.nom, x.x, x.y));
+    for (ou, nom, x, y) in sites.chain(retranches).chain(autres) {
         if hors_zone(x, y) {
             erreurs.push(format!("{ou} : position hors de la zone"));
         }
         if nom.trim().is_empty() || nom.len() > MAX_NOM {
             erreurs.push(format!("{ou} : nom vide, ou de plus de {MAX_NOM} octets"));
         }
+    }
+    for (k, l) in lieux.iter().enumerate().filter(|(_, l)| DU_SCENARIO.contains(&l.categorie.as_str())) {
+        erreurs.push(format!("lieux[{k}].categorie « {} » : elle a sa propre liste", l.categorie));
     }
     for (k, p) in poches.iter().enumerate() {
         if !(1..1000).contains(&p.survivants) {

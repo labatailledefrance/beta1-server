@@ -85,6 +85,11 @@ tiles_actives = [{{ zone = "LAMB93", x = [146, 146], y = [6837, 6837] }}]
 }
 
 fn monde(au_barrage: f32, a_l_usine: f32, threads: usize) -> App {
+    monde_voisin(480.0, (au_barrage, a_l_usine), threads)
+}
+
+/// Le même, la mairie sans centrale à `y` m au nord de l'autre.
+fn monde_voisin(y: f32, (au_barrage, a_l_usine): (f32, f32), threads: usize) -> App {
     let publication = commun::ouvrir(&[&[T]]);
     commun::ecrire_les_lieux(
         &publication.racine,
@@ -101,7 +106,7 @@ fn monde(au_barrage: f32, a_l_usine: f32, threads: usize) -> App {
     let communes = Communes::new(
         vec![Centrale { categorie: commun::indice("barrages"), pos: BARRAGE, nom: "Barrage d'essai".into() }],
         vec![Usine { pos: USINE, nom: "Usine d'essai".into() }],
-        vec![commune(REGION, 0.0, Some(0)), commune(OUTRE_MER, 480.0, None)],
+        vec![commune(REGION, 0.0, Some(0)), commune(OUTRE_MER, y, None)],
     );
     commun::ecrire_communes(&publication.racine, &communes.unwrap());
     let m = Monde::new(catalogue(au_barrage, a_l_usine), Some(publication), "officiel").unwrap();
@@ -186,6 +191,15 @@ fn les_groupes_tournent_jusqu_a_la_derniere_goutte() {
     assert_eq!(gazole(&mut a), 0.0);
     assert_eq!(etat(&mut a), (0, false, [false, true]));
     assert!(genres(&a).contains(&GenreAlerte::LieuSansCourant));
+}
+
+/// Un lieu à cheval sur deux communes est à toutes les deux : il lui suffit que l'une ait du courant.
+#[test]
+fn un_lieu_a_cheval_a_le_courant_de_chacune() {
+    let mut a = monde_voisin(100.0, (0.0, 0.0), 1);
+    app::avancer_de(&mut a, secondes(25));
+    assert_eq!(etat(&mut a), (0, true, [true, true]), "le courant de la commune sans centrale");
+    assert!(!genres(&a).contains(&GenreAlerte::LieuSansCourant));
 }
 
 /// Même hash à 1 et 16 threads, et après la reprise d'un instantané pris pendant un redémarrage.

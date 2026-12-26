@@ -89,7 +89,7 @@ impl Depots<'_> {
             None => m.sinon,
         };
         if ordre.is_some() {
-            info!("aéronef {numero} : {}, {}", m.quoi, if depot.is_some() { "rentre" } else { "aucun dépôt" });
+            info!(numero, "aéronef : {}, {}", m.quoi, if depot.is_some() { "rentre" } else { "aucun dépôt" });
         }
         ordre
     }

@@ -168,6 +168,11 @@ impl Production {
         self.sites.iter().filter_map(vue).take(MAX_GARNISONS).collect()
     }
 
+    /// Où en est chaque site.
+    pub fn etats(&self) -> impl Iterator<Item = EtatProduction> + '_ {
+        self.sites.values().map(|s| s.etat)
+    }
+
     /// Change avec [`Self::vue`].
     pub fn version(&self) -> u64 {
         self.version

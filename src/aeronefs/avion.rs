@@ -370,7 +370,7 @@ pub fn controler(catalogue: Res<Catalogue>, pistes: Pistes, mut avions: Query<(&
                 let av = &mut liste[k].2;
                 av.piste = Some(d.piste);
                 av.demande = None;
-                info!("avion {} : piste accordée", liste[k].0.numero);
+                info!(numero = liste[k].0.numero, "avion : piste accordée");
             }
             Some(&bloque) => {
                 if bloque {
@@ -527,12 +527,12 @@ pub fn decider(
         let vide = emport.nombre == 0 && !ecopage::reprend(tick.0, t, av.frappe.as_ref(), &incendies);
         let reste = Reste { reserve: reservoir.0 <= t.reservoir * RESERVE, vide, largue: a_larguer == 0 };
         if let Some(raison) = fini(&o, &v, reste) {
-            info!("avion {} : {raison}, il rentre", a.numero);
+            info!(numero = a.numero, "avion : {raison}, il rentre");
             av.frappe = None;
             o = rentrer(&mut av);
         }
         if reservoir.0 <= 0.0 && en_l_air {
-            info!("avion {} : panne sèche", a.numero);
+            info!(numero = a.numero, "avion : panne sèche");
             v.phase = PhaseVol::Panne;
         }
         // Les nuages lui cachent le sol : posé, il garde son ordre ; en vol, il attend à l'entrée de l'axe.
@@ -548,7 +548,7 @@ pub fn decider(
             match valider(but, f, &mut terrains, (&pistes, &tenue), &emplacements, &pris) {
                 Validation::Attente => attend_les_tiles = true,
                 Validation::Refus(r) => {
-                    info!("avion {} : ordre de se poser refusé, {r}", a.numero);
+                    info!(numero = a.numero, "avion : ordre de se poser refusé, {r}");
                     o = OrdreVol::Tenir;
                 }
                 Validation::Piste(r) => av.destination = Some((but, r)),
@@ -701,7 +701,7 @@ fn porte_avions(
                     av.finale_pont = false;
                     spots_pris.remove(&place);
                     sp.0 = None;
-                    info!("avion {numero} catapulté du navire {}", place.navire);
+                    info!(numero, "avion catapulté du navire {}", place.navire);
                 }
                 // Les nuages lui cachent le sol : il garde son ordre.
                 Some(_) if attend => {}
@@ -769,7 +769,7 @@ fn porte_avions(
                 av.frappe = None;
                 av.attente = None;
                 o = OrdreVol::Tenir;
-                info!("avion {numero} posé sur le pont du navire {navire}");
+                info!(numero, "avion posé sur le pont du navire {navire}");
             } else {
                 v.vitesse = sans_ralentir(v.pos, cible, vitesse);
                 v.vz = ((hauteur - v.hauteur) / DT).clamp(-t.vitesse_verticale, t.vitesse_verticale);
@@ -891,7 +891,7 @@ fn au_sol(
             av.base = p.milieu(r.tile);
             av.base_piste = Some(r);
             v.phase = PhaseVol::Taxi;
-            info!("avion {numero} : quitte son emplacement {e} pour la piste");
+            info!(numero, "avion : quitte son emplacement {e} pour la piste");
         }
         // Sur la piste qu'il tient, sans emplacement.
         (None, Some(r)) => {
@@ -913,7 +913,8 @@ fn au_sol(
                     av.base = p.milieu(r.tile);
                     av.base_piste = Some(r);
                     info!(
-                        "avion {numero} : décollage face au vent, cap {:.0}°",
+                        numero,
+                        "avion : décollage face au vent, cap {:.0}°",
                         (90.0 - v.cap.to_degrees()).rem_euclid(360.0)
                     );
                 } else {
@@ -925,7 +926,7 @@ fn au_sol(
                 av.emplacement = Some(x.numero);
                 av.taxi = Some(Taxi::new(&[p.entree(r.tile, x.pos), x.pos], true, Some(cap_radians(x.cap))));
                 v.phase = PhaseVol::Taxi;
-                info!("avion {numero} : roule vers l'emplacement {}", x.numero);
+                info!(numero, "avion : roule vers l'emplacement {}", x.numero);
             }
             // Sinon : il bloque la piste.
         }
@@ -955,7 +956,7 @@ fn preparer_approche(
     let tenue = av.piste == Some(r);
     if ap.seuil != seuil || (tenue && coupee) {
         if tenue {
-            info!("avion {numero} : piste entamée par un cratère, il l'attend de nouveau");
+            info!(numero, "avion : piste entamée par un cratère, il l'attend de nouveau");
             av.piste = None;
             av.demande = Some(Demande { piste: r, depuis: ap.arrivee.unwrap_or(tick), atterrissage: true });
         }
@@ -983,7 +984,7 @@ fn approcher(
     let lateral = (rel[0] * ap.axe[1] - rel[1] * ap.axe[0]).abs();
     if ap.finale && lateral > REMISE_DE_GAZ && s > -FINALE / 2.0 {
         // Remise des gaz : il rend la piste et l'attend de nouveau, à son rang d'arrivée.
-        info!("avion {numero} : approche manquée, remise des gaz");
+        info!(numero, "avion : approche manquée, remise des gaz");
         ap.finale = false;
         av.piste = None;
         av.demande = Some(Demande { piste: ap.piste, depuis: ap.arrivee.unwrap_or(tick), atterrissage: true });
@@ -1083,7 +1084,7 @@ pub fn voler(
             };
             // À sec au décollage : il s'arrête là, sur la piste.
             if sens == Roulage::Decollage && reservoir.0 <= 0.0 {
-                info!("avion {} : à sec au décollage, arrêté sur la piste", a.numero);
+                info!(numero = a.numero, "avion : à sec au décollage, arrêté sur la piste");
                 v.phase = PhaseVol::Pose;
                 av.roulage = None;
                 av.vitesse = 0.0;
@@ -1102,7 +1103,7 @@ pub fn voler(
                     av.roulage = None;
                     // En l'air : il rend la piste.
                     av.piste = None;
-                    info!("avion {} : rotation au tick {}", a.numero, tick.0);
+                    info!(numero = a.numero, "avion : rotation");
                 }
                 Roulage::Atterrissage if av.vitesse <= 0.0 => {
                     // Arrêté sur la piste qu'il tient : il roulera vers un emplacement libre.
@@ -1112,7 +1113,7 @@ pub fn voler(
                     av.frappe = None;
                     av.destination = None;
                     **ordre = OrdreVol::Tenir;
-                    info!("avion {} posé au tick {}", a.numero, tick.0);
+                    info!(numero = a.numero, "avion posé");
                 }
                 _ => {}
             }
@@ -1145,7 +1146,7 @@ pub fn voler(
                 axe::larguer(a.numero, (b, tb), v, fr, &mut emport.nombre, &mut largages);
             } else if emport.nombre == 0 && ecopage::ecoper(v, fr, n, tb) {
                 emport.nombre = n;
-                info!("avion {} : écopage fait au tick {}", a.numero, tick.0);
+                info!(numero = a.numero, "avion : écopage fait");
             }
         }
         // Une plateforme, ou un parachutiste, à l'aplomb de chaque point passé.
@@ -1164,7 +1165,7 @@ pub fn voler(
             saut::ejecter(a.numero, t, v, &mut av.ejecte, &mut ejections);
         }
         if v.phase == PhaseVol::Panne && v.hauteur <= 0.0 {
-            info!("avion {} écrasé en panne sèche au tick {}, {} à bord", a.numero, tick.0, soute.nombre());
+            info!(numero = a.numero, "avion écrasé en panne sèche, {} à bord", soute.nombre());
             perdues.write_batch(soute.tous().map(|unite| Perdue { unite }));
             commands.entity(*e).despawn();
         }
@@ -1187,7 +1188,7 @@ fn rouler_au_sol(
         return;
     };
     if reservoir.0 <= 0.0 {
-        info!("avion {numero} : à sec au roulage, arrêté");
+        info!(numero, "avion : à sec au roulage, arrêté");
         v.phase = PhaseVol::Pose;
         av.taxi = None;
         av.vitesse = 0.0;

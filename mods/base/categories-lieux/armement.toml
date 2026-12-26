@@ -1,0 +1,4 @@
+[categorie_lieux]
+icone = "usine-armement"
+couleur = "#c85028"
+daltonisme = { couleur = "vermillon", forme = "sautoir" }

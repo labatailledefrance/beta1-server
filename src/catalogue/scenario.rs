@@ -1,21 +1,22 @@
 //! Les scénarios ([`compiler`]) et ce qu'ils posent (G-06) : leurs groupes et leurs formations, au sol ou à bord de leurs navires ([`ABord`]) ; puis ce
-//! dont aucun autre objet du scénario ne dépend ([`completer`]) : dépôts, stocks des lieux, constructions, SNLE, sites et
-//! poches de survivants.
+//! dont aucun autre objet du scénario ne dépend ([`completer`]) : dépôts, stocks des lieux, constructions, SNLE, sites,
+//! poches de survivants, lieux ajoutés et bâtiments retouchés.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::catalogue::{
-    FormationInitiale, GroupeInitial, IdFormation, IdRegiment, IdUnite, NavireInitial, PocheInitiale, Regiment,
-    SiteInitial, TypeFormation, TypeLieu, TypeUnite, cap_scenario,
+    FormationInitiale, GroupeInitial, IdFormation, IdRegiment, IdUnite, LieuInitial, NavireInitial, PocheInitiale,
+    Regiment, SiteInitial, TypeFormation, TypeLieu, TypeUnite, cap_scenario,
 };
 use beta1_common::geo::Pos;
 
+use super::categories::Categories;
 use super::objets::Objet;
 use super::{
     ConstructionInitiale, DepotInitial, Erreurs, IdBombe, IdConstruction, IdRessource, IdZombie, Lu, Scenario,
     SnleInitial, StocksLieux, TypeAeronef, TypeBombe, TypeConstruction, TypeNavire, TypeRessource, TypeZombie, a_bord,
-    aeronefs, compiler_scenario, flotte, id_regiment, id_ressource, objets, position,
+    aeronefs, compiler_scenario, flotte, id_regiment, id_ressource, objets, position, surcharges,
 };
 
 /// Tout ce à quoi un scénario renvoie, déjà compilé et trié par identifiant.
@@ -29,6 +30,7 @@ pub(super) struct Compiles<'a> {
     pub ressources: &'a [TypeRessource],
     pub constructions: &'a [TypeConstruction],
     pub bombes: &'a [TypeBombe],
+    pub categories: &'a Categories,
     pub lieux: &'a [TypeLieu],
 }
 
@@ -156,6 +158,12 @@ fn completer(sc: &mut Scenario, s: &objets::Scenario, ici: Contexte, erreurs: &m
     sc.snle = snle(s, ici, erreurs);
     let site = |x: &objets::SitePose| SiteInitial { nom: x.nom.clone(), position: position(x.zone, x.x, x.y) };
     sc.fob = s.fob.iter().map(site).collect();
+    for (k, l) in s.lieux.iter().enumerate() {
+        let champ = format!("lieux[{k}].categorie");
+        let Some(categorie) = ici.0.categories.code(&l.categorie, &champ, ici.1, erreurs) else { continue };
+        let site = SiteInitial { nom: l.nom.clone(), position: position(l.zone, l.x, l.y) };
+        sc.lieux.push(LieuInitial { categorie, site });
+    }
     sc.poches = Vec::with_capacity(s.poches.len());
     for (k, p) in s.poches.iter().enumerate() {
         sc.poches.push(PocheInitiale {
@@ -165,6 +173,7 @@ fn completer(sc: &mut Scenario, s: &objets::Scenario, ici: Contexte, erreurs: &m
             stocks: quantites(r, &p.stocks, &format!("poches[{k}].stocks"), erreurs),
         });
     }
+    sc.batiments = surcharges::batiments(&s.batiments, "batiments.", ici.1, erreurs);
 }
 
 /// Le stock `liste` du champ `champ`, par ressource croissante (l'ordre de leurs identifiants) ;
@@ -192,22 +201,21 @@ pub(super) fn quantites(
     stocks((ressources, chemin), liste, champ, erreurs)
 }
 
-/// Stocks des lieux, par catégorie puis par type croissants ; une catégorie inconnue est déjà une erreur.
+/// Stocks des lieux, par catégorie puis par type croissants.
 fn stocks_lieux(s: &objets::Scenario, (c, chemin): Contexte, erreurs: &mut Erreurs) -> Vec<StocksLieux> {
     let mut v = Vec::with_capacity(s.stocks_lieux.len());
     for (k, x) in s.stocks_lieux.iter().enumerate() {
-        let Some(categorie) = beta1_common::lieux::CATEGORIES.iter().position(|c| *c == x.categorie) else {
-            continue;
-        };
+        let champ = format!("stocks_lieux[{k}].categorie");
+        let Some(categorie) = c.categories.code(&x.categorie, &champ, chemin, erreurs) else { continue };
         let stocks = stocks((c.ressources, chemin), &x.stocks, &format!("stocks_lieux[{k}].stocks"), erreurs);
-        let en_est = |t: &TypeLieu| usize::from(t.categorie) == categorie;
+        let en_est = |t: &TypeLieu| t.categorie == categorie;
         let genre = x.lieu.as_ref().and_then(|nom| c.lieux.iter().position(|t| t.id == *nom && en_est(t)));
         if let (Some(nom), None) = (&x.lieu, genre) {
             let m = format!("stocks_lieux[{k}].lieu « {nom} » : aucun type de lieu « {} » de ce nom", x.categorie);
             erreurs.ajouter(chemin, m);
         }
         let genre = genre.map(|g| g as u8);
-        v.push(StocksLieux { categorie: categorie as u8, genre, rayon: x.rayon as f32, stocks });
+        v.push(StocksLieux { categorie, genre, rayon: x.rayon as f32, stocks });
     }
     v.sort_by_key(|x| (x.categorie, x.genre));
     v

@@ -1,0 +1,5 @@
+[categorie_lieux]
+icone = "eau-potable"
+couleur = "#50aaff"
+daltonisme = { couleur = "bleu", forme = "rond" }
+ecart = 24

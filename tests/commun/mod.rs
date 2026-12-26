@@ -547,7 +547,12 @@ pub fn alertes(a: &bevy::prelude::App) -> Vec<(u32, GenreAlerte)> {
 
 /// Prévision uniforme sur la Bretagne ; s'il y a des vagues, la mer est partout.
 pub fn meteo(a: &mut bevy::prelude::App, m: MeteoLocale) {
-    let depart = a.world().resource::<Horloge>().depart;
+    let p = prevision(a.world().resource::<Horloge>().depart, m);
+    a.world_mut().resource_mut::<Meteo>().prevision = Some(Arc::new(p));
+}
+
+/// De même, pour une partie qui commence à `depart` (ms UTC).
+pub fn prevision(depart: i64, m: MeteoLocale) -> Prevision {
     let g = Grille { sud: 46_000, ouest: -7_000, pas: 500, lignes: 8, colonnes: 12 };
     let mut pr = Prevision::new(depart - 3_600_000, 6 * 3_600_000, 4, vec![g]).unwrap();
     pr.valeurs.iter_mut().for_each(|v| *v = m);
@@ -556,7 +561,7 @@ pub fn meteo(a: &mut bevy::prelude::App, m: MeteoLocale) {
         mer.hauteurs.fill(m.vagues);
         pr.mers.push(mer);
     }
-    a.world_mut().resource_mut::<Meteo>().prevision = Some(Arc::new(pr));
+    pr
 }
 
 /// Il est minuit (UTC), douze heures avant l'heure fixe des essais.

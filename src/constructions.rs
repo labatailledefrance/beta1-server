@@ -830,7 +830,7 @@ fn demonter(
             continue;
         };
         if base.batie() && !catalogue.construction(base.genre).is_some_and(TypeConstruction::demontable) {
-            info!("construction {construction} : on ne rouvre pas une fosse commune");
+            info!(numero = construction, "construction : on ne rouvre pas une fosse commune");
             continue;
         }
         let pont = ponts::chaine(&catalogue, &base, constructions.iter().map(|x| x.1));
@@ -842,7 +842,7 @@ fn demonter(
                 continue;
             }
             c.demontage = !annuler;
-            info!("construction {} : {}", c.numero, if annuler { "démontage annulé" } else { "à démonter" });
+            info!(numero = c.numero, "construction : {}", if annuler { "démontage annulé" } else { "à démonter" });
             if annuler {
                 continue;
             }

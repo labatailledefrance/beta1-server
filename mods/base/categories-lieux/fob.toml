@@ -1,0 +1,5 @@
+[categorie_lieux]
+icone = "fob"
+couleur = "#50c8ff"
+daltonisme = { couleur = "bleu", forme = "losange" }
+nommee = true

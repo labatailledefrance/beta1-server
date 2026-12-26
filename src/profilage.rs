@@ -1,13 +1,16 @@
-//! Profilage (feature `profilage`, banc d'essai) : temps passé dans chaque système Bevy,
-//! donné par le bilan des ticks ([`crate::app`]). Les spans `system` de Bevy (feature `trace`)
-//! sont chronométrés à l'entrée et à la sortie, comme un traceur chronomètre chaque appel d'un
-//! service. Coupé en release : un span coûte à chaque passage dans chaque système.
+//! Profilage (`--profilage`) : temps passé dans chaque système Bevy, donné par le bilan des
+//! ticks ([`crate::app`]), par les métriques et par les traces des ticks lents
+//! ([`crate::telemetrie::traces`]). Les spans `system` de Bevy (feature `trace`) sont
+//! chronométrés à l'entrée et à la sortie, comme un traceur chronomètre chaque appel d'un
+//! service. Éteint par défaut : un span coûte à chaque passage dans chaque système ; sans le
+//! profilage, aucun n'est créé.
 //!
 //! Bevy crée le span d'un système avec le système : le subscriber doit être installé avant de
 //! construire l'`App` ([`telemetrie::installer`](crate::telemetrie::installer)), sans quoi ces
 //! spans restent éteints.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 
@@ -33,6 +36,19 @@ struct Cumul {
     passages: u32,
     /// Passage le plus long (ms).
     max: f32,
+}
+
+/// Le profilage est demandé.
+static ALLUME: AtomicBool = AtomicBool::new(false);
+
+/// Allume le profilage : à appeler avant d'installer le subscriber.
+pub(crate) fn allumer() {
+    ALLUME.store(true, Ordering::Relaxed);
+}
+
+/// Les systèmes sont chronométrés.
+pub fn allume() -> bool {
+    ALLUME.load(Ordering::Relaxed)
 }
 
 fn releve() -> MutexGuard<'static, HashMap<Arc<str>, Cumul>> {
@@ -106,6 +122,7 @@ where
         let Some(Entree(debut)) = x.remove::<Entree>() else { return };
         let ms = debut.elapsed().as_secs_f32() * 1000.0;
         let Some(Nom(nom)) = x.get_mut::<Nom>() else { return };
+        crate::telemetrie::traces::noter(|| nom.clone(), debut);
         let mut r = releve();
         let c = r.entry(nom.clone()).or_default();
         c.total += f64::from(ms);
@@ -115,9 +132,14 @@ where
 }
 
 /// Les systèmes les plus coûteux de la fenêtre, pour le bilan : part du temps des ticks
-/// (`ticks_ms`), temps moyen et maximum d'un passage. Remet le relevé à zéro.
+/// (`ticks_ms`), temps moyen et maximum d'un passage. Remet le relevé à zéro, et ajoute le temps
+/// de tous aux métriques.
 pub fn bilan(ticks_ms: f32) -> String {
     let mut l: Vec<(Arc<str>, Cumul)> = releve().drain().collect();
+    for (nom, c) in &l {
+        let systeme = opentelemetry::KeyValue::new("systeme", nom.clone());
+        crate::telemetrie::instruments().systeme.add(c.total / 1000.0, &[systeme]);
+    }
     l.sort_by(|a, b| b.1.total.total_cmp(&a.1.total).then_with(|| a.0.cmp(&b.0)));
     l.iter()
         .take(AFFICHES)

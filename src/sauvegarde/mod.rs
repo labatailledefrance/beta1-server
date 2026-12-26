@@ -103,6 +103,30 @@ pub struct Entete {
 }
 
 impl Entete {
+    /// Écrit l'en-tête.
+    pub fn ecrire(&self, w: &mut Writer) {
+        w.bytes(&self.catalogue);
+        w.bytes(&self.affichage);
+        w.string(&self.publication);
+        w.string(&self.serveur);
+        w.u64(self.tick);
+        w.u64(self.hash);
+        w.i64(self.depart);
+    }
+
+    /// Lit un en-tête.
+    pub fn lire(r: &mut Reader) -> Result<Entete, Invalid> {
+        Ok(Entete {
+            catalogue: r.bytes()?,
+            affichage: r.bytes()?,
+            publication: r.string()?,
+            serveur: r.string()?,
+            tick: r.u64()?,
+            hash: r.u64()?,
+            depart: r.i64()?,
+        })
+    }
+
     /// L'instantané est-il de ce monde ? Sinon, pourquoi.
     pub fn reprendre_dans(&self, attendu: &Entete) -> Result<(), String> {
         if self.serveur != attendu.serveur {
@@ -135,13 +159,7 @@ pub fn encoder(e: &Entete, etat: &Etat) -> Vec<u8> {
     let mut w = Writer::default();
     w.bytes(&MAGIQUE);
     w.u32(FORMAT);
-    w.bytes(&e.catalogue);
-    w.bytes(&e.affichage);
-    w.string(&e.publication);
-    w.string(&e.serveur);
-    w.u64(e.tick);
-    w.u64(e.hash);
-    w.i64(e.depart);
+    e.ecrire(&mut w);
     w.bytes(blake3::hash(&corps.buf).as_bytes());
     w.u64(corps.buf.len() as u64);
     w.bytes(&corps.buf);
@@ -162,15 +180,7 @@ fn entete(r: &mut Reader) -> Result<Entete, String> {
     if format != FORMAT {
         return Err(format!("format {format} (attendu : {FORMAT})"));
     }
-    Ok(Entete {
-        catalogue: r.bytes().map_err(invalide)?,
-        affichage: r.bytes().map_err(invalide)?,
-        publication: r.string().map_err(invalide)?,
-        serveur: r.string().map_err(invalide)?,
-        tick: r.u64().map_err(invalide)?,
-        hash: r.u64().map_err(invalide)?,
-        depart: r.i64().map_err(invalide)?,
-    })
+    Entete::lire(r).map_err(invalide)
 }
 
 /// Décode un instantané entier ; vérifie la somme du contenu.

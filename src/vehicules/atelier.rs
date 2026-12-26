@@ -202,7 +202,7 @@ pub(super) fn reparer(
         if entiers == perte {
             avaries.0.remove(&u.numero);
             reparations.0.remove(&u.numero);
-            info!("véhicule {} : réparé", u.numero);
+            info!(numero = u.numero, "véhicule : réparé");
         } else if entiers > 0 {
             avaries.0.insert(u.numero, perte - entiers);
         }

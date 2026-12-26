@@ -3,7 +3,9 @@
 //! n'est qu'un numéro de connexion, et une adresse pour les votes (H-04).
 //!
 //! Chaque client a une **send queue bornée** : un client trop lent perd des
-//! états au lieu de faire grossir la mémoire du serveur (P-24).
+//! états au lieu de faire grossir la mémoire du serveur (P-24). Ce qui n'est que pour
+//! lui (accusés, réponses) a la sienne, vidée d'abord ; et quand son lien ne suit plus,
+//! le lointain cède avant le proche ([`liaison`], H-05).
 //!
 //! À 10 Hz, la simulation publie l'état et un **instantané des zombies**
 //! (partagé, jamais recopié par client), une vue par système ([`etat`]). Le thread de chaque client en tire
@@ -62,16 +64,18 @@
 //! fois dans l'instantané ([`positions`]).
 
 pub mod budgets;
+mod client;
 pub mod comptes;
 pub mod controle;
 pub mod etat;
+mod http;
 pub mod itineraires;
+pub mod liaison;
 mod meteo;
 pub mod recherche;
 pub mod suivi;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -87,18 +91,20 @@ use tungstenite::protocol::WebSocketConfig;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
-    ActionVue, ActivesVues, AeronefVue, AlerteVue, BatimentVue, CASE_DENSITE, CASES_DENSITE, CargaisonVue,
-    ClientMessage, Consigne, ConstructionsTile, CorpsTile, DensiteTile, Depart, DepotVue, ExplosionVue, FeuTile,
-    MAX_ACTIONS, MAX_AERONEFS_VUS, MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES,
-    MAX_FORMATIONS_VUES, MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS,
+    ActionVue, ActivesVues, AeronefVue, AlerteVue, BatimentVue, CASE_DENSITE, CASES_DENSITE, CargaisonVue, Consigne,
+    ConstructionsTile, CorpsTile, DensiteTile, Depart, DepotVue, ExplosionVue, FeuTile, MAX_ACTIONS, MAX_AERONEFS_VUS,
+    MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_FORMATIONS_VUES,
+    MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS,
     MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_TRAINS_VUS, MAX_UNITES_VUES,
     MunitionVue, NavireVue, PassagerVue, PassagersVue, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS,
     RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, RaisonPerdu, RejectReason, ServerMessage, Sorte, TirVue, TrainVue, UniteVue,
     ZoneActive, handshake, niveau,
 };
 
+use client::Client;
 pub use comptes::{Ecarts, SuiviComptes};
 pub use controle::SuiviControle;
+pub use http::{FORMAT_ETAT, MAGIQUE_CATALOGUE};
 pub use itineraires::{Itineraires, SuiviItineraires};
 pub use recherche::SuiviRecherche;
 pub use suivi::Suivi;
@@ -129,8 +135,12 @@ pub const FILE_ORDRES: usize = 1024;
 /// Ordres appliqués au plus par tick.
 pub const ORDRES_PAR_TICK: usize = 256;
 
-/// Profondeur de la send queue d'un client, en messages.
+/// Profondeur de la send queue d'un client, en états.
 pub const QUEUE_DEPTH: usize = 16;
+/// Profondeur de la queue de ce qui n'est que pour lui, en messages : ses ordres d'une rafale, et leurs suites.
+const FILE_URGENTS: usize = 128;
+/// États en attente au plus quand un client reprend sa lecture : au-delà, seul le dernier lui dit encore quelque chose.
+const ETATS_EN_RETARD: usize = 4;
 /// Attente maximale d'un message du client avant de vider sa send queue.
 const ATTENTE_LECTURE: Duration = Duration::from_millis(5);
 /// Période des densités (ticks) : toutes les 2 s.
@@ -645,8 +655,34 @@ struct Abonne {
     connexion: u64,
     /// Adresse (sa voix aux votes, H-04).
     adresse: String,
-    /// File d'envoi.
+    /// File des états.
     file: Sender<Envoi>,
+    /// File de ce qui n'est que pour lui, envoyé avant les états.
+    urgents: Sender<Vec<u8>>,
+}
+
+/// Les files d'un client, côté thread.
+struct Files {
+    etats: Receiver<Envoi>,
+    urgents: Receiver<Vec<u8>>,
+}
+
+impl Files {
+    /// Les états en attente, les plus vieux d'abord ; au-delà de [`ETATS_EN_RETARD`], le dernier seul, et combien
+    /// sont sautés. `None` : la simulation a retiré ce client.
+    fn etats(&self) -> Option<(Vec<Envoi>, usize)> {
+        let mut etats = Vec::new();
+        loop {
+            match self.etats.try_recv() {
+                Ok(e) => etats.push(e),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) if etats.is_empty() => return None,
+                Err(TryRecvError::Disconnected) => break,
+            }
+        }
+        let sautes = if etats.len() > ETATS_EN_RETARD { etats.len() - 1 } else { 0 };
+        Some((etats.split_off(sautes), sautes))
+    }
 }
 
 /// File commune des ordres : des threads des clients vers la simulation.
@@ -824,37 +860,6 @@ impl Shared {
             c => c,
         }
     }
-    /// Réponse de `GET /etat` (H-01) : un JSON au format stable d'une version à l'autre, que
-    /// le menu du client lit sans rejoindre la partie. `empreinte` : les 8 premiers octets du
-    /// fingerprint du protocole, en hexadécimal ; `joueurs_max` : les places (absent : sans
-    /// limite) ; `cadence` : celle du temps, en pour cent (A-02) ; `tiles_actives` : la charge
-    /// du monde. `format` ne change qu'avec le sens de ses champs ; un champ ajouté le garde.
-    pub fn etat_json(&self) -> String {
-        let empreinte: String = beta1_common::protocol::FINGERPRINT[..8].iter().map(|o| format!("{o:02x}")).collect();
-        let scenario = self.scenario.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        serde_json::json!({
-            "format": FORMAT_ETAT,
-            "empreinte": empreinte,
-            "serveur": env!("CARGO_PKG_VERSION"),
-            "scenario": scenario,
-            "joueurs": self.client_count(),
-            "joueurs_max": (self.joueurs_max > 0).then_some(self.joueurs_max),
-            "cadence": self.cadence(),
-            "tiles_actives": self.tiles_actives.load(Ordering::Relaxed),
-        })
-        .to_string()
-    }
-    /// Réponse de `GET /catalogue` : [`MAGIQUE_CATALOGUE`], puis le catalogue et l'affichage
-    /// encodés (ceux du `Welcome`), chacun précédé de sa taille (u32, petit-boutiste).
-    pub fn catalogue_http(&self) -> Vec<u8> {
-        let mut v = Vec::with_capacity(16 + self.catalogue.len() + self.affichage.len());
-        v.extend_from_slice(MAGIQUE_CATALOGUE);
-        for b in [&self.catalogue, &self.affichage] {
-            v.extend_from_slice(&(b.len() as u32).to_le_bytes());
-            v.extend_from_slice(b);
-        }
-        v
-    }
     /// Publie la vitesse du temps (essai local), envoyée au handshake.
     pub fn fixer_vitesse(&self, v: u8) {
         self.vitesse.store(v, Ordering::Relaxed);
@@ -914,11 +919,11 @@ impl Shared {
         self.vues.lock().unwrap_or_else(PoisonError::into_inner).values().copied().collect()
     }
     /// Envoie un message au seul client de la connexion `client` (l'auteur d'un ordre), s'il est
-    /// encore là ; une file pleine le perd, comme un état.
+    /// encore là, avant les états qui l'attendent ; une file pleine le perd.
     pub fn envoyer_a(&self, client: u64, bytes: Vec<u8>) {
         let c = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(a) = c.iter().find(|a| a.connexion == client)
-            && let Err(TrySendError::Full(_)) = a.file.try_send(Envoi { octets: Arc::new(bytes), zombies: None })
+            && let Err(TrySendError::Full(_)) = a.urgents.try_send(bytes)
         {
             JAUGES.envois_perdus.fetch_add(1, Ordering::Relaxed);
         }
@@ -992,12 +997,14 @@ impl Shared {
             sans_zombie: Vec::new(),
         })
     }
-    /// Abonne un nouveau client : son numéro de connexion, sa file d'envoi.
-    fn subscribe(&self, adresse: String) -> (u64, Receiver<Envoi>) {
-        let (file, r) = bounded(QUEUE_DEPTH);
+    /// Abonne un nouveau client : son numéro de connexion, ses files d'envoi.
+    fn subscribe(&self, adresse: String) -> (u64, Files) {
+        let (file, etats) = bounded(QUEUE_DEPTH);
+        let (envoi, urgents) = bounded(FILE_URGENTS);
         let connexion = self.connexions.fetch_add(1, Ordering::Relaxed) + 1;
-        self.clients.lock().unwrap_or_else(PoisonError::into_inner).push(Abonne { connexion, adresse, file });
-        (connexion, r)
+        let abonne = Abonne { connexion, adresse, file, urgents: envoi };
+        self.clients.lock().unwrap_or_else(PoisonError::into_inner).push(abonne);
+        (connexion, Files { etats, urgents })
     }
 }
 
@@ -1031,94 +1038,21 @@ pub fn listen(listener: TcpListener, shared: Arc<Shared>) {
     });
 }
 
-/// Format de la réponse de `GET /etat`.
-pub const FORMAT_ETAT: u32 = 2;
 /// Une connexion qui ne dit pas ce qu'elle veut dans ce délai est fermée : requête HTTP, poignée
 /// de main WebSocket, premier message.
 const ATTENTE_REQUETE: Duration = Duration::from_secs(5);
 /// Un client qui ne lit plus rien pendant ce délai est déconnecté : il rend sa place et son thread.
 const ATTENTE_ECRITURE: Duration = Duration::from_secs(30);
-/// Octets lus au plus d'une requête HTTP (ligne et en-têtes), qu'on jette.
-const MAX_REQUETE_ETAT: usize = 8 * 1024;
-
-/// Routes HTTP du port du jeu, à côté du WebSocket : lues par le menu du client sans
-/// rejoindre la partie.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RouteHttp {
-    /// `GET /etat` : l'état du serveur (H-01).
-    Etat,
-    /// `GET /catalogue` : le catalogue et l'affichage, ceux du `Welcome`, pour la scène du
-    /// fond du menu (F-04).
-    Catalogue,
-}
-
-/// Début de la réponse de `GET /catalogue`, suivi du catalogue et de l'affichage, chacun
-/// précédé de sa taille (u32, petit-boutiste).
-pub const MAGIQUE_CATALOGUE: &[u8; 8] = b"LBDFCATA";
-
-/// La connexion demande-t-elle une route HTTP ? Lit le début de la requête sans le
-/// consommer : une poignée de main WebSocket reste entière pour tungstenite.
-fn route_http(stream: &TcpStream) -> std::io::Result<Option<RouteHttp>> {
-    const ROUTES: [(&[u8], RouteHttp); 2] =
-        [(b"GET /etat", RouteHttp::Etat), (b"GET /catalogue", RouteHttp::Catalogue)];
-    let mut buf = [0u8; 24];
-    let debut = Instant::now();
-    loop {
-        let n = stream.peek(&mut buf)?;
-        if n == 0 {
-            return Ok(None);
-        }
-        let mut possible = false;
-        for (chemin, route) in ROUTES {
-            if n > chemin.len() {
-                if buf.starts_with(chemin) && matches!(buf[chemin.len()], b' ' | b'?') {
-                    return Ok(Some(route));
-                }
-            } else if chemin.starts_with(&buf[..n]) {
-                possible = true;
-            }
-        }
-        if !possible || debut.elapsed() > ATTENTE_REQUETE {
-            return Ok(None);
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-}
-
-/// Répond à une route HTTP, puis ferme : la requête est lue (bornée) et jetée.
-fn repondre_http(mut stream: TcpStream, route: RouteHttp, shared: &Shared) -> std::io::Result<()> {
-    let (mut lu, mut buf) = (Vec::new(), [0u8; 1024]);
-    while !lu.windows(4).any(|w| w == b"\r\n\r\n") && lu.len() < MAX_REQUETE_ETAT {
-        let n = stream.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        lu.extend_from_slice(&buf[..n]);
-    }
-    let nom = match route {
-        RouteHttp::Etat => "etat",
-        RouteHttp::Catalogue => "catalogue",
-    };
-    instruments().http.add(1, &[opentelemetry::KeyValue::new("route", nom)]);
-    let (corps, type_) = match route {
-        RouteHttp::Etat => (shared.etat_json().into_bytes(), "application/json"),
-        RouteHttp::Catalogue => (shared.catalogue_http(), "application/octet-stream"),
-    };
-    write!(
-        stream,
-        "HTTP/1.1 200 OK\r\nContent-Type: {type_}\r\nCache-Control: no-store\r\n\
-         Content-Length: {}\r\nConnection: close\r\n\r\n",
-        corps.len()
-    )?;
-    stream.write_all(&corps)?;
-    stream.flush()
+/// Le joueur de cette adresse, tel que le journal le nomme : son pseudonyme du jour.
+fn au_journal(adresse: &str) -> String {
+    identite::pseudonyme(adresse, crate::telemetrie::maintenant_s() / 86_400)
 }
 
 /// Une connexion : une route HTTP, ou un joueur, servi jusqu'à son départ.
 fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::Error>> {
     let Some((mut ws, adresse, _place)) = accueillir(stream, shared)? else { return Ok(()) };
-    let (connexion, file) = shared.subscribe(adresse.clone());
-    let mut present = Present::arrive();
+    let (connexion, files) = shared.subscribe(adresse.clone());
+    let mut present = Present::arrive(au_journal(&adresse));
     // Le débit se mesure hors du Welcome (catalogue compris), envoyé une fois.
     ENVOYES.with(|n| n.set(0));
     let mut mesure = Instant::now();
@@ -1138,31 +1072,39 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                 present.raison = "fermeture";
                 return Ok(());
             }
+            Ok(Message::Pong(b)) => client.liaison.retour(&b, Instant::now()),
             Ok(_) => {}
             Err(tungstenite::Error::Io(e))
                 if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
             Err(e) => return Err(e.into()),
         }
-        loop {
-            match file.try_recv() {
-                Ok(envoi) => {
-                    emettre(&mut ws, envoi.octets.as_ref().clone())?;
-                    if let (Some(inst), Some((centre, rayon))) = (&envoi.zombies, client.vue) {
-                        client.etat(&mut ws, inst, (centre, rayon), shared)?;
-                    }
-                }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    present.raison = "retire";
-                    return Ok(());
-                }
+        let Some((etats, sautes)) = files.etats() else {
+            present.raison = "retire";
+            return Ok(());
+        };
+        JAUGES.envois_perdus.fetch_add(sautes as u64, Ordering::Relaxed);
+        for envoi in etats {
+            for b in files.urgents.try_iter() {
+                emettre(&mut ws, b)?;
+            }
+            emettre(&mut ws, envoi.octets.as_ref().clone())?;
+            if let (Some(inst), Some(vue)) = (&envoi.zombies, client.vue) {
+                client.etat(&mut ws, inst, vue, shared)?;
             }
         }
+        for b in files.urgents.try_iter() {
+            emettre(&mut ws, b)?;
+        }
+        client.sonder(&mut ws)?;
         let duree = mesure.elapsed();
         if duree >= MESURE_CLIENT {
             let i = instruments();
             i.debit.record(ENVOYES.with(|n| n.replace(0)) as f64 / duree.as_secs_f64(), &[]);
-            i.file.record(file.len() as u64, &[]);
+            i.file.record(files.etats.len() as u64, &[]);
+            i.liaisons.add(1, &[opentelemetry::KeyValue::new("niveau", liaison::nom(client.liaison.niveau()))]);
+            if let Some(a) = client.liaison.attente(Instant::now()) {
+                i.retard.record(a.as_secs_f64(), &[]);
+            }
             mesure = Instant::now();
         }
     }
@@ -1179,8 +1121,8 @@ fn accueillir(
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(ATTENTE_REQUETE))?;
     stream.set_write_timeout(Some(ATTENTE_ECRITURE))?;
-    if let Some(route) = route_http(&stream)? {
-        repondre_http(stream, route, shared)?;
+    if let Some(route) = http::route(&stream)? {
+        http::repondre(stream, route, shared)?;
         return Ok(None);
     }
     let config =
@@ -1232,6 +1174,9 @@ fn accueillir(
         (false, _) => (reply, "refuse"),
     };
     instruments().connexions.add(1, &[opentelemetry::KeyValue::new("issue", issue)]);
+    if place.is_none() {
+        info!(joueur = au_journal(&adresse), issue, "joueur refusé");
+    }
     emettre(&mut ws, reply.encode())?;
     match place {
         Some(p) => Ok(Some((ws, adresse, p))),
@@ -1239,271 +1184,6 @@ fn accueillir(
             ws.close(None)?;
             Ok(None)
         }
-    }
-}
-
-/// Ce que le thread d'un joueur sait de lui, et de ce qu'il lui a déjà envoyé : chaque état
-/// ne lui apporte que ce qui a changé dans sa vue.
-struct Client {
-    /// Numéro de connexion.
-    connexion: u64,
-    /// Adresse (sa voix aux votes).
-    adresse: String,
-    /// Vue : centre, rayon.
-    vue: Option<(Pos, f32)>,
-    /// Ordres et requêtes permis.
-    quota: Quota,
-    /// Quand on lui a dit, la dernière fois, qu'un de ses ordres est perdu.
-    perte_dite: Option<Instant>,
-    /// Zombies envoyés.
-    suivi: Suivi,
-    /// Unités suivies et leurs itinéraires.
-    itineraires: SuiviItineraires,
-    /// Ressource cherchée.
-    recherche: SuiviRecherche,
-    /// Population des tiles.
-    comptes: SuiviComptes,
-    /// Tiles actives envoyées, et la tile de la vue d'alors.
-    actives: Option<(TileId, ActivesVues)>,
-    /// Vue contrôle.
-    controle: SuiviControle,
-    /// Organigramme.
-    organigramme: SuiviOrganigramme,
-    /// Versions envoyées, par tile : feu, corps, constructions, dégâts, coupures, logements.
-    feux: BTreeMap<TileId, u64>,
-    corps: BTreeMap<TileId, u64>,
-    constructions: BTreeMap<TileId, u64>,
-    degats: BTreeMap<TileId, u64>,
-    coupures: BTreeMap<TileId, u64>,
-    habitants: BTreeMap<TileId, u64>,
-    passants: BTreeMap<TileId, u64>,
-    /// Dépôts envoyés.
-    depots: Option<Vec<DepotVue>>,
-    /// Explosions nucléaires envoyées.
-    nucleaires: usize,
-    /// Cargaisons et passagers envoyés, des véhicules suivis.
-    cargaisons: BTreeMap<u32, CargaisonVue>,
-    passagers: BTreeMap<u32, Vec<PassagerVue>>,
-    /// Version des alertes envoyées.
-    alertes: Option<u64>,
-    /// Actions et zones actives envoyées.
-    actions: (Vec<ActionVue>, Vec<ZoneActive>),
-    /// Votes (version, nombre), dissuasion, poches de survivants, garnisons et électricité (versions) envoyés ;
-    /// rien à la connexion tant qu'il n'y en a pas (version 0).
-    votes: Option<(u64, usize)>,
-    dissuasion: Option<u64>,
-    poches: u64,
-    garnisons: u64,
-    energie: u64,
-    production: u64,
-    traversees: u64,
-    cales: u64,
-    installations: u64,
-    /// Météo et prévisions.
-    meteo: meteo::SuiviMeteo,
-}
-
-impl Client {
-    fn new(connexion: u64, adresse: String) -> Client {
-        Client {
-            connexion,
-            adresse,
-            vue: None,
-            quota: Quota::new(),
-            perte_dite: None,
-            suivi: Suivi::default(),
-            itineraires: SuiviItineraires::default(),
-            recherche: SuiviRecherche::default(),
-            comptes: SuiviComptes::default(),
-            actives: None,
-            controle: SuiviControle::default(),
-            organigramme: SuiviOrganigramme::default(),
-            feux: BTreeMap::new(),
-            corps: BTreeMap::new(),
-            constructions: BTreeMap::new(),
-            degats: BTreeMap::new(),
-            coupures: BTreeMap::new(),
-            habitants: BTreeMap::new(),
-            passants: BTreeMap::new(),
-            depots: None,
-            nucleaires: 0,
-            cargaisons: BTreeMap::new(),
-            passagers: BTreeMap::new(),
-            alertes: None,
-            actions: (Vec::new(), Vec::new()),
-            votes: Some((0, 0)),
-            dissuasion: Some(0),
-            poches: 0,
-            garnisons: 0,
-            energie: 0,
-            production: 0,
-            traversees: 0,
-            cales: 0,
-            installations: 0,
-            meteo: meteo::SuiviMeteo::default(),
-        }
-    }
-
-    /// Un message du joueur ; `false` : il faut couper (Hello en double, octets invalides).
-    fn recevoir(&mut self, b: &[u8], shared: &Shared) -> bool {
-        let (connexion, quota) = (self.connexion, &mut self.quota);
-        let requete =
-            |requete| crate::dissuasion::RequeteRecue { origine: connexion, ip: self.adresse.clone(), requete };
-        let recu = match ClientMessage::decode(b) {
-            Ok(ClientMessage::Vue { centre, rayon }) => {
-                shared.poser_vue(connexion, centre);
-                self.vue = Some((centre, rayon));
-                Ok(())
-            }
-            Ok(ClientMessage::Ordre { unites, consigne }) => {
-                let ordre = OrdreRecu { origine: connexion, cible: Cible::Unites(unites), consigne };
-                shared.recevoir_ordre(quota, ordre)
-            }
-            Ok(ClientMessage::OrdreFormation { formation, consigne }) => {
-                let ordre = OrdreRecu { origine: connexion, cible: Cible::Formation(formation), consigne };
-                shared.recevoir_ordre(quota, ordre)
-            }
-            Ok(ClientMessage::Suivre { unites }) => {
-                self.itineraires.suivre(unites);
-                Ok(())
-            }
-            Ok(ClientMessage::Chercher { ressource }) => {
-                self.recherche.chercher(ressource);
-                Ok(())
-            }
-            Ok(ClientMessage::Demander(d)) => {
-                shared.recevoir_requete(quota, requete(crate::dissuasion::Requete::Demander(d)))
-            }
-            Ok(ClientMessage::Voter { vote, pour }) => {
-                shared.recevoir_requete(quota, requete(crate::dissuasion::Requete::Voter { vote, pour }))
-            }
-            Ok(ClientMessage::Hello { .. }) | Err(_) => return false,
-        };
-        // Dit au joueur (H-02), sans le noyer : une fois par seconde au plus.
-        if let Err(raison) = recu
-            && self.perte_dite.is_none_or(|d| d.elapsed() >= Duration::from_secs(1))
-        {
-            self.perte_dite = Some(Instant::now());
-            shared.envoyer_a(connexion, ServerMessage::OrdrePerdu { raison }.encode());
-        }
-        true
-    }
-
-    /// Ce que l'état `inst` apporte au joueur, vu de sa vue `(centre, rayon)`.
-    fn etat(
-        &mut self,
-        ws: &mut tungstenite::WebSocket<TcpStream>,
-        inst: &Instantane,
-        (centre, rayon): (Pos, f32),
-        shared: &Shared,
-    ) -> tungstenite::Result<()> {
-        emettre(ws, self.suivi.maj(inst, centre, rayon).encode())?;
-        emettre(ws, unites_vues(inst, centre).encode())?;
-        let mut messages = vec![densites_vues(inst, centre)];
-        messages.push(inst.ecarts.as_ref().and_then(|e| self.comptes.maj(inst.tick, e, centre)));
-        messages.push(feux_vus(inst, centre, &mut self.feux));
-        messages.push(corps_vus(inst, centre, &mut self.corps));
-        messages.push(constructions_vues(inst, centre, &mut self.constructions));
-        messages.push(coupures_vues(inst, centre, &mut self.coupures));
-        messages.push(habitants_vus(inst, centre, &mut self.habitants));
-        messages.push(passants_vus(inst, centre, &mut self.passants));
-        messages.push(depots_vus(inst, centre, &mut self.depots));
-        // Dégâts : toutes les 2 s, comme les feux (16 ko/s au plus).
-        if inst.tick.is_multiple_of(PERIODE_DENSITES) {
-            messages.push(degats_vus(inst, centre, &mut self.degats));
-        }
-        messages.push(self.votes(inst));
-        if self.dissuasion != Some(inst.dissuasion.0) {
-            messages.push(Some(ServerMessage::Dissuasion(inst.dissuasion.1.clone())));
-            self.dissuasion = Some(inst.dissuasion.0);
-        }
-        if self.poches != inst.poches.0 {
-            messages.push(Some(ServerMessage::Poches { tick: inst.tick, poches: inst.poches.1.clone() }));
-            self.poches = inst.poches.0;
-        }
-        if self.garnisons != inst.garnisons.0 {
-            messages.push(Some(ServerMessage::Garnisons { tick: inst.tick, lieux: inst.garnisons.1.clone() }));
-            self.garnisons = inst.garnisons.0;
-        }
-        if self.energie != inst.energie.0 {
-            let (centrales, secours) = inst.energie.1.clone();
-            messages.push(Some(ServerMessage::Energie { tick: inst.tick, centrales, secours }));
-            self.energie = inst.energie.0;
-        }
-        if self.production != inst.production.0 {
-            messages.push(Some(ServerMessage::Production { tick: inst.tick, sites: inst.production.1.clone() }));
-            self.production = inst.production.0;
-        }
-        if self.traversees != inst.traversees.0 {
-            // Au tick du relevé : le client fait avancer les navires depuis.
-            let (tick, navires) = (inst.traversees.0, inst.traversees.1.clone());
-            messages.push(Some(ServerMessage::Traversees { tick, navires }));
-            self.traversees = inst.traversees.0;
-        }
-        if self.cales != inst.cales.0 {
-            messages.push(Some(ServerMessage::Cales { tick: inst.cales.0, navires: inst.cales.1.clone() }));
-            self.cales = inst.cales.0;
-        }
-        if self.installations != inst.installations.0 {
-            let (tick, installations) = (inst.tick, inst.installations.1.clone());
-            messages.push(Some(ServerMessage::Installations { tick, installations }));
-            self.installations = inst.installations.0;
-        }
-        if inst.nucleaires.len() != self.nucleaires {
-            messages.push(Some(ServerMessage::Nucleaire { explosions: inst.nucleaires.to_vec() }));
-            self.nucleaires = inst.nucleaires.len();
-        }
-        messages.push(self.itineraires.maj(inst.tick, &inst.itineraires, &inst.suites));
-        for m in messages.into_iter().flatten() {
-            emettre(ws, m.encode())?;
-        }
-        // Positions : le même message pour tous, encodé une fois.
-        if let Some(p) = &inst.positions {
-            emettre(ws, p.as_ref().clone())?;
-        }
-        let suivies = self.itineraires.suivies();
-        let messages = [
-            actives_vues(inst, centre, &mut self.actives),
-            cargaisons_vues(inst, suivies, &mut self.cargaisons),
-            passagers_vus(inst, suivies, &mut self.passagers),
-            self.recherche.maj(inst),
-            actions_vues(inst, centre, &mut self.actions),
-            alertes_vues(inst, &mut self.alertes),
-            self.organigramme.maj(inst),
-            shared.controle().and_then(|e| self.controle.maj(&e, centre, inst.tick)),
-        ];
-        for m in messages.into_iter().chain(self.meteo.maj(inst.tick, centre, shared)).flatten() {
-            emettre(ws, m.encode())?;
-        }
-        Ok(())
-    }
-
-    /// Les votes, quand leur version ou leur nombre a changé, avec la voix du joueur.
-    fn votes(&mut self, inst: &Instantane) -> Option<ServerMessage> {
-        let v = (inst.votes.version, inst.votes.liste.len());
-        if self.votes == Some(v) {
-            return None;
-        }
-        self.votes = Some(v);
-        let votes = inst
-            .votes
-            .liste
-            .iter()
-            .map(|x| {
-                let (pour, contre) = x.compte();
-                beta1_common::protocol::VoteVue {
-                    numero: x.numero,
-                    demande: x.demande.clone(),
-                    fin: x.fin,
-                    pour,
-                    contre,
-                    votants: inst.votants,
-                    etat: x.etat,
-                    voix: x.voix.get(&self.adresse).copied(),
-                }
-            })
-            .collect();
-        Some(ServerMessage::Votes { tick: inst.tick, votes })
     }
 }
 
@@ -1726,6 +1406,26 @@ mod tests {
         assert_eq!(poids(Cible::Formation(8), &marcher), 0, "inconnue");
         assert_eq!(poids(Cible::Unites(vec![1, 2, 80]), &marcher), 3);
         assert_eq!(poids(Cible::Formation(3), &Consigne::Tenir), 0, "tenir passe toujours");
+    }
+
+    #[test]
+    fn urgents_a_part_et_etats_en_retard_sautes() {
+        let shared = Shared::default();
+        let (n, files) = shared.subscribe("192.0.2.1".into());
+        let lus = |files: &Files| {
+            let (etats, sautes) = files.etats().expect("encore abonné");
+            (etats.iter().map(|e| e.octets[0]).collect::<Vec<_>>(), sautes)
+        };
+        assert_eq!(lus(&files), (vec![], 0));
+        (0..4).for_each(|k| shared.broadcast(vec![k]));
+        assert_eq!(lus(&files), (vec![0, 1, 2, 3], 0), "un court retard se rattrape en entier");
+        // Le client ne lit plus : sa file déborde, l'accusé de son ordre a quand même sa place.
+        (0..40).for_each(|k| shared.broadcast(vec![k]));
+        shared.envoyer_a(n, vec![200]);
+        assert_eq!(files.urgents.try_iter().collect::<Vec<_>>(), vec![vec![200]]);
+        assert_eq!(lus(&files), (vec![QUEUE_DEPTH as u8 - 1], QUEUE_DEPTH - 1), "le dernier état seul");
+        shared.clients.lock().unwrap().clear();
+        assert!(files.etats().is_none(), "retiré par la simulation");
     }
 
     #[test]

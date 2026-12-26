@@ -12,11 +12,12 @@ use std::collections::BTreeMap;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{Catalogue as Contenu, TypeLieu};
+use beta1_common::catalogue::{Catalogue as Contenu, Scenario, TypeLieu};
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::lieux::{CATEGORIES, Lieu, Lieux as Carte};
+use beta1_common::lieux::{Lieu, Lieux as Carte};
 use beta1_common::protocol::{GarnisonVue, MAX_GARNISONS};
 
+use crate::app::ScenarioEnCours;
 use crate::catalogue::Catalogue;
 use crate::tiles::Donnees;
 use crate::unites::Garnisons;
@@ -36,6 +37,8 @@ struct Regle {
 #[derive(Resource, Debug, Clone, Default)]
 pub struct Lieux {
     carte: Carte,
+    /// Nom de chaque catégorie, celles des mods comprises.
+    categories: Vec<String>,
     /// Règle de chacun ; `None` : il est sans type.
     regles: Vec<Option<Regle>>,
     /// Lieux qui ont un type, par tile que touche leur emprise.
@@ -62,7 +65,7 @@ impl Lieux {
                 }
             }
         }
-        Lieux { carte, regles, emprises }
+        Lieux { carte, categories: catalogue.categories_lieux().map(String::from).collect(), regles, emprises }
     }
 
     fn lieu(&self, k: u32) -> Option<&Lieu> {
@@ -73,9 +76,14 @@ impl Lieux {
         self.regles.get(k as usize).copied().flatten()
     }
 
+    /// Nom de la catégorie de code `code` ; vide : aucune.
+    pub fn categorie(&self, code: u8) -> &str {
+        self.categories.get(usize::from(code)).map_or("", String::as_str)
+    }
+
     /// Lieux de la catégorie `categorie` : indice et position, dans l'ordre du fichier.
     pub fn de(&self, categorie: &str) -> impl Iterator<Item = (u32, Pos)> + '_ {
-        let c = CATEGORIES.iter().position(|c| *c == categorie).map(|c| c as u8);
+        let c = self.categories.iter().position(|c| c == categorie).map(|c| c as u8);
         let debut = c.and_then(|c| self.carte.indice(c, 0)).unwrap_or(self.carte.lieux().len());
         let suite = self.carte.lieux().iter().enumerate().skip(debut);
         suite.take_while(move |(_, l)| Some(l.categorie) == c).map(|(k, l)| (k as u32, l.pos))
@@ -133,7 +141,7 @@ impl Lieux {
 
     /// Le plus proche de ceux-là qui est de la catégorie `categorie`.
     pub fn autour_de(&self, p: Pos, categorie: &str) -> Option<u32> {
-        let de = |k: u32| self.lieu(k).is_some_and(|l| CATEGORIES[usize::from(l.categorie)] == categorie);
+        let de = |k: u32| self.lieu(k).is_some_and(|l| self.categorie(l.categorie) == categorie);
         self.autour(p).filter(|(k, _)| de(*k)).min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0))).map(|(k, _)| k)
     }
 
@@ -184,6 +192,16 @@ impl Tenue<'_> {
     }
 }
 
+/// Les lieux de la publication et ceux du scénario, comme le client les réunit : un lieu se désigne par son rang, qui
+/// doit être le même des deux côtés.
+fn reunir(carte: Carte, scenario: Option<&Scenario>) -> Carte {
+    let Some(s) = scenario else { return carte };
+    carte.clone().avec_scenario(s.lieux()).unwrap_or_else(|_| {
+        warn!("lieux du scénario refusés : ceux de la publication restent");
+        carte
+    })
+}
+
 /// Plugin des lieux : lit ceux de la publication, juste après elle.
 pub struct LieuxPlugin;
 
@@ -192,6 +210,7 @@ impl Plugin for LieuxPlugin {
         let publication = app.world().get_resource::<Donnees>().and_then(|d| d.0.clone());
         let publiee = publication.is_some();
         let carte = publication.map(|p| p.tous_les_lieux()).unwrap_or_default();
+        let carte = reunir(carte, app.world().resource::<ScenarioEnCours>().0.as_ref());
         let catalogue = app.world().resource::<Catalogue>();
         let lieux = Lieux::new(catalogue, carte);
         if lieux.carte.lieux().is_empty() {
@@ -209,6 +228,8 @@ impl Plugin for LieuxPlugin {
 
 #[cfg(test)]
 mod tests {
+    use beta1_common::lieux::CATEGORIES;
+
     use super::*;
 
     fn base() -> Catalogue {

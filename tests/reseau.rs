@@ -10,7 +10,11 @@ use std::sync::Arc;
 use tungstenite::{Message, connect};
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{BUDGET_ZOMBIES, ClientMessage, Depart, Estime, FINGERPRINT, RejectReason, ServerMessage};
+use beta1_common::protocol::{
+    BUDGET_ZOMBIES, Bilan, ClientMessage, Depart, Estime, EtatCommune, FINGERPRINT, Hygiene, RejectReason,
+    ServerMessage,
+};
+use beta1_server::controle::EtatControle;
 use beta1_server::reseau::{Instantane, Shared, Suivi, ZombieInst, listen};
 
 type Ws = tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>;
@@ -131,8 +135,10 @@ fn vue_puis_zombies() {
     loop {
         s.broadcast_etat(ServerMessage::State { tick: 8, joueurs: 0, cadence: 100 }.encode(), inst.clone());
         assert_eq!(read(&mut ws), ServerMessage::State { tick: 8, joueurs: 0, cadence: 100 });
-        // Tant que le serveur n'a pas lu la vue, il n'envoie pas de zombies : on renvoie un état.
-        let ServerMessage::Zombies { total, poses, .. } = read_ou_rien(&mut ws) else { continue };
+        // Tant que le serveur n'a pas lu la vue, il n'envoie que l'état : on en renvoie un. Les alertes communes
+        // passent devant les zombies (H-05).
+        let ServerMessage::Alertes { .. } = read_ou_rien(&mut ws) else { continue };
+        let ServerMessage::Zombies { total, poses, .. } = read(&mut ws) else { panic!("zombies attendus") };
         // Zombies à 0, 10, … 90 m : 10 dans le rayon de 95 m, tous posés.
         assert_eq!((total, poses.len()), (10, 10));
         break;
@@ -144,9 +150,13 @@ fn read_ou_rien(ws: &mut Ws) -> ServerMessage {
     if let tungstenite::stream::MaybeTlsStream::Plain(t) = ws.get_mut() {
         t.set_read_timeout(Some(std::time::Duration::from_millis(200))).unwrap();
     }
-    match ws.read() {
-        Ok(Message::Binary(b)) => ServerMessage::decode(&b).unwrap(),
-        _ => ServerMessage::State { tick: 0, joueurs: 0, cadence: 100 },
+    loop {
+        match ws.read() {
+            Ok(Message::Binary(b)) => return ServerMessage::decode(&b).unwrap(),
+            // Les échos du serveur (H-05) ne sont pas des messages du jeu.
+            Ok(_) => {}
+            Err(_) => return ServerMessage::State { tick: 0, joueurs: 0, cadence: 100 },
+        }
     }
 }
 
@@ -388,14 +398,16 @@ fn comptes_des_tiles_eloignees() {
     let comptes = loop {
         s.broadcast_etat(ServerMessage::State { tick: 40, joueurs: 0, cadence: 100 }.encode(), inst.clone());
         assert_eq!(read(&mut ws), ServerMessage::State { tick: 40, joueurs: 0, cadence: 100 });
-        let ServerMessage::Zombies { .. } = read_ou_rien(&mut ws) else { continue };
+        // D'abord ce qui ne souffre pas de retard (H-05) : les alertes communes, à la connexion aucune.
+        let ServerMessage::Alertes { alertes, .. } = read_ou_rien(&mut ws) else { continue };
+        assert_eq!(alertes, vec![]);
+        // Puis le proche : zombies, unités, et les tiles actives autour de la vue, à la première : aucune.
+        assert!(matches!(read(&mut ws), ServerMessage::Zombies { .. }));
         assert!(matches!(read(&mut ws), ServerMessage::Unites { .. }));
-        let ServerMessage::Comptes { tiles, .. } = read(&mut ws) else { panic!("comptes attendus") };
-        // Les tiles actives autour de la vue, à la première : aucune.
         let ServerMessage::Actives(v) = read(&mut ws) else { panic!("tiles actives attendues") };
         assert!(!v.active(BREST));
-        // Les alertes communes, à la connexion : aucune.
-        assert_eq!(read(&mut ws), ServerMessage::Alertes { tick: 40, alertes: vec![] });
+        // Enfin le lointain.
+        let ServerMessage::Comptes { tiles, .. } = read(&mut ws) else { panic!("comptes attendus") };
         // Puis la météo du centre de la vue, une fois : calme, sans prévision.
         assert_eq!(read(&mut ws), ServerMessage::Meteo { tick: 40, meteo: MeteoLocale::CALME });
         break tiles;
@@ -786,6 +798,46 @@ fn etat_sans_websocket() {
     );
     // Avant le premier état : le temps à 100 %, aucune tile publiée.
     assert_eq!((v["cadence"].as_u64(), v["tiles_actives"].as_u64()), (Some(100), Some(0)));
+    // Le tableau public du site (H-08), lu depuis un autre domaine ; rien sans données de communes.
+    assert!(entete.contains("Access-Control-Allow-Origin: *"));
+    assert!(v["partie"].is_null());
+    let commune = |code, zombies, corps, mairie| {
+        let vide = Hygiene::default();
+        let e = EtatCommune {
+            code,
+            zombies,
+            corps,
+            mairie,
+            incinerateur: false,
+            colons: 0,
+            malades: 0,
+            hygiene: vide,
+            travaillent: 0,
+        };
+        (e, Pos { tile: BREST, local: [0.0; 2] })
+    };
+    // Reprise : Brest. Pas encore : des zombies, des corps, une mairie à reprendre (Ajaccio). L'outre-mer n'a
+    // rien à reprendre : hors du compte.
+    let communes = vec![
+        commune(29_019, 0, 0, true),
+        commune(29_042, 4, 0, true),
+        commune(29_240, 0, 7, true),
+        commune(97_411, 0, 0, true),
+        commune(1_000_004, 0, 0, false),
+    ];
+    s.publier_controle(Some(Arc::new(EtatControle {
+        tick: 5,
+        bilan: Bilan { elimines: 1_200, incineres: 300, restants: 66_000_000 },
+        communes,
+    })));
+    let r = etat();
+    let v: serde_json::Value = serde_json::from_str(r.split_once("\r\n\r\n").unwrap().1).unwrap();
+    let attendu = serde_json::json!({
+        "debut": HEURE_FIXE,
+        "zombies": { "elimines": 1_200, "incineres": 300, "restants": 66_000_000 },
+        "communes": { "reprises": 1, "total": 4 },
+    });
+    assert_eq!(v["partie"], attendu);
     let empreinte: String = FINGERPRINT[..8].iter().map(|o| format!("{o:02x}")).collect();
     assert_eq!(v["empreinte"].as_str(), Some(empreinte.as_str()));
     // Pas /etats ni une autre route : une poignée de main ratée, la connexion fermée sans réponse.

@@ -1,0 +1,5 @@
+[categorie_lieux]
+icone = "survivants"
+couleur = "#78ff78"
+daltonisme = { couleur = "vert-bleu", forme = "rond" }
+nommee = true

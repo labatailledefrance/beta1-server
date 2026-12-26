@@ -19,11 +19,14 @@ use beta1_common::catalogue::{ReglesEpaves, ReglesGravats};
 use beta1_common::emprise::{Emprise, HAUTEUR_OEIL};
 use beta1_common::epaves::{self, Trouvee};
 use beta1_common::geo::{Pos, TileId};
+use beta1_common::surcharges::{Grilles, Retouche, appliquer};
 use beta1_common::tile::codes::OCC_SEA;
 use beta1_common::tile::passage;
 use beta1_common::tile::relief::{self, Nodes};
 use beta1_common::tile::sections::{self, CELLS, GRID};
 use beta1_common::tile::{self, SectionId};
+
+use super::surcharges;
 
 /// Bits de passage d'une case, communs au serveur et au client (`beta1_common::tile::passage`).
 pub use beta1_common::tile::passage::{P_BATI, P_EAU, P_PIETON, P_TABLIER, P_ZOMBIE};
@@ -561,38 +564,30 @@ impl Terrain {
     /// Décode une tile ; vérifie son empreinte (un disque peut se corrompre). `plus_haute_mer` :
     /// celle de la tile (cm, système du relief) si elle est côtière ; son estran est alors
     /// couvert, jusqu'à la première marée ([`Terrain::maree`]). Toute eau douce s'y passe à pied, jusqu'à
-    /// [`Terrain::garder_les_gues`]. `epaves` : de quoi semer celles de ses routes.
+    /// [`Terrain::garder_les_gues`]. `epaves` : de quoi semer celles de ses routes. `retouche` : ce que les mods et
+    /// le scénario changent à ses bâtiments.
     pub fn decoder(
         id: TileId,
         octets: &[u8],
         plus_haute_mer: Option<i32>,
         epaves: Option<&ReglesEpaves>,
+        retouche: Option<&Retouche>,
     ) -> Result<Terrain, String> {
         let t = tile::decode(octets, true).map_err(|_| "tile illisible ou empreinte fausse".to_owned())?;
         if t.header.tile() != Some(id) {
             return Err(format!("en-tête de la tile différent : {:?}", t.header.tile()));
         }
         let section = |s: SectionId| t.section(s).map_err(|_| format!("section {} illisible", s.name()));
-        let occupation = match section(SectionId::Occupation)? {
-            Some(b) => sections::occupation(&b).map_err(|_| "occupation invalide".to_owned())?.to_vec(),
-            None => vec![OCC_SEA; CELLS],
+        let (mut batiments, mut grilles) = surcharges::publies(&t)?;
+        let routes = match epaves {
+            Some(_) => section(SectionId::Network)?.map(|b| sections::network(&b)).transpose(),
+            None => Ok(None),
         };
-        let franchissable = match section(SectionId::Passable)? {
-            Some(b) => Some(sections::passable(&b).map_err(|_| "franchissable invalide".to_owned())?),
-            None => None,
-        };
-        let exclues = match section(SectionId::Zone)? {
-            Some(b) => sections::zone(&b).map_err(|_| "zone invalide".to_owned())?.excluded,
-            None => None,
-        };
-        let semees = match epaves {
-            Some(r) => {
-                let reseau = section(SectionId::Network)?.map(|b| sections::network(&b)).transpose();
-                let routes = reseau.map_err(|_| "réseau invalide".to_owned())?.unwrap_or_default().roads;
-                epaves::semer(r, id, &routes, &occupation, franchissable.as_ref())
-            }
-            None => Vec::new(),
-        };
+        let routes = routes.map_err(|_| "réseau invalide".to_owned())?.unwrap_or_default().roads;
+        let (semees, _) = appliquer(retouche, &mut batiments, &mut grilles, |g| {
+            epaves.map_or_else(Vec::new, |r| epaves::semer(r, id, &routes, &g.occupation, g.franchissable.as_ref()))
+        });
+        let Grilles { occupation, franchissable, exclues } = grilles;
         // Sous un pont debout, l'eau d'affichage ne compte pas (C-09) ; un pont détruit la rend.
         let ponts_section = match section(SectionId::Bridges)? {
             Some(b) => sections::bridges(&b).map_err(|_| "ponts invalides".to_owned())?,
@@ -630,12 +625,6 @@ impl Terrain {
             Some(b) => beta1_common::piste::pistes(&sections::places(&b).map_err(|_| "lieux invalides".to_owned())?),
             None => Vec::new(),
         };
-        let batiments = match section(SectionId::Buildings)? {
-            Some(b) => {
-                batiments_occupables(&sections::buildings(&b).map_err(|_| "bâtiments invalides".to_owned())?, &passage)
-            }
-            None => Vec::new(),
-        };
         let communes = match section(SectionId::Communes)? {
             Some(b) => Some(Arc::new(sections::communes(&b).map_err(|_| "communes invalides".to_owned())?)),
             None => None,
@@ -643,7 +632,7 @@ impl Terrain {
         let mut terrain = Terrain {
             id,
             communes,
-            batiments: Arc::new(batiments),
+            batiments: Arc::new(batiments_occupables(&batiments, &passage)),
             dans_les_donnees: true,
             pistes,
             passage,

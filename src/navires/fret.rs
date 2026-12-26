@@ -98,7 +98,7 @@ pub fn conduire(
     for (n, nage, ordre, (traversee, route, soutes), cale, fret) in &mut liste {
         let (Some(mut v), Some(t)) = (fret.0.clone(), catalogue.navire(n.genre)) else { continue };
         let Some(port) = v.lieu(&escales.tenue.lieux).filter(|&k| escales.escale(k).is_some()) else {
-            info!("navire {} : ce lieu n'est pas un port", n.numero);
+            info!(numero = n.numero, "navire : ce lieu n'est pas un port");
             fret.0 = None;
             continue;
         };
@@ -123,7 +123,7 @@ pub fn conduire(
             v.mouillage = escales.mouillage(port, t, &autres);
             v.etat = if v.mouillage.is_some() { EtatFret::EnRoute } else { EtatFret::PeuProfond };
             if let Some(but) = v.mouillage {
-                info!("navire {} : fret, il rejoint « {} »", n.numero, escales.tenue.lieux.nom(port));
+                info!(numero = n.numero, "navire : fret, il rejoint « {} »", escales.tenue.lieux.nom(port));
                 pris.push((n.numero, but));
                 **ordre = OrdreNavire::Rejoindre { but };
             }
@@ -136,7 +136,7 @@ pub fn conduire(
                 depots.write(StocksDeLieu { lieu: port, stocks });
             }
             if decharge && suite.as_ref().is_none_or(|x| !x.decharge) {
-                info!("navire {} : fret déchargé à « {} »", n.numero, escales.tenue.lieux.nom(port));
+                info!(numero = n.numero, "navire : fret déchargé à « {} »", escales.tenue.lieux.nom(port));
             }
             fret.set_if_neq(LiaisonFret(suite));
             continue;
@@ -168,7 +168,7 @@ pub(super) fn charger(
             }
             Err(suite) => {
                 if !cale.stocks.is_empty() {
-                    info!("navire {} : {:.0} t de fret à bord", n.numero, cale.masse(&catalogue) / 1000.0);
+                    info!(numero = n.numero, "navire : {:.0} t de fret à bord", cale.masse(&catalogue) / 1000.0);
                 }
                 fret.set_if_neq(LiaisonFret(suite));
             }

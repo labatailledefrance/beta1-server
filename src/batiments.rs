@@ -25,7 +25,7 @@
 //!
 //! Un bâtiment brûlé ou effondré est **perdu** ([`BatimentPerdu`]) : les autres domaines y font
 //! mourir ceux qui y sont restés. On n'entre plus dans un bâtiment en feu ou perdu ([`habitable`]).
-//! Effondré, il laisse des gravats ([`effondrement`]). Celui d'une mairie se rebâtit
+//! Effondré, il laisse des gravats ([`effondrement`]). Un mod ou le scénario peut en endommager d'avance ([`depart`]). Celui d'une mairie se rebâtit
 //! ([`BatimentRebati`]).
 
 use std::collections::BTreeMap;
@@ -41,6 +41,7 @@ use crate::etat::Inscrire;
 use crate::incendies::{self, Allumage, FeuDeTile, Incendies};
 use crate::tiles::terrain::case;
 
+mod depart;
 mod effondrement;
 mod foyers;
 mod lecture;
@@ -283,7 +284,14 @@ impl Plugin for BatimentsPlugin {
             .add_systems(FixedUpdate, souffle::appliquer.in_set(crate::explosions::Effets))
             .add_systems(
                 FixedUpdate,
-                (relever, lecture::connaitre, foyers::arroser, bruler, foyers::embraser)
+                (
+                    depart::endommager.run_if(depart::monde_neuf),
+                    relever,
+                    lecture::connaitre,
+                    foyers::arroser,
+                    bruler,
+                    foyers::embraser,
+                )
                     .chain()
                     .in_set(Phase::Combat)
                     .in_set(FeuDesBatiments)

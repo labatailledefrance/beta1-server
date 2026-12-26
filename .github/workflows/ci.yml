@@ -13,14 +13,14 @@ jobs:
     uses: labatailledefrance/.github/.github/workflows/rust.yml@90d53ce5557b07ad1d86e7457011395e288af0cc # v2.9.0
     with:
       # Catalogue et scénarios valides, ordre des systèmes sans ambiguïté (E-02, F-01), puis
-      # même hash d'état à 1 et à 16 threads (A-12), et télémétrie allumée (H-08 : vers un
-      # collecteur absent, elle ne doit rien changer).
+      # même hash d'état à 1 et à 16 threads (A-12), et télémétrie et profilage allumés (H-08 : vers
+      # un collecteur absent, ils ne doivent rien changer).
       determinism: |
         cargo build --release --locked
         for s in officiel vitrine roscanvel; do target/release/beta1-server --check --scenario "$s"; done
         a=$(target/release/beta1-server --determinism 2000 --threads 1)
         b=$(target/release/beta1-server --determinism 2000 --threads 16)
-        c=$(LBDF_OTEL=1 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9 target/release/beta1-server --determinism 2000 --threads 16)
+        c=$(LBDF_OTEL=1 LBDF_PROFILAGE=1 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9 target/release/beta1-server --determinism 2000 --threads 16)
         echo "1 thread : $a ; 16 threads : $b ; télémétrie allumée : $c"
         test "$a" = "$b"
         test "$a" = "$c"

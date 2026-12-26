@@ -202,7 +202,7 @@ fn choisir((tick, catalogue): (Res<Tick>, Res<Catalogue>), mut navires: Query<Tr
         };
         let attend = !soutes.suffisent(moteurs, de_plus);
         if attend && !soutes.attend {
-            info!("navire {} : pas assez de carburant pour traverser ({:.0} km)", n.numero, de_plus / 1000.0);
+            info!(numero = n.numero, "navire : pas assez de carburant pour traverser ({:.0} km)", de_plus / 1000.0);
         }
         if soutes.attend != attend {
             soutes.attend = attend;
@@ -218,7 +218,7 @@ fn choisir((tick, catalogue): (Res<Tick>, Res<Catalogue>), mut navires: Query<Tr
             soutes.bruler(moteurs, a_bruler);
         }
         if !neuve.route.is_empty() {
-            info!("navire {} : par la haute mer, {} passages", n.numero, neuve.route.len());
+            info!(numero = n.numero, "navire : par la haute mer, {} passages", neuve.route.len());
         }
         *traversee = neuve;
     }
@@ -246,7 +246,7 @@ fn franchir_les_portes(
                 soutes.bruler(t.propulsion.as_ref(), oceans.longueur(&route.route, 0.0));
                 **traversee = route.en_route(oceans, t.vitesse, tick.0);
                 commands.entity(*entite).remove::<Nage>();
-                info!("navire {} : il prend le large jusqu'au tick {}", n.numero, traversee.arrivee);
+                info!(numero = n.numero, "navire : il prend le large jusqu'au tick {}", traversee.arrivee);
             }
             continue;
         }
@@ -258,7 +258,7 @@ fn franchir_les_portes(
         let v = pos.vector_to(but);
         commands.entity(*entite).insert(Nage::a_l_arret(pos, v[1].atan2(v[0])));
         **traversee = Traversee { but: Some(but), arrivee: tick.0, ..Traversee::default() };
-        info!("navire {} : au large de ({}, {}), traversée finie", n.numero, pos.tile.ix, pos.tile.iy);
+        info!(numero = n.numero, "navire : au large de ({}, {}), traversée finie", pos.tile.ix, pos.tile.iy);
     }
 }
 

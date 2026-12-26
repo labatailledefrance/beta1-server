@@ -1289,7 +1289,7 @@ fn psychique(c: &Contexte, numero: u32, sure: bool, s: &mut Sante) {
     } else if s.usure >= r.seuil_psychique && !s.blesse_guerre {
         s.psychique = r.duree_psychique.max(DT);
         s.debandade = None;
-        info!("unité {numero} : blessé psychique au tick {}", c.t);
+        info!(numero, "unité : blessé psychique");
     }
 }
 
@@ -1316,7 +1316,7 @@ fn blessures(c: &Contexte, numero: u32, a: &Activite, s: &mut Sante) {
     nouvelles.extend(c.blesses.iter().filter(|(n, _)| *n == numero).map(|&(_, g)| g));
     for grave in nouvelles {
         blesser(s, r, grave, t);
-        info!("unité {numero} blessée ({}) au tick {t}", if grave { "grave" } else { "légère" });
+        info!(numero, "unité blessée ({})", if grave { "grave" } else { "légère" });
     }
 }
 
@@ -1340,10 +1340,10 @@ fn suites_des_blessures(c: &Contexte, numero: u32, ty: &TypeUnite, s: &mut Sante
         Blessure::Grave { meurt_au } => {
             if let Some(hopital) = c.affectations.0.get(&numero).and_then(|x| x.commencer(r, s)) {
                 s.blessure = Blessure::Operee { hopital, fin: t + crate::app::ticks_de(r.duree_chirurgie) };
-                info!("unité {numero} opérée à l'hôpital {hopital:#x} au tick {t}");
+                info!(numero, "unité opérée à l'hôpital {hopital:#x}");
             } else if t >= meurt_au {
                 suite.mort = true;
-                info!("unité {numero} morte de ses blessures au tick {t}");
+                info!(numero, "unité morte de ses blessures");
             }
         }
         Blessure::Operee { fin, .. } => {
@@ -1361,11 +1361,11 @@ fn suites_des_blessures(c: &Contexte, numero: u32, ty: &TypeUnite, s: &mut Sante
                     match ty.reaffectation {
                         Some(genre) => {
                             suite.reaffectation = Some(genre);
-                            info!("unité {numero} amputée, réaffectée au tick {t}");
+                            info!(numero, "unité amputée, réaffectée");
                         }
                         None => {
                             s.blesse_guerre = true;
-                            info!("unité {numero} amputée, blessé de guerre au tick {t}");
+                            info!(numero, "unité amputée, blessé de guerre");
                         }
                     }
                 }
@@ -1388,14 +1388,14 @@ fn maladie(c: &Contexte, u: &Unite, ty: &TypeUnite, (a, froid): (&Activite, f32)
             let p = r.maladie_par_heure * H * risque * (1.0 + froid) * (1.0 + s.faim + s.fatigue);
             if c.alea(numero, 6) < p {
                 s.malade = Some(0);
-                info!("unité {numero} malade au tick {t}");
+                info!(numero, "unité malade");
             }
         }
         Some(0) => {
             if employer(&mut s.provisions.medicaments, r.medicaments_maladie) {
                 s.malade = Some(t + crate::app::ticks_de(r.duree_guerison));
             } else if c.alea(numero, 7) < r.mortalite_par_heure * H {
-                info!("unité {numero} morte de maladie au tick {t}");
+                info!(numero, "unité morte de maladie");
                 return true;
             }
         }
@@ -1408,13 +1408,13 @@ fn maladie(c: &Contexte, u: &Unite, ty: &TypeUnite, (a, froid): (&Activite, f32)
 /// Débandade : sous le `seuil` (réduit par le régiment), elle fuit ce qui la menace, jusqu'à
 /// retrouver un moral suffisant ; une personne inapte ne se débande pas.
 fn debandade(c: &Contexte, numero: u32, pos: Option<Pos>, seuil: f32, s: &mut Sante) {
-    let (r, t) = (&c.r, c.t);
+    let r = &c.r;
     if s.inapte() {
         s.debandade = None;
     } else if s.debandade.is_some() {
         if s.moral >= r.sortie_debandade {
             s.debandade = None;
-            info!("unité {numero} se ressaisit au tick {t}");
+            info!(numero, "unité se ressaisit");
         }
     } else if s.moral < seuil
         && let Some(p) = pos
@@ -1429,7 +1429,7 @@ fn debandade(c: &Contexte, numero: u32, pos: Option<Pos>, seuil: f32, s: &mut Sa
             p
         };
         s.debandade = Some(fuite);
-        info!("unité {numero} se débande au tick {t}");
+        info!(numero, "unité se débande");
     }
 }
 

@@ -1,0 +1,5 @@
+[categorie_lieux]
+icone = "base-militaire"
+couleur = "#96aa5a"
+daltonisme = { couleur = "vert-bleu", forme = "sautoir" }
+ecart = 24

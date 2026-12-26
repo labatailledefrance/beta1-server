@@ -106,7 +106,7 @@ fn combattre(
             }
         };
         if nouveau == Ordre::Tenir {
-            info!("unité {} : plus rien ne brûle dans sa zone", u.numero);
+            info!(numero = u.numero, "unité : plus rien ne brûle dans sa zone");
         }
         if *ordre != nouveau {
             *ordre = nouveau;

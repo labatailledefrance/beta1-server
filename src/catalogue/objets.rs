@@ -20,6 +20,7 @@ use serde::Deserialize;
 mod abri;
 mod arbres;
 mod bombes;
+mod categories;
 mod civils;
 mod colons;
 mod combustibles;
@@ -46,6 +47,7 @@ mod recettes;
 mod sante;
 mod servie;
 mod styles;
+mod surcharges;
 mod trains;
 mod transport;
 mod vehicules;
@@ -53,6 +55,7 @@ mod vue;
 pub use abri::Abri;
 pub use arbres::{ChuteArbre, Essence, EssencePeuplement, ModeleArbre, Peuplement, SousEtage};
 pub use bombes::{ArmeNucleaire, Balistique, Bombe, Charge, Eclats};
+pub use categories::{CategorieLieux, Symbole};
 pub use civils::Civils;
 pub use colons::{Colons, JourneeColons, ParametresColons};
 pub use combustibles::Combustible;
@@ -77,11 +80,12 @@ pub use mobilier::{Mobilier, RueMobilier, SignalMobilier};
 pub use navires::{CanonNaval, Navire, PontEnvol, Propulsion, Ravitailleur};
 pub use oceans::{CanalMer, Ocean, PassageMer, PorteMer};
 pub use ouvrages::Ouvrage;
-pub use poches::{PochePosee, SitePose};
+pub use poches::{LieuPose, PochePosee, SitePose};
 pub use recettes::{Arrivages, EnginNeuf, Recette};
 pub use sante::{ParametresSante, RessourcesSante, Sante};
 pub use servie::ArmeServie;
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
+pub use surcharges::{BatimentAjoute, BatimentDesigne, BatimentEndommage, Batiments};
 pub use trains::{Train, Voiture};
 pub use transport::{Ejection, Elingue, Entretien, Heliportage, RavitailleurEnVol, Saut, SouteVehicules, Treuil};
 pub use vehicules::{Blindage, Vehicule};
@@ -137,6 +141,9 @@ pub enum Objet {
     /// Type de lieu : la garnison qui le tient (LOCATIONS) ; un camp d'entraînement, dès qu'une formation
     /// s'instruit.
     Lieu(Lieu),
+    /// Catégorie de lieux : son symbole sur la carte, et ce qu'on en montre (C-02). De l'affichage ; une catégorie que la
+    /// chaîne ne connaît pas s'ajoute aux siennes.
+    CategorieLieux(CategorieLieux),
     /// Recette de la production : ce qu'une usine ou une raffinerie consomme et rend (A-09).
     Recette(Recette),
     /// Métier d'un colon (A-15, A-18) : la part de ceux qui l'ont.
@@ -166,6 +173,8 @@ pub enum Objet {
     Civils(Box<Civils>),
     /// Surcharge des constantes de marée là où FES2022 se trompe (A-11).
     SurchargeMaree(SurchargeMaree),
+    /// Bâtiments que le mod supprime, ajoute ou endommage dans tous les scénarios (B-02) : ses monuments.
+    SurchargeBatiments(Batiments),
     /// Règles de santé, de moral et d'usure (A-16 à A-18) : un objet de ce genre au plus ;
     /// sans lui, la santé n'est pas simulée.
     Sante(Box<Sante>),
@@ -206,6 +215,7 @@ impl Objet {
             Objet::Epaves(_) => "epaves",
             Objet::Colons(_) => "colons",
             Objet::Lieu(_) => "lieu",
+            Objet::CategorieLieux(_) => "categorie_lieux",
             Objet::Recette(_) => "recette",
             Objet::Metier(_) => "metier",
             Objet::Ocean(_) => "ocean",
@@ -218,6 +228,7 @@ impl Objet {
             Objet::Mobilier(_) => "mobilier",
             Objet::Civils(_) => "civils",
             Objet::SurchargeMaree(_) => "surcharge_maree",
+            Objet::SurchargeBatiments(_) => "surcharge_batiments",
             Objet::Sante(_) => "sante",
             Objet::Emballages(_) => "emballages",
             Objet::Regiment(_) => "regiment",
@@ -249,6 +260,7 @@ impl Objet {
             Objet::Epaves(e) => e.verifier(erreurs),
             Objet::Colons(c) => c.verifier(erreurs),
             Objet::Lieu(l) => l.verifier(erreurs),
+            Objet::CategorieLieux(c) => c.verifier(erreurs),
             Objet::Recette(r) => r.verifier(erreurs),
             Objet::Metier(m) => m.verifier(erreurs),
             Objet::Ocean(o) => o.verifier(erreurs),
@@ -261,6 +273,7 @@ impl Objet {
             Objet::Mobilier(m) => m.verifier(erreurs),
             Objet::Civils(c) => c.verifier(erreurs),
             Objet::SurchargeMaree(s) => s.verifier(erreurs),
+            Objet::SurchargeBatiments(b) => b.verifier("", erreurs),
             Objet::Sante(s) => s.parametres.verifier(erreurs),
             Objet::Emballages(e) => e.verifier(erreurs),
             Objet::Regiment(r) => r.verifier(erreurs),
@@ -581,6 +594,12 @@ pub struct Scenario {
     /// Poches de survivants (A-10), montrées sur la carte.
     #[serde(default)]
     pub poches: Vec<PochePosee>,
+    /// Lieux qu'il ajoute à ceux de la carte (C-02), d'une catégorie de la chaîne ou d'un mod.
+    #[serde(default)]
+    pub lieux: Vec<LieuPose>,
+    /// Ce qu'il change aux bâtiments (B-02) : ceux qu'il pose, ceux qu'il retire, les dégâts de départ.
+    #[serde(default)]
+    pub batiments: Batiments,
 }
 
 /// SNLE en patrouille au départ : invisible, sans besoins logistiques.
@@ -602,8 +621,8 @@ pub struct SnlePose {
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct StocksLieux {
-    /// Catégorie de lieux (nom de `beta1_common::lieux::CATEGORIES` : `militaire`, `raffineries`,
-    /// `hopitaux`…), une fois par scénario et par `lieu`.
+    /// Catégorie de lieux (`militaire`, `raffineries`, `hopitaux`… ou celle d'un mod), une fois par scénario et par
+    /// `lieu`.
     pub categorie: String,
     /// Un seul type de lieu de cette catégorie (identifiant d'un objet `lieu`) ; absent : tous ses lieux, sauf ceux
     /// d'un type qui a ses propres stocks.
@@ -993,20 +1012,14 @@ impl Scenario {
             verifier_stocks(&format!("depots[{k}]"), &d.stocks, erreurs);
         }
         for (k, x) in self.stocks_lieux.iter().enumerate() {
-            if !beta1_common::lieux::CATEGORIES.contains(&x.categorie.as_str()) {
-                erreurs.push(format!(
-                    "stocks_lieux[{k}].categorie « {} » : aucune de {:?}",
-                    x.categorie,
-                    beta1_common::lieux::CATEGORIES
-                ));
-            }
             if self.stocks_lieux[..k].iter().any(|y| y.categorie == x.categorie && y.lieu == x.lieu) {
                 erreurs.push(format!("stocks_lieux[{k}] : catégorie « {} » deux fois", x.categorie));
             }
             borne(&format!("stocks_lieux[{k}].rayon"), x.rayon, 0.0, 5000.0, erreurs);
             verifier_stocks(&format!("stocks_lieux[{k}]"), &x.stocks, erreurs);
         }
-        poches::verifier(&self.fob, &self.poches, erreurs);
+        poches::verifier((&self.fob, &self.poches, &self.lieux), erreurs);
+        self.batiments.verifier("batiments.", erreurs);
     }
 }
 

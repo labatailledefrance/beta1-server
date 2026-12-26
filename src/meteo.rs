@@ -14,12 +14,12 @@
 //! **Ciel** : [`Ciel`] donne à chaque domaine la météo et les conditions de vue d'un lieu au tick
 //! en cours (jour, nuit, lune, brouillard) : la vue des zombies et des tireurs, l'allure des véhicules.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use bevy::prelude::*;
-use crossbeam_channel::{Receiver, bounded};
+use crossbeam_channel::{Receiver, Sender, bounded};
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::geodesie::geo_de;
@@ -135,9 +135,21 @@ impl<'a> Ciel<'a> {
 
 /// Surveille `fichier` (`meteo.bin`) : ses prévisions seront ingérées à tick fixé.
 pub fn brancher(app: &mut App, fichier: PathBuf) {
-    app.insert_resource(Arrivees(surveiller(fichier)));
-    app.add_systems(FixedUpdate, ingerer.in_set(Phase::Entrees));
+    let envoi = alimenter(app);
+    std::thread::spawn(move || surveiller(&fichier, &envoi));
 }
+
+/// Ingère à tick fixé les prévisions envoyées dans la file rendue.
+pub fn alimenter(app: &mut App) -> Sender<Arc<Prevision>> {
+    let (envoi, reception) = bounded(2);
+    app.insert_resource(Arrivees(reception));
+    app.add_systems(FixedUpdate, ingerer.in_set(Phase::Entrees).in_set(Ingestion));
+    envoi
+}
+
+/// Ingestion de la dernière prévision arrivée.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Ingestion;
 
 /// Prévisions lues par le thread, en attente d'ingestion.
 #[derive(Resource)]
@@ -153,32 +165,34 @@ impl Plugin for MeteoPlugin {
     }
 }
 
-/// Thread qui relit `fichier` quand sa date change et envoie la prévision décodée.
-fn surveiller(fichier: PathBuf) -> Receiver<Arc<Prevision>> {
-    let (envoi, reception) = bounded(2);
-    std::thread::spawn(move || {
-        let mut vu: Option<SystemTime> = None;
-        loop {
-            let date = std::fs::metadata(&fichier).and_then(|m| m.modified()).ok();
-            if date.is_some() && date != vu {
-                match std::fs::read(&fichier)
-                    .map_err(|e| e.to_string())
-                    .and_then(|b| Prevision::decode(&b).map_err(|_| "fichier invalide".to_owned()))
-                {
-                    Ok(p) => {
+/// Relit `fichier` quand sa date change et envoie la prévision décodée, jusqu'à ce que plus personne ne la prenne. Le
+/// CronJob réécrit le fichier même sans nouveau run : la même prévision n'est envoyée qu'une fois.
+fn surveiller(fichier: &Path, envoi: &Sender<Arc<Prevision>>) {
+    let mut vu: Option<SystemTime> = None;
+    let mut derniere: Option<Arc<Prevision>> = None;
+    loop {
+        let date = std::fs::metadata(fichier).and_then(|m| m.modified()).ok();
+        if date.is_some() && date != vu {
+            match std::fs::read(fichier)
+                .map_err(|e| e.to_string())
+                .and_then(|b| Prevision::decode(&b).map_err(|_| "fichier invalide".to_owned()))
+            {
+                Ok(p) => {
+                    vu = date;
+                    if derniere.as_deref() != Some(&p) {
                         info!("météo : run {} ms, {} échéances, {} grilles", p.run, p.echeances, p.grilles.len());
-                        if envoi.send(Arc::new(p)).is_err() {
+                        let p = Arc::new(p);
+                        derniere = Some(p.clone());
+                        if envoi.send(p).is_err() {
                             return;
                         }
-                        vu = date;
                     }
-                    Err(e) => warn!("météo : {} : {e}", fichier.display()),
                 }
+                Err(e) => warn!("météo : {} : {e}", fichier.display()),
             }
-            std::thread::sleep(RELECTURE);
         }
-    });
-    reception
+        std::thread::sleep(RELECTURE);
+    }
 }
 
 /// Prend la dernière prévision arrivée, à tick fixé ; un run plus ancien est ignoré.

@@ -172,7 +172,7 @@ pub(super) fn deteler(mut lus: MessageReader<OrdreJoueur>, mut attelages: ResMut
         for n in &o.unites {
             if attelages.0.contains_key(n) {
                 attelages.lacher(*n);
-                info!("dépanneur {n} : véhicule dételé");
+                info!(numero = n, "dépanneur : véhicule dételé");
             }
         }
     }
@@ -332,7 +332,7 @@ impl Scene<'_, '_, '_> {
                 }
                 let place = if d.plateau.is_some() { Place::Monte } else { Place::Barre };
                 attelages.0.insert(u.numero, Remorque { numero: vehicule, genre: v.genre, place });
-                info!("dépanneur {} : véhicule {vehicule} attelé", u.numero);
+                info!(numero = u.numero, "dépanneur : véhicule {vehicule} attelé");
                 Some(self.une_fois_attele(vehicule))
             }
             // Dételé entre-temps.
@@ -346,7 +346,7 @@ impl Scene<'_, '_, '_> {
                 let remorque = self.vehicules.iter().find(|(v, ..)| v.numero == vehicule).map(|(_, m, _)| m.pos);
                 if remorque.is_some_and(|p| self.a_l_atelier(p)) {
                     attelages.lacher(u.numero);
-                    info!("dépanneur {} : véhicule {vehicule} à l'atelier", u.numero);
+                    info!(numero = u.numero, "dépanneur : véhicule {vehicule} à l'atelier");
                     return Some(Ordre::Tenir);
                 }
                 trajet_fini(trajet, b).then_some(Ordre::Tenir)
@@ -387,7 +387,7 @@ pub(super) fn suivre(
             && *ordre != suite
         {
             if suite == Ordre::Tenir {
-                info!("dépanneur {} : ordre de dépannage terminé", u.numero);
+                info!(numero = u.numero, "dépanneur : ordre de dépannage terminé");
                 portes.extend(nouveaux.0.get(&u.numero).filter(|r| r.place == Place::Monte).map(|r| r.numero));
             }
             *ordre = suite;
@@ -443,7 +443,7 @@ pub(super) fn tirer(
             let convoi = Convoi { porteur: t, plateau, gabarits: [tracteur, g] };
             let (suivi, place) = convoi.avancer(&m, r.place);
             if place == Place::Descend && convoi.descendu(&suivi) {
-                info!("porte-char {n} : véhicule {} posé", u.numero);
+                info!(numero = n, "porte-char : véhicule {} posé", u.numero);
             } else {
                 suivis.push(u.numero);
             }

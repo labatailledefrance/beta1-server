@@ -1,0 +1,5 @@
+[categorie_lieux]
+icone = "port"
+couleur = "#3cc8c8"
+daltonisme = { couleur = "bleu-ciel", forme = "losange" }
+ecart = 32

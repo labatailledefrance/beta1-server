@@ -24,10 +24,12 @@
 //! - [`sauvegarde`] : instantanés sur disque, reprise, archives ;
 //! - [`identite`] : adresse d'un joueur derrière le proxy de confiance, votant (H-02, H-04) ;
 //! - [`reseau`] : WebSocket, handshake, send queue bornée par client ;
-//! - [`telemetrie`] : journal et métriques en OpenTelemetry, éteinte par défaut (H-08).
+//! - [`telemetrie`] : journal et métriques en OpenTelemetry, éteinte par défaut (H-08) ;
+//! - [`releve`] : ce que contient le monde, compté pour la télémétrie, en lecture seule (H-08) ;
+//! - [`suivi`] : ce que fait une entité choisie, écrit au journal, en lecture seule (H-08).
 
-/// Mesure une partie d'un système pour le profilage (feature `profilage`) : un span de niveau
-/// `trace`, éteint en temps normal (le journal est au niveau `info`), presque sans coût.
+/// Mesure une partie d'un système pour le profilage (`--profilage`) : un span éteint sans lui,
+/// presque sans coût.
 /// Donnée par le bilan des ticks, précédée de « · ».
 #[macro_export]
 macro_rules! mesure {
@@ -55,6 +57,7 @@ pub mod determinisme;
 pub mod dissuasion;
 pub mod emplois;
 pub mod energie;
+pub mod enregistrement;
 pub mod etat;
 pub mod explosions;
 pub mod frappes;
@@ -73,11 +76,11 @@ pub mod navires;
 pub mod passants;
 pub mod poches;
 pub mod production;
-#[cfg(feature = "profilage")]
 pub mod profilage;
 pub mod quais;
 pub mod rails;
 pub mod rampe;
+pub mod releve;
 pub mod reseau;
 pub mod ressenti;
 pub mod risque;
@@ -86,6 +89,7 @@ pub mod sante;
 pub mod sauvegarde;
 pub mod securite;
 pub mod soutien;
+pub mod suivi;
 pub mod telemetrie;
 pub mod tiles;
 pub mod trains;

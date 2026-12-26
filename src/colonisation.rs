@@ -292,7 +292,7 @@ fn faire_route(
             x.installation = Some(Installation { port, ..i });
         }
         if let Some((_, but)) = escale {
-            info!("navire {} : {} colons à installer, il rejoint un port", n.numero, x.nombre);
+            info!(numero = n.numero, "navire : {} colons à installer, il rejoint un port", x.nombre);
             choisis.push(but);
             appareiller.write(Appareiller { navire: n.numero, but });
         }
@@ -371,7 +371,7 @@ fn debarquer(
         x.nombre -= partis;
         x.installation = (x.nombre > 0).then_some(i);
         if x.nombre == 0 {
-            info!("navire {} : tous ses colons sont à terre", n.numero);
+            info!(numero = n.numero, "navire : tous ses colons sont à terre");
         }
     }
 }

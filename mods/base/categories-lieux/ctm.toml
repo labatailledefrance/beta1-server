@@ -1,0 +1,5 @@
+[categorie_lieux]
+icone = "ctm"
+couleur = "#e63c3c"
+daltonisme = { couleur = "vermillon", forme = "carre" }
+nommee = true

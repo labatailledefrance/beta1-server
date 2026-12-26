@@ -33,7 +33,7 @@ pub struct StateHash(pub u64);
 
 /// Tick du dernier calcul : deux relevés du même tick n'avancent la chaîne qu'une fois.
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
-struct HacheAu(Option<u64>);
+pub struct HacheAu(Option<u64>);
 
 /// Hash d'état calculé à chaque tick (par défaut) ; en partie, seulement avec les instantanés.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +72,11 @@ pub fn hacher(world: &mut World) -> Etat {
         reprendre(world, tick, h);
     }
     etat
+}
+
+/// Condition : le hash d'état a été calculé à ce tick.
+pub fn hache_a_ce_tick(tick: Res<Tick>, au: Res<HacheAu>) -> bool {
+    au.0 == Some(tick.0)
 }
 
 /// Le hash du tick `tick` est `hash` (reprise d'un instantané).

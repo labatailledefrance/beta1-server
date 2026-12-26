@@ -5,7 +5,8 @@
 //!   redémarre tant que sa garnison la tient et que les dépôts de son emprise ont le carburant de ses groupes
 //!   de secours ; sans l'un ou l'autre, elle attend sans rien perdre. Redémarrée, elle marche pour toujours,
 //!   sans personne.
-//! - Un **lieu qui a besoin de courant** ([`Groupes`]) le reçoit de la région de sa commune ; tenu dans une
+//! - Un **lieu qui a besoin de courant** ([`Groupes`]) le reçoit de la région de sa commune, de l'une d'elles s'il en
+//!   touche plusieurs ; tenu dans une
 //!   région éteinte, il brûle le carburant de ses propres groupes, pris de même. Sans courant, il ne sert pas.
 //! - Une **usine d'eau** en service donne l'eau à toutes les communes qu'elle dessert.
 //! - Une commune sans centrale, ou sans usine, est alimentée d'office : l'outre-mer.
@@ -22,7 +23,6 @@ use bevy::prelude::*;
 use beta1_common::catalogue::{Groupes, IdRessource};
 use beta1_common::communes::{Commune, Communes};
 use beta1_common::geo::Pos;
-use beta1_common::lieux::CATEGORIES;
 use beta1_common::protocol::{EN_MARCHE, MAX_GARNISONS, SecoursVue};
 
 use crate::app::{Phase, Tick, secondes, ticks_de};
@@ -53,11 +53,12 @@ pub enum Source {
 impl Source {
     /// Celle de la commune où est `p`. Parcourt toutes les communes.
     pub fn en(communes: &Communes, p: Pos) -> Source {
-        match communes.proche(p).map(|c| c.centrale) {
-            Some(Some(c)) => Source::Centrale(c),
-            Some(None) => Source::Office,
-            None => Source::Groupes,
-        }
+        communes.proche(p).map_or(Source::Groupes, Source::de)
+    }
+
+    /// Celle d'une commune.
+    fn de(commune: &Commune) -> Source {
+        commune.centrale.map_or(Source::Office, Source::Centrale)
     }
 }
 
@@ -66,12 +67,12 @@ impl Source {
 pub struct Reseaux {
     /// Lieu de chaque centrale, dans l'ordre de `communes.bin`.
     centrales: Vec<Option<u32>>,
-    /// Source des lieux qui ont besoin de courant.
-    sources: BTreeMap<u32, Source>,
+    /// Sources des lieux qui ont besoin de courant, triées : une seule suffit. Aucune : la carte ne dit pas leur commune.
+    sources: BTreeMap<u32, Vec<Source>>,
     /// Usine d'eau de chaque commune, par son code ; `None` : elle a l'eau d'office.
     usines: BTreeMap<u32, Option<u32>>,
-    /// Commune de chaque hôpital, par son code.
-    hopitaux: BTreeMap<u32, u32>,
+    /// Communes de chaque hôpital, par leur code.
+    hopitaux: BTreeMap<u32, Vec<u32>>,
     /// Toutes les communes : la source de ce que les joueurs bâtissent.
     communes: Communes,
 }
@@ -84,7 +85,7 @@ impl Reseaux {
             distances.min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))).map(|(_, k)| k)
         };
         let centrales: Vec<Option<u32>> =
-            communes.centrales().iter().map(|c| proche(CATEGORIES[usize::from(c.categorie)], c.pos)).collect();
+            communes.centrales().iter().map(|c| proche(lieux.categorie(c.categorie), c.pos)).collect();
         // Quelques usines n'ont pas de nom, donc pas de lieu : la plus proche en tient lieu.
         let lieux_d_eau: Vec<Option<u32>> = communes.usines().iter().map(|u| proche("eau", u.pos)).collect();
         let usine = |c: &Commune| match c.usine {
@@ -93,13 +94,22 @@ impl Reseaux {
         };
         let usines = communes.communes().iter().filter_map(usine).collect();
         let types = catalogue.lieux().iter().filter(|t| t.groupes.is_some());
-        let mut categories: Vec<&str> = types.map(|t| CATEGORIES[usize::from(t.categorie)]).collect();
+        let mut categories: Vec<&str> = types.map(|t| lieux.categorie(t.categorie)).collect();
         categories.sort_unstable();
         categories.dedup();
         let secourus = categories.into_iter().flat_map(|c| lieux.de(c));
         let secourus = secourus.filter(|(k, _)| lieux.genre(catalogue, *k).is_some_and(|t| t.groupes.is_some()));
-        let sources = secourus.map(|(k, p)| (k, Source::en(&communes, p))).collect();
-        let hopitaux = lieux.de("hopitaux").filter_map(|(k, p)| Some((k, communes.proche(p)?.code))).collect();
+        // Un lieu à cheval sur plusieurs communes est à toutes.
+        let communes_de = |k: u32, p: Pos| communes.touchees(p, lieux.genre(catalogue, k).map_or(0.0, |t| t.rayon));
+        let source = |(k, p)| {
+            let mut v: Vec<Source> = communes_de(k, p).into_iter().map(Source::de).collect();
+            v.sort_unstable();
+            v.dedup();
+            (k, v)
+        };
+        let sources = secourus.map(source).collect();
+        let codes = |(k, p)| (k, communes_de(k, p).into_iter().map(|c| c.code).collect());
+        let hopitaux = lieux.de("hopitaux").map(codes).collect();
         Reseaux { centrales, sources, usines, hopitaux, communes }
     }
 }
@@ -169,6 +179,16 @@ impl GroupesDesBases {
 }
 
 impl Energie {
+    /// Chaque centrale : est-elle en marche ?
+    pub fn en_marche(&self) -> impl Iterator<Item = bool> + '_ {
+        self.centrales.iter().map(|c| c.marche.is_some())
+    }
+
+    /// L'une de ces sources donne-t-elle du courant, sans groupes ?
+    fn une_donne(&self, sources: &[Source]) -> bool {
+        sources.iter().any(|s| self.donne(*s))
+    }
+
     /// Cette source donne-t-elle du courant, sans groupes ?
     fn donne(&self, s: Source) -> bool {
         match s {
@@ -201,8 +221,8 @@ impl Courant<'_> {
 
     /// Le lieu a du courant, de sa région ou de ses groupes, ou s'en passe.
     pub fn alimente(&self, k: u32) -> bool {
-        let source = self.reseaux.sources.get(&k);
-        source.is_none_or(|s| self.energie.donne(*s) || self.energie.secours.get(&k).is_some_and(|x| x.tournent))
+        let sources = self.reseaux.sources.get(&k);
+        sources.is_none_or(|s| self.energie.une_donne(s) || self.energie.secours.get(&k).is_some_and(|x| x.tournent))
     }
 
     /// Le lieu sert : tenu, et alimenté.
@@ -216,9 +236,9 @@ impl Courant<'_> {
         usine.is_some_and(|u| u.is_none_or(|k| self.en_service(k)))
     }
 
-    /// L'eau arrive à l'hôpital `k`.
+    /// L'eau arrive à l'hôpital `k`, par l'une de ses communes.
     pub fn eau_de_l_hopital(&self, k: u32) -> bool {
-        self.reseaux.hopitaux.get(&k).is_some_and(|&commune| self.eau(commune))
+        self.reseaux.hopitaux.get(&k).is_some_and(|communes| communes.iter().any(|c| self.eau(*c)))
     }
 
     /// Centrales mises en marche depuis moins de `duree` ticks : leur lieu, et où.
@@ -343,9 +363,9 @@ fn demander(
             prendre(k, r.ressource, r.quantite * part.min(1.0 - c.avancement));
         }
     }
-    for (&k, &source) in &reseaux.sources {
+    for (&k, sources) in &reseaux.sources {
         let pleins = energie.secours.get(&k).is_some_and(|x| x.fin >= t + PERIODE);
-        if pleins || energie.donne(source) || !tenue.tenu(k) {
+        if pleins || energie.une_donne(sources) || !tenue.tenu(k) {
             continue;
         }
         if let Some(g) = lieux.genre(&catalogue, k).and_then(|g| g.groupes) {
@@ -383,8 +403,8 @@ fn recevoir(
         }
     }
     let mut secours: BTreeMap<u32, Secours> = BTreeMap::new();
-    for (&k, &source) in &reseaux.sources {
-        if energie.donne(source) || !tenue.tenu(k) {
+    for (&k, sources) in &reseaux.sources {
+        if energie.une_donne(sources) || !tenue.tenu(k) {
             continue;
         }
         let Some(g) = genre(k).and_then(|g| g.groupes) else { continue };

@@ -30,6 +30,7 @@ use beta1_common::geo::TileId;
 use beta1_common::index::NationalIndex;
 use beta1_common::lieux::Lieux;
 use beta1_common::rails::Rails;
+use beta1_common::surcharges::Retouches;
 use beta1_common::tile::{self, PACK_SIDE, pack_index_len};
 
 /// Erreur d'ouverture ou de lecture d'une publication.
@@ -57,7 +58,7 @@ struct Emplacement {
 }
 
 /// Publication ouverte : identifiant, départements, index national.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Publication {
     /// Identifiant (première ligne du MANIFESTE, nom du dossier).
     pub id: String,
@@ -70,6 +71,8 @@ pub struct Publication {
     /// Marées des tiles côtières (`marees.bin`, A-11) ; sans elles, la mer reste à son
     /// niveau moyen et n'a pas d'estran.
     pub marees: Option<beta1_common::marees::Marees>,
+    /// Bâtiments que les mods et le scénario retouchent (B-02).
+    pub(super) retouches: Retouches,
     paquets: Vec<PathBuf>,
     index: BTreeMap<TileId, Emplacement>,
 }
@@ -158,7 +161,8 @@ impl Publication {
         }
         let national = lire_national(racine, &texte, &index)?;
         let marees = lire_marees(racine, &texte)?;
-        Ok(Publication { id, racine: racine.to_path_buf(), departements, national, marees, paquets, index })
+        let racine = racine.to_path_buf();
+        Ok(Publication { id, racine, departements, national, marees, retouches: Retouches::default(), paquets, index })
     }
 
     /// Applique les surcharges de marée du catalogue (A-11) : la chaîne ignore les mods.

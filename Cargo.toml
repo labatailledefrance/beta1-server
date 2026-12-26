@@ -10,7 +10,7 @@ publish = false
 
 # Versions exactes (dernière version publiée).
 [dependencies]
-beta1-common = { version = "=0.135.0", git = "https://github.com/labatailledefrance/beta1-common", tag = "v0.135.0" }
+beta1-common = { version = "=0.140.0", git = "https://github.com/labatailledefrance/beta1-common", tag = "v0.140.0" }
 # Bevy sans rendu : ECS, exécuteur multi-thread, MinimalPlugins (F-01) ; « debug » nomme
 # les systèmes dans les erreurs d'ambiguïté.
 bevy = { version = "=0.20.1", default-features = false, features = ["std", "multi_threaded", "async_executor", "bevy_log", "debug"] }
@@ -26,27 +26,24 @@ toml = "=1.2.3"
 schemars = "=1.2.3"
 serde_json = "=1.0.157"
 blake3 = "=1.8.9"
+# Clé des pseudonymes du journal (H-08), tirée au hasard du système ; déjà dans l'arbre par blake3 et Bevy.
+getrandom = "=0.4.4"
 # Recherche de chemin (A-07, P-09) : CCH en Rust pur, portage de RoutingKit.
 cch = "=0.3.0"
 # Chargement du réseau routier en parallèle (index des cases) ; déjà le parallélisme de `cch`.
 rayon = "=1.12.0"
 # Textes des mods (E-05) : syntaxe Fluent vérifiée au chargement.
 fluent-syntax = "=0.12.0"
-# Télémétrie (H-08) : métriques et journaux en OTLP HTTP, éteinte par défaut (`LBDF_OTEL`) ;
+# Télémétrie (H-08) : métriques, journaux et traces en OTLP HTTP, éteinte par défaut (`LBDF_OTEL`) ;
 # destination et réglages par les variables standard `OTEL_*`, au choix de l'administrateur ;
 # sans TLS, comme le WebSocket (le collecteur est proche) ; erreurs d'export au journal.
-opentelemetry = { version = "=0.33.1", default-features = false, features = ["metrics", "logs"] }
-opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["metrics", "logs", "internal-logs"] }
-opentelemetry-otlp = { version = "=0.33.1", default-features = false, features = ["metrics", "logs", "http-proto", "reqwest-blocking-client", "internal-logs"] }
+opentelemetry = { version = "=0.33.1", default-features = false, features = ["metrics", "logs", "trace"] }
+opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["metrics", "logs", "trace", "internal-logs"] }
+opentelemetry-otlp = { version = "=0.33.1", default-features = false, features = ["metrics", "logs", "trace", "http-proto", "reqwest-blocking-client", "internal-logs"] }
 opentelemetry-appender-tracing = { version = "=0.33.1", default-features = false }
-# Profilage (feature `profilage`) : spans des systèmes (feature `trace` de l'ECS de Bevy). Sous
-# un autre nom : les macros de Bevy écriraient sinon `bevy_ecs::` au lieu de `bevy::ecs::`.
-bevy_ecs_trace = { package = "bevy_ecs", version = "=0.20.1", default-features = false, features = ["trace"], optional = true }
-
-[features]
-# Banc d'essai : temps de chaque système Bevy dans le bilan des ticks (spans de Bevy) ;
-# jamais dans l'image publiée.
-profilage = ["dep:bevy_ecs_trace"]
+# Profilage (`--profilage`) : spans des systèmes (feature `trace` de l'ECS de Bevy), éteints sans
+# lui. Sous un autre nom : les macros de Bevy écriraient sinon `bevy_ecs::` au lieu de `bevy::ecs::`.
+bevy_ecs_trace = { package = "bevy_ecs", version = "=0.20.1", default-features = false, features = ["trace"] }
 
 # Temps de calcul du processus (bilan des ticks au journal) : clock_gettime, sans unsafe.
 [target.'cfg(unix)'.dependencies]

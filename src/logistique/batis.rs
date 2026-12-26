@@ -18,7 +18,7 @@ pub(super) fn fermer_depots(tick: Res<Tick>, constructions: Query<&Construction>
         if constructions.iter().any(|c| c.numero == n && c.batie()) {
             continue;
         }
-        info!("construction {n} disparue : son dépôt {} reste au sol", d.numero);
+        info!(numero = n, "construction disparue : son dépôt {} reste au sol", d.numero);
         (d.construction, d.traites, d.sol, d.rayon) = (None, None, true, RAYON_SOL);
     }
 }

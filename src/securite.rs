@@ -29,12 +29,13 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use beta1_common::catalogue::Echelon;
+use beta1_common::formation::{NORD, dispositif};
 use beta1_common::geo::{Pos, TILE_SIZE, TileId};
 use beta1_common::protocol::Consigne;
 
 use crate::app::{Phase, Tick, secondes};
 use crate::catalogue::{Catalogue, IdUnite};
-use crate::commandement::{self, Decomposition, NORD, Organigramme, dispositif};
+use crate::commandement::{self, Decomposition, Organigramme};
 use crate::controle::{CommunesJeu, Controle};
 use crate::etat::Inscrire;
 use crate::tiles::{TileActive, TilesActives, autour};

@@ -534,7 +534,7 @@ fn decider(
         let (Some(t), Some(&halte)) = (catalogue.train(n.genre), reseau.haltes().get(&gare)) else { continue };
         let trouve = chercher(&voies, &r.convoi, t.longueur(), halte);
         r.partir(gare, trouve, v);
-        info!("train {numero} vers {gare} : {:?}", r.etat);
+        info!(numero, "train vers {gare} : {:?}", r.etat);
     }
 }
 
@@ -584,7 +584,7 @@ fn souffler(
             continue;
         }
         avarie.0 = apres;
-        info!("train {} touché par le souffle : {apres}/255 de sa barre de vie perdue", n.numero);
+        info!(numero = n.numero, "train touché par le souffle : {apres}/255 de sa barre de vie perdue");
         if apres >= IMMOBILISE {
             r.freiner(t);
             r.etat = EtatTrain::Immobilise;
@@ -670,7 +670,7 @@ fn descendre(
         }
         a_pied.sort_unstable();
         let places = greve.places(r.milieu, 0.0, &a_pied, &pris);
-        info!("train {} : {} personnes descendent sur {}", n.numero, places.len(), a_pied.len());
+        info!(numero = n.numero, "train : {} personnes descendent sur {}", places.len(), a_pied.len());
         if places.is_empty() {
             **ordre = OrdreTrain::Tenir;
         }

@@ -1,0 +1,5 @@
+[categorie_lieux]
+icone = "raffinerie"
+couleur = "#ff963c"
+daltonisme = { couleur = "orange", forme = "triangle" }
+ecart = 16

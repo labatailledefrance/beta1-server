@@ -221,7 +221,7 @@ pub(super) fn debarquer(
             let n = soute.a_pied.len().min(libres);
             let passes: Vec<u32> = soute.a_pied.drain(..n).collect();
             *deja += passes.len();
-            info!("aéronef {} : {} passagers à bord du navire {}", a.numero, passes.len(), p.navire);
+            info!(numero = a.numero, "aéronef : {} passagers à bord du navire {}", passes.len(), p.navire);
             transbordes.write_batch(passes.into_iter().map(|unite| Transborde { unite, navire: p.navire }));
             **ordre = OrdreVol::Tenir;
             continue;
@@ -233,7 +233,7 @@ pub(super) fn debarquer(
             }
             let Some(t) = catalogue.aeronef(a.genre) else { continue };
             let sorties = sortie.descendre(soute, vol, t, |_| true);
-            info!("aéronef {} : {} débarqués, {} restent à bord", a.numero, sorties.len(), soute.nombre());
+            info!(numero = a.numero, "aéronef : {} débarqués, {} restent à bord", sorties.len(), soute.nombre());
             if heliportage.0.is_some() {
                 a_terre.write_batch(sorties.iter().map(|d| MiseATerre { unite: d.unite }));
             }
@@ -268,7 +268,7 @@ pub(super) fn debarquer_un(
     for (a, vol, soute, _) in &mut liste {
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
         let sorties = sortie.descendre(soute, vol, t, |n| seuls.contains(&n));
-        info!("aéronef {} : {} débarqués seuls", a.numero, sorties.len());
+        info!(numero = a.numero, "aéronef : {} débarqués seuls", sorties.len());
         debarques.write_batch(sorties);
     }
 }

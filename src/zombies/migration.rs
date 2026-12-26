@@ -220,7 +220,7 @@ pub fn migrer(
         refuses += u64::from(d.n - recus);
     }
     if passes + refuses > 0 {
-        info!("migration : {passes} zombies de {} tiles inertes ont avancé, {refuses} sans place", liste.len());
+        debug!("migration : {passes} zombies de {} tiles inertes ont avancé, {refuses} sans place", liste.len());
     }
 }
 

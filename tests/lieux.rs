@@ -21,10 +21,8 @@ const T: TileId = TileId { ix: 146, iy: 6837 };
 /// Le lieu, au milieu de la tile d'essai.
 const LIEU: Pos = Pos { tile: T, local: [0.0, 0.0] };
 
-/// Un groupe par type d'unité de `membres`, de ce régiment s'il en a un, au lieu ; des stocks dans les
-/// raffineries et les hôpitaux, avec du `gazole` ou non dans ceux-ci.
+/// Un groupe par type d'unité de `membres`, de ce régiment s'il en a un, au lieu.
 fn catalogue(membres: &[(&str, usize, Option<&str>)], gazole: bool) -> Catalogue {
-    let gazole = if gazole { ", \"gazole-routier\" = 100.0" } else { "" };
     let groupes: String = membres
         .iter()
         .enumerate()
@@ -37,6 +35,13 @@ fn catalogue(membres: &[(&str, usize, Option<&str>)], gazole: bool) -> Catalogue
             )
         })
         .collect();
+    scenario(&groupes, gazole)
+}
+
+/// Un scénario qui pose `objets`, et des stocks dans les raffineries et les hôpitaux, avec du `gazole` ou non dans
+/// ceux-ci.
+fn scenario(objets: &str, gazole: bool) -> Catalogue {
+    let gazole = if gazole { ", \"gazole-routier\" = 100.0" } else { "" };
     commun::avec_scenario(
         "essai-lieux",
         &format!(
@@ -46,7 +51,7 @@ densite_zombies = 0.0
 type_zombie = "ordinaire"
 zones_peuplees = []
 tiles_actives = [{{ zone = "LAMB93", x = [146, 146], y = [6837, 6837] }}]
-{groupes}
+{objets}
 [[scenario.stocks_lieux]]
 categorie = "raffineries"
 rayon = 300.0
@@ -101,6 +106,23 @@ fn les_stocks_s_ouvrent_avec_la_garnison_et_se_ferment_sans_elle() {
     a.world_mut().write_message(Blesse { unite: blesse, grave: true });
     app::avancer_de(&mut a, secondes(3));
     assert_eq!(etat(&mut a), (9, false), "un blessé grave ne garde rien");
+}
+
+/// Un lieu du scénario se tient et a ses stocks comme ceux de la publication, et compte dans leurs rangs.
+#[test]
+fn un_lieu_du_scenario_sert_comme_les_autres() {
+    let pose = r#"[[scenario.lieux]]
+categorie = "raffineries"
+zone = "LAMB93"
+x = 146500.0
+y = 6837300.0
+nom = "Dépôt ajouté""#;
+    let mut a = monde_de("raffineries", scenario(pose, true), 1);
+    let l = a.world().resource::<Lieux>();
+    let au_rang = |rang| l.indice(commun::indice("raffineries"), rang).map(|k| (l.nom(k), l.exigee(k)));
+    assert_eq!([0, 1, 2].map(au_rang), [Some(("Dépôt ajouté", 10)), Some(("Lieu d'essai", 10)), None]);
+    let mut q = a.world_mut().query::<&Depot>();
+    assert_eq!(q.iter(a.world()).filter(|d| d.lieu.is_some()).count(), 2);
 }
 
 /// Des fantassins, un véhicule du génie et la brigade portuaire ne tiennent pas une raffinerie.
