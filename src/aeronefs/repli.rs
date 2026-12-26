@@ -12,6 +12,9 @@ use crate::catalogue::{Catalogue, TypeAeronef};
 use crate::logistique::Depot;
 use crate::unites::Feu;
 
+/// À moins de cela d'un dépôt, il est au-dessus (m).
+const ICI: f32 = 1.0;
+
 /// Ce qui manque à un aéronef pour poursuivre son ordre.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Manque {
@@ -24,22 +27,22 @@ pub(super) struct Manque {
 }
 
 /// Ce qui manque à un aéronef du type `t` en vol en `pos`, qui suit l'ordre `o` : du carburant d'abord. `attend` : il attend
-/// un spot. Un ordre qui se finit seul (se poser) va à son terme.
+/// un spot. Un ordre de se poser va à son terme.
 pub(super) fn manque(
     catalogue: &Catalogue,
     t: &TypeAeronef,
     (o, pos, attend): (&OrdreVol, Pos, bool),
     (reservoir, feu, emport): (f32, Option<&Feu>, &Emport),
 ) -> Option<Manque> {
-    let patrouille = matches!(o, OrdreVol::Patrouiller { .. });
+    let patrouille = o.patrouille();
     let frappe = matches!(o, OrdreVol::Frapper { .. });
-    let treuil = matches!(o, OrdreVol::Treuiller { .. });
-    if reservoir <= t.reservoir * RESERVE && (patrouille || frappe || attend || treuil) {
+    // Au treuil, il n'a pas la place de se poser ; en vol stationnaire ou entre deux points, il garde son ordre.
+    let garde = matches!(o, OrdreVol::Treuiller { .. } | OrdreVol::Tenir | OrdreVol::Passer { boucle: false, .. });
+    if reservoir <= t.reservoir * RESERVE && (patrouille || frappe || attend || garde) {
         return Some(Manque {
             quoi: "réserve de carburant",
             besoins: std::iter::once(t.carburant).chain(t.secours).collect(),
-            // Au treuil, il n'a pas la place de se poser : il y reste.
-            sinon: (!treuil).then_some(OrdreVol::Poser { but: pos }),
+            sinon: (!garde).then_some(OrdreVol::Poser { but: pos }),
         });
     }
     if frappe && emport.nombre == 0 {
@@ -79,7 +82,9 @@ impl Depots<'_> {
         m: &Manque,
         spot_libre: impl Fn(u32) -> bool,
     ) -> Option<OrdreVol> {
-        let ouverts = self.liste.iter().filter(|d| d.navire.is_none_or(&spot_libre));
+        // Au-dessus d'un dépôt, il n'y a pas trouvé de place : le suivant.
+        let ailleurs = self.liste.iter().filter(|d| d.pos.distance(pos) > ICI);
+        let ouverts = ailleurs.filter(|d| d.navire.is_none_or(&spot_libre));
         let depot = ouverts.filter(|d| m.besoins.iter().any(|&r| d.disponible(r) > 0.0)).min_by(|x, y| {
             let [(a, b), (c, d)] = [x, y].map(|d| (!self.tenu(d), d.pos.distance(pos)));
             a.cmp(&c).then(b.total_cmp(&d)).then(x.numero.cmp(&y.numero))

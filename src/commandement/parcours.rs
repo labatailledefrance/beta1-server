@@ -10,7 +10,7 @@
 //! Les domaines disent eux-mêmes qui est arrivé ([`Marche`], écrit dans [`Releve`]).
 //!
 //! Tout autre ordre, donné à elle ou au-dessus d'elle, fait quitter le parcours à une unité.
-//! Les aéronefs n'en suivent pas : leur ordre est `Patrouiller`.
+//! Les aéronefs suivent le leur eux-mêmes, chacun pour soi ([`crate::aeronefs::passages`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::DerefMut;
@@ -24,6 +24,8 @@ use beta1_common::protocol::{Consigne, Parcours};
 
 use super::constitues::Constitues;
 use super::{Cible, Membres, OrdreRecu, Organigramme};
+use crate::aeronefs::Aeronef;
+use crate::aeronefs::passages::Passages;
 use crate::app::{Tick, secondes};
 use crate::etat::format::Sauver;
 use crate::unites::{Mobile, OrdreJoueur, Unite};
@@ -33,15 +35,49 @@ const PERIODE: u64 = secondes(1);
 /// Attente au plus des derniers à chaque point, depuis l'arrivée du premier.
 pub const ATTENTE: u64 = secondes(60);
 
+/// Où l'on en est d'un parcours.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Etapes {
+    /// Ses points.
+    pub parcours: Parcours,
+    /// Rang du point où l'on va.
+    pub etape: usize,
+}
+
+impl Etapes {
+    /// Le point où l'on va.
+    pub fn but(&self) -> Option<Pos> {
+        self.parcours.points.get(self.etape).copied()
+    }
+
+    /// Le point suivant ; du dernier, on revient au premier.
+    pub fn passer(&mut self) {
+        self.etape = (self.etape + 1) % self.parcours.points.len().max(1);
+    }
+
+    /// Il mène plus loin que le point où l'on va.
+    pub fn continue_apres(&self) -> bool {
+        self.parcours.boucle || self.etape + 1 < self.parcours.points.len()
+    }
+
+    /// Points après celui où l'on va, dans l'ordre ; en boucle, jusqu'à celui d'avant.
+    pub fn suite(&self) -> Parcours {
+        let (avant, apres) = self.parcours.points.split_at(self.etape.min(self.parcours.points.len()));
+        let mut points = apres.get(1..).unwrap_or_default().to_vec();
+        if self.parcours.boucle {
+            points.extend(avant);
+        }
+        Parcours { points, boucle: self.parcours.boucle }
+    }
+}
+
 /// Un parcours suivi.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Suivi {
     /// Qui le suit : une formation, ou des unités et des navires.
     pub cible: Cible,
-    /// Ses points.
-    pub parcours: Parcours,
-    /// Rang du point où ils vont.
-    pub etape: usize,
+    /// Ses points, et celui où ils vont.
+    pub etapes: Etapes,
     /// Tick où ils y ont été envoyés.
     pub depuis: u64,
     /// Tick où l'on a vu arriver le premier.
@@ -74,7 +110,8 @@ impl Sauver for Cible {
     }
 }
 
-crate::etat::format::sauver_struct!(Suivi { cible, parcours, etape, depuis, premier });
+crate::etat::format::sauver_struct!(Etapes { parcours, etape });
+crate::etat::format::sauver_struct!(Suivi { cible, etapes, depuis, premier });
 crate::etat::format::sauver_newtype!(ParcoursSuivis);
 
 /// Où en est une unité ou un navire envoyé à un point ; qui a un autre ordre n'en écrit pas.
@@ -144,13 +181,14 @@ impl ParcoursSuivis {
         self.quitter(&cible, o, membres);
         let Consigne::Parcourir(p) = &r.consigne else { return None };
         let but = *p.points.first()?;
-        self.0.push(Suivi { cible: cible.clone(), parcours: p.clone(), etape: 0, depuis: tick, premier: None });
+        let etapes = Etapes { parcours: p.clone(), etape: 0 };
+        self.0.push(Suivi { cible: cible.clone(), etapes, depuis: tick, premier: None });
         Some(OrdreRecu { origine: r.origine, cible, consigne: Consigne::Rejoindre { but } })
     }
 
     /// L'unité `numero`, membre de `formation`, suit un parcours qui la mènera plus loin que le point où elle va.
     pub fn continue_apres(&self, o: &Organigramme, numero: u32, formation: u32) -> bool {
-        self.0.iter().filter(|s| s.parcours.boucle || s.etape + 1 < s.parcours.points.len()).any(|s| match &s.cible {
+        self.0.iter().filter(|s| s.etapes.continue_apres()).any(|s| match &s.cible {
             Cible::Unites(l) => l.contains(&numero),
             Cible::Formation(n) => o.suit(numero) && o.obeit(formation, *n),
         })
@@ -210,25 +248,15 @@ impl Suivi {
         if etats.contains(&false) && tick - premier < ATTENTE {
             return true;
         }
-        self.etape = (self.etape + 1) % self.parcours.points.len().max(1);
+        self.etapes.passer();
         (self.depuis, self.premier) = (tick, None);
-        let Some(&but) = self.parcours.points.get(self.etape) else { return false };
+        let Some(but) = self.etapes.but() else { return false };
         let consigne = Consigne::Rejoindre { but };
         match &self.cible {
             Cible::Unites(l) => sortie.push((l.clone(), consigne)),
             Cible::Formation(n) => o.descendre(*n, &consigne, tick, &t.membres, &t.positions, sortie),
         }
-        self.parcours.boucle || self.etape + 1 < self.parcours.points.len()
-    }
-
-    /// Points après celui où va la troupe, dans l'ordre ; en boucle, jusqu'à celui d'avant.
-    fn suite(&self) -> Parcours {
-        let (avant, apres) = self.parcours.points.split_at(self.etape.min(self.parcours.points.len()));
-        let mut points = apres.get(1..).unwrap_or_default().to_vec();
-        if self.parcours.boucle {
-            points.extend(avant);
-        }
-        Parcours { points, boucle: self.parcours.boucle }
+        self.etapes.continue_apres()
     }
 }
 
@@ -252,21 +280,24 @@ pub(super) fn avancer(
     ordres.write_batch(sortie.into_iter().map(|(unites, consigne)| OrdreJoueur { origine: 0, unites, consigne }));
 }
 
-/// Refait les [`Suites`] quand un parcours ou l'organigramme a changé.
+/// Refait les [`Suites`] quand un parcours ou l'organigramme a changé ; ceux des aéronefs compris.
 pub(super) fn montrer(
     suivis: Res<ParcoursSuivis>,
     organigramme: Res<Organigramme>,
     (unites, constitues): (Query<(&Unite, Option<&Mobile>)>, Constitues),
+    aeronefs: Query<(&Aeronef, Ref<Passages>)>,
     mut suites: ResMut<Suites>,
 ) {
-    let change = suivis.is_changed() || organigramme.is_changed();
-    if !change || (suivis.0.is_empty() && suites.0.is_empty()) {
+    let change = suivis.is_changed() || organigramme.is_changed() || aeronefs.iter().any(|(_, p)| p.is_changed());
+    let suite = |p: &Passages| p.0.as_ref().map(Etapes::suite).filter(|s| !s.points.is_empty());
+    let volent = || aeronefs.iter().filter_map(|(a, p)| Some((a.numero, Arc::new(suite(&p)?))));
+    if !change || (suivis.0.is_empty() && suites.0.is_empty() && volent().next().is_none()) {
         return;
     }
     let (membres, _) = constitues.effectifs(&unites);
-    let mut par_unite = BTreeMap::new();
+    let mut par_unite: BTreeMap<u32, Arc<Parcours>> = volent().collect();
     for s in &suivis.0 {
-        let suite = Arc::new(s.suite());
+        let suite = Arc::new(s.etapes.suite());
         par_unite.extend(s.troupe(&organigramme, &membres).into_iter().map(|u| (u, suite.clone())));
     }
     suites.0 = Arc::new(par_unite);
@@ -281,12 +312,12 @@ mod tests {
         let ici = Pos { tile: TileId { ix: 146, iy: 6837 }, local: [0.0; 2] };
         let points = (0..4).map(|k| ici.offset([k as f32 * 10.0, 0.0])).collect();
         let parcours = Parcours { points, boucle };
-        Suivi { cible: Cible::Unites(vec![1]), parcours, etape, depuis: 0, premier: None }
+        Suivi { cible: Cible::Unites(vec![1]), etapes: Etapes { parcours, etape }, depuis: 0, premier: None }
     }
 
     #[test]
     fn suite_du_parcours() {
-        let x = |s: Suivi| s.suite().points.iter().map(|p| p.local[0]).collect::<Vec<_>>();
+        let x = |s: Suivi| s.etapes.suite().points.iter().map(|p| p.local[0]).collect::<Vec<_>>();
         assert_eq!(x(suivi(0, false)), [10.0, 20.0, 30.0]);
         assert!(x(suivi(3, false)).is_empty());
         // En boucle, on repasse par les premiers.
@@ -300,7 +331,7 @@ mod tests {
             positions: BTreeMap::new(),
             arrivees: arrivees.iter().copied().collect(),
         };
-        s.avancer(tick, &mut Box::<Organigramme>::default(), &t, sortie).then_some(s.etape)
+        s.avancer(tick, &mut Box::<Organigramme>::default(), &t, sortie).then_some(s.etapes.etape)
     }
 
     #[test]
@@ -314,7 +345,7 @@ mod tests {
         assert_eq!(passer(&mut s, 40 + ATTENTE - 20, &[(1, true), (2, false)], &mut sortie), Some(0));
         assert!(sortie.is_empty());
         assert_eq!(passer(&mut s, 40 + ATTENTE, &[(1, true), (2, false)], &mut sortie), Some(1));
-        assert_eq!(sortie, [(vec![1, 2], Consigne::Rejoindre { but: s.parcours.points[1] })]);
+        assert_eq!(sortie, [(vec![1, 2], Consigne::Rejoindre { but: s.etapes.parcours.points[1] })]);
         // Tous arrivés : aussitôt.
         assert_eq!(passer(&mut s, 60 + ATTENTE, &[(1, true), (2, true)], &mut sortie), Some(2));
         // Plus personne en route : fini.
@@ -336,7 +367,7 @@ mod tests {
         let mut s = suivi(2, false);
         // Envoyée au dernier point, la troupe n'a plus qu'à le rejoindre.
         assert_eq!(passer(&mut s, 20, &[(1, true)], &mut sortie), None);
-        assert_eq!(sortie, [(vec![1], Consigne::Rejoindre { but: s.parcours.points[3] })]);
+        assert_eq!(sortie, [(vec![1], Consigne::Rejoindre { but: s.etapes.parcours.points[3] })]);
         let mut s = suivi(3, true);
         assert_eq!(passer(&mut s, 20, &[(1, true)], &mut sortie), Some(0));
     }

@@ -449,7 +449,7 @@ fn aeronef_vu(
         OrdreVol::Poser { but } if v.phase != PhaseVol::Pose || avion.is_some() => {
             Some(v.poser.map_or(but, |(c, _)| c))
         }
-        OrdreVol::Treuiller { but, .. } => Some(but),
+        OrdreVol::Treuiller { but, .. } | OrdreVol::Passer { but, .. } => Some(but),
         _ => None,
     };
     let patrouille = match *o {

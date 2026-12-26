@@ -269,6 +269,20 @@ fn un_groupe_naval_et_une_patrouille_obeissent_d_un_bloc() {
     let ordres: Vec<bool> = aeronefs(&mut a).iter().map(|(_, o)| matches!(o, OrdreVol::Poser { .. })).collect();
     assert_eq!(ordres, [true, true, false]);
     assert!(unites(&mut a).iter().all(|(_, o)| *o == Ordre::Tenir));
+    // En boucle sur deux points, ses deux hélicoptères partent chacun du sien.
+    let points = vec![zone, zone.offset([800.0, 0.0])];
+    let boucle = Consigne::Parcourir(Parcours { points: points.clone(), boucle: true });
+    ordonner(&mut a, Cible::Formation(1), boucle.clone());
+    // Un groupe mêlé : le chef mène le soldat de point en point, l'hélicoptère suit les points seul.
+    ordonner(&mut a, Cible::Unites(vec![soldats[0], x[2].0]), boucle);
+    app::avancer_de(&mut a, 2);
+    let ordres: Vec<OrdreVol> = aeronefs(&mut a).iter().map(|x| x.1).collect();
+    assert_eq!(ordres, [0, 1, 0].map(|k| OrdreVol::Passer { but: points[k], boucle: true }));
+    let suivis: Vec<Cible> = a.world().resource::<ParcoursSuivis>().0.iter().map(|s| s.cible.clone()).collect();
+    assert_eq!(suivis, [Cible::Unites(vec![soldats[0]])]);
+    let suites = a.world().resource::<Suites>().0.clone();
+    let suite = |n: u32| suites[&n].points.clone();
+    assert_eq!([suite(x[0].0), suite(x[1].0), suite(soldats[0])], [1, 0, 1].map(|k| vec![points[k]]));
 }
 
 /// Détachés, des navires font un groupe naval et des aéronefs une patrouille ; une patrouille entre dans un groupe
@@ -479,7 +493,7 @@ fn une_section_patrouille_et_reprend() {
         let consigne = Consigne::Parcourir(Parcours { points: points(), boucle: true });
         ordonner(&mut a, Cible::Formation(1), consigne);
         let mut secondes = 0;
-        while a.world().resource::<ParcoursSuivis>().0[0].etape == 0 {
+        while a.world().resource::<ParcoursSuivis>().0[0].etapes.etape == 0 {
             app::avancer_de(&mut a, 20);
             secondes += 1;
             assert!(secondes < 200, "toujours au premier point");

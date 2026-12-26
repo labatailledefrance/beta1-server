@@ -629,7 +629,7 @@ fn un_navire_patrouille() {
         a.world_mut().write_message(OrdreRecu { origine: 0, cible: Cible::Unites(vec![n]), consigne });
         app::avancer_de(a, 2);
     };
-    let etape = |a: &App| a.world().resource::<ParcoursSuivis>().0.first().map(|s| s.etape);
+    let etape = |a: &App| a.world().resource::<ParcoursSuivis>().0.first().map(|s| s.etapes.etape);
     ordonner(&mut a, Consigne::Parcourir(Parcours { points, boucle: true }));
     for attendue in [1, 0, 1] {
         attendre(&mut a, 1_200, "le point suivant", |a| etape(a) == Some(attendue));

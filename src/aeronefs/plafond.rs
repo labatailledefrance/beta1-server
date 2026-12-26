@@ -60,7 +60,7 @@ impl Retenus<'_, '_> {
                     ponts.get(&navire).filter(|p| p.agite(&ciel)).map(|_| GenreAlerte::MerForte)
                 }
                 // En patrouille, seul celui qui observe y perd.
-                OrdreVol::Patrouiller { .. } => {
+                OrdreVol::Patrouiller { .. } | OrdreVol::Passer { boucle: true, .. } => {
                     (v.en_l_air() && t.reconnaissance > 0.0 && ciel.meteo(v.pos).sol_cache(t.plafond))
                         .then_some(GenreAlerte::PlafondBas)
                 }

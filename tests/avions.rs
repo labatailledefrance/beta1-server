@@ -2,7 +2,7 @@
 //! sans emplacement libre (ou à son gabarit), roulage au sol et décollage, une piste à la fois, atterrissage
 //! sur une autre piste puis roulage jusqu'à un emplacement libre, ordre refusé sans
 //! emplacement libre et sans réveiller les tiles du but, piste bloquée et son alerte, piste raccourcie ou coupée par des
-//! cratères (B-05), chantier d'emplacement sans piste, reconnaissance d'un drone MALE, déterminisme.
+//! cratères (B-05), chantier d'emplacement sans piste, reconnaissance d'un drone MALE, points de passage, déterminisme.
 
 mod commun;
 
@@ -12,9 +12,9 @@ use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::{Rang, RefPiste};
-use beta1_common::protocol::{Consigne, Forme, GenreAlerte, Patrouille, PhaseVol};
+use beta1_common::protocol::{Consigne, Forme, GenreAlerte, Parcours, Patrouille, PhaseVol};
 use beta1_server::aeronefs::avion::Avion;
-use beta1_server::aeronefs::{Aeronef, OrdreVol, Vol};
+use beta1_server::aeronefs::{Aeronef, OrdreVol, Reservoir, Vol};
 use beta1_server::alertes::Alertes;
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
@@ -468,6 +468,36 @@ fn un_drone_male_en_vol_reconnait_les_tiles_autour_de_lui() {
         vue
     });
     assert!(avion(&mut a, numero).0.en_l_air());
+}
+
+/// Il survole ses points, puis se pose sur la piste du dernier ; sans piste au bout, il y tourne, puis rentre à sa réserve.
+#[test]
+fn passe_par_ses_points_puis_se_pose_ou_rentre() {
+    let mut a = monde(2);
+    let n: Vec<u32> = avions(&mut a).iter().map(|x| x.0).collect();
+    let e = emplacements(&mut a)[2].0;
+    let au_nord = |iy: i32| Pos { tile: TileId { ix: 148, iy }, local: [0.0; 2] };
+    let (loin, plus_loin, piste) = (au_nord(6847), au_nord(6857), Pos { tile: T2, local: [100.0, 60.0] });
+    let parcourir = |but: Pos| Consigne::Parcourir(Parcours { points: vec![loin, but], boucle: false });
+    ordonner(&mut a, vec![n[0]], parcourir(piste));
+    ordonner(&mut a, vec![n[1]], parcourir(plus_loin));
+    app::avancer_de(&mut a, 2);
+    assert!(avions(&mut a).iter().all(|x| x.3 == OrdreVol::Passer { but: loin, boucle: false }));
+    jusqu_a(&mut a, 12_000, |a| avion(a, n[0]).2 == OrdreVol::Poser { but: piste });
+    // Il passe le point à moins d'un rayon de virage.
+    let d = avion(&mut a, n[0]).0.pos.distance(loin);
+    assert!(d < 2_100.0, "{d} m");
+    jusqu_a(&mut a, 30_000, |a| avion(a, n[0]).1.emplacement == Some(e));
+    // Le second n'a pas de piste au bout : il y va quand même, et y tourne.
+    let (v, _, o) = avion(&mut a, n[1]);
+    assert_eq!(o, OrdreVol::Passer { but: plus_loin, boucle: false });
+    assert!(v.en_l_air() && v.pos.distance(plus_loin) < 6_000.0, "{v:?}");
+    let mut q = a.world_mut().query::<(&Aeronef, &mut Reservoir)>();
+    let plein = q.iter(a.world()).map(|(_, r)| r.0).fold(0.0, f32::max);
+    q.iter_mut(a.world_mut()).filter(|(x, _)| x.numero == n[1]).for_each(|(_, mut r)| r.0 = plein * 0.2);
+    app::avancer_de(&mut a, 2);
+    let (_, av, o) = avion(&mut a, n[1]);
+    assert!(matches!(o, OrdreVol::Poser { .. }) && av.destination.is_some_and(|(_, r)| r == P1), "{o:?}");
 }
 
 #[test]
