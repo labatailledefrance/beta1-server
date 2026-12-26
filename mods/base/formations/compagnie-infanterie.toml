@@ -1,6 +1,6 @@
 #:schema ../../../schema/objet.schema.json
 # Compagnie d'infanterie (D-01), celle de la brigade de garnison (fantassins ordinaires,
-# G-06) : son commandement et trois sections, à 120 m. Faute de type d'unité, un chef de
+# G-06) : son commandement, trois sections à 120 m et une équipe de mitrailleuse. Faute de type d'unité, un chef de
 # groupe tient la place du commandant d'unité ; avec lui, un opérateur radio, deux
 # infirmiers et deux tireurs de précision. Composition : hypothèse de jeu, à vérifier.
 [formation]
@@ -13,5 +13,5 @@ membres = [
   "tireur-de-precision",
   "tireur-de-precision",
 ]
-subordonnees = [{ formation = "section-infanterie", nombre = 3 }]
+subordonnees = [{ formation = "section-infanterie", nombre = 3 }, { formation = "equipe-mitrailleuse" }]
 ecart = 120.0

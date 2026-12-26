@@ -314,7 +314,7 @@ type Soldat = (&'static Unite, Option<&'static Mobile>, Option<&'static Feu>);
 /// battre.
 fn portees(catalogue: &Catalogue, genre: IdUnite, feu: Option<&Feu>) -> Option<[f32; 2]> {
     let t = catalogue.unite(genre)?;
-    let armes = t.armes.iter().zip(&feu?.armes);
+    let armes = t.armes.iter().zip(&feu?.armes).filter(|(d, _)| !d.a_passer);
     let assez = armes.filter(|(d, e)| e.restant() > 0 && e.restant() as f32 >= t.seuil_alerte * d.total() as f32);
     let chargees = assez.filter_map(|(d, _)| catalogue.arme(d.arme));
     let directes = chargees.filter(|a| a.indirect.is_none() && a.portee_errants > 0.0);

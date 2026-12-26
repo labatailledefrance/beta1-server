@@ -1,0 +1,30 @@
+#:schema ../../../schema/objet.schema.json
+# Mitrailleuse MAG 58 en 7,62 sur trépied, servie à deux
+# (documentation/game-elements/units/infanterie/mitrailleur.md) : le tireur, et le pourvoyeur qui porte les bandes et
+# les engage. Seul, le tireur recharge bien plus lentement et corrige moins bien son tir. Cadence et bande : valeurs
+# publiques approchées, à vérifier ; précision en rafale, bruit et binôme : hypothèses, à régler en tests de jeu (D-06).
+[arme]
+portee = 1200.0
+portee_errants = 150.0
+cadence = 750.0
+rafale = [6, 12]
+pause = [0.6, 1.5]
+chargeur = 200
+rechargement = 6.0
+reaction = [0.5, 1.6]
+touche_pres = 0.35
+distance_touche = 180.0
+touche_plancher = 0.01
+# Elle ne tire bien que posée.
+facteur_mouvement = 0.1
+portee_bruit = 900.0
+modele = "mag-58"
+
+[arme.servie]
+portee = 6.0
+rechargement_seul = 3.0
+precision_seul = 0.7
+
+[[arme.munitions]]
+ressource = "cartouche-7-62x51"
+vitesse = 840.0

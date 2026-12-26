@@ -58,6 +58,10 @@
 //! **Armes de bord d'un navire** ([`crate::navires::bord`]) : de même, par secteur et sans ordre, par-dessus ce qui monte
 //! moins haut que leurs affûts ; en marche, ses moteurs aussi ont réveillé la côte.
 //!
+//! **Arme servie à deux** ([`super::binomes`]) : sans second à côté de lui, son tireur recharge plus lentement ou tire
+//! moins juste ; le pourvoyeur ne tire pas avec les bandes qu'il porte pour un autre. À l'intérieur d'un bâtiment, tous
+//! s'entraident.
+//!
 //! **En haut d'une tour de guet** ([`super::postes`]), une unité tire comme au sol, mais par-dessus tout
 //! ce qui monte moins haut que son regard, sauf un bâtiment.
 //!
@@ -605,6 +609,8 @@ struct Tireur<'a> {
     en_mouvement: bool,
     /// Multiplie sa chance de toucher.
     precision: f32,
+    /// Ses armes servies à deux le sont ([`super::binomes`]) ; un équipage sert les siennes.
+    secondee: bool,
     vitesse_tourelle: f32,
     /// Vue la nuit ; `None` : il a une optique de nuit.
     vue_de_nuit: Option<VueDeNuit>,
@@ -642,8 +648,13 @@ fn passagers_qui_tirent<'a>(
         let a_balles = |d: &crate::catalogue::Dotation| {
             catalogue.arme(d.arme).is_some_and(|a| a.indirect.is_none() && a.munitions.iter().all(balle))
         };
-        let armes: Vec<_> =
-            ty.armes.iter().enumerate().filter(|(_, d)| a_balles(d)).map(|(k, d)| (k, *d, None)).collect();
+        let armes: Vec<_> = ty
+            .armes
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| !d.a_passer && a_balles(d))
+            .map(|(k, d)| (k, *d, None))
+            .collect();
         let charge = armes.iter().any(|&(k, ..)| feu.armes.get(k).is_some_and(|e| e.chargee().is_some()));
         if !charge || *reste == 0 || !sante.is_none_or(|s| s.peut_tirer()) {
             return None;
@@ -656,6 +667,7 @@ fn passagers_qui_tirent<'a>(
             discret: true,
             en_mouvement: *en_mouvement,
             precision: sante.map_or(1.0, |s| s.precision),
+            secondee: false,
             vitesse_tourelle: 0.0,
             vue_de_nuit: ty.nuit(piles(sante)),
             armes,
@@ -696,7 +708,7 @@ type NiUniteNiAeronef = (Without<Unite>, Without<Aeronef>);
 #[allow(clippy::type_complexity)]
 fn tireurs<'a>(
     catalogue: &Catalogue,
-    (avaries, sans_conducteur): (&crate::vehicules::Avaries, &super::SansConducteur),
+    (avaries, sans_conducteur, binomes): (&crate::vehicules::Avaries, &super::SansConducteur, &super::Binomes),
     unites: &'a mut Query<ArmeeAuSol, Without<Aeronef>>,
     aeronefs: &'a mut Query<(&Aeronef, &Vol, &mut Feu), Without<Unite>>,
     navires: &'a mut Query<NavireArme, NiUniteNiAeronef>,
@@ -714,9 +726,10 @@ fn tireurs<'a>(
                 discret: true,
                 en_mouvement: intention.vitesse != [0.0; 2],
                 precision: sante.map_or(1.0, |s| s.precision),
+                secondee: ty.vehicule.is_some() || binomes.0.contains_key(&u.numero),
                 vitesse_tourelle: ty.vehicule.as_ref().map_or(0.0, |v| v.vitesse_tourelle),
                 vue_de_nuit: ty.nuit(piles(sante)),
-                armes: ty.armes.iter().enumerate().map(|(k, d)| (k, *d, None)).collect(),
+                armes: ty.armes.iter().enumerate().filter(|(_, d)| !d.a_passer).map(|(k, d)| (k, *d, None)).collect(),
                 feu,
             })
         });
@@ -730,6 +743,7 @@ fn tireurs<'a>(
             discret: v.hauteur <= 0.0,
             en_mouvement: v.vitesse != [0.0; 2],
             precision: 1.0,
+            secondee: true,
             vitesse_tourelle: 0.0,
             vue_de_nuit: ty.vue_de_nuit,
             armes: en_secteur(&ty.armes, v.cap),
@@ -746,6 +760,7 @@ fn tireurs<'a>(
             discret: !en_marche,
             en_mouvement: en_marche,
             precision: 1.0,
+            secondee: true,
             vitesse_tourelle: 0.0,
             vue_de_nuit: None,
             armes: en_secteur(&ty.armes, x.cap),
@@ -760,6 +775,7 @@ fn tireurs<'a>(
 pub struct Armes<'w, 's> {
     avaries: Res<'w, crate::vehicules::Avaries>,
     sans_conducteur: Res<'w, super::SansConducteur>,
+    binomes: Res<'w, super::Binomes>,
     unites: Query<'w, 's, ArmeeAuSol, Without<Aeronef>>,
     aeronefs: Query<'w, 's, (&'static Aeronef, &'static Vol, &'static mut Feu), Without<Unite>>,
     navires: Query<'w, 's, NavireArme, NiUniteNiAeronef>,
@@ -776,7 +792,8 @@ impl Armes<'_, '_> {
     /// Ceux qui tirent, par numéro croissant.
     fn tireurs<'a>(&'a mut self, catalogue: &'a Catalogue) -> Vec<Tireur<'a>> {
         let (unites, aeronefs, navires) = (&mut self.unites, &mut self.aeronefs, &mut self.navires);
-        let mut liste = tireurs(catalogue, (&self.avaries, &self.sans_conducteur), unites, aeronefs, navires);
+        let mut liste =
+            tireurs(catalogue, (&self.avaries, &self.sans_conducteur, &self.binomes), unites, aeronefs, navires);
         liste.extend(passagers_qui_tirent(catalogue, &self.avaries, &self.toutes, &mut self.passagers));
         liste.sort_unstable_by_key(|t| t.numero);
         liste
@@ -817,9 +834,15 @@ fn rafale(arme: &TypeArme, x: f32) -> u16 {
     a + ((x * f32::from(b - a + 1)) as u16).min(b - a)
 }
 
-/// Compte un coup de l'arme `e`, avec sa munition `mi`, et l'attente avant le suivant : elle recharge, continue sa rafale,
-/// ou marque une pause. `alea` : un tirage de ce coup, d'après son sel et ses bornes.
-fn compter(e: &mut EtatArme, mi: usize, arme: &TypeArme, t: u64, alea: impl Fn(u64, [f32; 2]) -> f32) {
+/// Compte un coup de l'arme `e`, avec sa munition `mi`, et l'attente avant le suivant : elle recharge (en `rechargement`
+/// secondes, à peu près), continue sa rafale, ou marque une pause. `alea` : un tirage de ce coup, d'après son sel et ses bornes.
+fn compter(
+    e: &mut EtatArme,
+    mi: usize,
+    (arme, rechargement): (&TypeArme, f32),
+    t: u64,
+    alea: impl Fn(u64, [f32; 2]) -> f32,
+) {
     e.munitions[mi] -= 1;
     e.tires += 1;
     e.total += 1;
@@ -828,7 +851,7 @@ fn compter(e: &mut EtatArme, mi: usize, arme: &TypeArme, t: u64, alea: impl Fn(u
     e.attente += if e.tires >= arme.chargeur {
         e.tires = 0;
         e.rafale = 0;
-        arme.rechargement * alea(5, [0.85, 1.25])
+        rechargement * alea(5, [0.85, 1.25])
     } else if e.rafale > 0 {
         arme.intervalle
     } else {
@@ -870,7 +893,7 @@ pub fn tirer(
     let mut vues: std::collections::HashMap<TileId, Conditions> = Default::default();
     for tireur in liste {
         let Tireur { numero, pos, hauteur, en_mouvement, precision, vitesse_tourelle, vue_de_nuit, .. } = tireur;
-        let (discret, armes, feu) = (tireur.discret, tireur.armes, tireur.feu);
+        let (discret, secondee, armes, feu) = (tireur.discret, tireur.secondee, tireur.armes, tireur.feu);
         let mut f = feu.clone();
         let vue = (*vues.entry(pos.tile).or_insert_with(|| ciel.conditions(pos.tile)), vue_de_nuit, &*lumieres);
         // Cap voulu pour la tourelle, donné par la première arme en tourelle qui cherche.
@@ -881,6 +904,7 @@ pub fn tirer(
             if arme.indirect.is_some() || arme.lance() {
                 continue;
             }
+            let (lenteur, justesse) = arme.facteurs(secondee);
             // Le temps hors combat ne s'accumule pas.
             e.attente = (e.attente - DT).max(-DT);
             // Tirages propres à l'arme : (unité, arme) mêlés.
@@ -941,11 +965,11 @@ pub fn tirer(
                     break;
                 }
                 let touche = entre(graine, n, t, 4 ^ e.total << 8, [0.0, 1.0])
-                    < (arme.probabilite(mi, d, en_mouvement) * precision).min(1.0);
+                    < (arme.probabilite(mi, d, en_mouvement) * precision * justesse).min(1.0);
                 // Le coup part, et arrive à la vitesse de sa munition. Un obus qui manque tombe à côté.
                 let rang = e.total + 1;
                 let alea = |sel: u64, bornes| entre(graine, n, t, sel ^ rang << 8, bornes);
-                compter(e, mi, arme, t, alea);
+                compter(e, mi, (arme, arme.rechargement * lenteur), t, alea);
                 let impact = if rayon > 0.0 && !touche { a_cote(q, rayon, alea) } else { q };
                 en_vol.0.push(CoupEnVol {
                     arrivee: t + ticks_de_vol(pos.distance(impact).hypot(hauteur), munition.vitesse),
@@ -1187,7 +1211,7 @@ pub fn tirer_dedans(
         let precision = sante.map_or(1.0, |s| s.precision);
         let Some(ty) = catalogue.unite(u.genre) else { continue };
         for (k, dot) in ty.armes.iter().enumerate() {
-            let Some(arme) = catalogue.arme(dot.arme) else { continue };
+            let Some(arme) = catalogue.arme(dot.arme).filter(|_| !dot.a_passer) else { continue };
             let Some(mi) = feu.armes.get(k).and_then(EtatArme::chargee) else { continue };
             if arme.indirect.is_some() || !arme.munitions.get(mi).is_some_and(balle) {
                 continue;

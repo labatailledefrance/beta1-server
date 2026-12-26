@@ -1100,6 +1100,17 @@
           "maximum": 600.0,
           "minimum": 0.0
         },
+        "servie": {
+          "description": "Arme servie à deux (`[arme.servie]`) : ce que perd son tireur, un soldat, sans second à côté\nde lui. Absente : il s'en sert aussi bien seul.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArmeServie"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "touche_plancher": {
           "description": "Probabilité plancher, au loin.",
           "type": "number",
@@ -1199,10 +1210,48 @@
       },
       "additionalProperties": false
     },
+    "ArmeServie": {
+      "description": "Arme servie à deux : un second l'approvisionne, ou observe pour le tireur. Les autres chiffres\nde l'arme sont ceux du binôme ; ceux-ci les corrigent quand le tireur est seul. Hypothèses, à\nrégler en tests de jeu (D-06).",
+      "type": "object",
+      "properties": {
+        "portee": {
+          "description": "Le second se tient à cette distance du tireur au plus (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 1.0
+        },
+        "precision_seul": {
+          "description": "Seul : facteur de la probabilité d'abattre.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "rechargement_seul": {
+          "description": "Seul : facteur du temps de rechargement.",
+          "type": "number",
+          "format": "double",
+          "maximum": 20.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "portee",
+        "rechargement_seul",
+        "precision_seul"
+      ]
+    },
     "ArmeUnite": {
       "description": "Une arme d'une unité.",
       "type": "object",
       "properties": {
+        "a_passer": {
+          "description": "Ces coups sont pour le tireur que ce soldat seconde (pourvoyeur, D-02) : il ne tire pas avec\ncette arme, servie à deux.",
+          "type": "boolean",
+          "default": false
+        },
         "arme": {
           "description": "Arme (identifiant d'un objet `arme`).",
           "type": "string"

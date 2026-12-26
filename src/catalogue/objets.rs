@@ -44,6 +44,7 @@ mod ouvrages;
 mod poches;
 mod recettes;
 mod sante;
+mod servie;
 mod styles;
 mod trains;
 mod transport;
@@ -79,6 +80,7 @@ pub use ouvrages::Ouvrage;
 pub use poches::{PochePosee, SitePose};
 pub use recettes::{Arrivages, EnginNeuf, Recette};
 pub use sante::{ParametresSante, RessourcesSante, Sante};
+pub use servie::ArmeServie;
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
 pub use trains::{Train, Voiture};
 pub use transport::{Ejection, Elingue, Entretien, Heliportage, RavitailleurEnVol, Saut, SouteVehicules, Treuil};
@@ -1282,6 +1284,10 @@ pub struct ArmeUnite {
     pub arme: String,
     /// Coups portés au départ : un nombre, ou une liste par munition de l'arme.
     pub dotation: DotationArme,
+    /// Ces coups sont pour le tireur que ce soldat seconde (pourvoyeur, D-02) : il ne tire pas avec
+    /// cette arme, servie à deux.
+    #[serde(default)]
+    pub a_passer: bool,
 }
 
 impl Unite {
@@ -1293,6 +1299,9 @@ impl Unite {
         for (k, a) in self.armes.iter().enumerate() {
             if self.armes[..k].iter().any(|b| b.arme == a.arme) {
                 erreurs.push(format!("arme « {} » deux fois", a.arme));
+            }
+            if a.a_passer && self.vehicule.is_some() {
+                erreurs.push(format!("arme « {} », a_passer : seulement un fantassin", a.arme));
             }
         }
         borne("vitesse_marche", self.vitesse_marche, 0.1, 100.0, erreurs);
@@ -1739,6 +1748,10 @@ pub struct Arme {
     #[serde(default = "un_u16")]
     #[schemars(range(min = 1))]
     pub groupe_min: u16,
+    /// Arme servie à deux (`[arme.servie]`) : ce que perd son tireur, un soldat, sans second à côté
+    /// de lui. Absente : il s'en sert aussi bien seul.
+    #[serde(default)]
+    pub servie: Option<ArmeServie>,
     /// Modèle 3D de l'arme seule, que montre l'encyclopédie (nom dans `modeles/vehicules/` de
     /// beta1-assets) ; sans lui, ce qui la porte. De l'affichage, hors du hash d'état.
     #[serde(default)]
@@ -1774,6 +1787,12 @@ impl Arme {
             borne("indirect.mise_en_batterie", t.mise_en_batterie, 0.0, 3600.0, erreurs);
             if t.portee_min >= t.portee_max {
                 erreurs.push("indirect.portee_min au moins égale à portee_max".to_owned());
+            }
+        }
+        if let Some(s) = &self.servie {
+            s.verifier(erreurs);
+            if self.tourelle || self.indirect.is_some() {
+                erreurs.push("servie : ni en tourelle, ni à tir indirect (leur équipage les sert)".to_owned());
             }
         }
         for (k, m) in self.munitions.iter().enumerate() {

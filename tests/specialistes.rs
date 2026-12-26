@@ -1,6 +1,6 @@
 //! Spécialistes de l'infanterie : grenadier antichar qui ne tire que sur un groupe,
-//! lance-flammes qui enflamme sans abattre, JTAC qui rend les frappes précises,
-//! expérience au départ d'un type d'unité (aucune dans le mod `base`, A-18).
+//! lance-flammes qui enflamme sans abattre, JTAC et véhicule d'observation qui rendent les frappes précises,
+//! mitrailleuse servie à deux et son pourvoyeur, expérience au départ d'un type d'unité (aucune dans le mod `base`, A-18).
 
 mod commun;
 
@@ -15,7 +15,7 @@ use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::frappes::BombesEnVol;
 use beta1_server::sante::Sante;
 use beta1_server::tiles::TilesActives;
-use beta1_server::unites::{Feu, Mobile, OrdreJoueur, Unite};
+use beta1_server::unites::{Binomes, Feu, Mobile, OrdreJoueur, Unite};
 use beta1_server::zombies::{Zombie, Zombies};
 
 /// Tiles d'essai : de 146 à 152 en x, 6837 et 6838 en y (bâti pour i < 100, rivière en
@@ -168,12 +168,13 @@ fn le_lance_flammes_enflamme_sans_abattre() {
     assert_eq!(zombies(&mut a, 1000..1001).0, 0, "toujours vivant après sa brûlure");
 }
 
-/// Mission de feu de six coups d'un CAESAR sur un point à 6 km à l'est, en (152 500, 6 837 600), avec ou sans JTAC en
-/// `jtac` ; rend la distance des impacts au point visé.
-fn impacts(jtac: Option<(f64, f64)>) -> Vec<f32> {
+/// Mission de feu de six coups d'un CAESAR sur un point à 6 km à l'est, en (152 500, 6 837 600), avec ou sans
+/// observateur : son type, et où il est ; rend la distance des impacts au point visé.
+fn impacts(observateur: Option<(&str, f64, f64)>) -> Vec<f32> {
     let mut groupes: Vec<(f64, f64, &[&str])> = vec![(146_500.0, 6_837_600.0, &["caesar"])];
-    if let Some((x, y)) = jtac {
-        groupes.push((x, y, &["operateur-radio-jtac"]));
+    let genre = observateur.map(|(genre, ..)| [genre]);
+    if let (Some((_, x, y)), Some(genre)) = (observateur, &genre) {
+        groupes.push((x, y, genre.as_slice()));
     }
     let mut a = monde(&groupes);
     let (n, p, _) = unite(&mut a, "caesar");
@@ -196,18 +197,77 @@ fn impacts(jtac: Option<(f64, f64)>) -> Vec<f32> {
 }
 
 #[test]
-fn un_jtac_qui_voit_le_point_vise_rend_les_obus_precis() {
-    // Obus de 155 : 50 m guidé, 150 m sans JTAC ; le disque visé fait 1 m.
-    let guides = impacts(Some((152_500.0, 6_838_500.0)));
-    assert_eq!(guides.len(), 6);
-    assert!(guides.iter().all(|&d| d <= 51.0), "{guides:?}");
+fn un_observateur_qui_voit_le_point_vise_rend_les_obus_precis() {
+    // Obus de 155 : 50 m guidé, 150 m sans observateur ; le disque visé fait 1 m.
+    for genre in ["operateur-radio-jtac", "griffon-voa"] {
+        let guides = impacts(Some((genre, 152_500.0, 6_838_500.0)));
+        assert_eq!(guides.len(), 6);
+        assert!(guides.iter().all(|&d| d <= 51.0), "{genre} : {guides:?}");
+    }
     // À portée aussi, mais le bâti de l'ouest de la tile lui cache le point visé.
-    for jtac in [None, Some((151_500.0, 6_837_600.0))] {
+    for jtac in [None, Some(("operateur-radio-jtac", 151_500.0, 6_837_600.0))] {
         let seuls = impacts(jtac);
         assert_eq!(seuls.len(), 6);
         assert!(seuls.iter().all(|&d| d <= 151.0), "{seuls:?}");
         assert!(seuls.iter().any(|&d| d > 51.0), "{jtac:?}, aussi précis : {seuls:?}");
     }
+}
+
+/// Secondes que met la MAG 58 à tirer deux bandes (la seconde après un rechargement) sur une foule à 100 m, avec son
+/// pourvoyeur ou seule, et ce qu'il reste de munitions au tireur, puis au pourvoyeur.
+fn deux_bandes(membres: &'static [&'static str]) -> (u64, u32, u32) {
+    let mut a = monde(&[(146_500.0, 6_837_600.0, membres)]);
+    let (tireur, p, _) = unite(&mut a, "mitrailleur-mag-58");
+    let second = a.world().resource::<Binomes>().0.get(&tireur).copied();
+    let pourvoyeur = membres.contains(&"pourvoyeur").then(|| unite(&mut a, "pourvoyeur").0);
+    assert_eq!(second, pourvoyeur, "le pourvoyeur, et personne d'autre");
+    if pourvoyeur.is_some() {
+        vider(&mut a, "pourvoyeur", 0);
+    }
+    // Une petite foule qui ne finit pas : les abattus sont remplacés à chaque seconde.
+    let mut ticks = 0;
+    let mut id = 10_000;
+    while unite(&mut a, "mitrailleur-mag-58").2.armes[0].total <= 200 {
+        for k in 0..10 - zombies(&mut a, 10_000..id).0.min(10) {
+            poser_zombie(&mut a, id, p.offset([100.0 + (k % 5) as f32, (k / 5) as f32]), 0.0);
+            id += 1;
+        }
+        app::avancer_de(&mut a, 20);
+        ticks += 20;
+        assert!(ticks < 4000, "pas deux bandes en 200 s");
+    }
+    let reste = |a: &mut App, genre, arme: usize| unite(a, genre).2.armes[arme].restant();
+    let tireur = reste(&mut a, "mitrailleur-mag-58", 0);
+    let bandes = pourvoyeur.map_or(0, |_| {
+        assert_eq!(unite(&mut a, "pourvoyeur").2.armes[1].total, 0, "il tire avec les bandes d'un autre");
+        reste(&mut a, "pourvoyeur", 1)
+    });
+    (ticks / 20, tireur, bandes)
+}
+
+#[test]
+fn la_mitrailleuse_servie_a_deux_recharge_plus_vite_et_le_pourvoyeur_se_vide_le_premier() {
+    let (a_deux, tireur, bandes) = deux_bandes(&["mitrailleur-mag-58", "pourvoyeur"]);
+    // 300 coups au tireur, 600 au pourvoyeur, un peu plus de 200 de tirés.
+    assert!(tireur >= 280, "sa dotation est refaite à mesure : {tireur}");
+    assert!((380..=415).contains(&bandes), "le pourvoyeur a donné ce qui a été tiré : {bandes}");
+    let (seul, tireur, _) = deux_bandes(&["mitrailleur-mag-58"]);
+    assert!(tireur < 100, "personne ne lui passe de bande : {tireur}");
+    // Rechargement de 6 s à deux, de 18 s seul, à 15 % ou 25 % près.
+    assert!(seul >= a_deux + 6, "seul {seul} s, à deux {a_deux} s");
+}
+
+#[test]
+fn le_second_perdu_de_vue_ne_sert_plus() {
+    let mut a = monde(&[(146_500.0, 6_837_600.0, &["tireur-elite", "fusilier"])]);
+    let (n, p, _) = unite(&mut a, "tireur-elite");
+    let (second, ..) = unite(&mut a, "fusilier");
+    let binomes = |a: &App| a.world().resource::<Binomes>().0.clone();
+    assert_eq!(binomes(&a).into_iter().collect::<Vec<_>>(), [(n, second)], "un camarade observe pour lui");
+    let vers = Consigne::Rejoindre { but: p.offset([0.0, 60.0]) };
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![second], consigne: vers });
+    app::avancer_de(&mut a, 1200);
+    assert!(binomes(&a).is_empty(), "à 60 m, il n'observe plus");
 }
 
 #[test]

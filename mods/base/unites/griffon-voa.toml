@@ -9,6 +9,8 @@ itineraire = "blinde"
 vitesse_marche = 11.1
 vitesse_course = 25.0
 modele = "vbmr-griffon-voa"
+# Boule optronique et télémètre sur mât : il guide à 5 km ce qu'il voit, comme un JTAC (m) ; à vérifier.
+guidage = 5000.0
 # Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
 vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
 

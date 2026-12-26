@@ -1,0 +1,37 @@
+#:schema ../../../schema/objet.schema.json
+# Mortier rayé de 120 mm du Griffon MEPAC (documentation/game-elements/units/vehicules-legers/griffon.md) :
+# tir indirect seulement, sur ordre (mission de feu, D-02), chargé automatiquement. Bien moins loin que le
+# canon de 155, plus près et plus vite. Valeurs publiques approchées, à vérifier (D-06).
+[arme]
+# Sans effet en tir indirect : la portée, les probabilités et la réaction ne servent pas.
+portee = 1.0
+portee_errants = 0.0
+touche_pres = 0.0
+distance_touche = 1.0
+touche_plancher = 0.0
+facteur_mouvement = 0.0
+reaction = [0.0, 0.0]
+cadence = 10.0
+rafale = [1, 1]
+pause = [6.0, 6.0]
+chargeur = 10
+# Recharge du magasin depuis les casiers (s) : hypothèse.
+rechargement = 30.0
+# Départ du coup : hypothèse (D-06).
+portee_bruit = 6000.0
+
+[arme.indirect]
+# km.
+portee_min = 1.0
+portee_max = 8.0
+# De l'arrêt au premier coup (s) : moins d'une minute.
+mise_en_batterie = 40.0
+
+[[arme.munitions]]
+ressource = "obus-mortier-120-explosif"
+obus = "obus-mortier-120-explosif"
+
+# Obus éclairant (A-11) : une mission de feu de nuit.
+[[arme.munitions]]
+ressource = "obus-mortier-120-eclairant"
+obus = "obus-mortier-120-eclairant"

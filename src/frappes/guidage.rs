@@ -2,6 +2,8 @@
 //!
 //! - Un **JTAC** au sol, apte, à portée de guidage du point visé, qui le **voit** : ni le relief ni un bâtiment ne le lui
 //!   cachent. Posté sur une tour ou entré dans un bâtiment, il regarde de là-haut.
+//! - De même, l'équipage d'un **véhicule d'observation** d'artillerie (Griffon VOA), sauf d'une épave ou d'un véhicule
+//!   que plus personne ne conduit.
 //! - Un **aéronef** en vol qui désigne au laser (drone MALE, nacelle, viseur ; celui qui tire compris), si les nuages ne
 //!   lui cachent pas le point visé (A-11).
 //!
@@ -20,13 +22,14 @@ use crate::routes::grille::{Grille, HAUTEUR_BATI};
 use crate::sante::Sante;
 use crate::tiles::terrain::CASE;
 use crate::tiles::{TileActive, TilesActives};
-use crate::unites::{Dedans, Mobile, Postee, Unite};
+use crate::unites::{Dedans, Mobile, Postee, SansConducteur, Unite};
+use crate::vehicules::Avaries;
 
-/// Un soldat qui pourrait guider, et d'où il regarde.
+/// Un soldat ou un véhicule d'observation qui pourrait guider, et d'où il regarde.
 type Guetteur =
     (&'static Unite, &'static Mobile, Option<&'static Sante>, Option<&'static Postee>, Option<&'static Dedans>);
 
-/// Ceux qui guident les frappes : JTAC au sol, aéronefs en vol.
+/// Ceux qui guident les frappes : JTAC et véhicules d'observation au sol, aéronefs en vol.
 #[derive(SystemParam)]
 pub(super) struct Guides<'w, 's> {
     tick: Res<'w, Tick>,
@@ -34,6 +37,8 @@ pub(super) struct Guides<'w, 's> {
     meteo: Res<'w, Meteo>,
     actives: Res<'w, TilesActives>,
     tiles: Query<'w, 's, &'static TileActive>,
+    avaries: Res<'w, Avaries>,
+    sans_conducteur: Res<'w, SansConducteur>,
     jtac: Query<'w, 's, Guetteur>,
     aeronefs: Query<'w, 's, (&'static Aeronef, &'static Vol)>,
 }
@@ -50,6 +55,8 @@ impl Guides<'_, '_> {
         let jtac = self.jtac.iter().any(|(u, m, sante, postee, dedans)| {
             catalogue.unite(u.genre).is_some_and(|t| a_portee(t.guidage, m.pos))
                 && sante.is_none_or(Sante::peut_tirer)
+                && !self.avaries.detruit(u.numero)
+                && !self.sans_conducteur.0.contains(&u.numero)
                 && grille.vue_dominante((m.pos, hauteur(grille, postee, dedans)), vise, CASE)
         });
         jtac || {

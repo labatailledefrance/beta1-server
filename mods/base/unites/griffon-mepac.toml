@@ -12,7 +12,12 @@ modele = "vbmr-griffon-mepac"
 # Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
 vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
 
-# Le mortier de 120 mm viendra avec les tirs indirects.
+# Mortier de 120 mm : tir indirect, sur ordre (mission de feu) ; 50 obus à bord, dont six éclairants (à vérifier).
+[[unite.armes]]
+arme = "mortier-120"
+dotation = [44, 6]
+
+# Arme d'autodéfense.
 [[unite.armes]]
 arme = "mitrailleuse-7-62"
 dotation = 1000

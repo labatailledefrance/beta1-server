@@ -313,13 +313,22 @@ impl Sauver for Destination {
     }
 }
 
-/// Consigne d'une formation (D-01) : l'encodage du protocole.
+/// Consigne d'une formation (D-01) : l'encodage du protocole, qui arrondit les positions au 64e de mètre, comme les
+/// joueurs les donnent ; puis, au bit près, celle que le serveur calcule lui-même : la place d'une subordonnée dans le
+/// dispositif, le centre d'une pose. Sans elle, un monde repris n'enverrait plus tout à fait au même endroit.
 impl Sauver for Consigne {
     fn ecrire(&self, w: &mut Writer) {
         ecrire_consigne(w, self);
+        if let Consigne::Rejoindre { but: calculee } | Consigne::Batir { zone: calculee } = self {
+            calculee.ecrire(w);
+        }
     }
     fn lire(r: &mut Reader) -> Result<Self> {
-        lire_consigne(r)
+        let mut consigne = lire_consigne(r)?;
+        if let Consigne::Rejoindre { but: calculee } | Consigne::Batir { zone: calculee } = &mut consigne {
+            *calculee = Sauver::lire(r)?;
+        }
+        Ok(consigne)
     }
 }
 
@@ -479,6 +488,11 @@ mod tests {
             forme: Forme::Huit,
         });
         aller_retour(PhaseVol::Roulage);
+        // Une place du dispositif n'est pas ronde : elle se relit pourtant au bit près.
+        let place = Pos { tile: TileId { ix: 145, iy: 6838 }, local: [5.2e-6, 1.0 / 3.0] };
+        aller_retour(Consigne::Rejoindre { but: place });
+        aller_retour(Consigne::Batir { zone: place });
+        aller_retour(Consigne::Tenir);
         let mut r = Reader::new(&[2]);
         assert!(bool::lire(&mut r).is_err());
     }

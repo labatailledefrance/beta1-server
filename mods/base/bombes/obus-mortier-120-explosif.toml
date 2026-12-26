@@ -1,0 +1,23 @@
+#:schema ../../../schema/objet.schema.json
+# Obus de mortier de 120 mm explosif, tiré par le mortier du Griffon MEPAC (armes/mortier-120.toml) : son vol, son
+# souffle et son bruit, comme une bombe. Rendement : valeur publique approchée, à vérifier ; vitesse moyenne, écart,
+# éclats et bruit : hypothèses, à vérifier et à régler en tests de jeu (D-06).
+[bombe]
+munition = "obus-mortier-120-explosif"
+# Sans effet pour un obus (km).
+portee_largage = 0.1
+vitesse = 150.0
+# Dispersion au plus (m) : réglé par un observateur qui voit les impacts, puis sans.
+precision = 40.0
+ecart_sans_guidage = 120.0
+
+# Moins d'explosif que l'obus de 155 : il éclaircit une foule, il compte sur la cadence (hypothèse, D-06).
+[bombe.charge]
+rendement = 4.0
+bruit = 4000.0
+# Cratère au sol (B-05) : environ 0,8 × W^⅓ m (W en kg d'équivalent TNT, sol meuble), à vérifier.
+cratere = 1.3
+
+[bombe.charge.eclats]
+rayon = 35.0
+tete = 0.5

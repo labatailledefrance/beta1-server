@@ -77,7 +77,7 @@ fn compiler_dotation(
     }
     let mut coups = [0; MAX_MUNITIONS_ARME];
     coups[..liste.len()].copy_from_slice(&liste);
-    Some(Dotation { arme: IdArme(i as u16), coups })
+    Some(Dotation { arme: IdArme(i as u16), coups, a_passer: false })
 }
 
 /// Erreurs de chargement, toutes rapportées d'un coup, une par ligne.
@@ -692,7 +692,12 @@ fn compiler_unites(
         if let Objet::Unite(u) = &lu.objet {
             let mut dotations = Vec::with_capacity(u.armes.len());
             for a in &u.armes {
-                dotations.extend(compiler_dotation(armes, &a.arme, &a.dotation, &lu.chemin, erreurs));
+                let dotation = compiler_dotation(armes, &a.arme, &a.dotation, &lu.chemin, erreurs);
+                if a.a_passer && dotation.is_some_and(|d| armes[usize::from(d.arme.0)].servie.is_none()) {
+                    erreurs.ajouter(&lu.chemin, format!("arme « {} », a_passer : pas une arme servie à deux", a.arme));
+                    continue;
+                }
+                dotations.extend(dotation.map(|d| Dotation { a_passer: a.a_passer, ..d }));
             }
             if dotations.len() < u.armes.len() {
                 continue;

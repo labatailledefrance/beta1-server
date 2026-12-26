@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+# Obus de mortier de 120 mm éclairant (A-11), tiré par le mortier du Griffon MEPAC (armes/mortier-120.toml) : il
+# s'ouvre au-dessus de son point visé, et sa fusée descend en brûlant sous son parachute. Durée et rayon : valeurs
+# publiques approchées, à vérifier ; vitesse, écart et attirance : hypothèses, à régler en tests de jeu (D-06).
+[bombe]
+munition = "obus-mortier-120-eclairant"
+# Sans effet pour un obus (km).
+portee_largage = 0.1
+vitesse = 150.0
+precision = 40.0
+ecart_sans_guidage = 120.0
+
+[bombe.fusee]
+rayon = 400.0
+duree = 55.0
+hauteur = 300.0
+# Un point très brillant dans le ciel : les zombies l'aperçoivent de bien plus loin qu'il n'éclaire.
+attirance = 1800.0

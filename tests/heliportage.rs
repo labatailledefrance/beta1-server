@@ -26,7 +26,7 @@ const ZONE: Pos = Pos { tile: T, local: [0.0, 200.0] };
 /// Où va la compagnie, une fois à terre.
 const BUT: Pos = Pos { tile: T, local: [200.0, 350.0] };
 /// Hommes de la compagnie ; puis trois hommes et leur véhicule.
-const COMPAGNIE: usize = 87;
+const COMPAGNIE: usize = 89;
 const GROUPE: usize = 4;
 /// Formation de la compagnie : les groupes ad hoc sont numérotés d'abord.
 const FORMATION: u32 = 1;

@@ -19,6 +19,12 @@ facteur_mouvement = 0.1
 portee_bruit = 3000.0
 modele = "hecate-ii"
 
+# Tireur et observateur (D-02) : sans personne pour mesurer la distance et corriger, il touche moins ; hypothèse.
+[arme.servie]
+portee = 10.0
+rechargement_seul = 1.0
+precision_seul = 0.6
+
 [[arme.munitions]]
 ressource = "cartouche-12-7x99"
 vitesse = 825.0
