@@ -9,11 +9,16 @@ use beta1_common::catalogue::{Provisions, ReglesSante};
 use beta1_common::geo::Pos;
 
 use super::{Blessure, H, HOPITAL_FIXE, Lue, PERIODE, Personne, Registre, Sante, creneau, employer, suffit};
+use crate::app::{Tick, secondes};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
+use crate::emplois::{Embauche, Emplois};
 use crate::energie::Courant;
 use crate::navires::Navire;
 use crate::unites::{ABord, Unite};
+
+/// Période à laquelle les hôpitaux cherchent des soignants (ticks).
+const EMBAUCHE: u64 = secondes(10);
 
 /// Où est un blessé.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -129,11 +134,20 @@ impl Bord<'_, '_> {
     }
 }
 
+/// Les hôpitaux en service engagent les colons des environs qui sont du métier ; les autres n'y soigneraient personne.
+pub(super) fn embaucher(tick: Res<Tick>, courant: Courant, mut embauches: MessageWriter<Embauche>) {
+    if !tick.0.is_multiple_of(EMBAUCHE) {
+        return;
+    }
+    let ouverts = courant.tenue.lieux.de("hopitaux").filter(|x| courant.en_service(x.0));
+    embauches.write_batch(ouverts.map(|(lieu, _)| Embauche { lieu, novices: false }));
+}
+
 /// Hôpitaux en service à terre. `soignants` : où sont les infirmiers en état de travailler.
 pub(super) fn hopitaux(
     catalogue: &Catalogue,
     r: &ReglesSante,
-    courant: &Courant,
+    (courant, emplois): (&Courant, &Emplois),
     soignants: &[Pos],
     constructions: &Query<&Construction>,
 ) -> Vec<Hopital> {
@@ -147,11 +161,13 @@ pub(super) fn hopitaux(
     }
     let lits = r.lits_hopital.round().clamp(0.0, f32::from(u16::MAX)) as u16;
     if lits > 0 {
-        // Un hôpital fixe opère tenu (LOCATIONS) et alimenté (G-04), avec les soignants qui s'y trouvent ;
+        // Un hôpital fixe opère tenu (LOCATIONS) et alimenté (G-04), avec les soignants qui s'y trouvent,
+        // infirmiers ou colons du métier ;
         // celui qui se passe de garnison a aussi son personnel.
         let lieux = &courant.tenue.lieux;
         for (k, p) in lieux.de("hopitaux").filter(|x| courant.en_service(x.0)) {
-            let presents = soignants.iter().filter(|q| q.distance(p) <= r.rayon_hopital).count();
+            let infirmiers = soignants.iter().filter(|q| q.distance(p) <= r.rayon_hopital).count();
+            let presents = infirmiers + emplois.0.get(&k).map_or(0, |e| e.qualifies as usize);
             let servis = (presents as f32 * r.lits_par_soignant) as u16;
             let lits = if lieux.exigee(k) == 0 { lits } else { lits.min(servis) };
             if lits > 0 {

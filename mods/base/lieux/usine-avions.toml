@@ -11,6 +11,11 @@ garnison = 10
 unites = ["sapeur", "ouvrier"]
 recettes = ["pieces-detachees", "rafale-c", "rafale-m"]
 
+# Colons des environs qui y travaillent : hypothèse.
+[lieu.emploi]
+postes = 500
+metier = "soudeur"
+
 [lieu.groupes]
 ressource = "gazole-routier"
 par_heure = 300.0

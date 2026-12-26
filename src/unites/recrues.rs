@@ -49,12 +49,15 @@ pub struct Corps {
     pub soif: f32,
     /// Ce qu'il porte contre le froid.
     pub equipement: u8,
+    /// Son expérience du travail (A-18).
+    pub experience: f32,
 }
 
 impl Corps {
-    /// Reposé, avec sa faim, sa soif et ses vêtements ; sans provisions ni expérience.
+    /// Reposé, avec sa faim, sa soif, ses vêtements et son expérience ; sans provisions.
     fn sante(self) -> Sante {
-        Sante { faim: self.faim, soif: self.soif, equipement: self.equipement, ..Sante::neuve(None) }
+        let Corps { faim, soif, equipement, experience } = self;
+        Sante { faim, soif, equipement, experience, ..Sante::neuve(None) }
     }
 }
 
@@ -141,6 +144,6 @@ pub(super) fn deployer(
     attente.0 = restantes;
 }
 
-crate::etat::format::sauver_struct!(Corps { faim, soif, equipement });
+crate::etat::format::sauver_struct!(Corps { faim, soif, equipement, experience });
 crate::etat::format::sauver_struct!(Recrue { genre, formation, rang, porte, corps });
 crate::etat::format::sauver_newtype!(Attente);

@@ -35,6 +35,7 @@ mod instruction;
 mod inventaire;
 mod lieux;
 mod marquage;
+mod metiers;
 mod mobilier;
 mod navires;
 mod oceans;
@@ -68,6 +69,7 @@ pub use instruction::Instruction;
 pub use inventaire::{Contenance, Inventaire};
 pub use lieux::{Lieu, Renvois};
 pub use marquage::Marquage;
+pub use metiers::{Emploi, Metier};
 pub use mobilier::{Mobilier, RueMobilier, SignalMobilier};
 pub use navires::{CanonNaval, Navire, PontEnvol, Propulsion, Ravitailleur};
 pub use oceans::{CanalMer, Ocean, PassageMer, PorteMer};
@@ -133,6 +135,8 @@ pub enum Objet {
     Lieu(Lieu),
     /// Recette de la production : ce qu'une usine ou une raffinerie consomme et rend (A-09).
     Recette(Recette),
+    /// Métier d'un colon (A-15, A-18) : la part de ceux qui l'ont.
+    Metier(Metier),
     /// Océan : les passages où se croisent les routes maritimes, et les portes des territoires (G-01).
     Ocean(Ocean),
     /// Essence d'arbre : ses modèles, le souffle qui l'abat (B-04, G-05).
@@ -196,6 +200,7 @@ impl Objet {
             Objet::Colons(_) => "colons",
             Objet::Lieu(_) => "lieu",
             Objet::Recette(_) => "recette",
+            Objet::Metier(_) => "metier",
             Objet::Ocean(_) => "ocean",
             Objet::Essence(_) => "essence",
             Objet::Peuplement(_) => "peuplement",
@@ -237,6 +242,7 @@ impl Objet {
             Objet::Colons(c) => c.parametres.verifier(erreurs),
             Objet::Lieu(l) => l.verifier(erreurs),
             Objet::Recette(r) => r.verifier(erreurs),
+            Objet::Metier(m) => m.verifier(erreurs),
             Objet::Ocean(o) => o.verifier(erreurs),
             Objet::Essence(e) => e.verifier(erreurs),
             Objet::Peuplement(p) => p.verifier(erreurs),

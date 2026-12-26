@@ -16,7 +16,7 @@ use beta1_common::geo::Pos;
 use beta1_common::protocol::Hygiene;
 use beta1_common::rng::{hash3, uniform};
 
-use super::{Cle, Colonies, Dossier, Foyer, Leve, Mairies, Morts, PERIODE, Recensement, phase};
+use super::{Cle, Colonies, Dossier, Foyer, Leve, Mairies, Morts, PERIODE, Poste, Recensement, phase};
 use crate::app::{ScenarioEnCours, Tick, secondes, ticks_de};
 use crate::catalogue::Catalogue;
 use crate::corps::Corps;
@@ -60,9 +60,23 @@ pub struct Colon {
     pub equipement: u8,
     /// La dernière eau qu'il a bue n'était pas potable.
     pub eau_douteuse: bool,
+    /// Son travail.
+    pub poste: Option<Poste>,
+    /// Son expérience du travail, dans [0, 1] (A-18).
+    pub experience: f32,
 }
 
-crate::etat::format::sauver_struct!(Colon { numero, maj, faim, soif, malade, equipement, eau_douteuse });
+crate::etat::format::sauver_struct!(Colon {
+    numero,
+    maj,
+    faim,
+    soif,
+    malade,
+    equipement,
+    eau_douteuse,
+    poste,
+    experience
+});
 
 /// Ce qui ne dépend pas du logement examiné.
 struct Examen<'a> {
@@ -88,7 +102,17 @@ struct Milieu {
 impl Colon {
     /// Un colon qui arrive, parti au tick `depuis` : le ventre plein, sans rien contre le froid.
     pub(super) fn neuf(numero: u32, depuis: u64) -> Colon {
-        Colon { numero, maj: depuis, faim: 0.0, soif: 0.0, malade: None, equipement: 0, eau_douteuse: false }
+        Colon {
+            numero,
+            maj: depuis,
+            faim: 0.0,
+            soif: 0.0,
+            malade: None,
+            equipement: 0,
+            eau_douteuse: false,
+            poste: None,
+            experience: 0.0,
+        }
     }
 
     /// Il peut être mobilisé : un malade ne travaille pas (A-17).
@@ -98,7 +122,7 @@ impl Colon {
 
     /// Il se lève pour devenir une unité (A-18), devant sa `porte`.
     pub(super) fn leve(&self, porte: Pos) -> Leve {
-        Leve { porte, faim: self.faim, soif: self.soif, equipement: self.equipement }
+        Leve { porte, faim: self.faim, soif: self.soif, equipement: self.equipement, experience: self.experience }
     }
 
     /// Sa vie depuis sa dernière mise à jour ; rend s'il est encore en vie.
@@ -115,12 +139,15 @@ impl Colon {
         let soif = self.soif + r.soif_par_heure * (1.0 + r.soif_chaleur * chaleur) * heures;
         self.soif = if m.eau { 0.0 } else { soif.min(1.0) };
         self.eau_douteuse &= !m.eau;
+        if self.travaille(depuis) {
+            self.experience = (self.experience + r.xp_travail_par_heure * heures).min(1.0);
+        }
         let privation = privation(r, e.c, self.faim.max(self.soif));
         match self.malade {
             None => {
                 let p = r.maladie_par_heure * heures * m.risque * (1.0 + froid) * (1.0 + self.faim) * privation;
                 if tombe_malade < p {
-                    self.malade = Some(0);
+                    (self.malade, self.poste) = (Some(0), None);
                 }
             }
             Some(0) => return meurt >= r.mortalite_par_heure * heures * privation,
@@ -230,7 +257,7 @@ pub(super) fn examiner(
             deuil.mourir(porte, morts);
             endeuilles.push(cle);
         }
-        foyer.malades = dossier.malades();
+        [foyer.malades, foyer.travaillent] = dossier.bilan(t);
         foyer.hygiene = Hygiene {
             eaux_usees: !eau,
             eau_douteuse: dossier.colons.iter().any(|x| x.eau_douteuse),
@@ -392,6 +419,9 @@ mod tests {
             entassement: 3.0,
             risque_entassement: 0.5,
             alerte_malades: 0.1,
+            embauche: 3000.0,
+            novice: 0.5,
+            plein_emploi: 4.0,
         };
         (r, c)
     }

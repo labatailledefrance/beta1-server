@@ -7,6 +7,11 @@ rayon = 300.0
 garnison = 10
 unites = ["sapeur", "ouvrier"]
 
+# Colons des environs qui y travaillent : hypothèse.
+[lieu.emploi]
+postes = 60
+metier = "soignant"
+
 [lieu.groupes]
 ressource = "gazole-routier"
 par_heure = 60.0

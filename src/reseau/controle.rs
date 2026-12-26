@@ -79,6 +79,7 @@ mod tests {
                     incinerateur: false,
                     colons: 0,
                     malades: 0,
+                    travaillent: 0,
                     hygiene: Hygiene::default(),
                 };
                 (e, Pos { tile: TileId { ix: 100 + k as i32, iy: 6800 }, local: [0.0, 0.0] })

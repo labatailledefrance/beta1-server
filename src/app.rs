@@ -616,6 +616,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         (
             CorpsPlugin,
             crate::colons::ColonsPlugin,
+            crate::emplois::EmploisPlugin,
             crate::colonisation::ColonisationPlugin,
             crate::poches::PochesPlugin,
             crate::mairies::MairiesPlugin,

@@ -62,7 +62,7 @@ pub(super) fn lever(
             formation,
             rang,
             porte: c.porte,
-            corps: Some(Corps { faim: c.faim, soif: c.soif, equipement: c.equipement }),
+            corps: Some(Corps { faim: c.faim, soif: c.soif, equipement: c.equipement, experience: c.experience }),
         }));
         info!("formation {n} levée : {} colons mobilisés", l.recrues.len());
     }

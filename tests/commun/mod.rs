@@ -466,6 +466,7 @@ pub fn sans_garnison(a: &mut bevy::prelude::App, sans: &str) {
         redemarrage: None,
         groupes: None,
         recettes: vec![],
+        emploi: None,
         arrivages: None,
         ..t.clone()
     };
