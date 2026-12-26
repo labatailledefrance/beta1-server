@@ -106,7 +106,7 @@ impl Cache {
                 _ => trajet.pas.iter().copied().collect(),
             };
             let n = pas.len() as u32;
-            self.0.insert(numero, (trajet.version, Arc::new(simplifier(&pas)), n));
+            self.0.insert(numero, (trajet.version, Arc::new(simplifier(&pas, MAX_POINTS_ITINERAIRE)), n));
         }
         let Some(entree) = self.0.get(&numero) else {
             return ItineraireInst {
@@ -133,9 +133,9 @@ impl Cache {
 }
 
 /// Pas simplifiés (Douglas-Peucker à [`TOLERANCE`], sans fusionner deux segments de vitesses
-/// différentes), [`MAX_POINTS_ITINERAIRE`] au plus (tolérance doublée jusqu'à tenir), avec
+/// différentes), `max` au plus, au moins deux (tolérance doublée jusqu'à tenir), avec
 /// l'indice du pas d'origine ; les segments trop longs pour le protocole sont coupés.
-pub fn simplifier(pas: &[Pas]) -> Vec<(u32, PointItineraire)> {
+pub fn simplifier(pas: &[Pas], max: usize) -> Vec<(u32, PointItineraire)> {
     let Some(dernier) = pas.len().checked_sub(1) else { return Vec::new() };
     let mut tol = TOLERANCE;
     loop {
@@ -168,13 +168,13 @@ pub fn simplifier(pas: &[Pas]) -> Vec<(u32, PointItineraire)> {
             points.push((k as u32, PointItineraire::new(p.pos, p.vitesse)));
             prec = Some(p.pos);
         }
-        if points.len() <= MAX_POINTS_ITINERAIRE {
+        if points.len() <= max {
             return points;
         }
         if tol > 1.0e6 {
             // Trop de changements de vitesse : on garde le début et l'arrivée.
             let fin = points[points.len() - 1];
-            points.truncate(MAX_POINTS_ITINERAIRE - 1);
+            points.truncate(max - 1);
             points.push(fin);
             return points;
         }
@@ -282,13 +282,13 @@ mod tests {
         let mut l: Vec<([f32; 2], f32)> = (0..100).map(|k| ([k as f32 * 2.0, 0.3 * (k % 2) as f32], 1.5)).collect();
         l.extend((1..50).map(|k| ([198.0 + k as f32 * 10.0, k as f32 * 10.0], 20.0)));
         l.push(([700.0, 490.0], 1.5));
-        let s = simplifier(&pas(&l));
+        let s = simplifier(&pas(&l), MAX_POINTS_ITINERAIRE);
         let indices: Vec<u32> = s.iter().map(|(k, _)| *k).collect();
         assert_eq!(indices, vec![0, 99, 148, 149], "{indices:?}");
         assert_eq!(s[2].1.vitesse_ms(), 20.0);
         assert_eq!(s[3].1.vitesse_ms(), 1.5);
         // Écart toléré : un coude de 5 m reste.
-        let s = simplifier(&pas(&[([0.0, 0.0], 1.0), ([50.0, 5.0], 1.0), ([100.0, 0.0], 1.0)]));
+        let s = simplifier(&pas(&[([0.0, 0.0], 1.0), ([50.0, 5.0], 1.0), ([100.0, 0.0], 1.0)]), 9);
         assert_eq!(s.len(), 3);
     }
 
@@ -296,10 +296,10 @@ mod tests {
     fn borne_et_segments_coupes() {
         // Zigzag de 6 000 pas : tolérance doublée jusqu'à tenir.
         let l: Vec<([f32; 2], f32)> = (0..6000).map(|k| ([k as f32 * 5.0, 30.0 * (k % 2) as f32], 1.0)).collect();
-        let s = simplifier(&pas(&l));
+        let s = simplifier(&pas(&l), MAX_POINTS_ITINERAIRE);
         assert!(s.len() <= MAX_POINTS_ITINERAIRE && s.len() >= 2);
         // 250 km d'un seul segment : coupé sous 100 km.
-        let s = simplifier(&pas(&[([0.0, 0.0], 25.0), ([250_000.0, 0.0], 25.0)]));
+        let s = simplifier(&pas(&[([0.0, 0.0], 25.0), ([250_000.0, 0.0], 25.0)]), MAX_POINTS_ITINERAIRE);
         assert_eq!(s.len(), 4);
         let m = ServerMessage::Itineraires {
             tick: 1,

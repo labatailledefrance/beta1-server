@@ -220,6 +220,8 @@ pub struct Instantane {
     pub coupures: Arc<ParTile<beta1_common::protocol::CoupuresTile>>,
     /// Logements des colons (A-15), les ticks où ils sont envoyés, avec leur version.
     pub habitants: Option<Arc<HabitantsVus>>,
+    /// Colons dans les rues (A-15), avec leur version.
+    pub passants: Arc<ParTile<beta1_common::protocol::PassantsTile>>,
     /// Votes en cours et récents (H-04), à leur version.
     pub votes: Arc<crate::dissuasion::Votes>,
     /// Votants possibles : les adresses connectées.
@@ -398,6 +400,15 @@ pub fn habitants_vus(inst: &Instantane, centre: Pos, envoyes: &mut BTreeMap<Tile
     let etats = inst.habitants.as_ref()?;
     let tiles = tiles_changees(etats, centre, RAYON_HABITANTS, limites, HabitantsTile::taille, envoyes)?;
     Some(ServerMessage::Habitants { tick: inst.tick, tiles })
+}
+
+/// Colons dans les rues, chez eux à moins de `RAYON_PASSANTS` de `centre`, dont la tile a changé depuis l'envoi au client
+/// (`envoyes`), les plus proches d'abord, dans le budget (A-15).
+pub fn passants_vus(inst: &Instantane, centre: Pos, envoyes: &mut BTreeMap<TileId, u64>) -> Option<ServerMessage> {
+    use beta1_common::protocol::{MAX_TILES_PASSANTS, PassantsTile, RAYON_PASSANTS};
+    let limites = (budgets::budgets().passants, MAX_TILES_PASSANTS);
+    let tiles = tiles_changees(&inst.passants, centre, RAYON_PASSANTS, limites, PassantsTile::taille, envoyes)?;
+    Some(ServerMessage::Passants { tick: inst.tick, tiles })
 }
 
 /// Dépôts de l'instantané à portée de la vue (`centre`), s'ils diffèrent de ceux déjà envoyés.
@@ -894,7 +905,8 @@ impl Shared {
         let mut v = self.vues.lock().unwrap_or_else(PoisonError::into_inner);
         v.retain(|n, _| c.iter().any(|a| a.connexion == *n));
     }
-    fn poser_vue(&self, client: u64, centre: Pos) {
+    /// Centre de la vue du client de la connexion `client`.
+    pub fn poser_vue(&self, client: u64, centre: Pos) {
         self.vues.lock().unwrap_or_else(PoisonError::into_inner).insert(client, centre);
     }
     /// Centres des vues des clients connectés.
@@ -1264,6 +1276,7 @@ struct Client {
     degats: BTreeMap<TileId, u64>,
     coupures: BTreeMap<TileId, u64>,
     habitants: BTreeMap<TileId, u64>,
+    passants: BTreeMap<TileId, u64>,
     /// Dépôts envoyés.
     depots: Option<Vec<DepotVue>>,
     /// Explosions nucléaires envoyées.
@@ -1311,6 +1324,7 @@ impl Client {
             degats: BTreeMap::new(),
             coupures: BTreeMap::new(),
             habitants: BTreeMap::new(),
+            passants: BTreeMap::new(),
             depots: None,
             nucleaires: 0,
             cargaisons: BTreeMap::new(),
@@ -1392,6 +1406,7 @@ impl Client {
         messages.push(constructions_vues(inst, centre, &mut self.constructions));
         messages.push(coupures_vues(inst, centre, &mut self.coupures));
         messages.push(habitants_vus(inst, centre, &mut self.habitants));
+        messages.push(passants_vus(inst, centre, &mut self.passants));
         messages.push(depots_vus(inst, centre, &mut self.depots));
         // Dégâts : toutes les 2 s, comme les feux (16 ko/s au plus).
         if inst.tick.is_multiple_of(PERIODE_DENSITES) {
@@ -1550,8 +1565,16 @@ fn recevoir_ordres(shared: Res<SharedRes>, mut ordres: MessageWriter<OrdreRecu>)
     ordres.write_batch(shared.0.prendre_ordres(ORDRES_PAR_TICK));
 }
 
+/// L'état partagé avec les threads des clients.
 #[derive(Resource)]
-struct SharedRes(Arc<Shared>);
+pub struct SharedRes(Arc<Shared>);
+
+impl SharedRes {
+    /// Centres des vues des joueurs : ce qu'il faut préparer pour eux ; rien de simulé n'en dépend.
+    pub fn vues(&self) -> Vec<Pos> {
+        self.0.vues()
+    }
+}
 
 /// État des communes, quand il change : aux threads des clients.
 fn publier_controle(shared: Res<SharedRes>, controle: Res<crate::controle::Controle>) {

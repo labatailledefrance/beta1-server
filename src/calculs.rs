@@ -82,6 +82,15 @@ impl<D: Send + Sync + 'static, T: Send + 'static> Ouvriers<D, T> {
 }
 
 impl<D, T> Calcul<D, T> {
+    /// La réponse est là : [`Calcul::resultat`] n'attendra pas. Elle dépend de la charge de la machine : pour ce qui ne
+    /// fait pas partie du monde simulé seulement.
+    pub fn pret(&self) -> bool {
+        match self {
+            Calcul::Confie { reponse, .. } => !reponse.is_empty(),
+            Calcul::Fait(_) => true,
+        }
+    }
+
     /// La réponse, attendue s'il le faut ; `None` aussi si le calcul a paniqué.
     pub fn resultat(self) -> Option<T> {
         match self {

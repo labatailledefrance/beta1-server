@@ -68,6 +68,10 @@ impl Horloge {
     pub fn heure(&self, tick: u64) -> i64 {
         self.depart + (tick as i64) * 1000 / i64::from(TICKS_PER_SECOND)
     }
+    /// Tick où il est l'heure UTC `heure` ; `None` : avant le tick 0.
+    pub fn tick(&self, heure: i64) -> Option<u64> {
+        u64::try_from(((heure - self.depart) * i64::from(TICKS_PER_SECOND)).div_euclid(1000)).ok()
+    }
 }
 
 /// Prévision en vigueur.
@@ -200,6 +204,8 @@ mod tests {
         let h = Horloge::default();
         assert_eq!(h.heure(0), HEURE_FIXE);
         assert_eq!(h.heure(20), HEURE_FIXE + 1000);
+        assert_eq!([0, 90_000_000].map(|t| h.tick(h.heure(t))), [Some(0), Some(90_000_000)]);
+        assert_eq!(h.tick(HEURE_FIXE - 1), None);
         assert!(Horloge::maintenant().depart > HEURE_FIXE - 365 * 86_400_000);
     }
 

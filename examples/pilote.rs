@@ -463,7 +463,8 @@ impl Monde {
             | ServerMessage::Dissuasion(_) => {}
             ServerMessage::Degats { tick, .. }
             | ServerMessage::Coupures { tick, .. }
-            | ServerMessage::Habitants { tick, .. } => self.tick = self.tick.max(tick),
+            | ServerMessage::Habitants { tick, .. }
+            | ServerMessage::Passants { tick, .. } => self.tick = self.tick.max(tick),
             ServerMessage::Feux { tick, tiles } => {
                 self.tick = self.tick.max(tick);
                 for t in tiles {

@@ -252,6 +252,7 @@ mod tests {
             embauche: 1.0,
             novice: 1.0,
             plein_emploi: 0.0,
+            journee: None,
         };
         (r, c)
     }

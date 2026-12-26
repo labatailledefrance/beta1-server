@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use beta1_common::catalogue::{IdRessource, ReglesColons};
+use beta1_common::catalogue::{IdItineraire, IdRessource, Journee, ReglesColons};
 
 use super::{borne, parametres};
 
@@ -52,11 +52,78 @@ pub struct Colons {
     pub vivres: String,
     /// Paramètres : `[colons.parametres]`.
     pub parametres: ParametresColons,
+    /// Leur journée : `[colons.journee]` ; sans elle, on ne les voit pas dans les rues.
+    pub journee: Option<JourneeColons>,
+}
+
+/// La journée d'un colon dans une tile sûre (A-14, A-15) : ses sorties, à pied par les rues, aux heures légales. Elles ne
+/// font que se voir : le travail et les provisions se comptent sans elles.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct JourneeColons {
+    /// Classe d'itinéraire des rues où ils marchent (identifiant d'un objet `itineraire`).
+    pub itineraire: String,
+    /// Heures où les trois équipes d'un site se relaient, croissantes, dans [0, 24[.
+    pub releves: [f64; 3],
+    /// Entre quelles heures on part à la mairie chercher ses provisions, dans [0, 24].
+    pub mairie: [f64; 2],
+    /// Part des colons qui y vont un jour donné.
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub part_mairie: f64,
+    /// Temps qu'ils y passent (s).
+    #[schemars(range(min = 0.0, max = 21600.0))]
+    pub attente: f64,
+    /// Entre quelles heures on part voir un voisin, dans [0, 24].
+    pub visites: [f64; 2],
+    /// Part des colons qui le font un jour donné.
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub part_visites: f64,
+    /// Temps qu'ils y passent (s).
+    #[schemars(range(min = 0.0, max = 21600.0))]
+    pub visite: f64,
+}
+
+impl JourneeColons {
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        for (nom, heures) in
+            [("releves", &self.releves[..]), ("mairie", &self.mairie[..]), ("visites", &self.visites[..])]
+        {
+            let croissantes = heures.windows(2).all(|h| h[0] < h[1]);
+            let max = if nom == "releves" { 23.99 } else { 24.0 };
+            if !croissantes || heures.iter().any(|h| !(0.0..=max).contains(h)) {
+                erreurs.push(format!("journee.{nom} = {heures:?} : des heures croissantes, de 0 à 24"));
+            }
+        }
+        borne("journee.part_mairie", self.part_mairie, 0.0, 1.0, erreurs);
+        borne("journee.attente", self.attente, 0.0, 21_600.0, erreurs);
+        borne("journee.part_visites", self.part_visites, 0.0, 1.0, erreurs);
+        borne("journee.visite", self.visite, 0.0, 21_600.0, erreurs);
+    }
+
+    fn compiler(&self, itineraire: IdItineraire) -> Journee {
+        Journee {
+            itineraire,
+            releves: self.releves.map(|h| h as f32),
+            mairie: self.mairie.map(|h| h as f32),
+            part_mairie: self.part_mairie as f32,
+            attente: self.attente as f32,
+            visites: self.visites.map(|h| h as f32),
+            part_visites: self.part_visites as f32,
+            visite: self.visite as f32,
+        }
+    }
 }
 
 impl Colons {
-    /// Règles compilées ; `vivres` : la ressource qu'ils mangent.
-    pub fn compiler(&self, vivres: IdRessource) -> ReglesColons {
+    pub(super) fn verifier(&self, erreurs: &mut Vec<String>) {
+        self.parametres.verifier(erreurs);
+        if let Some(j) = &self.journee {
+            j.verifier(erreurs);
+        }
+    }
+
+    /// Règles compilées ; `vivres` : la ressource qu'ils mangent ; `rues` : la classe d'itinéraire de leur journée.
+    pub fn compiler(&self, vivres: IdRessource, rues: Option<IdItineraire>) -> ReglesColons {
         let p = &self.parametres;
         ReglesColons {
             vivres,
@@ -75,6 +142,7 @@ impl Colons {
             embauche: p.embauche as f32,
             novice: p.novice as f32,
             plein_emploi: p.plein_emploi as f32,
+            journee: self.journee.as_ref().zip(rues).map(|(j, rues)| j.compiler(rues)),
         }
     }
 }
