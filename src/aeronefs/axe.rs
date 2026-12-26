@@ -1,5 +1,5 @@
-//! Axe au sol suivi par un avion : frappe (D-02), largage de fret (D-05), largage d'eau et écopage
-//! (A-06). Un hélicoptère qui frappe suit le sien autrement ([`super::passe`]).
+//! Axe au sol suivi par un avion : frappe (D-02), largage de fret ou de parachutistes (D-05), largage d'eau et
+//! écopage (A-06). Un hélicoptère qui frappe suit le sien autrement ([`super::passe`]).
 //!
 //! L'avion rejoint un point d'entrée en amont ([`Trace`]), prend l'axe aligné dessus, et largue ce
 //! qu'il porte ([`Largue`]) point par point. Des bombes se répartissent de bout en bout de l'axe ;
@@ -9,9 +9,12 @@ use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 
+use beta1_common::catalogue::Saut;
 use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::Largage as Quoi;
 
-use super::{OrdreVol, Vol};
+use super::saut::Sauteurs;
+use super::{Aeronef, OrdreVol, Vol};
 use crate::catalogue::{Catalogue, IdBombe, LargageFret, TypeAeronef, TypeBombe};
 use crate::frappes::Largage;
 use crate::largages::PlateformeLarguee;
@@ -27,7 +30,7 @@ const ENTREE: f32 = 6000.0;
 /// Cosinus de l'écart de cap au-delà duquel il n'est pas aligné sur un axe (45°) : il ne le prend
 /// pas à contre-sens.
 pub(super) const ALIGNE: f32 = std::f32::consts::FRAC_1_SQRT_2;
-/// Fret : une plateforme ne part qu'avec l'avion à moins de cela de l'axe (m), cap sur l'axe
+/// Fret, parachutistes : ils ne partent qu'avec l'avion à moins de cela de l'axe (m), cap sur l'axe
 /// à 20° près, et à moins d'un intervalle après son point ; sinon il refait un passage.
 const ECART_LARGAGE: f32 = 150.0;
 /// Cosinus de 20°.
@@ -38,6 +41,8 @@ const DESCENTE: f32 = 0.7;
 const TRAINEE: f32 = 1.6;
 /// Hauteur sous laquelle il écope (m).
 const RASE: f32 = 3.0;
+/// Parachutistes : sur un axe plus court que cela (un simple clic), ils sautent sur cette longueur (m).
+const SAUT_MIN: f32 = 500.0;
 
 pub(super) fn unitaire(v: [f32; 2]) -> [f32; 2] {
     let n = v[0].hypot(v[1]);
@@ -110,9 +115,15 @@ impl Frappe {
     }
     /// Commence une passe de `total` largages à `debut` m du premier point.
     pub(super) fn passe(&mut self, debut: f32, total: u16, l: Option<Largue>) {
+        // Parachutistes : ceux que l'axe contient, les autres au passage suivant.
+        let total = match l {
+            Some(Largue::Saut(s)) => total.min((self.longueur().max(SAUT_MIN) / s.intervalle) as u16 + 1),
+            _ => total,
+        };
         let reparti = (self.longueur() - debut).max(0.0) / f32::from(total.saturating_sub(1).max(1));
         self.pas = match l {
             Some(Largue::Fret(l)) => l.intervalle,
+            Some(Largue::Saut(s)) => s.intervalle,
             Some(Largue::Bombe(TypeBombe { eau: Some(e), .. })) => reparti.min(TRAINEE * e.extinction.rayon),
             _ => reparti,
         };
@@ -143,6 +154,8 @@ impl Frappe {
 pub(super) enum Largue<'a> {
     /// Des plateformes, à l'aplomb de chaque point, à sa hauteur de largage.
     Fret(LargageFret),
+    /// Des parachutistes, de même.
+    Saut(Saut),
     /// Des bombes, ou de l'eau.
     Bombe(&'a TypeBombe),
 }
@@ -151,7 +164,8 @@ impl<'a> Largue<'a> {
     /// Ce que largue un avion du type `t` qui a l'ordre `o`, avec son chargement `chargement`.
     pub(super) fn de(catalogue: &'a Catalogue, t: &TypeAeronef, o: &OrdreVol, chargement: u8) -> Option<Largue<'a>> {
         match o {
-            OrdreVol::Larguer { .. } => t.largage.map(Largue::Fret),
+            OrdreVol::Larguer { quoi: Quoi::Fret, .. } => t.largage.map(Largue::Fret),
+            OrdreVol::Larguer { quoi: Quoi::Passagers, .. } => t.saut.map(Largue::Saut),
             OrdreVol::Frapper { .. } => t.emport(chargement).and_then(|(b, _)| catalogue.bombe(b)).map(Largue::Bombe),
             _ => None,
         }
@@ -159,7 +173,7 @@ impl<'a> Largue<'a> {
     /// Distance au point visé où il largue (m).
     fn portee(&self) -> f32 {
         match self {
-            Largue::Fret(_) => 0.0,
+            Largue::Fret(_) | Largue::Saut(_) => 0.0,
             Largue::Bombe(b) => b.portee_largage,
         }
     }
@@ -172,6 +186,30 @@ impl<'a> Largue<'a> {
     /// feu reçoit sans elles.
     pub(super) fn touche_le_sol(&self) -> bool {
         !self.a_distance() && !matches!(self, Largue::Bombe(b) if b.eau.is_some())
+    }
+}
+
+/// Un aéronef du type `t` largue-t-il cela ?
+pub(super) fn largue(t: &TypeAeronef, quoi: Quoi) -> bool {
+    let capable = match quoi {
+        Quoi::Fret => t.largage.is_some(),
+        Quoi::Passagers => t.saut.is_some(),
+    };
+    capable && t.voilure_fixe.is_some()
+}
+
+/// Ce qu'il reste à larguer à l'avion `a`, qui suit l'ordre `o` : des charges de plateforme, ou des parachutistes.
+pub(super) fn reste(
+    catalogue: &Catalogue,
+    (a, t): (&Aeronef, &TypeAeronef),
+    o: &OrdreVol,
+    cargaison: Option<&Cargaison>,
+    sauteurs: &Sauteurs,
+) -> u16 {
+    match (o, t.largage, cargaison) {
+        (OrdreVol::Larguer { quoi: Quoi::Passagers, .. }, ..) => sauteurs.nombre(a.numero),
+        (_, Some(l), Some(c)) => plateformes::plateformes(catalogue, c, l.charge),
+        _ => 0,
     }
 }
 
@@ -254,14 +292,22 @@ pub(super) fn piloter(
             _ => croisiere,
         }
     } else {
+        // Passe finie, et il en reste qui n'ont pas sauté : une autre.
+        if matches!(l, Largue::Saut(_)) && fr.larguees >= fr.total && total > 0 {
+            fr.passe(0.0, total, Some(l));
+        }
         let trace = Trace { de, axe: fr.axe, longueur: fr.longueur(), portee: l.portee() };
         let cible = trace.viser(v, rayon, &mut fr.sur_axe);
         let hauteur = match l {
-            Largue::Fret(l) => l.hauteur.min(t.hauteur_croisiere),
+            Largue::Fret(LargageFret { hauteur, .. }) | Largue::Saut(Saut { hauteur, .. }) => {
+                hauteur.min(t.hauteur_croisiere)
+            }
             Largue::Bombe(TypeBombe { eau: Some(e), .. }) => trace.hauteur(v, t, e.hauteur, fr.sur_axe),
             Largue::Bombe(_) => t.hauteur_croisiere,
         };
-        (cible, t.vitesse, hauteur)
+        // On ne saute pas à la vitesse de croisière.
+        let vitesse = if matches!(l, Largue::Saut(_)) && fr.sur_axe { f.vitesse_min } else { t.vitesse };
+        (cible, vitesse, hauteur)
     };
     *frappe = Some(fr);
     voulu
@@ -277,6 +323,19 @@ impl PlanDEau {
     }
 }
 
+/// L'avion est-il à l'aplomb du prochain point où larguer, sur un axe où ils sont tous les `intervalle` mètres ? Trop loin
+/// de l'axe, mal aligné ou point dépassé, il le manque et refera un passage.
+pub(super) fn a_l_aplomb(v: &Vol, fr: &Frappe, intervalle: f32) -> bool {
+    if fr.larguees >= fr.total {
+        return false;
+    }
+    let rel = fr.vise(fr.larguees).vector_to(v.pos);
+    let passe = scalaire(rel, fr.axe);
+    let ecart = (rel[0] * fr.axe[1] - rel[1] * fr.axe[0]).abs();
+    let aligne = scalaire([v.cap.cos(), v.cap.sin()], fr.axe) >= ALIGNE_LARGAGE;
+    (0.0..=intervalle).contains(&passe) && ecart <= ECART_LARGAGE && aligne
+}
+
 /// Largue une plateforme pour chaque point de l'axe que l'avion a passé, un tous les
 /// `intervalle` mètres depuis le début de l'axe : la première ressource de sa cargaison,
 /// jusqu'à la charge d'une plateforme.
@@ -289,19 +348,7 @@ pub(super) fn larguer_fret(
     c: &mut Cargaison,
     sorties: &mut MessageWriter<PlateformeLarguee>,
 ) {
-    while fr.larguees < fr.total {
-        let rel = fr.vise(fr.larguees).vector_to(v.pos);
-        let passe = scalaire(rel, fr.axe);
-        if passe < 0.0 {
-            break;
-        }
-        // À l'aplomb du point seulement : trop loin de l'axe, mal aligné ou point dépassé, il
-        // le manque et refera un passage.
-        let ecart = (rel[0] * fr.axe[1] - rel[1] * fr.axe[0]).abs();
-        let aligne = scalaire([v.cap.cos(), v.cap.sin()], fr.axe) >= ALIGNE_LARGAGE;
-        if passe > l.intervalle || ecart > ECART_LARGAGE || !aligne {
-            break;
-        }
+    while a_l_aplomb(v, fr, l.intervalle) {
         let Some(&(r, q)) = c.lots.iter().find(|(_, q)| *q > VIDE) else {
             fr.larguees = fr.total;
             break;

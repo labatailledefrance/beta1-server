@@ -23,6 +23,8 @@ portee_bruit = 1000.0
 ecart = 20.0
 longueur = 14.0
 largeur = 3.2
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 42000.0
 
 # Il part avec un pont entier ; son bras le recharge (t/min).
 [unite.vehicule.fret]

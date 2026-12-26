@@ -40,5 +40,7 @@ ecart = 15.0
 # Gabarit au sol (m), canon compris : à vérifier.
 longueur = 9.9
 largeur = 3.7
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 63000.0
 # Rotation de la tourelle (°/s) : à vérifier.
 vitesse_tourelle = 40.0

@@ -18,14 +18,15 @@ src/
   zombies/            peuplement par lots, rangement, errance, perception, poursuite
   commandement.rs     organigramme des formations, ordres décomposés par le chef
   unites/             unités : ordres, trajets, tir, colonnes de véhicules, incinération
-  aeronefs/           hélicoptères et avions, ponts d'envol des navires, navette de largage
+  aeronefs/           hélicoptères et avions, ponts d'envol des navires, soutes, parachutistes,
+                      navette de largage, ravitaillement en vol
   navigation/         carte marine (profondeurs, dangers) et routes des navires
   navires.rs,
   navettes.rs         navires, carburant, canon, haute mer, engins de débarquement et leurs
                       navettes
   rails.rs, rails/    réseau ferré national, voies coupées et réparées, itinéraires des trains
   trains.rs, trains/  trains : ordres, conduite, embarquement en gare, wagons de fret
-  quais.rs            monter à bord et descendre, dans un port ou une gare
+  quais.rs, rampe.rs  monter à bord et descendre : port ou gare, rampe d'un avion de transport
   fret.rs             règles communes du fret, sur l'eau et sur les rails
   explosions.rs       une explosion, un seul événement : chaque domaine en applique l'effet
   batiments.rs,

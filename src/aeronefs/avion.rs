@@ -44,17 +44,20 @@ use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::{self, RefPiste};
-use beta1_common::protocol::PhaseVol;
+use beta1_common::protocol::{Largage as Quoi, PhaseVol};
 
 use super::axe::{self, ALIGNE, ATTEINT, Frappe, Largue, VISEE, scalaire};
 use super::pistes::{EtatPiste, Pistes};
 use super::pont::{self, Appontage, SurPont};
-use super::{Aeronef, BruitRotor, Emport, OrdreVol, Reservoir, Vol, bombe_de, ecopage, vers};
+use super::saut::{self, Sauteurs};
+use super::soute::Soute;
+use super::{Aeronef, BruitRotor, Emport, OrdreVol, Perdue, Reservoir, Vol, bombe_de, ecopage, vers};
 use crate::app::{DT, Tick};
 use crate::catalogue::{Catalogue, Gabarit, IdConstruction, TypeAeronef, VoilureFixe};
 use crate::constructions::Construction;
 use crate::frappes::Largage;
 use crate::incendies::Incendies;
+use crate::largages::{PlateformeLarguee, Saute};
 use crate::lieux::Tenue;
 use crate::meteo::{Horloge, Meteo};
 use crate::navires::{Nage, Navire};
@@ -417,7 +420,7 @@ pub fn decider(
         &mut SurPont,
     )>,
     (navires, autres_ponts): (Query<(&Navire, &Nage)>, Query<&SurPont, Without<Avion>>),
-    incendies: Res<Incendies>,
+    (incendies, sauteurs): (Res<Incendies>, Res<Sauteurs>),
     mut activer: MessageWriter<ActiverTile>,
 ) {
     let heure = horloge.heure(tick.0);
@@ -443,11 +446,7 @@ pub fn decider(
         {
             continue;
         }
-        // Plateformes à larguer : sa cargaison, en charges de plateforme.
-        let a_larguer = match (t.largage, cargaison) {
-            (Some(l), Some(c)) => crate::logistique::plateformes::plateformes(&catalogue, c, l.charge),
-            _ => 0,
-        };
+        let a_larguer = axe::reste(&catalogue, (a, t), ordre, *cargaison, &sauteurs);
         let (mut v, mut av, mut o) = (**vol, **avion, **ordre);
         v.vitesse = [0.0; 2];
         v.vz = 0.0;
@@ -476,7 +475,7 @@ pub fn decider(
             && a_larguer == 0
             && v.phase != PhaseVol::Pose
         {
-            info!("avion {} : fret largué, il rentre", a.numero);
+            info!("avion {} : largage fini, il rentre", a.numero);
             av.frappe = None;
             o = rentrer(&mut av);
         }
@@ -566,7 +565,7 @@ pub fn decider(
                         }
                         (circuit.point(v.avance + visee), t.vitesse, t.hauteur_croisiere)
                     }
-                    OrdreVol::Frapper { de, a: fin } | OrdreVol::Larguer { de, a: fin } => {
+                    OrdreVol::Frapper { de, a: fin } | OrdreVol::Larguer { de, a: fin, .. } => {
                         let fret = matches!(o, OrdreVol::Larguer { .. });
                         let total = if fret { a_larguer } else { emport.nombre };
                         let largue = Largue::de(&catalogue, t, &o, emport.chargement);
@@ -1004,16 +1003,17 @@ pub fn voler(
         &mut Reservoir,
         &mut Emport,
         &mut OrdreVol,
-        Option<&mut crate::logistique::Cargaison>,
+        (Option<&mut crate::logistique::Cargaison>, &mut Soute),
     )>,
-    mut bruits: MessageWriter<BruitRotor>,
-    mut largages: MessageWriter<Largage>,
-    mut plateformes: MessageWriter<crate::largages::PlateformeLarguee>,
+    mut sauteurs: ResMut<Sauteurs>,
+    (mut bruits, mut largages): (MessageWriter<BruitRotor>, MessageWriter<Largage>),
+    (mut plateformes, mut sauts): (MessageWriter<PlateformeLarguee>, MessageWriter<Saute>),
+    mut perdues: MessageWriter<Perdue>,
     mut commands: Commands,
 ) {
     let mut liste: Vec<_> = avions.iter_mut().collect();
     liste.sort_unstable_by_key(|(_, a, ..)| a.numero);
-    for (e, a, vol, avion, reservoir, emport, ordre, cargaison) in &mut liste {
+    for (e, a, vol, avion, reservoir, emport, ordre, (cargaison, soute)) in &mut liste {
         if vol.phase == PhaseVol::Pose {
             continue;
         }
@@ -1108,15 +1108,21 @@ pub fn voler(
                 info!("avion {} : écopage fait au tick {}", a.numero, tick.0);
             }
         }
-        // Fret : une plateforme à l'aplomb de chaque point passé.
-        if let (OrdreVol::Larguer { .. }, Some(fr), Some(l), Some(c)) =
-            (**ordre, &mut av.frappe, t.largage, cargaison.as_deref_mut())
-            && fr.sur_axe
-        {
-            axe::larguer_fret(a.numero, &catalogue, v, fr, l, c, &mut plateformes);
+        // Une plateforme, ou un parachutiste, à l'aplomb de chaque point passé.
+        if let (OrdreVol::Larguer { quoi, .. }, Some(fr)) = (**ordre, av.frappe.as_mut().filter(|fr| fr.sur_axe)) {
+            match (quoi, t.largage, t.saut, cargaison.as_deref_mut()) {
+                (Quoi::Fret, Some(l), _, Some(c)) => {
+                    axe::larguer_fret(a.numero, &catalogue, v, fr, l, c, &mut plateformes);
+                }
+                (Quoi::Passagers, _, Some(s), _) => {
+                    saut::larguer(a.numero, v, fr, s, (soute, &mut sauteurs), &mut sauts);
+                }
+                _ => {}
+            }
         }
         if v.phase == PhaseVol::Panne && v.hauteur <= 0.0 {
-            info!("avion {} écrasé en panne sèche au tick {}", a.numero, tick.0);
+            info!("avion {} écrasé en panne sèche au tick {}, {} à bord", a.numero, tick.0, soute.nombre());
+            perdues.write_batch(soute.tous().map(|unite| Perdue { unite }));
             commands.entity(*e).despawn();
         }
     }

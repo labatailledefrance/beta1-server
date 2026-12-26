@@ -269,9 +269,9 @@ fn passagers(
     listes: &Query<(&Unite, &Passagers)>,
     soutes: &Query<(&Aeronef, &Soute)>,
 ) -> BTreeMap<u32, Vec<PassagerVue>> {
-    let mut contenants: BTreeMap<u32, &[u32]> = BTreeMap::new();
-    contenants.extend(listes.iter().filter(|(_, p)| !p.liste.is_empty()).map(|(u, p)| (u.numero, &p.liste[..])));
-    contenants.extend(soutes.iter().filter(|(_, s)| !s.0.is_empty()).map(|(a, s)| (a.numero, &s.0[..])));
+    let mut contenants: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    contenants.extend(listes.iter().filter(|(_, p)| !p.liste.is_empty()).map(|(u, p)| (u.numero, p.liste.clone())));
+    contenants.extend(soutes.iter().filter(|(_, s)| s.nombre() > 0).map(|(a, s)| (a.numero, s.tous().collect())));
     if contenants.is_empty() {
         return BTreeMap::new();
     }
@@ -450,14 +450,14 @@ fn aeronef_vu(
         cap: cap_octet(v.cap),
         phase: v.phase,
         carburant: (r.0 / plein * 255.0).round().clamp(0.0, 255.0) as u8,
-        passagers: s.0.len().min(255) as u8,
+        passagers: s.nombre().min(255) as u8,
         but,
         patrouille,
         emport: e.nombre.min(255) as u8,
         chargement: e.voulu,
         // L'axe d'une navette de largage se voit pendant toute la rotation.
         frappe: match (*o, &navette.0) {
-            (OrdreVol::Frapper { de, a } | OrdreVol::Larguer { de, a }, _) => Some((de, a)),
+            (OrdreVol::Frapper { de, a } | OrdreVol::Larguer { de, a, .. }, _) => Some((de, a)),
             (_, Some(r)) => Some((r.de, r.a)),
             _ => None,
         },

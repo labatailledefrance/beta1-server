@@ -52,6 +52,8 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "colons::vivre::Besoins",
     // Calculs en cours et index, refaits depuis l'état.
     "aeronefs::ecopage::Recherches",
+    // Relevés à chaque tick, avant qu'on les lise.
+    "aeronefs::saut::Sauteurs",
     "arbres::Calculs",
     "batiments::effondrement::Calculs",
     "batiments::lecture::Lectures",

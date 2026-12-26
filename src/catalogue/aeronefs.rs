@@ -70,6 +70,10 @@ pub(super) fn compiler(
             // Plateforme : une construction, rattachée une fois toutes lues.
             largage: None,
             ecopage: a.ecopage.as_ref().map(objets::Ecopage::compiler),
+            soute: a.soute.as_ref().map(objets::SouteVehicules::compiler),
+            saut: a.saut.as_ref().map(objets::Saut::compiler),
+            ravitailleur: a.ravitailleur.as_ref().map(objets::RavitailleurEnVol::compiler),
+            perche: a.perche,
             guidage: a.guidage as f32,
             reconnaissance: a.reconnaissance as f32,
             armes: armes_de_bord,

@@ -30,6 +30,8 @@ ecart = 20.0
 # Gabarit au sol (m).
 longueur = 16.4
 largeur = 2.55
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 38000.0
 
 [unite.vehicule.fret]
 # kg ; m³ ; L ; t/min, à la pompe.

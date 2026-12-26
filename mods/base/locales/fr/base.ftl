@@ -113,6 +113,7 @@ aeronef-gazelle-viviane = Gazelle Viviane
 aeronef-guepard-air = Guépard (armée de l'Air)
 aeronef-guepard-marine = Guépard (Marine)
 aeronef-guepard-terre = Guépard (armée de Terre)
+aeronef-kc-130j = KC-130J Super Hercules
 aeronef-mirage-2000-5f = Mirage 2000-5F
 aeronef-mirage-2000d = Mirage 2000D
 aeronef-nh90-caiman-tth = NH90 Caïman

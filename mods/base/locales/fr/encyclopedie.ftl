@@ -64,9 +64,9 @@ encyclopedie-unite-car = Un autocar de ligne. Cinquante-cinq places et de l'allo
 
 ## Aéronefs
 
-encyclopedie-aeronef-a400m = Le grand avion de transport. Il se pose sur une piste qui a un emplacement à sa taille, ou largue sa cargaison en plateformes sous voile. C'est lui qui ravitaille une troupe encerclée.
-encyclopedie-aeronef-c-130h = Le vieux cargo tactique. Il porte la moitié d'un A400M, en brûle la moitié, et se pose sur les mêmes pistes courtes, même sommaires. L'avion des petites livraisons.
-encyclopedie-aeronef-c-130j = Le C-130 modernisé : plus rapide, plus sobre, un peu plus de fret. Il se pose ou largue, comme l'A400M.
+encyclopedie-aeronef-a400m = Le grand avion de transport. Il se pose sur une piste qui a un emplacement à sa taille, ou largue sa cargaison en plateformes sous voile. C'est lui qui ravitaille une troupe encerclée. Il prend un blindé en soute, parachute ses passagers, et donne en vol son carburant à qui a une perche.
+encyclopedie-aeronef-c-130h = Le vieux cargo tactique. Il porte la moitié d'un A400M, en brûle la moitié, et se pose sur les mêmes pistes courtes, même sommaires. L'avion des petites livraisons, qui prend un véhicule léger en soute et parachute ses passagers.
+encyclopedie-aeronef-c-130j = Le C-130 modernisé : plus rapide, plus sobre, un peu plus de fret. Il se pose ou largue, comme l'A400M, et parachute ses passagers.
 encyclopedie-aeronef-canadair-cl415 = Le bombardier d'eau. Il arrose l'axe qu'un joueur lui trace, puis écope sur la mer ou le lac le plus proche et revient, sans autre ordre, tant que ça brûle. Sans plan d'eau à portée, il rentre faire son plein au sol.
 encyclopedie-aeronef-caracal = L'hélicoptère lourd des sauvetages. Vingt-huit soldats d'un coup, plus que le Caïman, et deux mitrailleuses aux portes pour les attendre au sol. Bruyant : tout le quartier l'entend venir.
 encyclopedie-aeronef-dash8-q400mr = Le gros porteur des feux de forêt, rempli au sol. Il trace devant l'incendie une ligne rouge de retardant que les flammes ne franchissent pas, sauf portées par le vent. Il lui faut une longue piste et un dépôt de retardant ou d'eau.
@@ -79,6 +79,7 @@ encyclopedie-aeronef-gazelle-viviane = La Gazelle au viseur thermique. Même app
 encyclopedie-aeronef-guepard-air = Le Guépard de l'armée de l'Air : reconnaissance, sauvetage, huit passagers, deux mitrailleuses et un panier de roquettes.
 encyclopedie-aeronef-guepard-marine = Le Guépard de la Marine. Il se pose sur les frégates et les porte-hélicoptères, et brûle le carburant des navires, ou du F-34 à défaut.
 encyclopedie-aeronef-guepard-terre = Le petit hélicoptère à tout faire, qui remplace la Gazelle. Il repère, transporte huit soldats, et appuie de ses mitrailleuses et de ses roquettes.
+encyclopedie-aeronef-kc-130j = Le C-130 des longues distances. Un réservoir de plus en soute, une nacelle sous chaque aile : en patrouille, il fait le plein des Rafale, des Mirage et des Caracal qui passent, sans qu'ils rentrent se poser.
 encyclopedie-aeronef-mirage-2000-5f = Un chasseur de défense aérienne. Le ciel est vide : il n'a rien à abattre, et aucune bombe à larguer.
 encyclopedie-aeronef-mirage-2000d = Le bombardier de l'armée de l'Air. Il désigne lui-même les cibles de ses bombes, qui tombent à quelques mètres près, sans opérateur au sol.
 encyclopedie-aeronef-nh90-caiman-tth = L'hélicoptère de transport. Il passe au-dessus des routes infestées, se pose presque partout, y compris sur le pont d'un porte-hélicoptères. Son rotor attire les zombies : la zone de poser doit être tenue.

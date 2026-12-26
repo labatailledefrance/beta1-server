@@ -27,6 +27,8 @@ ecart = 15.0
 # Gabarit au sol (m), canon compris : à vérifier.
 longueur = 7.6
 largeur = 2.5
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 14000.0
 
 # Fret : charge utile en tout-terrain, plateau bâché (m³), chargement au hayon et à bras
 # (t/min) ; à vérifier (D-06).

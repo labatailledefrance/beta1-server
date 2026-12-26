@@ -31,6 +31,8 @@ ecart = 15.0
 # Gabarit au sol (m), lame comprise : à vérifier.
 longueur = 9.6
 largeur = 3.7
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 59000.0
 
 # Grue, treuil et lame : il dégage les épaves et en fait des barricades (B-05). Il vaut autant de bâtisseurs,
 # et brûle tant de litres par heure d'ouvrage.

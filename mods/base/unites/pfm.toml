@@ -23,6 +23,8 @@ portee_bruit = 1000.0
 ecart = 20.0
 longueur = 13.3
 largeur = 2.9
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 28000.0
 
 # Un module, rechargé au treuil (t/min).
 [unite.vehicule.fret]

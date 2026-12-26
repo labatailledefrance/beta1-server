@@ -11,7 +11,7 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, Destination, PhaseVol};
+use beta1_common::protocol::{Consigne, Destination, Largage, PhaseVol};
 use beta1_server::aeronefs::avion::Avion;
 use beta1_server::aeronefs::{Aeronef, MissionFret, OrdreVol, Vol};
 use beta1_server::app::{self, Monde};
@@ -209,7 +209,7 @@ fn largage_a_contre_sens_sur_l_axe() {
     a.world_mut().write_message(OrdreJoueur {
         origine: 0,
         unites: vec![n],
-        consigne: Consigne::Larguer { de, a: fin },
+        consigne: Consigne::Larguer { de, a: fin, quoi: Largage::Fret },
     });
     let mut larguees: Vec<(u32, Pos)> = Vec::new();
     jusqu_a(&mut a, 30_000, |a| {

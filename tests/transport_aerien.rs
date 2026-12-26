@@ -1,0 +1,283 @@
+//! Transport aérien (D-05) : un A400M prend un véhicule et son équipage de passagers par la rampe, et les rend de même ;
+//! ni fret avec, ni véhicule de trop ; ses passagers sautent le long d'un axe, en plusieurs passages s'il est court ; un
+//! ravitailleur fait en vol le plein d'un Rafale. Même hash à 1 et 16 threads.
+
+mod commun;
+
+use std::path::Path;
+
+use bevy::prelude::*;
+
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::{Consigne, Destination, Forme, Largage, Patrouille, PhaseVol};
+use beta1_server::aeronefs::avion::Avion;
+use beta1_server::aeronefs::ravitaillement::EnRavitaillement;
+use beta1_server::aeronefs::{Aeronef, MissionFret, OrdreVol, Reservoir, Soute, Vol};
+use beta1_server::app::{self, Monde};
+use beta1_server::catalogue::{self, Catalogue};
+use beta1_server::determinisme::StateHash;
+use beta1_server::largages::{PlateformesEnVol, Voile};
+use beta1_server::logistique::Depot;
+use beta1_server::unites::{ABord, Mobile, OrdreJoueur, Unite};
+
+/// La tile de la piste : 940 m d'est en ouest, à 60 m au nord du centre.
+const T: TileId = TileId { ix: 146, iy: 6837 };
+const PISTE: ([f32; 2], [f32; 2]) = ([-470.0, 60.0], [470.0, 60.0]);
+
+/// Mod `base` et un mod d'essai : un A400M sur un emplacement au nord de la piste, un groupe de huit fantassins, un VBL
+/// et deux Griffon à côté, un dépôt de carburant et de rations ; `plus` au scénario.
+fn catalogue(plus: &str) -> Catalogue {
+    let d = commun::dossier();
+    std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
+    std::fs::create_dir_all(d.join("essai-transport/scenarios")).unwrap();
+    std::fs::write(
+        d.join("essai-transport/mod.toml"),
+        "id = \"essai-transport\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n",
+    )
+    .unwrap();
+    let s = r#"[scenario]
+graine = 2030
+densite_zombies = 0.0
+type_zombie = "ordinaire"
+zones_peuplees = []
+tiles_actives = [{ zone = "LAMB93", x = [145, 147], y = [6836, 6838] }]
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146500.0
+y = 6837700.0
+membres = ["chef-de-groupe", "fusilier", "fusilier", "mitrailleur", "fusilier", "fusilier", "fusilier", "mitrailleur"]
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146560.0
+y = 6837700.0
+membres = ["vbl", "griffon-vtt", "griffon-vtt"]
+
+[[scenario.depots]]
+zone = "LAMB93"
+x = 146500.0
+y = 6837650.0
+rayon = 80.0
+stocks = { "rations-de-combat" = 500.0, "f-34" = 100000.0 }
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 146500.0
+y = 6837640.0
+type = "emplacement-avion-gros-porteur"
+cap = 180.0
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 146500.0
+y = 6837642.0
+type = "a400m"
+"#;
+    std::fs::write(d.join("essai-transport/scenarios/officiel.toml"), format!("{s}\n{plus}")).unwrap();
+    catalogue::charger(&d, &["base".to_owned(), "essai-transport".to_owned()]).unwrap()
+}
+
+/// Un second emplacement et un Rafale dessus.
+const RAFALE: &str = "[[scenario.constructions]]\nzone = \"LAMB93\"\nx = 146600.0\ny = 6837610.0\n\
+                      type = \"emplacement-avion\"\ncap = 180.0\n\
+                      [[scenario.aeronefs]]\nzone = \"LAMB93\"\nx = 146600.0\ny = 6837612.0\ntype = \"rafale-c\"\n";
+
+fn monde_de(c: Catalogue, threads: usize) -> App {
+    let d = commun::dossier();
+    let toutes: Vec<TileId> = (144..=149).flat_map(|ix| (6836..=6838).map(move |iy| TileId { ix, iy })).collect();
+    commun::publication_de(&d, &[&toutes], |t| {
+        if t == T { commun::tile_pistes(t, &[PISTE]) } else { commun::tile_essai(t) }
+    });
+    let p = std::sync::Arc::new(beta1_server::tiles::Publication::ouvrir(&d, 4).unwrap());
+    let mut a = app::app(Monde::new(c, Some(p), "officiel").unwrap(), threads, false);
+    app::avancer_de(&mut a, 40);
+    a
+}
+
+fn jusqu_a(a: &mut App, max: u64, quoi: &str, mut f: impl FnMut(&mut App) -> bool) -> u64 {
+    for k in 0..max {
+        if f(a) {
+            return k;
+        }
+        app::avancer_de(a, 1);
+    }
+    panic!("{quoi} : jamais en {max} ticks");
+}
+
+fn ordonner(a: &mut App, unites: Vec<u32>, consigne: Consigne) {
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne });
+}
+
+/// Un aéronef de ce type : numéro, vol, réservoir, soute, ordre.
+fn aeronef(a: &mut App, genre: &str) -> (u32, Vol, f32, Soute, OrdreVol) {
+    let id = a.world().resource::<Catalogue>().id_aeronef(genre).unwrap();
+    let mut q = a.world_mut().query::<(&Aeronef, &Vol, &Reservoir, &Soute, &OrdreVol)>();
+    let (x, v, r, s, o) = q.iter(a.world()).find(|x| x.0.genre == id).unwrap();
+    (x.numero, *v, r.0, s.clone(), *o)
+}
+
+/// Numéros des unités de ce type, à pied ou non, triés.
+fn unites(a: &mut App, genre: Option<&str>) -> Vec<u32> {
+    let c = a.world().resource::<Catalogue>().clone();
+    let mut q = a.world_mut().query::<&Unite>();
+    let mut v: Vec<u32> = q
+        .iter(a.world())
+        .filter(|u| match genre {
+            Some(g) => c.id_unite(g) == Some(u.genre),
+            None => !c.est_vehicule(u.genre),
+        })
+        .map(|u| u.numero)
+        .collect();
+    v.sort_unstable();
+    v
+}
+
+/// À bord de quoi est cette unité.
+fn porteur(a: &mut App, n: u32) -> Option<u32> {
+    let mut q = a.world_mut().query::<(&Unite, &ABord)>();
+    q.iter(a.world()).find(|(u, _)| u.numero == n).map(|(_, b)| b.vehicule)
+}
+
+fn position(a: &mut App, n: u32) -> Option<Pos> {
+    let mut q = a.world_mut().query::<(&Unite, &Mobile)>();
+    q.iter(a.world()).find(|(u, _)| u.numero == n).map(|(_, m)| m.pos)
+}
+
+#[test]
+fn un_vehicule_monte_par_la_rampe_avec_ceux_qu_il_porte() {
+    let mut a = monde_de(catalogue(""), 1);
+    let (avion, vol, ..) = aeronef(&mut a, "a400m");
+    let griffons = unites(&mut a, Some("griffon-vtt"));
+    let vbl = unites(&mut a, Some("vbl"))[0];
+    let fantassins = unites(&mut a, None);
+    // Un fantassin monte dans le premier Griffon, puis les deux Griffon et le VBL vont à l'avion.
+    ordonner(&mut a, vec![fantassins[0]], Consigne::Embarquer { vehicule: griffons[0] });
+    jusqu_a(&mut a, 4000, "à bord du Griffon", |a| porteur(a, fantassins[0]) == Some(griffons[0]));
+    ordonner(&mut a, [vec![vbl], griffons.clone()].concat(), Consigne::Embarquer { vehicule: avion });
+    jusqu_a(&mut a, 8000, "un Griffon et le VBL en soute", |a| aeronef(a, "a400m").3.vehicules.len() == 2);
+    app::avancer_de(&mut a, 1000);
+    let soute = aeronef(&mut a, "a400m").3;
+    assert_eq!(soute.vehicules.len(), 2, "deux Griffon pèsent trop : {soute:?}");
+    let dedans = soute.vehicules.iter().map(|v| v.0).find(|&n| n != vbl).unwrap();
+    assert_eq!([porteur(&mut a, dedans), porteur(&mut a, vbl)], [Some(avion); 2]);
+    assert_eq!(porteur(&mut a, fantassins[0]), Some(griffons[0]), "il reste dans son Griffon");
+    // Ils prennent 11,6 m des 17,7 du plancher : il reste des places à pied.
+    ordonner(&mut a, fantassins[1..].to_vec(), Consigne::Embarquer { vehicule: avion });
+    jusqu_a(&mut a, 4000, "les sept autres à bord", |a| aeronef(a, "a400m").3.a_pied.len() == 7);
+    // Pas de fret avec un véhicule.
+    let mut q = a.world_mut().query::<&Depot>();
+    let depot = q.iter(a.world()).next().unwrap().numero;
+    let rations = a.world().resource::<Catalogue>().id_ressource("rations-de-combat").unwrap().0;
+    let charger =
+        Consigne::Charger { depot, ressource: rations, quantite: 200.0, vers: Destination::ABord, navette: false };
+    ordonner(&mut a, vec![avion], charger);
+    app::avancer_de(&mut a, 40);
+    let mut q = a.world_mut().query::<&MissionFret>();
+    assert!(q.iter(a.world()).all(|m| m.0.is_none()), "refusé");
+    // Tout le monde descend : le Griffon derrière la queue, les autres au flanc.
+    ordonner(&mut a, vec![avion], Consigne::Debarquer);
+    jusqu_a(&mut a, 20, "la soute vide", |a| aeronef(a, "a400m").3.nombre() == 0);
+    app::avancer_de(&mut a, 1);
+    let p = position(&mut a, dedans).expect("le Griffon est au sol");
+    let derriere = vol.pos.vector_to(p);
+    let recul = -(derriere[0] * vol.cap.cos() + derriere[1] * vol.cap.sin());
+    assert!((20.0..80.0).contains(&recul), "à {recul} m derrière l'avion");
+    assert!(fantassins[1..].iter().all(|&n| position(&mut a, n).is_some()));
+}
+
+/// L'axe du saut : d'ouest en est, à l'est de la piste, sur 500 m.
+fn axe() -> (Pos, Pos) {
+    (
+        Pos { tile: TileId { ix: 148, iy: 6837 }, local: [-300.0, 250.0] },
+        Pos { tile: TileId { ix: 148, iy: 6837 }, local: [200.0, 250.0] },
+    )
+}
+
+/// Le groupe à bord, l'avion part larguer ; rend l'avion et le groupe.
+fn part_larguer(a: &mut App) -> (u32, Vec<u32>) {
+    let (avion, ..) = aeronef(a, "a400m");
+    let groupe = unites(a, None);
+    ordonner(a, groupe.clone(), Consigne::Embarquer { vehicule: avion });
+    jusqu_a(a, 4000, "le groupe à bord", |a| aeronef(a, "a400m").3.a_pied.len() == 8);
+    let (de, fin) = axe();
+    ordonner(a, vec![avion], Consigne::Larguer { de, a: fin, quoi: Largage::Passagers });
+    (avion, groupe)
+}
+
+#[test]
+fn les_passagers_sautent_le_long_de_l_axe_et_reprennent_pied() {
+    let mut a = monde_de(catalogue(""), 1);
+    let (_, groupe) = part_larguer(&mut a);
+    let mut sauts: Vec<(u32, u32, Pos)> = Vec::new();
+    jusqu_a(&mut a, 40_000, "huit sauts", |a| {
+        for p in &a.world().resource::<PlateformesEnVol>().0 {
+            if let Voile::Parachutiste(unite) = p.charge
+                && !sauts.iter().any(|s| s.0 == unite)
+            {
+                sauts.push((unite, p.numero, p.de));
+            }
+        }
+        sauts.len() == groupe.len()
+    });
+    // Un tous les 25 m, sur l'axe ; à bord de son parachute, plus de l'avion.
+    let (de, fin) = axe();
+    for (k, &(unite, parachute, p)) in sauts.iter().enumerate() {
+        let v = de.vector_to(p);
+        assert!((v[0] - 25.0 * k as f32).abs() < 15.0 && v[1].abs() < 150.0, "saut {k} en {v:?}");
+        assert!(porteur(&mut a, unite).is_none_or(|x| x == parachute));
+    }
+    assert!(de.distance(fin) > 200.0);
+    assert_eq!(aeronef(&mut a, "a400m").3.nombre(), 0);
+    // 300 m à 6 m/s : au sol en cinquante secondes, tous.
+    jusqu_a(&mut a, 1200, "tous au sol", |a| groupe.iter().all(|&n| position(a, n).is_some()));
+    for &(unite, _, p) in &sauts {
+        let d = position(&mut a, unite).unwrap().distance(p);
+        assert!(d < 150.0, "à {d} m du saut");
+    }
+    // L'avion rentre se poser.
+    jusqu_a(&mut a, 40_000, "l'avion posé", |a| aeronef(a, "a400m").1.phase == PhaseVol::Pose);
+}
+
+#[test]
+fn un_ravitailleur_fait_le_plein_d_un_rafale_en_vol() {
+    let mut a = monde_de(catalogue(RAFALE), 1);
+    let (avion, ..) = aeronef(&mut a, "a400m");
+    let (rafale, ..) = aeronef(&mut a, "rafale-c");
+    let circuit = |rayon| {
+        let centre = Pos { tile: TileId { ix: 148, iy: 6850 }, local: [0.0, 0.0] };
+        Consigne::Patrouiller(Patrouille { centre, rayon, axe: 0, forme: Forme::Cercle })
+    };
+    ordonner(&mut a, vec![avion], circuit(8000));
+    jusqu_a(&mut a, 30_000, "l'A400M en croisière", |a| aeronef(a, "a400m").1.phase == PhaseVol::Croisiere);
+    ordonner(&mut a, vec![rafale], circuit(12_000));
+    jusqu_a(&mut a, 30_000, "le Rafale en croisière", |a| aeronef(a, "rafale-c").1.phase == PhaseVol::Croisiere);
+    // Il lui reste un tiers du réservoir : au-dessus de sa réserve, sous le seuil où il se ravitaille.
+    let plein = a.world().resource::<Catalogue>().aeronefs().iter().find(|t| t.id == "rafale-c").unwrap().reservoir;
+    let mut q = a.world_mut().query::<(&Aeronef, &mut Reservoir)>();
+    q.iter_mut(a.world_mut()).filter(|x| x.0.numero == rafale).for_each(|(_, mut r)| r.0 = plein * 0.35);
+    let avant = aeronef(&mut a, "a400m").2;
+    jusqu_a(&mut a, 20_000, "au contact", |a| {
+        a.world().resource::<EnRavitaillement>().0.get(&rafale).is_some_and(|x| x.contact)
+    });
+    jusqu_a(&mut a, 12_000, "le plein fait", |a| a.world().resource::<EnRavitaillement>().0.is_empty());
+    let r = aeronef(&mut a, "rafale-c").2;
+    assert!(r >= plein * 0.97, "il s'arrête à {r} L sur {plein}");
+    let donne = avant - aeronef(&mut a, "a400m").2;
+    assert!(donne > plein * 0.6, "l'A400M a donné {donne} L");
+    // Il reprend sa patrouille : son ordre n'a pas bougé.
+    assert!(matches!(aeronef(&mut a, "rafale-c").4, OrdreVol::Patrouiller { .. }));
+    let mut q = a.world_mut().query::<(&Aeronef, &Avion)>();
+    assert!(q.iter(a.world()).all(|(_, av)| av.vitesse > 50.0));
+}
+
+#[test]
+fn deterministe_a_1_et_16_threads() {
+    let hash = |threads| {
+        let mut a = monde_de(catalogue(""), threads);
+        part_larguer(&mut a);
+        app::avancer_de(&mut a, 12_000);
+        a.world().resource::<StateHash>().0
+    };
+    assert_eq!(hash(1), hash(16));
+}

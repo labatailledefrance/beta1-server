@@ -20,6 +20,8 @@ consommation = 3800.0
 debit_plein = 800.0
 portee_bruit = 8000.0
 modele = "rafale-c"
+# Perche de ravitaillement en vol.
+perche = true
 
 [aeronef.voilure_fixe]
 # Rotation et approche.

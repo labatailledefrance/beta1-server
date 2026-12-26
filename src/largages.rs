@@ -1,4 +1,4 @@
-//! Largage de fret (D-05) : plateformes de largage lourd sous voile.
+//! Largages (D-05) : plateformes de largage lourd et parachutistes sous voile.
 //!
 //! Un avion qui en est capable (`largage` au catalogue) suit l'axe de l'ordre `Larguer` et y
 //! largue sa cargaison en plateformes ([`PlateformeLarguee`], phase Mouvement), une ressource
@@ -12,18 +12,25 @@
 //! la plateforme ([`crate::constructions`]), qui ferme le passage de son emprise sans couper
 //! la vue (elle est plus basse que l'œil) ; vidée, le dépôt disparaît et la plateforme reste,
 //! un décor. En mer, sur l'estran couvert ou sur un bâtiment : perdue.
+//!
+//! Un **parachutiste** ([`Saute`]) descend de même : l'unité est à bord de son parachute, dont elle porte le numéro
+//! ([`Transborde`]), jusqu'au sol, où elle reprend pied à la case praticable la plus proche ; au-dessus d'un toit, elle
+//! glisse à côté. En mer, elle est perdue.
 
 use bevy::prelude::*;
 
 use beta1_common::geo::Pos;
-use beta1_common::protocol::PlateformeVue;
+use beta1_common::protocol::{PlateformeVue, SousVoile};
 use beta1_common::rng::{hash3, uniform};
 
+use crate::aeronefs::{Debarque, Perdue};
 use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{IdConstruction, IdRessource};
 use crate::etat::Inscrire;
 use crate::meteo::{Horloge, Meteo};
-use crate::tiles::terrain::{P_BATI, P_EAU, P_PIETON};
+use crate::navires::Transborde;
+use crate::quais::MiseATerre;
+use crate::tiles::terrain::{P_BATI, P_EAU, P_PIETON, places_a_pied};
 use crate::tiles::{ActiverTile, PERIODE_DEMANDE, TileActive, TilesActives};
 use crate::unites::ProchaineUnite;
 
@@ -53,6 +60,21 @@ pub struct PlateformeLarguee {
     pub rang: u16,
 }
 
+/// Une unité saute en parachute d'un avion (phase Mouvement).
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Saute {
+    /// Numéro de l'unité.
+    pub unite: u32,
+    /// Point du saut, au sol sous l'avion.
+    pub de: Pos,
+    /// Hauteur du saut (m).
+    pub hauteur: f32,
+    /// Cap de l'avion (rad).
+    pub cap: f32,
+    /// Vitesse de descente (m/s).
+    pub descente: f32,
+}
+
 /// Une plateforme arrivée au sol, à poser (phase Logistique) : dépôt et construction.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct PlateformeAuSol {
@@ -68,7 +90,23 @@ pub struct PlateformeAuSol {
     pub plateforme: IdConstruction,
 }
 
-/// Une plateforme sous voile.
+/// Ce qui descend sous voile.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Voile {
+    /// Une plateforme chargée.
+    Fret {
+        /// Ressource.
+        ressource: IdRessource,
+        /// Quantité.
+        quantite: f32,
+        /// Construction posée à l'arrivée.
+        plateforme: IdConstruction,
+    },
+    /// Cette unité, par son numéro.
+    Parachutiste(u32),
+}
+
+/// Une plateforme ou un parachutiste sous voile.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlateformeEnVol {
     /// Numéro, dans la suite des unités : le client la voit.
@@ -85,12 +123,8 @@ pub struct PlateformeEnVol {
     pub hauteur: f32,
     /// Cap au sol, en 1/256 de tour.
     pub cap: u8,
-    /// Ressource.
-    pub ressource: IdRessource,
-    /// Quantité.
-    pub quantite: f32,
-    /// Construction posée à l'arrivée.
-    pub plateforme: IdConstruction,
+    /// Ce qui descend.
+    pub charge: Voile,
 }
 
 impl PlateformeEnVol {
@@ -111,12 +145,15 @@ impl PlateformeEnVol {
             pos,
             hauteur: (h * 10.0).round().clamp(0.0, f32::from(u16::MAX)) as u16,
             cap: self.cap,
-            ressource: self.ressource.0,
+            charge: match self.charge {
+                Voile::Fret { ressource, .. } => SousVoile::Fret(ressource.0),
+                Voile::Parachutiste(unite) => SousVoile::Parachutiste(unite),
+            },
         }
     }
 }
 
-/// Plateformes sous voile, triées par (tick d'arrivée, numéro).
+/// Plateformes et parachutistes sous voile, triés par (tick d'arrivée, numéro).
 #[derive(Resource, Debug, Clone, Default)]
 pub struct PlateformesEnVol(pub Vec<PlateformeEnVol>);
 
@@ -132,6 +169,7 @@ impl Plugin for LargagesPlugin {
         app.inscrire_ressource::<PlateformesEnVol>("largages");
         app.add_message::<PlateformeLarguee>()
             .add_message::<PlateformeAuSol>()
+            .add_message::<Saute>()
             .init_resource::<PlateformesEnVol>()
             .add_systems(
                 FixedUpdate,
@@ -145,25 +183,52 @@ impl Plugin for LargagesPlugin {
     }
 }
 
-/// Met sous voile les plateformes larguées : point et tick d'arrivée fixés au largage.
+/// Un largage à ouvrir : de quoi fixer où et quand il touche le sol.
+struct Ouverture {
+    de: Pos,
+    hauteur: f32,
+    descente: f32,
+    cap: f32,
+    /// De quoi disperser les largages d'un même tick.
+    graine: (u64, u64),
+    charge: Voile,
+}
+
+/// Met sous voile les plateformes larguées et les parachutistes : point et tick d'arrivée fixés au largage.
 #[allow(clippy::too_many_arguments)]
 fn ouvrir(
     tick: Res<Tick>,
     scenario: Res<ScenarioEnCours>,
-    horloge: Res<Horloge>,
-    meteo: Res<Meteo>,
-    mut lues: MessageReader<PlateformeLarguee>,
+    (horloge, meteo): (Res<Horloge>, Res<Meteo>),
+    (mut plateformes, mut sauts): (MessageReader<PlateformeLarguee>, MessageReader<Saute>),
     mut en_vol: ResMut<PlateformesEnVol>,
     mut prochain: ResMut<ProchaineUnite>,
     mut activer: MessageWriter<ActiverTile>,
+    mut transbordes: MessageWriter<Transborde>,
 ) {
+    let fret = plateformes.read().map(|l| Ouverture {
+        de: l.de,
+        hauteur: l.hauteur,
+        descente: l.descente,
+        cap: l.cap,
+        graine: (u64::from(l.aeronef), u64::from(l.rang)),
+        charge: Voile::Fret { ressource: l.ressource, quantite: l.quantite, plateforme: l.plateforme },
+    });
+    let sauts = sauts.read().map(|s| Ouverture {
+        de: s.de,
+        hauteur: s.hauteur,
+        descente: s.descente,
+        cap: s.cap,
+        graine: (u64::from(s.unite), u64::MAX),
+        charge: Voile::Parachutiste(s.unite),
+    });
+    let nouvelles: Vec<Ouverture> = fret.chain(sauts).collect();
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let heure = horloge.heure(tick.0);
-    let mut nouvelles = false;
-    for l in lues.read() {
+    for l in &nouvelles {
         let duree = (l.hauteur / l.descente.max(0.1)).max(DT);
         let vent = meteo.au_point(l.de, heure).vent_ms();
-        let id = hash3(graine ^ tick.0, u64::from(l.aeronef), u64::from(l.rang));
+        let id = hash3(graine ^ tick.0, l.graine.0, l.graine.1);
         let angle = uniform(id) * std::f32::consts::TAU;
         let ecart = DISPERSION * uniform(hash3(id, 1, 0)).sqrt();
         let pos = l.de.offset([vent[0] * duree + ecart * angle.cos(), vent[1] * duree + ecart * angle.sin()]);
@@ -171,10 +236,10 @@ fn ouvrir(
         activer.write(ActiverTile(pos.normalized().tile));
         let numero = prochain.0;
         prochain.0 += 1;
-        info!(
-            "plateforme {numero} larguée par l'avion {} : {:.0} de la ressource {}, au sol dans {:.0} s",
-            l.aeronef, l.quantite, l.ressource.0, duree
-        );
+        info!("{numero} sous voile : {:?}, au sol dans {duree:.0} s", l.charge);
+        if let Voile::Parachutiste(unite) = l.charge {
+            transbordes.write(Transborde { unite, navire: numero });
+        }
         en_vol.0.push(PlateformeEnVol {
             numero,
             largage: tick.0,
@@ -183,70 +248,91 @@ fn ouvrir(
             pos: pos.normalized(),
             hauteur: l.hauteur,
             cap: beta1_common::protocol::cap_octet(l.cap),
-            ressource: l.ressource,
-            quantite: l.quantite,
-            plateforme: l.plateforme,
+            charge: l.charge,
         });
-        nouvelles = true;
     }
-    if nouvelles {
+    if !nouvelles.is_empty() {
         en_vol.0.sort_unstable_by_key(|p| (p.arrivee, p.numero));
     }
-    // Les tiles où les plateformes descendent restent demandées jusqu'à leur arrivée (A-01).
+    // Les tiles où ils descendent restent demandées jusqu'à leur arrivée (A-01).
     if tick.0.is_multiple_of(PERIODE_DEMANDE) {
         let voulues: std::collections::BTreeSet<_> = en_vol.0.iter().map(|p| p.pos.tile).collect();
         activer.write_batch(voulues.into_iter().map(ActiverTile));
     }
 }
 
-/// Plateformes arrivées : posées sur la terre où l'on marche, perdues en mer ou sur un bâtiment.
+/// Arrivée au sol : une plateforme est posée sur la terre où l'on marche, perdue en mer ou sur un bâtiment ; un
+/// parachutiste reprend pied à la case la plus proche où l'on marche, perdu en mer.
 fn arriver(
     tick: Res<Tick>,
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
     mut en_vol: ResMut<PlateformesEnVol>,
     mut au_sol: MessageWriter<PlateformeAuSol>,
+    (mut debarques, mut a_terre, mut perdues): (
+        MessageWriter<Debarque>,
+        MessageWriter<MiseATerre>,
+        MessageWriter<Perdue>,
+    ),
 ) {
     let n = en_vol.0.iter().take_while(|p| p.arrivee <= tick.0).count();
     if n == 0 {
         return;
     }
     for p in en_vol.0.drain(..n) {
-        let passage = actives
-            .0
-            .get(&p.pos.tile)
-            .and_then(|&e| tiles.get(e).ok())
-            .and_then(|t| crate::tiles::terrain::case(p.pos.local).and_then(|k| t.terrain.passage.get(k).copied()));
-        match passage {
-            Some(x) if x & P_PIETON != 0 && x & (P_EAU | P_BATI) == 0 => {
+        let terrain = actives.0.get(&p.pos.tile).and_then(|&e| tiles.get(e).ok()).map(|t| &t.terrain);
+        let passage = terrain.zip(crate::tiles::terrain::case(p.pos.local));
+        let passage = passage.and_then(|(t, k)| t.passage.get(k).copied());
+        let praticable = passage.is_some_and(|x| x & P_PIETON != 0 && x & (P_EAU | P_BATI) == 0);
+        match p.charge {
+            Voile::Fret { ressource, quantite, plateforme } if praticable => {
                 info!("plateforme {} au sol", p.numero);
-                au_sol.write(PlateformeAuSol {
-                    pos: p.pos,
-                    cap: p.cap,
-                    ressource: p.ressource,
-                    quantite: p.quantite,
-                    plateforme: p.plateforme,
-                });
+                au_sol.write(PlateformeAuSol { pos: p.pos, cap: p.cap, ressource, quantite, plateforme });
             }
-            Some(_) => info!("plateforme {} perdue (mer, estran couvert ou bâtiment)", p.numero),
-            None => info!("plateforme {} perdue (hors des tiles actives)", p.numero),
+            Voile::Fret { .. } => info!("plateforme {} perdue (mer, bâtiment ou tile inactive)", p.numero),
+            Voile::Parachutiste(unite) => match terrain.filter(|_| passage.is_some_and(|x| x & P_EAU == 0)) {
+                Some(t) => {
+                    let pos = places_a_pied(t, p.pos, 1).first().copied().unwrap_or(p.pos);
+                    debarques.write(Debarque { unite, pos });
+                    a_terre.write(MiseATerre { unite });
+                }
+                None => {
+                    info!("parachutiste {unite} perdu en mer");
+                    perdues.write(Perdue { unite });
+                }
+            },
         }
     }
 }
 
 crate::etat::format::sauver_newtype!(PlateformesEnVol);
-crate::etat::format::sauver_struct!(PlateformeEnVol {
-    numero,
-    largage,
-    arrivee,
-    de,
-    pos,
-    hauteur,
-    cap,
-    ressource,
-    quantite,
-    plateforme
-});
+crate::etat::format::sauver_struct!(PlateformeEnVol { numero, largage, arrivee, de, pos, hauteur, cap, charge });
+
+impl crate::etat::format::Sauver for Voile {
+    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
+        match self {
+            Voile::Fret { ressource, quantite, plateforme } => {
+                w.u8(0);
+                (*ressource, *quantite, *plateforme).ecrire(w);
+            }
+            Voile::Parachutiste(unite) => {
+                w.u8(1);
+                unite.ecrire(w);
+            }
+        }
+    }
+    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
+        use crate::etat::format::Sauver;
+        Ok(match r.u8()? {
+            0 => {
+                let (ressource, quantite, plateforme) = Sauver::lire(r)?;
+                Voile::Fret { ressource, quantite, plateforme }
+            }
+            1 => Voile::Parachutiste(Sauver::lire(r)?),
+            _ => return Err(beta1_common::codec::Invalid),
+        })
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -264,9 +350,7 @@ mod tests {
             pos: de.offset([30.0, -40.0]),
             hauteur: 300.0,
             cap: 0,
-            ressource: IdRessource(1),
-            quantite: 800.0,
-            plateforme: IdConstruction(0),
+            charge: Voile::Fret { ressource: IdRessource(1), quantite: 800.0, plateforme: IdConstruction(0) },
         };
         let (q, h) = p.position(100);
         assert!(q.distance(de) < 0.01 && (h - 300.0).abs() < 0.01);

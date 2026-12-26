@@ -38,15 +38,23 @@
 //! ([`crate::unites::Feu`], écrit par le combat) : en vol stationnaire ou en patrouille, il
 //! active les tiles qu'il survole, pour y trouver des cibles. Celui qui porte des roquettes ou des
 //! missiles les tire sur ordre, le long d'un axe ([`passe`]).
+//!
+//! Un **avion de transport** prend des véhicules en soute ([`soute`]), porte du fret (mission,
+//! [`navette`]) et le largue, ou fait sauter ses passagers ([`saut`]) ; un ravitailleur donne du
+//! carburant en vol ([`ravitaillement`]).
 
 pub mod avion;
 mod axe;
 mod ecopage;
+mod fret;
 pub mod navette;
 pub mod passe;
 pub mod pistes;
 pub mod pont;
+pub mod ravitaillement;
 mod repli;
+pub mod saut;
+pub mod soute;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -54,24 +62,26 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, Destination, Patrouille, PhaseVol};
+use beta1_common::protocol::{Consigne, Largage, Patrouille, PhaseVol};
 use beta1_common::tile::sections::GRID;
 
 use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{AeronefInitial, Catalogue, Gabarit, IdAeronef, TypeAeronef, TypeBombe};
 use crate::constructions::{Construction, ConstructionsEnAttente};
 use crate::etat::Inscrire;
-use crate::logistique::{Cargaison, Demande, Demandeur, Depot, EtapeFinie, Livraison, Rendu, Repris, Service};
-use crate::navires::{Nage, Navire, Transborde};
-use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case, places_a_pied};
+use crate::logistique::{Cargaison, Demande, Demandeur, Depot, Livraison, Rendu, Repris, Service};
+use crate::navires::{Nage, Navire};
+use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case};
 use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives, autour};
-use crate::unites::{
-    ABord, Deploiement, Etape, Feu, Mobile, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Unite, anneau,
-};
+use crate::unites::{Deploiement, Feu, OrdreJoueur, ProchaineUnite, ReceptionOrdres, anneau};
 use avion::Avion;
-use navette::{EtapeRotation, NavetteLargage, Rotation};
+pub use fret::{Mission, MissionFret};
+use navette::NavetteLargage;
 use passe::Passe;
 use pont::{Appontage, SurPont, ponts};
+use ravitaillement::EnRavitaillement;
+use saut::Sauteurs;
+pub use soute::Soute;
 
 /// Période de l'activation des tiles par la reconnaissance d'un drone (ticks) : 1 s.
 const RECONNAISSANCE: u64 = crate::app::secondes(1);
@@ -87,8 +97,6 @@ const DEJA_LA: f32 = 30.0;
 const ARRIVEE: f32 = 0.5;
 /// Au-delà de cette distance de l'aéronef, une unité ne peut pas monter à bord (m).
 pub const PORTEE_EMBARQUEMENT: f32 = 15.0;
-/// Écart des places de débarquement au centre de l'aéronef, sur son flanc gauche (m).
-const FLANC: f32 = 14.0;
 /// Période du bruit du rotor et des demandes de plein (ticks) : 1 s.
 pub(crate) const PERIODE: u64 = crate::app::secondes(1);
 /// Vitesse de descente en panne sèche, en multiple de la vitesse verticale (autorotation).
@@ -149,10 +157,6 @@ impl Vol {
 /// Carburant à bord (L).
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct Reservoir(pub f32);
-
-/// Passagers à bord, dans l'ordre d'embarquement.
-#[derive(Component, Debug, Clone, PartialEq, Default)]
-pub struct Soute(pub Vec<u32>);
 
 /// Armement à bord : `nombre` bombes de son chargement `chargement` (`TypeAeronef::chargements`) ;
 /// `voulu` : celui que le joueur a choisi (ordre `Armer`), pris posé, à portée d'un dépôt.
@@ -232,45 +236,17 @@ pub enum OrdreVol {
         /// Dernier point visé.
         a: Pos,
     },
-    /// Larguer toute sa cargaison en plateformes sous voile le long de l'axe de `de` à `a`,
-    /// puis rentrer (avions qui en sont capables, [`crate::largages`]).
+    /// Larguer toute sa cargaison en plateformes sous voile, ou ses passagers en parachute, le long de
+    /// l'axe de `de` à `a`, puis rentrer (avions qui en sont capables, [`crate::largages`]).
     Larguer {
         /// Début de l'axe.
         de: Pos,
         /// Fin de l'axe.
         a: Pos,
+        /// Sa cargaison, ou ses passagers ([`saut`]).
+        quoi: Largage,
     },
 }
-
-/// Mission de fret d'un avion de transport (ordre `Charger`, D-03) : se poser près du dépôt
-/// A, y charger, se poser près de la destination, y décharger, puis tenir. Le vol passe par
-/// [`OrdreVol::Poser`] ; la manutention est à la logistique, qui annonce la fin du
-/// chargement et du déchargement ([`EtapeFinie`]). `None` : pas de mission.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
-pub struct MissionFret(pub Option<Mission>);
-
-/// Une mission de fret en cours.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Mission {
-    /// Dépôt où charger.
-    pub depot: u32,
-    /// Ressource.
-    pub ressource: IdRessource,
-    /// Quantité voulue ; 0 : autant qu'il peut.
-    pub quantite: f32,
-    /// Où décharger : un dépôt, un point ou une unité (auprès d'elle, comme en un point).
-    pub vers: Destination,
-    /// Étape.
-    pub etape: Etape,
-    /// Point où se poser pour l'étape en cours : le dépôt, puis la destination.
-    pub but: Pos,
-    /// Il a quitté le sol pendant ce vol : garé ensuite, il est arrivé.
-    pub parti: bool,
-    /// Tick de l'ordre : une étape finie d'un ordre remplacé depuis ne compte pas.
-    pub depuis: u64,
-}
-
-crate::etat::format::sauver_struct!(Mission { depot, ressource, quantite, vers, etape, but, parti, depuis });
 
 /// Une unité au sol, arrivée près d'un aéronef, demande à monter à bord (phase Decision).
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
@@ -354,9 +330,12 @@ impl Plugin for AeronefsPlugin {
             .inscrire_composant::<Aeronef, navette::NavetteLargage>("aeronefs.navette")
             .inscrire_composant::<Aeronef, Passe>("aeronefs.passe")
             .inscrire_composant::<Aeronef, Feu>("aeronefs.feu")
-            .inscrire_ressource::<AeronefsEnAttente>("aeronefs.attente");
+            .inscrire_ressource::<AeronefsEnAttente>("aeronefs.attente")
+            .inscrire_ressource::<EnRavitaillement>("aeronefs.ravitaillement");
         app.insert_resource(AeronefsEnAttente(attente))
             .init_resource::<ecopage::Recherches>()
+            .init_resource::<EnRavitaillement>()
+            .init_resource::<Sauteurs>()
             .add_message::<DemandeEmbarquement>()
             .add_message::<Embarque>()
             .add_message::<Debarque>()
@@ -382,24 +361,39 @@ impl Plugin for AeronefsPlugin {
             .add_systems(
                 FixedUpdate,
                 (
-                    avancer_fret,
+                    fret::avancer,
                     navette::enchainer,
                     decider,
                     pistes::suivre,
                     avion::controler,
                     ecopage::chercher,
+                    saut::relever,
                     avion::decider,
+                    ravitaillement::rejoindre,
                     reconnaitre,
                 )
                     .chain()
                     .in_set(Phase::Decision)
                     .in_set(Pilotage),
             )
-            .add_systems(FixedUpdate, (voler, passe::tirer, avion::voler).chain().in_set(Phase::Mouvement).in_set(Vols))
+            .add_systems(
+                FixedUpdate,
+                (voler, passe::tirer, avion::voler, ravitaillement::remplir)
+                    .chain()
+                    .in_set(Phase::Mouvement)
+                    .in_set(Vols),
+            )
             .add_systems(FixedUpdate, pont::suivre.in_set(Phase::Mouvement).after(crate::navires::Navigation))
             .add_systems(
                 FixedUpdate,
-                (embarquer, debarquer, debarquer_un, demander_plein, changer_chargement, demander_bombes)
+                (
+                    soute::embarquer,
+                    soute::debarquer,
+                    soute::debarquer_un,
+                    demander_plein,
+                    changer_chargement,
+                    demander_bombes,
+                )
                     .chain()
                     .in_set(Phase::Logistique)
                     .in_set(SoutesAeronefs)
@@ -428,7 +422,7 @@ pub(crate) fn tiles_demandees(v: &Vol, o: &OrdreVol, pont: bool, arme: bool, vou
     }
     match *o {
         OrdreVol::Poser { but } => voulues.extend(autour(but.tile)),
-        OrdreVol::Frapper { de, a } | OrdreVol::Larguer { de, a } => {
+        OrdreVol::Frapper { de, a } | OrdreVol::Larguer { de, a, .. } => {
             let d = de.vector_to(a);
             let n = (de.distance(a) / 500.0).ceil().max(1.0) as u32;
             for k in 0..=n {
@@ -665,8 +659,9 @@ fn appliquer_ordres(
         &mut OrdreVol,
         &mut MissionFret,
         &mut NavetteLargage,
-        Option<&crate::logistique::Cargaison>,
+        Option<&Cargaison>,
         &mut Emport,
+        &Soute,
     )>,
 ) {
     let ordres: Vec<&OrdreJoueur> = lus.read().collect();
@@ -680,7 +675,7 @@ fn appliquer_ordres(
         let concernes: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
         let n = concernes.len().max(1) as f32;
         for (rang, k) in concernes.into_iter().enumerate() {
-            let (a, vol, ordre, mission, navette, cargaison, emport) = &mut liste[k];
+            let (a, vol, ordre, mission, navette, cargaison, emport, soute) = &mut liste[k];
             // Armement : le chargement choisi, pris posé (le reste de l'ordre en cours demeure).
             if let Consigne::Armer { chargement } = o.consigne {
                 let existe = catalogue.aeronef(a.genre).is_some_and(|t| usize::from(chargement) < t.chargements.len());
@@ -692,56 +687,14 @@ fn appliquer_ordres(
             let bombardier = catalogue.aeronef(a.genre).is_some_and(|t| !t.chargements.is_empty());
             // Une arme nucléaire ne part que sur un vote acquis ([`autoriser_frappes`]).
             let nucleaire = porte_du_nucleaire(&catalogue, a, emport);
-            // Largage : un avion qui en est capable.
-            let largueur = catalogue.aeronef(a.genre).is_some_and(|t| t.largage.is_some() && t.voilure_fixe.is_some());
-            let transport = catalogue.aeronef(a.genre).is_some_and(|t| t.fret.is_some());
-            // Fret (avion de transport) : se poser au dépôt, puis le reste par étapes ([`avancer_fret`]).
-            let au_sol = |n: u32| depots.iter().find(|d| d.numero == n && d.navire.is_none());
-            if let Consigne::Charger { depot, ressource, quantite, vers, .. } = o.consigne
-                && transport
-            {
-                let ressource = IdRessource(ressource);
-                let (Some(d), Some(_)) = (au_sol(depot), catalogue.ressource(ressource)) else { continue };
-                let m = Mission {
-                    depot,
-                    ressource,
-                    quantite,
-                    vers,
-                    etape: Etape::VersA,
-                    but: d.pos,
-                    parti: false,
-                    depuis: tick.0,
-                };
-                mission.0 = Some(m);
-                navette.0 = None;
-                **ordre = OrdreVol::Poser { but: d.pos };
-                continue;
-            }
-            // Navette de largage (ordre permanent) : le reste par étapes ([`navette::enchainer`]).
-            // Déjà chargé, et pas au dépôt, il commence par larguer.
-            if let Consigne::NavetteLargage { depot, ref ressources, de, a: fin } = o.consigne {
-                let connues = ressources.iter().all(|&r| catalogue.ressource(IdRessource(r)).is_some());
-                let Some(d) = au_sol(depot).filter(|_| largueur && connues) else { continue };
-                let plein = cargaison.is_some_and(|c| c.lots.iter().any(|(_, q)| *q > crate::logistique::VIDE));
-                let charge = plein && vol.pos.distance(d.pos) > d.rayon;
-                // Envoyés ensemble, chacun commence où finit le chargement du précédent.
-                let places = catalogue
-                    .aeronef(a.genre)
-                    .and_then(|t| Some(crate::logistique::plateformes::places(&t.fret?, t.largage?.charge)))
-                    .unwrap_or_default();
-                navette.0 = Some(Rotation {
-                    depot,
-                    ressources: ressources.iter().map(|&r| IdRessource(r)).collect(),
-                    de,
-                    a: fin,
-                    etape: if charge { EtapeRotation::Largage } else { EtapeRotation::VersDepot },
-                    parti: charge && vol.phase != PhaseVol::Pose,
-                    demande: false,
-                    suivante: places.saturating_mul(rang as u16),
-                    depuis: tick.0,
-                });
-                mission.0 = None;
-                **ordre = if charge { OrdreVol::Larguer { de, a: fin } } else { OrdreVol::Tenir };
+            // Largage : un avion qui en est capable, du fret ou de ses passagers.
+            let largue = |quoi| catalogue.aeronef(a.genre).is_some_and(|t| axe::largue(t, quoi));
+            // Fret (avion de transport) : une mission, ou une navette, qui avancent ensuite par étapes.
+            if let Consigne::Charger { .. } | Consigne::NavetteLargage { .. } = o.consigne {
+                let porteur = fret::Porteur { a, vol, soute, cargaison: *cargaison, rang: rang as u16 };
+                if let Some(d) = fret::depart(&catalogue, &depots, &porteur, &o.consigne, tick.0) {
+                    (mission.0, navette.0, **ordre) = (d.mission, d.navette, d.ordre);
+                }
                 continue;
             }
             let a_un_pont = |n: u32| pont_accueille(&catalogue, &navires, a.genre, n);
@@ -753,7 +706,7 @@ fn appliquer_ordres(
                 Consigne::Embarquer { vehicule } if a_un_pont(vehicule) => OrdreVol::Apponter { navire: vehicule },
                 Consigne::Patrouiller(circuit) => OrdreVol::Patrouiller { circuit, depart: rang as f32 / n },
                 Consigne::Frapper { de, a } if bombardier && !nucleaire => OrdreVol::Frapper { de, a },
-                Consigne::Larguer { de, a } if largueur => OrdreVol::Larguer { de, a },
+                Consigne::Larguer { de, a, quoi } if largue(quoi) => OrdreVol::Larguer { de, a, quoi },
                 Consigne::Debarquer
                 | Consigne::Embarquer { .. }
                 | Consigne::Charger { .. }
@@ -813,102 +766,6 @@ fn autoriser_frappes(
         m.0 = None;
         n.0 = None;
         *o = OrdreVol::Frapper { de: f.cible, a: f.cible };
-    }
-}
-
-/// Fait avancer les missions de fret (D-03) : posé et garé au bout de son vol (ou déjà
-/// là), l'avion charge (au dépôt A) ou décharge (à destination) ; la logistique annonce la
-/// fin de chaque manutention. Ordre de se poser refusé (garé sans être parti, loin du but,
-/// ou en l'air sans ordre), rien chargé, un dépôt ou une unité disparus : la mission
-/// s'arrête là, il tient.
-#[allow(clippy::type_complexity)]
-fn avancer_fret(
-    mut finies: MessageReader<EtapeFinie>,
-    depots: Query<&Depot>,
-    unites: Query<(&Unite, &Mobile)>,
-    mut aeronefs: Query<(
-        &Aeronef,
-        &Vol,
-        Option<&Avion>,
-        Option<&crate::logistique::Cargaison>,
-        &mut OrdreVol,
-        &mut MissionFret,
-    )>,
-) {
-    let finies: BTreeSet<(u32, u64)> = finies.read().map(|f| (f.unite, f.depuis)).collect();
-    let mut liste: Vec<_> = aeronefs.iter_mut().filter(|(.., m)| m.0.is_some()).collect();
-    liste.sort_unstable_by_key(|(a, ..)| a.numero);
-    for (a, vol, avion, cargaison, ordre, mission) in &mut liste {
-        let Some(mut m) = mission.0 else { continue };
-        let garde = m;
-        // Posé et garé : ni roulage, ni piste tenue (un avion), l'ordre de se poser accompli.
-        let gare = vol.phase == PhaseVol::Pose
-            && avion.is_none_or(|av| av.roulage.is_none() && av.taxi.is_none() && av.piste.is_none());
-        let en_l_air = vol.en_l_air();
-        let mut fin = false;
-        if matches!(m.etape, Etape::VersA | Etape::VersB) && vol.phase != PhaseVol::Pose {
-            m.parti = true;
-        }
-        match m.etape {
-            Etape::VersA | Etape::VersB if **ordre == OrdreVol::Tenir => {
-                if gare && !m.parti && vol.pos.distance(m.but) > avion::DEJA_LA {
-                    info!("aéronef {} : fret abandonné (ordre de se poser refusé)", a.numero);
-                    fin = true;
-                } else if gare {
-                    m.etape = if m.etape == Etape::VersA { Etape::Chargement } else { Etape::Dechargement };
-                    info!(
-                        "aéronef {} : posé, {}",
-                        a.numero,
-                        if m.etape == Etape::Chargement { "charge" } else { "décharge" }
-                    );
-                } else if en_l_air {
-                    info!("aéronef {} : fret abandonné (pas d'ordre de se poser)", a.numero);
-                    fin = true;
-                }
-            }
-            Etape::VersA | Etape::VersB => {}
-            Etape::Chargement
-                if finies.contains(&(a.numero, m.depuis))
-                    && cargaison.is_none_or(|c| c.quantite(m.ressource) <= 1e-4) =>
-            {
-                info!("aéronef {} : rien chargé au dépôt {}, il tient", a.numero, m.depot);
-                fin = true;
-            }
-            Etape::Chargement if finies.contains(&(a.numero, m.depuis)) && m.vers == Destination::ABord => {
-                info!("aéronef {} : chargé, il attend un ordre", a.numero);
-                fin = true;
-            }
-            Etape::Chargement if finies.contains(&(a.numero, m.depuis)) => {
-                let but = match m.vers {
-                    Destination::Depot(n) => depots.iter().find(|d| d.numero == n).map(|d| d.pos),
-                    Destination::Point(p) => Some(p),
-                    Destination::Unite(n) => unites.iter().find(|(u, _)| u.numero == n).map(|(_, x)| x.pos),
-                    Destination::ABord => None,
-                };
-                match but {
-                    Some(but) => {
-                        m.etape = Etape::VersB;
-                        m.but = but;
-                        m.parti = false;
-                        **ordre = OrdreVol::Poser { but };
-                    }
-                    None => {
-                        info!("aéronef {} : destination disparue, il tient", a.numero);
-                        fin = true;
-                    }
-                }
-            }
-            Etape::Dechargement if finies.contains(&(a.numero, m.depuis)) => {
-                info!("aéronef {} : fret livré", a.numero);
-                fin = true;
-            }
-            Etape::Chargement | Etape::Dechargement => {}
-        }
-        if fin {
-            mission.0 = None;
-        } else if m != garde {
-            mission.0 = Some(m);
-        }
     }
 }
 
@@ -1267,8 +1124,8 @@ fn voler(
                     (Some(_), None) => true,
                 };
                 if dans_l_eau {
-                    info!("aéronef {} perdu en mer avec {} passagers", a.numero, soute.0.len());
-                    perdues.write_batch(soute.0.iter().map(|&u| Perdue { unite: u }));
+                    info!("aéronef {} perdu en mer, {} à bord", a.numero, soute.nombre());
+                    perdues.write_batch(soute.tous().map(|unite| Perdue { unite }));
                     commands.entity(*e).despawn();
                 } else {
                     info!("aéronef {} posé en panne sèche", a.numero);
@@ -1278,115 +1135,6 @@ fn voler(
             }
             _ => {}
         }
-    }
-}
-
-/// Fait monter à bord les unités qui le demandent, par aéronef puis par unité croissants.
-fn embarquer(
-    catalogue: Res<Catalogue>,
-    mut lues: MessageReader<DemandeEmbarquement>,
-    mut aeronefs: Query<(&Aeronef, &Vol, &mut Soute)>,
-    mut embarques: MessageWriter<Embarque>,
-) {
-    let mut demandes: Vec<DemandeEmbarquement> = lues.read().copied().collect();
-    if demandes.is_empty() {
-        return;
-    }
-    demandes.sort_unstable_by_key(|d| (d.vehicule, d.unite));
-    demandes.dedup_by_key(|d| (d.vehicule, d.unite));
-    let mut liste: Vec<_> = aeronefs.iter_mut().collect();
-    let index: BTreeMap<u32, usize> = liste.iter().enumerate().map(|(k, (a, ..))| (a.numero, k)).collect();
-    for d in demandes {
-        let Some(&k) = index.get(&d.vehicule) else { continue };
-        let (a, vol, soute) = &mut liste[k];
-        let places = catalogue.aeronef(a.genre).map_or(0, |t| usize::from(t.places));
-        if vol.phase != PhaseVol::Pose
-            || soute.0.len() >= places
-            || vol.pos.distance(d.pos) > PORTEE_EMBARQUEMENT
-            || soute.0.contains(&d.unite)
-        {
-            continue;
-        }
-        soute.0.push(d.unite);
-        embarques.write(Embarque { unite: d.unite, vehicule: d.vehicule });
-    }
-}
-
-/// Fait descendre les passagers des aéronefs posés à qui on l'a ordonné, sur leur flanc gauche.
-#[allow(clippy::too_many_arguments)]
-fn debarquer(
-    actives: Res<TilesActives>,
-    tiles: Query<&TileActive>,
-    catalogue: Res<Catalogue>,
-    navires: Query<&Navire>,
-    a_bord: Query<&ABord>,
-    mut aeronefs: Query<(&Aeronef, &Vol, &mut Soute, &mut OrdreVol, &SurPont)>,
-    mut debarques: MessageWriter<Debarque>,
-    mut transbordes: MessageWriter<Transborde>,
-) {
-    let mut liste: Vec<_> =
-        aeronefs.iter_mut().filter(|(_, v, _, o, _)| **o == OrdreVol::Debarquer && v.phase == PhaseVol::Pose).collect();
-    liste.sort_unstable_by_key(|(a, ..)| a.numero);
-    // Places déjà données à ce tick sur chaque navire.
-    let mut montes: BTreeMap<u32, usize> = BTreeMap::new();
-    for (a, vol, soute, ordre, sur_pont) in &mut liste {
-        // Sur un pont : ils passent à bord du navire, dans la limite de ses places.
-        if let Some(p) = sur_pont.0 {
-            let deja = montes.entry(p.navire).or_default();
-            let places = navires
-                .iter()
-                .find(|n| n.numero == p.navire)
-                .and_then(|n| catalogue.navire(n.genre))
-                .map_or(0, |t| usize::from(t.passagers));
-            let libres = places.saturating_sub(a_bord.iter().filter(|b| b.vehicule == p.navire).count() + *deja);
-            let n = soute.0.len().min(libres);
-            let passes: Vec<u32> = soute.0.drain(..n).collect();
-            *deja += passes.len();
-            info!("aéronef {} : {} passagers à bord du navire {}", a.numero, passes.len(), p.navire);
-            transbordes.write_batch(passes.into_iter().map(|unite| Transborde { unite, navire: p.navire }));
-            **ordre = OrdreVol::Tenir;
-            continue;
-        }
-        if !soute.0.is_empty() {
-            let flanc = vol.pos.offset([-vol.cap.sin() * FLANC, vol.cap.cos() * FLANC]);
-            let Some(terrain) = actives.0.get(&flanc.tile).and_then(|&e| tiles.get(e).ok()) else { continue };
-            let places = places_a_pied(&terrain.terrain, flanc, soute.0.len());
-            debarques.write_batch(soute.0.iter().zip(places).map(|(&unite, pos)| Debarque { unite, pos }));
-            info!("aéronef {} : {} passagers débarqués", a.numero, soute.0.len());
-            soute.0.clear();
-        }
-        **ordre = OrdreVol::Tenir;
-    }
-}
-
-/// `Debarquer` donné à des passagers d'un aéronef posé à terre (pas sur un pont) : chacun
-/// descend seul à son flanc ; en vol, l'ordre est ignoré.
-fn debarquer_un(
-    actives: Res<TilesActives>,
-    tiles: Query<&TileActive>,
-    mut lus: MessageReader<OrdreJoueur>,
-    mut aeronefs: Query<(&Aeronef, &Vol, &mut Soute, &SurPont)>,
-    mut debarques: MessageWriter<Debarque>,
-) {
-    let seuls: BTreeSet<u32> =
-        lus.read().filter(|o| o.consigne == Consigne::Debarquer).flat_map(|o| o.unites.iter().copied()).collect();
-    if seuls.is_empty() {
-        return;
-    }
-    let mut liste: Vec<_> = aeronefs
-        .iter_mut()
-        .filter(|(_, v, s, p)| v.phase == PhaseVol::Pose && p.0.is_none() && s.0.iter().any(|n| seuls.contains(n)))
-        .collect();
-    liste.sort_unstable_by_key(|(a, ..)| a.numero);
-    for (a, vol, soute, _) in &mut liste {
-        let partants: Vec<u32> = soute.0.iter().copied().filter(|n| seuls.contains(n)).collect();
-        let flanc = vol.pos.offset([-vol.cap.sin() * FLANC, vol.cap.cos() * FLANC]);
-        let Some(terrain) = actives.0.get(&flanc.tile).and_then(|&e| tiles.get(e).ok()) else { continue };
-        let places = places_a_pied(&terrain.terrain, flanc, partants.len());
-        let sorties: Vec<Debarque> = partants.iter().zip(places).map(|(&unite, pos)| Debarque { unite, pos }).collect();
-        soute.0.retain(|n| !sorties.iter().any(|d| d.unite == *n));
-        info!("aéronef {} : {} passagers débarqués seuls", a.numero, sorties.len());
-        debarques.write_batch(sorties);
     }
 }
 
@@ -1519,7 +1267,7 @@ fn recevoir_plein(
 
 crate::etat::format::sauver_struct!(Aeronef { numero, genre });
 crate::etat::format::sauver_struct!(Vol { pos, hauteur, cap, vitesse, vz, phase, poser, avance, circuit });
-crate::etat::format::sauver_newtype!(Reservoir, Soute, MissionFret, AeronefsEnAttente);
+crate::etat::format::sauver_newtype!(Reservoir, AeronefsEnAttente);
 
 impl crate::etat::Identite for Aeronef {
     fn numero(&self) -> u32 {
@@ -1548,10 +1296,11 @@ impl crate::etat::format::Sauver for OrdreVol {
                 de.ecrire(w);
                 a.ecrire(w);
             }
-            OrdreVol::Larguer { de, a } => {
+            OrdreVol::Larguer { de, a, quoi } => {
                 w.u8(5);
                 de.ecrire(w);
                 a.ecrire(w);
+                w.u8(*quoi as u8);
             }
             OrdreVol::Apponter { navire } => {
                 w.u8(6);
@@ -1567,7 +1316,15 @@ impl crate::etat::format::Sauver for OrdreVol {
             2 => OrdreVol::Debarquer,
             3 => OrdreVol::Patrouiller { circuit: Sauver::lire(r)?, depart: Sauver::lire(r)? },
             4 => OrdreVol::Frapper { de: Sauver::lire(r)?, a: Sauver::lire(r)? },
-            5 => OrdreVol::Larguer { de: Sauver::lire(r)?, a: Sauver::lire(r)? },
+            5 => {
+                let (de, a) = (Sauver::lire(r)?, Sauver::lire(r)?);
+                let quoi = match r.u8()? {
+                    0 => Largage::Fret,
+                    1 => Largage::Passagers,
+                    _ => return Err(beta1_common::codec::Invalid),
+                };
+                OrdreVol::Larguer { de, a, quoi }
+            }
             6 => OrdreVol::Apponter { navire: Sauver::lire(r)? },
             _ => return Err(beta1_common::codec::Invalid),
         })

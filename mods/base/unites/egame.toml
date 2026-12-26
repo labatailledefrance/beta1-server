@@ -24,6 +24,8 @@ ecart = 15.0
 # Gabarit au sol (m), lame comprise : cotes du modèle 3D.
 longueur = 6.1
 largeur = 2.5
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 16000.0
 
 # Lame : il vaut autant de bâtisseurs, et brûle tant de litres par heure d'ouvrage.
 [unite.vehicule.travaux]

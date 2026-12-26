@@ -167,6 +167,9 @@ pub struct Vehicule {
     /// Gabarit au sol : largeur hors tout (m), au plus la longueur.
     #[schemars(range(min = 0.5, max = 10.0))]
     pub largeur: f64,
+    /// Masse en ordre de combat (kg) : ce qu'il pèse dans la soute d'un avion.
+    #[schemars(range(min = 1.0, max = 200000.0))]
+    pub masse: f64,
     /// Vitesse de rotation de la tourelle (°/s) ; 0 (par défaut) : pas de tourelle.
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 360.0))]
@@ -219,6 +222,7 @@ impl Vehicule {
             ecart: self.ecart as f32,
             longueur: self.longueur as f32,
             largeur: self.largeur as f32,
+            masse: self.masse as f32,
             vitesse_tourelle: self.vitesse_tourelle.to_radians() as f32,
             seuil_alerte: self.seuil_alerte as f32,
             souffle,
@@ -239,6 +243,7 @@ impl Vehicule {
         borne("vehicule.ecart", self.ecart, 2.0, 100.0, erreurs);
         borne("vehicule.longueur", self.longueur, 1.0, 40.0, erreurs);
         borne("vehicule.largeur", self.largeur, 0.5, 10.0, erreurs);
+        borne("vehicule.masse", self.masse, 1.0, 200_000.0, erreurs);
         borne("vehicule.vitesse_tourelle", self.vitesse_tourelle, 0.0, 360.0, erreurs);
         borne("vehicule.seuil_alerte", self.seuil_alerte, 0.0, 1.0, erreurs);
         borne("vehicule.gue", self.gue, 0.0, 10.0, erreurs);

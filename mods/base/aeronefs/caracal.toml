@@ -20,6 +20,8 @@ consommation = 780.0
 debit_plein = 400.0
 portee_bruit = 2000.0
 modele = "caracal"
+# Perche de ravitaillement en vol.
+perche = true
 # Tireurs de sabord sans optique de nuit (A-11) : hypothèses.
 vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
 
