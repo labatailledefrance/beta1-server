@@ -67,6 +67,7 @@ pub mod budgets;
 mod client;
 pub mod comptes;
 pub mod controle;
+mod depots;
 pub mod etat;
 mod http;
 pub mod itineraires;
@@ -92,18 +93,18 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
     ActionVue, ActivesVues, AeronefVue, AlerteVue, BatimentVue, CASE_DENSITE, CASES_DENSITE, CargaisonVue, Consigne,
-    ConstructionsTile, CorpsTile, DensiteTile, Depart, DepotVue, ExplosionVue, FeuTile, MAX_ACTIONS, MAX_AERONEFS_VUS,
-    MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_DEPOTS_VUS, MAX_EXPLOSIONS_VUES, MAX_FORMATIONS_VUES,
-    MAX_MUNITIONS_VUES, MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS,
-    MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_TRAINS_VUS, MAX_UNITES_VUES,
-    MunitionVue, NavireVue, PassagerVue, PassagersVue, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS,
-    RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, RaisonPerdu, RejectReason, ServerMessage, Sorte, TirVue, TrainVue, UniteVue,
-    ZoneActive, handshake, niveau,
+    ConstructionsTile, CorpsTile, DensiteTile, Depart, ExplosionVue, FeuTile, MAX_ACTIONS, MAX_AERONEFS_VUS,
+    MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_EXPLOSIONS_VUES, MAX_FORMATIONS_VUES, MAX_MUNITIONS_VUES,
+    MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS,
+    MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_TRAINS_VUS, MAX_UNITES_VUES, MunitionVue, NavireVue, PassagerVue, PassagersVue,
+    PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, RaisonPerdu,
+    RejectReason, ServerMessage, Sorte, TirVue, TrainVue, UniteVue, ZoneActive, handshake, niveau,
 };
 
 use client::Client;
 pub use comptes::{Ecarts, SuiviComptes};
 pub use controle::SuiviControle;
+pub use depots::{DepotsVus, depots_vus};
 pub use http::{FORMAT_ETAT, MAGIQUE_CATALOGUE};
 pub use itineraires::{Itineraires, SuiviItineraires};
 pub use recherche::SuiviRecherche;
@@ -200,8 +201,8 @@ pub struct Instantane {
     pub corps: Option<Arc<CorpsVus>>,
     /// Constructions de chaque tile qui en a, avec leur version.
     pub constructions: Arc<ParTile<ConstructionsTile>>,
-    /// Dépôts, numéros croissants, les ticks où ils sont envoyés.
-    pub depots: Option<Arc<Vec<DepotVue>>>,
+    /// Dépôts, les ticks où ils sont envoyés.
+    pub depots: Option<DepotsVus>,
     /// Itinéraires des unités au sol.
     pub itineraires: Arc<Itineraires>,
     /// Suite du parcours des unités et des navires qui en suivent un.
@@ -419,22 +420,6 @@ pub fn passants_vus(inst: &Instantane, centre: Pos, envoyes: &mut BTreeMap<TileI
     let limites = (budgets::budgets().passants, MAX_TILES_PASSANTS);
     let tiles = tiles_changees(&inst.passants, centre, RAYON_PASSANTS, limites, PassantsTile::taille, envoyes)?;
     Some(ServerMessage::Passants { tick: inst.tick, tiles })
-}
-
-/// Dépôts de l'instantané à portée de la vue (`centre`), s'ils diffèrent de ceux déjà envoyés.
-pub fn depots_vus(inst: &Instantane, centre: Pos, envoyes: &mut Option<Vec<DepotVue>>) -> Option<ServerMessage> {
-    let depots = inst.depots.as_ref()?;
-    let proches: Vec<DepotVue> = depots
-        .iter()
-        .filter(|d| centre.distance(d.pos) <= RAYON_UNITES + d.rayon)
-        .take(MAX_DEPOTS_VUS)
-        .cloned()
-        .collect();
-    if envoyes.as_ref() == Some(&proches) {
-        return None;
-    }
-    *envoyes = Some(proches.clone());
-    Some(ServerMessage::Depots { tick: inst.tick, depots: proches })
 }
 
 /// Actions en cours à portée de la vue (`centre`), si elles diffèrent de celles déjà envoyées :

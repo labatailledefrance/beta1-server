@@ -9,7 +9,7 @@ longueur = 12.0
 largeur = 5.0
 hauteur = 0.8
 # Le génie, et les équipes de la brigade d'évacuation des corps, qui creusent leurs fosses.
-batisseurs = ["ebg-vt", "egame", "equipier-sanitaire", "ouvrier", "sapeur"]
+batisseurs = ["ebg-vt", "egame", "equipier-sanitaire", "ouvrier", "pelle-mecanique", "sapeur"]
 batisseurs_min = 6
 # min.
 duree = 25.0

@@ -9,7 +9,7 @@ use bevy::prelude::*;
 
 use beta1_common::protocol::TICKS_PER_SECOND;
 
-use super::{Cargaison, Depot, EtapeFinie, PERIODE_LIEUX, VIDE, emballage, fret};
+use super::{Cargaison, Depot, EtapeFinie, Ferme, PERIODE_LIEUX, VIDE, emballage, fret};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
@@ -62,7 +62,7 @@ crate::etat::format::sauver_struct!(Traites { progres, corps, capacite });
 pub(super) fn apporter_corps(
     catalogue: Res<Catalogue>,
     mut lus: MessageReader<CorpsApportes>,
-    mut depots: Query<&mut Depot>,
+    mut depots: Query<&mut Depot, Without<Ferme>>,
     mut vehicules: Query<(&Unite, &mut Cargaison)>,
 ) {
     let apports: Vec<_> = lus.read().copied().collect();
@@ -91,7 +91,7 @@ pub(super) fn apporter_corps(
 pub(super) fn decharger_corps(
     catalogue: Res<Catalogue>,
     mut vehicules: Query<(&Unite, &Mobile, &Ordre, &mut Cargaison)>,
-    mut depots: Query<&mut Depot>,
+    mut depots: Query<&mut Depot, Without<Ferme>>,
     mut finies: MessageWriter<EtapeFinie>,
 ) {
     let Some(r) = catalogue.sante().map(|s| s.corps) else { return };
@@ -126,7 +126,7 @@ pub(super) fn traiter(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     constructions: Query<&Construction>,
-    mut depots: Query<&mut Depot>,
+    mut depots: Query<&mut Depot, Without<Ferme>>,
     mut incineres: ResMut<Incineres>,
     mut fumees: MessageWriter<Fumee>,
 ) {

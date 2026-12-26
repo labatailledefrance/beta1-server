@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Griffon VSS neuf : ses matières, ses roues, son plein et de quoi soigner. Équipage : celui de l'engin réel, arrondi.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 15000.0, "cuivre" = 240.0, "f-34" = 400.0, "lubrifiants-et-liquides-techniques" = 74.0, "materiel-medical" = 60.0, "pieces-detachees" = 6100.0, "pneus" = 6.0, "produits-chimiques-et-electronique" = 1200.0 }
+duree = 480.0
+
+[recette.engin]
+unite = "griffon-vss"
+equipage = 4
+portee = 1000.0

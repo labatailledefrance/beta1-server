@@ -1,6 +1,6 @@
 #:schema ../../../schema/objet.schema.json
-# Régiment sol-air (D-01) : 10 hommes, 32 véhicules.
-# Douze Crotale NG, à la place des Mistral, sans type d'unité. À vérifier.
+# Régiment sol-air (D-01) : 10 hommes, 35 véhicules.
+# Douze Serval Mistral, celui de l'armée de Terre. À vérifier.
 [formation]
 echelon = "regiment"
 membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "vbl"]

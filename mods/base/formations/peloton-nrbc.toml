@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Peloton NRBC (D-01).
+# Trois groupes.
+[formation]
+echelon = "section"
+subordonnees = [{ formation = "groupe-nrbc", nombre = 3 }]
+ecart = 60.0

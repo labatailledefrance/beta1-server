@@ -10,7 +10,7 @@ membres = [
   "infirmier",
   "tireur-de-precision",
   "tireur-de-precision",
-  "griffon-epc",
+  "vbci-vpc",
   "vbl",
 ]
 subordonnees = [{ formation = "section-vbci", nombre = 3 }]

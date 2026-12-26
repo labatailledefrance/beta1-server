@@ -1,0 +1,13 @@
+#:schema ../../../schema/objet.schema.json
+# Régiment NRBC (D-01) : 184 hommes, 41 véhicules.
+# Le 2e régiment de dragons : la reconnaissance et la décontamination nucléaires, radiologiques, biologiques et
+# chimiques. En jeu, il ramasse les corps comme la brigade d'évacuation des corps, sous blindage (A-16). Composition :
+# hypothèse de jeu, à vérifier.
+[formation]
+echelon = "regiment"
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "griffon-vss"]
+subordonnees = [
+  { formation = "escadron-nrbc", nombre = 3 },
+  { formation = "compagnie-logistique" },
+]
+ecart = 500.0

@@ -28,8 +28,8 @@ use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::fret::{PERIODE, masse, par_periode, reduire};
 use crate::logistique::{
-    Demande, Demandeur, Depot, DepotsPrets, Livraison, MisesAuSol, Service, StocksDeSoute, VIDE, ajouter, disponibles,
-    retirer,
+    Demande, Demandeur, Depot, Depots, DepotsPrets, Livraison, MisesAuSol, Service, StocksDeSoute, VIDE, ajouter,
+    disponibles, retirer,
 };
 use crate::navigation::escales::Escales;
 use crate::quais::Debarquements;
@@ -183,7 +183,7 @@ type Recus = Vec<(usize, Vec<(IdRessource, f32)>)>;
 pub fn ravitailler(
     (tick, catalogue, scenario, escales): (Res<Tick>, Res<Catalogue>, Res<ScenarioEnCours>, Escales),
     mut navires: Query<Ravitaille>,
-    depots: Query<&Depot>,
+    depots: Depots,
     mut demandes: MessageWriter<Demande>,
     mut ranges: Ranges,
 ) {
@@ -203,7 +203,7 @@ pub fn ravitailler(
         let port = escales.ports().find(|&(k, _)| arrete && escales.y_est(k, m.pos) && escales.tenue.tenu(k));
         let Some(((k, pos), t)) = port.zip(catalogue.navire(n.genre)) else { continue };
         let portee = escales.tenue.lieux.genre(&catalogue, k).map_or(0.0, |t| t.rayon);
-        let la = disponibles(depots.iter(), pos, portee);
+        let la = disponibles(depots.ouverts(), pos, portee);
         let la = |r: IdRessource| la.get(&r).copied().unwrap_or(0.0);
         let pris = une_part(&catalogue, &mut m.lots, la, par_periode(escales.debit(k, t)));
         let demandeur = Demandeur::Soutes(numero);
@@ -219,9 +219,9 @@ pub fn ravitailler(
 
 /// Ce qui manque à chaque navire à flot, ou à bord d'un navire à flot ; `prevus` : les navires du scénario, pour leur
 /// soute d'aviation. Pas en haute mer : il n'y a personne pour l'y servir.
-fn manques(catalogue: &Catalogue, prevus: &[NavireInitial], liste: &[Ligne], depots: &Query<&Depot>) -> Vec<Manque> {
+fn manques(catalogue: &Catalogue, prevus: &[NavireInitial], liste: &[Ligne], depots: &Depots) -> Vec<Manque> {
     let ou: BTreeMap<u32, Pos> = liste.iter().filter_map(|(n, x, ..)| Some((n.numero, x.as_ref()?.pos))).collect();
-    let aviations: BTreeMap<u32, &Depot> = depots.iter().filter_map(|d| Some((d.navire?, d))).collect();
+    let aviations: BTreeMap<u32, &Depot> = depots.ouverts().filter_map(|d| Some((d.navire?, d))).collect();
     let manque = |(rang, (n, _, embarquee, soutes, _, feu)): (usize, &Ligne)| {
         let t = catalogue.navire(n.genre)?;
         let pos = *ou.get(&embarquee.map_or(n.numero, |e| e.0))?;

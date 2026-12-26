@@ -10,7 +10,7 @@ longueur = 8.0
 largeur = 8.0
 hauteur = 0.3
 # Les seuls engins : une épave ne se pousse pas à la main.
-batisseurs = ["dcl", "depanneur-roues", "ebg-vt", "egame"]
+batisseurs = ["bulldozer", "chargeuse", "dcl", "depanneur-roues", "ebg-vt", "egame", "grue-mobile", "pelle-mecanique"]
 batisseurs_min = 10
 # min.
 duree = 5.0

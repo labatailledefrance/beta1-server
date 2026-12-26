@@ -1,0 +1,36 @@
+#:schema ../../../schema/objet.schema.json
+# VB2L (documentation/game-elements/units/vehicules-legers/vbl.md).
+# VBL allongé : le poste de commandement d'une petite unité, ses radios et leur opérateur, dans l'équipage.
+# Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses, à régler en tests de jeu (D-06).
+# Arme de bord : dotation à vérifier.
+[unite]
+itineraire = "leger"
+# Hors route (50 km/h), puis sur la route au plus (95 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 13.9
+vitesse_course = 26.4
+modele = "vb2l"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+[[unite.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1000
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "blinde-leger"
+places = 0
+carburant = "f-34"
+# Là où le F-34 manque.
+secours = "gazole-routier"
+# Litres ; consommation en L/100 km.
+reservoir = 100.0
+consommation = 18.0
+debit_plein = 100.0
+portee_bruit = 400.0
+ecart = 8.0
+# Gabarit au sol (m) : à vérifier.
+longueur = 4.1
+largeur = 2.0
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 4500.0

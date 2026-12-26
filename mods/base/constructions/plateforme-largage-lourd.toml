@@ -9,7 +9,7 @@ longueur = 6.1
 largeur = 2.7
 hauteur = 1.2
 cout = {}
-batisseurs = ["ouvrier", "sapeur"]
+batisseurs = ["grue-mobile", "ouvrier", "sapeur"]
 batisseurs_min = 1
 # min.
 duree = 1.0

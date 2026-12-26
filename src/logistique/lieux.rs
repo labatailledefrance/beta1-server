@@ -15,23 +15,23 @@ use crate::lieux::Lieux;
 /// Catégorie des mairies.
 const MAIRIES: &str = "mairies";
 
-/// Dépôts du départ, numérotés dans l'ordre : ceux que pose le scénario, puis un par lieu des catégories et des types
+/// Dépôts du départ, et s'ils sont ouverts, numérotés dans l'ordre : ceux que pose le scénario, puis un par lieu des catégories et des types
 /// qu'il dote (G-06), dans l'ordre de `lieux.bin` (catégorie, tile, nom) ; un type qui a ses stocks n'a pas ceux de sa
 /// catégorie. Un dépôt posé à portée d'une mairie en est le stock
 /// (la FOB d'Ouessant) : il s'ouvre et se ferme avec elle.
-pub(super) fn au_depart(scenario: &Scenario, lieux: &Lieux) -> Vec<Depot> {
+pub(super) fn au_depart(scenario: &Scenario, lieux: &Lieux) -> Vec<(Depot, bool)> {
     let mairies = scenario.stocks_lieux.iter().find(|x| lieux.categorie(x.categorie) == MAIRIES);
     let mairie_de = |p: Pos| {
         let rayon = mairies?.rayon;
         let a_portee = lieux.de(MAIRIES).map(|(k, m)| (p.distance(m), k)).filter(|&(d, _)| d <= rayon);
         a_portee.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, k)| k)
     };
-    let mut depots: Vec<Depot> = Vec::with_capacity(scenario.depots.len());
+    let mut depots: Vec<(Depot, bool)> = Vec::with_capacity(scenario.depots.len());
     let mut des_mairies: BTreeMap<u32, Vec<(IdRessource, f32)>> = BTreeMap::new();
     for d in &scenario.depots {
         match mairie_de(d.position) {
             Some(k) => des_mairies.entry(k).or_default().extend(&d.stocks),
-            None => depots.push(Depot::fixe(depots.len() as u32, d.position, d.rayon, d.stocks.clone())),
+            None => depots.push((Depot::fixe(depots.len() as u32, d.position, d.rayon, d.stocks.clone()), true)),
         }
     }
     let a_part: Vec<usize> = scenario.stocks_lieux.iter().filter_map(|x| x.genre.map(usize::from)).collect();
@@ -47,7 +47,7 @@ pub(super) fn au_depart(scenario: &Scenario, lieux: &Lieux) -> Vec<Depot> {
             for (r, q) in des_mairies.remove(&k).unwrap_or_default() {
                 d.ajouter(r, q);
             }
-            depots.push(Depot { mairie, lieu: Some(k), libre: !mairie && lieux.exigee(k) == 0, ..d });
+            depots.push((Depot { mairie, lieu: Some(k), ..d }, !mairie && lieux.exigee(k) == 0));
         }
         info!("stocks partiels : {} dépôts « {} »", depots.len() - avant, lieux.categorie(x.categorie));
     }
@@ -87,12 +87,15 @@ pub(super) fn deposer(
     commands.spawn_batch(nouveaux.into_values());
 }
 
-/// Ce que distribuent ensemble les dépôts où l'on puise depuis `p`, ceux à moins de `portee` compris
+/// Ce que distribuent ensemble ceux des `depots` ouverts où l'on puise depuis `p`, ceux à moins de `portee` compris
 /// ([`super::Demande::portee`]) ; ni la soute d'un navire, ni ce qui est sur palettes.
 pub fn disponibles<'a>(depots: impl Iterator<Item = &'a Depot>, p: Pos, portee: f32) -> BTreeMap<IdRessource, f32> {
     let mut total = BTreeMap::new();
-    let ici = |d: &&Depot| d.libre && d.navire.is_none() && d.pos.distance(p) <= d.rayon.max(portee);
-    for (r, q) in depots.filter(ici).flat_map(Depot::disponibles) {
+    let ici = |d: &&Depot| d.navire.is_none() && d.pos.distance(p) <= d.rayon.max(portee);
+    // Par numéro : une somme de flottants dépend de son ordre, et celui des dépôts change à la reprise.
+    let mut la: Vec<&Depot> = depots.filter(ici).collect();
+    la.sort_unstable_by_key(|d| d.numero);
+    for (r, q) in la.into_iter().flat_map(Depot::disponibles) {
         if q > VIDE {
             *total.entry(r).or_insert(0.0) += q;
         }

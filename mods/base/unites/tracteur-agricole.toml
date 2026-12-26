@@ -1,0 +1,33 @@
+#:schema ../../../schema/objet.schema.json
+# Tracteur agricole (documentation/game-elements/units/vehicules-legers/vehicules-civils.md). Cent cinquante chevaux, de grandes roues : il passe dans les labours.
+# On n'en trouve que sur les routes, à remettre en route (`epaves`) : sans équipage, un de ses passagers le
+# conduit. Valeurs publiques approchées, toutes à vérifier ; bruit, écart et vue : hypothèses, à régler en
+# tests de jeu (D-06).
+[unite]
+itineraire = "leger"
+# Hors route (20 km/h), puis sur la route au plus (40 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 5.6
+vitesse_course = 11.1
+modele = "tracteur-agricole"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "non-blinde"
+places = 1
+conducteur = true
+# Ses vitres n'arrêtent pas les zombies : à l'arrêt, ils mordent ses occupants (SYSTEMES.md).
+ouvert = { equipage = 0 }
+carburant = "gazole-routier"
+# Litres ; consommation en L/100 km.
+reservoir = 250.0
+consommation = 30.0
+debit_plein = 100.0
+portee_bruit = 600.0
+ecart = 8.0
+# Gabarit au sol (m) : à vérifier.
+longueur = 5.0
+largeur = 2.5
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 6500.0

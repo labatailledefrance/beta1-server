@@ -8,8 +8,8 @@ longueur = 1.8
 largeur = 0.86
 hauteur = 4.43
 cout = { "elements-en-beton-prefabriques" = 1.0 }
-# Pour l'instant sans engin de levage, qui viendra avec lui.
-batisseurs = ["ouvrier", "sapeur"]
+# À la main, sur des rouleaux ; une grue en lève bien plus.
+batisseurs = ["grue-mobile", "ouvrier", "sapeur"]
 batisseurs_min = 2
 # min.
 duree = 2.0

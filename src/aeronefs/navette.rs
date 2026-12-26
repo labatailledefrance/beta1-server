@@ -23,7 +23,7 @@ use beta1_common::protocol::{EtapeFret, Largage, PhaseVol};
 use super::avion::Avion;
 use super::{Aeronef, OrdreVol, Reservoir, Vol};
 use crate::catalogue::Catalogue;
-use crate::logistique::{Cargaison, Depot, EtapeFinie, VIDE};
+use crate::logistique::{Cargaison, Depots, EtapeFinie, VIDE};
 
 /// Carburant qu'il lui faut pour repartir (part du réservoir) : un peu plus que la réserve sous
 /// laquelle un avion rentre de lui-même.
@@ -102,7 +102,7 @@ impl crate::etat::format::Sauver for EtapeRotation {
 pub fn enchainer(
     catalogue: Res<Catalogue>,
     mut finies: MessageReader<EtapeFinie>,
-    depots: Query<&Depot>,
+    depots: Depots,
     mut avions: Query<(&Aeronef, &Vol, &Avion, &Reservoir, &Cargaison, &mut OrdreVol, &mut NavetteLargage)>,
 ) {
     let finies: BTreeSet<(u32, u64)> = finies.read().map(|f| (f.unite, f.depuis)).collect();
@@ -118,7 +118,7 @@ pub fn enchainer(
         if vol.phase != PhaseVol::Pose {
             r.parti = true;
         }
-        let depot = depots.iter().find(|d| d.numero == r.depot);
+        let depot = depots.de(r.depot);
         let au_depot = gare && depot.is_some_and(|d| vol.pos.distance(d.pos) <= d.rayon);
         let mut fin = None;
         match (r.etape, depot) {

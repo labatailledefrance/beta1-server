@@ -1,0 +1,38 @@
+#:schema ../../../schema/objet.schema.json
+# Grue mobile (documentation/game-elements/units/vehicules-legers/vehicules-civils.md). Une grue télescopique sur porteur routier.
+# On n'en trouve que sur les routes, à remettre en route (`epaves`) : sans équipage, un de ses passagers le
+# conduit. Valeurs publiques approchées, toutes à vérifier ; bruit, écart et vue : hypothèses, à régler en
+# tests de jeu (D-06).
+[unite]
+itineraire = "camion"
+# Hors route (10 km/h), puis sur la route au plus (80 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 2.8
+vitesse_course = 22.2
+modele = "grue-mobile"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "non-blinde"
+places = 2
+conducteur = true
+# Ses vitres n'arrêtent pas les zombies : à l'arrêt, ils mordent ses occupants (SYSTEMES.md).
+ouvert = { equipage = 0 }
+carburant = "gazole-routier"
+# Litres ; consommation en L/100 km.
+reservoir = 400.0
+consommation = 60.0
+debit_plein = 100.0
+portee_bruit = 600.0
+ecart = 15.0
+# Gabarit au sol (m) : à vérifier.
+longueur = 10.7
+largeur = 2.75
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 36000.0
+
+# Il vaut autant de bâtisseurs, et brûle tant de litres par heure d'ouvrage.
+[unite.vehicule.travaux]
+bras = 20
+consommation = 12.0

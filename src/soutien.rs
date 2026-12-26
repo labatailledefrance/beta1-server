@@ -28,7 +28,7 @@ use crate::constructions::{Construction, PlateformesPosees};
 use crate::energie::{Brancher, Courant, DemandesDesLieux, GroupesEnMarche, MiseEnMarche, Source};
 use crate::etat::Inscrire;
 use crate::logistique::{
-    Demande, Demandeur, Depot, DepotsPrets, Livraison, MisesAuSol, Service, StocksDeConstruction, VIDE,
+    Demande, Demandeur, Depots, DepotsPrets, Livraison, MisesAuSol, Service, StocksDeConstruction, VIDE,
 };
 use crate::lumieres::{Allumer, Eclaire, nuit};
 use crate::meteo::{Ciel, Horloge, Meteo};
@@ -162,7 +162,7 @@ fn installations(catalogue: &Catalogue, constructions: &Query<&Construction>) ->
 /// Les groupes remplissent leur réservoir ; les points d'eau loin de toute eau douce demandent de quoi traiter.
 fn demander(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
-    (constructions, depots): (Query<&Construction>, Query<&Depot>),
+    (constructions, depots): (Query<&Construction>, Depots),
     mut soutien: ResMut<Soutien>,
     mut demandes: MessageWriter<Demande>,
 ) {
@@ -176,7 +176,7 @@ fn demander(
                 (g.ressource, g.par_heure * HEURES * RESERVOIR - reserve)
             }
             Electrique::Eau(e) => {
-                let cuves = depots.iter().find(|d| d.construction == Some(i.numero));
+                let cuves = depots.ouverts().find(|d| d.construction == Some(i.numero));
                 let point = soutien.eaux.entry(i.numero).or_default();
                 // Bâti à l'instant, son dépôt n'est pas encore ouvert.
                 point.place = cuves.map_or(0.0, |d| (e.cuves - d.quantite(e.potable)).max(0.0));

@@ -14,7 +14,7 @@ use super::navette::{EtapeRotation, Rotation};
 use super::soute::Soute;
 use super::{Aeronef, OrdreVol, Vol};
 use crate::catalogue::Catalogue;
-use crate::logistique::{Cargaison, Depot, EtapeFinie, VIDE, plateformes};
+use crate::logistique::{Cargaison, Depots, EtapeFinie, VIDE, plateformes};
 use crate::unites::{Etape, Mobile, Unite};
 
 /// Mission de fret d'un avion de transport (ordre `Charger`, D-03) : se poser près du dépôt
@@ -69,7 +69,7 @@ pub(super) struct Depart {
 /// des véhicules), et garde son ordre.
 pub(super) fn depart(
     catalogue: &Catalogue,
-    depots: &Query<&Depot>,
+    depots: &Depots,
     p: &Porteur,
     consigne: &Consigne,
     tick: u64,
@@ -79,7 +79,7 @@ pub(super) fn depart(
     if !p.soute.vehicules.is_empty() {
         return None;
     }
-    let au_sol = |n: u32| depots.iter().find(|d| d.numero == n && d.navire.is_none());
+    let au_sol = |n: u32| depots.de(n).filter(|d| d.navire.is_none());
     match *consigne {
         Consigne::Charger { depot, ressource, quantite, vers, .. } => {
             let ressource = IdRessource(ressource);
@@ -125,7 +125,7 @@ pub(super) fn depart(
 #[allow(clippy::type_complexity)]
 pub(super) fn avancer(
     mut finies: MessageReader<EtapeFinie>,
-    depots: Query<&Depot>,
+    depots: Depots,
     unites: Query<(&Unite, &Mobile)>,
     mut aeronefs: Query<(&Aeronef, &Vol, Option<&Avion>, Option<&Cargaison>, &mut OrdreVol, &mut MissionFret)>,
 ) {
@@ -174,7 +174,7 @@ pub(super) fn avancer(
             }
             Etape::Chargement if finies.contains(&(a.numero, m.depuis)) => {
                 let but = match m.vers {
-                    Destination::Depot(n) => depots.iter().find(|d| d.numero == n).map(|d| d.pos),
+                    Destination::Depot(n) => depots.de(n).map(|d| d.pos),
                     Destination::Point(p) => Some(p),
                     Destination::Unite(n) => unites.iter().find(|(u, _)| u.numero == n).map(|(_, x)| x.pos),
                     Destination::ABord => None,
