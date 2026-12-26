@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use tungstenite::{Message, connect};
 
-use beta1_common::geo::{Pos, TileId};
+use beta1_common::geo::{Pos, TERRITOIRES, TileId};
 use beta1_common::protocol::{
     BUDGET_ZOMBIES, Bilan, ClientMessage, Depart, Estime, EtatCommune, FINGERPRINT, Hygiene, RejectReason,
     ServerMessage,
@@ -751,6 +751,7 @@ fn positions_de_toutes_les_unites() {
         rang: 0,
         navette: None,
         colons: 0,
+        convoi: None,
     };
     // Une unité à 600 km, deux dans la tile de la caméra.
     let ServerMessage::Positions { tick, positions } =
@@ -827,7 +828,7 @@ fn etat_sans_websocket() {
     ];
     s.publier_controle(Some(Arc::new(EtatControle {
         tick: 5,
-        bilan: Bilan { elimines: 1_200, incineres: 300, restants: 66_000_000 },
+        bilan: Bilan { elimines: 1_200, incineres: 300, restants: 66_000_000, refugies: [0; TERRITOIRES] },
         communes,
     })));
     let r = etat();

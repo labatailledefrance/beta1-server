@@ -9,7 +9,7 @@ use beta1_common::catalogue::{
     FormationInitiale, GroupeInitial, IdFormation, IdRegiment, IdUnite, LieuInitial, NavireInitial, PocheInitiale,
     Regiment, SiteInitial, TypeFormation, TypeLieu, TypeUnite, cap_scenario,
 };
-use beta1_common::geo::Pos;
+use beta1_common::geo::{Pos, TERRITOIRES};
 
 use super::categories::Categories;
 use super::objets::Objet;
@@ -156,6 +156,7 @@ fn completer(sc: &mut Scenario, s: &objets::Scenario, ici: Contexte, erreurs: &m
     sc.stocks_lieux = stocks_lieux(s, ici, erreurs);
     sc.constructions = constructions(s, ici, erreurs);
     sc.snle = snle(s, ici, erreurs);
+    sc.refugies = refugies(s, ici.1, erreurs);
     let site = |x: &objets::SitePose| SiteInitial { nom: x.nom.clone(), position: position(x.zone, x.x, x.y) };
     sc.fob = s.fob.iter().map(site).collect();
     for (k, l) in s.lieux.iter().enumerate() {
@@ -244,6 +245,21 @@ fn constructions(s: &objets::Scenario, (c, chemin): Contexte, erreurs: &mut Erre
         }
     }
     posees
+}
+
+/// Réfugiés de chaque territoire d'outre-mer du scénario `s`, écrit dans `chemin`.
+fn refugies(s: &objets::Scenario, chemin: &Path, erreurs: &mut Erreurs) -> [u32; TERRITOIRES] {
+    let mut par_territoire = [0; TERRITOIRES];
+    for (k, r) in s.refugies.iter().enumerate() {
+        let zone = usize::from(r.zone.indice());
+        if zone == 0 {
+            erreurs.ajouter(chemin, format!("refugies[{k}] : la métropole n'en a pas"));
+        } else if s.refugies[..k].iter().any(|x| x.zone == r.zone) {
+            erreurs.ajouter(chemin, format!("refugies[{k}] : ce territoire a déjà les siens"));
+        }
+        par_territoire[zone] = r.nombre;
+    }
+    par_territoire
 }
 
 /// SNLE en patrouille d'un scénario (G-05), chacun avec un missile balistique.

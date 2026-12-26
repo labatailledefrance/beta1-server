@@ -799,6 +799,7 @@ fn appliquer_ordres(
                 | Consigne::Depanner { .. }
                 | Consigne::Eteindre { .. }
                 | Consigne::Installer { .. }
+                | Consigne::ChercherColons { .. }
                 | Consigne::Securiser { .. }
                 | Consigne::Mobiliser { .. }
                 | Consigne::Instruire { .. }

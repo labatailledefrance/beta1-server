@@ -1,4 +1,4 @@
-//! Colons (A-14, A-15) : du navire au logement, la mairie de leur commune, l'incendie, la chute d'une
+//! Colons (A-14, A-15) : des ports d'outre-mer au navire, du navire au logement, la mairie de leur commune, l'incendie, la chute d'une
 //! colonie zombie par zombie ; les poches de survivants (A-10) ; déterminisme et reprise.
 
 mod commun;
@@ -8,12 +8,12 @@ use std::sync::Arc;
 use bevy::prelude::*;
 
 use beta1_common::catalogue::{Catalogue as Sans, Contenu, TypeLieu};
-use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, EtatPoche, GenreAlerte, Hygiene};
-use beta1_server::app::{self, Monde, Tick, secondes};
+use beta1_common::geo::{Pos, TileId, ZONE_STRIDE};
+use beta1_common::protocol::{Consigne, EtapeConvoi, EtatPoche, GenreAlerte, Hygiene};
+use beta1_server::app::{self, Monde, ScenarioEnCours, Tick, secondes};
 use beta1_server::batiments::{BatimentPerdu, BatimentsTile, FeuxBatiments};
 use beta1_server::catalogue::Catalogue;
-use beta1_server::colonisation::ColonsABord;
+use beta1_server::colonisation::convois::ColonsABord;
 use beta1_server::colons::{Cle, Colonies, Installes, Logement, Mairies, Recensement};
 use beta1_server::commandement::Organigramme;
 use beta1_server::corps::Corps;
@@ -21,8 +21,9 @@ use beta1_server::determinisme::StateHash;
 use beta1_server::lieux::Lieux;
 use beta1_server::logistique::{Depot, Ferme};
 use beta1_server::meteo::Horloge;
-use beta1_server::navires::Navire;
+use beta1_server::navires::{Navire, OrdreNavire};
 use beta1_server::poches::Poches;
+use beta1_server::refugies::Partis;
 use beta1_server::sante::Sante;
 use beta1_server::tiles::terrain::case;
 use beta1_server::tiles::{Donnees, Publication, TilesActives};
@@ -43,6 +44,25 @@ const MAISONS: [commun::Maison; 4] = [
 const PLACES: u32 = 5;
 /// Colons du navire.
 const A_BORD: u32 = 12;
+/// La même côte en Guadeloupe, et ses réfugiés.
+const REFUGE: TileId = TileId { ix: ZONE_STRIDE + 657, iy: 1793 };
+const REFUGIES: u32 = 30;
+/// Un ferry vide, à 1 km au sud de cette côte.
+const OUTRE_MER: &str = r#"[scenario]
+graine = 2030
+densite_zombies = 0.0
+type_zombie = "ordinaire"
+zones_peuplees = []
+tiles_actives = []
+[[scenario.refugies]]
+zone = "UTM20"
+nombre = 30
+[[scenario.navires]]
+zone = "UTM20"
+x = 657500.0
+y = 1791800.0
+type = "ferry"
+"#;
 
 fn en(x: f32, y: f32) -> Pos {
     Pos { tile: T, local: [x, y] }
@@ -109,11 +129,18 @@ fn monde(threads: usize) -> App {
 
 /// Le même, `plus` ajouté au scénario.
 fn monde_avec(threads: usize, plus: &str) -> App {
+    monde_de(threads, catalogue(plus), &[T])
+}
+
+/// Le village, sur chacune de ces tiles, et son port.
+fn monde_de(threads: usize, catalogue: Catalogue, tiles: &[TileId]) -> App {
     let d = commun::dossier();
-    commun::publication_de(&d, &[&[T]], |t| commun::tile_village(t, &MAISONS, COMMUNE));
-    commun::ecrire_lieux(&d, "ports", &[("Port", en(0.0, -470.0))]);
+    let paquets: Vec<&[TileId]> = tiles.chunks(1).collect();
+    commun::publication_de(&d, &paquets, |t| commun::tile_village(t, &MAISONS, COMMUNE));
+    let ports: Vec<_> = tiles.iter().map(|&tile| ("Port", Pos { tile, local: [0.0, -470.0] })).collect();
+    commun::ecrire_lieux(&d, "ports", &ports);
     let p = Arc::new(Publication::ouvrir(&d, 4).unwrap());
-    let mut a = app::app(Monde::new(catalogue(plus), Some(p), "officiel").unwrap(), threads, false);
+    let mut a = app::app(Monde::new(catalogue, Some(p), "officiel").unwrap(), threads, false);
     placer(&mut a);
     app::avancer_de(&mut a, 40);
     a
@@ -164,6 +191,18 @@ fn zombies(a: &mut App) -> u64 {
     u64::from(dehors) + dedans as u64
 }
 
+/// Le navire reçoit cet ordre.
+fn ordonner(a: &mut App, consigne: Consigne) {
+    let (n, _) = navire(a);
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![n], consigne });
+}
+
+/// Réfugiés qui restent en Guadeloupe.
+fn refugies(a: &App) -> u32 {
+    let w = a.world();
+    w.resource::<Partis>().restants(w.resource::<ScenarioEnCours>().0.as_ref())[usize::from(REFUGE.zone())]
+}
+
 /// Avance seconde par seconde jusqu'à `f`, `max` secondes au plus.
 fn jusqu_a(a: &mut App, max: u64, quoi: &str, mut f: impl FnMut(&mut App) -> bool) {
     for _ in 0..max {
@@ -181,7 +220,7 @@ fn jusqu_a(a: &mut App, max: u64, quoi: &str, mut f: impl FnMut(&mut App) -> boo
 fn du_navire_au_logement() {
     let mut a = monde(2);
     let (n, x) = navire(&mut a);
-    assert_eq!((x.nombre, x.installation), (A_BORD, None));
+    assert_eq!((x.nombre, x.convoi), (A_BORD, None));
     a.world_mut().write_message(OrdreJoueur {
         origine: 0,
         unites: vec![n],
@@ -192,7 +231,7 @@ fn du_navire_au_logement() {
         assert_eq!(total(a), u64::from(A_BORD));
         navire(a).1.nombre == 0
     });
-    assert_eq!(navire(&mut a).1.installation, None, "l'ordre est fini");
+    assert_eq!(navire(&mut a).1.convoi, None, "l'ordre est fini");
     jusqu_a(&mut a, 600, "installés", |a| {
         assert_eq!(total(a), u64::from(A_BORD));
         effectifs(a) == [u64::from(A_BORD), 0, 0]
@@ -202,6 +241,81 @@ fn du_navire_au_logement() {
     assert_eq!(presents(&a, 0) + presents(&a, 2), A_BORD - PLACES);
     assert!(presents(&a, 0) <= PLACES && presents(&a, 2) <= PLACES);
     assert_eq!(presents(&a, 3), 0);
+}
+
+/// Un ferry vide à qui l'on dit d'installer va d'abord au port d'outre-mer, y embarque des réfugiés jusqu'au dernier,
+/// puis part pour la métropole. Personne ne se perd en route.
+#[test]
+fn un_ferry_vide_va_chercher_ses_colons() {
+    let mut a = monde_de(2, commun::avec_scenario("essai-refugies", OUTRE_MER), &[T, REFUGE]);
+    assert_eq!((navire(&mut a).1, refugies(&a)), (ColonsABord { nombre: 0, convoi: None }, REFUGIES));
+    ordonner(&mut a, Consigne::Installer { zone: porte(1) });
+    app::avancer_de(&mut a, secondes(2));
+    assert_eq!(navire(&mut a).1.convoi.map(|c| c.etape), Some(EtapeConvoi::VersRefuge));
+    jusqu_a(&mut a, 900, "embarqués", |a| {
+        let x = navire(a).1;
+        assert_eq!(refugies(a) + x.nombre, REFUGIES);
+        x.convoi.is_some_and(|c| c.chercher.is_none())
+    });
+    assert_eq!(navire(&mut a).1.nombre, REFUGIES, "jusqu'au dernier");
+    app::avancer_de(&mut a, secondes(2));
+    assert_eq!(navire(&mut a).1.convoi.map(|c| c.etape), Some(EtapeConvoi::VersPort));
+    let mut q = a.world_mut().query::<&OrdreNavire>();
+    let ordre = *q.single(a.world()).unwrap();
+    assert!(matches!(ordre, OrdreNavire::Rejoindre { but } if but.tile.zone() == T.zone()), "{ordre:?}");
+}
+
+/// Vide, il fait la navette : ses colons installés, il repart en chercher, là où on le lui dit ensuite ; plus un réfugié,
+/// il attend.
+#[test]
+fn un_ferry_vide_fait_la_navette() {
+    let scenario = OUTRE_MER.replace("nombre = 30", "nombre = 12");
+    let mut a = monde_de(2, commun::avec_scenario("essai-navette", &scenario), &[REFUGE]);
+    let ici = |maison: usize| Pos { tile: REFUGE, ..porte(maison) };
+    ordonner(&mut a, Consigne::Installer { zone: ici(1) });
+    jusqu_a(&mut a, 1800, "installés", |a| effectifs(a) == [12, 0, 0]);
+    app::avancer_de(&mut a, secondes(2));
+    let en_navette = |a: &mut App, zone: Pos| {
+        let ColonsABord { nombre, convoi } = navire(a).1;
+        let c = convoi.unwrap();
+        assert_eq!((nombre, refugies(a), c.navette, c.etape), (0, 0, true, EtapeConvoi::Attend));
+        assert_eq!((c.chercher, c.installer), (Some(ici(1)), Some(zone)));
+    };
+    en_navette(&mut a, ici(1));
+    ordonner(&mut a, Consigne::Installer { zone: ici(3) });
+    app::avancer_de(&mut a, secondes(2));
+    en_navette(&mut a, ici(3));
+    ordonner(&mut a, Consigne::Tenir);
+    app::avancer_de(&mut a, secondes(1));
+    assert_eq!(navire(&mut a).1.convoi, None);
+}
+
+/// Envoyé seulement en chercher, il les garde à bord ; plus un réfugié, il fait avec ceux qu'il a. Même hash à 1 et 16
+/// threads, et après la reprise d'un instantané pris pendant l'embarquement.
+#[test]
+fn l_embarquement_se_reprend() {
+    let catalogue = || commun::avec_scenario("essai-refugies", OUTRE_MER);
+    let vivre = |threads| {
+        let mut a = monde_de(threads, catalogue(), &[T, REFUGE]);
+        ordonner(&mut a, Consigne::ChercherColons { zone: Pos { tile: REFUGE, local: [0.0; 2] } });
+        jusqu_a(&mut a, 600, "à bord", |a| navire(a).1.nombre > 0);
+        a
+    };
+    let (mut a, b) = (vivre(1), vivre(16));
+    assert_eq!(a.world().resource::<StateHash>().0, b.world().resource::<StateHash>().0);
+    assert!(refugies(&a) > 0, "il embarque encore");
+    let mut m = Monde::new(catalogue(), a.world().resource::<Donnees>().0.clone(), "officiel").unwrap();
+    m.reprise = Some(commun::instantane(&mut a));
+    let mut c = app::app(m, 4, false);
+    app::verifier(&mut c).unwrap();
+    placer(&mut c);
+    *c.world_mut().resource_mut::<Horloge>() = *a.world().resource::<Horloge>();
+    commun::avancer_ensemble(&mut a, &mut c, secondes(20));
+    jusqu_a(&mut c, 900, "embarqués", |a| navire(a).1.convoi.is_none());
+    assert_eq!((navire(&mut c).1.nombre, refugies(&c)), (REFUGIES, 0));
+    ordonner(&mut c, Consigne::ChercherColons { zone: Pos { tile: REFUGE, local: [0.0; 2] } });
+    app::avancer_de(&mut c, secondes(2));
+    assert_eq!(navire(&mut c).1, ColonsABord { nombre: REFUGIES, convoi: None });
 }
 
 /// Un port n'est repris que tenu par la brigade portuaire, que des sapeurs ne remplacent pas.
@@ -220,7 +334,7 @@ fn le_navire_attend_la_brigade_portuaire() {
         let consigne = Consigne::Installer { zone: porte(1) };
         a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![n], consigne });
         app::avancer_de(&mut a, secondes(3));
-        navire(&mut a).1.installation.unwrap().port
+        navire(&mut a).1.convoi.unwrap().port
     };
     assert_eq!(port("rg-6"), None);
     assert_eq!(port("gtm-519"), Some(0));
@@ -239,14 +353,14 @@ fn le_navire_attend_un_port_repris() {
     });
     app::avancer_de(&mut a, secondes(10));
     let x = navire(&mut a).1;
-    assert!(x.nombre == A_BORD && x.installation.is_some_and(|i| i.port.is_none()), "{x:?}");
+    assert!(x.nombre == A_BORD && x.convoi.is_some_and(|c| c.port.is_none()), "{x:?}");
     let e = a.world().resource::<TilesActives>().0[&T];
     let mut z = a.world_mut().get_mut::<Zombies>(e).unwrap();
     z.liste.clear();
     z.occupation.fill(0);
     app::avancer_de(&mut a, secondes(3));
     let x = navire(&mut a).1;
-    assert!(x.installation.is_some_and(|i| i.port.is_some()), "{x:?}");
+    assert!(x.convoi.is_some_and(|c| c.port.is_some()), "{x:?}");
 }
 
 /// Trente heures sans rien : la mairie qui a des vivres et de l'eau nourrit les colons de sa commune, et

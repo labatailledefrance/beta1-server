@@ -33,12 +33,13 @@ use beta1_common::protocol::{Bilan, CASE_CORPS, CASES_CORPS, EtatCommune, Hygien
 use beta1_common::tile::codes::outre_mer;
 use beta1_common::tile::sections;
 
-use crate::app::{Phase, Tick};
+use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::colons::Colonies;
 use crate::constructions::Construction;
 use crate::corps::Corps;
 use crate::logistique::{Depots, Incineres};
+use crate::refugies::Partis;
 use crate::tiles::{Donnees, TileActive, TilesActives};
 use crate::zombies::Zombies;
 use crate::zombies::batiments::ZombiesDedans;
@@ -298,6 +299,7 @@ fn calculer(
     tiles: Query<(&TileActive, &Zombies)>,
     dedans: Res<ZombiesDedans>,
     (corps, colonies): (Res<Corps>, Res<Colonies>),
+    (scenario, partis): (Res<ScenarioEnCours>, Res<Partis>),
     (depots, constructions, incineres): (Depots, Query<&Construction>, Res<Incineres>),
     mut controle: ResMut<Controle>,
 ) {
@@ -413,7 +415,9 @@ fn calculer(
             (e, c.ancres[k])
         })
         .collect();
-    let bilan = Bilan { elimines: abattus.0 + pertes.souffle + pertes.brules, incineres: incineres.0, restants };
+    let elimines = abattus.0 + pertes.souffle + pertes.brules;
+    let refugies = partis.restants(scenario.0.as_ref());
+    let bilan = Bilan { elimines, incineres: incineres.0, restants, refugies };
     controle.etat = Some(Arc::new(EtatControle { tick: tick.0, bilan, communes }));
 }
 

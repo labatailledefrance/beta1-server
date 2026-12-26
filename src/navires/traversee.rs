@@ -21,7 +21,7 @@ use beta1_common::geo::Pos;
 use beta1_common::protocol::{TICKS_PER_SECOND, TraverseeVue};
 
 use super::soutes::Soutes;
-use super::{Cale, ECART_MOUILLAGE, Embarquee, Nage, Navigation, Navire, OrdreNavire};
+use super::{Cale, ECART_MOUILLAGE, Embarquee, Embarques, Nage, Navigation, Navire, OrdreNavire};
 use crate::app::{Phase, Tick, secondes};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
@@ -267,7 +267,7 @@ fn franchir_les_portes(
 pub fn traversee_vue(
     catalogue: &Catalogue,
     (n, traversee, cale): (&Navire, &Traversee, &Cale),
-    a_bord: (usize, usize, u32),
+    a_bord: Embarques,
     tick: u64,
 ) -> Option<TraverseeVue> {
     let (oceans, t) = (catalogue.oceans()?, catalogue.navire(n.genre)?);
@@ -279,10 +279,11 @@ pub fn traversee_vue(
         rang: n.rang,
         au_large: traversee.au_large(),
         but: traversee.but,
-        unites: a_bord.0.min(usize::from(u16::MAX)) as u16,
-        embarcations: a_bord.1.min(255) as u8,
+        unites: a_bord.unites.min(usize::from(u16::MAX)) as u16,
+        embarcations: a_bord.embarcations.min(255) as u8,
         tonnes: cale.tonnes(catalogue),
-        colons: a_bord.2,
+        colons: a_bord.colons,
+        convoi: a_bord.convoi,
         etapes,
     })
 }

@@ -1107,6 +1107,7 @@ fn appliquer_ordres(
                 | Consigne::Eteindre { .. }
                 | Consigne::Poster { .. }
                 | Consigne::Installer { .. }
+                | Consigne::ChercherColons { .. }
                 | Consigne::Securiser { .. }
                 | Consigne::Mobiliser { .. }
                 | Consigne::Produire { .. }

@@ -55,6 +55,10 @@ pub(super) fn compiler<'a>(
         if !aviation.is_empty() && navires[i].pont.is_none() {
             erreurs.ajouter(chemin, format!("navires[{k}].aviation : « {} » n'a pas de pont d'envol", n.genre));
         }
+        if n.colons > navires[i].colons {
+            let m = format!("« {} » en prend {} au plus", n.genre, navires[i].colons);
+            erreurs.ajouter(chemin, format!("navires[{k}].colons = {} : {m}", n.colons));
+        }
         flotte.push(NavireInitial {
             genre: IdNavire(i as u16),
             // À bord : la position du porteur.

@@ -48,7 +48,7 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{IdNavire, IdRessource, NavireInitial, TypeNavire};
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, EtapeNavette, NavetteVue, NavireVue, Obus, Patrouille, cap_octet};
+use beta1_common::protocol::{Consigne, EtapeConvoi, EtapeNavette, NavetteVue, NavireVue, Obus, Patrouille, cap_octet};
 use beta1_common::tile::codes::OCC_SEA;
 use beta1_common::tile::passage::altitude_case;
 
@@ -926,6 +926,19 @@ fn debarquer(
     }
 }
 
+/// Ce qu'un navire a à bord, tel que les clients le voient.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Embarques {
+    /// Unités.
+    pub unites: usize,
+    /// Embarcations.
+    pub embarcations: usize,
+    /// Colons.
+    pub colons: u32,
+    /// Où en est son convoi de colons, s'il en a un.
+    pub convoi: Option<EtapeConvoi>,
+}
+
 /// Type des lectures d'un navire pour l'état envoyé au client.
 pub type VueNavire = (&'static Navire, &'static Nage, &'static OrdreNavire, &'static Cale);
 
@@ -964,10 +977,11 @@ fn relever_marches(navires: Query<(&Navire, &OrdreNavire, &Traversee, &RouteMer)
 pub fn navire_vu(
     catalogue: &Catalogue,
     (n, nage, o, cale): (&Navire, &Nage, &OrdreNavire, &Cale),
-    a_bord: (usize, usize, u32),
+    a_bord: Embarques,
 ) -> NavireVue {
     NavireVue {
-        colons: a_bord.2,
+        colons: a_bord.colons,
+        convoi: a_bord.convoi,
         numero: n.numero,
         genre: n.genre.0,
         pos: nage.pos,
@@ -982,8 +996,8 @@ pub fn navire_vu(
             OrdreNavire::Patrouiller { circuit, .. } => Some(circuit),
             _ => None,
         },
-        unites: a_bord.0.min(usize::from(u16::MAX)) as u16,
-        embarcations: a_bord.1.min(255) as u8,
+        unites: a_bord.unites.min(usize::from(u16::MAX)) as u16,
+        embarcations: a_bord.embarcations.min(255) as u8,
         tonnes: cale.tonnes(catalogue),
         rang: n.rang,
         navette: match *o {

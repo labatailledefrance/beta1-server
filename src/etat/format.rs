@@ -19,8 +19,8 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::sommaire::Sommaire;
 use beta1_common::piste::{Piste, Rang, RefPiste};
 use beta1_common::protocol::{
-    Assise, Consigne, Destination, EtapeNavette, EtatFret, EtatPoche, EtatTrain, Forme, Liaison, Parcours, Patrouille,
-    PhaseVol, Plages, ZonePose, ecrire_consigne, lire_consigne,
+    Assise, Consigne, Destination, EtapeConvoi, EtapeNavette, EtatFret, EtatPoche, EtatTrain, Forme, Liaison, Parcours,
+    Patrouille, PhaseVol, Plages, ZonePose, ecrire_consigne, lire_consigne,
 };
 
 /// Un type qui s'écrit dans un instantané et s'y relit à l'identique.
@@ -410,6 +410,15 @@ impl Sauver for EtapeNavette {
     }
     fn lire(r: &mut Reader) -> Result<Self> {
         EtapeNavette::depuis(r.u8()?).ok_or(Invalid)
+    }
+}
+
+impl Sauver for EtapeConvoi {
+    fn ecrire(&self, w: &mut Writer) {
+        w.u8(*self as u8);
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        EtapeConvoi::TOUTES.get(usize::from(r.u8()?)).copied().ok_or(Invalid)
     }
 }
 

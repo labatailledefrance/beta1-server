@@ -2508,7 +2508,25 @@ cap = 240.0
 nom = "penfeld"
 nom_affiche = "Penfeld"
 
-# Premiers colons (A-15), à installer autour d'un port repris (ordre « Installer »). Nombre : hypothèse
+# Réfugiés de l'outre-mer (A-14) : les colons que les ferries vont y chercher. Environ sept millions, en plus des
+# habitants d'avant ; leur répartition est une hypothèse (D-06). Aucun à Saint-Pierre-et-Miquelon.
+[[scenario.refugies]]
+zone = "UTM20"
+nombre = 3000000
+
+[[scenario.refugies]]
+zone = "UTM22"
+nombre = 1500000
+
+[[scenario.refugies]]
+zone = "UTM40S"
+nombre = 2000000
+
+[[scenario.refugies]]
+zone = "UTM38S"
+nombre = 500000
+
+# Premiers colons (A-15), déjà à bord, à installer autour d'un port repris (ordre « Installer »). Nombre : hypothèse
 # (D-06).
 [[scenario.navires]]
 zone = "LAMB93"

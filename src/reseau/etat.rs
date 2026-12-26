@@ -40,7 +40,7 @@ use crate::app::{Phase, Tick, secondes};
 use crate::arbres::Abattis;
 use crate::batiments::Degats;
 use crate::catalogue::Catalogue;
-use crate::colonisation::ColonsABord;
+use crate::colonisation::convois::ColonsABord;
 use crate::colons::Colonies;
 use crate::commandement::OrganigrammeVu;
 use crate::commandement::parcours::Suites;
@@ -57,7 +57,7 @@ use crate::lumieres::FuseeOuverte;
 use crate::navires::fret::{LiaisonFret, cale_vue};
 use crate::navires::soutes::Soutes;
 use crate::navires::traversee::{Traversee, traversee_vue};
-use crate::navires::{Cale, Embarquee, Navire};
+use crate::navires::{Cale, Embarquee, Embarques, Navire};
 use crate::passants::Passants;
 use crate::poches::Poches;
 use crate::production::Production;
@@ -113,8 +113,8 @@ pub struct VueFlotte {
 /// client les fait avancer.
 #[derive(Resource, Debug, Default)]
 pub struct VueTraversees {
-    /// Navires qui traversent, et ce qu'ils ont à bord : (unités, embarcations, colons).
-    a_bord: Vec<(u32, (usize, usize, u32))>,
+    /// Navires qui traversent, et ce qu'ils ont à bord.
+    a_bord: Vec<(u32, Embarques)>,
     /// Tick du relevé, et leurs vues, numéros croissants.
     vues: Arc<(u64, Vec<TraverseeVue>)>,
 }
@@ -140,6 +140,15 @@ pub struct VueBord {
     effectifs: [usize; 4],
     /// Quelque chose a changé depuis le dernier calcul.
     sale: bool,
+}
+
+impl VueBord {
+    /// Ce que le navire `n` a à bord, `colons` compris.
+    fn embarques(&self, n: u32, colons: Option<&ColonsABord>) -> Embarques {
+        let (unites, embarcations) = self.charges.get(&n).copied().unwrap_or_default();
+        let (colons, convoi) = colons.map_or((0, None), |x| (x.nombre, x.convoi.map(|c| c.etape)));
+        Embarques { unites, embarcations, colons, convoi }
+    }
 }
 
 /// Cargaisons des véhicules logistiques et des aéronefs.
@@ -323,7 +332,7 @@ fn voir_flotte(
     (bord, colons): (Res<VueBord>, Query<(&Navire, &ColonsABord)>),
     mut vue: ResMut<VueFlotte>,
 ) {
-    let colons: BTreeMap<u32, u32> = colons.iter().map(|(n, x)| (n.numero, x.nombre)).collect();
+    let colons: BTreeMap<u32, &ColonsABord> = colons.iter().map(|(n, x)| (n.numero, x)).collect();
     let a_flot: BTreeSet<u32> = navires.iter().map(|x| x.0.numero).collect();
     let ici = aeronefs.iter().filter(|x| !en_haute_mer(x.1, x.7.0, |n| a_flot.contains(&n)));
     let mut a: Vec<AeronefVue> = ici.map(|x| aeronef_vu(&catalogue, x)).collect();
@@ -331,9 +340,8 @@ fn voir_flotte(
     let mut n: Vec<NavireVue> = navires
         .iter()
         .map(|x| {
-            let (unites, embarcations) = bord.charges.get(&x.0.numero).copied().unwrap_or_default();
-            let colons = colons.get(&x.0.numero).copied().unwrap_or(0);
-            crate::navires::navire_vu(&catalogue, x, (unites, embarcations, colons))
+            let n = x.0.numero;
+            crate::navires::navire_vu(&catalogue, x, bord.embarques(n, colons.get(&n).copied()))
         })
         .collect();
     n.sort_unstable_by_key(|n| n.numero);
@@ -348,11 +356,7 @@ fn voir_traversees(
 ) {
     let mut liste: Vec<_> = navires.iter().filter(|(_, x, ..)| !x.route.is_empty()).collect();
     liste.sort_unstable_by_key(|(n, ..)| n.numero);
-    let charge = |n: u32, colons: Option<&ColonsABord>| {
-        let (unites, embarcations) = bord.charges.get(&n).copied().unwrap_or_default();
-        (unites, embarcations, colons.map_or(0, |x| x.nombre))
-    };
-    let a_bord: Vec<_> = liste.iter().map(|(n, .., c)| (n.numero, charge(n.numero, *c))).collect();
+    let a_bord: Vec<_> = liste.iter().map(|(n, .., c)| (n.numero, bord.embarques(n.numero, *c))).collect();
     // Un navire qui commence ou finit change la liste.
     if a_bord == vue.a_bord && !liste.iter().any(|(_, x, ..)| x.is_changed()) {
         return;

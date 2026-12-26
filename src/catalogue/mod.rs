@@ -45,7 +45,7 @@ use fluent_syntax::ast::Entry;
 
 use beta1_common::affichage::{self as aff, Affichage};
 use beta1_common::catalogue::Contenu;
-use beta1_common::geo::{Pos, TileId};
+use beta1_common::geo::{Pos, TERRITOIRES, TileId};
 use beta1_common::protocol::TICKS_PER_SECOND;
 
 use objets::Objet;
@@ -1183,6 +1183,7 @@ fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie, grou
         poches: Vec::new(),
         lieux: Vec::new(),
         batiments: Batiments::default(),
+        refugies: [0; TERRITOIRES],
     }
 }
 

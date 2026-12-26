@@ -58,7 +58,7 @@ pub use arbres::{ChuteArbre, Essence, EssencePeuplement, ModeleArbre, Peuplement
 pub use bombes::{ArmeNucleaire, Balistique, Bombe, Charge, Eclats};
 pub use categories::{CategorieLieux, Symbole};
 pub use civils::Civils;
-pub use colons::{Colons, JourneeColons, ParametresColons};
+pub use colons::{Colons, JourneeColons, ParametresColons, Refugies};
 pub use combustibles::Combustible;
 pub use constructions::{
     AtelierBati, CategorieConstruction, Construction, EmplacementAvion, FosseCommune, GabaritAvion, HopitalCampagne,
@@ -590,6 +590,9 @@ pub struct Scenario {
     /// SNLE en patrouille (G-05) : invisibles, ils ne font que tirer leurs missiles.
     #[serde(default)]
     pub snle: Vec<SnlePose>,
+    /// Réfugiés de l'outre-mer au départ (A-14), par territoire : les colons qu'un navire peut aller chercher.
+    #[serde(default)]
+    pub refugies: Vec<Refugies>,
     /// Bases avancées montrées sur la carte (C-02).
     #[serde(default)]
     pub fob: Vec<SitePose>,
@@ -673,8 +676,7 @@ pub struct NavirePose {
     /// sur son pont d'envol ; les navettes ne la débarquent pas.
     #[serde(default)]
     pub aviation: std::collections::BTreeMap<String, f64>,
-    /// Colons à bord (A-15), dans la limite des places de passagers du navire : ils débarquent par un
-    /// port repris.
+    /// Colons à bord (A-15), dans la limite de ceux que prend son type : ils débarquent par un port repris.
     #[serde(default)]
     pub colons: u16,
 }
