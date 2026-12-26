@@ -26,7 +26,7 @@ use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::commandement::{Cible, OrdreRecu};
 use beta1_server::logistique::Depot;
 use beta1_server::navires::traversee::{Traversee, traversee_vue};
-use beta1_server::navires::{Cale, Embarquee, Nage, Navire, OrdreNavire};
+use beta1_server::navires::{Cale, Embarquee, Embarques, Nage, Navire, OrdreNavire};
 use beta1_server::unites::{ABord, Mobile, Ordre, OrdreJoueur, Unite};
 
 /// Tile d'essai (terre, mer sur sa rangée sud) et, au sud, une tile hors des données : la mer.
@@ -599,7 +599,8 @@ fn un_ordre_deroute_un_navire_en_haute_mer() {
     assert_eq!(traversee(&mut a).1, arrete, "il n'a pas bougé");
     let mut q = a.world_mut().query::<(&Navire, &Traversee, &Cale)>();
     let x = q.iter(a.world()).next().unwrap();
-    let vue = traversee_vue(a.world().resource::<Catalogue>(), x, (3, 1, 7), 0).unwrap();
+    let a_bord = Embarques { unites: 3, embarcations: 1, colons: 7, convoi: None };
+    let vue = traversee_vue(a.world().resource::<Catalogue>(), x, a_bord, 0).unwrap();
     assert!(vue.au_large && vue.but.is_none() && vue.etapes.len() == 2, "{vue:?}");
     assert_eq!((vue.unites, vue.embarcations, vue.colons), (3, 1, 7));
 

@@ -80,6 +80,7 @@ pub mod profilage;
 pub mod quais;
 pub mod rails;
 pub mod rampe;
+pub mod refugies;
 pub mod releve;
 pub mod reseau;
 pub mod ressenti;

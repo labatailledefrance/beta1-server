@@ -36,6 +36,7 @@ pub(super) fn compiler(
             longueur: n.longueur as f32,
             largeur: n.largeur as f32,
             passagers: n.passagers,
+            colons: n.colons,
             vehicules: n.vehicules,
             embarcations: n.embarcations,
             lits: n.lits,

@@ -232,7 +232,7 @@ fn accoster(
 
 /// Ce que porte chacun, par son numéro : (à pied, véhicules) ; ceux que porte un véhicule embarqué comptent aussi
 /// pour le navire ou le train.
-fn charges<'a>(catalogue: &Catalogue, a_bord: impl Iterator<Item = (&'a Unite, &'a ABord)>) -> Charges {
+pub fn charges<'a>(catalogue: &Catalogue, a_bord: impl Iterator<Item = (&'a Unite, &'a ABord)>) -> Charges {
     let mut charges = Charges::new();
     let mut embarques = Vec::new();
     for (u, b) in a_bord {
@@ -252,7 +252,7 @@ fn charges<'a>(catalogue: &Catalogue, a_bord: impl Iterator<Item = (&'a Unite, &
 }
 
 /// Voir [`charges`].
-type Charges = BTreeMap<u32, (usize, usize)>;
+pub type Charges = BTreeMap<u32, (usize, usize)>;
 
 /// Fait monter à bord les unités arrivées au lieu, par contenant puis par unité croissants, à son débit et dans la
 /// limite des places. Un véhicule attelé attend d'être dételé.

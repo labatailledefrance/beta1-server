@@ -5481,6 +5481,14 @@
           "maximum": 7200.0,
           "minimum": 0.0
         },
+        "colons": {
+          "description": "Colons qu'il peut transporter, sur ces places (A-15) ; 0 (par défaut) : il n'en prend pas.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
+        },
         "embarcation": {
           "description": "Engin de débarquement : il s'échoue sur l'estran pour débarquer ses unités, et se met\nà l'eau depuis le radier d'un autre navire.",
           "type": "boolean",
@@ -5665,7 +5673,7 @@
           "minimum": 0.0
         },
         "colons": {
-          "description": "Colons à bord (A-15), dans la limite des places de passagers du navire : ils débarquent par un\nport repris.",
+          "description": "Colons à bord (A-15), dans la limite de ceux que prend son type : ils débarquent par un port repris.",
           "type": "integer",
           "format": "uint16",
           "default": 0,
@@ -7623,6 +7631,27 @@
         "duree"
       ]
     },
+    "Refugies": {
+      "description": "Réfugiés d'un territoire d'outre-mer au départ (A-14) : les navires viennent y chercher les colons (A-15).",
+      "type": "object",
+      "properties": {
+        "nombre": {
+          "description": "Combien ils sont.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "zone": {
+          "description": "Territoire, par sa zone de projection ; pas la métropole.",
+          "$ref": "#/$defs/ZoneProjection"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "zone",
+        "nombre"
+      ]
+    },
     "Regiment": {
       "description": "Régiment et ses traits (SYSTEMES, traits de régiment).",
       "type": "object",
@@ -8067,6 +8096,13 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/PochePosee"
+          }
+        },
+        "refugies": {
+          "description": "Réfugiés de l'outre-mer au départ (A-14), par territoire : les colons qu'un navire peut aller chercher.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Refugies"
           }
         },
         "sans_zombie": {

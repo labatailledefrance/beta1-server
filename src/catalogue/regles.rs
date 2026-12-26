@@ -79,7 +79,8 @@ pub(super) fn compiler(
         _ => None,
     });
     let requis = |o: &Objet| match o {
-        Objet::Scenario(s) => !s.poches.is_empty() || s.navires.iter().any(|n| n.colons > 0),
+        Objet::Scenario(s) => !s.poches.is_empty() || !s.refugies.is_empty() || s.navires.iter().any(|n| n.colons > 0),
+        Objet::Navire(n) => n.colons > 0,
         Objet::Unite(u) => u.civil,
         _ => false,
     };

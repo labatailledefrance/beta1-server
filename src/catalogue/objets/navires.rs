@@ -31,6 +31,9 @@ pub struct Navire {
     /// Unités à pied à bord au plus.
     #[serde(default)]
     pub passagers: u16,
+    /// Colons qu'il peut transporter, sur ces places (A-15) ; 0 (par défaut) : il n'en prend pas.
+    #[serde(default)]
+    pub colons: u16,
     /// Véhicules terrestres à bord au plus.
     #[serde(default)]
     pub vehicules: u16,
@@ -160,6 +163,9 @@ impl Navire {
         borne("mer", self.mer, 0.0, 20.0, erreurs);
         armes_de_bord(&self.armes, erreurs);
         sieges::verifier(&self.sieges, usize::from(self.passagers), erreurs);
+        if self.colons > self.passagers {
+            erreurs.push(format!("colons = {} : plus que ses places à pied ({})", self.colons, self.passagers));
+        }
         borne("hauteur_tir", self.hauteur_tir, 0.0, 60.0, erreurs);
         if self.armes.is_empty() != (self.hauteur_tir == 0.0) {
             erreurs.push("hauteur_tir : celle des affûts des armes de bord, ni plus ni moins".into());

@@ -85,7 +85,7 @@ mod tests {
                 (e, Pos { tile: TileId { ix: 100 + k as i32, iy: 6800 }, local: [0.0, 0.0] })
             })
             .collect();
-        EtatControle { tick, bilan: Bilan { elimines: 0, incineres: 0, restants: u64::from(n * zombies) }, communes }
+        EtatControle { tick, bilan: Bilan { restants: u64::from(n * zombies), ..Bilan::default() }, communes }
     }
 
     fn codes(m: &ServerMessage) -> Vec<u32> {

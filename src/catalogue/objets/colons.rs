@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use beta1_common::catalogue::{IdItineraire, IdRessource, Journee, ReglesColons};
 
-use super::{borne, parametres};
+use super::{ZoneProjection, borne, parametres};
 
 parametres! {
     /// Paramètres des colons.
@@ -41,6 +41,16 @@ parametres! {
         /// Allure qu'un site gagne quand des gens du métier tiennent tous ses postes, en parts de celle que donne juste sa garnison.
         plein_emploi: [0.0, 100.0],
     }
+}
+
+/// Réfugiés d'un territoire d'outre-mer au départ (A-14) : les navires viennent y chercher les colons (A-15).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Refugies {
+    /// Territoire, par sa zone de projection ; pas la métropole.
+    pub zone: ZoneProjection,
+    /// Combien ils sont.
+    pub nombre: u32,
 }
 
 /// Règles des colons (A-15) : où ils logent, ce qu'ils mangent, comment ils arrivent. Le reste de leur
