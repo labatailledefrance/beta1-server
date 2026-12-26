@@ -8,7 +8,7 @@
 //! 1. **vers le navire** : il vient se ranger le long de sa coque, à sa place parmi les autres
 //!    navettes du même navire ; déjà chargé, il commence par la grève ;
 //! 2. **chargement** : au bout de la durée du catalogue, et si la mer permet de débarquer ([`houle`]), il prend des **formations entières**,
-//!    dans l'ordre de l'organigramme ([`choisir`]) ; plus d'unité à bord du navire, il prend une
+//!    dans l'ordre de l'organigramme ([`choisir`]), sans les blessés ; plus d'unité valide à bord du navire, il prend une
 //!    part de ses stocks ; plus rien, la navette est finie ;
 //! 3. **vers la grève** : il y va, jusqu'à toucher le fond ;
 //! 4. **déchargement** : échoué, il met à terre ce qui tient sur les cases découvertes devant
@@ -35,6 +35,7 @@ use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navigation::postes;
 use crate::navires::{Cale, Nage, Navette, Navire, OrdreNavire, PRES_DE_LA_GREVE, Transborde, etrave, houle};
 use crate::quais::MiseATerre;
+use crate::sante::Sante;
 use crate::tiles::greve::Greve;
 use crate::tiles::{TileActive, TilesActives};
 use crate::unites::{ABord, Mobile, Unite};
@@ -58,6 +59,28 @@ pub struct Passager {
     pub numero: u32,
     /// C'est un véhicule.
     pub vehicule: bool,
+    /// Un véhicule, ou quelqu'un d'apte : il débarque ; les blessés gardent leur lit à bord.
+    pub valide: bool,
+}
+
+impl Passager {
+    /// L'unité `u`, telle qu'elle est à bord.
+    pub fn de(catalogue: &Catalogue, u: &Unite, sante: Option<&Sante>) -> Passager {
+        let (vehicule, valide) = (catalogue.est_vehicule(u.genre), sante.is_none_or(|s| !s.inapte()));
+        Passager { formation: u.formation, rang: u.rang, numero: u.numero, vehicule, valide }
+    }
+}
+
+/// Ceux que porte chaque navire, chaque aéronef et chaque véhicule, par son numéro.
+pub fn passagers<'a>(
+    catalogue: &Catalogue,
+    a_bord: impl Iterator<Item = (&'a Unite, &'a ABord, Option<&'a Sante>)>,
+) -> BTreeMap<u32, Vec<Passager>> {
+    let mut passagers: BTreeMap<u32, Vec<Passager>> = BTreeMap::new();
+    for (u, b, sante) in a_bord {
+        passagers.entry(b.vehicule).or_default().push(Passager::de(catalogue, u, sante));
+    }
+    passagers
 }
 
 /// Ce qu'un engin de `places` (à pied, véhicules) charge parmi `a_bord`, rangés par formation
@@ -105,7 +128,7 @@ pub fn navetter(
     actives: Res<TilesActives>,
     tiles: Query<&'static TileActive>,
     mut navires: Query<(&Navire, &Nage, &mut OrdreNavire, &mut Cale)>,
-    a_bord: Query<(&Unite, &ABord)>,
+    a_bord: Query<(&Unite, &ABord, Option<&Sante>)>,
     au_sol: Query<(&Unite, &Mobile)>,
     (mut transbordes, mut debarques, mut a_terre, mut stocks_a_terre): (
         MessageWriter<Transborde>,
@@ -119,11 +142,7 @@ pub fn navetter(
     }
     let ciel = Ciel::new(tick.0, &horloge, &meteo);
     let vehicule = |u: &Unite| catalogue.est_vehicule(u.genre);
-    let mut passagers: BTreeMap<u32, Vec<Passager>> = BTreeMap::new();
-    for (u, b) in &a_bord {
-        let p = Passager { formation: u.formation, rang: u.rang, numero: u.numero, vehicule: vehicule(u) };
-        passagers.entry(b.vehicule).or_default().push(p);
-    }
+    let mut passagers = passagers(&catalogue, a_bord.iter());
     let postes = postes(&catalogue, navires.iter().map(|(n, x, o, _)| (n, x, o)));
     let mut liste: Vec<_> = navires.iter_mut().collect();
     liste.sort_unstable_by_key(|(n, ..)| n.numero);
@@ -162,6 +181,7 @@ pub fn navetter(
                     continue;
                 }
                 let restants = passagers.entry(x.navire).or_default();
+                restants.retain(|p| p.valide);
                 restants.sort_unstable();
                 let choisis = choisir(restants, (t.passagers, t.vehicules), |f| organigramme.sommet(f));
                 if !choisis.is_empty() {
@@ -237,6 +257,7 @@ mod tests {
                     rang: rang as u16,
                     numero: v.len() as u32,
                     vehicule: rang >= a_pied,
+                    valide: true,
                 });
             }
         }

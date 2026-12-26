@@ -1,4 +1,4 @@
-//! Navires du catalogue compilés : leur carburant et leur canon désignent des ressources et des armes par indice.
+//! Navires du catalogue compilés : leur carburant, leur canon et leurs armes de bord désignent des ressources et des armes par indice.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -8,7 +8,7 @@ use beta1_common::catalogue::{
 };
 
 use super::objets::{self, Objet};
-use super::{Erreurs, Lu, id_ressource};
+use super::{Erreurs, Lu, armes as compiler_armes, id_ressource};
 
 /// Navires, par identifiant ; `ressources` et `armes` : tous les types, triés par identifiant.
 pub(super) fn compiler(
@@ -51,6 +51,8 @@ pub(super) fn compiler(
             mer: n.mer as f32,
             propulsion,
             canon: n.canon.as_ref().and_then(|c| canon(c, armes, &lu.chemin, erreurs)),
+            armes: compiler_armes::de_bord(armes, &n.armes, &lu.chemin, erreurs),
+            hauteur_tir: n.hauteur_tir as f32,
             ravitailleur: n
                 .ravitailleur
                 .as_ref()

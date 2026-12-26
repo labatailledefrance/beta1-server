@@ -1,5 +1,5 @@
-//! Soutes d'un navire (G-01, D-03) : ce qu'il garde pour lui, carburant de ses moteurs et obus de son canon ; ses
-//! cales sont au fret.
+//! Soutes d'un navire (G-01, D-03) : ce qu'il garde pour lui, carburant de ses moteurs, obus de son canon et
+//! munitions de ses armes de bord ([`bord`]) ; ses cales sont au fret.
 //!
 //! Il brûle son carburant en avançant ; à sec, il s'arrête et garde son ordre. En haute mer, où rien ne se simule,
 //! toute la traversée est comptée d'un coup : ce qui reste est ce qu'il aura en arrivant ; un déroutement rend ou
@@ -22,16 +22,18 @@ use beta1_common::protocol::GenreAlerte;
 
 use super::fret;
 use super::traversee::Traversee;
-use super::{Cale, Embarquee, Nage, Navire, canon};
+use super::{Cale, Embarquee, Nage, Navire, bord, canon};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::fret::{PERIODE, masse, par_periode, reduire};
 use crate::logistique::{
-    Demande, Demandeur, Depot, DepotsPrets, Livraison, MisesAuSol, Service, StocksDeSoute, VIDE, disponibles, retirer,
+    Demande, Demandeur, Depot, DepotsPrets, Livraison, MisesAuSol, Service, StocksDeSoute, VIDE, ajouter, disponibles,
+    retirer,
 };
 use crate::navigation::escales::Escales;
 use crate::quais::Debarquements;
+use crate::unites::combat::{self, Feu, Rearmement};
 
 /// Un engin de débarquement fait son plein à un navire à moins de cette distance (m) : bord à bord.
 const BORD_A_BORD: f32 = 300.0;
@@ -64,7 +66,12 @@ pub(super) fn brancher(app: &mut App) {
     )
     .add_systems(
         FixedUpdate,
-        recevoir.in_set(Phase::Logistique).after(Service).after(fret::recevoir).before(MisesAuSol),
+        recevoir
+            .in_set(Phase::Logistique)
+            .after(Service)
+            .after(fret::recevoir)
+            .before(MisesAuSol)
+            .before(combat::recevoir_munitions),
     );
 }
 
@@ -107,30 +114,29 @@ impl Soutes {
     }
 }
 
-/// Les navires à court de carburant ou d'obus.
+/// Un navire, ses soutes et ses armes de bord.
+type Garni = (&'static Navire, Option<&'static Nage>, &'static Traversee, &'static Soutes, Option<&'static Feu>);
+
+/// Les navires à court de carburant, d'obus, ou de munitions pour une de leurs armes de bord.
 #[derive(SystemParam)]
 pub struct ACourt<'w, 's> {
     catalogue: Res<'w, Catalogue>,
-    navires: Query<
-        'w,
-        's,
-        (&'static Navire, Option<&'static Nage>, &'static Traversee, &'static Soutes),
-        Without<Embarquee>,
-    >,
+    navires: Query<'w, 's, Garni, Without<Embarquee>>,
 }
 
 impl ACourt<'_, '_> {
     /// Ce qui manque à chacun : son numéro, l'alerte à en donner, où il est ; en haute mer, où il en reviendra.
     pub fn alertes(&self) -> impl Iterator<Item = (u32, GenreAlerte, Pos)> + '_ {
-        self.navires.iter().flat_map(|(n, nage, traversee, s)| {
+        self.navires.iter().flat_map(|(n, nage, traversee, s, feu)| {
             let t = self.catalogue.navire(n.genre);
             let moteurs = t.and_then(|t| t.propulsion.as_ref());
             let entree = || self.catalogue.oceans()?.position(*traversee.route.last()?);
             let ou = nage.map(|x| x.pos).or_else(entree);
+            let vides = feu.is_some_and(|f| f.armes.iter().any(|a| a.restant() == 0));
             let vrais = [
                 (nage.is_some() && s.basses(moteurs), GenreAlerte::CarburantBas),
                 (s.attend, GenreAlerte::TraverseeSansCarburant),
-                (s.obus == 0 && t.is_some_and(|t| t.canon.is_some()), GenreAlerte::MunitionsBasses),
+                (vides || s.obus == 0 && t.is_some_and(|t| t.canon.is_some()), GenreAlerte::MunitionsBasses),
             ];
             let faits = vrais.into_iter().filter(|x| x.0);
             faits.filter_map(move |(_, genre)| Some((n.numero, genre, ou?)))
@@ -138,9 +144,22 @@ impl ACourt<'_, '_> {
     }
 }
 
-/// Un navire, ses soutes et ses cales.
-type Ravitaille =
-    (&'static Navire, Option<&'static Nage>, Option<&'static Embarquee>, &'static mut Soutes, &'static mut Cale);
+/// Un navire, ses soutes, ses cales et ses armes de bord.
+type Ravitaille = (
+    &'static Navire,
+    Option<&'static Nage>,
+    Option<&'static Embarquee>,
+    &'static mut Soutes,
+    &'static mut Cale,
+    Option<&'static Feu>,
+);
+
+/// Où va ce qu'un navire ne range pas lui-même : à ses armes de bord, ou à sa soute d'aviation.
+#[derive(SystemParam)]
+pub struct Ranges<'w> {
+    armes: MessageWriter<'w, Rearmement>,
+    aviation: MessageWriter<'w, StocksDeSoute>,
+}
 
 /// Ce qui manque à un navire, et où il est.
 struct Manque {
@@ -166,7 +185,7 @@ pub fn ravitailler(
     mut navires: Query<Ravitaille>,
     depots: Query<&Depot>,
     mut demandes: MessageWriter<Demande>,
-    mut aviation: MessageWriter<StocksDeSoute>,
+    mut ranges: Ranges,
 ) {
     if !tick.0.is_multiple_of(PERIODE) {
         return;
@@ -193,8 +212,8 @@ pub fn ravitailler(
     }
     recus.extend(a_la_mer(&catalogue, &mut manques, &mut liste));
     for (rang, lots) in recus {
-        let (n, _, _, soutes, _) = &mut liste[rang];
-        ranger(&catalogue, n, soutes, lots, &mut aviation);
+        let (n, _, _, soutes, _, feu) = &mut liste[rang];
+        ranger(&catalogue, n, (soutes, *feu), lots, &mut ranges);
     }
 }
 
@@ -203,12 +222,17 @@ pub fn ravitailler(
 fn manques(catalogue: &Catalogue, prevus: &[NavireInitial], liste: &[Ligne], depots: &Query<&Depot>) -> Vec<Manque> {
     let ou: BTreeMap<u32, Pos> = liste.iter().filter_map(|(n, x, ..)| Some((n.numero, x.as_ref()?.pos))).collect();
     let aviations: BTreeMap<u32, &Depot> = depots.iter().filter_map(|d| Some((d.navire?, d))).collect();
-    let manque = |(rang, (n, _, embarquee, soutes, _)): (usize, &Ligne)| {
+    let manque = |(rang, (n, _, embarquee, soutes, _, feu)): (usize, &Ligne)| {
         let t = catalogue.navire(n.genre)?;
         let pos = *ou.get(&embarquee.map_or(n.numero, |e| e.0))?;
         let mut lots = pour_lui(catalogue, n, t, soutes);
+        lots.sort_unstable_by_key(|x| x.0);
+        let mut aussi = bord::manque(catalogue, t, *feu);
         if let (Some(d), Some(s)) = (aviations.get(&n.numero), prevus.get(usize::from(n.rang))) {
-            lots.extend(s.aviation.iter().map(|&(r, q)| (r, q - d.quantite(r))));
+            aussi.extend(s.aviation.iter().map(|&(r, q)| (r, q - d.quantite(r))));
+        }
+        for (r, q) in aussi.into_iter().filter(|(_, q)| *q > 0.0) {
+            ajouter(&mut lots, r, q);
         }
         lots.retain(|(_, q)| *q > VIDE);
         (!lots.is_empty()).then_some(Manque { rang, embarcation: t.embarcation, pos, lots })
@@ -222,7 +246,7 @@ fn bord_a_bord(catalogue: &Catalogue, engins: &[Manque], liste: &mut [Ligne]) ->
     let mut recus = Recus::new();
     for m in engins {
         for &(r, q) in &m.lots {
-            let donneur = liste.iter().position(|(n, x, _, s, _)| {
+            let donneur = liste.iter().position(|(n, x, _, s, ..)| {
                 let t = catalogue.navire(n.genre).filter(|t| !t.embarcation);
                 let moteurs = t.and_then(|t| t.propulsion.as_ref());
                 moteurs.is_some_and(|p| p.carburant == r)
@@ -241,7 +265,7 @@ fn bord_a_bord(catalogue: &Catalogue, engins: &[Manque], liste: &mut [Ligne]) ->
 /// Chaque ravitailleur sert, de ses cales et à son débit, les navires à sa portée, par numéro croissant.
 fn a_la_mer(catalogue: &Catalogue, manques: &mut [Manque], liste: &mut [Ligne]) -> Recus {
     let mut recus = Recus::new();
-    for (n, nage, _, _, cale) in liste {
+    for (n, nage, _, _, cale, _) in liste {
         let postes = catalogue.navire(n.genre).and_then(|t| t.ravitailleur);
         let Some((p, x)) = postes.zip(nage.as_ref()) else { continue };
         let mut reste = par_periode(p.debit);
@@ -285,16 +309,18 @@ fn une_part(
     pris
 }
 
-/// Range ce qui est livré à un navire : dans son réservoir, avec ses obus, ou dans sa soute d'aviation.
+/// Range ce qui est livré à un navire : dans son réservoir, avec ses obus, à ses armes de bord, en coups entiers, puis
+/// dans sa soute d'aviation.
 fn ranger(
     catalogue: &Catalogue,
     n: &Navire,
-    soutes: &mut Soutes,
+    (soutes, feu): (&mut Soutes, Option<&Feu>),
     lots: Vec<(IdRessource, f32)>,
-    aviation: &mut MessageWriter<StocksDeSoute>,
+    ranges: &mut Ranges,
 ) {
-    let moteurs = catalogue.navire(n.genre).and_then(|t| t.propulsion);
-    let obus = munition(catalogue, n);
+    let Some(t) = catalogue.navire(n.genre) else { return };
+    let (moteurs, obus) = (t.propulsion, munition(catalogue, n));
+    let armes = bord::manque(catalogue, t, feu);
     let mut reste = Vec::new();
     for (r, q) in lots {
         if let Some(p) = moteurs.filter(|p| p.carburant == r) {
@@ -302,11 +328,17 @@ fn ranger(
         } else if obus == Some(r) {
             soutes.obus += q as u16;
         } else {
-            reste.push((r, q));
+            let coups = armes.iter().find(|x| x.0 == r).map_or(0.0, |x| x.1.min(q).floor());
+            if coups > 0.0 {
+                ranges.armes.write(Rearmement { numero: n.numero, ressource: r, coups });
+            }
+            if q - coups > VIDE {
+                reste.push((r, q - coups));
+            }
         }
     }
     if !reste.is_empty() {
-        aviation.write(StocksDeSoute { navire: n.numero, stocks: reste });
+        ranges.aviation.write(StocksDeSoute { navire: n.numero, stocks: reste });
     }
 }
 
@@ -314,8 +346,8 @@ fn ranger(
 fn recevoir(
     catalogue: Res<Catalogue>,
     mut livraisons: MessageReader<Livraison>,
-    mut navires: Query<(&Navire, &mut Soutes)>,
-    mut aviation: MessageWriter<StocksDeSoute>,
+    mut navires: Query<(&Navire, &mut Soutes, Option<&Feu>)>,
+    mut ranges: Ranges,
 ) {
     let mut recus: BTreeMap<u32, Vec<(IdRessource, f32)>> = BTreeMap::new();
     for l in livraisons.read() {
@@ -326,10 +358,10 @@ fn recevoir(
     if recus.is_empty() {
         return;
     }
-    let mut liste: Vec<_> = navires.iter_mut().filter(|(n, _)| recus.contains_key(&n.numero)).collect();
-    liste.sort_unstable_by_key(|(n, _)| n.numero);
-    for (n, soutes) in &mut liste {
-        ranger(&catalogue, n, soutes, recus.remove(&n.numero).unwrap_or_default(), &mut aviation);
+    let mut liste: Vec<_> = navires.iter_mut().filter(|(n, ..)| recus.contains_key(&n.numero)).collect();
+    liste.sort_unstable_by_key(|(n, ..)| n.numero);
+    for (n, soutes, feu) in &mut liste {
+        ranger(&catalogue, n, (soutes, *feu), recus.remove(&n.numero).unwrap_or_default(), &mut ranges);
     }
 }
 

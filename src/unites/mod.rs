@@ -664,6 +664,7 @@ impl Plugin for UnitesPlugin {
             .add_message::<combat::Enflamme>()
             .add_message::<TirEffectue>()
             .add_message::<combat::Impact>()
+            .add_message::<combat::Rearmement>()
             .init_resource::<combat::CoupsEnVol>()
             .add_systems(
                 FixedUpdate,

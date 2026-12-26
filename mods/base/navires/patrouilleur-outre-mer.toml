@@ -1,0 +1,40 @@
+#:schema ../../../schema/objet.schema.json
+# Patrouilleur outre-mer, classe Félix Éboué (documentation/game-elements/units/naval/patrouilleurs.md).
+# Surveillance des côtes et sauvetage. Valeurs publiques approchées, toutes à vérifier (D-06).
+[navire]
+# Environ 24 nœuds.
+vitesse = 44.0
+virage = 2.5
+tirant_eau = 3.5
+longueur = 79.9
+largeur = 11.8
+# De quoi porter une section en plus de l'équipage.
+passagers = 30
+portee_bruit = 2000.0
+hauteur_tir = 9.0
+modele = "patrouilleur-oceanique"
+
+# Environ 10 000 km d'autonomie (hypothèse, D-06).
+[navire.propulsion]
+carburant = "f-76"
+reservoir = 200000.0
+consommation = 20.0
+
+# Affût de 20 mm sur la plage avant, une mitrailleuse lourde par bord. Dotations : hypothèses (D-06).
+[[navire.armes]]
+arme = "canon-20-teleopere"
+dotation = 1000
+axe = 0.0
+ouverture = 270.0
+
+[[navire.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 2000
+axe = 90.0
+ouverture = 160.0
+
+[[navire.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 2000
+axe = 270.0
+ouverture = 160.0

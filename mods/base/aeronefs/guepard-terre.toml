@@ -49,3 +49,7 @@ nombre = 14
 hauteur = 30.0
 montee = 30.0
 descente = 5.0
+
+# Huit soldats montent sur le pont d'un navire : durée, hypothèse à régler en tests de jeu.
+[aeronef.heliportage]
+chargement = 45.0

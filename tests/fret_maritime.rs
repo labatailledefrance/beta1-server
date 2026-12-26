@@ -20,6 +20,7 @@ use beta1_server::navires::soutes::Soutes;
 use beta1_server::navires::{Cale, Nage, Navire, OrdreNavire};
 use beta1_server::tiles::Donnees;
 use beta1_server::unites::OrdreJoueur;
+use beta1_server::unites::combat::Feu;
 
 const T: TileId = TileId { ix: 146, iy: 6837 };
 /// Le port du nord, sur la côte de la tile d'essai, tenu ou non ; celui du sud, dans l'autre bassin, tenu
@@ -125,7 +126,7 @@ fn ordre(a: &mut App, consigne: Consigne) {
 /// Le cargo : ce qu'il a à bord de cette ressource, et où il en est, tels que le client les voit.
 fn a_bord(a: &mut App, ressource: &str) -> (f32, Option<(bool, EtatFret)>) {
     let r = a.world().resource::<Catalogue>().id_ressource(ressource).unwrap().0;
-    let mut q = a.world_mut().query::<(&Navire, &Cale, &LiaisonFret, &Soutes)>();
+    let mut q = a.world_mut().query::<(&Navire, &Cale, &LiaisonFret, &Soutes, Option<&Feu>)>();
     let navire = q.single(a.world()).unwrap();
     let Some(vue) = cale_vue(a.world().resource::<Catalogue>(), navire) else { return (0.0, None) };
     let quantite = vue.lots.iter().find(|x| x.0 == r).map_or(0.0, |x| x.1);

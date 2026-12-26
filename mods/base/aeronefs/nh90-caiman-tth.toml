@@ -49,3 +49,7 @@ descente = 5.0
 masse = 4000.0
 longueur = 12.0
 vitesse = 130.0
+
+# Vingt soldats montent sur le pont d'un navire : durée, hypothèse à régler en tests de jeu.
+[aeronef.heliportage]
+chargement = 90.0

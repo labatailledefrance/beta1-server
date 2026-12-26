@@ -27,7 +27,7 @@ use crate::logistique::{Cargaison, Depot, EtapeFinie, VIDE};
 
 /// Carburant qu'il lui faut pour repartir (part du réservoir) : un peu plus que la réserve sous
 /// laquelle un avion rentre de lui-même.
-const PLEIN_MIN: f32 = 0.3;
+pub(super) const PLEIN_MIN: f32 = 0.3;
 
 /// Navette en cours d'un avion de transport ; rien la plupart du temps.
 #[derive(Component, Debug, Clone, PartialEq, Default)]

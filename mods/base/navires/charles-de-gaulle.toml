@@ -1,7 +1,7 @@
 #:schema ../../../schema/objet.schema.json
 # Porte-avions Charles de Gaulle (documentation/game-elements/units/naval/charles-de-gaulle.md).
 # Il navigue au large et porte le groupe aérien embarqué (Rafale M) sur son pont d'envol ; propulsion
-# nucléaire, il ne brûle pas de carburant ; sans armes. Valeurs publiques approchées, toutes à vérifier (D-06).
+# nucléaire, il ne brûle pas de carburant ; ni missiles, ni torpilles. Valeurs publiques approchées, toutes à vérifier (D-06).
 [navire]
 # Environ 27 nœuds.
 vitesse = 50.0
@@ -12,6 +12,7 @@ largeur = 64.4
 portee_bruit = 4000.0
 # Vagues (m) au-delà desquelles rien n'apponte plus (A-11) : hypothèse.
 mer = 5.0
+hauteur_tir = 15.0
 modele = "charles-de-gaulle"
 
 # Pont d'envol : catapultes et brins d'arrêt ; douze spots de parking, le long de tribord (l'îlot
@@ -25,3 +26,28 @@ spots = [
     [95.0, -20.0], [80.0, -20.0], [65.0, -20.0],
     [0.0, -22.0], [-15.0, -22.0], [-30.0, -22.0], [-45.0, -22.0], [-60.0, -22.0], [-75.0, -22.0], [-90.0, -22.0],
 ]
+
+# Un canon de 20 mm téléopéré et une mitrailleuse lourde par bord (à vérifier). Dotations : hypothèses (D-06).
+[[navire.armes]]
+arme = "canon-20-teleopere"
+dotation = 1000
+axe = 90.0
+ouverture = 170.0
+
+[[navire.armes]]
+arme = "canon-20-teleopere"
+dotation = 1000
+axe = 270.0
+ouverture = 170.0
+
+[[navire.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 3000
+axe = 90.0
+ouverture = 170.0
+
+[[navire.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 3000
+axe = 270.0
+ouverture = 170.0

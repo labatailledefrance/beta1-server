@@ -1,0 +1,39 @@
+#:schema ../../../schema/objet.schema.json
+# Patrouilleur Antilles-Guyane, classe La Confiance (documentation/game-elements/units/naval/patrouilleurs.md) : peu
+# de tirant d'eau, pour les fonds de Guyane. Valeurs publiques approchées, toutes à vérifier (D-06).
+[navire]
+# Environ 21 nœuds.
+vitesse = 39.0
+virage = 2.8
+tirant_eau = 3.2
+longueur = 60.8
+largeur = 9.5
+passagers = 14
+portee_bruit = 2000.0
+hauteur_tir = 9.0
+modele = "patrouilleur-antilles-guyane"
+
+# Environ 6 000 km d'autonomie (hypothèse, D-06).
+[navire.propulsion]
+carburant = "f-76"
+reservoir = 90000.0
+consommation = 15.0
+
+# Affût de 20 mm sur la plage avant, une mitrailleuse lourde par bord. Dotations : hypothèses (D-06).
+[[navire.armes]]
+arme = "canon-20-teleopere"
+dotation = 1000
+axe = 0.0
+ouverture = 270.0
+
+[[navire.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 2000
+axe = 90.0
+ouverture = 160.0
+
+[[navire.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 2000
+axe = 270.0
+ouverture = 160.0

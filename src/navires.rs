@@ -27,13 +27,14 @@
 //!
 //! Un navire envoyé sur un autre territoire passe par la haute mer ([`traversee`]). Il porte les stocks d'un port à
 //! un autre ([`fret`], [`crate::fret`]). La mer peut être trop forte pour débarquer ([`houle`]). Il brûle du carburant, et refait ses pleins au port, ou à la mer auprès d'un ravitailleur
-//! ([`soutes`]) ; son canon appuie les troupes à terre ([`canon`]). Arrêté à un port tenu, des unités y montent à
+//! ([`soutes`]) ; son canon appuie les troupes à terre ([`canon`]), ses armes de bord tirent seules ([`bord`]). Arrêté à un port tenu, des unités y montent à
 //! son bord et en descendent ([`crate::quais`]).
 //!
 //! En marche, ses moteurs s'entendent : les zombies vont vers le bruit. Encore
 //! simplifié : ni missiles, ni torpilles, ni rembarquement depuis la grève, ni zombies à l'abordage d'une
 //! embarcation échouée.
 
+pub mod bord;
 pub mod canon;
 pub mod fret;
 pub mod houle;
@@ -62,6 +63,7 @@ use crate::quais::{Annonces, Arret, Debarquements, MiseATerre, Passages, Quais, 
 use crate::tiles::greve::Greve;
 use crate::tiles::terrain::{Terrain, case};
 use crate::tiles::{ActiverTile, Donnees, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives, hauteur_maree};
+use crate::unites::combat::Feu;
 use crate::unites::{ABord, Deploiement, Mobile, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Trajet, Unite};
 
 use canon::{Canon, Mission};
@@ -320,6 +322,7 @@ impl Plugin for NaviresPlugin {
             .inscrire_composant::<Navire, Embarquee>("navires.embarquee")
             .inscrire_composant::<Navire, OrdreNavire>("navires.ordre")
             .inscrire_composant::<Navire, Cale>("navires.cale")
+            .inscrire_composant::<Navire, Feu>("navires.feu")
             .inscrire_composant::<Navire, RouteMer>("navires.route")
             .inscrire_ressource::<NaviresEnAttente>("navires.attente")
             .inscrire_ressource::<NumerosNavires>("navires.numeros")
@@ -354,6 +357,7 @@ impl Plugin for NaviresPlugin {
         fret::brancher(app);
         soutes::brancher(app);
         canon::brancher(app);
+        bord::brancher(app);
     }
 }
 
@@ -409,6 +413,9 @@ fn deployer(
         let navire = Navire { numero, genre: n.genre, rang };
         let repos = (OrdreNavire::Tenir, RouteMer::default(), Traversee::default(), LiaisonFret::default());
         let mut e = commands.spawn((navire, cale, repos, Soutes::pleines(t), Canon::default()));
+        if let Some(armes) = bord::armement(t, cap_radians(n.cap)) {
+            e.insert(armes);
+        }
         match porteur {
             Some(p) => {
                 e.insert(Embarquee(p));

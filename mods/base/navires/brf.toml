@@ -13,6 +13,7 @@ passagers = 60
 portee_bruit = 3000.0
 # Environ 13 000 m³ de carburants, et des charges solides.
 charge = 13000000.0
+hauteur_tir = 14.0
 modele = "brf"
 
 # Plateforme arrière, une place ; hauteur et place du modèle (beta1-assets, blender/brf.py).
@@ -31,3 +32,16 @@ consommation = 60.0
 [navire.ravitailleur]
 portee = 1500.0
 debit = 500.0
+
+# Une mitrailleuse lourde par bord ; ses canons de 40 mm ne sont pas simulés (à vérifier). Dotations : hypothèses (D-06).
+[[navire.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 3000
+axe = 90.0
+ouverture = 170.0
+
+[[navire.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 3000
+axe = 270.0
+ouverture = 170.0

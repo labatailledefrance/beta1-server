@@ -102,6 +102,12 @@ encyclopedie-navire-roulier = Un navire de charge réquisitionné. Il porte les 
 encyclopedie-navire-brf = Le pétrolier-ravitailleur. Les navires à sa portée refont leurs pleins sans ordre, de ce qu'il a dans ses cales : carburant, obus, soute d'aviation. Vide, il se recharge dans un port tenu.
 encyclopedie-navire-fremm = La frégate multimissions. Son canon de 76 mm tire sur ordre, à une quinzaine de kilomètres : un appui limité, mais qui arrive avant toute artillerie. Un hélicoptère se pose sur sa plateforme.
 encyclopedie-navire-fdi = La plus récente des frégates, plus petite que la FREMM. Même canon, même appui de la côte, moins d'obus et moins d'autonomie.
+encyclopedie-navire-patrouilleur-outre-mer = Le grand patrouilleur des territoires lointains. En patrouille ou à l'ancre près d'une côte, il tire sans ordre sur les zombies à sa portée. Il porte une section.
+encyclopedie-navire-patrouilleur-antilles-guyane = Un patrouilleur plus petit, au faible tirant d'eau : il s'approche des côtes basses où les autres s'échoueraient.
+encyclopedie-navire-sna-suffren = Le sous-marin d'attaque. Il ne fait aucun bruit que les zombies entendent : il s'approche d'une côte, met son canot à l'eau et y dépose un groupe de commandos.
+encyclopedie-navire-canot-commandos = Le canot pneumatique des commandos. Presque silencieux, il s'échoue sur la grève et y dépose un groupe à pied. Il ne l'y reprend pas : les commandos repartent par un port ou en hélicoptère.
+encyclopedie-navire-vedette-cotiere = Une vedette de gendarmerie maritime. Rapide et discrète, elle longe la grève et couvre un débarquement à la mitrailleuse.
+encyclopedie-navire-vedette-gendarmerie-maritime = La plus petite des vedettes. Peu armée, elle passe partout où il y a deux mètres d'eau et consomme peu.
 
 ## Trains
 
@@ -126,6 +132,7 @@ encyclopedie-arme-canon-120 = Le canon du Leclerc. Il tire d'abord ses obus expl
 encyclopedie-arme-canon-155 = Le canon du CAESAR. Il ne tire que sur ordre, sur une zone, par-dessus le relief et les bâtiments.
 encyclopedie-arme-canon-76 = Le canon des frégates. Il appuie un débarquement depuis la mer, sur ordre et sur une zone. Ses obus sont légers : il éclaircit une horde, il ne l'arrête pas.
 encyclopedie-arme-canon-20 = Le canon de la Gazelle, fixé sur son flanc. Il ne tire que devant l'appareil.
+encyclopedie-arme-canon-20-teleopere = Le petit canon des navires, pointé depuis la passerelle. Il tire sans ordre sur les zombies de la grève, dans son secteur, et ses obus éclatent.
 encyclopedie-arme-canon-25 = Le canon du VBCI. Ses obus explosifs fauchent une petite foule.
 encyclopedie-arme-canon-30 = Le canon du Tigre, sous son nez. Le viseur le pointe sur tout l'avant ; ses obus éclatent au milieu d'une petite foule.
 encyclopedie-arme-canon-40-cta = Le canon du Jaguar. Ses obus explosifs portent loin et comptent parmi les meilleurs contre une horde.

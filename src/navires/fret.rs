@@ -24,6 +24,7 @@ use crate::logistique::{Demande, Depot, DepotsPrets, Livraison, Service, StocksD
 use crate::navigation::RouteMer;
 use crate::navigation::escales::Escales;
 use crate::quais::Debarquements;
+use crate::unites::combat::Feu;
 use crate::unites::{OrdreJoueur, ReceptionOrdres};
 
 /// Un navire sans mouillage assez profond en cherche un autre toutes les minutes (ticks) : une place s'est peut-être
@@ -189,7 +190,7 @@ pub(super) fn recevoir(mut livraisons: MessageReader<Livraison>, mut navires: Qu
 /// Ce qu'un navire a à bord, tel que le client le voit ; `None` : rien, ni liaison, ni soutes.
 pub fn cale_vue(
     catalogue: &Catalogue,
-    (n, cale, fret, soutes): (&Navire, &Cale, &LiaisonFret, &Soutes),
+    (n, cale, fret, soutes, feu): (&Navire, &Cale, &LiaisonFret, &Soutes, Option<&Feu>),
 ) -> Option<CaleVue> {
     let t = catalogue.navire(n.genre)?;
     let vue = CaleVue {
@@ -199,6 +200,7 @@ pub fn cale_vue(
         carburant: soutes.jauge(t.propulsion.as_ref()),
         attend: soutes.attend,
         obus: t.canon.map(|_| soutes.obus),
+        munitions: feu.and_then(|f| f.jauge(&t.armes)),
     };
     let rien = CaleVue { numero: n.numero, ..CaleVue::default() };
     (vue != rien).then_some(vue)

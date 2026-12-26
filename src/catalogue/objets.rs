@@ -77,7 +77,7 @@ pub use recettes::{Arrivages, Recette};
 pub use sante::{ParametresSante, RessourcesSante, Sante};
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
 pub use trains::{Train, Voiture};
-pub use transport::{Elingue, RavitailleurEnVol, Saut, SouteVehicules, Treuil};
+pub use transport::{Elingue, Heliportage, RavitailleurEnVol, Saut, SouteVehicules, Treuil};
 pub use vehicules::{Blindage, Vehicule};
 pub use vue::VueDeNuit;
 
@@ -1437,6 +1437,9 @@ pub struct Aeronef {
     /// Élingue d'un hélicoptère ; absente : il n'emporte pas de véhicule suspendu.
     #[serde(default)]
     pub elingue: Option<Elingue>,
+    /// Héliportage depuis un navire à pont d'envol (ordre Transborder) ; absent : il n'en fait pas.
+    #[serde(default)]
+    pub heliportage: Option<Heliportage>,
     /// Il ravitaille en vol ceux qui ont une `perche` ; absent : non.
     #[serde(default)]
     pub ravitailleur: Option<RavitailleurEnVol>,
@@ -1471,7 +1474,7 @@ pub struct Aeronef {
     pub vue_de_nuit: Option<VueDeNuit>,
 }
 
-/// Une arme de bord d'un aéronef : mitrailleuse de sabord, canon.
+/// Une arme de bord d'un aéronef ou d'un navire : mitrailleuse de sabord, canon.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ArmeDeBord {
@@ -1479,7 +1482,7 @@ pub struct ArmeDeBord {
     pub arme: String,
     /// Coups portés au départ : un nombre, ou une liste par munition de l'arme.
     pub dotation: DotationArme,
-    /// Milieu de son secteur de tir (degrés depuis le nez, sens horaire) : 90 à droite, 270 à
+    /// Milieu de son secteur de tir (degrés depuis le nez ou l'étrave, sens horaire) : 90 à droite, 270 à
     /// gauche.
     #[schemars(range(min = 0.0, max = 360.0))]
     pub axe: f64,
@@ -1564,6 +1567,17 @@ pub struct Chargement {
     pub nombre: u16,
 }
 
+/// Contrôle des armes de bord : leur nombre, leurs secteurs.
+fn armes_de_bord(armes: &[ArmeDeBord], erreurs: &mut Vec<String>) {
+    if armes.len() > beta1_common::catalogue::MAX_ARMES_UNITE {
+        erreurs.push(format!("{} armes : 4 au plus", armes.len()));
+    }
+    for (k, a) in armes.iter().enumerate() {
+        borne(&format!("armes[{k}].axe"), a.axe, 0.0, 360.0, erreurs);
+        borne(&format!("armes[{k}].ouverture"), a.ouverture, 1.0, 360.0, erreurs);
+    }
+}
+
 impl Aeronef {
     fn verifier(&self, erreurs: &mut Vec<String>) {
         verifier_modele(&self.modele, erreurs);
@@ -1618,13 +1632,7 @@ impl Aeronef {
         if let Some(f) = &self.fret {
             f.verifier("fret", erreurs);
         }
-        if self.armes.len() > beta1_common::catalogue::MAX_ARMES_UNITE {
-            erreurs.push(format!("{} armes : 4 au plus", self.armes.len()));
-        }
-        for (k, a) in self.armes.iter().enumerate() {
-            borne(&format!("armes[{k}].axe"), a.axe, 0.0, 360.0, erreurs);
-            borne(&format!("armes[{k}].ouverture"), a.ouverture, 1.0, 360.0, erreurs);
-        }
+        armes_de_bord(&self.armes, erreurs);
         if !self.armes.is_empty() && self.hauteur_croisiere > f64::from(beta1_common::catalogue::HAUTEUR_TIR_MAX) {
             erreurs.push("hauteur_croisiere : 255 m au plus pour un aéronef armé".to_owned());
         }

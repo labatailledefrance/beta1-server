@@ -18,6 +18,7 @@ use beta1_common::catalogue::{Colis, Fret};
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{ActionVue, EtapeNavette, EtatFret, GenreAction, Largage, TICKS_PER_SECOND, ZoneActive};
 
+use crate::aeronefs::heliportage::Heliportage;
 use crate::aeronefs::navette::{EtapeRotation, NavetteLargage};
 use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
 use crate::app::{Phase, Tick};
@@ -260,7 +261,7 @@ type VueAeronef = (
     &'static Vol,
     &'static OrdreVol,
     &'static MissionFret,
-    &'static NavetteLargage,
+    (&'static NavetteLargage, &'static Heliportage),
     Option<&'static Cargaison>,
     &'static Reservoir,
     &'static Emport,
@@ -351,6 +352,53 @@ fn a_larguer(o: &OrdreVol, cargaison: Option<f32>, soute: &Soute) -> Option<f32>
     }
 }
 
+/// Action d'un aéronef : étape d'une mission de fret, d'une navette ou d'un héliportage, largage, plein, munitions.
+fn d_un_aeronef<'d>(
+    catalogue: &Catalogue,
+    suivi: &mut Suivi,
+    t: u64,
+    x: <VueAeronef as bevy::ecs::query::QueryData>::Item<'_, '_>,
+    depot: &impl Fn(u32) -> Option<&'d Depot>,
+) -> Option<(GenreAction, u8)> {
+    use GenreAction::*;
+    let (a, _, ordre, mission, (navette, heliportage), cargaison, reservoir, emport, soute) = x;
+    let ty = catalogue.aeronef(a.genre)?;
+    let fret = ty.fret.zip(cargaison);
+    let qui = u64::from(a.numero);
+    let mission = mission.0.zip(fret).and_then(|(m, (f, c))| match m.etape {
+        Etape::Chargement => {
+            Some((Chargement, chargement(catalogue, &f, c, depot(m.depot), (m.ressource, m.quantite, m.depuis))))
+        }
+        Etape::Dechargement => {
+            Some((Dechargement, suivi.avancement(t, Dechargement, qui, m.depuis, c.quantite(m.ressource))))
+        }
+        Etape::VersA | Etape::VersB => None,
+    });
+    let rotation = navette
+        .0
+        .as_ref()
+        .filter(|r| r.etape == EtapeRotation::Chargement)
+        .zip(fret)
+        .map(|(_, (f, c))| (Chargement, remplissage(catalogue, &f, c)));
+    // Héliportage : le temps d'un embarquement sur le pont.
+    let embarquement = heliportage.0.filter(|r| r.etape == EtapeNavette::Chargement).zip(ty.heliportage);
+    let embarquement = embarquement.map(|(r, h)| {
+        let fait = t.saturating_sub(r.depuis) as f32 / TICKS_PER_SECOND as f32;
+        (Chargement, part(h.chargement - fait, h.chargement))
+    });
+    // Largage : dès la première plateforme ou le premier parachutiste sortis.
+    let largage = a_larguer(ordre, cargaison.map(|c| c.masse(catalogue)), soute).and_then(|q| {
+        let p = suivi.avancement(t, Largage, qui, 0, q);
+        (p > 0).then_some((Largage, p))
+    });
+    let plein = if ty.reservoir > 0.0 { reservoir.0 / ty.reservoir } else { 1.0 };
+    let plein = suivi.hausse((t, TENUE), Carburant, a.numero, plein);
+    let bombes = ty.emport(emport.chargement).map(|x| f32::from(emport.nombre) / f32::from(x.1.max(1)));
+    let bombes = bombes.and_then(|n| suivi.hausse((t, TENUE), Munitions, a.numero, n));
+    let niveaux = plein.map(|p| (Carburant, p)).or(bombes.map(|p| (Munitions, p)));
+    mission.or(rotation).or(embarquement).or(largage).or(niveaux)
+}
+
 /// Relève les actions en cours, deux fois par seconde.
 #[allow(clippy::too_many_arguments)]
 fn observer(
@@ -371,7 +419,6 @@ fn observer(
         return;
     }
     let depot = |n: u32| depots.iter().find(|d| d.numero == n);
-    let masse = |c: &Cargaison| c.masse(&catalogue);
     let mut actions: Vec<(Pos, ActionVue)> = Vec::new();
     let mut zones: BTreeMap<u64, Pos> = BTreeMap::new();
 
@@ -410,42 +457,9 @@ fn observer(
         }
     }
 
-    for (a, vol, ordre, mission, navette, cargaison, reservoir, emport, soute) in &aeronefs {
-        use GenreAction::*;
-        let Some(ty) = catalogue.aeronef(a.genre) else { continue };
-        let fret = ty.fret.zip(cargaison);
-        let qui = u64::from(a.numero);
-        let mission = mission.0.zip(fret).and_then(|(m, (f, c))| match m.etape {
-            Etape::Chargement => {
-                Some((Chargement, chargement(&catalogue, &f, c, depot(m.depot), (m.ressource, m.quantite, m.depuis))))
-            }
-            Etape::Dechargement => {
-                Some((Dechargement, suivi.avancement(t, Dechargement, qui, m.depuis, c.quantite(m.ressource))))
-            }
-            Etape::VersA | Etape::VersB => None,
-        });
-        let rotation = navette
-            .0
-            .as_ref()
-            .filter(|r| r.etape == EtapeRotation::Chargement)
-            .zip(fret)
-            .map(|(_, (f, c))| (Chargement, remplissage(&catalogue, &f, c)));
-        // Largage : dès la première plateforme ou le premier parachutiste sortis.
-        let largage = a_larguer(ordre, cargaison.map(masse), soute).and_then(|q| {
-            let p = suivi.avancement(t, Largage, qui, 0, q);
-            (p > 0).then_some((Largage, p))
-        });
-        let plein = suivi.hausse(
-            (t, TENUE),
-            Carburant,
-            a.numero,
-            if ty.reservoir > 0.0 { reservoir.0 / ty.reservoir } else { 1.0 },
-        );
-        let bombes = ty.emport(emport.chargement).map(|x| f32::from(emport.nombre) / f32::from(x.1.max(1)));
-        let bombes = bombes.and_then(|n| suivi.hausse((t, TENUE), Munitions, a.numero, n));
-        let action =
-            mission.or(rotation).or(largage).or(plein.map(|p| (Carburant, p))).or(bombes.map(|p| (Munitions, p)));
-        if let Some((genre, part)) = action {
+    for x in &aeronefs {
+        let (a, vol, ..) = x;
+        if let Some((genre, part)) = d_un_aeronef(&catalogue, &mut suivi, t, x, &depot) {
             actions.push((vol.pos, ActionVue { numero: a.numero, genre, part }));
         }
     }
