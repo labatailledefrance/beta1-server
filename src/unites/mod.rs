@@ -987,7 +987,7 @@ fn donner(
 fn appliquer_ordres(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
-    depots: Query<&crate::logistique::Depot>,
+    depots: crate::logistique::Depots,
     mut lus: MessageReader<OrdreJoueur>,
     mut unites: Query<(Entity, &Unite, &mut Ordre, Option<&Dedans>, &Mobile)>,
     (actives, terrains, constructions): (Res<TilesActives>, Query<&TileActive>, Query<&Construction>),
@@ -1277,7 +1277,7 @@ fn suivre_logistique(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     mut finies: MessageReader<crate::logistique::EtapeFinie>,
-    depots: Query<&crate::logistique::Depot>,
+    depots: crate::logistique::Depots,
     membres: Query<EtatMembre>,
     cargaisons: Query<(&Unite, &crate::logistique::Cargaison)>,
     chantiers: Query<&Construction>,
@@ -1294,7 +1294,7 @@ fn suivre_logistique(
         return;
     }
     liste.sort_unstable_by_key(|(u, ..)| u.numero);
-    let depot = |n: u32| depots.iter().find(|d| d.numero == n).map(|d| (d.pos, d.rayon));
+    let depot = |n: u32| depots.de(n).map(|d| (d.pos, d.rayon));
     let unite = |n: u32| membres.iter().find(|(u, ..)| u.numero == n).map(|(_, m, ..)| m.pos);
     let fini = trajet_fini;
     let au_depot = |n: u32, m: &Mobile, t: &Trajet, but: Pos| depot(n).is_some_and(|d| au_depot(d, m, t, but));
@@ -1401,7 +1401,7 @@ fn suivre_logistique(
                         let vide = dotation.keys().all(|&r| porte(r) <= 0.0);
                         let sert = besoins.iter().any(|&r| porte(r) > 0.0);
                         // Ce que le dépôt n'a pas non plus ne vaut pas le voyage.
-                        let au_depot_a = |r| depots.iter().any(|d| d.numero == a && d.disponible(r) > 0.0);
+                        let au_depot_a = |r| depots.de(a).is_some_and(|d| d.disponible(r) > 0.0);
                         if vide || (!sert && besoins.iter().any(|&r| au_depot_a(r))) {
                             info!(numero = u.numero, "véhicule : retour au dépôt {a} pour le groupe {groupe}");
                             avec(EtapeRavitaillement::VersDepot, Some(pos_depot), tick.0)

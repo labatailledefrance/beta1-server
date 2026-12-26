@@ -30,6 +30,7 @@ use beta1_common::communes::Communes;
 use beta1_common::fragments::{self, Fragments};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Bilan, CASE_CORPS, CASES_CORPS, EtatCommune, Hygiene};
+use beta1_common::tile::codes::outre_mer;
 use beta1_common::tile::sections;
 
 use crate::app::{Phase, Tick};
@@ -37,7 +38,7 @@ use crate::catalogue::Catalogue;
 use crate::colons::Colonies;
 use crate::constructions::Construction;
 use crate::corps::Corps;
-use crate::logistique::{Depot, Incineres};
+use crate::logistique::{Depots, Incineres};
 use crate::tiles::{Donnees, TileActive, TilesActives};
 use crate::zombies::Zombies;
 use crate::zombies::batiments::ZombiesDedans;
@@ -233,7 +234,7 @@ impl EtatControle {
     /// Communes de métropole reprises (ni zombie ni cadavre, mairie reprise : vertes dans la vue contrôle), et
     /// combien elle en compte.
     pub fn reprises(&self) -> (usize, usize) {
-        let metropole = self.communes.iter().map(|(e, _)| e).filter(|e| !OUTRE_MER.contains(&e.code));
+        let metropole = self.communes.iter().map(|(e, _)| e).filter(|e| !outre_mer(e.code));
         let (mut reprises, mut total) = (0, 0);
         for e in metropole {
             total += 1;
@@ -242,9 +243,6 @@ impl EtatControle {
         (reprises, total)
     }
 }
-
-/// Codes des communes d'outre-mer (`971…` à `976…`) ; ceux de Corse viennent bien après.
-const OUTRE_MER: std::ops::Range<u32> = 97_000..98_000;
 
 /// Ce que le plugin garde d'un calcul à l'autre.
 #[derive(Resource, Default)]
@@ -300,7 +298,7 @@ fn calculer(
     tiles: Query<(&TileActive, &Zombies)>,
     dedans: Res<ZombiesDedans>,
     (corps, colonies): (Res<Corps>, Res<Colonies>),
-    (depots, constructions, incineres): (Query<&Depot>, Query<&Construction>, Res<Incineres>),
+    (depots, constructions, incineres): (Depots, Query<&Construction>, Res<Incineres>),
     mut controle: ResMut<Controle>,
 ) {
     if !tick.0.is_multiple_of(PERIODE) {
@@ -362,7 +360,7 @@ fn calculer(
     // Tas de corps (dépôts) et mairies reprises.
     let id_corps = catalogue.sante().map(|r| r.corps);
     let mut mairies = vec![false; n];
-    for d in &depots {
+    for d in depots.tous() {
         if let Some(r) = id_corps {
             let q = d.quantite(r);
             if q > 0.0 {
@@ -378,12 +376,9 @@ fn calculer(
                 }
             }
         }
-        if d.mairie
-            && d.libre
-            && let Some(k) = c.mairie_en(d.pos)
-        {
-            mairies[k] = true;
-        }
+    }
+    for k in depots.ouverts().filter(|d| d.mairie).filter_map(|d| c.mairie_en(d.pos)) {
+        mairies[k] = true;
     }
     let incinerateurs: std::collections::BTreeSet<u32> = constructions
         .iter()

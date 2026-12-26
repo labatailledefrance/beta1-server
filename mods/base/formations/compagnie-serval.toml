@@ -10,7 +10,7 @@ membres = [
   "infirmier",
   "tireur-de-precision",
   "tireur-de-precision",
-  "pvp",
+  "serval-mct",
 ]
 subordonnees = [{ formation = "section-serval", nombre = 3 }]
 ecart = 180.0

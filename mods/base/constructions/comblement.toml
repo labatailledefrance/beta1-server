@@ -9,7 +9,7 @@ categorie = "franchissement"
 longueur = 8.0
 largeur = 8.0
 hauteur = 0.3
-batisseurs = ["ebg-vt", "egame", "ouvrier", "sapeur"]
+batisseurs = ["bulldozer", "chargeuse", "ebg-vt", "egame", "ouvrier", "pelle-mecanique", "sapeur"]
 batisseurs_min = 4
 # min.
 duree = 15.0

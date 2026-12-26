@@ -76,7 +76,7 @@ use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{AeronefInitial, Catalogue, Gabarit, IdAeronef, TypeAeronef, TypeBombe};
 use crate::constructions::{Construction, ConstructionsEnAttente};
 use crate::etat::Inscrire;
-use crate::logistique::{Cargaison, Demande, Demandeur, Depot, Livraison, Rendu, Repris, Service};
+use crate::logistique::{Cargaison, Demande, Demandeur, Depots, Livraison, Rendu, Repris, Service};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navires::{Nage, Navire};
 use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case};
@@ -697,7 +697,7 @@ fn appliquer_ordres(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     mut lus: MessageReader<OrdreJoueur>,
-    depots: Query<&Depot>,
+    depots: Depots,
     navires: Query<&Navire>,
     mut aeronefs: Query<(
         &Aeronef,
@@ -967,7 +967,7 @@ fn decider(
         ),
         Without<Avion>,
     >,
-    (scenario, depots): (Res<ScenarioEnCours>, Query<&Depot>),
+    (scenario, depots): (Res<ScenarioEnCours>, Depots),
     (horloge, meteo): (Res<Horloge>, Res<Meteo>),
     navires: Query<(&Navire, &Nage)>,
     mut activer: MessageWriter<ActiverTile>,
@@ -975,7 +975,7 @@ fn decider(
     let ciel = Ciel::new(tick.0, &horloge, &meteo);
     let ponts = ponts(&catalogue, navires.iter());
     let mut depots = repli::Depots {
-        liste: depots.iter().collect(),
+        liste: depots.ouverts().collect(),
         du_scenario: scenario.0.as_ref().map_or(0, |s| s.depots.len() as u32),
     };
     depots.liste.sort_unstable_by_key(|d| d.numero);

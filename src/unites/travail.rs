@@ -15,7 +15,7 @@ use bevy::prelude::*;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{PhaseVol, cap_octet};
 
-use super::{Attelages, EtapeCorps, Gabarit, Mobile, Ordre, Unite};
+use super::{Attelages, EtapeCorps, Gabarit, Mobile, Ordre, SansConducteur, Unite};
 use crate::aeronefs::{Aeronef, Vol};
 use crate::app::Tick;
 use crate::catalogue::{Catalogue, IdUnite};
@@ -59,7 +59,7 @@ pub fn signaler(
     unites: AuSol,
     aeronefs: Query<(&Aeronef, &Vol)>,
     constructions: Query<&Construction>,
-    (avaries, attelages): (Res<Avaries>, Res<Attelages>),
+    (avaries, attelages, sans_conducteur): (Res<Avaries>, Res<Attelages>, Res<SansConducteur>),
     (mut batisseurs, mut occupes, mut ramasseurs): (
         MessageWriter<Batisseur>,
         MessageWriter<Degager>,
@@ -67,9 +67,11 @@ pub fn signaler(
     ),
 ) {
     let rendement = catalogue.sante().map_or(0.0, |r| r.rendement_xp);
-    // Un engin arrêté, qui a du carburant et qui roulerait.
+    // Un engin arrêté, qui a du carburant, quelqu'un aux commandes, et qui roulerait.
     let engin = |u: &Unite, m: &Mobile, c: Option<&Carburant>| {
-        let roule = !avaries.immobilise(u.numero) && !attelages.est_remorquee(u.numero);
+        let roule = !avaries.immobilise(u.numero)
+            && !attelages.est_remorquee(u.numero)
+            && !sans_conducteur.0.contains(&u.numero);
         let pret = roule && a_l_arret(m) && c.is_some_and(|c| !c.immobile());
         let longueur = Gabarit::de(&catalogue, u.genre).filter(|_| pret)?.longueur;
         Some(Engin { numero: u.numero, bras: batisseur(&catalogue, u.genre).0, demi: longueur / 2.0 })

@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Section sol-air de l'armée de Terre (D-01) : deux Serval Mistral et leur PVP. À vérifier.
+[formation]
+echelon = "section"
+membres = ["serval-mistral", "serval-mistral", "pvp"]

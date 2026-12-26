@@ -10,7 +10,7 @@ longueur = 4.0
 largeur = 4.0
 # m : sa profondeur.
 hauteur = 2.0
-batisseurs = ["ebg-vt", "egame", "ouvrier", "sapeur"]
+batisseurs = ["ebg-vt", "egame", "ouvrier", "pelle-mecanique", "sapeur"]
 batisseurs_min = 4
 # min.
 duree = 40.0

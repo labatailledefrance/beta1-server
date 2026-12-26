@@ -1,0 +1,40 @@
+#:schema ../../../schema/objet.schema.json
+# CAESAR Mk II (documentation/game-elements/units/vehicules-lourds/caesar.md).
+# Le même canon sur un porteur 6×6 à cabine blindée, au moteur plus puissant : l'équipe de pièce fait partie de l'équipage.
+# Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses, à régler en tests de jeu (D-06).
+# Armes de bord : dotations à vérifier.
+[unite]
+itineraire = "camion"
+# Hors route (35 km/h), puis sur la route au plus (90 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 9.7
+vitesse_course = 25.0
+modele = "caesar-mk2"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+# Canon de 155 mm : tir indirect, sur ordre (mission de feu) ; 18 obus à bord, dont deux éclairants (à vérifier).
+[[unite.armes]]
+arme = "canon-155"
+dotation = [16, 2]
+
+# Arme d'autodéfense.
+[[unite.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1000
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "blinde-leger"
+places = 0
+carburant = "f-34"
+# Litres ; consommation en L/100 km.
+reservoir = 350.0
+consommation = 55.0
+debit_plein = 100.0
+portee_bruit = 1000.0
+ecart = 15.0
+# Gabarit au sol (m), canon compris : à vérifier.
+longueur = 10.3
+largeur = 2.55
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 25000.0

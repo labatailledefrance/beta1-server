@@ -1,0 +1,23 @@
+#:schema ../../../schema/objet.schema.json
+# Canon de 30 mm téléopéré d'un tourelleau (30M781, à vérifier), tout autour : l'obus du Tigre, à une cadence bien plus
+# lente. Cadence et approvisionnement : valeurs publiques approchées, à vérifier ; rayon d'effet, précision et bruit :
+# hypothèses, à régler en tests de jeu (D-06).
+[arme]
+portee = 1500.0
+portee_errants = 300.0
+cadence = 200.0
+rafale = [3, 6]
+pause = [1.5, 3.0]
+chargeur = 200
+rechargement = 60.0
+reaction = [1.0, 2.5]
+touche_pres = 0.6
+distance_touche = 450.0
+touche_plancher = 0.04
+facteur_mouvement = 0.5
+portee_bruit = 2000.0
+
+[[arme.munitions]]
+ressource = "obus-30x113"
+vitesse = 800.0
+rayon_effet = 2.5

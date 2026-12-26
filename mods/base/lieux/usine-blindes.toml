@@ -13,7 +13,10 @@ garnison = 10
 unites = ["sapeur", "ouvrier"]
 recettes = [
   "caesar",
+  "caesar-mk2",
   "chenilles",
+  "griffon-genie",
+  "griffon-vss",
   "griffon-vtt",
   "jaguar",
   "pieces-detachees",

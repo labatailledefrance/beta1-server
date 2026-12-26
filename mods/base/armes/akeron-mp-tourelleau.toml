@@ -1,0 +1,25 @@
+#:schema ../../../schema/objet.schema.json
+# Deux Akeron MP sur le tourelleau ou la tourelle d'un blindé (documentation/game-elements/units/vehicules-legers/jaguar.md
+# et serval.md) : on les tire de l'intérieur. Ils ne partent que sur un groupe. Valeurs
+# publiques approchées, à vérifier ; rayon d'effet, groupe, précision et bruit : hypothèses (D-06).
+[arme]
+portee = 4000.0
+portee_errants = 1000.0
+cadence = 4.0
+rafale = [1, 1]
+pause = [20.0, 30.0]
+chargeur = 2
+# Les deux tubes, rechargés du dehors.
+rechargement = 90.0
+reaction = [4.0, 8.0]
+touche_pres = 0.9
+distance_touche = 5000.0
+touche_plancher = 0.05
+facteur_mouvement = 0.1
+portee_bruit = 2000.0
+groupe_min = 5
+
+[[arme.munitions]]
+ressource = "akeron-mp"
+vitesse = 150.0  # missile, vitesse moyenne de vol, à vérifier
+rayon_effet = 6.0

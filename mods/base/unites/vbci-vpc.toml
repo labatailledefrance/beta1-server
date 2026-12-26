@@ -1,0 +1,34 @@
+#:schema ../../../schema/objet.schema.json
+# VBCI VPC (documentation/game-elements/units/vehicules-legers/vbci.md).
+# VBCI poste de commandement : l'état-major embarqué fait partie de l'équipage ; un tourelleau à la place du canon.
+# Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses, à régler en tests de jeu (D-06).
+# Arme de bord : dotation à vérifier.
+[unite]
+itineraire = "blinde"
+# Hors route (40 km/h), puis sur la route au plus (100 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 11.1
+vitesse_course = 27.8
+modele = "vbci-vpc"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+[[unite.armes]]
+arme = "mitrailleuse-12-7"
+dotation = 500
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "blinde-leger"
+places = 0
+carburant = "f-34"
+# Litres ; consommation en L/100 km.
+reservoir = 500.0
+consommation = 70.0
+debit_plein = 100.0
+portee_bruit = 1000.0
+ecart = 12.0
+# Gabarit au sol (m) : à vérifier.
+longueur = 7.6
+largeur = 3.0
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 28000.0

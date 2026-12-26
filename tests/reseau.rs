@@ -521,7 +521,7 @@ fn unites_et_tirs_proches_de_la_vue() {
 #[test]
 fn constructions_et_depots_envoyes_quand_ils_changent() {
     use beta1_common::protocol::{ConstructionVue, ConstructionsTile, DepotVue};
-    use beta1_server::reseau::{constructions_vues, depots_vus};
+    use beta1_server::reseau::{DepotsVus, constructions_vues, depots_vus};
     let c = |numero, avancement| ConstructionVue {
         numero,
         genre: 0,
@@ -573,10 +573,10 @@ fn constructions_et_depots_envoyes_quand_ils_changent() {
     };
     let mut envoyes = None;
     assert!(depots_vus(&inst, CAMERA, &mut envoyes).is_none(), "pas de dépôts dans cet instantané");
-    inst.depots = Some(Arc::new(vec![depot(100.0)]));
+    inst.depots = Some(DepotsVus::new(vec![depot(100.0)]));
     assert!(matches!(depots_vus(&inst, CAMERA, &mut envoyes), Some(ServerMessage::Depots { .. })));
     assert!(depots_vus(&inst, CAMERA, &mut envoyes).is_none(), "inchangés");
-    inst.depots = Some(Arc::new(vec![depot(90.0)]));
+    inst.depots = Some(DepotsVus::new(vec![depot(90.0)]));
     assert!(depots_vus(&inst, CAMERA, &mut envoyes).is_some(), "stock changé");
     let loin = Pos { tile: TileId { ix: BREST.ix + 30, iy: BREST.iy }, local: [0.0; 2] };
     let Some(ServerMessage::Depots { depots, .. }) = depots_vus(&inst, loin, &mut envoyes) else {
@@ -590,8 +590,8 @@ fn constructions_et_depots_envoyes_quand_ils_changent() {
 #[test]
 fn recherche_d_une_ressource_dans_le_monde() {
     use beta1_common::protocol::{CaleVue, CargaisonVue, ConteneurVue, DepotVue, EndroitVu, Garde};
-    use beta1_server::reseau::SuiviRecherche;
     use beta1_server::reseau::recherche::PERIODE_RECHERCHE;
+    use beta1_server::reseau::{DepotsVus, SuiviRecherche};
     let loin = Pos { tile: TileId { ix: BREST.ix + 300, iy: BREST.iy - 200 }, local: [5.0, 5.0] };
     let depot = |numero, pos, q, conteneurs, mairie| DepotVue {
         numero,
@@ -610,7 +610,7 @@ fn recherche_d_une_ressource_dans_le_monde() {
     let soute = DepotVue { navire: Some(20), ..depot(3, CAMERA, 50.0, vec![], false) };
     let depots = |q| {
         let pres = depot(0, CAMERA, q, vec![conteneur(30.0), conteneur(20.0)], false);
-        Some(Arc::new(vec![
+        Some(DepotsVus::new(vec![
             pres,
             depot(1, loin, 900.0, vec![], true),
             depot(2, loin, 0.0, vec![], false),

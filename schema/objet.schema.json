@@ -9204,6 +9204,11 @@
           "maximum": 1.0,
           "minimum": 0.0
         },
+        "soins": {
+          "description": "Véhicule sanitaire (A-18) : son équipage panse et stabilise les blessés qu'il emporte, et il a de quoi.",
+          "type": "boolean",
+          "default": false
+        },
         "tireurs": {
           "description": "Passagers qui peuvent tirer de leur arme sans descendre (trappes, benne), au plus `places` ; 0 par défaut.",
           "type": "integer",

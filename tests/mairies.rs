@@ -14,7 +14,7 @@ use beta1_server::batiments::{BatimentPerdu, BatimentsTile, Degats, FeuxBatiment
 use beta1_server::catalogue::Catalogue;
 use beta1_server::constructions::{Construction, PoseJugee};
 use beta1_server::determinisme::StateHash;
-use beta1_server::logistique::Depot;
+use beta1_server::logistique::{Depot, Ferme};
 use beta1_server::mairies::Ruines;
 use beta1_server::tiles::terrain::{P_BATI, a_pied, case};
 use beta1_server::tiles::{Gravats, Publication, TileActive, TilesActives};
@@ -66,7 +66,7 @@ fn monde(p: &Arc<Publication>, threads: usize) -> App {
     let centres = MAISONS.iter().map(|(_, [[x, y], _], _)| [x + 5.0, y + 4.0]).collect();
     let b = BatimentsTile::new(MAISONS.iter().map(|m| m.0).collect(), centres, vec![6.0; 2], vec![2; 2]);
     a.world_mut().resource_mut::<FeuxBatiments>().tiles.insert(T, b);
-    a.world_mut().spawn(Depot { mairie: true, libre: false, ..Depot::fixe(DEPOT, en(5.0, 60.0), 100.0, vec![]) });
+    a.world_mut().spawn((Depot { mairie: true, ..Depot::fixe(DEPOT, en(5.0, 60.0), 100.0, vec![]) }, Ferme));
     app::avancer_de(&mut a, secondes(1));
     assert!(libre(&mut a), "aucun zombie : la mairie est reprise");
     a
@@ -74,7 +74,7 @@ fn monde(p: &Arc<Publication>, threads: usize) -> App {
 
 /// Le dépôt de la mairie sert.
 fn libre(a: &mut App) -> bool {
-    a.world_mut().query::<&Depot>().iter(a.world()).find(|d| d.numero == DEPOT).unwrap().libre
+    a.world_mut().query_filtered::<&Depot, Without<Ferme>>().iter(a.world()).any(|d| d.numero == DEPOT)
 }
 
 /// Un bâtiment s'effondre au tick suivant.

@@ -1,6 +1,6 @@
 #:schema ../../../schema/objet.schema.json
 # Patrouille de VBL (D-01).
-# Patrouille de reconnaissance : deux VBL et leurs éclaireurs.
+# Patrouille de reconnaissance : un VBL Ultima, un VBL porte-missiles et leurs éclaireurs.
 [formation]
 echelon = "groupe"
-membres = ["vbl", "vbl", "fusilier", "fusilier"]
+membres = ["vbl-ultima", "vbl-porte-missiles", "fusilier", "fusilier"]
