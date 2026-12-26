@@ -51,7 +51,7 @@ src/
 mods/base/            contenu du jeu : un fichier TOML par objet (unités, armes, ressources,
                       aéronefs, navires, scénario, régiments, formations, règles de santé,
                       surcharges de marée et de bâtiments…),
-                      textes en Fluent dans locales/fr/
+                      textes en Fluent dans locales/fr/, assets déclarés dans assets.toml
 schema/               JSON Schemas des fichiers de mods, pour l'autocomplétion dans l'éditeur
 tests/                tests d'intégration
 examples/pilote.rs    pilote d'essai : joue une suite d'ordres contre un serveur local

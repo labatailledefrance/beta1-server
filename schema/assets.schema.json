@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Assets",
+  "description": "Contenu d'`assets.toml`.",
+  "type": "object",
+  "properties": {
+    "asset": {
+      "description": "Les assets du mod.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Asset"
+      }
+    },
+    "image": {
+      "description": "Réservé au mod `base` : ce que produit l'image de beta1-assets (`assets liste`).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Image"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Asset": {
+      "description": "Un asset.",
+      "type": "object",
+      "properties": {
+        "auteur": {
+          "description": "Son auteur.",
+          "type": "string"
+        },
+        "fichier": {
+          "description": "Fichier du mod, sous `assets/`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "genre": {
+          "description": "Ce qu'il est.",
+          "$ref": "#/$defs/Genre"
+        },
+        "id": {
+          "description": "Nom, en minuscules ASCII, chiffres et tirets : cité `<mod>:<id>`, sauf une icône ou un son.",
+          "type": "string"
+        },
+        "licence": {
+          "description": "Sa licence : identifiant SPDX, ou texte court.",
+          "type": "string"
+        },
+        "modifications": {
+          "description": "Ce que le mod y a changé.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "page": {
+          "description": "Page de l'œuvre (HTTPS).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "remplace": {
+          "description": "Asset d'un mod dont celui-ci dépend, dont il prend la place : `base:leclerc`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "source": {
+          "description": "Ou source externe, téléchargée avant la conversion.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "titre": {
+          "description": "Titre de l'œuvre, pour les crédits.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "genre",
+        "titre",
+        "auteur",
+        "licence"
+      ]
+    },
+    "Genre": {
+      "description": "Nature d'un asset.",
+      "oneOf": [
+        {
+          "description": "Modèle glTF binaire (.glb) d'un véhicule terrestre, d'une arme ou d'une munition ; origine au sol.",
+          "type": "string",
+          "const": "terrestre"
+        },
+        {
+          "description": "Modèle glTF binaire d'un hélicoptère ; origine au sol.",
+          "type": "string",
+          "const": "helicoptere"
+        },
+        {
+          "description": "Modèle glTF binaire d'un avion ; origine en son centre.",
+          "type": "string",
+          "const": "avion"
+        },
+        {
+          "description": "Modèle glTF binaire d'un drone ; origine en son centre.",
+          "type": "string",
+          "const": "drone"
+        },
+        {
+          "description": "Modèle glTF binaire d'un navire ; origine à la flottaison.",
+          "type": "string",
+          "const": "navire"
+        },
+        {
+          "description": "Modèle glTF binaire d'une construction, d'un tas (`tas-<famille>`) ou d'une palette\n(`palette-<famille>`) ; origine au sol.",
+          "type": "string",
+          "const": "construction"
+        },
+        {
+          "description": "Personnage animé, au format `.vat` des scripts de beta1-assets.",
+          "type": "string",
+          "const": "personnage"
+        },
+        {
+          "description": "Icône PNG de 256 pixels de côté au plus ; `id` est `<categorie>/<objet>`.",
+          "type": "string",
+          "const": "icone"
+        },
+        {
+          "description": "Son WAV ; `id` est le nom du son que le client demande.",
+          "type": "string",
+          "const": "son"
+        },
+        {
+          "description": "Photo JPEG qui remplace celle d'une texture de `base`.",
+          "type": "string",
+          "const": "texture"
+        }
+      ]
+    },
+    "Image": {
+      "description": "Ce que produit l'image de beta1-assets, par nature.",
+      "type": "object",
+      "properties": {
+        "constructions": {
+          "description": "Constructions, cargaison, mobilier et épaves.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "icones": {
+          "description": "Icônes : `<categorie>/<objet>`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "personnages": {
+          "description": "Personnages animés.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sons": {
+          "description": "Sons.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "textures": {
+          "description": "Photos dont sont faites les textures : `<asset>/<fichier>`, à remplacer par un JPEG.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "vehicules": {
+          "description": "Véhicules, aéronefs, navires, armes et munitions.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "vehicules",
+        "constructions",
+        "personnages",
+        "icones",
+        "sons",
+        "textures"
+      ]
+    },
+    "Source": {
+      "description": "Fichier téléchargé, figé par sa taille et son empreinte.",
+      "type": "object",
+      "properties": {
+        "octets": {
+          "description": "Taille (octets).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "sha256": {
+          "description": "SHA-256, en hexadécimal.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Adresse (HTTPS).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "octets",
+        "sha256"
+      ]
+    }
+  }
+}
