@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Rafale C neuf : ses matières et son plein. Équipage : celui de l'engin réel, arrondi.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 5000.0, "cuivre" = 300.0, "f-34" = 5900.0, "lubrifiants-et-liquides-techniques" = 99.0, "pieces-detachees" = 3500.0, "produits-chimiques-et-electronique" = 2500.0 }
+duree = 2880.0
+
+[recette.engin]
+aeronef = "rafale-c"
+equipage = 1
+portee = 5000.0

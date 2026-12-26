@@ -1,0 +1,23 @@
+#:schema ../../../schema/objet.schema.json
+# Usine de véhicules (LOCATIONS, usines d'armement ; A-09) : camions et véhicules légers neufs, pièces.
+# Consommation de ses groupes : hypothèse.
+[lieu]
+categorie = "armement"
+noms = [
+  "arquus",
+]
+rayon = 500.0
+garnison = 10
+unites = ["sapeur", "ouvrier"]
+recettes = [
+  "gbc-180",
+  "pieces-detachees",
+  "pvp",
+  "vbl",
+  "vps",
+  "vt4",
+]
+
+[lieu.groupes]
+ressource = "gazole-routier"
+par_heure = 300.0

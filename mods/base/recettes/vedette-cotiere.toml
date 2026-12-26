@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Vedette côtière neuve : ses matières et son plein. Équipage : celui de l'engin réel, arrondi.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 52000.0, "cuivre" = 1200.0, "f-76" = 12000.0, "lubrifiants-et-liquides-techniques" = 800.0, "pieces-detachees" = 12000.0, "produits-chimiques-et-electronique" = 1600.0 }
+duree = 1440.0
+
+[recette.engin]
+navire = "vedette-cotiere"
+equipage = 8
+portee = 10000.0

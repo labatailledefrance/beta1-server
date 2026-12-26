@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Serval neuf : ses matières, ses roues et son plein. Équipage : celui de l'engin réel, arrondi.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 10000.0, "cuivre" = 170.0, "f-34" = 200.0, "lubrifiants-et-liquides-techniques" = 51.0, "pieces-detachees" = 4200.0, "pneus" = 4.0, "produits-chimiques-et-electronique" = 850.0 }
+duree = 360.0
+
+[recette.engin]
+unite = "serval-vpb"
+equipage = 2
+portee = 1000.0

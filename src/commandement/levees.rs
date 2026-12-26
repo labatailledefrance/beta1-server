@@ -6,11 +6,11 @@
 //! qu'un navire met à terre.
 //!
 //! L'équipage éjecté d'un avion perdu ([`EquipageAuSol`]) devient de même un groupe ad hoc, sans modèle, qui tient où il a
-//! touché terre : à récupérer.
+//! touché terre : à récupérer. Un véhicule neuf ([`EnginAPlacer`]) en fait un à lui seul, devant son usine.
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{Echelon, IdFormation, IdUnite};
+use beta1_common::catalogue::{Echelon, Engin, IdFormation, IdRecette, IdUnite};
 use beta1_common::geo::Pos;
 
 use super::{ECART_AD_HOC, Formation, Membres, NORD, Organigramme, Pose};
@@ -18,7 +18,9 @@ use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::colons::Leves;
 use crate::largages::EquipageAuSol;
-use crate::unites::{Instruites, Promotion, Recrue};
+use crate::production::{EnginAPlacer, EnginPlace};
+use crate::routes::Routes;
+use crate::unites::{Corps, Instruites, Promotion, Recrue};
 
 /// Une place dans une formation : son numéro, le rang parmi ses membres directs, le type d'unité.
 type Place = (u32, u16, IdUnite);
@@ -60,9 +62,7 @@ pub(super) fn lever(
             formation,
             rang,
             porte: c.porte,
-            faim: c.faim,
-            soif: c.soif,
-            equipement: c.equipement,
+            corps: Some(Corps { faim: c.faim, soif: c.soif, equipement: c.equipement }),
         }));
         info!("formation {n} levée : {} colons mobilisés", l.recrues.len());
     }
@@ -104,10 +104,30 @@ pub(super) fn recueillir(
             formation: n,
             rang: rang as u16,
             porte: x.pos,
-            faim: 0.0,
-            soif: 0.0,
-            equipement: 0,
+            corps: Some(Corps::default()),
         }));
         info!("équipage de l'avion {} au sol : {} personnes, groupe {n}", equipage[0].aeronef, equipage.len());
+    }
+}
+
+/// Crée le groupe de chaque véhicule qu'une usine vient de finir : il sort sur la route la plus proche d'elle qu'il peut
+/// prendre, où il y a toujours de la place ; sans route à portée, devant elle.
+pub(super) fn livrer(
+    (catalogue, routes): (Res<Catalogue>, Res<Routes>),
+    mut finis: MessageReader<EnginAPlacer>,
+    mut organigramme: ResMut<Organigramme>,
+    mut recrues: MessageWriter<Recrue>,
+    mut places: MessageWriter<EnginPlace>,
+) {
+    for f in finis.read() {
+        let Some(neuf) = catalogue.recette(IdRecette(f.recette)).and_then(|r| r.engin) else { continue };
+        let Engin::Unite(genre) = neuf.quoi else { continue };
+        let route = routes.0.as_ref().zip(catalogue.unite(genre));
+        let route = route.and_then(|(r, t)| r.accrocher(t.itineraire, f.pos, neuf.portee.into()));
+        let porte = route.map_or(f.pos, |a| a.pos());
+        let formation = organigramme.creer(Formation::neuve(None, Echelon::Groupe, None, 0, ECART_AD_HOC));
+        recrues.write(Recrue { genre, formation, rang: 0, porte, corps: None });
+        places.write(EnginPlace { lieu: f.lieu, equipage: neuf.equipage });
+        info!("véhicule neuf : groupe {formation}");
     }
 }

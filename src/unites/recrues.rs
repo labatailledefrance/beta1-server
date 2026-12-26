@@ -1,4 +1,5 @@
-//! Recrues (A-18) : des colons mobilisés, qui deviennent des unités devant la porte de leur logement.
+//! Recrues (A-18) : des colons mobilisés, qui deviennent des unités devant la porte de leur logement ; et les véhicules
+//! neufs (A-09), devant leur usine.
 //!
 //! Un colon vit d'ordinaire dans une tile sûre, que personne ne simule (A-14) : sa tile est d'abord mise en
 //! service, et il attend jusque-là ([`Attente`]). Il sort sans munitions ; elles viennent d'un dépôt, comme
@@ -11,7 +12,7 @@ use beta1_common::geo::Pos;
 
 use super::combat::Feu;
 use super::trajet::Trajet;
-use super::{Deploiement, ECART_FORMATION, Intention, Mobile, Ordre, ProchaineUnite, Unite};
+use super::{Deploiement, ECART_FORMATION, Intention, Mobile, Ordre, ProchaineUnite, Unite, ecart};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
@@ -19,7 +20,12 @@ use crate::sante::Sante;
 use crate::tiles::terrain::places_espacees;
 use crate::tiles::{ActiverTile, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives};
 
-/// Un colon devient une unité (phase Entrees).
+/// Places cherchées devant une usine, au plus, pour en trouver une libre à un véhicule neuf.
+const PLACES: usize = 64;
+/// Ce qui en est plus loin ne gêne pas (m).
+const LOIN: f32 = 200.0;
+
+/// Un colon devient une unité, ou un véhicule neuf sort d'usine (phase Entrees).
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct Recrue {
     /// Son type d'unité.
@@ -30,6 +36,13 @@ pub struct Recrue {
     pub rang: u16,
     /// Devant quelle porte il sort.
     pub porte: Pos,
+    /// Le corps d'une personne ; `None` : un véhicule.
+    pub corps: Option<Corps>,
+}
+
+/// L'état d'un colon le jour où il devient une unité.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Corps {
     /// Sa faim.
     pub faim: f32,
     /// Sa soif.
@@ -38,9 +51,9 @@ pub struct Recrue {
     pub equipement: u8,
 }
 
-impl Recrue {
+impl Corps {
     /// Reposé, avec sa faim, sa soif et ses vêtements ; sans provisions ni expérience.
-    fn sante(&self) -> Sante {
+    fn sante(self) -> Sante {
         Sante { faim: self.faim, soif: self.soif, equipement: self.equipement, ..Sante::neuve(None) }
     }
 }
@@ -73,6 +86,7 @@ pub(super) fn brancher(app: &mut App) {
 pub(super) fn deployer(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
     (actives, tiles): (Res<TilesActives>, Query<&TileActive>),
+    presentes: Query<(&Unite, &Mobile)>,
     mut lues: MessageReader<Recrue>,
     mut attente: ResMut<Attente>,
     mut prochain: ResMut<ProchaineUnite>,
@@ -98,12 +112,26 @@ pub(super) fn deployer(
             restantes.extend_from_slice(groupe);
             continue;
         };
-        for (r, pos) in groupe.iter().zip(places_espacees(&tile.terrain, porte, groupe.len(), ECART_FORMATION, 0)) {
+        // Un véhicule à son écart de tout ce qui est déjà là ; faute de place, avec les autres.
+        let ecart = groupe.iter().map(|r| ecart(&catalogue, r.genre)).fold(ECART_FORMATION, f32::max);
+        let mut places = if groupe.iter().all(|r| r.corps.is_some()) {
+            places_espacees(&tile.terrain, porte, groupe.len(), ECART_FORMATION, 0)
+        } else {
+            let prises: Vec<Pos> = presentes.iter().map(|(_, m)| m.pos).filter(|p| p.distance(porte) < LOIN).collect();
+            let toutes = places_espacees(&tile.terrain, porte, groupe.len() + PLACES, ecart, 0);
+            let (libres, autres): (Vec<Pos>, Vec<Pos>) =
+                toutes.into_iter().partition(|p| prises.iter().all(|q| q.distance(*p) >= ecart / 2.0));
+            [libres, autres].concat()
+        };
+        places.truncate(groupe.len());
+        for (r, pos) in groupe.iter().zip(places) {
             let unite = Unite { numero: prochain.0, genre: r.genre, formation: r.formation, rang: r.rang };
             prochain.0 += 1;
             let mobile = Mobile { pos, cap: 0.0, vitesse: [0.0; 2] };
-            let mut e =
-                commands.spawn((unite, mobile, r.sante(), Ordre::Tenir, Intention::default(), Trajet::default()));
+            let mut e = commands.spawn((unite, mobile, Ordre::Tenir, Intention::default(), Trajet::default()));
+            if let Some(c) = r.corps {
+                e.insert(c.sante());
+            }
             if let Some(t) = catalogue.unite(r.genre).filter(|t| !t.armes.is_empty()) {
                 e.insert(Feu::new(t.armes.iter().map(|_| Default::default()), mobile.cap));
             }
@@ -113,5 +141,6 @@ pub(super) fn deployer(
     attente.0 = restantes;
 }
 
-crate::etat::format::sauver_struct!(Recrue { genre, formation, rang, porte, faim, soif, equipement });
+crate::etat::format::sauver_struct!(Corps { faim, soif, equipement });
+crate::etat::format::sauver_struct!(Recrue { genre, formation, rang, porte, corps });
 crate::etat::format::sauver_newtype!(Attente);

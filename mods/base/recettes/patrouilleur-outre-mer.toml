@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Patrouilleur outre-mer neuf : ses matières et son plein. Équipage : celui de l'engin réel, arrondi.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 580000.0, "cuivre" = 14000.0, "f-76" = 200000.0, "lubrifiants-et-liquides-techniques" = 9000.0, "pieces-detachees" = 140000.0, "produits-chimiques-et-electronique" = 18000.0 }
+duree = 5760.0
+
+[recette.engin]
+navire = "patrouilleur-outre-mer"
+equipage = 30
+portee = 10000.0

@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# GBC 180 neuf : ses matières, ses roues et son plein. Équipage : celui de l'engin réel, arrondi.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 8400.0, "cuivre" = 140.0, "f-34" = 400.0, "lubrifiants-et-liquides-techniques" = 42.0, "pieces-detachees" = 3500.0, "pneus" = 6.0, "produits-chimiques-et-electronique" = 280.0 }
+duree = 240.0
+
+[recette.engin]
+unite = "gbc-180"
+equipage = 1
+portee = 1000.0

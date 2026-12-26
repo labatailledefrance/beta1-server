@@ -2689,6 +2689,55 @@
         "gabarit"
       ]
     },
+    "EnginNeuf": {
+      "description": "L'engin que monte une recette (`[recette.engin]`) : un véhicule, un aéronef ou un navire, un seul des trois.",
+      "type": "object",
+      "properties": {
+        "aeronef": {
+          "description": "Un hélicoptère ou un avion (identifiant d'un objet `aeronef`).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "equipage": {
+          "description": "Son équipage : des personnes de la garnison du site, en plus de celles qu'il exige. Faute de monde, il attend.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "navire": {
+          "description": "Un navire (identifiant d'un objet `navire`).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "portee": {
+          "description": "Où il peut être mis en service, autour du site (m) : la route d'un véhicule, l'emplacement libre d'un avion, le\nmouillage d'un navire. Un hélicoptère sort au plus près.",
+          "type": "number",
+          "format": "double",
+          "maximum": 50000.0,
+          "minimum": 10.0
+        },
+        "unite": {
+          "description": "Un véhicule (identifiant d'un objet `unite`), qui forme son propre groupe.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "equipage",
+        "portee"
+      ]
+    },
     "Entretien": {
       "description": "Entretien d'un aéronef (`[aeronef.entretien]`) : après `intervalle` en vol, il ne redécolle que pour rejoindre une base\nou un pont, où il se refait. Hypothèses, à régler en tests de jeu (D-06).",
       "type": "object",
@@ -6739,7 +6788,7 @@
       ]
     },
     "Recette": {
-      "description": "Recette d'une usine ou d'une raffinerie : ce qu'un lot consomme et rend. Quel site la fait, son type de lieu\nle dit (`recettes`).",
+      "description": "Recette d'une usine ou d'une raffinerie : ce qu'un lot consomme et rend, des ressources ou un engin neuf. Quel site\nla fait, son type de lieu le dit (`recettes`).",
       "type": "object",
       "properties": {
         "duree": {
@@ -6748,6 +6797,17 @@
           "format": "double",
           "maximum": 100000.0,
           "minimum": 0.1
+        },
+        "engin": {
+          "description": "L'engin qu'il monte, neuf, le plein fait et sans munitions. Absent : aucun.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnginNeuf"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "intrants": {
           "description": "Ce qu'un lot consomme, par ressource (identifiant d'un objet `ressource`), pris aux dépôts du site.",
@@ -6758,18 +6818,18 @@
           }
         },
         "produits": {
-          "description": "Ce qu'il rend, de même, au dépôt du site.",
+          "description": "Ce qu'il rend, de même, au dépôt du site ; vide seulement si le lot monte un engin.",
           "type": "object",
           "additionalProperties": {
             "type": "number",
             "format": "double"
-          }
+          },
+          "default": {}
         }
       },
       "additionalProperties": false,
       "required": [
         "intrants",
-        "produits",
         "duree"
       ]
     },

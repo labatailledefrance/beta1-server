@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# CTM neuf : ses matières et son plein. Équipage : celui de l'engin réel, arrondi.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 36000.0, "cuivre" = 840.0, "f-76" = 6000.0, "lubrifiants-et-liquides-techniques" = 560.0, "pieces-detachees" = 8400.0, "produits-chimiques-et-electronique" = 1100.0 }
+duree = 1440.0
+
+[recette.engin]
+navire = "ctm"
+equipage = 4
+portee = 10000.0

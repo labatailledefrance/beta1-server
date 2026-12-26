@@ -1,6 +1,6 @@
 #:schema ../../../schema/objet.schema.json
-# Usine d'aéronefs ou de navires (LOCATIONS, usines d'armement ; A-09) : pièces détachées, pas encore
-# d'appareils neufs. Consommation de ses groupes : hypothèse.
+# Usine de pièces d'aéronefs ou de navires (LOCATIONS, usines d'armement ; A-09) : toutes celles qui n'assemblent rien.
+# Consommation de ses groupes : hypothèse.
 [lieu]
 categorie = "armement"
 rayon = 500.0

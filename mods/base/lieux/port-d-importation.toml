@@ -1,7 +1,7 @@
 #:schema ../../../schema/objet.schema.json
 # Grand port d'outre-mer (LOCATIONS, ports) : les importations y arrivent (G-03), au joueur de les emporter. Le
-# brut, l'électronique, les métaux qu'aucun site du jeu ne produit, et le carburant des navires, sans lequel rien
-# n'en repartirait. Quantités : hypothèses (D-06).
+# brut, l'électronique, les métaux et les pneus qu'aucun site du jeu ne produit, et le carburant des navires, sans
+# lequel rien n'en repartirait. Quantités : hypothèses (D-06).
 [lieu]
 categorie = "ports"
 noms = [
@@ -14,7 +14,7 @@ regiments = ["gtm-519", "gtm-520", "gtm-521"]
 
 [lieu.arrivages]
 periode = 14.0
-stocks = { "acier" = 100000.0, "cuivre" = 20000.0, "f-76" = 1000000.0, "petrole-brut" = 2000000.0, "plomb" = 20000.0, "produits-chimiques-et-electronique" = 50000.0 }
+stocks = { "acier" = 100000.0, "cuivre" = 20000.0, "f-76" = 1000000.0, "petrole-brut" = 2000000.0, "plomb" = 20000.0, "pneus" = 1000.0, "produits-chimiques-et-electronique" = 50000.0 }
 
 # Débit et passages d'un navire à quai (hypothèses, D-06).
 [lieu.escale]

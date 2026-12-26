@@ -1,4 +1,4 @@
-//! Ce qu'un scénario pose (G-06) : ses groupes et ses formations, au sol ou à bord de ses navires ([`ABord`]) ; puis ce
+//! Les scénarios ([`compiler`]) et ce qu'ils posent (G-06) : leurs groupes et leurs formations, au sol ou à bord de leurs navires ([`ABord`]) ; puis ce
 //! dont aucun autre objet du scénario ne dépend ([`completer`]) : dépôts, stocks des lieux, constructions, SNLE, sites et
 //! poches de survivants.
 
@@ -11,10 +11,60 @@ use beta1_common::catalogue::{
 };
 use beta1_common::geo::Pos;
 
+use super::objets::Objet;
 use super::{
-    ConstructionInitiale, DepotInitial, Erreurs, IdBombe, IdConstruction, IdRessource, Scenario, SnleInitial,
-    StocksLieux, TypeBombe, TypeConstruction, TypeRessource, a_bord, id_regiment, id_ressource, objets, position,
+    ConstructionInitiale, DepotInitial, Erreurs, IdBombe, IdConstruction, IdRessource, IdZombie, Lu, Scenario,
+    SnleInitial, StocksLieux, TypeAeronef, TypeBombe, TypeConstruction, TypeNavire, TypeRessource, TypeZombie, a_bord,
+    aeronefs, compiler_scenario, flotte, id_regiment, id_ressource, objets, position,
 };
+
+/// Tout ce à quoi un scénario renvoie, déjà compilé et trié par identifiant.
+pub(super) struct Compiles<'a> {
+    pub zombies: &'a [TypeZombie],
+    pub regiments: &'a [Regiment],
+    pub unites: &'a [TypeUnite],
+    pub formations: &'a [TypeFormation],
+    pub aeronefs: &'a [TypeAeronef],
+    pub navires: &'a [TypeNavire],
+    pub ressources: &'a [TypeRessource],
+    pub constructions: &'a [TypeConstruction],
+    pub bombes: &'a [TypeBombe],
+    pub lieux: &'a [TypeLieu],
+}
+
+/// Ce qu'un scénario peut nommer, et son fichier.
+type Contexte<'a> = (&'a Compiles<'a>, &'a Path);
+
+/// Les scénarios, par identifiant croissant.
+pub(super) fn compiler(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    c: &Compiles,
+    erreurs: &mut Erreurs,
+) -> Vec<Scenario> {
+    let mut scenarios = Vec::new();
+    for ((_, id), lu) in objets {
+        let Objet::Scenario(s) = &lu.objet else { continue };
+        let Ok(z) = c.zombies.binary_search_by(|z| z.id.as_str().cmp(&s.type_zombie)) else {
+            erreurs.ajouter(&lu.chemin, format!("type_zombie « {} » : aucun zombie de ce nom", s.type_zombie));
+            continue;
+        };
+        // Navires d'abord : les groupes à bord renvoient à leur nom.
+        let (navires, noms) = flotte::compiler(s, c.navires, c.ressources, &lu.chemin, erreurs);
+        let a_bord = ABord { regiments: c.regiments, flotte: &navires, noms: &noms, chemin: &lu.chemin };
+        let groupes = a_bord.groupes(s, c.unites, erreurs);
+        let formations = a_bord.formations(s, c.formations, erreurs);
+        for e in flotte::surcharges(&navires, &noms, &groupes, &formations, c.navires, c.unites, c.formations) {
+            erreurs.ajouter(&lu.chemin, e);
+        }
+        let types = (c.aeronefs, c.navires, c.ressources);
+        let aeronefs = aeronefs::poser(s, types, (&navires, &noms), &lu.chemin, erreurs);
+        let mut sc = compiler_scenario(id, s, IdZombie(z as u16), groupes);
+        (sc.formations, sc.aeronefs, sc.navires) = (formations, aeronefs, navires);
+        completer(&mut sc, s, (c, &lu.chemin), erreurs);
+        scenarios.push(sc);
+    }
+    scenarios
+}
 
 /// De quoi placer les unités d'un scénario : ses navires et leurs noms, les régiments triés par identifiant, son fichier.
 pub(super) struct ABord<'a> {
@@ -93,26 +143,17 @@ impl ABord<'_> {
     }
 }
 
-/// Les objets que ces listes nomment, triés par identifiant, et le fichier du scénario.
-pub(super) struct Contexte<'a> {
-    pub ressources: &'a [TypeRessource],
-    pub constructions: &'a [TypeConstruction],
-    pub bombes: &'a [TypeBombe],
-    pub lieux: &'a [TypeLieu],
-    pub chemin: &'a Path,
-}
-
 /// Remplit ces listes de `sc` d'après le fichier `s`.
-pub(super) fn completer(sc: &mut Scenario, s: &objets::Scenario, c: &Contexte, erreurs: &mut Erreurs) {
-    let r = (c.ressources, c.chemin);
+fn completer(sc: &mut Scenario, s: &objets::Scenario, ici: Contexte, erreurs: &mut Erreurs) {
+    let r = (ici.0.ressources, ici.1);
     sc.depots = Vec::with_capacity(s.depots.len());
     for (k, d) in s.depots.iter().enumerate() {
         let stocks = stocks(r, &d.stocks, &format!("depots[{k}].stocks"), erreurs);
         sc.depots.push(DepotInitial { position: position(d.zone, d.x, d.y), rayon: d.rayon as f32, stocks });
     }
-    sc.stocks_lieux = stocks_lieux(s, c, erreurs);
-    sc.constructions = constructions(s, c, erreurs);
-    sc.snle = snle(s, c, erreurs);
+    sc.stocks_lieux = stocks_lieux(s, ici, erreurs);
+    sc.constructions = constructions(s, ici, erreurs);
+    sc.snle = snle(s, ici, erreurs);
     let site = |x: &objets::SitePose| SiteInitial { nom: x.nom.clone(), position: position(x.zone, x.x, x.y) };
     sc.fob = s.fob.iter().map(site).collect();
     sc.poches = Vec::with_capacity(s.poches.len());
@@ -152,18 +193,18 @@ pub(super) fn quantites(
 }
 
 /// Stocks des lieux, par catégorie puis par type croissants ; une catégorie inconnue est déjà une erreur.
-fn stocks_lieux(s: &objets::Scenario, c: &Contexte, erreurs: &mut Erreurs) -> Vec<StocksLieux> {
+fn stocks_lieux(s: &objets::Scenario, (c, chemin): Contexte, erreurs: &mut Erreurs) -> Vec<StocksLieux> {
     let mut v = Vec::with_capacity(s.stocks_lieux.len());
     for (k, x) in s.stocks_lieux.iter().enumerate() {
         let Some(categorie) = beta1_common::lieux::CATEGORIES.iter().position(|c| *c == x.categorie) else {
             continue;
         };
-        let stocks = stocks((c.ressources, c.chemin), &x.stocks, &format!("stocks_lieux[{k}].stocks"), erreurs);
+        let stocks = stocks((c.ressources, chemin), &x.stocks, &format!("stocks_lieux[{k}].stocks"), erreurs);
         let en_est = |t: &TypeLieu| usize::from(t.categorie) == categorie;
         let genre = x.lieu.as_ref().and_then(|nom| c.lieux.iter().position(|t| t.id == *nom && en_est(t)));
         if let (Some(nom), None) = (&x.lieu, genre) {
             let m = format!("stocks_lieux[{k}].lieu « {nom} » : aucun type de lieu « {} » de ce nom", x.categorie);
-            erreurs.ajouter(c.chemin, m);
+            erreurs.ajouter(chemin, m);
         }
         let genre = genre.map(|g| g as u8);
         v.push(StocksLieux { categorie: categorie as u8, genre, rayon: x.rayon as f32, stocks });
@@ -173,8 +214,8 @@ fn stocks_lieux(s: &objets::Scenario, c: &Contexte, erreurs: &mut Erreurs) -> Ve
 }
 
 /// Constructions déjà bâties d'un scénario (G-06).
-fn constructions(s: &objets::Scenario, c: &Contexte, erreurs: &mut Erreurs) -> Vec<ConstructionInitiale> {
-    let (constructions, chemin) = (c.constructions, c.chemin);
+fn constructions(s: &objets::Scenario, (c, chemin): Contexte, erreurs: &mut Erreurs) -> Vec<ConstructionInitiale> {
+    let constructions = c.constructions;
     let mut posees = Vec::with_capacity(s.constructions.len());
     for (k, c) in s.constructions.iter().enumerate() {
         match constructions.binary_search_by(|t| t.id.as_str().cmp(&c.genre)) {
@@ -198,8 +239,8 @@ fn constructions(s: &objets::Scenario, c: &Contexte, erreurs: &mut Erreurs) -> V
 }
 
 /// SNLE en patrouille d'un scénario (G-05), chacun avec un missile balistique.
-fn snle(s: &objets::Scenario, c: &Contexte, erreurs: &mut Erreurs) -> Vec<SnleInitial> {
-    let (bombes, chemin) = (c.bombes, c.chemin);
+fn snle(s: &objets::Scenario, (c, chemin): Contexte, erreurs: &mut Erreurs) -> Vec<SnleInitial> {
+    let bombes = c.bombes;
     let mut posees = Vec::with_capacity(s.snle.len());
     for (k, x) in s.snle.iter().enumerate() {
         let missile = bombes

@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# Chaîne d'assemblage d'hélicoptères (LOCATIONS, usines d'armement ; A-09). Consommation de ses groupes : hypothèse.
+[lieu]
+categorie = "armement"
+noms = [
+  "airbus helicopters marignane",
+]
+rayon = 500.0
+garnison = 10
+unites = ["sapeur", "ouvrier"]
+recettes = [
+  "caracal",
+  "guepard-terre",
+  "nh90-caiman-tth",
+  "pieces-detachees",
+  "tigre-had-antichar",
+]
+
+[lieu.groupes]
+ressource = "gazole-routier"
+par_heure = 300.0

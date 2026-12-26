@@ -73,7 +73,7 @@ pub use navires::{CanonNaval, Navire, PontEnvol, Propulsion, Ravitailleur};
 pub use oceans::{CanalMer, Ocean, PassageMer, PorteMer};
 pub use ouvrages::Ouvrage;
 pub use poches::{PochePosee, SitePose};
-pub use recettes::{Arrivages, Recette};
+pub use recettes::{Arrivages, EnginNeuf, Recette};
 pub use sante::{ParametresSante, RessourcesSante, Sante};
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
 pub use trains::{Train, Voiture};

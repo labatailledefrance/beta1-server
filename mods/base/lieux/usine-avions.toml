@@ -1,0 +1,16 @@
+#:schema ../../../schema/objet.schema.json
+# Chaîne d'assemblage d'avions (LOCATIONS, usines d'armement ; A-09), au bord d'une piste. Consommation de ses groupes :
+# hypothèse.
+[lieu]
+categorie = "armement"
+noms = [
+  "dassault aviation mérignac",
+]
+rayon = 500.0
+garnison = 10
+unites = ["sapeur", "ouvrier"]
+recettes = ["pieces-detachees", "rafale-c", "rafale-m"]
+
+[lieu.groupes]
+ressource = "gazole-routier"
+par_heure = 300.0

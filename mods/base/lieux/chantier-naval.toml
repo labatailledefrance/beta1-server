@@ -1,0 +1,24 @@
+#:schema ../../../schema/objet.schema.json
+# Chantier naval (LOCATIONS, usines d'armement ; A-09) : navires de surface neufs ; ni sous-marin, ni porte-avions.
+# Consommation de ses groupes : hypothèse.
+[lieu]
+categorie = "armement"
+noms = [
+  "naval group cherbourg",
+  "naval group lorient",
+]
+rayon = 500.0
+garnison = 10
+unites = ["sapeur", "ouvrier"]
+recettes = [
+  "ctm",
+  "eda-s",
+  "fdi",
+  "patrouilleur-outre-mer",
+  "pieces-detachees",
+  "vedette-cotiere",
+]
+
+[lieu.groupes]
+ressource = "gazole-routier"
+par_heure = 300.0

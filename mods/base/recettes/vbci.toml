@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# VBCI neuf : ses matières, ses roues et son plein. Équipage : celui de l'engin réel, arrondi.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 19000.0, "cuivre" = 320.0, "f-34" = 500.0, "lubrifiants-et-liquides-techniques" = 96.0, "pieces-detachees" = 8000.0, "pneus" = 8.0, "produits-chimiques-et-electronique" = 1600.0 }
+duree = 720.0
+
+[recette.engin]
+unite = "vbci"
+equipage = 3
+portee = 1000.0
