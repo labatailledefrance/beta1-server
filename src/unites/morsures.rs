@@ -122,7 +122,13 @@ pub(super) fn zombifier(
     perdues.sort_unstable_by_key(|(_, u, _, _)| u.numero);
     for (e, u, m, mordue) in perdues {
         zombifications.write(Zombification { pos: m.pos, genre: mordue.genre });
-        pertes.write(UnitePerdue { numero: u.numero, formation: u.formation, rang: u.rang, pos: m.pos });
+        pertes.write(UnitePerdue {
+            numero: u.numero,
+            genre: u.genre,
+            formation: u.formation,
+            rang: u.rang,
+            pos: m.pos,
+        });
         planifications.oublier(u.numero);
         commands.entity(e).despawn();
         info!(numero = u.numero, "unité perdue : zombie");

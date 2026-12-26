@@ -3189,6 +3189,7 @@ zone = "LAMB93"
 x = 105010.31
 y = 6848426.08
 type = "rafale-c"
+patrouille = "rafale-c"
 chargement = "aasm-incendiaire"
 cap = 315.0
 
@@ -3197,6 +3198,7 @@ zone = "LAMB93"
 x = 105002.44
 y = 6848417.74
 type = "rafale-c"
+patrouille = "rafale-c"
 chargement = "aasm-incendiaire"
 cap = 315.0
 
@@ -3205,6 +3207,7 @@ zone = "LAMB93"
 x = 104966.49
 y = 6848394.07
 type = "rafale-c"
+patrouille = "rafale-c"
 chargement = "aasm-incendiaire"
 cap = 337.5
 
@@ -3213,6 +3216,7 @@ zone = "LAMB93"
 x = 104955.7
 y = 6848389.88
 type = "rafale-c"
+patrouille = "rafale-c"
 chargement = "aasm-incendiaire"
 cap = 337.5
 
@@ -3223,6 +3227,7 @@ zone = "LAMB93"
 x = 105272.4
 y = 6848614.27
 type = "nh90-caiman-tth"
+patrouille = "nh90"
 cap = 315.0
 
 [[scenario.aeronefs]]
@@ -3230,6 +3235,7 @@ zone = "LAMB93"
 x = 105291.0
 y = 6848630.22
 type = "nh90-caiman-tth"
+patrouille = "nh90"
 cap = 315.0
 
 [[scenario.aeronefs]]
@@ -3237,6 +3243,7 @@ zone = "LAMB93"
 x = 105308.33
 y = 6848645.75
 type = "nh90-caiman-tth"
+patrouille = "nh90"
 cap = 315.0
 
 [[scenario.aeronefs]]
@@ -3244,6 +3251,7 @@ zone = "LAMB93"
 x = 105328.02
 y = 6848662.6
 type = "nh90-caiman-tth"
+patrouille = "nh90"
 cap = 315.0
 
 # La FOB Ouessant sur la carte (C-02).

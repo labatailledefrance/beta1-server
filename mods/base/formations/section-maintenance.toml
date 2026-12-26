@@ -1,7 +1,8 @@
 #:schema ../../../schema/objet.schema.json
 # Section de maintenance (D-01).
-# Trois groupes.
+# Le chef de section et trois groupes : il monte dans l'un des camions.
 [formation]
 echelon = "section"
+membres = ["chef-de-section"]
 subordonnees = [{ formation = "groupe-maintenance", nombre = 3 }]
 ecart = 40.0

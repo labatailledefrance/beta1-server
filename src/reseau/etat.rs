@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::IdRessource;
+use beta1_common::catalogue::{Charge, IdRessource};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
     AeronefVue, AlerteVue, BatimentVue, CaleVue, CargaisonVue, ConteneurVue, CorpsTile, DegatsTile, EmballeVue,
@@ -228,10 +228,12 @@ fn noter(
     e.tirs.extend(tirs.read().filter_map(|t| TirVue::new(t.de, t.hauteur, t.vers, t.abat, t.arme.0, t.munition)));
     // Les explosions nucléaires partent à part, gardées toute la partie ; celles des autres armes, à
     // leur distance de sécurité (éclats, souffle qui blesse).
-    let leger = crate::explosions::seuils_victimes(&catalogue).souffle_leger;
+    let leger = crate::explosions::seuils_victimes(&catalogue).map(|s| s.souffle_leger);
+    let eclats = |c: &Charge| c.eclats.map_or(0.0, |e| e.rayon);
+    let rayon = |c: &Charge| leger.map_or_else(|| eclats(c), |l| c.securite(l));
     e.explosions.extend(explosions.read().filter(|x| x.0.nucleaire.is_none()).map(|x| ExplosionVue {
         pos: x.0.pos,
-        rayon: x.0.charge.securite(leger).round().clamp(0.0, f32::from(u16::MAX)) as u16,
+        rayon: rayon(&x.0.charge).round().clamp(0.0, f32::from(u16::MAX)) as u16,
         incendiaire: x.0.charge.incendiaire.is_some(),
     }));
 }

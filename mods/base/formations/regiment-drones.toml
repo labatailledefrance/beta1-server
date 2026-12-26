@@ -3,7 +3,7 @@
 # Dix-huit groupes de télépilotes. À vérifier.
 [formation]
 echelon = "regiment"
-membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "vbl"]
+membres = ["chef-de-corps", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "vbl"]
 subordonnees = [
   { formation = "batterie-drones", nombre = 2 },
   { formation = "compagnie-logistique" },

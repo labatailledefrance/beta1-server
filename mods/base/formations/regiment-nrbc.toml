@@ -5,7 +5,7 @@
 # hypothèse de jeu, à vérifier.
 [formation]
 echelon = "regiment"
-membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "griffon-vss"]
+membres = ["chef-de-corps", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "griffon-vss"]
 subordonnees = [
   { formation = "escadron-nrbc", nombre = 3 },
   { formation = "compagnie-logistique" },

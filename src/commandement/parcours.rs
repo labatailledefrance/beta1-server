@@ -22,7 +22,8 @@ use beta1_common::codec::{Invalid, Reader, Result, Writer};
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{Consigne, Parcours};
 
-use super::{Cible, Membres, OrdreRecu, Organigramme, effectifs};
+use super::constitues::Constitues;
+use super::{Cible, Membres, OrdreRecu, Organigramme};
 use crate::app::{Tick, secondes};
 use crate::etat::format::Sauver;
 use crate::unites::{Mobile, OrdreJoueur, Unite};
@@ -128,9 +129,15 @@ impl ParcoursSuivis {
             return None;
         }
         let mut cible = r.cible.clone();
-        if let (Consigne::Parcourir(_), Cible::Unites(l)) = (&r.consigne, &mut cible) {
-            l.retain(|u| connus.contains(u));
-            if l.is_empty() {
+        if let Consigne::Parcourir(_) = r.consigne {
+            let personne = match &mut cible {
+                Cible::Unites(l) => {
+                    l.retain(|u| connus.contains(u));
+                    l.is_empty()
+                }
+                Cible::Formation(n) => !o.unites(*n, membres).iter().any(|u| connus.contains(u)),
+            };
+            if personne {
                 return None;
             }
         }
@@ -222,7 +229,7 @@ pub(super) fn avancer(
     tick: Res<Tick>,
     mut suivis: ResMut<ParcoursSuivis>,
     mut organigramme: ResMut<Organigramme>,
-    unites: Query<(&Unite, Option<&Mobile>)>,
+    (unites, constitues): (Query<(&Unite, Option<&Mobile>)>, Constitues),
     mut marches: MessageReader<Marche>,
     mut ordres: MessageWriter<OrdreJoueur>,
 ) {
@@ -230,7 +237,7 @@ pub(super) fn avancer(
     if !tick.0.is_multiple_of(PERIODE) || suivis.0.is_empty() {
         return;
     }
-    let (membres, positions) = effectifs(unites.iter());
+    let (membres, positions) = constitues.effectifs(&unites);
     let troupes = Troupes { membres, positions, arrivees };
     let mut sortie = Sortie::new();
     suivis.0.retain_mut(|s| s.avancer(tick.0, &mut organigramme, &troupes, &mut sortie));
@@ -241,14 +248,14 @@ pub(super) fn avancer(
 pub(super) fn montrer(
     suivis: Res<ParcoursSuivis>,
     organigramme: Res<Organigramme>,
-    unites: Query<(&Unite, Option<&Mobile>)>,
+    (unites, constitues): (Query<(&Unite, Option<&Mobile>)>, Constitues),
     mut suites: ResMut<Suites>,
 ) {
     let change = suivis.is_changed() || organigramme.is_changed();
     if !change || (suivis.0.is_empty() && suites.0.is_empty()) {
         return;
     }
-    let (membres, _) = effectifs(unites.iter());
+    let (membres, _) = constitues.effectifs(&unites);
     let mut par_unite = BTreeMap::new();
     for s in &suivis.0 {
         let suite = Arc::new(s.suite());

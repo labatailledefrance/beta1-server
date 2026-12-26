@@ -5,6 +5,9 @@
 ## Soldats
 
 encyclopedie-unite-chef-de-groupe = Il commande un groupe de combat. Un ordre donné au groupe entier (touche E) passe par lui : il place ses hommes et répartit le travail. S'il tombe, le suivant dans l'ordre de commandement prend sa place, et le moral du groupe en souffre.
+encyclopedie-unite-chef-de-section = Un officier au milieu de ses groupes. Tout soldat proche de lui tire mieux et garde le moral, même d'une autre section, même si son propre chef est tombé. S'il est tué, tous ceux qui le suivaient des yeux accusent le coup.
+encyclopedie-unite-commandant-d-unite = Il commande une compagnie. Sa présence se fait sentir plus loin que celle d'un chef de section : gardé près du front, il soutient plusieurs groupes à la fois ; gardé à l'arrière, il ne sert qu'à l'organigramme.
+encyclopedie-unite-chef-de-corps = Le colonel, à la tête de son régiment. Il porte plus loin que tout autre chef. Il n'y en a qu'un par régiment, et former un remplaçant prend du temps.
 encyclopedie-unite-fusilier = Le combattant de base. Précis et économe en munitions, il monte dans tout véhicule de transport et bâtit les défenses légères. Au corps à corps, il est perdu : une morsure suffit.
 encyclopedie-unite-mitrailleur = Il tient un passage étroit face à une horde, par rafales courtes. Il consomme énormément de cartouches : un mitrailleur à court de munitions est un poste perdu.
 encyclopedie-unite-mitrailleur-mag-58 = Il sert la MAG 58 sur son trépied : elle porte plus loin et frappe plus fort que la Minimi, mais il faut la poser. Avec son pourvoyeur, elle tire longtemps ; seul, il passe son temps à recharger.
@@ -288,6 +291,7 @@ encyclopedie-formation-compagnie-infanterie = L'infanterie à pied d'un secteur 
 encyclopedie-formation-groupe-genie = Les sapeurs. À envoyer sur un chantier d'un clic droit : chacun y choisit son travail.
 encyclopedie-formation-groupe-incendie = Un fourgon-pompe, ses six pompiers et une échelle. Envoyés éteindre d'un même ordre, l'engin avance et les autres déroulent leurs tuyaux depuis lui.
 encyclopedie-formation-equipe-genie-civil = Dix ouvriers levés d'un coup parmi les colons. Ils bâtissent comme le génie, mais il faut les protéger.
+encyclopedie-formation-equipe-officiers = Quatre officiers sortis d'instruction, de quoi remplacer ceux qui sont tombés. Détacher chacun, puis le rattacher à la formation qui n'a plus de chef.
 encyclopedie-formation-groupe-sapeurs = Le groupe du génie sans son véhicule, tel qu'il sort d'un camp d'entraînement.
 encyclopedie-formation-section-appui-genie = Les engins du régiment du génie. Envoyés sur un chantier d'un clic droit, ils font en quelques minutes ce que des sapeurs feraient en une heure.
 encyclopedie-formation-section-ponts-assaut = Trois SPRAT, trois ponts : de quoi passer plusieurs rivières de suite, en reprenant chaque pont derrière soi.

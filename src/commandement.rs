@@ -35,7 +35,11 @@
 //! **Parcours** ([`parcours`]) : des points de passage, une fois ou en boucle ; le chef envoie
 //! ses unités de l'un à l'autre par des `Rejoindre` ordinaires.
 //!
-//! Une formation peut aussi se lever en cours de partie, parmi les colons ([`levees`]).
+//! Une formation peut aussi se lever en cours de partie, parmi les colons ([`levees`]). Des navires font un groupe naval,
+//! des aéronefs une patrouille ([`constitues`]).
+//!
+//! **Pertes** : quand une subordonnée n'a plus personne, le dispositif se resserre ([`resserrer`]) : l'état voulu n'a pas
+//! changé (la formation est à son but), ce qui reste pour le tenir, si.
 //!
 //! Les ordres passent ici avant les plugins des unités : le réseau et les réflexes écrivent des
 //! [`OrdreRecu`], ce plugin écrit des [`OrdreJoueur`] adressés à des unités, que les autres
@@ -50,7 +54,7 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{Echelon, GroupeInitial, IdFormation, IdRegiment, Scenario};
 use beta1_common::formation::{NORD, deploiement, dispositif};
-use beta1_common::geo::Pos;
+use beta1_common::geo::{Pos, cap_octet};
 use beta1_common::protocol::{Consigne, FormationVue, Liaison, Plages};
 
 use crate::app::{Phase, Tick};
@@ -58,14 +62,16 @@ use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::unites::{ABord, Deceder, FinInstruction, Mobile, OrdreJoueur, ReceptionOrdres, Unite};
 
+pub mod constitues;
 mod levees;
 pub mod parcours;
 
+use constitues::{Appartenance, Constitues};
 use parcours::{ParcoursSuivis, Suites};
 
 /// Écart entre les subordonnées d'une formation sans modèle (m).
 pub const ECART_AD_HOC: f32 = 30.0;
-/// Période de la mise à jour de la vue de l'organigramme (ticks) : 1 s.
+/// Période de la mise à jour de la vue de l'organigramme, et de la reprise des dispositifs (ticks) : 1 s.
 pub const PERIODE_VUE: u64 = crate::app::secondes(1);
 
 /// À qui s'adresse un ordre reçu.
@@ -116,6 +122,8 @@ pub struct Formation {
     pub regiment: Option<IdRegiment>,
     /// Écart entre ses subordonnées en dispositif (m).
     pub ecart: f32,
+    /// Places de son dispositif, au dernier `Rejoindre` : ses subordonnées qui avaient encore quelqu'un.
+    pub places: u16,
     /// Consigne en cours (état désiré).
     pub consigne: Consigne,
     /// Cap de son dispositif (1/256 de tour depuis l'est), fixé à l'ordre.
@@ -139,6 +147,7 @@ impl Formation {
             ordinal,
             regiment: None,
             ecart,
+            places: 0,
             consigne: Consigne::Tenir,
             cap: NORD,
             propre: false,
@@ -156,6 +165,7 @@ crate::etat::format::sauver_struct!(Formation {
     ordinal,
     regiment,
     ecart,
+    places,
     consigne,
     cap,
     propre,
@@ -227,17 +237,16 @@ pub fn durable(c: &Consigne) -> bool {
 
 /// Cap (1/256 de tour depuis l'est) du vecteur `v` ; `None` s'il est trop court pour en avoir un.
 fn cap_de(v: [f32; 2]) -> Option<u8> {
-    (v[0].hypot(v[1]) >= 1.0).then(|| {
-        let tours = v[1].atan2(v[0]) / std::f32::consts::TAU;
-        (tours * 256.0).round().rem_euclid(256.0) as u8
-    })
+    (v[0].hypot(v[1]) >= 1.0).then(|| cap_octet(v[1].atan2(v[0])))
 }
 
-/// Organigramme du départ d'un scénario et groupes à déployer : (formation, groupe), les
-/// groupes ad hoc d'abord (formations 0 à n − 1), puis, pour chaque formation posée, le
-/// commandement de chacune de ses formations à sa place du dispositif, en profondeur d'abord.
+/// Organigramme du départ d'un scénario et groupes à déployer : (formation, groupe). Les groupes
+/// navals et les patrouilles d'abord ([`constitues`]), sans rien à déployer ici, puis les groupes
+/// ad hoc, puis, pour chaque formation posée, le commandement de chacune de ses formations à sa
+/// place du dispositif, en profondeur d'abord.
 pub fn deplier(catalogue: &Catalogue, scenario: &Scenario) -> (Organigramme, Vec<(u32, GroupeInitial)>) {
     let mut o = Organigramme::default();
+    constitues::creer(&mut o, scenario);
     let mut groupes = Vec::new();
     for g in &scenario.groupes {
         let mut f = Formation::neuve(None, Echelon::Groupe, None, 0, ECART_AD_HOC);
@@ -361,6 +370,16 @@ impl Organigramme {
         self.formations.get(&n).and_then(|f| f.regiment)
     }
 
+    /// L'unité, le navire ou l'aéronef suit son chef : il n'a pas reçu d'ordre à lui.
+    pub fn suit(&self, numero: u32) -> bool {
+        !self.propres.contains(&numero)
+    }
+
+    /// La formation `n` est un groupe naval.
+    pub fn navale(&self, n: u32) -> bool {
+        self.formations.get(&n).is_some_and(|f| f.echelon == Echelon::GroupeNaval)
+    }
+
     /// Le plus haut échelon au-dessus de `n` (elle-même si elle est au sommet).
     pub fn sommet(&self, mut n: u32) -> u32 {
         // Borné : un cycle (impossible, refusé au rattachement) ne bouclerait pas.
@@ -421,11 +440,10 @@ impl Organigramme {
                 let cap = cap.unwrap_or_else(|| self.formations.get(&n).map_or(NORD, |f| f.cap));
                 self.repartir(n, *but, cap, tick, membres, sortie);
             }
-            // Une navette est l'ordre d'un engin de débarquement ou d'un avion, pas d'une formation.
-            Consigne::Detacher
-            | Consigne::Rattacher { .. }
-            | Consigne::NavetteLargage { .. }
-            | Consigne::Transborder { .. } => {}
+            Consigne::Detacher | Consigne::Rattacher { .. } => {}
+            // Une navette est l'ordre d'engins de débarquement ou d'avions, pas d'une formation à terre.
+            Consigne::NavetteLargage { .. } | Consigne::Transborder { .. }
+                if self.formations.get(&n).is_none_or(|f| f.echelon.a_terre()) => {}
             _ => {
                 let unites: Vec<u32> =
                     self.unites(n, membres).into_iter().filter(|u| !self.propres.contains(u)).collect();
@@ -463,19 +481,13 @@ impl Organigramme {
         membres: &Membres,
         sortie: &mut Vec<(Vec<u32>, Consigne)>,
     ) {
+        let vivantes = self.vivantes(n, membres);
         let Some(f) = self.formations.get_mut(&n) else { return };
         f.consigne = Consigne::Rejoindre { but };
         f.cap = cap;
         f.depuis = tick;
-        let ecart = f.ecart;
-        // Les subordonnées sans unité ne prennent pas de place : le dispositif se resserre.
-        let vivantes: Vec<u32> = f
-            .subordonnees
-            .clone()
-            .into_iter()
-            .filter(|&s| self.formations.get(&s).is_some_and(|x| !x.dissoute) && !self.unites(s, membres).is_empty())
-            .collect();
-        let (commandement, places) = dispositif(but, cap, ecart, vivantes.len());
+        f.places = vivantes.len() as u16;
+        let (commandement, places) = dispositif(but, cap, f.ecart, vivantes.len());
         let mut directs = self.directs(n, membres);
         if !directs.is_empty() {
             directs.sort_unstable();
@@ -488,11 +500,53 @@ impl Organigramme {
         }
     }
 
+    /// Subordonnées de `n` qui ont encore quelqu'un, dans l'ordre : elles seules prennent une place.
+    fn vivantes(&self, n: u32, membres: &Membres) -> Vec<u32> {
+        let sous = self.formations.get(&n).map(|f| f.subordonnees.as_slice()).unwrap_or_default();
+        sous.iter().copied().filter(|&s| !self.unites(s, membres).is_empty()).collect()
+    }
+
     /// Place du commandement (membres directs) de `n` pour sa consigne `Rejoindre` vers `but`.
     fn place_commandement(&self, n: u32, but: Pos, membres: &Membres) -> Pos {
         let Some(f) = self.formations.get(&n) else { return but };
-        let vivantes = f.subordonnees.iter().filter(|&&s| !self.unites(s, membres).is_empty()).count();
-        dispositif(but, f.cap, f.ecart, vivantes).0
+        dispositif(but, f.cap, f.ecart, self.vivantes(n, membres).len()).0
+    }
+
+    /// Formations à leur `Rejoindre` dont le dispositif n'a plus le bon nombre de places, `peuplee` disant si une
+    /// formation a des membres directs ; les plus hautes d'abord.
+    fn desserrees(&self, peuplee: impl Fn(u32) -> bool) -> Vec<u32> {
+        let vivante = |s: &u32| self.sous(*s).into_iter().any(&peuplee);
+        let desserree = |f: &Formation| {
+            matches!(f.consigne, Consigne::Rejoindre { .. })
+                && !f.dissoute
+                && f.subordonnees.iter().filter(|s| vivante(s)).count() != usize::from(f.places)
+        };
+        let mut v: Vec<u32> = self.formations.iter().filter(|(_, f)| desserree(f)).map(|(&n, _)| n).collect();
+        v.sort_by_key(|n| std::cmp::Reverse(self.formations.get(n).map(|f| f.echelon)));
+        v
+    }
+
+    /// Refait le dispositif de `n` autour du même but, au même cap, pour les subordonnées qui lui restent : seuls ceux
+    /// dont la place change en reçoivent l'ordre.
+    fn resserrer(&mut self, n: u32, tick: u64, membres: &Membres, sortie: &mut Vec<(Vec<u32>, Consigne)>) {
+        let vivantes = self.vivantes(n, membres);
+        let Some(f) = self.formations.get_mut(&n) else { return };
+        let Consigne::Rejoindre { but } = f.consigne else { return };
+        let (cap, ecart) = (f.cap, f.ecart);
+        let avant = dispositif(but, cap, ecart, usize::from(f.places)).0;
+        f.places = vivantes.len() as u16;
+        let (commandement, places) = dispositif(but, cap, ecart, vivantes.len());
+        let mut directs = self.directs(n, membres);
+        if commandement != avant && !directs.is_empty() {
+            directs.sort_unstable();
+            sortie.push((directs, Consigne::Rejoindre { but: commandement }));
+        }
+        for (s, place) in vivantes.into_iter().zip(places) {
+            let suit = |x: &Formation| !x.propre && x.consigne != Consigne::Rejoindre { but: place };
+            if self.formations.get(&s).is_some_and(suit) {
+                self.repartir(s, place, cap, tick, membres, sortie);
+            }
+        }
     }
 
     /// Des unités de la formation `n` viennent d'être mises à terre par un navire : ses membres
@@ -543,17 +597,17 @@ impl Organigramme {
         None
     }
 
-    /// Les unités `liste` quittent leur formation et font ensemble un groupe ad hoc, à l'ordre propre ; rend son
-    /// numéro.
+    /// Les unités `liste` quittent leur formation et font ensemble un groupe ad hoc de cet `echelon`, à l'ordre propre ;
+    /// rend son numéro.
     fn grouper(
         &mut self,
-        liste: &[u32],
+        (liste, echelon): (&[u32], Echelon),
         membres: &mut Membres,
         affectations: &mut MessageWriter<Affectation>,
     ) -> Option<u32> {
         let premier = liste.first()?;
         let anciennes = retirer(membres, liste);
-        let mut f = Formation::neuve(None, Echelon::Groupe, None, 0, ECART_AD_HOC);
+        let mut f = Formation::neuve(None, echelon, None, 0, ECART_AD_HOC);
         f.regiment = anciennes.first().and_then(|&f| self.regiment(f));
         f.propre = true;
         let n = self.creer(f);
@@ -568,11 +622,18 @@ impl Organigramme {
         Some(n)
     }
 
-    /// Rattache la formation `n` à `a` (d'un échelon plus grand, hors de ses subordonnées) ;
-    /// rend `false` si c'est impossible.
+    /// Rattache la formation `n` à `a` (d'un échelon plus grand, hors de ses subordonnées) ; rend `false` si c'est
+    /// impossible. Un groupe naval ne prend sous lui que des patrouilles ; une patrouille, personne.
     pub fn rattacher(&mut self, n: u32, a: u32) -> bool {
         let valide = match (self.formations.get(&n), self.formations.get(&a)) {
-            (Some(x), Some(y)) => !x.dissoute && !y.dissoute && y.echelon > x.echelon && x.parent != Some(a),
+            (Some(x), Some(y)) => {
+                let accueille = match y.echelon {
+                    Echelon::GroupeNaval => x.echelon == Echelon::Patrouille,
+                    Echelon::Patrouille => false,
+                    grand => grand > x.echelon,
+                };
+                accueille && !x.dissoute && !y.dissoute && x.parent != Some(a)
+            }
             _ => false,
         };
         if !valide || self.sous(n).contains(&a) {
@@ -687,6 +748,8 @@ pub struct CommandementPlugin;
 impl Plugin for CommandementPlugin {
     fn build(&self, app: &mut App) {
         app.inscrire_ressource::<Organigramme>("commandement")
+            .inscrire_composant::<crate::navires::Navire, Appartenance>("commandement.navires")
+            .inscrire_composant::<crate::aeronefs::Aeronef, Appartenance>("commandement.aeronefs")
             .inscrire_ressource::<ParcoursSuivis>("commandement.parcours");
         app.init_resource::<Organigramme>()
             .init_resource::<OrganigrammeVu>()
@@ -705,7 +768,7 @@ impl Plugin for CommandementPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (decomposer, parcours::avancer)
+                (decomposer, resserrer.run_if(seconde), parcours::avancer)
                     .chain()
                     .in_set(Phase::Entrees)
                     .in_set(ReceptionOrdres)
@@ -724,8 +787,12 @@ impl Plugin for CommandementPlugin {
                     .in_set(Phase::Entrees)
                     .after(ReceptionOrdres),
             )
+            .add_systems(
+                FixedUpdate,
+                constitues::affecter.in_set(Phase::Entrees).in_set(ReceptionOrdres).after(Decomposition),
+            )
             .add_systems(FixedUpdate, noter_arrivees.in_set(Phase::Nettoyage).after(Deceder))
-            .add_systems(FixedUpdate, voir.in_set(Phase::Sortie).in_set(VueSet).run_if(seconde_de_vue))
+            .add_systems(FixedUpdate, voir.in_set(Phase::Sortie).in_set(VueSet).run_if(seconde))
             .add_systems(FixedUpdate, parcours::montrer.in_set(Phase::Sortie).in_set(VueSet));
     }
 }
@@ -765,7 +832,7 @@ fn decomposer(
     tick: Res<Tick>,
     mut lus: MessageReader<OrdreRecu>,
     (mut organigramme, mut suivis): (ResMut<Organigramme>, ResMut<ParcoursSuivis>),
-    (unites, navires): (Query<(&Unite, Option<&Mobile>)>, Query<&crate::navires::Navire>),
+    (unites, constitues): (Query<(&Unite, Option<&Mobile>)>, Constitues),
     mut ordres: MessageWriter<OrdreJoueur>,
     mut affectations: MessageWriter<Affectation>,
 ) {
@@ -773,8 +840,11 @@ fn decomposer(
     if recus.is_empty() && organigramme.arrivees.is_empty() {
         return;
     }
-    let (mut membres, positions) = effectifs(unites.iter());
-    let connues: BTreeSet<u32> = unites.iter().map(|(u, _)| u.numero).collect();
+    let (mut membres, positions) = constitues.effectifs(&unites);
+    let numeros = || unites.iter().map(|(u, _)| u.numero);
+    // Tout ce qui peut être d'une formation ; tout ce qui sait suivre un parcours.
+    let connues: BTreeSet<u32> = numeros().chain(constitues.numeros()).collect();
+    let mobiles: BTreeSet<u32> = numeros().chain(constitues.navires.iter().map(|(_, n, _)| n.numero)).collect();
     let o = &mut *organigramme;
     let arrivees = std::mem::take(&mut o.arrivees);
     // Mises à terre, ou levées, au tick d'avant : elles suivent leur formation.
@@ -789,7 +859,6 @@ fn decomposer(
             }
         }
     }
-    let mobiles: BTreeSet<u32> = connues.iter().copied().chain(navires.iter().map(|n| n.numero)).collect();
     for r in recus {
         let mut sortie: Vec<(Vec<u32>, Consigne)> = Vec::new();
         let premier_point = suivis.prendre(r, o, &membres, &mobiles, tick.0);
@@ -820,28 +889,30 @@ fn decomposer(
                     o.dissoudre_vides(&ancien.into_iter().collect(), &membres);
                 }
             }
+            // Suivi, il est devenu un `Rejoindre` ; sinon personne ici ne sait en suivre un (des aéronefs).
+            (Cible::Formation(_), Consigne::Parcourir(_)) => {}
             (Cible::Formation(n), c) => o.ordonner(*n, c, tick.0, &membres, &positions, &mut sortie),
             (Cible::Unites(liste), Consigne::Detacher) => {
                 let liste: Vec<u32> = liste.iter().copied().filter(|u| connues.contains(u)).collect();
                 // Elles gardent leur ordre en cours : leur nouveau groupe n'en donne pas.
-                o.grouper(&liste, &mut membres, &mut affectations);
+                o.grouper((&liste, constitues.echelon(&liste)), &mut membres, &mut affectations);
             }
             // C'est l'ordre d'une formation : elles en forment une.
             (Cible::Unites(liste), c @ Consigne::Securiser { .. }) => {
                 let liste: Vec<u32> = liste.iter().copied().filter(|u| connues.contains(u)).collect();
                 let deja = o.entiere(&liste, &membres);
-                if let Some(n) = deja.or_else(|| o.grouper(&liste, &mut membres, &mut affectations)) {
+                if let Some(n) = deja.or_else(|| o.grouper((&liste, Echelon::Groupe), &mut membres, &mut affectations))
+                {
                     o.ordonner(n, c, tick.0, &membres, &positions, &mut sortie);
                 }
             }
             (Cible::Unites(liste), Consigne::Rattacher { formation: a }) => {
-                if o.formations.get(a).is_none_or(|f| f.dissoute) {
-                    continue;
-                }
+                let Some(echelon) = o.formations.get(a).filter(|f| !f.dissoute).map(|f| f.echelon) else { continue };
                 let deja: BTreeSet<u32> =
                     membres.get(a).map(|m| m.iter().map(|&(_, u)| u).collect()).unwrap_or_default();
-                let venues: Vec<u32> =
+                let mut venues: Vec<u32> =
                     liste.iter().copied().filter(|u| connues.contains(u) && !deja.contains(u)).collect();
+                constitues.accueillis(echelon, &mut venues);
                 if venues.is_empty() {
                     continue;
                 }
@@ -881,6 +952,33 @@ fn decomposer(
     }
 }
 
+/// Une fois par seconde, les formations dont une subordonnée s'est vidée (ou repeuplée) refont leur dispositif.
+fn resserrer(
+    tick: Res<Tick>,
+    mut organigramme: ResMut<Organigramme>,
+    (unites, constitues): (Query<(&Unite, Option<&Mobile>)>, Constitues),
+    mut ordres: MessageWriter<OrdreJoueur>,
+) {
+    // Lu à chaque seconde pour toute la force : de quoi savoir qui a encore quelqu'un, sans compter.
+    let mut peuplees = vec![false; organigramme.prochaine as usize];
+    let formations = unites.iter().map(|(u, _)| u.formation).chain(constitues.places().map(|(_, a)| a.formation));
+    for f in formations {
+        if let Some(x) = peuplees.get_mut(f as usize) {
+            *x = true;
+        }
+    }
+    let desserrees = organigramme.desserrees(|f| peuplees.get(f as usize).is_some_and(|x| *x));
+    if desserrees.is_empty() {
+        return;
+    }
+    let (membres, _) = constitues.effectifs(&unites);
+    let mut sortie = Vec::new();
+    for n in desserrees {
+        organigramme.resserrer(n, tick.0, &membres, &mut sortie);
+    }
+    ordres.write_batch(sortie.into_iter().map(|(unites, consigne)| OrdreJoueur { origine: 0, unites, consigne }));
+}
+
 /// Retire les unités `liste` des membres de leur formation ; rend leurs anciennes formations.
 fn retirer(membres: &mut Membres, liste: &[u32]) -> Vec<u32> {
     let mut anciennes = BTreeSet::new();
@@ -895,16 +993,16 @@ fn retirer(membres: &mut Membres, liste: &[u32]) -> Vec<u32> {
 }
 
 /// Ce qui change la vue de l'organigramme hors de l'organigramme lui-même : une unité qui naît,
-/// change de formation ou de rang, embarque ; un navire qui apparaît ; et les embarqués, comptés
-/// pour voir un débarquement.
+/// change de formation ou de rang, embarque ; un navire ou un aéronef qui change de formation ; un
+/// navire qui apparaît ; et les embarqués, comptés pour voir un débarquement.
 type ChangementsVue<'w, 's> = (
-    Query<'w, 's, (), Or<(Changed<Unite>, Changed<ABord>)>>,
+    Query<'w, 's, (), Or<(Changed<Unite>, Changed<ABord>, Changed<Appartenance>)>>,
     Query<'w, 's, (), Added<crate::navires::Navire>>,
     Query<'w, 's, (), (With<Unite>, With<ABord>)>,
 );
 
-/// Le tick de la seconde, le seul où la vue de l'organigramme est refaite.
-fn seconde_de_vue(tick: Res<Tick>) -> bool {
+/// Le tick de la seconde, le seul où un dispositif se resserre et où la vue de l'organigramme est refaite.
+fn seconde(tick: Res<Tick>) -> bool {
     tick.0.is_multiple_of(PERIODE_VUE)
 }
 
@@ -923,13 +1021,14 @@ fn voir(
     tick: Res<Tick>,
     organigramme: Res<Organigramme>,
     unites: Query<(&Unite, Option<&ABord>)>,
-    navires: Query<&crate::navires::Navire>,
+    constitues: Constitues,
     catalogue: Res<Catalogue>,
     mut vue: ResMut<OrganigrammeVu>,
     (changees, navires_ajoutes, embarques): ChangementsVue,
-    mut effectifs: Local<Option<[usize; 3]>>,
+    mut effectifs: Local<Option<[usize; 4]>>,
 ) {
-    let comptes = [unites.iter().len(), embarques.iter().len(), navires.iter().len()];
+    let (navires, places) = (constitues.navires.iter(), constitues.places().count());
+    let comptes = [unites.iter().len(), embarques.iter().len(), navires.len(), places];
     let perime =
         organigramme.is_changed() || *effectifs != Some(comptes) || !changees.is_empty() || !navires_ajoutes.is_empty();
     *effectifs = Some(comptes);
@@ -940,7 +1039,7 @@ fn voir(
     let mut membres: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     // Navires, et si chacun est un engin de débarquement.
     let flotte: BTreeMap<u32, bool> =
-        navires.iter().map(|n| (n.numero, catalogue.navire(n.genre).is_some_and(|t| t.embarcation))).collect();
+        navires.map(|(_, n, _)| (n.numero, catalogue.navire(n.genre).is_some_and(|t| t.embarcation))).collect();
     // Première unité à bord d'un navire, par formation : (engin, rang, navire).
     let mut a_bord: BTreeMap<u32, (bool, u16, u32)> = BTreeMap::new();
     for (u, b) in &unites {
@@ -949,6 +1048,9 @@ fn voir(
             let x = (engin, u.rang, *n);
             a_bord.entry(u.formation).and_modify(|y| *y = x.min(*y)).or_insert(x);
         }
+    }
+    for (n, a) in constitues.places() {
+        membres.entry(a.formation).or_default().push(n);
     }
     drop(m_membres);
     let m_porteurs = crate::mesure!("voir:porteurs");

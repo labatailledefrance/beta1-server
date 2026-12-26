@@ -1,14 +1,14 @@
-//! Règles du jeu qui tiennent en un seul objet du catalogue : le feu (A-06), les gravats (B-02), les
-//! cratères et les épaves (B-05), les cours d'eau (A-08), les colons (A-15) : un objet de chaque genre au plus, et un dès
-//! qu'un autre objet en a besoin.
+//! Règles du jeu qui tiennent en un seul objet du catalogue : le feu (A-06), les bâtiments et leurs gravats
+//! (B-02), les cratères et les épaves (B-05), les cours d'eau (A-08), les colons (A-15) : un objet de chaque genre
+//! au plus, et un dès qu'un autre objet en a besoin.
 //! Et la haute mer (G-01), dont tous les objets ne font qu'un réseau.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::catalogue::{
-    ClasseItineraire, IdItineraire, IdRessource, IdUnite, Oceans, ReglesColons, ReglesCrateres, ReglesEaux,
-    ReglesEpaves, ReglesFeu, ReglesGravats, TypeRessource, TypeUnite,
+    ClasseItineraire, IdItineraire, IdRessource, IdUnite, Oceans, ReglesBatiments, ReglesColons, ReglesCrateres,
+    ReglesEaux, ReglesEpaves, ReglesFeu, ReglesGravats, TypeRessource, TypeUnite,
 };
 
 use super::objets::{Epaves, Objet, RemiseConstruction};
@@ -17,6 +17,7 @@ use super::{Erreurs, Lu, id_ressource, oceans};
 /// Règles qui valent pour tout le jeu.
 pub(super) struct Regles {
     pub(super) feu: Option<ReglesFeu>,
+    pub(super) batiments: Option<ReglesBatiments>,
     pub(super) gravats: Option<ReglesGravats>,
     pub(super) crateres: Option<ReglesCrateres>,
     pub(super) eaux: Option<ReglesEaux>,
@@ -25,7 +26,7 @@ pub(super) struct Regles {
     pub(super) oceans: Option<Oceans>,
 }
 
-/// Règles du feu, des gravats, des cratères, des cours d'eau, des épaves, des colons et de la haute mer.
+/// Règles du feu, des bâtiments, des gravats, des cratères, des cours d'eau, des épaves, des colons et de la haute mer.
 pub(super) fn compiler(
     objets: &BTreeMap<(&'static str, String), Lu>,
     (ressources, unites, itineraires): (&[TypeRessource], &[TypeUnite], &[ClasseItineraire]),
@@ -37,6 +38,12 @@ pub(super) fn compiler(
         |o| if let Objet::Feu(f) = o { Some(f.compiler()) } else { None },
         |o| matches!(o, Objet::Combustible(_)),
         "« feu » : il en faut un pour les combustibles",
+    );
+    let batiments = seule(
+        objets,
+        |o| if let Objet::Batiments(b) = o { Some(b.compiler()) } else { None },
+        |_| false,
+        "« batiments » : un au plus",
     );
     let gravats = seule(
         objets,
@@ -92,6 +99,7 @@ pub(super) fn compiler(
     );
     Regles {
         feu: garder(feu, racine, erreurs),
+        batiments: garder(batiments, racine, erreurs),
         gravats: garder(gravats, racine, erreurs),
         crateres: garder(crateres, racine, erreurs),
         eaux: garder(eaux, racine, erreurs),

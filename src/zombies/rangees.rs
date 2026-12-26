@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use beta1_common::geo::TileId;
+use beta1_common::geo::{TileId, cap_octet, cap_radians};
 use beta1_common::rng::hash3;
 use beta1_common::tile::sections::Communes;
 
@@ -190,11 +190,9 @@ impl Journal {
 /// Range un zombie à la fin de `octets`.
 pub fn encoder(octets: &mut Vec<u8>, z: &Zombie) {
     let q = |v: f32| ((v + 500.0) * 64.0).clamp(0.0, 63_999.0) as u16;
-    let tour = std::f32::consts::TAU;
-    let cap = (z.cap.rem_euclid(tour) / tour * 256.0) as u32 as u8;
     octets.extend_from_slice(&q(z.local[0]).to_le_bytes());
     octets.extend_from_slice(&q(z.local[1]).to_le_bytes());
-    octets.push(cap);
+    octets.push(cap_octet(z.cap));
     octets.extend_from_slice(&z.genre.0.to_le_bytes());
 }
 
@@ -203,7 +201,7 @@ pub fn decoder(octets: &[u8], k: usize) -> ([f32; 2], f32, IdZombie) {
     let b = &octets[k * OCTETS..(k + 1) * OCTETS];
     let x = f32::from(u16::from_le_bytes([b[0], b[1]])) / 64.0 - 500.0;
     let y = f32::from(u16::from_le_bytes([b[2], b[3]])) / 64.0 - 500.0;
-    let cap = f32::from(b[4]) / 256.0 * std::f32::consts::TAU;
+    let cap = cap_radians(b[4]);
     ([x, y], cap, IdZombie(u16::from_le_bytes([b[5], b[6]])))
 }
 

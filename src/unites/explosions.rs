@@ -100,7 +100,7 @@ pub(super) fn victimes(
     if explosions.is_empty() {
         return;
     }
-    let s = seuils_victimes(&catalogue);
+    let Some(s) = seuils_victimes(&catalogue) else { return };
     let mut liste: Vec<_> = unites.iter().filter(|(u, ..)| !catalogue.est_vehicule(u.genre)).collect();
     liste.sort_unstable_by_key(|(u, ..)| u.numero);
     let porteurs = porteurs(&catalogue, &unites, &trains);

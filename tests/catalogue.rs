@@ -273,6 +273,34 @@ fn grands_ouvrages() {
     assert_ne!(sans.hash(), avec.hash(), "une charge change le hash du catalogue");
 }
 
+/// Règles des bâtiments (B-02, A-06) : un mod sans elles n'en a pas ; un seul objet, aux seuils croissants.
+#[test]
+fn regles_des_batiments() {
+    let base = charger(&mods_du_depot(), &["base"]).unwrap();
+    let r = base.batiments().unwrap();
+    // Une maison en maçonnerie, puis un blockhaus, que rien ne brûle.
+    assert_eq!((r.classes[2].souffle, r.classes[2].feu), ([0.9, 3.5, 6.5], 75.0));
+    assert_eq!((r.classes[6].eclair, r.classes[6].feu, r.classes[6].effondre), (0.0, 0.0, false));
+    let regles = std::fs::read_to_string(mods_du_depot().join("base/batiments/batiments.toml")).unwrap();
+    let d = dossier();
+    mod_valide(&d, "base", &[]);
+    assert!(charger(&d, &["base"]).unwrap().batiments().is_none());
+    ecrire(&d, "base/batiments/a.toml", &regles);
+    assert_eq!(charger(&d, &["base"]).unwrap().batiments(), Some(r));
+    for (de, a, attendu) in [
+        ("souffle = [0.9, 3.5, 6.5]", "souffle = [0.9, 6.5, 3.5]", "maconnerie.souffle : seuils croissants"),
+        ("portee_contagion = 40.0", "portee_contagion = 80.0", "portee_contagion = 80 hors des bornes"),
+        ("[batiments.hangar]", "[batiments.grange]", "grange"),
+    ] {
+        assert!(regles.contains(de), "{de}");
+        ecrire(&d, "base/batiments/a.toml", &regles.replace(de, a));
+        refuse(&d, &["base"], attendu);
+    }
+    ecrire(&d, "base/batiments/a.toml", &regles);
+    ecrire(&d, "base/batiments/b.toml", &regles);
+    refuse(&d, &["base"], "2 objets « batiments »");
+}
+
 /// Une tile surchargée deux fois est refusée (A-11) : les refus des marées comptent comme les autres.
 #[test]
 fn surcharges_de_maree_refusees() {

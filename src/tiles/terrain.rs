@@ -421,13 +421,14 @@ const RAYON_PORTE: i32 = 3;
 const RAYON_DEPLOIEMENT: i32 = 50;
 
 /// Bâtiments occupables d'une tile, identifiants croissants : ceux qui ont une porte
-/// devant une case praticable à pied et par les zombies.
+/// devant une case praticable à pied et par les zombies. Un grand bâtiment est dans la tile de son centre, et sa
+/// porte parfois dans la voisine : on entre alors par le bord de la tile, au plus près d'elle.
 fn batiments_occupables(liste: &[sections::Building], passage: &[u8]) -> Vec<Batiment> {
     let mut v: Vec<Batiment> = liste
         .iter()
         .filter(|b| batiment::occupable(b))
         .filter_map(|b| {
-            let p = batiment::point_de_porte(b)?;
+            let p = batiment::point_de_porte(b)?.map(|x| x.clamp(CASE / 2.0 - 500.0, 500.0 - CASE / 2.0));
             let (ci, cj) = (((p[0] + 500.0) / CASE).floor() as i32, ((p[1] + 500.0) / CASE).floor() as i32);
             let mut meilleure: Option<(f32, [f32; 2])> = None;
             for dj in -RAYON_PORTE..=RAYON_PORTE {
@@ -730,6 +731,33 @@ mod tests {
         assert_eq!(t.passage[0], 0);
         t.rouvrir(&[0]);
         assert_eq!(t.passage[0], P_ZOMBIE | P_PIETON);
+    }
+
+    /// Un château à cheval sur le bord sud : sa porte est dans la tile voisine, on y entre par le bord de la sienne.
+    #[test]
+    fn une_porte_dans_la_tile_voisine() {
+        let coins = vec![[40.0, -525.0], [60.0, -525.0], [60.0, -400.0], [40.0, -400.0]];
+        let b = sections::Building {
+            id: 7,
+            nature: 7,
+            usage1: 0,
+            usage2: 0,
+            light: false,
+            height_dm: Some(192),
+            floors: None,
+            dwellings: None,
+            roof_dm: None,
+            materials: None,
+            // Au milieu de sa façade sud, en huitièmes de mètre.
+            door: Some((0, 80)),
+            polygons: vec![vec![coins]],
+        };
+        let mut passage = vec![0u8; GRID * GRID];
+        assert!(batiments_occupables(std::slice::from_ref(&b), &passage).is_empty());
+        // La case (276, 0), au bord sud, à 3 m de l'aplomb de la porte.
+        passage[276] = P_ZOMBIE | P_PIETON;
+        let v = batiments_occupables(&[b], &passage);
+        assert_eq!(v.iter().map(|x| (x.id, x.porte)).collect::<Vec<_>>(), [(7, [53.0, -499.0])]);
     }
 
     #[test]

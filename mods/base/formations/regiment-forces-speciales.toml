@@ -3,7 +3,7 @@
 # Reconnaissance et sauvetage des poches de survivants. Composition : hypothèse de jeu, à vérifier.
 [formation]
 echelon = "regiment"
-membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "vt4"]
+membres = ["chef-de-corps", "operateur-radio-jtac", "infirmier", "infirmier", "vt4"]
 subordonnees = [
   { formation = "compagnie-forces-speciales", nombre = 3 },
   { formation = "groupe-quads" },

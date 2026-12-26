@@ -25,18 +25,22 @@
 //!
 //! Un bâtiment brûlé ou effondré est **perdu** ([`BatimentPerdu`]) : les autres domaines y font
 //! mourir ceux qui y sont restés. On n'entre plus dans un bâtiment en feu ou perdu ([`habitable`]).
-//! Effondré, il laisse des gravats ([`effondrement`]). Un mod ou le scénario peut en endommager d'avance ([`depart`]). Celui d'une mairie se rebâtit
-//! ([`BatimentRebati`]).
+//! Effondré, il laisse des gravats ([`effondrement`]). Un mod ou le scénario peut en endommager d'avance
+//! ([`depart`]). Celui d'une mairie se rebâtit ([`BatimentRebati`]).
+//!
+//! Seuils, durées et chances viennent du catalogue ([`ReglesBatiments`]) : sans elles, ni souffle ni feu.
 
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
+use beta1_common::catalogue::ReglesBatiments;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{BATIMENT_EFFONDRE, BATIMENT_EVENTRE};
 use beta1_common::rng::{hash3, uniform};
 
 use crate::app::{DT, Phase, ScenarioEnCours, Tick};
+use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::incendies::{self, Allumage, FeuDeTile, Incendies};
 use crate::tiles::terrain::case;
@@ -56,24 +60,11 @@ pub const EN_FEU: u8 = 1;
 /// Brûlé.
 pub const BRULE: u8 = 2;
 
-/// Durée du feu d'un bâtiment par classe (s ; classes de [`souffle::CLASSES`] : léger, bois,
-/// maçonnerie, béton, hangar, massif, ouvrage). Ordres de grandeur, à vérifier.
-const DUREES: [f32; 7] = [900.0, 2700.0, 4500.0, 7200.0, 2400.0, 9000.0, 0.0];
-/// Classe des constructions légères.
+/// Classe des constructions légères (la première de [`beta1_common::catalogue::CLASSES_BATIMENTS`]).
 const LEGER: u8 = 0;
-/// Classes qui s'effondrent en brûlant (les autres restent en carcasse).
-const EFFONDRE_EN_BRULANT: [bool; 7] = [true, true, false, false, true, false, false];
-/// Période des propagations (ticks) : 30 s.
+/// Période des propagations (ticks) : 30 s, celle des chances du catalogue ([`ReglesBatiments`]).
 const PERIODE: u64 = crate::app::secondes(30);
-/// Chance par période qu'un bâtiment en feu allume un voisin collé (écart nul), et longueur (m)
-/// sur laquelle elle décroît avec l'écart entre leurs murs.
-const CONTAGION: f32 = 0.08;
-const ECART_CONTAGION: f32 = 6.0;
-/// Distance (m) au-delà de laquelle un bâtiment n'en allume plus un autre.
-const PORTEE: f32 = 40.0;
-/// Chance par période qu'un bâtiment léchée par la végétation en feu prenne.
-const PAR_LA_VEGETATION: f32 = 0.25;
-/// Côté des paniers du voisinage (m).
+/// Côté des paniers du voisinage (m) : la plus grande portée de la contagion au catalogue.
 const PANIER: f32 = 50.0;
 const PANIERS: usize = 20;
 
@@ -325,30 +316,32 @@ fn relever(
 /// Allumages et extinctions de ce tick ; toutes les 30 s, le feu passe d'un bâtiment à ses
 /// voisins, à la végétation autour, et de la végétation aux bâtiments.
 fn bruler(
-    tick: Res<Tick>,
+    (tick, catalogue): (Res<Tick>, Res<Catalogue>),
     scenario: Res<ScenarioEnCours>,
     incendies: Res<Incendies>,
     mut feux: ResMut<FeuxBatiments>,
     mut degats: ResMut<Degats>,
     (mut allumages, mut perdus): (MessageWriter<Allumage>, MessageWriter<BatimentPerdu>),
 ) {
+    let Some(regles) = catalogue.batiments() else { return };
     let t = tick.0;
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine) ^ 0x6665_7562_6174;
     let feux = &mut *feux;
-    if echeances(t, graine, feux, &mut degats, &mut perdus) {
+    if echeances((t, graine, regles), feux, &mut degats, &mut perdus) {
         degats.version = t;
     }
     if t.is_multiple_of(PERIODE) && !feux.tiles.is_empty() {
         let mut nouveaux: Vec<(TileId, u32)> = Vec::new();
         for (&tile, b) in &feux.tiles {
             for i in (0..b.ids.len()).filter(|&i| degats.feu(tile, i) == EN_FEU) {
-                aux_voisins(t, graine, (&*feux, &*degats), (tile, b, i), &mut allumages, &mut nouveaux);
+                aux_voisins((t, graine, regles), (&*feux, &*degats), (tile, b, i), &mut allumages, &mut nouveaux);
             }
             let Some(veg) = incendies.tuile(tile).filter(|v| v.nb_en_feu > 0 || !v.objets.is_empty()) else { continue };
-            let expose = |&i: &usize| degats.feu(tile, i) == INTACT && DUREES[usize::from(b.classes[i])] > 0.0;
+            let expose =
+                |&i: &usize| degats.feu(tile, i) == INTACT && regles.classes[usize::from(b.classes[i])].feu > 0.0;
             for i in (0..b.ids.len()).filter(expose) {
                 if leche(&incendies, veg, Pos { tile, local: b.centres[i] }, b.rayons[i])
-                    && tirage(graine, b.ids[i], t, 3) < PAR_LA_VEGETATION
+                    && tirage(graine, b.ids[i], t, 3) < regles.vegetation
                 {
                     nouveaux.push((tile, i as u32));
                 }
@@ -371,8 +364,7 @@ fn bruler(
 
 /// Allumages et extinctions programmés jusqu'au tick `t` ; rend si l'état d'un bâtiment a changé.
 fn echeances(
-    t: u64,
-    graine: u64,
+    (t, graine, regles): (u64, u64, &ReglesBatiments),
     feux: &mut FeuxBatiments,
     degats: &mut Degats,
     perdus: &mut MessageWriter<BatimentPerdu>,
@@ -385,16 +377,15 @@ fn echeances(
         let e = degats.tile(tile, b.ids.len());
         let k = i as usize;
         let Some(f) = e.feux.get_mut(k) else { continue };
-        let c = usize::from(b.classes[k]);
-        if !eteindre && *f == INTACT && DUREES[c] > 0.0 {
+        let classe = &regles.classes[usize::from(b.classes[k])];
+        if !eteindre && *f == INTACT && classe.feu > 0.0 {
             *f = EN_FEU;
-            let duree = DUREES[c] * (0.7 + 0.6 * tirage(graine, b.ids[k], 0, 1));
+            let duree = 60.0 * classe.feu * (0.7 + 0.6 * tirage(graine, b.ids[k], 0, 1));
             feux.agenda.entry(t + (duree / DT) as u64).or_default().push((tile, i, true));
             feux.en_feu += 1;
         } else if eteindre && *f == EN_FEU {
             *f = BRULE;
-            let (reste, perdu) =
-                if EFFONDRE_EN_BRULANT[c] { (BATIMENT_EFFONDRE, u8::MAX) } else { (BATIMENT_EVENTRE, 128) };
+            let (reste, perdu) = if classe.effondre { (BATIMENT_EFFONDRE, u8::MAX) } else { (BATIMENT_EVENTRE, 128) };
             let effondre = reste == BATIMENT_EFFONDRE && e.etats[k] < BATIMENT_EFFONDRE;
             e.etats[k] = e.etats[k].max(reste);
             e.pertes[k] = e.pertes[k].max(perdu);
@@ -413,8 +404,7 @@ fn echeances(
 /// Le bâtiment en feu de rang `i` allume la végétation contre ses murs, et des voisins : ceux-ci
 /// s'ajoutent à `nouveaux`.
 fn aux_voisins(
-    t: u64,
-    graine: u64,
+    (t, graine, regles): (u64, u64, &ReglesBatiments),
     (feux, degats): (&FeuxBatiments, &Degats),
     (tile, b, i): (TileId, &BatimentsTile, usize),
     allumages: &mut MessageWriter<Allumage>,
@@ -431,11 +421,11 @@ fn aux_voisins(
             continue;
         }
         let d = p.distance(Pos { tile: voisine, local: v.centres[j] });
-        if d > PORTEE {
+        if d > regles.portee_contagion {
             continue;
         }
         let ecart = (d - r - v.rayons[j]).max(0.0);
-        let chance = CONTAGION * (-ecart / ECART_CONTAGION).exp();
+        let chance = regles.contagion * (-ecart / regles.ecart_contagion).exp();
         if tirage(graine, v.ids[j] ^ b.ids[i], t, 2) < chance {
             nouveaux.push((voisine, j as u32));
         }

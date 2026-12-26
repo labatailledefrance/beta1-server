@@ -115,7 +115,7 @@ pub mod travail;
 use bevy::prelude::*;
 
 use beta1_common::catalogue::{Colis, IdFormation, IdRessource, Remise, TypeConstruction};
-use beta1_common::geo::{Pos, TileId};
+use beta1_common::geo::{Pos, TileId, cap_radians};
 use beta1_common::protocol::{Consigne, Destination, Obus, PhaseVol};
 
 use crate::aeronefs::{Aeronef, Debarque, DemandeEmbarquement, Embarque, ParLeToit, Perdue, Vol};
@@ -743,7 +743,7 @@ fn deployer(
                 restants.push((numero, g));
                 continue;
             };
-            let cap = f32::from(g.cap) / 256.0 * std::f32::consts::TAU;
+            let cap = cap_radians(g.cap);
             for (rang, &genre) in g.membres.iter().enumerate() {
                 let Some(t) = catalogue.unite(genre) else { continue };
                 let unite = Unite { numero: prochain.0, genre, formation: numero, rang: rang as u16 };
@@ -766,7 +766,7 @@ fn deployer(
         let ecart = g.membres.iter().map(|&m| ecart(&catalogue, m)).fold(0.0f32, f32::max);
         let places = crate::tiles::terrain::places_espacees(&tile.terrain, g.position, g.membres.len(), ecart, g.cap);
         // Le cap du scénario, en radians depuis l'est (celui du protocole et de l'emprise).
-        let cap = f32::from(g.cap) / 256.0 * std::f32::consts::TAU;
+        let cap = cap_radians(g.cap);
         for (rang, (&genre, pos)) in g.membres.iter().zip(places).enumerate() {
             if catalogue.unite(genre).is_none() {
                 continue;
@@ -1612,6 +1612,7 @@ fn deceder(
             tombes.write(crate::corps::Tombe { pos: m.pos, nombre: 1 });
             pertes.write(crate::sante::UnitePerdue {
                 numero: u.numero,
+                genre: u.genre,
                 formation: u.formation,
                 rang: u.rang,
                 pos: m.pos,

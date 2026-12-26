@@ -1,13 +1,13 @@
 #:schema ../../../schema/objet.schema.json
 # Groupe de combat sur Griffon (D-01).
-# Groupe de combat motorisé : huit hommes et leur Griffon, qui a huit places.
+# Groupe de combat motorisé : sept hommes et leur Griffon, qui a huit places : la dernière est au commandement de la
+# section.
 [formation]
 echelon = "groupe"
 membres = [
   "chef-de-groupe",
   "mitrailleur",
   "grenadier-antichar",
-  "fusilier",
   "fusilier",
   "fusilier",
   "fusilier",

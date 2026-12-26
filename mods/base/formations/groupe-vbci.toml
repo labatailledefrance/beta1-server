@@ -1,13 +1,13 @@
 #:schema ../../../schema/objet.schema.json
 # Groupe de combat sur VBCI (D-01).
-# Groupe de combat mécanisé : neuf hommes et leur VBCI, qui a neuf places.
+# Groupe de combat mécanisé : huit hommes et leur VBCI, qui a neuf places : la dernière est au commandement de la
+# section.
 [formation]
 echelon = "groupe"
 membres = [
   "chef-de-groupe",
   "mitrailleur",
   "grenadier-antichar",
-  "fusilier",
   "fusilier",
   "fusilier",
   "fusilier",

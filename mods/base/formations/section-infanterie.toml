@@ -1,9 +1,10 @@
 #:schema ../../../schema/objet.schema.json
-# Section d'infanterie (D-01) : trois groupes de combat, en ligne à 40 m. Le chef de section
-# et son adjoint n'ont pas encore de type d'unité : le chef du 1er groupe la commande.
+# Section d'infanterie (D-01) : trois groupes de combat, en ligne à 40 m, et leur chef de section
+# avec un fusilier qui porte la radio.
 # Composition : hypothèse de jeu (à vérifier : groupe de commandement de section).
 [formation]
 echelon = "section"
+membres = ["chef-de-section", "fusilier"]
 subordonnees = [{ formation = "groupe-de-combat", nombre = 3 }]
 ecart = 40.0
 

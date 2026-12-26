@@ -186,6 +186,19 @@
       ]
     },
     {
+      "description": "Règles des bâtiments : ce que leur font le souffle, l'éclair et le feu (B-02, A-06) ; un objet de ce genre au\nplus ; sans lui, rien ne les abîme ni ne les brûle.",
+      "type": "object",
+      "properties": {
+        "batiments": {
+          "$ref": "#/$defs/Resistance"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "batiments"
+      ]
+    },
+    {
       "description": "Règles des gravats d'un bâtiment effondré (B-02) : un objet de ce genre au plus ; sans lui, il\nne laisse rien au sol.",
       "type": "object",
       "properties": {
@@ -897,6 +910,14 @@
         },
         "chargement": {
           "description": "Chargement d'armement au départ (identifiant d'un de ses `chargements`), armé ; le\npremier par défaut.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "patrouille": {
+          "description": "Patrouille : les aéronefs qui portent la même reçoivent leurs ordres ensemble ; le premier du fichier commande.",
           "type": [
             "string",
             "null"
@@ -2137,6 +2158,55 @@
         "familles",
         "modele_femme",
         "modele_homme"
+      ]
+    },
+    "ClasseBatiment": {
+      "description": "Une classe de bâtiments face au souffle, à l'éclair et au feu.",
+      "type": "object",
+      "properties": {
+        "eclair": {
+          "description": "Part qu'un éclair peut allumer.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "effondre": {
+          "description": "Il s'effondre en brûlant ; sinon, il en reste une carcasse.",
+          "type": "boolean"
+        },
+        "feu": {
+          "description": "Durée moyenne de son feu (min) ; 0 : il ne brûle pas.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1440.0,
+          "minimum": 0.0
+        },
+        "fluence": {
+          "description": "Fluence (cal/cm²) à laquelle un éclair nucléaire allume, par les fenêtres, la moitié de ceux qu'il peut allumer.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 0.1
+        },
+        "souffle": {
+          "description": "Surpressions de crête (psi) qui soufflent les vitres, puis arrachent le toit et éventrent la façade, puis\nl'effondrent.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "souffle",
+        "fluence",
+        "eclair",
+        "feu",
+        "effondre"
       ]
     },
     "Colons": {
@@ -5792,6 +5862,14 @@
           "maximum": 65535,
           "minimum": 0
         },
+        "groupe": {
+          "description": "Groupe naval : les navires qui portent le même naviguent ensemble, et un ordre se donne à tous ; le premier\ndu fichier commande.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "nom": {
           "description": "Nom dans le scénario, unique : les groupes et les embarcations à bord y renvoient.",
           "type": [
@@ -7953,6 +8031,106 @@
         "duree"
       ]
     },
+    "Resistance": {
+      "description": "Règles des bâtiments : ce que leur font le souffle, l'éclair et le feu, selon leur classe. Sans cet objet, rien ne les\nabîme ni ne les brûle.",
+      "type": "object",
+      "properties": {
+        "beton": {
+          "description": "Béton armé, et tout ce qui a 15 m de haut ou plus.",
+          "$ref": "#/$defs/ClasseBatiment"
+        },
+        "bois": {
+          "description": "Murs de bois.",
+          "$ref": "#/$defs/ClasseBatiment"
+        },
+        "contagion": {
+          "description": "Chance, toutes les 30 s, qu'un bâtiment en feu allume un voisin dont les murs touchent les siens.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "ecart": {
+          "description": "Écart type (logarithme) des seuils de souffle d'un bâtiment à l'autre d'une même classe.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "ecart_contagion": {
+          "description": "Écart des murs (m) sur lequel cette chance est divisée par 2,7.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.1
+        },
+        "effondres": {
+          "description": "De même, en les effondrant.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "eventres": {
+          "description": "Part des bâtiments que le souffle allume en les éventrant (chauffage, gaz, court-circuits).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "hangar": {
+          "description": "Bâtiment industriel, agricole ou commercial.",
+          "$ref": "#/$defs/ClasseBatiment"
+        },
+        "leger": {
+          "description": "Construction légère : serre, tribune, abri.",
+          "$ref": "#/$defs/ClasseBatiment"
+        },
+        "maconnerie": {
+          "description": "Murs de pierre, de brique ou de parpaing.",
+          "$ref": "#/$defs/ClasseBatiment"
+        },
+        "massif": {
+          "description": "Église, château, tour, phare.",
+          "$ref": "#/$defs/ClasseBatiment"
+        },
+        "ouvrage": {
+          "description": "Fort, blockhaus, casemate.",
+          "$ref": "#/$defs/ClasseBatiment"
+        },
+        "portee_contagion": {
+          "description": "Distance des centres (m) au-delà de laquelle un bâtiment n'en allume plus un autre.",
+          "type": "number",
+          "format": "double",
+          "maximum": 50.0,
+          "minimum": 0.0
+        },
+        "vegetation": {
+          "description": "Chance, toutes les 30 s, que la végétation ou un objet en feu contre ses murs l'allume.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ecart",
+        "eventres",
+        "effondres",
+        "contagion",
+        "ecart_contagion",
+        "portee_contagion",
+        "vegetation",
+        "leger",
+        "bois",
+        "maconnerie",
+        "beton",
+        "hangar",
+        "massif",
+        "ouvrage"
+      ]
+    },
     "Ressource": {
       "description": "Ressource (RESOURCES.md). Son nom affiché, nom exact de RESOURCES.md, est le texte\n`ressource-<identifiant>`. Masse et volume d'une unité de compte, emballage compris :\nordres de grandeur, à vérifier (D-06).",
       "type": "object",
@@ -9239,6 +9417,14 @@
           "description": "Civil (A-18), un fantassin : un colon mobilisé, ouvrier ou milicien. Il mange les vivres de l'objet\n`colons`, pas des rations ; une formation toute de civils se lève parmi les colons.",
           "type": "boolean",
           "default": false
+        },
+        "commandement": {
+          "description": "Officier, ou chef d'un échelon au-dessus du groupe : distance (m) à laquelle sa présence fait, sur tout soldat\nau sol, ce que le chef de son groupe fait sur les siens (moral, précision) ; 0 (par défaut) : il n'en est pas un.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 500.0,
+          "minimum": 0.0
         },
         "experience": {
           "description": "Expérience au départ, dans [0, 1] (A-18) ; 0 par défaut.",

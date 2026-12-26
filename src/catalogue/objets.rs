@@ -19,6 +19,7 @@ use serde::Deserialize;
 
 mod abri;
 mod arbres;
+mod batiments;
 mod bombes;
 mod bruits;
 mod categories;
@@ -56,6 +57,7 @@ mod vehicules;
 mod vue;
 pub use abri::Abri;
 pub use arbres::{ChuteArbre, Essence, EssencePeuplement, ModeleArbre, Peuplement, SaisonArbre, SousEtage};
+pub use batiments::{ClasseBatiment, Resistance};
 pub use bombes::{ArmeNucleaire, Balistique, Bombe, Charge, Eclats};
 pub use bruits::{SigneUnite, SonsAeronef, SonsArme, SonsBombe};
 pub use categories::{CategorieLieux, Symbole};
@@ -129,6 +131,9 @@ pub enum Objet {
     Combustible(Combustible),
     /// Règles du feu : l'eau d'un bâtiment, la tempête de feu (A-06) ; un objet de ce genre.
     Feu(Feu),
+    /// Règles des bâtiments : ce que leur font le souffle, l'éclair et le feu (B-02, A-06) ; un objet de ce genre au
+    /// plus ; sans lui, rien ne les abîme ni ne les brûle.
+    Batiments(Resistance),
     /// Règles des gravats d'un bâtiment effondré (B-02) : un objet de ce genre au plus ; sans lui, il
     /// ne laisse rien au sol.
     Gravats(Gravats),
@@ -213,6 +218,7 @@ impl Objet {
             Objet::Ouvrage(_) => "ouvrage",
             Objet::Combustible(_) => "combustible",
             Objet::Feu(_) => "feu",
+            Objet::Batiments(_) => "batiments",
             Objet::Gravats(_) => "gravats",
             Objet::Crateres(_) => "crateres",
             Objet::Eaux(_) => "eaux",
@@ -258,6 +264,7 @@ impl Objet {
             Objet::Ouvrage(o) => o.verifier(erreurs),
             Objet::Combustible(c) => c.verifier(erreurs),
             Objet::Feu(f) => f.verifier(erreurs),
+            Objet::Batiments(b) => b.verifier(erreurs),
             Objet::Gravats(g) => g.verifier(erreurs),
             Objet::Crateres(c) => c.verifier(erreurs),
             Objet::Eaux(e) => e.verifier(erreurs),
@@ -686,6 +693,10 @@ pub struct NavirePose {
     /// Colons à bord (A-15), dans la limite de ceux que prend son type : ils débarquent par un port repris.
     #[serde(default)]
     pub colons: u16,
+    /// Groupe naval : les navires qui portent le même naviguent ensemble, et un ordre se donne à tous ; le premier
+    /// du fichier commande.
+    #[serde(default)]
+    pub groupe: Option<String>,
 }
 
 /// Aéronef posé au départ, sur la case libre la plus proche du point.
@@ -721,6 +732,9 @@ pub struct AeronefPose {
     /// sa position est alors celle du navire.
     #[serde(default)]
     pub pont: Option<String>,
+    /// Patrouille : les aéronefs qui portent la même reçoivent leurs ordres ensemble ; le premier du fichier commande.
+    #[serde(default)]
+    pub patrouille: Option<String>,
 }
 
 fn plein() -> f64 {
@@ -1199,6 +1213,11 @@ pub struct Unite {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 20000.0))]
     pub guidage: f64,
+    /// Officier, ou chef d'un échelon au-dessus du groupe : distance (m) à laquelle sa présence fait, sur tout soldat
+    /// au sol, ce que le chef de son groupe fait sur les siens (moral, précision) ; 0 (par défaut) : il n'en est pas un.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 500.0))]
+    pub commandement: f64,
     /// Rayon (m) de ses drones de reconnaissance : les tiles à cette distance s'activent ;
     /// 0 (par défaut) : sans drones. Ceux d'un soldat marchent sur ses piles (`[unite.inventaire]`).
     #[serde(default)]
@@ -1351,6 +1370,10 @@ impl Unite {
         }
         sieges::verifier(&self.sieges, self.vehicule.as_ref().map_or(0, |v| usize::from(v.places)), erreurs);
         borne("guidage", self.guidage, 0.0, 20000.0, erreurs);
+        borne("commandement", self.commandement, 0.0, f64::from(beta1_common::catalogue::COMMANDEMENT_MAX), erreurs);
+        if self.commandement > 0.0 && self.vehicule.is_some() {
+            erreurs.push("commandement : seulement un fantassin".to_owned());
+        }
         borne("reconnaissance", self.reconnaissance, 0.0, 5000.0, erreurs);
         borne("experience", self.experience, 0.0, 1.0, erreurs);
         let piles = self.inventaire.map_or(0.0, |i| i.piles);

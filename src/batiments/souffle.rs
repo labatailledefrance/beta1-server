@@ -19,6 +19,7 @@ use bevy::tasks::{AsyncComputeTaskPool, Task};
 
 use beta1_common::allumage::{phi, phi_inverse};
 use beta1_common::batiment::{PERTE_EVENTRE, PERTE_VITRES, etat};
+use beta1_common::catalogue::ReglesBatiments;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::BATIMENT_EFFONDRE;
 use beta1_common::rng::{hash3, uniform};
@@ -26,34 +27,11 @@ use beta1_common::tile::sections::Building;
 
 use super::{BatimentPerdu, BatimentsTile, Degats, FeuxBatiments};
 use crate::app::{DT, ScenarioEnCours, Tick};
+use crate::catalogue::Catalogue;
 use crate::explosions::{Annonce, Eclair, Explosion};
 use crate::tiles::Donnees;
 
-/// Classes de bâtiments face au souffle et leurs seuils de surpression de crête (psi) : vitres
-/// soufflées, toit arraché et façade éventrée, effondrement. Ordres de grandeur de Glasstone &
-/// Dolan (1977, chapitre V : habitations à ossature bois, maçonnerie, béton armé, bâtiments
-/// industriels légers), rapportés aux attributs de la BD TOPO ; à vérifier, au catalogue ensuite.
-pub const CLASSES: [(&str, [f32; 3]); 7] = [
-    ("léger", [0.6, 1.5, 3.0]),
-    ("bois", [0.8, 2.5, 5.0]),
-    ("maçonnerie", [0.9, 3.5, 6.5]),
-    ("béton", [1.0, 6.0, 15.0]),
-    ("hangar", [0.8, 2.0, 4.5]),
-    ("massif", [1.2, 6.0, 12.0]),
-    ("ouvrage", [8.0, 25.0, 60.0]),
-];
-/// Écart type (log) des seuils d'un bâtiment à l'autre.
-const SIGMA_DEGATS: f32 = 0.25;
-
-/// Seuil médian de fluence (cal/cm²) qui allume l'intérieur d'un bâtiment par ses fenêtres
-/// (rideaux, mobilier, papiers) et part maximale de bâtiments allumés, par classe ([`CLASSES`]).
-/// Ordres de grandeur (Glasstone & Dolan, chapitre VII ; Hiroshima, Nagasaki), à vérifier.
-const ALLUMAGE_BATIMENTS: [(f32, f32); 7] =
-    [(6.0, 0.5), (8.0, 0.6), (12.0, 0.5), (16.0, 0.4), (14.0, 0.4), (20.0, 0.3), (f32::INFINITY, 0.0)];
-/// Part des bâtiments éventrés, effondrés, que le souffle allume (chauffage, gaz, court-circuits).
-const ALLUMAGE_SOUFFLE: [f32; 4] = [0.0, 0.0, 0.08, 0.15];
-
-/// Classe d'un bâtiment ([`CLASSES`]) : nature, construction légère, matériau des murs,
+/// Classe d'un bâtiment (rang dans [`beta1_common::catalogue::CLASSES_BATIMENTS`]) : nature, construction légère, matériau des murs,
 /// hauteur, usage (codes de `beta1_common::tile::codes`).
 fn classe_batiment(b: &Building) -> usize {
     match b.nature {
@@ -87,13 +65,13 @@ fn centre_batiment(b: &Building) -> Option<[f32; 2]> {
     Some(r.iter().fold([0.0, 0.0], |s, p| [s[0] + p[0] / n, s[1] + p[1] / n]))
 }
 
-/// Barre de vie (sur 255) qu'enlève une surpression de crête `psi` à un bâtiment de classe
-/// `classe` : rien sous son premier seuil, un quart à la moitié entre le premier et le deuxième, la
+/// Barre de vie (sur 255) qu'enlève une surpression de crête `psi` à un bâtiment dont la classe a ces
+/// `seuils` (psi) : rien sous son premier seuil, un quart à la moitié entre le premier et le deuxième, la
 /// moitié au tout entre le deuxième et le troisième (en échelle logarithmique), tout au-delà. Les
-/// seuils sont décalés de l'écart propre au bâtiment `id`.
-fn perte(classe: usize, id: u64, psi: f32, graine: u64) -> u8 {
+/// seuils sont décalés de l'écart propre au bâtiment `id`, tiré selon l'écart type `ecart`.
+fn perte((seuils, ecart): ([f32; 3], f32), id: u64, psi: f32, graine: u64) -> u8 {
     let z = phi_inverse(f64::from(uniform(hash3(graine, id, 0x6465_6761)))) as f32;
-    let [s1, s2, s3] = CLASSES[classe].1.map(|x| x * (SIGMA_DEGATS * z).exp());
+    let [s1, s2, s3] = seuils.map(|x| x * (ecart * z).exp());
     let entre = |a: f32, b: f32| (psi / a).ln() / (b / a).ln();
     if psi < s1 {
         0
@@ -147,6 +125,8 @@ pub struct Precalcul {
     tiles: Vec<TileSoufflee>,
     /// Graine des allumages.
     graine_feu: u64,
+    /// Part que le souffle allume, selon l'état où il laisse un bâtiment (0 : intact).
+    allumage: [f32; 4],
     /// Durée du calcul (s), pour le journal.
     duree: f32,
 }
@@ -157,16 +137,18 @@ pub struct Precalculs(Vec<(Explosion, Task<Precalcul>)>);
 
 /// Les explosions annoncées : le calcul des dégâts de la zone du souffle part en tâche de fond.
 pub fn lancer(
-    scenario: Res<ScenarioEnCours>,
+    (scenario, catalogue): (Res<ScenarioEnCours>, Res<Catalogue>),
     donnees: Res<Donnees>,
     mut annonces: MessageReader<Annonce>,
     mut precalculs: ResMut<Precalculs>,
 ) {
+    let Some(&regles) = catalogue.batiments() else { return };
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     for &Annonce(x) in annonces.read() {
         // Zone du souffle : jusqu'où le plus faible seuil (vitres d'une construction légère, deux
         // écarts types sous la médiane) est atteint.
-        let seuil_min = CLASSES.iter().map(|c| c.1[0]).fold(f32::MAX, f32::min) * (-2.0 * SIGMA_DEGATS).exp();
+        let seuil_min =
+            regles.classes.iter().map(|c| c.souffle[0]).fold(f32::MAX, f32::min) * (-2.0 * regles.ecart).exp();
         let rayon = x.portee(seuil_min);
         let zone: Vec<TileId> =
             x.tiles(rayon).into_iter().filter(|t| donnees.0.as_ref().is_some_and(|p| p.contient(*t))).collect();
@@ -176,7 +158,7 @@ pub fn lancer(
         if x.nucleaire.is_some() {
             info!("souffle de l'explosion du tick {} : jusqu'à {:.1} km, {} tiles", x.tick, rayon / 1000.0, zone.len());
         }
-        let entree = Entree { explosion: x, zone, publication: donnees.0.clone(), graine };
+        let entree = Entree { explosion: x, zone, publication: donnees.0.clone(), regles, graine };
         precalculs.0.push((x, AsyncComputeTaskPool::get().spawn(async move { precalculer(entree) })));
     }
 }
@@ -217,7 +199,7 @@ pub fn appliquer(
                 touches += usize::from(q > 0);
                 // Le feu : l'éclair par les fenêtres, le souffle qui l'a éventré ou effondré ;
                 // l'intérieur prend en quelques minutes (de 1 à 8, tirées).
-                let souffle = if q > 0 { ALLUMAGE_SOUFFLE[usize::from(e)] } else { 0.0 };
+                let souffle = if q > 0 { p.allumage[usize::from(e)] } else { 0.0 };
                 let id = batiments.ids[i];
                 if uniform(hash3(p.graine_feu, id, 1)) < 1.0 - (1.0 - eclair) * (1.0 - souffle) {
                     let delai = 60.0 * 8f32.powf(uniform(hash3(p.graine_feu, id, 2)));
@@ -245,6 +227,7 @@ struct Entree {
     explosion: Explosion,
     zone: Vec<TileId>,
     publication: Option<std::sync::Arc<crate::tiles::publication::Publication>>,
+    regles: ReglesBatiments,
     graine: u64,
 }
 
@@ -266,7 +249,12 @@ fn precalculer(x: Entree) -> Precalcul {
         hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     });
     let (graine, e) = (x.graine ^ x.explosion.id, &x.explosion);
-    Precalcul { tiles, graine_feu: hash3(graine, e.tick, 0x6665_7562), duree: debut.elapsed().as_secs_f32() }
+    Precalcul {
+        tiles,
+        graine_feu: hash3(graine, e.tick, 0x6665_7562),
+        allumage: [0.0, 0.0, x.regles.eventres, x.regles.effondres],
+        duree: debut.elapsed().as_secs_f32(),
+    }
 }
 
 /// La barre de vie perdue et la chance d'allumage par l'éclair des bâtiments de la tile `t`.
@@ -281,15 +269,11 @@ fn tile_soufflee(x: &Entree, t: TileId) -> Option<TileSoufflee> {
     let n = bats.len();
     let (mut pertes, mut eclairs) = (Vec::with_capacity(n), Vec::with_capacity(n));
     for (i, b) in bats.iter().enumerate() {
-        let classe = usize::from(batiments.classes[i]);
+        let classe = &x.regles.classes[usize::from(batiments.classes[i])];
         let (q, psi) = e.effets_en(Pos { tile: t, local: batiments.centres[i] });
-        pertes.push(perte(classe, b.id, psi, graine_degats));
-        let eclair = if e.loi.thermique {
-            let (q50, pmax) = ALLUMAGE_BATIMENTS[classe];
-            pmax * phi((q.max(1e-6).ln() - q50.ln()) / 0.5)
-        } else {
-            0.0
-        };
+        pertes.push(perte((classe.souffle, x.regles.ecart), b.id, psi, graine_degats));
+        let eclair =
+            if e.loi.thermique { classe.eclair * phi((q.max(1e-6).ln() - classe.fluence.ln()) / 0.5) } else { 0.0 };
         eclairs.push(eclair);
     }
     Some(TileSoufflee { tile: t, batiments, pertes, eclairs })
@@ -298,6 +282,10 @@ fn tile_soufflee(x: &Entree, t: TileId) -> Option<TileSoufflee> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Seuils et écart d'une maison en maçonnerie, puis d'un blockhaus.
+    const MAISON: ([f32; 3], f32) = ([0.9, 3.5, 6.5], 0.25);
+    const BLOCKHAUS: ([f32; 3], f32) = ([8.0, 25.0, 60.0], 0.25);
 
     #[test]
     fn degats_des_batiments() {
@@ -319,15 +307,16 @@ mod tests {
         assert_eq!(centre_batiment(&maison), Some([5.0, 4.0]));
         // La barre de vie perdue croît avec la surpression ; l'état passe d'intact à effondré par les
         // deux degrés.
-        let pertes: Vec<u8> = (0..400).map(|k| perte(2, maison.id, k as f32 * 0.1, 7)).collect();
+        let pertes: Vec<u8> = (0..400).map(|k| perte(MAISON, maison.id, k as f32 * 0.1, 7)).collect();
         assert!(pertes.windows(2).all(|w| w[0] <= w[1]));
         let etats: Vec<u8> = pertes.iter().map(|&p| etat(p)).collect();
         assert_eq!((etats[0], etats[399]), (0, 3));
         assert!(etats.contains(&1) && etats.contains(&2));
         // Un blockhaus ne craint pas 5 psi.
-        assert_eq!(perte(classe_batiment(&Building { nature: 11, ..maison.clone() }), 42, 5.0, 7), 0);
+        assert_eq!(classe_batiment(&Building { nature: 11, ..maison.clone() }), 6);
+        assert_eq!(perte(BLOCKHAUS, 42, 5.0, 7), 0);
         // Les pertes se cumulent : deux coups qui soufflent les vitres en font un qui arrache le toit.
-        let q = perte(2, maison.id, 1.2, 7);
+        let q = perte(MAISON, maison.id, 1.2, 7);
         assert_eq!(etat(q), 1);
         assert!(etat(q.saturating_add(q)) >= 2);
     }

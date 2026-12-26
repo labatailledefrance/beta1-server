@@ -1,10 +1,10 @@
 #:schema ../../../schema/objet.schema.json
-# Régiment d'hélicoptères (D-01) : 99 hommes, 30 véhicules.
+# Régiment d'hélicoptères (D-01) : 102 hommes, 30 véhicules.
 # Échelon au sol seulement : mécaniciens, transmetteurs, camions. Les hélicoptères viendront
 # avec les aéronefs embarqués. Composition : hypothèse de jeu, à vérifier.
 [formation]
 echelon = "regiment"
-membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "vt4"]
+membres = ["chef-de-corps", "operateur-radio-jtac", "infirmier", "infirmier", "vt4"]
 subordonnees = [
   { formation = "compagnie-maintenance" },
   { formation = "compagnie-transmissions" },

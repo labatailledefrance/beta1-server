@@ -1,6 +1,6 @@
 #:schema ../../../schema/objet.schema.json
 # Section de drones (D-01).
-# Trois groupes de télépilotes.
+# Trois groupes de télépilotes ; leurs VT4 sont pleins, le chef du premier groupe commande la section.
 [formation]
 echelon = "section"
 subordonnees = [{ formation = "groupe-telepilotes", nombre = 3 }]

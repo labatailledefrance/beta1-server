@@ -355,6 +355,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         lieux,
         sante,
         feu: regles.feu,
+        batiments: regles.batiments,
         gravats: regles.gravats,
         crateres: regles.crateres,
         eaux: regles.eaux,
@@ -577,7 +578,8 @@ fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSe
     for ((genre, id), lu) in objets {
         let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "mobilier" | "civils");
         let regle = matches!(*genre, "surcharge_maree" | "sante" | "feu" | "gravats" | "crateres" | "emballages");
-        let regle = regle || matches!(*genre, "surcharge_batiments" | "colons" | "eaux" | "epaves" | "ocean");
+        let regle =
+            regle || matches!(*genre, "surcharge_batiments" | "batiments" | "colons" | "eaux" | "epaves" | "ocean");
         if affichage || regle || matches!(*genre, "essence" | "peuplement") {
             continue;
         }
@@ -746,6 +748,7 @@ fn compiler_unites(
                     infirmier: u.infirmier,
                     respirateur: u.respirateur,
                     guidage: u.guidage as f32,
+                    commandement: u.commandement as f32,
                     reconnaissance: u.reconnaissance as f32,
                     experience: u.experience as f32,
                     inventaire: u.inventaire.as_ref().map(objets::Inventaire::compiler),

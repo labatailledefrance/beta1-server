@@ -3,6 +3,6 @@
 # Commandement et quatre groupes, employés séparément. Composition : hypothèse de jeu, à vérifier.
 [formation]
 echelon = "compagnie"
-membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier"]
+membres = ["commandant-d-unite", "operateur-radio-jtac", "infirmier", "infirmier"]
 subordonnees = [{ formation = "groupe-forces-speciales", nombre = 4 }]
 ecart = 200.0

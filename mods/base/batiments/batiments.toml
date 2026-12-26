@@ -1,0 +1,70 @@
+#:schema ../../../schema/objet.schema.json
+# Ce que le souffle, l'éclair et le feu font aux bâtiments (B-02, A-06, G-05) : un seul objet de ce genre. Le serveur
+# range chaque bâtiment dans une classe d'après la BD TOPO (nature, matériau des murs, hauteur, usage). Seuils de souffle
+# en surpression de crête (psi) : ordres de grandeur de Glasstone et Dolan (1977), chapitre V, à vérifier ; éclair :
+# chapitre VII. Le reste : hypothèses, à régler en tests de jeu (D-06).
+[batiments]
+# D'une maison à l'autre d'une même classe, les seuils varient d'un quart.
+ecart = 0.25
+# Chauffage, gaz, court-circuits : une façade éventrée sur douze prend feu, un effondrement sur sept.
+eventres = 0.08
+effondres = 0.15
+# Mur contre mur, un feu passe en six minutes environ ; à 6 m, il met presque trois fois plus longtemps.
+contagion = 0.08
+ecart_contagion = 6.0
+portee_contagion = 40.0
+# La végétation ou un objet qui brûle contre les murs : deux minutes.
+vegetation = 0.25
+
+# Constructions légères : hangar de jardin, serre, tribune.
+[batiments.leger]
+souffle = [0.6, 1.5, 3.0]
+fluence = 6.0
+eclair = 0.5
+feu = 15.0
+effondre = true
+
+[batiments.bois]
+souffle = [0.8, 2.5, 5.0]
+fluence = 8.0
+eclair = 0.6
+feu = 45.0
+effondre = true
+
+[batiments.maconnerie]
+souffle = [0.9, 3.5, 6.5]
+fluence = 12.0
+eclair = 0.5
+feu = 75.0
+effondre = false
+
+[batiments.beton]
+souffle = [1.0, 6.0, 15.0]
+fluence = 16.0
+eclair = 0.4
+feu = 120.0
+effondre = false
+
+# Bardage sur charpente métallique : le feu la fait plier.
+[batiments.hangar]
+souffle = [0.8, 2.0, 4.5]
+fluence = 14.0
+eclair = 0.4
+feu = 40.0
+effondre = true
+
+# Églises, châteaux, tours : des murs épais, de grandes charpentes.
+[batiments.massif]
+souffle = [1.2, 6.0, 12.0]
+fluence = 20.0
+eclair = 0.3
+feu = 150.0
+effondre = false
+
+# Forts, blockhaus, casemates : rien n'y brûle.
+[batiments.ouvrage]
+souffle = [8.0, 25.0, 60.0]
+fluence = 100.0
+eclair = 0.0
+feu = 0.0
+effondre = false
