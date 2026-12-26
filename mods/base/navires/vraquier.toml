@@ -20,3 +20,13 @@ modele = "vraquier"
 carburant = "f-76"
 reservoir = 1800000.0
 consommation = 70.0
+
+# Coque civile, aux superstructures hautes : surpressions de crête (psi) qui l'avarient, puis le mettent hors de
+# combat (G-05). Réparation à quai d'un port tenu, d'une barre de vie vide à pleine : kg, puis min. Hypothèses
+# (D-06).
+[navire.coque]
+seuils = [5.0, 15.0]
+
+[navire.coque.reparation]
+cout = { "acier" = 250000.0, "pieces-detachees" = 30000.0 }
+duree = 8400.0

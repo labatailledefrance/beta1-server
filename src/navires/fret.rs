@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{CaleVue, Consigne, EtatFret, MAX_LOTS};
 
+use super::avaries::Coque;
 use super::soutes::Soutes;
 use super::traversee::Traversee;
 use super::{Cale, Nage, Navire, OrdreNavire, sans_route};
@@ -77,7 +78,7 @@ type EnLiaison = (
     &'static Navire,
     Option<&'static Nage>,
     &'static mut OrdreNavire,
-    (&'static Traversee, &'static RouteMer, &'static Soutes),
+    (&'static Traversee, &'static RouteMer, &'static Soutes, &'static Coque),
     &'static mut Cale,
     &'static mut LiaisonFret,
 );
@@ -95,7 +96,7 @@ pub fn conduire(
     liste.sort_unstable_by_key(|(n, ..)| n.numero);
     let mut pris: Vec<(u32, Pos)> =
         liste.iter().filter_map(|(n, nage, ..)| Some((n.numero, nage.as_ref()?.pos))).collect();
-    for (n, nage, ordre, (traversee, route, soutes), cale, fret) in &mut liste {
+    for (n, nage, ordre, (traversee, route, soutes, coque), cale, fret) in &mut liste {
         let (Some(mut v), Some(t)) = (fret.0.clone(), catalogue.navire(n.genre)) else { continue };
         let Some(port) = v.lieu(&escales.tenue.lieux).filter(|&k| escales.escale(k).is_some()) else {
             info!(numero = n.numero, "navire : ce lieu n'est pas un port");
@@ -119,6 +120,10 @@ pub fn conduire(
         }
         let arrete = |x: &Nage| **ordre == OrdreNavire::Tenir && x.vitesse == 0.0;
         if !nage.is_some_and(|x| arrete(x) && escales.y_est(port, x.pos)) {
+            if coque.hors_de_combat() {
+                fret.0 = None;
+                continue;
+            }
             let autres: Vec<Pos> = pris.iter().filter(|(k, _)| *k != n.numero).map(|(_, p)| *p).collect();
             v.mouillage = escales.mouillage(port, t, &autres);
             v.etat = if v.mouillage.is_some() { EtatFret::EnRoute } else { EtatFret::PeuProfond };

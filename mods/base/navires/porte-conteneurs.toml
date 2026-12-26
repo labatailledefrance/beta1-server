@@ -19,3 +19,13 @@ modele = "porte-conteneurs"
 carburant = "f-76"
 reservoir = 1000000.0
 consommation = 50.0
+
+# Coque civile, aux superstructures hautes : surpressions de crête (psi) qui l'avarient, puis le mettent hors de
+# combat (G-05). Réparation à quai d'un port tenu, d'une barre de vie vide à pleine : kg, puis min. Hypothèses
+# (D-06).
+[navire.coque]
+seuils = [5.0, 15.0]
+
+[navire.coque.reparation]
+cout = { "acier" = 100000.0, "pieces-detachees" = 20000.0 }
+duree = 5760.0

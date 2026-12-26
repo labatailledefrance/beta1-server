@@ -2735,6 +2735,39 @@
         "debit"
       ]
     },
+    "Coque": {
+      "description": "Coque d'un navire : sa barre de vie. Ordres de grandeur de Glasstone et Dolan (1977, chapitre V : navires), à vérifier.",
+      "type": "object",
+      "properties": {
+        "allure": {
+          "description": "Part de sa vitesse qui lui reste une fois avarié ; 0,5 par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 0.5,
+          "maximum": 1.0,
+          "minimum": 0.05
+        },
+        "reparation": {
+          "description": "Sa réparation, à quai d'un port tenu, d'une barre de vie vide à pleine.",
+          "$ref": "#/$defs/ReparationVehicule"
+        },
+        "seuils": {
+          "description": "Surpressions de crête (psi) qui l'avarient, puis le mettent hors de combat, croissantes.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "seuils",
+        "reparation"
+      ]
+    },
     "Crateres": {
       "description": "Règles des cratères : la forme de ce qu'une explosion au sol creuse, selon le rayon que donne son\narme, et la piste qu'il faut à un avion.",
       "type": "object",
@@ -5763,6 +5796,10 @@
           "maximum": 65535,
           "minimum": 0
         },
+        "coque": {
+          "description": "Sa coque (`[navire.coque]`) : ce que le souffle des explosions lui fait (G-05), et ce que coûte sa réparation.",
+          "$ref": "#/$defs/Coque"
+        },
         "embarcation": {
           "description": "Engin de débarquement : il s'échoue sur l'estran pour débarquer ses unités, et se met\nà l'eau depuis le radier d'un autre navire.",
           "type": "boolean",
@@ -5914,7 +5951,8 @@
         "tirant_eau",
         "longueur",
         "largeur",
-        "portee_bruit"
+        "portee_bruit",
+        "coque"
       ]
     },
     "NavirePose": {
@@ -8098,7 +8136,7 @@
       ]
     },
     "ReparationVehicule": {
-      "description": "Réparation d'un véhicule en atelier (SYSTEMES, véhicules) : une avarie partielle en coûte sa part.\nHypothèses, à régler en tests de jeu (D-06).",
+      "description": "Réparation d'un véhicule en atelier (SYSTEMES, véhicules), d'un navire au port : une avarie partielle en coûte sa part.\nHypothèses, à régler en tests de jeu (D-06).",
       "type": "object",
       "properties": {
         "cout": {
@@ -9569,6 +9607,14 @@
             "null"
           ],
           "default": null
+        },
+        "ravitaillement": {
+          "description": "Réflexe de ravitaillement (D-02) : distance (m) où, à court et au calme, elle va seule se refaire à un dépôt, puis\nrevient à sa place ; 400 par défaut, 0 : jamais.",
+          "type": "number",
+          "format": "double",
+          "default": 400.0,
+          "maximum": 5000.0,
+          "minimum": 0.0
         },
         "reaffectation": {
           "description": "Poste à l'arrière d'un amputé de ce type, pertinent pour son métier (identifiant d'un\nobjet `unite`, un fantassin) ; sans poste, l'amputé devient blessé de guerre (A-18).",

@@ -23,16 +23,24 @@ const T: TileId = TileId { ix: 146, iy: 6837 };
 /// Deux kilomètres d'autonomie.
 const CARGO: &str = "[navire]\nvitesse = 100.0\nvirage = 20.0\ntirant_eau = 6.0\nlongueur = 100.0\nlargeur = 20.0\n\
                      portee_bruit = 0.0\n[navire.propulsion]\ncarburant = \"f-76\"\nreservoir = 1000.0\n\
-                     consommation = 500.0\n";
+                     consommation = 500.0\n\
+                     [navire.coque]\nseuils = [10.0, 30.0]\n\
+                     [navire.coque.reparation]\ncout = { \"pieces-detachees\" = 100.0 }\nduree = 2.0\n";
 /// Une tonne toutes les dix secondes, à 500 m.
 const RAVITAILLEUR: &str = "[navire]\nvitesse = 100.0\nvirage = 20.0\ntirant_eau = 6.0\nlongueur = 100.0\n\
                             largeur = 20.0\nportee_bruit = 0.0\ncharge = 10000.0\n[navire.ravitailleur]\n\
-                            portee = 500.0\ndebit = 360.0\n";
+                            portee = 500.0\ndebit = 360.0\n\
+                            [navire.coque]\nseuils = [10.0, 30.0]\n\
+                            [navire.coque.reparation]\ncout = { \"pieces-detachees\" = 100.0 }\nduree = 2.0\n";
 const CHALAND: &str = "[navire]\nvitesse = 20.0\nvirage = 20.0\ntirant_eau = 1.0\nlongueur = 20.0\nlargeur = 6.0\n\
                        portee_bruit = 0.0\nembarcation = true\nchargement = 60.0\n[navire.propulsion]\n\
-                       carburant = \"f-76\"\nreservoir = 100.0\nconsommation = 1.0\n";
+                       carburant = \"f-76\"\nreservoir = 100.0\nconsommation = 1.0\n\
+                       [navire.coque]\nseuils = [10.0, 30.0]\n\
+                       [navire.coque.reparation]\ncout = { \"pieces-detachees\" = 100.0 }\nduree = 2.0\n";
 const FREGATE: &str = "[navire]\nvitesse = 100.0\nvirage = 20.0\ntirant_eau = 6.0\nlongueur = 100.0\nlargeur = 20.0\n\
-                       portee_bruit = 0.0\n[navire.canon]\narme = \"canon-76\"\ndotation = 20\n";
+                       portee_bruit = 0.0\n[navire.canon]\narme = \"canon-76\"\ndotation = 20\n\
+                       [navire.coque]\nseuils = [10.0, 30.0]\n\
+                       [navire.coque.reparation]\ncout = { \"pieces-detachees\" = 100.0 }\nduree = 2.0\n";
 
 /// Où chacun commence, par type.
 const NAVIRES: [(&str, [f64; 2], &str); 4] = [

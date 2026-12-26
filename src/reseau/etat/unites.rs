@@ -398,6 +398,7 @@ fn tache(o: &Ordre) -> Tache {
         Ordre::Depanner { .. } => Tache::Depanner,
         Ordre::RemettreEnRoute { .. } => Tache::RemettreEnRoute,
         Ordre::Poster { .. } => Tache::Poster,
+        Ordre::SeRavitailler { .. } => Tache::SeRavitailler,
     }
 }
 

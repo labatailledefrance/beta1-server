@@ -1255,6 +1255,11 @@ pub struct Unite {
     /// Seuils du réflexe d'abri (D-02) d'un groupe à pied qu'elle commande : `[unite.abri]`.
     #[serde(default)]
     pub abri: Option<Abri>,
+    /// Réflexe de ravitaillement (D-02) : distance (m) où, à court et au calme, elle va seule se refaire à un dépôt, puis
+    /// revient à sa place ; 400 par défaut, 0 : jamais.
+    #[serde(default = "ravitaillement")]
+    #[schemars(range(min = 0.0, max = 5000.0))]
+    pub ravitaillement: f64,
 }
 
 /// Régiment et ses traits (SYSTEMES, traits de régiment).
@@ -1389,6 +1394,13 @@ impl Unite {
         }
         borne("reconnaissance", self.reconnaissance, 0.0, 5000.0, erreurs);
         borne("experience", self.experience, 0.0, 1.0, erreurs);
+        borne(
+            "ravitaillement",
+            self.ravitaillement,
+            0.0,
+            f64::from(beta1_common::catalogue::RAVITAILLEMENT_MAX),
+            erreurs,
+        );
         let piles = self.inventaire.map_or(0.0, |i| i.piles);
         // Un soldat voit, sans piles, comme qui n'a pas d'optique.
         let sans_piles = self.vision_nocturne && self.vehicule.is_none();
@@ -1851,6 +1863,10 @@ pub struct Arme {
 
 fn un_u16() -> u16 {
     1
+}
+
+fn ravitaillement() -> f64 {
+    400.0
 }
 
 fn seuil_alerte() -> f64 {

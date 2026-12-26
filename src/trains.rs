@@ -34,7 +34,7 @@ use crate::calculs::Attente;
 use crate::catalogue::Catalogue;
 use crate::energie::Courant;
 use crate::etat::Inscrire;
-use crate::explosions::{Eclair, Effets, Explosion, perte};
+use crate::explosions::{Eclair, Effets, Explosion, perte_apres};
 use crate::lieux::{Lieux, Tenue};
 use crate::quais::{Annonces, Arret, Arrimage, Debarquements, MiseATerre, Passages, TousATerre};
 use crate::rails::chemin::{Etape, Obstacle, Voies, chercher};
@@ -578,8 +578,7 @@ fn souffler(
         }
         let exposees: Vec<Pos> =
             r.attaches(&reseau, t).iter().filter(|a| a.assise != Assise::Tunnel).map(|a| a.pos).collect();
-        let pire = |x: &Explosion| exposees.iter().map(|p| perte(x.effets_en(*p).1, t.seuils)).max().unwrap_or(0);
-        let apres = explosions.iter().fold(avarie.0, |p, x| p.saturating_add(pire(x)));
+        let apres = perte_apres(avarie.0, &explosions, &exposees, t.seuils);
         if apres == avarie.0 {
             continue;
         }

@@ -26,10 +26,10 @@ const PATROUILLEUR: &str = "[navire]\nvitesse = 40.0\nvirage = 10.0\ntirant_eau 
                             largeur = 10.0\nportee_bruit = 0.0\nhauteur_tir = 9.0\n[[navire.armes]]\n\
                             arme = \"mitrailleuse-12-7\"\ndotation = 400\naxe = 90.0\nouverture = 160.0\n\
                             [[navire.armes]]\narme = \"mitrailleuse-12-7\"\ndotation = 400\naxe = 270.0\n\
-                            ouverture = 160.0\n";
+                            ouverture = 160.0\n[navire.coque]\nseuils = [10.0, 30.0]\n[navire.coque.reparation]\nduree = 2.0\n";
 const RAVITAILLEUR: &str = "[navire]\nvitesse = 40.0\nvirage = 10.0\ntirant_eau = 6.0\nlongueur = 100.0\n\
                             largeur = 20.0\nportee_bruit = 0.0\ncharge = 10000.0\n[navire.ravitailleur]\n\
-                            portee = 1500.0\ndebit = 360.0\n";
+                            portee = 1500.0\ndebit = 360.0\n[navire.coque]\nseuils = [10.0, 30.0]\n[navire.coque.reparation]\nduree = 2.0\n";
 
 /// Le patrouilleur à 60 m de la crique ; `suite` : la fin du scénario.
 fn catalogue(suite: &str) -> Catalogue {

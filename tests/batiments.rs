@@ -261,6 +261,21 @@ fn le_groupe_charge_se_met_a_l_abri() {
     assert!(ordres(&mut a).iter().all(|o| matches!(o, Ordre::Rejoindre { .. })));
 }
 
+/// Arrivé là où on l'a envoyé, un groupe tient sa place : le réflexe d'abri vaut pour lui comme pour un groupe sans ordre.
+#[test]
+fn le_groupe_arrive_se_met_a_l_abri() {
+    let mut a = monde(2);
+    agrandir(&mut a);
+    let tous = numeros(&mut a);
+    ordonner(&mut a, tous, Consigne::Rejoindre { but: Pos { tile: T, local: [-100.0, 85.0] } });
+    app::avancer_de(&mut a, secondes(40));
+    assert!(ordres(&mut a).iter().all(|o| matches!(o, Ordre::Rejoindre { .. })));
+    charge(&mut a, 20);
+    app::avancer_de(&mut a, secondes(3));
+    let o = ordres(&mut a);
+    assert!(o.iter().all(|o| matches!(o, Ordre::Entrer { batiment: BATIMENT, .. })), "{o:?}");
+}
+
 /// Réflexe d'abri : un seul zombie en chasse ne fait pas reculer un groupe presque complet ; il
 /// suffit à celui qui a perdu la moitié de l'effectif de son modèle.
 #[test]

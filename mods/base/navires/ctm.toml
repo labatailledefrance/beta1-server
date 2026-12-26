@@ -26,3 +26,13 @@ modele = "ctm"
 carburant = "f-76"
 reservoir = 6000.0
 consommation = 4.0
+
+# Coque d'engin de débarquement, basse et ouverte : surpressions de crête (psi) qui l'avarient, puis le mettent
+# hors de combat (G-05). Réparation à quai d'un port tenu, d'une barre de vie vide à pleine : kg, puis min.
+# Hypothèses (D-06).
+[navire.coque]
+seuils = [8.0, 24.0]
+
+[navire.coque.reparation]
+cout = { "acier" = 3000.0, "pieces-detachees" = 1000.0 }
+duree = 720.0

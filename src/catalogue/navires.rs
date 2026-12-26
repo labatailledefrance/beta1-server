@@ -4,10 +4,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::catalogue::{
-    CanonNaval, IdArme, PontEnvol, Propulsion, Ravitailleur, TypeArme, TypeNavire, TypeRessource,
+    CanonNaval, IdArme, PontEnvol, Propulsion, Ravitailleur, Reparation, TypeArme, TypeNavire, TypeRessource,
 };
 
 use super::objets::{self, Objet};
+use super::scenario::quantites;
 use super::{Erreurs, Lu, armes as compiler_armes, id_ressource};
 
 /// Navires, par identifiant ; `ressources` et `armes` : tous les types, triés par identifiant.
@@ -28,6 +29,8 @@ pub(super) fn compiler(
                 seuil_bas: p.seuil_alerte as f32,
             })
         });
+        let pieces = &n.coque.reparation;
+        let cout = quantites((ressources, &lu.chemin), &pieces.cout, "coque.reparation.cout", erreurs);
         navires.push(TypeNavire {
             id: id.clone(),
             vitesse: (n.vitesse / 3.6) as f32,
@@ -59,6 +62,9 @@ pub(super) fn compiler(
                 .ravitailleur
                 .as_ref()
                 .map(|r| Ravitailleur { portee: r.portee as f32, debit: (r.debit / 3.6) as f32 }),
+            souffle: n.coque.seuils.map(|x| x as f32),
+            allure_avarie: n.coque.allure as f32,
+            reparation: Reparation { cout, duree: (pieces.duree * 60.0) as f32 },
         });
     }
     navires

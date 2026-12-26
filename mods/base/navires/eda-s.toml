@@ -40,3 +40,13 @@ arme = "mitrailleuse-12-7"
 dotation = 1000
 axe = 270.0
 ouverture = 240.0
+
+# Coque d'engin de débarquement, basse et ouverte : surpressions de crête (psi) qui l'avarient, puis le mettent
+# hors de combat (G-05). Réparation à quai d'un port tenu, d'une barre de vie vide à pleine : kg, puis min.
+# Hypothèses (D-06).
+[navire.coque]
+seuils = [8.0, 24.0]
+
+[navire.coque.reparation]
+cout = { "acier" = 4000.0, "pieces-detachees" = 2000.0 }
+duree = 840.0

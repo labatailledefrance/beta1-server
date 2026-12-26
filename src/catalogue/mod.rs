@@ -756,6 +756,7 @@ fn compiler_unites(
                     respirateur: u.respirateur,
                     guidage: u.guidage as f32,
                     commandement: u.commandement as f32,
+                    ravitaillement: u.ravitaillement as f32,
                     reconnaissance: u.reconnaissance as f32,
                     experience: u.experience as f32,
                     inventaire: u.inventaire.as_ref().map(objets::Inventaire::compiler),

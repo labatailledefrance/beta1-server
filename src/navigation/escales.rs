@@ -72,6 +72,11 @@ impl Escales<'_> {
         self.escale(port).is_some_and(|(ou, e)| p.distance(ou) <= e.portee)
     }
 
+    /// Le port tenu où est un navire arrêté en `p`, et où est ce port.
+    pub fn port_tenu(&self, p: Pos) -> Option<(u32, Pos)> {
+        self.ports().find(|&(k, _)| self.y_est(k, p) && self.tenue.tenu(k))
+    }
+
     /// Part du débit et des passages de ce port qu'y trouve, à cette heure, un navire de type `t`.
     pub fn part(&self, port: u32, t: &TypeNavire) -> f32 {
         let Some((ou, e)) = self.escale(port) else { return 0.0 };

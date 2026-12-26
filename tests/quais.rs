@@ -1,6 +1,7 @@
 //! Quais (A-18, D-03) : dans un port tenu, des unités montent à bord d'un navire, véhicules compris avec ceux qu'ils
 //! portent, dans la limite de ses places et au débit du port, et en descendent ; en outre-mer, les blessés de guerre
-//! sont rapatriés ; un hôpital de bord opère ; un navire trop profond attend la marée ; déterminisme et reprise.
+//! sont rapatriés ; un hôpital de bord opère ; un navire trop profond attend la marée, un navire avarié s'y répare ;
+//! déterminisme et reprise.
 
 mod commun;
 
@@ -9,17 +10,21 @@ use std::sync::Arc;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 
-use beta1_common::catalogue::TypeNavire;
+use beta1_common::catalogue::{IMMOBILISE, TypeNavire};
 use beta1_common::geo::{Pos, TileId};
+use beta1_common::nucleaire::PSI;
 use beta1_common::protocol::{Consigne, GenreAction, GenreAlerte};
 use beta1_server::actions::ActionsEnCours;
-use beta1_server::app::{self, Monde, secondes};
+use beta1_server::app::{self, Monde, Tick, secondes};
 use beta1_server::catalogue::Catalogue;
 use beta1_server::corps::Corps;
 use beta1_server::determinisme::StateHash;
+use beta1_server::explosions::Tir;
+use beta1_server::logistique::Depot;
 use beta1_server::meteo::Horloge;
 use beta1_server::navigation::escales::Escales;
-use beta1_server::navires::{Navire, OrdreNavire};
+use beta1_server::navires::avaries::Coque;
+use beta1_server::navires::{Nage, Navire, OrdreNavire};
 use beta1_server::quais::Quais;
 use beta1_server::sante::{Blesse, Blessure, Sante};
 use beta1_server::tiles::{Donnees, Publication};
@@ -51,10 +56,17 @@ const PORTS: [(&str, &str); 3] = [
 ];
 /// Cinq places à pied, une de véhicule, un lit.
 const FERRY: &str = "[navire]\nvitesse = 40.0\nvirage = 5.0\ntirant_eau = 6.0\nlongueur = 100.0\nlargeur = 20.0\n\
-                     portee_bruit = 0.0\npassagers = 5\nvehicules = 1\nlits = 1\n";
+                     portee_bruit = 0.0\npassagers = 5\nvehicules = 1\nlits = 1\n\
+                     [navire.coque]\nseuils = [10.0, 30.0]\n\
+                     [navire.coque.reparation]\ncout = { \"pieces-detachees\" = 100.0 }\nduree = 2.0\n";
 
 /// Un ferry devant le port, et ces groupes : (est, nord, membres, à bord ou non), à partir du port.
 fn catalogue(groupes: &[(f64, f64, &[&str], bool)]) -> Catalogue {
+    catalogue_avec(groupes, "")
+}
+
+/// Le même, avec `suite` à la fin du scénario.
+fn catalogue_avec(groupes: &[(f64, f64, &[&str], bool)], suite: &str) -> Catalogue {
     let groupes: String = groupes
         .iter()
         .map(|(x, y, membres, a_bord)| {
@@ -76,7 +88,7 @@ x = 146500.0
 y = 6835500.0
 type = "essai-quais-ferry"
 nom = "ferry"
-{groupes}"#
+{groupes}{suite}"#
     );
     let mut objets = PORTS.to_vec();
     objets.extend([
@@ -239,6 +251,60 @@ fn rapatrier_et_operer_a_bord() {
     ordonner(&mut a, vec![n], Consigne::Debarquer);
     jusqu_a(&mut a, "à terre", |a| ferry(a).1 == OrdreNavire::Tenir && au_sol(a, &tous).len() == 1);
     assert_eq!(a_bord(&mut a, n), [tous[2]], "l'opéré garde son lit");
+}
+
+/// Fait exploser une bombe par le travers du ferry, où il reçoit `psi` : `None`, contre sa coque.
+fn souffler(a: &mut App, psi: Option<f32>) {
+    let (tick, c) = (a.world().resource::<Tick>().0, a.world().resource::<Catalogue>());
+    let bombe = c.id_bombe("aasm-hammer").unwrap();
+    let loi = c.bombe(bombe).unwrap().charge.loi();
+    let ecart = psi.map_or(1.0, |x| loi.portee_surpression(x * PSI));
+    let nage = *a.world_mut().query::<&Nage>().single(a.world()).unwrap();
+    let pos = nage.pos.offset([-nage.cap.sin() * ecart, nage.cap.cos() * ecart]);
+    a.world_mut().write_message(Tir { pos, bombe, tick: tick + 2, id: tick });
+    app::avancer_de(a, secondes(1));
+}
+
+/// Avarié par le souffle, un navire va à demi-allure, une alerte le dit, et le port tenu où il s'arrête le répare de ses
+/// pièces ; hors de combat, il ne fait plus route, mais ceux qu'il porte sont saufs, et descendent (G-05).
+#[test]
+fn un_navire_avarie_se_repare_au_port() {
+    let depot = "[[scenario.depots]]\nzone = \"LAMB93\"\nx = 146500.0\ny = 6837150.0\nrayon = 30.0\n\
+                 stocks = { \"pieces-detachees\" = 100.0 }\n";
+    let groupes: [(f64, f64, &[&str], bool); 2] = [GROUPES[0], (0.0, 0.0, &["fusilier"; 2], true)];
+    let mut a = monde("Port d'essai", catalogue_avec(&groupes, depot), 2);
+    let (n, _) = ferry(&mut a);
+    let coque = |a: &mut App| a.world_mut().query::<&Coque>().single(a.world()).unwrap().clone();
+    let avarie = |a: &App| commun::alertes(a).contains(&(n, GenreAlerte::NavireAvarie));
+    souffler(&mut a, Some(15.0));
+    let perte = coque(&mut a).perte;
+    assert!((IMMOBILISE..u8::MAX).contains(&perte), "{perte}");
+    // À plus de la moitié de sa barre perdue, il marche deux fois moins vite, sans réparer en route.
+    ordonner(&mut a, vec![n], Consigne::Rejoindre { but: Pos::new(145, 6835, -500.0, 0.0) });
+    app::avancer_de(&mut a, secondes(60));
+    let vitesse = a.world_mut().query::<&Nage>().single(a.world()).unwrap().vitesse;
+    assert!((5.0..5.6).contains(&vitesse), "20 km/h : {vitesse} m/s");
+    assert!(avarie(&a) && coque(&mut a).perte.abs_diff(perte) <= 12, "{:?}", coque(&mut a));
+    jusqu_a(&mut a, "au mouillage", |a| ferry(a).1 == OrdreNavire::Tenir);
+    // Une pièce sur cent par centième de sa barre, prises au dépôt du port.
+    jusqu_a(&mut a, "réparé", |a| coque(a) == Coque::default());
+    app::avancer_de(&mut a, secondes(2));
+    assert!(!avarie(&a));
+    let mut q = a.world_mut().query::<&Depot>();
+    let reste: f32 = q.iter(a.world()).flat_map(|d| &d.stocks).map(|x| x.1).sum();
+    let attendu = 100.0 * (1.0 - f32::from(perte) / 255.0);
+    assert!((reste - attendu).abs() < 3.0, "{reste} kg, {attendu} attendus");
+
+    // Contre sa coque : il ne va plus nulle part, et se vide.
+    souffler(&mut a, None);
+    assert!(coque(&mut a).hors_de_combat() && avarie(&a), "{:?}", coque(&mut a));
+    ordonner(&mut a, vec![n], Consigne::Rejoindre { but: Pos::new(146, 6835, 0.0, 0.0) });
+    app::avancer_de(&mut a, secondes(5));
+    assert_eq!(ferry(&mut a).1, OrdreNavire::Tenir);
+    let passagers = a_bord(&mut a, n);
+    assert_eq!(passagers.len(), 2, "à l'abri dans la coque");
+    ordonner(&mut a, vec![n], Consigne::Debarquer);
+    jusqu_a(&mut a, "à terre", |a| au_sol(a, &passagers).len() == 2);
 }
 
 /// Un navire trop profond pour un port n'y a que les chalands à basse mer, et tout le port quand la marée est montée ;

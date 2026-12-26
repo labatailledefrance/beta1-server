@@ -100,3 +100,12 @@ posture = "passager"
 position = [-1.75, 0.92, 0.45]
 cap = 90
 personnage = "soldat-forces-speciales"
+
+# Coque pneumatique : surpressions de crête (psi) qui l'avarient, puis le mettent hors de combat (G-05).
+# Réparation à quai d'un port tenu, d'une barre de vie vide à pleine : kg, puis min. Hypothèses (D-06).
+[navire.coque]
+seuils = [3.0, 8.0]
+
+[navire.coque.reparation]
+cout = { "pieces-detachees" = 50.0 }
+duree = 60.0

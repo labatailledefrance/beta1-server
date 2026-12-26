@@ -5,7 +5,8 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use super::sieges::{self, Siege};
-use super::{ArmeDeBord, armes_de_bord, borne, seuil_alerte};
+use super::vehicules::ReparationVehicule;
+use super::{ArmeDeBord, armes_de_bord, borne, seuil_alerte, verifier_seuils};
 
 /// Navire, version minimale (UNITS.md, naval) : il navigue là où la mer dépasse son tirant
 /// d'eau (G-02), porte des unités et des embarcations, reçoit des hélicoptères sur son pont,
@@ -88,6 +89,8 @@ pub struct Navire {
     /// Ravitailleur : il refait à la mer les pleins des navires proches, de ce qu'il a dans ses cales.
     #[serde(default)]
     pub ravitailleur: Option<Ravitailleur>,
+    /// Sa coque (`[navire.coque]`) : ce que le souffle des explosions lui fait (G-05), et ce que coûte sa réparation.
+    pub coque: Coque,
     /// Modèle 3D (nom dans les modèles des véhicules de beta1-assets) : de l'affichage,
     /// hors du hash d'état.
     #[serde(default)]
@@ -95,6 +98,24 @@ pub struct Navire {
     /// Places où l'on voit son équipage et ses passagers, s'il est ouvert : `[[navire.sieges]]`. De l'affichage.
     #[serde(default)]
     pub sieges: Vec<Siege>,
+}
+
+/// Coque d'un navire : sa barre de vie. Ordres de grandeur de Glasstone et Dolan (1977, chapitre V : navires), à vérifier.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Coque {
+    /// Surpressions de crête (psi) qui l'avarient, puis le mettent hors de combat, croissantes.
+    pub seuils: [f64; 2],
+    /// Part de sa vitesse qui lui reste une fois avarié ; 0,5 par défaut.
+    #[serde(default = "demi_allure")]
+    #[schemars(range(min = 0.05, max = 1.0))]
+    pub allure: f64,
+    /// Sa réparation, à quai d'un port tenu, d'une barre de vie vide à pleine.
+    pub reparation: ReparationVehicule,
+}
+
+fn demi_allure() -> f64 {
+    0.5
 }
 
 /// Ce que prennent les cales d'un navire.
@@ -229,5 +250,8 @@ impl Navire {
                 erreurs.push("ravitailleur : il lui faut des cales (charge)".into());
             }
         }
+        verifier_seuils(self.coque.seuils, 1000.0, "avarié", erreurs);
+        borne("coque.allure", self.coque.allure, 0.05, 1.0, erreurs);
+        self.coque.reparation.verifier("coque.reparation", erreurs);
     }
 }

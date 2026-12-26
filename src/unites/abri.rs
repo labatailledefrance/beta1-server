@@ -10,7 +10,8 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::Consigne;
 
 use super::combat::Feu;
-use super::{Dedans, Mobile, Mordue, Ordre, Postee, Unite};
+use super::trajet::Trajet;
+use super::{Dedans, Mobile, Mordue, Ordre, Postee, Unite, en_place};
 use crate::app::Tick;
 use crate::batiments::{self, Degats, FeuxBatiments};
 use crate::catalogue::{Catalogue, IdUnite};
@@ -30,9 +31,9 @@ const COMBAT_RECENT: u64 = crate::app::secondes(10);
 struct Groupe {
     /// Membres au sol : (rang, numéro, type, position).
     membres: Vec<(u16, u32, IdUnite, Pos)>,
-    /// Membres vivants, mais pas au sol (à bord) : ni menacés, ni perdus.
+    /// Membres vivants, mais pas au sol avec les autres (à bord, partis au dépôt) : ni menacés, ni perdus.
     ailleurs: u32,
-    /// Un membre a un ordre, est déjà entré, ou posté dans une tour : le groupe n'en change pas.
+    /// Un membre a un ordre en cours, est déjà entré, ou posté dans une tour : le groupe n'en change pas.
     occupe: bool,
     /// Un membre a tiré, ou a été mordu, depuis moins de [`COMBAT_RECENT`].
     au_combat: bool,
@@ -42,7 +43,7 @@ struct Groupe {
 type Etats = (
     &'static Unite,
     Option<&'static Mobile>,
-    &'static Ordre,
+    (&'static Ordre, &'static Trajet),
     Option<&'static Feu>,
     Option<&'static Mordue>,
     Has<Dedans>,
@@ -135,17 +136,17 @@ pub(super) fn abriter(
 /// Les groupes à pied, par numéro de formation.
 fn groupes(tick: u64, catalogue: &Catalogue, unites: &Query<Etats>) -> BTreeMap<u32, Groupe> {
     let mut groupes: BTreeMap<u32, Groupe> = BTreeMap::new();
-    for (u, m, o, feu, mordue, dedans, postee) in unites {
+    for (u, m, (o, trajet), feu, mordue, dedans, postee) in unites {
         if catalogue.est_vehicule(u.genre) {
             continue;
         }
         let g = groupes.entry(u.formation).or_default();
-        let Some(m) = m else {
+        let Some(m) = m.filter(|_| !matches!(o, Ordre::SeRavitailler { .. })) else {
             g.ailleurs += 1;
             continue;
         };
         g.membres.push((u.rang, u.numero, u.genre, m.pos));
-        g.occupe |= *o != Ordre::Tenir || dedans || postee;
+        g.occupe |= !en_place(o, trajet) || dedans || postee;
         g.au_combat |= feu.is_some_and(|f| f.total() > 0 && f.dernier() + COMBAT_RECENT > tick)
             || mordue.is_some_and(|x| x.depuis + COMBAT_RECENT > tick);
     }

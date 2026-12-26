@@ -17,7 +17,7 @@ use beta1_common::protocol::{
 };
 use beta1_server::actions::{ActionsEnCours, PERIODE};
 use beta1_server::alertes::Alertes;
-use beta1_server::app::{self, Monde};
+use beta1_server::app::{self, Monde, secondes};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::determinisme::StateHash;
 use beta1_server::incendies::eau::Arrosage;
@@ -200,6 +200,68 @@ fn le_camion_ravitaille_le_groupe() {
     assert_eq!(cargaison(&mut a).quantite(cartouches), 10000.0 - donne as f32);
     app::avancer_de(&mut a, 20);
     assert!(alertes(&a).is_empty());
+}
+
+/// Ceux du groupe de combat qui sont au dépôt, ou en chemin pour s'y refaire.
+fn au_depot(a: &mut App) -> Vec<u32> {
+    (0..GBC).filter(|&n| matches!(ordre(a, n), Ordre::SeRavitailler { .. })).collect()
+}
+
+/// Où sont ceux du groupe de combat, par numéro.
+fn places(a: &mut App) -> Vec<Pos> {
+    let mut q = a.world_mut().query::<(&Unite, &Mobile)>();
+    let mut v: Vec<(u32, Pos)> = q.iter(a.world()).map(|(u, m)| (u.numero, m.pos)).filter(|x| x.0 < GBC).collect();
+    v.sort_unstable_by_key(|x| x.0);
+    v.into_iter().map(|x| x.1).collect()
+}
+
+/// Réflexe de ravitaillement (D-02) : au calme et à court, le groupe va de lui-même au dépôt voisin ; la moitié reste
+/// toujours en place, le chef part le dernier, et chacun revient d'où il est parti.
+#[test]
+fn a_court_et_au_calme_le_groupe_va_se_refaire() {
+    let mut a = monde(2);
+    let (dotations, depart) = (munitions(&mut a), places(&mut a));
+    vider(&mut a);
+    jusqu_a(&mut a, secondes(61), |a| !au_depot(a).is_empty());
+    let premiers = au_depot(&mut a);
+    assert!(premiers.len() == 4 && !premiers.contains(&0), "{premiers:?}");
+    let absents = |a: &mut App| places(a).iter().zip(&depart).filter(|(p, q)| p.distance(**q) > 3.0).count();
+    let mut plus = 0;
+    jusqu_a(&mut a, secondes(1800), |a| {
+        plus = plus.max(absents(a));
+        munitions(a) == dotations && au_depot(a).is_empty() && absents(a) == 0
+    });
+    assert_eq!(plus, 4, "la moitié reste en place");
+    let cartouches = ressource(&a, "cartouche-5-56x45");
+    let donne: u32 = dotations.iter().map(|d| d - 10).sum();
+    assert_eq!(depots(&mut a)[0].quantite(cartouches), 10000.0 - donne as f32);
+}
+
+/// Le dépôt se vide avant qu'ils arrivent : ils reviennent, et n'y retournent pas de sitôt, même regarni.
+#[test]
+fn partis_pour_rien_ils_reviennent() {
+    let mut a = monde(2);
+    let depart = places(&mut a);
+    vider(&mut a);
+    jusqu_a(&mut a, secondes(61), |a| !au_depot(a).is_empty());
+    let regarnir = |a: &mut App, stocks: Vec<(IdRessource, f32)>| -> Vec<(IdRessource, f32)> {
+        let mut q = a.world_mut().query::<&mut Depot>();
+        std::mem::replace(&mut q.single_mut(a.world_mut()).unwrap().stocks, stocks)
+    };
+    let stocks = regarnir(&mut a, Vec::new());
+    app::avancer_de(&mut a, secondes(2));
+    assert!(au_depot(&mut a).is_empty(), "ils font demi-tour");
+    let premiers: Vec<u32> = (0..GBC).filter(|&n| ordre(&mut a, n) != Ordre::Tenir).collect();
+    regarnir(&mut a, stocks);
+    // Les autres y vont à leur tour, une fois les premiers revenus ; eux attendent dix minutes.
+    let mut seconds = Vec::new();
+    for _ in 0..180 {
+        app::avancer_de(&mut a, secondes(1));
+        seconds.extend(au_depot(&mut a));
+    }
+    assert!(!seconds.is_empty() && seconds.iter().all(|n| !premiers.contains(n)), "{premiers:?} puis {seconds:?}");
+    let p = places(&mut a);
+    assert!(premiers.iter().all(|&n| p[n as usize].distance(depart[n as usize]) < 3.0));
 }
 
 /// Avancements vus pendant un ordre, par genre d'action, pour l'unité `numero`.

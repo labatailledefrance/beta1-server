@@ -25,7 +25,7 @@ pub struct Blindage {
     pub reparation: ReparationVehicule,
 }
 
-/// Réparation d'un véhicule en atelier (SYSTEMES, véhicules) : une avarie partielle en coûte sa part.
+/// Réparation d'un véhicule en atelier (SYSTEMES, véhicules), d'un navire au port : une avarie partielle en coûte sa part.
 /// Hypothèses, à régler en tests de jeu (D-06).
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -129,10 +129,17 @@ impl TravauxVehicule {
 impl Blindage {
     pub(super) fn verifier(&self, erreurs: &mut Vec<String>) {
         super::verifier_seuils(self.seuils, 1000.0, "immobilisé", erreurs);
-        borne("reparation.duree", self.reparation.duree, 0.1, 10080.0, erreurs);
-        for (r, &q) in &self.reparation.cout {
+        self.reparation.verifier("reparation", erreurs);
+    }
+}
+
+impl ReparationVehicule {
+    /// `champ` : où elle est écrite.
+    pub(super) fn verifier(&self, champ: &str, erreurs: &mut Vec<String>) {
+        borne(&format!("{champ}.duree"), self.duree, 0.1, 10080.0, erreurs);
+        for (r, &q) in &self.cout {
             if !(q > 0.0 && q.is_finite()) {
-                erreurs.push(format!("reparation.cout « {r} » = {q} : plus de 0"));
+                erreurs.push(format!("{champ}.cout « {r} » = {q} : plus de 0"));
             }
         }
     }
