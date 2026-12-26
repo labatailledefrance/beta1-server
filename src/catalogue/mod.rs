@@ -11,6 +11,7 @@
 //! mods/<id>/mod.toml                 identifiant, version, dépendances
 //! mods/<id>/**/<objet>.toml          un objet par fichier, l'identifiant est le nom du fichier
 //! mods/<id>/locales/fr/*.ftl         textes (Fluent), clés « <genre>-<identifiant> »
+//! mods/<id>/assets.toml              ses modèles, icônes, sons et textures, sous `assets/`
 //! ```
 //!
 //! Un mod chargé plus tard remplace un objet de même genre et de même
@@ -22,11 +23,11 @@
 mod aeronefs;
 mod arbres;
 mod armes;
+mod assets;
 mod categories;
 mod constructions;
 mod flotte;
 mod lieux;
-pub mod mods;
 mod navires;
 pub mod objets;
 mod oceans;
@@ -47,6 +48,8 @@ use beta1_common::affichage::{self as aff, Affichage};
 use beta1_common::catalogue::Contenu;
 use beta1_common::geo::{Pos, TERRITOIRES, TileId};
 use beta1_common::protocol::TICKS_PER_SECOND;
+use beta1_mods::assets::{Assets, DOSSIER as DOSSIER_ASSETS, FICHIER as FICHIER_ASSETS};
+use beta1_mods::manifeste::{self, Manifeste, Mod};
 
 use objets::Objet;
 
@@ -159,7 +162,7 @@ struct Lu {
 type Fusion = (BTreeMap<(&'static str, String), Lu>, BTreeSet<String>, Vec<Textes>);
 
 /// Lit les fichiers des mods, dans leur ordre : l'objet d'un mod suivant remplace celui du même nom.
-fn fusionner(ordre: &[mods::Mod], erreurs: &mut Erreurs) -> Fusion {
+fn fusionner(ordre: &[Mod], erreurs: &mut Erreurs) -> Fusion {
     let (mut objets, mut cles, mut textes): Fusion = Default::default();
     for m in ordre {
         let id_mod = &m.manifeste.id;
@@ -227,12 +230,15 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         erreurs.ajouter(racine, "aucun mod à charger");
         return Err(erreurs);
     }
-    let ordre = mods::ordonner(racine, liste, &mut erreurs);
+    let mut fautes = Vec::new();
+    let ordre = manifeste::ordonner(racine, liste, &[], &mut fautes);
+    fautes.iter().for_each(|(chemin, faute)| erreurs.ajouter(chemin, faute));
     if !erreurs.vide() {
         return Err(erreurs);
     }
     let (objets, cles, textes) = fusionner(&ordre, &mut erreurs);
     verifier_textes(&objets, &cles, &mut erreurs);
+    assets::verifier(&ordre, &objets, &mut erreurs);
     // Les ressources d'abord : tout le reste y renvoie.
     let ressources = compiler_ressources(&objets, racine, &mut erreurs);
     let mut zombies = Vec::new();
@@ -970,7 +976,8 @@ fn compiler_civils(
     civils
 }
 
-/// Liste les fichiers d'un mod (chemins relatifs), sauf `mod.toml` ; refuse ce qui n'a rien à y faire.
+/// Liste les fichiers d'un mod (chemins relatifs), sauf `mod.toml` et ses assets ([`assets`]) ; refuse ce qui n'a rien
+/// à y faire.
 fn parcourir(racine: &Path, dossier: &Path, sortie: &mut Vec<PathBuf>, erreurs: &mut Erreurs) {
     let entrees = match std::fs::read_dir(dossier) {
         Ok(e) => e,
@@ -982,6 +989,9 @@ fn parcourir(racine: &Path, dossier: &Path, sortie: &mut Vec<PathBuf>, erreurs: 
     for entree in entrees.flatten() {
         let chemin = entree.path();
         let Ok(relatif) = chemin.strip_prefix(racine).map(Path::to_path_buf) else { continue };
+        if relatif == Path::new(DOSSIER_ASSETS) {
+            continue;
+        }
         if chemin.is_dir() {
             parcourir(racine, &chemin, sortie, erreurs);
             continue;
@@ -989,7 +999,7 @@ fn parcourir(racine: &Path, dossier: &Path, sortie: &mut Vec<PathBuf>, erreurs: 
         let ext = chemin.extension().and_then(|e| e.to_str()).unwrap_or("");
         let dans_locales = relatif.starts_with(Path::new(LOCALES).join(LANGUE));
         match ext {
-            _ if relatif == Path::new("mod.toml") => {}
+            _ if [manifeste::FICHIER, FICHIER_ASSETS].iter().any(|f| relatif == Path::new(f)) => {}
             "md" => {}
             "ftl" if dans_locales => sortie.push(relatif),
             "toml" if !relatif.starts_with(LOCALES) => sortie.push(relatif),
@@ -1197,7 +1207,8 @@ pub fn schemas() -> Vec<(&'static str, String)> {
         t
     };
     vec![
-        ("mod.schema.json", json(schemars::schema_for!(mods::Manifeste))),
+        ("assets.schema.json", json(schemars::schema_for!(Assets))),
+        ("mod.schema.json", json(schemars::schema_for!(Manifeste))),
         ("objet.schema.json", json(schemars::schema_for!(Objet))),
     ]
 }
