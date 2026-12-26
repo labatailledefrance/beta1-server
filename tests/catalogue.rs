@@ -97,6 +97,10 @@ fn mod_valide(racine: &Path, m: &str, deps: &[&str]) {
     ecrire(racine, &format!("{m}/zombies/ordinaire.toml"), ZOMBIE);
     ecrire(racine, &format!("{m}/locales/fr/{m}.ftl"), "zombie-ordinaire = Zombie\n");
     ecrire(racine, &format!("{m}/styles/defaut.toml"), &style(""));
+    // Les assets que ses objets citent : ceux que produit l'image de beta1-assets.
+    if m == "base" {
+        std::fs::copy(mods_du_depot().join("base/assets.toml"), racine.join("base/assets.toml")).unwrap();
+    }
 }
 
 fn liste(ids: &[&str]) -> Vec<String> {
@@ -457,6 +461,45 @@ fn familles_de_modeles_des_ressources() {
     assert_ne!(sans.affichage.hash(), avec.affichage.hash(), "elle change le hash d'affichage");
     ecrire(&d, "base/ressources/bois.toml", &format!("{bois}modele = \"Bois\"\n"));
     refuse(&d, &["base"], "modele « Bois » invalide");
+}
+
+/// Les assets d'un mod (F-03) : ce que les données citent existe, et rien n'y est sans licence.
+#[test]
+fn assets_des_mods() {
+    use beta1_common::affichage::GenreModele::Ressource;
+    let d = dossier();
+    mod_valide(&d, "base", &[]);
+    mod_valide(&d, "m", &["base"]);
+    std::fs::remove_file(d.join("m/styles/defaut.toml")).unwrap();
+    std::fs::remove_file(d.join("m/zombies/ordinaire.toml")).unwrap();
+    ecrire(&d, "m/locales/fr/m.ftl", "ressource-bois = Bois\n");
+    let citer = |modele: &str| {
+        let bois = "[ressource]\nunite = \"kilogramme\"\nmasse = 1.0\nvolume = 2.0\n";
+        ecrire(&d, "m/ressources/bois.toml", &format!("{bois}modele = \"{modele}\"\n"));
+    };
+    citer("m:rondins");
+    refuse(&d, &["base", "m"], "« m:rondins » : aucun asset de ce nom");
+
+    let asset = |id: &str, plus: &str| {
+        format!(
+            "[[asset]]\nid = \"{id}\"\ngenre = \"construction\"\nfichier = \"assets/{id}.glb\"\n\
+             titre = \"Rondins\"\nauteur = \"Quelqu'un\"\nlicence = \"CC0-1.0\"\n{plus}"
+        )
+    };
+    ecrire(&d, "m/assets/tas-rondins.glb", "glTF\u{2}\0\0\0");
+    refuse(&d, &["base", "m"], "fichier qu'assets.toml ne déclare pas");
+    ecrire(&d, "m/assets.toml", &asset("tas-rondins", ""));
+    let avec = charger(&d, &["base", "m"]).unwrap();
+    assert_eq!(avec.affichage.modele(Ressource, "bois"), Some("m:rondins"));
+
+    // Prendre la place d'un modèle de `base` ne change rien aux données : c'est l'affaire de la publication.
+    ecrire(&d, "m/assets.toml", &asset("tas-rondins", "remplace = \"base:tas-bois\"\n"));
+    assert_eq!(charger(&d, &["base", "m"]).unwrap().hash(), avec.hash());
+    ecrire(&d, "m/assets.toml", &asset("tas-rondins", "remplace = \"base:donjon\"\n"));
+    refuse(&d, &["base", "m"], "remplace « base:donjon » : aucun asset de cette nature");
+    ecrire(&d, "m/assets/tas-rondins.glb", "<html>");
+    ecrire(&d, "m/assets.toml", &asset("tas-rondins", ""));
+    refuse(&d, &["base", "m"], "pas un fichier .glb lisible");
 }
 
 /// Le modèle d'une arme part dans l'affichage ; une arme de bord sans modèle montre son porteur.

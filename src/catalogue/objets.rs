@@ -1374,9 +1374,10 @@ impl Unite {
 
 pub(super) fn verifier_modele(modele: &Option<String>, erreurs: &mut Vec<String>) {
     if let Some(m) = modele
-        && !beta1_common::catalogue::identifiant_valide(m)
+        && !beta1_common::asset::modele_valide(m)
     {
-        erreurs.push(format!("modele « {m} » invalide (minuscules ASCII, chiffres et tirets)"));
+        erreurs
+            .push(format!("modele « {m} » invalide (minuscules ASCII, chiffres et tirets ; `mod:nom` hors de base)"));
     }
 }
 

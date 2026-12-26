@@ -299,8 +299,8 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "beta1-common"
-version = "0.148.0"
-source = "git+https://github.com/labatailledefrance/beta1-common?tag=v0.148.0#e93b4ce030849933a1a2afbe0a99dca01573b410"
+version = "0.149.0"
+source = "git+https://github.com/labatailledefrance/beta1-common?tag=v0.149.0#9a14eaca2102ad9188ac0d9b10d82f190f299fa7"
 dependencies = [
  "blake3",
  "libm",
@@ -308,10 +308,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "beta1-mods"
+version = "0.149.0"
+source = "git+https://github.com/labatailledefrance/beta1-common?tag=v0.149.0#9a14eaca2102ad9188ac0d9b10d82f190f299fa7"
+dependencies = [
+ "beta1-common",
+ "schemars",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "beta1-server"
 version = "0.1.0"
 dependencies = [
  "beta1-common",
+ "beta1-mods",
  "bevy",
  "bevy_ecs",
  "blake3",
