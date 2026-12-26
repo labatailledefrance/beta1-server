@@ -32,6 +32,7 @@ use crate::unites::Unite;
 use crate::unites::trajet::Planifications;
 use crate::zombies::batiments::ZombiesDedans;
 use crate::zombies::stocks::Stocks;
+use crate::zombies::veille::Rythme;
 use crate::zombies::{Etat, Zombies};
 
 /// Période du relevé (ticks) : celle de l'export des métriques.
@@ -60,14 +61,17 @@ pub struct Zombifie<'w, 's> {
     dedans: Res<'w, ZombiesDedans>,
     corps: Res<'w, Corps>,
     controle: Res<'w, Controle>,
+    catalogue: Res<'w, Catalogue>,
 }
 
 impl Zombifie<'_, '_> {
     fn mesurer(&self, r: &mut Releve) {
         r.ajouter(Mesure::Zombies, "inerte", self.inertes.total() as f64);
+        let rythmes = Rythme::tous(self.catalogue.zombies());
         for z in &self.tiles {
             for zombie in &z.liste {
                 let etat = match zombie.etat {
+                    Etat::Errance if rythmes[usize::from(zombie.genre.0)].dort(zombie, z.eveil) => "veille",
                     Etat::Errance => "errance",
                     Etat::Chasse => "chasse",
                     Etat::Attire => "attire",

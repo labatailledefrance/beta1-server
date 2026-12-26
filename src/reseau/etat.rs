@@ -70,6 +70,7 @@ use crate::trains::{Roulage, Train, VueTrain, train_vu};
 use crate::unites::{ABord, Dedans, Feu, Mobile, TirEffectue, Unite};
 use crate::vehicules::Passagers;
 use crate::zombies::batiments::ZombiesDedans;
+use crate::zombies::veille::Rythme;
 use crate::zombies::{Stocks, Zombies};
 
 mod unites;
@@ -660,7 +661,8 @@ fn degats_vus(degats: &Degats, gravats: &Gravats, abattis: &Abattis) -> ParTile<
 fn broadcast_state(
     (tick, cadence): (Res<Tick>, Res<crate::app::Cadence>),
     shared: Res<SharedRes>,
-    (donnees, stocks, actives, zombies): (Res<Donnees>, Res<Stocks>, Res<TilesActives>, Query<&Zombies>),
+    (catalogue, donnees): (Res<Catalogue>, Res<Donnees>),
+    (stocks, actives, zombies): (Res<Stocks>, Res<TilesActives>, Query<&Zombies>),
     (mut unites, (mut flotte, trains, traversees, cales), bord, (logistique, mut depots), mut armes, mut evenements): (
         ResMut<VueUnites>,
         (ResMut<VueFlotte>, Res<VueTrains>, Res<VueTraversees>, Res<VueCales>),
@@ -724,7 +726,7 @@ fn broadcast_state(
     let (u, f, a, e) = (&mut *unites, &mut *flotte, &mut *armes, &mut *evenements);
     let mut inst = Instantane {
         tick: tick.0,
-        tiles: zombies_vus(&actives, &zombies),
+        tiles: zombies_vus(&actives, &zombies, (&catalogue, tick.0)),
         densites: None,
         ecarts: None,
         unites: u.unites().clone(),
@@ -782,14 +784,19 @@ fn broadcast_state(
     shared.0.broadcast_etat(etat.encode(), Arc::new(inst));
 }
 
-/// Zombies de chaque tile active.
-fn zombies_vus(actives: &TilesActives, zombies: &Query<&Zombies>) -> BTreeMap<TileId, Vec<ZombieInst>> {
+/// Zombies de chaque tile active, là où un observateur les voit au tick `tick` : en veille profonde, en chemin (A-01).
+fn zombies_vus(
+    actives: &TilesActives,
+    zombies: &Query<&Zombies>,
+    (catalogue, tick): (&Catalogue, u64),
+) -> BTreeMap<TileId, Vec<ZombieInst>> {
+    let rythmes = Rythme::tous(catalogue.zombies());
     let mut tiles = BTreeMap::new();
     for (t, &e) in &actives.0 {
-        if let Ok(z) = zombies.get(e) {
-            let liste = z.liste.iter().map(|z| ZombieInst {
+        if let Ok(tile) = zombies.get(e) {
+            let liste = tile.liste.iter().map(|z| ZombieInst {
                 id: z.id,
-                local: z.local,
+                local: rythmes[usize::from(z.genre.0)].montre(z, tile.eveil, tick),
                 cap: z.cap,
                 vitesse: z.vitesse,
                 chasse: z.etat != crate::zombies::Etat::Errance,
