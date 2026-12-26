@@ -417,7 +417,7 @@ pub fn ranger(
             let n = stocks.n(k) + r.total();
             stocks.poser(k, n);
         }
-        info!("tile ({}, {}) : {} zombies rangés, {} sans place", d.tile.ix, d.tile.iy, r.places(), r.a_placer);
+        debug!(ix = d.tile.ix, iy = d.tile.iy, "tile : {} zombies rangés, {} sans place", r.places(), r.a_placer);
         rangees.ranger(d.tile, r);
     }
 }

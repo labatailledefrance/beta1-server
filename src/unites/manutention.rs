@@ -129,7 +129,7 @@ pub(super) fn suivre(
             _ => continue,
         };
         if nouveau == Ordre::Tenir {
-            info!("véhicule {} : ordre de manutention terminé", u.numero);
+            info!(numero = u.numero, "véhicule : ordre de manutention terminé");
         }
         *ordre = nouveau;
     }
@@ -160,7 +160,7 @@ pub(super) fn approvisionner(
             let cargo = cargaisons.iter().find(|(x, _)| x.numero == u.numero).map(|(_, c)| c);
             let porte = |r| cargo.is_some_and(|c| c.disponible(r) > VIDE);
             if besoins.is_empty() {
-                info!("véhicule {} : plus aucun chantier de la zone n'attend de matériaux", u.numero);
+                info!(numero = u.numero, "véhicule : plus aucun chantier de la zone n'attend de matériaux");
                 Ordre::Tenir
             } else if let Some(lieu) = livraison(&besoins, (zone, rayon), m.pos, porte) {
                 avec(None, EtapeAppro::VersZone, Some(lieu), tick)

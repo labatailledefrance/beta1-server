@@ -142,7 +142,7 @@ fn noyer(mut lus: MessageReader<Noye>, mut avaries: ResMut<Avaries>, mut vehicul
         return;
     }
     for (u, mut passagers) in vehicules.iter_mut().filter(|(u, _)| noyes.contains(&u.numero)) {
-        info!("véhicule {} : moteur noyé par la marée", u.numero);
+        info!(numero = u.numero, "véhicule : moteur noyé par la marée");
         passagers.debarquer |= !passagers.liste.is_empty();
     }
     avaries.0.extend(noyes.into_iter().map(|n| (n, IMMOBILISE)));
@@ -179,7 +179,7 @@ pub fn souffler(
             if apres == u8::MAX && !passagers.liste.is_empty() {
                 passagers.debarquer = true;
             }
-            info!("véhicule {} touché par le souffle : {apres}/255 de sa barre de vie perdue", u.numero);
+            info!(numero = u.numero, "véhicule touché par le souffle : {apres}/255 de sa barre de vie perdue");
         }
     }
 }
@@ -325,7 +325,7 @@ fn rouler(
         carburant.litres = (carburant.litres - par_seconde * DT).max(0.0);
         if carburant.litres == 0.0 {
             carburant.au_plein = true;
-            info!("véhicule {} : à sec", u.numero);
+            info!(numero = u.numero, "véhicule : à sec");
         }
         if seconde && t.portee_bruit > 0.0 {
             bruits.write(BruitMoteur { de: m.pos, portee: t.portee_bruit });
@@ -393,7 +393,7 @@ fn debarquer(
             let sorties: Vec<Debarque> =
                 partants.iter().zip(places).map(|(&unite, pos)| Debarque { unite, pos }).collect();
             passagers.liste.retain(|n| !sorties.iter().any(|d| d.unite == *n));
-            info!("véhicule {} : {} passagers débarqués", u.numero, sorties.len());
+            info!(numero = u.numero, "véhicule : {} passagers débarqués", sorties.len());
             debarques.write_batch(sorties);
         }
         passagers.debarquer = false;

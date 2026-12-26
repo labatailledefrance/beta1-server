@@ -273,18 +273,18 @@ pub(super) fn travailler(
         };
         if c.drapeaux != drapeaux {
             if drapeaux & C_BLOQUE != 0 && c.drapeaux & C_BLOQUE == 0 {
-                info!("chantier {} bloqué ({drapeaux:#x})", c.numero);
+                info!(numero = c.numero, "chantier bloqué ({drapeaux:#x})");
             }
             c.drapeaux = drapeaux;
         }
         if !etait_batie && c.batie() {
-            info!("construction {} bâtie : {} niveau {}", c.numero, t.id, c.niveau);
+            info!(numero = c.numero, "construction bâtie : {} niveau {}", t.id, c.niveau);
             for (par, (id, k)) in cases_fermees(c, t).into_iter().flat_map(|(p, l)| l.into_iter().map(move |x| (p, x)))
             {
                 a_bloquer.entry((id, par)).or_default().push(k as u32);
             }
         } else if etait_batie && !c.batie() {
-            info!("construction {} : démontage commencé", c.numero);
+            info!(numero = c.numero, "construction : démontage commencé");
             entamees.push((**c).clone());
         }
     }
@@ -307,7 +307,7 @@ pub(super) fn retirer(
     finies.sort_unstable_by_key(|(_, c)| c.numero);
     for (e, c) in finies {
         if let Some(t) = catalogue.construction(c.genre) {
-            info!("construction {} démontée : {} niveau {}", c.numero, t.id, c.niveau);
+            info!(numero = c.numero, "construction démontée : {} niveau {}", t.id, c.niveau);
             let la = t.pont.and_then(|_| batisseurs.iter().find(|b| b.chantier == c.numero));
             rendre(
                 la.map_or(c.pos, |b| b.pos),

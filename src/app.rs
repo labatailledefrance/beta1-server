@@ -628,6 +628,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
             crate::alertes::AlertesPlugin,
             crate::controle::ControlePlugin,
             crate::actions::ActionsPlugin,
+            crate::releve::RelevePlugin,
         ),
     ));
     // Ajoutée la dernière : elle remplace ce que les autres ont posé d'après le scénario.

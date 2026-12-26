@@ -24,7 +24,8 @@
 //! - [`sauvegarde`] : instantanés sur disque, reprise, archives ;
 //! - [`identite`] : adresse d'un joueur derrière le proxy de confiance, votant (H-02, H-04) ;
 //! - [`reseau`] : WebSocket, handshake, send queue bornée par client ;
-//! - [`telemetrie`] : journal et métriques en OpenTelemetry, éteinte par défaut (H-08).
+//! - [`telemetrie`] : journal et métriques en OpenTelemetry, éteinte par défaut (H-08) ;
+//! - [`releve`] : ce que contient le monde, compté pour la télémétrie, en lecture seule (H-08).
 
 /// Mesure une partie d'un système pour le profilage (feature `profilage`) : un span de niveau
 /// `trace`, éteint en temps normal (le journal est au niveau `info`), presque sans coût.
@@ -78,6 +79,7 @@ pub mod profilage;
 pub mod quais;
 pub mod rails;
 pub mod rampe;
+pub mod releve;
 pub mod reseau;
 pub mod ressenti;
 pub mod risque;

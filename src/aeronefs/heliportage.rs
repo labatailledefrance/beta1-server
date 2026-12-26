@@ -134,7 +134,7 @@ pub(super) fn enchainer(
             _ => {}
         }
         if let Some(pourquoi) = fin {
-            info!("aéronef {} : héliportage fini, {pourquoi}", a.numero);
+            info!(numero = a.numero, "aéronef : héliportage fini, {pourquoi}");
             heliportage.0 = None;
         } else if r != garde {
             heliportage.0 = Some(r);
@@ -192,11 +192,11 @@ pub(super) fn charger(
         let places = usize::from(t.places).saturating_sub(soute.a_pied.len()) as u16;
         let choisis = choisir(a_prendre, (places, 0), |f| organigramme.sommet(f));
         if choisis.is_empty() {
-            info!("aéronef {} : héliportage fini, plus personne à prendre au navire {}", a.numero, r.navire);
+            info!(numero = a.numero, "aéronef : héliportage fini, plus personne à prendre au navire {}", r.navire);
             heliportage.0 = None;
             continue;
         }
-        info!("aéronef {} : {} unités prises au navire {}", a.numero, choisis.len(), r.navire);
+        info!(numero = a.numero, "aéronef : {} unités prises au navire {}", choisis.len(), r.navire);
         a_prendre.retain(|p| !choisis.contains(&p.numero));
         transbordes.write_batch(choisis.iter().map(|&unite| Transborde { unite, navire: a.numero }));
         soute.a_pied.extend(choisis);

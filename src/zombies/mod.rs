@@ -395,7 +395,7 @@ pub(crate) fn peupler(
         let graine = if deja { hash3(graine_tile, tick.0, 0x5045_5550) } else { graine_tile };
         let p = Peuplement { ranges, lus: 0, graine, place: 0, arrivees, a_placer, genre, degages };
         if p.restants() > 0 {
-            info!("tile ({}, {}) : {} zombies à placer", t.ix, t.iy, p.restants());
+            debug!(ix = t.ix, iy = t.iy, "tile : {} zombies à placer", p.restants());
         }
         let mut z = Zombies::repris(Vec::new(), 0, Some(p));
         z.peupler(&tile.terrain, &mut budget, &mut prochain.0);

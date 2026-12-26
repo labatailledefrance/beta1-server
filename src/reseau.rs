@@ -1114,11 +1114,16 @@ fn repondre_http(mut stream: TcpStream, route: RouteHttp, shared: &Shared) -> st
     stream.flush()
 }
 
+/// Le joueur de cette adresse, tel que le journal le nomme : son pseudonyme du jour.
+fn au_journal(adresse: &str) -> String {
+    identite::pseudonyme(adresse, crate::telemetrie::maintenant_s() / 86_400)
+}
+
 /// Une connexion : une route HTTP, ou un joueur, servi jusqu'à son départ.
 fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::Error>> {
     let Some((mut ws, adresse, _place)) = accueillir(stream, shared)? else { return Ok(()) };
     let (connexion, file) = shared.subscribe(adresse.clone());
-    let mut present = Present::arrive();
+    let mut present = Present::arrive(au_journal(&adresse));
     // Le débit se mesure hors du Welcome (catalogue compris), envoyé une fois.
     ENVOYES.with(|n| n.set(0));
     let mut mesure = Instant::now();
@@ -1232,6 +1237,9 @@ fn accueillir(
         (false, _) => (reply, "refuse"),
     };
     instruments().connexions.add(1, &[opentelemetry::KeyValue::new("issue", issue)]);
+    if place.is_none() {
+        info!(joueur = au_journal(&adresse), issue, "joueur refusé");
+    }
     emettre(&mut ws, reply.encode())?;
     match place {
         Some(p) => Ok(Some((ws, adresse, p))),

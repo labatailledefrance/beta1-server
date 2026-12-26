@@ -83,14 +83,14 @@ pub(super) fn encaisser(
                 let equipage = passager.is_none() && o.equipage > 0 && !avaries.detruit(m.unite);
                 if equipage && !equipages.0.contains_key(&m.unite) {
                     equipages.0.insert(m.unite, EquipageMordu { au, genre: m.genre });
-                    info!("équipage du véhicule {} mordu au tick {}", m.unite, tick.0);
+                    info!(numero = m.unite, "équipage du véhicule mordu");
                 }
                 passager
             }
         };
         let Some((numero, e)) = victime else { continue };
         commands.entity(e).insert(Mordue { depuis: tick.0, au, genre: m.genre });
-        info!("unité {numero} mordue au tick {} : zombie au tick {au}", tick.0);
+        info!(numero, "unité mordue : zombie au tick {au}");
     }
 }
 
@@ -125,13 +125,13 @@ pub(super) fn zombifier(
         pertes.write(UnitePerdue { numero: u.numero, formation: u.formation, rang: u.rang, pos: m.pos });
         planifications.oublier(u.numero);
         commands.entity(e).despawn();
-        info!("unité {} perdue : zombie au tick {}", u.numero, tick.0);
+        info!(numero = u.numero, "unité perdue : zombie");
     }
     for (&numero, x) in equipages.0.iter().filter(|(n, x)| x.au == tick.0 && !avaries.detruit(**n)) {
         let Some((u, m)) = toutes.iter().find(|(u, _)| u.numero == numero) else { continue };
         let nombre = ouvert(&catalogue, u.genre).map_or(0, |o| o.equipage);
         zombifications.write_batch((0..nombre).map(|_| Zombification { pos: m.pos, genre: x.genre }));
-        info!("équipage du véhicule {numero} perdu : {nombre} zombies au tick {}", tick.0);
+        info!(numero, "équipage du véhicule perdu : {nombre} zombies");
     }
 }
 

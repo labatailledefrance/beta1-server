@@ -130,7 +130,7 @@ fn tomber(
             continue;
         }
         let nb: usize = a.cases.values().map(Vec::len).sum();
-        info!("tile ({}, {}) : {} arbres abattus, {nb} cases barrées", t.ix, t.iy, a.arbres);
+        info!(ix = t.ix, iy = t.iy, "tile : {} arbres abattus, {nb} cases barrées", a.arbres);
         let tile = abattis.tiles.entry(t).or_default();
         tile.souffles.extend(a.souffles);
         tile.version = tick.0;

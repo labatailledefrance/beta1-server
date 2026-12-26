@@ -99,7 +99,7 @@ pub(super) fn retenir(
             _ => false,
         };
         if !permis {
-            info!("aéronef {} : entretien dû, il reste au sol", a.numero);
+            info!(numero = a.numero, "aéronef : entretien dû, il reste au sol");
             *ordre = OrdreVol::Tenir;
         }
         mission.set_if_neq(MissionFret(None));
@@ -165,7 +165,7 @@ pub(super) fn entretenir(
         // À une seconde de la fin, c'est fini.
         if p.vole < PERIODE as f32 * DT {
             *p = Potentiel::default();
-            info!("aéronef {} : entretenu", a.numero);
+            info!(numero = a.numero, "aéronef : entretenu");
         }
     }
 }

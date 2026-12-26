@@ -169,6 +169,11 @@ impl GroupesDesBases {
 }
 
 impl Energie {
+    /// Chaque centrale : est-elle en marche ?
+    pub fn en_marche(&self) -> impl Iterator<Item = bool> + '_ {
+        self.centrales.iter().map(|c| c.marche.is_some())
+    }
+
     /// Cette source donne-t-elle du courant, sans groupes ?
     fn donne(&self, s: Source) -> bool {
         match s {

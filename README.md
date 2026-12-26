@@ -38,8 +38,12 @@ src/
                       viennent l'instantané, la reprise et le hash d'état
   sauvegarde/         fichiers des instantanés, reprise au redémarrage, archives des mondes finis
   reseau.rs, reseau/  WebSocket, handshake, envoi de l'état à chaque client
-  identite.rs         adresse d'un joueur derrière le reverse proxy : sa voix aux votes
-  telemetrie.rs       journal (heure et tick en tête de ligne) et télémétrie OpenTelemetry
+  identite.rs         adresse d'un joueur derrière le reverse proxy (sa voix aux votes) et son
+                      pseudonyme au journal
+  telemetrie.rs,
+  telemetrie/         journal (heure et tick en tête de ligne), son filtre à chaud, télémétrie
+                      OpenTelemetry
+  releve.rs           ce que contient le monde, compté pour les métriques des domaines
 mods/base/            contenu du jeu : un fichier TOML par objet (unités, armes, ressources,
                       aéronefs, navires, scénario, régiments, formations, règles de santé,
                       surcharges de marée…),
@@ -84,6 +88,7 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 | `--determinism N` | Exécute N ticks d'un coup, affiche le hash d'état, puis sort | |
 | `--schema DOSSIER` | Écrit les JSON Schemas des fichiers de mods, puis sort | |
 | `RUST_LOG` | Filtre des journaux (`warn`, `debug`, `beta1_server=debug`…) | `info` |
+| `LBDF_JOURNAL_FILTRE` | Fichier d'un filtre à la même syntaxe, relu toutes les 5 s : il remplace `RUST_LOG` sans redémarrer (voir « Télémétrie ») | aucun |
 | `--otel` ou `LBDF_OTEL=1` | Télémétrie : journaux et métriques exportés en OpenTelemetry (voir « Télémétrie ») | éteinte |
 | `--help`, `--version` | Aide, version | |
 
@@ -91,7 +96,7 @@ Le monde avance en temps réel : le tick 0 est l'heure du démarrage, recalée �
 
 ## Télémétrie
 
-Allumée (`LBDF_OTEL=1`), le serveur exporte ses journaux et ses métriques en OTLP HTTP (protobuf, sans TLS) vers la destination des variables standard d'OpenTelemetry : `OTEL_EXPORTER_OTLP_ENDPOINT` (défaut `http://localhost:4318`), `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_RESOURCE_ATTRIBUTES` (par exemple `deployment.environment.name=preprod`), `OTEL_SERVICE_NAME` (défaut `lbdf-serveur`), `OTEL_METRIC_EXPORT_INTERVAL` (défaut 10 s). Chaque journal porte le tick (`lbdf.tick`) ; la ressource porte la version du serveur (`service.version`, celle des instantanés) et le scénario (`lbdf.scenario`). Rien de la télémétrie n'entre dans la simulation : le hash d'état est le même, allumée ou non.
+Allumée (`LBDF_OTEL=1`), le serveur exporte ses journaux et ses métriques en OTLP HTTP (protobuf, sans TLS) vers la destination des variables standard d'OpenTelemetry : `OTEL_EXPORTER_OTLP_ENDPOINT` (défaut `http://localhost:4318`), `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_RESOURCE_ATTRIBUTES` (par exemple `deployment.environment.name=prod`), `OTEL_SERVICE_NAME` (défaut `lbdf-serveur`), `OTEL_METRIC_EXPORT_INTERVAL` (défaut 10 s). Chaque journal porte le tick (`lbdf.tick`) ; la ressource porte la version du serveur (`service.version`, celle des instantanés) et le scénario (`lbdf.scenario`). Rien de la télémétrie n'entre dans la simulation : le hash d'état est le même, allumée ou non.
 
 | Métrique | Ce qu'elle mesure |
 |---|---|
@@ -107,6 +112,29 @@ Allumée (`LBDF_OTEL=1`), le serveur exporte ses journaux et ses métriques en O
 | `lbdf.http.requetes` | requêtes `GET /etat` et `GET /catalogue`, attribut `route` |
 | `lbdf.instantane.duree`, `lbdf.instantane.age`, `lbdf.instantane.taille`, `lbdf.instantanes` | écriture des instantanés : durée, âge du dernier, taille, issues |
 | `lbdf.processus.cpu`, `lbdf.processus.memoire` | temps de calcul et mémoire résidente du processus |
+
+D'autres métriques comptent ce que contient le monde, relevé toutes les 10 s, seulement quand la télémétrie est allumée :
+
+| Métrique | Ce qu'elle compte |
+|---|---|
+| `lbdf.zombies`, `lbdf.zombies.elimines` | zombies en vie, attribut `etat` (`inerte`, `errance`, `chasse`, `attire`, `batiment`, `a_placer`) ; éliminés depuis le début de la partie |
+| `lbdf.corps`, `lbdf.corps.incineres` | corps au sol ; incinérés depuis le début de la partie |
+| `lbdf.communes` | communes, attribut `etat` (`zombies`, `cadavres`, `reprise`, `vide`) |
+| `lbdf.unites` | unités du monde, attribut `genre` (`fantassin`, `civil`, `vehicule`, `aeronef`, `navire`, `train`) |
+| `lbdf.colons` | colons, attribut `etat` (`travaille`, `malade`, `disponible`) |
+| `lbdf.depots`, `lbdf.depots.stocks` | dépôts ; leurs stocks ajoutés, attribut `ressource` |
+| `lbdf.constructions` | constructions, attribut `etat` (`chantier`, `bloquee`, `batie`) |
+| `lbdf.centrales`, `lbdf.usines` | centrales (`marche`, `arret`) ; usines, attribut `etat` : en marche, ou ce qui les arrête |
+| `lbdf.feu.cases`, `lbdf.feu.batiments` | cases de végétation et bâtiments en feu ou brûlés, attribut `etat` |
+| `lbdf.alertes` | alertes en cours, telles que les joueurs les voient, attribut `genre` |
+| `lbdf.taches` | calculs de fond en cours, attribut `tache` |
+| `lbdf.meteo.age` | âge du calcul des prévisions météo |
+
+### Journal
+
+Une ligne qui parle d'une entité donne son numéro dans le champ `numero`. Les unités, les aéronefs, les navires, les trains et les constructions se partagent une seule suite de numéros : chercher `numero = 1234` donne toute la vie de l'un d'eux. Un joueur n'y est jamais nommé par son adresse, mais par un pseudonyme (champ `joueur`) qui change chaque jour et à chaque démarrage.
+
+Pour suivre un domaine de près sans arrêter le monde, écrire un filtre dans le fichier de `LBDF_JOURNAL_FILTRE` : `info,beta1_server::sante=debug`, par exemple. Le serveur le relit toutes les 5 s et le dit au journal. Un fichier vide ou absent rend le filtre du démarrage ; un filtre illisible est signalé, et l'ancien reste.
 
 ## Compilation
 

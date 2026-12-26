@@ -451,7 +451,7 @@ pub(crate) fn traiter(
         let mut equipe: Vec<&mut Equipier> = equipe.collect();
         let Some(site) = site else {
             for x in equipe {
-                info!("unité {} : site {numero} introuvable, elle tient", x.0.numero);
+                info!(numero = x.0.numero, "unité : site {numero} introuvable, elle tient");
                 *x.3 = Ordre::Tenir;
             }
             continue;

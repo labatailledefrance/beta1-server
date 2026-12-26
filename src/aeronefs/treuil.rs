@@ -212,7 +212,7 @@ pub(super) fn descendre(
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
         if let (Some(_), Some(&(unite, _))) = (t.elingue, soute.vehicules.first()) {
             let Some(pos) = greve.place_sous(vol.pos, vol.cap, &pris) else { continue };
-            info!("aéronef {} : charge {unite} déposée au tick {}", a.numero, tick.0);
+            info!(numero = a.numero, "aéronef : charge {unite} déposée");
             soute.vehicules.remove(0);
             travail.depose = Some(pos);
             pris.push((pos, true));
@@ -234,7 +234,7 @@ pub(super) fn descendre(
                 .find(|p| p.distance(vol.pos) <= PORTEE_EMBARQUEMENT && libre(p))
         };
         let Some(pos) = toit.map(|(porte, _)| porte).or_else(pied) else {
-            info!("aéronef {} : personne ne peut descendre ici", a.numero);
+            info!(numero = a.numero, "aéronef : personne ne peut descendre ici");
             travail.file.clear();
             continue;
         };

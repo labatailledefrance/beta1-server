@@ -146,17 +146,17 @@ pub(super) fn avancer(
         match m.etape {
             Etape::VersA | Etape::VersB if **ordre == OrdreVol::Tenir => {
                 if gare && !m.parti && vol.pos.distance(m.but) > DEJA_LA {
-                    info!("aéronef {} : fret abandonné (ordre de se poser refusé)", a.numero);
+                    info!(numero = a.numero, "aéronef : fret abandonné (ordre de se poser refusé)");
                     fin = true;
                 } else if gare {
                     m.etape = if m.etape == Etape::VersA { Etape::Chargement } else { Etape::Dechargement };
                     info!(
-                        "aéronef {} : posé, {}",
-                        a.numero,
+                        numero = a.numero,
+                        "aéronef : posé, {}",
                         if m.etape == Etape::Chargement { "charge" } else { "décharge" }
                     );
                 } else if en_l_air {
-                    info!("aéronef {} : fret abandonné (pas d'ordre de se poser)", a.numero);
+                    info!(numero = a.numero, "aéronef : fret abandonné (pas d'ordre de se poser)");
                     fin = true;
                 }
             }
@@ -165,11 +165,11 @@ pub(super) fn avancer(
                 if finies.contains(&(a.numero, m.depuis))
                     && cargaison.is_none_or(|c| c.quantite(m.ressource) <= 1e-4) =>
             {
-                info!("aéronef {} : rien chargé au dépôt {}, il tient", a.numero, m.depot);
+                info!(numero = a.numero, "aéronef : rien chargé au dépôt {}, il tient", m.depot);
                 fin = true;
             }
             Etape::Chargement if finies.contains(&(a.numero, m.depuis)) && m.vers == Destination::ABord => {
-                info!("aéronef {} : chargé, il attend un ordre", a.numero);
+                info!(numero = a.numero, "aéronef : chargé, il attend un ordre");
                 fin = true;
             }
             Etape::Chargement if finies.contains(&(a.numero, m.depuis)) => {
@@ -187,13 +187,13 @@ pub(super) fn avancer(
                         **ordre = OrdreVol::Poser { but };
                     }
                     None => {
-                        info!("aéronef {} : destination disparue, il tient", a.numero);
+                        info!(numero = a.numero, "aéronef : destination disparue, il tient");
                         fin = true;
                     }
                 }
             }
             Etape::Dechargement if finies.contains(&(a.numero, m.depuis)) => {
-                info!("aéronef {} : fret livré", a.numero);
+                info!(numero = a.numero, "aéronef : fret livré");
                 fin = true;
             }
             Etape::Chargement | Etape::Dechargement => {}

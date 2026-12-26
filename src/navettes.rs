@@ -185,7 +185,7 @@ pub fn navetter(
                 restants.sort_unstable();
                 let choisis = choisir(restants, (t.passagers, t.vehicules), |f| organigramme.sommet(f));
                 if !choisis.is_empty() {
-                    info!("navette {} : {} unités prises au navire {}", n.numero, choisis.len(), x.navire);
+                    info!(numero = n.numero, "navette : {} unités prises au navire {}", choisis.len(), x.navire);
                     let c: BTreeSet<u32> = choisis.iter().copied().collect();
                     restants.retain(|p| !c.contains(&p.numero));
                     transbordes.write_batch(choisis.into_iter().map(|unite| Transborde { unite, navire: n.numero }));
@@ -194,11 +194,11 @@ pub fn navetter(
                 }
                 let source = rang.get(&x.navire).map(|&i| liste[i].3.prendre(&catalogue, t.charge)).unwrap_or_default();
                 if source.is_empty() || t.charge <= 0.0 {
-                    info!("navette {} finie : plus rien à débarquer du navire {}", n.numero, x.navire);
+                    info!(numero = n.numero, "navette finie : plus rien à débarquer du navire {}", x.navire);
                     *liste[k].2 = OrdreNavire::Tenir;
                     continue;
                 }
-                info!("navette {} : stocks pris au navire {}", n.numero, x.navire);
+                info!(numero = n.numero, "navette : stocks pris au navire {}", x.navire);
                 liste[k].3.stocks = source;
                 *liste[k].2 = vers(EtapeNavette::VersPlage);
             }
@@ -216,7 +216,7 @@ pub fn navetter(
                     let pris = pris.get_or_insert_with(|| au_sol.iter().map(|(u, m)| (m.pos, vehicule(u))).collect());
                     let places = greve.places(avant, nage.cap, &unites, pris);
                     if !places.is_empty() {
-                        info!("navette {} : {} unités à terre sur {}", n.numero, places.len(), unites.len());
+                        info!(numero = n.numero, "navette : {} unités à terre sur {}", places.len(), unites.len());
                     }
                     for (unite, pos) in places {
                         let v = unites.iter().any(|&(u, v)| u == unite && v);
@@ -230,12 +230,12 @@ pub fn navetter(
                     && let Some(pos) = greve.place_stocks(avant, nage.cap)
                 {
                     let stocks = std::mem::take(&mut liste[k].3.stocks);
-                    info!("navette {} : stocks à terre", n.numero);
+                    info!(numero = n.numero, "navette : stocks à terre");
                     stocks_a_terre.write(StocksATerre { pos, portee: PORTEE_GREVE, stocks });
                 }
             }
             EtapeNavette::Dechargement if nage.pos.distance(poste.greve) > GREVE_INTROUVABLE => {
-                warn!("navette {} : pas de grève près du point visé", n.numero);
+                warn!(numero = n.numero, "navette : pas de grève près du point visé");
                 *liste[k].2 = OrdreNavire::Tenir;
             }
             _ => {}

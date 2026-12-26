@@ -201,7 +201,7 @@ fn noyer(
             None if eau > regles.profondeur_noyade => {
                 let depuis = surprises.noyades.get(&unite).copied().unwrap_or(tick.0);
                 if tick.0 - depuis >= secondes(regles.delai_noyade as u64) {
-                    info!("unité {unite} : noyée par la marée");
+                    info!(numero = unite, "unité : noyée par la marée");
                     deces.write(Deces { unite });
                 } else {
                     noyades.insert(unite, depuis);

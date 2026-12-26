@@ -436,7 +436,7 @@ fn ponts_detruits(
         let Ok(mut tile) = tiles.get_mut(e) else { continue };
         if tile.terrain.ponts.iter().any(|(id, _)| touches.contains(id)) {
             let n = Arc::make_mut(&mut tile.terrain).ponts_detruits(&tombes.0);
-            info!("tile ({}, {}) : {n} cases d'eau sous les ponts changent de passage", tile.id.ix, tile.id.iy);
+            debug!(ix = tile.id.ix, iy = tile.id.iy, "tile : {n} cases d'eau sous les ponts changent de passage");
         }
     }
     for (_, terrain) in terrains.tous_mut() {
@@ -520,7 +520,7 @@ fn expirer(
         .collect();
     for (tile, entite) in expirees {
         actives.0.remove(&tile);
-        info!("tile ({}, {}) désactivée ; {} tiles actives", tile.ix, tile.iy, actives.0.len());
+        debug!(ix = tile.ix, iy = tile.iy, "tile désactivée ; {} tiles actives", actives.0.len());
         desactivees.write(TileDesactivee { tile, entite });
     }
 }

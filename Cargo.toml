@@ -26,6 +26,8 @@ toml = "=1.2.3"
 schemars = "=1.2.3"
 serde_json = "=1.0.157"
 blake3 = "=1.8.9"
+# Clé des pseudonymes du journal (H-08), tirée au hasard du système ; déjà dans l'arbre par blake3 et Bevy.
+getrandom = "=0.4.4"
 # Recherche de chemin (A-07, P-09) : CCH en Rust pur, portage de RoutingKit.
 cch = "=0.3.0"
 # Chargement du réseau routier en parallèle (index des cases) ; déjà le parallélisme de `cch`.

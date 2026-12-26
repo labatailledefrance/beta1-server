@@ -787,7 +787,7 @@ fn deployer(
         );
     }
     for (navire, (formations, unites)) in embarquees {
-        info!("navire {navire} : {unites} unités à bord, de {formations} formations");
+        info!(numero = navire, "navire : {unites} unités à bord, de {formations} formations");
     }
     attente.0 = restants;
 }
@@ -867,7 +867,7 @@ fn ecarter(
                 .filter(|p| !voisines.iter().any(|e| e.contient(*p, demi)) && praticable(&actives, &terrains, *p))
                 .min_by(|a, b| m.pos.distance(*a).total_cmp(&m.pos.distance(*b)))
                 .unwrap_or_else(|| d.emprise.place(m.pos, 2.0 * ecart));
-            info!("unité {} : s'écarte du chantier {}", u.numero, d.chantier);
+            debug!(numero = u.numero, "unité : s'écarte du chantier {}", d.chantier);
             *o = Ordre::Rejoindre { but: place };
         }
     }
@@ -1403,7 +1403,7 @@ fn suivre_logistique(
                         // Ce que le dépôt n'a pas non plus ne vaut pas le voyage.
                         let au_depot_a = |r| depots.iter().any(|d| d.numero == a && d.disponible(r) > 0.0);
                         if vide || (!sert && besoins.iter().any(|&r| au_depot_a(r))) {
-                            info!("véhicule {} : retour au dépôt {a} pour le groupe {groupe}", u.numero);
+                            info!(numero = u.numero, "véhicule : retour au dépôt {a} pour le groupe {groupe}");
                             avec(EtapeRavitaillement::VersDepot, Some(pos_depot), tick.0)
                         } else {
                             let cible = if sert { ARRIVEE_UNITE } else { ESCORTE };
@@ -1427,7 +1427,7 @@ fn suivre_logistique(
         };
         if **ordre != nouveau {
             if nouveau == Ordre::Tenir {
-                info!("véhicule {} : ordre logistique terminé", u.numero);
+                info!(numero = u.numero, "véhicule : ordre logistique terminé");
             }
             **ordre = nouveau;
         }
@@ -1767,7 +1767,7 @@ fn perdre(mut lus: MessageReader<Perdue>, unites: Query<(Entity, &Unite, &ABord)
     }
     for (e, u, _) in unites.iter().filter(|(_, u, b)| perdues.contains(&u.numero) || perdues.contains(&b.vehicule)) {
         commands.entity(e).despawn();
-        info!("unité {} perdue avec son aéronef", u.numero);
+        info!(numero = u.numero, "unité perdue avec son aéronef");
     }
 }
 

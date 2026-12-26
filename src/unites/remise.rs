@@ -245,7 +245,7 @@ fn deployer(
             reservoir: etat.reservoir,
             perte: etat.perte,
         });
-        info!("véhicule {} remis en route dans la formation {formation}", unite.numero);
+        info!(numero = unite.numero, "véhicule remis en route dans la formation {formation}");
     }
 }
 

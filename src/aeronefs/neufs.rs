@@ -60,6 +60,6 @@ pub(super) fn livrer(
             e.insert(avion);
         }
         places.write(EnginPlace { lieu: f.lieu, equipage: neuf.equipage });
-        info!("aéronef {numero} ({}) sorti d'usine", t.id);
+        info!(numero, "aéronef ({}) sorti d'usine", t.id);
     }
 }

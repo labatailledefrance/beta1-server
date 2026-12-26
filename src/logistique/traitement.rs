@@ -114,7 +114,7 @@ pub(super) fn decharger_corps(
         let pose = c.retirer(r, emballage::debits(&catalogue, &f, r).vrac);
         d.ajouter(r, pose);
         if c.quantite(r) <= VIDE {
-            info!("véhicule {} : corps déchargés au site {site}", u.numero);
+            info!(numero = u.numero, "véhicule : corps déchargés au site {site}");
             finies.write(fin);
         }
     }
