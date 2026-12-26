@@ -478,6 +478,18 @@ pub fn case(local: [f32; 2]) -> Option<usize> {
     ((0.0..g).contains(&i) && (0.0..g).contains(&j)).then(|| j as usize * GRID + i as usize)
 }
 
+/// Côté d'un hectare (m) : la case des cartes grossières.
+pub const HECTARE: f32 = 100.0;
+/// Hectares par côté de tile.
+pub const HECTARES: usize = 10;
+
+/// Indice de l'hectare (`j * 10 + i`) d'une position locale.
+pub fn hectare(local: [f32; 2]) -> Option<usize> {
+    let (i, j) = ((local[0] + 500.0) / HECTARE, (local[1] + 500.0) / HECTARE);
+    let g = HECTARES as f32;
+    ((0.0..g).contains(&i) && (0.0..g).contains(&j)).then(|| j as usize * HECTARES + i as usize)
+}
+
 /// Centre de la case de 2 m `k` (`j * 500 + i`) de la tile `tile`.
 pub fn centre_de_case(tile: TileId, k: usize) -> Pos {
     let (i, j) = ((k % GRID) as f32, (k / GRID) as f32);

@@ -66,12 +66,21 @@ impl SuiviControle {
 mod tests {
     use super::*;
     use beta1_common::geo::TileId;
+    use beta1_common::protocol::Hygiene;
 
     fn etat(n: u32, zombies: u32, tick: u64) -> EtatControle {
         let communes = (0..n)
             .map(|k| {
-                let e =
-                    EtatCommune { code: 29_000 + k, zombies, corps: 0, mairie: false, incinerateur: false, colons: 0 };
+                let e = EtatCommune {
+                    code: 29_000 + k,
+                    zombies,
+                    corps: 0,
+                    mairie: false,
+                    incinerateur: false,
+                    colons: 0,
+                    malades: 0,
+                    hygiene: Hygiene::default(),
+                };
                 (e, Pos { tile: TileId { ix: 100 + k as i32, iy: 6800 }, local: [0.0, 0.0] })
             })
             .collect();

@@ -622,7 +622,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         ),
         // Le contrôle après les zombies : leurs compteurs de départ.
         (
-            crate::sante::SantePlugin,
+            (crate::risque::RisquePlugin, crate::sante::SantePlugin),
             crate::alertes::AlertesPlugin,
             crate::controle::ControlePlugin,
             crate::actions::ActionsPlugin,

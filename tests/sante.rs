@@ -193,6 +193,26 @@ fn inventaire_vide_servi_au_depot_alerte_sans_depot() {
     assert!(!alertes(&a).iter().any(|x| x.0 < ISOLE && x.1 == GenreAlerte::Vivres));
 }
 
+/// Loin de l'eau potable, l'isolé ne touche à l'eau d'une citerne que quand il a grand soif.
+#[test]
+fn faute_d_eau_potable_il_boit_de_l_autre() {
+    let mut a = monde(2);
+    let douteuse = ressource(&a, "eau-non-potable");
+    let ou = Pos { tile: T, local: [300.0, 300.0] };
+    a.world_mut().spawn(Depot::fixe(9_000, ou, 60.0, vec![(douteuse, 100.0)]));
+    let mut boire = |soif: f32| {
+        changer(&mut a, &[ISOLE], |s| (s.provisions.eau, s.soif) = (0.0, soif));
+        app::avancer_de(&mut a, 2 * PERIODE);
+        let reste =
+            a.world_mut().query::<&Depot>().iter(a.world()).find(|d| d.numero == 9_000).unwrap().quantite(douteuse);
+        (sante(&mut a, ISOLE).unwrap().soif, reste)
+    };
+    let (soif, reste) = boire(0.6);
+    assert!(soif >= 0.6 && reste == 100.0, "{soif}, {reste}");
+    let (soif, reste) = boire(0.8);
+    assert!(soif < 0.01 && reste == 98.0, "{soif}, {reste}");
+}
+
 #[test]
 fn blesse_grave_opere_a_l_hopital_ou_mort_sans() {
     let mut a = monde(2);

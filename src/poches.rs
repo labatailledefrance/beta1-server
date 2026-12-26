@@ -212,7 +212,8 @@ fn logement(p: &PocheInitiale, terrain: &Terrain) -> Logement {
     });
     let (id, porte) = trouve.map_or((p.batiment, local), |b| (b.id, b.porte));
     let commune = terrain.communes.as_ref().and_then(|c| c.code_en(porte)).unwrap_or(0);
-    Logement { cle: (tile, id), porte, commune }
+    // Ils y ont tenu : chacun y a sa place.
+    Logement { cle: (tile, id), porte, commune, places: u32::from(p.survivants) }
 }
 
 #[cfg(test)]
@@ -245,6 +246,9 @@ mod tests {
             privation: 0.0,
             secours: 40.0,
             preavis: 0.0,
+            entassement: 1.0,
+            risque_entassement: 0.0,
+            alerte_malades: 1.0,
         };
         (r, c)
     }

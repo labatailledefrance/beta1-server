@@ -22,3 +22,8 @@ privation = 20.0
 secours = 40.0
 # Un jour : de quoi monter une expédition par hélicoptère.
 preavis = 86400.0
+# Un incendie, une poche qu'on secourt : on se serre à trois par place au plus, le temps de trouver mieux. À
+# deux par place, cinq fois plus de malades.
+entassement = 3.0
+risque_entassement = 0.2
+alerte_malades = 0.1

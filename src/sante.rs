@@ -43,14 +43,15 @@
 //!   Une opération prend un lit, des médicaments et du matériel médical (au dépôt à portée
 //!   de l'hôpital), puis la convalescence ; un **amputé** est réaffecté à un poste de son
 //!   métier ([`beta1_common::catalogue::TypeUnite::reaffectation`]), sinon il devient
-//!   **blessé de guerre** : inapte pour toujours, il consomme toujours vivres et eau.
-//! - **Maladie** (A-17) : une **carte de risque sanitaire** par tile active, en cases de
-//!   100 m, recalculée chaque minute ([`CarteSanitaire`]) : corps au sol et en tas, plus un
-//!   risque de fond, avec un léger flou. Le froid se calcule pour chaque personne (météo
+//!   **blessé de guerre** : inapte pour toujours, il consomme toujours vivres et eau ; près d'une
+//!   mairie reprise, l'habitant le loge ([`abris`]).
+//! - **Maladie** (A-17) : le risque du lieu vient de la **carte de risque sanitaire**
+//!   ([`crate::risque`]), plus un risque de fond. Le froid se calcule pour chaque personne (météo
 //!   réelle, abri, vêtements chauds, couverture). Chance de tomber malade = risque × froid ×
 //!   faim et fatigue. Un malade est diminué ; soigné (médicaments), il guérit ; sinon il a
 //!   une chance de mourir. Pas de contagion. Ramasser des corps ajoute du risque, sauf aux
-//!   équipes sanitaires.
+//!   équipes sanitaires. Qui a grand soif et n'a pas d'eau potable à portée boit de l'**eau non
+//!   potable**, au risque d'en tomber malade.
 //! - **Expérience** : gagnée au combat (temps de combat, zombies abattus) et au travail
 //!   (chantiers, corps) ; elle améliore la précision, la résistance à l'usure et le
 //!   rendement au travail. Un amputé la perd.
@@ -74,10 +75,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use bevy::prelude::*;
 
 use beta1_common::catalogue::{IdRegiment, IdRessource, IdUnite, Provisions, ReglesSante, Repas, TypeUnite};
-use beta1_common::geo::{Pos, TileId};
+use beta1_common::geo::Pos;
 use beta1_common::protocol::{
-    CASE_CORPS, CASES_CORPS, PROVISIONS_VUES, S_BLESSE, S_BLESSE_GUERRE, S_DEBANDADE, S_GRAVE, S_INAPTE, S_MALADE,
-    S_OPERE, S_PSYCHIQUE, SanteVue,
+    PROVISIONS_VUES, S_BLESSE, S_BLESSE_GUERRE, S_DEBANDADE, S_GRAVE, S_INAPTE, S_MALADE, S_OPERE, S_PSYCHIQUE,
+    SanteVue,
 };
 use beta1_common::rng::{hash3, uniform};
 
@@ -85,13 +86,12 @@ use crate::aeronefs::Aeronef;
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
-use crate::corps::Corps;
 use crate::energie::Courant;
 use crate::etat::Inscrire;
-use crate::logistique::{Demande, Demandeur, Depot, Livraison, Service};
+use crate::logistique::{Demande, Demandeur, Livraison, Service};
 use crate::meteo::{Ciel, Horloge, Meteo};
-use crate::ressenti::{COUVERTURE, HEURE, VETEMENTS, chauffe_jusqua, froid_brut};
-use crate::tiles::TilesActives;
+use crate::ressenti::{COUVERTURE, HEURE, VETEMENTS, boire, chauffe_jusqua, froid_brut};
+use crate::risque::CarteSanitaire;
 use crate::trains::{Roulage, Train};
 use crate::unites::{ABord, Dedans, EtapeCorps, Feu, Mobile, Ordre, Unite};
 use crate::zombies::presence::Presence;
@@ -114,20 +114,12 @@ pub fn creneau(numero: u32) -> u64 {
 /// Période où une personne complète son inventaire au dépôt (ticks) : 10 s, un multiple de
 /// [`PERIODE`].
 const PERIODE_PLEIN: u64 = crate::app::secondes(10);
-/// Période de la carte de risque sanitaire (ticks) : 1 min de jeu.
-pub const PERIODE_CARTE: u64 = crate::app::secondes(60);
-/// Tick de la carte dans sa période : à l'écart des autres tâches à la minute.
-const PHASE_CARTE: u64 = crate::app::secondes(30);
 /// Une arme qui a tiré (ou vu un zombie) depuis moins que cela : la personne est au combat (ticks).
 const COMBAT: u64 = crate::app::secondes(10);
 /// Sous cette vitesse lissée, une personne est à l'arrêt (m/s).
 const ARRET: f32 = 0.2;
 /// Distance de sa place de travail sous laquelle une personne travaille (m).
 pub const AU_TRAVAIL: f32 = 3.0;
-/// Côté d'une case de la carte de risque (m).
-pub const CASE_RISQUE: f32 = 100.0;
-/// Cases de la carte de risque par côté de tile.
-pub const CASES_RISQUE: usize = 10;
 /// Rayon où une personne en débandade cherche ce qui la menace (m).
 const RAYON_MENACE: f32 = 150.0;
 /// Bit des hôpitaux fixes dans le numéro d'hôpital (les autres : constructions).
@@ -432,29 +424,6 @@ pub struct Eclats {
     pub tirage: u64,
 }
 
-/// Carte de risque sanitaire (A-17) : par tile active, une valeur par case de 100 m
-/// (indice `j * 10 + i`), recalculée chaque minute.
-#[derive(Resource, Debug, Clone, Default, PartialEq)]
-pub struct CarteSanitaire {
-    /// Par tile.
-    pub tiles: BTreeMap<TileId, Vec<f32>>,
-}
-
-impl CarteSanitaire {
-    /// Risque local en `p` (sans le fond) ; 0 hors des tiles de la carte.
-    pub fn en(&self, p: Pos) -> f32 {
-        let Some(c) = case_risque(p.local) else { return 0.0 };
-        self.tiles.get(&p.tile).and_then(|v| v.get(c)).copied().unwrap_or(0.0)
-    }
-}
-
-/// Indice de la case de 100 m d'une position locale.
-fn case_risque(local: [f32; 2]) -> Option<usize> {
-    let (i, j) = ((local[0] + 500.0) / CASE_RISQUE, (local[1] + 500.0) / CASE_RISQUE);
-    let g = CASES_RISQUE as f32;
-    ((0.0..g).contains(&i) && (0.0..g).contains(&j)).then(|| j as usize * CASES_RISQUE + i as usize)
-}
-
 /// Registre des personnes (celles qui ont une [`Sante`]), tenu à jour à chaque tick
 /// ([`inscrire`]) : un index secondaire, comme dans une base de données, pour trouver sans tout
 /// parcourir les personnes d'un créneau, les membres d'une formation et les infirmiers. Tiré
@@ -543,10 +512,8 @@ impl Plugin for SantePlugin {
     fn build(&self, app: &mut App) {
         app.inscrire_composant::<Unite, Sante>("sante")
             .inscrire_ressource::<FileSante>("sante.file")
-            .inscrire_ressource::<CarteSanitaire>("sante.carte")
             .inscrire_ressource::<abris::Loges>("sante.loges");
         app.init_resource::<FileSante>()
-            .init_resource::<CarteSanitaire>()
             .init_resource::<abris::Loges>()
             .init_resource::<Affectations>()
             .init_resource::<Registre>()
@@ -556,7 +523,6 @@ impl Plugin for SantePlugin {
             .add_message::<Deces>()
             .add_message::<Reaffectation>()
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
-            .add_systems(FixedUpdate, cartographier.in_set(Phase::Perception))
             .add_systems(FixedUpdate, abris::loger.in_set(Phase::Perception))
             .add_systems(FixedUpdate, inscrire.in_set(Phase::Logistique).before(demander))
             .add_systems(
@@ -656,65 +622,6 @@ fn collecter(
     }
 }
 
-/// Recalcule la carte de risque sanitaire, une fois par minute : corps au sol et en tas
-/// (dépôts) dans chaque case de 100 m des tiles actives, puis un léger flou.
-fn cartographier(
-    tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
-    actives: Res<TilesActives>,
-    corps: Res<Corps>,
-    depots: Query<&Depot>,
-    mut carte: ResMut<CarteSanitaire>,
-) {
-    if tick.0 % PERIODE_CARTE != PHASE_CARTE {
-        return;
-    }
-    let Some(r) = catalogue.sante().copied() else { return };
-    let mut tiles: BTreeMap<TileId, Vec<f32>> = BTreeMap::new();
-    let n = CASES_RISQUE * CASES_RISQUE;
-    let rapport = (CASE_RISQUE / CASE_CORPS) as usize;
-    for &t in actives.0.keys() {
-        let mut v = vec![0.0f32; n];
-        if let Some(c) = corps.tiles.get(&t) {
-            for (&k, &nombre) in &c.cases {
-                let (i, j) = (usize::from(k) % CASES_CORPS, usize::from(k) / CASES_CORPS);
-                v[(j / rapport) * CASES_RISQUE + i / rapport] += f32::from(nombre);
-            }
-        }
-        tiles.insert(t, v);
-    }
-    let mut liste: Vec<&Depot> = depots.iter().collect();
-    liste.sort_unstable_by_key(|d| d.numero);
-    for d in liste {
-        let q = d.quantite(r.corps);
-        if q > 0.0
-            && let (Some(v), Some(c)) = (tiles.get_mut(&d.pos.tile), case_risque(d.pos.local))
-        {
-            v[c] += q;
-        }
-    }
-    let f = r.flou;
-    for v in tiles.values_mut() {
-        let brut: Vec<f32> = v.iter().map(|x| x * r.risque_corps).collect();
-        for j in 0..CASES_RISQUE {
-            for i in 0..CASES_RISQUE {
-                let k = j * CASES_RISQUE + i;
-                let mut x = brut[k] * (1.0 - 4.0 * f);
-                for (di, dj) in [(-1i32, 0i32), (1, 0), (0, -1), (0, 1)] {
-                    let (a, b) = (i as i32 + di, j as i32 + dj);
-                    if (0..CASES_RISQUE as i32).contains(&a) && (0..CASES_RISQUE as i32).contains(&b) {
-                        x += f * brut[b as usize * CASES_RISQUE + a as usize];
-                    }
-                }
-                v[k] = x.max(0.0);
-            }
-        }
-    }
-    if carte.tiles != tiles {
-        carte.tiles = tiles;
-    }
-}
-
 /// Ce que les personnes du créneau de ce tick demandent aux dépôts : de quoi compléter leur
 /// inventaire ([`manque`]), équipement contre le froid ; et celles d'entre elles choisies pour
 /// une opération ([`operations`]).
@@ -748,47 +655,44 @@ fn demander(
     }
     let heure = horloge.heure(tick.0);
     let complete = tick.0 % PERIODE_PLEIN < PERIODE;
-    let mut d = |u: &Unite, pos: Pos, ressource: IdRessource, quantite: f32| {
+    let mut demander = |u: &Unite, pos: Pos, ressource: IdRessource, secours: Option<IdRessource>, quantite: f32| {
         if quantite > 0.0 {
-            demandes.write(Demande {
-                demandeur: Demandeur::Unite(u.numero),
-                portee: 0.0,
-                pos,
-                ressource,
-                secours: None,
-                quantite,
-            });
+            let demandeur = Demandeur::Unite(u.numero);
+            demandes.write(Demande { demandeur, portee: 0.0, pos, ressource, secours, quantite });
         }
     };
     let chaud = catalogue.repas_chaud();
     for (u, m, s, dedans) in liste {
         let logee = loges.0.contains_key(&u.numero);
         if let Some(x) = cuisine::commander(&r, chaud, logee, s) {
-            d(u, m.pos, x.ressource, x.quantite);
+            demander(u, m.pos, x.ressource, None, x.quantite);
         }
         if froid_brut(&r, meteo.au_point(m.pos, heure)) > 0.0 {
             if s.equipement & VETEMENTS == 0 {
-                d(u, m.pos, r.vetements, 1.0);
+                demander(u, m.pos, r.vetements, None, 1.0);
             }
             if s.equipement & COUVERTURE == 0 {
-                d(u, m.pos, r.couvertures, 1.0);
+                demander(u, m.pos, r.couvertures, None, 1.0);
             }
             // Sa part du feu, pour une heure.
             if s.chauffe <= tick.0 && (dedans || logee) {
-                d(u, m.pos, r.bois, r.bois_par_heure);
+                demander(u, m.pos, r.bois, None, r.bois_par_heure);
             }
         }
         let operation = affectations.0.get(&u.numero);
         let depot = operation.and_then(Operation::depot);
         let (cout, sang) = operation.map(|x| x.cout(&r)).unwrap_or_default();
-        d(u, depot.unwrap_or(m.pos), r.sang, sang - s.sang);
+        demander(u, depot.unwrap_or(m.pos), r.sang, None, sang - s.sang);
         let vide = Provisions::default();
         let emporte = if complete { plein(catalogue.unite(u.genre)) } else { vide };
         let Some(repas) = catalogue.unite(u.genre).and_then(|t| catalogue.repas(t)) else { continue };
         for (k, (ressource, q)) in manque(&r, s, &emporte, &cout).par_ressource(&r, repas).into_iter().enumerate() {
             // L'opération puise son eau et ses soins au dépôt de l'hôpital.
             let pos = depot.filter(|_| (1..=3).contains(&k)).unwrap_or(m.pos);
-            d(u, pos, ressource, q);
+            // Qui a grand soif ne demande que de quoi boire, et prend l'eau non potable s'il n'y en a pas d'autre.
+            let pressant = ressource == r.eau && operation.is_none() && s.soif > r.seuil_besoins;
+            let (q, secours) = if pressant { (q.min(r.eau_par_prise), Some(r.eau_douteuse)) } else { (q, None) };
+            demander(u, pos, ressource, secours, q);
         }
     }
 }
@@ -1289,6 +1193,13 @@ fn recevoir(c: &Contexte, numero: u32, (repas, logee): (Option<Repas>, bool), s:
         s.chauffe = chauffe_jusqua(r, c.t, bois);
     }
     cuisine::servir(r, (repas, c.catalogue.repas_chaud()), logee, recu, s);
+    // L'eau d'une lance est aussi de l'eau non potable : on n'en boit que si l'on a grand soif.
+    if s.soif > r.seuil_besoins
+        && let Some(eau) = recu(r.eau_douteuse)
+        && boire(r, &mut s.soif, eau, c.alea(numero, 10))
+    {
+        s.malade.get_or_insert(0);
+    }
     let p = &mut s.provisions;
     p.eau += recu(r.eau).unwrap_or(0.0);
     p.medicaments += recu(r.medicaments).unwrap_or(0.0);
@@ -1564,7 +1475,6 @@ crate::etat::format::sauver_struct!(FileSante { pertes, abattus, blesses, eclats
 crate::etat::format::sauver_struct!(UnitePerdue { numero, formation, rang, pos });
 crate::etat::format::sauver_struct!(Eclats { tick, pos, rayon, tirage });
 crate::etat::format::sauver_struct!(CivilsPerdus { pos, nombre });
-crate::etat::format::sauver_struct!(CarteSanitaire { tiles });
 
 impl crate::etat::format::Sauver for Blessure {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
@@ -1655,14 +1565,6 @@ mod tests {
             par_creneau[creneau(n) as usize] += 1;
         }
         assert!(par_creneau.iter().all(|&k| k == 3 * BLOC), "{par_creneau:?}");
-    }
-
-    #[test]
-    fn cases_de_100_m() {
-        assert_eq!(case_risque([-500.0, -500.0]), Some(0));
-        assert_eq!(case_risque([-399.0, -500.0]), Some(1));
-        assert_eq!(case_risque([499.9, 499.9]), Some(99));
-        assert_eq!(case_risque([500.0, 0.0]), None);
     }
 
     #[test]
