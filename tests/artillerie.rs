@@ -31,8 +31,8 @@ use beta1_server::unites::{Feu, Mobile, Ordre, OrdreJoueur, Unite};
 const T: TileId = TileId { ix: 146, iy: 6837 };
 const NORD: TileId = TileId { ix: 146, iy: 6838 };
 
-/// Mod `base` et un mod d'essai : un CAESAR seul, sans zombie.
-fn catalogue() -> Catalogue {
+/// Mod `base` et un mod d'essai : une pièce `piece` seule, sans zombie.
+fn catalogue(piece: &str) -> Catalogue {
     let d = commun::dossier();
     std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
     std::fs::create_dir_all(d.join("essai-artillerie/scenarios")).unwrap();
@@ -55,16 +55,21 @@ zone = "LAMB93"
 x = 146500.0
 y = 6837600.0
 rayon_degage = 0.0
-membres = ["caesar"]
-"#,
+membres = ["PIECE"]
+"#
+        .replace("PIECE", piece),
     )
     .unwrap();
     catalogue::charger(&d, &["base".to_owned(), "essai-artillerie".to_owned()]).unwrap()
 }
 
 fn monde() -> App {
+    monde_de("caesar")
+}
+
+fn monde_de(piece: &str) -> App {
     let p = commun::ouvrir(&[&[T, NORD]]);
-    let m = Monde::new(catalogue(), Some(p), "officiel").unwrap();
+    let m = Monde::new(catalogue(piece), Some(p), "officiel").unwrap();
     let mut a = app::app(m, 2, false);
     app::avancer_de(&mut a, 40);
     a
@@ -72,7 +77,12 @@ fn monde() -> App {
 
 /// Le CAESAR : numéro, position, ordre, état du tir.
 fn caesar(a: &mut App) -> (u32, Pos, Ordre, Feu) {
-    let g = commun::base().id_unite("caesar").unwrap();
+    piece(a, "caesar")
+}
+
+/// La pièce de ce type : numéro, position, ordre, état du tir.
+fn piece(a: &mut App, genre: &str) -> (u32, Pos, Ordre, Feu) {
+    let g = commun::base().id_unite(genre).unwrap();
     let mut q = a.world_mut().query::<(&Unite, &Mobile, &Ordre, &Feu)>();
     q.iter(a.world()).find(|(u, ..)| u.genre == g).map(|(u, m, o, f)| (u.numero, m.pos, *o, f.clone())).unwrap()
 }
@@ -125,6 +135,33 @@ fn mission_de_feu_dans_le_disque_et_munitions_decomptees() {
     // Même partie, mêmes impacts.
     let (encore, ..) = mission(6000.0);
     assert_eq!(impacts, encore);
+}
+
+/// Le mortier du Griffon MEPAC tire où le CAESAR ne peut pas, trop près pour lui ; mais bien moins loin.
+#[test]
+fn le_mortier_tire_a_deux_kilometres_mais_pas_a_neuf() {
+    let mut a = monde_de("griffon-mepac");
+    let (n, p, ..) = piece(&mut a, "griffon-mepac");
+    let ordonner = |a: &mut App, distance: f32, coups: u16, obus: Obus| {
+        let consigne = Consigne::MissionDeFeu { centre: p.offset([distance, 0.0]), rayon: 100, coups, obus };
+        a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![n], consigne });
+        app::avancer_de(a, 2);
+        piece(a, "griffon-mepac").2
+    };
+    assert_eq!(ordonner(&mut a, 9000.0, 2, Obus::Explosif), Ordre::Tenir, "au-delà de sa portée");
+    assert_eq!(ordonner(&mut a, 500.0, 2, Obus::Explosif), Ordre::Tenir, "en deçà");
+    assert!(matches!(ordonner(&mut a, 2000.0, 2, Obus::Explosif), Ordre::MissionDeFeu { .. }));
+    // Mise en batterie (40 s), deux coups à 6 s, 13 s de vol : moins de 90 s.
+    app::avancer_de(&mut a, 1800);
+    let (_, _, ordre, feu) = piece(&mut a, "griffon-mepac");
+    assert_eq!((ordre, feu.armes[0].total, feu.armes[0].munitions[0]), (Ordre::Tenir, 2, 42));
+    assert_eq!(a.world().resource::<Bilan>().explosions, 2);
+    // De nuit, un obus éclairant.
+    assert!(matches!(ordonner(&mut a, 2000.0, 1, Obus::Eclairant), Ordre::MissionDeFeu { .. }));
+    app::avancer_de(&mut a, 1200);
+    let feu = piece(&mut a, "griffon-mepac").3;
+    assert_eq!((feu.armes[0].total, feu.armes[0].munitions[1]), (3, 5));
+    assert_eq!(a.world().resource::<Bilan>().explosions, 2, "il n'explose pas");
 }
 
 #[test]
@@ -185,7 +222,7 @@ fn les_obus_eclairants_brulent_en_descendant() {
 #[test]
 fn fusees_ouvertes_reprises() {
     let (mut a, _) = eclairer(2, DEUX_FUSEES);
-    let mut m = Monde::new(catalogue(), Some(commun::ouvrir(&[&[T, NORD]])), "officiel").unwrap();
+    let mut m = Monde::new(catalogue("caesar"), Some(commun::ouvrir(&[&[T, NORD]])), "officiel").unwrap();
     m.reprise = Some(commun::instantane(&mut a));
     let mut b = app::app(m, 4, false);
     app::verifier(&mut b).unwrap();

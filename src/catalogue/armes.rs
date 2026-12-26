@@ -78,6 +78,7 @@ fn arme(id: &str, a: &objets::Arme, munitions: Vec<MunitionArme>) -> TypeArme {
             mise_en_batterie: t.mise_en_batterie as f32,
         }),
         groupe_min: a.groupe_min,
+        servie: a.servie.as_ref().map(objets::ArmeServie::compiler),
     }
 }
 

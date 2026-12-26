@@ -214,7 +214,7 @@ fn mise_a_l_eau_echouage_et_debarquement() {
     assert_eq!(places, operation());
 }
 
-/// Un PHA porte une compagnie d'infanterie (87 hommes) et des stocks (80 t), un engin de 80
+/// Un PHA porte une compagnie d'infanterie (89 hommes) et des stocks (80 t), un engin de 80
 /// places et 65 t est à son radier.
 const COMPAGNIE: &str = r#"
 [[scenario.navires]]
@@ -278,22 +278,22 @@ fn navette_jusqu_a_vider_le_navire() {
     assert_eq!(etat(&mut a, pha).0, OrdreNavire::Tenir);
     assert!(matches!(etat(&mut a, eda).0, OrdreNavire::Navette(n) if n.etape == EtapeNavette::VersNavire));
 
-    // Premier voyage : le commandement et huit groupes entiers (78 hommes), pas le neuvième.
+    // Premier voyage : le commandement, huit groupes entiers et la mitrailleuse (80 hommes), pas le neuvième groupe.
     attendre(&mut a, 1200, "premier chargement", |a| unites(a).iter().any(|u| u.1 == Some(eda)));
     let u = unites(&mut a);
-    assert_eq!(u.iter().filter(|u| u.1 == Some(eda)).count(), 78);
+    assert_eq!(u.iter().filter(|u| u.1 == Some(eda)).count(), 80);
     // Le navire nourrit ceux qui attendent ; sur l'engin, la soif monte.
     app::avancer_de(&mut a, 40);
     let mut q = a.world_mut().query::<(&ABord, &beta1_server::sante::Sante)>();
     for (b, s) in q.iter(a.world()) {
         assert_eq!((s.faim == 0.0, s.soif == 0.0), (b.vehicule == pha, b.vehicule == pha), "à bord de {}", b.vehicule);
     }
-    assert!(u[78..].iter().all(|u| u.1 == Some(pha)), "le dernier groupe attend");
+    assert!(u[78..87].iter().all(|u| u.1 == Some(pha)), "le dernier groupe attend");
     let bord = navires(&mut a);
     let d = bord[0].1.unwrap().distance(bord[1].1.unwrap());
     assert!(d < 120.0, "bord à bord : {d} m");
 
-    attendre(&mut a, 1200, "premier débarquement", |a| unites(a).iter().filter(|u| u.1.is_none()).count() == 78);
+    attendre(&mut a, 1200, "premier débarquement", |a| unites(a).iter().filter(|u| u.1.is_none()).count() == 80);
     // À terre, sans se marcher dessus ; un instant plus tard, ils suivent leur compagnie.
     let places: Vec<Pos> = unites(&mut a).iter().filter_map(|u| u.2).collect();
     for (k, p) in places.iter().enumerate() {

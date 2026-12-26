@@ -6,6 +6,7 @@ use beta1_common::codec::{Invalid, Reader, Result, Writer};
 use beta1_common::geo::Pos;
 use beta1_common::protocol::Obus;
 
+use super::binomes::Binomes;
 use super::colonne::{Colonne, ProchaineColonne};
 use super::combat::{CoupsEnVol, Feu};
 use super::conduite::SansConducteur;
@@ -40,6 +41,7 @@ pub fn inscrire(app: &mut App) {
         .inscrire_ressource::<Attelages>("unites.attelages")
         .inscrire_ressource::<SansConducteur>("unites.sans_conducteur")
         .inscrire_ressource::<EquipagesMordus>("unites.equipages_mordus")
+        .inscrire_ressource::<Binomes>("unites.binomes")
         .inscrire_ressource::<EnAttente>("unites.itineraires_en_attente")
         .inscrire_ressource::<EnLecture>("unites.buts_en_lecture")
         // Itinéraires en calcul : (unité, but, tick de reprise), relancés pour le même tick.

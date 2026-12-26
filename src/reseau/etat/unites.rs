@@ -37,7 +37,7 @@ use crate::navigation::RouteMer;
 use crate::navires::traversee::Traversee;
 use crate::navires::{Navire, OrdreNavire, but_de_route};
 use crate::sante::Sante;
-use crate::unites::{Attelages, Etape, Feu, Intention, Mobile, Mordue, Ordre, SansConducteur, Trajet, Unite};
+use crate::unites::{Attelages, Binomes, Etape, Feu, Intention, Mobile, Mordue, Ordre, SansConducteur, Trajet, Unite};
 use crate::vehicules::{Avaries, Carburant, Passagers};
 
 /// Unités au sol, numéros croissants, et itinéraires des unités et des navires.
@@ -120,6 +120,7 @@ struct Contexte<'a> {
     avaries: &'a Avaries,
     attelages: &'a Attelages,
     sans_conducteur: &'a SansConducteur,
+    binomes: &'a Binomes,
     /// Les avaries, les attelages ou les conducteurs ont changé depuis le passage précédent.
     vehicules_changes: bool,
     tick: u64,
@@ -140,7 +141,7 @@ impl Contexte<'_> {
 pub(super) fn voir_unites(
     tick: Res<Tick>,
     (catalogue, avaries): (Res<Catalogue>, Res<Avaries>),
-    (attelages, sans_conducteur): (Res<Attelages>, Res<SansConducteur>),
+    (attelages, sans_conducteur, binomes): (Res<Attelages>, Res<SansConducteur>, Res<Binomes>),
     unites: Query<(
         &Unite,
         Ref<Mobile>,
@@ -162,6 +163,7 @@ pub(super) fn voir_unites(
         avaries: &avaries,
         attelages: &attelages,
         sans_conducteur: &sans_conducteur,
+        binomes: &binomes,
         vehicules_changes: avaries.is_changed() || attelages.is_changed() || sans_conducteur.is_changed(),
         tick: tick.0,
     };
@@ -292,6 +294,7 @@ fn revoir(
         // coup et d'une personne à chaque seconde (faim, soif, fatigue) : seul ce que la vue en
         // montre est revu.
         let mut w = v;
+        w.secondee = c.binomes.0.contains_key(&u.numero);
         if feu.as_ref().is_some_and(|x| x.is_changed()) || v.drapeaux & U_TIRE != 0 {
             w = avec_tir(w, c.catalogue, c.tick, u, feu.as_deref());
         }
@@ -418,6 +421,7 @@ fn unite_vue(c: &Contexte, x: &Lecture, but: Option<Pos>) -> UniteVue {
         but,
         vehicule,
         munitions,
+        secondee: c.binomes.0.contains_key(&u.numero),
         tourelle,
         sante: x.sante.map(|s| s.vue(&crate::sante::plein(catalogue.unite(u.genre)))),
     }
@@ -444,6 +448,7 @@ pub fn vue_complete(world: &mut World, cache: &mut Cache) -> (Vec<UniteVue>, Iti
         avaries: world.resource::<Avaries>(),
         attelages: world.resource::<Attelages>(),
         sans_conducteur: world.resource::<SansConducteur>(),
+        binomes: world.resource::<Binomes>(),
         vehicules_changes: true,
         tick: world.resource::<Tick>().0,
     };

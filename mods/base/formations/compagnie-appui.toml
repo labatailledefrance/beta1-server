@@ -1,12 +1,13 @@
 #:schema ../../../schema/objet.schema.json
-# Compagnie d'appui (D-01) : 14 hommes, 5 véhicules.
-# Appui du régiment d'infanterie : mortiers de 120 mm et tireurs d'élite.
+# Compagnie d'appui (D-01) : 18 hommes, 5 véhicules.
+# Appui du régiment d'infanterie : mortiers de 120 mm, tireurs d'élite et mitrailleuses.
 [formation]
 echelon = "compagnie"
 membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier"]
 subordonnees = [
   { formation = "section-mortiers" },
   { formation = "groupe-tireurs-elite", nombre = 2 },
+  { formation = "equipe-mitrailleuse", nombre = 2 },
 ]
 ecart = 120.0
 numerotee = false

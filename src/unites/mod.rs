@@ -85,6 +85,7 @@
 //! désactivation viendra avec la sauvegarde des tiles).
 
 mod abri;
+mod binomes;
 pub mod colonne;
 pub mod combat;
 pub mod conduite;
@@ -130,6 +131,7 @@ use crate::rampe::Rampe;
 use crate::tiles::terrain::{P_EAU, a_pied, case};
 use crate::tiles::{ActiverTile, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives};
 use beta1_common::catalogue::MAX_MUNITIONS_ARME as MAX_MUNITIONS;
+pub use binomes::Binomes;
 pub use colonne::{Colonne, Gabarit, ProchaineColonne};
 pub use combat::{Abattu, CoupsEnVol, Feu, TirEffectue, Tirs};
 pub use conduite::SansConducteur;
@@ -597,6 +599,7 @@ impl Plugin for UnitesPlugin {
             .init_resource::<Attelages>()
             .init_resource::<SansConducteur>()
             .init_resource::<EquipagesMordus>()
+            .init_resource::<Binomes>()
             .add_message::<OrdreJoueur>()
             .add_message::<traitement::CorpsApportes>()
             .add_systems(FixedUpdate, relever_marches.in_set(crate::commandement::parcours::Releve))
@@ -671,7 +674,7 @@ impl Plugin for UnitesPlugin {
             .init_resource::<combat::CoupsEnVol>()
             .add_systems(
                 FixedUpdate,
-                (combat::tirer, combat::tirer_dedans, combat::tirer_indirect, combat::arriver)
+                (binomes::former, combat::tirer, combat::tirer_dedans, combat::tirer_indirect, combat::arriver)
                     .chain()
                     .in_set(Phase::Combat)
                     .in_set(Tirs),

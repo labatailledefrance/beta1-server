@@ -21,6 +21,12 @@ portee_bruit = 2000.0
 groupe_min = 5
 modele = "poste-akeron-mp"
 
+# Servi en équipe : un second porte et met en place le missile suivant (D-02) ; hypothèse.
+[arme.servie]
+portee = 6.0
+rechargement_seul = 2.0
+precision_seul = 1.0
+
 [[arme.munitions]]
 ressource = "akeron-mp"
 vitesse = 150.0  # missile, vitesse moyenne de vol, à vérifier
