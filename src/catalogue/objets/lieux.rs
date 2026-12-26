@@ -5,8 +5,8 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use beta1_common::catalogue::{
-    Arrivages as ArrivagesCompiles, Escale as EscaleCompilee, Groupes as GroupesCompiles, IdRecette, IdRegiment,
-    IdRessource, IdUnite, Redemarrage as RedemarrageCompile, TypeLieu,
+    Arrivages as ArrivagesCompiles, Bassin, Escale as EscaleCompilee, Groupes as GroupesCompiles, IdRecette,
+    IdRegiment, IdRessource, IdUnite, Redemarrage as RedemarrageCompile, TypeLieu,
 };
 use beta1_common::lieux::CATEGORIES;
 
@@ -82,6 +82,24 @@ pub struct Escale {
     /// Unités, à pied ou véhicules, qui montent à bord ou en descendent (par minute).
     #[schemars(range(min = 1.0, max = 1200.0))]
     pub passages: f64,
+    /// Les navires que ses quais reçoivent ; les autres restent au mouillage. Absent : tous y accostent.
+    #[serde(default)]
+    pub quais: Option<QuaisDePort>,
+}
+
+/// Quais d'un port : `debit` et `passages` y sont ceux d'un navire à quai.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct QuaisDePort {
+    /// Longueur du plus grand navire qui y accoste (m).
+    #[schemars(range(min = 5.0, max = 500.0))]
+    pub longueur: f64,
+    /// Tirant d'eau qu'ils admettent à la plus basse mer (m) ; plus, la marée le donne à ses heures.
+    #[schemars(range(min = 0.0, max = 30.0))]
+    pub tirant_eau: f64,
+    /// Part du débit et des passages qui reste au mouillage, avec les chalands et les canots du port.
+    #[schemars(range(min = 0.01, max = 1.0))]
+    pub chalands: f64,
 }
 
 /// Redémarrage d'une centrale : le carburant de ses groupes de secours, pris aux dépôts de son emprise tant
@@ -161,6 +179,14 @@ impl Lieu {
             borne("escale.portee", e.portee, 100.0, 20_000.0, erreurs);
             borne("escale.debit", e.debit, 1.0, 10_000.0, erreurs);
             borne("escale.passages", e.passages, 1.0, 1200.0, erreurs);
+            if let Some(q) = &e.quais {
+                borne("escale.quais.longueur", q.longueur, 5.0, 500.0, erreurs);
+                borne("escale.quais.tirant_eau", q.tirant_eau, 0.0, 30.0, erreurs);
+                borne("escale.quais.chalands", q.chalands, 0.01, 1.0, erreurs);
+                if self.categorie == GARES {
+                    erreurs.push("escale.quais : pour un port, pas pour une gare".into());
+                }
+            }
         }
         if let Some(a) = &self.atelier {
             a.verifier(erreurs);
@@ -206,6 +232,11 @@ impl Lieu {
                 debit: (x.debit / 3.6) as f32,
                 passages: x.passages as f32,
                 rail: self.categorie == GARES,
+                bassin: x.quais.as_ref().map(|q| Bassin {
+                    longueur: q.longueur as f32,
+                    tirant: q.tirant_eau as f32,
+                    chalands: q.chalands as f32,
+                }),
             }),
             atelier: self.atelier.as_ref().map(AtelierBati::compiler),
             entretien: self.entretien,

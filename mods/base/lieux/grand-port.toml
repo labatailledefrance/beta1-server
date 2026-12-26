@@ -11,10 +11,15 @@ rayon = 1000.0
 garnison = 100
 regiments = ["gtm-519", "gtm-520", "gtm-521"]
 
-# Un navire mouille devant le port, ses embarcations et les chalands du port font la navette. Débit d'un port équipé :
-# hypothèse (D-06).
+# Débit et passages d'un navire à quai (hypothèses, D-06).
 [lieu.escale]
 portee = 3000.0
 debit = 360.0
-# Unités par minute, avec les chalands et les canots du port (hypothèse, D-06).
+# Unités par minute.
 passages = 60.0
+
+# Des bassins profonds : tout navire y vient à quai, à toute heure (hypothèses, D-06).
+[lieu.escale.quais]
+longueur = 350.0
+tirant_eau = 12.0
+chalands = 0.25

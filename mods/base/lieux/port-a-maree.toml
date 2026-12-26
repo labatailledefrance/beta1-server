@@ -1,0 +1,27 @@
+#:schema ../../../schema/objet.schema.json
+# Port de commerce au fond d'un estuaire ou d'un bassin (LOCATIONS, ports) : équipé comme un grand port, mais un navire
+# de fort tirant d'eau n'y vient à quai qu'à marée haute. Reconnu à son nom.
+[lieu]
+categorie = "ports"
+noms = [
+  "port de commerce de pontrieux", "port de commerce de redon", "port de commerce de rochefort",
+  "port de commerce de tonnay-charente", "port de commerce de vannes", "port de commerce-parc du golfe",
+  "terminal croisière du port de honfleur", "terminal d'hérouville", "terminal portuaire d'ambès",
+  "terminal portuaire de blaye", "terminal transmanche de caen-ouistreham",
+]
+rayon = 1000.0
+garnison = 100
+regiments = ["gtm-519", "gtm-520", "gtm-521"]
+
+# Débit et passages d'un navire à quai : la moitié de ceux d'un grand port (hypothèses, D-06).
+[lieu.escale]
+portee = 3000.0
+debit = 180.0
+# Unités par minute.
+passages = 30.0
+
+# Hypothèses (D-06).
+[lieu.escale.quais]
+longueur = 200.0
+tirant_eau = 5.0
+chalands = 0.25

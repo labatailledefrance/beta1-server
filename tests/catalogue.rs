@@ -832,7 +832,11 @@ fn types_de_lieux() {
         ("ports", "Port de Commerce de Brest", Some("grand-port")),
         ("ports", "Port Navalo", Some("port")),
         ("ports", "", Some("port")),
-        ("ports", "Grand Port Maritime de Guyane", Some("port-d-importation")),
+        ("ports", "Grand Port Maritime de Guyane", Some("port-de-guyane")),
+        ("ports", "Port de Jarry", Some("port-d-importation")),
+        ("ports", "Port de Commerce de Rochefort", Some("port-a-maree")),
+        ("ports", "Terminal Transmanche de Caen-Ouistreham", Some("port-a-maree")),
+        ("ports", "Port de Commerce de Kergroise", Some("grand-port")),
         ("raffineries", "Raffinerie de Donges", Some("raffinage")),
         ("raffineries", "Dépôt pétrolier de Brest", Some("raffinerie")),
         ("armement", "Eurenco Sorgues", Some("usine-explosifs")),
@@ -866,6 +870,22 @@ fn types_de_lieux() {
         ),
         (lieu("gares", "[lieu.escale]\nportee = 3000.0\ndebit = 0.0\npassages = 60.0"), "escale.debit"),
         (lieu("gares", "[lieu.escale]\nportee = 3000.0\ndebit = 360.0\npassages = 0.0"), "escale.passages"),
+        (
+            lieu(
+                "gares",
+                "[lieu.escale]\nportee = 3000.0\ndebit = 360.0\npassages = 60.0\n\
+                 quais = { longueur = 90.0, tirant_eau = 3.0, chalands = 2.0 }",
+            ),
+            "escale.quais.chalands",
+        ),
+        (
+            lieu(
+                "gares",
+                "[lieu.escale]\nportee = 3000.0\ndebit = 360.0\npassages = 60.0\n\
+                 quais = { longueur = 90.0, tirant_eau = 3.0, chalands = 0.5 }",
+            ),
+            "escale.quais : pour un port",
+        ),
     ] {
         let d = dossier();
         std::os::unix::fs::symlink(mods_du_depot().join("base"), d.join("base")).unwrap();

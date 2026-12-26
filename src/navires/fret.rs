@@ -19,7 +19,6 @@ use crate::app::{Phase, Tick, secondes};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::fret::{Contenant, PERIODE, Voyage, au_lieu, oter, recus, remplir};
-use crate::lieux::Lieux;
 use crate::logistique::{Demande, Depot, DepotsPrets, Livraison, Service, StocksDeLieu, ajouter};
 use crate::navigation::RouteMer;
 use crate::navigation::escales::Escales;
@@ -98,7 +97,7 @@ pub fn conduire(
         liste.iter().filter_map(|(n, nage, ..)| Some((n.numero, nage.as_ref()?.pos))).collect();
     for (n, nage, ordre, (traversee, route, soutes), cale, fret) in &mut liste {
         let (Some(mut v), Some(t)) = (fret.0.clone(), catalogue.navire(n.genre)) else { continue };
-        let Some((port, (_, escale))) = v.lieu(&escales.tenue.lieux).and_then(|k| Some((k, escales.escale(k)?))) else {
+        let Some(port) = v.lieu(&escales.tenue.lieux).filter(|&k| escales.escale(k).is_some()) else {
             info!("navire {} : ce lieu n'est pas un port", n.numero);
             fret.0 = None;
             continue;
@@ -130,7 +129,8 @@ pub fn conduire(
             }
         } else {
             let decharge = v.decharge;
-            let (suite, stocks) = au_lieu(&catalogue, v, (escales.tenue.tenu(port), escale.debit), &cale.stocks);
+            let port_tenu = (escales.tenue.tenu(port), escales.debit(port, t));
+            let (suite, stocks) = au_lieu(&catalogue, v, port_tenu, &cale.stocks);
             if !stocks.is_empty() {
                 oter(&mut cale.stocks, &stocks);
                 depots.write(StocksDeLieu { lieu: port, stocks });
@@ -148,7 +148,7 @@ pub fn conduire(
 /// Les navires au port de chargement demandent de quoi remplir leurs cales ; plein, ou le port vidé, un navire
 /// passe à la suite.
 pub(super) fn charger(
-    (tick, catalogue, lieux): (Res<Tick>, Res<Catalogue>, Res<Lieux>),
+    (tick, catalogue, escales): (Res<Tick>, Res<Catalogue>, Escales),
     mut navires: Query<(&Navire, &Cale, &mut LiaisonFret), With<Nage>>,
     depots: Query<&Depot>,
     mut demandes: MessageWriter<Demande>,
@@ -159,8 +159,10 @@ pub(super) fn charger(
     for (n, cale, mut fret) in &mut navires {
         let Some(v) = fret.0.as_ref().filter(|v| v.a_charger()) else { continue };
         let Some(t) = catalogue.navire(n.genre) else { continue };
-        let c = Contenant { numero: n.numero, lots: &cale.stocks, charge: t.charge };
-        match remplir((&catalogue, &lieux), depots.iter(), v, c) {
+        let lieux = &escales.tenue.lieux;
+        let debit = v.lieu(lieux).map_or(0.0, |port| escales.debit(port, t));
+        let c = Contenant { numero: n.numero, lots: &cale.stocks, charge: t.charge, debit };
+        match remplir((&catalogue, lieux), depots.iter(), v, c) {
             Ok(siennes) => {
                 demandes.write_batch(siennes);
             }

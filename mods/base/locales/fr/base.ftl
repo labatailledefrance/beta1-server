@@ -438,6 +438,8 @@ lieu-usine-missiles = Usine de missiles
 lieu-usine-blindes = Usine de blindés
 lieu-usine-pieces = Usine de pièces
 lieu-port-d-importation = Grand port d'importation
+lieu-port-de-guyane = Grand port d'importation
+lieu-port-a-maree = Port à marée
 
 # Production (A-09) : ce qu'un site fabrique
 recette-raffinage = Carburants

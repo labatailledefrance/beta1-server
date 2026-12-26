@@ -77,8 +77,8 @@ pub(super) fn conduire(
             continue;
         };
         let suite = if r.gare == Some(gare) && **ordre == OrdreTrain::Tenir {
-            let debit = lieux.genre(&catalogue, gare).and_then(|t| t.escale).map_or(0.0, |e| e.debit);
-            let (suite, laisses) = au_lieu(&catalogue, v, (gares.tenue.tenu(gare), debit), &wagons.stocks);
+            let gare_tenue = (gares.tenue.tenu(gare), debit(&catalogue, lieux, gare));
+            let (suite, laisses) = au_lieu(&catalogue, v, gare_tenue, &wagons.stocks);
             if !laisses.is_empty() {
                 oter(&mut wagons.stocks, &laisses);
                 depots.write(StocksDeLieu { lieu: gare, stocks: laisses });
@@ -92,6 +92,11 @@ pub(super) fn conduire(
             wagons.voyage = suite;
         }
     }
+}
+
+/// Fret que les manutentionnaires de cette gare chargent ou déchargent (kg/s).
+fn debit(catalogue: &Catalogue, lieux: &Lieux, gare: u32) -> f32 {
+    lieux.genre(catalogue, gare).and_then(|t| t.escale).map_or(0.0, |e| e.debit)
 }
 
 /// Les trains à la gare de chargement demandent de quoi remplir leurs wagons ; plein, ou la gare vidée, un train passe
@@ -108,7 +113,8 @@ fn charger(
     for (n, mut wagons) in &mut trains {
         let Some(v) = wagons.voyage.as_ref().filter(|v| v.a_charger()) else { continue };
         let Some(t) = catalogue.train(n.genre) else { continue };
-        let c = Contenant { numero: n.numero, lots: &wagons.stocks, charge: t.charge };
+        let debit = v.lieu(&lieux).map_or(0.0, |gare| debit(&catalogue, &lieux, gare));
+        let c = Contenant { numero: n.numero, lots: &wagons.stocks, charge: t.charge, debit };
         match remplir((&catalogue, &lieux), depots.iter(), v, c) {
             Ok(siennes) => {
                 demandes.write_batch(siennes);

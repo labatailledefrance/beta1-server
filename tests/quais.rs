@@ -1,11 +1,15 @@
 //! Quais (A-18, D-03) : dans un port tenu, des unités montent à bord d'un navire, véhicules compris avec ceux qu'ils
 //! portent, dans la limite de ses places et au débit du port, et en descendent ; en outre-mer, les blessés de guerre
-//! sont rapatriés ; un hôpital de bord opère ; déterminisme et reprise.
+//! sont rapatriés ; un hôpital de bord opère ; un navire trop profond attend la marée ; déterminisme et reprise.
 
 mod commun;
 
+use std::sync::Arc;
+
+use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 
+use beta1_common::catalogue::TypeNavire;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, GenreAction, GenreAlerte};
 use beta1_server::actions::ActionsEnCours;
@@ -14,18 +18,20 @@ use beta1_server::catalogue::Catalogue;
 use beta1_server::corps::Corps;
 use beta1_server::determinisme::StateHash;
 use beta1_server::meteo::Horloge;
+use beta1_server::navigation::escales::Escales;
 use beta1_server::navires::{Navire, OrdreNavire};
 use beta1_server::quais::Quais;
 use beta1_server::sante::{Blesse, Blessure, Sante};
-use beta1_server::tiles::Donnees;
+use beta1_server::tiles::{Donnees, Publication};
 use beta1_server::unites::{ABord, Mobile, OrdreJoueur, Unite};
 
 const T: TileId = TileId { ix: 146, iy: 6837 };
 /// Le port, sur la côte de la tile d'essai ; un ferry est mouillé au large, à un kilomètre et demi.
 const PORT: Pos = Pos { tile: T, local: [0.0, -450.0] };
 
-/// Une unité par seconde ; le même port, avec sa garnison ou comme en outre-mer.
-const PORTS: [(&str, &str); 2] = [
+/// Une unité par seconde ; le même port, avec sa garnison ou comme en outre-mer ; un troisième, aux quais courts et peu
+/// profonds.
+const PORTS: [(&str, &str); 3] = [
     (
         "lieux/port.toml",
         "[lieu]\ncategorie = \"ports\"\nrayon = 400.0\ngarnison = 10\n\
@@ -35,6 +41,12 @@ const PORTS: [(&str, &str); 2] = [
         "lieux/port-d-importation.toml",
         "[lieu]\ncategorie = \"ports\"\nnoms = [\"port libre\"]\nrayon = 400.0\ngarnison = 1\n\
          [lieu.escale]\nportee = 3000.0\ndebit = 360.0\npassages = 60.0\n",
+    ),
+    (
+        "lieux/grand-port.toml",
+        "[lieu]\ncategorie = \"ports\"\nnoms = [\"port à marée\"]\nrayon = 400.0\ngarnison = 1\n\
+         [lieu.escale]\nportee = 3000.0\ndebit = 360.0\npassages = 60.0\n\
+         [lieu.escale.quais]\nlongueur = 120.0\ntirant_eau = 4.0\nchalands = 0.5\n",
     ),
 ];
 /// Cinq places à pied, une de véhicule, un lit.
@@ -227,6 +239,38 @@ fn rapatrier_et_operer_a_bord() {
     ordonner(&mut a, vec![n], Consigne::Debarquer);
     jusqu_a(&mut a, "à terre", |a| ferry(a).1 == OrdreNavire::Tenir && au_sol(a, &tous).len() == 1);
     assert_eq!(a_bord(&mut a, n), [tous[2]], "l'opéré garde son lit");
+}
+
+/// Un navire trop profond pour un port n'y a que les chalands à basse mer, et tout le port quand la marée est montée ;
+/// trop long, il n'est jamais à quai.
+#[test]
+fn a_quai_quand_la_maree_est_montee() {
+    let d = commun::ouvrir(&[&[T]]).racine.clone();
+    commun::ecrire_lieux(&d, "ports", &[("Port à marée", PORT)]);
+    commun::marees_cote(&d, &[(T, 3000)]);
+    let publication = Arc::new(Publication::ouvrir(&d, 1).unwrap());
+    let depart = Horloge::default().depart;
+    let extremes = publication.marees.as_ref().unwrap().extremes(T, depart, depart + 13 * 3_600_000);
+    let basse_mer = extremes.into_iter().find(|e| !e.2).unwrap().0;
+    let mut a = app::app(Monde::new(catalogue(&[]), Some(publication), "officiel").unwrap(), 4, false);
+    commun::sans_garnison(&mut a, "grand-port");
+    app::avancer_de(&mut a, secondes(5));
+    let (n, _) = ferry(&mut a);
+    // Passages par minute, puis débits (kg/s) pour lui et pour un navire plus long que les quais.
+    let mut a_l_heure = |heure: i64| {
+        a.world_mut().resource_mut::<Horloge>().depart = heure;
+        app::avancer_de(&mut a, secondes(2));
+        let debits = |e: Escales, c: Res<Catalogue>| {
+            let port = e.ports().next().unwrap().0;
+            let t = c.navires().iter().find(|t| t.id == "essai-quais-ferry").unwrap();
+            [e.debit(port, t), e.debit(port, &TypeNavire { longueur: 130.0, ..t.clone() })]
+        };
+        let debits = a.world_mut().run_system_once(debits).unwrap();
+        (a.world().resource::<Quais>().a_quai[&n].passages, debits)
+    };
+    assert_eq!(a_l_heure(basse_mer), (30.0, [50.0, 50.0]));
+    assert_eq!(a_l_heure(basse_mer + 3 * 3_600_000), (60.0, [100.0, 50.0]));
+    assert_eq!(a_l_heure(basse_mer + 12 * 3_600_000), (30.0, [50.0, 50.0]), "la mer est redescendue");
 }
 
 /// Même hash à 1 et 16 threads, et après la reprise d'un instantané pris pendant l'embarquement.

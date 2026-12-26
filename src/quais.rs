@@ -2,7 +2,8 @@
 //! (A-18, D-03).
 //!
 //! Ce qui porte du monde et s'arrête là l'annonce chaque seconde ([`Arret`]) ; s'il est à portée d'un lieu tenu, il
-//! y a son **quai** ([`Quais`]). Une unité à qui on ordonne d'embarquer va au lieu ; dans son emprise, elle demande à
+//! y a son **quai** ([`Quais`]), ou les chalands du port s'il est trop grand pour ses bassins à cette heure
+//! ([`Escales::part`]). Une unité à qui on ordonne d'embarquer va au lieu ; dans son emprise, elle demande à
 //! monter ([`DemandeEmbarquement`]), et il en passe tant par minute, à pied ou véhicules, tant que le bord a de la
 //! place. Un véhicule monte avec ceux qu'il porte. L'ordre Débarquer fait l'inverse, jusqu'au dernier
 //! ([`TousATerre`]).
@@ -17,7 +18,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::IdUnite;
+use beta1_common::catalogue::{IdNavire, IdUnite};
 use beta1_common::geo::Pos;
 use beta1_common::tile::sections::GRID;
 
@@ -49,6 +50,8 @@ pub struct Arret {
     pub pos: Pos,
     /// Le lieu où il est ; `None` : le port tenu le plus proche, à portée.
     pub lieu: Option<u32>,
+    /// Son type, si c'est un navire : tous les bassins ne le reçoivent pas.
+    pub navire: Option<IdNavire>,
     /// Ses places : à pied, véhicules.
     pub places: (u16, u16),
     /// Il a l'ordre de mettre à terre tous ceux qu'il porte.
@@ -87,7 +90,7 @@ pub struct Quai {
     pub centre: Pos,
     /// Rayon de son emprise (m) : dedans, une unité peut monter à bord.
     pub rayon: f32,
-    /// Unités qui montent ou descendent par minute.
+    /// Unités qui montent ou descendent par minute, à cette heure.
     pub passages: f32,
     /// En outre-mer : les blessés de guerre y restent.
     pub outre_mer: bool,
@@ -199,10 +202,10 @@ fn accoster(
                     ports().min_by(|x, y| a.pos.distance(x.1).total_cmp(&a.pos.distance(y.1)).then(x.0.cmp(&y.0)))?
                 }
             };
-            let (rayon, passages) = lieux.genre(&catalogue, lieu).and_then(|t| Some((t.rayon, t.escale?.passages)))?;
+            let rayon = lieux.genre(&catalogue, lieu)?.rayon;
             let outre_mer = lieux.exigee(lieu) == 0;
             let (pos, places, debarque) = (a.pos, a.places, a.debarque);
-            Some(Quai { lieu, centre, rayon, passages, outre_mer, terre: None, pos, places, debarque })
+            Some(Quai { lieu, centre, rayon, passages: 0.0, outre_mer, terre: None, pos, places, debarque })
         };
         let Some(q) = garde.or_else(nouveau) else {
             if a.debarque {
@@ -215,7 +218,11 @@ fn accoster(
         if terre.is_none() || a.debarque {
             attendues.insert(terre.map_or(q.centre.tile, |p| p.tile));
         }
-        a_quai.insert(a.contenant, Quai { terre, pos: a.pos, debarque: a.debarque, ..q });
+        // La marée monte et descend sous un navire à quai.
+        let part = a.navire.and_then(|g| catalogue.navire(g)).map_or(1.0, |t| escales.part(q.lieu, t));
+        let escale = lieux.genre(&catalogue, q.lieu).and_then(|t| t.escale);
+        let passages = escale.map_or(0.0, |e| e.passages) * part;
+        a_quai.insert(a.contenant, Quai { terre, passages, pos: a.pos, debarque: a.debarque, ..q });
     }
     activer.write_batch(attendues.into_iter().map(ActiverTile));
     if quais.a_quai != a_quai {

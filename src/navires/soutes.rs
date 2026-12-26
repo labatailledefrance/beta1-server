@@ -201,11 +201,11 @@ pub fn ravitailler(
         let numero = n.numero;
         let arrete = nage.as_ref().is_some_and(|x| x.vitesse == 0.0);
         let port = escales.ports().find(|&(k, _)| arrete && escales.y_est(k, m.pos) && escales.tenue.tenu(k));
-        let Some((k, (pos, escale))) = port.and_then(|(k, _)| Some((k, escales.escale(k)?))) else { continue };
+        let Some(((k, pos), t)) = port.zip(catalogue.navire(n.genre)) else { continue };
         let portee = escales.tenue.lieux.genre(&catalogue, k).map_or(0.0, |t| t.rayon);
         let la = disponibles(depots.iter(), pos, portee);
         let la = |r: IdRessource| la.get(&r).copied().unwrap_or(0.0);
-        let pris = une_part(&catalogue, &mut m.lots, la, par_periode(escale.debit));
+        let pris = une_part(&catalogue, &mut m.lots, la, par_periode(escales.debit(k, t)));
         let demandeur = Demandeur::Soutes(numero);
         let demande = |(ressource, quantite)| Demande { demandeur, pos, ressource, secours: None, quantite, portee };
         demandes.write_batch(pris.into_iter().map(demande));
