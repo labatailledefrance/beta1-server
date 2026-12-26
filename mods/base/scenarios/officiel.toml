@@ -1126,7 +1126,7 @@ type = "pha-mistral"
 cap = 90.0
 nom = "mistral"
 nom_affiche = "Mistral"
-aviation = { "f-34" = 200000.0, "cartouche-7-62x51" = 100000.0, "obus-30x113" = 18000.0, "roquettes-68" = 880.0, "hellfire" = 32.0 }
+aviation = { "f-34" = 200000.0, "cartouche-7-62x51" = 100000.0, "obus-30x113" = 18000.0, "roquettes-68" = 880.0, "hellfire" = 32.0, "pieces-detachees" = 4000.0, "lubrifiants-et-liquides-techniques" = 800.0 }
 
 [[scenario.navires]]
 zone = "LAMB93"
@@ -1161,7 +1161,7 @@ type = "pha-mistral"
 cap = 90.0
 nom = "tonnerre"
 nom_affiche = "Tonnerre"
-aviation = { "f-34" = 200000.0, "cartouche-7-62x51" = 100000.0, "obus-30x113" = 18000.0, "roquettes-68" = 880.0 }
+aviation = { "f-34" = 200000.0, "cartouche-7-62x51" = 100000.0, "obus-30x113" = 18000.0, "roquettes-68" = 880.0, "pieces-detachees" = 4000.0, "lubrifiants-et-liquides-techniques" = 800.0 }
 
 [[scenario.navires]]
 zone = "LAMB93"
@@ -1196,7 +1196,7 @@ type = "pha-mistral"
 cap = 90.0
 nom = "dixmude"
 nom_affiche = "Dixmude"
-aviation = { "f-34" = 200000.0, "cartouche-7-62x51" = 100000.0, "obus-30x113" = 18000.0, "roquettes-68" = 880.0 }
+aviation = { "f-34" = 200000.0, "cartouche-7-62x51" = 100000.0, "obus-30x113" = 18000.0, "roquettes-68" = 880.0, "pieces-detachees" = 4000.0, "lubrifiants-et-liquides-techniques" = 800.0 }
 
 [[scenario.navires]]
 zone = "LAMB93"
@@ -1356,7 +1356,7 @@ y = 6825000.0
 type = "charles-de-gaulle"
 cap = 90.0
 nom = "charles-de-gaulle"
-aviation = { "f-44" = 3000000.0, "aasm-hammer" = 120.0, "aasm-hammer-incendiaire" = 120.0, "asmp-a" = 50.0 }
+aviation = { "f-44" = 3000000.0, "aasm-hammer" = 120.0, "aasm-hammer-incendiaire" = 120.0, "asmp-a" = 50.0, "pieces-detachees" = 12000.0, "lubrifiants-et-liquides-techniques" = 2000.0 }
 
 [[scenario.navires]]
 zone = "LAMB93"
@@ -1366,7 +1366,7 @@ type = "brf"
 cap = 90.0
 nom = "jacques-chevallier"
 nom_affiche = "Jacques Chevallier"
-aviation = { "f-34" = 30000.0, "f-44" = 30000.0, "cartouche-7-62x51" = 10000.0, "roquettes-68" = 140.0 }
+aviation = { "f-34" = 30000.0, "f-44" = 30000.0, "cartouche-7-62x51" = 10000.0, "roquettes-68" = 140.0, "pieces-detachees" = 500.0, "lubrifiants-et-liquides-techniques" = 100.0 }
 stocks = { "f-76" = 9000000.0, "f-44" = 2000000.0, "f-34" = 1000000.0, "obus-76" = 3000.0, "obus-20" = 20000.0, "cartouche-12-7x99" = 100000.0, "cartouche-7-62x51" = 200000.0, "aasm-hammer" = 120.0, "aasm-hammer-incendiaire" = 60.0 }
 
 [[scenario.navires]]
@@ -1377,7 +1377,7 @@ type = "fremm"
 cap = 90.0
 nom = "normandie"
 nom_affiche = "Normandie"
-aviation = { "f-34" = 30000.0, "f-44" = 30000.0, "cartouche-7-62x51" = 10000.0, "roquettes-68" = 140.0 }
+aviation = { "f-34" = 30000.0, "f-44" = 30000.0, "cartouche-7-62x51" = 10000.0, "roquettes-68" = 140.0, "pieces-detachees" = 500.0, "lubrifiants-et-liquides-techniques" = 100.0 }
 
 [[scenario.navires]]
 zone = "LAMB93"
@@ -1387,7 +1387,7 @@ type = "fdi"
 cap = 90.0
 nom = "amiral-ronarch"
 nom_affiche = "Amiral Ronarc'h"
-aviation = { "f-34" = 30000.0, "f-44" = 30000.0, "cartouche-7-62x51" = 10000.0, "roquettes-68" = 140.0 }
+aviation = { "f-34" = 30000.0, "f-44" = 30000.0, "cartouche-7-62x51" = 10000.0, "roquettes-68" = 140.0, "pieces-detachees" = 500.0, "lubrifiants-et-liquides-techniques" = 100.0 }
 
 # Flotte de transport : navires civils réquisitionnés, noms de provinces pour les ferries, de
 # rivières pour les rouliers.
@@ -2266,7 +2266,7 @@ type = "roulier"
 cap = 90.0
 nom = "allier"
 nom_affiche = "Allier"
-stocks = { "f-34" = 900000.0, "rations-de-combat" = 200000.0, "vivres-frais-et-en-vrac" = 300000.0, "eau-potable" = 300000.0, "materiel-medical" = 20000.0, "medicaments" = 5000.0, "sang-et-produits-sanguins" = 500.0, "vetements-chauds" = 15000.0, "couvertures" = 15000.0, "batteries-et-piles" = 5000.0, "pieces-detachees" = 20000.0, "lubrifiants-et-liquides-techniques" = 2000.0 }
+stocks = { "f-34" = 900000.0, "rations-de-combat" = 200000.0, "vivres-frais-et-en-vrac" = 300000.0, "eau-potable" = 300000.0, "materiel-medical" = 20000.0, "medicaments" = 5000.0, "sang-et-produits-sanguins" = 500.0, "vetements-chauds" = 15000.0, "couvertures" = 15000.0, "batteries-et-piles" = 5000.0, "pieces-detachees" = 20000.0, "lubrifiants-et-liquides-techniques" = 2000.0, "pneus" = 400.0, "chenilles" = 40.0 }
 
 # Ravitaillement : matériaux du génie. Débarqué par navette une fois pris ce qu'il y a d'unités à bord.
 [[scenario.navires]]
@@ -2396,7 +2396,7 @@ zone = "LAMB93"
 x = 104753.3
 y = 6848569.9
 rayon = 100.0
-stocks = { "f-34" = 600000.0, "rations-de-combat" = 100000.0, "eau-potable" = 200000.0, "eau-non-potable" = 60000.0, "cartouche-5-56x45" = 2000000.0, "cartouche-7-62x51" = 1500000.0, "cartouche-12-7x99" = 200000.0, "grenades-a-fragmentation" = 20000.0, "obus-25x137-explosif" = 30000.0, "obus-25x137-perforant" = 10000.0, "obus-40-cta" = 8000.0, "obus-120-explosif" = 2000.0, "obus-120-fleche" = 400.0, "obus-155-eclairant" = 600.0, "obus-155-explosif" = 5000.0, "obus-mortier-120-explosif" = 3000.0, "gabions-hesco" = 8000.0, "sacs-de-sable" = 200000.0, "barbeles-et-piquets" = 50000.0, "bois" = 100000.0, "materiaux-de-construction" = 300000.0, "tentes-et-filets-de-camouflage" = 400.0, "materiel-medical" = 8000.0, "medicaments" = 4000.0, "couvertures" = 5000.0, "vetements-chauds" = 5000.0, "pieces-detachees" = 16000.0, "lubrifiants-et-liquides-techniques" = 1600.0, "acier" = 20000.0, "batteries-et-piles" = 4000.0, "palettes" = 2000.0, "conteneurs-maritimes-20-pieds" = 40.0 }
+stocks = { "f-34" = 600000.0, "rations-de-combat" = 100000.0, "eau-potable" = 200000.0, "eau-non-potable" = 60000.0, "cartouche-5-56x45" = 2000000.0, "cartouche-7-62x51" = 1500000.0, "cartouche-12-7x99" = 200000.0, "grenades-a-fragmentation" = 20000.0, "obus-25x137-explosif" = 30000.0, "obus-25x137-perforant" = 10000.0, "obus-40-cta" = 8000.0, "obus-120-explosif" = 2000.0, "obus-120-fleche" = 400.0, "obus-155-eclairant" = 600.0, "obus-155-explosif" = 5000.0, "obus-mortier-120-explosif" = 3000.0, "gabions-hesco" = 8000.0, "sacs-de-sable" = 200000.0, "barbeles-et-piquets" = 50000.0, "bois" = 100000.0, "materiaux-de-construction" = 300000.0, "tentes-et-filets-de-camouflage" = 400.0, "materiel-medical" = 8000.0, "medicaments" = 4000.0, "couvertures" = 5000.0, "vetements-chauds" = 5000.0, "pieces-detachees" = 16000.0, "lubrifiants-et-liquides-techniques" = 1600.0, "acier" = 20000.0, "batteries-et-piles" = 4000.0, "palettes" = 2000.0, "conteneurs-maritimes-20-pieds" = 40.0, "pneus" = 300.0, "chenilles" = 30.0 }
 
 # Dépôt du parc de véhicules de la FOB, sans modèle (D-05) : au milieu de la ligne, les
 # véhicules à l'arrêt à moins de 450 m y font le plein. Quantité : hypothèse (D-06).
@@ -2405,9 +2405,9 @@ zone = "LAMB93"
 x = 104719.0
 y = 6848625.0
 rayon = 450.0
-# Carburant, munitions des armes du parc, eau des pompiers et matériaux : quantités de départ,
+# Carburant, munitions des armes du parc, eau des pompiers, matériaux et pièces de rechange : quantités de départ,
 # hypothèses (G-06, D-06). Une unité à l'arrêt à portée y refait ses munitions.
-stocks = { "f-34" = 30000.0, "eau-non-potable" = 40000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 10000.0, "cartouche-12-7x99" = 4000.0, "obus-25x137-explosif" = 1200.0, "obus-25x137-perforant" = 600.0, "obus-40-cta" = 600.0, "obus-120-explosif" = 160.0, "obus-120-fleche" = 80.0, "rations-de-combat" = 400.0, "eau-potable" = 2000.0, "medicaments" = 20.0, "materiel-medical" = 100.0, "vetements-chauds" = 40.0, "couvertures" = 40.0, "gabions-hesco" = 48.0, "elements-en-beton-prefabriques" = 24.0, "conteneurs-maritimes-20-pieds" = 4.0, "conteneurs-maritimes-40-pieds" = 2.0, "palettes" = 40.0 }
+stocks = { "f-34" = 30000.0, "eau-non-potable" = 40000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 10000.0, "cartouche-12-7x99" = 4000.0, "obus-25x137-explosif" = 1200.0, "obus-25x137-perforant" = 600.0, "obus-40-cta" = 600.0, "obus-120-explosif" = 160.0, "obus-120-fleche" = 80.0, "rations-de-combat" = 400.0, "eau-potable" = 2000.0, "medicaments" = 20.0, "materiel-medical" = 100.0, "vetements-chauds" = 40.0, "couvertures" = 40.0, "gabions-hesco" = 48.0, "elements-en-beton-prefabriques" = 24.0, "conteneurs-maritimes-20-pieds" = 4.0, "conteneurs-maritimes-40-pieds" = 2.0, "palettes" = 40.0, "pieces-detachees" = 2000.0, "lubrifiants-et-liquides-techniques" = 200.0, "pneus" = 24.0, "chenilles" = 4.0 }
 
 [[scenario.depots]]
 zone = "LAMB93"
@@ -2424,9 +2424,9 @@ x = 105160.0
 y = 6848520.0
 rayon = 300.0
 # Dépôt de l'aérodrome d'Ouessant : à portée des Rafale, dans leurs alvéoles, et des hélicoptères, ce qu'ils consomment
-# (carburant, batteries du Spy'Ranger, bombes, obus, roquettes, missiles, cartouches des sabords). Quantités : hypothèses
-# (D-06).
-stocks = { "f-34" = 60000.0, "batteries-et-piles" = 50.0, "aasm-hammer" = 24.0, "aasm-hammer-incendiaire" = 24.0, "obus-30x113" = 9000.0, "roquettes-68" = 440.0, "hellfire" = 32.0, "hot" = 16.0, "cartouche-7-62x51" = 40000.0 }
+# (carburant, batteries du Spy'Ranger, bombes, obus, roquettes, missiles, cartouches des sabords, pièces d'entretien).
+# Quantités : hypothèses (D-06).
+stocks = { "f-34" = 60000.0, "batteries-et-piles" = 50.0, "aasm-hammer" = 24.0, "aasm-hammer-incendiaire" = 24.0, "obus-30x113" = 9000.0, "roquettes-68" = 440.0, "hellfire" = 32.0, "hot" = 16.0, "cartouche-7-62x51" = 40000.0, "pieces-detachees" = 4000.0, "lubrifiants-et-liquides-techniques" = 800.0 }
 
 # Dépôt avancé de la FOB (fob-ouessant.md) : le stock de la mairie d'Ouessant, la seule de métropole qui ne soit pas vide.
 # Posé sur elle, il s'ouvre et se ferme avec elle. Quantités : hypothèses (D-06).
@@ -2444,7 +2444,7 @@ stocks = { "rations-de-combat" = 5000.0, "eau-potable" = 20000.0, "materiel-medi
 [[scenario.stocks_lieux]]
 categorie = "militaire"
 rayon = 300.0
-stocks = { "f-34" = 20000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "grenades-a-fragmentation" = 200.0, "rations-de-combat" = 1000.0, "eau-potable" = 5000.0, "pieces-detachees" = 500.0, "lubrifiants-et-liquides-techniques" = 50.0, "materiel-medical" = 50.0 }
+stocks = { "f-34" = 20000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "grenades-a-fragmentation" = 200.0, "rations-de-combat" = 1000.0, "eau-potable" = 5000.0, "pieces-detachees" = 500.0, "lubrifiants-et-liquides-techniques" = 50.0, "materiel-medical" = 50.0, "pneus" = 12.0, "chenilles" = 2.0 }
 
 # Raffineries et dépôts pétroliers : carburants.
 [[scenario.stocks_lieux]]
@@ -5707,7 +5707,7 @@ y = 7689060.0
 rayon = 150.0
 # Carburant, munitions des armes des unités de l'île, rations, eau et soins : quantités de départ,
 # hypothèses (D-06).
-stocks = { "f-34" = 120000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "rations-de-combat" = 2000.0, "eau-potable" = 10000.0, "medicaments" = 50.0, "sang-et-produits-sanguins" = 50.0, "materiel-medical" = 200.0, "palettes" = 60.0, "eau-non-potable" = 60000.0, "retardant" = 40000.0 }
+stocks = { "f-34" = 120000.0, "cartouche-5-56x45" = 20000.0, "cartouche-7-62x51" = 8000.0, "cartouche-12-7x99" = 3000.0, "rations-de-combat" = 2000.0, "eau-potable" = 10000.0, "medicaments" = 50.0, "sang-et-produits-sanguins" = 50.0, "materiel-medical" = 200.0, "palettes" = 60.0, "eau-non-potable" = 60000.0, "retardant" = 40000.0, "pieces-detachees" = 2000.0, "lubrifiants-et-liquides-techniques" = 400.0 }
 
 [[scenario.aeronefs]]
 zone = "UTM40S"
@@ -6001,7 +6001,7 @@ zone = "UTM22"
 x = 347500.0
 y = 532680.0
 rayon = 150.0
-stocks = { "f-34" = 60000.0, "cartouche-7-62x51" = 10000.0, "rations-de-combat" = 500.0, "eau-potable" = 3000.0, "medicaments" = 20.0, "materiel-medical" = 100.0 }
+stocks = { "f-34" = 60000.0, "cartouche-7-62x51" = 10000.0, "rations-de-combat" = 500.0, "eau-potable" = 3000.0, "medicaments" = 20.0, "materiel-medical" = 100.0, "pieces-detachees" = 500.0, "lubrifiants-et-liquides-techniques" = 100.0 }
 
 # Mayotte, Dzaoudzi : 5e RE. Coordonnées en UTM 38S (RGM04).
 [[scenario.formations]]

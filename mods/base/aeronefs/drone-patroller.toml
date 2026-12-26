@@ -36,3 +36,10 @@ virage = 8.0
 vitesse_roulage = 20.0
 # Trop large pour un emplacement de chasseur (B-07).
 gabarit = "gros_porteur"
+
+# Temps de vol entre deux entretiens (h), pièces, liquides et durée (min) de l'entretien : hypothèses, à régler en tests de
+# jeu (D-06).
+[aeronef.entretien]
+intervalle = 20.0
+cout = { "lubrifiants-et-liquides-techniques" = 5.0, "pieces-detachees" = 30.0 }
+duree = 60.0

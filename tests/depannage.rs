@@ -1,6 +1,6 @@
 //! Dépannage et réparation (SYSTEMES, véhicules) : un dépanneur attelle un véhicule immobilisé, le
-//! remorque et le laisse à l'atelier, qui le répare avec les pièces du dépôt voisin ; ce qui ne se
-//! remorque pas, les épaves ; déterminisme et reprise.
+//! remorque et le laisse à l'atelier, ou à la base militaire tenue, qui le répare avec les pièces du dépôt voisin ; ce
+//! qui ne se remorque pas, les épaves ; déterminisme et reprise.
 
 mod commun;
 
@@ -26,10 +26,12 @@ use beta1_server::vehicules::atelier::Reparations;
 const T: TileId = TileId { ix: 146, iy: 6837 };
 /// Rayon de l'atelier de `base` (m).
 const RAYON: f32 = 45.0;
+/// Une base militaire, à l'est de la tile : le char est hors du rayon de son atelier, qui est de 500 m.
+const BASE: Pos = Pos { tile: TileId { ix: 147, iy: 6837 }, local: [-440.0, 100.0] };
 
 /// Le mod `base`, et un scénario à lui : un Leclerc et un GBC 180 à l'ouest, les deux dépanneurs au
-/// nord, un atelier bâti à l'est et son dépôt de pièces.
-fn catalogue() -> Catalogue {
+/// nord, un atelier bâti à l'est, ou aucun, et un dépôt de pièces.
+fn catalogue(atelier: bool) -> Catalogue {
     let d = commun::dossier();
     std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
     std::fs::create_dir_all(d.join("essai-depannage/scenarios")).unwrap();
@@ -45,19 +47,22 @@ densite_zombies = 0.0
 type_zombie = "ordinaire"
 zones_peuplees = []
 tiles_actives = [{ zone = "LAMB93", x = [146, 146], y = [6837, 6837] }]
-[[scenario.constructions]]
-type = "atelier-maintenance"
-zone = "LAMB93"
-x = 146800.0
-y = 6837600.0
 [[scenario.depots]]
 zone = "LAMB93"
 x = 146800.0
 y = 6837700.0
 rayon = 10.0
-stocks = { "pieces-detachees" = 1000.0, "lubrifiants-et-liquides-techniques" = 100.0 }
+stocks = { "pieces-detachees" = 1000.0, "lubrifiants-et-liquides-techniques" = 100.0, "pneus" = 12.0, "chenilles" = 4.0 }
 "#,
     );
+    if atelier {
+        s += r#"[[scenario.constructions]]
+type = "atelier-maintenance"
+zone = "LAMB93"
+x = 146800.0
+y = 6837600.0
+"#;
+    }
     for (genre, x, y) in [
         ("leclerc", 146_500, 6_837_600),
         ("gbc-180", 146_400, 6_837_600),
@@ -74,7 +79,19 @@ stocks = { "pieces-detachees" = 1000.0, "lubrifiants-et-liquides-techniques" = 1
 
 fn monde(threads: usize) -> App {
     let p = commun::ouvrir(&[&[T]]);
-    let mut a = app::app(Monde::new(catalogue(), Some(p), "officiel").unwrap(), threads, false);
+    let mut a = app::app(Monde::new(catalogue(true), Some(p), "officiel").unwrap(), threads, false);
+    app::avancer_de(&mut a, 40);
+    a
+}
+
+/// Sans atelier bâti, une base militaire, tenue ou non.
+fn monde_a_la_base(tenue: bool) -> App {
+    let p = commun::ouvrir(&[&[T]]);
+    commun::ecrire_lieux(&p.racine, "militaire", &[("Quartier d'essai", BASE)]);
+    let mut a = app::app(Monde::new(catalogue(false), Some(p), "officiel").unwrap(), 2, false);
+    if tenue {
+        commun::sans_garnison(&mut a, "base-militaire");
+    }
     app::avancer_de(&mut a, 40);
     a
 }
@@ -173,6 +190,7 @@ fn le_dcl_ramene_le_char_a_l_atelier_qui_le_repare() {
     assert!((36.0..40.0).contains(&monte), "{monte} kg");
     let verse = liquides - stock(&mut a, "lubrifiants-et-liquides-techniques");
     assert!((verse - monte / 15.0).abs() < 0.01, "{verse} L");
+    assert_eq!(stock(&mut a, "chenilles"), 3.0, "une chenille ne se coupe pas : elle sert jusqu'au bout");
 
     // Le dernier point rendu, il repart.
     avarier(&mut a, char, 1);
@@ -232,6 +250,36 @@ fn sans_pieces_l_atelier_attend() {
 }
 
 #[test]
+fn une_base_militaire_tenue_repare_les_vehicules() {
+    let mut a = monde_a_la_base(true);
+    let (char, ..) = unite(&mut a, "leclerc");
+    let (dcl, ..) = unite(&mut a, "dcl");
+    avarier(&mut a, char, IMMOBILISE);
+    assert!(unite(&mut a, "leclerc").1.pos.distance(BASE) > 500.0);
+    ordonner(&mut a, dcl, Consigne::Depanner { vehicule: char });
+    jusqu_a(&mut a, 120, "le char est attelé", |a| remorque(a, dcl) == Some(char));
+    jusqu_a(&mut a, 120, "le char est à la base", |a| remorque(a, dcl).is_none());
+    assert!(unite(&mut a, "leclerc").1.pos.distance(BASE) <= 500.0);
+    app::avancer_de(&mut a, secondes(60));
+    assert!(a.world().resource::<Reparations>().0[&char].atelier.base);
+    assert!(a.world().resource::<Avaries>().perte(char) < IMMOBILISE);
+    assert!(stock(&mut a, "pieces-detachees") < 1000.0);
+}
+
+#[test]
+fn une_base_sans_garnison_ne_repare_rien() {
+    let mut a = monde_a_la_base(false);
+    let (char, ..) = unite(&mut a, "leclerc");
+    let place = BASE.offset([-250.0, 0.0]);
+    let mut q = a.world_mut().query::<(&Unite, &mut Mobile)>();
+    q.iter_mut(a.world_mut()).filter(|(u, _)| u.numero == char).for_each(|(_, mut m)| m.pos = place);
+    avarier(&mut a, char, 40);
+    app::avancer_de(&mut a, secondes(10));
+    assert!(a.world().resource::<Reparations>().0.is_empty());
+    assert_eq!(a.world().resource::<Avaries>().perte(char), 40);
+}
+
+#[test]
 fn meme_hash_et_reprise() {
     // En plein remorquage, puis en pleine réparation.
     let scene = |threads| {
@@ -248,7 +296,7 @@ fn meme_hash_et_reprise() {
     let hash = |a: &App| a.world().resource::<StateHash>().0;
     assert_eq!(hash(&a), hash(&b));
     let reprendre = |a: &mut App| {
-        let mut m = Monde::new(catalogue(), a.world().resource::<Donnees>().0.clone(), "officiel").unwrap();
+        let mut m = Monde::new(catalogue(true), a.world().resource::<Donnees>().0.clone(), "officiel").unwrap();
         m.reprise = Some(commun::instantane(a));
         let mut c = app::app(m, 2, false);
         app::verifier(&mut c).unwrap();

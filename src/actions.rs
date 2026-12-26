@@ -1,6 +1,6 @@
 //! Actions en cours et leur avancement, pour les barres de progression des clients (D-04) :
 //! chargement, plein, munitions, mise en batterie, mission de feu, soins, attelage et réparation
-//! d'un véhicule, corps ramassés ou brûlés, largage, navettes. Celui d'un chantier est déjà dans sa construction.
+//! d'un véhicule, entretien d'un aéronef, corps ramassés ou brûlés, largage, navettes. Celui d'un chantier est déjà dans sa construction.
 //!
 //! Rien de tout cela n'entre dans la simulation : le plugin **lit** l'état, deux fois par
 //! seconde, et en déduit une part. Quand l'état ne dit pas d'où l'action est partie (coups
@@ -18,6 +18,7 @@ use beta1_common::catalogue::{Colis, Fret};
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{ActionVue, EtapeNavette, EtatFret, GenreAction, Largage, TICKS_PER_SECOND, ZoneActive};
 
+use crate::aeronefs::entretien::Potentiel;
 use crate::aeronefs::heliportage::Heliportage;
 use crate::aeronefs::navette::{EtapeRotation, NavetteLargage};
 use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
@@ -266,6 +267,7 @@ type VueAeronef = (
     &'static Reservoir,
     &'static Emport,
     &'static Soute,
+    &'static Potentiel,
 );
 
 type VueNavire =
@@ -352,7 +354,8 @@ fn a_larguer(o: &OrdreVol, cargaison: Option<f32>, soute: &Soute) -> Option<f32>
     }
 }
 
-/// Action d'un aéronef : étape d'une mission de fret, d'une navette ou d'un héliportage, largage, plein, munitions.
+/// Action d'un aéronef : étape d'une mission de fret, d'une navette ou d'un héliportage, largage, plein, munitions,
+/// entretien.
 fn d_un_aeronef<'d>(
     catalogue: &Catalogue,
     suivi: &mut Suivi,
@@ -361,7 +364,7 @@ fn d_un_aeronef<'d>(
     depot: &impl Fn(u32) -> Option<&'d Depot>,
 ) -> Option<(GenreAction, u8)> {
     use GenreAction::*;
-    let (a, _, ordre, mission, (navette, heliportage), cargaison, reservoir, emport, soute) = x;
+    let (a, _, ordre, mission, (navette, heliportage), cargaison, reservoir, emport, soute, potentiel) = x;
     let ty = catalogue.aeronef(a.genre)?;
     let fret = ty.fret.zip(cargaison);
     let qui = u64::from(a.numero);
@@ -396,7 +399,9 @@ fn d_un_aeronef<'d>(
     let bombes = ty.emport(emport.chargement).map(|x| f32::from(emport.nombre) / f32::from(x.1.max(1)));
     let bombes = bombes.and_then(|n| suivi.hausse((t, TENUE), Munitions, a.numero, n));
     let niveaux = plein.map(|p| (Carburant, p)).or(bombes.map(|p| (Munitions, p)));
-    mission.or(rotation).or(embarquement).or(largage).or(niveaux)
+    let entretien = ty.entretien.as_ref().and_then(|e| potentiel.en_entretien(e));
+    let entretien = entretien.map(|p| (Reparation, part(1.0 - p, 1.0)));
+    mission.or(rotation).or(embarquement).or(largage).or(niveaux).or(entretien)
 }
 
 /// Relève les actions en cours, deux fois par seconde.

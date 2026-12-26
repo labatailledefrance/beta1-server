@@ -27,3 +27,10 @@ modele = "gazelle-hot"
 id = "hot-4"
 bombe = "hot"
 nombre = 4
+
+# Temps de vol entre deux entretiens (h), pièces, liquides et durée (min) de l'entretien : hypothèses, à régler en tests de
+# jeu (D-06).
+[aeronef.entretien]
+intervalle = 12.0
+cout = { "lubrifiants-et-liquides-techniques" = 8.0, "pieces-detachees" = 30.0 }
+duree = 60.0

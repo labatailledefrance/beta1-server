@@ -46,3 +46,10 @@ nombre = 12
 [aeronef.ecopage]
 longueur = 1300.0
 rayon = 40.0
+
+# Temps de vol entre deux entretiens (h), pièces, liquides et durée (min) de l'entretien : hypothèses, à régler en tests de
+# jeu (D-06).
+[aeronef.entretien]
+intervalle = 10.0
+cout = { "lubrifiants-et-liquides-techniques" = 50.0, "pieces-detachees" = 150.0 }
+duree = 180.0

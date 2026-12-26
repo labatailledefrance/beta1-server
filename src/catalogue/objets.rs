@@ -53,8 +53,8 @@ pub use bombes::{ArmeNucleaire, Balistique, Bombe, Charge, Eclats};
 pub use colons::{Colons, ParametresColons};
 pub use combustibles::Combustible;
 pub use constructions::{
-    CategorieConstruction, Construction, EmplacementAvion, FosseCommune, GabaritAvion, HopitalCampagne, Incinerateur,
-    RemiseConstruction,
+    AtelierBati, CategorieConstruction, Construction, EmplacementAvion, FosseCommune, GabaritAvion, HopitalCampagne,
+    Incinerateur, RemiseConstruction,
 };
 pub use crateres::Crateres;
 pub use eaux::Eaux;
@@ -77,7 +77,7 @@ pub use recettes::{Arrivages, Recette};
 pub use sante::{ParametresSante, RessourcesSante, Sante};
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
 pub use trains::{Train, Voiture};
-pub use transport::{Ejection, Elingue, Heliportage, RavitailleurEnVol, Saut, SouteVehicules, Treuil};
+pub use transport::{Ejection, Elingue, Entretien, Heliportage, RavitailleurEnVol, Saut, SouteVehicules, Treuil};
 pub use vehicules::{Blindage, Vehicule};
 pub use vue::VueDeNuit;
 
@@ -1084,6 +1084,10 @@ pub struct Itineraire {
     /// Part de sa vitesse qui lui reste sur une chaussée revêtue sous une forte neige ou le verglas.
     #[schemars(range(min = 0.05, max = 1.0))]
     pub neige_sur_route: f64,
+    /// Pneus ou chenilles qu'il faut pour réparer un de ses véhicules de fond en comble, en plus des pièces de son
+    /// blindage : quantité par ressource (identifiant d'un objet `ressource`).
+    #[serde(default)]
+    pub roulement: std::collections::BTreeMap<String, f64>,
 }
 
 impl Itineraire {
@@ -1438,6 +1442,9 @@ pub struct Aeronef {
     /// Sièges éjectables d'un avion ; absent : personne n'en réchappe s'il s'écrase.
     #[serde(default)]
     pub ejection: Option<Ejection>,
+    /// Entretien ; absent : il s'en passe.
+    #[serde(default)]
+    pub entretien: Option<Entretien>,
     /// Treuil d'un hélicoptère ; absent : on n'y monte et on n'en descend que posé.
     #[serde(default)]
     pub treuil: Option<Treuil>,

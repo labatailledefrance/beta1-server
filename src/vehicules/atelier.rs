@@ -1,43 +1,54 @@
-//! Atelier de maintenance (SYSTEMES, véhicules ; CONSTRUCTIONS.md) : le seul endroit où l'on répare
-//! les véhicules.
+//! Atelier de maintenance (SYSTEMES, véhicules ; CONSTRUCTIONS.md), et base militaire tenue (LOCATIONS) : les seuls endroits
+//! où l'on répare les véhicules.
 //!
-//! Un atelier bâti prend les véhicules endommagés qui se tiennent autour de lui, à l'arrêt, dans la
+//! Un atelier prend les véhicules endommagés qui se tiennent autour de lui, à l'arrêt, dans la
 //! limite de ses postes : d'abord ceux qu'il a commencés, puis par numéro ; les autres attendent.
 //! Personne ne l'ordonne, comme un véhicule fait son plein près d'un dépôt.
 //!
 //! Chaque seconde, un véhicule à un poste demande ce que la seconde coûte de pièces, au prorata de la
-//! réparation de sa catégorie de blindage ([`Reparation`]), à un dépôt ou à un véhicule logistique à
-//! portée des matériaux de l'atelier ; sa barre de vie remonte d'autant qu'il en reçoit. Sans pièces,
+//! réparation de son type ([`Reparation`]), à un dépôt ou à un véhicule logistique à
+//! portée de l'atelier ; sa barre de vie remonte d'autant qu'il en reçoit ([`Pieces`]). Sans pièces,
 //! il attend. Une épave ne se répare pas.
 
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{IdConstruction, IdRessource, Reparation, UniteCompte};
+use beta1_common::catalogue::{Atelier, Reparation};
 use beta1_common::geo::Pos;
 
 use super::{Avaries, Carburant, PERIODE, a_l_arret};
 use crate::app::{DT, Tick};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
+use crate::lieux::Tenue;
+use crate::logistique::travail::Pieces;
 use crate::logistique::{Demande, Demandeur, Livraison, livrees};
 use crate::unites::{Mobile, Unite};
 
 /// Barre de vie entière, en points.
 const PLEINE: f32 = u8::MAX as f32;
 
+/// Quel atelier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub struct Siege {
+    /// Une base militaire tenue ; sinon, une construction.
+    pub base: bool,
+    /// Numéro de la construction, ou indice du lieu.
+    pub numero: u32,
+}
+
 /// Un véhicule à un poste d'atelier.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AuPoste {
-    /// Numéro de l'atelier.
-    pub atelier: u32,
+    /// Son atelier.
+    pub atelier: Siege,
     /// Points rendus depuis qu'il y est.
     pub rendus: u16,
     /// Part faite du point suivant.
     pub fraction: f32,
-    /// Pièces reçues et pas encore montées, dans l'ordre du coût de sa réparation.
-    pub pieces: Vec<f32>,
+    /// Pièces reçues et pas encore montées.
+    pub pieces: Pieces,
 }
 
 /// Véhicules en réparation, par numéro.
@@ -59,26 +70,64 @@ fn par_periode(r: &Reparation) -> f32 {
     PLEINE / r.duree * PERIODE as f32 * DT
 }
 
-/// Un atelier bâti, et les postes qui lui restent.
+/// Un atelier qui sert, et les postes qui lui restent.
 struct Site {
-    numero: u32,
-    genre: IdConstruction,
+    siege: Siege,
     pos: Pos,
     postes: usize,
     rayon: f32,
+    /// Distance où il prend ses pièces (m).
+    portee: f32,
 }
 
-/// Ce qu'un poste coûte de la ressource `r`, `quantite` pour une barre de vie entière, pour rendre
-/// `points` : les pièces se comptent entières.
-fn besoin(catalogue: &Catalogue, r: IdRessource, quantite: f32, points: f32) -> f32 {
-    let q = quantite * points / PLEINE;
-    if catalogue.ressource(r).is_some_and(|t| t.unite == UniteCompte::Piece) { q.ceil() } else { q }
+/// L'atelier du lieu `k`, s'il en a un et qu'il est tenu.
+fn atelier_du_lieu(catalogue: &Catalogue, tenue: &Tenue, k: u32) -> Option<Atelier> {
+    tenue.lieux.genre(catalogue, k)?.atelier.filter(|_| tenue.tenu(k))
+}
+
+/// Une base tenue qui répare les véhicules, `p` dans son rayon.
+pub fn dans_une_base(catalogue: &Catalogue, tenue: &Tenue, p: Pos) -> bool {
+    tenue.lieux.autour(p).any(|(k, d)| atelier_du_lieu(catalogue, tenue, k).is_some_and(|a| d <= a.rayon))
+}
+
+/// Les bases tenues qui réparent les véhicules : où, et leur rayon.
+pub fn bases<'a>(catalogue: &'a Catalogue, tenue: &'a Tenue) -> impl Iterator<Item = (Pos, f32)> + 'a {
+    tenue.lieux.types(catalogue).filter(|(_, t)| t.atelier.is_some()).filter_map(|(k, _)| {
+        let a = atelier_du_lieu(catalogue, tenue, k)?;
+        Some((tenue.lieux.position(k)?, a.rayon))
+    })
+}
+
+/// Les ateliers bâtis, et les bases tenues autour des véhicules `blesses`.
+fn sites<'a>(
+    catalogue: &Catalogue,
+    constructions: impl Iterator<Item = &'a Construction>,
+    tenue: &Tenue,
+    blesses: &[(&Unite, Pos)],
+) -> Vec<Site> {
+    let batis = constructions.filter(|c| c.batie()).filter_map(|c| {
+        let t = catalogue.construction(c.genre)?;
+        let a = t.atelier?;
+        let siege = Siege { base: false, numero: c.numero };
+        Some(Site { siege, pos: c.pos, postes: a.postes.into(), rayon: a.rayon, portee: t.portee_materiaux })
+    });
+    let mut voisines: Vec<u32> = blesses.iter().flat_map(|&(_, p)| tenue.lieux.autour(p)).map(|(k, _)| k).collect();
+    voisines.sort_unstable();
+    voisines.dedup();
+    let bases = voisines.into_iter().filter_map(|k| {
+        let a = atelier_du_lieu(catalogue, tenue, k)?;
+        let (siege, pos) = (Siege { base: true, numero: k }, tenue.lieux.position(k)?);
+        Some(Site { siege, pos, postes: a.postes.into(), rayon: a.rayon, portee: a.rayon })
+    });
+    let mut v: Vec<Site> = batis.chain(bases).collect();
+    v.sort_unstable_by_key(|s| s.siege);
+    v
 }
 
 /// Répartit les véhicules endommagés entre les postes, une fois par seconde, et demande leurs pièces.
 pub(super) fn demander_pieces(
     (tick, catalogue, avaries): (Res<Tick>, Res<Catalogue>, Res<Avaries>),
-    constructions: Query<&Construction>,
+    (constructions, tenue): (Query<&Construction>, Tenue),
     vehicules: Query<(&Unite, &Mobile), With<Carburant>>,
     mut reparations: ResMut<Reparations>,
     mut demandes: MessageWriter<Demande>,
@@ -86,18 +135,6 @@ pub(super) fn demander_pieces(
     if !tick.0.is_multiple_of(PERIODE) || (avaries.0.is_empty() && reparations.0.is_empty()) {
         return;
     }
-    let mut sites: Vec<Site> = constructions
-        .iter()
-        .filter(|c| c.batie())
-        .filter_map(|c| {
-            let a = catalogue.construction(c.genre)?.atelier?;
-            Some(Site { numero: c.numero, genre: c.genre, pos: c.pos, postes: a.postes.into(), rayon: a.rayon })
-        })
-        .collect();
-    if sites.is_empty() && reparations.0.is_empty() {
-        return;
-    }
-    sites.sort_unstable_by_key(|s| s.numero);
     let mut blesses: Vec<(&Unite, Pos)> = vehicules
         .iter()
         .filter(|(u, m)| (1..u8::MAX).contains(&avaries.perte(u.numero)) && a_l_arret(m))
@@ -105,6 +142,7 @@ pub(super) fn demander_pieces(
         .collect();
     // Ceux qu'un atelier a commencés gardent leur poste.
     blesses.sort_unstable_by_key(|(u, _)| (!reparations.0.contains_key(&u.numero), u.numero));
+    let mut sites = sites(&catalogue, constructions.iter(), &tenue, &blesses);
     let mut aux_postes: BTreeMap<u32, AuPoste> = BTreeMap::new();
     for (u, pos) in blesses {
         let Some(r) = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()).map(|v| &v.reparation) else {
@@ -115,21 +153,17 @@ pub(super) fn demander_pieces(
         let site = sites
             .iter_mut()
             .filter(|s| s.postes > 0 && s.pos.distance(pos) <= s.rayon)
-            .map(|s| (avant.is_none_or(|p| p.atelier != s.numero), s.pos.distance(pos), s))
-            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.numero.cmp(&b.2.numero)));
+            .map(|s| (avant.is_none_or(|p| p.atelier != s.siege), s.pos.distance(pos), s))
+            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.siege.cmp(&b.2.siege)));
         let Some((_, _, site)) = site else { continue };
         site.postes -= 1;
-        let neuf = AuPoste { pieces: vec![0.0; r.cout.len()], ..default() };
-        let poste = AuPoste { atelier: site.numero, ..avant.cloned().unwrap_or(neuf) };
+        let neuf = AuPoste { pieces: Pieces::neuves(r), ..default() };
+        let poste = AuPoste { atelier: site.siege, ..avant.cloned().unwrap_or(neuf) };
         let reste = f32::from(avaries.perte(u.numero)) - poste.fraction;
         let points = par_periode(r).min(reste);
-        let portee = catalogue.construction(site.genre).map_or(0.0, |t| t.portee_materiaux);
-        for (&(ressource, q), recu) in r.cout.iter().zip(&poste.pieces) {
-            let quantite = besoin(&catalogue, ressource, q, points) - recu;
-            if quantite > 0.0 {
-                let (demandeur, pos) = (Demandeur::Unite(u.numero), site.pos);
-                demandes.write(Demande { demandeur, pos, ressource, secours: None, quantite, portee });
-            }
+        for (ressource, quantite) in poste.pieces.manque(&catalogue, r, points / PLEINE) {
+            let (demandeur, pos, portee) = (Demandeur::Unite(u.numero), site.pos, site.portee);
+            demandes.write(Demande { demandeur, pos, ressource, secours: None, quantite, portee });
         }
         aux_postes.insert(u.numero, poste);
     }
@@ -158,14 +192,8 @@ pub(super) fn reparer(
         };
         let perte = avaries.perte(u.numero);
         let Some(p) = reparations.0.get_mut(&u.numero) else { continue };
-        let mut points = par_periode(r).min(f32::from(perte) - p.fraction);
-        for (&(ressource, q), recu) in r.cout.iter().zip(&mut p.pieces) {
-            *recu += recues.get(&(u.numero, ressource)).copied().unwrap_or(0.0);
-            points = points.min(*recu * PLEINE / q);
-        }
-        for (&(_, q), recu) in r.cout.iter().zip(&mut p.pieces) {
-            *recu = (*recu - q * points / PLEINE).max(0.0);
-        }
+        p.pieces.recevoir(r, |x| recues.get(&(u.numero, x)).copied().unwrap_or(0.0));
+        let points = p.pieces.monter(r, par_periode(r).min(f32::from(perte) - p.fraction) / PLEINE) * PLEINE;
         let faits = p.fraction + points;
         // À un cheveu de la fin, c'est fini : les parts d'un point s'arrondissent.
         let entiers = if f32::from(perte) - faits < 1e-3 { perte } else { faits as u8 };
@@ -182,6 +210,7 @@ pub(super) fn reparer(
 }
 
 crate::etat::format::sauver_newtype!(Reparations);
+crate::etat::format::sauver_struct!(Siege { base, numero });
 crate::etat::format::sauver_struct!(AuPoste { atelier, rendus, fraction, pieces });
 
 #[cfg(test)]

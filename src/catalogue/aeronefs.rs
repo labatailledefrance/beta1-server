@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::catalogue::{
-    AeronefInitial, Chargement, Ejection, IdAeronef, IdBombe, IdConstruction, IdUnite, LargageFret, NavireInitial,
-    TypeAeronef, TypeArme, TypeBombe, TypeConstruction, TypeNavire, TypeRessource, TypeUnite, cap_scenario,
+    AeronefInitial, Chargement, Ejection, Entretien, IdAeronef, IdBombe, IdConstruction, IdUnite, LargageFret,
+    NavireInitial, Reparation, TypeAeronef, TypeArme, TypeBombe, TypeConstruction, TypeNavire, TypeRessource,
+    TypeUnite, cap_scenario,
 };
 
 use super::objets::{self, Objet};
@@ -54,6 +55,7 @@ pub(super) fn compiler(
             saut: a.saut.as_ref().map(objets::Saut::compiler),
             // Équipage : des unités, rattachées une fois toutes lues.
             ejection: None,
+            entretien: a.entretien.as_ref().map(|e| entretien(e, ressources, &lu.chemin, erreurs)),
             treuil: a.treuil.as_ref().map(objets::Treuil::compiler),
             elingue: a.elingue.as_ref().map(objets::Elingue::compiler),
             heliportage: a.heliportage.as_ref().map(objets::Heliportage::compiler),
@@ -98,6 +100,13 @@ pub(super) fn rattacher(
             ),
         }
     }
+}
+
+/// Entretien d'un aéronef : secondes.
+fn entretien(e: &objets::Entretien, ressources: &[TypeRessource], chemin: &Path, erreurs: &mut Erreurs) -> Entretien {
+    let cout = scenario::quantites((ressources, chemin), &e.cout, "entretien.cout", erreurs);
+    let travail = Reparation { cout, duree: (e.duree * 60.0) as f32 };
+    Entretien { intervalle: (e.intervalle * 3600.0) as f32, travail }
 }
 
 /// Éjection d'un avion : ses équipiers sont des unités à pied.

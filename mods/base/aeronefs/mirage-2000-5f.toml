@@ -37,3 +37,10 @@ virage = 9.0
 vitesse_roulage = 40.0
 # Gabarit des emplacements où il stationne (B-07).
 gabarit = "chasseur"
+
+# Temps de vol entre deux entretiens (h), pièces, liquides et durée (min) de l'entretien : hypothèses, à régler en tests de
+# jeu (D-06).
+[aeronef.entretien]
+intervalle = 8.0
+cout = { "lubrifiants-et-liquides-techniques" = 30.0, "pieces-detachees" = 180.0 }
+duree = 150.0

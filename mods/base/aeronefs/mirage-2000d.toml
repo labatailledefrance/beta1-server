@@ -51,3 +51,10 @@ nombre = 4
 id = "aasm-4"
 bombe = "aasm-hammer"
 nombre = 4
+
+# Temps de vol entre deux entretiens (h), pièces, liquides et durée (min) de l'entretien : hypothèses, à régler en tests de
+# jeu (D-06).
+[aeronef.entretien]
+intervalle = 8.0
+cout = { "lubrifiants-et-liquides-techniques" = 30.0, "pieces-detachees" = 180.0 }
+duree = 150.0

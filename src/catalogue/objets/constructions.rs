@@ -426,9 +426,9 @@ pub struct LogementBati {
     pub rayon: f64,
 }
 
-/// Ce qu'un atelier de maintenance a de plus qu'une autre construction (SYSTEMES, véhicules) : les
-/// véhicules endommagés qui se tiennent autour, à l'arrêt, y sont réparés avec les pièces d'un dépôt à
-/// moins de `portee_materiaux`.
+/// Atelier d'une construction, ou d'un type de lieu (SYSTEMES, véhicules) : les véhicules endommagés qui se tiennent
+/// autour, à l'arrêt, y sont réparés avec les pièces d'un dépôt, à moins de `portee_materiaux` de la construction, ou de
+/// `rayon` du lieu.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct AtelierBati {
@@ -438,6 +438,21 @@ pub struct AtelierBati {
     /// Rayon où il les prend, depuis son centre (m).
     #[schemars(range(min = 1.0, max = 1000.0))]
     pub rayon: f64,
+}
+
+impl AtelierBati {
+    /// Contrôle l'atelier d'une construction ou d'un type de lieu.
+    pub(super) fn verifier(&self, erreurs: &mut Vec<String>) {
+        if !(1..=1000).contains(&self.postes) {
+            erreurs.push(format!("atelier.postes = {} : de 1 à 1000", self.postes));
+        }
+        borne("atelier.rayon", self.rayon, 1.0, 1000.0, erreurs);
+    }
+
+    /// Atelier compilé.
+    pub fn compiler(&self) -> Atelier {
+        Atelier { postes: self.postes, rayon: self.rayon as f32 }
+    }
 }
 
 /// Ce qu'une tour de guet a de plus qu'une autre construction : on y monte, on y voit et on y tire
@@ -511,10 +526,7 @@ impl Construction {
             borne("logement.rayon", l.rayon, 1.0, 100.0, erreurs);
         }
         if let Some(a) = &self.atelier {
-            if !(1..=1000).contains(&a.postes) {
-                erreurs.push(format!("atelier.postes = {} : de 1 à 1000", a.postes));
-            }
-            borne("atelier.rayon", a.rayon, 1.0, 1000.0, erreurs);
+            a.verifier(erreurs);
         }
         if let Some(p) = &self.poste {
             if !(1..=100).contains(&p.places) {
@@ -625,7 +637,7 @@ impl Construction {
             }),
             hopital: self.hopital.as_ref().map(|h| Hopital { lits: h.lits, rayon: h.rayon as f32 }),
             logement: self.logement.as_ref().map(|l| Logement { places: l.places, rayon: l.rayon as f32 }),
-            atelier: self.atelier.as_ref().map(|a| Atelier { postes: a.postes, rayon: a.rayon as f32 }),
+            atelier: self.atelier.as_ref().map(AtelierBati::compiler),
             poste: self.poste.as_ref().map(|p| Poste { places: p.places, hauteur: p.hauteur as f32 }),
             traitement: traitement.or(self.fosse.as_ref().map(FosseCommune::compiler)),
             remise: self.remise.map(|r| match r {
