@@ -1,0 +1,19 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe de gendarmes à pied (D-01) : ce que deviennent des miliciens instruits dans un camp, sans fourgon.
+[formation]
+echelon = "groupe"
+membres = [
+  "gendarme",
+  "gendarme",
+  "gendarme",
+  "gendarme",
+  "gendarme",
+  "gendarme",
+  "gendarme",
+  "gendarme",
+]
+
+# Des miliciens qui deviennent gendarmes (G-06, A-18), plus vite que des fantassins : hypothèse (D-06).
+[formation.instruction]
+duree = 12.0
+depuis = ["milicien"]

@@ -279,6 +279,14 @@ impl Rangees {
         })
     }
 
+    /// Zombies de la tile rangée `t`, en tout et dans la commune de code `code`.
+    pub fn de_la_commune(&self, t: TileId, code: u32) -> Option<(u32, u32)> {
+        let r = self.tiles.get(&t)?;
+        let j = self.journal(t);
+        let siens = j.communes(r).into_iter().filter(|x| x.0 == code).map(|x| x.1).sum();
+        Some((j.total(r.total()), siens))
+    }
+
     /// Rangée de `t`, sans son journal.
     pub fn de(&self, t: TileId) -> Option<&Rangee> {
         self.tiles.get(&t).map(Arc::as_ref)

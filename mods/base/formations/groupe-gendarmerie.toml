@@ -1,0 +1,16 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe de gendarmerie mobile (D-01) : huit gendarmes et leur fourgon, qui a huit places.
+# Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "groupe"
+membres = [
+  "gendarme",
+  "gendarme",
+  "gendarme",
+  "gendarme",
+  "gendarme",
+  "gendarme",
+  "gendarme",
+  "gendarme",
+  "fourgon-gendarmerie",
+]

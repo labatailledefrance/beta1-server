@@ -92,6 +92,7 @@ use crate::quais::Quais;
 use crate::routes::Routes;
 use crate::routes::ponts::{Ponts, milieu, remettre};
 use crate::sante::{Blessure, Sante};
+use crate::securite::Gardes;
 use crate::soutien::Soutien;
 use crate::trains::Arretes;
 use crate::unites::flammes::Flammes;
@@ -293,6 +294,9 @@ type EnLAir<'w, 's> = (Query<'w, 's, PisteTenue>, Res<'w, PlateformesEnVol>, ent
 /// Ceux que le temps retient : sous des nuages trop bas, par mer trop forte.
 type ParLeTemps<'w, 's> = (plafond::Retenus<'w, 's>, houle::Retenus<'w, 's>);
 
+/// Ce que deviennent les formations : sorties d'instruction, communes qu'elles sécurisent.
+type Formations<'w> = (Res<'w, Sorties>, Res<'w, Gardes>);
+
 /// Relève les alertes, une fois par seconde.
 fn relever(
     (tick, catalogue, production, ports): (Res<Tick>, Res<Catalogue>, Res<Production>, Res<Ports>),
@@ -306,7 +310,13 @@ fn relever(
         Res<Quais>,
         Arretes,
     ),
-    (colonies, menaces, poches, sorties, courant): (Res<Colonies>, Res<Menaces>, Res<Poches>, Res<Sorties>, Courant),
+    (colonies, menaces, poches, (sorties, gardes), courant): (
+        Res<Colonies>,
+        Res<Menaces>,
+        Res<Poches>,
+        Formations,
+        Courant,
+    ),
     (votes, nucleaires, ponts, routes, meteo): (Res<Votes>, Res<Nucleaires>, Res<Ponts>, Res<Routes>, ParLeTemps),
     mut alertes: ResMut<Alertes>,
 ) {
@@ -332,6 +342,8 @@ fn relever(
     faits.extend(des_fosses(&depots, &ordres));
     faits.extend(menaces.0.iter().map(|(commune, p)| (*commune, GenreAlerte::ColonieMenacee, *p)));
     faits.extend(colonies.penuries(tick.0).map(|(commune, p)| (commune, GenreAlerte::ColonieAffamee, p)));
+    faits.extend(gardes.sures(tick.0, NOUVELLE).map(|(commune, p)| (commune, GenreAlerte::CommuneSure, p)));
+    faits.extend(gardes.hordes().map(|(commune, p)| (commune, GenreAlerte::HordeTropForte, p)));
     let preavis = catalogue.colons().map_or(0, |c| ticks_de(c.preavis));
     faits.extend(poches.a_bout(tick.0, preavis).map(|(rang, p)| (rang, GenreAlerte::PocheABout, p)));
     faits.extend(sorties.recentes(tick.0).map(|(unite, p)| (unite, GenreAlerte::InstructionFinie, p)));

@@ -19,6 +19,7 @@ encyclopedie-unite-telepilote = Ses micro-drones repèrent les zombies autour de
 encyclopedie-unite-pilote = Pilote ou navigateur d'un avion de combat. On ne le voit à pied que si son avion est tombé en panne sèche : éjecté, il touche terre sous son parachute, sans arme ni vivres. Un hélicoptère ou un véhicule peut aller le chercher ; au-dessus de la mer, il est perdu.
 encyclopedie-unite-ouvrier = Un colon mobilisé pour les travaux. Il bâtit tout ce que bâtit un sapeur, mais il n'a pas d'arme : un chantier exposé doit être gardé. Il mange des vivres frais, pas des rations.
 encyclopedie-unite-milicien = Un colon mobilisé avec un fusil de chasse. Il garde un village ou une barricade, et rend les soldats au front. Il ne touche que de près : à placer derrière un obstacle. Il mange des vivres frais, pas des rations.
+encyclopedie-unite-gendarme = Un gendarme mobile, au fusil d'assaut mais avec moins de munitions qu'un fantassin. Il achève les communes reprises et rend les régiments au front. Contre une horde, il ne suffit pas.
 encyclopedie-unite-forces-speciales = D'excellents combattants, aux armes silencieuses, faits pour la reconnaissance profonde et les raids. Ils sont peu nombreux : chaque perte compte.
 
 ## Véhicules
@@ -42,6 +43,9 @@ encyclopedie-unite-leclerc-xlr = Le Leclerc rénové. Même canon, même blindag
 encyclopedie-unite-lru = Un lance-roquettes sur chenilles. Ses roquettes guidées frappent très loin, au point voulu, sur ordre d'un joueur. Précieuses et rares : à garder pour ce que le canon n'atteint pas.
 encyclopedie-unite-pplog = Un camion à bras hydraulique. Seul véhicule à porter un conteneur plein : il le prend et le pose entier, bien plus vite que son contenu en vrac. À l'arrêt, c'est un dépôt mobile.
 encyclopedie-unite-pfm = Un camion et dix mètres de pont flottant, repliés sur son dos. Envoyés à plusieurs sur un fleuve, ils avancent le pont module après module, depuis la berge. Chacun en porte un seul : compter ses camions avant de choisir où passer.
+encyclopedie-unite-voiture-gendarmerie = Une voiture de série aux couleurs de la gendarmerie. Rapide sur la route, mais ses vitres n'arrêtent personne : ne pas s'y laisser encercler.
+encyclopedie-unite-fourgon-gendarmerie = Il porte un groupe de gendarmes d'une commune à l'autre. Ni arme ni blindage : on en descend avant d'arriver au contact.
+encyclopedie-unite-centaure = Le blindé de la gendarmerie mobile, une mitrailleuse sur le toit. Il roule au gazole des stations-service et passe où un char s'enliserait.
 encyclopedie-unite-pvp = Un petit véhicule blindé de liaison, d'escorte et de commandement. L'équipage est à l'abri des morsures, mais il est trop léger pour forcer un passage dans une horde.
 encyclopedie-unite-samp-t = Un lanceur de missiles antiaériens de moyenne portée. Contre les zombies, il ne sert à rien.
 encyclopedie-unite-serval-vpb = Le petit frère du Griffon : un groupe réduit à bord, plus de mobilité, et une mitrailleuse téléopérée qui tire sans exposer de soldat.
@@ -250,6 +254,9 @@ encyclopedie-formation-equipe-sanitaire = Ceux qui portent les corps à la fosse
 encyclopedie-formation-equipe-telepilotes = Des yeux dans le ciel, sans exposer personne.
 encyclopedie-formation-equipe-transmissions = Des opérateurs radio, à répartir dans les sections.
 encyclopedie-formation-groupe-milice = Dix miliciens levés d'un coup parmi les colons. De quoi tenir une barricade, pas de quoi reprendre une ville.
+encyclopedie-formation-groupe-gendarmerie = Huit gendarmes et leur fourgon. À charger de sécuriser une commune déjà reprise : ils y cherchent d'eux-mêmes les derniers zombies.
+encyclopedie-formation-groupe-gendarmes = Des miliciens devenus gendarmes dans un camp d'entraînement, sans fourgon.
+encyclopedie-formation-escadron-gendarmerie = Quatre pelotons et deux blindés, de quoi tenir plusieurs communes derrière le front. Donner à chaque peloton la sienne.
 encyclopedie-formation-groupe-sanitaire = Les équipiers qui ramassent les corps. À affecter à un incinérateur d'un clic droit.
 encyclopedie-formation-section-caesar = Plusieurs canons qui tirent ensemble sur une même zone.
 encyclopedie-formation-peloton-leclerc = Des chars qui manœuvrent ensemble. De quoi fermer une avenue.

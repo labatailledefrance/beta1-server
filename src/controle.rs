@@ -114,6 +114,30 @@ impl CommunesJeu {
         self.fragments.get(k)?.iter().max_by_key(|x| (x.1, std::cmp::Reverse(x.0))).map(|x| x.0 as usize)
     }
 
+    /// Tiles où la commune de code `code` a des habitants, croissantes.
+    pub fn tiles_de(&self, code: u32) -> Vec<TileId> {
+        let Some(k) = self.indice(code).map(|k| k as u32) else { return Vec::new() };
+        let siennes = self.tiles.iter().zip(&self.fragments).filter(|(_, f)| f.iter().any(|x| x.0 == k));
+        siennes.map(|(t, _)| *t).collect()
+    }
+
+    /// Zombies de la commune de code `code` dans la tile inerte `t`, comme les compte [`zombies_inertes`].
+    pub fn inertes(&self, t: TileId, code: u32, stocks: &Stocks, rangees: &Rangees) -> u32 {
+        let (Some(rang), Some(k)) = (self.rang(t), self.indice(code)) else { return 0 };
+        let n = stocks.n(rang);
+        if n == 0 {
+            return 0;
+        }
+        if let Some((total, siens)) = rangees.de_la_commune(t, code)
+            && total == n
+        {
+            return siens;
+        }
+        let Some(f) = self.fragments.get(rang) else { return 0 };
+        let parts = parts(n, f);
+        parts.into_iter().zip(f).find(|(_, x)| x.0 as usize == k).map_or(0, |(part, _)| part)
+    }
+
     /// Rang de la tile `t` dans l'index national (celui de ses zombies dans les compteurs).
     pub fn rang(&self, t: TileId) -> Option<usize> {
         self.tiles.binary_search(&t).ok()
@@ -142,14 +166,19 @@ impl CommunesJeu {
     }
 }
 
+/// Les `n` zombies d'une tile, répartis entre ses fragments au prorata des habitants.
+fn parts(n: u32, f: &[(u32, u32)]) -> Vec<u32> {
+    let liste: Vec<fragments::Fragment> =
+        f.iter().map(|&(c, habitants)| fragments::Fragment { code: c, habitants }).collect();
+    fragments::repartir(n, &liste)
+}
+
 /// Ajoute (`signe` 1) ou retire (−1) les `n` zombies d'une tile répartis entre ses fragments.
 fn repartir_dans(compte: &mut [u64], n: u32, f: &[(u32, u32)], signe: i64) {
     if n == 0 || f.is_empty() {
         return;
     }
-    let liste: Vec<fragments::Fragment> =
-        f.iter().map(|&(c, habitants)| fragments::Fragment { code: c, habitants }).collect();
-    for (part, &(c, _)) in fragments::repartir(n, &liste).into_iter().zip(f) {
+    for (part, &(c, _)) in parts(n, f).into_iter().zip(f) {
         let x = &mut compte[c as usize];
         *x = x.saturating_add_signed(signe * i64::from(part));
     }

@@ -1830,6 +1830,14 @@ y = 6828500.0
 regiment = "ri-51"
 a_bord = "savoie"
 
+# Gendarmerie mobile (G-06) : un escadron, qui suit la brigade de garnison dans les communes reprises.
+[[scenario.formations]]
+formation = "escadron-gendarmerie"
+zone = "LAMB93"
+x = 121500.0
+y = 6828500.0
+a_bord = "savoie"
+
 [[scenario.formations]]
 formation = "regiment-travaux"
 zone = "LAMB93"

@@ -593,7 +593,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         ),
         (RoutesPlugin { graphe }, crate::rails::RailsPlugin),
         ZombiesPlugin,
-        (crate::commandement::CommandementPlugin, UnitesPlugin),
+        (crate::commandement::CommandementPlugin, crate::securite::SecuritePlugin, UnitesPlugin),
         (
             AeronefsPlugin,
             crate::quais::QuaisPlugin,

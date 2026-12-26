@@ -201,6 +201,7 @@ pub fn durable(c: &Consigne) -> bool {
         | Consigne::NavetteLargage { .. }
         | Consigne::Transborder { .. }
         | Consigne::Eteindre { .. }
+        | Consigne::Securiser { .. }
         | Consigne::Parcourir(_) => true,
         Consigne::Charger { navette, .. } | Consigne::Fret(Liaison { navette, .. }) => *navette,
         Consigne::Embarquer { .. }
@@ -372,15 +373,20 @@ impl Organigramme {
 
     /// Unités qui obéissent à la consigne de `n` : les siennes et celles de ses subordonnées,
     /// sans ce qui a reçu un ordre propre.
-    fn obeissantes(&self, n: u32, membres: &Membres) -> Vec<u32> {
+    pub fn obeissantes(&self, n: u32, membres: &Membres) -> Vec<u32> {
         let (mut v, mut pile) = (Vec::new(), vec![n]);
         while let Some(x) = pile.pop() {
             let Some(f) = self.formations.get(&x).filter(|f| x == n || !f.propre) else { continue };
-            let directs = membres.get(&x).map(Vec::as_slice).unwrap_or_default();
-            v.extend(directs.iter().map(|&(_, u)| u).filter(|u| !self.propres.contains(u)));
+            v.extend(self.directs(x, membres));
             pile.extend(&f.subordonnees);
         }
         v
+    }
+
+    /// Membres directs de `n`, par rang, sans ceux qui ont reçu un ordre propre.
+    pub fn directs(&self, n: u32, membres: &Membres) -> Vec<u32> {
+        let directs = membres.get(&n).map(Vec::as_slice).unwrap_or_default();
+        directs.iter().map(|&(_, u)| u).filter(|u| !self.propres.contains(u)).collect()
     }
 
     /// Régiment d'une formation.
@@ -503,12 +509,8 @@ impl Organigramme {
             .filter(|&s| self.formations.get(&s).is_some_and(|x| !x.dissoute) && !self.unites(s, membres).is_empty())
             .collect();
         let (commandement, places) = dispositif(but, cap, ecart, vivantes.len());
-        let directs: Vec<u32> = membres
-            .get(&n)
-            .map(|m| m.iter().map(|&(_, u)| u).filter(|u| !self.propres.contains(u)).collect())
-            .unwrap_or_default();
+        let mut directs = self.directs(n, membres);
         if !directs.is_empty() {
-            let mut directs = directs;
             directs.sort_unstable();
             sortie.push((directs, Consigne::Rejoindre { but: commandement }));
         }
@@ -557,6 +559,46 @@ impl Organigramme {
                 self.propres.remove(&u);
             }
         }
+    }
+
+    /// La formation dont `liste` (numéros croissants) est tout l'effectif, la plus petite.
+    fn entiere(&self, liste: &[u32], membres: &Membres) -> Option<u32> {
+        let premier = liste.first()?;
+        let mut n = *membres.iter().find(|(_, m)| m.iter().any(|(_, u)| u == premier))?.0;
+        // Borné comme [`Self::sommet`].
+        for _ in 0..=self.formations.len() {
+            let unites = self.unites(n, membres);
+            if unites.len() >= liste.len() {
+                return (unites == liste).then_some(n);
+            }
+            n = self.formations.get(&n)?.parent?;
+        }
+        None
+    }
+
+    /// Les unités `liste` quittent leur formation et font ensemble un groupe ad hoc, à l'ordre propre ; rend son
+    /// numéro.
+    fn grouper(
+        &mut self,
+        liste: &[u32],
+        membres: &mut Membres,
+        affectations: &mut MessageWriter<Affectation>,
+    ) -> Option<u32> {
+        let premier = liste.first()?;
+        let anciennes = retirer(membres, liste);
+        let mut f = Formation::neuve(None, Echelon::Groupe, None, 0, ECART_AD_HOC);
+        f.regiment = anciennes.first().and_then(|&f| self.regiment(f));
+        f.propre = true;
+        let n = self.creer(f);
+        for (rang, &u) in liste.iter().enumerate() {
+            let rang = rang as u16;
+            affectations.write(Affectation { unite: u, formation: n, rang });
+            membres.entry(n).or_default().push((rang, u));
+            self.propres.insert(u);
+        }
+        info!("unités {premier}… détachées : groupe {n}");
+        self.dissoudre_vides(&anciennes.into_iter().collect(), membres);
+        Some(n)
     }
 
     /// Rattache la formation `n` à `a` (d'un échelon plus grand, hors de ses subordonnées) ;
@@ -662,6 +704,11 @@ impl VueOrganigramme {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Decomposition;
 
+/// Réception des ordres par les chefs et leurs étapes de parcours : le début de [`Decomposition`]. Qui écrit
+/// d'autres [`OrdreJoueur`] d'après l'organigramme ([`crate::securite`]) se range après elle, dans la même.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Reception;
+
 /// Mise à jour de la vue de l'organigramme (phase Sortie) : qui la lit se range après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct VueSet;
@@ -695,7 +742,8 @@ impl Plugin for CommandementPlugin {
                     .chain()
                     .in_set(Phase::Entrees)
                     .in_set(ReceptionOrdres)
-                    .in_set(Decomposition),
+                    .in_set(Decomposition)
+                    .in_set(Reception),
             )
             .add_systems(
                 FixedUpdate,
@@ -715,7 +763,9 @@ impl Plugin for CommandementPlugin {
 }
 
 /// Membres directs de chaque formation, et position des unités au sol.
-fn effectifs<'a>(unites: impl Iterator<Item = (&'a Unite, Option<&'a Mobile>)>) -> (Membres, BTreeMap<u32, Pos>) {
+pub(crate) fn effectifs<'a>(
+    unites: impl Iterator<Item = (&'a Unite, Option<&'a Mobile>)>,
+) -> (Membres, BTreeMap<u32, Pos>) {
     let mut membres: Membres = BTreeMap::new();
     let mut positions = BTreeMap::new();
     for (u, m) in unites {
@@ -805,22 +855,16 @@ fn decomposer(
             (Cible::Formation(n), c) => o.ordonner(*n, c, tick.0, &membres, &positions, &mut sortie),
             (Cible::Unites(liste), Consigne::Detacher) => {
                 let liste: Vec<u32> = liste.iter().copied().filter(|u| connues.contains(u)).collect();
-                let Some(&premier) = liste.first() else { continue };
-                let anciennes = retirer(&mut membres, &liste);
-                let regiment = anciennes.first().and_then(|&f| o.regiment(f));
-                let mut f = Formation::neuve(None, Echelon::Groupe, None, 0, ECART_AD_HOC);
-                f.regiment = regiment;
-                f.propre = true;
-                let n = o.creer(f);
-                for (rang, &u) in liste.iter().enumerate() {
-                    let rang = rang as u16;
-                    affectations.write(Affectation { unite: u, formation: n, rang });
-                    membres.entry(n).or_default().push((rang, u));
-                    // Elles gardent leur ordre en cours : leur nouveau groupe n'en donne pas.
-                    o.propres.insert(u);
+                // Elles gardent leur ordre en cours : leur nouveau groupe n'en donne pas.
+                o.grouper(&liste, &mut membres, &mut affectations);
+            }
+            // C'est l'ordre d'une formation : elles en forment une.
+            (Cible::Unites(liste), c @ Consigne::Securiser { .. }) => {
+                let liste: Vec<u32> = liste.iter().copied().filter(|u| connues.contains(u)).collect();
+                let deja = o.entiere(&liste, &membres);
+                if let Some(n) = deja.or_else(|| o.grouper(&liste, &mut membres, &mut affectations)) {
+                    o.ordonner(n, c, tick.0, &membres, &positions, &mut sortie);
                 }
-                info!("unités {premier}… détachées : groupe {n}");
-                o.dissoudre_vides(&anciennes.into_iter().collect(), &membres);
             }
             (Cible::Unites(liste), Consigne::Rattacher { formation: a }) => {
                 if o.formations.get(a).is_none_or(|f| f.dissoute) {

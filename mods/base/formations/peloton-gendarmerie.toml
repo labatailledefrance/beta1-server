@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Peloton de gendarmerie mobile (D-01) : deux groupes et leurs fourgons. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "section"
+subordonnees = [{ formation = "groupe-gendarmerie", nombre = 2 }]
+ecart = 40.0

@@ -236,6 +236,35 @@ y = 6848475.6
 membres = ["fourgon-pompe"]
 cap = 148.5
 
+# Gendarmerie mobile : ses véhicules dans les places libres de la rangée, et un groupe à pied.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104850.2
+y = 6848705.3
+membres = ["voiture-gendarmerie"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104812.7
+y = 6848682.3
+membres = ["fourgon-gendarmerie"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104400.0
+y = 6848429.7
+membres = ["centaure"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104755.0
+y = 6848630.0
+membres = ["gendarme", "gendarme", "gendarme", "gendarme"]
+cap = 148.5
+
 # Véhicules civils trouvés sur les routes, au bout de la rangée : sans conducteur, ils ne bougent pas.
 [[scenario.groupes]]
 zone = "LAMB93"
