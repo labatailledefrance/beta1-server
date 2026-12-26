@@ -10,7 +10,50 @@ regiments = ["gtm-519", "gtm-520", "gtm-521"]
 
 [lieu.arrivages]
 periode = 14.0
-stocks = { "acier" = 100000.0, "cuivre" = 20000.0, "f-76" = 1000000.0, "petrole-brut" = 2000000.0, "plomb" = 20000.0, "pneus" = 1000.0, "produits-chimiques-et-electronique" = 50000.0 }
+
+[lieu.arrivages.stocks]
+# Ce que des pays non spécifiés livrent : brut, électronique, métaux, pneus et armes qu'aucun site du jeu ne fait.
+"aasm-hammer" = 60.0
+"aasm-hammer-incendiaire" = 30.0
+"acier" = 100000.0
+"carburant-epaissi" = 5000.0
+"cuivre" = 20000.0
+"f-76" = 1000000.0
+"gbu" = 60.0
+"grenades-incendiaires" = 500.0
+"hellfire" = 60.0
+"hot" = 60.0
+"obus-120-fleche" = 300.0
+"obus-20" = 20000.0
+"obus-25x137-perforant" = 5000.0
+"petrole-brut" = 2000000.0
+"plomb" = 20000.0
+"pneus" = 1000.0
+"produits-chimiques-et-electronique" = 50000.0
+"roquettes-227" = 120.0
+"roquettes-84" = 500.0
+# Ce que produit le territoire : vivres, soins, habillement, matériaux et emballages.
+"barbeles-et-piquets" = 30000.0
+"batteries-et-piles" = 5000.0
+"bois" = 100000.0
+"conteneurs-maritimes-20-pieds" = 60.0
+"conteneurs-maritimes-40-pieds" = 30.0
+"couvertures" = 5000.0
+"elements-en-beton-prefabriques" = 60.0
+"gabions-hesco" = 3000.0
+"materiaux-de-construction" = 300000.0
+"materiel-medical" = 10000.0
+"medicaments" = 3000.0
+"modules-de-pont-flottant" = 20.0
+"palettes" = 2000.0
+"rations-de-combat" = 150000.0
+"retardant" = 50000.0
+"sacs-de-sable" = 50000.0
+"sang-et-produits-sanguins" = 500.0
+"tentes-et-filets-de-camouflage" = 300.0
+"travures-de-pont" = 2.0
+"vetements-chauds" = 5000.0
+"vivres-frais-et-en-vrac" = 200000.0
 
 # Débit et passages d'un navire à quai (hypothèses, D-06).
 [lieu.escale]

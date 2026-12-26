@@ -1,0 +1,45 @@
+#:schema ../../../schema/objet.schema.json
+# Moto (documentation/game-elements/units/vehicules-legers/fardier-quad-moto.md).
+# L'estafette d'un régiment : sur la route, rien ne va plus vite. Dans les champs, un quad passe mieux. Valeurs
+# approchées, toutes à vérifier ; bruit, écart et débit : hypothèses, à régler en tests de jeu (D-06).
+[unite]
+itineraire = "leger"
+# Hors route (30 km/h), puis sur la route au plus (130 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 8.3
+vitesse_course = 36.0
+modele = "moto"
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "non-blinde"
+# Derrière le pilote : de quoi ramener quelqu'un, ou reprendre l'engin quand le pilote a été mordu.
+places = 1
+# À l'arrêt, les zombies mordent le passager, puis le pilote (SYSTEMES.md).
+ouvert = { equipage = 1 }
+# Ou de l'essence, selon le modèle réel : le F-34 évite un carburant de plus à débarquer (hypothèse).
+carburant = "f-34"
+# Là où le F-34 manque.
+secours = "gazole-routier"
+# Litres ; consommation en L/100 km.
+reservoir = 20.0
+consommation = 6.0
+debit_plein = 40.0
+portee_bruit = 400.0
+ecart = 5.0
+# Gabarit au sol (m) : à vérifier.
+longueur = 2.3
+largeur = 0.9
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 250.0
+# Profondeur d'eau qu'il passe à gué (m) : hypothèse.
+gue = 0.4
+
+# Où l'on voit le pilote et son passager (affichage), sur l'assise du modèle (m).
+[[unite.sieges]]
+posture = "guidon"
+position = [-0.2, 0.0, 0.925]
+
+[[unite.sieges]]
+passager = true
+posture = "guidon"
+position = [-0.58, 0.0, 0.95]

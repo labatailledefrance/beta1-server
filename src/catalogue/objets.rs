@@ -46,6 +46,7 @@ mod poches;
 mod recettes;
 mod sante;
 mod servie;
+mod sieges;
 mod styles;
 mod surcharges;
 mod trains;
@@ -84,6 +85,7 @@ pub use poches::{LieuPose, PochePosee, SitePose};
 pub use recettes::{Arrivages, EnginNeuf, Recette};
 pub use sante::{ParametresSante, RessourcesSante, Sante};
 pub use servie::ArmeServie;
+pub use sieges::Siege;
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
 pub use surcharges::{BatimentAjoute, BatimentDesigne, BatimentEndommage, Batiments};
 pub use trains::{Train, Voiture};
@@ -1146,6 +1148,9 @@ pub struct Unite {
     /// hors du hash d'état.
     #[serde(default)]
     pub modele: Option<String>,
+    /// Places où l'on voit son équipage et ses passagers, s'il est ouvert : `[[unite.sieges]]`. De l'affichage.
+    #[serde(default)]
+    pub sieges: Vec<Siege>,
     /// Motorisation : l'unité est un véhicule terrestre. `vitesse_marche` est alors sa
     /// vitesse hors route, `vitesse_course` sa vitesse maximale sur route.
     #[serde(default)]
@@ -1326,6 +1331,7 @@ impl Unite {
         if let Some(v) = &self.vehicule {
             v.verifier(erreurs);
         }
+        sieges::verifier(&self.sieges, self.vehicule.as_ref().map_or(0, |v| usize::from(v.places)), erreurs);
         borne("guidage", self.guidage, 0.0, 20000.0, erreurs);
         borne("reconnaissance", self.reconnaissance, 0.0, 5000.0, erreurs);
         borne("experience", self.experience, 0.0, 1.0, erreurs);

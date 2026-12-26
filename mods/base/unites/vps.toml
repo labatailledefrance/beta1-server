@@ -42,3 +42,32 @@ longueur = 5.0
 largeur = 2.1
 # Masse en ordre de combat (kg) : à vérifier.
 masse = 4000.0
+
+# Où l'on voit ses occupants (affichage), sur l'assise du modèle (m) : le conducteur, le chef de bord, le tireur debout
+# dans la couronne ; puis deux des trois passagers.
+[[unite.sieges]]
+posture = "volant"
+position = [0.0, 0.47, 0.95]
+personnage = "soldat-forces-speciales"
+
+[[unite.sieges]]
+posture = "passager"
+position = [0.0, -0.47, 0.95]
+personnage = "soldat-forces-speciales"
+
+[[unite.sieges]]
+posture = "servant"
+position = [-1.82, 0.0, 0.94]
+personnage = "soldat-forces-speciales"
+
+[[unite.sieges]]
+passager = true
+posture = "passager"
+position = [-0.83, 0.5, 1.03]
+personnage = "soldat-forces-speciales"
+
+[[unite.sieges]]
+passager = true
+posture = "passager"
+position = [-0.83, -0.5, 1.03]
+personnage = "soldat-forces-speciales"

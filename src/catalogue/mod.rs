@@ -884,7 +884,26 @@ fn compiler_styles(
         mobilier: compiler_mobilier(objets, erreurs),
         civils: compiler_civils(objets, erreurs),
         lieux: Vec::new(),
+        sieges: compiler_sieges(objets),
     }
+}
+
+/// Places visibles à bord des unités et des navires (E-01), triées par (genre, identifiant), comme les modèles.
+fn compiler_sieges(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<aff::sieges::Sieges> {
+    let mut v = Vec::new();
+    for ((_, id), lu) in objets {
+        let (genre, sieges) = match &lu.objet {
+            Objet::Unite(u) => (aff::GenreModele::Unite, &u.sieges),
+            Objet::Navire(n) => (aff::GenreModele::Navire, &n.sieges),
+            _ => continue,
+        };
+        let places: Vec<_> = sieges.iter().filter_map(objets::Siege::compiler).collect();
+        if !places.is_empty() {
+            v.push(aff::sieges::Sieges { genre, id: id.clone(), places });
+        }
+    }
+    v.sort_by(|a, b| (a.genre, &a.id).cmp(&(b.genre, &b.id)));
+    v
 }
 
 /// Grands ouvrages (C-09), dans l'ordre des identifiants, et les charges limites qu'ils donnent

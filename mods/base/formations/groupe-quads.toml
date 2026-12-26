@@ -1,0 +1,6 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe de quads (D-01).
+# Deux éclaireurs, chacun sur le sien, devant les forces spéciales. Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "groupe"
+membres = ["quad", "quad"]

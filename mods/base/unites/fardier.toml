@@ -40,3 +40,13 @@ gue = 0.5
 charge_utile = 500.0
 volume = 1.5
 debit = 0.2
+
+# Où l'on voit le conducteur et son passager (affichage), sur l'assise du modèle (m).
+[[unite.sieges]]
+posture = "volant"
+position = [0.44, 0.34, 0.72]
+
+[[unite.sieges]]
+passager = true
+posture = "passager"
+position = [0.44, -0.34, 0.72]
