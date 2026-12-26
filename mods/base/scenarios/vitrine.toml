@@ -69,7 +69,7 @@ cap = 148.5
 zone = "LAMB93"
 x = 104710.0
 y = 6848735.0
-membres = ["tireur-de-precision", "tireur-elite", "grenadier-antichar", "specialiste-incendiaire", "infirmier", "operateur-radio-jtac", "telepilote"]
+membres = ["tireur-de-precision", "tireur-elite", "grenadier-antichar", "specialiste-incendiaire", "infirmier", "operateur-radio-jtac", "telepilote", "pilote"]
 cap = 148.5
 
 [[scenario.groupes]]

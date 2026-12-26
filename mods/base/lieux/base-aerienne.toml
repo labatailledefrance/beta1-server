@@ -1,0 +1,9 @@
+#:schema ../../../schema/objet.schema.json
+# Base aérienne ou aéronavale (LOCATIONS, bases aériennes) : sans sa garnison, aucun avion n'est envoyé s'y poser.
+[lieu]
+categorie = "aerien"
+noms = ["base aérienne", "aéronautique navale", "aérodrome militaire"]
+# Toutes les pistes d'une grande base : hypothèse (D-06).
+rayon = 3000.0
+garnison = 100
+unites = ["sapeur", "ouvrier"]

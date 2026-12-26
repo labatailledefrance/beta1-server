@@ -55,6 +55,21 @@ impl Saut {
     }
 }
 
+/// Sièges éjectables d'un avion (`[aeronef.ejection]`) : à sec, son équipage le quitte et descend en parachute ; au sol, il
+/// est à récupérer. Valeurs publiques approchées, à vérifier (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Ejection {
+    /// Ceux qui s'éjectent (identifiants d'objets `unite`, à pied), quatre au plus.
+    pub equipage: Vec<String>,
+    /// Hauteur sous laquelle ils quittent l'avion perdu (m).
+    #[schemars(range(min = 50.0, max = 10000.0))]
+    pub hauteur: f64,
+    /// Vitesse de descente sous voile (m/s).
+    #[schemars(range(min = 1.0, max = 30.0))]
+    pub descente: f64,
+}
+
 /// Treuil d'un hélicoptère (`[aeronef.treuil]`) : là où il ne peut pas se poser, ou au-dessus d'un bâtiment, on y monte un
 /// par un au câble et on en descend à la corde lisse. Durées : hypothèses, à régler en tests de jeu (D-06).
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
@@ -153,6 +168,13 @@ pub(super) fn verifier(a: &Aeronef, erreurs: &mut Vec<String>) {
         borne("saut.intervalle", s.intervalle, 1.0, 1000.0, erreurs);
         if a.places == 0 {
             erreurs.push("saut sans places : personne ne saute".to_owned());
+        }
+    }
+    if let Some(e) = &a.ejection {
+        borne("ejection.hauteur", e.hauteur, 50.0, 10_000.0, erreurs);
+        borne("ejection.descente", e.descente, 1.0, 30.0, erreurs);
+        if a.voilure_fixe.is_none() || !(1..=compile::MAX_EQUIPAGE).contains(&e.equipage.len()) {
+            erreurs.push(format!("ejection : un avion, et un équipage de 1 à {}", compile::MAX_EQUIPAGE));
         }
     }
     if let Some(t) = &a.treuil {

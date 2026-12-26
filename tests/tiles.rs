@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use beta1_common::geo::TileId;
+use beta1_common::geo::{Pos, TileId};
 use beta1_common::tile::sections::GRID;
 use beta1_server::app;
 use beta1_server::determinisme::StateHash;
@@ -199,6 +199,13 @@ fn estran_et_maree() {
         (P_ZOMBIE | P_PIETON, P_ZOMBIE | P_PIETON, P_ZOMBIE | P_PIETON)
     );
     assert_eq!((t.passage(200, 5), t.passage(300, 40)), (P_EAU, P_BATI));
+    // Un hélicoptère se pose au-dessus de la plus haute mer s'il y a la place à portée ; sinon, sur la grève.
+    let poser = |j: usize| {
+        let centre = Pos { tile: A, local: [-99.0, 2.0 * j as f32 - 499.0] };
+        let p = beta1_server::aeronefs::case_libre(&t, centre, &[]).unwrap();
+        ((p.local[1] + 499.0) / 2.0).round() as usize
+    };
+    assert_eq!((poser(60), poser(20)), (84, 20));
     // Mi-marée à 0 : les cases sous 0 (j de 10 à 39) sont couvertes.
     t.maree(0);
     assert_eq!((t.passage(200, 39), t.passage(200, 40)), (P_ZOMBIE | P_EAU, P_ZOMBIE | P_PIETON));

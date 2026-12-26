@@ -4,16 +4,20 @@
 //! une unité ([`Recrue`]), chaque unité instruite ([`Instruites`]) y prend la sienne ([`Promotion`]). Elles
 //! prennent la consigne de leur formation en y arrivant ([`Recrutee`](crate::unites::Recrutee)), comme celles
 //! qu'un navire met à terre.
+//!
+//! L'équipage éjecté d'un avion perdu ([`EquipageAuSol`]) devient de même un groupe ad hoc, sans modèle, qui tient où il a
+//! touché terre : à récupérer.
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{IdFormation, IdUnite};
+use beta1_common::catalogue::{Echelon, IdFormation, IdUnite};
 use beta1_common::geo::Pos;
 
-use super::{Membres, NORD, Organigramme, Pose};
+use super::{ECART_AD_HOC, Formation, Membres, NORD, Organigramme, Pose};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::colons::Leves;
+use crate::largages::EquipageAuSol;
 use crate::unites::{Instruites, Promotion, Recrue};
 
 /// Une place dans une formation : son numéro, le rang parmi ses membres directs, le type d'unité.
@@ -79,5 +83,31 @@ pub(super) fn rassembler(
             promotions.write(Promotion { unite, genre, formation, rang });
         }
         info!("formation {n} instruite : {} unités", i.unites.len());
+    }
+}
+
+/// Crée le groupe de chaque équipage éjecté qui vient de toucher terre : ses membres deviennent des unités, sans arme ni
+/// provisions.
+pub(super) fn recueillir(
+    mut au_sol: MessageReader<EquipageAuSol>,
+    mut organigramme: ResMut<Organigramme>,
+    mut recrues: MessageWriter<Recrue>,
+) {
+    if au_sol.is_empty() {
+        return;
+    }
+    let arrives: Vec<EquipageAuSol> = au_sol.read().copied().collect();
+    for equipage in arrives.chunk_by(|a, b| a.aeronef == b.aeronef) {
+        let n = organigramme.creer(Formation::neuve(None, Echelon::Groupe, None, 0, ECART_AD_HOC));
+        recrues.write_batch(equipage.iter().enumerate().map(|(rang, x)| Recrue {
+            genre: x.genre,
+            formation: n,
+            rang: rang as u16,
+            porte: x.pos,
+            faim: 0.0,
+            soif: 0.0,
+            equipement: 0,
+        }));
+        info!("équipage de l'avion {} au sol : {} personnes, groupe {n}", equipage[0].aeronef, equipage.len());
     }
 }

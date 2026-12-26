@@ -699,7 +699,11 @@ impl Plugin for CommandementPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (levees::lever.after(crate::colons::Mobilisation), levees::rassembler.after(FinInstruction))
+                (
+                    levees::lever.after(crate::colons::Mobilisation),
+                    levees::rassembler.after(FinInstruction),
+                    levees::recueillir,
+                )
                     .chain()
                     .in_set(Phase::Entrees)
                     .after(ReceptionOrdres),

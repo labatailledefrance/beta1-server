@@ -5,14 +5,15 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::catalogue::{
-    Chargement, IdBombe, IdConstruction, LargageFret, TypeAeronef, TypeArme, TypeBombe, TypeConstruction, TypeRessource,
+    AeronefInitial, Chargement, Ejection, IdAeronef, IdBombe, IdConstruction, IdUnite, LargageFret, NavireInitial,
+    TypeAeronef, TypeArme, TypeBombe, TypeConstruction, TypeNavire, TypeRessource, TypeUnite, cap_scenario,
 };
 
 use super::objets::{self, Objet};
-use super::{Erreurs, Lu, armes as compiler_armes, vehicules};
+use super::{Erreurs, Lu, armes as compiler_armes, porteur, position, scenario, vehicules};
 
 /// Aéronefs, par identifiant ; `ressources`, `bombes` et `armes` : tous les types, triés par identifiant. Leur largage
-/// vient après ([`rattacher_plateformes`]).
+/// et leur équipage viennent après ([`rattacher`]).
 pub(super) fn compiler(
     objets: &BTreeMap<(&'static str, String), Lu>,
     (ressources, bombes, armes): (&[TypeRessource], &[TypeBombe], &[TypeArme]),
@@ -51,6 +52,8 @@ pub(super) fn compiler(
             ecopage: a.ecopage.as_ref().map(objets::Ecopage::compiler),
             soute: a.soute.as_ref().map(objets::SouteVehicules::compiler),
             saut: a.saut.as_ref().map(objets::Saut::compiler),
+            // Équipage : des unités, rattachées une fois toutes lues.
+            ejection: None,
             treuil: a.treuil.as_ref().map(objets::Treuil::compiler),
             elingue: a.elingue.as_ref().map(objets::Elingue::compiler),
             heliportage: a.heliportage.as_ref().map(objets::Heliportage::compiler),
@@ -66,16 +69,19 @@ pub(super) fn compiler(
     aeronefs
 }
 
-/// Largage des aéronefs (D-03) : leur plateforme est une construction, compilée après eux.
-pub(super) fn rattacher_plateformes(
+/// Ce que les aéronefs désignent et qui se compile après eux : la plateforme de leur largage (D-03), une construction, et
+/// l'équipage qui s'en éjecte, des unités.
+pub(super) fn rattacher(
     objets: &BTreeMap<(&'static str, String), Lu>,
-    constructions: &[TypeConstruction],
+    (constructions, unites): (&[TypeConstruction], &[TypeUnite]),
     aeronefs: &mut [TypeAeronef],
     erreurs: &mut Erreurs,
 ) {
     for ((_, id), lu) in objets {
         let Objet::Aeronef(a) = &lu.objet else { continue };
-        let (Some(l), Ok(i)) = (&a.largage, aeronefs.binary_search_by(|x| x.id.as_str().cmp(id))) else { continue };
+        let Ok(i) = aeronefs.binary_search_by(|x| x.id.as_str().cmp(id)) else { continue };
+        aeronefs[i].ejection = a.ejection.as_ref().map(|e| ejection(e, unites, &lu.chemin, erreurs));
+        let Some(l) = &a.largage else { continue };
         match constructions.binary_search_by(|c: &TypeConstruction| c.id.as_str().cmp(&l.plateforme)) {
             Ok(c) => {
                 aeronefs[i].largage = Some(LargageFret {
@@ -92,6 +98,72 @@ pub(super) fn rattacher_plateformes(
             ),
         }
     }
+}
+
+/// Éjection d'un avion : ses équipiers sont des unités à pied.
+fn ejection(e: &objets::Ejection, unites: &[TypeUnite], chemin: &Path, erreurs: &mut Erreurs) -> Ejection {
+    let mut equipage = Vec::with_capacity(e.equipage.len());
+    for nom in &e.equipage {
+        match unites.binary_search_by(|u| u.id.as_str().cmp(nom)) {
+            Ok(k) if unites[k].a_pied() => equipage.push(IdUnite(k as u16)),
+            _ => erreurs.ajouter(chemin, format!("ejection.equipage « {nom} » : aucune unité à pied de ce nom")),
+        }
+    }
+    Ejection { equipage, hauteur: e.hauteur as f32, descente: e.descente as f32 }
+}
+
+/// Aéronefs d'un scénario : `flotte` et `noms`, ses navires et leurs noms, pour ceux posés sur un pont.
+pub(super) fn poser(
+    s: &objets::Scenario,
+    (aeronefs, navires, ressources): (&[TypeAeronef], &[TypeNavire], &[TypeRessource]),
+    (flotte, noms): (&[NavireInitial], &[&str]),
+    chemin: &Path,
+    erreurs: &mut Erreurs,
+) -> Vec<AeronefInitial> {
+    let mut poses = Vec::with_capacity(s.aeronefs.len());
+    for (k, a) in s.aeronefs.iter().enumerate() {
+        let Ok(i) = aeronefs.binary_search_by(|t| t.id.as_str().cmp(&a.genre)) else {
+            erreurs.ajouter(chemin, format!("aeronefs[{k}] : aucun aéronef « {} »", a.genre));
+            continue;
+        };
+        let t = &aeronefs[i];
+        let champ = format!("aeronefs[{k}].cargaison");
+        let cargaison = scenario::quantites((ressources, chemin), &a.cargaison, &champ, erreurs);
+        let chargement = match &a.chargement {
+            None => Some(0),
+            Some(c) => t.chargements.iter().position(|x| x.id == *c).map(|k| k as u8),
+        };
+        let Some(chargement) = chargement else {
+            let m = format!("aeronefs[{k}] : « {} » n'a pas de chargement « {:?} »", a.genre, a.chargement);
+            erreurs.ajouter(chemin, m);
+            continue;
+        };
+        // Sur un pont : un navire nommé, qui en a un, et qui accueille les avions s'il en est un (embarqué).
+        let pont = a.pont.as_ref().map(|nom| (nom, porteur(nom, noms)));
+        let accueille = |p: u16| {
+            navires[usize::from(flotte[usize::from(p)].genre.0)].pont.as_ref().is_some_and(|x| match &t.voilure_fixe {
+                None => true,
+                Some(f) => f.embarque && x.avions,
+            })
+        };
+        if let Some((nom, p)) = pont
+            && !p.is_some_and(accueille)
+        {
+            erreurs.ajouter(chemin, format!("aeronefs[{k}] : pas de pont d'envol pour « {} » sur « {nom} »", a.genre));
+            continue;
+        }
+        let pont = pont.and_then(|(_, p)| p);
+        poses.push(AeronefInitial {
+            genre: IdAeronef(i as u16),
+            position: pont.map_or_else(|| position(a.zone, a.x, a.y), |p| flotte[usize::from(p)].position),
+            cap: cap_scenario(a.cap),
+            carburant: a.carburant as f32,
+            cargaison,
+            chargement,
+            pont,
+        });
+    }
+    poses
 }
 
 /// Chargements d'un aéronef, dans l'ordre ; `None` si l'un d'eux est refusé.

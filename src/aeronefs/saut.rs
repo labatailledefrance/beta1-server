@@ -4,12 +4,15 @@
 //! L'axe trop court pour tous, il fait autant de passages qu'il en faut : personne ne saute au-delà de sa fin. Celui qui
 //! est blessé, malade ou civil reste à bord, comme les véhicules et leurs passagers. Sous voile, un parachutiste est à
 //! bord de son parachute ([`crate::largages`]) ; au sol, il suit la consigne de sa formation.
+//!
+//! **Éjection** (`ejection` au catalogue) : à sec, un avion plane et s'écrase ; son équipage le quitte avant, sous une
+//! hauteur donnée. Ceux qui étaient à son bord en passagers n'ont pas de siège éjectable.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::Saut;
+use beta1_common::catalogue::{Saut, TypeAeronef};
 use beta1_common::protocol::Largage;
 
 use super::avion::Avion;
@@ -17,7 +20,7 @@ use super::axe::{Frappe, a_l_aplomb};
 use super::soute::Soute;
 use super::{Aeronef, OrdreVol, Vol};
 use crate::catalogue::Catalogue;
-use crate::largages::Saute;
+use crate::largages::{Ejecte, Saute};
 use crate::sante::Sante;
 use crate::unites::{ABord, Unite};
 
@@ -76,4 +79,19 @@ pub(super) fn larguer(
         sauts.write(Saute { unite, de: v.pos, hauteur: v.hauteur, cap: v.cap, descente: s.descente });
         fr.larguees += 1;
     }
+}
+
+/// L'équipage de l'avion perdu `numero` s'éjecte, une fois, dès qu'il est assez bas.
+pub(super) fn ejecter(numero: u32, t: &TypeAeronef, v: &Vol, ejecte: &mut bool, ejections: &mut MessageWriter<Ejecte>) {
+    let Some(e) = t.ejection.as_ref().filter(|e| !*ejecte && v.hauteur <= e.hauteur) else { return };
+    *ejecte = true;
+    ejections.write_batch(e.equipage.iter().enumerate().map(|(rang, &genre)| Ejecte {
+        aeronef: numero,
+        genre,
+        rang: rang as u16,
+        de: v.pos,
+        hauteur: v.hauteur,
+        cap: v.cap,
+        descente: e.descente,
+    }));
 }

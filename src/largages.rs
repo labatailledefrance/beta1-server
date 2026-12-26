@@ -16,6 +16,9 @@
 //! Un **parachutiste** ([`Saute`]) descend de même : l'unité est à bord de son parachute, dont elle porte le numéro
 //! ([`Transborde`]), jusqu'au sol, où elle reprend pied à la case praticable la plus proche ; au-dessus d'un toit, elle
 //! glisse à côté. En mer, elle est perdue.
+//!
+//! L'**équipage éjecté** d'un avion perdu ([`Ejecte`]) descend de même, mais n'est pas encore une unité : il le devient au
+//! sol ([`EquipageAuSol`]), dans un groupe à lui que lève le commandement ([`crate::commandement`]), à récupérer.
 
 use bevy::prelude::*;
 
@@ -25,7 +28,7 @@ use beta1_common::rng::{hash3, uniform};
 
 use crate::aeronefs::{Debarque, Perdue};
 use crate::app::{DT, Phase, ScenarioEnCours, Tick};
-use crate::catalogue::{IdConstruction, IdRessource};
+use crate::catalogue::{IdConstruction, IdRessource, IdUnite};
 use crate::etat::Inscrire;
 use crate::meteo::{Horloge, Meteo};
 use crate::navires::Transborde;
@@ -75,6 +78,36 @@ pub struct Saute {
     pub descente: f32,
 }
 
+/// Un membre de l'équipage d'un avion perdu s'éjecte (phase Mouvement).
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Ejecte {
+    /// Numéro de l'avion.
+    pub aeronef: u32,
+    /// Son type d'unité.
+    pub genre: IdUnite,
+    /// Son rang dans l'équipage.
+    pub rang: u16,
+    /// Point de l'éjection, au sol sous l'avion.
+    pub de: Pos,
+    /// Hauteur de l'éjection (m).
+    pub hauteur: f32,
+    /// Cap de l'avion (rad).
+    pub cap: f32,
+    /// Vitesse de descente (m/s).
+    pub descente: f32,
+}
+
+/// Un membre d'équipage éjecté a touché terre (phase Combat) ; ceux d'un même avion se suivent.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct EquipageAuSol {
+    /// Numéro de l'avion perdu.
+    pub aeronef: u32,
+    /// Son type d'unité.
+    pub genre: IdUnite,
+    /// Où il a pris pied.
+    pub pos: Pos,
+}
+
 /// Une plateforme arrivée au sol, à poser (phase Logistique) : dépôt et construction.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct PlateformeAuSol {
@@ -104,6 +137,15 @@ pub enum Voile {
     },
     /// Cette unité, par son numéro.
     Parachutiste(u32),
+    /// Un membre de l'équipage d'un avion perdu, pas encore une unité.
+    Ejecte {
+        /// Numéro de l'avion.
+        aeronef: u32,
+        /// Son type d'unité.
+        genre: IdUnite,
+        /// Son rang dans l'équipage.
+        rang: u16,
+    },
 }
 
 /// Une plateforme ou un parachutiste sous voile.
@@ -148,6 +190,7 @@ impl PlateformeEnVol {
             charge: match self.charge {
                 Voile::Fret { ressource, .. } => SousVoile::Fret(ressource.0),
                 Voile::Parachutiste(unite) => SousVoile::Parachutiste(unite),
+                Voile::Ejecte { genre, .. } => SousVoile::Ejecte(genre.0),
             },
         }
     }
@@ -156,6 +199,16 @@ impl PlateformeEnVol {
 /// Plateformes et parachutistes sous voile, triés par (tick d'arrivée, numéro).
 #[derive(Resource, Debug, Clone, Default)]
 pub struct PlateformesEnVol(pub Vec<PlateformeEnVol>);
+
+impl PlateformesEnVol {
+    /// Avions perdus dont l'équipage descend, et où le premier touchera le sol (alerte, D-04).
+    pub fn equipages(&self) -> impl Iterator<Item = (u32, Pos)> + '_ {
+        self.0.iter().filter_map(|p| match p.charge {
+            Voile::Ejecte { aeronef, rang: 0, .. } => Some((aeronef, p.pos)),
+            _ => None,
+        })
+    }
+}
 
 /// Arrivée des plateformes au sol : la logistique et les constructions les posent après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -166,10 +219,12 @@ pub struct LargagesPlugin;
 
 impl Plugin for LargagesPlugin {
     fn build(&self, app: &mut App) {
-        app.inscrire_ressource::<PlateformesEnVol>("largages");
+        app.inscrire_ressource::<PlateformesEnVol>("largages")
+            .inscrire_messages::<EquipageAuSol>("largages.equipages_au_sol");
         app.add_message::<PlateformeLarguee>()
             .add_message::<PlateformeAuSol>()
             .add_message::<Saute>()
+            .add_message::<Ejecte>()
             .init_resource::<PlateformesEnVol>()
             .add_systems(
                 FixedUpdate,
@@ -194,13 +249,18 @@ struct Ouverture {
     charge: Voile,
 }
 
-/// Met sous voile les plateformes larguées et les parachutistes : point et tick d'arrivée fixés au largage.
+/// Met sous voile les plateformes larguées, les parachutistes et les équipages éjectés : point et tick d'arrivée fixés au
+/// largage.
 #[allow(clippy::too_many_arguments)]
 fn ouvrir(
     tick: Res<Tick>,
     scenario: Res<ScenarioEnCours>,
     (horloge, meteo): (Res<Horloge>, Res<Meteo>),
-    (mut plateformes, mut sauts): (MessageReader<PlateformeLarguee>, MessageReader<Saute>),
+    (mut plateformes, mut sauts, mut ejections): (
+        MessageReader<PlateformeLarguee>,
+        MessageReader<Saute>,
+        MessageReader<Ejecte>,
+    ),
     mut en_vol: ResMut<PlateformesEnVol>,
     mut prochain: ResMut<ProchaineUnite>,
     mut activer: MessageWriter<ActiverTile>,
@@ -222,7 +282,15 @@ fn ouvrir(
         graine: (u64::from(s.unite), u64::MAX),
         charge: Voile::Parachutiste(s.unite),
     });
-    let nouvelles: Vec<Ouverture> = fret.chain(sauts).collect();
+    let ejections = ejections.read().map(|e| Ouverture {
+        de: e.de,
+        hauteur: e.hauteur,
+        descente: e.descente,
+        cap: e.cap,
+        graine: (u64::from(e.aeronef), u64::MAX - u64::from(e.rang)),
+        charge: Voile::Ejecte { aeronef: e.aeronef, genre: e.genre, rang: e.rang },
+    });
+    let nouvelles: Vec<Ouverture> = fret.chain(sauts).chain(ejections).collect();
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let heure = horloge.heure(tick.0);
     for l in &nouvelles {
@@ -261,14 +329,14 @@ fn ouvrir(
     }
 }
 
-/// Arrivée au sol : une plateforme est posée sur la terre où l'on marche, perdue en mer ou sur un bâtiment ; un
-/// parachutiste reprend pied à la case la plus proche où l'on marche, perdu en mer.
+/// Arrivée au sol : une plateforme est posée sur la terre où l'on marche, perdue en mer ou sur un bâtiment ; une personne
+/// prend pied à la case la plus proche où l'on marche, perdue en mer.
 fn arriver(
     tick: Res<Tick>,
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
     mut en_vol: ResMut<PlateformesEnVol>,
-    mut au_sol: MessageWriter<PlateformeAuSol>,
+    (mut au_sol, mut equipages): (MessageWriter<PlateformeAuSol>, MessageWriter<EquipageAuSol>),
     (mut debarques, mut a_terre, mut perdues): (
         MessageWriter<Debarque>,
         MessageWriter<MiseATerre>,
@@ -284,15 +352,17 @@ fn arriver(
         let passage = terrain.zip(crate::tiles::terrain::case(p.pos.local));
         let passage = passage.and_then(|(t, k)| t.passage.get(k).copied());
         let praticable = passage.is_some_and(|x| x & P_PIETON != 0 && x & (P_EAU | P_BATI) == 0);
+        // Une personne : pas dans l'eau.
+        let pied = terrain.filter(|_| passage.is_some_and(|x| x & P_EAU == 0));
+        let pied = pied.map(|t| places_a_pied(t, p.pos, 1).first().copied().unwrap_or(p.pos));
         match p.charge {
             Voile::Fret { ressource, quantite, plateforme } if praticable => {
                 info!("plateforme {} au sol", p.numero);
                 au_sol.write(PlateformeAuSol { pos: p.pos, cap: p.cap, ressource, quantite, plateforme });
             }
             Voile::Fret { .. } => info!("plateforme {} perdue (mer, bâtiment ou tile inactive)", p.numero),
-            Voile::Parachutiste(unite) => match terrain.filter(|_| passage.is_some_and(|x| x & P_EAU == 0)) {
-                Some(t) => {
-                    let pos = places_a_pied(t, p.pos, 1).first().copied().unwrap_or(p.pos);
+            Voile::Parachutiste(unite) => match pied {
+                Some(pos) => {
                     debarques.write(Debarque { unite, pos });
                     a_terre.write(MiseATerre { unite });
                 }
@@ -301,11 +371,18 @@ fn arriver(
                     perdues.write(Perdue { unite });
                 }
             },
+            Voile::Ejecte { aeronef, genre, .. } => match pied {
+                Some(pos) => {
+                    equipages.write(EquipageAuSol { aeronef, genre, pos });
+                }
+                None => info!("équipage de l'avion {aeronef} : un membre perdu en mer"),
+            },
         }
     }
 }
 
 crate::etat::format::sauver_newtype!(PlateformesEnVol);
+crate::etat::format::sauver_struct!(EquipageAuSol { aeronef, genre, pos });
 crate::etat::format::sauver_struct!(PlateformeEnVol { numero, largage, arrivee, de, pos, hauteur, cap, charge });
 
 impl crate::etat::format::Sauver for Voile {
@@ -319,6 +396,10 @@ impl crate::etat::format::Sauver for Voile {
                 w.u8(1);
                 unite.ecrire(w);
             }
+            Voile::Ejecte { aeronef, genre, rang } => {
+                w.u8(2);
+                (*aeronef, *genre, *rang).ecrire(w);
+            }
         }
     }
     fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
@@ -329,6 +410,10 @@ impl crate::etat::format::Sauver for Voile {
                 Voile::Fret { ressource, quantite, plateforme }
             }
             1 => Voile::Parachutiste(Sauver::lire(r)?),
+            2 => {
+                let (aeronef, genre, rang) = Sauver::lire(r)?;
+                Voile::Ejecte { aeronef, genre, rang }
+            }
             _ => return Err(beta1_common::codec::Invalid),
         })
     }

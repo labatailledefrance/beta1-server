@@ -107,9 +107,14 @@ impl Lieux {
         self.lieu(k).map_or("", |l| &l.nom)
     }
 
+    /// Indice du type d'un lieu dans le catalogue, s'il en a un.
+    pub fn indice_du_genre(&self, k: u32) -> Option<usize> {
+        self.regle(k).map(|r| r.genre)
+    }
+
     /// Type d'un lieu, s'il en a un.
     pub fn genre<'a>(&self, catalogue: &'a Catalogue, k: u32) -> Option<&'a TypeLieu> {
-        catalogue.lieux().get(self.regle(k)?.genre)
+        catalogue.lieux().get(self.indice_du_genre(k)?)
     }
 
     /// Garnison qu'il faut à un lieu ; 0 : il s'utilise sans.

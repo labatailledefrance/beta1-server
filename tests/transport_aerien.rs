@@ -1,6 +1,6 @@
 //! Transport aérien (D-05) : un A400M prend un véhicule et son équipage de passagers par la rampe, et les rend de même ;
 //! ni fret avec, ni véhicule de trop ; ses passagers sautent le long d'un axe, en plusieurs passages s'il est court ; un
-//! ravitailleur fait en vol le plein d'un Rafale. Même hash à 1 et 16 threads.
+//! ravitailleur fait en vol le plein d'un Rafale ; à sec, le pilote s'éjecte et se retrouve au sol, à récupérer. Même hash à 1 et 16 threads.
 
 mod commun;
 
@@ -290,6 +290,58 @@ fn un_ravitailleur_fait_le_plein_d_un_rafale_en_vol() {
     assert!(matches!(aeronef(&mut a, "rafale-c").4, OrdreVol::Patrouiller { .. }));
     let mut q = a.world_mut().query::<(&Aeronef, &Avion)>();
     assert!(q.iter(a.world()).all(|(_, av)| av.vitesse > 50.0));
+}
+
+/// Un Rafale en vol, mis à sec à 500 m au-dessus de `p` : son numéro, trois secondes après.
+fn a_sec(a: &mut App, p: Pos) -> u32 {
+    let (rafale, ..) = aeronef(a, "rafale-c");
+    let centre = Pos { tile: TileId { ix: 148, iy: 6850 }, local: [0.0, 0.0] };
+    let circuit = Patrouille { centre, rayon: 12_000, axe: 0, forme: Forme::Cercle };
+    ordonner(a, vec![rafale], Consigne::Patrouiller(circuit));
+    jusqu_a(a, 30_000, "le Rafale en l'air", |a| aeronef(a, "rafale-c").1.hauteur > 200.0);
+    let mut q = a.world_mut().query::<(&Aeronef, &mut Vol, &mut Reservoir)>();
+    let (_, mut v, mut r) = q.iter_mut(a.world_mut()).find(|x| x.0.numero == rafale).unwrap();
+    (v.pos, v.hauteur, v.cap, r.0) = (p, 500.0, 0.0, 0.0);
+    app::avancer_de(a, 60);
+    rafale
+}
+
+#[test]
+fn a_sec_le_pilote_s_ejecte_et_attend_au_sol() {
+    let mut a = monde_de(catalogue(RAFALE), 1);
+    let (p, _) = axe();
+    let rafale = a_sec(&mut a, p);
+    let voiles = |a: &App| a.world().resource::<PlateformesEnVol>().0.iter().map(|p| p.charge).collect::<Vec<_>>();
+    let pilote = a.world().resource::<Catalogue>().id_unite("pilote").unwrap();
+    assert_eq!(voiles(&a), [Voile::Ejecte { aeronef: rafale, genre: pilote, rang: 0 }], "une seule fois");
+    assert!(commun::alertes(&a).contains(&(rafale, GenreAlerte::EquipageEjecte)));
+    assert!(unites(&mut a, Some("pilote")).is_empty(), "pas encore une unité");
+    // L'avion s'écrase avant lui ; il touche terre près de là où il l'a quitté, dans un groupe à lui.
+    jusqu_a(&mut a, 2000, "le pilote au sol", |a| !unites(a, Some("pilote")).is_empty());
+    let mut q = a.world_mut().query::<&Aeronef>();
+    assert!(q.iter(a.world()).all(|x| x.numero != rafale));
+    let seul = unites(&mut a, Some("pilote"))[0];
+    let d = position(&mut a, seul).unwrap().distance(p);
+    assert!(d < 150.0, "à {d} m de l'éjection");
+    let mut q = a.world_mut().query::<&Unite>();
+    let formation = q.iter(a.world()).find(|u| u.numero == seul).unwrap().formation;
+    assert_eq!(q.iter(a.world()).filter(|u| u.formation == formation).count(), 1);
+    app::avancer_de(&mut a, 40);
+    assert!(!commun::alertes(&a).iter().any(|x| x.1 == GenreAlerte::EquipageEjecte), "au sol, l'alerte tombe");
+    // Il obéit comme une autre unité.
+    ordonner(&mut a, vec![seul], Consigne::Rejoindre { but: p.offset([0.0, 60.0]) });
+    app::avancer_de(&mut a, 200);
+    assert!(position(&mut a, seul).unwrap().distance(p) != d);
+}
+
+/// Au-dessus de la mer (ici, une tile sans données), le pilote est perdu.
+#[test]
+fn ejecte_en_mer_le_pilote_est_perdu() {
+    let mut a = monde_de(catalogue(RAFALE), 1);
+    a_sec(&mut a, Pos { tile: TileId { ix: 148, iy: 6845 }, local: [0.0, 0.0] });
+    jusqu_a(&mut a, 2000, "sa voile à la mer", |a| a.world().resource::<PlateformesEnVol>().0.is_empty());
+    app::avancer_de(&mut a, 40);
+    assert!(unites(&mut a, Some("pilote")).is_empty());
 }
 
 #[test]

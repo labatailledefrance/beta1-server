@@ -35,8 +35,8 @@
 //! - **cratères** (B-05) : ils raccourcissent la piste ([`super::pistes`]). Trop courte pour lui, il
 //!   ne l'obtient plus et l'attend comme une piste bloquée ; s'il était en finale, il remet les gaz.
 //!
-//! Panne sèche en vol : il plane droit devant lui et s'écrase (l'éjection du pilote
-//! n'est pas simulée) ; à sec au sol, il s'arrête où il est (sur la piste, il la bloque).
+//! Panne sèche en vol : il plane droit devant lui et s'écrase ; son équipage s'éjecte avant ([`super::saut`]), s'il a des
+//! sièges éjectables ; à sec au sol, il s'arrête où il est (sur la piste, il la bloque).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -58,7 +58,7 @@ use crate::catalogue::{Catalogue, Gabarit, IdConstruction, TypeAeronef, VoilureF
 use crate::constructions::Construction;
 use crate::frappes::Largage;
 use crate::incendies::Incendies;
-use crate::largages::{PlateformeLarguee, Saute};
+use crate::largages::{Ejecte, PlateformeLarguee, Saute};
 use crate::lieux::Tenue;
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navires::{Nage, Navire};
@@ -184,6 +184,8 @@ pub struct Avion {
     pub porte_avions: Option<u32>,
     /// En finale d'appontage, dans l'axe du porte-avions.
     pub finale_pont: bool,
+    /// Son équipage s'est éjecté.
+    pub ejecte: bool,
 }
 
 impl Avion {
@@ -211,6 +213,7 @@ impl Avion {
             bloque: false,
             porte_avions: None,
             finale_pont: false,
+            ejecte: false,
         }
     }
 }
@@ -1040,7 +1043,11 @@ pub fn voler(
     )>,
     mut sauteurs: ResMut<Sauteurs>,
     (mut bruits, mut largages): (MessageWriter<BruitRotor>, MessageWriter<Largage>),
-    (mut plateformes, mut sauts): (MessageWriter<PlateformeLarguee>, MessageWriter<Saute>),
+    (mut plateformes, mut sauts, mut ejections): (
+        MessageWriter<PlateformeLarguee>,
+        MessageWriter<Saute>,
+        MessageWriter<Ejecte>,
+    ),
     mut perdues: MessageWriter<Perdue>,
     mut commands: Commands,
 ) {
@@ -1153,6 +1160,9 @@ pub fn voler(
                 _ => {}
             }
         }
+        if v.phase == PhaseVol::Panne {
+            saut::ejecter(a.numero, t, v, &mut av.ejecte, &mut ejections);
+        }
         if v.phase == PhaseVol::Panne && v.hauteur <= 0.0 {
             info!("avion {} écrasé en panne sèche au tick {}, {} à bord", a.numero, tick.0, soute.nombre());
             perdues.write_batch(soute.tous().map(|unite| Perdue { unite }));
@@ -1232,7 +1242,8 @@ crate::etat::format::sauver_struct!(Avion {
     destination,
     bloque,
     porte_avions,
-    finale_pont
+    finale_pont,
+    ejecte
 });
 crate::etat::format::sauver_struct!(Approche { but, piste, seuil, axe, finale, arrivee });
 crate::etat::format::sauver_struct!(Demande { piste, depuis, atterrissage });

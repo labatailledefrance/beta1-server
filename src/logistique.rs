@@ -434,30 +434,8 @@ impl Plugin for LogistiquePlugin {
             .inscrire_ressource::<Incineres>("logistique.incineres")
             .inscrire_messages::<EtapeFinie>("logistique.etapes_finies");
         let scenario = app.world().resource::<ScenarioEnCours>().0.clone();
-        let mut depots: Vec<Depot> = scenario
-            .as_ref()
-            .map(|s| {
-                s.depots
-                    .iter()
-                    .enumerate()
-                    .map(|(k, d)| Depot::fixe(k as u32, d.position, d.rayon, d.stocks.clone()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        // Stocks partiels des lieux (G-06) : un dépôt par lieu des catégories du scénario,
-        // dans l'ordre de `lieux.bin` (catégorie, tile, nom), après ceux du scénario.
-        let stocks_lieux = scenario.as_ref().map(|s| s.stocks_lieux.clone()).unwrap_or_default();
         let lieux = app.world().resource::<Lieux>();
-        for x in &stocks_lieux {
-            let avant = depots.len();
-            let nom = beta1_common::lieux::CATEGORIES[usize::from(x.categorie)];
-            let mairie = nom == "mairies";
-            for (k, pos) in lieux.de(nom) {
-                let d = Depot::fixe(depots.len() as u32, pos, x.rayon, x.stocks.clone());
-                depots.push(Depot { mairie, lieu: Some(k), libre: !mairie && lieux.exigee(k) == 0, ..d });
-            }
-            info!("stocks partiels : {} dépôts « {nom} »", depots.len() - avant);
-        }
+        let depots = scenario.map(|s| lieux::au_depart(&s, lieux)).unwrap_or_default();
         app.insert_resource(ProchainDepot(depots.len() as u32));
         for d in depots {
             app.world_mut().spawn(d);
