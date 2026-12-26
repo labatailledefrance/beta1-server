@@ -1,6 +1,7 @@
 //! Dépannage et réparation (SYSTEMES, véhicules) : un dépanneur attelle un véhicule immobilisé, le
 //! remorque et le laisse à l'atelier, ou à la base militaire tenue, qui le répare avec les pièces du dépôt voisin ; ce
-//! qui ne se remorque pas, les épaves ; déterminisme et reprise.
+//! qui ne se remorque pas, les épaves ; un porte-char prend un char en état ou non sur son plateau ; déterminisme et
+//! reprise.
 
 mod commun;
 
@@ -18,9 +19,9 @@ use beta1_server::constructions::Construction;
 use beta1_server::determinisme::StateHash;
 use beta1_server::logistique::Depot;
 use beta1_server::tiles::Donnees;
-use beta1_server::unites::{Attelages, EtapeDepannage, Mobile, Ordre, OrdreJoueur, Unite};
-use beta1_server::vehicules::Avaries;
+use beta1_server::unites::{Attelages, EtapeDepannage, Mobile, Ordre, OrdreJoueur, Place, Unite};
 use beta1_server::vehicules::atelier::Reparations;
+use beta1_server::vehicules::{Avaries, Carburant};
 
 /// Tile d'essai : bâti pour x < -300, mer et rivière au sud de y = 2.
 const T: TileId = TileId { ix: 146, iy: 6837 };
@@ -29,9 +30,18 @@ const RAYON: f32 = 45.0;
 /// Une base militaire, à l'est de la tile : le char est hors du rayon de son atelier, qui est de 500 m.
 const BASE: Pos = Pos { tile: TileId { ix: 147, iy: 6837 }, local: [-440.0, 100.0] };
 
-/// Le mod `base`, et un scénario à lui : un Leclerc et un GBC 180 à l'ouest, les deux dépanneurs au
-/// nord, un atelier bâti à l'est, ou aucun, et un dépôt de pièces.
-fn catalogue(atelier: bool) -> Catalogue {
+/// Un Leclerc et un GBC 180 à l'ouest, les deux dépanneurs au nord : type, x et y.
+const PARC: &[(&str, u32, u32)] = &[
+    ("leclerc", 146_500, 6_837_600),
+    ("gbc-180", 146_400, 6_837_600),
+    ("dcl", 146_500, 6_837_700),
+    ("depanneur-roues", 146_400, 6_837_700),
+];
+/// Un Leclerc et un porte-char.
+const CONVOI: &[(&str, u32, u32)] = &[("leclerc", 146_500, 6_837_600), ("porte-char", 146_500, 6_837_700)];
+
+/// Le mod `base`, et un scénario à lui : ces véhicules, un atelier bâti à l'est, ou aucun, et un dépôt de pièces.
+fn catalogue(atelier: bool, vehicules: &[(&str, u32, u32)]) -> Catalogue {
     let d = commun::dossier();
     std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
     std::fs::create_dir_all(d.join("essai-depannage/scenarios")).unwrap();
@@ -63,12 +73,7 @@ x = 146800.0
 y = 6837600.0
 "#;
     }
-    for (genre, x, y) in [
-        ("leclerc", 146_500, 6_837_600),
-        ("gbc-180", 146_400, 6_837_600),
-        ("dcl", 146_500, 6_837_700),
-        ("depanneur-roues", 146_400, 6_837_700),
-    ] {
+    for (genre, x, y) in vehicules {
         s += &format!(
             "[[scenario.groupes]]\nzone = \"LAMB93\"\nx = {x}.0\ny = {y}.0\nrayon_degage = 0.0\nmembres = [\"{genre}\"]\n"
         );
@@ -77,18 +82,28 @@ y = 6837600.0
     catalogue::charger(&d, &["base".to_owned(), "essai-depannage".to_owned()]).unwrap()
 }
 
-fn monde(threads: usize) -> App {
+fn monde(threads: usize, vehicules: &[(&str, u32, u32)]) -> App {
     let p = commun::ouvrir(&[&[T]]);
-    let mut a = app::app(Monde::new(catalogue(true), Some(p), "officiel").unwrap(), threads, false);
+    let mut a = app::app(Monde::new(catalogue(true, vehicules), Some(p), "officiel").unwrap(), threads, false);
     app::avancer_de(&mut a, 40);
     a
+}
+
+/// Le même monde, repris de son instantané.
+fn reprendre(a: &mut App, vehicules: &[(&str, u32, u32)]) -> App {
+    let donnees = a.world().resource::<Donnees>().0.clone();
+    let mut m = Monde::new(catalogue(true, vehicules), donnees, "officiel").unwrap();
+    m.reprise = Some(commun::instantane(a));
+    let mut c = app::app(m, 2, false);
+    app::verifier(&mut c).unwrap();
+    c
 }
 
 /// Sans atelier bâti, une base militaire, tenue ou non.
 fn monde_a_la_base(tenue: bool) -> App {
     let p = commun::ouvrir(&[&[T]]);
     commun::ecrire_lieux(&p.racine, "militaire", &[("Quartier d'essai", BASE)]);
-    let mut a = app::app(Monde::new(catalogue(false), Some(p), "officiel").unwrap(), 2, false);
+    let mut a = app::app(Monde::new(catalogue(false, PARC), Some(p), "officiel").unwrap(), 2, false);
     if tenue {
         commun::sans_garnison(&mut a, "base-militaire");
     }
@@ -147,7 +162,7 @@ fn allure(m: &Mobile) -> f32 {
 
 #[test]
 fn le_dcl_ramene_le_char_a_l_atelier_qui_le_repare() {
-    let mut a = monde(2);
+    let mut a = monde(2, PARC);
     let (char, avant, _) = unite(&mut a, "leclerc");
     let (dcl, ..) = unite(&mut a, "dcl");
     // Un char en état ne se remorque pas.
@@ -203,7 +218,7 @@ fn le_dcl_ramene_le_char_a_l_atelier_qui_le_repare() {
 
 #[test]
 fn le_depanneur_a_roues_et_les_epaves() {
-    let mut a = monde(1);
+    let mut a = monde(1, PARC);
     let (char, ..) = unite(&mut a, "leclerc");
     let (gbc, ..) = unite(&mut a, "gbc-180");
     let (roues, ..) = unite(&mut a, "depanneur-roues");
@@ -235,8 +250,69 @@ fn le_depanneur_a_roues_et_les_epaves() {
 }
 
 #[test]
+fn le_porte_char_prend_un_char_en_etat_et_le_pose_ou_l_on_veut() {
+    let mut a = monde(2, CONVOI);
+    let (char, ..) = unite(&mut a, "leclerc");
+    let (porteur, ..) = unite(&mut a, "porte-char");
+    let place = |a: &App| a.world().resource::<Attelages>().0.get(&porteur).map(|r| r.place);
+    let plein = |a: &mut App| {
+        let mut q = a.world_mut().query::<(&Unite, &Carburant)>();
+        q.iter(a.world()).find(|(u, _)| u.numero == char).map(|(_, c)| c.litres).unwrap()
+    };
+    // Le char avait roulé jusqu'ici : posé ailleurs, il n'y reviendra pas.
+    let ici = unite(&mut a, "leclerc").1.pos;
+    ordonner(&mut a, char, Consigne::Rejoindre { but: ici });
+    app::avancer_de(&mut a, secondes(2));
+    ordonner(&mut a, porteur, Consigne::Depanner { vehicule: char });
+    jusqu_a(&mut a, 240, "le char monte", |a| place(a) == Some(Place::Monte));
+    app::avancer_de(&mut a, 1);
+    assert_eq!((unite(&mut a, "porte-char").2, unite(&mut a, "leclerc").2), (Ordre::Tenir, Ordre::Tenir));
+
+    // L'ordre reçu pendant la manœuvre attend que le char soit sur le plateau ; une reprise ne change rien.
+    let (depart, litres) = (unite(&mut a, "porte-char").1.pos, plein(&mut a));
+    let but = depart.offset([80.0, 0.0]);
+    ordonner(&mut a, porteur, Consigne::Rejoindre { but });
+    let mut c = reprendre(&mut a, CONVOI);
+    commun::avancer_ensemble(&mut a, &mut c, secondes(2));
+    jusqu_a(&mut a, 60, "le char est sur le plateau", |a| place(a) == Some(Place::Porte));
+    assert!(unite(&mut a, "porte-char").1.pos.distance(depart) < 1.0);
+
+    // En route, il est sur le plateau, le moteur coupé.
+    app::avancer_de(&mut a, secondes(10));
+    let (m, porte) = (unite(&mut a, "porte-char").1, unite(&mut a, "leclerc").1);
+    assert!(m.pos.distance(depart) > 5.0);
+    assert!((m.pos.distance(porte.pos) - 3.6).abs() < 0.01, "à {} m", m.pos.distance(porte.pos));
+    assert_eq!((m.cap, m.vitesse), (porte.cap, porte.vitesse));
+    assert_eq!(plein(&mut a), litres);
+
+    // Posé derrière les rampes, il y tient.
+    jusqu_a(&mut a, 90, "le porte-char est arrivé", |a| unite(a, "porte-char").1.pos.distance(but) < 1.0);
+    ordonner(&mut a, porteur, Consigne::Deteler);
+    assert_eq!(place(&a), Some(Place::Descend));
+    jusqu_a(&mut a, 30, "le char est descendu", |a| place(a).is_none());
+    let (m, pose) = (unite(&mut a, "porte-char").1.pos, unite(&mut a, "leclerc").1.pos);
+    assert!((14.0..17.0).contains(&m.distance(pose)), "à {} m", m.distance(pose));
+    app::avancer_de(&mut a, secondes(5));
+    assert!(unite(&mut a, "leclerc").1.pos.distance(pose) < 1.0);
+}
+
+#[test]
+fn le_porte_char_emmene_un_char_en_panne_a_l_atelier() {
+    let mut a = monde(1, CONVOI);
+    let (char, ..) = unite(&mut a, "leclerc");
+    let (porteur, ..) = unite(&mut a, "porte-char");
+    avarier(&mut a, char, IMMOBILISE);
+    ordonner(&mut a, porteur, Consigne::Depanner { vehicule: char });
+    jusqu_a(&mut a, 240, "le char est attelé", |a| remorque(a, porteur) == Some(char));
+    jusqu_a(&mut a, 300, "le char est à l'atelier", |a| remorque(a, porteur).is_none());
+    let d = unite(&mut a, "leclerc").1.pos.distance(atelier(&mut a));
+    assert!(d <= RAYON, "à {d} m");
+    assert_eq!(unite(&mut a, "porte-char").2, Ordre::Tenir);
+}
+
+#[test]
 fn sans_pieces_l_atelier_attend() {
-    let mut a = monde(1);
+    let mut a = monde(1, PARC);
     let (char, ..) = unite(&mut a, "leclerc");
     let place = atelier(&mut a).offset([0.0, 25.0]);
     let mut q = a.world_mut().query::<(&Unite, &mut Mobile)>();
@@ -283,7 +359,7 @@ fn une_base_sans_garnison_ne_repare_rien() {
 fn meme_hash_et_reprise() {
     // En plein remorquage, puis en pleine réparation.
     let scene = |threads| {
-        let mut a = monde(threads);
+        let mut a = monde(threads, PARC);
         let (char, ..) = unite(&mut a, "leclerc");
         let (dcl, ..) = unite(&mut a, "dcl");
         avarier(&mut a, char, IMMOBILISE);
@@ -295,20 +371,13 @@ fn meme_hash_et_reprise() {
     let ((mut a, dcl), (mut b, _)) = (scene(1), scene(8));
     let hash = |a: &App| a.world().resource::<StateHash>().0;
     assert_eq!(hash(&a), hash(&b));
-    let reprendre = |a: &mut App| {
-        let mut m = Monde::new(catalogue(true), a.world().resource::<Donnees>().0.clone(), "officiel").unwrap();
-        m.reprise = Some(commun::instantane(a));
-        let mut c = app::app(m, 2, false);
-        app::verifier(&mut c).unwrap();
-        c
-    };
-    let mut c = reprendre(&mut a);
+    let mut c = reprendre(&mut a, PARC);
     commun::avancer_ensemble(&mut a, &mut c, secondes(10));
     for x in [&mut a, &mut b] {
         jusqu_a(x, 120, "le char est à l'atelier", |a| remorque(a, dcl).is_none());
         app::avancer_de(x, secondes(12));
     }
-    let mut c = reprendre(&mut a);
+    let mut c = reprendre(&mut a, PARC);
     commun::avancer_ensemble(&mut a, &mut c, secondes(10));
     app::avancer_de(&mut b, secondes(10));
     assert_eq!(hash(&a), hash(&b));

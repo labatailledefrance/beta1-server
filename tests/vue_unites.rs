@@ -20,7 +20,7 @@ use beta1_server::reseau::{ReseauPlugin, Shared};
 use beta1_server::sante::Sante;
 use beta1_server::tiles::TilesActives;
 use beta1_server::unites::depannage::Remorque;
-use beta1_server::unites::{Attelages, Feu, Mobile, Mordue, OrdreJoueur, Unite};
+use beta1_server::unites::{Attelages, Feu, Mobile, Mordue, OrdreJoueur, Place, Unite};
 use beta1_server::vehicules::Avaries;
 use beta1_server::zombies::{Zombie, Zombies};
 
@@ -179,7 +179,8 @@ fn la_vue_par_differences_est_la_vue_complete() {
         let v = a.world().resource::<VueUnites>();
         [vbci, leclerc].map(|n| v.unites().iter().find(|u| u.numero == n).and_then(|u| u.vehicule).unwrap().attelage)
     };
-    let remorque = Remorque { numero: leclerc, genre: commun::base().id_unite("leclerc").unwrap() };
+    let genre = commun::base().id_unite("leclerc").unwrap();
+    let remorque = Remorque { numero: leclerc, genre, place: Place::Barre };
     a.world_mut().resource_mut::<Attelages>().0.insert(vbci, remorque);
     avancer_en_comparant(&mut a, &mut c, 10);
     assert_eq!(attelages(&a), [Attelage::Tracteur, Attelage::Remorque]);

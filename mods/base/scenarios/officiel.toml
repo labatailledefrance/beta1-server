@@ -279,6 +279,35 @@ y = 6848590.4
 membres = ["depanneur-roues"]
 cap = 148.5
 
+# Camions et porte-char : entre le Griffon EPC, le Griffon, le Jaguar, le VBCI et le Leclerc XLR.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104887.8
+y = 6848728.2
+membres = ["trm-10000"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104925.3
+y = 6848751.1
+membres = ["camion-citerne"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104962.8
+y = 6848774.1
+membres = ["fardier"]
+cap = 148.5
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 105000.3
+y = 6848797.0
+membres = ["porte-char"]
+cap = 148.5
+
 [[scenario.groupes]]
 zone = "LAMB93"
 x = 104014.8
@@ -2121,7 +2150,7 @@ nom_affiche = "Moselle"
 
 # Brigade logistique.
 [[scenario.formations]]
-formation = "regiment-transport"
+formation = "regiment-transport-blindes"
 zone = "LAMB93"
 x = 120700.0
 y = 6828500.0
@@ -2129,7 +2158,7 @@ regiment = "rt-511"
 a_bord = "moselle"
 
 [[scenario.formations]]
-formation = "regiment-transport"
+formation = "regiment-transport-blindes"
 zone = "LAMB93"
 x = 120700.0
 y = 6828500.0

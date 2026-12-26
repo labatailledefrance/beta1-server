@@ -1,0 +1,42 @@
+#:schema ../../../schema/objet.schema.json
+# Fardier (documentation/game-elements/units/vehicules-legers/fardier-quad-moto.md).
+# Petite plateforme 4x4 aérolargable, sans cabine : deux sièges devant, un plateau derrière. Il suit des parachutistes à
+# pied et porte leurs munitions. Valeurs approchées, toutes à vérifier ; bruit, écart et débit : hypothèses, à régler en
+# tests de jeu (D-06).
+[unite]
+itineraire = "leger"
+# Hors route (30 km/h), puis sur la route au plus (80 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 8.3
+vitesse_course = 22.2
+modele = "fardier"
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "non-blinde"
+# En plus du conducteur.
+places = 1
+tireurs = 1
+# Ni cabine ni portes : à l'arrêt, les zombies mordent le passager, puis le conducteur (SYSTEMES.md).
+ouvert = { equipage = 1 }
+carburant = "f-34"
+# Là où le F-34 manque.
+secours = "gazole-routier"
+# Litres ; consommation en L/100 km.
+reservoir = 40.0
+consommation = 10.0
+debit_plein = 100.0
+portee_bruit = 350.0
+ecart = 6.0
+# Gabarit au sol (m) : à vérifier.
+longueur = 2.5
+largeur = 1.5
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 800.0
+# Profondeur d'eau qu'il passe à gué (m) : hypothèse.
+gue = 0.5
+
+# Fret : kg ; m³ ; chargé à la main (t/min).
+[unite.vehicule.fret]
+charge_utile = 500.0
+volume = 1.5
+debit = 0.2

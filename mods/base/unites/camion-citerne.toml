@@ -1,0 +1,38 @@
+#:schema ../../../schema/objet.schema.json
+# Camion-citerne militaire (documentation/game-elements/units/vehicules-legers/camions-logistiques.md).
+# Une cuve sur le châssis du TRM 10000 : il porte le carburant, ou l'eau, jusqu'aux unités, et fait leur plein à l'arrêt.
+# Rien d'autre à bord. Valeurs publiques approchées, toutes à vérifier ; bruit, écart et débit : hypothèses, à régler en
+# tests de jeu (D-06).
+[unite]
+itineraire = "camion"
+# Hors route (25 km/h), puis sur la route au plus (85 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 6.9
+vitesse_course = 23.6
+modele = "camion-citerne"
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "non-blinde"
+# En plus du conducteur.
+places = 1
+carburant = "f-34"
+# Là où le F-34 manque.
+secours = "gazole-routier"
+# Litres ; consommation en L/100 km.
+reservoir = 500.0
+consommation = 48.0
+debit_plein = 100.0
+portee_bruit = 1000.0
+ecart = 15.0
+# Gabarit au sol (m) : à vérifier.
+longueur = 9.3
+largeur = 2.5
+# Masse en ordre de combat, cuve vide (kg) : à vérifier.
+masse = 15000.0
+
+# Fret : kg ; m³ ; L ; t/min, à la pompe.
+[unite.vehicule.fret]
+charge_utile = 10000.0
+volume = 0.0
+citerne = 10000.0
+debit = 1.0

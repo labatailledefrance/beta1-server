@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# Groupe de fardiers (D-01).
+# Quatre fardiers et leur conducteur : les munitions des parachutistes suivent à travers champs. Composition : hypothèse
+# de jeu, à vérifier.
+[formation]
+echelon = "groupe"
+membres = ["fardier", "fardier", "fardier", "fardier"]
