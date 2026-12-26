@@ -19,7 +19,7 @@ use crate::app::{ScenarioEnCours, Tick, secondes};
 use crate::catalogue::Catalogue;
 use crate::navigation::escales::Escales;
 use crate::navires::{Appareiller, Nage, Navire, OrdreNavire};
-use crate::quais;
+use crate::passagers::charges;
 use crate::refugies::{Embarquent, Partis};
 use crate::routes::Routes;
 use crate::unites::{ABord, OrdreJoueur, Unite};
@@ -248,7 +248,7 @@ pub(super) fn embarquer(
         return;
     }
     liste.sort_unstable_by_key(|(n, _)| n.numero);
-    let charges = quais::charges(&catalogue, a_bord.iter());
+    let charges = charges(&catalogue, a_bord.iter());
     let mut restants = partis.restants(scenario.0.as_ref());
     for (n, mut x) in liste {
         let (Some(mut c), Some(t)) = (x.convoi, catalogue.navire(n.genre)) else { continue };

@@ -85,6 +85,11 @@ impl Sauver for Ordre {
                 vehicule.ecrire(w);
                 but.ecrire(w);
             }
+            Ordre::Rembarquer { navire, but } => {
+                w.u8(18);
+                navire.ecrire(w);
+                but.ecrire(w);
+            }
             Ordre::Batir { zone, rayon, chantier, but } => {
                 w.u8(3);
                 zone.ecrire(w);
@@ -198,6 +203,7 @@ impl Sauver for Ordre {
             0 => Ordre::Tenir,
             1 => Ordre::Rejoindre { but: Sauver::lire(r)? },
             2 => Ordre::Embarquer { vehicule: Sauver::lire(r)?, but: Sauver::lire(r)? },
+            18 => Ordre::Rembarquer { navire: Sauver::lire(r)?, but: Sauver::lire(r)? },
             3 => Ordre::Batir {
                 zone: Sauver::lire(r)?,
                 rayon: Sauver::lire(r)?,

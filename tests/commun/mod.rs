@@ -393,6 +393,11 @@ pub fn tile_banc(t: TileId) -> Vec<u8> {
     tile_littorale(t, |j| (-300 + (j as i32 - 10) * 10).min(50))
 }
 
+/// Plage en pente douce (1 %) : de -3 m au bord de la mer (j = 10) à 0 en j = 160, et au-dessus.
+pub fn tile_plage(t: TileId) -> Vec<u8> {
+    tile_littorale(t, |j| -300 + (j as i32 - 10) * 2)
+}
+
 /// Plaine à 10 m d'altitude au nord d'une plage, qui monte de 5 % à partir de y = 100.
 pub fn tile_coteau(t: TileId) -> Vec<u8> {
     tile_littorale(t, |j| 1000 + (j as i32 - 300).max(0) * 10)

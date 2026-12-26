@@ -180,12 +180,11 @@ fn d_un_navire(pos: Option<Pos>, ordre: &OrdreNavire, fret: &LiaisonFret, colons
         return Occupation::Porte(Trajet { porte: Porte::Colons, de, vers, permanent: c.navette });
     }
     match (ordre, pos) {
-        (OrdreNavire::Navette(n), _) => Occupation::Porte(Trajet {
-            porte: Porte::Debarquement,
-            de: Some(cales(n.navire)),
-            vers: Some(Bout::Point(n.plage)),
-            permanent: true,
-        }),
+        (OrdreNavire::Navette(n), _) => {
+            let (navire, greve) = (Some(cales(n.navire)), Some(Bout::Point(n.plage)));
+            let (de, vers) = if n.retour { (greve, navire) } else { (navire, greve) };
+            Occupation::Porte(Trajet { porte: Porte::Debarquement, de, vers, permanent: true })
+        }
         (OrdreNavire::Tenir, Some(p)) => Occupation::Attend(p),
         _ => Occupation::Autre,
     }

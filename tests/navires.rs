@@ -8,11 +8,15 @@
 //! Navette (G-06) : un engin vide un PHA de sa compagnie d'infanterie, en plusieurs voyages et
 //! par formations entières, puis de ses stocks ; les unités à terre suivent leur formation.
 //!
+//! Rembarquement (G-06) : la navette dans l'autre sens, d'une grève à un navire ; sur une plage en pente douce, on va à
+//! gué ; un navire plein le dit.
+//!
 //! Haute mer (G-01) : un navire passe d'un bassin à l'autre hors des tiles, un ordre l'y déroute.
 
 mod commun;
 
 use std::path::Path;
+use std::sync::Arc;
 
 use bevy::prelude::*;
 
@@ -27,6 +31,7 @@ use beta1_server::commandement::{Cible, OrdreRecu};
 use beta1_server::logistique::Depot;
 use beta1_server::navires::traversee::{Traversee, traversee_vue};
 use beta1_server::navires::{Cale, Embarquee, Embarques, Nage, Navire, OrdreNavire};
+use beta1_server::tiles::Publication;
 use beta1_server::unites::{ABord, Mobile, Ordre, OrdreJoueur, Unite};
 
 /// Tile d'essai (terre, mer sur sa rangée sud) et, au sud, une tile hors des données : la mer.
@@ -334,9 +339,9 @@ fn rien_ne_debarque_par_mer_forte() {
         OrdreNavire::Navette(n) => Some(n.etape),
         _ => None,
     };
-    attendre(&mut a, 1200, "bord à bord", |a| etape(a) == Some(EtapeNavette::Chargement));
+    attendre(&mut a, 1200, "bord à bord", |a| etape(a) == Some(EtapeNavette::AuNavire));
     app::avancer_de(&mut a, 60 * 20);
-    assert_eq!(etape(&mut a), Some(EtapeNavette::Chargement));
+    assert_eq!(etape(&mut a), Some(EtapeNavette::AuNavire));
     assert!(unites(&mut a).iter().all(|u| u.1 == Some(pha)), "personne n'est monté");
     assert!(commun::alertes(&a).contains(&(eda, GenreAlerte::MerForte)));
     // La mer se calme : il charge, et part ; en route, il va au bout.
@@ -412,6 +417,157 @@ fn navette_reprise_exacte() {
     commun::avancer_ensemble(&mut a, &mut b, 600);
     let mut q = b.world_mut().query::<(&Unite, &Ordre, &Mobile)>();
     assert!(q.iter(b.world()).all(|(_, o, _)| matches!(o, Ordre::Rejoindre { .. } | Ordre::Tenir)));
+}
+
+/// Un PHA et son engin au large d'une plage en pente douce ; à son bord, un groupe et son Griffon.
+fn plage() -> App {
+    let objets = r#"
+[[scenario.navires]]
+zone = "LAMB93"
+x = 146500.0
+y = 6836300.0
+type = "pha-mistral"
+nom = "pha"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 0.0
+y = 0.0
+type = "essai-navires-engin"
+a_bord = "pha"
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 0.0
+y = 0.0
+membres = ["griffon-vtt", "chef-de-groupe", "fusilier", "fusilier"]
+a_bord = "pha"
+"#;
+    let d = commun::dossier();
+    commun::publication_de(&d, &[&[T]], commun::tile_plage);
+    // Une mer presque étale, au niveau moyen : le bord de l'eau est en y = -180, le fond à 1,30 m en y = -310.
+    commun::marees_cote(&d, &[(T, 1)]);
+    let p = Arc::new(Publication::ouvrir(&d, 1).unwrap());
+    let mut a = app::app(Monde::new(scenario(objets).unwrap(), Some(p), "officiel").unwrap(), 2, false);
+    app::avancer_de(&mut a, 40);
+    a
+}
+
+fn donner(a: &mut App, unites: Vec<u32>, consigne: Consigne) {
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne });
+}
+
+/// Un groupe débarque sur une plage où le sable sec est à plus de cent mètres de l'engin, puis en repart.
+#[test]
+fn aller_et_retour_sur_une_plage_en_pente_douce() {
+    let mut a = plage();
+    let v = navires(&mut a);
+    let (pha, engin) = (v[0].0, v[1].0);
+    let greve = Pos::new(146, 6837, 0.0, -170.0);
+    ordre(&mut a, pha, Consigne::Transborder { navire: pha, plage: greve });
+    attendre(&mut a, 1200, "échoué", |a| navires(a)[1].2);
+    let echoue = navires(&mut a)[1].1.unwrap();
+    app::avancer_de(&mut a, 60 * 20);
+    assert!(unites(&mut a).iter().all(|u| u.1 == Some(engin)), "ils sont encore dans l'eau");
+    attendre(&mut a, 400, "à terre", |a| unites(a).iter().all(|u| u.1.is_none()));
+    for (n, _, p) in unites(&mut a) {
+        let p = p.unwrap();
+        assert!(p.tile == T && p.local[1] > -181.0, "{n} au sec : {p:?}");
+        assert!(p.distance(echoue) > 100.0, "{n} loin de l'engin : {p:?}");
+    }
+
+    // Le navire vidé, l'engin tient ; le même ordre va aux unités et au navire.
+    ordre(&mut a, engin, Consigne::Tenir);
+    let au_sol: Vec<u32> = unites(&mut a).iter().map(|u| u.0).collect();
+    let tous: Vec<u32> = au_sol.iter().copied().chain([engin]).collect();
+    donner(&mut a, tous, Consigne::Rembarquer { navire: pha, plage: greve });
+    app::avancer_de(&mut a, 2);
+    assert!(matches!(etat(&mut a, engin).0, OrdreNavire::Navette(n) if n.retour && n.navire == pha));
+    let mut q = a.world_mut().query::<(&Unite, &Ordre)>();
+    assert!(q.iter(a.world()).all(|(_, o)| matches!(o, Ordre::Rembarquer { navire, .. } if *navire == pha)));
+    attendre(&mut a, 1200, "à bord de l'engin", |a| unites(a).iter().all(|u| u.1 == Some(engin)));
+    attendre(&mut a, 1200, "à bord du navire", |a| unites(a).iter().all(|u| u.1 == Some(pha)));
+    // Plus personne n'attend : il rentre au radier.
+    attendre(&mut a, 120, "au radier", |a| navires(a)[1].3 == Some(pha));
+    assert_eq!(etat(&mut a, engin).0, OrdreNavire::Tenir);
+}
+
+/// Un rembarquement repris d'un instantané continue comme si de rien n'était.
+#[test]
+fn rembarquement_repris_exact() {
+    let mut a = plage();
+    let v = navires(&mut a);
+    let (pha, engin) = (v[0].0, v[1].0);
+    let greve = Pos::new(146, 6837, 0.0, -170.0);
+    ordre(&mut a, pha, Consigne::Transborder { navire: pha, plage: greve });
+    attendre(&mut a, 1600, "à terre", |a| unites(a).iter().all(|u| u.1.is_none()));
+    let tous: Vec<u32> = unites(&mut a).iter().map(|u| u.0).chain([engin]).collect();
+    donner(&mut a, tous, Consigne::Rembarquer { navire: pha, plage: greve });
+    // L'engin est à la grève, et n'a encore appelé personne.
+    let a_terre = |o: OrdreNavire| matches!(o, OrdreNavire::Navette(n) if n.retour && n.etape == EtapeNavette::ATerre);
+    attendre(&mut a, 1200, "à la grève", |a| a_terre(etat(a, engin).0));
+    assert!(unites(&mut a).iter().all(|u| u.1.is_none()), "ils attendent");
+    let publication = a.world().resource::<beta1_server::tiles::Donnees>().0.clone();
+    let mut m = Monde::new(a.world().resource::<Catalogue>().clone(), publication, "officiel").unwrap();
+    m.reprise = Some(commun::instantane(&mut a));
+    let mut b = app::app(m, 2, false);
+    app::verifier(&mut b).unwrap();
+    commun::avancer_ensemble(&mut a, &mut b, 1200);
+    assert!(unites(&mut b).iter().all(|u| u.1 == Some(engin)), "montés à bord");
+}
+
+/// Un navire de trois places : le premier groupe y monte, le second attend à la grève, et une alerte le dit.
+#[test]
+fn un_navire_plein_le_dit() {
+    let vedette = "[navire]\nvitesse = 35.0\nvirage = 2.0\ntirant_eau = 3.0\nlongueur = 60.0\nlargeur = 10.0\n\
+                   passagers = 3\nembarcations = 1\nportee_bruit = 0.0\n";
+    let groupe = |y: f32| {
+        format!(
+            "[[scenario.groupes]]\nzone = \"LAMB93\"\nx = 146500.0\ny = {y}\n\
+             membres = [\"chef-de-groupe\", \"fusilier\", \"fusilier\"]\n"
+        )
+    };
+    let objets = format!(
+        r#"
+[[scenario.navires]]
+zone = "LAMB93"
+x = 146500.0
+y = 6836300.0
+type = "essai-navires-petit"
+nom = "petit"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 0.0
+y = 0.0
+type = "essai-navires-engin"
+a_bord = "petit"
+
+{}{}"#,
+        groupe(6837060.0),
+        groupe(6837090.0)
+    );
+    let textes = "navire-essai-navires-engin = Engin\nnavire-essai-navires-petit = Petit\n";
+    let fichiers = [("navires/essai-navires-petit.toml", vedette), ("locales/fr/essai.ftl", textes)];
+    let mut a = monde_de(scenario_avec(&objets, &fichiers).unwrap());
+    let v = navires(&mut a);
+    let (petit, engin) = (v[0].0, v[1].0);
+    let u: Vec<u32> = unites(&mut a).iter().map(|u| u.0).collect();
+    assert_eq!(u.len(), 6);
+    let greve = Pos::new(146, 6837, 0.0, -495.0);
+    donner(&mut a, u.iter().copied().chain([petit]).collect(), Consigne::Rembarquer { navire: petit, plage: greve });
+    attendre(&mut a, 1600, "le premier groupe à bord", |a| {
+        unites(a).iter().filter(|u| u.1 == Some(petit)).count() == 3
+    });
+    app::avancer_de(&mut a, 60);
+    let bord = unites(&mut a);
+    assert!(bord[..3].iter().all(|u| u.1 == Some(petit)) && bord[3..].iter().all(|u| u.1.is_none()), "{bord:?}");
+    assert!(commun::alertes(&a).contains(&(petit, GenreAlerte::NavirePlein)));
+    assert!(matches!(etat(&mut a, engin).0, OrdreNavire::Navette(n) if n.etape == EtapeNavette::AuNavire));
+    // Le second renonce : l'engin rentre.
+    donner(&mut a, u[3..].to_vec(), Consigne::Tenir);
+    attendre(&mut a, 120, "au radier", |a| navires(a)[1].3 == Some(petit));
+    assert!(!commun::alertes(&a).contains(&(petit, GenreAlerte::NavirePlein)));
 }
 
 #[test]

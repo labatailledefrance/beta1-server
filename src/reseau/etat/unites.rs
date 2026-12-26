@@ -381,6 +381,7 @@ fn tache(o: &Ordre) -> Tache {
         Ordre::Tenir => Tache::Tenir,
         Ordre::Rejoindre { .. } => Tache::Rejoindre,
         Ordre::Embarquer { .. } => Tache::Embarquer,
+        Ordre::Rembarquer { .. } => Tache::Rembarquer,
         Ordre::Entrer { .. } => Tache::Entrer,
         Ordre::Batir { .. } => Tache::Batir,
         Ordre::Charger { etape: Etape::VersA | Etape::Chargement, .. } => Tache::Charger,

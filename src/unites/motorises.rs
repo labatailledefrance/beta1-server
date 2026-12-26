@@ -8,7 +8,7 @@
 //!   celui de sa formation d'abord, puis le plus proche. Elle est **appelée** : le véhicule s'arrête ([`Motorises::attend`]),
 //!   elle reçoit l'ordre `Embarquer`. Trop longue à venir, elle repart à pied et n'en cherche plus pendant un moment ;
 //! - **à bord**, elle retient les ordres qu'on lui donne ([`noter`]) : un autre point à rejoindre ne la fait pas descendre ;
-//! - elle **descend** quand le véhicule est arrivé, en panne, ou qu'il n'a plus d'ordre de rejoindre un point ; ou quand elle a
+//! - elle **descend** quand le véhicule est arrivé, en panne, ou qu'il n'a plus d'ordre de rejoindre un point ou une grève ; ou quand elle a
 //!   elle-même autre chose à faire. À terre, elle suit le dernier ordre reçu : sa place autour du but, un chantier, tenir. Aux
 //!   étapes d'un parcours, elle reste à bord ; en patrouille, elle n'en descend donc pas.
 //!
@@ -101,6 +101,23 @@ impl Transport {
     }
 }
 
+/// Où mène l'ordre d'une unité en route : un point, ou la grève où un engin de débarquement la prendra.
+fn destination(ordre: &Ordre) -> Option<Pos> {
+    match *ordre {
+        Ordre::Rejoindre { but } | Ordre::Rembarquer { but, .. } => Some(but),
+        _ => None,
+    }
+}
+
+/// Ce qu'une unité a à faire à terre, d'après l'ordre `ordre` qu'on lui a donné, une fois en `place`.
+fn a_terre(ordre: &Consigne, place: Pos) -> Option<Consigne> {
+    match *ordre {
+        Consigne::Rejoindre { .. } => Some(Consigne::Rejoindre { but: place }),
+        Consigne::Rembarquer { navire, .. } => Some(Consigne::Rembarquer { navire, plage: place }),
+        _ => None,
+    }
+}
+
 /// Une unité à pied qui a loin à aller.
 struct Marcheuse {
     numero: u32,
@@ -108,6 +125,7 @@ struct Marcheuse {
     rang: u16,
     pos: Pos,
     but: Pos,
+    consigne: Consigne,
 }
 
 /// Le monde, tel que la marche motorisée le lit à cette seconde.
@@ -158,7 +176,7 @@ impl Motorises {
                 if let Some(t) = s.transports.get_mut(&vehicule) {
                     t.libres -= 1;
                 }
-                let consigne = Consigne::Rejoindre { but: m.but };
+                let consigne = m.consigne.clone();
                 self.emmenees.insert(m.numero, Emmenee { vehicule, etape: Etape::Appelee { jusqu_a }, consigne });
                 false
             });
@@ -173,7 +191,7 @@ impl Motorises {
             let transport = s.transports.get(&x.vehicule);
             let en_route = transport.is_some_and(Transport::en_route);
             if s.a_bord.get(&numero) == Some(&x.vehicule) {
-                let reste = en_route && matches!(x.consigne, Consigne::Rejoindre { .. });
+                let reste = en_route && matches!(x.consigne, Consigne::Rejoindre { .. } | Consigne::Rembarquer { .. });
                 x.etape = if reste { Etape::ABord } else { Etape::Descend };
                 if !reste {
                     descendent.push(numero);
@@ -263,7 +281,11 @@ impl Lecture<'_, '_> {
     /// Celles qui ont loin à aller à pied, et que rien ne retient.
     fn marcheuses(&self, m: &Motorises, tick: u64, a_pied: f32) -> Vec<Marcheuse> {
         let loin = |(u, p, o, _, sante, transport): QueryItem<'_, '_, AuSolLue>| {
-            let Ordre::Rejoindre { but } = *o else { return None };
+            let but = destination(o)?;
+            let consigne = match *o {
+                Ordre::Rembarquer { navire, .. } => Consigne::Rembarquer { navire, plage: but },
+                _ => Consigne::Rejoindre { but },
+            };
             let valide = sante.is_none_or(|s| s.vitesse > 0.0 && s.debandade.is_none());
             let attend = m.renonces.get(&u.numero).is_some_and(|t| *t > tick) || m.emmenees.contains_key(&u.numero);
             let pieton = transport.is_none() && self.catalogue.unite(u.genre).is_some_and(|t| t.a_pied() && !t.civil);
@@ -273,6 +295,7 @@ impl Lecture<'_, '_> {
                 rang: u.rang,
                 pos: p.pos,
                 but,
+                consigne,
             })
         };
         self.au_sol.iter().filter_map(loin).collect()
@@ -297,7 +320,7 @@ impl Lecture<'_, '_> {
             if places == 0 {
                 continue;
             }
-            let but = if let Ordre::Rejoindre { but } = *ordre { Some(but) } else { None };
+            let but = destination(ordre);
             let etape = self.suivis.continue_apres(&self.organigramme, u.numero, u.formation);
             let arrete = a_l_arret(p);
             let depuis = m.arrets.get(&u.numero).filter(|_| arrete);
@@ -375,7 +398,7 @@ pub(super) fn noter(
         if !o.unites.iter().any(|n| motorises.emmenees.contains_key(n)) {
             continue;
         }
-        let Consigne::Rejoindre { but } = o.consigne else {
+        let (Consigne::Rejoindre { but } | Consigne::Rembarquer { plage: but, .. }) = o.consigne else {
             o.unites.iter().for_each(|n| motorises.recevoir(*n, &o.consigne));
             continue;
         };
@@ -388,8 +411,9 @@ pub(super) fn noter(
         let types = |v: &[(u32, IdUnite)]| v.iter().map(|x| x.1).collect::<Vec<_>>();
         let mut carre = Carre::new(&catalogue, &types(&a_pied), &types(&roulants));
         for (n, _) in a_pied {
-            let place = carre.prochaine(but);
-            motorises.recevoir(n, &Consigne::Rejoindre { but: place });
+            if let Some(consigne) = a_terre(&o.consigne, carre.prochaine(but)) {
+                motorises.recevoir(n, &consigne);
+            }
         }
     }
     let mut suite = motorises.clone();
@@ -445,7 +469,9 @@ mod tests {
     }
 
     fn marcheuse(numero: u32, formation: u32) -> Marcheuse {
-        Marcheuse { numero, formation, rang: numero as u16, pos: en(0.0), but: en(3000.0) }
+        let but = en(3000.0);
+        let consigne = Consigne::Rejoindre { but };
+        Marcheuse { numero, formation, rang: numero as u16, pos: en(0.0), but, consigne }
     }
 
     /// Celle du véhicule où va chacune, par numéro.

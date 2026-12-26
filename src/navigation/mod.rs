@@ -172,9 +172,9 @@ fn destination(o: &OrdreNavire, nage: &Nage, poste: Option<&Poste>) -> Option<Po
             (nage.pos.distance(p) > PRES_DU_CIRCUIT).then_some(p)
         }
         OrdreNavire::Navette(x) => match x.etape {
-            EtapeNavette::VersNavire | EtapeNavette::Chargement => poste.map(|p| p.bord),
+            EtapeNavette::VersNavire | EtapeNavette::AuNavire => poste.map(|p| p.bord),
             EtapeNavette::VersPlage => poste.map(|p| p.greve),
-            EtapeNavette::Dechargement => None,
+            EtapeNavette::ATerre => None,
         },
     }
 }

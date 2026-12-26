@@ -221,6 +221,14 @@ pub enum Ordre {
         /// Place où attendre, près de lui.
         but: Pos,
     },
+    /// Attendre sur une grève l'engin de débarquement qui la portera à un navire (G-06) : il l'appelle d'un ordre
+    /// d'embarquer ([`crate::navettes::retour`]).
+    Rembarquer {
+        /// Numéro du navire.
+        navire: u32,
+        /// Sa place sur la grève.
+        but: Pos,
+    },
     /// Entrer dans un bâtiment (B-02) et y rester : rejoindre sa porte, puis entrer s'il
     /// reste de la place.
     Entrer {
@@ -469,7 +477,7 @@ impl Ordre {
     pub fn but(&self) -> Option<Pos> {
         match *self {
             Ordre::Tenir | Ordre::MissionDeFeu { .. } | Ordre::Instruire { .. } => None,
-            Ordre::Rejoindre { but } | Ordre::Embarquer { but, .. } => Some(but),
+            Ordre::Rejoindre { but } | Ordre::Embarquer { but, .. } | Ordre::Rembarquer { but, .. } => Some(but),
             Ordre::Entrer { but, .. } | Ordre::Poster { but, .. } => Some(but),
             Ordre::Batir { but, .. } | Ordre::Decontaminer { but, .. } | Ordre::Eteindre { but, .. } => but,
             Ordre::Charger { etape: Etape::VersA | Etape::VersB, but, .. } => but,
@@ -542,6 +550,10 @@ pub struct Mordue {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Pertes;
 
+/// Réflexes qui donnent un ordre (phase Entrees), avant ceux des joueurs.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Reflexes;
+
 /// Réception des ordres des joueurs (réseau) : l'application des ordres se range après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ReceptionOrdres;
@@ -612,6 +624,7 @@ impl Plugin for UnitesPlugin {
                 (motorises::mener, abri::abriter, morsures::descendre)
                     .chain()
                     .in_set(Phase::Entrees)
+                    .in_set(Reflexes)
                     .before(ReceptionOrdres),
             )
             .add_systems(FixedUpdate, motorises::noter.in_set(Phase::Entrees).after(ReceptionOrdres))
@@ -1007,11 +1020,9 @@ fn appliquer_ordres(
     if ordres.is_empty() {
         return;
     }
-    let mut index: std::collections::BTreeMap<u32, usize> = std::collections::BTreeMap::new();
     let mut liste: Vec<(Entity, &Unite, Mut<Ordre>, Option<&Dedans>, &Mobile)> = unites.iter_mut().collect();
-    for (k, (_, u, ..)) in liste.iter().enumerate() {
-        index.insert(u.numero, k);
-    }
+    let index: std::collections::BTreeMap<u32, usize> =
+        liste.iter().enumerate().map(|(k, (_, u, ..))| (u.numero, k)).collect();
     // Groupe de chaque unité au sol (ordre Ravitailler).
     let groupes: std::collections::BTreeMap<u32, u32> =
         liste.iter().map(|(_, u, ..)| (u.numero, u.formation)).collect();
@@ -1029,7 +1040,8 @@ fn appliquer_ordres(
         let (a_pied, roulants): (Vec<usize>, Vec<usize>) =
             connues.iter().partition(|&&k| !catalogue.est_vehicule(liste[k].1.genre));
         // Colonne : plusieurs véhicules envoyés au même point.
-        let colonne = (matches!(o.consigne, Consigne::Rejoindre { .. }) && roulants.len() > 1).then(|| {
+        let en_colonne = matches!(o.consigne, Consigne::Rejoindre { .. } | Consigne::Rembarquer { .. });
+        let colonne = (en_colonne && roulants.len() > 1).then(|| {
             colonnes.0 += 1;
             colonnes.0
         });
@@ -1042,6 +1054,9 @@ fn appliquer_ordres(
                 Consigne::Tenir => Ordre::Tenir,
                 Consigne::Rejoindre { but } if vehicule => Ordre::Rejoindre { but },
                 Consigne::Rejoindre { but } => Ordre::Rejoindre { but: carre.prochaine(but) },
+                Consigne::Rembarquer { navire, plage } => {
+                    Ordre::Rembarquer { navire, but: if vehicule { plage } else { carre.prochaine(plage) } }
+                }
                 Consigne::Embarquer { vehicule: porteur } => {
                     let Some(abord) = abord else { continue };
                     let libre = |p| praticable(&actives, &terrains, p);

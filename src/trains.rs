@@ -36,7 +36,7 @@ use crate::energie::Courant;
 use crate::etat::Inscrire;
 use crate::explosions::{Eclair, Effets, Explosion, perte};
 use crate::lieux::{Lieux, Tenue};
-use crate::quais::{Annonces, Arret, Debarquements, MiseATerre, Passages, TousATerre};
+use crate::quais::{Annonces, Arret, Arrimage, Debarquements, MiseATerre, Passages, TousATerre};
 use crate::rails::chemin::{Etape, Obstacle, Voies, chercher};
 use crate::rails::{Convoi, Reseau, VoiesCoupees};
 use crate::sante::Sante;
@@ -611,7 +611,7 @@ fn annoncer(
         Some(Arret {
             contenant: n.numero,
             pos: r.milieu,
-            lieu: Some(gare),
+            ou: Arrimage::AuLieu(gare),
             navire: None,
             places: (t.passagers, t.vehicules),
             debarque: matches!(ordre, OrdreTrain::Debarquer { .. }),

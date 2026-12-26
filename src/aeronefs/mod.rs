@@ -796,6 +796,7 @@ fn appliquer_ordres(
                 | Consigne::Rattacher { .. }
                 | Consigne::NavetteLargage { .. }
                 | Consigne::Transborder { .. }
+                | Consigne::Rembarquer { .. }
                 | Consigne::Emballer { .. }
                 | Consigne::Deballer { .. }
                 | Consigne::Transvaser { .. }

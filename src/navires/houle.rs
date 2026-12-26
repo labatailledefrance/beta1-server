@@ -21,7 +21,9 @@ use crate::meteo::{Ciel, Horloge, Meteo};
 pub fn retient(ciel: &Ciel, t: &TypeNavire, nage: &Nage, o: &OrdreNavire) -> bool {
     let greve = match *o {
         OrdreNavire::Debarquer if nage.echoue => nage.pos,
-        OrdreNavire::Navette(x) if matches!(x.etape, EtapeNavette::VersNavire | EtapeNavette::Chargement) => x.plage,
+        // Celui qui rembarque n'a rien à attendre tant qu'il n'est pas au navire.
+        OrdreNavire::Navette(x) if x.etape == EtapeNavette::AuNavire => x.plage,
+        OrdreNavire::Navette(x) if x.etape == EtapeNavette::VersNavire && !x.retour => x.plage,
         _ => return false,
     };
     t.embarcation && ciel.meteo(greve).mer_forte(t.mer)
