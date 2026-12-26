@@ -617,6 +617,14 @@
           "maximum": 65535,
           "minimum": 0
         },
+        "plafond": {
+          "description": "Plafond (m) qu'il lui faut pour voir le sol (A-11) : sous des nuages plus bas, il ne désigne, n'observe, ne\nlargue ni ne tire plus rien sur ordre, sauf une arme `tous_temps` ; 0 (par défaut) : les nuages ne le gênent pas.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 3000.0,
+          "minimum": 0.0
+        },
         "portee_bruit": {
           "description": "Portée du bruit du rotor ou des réacteurs en vol (m) : les zombies qui l'entendent y vont.",
           "type": "number",
@@ -1383,6 +1391,11 @@
           "format": "double",
           "maximum": 500.0,
           "minimum": 0.0
+        },
+        "tous_temps": {
+          "description": "Elle vise des coordonnées (GPS, inertie) : un aéronef la largue même si les nuages lui cachent le sol (A-11) ; non\npar défaut : il attend qu'ils se lèvent.",
+          "type": "boolean",
+          "default": false
         },
         "vitesse": {
           "description": "Vitesse moyenne de son vol, du largage à l'impact (m/s) ; sans objet pour un missile\nbalistique.",
@@ -4623,6 +4636,14 @@
           "format": "double",
           "maximum": 400.0,
           "minimum": 1.0
+        },
+        "mer": {
+          "description": "Hauteur des vagues (m) au-delà de laquelle un engin de débarquement ne s'échoue plus, et rien n'apponte plus sur ce\nnavire (A-11) ; 0 (par défaut) : la mer ne le gêne pas.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 20.0,
+          "minimum": 0.0
         },
         "modele": {
           "description": "Modèle 3D (nom dans les modèles des véhicules de beta1-assets) : de l'affichage,\nhors du hash d'état.",

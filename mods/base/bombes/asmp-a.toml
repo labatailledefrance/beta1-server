@@ -10,6 +10,8 @@ portee_largage = 300.0
 vitesse = 1000.0
 precision = 50.0
 ecart_sans_guidage = 50.0
+# Centrale à inertie : il passe au travers des nuages (A-11).
+tous_temps = true
 
 # Sa charge (G-05) : 300 kt (3 × 10⁸ kg d'équivalent TNT), explosion aérienne à 1,5 km, qui
 # s'entend de très loin.

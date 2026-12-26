@@ -18,6 +18,8 @@ reservoir = 1350.0
 consommation = 500.0
 debit_plein = 400.0
 portee_bruit = 2000.0
+# Plafond (m) qu'il lui faut pour voir le sol (A-11) : il vole bas (hypothèse).
+plafond = 60.0
 # Viseur jour et nuit, qui désigne aussi au laser (D-02).
 vision_nocturne = true
 guidage = 7000.0

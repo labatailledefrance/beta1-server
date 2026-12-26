@@ -37,6 +37,10 @@ pub struct Bombe {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 1000.0))]
     pub ecart_sans_guidage: Option<f64>,
+    /// Elle vise des coordonnées (GPS, inertie) : un aéronef la largue même si les nuages lui cachent le sol (A-11) ; non
+    /// par défaut : il attend qu'ils se lèvent.
+    #[serde(default)]
+    pub tous_temps: bool,
     /// Sa charge : ce que fait son explosion (une par tête) ; sans elle, de l'eau ou une fusée.
     #[serde(default)]
     pub charge: Option<Charge>,
@@ -185,6 +189,7 @@ impl Bombe {
             vitesse: self.vitesse.unwrap_or(1000.0) as f32,
             precision: self.precision as f32,
             ecart_sans_guidage: self.ecart_sans_guidage.unwrap_or(self.precision) as f32,
+            tous_temps: self.tous_temps,
             charge: Charge::compiler(self.charge.as_ref()),
             nucleaire,
             eau: self.eau.as_ref().map(LargageEau::compiler),

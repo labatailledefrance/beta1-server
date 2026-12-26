@@ -21,6 +21,8 @@ reservoir = 62000.0
 consommation = 6200.0
 debit_plein = 1500.0
 portee_bruit = 10000.0
+# Plafond (m) qu'il lui faut pour larguer (A-11) : hypothèse.
+plafond = 300.0
 modele = "a400m"
 # Il se fait aussi ravitailler, par sa perche de nez.
 perche = true

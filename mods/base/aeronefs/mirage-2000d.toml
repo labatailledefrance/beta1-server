@@ -17,6 +17,8 @@ reservoir = 3900.0
 consommation = 3000.0
 debit_plein = 800.0
 portee_bruit = 8000.0
+# Plafond (m) qu'il lui faut pour voir le point visé (A-11) : il descend sous les nuages (hypothèse).
+plafond = 1000.0
 # Nacelle de désignation laser : il guide ses propres bombes, et celles des autres (D-02).
 guidage = 12000.0
 modele = "mirage-2000d-strike"

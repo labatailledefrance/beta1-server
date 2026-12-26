@@ -1,5 +1,5 @@
 //! Ponts d'envol : un NH90 se pose sur un PHA, l'y suit, y refait son plein et ses munitions,
-//! y dépose ses passagers, et en repart ; un pont plein fait attendre ; déterminisme.
+//! y dépose ses passagers, et en repart ; un pont plein ou une mer trop forte fait attendre ; déterminisme.
 
 mod commun;
 
@@ -8,7 +8,7 @@ use std::path::Path;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, PhaseVol};
+use beta1_common::protocol::{Consigne, GenreAlerte, MeteoLocale, PhaseVol};
 use beta1_server::aeronefs::pont::SurPont;
 use beta1_server::aeronefs::{Aeronef, OrdreVol, Reservoir, Soute, Vol};
 use beta1_server::app::{self, Monde};
@@ -184,6 +184,25 @@ fn un_pont_plein_fait_attendre() {
     jusqu_a(&mut a, 3000, "le septième", |a| {
         helicos(a).iter().any(|h| h.0 == attend.0 && h.1.phase == PhaseVol::Pose && h.4.0.is_some())
     });
+}
+
+#[test]
+fn par_mer_forte_il_attend_a_cote_du_navire() {
+    let mut a = monde(1, 2);
+    commun::meteo(&mut a, MeteoLocale { vagues: 50, ..MeteoLocale::CALME });
+    let (navire, ..) = pha(&mut a);
+    let n = helicos(&mut a)[0].0;
+    ordonner(&mut a, vec![n], Consigne::Embarquer { vehicule: navire });
+    app::avancer_de(&mut a, 2400);
+    let h = helicos(&mut a)[0];
+    assert_eq!((h.1.phase, h.3, h.4.0), (PhaseVol::Croisiere, OrdreVol::Apponter { navire }, None));
+    assert!(h.1.pos.distance(pha(&mut a).1) < 200.0, "à côté du navire : {:?}", h.1);
+    assert!(commun::alertes(&a).contains(&(n, GenreAlerte::MerForte)));
+    // À sa réserve de carburant, il se pose quand même.
+    for mut r in a.world_mut().query::<&mut Reservoir>().iter_mut(a.world_mut()) {
+        r.0 = 500.0;
+    }
+    jusqu_a(&mut a, 3000, "appontage", |a| helicos(a)[0].1.phase == PhaseVol::Pose && helicos(a)[0].4.0.is_some());
 }
 
 /// En patrouille, ses mitrailleuses vides : il va de lui-même refaire ses munitions au plus

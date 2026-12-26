@@ -9,7 +9,7 @@ use std::path::Path;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, Destination, Forme, Largage, Patrouille, PhaseVol};
+use beta1_common::protocol::{Consigne, Destination, Forme, GenreAlerte, Largage, MeteoLocale, Patrouille, PhaseVol};
 use beta1_server::aeronefs::avion::Avion;
 use beta1_server::aeronefs::ravitaillement::EnRavitaillement;
 use beta1_server::aeronefs::{Aeronef, MissionFret, OrdreVol, Reservoir, Soute, Vol};
@@ -237,6 +237,27 @@ fn les_passagers_sautent_le_long_de_l_axe_et_reprennent_pied() {
     }
     // L'avion rentre se poser.
     jusqu_a(&mut a, 40_000, "l'avion posé", |a| aeronef(a, "a400m").1.phase == PhaseVol::Pose);
+}
+
+#[test]
+fn personne_ne_saute_sous_des_nuages_trop_bas() {
+    let mut a = monde_de(catalogue(""), 1);
+    // À 200 m du sol.
+    let nuages = MeteoLocale { plafond: 10, ..MeteoLocale::CALME };
+    commun::meteo(&mut a, nuages);
+    let (avion, _) = part_larguer(&mut a);
+    app::avancer_de(&mut a, 60);
+    let (_, v, _, _, o) = aeronef(&mut a, "a400m");
+    assert!(v.phase == PhaseVol::Pose && matches!(o, OrdreVol::Larguer { .. }), "{v:?} {o:?}");
+    assert!(commun::alertes(&a).contains(&(avion, GenreAlerte::PlafondBas)));
+    // Ils se lèvent, il décolle ; ils reviennent, il attend en vol avec ses passagers.
+    commun::meteo(&mut a, MeteoLocale::CALME);
+    jusqu_a(&mut a, 4000, "le décollage", |a| aeronef(a, "a400m").1.phase == PhaseVol::Montee);
+    commun::meteo(&mut a, nuages);
+    app::avancer_de(&mut a, 6000);
+    let (_, v, _, soute, o) = aeronef(&mut a, "a400m");
+    assert!(v.en_l_air() && matches!(o, OrdreVol::Larguer { .. }) && soute.nombre() == 8, "{v:?} {o:?}");
+    assert!(v.pos.distance(axe().0) < 20_000.0, "il attend près de l'axe : {v:?}");
 }
 
 #[test]

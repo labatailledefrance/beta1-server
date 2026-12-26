@@ -1442,6 +1442,11 @@ pub struct Aeronef {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 20000.0))]
     pub guidage: f64,
+    /// Plafond (m) qu'il lui faut pour voir le sol (A-11) : sous des nuages plus bas, il ne désigne, n'observe, ne
+    /// largue ni ne tire plus rien sur ordre, sauf une arme `tous_temps` ; 0 (par défaut) : les nuages ne le gênent pas.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 3000.0))]
+    pub plafond: f64,
     /// Rayon (m) de sa reconnaissance en vol (drone) : les tiles à cette distance de son
     /// point d'observation s'activent ; 0 (par défaut) : aucune.
     #[serde(default)]
@@ -1558,6 +1563,7 @@ impl Aeronef {
         verifier_modele(&self.modele, erreurs);
         borne("vitesse", self.vitesse, 1.0, 3000.0, erreurs);
         borne("guidage", self.guidage, 0.0, 20000.0, erreurs);
+        borne("plafond", self.plafond, 0.0, 3000.0, erreurs);
         borne("reconnaissance", self.reconnaissance, 0.0, 5000.0, erreurs);
         borne("vitesse_verticale", self.vitesse_verticale, 0.1, 100.0, erreurs);
         borne("hauteur_croisiere", self.hauteur_croisiere, 1.0, 15000.0, erreurs);

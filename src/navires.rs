@@ -26,7 +26,7 @@
 //! ([`crate::navettes`] décide de l'étape et de ce qu'elle porte ; ici, elle navigue).
 //!
 //! Un navire envoyé sur un autre territoire passe par la haute mer ([`traversee`]). Il porte les stocks d'un port à
-//! un autre ([`fret`], [`crate::fret`]). Il brûle du carburant, et refait ses pleins au port, ou à la mer auprès d'un ravitailleur
+//! un autre ([`fret`], [`crate::fret`]). La mer peut être trop forte pour débarquer ([`houle`]). Il brûle du carburant, et refait ses pleins au port, ou à la mer auprès d'un ravitailleur
 //! ([`soutes`]) ; son canon appuie les troupes à terre ([`canon`]). Arrêté à un port tenu, des unités y montent à
 //! son bord et en descendent ([`crate::quais`]).
 //!
@@ -36,6 +36,7 @@
 
 pub mod canon;
 pub mod fret;
+pub mod houle;
 pub mod soutes;
 pub mod traversee;
 
@@ -54,7 +55,7 @@ use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::commandement::parcours::{Marche, Releve};
 use crate::etat::Inscrire;
-use crate::meteo::Horloge;
+use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navigation::RouteMer;
 use crate::navigation::postes::{ECART_REJOINDRE, postes};
 use crate::quais::{Annonces, Arret, Debarquements, MiseATerre, Passages, Quais, TousATerre};
@@ -855,10 +856,10 @@ fn tous_a_terre(mut finis: MessageReader<TousATerre>, mut navires: Query<(&Navir
 
 /// `Debarquer` : un navire à radier met ses embarcations à l'eau derrière sa poupe, en
 /// travers de son cap ; une embarcation échouée débarque ses unités devant son étrave, sur
-/// les cases découvertes à portée ([`Greve`]). L'ordre fait, il tient.
+/// les cases découvertes à portée ([`Greve`]). L'ordre fait, il tient ; tant que la mer est trop forte, il le garde.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn debarquer(
-    catalogue: Res<Catalogue>,
+    (catalogue, tick, horloge, meteo): (Res<Catalogue>, Res<Tick>, Res<Horloge>, Res<Meteo>),
     actives: Res<TilesActives>,
     tiles: Query<&'static TileActive>,
     mut navires: Query<(&Navire, Option<&Nage>, &mut OrdreNavire), Without<Embarquee>>,
@@ -868,7 +869,12 @@ fn debarquer(
     (mut sortie, mut a_terre): (MessageWriter<Debarque>, MessageWriter<MiseATerre>),
     mut commands: Commands,
 ) {
-    let mut liste: Vec<_> = navires.iter_mut().filter(|(_, _, o)| **o == OrdreNavire::Debarquer).collect();
+    let ciel = Ciel::new(tick.0, &horloge, &meteo);
+    let retenu = |n: &Navire, nage: Option<&Nage>, o: &OrdreNavire| {
+        catalogue.navire(n.genre).zip(nage).is_some_and(|(t, x)| houle::retient(&ciel, t, x, o))
+    };
+    let mut liste: Vec<_> =
+        navires.iter_mut().filter(|(n, x, o)| **o == OrdreNavire::Debarquer && !retenu(n, *x, o)).collect();
     if liste.is_empty() {
         return;
     }

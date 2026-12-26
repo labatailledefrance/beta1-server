@@ -19,6 +19,8 @@ embarcations = 4
 lits = 69
 # Soutes et hangar, pour du fret ou les stocks de la force qu'il porte (hypothèse, D-06).
 charge = 500000.0
+# Vagues (m) au-delà desquelles rien n'apponte plus (A-11) : hypothèse.
+mer = 4.0
 portee_bruit = 3000.0
 modele = "pha-mistral"
 

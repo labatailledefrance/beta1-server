@@ -16,6 +16,8 @@ embarcation = true
 # Dix minutes bord à bord d'un navire ; stocks : environ 60 t.
 chargement = 600.0
 charge = 60000.0
+# Vagues (m) au-delà desquelles il ne s'échoue plus (A-11) : hypothèse.
+mer = 1.5
 portee_bruit = 1500.0
 modele = "ctm"
 

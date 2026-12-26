@@ -45,8 +45,16 @@ fn monde_de(m: MeteoLocale, threads: usize, fabrique: impl Fn(TileId) -> Vec<u8>
 }
 
 /// Sec, vent d'ouest de 6 m/s (l'air va vers l'est).
-const SEC: MeteoLocale =
-    MeteoLocale { vent: [12, 0], rafales: 16, temperature: 30, humidite: 30, nuages: 0, pluie: 0, neige: 0 };
+const SEC: MeteoLocale = MeteoLocale {
+    vent: [12, 0],
+    rafales: 16,
+    temperature: 30,
+    humidite: 30,
+    nuages: 0,
+    pluie: 0,
+    neige: 0,
+    ..MeteoLocale::CALME
+};
 
 /// Cases touchées (en feu ou brûlées), en m depuis `p`, toutes tiles.
 fn touchees(a: &App, p: Pos) -> Vec<[f32; 2]> {

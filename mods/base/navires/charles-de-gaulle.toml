@@ -10,6 +10,8 @@ tirant_eau = 9.4
 longueur = 261.5
 largeur = 64.4
 portee_bruit = 4000.0
+# Vagues (m) au-delà desquelles rien n'apponte plus (A-11) : hypothèse.
+mer = 5.0
 modele = "charles-de-gaulle"
 
 # Pont d'envol : catapultes et brins d'arrêt ; douze spots de parking, le long de tribord (l'îlot

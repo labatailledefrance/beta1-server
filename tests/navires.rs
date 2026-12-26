@@ -18,7 +18,7 @@ use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::geodesie::{Geo, dans_zone, geo_de};
-use beta1_common::protocol::{Consigne, EtapeNavette, GenreAction, GenreAlerte, PhaseVol};
+use beta1_common::protocol::{Consigne, EtapeNavette, GenreAction, GenreAlerte, MeteoLocale, PhaseVol};
 use beta1_server::aeronefs::{Aeronef, OrdreVol, Vol};
 use beta1_server::alertes::Alertes;
 use beta1_server::app::{self, Monde};
@@ -81,7 +81,8 @@ fn scenario_avec(objets: &str, fichiers: &[(&str, &str)]) -> Result<Catalogue, S
     std::fs::write(
         d.join("essai-navires/navires/essai-navires-engin.toml"),
         "[navire]\nvitesse = 60.0\nvirage = 20.0\ntirant_eau = 1.3\nlongueur = 28.5\nlargeur = 7.0\n\
-         passagers = 80\nvehicules = 2\nembarcation = true\nchargement = 10.0\ncharge = 65000.0\nportee_bruit = 0.0\n",
+         passagers = 80\nvehicules = 2\nembarcation = true\nchargement = 10.0\ncharge = 65000.0\nmer = 2.0\n\
+         portee_bruit = 0.0\n",
     )
     .unwrap();
     std::fs::write(
@@ -316,6 +317,41 @@ fn navette_jusqu_a_vider_le_navire() {
     let mut q: Vec<f32> = au_sol[0].stocks.iter().map(|s| s.1).collect();
     q.sort_by(f32::total_cmp);
     assert_eq!(q, vec![1001.0, 50000.0], "rien de perdu en route");
+}
+
+/// Par mer trop forte, la navette attend bord à bord sans rien charger, et le dit ; un engin échoué garde son ordre de
+/// débarquer (A-11).
+#[test]
+fn rien_ne_debarque_par_mer_forte() {
+    let mut a = monde_de(scenario(COMPAGNIE).unwrap());
+    let houle = MeteoLocale { vagues: 25, ..MeteoLocale::CALME };
+    commun::meteo(&mut a, houle);
+    let v = navires(&mut a);
+    let (pha, eda) = (v[0].0, v[1].0);
+    let plage = Pos::new(146, 6837, 0.0, -495.0);
+    ordre(&mut a, pha, Consigne::Transborder { navire: pha, plage });
+    let etape = |a: &mut App| match etat(a, eda).0 {
+        OrdreNavire::Navette(n) => Some(n.etape),
+        _ => None,
+    };
+    attendre(&mut a, 1200, "bord à bord", |a| etape(a) == Some(EtapeNavette::Chargement));
+    app::avancer_de(&mut a, 60 * 20);
+    assert_eq!(etape(&mut a), Some(EtapeNavette::Chargement));
+    assert!(unites(&mut a).iter().all(|u| u.1 == Some(pha)), "personne n'est monté");
+    assert!(commun::alertes(&a).contains(&(eda, GenreAlerte::MerForte)));
+    // La mer se calme : il charge, et part ; en route, il va au bout.
+    commun::meteo(&mut a, MeteoLocale { vagues: 15, ..MeteoLocale::CALME });
+    attendre(&mut a, 120, "premier chargement", |a| unites(a).iter().any(|u| u.1 == Some(eda)));
+    commun::meteo(&mut a, houle);
+    attendre(&mut a, 1200, "à la grève", |a| navires(a)[1].2);
+    // Échoué par mer forte, sur un ordre direct : il attend, sans le perdre.
+    ordre(&mut a, eda, Consigne::Debarquer);
+    app::avancer_de(&mut a, 60);
+    assert_eq!(etat(&mut a, eda).0, OrdreNavire::Debarquer);
+    commun::meteo(&mut a, MeteoLocale::CALME);
+    app::avancer_de(&mut a, 3);
+    assert_eq!(etat(&mut a, eda).0, OrdreNavire::Tenir);
+    assert!(unites(&mut a).iter().any(|u| u.2.is_some()), "à terre");
 }
 
 /// L'ordre donné au navire à vider : il met son engin à l'eau, qui fait la navette.

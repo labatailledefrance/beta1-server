@@ -7,7 +7,7 @@
 //!
 //! 1. **vers le navire** : il vient se ranger le long de sa coque, à sa place parmi les autres
 //!    navettes du même navire ; déjà chargé, il commence par la grève ;
-//! 2. **chargement** : au bout de la durée du catalogue, il prend des **formations entières**,
+//! 2. **chargement** : au bout de la durée du catalogue, et si la mer permet de débarquer ([`houle`]), il prend des **formations entières**,
 //!    dans l'ordre de l'organigramme ([`choisir`]) ; plus d'unité à bord du navire, il prend une
 //!    part de ses stocks ; plus rien, la navette est finie ;
 //! 3. **vers la grève** : il y va, jusqu'à toucher le fond ;
@@ -31,8 +31,9 @@ use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::commandement::Organigramme;
 use crate::logistique::{PORTEE_GREVE, StocksATerre};
+use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navigation::postes;
-use crate::navires::{Cale, Nage, Navette, Navire, OrdreNavire, PRES_DE_LA_GREVE, Transborde, etrave};
+use crate::navires::{Cale, Nage, Navette, Navire, OrdreNavire, PRES_DE_LA_GREVE, Transborde, etrave, houle};
 use crate::quais::MiseATerre;
 use crate::tiles::greve::Greve;
 use crate::tiles::{TileActive, TilesActives};
@@ -99,7 +100,7 @@ pub fn choisir(a_bord: &[Passager], places: (u16, u16), sommet: impl Fn(u32) -> 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn navetter(
     tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
+    (catalogue, horloge, meteo): (Res<Catalogue>, Res<Horloge>, Res<Meteo>),
     organigramme: Res<Organigramme>,
     actives: Res<TilesActives>,
     tiles: Query<&'static TileActive>,
@@ -116,6 +117,7 @@ pub fn navetter(
     if !tick.0.is_multiple_of(PERIODE) || !navires.iter().any(|(_, _, o, _)| matches!(o, OrdreNavire::Navette(_))) {
         return;
     }
+    let ciel = Ciel::new(tick.0, &horloge, &meteo);
     let vehicule = |u: &Unite| catalogue.est_vehicule(u.genre);
     let mut passagers: BTreeMap<u32, Vec<Passager>> = BTreeMap::new();
     for (u, b) in &a_bord {
@@ -140,8 +142,12 @@ pub fn navetter(
             continue;
         };
         let vers = |etape| OrdreNavire::Navette(Navette { etape, depuis: tick.0, ..x });
+        let retenue = houle::retient(&ciel, t, &nage, &OrdreNavire::Navette(x));
         match x.etape {
-            EtapeNavette::VersNavire if !vide => *liste[k].2 = vers(EtapeNavette::VersPlage),
+            // Déjà chargée : à la grève, dès que la mer le permet.
+            EtapeNavette::VersNavire | EtapeNavette::Chargement if !vide && !retenue => {
+                *liste[k].2 = vers(EtapeNavette::VersPlage);
+            }
             EtapeNavette::VersNavire if nage.pos.distance(poste.bord) <= A_POSTE => {
                 *liste[k].2 = vers(EtapeNavette::Chargement);
             }
@@ -149,6 +155,7 @@ pub fn navetter(
                 // Le navire a bougé : elle le rattrape.
                 *liste[k].2 = vers(EtapeNavette::VersNavire);
             }
+            EtapeNavette::Chargement if retenue => {}
             EtapeNavette::Chargement => {
                 let duree = (t.chargement * TICKS_PER_SECOND as f32) as u64;
                 if tick.0.saturating_sub(x.depuis) < duree {
