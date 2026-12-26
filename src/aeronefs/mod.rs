@@ -19,7 +19,8 @@
 //! le plein ([`crate::logistique`]). Réservoir vide en vol : **panne sèche**,
 //! il descend se poser où il est (autorotation) et reste au sol, vide ; en
 //! mer, il est perdu avec ses passagers. À sa réserve, ou à court de munitions, une patrouille
-//! ou une frappe s'arrête et il se replie ([`repli`]).
+//! ou une frappe s'arrête et il se replie ([`repli`]) ; en vol stationnaire ou entre deux points de
+//! passage ([`passages`]), à sa réserve aussi, s'il y a un dépôt où aller.
 //!
 //! Il n'active une tile qu'à son point de poser (SYSTEMES, simulation par
 //! tiles) : les tiles autour du point sont demandées dès qu'il y va. En vol,
@@ -53,6 +54,7 @@ mod fret;
 pub mod heliportage;
 pub mod navette;
 mod neufs;
+pub mod passages;
 pub mod passe;
 pub mod pistes;
 pub mod plafond;
@@ -88,6 +90,7 @@ use entretien::Potentiel;
 pub use fret::{Mission, MissionFret};
 use heliportage::Heliportage;
 use navette::NavetteLargage;
+use passages::Passages;
 use passe::Passe;
 use pont::{Appontage, SurPont, ponts};
 use ravitaillement::EnRavitaillement;
@@ -241,6 +244,13 @@ pub enum OrdreVol {
         /// Bâtiment de la tile du point.
         toit: Option<u64>,
     },
+    /// Survoler ce point, étape d'un parcours ([`passages`]).
+    Passer {
+        /// Le point.
+        but: Pos,
+        /// Le parcours est une boucle : c'est une patrouille.
+        boucle: bool,
+    },
     /// Patrouiller ce circuit, à partir de ce point (paramètre) : plusieurs aéronefs
     /// d'un même ordre s'y espacent.
     Patrouiller {
@@ -266,6 +276,13 @@ pub enum OrdreVol {
         /// Sa cargaison, ou ses passagers ([`saut`]).
         quoi: Largage,
     },
+}
+
+impl OrdreVol {
+    /// Il patrouille : sur un circuit, ou en boucle sur ses points de passage.
+    pub fn patrouille(&self) -> bool {
+        matches!(self, OrdreVol::Patrouiller { .. } | OrdreVol::Passer { boucle: true, .. })
+    }
 }
 
 /// Une unité au sol, arrivée près d'un aéronef, demande à monter à bord (phase Decision).
@@ -352,6 +369,7 @@ impl Plugin for AeronefsPlugin {
             .inscrire_composant::<Aeronef, Passe>("aeronefs.passe")
             .inscrire_composant::<Aeronef, Treuillage>("aeronefs.treuil")
             .inscrire_composant::<Aeronef, Heliportage>("aeronefs.heliportage")
+            .inscrire_composant::<Aeronef, Passages>("aeronefs.passages")
             .inscrire_composant::<Aeronef, Feu>("aeronefs.feu")
             .inscrire_ressource::<AeronefsEnAttente>("aeronefs.attente")
             .inscrire_ressource::<EnRavitaillement>("aeronefs.ravitaillement");
@@ -390,6 +408,7 @@ impl Plugin for AeronefsPlugin {
                     fret::avancer,
                     navette::enchainer,
                     heliportage::enchainer,
+                    passages::enchainer,
                     decider,
                     pistes::suivre,
                     avion::controler,
@@ -446,7 +465,7 @@ pub fn tiles_des_aeronefs(aeronefs: &[AeronefInitial]) -> Vec<TileId> {
 /// et y reste (vol stationnaire, patrouille). `pont` : sur un navire, il n'en demande pas.
 pub(crate) fn tiles_demandees(v: &Vol, o: &OrdreVol, pont: bool, arme: bool, voulues: &mut BTreeSet<TileId>) {
     let au_sol = !matches!(v.phase, PhaseVol::Montee | PhaseVol::Croisiere);
-    let chasse = arme && matches!(o, OrdreVol::Tenir | OrdreVol::Patrouiller { .. });
+    let chasse = arme && (*o == OrdreVol::Tenir || o.patrouille());
     if au_sol && !pont || chasse && v.phase == PhaseVol::Croisiere {
         voulues.extend(autour(v.pos.tile));
     }
@@ -460,7 +479,11 @@ pub(crate) fn tiles_demandees(v: &Vol, o: &OrdreVol, pont: bool, arme: bool, vou
                 voulues.extend(autour(de.offset([d[0] * f, d[1] * f]).normalized().tile));
             }
         }
-        OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Apponter { .. } | OrdreVol::Patrouiller { .. } => {}
+        OrdreVol::Tenir
+        | OrdreVol::Debarquer
+        | OrdreVol::Apponter { .. }
+        | OrdreVol::Passer { .. }
+        | OrdreVol::Patrouiller { .. } => {}
     }
 }
 
@@ -530,7 +553,7 @@ fn mettre_en_service<'c>(
         OrdreVol::Tenir,
         MissionFret::default(),
         SurPont::default(),
-        (NavetteLargage::default(), Heliportage::default()),
+        (NavetteLargage::default(), Heliportage::default(), Passages::default()),
         (Passe::default(), Potentiel::default()),
     ));
     if !t.armes.is_empty() {
@@ -710,7 +733,7 @@ fn appliquer_ordres(
         &mut NavetteLargage,
         Option<&Cargaison>,
         &mut Emport,
-        (&Soute, &mut Treuillage, &mut Heliportage),
+        (&Soute, &mut Treuillage, &mut Heliportage, &mut Passages),
     )>,
 ) {
     let ordres: Vec<&OrdreJoueur> = lus.read().collect();
@@ -722,9 +745,10 @@ fn appliquer_ordres(
     for o in ordres {
         // Aéronefs de l'ordre, par numéro : leur rang les espace sur un circuit.
         let concernes: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
-        let n = concernes.len().max(1) as f32;
+        let n = concernes.len();
         for (rang, k) in concernes.into_iter().enumerate() {
-            let (a, vol, ordre, mission, navette, cargaison, emport, (soute, travail, heliportage)) = &mut liste[k];
+            let (a, vol, ordre, mission, navette, cargaison, emport, (soute, travail, heliportage, passages)) =
+                &mut liste[k];
             // Armement : le chargement choisi, pris posé (le reste de l'ordre en cours demeure).
             if let Consigne::Armer { chargement } = o.consigne {
                 let existe = catalogue.aeronef(a.genre).is_some_and(|t| usize::from(chargement) < t.chargements.len());
@@ -742,7 +766,8 @@ fn appliquer_ordres(
             if let Consigne::Charger { .. } | Consigne::NavetteLargage { .. } = o.consigne {
                 let porteur = fret::Porteur { a, vol, soute, cargaison: *cargaison, rang: rang as u16 };
                 if let Some(d) = fret::depart(&catalogue, &depots, &porteur, &o.consigne, tick.0) {
-                    (mission.0, navette.0, heliportage.0, **ordre) = (d.mission, d.navette, None, d.ordre);
+                    (mission.0, navette.0, heliportage.0, passages.0) = (d.mission, d.navette, None, None);
+                    **ordre = d.ordre;
                 }
                 continue;
             }
@@ -753,8 +778,14 @@ fn appliquer_ordres(
             if let Consigne::Transborder { navire, plage } = o.consigne {
                 let t = catalogue.aeronef(a.genre).filter(|_| a_un_pont(navire));
                 if let Some((r, d)) = t.and_then(|t| heliportage::depart(t, soute, navire, plage)) {
-                    (mission.0, navette.0, heliportage.0, **ordre) = (None, None, Some(r), d);
+                    (mission.0, navette.0, heliportage.0, passages.0, **ordre) = (None, None, Some(r), None, d);
                 }
+                continue;
+            }
+            // Points de passage : il les suit seul ([`passages::enchainer`]).
+            if let Consigne::Parcourir(p) = &o.consigne {
+                let (etapes, d) = passages::depart(p, (rang, n));
+                (mission.0, navette.0, heliportage.0, passages.0, **ordre) = (None, None, None, Some(etapes), d);
                 continue;
             }
             let nouveau = match o.consigne {
@@ -773,7 +804,7 @@ fn appliquer_ordres(
                 }
                 // Un hélicoptère, ou un avion embarqué, sur un navire dont le pont l'accueille.
                 Consigne::Embarquer { vehicule } if a_un_pont(vehicule) => OrdreVol::Apponter { navire: vehicule },
-                Consigne::Patrouiller(circuit) => OrdreVol::Patrouiller { circuit, depart: rang as f32 / n },
+                Consigne::Patrouiller(circuit) => OrdreVol::Patrouiller { circuit, depart: rang as f32 / n as f32 },
                 Consigne::Frapper { de, a } if bombardier && !nucleaire => OrdreVol::Frapper { de, a },
                 Consigne::Larguer { de, a, quoi } if largue(quoi) => OrdreVol::Larguer { de, a, quoi },
                 Consigne::Debarquer
@@ -816,6 +847,7 @@ fn appliquer_ordres(
             mission.set_if_neq(MissionFret(None));
             navette.set_if_neq(NavetteLargage(None));
             heliportage.set_if_neq(Heliportage(None));
+            passages.set_if_neq(Passages(None));
             ordre.set_if_neq(nouveau);
         }
     }
@@ -845,6 +877,18 @@ pub(crate) fn vers(de: Pos, a: Pos, vitesse: f32) -> [f32; 2] {
     }
     let s = vitesse.min(d / DT) / d;
     [v[0] * s, v[1] * s]
+}
+
+/// Vitesse d'un hélicoptère qui suit un circuit depuis son point d'entrée, à l'allure `allure`.
+fn sur_circuit(v: &mut Vol, (circuit, depart): (Patrouille, f32), allure: f32) -> [f32; 2] {
+    if v.circuit != Some((circuit, depart)) {
+        v.circuit = Some((circuit, depart));
+        v.avance = depart;
+    }
+    if v.pos.distance(circuit.point(v.avance)) < SUR_LE_CIRCUIT {
+        v.avance += allure * DT / circuit.longueur();
+    }
+    vers(v.pos, circuit.point(v.avance), allure)
 }
 
 /// Un hélicoptère qui suit cet ordre se déplace ; sinon, il reste sur place.
@@ -889,7 +933,7 @@ fn au_repos(
     let part = match *o {
         OrdreVol::Frapper { .. } if attend => return,
         OrdreVol::Frapper { .. } => reservoir > t.reservoir * RESERVE && munitions > 0,
-        OrdreVol::Patrouiller { .. } => reservoir > t.reservoir * RESERVE,
+        OrdreVol::Patrouiller { .. } | OrdreVol::Passer { .. } => reservoir > t.reservoir * RESERVE,
         OrdreVol::Poser { but } => reservoir > 0.0 && v.pos.distance(but) > DEJA_LA,
         OrdreVol::Treuiller { .. } => reservoir > 0.0,
         OrdreVol::Apponter { navire } => reservoir > 0.0 && place.is_none_or(|p| p.navire != navire),
@@ -908,7 +952,7 @@ fn au_repos(
 fn monter(t: &TypeAeronef, (v, o): (&mut Vol, &OrdreVol), allure: f32) {
     v.vz = t.vitesse_verticale;
     let vers_ou = match *o {
-        OrdreVol::Poser { but } => but,
+        OrdreVol::Poser { but } | OrdreVol::Passer { but, .. } => but,
         OrdreVol::Patrouiller { circuit, depart } => circuit.point(depart),
         _ => return,
     };
@@ -1093,15 +1137,10 @@ fn decider(
             }
             PhaseVol::Croisiere => {
                 if let OrdreVol::Patrouiller { circuit, depart } = o {
-                    if v.circuit != Some((circuit, depart)) {
-                        v.circuit = Some((circuit, depart));
-                        v.avance = depart;
-                    }
-                    let pas = allure * DT / circuit.longueur();
-                    if v.pos.distance(circuit.point(v.avance)) < SUR_LE_CIRCUIT {
-                        v.avance += pas;
-                    }
-                    v.vitesse = vers(v.pos, circuit.point(v.avance), allure);
+                    v.vitesse = sur_circuit(&mut v, (circuit, depart), allure);
+                }
+                if let OrdreVol::Passer { but, .. } = o {
+                    v.vitesse = vers(v.pos, but, allure);
                 }
                 if let OrdreVol::Frapper { de, a: fin } = o
                     && !attend
@@ -1131,8 +1170,8 @@ fn decider(
                 treuil::stationner(t, &mut v, &o, suspendu, toit);
             }
             PhaseVol::Descente => match o {
-                // Patrouille : il remonte.
-                OrdreVol::Patrouiller { .. } => {
+                // Patrouille, ou points de passage : il remonte.
+                OrdreVol::Patrouiller { .. } | OrdreVol::Passer { .. } => {
                     v.phase = PhaseVol::Montee;
                     v.poser = None;
                     v.vz = t.vitesse_verticale;
@@ -1427,6 +1466,11 @@ impl crate::etat::format::Sauver for OrdreVol {
                 but.ecrire(w);
                 toit.ecrire(w);
             }
+            OrdreVol::Passer { but, boucle } => {
+                w.u8(8);
+                but.ecrire(w);
+                boucle.ecrire(w);
+            }
         }
     }
     fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
@@ -1448,6 +1492,7 @@ impl crate::etat::format::Sauver for OrdreVol {
             }
             6 => OrdreVol::Apponter { navire: Sauver::lire(r)? },
             7 => OrdreVol::Treuiller { but: Sauver::lire(r)?, toit: Sauver::lire(r)? },
+            8 => OrdreVol::Passer { but: Sauver::lire(r)?, boucle: Sauver::lire(r)? },
             _ => return Err(beta1_common::codec::Invalid),
         })
     }

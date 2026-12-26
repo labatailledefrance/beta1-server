@@ -86,7 +86,7 @@ impl EnVol {
 fn en_vol(t: &TypeAeronef, v: &Vol, r: &Reservoir, o: &OrdreVol) -> Option<EnVol> {
     let x = t.ravitailleur?;
     let reste = r.0 - GARDE * t.reservoir;
-    let dispo = v.en_l_air() && matches!(o, OrdreVol::Patrouiller { .. } | OrdreVol::Tenir) && reste > 0.0;
+    let dispo = v.en_l_air() && (*o == OrdreVol::Tenir || o.patrouille()) && reste > 0.0;
     let (pos, hauteur, cap) = (v.pos, v.hauteur, v.cap);
     dispo.then_some(EnVol { pos, hauteur, cap, tuyaux: x.tuyaux, debit: x.debit, reste, carburant: t.carburant })
 }
@@ -94,7 +94,7 @@ fn en_vol(t: &TypeAeronef, v: &Vol, r: &Reservoir, o: &OrdreVol) -> Option<EnVol
 /// Peut-il se dérouter vers un ravitailleur ? Ni sur un axe de frappe, ni près de se poser, ni en largage.
 fn deroutable(t: &TypeAeronef, v: &Vol, o: &OrdreVol, avion: Option<&Avion>) -> bool {
     let libre = match o {
-        OrdreVol::Patrouiller { .. } | OrdreVol::Tenir => true,
+        OrdreVol::Patrouiller { .. } | OrdreVol::Passer { .. } | OrdreVol::Tenir => true,
         OrdreVol::Frapper { .. } => !avion.and_then(|a| a.frappe.as_ref()).is_some_and(|f| f.sur_axe),
         OrdreVol::Poser { but } => v.pos.distance(*but) > PRES_DU_BUT,
         OrdreVol::Debarquer | OrdreVol::Apponter { .. } | OrdreVol::Larguer { .. } | OrdreVol::Treuiller { .. } => {

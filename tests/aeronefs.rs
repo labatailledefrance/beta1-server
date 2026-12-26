@@ -1,5 +1,5 @@
 //! Aéronefs : poser au départ, vol, poser sur une case libre, embarquement,
-//! débarquement, plein au dépôt, panne sèche, déterminisme.
+//! débarquement, plein au dépôt, panne sèche, patrouille, points de passage, déterminisme.
 
 mod commun;
 
@@ -8,10 +8,12 @@ use std::path::Path;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, PhaseVol};
+use beta1_common::protocol::{Consigne, Parcours, PhaseVol};
+use beta1_server::aeronefs::passages::Passages;
 use beta1_server::aeronefs::{Aeronef, OrdreVol, Reservoir, Soute, Vol};
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
+use beta1_server::commandement::parcours::Suites;
 use beta1_server::determinisme::StateHash;
 use beta1_server::logistique::Depot;
 use beta1_server::tiles::TilesActives;
@@ -369,6 +371,91 @@ fn patrouille_en_cercle_puis_reserve_et_retour_au_depot() {
     assert!(v.pos.distance(depot) < 120.0, "posé à {} m du dépôt", v.pos.distance(depot));
     assert_eq!(o, OrdreVol::Tenir);
     assert!(r.0 <= 2500.0 * 0.25 + 30.0, "{} L", r.0);
+}
+
+/// Points de passage au nord-est, dans l'ordre où on les survole.
+fn points() -> Vec<Pos> {
+    vec![
+        Pos { tile: EST, local: [0.0, 200.0] },
+        Pos { tile: EST, local: [200.0, 300.0] },
+        Pos { tile: T, local: [200.0, 250.0] },
+    ]
+}
+
+/// Rang du point où il va, tant qu'il suit un parcours.
+fn etape(a: &mut App) -> Option<usize> {
+    let mut q = a.world_mut().query::<&Passages>();
+    q.iter(a.world()).next().unwrap().0.as_ref().map(|e| e.etape)
+}
+
+/// Il survole ses points sans s'y poser, se pose au dernier ; en chemin, un instantané le reprend où il en est (D-02).
+#[test]
+fn survole_ses_points_et_se_pose_au_dernier() {
+    let p = commun::ouvrir(&[&[T, EST]]);
+    let m = Monde::new(catalogue(1.0), Some(p), "officiel").unwrap();
+    let (publication, scenario) = (m.publication.clone(), m.scenario.clone());
+    let mut a = app::app(m, 1, false);
+    app::avancer_de(&mut a, 40);
+    let p = points();
+    ordonner(&mut a, vec![NH90], Consigne::Parcourir(Parcours { points: p.clone(), boucle: false }));
+    app::avancer_de(&mut a, 2);
+    let survole = |k: usize| OrdreVol::Passer { but: p[k], boucle: false };
+    assert_eq!(aeronef(&mut a).unwrap().4, survole(0));
+    assert_eq!(a.world().resource::<Suites>().0[&NH90].points, p[1..]);
+    jusqu_a(&mut a, 3000, |a| aeronef(a).unwrap().4 == survole(1));
+    let v = aeronef(&mut a).unwrap().1;
+    assert!(v.pos.distance(p[0]) < 35.0 && v.phase == PhaseVol::Croisiere, "{v:?}");
+    let reprise = Some(commun::instantane(&mut a));
+    let mut b = app::app(Monde { catalogue: catalogue(1.0), publication, scenario, reprise }, 4, false);
+    app::verifier(&mut b).unwrap();
+    commun::avancer_ensemble(&mut a, &mut b, 20);
+    assert_eq!((etape(&mut a), etape(&mut b)), (Some(1), Some(1)));
+    // Au dernier, il se pose, et n'a plus rien à suivre.
+    jusqu_a(&mut a, 3000, |a| aeronef(a).unwrap().4 == OrdreVol::Poser { but: p[2] });
+    assert!(aeronef(&mut a).unwrap().1.pos.distance(p[1]) < 35.0);
+    assert_eq!(etape(&mut a), Some(2));
+    app::avancer_de(&mut a, 1);
+    assert!(a.world().resource::<Suites>().0.is_empty());
+    jusqu_a(&mut a, 3000, |a| aeronef(a).unwrap().1.phase == PhaseVol::Pose);
+    app::avancer_de(&mut a, 2);
+    assert_eq!(etape(&mut a), None);
+    assert!(aeronef(&mut a).unwrap().1.pos.distance(p[2]) < 30.0);
+}
+
+/// En boucle, il patrouille d'un point à l'autre jusqu'à sa réserve, puis va au dépôt ; un autre ordre l'en fait sortir.
+#[test]
+fn en_boucle_sur_ses_points_jusqu_a_sa_reserve() {
+    let mut a = monde(0.27, 2);
+    let boucle = || Consigne::Parcourir(Parcours { points: points(), boucle: true });
+    ordonner(&mut a, vec![NH90], boucle());
+    jusqu_a(&mut a, 4000, |a| etape(a) == Some(2));
+    jusqu_a(&mut a, 1000, |a| etape(a) == Some(0));
+    assert!(aeronef(&mut a).unwrap().4.patrouille());
+    ordonner(&mut a, vec![NH90], Consigne::Tenir);
+    app::avancer_de(&mut a, 2);
+    assert_eq!((etape(&mut a), aeronef(&mut a).unwrap().4), (None, OrdreVol::Tenir));
+    ordonner(&mut a, vec![NH90], boucle());
+    jusqu_a(&mut a, 20_000, |a| matches!(aeronef(a).unwrap().4, OrdreVol::Poser { .. }));
+    app::avancer_de(&mut a, 1);
+    assert_eq!(etape(&mut a), None);
+    jusqu_a(&mut a, 4000, |a| aeronef(a).unwrap().1.phase == PhaseVol::Pose);
+    let v = aeronef(&mut a).unwrap().1;
+    assert!(v.pos.distance(Pos { tile: T, local: [0.0, 50.0] }) < 120.0, "{v:?}");
+}
+
+/// En vol stationnaire, à sa réserve, il va au dépôt plutôt que d'attendre la panne sèche.
+#[test]
+fn en_vol_stationnaire_il_rentre_a_sa_reserve() {
+    let mut a = monde(0.26, 2);
+    ordonner(&mut a, vec![NH90], Consigne::Rejoindre { but: points()[0] });
+    jusqu_a(&mut a, 2000, |a| aeronef(a).unwrap().1.phase == PhaseVol::Croisiere);
+    ordonner(&mut a, vec![NH90], Consigne::Tenir);
+    app::avancer_de(&mut a, 2);
+    assert_eq!(aeronef(&mut a).unwrap().4, OrdreVol::Tenir);
+    jusqu_a(&mut a, 20_000, |a| matches!(aeronef(a).unwrap().4, OrdreVol::Poser { .. }));
+    let r = aeronef(&mut a).unwrap().2;
+    assert!((610.0..=625.0).contains(&r.0), "{} L", r.0);
+    jusqu_a(&mut a, 4000, |a| aeronef(a).unwrap().1.phase == PhaseVol::Pose);
 }
 
 #[test]

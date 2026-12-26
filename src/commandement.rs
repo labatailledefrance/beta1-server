@@ -878,6 +878,15 @@ fn decomposer(
     for r in recus {
         let mut sortie: Vec<(Vec<u32>, Consigne)> = Vec::new();
         let premier_point = suivis.prendre(r, o, &membres, &mobiles, tick.0);
+        // D'un groupe mêlé, ceux qui volent suivent les points eux-mêmes ([`crate::aeronefs::passages`]).
+        if let (Some(_), Cible::Unites(liste)) = (&premier_point, &r.cible) {
+            let volent = |u: &u32| connues.contains(u) && !mobiles.contains(u);
+            let volent: Vec<u32> = liste.iter().copied().filter(volent).collect();
+            if !volent.is_empty() {
+                o.propres.extend(&volent);
+                sortie.push((volent, r.consigne.clone()));
+            }
+        }
         let r = premier_point.as_ref().unwrap_or(r);
         match (&r.cible, &r.consigne) {
             // Ils s'adressent à des colons, à une usine, pas à qui les reçoit : personne ne change d'ordre.
@@ -905,8 +914,6 @@ fn decomposer(
                     o.dissoudre_vides(&ancien.into_iter().collect(), &membres);
                 }
             }
-            // Suivi, il est devenu un `Rejoindre` ; sinon personne ici ne sait en suivre un (des aéronefs).
-            (Cible::Formation(_), Consigne::Parcourir(_)) => {}
             (Cible::Formation(n), c) => o.ordonner(*n, c, tick.0, &membres, &positions, &mut sortie),
             (Cible::Unites(liste), Consigne::Detacher) => {
                 let liste: Vec<u32> = liste.iter().copied().filter(|u| connues.contains(u)).collect();
