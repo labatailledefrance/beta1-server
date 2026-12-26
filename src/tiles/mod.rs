@@ -43,6 +43,7 @@ pub mod gravats;
 pub mod greve;
 pub mod lecture;
 pub mod publication;
+mod surcharges;
 pub mod terrain;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -537,7 +538,8 @@ pub fn autour(t: TileId) -> impl Iterator<Item = TileId> {
     (-1..=1).flat_map(move |dy| (-1..=1).map(move |dx| TileId { ix: t.ix + dx, iy: t.iy + dy }))
 }
 
-/// Lit et décode une tile (tâche de fond), telle qu'elle est publiée : toute eau douce s'y passe à pied. `epaves` :
+/// Lit et décode une tile (tâche de fond), telle qu'elle est publiée, bâtiments retouchés par les mods et le scénario :
+/// toute eau douce s'y passe à pied. `epaves` :
 /// de quoi en semer sur ses routes.
 pub fn charger(publication: Option<&Publication>, t: TileId, epaves: Option<&ReglesEpaves>) -> Result<Terrain, String> {
     let octets = match publication {
@@ -547,7 +549,9 @@ pub fn charger(publication: Option<&Publication>, t: TileId, epaves: Option<&Reg
     match octets {
         Some(b) => {
             let plus_haute_mer = publication.and_then(|p| p.marees.as_ref()?.constantes(t)).map(|c| c.plus_haute_mer());
-            Terrain::decoder(t, &b, plus_haute_mer, epaves).map_err(|e| format!("tile ({}, {}) : {e}", t.ix, t.iy))
+            let retouche = publication.and_then(|p| p.retouche(t));
+            Terrain::decoder(t, &b, plus_haute_mer, epaves, retouche)
+                .map_err(|e| format!("tile ({}, {}) : {e}", t.ix, t.iy))
         }
         None => Ok(Terrain::mer(t)),
     }

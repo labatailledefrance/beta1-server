@@ -45,6 +45,8 @@ use opentelemetry_sdk::error::OTelSdkResult;
 use opentelemetry_sdk::logs::{LogProcessor, SdkLogRecord, SdkLoggerProvider};
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
 
+use beta1_common::messages;
+
 use crate::app::Phase;
 
 /// Variable d'environnement qui allume la télémétrie.
@@ -71,58 +73,9 @@ pub fn allumee() -> bool {
     ALLUMEE.load(Ordering::Relaxed)
 }
 
-/// Types de messages du serveur, dans l'ordre de leur octet de tête (`S_*` de `beta1-common`).
-const MESSAGES_SERVEUR: [&str; 43] = [
-    "autre",
-    "welcome",
-    "rejected",
-    "state",
-    "zombies",
-    "densites",
-    "comptes",
-    "unites",
-    "meteo",
-    "feux",
-    "constructions",
-    "depots",
-    "itineraires",
-    "corps",
-    "cargaisons",
-    "alertes",
-    "positions",
-    "controle",
-    "accuse_pose",
-    "organigramme",
-    "actions",
-    "passagers",
-    "nucleaire",
-    "degats",
-    "votes",
-    "accuse_demande",
-    "dissuasion",
-    "coupures",
-    "ordre_perdu",
-    "actives",
-    "prevision",
-    "habitants",
-    "poches",
-    "garnisons",
-    "energie",
-    "production",
-    "traversees",
-    "cales",
-    "carte_meteo",
-    "installations",
-    "trouvailles",
-    "passants",
-    "liaison",
-];
-/// Types de messages des clients (`C_*` de `beta1-common`).
-const MESSAGES_CLIENT: [&str; 9] =
-    ["autre", "hello", "vue", "ordre", "suivre", "ordre_formation", "demander", "voter", "chercher"];
 /// Types de messages comptés au plus.
 const TYPES: usize = 64;
-const _: () = assert!(MESSAGES_SERVEUR.len() <= TYPES && MESSAGES_CLIENT.len() <= TYPES);
+const _: () = assert!(messages::SERVEUR.len() <= TYPES && messages::CLIENT.len() <= TYPES);
 
 /// Octets et messages d'un type de message.
 struct Flux {
@@ -135,10 +88,9 @@ impl Flux {
         Flux { octets: [const { AtomicU64::new(0) }; TYPES], messages: [const { AtomicU64::new(0) }; TYPES] }
     }
 
-    /// Compte un message encodé : son octet de tête dit son type.
-    fn compter(&self, message: &[u8], types: usize) {
-        let k = message.first().map_or(0, |&t| usize::from(t));
-        let k = if k < types { k } else { 0 };
+    /// Compte un message encodé, au rang de son type dans la table `noms`.
+    fn compter(&self, message: &[u8], noms: &[&str]) {
+        let k = messages::rang(message, noms);
         self.octets[k].fetch_add(message.len() as u64, Ordering::Relaxed);
         self.messages[k].fetch_add(1, Ordering::Relaxed);
     }
@@ -194,12 +146,12 @@ pub static JAUGES: Jauges = Jauges {
 impl Jauges {
     /// Compte un message envoyé à un client.
     pub fn emis(&self, message: &[u8]) {
-        self.emis.compter(message, MESSAGES_SERVEUR.len());
+        self.emis.compter(message, &messages::SERVEUR);
     }
 
     /// Compte un message reçu d'un client.
     pub fn recu(&self, message: &[u8]) {
-        self.recus.compter(message, MESSAGES_CLIENT.len());
+        self.recus.compter(message, &messages::CLIENT);
     }
 }
 
@@ -403,7 +355,7 @@ fn observer(m: &Meter) {
         .with_unit("By")
         .with_description("Octets envoyés aux clients, par type de message")
         .with_callback(|o| {
-            for (nom, octets, _) in JAUGES.emis.comptes(&MESSAGES_SERVEUR) {
+            for (nom, octets, _) in JAUGES.emis.comptes(&messages::SERVEUR) {
                 o.observe(octets, &[KeyValue::new("message", nom)]);
             }
         })
@@ -412,7 +364,7 @@ fn observer(m: &Meter) {
         .with_unit("{message}")
         .with_description("Messages envoyés aux clients, par type")
         .with_callback(|o| {
-            for (nom, _, n) in JAUGES.emis.comptes(&MESSAGES_SERVEUR) {
+            for (nom, _, n) in JAUGES.emis.comptes(&messages::SERVEUR) {
                 o.observe(n, &[KeyValue::new("message", nom)]);
             }
         })
@@ -421,7 +373,7 @@ fn observer(m: &Meter) {
         .with_unit("By")
         .with_description("Octets reçus des clients, par type de message")
         .with_callback(|o| {
-            for (nom, octets, _) in JAUGES.recus.comptes(&MESSAGES_CLIENT) {
+            for (nom, octets, _) in JAUGES.recus.comptes(&messages::CLIENT) {
                 o.observe(octets, &[KeyValue::new("message", nom)]);
             }
         })
@@ -430,7 +382,7 @@ fn observer(m: &Meter) {
         .with_unit("{message}")
         .with_description("Messages reçus des clients, par type")
         .with_callback(|o| {
-            for (nom, _, n) in JAUGES.recus.comptes(&MESSAGES_CLIENT) {
+            for (nom, _, n) in JAUGES.recus.comptes(&messages::CLIENT) {
                 o.observe(n, &[KeyValue::new("message", nom)]);
             }
         })
@@ -616,26 +568,11 @@ mod tests {
     #[test]
     fn les_messages_sont_comptes_par_leur_octet_de_tete() {
         let f = Flux::new();
-        f.compter(&[3, 0, 0, 0], MESSAGES_SERVEUR.len());
-        f.compter(&[3, 0], MESSAGES_SERVEUR.len());
-        f.compter(&[200, 0], MESSAGES_SERVEUR.len());
-        f.compter(&[], MESSAGES_SERVEUR.len());
-        let c: Vec<_> = f.comptes(&MESSAGES_SERVEUR).collect();
+        f.compter(&[3, 0, 0, 0], &messages::SERVEUR);
+        f.compter(&[3, 0], &messages::SERVEUR);
+        f.compter(&[200, 0], &messages::SERVEUR);
+        f.compter(&[], &messages::SERVEUR);
+        let c: Vec<_> = f.comptes(&messages::SERVEUR).collect();
         assert_eq!(c, vec![("autre", 2, 2), ("state", 6, 2)]);
-    }
-
-    #[test]
-    fn les_noms_des_messages_suivent_le_protocole() {
-        use beta1_common::protocol::{ClientMessage, ServerMessage};
-        // Le dernier type du protocole, dans chaque sens, à changer ici quand il en gagne un : les tables n'en
-        // oublient aucun.
-        let m = ServerMessage::Liaison { niveau: beta1_common::protocol::NiveauLiaison::Libre }.encode();
-        assert_eq!((MESSAGES_SERVEUR.len(), MESSAGES_SERVEUR.last()), (usize::from(m[0]) + 1, Some(&"liaison")));
-        let m = ClientMessage::Chercher { ressource: None }.encode();
-        assert_eq!((MESSAGES_CLIENT.len(), MESSAGES_CLIENT.last()), (usize::from(m[0]) + 1, Some(&"chercher")));
-        let m = ServerMessage::Votes { tick: 1, votes: Vec::new() }.encode();
-        assert_eq!(MESSAGES_SERVEUR[usize::from(m[0])], "votes");
-        let m = ServerMessage::Alertes { tick: 1, alertes: Vec::new() }.encode();
-        assert_eq!(MESSAGES_SERVEUR[usize::from(m[0])], "alertes");
     }
 }

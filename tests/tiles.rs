@@ -67,7 +67,7 @@ fn tile_en_double_refusee() {
 
 #[test]
 fn terrain_decode() {
-    let t = Terrain::decoder(A, &tile_essai(A), None, None).unwrap();
+    let t = Terrain::decoder(A, &tile_essai(A), None, None, None).unwrap();
     assert!(t.dans_les_donnees);
     assert_eq!(t.habitants, 42);
     assert!((t.part_bati - 0.2).abs() < 1e-4);
@@ -89,8 +89,8 @@ fn terrain_refuse_une_tile_corrompue_ou_deplacee() {
     let mut b = tile_essai(A);
     let n = b.len();
     b[n / 2] ^= 1;
-    assert!(Terrain::decoder(A, &b, None, None).unwrap_err().contains("empreinte"));
-    assert!(Terrain::decoder(B, &tile_essai(A), None, None).unwrap_err().contains("en-tête"));
+    assert!(Terrain::decoder(A, &b, None, None, None).unwrap_err().contains("empreinte"));
+    assert!(Terrain::decoder(B, &tile_essai(A), None, None, None).unwrap_err().contains("en-tête"));
 }
 
 fn actives(a: &App) -> Vec<TileId> {

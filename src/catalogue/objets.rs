@@ -46,6 +46,7 @@ mod recettes;
 mod sante;
 mod servie;
 mod styles;
+mod surcharges;
 mod trains;
 mod transport;
 mod vehicules;
@@ -82,6 +83,7 @@ pub use recettes::{Arrivages, EnginNeuf, Recette};
 pub use sante::{ParametresSante, RessourcesSante, Sante};
 pub use servie::ArmeServie;
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
+pub use surcharges::{BatimentAjoute, BatimentDesigne, BatimentEndommage, Batiments};
 pub use trains::{Train, Voiture};
 pub use transport::{Ejection, Elingue, Entretien, Heliportage, RavitailleurEnVol, Saut, SouteVehicules, Treuil};
 pub use vehicules::{Blindage, Vehicule};
@@ -166,6 +168,8 @@ pub enum Objet {
     Civils(Box<Civils>),
     /// Surcharge des constantes de marée là où FES2022 se trompe (A-11).
     SurchargeMaree(SurchargeMaree),
+    /// Bâtiments que le mod supprime, ajoute ou endommage dans tous les scénarios (B-02) : ses monuments.
+    SurchargeBatiments(Batiments),
     /// Règles de santé, de moral et d'usure (A-16 à A-18) : un objet de ce genre au plus ;
     /// sans lui, la santé n'est pas simulée.
     Sante(Box<Sante>),
@@ -218,6 +222,7 @@ impl Objet {
             Objet::Mobilier(_) => "mobilier",
             Objet::Civils(_) => "civils",
             Objet::SurchargeMaree(_) => "surcharge_maree",
+            Objet::SurchargeBatiments(_) => "surcharge_batiments",
             Objet::Sante(_) => "sante",
             Objet::Emballages(_) => "emballages",
             Objet::Regiment(_) => "regiment",
@@ -261,6 +266,7 @@ impl Objet {
             Objet::Mobilier(m) => m.verifier(erreurs),
             Objet::Civils(c) => c.verifier(erreurs),
             Objet::SurchargeMaree(s) => s.verifier(erreurs),
+            Objet::SurchargeBatiments(b) => b.verifier("", erreurs),
             Objet::Sante(s) => s.parametres.verifier(erreurs),
             Objet::Emballages(e) => e.verifier(erreurs),
             Objet::Regiment(r) => r.verifier(erreurs),
@@ -581,6 +587,9 @@ pub struct Scenario {
     /// Poches de survivants (A-10), montrées sur la carte.
     #[serde(default)]
     pub poches: Vec<PochePosee>,
+    /// Ce qu'il change aux bâtiments (B-02) : ceux qu'il pose, ceux qu'il retire, les dégâts de départ.
+    #[serde(default)]
+    pub batiments: Batiments,
 }
 
 /// SNLE en patrouille au départ : invisible, sans besoins logistiques.
@@ -1007,6 +1016,7 @@ impl Scenario {
             verifier_stocks(&format!("stocks_lieux[{k}]"), &x.stocks, erreurs);
         }
         poches::verifier(&self.fob, &self.poches, erreurs);
+        self.batiments.verifier("batiments.", erreurs);
     }
 }
 

@@ -21,8 +21,7 @@ use beta1_common::allumage::{phi, phi_inverse};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::BATIMENT_EFFONDRE;
 use beta1_common::rng::{hash3, uniform};
-use beta1_common::tile::sections::{self, Building};
-use beta1_common::tile::{self, SectionId};
+use beta1_common::tile::sections::Building;
 
 use super::{BatimentPerdu, BatimentsTile, Degats, FeuxBatiments};
 use crate::app::{DT, ScenarioEnCours, Tick};
@@ -122,14 +121,9 @@ pub fn etat(perte: u8) -> u8 {
     }
 }
 
-/// Bâtiments d'une tile, dans l'ordre de sa section (celui du client).
+/// Bâtiments d'une tile, retouches comprises, dans l'ordre du client.
 pub fn lire_batiments(p: Option<&crate::tiles::publication::Publication>, t: TileId) -> Vec<Building> {
-    let Some(octets) = p.and_then(|p| p.lire(t).ok().flatten()) else { return Vec::new() };
-    let Ok(tl) = tile::decode(&octets, true) else { return Vec::new() };
-    match tl.section(SectionId::Buildings) {
-        Ok(Some(b)) => sections::buildings(&b).unwrap_or_default(),
-        _ => Vec::new(),
-    }
+    p.map(|p| p.batiments(t)).unwrap_or_default()
 }
 
 /// Ce que le feu connaît de bâtiments, dans leur ordre.

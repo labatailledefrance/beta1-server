@@ -1,6 +1,6 @@
 //! Les scénarios ([`compiler`]) et ce qu'ils posent (G-06) : leurs groupes et leurs formations, au sol ou à bord de leurs navires ([`ABord`]) ; puis ce
-//! dont aucun autre objet du scénario ne dépend ([`completer`]) : dépôts, stocks des lieux, constructions, SNLE, sites et
-//! poches de survivants.
+//! dont aucun autre objet du scénario ne dépend ([`completer`]) : dépôts, stocks des lieux, constructions, SNLE, sites,
+//! poches de survivants et bâtiments retouchés.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -15,7 +15,7 @@ use super::objets::Objet;
 use super::{
     ConstructionInitiale, DepotInitial, Erreurs, IdBombe, IdConstruction, IdRessource, IdZombie, Lu, Scenario,
     SnleInitial, StocksLieux, TypeAeronef, TypeBombe, TypeConstruction, TypeNavire, TypeRessource, TypeZombie, a_bord,
-    aeronefs, compiler_scenario, flotte, id_regiment, id_ressource, objets, position,
+    aeronefs, compiler_scenario, flotte, id_regiment, id_ressource, objets, position, surcharges,
 };
 
 /// Tout ce à quoi un scénario renvoie, déjà compilé et trié par identifiant.
@@ -165,6 +165,7 @@ fn completer(sc: &mut Scenario, s: &objets::Scenario, ici: Contexte, erreurs: &m
             stocks: quantites(r, &p.stocks, &format!("poches[{k}].stocks"), erreurs),
         });
     }
+    sc.batiments = surcharges::batiments(&s.batiments, "batiments.", ici.1, erreurs);
 }
 
 /// Le stock `liste` du champ `champ`, par ressource croissante (l'ordre de leurs identifiants) ;

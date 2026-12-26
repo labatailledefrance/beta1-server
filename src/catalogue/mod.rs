@@ -32,6 +32,7 @@ mod oceans;
 mod plans;
 mod regles;
 mod scenario;
+mod surcharges;
 mod vehicules;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -124,9 +125,9 @@ impl std::error::Error for Erreurs {}
 
 use beta1_common::catalogue::VueDeNuit;
 pub use beta1_common::catalogue::{
-    AeronefInitial, ArmeDeBord, Categorie, Charge, ChargePont, ClasseItineraire, ConstructionInitiale, DepotInitial,
-    Dotation, Echelon, Eclats, Ecopage, ElementFormation, ElementPlan, Emballages, Emplacement, Extinction,
-    FormationInitiale, Fret, Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible,
+    AeronefInitial, ArmeDeBord, Batiments, Categorie, Charge, ChargePont, ClasseItineraire, ConstructionInitiale,
+    DepotInitial, Dotation, Echelon, Eclats, Ecopage, ElementFormation, ElementPlan, Emballages, Emplacement,
+    Extinction, FormationInitiale, Fret, Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible,
     IdConstruction, IdFormation, IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, LargageEau,
     LargageFret, MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial, Plan,
     PontEnvol, Regiment, ReglesColons, ReglesSante, Scenario, SnleInitial, StocksLieux, SurchargeMaree, Textes,
@@ -311,6 +312,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     let charges_ponts;
     (affichage.grands_ouvrages, charges_ponts) = compiler_grands_ouvrages(&objets, &mut erreurs);
     let surcharges_marees = compiler_surcharges_marees(&objets, &mut erreurs);
+    let surcharges_batiments = surcharges::compiler(&objets, &mut erreurs);
     if !erreurs.vide() {
         return Err(erreurs);
     }
@@ -332,6 +334,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         constructions,
         plans,
         surcharges_marees,
+        surcharges_batiments,
         charges_ponts,
         regiments,
         formations,
@@ -555,13 +558,13 @@ fn compiler_regiments(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Regi
 }
 
 /// Chaque objet a son nom affiché ; sauf les styles, le marquage, les grands ouvrages, le mobilier et les civils, de
-/// l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; les règles (marée,
+/// l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; les règles (marée, bâtiments,
 /// santé, feu, gravats, cratères, cours d'eau, épaves, colons, océans) ; et les arbres, que le jeu ne nomme pas.
 fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
     for ((genre, id), lu) in objets {
         let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "mobilier" | "civils");
         let regle = matches!(*genre, "surcharge_maree" | "sante" | "feu" | "gravats" | "crateres" | "emballages");
-        let regle = regle || matches!(*genre, "colons" | "eaux" | "epaves" | "ocean");
+        let regle = regle || matches!(*genre, "surcharge_batiments" | "colons" | "eaux" | "epaves" | "ocean");
         if affichage || regle || matches!(*genre, "essence" | "peuplement") {
             continue;
         }
@@ -1153,6 +1156,7 @@ fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie, grou
         snle: Vec::new(),
         fob: Vec::new(),
         poches: Vec::new(),
+        batiments: Batiments::default(),
     }
 }
 

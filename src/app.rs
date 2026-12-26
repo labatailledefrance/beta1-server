@@ -41,6 +41,7 @@ use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Depart, TICKS_PER_SECOND};
+use beta1_common::surcharges::Retouches;
 
 use crate::aeronefs::{AeronefsPlugin, tiles_des_aeronefs};
 use crate::catalogue::{Catalogue, CataloguePlugin, Scenario};
@@ -450,6 +451,7 @@ impl Monde {
             format!("scénario « {scenario} » absent du catalogue (scénarios : {})", ids.join(", "))
         })?;
         let scenario = Some(s.clone());
+        let publication = publication.map(|p| retoucher(p, &catalogue, scenario.as_ref()));
         Ok(Monde { catalogue, publication, scenario, reprise: None })
     }
 
@@ -482,6 +484,18 @@ impl Monde {
         let iy = tiles.iter().map(|t| t.iy as i64).sum::<i64>() / n;
         Pos { tile: TileId { ix: ix as i32, iy: iy as i32 }, local: [0.0, 0.0] }
     }
+}
+
+/// La publication `p`, ses bâtiments retouchés par les mods et le scénario (B-02).
+fn retoucher(mut p: Arc<Publication>, catalogue: &Catalogue, scenario: Option<&Scenario>) -> Arc<Publication> {
+    let retouches = Retouches::new(catalogue.batiments_changes(scenario));
+    if !retouches.est_vide() {
+        info!("bâtiments retouchés dans {} tiles", retouches.iter().count());
+        for remarque in Arc::make_mut(&mut p).retoucher(retouches) {
+            warn!("bâtiments : {remarque}");
+        }
+    }
+    p
 }
 
 /// Monde sans données ni tile active : celui des tests d'un plugin seul.

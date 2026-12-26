@@ -46,7 +46,7 @@ src/
   releve.rs           ce que contient le monde, compté pour les métriques des domaines
 mods/base/            contenu du jeu : un fichier TOML par objet (unités, armes, ressources,
                       aéronefs, navires, scénario, régiments, formations, règles de santé,
-                      surcharges de marée…),
+                      surcharges de marée et de bâtiments…),
                       textes en Fluent dans locales/fr/
 schema/               JSON Schemas des fichiers de mods, pour l'autocomplétion dans l'éditeur
 tests/                tests d'intégration

@@ -778,6 +778,62 @@ fn poches_de_survivants() {
     }
 }
 
+/// Bâtiments retouchés (B-02) : par un objet, pour tous les scénarios, ou par un scénario ; un bâtiment mal décrit
+/// est refusé.
+#[test]
+fn batiments_retouches() {
+    let designe = |liste: &str| format!("[[{liste}]]\nzone = \"LAMB93\"\nx = 146500.0\ny = 6837500.0\nbatiment = 7\n");
+    let retouches = |ou: &str| {
+        let ajoute = "latitude = 48.4632\nlongitude = -5.0844\nlongueur = 20.0\nlargeur = 10.0\nhauteur = 6.0\n";
+        let (supprimes, endommages) = (designe(&format!("{ou}.supprimes")), designe(&format!("{ou}.endommages")));
+        let endommages = endommages.replace("batiment = 7", "batiment = 8\ndegats = 1.0");
+        format!("{supprimes}{endommages}[[{ou}.ajoutes]]\n{ajoute}")
+    };
+    let monde = |objet: &str, scenario: &str| {
+        let d = dossier();
+        mod_valide(&d, "base", &[]);
+        ecrire(&d, "base/batiments/monuments.toml", objet);
+        ecrire(&d, "base/scenarios/essai.toml", &format!("{SCENARIO}\n{scenario}"));
+        ecrire(&d, "base/locales/fr/base.ftl", "zombie-ordinaire = Zombie\nscenario-essai = Essai\n");
+        d
+    };
+    let (objet, scenario) = (retouches("surcharge_batiments"), retouches("scenario.batiments"));
+    let c = charger(&monde(&objet, &scenario), &["base"]).unwrap();
+    let changes: Vec<_> = c.batiments_changes(c.scenario("essai")).collect();
+    assert_eq!(changes.len(), 2);
+    for b in changes {
+        assert_eq!((b.supprimes[0].batiment, b.endommages[0].1), (7, 255));
+        let a = &b.ajoutes[0];
+        assert_eq!((a.contour.len(), a.hauteur_dm, a.etages, a.perte), (4, 60, 1, 0));
+        // La façade, le premier côté, fait la largeur.
+        let cote = [0, 1].map(|k| f64::from(a.contour[1][k] - a.contour[0][k]) / 16.0);
+        assert!((cote[0].hypot(cote[1]) - 10.0).abs() < 0.2, "{cote:?}");
+    }
+    let sans = charger(&monde("[surcharge_batiments]\n", ""), &["base"]).unwrap();
+    assert_ne!(sans.hash(), c.hash());
+    for (de, vers, attendu) in [
+        ("batiment = 8", "batiment = 7", "bâtiment 7 aussi supprimé"),
+        ("degats = 1.0", "degats = 0.0", "endommages[0].degats = 0 hors des bornes"),
+        ("x = 146500.0", "x = -1.0", "supprimes[0] : position hors de la zone"),
+        ("longueur = 20.0\n", "", "« longueur » et « largeur », ou « contour »"),
+        ("hauteur = 6.0", "hauteur = 0.0", "ajoutes[0].hauteur = 0 hors des bornes"),
+        ("hauteur = 6.0", "hauteur = 6.0\nporte = 4", "ajoutes[0].porte = 4"),
+        ("hauteur = 6.0", "hauteur = 6.0\nusage = \"Bunker\"", "ajoutes[0].usage « Bunker »"),
+        ("longitude = -5.0844", "longitude = -35.0", "position hors des territoires"),
+        (
+            "longueur = 20.0\nlargeur = 10.0",
+            "contour = [[0.0, 0.0], [10.0, 10.0], [10.0, 0.0], [0.0, 10.0]]",
+            "contour croisé",
+        ),
+    ] {
+        assert!(objet.contains(de), "{de}");
+        refuse(&monde(&objet.replacen(de, vers, 1), ""), &["base"], attendu);
+        refuse(&monde("[surcharge_batiments]\n", &scenario.replacen(de, vers, 1)), &["base"], attendu);
+    }
+    let deux_fois = objet.clone() + &designe("surcharge_batiments.supprimes");
+    refuse(&monde(&deux_fois, ""), &["base"], "supprimes : bâtiment 7 deux fois");
+}
+
 /// On instruit des hommes, dans des camps décrits une seule fois (G-06).
 #[test]
 fn instruction_dans_un_camp() {
