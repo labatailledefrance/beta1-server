@@ -468,6 +468,7 @@ fn unites_et_tirs_proches_de_la_vue() {
         but: None,
         vehicule: None,
         munitions: [None; 4],
+        secondee: false,
         tourelle: None,
         sante: None,
     };
@@ -698,6 +699,7 @@ fn positions_de_toutes_les_unites() {
         but: None,
         vehicule: None,
         munitions: [None; 4],
+        secondee: false,
         tourelle: None,
         sante: None,
     };

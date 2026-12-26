@@ -79,12 +79,13 @@ fn but(o: &Ordre) -> Pos {
 fn compagnie_deployee_avec_son_organigramme() {
     let mut a = monde(2);
     let o = a.world().resource::<Organigramme>().clone();
-    // La compagnie, ses trois sections, leurs trois groupes : 13 formations.
-    assert_eq!(o.formations.len(), 13);
+    // La compagnie, ses trois sections, leurs trois groupes, l'équipe de mitrailleuse : 14 formations.
+    assert_eq!(o.formations.len(), 14);
     let cie = &o.formations[&0];
     assert_eq!((cie.echelon, cie.parent, cie.ordinal), (Echelon::Compagnie, None, 0));
-    assert_eq!(cie.subordonnees, vec![1, 5, 9]);
-    for (k, &s) in cie.subordonnees.iter().enumerate() {
+    assert_eq!(cie.subordonnees, vec![1, 5, 9, 13]);
+    assert_eq!((o.formations[&13].echelon, o.formations[&13].parent), (Echelon::Equipe, Some(0)));
+    for (k, &s) in cie.subordonnees[..3].iter().enumerate() {
         let x = &o.formations[&s];
         assert_eq!((x.echelon, x.parent, x.ordinal), (Echelon::Section, Some(0), k as u8 + 1));
         assert_eq!(x.subordonnees, vec![s + 1, s + 2, s + 3]);
@@ -92,10 +93,10 @@ fn compagnie_deployee_avec_son_organigramme() {
             assert_eq!(o.formations[g].ordinal, j as u8 + 1);
         }
     }
-    // 87 unités : six au commandement, neuf par groupe, chacune à sa formation, par rang.
+    // 89 unités : six au commandement, neuf par groupe, deux à la mitrailleuse, chacune à sa formation, par rang.
     let u = unites(&mut a);
-    assert_eq!(u.len(), 87);
-    assert_eq!(membres(&mut a, 0).len(), 6);
+    assert_eq!(u.len(), 89);
+    assert_eq!((membres(&mut a, 0).len(), membres(&mut a, 13).len()), (6, 2));
     for g in [2, 3, 4, 6, 7, 8, 10, 11, 12] {
         let m: Vec<u16> = u.iter().filter(|(x, _)| x.formation == g).map(|(x, _)| x.rang).collect();
         assert_eq!(m, (0..9).collect::<Vec<u16>>(), "groupe {g}");
@@ -104,7 +105,7 @@ fn compagnie_deployee_avec_son_organigramme() {
     // La vue de l'organigramme : toutes les formations, avec leurs membres.
     app::avancer_de(&mut a, 20);
     let vue = a.world().resource::<OrganigrammeVu>().0.clone();
-    assert_eq!(vue.formations.len(), 13);
+    assert_eq!(vue.formations.len(), 14);
     assert_eq!(vue.formations[0].1.membres.len(), 6);
     assert_eq!(vue.formations[2].1.membres.len(), 9);
     assert_eq!(vue.formations[2].1.parent, Some(1));
@@ -178,10 +179,10 @@ fn detacher_puis_rattacher() {
     let g = membres(&mut a, 3);
     let ordres_avant: Vec<Ordre> =
         unites(&mut a).iter().filter(|(u, _)| g[..3].contains(&u.numero)).map(|(_, o)| *o).collect();
-    // Trois unités du 2e groupe détachées : un groupe ad hoc (13), leurs ordres gardés.
+    // Trois unités du 2e groupe détachées : un groupe ad hoc (14), leurs ordres gardés.
     ordonner(&mut a, Cible::Unites(g[..3].to_vec()), Consigne::Detacher);
     let o = a.world().resource::<Organigramme>().clone();
-    let n = 13;
+    let n = 14;
     assert_eq!(
         (o.formations[&n].echelon, o.formations[&n].modele, o.formations[&n].parent),
         (Echelon::Groupe, None, None)

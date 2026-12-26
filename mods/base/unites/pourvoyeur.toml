@@ -1,0 +1,34 @@
+#:schema ../../../schema/objet.schema.json
+# Pourvoyeur de la MAG 58 (documentation/game-elements/units/infanterie/mitrailleur.md) : il porte les bandes du tireur,
+# les lui passe et l'aide à recharger ; il garde son fusil d'assaut. Valeurs de départ : hypothèses (fantassin équipé),
+# à régler en tests de jeu (D-06).
+[unite]
+itineraire = "pieton"
+vitesse_marche = 1.4
+vitesse_course = 3.0
+modele = "soldat"
+# Équipement de vision nocturne (A-11).
+vision_nocturne = true
+# Sans piles, il ne voit plus que de ses yeux : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+# Six chargeurs de 30 (à vérifier).
+[[unite.armes]]
+arme = "hk416f"
+dotation = 180
+
+# Trois bandes de 200 pour le tireur (à vérifier).
+[[unite.armes]]
+arme = "mag-58"
+dotation = 600
+a_passer = true
+
+# Inventaire (D-05) : deux jours de rations, 4 L d'eau, un pansement, un jeu de piles pour son
+# optique ; armes non comptées. À vérifier.
+[unite.inventaire]
+porte = { masse = 12.0, volume = 15.0 }
+sac_a_dos = { masse = 25.0, volume = 60.0 }
+rations = 2.0
+eau = 4.0
+materiel_medical = 0.2
+piles = 1.0

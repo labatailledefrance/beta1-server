@@ -1,0 +1,28 @@
+#:schema ../../../schema/objet.schema.json
+# Tireur de MAG 58 (documentation/game-elements/units/infanterie/mitrailleur.md) : mitrailleuse de 7,62 sur trépied,
+# servie à deux avec un pourvoyeur. Pistolet non simulé. Valeurs de départ : hypothèses (fantassin équipé), à régler
+# en tests de jeu (D-06).
+[unite]
+itineraire = "pieton"
+vitesse_marche = 1.4
+vitesse_course = 3.0
+modele = "soldat-mitrailleur"
+# Équipement de vision nocturne (A-11).
+vision_nocturne = true
+# Sans piles, il ne voit plus que de ses yeux : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+# Une bande et demie (à vérifier) : le reste est au pourvoyeur.
+[[unite.armes]]
+arme = "mag-58"
+dotation = 300
+
+# Inventaire (D-05) : deux jours de rations, 4 L d'eau, un pansement, un jeu de piles pour son
+# optique ; armes non comptées. À vérifier.
+[unite.inventaire]
+porte = { masse = 12.0, volume = 15.0 }
+sac_a_dos = { masse = 20.0, volume = 50.0 }
+rations = 2.0
+eau = 4.0
+materiel_medical = 0.2
+piles = 1.0
