@@ -18,7 +18,7 @@ use bevy::prelude::*;
 use beta1_common::geo::Pos;
 use beta1_common::protocol::C_BLOQUE;
 
-use crate::aeronefs::{Aeronef, Emport, OrdreVol, Reservoir, Vol};
+use crate::aeronefs::{Aeronef, Cellule, Emport, OrdreVol, Reservoir, Vol};
 use crate::app::Phase;
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
@@ -91,7 +91,7 @@ type DAeronef = (
     &'static Aeronef,
     &'static OrdreVol,
     &'static Vol,
-    &'static Reservoir,
+    (&'static Reservoir, &'static Cellule),
     Option<&'static Emport>,
     Option<&'static Passagers>,
 );
@@ -161,7 +161,7 @@ impl Entites<'_, '_> {
     }
 
     fn aeronef(&self, x: <DAeronef as bevy::ecs::query::QueryData>::Item<'_, '_>) -> Fiche {
-        let (a, ordre, vol, reservoir, emport, passagers) = x;
+        let (a, ordre, vol, (reservoir, cellule), emport, passagers) = x;
         let mut f = Fiche::default();
         f.trait_("ordre", ordre);
         f.trait_("phase", vol.phase);
@@ -170,6 +170,7 @@ impl Entites<'_, '_> {
         if let Some(t) = self.catalogue.aeronef(a.genre) {
             f.jauge("carburant", reservoir.0 / t.reservoir.max(1.0));
         }
+        f.trait_("avarie", cellule.0.perte());
         f.trait_("armement", emport.map(|e| (e.chargement, e.nombre)));
         if let Some(p) = passagers {
             f.trait_("passagers", &p.liste);

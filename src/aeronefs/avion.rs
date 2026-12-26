@@ -35,8 +35,8 @@
 //! - **cratères** (B-05) : ils raccourcissent la piste ([`super::pistes`]). Trop courte pour lui, il
 //!   ne l'obtient plus et l'attend comme une piste bloquée ; s'il était en finale, il remet les gaz.
 //!
-//! Panne sèche en vol : il plane droit devant lui et s'écrase ; son équipage s'éjecte avant ([`super::saut`]), s'il a des
-//! sièges éjectables ; à sec au sol, il s'arrête où il est (sur la piste, il la bloque).
+//! Panne sèche en vol, ou détruit par une explosion : il plane droit devant lui et s'écrase ; son équipage s'éjecte
+//! avant ([`super::saut`]), s'il a des sièges éjectables ; à sec au sol, il s'arrête où il est (sur la piste, il la bloque).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -47,6 +47,7 @@ use beta1_common::piste::{self, RefPiste};
 use beta1_common::protocol::{Largage as Quoi, Patrouille, PhaseVol};
 
 use super::axe::{self, ALIGNE, ATTEINT, Frappe, Largue, VISEE, scalaire};
+use super::epaves::Ecrase;
 use super::pistes::{EtatPiste, Pistes};
 use super::plafond;
 use super::pont::{self, Appontage, SurPont};
@@ -192,6 +193,11 @@ impl Avion {
     /// Hors d'une approche, il ne tient ni n'attend de piste.
     fn quitter_la_piste(&mut self) {
         (self.approche, self.piste, self.demande) = (None, None, None);
+    }
+
+    /// Détruit au sol : il s'arrête où il est, et n'attend plus rien.
+    pub(super) fn arreter(&mut self) {
+        (self.vitesse, self.roulage, self.taxi) = (0.0, None, None);
     }
 
     /// Avion posé sur l'emplacement `numero`, en `pos`, rattaché à la piste `piste`.
@@ -1054,7 +1060,7 @@ pub fn voler(
         MessageWriter<Saute>,
         MessageWriter<Ejecte>,
     ),
-    mut perdues: MessageWriter<Perdue>,
+    (mut perdues, mut ecrases): (MessageWriter<Perdue>, MessageWriter<Ecrase>),
     mut commands: Commands,
 ) {
     let mut liste: Vec<_> = avions.iter_mut().collect();
@@ -1170,8 +1176,9 @@ pub fn voler(
             saut::ejecter(a.numero, t, v, &mut av.ejecte, &mut ejections);
         }
         if v.phase == PhaseVol::Panne && v.hauteur <= 0.0 {
-            info!(numero = a.numero, "avion écrasé en panne sèche, {} à bord", soute.nombre());
+            info!(numero = a.numero, "avion écrasé, {} à bord", soute.nombre());
             perdues.write_batch(soute.tous().map(|unite| Perdue { unite }));
+            ecrases.write(Ecrase { numero: a.numero, genre: a.genre, pos: v.pos, cap: v.cap });
             commands.entity(*e).despawn();
         }
     }

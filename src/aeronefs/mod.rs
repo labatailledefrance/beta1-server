@@ -18,7 +18,8 @@
 //! **Carburant** : consommé en vol ; posé à portée d'un dépôt qui en a, il fait
 //! le plein ([`crate::logistique`]). Réservoir vide en vol : **panne sèche**,
 //! il descend se poser où il est (autorotation) et reste au sol, vide ; en
-//! mer, il est perdu avec ses passagers. À sa réserve, ou à court de munitions, une patrouille
+//! mer, il est perdu avec ses passagers. Une explosion ou le feu l'avarie, ou le détruit ([`avaries`]) : il en reste une
+//! épave ([`epaves`]). À sa réserve, ou à court de munitions, une patrouille
 //! ou une frappe s'arrête et il se replie ([`repli`]) ; en vol stationnaire ou entre deux points de
 //! passage ([`passages`]), à sa réserve aussi, s'il y a un dépôt où aller.
 //!
@@ -46,10 +47,12 @@
 //! [`navette`]) et le largue, ou fait sauter ses passagers ([`saut`]) ; un ravitailleur donne du
 //! carburant en vol ([`ravitaillement`]).
 
+mod avaries;
 pub mod avion;
 mod axe;
 mod ecopage;
 pub mod entretien;
+pub mod epaves;
 mod fret;
 pub mod heliportage;
 pub mod navette;
@@ -86,8 +89,10 @@ use crate::rembarquement::AppelsDesEngins;
 use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case};
 use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives, autour};
 use crate::unites::{Deploiement, Feu, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Reflexes, anneau};
+pub use avaries::{Cellule, Touches};
 use avion::Avion;
 use entretien::Potentiel;
+use epaves::Epaves;
 pub use fret::{Mission, MissionFret};
 use heliportage::Heliportage;
 use navette::NavetteLargage;
@@ -359,6 +364,7 @@ impl Plugin for AeronefsPlugin {
             .inscrire_composant::<Aeronef, Vol>("aeronefs.vol")
             .inscrire_composant::<Aeronef, Reservoir>("aeronefs.reservoir")
             .inscrire_composant::<Aeronef, Potentiel>("aeronefs.potentiel")
+            .inscrire_composant::<Aeronef, Cellule>("aeronefs.cellule")
             .inscrire_composant::<Aeronef, Soute>("aeronefs.soute")
             .inscrire_composant::<Aeronef, OrdreVol>("aeronefs.ordre")
             .inscrire_composant::<Aeronef, Emport>("aeronefs.emport")
@@ -373,16 +379,19 @@ impl Plugin for AeronefsPlugin {
             .inscrire_composant::<Aeronef, Passages>("aeronefs.passages")
             .inscrire_composant::<Aeronef, Feu>("aeronefs.feu")
             .inscrire_ressource::<AeronefsEnAttente>("aeronefs.attente")
-            .inscrire_ressource::<EnRavitaillement>("aeronefs.ravitaillement");
+            .inscrire_ressource::<EnRavitaillement>("aeronefs.ravitaillement")
+            .inscrire_ressource::<Epaves>("aeronefs.epaves");
         app.insert_resource(AeronefsEnAttente(attente))
             .init_resource::<ecopage::Recherches>()
             .init_resource::<EnRavitaillement>()
+            .init_resource::<Epaves>()
             .init_resource::<Sauteurs>()
             .add_message::<DemandeEmbarquement>()
             .add_message::<Embarque>()
             .add_message::<Debarque>()
             .add_message::<ParLeToit>()
             .add_message::<Perdue>()
+            .add_message::<epaves::Ecrase>()
             .add_message::<BruitRotor>()
             .add_systems(
                 FixedUpdate,
@@ -413,6 +422,7 @@ impl Plugin for AeronefsPlugin {
             .add_systems(
                 FixedUpdate,
                 (
+                    avaries::abattre,
                     entretien::retenir,
                     fret::avancer,
                     navette::enchainer,
@@ -441,6 +451,12 @@ impl Plugin for AeronefsPlugin {
             .add_systems(FixedUpdate, pont::suivre.in_set(Phase::Mouvement).after(crate::navires::Navigation))
             .add_systems(
                 FixedUpdate,
+                (epaves::recueillir, epaves::degager).chain().in_set(Phase::Mouvement).after(Vols).after(pont::suivre),
+            )
+            .add_systems(FixedUpdate, avaries::souffler.in_set(crate::explosions::Effets))
+            .add_systems(FixedUpdate, avaries::bruler.in_set(Phase::Combat).after(crate::incendies::Propagation))
+            .add_systems(
+                FixedUpdate,
                 (
                     soute::embarquer,
                     soute::debarquer,
@@ -451,6 +467,7 @@ impl Plugin for AeronefsPlugin {
                     demander_plein,
                     changer_chargement,
                     demander_bombes,
+                    avaries::demander_pieces,
                     entretien::demander_pieces,
                 )
                     .chain()
@@ -458,7 +475,10 @@ impl Plugin for AeronefsPlugin {
                     .in_set(SoutesAeronefs)
                     .before(Service),
             )
-            .add_systems(FixedUpdate, (recevoir_plein, entretien::entretenir).in_set(Phase::Logistique).after(Service));
+            .add_systems(
+                FixedUpdate,
+                (recevoir_plein, avaries::reparer, entretien::entretenir).in_set(Phase::Logistique).after(Service),
+            );
     }
 }
 
@@ -563,7 +583,7 @@ fn mettre_en_service<'c>(
         MissionFret::default(),
         SurPont::default(),
         (NavetteLargage::default(), Heliportage::default(), Passages::default()),
-        (Passe::default(), Potentiel::default()),
+        (Passe::default(), Potentiel::default(), Cellule::default()),
     ));
     if !t.armes.is_empty() {
         let coups = t.armes.iter().map(|x| chargement.map_or_else(Default::default, |_| x.dotation.coups));
@@ -1228,10 +1248,13 @@ fn voler(
     catalogue: Res<Catalogue>,
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
-    mut aeronefs: Query<(Entity, &Aeronef, &mut Vol, &mut Reservoir, &mut OrdreVol, &Soute, &SurPont), Without<Avion>>,
+    mut aeronefs: Query<
+        (Entity, &Aeronef, &mut Vol, &mut Reservoir, &mut OrdreVol, &Soute, (&SurPont, &Cellule)),
+        Without<Avion>,
+    >,
     navires: Query<&Navire>,
     mut bruits: MessageWriter<BruitRotor>,
-    mut perdues: MessageWriter<Perdue>,
+    (mut perdues, mut ecrases): (MessageWriter<Perdue>, MessageWriter<epaves::Ecrase>),
     mut commands: Commands,
 ) {
     let mut liste: Vec<_> = aeronefs.iter_mut().collect();
@@ -1241,7 +1264,7 @@ fn voler(
         let n = navires.iter().find(|n| p.0.is_some_and(|x| x.navire == n.numero))?;
         Some(catalogue.navire(n.genre)?.pont.as_ref()?.hauteur)
     };
-    for (e, a, vol, reservoir, ordre, soute, sur_pont) in &mut liste {
+    for (e, a, vol, reservoir, ordre, soute, (sur_pont, cellule)) in &mut liste {
         if vol.phase == PhaseVol::Pose {
             continue;
         }
@@ -1289,9 +1312,10 @@ fn voler(
                     }
                     (Some(_), None) => true,
                 };
-                if dans_l_eau {
-                    info!(numero = a.numero, "aéronef perdu en mer, {} à bord", soute.nombre());
+                if dans_l_eau || cellule.0.perdu() {
+                    info!(numero = a.numero, "aéronef écrasé ou perdu en mer, {} à bord", soute.nombre());
                     perdues.write_batch(soute.tous().map(|unite| Perdue { unite }));
+                    ecrases.write(epaves::Ecrase { numero: a.numero, genre: a.genre, pos: v.pos, cap: v.cap });
                     commands.entity(*e).despawn();
                 } else {
                     info!(numero = a.numero, "aéronef posé en panne sèche");

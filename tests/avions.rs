@@ -2,7 +2,8 @@
 //! sans emplacement libre (ou à son gabarit), roulage au sol et décollage, une piste à la fois, atterrissage
 //! sur une autre piste puis roulage jusqu'à un emplacement libre, ordre refusé sans
 //! emplacement libre et sans réveiller les tiles du but, piste bloquée et son alerte, piste raccourcie ou coupée par des
-//! cratères (B-05), chantier d'emplacement sans piste, reconnaissance d'un drone MALE, points de passage, déterminisme.
+//! cratères (B-05), chantier d'emplacement sans piste, reconnaissance d'un drone MALE, points de passage, épave,
+//! déterminisme.
 
 mod commun;
 
@@ -14,7 +15,8 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::{Rang, RefPiste};
 use beta1_common::protocol::{Consigne, Forme, GenreAlerte, Parcours, Patrouille, PhaseVol};
 use beta1_server::aeronefs::avion::Avion;
-use beta1_server::aeronefs::{Aeronef, OrdreVol, Reservoir, Vol};
+use beta1_server::aeronefs::epaves::Epaves;
+use beta1_server::aeronefs::{Aeronef, Cellule, OrdreVol, Reservoir, Vol};
 use beta1_server::alertes::Alertes;
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
@@ -498,6 +500,26 @@ fn passe_par_ses_points_puis_se_pose_ou_rentre() {
     app::avancer_de(&mut a, 2);
     let (_, av, o) = avion(&mut a, n[1]);
     assert!(matches!(o, OrdreVol::Poser { .. }) && av.destination.is_some_and(|(_, r)| r == P1), "{o:?}");
+}
+
+/// L'épave d'un avion ne barre rien : elle reste sur son emplacement tant qu'il ne sert pas, puis cède la place (G-05).
+#[test]
+fn l_epave_cede_la_place_a_l_avion_qui_stationne() {
+    let mut a = monde(2);
+    let (n, v) = avions(&mut a).last().map(|x| (x.0, x.1)).unwrap();
+    let mut q = a.world_mut().query::<(&Aeronef, &mut Cellule)>();
+    q.iter_mut(a.world_mut()).filter(|(x, _)| x.numero == n).for_each(|(_, mut c)| {
+        c.0.entamer(u8::MAX);
+    });
+    app::avancer_de(&mut a, 60);
+    assert_eq!(avions(&mut a).len(), 1);
+    let epaves =
+        |a: &App| -> Vec<(u32, Pos)> { a.world().resource::<Epaves>().0.iter().map(|e| (e.numero, e.pos)).collect() };
+    assert_eq!(epaves(&a), [(n, v.pos)]);
+    let mut q = a.world_mut().query::<&mut Vol>();
+    q.single_mut(a.world_mut()).unwrap().pos = v.pos;
+    app::avancer_de(&mut a, 40);
+    assert!(epaves(&a).is_empty());
 }
 
 #[test]

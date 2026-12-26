@@ -31,10 +31,11 @@ use super::{
 };
 use crate::aeronefs::avion::Avion;
 use crate::aeronefs::entretien::Potentiel;
+use crate::aeronefs::epaves::Epaves;
 use crate::aeronefs::heliportage::Heliportage;
 use crate::aeronefs::navette::NavetteLargage;
 use crate::aeronefs::pont::{SurPont, en_haute_mer};
-use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
+use crate::aeronefs::{Aeronef, Cellule, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
 use crate::alertes::Alertes;
 use crate::app::{Phase, Tick, secondes};
 use crate::arbres::Abattis;
@@ -322,7 +323,7 @@ type VueAeronef = (
         &'static SurPont,
         (&'static MissionFret, &'static NavetteLargage, &'static Heliportage),
         Option<&'static Feu>,
-        &'static Potentiel,
+        (&'static Potentiel, &'static Cellule),
     ),
 );
 
@@ -426,7 +427,7 @@ fn voir_cales(
 /// Un aéronef tel que le client le voit.
 fn aeronef_vu(
     catalogue: &Catalogue,
-    (a, v, r, s, o, e, avion, (pont, (mission, navette, heliportage), feu, potentiel)): <VueAeronef as bevy::ecs::query::QueryData>::Item<'_, '_>,
+    (a, v, r, s, o, e, avion, (pont, (mission, navette, heliportage), feu, (potentiel, cellule))): <VueAeronef as bevy::ecs::query::QueryData>::Item<'_, '_>,
 ) -> AeronefVue {
     let plein = catalogue.aeronef(a.genre).map_or(1.0, |t| t.reservoir);
     let munitions = feu.zip(catalogue.aeronef(a.genre)).and_then(|(f, t)| f.jauge(&t.armes)).unwrap_or(0);
@@ -484,6 +485,7 @@ fn aeronef_vu(
         munitions,
         fret,
         potentiel: potentiel.octet(catalogue.aeronef(a.genre).and_then(|t| t.entretien.as_ref())),
+        perte: cellule.0.perte(),
         charge: catalogue.aeronef(a.genre).and_then(|t| crate::aeronefs::treuil::charge(t, s)).map(|g| g.0),
     }
 }
@@ -623,6 +625,8 @@ struct Versions {
     energie: Arc<(u64, EnergieVue)>,
     /// Production, à sa version.
     production: Arc<(u64, Vec<beta1_common::protocol::ProductionVue>)>,
+    /// Épaves des aéronefs, au tick où elles ont changé ; 0 tant qu'il n'y en a pas eu.
+    epaves: Arc<(u64, Vec<beta1_common::protocol::EpaveVue>)>,
     /// Feu des tiles où il est passé, à portée d'une vue.
     feux: Feux,
     /// Corps des tiles qui en ont eu.
@@ -671,8 +675,8 @@ fn broadcast_state(
         (Res<OrganigrammeVu>, Res<Suites>),
         (Res<crate::actions::ActionsEnCours>, Res<crate::transports::Transports>),
     ),
-    (nucleaires, (degats, gravats, abattis), votes, dissuasion, votants): (
-        Res<crate::explosions::Nucleaires>,
+    ((nucleaires, epaves), (degats, gravats, abattis), votes, dissuasion, votants): (
+        (Res<crate::explosions::Nucleaires>, Res<Epaves>),
         (Res<Degats>, Res<Gravats>, Res<Abattis>),
         Res<crate::dissuasion::Votes>,
         Res<crate::dissuasion::Dissuasion>,
@@ -699,6 +703,9 @@ fn broadcast_state(
     }
     if v.poches.0 != poches.version {
         v.poches = Arc::new((poches.version, poches.vue()));
+    }
+    if epaves.is_changed() && !(epaves.0.is_empty() && v.epaves.1.is_empty()) {
+        v.epaves = Arc::new((tick.0.max(1), epaves.vues()));
     }
     let tenue = &courant.tenue;
     if v.garnisons.0 != tenue.version() {
@@ -754,6 +761,7 @@ fn broadcast_state(
         traversees: traversees.vues.clone(),
         cales: cales.0.clone(),
         installations: installations.0.clone(),
+        epaves: v.epaves.clone(),
         degats: v.degats.1.clone(),
         coupures: coupures.0.clone(),
         habitants: None,

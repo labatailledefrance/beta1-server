@@ -97,7 +97,9 @@ pub use sieges::Siege;
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
 pub use surcharges::{BatimentAjoute, BatimentDesigne, BatimentEndommage, Batiments};
 pub use trains::{Train, Voiture};
-pub use transport::{Ejection, Elingue, Entretien, Heliportage, RavitailleurEnVol, Saut, SouteVehicules, Treuil};
+pub use transport::{
+    Cellule, Ejection, Elingue, Entretien, Heliportage, RavitailleurEnVol, Saut, SouteVehicules, Treuil,
+};
 pub use vehicules::{Blindage, Vehicule};
 pub use vue::VueDeNuit;
 
@@ -1563,6 +1565,8 @@ pub struct Aeronef {
     /// Entretien ; absent : il s'en passe.
     #[serde(default)]
     pub entretien: Option<Entretien>,
+    /// Sa cellule (`[aeronef.cellule]`) : ce que le souffle des explosions lui fait (G-05), et ce que coûte sa réparation.
+    pub cellule: Cellule,
     /// Treuil d'un hélicoptère ; absent : on n'y monte et on n'en descend que posé.
     #[serde(default)]
     pub treuil: Option<Treuil>,

@@ -1115,7 +1115,7 @@ pub fn navire_vu(
     NavireVue {
         colons: a_bord.colons,
         convoi: a_bord.convoi,
-        perte: coque.perte,
+        perte: coque.0.perte(),
         numero: n.numero,
         genre: n.genre.0,
         pos: nage.pos,

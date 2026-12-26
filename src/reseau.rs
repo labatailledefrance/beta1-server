@@ -257,6 +257,8 @@ pub struct Instantane {
     pub cales: Arc<(u64, Vec<beta1_common::protocol::CaleVue>)>,
     /// Constructions bâties qui ont un rôle (C-02), au tick où elles ont changé.
     pub installations: Arc<(u64, Vec<beta1_common::protocol::InstallationVue>)>,
+    /// Épaves des aéronefs détruits (G-05), au tick où il y en a eu une de plus ou de moins.
+    pub epaves: Arc<(u64, Vec<beta1_common::protocol::EpaveVue>)>,
 }
 
 /// Cargaisons des véhicules suivis qui ont changé depuis l'envoi au client (`envoyees`).

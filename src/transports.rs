@@ -25,7 +25,7 @@ use beta1_common::protocol::{
 use crate::aeronefs::entretien::Potentiel;
 use crate::aeronefs::heliportage::Heliportage;
 use crate::aeronefs::navette::NavetteLargage;
-use crate::aeronefs::{Aeronef, MissionFret, OrdreVol, Vol};
+use crate::aeronefs::{Aeronef, Cellule, MissionFret, OrdreVol, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::colonisation::convois::ColonsABord;
@@ -273,7 +273,7 @@ type Porteur = (
     &'static Vol,
     &'static OrdreVol,
     (&'static MissionFret, &'static NavetteLargage, &'static Heliportage),
-    &'static Potentiel,
+    (&'static Potentiel, &'static Cellule),
 );
 /// Un navire à flot, ou en haute mer.
 type Cargo =
@@ -296,11 +296,12 @@ fn relever(
             comptes.noter(Moyen::Vehicule, (u.genre.0, u.numero), d_un_vehicule(m.pos, ordre));
         }
     }
-    for (a, vol, ordre, missions, potentiel) in &aeronefs {
+    for (a, vol, ordre, missions, (potentiel, cellule)) in &aeronefs {
         let Some(t) = catalogue.aeronef(a.genre).filter(|t| t.fret.is_some() || t.heliportage.is_some()) else {
             continue;
         };
-        if t.entretien.as_ref().is_none_or(|e| potentiel.en_entretien(e).is_none()) {
+        let entretenu = t.entretien.as_ref().is_some_and(|e| potentiel.en_entretien(e).is_some());
+        if !entretenu && !cellule.0.avarie() && !cellule.0.en_reparation() {
             comptes.noter(Moyen::Aeronef, (a.genre.0, a.numero), d_un_aeronef(vol.pos, ordre, missions));
         }
     }

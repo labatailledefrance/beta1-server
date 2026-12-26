@@ -277,14 +277,14 @@ fn un_navire_avarie_se_repare_au_port() {
     let coque = |a: &mut App| a.world_mut().query::<&Coque>().single(a.world()).unwrap().clone();
     let avarie = |a: &App| commun::alertes(a).contains(&(n, GenreAlerte::NavireAvarie));
     souffler(&mut a, Some(15.0));
-    let perte = coque(&mut a).perte;
+    let perte = coque(&mut a).0.perte();
     assert!((IMMOBILISE..u8::MAX).contains(&perte), "{perte}");
     // À plus de la moitié de sa barre perdue, il marche deux fois moins vite, sans réparer en route.
     ordonner(&mut a, vec![n], Consigne::Rejoindre { but: Pos::new(145, 6835, -500.0, 0.0) });
     app::avancer_de(&mut a, secondes(60));
     let vitesse = a.world_mut().query::<&Nage>().single(a.world()).unwrap().vitesse;
     assert!((5.0..5.6).contains(&vitesse), "20 km/h : {vitesse} m/s");
-    assert!(avarie(&a) && coque(&mut a).perte.abs_diff(perte) <= 12, "{:?}", coque(&mut a));
+    assert!(avarie(&a) && coque(&mut a).0.perte().abs_diff(perte) <= 12, "{:?}", coque(&mut a));
     jusqu_a(&mut a, "au mouillage", |a| ferry(a).1 == OrdreNavire::Tenir);
     // Une pièce sur cent par centième de sa barre, prises au dépôt du port.
     jusqu_a(&mut a, "réparé", |a| coque(a) == Coque::default());

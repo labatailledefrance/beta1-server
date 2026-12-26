@@ -610,6 +610,10 @@
           "type": "boolean",
           "default": false
         },
+        "cellule": {
+          "description": "Sa cellule (`[aeronef.cellule]`) : ce que le souffle des explosions lui fait (G-05), et ce que coûte sa réparation.",
+          "$ref": "#/$defs/Cellule"
+        },
         "chargements": {
           "description": "Chargements d'armement possibles (presets), le premier au départ ; aucun par défaut.",
           "type": "array",
@@ -902,7 +906,8 @@
         "reservoir",
         "consommation",
         "debit_plein",
-        "portee_bruit"
+        "portee_bruit",
+        "cellule"
       ]
     },
     "AeronefPose": {
@@ -2007,6 +2012,31 @@
         "icone",
         "couleur",
         "daltonisme"
+      ]
+    },
+    "Cellule": {
+      "description": "Cellule d'un aéronef : sa barre de vie. Ordres de grandeur de Glasstone et Dolan (1977, chapitre V : aéronefs au sol), à\nvérifier.",
+      "type": "object",
+      "properties": {
+        "reparation": {
+          "description": "Sa réparation, dans une base ou sur un pont, d'une barre de vie vide à pleine.",
+          "$ref": "#/$defs/ReparationVehicule"
+        },
+        "seuils": {
+          "description": "Surpressions de crête (psi) qui l'avarient, puis le détruisent, croissantes.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "seuils",
+        "reparation"
       ]
     },
     "Charge": {
@@ -8136,7 +8166,7 @@
       ]
     },
     "ReparationVehicule": {
-      "description": "Réparation d'un véhicule en atelier (SYSTEMES, véhicules), d'un navire au port : une avarie partielle en coûte sa part.\nHypothèses, à régler en tests de jeu (D-06).",
+      "description": "Réparation d'un véhicule en atelier (SYSTEMES, véhicules), d'un navire au port, d'un aéronef dans une base : une avarie\npartielle en coûte sa part. Hypothèses, à régler en tests de jeu (D-06).",
       "type": "object",
       "properties": {
         "cout": {

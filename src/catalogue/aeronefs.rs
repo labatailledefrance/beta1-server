@@ -67,6 +67,13 @@ pub(super) fn compiler(
             reconnaissance: a.reconnaissance as f32,
             armes: compiler_armes::de_bord(armes, &a.armes, &lu.chemin, erreurs),
             vue_de_nuit: a.vue_de_nuit.map(|v| v.compiler()),
+            souffle: a.cellule.seuils.map(|x| x as f32),
+            reparation: travail(
+                (&a.cellule.reparation.cout, "cellule.reparation.cout"),
+                a.cellule.reparation.duree,
+                (ressources, &lu.chemin),
+                erreurs,
+            ),
         });
     }
     aeronefs
@@ -103,10 +110,19 @@ pub(super) fn rattacher(
     }
 }
 
+/// Un travail de `minutes` sur un aéronef, son entretien ou sa réparation : le `cout` décrit au champ de ce nom.
+fn travail(
+    (cout, champ): (&BTreeMap<String, f64>, &str),
+    minutes: f64,
+    ou: (&[TypeRessource], &Path),
+    erreurs: &mut Erreurs,
+) -> Reparation {
+    Reparation { cout: scenario::quantites(ou, cout, champ, erreurs), duree: (minutes * 60.0) as f32 }
+}
+
 /// Entretien d'un aéronef : secondes.
 fn entretien(e: &objets::Entretien, ressources: &[TypeRessource], chemin: &Path, erreurs: &mut Erreurs) -> Entretien {
-    let cout = scenario::quantites((ressources, chemin), &e.cout, "entretien.cout", erreurs);
-    let travail = Reparation { cout, duree: (e.duree * 60.0) as f32 };
+    let travail = travail((&e.cout, "entretien.cout"), e.duree, (ressources, chemin), erreurs);
     Entretien { intervalle: (e.intervalle * 3600.0) as f32, travail }
 }
 

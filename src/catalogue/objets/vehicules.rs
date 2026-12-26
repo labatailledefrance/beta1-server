@@ -25,8 +25,8 @@ pub struct Blindage {
     pub reparation: ReparationVehicule,
 }
 
-/// Réparation d'un véhicule en atelier (SYSTEMES, véhicules), d'un navire au port : une avarie partielle en coûte sa part.
-/// Hypothèses, à régler en tests de jeu (D-06).
+/// Réparation d'un véhicule en atelier (SYSTEMES, véhicules), d'un navire au port, d'un aéronef dans une base : une avarie
+/// partielle en coûte sa part. Hypothèses, à régler en tests de jeu (D-06).
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ReparationVehicule {

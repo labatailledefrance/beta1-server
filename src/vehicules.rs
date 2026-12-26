@@ -169,11 +169,8 @@ pub fn souffler(
     }
     for (u, m, mut passagers) in &mut vehicules {
         let Some(v) = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()) else { continue };
-        let z = beta1_common::allumage::phi_inverse(f64::from(beta1_common::rng::uniform(beta1_common::rng::hash3(
-            u64::from(u.numero),
-            0x6176_6172,
-            0,
-        )))) as f32;
+        let tirage = uniform(hash3(u64::from(u.numero), 0x6176_6172, 0));
+        let z = beta1_common::allumage::phi_inverse(f64::from(tirage)) as f32;
         let seuils = v.souffle.map(|s| s * (SIGMA_SOUFFLE * z).exp());
         let avant = avaries.perte(u.numero);
         let apres = explosions.iter().fold(avant, |p, x| p.saturating_add(perte(x.effets_en(m.pos).1, seuils)));
@@ -201,16 +198,13 @@ fn bruler(
     if !tick.0.is_multiple_of(objets::PERIODE) || minutes <= 0.0 || incendies.aucun() {
         return;
     }
-    let part = f32::from(u8::MAX) * objets::MINUTES / minutes;
     for (u, m, mut passagers) in &mut vehicules {
         let avant = avaries.perte(u.numero);
         let blinde = catalogue.unite(u.genre).is_some_and(|t| t.vehicule.is_some());
         if !blinde || avant == u8::MAX || !incendies.proche(m.pos, LECHE) {
             continue;
         }
-        // La part d'une seconde n'est pas entière : l'arrondi se tire au sort.
-        let alea = uniform(hash3(u64::from(u.numero), 0x666c_616d_6d65, tick.0));
-        let apres = avant.saturating_add((part + alea) as u8);
+        let apres = objets::ronger(avant, minutes, (u.numero, tick.0));
         if apres == avant {
             continue;
         }
