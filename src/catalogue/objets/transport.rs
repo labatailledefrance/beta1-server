@@ -1,4 +1,5 @@
-//! Transport aérien au catalogue : véhicules en soute, parachutistes (D-05), ravitaillement en vol.
+//! Transport aérien au catalogue : véhicules en soute, parachutistes (D-05), treuil et élingue des hélicoptères,
+//! ravitaillement en vol.
 
 use beta1_common::catalogue as compile;
 use schemars::JsonSchema;
@@ -54,6 +55,54 @@ impl Saut {
     }
 }
 
+/// Treuil d'un hélicoptère (`[aeronef.treuil]`) : là où il ne peut pas se poser, ou au-dessus d'un bâtiment, on y monte un
+/// par un au câble et on en descend à la corde lisse. Durées : hypothèses, à régler en tests de jeu (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Treuil {
+    /// Hauteur du vol stationnaire au-dessus du sol, ou du toit (m).
+    #[schemars(range(min = 5.0, max = 100.0))]
+    pub hauteur: f64,
+    /// Durée de la montée d'une personne au câble (s).
+    #[schemars(range(min = 1.0, max = 600.0))]
+    pub montee: f64,
+    /// Durée de la descente d'une personne à la corde lisse (s).
+    #[schemars(range(min = 1.0, max = 600.0))]
+    pub descente: f64,
+}
+
+impl Treuil {
+    /// Treuil compilé.
+    pub fn compiler(&self) -> compile::Treuil {
+        let [hauteur, montee, descente] = [self.hauteur, self.montee, self.descente].map(|v| v as f32);
+        compile::Treuil { hauteur, montee, descente }
+    }
+}
+
+/// Élingue d'un hélicoptère (`[aeronef.elingue]`) : posé, il accroche un véhicule léger et l'emporte suspendu sous lui.
+/// Valeurs publiques approchées, à vérifier (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Elingue {
+    /// Masse suspendue au plus (kg).
+    #[schemars(range(min = 100.0, max = 30000.0))]
+    pub masse: f64,
+    /// Longueur des sangles (m) : le véhicule pend à cette distance sous l'hélicoptère.
+    #[schemars(range(min = 2.0, max = 50.0))]
+    pub longueur: f64,
+    /// Vitesse de croisière avec une charge suspendue (km/h), au plus celle de l'hélicoptère.
+    #[schemars(range(min = 10.0, max = 400.0))]
+    pub vitesse: f64,
+}
+
+impl Elingue {
+    /// Élingue compilée : mètres par seconde.
+    pub fn compiler(&self) -> compile::Elingue {
+        let [masse, longueur, vitesse] = [self.masse, self.longueur, self.vitesse / 3.6].map(|v| v as f32);
+        compile::Elingue { masse, longueur, vitesse }
+    }
+}
+
 /// Avion ravitailleur (`[aeronef.ravitailleur]`) : en vol, il donne le carburant de son réservoir à ceux qui ont une
 /// `perche`. Valeurs publiques approchées, à vérifier (D-06).
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
@@ -87,6 +136,23 @@ pub(super) fn verifier(a: &Aeronef, erreurs: &mut Vec<String>) {
         borne("saut.intervalle", s.intervalle, 1.0, 1000.0, erreurs);
         if a.places == 0 {
             erreurs.push("saut sans places : personne ne saute".to_owned());
+        }
+    }
+    if let Some(t) = &a.treuil {
+        borne("treuil.hauteur", t.hauteur, 5.0, 100.0, erreurs);
+        borne("treuil.montee", t.montee, 1.0, 600.0, erreurs);
+        borne("treuil.descente", t.descente, 1.0, 600.0, erreurs);
+        if a.voilure_fixe.is_some() || a.places == 0 || t.hauteur >= a.hauteur_croisiere {
+            erreurs.push("treuil : un hélicoptère qui a des places, plus bas qu'en croisière".to_owned());
+        }
+    }
+    if let Some(e) = &a.elingue {
+        borne("elingue.masse", e.masse, 100.0, 30_000.0, erreurs);
+        borne("elingue.longueur", e.longueur, 2.0, 50.0, erreurs);
+        borne("elingue.vitesse", e.vitesse, 10.0, 400.0, erreurs);
+        let volerait = e.vitesse <= a.vitesse && e.longueur < a.hauteur_croisiere;
+        if a.voilure_fixe.is_some() || a.soute.is_some() || !volerait {
+            erreurs.push("elingue : un hélicoptère sans soute, pas plus rapide ainsi chargé".to_owned());
         }
     }
     if let Some(r) = &a.ravitailleur {

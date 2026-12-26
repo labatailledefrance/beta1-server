@@ -72,6 +72,8 @@ pub(super) fn compiler(
             ecopage: a.ecopage.as_ref().map(objets::Ecopage::compiler),
             soute: a.soute.as_ref().map(objets::SouteVehicules::compiler),
             saut: a.saut.as_ref().map(objets::Saut::compiler),
+            treuil: a.treuil.as_ref().map(objets::Treuil::compiler),
+            elingue: a.elingue.as_ref().map(objets::Elingue::compiler),
             ravitailleur: a.ravitailleur.as_ref().map(objets::RavitailleurEnVol::compiler),
             perche: a.perche,
             guidage: a.guidage as f32,

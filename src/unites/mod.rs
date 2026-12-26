@@ -113,9 +113,9 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{Colis, IdFormation, IdRessource, Remise, TypeConstruction};
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, Destination, Obus};
+use beta1_common::protocol::{Consigne, Destination, Obus, PhaseVol};
 
-use crate::aeronefs::{Aeronef, Debarque, DemandeEmbarquement, Embarque, Perdue, Vol};
+use crate::aeronefs::{Aeronef, Debarque, DemandeEmbarquement, Embarque, ParLeToit, Perdue, Vol};
 use crate::app::{DT, Phase, Tick};
 use crate::batiments::{self, Degats, FeuxBatiments};
 use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
@@ -874,6 +874,8 @@ enum Abord {
     Cercle(Pos, f32, Option<Rampe>),
     /// Sur la terre ferme d'un port ou d'une gare, devant un navire ou un train.
     Quai(Pos),
+    /// Sous un hélicoptère au treuil.
+    Treuil(Pos),
 }
 
 impl Abord {
@@ -884,7 +886,9 @@ impl Abord {
                 let angle = std::f32::consts::TAU * rang as f32 / n as f32;
                 centre.offset([rayon * angle.cos(), rayon * angle.sin()])
             }
-            Abord::Quai(terre) => Some(carre.prochaine(terre)).filter(|p| libre(*p)).unwrap_or(terre),
+            Abord::Quai(centre) | Abord::Treuil(centre) => {
+                Some(carre.prochaine(centre)).filter(|p| libre(*p)).unwrap_or(centre)
+            }
         }
     }
 
@@ -893,7 +897,13 @@ impl Abord {
         match self {
             Abord::Cercle(.., rampe) => rampe.map(|r| r.place(rang)),
             Abord::Quai(terre) => Some(terre),
+            Abord::Treuil(_) => None,
         }
+    }
+
+    /// Au treuil, juste au-dessus du bâtiment dont la porte est en `porte` : on y monte par le toit, sans en sortir.
+    fn par_le_toit(self, porte: Pos) -> bool {
+        matches!(self, Abord::Treuil(p) if p.distance(porte) < PRES_DE_LA_PORTE)
     }
 }
 
@@ -907,15 +917,17 @@ fn abords(
     if let Some(q) = quais.a_quai.get(&vehicule) {
         return q.terre.map(Abord::Quai);
     }
-    let pose = aeronefs
-        .iter()
-        .find(|(a, v)| a.numero == vehicule && v.phase == beta1_common::protocol::PhaseVol::Pose)
-        .map(|(a, v)| {
-            let t = catalogue.aeronef(a.genre).filter(|t| t.soute.is_some());
-            Abord::Cercle(v.pos, RAYON_EMBARQUEMENT, t.map(|t| Rampe::de(v.pos, v.cap, t.longueur)))
-        });
+    let aeronef = aeronefs.iter().find(|(a, _)| a.numero == vehicule).and_then(|(a, v)| match v.phase {
+        PhaseVol::Pose => {
+            // Par la rampe d'une soute, ou à l'élingue.
+            let t = catalogue.aeronef(a.genre).filter(|t| t.soute.is_some() || t.elingue.is_some());
+            Some(Abord::Cercle(v.pos, RAYON_EMBARQUEMENT, t.map(|t| Rampe::de(v.pos, v.cap, t.longueur))))
+        }
+        PhaseVol::Treuil => Some(Abord::Treuil(v.pos)),
+        _ => None,
+    });
     let roulant = || vehicules.iter().find(|(u, _)| u.numero == vehicule);
-    pose.or_else(|| roulant().map(|(_, m)| Abord::Cercle(m.pos, RAYON_VEHICULE, None)))
+    aeronef.or_else(|| roulant().map(|(_, m)| Abord::Cercle(m.pos, RAYON_VEHICULE, None)))
 }
 
 /// Porte du bâtiment `batiment` de la tile `tile`, si elle est active et l'a.
@@ -925,25 +937,26 @@ fn porte(actives: &TilesActives, terrains: &Query<&TileActive>, tile: TileId, ba
 }
 
 /// L'ordre d'une unité entrée dans le bâtiment `d`, quand elle reçoit `nouveau` à la place d'`ancien` :
-/// tenir, ou entrer dans ce même bâtiment, c'est y rester ; `None` : elle en sort.
-fn rester(d: &Dedans, ancien: Ordre, nouveau: Ordre) -> Option<Ordre> {
+/// tenir, entrer dans ce même bâtiment, ou embarquer `par_le_toit`, c'est y rester ; `None` : elle en sort.
+fn rester(d: &Dedans, ancien: Ordre, nouveau: Ordre, par_le_toit: bool) -> Option<Ordre> {
     let ici = |o: Ordre| matches!(o, Ordre::Entrer { tile, batiment, .. } if (tile, batiment) == (d.tile, d.batiment));
     match nouveau {
         Ordre::Tenir if ici(ancien) => Some(ancien),
         Ordre::Tenir => Some(Ordre::Tenir),
+        Ordre::Embarquer { .. } if par_le_toit => Some(nouveau),
         _ => ici(nouveau).then_some(nouveau),
     }
 }
 
-/// Donne l'ordre `nouveau` à une unité : elle sort du bâtiment où elle est, sauf s'il l'y laisse ([`rester`]), et quitte sa
-/// colonne pour la `colonne`, s'il y en a une.
+/// Donne l'ordre `nouveau` à une unité (à bord `par_le_toit` ?) : elle sort du bâtiment où elle est, sauf s'il l'y laisse
+/// ([`rester`]), et quitte sa colonne pour la `colonne`, s'il y en a une.
 fn donner(
     commands: &mut Commands,
     (e, ordre, dedans): (Entity, &mut Mut<Ordre>, Option<&Dedans>),
-    nouveau: Ordre,
+    (nouveau, par_le_toit): (Ordre, bool),
     colonne: Option<u32>,
 ) {
-    let reste = dedans.map(|d| rester(d, **ordre, nouveau));
+    let reste = dedans.map(|d| rester(d, **ordre, nouveau, par_le_toit));
     if reste == Some(None) {
         commands.entity(e).remove::<Dedans>();
     }
@@ -959,7 +972,7 @@ fn donner(
 /// en formation, par numéro croissant : en carré, le premier au centre du premier
 /// rang (vers le nord). Plusieurs véhicules y vont en colonne, la tête au point
 /// visé ([`colonne`]) ; l'infanterie qui les accompagne se forme alors au sud, à
-/// l'écart de la colonne. Pour embarquer, en cercle autour de l'aéronef posé ou
+/// l'écart de la colonne. Pour embarquer, sous l'hélicoptère au treuil, en cercle autour de l'aéronef posé ou
 /// du véhicule, ou dans le port d'un navire, la gare d'un train ([`Abord`]) ; un véhicule n'embarque que là, ou par la
 /// rampe d'un avion.
 /// Une unité qui reçoit un ordre quitte sa colonne.
@@ -1093,8 +1106,9 @@ fn appliquer_ordres(
                 | Consigne::Instruire { .. }
                 | Consigne::Armer { .. } => continue,
             };
-            let (e, _, ordre, dedans, _) = &mut liste[k];
-            donner(&mut commands, (*e, ordre, *dedans), nouveau, colonne.filter(|_| vehicule));
+            let (e, _, ordre, dedans, m) = &mut liste[k];
+            let par_le_toit = abord.is_some_and(|x| x.par_le_toit(m.pos));
+            donner(&mut commands, (*e, ordre, *dedans), (nouveau, par_le_toit), colonne.filter(|_| vehicule));
         }
     }
 }
@@ -1133,6 +1147,10 @@ fn reconcilier(
         if dedans || postee {
             if intention.vitesse != [0.0; 2] {
                 intention.vitesse = [0.0; 2];
+            }
+            // Un hélicoptère au treuil la prend par le toit.
+            if let (true, Ordre::Embarquer { vehicule, .. }) = (dedans, *ordre) {
+                demandes.push(DemandeEmbarquement { unite: u.numero, vehicule, pos: m.pos });
             }
             continue;
         }
@@ -1637,7 +1655,7 @@ fn monter(
     for x in embarques {
         let Some(&e) = index.get(&x.unite) else { continue };
         planifications.oublier(x.unite);
-        commands.entity(e).remove::<Mobile>().insert((
+        commands.entity(e).remove::<(Mobile, Dedans)>().insert((
             ABord { vehicule: x.vehicule },
             Ordre::Tenir,
             Trajet::default(),
@@ -1710,16 +1728,26 @@ fn transborder(mut lus: MessageReader<crate::navires::Transborde>, mut unites: Q
     }
 }
 
-/// Les unités débarquées retrouvent le sol, à leur place, et tiennent.
-fn descendre(mut lus: MessageReader<Debarque>, unites: Query<(Entity, &Unite), With<ABord>>, mut commands: Commands) {
+/// Les unités débarquées retrouvent le sol, à leur place, et tiennent ; celles que le treuil descend sur un toit entrent
+/// dans le bâtiment (B-02).
+fn descendre(
+    (mut lus, mut toits): (MessageReader<Debarque>, MessageReader<ParLeToit>),
+    unites: Query<(Entity, &Unite), With<ABord>>,
+    mut commands: Commands,
+) {
     let debarques: Vec<Debarque> = lus.read().copied().collect();
     if debarques.is_empty() {
         return;
     }
     let index = par_numero(unites.iter());
+    let toits: std::collections::BTreeMap<u32, u64> = toits.read().map(|x| (x.unite, x.batiment)).collect();
     for x in debarques {
         let Some(&e) = index.get(&x.unite) else { continue };
-        commands.entity(e).remove::<ABord>().insert(Mobile { pos: x.pos, cap: 0.0, vitesse: [0.0; 2] });
+        let mut unite = commands.entity(e);
+        unite.remove::<ABord>().insert(Mobile { pos: x.pos, cap: 0.0, vitesse: [0.0; 2] });
+        if let Some(&batiment) = toits.get(&x.unite) {
+            unite.insert(Ordre::Entrer { tile: x.pos.tile, batiment, but: x.pos });
+        }
     }
 }
 
@@ -1818,11 +1846,15 @@ mod tests {
         let d = Dedans { tile: TileId { ix: 1, iy: 2 }, batiment: 7 };
         let but = Pos { tile: d.tile, local: [0.0; 2] };
         let entrer = |batiment| Ordre::Entrer { tile: d.tile, batiment, but };
-        assert_eq!(rester(&d, entrer(7), Ordre::Tenir), Some(entrer(7)));
-        assert_eq!(rester(&d, Ordre::Tenir, Ordre::Tenir), Some(Ordre::Tenir));
-        assert_eq!(rester(&d, Ordre::Tenir, entrer(7)), Some(entrer(7)));
-        assert_eq!(rester(&d, entrer(7), entrer(8)), None);
-        assert_eq!(rester(&d, entrer(7), Ordre::Rejoindre { but }), None);
+        assert_eq!(rester(&d, entrer(7), Ordre::Tenir, false), Some(entrer(7)));
+        assert_eq!(rester(&d, Ordre::Tenir, Ordre::Tenir, false), Some(Ordre::Tenir));
+        assert_eq!(rester(&d, Ordre::Tenir, entrer(7), false), Some(entrer(7)));
+        assert_eq!(rester(&d, entrer(7), entrer(8), false), None);
+        assert_eq!(rester(&d, entrer(7), Ordre::Rejoindre { but }, false), None);
+        // Par le toit, elle attend dedans ; vers un hélicoptère posé, elle sort.
+        let monter = Ordre::Embarquer { vehicule: 3, but };
+        assert_eq!(rester(&d, entrer(7), monter, true), Some(monter));
+        assert_eq!(rester(&d, entrer(7), monter, false), None);
     }
 
     #[test]

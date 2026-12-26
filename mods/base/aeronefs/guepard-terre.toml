@@ -43,3 +43,9 @@ ouverture = 130.0
 id = "roquettes-68-14"
 bombe = "roquette-68"
 nombre = 14
+
+# Treuil, et corde lisse pour descendre : hauteur et durées, hypothèses à régler en tests de jeu.
+[aeronef.treuil]
+hauteur = 30.0
+montee = 30.0
+descente = 5.0

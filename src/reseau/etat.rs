@@ -436,6 +436,7 @@ fn aeronef_vu(
         OrdreVol::Poser { but } if v.phase != PhaseVol::Pose || avion.is_some() => {
             Some(v.poser.map_or(but, |(c, _)| c))
         }
+        OrdreVol::Treuiller { but, .. } => Some(but),
         _ => None,
     };
     let patrouille = match *o {
@@ -469,6 +470,7 @@ fn aeronef_vu(
         },
         munitions,
         fret,
+        charge: catalogue.aeronef(a.genre).and_then(|t| crate::aeronefs::treuil::charge(t, s)).map(|g| g.0),
     }
 }
 

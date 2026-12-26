@@ -77,7 +77,7 @@ pub use recettes::{Arrivages, Recette};
 pub use sante::{ParametresSante, RessourcesSante, Sante};
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
 pub use trains::{Train, Voiture};
-pub use transport::{RavitailleurEnVol, Saut, SouteVehicules};
+pub use transport::{Elingue, RavitailleurEnVol, Saut, SouteVehicules, Treuil};
 pub use vehicules::{Blindage, Vehicule};
 pub use vue::VueDeNuit;
 
@@ -1431,6 +1431,12 @@ pub struct Aeronef {
     /// Saut de ses passagers en parachute (ordre Larguer) ; absent : ils ne sautent pas.
     #[serde(default)]
     pub saut: Option<Saut>,
+    /// Treuil d'un hélicoptère ; absent : on n'y monte et on n'en descend que posé.
+    #[serde(default)]
+    pub treuil: Option<Treuil>,
+    /// Élingue d'un hélicoptère ; absente : il n'emporte pas de véhicule suspendu.
+    #[serde(default)]
+    pub elingue: Option<Elingue>,
     /// Il ravitaille en vol ceux qui ont une `perche` ; absent : non.
     #[serde(default)]
     pub ravitailleur: Option<RavitailleurEnVol>,

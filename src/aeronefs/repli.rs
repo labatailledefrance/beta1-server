@@ -33,11 +33,13 @@ pub(super) fn manque(
 ) -> Option<Manque> {
     let patrouille = matches!(o, OrdreVol::Patrouiller { .. });
     let frappe = matches!(o, OrdreVol::Frapper { .. });
-    if reservoir <= t.reservoir * RESERVE && (patrouille || frappe || attend) {
+    let treuil = matches!(o, OrdreVol::Treuiller { .. });
+    if reservoir <= t.reservoir * RESERVE && (patrouille || frappe || attend || treuil) {
         return Some(Manque {
             quoi: "réserve de carburant",
             besoins: std::iter::once(t.carburant).chain(t.secours).collect(),
-            sinon: Some(OrdreVol::Poser { but: pos }),
+            // Au treuil, il n'a pas la place de se poser : il y reste.
+            sinon: (!treuil).then_some(OrdreVol::Poser { but: pos }),
         });
     }
     if frappe && emport.nombre == 0 {

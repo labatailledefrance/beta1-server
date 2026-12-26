@@ -546,6 +546,17 @@
             }
           ]
         },
+        "elingue": {
+          "description": "Élingue d'un hélicoptère ; absente : il n'emporte pas de véhicule suspendu.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Elingue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "envergure": {
           "description": "Envergure, ou diamètre du rotor (m).",
           "type": "number",
@@ -682,6 +693,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/SouteVehicules"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "treuil": {
+          "description": "Treuil d'un hélicoptère ; absent : on n'y monte et on n'en descend que posé.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Treuil"
             },
             {
               "type": "null"
@@ -2465,6 +2487,39 @@
         "x",
         "y",
         "type"
+      ]
+    },
+    "Elingue": {
+      "description": "Élingue d'un hélicoptère (`[aeronef.elingue]`) : posé, il accroche un véhicule léger et l'emporte suspendu sous lui.\nValeurs publiques approchées, à vérifier (D-06).",
+      "type": "object",
+      "properties": {
+        "longueur": {
+          "description": "Longueur des sangles (m) : le véhicule pend à cette distance sous l'hélicoptère.",
+          "type": "number",
+          "format": "double",
+          "maximum": 50.0,
+          "minimum": 2.0
+        },
+        "masse": {
+          "description": "Masse suspendue au plus (kg).",
+          "type": "number",
+          "format": "double",
+          "maximum": 30000.0,
+          "minimum": 100.0
+        },
+        "vitesse": {
+          "description": "Vitesse de croisière avec une charge suspendue (km/h), au plus celle de l'hélicoptère.",
+          "type": "number",
+          "format": "double",
+          "maximum": 400.0,
+          "minimum": 10.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "masse",
+        "longueur",
+        "vitesse"
       ]
     },
     "Emballage": {
@@ -7744,6 +7799,39 @@
       "required": [
         "bras",
         "consommation"
+      ]
+    },
+    "Treuil": {
+      "description": "Treuil d'un hélicoptère (`[aeronef.treuil]`) : là où il ne peut pas se poser, ou au-dessus d'un bâtiment, on y monte un\npar un au câble et on en descend à la corde lisse. Durées : hypothèses, à régler en tests de jeu (D-06).",
+      "type": "object",
+      "properties": {
+        "descente": {
+          "description": "Durée de la descente d'une personne à la corde lisse (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 600.0,
+          "minimum": 1.0
+        },
+        "hauteur": {
+          "description": "Hauteur du vol stationnaire au-dessus du sol, ou du toit (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 5.0
+        },
+        "montee": {
+          "description": "Durée de la montée d'une personne au câble (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 600.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "hauteur",
+        "montee",
+        "descente"
       ]
     },
     "Unite": {

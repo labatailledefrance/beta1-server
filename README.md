@@ -18,7 +18,7 @@ src/
   zombies/            peuplement par lots, rangement, errance, perception, poursuite
   commandement.rs     organigramme des formations, ordres décomposés par le chef
   unites/             unités : ordres, trajets, tir, colonnes de véhicules, incinération
-  aeronefs/           hélicoptères et avions, ponts d'envol des navires, soutes, parachutistes,
+  aeronefs/           hélicoptères et avions, ponts d'envol des navires, soutes, treuil, parachutistes,
                       navette de largage, ravitaillement en vol
   navigation/         carte marine (profondeurs, dangers) et routes des navires
   navires.rs,
