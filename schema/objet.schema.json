@@ -590,6 +590,17 @@
           "maximum": 15000.0,
           "minimum": 1.0
         },
+        "heliportage": {
+          "description": "Héliportage depuis un navire à pont d'envol (ordre Transborder) ; absent : il n'en fait pas.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Heliportage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "largage": {
           "description": "Largage de son fret en plateformes sous voile (ordre Larguer) ; il lui faut du fret.",
           "anyOf": [
@@ -3637,6 +3648,23 @@
         "ecart",
         "diametre",
         "teinte"
+      ]
+    },
+    "Heliportage": {
+      "description": "Héliportage (`[aeronef.heliportage]`, ordre Transborder) : un hélicoptère vide un navire à pont d'envol de ses\nformations à pied, par rotations. Durée : hypothèse, à régler en tests de jeu (D-06).",
+      "type": "object",
+      "properties": {
+        "chargement": {
+          "description": "Durée d'un embarquement sur le pont (s) : ceux d'une rotation montent ensemble.",
+          "type": "number",
+          "format": "double",
+          "maximum": 3600.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "chargement"
       ]
     },
     "HopitalCampagne": {

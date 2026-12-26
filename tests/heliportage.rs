@@ -1,0 +1,211 @@
+//! Héliportage (G-06) : deux hélicoptères vident un PHA de sa compagnie à pied, par rotations ; un groupe qui a son
+//! véhicule à bord et un blessé y restent. Même hash à 1 et 8 threads, et après une reprise.
+
+mod commun;
+
+use bevy::prelude::*;
+
+use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::{Consigne, PhaseVol};
+use beta1_server::aeronefs::heliportage::Heliportage;
+use beta1_server::aeronefs::pont::SurPont;
+use beta1_server::aeronefs::{Aeronef, OrdreVol, Soute, Vol};
+use beta1_server::app::{self, Monde, secondes};
+use beta1_server::catalogue::Catalogue;
+use beta1_server::commandement::{Cible, OrdreRecu};
+use beta1_server::determinisme::StateHash;
+use beta1_server::meteo::Horloge;
+use beta1_server::sante::{Blessure, Sante};
+use beta1_server::tiles::Donnees;
+use beta1_server::unites::{ABord, Mobile, Ordre, OrdreJoueur, Unite};
+
+/// Tile d'essai (terre, mer sur sa rangée sud) et, au sud, une tile hors des données : la mer.
+const T: TileId = TileId { ix: 146, iy: 6837 };
+/// Où déposer : dans les terres, au nord.
+const ZONE: Pos = Pos { tile: T, local: [0.0, 200.0] };
+/// Où va la compagnie, une fois à terre.
+const BUT: Pos = Pos { tile: T, local: [200.0, 350.0] };
+/// Hommes de la compagnie ; puis trois hommes et leur véhicule.
+const COMPAGNIE: usize = 87;
+const GROUPE: usize = 4;
+
+/// Un PHA à 700 m au sud de la tile, une compagnie à pied et un groupe motorisé à bord, deux NH90 sur son pont.
+fn catalogue() -> Catalogue {
+    commun::avec_scenario(
+        "essai-heliportage",
+        r#"[scenario]
+graine = 2030
+densite_zombies = 0.0
+type_zombie = "ordinaire"
+zones_peuplees = []
+tiles_actives = [{ zone = "LAMB93", x = [146, 146], y = [6836, 6837] }]
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 146500.0
+y = 6836300.0
+type = "pha-mistral"
+nom = "pha"
+aviation = { "f-34" = 50000.0 }
+
+[[scenario.formations]]
+formation = "compagnie-infanterie"
+zone = "LAMB93"
+x = 0.0
+y = 0.0
+a_bord = "pha"
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 0.0
+y = 0.0
+rayon_degage = 0.0
+membres = ["chef-de-groupe", "fusilier", "fusilier", "vt4"]
+a_bord = "pha"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 146500.0
+y = 6836300.0
+type = "nh90-caiman-tth"
+pont = "pha"
+
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 146500.0
+y = 6836300.0
+type = "nh90-caiman-tth"
+pont = "pha"
+"#,
+    )
+}
+
+fn monde(threads: usize) -> App {
+    let m = Monde::new(catalogue(), Some(commun::ouvrir(&[&[T]])), "officiel").unwrap();
+    let mut a = app::app(m, threads, false);
+    app::avancer_de(&mut a, 40);
+    a
+}
+
+/// Hélicoptères, par numéro : (numéro, vol, ordre, passagers, héliportage en cours, navire sous eux).
+type Helico = (u32, Vol, OrdreVol, usize, bool, Option<u32>);
+
+fn helicos(a: &mut App) -> Vec<Helico> {
+    let mut q = a.world_mut().query::<(&Aeronef, &Vol, &OrdreVol, &Soute, &Heliportage, &SurPont)>();
+    let mut v: Vec<Helico> = q
+        .iter(a.world())
+        .map(|(x, v, o, s, h, p)| (x.numero, *v, *o, s.nombre(), h.0.is_some(), p.0.map(|p| p.navire)))
+        .collect();
+    v.sort_unstable_by_key(|x| x.0);
+    v
+}
+
+/// Combien sont à bord de `n`.
+fn a_bord(a: &mut App, n: u32) -> usize {
+    a.world_mut().query::<&ABord>().iter(a.world()).filter(|b| b.vehicule == n).count()
+}
+
+/// Ceux qui sont à terre : numéro, position.
+fn a_terre(a: &mut App) -> Vec<(u32, Pos)> {
+    a.world_mut().query::<(&Unite, &Mobile)>().iter(a.world()).map(|(u, m)| (u.numero, m.pos)).collect()
+}
+
+fn ordonner(a: &mut App, unites: Vec<u32>, consigne: Consigne) {
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne });
+}
+
+fn jusqu_a(a: &mut App, max: u64, quoi: &str, mut f: impl FnMut(&mut App) -> bool) {
+    for _ in 0..max {
+        if f(a) {
+            return;
+        }
+        app::avancer_de(a, 1);
+    }
+    panic!("{quoi} : jamais en {max} ticks ; {:?}", helicos(a));
+}
+
+/// Lance l'héliportage des deux NH90, la compagnie devant ensuite aller à [`BUT`] ; rend le numéro du PHA.
+fn lancer(a: &mut App) -> u32 {
+    let h = helicos(a);
+    let pha = h[0].5.expect("posé sur le pont");
+    assert_eq!(h[1].5, Some(pha));
+    assert_eq!(a_bord(a, pha), COMPAGNIE + GROUPE);
+    let consigne = Consigne::Rejoindre { but: BUT };
+    a.world_mut().write_message(OrdreRecu { origine: 0, cible: Cible::Formation(0), consigne });
+    ordonner(a, vec![h[0].0, h[1].0], Consigne::Transborder { navire: pha, plage: ZONE });
+    app::avancer_de(a, 2);
+    pha
+}
+
+#[test]
+fn la_compagnie_a_terre_par_rotations() {
+    let mut a = monde(2);
+    // Un blessé garde son lit.
+    let mut q = a.world_mut().query::<(&Unite, &mut Sante)>();
+    let (_, mut s) = q.iter_mut(a.world_mut()).find(|(u, _)| u.numero == 20).unwrap();
+    s.blessure = Blessure::Convalescence { fin: u64::MAX, amputee: false };
+    let pha = lancer(&mut a);
+    let t = a.world().resource::<Catalogue>();
+    let t = t.aeronef(t.id_aeronef("nh90-caiman-tth").unwrap()).unwrap().clone();
+    let chargement = app::ticks_de(t.heliportage.unwrap().chargement);
+    // Le temps d'un embarquement, puis des groupes entiers.
+    app::avancer_de(&mut a, chargement - secondes(5));
+    assert!(helicos(&mut a).iter().all(|h| h.3 == 0 && h.4));
+    app::avancer_de(&mut a, secondes(7));
+    let pris: Vec<usize> = helicos(&mut a).iter().map(|h| h.3).collect();
+    assert!(pris.iter().all(|&n| (9..=usize::from(t.places)).contains(&n)), "{pris:?}");
+    assert_eq!(a_bord(&mut a, pha), COMPAGNIE + GROUPE - pris.iter().sum::<usize>());
+    // Déposés près de la zone, ils suivent leur compagnie.
+    jusqu_a(&mut a, secondes(180), "première dépose", |a| !a_terre(a).is_empty());
+    let premiers = a_terre(&mut a);
+    for (n, p) in &premiers {
+        assert!(p.distance(ZONE) < 120.0, "{n} à {} m", p.distance(ZONE));
+    }
+    // Ceux du second hélicoptère, posé un instant plus tard, n'ont pas encore la leur.
+    app::avancer_de(&mut a, 2);
+    let mut q = a.world_mut().query_filtered::<(&Unite, &Ordre), With<Mobile>>();
+    for (u, o) in q.iter(a.world()).filter(|(u, _)| premiers.iter().any(|(n, _)| *n == u.numero)) {
+        assert!(matches!(o, Ordre::Rejoindre { but } if but.distance(BUT) < 250.0), "{} : {o:?}", u.numero);
+    }
+    // Jusqu'au dernier valide ; le groupe attend son véhicule, qui ne vole pas. Les hélicoptères restent sur le pont.
+    jusqu_a(&mut a, secondes(1500), "héliportage fini", |a| helicos(a).iter().all(|h| !h.4));
+    assert_eq!(a_terre(&mut a).len(), COMPAGNIE - 1);
+    assert_eq!(a_bord(&mut a, pha), GROUPE + 1);
+    for h in helicos(&mut a) {
+        assert_eq!((h.1.phase, h.2, h.3, h.5), (PhaseVol::Pose, OrdreVol::Tenir, 0, Some(pha)));
+    }
+}
+
+#[test]
+fn un_autre_ordre_l_arrete() {
+    let mut a = monde(2);
+    let pha = lancer(&mut a);
+    let n: Vec<u32> = helicos(&mut a).iter().map(|h| h.0).collect();
+    jusqu_a(&mut a, secondes(200), "en route", |a| helicos(a).iter().all(|h| h.3 > 0));
+    ordonner(&mut a, vec![n[0]], Consigne::Embarquer { vehicule: pha });
+    app::avancer_de(&mut a, 2);
+    assert_eq!(helicos(&mut a).iter().map(|h| h.4).collect::<Vec<_>>(), [false, true]);
+    // Chargé, il commence par la zone.
+    ordonner(&mut a, vec![n[0]], Consigne::Transborder { navire: pha, plage: ZONE });
+    app::avancer_de(&mut a, 2);
+    assert_eq!(helicos(&mut a)[0].2, OrdreVol::Poser { but: ZONE });
+}
+
+#[test]
+fn meme_hash_et_reprise() {
+    let mut a = monde(1);
+    let mut b = monde(8);
+    lancer(&mut a);
+    lancer(&mut b);
+    commun::avancer_ensemble(&mut a, &mut b, secondes(100));
+    // Repris en vol, passagers à bord.
+    let mut m = Monde::new(catalogue(), a.world().resource::<Donnees>().0.clone(), "officiel").unwrap();
+    m.reprise = Some(commun::instantane(&mut a));
+    let mut c = app::app(m, 4, false);
+    app::verifier(&mut c).unwrap();
+    // L'heure n'est pas de l'état : la même, comme le serveur la relit au démarrage.
+    *c.world_mut().resource_mut::<Horloge>() = *a.world().resource::<Horloge>();
+    commun::avancer_ensemble(&mut a, &mut c, secondes(120));
+    assert!(!a_terre(&mut a).is_empty());
+    assert_ne!(a.world().resource::<StateHash>().0, 0);
+}

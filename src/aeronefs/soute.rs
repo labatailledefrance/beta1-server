@@ -17,6 +17,7 @@ use beta1_common::geo::Pos;
 use beta1_common::protocol::{Consigne, PhaseVol};
 
 use super::fret::MissionFret;
+use super::heliportage::Heliportage;
 use super::navette::NavetteLargage;
 use super::pont::SurPont;
 use super::treuil::{self, Treuillage};
@@ -25,6 +26,7 @@ use crate::app::Tick;
 use crate::catalogue::{Catalogue, TypeAeronef};
 use crate::logistique::{Cargaison, VIDE};
 use crate::navires::{Navire, Transborde};
+use crate::quais::MiseATerre;
 use crate::rampe::Rampe;
 use crate::tiles::greve::Greve;
 use crate::tiles::terrain::places_a_pied;
@@ -80,7 +82,8 @@ fn flanc(v: &Vol) -> Pos {
 }
 
 /// Fait monter à bord les unités qui le demandent, par aéronef puis par unité croissants. Un véhicule attelé attend
-/// d'être dételé ; aucun ne monte dans un avion chargé de fret, ou qui va en charger.
+/// d'être dételé ; aucun ne monte dans un avion chargé de fret, ou qui va en charger, ni sous un hélicoptère qui vide un
+/// navire.
 #[allow(clippy::type_complexity)]
 pub(super) fn embarquer(
     (tick, catalogue, attelages): (Res<Tick>, Res<Catalogue>, Res<Attelages>),
@@ -93,7 +96,7 @@ pub(super) fn embarquer(
         Option<&Cargaison>,
         &MissionFret,
         &NavetteLargage,
-        &mut Treuillage,
+        (&mut Treuillage, &Heliportage),
     )>,
     mut embarques: MessageWriter<Embarque>,
 ) {
@@ -111,21 +114,22 @@ pub(super) fn embarquer(
     let index: BTreeMap<u32, usize> = liste.iter().enumerate().map(|(k, (a, ..))| (a.numero, k)).collect();
     for d in demandes {
         let (Some(&k), Some(&genre)) = (index.get(&d.vehicule), genres.get(&d.unite)) else { continue };
-        let (a, vol, soute, cargaison, mission, navette, travail) = &mut liste[k];
+        let (a, vol, soute, cargaison, mission, navette, (travail, heliportage)) = &mut liste[k];
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
         let vehicule = catalogue.est_vehicule(genre);
         // Un véhicule, de sa place dans la file derrière la rampe.
         let portee = if vehicule { Rampe::portee(t.longueur) } else { 0.0 } + PORTEE_EMBARQUEMENT;
-        let fret = || {
+        let occupe = || {
             mission.0.is_some()
                 || navette.0.is_some()
+                || heliportage.0.is_some()
                 || cargaison.is_some_and(|c| c.lots.iter().any(|(_, q)| *q > VIDE))
         };
         let pose = vol.phase == PhaseVol::Pose;
         if vol.pos.distance(d.pos) > portee
             || soute.tous().any(|n| n == d.unite)
             || !soute.accueille(&catalogue, t, genre)
-            || vehicule && (!pose || fret() || attele(d.unite))
+            || vehicule && (!pose || occupe() || attele(d.unite))
         {
             continue;
         }
@@ -185,12 +189,17 @@ pub(super) fn debarquer(
     catalogue: Res<Catalogue>,
     navires: Query<&Navire>,
     (a_bord, au_sol): (Query<&ABord>, Query<(&Unite, &Mobile)>),
-    mut aeronefs: Query<(&Aeronef, &Vol, &mut Soute, &mut OrdreVol, &SurPont)>,
-    mut debarques: MessageWriter<Debarque>,
-    mut transbordes: MessageWriter<Transborde>,
+    mut aeronefs: Query<(&Aeronef, &Vol, &mut Soute, &mut OrdreVol, &SurPont, &Heliportage)>,
+    (mut debarques, mut transbordes, mut a_terre): (
+        MessageWriter<Debarque>,
+        MessageWriter<Transborde>,
+        MessageWriter<MiseATerre>,
+    ),
 ) {
-    let mut liste: Vec<_> =
-        aeronefs.iter_mut().filter(|(_, v, _, o, _)| **o == OrdreVol::Debarquer && v.phase == PhaseVol::Pose).collect();
+    let mut liste: Vec<_> = aeronefs
+        .iter_mut()
+        .filter(|(_, v, _, o, ..)| **o == OrdreVol::Debarquer && v.phase == PhaseVol::Pose)
+        .collect();
     if liste.is_empty() {
         return;
     }
@@ -199,7 +208,7 @@ pub(super) fn debarquer(
     let mut sortie = Sortie { actives: &actives, tiles: &tiles, pris };
     // Places déjà données à ce tick sur chaque navire.
     let mut montes: BTreeMap<u32, usize> = BTreeMap::new();
-    for (a, vol, soute, ordre, sur_pont) in &mut liste {
+    for (a, vol, soute, ordre, sur_pont, heliportage) in &mut liste {
         // Sur un pont : ils passent à bord du navire, dans la limite de ses places.
         if let Some(p) = sur_pont.0 {
             let deja = montes.entry(p.navire).or_default();
@@ -225,6 +234,9 @@ pub(super) fn debarquer(
             let Some(t) = catalogue.aeronef(a.genre) else { continue };
             let sorties = sortie.descendre(soute, vol, t, |_| true);
             info!("aéronef {} : {} débarqués, {} restent à bord", a.numero, sorties.len(), soute.nombre());
+            if heliportage.0.is_some() {
+                a_terre.write_batch(sorties.iter().map(|d| MiseATerre { unite: d.unite }));
+            }
             debarques.write_batch(sorties);
         }
         **ordre = OrdreVol::Tenir;

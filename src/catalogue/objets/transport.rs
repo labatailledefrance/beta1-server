@@ -1,5 +1,5 @@
-//! Transport aérien au catalogue : véhicules en soute, parachutistes (D-05), treuil et élingue des hélicoptères,
-//! ravitaillement en vol.
+//! Transport aérien au catalogue : véhicules en soute, parachutistes (D-05), treuil, élingue et héliportage des
+//! hélicoptères, ravitaillement en vol.
 
 use beta1_common::catalogue as compile;
 use schemars::JsonSchema;
@@ -103,6 +103,23 @@ impl Elingue {
     }
 }
 
+/// Héliportage (`[aeronef.heliportage]`, ordre Transborder) : un hélicoptère vide un navire à pont d'envol de ses
+/// formations à pied, par rotations. Durée : hypothèse, à régler en tests de jeu (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Heliportage {
+    /// Durée d'un embarquement sur le pont (s) : ceux d'une rotation montent ensemble.
+    #[schemars(range(min = 1.0, max = 3600.0))]
+    pub chargement: f64,
+}
+
+impl Heliportage {
+    /// Héliportage compilé.
+    pub fn compiler(&self) -> compile::Heliportage {
+        compile::Heliportage { chargement: self.chargement as f32 }
+    }
+}
+
 /// Avion ravitailleur (`[aeronef.ravitailleur]`) : en vol, il donne le carburant de son réservoir à ceux qui ont une
 /// `perche`. Valeurs publiques approchées, à vérifier (D-06).
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
@@ -153,6 +170,12 @@ pub(super) fn verifier(a: &Aeronef, erreurs: &mut Vec<String>) {
         let volerait = e.vitesse <= a.vitesse && e.longueur < a.hauteur_croisiere;
         if a.voilure_fixe.is_some() || a.soute.is_some() || !volerait {
             erreurs.push("elingue : un hélicoptère sans soute, pas plus rapide ainsi chargé".to_owned());
+        }
+    }
+    if let Some(h) = &a.heliportage {
+        borne("heliportage.chargement", h.chargement, 1.0, 3600.0, erreurs);
+        if a.voilure_fixe.is_some() || a.places == 0 {
+            erreurs.push("heliportage : un hélicoptère qui a des places".to_owned());
         }
     }
     if let Some(r) = &a.ravitailleur {

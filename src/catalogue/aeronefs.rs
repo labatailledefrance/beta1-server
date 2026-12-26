@@ -74,6 +74,7 @@ pub(super) fn compiler(
             saut: a.saut.as_ref().map(objets::Saut::compiler),
             treuil: a.treuil.as_ref().map(objets::Treuil::compiler),
             elingue: a.elingue.as_ref().map(objets::Elingue::compiler),
+            heliportage: a.heliportage.as_ref().map(objets::Heliportage::compiler),
             ravitailleur: a.ravitailleur.as_ref().map(objets::RavitailleurEnVol::compiler),
             perche: a.perche,
             guidage: a.guidage as f32,

@@ -77,7 +77,7 @@ pub use recettes::{Arrivages, Recette};
 pub use sante::{ParametresSante, RessourcesSante, Sante};
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
 pub use trains::{Train, Voiture};
-pub use transport::{Elingue, RavitailleurEnVol, Saut, SouteVehicules, Treuil};
+pub use transport::{Elingue, Heliportage, RavitailleurEnVol, Saut, SouteVehicules, Treuil};
 pub use vehicules::{Blindage, Vehicule};
 pub use vue::VueDeNuit;
 
@@ -1437,6 +1437,9 @@ pub struct Aeronef {
     /// Élingue d'un hélicoptère ; absente : il n'emporte pas de véhicule suspendu.
     #[serde(default)]
     pub elingue: Option<Elingue>,
+    /// Héliportage depuis un navire à pont d'envol (ordre Transborder) ; absent : il n'en fait pas.
+    #[serde(default)]
+    pub heliportage: Option<Heliportage>,
     /// Il ravitaille en vol ceux qui ont une `perche` ; absent : non.
     #[serde(default)]
     pub ravitailleur: Option<RavitailleurEnVol>,
