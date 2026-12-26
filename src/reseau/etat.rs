@@ -432,7 +432,7 @@ fn aeronef_vu(
     let munitions = feu.zip(catalogue.aeronef(a.genre)).and_then(|(f, t)| f.jauge(&t.armes)).unwrap_or(0);
     let fret = match (&navette.0, heliportage.0, mission.0) {
         (Some(r), ..) => Some(FretVue { etape: r.vue(), tournee: Tournee::Largage }),
-        (None, Some(r), _) => Some(FretVue { etape: r.vue(), tournee: Tournee::Heliportage }),
+        (None, Some(r), _) => Some(r.vue()),
         (None, None, Some(m)) => Some(FretVue {
             etape: match m.etape {
                 crate::unites::Etape::VersA => EtapeFret::VersDepot,

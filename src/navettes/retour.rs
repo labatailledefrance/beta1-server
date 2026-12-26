@@ -12,11 +12,10 @@
 //! 3. **vers le navire**, puis **au navire** : au bout de la durée du catalogue, ils y montent ;
 //! 4. plus personne n'attend : il rentre au radier du navire s'il y a une place ([`Embarquee`]), sinon il tient.
 //!
-//! On n'appelle que ceux que le navire pourra prendre, ceux qui sont en route vers lui comptés. Plein, ses engins attendent,
-//! et une alerte le dit ([`Combles`]). Comme le vol retour d'une file de messages : rien ne quitte la grève sans une place
-//! réservée à l'arrivée.
+//! Qui attend et qui part : [`crate::rembarquement`]. Le navire plein, ses engins attendent, et une alerte le dit
+//! ([`Combles`]). Les mêmes étapes rapportent les stocks laissés à terre ([`super::reprise`]).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
@@ -24,31 +23,29 @@ use beta1_common::catalogue::TypeNavire;
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{Consigne, EtapeNavette};
 
+use super::reprise::{self, Reprise};
 use super::{A_POSTE, GREVE_INTROUVABLE, PERIODE};
+use crate::aeronefs::Aeronef;
+use crate::aeronefs::heliportage::Heliportage;
 use crate::app::{Tick, secondes, ticks_de};
 use crate::catalogue::Catalogue;
 use crate::commandement::Organigramme;
-use crate::logistique::ajouter;
+use crate::logistique::{Depots, ajouter};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navigation::Poste;
 use crate::navigation::postes::postes;
 use crate::navires::{
     Cale, Embarquee, Nage, Navette, Navire, OrdreNavire, PRES_DE_LA_GREVE, Transborde, etrave, houle,
 };
-use crate::passagers::{Charges, Passager, Places, charges, choisir};
+use crate::passagers::{Passager, Places, choisir};
 use crate::quais::{Arret, Arrimage, Quais};
-use crate::sante::Sante;
+use crate::rembarquement::{Attente, AuSol, Moyens, PLUS_PERSONNE};
 use crate::tiles::greve::Greve;
 use crate::tiles::{TileActive, TilesActives};
-use crate::unites::{ABord, Mobile, Ordre, OrdreJoueur, Trajet, Unite};
+use crate::unites::{ABord, OrdreJoueur, Unite};
 
-/// À moins de cela de sa place sur la grève (m), une unité y est : une file de véhicules s'arrête derrière sa tête.
-const RASSEMBLEMENT: f32 = 300.0;
 /// Un engin attend ceux qu'il a appelés ce nombre de fois la durée d'un chargement, au plus.
 const PATIENCE: u64 = 2;
-/// Personne n'attend depuis ce temps (ticks) : le rembarquement est fini. Ceux qui descendent d'un véhicule pour venir
-/// ont le temps de le faire.
-const PLUS_PERSONNE: u64 = secondes(60);
 /// Un engin échoué ailleurs quand il reçoit l'ordre a ce temps pour se dégager (ticks) ; ensuite, échoué, il est à la
 /// grève.
 const SE_DEGAGER: u64 = secondes(15);
@@ -58,9 +55,6 @@ const SE_DEGAGER: u64 = secondes(15);
 pub struct Combles(pub BTreeMap<u32, Pos>);
 
 crate::etat::format::sauver_newtype!(Combles);
-
-/// Une unité au sol, telle qu'un rembarquement la lit.
-type AuSolLue = (&'static Unite, &'static Mobile, &'static Ordre, &'static Trajet, Option<&'static Sante>);
 
 /// Un navire à flot.
 type AFlot = (Entity, &'static Navire, &'static Nage, &'static mut OrdreNavire, &'static mut Cale);
@@ -87,17 +81,11 @@ enum Suite {
 /// La grève et les navires, tels que les engins les voient à cette seconde.
 struct Scene<'a> {
     tick: u64,
-    catalogue: &'a Catalogue,
     organigramme: &'a Organigramme,
     quais: &'a Quais,
-    /// Ceux qui attendent, par navire, rangés par formation ; et s'ils sont à la grève.
-    attendent: BTreeMap<u32, Vec<(Passager, bool)>>,
-    /// Ceux qu'un engin a appelés, par engin, et où ils vont.
-    appeles: BTreeMap<u32, Vec<(Passager, Pos)>>,
-    /// Ce que porte chacun.
-    charges: Charges,
-    /// Engins de chaque navire.
-    engins: BTreeMap<u32, Vec<u32>>,
+    attente: Attente<'a>,
+    /// Où en sont ceux qui reprennent des stocks.
+    reprises: BTreeMap<u32, Reprise>,
 }
 
 /// Un engin et son type, à la place que lui donne sa navette.
@@ -119,31 +107,6 @@ fn retour(ordre: &OrdreNavire) -> Option<Navette> {
 }
 
 impl Scene<'_> {
-    /// Il a du monde à bord.
-    fn charge(&self, numero: u32) -> bool {
-        self.charges.get(&numero).is_some_and(|c| c.0 + c.1 > 0)
-    }
-
-    /// Ce que le navire `numero` peut encore prendre, une fois à bord tous ceux qui vont à lui.
-    fn libres(&self, numero: u32, t: &TypeNavire) -> Places {
-        let charge = |n: &u32| self.charges.get(n).copied().unwrap_or_default();
-        let engins = self.engins.get(&numero).map(Vec::as_slice).unwrap_or_default();
-        let (mut a_pied, mut vehicules) = charge(&numero);
-        for e in engins {
-            let c = charge(e);
-            (a_pied, vehicules) = (a_pied + c.0, vehicules + c.1);
-        }
-        let mut places = Places {
-            a_pied: usize::from(t.passagers).saturating_sub(a_pied),
-            vehicules: usize::from(t.vehicules).saturating_sub(vehicules),
-            masse: u32::MAX,
-        };
-        for (p, _) in engins.iter().filter_map(|e| self.appeles.get(e)).flatten() {
-            places.prendre(p);
-        }
-        places
-    }
-
     /// Ceux que porte un engin bord à bord et qui ont une place à bord du navire `numero` : tous, sauf si d'autres y sont
     /// montés entre-temps, au port.
     fn montent<'a>(
@@ -152,60 +115,60 @@ impl Scene<'_> {
         t: &TypeNavire,
         a_bord: impl Iterator<Item = (&'a Unite, &'a ABord)>,
     ) -> Vec<u32> {
-        let (a_pied, vehicules) = self.charges.get(&numero).copied().unwrap_or_default();
-        let mut places = Places {
-            a_pied: usize::from(t.passagers).saturating_sub(a_pied),
-            vehicules: usize::from(t.vehicules).saturating_sub(vehicules),
-            masse: u32::MAX,
-        };
-        let mut siens: Vec<Passager> = a_bord.map(|(u, _)| self.passager(u, None)).collect();
+        let mut places = self.attente.a_bord_de(numero, t);
+        let mut siens: Vec<Passager> = a_bord.map(|(u, _)| self.attente.passager(u, None)).collect();
         siens.sort_unstable();
         siens.into_iter().filter(|p| places.prendre(p)).map(|p| p.numero).collect()
     }
 
-    /// L'unité `u`, avec ceux qu'elle porte.
-    fn passager(&self, u: &Unite, sante: Option<&Sante>) -> Passager {
-        let dedans = self.charges.get(&u.numero).map_or(0, |c| c.0 as u16);
-        Passager { dedans, ..Passager::de(self.catalogue, u, sante) }
-    }
-
-    /// Personne n'attend cet engin : ceux qui sont trop lourds pour lui en attendent un autre.
+    /// Personne n'attend cet engin : ceux qui sont trop lourds pour lui en attendent un autre. Ou son dépôt est vide.
     fn personne(&self, e: &Engin) -> bool {
-        let attendent = self.attendent.get(&e.x.navire).into_iter().flatten();
-        !attendent.copied().any(|(p, _)| Places::de(e.t).prendre(&p))
+        match self.reprises.get(&e.numero) {
+            Some(r) => !r.reste,
+            None => !self.attente.attendent(e.x.navire).any(|p| Places::de(e.t).prendre(p)),
+        }
     }
 
-    /// Aucun de ceux qui attendent n'a de place à bord du navire `numero`.
-    fn comble(&self, numero: u32, t: &TypeNavire) -> bool {
-        let libres = self.libres(numero, t);
-        let tient = |p: &Passager| {
-            let mut places = libres;
-            places.prendre(p)
-        };
-        let attendent = self.attendent.get(&numero).filter(|v| !v.is_empty());
-        attendent.is_some_and(|v| !v.iter().any(|(p, _)| tient(p)))
+    /// Le navire n'a plus de place pour ceux qui attendent, ou pour les stocks que reprend cet engin.
+    fn comble(&self, e: &Engin, navire: &TypeNavire) -> bool {
+        self.reprises.get(&e.numero).map_or_else(|| self.attente.comble(e.x.navire, navire), |r| r.comble)
+    }
+
+    /// Le navire `numero` n'a plus de place, et on lui en apporte encore.
+    fn plein(&self, numero: u32, t: &TypeNavire) -> bool {
+        self.attente.sert(numero) && self.attente.comble(numero, t)
+            || self.reprises.values().any(|r| r.navire == numero && r.comble && r.reste)
     }
 
     /// Ceux que l'engin prend : des formations dont tous ceux qui attendent sont arrivés.
     fn choisis(&self, e: &Engin, navire: &TypeNavire) -> Vec<u32> {
-        let Some(v) = self.attendent.get(&e.x.navire) else { return Vec::new() };
-        let la = |f: &&[(Passager, bool)]| f.iter().all(|x| x.1);
-        let entieres = v.chunk_by(|a, b| a.0.formation == b.0.formation).filter(la).flatten();
-        let (engin, libres) = (Places::de(e.t), self.libres(e.x.navire, navire));
+        let (engin, libres) = (Places::de(e.t), self.attente.libres(e.x.navire, navire));
         let places = Places {
             a_pied: engin.a_pied.min(libres.a_pied),
             vehicules: engin.vehicules.min(libres.vehicules),
             masse: engin.masse,
         };
-        choisir(&entieres.map(|x| x.0).collect::<Vec<_>>(), places, |f| self.organigramme.sommet(f))
+        choisir(&self.attente.arrives(e.x.navire), places, |f| self.organigramme.sommet(f))
+    }
+
+    /// Un engin qui n'est pas échoué là où on l'envoie : il n'y a peut-être pas de grève.
+    fn echouage(&self, e: &Engin) -> Suite {
+        let perdu = !e.nage.echoue && e.nage.pos.distance(e.poste.greve) > GREVE_INTROUVABLE;
+        if perdu { Suite::Perdu } else { Suite::Rien }
     }
 
     /// Un engin à la grève.
     fn a_terre(&self, e: &Engin, navire: &TypeNavire) -> Suite {
         let depuis = self.tick.saturating_sub(e.x.depuis);
+        if let Some(r) = self.reprises.get(&e.numero) {
+            // Sa charge vient de la logistique ([`reprise::puiser`]).
+            let part = r.charge || !r.reste || r.comble;
+            return if part { Suite::Etape(EtapeNavette::VersNavire) } else { self.echouage(e) };
+        }
         let quai = self.quais.a_quai.get(&e.numero);
-        let part = self.charge(e.numero);
-        if let Some(siens) = self.appeles.get(&e.numero) {
+        let part = self.attente.charge(e.numero);
+        let siens = self.attente.appeles(e.numero);
+        if !siens.is_empty() {
             if depuis >= PATIENCE * ticks_de(e.t.chargement) {
                 return Suite::Laisser { unites: siens.iter().map(|x| x.0.numero).collect(), part };
             }
@@ -219,12 +182,11 @@ impl Scene<'_> {
             let gue = quai.map_or(0, |q| Greve::a_gue(q.centre.distance(etrave(e.nage, e.t))));
             return if depuis >= gue { Suite::Etape(EtapeNavette::VersNavire) } else { Suite::Rien };
         }
-        if self.personne(e) && depuis >= PLUS_PERSONNE || self.comble(e.x.navire, navire) {
+        if self.personne(e) && depuis >= PLUS_PERSONNE || self.comble(e, navire) {
             return Suite::Etape(EtapeNavette::VersNavire);
         }
         if quai.is_none() {
-            let perdu = !e.nage.echoue && e.nage.pos.distance(e.poste.greve) > GREVE_INTROUVABLE;
-            return if perdu { Suite::Perdu } else { Suite::Rien };
+            return self.echouage(e);
         }
         let unites = self.choisis(e, navire);
         if unites.is_empty() { Suite::Rien } else { Suite::Appeler { unites, nouvelles: true } }
@@ -238,7 +200,7 @@ impl Scene<'_> {
         }
         match self.personne(e) {
             true if depuis >= PLUS_PERSONNE => Suite::Finir,
-            false if !retenu && !self.comble(e.x.navire, navire) => Suite::Etape(EtapeNavette::VersPlage),
+            false if !retenu && !self.comble(e, navire) => Suite::Etape(EtapeNavette::VersPlage),
             _ => Suite::Rien,
         }
     }
@@ -249,9 +211,9 @@ impl Scene<'_> {
 #[allow(clippy::too_many_arguments)]
 pub fn mener(
     (tick, catalogue, horloge, meteo): (Res<Tick>, Res<Catalogue>, Res<Horloge>, Res<Meteo>),
-    (organigramme, quais): (Res<Organigramme>, Res<Quais>),
-    (au_sol, a_bord): (Query<AuSolLue>, Query<(&Unite, &ABord)>),
-    embarquees: Query<&Embarquee>,
+    (organigramme, quais, depots): (Res<Organigramme>, Res<Quais>, Depots),
+    (au_sol, a_bord): (Query<AuSol>, Query<(&Unite, &ABord)>),
+    (embarquees, helicos): (Query<&Embarquee>, Query<(&Aeronef, &Heliportage)>),
     mut navires: Query<AFlot>,
     mut combles: ResMut<Combles>,
     (mut ordres, mut transbordes): (MessageWriter<OrdreJoueur>, MessageWriter<Transborde>),
@@ -260,29 +222,28 @@ pub fn mener(
     if !tick.0.is_multiple_of(PERIODE) {
         return;
     }
-    if navires.iter().all(|(_, _, _, o, _)| retour(o).is_none()) {
+    let en_vol = || helicos.iter().filter_map(|(a, h)| Some((h.0.filter(|r| r.retour)?.navire, a.numero)));
+    if navires.iter().all(|(_, _, _, o, _)| retour(o).is_none()) && en_vol().next().is_none() {
         combles.set_if_neq(Combles::default());
         return;
     }
     let postes = postes(&catalogue, navires.iter().map(|(_, n, x, o, _)| (n, x, o)));
     let types: BTreeMap<u32, (&TypeNavire, Pos)> =
         navires.iter().filter_map(|(_, n, x, ..)| Some((n.numero, (catalogue.navire(n.genre)?, x.pos)))).collect();
+    // Les hélicoptères du navire prennent aussi des places à son bord.
+    let mut moyens: Moyens = BTreeMap::new();
+    let engins = navires.iter().filter_map(|(_, n, _, o, _)| {
+        let x = retour(o).filter(Navette::rembarque)?;
+        Some((x.navire, n.numero))
+    });
+    engins.chain(en_vol()).for_each(|(navire, moyen)| moyens.entry(navire).or_default().push(moyen));
     let mut scene = Scene {
         tick: tick.0,
-        catalogue: &catalogue,
         organigramme: &organigramme,
         quais: &quais,
-        attendent: BTreeMap::new(),
-        appeles: BTreeMap::new(),
-        charges: charges(&catalogue, a_bord.iter()),
-        engins: BTreeMap::new(),
+        attente: Attente::relever(&catalogue, moyens, a_bord.iter(), &au_sol),
+        reprises: reprise::relever(&catalogue, &depots, navires.iter().map(|(_, n, _, o, c)| (n, o, c)).collect()),
     };
-    for (_, n, _, o, _) in &navires {
-        if let Some(x) = retour(o) {
-            scene.engins.entry(x.navire).or_default().push(n.numero);
-        }
-    }
-    relever(&mut scene, &au_sol);
     let ciel = Ciel::new(tick.0, &horloge, &meteo);
     let mut radiers: BTreeMap<u32, usize> = BTreeMap::new();
     for e in &embarquees {
@@ -302,7 +263,7 @@ pub fn mener(
             continue;
         };
         let e = Engin { numero, nage: &nage, t, x, poste };
-        let plein = scene.charge(numero) || !cale.stocks.is_empty();
+        let plein = scene.attente.charge(numero) || !cale.stocks.is_empty();
         let retenu = houle::retient(&ciel, t, &nage, ordre);
         let au_poste = nage.pos.distance(poste.bord);
         let degage = tick.0.saturating_sub(x.depuis) >= SE_DEGAGER;
@@ -327,7 +288,8 @@ pub fn mener(
             Suite::Appeler { unites, nouvelles } => {
                 if nouvelles {
                     info!(numero, "rembarquement : {} unités appelées pour le navire {}", unites.len(), x.navire);
-                    scene.appeler(numero, x.navire, &unites);
+                    // Où elles vont ne compte qu'à la seconde suivante, une fois l'ordre reçu.
+                    scene.attente.appeler((numero, x.navire), &unites, nage.pos);
                     *liste[k].3 = vers(EtapeNavette::ATerre);
                 }
                 dire(unites, Consigne::Embarquer { vehicule: numero });
@@ -366,47 +328,8 @@ pub fn mener(
             }
         }
     }
-    let pleins = types.iter().filter(|(n, (t, _))| scene.engins.contains_key(n) && scene.comble(**n, t));
+    let pleins = types.iter().filter(|(n, (t, _))| scene.plein(**n, t));
     combles.set_if_neq(Combles(pleins.map(|(n, (_, p))| (*n, *p)).collect()));
-}
-
-/// Relève ceux qui attendent sur une grève et ceux qui vont à la rampe d'un engin, dans l'ordre de l'organigramme. Une
-/// unité sans chemin, à terre ou en fuite ne retient pas les siens.
-fn relever(scene: &mut Scene, au_sol: &Query<AuSolLue>) {
-    let engins: BTreeSet<u32> = scene.engins.values().flatten().copied().collect();
-    for (u, m, ordre, trajet, sante) in au_sol {
-        let (Ordre::Rembarquer { but, .. } | Ordre::Embarquer { but, .. }) = *ordre else { continue };
-        let vient = sante.is_none_or(|s| s.vitesse > 0.0 && s.debandade.is_none());
-        let sans_chemin = trajet.echec && trajet.pour == Some(but);
-        let p = scene.passager(u, sante);
-        match *ordre {
-            Ordre::Rembarquer { navire, .. } if vient => {
-                let la = m.pos.distance(but) <= RASSEMBLEMENT;
-                if la || !sans_chemin {
-                    scene.attendent.entry(navire).or_default().push((p, la));
-                }
-            }
-            Ordre::Embarquer { vehicule, .. } if engins.contains(&vehicule) => {
-                scene.appeles.entry(vehicule).or_default().push((p, but));
-            }
-            _ => {}
-        }
-    }
-    scene.attendent.values_mut().for_each(|v| v.sort_unstable());
-    scene.appeles.values_mut().for_each(|v| v.sort_unstable_by_key(|x| x.0));
-}
-
-impl Scene<'_> {
-    /// Ces unités n'attendent plus : elles vont à la rampe de l'engin `numero`.
-    fn appeler(&mut self, numero: u32, navire: u32, unites: &[u32]) {
-        let Some(v) = self.attendent.get_mut(&navire) else { return };
-        let (vont, restent) = std::mem::take(v).into_iter().partition(|(p, _)| unites.contains(&p.numero));
-        *v = restent;
-        let vont: Vec<(Passager, bool)> = vont;
-        // Où elles vont ne compte qu'à la seconde suivante, une fois l'ordre reçu.
-        let appeles = self.appeles.entry(numero).or_default();
-        appeles.extend(vont.into_iter().filter_map(|(p, _)| Some((p, self.quais.a_quai.get(&numero)?.centre))));
-    }
 }
 
 /// Annonce aux quais les engins échoués qui viennent chercher du monde (phase Logistique) : on monte à leur rampe, au bord
@@ -422,7 +345,7 @@ pub fn annoncer(
     }
     let greve = Greve { actives: &actives, tiles: &tiles };
     arrets.write_batch(navires.iter().filter_map(|(n, nage, ordre)| {
-        retour(ordre).filter(|x| x.etape == EtapeNavette::ATerre && nage.echoue)?;
+        retour(ordre).filter(|x| x.rembarque() && x.etape == EtapeNavette::ATerre && nage.echoue)?;
         let t = catalogue.navire(n.genre)?;
         let (bord, _) = greve.rivage(etrave(nage, t), nage.cap)?;
         let places = (t.passagers, t.vehicules);

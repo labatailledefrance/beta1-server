@@ -142,7 +142,8 @@ fn d_un_aeronef(
         });
     }
     if let Some(r) = heliportage.0 {
-        let (de, vers) = (Some(cales(r.navire)), Some(Bout::Point(r.zone)));
+        let (navire, zone) = (Some(cales(r.navire)), Some(Bout::Point(r.zone)));
+        let (de, vers) = if r.retour { (zone, navire) } else { (navire, zone) };
         return Occupation::Porte(Trajet { porte: Porte::Debarquement, de, vers, permanent: true });
     }
     match mission.0 {

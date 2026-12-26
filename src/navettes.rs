@@ -15,13 +15,14 @@
 //!    lui, le temps d'y aller à gué, et attend la suite (la marée, ou une place) ; vide, il repart.
 //!
 //! Ce qu'il porte se compte en places, et en masse pour les véhicules ([`Places`]). Dans l'autre sens, le rembarquement
-//! ([`retour`]) passe par les mêmes étapes.
+//! ([`retour`]) et la reprise des stocks laissés à terre ([`reprise`]) passent par les mêmes étapes.
 //!
 //! Comme une file dont le consommateur ne prend que ce qu'il peut traiter : une grève encombrée
 //! retient les engins, qui ne reviennent plus charger. Pour la dégager, on envoie les formations
 //! débarquées dans les terres : celles qui suivent prennent la consigne de leur formation en
 //! touchant terre ([`crate::commandement`]).
 
+pub mod reprise;
 pub mod retour;
 
 use std::collections::{BTreeMap, BTreeSet};
