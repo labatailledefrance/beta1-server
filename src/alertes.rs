@@ -45,6 +45,8 @@
 //! **Plafond bas, mer forte** (A-11) : un aéronef que des nuages trop bas empêchent de frapper, de larguer ou d'observer ;
 //! un aéronef qui ne peut pas apponter, un engin de débarquement qui ne peut rien mettre à terre, par trop de houle.
 //!
+//! **Entretien dû** (bases aériennes) : un aéronef à bout de potentiel, jusqu'à son entretien.
+//!
 //! **Équipage éjecté** (D-04) : l'équipage d'un avion perdu descend en parachute, là où il touchera le sol.
 //!
 //! **Fin de traversée** (G-01) : un navire est au large du territoire où il allait ; [`NOUVELLE`].
@@ -68,10 +70,8 @@ use bevy::prelude::*;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{AlerteVue, C_BLOQUE, Demande, EtatVote, GenreAlerte, MAX_ALERTES};
 
-use crate::aeronefs::Aeronef;
-use crate::aeronefs::Vol;
 use crate::aeronefs::avion::Avion;
-use crate::aeronefs::plafond;
+use crate::aeronefs::{Aeronef, Vol, entretien, plafond};
 use crate::app::{Phase, Tick, ticks_de};
 use crate::catalogue::Catalogue;
 use crate::colonisation::Menaces;
@@ -287,8 +287,8 @@ fn ranger(toutes: &mut Vec<AlerteVue>) {
 /// Un avion et ce qu'il fait de la piste.
 type PisteTenue = (&'static Aeronef, &'static Vol, &'static Avion);
 
-/// Les avions, et ce qui descend sous voile.
-type EnLAir<'w, 's> = (Query<'w, 's, PisteTenue>, Res<'w, PlateformesEnVol>);
+/// Les avions, ce qui descend sous voile, et les aéronefs à entretenir.
+type EnLAir<'w, 's> = (Query<'w, 's, PisteTenue>, Res<'w, PlateformesEnVol>, entretien::Dus<'w, 's>);
 
 /// Ceux que le temps retient : sous des nuages trop bas, par mer trop forte.
 type ParLeTemps<'w, 's> = (plafond::Retenus<'w, 's>, houle::Retenus<'w, 's>);
@@ -298,7 +298,7 @@ fn relever(
     (tick, catalogue, production, ports): (Res<Tick>, Res<Catalogue>, Res<Production>, Res<Ports>),
     (unites, avaries, surprises, flammes): (Query<EtatAlerte>, Res<Avaries>, Res<Surprises>, Res<Flammes>),
     (constructions, detruites, soutien, depots): (Query<&Construction>, Res<Detruites>, Res<Soutien>, Query<&Depot>),
-    ((avions, sous_voile), ordres, arrives, a_court, quais, trains): (
+    ((avions, sous_voile, a_entretenir), ordres, arrives, a_court, quais, trains): (
         EnLAir,
         Query<&Ordre>,
         Arrives,
@@ -324,6 +324,7 @@ fn relever(
     faits.extend(meteo.0.alertes().into_iter().chain(meteo.1.alertes()));
     faits.extend(a_court.alertes());
     faits.extend(sous_voile.equipages().map(|(n, p)| (n, GenreAlerte::EquipageEjecte, p)));
+    faits.extend(a_entretenir.alertes());
     faits.extend(trains.alertes());
     faits.extend(arrives.recents(tick.0, NOUVELLE).map(|(n, p)| (n, GenreAlerte::FinDeTraversee, p)));
     faits.extend(quais.rapatriements(tick.0, NOUVELLE).map(|(n, p)| (n, GenreAlerte::Rapatriement, p)));

@@ -46,3 +46,10 @@ nombre = 20
 id = "eau-20"
 bombe = "eau"
 nombre = 20
+
+# Temps de vol entre deux entretiens (h), pièces, liquides et durée (min) de l'entretien : hypothèses, à régler en tests de
+# jeu (D-06).
+[aeronef.entretien]
+intervalle = 12.0
+cout = { "lubrifiants-et-liquides-techniques" = 40.0, "pieces-detachees" = 150.0 }
+duree = 180.0

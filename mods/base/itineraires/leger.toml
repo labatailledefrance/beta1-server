@@ -7,3 +7,5 @@ vitesses = { autoroute = 110.0, deux_chaussees = 100.0, une_chaussee = 90.0, bre
 # Boue, neige et verglas (A-11) : hypothèses, à régler en tests de jeu (D-06).
 pluie_hors_route = 0.6
 neige_sur_route = 0.5
+# Quatre pneus pour une réparation de fond en comble (SYSTEMES, véhicules) : hypothèse (D-06).
+roulement = { "pneus" = 4.0 }

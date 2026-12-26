@@ -24,3 +24,10 @@ plafond = 200.0
 # télépilote : les tiles dans ce rayon s'activent (m, hypothèse à régler, D-06).
 reconnaissance = 3000.0
 modele = "spyranger"
+
+# Temps de vol entre deux entretiens (h), pièces, liquides et durée (min) de l'entretien : hypothèses, à régler en tests de
+# jeu (D-06).
+[aeronef.entretien]
+intervalle = 10.0
+cout = { "lubrifiants-et-liquides-techniques" = 1.0, "pieces-detachees" = 2.0 }
+duree = 30.0

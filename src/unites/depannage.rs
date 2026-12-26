@@ -1,10 +1,10 @@
 //! Dépannage (SYSTEMES, véhicules) : un dépanneur ramène un véhicule immobilisé à l'atelier de
-//! maintenance, le seul endroit où l'on répare ([`crate::vehicules::atelier`]).
+//! maintenance, ou à la base militaire tenue, les seuls endroits où l'on répare ([`crate::vehicules::atelier`]).
 //!
 //! - L'ordre [`Ordre::Depanner`] ([`suivre`]) : rejoindre le véhicule, l'atteler, rouler jusqu'à
-//!   l'atelier bâti le plus proche, l'y dételer, puis tenir. Une épave ne se répare pas : attelée,
+//!   l'atelier le plus proche, l'y dételer, puis tenir. Une épave ne se répare pas : attelée,
 //!   le dépanneur tient, et un `Rejoindre` l'emmène où l'on veut (une route à dégager). De même
-//!   quand aucun atelier n'est bâti.
+//!   quand il n'y a aucun atelier.
 //! - [`Attelages`] : qui remorque qui. Le véhicule remorqué suit au bout de sa barre ([`tirer`]),
 //!   sans rouler de lui-même : son ordre reste, il le reprendra dételé. Le dépanneur roule moins
 //!   vite, par les seules routes et les seuls ponts qui portent le plus lourd des deux.
@@ -24,8 +24,9 @@ use super::{Gabarit, Mobile, Ordre, OrdreJoueur, Trajet, Unite, praticable, traj
 use crate::app::{DT, Tick, ticks_de};
 use crate::catalogue::{Catalogue, IdUnite};
 use crate::constructions::{Construction, Emprise};
+use crate::lieux::Tenue;
 use crate::tiles::{TileActive, TilesActives};
-use crate::vehicules::{Avaries, Carburant, a_l_arret};
+use crate::vehicules::{Avaries, Carburant, a_l_arret, atelier};
 
 /// Longueur de la barre de remorquage, d'un pare-chocs à l'autre (m).
 const BARRE: f32 = 1.0;
@@ -39,6 +40,8 @@ const ECART_ATELIER: f32 = 2.0;
 /// Écart entre la place d'arrivée à l'atelier et les véhicules déjà là, en plus des
 /// demi-longueurs (m).
 const ECART_VOISINS: f32 = 3.0;
+/// Places autour du centre d'une base, à mi-rayon de son atelier.
+const PLACES_BASE: u16 = 16;
 
 /// Étapes d'un ordre [`Ordre::Depanner`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -158,6 +161,7 @@ struct Scene<'a, 'w, 's> {
     catalogue: &'a Catalogue,
     avaries: &'a Avaries,
     constructions: &'a Query<'w, 's, &'static Construction>,
+    tenue: &'a Tenue<'w>,
     vehicules: &'a Query<'w, 's, Vehicule>,
     actives: &'a TilesActives,
     terrains: &'a Query<'w, 's, &'static TileActive>,
@@ -195,38 +199,60 @@ impl Scene<'_, '_, '_> {
         })
     }
 
-    /// Place d'arrivée du dépanneur `u`, en `de`, à l'atelier bâti le plus proche : autour de lui, sur
-    /// une case praticable, à l'écart des autres constructions et des véhicules déjà là ; `None` :
-    /// aucun atelier.
-    fn place(&self, u: &Unite, de: Pos, g: Gabarit) -> Option<Pos> {
-        let (atelier, _) = self
+    /// On répare en `p` : dans le rayon d'un atelier bâti, ou d'une base tenue.
+    fn a_l_atelier(&self, p: Pos) -> bool {
+        self.ateliers().any(|(c, rayon)| c.pos.distance(p) <= rayon)
+            || atelier::dans_une_base(self.catalogue, self.tenue, p)
+    }
+
+    /// Emprise au sol d'une construction.
+    fn emprise(&self, c: &Construction) -> Option<Emprise> {
+        self.catalogue.construction(c.genre).map(|t| Emprise::de(t, c.pos, c.cap))
+    }
+
+    /// L'atelier le plus proche de `de`, bâti ou dans une base tenue : les places où un véhicule de demi-longueur `demi`
+    /// peut s'y mettre, et celle où il va à défaut.
+    fn abords(&self, de: Pos, demi: f32) -> Option<(Vec<Pos>, Pos)> {
+        let distance = |p: Pos| de.distance(p);
+        let bati = self
             .ateliers()
-            .min_by(|(a, _), (b, _)| de.distance(a.pos).total_cmp(&de.distance(b.pos)).then(a.numero.cmp(&b.numero)))?;
-        let emprise = |c: &Construction| self.catalogue.construction(c.genre).map(|t| Emprise::de(t, c.pos, c.cap));
-        let siege = emprise(atelier)?;
+            .min_by(|(a, _), (b, _)| distance(a.pos).total_cmp(&distance(b.pos)).then(a.numero.cmp(&b.numero)));
+        let base = atelier::bases(self.catalogue, self.tenue)
+            .min_by(|(a, _), (b, _)| distance(*a).total_cmp(&distance(*b)))
+            .filter(|(p, _)| bati.is_none_or(|(c, _)| distance(*p) < distance(c.pos)));
+        if let Some((centre, rayon)) = base {
+            let place = |k: u16| {
+                let (s, c) = (f32::from(k) * std::f32::consts::TAU / f32::from(PLACES_BASE)).sin_cos();
+                centre.offset([c * rayon / 2.0, s * rayon / 2.0])
+            };
+            return Some(((0..PLACES_BASE).map(place).collect(), centre));
+        }
+        let siege = self.emprise(bati?.0)?;
+        let ecart = ECART_ATELIER + demi;
+        Some((siege.places(ecart), siege.place(de, ecart)))
+    }
+
+    /// Place d'arrivée du dépanneur `u`, en `de`, à l'atelier le plus proche : sur une case praticable, à l'écart des
+    /// constructions et des véhicules déjà là ; `None` : aucun atelier.
+    fn place(&self, u: &Unite, de: Pos, g: Gabarit) -> Option<Pos> {
         let demi = g.longueur / 2.0;
-        let pres = |p: Pos| p.distance(atelier.pos) < 100.0;
-        let voisines: Vec<Emprise> = self
-            .constructions
-            .iter()
-            .filter(|c| c.numero != atelier.numero && pres(c.pos))
-            .filter_map(emprise)
-            .collect();
+        let (mut places, defaut) = self.abords(de, demi)?;
+        let pres = |p: Pos| places.iter().any(|x| x.distance(p) < 100.0);
+        let voisines: Vec<Emprise> =
+            self.constructions.iter().filter(|c| pres(c.pos)).filter_map(|c| self.emprise(c)).collect();
         let voisins: Vec<(Pos, f32)> = self
             .vehicules
             .iter()
             .filter(|(v, m, _)| v.numero != u.numero && pres(m.pos))
             .filter_map(|(v, m, _)| Some((m.pos, Gabarit::de(self.catalogue, v.genre)?.longueur / 2.0)))
             .collect();
-        let ecart = ECART_ATELIER + demi;
-        let mut places = siege.places(ecart);
         places.retain(|&p| {
             !voisines.iter().any(|e| e.contient(p, demi))
                 && !voisins.iter().any(|(v, d)| v.distance(p) < d + demi + ECART_VOISINS)
                 && praticable(self.actives, self.terrains, p)
         });
         let proche = places.into_iter().min_by(|a, b| de.distance(*a).total_cmp(&de.distance(*b)));
-        Some(proche.unwrap_or_else(|| siege.place(de, ecart)))
+        Some(proche.unwrap_or(defaut))
     }
 
     /// Suite de l'ordre `o` du dépanneur `u` ; `None` : il continue ce qu'il fait.
@@ -280,7 +306,7 @@ impl Scene<'_, '_, '_> {
             (EtapeDepannage::VersAtelier, Some(_)) if !a_l_arret(m) => None,
             (EtapeDepannage::VersAtelier, Some(b)) => {
                 let remorque = self.vehicules.iter().find(|(v, ..)| v.numero == vehicule).map(|(_, m, _)| m.pos);
-                if remorque.is_some_and(|p| self.ateliers().any(|(c, rayon)| c.pos.distance(p) <= rayon)) {
+                if remorque.is_some_and(|p| self.a_l_atelier(p)) {
                     attelages.0.remove(&u.numero);
                     info!("dépanneur {} : véhicule {vehicule} à l'atelier", u.numero);
                     return Some(Ordre::Tenir);
@@ -294,7 +320,7 @@ impl Scene<'_, '_, '_> {
 /// Fait avancer les ordres `Depanner`, par numéro croissant (phase Decision).
 pub(super) fn suivre(
     (tick, catalogue, avaries): (Res<Tick>, Res<Catalogue>, Res<Avaries>),
-    constructions: Query<&'static Construction>,
+    (constructions, tenue): (Query<&'static Construction>, Tenue),
     (actives, terrains): (Res<TilesActives>, Query<&'static TileActive>),
     vehicules: Query<Vehicule>,
     mut attelages: ResMut<Attelages>,
@@ -310,6 +336,7 @@ pub(super) fn suivre(
         catalogue: &catalogue,
         avaries: &avaries,
         constructions: &constructions,
+        tenue: &tenue,
         vehicules: &vehicules,
         actives: &actives,
         terrains: &terrains,

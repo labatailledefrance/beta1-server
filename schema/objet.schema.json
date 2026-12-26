@@ -568,6 +568,17 @@
             }
           ]
         },
+        "entretien": {
+          "description": "Entretien ; absent : il s'en passe.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Entretien"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "envergure": {
           "description": "Envergure, ou diamètre du rotor (m).",
           "type": "number",
@@ -1203,7 +1214,7 @@
       ]
     },
     "AtelierBati": {
-      "description": "Ce qu'un atelier de maintenance a de plus qu'une autre construction (SYSTEMES, véhicules) : les\nvéhicules endommagés qui se tiennent autour, à l'arrêt, y sont réparés avec les pièces d'un dépôt à\nmoins de `portee_materiaux`.",
+      "description": "Atelier d'une construction, ou d'un type de lieu (SYSTEMES, véhicules) : les véhicules endommagés qui se tiennent\nautour, à l'arrêt, y sont réparés avec les pièces d'un dépôt, à moins de `portee_materiaux` de la construction, ou de\n`rayon` du lieu.",
       "type": "object",
       "properties": {
         "postes": {
@@ -2678,6 +2689,40 @@
         "gabarit"
       ]
     },
+    "Entretien": {
+      "description": "Entretien d'un aéronef (`[aeronef.entretien]`) : après `intervalle` en vol, il ne redécolle que pour rejoindre une base\nou un pont, où il se refait. Hypothèses, à régler en tests de jeu (D-06).",
+      "type": "object",
+      "properties": {
+        "cout": {
+          "description": "Pièces et liquides de l'entretien entier, pris au dépôt : quantité par ressource (identifiant d'un objet\n`ressource`).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "duree": {
+          "description": "Durée de l'entretien entier (min).",
+          "type": "number",
+          "format": "double",
+          "maximum": 10080.0,
+          "minimum": 0.1
+        },
+        "intervalle": {
+          "description": "Temps de vol entre deux entretiens (h).",
+          "type": "number",
+          "format": "double",
+          "maximum": 1000.0,
+          "minimum": 0.1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "intervalle",
+        "cout",
+        "duree"
+      ]
+    },
     "Epaves": {
       "description": "Règles des épaves : des véhicules civils abandonnés le long des routes. La plupart sont au bord et laissent\npasser ; quelques-unes, en travers, coupent la route de tous tant que le génie ne les a pas dégagées.",
       "type": "object",
@@ -3910,6 +3955,15 @@
           "maximum": 1.0,
           "minimum": 0.05
         },
+        "roulement": {
+          "description": "Pneus ou chenilles qu'il faut pour réparer un de ses véhicules de fond en comble, en plus des pièces de son\nblindage : quantité par ressource (identifiant d'un objet `ressource`).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          },
+          "default": {}
+        },
         "vitesses": {
           "description": "Vitesse maximale par nature de route.",
           "$ref": "#/$defs/Vitesses"
@@ -4100,9 +4154,25 @@
             }
           ]
         },
+        "atelier": {
+          "description": "On y répare les véhicules, avec les pièces de ses stocks (SYSTEMES, véhicules). Absent : on ne le peut pas.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AtelierBati"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "categorie": {
           "description": "Catégorie de ses lieux (nom de `beta1_common::lieux::CATEGORIES` : `ports`, `aerien`…).",
           "type": "string"
+        },
+        "entretien": {
+          "description": "On y entretient les aéronefs posés dans son emprise (bases aériennes).",
+          "type": "boolean",
+          "default": false
         },
         "escale": {
           "description": "C'est un port, ou une gare : les navires, ou les trains, y font escale (D-03). Absent : aucun n'y vient.",

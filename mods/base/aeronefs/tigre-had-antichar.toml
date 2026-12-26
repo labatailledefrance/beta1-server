@@ -36,3 +36,10 @@ ouverture = 180.0
 id = "hellfire-8"
 bombe = "hellfire"
 nombre = 8
+
+# Temps de vol entre deux entretiens (h), pièces, liquides et durée (min) de l'entretien : hypothèses, à régler en tests de
+# jeu (D-06).
+[aeronef.entretien]
+intervalle = 8.0
+cout = { "lubrifiants-et-liquides-techniques" = 20.0, "pieces-detachees" = 100.0 }
+duree = 150.0

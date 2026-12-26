@@ -718,6 +718,7 @@ fn positions_de_toutes_les_unites() {
         emplacement: None,
         pont: None,
         munitions: 0,
+        potentiel: 255,
         fret: None,
         charge: None,
     };

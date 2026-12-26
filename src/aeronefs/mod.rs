@@ -48,6 +48,7 @@
 pub mod avion;
 mod axe;
 mod ecopage;
+pub mod entretien;
 mod fret;
 pub mod heliportage;
 pub mod navette;
@@ -81,6 +82,7 @@ use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case};
 use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives, autour};
 use crate::unites::{Deploiement, Feu, OrdreJoueur, ProchaineUnite, ReceptionOrdres, anneau};
 use avion::Avion;
+use entretien::Potentiel;
 pub use fret::{Mission, MissionFret};
 use heliportage::Heliportage;
 use navette::NavetteLargage;
@@ -336,6 +338,7 @@ impl Plugin for AeronefsPlugin {
         app.inscrire_entites::<Aeronef>("aeronefs")
             .inscrire_composant::<Aeronef, Vol>("aeronefs.vol")
             .inscrire_composant::<Aeronef, Reservoir>("aeronefs.reservoir")
+            .inscrire_composant::<Aeronef, Potentiel>("aeronefs.potentiel")
             .inscrire_composant::<Aeronef, Soute>("aeronefs.soute")
             .inscrire_composant::<Aeronef, OrdreVol>("aeronefs.ordre")
             .inscrire_composant::<Aeronef, Emport>("aeronefs.emport")
@@ -380,6 +383,7 @@ impl Plugin for AeronefsPlugin {
             .add_systems(
                 FixedUpdate,
                 (
+                    entretien::retenir,
                     fret::avancer,
                     navette::enchainer,
                     heliportage::enchainer,
@@ -398,7 +402,7 @@ impl Plugin for AeronefsPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (voler, passe::tirer, avion::voler, ravitaillement::remplir)
+                (voler, passe::tirer, avion::voler, ravitaillement::remplir, entretien::user)
                     .chain()
                     .in_set(Phase::Mouvement)
                     .in_set(Vols),
@@ -416,13 +420,14 @@ impl Plugin for AeronefsPlugin {
                     demander_plein,
                     changer_chargement,
                     demander_bombes,
+                    entretien::demander_pieces,
                 )
                     .chain()
                     .in_set(Phase::Logistique)
                     .in_set(SoutesAeronefs)
                     .before(Service),
             )
-            .add_systems(FixedUpdate, recevoir_plein.in_set(Phase::Logistique).after(Service));
+            .add_systems(FixedUpdate, (recevoir_plein, entretien::entretenir).in_set(Phase::Logistique).after(Service));
     }
 }
 
@@ -522,7 +527,7 @@ fn mettre_en_service<'c>(
         MissionFret::default(),
         SurPont::default(),
         (NavetteLargage::default(), Heliportage::default()),
-        Passe::default(),
+        (Passe::default(), Potentiel::default()),
     ));
     if !t.armes.is_empty() {
         e.insert(Feu::new(t.armes.iter().map(|x| x.dotation.coups), vol.cap));

@@ -30,6 +30,7 @@ use super::{
     densite, ecarts, positions,
 };
 use crate::aeronefs::avion::Avion;
+use crate::aeronefs::entretien::Potentiel;
 use crate::aeronefs::heliportage::Heliportage;
 use crate::aeronefs::navette::NavetteLargage;
 use crate::aeronefs::pont::{SurPont, en_haute_mer};
@@ -304,7 +305,12 @@ type VueAeronef = (
     &'static OrdreVol,
     &'static Emport,
     Option<&'static Avion>,
-    (&'static SurPont, (&'static MissionFret, &'static NavetteLargage, &'static Heliportage), Option<&'static Feu>),
+    (
+        &'static SurPont,
+        (&'static MissionFret, &'static NavetteLargage, &'static Heliportage),
+        Option<&'static Feu>,
+        &'static Potentiel,
+    ),
 );
 
 /// Aéronefs et navires à flot ([`VueFlotte`]), avec ce que chaque navire a à bord, colons compris. Un aéronef posé
@@ -412,7 +418,7 @@ fn voir_cales(
 /// Un aéronef tel que le client le voit.
 fn aeronef_vu(
     catalogue: &Catalogue,
-    (a, v, r, s, o, e, avion, (pont, (mission, navette, heliportage), feu)): <VueAeronef as bevy::ecs::query::QueryData>::Item<'_, '_>,
+    (a, v, r, s, o, e, avion, (pont, (mission, navette, heliportage), feu, potentiel)): <VueAeronef as bevy::ecs::query::QueryData>::Item<'_, '_>,
 ) -> AeronefVue {
     let plein = catalogue.aeronef(a.genre).map_or(1.0, |t| t.reservoir);
     let munitions = feu.zip(catalogue.aeronef(a.genre)).and_then(|(f, t)| f.jauge(&t.armes)).unwrap_or(0);
@@ -469,6 +475,7 @@ fn aeronef_vu(
         },
         munitions,
         fret,
+        potentiel: potentiel.octet(catalogue.aeronef(a.genre).and_then(|t| t.entretien.as_ref())),
         charge: catalogue.aeronef(a.genre).and_then(|t| crate::aeronefs::treuil::charge(t, s)).map(|g| g.0),
     }
 }

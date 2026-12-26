@@ -7,3 +7,5 @@ noms = ["base aérienne", "aéronautique navale", "aérodrome militaire"]
 rayon = 3000.0
 garnison = 100
 unites = ["sapeur", "ouvrier"]
+# On y entretient les aéronefs posés, avec les pièces de ses dépôts.
+entretien = true

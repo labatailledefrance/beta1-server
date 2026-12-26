@@ -47,3 +47,10 @@ nombre = 4
 id = "hellfire-4"
 bombe = "hellfire"
 nombre = 4
+
+# Temps de vol entre deux entretiens (h), pièces, liquides et durée (min) de l'entretien : hypothèses, à régler en tests de
+# jeu (D-06).
+[aeronef.entretien]
+intervalle = 24.0
+cout = { "lubrifiants-et-liquides-techniques" = 10.0, "pieces-detachees" = 60.0 }
+duree = 90.0

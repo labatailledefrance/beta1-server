@@ -10,7 +10,7 @@ use beta1_common::catalogue::{
 };
 use beta1_common::lieux::CATEGORIES;
 
-use super::{Arrivages, borne};
+use super::{Arrivages, AtelierBati, borne};
 
 /// Catégorie des gares : on y vient en train, jamais en navire.
 const GARES: &str = "gares";
@@ -61,6 +61,12 @@ pub struct Lieu {
     /// C'est un port, ou une gare : les navires, ou les trains, y font escale (D-03). Absent : aucun n'y vient.
     #[serde(default)]
     pub escale: Option<Escale>,
+    /// On y répare les véhicules, avec les pièces de ses stocks (SYSTEMES, véhicules). Absent : on ne le peut pas.
+    #[serde(default)]
+    pub atelier: Option<AtelierBati>,
+    /// On y entretient les aéronefs posés dans son emprise (bases aériennes).
+    #[serde(default)]
+    pub entretien: bool,
 }
 
 /// Escale d'un port, ou d'une gare : ce qu'un navire peut y faire, mouillé devant, ou un train, arrêté à quai.
@@ -156,6 +162,9 @@ impl Lieu {
             borne("escale.debit", e.debit, 1.0, 10_000.0, erreurs);
             borne("escale.passages", e.passages, 1.0, 1200.0, erreurs);
         }
+        if let Some(a) = &self.atelier {
+            a.verifier(erreurs);
+        }
     }
 
     /// Indice de sa catégorie.
@@ -198,6 +207,8 @@ impl Lieu {
                 passages: x.passages as f32,
                 rail: self.categorie == GARES,
             }),
+            atelier: self.atelier.as_ref().map(AtelierBati::compiler),
+            entretien: self.entretien,
         })
     }
 }

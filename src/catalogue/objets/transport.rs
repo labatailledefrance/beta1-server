@@ -1,6 +1,8 @@
 //! Transport aérien au catalogue : véhicules en soute, parachutistes (D-05), treuil, élingue et héliportage des
 //! hélicoptères, ravitaillement en vol.
 
+use std::collections::BTreeMap;
+
 use beta1_common::catalogue as compile;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -68,6 +70,22 @@ pub struct Ejection {
     /// Vitesse de descente sous voile (m/s).
     #[schemars(range(min = 1.0, max = 30.0))]
     pub descente: f64,
+}
+
+/// Entretien d'un aéronef (`[aeronef.entretien]`) : après `intervalle` en vol, il ne redécolle que pour rejoindre une base
+/// ou un pont, où il se refait. Hypothèses, à régler en tests de jeu (D-06).
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Entretien {
+    /// Temps de vol entre deux entretiens (h).
+    #[schemars(range(min = 0.1, max = 1000.0))]
+    pub intervalle: f64,
+    /// Pièces et liquides de l'entretien entier, pris au dépôt : quantité par ressource (identifiant d'un objet
+    /// `ressource`).
+    pub cout: BTreeMap<String, f64>,
+    /// Durée de l'entretien entier (min).
+    #[schemars(range(min = 0.1, max = 10080.0))]
+    pub duree: f64,
 }
 
 /// Treuil d'un hélicoptère (`[aeronef.treuil]`) : là où il ne peut pas se poser, ou au-dessus d'un bâtiment, on y monte un
@@ -175,6 +193,13 @@ pub(super) fn verifier(a: &Aeronef, erreurs: &mut Vec<String>) {
         borne("ejection.descente", e.descente, 1.0, 30.0, erreurs);
         if a.voilure_fixe.is_none() || !(1..=compile::MAX_EQUIPAGE).contains(&e.equipage.len()) {
             erreurs.push(format!("ejection : un avion, et un équipage de 1 à {}", compile::MAX_EQUIPAGE));
+        }
+    }
+    if let Some(e) = &a.entretien {
+        borne("entretien.intervalle", e.intervalle, 0.1, 1000.0, erreurs);
+        borne("entretien.duree", e.duree, 0.1, 10_080.0, erreurs);
+        if e.cout.is_empty() {
+            erreurs.push("entretien.cout : au moins une ressource".into());
         }
     }
     if let Some(t) = &a.treuil {

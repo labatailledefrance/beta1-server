@@ -716,10 +716,9 @@ fn compiler_unites(
                     .ajouter(&lu.chemin, format!("arme « {nom} » en tourelle : il faut vehicule.vitesse_tourelle > 0"));
                 continue;
             }
-            let vehicule = u
-                .vehicule
-                .as_ref()
-                .map(|v| vehicules::motorisation(objets, v, (ressources, itineraires), &lu.chemin, erreurs));
+            let vehicule = u.vehicule.as_ref().map(|v| {
+                vehicules::motorisation(objets, (v, &u.itineraire), (ressources, itineraires), &lu.chemin, erreurs)
+            });
             if matches!(vehicule, Some(None)) {
                 continue;
             }

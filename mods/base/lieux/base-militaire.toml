@@ -5,3 +5,5 @@ categorie = "militaire"
 rayon = 500.0
 garnison = 10
 unites = ["sapeur", "ouvrier"]
+# Ses mécaniciens réparent les véhicules avec ses pièces, dans son rayon : postes, hypothèse (D-06).
+atelier = { postes = 4, rayon = 500.0 }

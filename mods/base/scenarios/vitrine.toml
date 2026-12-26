@@ -3290,7 +3290,7 @@ zone = "LAMB93"
 x = 105160.0
 y = 6848520.0
 rayon = 300.0
-stocks = { "f-34" = 30000.0, "batteries-et-piles" = 50.0, "aasm-hammer" = 24.0, "aasm-hammer-incendiaire" = 24.0, "gbu" = 24.0, "obus-20" = 2400.0, "obus-30x113" = 9000.0, "roquettes-68" = 440.0, "hellfire" = 32.0, "hot" = 32.0, "f-44" = 5000.0, "cartouche-7-62x51" = 40000.0 }
+stocks = { "f-34" = 30000.0, "batteries-et-piles" = 50.0, "aasm-hammer" = 24.0, "aasm-hammer-incendiaire" = 24.0, "gbu" = 24.0, "obus-20" = 2400.0, "obus-30x113" = 9000.0, "roquettes-68" = 440.0, "hellfire" = 32.0, "hot" = 32.0, "f-44" = 5000.0, "cartouche-7-62x51" = 40000.0, "pieces-detachees" = 4000.0, "lubrifiants-et-liquides-techniques" = 800.0 }
 
 [[scenario.aeronefs]]
 zone = "LAMB93"
@@ -3623,7 +3623,7 @@ y = 6843000.0
 type = "charles-de-gaulle"
 cap = 0.0
 nom = "charles-de-gaulle"
-aviation = { "f-44" = 200000.0, "aasm-hammer" = 24.0, "aasm-hammer-incendiaire" = 24.0, "asmp-a" = 4.0 }
+aviation = { "f-44" = 200000.0, "aasm-hammer" = 24.0, "aasm-hammer-incendiaire" = 24.0, "asmp-a" = 4.0, "pieces-detachees" = 4000.0, "lubrifiants-et-liquides-techniques" = 800.0 }
 
 [[scenario.aeronefs]]
 zone = "LAMB93"

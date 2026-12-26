@@ -78,3 +78,10 @@ intervalle = 25.0
 tuyaux = 2
 # L/min.
 debit = 1100.0
+
+# Temps de vol entre deux entretiens (h), pièces, liquides et durée (min) de l'entretien : hypothèses, à régler en tests de
+# jeu (D-06).
+[aeronef.entretien]
+intervalle = 20.0
+cout = { "lubrifiants-et-liquides-techniques" = 70.0, "pieces-detachees" = 250.0 }
+duree = 200.0

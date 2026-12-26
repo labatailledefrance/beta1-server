@@ -26,6 +26,8 @@
 //!
 //! - **Constructions disparues** ([`batis`]) : leurs matériaux et leur dépôt restent au sol.
 //!
+//! - **Travaux de mécanicien** ([`travail`]) : les pièces d'une réparation ou d'un entretien, prises à mesure.
+//!
 //! - **Conteneurs** ([`conteneurs`]) : des palettes de plusieurs ressources, portées ensemble par
 //!   un camion à bras.
 //!
@@ -57,6 +59,7 @@ pub mod emballage;
 mod lieux;
 pub mod plateformes;
 pub mod traitement;
+pub mod travail;
 
 pub use conteneurs::Conteneur;
 pub use emballage::{Emballe, Parts};

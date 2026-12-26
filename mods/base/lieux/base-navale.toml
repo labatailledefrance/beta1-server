@@ -10,6 +10,9 @@ regiments = ["gtm-519", "gtm-520", "gtm-521"]
 
 # Un navire mouille devant le port, ses embarcations et les chalands du port font la navette. Débit d'un port équipé :
 # hypothèse (D-06).
+# Ses mécaniciens réparent les véhicules avec ses pièces, dans son rayon : postes, hypothèse (D-06).
+atelier = { postes = 4, rayon = 500.0 }
+
 [lieu.escale]
 portee = 3000.0
 debit = 360.0

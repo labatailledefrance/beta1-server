@@ -6,7 +6,8 @@ use std::path::Path;
 
 use beta1_common::catalogue::{ClasseItineraire, IdItineraire, IdRessource, Motorisation, Reparation, TypeRessource};
 
-use super::objets::{Objet, Vehicule};
+use super::objets::{Blindage, Objet, Vehicule};
+use super::scenario::quantites;
 use super::{Erreurs, Lu, id_ressource};
 
 /// Le carburant d'un moteur et celui de secours, de ces noms, écrits dans `chemin` ; `None`, erreurs rapportées, si l'un
@@ -28,11 +29,34 @@ pub(super) fn carburants(
     Some((carburant, Some(secours)))
 }
 
-/// Motorisation du véhicule `v`, écrit dans `chemin` ; `ressources` et `itineraires` : tous les types,
+/// Ce que coûte la réparation d'un véhicule de ce `blindage` et de cette classe d'itinéraire : les pièces du premier, les
+/// pneus ou les chenilles de la seconde.
+fn reparation(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    (blindage, fichier): (&Blindage, &Path),
+    itineraire: &str,
+    ressources: &[TypeRessource],
+    erreurs: &mut Erreurs,
+) -> Reparation {
+    let pieces = &blindage.reparation;
+    let mut cout = quantites((ressources, fichier), &pieces.cout, "reparation.cout", erreurs);
+    // Une classe inconnue est déjà une erreur du type d'unité.
+    if let Some(Lu { objet: Objet::Itineraire(i), chemin }) = objets.get(&("itineraire", itineraire.to_owned())) {
+        for (r, q) in quantites((ressources, chemin), &i.roulement, "roulement", erreurs) {
+            match cout.binary_search_by_key(&r, |x| x.0) {
+                Ok(k) => cout[k].1 += q,
+                Err(k) => cout.insert(k, (r, q)),
+            }
+        }
+    }
+    Reparation { cout, duree: (pieces.duree * 60.0) as f32 }
+}
+
+/// Motorisation du véhicule `v` de la classe `itineraire`, écrit dans `chemin` ; `ressources` et `itineraires` : tous les types,
 /// triés par identifiant. `None`, erreurs rapportées, s'il renvoie à un objet inconnu.
 pub(super) fn motorisation(
     objets: &BTreeMap<(&'static str, String), Lu>,
-    v: &Vehicule,
+    (v, itineraire): (&Vehicule, &str),
     (ressources, itineraires): (&[TypeRessource], &[ClasseItineraire]),
     chemin: &Path,
     erreurs: &mut Erreurs,
@@ -46,12 +70,7 @@ pub(super) fn motorisation(
         erreurs.ajouter(chemin, format!("blindage « {} » : aucun de ce nom", v.blindage));
         return None;
     };
-    let mut cout = Vec::with_capacity(b.reparation.cout.len());
-    // Les identifiants sont triés, donc leurs indices aussi.
-    for (r, &q) in &b.reparation.cout {
-        cout.push((id_ressource(ressources, r, "reparation.cout", fichier, erreurs)?, q as f32));
-    }
-    let reparation = Reparation { cout, duree: (b.reparation.duree * 60.0) as f32 };
+    let reparation = reparation(objets, (b, fichier), itineraire, ressources, erreurs);
     let mut dotation = Vec::with_capacity(v.dotation.len());
     for (r, &q) in &v.dotation {
         dotation.push((id_ressource(ressources, r, "vehicule.dotation", chemin, erreurs)?, q as f32));
