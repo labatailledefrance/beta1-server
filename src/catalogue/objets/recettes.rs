@@ -23,8 +23,8 @@ pub struct Recette {
     /// L'engin qu'il monte, neuf, le plein fait et sans munitions. Absent : aucun.
     #[serde(default)]
     pub engin: Option<EnginNeuf>,
-    /// Durée d'un lot (min) quand le site a juste sa garnison ; deux fois plus de monde va deux fois plus vite,
-    /// pas davantage.
+    /// Durée d'un lot (min) quand le site a juste sa garnison ; une garnison double va deux fois plus vite, pas
+    /// davantage, et les colons qui y travaillent plus vite encore (`plein_emploi` de l'objet `colons`).
     #[schemars(range(min = 0.1, max = 100000.0))]
     pub duree: f64,
 }

@@ -53,6 +53,7 @@ pub mod controle;
 pub mod corps;
 pub mod determinisme;
 pub mod dissuasion;
+pub mod emplois;
 pub mod energie;
 pub mod etat;
 pub mod explosions;

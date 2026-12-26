@@ -39,7 +39,7 @@
 //!   (matériel médical, puis un temps de guérison). Grave : inapte, portée par ses camarades,
 //!   elle **meurt** si elle n'est pas opérée à temps dans un **hôpital** : un hôpital de
 //!   campagne bâti (construction) ou un hôpital fixe (lieu « hopitaux ») en service ([`Courant`]), qui n'a de lits que
-//!   pour ses soignants présents.
+//!   pour ses soignants présents : infirmiers, et colons du métier qui y travaillent ([`crate::emplois`]).
 //!   Une opération prend un lit, des médicaments et du matériel médical (au dépôt à portée
 //!   de l'hôpital), puis la convalescence ; un **amputé** est réaffecté à un poste de son
 //!   métier ([`beta1_common::catalogue::TypeUnite::reaffectation`]), sinon il devient
@@ -86,6 +86,7 @@ use crate::aeronefs::Aeronef;
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
+use crate::emplois::Emplois;
 use crate::energie::Courant;
 use crate::etat::Inscrire;
 use crate::logistique::{Demande, Demandeur, Livraison, Service};
@@ -96,7 +97,7 @@ use crate::trains::{Roulage, Train};
 use crate::unites::{ABord, Dedans, EtapeCorps, Feu, Mobile, Ordre, Unite};
 use crate::zombies::presence::Presence;
 use piles::{A_CHANGER, Optiques, Prises};
-use soins::{Bord, Endroit, Operation, Patient, hopitaux, operations, soigner};
+use soins::{Bord, Endroit, Operation, Patient, embaucher, hopitaux, operations, soigner};
 
 /// Période de la mise à jour des jauges (ticks) : 1 s.
 pub const PERIODE: u64 = crate::app::secondes(1);
@@ -525,6 +526,7 @@ impl Plugin for SantePlugin {
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
             .add_systems(FixedUpdate, abris::loger.in_set(Phase::Perception))
             .add_systems(FixedUpdate, inscrire.in_set(Phase::Logistique).before(demander))
+            .add_systems(FixedUpdate, embaucher.in_set(Phase::Logistique).before(crate::production::DemandesDesSites))
             .add_systems(
                 FixedUpdate,
                 demander
@@ -630,7 +632,7 @@ fn demander(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     (meteo, horloge): (Res<Meteo>, Res<Horloge>),
-    courant: Courant,
+    (courant, emplois): (Courant, Res<Emplois>),
     constructions: Query<&Construction>,
     (registre, loges): (Res<Registre>, Res<abris::Loges>),
     personnes: Query<(&Unite, &Mobile, &Sante, Has<Dedans>)>,
@@ -648,7 +650,7 @@ fn demander(
     if grave || a_bord.grave(du_creneau) {
         let infirmiers = registre.infirmiers.values().filter_map(|&e| personnes.get(e).ok());
         let soignants: Vec<Pos> = infirmiers.filter(|(.., s, _)| s.peut_travailler()).map(|(_, m, ..)| m.pos).collect();
-        let mut ouverts = hopitaux(&catalogue, &r, &courant, &soignants, &constructions);
+        let mut ouverts = hopitaux(&catalogue, &r, (&courant, &emplois), &soignants, &constructions);
         ouverts.extend(a_bord.hopitaux(&catalogue));
         let au_sol = personnes.iter().map(|(u, m, s, _)| (u.numero, Endroit::Sol(m.pos), s.blessure));
         affectations.0 = operations(&ouverts, au_sol.chain(a_bord.blesses()), creneau_du_tick);

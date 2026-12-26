@@ -277,6 +277,19 @@
       ]
     },
     {
+      "description": "Métier d'un colon (A-15, A-18) : la part de ceux qui l'ont.",
+      "type": "object",
+      "properties": {
+        "metier": {
+          "$ref": "#/$defs/Metier"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "metier"
+      ]
+    },
+    {
       "description": "Océan : les passages où se croisent les routes maritimes, et les portes des territoires (G-01).",
       "type": "object",
       "properties": {
@@ -2689,6 +2702,28 @@
         "gabarit"
       ]
     },
+    "Emploi": {
+      "description": "Emplois d'un lieu (`[lieu.emploi]`) : les colons des environs y travaillent d'eux-mêmes.",
+      "type": "object",
+      "properties": {
+        "metier": {
+          "description": "Le métier qu'il demande (identifiant d'un objet `metier`).",
+          "type": "string"
+        },
+        "postes": {
+          "description": "Colons qu'il peut faire travailler.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 10000,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "postes",
+        "metier"
+      ]
+    },
     "EnginNeuf": {
       "description": "L'engin que monte une recette (`[recette.engin]`) : un véhicule, un aéronef ou un navire, un seul des trois.",
       "type": "object",
@@ -4229,6 +4264,17 @@
           "description": "Catégorie de ses lieux (nom de `beta1_common::lieux::CATEGORIES` : `ports`, `aerien`…).",
           "type": "string"
         },
+        "emploi": {
+          "description": "Emplois qu'il offre aux colons des environs, quand il sert (A-15). Absent : aucun.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Emploi"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "entretien": {
           "description": "On y entretient les aéronefs posés dans son emprise (bases aériennes).",
           "type": "boolean",
@@ -4456,6 +4502,23 @@
         "passage",
         "amont",
         "ouvrages"
+      ]
+    },
+    "Metier": {
+      "description": "Métier : ce qu'un colon sait faire en plus de donner un coup de main. Chacun en a un, ou aucun ; les parts de tous\nles métiers font 1 au plus.",
+      "type": "object",
+      "properties": {
+        "part": {
+          "description": "Part des colons qui l'ont.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.001
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "part"
       ]
     },
     "Mobilier": {
@@ -5257,6 +5320,13 @@
           "maximum": 5.0,
           "minimum": 1.0
         },
+        "embauche": {
+          "description": "Distance où l'on va travailler, de chez soi au lieu (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 5000.0,
+          "minimum": 100.0
+        },
         "entassement": {
           "description": "Colons par place, au plus, dans un logement où se serrent ceux qui n'ont nulle part ailleurs où aller.",
           "type": "number",
@@ -5270,6 +5340,20 @@
           "format": "double",
           "maximum": 10.0,
           "minimum": 0.1
+        },
+        "novice": {
+          "description": "Ce que fait au travail qui n'est pas du métier, en part de ce que fait un colon qui en est.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "plein_emploi": {
+          "description": "Allure qu'un site gagne quand des gens du métier tiennent tous ses postes, en parts de celle que donne juste sa garnison.",
+          "type": "number",
+          "format": "double",
+          "maximum": 100.0,
+          "minimum": 0.0
         },
         "preavis": {
           "description": "Une poche alerte quand son stock ne dure plus que cela (s).",
@@ -5334,7 +5418,10 @@
         "preavis",
         "entassement",
         "risque_entassement",
-        "alerte_malades"
+        "alerte_malades",
+        "embauche",
+        "novice",
+        "plein_emploi"
       ]
     },
     "ParametresSante": {
@@ -6832,7 +6919,7 @@
       "type": "object",
       "properties": {
         "duree": {
-          "description": "Durée d'un lot (min) quand le site a juste sa garnison ; deux fois plus de monde va deux fois plus vite,\npas davantage.",
+          "description": "Durée d'un lot (min) quand le site a juste sa garnison ; une garnison double va deux fois plus vite, pas\ndavantage, et les colons qui y travaillent plus vite encore (`plein_emploi` de l'objet `colons`).",
           "type": "number",
           "format": "double",
           "maximum": 100000.0,

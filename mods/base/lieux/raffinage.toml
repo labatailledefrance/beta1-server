@@ -17,6 +17,11 @@ garnison = 10
 unites = ["sapeur", "ouvrier"]
 recettes = ["raffinage"]
 
+# Colons des environs qui y travaillent : hypothèse.
+[lieu.emploi]
+postes = 300
+metier = "chimiste"
+
 [lieu.groupes]
 ressource = "gazole-routier"
 par_heure = 600.0

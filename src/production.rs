@@ -6,7 +6,8 @@
 //!   aux dépôts de l'emprise à mesure qu'il avance, et rend ses produits d'un coup au dépôt du site. Une matière
 //!   qui manque l'arrête ; rien de ce qui est fait n'est perdu.
 //! - Son **personnel** est sa garnison : juste ce qu'il faut, il va à l'allure de la recette ; jusqu'au double,
-//!   d'autant plus vite, comme un chantier.
+//!   d'autant plus vite, comme un chantier. S'y ajoutent les colons des environs qui y travaillent
+//!   ([`crate::emplois`]) : sans eux il tourne, avec eux il tourne bien plus vite.
 //! - Un lot peut monter un **engin neuf**, véhicule, aéronef ou navire. Fini, il attend dans l'usine que sa garnison ait
 //!   de quoi lui donner un équipage, en plus de celle que le lieu exige ; puis l'usine le propose ([`EnginAPlacer`]) au
 //!   domaine qui le mettra en service, à chaque période, jusqu'à ce qu'il ait trouvé où ([`EnginPlace`]) : le lot est
@@ -27,6 +28,7 @@ use beta1_common::protocol::{Consigne, EtatProduction, MAX_GARNISONS, Production
 
 use crate::app::{Phase, Tick, secondes, ticks_de};
 use crate::catalogue::Catalogue;
+use crate::emplois::{Embauche, Emplois};
 use crate::energie::{Courant, MiseEnMarche};
 use crate::etat::Inscrire;
 use crate::etat::format::Sauver;
@@ -38,7 +40,7 @@ use crate::unites::{OrdreJoueur, ReceptionOrdres};
 const PERIODE: u64 = secondes(10);
 /// Part d'un lot qui vaut le tout : les livraisons s'arrondissent.
 const PRESQUE: f32 = 0.999;
-/// Allure au plus d'un site, en parts de celle que donne juste sa garnison.
+/// Allure au plus que sa garnison donne à un site, en parts de celle qu'elle lui donne juste au complet.
 const ALLURE_MAX: f32 = 2.0;
 
 /// Un site qui a une production choisie.
@@ -56,6 +58,8 @@ struct Site {
     propose: bool,
     /// Tick où le dernier engin est sorti.
     sorti: Option<u64>,
+    /// Colons qui y travaillent, et ceux d'entre eux qui sont du métier.
+    ouvriers: [u32; 2],
 }
 
 /// Un engin fini, à mettre en service près de son usine (du tick où il est proposé au suivant).
@@ -97,7 +101,7 @@ impl Sauver for EtatProduction {
 }
 
 crate::etat::format::sauver_struct!(EnginAPlacer { lieu, pos, recette });
-crate::etat::format::sauver_struct!(Site { recette, recus, lots, etat, propose, sorti });
+crate::etat::format::sauver_struct!(Site { recette, recus, lots, etat, propose, sorti, ouvriers });
 
 impl Site {
     /// Il entame un lot de `recette`.
@@ -109,6 +113,7 @@ impl Site {
             etat: EtatProduction::SansGarnison,
             propose: false,
             sorti: None,
+            ouvriers: [0; 2],
         }
     }
 
@@ -156,7 +161,9 @@ impl Production {
     pub fn vue(&self, lieux: &Lieux) -> Vec<ProductionVue> {
         let vue = |(&k, s): (&u32, &Site)| {
             let ((categorie, rang), avancement) = (lieux.rang(k)?, (s.avancement() * 255.0) as u8);
-            Some(ProductionVue { categorie, rang, recette: s.recette, etat: s.etat, avancement, lots: s.lots })
+            let [ouvriers, qualifies] = s.ouvriers;
+            let (recette, etat, lots) = (s.recette, s.etat, s.lots);
+            Some(ProductionVue { categorie, rang, recette, etat, avancement, lots, ouvriers, qualifies })
         };
         self.sites.iter().filter_map(vue).take(MAX_GARNISONS).collect()
     }
@@ -274,19 +281,23 @@ fn choisir(
     }
 }
 
-/// Allure d'un site, d'après ceux qui y sont : 1 avec juste sa garnison, ou en outre-mer.
-fn allure(tenue: &Tenue, k: u32) -> f32 {
-    match tenue.lieux.exigee(k) {
+/// Allure d'un site, d'après ceux qui y sont : 1 avec juste sa garnison, ou en outre-mer ; plus ce que font les colons
+/// qui y travaillent.
+fn allure(tenue: &Tenue, emplois: &Emplois, k: u32) -> f32 {
+    let garnison = match tenue.lieux.exigee(k) {
         0 => 1.0,
         n => (f32::from(tenue.garnison(k)) / f32::from(n)).min(ALLURE_MAX),
-    }
+    };
+    garnison + emplois.0.get(&k).map_or(0.0, |e| e.allure)
 }
 
-/// Les sites en service demandent aux dépôts de leur emprise de quoi avancer d'une période.
+/// Les sites en service demandent aux dépôts de leur emprise de quoi avancer d'une période, et des bras ; un engin fini
+/// qui attend sa place n'en a pas l'usage.
 fn demander(
     (tick, catalogue, production): (Res<Tick>, Res<Catalogue>, Res<Production>),
-    courant: Courant,
+    (courant, emplois): (Courant, Res<Emplois>),
     mut demandes: MessageWriter<Demande>,
+    mut embauches: MessageWriter<Embauche>,
 ) {
     if !tick.0.is_multiple_of(PERIODE) {
         return;
@@ -295,7 +306,10 @@ fn demander(
     for (&k, s) in production.sites.iter().filter(|(k, _)| courant.en_service(**k)) {
         let (Some(pos), Some(genre)) = (lieux.position(k), lieux.genre(&catalogue, k)) else { continue };
         let Some(r) = catalogue.recette(IdRecette(s.recette)) else { continue };
-        let cible = s.cible(r, allure(&courant.tenue, k));
+        if !s.propose {
+            embauches.write(Embauche { lieu: k, novices: true });
+        }
+        let cible = s.cible(r, allure(&courant.tenue, &emplois, k));
         for (&(ressource, q), recu) in r.intrants.iter().zip(&s.recus) {
             let (demandeur, quantite) = (Demandeur::Usine(k), q * (cible - recu));
             demandes.write(Demande { demandeur, pos, ressource, secours: None, quantite, portee: genre.rayon });
@@ -339,7 +353,7 @@ fn sortir(
 /// Ce que les dépôts ont donné au même tick : les lots avancent, et finis, se déposent.
 fn produire(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
-    courant: Courant,
+    (courant, emplois): (Courant, Res<Emplois>),
     mut livraisons: MessageReader<Livraison>,
     mut production: ResMut<Production>,
     mut depots: MessageWriter<StocksDeLieu>,
@@ -361,10 +375,11 @@ fn produire(
             (_, false) => EtatProduction::SansCourant,
             _ => EtatProduction::Marche,
         };
+        s.ouvriers = emplois.0.get(&k).map_or([0; 2], |e| [e.ouvriers, e.qualifies]);
         let Some(r) = catalogue.recette(IdRecette(s.recette)).filter(|_| s.etat == EtatProduction::Marche) else {
             continue;
         };
-        let cible = s.cible(r, allure(&courant.tenue, k));
+        let cible = s.cible(r, allure(&courant.tenue, &emplois, k));
         for (&(ressource, q), part) in r.intrants.iter().zip(&mut s.recus) {
             let recu = recus.get(&(k, ressource.0)).copied().unwrap_or(0.0);
             // Rien n'est venu de ce qu'il fallait : le premier qui manque se dit.

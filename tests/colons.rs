@@ -88,6 +88,7 @@ fn placer(a: &mut App) {
         redemarrage: None,
         groupes: None,
         recettes: vec![],
+        emploi: None,
         arrivages: None,
         ..t.clone()
     };

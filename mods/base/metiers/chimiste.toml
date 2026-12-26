@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Chimiste : raffinage, explosifs et poudres. Part des colons (A-15) : hypothèse, à régler en tests
+# de jeu (D-06).
+[metier]
+part = 0.04

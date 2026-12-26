@@ -249,6 +249,9 @@ mod tests {
             entassement: 1.0,
             risque_entassement: 0.0,
             alerte_malades: 1.0,
+            embauche: 1.0,
+            novice: 1.0,
+            plein_emploi: 0.0,
         };
         (r, c)
     }

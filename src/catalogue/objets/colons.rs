@@ -34,6 +34,12 @@ parametres! {
         risque_entassement: [0.0, 10.0],
         /// Part de malades parmi les colons d'une commune à laquelle une alerte le dit.
         alerte_malades: [0.001, 1.0],
+        /// Distance où l'on va travailler, de chez soi au lieu (m).
+        embauche: [100.0, 5000.0],
+        /// Ce que fait au travail qui n'est pas du métier, en part de ce que fait un colon qui en est.
+        novice: [0.0, 1.0],
+        /// Allure qu'un site gagne quand des gens du métier tiennent tous ses postes, en parts de celle que donne juste sa garnison.
+        plein_emploi: [0.0, 100.0],
     }
 }
 
@@ -66,6 +72,9 @@ impl Colons {
             entassement: p.entassement as f32,
             risque_entassement: p.risque_entassement as f32,
             alerte_malades: p.alerte_malades as f32,
+            embauche: p.embauche as f32,
+            novice: p.novice as f32,
+            plein_emploi: p.plein_emploi as f32,
         }
     }
 }

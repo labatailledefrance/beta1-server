@@ -1,13 +1,14 @@
 //! Types de lieux (LOCATIONS) : compile les objets `lieu`, qui renvoient aux unités, aux régiments, aux
-//! ressources et aux recettes de la production (A-09), les objets `recette`, compilés ici aussi.
+//! ressources, aux recettes de la production (A-09) et aux métiers des colons (A-15) : les objets `recette` et `metier`,
+//! compilés ici aussi.
 
 use std::collections::BTreeMap;
 
 use std::path::Path;
 
 use beta1_common::catalogue::{
-    Engin, EnginNeuf, IdAeronef, IdNavire, IdRecette, IdUnite, Recette, Regiment, TypeAeronef, TypeLieu, TypeNavire,
-    TypeRessource, TypeUnite,
+    Engin, EnginNeuf, IdAeronef, IdMetier, IdNavire, IdRecette, IdUnite, Metier, Recette, Regiment, TypeAeronef,
+    TypeLieu, TypeNavire, TypeRessource, TypeUnite,
 };
 
 use super::objets::{self, Objet, Renvois};
@@ -67,16 +68,37 @@ fn recettes(
     v
 }
 
-/// Les recettes et les types de lieux, par identifiant croissant. Une formation qui s'instruit demande un camp
+/// Les métiers, par identifiant croissant : ensemble, ils ne dépassent pas le nombre des colons.
+fn metiers(objets: &BTreeMap<(&'static str, String), Lu>, erreurs: &mut Erreurs) -> Vec<Metier> {
+    let mut v: Vec<Metier> = Vec::new();
+    for ((_, id), lu) in objets {
+        let Objet::Metier(m) = &lu.objet else { continue };
+        v.push(Metier { id: id.clone(), part: m.part as f32 });
+        if v.iter().map(|m| m.part).sum::<f32>() > 1.0 {
+            erreurs.ajouter(&lu.chemin, "part : les métiers dépassent ensemble le nombre des colons");
+        }
+    }
+    v
+}
+
+/// Ce que donnent les objets de la production et des lieux.
+pub(super) struct Lieux {
+    pub(super) recettes: Vec<Recette>,
+    pub(super) metiers: Vec<Metier>,
+    pub(super) types: Vec<TypeLieu>,
+}
+
+/// Les recettes, les métiers et les types de lieux, par identifiant croissant. Une formation qui s'instruit demande un camp
 /// d'entraînement.
 pub(super) fn compiler(
     objets: &BTreeMap<(&'static str, String), Lu>,
     (regiments, ressources): (&[Regiment], &[TypeRessource]),
     engins: Engins<'_>,
     erreurs: &mut Erreurs,
-) -> (Vec<Recette>, Vec<TypeLieu>) {
+) -> Lieux {
     let unites = engins.0;
     let recettes = recettes(objets, ressources, engins, erreurs);
+    let metiers = metiers(objets, erreurs);
     let mut types: Vec<TypeLieu> = Vec::new();
     for ((_, id), lu) in objets {
         let Objet::Lieu(l) = &lu.objet else { continue };
@@ -97,6 +119,13 @@ pub(super) fn compiler(
         }
         faites.sort_unstable();
         faites.dedup();
+        let metier = l.emploi.as_ref().and_then(|e| {
+            let k = metiers.binary_search_by(|m| m.id.as_str().cmp(&e.metier)).ok();
+            if k.is_none() {
+                erreurs.ajouter(&lu.chemin, format!("emploi.metier : aucun métier « {} »", e.metier));
+            }
+            k.map(|k| IdMetier(k as u16))
+        });
         let arrivages = l.arrivages.as_ref().map(|a| &a.stocks);
         let ou = (ressources, lu.chemin.as_path());
         let arrivages = arrivages.map(|x| quantites(ou, x, "arrivages.stocks", erreurs)).unwrap_or_default();
@@ -109,6 +138,7 @@ pub(super) fn compiler(
             redemarrage: carburant(l.redemarrage.as_ref().map(|x| &x.ressource), "redemarrage.ressource"),
             groupes: carburant(l.groupes.as_ref().map(|x| &x.ressource), "groupes.ressource"),
             recettes: faites,
+            metier,
             arrivages,
         };
         let Some(t) = l.compiler(id, renvois) else { continue };
@@ -124,5 +154,5 @@ pub(super) fn compiler(
             erreurs.ajouter(&lu.chemin, "instruction : aucun type de lieu n'est un camp d'entraînement");
         }
     }
-    (recettes, types)
+    Lieux { recettes, metiers, types }
 }

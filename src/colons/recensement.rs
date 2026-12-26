@@ -26,6 +26,8 @@ pub struct Colonie {
     pub colons: u32,
     /// Malades parmi eux, soignés ou non.
     pub malades: u32,
+    /// Ceux qui ont un travail.
+    pub travaillent: u32,
     /// Ce qui les rend malades, corps et froid à part.
     pub hygiene: Hygiene,
     /// Devant la porte d'un logement où quelqu'un est malade ; sinon, d'un logement.
@@ -41,7 +43,7 @@ pub struct Recensement {
     pub eaux_usees: BTreeMap<TileId, BTreeMap<u8, u32>>,
 }
 
-crate::etat::format::sauver_struct!(Colonie { colons, malades, hygiene, ou });
+crate::etat::format::sauver_struct!(Colonie { colons, malades, travaillent, hygiene, ou });
 crate::etat::format::sauver_struct!(Recensement { communes, eaux_usees });
 
 impl Recensement {
@@ -71,13 +73,14 @@ pub(super) fn relever(
     for (t, h) in colonies.tiles() {
         for (_, f) in h.habites() {
             let ou = f.devant(t);
-            let neuve = Colonie { colons: 0, malades: 0, hygiene: Hygiene::default(), ou };
+            let neuve = Colonie { colons: 0, malades: 0, travaillent: 0, hygiene: Hygiene::default(), ou };
             let c = r.communes.entry(f.commune).or_insert(neuve);
             if c.malades == 0 && f.malades > 0 {
                 c.ou = ou;
             }
             c.colons += f.presents;
             c.malades += f.malades;
+            c.travaillent += f.travaillent;
             c.hygiene = c.hygiene.avec(f.hygiene);
             if !courant.eau(f.commune)
                 && let Some(k) = hectare(f.porte)
@@ -98,7 +101,8 @@ mod tests {
     #[test]
     fn les_communes_malades_et_les_rues_sans_egout() {
         let ou = |x: f32| Pos { tile: T, local: [x, 0.0] };
-        let colonie = |colons, malades, x| Colonie { colons, malades, hygiene: Hygiene::default(), ou: ou(x) };
+        let colonie =
+            |colons, malades, x| Colonie { colons, malades, travaillent: 0, hygiene: Hygiene::default(), ou: ou(x) };
         let r = Recensement {
             communes: BTreeMap::from([(1, colonie(100, 9, 0.0)), (2, colonie(100, 10, 5.0)), (3, colonie(4, 0, 9.0))]),
             eaux_usees: BTreeMap::from([(T, BTreeMap::from([(55, 40)]))]),
