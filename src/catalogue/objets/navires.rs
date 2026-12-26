@@ -55,6 +55,11 @@ pub struct Navire {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 100000000.0))]
     pub charge: f64,
+    /// Hauteur des vagues (m) au-delà de laquelle un engin de débarquement ne s'échoue plus, et rien n'apponte plus sur ce
+    /// navire (A-11) ; 0 (par défaut) : la mer ne le gêne pas.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 20.0))]
+    pub mer: f64,
     /// Pont d'envol : des hélicoptères s'y posent et s'y ravitaillent.
     #[serde(default)]
     pub pont: Option<PontEnvol>,
@@ -140,6 +145,10 @@ impl Navire {
         borne("portee_bruit", self.portee_bruit, 0.0, 50000.0, erreurs);
         borne("chargement", self.chargement, 0.0, 7200.0, erreurs);
         borne("charge", self.charge, 0.0, 100_000_000.0, erreurs);
+        borne("mer", self.mer, 0.0, 20.0, erreurs);
+        if self.mer > 0.0 && !self.embarcation && self.pont.is_none() {
+            erreurs.push("mer : pour un engin de débarquement (embarcation = true) ou un pont d'envol".into());
+        }
         if !self.embarcation && self.chargement > 0.0 {
             erreurs.push("chargement : pour un engin de débarquement seulement (embarcation = true)".into());
         }

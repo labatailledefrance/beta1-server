@@ -5,7 +5,8 @@
 //! hélicoptère sur un navire qui en a un devient [`super::OrdreVol::Apponter`] : il réserve le
 //! premier spot libre ([`SurPont`]), y vole, descend en le suivant et s'y pose. Posé, il garde
 //! sa place à bord : [`suivre`] le déplace avec le navire, après celui-ci. Sans spot libre, il
-//! attend en vol stationnaire à côté du navire qu'il s'en libère un.
+//! attend en vol stationnaire à côté du navire qu'il s'en libère un ; de même, à moins d'être à sa réserve de carburant,
+//! quand la mer est trop forte pour ce pont ([`Pont::agite`], A-11).
 //!
 //! Un navire qui traverse la haute mer (G-01) n'est plus dans les tiles : ce qui est posé sur son pont non plus
 //! ([`en_haute_mer`]). Un aéronef n'y décolle pas ; en vol, il n'a plus de pont où rentrer.
@@ -22,6 +23,7 @@ use beta1_common::protocol::PhaseVol;
 
 use super::{Aeronef, OrdreVol, Vol};
 use crate::catalogue::Catalogue;
+use crate::meteo::Ciel;
 use crate::navires::{Nage, Navire};
 
 /// Distance à son spot sous laquelle un hélicoptère en vol descend s'y poser (m).
@@ -59,9 +61,16 @@ pub struct Pont {
     pub spots: Vec<Pos>,
     /// Largeur du navire (m).
     largeur: f32,
+    /// Hauteur des vagues au-delà de laquelle rien n'y apponte (m) ; 0 : la mer ne le gêne pas.
+    mer: f32,
 }
 
 impl Pont {
+    /// La mer est trop forte pour qu'on s'y pose.
+    pub fn agite(&self, ciel: &Ciel) -> bool {
+        ciel.meteo(self.centre).mer_forte(self.mer)
+    }
+
     /// Premier spot libre du navire `navire` ; `pris` : les places occupées ou réservées.
     pub fn libre(&self, navire: u32, pris: &BTreeSet<Appontage>) -> Option<Appontage> {
         (0..self.spots.len() as u8).map(|spot| Appontage { navire, spot }).find(|a| !pris.contains(a))
@@ -84,7 +93,8 @@ pub fn ponts<'a>(catalogue: &Catalogue, navires: impl Iterator<Item = (&'a Navir
             let p = t.pont.as_ref()?;
             let (c, s) = (x.cap.cos(), x.cap.sin());
             let spots = p.spots.iter().map(|&[a, g]| x.pos.offset([c * a - s * g, s * a + c * g])).collect();
-            Some((n.numero, Pont { centre: x.pos, cap: x.cap, hauteur: p.hauteur, spots, largeur: t.largeur }))
+            let (hauteur, largeur, mer) = (p.hauteur, t.largeur, t.mer);
+            Some((n.numero, Pont { centre: x.pos, cap: x.cap, hauteur, spots, largeur, mer }))
         })
         .collect()
 }
@@ -138,6 +148,7 @@ mod tests {
             hauteur: 15.6,
             spots: vec![centre.offset([-80.0, 8.0]), centre.offset([70.0, 8.0])],
             largeur: 32.0,
+            mer: 0.0,
         };
         let mut pris = BTreeSet::new();
         let a = p.libre(4, &pris).unwrap();

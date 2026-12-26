@@ -44,10 +44,11 @@ use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::{self, RefPiste};
-use beta1_common::protocol::{Largage as Quoi, PhaseVol};
+use beta1_common::protocol::{Largage as Quoi, Patrouille, PhaseVol};
 
 use super::axe::{self, ALIGNE, ATTEINT, Frappe, Largue, VISEE, scalaire};
 use super::pistes::{EtatPiste, Pistes};
+use super::plafond;
 use super::pont::{self, Appontage, SurPont};
 use super::saut::{self, Sauteurs};
 use super::soute::Soute;
@@ -59,7 +60,7 @@ use crate::frappes::Largage;
 use crate::incendies::Incendies;
 use crate::largages::{PlateformeLarguee, Saute};
 use crate::lieux::Tenue;
-use crate::meteo::{Horloge, Meteo};
+use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navires::{Nage, Navire};
 use crate::tiles::{ActiverTile, Terrains, autour};
 
@@ -399,6 +400,68 @@ fn tiles_voulues<'a>(avions: impl Iterator<Item = (&'a Vol, &'a Avion, OrdreVol,
     voulues
 }
 
+/// Ce qu'il reste à un avion pour suivre son ordre.
+struct Reste {
+    /// Il est à sa réserve de carburant.
+    reserve: bool,
+    /// Plus rien à tirer, ni d'eau à écoper.
+    vide: bool,
+    /// Plus rien à larguer.
+    largue: bool,
+}
+
+/// Pourquoi un avion laisse là son ordre `o` et rentre, sans ordre à valider : sans emplacement libre, il bloquera sa piste.
+fn fini(o: &OrdreVol, v: &Vol, reste: Reste) -> Option<&'static str> {
+    match o {
+        OrdreVol::Patrouiller { .. } | OrdreVol::Frapper { .. } | OrdreVol::Larguer { .. }
+            if v.en_l_air() && reste.reserve =>
+        {
+            Some("réserve de carburant")
+        }
+        OrdreVol::Frapper { .. } if v.phase != PhaseVol::Pose && reste.vide => Some("bombes larguées"),
+        OrdreVol::Larguer { .. } if v.phase != PhaseVol::Pose && reste.largue => Some("largage fini"),
+        _ => None,
+    }
+}
+
+/// Vitesse voulue de `de` vers `cible` : [`vers`] ralentit près du but, un avion non.
+fn sans_ralentir(de: Pos, cible: Pos, vitesse: f32) -> [f32; 2] {
+    let v = vers(de, cible, vitesse);
+    let n = v[0].hypot(v[1]);
+    if n > 1e-3 && n < vitesse { [v[0] / n * vitesse, v[1] / n * vitesse] } else { v }
+}
+
+/// Rayon du cercle d'attente d'un avion (m).
+fn rayon_attente(t: &TypeAeronef, f: &VoilureFixe) -> f32 {
+    (t.vitesse / f.virage * 1.5).max(RAYON_ATTENTE)
+}
+
+/// Un avion posé du type `t` a-t-il de quoi faire ce que lui dit `o` ? `charge` : ses bombes, et ce qu'il a à larguer.
+fn a_faire(o: &OrdreVol, t: &TypeAeronef, charge: (u16, u16)) -> bool {
+    match o {
+        OrdreVol::Patrouiller { .. } => true,
+        // Celui qui écope part vide : il fera son plein en route.
+        OrdreVol::Frapper { .. } => charge.0 > 0 || t.ecopage.is_some(),
+        OrdreVol::Larguer { .. } => charge.1 > 0,
+        // Un avion embarqué posé à terre décolle pour rejoindre son porte-avions.
+        OrdreVol::Apponter { .. } => t.voilure_fixe.as_ref().is_some_and(|f| f.embarque),
+        OrdreVol::Poser { .. } | OrdreVol::Tenir | OrdreVol::Debarquer => false,
+    }
+}
+
+/// Point que vise, à `vitesse`, un avion qui suit le circuit `circuit` depuis `depart` : un peu en avant de lui.
+fn sur_circuit(v: &mut Vol, circuit: Patrouille, depart: f32, vitesse: f32) -> Pos {
+    if v.circuit != Some((circuit, depart)) {
+        v.circuit = Some((circuit, depart));
+        v.avance = depart;
+    }
+    let visee = VISEE / circuit.longueur();
+    if v.pos.distance(circuit.point(v.avance + visee)) < VISEE * 1.2 {
+        v.avance += vitesse * DT / circuit.longueur();
+    }
+    circuit.point(v.avance + visee)
+}
+
 /// Décisions des avions (phase Decision, après le contrôle des pistes).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn decider(
@@ -423,7 +486,7 @@ pub fn decider(
     (incendies, sauteurs): (Res<Incendies>, Res<Sauteurs>),
     mut activer: MessageWriter<ActiverTile>,
 ) {
-    let heure = horloge.heure(tick.0);
+    let ciel = Ciel::new(tick.0, &horloge, &meteo);
     let emplacements = emplacements(constructions.iter(), &catalogue);
     let ponts = pont::ponts(&catalogue, navires.iter());
     let mut liste: Vec<_> = avions.iter_mut().collect();
@@ -442,7 +505,13 @@ pub fn decider(
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
         let Some(f) = &t.voilure_fixe else { continue };
         if f.embarque
-            && porte_avions(a.numero, vol, avion, reservoir.0, emport, ordre, sur_pont, t, f, &ponts, &mut spots_pris)
+            && porte_avions(
+                (&ciel, &catalogue),
+                (a, t, f),
+                (vol, avion, ordre, sur_pont),
+                (reservoir.0, emport),
+                (&ponts, &mut spots_pris),
+            )
         {
             continue;
         }
@@ -450,32 +519,12 @@ pub fn decider(
         let (mut v, mut av, mut o) = (**vol, **avion, **ordre);
         v.vitesse = [0.0; 2];
         v.vz = 0.0;
-        // Réserve : la patrouille ou la frappe s'arrête, il rentre (sans ordre à valider :
-        // sans emplacement libre, il bloquera sa piste).
         let en_l_air = v.en_l_air();
-        if en_l_air
-            && matches!(o, OrdreVol::Patrouiller { .. } | OrdreVol::Frapper { .. } | OrdreVol::Larguer { .. })
-            && reservoir.0 <= t.reservoir * RESERVE
-        {
-            info!("avion {} : réserve de carburant, il rentre", a.numero);
-            o = rentrer(&mut av);
-        }
-        // Frappe finie : il rentre, sauf s'il va écoper.
-        if let OrdreVol::Frapper { .. } = o
-            && emport.nombre == 0
-            && v.phase != PhaseVol::Pose
-            && !ecopage::reprend(tick.0, t, av.frappe.as_ref(), &incendies)
-        {
-            info!("avion {} : bombes larguées, il rentre", a.numero);
-            av.frappe = None;
-            o = rentrer(&mut av);
-        }
-        // Largage fini : il rentre.
-        if let OrdreVol::Larguer { .. } = o
-            && a_larguer == 0
-            && v.phase != PhaseVol::Pose
-        {
-            info!("avion {} : largage fini, il rentre", a.numero);
+        // Vide, il peut encore aller écoper.
+        let vide = emport.nombre == 0 && !ecopage::reprend(tick.0, t, av.frappe.as_ref(), &incendies);
+        let reste = Reste { reserve: reservoir.0 <= t.reservoir * RESERVE, vide, largue: a_larguer == 0 };
+        if let Some(raison) = fini(&o, &v, reste) {
+            info!("avion {} : {raison}, il rentre", a.numero);
             av.frappe = None;
             o = rentrer(&mut av);
         }
@@ -483,6 +532,8 @@ pub fn decider(
             info!("avion {} : panne sèche", a.numero);
             v.phase = PhaseVol::Panne;
         }
+        // Les nuages lui cachent le sol : posé, il garde son ordre ; en vol, il attend à l'entrée de l'axe.
+        let attend = plafond::attend(&ciel, &catalogue, (a, t), &o, emport);
         // Ordre de se poser : accepté une fois, s'il reste un emplacement libre sur la piste.
         let mut attend_les_tiles = false;
         if let OrdreVol::Poser { but } = o
@@ -502,19 +553,12 @@ pub fn decider(
         }
         match v.phase {
             PhaseVol::Pose => {
-                let veut_voler = match o {
-                    OrdreVol::Poser { but } => va_se_poser(&av, v.pos, but, &emplacements),
-                    OrdreVol::Patrouiller { .. } => reservoir.0 > t.reservoir * RESERVE,
-                    // Celui qui écope part vide : il fera son plein en route.
-                    OrdreVol::Frapper { .. } => {
-                        (emport.nombre > 0 || t.ecopage.is_some()) && reservoir.0 > t.reservoir * RESERVE
-                    }
-                    OrdreVol::Larguer { .. } => a_larguer > 0 && reservoir.0 > t.reservoir * RESERVE,
-                    // Un avion embarqué posé à terre décolle pour rejoindre son porte-avions.
-                    OrdreVol::Apponter { .. } => f.embarque && reservoir.0 > t.reservoir * RESERVE,
-                    OrdreVol::Tenir | OrdreVol::Debarquer => false,
-                } && reservoir.0 > 0.0;
-                if !veut_voler && !attend_les_tiles && o != OrdreVol::Debarquer {
+                let veut_voler = !attend
+                    && match o {
+                        OrdreVol::Poser { but } => reservoir.0 > 0.0 && va_se_poser(&av, v.pos, but, &emplacements),
+                        _ => reservoir.0 > t.reservoir * RESERVE && a_faire(&o, t, (emport.nombre, a_larguer)),
+                    };
+                if !veut_voler && !attend && !attend_les_tiles && o != OrdreVol::Debarquer {
                     o = OrdreVol::Tenir;
                 }
                 au_sol(
@@ -528,7 +572,7 @@ pub fn decider(
                     &emplacements,
                     &mut pris,
                     |r| pistes.pour(r, f.roulage),
-                    |p| meteo.au_point(p, heure).vent_ms(),
+                    |p| ciel.meteo(p).vent_ms(),
                     &mut activer,
                 );
             }
@@ -550,20 +594,17 @@ pub fn decider(
                 let (cible, vitesse, hauteur) = match o {
                     OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Apponter { .. } => {
                         let centre = *av.attente.get_or_insert(v.pos);
-                        let r = (t.vitesse / f.virage * 1.5).max(RAYON_ATTENTE);
-                        (cercle(centre, v.pos, r), t.vitesse, t.hauteur_croisiere)
+                        (cercle(centre, v.pos, rayon_attente(t, f)), t.vitesse, t.hauteur_croisiere)
                     }
                     OrdreVol::Patrouiller { circuit, depart } => {
-                        if v.circuit != Some((circuit, depart)) {
-                            v.circuit = Some((circuit, depart));
-                            v.avance = depart;
+                        (sur_circuit(&mut v, circuit, depart, t.vitesse), t.vitesse, t.hauteur_croisiere)
+                    }
+                    OrdreVol::Frapper { de, .. } | OrdreVol::Larguer { de, .. } if attend => {
+                        // Il reprendra son axe à l'entrée.
+                        if let Some(fr) = &mut av.frappe {
+                            fr.sur_axe = false;
                         }
-                        let pas = t.vitesse * DT / circuit.longueur();
-                        let visee = VISEE / circuit.longueur();
-                        if v.pos.distance(circuit.point(v.avance + visee)) < VISEE * 1.2 {
-                            v.avance += pas;
-                        }
-                        (circuit.point(v.avance + visee), t.vitesse, t.hauteur_croisiere)
+                        (cercle(de, v.pos, rayon_attente(t, f)), t.vitesse, t.hauteur_croisiere)
                     }
                     OrdreVol::Frapper { de, a: fin } | OrdreVol::Larguer { de, a: fin, .. } => {
                         let fret = matches!(o, OrdreVol::Larguer { .. });
@@ -579,7 +620,7 @@ pub fn decider(
                         // Ordre pas encore accepté (tiles à lire) : il va vers le point.
                         None => (but, t.vitesse, t.hauteur_croisiere),
                         Some((_, r)) => {
-                            let vent = meteo.au_point(but, heure).vent_ms();
+                            let vent = ciel.meteo(but).vent_ms();
                             preparer_approche(a.numero, &mut av, (but, r), pistes.pour(r, f.roulage), vent, tick.0);
                             match av.approche {
                                 None => {
@@ -595,12 +636,7 @@ pub fn decider(
                         }
                     },
                 };
-                v.vitesse = vers(v.pos, cible, vitesse);
-                let n = v.vitesse[0].hypot(v.vitesse[1]);
-                if n > 1e-3 && n < vitesse {
-                    // `vers` ralentit près du but : un avion ne ralentit pas.
-                    v.vitesse = [v.vitesse[0] / n * vitesse, v.vitesse[1] / n * vitesse];
-                }
+                v.vitesse = sans_ralentir(v.pos, cible, vitesse);
                 v.vz = ((hauteur - v.hauteur) / DT).clamp(-t.vitesse_verticale, t.vitesse_verticale);
                 if matches!(v.phase, PhaseVol::Montee | PhaseVol::Croisiere) {
                     v.phase = if v.hauteur < hauteur - 1.0 { PhaseVol::Montee } else { PhaseVol::Croisiere };
@@ -623,21 +659,17 @@ pub fn decider(
 /// posé sur le pont, il est **catapulté** dès qu'un ordre le fait voler (en l'air dans l'axe du
 /// navire, à sa vitesse minimale) ; en vol vers le pont (ordre `Apponter`), il réserve un spot,
 /// gagne un point dans l'axe derrière le navire, puis descend en finale et se pose aux brins
-/// d'arrêt. Rend vrai s'il a décidé de ce tick, faux s'il suit la règle des pistes.
-#[allow(clippy::too_many_arguments)]
+/// d'arrêt ; tant que la mer est trop forte, il n'en réserve pas, sauf à sa réserve de carburant (A-11). Rend vrai s'il a
+/// décidé de ce tick, faux s'il suit la règle des pistes.
+#[allow(clippy::type_complexity)]
 fn porte_avions(
-    numero: u32,
-    vol: &mut Mut<Vol>,
-    avion: &mut Mut<Avion>,
-    reservoir: f32,
-    emport: &Emport,
-    ordre: &mut Mut<OrdreVol>,
-    sur_pont: &mut Mut<SurPont>,
-    t: &TypeAeronef,
-    f: &VoilureFixe,
-    ponts: &BTreeMap<u32, pont::Pont>,
-    spots_pris: &mut BTreeSet<Appontage>,
+    (ciel, catalogue): (&Ciel, &Catalogue),
+    (a, t, f): (&Aeronef, &TypeAeronef, &VoilureFixe),
+    (vol, avion, ordre, sur_pont): (&mut Mut<Vol>, &mut Mut<Avion>, &mut Mut<OrdreVol>, &mut Mut<SurPont>),
+    (reservoir, emport): (f32, &Emport),
+    (ponts, spots_pris): (&BTreeMap<u32, pont::Pont>, &mut BTreeSet<Appontage>),
 ) -> bool {
+    let numero = a.numero;
     let (mut v, mut av, mut o, mut sp) = (**vol, **avion, **ordre, **sur_pont);
     let en_l_air = v.en_l_air();
     // À sec en l'air : la règle commune (panne sèche).
@@ -648,7 +680,9 @@ fn porte_avions(
         // Posé sur le pont.
         (PhaseVol::Pose, Some(place)) => {
             av.porte_avions = Some(place.navire);
+            let attend = plafond::attend(ciel, catalogue, (a, t), &o, emport);
             let veut_voler = match o {
+                _ if attend => false,
                 OrdreVol::Patrouiller { .. } | OrdreVol::Poser { .. } => reservoir > t.reservoir * RESERVE,
                 OrdreVol::Frapper { .. } => emport.nombre > 0 && reservoir > t.reservoir * RESERVE,
                 OrdreVol::Apponter { navire } => navire != place.navire && reservoir > t.reservoir * RESERVE,
@@ -666,6 +700,8 @@ fn porte_avions(
                     sp.0 = None;
                     info!("avion {numero} catapulté du navire {}", place.navire);
                 }
+                // Les nuages lui cachent le sol : il garde son ordre.
+                Some(_) if attend => {}
                 // Sans rien pour voler, ou en haute mer avec son navire (G-01).
                 _ => o = OrdreVol::Tenir,
             }
@@ -685,7 +721,8 @@ fn porte_avions(
                 if let Some(x) = sp.0 {
                     spots_pris.remove(&x);
                 }
-                sp.0 = p.libre(navire, spots_pris);
+                let peut = reservoir <= t.reservoir * RESERVE || !p.agite(ciel);
+                sp.0 = p.libre(navire, spots_pris).filter(|_| peut);
                 if let Some(x) = sp.0 {
                     spots_pris.insert(x);
                 }
@@ -731,11 +768,7 @@ fn porte_avions(
                 o = OrdreVol::Tenir;
                 info!("avion {numero} posé sur le pont du navire {navire}");
             } else {
-                v.vitesse = vers(v.pos, cible, vitesse);
-                let n = v.vitesse[0].hypot(v.vitesse[1]);
-                if n > 1e-3 && n < vitesse {
-                    v.vitesse = [v.vitesse[0] / n * vitesse, v.vitesse[1] / n * vitesse];
-                }
+                v.vitesse = sans_ralentir(v.pos, cible, vitesse);
                 v.vz = ((hauteur - v.hauteur) / DT).clamp(-t.vitesse_verticale, t.vitesse_verticale);
                 v.phase = if v.hauteur > hauteur + 1.0 { PhaseVol::Descente } else { PhaseVol::Croisiere };
             }

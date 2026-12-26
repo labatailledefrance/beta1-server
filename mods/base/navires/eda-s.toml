@@ -17,6 +17,8 @@ embarcation = true
 # Dix minutes bord à bord d'un navire ; stocks : sa charge nominale.
 chargement = 600.0
 charge = 65000.0
+# Vagues (m) au-delà desquelles il ne s'échoue plus (A-11) : hypothèse.
+mer = 2.0
 portee_bruit = 1500.0
 modele = "eda-s"
 

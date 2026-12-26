@@ -19,6 +19,8 @@ reservoir = 450.0
 consommation = 30.0
 debit_plein = 100.0
 portee_bruit = 0.0
+# Plafond (m) qu'il lui faut pour voir le sol (A-11) : ses caméras ne percent pas les nuages (hypothèse).
+plafond = 1500.0
 # Désignation laser (D-02) : il rend précises les frappes à cette distance (m).
 guidage = 10000.0
 # En vol, les tiles dans ce rayon s'activent (m, hypothèse).

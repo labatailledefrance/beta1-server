@@ -21,6 +21,8 @@ consommation = 950.0
 # Carburant, et eau au sol.
 debit_plein = 1000.0
 portee_bruit = 5000.0
+# Plafond (m) qu'il lui faut pour larguer au-dessus du relief (A-11) : hypothèse.
+plafond = 300.0
 modele = "canadair-cl415"
 
 [aeronef.voilure_fixe]

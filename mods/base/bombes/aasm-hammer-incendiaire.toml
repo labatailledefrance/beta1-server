@@ -10,6 +10,8 @@ vitesse = 250.0
 # Comme l'AASM Hammer : avec un JTAC, puis sans.
 precision = 10.0
 ecart_sans_guidage = 25.0
+# GPS et inertie : elle passe au travers des nuages (A-11).
+tous_temps = true
 
 # Sa charge (G-05) : explosive réduite, de quoi disperser l'incendiaire, qui allume la végétation
 # sur 60 m.

@@ -38,6 +38,7 @@ use crate::catalogue::{Catalogue, IdBombe};
 use crate::etat::Inscrire;
 use crate::incendies::eau::Arrosage;
 use crate::lumieres::{Eclaire, FuseeOuverte, Ouvrir};
+use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::sante::Sante;
 use crate::tiles::{ActiverTile, PERIODE_DEMANDE};
 use crate::unites::{Mobile, ProchaineUnite, Unite};
@@ -147,9 +148,12 @@ impl Plugin for FrappesPlugin {
     }
 }
 
-/// Ceux qui guident les frappes : JTAC au sol, aéronefs en vol.
+/// Ceux qui guident les frappes : JTAC au sol, aéronefs en vol, si les nuages ne leur cachent pas le point visé (A-11).
 #[derive(SystemParam)]
 struct Guides<'w, 's> {
+    tick: Res<'w, Tick>,
+    horloge: Res<'w, Horloge>,
+    meteo: Res<'w, Meteo>,
     jtac: Query<'w, 's, (&'static Unite, &'static Mobile, Option<&'static Sante>)>,
     aeronefs: Query<'w, 's, (&'static Aeronef, &'static Vol)>,
 }
@@ -160,10 +164,12 @@ impl Guides<'_, '_> {
         let a_portee = |guidage: f32, pos: Pos| guidage > 0.0 && pos.distance(vise) <= guidage;
         self.jtac.iter().any(|(u, m, sante)| {
             catalogue.unite(u.genre).is_some_and(|t| a_portee(t.guidage, m.pos)) && sante.is_none_or(Sante::peut_tirer)
-        }) || self
-            .aeronefs
-            .iter()
-            .any(|(a, v)| v.en_l_air() && catalogue.aeronef(a.genre).is_some_and(|t| a_portee(t.guidage, v.pos)))
+        }) || {
+            let ciel = Ciel::new(self.tick.0, &self.horloge, &self.meteo).meteo(vise);
+            self.aeronefs.iter().filter(|(_, v)| v.en_l_air()).any(|(a, v)| {
+                catalogue.aeronef(a.genre).is_some_and(|t| a_portee(t.guidage, v.pos) && !ciel.sol_cache(t.plafond))
+            })
+        }
     }
 }
 

@@ -12,6 +12,8 @@ vitesse = 250.0
 # sans JTAC, des coordonnées moins sûres.
 precision = 10.0
 ecart_sans_guidage = 25.0
+# GPS et inertie : elle passe au travers des nuages (A-11).
+tous_temps = true
 
 # Sa charge (G-05). Corps de Mk 82 : environ 90 kg de Tritonal, une centaine de kilos
 # d'équivalent TNT.

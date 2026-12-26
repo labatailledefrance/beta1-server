@@ -18,6 +18,8 @@ reservoir = 25500.0
 consommation = 2600.0
 debit_plein = 1200.0
 portee_bruit = 8000.0
+# Plafond (m) qu'il lui faut pour larguer (A-11) : hypothèse.
+plafond = 300.0
 modele = "c-130j"
 
 [aeronef.voilure_fixe]

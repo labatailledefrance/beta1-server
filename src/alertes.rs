@@ -42,6 +42,9 @@
 //!
 //! **Groupe à sec** (G-04) : un groupe électrogène bâti n'a plus de carburant, et une installation compte sur lui.
 //!
+//! **Plafond bas, mer forte** (A-11) : un aéronef que des nuages trop bas empêchent de frapper, de larguer ou d'observer ;
+//! un aéronef qui ne peut pas apponter, un engin de débarquement qui ne peut rien mettre à terre, par trop de houle.
+//!
 //! **Fin de traversée** (G-01) : un navire est au large du territoire où il allait ; [`NOUVELLE`].
 //!
 //! **Train arrêté** (D-03) : il attend, faute de conducteur, de courant ou de voie, ou un souffle l'a immobilisé.
@@ -66,6 +69,7 @@ use beta1_common::protocol::{AlerteVue, C_BLOQUE, Demande, EtatVote, GenreAlerte
 use crate::aeronefs::Aeronef;
 use crate::aeronefs::Vol;
 use crate::aeronefs::avion::Avion;
+use crate::aeronefs::plafond;
 use crate::app::{Phase, Tick, ticks_de};
 use crate::catalogue::Catalogue;
 use crate::colonisation::Menaces;
@@ -76,6 +80,7 @@ use crate::dissuasion::Votes;
 use crate::energie::Courant;
 use crate::explosions::Nucleaires;
 use crate::logistique::Depot;
+use crate::navires::houle;
 use crate::navires::soutes::ACourt;
 use crate::navires::traversee::Arrives;
 use crate::poches::Poches;
@@ -279,6 +284,9 @@ fn ranger(toutes: &mut Vec<AlerteVue>) {
 /// Un avion et ce qu'il fait de la piste.
 type PisteTenue = (&'static Aeronef, &'static Vol, &'static Avion);
 
+/// Ceux que le temps retient : sous des nuages trop bas, par mer trop forte.
+type ParLeTemps<'w, 's> = (plafond::Retenus<'w, 's>, houle::Retenus<'w, 's>);
+
 /// Relève les alertes, une fois par seconde.
 fn relever(
     (tick, catalogue, production, ports): (Res<Tick>, Res<Catalogue>, Res<Production>, Res<Ports>),
@@ -293,7 +301,7 @@ fn relever(
         Arretes,
     ),
     (colonies, menaces, poches, sorties, courant): (Res<Colonies>, Res<Menaces>, Res<Poches>, Res<Sorties>, Courant),
-    (votes, nucleaires, ponts, routes): (Res<Votes>, Res<Nucleaires>, Res<Ponts>, Res<Routes>),
+    (votes, nucleaires, ponts, routes, meteo): (Res<Votes>, Res<Nucleaires>, Res<Ponts>, Res<Routes>, ParLeTemps),
     mut alertes: ResMut<Alertes>,
 ) {
     if !tick.0.is_multiple_of(PERIODE) {
@@ -307,6 +315,7 @@ fn relever(
     faits.extend(liste.iter().flat_map(|x| d_une_unite(&catalogue, &avaries, x)));
     let bloques = avions.iter().filter(|(_, _, av)| av.bloque);
     faits.extend(bloques.map(|(a, v, _)| (a.numero, GenreAlerte::PisteBloquee, v.pos)));
+    faits.extend(meteo.0.alertes().into_iter().chain(meteo.1.alertes()));
     faits.extend(a_court.alertes());
     faits.extend(trains.alertes());
     faits.extend(arrives.recents(tick.0, NOUVELLE).map(|(n, p)| (n, GenreAlerte::FinDeTraversee, p)));

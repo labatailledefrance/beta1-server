@@ -13,7 +13,7 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::index::{NationalIndex, TileInfo};
 use beta1_common::lieux::{CATEGORIES, Lieu, Lieux};
 use beta1_common::marees::{Constantes, Marees, onde_par_nom};
-use beta1_common::meteo::{Grille, Prevision};
+use beta1_common::meteo::{Grille, Mer, Prevision};
 use beta1_common::protocol::{GenreAlerte, MeteoLocale};
 use beta1_common::tile::codes::{OCC_SEA, OCC_WATER, USAGE_RESIDENTIEL};
 use beta1_common::tile::relief::{self, NONE, Nodes};
@@ -536,12 +536,17 @@ pub fn alertes(a: &bevy::prelude::App) -> Vec<(u32, GenreAlerte)> {
     a.world().resource::<Alertes>().liste.iter().map(|x| (x.unite, x.genre)).collect()
 }
 
-/// Prévision uniforme sur la Bretagne.
+/// Prévision uniforme sur la Bretagne ; s'il y a des vagues, la mer est partout.
 pub fn meteo(a: &mut bevy::prelude::App, m: MeteoLocale) {
     let depart = a.world().resource::<Horloge>().depart;
     let g = Grille { sud: 46_000, ouest: -7_000, pas: 500, lignes: 8, colonnes: 12 };
     let mut pr = Prevision::new(depart - 3_600_000, 6 * 3_600_000, 4, vec![g]).unwrap();
     pr.valeurs.iter_mut().for_each(|v| *v = m);
+    if m.vagues > 0 {
+        let mut mer = Mer::new(g, 6 * 3_600_000, 4).unwrap();
+        mer.hauteurs.fill(m.vagues);
+        pr.mers.push(mer);
+    }
     a.world_mut().resource_mut::<Meteo>().prevision = Some(Arc::new(pr));
 }
 

@@ -17,6 +17,8 @@ reservoir = 545.0
 consommation = 190.0
 debit_plein = 200.0
 portee_bruit = 1500.0
+# Plafond (m) qu'il lui faut pour voir le sol (A-11) : il vole bas (hypothèse).
+plafond = 60.0
 # Son rôle : repérer les hordes. En vol, les tiles dans ce rayon s'activent (m, hypothèse).
 reconnaissance = 2000.0
 modele = "gazelle-hot"

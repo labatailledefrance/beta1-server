@@ -48,6 +48,7 @@ pub(super) fn compiler(
                 spots: p.spots.iter().map(|x| [x[0] as f32, x[1] as f32]).collect(),
                 avions: p.avions,
             }),
+            mer: n.mer as f32,
             propulsion,
             canon: n.canon.as_ref().and_then(|c| canon(c, armes, &lu.chemin, erreurs)),
             ravitailleur: n

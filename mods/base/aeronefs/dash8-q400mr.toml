@@ -20,6 +20,8 @@ consommation = 1300.0
 # Carburant, et eau ou retardant au sol.
 debit_plein = 1500.0
 portee_bruit = 6000.0
+# Plafond (m) qu'il lui faut pour larguer au-dessus du relief (A-11) : hypothèse.
+plafond = 300.0
 modele = "dash8-q400mr"
 
 [aeronef.voilure_fixe]

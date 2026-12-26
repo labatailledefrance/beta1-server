@@ -1,5 +1,5 @@
 //! Hélicoptères armés (D-02) : passe de tir le long d'un axe, sans le survoler, repli au dépôt quand il n'a plus rien à
-//! tirer, réarmement ; frappes guidées par un aéronef en vol ; déterminisme.
+//! tirer, réarmement ; frappes guidées par un aéronef en vol ; ce que des nuages bas empêchent ; déterminisme.
 
 mod commun;
 
@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, PhaseVol};
+use beta1_common::protocol::{Consigne, GenreAlerte, MeteoLocale, PhaseVol};
 use beta1_server::aeronefs::{Aeronef, Emport, OrdreVol, Vol};
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::Catalogue;
@@ -21,6 +21,9 @@ const TIGRE: u32 = 0;
 const T: TileId = TileId { ix: 146, iy: 6837 };
 /// Tile frappée, à 3 km à l'est du dépôt.
 const CIBLE: TileId = TileId { ix: 149, iy: 6837 };
+
+/// Nuages à 40 m du sol : trop bas pour lui.
+const NUAGES: MeteoLocale = MeteoLocale { plafond: 2, ..MeteoLocale::CALME };
 
 /// Trente roquettes de rechange.
 const RECHANGE: &str = ", \"roquettes-68\" = 30.0";
@@ -158,6 +161,35 @@ fn un_aeronef_en_vol_guide_les_bombes_des_autres() {
     jusqu_a(&mut a, 1000, |a| tigre(a).0.phase == PhaseVol::Croisiere);
     let avec = ecart(&mut a);
     assert!(sans > 20.0 && avec < 5.0, "{sans} m sans guidage, {avec} m avec");
+    // Des nuages lui cachent le point visé : il ne désigne plus rien.
+    jusqu_a(&mut a, 1000, |a| a.world().resource::<BombesEnVol>().0.is_empty());
+    commun::meteo(&mut a, NUAGES);
+    let cache = ecart(&mut a);
+    assert!(cache > 20.0, "{cache} m sous les nuages");
+}
+
+#[test]
+fn sous_des_nuages_bas_il_attend() {
+    let mut a = monde("", 2);
+    commun::meteo(&mut a, NUAGES);
+    let alerte = |a: &App| commun::alertes(a).contains(&(TIGRE, GenreAlerte::PlafondBas));
+    frapper(&mut a, axe());
+    app::avancer_de(&mut a, 60);
+    // Au sol, il garde son ordre, et le dit.
+    let (v, o, _) = tigre(&mut a);
+    assert!(v.phase == PhaseVol::Pose && matches!(o, OrdreVol::Frapper { .. }), "{v:?} {o:?}");
+    assert!(alerte(&a));
+    // Le ciel se lève : il y va.
+    commun::meteo(&mut a, MeteoLocale::CALME);
+    jusqu_a(&mut a, 6000, |a| tigre(a).2 < 44);
+    // Il se referme au milieu de la passe : il s'arrête là, sans rien tirer de plus.
+    commun::meteo(&mut a, NUAGES);
+    app::avancer_de(&mut a, 2);
+    let (avant, _, reste) = tigre(&mut a);
+    app::avancer_de(&mut a, 60);
+    let (apres, o, encore) = tigre(&mut a);
+    assert!(reste > 0 && encore == reste && apres.pos == avant.pos, "{reste} puis {encore}");
+    assert!(matches!(o, OrdreVol::Frapper { .. }) && alerte(&a));
 }
 
 #[test]

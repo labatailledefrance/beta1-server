@@ -32,8 +32,16 @@ const LISIERE: usize = 300;
 const NU: f32 = 100.0;
 
 /// Sec, vent d'ouest de 6 m/s : le feu court vers l'est.
-const SEC: MeteoLocale =
-    MeteoLocale { vent: [12, 0], rafales: 16, temperature: 30, humidite: 30, nuages: 0, pluie: 0, neige: 0 };
+const SEC: MeteoLocale = MeteoLocale {
+    vent: [12, 0],
+    rafales: 16,
+    temperature: 30,
+    humidite: 30,
+    nuages: 0,
+    pluie: 0,
+    neige: 0,
+    ..MeteoLocale::CALME
+};
 /// Air saturé : ce qui brûle continue de brûler, sans rien gagner.
 const MOITE: MeteoLocale = MeteoLocale { humidite: 100, ..MeteoLocale::CALME };
 

@@ -50,6 +50,7 @@ mod fret;
 pub mod navette;
 pub mod passe;
 pub mod pistes;
+pub mod plafond;
 pub mod pont;
 pub mod ravitaillement;
 mod repli;
@@ -70,6 +71,7 @@ use crate::catalogue::{AeronefInitial, Catalogue, Gabarit, IdAeronef, TypeAerone
 use crate::constructions::{Construction, ConstructionsEnAttente};
 use crate::etat::Inscrire;
 use crate::logistique::{Cargaison, Demande, Demandeur, Depot, Livraison, Rendu, Repris, Service};
+use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navires::{Nage, Navire};
 use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case};
 use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives, autour};
@@ -786,22 +788,53 @@ fn va_quelque_part(o: &OrdreVol) -> bool {
 }
 
 /// Reconnaissance (drones) : en vol, une fois par seconde, il demande les tiles autour de son point d'observation, comme
-/// les drones du télépilote ; actives ou non (bail renouvelé).
+/// les drones du télépilote ; actives ou non (bail renouvelé). Au-dessus de nuages qui lui cachent le sol, il ne voit
+/// rien (A-11).
 fn reconnaitre(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
+    (horloge, meteo): (Res<Horloge>, Res<Meteo>),
     aeronefs: Query<(&Aeronef, &Vol)>,
     mut activer: MessageWriter<ActiverTile>,
 ) {
     if !tick.0.is_multiple_of(RECONNAISSANCE) {
         return;
     }
+    let ciel = Ciel::new(tick.0, &horloge, &meteo);
     let vues = aeronefs.iter().filter(|(_, v)| v.en_l_air()).filter_map(|(a, v)| {
-        let rayon = catalogue.aeronef(a.genre)?.reconnaissance;
-        (rayon > 0.0).then(|| crate::unites::tiles_autour(v.pos, rayon))
+        let t = catalogue.aeronef(a.genre)?;
+        let voit = t.reconnaissance > 0.0 && !ciel.meteo(v.pos).sol_cache(t.plafond);
+        voit.then(|| crate::unites::tiles_autour(v.pos, t.reconnaissance))
     });
     let voulues: BTreeSet<TileId> = vues.flatten().collect();
     activer.write_batch(voulues.into_iter().map(ActiverTile));
+}
+
+/// Un hélicoptère posé du type `t` décolle s'il a de quoi suivre son ordre, sinon l'ordre est sans objet et il tient ; si
+/// les nuages lui cachent ce qu'il doit frapper (`attend`), il le garde. `a_bord` : son carburant et ses munitions de
+/// frappe ; `place` : son spot, sur un pont.
+fn au_repos(
+    t: &TypeAeronef,
+    (v, o): (&mut Vol, &mut OrdreVol),
+    a_bord: (f32, u16),
+    place: Option<Appontage>,
+    attend: bool,
+) {
+    let (reservoir, munitions) = a_bord;
+    let part = match *o {
+        OrdreVol::Frapper { .. } if attend => return,
+        OrdreVol::Frapper { .. } => reservoir > t.reservoir * RESERVE && munitions > 0,
+        OrdreVol::Patrouiller { .. } => reservoir > t.reservoir * RESERVE,
+        OrdreVol::Poser { but } => reservoir > 0.0 && v.pos.distance(but) > DEJA_LA,
+        OrdreVol::Apponter { navire } => reservoir > 0.0 && place.is_none_or(|p| p.navire != navire),
+        OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Larguer { .. } => return,
+    };
+    if part {
+        v.phase = PhaseVol::Montee;
+        v.poser = None;
+    } else {
+        *o = OrdreVol::Tenir;
+    }
 }
 
 /// Boucle de réconciliation du vol : de l'ordre et de la phase à la vitesse voulue.
@@ -816,9 +849,11 @@ fn decider(
         Without<Avion>,
     >,
     (scenario, depots): (Res<ScenarioEnCours>, Query<&Depot>),
+    (horloge, meteo): (Res<Horloge>, Res<Meteo>),
     navires: Query<(&Navire, &Nage)>,
     mut activer: MessageWriter<ActiverTile>,
 ) {
+    let ciel = Ciel::new(tick.0, &horloge, &meteo);
     let ponts = ponts(&catalogue, navires.iter());
     let mut depots = repli::Depots {
         liste: depots.iter().collect(),
@@ -880,14 +915,17 @@ fn decider(
         {
             o = x;
         }
-        if !matches!(o, OrdreVol::Frapper { .. }) {
+        let attend = plafond::attend(&ciel, &catalogue, (a, t), &o, emport);
+        if attend || !matches!(o, OrdreVol::Frapper { .. }) {
             passe.set_if_neq(Passe(None));
         }
-        // Un spot du pont où il va : réservé dès qu'il y en a un de libre.
+        // Un spot du pont où il va : réservé dès qu'il y en a un de libre et que la mer le permet, ou à la réserve.
         if let OrdreVol::Apponter { navire } = o
             && place.is_none()
             && !matches!(v.phase, PhaseVol::Pose | PhaseVol::Panne)
-            && let Some(x) = ponts.get(&navire).and_then(|p| p.libre(navire, &spots))
+            && let Some(p) = ponts.get(&navire)
+            && (reservoir.0 <= t.reservoir * RESERVE || !p.agite(&ciel))
+            && let Some(x) = p.libre(navire, &spots)
         {
             place = Some(x);
             spots.insert(x);
@@ -911,32 +949,7 @@ fn decider(
         }
         match v.phase {
             PhaseVol::Pose => {
-                let frappe = matches!(o, OrdreVol::Frapper { .. });
-                if frappe || matches!(o, OrdreVol::Patrouiller { .. }) {
-                    if reservoir.0 > t.reservoir * RESERVE && (!frappe || emport.nombre > 0) {
-                        v.phase = PhaseVol::Montee;
-                        v.poser = None;
-                    } else {
-                        // Pas assez de carburant pour partir, ou rien à tirer.
-                        o = OrdreVol::Tenir;
-                    }
-                }
-                if let OrdreVol::Poser { but } = o {
-                    if v.pos.distance(but) > DEJA_LA && reservoir.0 > 0.0 {
-                        v.phase = PhaseVol::Montee;
-                        v.poser = None;
-                    } else {
-                        // Déjà là, ou à sec : l'ordre est sans objet.
-                        o = OrdreVol::Tenir;
-                    }
-                }
-                if let OrdreVol::Apponter { navire } = o {
-                    if reservoir.0 > 0.0 && place.is_none_or(|p| p.navire != navire) {
-                        v.phase = PhaseVol::Montee;
-                    } else {
-                        o = OrdreVol::Tenir;
-                    }
-                }
+                au_repos(t, (&mut v, &mut o), (reservoir.0, emport.nombre), place, attend);
                 // Il quitte le pont où il était.
                 if v.phase == PhaseVol::Montee
                     && let Some(p) = place.take()
@@ -963,6 +976,7 @@ fn decider(
                     v.vitesse = vers(v.pos, circuit.point(v.avance), t.vitesse);
                 }
                 if let OrdreVol::Frapper { de, a: fin } = o
+                    && !attend
                     && let Some(b) = bombe_de(&catalogue, a, emport)
                 {
                     let cible = passe.viser([de, fin], (emport.nombre, b.portee_largage), v.pos);

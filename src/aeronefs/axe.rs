@@ -443,6 +443,7 @@ mod tests {
             vitesse: 80.0,
             precision: 1.0,
             ecart_sans_guidage: 1.0,
+            tous_temps: false,
             charge: Charge {
                 rendement: 0.0,
                 hauteur: 0.0,

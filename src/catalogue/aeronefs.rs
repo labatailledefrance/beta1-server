@@ -75,6 +75,7 @@ pub(super) fn compiler(
             ravitailleur: a.ravitailleur.as_ref().map(objets::RavitailleurEnVol::compiler),
             perche: a.perche,
             guidage: a.guidage as f32,
+            plafond: a.plafond as f32,
             reconnaissance: a.reconnaissance as f32,
             armes: armes_de_bord,
             vue_de_nuit: a.vue_de_nuit.map(|v| v.compiler()),
