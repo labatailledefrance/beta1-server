@@ -10,9 +10,10 @@ use beta1_common::catalogue::Extinction;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::Consigne;
 use beta1_server::app::{self, Tick, secondes};
-use beta1_server::batiments::{BatimentPerdu, BatimentsTile, FeuxBatiments};
+use beta1_server::batiments::{BatimentPerdu, BatimentsTile, Degats, FeuxBatiments};
 use beta1_server::commandement::Organigramme;
 use beta1_server::determinisme::StateHash;
+use beta1_server::incendies::Flammes;
 use beta1_server::incendies::eau::Arrosage;
 use beta1_server::tiles::terrain::Batiment;
 use beta1_server::tiles::{TileActive, TilesActives};
@@ -360,4 +361,29 @@ fn assez_d_eau_eteint_un_batiment() {
     app::avancer_de(&mut a, secondes(60));
     let f = a.world().resource::<FeuxBatiments>();
     assert_eq!((f.en_feu, f.brules), (0, 0));
+}
+
+/// Des flammes allument une bonne part des bâtiments dont elles atteignent les murs, et aucun autre ; elles attendent que
+/// le feu connaisse ceux de leur tile (A-06).
+#[test]
+fn les_flammes_allument_les_batiments_qu_elles_atteignent() {
+    let mut a = monde(2);
+    let centre = porte().offset([0.0, 60.0]);
+    let en_feu = |a: &App| a.world().resource::<FeuxBatiments>().en_feu;
+    a.world_mut().write_message(Flammes { pos: centre, rayon: 8.0 });
+    app::avancer_de(&mut a, 1);
+    // Vingt maisons autour des flammes, vingt à 100 m de là, et un blockhaus au milieu.
+    let ici = (0..20).map(|k| centre.offset([(k % 5) as f32 - 2.0, (k / 5) as f32 - 2.0]).local);
+    let loin = (0..20).map(|k| centre.offset([100.0 + k as f32, 0.0]).local);
+    let centres: Vec<[f32; 2]> = ici.chain(loin).chain([centre.local]).collect();
+    let classes = (0..41).map(|i| if i == 40 { 6 } else { 2 }).collect();
+    let b = BatimentsTile::new((100..141).collect(), centres, vec![5.0; 41], classes);
+    a.world_mut().resource_mut::<FeuxBatiments>().tiles.insert(T, b);
+    assert_eq!(en_feu(&a), 0);
+    app::avancer_de(&mut a, 3);
+    let feux = &a.world().resource::<Degats>().tiles[&T].feux;
+    let allumes = |v: &[u8]| v.iter().filter(|f| **f > 0).count();
+    let n = allumes(&feux[..20]);
+    assert!((6..=18).contains(&n), "{n} en feu sur vingt");
+    assert_eq!((allumes(&feux[20..]), en_feu(&a)), (0, n as u64));
 }

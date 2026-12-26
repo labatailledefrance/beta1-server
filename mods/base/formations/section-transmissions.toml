@@ -1,6 +1,6 @@
 #:schema ../../../schema/objet.schema.json
 # Section de transmissions (D-01).
-# Trois groupes.
+# Trois groupes ; leurs VT4 sont pleins, le chef du premier groupe commande la section.
 [formation]
 echelon = "section"
 subordonnees = [{ formation = "groupe-transmissions", nombre = 3 }]

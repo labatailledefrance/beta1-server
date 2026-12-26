@@ -11,7 +11,7 @@ use beta1_common::catalogue::{
 };
 
 use super::objets::{self, Objet};
-use super::{Erreurs, Lu, armes as compiler_armes, porteur, position, scenario, vehicules};
+use super::{Erreurs, Lu, armes as compiler_armes, flotte, porteur, position, scenario, vehicules};
 
 /// Aéronefs, par identifiant ; `ressources`, `bombes` et `armes` : tous les types, triés par identifiant. Leur largage
 /// et leur équipage viennent après ([`rattacher`]).
@@ -131,6 +131,9 @@ pub(super) fn poser(
     erreurs: &mut Erreurs,
 ) -> Vec<AeronefInitial> {
     let mut poses = Vec::with_capacity(s.aeronefs.len());
+    // Les patrouilles, après les groupes navals.
+    let premiere = flotte.iter().filter_map(|n| n.groupe).max().map_or(0, |g| g + 1);
+    let mut patrouilles: Vec<&str> = Vec::new();
     for (k, a) in s.aeronefs.iter().enumerate() {
         let Ok(i) = aeronefs.binary_search_by(|t| t.id.as_str().cmp(&a.genre)) else {
             erreurs.ajouter(chemin, format!("aeronefs[{k}] : aucun aéronef « {} »", a.genre));
@@ -171,6 +174,7 @@ pub(super) fn poser(
             cargaison,
             chargement,
             pont,
+            groupe: a.patrouille.as_deref().map(|p| premiere + flotte::rang(&mut patrouilles, p)),
         });
     }
     poses

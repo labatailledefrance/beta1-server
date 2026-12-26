@@ -47,7 +47,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy::prelude::*;
 
 use beta1_common::catalogue::{IdNavire, IdRessource, NavireInitial, TypeNavire};
-use beta1_common::geo::{Pos, TileId};
+use beta1_common::geo::{Pos, TileId, cap_radians};
 use beta1_common::protocol::{Consigne, EtapeConvoi, EtapeNavette, NavetteVue, NavireVue, Obus, Patrouille, cap_octet};
 use beta1_common::tile::codes::OCC_SEA;
 use beta1_common::tile::passage::altitude_case;
@@ -55,6 +55,8 @@ use beta1_common::tile::passage::altitude_case;
 use crate::aeronefs::{BruitRotor, Debarque};
 use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
+use crate::commandement::Organigramme;
+use crate::commandement::constitues::Appartenance;
 use crate::commandement::parcours::{Marche, Releve};
 use crate::etat::Inscrire;
 use crate::meteo::{Ciel, Horloge, Meteo};
@@ -368,12 +370,6 @@ pub fn tiles_des_navires(navires: &[NavireInitial]) -> Vec<TileId> {
     navires.iter().filter(|n| n.porteur.is_none()).map(|n| n.position.tile).collect()
 }
 
-/// Cap du scénario (1/256 de tour depuis l'est, sens direct : [`beta1_common::catalogue::cap_scenario`]) en
-/// radians.
-fn cap_radians(cap: u8) -> f32 {
-    f32::from(cap) / 256.0 * std::f32::consts::TAU
-}
-
 /// Profondeur d'eau (cm) au point `local` de la tile sous la hauteur d'eau `hauteur` (cm,
 /// système du relief) ; `None` à terre. Hors des données : le large.
 pub fn profondeur(terrain: &Terrain, local: [f32; 2], hauteur: i32) -> Option<i32> {
@@ -418,6 +414,7 @@ fn deployer(
         if let Some(armes) = bord::armement(t, cap_radians(n.cap)) {
             e.insert(armes);
         }
+        Appartenance::poser(&mut e, n.groupe);
         match porteur {
             Some(p) => {
                 e.insert(Embarquee(p));
@@ -696,6 +693,35 @@ fn point_voulu(
     }
 }
 
+/// Allure de chaque groupe naval qui fait route (D-01) : celle du plus lent de ceux qui suivent son ordre, pour arriver
+/// ensemble. En haute mer, chacun va à la sienne.
+fn allures<'a>(
+    catalogue: &Catalogue,
+    organigramme: &Organigramme,
+    navires: impl Iterator<Item = (&'a Navire, &'a OrdreNavire, Option<&'a Appartenance>)>,
+) -> BTreeMap<u32, f32> {
+    let mut v: BTreeMap<u32, f32> = BTreeMap::new();
+    for (n, o, a) in navires {
+        let naval = |a: &&Appartenance| organigramme.suit(n.numero) && organigramme.navale(a.formation);
+        if let (OrdreNavire::Rejoindre { .. }, Some(a)) = (o, a.filter(naval))
+            && let Some(t) = catalogue.navire(n.genre)
+        {
+            v.entry(a.formation).and_modify(|x| *x = x.min(t.vitesse)).or_insert(t.vitesse);
+        }
+    }
+    v
+}
+
+/// Un navire à flot, ce qui le fait avancer, et son groupe naval.
+type EnRoute = (
+    &'static Navire,
+    &'static mut Nage,
+    &'static mut OrdreNavire,
+    &'static mut RouteMer,
+    &'static mut Soutes,
+    Option<&'static Appartenance>,
+);
+
 /// Mouvement des navires à flot, par numéro : cap sur le prochain point de la route, virage
 /// borné, arrêt devant la mer trop peu profonde (échouage d'une embarcation), bruit des moteurs.
 #[allow(clippy::too_many_arguments)]
@@ -707,11 +733,13 @@ fn naviguer(
     actives: Res<TilesActives>,
     tiles: Query<&TileActive>,
     carte: Res<crate::navigation::Carte>,
-    mut navires: Query<(&Navire, &mut Nage, &mut OrdreNavire, &mut RouteMer, &mut Soutes)>,
+    organigramme: Res<Organigramme>,
+    mut navires: Query<EnRoute>,
     mut activer: MessageWriter<ActiverTile>,
     mut bruit: MessageWriter<BruitRotor>,
 ) {
     let postes = postes(&catalogue, navires.iter().map(|(n, x, o, ..)| (n, x, o)));
+    let allures = allures(&catalogue, &organigramme, navires.iter().map(|(n, _, o, _, _, a)| (n, o, a)));
     let mut liste: Vec<_> = navires.iter_mut().collect();
     liste.sort_unstable_by_key(|(n, ..)| n.numero);
     // Navires en marche au début du tick (les engins de débarquement se faufilent).
@@ -731,7 +759,7 @@ fn naviguer(
     // Tiles lues ce tick : redemandées chaque seconde, leur bail court tant qu'il y navigue (A-01).
     let mut lues: BTreeSet<TileId> = BTreeSet::new();
     let renouveler = tick.0.is_multiple_of(PERIODE_DEMANDE);
-    for (n, nage, ordre, trajet, soutes) in &mut liste {
+    for (n, nage, ordre, trajet, soutes, groupe) in &mut liste {
         let Some(t) = catalogue.navire(n.genre) else { continue };
         let tirant = (t.tirant_eau * 100.0).round() as i32;
         let mut eau = |p: Pos| -> Option<i32> {
@@ -757,6 +785,9 @@ fn naviguer(
         let cible = point_voulu(ordre, nage, t, trajet, postes.get(&n.numero));
         let vitesse_max = match **ordre {
             OrdreNavire::Navette(Navette { etape: EtapeNavette::Dechargement, .. }) => t.vitesse.min(VITESSE_ECHOUAGE),
+            OrdreNavire::Rejoindre { .. } if organigramme.suit(n.numero) => {
+                groupe.and_then(|a| allures.get(&a.formation)).map_or(t.vitesse, |x| x.min(t.vitesse))
+            }
             _ => t.vitesse,
         };
         if !matches!(**ordre, OrdreNavire::Patrouiller { .. }) && nage.circuit.is_some() {

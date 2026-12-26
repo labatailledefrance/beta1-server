@@ -306,6 +306,7 @@ fn canadair(publication: &Arc<Publication>, threads: usize) -> App {
         cargaison: Vec::new(),
         chargement: 0,
         pont: None,
+        groupe: None,
     }];
     let mut sans_donnees = app::app(m, 1, false);
     // Sa tile entre en service, et il y paraît.

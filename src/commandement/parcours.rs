@@ -22,7 +22,8 @@ use beta1_common::codec::{Invalid, Reader, Result, Writer};
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{Consigne, Parcours};
 
-use super::{Cible, Membres, OrdreRecu, Organigramme, effectifs};
+use super::constitues::Constitues;
+use super::{Cible, Membres, OrdreRecu, Organigramme};
 use crate::app::{Tick, secondes};
 use crate::etat::format::Sauver;
 use crate::unites::{Mobile, OrdreJoueur, Unite};
@@ -128,9 +129,15 @@ impl ParcoursSuivis {
             return None;
         }
         let mut cible = r.cible.clone();
-        if let (Consigne::Parcourir(_), Cible::Unites(l)) = (&r.consigne, &mut cible) {
-            l.retain(|u| connus.contains(u));
-            if l.is_empty() {
+        if let Consigne::Parcourir(_) = r.consigne {
+            let personne = match &mut cible {
+                Cible::Unites(l) => {
+                    l.retain(|u| connus.contains(u));
+                    l.is_empty()
+                }
+                Cible::Formation(n) => !o.unites(*n, membres).iter().any(|u| connus.contains(u)),
+            };
+            if personne {
                 return None;
             }
         }
@@ -139,6 +146,14 @@ impl ParcoursSuivis {
         let but = *p.points.first()?;
         self.0.push(Suivi { cible: cible.clone(), parcours: p.clone(), etape: 0, depuis: tick, premier: None });
         Some(OrdreRecu { origine: r.origine, cible, consigne: Consigne::Rejoindre { but } })
+    }
+
+    /// L'unité `numero`, membre de `formation`, suit un parcours qui la mènera plus loin que le point où elle va.
+    pub fn continue_apres(&self, o: &Organigramme, numero: u32, formation: u32) -> bool {
+        self.0.iter().filter(|s| s.parcours.boucle || s.etape + 1 < s.parcours.points.len()).any(|s| match &s.cible {
+            Cible::Unites(l) => l.contains(&numero),
+            Cible::Formation(n) => o.suit(numero) && o.obeit(formation, *n),
+        })
     }
 
     /// `cible` reçoit un autre ordre : elle ne suit plus de parcours, ni ce qui est sous elle.
@@ -222,7 +237,7 @@ pub(super) fn avancer(
     tick: Res<Tick>,
     mut suivis: ResMut<ParcoursSuivis>,
     mut organigramme: ResMut<Organigramme>,
-    unites: Query<(&Unite, Option<&Mobile>)>,
+    (unites, constitues): (Query<(&Unite, Option<&Mobile>)>, Constitues),
     mut marches: MessageReader<Marche>,
     mut ordres: MessageWriter<OrdreJoueur>,
 ) {
@@ -230,7 +245,7 @@ pub(super) fn avancer(
     if !tick.0.is_multiple_of(PERIODE) || suivis.0.is_empty() {
         return;
     }
-    let (membres, positions) = effectifs(unites.iter());
+    let (membres, positions) = constitues.effectifs(&unites);
     let troupes = Troupes { membres, positions, arrivees };
     let mut sortie = Sortie::new();
     suivis.0.retain_mut(|s| s.avancer(tick.0, &mut organigramme, &troupes, &mut sortie));
@@ -241,14 +256,14 @@ pub(super) fn avancer(
 pub(super) fn montrer(
     suivis: Res<ParcoursSuivis>,
     organigramme: Res<Organigramme>,
-    unites: Query<(&Unite, Option<&Mobile>)>,
+    (unites, constitues): (Query<(&Unite, Option<&Mobile>)>, Constitues),
     mut suites: ResMut<Suites>,
 ) {
     let change = suivis.is_changed() || organigramme.is_changed();
     if !change || (suivis.0.is_empty() && suites.0.is_empty()) {
         return;
     }
-    let (membres, _) = effectifs(unites.iter());
+    let (membres, _) = constitues.effectifs(&unites);
     let mut par_unite = BTreeMap::new();
     for s in &suivis.0 {
         let suite = Arc::new(s.suite());
@@ -304,6 +319,15 @@ mod tests {
         assert_eq!(passer(&mut s, 60 + ATTENTE, &[(1, true), (2, true)], &mut sortie), Some(2));
         // Plus personne en route : fini.
         assert_eq!(passer(&mut s, 80 + ATTENTE, &[], &mut sortie), None);
+    }
+
+    /// Au dernier point d'un parcours, on n'ira pas plus loin ; en boucle, si.
+    #[test]
+    fn qui_ira_plus_loin() {
+        let o = Organigramme::default();
+        let suivis = |etape, boucle| ParcoursSuivis(vec![suivi(etape, boucle)]);
+        assert!(suivis(2, false).continue_apres(&o, 1, 0) && suivis(3, true).continue_apres(&o, 1, 0));
+        assert!(!suivis(3, false).continue_apres(&o, 1, 0) && !suivis(2, true).continue_apres(&o, 2, 0));
     }
 
     #[test]

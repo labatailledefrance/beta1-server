@@ -1,8 +1,9 @@
 #:schema ../../../schema/objet.schema.json
 # Section d'infanterie sur VBCI (D-01).
-# Trois groupes de combat sur VBCI. Le chef du 1er groupe la commande, faute de type d'unité
-# pour le chef de section.
+# Le chef de section, un tireur de précision, un fusilier qui porte la radio, et trois groupes de combat sur VBCI :
+# chacun leur laisse une place à bord.
 [formation]
 echelon = "section"
+membres = ["chef-de-section", "tireur-de-precision", "fusilier"]
 subordonnees = [{ formation = "groupe-vbci", nombre = 3 }]
 ecart = 60.0

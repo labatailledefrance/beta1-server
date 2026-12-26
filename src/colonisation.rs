@@ -32,7 +32,7 @@ use crate::etat::Inscrire;
 use crate::navigation::escales::Escales;
 use crate::navires::{DeploiementNavires, Navire};
 use crate::quais::Debarquements;
-use crate::tiles::{ActiverTile, PERIODE_DEMANDE, Terrain, Terrains, autour};
+use crate::tiles::{ActiverTile, PERIODE_DEMANDE, Terrains, autour};
 use crate::unites::{ReceptionOrdres, tiles_autour};
 use crate::zombies::presence::Presence;
 
@@ -93,18 +93,6 @@ impl Plugin for ColonisationPlugin {
                     .before(Vie),
             );
     }
-}
-
-/// Logements d'une tile : ses bâtiments d'habitation où l'on peut entrer, dans une commune.
-fn logements(t: TileId, terrain: &Terrain, surface: f32) -> Vec<Logement> {
-    let Some(communes) = terrain.communes.as_ref() else { return Vec::new() };
-    let habitations = terrain.batiments.iter().filter(|b| b.plancher > 0);
-    habitations
-        .filter_map(|b| {
-            let places = ((b.plancher as f32 / surface) as u32).max(1);
-            Some(Logement { cle: (t, b.id), porte: b.porte, commune: communes.code_en(b.porte)?, places })
-        })
-        .collect()
 }
 
 /// Ce qu'il faut pour trouver un logement libre.
@@ -192,7 +180,7 @@ fn lire(
     for t in manquantes {
         match terrains.terrain(t) {
             Some(x) => {
-                let v = logements(t, x, r.surface);
+                let v = Logement::de(t, x, r.surface);
                 connus.0.insert(t, v);
             }
             None => terrains.demander(t),

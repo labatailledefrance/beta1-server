@@ -29,10 +29,11 @@ use crate::app::Tick;
 use crate::calculs::{Attente, Calcul, Ouvriers};
 use crate::catalogue::Catalogue;
 use crate::constructions::{Construction, ponts};
-use crate::routes::grille::Grille;
+use crate::routes::grille::{Grille, case_globale, rang};
 use crate::routes::itineraire::{self, Demande, Itineraire, Pas};
 use crate::routes::{Reseau, ReseauModifie, Routes};
-use crate::tiles::{LireTile, TerrainsLus, TileActive, TilesActives, autour};
+use crate::tiles::terrain::CASE;
+use crate::tiles::{Bloquer, Debloquer, Fermeture, LireTile, TerrainsLus, TileActive, TilesActives, autour};
 
 /// Délai entre le lancement d'un calcul d'itinéraire et sa reprise (ticks) : 1,5 s.
 pub const DELAI_CHEMIN: u64 = crate::app::fraction(3, 2);
@@ -324,33 +325,62 @@ fn passe_par_une_coupure(routes: &Routes, classe: Option<IdItineraire>, arcs: &[
     arcs.iter().any(|&a| r.poids(classe, a) >= crate::routes::classes::INFINI)
 }
 
-/// Distance d'une tile dont des cases ferment ou se rouvrent, sous laquelle une unité refait son
-/// trajet (m).
+/// Distance d'une tile où des cases s'ouvrent, sous laquelle une unité refait son trajet (m).
 pub const RAYON_REPLANIFIER: f32 = 2000.0;
 
-/// Quand des cases se ferment (construction bâtie) ou se rouvrent (construction disparue), les
-/// unités proches refont leur trajet ; et, d'où qu'elles soient, celles dont il passe par une tile où une
-/// construction a disparu : c'était peut-être leur pont.
+/// Cases qui se ferment, par tile.
+type Fermees = BTreeMap<TileId, BTreeSet<u32>>;
+
+/// Refait les trajets quand des cases changent. Fermées (construction bâtie, gravats, arbres, murs relevés) : ceux qui
+/// y passent, d'où que vienne l'unité ; elle traverserait le mur. Ouvertes (construction disparue, gravats dégagés, pont
+/// du génie) : ceux des unités proches, à qui le passage peut servir. Et, d'où qu'elles soient, celles dont le trajet passe
+/// par une tile où une construction a disparu : c'était peut-être leur pont.
 pub fn replanifier(
-    mut fermees: MessageReader<crate::tiles::Bloquer>,
-    mut rouvertes: MessageReader<crate::tiles::Debloquer>,
+    mut fermees: MessageReader<Bloquer>,
+    mut rouvertes: MessageReader<Debloquer>,
     mut unites: Query<(&Mobile, &mut Trajet)>,
 ) {
     let disparues: BTreeSet<TileId> = rouvertes.read().map(|d| d.tile).collect();
-    let tiles: BTreeSet<TileId> = fermees.read().map(|b| b.tile).chain(disparues.iter().copied()).collect();
-    if tiles.is_empty() {
+    let (mut ouvertes, mut murs) = (disparues.clone(), Fermees::new());
+    for b in fermees.read() {
+        if b.par == Fermeture::Pont {
+            ouvertes.insert(b.tile);
+        } else {
+            murs.entry(b.tile).or_default().extend(&b.cases);
+        }
+    }
+    if ouvertes.is_empty() && murs.is_empty() {
         return;
     }
     for (m, mut trajet) in &mut unites {
         if trajet.pour.is_none() {
             continue;
         }
-        let proche = tiles.iter().any(|&t| m.pos.distance(Pos { tile: t, local: [0.0; 2] }) < RAYON_REPLANIFIER);
+        let proche = |t: &TileId| m.pos.distance(Pos { tile: *t, local: [0.0; 2] }) < RAYON_REPLANIFIER;
         let passait = || !disparues.is_empty() && trajet.pas.iter().any(|p| disparues.contains(&p.pos.tile));
-        if proche || passait() {
+        if ouvertes.iter().any(proche) || passait() || traverse(m.pos, &trajet.pas, &murs) {
             trajet.pour = None;
         }
     }
+}
+
+/// Le chemin qui part de `depuis` par ces `pas` traverse une des cases `murs`.
+fn traverse(depuis: Pos, pas: &VecDeque<Pas>, murs: &Fermees) -> bool {
+    let entre = |x: i32, a: i32, b: i32| (a.min(b)..=a.max(b)).contains(&x);
+    let departs = std::iter::once(depuis).chain(pas.iter().map(|p| p.pos));
+    departs.zip(pas.iter().map(|p| p.pos)).any(|(a, b)| {
+        // Presque tous les segments d'un long trajet sont loin des murs.
+        if !murs.keys().any(|t| entre(t.ix, a.tile.ix, b.tile.ix) && entre(t.iy, a.tile.iy, b.tile.iy)) {
+            return false;
+        }
+        let v = a.vector_to(b);
+        let n = (a.distance(b) / (CASE / 2.0)).ceil().max(1.0) as usize;
+        (0..=n).any(|s| {
+            let f = s as f32 / n as f32;
+            let (t, k) = rang(case_globale(a.offset([v[0] * f, v[1] * f])));
+            murs.get(&t).is_some_and(|m| m.contains(&(k as u32)))
+        })
+    })
 }
 
 /// Le réseau routier a été coupé (B-05) : les unités dont le trajet emprunte une arête que la
@@ -435,7 +465,61 @@ crate::etat::format::sauver_struct!(Trajet {
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::message::Messages;
+    use bevy::ecs::system::RunSystemOnce;
+
     use super::*;
+    use crate::tiles::Rouverture;
+    use crate::tiles::terrain::Obstacle;
+
+    /// Une unité en `de` (m, depuis le centre de la tile (0, 0)), qui va par ces points, garde-t-elle son trajet après un
+    /// `change`ment du terrain ?
+    fn garde(de: [f32; 2], par: &[[f32; 2]], change: impl Fn(&mut World)) -> bool {
+        let p = |v: [f32; 2]| Pos { tile: TileId { ix: 0, iy: 0 }, local: [0.0; 2] }.offset(v);
+        let pas: Vec<Pas> = par.iter().map(|v| Pas { pos: p(*v), vitesse: 1.0, revetu: false }).collect();
+        let but = pas[pas.len() - 1].pos;
+        let mut w = World::new();
+        w.init_resource::<Messages<Bloquer>>();
+        w.init_resource::<Messages<Debloquer>>();
+        let mobile = Mobile { pos: p(de), cap: 0.0, vitesse: [0.0; 2] };
+        let e = w.spawn((mobile, Trajet::nouveau(but, Some(pas)))).id();
+        change(&mut w);
+        w.run_system_once(replanifier).unwrap();
+        w.get::<Trajet>(e).unwrap().pour.is_some()
+    }
+
+    #[test]
+    fn un_mur_fait_refaire_les_trajets_qui_le_traversent() {
+        // Un mur de 20 m, nord-sud, à 5 km à l'est : x de 5 000 à 5 002 m.
+        let tile = TileId { ix: 5, iy: 0 };
+        let cases: Vec<u32> = (240..250).map(|j| j * 500 + 250).collect();
+        let obstacle = Obstacle { vue: true, hauteur: 250, cout: 10, allure: 0, porte: false };
+        let fermer = |par| {
+            let cases = cases.clone();
+            move |w: &mut World| {
+                w.write_message(Bloquer { tile, cases: cases.clone(), par });
+            }
+        };
+        let mur = || fermer(Fermeture::Construction(obstacle));
+        assert!(!garde([0.0, 0.0], &[[4_000.0, -10.0], [6_000.0, -10.0]], mur()), "de loin aussi");
+        assert!(garde([0.0, 0.0], &[[4_000.0, 10.0], [6_000.0, 10.0]], mur()), "à côté du mur");
+        assert!(garde([5_010.0, -10.0], &[[6_000.0, -10.0]], mur()), "déjà passée");
+        assert!(garde([5_010.0, 5.0], &[[5_010.0, 100.0]], fermer(Fermeture::Murs)), "tout près, sans y passer");
+        // Un pont ouvre un passage : seules les unités proches y gagnent.
+        assert!(!garde([4_000.0, 0.0], &[[4_000.0, 100.0]], fermer(Fermeture::Pont)));
+        assert!(garde([0.0, 0.0], &[[100.0, 0.0]], fermer(Fermeture::Pont)));
+    }
+
+    #[test]
+    fn une_construction_disparue_fait_refaire_les_trajets_de_sa_tile() {
+        let tile = TileId { ix: 5, iy: 0 };
+        let ouvrir = |w: &mut World| {
+            w.write_message(Debloquer { tile, cases: vec![3], de: Rouverture::Constructions });
+        };
+        assert!(!garde([0.0, 0.0], &[[4_900.0, 0.0], [9_000.0, 0.0]], ouvrir), "c'était peut-être son pont");
+        assert!(!garde([4_000.0, 0.0], &[[4_000.0, 100.0]], ouvrir), "elle est proche");
+        assert!(garde([0.0, 0.0], &[[100.0, 0.0]], ouvrir));
+    }
 
     #[test]
     fn un_trajet_emprunte_une_arete_coupee_pour_sa_classe() {

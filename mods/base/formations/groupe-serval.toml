@@ -1,12 +1,12 @@
 #:schema ../../../schema/objet.schema.json
 # Groupe de combat sur Serval (D-01).
-# Groupe de combat parachutiste : six hommes et leur Serval, qui a six places.
+# Groupe de combat parachutiste : cinq hommes et leur Serval, qui a six places : la dernière est au commandement de la
+# section.
 [formation]
 echelon = "groupe"
 membres = [
   "chef-de-groupe",
   "mitrailleur",
-  "fusilier",
   "fusilier",
   "fusilier",
   "fusilier",

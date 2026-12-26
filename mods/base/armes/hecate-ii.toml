@@ -18,6 +18,7 @@ touche_plancher = 0.05
 facteur_mouvement = 0.1
 portee_bruit = 3000.0
 modele = "hecate-ii"
+sons = { tir = "tir-hecate-ii", loin = "tir-hecate-ii-lointain" }
 
 # Tireur et observateur (D-02) : sans personne pour mesurer la distance et corriger, il touche moins ; hypothèse.
 [arme.servie]

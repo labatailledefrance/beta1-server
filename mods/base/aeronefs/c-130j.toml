@@ -21,6 +21,7 @@ portee_bruit = 8000.0
 # Plafond (m) qu'il lui faut pour larguer (A-11) : hypothèse.
 plafond = 300.0
 modele = "c-130j"
+sons = { vol = "turbopropulseur" }
 
 [aeronef.voilure_fixe]
 # Rotation et approche.

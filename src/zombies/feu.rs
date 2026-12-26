@@ -182,7 +182,7 @@ pub fn eclair(
     if explosions.is_empty() {
         return;
     }
-    let seuil = seuils_victimes(&catalogue).brulure_zombie;
+    let seuil = seuils_victimes(&catalogue).map_or(f32::INFINITY, |s| s.brulure_zombie);
     for x in &explosions {
         let tues = souffler(x, &catalogue, &actives, &mut tiles, &mut tombes);
         pertes.souffle += tues;

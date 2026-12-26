@@ -1,9 +1,9 @@
 #:schema ../../../schema/objet.schema.json
-# Régiment du matériel (D-01) : 151 hommes, 33 véhicules.
+# Régiment du matériel (D-01) : 160 hommes, 33 véhicules.
 # Dépannage : ses deux dépanneurs ramènent les véhicules immobilisés à un atelier de maintenance.
 # Composition : hypothèse de jeu, à vérifier.
 [formation]
 echelon = "regiment"
-membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "vt4", "dcl", "depanneur-roues"]
+membres = ["chef-de-corps", "operateur-radio-jtac", "infirmier", "infirmier", "vt4", "dcl", "depanneur-roues"]
 subordonnees = [{ formation = "compagnie-maintenance", nombre = 3 }]
 ecart = 400.0

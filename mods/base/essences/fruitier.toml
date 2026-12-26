@@ -10,3 +10,21 @@ seuils = [1.6, 2.0]
 reponse = 0.2
 # Le tronc et le bas de la houppe : 70 % de la hauteur.
 encombrement = 0.7
+# Feuillage de ceux dont les feuilles tombent (A-11) : dates (jour/mois) d'un arbre moyen de la moitié nord de la France,
+# indicatives, à vérifier. De l'affichage : un arbre nu cache et brûle comme avant.
+[[essence.saisons]]
+arbre = "pommier"
+couleur = "10/10"
+chute = "05/11"
+nu = "05/12"
+bourgeons = "10/04"
+feuilles = "05/05"
+teinte = "#a28638"
+[[essence.saisons]]
+arbre = "poirier"
+couleur = "10/10"
+chute = "01/11"
+nu = "01/12"
+bourgeons = "25/03"
+feuilles = "25/04"
+teinte = "#b37338"

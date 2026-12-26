@@ -265,8 +265,8 @@ impl Sauver for Rang {
 sauver_struct!(ZonePose { centre, rayon });
 sauver_struct!(Patrouille { centre, rayon, axe, forme });
 sauver_struct!(GroupeInitial { position, cap, membres, rayon_degage, regiment, navire });
-sauver_struct!(NavireInitial { genre, position, cap, porteur, nom, stocks, aviation, colons });
-sauver_struct!(AeronefInitial { genre, position, cap, carburant, cargaison, chargement, pont });
+sauver_struct!(NavireInitial { genre, position, cap, porteur, nom, stocks, aviation, colons, groupe });
+sauver_struct!(AeronefInitial { genre, position, cap, carburant, cargaison, chargement, pont, groupe });
 sauver_struct!(ConstructionInitiale { genre, position, cap, niveau });
 sauver_newtype!(
     IdAeronef,

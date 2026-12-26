@@ -389,12 +389,44 @@ fn la_perte_du_chef_pese_plus_que_celle_d_un_ami() {
     assert!(de(SECOND).precision == 1.0 && de(3).precision > 1.0);
 }
 
+/// Un officier fait, sur tous ceux qui sont à sa portée, ce que le chef d'un groupe fait sur les siens ; sa perte aussi.
+#[test]
+fn un_officier_est_suivi_par_d_autres_que_les_siens() {
+    let groupe = |x: f32, membres: &str| {
+        format!("[[scenario.groupes]]\nzone = \"LAMB93\"\nx = {x:.1}\ny = 6837600.0\nmembres = [{membres}]\n")
+    };
+    // Un voisin (0), l'officier et un homme de son groupe (1, 2), un soldat trop loin (3).
+    let scenario = [
+        "[scenario]\ngraine = 2030\ndensite_zombies = 0.0\ntype_zombie = \"ordinaire\"\nzones_peuplees = []\n\
+         tiles_actives = [{ zone = \"LAMB93\", x = [146, 146], y = [6837, 6837] }]\n",
+        &groupe(146_400.0, "\"fusilier\""),
+        &groupe(146_440.0, "\"chef-de-section\", \"fusilier\""),
+        &groupe(146_700.0, "\"fusilier\""),
+    ]
+    .concat();
+    let m = Monde::new(commun::avec_scenario("officier", &scenario), Some(commun::ouvrir(&[&[T]])), "officiel");
+    let mut a = app::app(m.unwrap(), 2, false);
+    app::avancer_de(&mut a, 40);
+    let precisions = |a: &mut App| santes(a).iter().map(|(_, s)| s.precision > 1.0).collect::<Vec<_>>();
+    assert_eq!(precisions(&mut a), [true, false, true, false]);
+    a.world_mut().write_message(Deces { unite: 1 });
+    app::avancer_de(&mut a, 3 * PERIODE);
+    let v = santes(&mut a);
+    assert_eq!(v.iter().map(|x| x.0).collect::<Vec<_>>(), [0, 2, 3]);
+    for (n, s) in &v[..2] {
+        assert!((0.84..0.86).contains(&s.moral), "{n} l'a vu tomber, une seule fois : {s:?}");
+    }
+    assert_eq!(v[2].1.moral, 1.0, "trop loin");
+    assert_eq!(precisions(&mut a), [false; 3]);
+}
+
 #[test]
 fn chacun_lit_une_perte_une_seule_fois() {
     let mut a = monde(2);
     // Une perte d'une autre formation au milieu du groupe : un ami tué près d'eux.
     let pos = Pos { tile: T, local: [-100.0, 100.0] };
-    a.world_mut().write_message(UnitePerdue { numero: 1000, formation: u32::MAX, rang: 0, pos });
+    let genre = commun::base().id_unite("fusilier").unwrap();
+    a.world_mut().write_message(UnitePerdue { numero: 1000, genre, formation: u32::MAX, rang: 0, pos });
     app::avancer_de(&mut a, 3 * PERIODE);
     assert!(a.world().resource::<beta1_server::sante::FileSante>().pertes.is_empty(), "oubliée une fois lue");
     for (n, s) in santes(&mut a) {

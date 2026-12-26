@@ -20,6 +20,7 @@ facteur_mouvement = 0.1
 portee_bruit = 1500.0
 groupe_min = 3
 modele = "at4-cs"
+sons = { tir = "depart-roquette" }
 
 [[arme.munitions]]
 ressource = "roquettes-84"

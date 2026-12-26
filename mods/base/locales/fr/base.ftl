@@ -21,6 +21,9 @@ itineraire-leger = Véhicule léger
 itineraire-porte-char = Porte-char en charge
 
 unite-chef-de-groupe = Chef de groupe
+unite-chef-de-section = Chef de section
+unite-commandant-d-unite = Commandant d'unité
+unite-chef-de-corps = Chef de corps
 unite-fusilier = Fusilier
 unite-mitrailleur = Mitrailleur
 unite-mitrailleur-mag-58 = Mitrailleur (MAG 58)
@@ -391,6 +394,7 @@ formation-groupe-transport = Groupe de transport
 formation-groupe-conteneurs = Groupe de transport de conteneurs
 formation-groupe-fardiers = Groupe de fardiers
 formation-groupe-quads = Groupe de quads
+formation-equipe-officiers = Officiers en renfort
 formation-groupe-estafettes = Groupe d'estafettes
 formation-groupe-maintenance = Groupe de maintenance
 formation-groupe-transmissions = Groupe de transmissions

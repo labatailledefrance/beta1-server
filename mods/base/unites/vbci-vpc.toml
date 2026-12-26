@@ -1,6 +1,6 @@
 #:schema ../../../schema/objet.schema.json
 # VBCI VPC (documentation/game-elements/units/vehicules-legers/vbci.md).
-# VBCI poste de commandement : l'état-major embarqué fait partie de l'équipage ; un tourelleau à la place du canon.
+# VBCI poste de commandement : le chef et ceux qui l'accompagnent y montent (D-01) ; un tourelleau à la place du canon.
 # Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses, à régler en tests de jeu (D-06).
 # Arme de bord : dotation à vérifier.
 [unite]
@@ -19,7 +19,8 @@ dotation = 500
 [unite.vehicule]
 # Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
 blindage = "blinde-leger"
-places = 0
+# Comme le Griffon de commandement : à vérifier.
+places = 5
 carburant = "f-34"
 # Litres ; consommation en L/100 km.
 reservoir = 500.0

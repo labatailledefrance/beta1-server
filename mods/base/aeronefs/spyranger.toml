@@ -25,6 +25,7 @@ reconnaissance = 3000.0
 # Il monte en avançant, et redescend sous sa voile.
 catapulte = true
 modele = "spyranger"
+drone = true
 
 # Temps de vol entre deux entretiens (h), pièces, liquides et durée (min) de l'entretien : hypothèses, à régler en tests de
 # jeu (D-06).

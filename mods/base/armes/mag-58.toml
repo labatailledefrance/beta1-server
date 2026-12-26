@@ -19,6 +19,7 @@ touche_plancher = 0.01
 facteur_mouvement = 0.1
 portee_bruit = 900.0
 modele = "mag-58"
+sons = { tir = "tir-mag-58", loin = "tir-mag-58-lointain" }
 
 [arme.servie]
 portee = 6.0

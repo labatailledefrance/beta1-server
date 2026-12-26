@@ -20,6 +20,7 @@ touche_plancher = 0.05
 facteur_mouvement = 0.6
 portee_bruit = 150.0
 modele = "lance-flammes"
+sons = { tir = "lance-flammes" }
 
 [[arme.munitions]]
 ressource = "carburant-epaissi"

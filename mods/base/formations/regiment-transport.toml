@@ -3,6 +3,6 @@
 # Soixante-douze camions, dont neuf citernes. À vérifier.
 [formation]
 echelon = "regiment"
-membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "vt4"]
+membres = ["chef-de-corps", "operateur-radio-jtac", "infirmier", "infirmier", "vt4"]
 subordonnees = [{ formation = "escadron-transport", nombre = 3 }]
 ecart = 500.0

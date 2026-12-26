@@ -78,8 +78,8 @@
 //! (ou d'un véhicule logistique arrêté près d'elle) refait la dotation de ses armes,
 //! sans ordre, comme un véhicule fait le plein.
 //!
-//! Quand une construction ferme des cases, les unités proches qui suivent un
-//! trajet le refont : il passait peut-être par là.
+//! Quand des cases se ferment (construction, gravats, arbres), les unités dont le
+//! trajet y passe le refont ; quand il s'en ouvre, les unités proches aussi.
 //!
 //! Les unités au sol activent les tiles autour d'elles (A-13 ; la
 //! désactivation viendra avec la sauvegarde des tiles).
@@ -102,6 +102,7 @@ mod lances;
 pub mod manutention;
 pub mod maree;
 mod morsures;
+mod motorises;
 pub mod numeros;
 mod plateau;
 pub mod postes;
@@ -115,7 +116,7 @@ pub mod travail;
 use bevy::prelude::*;
 
 use beta1_common::catalogue::{Colis, IdFormation, IdRessource, Remise, TypeConstruction};
-use beta1_common::geo::{Pos, TileId};
+use beta1_common::geo::{Pos, TileId, cap_radians};
 use beta1_common::protocol::{Consigne, Destination, Obus, PhaseVol};
 
 use crate::aeronefs::{Aeronef, Debarque, DemandeEmbarquement, Embarque, ParLeToit, Perdue, Vol};
@@ -139,6 +140,7 @@ pub use depannage::{Attelages, EtapeDepannage};
 pub use garnisons::{Comptage, Garnisons};
 pub use instruction::{Eleve, FinInstruction, Instruites, Promotion, Sorties, part_faite};
 pub use morsures::{EquipageMordu, EquipagesMordus};
+pub use motorises::Motorises;
 pub use plateau::Place;
 pub use postes::Postee;
 pub use recrues::{Corps, Recrue, Recrutee};
@@ -599,15 +601,20 @@ impl Plugin for UnitesPlugin {
             .init_resource::<Attelages>()
             .init_resource::<SansConducteur>()
             .init_resource::<EquipagesMordus>()
+            .init_resource::<Motorises>()
             .init_resource::<Binomes>()
             .add_message::<OrdreJoueur>()
             .add_message::<traitement::CorpsApportes>()
             .add_systems(FixedUpdate, relever_marches.in_set(crate::commandement::parcours::Releve))
-            // Le réflexe d'abri écrit ses ordres avant ceux des joueurs : tous les lecteurs le suivent.
+            // Les réflexes écrivent leurs ordres avant ceux des joueurs : tous les lecteurs les suivent.
             .add_systems(
                 FixedUpdate,
-                (abri::abriter, morsures::descendre).chain().in_set(Phase::Entrees).before(ReceptionOrdres),
+                (motorises::mener, abri::abriter, morsures::descendre)
+                    .chain()
+                    .in_set(Phase::Entrees)
+                    .before(ReceptionOrdres),
             )
+            .add_systems(FixedUpdate, motorises::noter.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(
                 FixedUpdate,
                 affecter.in_set(Phase::Entrees).in_set(ReceptionOrdres).after(crate::commandement::Decomposition),
@@ -743,7 +750,7 @@ fn deployer(
                 restants.push((numero, g));
                 continue;
             };
-            let cap = f32::from(g.cap) / 256.0 * std::f32::consts::TAU;
+            let cap = cap_radians(g.cap);
             for (rang, &genre) in g.membres.iter().enumerate() {
                 let Some(t) = catalogue.unite(genre) else { continue };
                 let unite = Unite { numero: prochain.0, genre, formation: numero, rang: rang as u16 };
@@ -766,7 +773,7 @@ fn deployer(
         let ecart = g.membres.iter().map(|&m| ecart(&catalogue, m)).fold(0.0f32, f32::max);
         let places = crate::tiles::terrain::places_espacees(&tile.terrain, g.position, g.membres.len(), ecart, g.cap);
         // Le cap du scénario, en radians depuis l'est (celui du protocole et de l'emprise).
-        let cap = f32::from(g.cap) / 256.0 * std::f32::consts::TAU;
+        let cap = cap_radians(g.cap);
         for (rang, (&genre, pos)) in g.membres.iter().zip(places).enumerate() {
             if catalogue.unite(genre).is_none() {
                 continue;
@@ -1139,7 +1146,7 @@ type EtatReconcilie = (
 /// Arrivée à sa place près d'un aéronef, l'unité demande à monter à bord.
 fn reconcilier(
     (catalogue, avaries): (Res<Catalogue>, Res<crate::vehicules::Avaries>),
-    (attelages, sans_conducteur): (Res<Attelages>, Res<SansConducteur>),
+    (attelages, sans_conducteur, motorises): (Res<Attelages>, Res<SansConducteur>, Res<Motorises>),
     (quais, actives, terrains): (Res<Quais>, Res<TilesActives>, Query<&TileActive>),
     (tick, horloge, meteo): (Res<Tick>, Res<Horloge>, Res<Meteo>),
     mut unites: Query<EtatReconcilie>,
@@ -1174,11 +1181,13 @@ fn reconcilier(
         let facteur = sante.map_or(1.0, |s| s.vitesse);
         let vitesse = match but_voulu(ordre, sante) {
             None => [0.0; 2],
-            // Véhicule à sec, au plein, immobilisé par le souffle ou sans conducteur : il attend, l'ordre reste.
+            // Véhicule à sec, au plein, immobilisé par le souffle, sans conducteur, ou que des passagers font attendre :
+            // l'ordre reste.
             Some(_)
                 if carburant.is_some_and(|c| c.immobile())
                     || avaries.immobilise(u.numero)
-                    || sans_conducteur.0.contains(&u.numero) =>
+                    || sans_conducteur.0.contains(&u.numero)
+                    || motorises.attend(u.numero) =>
             {
                 [0.0; 2]
             }
@@ -1612,6 +1621,7 @@ fn deceder(
             tombes.write(crate::corps::Tombe { pos: m.pos, nombre: 1 });
             pertes.write(crate::sante::UnitePerdue {
                 numero: u.numero,
+                genre: u.genre,
                 formation: u.formation,
                 rang: u.rang,
                 pos: m.pos,

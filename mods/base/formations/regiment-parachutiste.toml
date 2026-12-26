@@ -4,7 +4,7 @@
 # largage du personnel. Quatre fardiers aérolargables portent les munitions. Composition : hypothèse de jeu, à vérifier.
 [formation]
 echelon = "regiment"
-membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "pvp"]
+membres = ["chef-de-corps", "operateur-radio-jtac", "infirmier", "infirmier", "pvp"]
 subordonnees = [
   { formation = "compagnie-serval", nombre = 4 },
   { formation = "compagnie-appui" },

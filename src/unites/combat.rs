@@ -40,7 +40,8 @@
 //! **Munitions incendiaires** (lance-flammes, grenade incendiaire) : au lieu d'abattre, le coup
 //! enflamme le zombie touché, ou ceux du rayon d'effet ([`Enflamme`] : le plugin des zombies le
 //! met en feu ; il avance encore, propage l'incendie, puis meurt), et allume la végétation au
-//! point d'impact ([`crate::incendies::Allumage`]). Elle ne vise pas un zombie déjà en feu.
+//! point d'impact ([`crate::incendies::Allumage`]) et les bâtiments que ses flammes atteignent
+//! ([`Flammes`]). Elle ne vise pas un zombie déjà en feu.
 //!
 //! **Tir indirect** (artillerie, mission de feu, D-02) : une arme à tir indirect ne
 //! cherche pas de cible ; sur ordre ([`super::Ordre::MissionDeFeu`]), l'unité se met en
@@ -87,7 +88,7 @@ use crate::aeronefs::{Aeronef, Vol};
 use crate::app::{DT, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdArme, MAX_MUNITIONS_ARME, MunitionArme, TypeArme};
 use crate::incendies::fumee::Voiles;
-use crate::incendies::{self, Allumage};
+use crate::incendies::{self, Allumage, Flammes};
 use crate::lumieres::{Lumieres, eclairees};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navires::{Nage, Navire};
@@ -1016,7 +1017,7 @@ pub fn tirer(
 
 /// Coups qui arrivent à ce tick, dans l'ordre de leur départ : une balle abat sa cible si elle
 /// est encore là ; un obus éclate au point d'impact, sur les zombies de son rayon à cet instant ;
-/// un coup incendiaire enflamme au lieu d'abattre et allume la végétation où il tombe.
+/// un coup incendiaire enflamme au lieu d'abattre, et allume la végétation et les bâtiments où il tombe.
 #[allow(clippy::too_many_arguments)]
 pub fn arriver(
     tick: Res<Tick>,
@@ -1027,6 +1028,7 @@ pub fn arriver(
     mut abattus_ecrits: MessageWriter<Abattu>,
     mut impacts: MessageWriter<Impact>,
     (mut enflammes_ecrits, mut allumages): (MessageWriter<Enflamme>, MessageWriter<Allumage>),
+    mut flammes: MessageWriter<Flammes>,
 ) {
     let t = tick.0;
     if coups.0.iter().all(|c| c.arrivee > t) {
@@ -1063,6 +1065,7 @@ pub fn arriver(
                 enflammes_ecrits.write(Enflamme { tile: tz, zombie: iz, tireur: c.tireur });
             }
             allumages.write_batch(incendies::disque(c.impact, c.rayon).map(|pos| Allumage { pos }));
+            flammes.write(Flammes { pos: c.impact, rayon: c.rayon });
         } else {
             for (tz, iz) in tues {
                 abattus.insert((tz, iz));

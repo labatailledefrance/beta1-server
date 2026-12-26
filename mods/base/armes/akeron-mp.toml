@@ -20,6 +20,7 @@ facteur_mouvement = 0.1
 portee_bruit = 2000.0
 groupe_min = 5
 modele = "poste-akeron-mp"
+sons = { tir = "depart-missile" }
 
 # Servi en équipe : un second porte et met en place le missile suivant (D-02) ; hypothèse.
 [arme.servie]

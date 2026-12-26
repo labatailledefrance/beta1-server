@@ -9,3 +9,4 @@ vitesses = { autoroute = 70.0, deux_chaussees = 70.0, une_chaussee = 60.0, brete
 # Boue, neige et verglas (A-11) : hypothèses, à régler en tests de jeu (D-06).
 pluie_hors_route = 0.2
 neige_sur_route = 0.3
+son = "moteur-camion"

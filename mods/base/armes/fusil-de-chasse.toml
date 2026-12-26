@@ -17,6 +17,7 @@ touche_plancher = 0.01
 facteur_mouvement = 0.4
 portee_bruit = 500.0
 modele = "fusil-de-chasse"
+sons = { tir = "tir-fusil-de-chasse", loin = "tir-fusil-de-chasse-lointain" }
 
 [[arme.munitions]]
 ressource = "cartouche-calibre-12"

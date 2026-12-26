@@ -1,7 +1,8 @@
 #:schema ../../../schema/objet.schema.json
 # Section du génie (D-01).
-# Trois groupes.
+# Le chef de section, deux sapeurs, et trois groupes : chacun leur laisse une place à bord.
 [formation]
 echelon = "section"
+membres = ["chef-de-section", "sapeur", "sapeur"]
 subordonnees = [{ formation = "groupe-genie", nombre = 3 }]
 ecart = 60.0

@@ -1,18 +1,22 @@
 //! Véhicules terrestres : déploiement espacé, embarquement, trajet, débarquement,
-//! consommation, arrêt à sec, plein au dépôt, déterminisme.
+//! consommation, arrêt à sec, plein au dépôt, marche motorisée (D-01), déterminisme.
 
 mod commun;
 
 use std::path::Path;
+use std::sync::Arc;
 
 use bevy::prelude::*;
 
 use beta1_common::catalogue::IMMOBILISE;
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, MeteoLocale};
-use beta1_server::app::{self, Monde};
+use beta1_common::protocol::{Consigne, MeteoLocale, Parcours};
+use beta1_server::app::{self, Monde, secondes};
 use beta1_server::catalogue::{self, Catalogue};
+use beta1_server::commandement::{Cible, OrdreRecu};
 use beta1_server::determinisme::StateHash;
+use beta1_server::sauvegarde::reprise::Reprise;
+use beta1_server::tiles::Publication;
 use beta1_server::unites::{ABord, Mobile, Ordre, OrdreJoueur, Unite};
 use beta1_server::vehicules::{Avaries, Carburant, Passagers};
 
@@ -66,11 +70,16 @@ stocks = { "f-34" = 1000.0 }
 }
 
 fn monde(threads: usize) -> App {
-    let p = commun::ouvrir(&[&[T, EST]]);
-    let m = Monde::new(catalogue(), Some(p), "officiel").unwrap();
-    let mut a = app::app(m, threads, false);
+    let mut a = monde_de(&commun::ouvrir(&[&[T, EST]]), threads, None);
     app::avancer_de(&mut a, 40);
     a
+}
+
+/// Ce monde sur `p`, neuf ou repris, avant son premier tick.
+fn monde_de(p: &Arc<Publication>, threads: usize, reprise: Option<Arc<Reprise>>) -> App {
+    let mut m = Monde::new(catalogue(), Some(p.clone()), "officiel").unwrap();
+    m.reprise = reprise;
+    app::app(m, threads, false)
 }
 
 fn vehicule(a: &mut App, numero: u32) -> (Mobile, Carburant, Passagers, Ordre) {
@@ -86,6 +95,7 @@ fn ordonner(a: &mut App, unites: Vec<u32>, consigne: Consigne) {
 }
 
 /// Avance jusqu'à ce que `f` soit vrai, `max` ticks au plus ; rend le nombre de ticks.
+#[track_caller]
 fn jusqu_a(a: &mut App, max: u64, mut f: impl FnMut(&mut App) -> bool) -> u64 {
     for k in 0..max {
         if f(a) {
@@ -274,4 +284,134 @@ fn les_flammes_detruisent_un_vehicule() {
     assert_eq!(a_bord(&mut a).len(), 8);
     brule(&mut a, 20 * 240, u8::MAX);
     jusqu_a(&mut a, 200, |a| a_bord(a).is_empty());
+}
+
+/// Les deux tiles, celle de l'est toute en terre nue : le bâti d'une tile d'essai en barrerait l'entrée.
+fn plaine_a_l_est() -> Arc<Publication> {
+    let d = commun::dossier();
+    commun::publication_de(&d, &[&[T, EST]], |t| {
+        if t == EST { commun::tile_lisiere(t, 0, 0) } else { commun::tile_essai(t) }
+    });
+    Arc::new(Publication::ouvrir(&d, 4).unwrap())
+}
+
+/// Le monde de ces essais, où l'on peut aller loin.
+fn monde_ouvert(threads: usize) -> App {
+    let mut a = monde_de(&plaine_a_l_est(), threads, None);
+    app::avancer_de(&mut a, 40);
+    a
+}
+
+/// Un point de la tile voisine, à plus d'un kilomètre du groupe et du VBCI.
+fn au_loin(x: f32) -> Pos {
+    Pos { tile: EST, local: [x, 100.0] }
+}
+
+/// Le groupe et le VBCI, le Griffon restant sur place.
+fn tous() -> Vec<u32> {
+    (0..=VBCI).collect()
+}
+
+/// Où sont les huit fantassins qui sont au sol.
+fn pietons(a: &mut App) -> Vec<Pos> {
+    let mut q = a.world_mut().query::<(&Unite, &Mobile)>();
+    q.iter(a.world()).filter(|(u, _)| u.numero < 8).map(|(_, m)| m.pos).collect()
+}
+
+/// Envoyés loin ensemble, les hommes montent dans le véhicule, qui les attend ; à l'arrivée, ils descendent et prennent
+/// leur place (D-01).
+#[test]
+fn la_troupe_monte_dans_son_vehicule() {
+    let mut a = monde_ouvert(2);
+    let depart = vehicule(&mut a, VBCI).0.pos;
+    let but = au_loin(200.0);
+    ordonner(&mut a, tous(), Consigne::Rejoindre { but });
+    jusqu_a(&mut a, secondes(120), |a| a_bord(a).len() == 8);
+    assert!(a_bord(&mut a).iter().all(|&(_, v)| v == VBCI), "le Griffon, qui ne va nulle part, n'en prend aucun");
+    let attendu = vehicule(&mut a, VBCI).0.pos.distance(depart);
+    assert!(attendu < 40.0, "parti de {attendu} m sans eux");
+    // Il roule, et n'en laisse aucun en route.
+    jusqu_a(&mut a, secondes(300), |a| {
+        let loin = vehicule(a, VBCI).0.pos.distance(but) > 500.0;
+        assert!(!loin || a_bord(a).len() == 8);
+        a_bord(a).is_empty()
+    });
+    assert!(vehicule(&mut a, VBCI).0.pos.distance(but) < 60.0, "descendus à l'arrivée");
+    app::avancer_de(&mut a, secondes(60));
+    assert!(a_bord(&mut a).is_empty());
+    let places = pietons(&mut a);
+    assert!(places.len() == 8 && places.iter().all(|p| p.distance(but) < 60.0), "{places:?}");
+}
+
+/// Près, on y va à pied.
+#[test]
+fn pres_on_marche() {
+    let mut a = monde(2);
+    ordonner(&mut a, tous(), Consigne::Rejoindre { but: Pos { tile: T, local: [300.0, 100.0] } });
+    for _ in 0..20 {
+        app::avancer_de(&mut a, secondes(1));
+        assert!(a_bord(&mut a).is_empty());
+    }
+    assert!(pietons(&mut a).iter().any(|p| p.local[0] > -90.0), "en marche");
+}
+
+/// Un autre ordre donné à ceux qui sont à bord les fait descendre, sans leur véhicule ; `Debarquer`, donné au véhicule,
+/// les fait descendre pour de bon.
+#[test]
+fn les_ordres_donnes_en_chemin() {
+    for (a_qui, consigne) in [((0..8).collect(), Consigne::Tenir), (vec![VBCI], Consigne::Debarquer)] {
+        let mut a = monde_ouvert(2);
+        ordonner(&mut a, tous(), Consigne::Rejoindre { but: au_loin(200.0) });
+        jusqu_a(&mut a, secondes(120), |a| a_bord(a).len() == 8);
+        app::avancer_de(&mut a, secondes(5));
+        ordonner(&mut a, a_qui, consigne.clone());
+        // Le véhicule s'arrête pour les premiers ; à son ordre à lui, il finit d'abord sa route.
+        jusqu_a(&mut a, secondes(300), |a| a_bord(a).is_empty());
+        for _ in 0..20 {
+            app::avancer_de(&mut a, secondes(1));
+            assert!(a_bord(&mut a).is_empty(), "{consigne:?} : ils ne remontent pas");
+        }
+        assert_eq!(pietons(&mut a).len(), 8);
+    }
+}
+
+/// Aux étapes d'un parcours, on reste à bord ; on descend à la dernière.
+#[test]
+fn un_parcours_ne_fait_descendre_qu_au_bout() {
+    let mut a = monde_ouvert(2);
+    let points = vec![au_loin(-300.0), au_loin(250.0)];
+    let recu = OrdreRecu {
+        origine: 0,
+        cible: Cible::Unites(tous()),
+        consigne: Consigne::Parcourir(Parcours { points: points.clone(), boucle: false }),
+    };
+    a.world_mut().write_message(recu);
+    jusqu_a(&mut a, secondes(180), |a| a_bord(a).len() == 8);
+    jusqu_a(&mut a, secondes(300), |a| {
+        let loin = vehicule(a, VBCI).0.pos.distance(points[1]) > 300.0;
+        assert!(!loin || a_bord(a).len() == 8, "descendus à l'étape");
+        a_bord(a).is_empty()
+    });
+}
+
+/// Une marche motorisée survit à une reprise, à chacune de ses étapes, quel que soit le nombre de threads.
+#[test]
+fn une_marche_motorisee_reprend() {
+    let p = plaine_a_l_est();
+    let hash = |x: &App| x.world().resource::<StateHash>().0;
+    let en_marche = |threads, a_bord_au_moins: usize| {
+        let mut a = monde_de(&p, threads, None);
+        app::avancer_de(&mut a, 40);
+        ordonner(&mut a, tous(), Consigne::Rejoindre { but: au_loin(200.0) });
+        jusqu_a(&mut a, secondes(120), |a| a_bord(a).len() >= a_bord_au_moins);
+        a
+    };
+    for a_bord_au_moins in [1, 8] {
+        let (a, mut b) = (en_marche(1, a_bord_au_moins), en_marche(8, a_bord_au_moins));
+        assert_eq!(hash(&a), hash(&b));
+        let reprise = commun::instantane(&mut b);
+        let mut c = monde_de(&p, 4, Some(reprise));
+        app::verifier(&mut c).unwrap();
+        commun::avancer_ensemble(&mut b, &mut c, 400);
+    }
 }

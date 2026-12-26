@@ -19,7 +19,9 @@ use serde::Deserialize;
 
 mod abri;
 mod arbres;
+mod batiments;
 mod bombes;
+mod bruits;
 mod categories;
 mod civils;
 mod colons;
@@ -36,6 +38,7 @@ mod gravats;
 mod instruction;
 mod inventaire;
 mod lieux;
+mod marche;
 mod marquage;
 mod metiers;
 mod mobilier;
@@ -54,8 +57,10 @@ mod transport;
 mod vehicules;
 mod vue;
 pub use abri::Abri;
-pub use arbres::{ChuteArbre, Essence, EssencePeuplement, ModeleArbre, Peuplement, SousEtage};
+pub use arbres::{ChuteArbre, Essence, EssencePeuplement, ModeleArbre, Peuplement, SaisonArbre, SousEtage};
+pub use batiments::{ClasseBatiment, Resistance};
 pub use bombes::{ArmeNucleaire, Balistique, Bombe, Charge, Eclats};
+pub use bruits::{SigneUnite, SonsAeronef, SonsArme, SonsBombe};
 pub use categories::{CategorieLieux, Symbole};
 pub use civils::Civils;
 pub use colons::{Colons, JourneeColons, ParametresColons, Refugies};
@@ -75,6 +80,7 @@ pub use gravats::Gravats;
 pub use instruction::Instruction;
 pub use inventaire::{Contenance, Inventaire};
 pub use lieux::{Lieu, Renvois};
+pub use marche::Marche;
 pub use marquage::Marquage;
 pub use metiers::{Emploi, Metier};
 pub use mobilier::{Mobilier, RueMobilier, SignalMobilier};
@@ -127,6 +133,9 @@ pub enum Objet {
     Combustible(Combustible),
     /// Règles du feu : l'eau d'un bâtiment, la tempête de feu (A-06) ; un objet de ce genre.
     Feu(Feu),
+    /// Règles des bâtiments : ce que leur font le souffle, l'éclair et le feu (B-02, A-06) ; un objet de ce genre au
+    /// plus ; sans lui, rien ne les abîme ni ne les brûle.
+    Batiments(Resistance),
     /// Règles des gravats d'un bâtiment effondré (B-02) : un objet de ce genre au plus ; sans lui, il
     /// ne laisse rien au sol.
     Gravats(Gravats),
@@ -138,6 +147,9 @@ pub enum Objet {
     Eaux(Eaux),
     /// Règles des épaves des routes (B-05) : un objet de ce genre au plus ; sans lui, les routes sont vides.
     Epaves(Epaves),
+    /// Règles de la marche motorisée (D-01) : un objet de ce genre au plus ; sans lui, on va partout à pied, sauf ordre
+    /// d'embarquer.
+    Marche(Marche),
     /// Règles des colons (A-15) : un objet de ce genre, dès qu'un navire d'un scénario en embarque.
     Colons(Colons),
     /// Type de lieu : la garnison qui le tient (LOCATIONS) ; un camp d'entraînement, dès qu'une formation
@@ -211,10 +223,12 @@ impl Objet {
             Objet::Ouvrage(_) => "ouvrage",
             Objet::Combustible(_) => "combustible",
             Objet::Feu(_) => "feu",
+            Objet::Batiments(_) => "batiments",
             Objet::Gravats(_) => "gravats",
             Objet::Crateres(_) => "crateres",
             Objet::Eaux(_) => "eaux",
             Objet::Epaves(_) => "epaves",
+            Objet::Marche(_) => "marche",
             Objet::Colons(_) => "colons",
             Objet::Lieu(_) => "lieu",
             Objet::CategorieLieux(_) => "categorie_lieux",
@@ -256,10 +270,12 @@ impl Objet {
             Objet::Ouvrage(o) => o.verifier(erreurs),
             Objet::Combustible(c) => c.verifier(erreurs),
             Objet::Feu(f) => f.verifier(erreurs),
+            Objet::Batiments(b) => b.verifier(erreurs),
             Objet::Gravats(g) => g.verifier(erreurs),
             Objet::Crateres(c) => c.verifier(erreurs),
             Objet::Eaux(e) => e.verifier(erreurs),
             Objet::Epaves(e) => e.verifier(erreurs),
+            Objet::Marche(m) => m.verifier(erreurs),
             Objet::Colons(c) => c.verifier(erreurs),
             Objet::Lieu(l) => l.verifier(erreurs),
             Objet::CategorieLieux(c) => c.verifier(erreurs),
@@ -684,6 +700,10 @@ pub struct NavirePose {
     /// Colons à bord (A-15), dans la limite de ceux que prend son type : ils débarquent par un port repris.
     #[serde(default)]
     pub colons: u16,
+    /// Groupe naval : les navires qui portent le même naviguent ensemble, et un ordre se donne à tous ; le premier
+    /// du fichier commande.
+    #[serde(default)]
+    pub groupe: Option<String>,
 }
 
 /// Aéronef posé au départ, sur la case libre la plus proche du point.
@@ -719,6 +739,9 @@ pub struct AeronefPose {
     /// sa position est alors celle du navire.
     #[serde(default)]
     pub pont: Option<String>,
+    /// Patrouille : les aéronefs qui portent la même reçoivent leurs ordres ensemble ; le premier du fichier commande.
+    #[serde(default)]
+    pub patrouille: Option<String>,
 }
 
 fn plein() -> f64 {
@@ -1125,6 +1148,9 @@ pub struct Itineraire {
     /// blindage : quantité par ressource (identifiant d'un objet `ressource`).
     #[serde(default)]
     pub roulement: std::collections::BTreeMap<String, f64>,
+    /// Son de leur moteur en marche ; sans lui, un moteur quelconque. De l'affichage, hors du hash d'état.
+    #[serde(default)]
+    pub son: Option<String>,
 }
 
 impl Itineraire {
@@ -1158,6 +1184,9 @@ pub struct Unite {
     /// Places où l'on voit son équipage et ses passagers, s'il est ouvert : `[[unite.sieges]]`. De l'affichage.
     #[serde(default)]
     pub sieges: Vec<Siege>,
+    /// Signe d'un fantassin sur la carte ; sans lui, l'infanterie. De l'affichage.
+    #[serde(default)]
+    pub signe: Option<SigneUnite>,
     /// Motorisation : l'unité est un véhicule terrestre. `vitesse_marche` est alors sa
     /// vitesse hors route, `vitesse_course` sa vitesse maximale sur route.
     #[serde(default)]
@@ -1191,6 +1220,11 @@ pub struct Unite {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 20000.0))]
     pub guidage: f64,
+    /// Officier, ou chef d'un échelon au-dessus du groupe : distance (m) à laquelle sa présence fait, sur tout soldat
+    /// au sol, ce que le chef de son groupe fait sur les siens (moral, précision) ; 0 (par défaut) : il n'en est pas un.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 500.0))]
+    pub commandement: f64,
     /// Rayon (m) de ses drones de reconnaissance : les tiles à cette distance s'activent ;
     /// 0 (par défaut) : sans drones. Ceux d'un soldat marchent sur ses piles (`[unite.inventaire]`).
     #[serde(default)]
@@ -1343,6 +1377,10 @@ impl Unite {
         }
         sieges::verifier(&self.sieges, self.vehicule.as_ref().map_or(0, |v| usize::from(v.places)), erreurs);
         borne("guidage", self.guidage, 0.0, 20000.0, erreurs);
+        borne("commandement", self.commandement, 0.0, f64::from(beta1_common::catalogue::COMMANDEMENT_MAX), erreurs);
+        if self.commandement > 0.0 && self.vehicule.is_some() {
+            erreurs.push("commandement : seulement un fantassin".to_owned());
+        }
         borne("reconnaissance", self.reconnaissance, 0.0, 5000.0, erreurs);
         borne("experience", self.experience, 0.0, 1.0, erreurs);
         let piles = self.inventaire.map_or(0.0, |i| i.piles);
@@ -1473,6 +1511,12 @@ pub struct Aeronef {
     /// hors du hash d'état.
     #[serde(default)]
     pub modele: Option<String>,
+    /// Ses sons. De l'affichage, hors du hash d'état.
+    #[serde(default)]
+    pub sons: SonsAeronef,
+    /// Personne à bord : la carte le montre en drone, et il n'a qu'un petit moteur. De l'affichage.
+    #[serde(default)]
+    pub drone: bool,
     /// Avion : il décolle et atterrit sur une piste, et ne tient pas en l'air sur place.
     #[serde(default)]
     pub voilure_fixe: Option<VoilureFixe>,
@@ -1794,6 +1838,9 @@ pub struct Arme {
     /// beta1-assets) ; sans lui, ce qui la porte. De l'affichage, hors du hash d'état.
     #[serde(default)]
     pub modele: Option<String>,
+    /// Ses sons. De l'affichage, hors du hash d'état.
+    #[serde(default)]
+    pub sons: SonsArme,
 }
 
 fn un_u16() -> u16 {

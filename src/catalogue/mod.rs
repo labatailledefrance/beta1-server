@@ -21,6 +21,7 @@
 //! code (E-04) : en changer un ne touche que des données.
 
 mod aeronefs;
+mod apparence;
 mod arbres;
 mod armes;
 mod assets;
@@ -354,10 +355,12 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         lieux,
         sante,
         feu: regles.feu,
+        batiments: regles.batiments,
         gravats: regles.gravats,
         crateres: regles.crateres,
         eaux: regles.eaux,
         epaves: regles.epaves,
+        marche: regles.marche,
         colons: regles.colons,
         oceans: regles.oceans,
         essences,
@@ -571,12 +574,16 @@ fn compiler_regiments(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Regi
 
 /// Chaque objet a son nom affiché ; sauf les styles, le marquage, les grands ouvrages, le mobilier et les civils, de
 /// l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; les règles (marée, bâtiments,
-/// santé, feu, gravats, cratères, cours d'eau, épaves, colons, océans) ; et les arbres, que le jeu ne nomme pas.
+/// santé, feu, gravats, cratères, cours d'eau, épaves, marche, colons, océans) ; et les arbres, que le jeu ne nomme pas.
 fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
     for ((genre, id), lu) in objets {
         let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "mobilier" | "civils");
         let regle = matches!(*genre, "surcharge_maree" | "sante" | "feu" | "gravats" | "crateres" | "emballages");
-        let regle = regle || matches!(*genre, "surcharge_batiments" | "colons" | "eaux" | "epaves" | "ocean");
+        let regle = regle
+            || matches!(
+                *genre,
+                "surcharge_batiments" | "batiments" | "colons" | "eaux" | "epaves" | "marche" | "ocean"
+            );
         if affichage || regle || matches!(*genre, "essence" | "peuplement") {
             continue;
         }
@@ -745,6 +752,7 @@ fn compiler_unites(
                     infirmier: u.infirmier,
                     respirateur: u.respirateur,
                     guidage: u.guidage as f32,
+                    commandement: u.commandement as f32,
                     reconnaissance: u.reconnaissance as f32,
                     experience: u.experience as f32,
                     inventaire: u.inventaire.as_ref().map(objets::Inventaire::compiler),
@@ -893,6 +901,9 @@ fn compiler_styles(
         civils: compiler_civils(objets, erreurs),
         lieux: Vec::new(),
         sieges: compiler_sieges(objets),
+        bruits: apparence::bruits(objets),
+        saisons: apparence::saisons(objets, erreurs),
+        signes: apparence::signes(objets),
     }
 }
 

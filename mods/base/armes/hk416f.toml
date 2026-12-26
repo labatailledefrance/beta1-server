@@ -20,6 +20,7 @@ facteur_mouvement = 0.5
 # d'une campagne et se fait submerger en centre-ville.
 portee_bruit = 500.0
 modele = "hk416f"
+sons = { tir = "tir-hk416f", loin = "tir-hk416f-lointain" }
 
 # Munitions, dans l'ordre de préférence : elle tire la première qu'elle a.
 [[arme.munitions]]

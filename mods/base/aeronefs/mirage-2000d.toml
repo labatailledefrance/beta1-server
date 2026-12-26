@@ -22,6 +22,7 @@ plafond = 1000.0
 # Nacelle de désignation laser : il guide ses propres bombes, et celles des autres (D-02).
 guidage = 12000.0
 modele = "mirage-2000d-strike"
+sons = { montee = "postcombustion" }
 # Perche de ravitaillement en vol.
 perche = true
 

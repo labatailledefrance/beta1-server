@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Marche motorisée (D-01) : un seul objet de ce genre. Hypothèses, à régler en tests de jeu (D-06).
+[marche]
+# m : cinq minutes à pied. Plus loin, on monte dans les véhicules qui y vont aussi.
+a_pied = 500.0
+# m : le dispositif d'une section, véhicules compris.
+rayon = 200.0
+# s : de quoi rejoindre le véhicule de l'autre bout du dispositif.
+attente = 120.0
+# s
+renoncement = 300.0

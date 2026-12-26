@@ -9,3 +9,4 @@ pluie_hors_route = 0.4
 neige_sur_route = 0.4
 # Six pneus pour une réparation de fond en comble (SYSTEMES, véhicules) : hypothèse (D-06).
 roulement = { "pneus" = 6.0 }
+son = "moteur-camion"

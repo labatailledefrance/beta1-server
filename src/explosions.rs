@@ -291,18 +291,6 @@ fn exploser(
     }
 }
 
-/// Seuils par défaut des victimes, sans règles de santé au catalogue : (brûlure mortelle,
-/// brûlure, souffle mortel, souffle grave, souffle léger, zombie enflammé) ; ordres de grandeur
-/// de Glasstone et Dolan (chapitres VII et XII), à vérifier.
-const SEUILS_VICTIMES: Seuils = Seuils {
-    brulure_mortelle: 10.0,
-    brulure: 4.0,
-    souffle_mortel: 15.0,
-    souffle_grave: 4.0,
-    souffle_leger: 1.5,
-    brulure_zombie: 6.0,
-};
-
 /// Seuils des victimes humaines (cal/cm², psi) et de l'enflammement des zombies (cal/cm²).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Seuils {
@@ -320,9 +308,10 @@ pub struct Seuils {
     pub brulure_zombie: f32,
 }
 
-/// Seuils des victimes : ceux des règles de santé du catalogue.
-pub fn seuils_victimes(catalogue: &Catalogue) -> Seuils {
-    catalogue.sante().map_or(SEUILS_VICTIMES, |r| Seuils {
+/// Seuils des victimes : ceux des règles de santé du catalogue ; sans elles, une explosion ne blesse ni n'enflamme
+/// personne.
+pub fn seuils_victimes(catalogue: &Catalogue) -> Option<Seuils> {
+    catalogue.sante().map(|r| Seuils {
         brulure_mortelle: r.brulure_mortelle,
         brulure: r.brulure_blessure,
         souffle_mortel: r.souffle_mortel,
