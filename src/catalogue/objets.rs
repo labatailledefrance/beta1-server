@@ -1178,6 +1178,9 @@ pub struct Unite {
     /// (paramètres dans l'objet `sante`).
     #[serde(default)]
     pub infirmier: bool,
+    /// Appareil respiratoire (pompier, A-06), un fantassin : la fumée d'un incendie ne l'intoxique pas.
+    #[serde(default)]
+    pub respirateur: bool,
     /// JTAC : distance (m) sous laquelle il guide une frappe (bombe, obus, roquette) sur son
     /// point visé, qui a alors la précision de sa bombe ; 0 (par défaut) : il ne guide pas.
     #[serde(default)]
@@ -1348,6 +1351,9 @@ impl Unite {
         }
         if self.civil && self.vehicule.is_some() {
             erreurs.push("civil : seulement un fantassin".to_owned());
+        }
+        if self.respirateur && self.vehicule.is_some() {
+            erreurs.push("respirateur : seulement un fantassin".to_owned());
         }
         if self.infirmier && self.vehicule.is_some() {
             erreurs.push("infirmier : seulement un fantassin".to_owned());
@@ -1773,6 +1779,11 @@ pub struct Arme {
     /// de lui. Absente : il s'en sert aussi bien seul.
     #[serde(default)]
     pub servie: Option<ArmeServie>,
+    /// Longueur de tuyaux d'une lance à incendie (m) : elle prend son eau à un engin arrêté à cette distance au plus, et
+    /// sa dotation est ce que tiennent les tuyaux ; 0 (par défaut) : la dotation est sa citerne.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 500.0))]
+    pub tuyaux: f64,
     /// Modèle 3D de l'arme seule, que montre l'encyclopédie (nom dans `modeles/vehicules/` de
     /// beta1-assets) ; sans lui, ce qui la porte. De l'affichage, hors du hash d'état.
     #[serde(default)]
@@ -1809,6 +1820,10 @@ impl Arme {
             if t.portee_min >= t.portee_max {
                 erreurs.push("indirect.portee_min au moins égale à portee_max".to_owned());
             }
+        }
+        borne("tuyaux", self.tuyaux, 0.0, f64::from(beta1_common::catalogue::TUYAUX_MAX), erreurs);
+        if self.tuyaux > 0.0 && self.munitions.iter().any(|m| m.extinction.is_none()) {
+            erreurs.push("tuyaux : seulement pour une lance à incendie".to_owned());
         }
         if let Some(s) = &self.servie {
             s.verifier(erreurs);

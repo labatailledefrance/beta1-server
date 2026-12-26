@@ -1,4 +1,4 @@
-//! Incendies : propagation sous le vent, pluie, coupe-feu, eau et retardant, tempête de feu, passage
+//! Incendies : propagation sous le vent et sur les pentes, pluie, coupe-feu, eau et retardant, tempête de feu, passage
 //! d'une tile à l'autre, zombies enflammés, déterminisme ; frappe d'un avion sur les vraies tiles.
 
 mod commun;
@@ -84,6 +84,22 @@ fn le_feu_court_sous_le_vent_et_passe_dans_la_tile_voisine() {
     assert!(est > 40.0, "sous le vent : {est} m en 5 min");
     assert!(est > 8.0 * ouest.max(2.0), "contre le vent, il recule à peine : {ouest} m");
     assert!(a.world().resource::<Incendies>().tuile(E).is_some_and(|f| f.nb_en_feu > 0 || f.nb_brulees > 0));
+}
+
+#[test]
+fn le_feu_monte_les_pentes() {
+    // Sans vent, sur un versant de 20° qui monte vers le nord.
+    let sans_vent = MeteoLocale { vent: [0, 0], rafales: 0, ..SEC };
+    let mut a = monde_de(sans_vent, 4, |t| commun::tile_versant(t, LANDE, 73));
+    let p = Pos { tile: C, local: [1.0, 1.0] };
+    a.world_mut().write_message(Allumage { pos: p });
+    app::avancer_de(&mut a, 20 * 300);
+    let t = touchees(&a, p);
+    let vers = |d: [f32; 2]| t.iter().map(|v| v[0] * d[0] + v[1] * d[1]).fold(0.0, f32::max);
+    let (haut, bas, cote) = (vers([0.0, 1.0]), vers([0.0, -1.0]), vers([1.0, 0.0]));
+    eprintln!("en 5 min : {haut:.0} m vers le haut, {bas:.0} m vers le bas, {cote:.0} m de côté");
+    assert!(haut > 30.0 && haut > 2.0 * cote.max(2.0), "{haut} m vers le haut, {cote} m de côté");
+    assert!(haut > 4.0 * bas.max(2.0), "{haut} m vers le haut, {bas} m vers le bas");
 }
 
 #[test]

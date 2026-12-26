@@ -153,6 +153,9 @@ delai_noyade = 300.0
 # débris à 10 m de ses murs. Ordres de grandeur, à vérifier.
 distance_feu = 25.0
 risque_brulure = 0.15
+# Fumée : où l'on ne voit plus à 60 m, on s'intoxique ; une personne sur deux en une heure (hypothèse, D-06).
+fumee_dense = 60.0
+risque_fumee = 0.012
 rayon_effondrement = 10.0
 risque_effondrement = 0.5
 

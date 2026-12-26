@@ -903,14 +903,14 @@ fn demonter_rend_un_quart_des_materiaux() {
     let mut a = monde_bati();
     let mur = Emprise::new(Pos { tile: T, local: [0.0, 120.0] }, 0, 4.0, 1.0);
     // Sans unité : marqué, il attend des bâtisseurs ; on peut y renoncer.
-    ordonner(&mut a, vec![], Consigne::Demonter { construction: 0, annuler: false });
+    ordonner(&mut a, vec![], Consigne::Demonter { constructions: vec![0], annuler: false });
     app::avancer_de(&mut a, 1);
     assert_eq!(constructions(&mut a)[0].drapeaux, C_BATISSEURS | C_DEMONTAGE);
-    ordonner(&mut a, vec![], Consigne::Demonter { construction: 0, annuler: true });
+    ordonner(&mut a, vec![], Consigne::Demonter { constructions: vec![0], annuler: true });
     app::avancer_de(&mut a, 1);
     assert_eq!((constructions(&mut a)[0].drapeaux, constructions(&mut a)[0].ouvrage()), (0, None));
     // Donné aux sapeurs, ils y vont : commencé, le mur n'est plus bâti et rouvre ses cases.
-    ordonner(&mut a, SAPEURS.map(|n| n + 3).to_vec(), Consigne::Demonter { construction: 0, annuler: false });
+    ordonner(&mut a, SAPEURS.map(|n| n + 3).to_vec(), Consigne::Demonter { constructions: vec![0], annuler: false });
     jusqu_a(&mut a, 20 * 180, |a| !constructions(a)[0].batie());
     app::avancer_de(&mut a, 2);
     assert_eq!(constructions(&mut a)[0].numero, 0, "pas encore démonté");
@@ -929,7 +929,7 @@ fn on_demonte_une_pile_par_le_haut() {
     let mut a = monde_bati();
     let caisses = Emprise::new(Pos { tile: T, local: [0.0, 100.0] }, 64, 2.0, 2.0);
     // La caisse du dessous : celle qu'elle porte est à démonter aussi, et d'abord.
-    ordonner(&mut a, SAPEURS.map(|n| n + 3).to_vec(), Consigne::Demonter { construction: 1, annuler: false });
+    ordonner(&mut a, SAPEURS.map(|n| n + 3).to_vec(), Consigne::Demonter { constructions: vec![1], annuler: false });
     app::avancer_de(&mut a, 1);
     assert!(constructions(&mut a)[1..].iter().all(|c| c.demontage));
     // On n'y empile plus rien.
@@ -948,6 +948,33 @@ fn on_demonte_une_pile_par_le_haut() {
     assert!(ouvertes(&mut a, &caisses));
 }
 
+/// Déplacer : ce qu'on quitte et ce qu'on pose sont dans la même zone, et le démontage passe d'abord.
+#[test]
+fn on_releve_avant_de_reposer_ailleurs() {
+    let mut a = monde_bati();
+    let mur = id(&a, "essai-mur");
+    let ancien = Pos { tile: T, local: [0.0, 120.0] };
+    // Le nouvel emplacement est plus près des sapeurs que l'ancien.
+    let nouveau = Pos { tile: T, local: [-30.0, 100.0] };
+    let element = |pos| ElementPose { construction: mur, pos, cap: 0, niveau: 0 };
+    let zone = ZonePose::de(&[element(nouveau), element(ancien)]).unwrap();
+    // Le mur et une caisse, d'un seul ordre ; à la caisse, on renonce.
+    ordonner(&mut a, vec![], Consigne::Demonter { constructions: vec![0, 2], annuler: false });
+    ordonner(&mut a, vec![], Consigne::Demonter { constructions: vec![2], annuler: true });
+    let consigne = Consigne::Construire { elements: vec![element(nouveau)], zone, jeton: 0 };
+    ordonner(&mut a, SAPEURS.map(|n| n + 3).to_vec(), consigne);
+    app::avancer_de(&mut a, 1);
+    let c = constructions(&mut a);
+    assert_eq!(c.iter().map(|c| c.demontage).collect::<Vec<_>>(), [true, false, false, false], "{c:?}");
+    jusqu_a(&mut a, 20 * 180, |a| {
+        let c = constructions(a);
+        assert_eq!(c.last().unwrap().travail, 0, "le nouveau attend que l'ancien soit relevé");
+        c[0].numero != 0
+    });
+    jusqu_a(&mut a, 20 * 180, |a| constructions(a).last().unwrap().batie());
+    assert_eq!(constructions(&mut a).len(), 3);
+}
+
 #[test]
 fn un_chantier_sans_travail_disparait_aussitot() {
     let mut a = monde(2, 146_500.0);
@@ -955,7 +982,7 @@ fn un_chantier_sans_travail_disparait_aussitot() {
     construire(&mut a, vec![], mur, ICI, 0, 0);
     app::avancer_de(&mut a, 1);
     let numero = constructions(&mut a)[0].numero;
-    ordonner(&mut a, vec![], Consigne::Demonter { construction: numero, annuler: false });
+    ordonner(&mut a, vec![], Consigne::Demonter { constructions: vec![numero], annuler: false });
     app::avancer_de(&mut a, 2);
     assert!(constructions(&mut a).is_empty());
     assert_eq!(gabions(&mut a), 2.0, "rien ne lui avait été livré");
@@ -965,7 +992,7 @@ fn un_chantier_sans_travail_disparait_aussitot() {
     assert!((gabions(&mut a) - 1.0).abs() < 1e-3);
     let c = constructions(&mut a)[0].clone();
     assert_eq!(c.travail, 0);
-    ordonner(&mut a, vec![], Consigne::Demonter { construction: c.numero, annuler: false });
+    ordonner(&mut a, vec![], Consigne::Demonter { constructions: vec![c.numero], annuler: false });
     app::avancer_de(&mut a, 2);
     assert!(constructions(&mut a).is_empty());
     assert!((gabions(&mut a) - 2.0).abs() < 1e-3);
@@ -979,7 +1006,7 @@ fn reprise_exacte_au_tick_d_une_destruction() {
     let scene = || Monde::new(catalogue_avec(146_500.0, BATIES), Some(p.clone()), "officiel").unwrap();
     let mut a = app::app(scene(), 2, false);
     app::avancer_de(&mut a, 40);
-    ordonner(&mut a, vec![4, 5, 6], Consigne::Demonter { construction: 2, annuler: false });
+    ordonner(&mut a, vec![4, 5, 6], Consigne::Demonter { constructions: vec![2], annuler: false });
     jusqu_a(&mut a, 20 * 180, |a| constructions(a).iter().any(|c| c.demontage && !c.batie()));
     changer(&mut a, 0, |c| c.vie = 0.3);
     changer(&mut a, 1, |c| c.vie = 0.0);

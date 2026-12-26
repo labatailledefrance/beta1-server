@@ -23,8 +23,8 @@
 //! éteindre, puis, l'état figé, programmer ; même résultat sur un thread.
 //!
 //! **Vitesse** : celle du combustible (sans vent, végétation sèche), multipliée par
-//! exp(facteur × vent dans le sens de la propagation), par l'effet de l'**humidité** de l'air
-//! et de la **pluie** ; la météo réelle de la tile qui s'allume (A-11), et le vent des **tempêtes
+//! exp(facteur × vent dans le sens de la propagation), par l'effet de la **pente** ([`sol`]), de
+//! l'**humidité** de l'air et de la **pluie** ; la météo réelle de la tile qui s'allume (A-11), et le vent des **tempêtes
 //! de feu** ([`tempete`]). Une **forte pluie** éteint les cases en feu, l'**eau** des lances et des
 //! bombardiers d'eau aussi, et protège les autres un temps ([`eau`]).
 //!
@@ -34,7 +34,8 @@
 //!
 //! Ce qui l'allume : les bombes incendiaires ([`crate::frappes`]), les zombies en feu et les
 //! flammes ([`Allumage`]), l'éclair d'une explosion nucléaire ([`eclair`]). Il dégage une
-//! **fumée** qui attire les zombies, et les zombies pris dans une case en feu s'enflamment.
+//! **fumée** qui attire les zombies, voile la vue et intoxique sous le vent ([`fumee`]), et les zombies
+//! pris dans une case en feu s'enflamment.
 //!
 //! [combustible]: crate::catalogue::TypeCombustible
 
@@ -61,9 +62,12 @@ use crate::tiles::{Donnees, TileActive, TilesActives};
 
 pub mod eau;
 pub mod eclair;
+pub mod fumee;
+mod sol;
 pub mod tempete;
 
 use eau::{Arrosage, Mouillees};
+pub use sol::Sol;
 use tempete::{Brasier, Champ, Champs};
 
 /// Humidité de l'air (%) à laquelle le feu va à pleine vitesse.
@@ -196,8 +200,8 @@ pub struct FeuDeTile {
     pub brulees: Masque,
     /// Cases promises à un allumage nucléaire (pas reprogrammées par leurs voisines).
     promises: Masque,
-    /// Combustible de chaque case ([`AUCUN`] : rien ne brûle) ; vide tant que la tile n'est pas lue.
-    comb: Vec<u8>,
+    /// Combustible de chaque case, et pente.
+    sol: Sol,
     /// Cases en feu.
     pub nb_en_feu: u32,
     /// Cases en feu de chaque maille ([`tempete`]).
@@ -217,7 +221,7 @@ impl FeuDeTile {
             en_feu: Masque::default(),
             brulees: Masque::default(),
             promises: Masque::default(),
-            comb: Vec::new(),
+            sol: Sol::default(),
             nb_en_feu: 0,
             comptes: Comptes::default(),
             nb_brulees: 0,
@@ -356,6 +360,8 @@ pub struct Incendies {
     pub allumees: u64,
     /// Tempêtes de feu en cours.
     pub tempete: Tempete,
+    /// Cases en feu par maille, végétation et bâtiments, au dernier compte ([`tempete`]) : ce qui fume.
+    pub foyers: BTreeMap<TileId, Comptes>,
 }
 
 impl Incendies {
@@ -442,23 +448,23 @@ impl Incendies {
         i
     }
     /// Feu réduit à une zone, pour un précalcul : `n` indices, dont seules les tiles données
-    /// (indice, tile, combustible) existent.
-    pub fn zone(n: usize, tiles: Vec<(u32, TileId, Vec<u8>)>) -> Incendies {
+    /// (indice, tile, sol) existent.
+    pub fn zone(n: usize, tiles: Vec<(u32, TileId, Sol)>) -> Incendies {
         let mut z = Incendies {
             tuiles: (0..n).map(|_| FeuDeTile::vide(TileId { ix: 0, iy: 0 })).collect(),
             ..Default::default()
         };
-        for (i, id, comb) in tiles {
-            z.tuiles[i as usize] = FeuDeTile { comb, ..FeuDeTile::vide(id) };
+        for (i, id, sol) in tiles {
+            z.tuiles[i as usize] = FeuDeTile { sol, ..FeuDeTile::vide(id) };
             z.index.insert(id, i);
         }
         z
     }
-    /// Installe un allumage nucléaire précalculé ([`eclair`]) : combustible des tiles
-    /// de la zone (s'il n'est pas déjà posé), cases promises, agenda.
-    pub fn installer(&mut self, tiles: Vec<(u32, Vec<u8>, Vec<u32>)>, agenda: BTreeMap<u64, Vec<u64>>) {
-        for (i, comb, promises) in tiles {
-            self.poser_combustible(i, comb);
+    /// Installe un allumage nucléaire précalculé ([`eclair`]) : sol des tiles de la zone (s'il
+    /// n'est pas déjà lu), cases promises, agenda.
+    pub fn installer(&mut self, tiles: Vec<(u32, Sol, Vec<u32>)>, agenda: BTreeMap<u64, Vec<u64>>) {
+        for (i, sol, promises) in tiles {
+            self.poser_sol(i, sol);
             for k in promises {
                 self.promettre(i, k);
             }
@@ -468,20 +474,20 @@ impl Incendies {
             self.nucleaire.insert(t, fusion(deja, v));
         }
     }
-    /// La tile d'indice `i` a-t-elle son combustible ?
+    /// Le sol de la tile d'indice `i` est-il lu ?
     pub fn lue(&self, i: u32) -> bool {
-        !self.tuiles[i as usize].comb.is_empty()
+        self.tuiles[i as usize].sol.lu()
     }
-    /// Pose le combustible de la tile d'indice `i` (s'il n'est pas encore posé).
-    pub fn poser_combustible(&mut self, i: u32, comb: Vec<u8>) {
+    /// Pose le sol de la tile d'indice `i` (s'il n'est pas encore lu).
+    pub fn poser_sol(&mut self, i: u32, sol: Sol) {
         let f = &mut self.tuiles[i as usize];
-        if f.comb.is_empty() && comb.len() == CELLS {
-            f.comb = comb;
+        if !f.sol.lu() {
+            f.sol = sol;
         }
     }
-    /// Retire le combustible de la tile `i` (fin d'un précalcul).
-    pub fn prendre_combustible(&mut self, i: u32) -> Vec<u8> {
-        std::mem::take(&mut self.tuiles[i as usize].comb)
+    /// Retire le sol de la tile `i` (fin d'un précalcul).
+    pub fn prendre_sol(&mut self, i: u32) -> Sol {
+        std::mem::take(&mut self.tuiles[i as usize].sol)
     }
     /// Promet la case `k` de la tile `i` à un allumage nucléaire.
     pub fn promettre(&mut self, i: u32, k: u32) {
@@ -489,7 +495,7 @@ impl Incendies {
     }
     /// Combustible de la case `k` de la tile `i` ([`AUCUN`] si la tile n'est pas lue).
     pub fn combustible(&self, i: u32, k: u32) -> u8 {
-        self.tuiles[i as usize].comb.get(k as usize).copied().unwrap_or(AUCUN)
+        self.tuiles[i as usize].sol.combustible(k)
     }
     /// La case `k` de la tile `i` est en feu, brûlée ou promise.
     pub fn prise(&self, i: u32, k: u32) -> bool {
@@ -501,11 +507,6 @@ impl Incendies {
 /// Combustible de chaque classe de végétation (0 à 15) du catalogue.
 pub fn table_combustibles(catalogue: &Catalogue) -> [u8; 16] {
     std::array::from_fn(|v| catalogue.combustible_de(v as u8).map_or(AUCUN, |c| c.0))
-}
-
-/// Combustible de chaque case d'une occupation du sol ([`AUCUN`] : rien ne brûle).
-pub fn combustibles(table: &[u8; 16], occupation: &[u8]) -> Vec<u8> {
-    beta1_common::allumage::combustibles(table, occupation)
 }
 
 /// Points des cases à moins de `rayon` m de `centre`, un par case.
@@ -578,7 +579,7 @@ impl Lecteur<'_> {
     /// case qui brûle ; sa tile est lue quand l'événement sort (il attend la lecture).
     pub fn suites(&self, tick: u64, ti: u32, k: u32, out: &mut Vec<(u64, u64)>) {
         let f = &self.feu.tuiles[ti as usize];
-        let c = f.comb[k as usize];
+        let c = f.sol.combustible(k);
         let Some(tc) = self.catalogue.combustible(crate::catalogue::IdCombustible(c)) else { return };
         let id = f.id;
         let duree = tc.duree / DT * ecart(self.graine, id, k ^ 0x5555);
@@ -586,6 +587,7 @@ impl Lecteur<'_> {
         let m = self.meteos.get(&id).copied().unwrap_or(MeteoLocale::CALME);
         let (reel, tempete) = (m.vent_ms(), self.vents.get(&id).map_or([0.0; 2], |c| c[maille(k)]));
         let vent = [reel[0] + tempete[0], reel[1] + tempete[1]];
+        let pente = self.catalogue.feu().map_or(0.0, |r| r.pente);
         let (i, j) = ((k as usize % GRID) as i32, (k as usize / GRID) as i32);
         let g = GRID as i32;
         for (di, dj) in VOISINES {
@@ -606,7 +608,8 @@ impl Lecteur<'_> {
             }
             let Some(tcv) = self.catalogue.combustible(crate::catalogue::IdCombustible(cv)) else { continue };
             let d = CASE * ((di * di + dj * dj) as f32).sqrt();
-            let v = vitesse(tcv, &m, vent, [di as f32 * CASE / d, dj as f32 * CASE / d]);
+            let dir = [di as f32 * CASE / d, dj as f32 * CASE / d];
+            let v = vitesse(tcv, &m, vent, dir) * sol::effet(pente, f.sol.pente(k, dir));
             if v <= 0.0 {
                 continue;
             }
@@ -616,9 +619,9 @@ impl Lecteur<'_> {
     }
 }
 
-/// Lectures du combustible des tiles inertes : tâche par tile (hors de l'état sauvé).
+/// Lectures du sol des tiles inertes : tâche par tile (hors de l'état sauvé).
 #[derive(Resource, Default)]
-pub struct LecturesFeu(BTreeMap<TileId, Task<Vec<u8>>>);
+pub struct LecturesFeu(BTreeMap<TileId, Task<Sol>>);
 
 /// Allumages et propagation (phase Combat) : les zombies s'enflamment après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -631,15 +634,18 @@ impl Plugin for IncendiesPlugin {
     fn build(&self, app: &mut App) {
         app.inscrire("incendies", Rang::Reste, relever, reprendre_ressource::<Incendies>)
             .inscrire("incendies.lues", Rang::Reste, relever_lues, reprendre_lues)
+            .inscrire_ressource::<fumee::Voiles>("incendies.voiles")
             .inscrire_messages::<Allumage>("incendies.allumages")
             // Celle d'un incinérateur s'écrit après les zombies : ils la voient au tick suivant.
             .inscrire_messages::<Fumee>("incendies.fumees");
         app.init_resource::<Incendies>()
             .init_resource::<LecturesFeu>()
             .init_resource::<Champs>()
+            .init_resource::<fumee::Voiles>()
             .init_resource::<eclair::Precalculs>()
             .add_message::<Arrosage>()
             .add_message::<Brasier>()
+            .add_systems(FixedUpdate, fumee::voiler.in_set(Phase::Perception).in_set(fumee::Voilement))
             .add_systems(FixedUpdate, eclair::lancer.in_set(crate::explosions::Annonces))
             .add_systems(FixedUpdate, eclair::installer.in_set(crate::explosions::Effets))
             .add_systems(
@@ -734,12 +740,12 @@ fn propager_tick(
     let pretes: Vec<TileId> = inc.lectures.iter().filter(|(_, q)| **q <= t).map(|(id, _)| *id).collect();
     for id in pretes {
         inc.lectures.remove(&id);
-        let comb = match lectures.0.remove(&id) {
+        let sol = match lectures.0.remove(&id) {
             Some(tache) => crate::telemetrie::attendre("combustible", tache),
-            None => lire_combustible(donnees.0.as_deref(), &table_combustibles(catalogue), id),
+            None => lire_sol(donnees.0.as_deref(), &table_combustibles(catalogue), id),
         };
         let i = inc.indice(id);
-        inc.poser_combustible(i, comb);
+        inc.poser_sol(i, sol);
     }
     let heure = horloge.heure(t);
     let mut meteos: BTreeMap<TileId, MeteoLocale> = BTreeMap::new();
@@ -780,14 +786,13 @@ fn propager_tick(
         }
         let id = inc.tuiles[ti as usize].id;
         if let Some(terr) = actives.0.get(&id).and_then(|&en| tiles.get(en).ok()) {
-            let comb = combustibles(&table_combustibles(catalogue), &terr.terrain.occupation);
-            inc.poser_combustible(ti, comb);
+            inc.poser_sol(ti, Sol::de(&table_combustibles(catalogue), &terr.terrain));
             jouables.push(e);
             continue;
         }
         let quand = *inc.lectures.entry(id).or_insert_with(|| {
             let (d, table) = (donnees.0.clone(), table_combustibles(catalogue));
-            lectures.0.insert(id, IoTaskPool::get().spawn(async move { lire_combustible(d.as_deref(), &table, id) }));
+            lectures.0.insert(id, IoTaskPool::get().spawn(async move { lire_sol(d.as_deref(), &table, id) }));
             t + ATTENTE_TILE
         });
         inc.agenda.programmer(t, quand, e);
@@ -849,12 +854,9 @@ pub fn fils() -> usize {
         .max(1)
 }
 
-/// Combustible d'une tile, lu dans la publication (tâche de fond).
-pub fn lire_combustible(p: Option<&crate::tiles::publication::Publication>, table: &[u8; 16], t: TileId) -> Vec<u8> {
-    match crate::tiles::charger(p, t, None) {
-        Ok(terr) => combustibles(table, &terr.occupation),
-        Err(_) => vec![AUCUN; CELLS],
-    }
+/// Sol d'une tile, lu dans la publication (tâche de fond).
+pub fn lire_sol(p: Option<&crate::tiles::publication::Publication>, table: &[u8; 16], t: TileId) -> Sol {
+    crate::tiles::charger(p, t, None).map_or_else(|_| Sol::nu(), |terr| Sol::de(table, &terr))
 }
 
 /// Joue les événements d'un tick en deux phases (par tile sur `fils` threads) : allumer et
@@ -888,10 +890,7 @@ fn jouer(
                         let f = &mut tuiles[ti as usize - b * par];
                         if eteindre {
                             f.eteindre(k, tick);
-                        } else if !f.en_feu.contient(k)
-                            && !f.brulees.contient(k)
-                            && f.comb.get(k as usize).is_some_and(|&c| c != AUCUN)
-                        {
+                        } else if !f.en_feu.contient(k) && !f.brulees.contient(k) && f.sol.combustible(k) != AUCUN {
                             f.allumer(k, tick);
                             if pre { pre_n += 1 } else { nouv.push((ti, k)) }
                         }
@@ -944,12 +943,12 @@ fn jouer(
     }
 }
 
-// Sauvegarde : du combustible, seules les tiles qui l'ont lu ; il se relit à la reprise, comme les
+// Sauvegarde : du sol, seules les tiles qui l'ont lu ; il se relit à la reprise, comme les
 // tiles.
 
 /// Les feux, en morceaux : une frappe nucléaire en laisse des dizaines de millions de cases.
 fn relever(incendies: Res<Incendies>) -> Section {
-    let Incendies { tuiles, index, agenda, nucleaire, immediats, lectures, allumees, tempete } = &*incendies;
+    let Incendies { tuiles, index, agenda, nucleaire, immediats, lectures, allumees, tempete, foyers } = &*incendies;
     let paquet = |(_, v): &(&u64, &Vec<u64>)| v.len() * 8;
     let ecrire_paquet = |(t, v): &(&u64, &Vec<u64>), w: &mut Writer| {
         t.ecrire(w);
@@ -966,15 +965,16 @@ fn relever(incendies: Res<Incendies>) -> Section {
     m.valeur(lectures);
     m.valeur(allumees);
     m.valeur(tempete);
+    m.valeur(foyers);
     m.section()
 }
 
-/// Tiles dont le combustible est lu, par indice croissant.
+/// Tiles dont le sol est lu, par indice croissant.
 fn relever_lues(incendies: Res<Incendies>) -> Section {
     Section::de(&(0..incendies.tuiles.len() as u32).filter(|&i| incendies.lue(i)).collect::<Vec<u32>>())
 }
 
-/// Relit leur combustible : sans lui, le feu y reprendrait en retard d'une lecture.
+/// Relit leur sol : sans lui, le feu y reprendrait en retard d'une lecture.
 fn reprendre_lues(world: &mut World, r: &mut Reader) -> Result<(), String> {
     let lues: Vec<u32> = lire_section(r)?;
     let publication = world.resource::<Donnees>().0.clone();
@@ -982,15 +982,15 @@ fn reprendre_lues(world: &mut World, r: &mut Reader) -> Result<(), String> {
     let mut incendies = world.resource_mut::<Incendies>();
     let ids = lues.iter().map(|&i| Some((i, incendies.tuiles.get(i as usize)?.id)));
     let ids: Vec<(u32, TileId)> = ids.collect::<Option<_>>().ok_or("tile en feu absente")?;
-    let relus: Vec<(u32, Vec<u8>)> = std::thread::scope(|s| {
-        let lire = |ch: &[(u32, TileId)]| -> Vec<(u32, Vec<u8>)> {
-            ch.iter().map(|&(i, t)| (i, lire_combustible(publication.as_deref(), &table, t))).collect()
+    let relus: Vec<(u32, Sol)> = std::thread::scope(|s| {
+        let lire = |ch: &[(u32, TileId)]| -> Vec<(u32, Sol)> {
+            ch.iter().map(|&(i, t)| (i, lire_sol(publication.as_deref(), &table, t))).collect()
         };
         let hs: Vec<_> = ids.chunks(ids.len().div_ceil(fils()).max(1)).map(|ch| s.spawn(move || lire(ch))).collect();
         hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     });
-    for (i, comb) in relus {
-        incendies.poser_combustible(i, comb);
+    for (i, sol) in relus {
+        incendies.poser_sol(i, sol);
     }
     Ok(())
 }
@@ -1021,7 +1021,7 @@ impl Sauver for FeuDeTile {
             en_feu: Sauver::lire(r)?,
             brulees: Sauver::lire(r)?,
             promises: Sauver::lire(r)?,
-            comb: Vec::new(),
+            sol: Sol::default(),
             nb_en_feu: Sauver::lire(r)?,
             comptes: Sauver::lire(r)?,
             nb_brulees: Sauver::lire(r)?,
@@ -1040,7 +1040,8 @@ crate::etat::format::sauver_struct!(Incendies {
     immediats,
     lectures,
     allumees,
-    tempete
+    tempete,
+    foyers
 });
 
 #[cfg(test)]

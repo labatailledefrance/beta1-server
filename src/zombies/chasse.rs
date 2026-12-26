@@ -36,13 +36,16 @@ use std::collections::BTreeMap;
 use bevy::prelude::*;
 
 use beta1_common::emprise::Emprise;
+use beta1_common::fumee::maille;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::tile::sections::GRID;
+use beta1_common::vue::Conditions;
 
 use super::{Etat, ProchainZombie, Zombie, Zombies};
 use crate::app::Tick;
 use crate::catalogue::{Catalogue, IdZombie};
 use crate::colons::{ColonZombifie, Colonies};
+use crate::incendies::fumee::Voiles;
 use crate::lumieres::{Lumieres, eclairees};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::routes::grille::Grille;
@@ -217,7 +220,7 @@ fn voit(g: &Grille, moi: Pos, (p, hauteur): (Pos, f32)) -> bool {
 pub fn percevoir(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
-    (horloge, meteo, lumieres): (Res<Horloge>, Res<Meteo>, Res<Lumieres>),
+    (horloge, meteo, lumieres, voiles): (Res<Horloge>, Res<Meteo>, Res<Lumieres>, Res<Voiles>),
     actives: Res<TilesActives>,
     bruits: Res<Bruits>,
     (unites, colonies): (Query<Visible>, Res<Colonies>),
@@ -260,11 +263,15 @@ pub fn percevoir(
             return;
         }
         // Portée de la vue de chaque type dans cette tile : sa part de bâti (A-01), la nuit, la météo (A-11) ; dans le
-        // noir, puis sur qui est éclairé.
+        // noir, puis sur qui est éclairé. Sous la fumée d'un incendie, chaque maille a les siennes (A-06).
         let (bati, vue) = (tile.terrain.part_bati, ciel.conditions(tile.id));
-        let portees = [vue, eclairees(vue)].map(|c| -> Vec<f32> {
-            catalogue.zombies().iter().map(|x| c.distance(x.vue_en(bati), Some(x.vue_de_nuit))).collect()
-        });
+        let portees = |c: Conditions| {
+            [c, eclairees(c)].map(|c| -> Vec<f32> {
+                catalogue.zombies().iter().map(|x| c.distance(x.vue_en(bati), Some(x.vue_de_nuit))).collect()
+            })
+        };
+        let au_clair = portees(vue);
+        let voile = voiles.tile(tile.id).map(|v| v.map(|fumee| portees(vue.enfumees(fumee))));
         let mut candidats: Vec<(f32, Humain)> = Vec::new();
         for zombie in z.liste.iter_mut() {
             let tz = &catalogue.zombies()[zombie.genre.0 as usize];
@@ -274,6 +281,7 @@ pub fn percevoir(
                 continue;
             }
             let (dir_x, dir_y) = (zombie.cap.cos(), zombie.cap.sin());
+            let portees = voile.as_ref().map_or(&au_clair, |v| &v[maille(Pos { tile: tile.id, local: zombie.local })]);
             candidats.clear();
             for &(humain, v) in &proches {
                 let d = [v[0] - zombie.local[0], v[1] - zombie.local[1]];

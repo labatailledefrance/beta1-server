@@ -12,3 +12,11 @@ surface = 0.5
 # Au bord d'un incendie de 1 km de rayon, entièrement en feu : 10 m/s.
 aspiration = 0.02
 vent_max = 25.0
+
+# Le feu monte les pentes : sa vitesse double tous les 10° (règle de McArthur) ; en descente, elle baisse, jamais de plus
+# de moitié.
+pente = 3.9
+
+# Fumée au sol : une litière qui brûle rend quelque 15 g de fumée par m² en un quart d'heure, dont un tiers reste au sol ;
+# un gramme arrête la lumière sur 4,6 m². Ordres de grandeur, à vérifier.
+fumee = 0.025

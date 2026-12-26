@@ -230,7 +230,7 @@ fn un_pont_flottant_se_replie_par_la_fin() {
     let mut a = monde(2, FLEUVE, &(genie() + &pont()));
     // Un seul module désigné : tout le pont se replie. Ses modules ont les premiers numéros.
     let groupe: Vec<u32> = GROUPE.map(|n| n + 5).collect();
-    ordonner(&mut a, groupe.clone(), Consigne::Demonter { construction: 1, annuler: false });
+    ordonner(&mut a, groupe.clone(), Consigne::Demonter { constructions: vec![1], annuler: false });
     let replies = presser_jusqu_a(&mut a, 20 * 600, <[Construction]>::is_empty);
     assert_eq!(replies, vec![4, 3, 2, 1, 0]);
     app::avancer_de(&mut a, 3);
@@ -253,7 +253,7 @@ fn un_sprat_deplie_son_pont_et_le_reprend() {
     ordonner(&mut a, vec![1], Consigne::Rejoindre { but: EST });
     jusqu_a(&mut a, 20 * 120, |a| x(a, 1) > 80.0);
     let pont = constructions(&mut a)[0].numero;
-    ordonner(&mut a, vec![0], Consigne::Demonter { construction: pont, annuler: false });
+    ordonner(&mut a, vec![0], Consigne::Demonter { constructions: vec![pont], annuler: false });
     presser_jusqu_a(&mut a, 20 * 120, <[Construction]>::is_empty);
     app::avancer_de(&mut a, 3);
     assert_eq!(en_depot(&mut a, "travures-de-pont"), 2.0, "entières, à recharger");
@@ -280,7 +280,7 @@ fn reprise_exacte_sur_un_pont() {
     let mut a = app::app(scene(&plaine, &plus), 2, false);
     app::avancer_de(&mut a, 40);
     ordonner(&mut a, vec![5], Consigne::Rejoindre { but: EST });
-    ordonner(&mut a, (6..14).collect(), Consigne::Demonter { construction: 4, annuler: false });
+    ordonner(&mut a, (6..14).collect(), Consigne::Demonter { constructions: vec![4], annuler: false });
     jusqu_a(&mut a, 20 * 180, |a| x(a, 5) > 5.0);
     let mut m = scene(&plaine, &plus);
     m.reprise = Some(commun::instantane(&mut a));

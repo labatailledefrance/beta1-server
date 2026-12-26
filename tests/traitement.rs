@@ -277,7 +277,7 @@ fn une_fosse_pleine_previent_et_ne_se_demonte_pas() {
     assert_eq!(commun::alertes(&a), [(site, GenreAlerte::FossePleine)]);
     // On ne la rouvre pas ; libérées, ses équipes n'attendent plus rien d'elle.
     for (unites, consigne) in
-        [(vec![], Consigne::Demonter { construction: site, annuler: false }), (EQUIPE.to_vec(), Consigne::Tenir)]
+        [(vec![], Consigne::Demonter { constructions: vec![site], annuler: false }), (EQUIPE.to_vec(), Consigne::Tenir)]
     {
         a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne });
     }

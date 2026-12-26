@@ -10,6 +10,8 @@ regiments = ["gtm-519", "gtm-520", "gtm-521"]
 
 # Ses mécaniciens réparent les véhicules avec ses pièces, dans son rayon : postes, hypothèse (D-06).
 atelier = { postes = 4, rayon = 500.0 }
+# Comme un quartier : hypothèse (D-06).
+logement = 1000
 
 # Débit et passages d'un navire à quai (hypothèses, D-06).
 [lieu.escale]

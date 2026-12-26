@@ -17,9 +17,8 @@ use bevy::tasks::{AsyncComputeTaskPool, Task};
 use beta1_common::allumage::{Allumage, N_RELIEF, PAS_RELIEF};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{ExplosionNucleaire, MeteoLocale};
-use beta1_common::tile::sections::CELLS;
 
-use super::{AUCUN, Incendies, Lecteur, PRECALCULE, evenement};
+use super::{Incendies, Lecteur, PRECALCULE, Sol, evenement};
 use crate::app::{DT, ScenarioEnCours};
 use crate::catalogue::Catalogue;
 use crate::explosions::{Annonce, Eclair};
@@ -32,7 +31,7 @@ const MARGE: i32 = 3;
 /// Allumage précalculé d'une explosion.
 pub struct Precalcul {
     /// Tiles de la zone : indice dans le feu, combustible, cases promises.
-    tiles: Vec<(u32, Vec<u8>, Vec<u32>)>,
+    tiles: Vec<(u32, Sol, Vec<u32>)>,
     /// Agenda : paquets triés, par tick.
     agenda: BTreeMap<u64, Vec<u64>>,
     /// Cases promises.
@@ -131,10 +130,10 @@ struct Entree {
     graine: u64,
 }
 
-/// Combustible et relief grossier d'une tile de la zone.
-fn lire(p: Option<&crate::tiles::publication::Publication>, table: &[u8; 16], t: TileId) -> (Vec<u8>, Vec<f32>) {
+/// Sol et relief grossier d'une tile de la zone.
+fn lire(p: Option<&crate::tiles::publication::Publication>, table: &[u8; 16], t: TileId) -> (Sol, Vec<f32>) {
     let terr = crate::tiles::charger(p, t, None).ok();
-    let comb = terr.as_ref().map_or_else(|| vec![AUCUN; CELLS], |t| super::combustibles(table, &t.occupation));
+    let sol = terr.as_ref().map_or_else(Sol::nu, |t| Sol::de(table, t));
     let mut relief = vec![0.0f32; N_RELIEF * N_RELIEF];
     if let Some(terr) = &terr {
         for j in 0..N_RELIEF {
@@ -144,7 +143,7 @@ fn lire(p: Option<&crate::tiles::publication::Publication>, table: &[u8; 16], t:
             }
         }
     }
-    (comb, relief)
+    (sol, relief)
 }
 
 /// Le précalcul (tâche de fond, sur tous les cœurs) : lecture des tiles, allumage de chaque case,
@@ -153,8 +152,8 @@ fn precalculer(x: Entree) -> Precalcul {
     let debut = Instant::now();
     let fils = super::fils();
     let table = super::table_combustibles(&x.catalogue);
-    // 1. Lecture : combustible de chaque case, relief grossier.
-    let lues: Vec<(u32, TileId, Vec<u8>, Vec<f32>)> = std::thread::scope(|s| {
+    // 1. Lecture : sol de chaque tile, relief grossier.
+    let lues: Vec<(u32, TileId, Sol, Vec<f32>)> = std::thread::scope(|s| {
         let hs: Vec<_> = x
             .zone
             .chunks(x.zone.len().div_ceil(fils).max(1))
@@ -163,8 +162,8 @@ fn precalculer(x: Entree) -> Precalcul {
                 s.spawn(move || {
                     ch.iter()
                         .map(|&(i, t)| {
-                            let (comb, relief) = lire(p, table, t);
-                            (i, t, comb, relief)
+                            let (sol, relief) = lire(p, table, t);
+                            (i, t, sol, relief)
                         })
                         .collect::<Vec<_>>()
                 })
@@ -181,7 +180,7 @@ fn precalculer(x: Entree) -> Precalcul {
         r[j * N_RELIEF + i]
     };
     let haut_max = reliefs.values().flat_map(|r| r.iter().copied()).fold(0.0f32, f32::max);
-    let mut zone = Incendies::zone(x.n_indices, lues.into_iter().map(|(i, t, c, _)| (i, t, c)).collect());
+    let mut zone = Incendies::zone(x.n_indices, lues.into_iter().map(|(i, t, s, _)| (i, t, s)).collect());
 
     // 2. Allumage : chaque case prend feu quand la fluence cumulée atteint son seuil propre
     // (calcul commun avec le client, `beta1_common::allumage`).
@@ -251,10 +250,7 @@ fn precalculer(x: Entree) -> Precalcul {
     }
     let mut par_tile: BTreeMap<u32, Vec<u32>> =
         allumages.into_iter().map(|(ti, cases)| (ti, cases.into_iter().map(|(k, _)| k).collect())).collect();
-    let tiles = x
-        .zone
-        .iter()
-        .map(|&(i, _)| (i, zone.prendre_combustible(i), par_tile.remove(&i).unwrap_or_default()))
-        .collect();
+    let tiles =
+        x.zone.iter().map(|&(i, _)| (i, zone.prendre_sol(i), par_tile.remove(&i).unwrap_or_default())).collect();
     Precalcul { tiles, agenda, promises, duree: debut.elapsed().as_secs_f32() }
 }

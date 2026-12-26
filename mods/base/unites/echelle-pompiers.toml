@@ -1,0 +1,38 @@
+#:schema ../../../schema/objet.schema.json
+# Échelle de pompiers (documentation/game-elements/units/soutien/sapeurs-pompiers.md) : sans citerne, une lance-canon au
+# bout de l'échelle, contre les grands feux de bâtiments. Valeurs publiques approchées, toutes à vérifier ; bruit,
+# écart et vue : hypothèses, à régler en tests de jeu (D-06).
+[unite]
+itineraire = "camion"
+# Hors route (15 km/h), puis sur la route au plus (90 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 4.2
+vitesse_course = 25.0
+modele = "echelle-pompiers"
+# L'eau est celle de l'engin qui l'alimente.
+seuil_alerte = 0.0
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+# Ce que tiennent les tuyaux et la colonne de l'échelle (litres) : à vérifier.
+[[unite.armes]]
+arme = "lance-echelle"
+dotation = 80
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "non-blinde"
+places = 3
+carburant = "gazole-routier"
+# Là où le gazole routier manque.
+secours = "f-34"
+# Litres ; consommation en L/100 km.
+reservoir = 150.0
+consommation = 35.0
+debit_plein = 100.0
+portee_bruit = 800.0
+ecart = 15.0
+# Gabarit au sol (m) : à vérifier.
+longueur = 9.3
+largeur = 2.5
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 15000.0

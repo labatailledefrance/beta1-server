@@ -1,5 +1,6 @@
 //! Abris, froid et chaleur (A-17, A-11) : une tente loge un groupe, chauffée au bois du dépôt ; un
-//! isolé a froid ; la chaleur donne soif, moins à l'abri ; qui loge mange chaud ; déterminisme et reprise.
+//! isolé a froid, sauf dans une base tenue ; la chaleur donne soif, moins à l'abri ; qui loge mange chaud ;
+//! déterminisme et reprise.
 
 mod commun;
 
@@ -178,6 +179,25 @@ fn qui_loge_mange_chaud() {
     assert_eq!(rations(&mut a), avant);
     let d = a.world_mut().query::<&Depot>().iter(a.world()).find(|d| d.numero == 9_000).unwrap().clone();
     assert!((d.quantite(chaud.ressource) - (100.0 - chaud.quantite * loges.len() as f32)).abs() < 0.01);
+}
+
+/// Les bâtiments d'une base logent ceux qui se tiennent dans son emprise, une fois tenue.
+#[test]
+fn une_base_tenue_loge_ses_soldats() {
+    let p = commun::ouvrir(&[&[T]]);
+    let base = Pos { tile: T, local: [300.0, 300.0] };
+    commun::ecrire_lieux(&p.racine, "militaire", &[("Quartier d'essai", base)]);
+    let mut a = app::app(Monde::new(catalogue(), Some(p), "officiel").unwrap(), 2, false);
+    app::avancer_de(&mut a, secondes(15));
+    assert!(personnes(&mut a).iter().all(|x| x.1.distance(base) < 500.0));
+    let loges = |a: &App| a.world().resource::<Loges>().0.clone();
+    let sous_la_tente = loges(&a);
+    assert!(!sous_la_tente.is_empty() && !sous_la_tente.contains_key(&ISOLE), "sans garnison : {sous_la_tente:?}");
+    commun::sans_garnison(&mut a, "base-militaire");
+    app::avancer_de(&mut a, secondes(12));
+    let tous = loges(&a);
+    assert_eq!((tous.len(), tous.get(&ISOLE)), (personnes(&mut a).len(), Some(&0)), "{tous:?}");
+    assert!(sous_la_tente.iter().all(|(n, c)| tous.get(n) == Some(c)), "la tente d'abord");
 }
 
 /// Près d'une mairie reprise, l'habitant loge les blessés de guerre, et eux seuls : ils y mangent chaud.

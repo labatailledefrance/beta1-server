@@ -736,6 +736,7 @@ fn compiler_unites(
                     // Résolue une fois tous les types compilés (elle peut viser un type d'après).
                     reaffectation: None,
                     infirmier: u.infirmier,
+                    respirateur: u.respirateur,
                     guidage: u.guidage as f32,
                     reconnaissance: u.reconnaissance as f32,
                     experience: u.experience as f32,

@@ -12,6 +12,9 @@
 //!   sont passées ; si elles viennent à elle, elle s'en écarte comme les autres.
 //! - **Brûlures** : une personne à pied dans une case en feu est brûlée d'un moment à l'autre ; un blessé
 //!   grave qui y reste meurt. Un véhicule protège ceux qu'il porte.
+//! - **Fumée** : sous le vent d'un incendie, qui respire à pied une fumée trop épaisse ([`Voiles`]) s'y
+//!   intoxique d'un moment à l'autre : une blessure légère ; un pompier a son appareil respiratoire. Une
+//!   alerte le dit ; à lui d'en sortir, sur ordre.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,6 +30,7 @@ use crate::app::{Phase, ScenarioEnCours, Tick, secondes};
 use crate::batiments::{self, BatimentPerdu, Degats, FeuDesBatiments, FeuxBatiments};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
+use crate::incendies::fumee::Voiles;
 use crate::incendies::{AUCUN, Incendies, Propagation, table_combustibles};
 use crate::sante::{Blesse, Blessure, Deces, Sante};
 use crate::tiles::TileActive;
@@ -36,6 +40,8 @@ use crate::tiles::terrain::{Terrain, a_pied, case};
 const PERIODE: u64 = secondes(5);
 /// Période des brûlures et du relevé des unités arrêtées (ticks) : 1 s.
 const PERIODE_BRULURES: u64 = secondes(1);
+/// Période de la fumée respirée (ticks) : 10 s, où un voile se refait.
+const PERIODE_FUMEE: u64 = secondes(10);
 /// Rayon de la recherche d'une place à l'abri du feu (m).
 const RAYON: f32 = 200.0;
 /// Pas du regard sur une ligne droite (m) : une case.
@@ -47,8 +53,8 @@ const HALTE: f32 = 4.0;
 const RECUL: f32 = 3.0;
 /// Distance des flammes que tient une unité qui les arrose (m).
 const TETE: f32 = 8.0;
-/// Tirages : brûlure, sa gravité, blessure par un effondrement, sa gravité.
-const TIRAGES: [u64; 4] = [0x6665_7501, 0x6665_7502, 0x6665_7503, 0x6665_7504];
+/// Tirages : brûlure, sa gravité, blessure par un effondrement, sa gravité, fumée.
+const TIRAGES: [u64; 5] = [0x6665_7501, 0x6665_7502, 0x6665_7503, 0x6665_7504, 0x6665_7505];
 
 /// Unités que le feu a surprises, par numéro.
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
@@ -59,6 +65,8 @@ pub struct Flammes {
     pub prises: BTreeSet<u32>,
     /// En marche, arrêtées devant les flammes.
     pub arretees: BTreeSet<u32>,
+    /// Personnes à pied dans une fumée trop épaisse.
+    pub enfumees: BTreeSet<u32>,
 }
 
 impl Flammes {
@@ -68,7 +76,7 @@ impl Flammes {
     }
 }
 
-crate::etat::format::sauver_struct!(Flammes { cernees, prises, arretees });
+crate::etat::format::sauver_struct!(Flammes { cernees, prises, arretees, enfumees });
 
 pub(super) fn brancher(app: &mut App) {
     app.inscrire_ressource::<Flammes>("unites.flammes")
@@ -80,7 +88,7 @@ pub(super) fn brancher(app: &mut App) {
         )
         .add_systems(
             FixedUpdate,
-            (ensevelir, bruler).chain().in_set(Phase::Combat).after(FeuDesBatiments).after(Propagation),
+            (ensevelir, bruler, enfumer).chain().in_set(Phase::Combat).after(FeuDesBatiments).after(Propagation),
         );
 }
 
@@ -301,6 +309,36 @@ fn bruler(
     let prises: BTreeSet<u32> = prises.into_keys().collect();
     if flammes.prises != prises {
         flammes.prises = prises;
+    }
+}
+
+/// Qui respire à pied une fumée trop épaisse s'y intoxique, avec la chance `risque_fumee` par minute : une
+/// blessure légère. Un blessé n'y est pas plus mal.
+fn enfumer(
+    (tick, scenario): (Res<Tick>, Res<ScenarioEnCours>),
+    (catalogue, voiles): (Res<Catalogue>, Res<Voiles>),
+    personnes: Query<(&Unite, &Mobile, &Sante), Without<Dedans>>,
+    mut flammes: ResMut<Flammes>,
+    mut blesses: MessageWriter<Blesse>,
+) {
+    let Some(r) = catalogue.sante().filter(|_| tick.0.is_multiple_of(PERIODE_FUMEE)) else { return };
+    let mut enfumees: BTreeMap<u32, Blessure> = BTreeMap::new();
+    if !voiles.est_vide() {
+        let respire = |u: &Unite| !catalogue.unite(u.genre).is_some_and(|t| t.respirateur);
+        let dense = |p: Pos| voiles.en(p).is_some_and(|v| v < r.fumee_dense);
+        let sous_la_fumee = personnes.iter().filter(|(u, m, _)| dense(m.pos) && respire(u));
+        enfumees.extend(sous_la_fumee.map(|(u, _, s)| (u.numero, s.blessure)));
+    }
+    let graine = graine(&scenario) ^ TIRAGES[4];
+    let risque = r.risque_fumee * PERIODE_FUMEE as f32 / secondes(60) as f32;
+    for (&unite, _) in enfumees.iter().filter(|(_, b)| matches!(b, Blessure::Aucune)) {
+        if uniform(hash3(graine, u64::from(unite), tick.0)) < risque {
+            blesses.write(Blesse { unite, grave: false });
+        }
+    }
+    let enfumees: BTreeSet<u32> = enfumees.into_keys().collect();
+    if flammes.enfumees != enfumees {
+        flammes.enfumees = enfumees;
     }
 }
 
