@@ -249,12 +249,16 @@ pub struct SoliditeConstruction {
     #[serde(default = "recuperation")]
     #[schemars(range(min = 0.0, max = 1.0))]
     pub recuperation: f64,
+    /// Temps que le feu met à la détruire, bâtie et intacte (min) ; elle ne brûle pas par défaut.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 10000.0))]
+    pub feu: f64,
 }
 
 impl SoliditeConstruction {
     /// Sans bloc `solidite` : un mur de sacs de sable.
     const DEFAUT: SoliditeConstruction =
-        SoliditeConstruction { points: 3600.0, seuils: [5.0, 15.0], demontage: 0.5, recuperation: 0.25 };
+        SoliditeConstruction { points: 3600.0, seuils: [5.0, 15.0], demontage: 0.5, recuperation: 0.25, feu: 0.0 };
 
     fn verifier(&self, erreurs: &mut Vec<String>) {
         borne("solidite.points", self.points, 1.0, 100_000_000.0, erreurs);
@@ -266,6 +270,7 @@ impl SoliditeConstruction {
         }
         borne("solidite.demontage", self.demontage, 0.01, 10.0, erreurs);
         borne("solidite.recuperation", self.recuperation, 0.0, 1.0, erreurs);
+        borne("solidite.feu", self.feu, 0.0, 10_000.0, erreurs);
     }
 
     fn compiler(&self) -> Solidite {
@@ -274,6 +279,7 @@ impl SoliditeConstruction {
             seuils: self.seuils.map(|s| s as f32),
             demontage: self.demontage as f32,
             recuperation: self.recuperation as f32,
+            feu: self.feu as f32,
         }
     }
 }

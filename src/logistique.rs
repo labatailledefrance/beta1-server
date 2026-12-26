@@ -55,6 +55,7 @@ mod batis;
 pub mod chantiers;
 pub mod conteneurs;
 pub mod emballage;
+pub mod feu;
 mod lieux;
 mod ouverture;
 pub mod plateformes;
@@ -432,6 +433,7 @@ impl Plugin for LogistiquePlugin {
             .inscrire_composant::<Unite, Cargaison>("logistique.cargaison")
             .inscrire_ressource::<ProchainDepot>("logistique.prochain")
             .inscrire_ressource::<Incineres>("logistique.incineres")
+            .inscrire_ressource::<feu::EnFeu>("logistique.en_feu")
             .inscrire_messages::<EtapeFinie>("logistique.etapes_finies");
         let scenario = app.world().resource::<ScenarioEnCours>().0.clone();
         let lieux = app.world().resource::<Lieux>();
@@ -474,6 +476,8 @@ impl Plugin for LogistiquePlugin {
                 deposer_corps.in_set(Phase::Logistique).after(emballage::transvaser).after(crate::corps::Ramassage),
             )
             .init_resource::<Incineres>()
+            .init_resource::<feu::EnFeu>()
+            .add_systems(FixedUpdate, feu::bruler.in_set(crate::incendies::objets::Embrasement::Depots))
             .add_systems(
                 FixedUpdate,
                 (

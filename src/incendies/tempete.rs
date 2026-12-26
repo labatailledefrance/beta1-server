@@ -1,19 +1,21 @@
 //! **Tempête de feu** (A-06, G-05) : les vents qu'un grand incendie dense aspire vers lui, ajoutés au
 //! vent réel de la propagation. Les lois sont dans [`beta1_common::tempete`], que suit aussi le client.
 //!
-//! Toutes les 10 s, les cases en feu de chaque maille de 250 m, végétation et bâtiments, disent s'il y
+//! Toutes les 10 s, les cases en feu de chaque maille de 250 m, végétation, objets et bâtiments, disent s'il y
 //! a tempête, où sont ses foyers, et ce qui fume ([`super::fumee`]) ; le vent est ensuite calculé par tile, là où le feu avance.
 
 use std::collections::BTreeMap;
+use std::f32::consts::PI;
 
 use bevy::prelude::*;
 
 use beta1_common::geo::TileId;
-use beta1_common::tempete::{Comptes, Foyer, MAILLES, Tempete};
+use beta1_common::tempete::{Comptes, Foyer, MAILLES, Tempete, maille};
 
-use super::Incendies;
+use super::{FeuDeTile, Incendies};
 use crate::app::{Tick, secondes};
 use crate::catalogue::Catalogue;
+use crate::tiles::terrain::CASE;
 
 /// Période de la recherche des tempêtes (ticks).
 pub const PERIODE: u64 = secondes(10);
@@ -47,6 +49,18 @@ impl Champs {
     }
 }
 
+impl FeuDeTile {
+    /// Cases en feu de chaque maille, celles que couvrent les objets comprises.
+    fn comptes_avec_objets(&self) -> Comptes {
+        let mut comptes = self.comptes;
+        for (&k, &r) in &self.objets {
+            let aire = PI * f32::from(r) * f32::from(r);
+            comptes[maille(k)] += (aire / (CASE * CASE)).round() as u32;
+        }
+        comptes
+    }
+}
+
 /// Cherche les tempêtes.
 pub(super) fn lever(
     tick: Res<Tick>,
@@ -57,8 +71,8 @@ pub(super) fn lever(
 ) {
     let brasiers: Vec<Brasier> = brasiers.read().copied().collect();
     let Some(regles) = catalogue.feu().filter(|_| tick.0.is_multiple_of(PERIODE)) else { return };
-    let vegetation = incendies.iter().filter(|(_, f)| f.nb_en_feu > 0).map(|(t, f)| (t, f.comptes));
-    let mut comptes: BTreeMap<TileId, Comptes> = vegetation.collect();
+    let brulent = incendies.iter().filter(|(_, f)| f.nb_en_feu > 0 || !f.objets.is_empty());
+    let mut comptes: BTreeMap<TileId, Comptes> = brulent.map(|(t, f)| (t, f.comptes_avec_objets())).collect();
     for b in brasiers {
         let c = comptes.entry(b.tile).or_default();
         c.iter_mut().zip(b.cases).for_each(|(x, n)| *x += n);

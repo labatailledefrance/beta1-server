@@ -545,6 +545,7 @@ fn compiler_ressources(
             },
             masse: x.masse as f32,
             volume: x.volume as f32,
+            feu: x.feu as f32,
         });
     }
     if ressources.len() > u16::MAX as usize {

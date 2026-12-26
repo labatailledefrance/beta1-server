@@ -1098,3 +1098,52 @@ fn un_fosse_arrete_les_zombies_et_leurs_coups_n_y_font_rien() {
     assert_eq!(constructions(&mut a)[0].vie, 1.0);
     assert!(alertes(&a, GenreAlerte::ConstructionAttaquee).is_empty());
 }
+
+/// Deux tentes bord à bord, une troisième à trente mètres.
+const TENTES: &str = r#"
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 146600.0
+y = 6837460.0
+type = "tente"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 146607.0
+y = 6837460.0
+type = "tente"
+
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 146640.0
+y = 6837460.0
+type = "tente"
+"#;
+
+/// Le feu gagne une tente, puis sa voisine, pas celle d'à côté ; il les détruit (A-06). Repris d'un instantané en
+/// plein feu, il brûle au même rythme.
+#[test]
+fn le_feu_passe_d_une_tente_a_l_autre() {
+    let p = commun::ouvrir(&[&[T]]);
+    let scene = || Monde::new(catalogue_avec(146_500.0, TENTES), Some(p.clone()), "officiel").unwrap();
+    let mut a = app::app(scene(), 2, false);
+    app::avancer_de(&mut a, 40);
+    assert_eq!(constructions(&mut a).len(), 3);
+    let brulent = |a: &App| alertes(a, GenreAlerte::ConstructionEnFeu);
+    jusqu_a(&mut a, 20 * 120, |a| {
+        commun::flamme(a, Pos { tile: T, local: [95.0, -40.0] });
+        !brulent(a).is_empty()
+    });
+    assert_eq!(brulent(&a), [0]);
+    app::avancer_de(&mut a, 20 * 10);
+    assert!(constructions(&mut a)[0].vie_vue() < INTACTE);
+    let mut m = scene();
+    m.reprise = Some(commun::instantane(&mut a));
+    let mut b = app::app(m, 4, false);
+    app::verifier(&mut b).unwrap();
+    commun::avancer_ensemble(&mut a, &mut b, 20 * 60);
+    jusqu_a(&mut a, 20 * 600, |a| constructions(a).len() == 1);
+    app::avancer_de(&mut a, 20 * 60);
+    let reste = constructions(&mut a);
+    assert_eq!((reste[0].numero, reste[0].vie_vue()), (2, INTACTE));
+}

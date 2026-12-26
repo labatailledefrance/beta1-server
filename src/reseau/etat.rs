@@ -20,8 +20,8 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
     AeronefVue, AlerteVue, BatimentVue, CaleVue, CargaisonVue, ConteneurVue, CorpsTile, DegatsTile, EmballeVue,
     EtapeFret, ExplosionVue, FeuTile, FretVue, HabitantsTile, MAX_CALES, MAX_CONTENEURS_VUS, MAX_LOGEMENTS_TILE,
-    MAX_LOTS, MAX_LOTS_CONTENEUR, MAX_PASSAGERS_VUS, MAX_TRAVERSEES, MunitionVue, NavireVue, PassagerVue, PhaseVol,
-    PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, Tournee, TrainVue, TraverseeVue, cap_octet,
+    MAX_LOTS, MAX_LOTS_CONTENEUR, MAX_PASSAGERS_VUS, MAX_TRAVERSEES, MunitionVue, NavireVue, ObjetEnFeu, PassagerVue,
+    PhaseVol, PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, Tournee, TrainVue, TraverseeVue, cap_octet,
 };
 
 use super::depots::{VueDepots, voir_depots};
@@ -807,6 +807,7 @@ fn feux_vus(shared: &SharedRes, incendies: &Incendies, vus: &mut Feux) -> Option
                 brulees: f.brulees.plages(),
                 mouillees: f.mouillees.plages(false),
                 retardant: f.mouillees.plages(true),
+                objets: f.objets.iter().map(|(&case, &rayon)| ObjetEnFeu { case, rayon }).collect(),
             };
             vus.insert(t, (f.version, Arc::new(etat)));
         }

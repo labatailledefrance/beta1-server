@@ -27,3 +27,5 @@ rayon = 100.0
 [construction.solidite]
 points = 6000.0
 seuils = [4.0, 12.0]
+# Des réservoirs souples, pleins ou non de vapeurs (A-06) : min.
+feu = 10.0

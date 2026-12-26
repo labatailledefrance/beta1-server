@@ -5,4 +5,6 @@
 unite = "litre"
 masse = 0.9
 volume = 1.0
+# Part qui brûle chaque minute dans un dépôt en feu (A-06) : hypothèse.
+feu = 0.06
 modele = "futs"

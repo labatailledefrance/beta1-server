@@ -158,7 +158,13 @@ mod tests {
 
     /// Dix palettes d'une tonne au plus par conteneur, ou huit de 1 500 L.
     fn catalogue() -> Catalogue {
-        let r = |id: &str, masse, volume| TypeRessource { id: id.into(), unite: UniteCompte::Piece, masse, volume };
+        let r = |id: &str, masse, volume| TypeRessource {
+            id: id.into(),
+            unite: UniteCompte::Piece,
+            masse,
+            volume,
+            feu: 0.0,
+        };
         let caisse = TypeEmballage { masse: 40.0, volume: 60.0, contenant: None, rapidite: 2.0, debit: 1000.0 };
         let palette = TypeEmballage { masse: 1000.0, volume: 1500.0, contenant: Some(PALETTES), ..caisse };
         let conteneur = TypeConteneur { masse: 10_000.0, volume: 12_000.0, vide: CONTENEURS, debit: 2000.0 };

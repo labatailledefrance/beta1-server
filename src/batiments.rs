@@ -297,6 +297,7 @@ impl Plugin for BatimentsPlugin {
                     .in_set(FeuDesBatiments)
                     .after(crate::explosions::Effets)
                     .after(crate::unites::combat::Tirs)
+                    .before(incendies::objets::Embrasement::Constructions)
                     .before(incendies::Propagation),
             )
             .add_systems(FixedUpdate, effondrement::tomber.in_set(Phase::Nettoyage).in_set(Effondrements));
@@ -343,7 +344,7 @@ fn bruler(
             for i in (0..b.ids.len()).filter(|&i| degats.feu(tile, i) == EN_FEU) {
                 aux_voisins(t, graine, (&*feux, &*degats), (tile, b, i), &mut allumages, &mut nouveaux);
             }
-            let Some(veg) = incendies.tuile(tile).filter(|v| v.nb_en_feu > 0) else { continue };
+            let Some(veg) = incendies.tuile(tile).filter(|v| v.nb_en_feu > 0 || !v.objets.is_empty()) else { continue };
             let expose = |&i: &usize| degats.feu(tile, i) == INTACT && DUREES[usize::from(b.classes[i])] > 0.0;
             for i in (0..b.ids.len()).filter(expose) {
                 if leche(&incendies, veg, Pos { tile, local: b.centres[i] }, b.rayons[i])
@@ -441,15 +442,16 @@ fn aux_voisins(
     }
 }
 
-/// La végétation brûle contre les murs d'un bâtiment (centre `c`, rayon `r`) de la tile dont `veg`
+/// La végétation ou un objet brûle contre les murs d'un bâtiment (centre `c`, rayon `r`) de la tile dont `veg`
 /// est le feu : seize points sur un cercle à 2 m des murs.
 fn leche(incendies: &Incendies, veg: &FeuDeTile, c: Pos, r: f32) -> bool {
-    (0..16).any(|k| {
-        let a = std::f32::consts::TAU * k as f32 / 16.0;
-        let p = c.offset([(r + 2.0) * a.cos(), (r + 2.0) * a.sin()]).normalized();
-        let feu = if p.tile == c.tile { Some(veg) } else { incendies.tuile(p.tile) };
-        feu.zip(case(p.local)).is_some_and(|(v, k)| v.en_feu.contient(k as u32))
-    })
+    incendies.objet_proche(c, r + 2.0)
+        || (0..16).any(|k| {
+            let a = std::f32::consts::TAU * k as f32 / 16.0;
+            let p = c.offset([(r + 2.0) * a.cos(), (r + 2.0) * a.sin()]).normalized();
+            let feu = if p.tile == c.tile { Some(veg) } else { incendies.tuile(p.tile) };
+            feu.zip(case(p.local)).is_some_and(|(v, k)| v.en_feu.contient(k as u32))
+        })
 }
 
 // Instantané : les bâtiments connus (voisinage recalculé), l'agenda, les compteurs, les dégâts.

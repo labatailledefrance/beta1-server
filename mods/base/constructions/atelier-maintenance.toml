@@ -27,3 +27,5 @@ rayon = 45.0
 [construction.solidite]
 points = 8000.0
 seuils = [3.0, 10.0]
+# La toile brûle, et ce que l'atelier abrite (A-06) : min.
+feu = 15.0

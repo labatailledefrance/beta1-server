@@ -40,16 +40,19 @@ use bevy::prelude::*;
 
 use beta1_common::geo::Pos;
 use beta1_common::protocol::Consigne;
+use beta1_common::rng::{hash3, uniform};
 
 use crate::aeronefs::{Debarque, DemandeEmbarquement, Embarque, PORTEE_EMBARQUEMENT, SoutesAeronefs};
 use crate::app::{DT, Phase, Tick};
 use crate::catalogue::{Catalogue, IdUnite};
 use crate::etat::Inscrire;
 use crate::explosions::{Eclair, Explosion, perte};
+use crate::incendies::{Incendies, Propagation, objets};
 use crate::logistique::{Demande, Demandeur, Livraison, Service};
 use crate::tiles::terrain::places_a_pied;
 use crate::tiles::{TileActive, TilesActives};
 use crate::unites::{Deplacement, Deploiement, Intention, Mobile, OrdreJoueur, ReceptionOrdres, Unite};
+use crate::zombies::chasse::Contacts;
 use beta1_common::catalogue::IMMOBILISE;
 
 /// Période du bruit du moteur et des demandes de plein (ticks) : 1 s.
@@ -158,7 +161,7 @@ pub fn souffler(
     catalogue: Res<Catalogue>,
     mut eclairs: MessageReader<Eclair>,
     mut avaries: ResMut<Avaries>,
-    mut vehicules: Query<(&Unite, &crate::unites::Mobile, &mut Passagers)>,
+    mut vehicules: Query<(&Unite, &Mobile, &mut Passagers)>,
 ) {
     let explosions: Vec<Explosion> = eclairs.read().map(|x| x.0).collect();
     if explosions.is_empty() {
@@ -180,6 +183,41 @@ pub fn souffler(
                 passagers.debarquer = true;
             }
             info!(numero = u.numero, "véhicule touché par le souffle : {apres}/255 de sa barre de vie perdue");
+        }
+    }
+}
+
+/// Distance des flammes qui touchent un véhicule, depuis son centre (m).
+const LECHE: f32 = 2.5;
+
+/// Une fois par seconde, les flammes qui touchent un véhicule lui enlèvent une part de sa barre de vie (A-06) : qui y
+/// reste est immobilisé, puis détruit, au bout du temps que dit le catalogue. Détruit, ses passagers descendent.
+fn bruler(
+    (tick, catalogue, incendies): (Res<Tick>, Res<Catalogue>, Res<Incendies>),
+    mut avaries: ResMut<Avaries>,
+    mut vehicules: Query<(&Unite, &Mobile, &mut Passagers)>,
+) {
+    let minutes = catalogue.feu().map_or(0.0, |r| r.vehicule);
+    if !tick.0.is_multiple_of(objets::PERIODE) || minutes <= 0.0 || incendies.aucun() {
+        return;
+    }
+    let part = f32::from(u8::MAX) * objets::MINUTES / minutes;
+    for (u, m, mut passagers) in &mut vehicules {
+        let avant = avaries.perte(u.numero);
+        let blinde = catalogue.unite(u.genre).is_some_and(|t| t.vehicule.is_some());
+        if !blinde || avant == u8::MAX || !incendies.proche(m.pos, LECHE) {
+            continue;
+        }
+        // La part d'une seconde n'est pas entière : l'arrondi se tire au sort.
+        let alea = uniform(hash3(u64::from(u.numero), 0x666c_616d_6d65, tick.0));
+        let apres = avant.saturating_add((part + alea) as u8);
+        if apres == avant {
+            continue;
+        }
+        avaries.0.insert(u.numero, apres);
+        if apres == u8::MAX {
+            info!(numero = u.numero, "véhicule détruit par le feu");
+            passagers.debarquer |= !passagers.liste.is_empty();
         }
     }
 }
@@ -221,6 +259,7 @@ impl Plugin for VehiculesPlugin {
             .init_resource::<Avaries>()
             .init_resource::<atelier::Reparations>()
             .add_systems(FixedUpdate, souffler.in_set(crate::explosions::Effets))
+            .add_systems(FixedUpdate, bruler.in_set(Phase::Combat).after(Propagation).before(Contacts))
             .add_systems(FixedUpdate, appliquer_ordres.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(Deploiement))
             .add_systems(
