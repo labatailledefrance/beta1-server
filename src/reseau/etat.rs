@@ -58,6 +58,7 @@ use crate::navires::fret::{LiaisonFret, cale_vue};
 use crate::navires::soutes::Soutes;
 use crate::navires::traversee::{Traversee, traversee_vue};
 use crate::navires::{Cale, Embarquee, Navire};
+use crate::passants::Passants;
 use crate::poches::Poches;
 use crate::production::Production;
 use crate::rails::Reseau;
@@ -695,7 +696,12 @@ fn broadcast_state(
         Res<crate::dissuasion::Dissuasion>,
         Res<crate::dissuasion::Votants>,
     ),
-    (incendies, corps, colonies, poches): (Res<Incendies>, Res<Corps>, Res<Colonies>, Res<Poches>),
+    (incendies, corps, (colonies, passants), poches): (
+        Res<Incendies>,
+        Res<Corps>,
+        (Res<Colonies>, Res<Passants>),
+        Res<Poches>,
+    ),
     (courant, production): (Courant, Res<Production>),
     mut versions: Local<Versions>,
 ) {
@@ -768,6 +774,7 @@ fn broadcast_state(
         degats: v.degats.1.clone(),
         coupures: coupures.0.clone(),
         habitants: None,
+        passants: passants.0.clone(),
     };
     if tick.0.is_multiple_of(PERIODE_DENSITES) {
         inst.feux = feux_vus(&shared, &incendies, &mut v.feux);

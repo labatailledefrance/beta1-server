@@ -619,6 +619,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
             crate::emplois::EmploisPlugin,
             crate::colonisation::ColonisationPlugin,
             crate::poches::PochesPlugin,
+            crate::passants::PassantsPlugin,
             crate::mairies::MairiesPlugin,
         ),
         // Le contrôle après les zombies : leurs compteurs de départ.

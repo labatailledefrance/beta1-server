@@ -1,0 +1,51 @@
+#:schema ../../../schema/objet.schema.json
+# Identité des colons (A-15) : des prénoms et des noms répandus en métropole et outre-mer, tirés au sort. Aucun ne désigne
+# quelqu'un. De l'affichage : hors du hash d'état.
+[civils]
+modele_femme = "colon-femme"
+modele_homme = "colon-homme"
+femmes = [
+  "Agathe", "Aïcha", "Alice", "Amandine", "Amina", "Aminata", "Anaïs", "Anne", "Audrey", "Aurélie", "Béatrice",
+  "Brigitte", "Camille", "Caroline", "Catherine", "Céline", "Charlotte", "Chloé", "Christine", "Claire", "Clara",
+  "Coralie", "Corinne", "Delphine", "Élise", "Élodie", "Émilie", "Emma", "Estelle", "Fanny", "Fatima", "Fatou",
+  "Florence", "Françoise", "Gaëlle", "Gwenaëlle", "Hélène", "Huguette", "Inès", "Ingrid", "Isabelle", "Jade",
+  "Jessica", "Josiane", "Julie", "Juliette", "Justine", "Karine", "Khadija", "Laura", "Laurence", "Léa", "Leïla",
+  "Louise", "Lucie", "Maëlle", "Magali", "Maïwenn", "Manon", "Margaux", "Mariam", "Marie", "Marie-Ange",
+  "Marie-Claire", "Marie-Laure", "Marine", "Marion", "Martine", "Mathilde", "Mélanie", "Monique", "Morgane",
+  "Myriam", "Nadia", "Nathalie", "Nicole", "Noémie", "Nolwenn", "Océane", "Patricia", "Pauline", "Prisca",
+  "Rachel", "Rose-May", "Sabrina", "Samira", "Sandrine", "Sarah", "Solenn", "Sophie", "Stéphanie", "Sylvie",
+  "Valérie", "Vanessa", "Véronique", "Virginie", "Yasmine",
+]
+hommes = [
+  "Adrien", "Alain", "Alexandre", "Anthony", "Antoine", "Arnaud", "Arthur", "Axel", "Baptiste", "Bastien",
+  "Benoît", "Bernard", "Bertrand", "Bruno", "Cédric", "Christophe", "Clément", "Corentin", "Damien", "Daniel",
+  "David", "Denis", "Didier", "Emmanuel", "Enzo", "Éric", "Erwan", "Fabien", "Fabrice", "Florian", "Franck",
+  "François", "Frédéric", "Gabriel", "Gérard", "Gilles", "Grégory", "Guillaume", "Gwendal", "Harry", "Hervé",
+  "Hugo", "Ibrahim", "Jacques", "Jean", "Jean-Claude", "Jean-François", "Jean-Luc", "Jean-Marc", "Jérémy",
+  "Jérôme", "Julien", "Karim", "Kevin", "Laurent", "Loïc", "Louis", "Luc", "Lucas", "Ludovic", "Malo", "Mamadou",
+  "Marc", "Mathieu", "Maxime", "Mehdi", "Michel", "Mickaël", "Mohamed", "Nathan", "Nicolas", "Olivier", "Ousmane",
+  "Pascal", "Patrick", "Paul", "Philippe", "Pierre", "Quentin", "Rachid", "Raphaël", "Romain", "Ronan", "Ruddy",
+  "Samuel", "Sébastien", "Serge", "Simon", "Stéphane", "Tanguy", "Teddy", "Théo", "Thierry", "Thomas", "Valentin",
+  "Victor", "Vincent", "Willy", "Xavier", "Yann", "Youssef", "Yves",
+]
+familles = [
+  "Abdou", "Adam", "Ali", "André", "Arnaud", "Aubert", "Aubry", "Bacar", "Bailly", "Barbier", "Baron", "Barré",
+  "Bègue", "Bénard", "Benali", "Benoît", "Berger", "Bernard", "Bertin", "Bertrand", "Besson", "Blanc", "Blanchard",
+  "Bonnet", "Boucher", "Boulanger", "Bourgeois", "Bouvier", "Boyer", "Breton", "Brun", "Brunet", "Carlier",
+  "Caron", "Carpentier", "Carré", "Charpentier", "Chauvin", "Chevalier", "Cissé", "Clément", "Colin", "Collet",
+  "Combo", "Cordier", "Cousin", "Da Silva", "Daniel", "David", "Delaunay", "Denis", "Deschamps", "Diallo",
+  "Dijoux", "Dubois", "Dufour", "Dumas", "Dumont", "Dupont", "Dupuis", "Dupuy", "Durand", "Duval", "Étienne",
+  "Fabre", "Faure", "Fernandez", "Fleury", "Fontaine", "Fournier", "François", "Gaillard", "Garcia", "Garnier",
+  "Gauthier", "Germain", "Gilbert", "Gillet", "Girard", "Giraud", "Grondin", "Guérin", "Guichard", "Guillot",
+  "Guyot", "Haddad", "Hamon", "Henry", "Hoarau", "Hubert", "Huet", "Humbert", "Jacob", "Jacquet", "Jean-Baptiste",
+  "Joly", "Klein", "L'Hostis", "Lacroix", "Lambert", "Lamy", "Langlois", "Laporte", "Laurent", "Le Bihan",
+  "Le Gall", "Le Goff", "Le Roux", "Leblanc", "Lebon", "Lebrun", "Leclercq", "Lecomte", "Lefebvre", "Léger",
+  "Legrand", "Lejeune", "Lemaire", "Lemoine", "Leroux", "Leroy", "Lopez", "Louis-Joseph", "Lucas", "Madi",
+  "Maillard", "Maillot", "Mallet", "Marchal", "Marchand", "Maréchal", "Marie-Sainte", "Martin", "Martinez",
+  "Marty", "Masson", "Mathieu", "Ménard", "Mercier", "Meunier", "Meyer", "Michaud", "Michel", "Millet", "Monnier",
+  "Moreau", "Morel", "Morin", "Moulin", "Muller", "Nguyen", "Nicolas", "Noël", "Ozier-Lafontaine", "Pasquier",
+  "Payet", "Pelletier", "Perez", "Perret", "Perrin", "Perrot", "Petit", "Picard", "Pichon", "Poirier", "Poulain",
+  "Prévost", "Renard", "Renaud", "Rey", "Reynaud", "Richard", "Rivière", "Robert", "Robin", "Roche", "Rodriguez",
+  "Rolland", "Rousseau", "Roussel", "Roux", "Roy", "Royer", "Saïd", "Sainte-Rose", "Sanchez", "Schmitt",
+  "Schneider", "Simon", "Sissoko", "Técher", "Tessier", "Thomas", "Traoré", "Vasseur", "Vidal", "Vincent", "Weber",
+]

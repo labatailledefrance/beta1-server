@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use beta1_common::catalogue::{
-    IdRessource, IdUnite, Oceans, ReglesColons, ReglesCrateres, ReglesEaux, ReglesEpaves, ReglesFeu, ReglesGravats,
-    TypeRessource, TypeUnite,
+    ClasseItineraire, IdItineraire, IdRessource, IdUnite, Oceans, ReglesColons, ReglesCrateres, ReglesEaux,
+    ReglesEpaves, ReglesFeu, ReglesGravats, TypeRessource, TypeUnite,
 };
 
 use super::objets::{Epaves, Objet, RemiseConstruction};
@@ -28,7 +28,7 @@ pub(super) struct Regles {
 /// Règles du feu, des gravats, des cratères, des cours d'eau, des épaves, des colons et de la haute mer.
 pub(super) fn compiler(
     objets: &BTreeMap<(&'static str, String), Lu>,
-    (ressources, unites): (&[TypeRessource], &[TypeUnite]),
+    (ressources, unites, itineraires): (&[TypeRessource], &[TypeUnite], &[ClasseItineraire]),
     racine: &Path,
     erreurs: &mut Erreurs,
 ) -> Regles {
@@ -74,6 +74,10 @@ pub(super) fn compiler(
         Objet::Colons(c) => id_ressource(ressources, &c.vivres, "vivres", &lu.chemin, erreurs),
         _ => None,
     });
+    let rues = objets.values().find_map(|lu| match &lu.objet {
+        Objet::Colons(c) => en_classe(itineraires, &c.journee.as_ref()?.itineraire, &lu.chemin, erreurs),
+        _ => None,
+    });
     let requis = |o: &Objet| match o {
         Objet::Scenario(s) => !s.poches.is_empty() || s.navires.iter().any(|n| n.colons > 0),
         Objet::Unite(u) => u.civil,
@@ -81,7 +85,7 @@ pub(super) fn compiler(
     };
     let colons = seule(
         objets,
-        |o| if let Objet::Colons(c) = o { Some(vivres.map(|v| c.compiler(v))) } else { None },
+        |o| if let Objet::Colons(c) = o { Some(vivres.map(|v| c.compiler(v, rues))) } else { None },
         requis,
         "« colons » : il en faut un pour les navires qui en embarquent, les poches de survivants et les civils",
     );
@@ -117,6 +121,20 @@ fn en_vehicules(
         }
     }
     (vehicules.len() == e.modeles.len()).then_some((ressource?, vehicules))
+}
+
+/// La classe d'itinéraire `nom`, citée par la journée des colons dans `chemin` ; `None`, erreur rapportée, si elle manque.
+fn en_classe(
+    itineraires: &[ClasseItineraire],
+    nom: &str,
+    chemin: &Path,
+    erreurs: &mut Erreurs,
+) -> Option<IdItineraire> {
+    let rang = itineraires.binary_search_by(|c| c.id.as_str().cmp(nom)).ok();
+    if rang.is_none() {
+        erreurs.ajouter(chemin, format!("journee.itineraire « {nom} » : aucun itinéraire de ce nom"));
+    }
+    rang.map(|k| IdItineraire(k as u8))
 }
 
 /// La règle, ou l'erreur rapportée.

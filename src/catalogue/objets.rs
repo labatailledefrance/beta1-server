@@ -20,6 +20,7 @@ use serde::Deserialize;
 mod abri;
 mod arbres;
 mod bombes;
+mod civils;
 mod colons;
 mod combustibles;
 mod constructions;
@@ -51,7 +52,8 @@ mod vue;
 pub use abri::Abri;
 pub use arbres::{ChuteArbre, Essence, EssencePeuplement, ModeleArbre, Peuplement, SousEtage};
 pub use bombes::{ArmeNucleaire, Balistique, Bombe, Charge, Eclats};
-pub use colons::{Colons, ParametresColons};
+pub use civils::Civils;
+pub use colons::{Colons, JourneeColons, ParametresColons};
 pub use combustibles::Combustible;
 pub use constructions::{
     AtelierBati, CategorieConstruction, Construction, EmplacementAvion, FosseCommune, GabaritAvion, HopitalCampagne,
@@ -157,6 +159,9 @@ pub enum Objet {
     /// Mobilier ou signalisation des rues : un modèle et sa règle (G-06, C-09). De l'affichage :
     /// hors du hash d'état.
     Mobilier(Mobilier),
+    /// Identité et allure des civils (A-15) : un objet de ce genre au plus ; sans lui, on ne les voit pas dans les rues. De
+    /// l'affichage : hors du hash d'état.
+    Civils(Box<Civils>),
     /// Surcharge des constantes de marée là où FES2022 se trompe (A-11).
     SurchargeMaree(SurchargeMaree),
     /// Règles de santé, de moral et d'usure (A-16 à A-18) : un objet de ce genre au plus ;
@@ -209,6 +214,7 @@ impl Objet {
             Objet::Marquage(_) => "marquage",
             Objet::GrandOuvrage(_) => "grand_ouvrage",
             Objet::Mobilier(_) => "mobilier",
+            Objet::Civils(_) => "civils",
             Objet::SurchargeMaree(_) => "surcharge_maree",
             Objet::Sante(_) => "sante",
             Objet::Emballages(_) => "emballages",
@@ -239,7 +245,7 @@ impl Objet {
             Objet::Crateres(c) => c.verifier(erreurs),
             Objet::Eaux(e) => e.verifier(erreurs),
             Objet::Epaves(e) => e.verifier(erreurs),
-            Objet::Colons(c) => c.parametres.verifier(erreurs),
+            Objet::Colons(c) => c.verifier(erreurs),
             Objet::Lieu(l) => l.verifier(erreurs),
             Objet::Recette(r) => r.verifier(erreurs),
             Objet::Metier(m) => m.verifier(erreurs),
@@ -251,6 +257,7 @@ impl Objet {
             Objet::Marquage(m) => m.verifier(erreurs),
             Objet::GrandOuvrage(o) => o.verifier(erreurs),
             Objet::Mobilier(m) => m.verifier(erreurs),
+            Objet::Civils(c) => c.verifier(erreurs),
             Objet::SurchargeMaree(s) => s.verifier(erreurs),
             Objet::Sante(s) => s.parametres.verifier(erreurs),
             Objet::Emballages(e) => e.verifier(erreurs),
