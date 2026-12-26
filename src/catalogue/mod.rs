@@ -285,7 +285,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     let lieux::Lieux { recettes, metiers, types: lieux } =
         lieux::compiler(&objets, (&regiments, &ressources), engins, &mut erreurs);
     let sante = compiler_sante(&objets, &ressources, racine, &mut erreurs);
-    let regles = regles::compiler(&objets, (&ressources, &unites), racine, &mut erreurs);
+    let regles = regles::compiler(&objets, (&ressources, &unites, &itineraires), racine, &mut erreurs);
     let (essences, peuplements) = arbres::compiler(&objets, &mut erreurs);
     let manges = (sante.as_ref(), regles.colons.as_ref());
     verifier_inventaires(&objets, &unites, (&ressources, &armes), manges, &mut erreurs);
@@ -554,12 +554,12 @@ fn compiler_regiments(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Regi
     objets.iter().filter_map(regiment).collect()
 }
 
-/// Chaque objet a son nom affiché ; sauf les styles, le marquage, les grands ouvrages et le mobilier, de
+/// Chaque objet a son nom affiché ; sauf les styles, le marquage, les grands ouvrages, le mobilier et les civils, de
 /// l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; les règles (marée,
 /// santé, feu, gravats, cratères, cours d'eau, épaves, colons, océans) ; et les arbres, que le jeu ne nomme pas.
 fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
     for ((genre, id), lu) in objets {
-        let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "mobilier");
+        let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "mobilier" | "civils");
         let regle = matches!(*genre, "surcharge_maree" | "sante" | "feu" | "gravats" | "crateres" | "emballages");
         let regle = regle || matches!(*genre, "colons" | "eaux" | "epaves" | "ocean");
         if affichage || regle || matches!(*genre, "essence" | "peuplement") {
@@ -869,6 +869,7 @@ fn compiler_styles(
         marquage,
         grands_ouvrages: Vec::new(),
         mobilier: compiler_mobilier(objets, erreurs),
+        civils: compiler_civils(objets, erreurs),
     }
 }
 
@@ -917,6 +918,21 @@ fn compiler_mobilier(
         erreurs.ajouter(Path::new("mobilier"), format!("{} éléments, {max} au plus", elements.len()));
     }
     elements
+}
+
+/// Identité des civils (A-15) : un objet au plus.
+fn compiler_civils(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    erreurs: &mut Erreurs,
+) -> Option<aff::civils::Civils> {
+    let mut civils = None;
+    for lu in objets.values() {
+        let Objet::Civils(c) = &lu.objet else { continue };
+        if civils.replace(c.compiler()).is_some() {
+            erreurs.ajouter(&lu.chemin, "civils : un seul objet de ce genre");
+        }
+    }
+    civils
 }
 
 /// Liste les fichiers d'un mod (chemins relatifs), sauf `mod.toml` ; refuse ce qui n'a rien à y faire.

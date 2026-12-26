@@ -32,3 +32,15 @@ alerte_malades = 0.1
 embauche = 3000.0
 novice = 0.4
 plein_emploi = 4.0
+
+# Dans les rues (A-14, A-15), aux heures légales : ces sorties ne font que se voir, dans les tiles sûres. Une usine tourne
+# jour et nuit, en trois équipes ; un foyer de trois envoie quelqu'un à la mairie chaque jour.
+[colons.journee]
+itineraire = "pieton"
+releves = [5.0, 13.0, 21.0]
+mairie = [8.0, 19.0]
+part_mairie = 0.3
+attente = 600.0
+visites = [10.0, 21.5]
+part_visites = 0.5
+visite = 3600.0

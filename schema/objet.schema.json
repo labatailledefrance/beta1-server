@@ -394,6 +394,19 @@
       ]
     },
     {
+      "description": "Identité et allure des civils (A-15) : un objet de ce genre au plus ; sans lui, on ne les voit pas dans les rues. De\nl'affichage : hors du hash d'état.",
+      "type": "object",
+      "properties": {
+        "civils": {
+          "$ref": "#/$defs/Civils"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "civils"
+      ]
+    },
+    {
       "description": "Surcharge des constantes de marée là où FES2022 se trompe (A-11).",
       "type": "object",
       "properties": {
@@ -1686,10 +1699,64 @@
         "encombrement"
       ]
     },
+    "Civils": {
+      "description": "Ce qui fait l'identité d'un civil. Des noms répandus, qui ne désignent personne.",
+      "type": "object",
+      "properties": {
+        "familles": {
+          "description": "Noms de famille.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "femmes": {
+          "description": "Prénoms des femmes : lettres, traits d'union, apostrophes et espaces.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hommes": {
+          "description": "Prénoms des hommes.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "modele_femme": {
+          "description": "Personnage d'une femme : `modeles/<nom>.vat` de beta1-assets.",
+          "type": "string"
+        },
+        "modele_homme": {
+          "description": "Personnage d'un homme.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "femmes",
+        "hommes",
+        "familles",
+        "modele_femme",
+        "modele_homme"
+      ]
+    },
     "Colons": {
       "description": "Règles des colons (A-15) : où ils logent, ce qu'ils mangent, comment ils arrivent. Le reste de leur\nvie (soif, froid, maladie) suit les règles de l'objet `sante`.",
       "type": "object",
       "properties": {
+        "journee": {
+          "description": "Leur journée : `[colons.journee]` ; sans elle, on ne les voit pas dans les rues.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JourneeColons"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "parametres": {
           "description": "Paramètres : `[colons.parametres]`.",
           "$ref": "#/$defs/ParametresColons"
@@ -4076,6 +4143,85 @@
         "vitesses",
         "pluie_hors_route",
         "neige_sur_route"
+      ]
+    },
+    "JourneeColons": {
+      "description": "La journée d'un colon dans une tile sûre (A-14, A-15) : ses sorties, à pied par les rues, aux heures légales. Elles ne\nfont que se voir : le travail et les provisions se comptent sans elles.",
+      "type": "object",
+      "properties": {
+        "attente": {
+          "description": "Temps qu'ils y passent (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 21600.0,
+          "minimum": 0.0
+        },
+        "itineraire": {
+          "description": "Classe d'itinéraire des rues où ils marchent (identifiant d'un objet `itineraire`).",
+          "type": "string"
+        },
+        "mairie": {
+          "description": "Entre quelles heures on part à la mairie chercher ses provisions, dans [0, 24].",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "part_mairie": {
+          "description": "Part des colons qui y vont un jour donné.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "part_visites": {
+          "description": "Part des colons qui le font un jour donné.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "releves": {
+          "description": "Heures où les trois équipes d'un site se relaient, croissantes, dans [0, 24[.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "visite": {
+          "description": "Temps qu'ils y passent (s).",
+          "type": "number",
+          "format": "double",
+          "maximum": 21600.0,
+          "minimum": 0.0
+        },
+        "visites": {
+          "description": "Entre quelles heures on part voir un voisin, dans [0, 24].",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "itineraire",
+        "releves",
+        "mairie",
+        "part_mairie",
+        "attente",
+        "visites",
+        "part_visites",
+        "visite"
       ]
     },
     "LargageEau": {

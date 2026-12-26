@@ -222,6 +222,7 @@ mod tests {
             embauche: 3000.0,
             novice: 0.5,
             plein_emploi: 4.0,
+            journee: None,
         };
         let s = ReglesSante { rendement_xp: 0.5, ..ReglesSante::uniformes(IdRessource(0), 0.5) };
         let gens = |experience, metiers: &[bool]| -> Equipe {

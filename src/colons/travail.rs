@@ -67,9 +67,14 @@ impl Colon {
         self.poste.is_none_or(|p| p.fin <= t || p.lieu == lieu || (du_metier && !p.du_metier))
     }
 
+    /// Le lieu où il tient un poste au tick `t`.
+    pub fn poste_tenu(&self, t: u64) -> Option<u32> {
+        self.poste.filter(|p| p.fin > t).map(|p| p.lieu)
+    }
+
     /// Il tient un poste au tick `t`.
     pub(super) fn travaille(&self, t: u64) -> bool {
-        self.poste.is_some_and(|p| p.fin > t)
+        self.poste_tenu(t).is_some()
     }
 }
 
@@ -101,5 +106,6 @@ mod tests {
         let porte = Pos { tile: TileId { ix: 146, iy: 6837 }, local: [0.0, 0.0] };
         assert_eq!(Colon { experience: 0.5, ..expert }.leve(porte).experience, 0.5, "il la garde en se levant");
         assert!(expert.libre(4, false, 100) && expert.travaille(99) && !expert.travaille(100));
+        assert_eq!((expert.poste_tenu(99), expert.poste_tenu(100)), (Some(3), None));
     }
 }

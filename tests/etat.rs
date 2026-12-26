@@ -48,6 +48,8 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "dissuasion::Votants",
     "dissuasion::Votes",
     "meteo::Meteo",
+    // Connexions : les colons à montrer dépendent des vues des joueurs, rien de simulé n'en dépend.
+    "reseau::SharedRes",
     // Posés et servis au même tick.
     "colons::vivre::Besoins",
     // Calculs en cours et index, refaits depuis l'état.
@@ -74,6 +76,8 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "constructions::VueConstructions",
     "constructions::installations::VueInstallations",
     "controle::Controle",
+    "passants::Passants",
+    "passants::Rues",
     "routes::vue::VueCoupures",
     // Le registre et le hash eux-mêmes.
     "determinisme::HacheAu",
