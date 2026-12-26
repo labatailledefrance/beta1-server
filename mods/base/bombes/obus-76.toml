@@ -10,6 +10,7 @@ vitesse = 500.0
 # Dispersion au plus à grande portée (m) : réglé par un JTAC qui observe les impacts, puis sans.
 precision = 30.0
 ecart_sans_guidage = 100.0
+sons = { arrivee = "sifflement-obus" }
 
 [bombe.charge]
 rendement = 0.8

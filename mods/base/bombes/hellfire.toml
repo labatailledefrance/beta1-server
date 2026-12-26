@@ -8,6 +8,7 @@ portee_largage = 6.0
 vitesse = 350.0
 precision = 1.0
 ecart_sans_guidage = 30.0
+sons = { depart = "depart-missile" }
 
 [bombe.charge]
 rendement = 9.0

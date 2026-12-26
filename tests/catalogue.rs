@@ -273,6 +273,34 @@ fn grands_ouvrages() {
     assert_ne!(sans.hash(), avec.hash(), "une charge change le hash du catalogue");
 }
 
+/// Règles des bâtiments (B-02, A-06) : un mod sans elles n'en a pas ; un seul objet, aux seuils croissants.
+#[test]
+fn regles_des_batiments() {
+    let base = charger(&mods_du_depot(), &["base"]).unwrap();
+    let r = base.batiments().unwrap();
+    // Une maison en maçonnerie, puis un blockhaus, que rien ne brûle.
+    assert_eq!((r.classes[2].souffle, r.classes[2].feu), ([0.9, 3.5, 6.5], 75.0));
+    assert_eq!((r.classes[6].eclair, r.classes[6].feu, r.classes[6].effondre), (0.0, 0.0, false));
+    let regles = std::fs::read_to_string(mods_du_depot().join("base/batiments/batiments.toml")).unwrap();
+    let d = dossier();
+    mod_valide(&d, "base", &[]);
+    assert!(charger(&d, &["base"]).unwrap().batiments().is_none());
+    ecrire(&d, "base/batiments/a.toml", &regles);
+    assert_eq!(charger(&d, &["base"]).unwrap().batiments(), Some(r));
+    for (de, a, attendu) in [
+        ("souffle = [0.9, 3.5, 6.5]", "souffle = [0.9, 6.5, 3.5]", "maconnerie.souffle : seuils croissants"),
+        ("portee_contagion = 40.0", "portee_contagion = 80.0", "portee_contagion = 80 hors des bornes"),
+        ("[batiments.hangar]", "[batiments.grange]", "grange"),
+    ] {
+        assert!(regles.contains(de), "{de}");
+        ecrire(&d, "base/batiments/a.toml", &regles.replace(de, a));
+        refuse(&d, &["base"], attendu);
+    }
+    ecrire(&d, "base/batiments/a.toml", &regles);
+    ecrire(&d, "base/batiments/b.toml", &regles);
+    refuse(&d, &["base"], "2 objets « batiments »");
+}
+
 /// Une tile surchargée deux fois est refusée (A-11) : les refus des marées comptent comme les autres.
 #[test]
 fn surcharges_de_maree_refusees() {
@@ -513,6 +541,38 @@ fn modeles_des_armes() {
     assert_eq!(base.affichage.modele(Arme, "canon-155"), None);
 }
 
+/// Ce qu'on entend d'un objet, son signe sur la carte et les saisons des arbres viennent des données (E-02), hors du hash
+/// d'état ; un son que personne ne fournit est refusé.
+#[test]
+fn bruits_signes_et_saisons() {
+    use beta1_common::affichage::GenreModele::{Aeronef, Unite};
+    use beta1_common::affichage::bruits::Occasion;
+    use beta1_common::affichage::signes::Signe;
+    let base = charger(&mods_du_depot(), &["base"]).unwrap();
+    let a = &base.affichage;
+    let attendus = [
+        (Occasion::Tir, "hk416f", Some("tir-hk416f")),
+        (Occasion::TirLointain, "hk416f", Some("tir-hk416f-lointain")),
+        (Occasion::Arrivee, "obus-76", Some("sifflement-obus")),
+        (Occasion::Route, "hk416f", None),
+    ];
+    for (occasion, id, son) in attendus {
+        assert_eq!(a.bruit(occasion, id), son, "{occasion:?} {id}");
+    }
+    assert!(a.bruit(Occasion::Vol, "a400m").is_some() && a.bruit(Occasion::Montee, "rafale-c").is_some());
+    assert_eq!(a.signe(Unite, "chef-de-groupe"), Some(Signe::Chef));
+    assert_eq!(a.signe(Aeronef, "drone-patroller"), Some(Signe::Drone));
+    assert_eq!((a.signe(Unite, "fusilier"), a.signe(Aeronef, "a400m")), (None, None));
+    assert_eq!(a.saisons().len(), 11);
+
+    let d = dossier();
+    std::os::unix::fs::symlink(mods_du_depot().join("base"), d.join("base")).unwrap();
+    let hk = std::fs::read_to_string(mods_du_depot().join("base/armes/hk416f.toml")).unwrap();
+    ecrire(&d, "essai/mod.toml", "id = \"essai\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n");
+    ecrire(&d, "essai/armes/hk416f.toml", &hk.replace("\"tir-hk416f\"", "\"tir-inconnu\""));
+    refuse(&d, &["base", "essai"], "« tir-inconnu » : aucun asset de ce nom (son)");
+}
+
 #[test]
 fn hors_bornes() {
     let d = dossier();
@@ -630,6 +690,17 @@ fn eaux_et_ponts_du_genie() {
         let masse: f32 = v.dotation.iter().map(|&(r, q)| c.ressource(r).unwrap().masse * q).sum();
         assert!(masse <= v.fret.unwrap().masse && c.unite(u).unwrap().bras() >= p.batisseurs_min, "{vehicule}");
     }
+}
+
+/// La marche motorisée de `base` : on ne monte pas plus loin que là où l'on irait à pied, et le véhicule attend moins
+/// longtemps qu'on ne renonce à en trouver un autre (D-01). Une arme incendiaire allume plus d'un bâtiment sur deux (A-06).
+#[test]
+fn marche_motorisee_et_incendiaires() {
+    let c = charger(&mods_du_depot(), &["base"]).unwrap();
+    let m = c.marche().unwrap();
+    assert!(m.rayon < m.a_pied && m.attente < m.renoncement, "{m:?}");
+    assert!(c.batiments().is_some_and(|b| b.incendiaire > 0.5 && b.incendiaire < 1.0));
+    assert!(c.bombes().iter().any(|b| b.charge.incendiaire.is_some()));
 }
 
 #[test]

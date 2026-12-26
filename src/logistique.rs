@@ -928,7 +928,8 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
                 }
             }
             if c.quantite(ressource) <= VIDE && conteneurs::a_poser(c, ressource).is_none() {
-                info!(numero, "{quoi} : {:.1} déchargés", c.transfert.1);
+                // Ce compteur suit tout l'ordre, le chargement qui a précédé compris.
+                info!(numero, "{quoi} : déchargé ({:.1} manutentionnés en tout pour cet ordre)", c.transfert.1);
                 ctx.finies.push(fin);
             }
         }

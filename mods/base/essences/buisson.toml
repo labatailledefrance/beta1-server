@@ -3,3 +3,13 @@
 [essence]
 modele = "buisson"
 # Sans `[essence.chute]` : il plie sous le souffle, et ne barre rien.
+# Feuillage de ceux dont les feuilles tombent (A-11) : dates (jour/mois) d'un arbre moyen de la moitié nord de la France,
+# indicatives, à vérifier. De l'affichage : un arbre nu cache et brûle comme avant.
+[[essence.saisons]]
+arbre = "noisetier"
+couleur = "05/10"
+chute = "01/11"
+nu = "01/12"
+bourgeons = "05/03"
+feuilles = "05/04"
+teinte = "#ad993f"

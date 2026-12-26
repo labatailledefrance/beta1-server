@@ -23,6 +23,7 @@ portee_bruit = 6000.0
 # Plafond (m) qu'il lui faut pour larguer au-dessus du relief (A-11) : hypothèse.
 plafond = 300.0
 modele = "dash8-q400mr"
+sons = { vol = "turbopropulseur" }
 
 [aeronef.voilure_fixe]
 # Rotation et approche.

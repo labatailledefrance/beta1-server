@@ -44,6 +44,7 @@ pub(super) fn lancer(
             stocks: Vec::new(),
             aviation: Vec::new(),
             colons: 0,
+            groupe: None,
         };
         attente.0.push((SANS_RANG, navire));
         places.write(EnginPlace { lieu: f.lieu, equipage: neuf.equipage });

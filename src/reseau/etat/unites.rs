@@ -37,7 +37,9 @@ use crate::navigation::RouteMer;
 use crate::navires::traversee::Traversee;
 use crate::navires::{Navire, OrdreNavire, but_de_route};
 use crate::sante::Sante;
-use crate::unites::{Attelages, Binomes, Etape, Feu, Intention, Mobile, Mordue, Ordre, SansConducteur, Trajet, Unite};
+use crate::unites::{
+    Attelages, Binomes, Etape, Feu, Intention, Mobile, Mordue, Motorises, Ordre, SansConducteur, Trajet, Unite,
+};
 use crate::vehicules::{Avaries, Carburant, Passagers};
 
 /// Unités au sol, numéros croissants, et itinéraires des unités et des navires.
@@ -120,17 +122,19 @@ struct Contexte<'a> {
     avaries: &'a Avaries,
     attelages: &'a Attelages,
     sans_conducteur: &'a SansConducteur,
+    motorises: &'a Motorises,
     binomes: &'a Binomes,
-    /// Les avaries, les attelages ou les conducteurs ont changé depuis le passage précédent.
+    /// Les avaries, les attelages, les conducteurs ou ceux qu'on attend ont changé depuis le passage précédent.
     vehicules_changes: bool,
     tick: u64,
 }
 
 impl Contexte<'_> {
-    /// La barre de vie ou l'attelage du véhicule `numero` n'est plus celui de sa vue `v`.
-    fn a_change(&self, numero: u32, v: &EtatVehicule) -> bool {
+    /// La barre de vie, l'attelage ou l'attente du véhicule `numero` n'est plus celui de sa vue (`v`, `tache`).
+    fn a_change(&self, numero: u32, v: &EtatVehicule, tache: Tache) -> bool {
         self.vehicules_changes
-            && (v.perte != self.avaries.perte(numero)
+            && ((tache == Tache::AttendrePassagers) != self.motorises.attend(numero)
+                || v.perte != self.avaries.perte(numero)
                 || v.attelage != self.attelages.etat(numero)
                 || v.sans_conducteur != self.sans_conducteur.0.contains(&numero))
     }
@@ -141,7 +145,12 @@ impl Contexte<'_> {
 pub(super) fn voir_unites(
     tick: Res<Tick>,
     (catalogue, avaries): (Res<Catalogue>, Res<Avaries>),
-    (attelages, sans_conducteur, binomes): (Res<Attelages>, Res<SansConducteur>, Res<Binomes>),
+    (attelages, sans_conducteur, motorises, binomes): (
+        Res<Attelages>,
+        Res<SansConducteur>,
+        Res<Motorises>,
+        Res<Binomes>,
+    ),
     unites: Query<(
         &Unite,
         Ref<Mobile>,
@@ -163,8 +172,12 @@ pub(super) fn voir_unites(
         avaries: &avaries,
         attelages: &attelages,
         sans_conducteur: &sans_conducteur,
+        motorises: &motorises,
         binomes: &binomes,
-        vehicules_changes: avaries.is_changed() || attelages.is_changed() || sans_conducteur.is_changed(),
+        vehicules_changes: avaries.is_changed()
+            || attelages.is_changed()
+            || sans_conducteur.is_changed()
+            || motorises.is_changed(),
         tick: tick.0,
     };
     let mut changees: Vec<Changee> = Vec::new();
@@ -288,7 +301,7 @@ fn revoir(
     if let Some((v, p)) = ancienne
         && !autre
         && p == pres
-        && !v.vehicule.is_some_and(|e| c.a_change(u.numero, &e))
+        && !v.vehicule.is_some_and(|e| c.a_change(u.numero, &e, v.tache))
     {
         // Seuls le feu et la santé ont pu changer, ce que font ceux d'une unité qui tire à chaque
         // coup et d'une personne à chaque seconde (faim, soif, fatigue) : seul ce que la vue en
@@ -417,7 +430,7 @@ fn unite_vue(c: &Contexte, x: &Lecture, but: Option<Pos>) -> UniteVue {
         pos: m.pos,
         cap: cap_octet(m.cap),
         drapeaux,
-        tache: tache(x.ordre),
+        tache: if c.motorises.attend(u.numero) { Tache::AttendrePassagers } else { tache(x.ordre) },
         but,
         vehicule,
         munitions,
@@ -448,6 +461,7 @@ pub fn vue_complete(world: &mut World, cache: &mut Cache) -> (Vec<UniteVue>, Iti
         avaries: world.resource::<Avaries>(),
         attelages: world.resource::<Attelages>(),
         sans_conducteur: world.resource::<SansConducteur>(),
+        motorises: world.resource::<Motorises>(),
         binomes: world.resource::<Binomes>(),
         vehicules_changes: true,
         tick: world.resource::<Tick>().0,

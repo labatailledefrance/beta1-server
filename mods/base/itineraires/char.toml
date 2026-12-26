@@ -9,3 +9,4 @@ pluie_hors_route = 0.85
 neige_sur_route = 0.7
 # Deux chenilles pour une réparation de fond en comble (SYSTEMES, véhicules) : hypothèse (D-06).
 roulement = { "chenilles" = 2.0 }
+son = "moteur-chenille"

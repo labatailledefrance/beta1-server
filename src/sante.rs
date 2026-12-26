@@ -67,6 +67,7 @@
 
 pub mod abris;
 mod cuisine;
+mod officiers;
 pub mod piles;
 mod soins;
 
@@ -96,6 +97,7 @@ use crate::risque::CarteSanitaire;
 use crate::trains::{Roulage, Train};
 use crate::unites::{ABord, Comptage, Dedans, EtapeCorps, Feu, Mobile, Ordre, Unite};
 use crate::zombies::presence::Presence;
+use officiers::Officiers;
 use piles::{A_CHANGER, Optiques, Prises};
 use soins::{Bord, Endroit, Operation, Patient, embaucher, hopitaux, operations, soigner};
 
@@ -340,6 +342,8 @@ fn suffit(reste: f32, q: f32) -> bool {
 pub struct UnitePerdue {
     /// Numéro.
     pub numero: u32,
+    /// Type : un officier manque à tous ceux qui le suivaient.
+    pub genre: IdUnite,
     /// Sa formation (D-01).
     pub formation: u32,
     /// Rang dans sa formation (le plus petit des vivants commande).
@@ -435,7 +439,7 @@ pub struct Eclats {
 
 /// Registre des personnes (celles qui ont une [`Sante`]), tenu à jour à chaque tick
 /// ([`inscrire`]) : un index secondaire, comme dans une base de données, pour trouver sans tout
-/// parcourir les personnes d'un créneau, les membres d'une formation et les infirmiers. Tiré
+/// parcourir les personnes d'un créneau, les membres d'une formation, les infirmiers et les officiers. Tiré
 /// de l'état, jamais sauvé : la reprise le reconstruit. Une entité inscrite peut avoir disparu
 /// depuis (elle sort du registre au tick suivant) : qui le lit vérifie qu'elle existe.
 #[derive(Resource, Debug, Default)]
@@ -448,13 +452,15 @@ pub struct Registre {
     formations: HashMap<u32, Vec<(u16, u32, Entity)>>,
     /// Infirmiers, par numéro.
     infirmiers: BTreeMap<u32, Entity>,
+    /// Officiers, par numéro.
+    officiers: BTreeMap<u32, Entity>,
     /// Inscription de chaque entité : (numéro, formation, rang).
     entites: HashMap<Entity, (u32, u32, u16)>,
 }
 
 impl Registre {
-    /// Inscrit (ou réinscrit) la personne `e`.
-    fn inscrire(&mut self, e: Entity, u: &Unite, infirmier: bool) {
+    /// Inscrit (ou réinscrit) la personne `e`, de type `t`.
+    fn inscrire(&mut self, e: Entity, u: &Unite, t: Option<&TypeUnite>) {
         self.retirer(e);
         let c = &mut self.creneaux[creneau(u.numero) as usize];
         match c.binary_search_by_key(&u.numero, |x| x.0) {
@@ -464,8 +470,11 @@ impl Registre {
         let membres = self.formations.entry(u.formation).or_default();
         let k = membres.partition_point(|&(rang, numero, _)| (rang, numero) < (u.rang, u.numero));
         membres.insert(k, (u.rang, u.numero, e));
-        if infirmier {
+        if t.is_some_and(|t| t.infirmier) {
             self.infirmiers.insert(u.numero, e);
+        }
+        if t.is_some_and(|t| t.commandement > 0.0) {
+            self.officiers.insert(u.numero, e);
         }
         self.entites.insert(e, (u.numero, u.formation, u.rang));
     }
@@ -484,6 +493,7 @@ impl Registre {
             }
         }
         self.infirmiers.remove(&numero);
+        self.officiers.remove(&numero);
     }
 
     /// Personnes du créneau `c`, par numéro.
@@ -602,7 +612,7 @@ fn inscrire(
         registre.retirer(e);
     }
     for (e, u) in &changees {
-        registre.inscrire(e, u, catalogue.unite(u.genre).is_some_and(|t| t.infirmier));
+        registre.inscrire(e, u, catalogue.unite(u.genre));
     }
 }
 
@@ -803,6 +813,8 @@ struct Contexte<'a, 'w, 's> {
     blesses: Vec<(u32, bool)>,
     /// Chef de chaque formation.
     chefs: Chefs,
+    /// Officiers au sol.
+    officiers: Officiers,
     /// Ce qui porte les personnes du créneau.
     transports: Transports,
     /// Ce que pèse sur le moral chaque site de traitement des corps, par numéro.
@@ -815,11 +827,12 @@ impl Contexte<'_, '_, '_> {
         alea(self.graine, numero, self.t, sel)
     }
 
-    /// Le chef de sa formation, s'il n'est pas elle, est vivant et à portée.
+    /// Le chef de sa formation, s'il n'est pas elle, est vivant et à portée ; ou un officier.
     fn chef_a_portee(&self, u: &Unite, pos: Option<Pos>) -> bool {
-        self.chef(u.formation).is_some_and(|(_, n, c)| {
-            n != u.numero && c.zip(pos).is_some_and(|(c, p)| c.distance(p) <= self.r.rayon_chef)
-        })
+        let Some(p) = pos else { return false };
+        let sien =
+            |(_, n, c): (u16, u32, Option<Pos>)| n != u.numero && c.is_some_and(|c| c.distance(p) <= self.r.rayon_chef);
+        self.chef(u.formation).is_some_and(sien) || self.officiers.a_portee(u.numero, p)
     }
 
     /// Chef de la formation `f`, une formation de personnes du créneau.
@@ -969,6 +982,7 @@ fn mettre_a_jour(
     if let Some(r) = catalogue.sante().copied() {
         let mut lues = lire(&personnes, registre.du_creneau(t % PERIODE), &loges);
         let chefs = chefs(&registre, &personnes, &lues, &file.pertes);
+        let officiers = Officiers::presents(&catalogue, &registre, &personnes, &lues);
         let portes: BTreeSet<u32> = lues.iter().filter_map(|l| l.a_bord).collect();
         let transports = porteurs(&catalogue, &portes, &transports);
         soigner(&r, &registre, &transports.sanitaires, &mut personnes, &mut lues);
@@ -987,6 +1001,7 @@ fn mettre_a_jour(
             abattus,
             blesses,
             chefs,
+            officiers,
             transports,
             sites: poids_des_sites(&catalogue, &constructions, &lues),
         };
@@ -1263,8 +1278,8 @@ fn besoins(c: &Contexte, a: &Activite, chaleur: f32, plein: &Provisions, s: &mut
 }
 
 /// Moral et usure, ajoutés à `(moral, usure)`, perdus aux pertes arrivées depuis la dernière
-/// mise à jour : le chef de sa formation (il commandait les vivants), un ami tué près d'elle, ou des
-/// civils, qui ne pèsent pas plus, d'un coup, qu'un ami.
+/// mise à jour : le chef de sa formation (il commandait les vivants) ou un officier qu'elle suivait, un ami tué près
+/// d'elle, ou des civils, qui ne pèsent pas plus, d'un coup, qu'un ami.
 fn pertes(c: &Contexte, u: &Unite, pos: Option<Pos>, (mut moral, mut usure): (f32, f32)) -> (f32, f32) {
     let r = &c.r;
     for (_, p) in &c.file.pertes {
@@ -1272,7 +1287,9 @@ fn pertes(c: &Contexte, u: &Unite, pos: Option<Pos>, (mut moral, mut usure): (f3
             continue;
         }
         let chef_perdu = p.formation == u.formation && c.chef(p.formation).is_none_or(|(rang, ..)| p.rang < rang);
-        if chef_perdu {
+        let portee = c.catalogue.unite(p.genre).map_or(0.0, |t| t.commandement);
+        let officier_perdu = portee > 0.0 && pos.is_some_and(|q| q.distance(p.pos) <= portee);
+        if chef_perdu || officier_perdu {
             moral -= r.moral_perte_chef;
             usure += r.usure_perte_chef;
         } else if pos.is_some_and(|q| q.distance(p.pos) <= r.rayon_pertes) {
@@ -1487,7 +1504,7 @@ crate::etat::format::sauver_struct!(Sante {
 });
 crate::etat::format::sauver_struct!(Provisions { rations, eau, medicaments, materiel, piles });
 crate::etat::format::sauver_struct!(FileSante { pertes, abattus, blesses, eclats, deuils });
-crate::etat::format::sauver_struct!(UnitePerdue { numero, formation, rang, pos });
+crate::etat::format::sauver_struct!(UnitePerdue { numero, genre, formation, rang, pos });
 crate::etat::format::sauver_struct!(Eclats { tick, pos, rayon, tirage });
 crate::etat::format::sauver_struct!(CivilsPerdus { pos, nombre });
 

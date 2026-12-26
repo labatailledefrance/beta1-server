@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Officiers en renfort (D-01) : de quoi remplacer ceux qu'on a perdus. Détachés un par un, puis rattachés à la formation
+# qui n'a plus de chef.
+[formation]
+echelon = "equipe"
+membres = ["chef-de-corps", "commandant-d-unite", "chef-de-section", "chef-de-section"]
+
+# Une semaine (G-06, A-18) : hypothèse, à régler en tests de jeu (D-06).
+[formation.instruction]
+duree = 168.0
+depuis = ["chef-de-groupe", "fusilier", "operateur-radio-jtac"]

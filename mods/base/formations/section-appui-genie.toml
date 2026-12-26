@@ -3,5 +3,5 @@
 # Composition : hypothèse de jeu, à vérifier.
 [formation]
 echelon = "section"
-membres = ["chef-de-groupe", "serval-genie", "ebg-vt", "ebg-vt", "egame", "egame", "egame"]
+membres = ["chef-de-section", "serval-genie", "ebg-vt", "ebg-vt", "egame", "egame", "egame"]
 ecart = 60.0

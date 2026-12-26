@@ -18,6 +18,7 @@ touche_plancher = 0.05
 facteur_mouvement = 0.3
 portee_bruit = 800.0
 modele = "hk417"
+sons = { tir = "tir-hk417", loin = "tir-hk417-lointain" }
 
 [[arme.munitions]]
 ressource = "cartouche-7-62x51"

@@ -13,7 +13,8 @@
 //! - **perdue** : le bâtiment s'est effondré sur eux, ou il ne reste personne après la sortie.
 //!
 //! Le bâtiment vient du scénario (son identifiant de la BD TOPO) ; sa porte et sa commune se lisent dans le
-//! terrain de sa tile. Si la publication ne le connaît plus, le bâtiment occupable le plus proche le remplace.
+//! terrain de sa tile. Si la publication ne le connaît plus, ou qu'aucune case praticable
+//! n'est devant sa porte, le bâtiment occupable le plus proche le remplace.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -206,7 +207,7 @@ fn logement(p: &PocheInitiale, terrain: &Terrain) -> Logement {
     let Pos { tile, local } = p.site.position;
     let ecart = |porte: [f32; 2]| (porte[0] - local[0]).hypot(porte[1] - local[1]);
     let trouve = terrain.batiment(p.batiment).or_else(|| {
-        warn!("poche « {} » : bâtiment {} absent de la tile, le plus proche le remplace", p.site.nom, p.batiment);
+        warn!("poche « {} » : bâtiment {} sans porte praticable, le plus proche le remplace", p.site.nom, p.batiment);
         let proches = terrain.batiments.iter();
         proches.min_by(|a, b| ecart(a.porte).total_cmp(&ecart(b.porte)).then(a.id.cmp(&b.id)))
     });

@@ -20,6 +20,7 @@ chargeur = 12
 rechargement = 600.0
 # Départ de la roquette : hypothèse (D-06).
 portee_bruit = 10000.0
+sons = { tir = "depart-roquette-227" }
 
 [arme.indirect]
 # km.

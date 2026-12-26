@@ -20,6 +20,7 @@ facteur_mouvement = 0.5
 # d'une campagne et se fait submerger en centre-ville.
 portee_bruit = 600.0
 modele = "minimi"
+sons = { tir = "tir-minimi", loin = "tir-minimi-lointain" }
 
 # Munitions, dans l'ordre de préférence : elle tire la première qu'elle a.
 [[arme.munitions]]

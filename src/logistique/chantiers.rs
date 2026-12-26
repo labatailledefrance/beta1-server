@@ -169,7 +169,7 @@ pub(super) fn approvisionner(
                 .collect();
             let utile = |r: &IdRessource| voulues.contains(r) && c.disponible(*r) > VIDE;
             let Some(r) = c.tout().into_iter().map(|x| x.0).find(utile) else {
-                info!(numero, "véhicule : {:.1} déchargés pour les chantiers", c.transfert.1);
+                info!(numero, "véhicule : déchargé pour les chantiers ({:.1} manutentionnés en tout)", c.transfert.1);
                 ctx.finies.push(fin);
                 return;
             };

@@ -42,7 +42,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
-use beta1_common::geo::{Pos, TileId};
+use beta1_common::geo::{Pos, TileId, cap_radians};
 use beta1_common::piste::{self, RefPiste};
 use beta1_common::protocol::{Largage as Quoi, Patrouille, PhaseVol};
 
@@ -249,11 +249,6 @@ pub fn emplacements<'a>(
         .collect();
     v.sort_unstable_by_key(|e| e.numero);
     v
-}
-
-/// Cap d'un emplacement en radians depuis l'est.
-pub fn cap_radians(cap: u8) -> f32 {
-    f32::from(cap) / 256.0 * std::f32::consts::TAU
 }
 
 /// Ce que donne un ordre de se poser.

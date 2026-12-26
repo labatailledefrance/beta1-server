@@ -1,0 +1,27 @@
+#:schema ../../../schema/objet.schema.json
+# Commandant d'unité (documentation/game-elements/units/infanterie/commandant-d-unite.md) :
+# il commande une compagnie, un escadron ou une batterie.
+# Valeurs de départ : hypothèses (fantassin équipé), à régler en tests de jeu (D-06).
+[unite]
+itineraire = "pieton"
+vitesse_marche = 1.4
+vitesse_course = 3.5
+modele = "soldat-chef"
+signe = "chef"
+# Sa présence fait, à cette distance (m), ce que le chef d'un groupe fait sur les siens (D-01, A-18).
+commandement = 200.0
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+# Dotation : dix chargeurs de 30 (à vérifier).
+[[unite.armes]]
+arme = "hk416f"
+dotation = 300
+
+# Inventaire (D-05) : deux jours de rations, 4 L d'eau, un pansement ; armes non comptées. À vérifier.
+[unite.inventaire]
+porte = { masse = 12.0, volume = 15.0 }
+sac_a_dos = { masse = 20.0, volume = 50.0 }
+rations = 2.0
+eau = 4.0
+materiel_medical = 0.2

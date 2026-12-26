@@ -8,10 +8,14 @@ use bevy::prelude::*;
 use beta1_common::catalogue::{Echelon, FormationInitiale};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, Parcours};
-use beta1_server::app::{self, Monde};
+use beta1_server::aeronefs::{Aeronef, OrdreVol};
+use beta1_server::app::{self, Monde, secondes};
+use beta1_server::catalogue::Catalogue;
 use beta1_server::commandement::parcours::{ParcoursSuivis, Suites};
 use beta1_server::commandement::{Cible, OrdreRecu, Organigramme, OrganigrammeVu};
 use beta1_server::determinisme::StateHash;
+use beta1_server::navires::{Nage, Navire, OrdreNavire};
+use beta1_server::tiles::Donnees;
 use beta1_server::unites::{DELAI_CHEMIN, MAX_LANCEMENTS, Ordre, Trajet, Unite};
 
 /// Tiles d'essai (Saint-Martin, à Brest), et sa voisine à l'est.
@@ -75,6 +79,14 @@ fn but(o: &Ordre) -> Pos {
     }
 }
 
+/// Milieu des buts des membres directs de la formation `f`, tous près de `p`.
+fn milieu_des_buts(a: &mut App, f: u32, p: Pos) -> Pos {
+    let buts: Vec<Pos> = unites(a).iter().filter(|(u, _)| u.formation == f).map(|(_, o)| but(o)).collect();
+    let n = buts.len() as f32;
+    let v = buts.iter().map(|&b| p.vector_to(b)).fold([0.0f32; 2], |s, d| [s[0] + d[0] / n, s[1] + d[1] / n]);
+    p.offset(v)
+}
+
 #[test]
 fn compagnie_deployee_avec_son_organigramme() {
     let mut a = monde(2);
@@ -93,10 +105,11 @@ fn compagnie_deployee_avec_son_organigramme() {
             assert_eq!(o.formations[g].ordinal, j as u8 + 1);
         }
     }
-    // 89 unités : six au commandement, neuf par groupe, deux à la mitrailleuse, chacune à sa formation, par rang.
+    // 95 unités : six au commandement, deux à celui de chaque section, neuf par groupe, deux à la mitrailleuse, chacune à
+    // sa formation, par rang.
     let u = unites(&mut a);
-    assert_eq!(u.len(), 89);
-    assert_eq!((membres(&mut a, 0).len(), membres(&mut a, 13).len()), (6, 2));
+    assert_eq!(u.len(), 95);
+    assert_eq!([0, 1, 5, 9, 13].map(|f| membres(&mut a, f).len()), [6, 2, 2, 2, 2]);
     for g in [2, 3, 4, 6, 7, 8, 10, 11, 12] {
         let m: Vec<u16> = u.iter().filter(|(x, _)| x.formation == g).map(|(x, _)| x.rang).collect();
         assert_eq!(m, (0..9).collect::<Vec<u16>>(), "groupe {g}");
@@ -127,25 +140,196 @@ fn ordre_a_la_compagnie_decompose_par_le_chef() {
     let u = unites(&mut a);
     // Toutes les unités rejoignent : chaque groupe son point, en dispositif face au nord.
     assert!(u.iter().all(|(_, o)| matches!(o, Ordre::Rejoindre { .. })));
-    let centre_du_groupe = |g: u32| {
-        let buts: Vec<Pos> = u.iter().filter(|(x, _)| x.formation == g).map(|(_, o)| but(o)).collect();
-        let v = buts.iter().fold([0.0f32; 2], |s, &b| {
-            let d = p.vector_to(b);
-            [s[0] + d[0] / buts.len() as f32, s[1] + d[1] / buts.len() as f32]
-        });
-        p.offset(v)
-    };
     // Les trois sections en ligne, à 120 m : leur 2e groupe (au milieu de la section).
-    let milieux: Vec<Pos> = [3, 7, 11].map(centre_du_groupe).to_vec();
+    let milieux: Vec<Pos> = [3, 7, 11].map(|g| milieu_des_buts(&mut a, g, p)).to_vec();
     assert!((milieux[0].distance(milieux[1]) - 120.0).abs() < 8.0, "{milieux:?}");
     assert!((milieux[1].distance(milieux[2]) - 120.0).abs() < 8.0, "{milieux:?}");
     assert!(p.vector_to(milieux[0])[0] < -100.0 && p.vector_to(milieux[2])[0] > 100.0);
     // Le commandement derrière le centre.
-    let pc = centre_du_groupe(0);
+    let pc = milieu_des_buts(&mut a, 0, p);
     assert!(p.vector_to(pc)[1] < -40.0, "{:?}", p.vector_to(pc));
     let o = a.world().resource::<Organigramme>();
     assert!(o.formations[&0].propre);
     assert!(!o.formations[&5].propre && matches!(o.formations[&5].consigne, Consigne::Rejoindre { .. }));
+}
+
+/// Un groupe anéanti laisse un trou dans sa section : les autres se resserrent autour du même but, sans nouvel ordre.
+#[test]
+fn le_dispositif_se_resserre_apres_des_pertes() {
+    let mut a = monde(2);
+    let p = CENTRE.offset([0.0, 400.0]);
+    ordonner(&mut a, Cible::Formation(0), Consigne::Rejoindre { but: p });
+    let ecart = |a: &mut App| milieu_des_buts(a, 2, p).distance(milieu_des_buts(a, 4, p));
+    let (avant, voisin) = (ecart(&mut a), milieu_des_buts(&mut a, 7, p));
+    assert!((avant - 80.0).abs() < 8.0, "trois groupes à 40 m les uns des autres : {avant}");
+    let mut q = a.world_mut().query::<(Entity, &Unite)>();
+    let perdus: Vec<Entity> = q.iter(a.world()).filter(|(_, u)| u.formation == 3).map(|(e, _)| e).collect();
+    assert_eq!(perdus.len(), 9);
+    for e in perdus {
+        a.world_mut().despawn(e);
+    }
+    app::avancer_de(&mut a, secondes(1) + 2);
+    let apres = ecart(&mut a);
+    assert!((apres - 40.0).abs() < 8.0, "côte à côte : {apres}");
+    assert_eq!(milieu_des_buts(&mut a, 7, p), voisin, "les autres sections ne bougent pas");
+}
+
+/// Deux navires d'un groupe naval, un PHA et un ferry plus rapide que lui, et un ferry seul ; deux hélicoptères d'une
+/// patrouille et un seul ; deux soldats.
+fn flotte(threads: usize) -> App {
+    let navire = |y: f64, genre: &str, suite: &str| {
+        format!(
+            "[[scenario.navires]]\nzone = \"LAMB93\"\nx = 143500.0\ny = {y:.1}\ntype = \"{genre}\"\ncap = 270.0\n{suite}"
+        )
+    };
+    let helicoptere = |x: f64, suite: &str| {
+        format!(
+            "[[scenario.aeronefs]]\nzone = \"LAMB93\"\nx = {x:.1}\ny = 6837600.0\ntype = \"nh90-caiman-tth\"\n\
+             carburant = 1.0\n{suite}"
+        )
+    };
+    let scenario = [
+        "[scenario]\ngraine = 2030\ndensite_zombies = 0.0\ntype_zombie = \"ordinaire\"\nzones_peuplees = []\n\
+         tiles_actives = [{ zone = \"LAMB93\", x = [146, 146], y = [6837, 6837] }]\n",
+        "[[scenario.groupes]]\nzone = \"LAMB93\"\nx = 146400.0\ny = 6837700.0\nmembres = [\"fusilier\", \"fusilier\"]\n",
+        &navire(6_835_500.0, "pha-mistral", "groupe = \"escorte\"\n"),
+        &navire(6_836_500.0, "ferry", "groupe = \"escorte\"\n"),
+        &navire(6_834_500.0, "ferry", ""),
+        &helicoptere(146_450.0, "patrouille = \"alpha\"\n"),
+        &helicoptere(146_550.0, "patrouille = \"alpha\"\n"),
+        &helicoptere(146_650.0, ""),
+    ]
+    .concat();
+    let c = commun::avec_scenario("flotte-constituee", &scenario);
+    let mut a = app::app(Monde::new(c, Some(commun::ouvrir(&[&[T]])), "officiel").unwrap(), threads, false);
+    app::avancer_de(&mut a, 40);
+    a
+}
+
+/// Navires : numéro, ordre, vitesse ; du groupe, puis le ferry seul.
+fn navires(a: &mut App) -> Vec<(u32, OrdreNavire, f32)> {
+    let mut q = a.world_mut().query::<(&Navire, &OrdreNavire, &Nage)>();
+    let mut v: Vec<_> = q.iter(a.world()).map(|(n, o, x)| (n.numero, *o, x.vitesse)).collect();
+    v.sort_unstable_by_key(|x| x.0);
+    v
+}
+
+/// Aéronefs : numéro, ordre ; de la patrouille, puis l'hélicoptère seul.
+fn aeronefs(a: &mut App) -> Vec<(u32, OrdreVol)> {
+    let mut q = a.world_mut().query::<(&Aeronef, &OrdreVol)>();
+    let mut v: Vec<_> = q.iter(a.world()).map(|(x, o)| (x.numero, *o)).collect();
+    v.sort_unstable_by_key(|x| x.0);
+    v
+}
+
+/// Membres directs de chaque formation qui n'est pas dissoute, tels que les clients les voient.
+fn membres_vus(a: &mut App) -> Vec<(u32, Echelon, Vec<u32>)> {
+    app::avancer_de(a, secondes(1));
+    let vue = a.world().resource::<OrganigrammeVu>().0.clone();
+    let vues = vue.formations.iter().map(|(_, f)| f).filter(|f| !f.dissoute);
+    vues.map(|f| (f.numero, f.echelon, f.membres.cases().collect())).collect()
+}
+
+/// Où va le groupe naval : au large, à l'ouest.
+const LARGE: Pos = Pos { tile: TileId { ix: 139, iy: 6835 }, local: [0.0, 0.0] };
+
+#[test]
+fn un_groupe_naval_et_une_patrouille_obeissent_d_un_bloc() {
+    let mut a = flotte(2);
+    let (n, x) = (navires(&mut a), aeronefs(&mut a));
+    let soldats: Vec<u32> = unites(&mut a).iter().map(|(u, _)| u.numero).collect();
+    assert_eq!((n.len(), x.len(), soldats.len()), (3, 3, 2));
+    // Le groupe naval, la patrouille, puis le groupe à terre ; un navire et un aéronef seuls ne sont de rien.
+    let attendu = [
+        (0, Echelon::GroupeNaval, vec![n[0].0, n[1].0]),
+        (1, Echelon::Patrouille, vec![x[0].0, x[1].0]),
+        (2, Echelon::Groupe, soldats.clone()),
+    ];
+    assert_eq!(membres_vus(&mut a), attendu);
+    // Le groupe naval part ensemble, à l'allure du PHA ; le ferry seul, à la sienne.
+    ordonner(&mut a, Cible::Formation(0), Consigne::Rejoindre { but: LARGE });
+    ordonner(&mut a, Cible::Unites(vec![n[2].0]), Consigne::Rejoindre { but: LARGE.offset([0.0, -2000.0]) });
+    let mut vitesses = [0.0f32; 3];
+    for _ in 0..90 {
+        app::avancer_de(&mut a, secondes(1));
+        for (v, (_, o, vitesse)) in vitesses.iter_mut().zip(navires(&mut a)) {
+            assert!(matches!(o, OrdreNavire::Rejoindre { .. }), "{o:?}");
+            *v = v.max(vitesse);
+        }
+    }
+    let c = a.world().resource::<Catalogue>();
+    let [lent, rapide] = ["pha-mistral", "ferry"].map(|t| c.navire(c.id_navire(t).unwrap()).unwrap().vitesse);
+    assert!(rapide > lent + 1.0);
+    assert!((vitesses[0] - lent).abs() < 0.1 && (vitesses[1] - lent).abs() < 0.1, "{vitesses:?}");
+    assert!((vitesses[2] - rapide).abs() < 0.1, "{vitesses:?}");
+    // La patrouille décolle ; l'hélicoptère seul reste.
+    let zone = CENTRE.offset([0.0, -50.0]);
+    ordonner(&mut a, Cible::Formation(1), Consigne::Rejoindre { but: zone });
+    app::avancer_de(&mut a, 2);
+    let ordres: Vec<bool> = aeronefs(&mut a).iter().map(|(_, o)| matches!(o, OrdreVol::Poser { .. })).collect();
+    assert_eq!(ordres, [true, true, false]);
+    assert!(unites(&mut a).iter().all(|(_, o)| *o == Ordre::Tenir));
+}
+
+/// Détachés, des navires font un groupe naval et des aéronefs une patrouille ; une patrouille entre dans un groupe
+/// naval, une troupe à terre non.
+#[test]
+fn navires_et_aeronefs_se_detachent_et_se_rattachent() {
+    let mut a = flotte(2);
+    let (n, x) = (navires(&mut a), aeronefs(&mut a));
+    let soldats: Vec<u32> = unites(&mut a).iter().map(|(u, _)| u.numero).collect();
+    ordonner(&mut a, Cible::Unites(vec![n[1].0, n[2].0]), Consigne::Detacher);
+    ordonner(&mut a, Cible::Unites(vec![x[2].0]), Consigne::Detacher);
+    let attendu = [
+        (0, Echelon::GroupeNaval, vec![n[0].0]),
+        (1, Echelon::Patrouille, vec![x[0].0, x[1].0]),
+        (2, Echelon::Groupe, soldats.clone()),
+        (3, Echelon::GroupeNaval, vec![n[1].0, n[2].0]),
+        (4, Echelon::Patrouille, vec![x[2].0]),
+    ];
+    assert_eq!(membres_vus(&mut a), attendu);
+    // La patrouille entre dans le nouveau groupe naval ; ni le groupe à terre, ni l'autre groupe naval, ni un soldat.
+    for f in [1, 2, 0] {
+        ordonner(&mut a, Cible::Formation(f), Consigne::Rattacher { formation: 3 });
+    }
+    ordonner(&mut a, Cible::Unites(soldats[..1].to_vec()), Consigne::Rattacher { formation: 3 });
+    // Un navire n'entre pas dans une patrouille ; l'hélicoptère seul, si, et la sienne se dissout.
+    ordonner(&mut a, Cible::Unites(vec![n[0].0]), Consigne::Rattacher { formation: 1 });
+    ordonner(&mut a, Cible::Unites(vec![x[2].0]), Consigne::Rattacher { formation: 1 });
+    let o = a.world().resource::<Organigramme>().clone();
+    let parents: Vec<Option<u32>> = o.formations.values().map(|f| f.parent).collect();
+    assert_eq!(parents, [None, Some(3), None, None, None]);
+    assert!(o.formations[&4].dissoute);
+    let mut attendu = attendu.to_vec();
+    attendu[1].2.push(x[2].0);
+    attendu.pop();
+    assert_eq!(membres_vus(&mut a), attendu);
+    // Un ordre au groupe naval vaut pour sa patrouille.
+    ordonner(&mut a, Cible::Formation(3), Consigne::Rejoindre { but: CENTRE });
+    app::avancer_de(&mut a, 2);
+    assert!(aeronefs(&mut a).iter().all(|(_, o)| matches!(o, OrdreVol::Poser { .. })));
+}
+
+/// Même hash à 1 et 4 threads ; un instantané garde qui est de quel groupe.
+#[test]
+fn groupes_constitues_dans_l_etat() {
+    let vivre = |threads: usize| {
+        let mut a = flotte(threads);
+        let n = navires(&mut a)[2].0;
+        ordonner(&mut a, Cible::Unites(vec![n]), Consigne::Rattacher { formation: 0 });
+        ordonner(&mut a, Cible::Formation(0), Consigne::Rejoindre { but: LARGE });
+        app::avancer_de(&mut a, 60);
+        a
+    };
+    let (mut a, b) = (vivre(1), vivre(4));
+    assert_eq!(a.world().resource::<StateHash>().0, b.world().resource::<StateHash>().0);
+    let publication = a.world().resource::<Donnees>().0.clone();
+    let mut m = Monde::new(a.world().resource::<Catalogue>().clone(), publication, "officiel").unwrap();
+    m.reprise = Some(commun::instantane(&mut a));
+    let mut c = app::app(m, 4, false);
+    app::verifier(&mut c).unwrap();
+    commun::avancer_ensemble(&mut a, &mut c, 100);
+    assert_eq!(membres_vus(&mut c)[0].2.len(), 3);
 }
 
 #[test]

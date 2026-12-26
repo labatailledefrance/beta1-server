@@ -1,7 +1,8 @@
 #:schema ../../../schema/objet.schema.json
 # Peloton NRBC (D-01).
-# Trois groupes.
+# Le chef de peloton, deux équipiers sanitaires, et trois groupes : chacun leur laisse une place à bord.
 [formation]
 echelon = "section"
+membres = ["chef-de-section", "equipier-sanitaire", "equipier-sanitaire"]
 subordonnees = [{ formation = "groupe-nrbc", nombre = 3 }]
 ecart = 60.0

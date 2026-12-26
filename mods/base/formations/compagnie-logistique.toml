@@ -4,7 +4,7 @@
 [formation]
 echelon = "compagnie"
 membres = [
-  "chef-de-groupe",
+  "commandant-d-unite",
   "operateur-radio-jtac",
   "infirmier",
   "infirmier",

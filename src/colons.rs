@@ -46,7 +46,7 @@ use crate::corps::Tombe;
 use crate::etat::Inscrire;
 use crate::logistique::Service;
 use crate::sante::CivilsPerdus;
-use crate::tiles::{Donnees, autour};
+use crate::tiles::{Donnees, Terrain, autour};
 use crate::unites::ReceptionOrdres;
 pub use mobilisation::{Leve, Leves};
 pub use recensement::{Colonie, Recensement};
@@ -76,6 +76,19 @@ impl Logement {
     /// Devant sa porte.
     pub fn devant(&self) -> Pos {
         Pos { tile: self.cle.0, local: self.porte }
+    }
+
+    /// Logements de la tile `t` : ses bâtiments d'habitation où l'on peut entrer, dans une commune. `surface` : plancher
+    /// d'une personne (m²).
+    pub fn de(t: TileId, terrain: &Terrain, surface: f32) -> Vec<Logement> {
+        let Some(communes) = terrain.communes.as_ref() else { return Vec::new() };
+        let habitations = terrain.batiments.iter().filter(|b| b.plancher > 0);
+        habitations
+            .filter_map(|b| {
+                let places = ((b.plancher as f32 / surface) as u32).max(1);
+                Some(Logement { cle: (t, b.id), porte: b.porte, commune: communes.code_en(b.porte)?, places })
+            })
+            .collect()
     }
 }
 

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use bevy::prelude::*;
 
 use beta1_common::catalogue::{Engin, Gabarit, IdRecette};
-use beta1_common::geo::Pos;
+use beta1_common::geo::{Pos, cap_radians};
 
 use super::avion::{self, Avion, Emplacement};
 use super::{Vol, case_libre, mettre_en_service};
@@ -43,7 +43,7 @@ pub(super) fn livrer(
             let libres: Vec<&Emplacement> = emplacements.iter().filter(|e| !pris.contains(&e.numero)).collect();
             let portees: Vec<(Pos, f32, Gabarit)> = libres.iter().map(|e| (e.pos, neuf.portee, e.gabarit)).collect();
             let e = beta1_common::piste::affecter(&[(f.pos, v.gabarit)], &portees)[0].map(|k| libres[k]);
-            e.map(|e| (e.pos, avion::cap_radians(e.cap), Some(Avion::sur(e.numero, e.pos, e.piste))))
+            e.map(|e| (e.pos, cap_radians(e.cap), Some(Avion::sur(e.numero, e.pos, e.piste))))
         } else if let Some(tile) = actives.0.get(&f.pos.tile).and_then(|&e| tiles.get(e).ok()) {
             case_libre(&tile.terrain, f.pos, &au_sol).map(|p| (p, 0.0, None))
         } else {

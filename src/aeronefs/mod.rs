@@ -68,12 +68,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy::prelude::*;
 
 use beta1_common::catalogue::IdRessource;
-use beta1_common::geo::{Pos, TileId};
+use beta1_common::geo::{Pos, TileId, cap_radians};
 use beta1_common::protocol::{Consigne, Largage, Patrouille, PhaseVol};
 use beta1_common::tile::sections::GRID;
 
 use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{AeronefInitial, Catalogue, Gabarit, IdAeronef, TypeAeronef, TypeBombe};
+use crate::commandement::constitues::Appartenance;
 use crate::constructions::{Construction, ConstructionsEnAttente};
 use crate::etat::Inscrire;
 use crate::logistique::{Cargaison, Demande, Demandeur, Depots, Livraison, Rendu, Repris, Service};
@@ -596,6 +597,7 @@ fn deployer(
             let vol = Vol::pose(pos, p.hauteur, p.cap);
             let mut e = mettre_en_service(&mut commands, t, (numero, a.genre), vol, a.carburant, Some(a.chargement));
             e.insert(SurPont(Some(place)));
+            Appartenance::poser(&mut e, a.groupe);
             if avion {
                 e.insert(Avion { porte_avions: Some(n), ..Avion::hors_piste(pos) });
             }
@@ -634,10 +636,10 @@ fn deployer(
                 Some(k) => {
                     let e = libres[k];
                     pris.insert(e.numero);
-                    (e.pos, avion::cap_radians(e.cap), Some(*e))
+                    (e.pos, cap_radians(e.cap), Some(*e))
                 }
                 // Sans publication (essais), ni piste ni emplacement : il reste où il est.
-                None if donnees.0.is_none() => (a.position, avion::cap_radians(a.cap), None),
+                None if donnees.0.is_none() => (a.position, cap_radians(a.cap), None),
                 None => {
                     let l = crate::catalogue::lieu_de(a.position);
                     error!(
@@ -653,13 +655,14 @@ fn deployer(
             }
         } else {
             // Cap du scénario, en radians depuis l'est.
-            (case_libre(&tile.terrain, a.position, &prises).unwrap_or(a.position), avion::cap_radians(a.cap), None)
+            (case_libre(&tile.terrain, a.position, &prises).unwrap_or(a.position), cap_radians(a.cap), None)
         };
         prises.push(pos);
         let numero = prochain.0;
         prochain.0 += 1;
         let vol = Vol::pose(pos, 0.0, cap);
         let mut e = mettre_en_service(&mut commands, t, (numero, a.genre), vol, a.carburant, Some(a.chargement));
+        Appartenance::poser(&mut e, a.groupe);
         // Fret au départ, dans la limite de son fret ; les autres sont équipés par la logistique.
         if let Some(f) = t.fret {
             let mut c = crate::logistique::Cargaison::default();

@@ -3,6 +3,6 @@
 # Neuf porte-chars. Composition : hypothèse de jeu, à vérifier.
 [formation]
 echelon = "compagnie"
-membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "vt4"]
+membres = ["commandant-d-unite", "operateur-radio-jtac", "infirmier", "infirmier", "vt4"]
 subordonnees = [{ formation = "peloton-porte-chars", nombre = 3 }]
 ecart = 160.0

@@ -12,6 +12,7 @@ use super::combat::{CoupsEnVol, Feu};
 use super::conduite::SansConducteur;
 use super::depannage::Attelages;
 use super::morsures::EquipagesMordus;
+use super::motorises::Motorises;
 use super::postes::Postee;
 use super::trajet::{EnAttente, EnLecture, Planifications, Trajet};
 use super::{
@@ -41,6 +42,7 @@ pub fn inscrire(app: &mut App) {
         .inscrire_ressource::<Attelages>("unites.attelages")
         .inscrire_ressource::<SansConducteur>("unites.sans_conducteur")
         .inscrire_ressource::<EquipagesMordus>("unites.equipages_mordus")
+        .inscrire_ressource::<Motorises>("unites.motorises")
         .inscrire_ressource::<Binomes>("unites.binomes")
         .inscrire_ressource::<EnAttente>("unites.itineraires_en_attente")
         .inscrire_ressource::<EnLecture>("unites.buts_en_lecture")

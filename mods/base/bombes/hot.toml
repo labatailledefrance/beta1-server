@@ -7,6 +7,7 @@ munition = "hot"
 portee_largage = 4.0
 vitesse = 240.0
 precision = 2.0
+sons = { depart = "depart-missile" }
 
 [bombe.charge]
 rendement = 6.0

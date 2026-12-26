@@ -10,7 +10,7 @@ use beta1_common::catalogue::{
     Eclats as EclatsCompiles, Fusee as FuseeCompilee, IdRessource, TypeBombe,
 };
 
-use super::{LargageEau, borne};
+use super::{LargageEau, SonsBombe, borne};
 
 /// Bombe guidée, obus, roquette ou missile (G-05). Valeurs publiques approchées, à vérifier ;
 /// rayons et bruit : hypothèses, à régler en tests de jeu (D-06).
@@ -53,6 +53,9 @@ pub struct Bombe {
     /// Fusée éclairante (A-11), au lieu d'une charge : elle s'ouvre en l'air, et brûle en descendant.
     #[serde(default)]
     pub fusee: Option<Fusee>,
+    /// Ses sons. De l'affichage, hors du hash d'état.
+    #[serde(default)]
+    pub sons: SonsBombe,
 }
 
 /// Fusée d'un obus éclairant (`[bombe.fusee]`) : la nuit, tireurs et zombies voient comme de jour ce qu'elle éclaire.

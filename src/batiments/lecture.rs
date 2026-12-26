@@ -1,7 +1,7 @@
-//! Bâtiments des tiles où brûle la végétation (A-06) : lus en tâche de fond, connus du feu à un tick
-//! fixé. Sans explosion, un feu de forêt peut ainsi gagner un village.
+//! Bâtiments des tiles où brûle la végétation, ou que des flammes atteignent (A-06) : lus en tâche de
+//! fond, connus du feu à un tick fixé. Sans explosion, un feu de forêt peut ainsi gagner un village.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
@@ -22,8 +22,8 @@ const ATTENTE: u64 = secondes(2);
 #[derive(Resource, Default)]
 pub struct Lectures(BTreeMap<TileId, Task<BatimentsTile>>);
 
-/// Met en service les bâtiments lus ; toutes les 30 s, lance la lecture de ceux des tiles qui
-/// brûlent et que le feu ne connaît pas.
+/// Met en service les bâtiments lus ; lance la lecture de ceux que le feu ne connaît pas : des tiles où des flammes les
+/// attendent, aussitôt, et de celles qui brûlent, toutes les 30 s.
 pub fn connaitre(
     tick: Res<Tick>,
     donnees: Res<Donnees>,
@@ -41,14 +41,12 @@ pub fn connaitre(
         };
         feux.tiles.entry(id).or_insert(b);
     }
-    if !t.is_multiple_of(PERIODE) {
-        return;
+    let mut a_lire: BTreeSet<TileId> = feux.flammes.iter().map(|f| f.pos.normalized().tile).collect();
+    if t.is_multiple_of(PERIODE) {
+        a_lire.extend(incendies.iter().filter(|(_, f)| f.nb_en_feu > 0).map(|(id, _)| id));
     }
-    let inconnues: Vec<TileId> = incendies
-        .iter()
-        .filter(|(id, f)| f.nb_en_feu > 0 && !feux.tiles.contains_key(id) && !feux.lectures.contains_key(id))
-        .map(|(id, _)| id)
-        .collect();
+    let inconnue = |id: &TileId| !feux.tiles.contains_key(id) && !feux.lectures.contains_key(id);
+    let inconnues: Vec<TileId> = a_lire.into_iter().filter(inconnue).collect();
     for id in inconnues {
         let publication = donnees.0.clone();
         let tache = async move { batiments_du_feu(&lire_batiments(publication.as_deref(), id)) };

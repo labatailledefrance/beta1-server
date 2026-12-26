@@ -1,16 +1,17 @@
 //! Arbres du catalogue (B-04, G-05) : les essences et ce qui les abat, ce qui pousse sur chaque classe de
 //! végétation.
 
+use beta1_common::affichage::saisons::Saison;
 use beta1_common::catalogue::{Chute, Essence as Modele, SousEtage as JeunesArbres, TypeEssence};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use super::borne;
+use super::{borne, teinte};
 
 /// Hauteur d'un arbre au plus (m).
 const HAUTEUR_MAX: f64 = 100.0;
 
-/// Essence d'arbre : ses modèles, et le souffle qui l'abat.
+/// Essence d'arbre : ses modèles, le souffle qui l'abat, et ses saisons.
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Essence {
@@ -18,6 +19,31 @@ pub struct Essence {
     pub modele: ModeleArbre,
     /// Ce qui l'abat : `[essence.chute]` ; absent : elle plie sans tomber.
     pub chute: Option<ChuteArbre>,
+    /// Saisons de ceux de ses arbres dont les feuilles tombent (`[[essence.saisons]]`) ; les autres gardent les leurs.
+    /// De l'affichage, hors du hash d'état : un arbre nu cache et brûle comme avant.
+    #[serde(default)]
+    pub saisons: Vec<SaisonArbre>,
+}
+
+/// L'année du feuillage d'un arbre (A-11). Dates en jour/mois (`"10/10"`), celles d'un arbre moyen : chaque arbre a son
+/// avance ou son retard. Le 1er août, tous sont en feuilles.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SaisonArbre {
+    /// Nom du modèle de l'arbre (`blender/arbres.py` de beta1-assets).
+    pub arbre: String,
+    /// Ses premières feuilles prennent leur couleur d'automne.
+    pub couleur: String,
+    /// Elles commencent à tomber.
+    pub chute: String,
+    /// Il est nu.
+    pub nu: String,
+    /// Ses bourgeons s'ouvrent.
+    pub bourgeons: String,
+    /// Il est en feuilles.
+    pub feuilles: String,
+    /// Couleur d'automne d'une feuille moyenne, `#rrggbb` (sRGB).
+    pub teinte: String,
 }
 
 /// Modèles d'arbres du jeu ; feuillus et conifères sont des arbres tropicaux en outre-mer.
@@ -122,8 +148,49 @@ impl ChuteArbre {
     }
 }
 
+/// Rang dans l'année (0 : 1er janvier) d'une date « jour/mois », dans une année ordinaire.
+fn jour(date: &str) -> Option<u16> {
+    const DUREES: [u16; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let (j, m) = date.split_once('/')?;
+    let (j, m) = (j.parse::<u16>().ok()?, m.parse::<usize>().ok()?.checked_sub(1)?);
+    let avant: u16 = DUREES.iter().take(m).sum();
+    (1..=*DUREES.get(m)?).contains(&j).then(|| avant + j - 1)
+}
+
+impl SaisonArbre {
+    /// Saison de l'affichage ; `None` : une date ou une teinte illisible, déjà refusée par la vérification.
+    pub fn compiler(&self) -> Option<Saison> {
+        Some(Saison {
+            arbre: self.arbre.clone(),
+            couleur: jour(&self.couleur)?,
+            chute: jour(&self.chute)?,
+            nu: jour(&self.nu)?,
+            bourgeons: jour(&self.bourgeons)?,
+            feuilles: jour(&self.feuilles)?,
+            teinte: teinte(&self.teinte)?,
+        })
+    }
+
+    fn verifier(&self, erreurs: &mut Vec<String>) {
+        match self.compiler() {
+            None => erreurs.push(format!(
+                "saisons, « {} » : dates en jour/mois (\"10/10\") et teinte en #rrggbb attendues",
+                self.arbre
+            )),
+            Some(s) if !s.valide() => erreurs.push(format!(
+                "saisons, « {} » : bourgeons, feuilles, 1er août, couleur, chute puis nu, dans cet ordre",
+                self.arbre
+            )),
+            Some(_) => {}
+        }
+    }
+}
+
 impl Essence {
     pub(super) fn verifier(&self, erreurs: &mut Vec<String>) {
+        for s in &self.saisons {
+            s.verifier(erreurs);
+        }
         let Some(c) = &self.chute else { return };
         borne("chute.seuils[0]", c.seuils[0], 0.1, 100.0, erreurs);
         borne("chute.seuils[1]", c.seuils[1], 0.1, 100.0, erreurs);
@@ -183,5 +250,48 @@ impl Peuplement {
     /// Classe de végétation (1 à 10) ; aucune si le libellé n'en est pas une.
     pub fn classe(&self) -> Option<u8> {
         super::combustibles::classe_de_vegetation(&self.vegetation)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chene() -> SaisonArbre {
+        let d = |s: &str| s.to_owned();
+        SaisonArbre {
+            arbre: d("chene"),
+            couleur: d("10/10"),
+            chute: d("05/11"),
+            nu: d("10/12"),
+            bourgeons: d("15/04"),
+            feuilles: d("10/05"),
+            teinte: d("#956530"),
+        }
+    }
+
+    #[test]
+    fn jours_de_l_annee() {
+        assert_eq!([jour("01/01"), jour("1/3"), jour("01/08"), jour("31/12")], [0, 59, 212, 364].map(Some));
+        for faux in ["", "10", "0/1", "29/02", "31/04", "1/0", "1/13", "10-10", "a/b"] {
+            assert_eq!(jour(faux), None, "{faux}");
+        }
+    }
+
+    #[test]
+    fn saison_compilee_ou_refusee() {
+        let s = chene().compiler().unwrap();
+        assert_eq!([s.couleur, s.chute, s.nu, s.bourgeons, s.feuilles], [282, 308, 343, 104, 129]);
+        assert_eq!(s.teinte, [0x95, 0x65, 0x30]);
+        let refus = |s: SaisonArbre| {
+            let mut e = Vec::new();
+            s.verifier(&mut e);
+            e.len()
+        };
+        assert_eq!(refus(chene()), 0);
+        assert_eq!(refus(SaisonArbre { nu: "31/02".into(), ..chene() }), 1);
+        assert_eq!(refus(SaisonArbre { teinte: "brun".into(), ..chene() }), 1);
+        assert_eq!(refus(SaisonArbre { chute: "09/10".into(), ..chene() }), 1, "elles tombent avant l'automne");
+        assert_eq!(refus(SaisonArbre { arbre: "Chêne".into(), ..chene() }), 1);
     }
 }

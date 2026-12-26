@@ -1,6 +1,6 @@
 #:schema ../../../schema/objet.schema.json
 # Griffon EPC (documentation/game-elements/units/vehicules-legers/griffon.md).
-# Griffon EPC (engin poste de commandement) : l'état-major embarqué fait partie de l'équipage.
+# Griffon EPC (engin poste de commandement) : le chef et ceux qui l'accompagnent y montent (D-01).
 # Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
 # à régler en tests de jeu (D-06). Armes de bord : dotations à vérifier.
 [unite]
@@ -19,7 +19,8 @@ dotation = 1000
 [unite.vehicule]
 # Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
 blindage = "blinde-leger"
-places = 0
+# Le poste de commandement, à l'arrière ; le conducteur et le tireur sont l'équipage.
+places = 5
 carburant = "f-34"
 # Litres ; consommation en L/100 km.
 reservoir = 400.0

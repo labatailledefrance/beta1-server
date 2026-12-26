@@ -1,6 +1,7 @@
 #:schema ../../../schema/objet.schema.json
 # VB2L (documentation/game-elements/units/vehicules-legers/vbl.md).
-# VBL allongé : le poste de commandement d'une petite unité, ses radios et leur opérateur, dans l'équipage.
+# VBL allongé : le poste de commandement d'une petite unité, avec ses radios et leur opérateur, dans l'équipage ; le chef
+# y monte (D-01).
 # Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses, à régler en tests de jeu (D-06).
 # Arme de bord : dotation à vérifier.
 [unite]
@@ -19,7 +20,8 @@ dotation = 1000
 [unite.vehicule]
 # Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
 blindage = "blinde-leger"
-places = 0
+# À vérifier.
+places = 1
 carburant = "f-34"
 # Là où le F-34 manque.
 secours = "gazole-routier"

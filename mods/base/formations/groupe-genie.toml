@@ -1,11 +1,11 @@
 #:schema ../../../schema/objet.schema.json
 # Groupe du génie (D-01).
-# Groupe de combat du génie : huit hommes et leur Griffon, version du génie.
+# Groupe de combat du génie : sept hommes et leur Griffon, version du génie, qui a huit places : la dernière est au
+# commandement de la section.
 [formation]
 echelon = "groupe"
 membres = [
   "chef-de-groupe",
-  "sapeur",
   "sapeur",
   "sapeur",
   "sapeur",

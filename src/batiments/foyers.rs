@@ -1,8 +1,11 @@
-//! Bâtiments en feu face à l'eau et à la tempête (A-06).
+//! Bâtiments face aux flammes, à l'eau et à la tempête (A-06).
 //!
+//! - **Les flammes** d'un lance-flammes ou d'une grenade incendiaire ([`Flammes`]) allument ceux dont elles atteignent les
+//!   murs, selon la chance du catalogue (`incendiaire`). Le feu ne connaît pas toujours les bâtiments de leur tile : elles
+//!   attendent alors qu'ils soient lus.
 //! - **L'eau** ([`Arrosage`]) : un bâtiment en feu s'éteint quand il en a reçu assez pour son emprise
 //!   (`eau_batiment` au catalogue, litres par mètre carré) ; il n'est plus en feu, on peut y rentrer.
-//!   Mouillé, il ne prend plus feu à ses voisins ni à la végétation ; une explosion l'allume toujours.
+//!   Mouillé, il ne prend plus feu à ses voisins, à la végétation ni aux flammes ; une explosion l'allume toujours.
 //! - **La tempête de feu** : ceux qui brûlent comptent, pour leur emprise, dans les foyers que cherche
 //!   [`crate::incendies::tempete`].
 
@@ -14,9 +17,10 @@ use bevy::prelude::*;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::tempete::{Comptes, maille};
 
-use super::{BRULE, BatimentsTile, Degats, EN_FEU, FeuxBatiments, INTACT};
-use crate::app::{Tick, ticks_de};
+use super::{BRULE, BatimentsTile, Degats, EN_FEU, FeuxBatiments, INTACT, tirage};
+use crate::app::{ScenarioEnCours, Tick, ticks_de};
 use crate::catalogue::Catalogue;
+use crate::incendies::Flammes;
 use crate::incendies::eau::Arrosage;
 use crate::incendies::tempete::{self, Brasier};
 use crate::tiles::terrain::{CASE, case};
@@ -79,6 +83,39 @@ pub fn mur_en_feu(feux: &FeuxBatiments, degats: &Degats, p: Pos, centre: Pos, ra
         })
     });
     murs.min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
+}
+
+/// Les flammes de ce tick, et celles qui attendaient que les bâtiments de leur tile soient connus.
+pub(super) fn enflammer(
+    (tick, catalogue, scenario): (Res<Tick>, Res<Catalogue>, Res<ScenarioEnCours>),
+    mut lues: MessageReader<Flammes>,
+    mut feux: ResMut<FeuxBatiments>,
+    degats: Res<Degats>,
+) {
+    let Some(regles) = catalogue.batiments() else { return };
+    if lues.is_empty() && feux.flammes.is_empty() {
+        return;
+    }
+    let graine = scenario.0.as_ref().map_or(0, |s| s.graine) ^ 0x666c_616d_6d65;
+    let flammes: Vec<Flammes> = std::mem::take(&mut feux.flammes).into_iter().chain(lues.read().copied()).collect();
+    let (pretes, attendent) =
+        flammes.into_iter().partition::<Vec<_>, _>(|f| feux.tiles.contains_key(&f.pos.normalized().tile));
+    feux.flammes = attendent;
+    let mut allumes: Vec<(TileId, u32)> = Vec::new();
+    for f in pretes {
+        let prend = |(tile, b, i): &(TileId, &BatimentsTile, usize)| {
+            regles.classes[usize::from(b.classes[*i])].feu > 0.0
+                && degats.feu(*tile, *i) == INTACT
+                && !feux.mouille(*tile, *i as u32, tick.0)
+                && tirage(graine, b.ids[*i], tick.0, 1) < regles.incendiaire
+        };
+        allumes.extend(feux.a_portee(f.pos, f.rayon).filter(prend).map(|(tile, _, i)| (tile, i as u32)));
+    }
+    allumes.sort_unstable();
+    allumes.dedup();
+    for (tile, i) in allumes {
+        feux.programmer(tick.0 + 1, tile, i, false);
+    }
 }
 
 /// L'eau de ce tick sur les bâtiments : elle se partage entre ceux qu'elle touche et qui brûlent.

@@ -103,6 +103,16 @@ pub struct Allumage {
     pub pos: Pos,
 }
 
+/// Les flammes d'une munition incendiaire atteignent `pos` (phase Combat) : les bâtiments à leur portée peuvent prendre feu
+/// ([`crate::batiments`]).
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct Flammes {
+    /// Où.
+    pub pos: Pos,
+    /// Jusqu'où elles vont (m).
+    pub rayon: f32,
+}
+
 /// Une fumée, une fois par seconde : les zombies qui la voient ou la sentent y vont, comme vers un
 /// bruit ; le vent et la météo la portent ([`crate::zombies::chasse`]).
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
@@ -654,6 +664,7 @@ impl Plugin for IncendiesPlugin {
             .init_resource::<eclair::Precalculs>()
             .add_message::<Arrosage>()
             .add_message::<Brasier>()
+            .add_message::<Flammes>()
             .add_message::<objets::ObjetEnFeu>()
             .configure_sets(
                 FixedUpdate,
@@ -1054,6 +1065,7 @@ impl Sauver for FeuDeTile {
     }
 }
 crate::etat::format::sauver_struct!(Allumage { pos });
+crate::etat::format::sauver_struct!(Flammes { pos, rayon });
 crate::etat::format::sauver_struct!(Agenda { anneau, loin, taille });
 crate::etat::format::sauver_struct!(Incendies {
     tuiles,

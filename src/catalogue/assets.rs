@@ -1,5 +1,5 @@
 //! Assets des mods (F-03) : lus et vérifiés au démarrage, comme le reste de leurs données. Le serveur ne les sert
-//! pas, il s'assure que chaque modèle, personnage ou icône que les données citent existe : une faute de frappe se
+//! pas, il s'assure que chaque modèle, personnage, icône ou son que les données citent existe : une faute de frappe se
 //! voit au démarrage, pas à l'écran d'un joueur.
 
 use std::collections::BTreeMap;
@@ -9,7 +9,7 @@ use beta1_mods::assets::{self, Repertoire};
 use beta1_mods::manifeste::Mod;
 
 use super::objets::{Objet, Siege};
-use super::{Erreurs, Lu};
+use super::{Erreurs, Lu, apparence};
 
 /// Lit les assets des mods, dans leur ordre, puis cherche parmi eux tous ceux que les objets citent.
 pub(super) fn verifier(ordre: &[Mod], objets: &BTreeMap<(&'static str, String), Lu>, erreurs: &mut Erreurs) {
@@ -24,7 +24,8 @@ pub(super) fn verifier(ordre: &[Mod], objets: &BTreeMap<(&'static str, String), 
         erreurs.ajouter(&chemin, message);
     }
     for lu in objets.values() {
-        for (place, nom) in cites(&lu.objet) {
+        let sons = apparence::sons(&lu.objet).into_iter().map(|(_, s)| (Place::Son, s.clone()));
+        for (place, nom) in cites(&lu.objet).into_iter().chain(sons) {
             // Une ressource cite la famille de son tas et de sa palette, ou une construction.
             let famille = matches!(lu.objet, Objet::Ressource(_));
             let connu = repertoire.connait(place, &nom)

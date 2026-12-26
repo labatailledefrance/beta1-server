@@ -52,7 +52,7 @@ struct Bloc<'a> {
 }
 
 /// Tile d'une case globale, et son rang dans la tile.
-fn rang(c: [i32; 2]) -> (TileId, usize) {
+pub fn rang(c: [i32; 2]) -> (TileId, usize) {
     let t = TileId { ix: c[0].div_euclid(G), iy: c[1].div_euclid(G) };
     (t, (c[1].rem_euclid(G) * G + c[0].rem_euclid(G)) as usize)
 }

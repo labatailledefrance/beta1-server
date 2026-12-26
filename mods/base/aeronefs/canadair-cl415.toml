@@ -24,6 +24,7 @@ portee_bruit = 5000.0
 # Plafond (m) qu'il lui faut pour larguer au-dessus du relief (A-11) : hypothèse.
 plafond = 300.0
 modele = "canadair-cl415"
+sons = { vol = "turbopropulseur" }
 
 [aeronef.voilure_fixe]
 # Rotation et approche.

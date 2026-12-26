@@ -1,11 +1,11 @@
 #:schema ../../../schema/objet.schema.json
 # Groupe NRBC (D-01).
-# Décontamination : cinq équipiers sanitaires, leur chef et leur Serval, qui a six places.
+# Décontamination : quatre équipiers sanitaires, leur chef et leur Serval, qui a six places : la dernière est au
+# commandement du peloton.
 [formation]
 echelon = "groupe"
 membres = [
   "chef-de-groupe",
-  "equipier-sanitaire",
   "equipier-sanitaire",
   "equipier-sanitaire",
   "equipier-sanitaire",

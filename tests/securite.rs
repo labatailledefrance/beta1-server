@@ -31,7 +31,7 @@ const ICI: u32 = 29_240;
 const VOISINE: u32 = 29_042;
 /// Mairie de [`ICI`].
 const MAIRIE: Pos = Pos { tile: T, local: [-200.0, 60.0] };
-/// Une section : elle (0) et ses trois groupes de combat (1 à 3), de neuf soldats.
+/// Une section : son commandement (0) et ses trois groupes de combat (1 à 3), de neuf soldats.
 const GROUPES: [u32; 3] = [1, 2, 3];
 const SOLDATS: usize = 9;
 

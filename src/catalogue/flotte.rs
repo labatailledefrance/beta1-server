@@ -21,6 +21,7 @@ pub(super) fn compiler<'a>(
 ) -> (Vec<NavireInitial>, Vec<&'a str>) {
     let mut flotte: Vec<NavireInitial> = Vec::with_capacity(s.navires.len());
     let mut noms: Vec<&str> = Vec::with_capacity(s.navires.len());
+    let mut groupes: Vec<&str> = Vec::new();
     for (k, n) in s.navires.iter().enumerate() {
         let Ok(i) = navires.binary_search_by(|t| t.id.as_str().cmp(&n.genre)) else {
             erreurs.ajouter(chemin, format!("navires[{k}] : aucun navire « {} »", n.genre));
@@ -76,9 +77,19 @@ pub(super) fn compiler<'a>(
             stocks,
             aviation,
             colons: n.colons,
+            groupe: n.groupe.as_deref().map(|g| rang(&mut groupes, g)),
         });
     }
     (flotte, noms)
+}
+
+/// Rang de `nom` parmi les groupes déjà vus, où il entre s'il est neuf (D-01).
+pub(super) fn rang<'a>(vus: &mut Vec<&'a str>, nom: &'a str) -> u16 {
+    let k = vus.iter().position(|x| *x == nom).unwrap_or_else(|| {
+        vus.push(nom);
+        vus.len() - 1
+    });
+    k as u16
 }
 
 /// Navires du scénario qui portent plus que leur capacité au catalogue (soldats et
