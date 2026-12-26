@@ -1,0 +1,34 @@
+#:schema ../../../schema/objet.schema.json
+# Centaure (documentation/game-elements/units/soutien/gendarmerie-police.md) : blindé 4 × 4 de la gendarmerie mobile,
+# sa lame à l'avant pour dégager les barricades (non simulée). Valeurs publiques approchées, toutes à vérifier ; bruit
+# et écart : hypothèses, à régler en tests de jeu (D-06). Arme de bord : dotation à vérifier.
+[unite]
+itineraire = "blinde"
+# Hors route (30 km/h), puis sur la route au plus (90 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 8.3
+vitesse_course = 25.0
+modele = "centaure"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+# Tourelleau téléopéré : tout autour.
+[[unite.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1000
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "blinde-leger"
+places = 8
+carburant = "gazole-routier"
+# Litres ; consommation en L/100 km.
+reservoir = 200.0
+consommation = 35.0
+debit_plein = 100.0
+portee_bruit = 800.0
+ecart = 10.0
+# Gabarit au sol (m), lame comprise : à vérifier.
+longueur = 7.5
+largeur = 2.5
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 14500.0

@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Escadron de gendarmerie mobile (D-01, G-06) : son commandement en voiture, quatre pelotons et deux blindés.
+# Composition : hypothèse de jeu, à vérifier.
+[formation]
+echelon = "compagnie"
+membres = ["gendarme", "gendarme", "gendarme", "gendarme", "voiture-gendarmerie", "voiture-gendarmerie"]
+subordonnees = [
+  { formation = "peloton-gendarmerie", nombre = 4 },
+  { formation = "groupe-centaure" },
+]
+ecart = 120.0

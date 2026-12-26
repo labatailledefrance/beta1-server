@@ -9,6 +9,7 @@ use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
 use beta1_common::catalogue::{Catalogue as Types, Contenu, TypeLieu};
 use beta1_common::communes::Communes;
+use beta1_common::fragments::{Fragment, Fragments};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::index::{NationalIndex, TileInfo};
 use beta1_common::lieux::{CATEGORIES, Lieu, Lieux};
@@ -483,6 +484,13 @@ pub fn indice(categorie: &str) -> u8 {
 pub fn ecrire_communes(racine: &Path, communes: &Communes) {
     std::fs::write(racine.join("communes.bin"), communes.encode(|x| compress_to_vec(x, CompressionLevel::Fastest)))
         .unwrap();
+}
+
+/// Écrit `fragments.bin` : les habitants de chaque commune dans chaque tile.
+pub fn ecrire_fragments(racine: &Path, tiles: &[(TileId, &[(u32, u32)])]) {
+    let fragments = |f: &[(u32, u32)]| f.iter().map(|&(code, habitants)| Fragment { code, habitants }).collect();
+    let f = Fragments::new(tiles.iter().map(|&(t, f)| (t, fragments(f))).collect()).unwrap();
+    std::fs::write(racine.join("fragments.bin"), f.encode(|x| compress_to_vec(x, CompressionLevel::Fastest))).unwrap();
 }
 
 /// Écrit `index.bin` et le MANIFESTE qui annonce son empreinte.

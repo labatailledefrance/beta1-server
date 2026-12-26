@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Blindés d'un escadron de gendarmerie (D-01) : deux Centaure, qui vont ensemble. Composition : hypothèse de jeu.
+[formation]
+echelon = "groupe"
+membres = ["centaure", "centaure"]

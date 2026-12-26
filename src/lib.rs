@@ -16,6 +16,7 @@
 //! - [`constructions`] : chantiers, bâtisseurs, matériaux, cases fermées (B-05) ;
 //! - [`sante`] : jauges, moral, usure, blessures, hôpitaux, maladies, expérience (A-16 à A-18) ;
 //! - [`commandement`] : organigramme des formations, décomposition des ordres par le chef (D-01) ;
+//! - [`securite`] : zones reprises, achevées et gardées par les formations qui les sécurisent (G-06) ;
 //! - [`unites`] : unités amies, ordres (états désirés) et boucle de réconciliation (D-02) ;
 //! - [`calculs`] : ouvriers des tâches de fond à tick fixé, file par ancienneté (A-12, H-02) ;
 //! - [`etat`] : registre de l'état du monde, où chaque domaine inscrit le sien (A-13) ;
@@ -80,6 +81,7 @@ pub mod ressenti;
 pub mod routes;
 pub mod sante;
 pub mod sauvegarde;
+pub mod securite;
 pub mod soutien;
 pub mod telemetrie;
 pub mod tiles;

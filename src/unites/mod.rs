@@ -1101,6 +1101,7 @@ fn appliquer_ordres(
                 | Consigne::Eteindre { .. }
                 | Consigne::Poster { .. }
                 | Consigne::Installer { .. }
+                | Consigne::Securiser { .. }
                 | Consigne::Mobiliser { .. }
                 | Consigne::Produire { .. }
                 // Le camp en juge ([`instruction`]).
