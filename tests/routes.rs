@@ -286,6 +286,54 @@ fn bout_sur_un_morceau_isole_reaccroche_au_reseau() {
     assert!((debut[0] - 100.0).abs() < 0.01 && debut[1].abs() < 0.01, "{debut:?}");
 }
 
+/// Une boucle qu'un pont trop faible sépare du réseau : un char n'y accroche ni son départ ni son but (A-07). Le pont détruit,
+/// personne ne le fait plus.
+#[test]
+fn hors_des_enclaves_de_sa_classe() {
+    use beta1_server::routes::grille::{absolue, depuis_absolue};
+    // La grande route 0 → 1, à 60 m au nord une rue 2 → 3, et entre elles un pont de 26 t.
+    let noeuds = [[0, 0], [4000, 0], [1000, 60], [1200, 60], [1000, 0]];
+    let aretes = [(0, 4, 1000), (4, 1, 3000), (4, 2, 60), (2, 3, 200)];
+    let m = aretes.len();
+    let mut g = RoadGraph {
+        nodes: noeuds.iter().map(|n| n.map(|v| v * 16)).collect(),
+        u: aretes.iter().map(|a| a.0).collect(),
+        v: aretes.iter().map(|a| a.1).collect(),
+        length_mm: aretes.iter().map(|a| a.2 * 1000).collect(),
+        ids: (1..=m as u64).collect(),
+        first_rank: vec![0; m],
+        attrs: vec![RoadAttr { nature: 2, importance: 3, ..Default::default() }; m],
+        structure_of: vec![None, None, Some(0), None],
+        structures: vec![Structure { bridge: Some(77), load_t: 26, width_dm: 0 }],
+        geometry_start: (0..=m as u32).map(|e| 2 * e).collect(),
+        points: vec![],
+        order: vec![0, 1, 3, 2, 4],
+    };
+    g.points =
+        (0..g.edge_count()).flat_map(|e| [g.u[e], g.v[e]]).map(|n| g.nodes[n as usize].map(|v| v as i32)).collect();
+    let c = base();
+    let mut r = Reseau::construire(g, c.itineraires());
+    let (pieton, char) = (classe(&c, "pieton"), classe(&c, "char"));
+    let (rue, loin) = (depuis_absolue(1100.0, 55.0), depuis_absolue(3900.0, 0.0));
+    let bouts = |r: &Reseau, c, de, vers, rayon| {
+        let it = r.itineraire(c, de, vers, rayon)?.0;
+        let y = |k: usize| absolue(it[k].pos)[1].round();
+        Some((y(0), y(it.len() - 1)))
+    };
+    // Tous deux sont au plus près de la rue ; seul le piéton la prend.
+    assert_eq!(r.accrocher(char, rue, 100.0).map(|x| x.arete), Some(3));
+    assert_eq!(bouts(&r, pieton, rue, loin, 100.0), Some((60.0, 0.0)));
+    assert_eq!(bouts(&r, char, rue, loin, 100.0), Some((0.0, 0.0)), "départ sur la grande route");
+    assert_eq!(bouts(&r, char, loin, rue, 100.0), Some((0.0, 0.0)), "but sur la grande route");
+    // D'un bout à l'autre de l'enclave, il y reste.
+    assert_eq!(bouts(&r, char, rue, depuis_absolue(1190.0, 60.0), 100.0), Some((60.0, 60.0)));
+    // Aucune autre route à portée.
+    assert_eq!(bouts(&r, char, rue, loin, 40.0), None);
+    let tous = (1u64 << c.itineraires().len()) - 1;
+    r.couper(&[(2, tous)]);
+    assert_eq!(bouts(&r, pieton, rue, loin, 100.0), Some((0.0, 0.0)));
+}
+
 #[test]
 fn itineraires_sur_le_graphe_de_brest() {
     use beta1_server::routes::grille::{absolue, depuis_absolue};

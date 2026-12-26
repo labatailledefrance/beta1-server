@@ -839,13 +839,19 @@ fn scenario_zone_inconnue() {
 
 #[test]
 fn stocks_des_lieux() {
-    // Mod base : aéroports et bases aériennes, mairies, bases militaires, dépôts pétroliers, usines et hôpitaux, catégories
-    // croissantes.
+    // Mod base : aéroports et bases aériennes, mairies, bases militaires, dépôts pétroliers et raffineries, usines et
+    // hôpitaux, catégories croissantes.
     let c = charger(&mods_du_depot(), &["base"]).unwrap();
     let s = c.scenario("officiel").unwrap();
     let noms: Vec<_> =
         s.stocks_lieux.iter().map(|x| beta1_common::lieux::CATEGORIES[usize::from(x.categorie)]).collect();
-    assert_eq!(noms, ["aerien", "aerien", "mairies", "militaire", "raffineries", "armement", "hopitaux"]);
+    assert_eq!(
+        noms,
+        ["aerien", "aerien", "mairies", "militaire", "raffineries", "raffineries", "armement", "hopitaux"]
+    );
+    // Les raffineries en activité ont leurs propres cuves, les dépôts pétroliers le stock de la catégorie.
+    let genre = |k: usize| s.stocks_lieux[k].genre.map(|g| c.lieux()[usize::from(g)].id.as_str());
+    assert_eq!([genre(4), genre(5)], [None, Some("raffinage")]);
     // Du Jet A-1 aux aéroports civils, du F-34 aux bases aériennes.
     let carburants = s.stocks_lieux[..2].iter().map(|x| {
         let genre = x.genre.map_or("", |g| c.lieux()[usize::from(g)].id.as_str());

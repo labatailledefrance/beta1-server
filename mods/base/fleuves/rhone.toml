@@ -1,0 +1,14 @@
+#:schema ../../../schema/objet.schema.json
+# Le Grand Rhône jusqu'à Beaucaire (G-01), sous le premier barrage : Port-Saint-Louis, Arles. Profondeur : le mouillage
+# du chenal (hypothèse, D-06). On y entre en vrai par l'écluse de Port-Saint-Louis, la barre fermant l'embouchure ; ici
+# par l'embouchure.
+[fleuve]
+profondeur = 4.2
+tiles = [
+  # L'embouchure, Port-Saint-Louis.
+  { zone = "LAMB93", x = [845, 850], y = [6249, 6258] },
+  { zone = "LAMB93", x = [839, 847], y = [6255, 6265] },
+  { zone = "LAMB93", x = [836, 842], y = [6264, 6277] },
+  # Arles, Beaucaire.
+  { zone = "LAMB93", x = [827, 836], y = [6275, 6302] },
+]

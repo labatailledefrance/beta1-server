@@ -3888,6 +3888,15 @@ nom_affiche = "Penfeld"
 
 [[scenario.navires]]
 zone = "LAMB93"
+x = 93800.0
+y = 6843000.0
+type = "vedette-fluviale"
+cap = 0.0
+nom = "aulne"
+nom_affiche = "Aulne"
+
+[[scenario.navires]]
+zone = "LAMB93"
 x = 96300.0
 y = 6843600.0
 type = "sna-suffren"

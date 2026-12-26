@@ -1,0 +1,10 @@
+#:schema ../../../schema/objet.schema.json
+# La Loire de Donges à Nantes (G-01), moins profonde que l'aval. Profondeur : hypothèse (D-06), sans attendre la marée.
+[fleuve]
+profondeur = 8.0
+tiles = [
+  # Paimbœuf, Cordemais, Le Pellerin.
+  { zone = "LAMB93", x = [323, 338], y = [6688, 6703] },
+  # Couëron, Nantes.
+  { zone = "LAMB93", x = [337, 356], y = [6686, 6692] },
+]

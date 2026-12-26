@@ -8,6 +8,7 @@
 //! Les réfugiés ne sont qu'un compte par territoire ([`crate::refugies`]) : chacun a son dossier quand il descend en
 //! métropole ([`crate::colons`]).
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TERRITOIRES};
@@ -140,6 +141,20 @@ impl Convoi {
         // Quand personne ne passe, le débit ne s'accumule pas.
         self.credit = (self.credit + debit).min(debit + 1.0);
         self.credit as u32
+    }
+}
+
+/// Les navires dont les colons attendent (D-04) : pas de port repris, plus un réfugié à prendre, ou aucun logement libre
+/// autour du point choisi.
+#[derive(SystemParam)]
+pub struct EnAttente<'w, 's>(Query<'w, 's, (&'static Navire, &'static Nage, &'static ColonsABord)>);
+
+impl EnAttente<'_, '_> {
+    /// Chacun, et où il est.
+    pub fn navires(&self) -> impl Iterator<Item = (u32, Pos)> + '_ {
+        let attend = |c: &Convoi| matches!(c.etape, EtapeConvoi::Attend | EtapeConvoi::SansLogement);
+        let bloques = self.0.iter().filter(move |(.., x)| x.convoi.as_ref().is_some_and(attend));
+        bloques.map(|(n, nage, _)| (n.numero, nage.pos))
     }
 }
 

@@ -1,0 +1,27 @@
+#:schema ../../../schema/objet.schema.json
+# Vedette de surveillance fluviale de la gendarmerie, 11 m (modèle à vérifier ;
+# documentation/game-elements/units/naval/patrouilleurs.md). Valeurs publiques approchées, toutes à vérifier (D-06).
+[navire]
+# Environ 30 nœuds.
+vitesse = 55.0
+virage = 14.0
+tirant_eau = 0.7
+longueur = 11.4
+largeur = 3.6
+passagers = 6
+portee_bruit = 900.0
+hauteur_tir = 1.6
+modele = "vedette-fluviale"
+
+# Environ 500 km d'autonomie (hypothèse, D-06).
+[navire.propulsion]
+carburant = "gazole-routier"
+reservoir = 900.0
+consommation = 1.8
+
+# Une mitrailleuse de 7,62 mm à l'arrière du cockpit. Dotation : hypothèse (D-06).
+[[navire.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1000
+axe = 180.0
+ouverture = 240.0

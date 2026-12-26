@@ -99,7 +99,7 @@ use crate::unites::{ABord, Comptage, Dedans, EtapeCorps, Feu, Mobile, Ordre, Uni
 use crate::zombies::presence::Presence;
 use officiers::Officiers;
 use piles::{A_CHANGER, Optiques, Prises};
-use soins::{Bord, Endroit, Operation, Patient, embaucher, hopitaux, operations, soigner};
+use soins::{Bord, Endroit, Equipe, Operation, Patient, embaucher, hopitaux, operations, soigner};
 
 /// Période de la mise à jour des jauges (ticks) : 1 s.
 pub const PERIODE: u64 = crate::app::secondes(1);
@@ -779,8 +779,8 @@ struct Transports {
     volants: BTreeSet<u32>,
     /// Ce qui nourrit ses passagers : les navires, sauf les engins de débarquement, et les véhicules à leur bord.
     nourriciers: BTreeSet<u32>,
-    /// Véhicules sanitaires : leur équipage soigne leurs passagers (A-18).
-    sanitaires: BTreeSet<u32>,
+    /// Véhicules sanitaires ([`soins`]).
+    sanitaires: BTreeMap<u32, Equipe>,
 }
 
 /// Ce que la mise à jour d'une personne sait du monde, à ce tick.
@@ -1134,10 +1134,10 @@ fn porteurs(
     let dedans = embarques.iter().filter(|(u, b)| portes.contains(&u.numero) && nourriciers.contains(&b.vehicule));
     let dedans: Vec<u32> = dedans.map(|(u, _)| u.numero).collect();
     nourriciers.extend(dedans);
-    let soigne = |u: &Unite| catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()).is_some_and(|v| v.soins);
+    let equipe = |u: &Unite| Equipe::de(catalogue.unite(u.genre)?.vehicule.as_ref()?).map(|x| (u.numero, x));
     let les_vehicules = vehicules.iter().map(|(u, _)| u).chain(embarques.iter().map(|(u, _)| u));
     Transports {
-        sanitaires: les_vehicules.filter(|u| portes.contains(&u.numero) && soigne(u)).map(|u| u.numero).collect(),
+        sanitaires: les_vehicules.filter(|u| portes.contains(&u.numero)).filter_map(equipe).collect(),
         en_marche: vehicules
             .iter()
             .filter(|(u, m)| portes.contains(&u.numero) && m.vitesse[0].hypot(m.vitesse[1]) >= ARRET)

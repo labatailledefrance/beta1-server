@@ -22,6 +22,7 @@
 pub mod barrages;
 pub mod classes;
 pub mod coupures;
+mod enclaves;
 mod gravats;
 pub mod grille;
 pub mod itineraire;

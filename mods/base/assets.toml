@@ -218,6 +218,7 @@ constructions = [
   "emplacement-avion",
   "emplacement-avion-gros-porteur",
   "epave-bateau-de-peche",
+  "epave-ambulance",
   "epave-berline",
   "epave-break",
   "epave-bulldozer",

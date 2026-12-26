@@ -334,7 +334,7 @@ impl<'a> Vue<'a> {
     }
 
     /// Maille praticable la plus proche de `p` qui donne sur la pleine mer, hors de `exclues`,
-    /// à `loin` mailles au plus ; `serree` : même contre un danger.
+    /// à `loin` mailles au plus ; `serree` : même contre un danger, comme toujours dans un fleuve.
     fn accessible(
         &mut self,
         p: [f64; 2],
@@ -365,7 +365,8 @@ impl<'a> Vue<'a> {
                 let libre = match self.noeud(m) {
                     None => false,
                     Some(Noeud::Large(..)) => true,
-                    Some(_) => serree || self.fond(m).1 >= PRES,
+                    // Un fleuve n'a pas de large : on y mouille dans le chenal.
+                    Some(_) => serree || self.fond(m).1 >= PRES || self.carte.fleuve(tile_de(m).0).is_some(),
                 };
                 if libre && self.ouverte(m, &mut fermes) {
                     meilleure = Some((d, m));
@@ -617,6 +618,29 @@ mod tests {
         // Au milieu du chenal, pas contre son bord.
         let dans = r.iter().filter(|p| p.tile == t(110, 6800)).all(|p| p.local[0].abs() < 260.0);
         assert!(dans, "{r:?}");
+    }
+
+    /// Un fleuve de 150 m de large et de 10 m d'eau, sur trois tiles, entre des terres : un navire le remonte et y
+    /// mouille ; un plus gros reste en mer.
+    #[test]
+    fn un_navire_remonte_un_fleuve() {
+        let lit: Mailles = std::array::from_fn(|k| match k / COTE {
+            9..12 => super::super::carte::sonde(1_000),
+            _ => TERRE,
+        });
+        let mut terres: Vec<TileId> = (101..105).flat_map(|ix| [t(ix, 6799), t(ix, 6801)]).collect();
+        terres.push(t(104, 6800));
+        let fleuves: HashMap<TileId, i32> = (101..104).map(|ix| (t(ix, 6800), 1_000)).collect();
+        let c = CarteMarine::avec_fleuves((101..104).map(|ix| (t(ix, 6800), lit)), &terres, fleuves);
+        let (mer, ville) = (Pos::new(95, 6800, 0.0, 0.0), Pos::new(103, 6800, 100.0, 25.0));
+        let r = chercher(&c, navire(), mer, ville).unwrap();
+        assert_eq!(*r.last().unwrap(), ville);
+        assert!((longueur(mer, &r) - 8_100.0).abs() < 100.0, "{r:?}");
+        let quai = mouillage(&c, navire(), Pos::new(103, 6800, 100.0, 300.0), &[], 50.0).unwrap();
+        assert!(quai.tile == t(103, 6800) && quai.local[1] < 100.0, "dans le chenal, pas au large : {quai:?}");
+        let gros = Gabarit { sonde: sonde_pour(12.0), ..navire() };
+        let fin = *chercher(&c, gros, mer, ville).unwrap().last().unwrap();
+        assert!(c.fleuve(fin.tile).is_none(), "en mer, au plus près : {fin:?}");
     }
 
     #[test]

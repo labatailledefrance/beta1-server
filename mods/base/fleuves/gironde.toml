@@ -1,0 +1,18 @@
+#:schema ../../../schema/objet.schema.json
+# La Gironde et la Garonne jusqu'à Bordeaux (G-01) : Le Verdon, Pauillac, Blaye, Ambès, Bassens. Profondeur : hypothèse
+# (D-06), sans attendre la marée. En amont, le pont de pierre ferme la rivière.
+[fleuve]
+profondeur = 10.0
+tiles = [
+  # L'embouchure, Le Verdon et Royan.
+  { zone = "LAMB93", x = [383, 396], y = [6490, 6505] },
+  { zone = "LAMB93", x = [391, 405], y = [6480, 6494] },
+  # Pauillac.
+  { zone = "LAMB93", x = [396, 410], y = [6465, 6485] },
+  # Blaye.
+  { zone = "LAMB93", x = [405, 413], y = [6447, 6464] },
+  # Le bec d'Ambès.
+  { zone = "LAMB93", x = [410, 419], y = [6438, 6448] },
+  # La Garonne, Bassens, Bordeaux.
+  { zone = "LAMB93", x = [417, 421], y = [6422, 6438] },
+]

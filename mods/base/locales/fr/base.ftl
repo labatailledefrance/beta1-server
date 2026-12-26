@@ -102,6 +102,7 @@ unite-break = Break
 unite-suv = SUV
 unite-fourgonnette = Fourgonnette
 unite-fourgon = Fourgon
+unite-ambulance = Ambulance
 unite-camion-porteur = Camion porteur
 unite-semi-remorque = Semi-remorque
 unite-camion-citerne-civil = Camion-citerne civil
@@ -207,6 +208,7 @@ navire-patrouilleur-outre-mer = Patrouilleur outre-mer
 navire-sna-suffren = SNA classe Suffren
 navire-vedette-cotiere = Vedette côtière
 navire-vedette-gendarmerie-maritime = Vedette de gendarmerie maritime
+navire-vedette-fluviale = Vedette fluviale
 
 train-train-de-fret = Train de fret
 train-train-de-passagers = Train de passagers

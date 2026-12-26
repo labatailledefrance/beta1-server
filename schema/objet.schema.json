@@ -459,6 +459,19 @@
       ]
     },
     {
+      "description": "Fleuve où les navires entrent depuis la mer (G-01).",
+      "type": "object",
+      "properties": {
+        "fleuve": {
+          "$ref": "#/$defs/Fleuve"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "fleuve"
+      ]
+    },
+    {
       "description": "Bâtiments que le mod supprime, ajoute ou endommage dans tous les scénarios (B-02) : ses monuments.",
       "type": "object",
       "properties": {
@@ -3761,6 +3774,31 @@
         "fumee",
         "prise",
         "vehicule"
+      ]
+    },
+    "Fleuve": {
+      "description": "Fleuve ouvert aux navires (G-01) : là où passe son chenal, l'eau des tiles prolonge la carte marine depuis la\nmer. Seule l'eau que rien ne coupe de la mer compte, au moins large d'une maille de 50 m : les étangs, les\nruisseaux et les bassins des mêmes tiles restent à terre.",
+      "type": "object",
+      "properties": {
+        "profondeur": {
+          "description": "Eau que le chenal garde à toute heure (m) : aucune donnée ouverte ne la donne. Là où deux fleuves se recouvrent,\nla plus grande l'emporte.",
+          "type": "number",
+          "format": "double",
+          "maximum": 50.0,
+          "minimum": 0.1
+        },
+        "tiles": {
+          "description": "Tiles où il passe, de l'embouchure au premier barrage ou au premier pont trop bas.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rectangle"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "profondeur",
+        "tiles"
       ]
     },
     "Formation": {
@@ -9834,7 +9872,7 @@
           "minimum": 0.0
         },
         "soins": {
-          "description": "Véhicule sanitaire (A-18) : son équipage panse et stabilise les blessés qu'il emporte, et il a de quoi.",
+          "description": "Véhicule sanitaire (A-18) : son équipage panse et stabilise les blessés qu'il emporte, avec le matériel du\nbord ; un véhicule sans équipage demande un infirmier parmi ses passagers.",
           "type": "boolean",
           "default": false
         },

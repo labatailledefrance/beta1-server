@@ -132,10 +132,10 @@ use beta1_common::catalogue::VueDeNuit;
 pub use beta1_common::catalogue::{
     AeronefInitial, ArmeDeBord, Batiments, Categorie, Charge, ChargePont, ClasseItineraire, ConstructionInitiale,
     DepotInitial, Dotation, Echelon, Eclats, Ecopage, ElementFormation, ElementPlan, Emballages, Emplacement,
-    Extinction, FormationInitiale, Fret, Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe, IdCombustible,
-    IdConstruction, IdFormation, IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie, LargageEau,
-    LargageFret, MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial, Plan,
-    PontEnvol, Regiment, ReglesColons, ReglesSante, Scenario, SnleInitial, StocksLieux, SurchargeMaree, Textes,
+    Extinction, Fleuve, FormationInitiale, Fret, Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe,
+    IdCombustible, IdConstruction, IdFormation, IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie,
+    LargageEau, LargageFret, MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial,
+    Plan, PontEnvol, Regiment, ReglesColons, ReglesSante, Scenario, SnleInitial, StocksLieux, SurchargeMaree, Textes,
     TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeFormation, TypeNavire,
     TypeOuvrage, TypeRessource, TypeTrain, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
 };
@@ -323,6 +323,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     (affichage.grands_ouvrages, charges_ponts) = compiler_grands_ouvrages(&objets, &mut erreurs);
     affichage.lieux = categories_vues;
     let surcharges_marees = compiler_surcharges_marees(&objets, &mut erreurs);
+    let fleuves = compiler_fleuves(&objets);
     let surcharges_batiments = surcharges::compiler(&objets, &mut erreurs);
     if !erreurs.vide() {
         return Err(erreurs);
@@ -345,6 +346,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         constructions,
         plans,
         surcharges_marees,
+        fleuves,
         surcharges_batiments,
         charges_ponts,
         regiments,
@@ -574,7 +576,8 @@ fn compiler_regiments(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Regi
 
 /// Chaque objet a son nom affiché ; sauf les styles, le marquage, les grands ouvrages, le mobilier et les civils, de
 /// l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; les règles (marée, bâtiments,
-/// santé, feu, gravats, cratères, cours d'eau, épaves, marche, colons, océans) ; et les arbres, que le jeu ne nomme pas.
+/// santé, feu, gravats, cratères, cours d'eau, épaves, marche, colons, océans, fleuves) ; et les arbres, que le jeu ne
+/// nomme pas.
 fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
     for ((genre, id), lu) in objets {
         let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "mobilier" | "civils");
@@ -582,7 +585,7 @@ fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSe
         let regle = regle
             || matches!(
                 *genre,
-                "surcharge_batiments" | "batiments" | "colons" | "eaux" | "epaves" | "marche" | "ocean"
+                "surcharge_batiments" | "batiments" | "colons" | "eaux" | "epaves" | "marche" | "ocean" | "fleuve"
             );
         if affichage || regle || matches!(*genre, "essence" | "peuplement") {
             continue;
@@ -1164,6 +1167,15 @@ fn compiler_surcharges_marees(
         sortie.push(SurchargeMaree { id: id.clone(), source, tiles });
     }
     sortie
+}
+
+/// Fleuves ouverts aux navires (G-01), dans l'ordre des identifiants.
+fn compiler_fleuves(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Fleuve> {
+    let fleuve = |((_, id), lu): (&(&'static str, String), &Lu)| {
+        let Objet::Fleuve(f) = &lu.objet else { return None };
+        Some(Fleuve { id: id.clone(), profondeur: f.centimetres(), tiles: tiles_de(&f.tiles) })
+    };
+    objets.iter().filter_map(fleuve).collect()
 }
 
 /// Tiles de rectangles, triées, sans doublon.

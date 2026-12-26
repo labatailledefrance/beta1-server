@@ -1,0 +1,8 @@
+#:schema ../../../schema/objet.schema.json
+# La Loire maritime (G-01), de Saint-Nazaire aux postes pétroliers de Donges. Profondeur : hypothèse (D-06), sans
+# attendre la marée.
+[fleuve]
+profondeur = 12.0
+tiles = [
+  { zone = "LAMB93", x = [308, 322], y = [6697, 6703] },
+]
