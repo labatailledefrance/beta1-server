@@ -1,0 +1,36 @@
+#:schema ../../../schema/objet.schema.json
+# Ambulance (documentation/game-elements/units/vehicules-legers/vehicules-civils.md). Le fourgon des ambulanciers,
+# ses brancards et ses sacs. On n'en trouve que sur les routes, à remettre en route (`epaves`) : sans équipage, un de
+# ses passagers le conduit. Valeurs publiques approchées, toutes à vérifier ; bruit, écart et vue : hypothèses, à régler en
+# tests de jeu (D-06).
+[unite]
+itineraire = "leger"
+# Hors route (11 km/h), puis sur la route au plus (130 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 3.0
+vitesse_course = 36.0
+modele = "ambulance"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05).
+blindage = "non-blinde"
+# Conducteur compris : trois devant, un blessé couché et un infirmier derrière.
+places = 5
+conducteur = true
+# Un infirmier à bord y soigne avec le matériel de l'ambulance (A-18).
+soins = true
+# Ses vitres n'arrêtent pas les zombies : à l'arrêt, ils mordent ses occupants (SYSTEMES.md).
+ouvert = { equipage = 0 }
+carburant = "gazole-routier"
+# Litres ; consommation en L/100 km.
+reservoir = 80.0
+consommation = 10.0
+debit_plein = 40.0
+portee_bruit = 400.0
+ecart = 8.0
+# Gabarit au sol (m).
+longueur = 5.6
+largeur = 2.05
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 2900.0

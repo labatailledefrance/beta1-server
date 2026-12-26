@@ -141,9 +141,10 @@ impl Plugin for NavigationPlugin {
         )
         .inscrire_ressource::<EnAttente>("navigation.routes_en_attente");
         let publication = app.world().get_resource::<Donnees>().and_then(|d| d.0.clone());
+        let fleuves = app.world().get_resource::<Catalogue>().map(|c| c.fleuves().to_vec()).unwrap_or_default();
         let carte = publication.map(|p| {
             let debut = std::time::Instant::now();
-            let c = CarteMarine::ouvrir(&p, LECTEURS);
+            let c = CarteMarine::ouvrir(&p, &fleuves, LECTEURS);
             (c, debut.elapsed().as_secs_f32())
         });
         let (carte, secondes) = carte.unwrap_or_default();

@@ -1,0 +1,7 @@
+#:schema ../../../schema/objet.schema.json
+# L'Adour jusqu'à Bayonne (G-01) : le port de Boucau et de Tarnos. Profondeur : hypothèse (D-06), sans attendre la marée.
+[fleuve]
+profondeur = 8.5
+tiles = [
+  { zone = "LAMB93", x = [333, 338], y = [6275, 6280] },
+]

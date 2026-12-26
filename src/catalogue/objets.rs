@@ -33,6 +33,7 @@ mod electriques;
 mod emballages;
 mod epaves;
 mod feu;
+mod fleuves;
 mod grands_ouvrages;
 mod gravats;
 mod instruction;
@@ -75,6 +76,7 @@ pub use electriques::{EauBatie, EclairageBati, GroupeBati, compiler as compiler_
 pub use emballages::{Emballage, Emballages};
 pub use epaves::{Epaves, ModeleEpave, RemiseEnRoute};
 pub use feu::{Ecopage, Extinction, Feu, LargageEau};
+pub use fleuves::Fleuve;
 pub use grands_ouvrages::GrandOuvrage;
 pub use gravats::Gravats;
 pub use instruction::Instruction;
@@ -187,6 +189,8 @@ pub enum Objet {
     Civils(Box<Civils>),
     /// Surcharge des constantes de marée là où FES2022 se trompe (A-11).
     SurchargeMaree(SurchargeMaree),
+    /// Fleuve où les navires entrent depuis la mer (G-01).
+    Fleuve(Fleuve),
     /// Bâtiments que le mod supprime, ajoute ou endommage dans tous les scénarios (B-02) : ses monuments.
     SurchargeBatiments(Batiments),
     /// Règles de santé, de moral et d'usure (A-16 à A-18) : un objet de ce genre au plus ;
@@ -244,6 +248,7 @@ impl Objet {
             Objet::Mobilier(_) => "mobilier",
             Objet::Civils(_) => "civils",
             Objet::SurchargeMaree(_) => "surcharge_maree",
+            Objet::Fleuve(_) => "fleuve",
             Objet::SurchargeBatiments(_) => "surcharge_batiments",
             Objet::Sante(_) => "sante",
             Objet::Emballages(_) => "emballages",
@@ -291,6 +296,7 @@ impl Objet {
             Objet::Mobilier(m) => m.verifier(erreurs),
             Objet::Civils(c) => c.verifier(erreurs),
             Objet::SurchargeMaree(s) => s.verifier(erreurs),
+            Objet::Fleuve(f) => f.verifier(erreurs),
             Objet::SurchargeBatiments(b) => b.verifier("", erreurs),
             Objet::Sante(s) => s.parametres.verifier(erreurs),
             Objet::Emballages(e) => e.verifier(erreurs),

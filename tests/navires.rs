@@ -11,6 +11,8 @@
 //! Rembarquement (G-06) : la navette dans l'autre sens, d'une grève à un navire ; sur une plage en pente douce, on va à
 //! gué ; un navire plein le dit.
 //!
+//! Fleuve (G-01) : un navire y entre depuis la mer si le mod l'ouvre et si son tirant d'eau y passe.
+//!
 //! Haute mer (G-01) : un navire passe d'un bassin à l'autre hors des tiles, un ordre l'y déroute.
 
 mod commun;
@@ -614,6 +616,53 @@ fn une_flotte_contourne_une_ile() {
         assert!(p.distance(but) < 1_500.0, "{p:?}");
         assert!(fin[..k].iter().all(|q| q.distance(*p) > 450.0), "la place d'éviter : {fin:?}");
     }
+}
+
+/// Un cours d'eau de 100 m de large traverse la tile d'essai jusqu'à la mer, au sud. Ouvert aux navires avec 3 m
+/// d'eau, une barge le remonte ; un caboteur, qui en demande quatre, et toute la flotte sans ce fleuve restent en mer.
+#[test]
+fn un_fleuve_s_ouvre_selon_le_tirant_d_eau() {
+    let navire = |tirant: f32| {
+        format!(
+            "[navire]\nvitesse = 80.0\nvirage = 20.0\ntirant_eau = {tirant:.1}\nlongueur = 20.0\nlargeur = 5.0\n\
+             portee_bruit = 0.0\n"
+        )
+    };
+    let a_flot = |x: f64, genre: &str| {
+        format!("[[scenario.navires]]\nzone = \"LAMB93\"\nx = {x:.1}\ny = 6836300.0\ntype = \"{genre}\"\n\n")
+    };
+    let objets = a_flot(146_550.0, "essai-navires-barge") + &a_flot(146_950.0, "essai-navires-caboteur");
+    let (barge, caboteur) = (navire(2.0), navire(3.5));
+    let fleuve = "[fleuve]\nprofondeur = 3.0\ntiles = [{ zone = \"LAMB93\", x = [146, 146], y = [6837, 6837] }]\n";
+    let fichiers = [
+        ("navires/essai-navires-barge.toml", barge.as_str()),
+        ("navires/essai-navires-caboteur.toml", caboteur.as_str()),
+        ("locales/fr/fleuve.ftl", "navire-essai-navires-barge = Barge\nnavire-essai-navires-caboteur = Caboteur\n"),
+        ("fleuves/essai-navires-fleuve.toml", fleuve),
+    ];
+    let quai = Pos::new(146, 6837, 50.0, 200.0);
+    let fin = |fichiers: &[(&str, &str)]| -> Vec<Pos> {
+        let d = commun::dossier();
+        commun::publication_de(&d, &[&[T]], |t| commun::tile_fleuve(t, 50));
+        let p = Arc::new(Publication::ouvrir(&d, 1).unwrap());
+        let c = scenario_avec(&objets, fichiers).unwrap();
+        let mut a = app::app(Monde::new(c, Some(p), "officiel").unwrap(), 2, false);
+        app::avancer_de(&mut a, 40);
+        for n in navires(&mut a) {
+            ordre(&mut a, n.0, Consigne::Rejoindre { but: quai });
+        }
+        app::avancer_de(&mut a, 2);
+        attendre(&mut a, 900, "les navires au mouillage", |a| {
+            let mut q = a.world_mut().query::<&OrdreNavire>();
+            q.iter(a.world()).all(|o| *o == OrdreNavire::Tenir)
+        });
+        navires(&mut a).iter().map(|n| n.1.unwrap().normalized()).collect()
+    };
+    let ouvert = fin(&fichiers);
+    assert!(ouvert[0].distance(quai) < 100.0, "la barge est en ville : {ouvert:?}");
+    assert_ne!(ouvert[1].tile, T, "le caboteur attend en mer : {ouvert:?}");
+    let ferme = fin(&fichiers[..3]);
+    assert!(ferme.iter().all(|p| p.tile != T), "sans ce fleuve, personne n'y entre : {ferme:?}");
 }
 
 /// Un navire en patrouille passe d'un point à l'autre ; un autre ordre l'arrête (D-02).

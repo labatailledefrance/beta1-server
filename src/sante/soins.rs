@@ -1,11 +1,11 @@
 //! Soins des blessés (A-18) : infirmiers et véhicules sanitaires qui pansent et stabilisent, hôpitaux qui opèrent.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{Provisions, ReglesSante};
+use beta1_common::catalogue::{Motorisation, Provisions, ReglesSante};
 use beta1_common::geo::Pos;
 
 use super::{Blessure, H, HOPITAL_FIXE, Lue, PERIODE, Personne, Registre, Sante, creneau, employer, suffit};
@@ -256,6 +256,22 @@ impl Patient {
     }
 }
 
+/// Qui soigne à bord d'un véhicule sanitaire, avec le matériel du bord.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Equipe {
+    /// Son équipage.
+    Equipage,
+    /// Il n'en a pas (une ambulance trouvée) : un infirmier parmi ses passagers.
+    Infirmier,
+}
+
+impl Equipe {
+    /// Celle de `v`, si c'est un véhicule sanitaire.
+    pub(super) fn de(v: &Motorisation) -> Option<Equipe> {
+        v.soins.then_some(if v.conducteur { Equipe::Infirmier } else { Equipe::Equipage })
+    }
+}
+
 /// Un infirmier apte, pour [`soins`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Infirmier {
@@ -271,8 +287,8 @@ struct Infirmier {
 
 /// Soins des infirmiers (A-18), une fois par seconde (`h` : la période en heures) : chaque
 /// blessé, par rang, est pris par l'infirmier le plus proche à moins de `rayon_soins`, ou à bord du même porteur,
-/// qui a de quoi (à égalité, le plus petit numéro). À bord d'un véhicule sanitaire (`sanitaires`, par numéro), c'est son
-/// équipage qui le soigne, il a de quoi. Blessé léger : l'infirmier lui donne de sa
+/// qui a de quoi (à égalité, le plus petit numéro). À bord d'un véhicule sanitaire (`sanitaires`, par numéro), il y a de
+/// quoi, et c'est son équipage qui soigne, s'il en a un ([`Equipe`]). Blessé léger : l'infirmier lui donne de sa
 /// trousse ce qui manque à un pansement. Blessé grave : il le stabilise, pour un peu de
 /// matériel ; le délai avant sa mort ne court plus qu'à la vitesse `stabilisation`. Rend (rang,
 /// matériel en plus, ticks de sursis) ; la trousse des infirmiers diminue dans `infirmiers`.
@@ -280,21 +296,23 @@ fn soins(
     r: &ReglesSante,
     patients: &[Patient],
     infirmiers: &mut [Infirmier],
-    sanitaires: &BTreeSet<u32>,
+    sanitaires: &BTreeMap<u32, Equipe>,
     h: f32,
 ) -> Vec<(usize, f32, u64)> {
     let mut faits = Vec::new();
     for (k, p) in patients.iter().enumerate() {
         let (Some(ou), Some((besoin, gagne))) = (p.ou, p.besoin(r, h)) else { continue };
-        let equipage = matches!(ou, Endroit::Bord(n) if sanitaires.contains(&n));
-        if !equipage {
+        let equipe = if let Endroit::Bord(n) = ou { sanitaires.get(&n) } else { None };
+        if equipe != Some(&Equipe::Equipage) {
+            // Dans une ambulance, sa trousse ne sert pas.
+            let pris = if equipe.is_some() { 0.0 } else { besoin };
             let choisi = infirmiers
                 .iter_mut()
-                .filter(|i| i.materiel >= besoin)
+                .filter(|i| i.materiel >= pris)
                 .filter_map(|i| Some((ou.distance(i.ou).filter(|d| *d <= r.rayon_soins)?, i)))
                 .min_by(|(a, i), (b, j)| a.total_cmp(b).then(i.numero.cmp(&j.numero)));
             let Some((_, i)) = choisi else { continue };
-            i.materiel -= besoin;
+            i.materiel -= pris;
         }
         // Pansement : le matériel passe dans son inventaire ; stabilisation : le matériel est usé.
         faits.push((k, if gagne == 0 { besoin } else { 0.0 }, gagne));
@@ -307,7 +325,7 @@ fn soins(
 pub(super) fn soigner(
     r: &ReglesSante,
     registre: &Registre,
-    sanitaires: &BTreeSet<u32>,
+    sanitaires: &BTreeMap<u32, Equipe>,
     personnes: &mut Query<Personne>,
     lues: &mut [Lue],
 ) {
@@ -434,7 +452,7 @@ mod tests {
             ou: Endroit::Sol(pos),
             materiel,
         };
-        let aucun = BTreeSet::new();
+        let aucun = BTreeMap::new();
         let mut infirmiers = [infirmier(1, o, 3.0), infirmier(2, o.offset([-25.0, 0.0]), 3.0)];
         let faits = soins(&r, &patients, &mut infirmiers, &aucun, h);
         // Pansement : 0,2 de la trousse au blessé léger proche.
@@ -460,19 +478,26 @@ mod tests {
         let blesse = |ou, blessure| Patient { ou: Some(ou), materiel: 0.0, blessure };
         let grave = Blessure::Grave { meurt_au: 1000 };
         // Dans le camion 5, qui roule avec un infirmier ; dans le camion 6, qui n'en a pas ; au sol, à côté du premier ;
-        // dans le véhicule sanitaire 7, sans infirmier.
+        // dans le véhicule sanitaire 7, sans infirmier ; dans l'ambulance 8, avec un infirmier sans rien sur lui ; dans
+        // l'ambulance 9, qui n'en a pas.
         let patients = [
             blesse(Endroit::Bord(5), grave),
             blesse(Endroit::Bord(6), grave),
             blesse(Endroit::Sol(o), grave),
             blesse(Endroit::Bord(7), grave),
             blesse(Endroit::Bord(7), Blessure::Legere { gueri_au: 0 }),
+            blesse(Endroit::Bord(8), grave),
+            blesse(Endroit::Bord(9), grave),
         ];
-        let entite = Entity::from_raw_u32(1).unwrap();
-        let mut infirmiers = [Infirmier { numero: 1, entite, ou: Endroit::Bord(5), materiel: 3.0 }];
-        let faits = soins(&r, &patients, &mut infirmiers, &BTreeSet::from([7]), 1.0);
-        assert_eq!(faits, [(0, 0.0, 15), (3, 0.0, 15), (4, 0.2, 0)]);
+        let infirmier = |numero: u32, vehicule, materiel| {
+            let entite = Entity::from_raw_u32(numero).unwrap();
+            Infirmier { numero, entite, ou: Endroit::Bord(vehicule), materiel }
+        };
+        let mut infirmiers = [infirmier(1, 5, 3.0), infirmier(2, 8, 0.0)];
+        let sanitaires = BTreeMap::from([(7, Equipe::Equipage), (8, Equipe::Infirmier), (9, Equipe::Infirmier)]);
+        let faits = soins(&r, &patients, &mut infirmiers, &sanitaires, 1.0);
+        assert_eq!(faits, [(0, 0.0, 15), (3, 0.0, 15), (4, 0.2, 0), (5, 0.0, 15)]);
         // Sa trousse n'a payé que le sien.
-        assert_eq!(infirmiers[0].materiel, 2.75);
+        assert_eq!([infirmiers[0].materiel, infirmiers[1].materiel], [2.75, 0.0]);
     }
 }

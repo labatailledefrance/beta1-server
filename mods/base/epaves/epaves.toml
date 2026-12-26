@@ -206,3 +206,12 @@ largeur = 2.75
 hauteur = 3.7
 poids = 1
 pieces = 7
+
+[[epaves.modeles]]
+modele = "epave-ambulance"
+unite = "ambulance"
+longueur = 5.6
+largeur = 2.05
+hauteur = 2.6
+poids = 1
+pieces = 2

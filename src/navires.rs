@@ -62,6 +62,7 @@ use crate::etat::Inscrire;
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navettes::retour;
 use crate::navigation::RouteMer;
+use crate::navigation::carte::{Nature, eau_de_fleuve};
 use crate::navigation::postes::{ECART_REJOINDRE, postes};
 use crate::quais::{Annonces, Arret, Arrimage, Debarquements, MiseATerre, Passages, Quais, TousATerre};
 use crate::tiles::greve::Greve;
@@ -386,8 +387,9 @@ pub fn tiles_des_navires(navires: &[NavireInitial]) -> Vec<TileId> {
 }
 
 /// Profondeur d'eau (cm) au point `local` de la tile sous la hauteur d'eau `hauteur` (cm,
-/// système du relief) ; `None` à terre. Hors des données : le large.
-pub fn profondeur(terrain: &Terrain, local: [f32; 2], hauteur: i32) -> Option<i32> {
+/// système du relief) ; `None` à terre. Hors des données : le large. `fleuve` : ce que garde celui de la tile, s'il
+/// est ouvert aux navires (G-01) ; le relief n'en a que la surface.
+pub fn profondeur(terrain: &Terrain, local: [f32; 2], hauteur: i32, fleuve: Option<i32>) -> Option<i32> {
     if !terrain.dans_les_donnees {
         return Some(PROFOND);
     }
@@ -395,6 +397,9 @@ pub fn profondeur(terrain: &Terrain, local: [f32; 2], hauteur: i32) -> Option<i3
     if terrain.occupation.get(k).is_some_and(|o| o & OCC_SEA != 0) {
         let altitude = terrain.relief.as_ref().and_then(|r| altitude_case(r, k));
         return Some(altitude.map_or(PROFOND, |a| hauteur - a));
+    }
+    if fleuve.is_some() && terrain.occupation.get(k).is_some_and(|&o| eau_de_fleuve(o)) {
+        return fleuve;
     }
     // Estran couvert : sous l'eau et relié à la mer.
     terrain.altitude_estran(k).filter(|&a| a < hauteur).map(|a| hauteur - a)
@@ -798,7 +803,7 @@ fn naviguer(
         let mut eau = |p: Pos| -> Option<i32> {
             let p = p.normalized();
             // Au large, rien à lire : les tiles de pleine mer n'ont pas besoin d'être actives.
-            if carte.0.nature(p.tile) == crate::navigation::carte::Nature::Large {
+            if carte.0.nature(p.tile) == Nature::Large {
                 return Some(PROFOND);
             }
             if renouveler {
@@ -813,7 +818,7 @@ fn naviguer(
             let h = *hauteurs
                 .entry(p.tile)
                 .or_insert_with(|| hauteur_maree(publication, &horloge, tick.0, p.tile).unwrap_or(0));
-            profondeur(&terrain.terrain, p.local, h)
+            profondeur(&terrain.terrain, p.local, h, carte.0.fleuve(p.tile))
         };
         let cible = point_voulu(ordre, nage, t, trajet, postes.get(&n.numero));
         let vitesse_max = match **ordre {
@@ -1073,6 +1078,8 @@ pub fn navire_vu(
 
 #[cfg(test)]
 mod tests {
+    use beta1_common::tile::codes::OCC_WATER;
+
     use super::*;
     use crate::tiles::terrain::CaseEstran;
     use std::sync::Arc;
@@ -1136,7 +1143,7 @@ mod tests {
     fn profondeur_du_large_de_la_mer_et_de_l_estran() {
         let t = TileId { ix: 141, iy: 6829 };
         let large = Terrain::mer(t);
-        assert_eq!(profondeur(&large, [0.0, 0.0], 0), Some(PROFOND));
+        assert_eq!(profondeur(&large, [0.0, 0.0], 0, None), Some(PROFOND));
         // Une tile des données : la case 0 (coin sud-ouest) est de la mer sans relief, la
         // case 1 de l'estran à -1 m, la case 2 de la terre.
         let mut terre = Terrain::mer(t);
@@ -1145,9 +1152,13 @@ mod tests {
         terre.occupation[0] = OCC_SEA;
         terre.estran = Arc::new(vec![CaseEstran { case: 1, altitude: -100, decouverte: 0 }]);
         let local = |k: usize| [-499.0 + 2.0 * k as f32, -499.0];
-        assert_eq!(profondeur(&terre, local(0), 0), Some(PROFOND));
+        assert_eq!(profondeur(&terre, local(0), 0, None), Some(PROFOND));
         // Sans relief, l'altitude de l'estran est inconnue : à terre.
-        assert_eq!(profondeur(&terre, local(1), 200), None);
-        assert_eq!(profondeur(&terre, local(2), 200), None);
+        assert_eq!(profondeur(&terre, local(1), 200, None), None);
+        assert_eq!(profondeur(&terre, local(2), 200, None), None);
+        // Dans un fleuve ouvert aux navires, l'eau des terres a sa profondeur, à toute heure.
+        terre.occupation[3] = OCC_WATER;
+        let fleuve = |k, eau| profondeur(&terre, local(k), -400, eau);
+        assert_eq!([fleuve(3, Some(900)), fleuve(3, None), fleuve(2, Some(900))], [Some(900), None, None]);
     }
 }

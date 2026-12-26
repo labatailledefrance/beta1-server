@@ -354,6 +354,8 @@ fn le_navire_attend_un_port_repris() {
     app::avancer_de(&mut a, secondes(10));
     let x = navire(&mut a).1;
     assert!(x.nombre == A_BORD && x.convoi.is_some_and(|c| c.port.is_none()), "{x:?}");
+    let attend = (n, GenreAlerte::ColonsEnAttente);
+    assert!(commun::alertes(&a).contains(&attend), "le joueur le sait");
     let e = a.world().resource::<TilesActives>().0[&T];
     let mut z = a.world_mut().get_mut::<Zombies>(e).unwrap();
     z.liste.clear();
@@ -361,6 +363,7 @@ fn le_navire_attend_un_port_repris() {
     app::avancer_de(&mut a, secondes(3));
     let x = navire(&mut a).1;
     assert!(x.convoi.is_some_and(|c| c.port.is_some()), "{x:?}");
+    assert!(!commun::alertes(&a).contains(&attend));
 }
 
 /// Trente heures sans rien : la mairie qui a des vivres et de l'eau nourrit les colons de sa commune, et

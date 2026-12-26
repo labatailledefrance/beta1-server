@@ -32,6 +32,7 @@ use cch::bundle::{CchBundle, CchView};
 use super::grille::{absolue, depuis_absolue};
 
 use super::classes::{self, INFINI};
+use super::enclaves::Enclaves;
 use super::poids::{Metrique, Pages};
 use crate::catalogue::{ClasseItineraire, IdItineraire};
 
@@ -118,6 +119,9 @@ impl Portee<'_> {
         Portee { classe, rayon, separes: &|_, _| false }
     }
 }
+
+/// Accroches essayées au plus par itinéraire : chaque échec écarte l'enclave d'un bout.
+const ENCLAVES: usize = 6;
 
 /// Côté d'une case de l'index d'accroche, au 1/16 m.
 const CELLULE: i64 = 250 * 16;
@@ -281,7 +285,7 @@ impl Reseau {
     /// Arête de la classe `c` la plus proche de `p`, à moins de `rayon` m ; à
     /// égalité, la plus petite. Seules les arêtes praticables dans un sens au moins.
     pub fn accrocher(&self, c: IdItineraire, p: Pos, rayon: f64) -> Option<Accroche> {
-        self.accrocher_dans(&Portee::libre(c, rayon), p, None)
+        self.accrocher_dans(&Portee::libre(c, rayon), p, None, |_| false)
     }
 
     /// Arêtes dont la géométrie passe à moins de `rayon` m de `p`, avec leur distance (m), par
@@ -314,8 +318,14 @@ impl Reseau {
     }
 
     /// Comme [`Reseau::accrocher`], sans obstacle entre les deux, à une arête de la composante `dans` si
-    /// elle est donnée.
-    fn accrocher_dans(&self, ou: &Portee<'_>, p: Pos, dans: Option<u32>) -> Option<Accroche> {
+    /// elle est donnée, et jamais à une arête `exclue`.
+    fn accrocher_dans(
+        &self,
+        ou: &Portee<'_>,
+        p: Pos,
+        dans: Option<u32>,
+        exclue: impl Fn(u32) -> bool,
+    ) -> Option<Accroche> {
         let (rayon, w) = (ou.rayon, &self.metriques.get(ou.classe.0 as usize)?.poids);
         let q = point_global(p);
         let mut best: Option<Accroche> = None;
@@ -329,7 +339,7 @@ impl Reseau {
             }
             let a = self.topo.plus_proche(e, q);
             let mieux = best.is_none_or(|b| a.distance < b.distance || (a.distance == b.distance && e < b.arete));
-            if mieux && a.distance <= rayon && !(ou.separes)(p, a.pos()) {
+            if mieux && a.distance <= rayon && !exclue(e) && !(ou.separes)(p, a.pos()) {
                 best = Some(a);
             }
         }
@@ -344,10 +354,23 @@ impl Reseau {
         self.itineraire_depuis(&Portee::libre(c, rayon), a, b)
     }
 
-    /// Comme [`Reseau::itineraire`], ses deux bouts accrochés là où on peut aller à pied.
+    /// Comme [`Reseau::itineraire`], ses deux bouts accrochés là où on peut aller à pied, et hors des enclaves de la classe :
+    /// au pire, un bout de chemin hors de la route.
     pub fn itineraire_depuis(&self, ou: &Portee<'_>, a: Pos, b: Pos) -> Option<(Vec<PointRoute>, Vec<u32>)> {
-        let m = self.metriques.get(ou.classe.0 as usize)?;
-        let (x, y) = self.bouts(ou, a, b)?;
+        let mut enclaves = Enclaves::default();
+        for _ in 0..ENCLAVES {
+            let (x, y) = self.bouts(ou, &enclaves, a, b)?;
+            let trouve = self.entre(ou.classe, x, y);
+            if trouve.is_some() || !enclaves.chercher(self, ou.classe, x.arete, y.arete) {
+                return trouve;
+            }
+        }
+        None
+    }
+
+    /// Itinéraire d'un point accroché à un autre.
+    fn entre(&self, c: IdItineraire, x: Accroche, y: Accroche) -> Option<(Vec<PointRoute>, Vec<u32>)> {
+        let m = self.metriques.get(c.0 as usize)?;
         let (g, w) = (&self.topo.graphe, &m.poids);
         let (ex, ey) = (x.arete as usize, y.arete as usize);
         let long = |e: usize| (f64::from(g.length_mm[e]) / 1000.0).max(0.01);
@@ -397,9 +420,11 @@ impl Reseau {
         Some((points, tous))
     }
 
-    /// Points d'accroche des deux bouts d'un itinéraire : dans un même morceau du réseau.
-    fn bouts(&self, ou: &Portee<'_>, a: Pos, b: Pos) -> Option<(Accroche, Accroche)> {
-        let (x, y) = (self.accrocher_dans(ou, a, None)?, self.accrocher_dans(ou, b, None)?);
+    /// Points d'accroche des deux bouts d'un itinéraire : dans un même morceau du réseau, hors des `enclaves`.
+    fn bouts(&self, ou: &Portee<'_>, enclaves: &Enclaves, a: Pos, b: Pos) -> Option<(Accroche, Accroche)> {
+        let depart = |dans| self.accrocher_dans(ou, a, dans, |e| enclaves.sans_sortie(self, ou.classe, e));
+        let arrivee = |dans| self.accrocher_dans(ou, b, dans, |e| enclaves.sans_entree(self, ou.classe, e));
+        let (x, y) = (depart(None)?, arrivee(None)?);
         // Deux bouts sur des morceaux du réseau qui ne se rejoignent pas (une piste
         // isolée, un parking) : chacun est réaccroché dans le morceau de l'autre, et
         // l'on garde le plus grand morceau atteignable des deux bouts.
@@ -408,10 +433,10 @@ impl Reseau {
             return Some((x, y));
         }
         let mut options = Vec::new();
-        if let Some(x2) = self.accrocher_dans(ou, a, Some(ky)) {
+        if let Some(x2) = depart(Some(ky)) {
             options.push((self.topo.taille[ky as usize], x2, y));
         }
-        if let Some(y2) = self.accrocher_dans(ou, b, Some(kx)) {
+        if let Some(y2) = arrivee(Some(kx)) {
             options.push((self.topo.taille[kx as usize], x, y2));
         }
         options.into_iter().max_by_key(|o| o.0).map(|o| (o.1, o.2))
@@ -420,6 +445,11 @@ impl Reseau {
     /// Nœud d'arrivée de l'arc `a`.
     pub fn tete(&self, a: u32) -> u32 {
         self.topo.tete(a)
+    }
+
+    /// Arcs qui partent du nœud `n`, interdits compris.
+    pub(super) fn sortants(&self, n: u32) -> &[u32] {
+        self.topo.sortants(n)
     }
 }
 
@@ -531,8 +561,9 @@ impl Topologie {
         let mut arcs = Vec::with_capacity(noeuds.len().saturating_sub(1));
         let mut temps = 0u64;
         for paire in noeuds.windows(2) {
-            let (q, t) = (paire[0] as usize, paire[1]);
-            let a = self.arcs[self.debut[q] as usize..self.debut[q + 1] as usize]
+            let (q, t) = (paire[0], paire[1]);
+            let a = self
+                .sortants(q)
                 .iter()
                 .copied()
                 .filter(|&a| self.tete(a) == t && w[a as usize] < INFINI)
@@ -547,14 +578,14 @@ impl Topologie {
     /// arcs entre eux, [`INFINI`] s'il n'y en a pas (personnalisation partielle).
     fn poids_entre(&self, w: &Pages, p: u32, q: u32) -> (u32, u32) {
         let de = |p: u32, q: u32| {
-            self.arcs[self.debut[p as usize] as usize..self.debut[p as usize + 1] as usize]
-                .iter()
-                .filter(|&&a| self.tete(a) == q)
-                .map(|&a| w[a as usize])
-                .min()
-                .unwrap_or(INFINI)
+            self.sortants(p).iter().filter(|&&a| self.tete(a) == q).map(|&a| w[a as usize]).min().unwrap_or(INFINI)
         };
         (de(p, q), de(q, p))
+    }
+
+    /// Arcs qui partent du nœud `n`.
+    fn sortants(&self, n: u32) -> &[u32] {
+        &self.arcs[self.debut[n as usize] as usize..self.debut[n as usize + 1] as usize]
     }
 
     /// Nœud d'arrivée de l'arc `a`.

@@ -1,0 +1,9 @@
+#:schema ../../../schema/objet.schema.json
+# La Dordogne du bec d'Ambès à Libourne (G-01) : des vedettes, des barges, de petits caboteurs. Profondeur : hypothèse
+# (D-06), sans attendre la marée.
+[fleuve]
+profondeur = 4.0
+tiles = [
+  { zone = "LAMB93", x = [420, 427], y = [6431, 6443] },
+  { zone = "LAMB93", x = [426, 443], y = [6424, 6434] },
+]

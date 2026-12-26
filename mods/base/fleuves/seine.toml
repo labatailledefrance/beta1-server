@@ -1,0 +1,13 @@
+#:schema ../../../schema/objet.schema.json
+# La Seine jusqu'à Rouen (G-01) : le chenal dragué du Grand Port, qui dessert aussi Port-Jérôme. Profondeur : hypothèse
+# (D-06), sans attendre la marée. En amont, les ponts de Rouen sont trop bas.
+[fleuve]
+profondeur = 11.0
+tiles = [
+  # L'estuaire, du Havre à Tancarville.
+  { zone = "LAMB93", x = [494, 518], y = [6929, 6935] },
+  # Port-Jérôme, Caudebec, Duclair.
+  { zone = "LAMB93", x = [519, 539], y = [6926, 6938] },
+  # Les boucles de La Bouille à Rouen.
+  { zone = "LAMB93", x = [540, 561], y = [6918, 6933] },
+]
