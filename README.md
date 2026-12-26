@@ -108,6 +108,7 @@ Allumée (`LBDF_OTEL=1`), le serveur exporte ses journaux et ses métriques en O
 | `lbdf.joueurs`, `lbdf.connexions`, `lbdf.deconnexions` | joueurs connectés ; handshakes (`issue`) ; départs (`raison`) |
 | `lbdf.reseau.octets_emis`, `lbdf.reseau.messages_emis`, `lbdf.reseau.octets_recus`, `lbdf.reseau.messages_recus` | trafic par type de message, attribut `message` |
 | `lbdf.client.debit`, `lbdf.client.file` | débit envoyé à chaque client et sa file d'envoi, mesurés chaque seconde |
+| `lbdf.client.retard`, `lbdf.client.liaison` | retard des messages sur le lien de chaque client, hors distance ; temps passé à chaque niveau de liaison, attribut `niveau` (`libre`, `lointain_ralenti`, `tiles_une_a_une`, `proche_ralenti`, `engorgee`) |
 | `lbdf.reseau.envois_perdus`, `lbdf.ordres.perdus` | messages perdus (file d'un client pleine) ; ordres perdus (rate limit, file pleine) |
 | `lbdf.http.requetes` | requêtes `GET /etat` et `GET /catalogue`, attribut `route` |
 | `lbdf.instantane.duree`, `lbdf.instantane.age`, `lbdf.instantane.taille`, `lbdf.instantanes` | écriture des instantanés : durée, âge du dernier, taille, issues |

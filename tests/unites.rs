@@ -539,6 +539,40 @@ fn rafale_d_ordres_limitee() {
     assert!(dits.len() <= 2 && dits.iter().all(|r| *r == RaisonPerdu::Debit), "{dits:?}");
 }
 
+#[test]
+fn client_en_retard_menage() {
+    use beta1_common::protocol::{NiveauLiaison, ServerMessage};
+    use tungstenite::Message;
+    let (mut a, url, _shared) = monde_en_ligne();
+    let mut ws = client(&url);
+    if let tungstenite::stream::MaybeTlsStream::Plain(s) = ws.get_mut() {
+        s.set_nonblocking(true).unwrap();
+    }
+    // Il lit : les échos du serveur reviennent (tungstenite y répond seul), rien ne lui est retiré.
+    let (mut echos, mut niveaux) = (0, Vec::new());
+    let mut lire = |echos: &mut u32| {
+        while let Ok(m) = ws.read() {
+            match m {
+                Message::Ping(_) => *echos += 1,
+                Message::Binary(b) => {
+                    if let Ok(ServerMessage::Liaison { niveau }) = ServerMessage::decode(&b) {
+                        niveaux.push(niveau);
+                    }
+                }
+                _ => {}
+            }
+        }
+        niveaux.last().copied()
+    };
+    jusqu_a(&mut a, |_| {
+        lire(&mut echos);
+        echos >= 3
+    });
+    // Il ne lit plus, comme un lien engorgé : le serveur le voit à l'écho qui ne revient pas.
+    std::thread::sleep(std::time::Duration::from_millis(1600));
+    jusqu_a(&mut a, |_| lire(&mut echos).is_some_and(|n| n >= NiveauLiaison::LointainRalenti));
+}
+
 /// Vraies tiles de Brest, un zombie par habitant : le groupe, sans armes, est perçu,
 /// poursuivi, mordu, puis zombifié.
 #[test]

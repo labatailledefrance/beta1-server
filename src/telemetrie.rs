@@ -72,7 +72,7 @@ pub fn allumee() -> bool {
 }
 
 /// Types de messages du serveur, dans l'ordre de leur octet de tête (`S_*` de `beta1-common`).
-const MESSAGES_SERVEUR: [&str; 42] = [
+const MESSAGES_SERVEUR: [&str; 43] = [
     "autre",
     "welcome",
     "rejected",
@@ -115,6 +115,7 @@ const MESSAGES_SERVEUR: [&str; 42] = [
     "installations",
     "trouvailles",
     "passants",
+    "liaison",
 ];
 /// Types de messages des clients (`C_*` de `beta1-common`).
 const MESSAGES_CLIENT: [&str; 9] =
@@ -249,6 +250,10 @@ pub struct Instruments {
     pub debit: Histogram<f64>,
     /// Messages en attente dans la file d'envoi d'un client, mesurés chaque seconde.
     pub file: Histogram<u64>,
+    /// Retard d'un client : ce que son lien garde en file, mesuré chaque seconde (s).
+    pub retard: Histogram<f64>,
+    /// Secondes passées par les clients à chaque niveau de liaison (H-05), attribut `niveau`.
+    pub liaisons: Counter<u64>,
     /// Handshakes, attribut `issue` : `accepte`, `refuse`.
     pub connexions: Counter<u64>,
     /// Départs de joueurs, attribut `raison` : `fermeture`, `protocole`, `retire`, `erreur`.
@@ -300,6 +305,17 @@ pub fn instruments() -> &'static Instruments {
                 .with_unit("{message}")
                 .with_description("Messages en attente dans la file d'envoi d'un client, chaque seconde")
                 .with_boundaries(vec![0.0, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0])
+                .build(),
+            retard: m
+                .f64_histogram("lbdf.client.retard")
+                .with_unit("s")
+                .with_description("Retard des messages d'un client sur son lien, hors distance, chaque seconde (H-05)")
+                .with_boundaries(bornes_durees())
+                .build(),
+            liaisons: m
+                .u64_counter("lbdf.client.liaison")
+                .with_unit("s")
+                .with_description("Temps passé par les clients à chaque niveau de liaison (H-05)")
                 .build(),
             connexions: m.u64_counter("lbdf.connexions").with_description("Handshakes, par issue").build(),
             deconnexions: m.u64_counter("lbdf.deconnexions").with_description("Départs de joueurs, par raison").build(),
@@ -613,8 +629,8 @@ mod tests {
         use beta1_common::protocol::{ClientMessage, ServerMessage};
         // Le dernier type du protocole, dans chaque sens, à changer ici quand il en gagne un : les tables n'en
         // oublient aucun.
-        let m = ServerMessage::Passants { tick: 1, tiles: Vec::new() }.encode();
-        assert_eq!((MESSAGES_SERVEUR.len(), MESSAGES_SERVEUR.last()), (usize::from(m[0]) + 1, Some(&"passants")));
+        let m = ServerMessage::Liaison { niveau: beta1_common::protocol::NiveauLiaison::Libre }.encode();
+        assert_eq!((MESSAGES_SERVEUR.len(), MESSAGES_SERVEUR.last()), (usize::from(m[0]) + 1, Some(&"liaison")));
         let m = ClientMessage::Chercher { ressource: None }.encode();
         assert_eq!((MESSAGES_CLIENT.len(), MESSAGES_CLIENT.last()), (usize::from(m[0]) + 1, Some(&"chercher")));
         let m = ServerMessage::Votes { tick: 1, votes: Vec::new() }.encode();
