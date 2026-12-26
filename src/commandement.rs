@@ -49,6 +49,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 
 use beta1_common::catalogue::{Echelon, GroupeInitial, IdFormation, IdRegiment, Scenario};
+use beta1_common::formation::{NORD, deploiement, dispositif};
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{Consigne, FormationVue, Liaison, Plages};
 
@@ -64,12 +65,8 @@ use parcours::{ParcoursSuivis, Suites};
 
 /// Écart entre les subordonnées d'une formation sans modèle (m).
 pub const ECART_AD_HOC: f32 = 30.0;
-/// Subordonnées par rang d'un dispositif.
-pub const LARGEUR_RANG: usize = 3;
 /// Période de la mise à jour de la vue de l'organigramme (ticks) : 1 s.
 pub const PERIODE_VUE: u64 = crate::app::secondes(1);
-/// Cap par défaut (1/256 de tour depuis l'est) : vers le nord.
-pub const NORD: u8 = 64;
 
 /// À qui s'adresse un ordre reçu.
 #[derive(Debug, Clone, PartialEq)]
@@ -227,32 +224,6 @@ pub fn durable(c: &Consigne) -> bool {
     }
 }
 
-/// Places d'un **dispositif** de `n` subordonnées autour de `centre`, face au cap `cap`
-/// (1/256 de tour depuis l'est) : en rangs de [`LARGEUR_RANG`], de gauche à droite, le premier
-/// rang sur le centre, les suivants derrière, à `ecart` les uns des autres ; le commandement
-/// (membres directs) une demi-distance derrière le premier rang, au centre. Sans subordonnées,
-/// le commandement est au centre. Rend (place du commandement, places des subordonnées).
-pub fn dispositif(centre: Pos, cap: u8, ecart: f32, n: usize) -> (Pos, Vec<Pos>) {
-    if n == 0 {
-        return (centre, Vec::new());
-    }
-    let angle = f32::from(cap) / 256.0 * std::f32::consts::TAU;
-    let (s, c) = angle.sin_cos();
-    // Devant, et à droite (un quart de tour en sens horaire).
-    let (devant, droite) = ([c, s], [s, -c]);
-    let place = |lateral: f32, recul: f32| {
-        centre.offset([droite[0] * lateral - devant[0] * recul, droite[1] * lateral - devant[1] * recul])
-    };
-    let mut places = Vec::with_capacity(n);
-    for k in 0..n {
-        let (rang, i) = (k / LARGEUR_RANG, k % LARGEUR_RANG);
-        let dans_le_rang = (n - rang * LARGEUR_RANG).min(LARGEUR_RANG);
-        let lateral = (i as f32 - (dans_le_rang - 1) as f32 / 2.0) * ecart;
-        places.push(place(lateral, rang as f32 * ecart));
-    }
-    (place(0.0, ecart / 2.0), places)
-}
-
 /// Cap (1/256 de tour depuis l'est) du vecteur `v` ; `None` s'il est trop court pour en avoir un.
 fn cap_de(v: [f32; 2]) -> Option<u8> {
     (v[0].hypot(v[1]) >= 1.0).then(|| {
@@ -310,17 +281,16 @@ impl Organigramme {
         p: &Pose,
     ) -> Option<u32> {
         let t = catalogue.formation(modele)?;
+        let d = deploiement(catalogue, modele, centre, p.cap)?;
         let mut f = Formation::neuve(Some(modele), t.echelon, parent, ordinal, t.ecart);
         f.regiment = p.regiment;
         f.cap = p.cap;
         let n = self.creer(f);
-        let total: usize = t.elements.iter().map(|e| usize::from(e.nombre)).sum();
-        let (commandement, places) = dispositif(centre, p.cap, t.ecart, total);
-        if !t.membres.is_empty() {
+        if !d.membres.is_empty() {
             let g = GroupeInitial {
-                position: commandement,
+                position: d.commandement,
                 cap: p.cap,
-                membres: t.membres.clone(),
+                membres: d.membres.to_vec(),
                 rayon_degage: p.rayon,
                 regiment: p.regiment,
                 navire: p.navire,
@@ -329,23 +299,19 @@ impl Organigramme {
         }
         // Numéros des subordonnées numérotées, par échelon (« 1re section », « 2e section »).
         let mut numeros: BTreeMap<Echelon, u8> = BTreeMap::new();
-        let mut places = places.into_iter();
-        for e in &t.elements {
-            let Some(s) = catalogue.formation(e.modele) else { continue };
-            for _ in 0..e.nombre {
-                let ordinal = if s.numerotee {
-                    let x = numeros.entry(s.echelon).or_insert(0);
-                    *x = x.saturating_add(1);
-                    *x
-                } else {
-                    0
-                };
-                let place = places.next().unwrap_or(centre);
-                if let Some(x) = self.poser(catalogue, groupes, e.modele, place, Some(n), ordinal, p)
-                    && let Some(f) = self.formations.get_mut(&n)
-                {
-                    f.subordonnees.push(x);
-                }
+        for (modele, place) in d.subordonnees {
+            let Some(s) = catalogue.formation(modele) else { continue };
+            let ordinal = if s.numerotee {
+                let x = numeros.entry(s.echelon).or_insert(0);
+                *x = x.saturating_add(1);
+                *x
+            } else {
+                0
+            };
+            if let Some(x) = self.poser(catalogue, groupes, modele, place, Some(n), ordinal, p)
+                && let Some(f) = self.formations.get_mut(&n)
+            {
+                f.subordonnees.push(x);
             }
         }
         Some(n)
@@ -1029,34 +995,6 @@ mod tests {
     use beta1_common::geo::TileId;
 
     const CENTRE: Pos = Pos { tile: TileId { ix: 100, iy: 6800 }, local: [0.0, 0.0] };
-
-    #[test]
-    fn dispositif_face_au_nord() {
-        // Trois sections au nord : un rang, de l'ouest à l'est ; le commandement derrière.
-        let (pc, places) = dispositif(CENTRE, NORD, 100.0, 3);
-        let v: Vec<[f32; 2]> = places.iter().map(|&p| CENTRE.vector_to(p)).collect();
-        for (a, b) in v.iter().zip([[-100.0, 0.0], [0.0, 0.0], [100.0, 0.0]]) {
-            assert!((a[0] - b[0]).abs() < 1e-3 && (a[1] - b[1]).abs() < 1e-3, "{v:?}");
-        }
-        let pc = CENTRE.vector_to(pc);
-        assert!(pc[0].abs() < 1e-3 && (pc[1] + 50.0).abs() < 1e-3, "{pc:?}");
-        // Cinq : trois devant, deux derrière, centrés.
-        let (_, places) = dispositif(CENTRE, NORD, 10.0, 5);
-        let v: Vec<[f32; 2]> = places.iter().map(|&p| CENTRE.vector_to(p)).collect();
-        assert!((v[3][0] + 5.0).abs() < 1e-3 && (v[3][1] + 10.0).abs() < 1e-3, "{v:?}");
-        assert!((v[4][0] - 5.0).abs() < 1e-3, "{v:?}");
-        // Sans subordonnées : le commandement au centre.
-        assert_eq!(dispositif(CENTRE, 0, 10.0, 0), (CENTRE, vec![]));
-    }
-
-    #[test]
-    fn dispositif_tourne_avec_le_cap() {
-        // Face à l'est : la droite est au sud, le recul à l'ouest.
-        let (pc, places) = dispositif(CENTRE, 0, 100.0, 2);
-        let v: Vec<[f32; 2]> = places.iter().map(|&p| CENTRE.vector_to(p)).collect();
-        assert!(v[0][1] > 49.0 && v[1][1] < -49.0, "{v:?}");
-        assert!(CENTRE.vector_to(pc)[0] < -49.0);
-    }
 
     #[test]
     fn caps() {
