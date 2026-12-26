@@ -1,0 +1,5 @@
+[categorie_lieux]
+icone = "barrage"
+couleur = "#5a8cff"
+daltonisme = { couleur = "bleu-ciel", forme = "carre" }
+ecart = 16

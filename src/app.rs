@@ -41,6 +41,7 @@ use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Depart, TICKS_PER_SECOND};
+use beta1_common::surcharges::Retouches;
 
 use crate::aeronefs::{AeronefsPlugin, tiles_des_aeronefs};
 use crate::catalogue::{Catalogue, CataloguePlugin, Scenario};
@@ -55,6 +56,7 @@ use crate::meteo::MeteoPlugin;
 use crate::navires::{NaviresPlugin, tiles_des_navires};
 use crate::routes::RoutesPlugin;
 use crate::sauvegarde::reprise::{Reprise, ReprisePlugin};
+use crate::telemetrie::traces::TickFini;
 use crate::tiles::{Publication, ReglesTerrain, TilesPlugin};
 use crate::unites::{UnitesPlugin, tiles_des_groupes};
 use crate::vehicules::VehiculesPlugin;
@@ -366,6 +368,13 @@ fn regler_cadence(
     let ms = (maintenant - debut).as_secs_f32() * 1000.0;
     let cpu = temps_cpu();
     noter(&phases.finies, ms, entites.count_spawned(), horloge.map(|h| h.heure(tick.0)));
+    crate::telemetrie::traces::finir(&TickFini {
+        tick: tick.0,
+        cadence: cadence.pourcent(),
+        debut,
+        fin: maintenant,
+        phases: phases.finies.iter().map(|&(p, d, _)| (p, Duration::from_secs_f32(d.max(0.0) / 1000.0))).collect(),
+    });
     phases.trace = phases.trace.saturating_add(1);
     if ms > LONG && phases.trace >= ENTRE_TRACES {
         phases.trace = 0;
@@ -379,8 +388,9 @@ fn regler_cadence(
         let duree = maintenant - ouverture;
         let texte = bilan.texte(duree, cpu_ms(cpu_ouverture, cpu), cadence.pourcent(), entites.count_spawned());
         info!("{texte}");
-        #[cfg(feature = "profilage")]
-        info!("systèmes : {}", crate::profilage::bilan(bilan.ticks.iter().sum()));
+        if crate::profilage::allume() {
+            info!("systèmes : {}", crate::profilage::bilan(bilan.ticks.iter().sum()));
+        }
         *bilan = Bilan { debut: Some((maintenant, cpu)), ..default() };
     }
     if let Some(p) = cadence.compter(ms) {
@@ -450,6 +460,7 @@ impl Monde {
             format!("scénario « {scenario} » absent du catalogue (scénarios : {})", ids.join(", "))
         })?;
         let scenario = Some(s.clone());
+        let publication = publication.map(|p| retoucher(p, &catalogue, scenario.as_ref()));
         Ok(Monde { catalogue, publication, scenario, reprise: None })
     }
 
@@ -482,6 +493,18 @@ impl Monde {
         let iy = tiles.iter().map(|t| t.iy as i64).sum::<i64>() / n;
         Pos { tile: TileId { ix: ix as i32, iy: iy as i32 }, local: [0.0, 0.0] }
     }
+}
+
+/// La publication `p`, ses bâtiments retouchés par les mods et le scénario (B-02).
+fn retoucher(mut p: Arc<Publication>, catalogue: &Catalogue, scenario: Option<&Scenario>) -> Arc<Publication> {
+    let retouches = Retouches::new(catalogue.batiments_changes(scenario));
+    if !retouches.est_vide() {
+        info!("bâtiments retouchés dans {} tiles", retouches.iter().count());
+        for remarque in Arc::make_mut(&mut p).retoucher(retouches) {
+            warn!("bâtiments : {remarque}");
+        }
+    }
+    p
 }
 
 /// Monde sans données ni tile active : celui des tests d'un plugin seul.
@@ -628,6 +651,8 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
             crate::alertes::AlertesPlugin,
             crate::controle::ControlePlugin,
             crate::actions::ActionsPlugin,
+            crate::releve::RelevePlugin,
+            crate::suivi::SuiviPlugin,
         ),
     ));
     // Ajoutée la dernière : elle remplace ce que les autres ont posé d'après le scénario.

@@ -228,11 +228,11 @@ fn un_pont_du_genie_raccourcit_un_long_itineraire() {
     g.points =
         (0..g.edge_count()).flat_map(|e| [g.u[e], g.v[e]]).map(|n| g.nodes[n as usize].map(|v| v as i32)).collect();
     let c = base();
-    let mut terrain = Terrain::decoder(t, &commun::tile_fleuve(t, 20), None, None).unwrap();
+    let mut terrain = Terrain::decoder(t, &commun::tile_fleuve(t, 20), None, None, None).unwrap();
     terrain.garder_les_gues(c.eaux().unwrap().gue);
     // Celle du but aussi : on ne va qu'où l'on sait se poser.
     let la_bas = au(3400.0, 5.0);
-    let plaine = Terrain::decoder(la_bas.tile, &commun::tile_fleuve(la_bas.tile, 0), None, None).unwrap();
+    let plaine = Terrain::decoder(la_bas.tile, &commun::tile_fleuve(la_bas.tile, 0), None, None, None).unwrap();
     let mut d = Demande {
         grille: Grille::new([(t, Arc::new(terrain)), (la_bas.tile, Arc::new(plaine))].into()),
         reseau: Some(Arc::new(Reseau::construire(g, c.itineraires()))),

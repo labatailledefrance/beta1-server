@@ -157,7 +157,7 @@ fn detruire(
     let (mut tombees, restent): (Vec<_>, Vec<_>) = constructions.iter().partition(|(_, c)| tombe(c));
     tombees.sort_unstable_by_key(|(_, c)| c.numero);
     for &(e, c) in &tombees {
-        info!("construction {} détruite, niveau {}", c.numero, c.niveau);
+        info!(numero = c.numero, "construction détruite, niveau {}", c.niveau);
         detruites.0.push(Detruite { numero: c.numero, pos: c.pos, tick: tick.0 });
         commands.entity(e).despawn();
     }

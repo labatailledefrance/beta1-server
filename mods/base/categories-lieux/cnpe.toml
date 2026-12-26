@@ -1,0 +1,4 @@
+[categorie_lieux]
+icone = "cnpe"
+couleur = "#ffdc3c"
+daltonisme = { couleur = "jaune", forme = "triangle" }

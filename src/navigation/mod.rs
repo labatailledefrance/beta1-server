@@ -226,11 +226,11 @@ fn router(
                 restent.insert(n.numero, c);
                 continue;
             }
-            let points = c.calcul.resultat();
+            let points = crate::telemetrie::mesurer("route_maritime", || c.calcul.resultat());
             let vitesse = catalogue.navire(n.genre).map_or(0.0, |t| t.vitesse);
             let pas = points.map(|p| p.into_iter().map(|pos| Pas { pos, vitesse, revetu: false }).collect::<Vec<_>>());
             if pas.is_none() {
-                info!("navire {} : pas de route vers son but", n.numero);
+                info!(numero = n.numero, "navire : pas de route vers son but");
             }
             let version = trajet.version.wrapping_add(1);
             trajet.0 = Trajet { version, ..Trajet::nouveau(c.but, pas) };

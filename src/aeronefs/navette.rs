@@ -127,7 +127,7 @@ pub fn enchainer(
                 if au_depot {
                     r.etape = EtapeRotation::Chargement;
                     r.parti = false;
-                    info!("aéronef {} : au dépôt {}, il charge", a.numero, d.numero);
+                    info!(numero = a.numero, "aéronef : au dépôt {}, il charge", d.numero);
                 } else if !r.demande && (gare || en_l_air) {
                     r.demande = true;
                     **ordre = OrdreVol::Poser { but: d.pos };
@@ -151,7 +151,7 @@ pub fn enchainer(
                         r.etape = EtapeRotation::Largage;
                         r.parti = false;
                         **ordre = OrdreVol::Larguer { de: r.de, a: r.a, quoi: Largage::Fret };
-                        info!("aéronef {} : chargé, il part larguer", a.numero);
+                        info!(numero = a.numero, "aéronef : chargé, il part larguer");
                     }
                 }
             }
@@ -163,7 +163,7 @@ pub fn enchainer(
             (EtapeRotation::Largage, _) => {}
         }
         if let Some(pourquoi) = fin {
-            info!("aéronef {} : navette de largage finie, {pourquoi}", a.numero);
+            info!(numero = a.numero, "aéronef : navette de largage finie, {pourquoi}");
             navette.0 = None;
         } else if r != garde {
             navette.0 = Some(r);

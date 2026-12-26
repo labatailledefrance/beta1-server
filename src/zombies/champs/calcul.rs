@@ -1,0 +1,275 @@
+//! Calcul d'un champ de distance, sur plusieurs threads.
+//!
+//! Les buts sont rangés par blocs de [`BLOC`] tiles de côté. Chaque thread prend un bloc après l'autre et propage ses
+//! buts sur ses propres pages ; à la fin, la plus petite distance l'emporte. La plus courte distance d'une case à un
+//! but est unique : le champ est le même, au bit près, quels que soient le nombre de threads et l'ordre des blocs
+//! (A-12).
+//!
+//! Les tiles sont numérotées dans l'ordre et connaissent leurs voisines. Un tableau de la boîte qui les entoure serait
+//! immense : une tile de Bretagne et une de La Réunion sont à des milliers de tiles l'une de l'autre.
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use beta1_common::geo::TileId;
+use beta1_common::tile::sections::GRID;
+
+use super::{Champ, G, INF, PAS, PORTEE, UNITE, VOISINS};
+use crate::routes::grille::Grille;
+use crate::tiles::terrain::{P_ZOMBIE, Terrain};
+
+/// Côté d'un bloc de buts (tiles). Un champ déborde du sien de [`PORTEE`] : trop petit, les blocs refont le même travail.
+const BLOC: i32 = 4;
+/// Threads d'un calcul au plus : la moitié des cœurs du serveur de référence (F-02).
+const FILS: usize = 8;
+
+/// Distances d'un thread, une page par tile ; vide : aucune case atteinte.
+type Pages = Vec<Vec<u16>>;
+
+/// Une tile et le rang de ses voisines, sur 3 × 3 de l'ouest à l'est puis du sud au nord.
+struct Tile<'a> {
+    terrain: &'a Terrain,
+    voisines: [Option<usize>; 9],
+}
+
+/// Case : rang de sa tile, indice dans la tile.
+type Case = (usize, usize);
+
+/// Les tiles du calcul.
+struct Zone<'a> {
+    rangs: BTreeMap<TileId, usize>,
+    tiles: Vec<Tile<'a>>,
+}
+
+impl<'a> Zone<'a> {
+    fn new(grille: &'a Grille) -> Zone<'a> {
+        let rangs: BTreeMap<TileId, usize> = grille.terrains().keys().enumerate().map(|(s, &t)| (t, s)).collect();
+        let tile = |(t, terrain): (&TileId, &'a std::sync::Arc<Terrain>)| {
+            let voisine = |v: usize| TileId { ix: t.ix + v as i32 % 3 - 1, iy: t.iy + v as i32 / 3 - 1 };
+            Tile { terrain, voisines: std::array::from_fn(|v| rangs.get(&voisine(v)).copied()) }
+        };
+        let tiles = grille.terrains().iter().map(tile).collect();
+        Zone { rangs, tiles }
+    }
+
+    /// La case globale `c` ; aucune hors des tiles.
+    fn case(&self, c: [i32; 2]) -> Option<Case> {
+        let s = *self.rangs.get(&TileId { ix: c[0].div_euclid(G), iy: c[1].div_euclid(G) })?;
+        Some((s, (c[1].rem_euclid(G) * G + c[0].rem_euclid(G)) as usize))
+    }
+
+    /// La case à (`di`, `dj`) de `c`, un pas au plus.
+    fn a_cote(&self, (s, k): Case, di: i32, dj: i32) -> Option<Case> {
+        let (i, j) = ((k % GRID) as i32 + di, (k / GRID) as i32 + dj);
+        if (0..G).contains(&i) && (0..G).contains(&j) {
+            return Some((s, (j * G + i) as usize));
+        }
+        let v = (j.div_euclid(G) + 1) * 3 + i.div_euclid(G) + 1;
+        Some((self.tiles[s].voisines[v as usize]?, (j.rem_euclid(G) * G + i.rem_euclid(G)) as usize))
+    }
+
+    fn passe(&self, (s, k): Case) -> bool {
+        self.tiles[s].terrain.passage[k] & P_ZOMBIE != 0
+    }
+
+    /// Ce que coûte l'entrée sur une case, en plus du pas ; `None` : infranchissable.
+    fn surcout(&self, (s, k): Case) -> Option<u32> {
+        if self.passe((s, k)) {
+            return Some(0);
+        }
+        let f = self.tiles[s].terrain.fermees.get(&(k as u32)).filter(|f| f.naturel & P_ZOMBIE != 0)?;
+        Some(PAS * u32::from(f.obstacle.cout))
+    }
+
+    /// Propage les distances aux `sources` sur `pages`, qui en portent peut-être déjà d'autres (Dial : une file par
+    /// distance entière).
+    fn propager(&self, sources: &[Case], pages: &mut Pages) {
+        let lim = (PORTEE / UNITE) as u32;
+        let mut seaux: Vec<Vec<Case>> = vec![Vec::new(); lim as usize + 1];
+        for &c in sources {
+            if ecrire(pages, c, 0) {
+                seaux[0].push(c);
+            }
+        }
+        for d in 0..=lim {
+            for c in std::mem::take(&mut seaux[d as usize]) {
+                // Atteinte de plus près depuis qu'elle est en file.
+                if u32::from(pages[c.0][c.1]) != d {
+                    continue;
+                }
+                for &(di, dj, pas) in &VOISINS {
+                    let Some(n) = self.a_cote(c, di, dj) else { continue };
+                    // D'abord ce qui écarte le plus de cases : trop loin, ou déjà atteinte d'aussi près.
+                    let au_mieux = d + pas;
+                    if au_mieux > lim || pages[n.0].get(n.1).is_some_and(|&v| u32::from(v) <= au_mieux) {
+                        continue;
+                    }
+                    let Some(nd) = self.surcout(n).map(|plus| au_mieux + plus).filter(|&nd| nd <= lim) else {
+                        continue;
+                    };
+                    // Pas de diagonale qui coupe un coin.
+                    let ouvert = |di, dj| self.a_cote(c, di, dj).is_some_and(|c| self.passe(c));
+                    if di != 0 && dj != 0 && !(ouvert(di, 0) && ouvert(0, dj)) {
+                        continue;
+                    }
+                    if ecrire(pages, n, nd as u16) {
+                        seaux[nd as usize].push(n);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Écrit `d` sur la case si c'est mieux.
+fn ecrire(pages: &mut Pages, (s, k): Case, d: u16) -> bool {
+    let page = &mut pages[s];
+    if page.is_empty() {
+        *page = vec![INF; GRID * GRID];
+    }
+    let mieux = d < page[k];
+    if mieux {
+        page[k] = d;
+    }
+    mieux
+}
+
+/// Garde dans `pages` la plus petite distance de chaque case.
+fn fusionner(pages: &mut Pages, autres: Pages) {
+    for (p, a) in pages.iter_mut().zip(autres) {
+        if p.is_empty() {
+            *p = a;
+        } else {
+            p.iter_mut().zip(&a).for_each(|(v, &w)| *v = w.min(*v));
+        }
+    }
+}
+
+/// Champ des `sources` (cases globales de départ) sur les cases praticables par les zombies, jusqu'à [`PORTEE`].
+pub fn calculer(grille: &Grille, sources: &[[i32; 2]]) -> Champ {
+    calculer_avec(grille, sources, std::thread::available_parallelism().map_or(1, |n| n.get().min(FILS)))
+}
+
+/// Le même, sur `fils` threads au plus.
+fn calculer_avec(grille: &Grille, sources: &[[i32; 2]], fils: usize) -> Champ {
+    let zone = Zone::new(grille);
+    let mut blocs: BTreeMap<[i32; 2], Vec<Case>> = BTreeMap::new();
+    for &c in sources {
+        if let Some(case) = zone.case(c).filter(|&c| zone.passe(c)) {
+            blocs.entry(c.map(|x| x.div_euclid(BLOC * G))).or_default().push(case);
+        }
+    }
+    let blocs: Vec<Vec<Case>> = blocs.into_values().collect();
+    let suivant = AtomicUsize::new(0);
+    let travailler = || {
+        let mut pages: Pages = vec![Vec::new(); zone.tiles.len()];
+        while let Some(b) = blocs.get(suivant.fetch_add(1, Ordering::Relaxed)) {
+            zone.propager(b, &mut pages);
+        }
+        pages
+    };
+    let pages = std::thread::scope(|s| {
+        // Un thread qui ne démarre pas laisse ses blocs aux autres.
+        let aide = |_| std::thread::Builder::new().name("champ".into()).spawn_scoped(s, travailler).ok();
+        let aides: Vec<_> = (1..fils.min(blocs.len())).filter_map(aide).collect();
+        let mut pages = travailler();
+        for a in aides {
+            match a.join() {
+                Ok(autres) => fusionner(&mut pages, autres),
+                Err(e) => std::panic::resume_unwind(e),
+            }
+        }
+        pages
+    });
+    let atteintes = zone.rangs.keys().zip(pages).filter(|(_, p)| !p.is_empty());
+    Champ { pages: atteintes.map(|(&t, p)| (t, p.into())).collect() }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::tiles::terrain::{Obstacle, P_BATI, P_PIETON};
+
+    /// Tiles à cheval sur quatre blocs, et une de La Réunion.
+    const TILES: [TileId; 5] = [
+        TileId { ix: 147, iy: 6_839 },
+        TileId { ix: 148, iy: 6_839 },
+        TileId { ix: 147, iy: 6_840 },
+        TileId { ix: 148, iy: 6_840 },
+        TileId { ix: 6_480, iy: 7_670 },
+    ];
+
+    /// Des murs semés partout, dont un bâti que la foule peut franchir.
+    fn grille() -> Grille {
+        let terrain = |t: &TileId| {
+            let mut te = Terrain::mer(*t);
+            for (k, p) in te.passage.iter_mut().enumerate() {
+                let (i, j) = (k % GRID, k / GRID);
+                let mur = (i / 7 + 3 * (j / 11) + t.ix as usize).is_multiple_of(4) && (i % 7 == 0 || j % 11 == 0);
+                *p = if mur { P_BATI } else { P_PIETON | P_ZOMBIE };
+            }
+            let barricade: Vec<u32> = (0..GRID as u32).map(|j| j * GRID as u32 + 40).collect();
+            te.fermer(&barricade, Obstacle { vue: false, hauteur: 110, cout: 12, allure: 0, porte: false });
+            (*t, Arc::new(te))
+        };
+        Grille::new(TILES.iter().map(terrain).collect())
+    }
+
+    /// Dijkstra sans astuce, sur des cases globales.
+    fn reference(g: &Grille, sources: &[[i32; 2]]) -> BTreeMap<[i32; 2], u32> {
+        let passe = |c: [i32; 2]| g.passage(c) & P_ZOMBIE != 0;
+        let mut file: BinaryHeap<_> = sources.iter().filter(|&&c| passe(c)).map(|&c| Reverse((0, c))).collect();
+        let mut faites = BTreeMap::new();
+        while let Some(Reverse((d, c))) = file.pop() {
+            if faites.contains_key(&c) {
+                continue;
+            }
+            faites.insert(c, d);
+            for &(di, dj, pas) in &VOISINS {
+                let n = [c[0] + di, c[1] + dj];
+                let t = TileId { ix: n[0].div_euclid(G), iy: n[1].div_euclid(G) };
+                let Some(te) = g.terrains().get(&t) else { continue };
+                let k = (n[1].rem_euclid(G) * G + n[0].rem_euclid(G)) as u32;
+                let plus = match te.fermees.get(&k) {
+                    _ if passe(n) => 0,
+                    Some(f) if f.naturel & P_ZOMBIE != 0 => PAS * u32::from(f.obstacle.cout),
+                    _ => continue,
+                };
+                let coupe = di != 0 && dj != 0 && !(passe([n[0], c[1]]) && passe([c[0], n[1]]));
+                if d + pas + plus <= (PORTEE / UNITE) as u32 && !coupe {
+                    file.push(Reverse((d + pas + plus, n)));
+                }
+            }
+        }
+        faites
+    }
+
+    #[test]
+    fn le_champ_ne_depend_pas_du_nombre_de_threads() {
+        let g = grille();
+        let case = |t: TileId, i: i32, j: i32| [t.ix * G + i, t.iy * G + j];
+        let sources = [
+            case(TILES[0], 480, 490),
+            case(TILES[1], 30, 250),
+            case(TILES[2], 200, 20),
+            case(TILES[3], 5, 5),
+            case(TILES[4], 250, 250),
+        ];
+        let attendu = reference(&g, &sources);
+        for fils in [1, 2, 8] {
+            let champ = calculer_avec(&g, &sources, fils);
+            assert_eq!(champ.pages.len(), TILES.len(), "{fils} threads");
+            for (&t, page) in &champ.pages {
+                for (k, &v) in page.iter().enumerate() {
+                    let c = case(t, (k % GRID) as i32, (k / GRID) as i32);
+                    let d = attendu.get(&c).map_or(INF, |&d| d as u16);
+                    assert_eq!(v, d, "{fils} threads, case {c:?}");
+                }
+            }
+        }
+    }
+}

@@ -301,7 +301,7 @@ pub(super) fn emballer(
         };
         if fini {
             let quoi = if colis.is_some() { "emballés" } else { "déballés" };
-            info!("véhicule {} : {:.1} {quoi} au dépôt {depot}", u.numero, c.transfert.1);
+            info!(numero = u.numero, "véhicule : {:.1} {quoi} au dépôt {depot}", c.transfert.1);
             finies.write(EtapeFinie { unite: u.numero, depuis });
         }
     }
@@ -352,7 +352,7 @@ pub(super) fn transvaser(
                 vers.ajouter_parts(&catalogue, &recoit, r, pris);
             }
             None => {
-                info!("véhicule {} : cargaison passée, reste {:?}", fin.unite, c.tout());
+                info!(numero = fin.unite, "véhicule : cargaison passée, reste {:?}", c.tout());
                 finies.write(fin);
             }
         }

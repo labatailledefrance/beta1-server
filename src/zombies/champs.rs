@@ -12,8 +12,8 @@
 //! zombies **attirés** par un bruit, pour qu'un zombie attiré ne parte pas
 //! vers une proie qu'il n'a pas vue. Les buts sont regroupés par cases de
 //! [`REGROUPEMENT`] cases ; le champ s'arrête à [`PORTEE`]. Chaque champ est
-//! recalculé toutes les secondes dans un thread, et repris au tick
-//! `lancement + DELAI` (A-12) : le résultat ne dépend pas de la machine.
+//! recalculé toutes les secondes hors de la simulation ([`calcul`]), et repris
+//! au tick `lancement + DELAI` (A-12) : le résultat ne dépend pas de la machine.
 //!
 //! **Obstacles** (A-05) : une construction ne ferme pas le champ, elle le rend plus long de son coût
 //! de franchissement ([`crate::tiles::terrain::Obstacle::cout`]). La foule contourne quand le détour
@@ -24,6 +24,8 @@
 //! droit. Les champs couvrent les tiles actives, dont la couronne : les 3 × 3
 //! tiles autour de chaque unité sont actives, si bien qu'une proie est toujours à
 //! plus d'un kilomètre d'une tile inactive, au-delà de [`PORTEE`].
+
+pub mod calcul;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -36,10 +38,11 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::TICKS_PER_SECOND;
 use beta1_common::tile::sections::GRID;
 
+use self::calcul::calculer;
 use super::{Etat, Zombies};
 use crate::app::Tick;
 use crate::routes::grille::{Grille, case_globale, centre};
-use crate::tiles::terrain::{CASE, P_ZOMBIE, Terrain};
+use crate::tiles::terrain::{CASE, P_ZOMBIE};
 use crate::tiles::{TileActive, TilesActives};
 
 /// Distance infinie (case hors du champ ou infranchissable).
@@ -117,88 +120,6 @@ impl Champ {
         let n = (d[0] * d[0] + d[1] * d[1]).sqrt().max(1e-3);
         Some([d[0] / n, d[1] / n])
     }
-}
-
-/// Calcule le champ des `sources` (case globale de départ) sur les cases
-/// praticables par les zombies, jusqu'à [`PORTEE`] (Dial : une file par
-/// distance entière, chaque case sortie une fois, dans un ordre fixe).
-pub fn calculer(grille: &Grille, sources: &[[i32; 2]]) -> Champ {
-    let terrains = grille.terrains();
-    let (Some(x0), Some(x1)) = (terrains.keys().map(|t| t.ix).min(), terrains.keys().map(|t| t.ix).max()) else {
-        return Champ::default();
-    };
-    let (y0, y1) = (terrains.keys().map(|t| t.iy).min().unwrap_or(0), terrains.keys().map(|t| t.iy).max().unwrap_or(0));
-    // Tableau dense sur la boîte des tiles : des calculs d'indices, pas de recherche dans une table
-    // (sauf devant une case fermée : est-ce un obstacle ?).
-    let (l, h) = ((x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize);
-    let mut tiles: Vec<Option<&Terrain>> = vec![None; l * h];
-    for (t, te) in terrains {
-        tiles[(t.iy - y0) as usize * l + (t.ix - x0) as usize] = Some(te);
-    }
-    let mut pages: Vec<Vec<u16>> = vec![Vec::new(); l * h];
-    // (tile dans la boîte, case dans la tile) d'une case globale.
-    let ou = |c: [i32; 2]| -> Option<(usize, usize)> {
-        let (a, b) = (c[0].div_euclid(G) - x0, c[1].div_euclid(G) - y0);
-        (a >= 0 && b >= 0 && (a as usize) < l && (b as usize) < h)
-            .then(|| (b as usize * l + a as usize, (c[1].rem_euclid(G) * G + c[0].rem_euclid(G)) as usize))
-    };
-    let passe = |c: [i32; 2]| ou(c).is_some_and(|(s, k)| tiles[s].is_some_and(|t| t.passage[k] & P_ZOMBIE != 0));
-    // Ce que coûte l'entrée sur une case, en plus du pas ; `None` : infranchissable.
-    let surcout = |c: [i32; 2]| -> Option<u32> {
-        let (s, k) = ou(c)?;
-        let t = tiles[s]?;
-        if t.passage[k] & P_ZOMBIE != 0 {
-            return Some(0);
-        }
-        let f = t.fermees.get(&(k as u32)).filter(|f| f.naturel & P_ZOMBIE != 0)?;
-        Some(PAS * u32::from(f.obstacle.cout))
-    };
-    let lim = (PORTEE / UNITE) as u32;
-    let mut seaux: Vec<Vec<[i32; 2]>> = vec![Vec::new(); lim as usize + 15];
-    let ecrire = |pages: &mut Vec<Vec<u16>>, c: [i32; 2], d: u16| -> bool {
-        let Some((s, k)) = ou(c) else { return false };
-        if pages[s].is_empty() {
-            pages[s] = vec![INF; GRID * GRID];
-        }
-        if d < pages[s][k] {
-            pages[s][k] = d;
-            return true;
-        }
-        false
-    };
-    for &c in sources {
-        if passe(c) && ecrire(&mut pages, c, 0) {
-            seaux[0].push(c);
-        }
-    }
-    for d in 0..=lim as usize {
-        let seau = std::mem::take(&mut seaux[d]);
-        for c in seau {
-            let Some((s, k)) = ou(c) else { continue };
-            if pages[s][k] as usize != d {
-                continue;
-            }
-            for &(di, dj, cout) in &VOISINS {
-                let n = [c[0] + di, c[1] + dj];
-                let Some(plus) = surcout(n) else { continue };
-                let nd = d as u32 + cout + plus;
-                if nd > lim || (di != 0 && dj != 0 && (!passe([n[0], c[1]]) || !passe([c[0], n[1]]))) {
-                    continue;
-                }
-                if ecrire(&mut pages, n, nd as u16) {
-                    seaux[nd as usize].push(n);
-                }
-            }
-        }
-    }
-    let mut champ = Champ::default();
-    for (s, p) in pages.into_iter().enumerate() {
-        if !p.is_empty() {
-            let t = TileId { ix: x0 + (s % l) as i32, iy: y0 + (s / l) as i32 };
-            champ.pages.insert(t, Arc::new(p));
-        }
-    }
-    champ
 }
 
 /// Champ lancé, repris à son tick.
@@ -302,7 +223,7 @@ pub fn mettre_a_jour(
             && let Some(c) = champs.en_cours[k].take()
         {
             // Un calcul perdu (thread paniqué) laisse un champ vide : les zombies vont droit.
-            let champ = Arc::new(c.recu.recv().unwrap_or_default());
+            let champ = Arc::new(crate::telemetrie::mesurer("champ", || c.recu.recv()).unwrap_or_default());
             champs.sources[k] = c.sources;
             if k == 0 {
                 champs.chasse = champ;
@@ -346,7 +267,7 @@ pub fn mettre_a_jour(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tiles::terrain::{Obstacle, P_BATI, P_PIETON};
+    use crate::tiles::terrain::{Obstacle, P_BATI, P_PIETON, Terrain};
 
     const T: TileId = TileId { ix: 146, iy: 6837 };
 

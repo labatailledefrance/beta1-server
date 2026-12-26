@@ -99,7 +99,11 @@ pub(super) fn chercher(
                     Some(tache) => crate::telemetrie::attendre("ecopage", tache),
                     None => plan_d_eau(donnees.0.as_deref(), &fr, e),
                 };
-                info!("avion {} : {}", a.numero, if plan.is_some() { "plan d'eau trouvé" } else { "aucun plan d'eau" });
+                info!(
+                    numero = a.numero,
+                    "avion : {}",
+                    if plan.is_some() { "plan d'eau trouvé" } else { "aucun plan d'eau" }
+                );
                 plan.map_or(Plein::Rien, Plein::Plan)
             }
             _ => continue,

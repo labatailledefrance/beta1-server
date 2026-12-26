@@ -7,7 +7,6 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{IdRessource, Scenario};
 use beta1_common::geo::Pos;
-use beta1_common::lieux::CATEGORIES;
 
 use super::{Depot, ProchainDepot, StocksDeLieu, VIDE};
 use crate::catalogue::Catalogue;
@@ -21,7 +20,7 @@ const MAIRIES: &str = "mairies";
 /// catégorie. Un dépôt posé à portée d'une mairie en est le stock
 /// (la FOB d'Ouessant) : il s'ouvre et se ferme avec elle.
 pub(super) fn au_depart(scenario: &Scenario, lieux: &Lieux) -> Vec<Depot> {
-    let mairies = scenario.stocks_lieux.iter().find(|x| nom(x.categorie) == MAIRIES);
+    let mairies = scenario.stocks_lieux.iter().find(|x| lieux.categorie(x.categorie) == MAIRIES);
     let mairie_de = |p: Pos| {
         let rayon = mairies?.rayon;
         let a_portee = lieux.de(MAIRIES).map(|(k, m)| (p.distance(m), k)).filter(|&(d, _)| d <= rayon);
@@ -38,26 +37,21 @@ pub(super) fn au_depart(scenario: &Scenario, lieux: &Lieux) -> Vec<Depot> {
     let a_part: Vec<usize> = scenario.stocks_lieux.iter().filter_map(|x| x.genre.map(usize::from)).collect();
     for x in &scenario.stocks_lieux {
         let avant = depots.len();
-        let mairie = nom(x.categorie) == MAIRIES;
+        let mairie = lieux.categorie(x.categorie) == MAIRIES;
         let dote = |k: u32| match (x.genre, lieux.indice_du_genre(k)) {
             (Some(voulu), genre) => genre == Some(usize::from(voulu)),
             (None, genre) => !genre.is_some_and(|g| a_part.contains(&g)),
         };
-        for (k, pos) in lieux.de(nom(x.categorie)).filter(|&(k, _)| dote(k)) {
+        for (k, pos) in lieux.de(lieux.categorie(x.categorie)).filter(|&(k, _)| dote(k)) {
             let mut d = Depot::fixe(depots.len() as u32, pos, x.rayon, x.stocks.clone());
             for (r, q) in des_mairies.remove(&k).unwrap_or_default() {
                 d.ajouter(r, q);
             }
             depots.push(Depot { mairie, lieu: Some(k), libre: !mairie && lieux.exigee(k) == 0, ..d });
         }
-        info!("stocks partiels : {} dépôts « {} »", depots.len() - avant, nom(x.categorie));
+        info!("stocks partiels : {} dépôts « {} »", depots.len() - avant, lieux.categorie(x.categorie));
     }
     depots
-}
-
-/// Nom d'une catégorie de lieux.
-fn nom(categorie: u8) -> &'static str {
-    CATEGORIES[usize::from(categorie)]
 }
 
 /// Range les stocks laissés dans un lieu : à son dépôt, sinon dans un nouveau, qui sert dans toute son emprise

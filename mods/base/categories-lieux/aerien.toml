@@ -1,0 +1,5 @@
+[categorie_lieux]
+icone = "base-aerienne"
+couleur = "#c8c8e6"
+daltonisme = { couleur = "blanc", forme = "plus" }
+ecart = 32

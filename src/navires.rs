@@ -421,15 +421,15 @@ fn deployer(
         match porteur {
             Some(p) => {
                 e.insert(Embarquee(p));
-                info!("navire {numero} ({}) à bord du navire {p}", t.id);
+                info!(numero, "navire ({}) à bord du navire {p}", t.id);
             }
             None => {
                 // Un scénario mal écrit se voit au démarrage, pas au premier ordre.
                 if !carte.0.sur(n.position, crate::navigation::Gabarit::de(t)) {
-                    warn!("navire {numero} ({}) : posé hors d'une eau sûre à toute heure de la marée", t.id);
+                    warn!(numero, "navire ({}) : posé hors d'une eau sûre à toute heure de la marée", t.id);
                 }
                 e.insert(Nage::a_l_arret(n.position, cap_radians(n.cap)));
-                info!("navire {numero} ({}) à flot en ({}, {})", t.id, n.position.tile.ix, n.position.tile.iy);
+                info!(numero, "navire ({}) à flot en ({}, {})", t.id, n.position.tile.ix, n.position.tile.iy);
             }
         }
     }
@@ -905,7 +905,7 @@ fn debarquer(
             let recul = t.longueur / 2.0 + DERRIERE;
             let pos = nage.pos.offset([-dir[0] * recul - dir[1] * lateral, -dir[1] * recul + dir[0] * lateral]);
             commands.entity(e).remove::<Embarquee>().insert(Nage::a_l_arret(pos, nage.cap));
-            info!("navire {} mis à l'eau par le navire {}", x.numero, n.numero);
+            info!(numero = x.numero, "navire mis à l'eau par le navire {}", n.numero);
         }
         // Unités à bord : débarquées devant l'étrave d'une embarcation échouée seulement.
         if !(t.embarcation && nage.echoue) {
@@ -922,7 +922,7 @@ fn debarquer(
             sortie.write(Debarque { unite, pos });
             a_terre.write(MiseATerre { unite });
         }
-        info!("navire {} : {} unités débarquées sur {}", n.numero, places.len(), unites.len());
+        info!(numero = n.numero, "navire : {} unités débarquées sur {}", places.len(), unites.len());
     }
 }
 

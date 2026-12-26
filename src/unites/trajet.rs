@@ -234,7 +234,7 @@ pub fn planifier(
             && let Some(c) = en_cours.remove(&u.numero)
         {
             let avant = debut.elapsed();
-            let it = c.calcul.resultat();
+            let it = crate::telemetrie::mesurer("itineraire", || c.calcul.resultat());
             attendu += debut.elapsed() - avant;
             attendus += 1;
             // Calculé avant une coupure qui le rend faux : il est refait tout de suite (B-05). Sur

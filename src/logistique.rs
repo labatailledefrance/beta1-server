@@ -741,7 +741,11 @@ fn manutentionner(
                 // Rien chargé et rien à bord pour le groupe : il attend au dépôt qu'il y en ait.
                 let rien = c.transfert.1 <= VIDE && voulu.keys().all(|&r| c.disponible(r) <= VIDE);
                 if !rien {
-                    info!("véhicule {} : chargé au dépôt {depot} pour le groupe {groupe} : {:?}", u.numero, c.tout());
+                    info!(
+                        numero = u.numero,
+                        "véhicule : chargé au dépôt {depot} pour le groupe {groupe} : {:?}",
+                        c.tout()
+                    );
                     ctx.finies.push(fin);
                 }
                 continue;
@@ -878,7 +882,7 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
             // attend au dépôt d'avoir quelque chose à porter.
             let attend = navette && c.transfert.1 <= VIDE && place > VIDE;
             if !attend && (sans_emploi > 0.0 || voulu - pris.total() <= VIDE) {
-                info!("{quoi} {numero} : {:.1} chargés au dépôt {depot}", c.transfert.1);
+                info!(numero, "{quoi} : {:.1} chargés au dépôt {depot}", c.transfert.1);
                 ctx.finies.push(fin);
             }
         }
@@ -914,7 +918,7 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
                 }
             }
             if c.quantite(ressource) <= VIDE && conteneurs::a_poser(c, ressource).is_none() {
-                info!("{quoi} {numero} : {:.1} déchargés", c.transfert.1);
+                info!(numero, "{quoi} : {:.1} déchargés", c.transfert.1);
                 ctx.finies.push(fin);
             }
         }
@@ -943,7 +947,7 @@ fn deposer(
     }
     let n = ctx.prochain.0;
     ctx.prochain.0 += 1;
-    info!("dépôt au sol {n} posé par le {quoi} {numero}");
+    info!(numero, "{quoi} : dépôt au sol {n} posé");
     let mut d = Depot::au_sol(n, pos, Vec::new());
     poser(&mut d);
     ctx.nouveaux.push(d);
@@ -1010,7 +1014,7 @@ fn ouvrir_depots(
     for (construction, pos, rayon, traites) in nouveaux {
         let numero = prochain.0;
         prochain.0 += 1;
-        info!("construction {construction} : dépôt {numero} ouvert");
+        info!(numero = construction, "construction : dépôt {numero} ouvert");
         let construction = Some(construction);
         commands.spawn(Depot { construction, traites, ..Depot::fixe(numero, pos, rayon, Vec::new()) });
     }
@@ -1045,7 +1049,7 @@ fn ouvrir_soutes(
     for (navire, pos, rayon, stocks) in nouvelles {
         let numero = prochain.0;
         prochain.0 += 1;
-        info!("navire {navire} : soute d'aviation, dépôt {numero}");
+        info!(numero = navire, "navire : soute d'aviation, dépôt {numero}");
         commands.spawn(Depot { navire: Some(navire), ..Depot::fixe(numero, pos, rayon, stocks) });
     }
 }

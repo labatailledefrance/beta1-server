@@ -264,6 +264,19 @@
       ]
     },
     {
+      "description": "Catégorie de lieux : son symbole sur la carte, et ce qu'on en montre (C-02). De l'affichage ; une catégorie que la\nchaîne ne connaît pas s'ajoute aux siennes.",
+      "type": "object",
+      "properties": {
+        "categorie_lieux": {
+          "$ref": "#/$defs/CategorieLieux"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "categorie_lieux"
+      ]
+    },
+    {
       "description": "Recette de la production : ce qu'une usine ou une raffinerie consomme et rend (A-09).",
       "type": "object",
       "properties": {
@@ -417,6 +430,19 @@
       "additionalProperties": false,
       "required": [
         "surcharge_maree"
+      ]
+    },
+    {
+      "description": "Bâtiments que le mod supprime, ajoute ou endommage dans tous les scénarios (B-02) : ses monuments.",
+      "type": "object",
+      "properties": {
+        "surcharge_batiments": {
+          "$ref": "#/$defs/Batiments"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "surcharge_batiments"
       ]
     },
     {
@@ -1421,6 +1447,241 @@
         "teinte"
       ]
     },
+    "BatimentAjoute": {
+      "description": "Un bâtiment que la BD TOPO n'a pas : une emprise de `longueur` sur `largeur`, ou un `contour`.",
+      "type": "object",
+      "properties": {
+        "cap": {
+          "description": "Cap de sa façade : en degrés depuis le nord géographique, sens horaire.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 360.0,
+          "minimum": 0.0
+        },
+        "contour": {
+          "description": "Contour, à la place de `longueur` et `largeur` : ses sommets, en m depuis le centre, [à droite du cap,\ndevant].",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "maxItems": 2,
+            "minItems": 2
+          },
+          "maxItems": 64
+        },
+        "degats": {
+          "description": "Part de sa barre de vie déjà perdue, de 0 à 1 (effondré).",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "etages": {
+          "description": "Étages.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 1,
+          "maximum": 100,
+          "minimum": 1
+        },
+        "hauteur": {
+          "description": "Hauteur des murs (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 300.0,
+          "minimum": 1.0
+        },
+        "largeur": {
+          "description": "Largeur (m), en travers du cap ; avec `longueur`.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null,
+          "maximum": 400.0,
+          "minimum": 1.0
+        },
+        "latitude": {
+          "description": "Latitude de son centre (WGS84, degrés).",
+          "type": "number",
+          "format": "double",
+          "maximum": 90.0,
+          "minimum": -90.0
+        },
+        "leger": {
+          "description": "Construction légère (abri, hangar ouvert) : on n'y entre pas.",
+          "type": "boolean",
+          "default": false
+        },
+        "logements": {
+          "description": "Logements.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "longitude": {
+          "description": "Longitude de son centre (WGS84, degrés).",
+          "type": "number",
+          "format": "double",
+          "maximum": 180.0,
+          "minimum": -180.0
+        },
+        "longueur": {
+          "description": "Longueur (m), dans le sens du cap ; avec `largeur`.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null,
+          "maximum": 400.0,
+          "minimum": 1.0
+        },
+        "nature": {
+          "description": "Nature, au sens de la BD TOPO (« Indifférenciée », « Eglise », « Fort, blockhaus, casemate »…).",
+          "type": "string",
+          "default": "Indifférenciée"
+        },
+        "porte": {
+          "description": "Côté de la porte : celui qui part de ce sommet du contour (0 : le premier) ; sans contour, 0 est la façade,\npuis viennent la gauche, l'arrière et la droite.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 0,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "toit": {
+          "description": "Hauteur du toit (m) ; 0 : toit plat.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 100.0,
+          "minimum": 0.0
+        },
+        "usage": {
+          "description": "Usage, au sens de la BD TOPO (« Résidentiel », « Industriel », « Indifférencié »…).",
+          "type": "string",
+          "default": "Indifférencié"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "latitude",
+        "longitude",
+        "hauteur"
+      ]
+    },
+    "BatimentDesigne": {
+      "description": "Un bâtiment de la BD TOPO.",
+      "type": "object",
+      "properties": {
+        "batiment": {
+          "description": "Les chiffres de son identifiant dans la BD TOPO (`cleabs`).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "x": {
+          "description": "Abscisse du bâtiment dans la projection de la zone (m vers l'est) : elle dit sa tile.",
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "description": "Ordonnée du bâtiment (m vers le nord).",
+          "type": "number",
+          "format": "double"
+        },
+        "zone": {
+          "description": "Zone de projection.",
+          "$ref": "#/$defs/ZoneProjection"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "zone",
+        "x",
+        "y",
+        "batiment"
+      ]
+    },
+    "BatimentEndommage": {
+      "description": "Un bâtiment de la BD TOPO, endommagé au départ.",
+      "type": "object",
+      "properties": {
+        "batiment": {
+          "description": "Les chiffres de son identifiant dans la BD TOPO (`cleabs`).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "degats": {
+          "description": "Part de sa barre de vie déjà perdue, jusqu'à 1 : vitres soufflées dès un quart, toit arraché à la moitié,\neffondré à 1.",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.01
+        },
+        "x": {
+          "description": "Abscisse du bâtiment dans la projection de la zone (m vers l'est) : elle dit sa tile.",
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "description": "Ordonnée du bâtiment (m vers le nord).",
+          "type": "number",
+          "format": "double"
+        },
+        "zone": {
+          "description": "Zone de projection.",
+          "$ref": "#/$defs/ZoneProjection"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "zone",
+        "x",
+        "y",
+        "batiment",
+        "degats"
+      ]
+    },
+    "Batiments": {
+      "description": "Ce qui change aux bâtiments. Dans un objet, pour tous les scénarios (les monuments) ; dans un scénario, pour lui\nseul (ses bâtiments, les dégâts de départ).",
+      "type": "object",
+      "properties": {
+        "ajoutes": {
+          "description": "Bâtiments ajoutés.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BatimentAjoute"
+          }
+        },
+        "endommages": {
+          "description": "Bâtiments endommagés au départ.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BatimentEndommage"
+          }
+        },
+        "supprimes": {
+          "description": "Bâtiments supprimés.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BatimentDesigne"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "Blindage": {
       "description": "Catégorie de blindage d'un véhicule (G-05) : non blindé, blindé léger, blindé lourd. Ordres de\ngrandeur de Glasstone et Dolan (1977, chapitre V), à vérifier ; à régler en tests de jeu (D-06).",
       "type": "object",
@@ -1612,6 +1873,48 @@
           "type": "string",
           "const": "soutien"
         }
+      ]
+    },
+    "CategorieLieux": {
+      "description": "Catégorie de lieux : ce que le joueur en voit sur la carte. Son nom est le texte `categorie_lieux-<identifiant>`.",
+      "type": "object",
+      "properties": {
+        "couleur": {
+          "description": "Couleur de son symbole (`#rrggbb`).",
+          "type": "string"
+        },
+        "daltonisme": {
+          "description": "Son symbole pour daltoniens : deux catégories n'ont pas le même.",
+          "$ref": "#/$defs/Symbole"
+        },
+        "ecart": {
+          "description": "Pixels entre un de ses lieux et tout autre plus important : de loin, on ne voit que les grands. 0 : ils se\nmontrent tous.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 0,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "icone": {
+          "description": "Icône : `icones/lieux/<icone>.png` de beta1-assets.",
+          "type": "string"
+        },
+        "nommee": {
+          "description": "Le nom de ses lieux est écrit sur la carte.",
+          "type": "boolean",
+          "default": false
+        },
+        "visible": {
+          "description": "Montrée tant que le joueur n'en décide pas autrement.",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "icone",
+        "couleur",
+        "daltonisme"
       ]
     },
     "Charge": {
@@ -4472,7 +4775,7 @@
           ]
         },
         "categorie": {
-          "description": "Catégorie de ses lieux (nom de `beta1_common::lieux::CATEGORIES` : `ports`, `aerien`…).",
+          "description": "Catégorie de ses lieux : `ports`, `aerien`… ou celle d'un objet `categorie_lieux`.",
           "type": "string"
         },
         "emploi": {
@@ -4581,6 +4884,44 @@
         "categorie",
         "rayon",
         "garnison"
+      ]
+    },
+    "LieuPose": {
+      "description": "Lieu ajouté à ceux de la carte : il sert comme eux, si un objet `lieu` en fait un type.",
+      "type": "object",
+      "properties": {
+        "categorie": {
+          "description": "Catégorie : une de la chaîne (`ports`, `gares`…), sauf `fob` et `survivants`, qui ont leur liste ; ou celle d'un\nobjet `categorie_lieux`.",
+          "type": "string"
+        },
+        "nom": {
+          "description": "Nom affiché : un nom propre. Un morceau de ce nom peut lui donner son type.",
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1
+        },
+        "x": {
+          "description": "Abscisse dans la projection de la zone (m vers l'est).",
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "description": "Ordonnée dans la projection de la zone (m vers le nord).",
+          "type": "number",
+          "format": "double"
+        },
+        "zone": {
+          "description": "Zone de projection.",
+          "$ref": "#/$defs/ZoneProjection"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "categorie",
+        "zone",
+        "x",
+        "y",
+        "nom"
       ]
     },
     "LogementBati": {
@@ -7648,6 +7989,10 @@
             "$ref": "#/$defs/AeronefPose"
           }
         },
+        "batiments": {
+          "description": "Ce qu'il change aux bâtiments (B-02) : ceux qu'il pose, ceux qu'il retire, les dégâts de départ.",
+          "$ref": "#/$defs/Batiments"
+        },
         "constructions": {
           "description": "Constructions déjà bâties au départ (G-06), sans coût ni chantier, dans l'ordre :\nun élément empilé vient après celui du dessous.",
           "type": "array",
@@ -7694,6 +8039,13 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/Groupe"
+          }
+        },
+        "lieux": {
+          "description": "Lieux qu'il ajoute à ceux de la carte (C-02), d'une catégorie de la chaîne ou d'un mod.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LieuPose"
           }
         },
         "navires": {
@@ -7971,7 +8323,7 @@
       "type": "object",
       "properties": {
         "categorie": {
-          "description": "Catégorie de lieux (nom de `beta1_common::lieux::CATEGORIES` : `militaire`, `raffineries`,\n`hopitaux`…), une fois par scénario et par `lieu`.",
+          "description": "Catégorie de lieux (`militaire`, `raffineries`, `hopitaux`… ou celle d'un mod), une fois par scénario et par\n`lieu`.",
           "type": "string"
         },
         "lieu": {
@@ -8157,6 +8509,25 @@
         "pas",
         "diametres",
         "teinte"
+      ]
+    },
+    "Symbole": {
+      "description": "Symbole pour daltoniens : la forme s'ajoute à la couleur, qui ne suffit jamais (WCAG 1.4.1).",
+      "type": "object",
+      "properties": {
+        "couleur": {
+          "description": "Couleur de la palette d'Okabe et Ito : `blanc`, `orange`, `bleu-ciel`, `vert-bleu`, `jaune`, `bleu`, `vermillon` ou\n`pourpre`.",
+          "type": "string"
+        },
+        "forme": {
+          "description": "Forme : `rond`, `carre`, `triangle`, `losange`, `plus`, `sautoir` ou `hexagone`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "couleur",
+        "forme"
       ]
     },
     "TerrassementConstruction": {

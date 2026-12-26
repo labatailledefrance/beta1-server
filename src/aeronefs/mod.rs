@@ -599,7 +599,7 @@ fn deployer(
             if avion {
                 e.insert(Avion { porte_avions: Some(n), ..Avion::hors_piste(pos) });
             }
-            info!("aéronef {numero} ({}) posé sur le pont du navire {n}", t.id);
+            info!(numero, "aéronef ({}) posé sur le pont du navire {n}", t.id);
             continue;
         }
         // Ses emplacements pas encore posés : il attend, et les avions suivants avec lui.
@@ -672,7 +672,7 @@ fn deployer(
         if avion {
             e.insert(sur.map_or_else(|| Avion::hors_piste(pos), |x| Avion::sur(x.numero, pos, x.piste)));
         }
-        info!("aéronef {numero} ({}) posé en ({}, {})", t.id, pos.tile.ix, pos.tile.iy);
+        info!(numero, "aéronef ({}) posé en ({}, {})", t.id, pos.tile.ix, pos.tile.iy);
     }
     attente.0 = restants;
 }
@@ -824,7 +824,7 @@ fn autoriser_frappes(
 ) {
     for f in lues.read() {
         let Some((a, mut o, mut m, mut n)) = aeronefs.iter_mut().find(|(a, ..)| a.numero == f.avion) else { continue };
-        info!("avion {} : frappe nucléaire acquise", a.numero);
+        info!(numero = a.numero, "avion : frappe nucléaire acquise");
         m.0 = None;
         n.0 = None;
         *o = OrdreVol::Frapper { de: f.cible, a: f.cible };
@@ -942,7 +942,7 @@ fn aller_se_poser(
                 v.vitesse = vers(v.pos, c, allure);
             }
             None => {
-                info!("aéronef {} : aucune case où se poser", a.numero);
+                info!(numero = a.numero, "aéronef : aucune case où se poser");
                 *o = treuil::a_defaut(t, but, terrain);
             }
         }
@@ -1015,12 +1015,12 @@ fn decider(
         if let OrdreVol::Apponter { navire } = o
             && !ponts.contains_key(&navire)
         {
-            info!("aéronef {} : plus de pont où se poser", a.numero);
+            info!(numero = a.numero, "aéronef : plus de pont où se poser");
             o = OrdreVol::Tenir;
             place = None;
         }
         if reservoir.0 <= 0.0 && v.en_l_air() {
-            info!("aéronef {} : panne sèche", a.numero);
+            info!(numero = a.numero, "aéronef : panne sèche");
             v.phase = PhaseVol::Panne;
             v.poser = None;
             if let Some(p) = place.take() {
@@ -1212,12 +1212,7 @@ fn voler(
             PhaseVol::Descente if pont(sur_pont).is_some_and(|h| v.hauteur <= h) => {
                 v.phase = PhaseVol::Pose;
                 **ordre = OrdreVol::Tenir;
-                info!(
-                    "aéronef {} posé sur le navire {} au tick {}",
-                    a.numero,
-                    sur_pont.0.map_or(0, |p| p.navire),
-                    tick.0
-                );
+                info!(numero = a.numero, "aéronef posé sur le navire {}", sur_pont.0.map_or(0, |p| p.navire));
             }
             PhaseVol::Descente if v.hauteur <= 0.0 => {
                 if let Some((c, _)) = v.poser {
@@ -1226,7 +1221,7 @@ fn voler(
                 v.phase = PhaseVol::Pose;
                 v.poser = None;
                 **ordre = OrdreVol::Tenir;
-                info!("aéronef {} posé en ({}, {}) au tick {}", a.numero, v.pos.tile.ix, v.pos.tile.iy, tick.0);
+                info!(numero = a.numero, "aéronef posé en ({}, {})", v.pos.tile.ix, v.pos.tile.iy);
             }
             PhaseVol::Panne if v.hauteur <= 0.0 => {
                 let terrain = actives.0.get(&v.pos.tile).and_then(|&x| tiles.get(x).ok()).map(|x| x.terrain.clone());
@@ -1240,11 +1235,11 @@ fn voler(
                     (Some(_), None) => true,
                 };
                 if dans_l_eau {
-                    info!("aéronef {} perdu en mer, {} à bord", a.numero, soute.nombre());
+                    info!(numero = a.numero, "aéronef perdu en mer, {} à bord", soute.nombre());
                     perdues.write_batch(soute.tous().map(|unite| Perdue { unite }));
                     commands.entity(*e).despawn();
                 } else {
-                    info!("aéronef {} posé en panne sèche", a.numero);
+                    info!(numero = a.numero, "aéronef posé en panne sèche");
                     v.phase = PhaseVol::Pose;
                     **ordre = OrdreVol::Tenir;
                 }
@@ -1338,7 +1333,7 @@ fn changer_chargement(
     for (a, v, e) in &mut liste {
         if e.nombre == 0 && e.reste <= 0.0 {
             e.chargement = e.voulu;
-            info!("aéronef {} : chargement {} choisi", a.numero, e.voulu);
+            info!(numero = a.numero, "aéronef : chargement {} choisi", e.voulu);
             continue;
         }
         let Some((b, _)) = catalogue.aeronef(a.genre).and_then(|t| t.emport(e.chargement)) else {

@@ -9,7 +9,6 @@ use beta1_common::catalogue::{
     Groupes as GroupesCompiles, IdMetier, IdRecette, IdRegiment, IdRessource, IdUnite,
     Redemarrage as RedemarrageCompile, TypeLieu,
 };
-use beta1_common::lieux::CATEGORIES;
 
 use super::{Arrivages, AtelierBati, Emploi, borne};
 
@@ -21,7 +20,7 @@ const GARES: &str = "gares";
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Lieu {
-    /// Catégorie de ses lieux (nom de `beta1_common::lieux::CATEGORIES` : `ports`, `aerien`…).
+    /// Catégorie de ses lieux : `ports`, `aerien`… ou celle d'un objet `categorie_lieux`.
     pub categorie: String,
     /// Morceaux de nom, en minuscules, qui reconnaissent ses lieux : l'un d'eux suffit. Absent : tous les lieux
     /// de la catégorie qu'aucun autre type ne reconnaît. De plusieurs types, celui de la plus forte garnison,
@@ -132,8 +131,10 @@ pub struct Groupes {
     pub par_heure: f64,
 }
 
-/// Renvois d'un type de lieu, résolus : les unités, les régiments et les recettes triés, les ressources.
+/// Renvois d'un type de lieu, résolus : sa catégorie, les unités, les régiments et les recettes triés, les ressources.
 pub struct Renvois {
+    /// Code de sa catégorie.
+    pub categorie: u8,
     /// Unités qui comptent dans sa garnison.
     pub unites: Vec<IdUnite>,
     /// Régiments seuls à le tenir.
@@ -155,9 +156,6 @@ impl Lieu {
         borne("rayon", self.rayon, 10.0, 5000.0, erreurs);
         if !(1..=1000).contains(&self.garnison) {
             erreurs.push(format!("garnison = {} hors des bornes [1, 1000]", self.garnison));
-        }
-        if self.indice().is_none() {
-            erreurs.push(format!("categorie « {} » inconnue, une parmi {CATEGORIES:?}", self.categorie));
         }
         for n in self.noms.iter().filter(|n| n.trim().is_empty() || **n != n.to_lowercase()) {
             erreurs.push(format!("noms : « {n} » vide ou pas en minuscules"));
@@ -202,19 +200,14 @@ impl Lieu {
         }
     }
 
-    /// Indice de sa catégorie.
-    fn indice(&self) -> Option<u8> {
-        CATEGORIES.iter().position(|c| *c == self.categorie).map(|k| k as u8)
-    }
-
-    /// Type compilé ; `None` : catégorie inconnue.
-    pub fn compiler(&self, id: &str, renvois: Renvois) -> Option<TypeLieu> {
+    /// Type compilé.
+    pub fn compiler(&self, id: &str, renvois: Renvois) -> TypeLieu {
         let mut noms = self.noms.clone();
         noms.sort_unstable();
         noms.dedup();
-        Some(TypeLieu {
+        TypeLieu {
             id: id.to_owned(),
-            categorie: self.indice()?,
+            categorie: renvois.categorie,
             noms,
             rayon: self.rayon as f32,
             garnison: self.garnison,
@@ -254,6 +247,6 @@ impl Lieu {
             }),
             atelier: self.atelier.as_ref().map(AtelierBati::compiler),
             entretien: self.entretien,
-        })
+        }
     }
 }

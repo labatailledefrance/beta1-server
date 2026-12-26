@@ -152,7 +152,7 @@ pub(super) fn approvisionner(
                 (manque > VIDE).then_some((r, manque))
             });
             let Some((r, manque)) = suivante else {
-                info!("véhicule {numero} : chargé au dépôt {} pour les chantiers : {:?}", d.numero, c.tout());
+                info!(numero, "véhicule : chargé au dépôt {} pour les chantiers : {:?}", d.numero, c.tout());
                 ctx.finies.push(fin);
                 return;
             };
@@ -170,7 +170,7 @@ pub(super) fn approvisionner(
                 .collect();
             let utile = |r: &IdRessource| voulues.contains(r) && c.disponible(*r) > VIDE;
             let Some(r) = c.tout().into_iter().map(|x| x.0).find(utile) else {
-                info!("véhicule {numero} : {:.1} déchargés pour les chantiers", c.transfert.1);
+                info!(numero, "véhicule : {:.1} déchargés pour les chantiers", c.transfert.1);
                 ctx.finies.push(fin);
                 return;
             };
@@ -183,7 +183,7 @@ pub(super) fn approvisionner(
                     None => {
                         let n = ctx.prochain.0;
                         ctx.prochain.0 += 1;
-                        info!("dépôt au sol {n} posé par le véhicule {numero} pour les chantiers");
+                        info!(numero, "véhicule : dépôt au sol {n} posé pour les chantiers");
                         ctx.nouveaux.push(Depot::au_sol(n, pos, vec![(r, donne)]));
                     }
                 },

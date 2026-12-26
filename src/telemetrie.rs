@@ -1,4 +1,4 @@
-//! Télémétrie (H-08) : journal et métriques du serveur, en OpenTelemetry.
+//! Télémétrie (H-08) : journal, métriques et traces du serveur, en OpenTelemetry.
 //!
 //! **Éteinte par défaut** : `LBDF_OTEL=1` (ou `--otel`) l'allume. La destination et les réglages
 //! sont ceux des variables standard d'OpenTelemetry, au choix de l'administrateur :
@@ -16,26 +16,40 @@
 //! **Journal** : installé ici, avant tout le reste ([`installer`]). Sur la sortie d'erreur,
 //! chaque ligne porte l'heure et le tick (`t1234`) ; télémétrie allumée, les mêmes événements
 //! partent aussi en journaux OpenTelemetry, le tick en attribut (`lbdf.tick`). Niveau : `info`,
-//! ou `RUST_LOG`.
+//! ou `RUST_LOG`, ou un fichier relu à chaud ([`filtre`]). Le numéro de l'entité dont parle une
+//! ligne est dans le champ `numero` : une seule suite pour les unités, les aéronefs, les navires,
+//! les trains et les constructions, donc un seul champ à chercher pour suivre l'une d'elles.
+//!
+//! **Domaines** : ce que contient le monde (zombies, unités, stocks, feux…), relevé toutes les
+//! 10 s ([`domaines`], [`crate::releve`]).
+//!
+//! **Traces** : celles des ticks qui dépassent leur budget, et d'eux seuls ([`traces`]).
+
+pub mod domaines;
+pub mod filtre;
+pub mod traces;
 
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bevy::log::tracing_subscriber::fmt::format::Writer;
 use bevy::log::tracing_subscriber::fmt::time::FormatTime;
 use bevy::log::tracing_subscriber::layer::SubscriberExt;
 use bevy::log::tracing_subscriber::util::SubscriberInitExt;
-use bevy::log::tracing_subscriber::{EnvFilter, Layer, filter::filter_fn, fmt, registry};
+use bevy::log::tracing_subscriber::{Layer, filter::filter_fn, fmt, registry, reload};
 use opentelemetry::logs::LogRecord;
 use opentelemetry::metrics::{Counter, Histogram, Meter};
 use opentelemetry::{InstrumentationScope, KeyValue, global};
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
-use opentelemetry_otlp::{LogExporter, MetricExporter};
+use opentelemetry_otlp::{LogExporter, MetricExporter, SpanExporter};
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::error::OTelSdkResult;
 use opentelemetry_sdk::logs::{LogProcessor, SdkLogRecord, SdkLoggerProvider};
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
+use opentelemetry_sdk::trace::SdkTracerProvider;
+
+use beta1_common::messages;
 
 use crate::app::Phase;
 
@@ -55,57 +69,32 @@ pub fn poser_tick(tick: u64) {
     TICK.store(tick, Ordering::Relaxed);
 }
 
-/// Types de messages du serveur, dans l'ordre de leur octet de tête (`S_*` de `beta1-common`).
-const MESSAGES_SERVEUR: [&str; 30] = [
-    "autre",
-    "welcome",
-    "rejected",
-    "state",
-    "zombies",
-    "densites",
-    "comptes",
-    "unites",
-    "meteo",
-    "feux",
-    "constructions",
-    "depots",
-    "itineraires",
-    "corps",
-    "cargaisons",
-    "alertes",
-    "positions",
-    "controle",
-    "accuse_pose",
-    "organigramme",
-    "actions",
-    "passagers",
-    "nucleaire",
-    "degats",
-    "votes",
-    "accuse_demande",
-    "dissuasion",
-    "coupures",
-    "ordre_perdu",
-    "actives",
-];
-/// Types de messages des clients (`C_*` de `beta1-common`).
-const MESSAGES_CLIENT: [&str; 8] = ["autre", "hello", "vue", "ordre", "suivre", "ordre_formation", "demander", "voter"];
+/// Les métriques s'exportent.
+static ALLUMEE: AtomicBool = AtomicBool::new(false);
+
+/// Les métriques s'exportent : le relevé des domaines sert à quelque chose.
+pub fn allumee() -> bool {
+    ALLUMEE.load(Ordering::Relaxed)
+}
+
+/// Types de messages comptés au plus.
+const TYPES: usize = 64;
+const _: () = assert!(messages::SERVEUR.len() <= TYPES && messages::CLIENT.len() <= TYPES);
 
 /// Octets et messages d'un type de message.
 struct Flux {
-    octets: [AtomicU64; 32],
-    messages: [AtomicU64; 32],
+    octets: [AtomicU64; TYPES],
+    messages: [AtomicU64; TYPES],
 }
 
 impl Flux {
     const fn new() -> Flux {
-        Flux { octets: [const { AtomicU64::new(0) }; 32], messages: [const { AtomicU64::new(0) }; 32] }
+        Flux { octets: [const { AtomicU64::new(0) }; TYPES], messages: [const { AtomicU64::new(0) }; TYPES] }
     }
 
-    /// Compte un message encodé : son octet de tête dit son type.
-    fn compter(&self, message: &[u8], types: usize) {
-        let k = message.first().map_or(0, |&t| usize::from(t));
-        let k = if k < types { k } else { 0 };
+    /// Compte un message encodé, au rang de son type dans la table `noms`.
+    fn compter(&self, message: &[u8], noms: &[&str]) {
+        let k = messages::rang(message, noms);
         self.octets[k].fetch_add(message.len() as u64, Ordering::Relaxed);
         self.messages[k].fetch_add(1, Ordering::Relaxed);
     }
@@ -161,26 +150,31 @@ pub static JAUGES: Jauges = Jauges {
 impl Jauges {
     /// Compte un message envoyé à un client.
     pub fn emis(&self, message: &[u8]) {
-        self.emis.compter(message, MESSAGES_SERVEUR.len());
+        self.emis.compter(message, &messages::SERVEUR);
     }
 
     /// Compte un message reçu d'un client.
     pub fn recu(&self, message: &[u8]) {
-        self.recus.compter(message, MESSAGES_CLIENT.len());
+        self.recus.compter(message, &messages::CLIENT);
     }
 }
 
-/// Un joueur connecté, compté tant qu'il l'est ; sa raison de partir, comptée à son départ.
+/// Un joueur connecté, compté tant qu'il l'est ; sa raison de partir, comptée à son départ. Le
+/// journal dit son arrivée et son départ, sous son pseudonyme.
 pub struct Present {
+    /// Son pseudonyme du jour ([`crate::identite::pseudonyme`]), jamais son adresse.
+    joueur: String,
+    depuis: Instant,
     /// Raison du départ : `erreur` tant qu'une autre n'est pas posée.
     pub raison: &'static str,
 }
 
 impl Present {
-    /// Compte un joueur de plus.
-    pub fn arrive() -> Present {
+    /// Compte un joueur de plus, connu du journal par son pseudonyme `joueur`.
+    pub fn arrive(joueur: String) -> Present {
         JAUGES.joueurs.fetch_add(1, Ordering::Relaxed);
-        Present { raison: "erreur" }
+        bevy::log::info!(joueur, "joueur arrivé");
+        Present { joueur, depuis: Instant::now(), raison: "erreur" }
     }
 }
 
@@ -188,6 +182,8 @@ impl Drop for Present {
     fn drop(&mut self) {
         JAUGES.joueurs.fetch_sub(1, Ordering::Relaxed);
         instruments().deconnexions.add(1, &[KeyValue::new("raison", self.raison)]);
+        let (joueur, raison, duree_s) = (self.joueur.as_str(), self.raison, self.depuis.elapsed().as_secs());
+        bevy::log::info!(joueur, raison, duree_s, "joueur parti");
     }
 }
 
@@ -200,6 +196,8 @@ pub struct Instruments {
     /// Temps de calcul du processus pendant une phase (s), attribut `phase` : son taux est le
     /// nombre de cœurs qu'elle occupe.
     pub phase_cpu: Counter<f64>,
+    /// Temps passé dans un système (s), attribut `systeme` ; au profilage seulement, ajouté chaque minute.
+    pub systeme: Counter<f64>,
     /// Attente d'une tâche de fond au tick de son résultat (s), attribut `tache`.
     pub attente: Histogram<f64>,
     /// Écriture d'un instantané (s).
@@ -210,6 +208,10 @@ pub struct Instruments {
     pub debit: Histogram<f64>,
     /// Messages en attente dans la file d'envoi d'un client, mesurés chaque seconde.
     pub file: Histogram<u64>,
+    /// Retard d'un client : ce que son lien garde en file, mesuré chaque seconde (s).
+    pub retard: Histogram<f64>,
+    /// Secondes passées par les clients à chaque niveau de liaison (H-05), attribut `niveau`.
+    pub liaisons: Counter<u64>,
     /// Handshakes, attribut `issue` : `accepte`, `refuse`.
     pub connexions: Counter<u64>,
     /// Départs de joueurs, attribut `raison` : `fermeture`, `protocole`, `retire`, `erreur`.
@@ -245,6 +247,11 @@ pub fn instruments() -> &'static Instruments {
                 .with_unit("s")
                 .with_description("Temps de calcul pendant une phase (son taux : les cœurs occupés)")
                 .build(),
+            systeme: m
+                .f64_counter("lbdf.systeme.temps")
+                .with_unit("s")
+                .with_description("Temps passé dans un système (--profilage)")
+                .build(),
             attente: duree("lbdf.tache.attente", "Attente d'une tâche de fond au tick de son résultat"),
             instantane: duree("lbdf.instantane.duree", "Encodage et écriture d'un instantané"),
             instantanes: m.u64_counter("lbdf.instantanes").with_description("Instantanés, par issue").build(),
@@ -261,6 +268,17 @@ pub fn instruments() -> &'static Instruments {
                 .with_unit("{message}")
                 .with_description("Messages en attente dans la file d'envoi d'un client, chaque seconde")
                 .with_boundaries(vec![0.0, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0])
+                .build(),
+            retard: m
+                .f64_histogram("lbdf.client.retard")
+                .with_unit("s")
+                .with_description("Retard des messages d'un client sur son lien, hors distance, chaque seconde (H-05)")
+                .with_boundaries(bornes_durees())
+                .build(),
+            liaisons: m
+                .u64_counter("lbdf.client.liaison")
+                .with_unit("s")
+                .with_description("Temps passé par les clients à chaque niveau de liaison (H-05)")
                 .build(),
             connexions: m.u64_counter("lbdf.connexions").with_description("Handshakes, par issue").build(),
             deconnexions: m.u64_counter("lbdf.deconnexions").with_description("Départs de joueurs, par raison").build(),
@@ -286,9 +304,15 @@ pub fn nom_phase(p: Phase) -> &'static str {
 
 /// Attend le résultat d'une tâche de fond `tache` au tick fixé (A-12), et note l'attente.
 pub fn attendre<T>(tache: &'static str, f: impl Future<Output = T>) -> T {
+    mesurer(tache, || bevy::tasks::block_on(f))
+}
+
+/// Le même, pour un calcul dont `f` attend le résultat à sa façon (un thread à part).
+pub fn mesurer<T>(tache: &'static str, f: impl FnOnce() -> T) -> T {
     let debut = Instant::now();
-    let r = bevy::tasks::block_on(f);
+    let r = f();
     instruments().attente.record(debut.elapsed().as_secs_f64(), &[KeyValue::new("tache", tache)]);
+    traces::noter(|| format!("attente {tache}").into(), debut);
     r
 }
 
@@ -312,6 +336,7 @@ fn memoire() -> Option<u64> {
 
 /// Enregistre les instruments lus à chaque export.
 fn observer(m: &Meter) {
+    domaines::observer(m);
     m.u64_observable_gauge("lbdf.tick")
         .with_description("Tick en cours")
         .with_callback(|o| {
@@ -347,7 +372,7 @@ fn observer(m: &Meter) {
         .with_unit("By")
         .with_description("Octets envoyés aux clients, par type de message")
         .with_callback(|o| {
-            for (nom, octets, _) in JAUGES.emis.comptes(&MESSAGES_SERVEUR) {
+            for (nom, octets, _) in JAUGES.emis.comptes(&messages::SERVEUR) {
                 o.observe(octets, &[KeyValue::new("message", nom)]);
             }
         })
@@ -356,7 +381,7 @@ fn observer(m: &Meter) {
         .with_unit("{message}")
         .with_description("Messages envoyés aux clients, par type")
         .with_callback(|o| {
-            for (nom, _, n) in JAUGES.emis.comptes(&MESSAGES_SERVEUR) {
+            for (nom, _, n) in JAUGES.emis.comptes(&messages::SERVEUR) {
                 o.observe(n, &[KeyValue::new("message", nom)]);
             }
         })
@@ -365,7 +390,7 @@ fn observer(m: &Meter) {
         .with_unit("By")
         .with_description("Octets reçus des clients, par type de message")
         .with_callback(|o| {
-            for (nom, octets, _) in JAUGES.recus.comptes(&MESSAGES_CLIENT) {
+            for (nom, octets, _) in JAUGES.recus.comptes(&messages::CLIENT) {
                 o.observe(octets, &[KeyValue::new("message", nom)]);
             }
         })
@@ -374,7 +399,7 @@ fn observer(m: &Meter) {
         .with_unit("{message}")
         .with_description("Messages reçus des clients, par type")
         .with_callback(|o| {
-            for (nom, _, n) in JAUGES.recus.comptes(&MESSAGES_CLIENT) {
+            for (nom, _, n) in JAUGES.recus.comptes(&messages::CLIENT) {
                 o.observe(n, &[KeyValue::new("message", nom)]);
             }
         })
@@ -474,6 +499,7 @@ fn ressource(scenario: &str) -> Resource {
 pub struct Garde {
     metriques: Option<SdkMeterProvider>,
     journaux: Option<SdkLoggerProvider>,
+    traces: Option<SdkTracerProvider>,
 }
 
 impl Drop for Garde {
@@ -484,45 +510,64 @@ impl Drop for Garde {
         if let Some(p) = self.metriques.take() {
             let _ = p.shutdown();
         }
+        if let Some(p) = self.traces.take() {
+            let _ = p.shutdown();
+        }
     }
 }
 
-/// Installe le journal et, si `allumee`, la télémétrie du scénario `scenario`. À appeler avant
-/// tout le reste : avant l'`App` (dont les systèmes créent leurs spans au profilage) et avant
-/// le premier usage des [`instruments`]. Garder la [`Garde`] jusqu'à la fin.
-pub fn installer(allumee: bool, scenario: &str) -> Garde {
-    let mut garde = Garde::default();
-    let mut erreurs = Vec::new();
-    if allumee {
-        let r = ressource(scenario);
-        match LogExporter::builder().with_http().build() {
-            Ok(e) => {
-                garde.journaux = Some(
-                    SdkLoggerProvider::builder()
-                        .with_log_processor(AjoutTick)
-                        .with_batch_exporter(e)
-                        .with_resource(r.clone())
-                        .build(),
-                )
-            }
-            Err(e) => erreurs.push(format!("journaux non exportés : {e}")),
+/// Fournisseurs de la télémétrie du scénario `scenario`, et ce qui n'a pas pu l'être.
+fn fournir(scenario: &str) -> (Garde, Vec<String>) {
+    let (mut garde, mut erreurs) = (Garde::default(), Vec::new());
+    let r = ressource(scenario);
+    match LogExporter::builder().with_http().build() {
+        Ok(e) => {
+            garde.journaux = Some(
+                SdkLoggerProvider::builder()
+                    .with_log_processor(AjoutTick)
+                    .with_batch_exporter(e)
+                    .with_resource(r.clone())
+                    .build(),
+            )
         }
-        match MetricExporter::builder().with_http().build() {
-            Ok(e) => {
-                let mut lecteur = PeriodicReader::builder(e);
-                if std::env::var_os("OTEL_METRIC_EXPORT_INTERVAL").is_none() {
-                    lecteur = lecteur.with_interval(PERIODE);
-                }
-                let p = SdkMeterProvider::builder().with_reader(lecteur.build()).with_resource(r).build();
-                global::set_meter_provider(p.clone());
-                observer(&meter());
-                garde.metriques = Some(p);
-            }
-            Err(e) => erreurs.push(format!("métriques non exportées : {e}")),
-        }
+        Err(e) => erreurs.push(format!("journaux non exportés : {e}")),
     }
-    let defaut = if cfg!(feature = "profilage") { "info,lbdf_mesure=trace" } else { "info" };
-    let filtre = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(defaut));
+    match MetricExporter::builder().with_http().build() {
+        Ok(e) => {
+            let mut lecteur = PeriodicReader::builder(e);
+            if std::env::var_os("OTEL_METRIC_EXPORT_INTERVAL").is_none() {
+                lecteur = lecteur.with_interval(PERIODE);
+            }
+            let p = SdkMeterProvider::builder().with_reader(lecteur.build()).with_resource(r.clone()).build();
+            global::set_meter_provider(p.clone());
+            observer(&meter());
+            garde.metriques = Some(p);
+            ALLUMEE.store(true, Ordering::Relaxed);
+        }
+        Err(e) => erreurs.push(format!("métriques non exportées : {e}")),
+    }
+    match SpanExporter::builder().with_http().build() {
+        Ok(e) => {
+            let p = SdkTracerProvider::builder().with_batch_exporter(e).with_resource(r).build();
+            global::set_tracer_provider(p.clone());
+            garde.traces = Some(p);
+            traces::allumer();
+        }
+        Err(e) => erreurs.push(format!("traces non exportées : {e}")),
+    }
+    (garde, erreurs)
+}
+
+/// Installe le journal et, si `allumee`, la télémétrie du scénario `scenario` ; `profilage` : les
+/// systèmes sont chronométrés ([`crate::profilage`]). À appeler avant tout le reste : avant
+/// l'`App` (dont les systèmes créent leurs spans au profilage) et avant le premier usage des
+/// [`instruments`]. Garder la [`Garde`] jusqu'à la fin.
+pub fn installer(allumee: bool, profilage: bool, scenario: &str) -> Garde {
+    if profilage {
+        crate::profilage::allumer();
+    }
+    let (garde, erreurs) = if allumee { fournir(scenario) } else { Default::default() };
+    let (niveaux, poignee) = reload::Layer::new(filtre::du_demarrage());
     // La sortie d'erreur ne montre que les événements : pas de spans des systèmes au profilage.
     // Couleurs dans un terminal seulement : pas de codes ANSI dans `kubectl logs`.
     let sortie = fmt::Layer::default()
@@ -534,11 +579,14 @@ pub fn installer(allumee: bool, scenario: &str) -> Garde {
         .journaux
         .as_ref()
         .map(|p| OpenTelemetryTracingBridge::new(p).with_filter(filter_fn(|m| !de_l_export(m.target()))));
-    let abonne = registry().with(filtre).with(sortie).with(export);
-    #[cfg(feature = "profilage")]
-    let abonne = abonne.with(crate::profilage::Chronometre);
+    // Hors du profilage, aucun span : ceux des systèmes de Bevy coûteraient à chaque passage.
+    let spans = filter_fn(move |m| profilage || m.is_event());
+    let chronometre = profilage.then_some(crate::profilage::Chronometre);
+    let abonne = registry().with(niveaux).with(spans).with(sortie).with(export).with(chronometre);
     if abonne.try_init().is_err() {
         eprintln!("journal : un subscriber est déjà installé");
+    } else {
+        filtre::suivre(poignee);
     }
     for e in erreurs {
         bevy::log::error!("télémétrie : {e}");
@@ -558,24 +606,11 @@ mod tests {
     #[test]
     fn les_messages_sont_comptes_par_leur_octet_de_tete() {
         let f = Flux::new();
-        f.compter(&[3, 0, 0, 0], MESSAGES_SERVEUR.len());
-        f.compter(&[3, 0], MESSAGES_SERVEUR.len());
-        f.compter(&[200, 0], MESSAGES_SERVEUR.len());
-        f.compter(&[], MESSAGES_SERVEUR.len());
-        let c: Vec<_> = f.comptes(&MESSAGES_SERVEUR).collect();
+        f.compter(&[3, 0, 0, 0], &messages::SERVEUR);
+        f.compter(&[3, 0], &messages::SERVEUR);
+        f.compter(&[200, 0], &messages::SERVEUR);
+        f.compter(&[], &messages::SERVEUR);
+        let c: Vec<_> = f.comptes(&messages::SERVEUR).collect();
         assert_eq!(c, vec![("autre", 2, 2), ("state", 6, 2)]);
-    }
-
-    #[test]
-    fn les_noms_des_messages_suivent_le_protocole() {
-        use beta1_common::geo::TileId;
-        use beta1_common::protocol::{ActivesVues, ServerMessage};
-        // Le dernier type du protocole : la table n'en oublie aucun.
-        let m = ServerMessage::Actives(ActivesVues::autour(TileId { ix: 0, iy: 0 }, |_| false)).encode();
-        assert_eq!((MESSAGES_SERVEUR.len(), MESSAGES_SERVEUR.last()), (usize::from(m[0]) + 1, Some(&"actives")));
-        let m = ServerMessage::Votes { tick: 1, votes: Vec::new() }.encode();
-        assert_eq!(MESSAGES_SERVEUR[usize::from(m[0])], "votes");
-        let m = ServerMessage::Alertes { tick: 1, alertes: Vec::new() }.encode();
-        assert_eq!(MESSAGES_SERVEUR[usize::from(m[0])], "alertes");
     }
 }

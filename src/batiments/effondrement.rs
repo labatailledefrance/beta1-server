@@ -70,7 +70,7 @@ pub fn tomber(
             Some(tache) => crate::telemetrie::attendre("gravats", tache),
             None => calculer(donnees.0.as_deref(), cle.1, &ids, regles.etalement),
         };
-        info!("tile ({}, {}) : gravats de {} bâtiments effondrés", cle.1.ix, cle.1.iy, ids.len());
+        info!(ix = cle.1.ix, iy = cle.1.iy, "tile : gravats de {} bâtiments effondrés", ids.len());
         let par = Fermeture::Gravats(Obstacle::des_gravats(&regles));
         bloquer.write_batch(cases.into_iter().map(|(tile, cases)| Bloquer { tile, cases, par }));
     }

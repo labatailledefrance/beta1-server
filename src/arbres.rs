@@ -23,6 +23,7 @@ use beta1_common::arbres::{barrees, coucher, portee, semer};
 use beta1_common::catalogue::{TypeEssence, TypePeuplement};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{MAX_SOUFFLES_TILE, SouffleArbres};
+use beta1_common::surcharges::Grilles;
 use beta1_common::tile::sections::{self, Network};
 use beta1_common::tile::{self, SectionId};
 
@@ -130,7 +131,7 @@ fn tomber(
             continue;
         }
         let nb: usize = a.cases.values().map(Vec::len).sum();
-        info!("tile ({}, {}) : {} arbres abattus, {nb} cases barrées", t.ix, t.iy, a.arbres);
+        info!(ix = t.ix, iy = t.iy, "tile : {} arbres abattus, {nb} cases barrées", a.arbres);
         let tile = abattis.tiles.entry(t).or_default();
         tile.souffles.extend(a.souffles);
         tile.version = tick.0;
@@ -274,11 +275,17 @@ impl Entree {
 
 /// Occupation du sol et réseau de la tile `t`, ce dont ses arbres sont semés.
 fn lire(p: Option<&Publication>, t: TileId) -> Option<(Vec<u8>, Option<Network>)> {
-    let octets = p?.lire(t).ok().flatten()?;
+    let p = p?;
+    let octets = p.lire(t).ok().flatten()?;
     let tl = tile::decode(&octets, true).ok()?;
     let section = |id| tl.section(id).ok().flatten();
     let occupation = sections::occupation(&section(SectionId::Occupation)?).ok()?.to_vec();
-    Some((occupation, section(SectionId::Network).and_then(|b| sections::network(&b).ok())))
+    // Rien ne pousse sous un bâtiment ajouté.
+    let mut g = Grilles { occupation, franchissable: None, exclues: None };
+    if let Some(r) = p.retouche(t) {
+        r.batir(&mut g);
+    }
+    Some((g.occupation, section(SectionId::Network).and_then(|b| sections::network(&b).ok())))
 }
 
 crate::etat::format::sauver_struct!(SouffleArbres { pied, kt, hauteur });

@@ -72,7 +72,7 @@ pub(super) fn conduire(
         let Some(v) = wagons.voyage.clone() else { continue };
         let lieux = &gares.tenue.lieux;
         let Some(gare) = v.lieu(lieux).filter(|&k| gares.dessert(k)) else {
-            info!("train {} : ce lieu n'est pas une gare", n.numero);
+            info!(numero = n.numero, "train : ce lieu n'est pas une gare");
             wagons.voyage = None;
             continue;
         };

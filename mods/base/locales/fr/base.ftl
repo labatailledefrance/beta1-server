@@ -441,6 +441,22 @@ formation-regiment-sanitaire = Régiment d'évacuation des corps
 formation-regiment-helicopteres = Régiment d'hélicoptères
 formation-regiment-forces-speciales = Régiment de forces spéciales
 
+# Catégories de lieux, sur la carte (C-02)
+categorie_lieux-ctm = CTM
+categorie_lieux-fob = FOB
+categorie_lieux-cnpe = Centrales nucléaires
+categorie_lieux-barrages = Barrages
+categorie_lieux-aerien = Pistes
+categorie_lieux-gares = Gares
+categorie_lieux-ports = Ports
+categorie_lieux-mairies = Mairies
+categorie_lieux-survivants = Survivants
+categorie_lieux-militaire = Militaire
+categorie_lieux-raffineries = Raffineries
+categorie_lieux-armement = Armement
+categorie_lieux-hopitaux = Hôpitaux
+categorie_lieux-eau = Eau potable
+
 # Types de lieux (LOCATIONS)
 lieu-ctm = Centre de transmissions
 lieu-base-alat = Base de l'aviation légère

@@ -12,12 +12,12 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
+use beta1_common::batiment::etat;
 use beta1_common::catalogue::IMMOBILISE;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, GenreAlerte};
 use beta1_server::app::{self, Monde, Tick};
 use beta1_server::batiments::Degats;
-use beta1_server::batiments::souffle::etat;
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::explosions::Tir;
 use beta1_server::tiles::TilesActives;

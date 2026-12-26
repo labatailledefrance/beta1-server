@@ -18,11 +18,11 @@ use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 
 use beta1_common::allumage::{phi, phi_inverse};
+use beta1_common::batiment::{PERTE_EVENTRE, PERTE_VITRES, etat};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::BATIMENT_EFFONDRE;
 use beta1_common::rng::{hash3, uniform};
-use beta1_common::tile::sections::{self, Building};
-use beta1_common::tile::{self, SectionId};
+use beta1_common::tile::sections::Building;
 
 use super::{BatimentPerdu, BatimentsTile, Degats, FeuxBatiments};
 use crate::app::{DT, ScenarioEnCours, Tick};
@@ -52,11 +52,6 @@ const ALLUMAGE_BATIMENTS: [(f32, f32); 7] =
     [(6.0, 0.5), (8.0, 0.6), (12.0, 0.5), (16.0, 0.4), (14.0, 0.4), (20.0, 0.3), (f32::INFINITY, 0.0)];
 /// Part des bâtiments éventrés, effondrés, que le souffle allume (chauffage, gaz, court-circuits).
 const ALLUMAGE_SOUFFLE: [f32; 4] = [0.0, 0.0, 0.08, 0.15];
-
-/// Barre de vie perdue (sur 255) à partir de laquelle un bâtiment a ses vitres soufflées (un
-/// quart), son toit arraché et sa façade éventrée (la moitié) ; effondré à 255 (B-02).
-const QUART: u8 = 64;
-const MOITIE: u8 = 128;
 
 /// Classe d'un bâtiment ([`CLASSES`]) : nature, construction légère, matériau des murs,
 /// hauteur, usage (codes de `beta1_common::tile::codes`).
@@ -103,33 +98,18 @@ fn perte(classe: usize, id: u64, psi: f32, graine: u64) -> u8 {
     if psi < s1 {
         0
     } else if psi < s2 {
-        (f32::from(QUART) * (1.0 + entre(s1, s2))).clamp(f32::from(QUART), f32::from(MOITIE - 1)) as u8
+        (f32::from(PERTE_VITRES) * (1.0 + entre(s1, s2))).clamp(f32::from(PERTE_VITRES), f32::from(PERTE_EVENTRE - 1))
+            as u8
     } else if psi < s3 {
-        (f32::from(MOITIE) + 127.0 * entre(s2, s3)).clamp(f32::from(MOITIE), 254.0) as u8
+        (f32::from(PERTE_EVENTRE) + 127.0 * entre(s2, s3)).clamp(f32::from(PERTE_EVENTRE), 254.0) as u8
     } else {
         u8::MAX
     }
 }
 
-/// État visible d'un bâtiment qui a perdu `perte` de sa barre de vie (sur 255)
-/// (`beta1_common::protocol::BATIMENT_*`).
-pub fn etat(perte: u8) -> u8 {
-    match perte {
-        u8::MAX => 3,
-        p if p >= MOITIE => 2,
-        p if p >= QUART => 1,
-        _ => 0,
-    }
-}
-
-/// Bâtiments d'une tile, dans l'ordre de sa section (celui du client).
+/// Bâtiments d'une tile, retouches comprises, dans l'ordre du client.
 pub fn lire_batiments(p: Option<&crate::tiles::publication::Publication>, t: TileId) -> Vec<Building> {
-    let Some(octets) = p.and_then(|p| p.lire(t).ok().flatten()) else { return Vec::new() };
-    let Ok(tl) = tile::decode(&octets, true) else { return Vec::new() };
-    match tl.section(SectionId::Buildings) {
-        Ok(Some(b)) => sections::buildings(&b).unwrap_or_default(),
-        _ => Vec::new(),
-    }
+    p.map(|p| p.batiments(t)).unwrap_or_default()
 }
 
 /// Ce que le feu connaît de bâtiments, dans leur ordre.

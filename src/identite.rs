@@ -9,8 +9,12 @@
 //!
 //! Une voix par adresse IPv4, et par réseau **/64** en IPv6 : un abonné y reçoit au moins un /64
 //! entier et change d'adresse à volonté.
+//!
+//! Au journal, une adresse n'apparaît jamais : seulement son **pseudonyme** du jour ([`pseudonyme`],
+//! H-08), qui permet de suivre un abus dans la journée sans savoir de qui il vient.
 
 use std::net::{IpAddr, Ipv6Addr};
+use std::sync::{Mutex, PoisonError};
 
 /// En-tête où le proxy de confiance met sa preuve.
 pub const ENTETE_PREUVE: &str = "x-lbdf-preuve";
@@ -75,9 +79,47 @@ pub fn votant(ip: IpAddr) -> String {
     }
 }
 
+/// Octets d'un pseudonyme : assez pour distinguer les joueurs d'une journée.
+const PSEUDONYME: usize = 6;
+
+/// Clé des pseudonymes d'un jour, tirée au hasard : en mémoire seulement, jamais écrite. Le
+/// lendemain ou après un redémarrage, plus personne ne peut relier un pseudonyme à une adresse, même
+/// en essayant toutes les adresses.
+struct Cle {
+    jour: u64,
+    cle: [u8; blake3::KEY_LEN],
+}
+
+/// Pseudonyme au journal du votant `votant`, le `jour` (jours UTC depuis 1970) : le même toute la
+/// journée. `inconnu` si le système ne donne pas de hasard : jamais une adresse en clair, ni un
+/// condensé qu'on pourrait retrouver.
+pub fn pseudonyme(votant: &str, jour: u64) -> String {
+    static CLE: Mutex<Option<Cle>> = Mutex::new(None);
+    let mut du_jour = CLE.lock().unwrap_or_else(PoisonError::into_inner);
+    if du_jour.as_ref().is_none_or(|c| c.jour != jour) {
+        let mut cle = [0; blake3::KEY_LEN];
+        *du_jour = getrandom::fill(&mut cle).is_ok().then_some(Cle { jour, cle });
+    }
+    let Some(c) = du_jour.as_ref() else { return "inconnu".into() };
+    let condense = blake3::keyed_hash(&c.cle, votant.as_bytes());
+    condense.as_bytes()[..PSEUDONYME].iter().map(|o| format!("{o:02x}")).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_pseudonyme_tient_une_journee() {
+        let (a, b) = ("203.0.113.7", "203.0.113.8");
+        let premier = pseudonyme(a, 20_000);
+        assert_eq!(premier.len(), 2 * PSEUDONYME);
+        assert_eq!(pseudonyme(a, 20_000), premier);
+        assert_ne!(pseudonyme(b, 20_000), premier);
+        // Le lendemain, une autre clé ; l'ancienne est perdue, même en revenant au même jour.
+        assert_ne!(pseudonyme(a, 20_001), premier);
+        assert_ne!(pseudonyme(a, 20_000), premier);
+    }
 
     const PREUVE: &str = "0123456789abcdef0123456789abcdef";
 

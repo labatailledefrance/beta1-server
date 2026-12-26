@@ -1,0 +1,6 @@
+[categorie_lieux]
+icone = "mairie"
+couleur = "#f0f0f0"
+daltonisme = { couleur = "blanc", forme = "rond" }
+visible = false
+ecart = 32

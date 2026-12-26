@@ -11,6 +11,7 @@ use beta1_common::catalogue::{
     TypeLieu, TypeNavire, TypeRessource, TypeUnite,
 };
 
+use super::categories::Categories;
 use super::objets::{self, Objet, Renvois};
 use super::scenario::quantites;
 use super::{Erreurs, Lu, id_regiment, id_ressource, types_unites};
@@ -92,7 +93,7 @@ pub(super) struct Lieux {
 /// d'entraînement.
 pub(super) fn compiler(
     objets: &BTreeMap<(&'static str, String), Lu>,
-    (regiments, ressources): (&[Regiment], &[TypeRessource]),
+    (categories, regiments, ressources): (&Categories, &[Regiment], &[TypeRessource]),
     engins: Engins<'_>,
     erreurs: &mut Erreurs,
 ) -> Lieux {
@@ -102,6 +103,7 @@ pub(super) fn compiler(
     let mut types: Vec<TypeLieu> = Vec::new();
     for ((_, id), lu) in objets {
         let Objet::Lieu(l) = &lu.objet else { continue };
+        let categorie = categories.code(&l.categorie, "categorie", &lu.chemin, erreurs);
         let gardes = types_unites(unites, &l.unites, "unites", &lu.chemin, erreurs);
         if gardes.iter().any(|u| unites[usize::from(u.0)].vehicule.is_some()) {
             erreurs.ajouter(&lu.chemin, "unites : des unités à pied seulement");
@@ -132,16 +134,20 @@ pub(super) fn compiler(
         let mut carburant = |nom: Option<&String>, champ: &str| {
             nom.and_then(|n| id_ressource(ressources, n, champ, &lu.chemin, erreurs))
         };
+        let redemarrage = carburant(l.redemarrage.as_ref().map(|x| &x.ressource), "redemarrage.ressource");
+        let groupes = carburant(l.groupes.as_ref().map(|x| &x.ressource), "groupes.ressource");
+        let Some(categorie) = categorie else { continue };
         let renvois = Renvois {
+            categorie,
             unites: gardes,
             regiments: seuls,
-            redemarrage: carburant(l.redemarrage.as_ref().map(|x| &x.ressource), "redemarrage.ressource"),
-            groupes: carburant(l.groupes.as_ref().map(|x| &x.ressource), "groupes.ressource"),
+            redemarrage,
+            groupes,
             recettes: faites,
             metier,
             arrivages,
         };
-        let Some(t) = l.compiler(id, renvois) else { continue };
+        let t = l.compiler(id, renvois);
         if t.noms.is_empty() && types.iter().any(|x| x.categorie == t.categorie && x.noms.is_empty()) {
             erreurs.ajouter(&lu.chemin, "noms : un autre type prend déjà tous les lieux de cette catégorie");
         }

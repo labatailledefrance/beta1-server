@@ -1,0 +1,5 @@
+[categorie_lieux]
+icone = "gare"
+couleur = "#d278ff"
+daltonisme = { couleur = "pourpre", forme = "hexagone" }
+ecart = 32

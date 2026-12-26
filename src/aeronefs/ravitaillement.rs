@@ -153,7 +153,7 @@ pub(super) fn rejoindre(
             .filter_map(|(&n, x)| Some((x.pos.distance(pos), n, libre(n, x)?)))
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         if let Some((_, ravitailleur, tuyau)) = choix {
-            info!("aéronef {numero} : va se ravitailler en vol auprès de {ravitailleur}");
+            info!(numero, "aéronef : va se ravitailler en vol auprès de {ravitailleur}");
             suivants.insert(numero, RendezVous { ravitailleur, tuyau, contact: false });
         }
     }
