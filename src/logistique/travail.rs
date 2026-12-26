@@ -7,6 +7,8 @@ use beta1_common::catalogue::{IdRessource, Reparation, UniteCompte};
 
 use crate::catalogue::Catalogue;
 
+/// Barre de vie entière, en points.
+const PLEINE: f32 = u8::MAX as f32;
 /// À cette part près de ce que la seconde demande, c'est assez : les fractions d'une pièce s'arrondissent.
 const PRESQUE: f32 = 0.05;
 
@@ -50,6 +52,22 @@ impl Pieces {
     }
 }
 
+/// Part de la réparation `r` à faire en `secondes`, sur ce qui a perdu `perte` points de sa barre de vie et a déjà la
+/// part `fraction` du suivant.
+pub fn a_faire(r: &Reparation, secondes: f32, perte: u8, fraction: f32) -> f32 {
+    (secondes / r.duree).min((f32::from(perte) - fraction) / PLEINE)
+}
+
+/// Points entiers que rend la part `faite` d'une réparation à une barre de vie qui en a perdu `perte` ; `fraction`, la part
+/// faite du point suivant, avance d'autant.
+pub fn points_rendus(faite: f32, perte: u8, fraction: &mut f32) -> u8 {
+    let faits = *fraction + faite * PLEINE;
+    // À un cheveu de la fin, c'est fini : les parts d'un point s'arrondissent.
+    let entiers = if f32::from(perte) - faits < 1e-3 { perte } else { faits as u8 };
+    *fraction = (faits - f32::from(entiers)).max(0.0);
+    entiers
+}
+
 fn assez(recu: f32, voulu: f32) -> bool {
     recu >= voulu * (1.0 - PRESQUE)
 }
@@ -90,5 +108,18 @@ mod tests {
         assert_eq!(p.monter(&r, 0.1), 0.0);
         p.recevoir(&r, |x| if x == pneus { 4.0 } else { 2.0 });
         assert!((p.monter(&r, 0.1) - 0.05).abs() < 1e-6);
+    }
+
+    #[test]
+    fn une_barre_de_vie_remonte_point_par_point() {
+        let r = Reparation { cout: Vec::new(), duree: 100.0 };
+        let (mut perte, mut fraction, mut secondes) = (174, 0.0, 0);
+        while perte > 0 && secondes < 1000 {
+            perte -= points_rendus(a_faire(&r, 1.0, perte, fraction), perte, &mut fraction);
+            secondes += 1;
+        }
+        // Les 174/255 des cent secondes du travail entier.
+        assert_eq!(secondes, 69);
+        assert!(fraction < 1e-3, "{fraction}");
     }
 }

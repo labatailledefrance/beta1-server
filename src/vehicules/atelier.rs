@@ -6,7 +6,7 @@
 //! Personne ne l'ordonne, comme un véhicule fait son plein près d'un dépôt.
 //!
 //! Chaque seconde, un véhicule à un poste demande ce que la seconde coûte de pièces, au prorata de la
-//! réparation de son type ([`Reparation`]), à un dépôt ou à un véhicule logistique à
+//! réparation de son type ([`beta1_common::catalogue::Reparation`]), à un dépôt ou à un véhicule logistique à
 //! portée de l'atelier ; sa barre de vie remonte d'autant qu'il en reçoit ([`Pieces`]). Sans pièces,
 //! il attend. Une épave ne se répare pas.
 
@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{Atelier, Reparation};
+use beta1_common::catalogue::Atelier;
 use beta1_common::geo::Pos;
 
 use super::{Avaries, Carburant, PERIODE, a_l_arret};
@@ -22,12 +22,12 @@ use crate::app::{DT, Tick};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
 use crate::lieux::Tenue;
-use crate::logistique::travail::Pieces;
+use crate::logistique::travail::{Pieces, a_faire, points_rendus};
 use crate::logistique::{Demande, Demandeur, Livraison, livrees};
 use crate::unites::{Mobile, Unite};
 
-/// Barre de vie entière, en points.
-const PLEINE: f32 = u8::MAX as f32;
+/// Ce que dure une période (s).
+const SECONDE: f32 = PERIODE as f32 * DT;
 
 /// Quel atelier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -63,11 +63,6 @@ impl Reparations {
         let faits = f32::from(p.rendus) + p.fraction;
         Some(faits / (f32::from(p.rendus) + f32::from(perte)).max(1.0))
     }
-}
-
-/// Points qu'une seconde de travail rend.
-fn par_periode(r: &Reparation) -> f32 {
-    PLEINE / r.duree * PERIODE as f32 * DT
 }
 
 /// Un atelier qui sert, et les postes qui lui restent.
@@ -159,9 +154,8 @@ pub(super) fn demander_pieces(
         site.postes -= 1;
         let neuf = AuPoste { pieces: Pieces::neuves(r), ..default() };
         let poste = AuPoste { atelier: site.siege, ..avant.cloned().unwrap_or(neuf) };
-        let reste = f32::from(avaries.perte(u.numero)) - poste.fraction;
-        let points = par_periode(r).min(reste);
-        for (ressource, quantite) in poste.pieces.manque(&catalogue, r, points / PLEINE) {
+        let part = a_faire(r, SECONDE, avaries.perte(u.numero), poste.fraction);
+        for (ressource, quantite) in poste.pieces.manque(&catalogue, r, part) {
             let (demandeur, pos, portee) = (Demandeur::Unite(u.numero), site.pos, site.portee);
             demandes.write(Demande { demandeur, pos, ressource, secours: None, quantite, portee });
         }
@@ -193,11 +187,8 @@ pub(super) fn reparer(
         let perte = avaries.perte(u.numero);
         let Some(p) = reparations.0.get_mut(&u.numero) else { continue };
         p.pieces.recevoir(r, |x| recues.get(&(u.numero, x)).copied().unwrap_or(0.0));
-        let points = p.pieces.monter(r, par_periode(r).min(f32::from(perte) - p.fraction) / PLEINE) * PLEINE;
-        let faits = p.fraction + points;
-        // À un cheveu de la fin, c'est fini : les parts d'un point s'arrondissent.
-        let entiers = if f32::from(perte) - faits < 1e-3 { perte } else { faits as u8 };
-        p.fraction = (faits - f32::from(entiers)).max(0.0);
+        let faite = p.pieces.monter(r, a_faire(r, SECONDE, perte, p.fraction));
+        let entiers = points_rendus(faite, perte, &mut p.fraction);
         p.rendus += u16::from(entiers);
         if entiers == perte {
             avaries.0.remove(&u.numero);

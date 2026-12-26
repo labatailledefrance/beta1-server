@@ -89,7 +89,9 @@ fn scenario_avec(objets: &str, fichiers: &[(&str, &str)]) -> Result<Catalogue, S
         d.join("essai-navires/navires/essai-navires-engin.toml"),
         "[navire]\nvitesse = 60.0\nvirage = 20.0\ntirant_eau = 1.3\nlongueur = 28.5\nlargeur = 7.0\n\
          passagers = 80\nvehicules = 2\nembarcation = true\nchargement = 10.0\ncharge = 65000.0\nmer = 2.0\n\
-         portee_bruit = 0.0\n",
+         portee_bruit = 0.0\n\
+         [navire.coque]\nseuils = [10.0, 30.0]\n\
+         [navire.coque.reparation]\ncout = { \"pieces-detachees\" = 100.0 }\nduree = 2.0\n",
     )
     .unwrap();
     std::fs::write(
@@ -522,7 +524,9 @@ fn rembarquement_repris_exact() {
 #[test]
 fn un_navire_plein_le_dit() {
     let vedette = "[navire]\nvitesse = 35.0\nvirage = 2.0\ntirant_eau = 3.0\nlongueur = 60.0\nlargeur = 10.0\n\
-                   passagers = 3\nembarcations = 1\nportee_bruit = 0.0\n";
+                   passagers = 3\nembarcations = 1\nportee_bruit = 0.0\n\
+                   [navire.coque]\nseuils = [10.0, 30.0]\n\
+                   [navire.coque.reparation]\ncout = { \"pieces-detachees\" = 100.0 }\nduree = 2.0\n";
     let groupe = |y: f32| {
         format!(
             "[[scenario.groupes]]\nzone = \"LAMB93\"\nx = 146500.0\ny = {y}\n\
@@ -625,7 +629,7 @@ fn un_fleuve_s_ouvre_selon_le_tirant_d_eau() {
     let navire = |tirant: f32| {
         format!(
             "[navire]\nvitesse = 80.0\nvirage = 20.0\ntirant_eau = {tirant:.1}\nlongueur = 20.0\nlargeur = 5.0\n\
-             portee_bruit = 0.0\n"
+             portee_bruit = 0.0\n[navire.coque]\nseuils = [10.0, 30.0]\n[navire.coque.reparation]\nduree = 2.0\n"
         )
     };
     let a_flot = |x: f64, genre: &str| {
@@ -733,7 +737,8 @@ fn haute_mer() -> App {
         + &passage("essai-sud", (141, 6831), &porte("essai-sud"))
         + &passage("cap-d-essai", (138, 6833), "vers = [\"iroise\"]\n");
     let cargo = "[navire]\nvitesse = 100.0\nvirage = 20.0\ntirant_eau = 6.0\nlongueur = 100.0\nlargeur = 20.0\n\
-                 portee_bruit = 0.0\n\n[navire.pont]\nhauteur = 12.0\nspots = [[0.0, 0.0]]\n";
+                 portee_bruit = 0.0\n\n[navire.pont]\nhauteur = 12.0\nspots = [[0.0, 0.0]]\n\
+                 [navire.coque]\nseuils = [10.0, 30.0]\n[navire.coque.reparation]\nduree = 2.0\n";
     let objets = "[[scenario.navires]]\nzone = \"LAMB93\"\nx = 143500.0\ny = 6835500.0\n\
                   type = \"essai-navires-cargo\"\nnom = \"cargo\"\n\n[[scenario.aeronefs]]\nzone = \"LAMB93\"\n\
                   x = 143500.0\ny = 6835500.0\ntype = \"nh90-caiman-tth\"\npont = \"cargo\"\n";

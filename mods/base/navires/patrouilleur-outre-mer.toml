@@ -38,3 +38,12 @@ arme = "mitrailleuse-12-7"
 dotation = 2000
 axe = 270.0
 ouverture = 160.0
+
+# Coque légère : surpressions de crête (psi) qui l'avarient, puis le mettent hors de combat (G-05). Réparation à
+# quai d'un port tenu, d'une barre de vie vide à pleine : kg, puis min. Hypothèses (D-06).
+[navire.coque]
+seuils = [6.0, 18.0]
+
+[navire.coque.reparation]
+cout = { "acier" = 15000.0, "pieces-detachees" = 7000.0 }
+duree = 2160.0

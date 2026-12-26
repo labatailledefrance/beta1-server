@@ -20,6 +20,7 @@ use beta1_common::catalogue::{IdRessource, NavireInitial, Propulsion, TypeNavire
 use beta1_common::geo::Pos;
 use beta1_common::protocol::GenreAlerte;
 
+use super::avaries::Coque;
 use super::fret;
 use super::traversee::Traversee;
 use super::{Cale, Embarquee, Nage, Navire, bord, canon};
@@ -46,7 +47,8 @@ pub struct Soutes {
     pub carburant: f64,
     /// Obus de son canon.
     pub obus: u16,
-    /// Il n'a pas de quoi faire la traversée qu'on lui demande : il attend un plein.
+    /// Il n'a pas de quoi faire la traversée qu'on lui demande, ou n'est pas en état de la faire : il attend un plein, ou
+    /// d'être réparé.
     pub attend: bool,
 }
 
@@ -115,9 +117,10 @@ impl Soutes {
 }
 
 /// Un navire, ses soutes et ses armes de bord.
-type Garni = (&'static Navire, Option<&'static Nage>, &'static Traversee, &'static Soutes, Option<&'static Feu>);
+type Garni =
+    (&'static Navire, Option<&'static Nage>, &'static Traversee, &'static Soutes, Option<&'static Feu>, &'static Coque);
 
-/// Les navires à court de carburant, d'obus, ou de munitions pour une de leurs armes de bord.
+/// Les navires à court de carburant, d'obus, ou de munitions pour une de leurs armes de bord, et ceux qui sont avariés.
 #[derive(SystemParam)]
 pub struct ACourt<'w, 's> {
     catalogue: Res<'w, Catalogue>,
@@ -127,7 +130,7 @@ pub struct ACourt<'w, 's> {
 impl ACourt<'_, '_> {
     /// Ce qui manque à chacun : son numéro, l'alerte à en donner, où il est ; en haute mer, où il en reviendra.
     pub fn alertes(&self) -> impl Iterator<Item = (u32, GenreAlerte, Pos)> + '_ {
-        self.navires.iter().flat_map(|(n, nage, traversee, s, feu)| {
+        self.navires.iter().flat_map(|(n, nage, traversee, s, feu, coque)| {
             let t = self.catalogue.navire(n.genre);
             let moteurs = t.and_then(|t| t.propulsion.as_ref());
             let entree = || self.catalogue.oceans()?.position(*traversee.route.last()?);
@@ -135,7 +138,8 @@ impl ACourt<'_, '_> {
             let vides = feu.is_some_and(|f| f.armes.iter().any(|a| a.restant() == 0));
             let vrais = [
                 (nage.is_some() && s.basses(moteurs), GenreAlerte::CarburantBas),
-                (s.attend, GenreAlerte::TraverseeSansCarburant),
+                (s.attend && !coque.avariee(), GenreAlerte::TraverseeSansCarburant),
+                (coque.avariee(), GenreAlerte::NavireAvarie),
                 (vides || s.obus == 0 && t.is_some_and(|t| t.canon.is_some()), GenreAlerte::MunitionsBasses),
             ];
             let faits = vrais.into_iter().filter(|x| x.0);
@@ -200,7 +204,7 @@ pub fn ravitailler(
         let (n, nage, ..) = &liste[m.rang];
         let numero = n.numero;
         let arrete = nage.as_ref().is_some_and(|x| x.vitesse == 0.0);
-        let port = escales.ports().find(|&(k, _)| arrete && escales.y_est(k, m.pos) && escales.tenue.tenu(k));
+        let port = arrete.then(|| escales.port_tenu(m.pos)).flatten();
         let Some(((k, pos), t)) = port.zip(catalogue.navire(n.genre)) else { continue };
         let portee = escales.tenue.lieux.genre(&catalogue, k).map_or(0.0, |t| t.rayon);
         let la = disponibles(depots.ouverts(), pos, portee);

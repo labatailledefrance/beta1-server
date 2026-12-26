@@ -45,7 +45,9 @@ const PORTS: [(&str, &str); 2] = [
 ];
 const CARGO: &str = "[navire]\nvitesse = 100.0\nvirage = 20.0\ntirant_eau = 6.0\nlongueur = 100.0\nlargeur = 20.0\n\
                      portee_bruit = 0.0\ncharge = 2000.0\n[navire.propulsion]\ncarburant = \"f-76\"\n\
-                     reservoir = 100000.0\nconsommation = 100.0\n";
+                     reservoir = 100000.0\nconsommation = 100.0\n\
+                     [navire.coque]\nseuils = [10.0, 30.0]\n\
+                     [navire.coque.reparation]\ncout = { \"pieces-detachees\" = 100.0 }\nduree = 2.0\n";
 
 /// `gardes` sapeurs au port du nord, un dépôt qui y a `stocks` (TOML), et un cargo de deux tonnes au large, dont les
 /// cales prennent `cargaison` ; d'un bassin à l'autre, il faut doubler un cap.

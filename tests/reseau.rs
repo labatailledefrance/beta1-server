@@ -780,6 +780,7 @@ fn positions_de_toutes_les_unites() {
         navette: None,
         colons: 0,
         convoi: None,
+        perte: 0,
     };
     // Une unité à 600 km, deux dans la tile de la caméra.
     let ServerMessage::Positions { tick, positions } =

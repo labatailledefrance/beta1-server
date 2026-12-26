@@ -162,6 +162,13 @@ pub fn perte(psi: f32, [s1, s2]: [f32; 2]) -> u8 {
     }
 }
 
+/// Barre de vie perdue (sur 255) par ce qui occupe les `points`, `avant` l'étant déjà : de chaque explosion, le pire de
+/// ce qu'ils en reçoivent ([`perte`]).
+pub fn perte_apres(avant: u8, explosions: &[Explosion], points: &[Pos], seuils: [f32; 2]) -> u8 {
+    let pire = |x: &Explosion| points.iter().map(|p| perte(x.effets_en(*p).1, seuils)).max().unwrap_or(0);
+    explosions.iter().fold(avant, |p, x| p.saturating_add(pire(x)))
+}
+
 /// Plugin des explosions.
 pub struct ExplosionsPlugin;
 

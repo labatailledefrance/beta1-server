@@ -45,3 +45,12 @@ arme = "mitrailleuse-12-7"
 dotation = 3000
 axe = 270.0
 ouverture = 170.0
+
+# Coque militaire, compartimentée : surpressions de crête (psi) qui l'avarient, puis le mettent hors de combat
+# (G-05). Réparation à quai d'un port tenu, d'une barre de vie vide à pleine : kg, puis min. Hypothèses (D-06).
+[navire.coque]
+seuils = [10.0, 30.0]
+
+[navire.coque.reparation]
+cout = { "acier" = 150000.0, "pieces-detachees" = 40000.0 }
+duree = 7200.0

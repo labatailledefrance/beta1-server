@@ -106,6 +106,7 @@ mod motorises;
 pub mod numeros;
 mod plateau;
 pub mod postes;
+mod ravitaillement;
 mod recrues;
 mod refuge;
 pub mod remise;
@@ -407,6 +408,15 @@ pub enum Ordre {
         /// Place à son pied, d'où l'on y monte.
         but: Pos,
     },
+    /// Réflexe ([`ravitaillement`]) : à court, elle va se refaire à un dépôt, puis revient à sa place.
+    SeRavitailler {
+        /// Numéro du dépôt.
+        depot: u32,
+        /// Place au dépôt.
+        but: Pos,
+        /// Où elle reviendra.
+        place: Pos,
+    },
 }
 
 /// Étapes d'un ordre [`Ordre::Emballer`] ou [`Ordre::Transvaser`].
@@ -478,7 +488,7 @@ impl Ordre {
         match *self {
             Ordre::Tenir | Ordre::MissionDeFeu { .. } | Ordre::Instruire { .. } => None,
             Ordre::Rejoindre { but } | Ordre::Embarquer { but, .. } | Ordre::Rembarquer { but, .. } => Some(but),
-            Ordre::Entrer { but, .. } | Ordre::Poster { but, .. } => Some(but),
+            Ordre::Entrer { but, .. } | Ordre::Poster { but, .. } | Ordre::SeRavitailler { but, .. } => Some(but),
             Ordre::Batir { but, .. } | Ordre::Decontaminer { but, .. } | Ordre::Eteindre { but, .. } => but,
             Ordre::Charger { etape: Etape::VersA | Etape::VersB, but, .. } => but,
             Ordre::Charger { .. } => None,
@@ -598,6 +608,7 @@ impl Plugin for UnitesPlugin {
         maree::brancher(app);
         flammes::brancher(app);
         lances::brancher(app);
+        ravitaillement::brancher(app);
         recrues::brancher(app);
         remise::brancher(app);
         instruction::brancher(app);
@@ -1256,6 +1267,15 @@ fn arrivee_a_bord(quai: Option<&Quai>, pos: Pos, but: Pos) -> bool {
 /// Le trajet vers `but` est fini (ou n'a pas de chemin).
 fn trajet_fini(t: &Trajet, but: Pos) -> bool {
     t.pour == Some(but) && (t.echec || t.pas.is_empty())
+}
+
+/// L'unité tient sa place, sans autre ordre à suivre : aucun, ou celui d'aller là où elle est arrivée.
+fn en_place(ordre: &Ordre, trajet: &Trajet) -> bool {
+    match *ordre {
+        Ordre::Tenir => true,
+        Ordre::Rejoindre { but } => trajet_fini(trajet, but),
+        _ => false,
+    }
 }
 
 /// Dit au chef qui suit un parcours où en sont celles qui rejoignent un point (D-02).

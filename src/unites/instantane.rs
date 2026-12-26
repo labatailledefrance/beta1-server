@@ -185,6 +185,12 @@ impl Sauver for Ordre {
                 construction.ecrire(w);
                 but.ecrire(w);
             }
+            Ordre::SeRavitailler { depot, but, place } => {
+                w.u8(19);
+                depot.ecrire(w);
+                but.ecrire(w);
+                place.ecrire(w);
+            }
             Ordre::Charger { depot, ressource, quantite, vers, etape, but, depuis, navette } => {
                 w.u8(4);
                 navette.ecrire(w);
@@ -242,6 +248,7 @@ impl Sauver for Ordre {
                 travail: Sauver::lire(r)?,
             },
             17 => Ordre::Poster { construction: Sauver::lire(r)?, but: Sauver::lire(r)? },
+            19 => Ordre::SeRavitailler { depot: Sauver::lire(r)?, but: Sauver::lire(r)?, place: Sauver::lire(r)? },
             13 => Ordre::Depanner {
                 vehicule: Sauver::lire(r)?,
                 etape: Sauver::lire(r)?,

@@ -20,6 +20,7 @@ use beta1_common::catalogue::Oceans;
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{TICKS_PER_SECOND, TraverseeVue};
 
+use super::avaries::Coque;
 use super::soutes::Soutes;
 use super::{Cale, ECART_MOUILLAGE, Embarquee, Embarques, Nage, Navigation, Navire, OrdreNavire};
 use crate::app::{Phase, Tick, secondes};
@@ -56,8 +57,14 @@ crate::etat::format::sauver_struct!(Traversee { but, porte, route, fait, depuis,
 pub struct Traversees;
 
 /// Un navire dont on décide de la traversée.
-type Traversant =
-    (&'static Navire, Option<&'static Nage>, &'static OrdreNavire, &'static mut Traversee, &'static mut Soutes);
+type Traversant = (
+    &'static Navire,
+    Option<&'static Nage>,
+    &'static OrdreNavire,
+    &'static mut Traversee,
+    &'static mut Soutes,
+    &'static Coque,
+);
 
 /// Un navire qui prend le large ou en revient.
 type Franchissant = (Entity, &'static Navire, Option<&'static Nage>, &'static mut Traversee, &'static mut Soutes);
@@ -178,10 +185,13 @@ fn but_lointain(o: &OrdreNavire) -> Option<Pos> {
 /// Décide de la traversée d'un navire dont le but a changé, ou qui attend de quoi la faire.
 fn choisir((tick, catalogue): (Res<Tick>, Res<Catalogue>), mut navires: Query<Traversant, Without<Embarquee>>) {
     let Some(oceans) = catalogue.oceans() else { return };
-    for (n, nage, ordre, mut traversee, mut soutes) in &mut navires {
+    for (n, nage, ordre, mut traversee, mut soutes, coque) in &mut navires {
         let but = but_lointain(ordre);
+        // Avarié, il ne prend pas le large, même en route vers sa porte.
+        let retenu = coque.avariee() && nage.is_some();
         // En haute mer, il a gardé son ancien but : seul le compte dit quand le refaire.
-        let change = traversee.but != but && !(soutes.attend && nage.is_none());
+        let change =
+            (traversee.but != but || retenu && traversee.porte.is_some()) && !(soutes.attend && nage.is_none());
         if !change && !(soutes.attend && tick.0.is_multiple_of(COMPTE)) {
             continue;
         }
@@ -200,9 +210,10 @@ fn choisir((tick, catalogue): (Res<Tick>, Res<Catalogue>), mut navires: Query<Tr
             }
             None => continue,
         };
-        let attend = !soutes.suffisent(moteurs, de_plus);
+        let attend = !soutes.suffisent(moteurs, de_plus) || retenu && !neuve.route.is_empty();
         if attend && !soutes.attend {
-            info!(numero = n.numero, "navire : pas assez de carburant pour traverser ({:.0} km)", de_plus / 1000.0);
+            let manque = if retenu { "avarié, il ne traverse pas" } else { "pas assez de carburant pour traverser" };
+            info!(numero = n.numero, "navire : {manque} ({:.0} km)", de_plus / 1000.0);
         }
         if soutes.attend != attend {
             soutes.attend = attend;

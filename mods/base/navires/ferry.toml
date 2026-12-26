@@ -24,3 +24,13 @@ modele = "ferry"
 carburant = "f-76"
 reservoir = 1200000.0
 consommation = 100.0
+
+# Coque civile, aux superstructures hautes : surpressions de crête (psi) qui l'avarient, puis le mettent hors de
+# combat (G-05). Réparation à quai d'un port tenu, d'une barre de vie vide à pleine : kg, puis min. Hypothèses
+# (D-06).
+[navire.coque]
+seuils = [5.0, 15.0]
+
+[navire.coque.reparation]
+cout = { "acier" = 150000.0, "pieces-detachees" = 40000.0 }
+duree = 7200.0
