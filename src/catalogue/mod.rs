@@ -282,7 +282,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     let plans = plans::compiler(&objets, &constructions, &mut erreurs);
     let formations = compiler_formations(&objets, &unites, &mut erreurs);
     let engins = (&unites[..], &aeronefs[..], &navires[..]);
-    let (recettes, lieux) = lieux::compiler(&objets, (&regiments, &ressources), engins, &mut erreurs);
+    let lieux::Lieux { recettes, metiers, types: lieux } =
+        lieux::compiler(&objets, (&regiments, &ressources), engins, &mut erreurs);
     let sante = compiler_sante(&objets, &ressources, racine, &mut erreurs);
     let regles = regles::compiler(&objets, (&ressources, &unites), racine, &mut erreurs);
     let (essences, peuplements) = arbres::compiler(&objets, &mut erreurs);
@@ -335,6 +336,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         regiments,
         formations,
         recettes,
+        metiers,
         lieux,
         sante,
         feu: regles.feu,

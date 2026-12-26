@@ -5,7 +5,7 @@
 //! ([`Leves`]) : [`crate::commandement`] la crée, [`crate::unites`] met chacun devant sa porte. S'ils ne sont
 //! pas assez nombreux à portée, personne ne sort : une formation se lève entière.
 //!
-//! Chacun garde sa faim, sa soif et ce qu'il porte contre le froid. Il sort sans provisions ni munitions : il
+//! Chacun garde sa faim, sa soif, son expérience et ce qu'il porte contre le froid. Il sort sans provisions ni munitions : il
 //! les prend à la mairie, comme toute unité à portée d'un dépôt.
 
 use bevy::prelude::*;
@@ -41,6 +41,8 @@ pub struct Leve {
     pub soif: f32,
     /// Ce qu'il porte contre le froid.
     pub equipement: u8,
+    /// Son expérience du travail.
+    pub experience: f32,
 }
 
 /// Lève les formations demandées, dans l'ordre des demandes.

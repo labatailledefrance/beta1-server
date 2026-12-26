@@ -18,6 +18,11 @@ recettes = [
   "vt4",
 ]
 
+# Colons des environs qui y travaillent : hypothèse.
+[lieu.emploi]
+postes = 300
+metier = "soudeur"
+
 [lieu.groupes]
 ressource = "gazole-routier"
 par_heure = 300.0

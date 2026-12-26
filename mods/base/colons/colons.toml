@@ -27,3 +27,8 @@ preavis = 86400.0
 entassement = 3.0
 risque_entassement = 0.2
 alerte_malades = 0.1
+# Au travail à pied, trois quarts d'heure au plus. Qui n'est pas du métier en fait moins de la moitié. Une usine dont
+# tous les postes sont pourvus va cinq fois plus vite qu'avec sa seule garnison.
+embauche = 3000.0
+novice = 0.4
+plein_emploi = 4.0

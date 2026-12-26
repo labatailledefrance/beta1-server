@@ -373,19 +373,24 @@ fn calculer(
         .filter(|x| catalogue.construction(x.genre).is_some_and(crate::constructions::est_incinerateur))
         .filter_map(|x| x.commune)
         .collect();
-    let mut colons = vec![(0u32, 0u32, Hygiene::default()); n];
+    // Colons, malades, au travail ; ce qui les rend malades.
+    let mut colons = vec![([0u32; 3], Hygiene::default()); n];
     for f in colonies.tiles().flat_map(|(_, h)| h.foyers.values()) {
         if let Some(k) = c.indice(f.commune) {
-            let c = &mut colons[k];
-            *c = (c.0 + f.presents, c.1 + f.malades, c.2.avec(f.hygiene));
+            let (combien, hygiene) = &mut colons[k];
+            for (x, y) in combien.iter_mut().zip([f.presents, f.malades, f.travaillent]) {
+                *x += y;
+            }
+            *hygiene = hygiene.avec(f.hygiene);
         }
     }
     let communes = (0..n)
         .map(|k| {
-            let (colons, malades, hygiene) = colons[k];
+            let ([colons, malades, travaillent], hygiene) = colons[k];
             let e = EtatCommune {
                 colons,
                 malades,
+                travaillent,
                 hygiene,
                 code: c.codes[k],
                 zombies: zombies[k].min(u64::from(u32::MAX)) as u32,

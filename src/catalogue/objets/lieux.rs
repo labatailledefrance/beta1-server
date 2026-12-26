@@ -5,12 +5,13 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use beta1_common::catalogue::{
-    Arrivages as ArrivagesCompiles, Bassin, Escale as EscaleCompilee, Groupes as GroupesCompiles, IdRecette,
-    IdRegiment, IdRessource, IdUnite, Redemarrage as RedemarrageCompile, TypeLieu,
+    Arrivages as ArrivagesCompiles, Bassin, Emploi as EmploiCompile, Escale as EscaleCompilee,
+    Groupes as GroupesCompiles, IdMetier, IdRecette, IdRegiment, IdRessource, IdUnite,
+    Redemarrage as RedemarrageCompile, TypeLieu,
 };
 use beta1_common::lieux::CATEGORIES;
 
-use super::{Arrivages, AtelierBati, borne};
+use super::{Arrivages, AtelierBati, Emploi, borne};
 
 /// Catégorie des gares : on y vient en train, jamais en navire.
 const GARES: &str = "gares";
@@ -55,6 +56,9 @@ pub struct Lieu {
     /// lui-même ; plusieurs, le joueur choisit (A-09). Absent : il ne produit rien.
     #[serde(default)]
     pub recettes: Vec<String>,
+    /// Emplois qu'il offre aux colons des environs, quand il sert (A-15). Absent : aucun.
+    #[serde(default)]
+    pub emploi: Option<Emploi>,
     /// Un port : ce qu'il reçoit s'il est en outre-mer (G-03). Absent : rien.
     #[serde(default)]
     pub arrivages: Option<Arrivages>,
@@ -140,6 +144,8 @@ pub struct Renvois {
     pub groupes: Option<IdRessource>,
     /// Ce qu'il peut produire.
     pub recettes: Vec<IdRecette>,
+    /// Le métier de ses emplois.
+    pub metier: Option<IdMetier>,
     /// Ce qu'apporte un arrivage.
     pub arrivages: Vec<(IdRessource, f32)>,
 }
@@ -168,6 +174,9 @@ impl Lieu {
             if self.redemarrage.is_some() {
                 erreurs.push("groupes : une centrale donne le courant, elle n'en attend pas".into());
             }
+        }
+        if let Some(e) = &self.emploi {
+            e.verifier(erreurs);
         }
         if let Some(a) = &self.arrivages {
             a.verifier(erreurs);
@@ -223,6 +232,11 @@ impl Lieu {
                 .zip(renvois.groupes)
                 .map(|(x, ressource)| GroupesCompiles { ressource, par_heure: x.par_heure as f32 }),
             recettes: renvois.recettes,
+            emploi: self
+                .emploi
+                .as_ref()
+                .zip(renvois.metier)
+                .map(|(x, metier)| EmploiCompile { postes: x.postes, metier }),
             arrivages: self
                 .arrivages
                 .as_ref()

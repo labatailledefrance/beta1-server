@@ -454,6 +454,12 @@ lieu-port-d-importation = Grand port d'importation
 lieu-port-de-guyane = Grand port d'importation
 lieu-port-a-maree = Port à marée
 
+# Métiers des colons (A-15)
+metier-chimiste = Chimiste
+metier-electricien = Électricien
+metier-soignant = Soignant
+metier-soudeur = Soudeur
+
 # Production (A-09) : ce qu'un site fabrique
 recette-raffinage = Carburants
 recette-laiton = Laiton

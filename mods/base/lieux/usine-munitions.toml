@@ -12,6 +12,11 @@ garnison = 10
 unites = ["sapeur", "ouvrier"]
 recettes = ["cartouche-12-7x99", "cartouche-5-56x45", "cartouche-7-62x51", "cartouche-calibre-12", "grenades-a-fragmentation", "laiton", "obus-120-explosif", "obus-155-eclairant", "obus-155-explosif", "obus-25x137-explosif", "obus-30x113", "obus-40-cta", "obus-76", "obus-mortier-120-explosif", "obus-mortier-81-explosif", "roquettes-68"]
 
+# Colons des environs qui y travaillent : hypothèse.
+[lieu.emploi]
+postes = 300
+metier = "soudeur"
+
 [lieu.groupes]
 ressource = "gazole-routier"
 par_heure = 300.0

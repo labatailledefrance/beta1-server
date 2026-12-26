@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Électricien : électronique des missiles. Part des colons (A-15) : hypothèse, à régler en tests
+# de jeu (D-06).
+[metier]
+part = 0.05
