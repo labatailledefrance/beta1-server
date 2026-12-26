@@ -85,14 +85,11 @@ fn cartographier(
         }
         tiles.insert(t, v);
     }
-    let mut liste: Vec<&Depot> = depots.iter().collect();
+    let mut liste: Vec<&Depot> = depots.iter().filter(|d| d.quantite(r.corps) > 0.0).collect();
     liste.sort_unstable_by_key(|d| d.numero);
     for d in liste {
-        let q = d.quantite(r.corps);
-        if q > 0.0
-            && let (Some(v), Some(c)) = (tiles.get_mut(&d.pos.tile), hectare(d.pos.local))
-        {
-            v[c] += q * r.risque_corps;
+        if let (Some(v), Some(c)) = (tiles.get_mut(&d.pos.tile), hectare(d.pos.local)) {
+            v[c] += d.quantite(r.corps) * r.risque_corps;
         }
     }
     for v in tiles.values_mut() {

@@ -82,7 +82,7 @@ use crate::dissuasion::Votes;
 use crate::energie::Courant;
 use crate::explosions::Nucleaires;
 use crate::largages::PlateformesEnVol;
-use crate::logistique::Depot;
+use crate::logistique::{Depot, Depots};
 use crate::navires::houle;
 use crate::navires::soutes::ACourt;
 use crate::navires::traversee::Arrives;
@@ -180,9 +180,9 @@ fn des_constructions<'a>(
 }
 
 /// Fosses communes pleines où des équipes sont encore affectées.
-fn des_fosses(depots: &Query<&Depot>, ordres: &Query<&Ordre>) -> Vec<Fait> {
+fn des_fosses(depots: &Depots, ordres: &Query<&Ordre>) -> Vec<Fait> {
     let pleine = |d: &Depot| d.construction.filter(|_| d.traites.is_some_and(|x| x.plein())).map(|n| (n, d.pos));
-    let pleines: BTreeMap<u32, Pos> = depots.iter().filter_map(pleine).collect();
+    let pleines: BTreeMap<u32, Pos> = depots.ouverts().filter_map(pleine).collect();
     if pleines.is_empty() {
         return Vec::new();
     }
@@ -304,7 +304,7 @@ type Formations<'w> = (Res<'w, Sorties>, Res<'w, Gardes>);
 fn relever(
     (tick, catalogue, production, ports): (Res<Tick>, Res<Catalogue>, Res<Production>, Res<Ports>),
     (unites, avaries, surprises, flammes): (Query<EtatAlerte>, Res<Avaries>, Res<Surprises>, Res<Flammes>),
-    (constructions, detruites, soutien, depots): (Query<&Construction>, Res<Detruites>, Res<Soutien>, Query<&Depot>),
+    (constructions, detruites, soutien, depots): (Query<&Construction>, Res<Detruites>, Res<Soutien>, Depots),
     ((avions, sous_voile, a_entretenir), ordres, arrives, a_court, quais, trains): (
         EnLAir,
         Query<&Ordre>,

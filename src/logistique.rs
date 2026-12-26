@@ -24,6 +24,8 @@
 //! - **Emballage** ([`emballage`]) : caisses et palettes d'un stock ou d'une cargaison ; les
 //!   dépôts ne distribuent pas ce qui est sur palettes.
 //!
+//! - **Dépôts ouverts et fermés** ([`ouverture`]) : seuls les ouverts servent.
+//!
 //! - **Constructions disparues** ([`batis`]) : leurs matériaux et leur dépôt restent au sol.
 //!
 //! - **Travaux de mécanicien** ([`travail`]) : les pièces d'une réparation ou d'un entretien, prises à mesure.
@@ -46,17 +48,15 @@ use crate::aeronefs::{Aeronef, MissionFret, Vol};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
-use crate::lieux::{Lieux, Tenue};
-use crate::mairies::Ruines;
-use crate::navires::{Nage, Navire};
+use crate::lieux::Lieux;
 use crate::unites::{Etape, EtapeAppro, EtapeRavitaillement, Mobile, Ordre, Unite};
-use crate::zombies::presence::Presence;
 
 mod batis;
 pub mod chantiers;
 pub mod conteneurs;
 pub mod emballage;
 mod lieux;
+mod ouverture;
 pub mod plateformes;
 pub mod traitement;
 pub mod travail;
@@ -64,6 +64,7 @@ pub mod travail;
 pub use conteneurs::Conteneur;
 pub use emballage::{Emballe, Parts};
 pub use lieux::disponibles;
+pub use ouverture::{Depots, Ferme};
 pub use traitement::{Incineres, Traites};
 
 /// Rayon où un véhicule logistique à l'arrêt ravitaille ceux qui l'entourent (m).
@@ -96,12 +97,8 @@ pub struct Depot {
     pub sol: bool,
     /// Lieu dont ce sont les stocks (LOCATIONS, son indice dans [`Lieux`]).
     pub lieu: Option<u32>,
-    /// Dépôt d'une mairie : utilisable seulement reprise.
+    /// Dépôt d'une mairie : utilisable seulement reprise ([`Ferme`]).
     pub mairie: bool,
-    /// Utilisable : toujours, sauf un lieu qui n'a pas sa garnison, et une mairie, tant que des
-    /// zombies sont dans son rayon, ou que personne ne l'a reprise, ou qu'elle est en ruine
-    /// ([`ouvrir_lieux`]).
-    pub libre: bool,
     /// Construction bâtie dont c'est le dépôt (son numéro, [`ouvrir_depots`]) : dépôt de carburant ou
     /// de munitions, incinérateur, fosse commune.
     pub construction: Option<u32>,
@@ -126,7 +123,6 @@ impl Depot {
             sol: false,
             lieu: None,
             mairie: false,
-            libre: true,
             construction: None,
             traites: None,
             navire: None,
@@ -432,6 +428,7 @@ pub struct LogistiquePlugin;
 impl Plugin for LogistiquePlugin {
     fn build(&self, app: &mut App) {
         app.inscrire_entites::<Depot>("logistique.depots")
+            .inscrire_composant::<Depot, Ferme>("logistique.fermes")
             .inscrire_composant::<Unite, Cargaison>("logistique.cargaison")
             .inscrire_ressource::<ProchainDepot>("logistique.prochain")
             .inscrire_ressource::<Incineres>("logistique.incineres")
@@ -440,8 +437,11 @@ impl Plugin for LogistiquePlugin {
         let lieux = app.world().resource::<Lieux>();
         let depots = scenario.map(|s| lieux::au_depart(&s, lieux)).unwrap_or_default();
         app.insert_resource(ProchainDepot(depots.len() as u32));
-        for d in depots {
-            app.world_mut().spawn(d);
+        for (d, ouvert) in depots {
+            let mut e = app.world_mut().spawn(d);
+            if !ouvert {
+                e.insert(Ferme);
+            }
         }
         app.add_message::<Demande>()
             .add_message::<Livraison>()
@@ -454,7 +454,7 @@ impl Plugin for LogistiquePlugin {
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
             .add_systems(
                 FixedUpdate,
-                (ouvrir_soutes, suivre_navires, ouvrir_lieux, deposer_fret)
+                (ouverture::ouvrir_soutes, ouverture::suivre_navires, ouverture::ouvrir_lieux, deposer_fret)
                     .chain()
                     .in_set(Phase::Logistique)
                     .in_set(DepotsPrets)
@@ -557,10 +557,12 @@ fn a_l_arret(m: &Mobile) -> bool {
 
 /// Rangs d'une liste rangés par tile de leur position : une demande ne regarde que ceux des
 /// tiles à sa portée, au lieu de toute la liste (comme un index de base de données).
-struct ParTile(std::collections::HashMap<TileId, Vec<usize>>);
+#[derive(Debug, Default)]
+pub struct ParTile(std::collections::HashMap<TileId, Vec<usize>>);
 
 impl ParTile {
-    fn new(positions: impl IntoIterator<Item = Pos>) -> ParTile {
+    /// Les rangs des `positions`, dans leur ordre.
+    pub fn new(positions: impl IntoIterator<Item = Pos>) -> ParTile {
         let mut t: std::collections::HashMap<TileId, Vec<usize>> = Default::default();
         for (k, p) in positions.into_iter().enumerate() {
             t.entry(p.tile).or_default().push(k);
@@ -570,7 +572,7 @@ impl ParTile {
 
     /// Rangs, croissants, de ceux des tiles que touche le carré de côté 2 `r` autour de `p` :
     /// tous ceux à moins de `r`, et d'autres, que la distance écarte ensuite.
-    fn autour(&self, p: Pos, r: f32) -> Vec<usize> {
+    pub fn autour(&self, p: Pos, r: f32) -> Vec<usize> {
         let plage = |i: i32, l: f32| {
             let x = f64::from(l) + f64::from(TILE_SIZE / 2.0);
             let bout = |v: f64| (v / f64::from(TILE_SIZE)).floor() as i32;
@@ -589,12 +591,12 @@ impl ParTile {
 
 /// Sert les demandes dans l'ordre des demandeurs : au premier dépôt à portée qui a la
 /// ressource, sinon au premier véhicule logistique à l'arrêt à portée qui en porte ; à défaut, son secours
-/// de même. Dépôts et véhicules sont rangés par tile : une demande ne regarde que ceux de sa portée.
+/// de même. Dépôts ouverts et véhicules sont rangés par tile : une demande ne regarde que ceux de sa portée.
 #[allow(clippy::too_many_arguments)]
 fn servir(
     mut lues: MessageReader<Demande>,
     mut rendus: MessageReader<Rendu>,
-    mut depots: Query<&mut Depot>,
+    mut depots: Query<&mut Depot, Without<Ferme>>,
     mut mobiles: Query<(&Unite, &Mobile, &mut Cargaison)>,
     mut livraisons: MessageWriter<Livraison>,
     mut repris: MessageWriter<Repris>,
@@ -606,9 +608,7 @@ fn servir(
         let mut liste: Vec<Mut<Depot>> = depots.iter_mut().collect();
         liste.sort_by_key(|d| d.numero);
         for r in rendus {
-            if let Some(d) =
-                liste.iter_mut().find(|d| d.libre && d.traites.is_none() && d.pos.distance(r.pos) <= d.rayon)
-            {
+            if let Some(d) = liste.iter_mut().find(|d| d.traites.is_none() && d.pos.distance(r.pos) <= d.rayon) {
                 d.ajouter(r.ressource, r.quantite);
                 repris.write(Repris { demandeur: r.demandeur, ressource: r.ressource, quantite: r.quantite });
             }
@@ -635,7 +635,7 @@ fn servir(
             let mut donne = 0.0;
             for k in index_depots.autour(d.pos, portee(rayon_depots)) {
                 let depot = &mut liste[k];
-                let interdit = !depot.libre || depot.navire.is_some() && !matches!(d.demandeur, Demandeur::Unite(_));
+                let interdit = depot.navire.is_some() && !matches!(d.demandeur, Demandeur::Unite(_));
                 if interdit || depot.pos.distance(d.pos) > portee(depot.rayon) || depot.disponible(ressource) <= 0.0 {
                     continue;
                 }
@@ -672,7 +672,8 @@ fn manutentionner(
     mut aeronefs: Query<(&Aeronef, &Vol, &MissionFret, &NavetteLargage, &mut Cargaison), Without<Unite>>,
     membres: Query<&Unite>,
     chantiers: Query<&crate::constructions::Construction>,
-    mut depots: Query<&mut Depot>,
+    mut depots: Query<&mut Depot, Without<Ferme>>,
+    fermes: Query<&Depot, With<Ferme>>,
     mut finies: MessageWriter<EtapeFinie>,
     mut commands: Commands,
 ) {
@@ -705,6 +706,7 @@ fn manutentionner(
     let mut ctx = Contexte {
         catalogue: &catalogue,
         stocks: &mut stocks,
+        ferme: &|n| fermes.iter().any(|d| d.numero == n),
         prochain: &mut prochain,
         finies: &mut fins,
         nouveaux: &mut nouveaux,
@@ -726,9 +728,7 @@ fn manutentionner(
             if c.transfert.0 != depuis {
                 c.commencer(depuis);
             }
-            let Some(d) =
-                ctx.stocks.iter_mut().find(|d| d.numero == depot && d.libre && m.pos.distance(d.pos) <= d.rayon)
-            else {
+            let Some(d) = ctx.stocks.iter_mut().find(|d| d.numero == depot && m.pos.distance(d.pos) <= d.rayon) else {
                 ctx.finies.push(fin);
                 continue;
             };
@@ -800,7 +800,7 @@ fn charger_plateformes(
     r: &crate::aeronefs::navette::Rotation,
 ) {
     let (numero, pos) = qui;
-    let depot = ctx.stocks.iter_mut().find(|d| d.numero == r.depot && d.libre && pos.distance(d.pos) <= d.rayon);
+    let depot = ctx.stocks.iter_mut().find(|d| d.numero == r.depot && pos.distance(d.pos) <= d.rayon);
     let suite = depot.and_then(|d| {
         let x = plateformes::a_charger(ctx.catalogue, f, c, d, &r.ressources, r.suivante, charge)?;
         Some((d, x))
@@ -817,7 +817,10 @@ fn charger_plateformes(
 /// et les dépôts au sol nés sont écrits après la boucle.
 struct Contexte<'a, 'b> {
     catalogue: &'a Catalogue,
+    /// Les dépôts ouverts, par numéro.
     stocks: &'a mut [Mut<'b, Depot>],
+    /// Ce dépôt existe, mais il est fermé.
+    ferme: &'a dyn Fn(u32) -> bool,
     prochain: &'a mut ProchainDepot,
     finies: &'a mut Vec<EtapeFinie>,
     nouveaux: &'a mut Vec<Depot>,
@@ -853,11 +856,16 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
         Etape::Chargement => {
             let voulu = if quantite > 0.0 { quantite - c.transfert.1 } else { f32::INFINITY };
             let place = c.place(catalogue, f, ressource);
+            // En navette, il attend au dépôt d'avoir quelque chose à porter.
+            let attend = |c: &Cargaison| navette && c.transfert.1 <= VIDE && place > VIDE;
             let Some(d) = ctx.stocks.iter_mut().find(|d| d.numero == depot) else {
-                ctx.finies.push(fin);
+                // Il attend aussi qu'il rouvre, mais pas qu'il revienne.
+                if !(attend(c) && (ctx.ferme)(depot)) {
+                    ctx.finies.push(fin);
+                }
                 return;
             };
-            let a_portee = d.libre && pos.distance(d.pos) <= d.rayon;
+            let a_portee = pos.distance(d.pos) <= d.rayon;
             let mut contenu = if a_portee { d.parts(ressource) } else { Parts::default() };
             // Vers une unité, il la ravitaille en dépôt mobile : ni palettes ni conteneurs, à
             // ouvrir d'abord.
@@ -878,10 +886,8 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
             d.retirer_parts(ressource, pris);
             c.ajouter_parts(catalogue, f, ressource, pris);
             c.transfert.1 += pris.total();
-            // Fini : la quantité voulue, le plein, ou plus rien à prendre ; en navette, il
-            // attend au dépôt d'avoir quelque chose à porter.
-            let attend = navette && c.transfert.1 <= VIDE && place > VIDE;
-            if !attend && (sans_emploi > 0.0 || voulu - pris.total() <= VIDE) {
+            // Fini : la quantité voulue, le plein, ou plus rien à prendre.
+            if !attend(c) && (sans_emploi > 0.0 || voulu - pris.total() <= VIDE) {
                 info!(numero, "{quoi} : {:.1} chargés au dépôt {depot}", c.transfert.1);
                 ctx.finies.push(fin);
             }
@@ -928,7 +934,7 @@ fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut
 
 /// Pose à destination ce que `poser` ajoute à un dépôt : le dépôt visé, s'il est à portée du
 /// porteur `qui` (en `pos`) ou si celui-ci est `mobile` ; en un point, celui où il se trouve.
-/// Hors d'un dépôt, ou si celui qui était visé a disparu, un dépôt au sol naît sous lui.
+/// Hors d'un dépôt, ou si celui qui était visé a disparu ou a fermé, un dépôt au sol naît sous lui.
 fn deposer(
     ctx: &mut Contexte,
     (quoi, numero): (&str, u32),
@@ -938,8 +944,8 @@ fn deposer(
 ) {
     let ici = |d: &Depot| d.pos.distance(pos) <= d.rayon;
     let cible = ctx.stocks.iter_mut().find(|d| match vise {
-        Some(n) => d.numero == n && d.libre && (mobile || ici(d)),
-        None => d.libre && ici(d),
+        Some(n) => d.numero == n && (mobile || ici(d)),
+        None => ici(d),
     });
     if let Some(d) = cible {
         poser(d);
@@ -959,7 +965,7 @@ fn deposer_corps(
     catalogue: Res<Catalogue>,
     mut lus: MessageReader<crate::corps::CorpsRamasses>,
     mut prochain: ResMut<ProchainDepot>,
-    mut depots: Query<&mut Depot>,
+    mut depots: Query<&mut Depot, Without<Ferme>>,
     mut commands: Commands,
 ) {
     let ramasses: Vec<_> = lus.read().copied().collect();
@@ -992,14 +998,14 @@ fn ouvrir_depots(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     constructions: Query<&crate::constructions::Construction>,
-    depots: Query<&Depot>,
+    depots: Depots,
     mut prochain: ResMut<ProchainDepot>,
     mut commands: Commands,
 ) {
     if !tick.0.is_multiple_of(PERIODE_LIEUX) {
         return;
     }
-    let ouverts: std::collections::BTreeSet<u32> = depots.iter().filter_map(|d| d.construction).collect();
+    let ouverts: std::collections::BTreeSet<u32> = depots.ouverts().filter_map(|d| d.construction).collect();
     let mut nouveaux: Vec<_> = constructions
         .iter()
         .filter(|c| c.batie() && !ouverts.contains(&c.numero))
@@ -1020,40 +1026,6 @@ fn ouvrir_depots(
     }
 }
 
-/// Une fois par seconde, la soute d'aviation de chaque navire à flot que le scénario a approvisionné
-/// devient un dépôt qui couvre son pont d'envol (PHA).
-fn ouvrir_soutes(
-    tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
-    scenario: Res<ScenarioEnCours>,
-    navires: Query<(&Navire, &Nage)>,
-    depots: Query<&Depot>,
-    mut prochain: ResMut<ProchainDepot>,
-    mut commands: Commands,
-) {
-    if !tick.0.is_multiple_of(PERIODE_LIEUX) {
-        return;
-    }
-    let Some(s) = scenario.0.as_ref() else { return };
-    let ouvertes: std::collections::BTreeSet<u32> = depots.iter().filter_map(|d| d.navire).collect();
-    let mut nouvelles: Vec<_> = navires
-        .iter()
-        .filter(|(n, _)| !ouvertes.contains(&n.numero))
-        .filter_map(|(n, x)| {
-            let stocks = &s.navires.get(usize::from(n.rang))?.aviation;
-            let t = catalogue.navire(n.genre).filter(|t| t.pont.is_some() && !stocks.is_empty())?;
-            Some((n.numero, x.pos, t.longueur / 2.0, stocks.clone()))
-        })
-        .collect();
-    nouvelles.sort_by_key(|x| x.0);
-    for (navire, pos, rayon, stocks) in nouvelles {
-        let numero = prochain.0;
-        prochain.0 += 1;
-        info!(numero = navire, "navire : soute d'aviation, dépôt {numero}");
-        commands.spawn(Depot { navire: Some(navire), ..Depot::fixe(numero, pos, rayon, stocks) });
-    }
-}
-
 /// Range dans les soutes d'aviation ce qu'on leur livre.
 fn remplir_soutes(mut lus: MessageReader<StocksDeSoute>, mut depots: Query<&mut Depot>) {
     for x in lus.read() {
@@ -1063,51 +1035,8 @@ fn remplir_soutes(mut lus: MessageReader<StocksDeSoute>, mut depots: Query<&mut 
     }
 }
 
-/// Les soutes d'aviation suivent leur navire ; en haute mer avec lui (G-01), elles sont fermées.
-fn suivre_navires(navires: Query<(&Navire, &Nage)>, mut depots: Query<&mut Depot>) {
-    for mut d in &mut depots {
-        let Some(n) = d.navire else { continue };
-        let ou = navires.iter().find(|(x, _)| x.numero == n).map(|(_, x)| x.pos);
-        let (pos, libre) = (ou.unwrap_or(d.pos), ou.is_some());
-        if d.pos != pos || d.libre != libre {
-            (d.pos, d.libre) = (pos, libre);
-        }
-    }
-}
-
 /// Période de l'ouverture des lieux (ticks) : 1 s.
 const PERIODE_LIEUX: u64 = crate::app::secondes(1);
-
-/// Une fois par seconde, les stocks d'un lieu s'ouvrent quand il a sa garnison ([`Tenue`]), et se
-/// ferment dès qu'il ne l'a plus. Une mairie s'en passe : elle est reprise quand sa tile est active et qu'aucun zombie
-/// n'est dans son rayon ; perdue sinon. Reprise, elle le reste quand sa tile s'endort, tant qu'aucun
-/// zombie n'y vient (A-14). Ses stocks ne servent qu'une fois reprise, et debout ([`crate::mairies`]).
-fn ouvrir_lieux(
-    tick: Res<Tick>,
-    (tenue, presence): (Tenue, Presence),
-    ruines: Res<Ruines>,
-    mut depots: Query<&mut Depot>,
-) {
-    if !tick.0.is_multiple_of(PERIODE_LIEUX) {
-        return;
-    }
-    for mut d in &mut depots {
-        if d.lieu.is_none() && !d.mairie {
-            continue;
-        }
-        let reprise = || {
-            let debout = !ruines.mairies.contains_key(&d.numero);
-            debout && presence.toujours_tenu(d.pos, d.rayon, d.libre)
-        };
-        let libre = d.lieu.is_none_or(|k| tenue.tenu(k)) && (!d.mairie || reprise());
-        if d.libre != libre {
-            if d.mairie {
-                info!("mairie {} {}", d.numero, if libre { "reprise" } else { "perdue" });
-            }
-            d.libre = libre;
-        }
-    }
-}
 
 /// Les plateformes de largage arrivées au sol (D-05) : chacune un dépôt au sol qui porte sa
 /// cargaison ; vidé, il disparaît, la plateforme reste ([`crate::largages`]). Tombée à portée de
@@ -1116,7 +1045,7 @@ fn deposer_fret(
     catalogue: Res<Catalogue>,
     mut lues: MessageReader<crate::largages::PlateformeAuSol>,
     mut prochain: ResMut<ProchainDepot>,
-    mut depots: Query<&mut Depot>,
+    mut depots: Query<&mut Depot, Without<Ferme>>,
     mut commands: Commands,
 ) {
     let corps = catalogue.sante().map(|s| s.corps);
@@ -1143,7 +1072,7 @@ fn deposer_a_terre(
     catalogue: Res<Catalogue>,
     mut lus: MessageReader<StocksATerre>,
     mut prochain: ResMut<ProchainDepot>,
-    mut depots: Query<&mut Depot>,
+    mut depots: Query<&mut Depot, Without<Ferme>>,
     mut commands: Commands,
 ) {
     if lus.is_empty() {
@@ -1177,7 +1106,7 @@ fn deposer_a_terre(
 }
 
 /// Les dépôts au sol vides disparaissent.
-fn retirer_vides(depots: Query<(Entity, &Depot)>, mut commands: Commands) {
+fn retirer_vides(depots: Query<(Entity, &Depot), Without<Ferme>>, mut commands: Commands) {
     for (e, d) in &depots {
         if d.sol && d.conteneurs.is_empty() && d.stocks.iter().all(|(_, q)| *q <= VIDE) {
             commands.entity(e).despawn();
@@ -1202,7 +1131,6 @@ crate::etat::format::sauver_struct!(Depot {
     sol,
     lieu,
     mairie,
-    libre,
     construction,
     traites,
     navire

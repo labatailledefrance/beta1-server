@@ -1,0 +1,35 @@
+#:schema ../../../schema/objet.schema.json
+# Serval LAD (documentation/game-elements/units/vehicules-legers/serval.md).
+# Serval de lutte anti-drones : canon de 30 mm et radar de veille. Les zombies n'ont pas de drones ; son canon tire aussi
+# au sol. Le radar est sans effet en beta 1 (UNITS.md).
+# Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses, à régler en tests de jeu (D-06).
+# Armes de bord : dotations à vérifier.
+[unite]
+itineraire = "camion"
+# Hors route (40 km/h), puis sur la route au plus (90 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 11.1
+vitesse_course = 25.0
+modele = "serval-lad"
+# Optiques jour/nuit (A-11).
+vision_nocturne = true
+
+[[unite.armes]]
+arme = "canon-30-teleopere"
+dotation = 400
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "blinde-leger"
+places = 0
+carburant = "f-34"
+# Litres ; consommation en L/100 km.
+reservoir = 200.0
+consommation = 35.0
+debit_plein = 100.0
+portee_bruit = 800.0
+ecart = 10.0
+# Gabarit au sol (m) : à vérifier.
+longueur = 6.8
+largeur = 2.5
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 17500.0

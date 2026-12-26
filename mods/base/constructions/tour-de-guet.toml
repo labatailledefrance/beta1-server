@@ -8,7 +8,7 @@ longueur = 3.0
 largeur = 3.0
 hauteur = 6.0
 cout = { "bois" = 800.0 }
-batisseurs = ["ouvrier", "sapeur"]
+batisseurs = ["grue-mobile", "ouvrier", "sapeur"]
 batisseurs_min = 3
 # min.
 duree = 10.0

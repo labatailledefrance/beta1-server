@@ -3,6 +3,6 @@
 # Commandement et trois pelotons. Composition : hypothèse de jeu, à vérifier.
 [formation]
 echelon = "compagnie"
-membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc"]
+membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "vb2l"]
 subordonnees = [{ formation = "peloton-reconnaissance", nombre = 3 }]
 ecart = 400.0

@@ -10,7 +10,7 @@ use beta1_server::app::{self, Monde, secondes};
 use beta1_server::catalogue::Catalogue;
 use beta1_server::determinisme::StateHash;
 use beta1_server::lieux::Lieux;
-use beta1_server::logistique::Depot;
+use beta1_server::logistique::{Depot, Ferme};
 use beta1_server::meteo::Horloge;
 use beta1_server::sante::{Blesse, Blessure, Sante};
 use beta1_server::tiles::Donnees;
@@ -81,8 +81,8 @@ fn monde_de(categorie: &str, catalogue: Catalogue, threads: usize) -> App {
 /// Gardes du lieu, et son dépôt ouvert ou non.
 fn etat(a: &mut App) -> (u16, bool) {
     let gardes = a.world().resource::<Garnisons>().nombres.get(&0).copied().unwrap_or(0);
-    let mut q = a.world_mut().query::<&Depot>();
-    (gardes, q.iter(a.world()).find(|d| d.lieu == Some(0)).unwrap().libre)
+    let mut q = a.world_mut().query::<(&Depot, Has<Ferme>)>();
+    (gardes, !q.iter(a.world()).find(|(d, _)| d.lieu == Some(0)).unwrap().1)
 }
 
 /// Numéros des unités de ce type, croissants.
@@ -166,12 +166,12 @@ fn un_depot_pose_sur_la_mairie_est_son_stock() {
         depot(146_700.0, 20.0),
     );
     let mut a = monde_de("mairies", commun::avec_scenario("essai-mairie", &scenario), 1);
-    let mut q = a.world_mut().query::<&Depot>();
-    let mut depots: Vec<&Depot> = q.iter(a.world()).collect();
-    depots.sort_unstable_by_key(|d| d.numero);
-    let vus: Vec<_> = depots.iter().map(|d| (d.numero, d.lieu, d.mairie, d.libre, d.stocks[0].1)).collect();
+    let mut q = a.world_mut().query::<(&Depot, Has<Ferme>)>();
+    let mut depots: Vec<(&Depot, bool)> = q.iter(a.world()).collect();
+    depots.sort_unstable_by_key(|(d, _)| d.numero);
+    let vus: Vec<_> = depots.iter().map(|(d, ferme)| (d.numero, d.lieu, d.mairie, !ferme, d.stocks[0].1)).collect();
     assert_eq!(vus, [(0, None, false, true, 20.0), (1, Some(0), true, true, 300.0)], "reprise, sans zombie");
-    assert_eq!(depots[1].pos, LIEU);
+    assert_eq!(depots[1].0.pos, LIEU);
 }
 
 /// Des stocks pour un seul type de lieu ne vont qu'à lui ; les autres de sa catégorie gardent les leurs.

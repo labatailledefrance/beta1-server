@@ -1,11 +1,12 @@
 #:schema ../../../schema/objet.schema.json
 # Régiment d'artillerie (D-01) : 14 hommes, 44 véhicules.
-# Seize CAESAR et huit mortiers de 120 mm. À vérifier.
+# Huit CAESAR, huit CAESAR Mk II et huit mortiers de 120 mm. À vérifier.
 [formation]
 echelon = "regiment"
 membres = ["chef-de-groupe", "operateur-radio-jtac", "infirmier", "infirmier", "griffon-epc", "vbl"]
 subordonnees = [
-  { formation = "batterie-caesar", nombre = 2 },
+  { formation = "batterie-caesar" },
+  { formation = "batterie-caesar-mk2" },
   { formation = "batterie-mortiers" },
   { formation = "compagnie-logistique" },
 ]

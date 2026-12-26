@@ -18,13 +18,13 @@ use bevy::prelude::*;
 use beta1_common::catalogue::IdRessource;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    AeronefVue, AlerteVue, BatimentVue, CaleVue, CargaisonVue, ConteneurVue, CorpsTile, DegatsTile, DepotVue,
-    EmballeVue, EtapeFret, ExplosionVue, FeuTile, FosseVue, FretVue, HabitantsTile, MAX_CALES, MAX_CONTENEURS_VUS,
-    MAX_LOGEMENTS_TILE, MAX_LOTS, MAX_LOTS_CONTENEUR, MAX_PASSAGERS_VUS, MAX_STOCKS_DEPOT, MAX_TRAVERSEES, MunitionVue,
-    NavireVue, PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, Tournee, TrainVue,
-    TraverseeVue, cap_octet,
+    AeronefVue, AlerteVue, BatimentVue, CaleVue, CargaisonVue, ConteneurVue, CorpsTile, DegatsTile, EmballeVue,
+    EtapeFret, ExplosionVue, FeuTile, FretVue, HabitantsTile, MAX_CALES, MAX_CONTENEURS_VUS, MAX_LOGEMENTS_TILE,
+    MAX_LOTS, MAX_LOTS_CONTENEUR, MAX_PASSAGERS_VUS, MAX_TRAVERSEES, MunitionVue, NavireVue, PassagerVue, PhaseVol,
+    PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, Tournee, TrainVue, TraverseeVue, cap_octet,
 };
 
+use super::depots::{VueDepots, voir_depots};
 use super::{
     CorpsVus, Feux, HabitantsVus, Instantane, PERIODE_DENSITES, PERIODE_DEPOTS, ParTile, SharedRes, ZombieInst,
     densite, ecarts, positions,
@@ -52,7 +52,7 @@ use crate::explosions::Eclair;
 use crate::frappes::{BombeEnVol, BombesEnVol};
 use crate::incendies::Incendies;
 use crate::lieux::Lieux;
-use crate::logistique::{Cargaison, Conteneur, Depot, Emballe};
+use crate::logistique::{Cargaison, Conteneur, Emballe};
 use crate::lumieres::FuseeOuverte;
 use crate::navires::fret::{LiaisonFret, cale_vue};
 use crate::navires::soutes::Soutes;
@@ -142,15 +142,13 @@ pub struct VueBord {
     sale: bool,
 }
 
-/// Cargaisons des véhicules logistiques et des aéronefs ; dépôts, les ticks où ils sont envoyés.
+/// Cargaisons des véhicules logistiques et des aéronefs.
 #[derive(Resource, Debug, Default)]
 pub struct VueLogistique {
     /// Numéro → lots (plateau et citerne réunis), recalculés quand une cargaison a changé.
     cargaisons: Arc<BTreeMap<u32, CargaisonVue>>,
     /// Porteurs d'une cargaison au dernier passage.
     effectif: usize,
-    /// Dépôts, numéros croissants.
-    depots: Option<Arc<Vec<DepotVue>>>,
     /// Véhicules logistiques et engins de débarquement embarqués : numéro → celui qui les porte.
     embarques: Arc<BTreeMap<u32, u32>>,
 }
@@ -178,6 +176,7 @@ pub fn brancher(app: &mut App) {
         .init_resource::<VueCales>()
         .init_resource::<VueBord>()
         .init_resource::<VueLogistique>()
+        .init_resource::<VueDepots>()
         .init_resource::<VueArmes>()
         .add_systems(FixedUpdate, noter.in_set(phase))
         .add_systems(
@@ -188,6 +187,7 @@ pub fn brancher(app: &mut App) {
                 (voir_flotte, voir_trains, voir_traversees).after(voir_bord),
                 voir_cales,
                 voir_logistique,
+                voir_depots,
                 voir_armes,
             )
                 .in_set(phase)
@@ -482,29 +482,28 @@ fn aeronef_vu(
 }
 
 /// Lots d'une liste de stocks, `max` au plus, jamais négatifs.
-fn lots_vus(lots: &[(IdRessource, f32)], max: usize) -> Vec<(u16, f32)> {
+pub(super) fn lots_vus(lots: &[(IdRessource, f32)], max: usize) -> Vec<(u16, f32)> {
     lots.iter().take(max).map(|(r, q)| (r.0, if *q > 0.0 { *q } else { 0.0 })).collect()
 }
 
 /// Part emballée de ces lots, `max` au plus.
-fn emballes_vus(emballes: &[Emballe], max: usize) -> Vec<EmballeVue> {
+pub(super) fn emballes_vus(emballes: &[Emballe], max: usize) -> Vec<EmballeVue> {
     let vue = |e: &Emballe| EmballeVue { ressource: e.ressource.0, caisses: e.caisses, palettes: e.palettes };
     emballes.iter().take(max).map(vue).collect()
 }
 
 /// Conteneurs pleins, [`MAX_CONTENEURS_VUS`] au plus.
-fn conteneurs_vus(conteneurs: &[Conteneur]) -> Vec<ConteneurVue> {
+pub(super) fn conteneurs_vus(conteneurs: &[Conteneur]) -> Vec<ConteneurVue> {
     let vue = |k: &Conteneur| ConteneurVue { contenu: lots_vus(&k.contenu, MAX_LOTS_CONTENEUR) };
     conteneurs.iter().take(MAX_CONTENEURS_VUS).map(vue).collect()
 }
 
-/// Cargaisons (recalculées quand l'une a changé) et dépôts ([`VueLogistique`]).
+/// Cargaisons, recalculées quand l'une a changé, et ceux qui les portent ([`VueLogistique`]).
 #[allow(clippy::type_complexity)]
 fn voir_logistique(
     tick: Res<Tick>,
     cargaisons: (Query<(&Unite, &Cargaison)>, Query<(&Aeronef, &Cargaison)>),
     changees: Query<(), Changed<Cargaison>>,
-    (depots, ruines): (Query<&Depot>, Res<crate::mairies::Ruines>),
     a_bord: (Query<(&Unite, &ABord), With<Cargaison>>, Query<(&Navire, &Embarquee)>),
     mut vue: ResMut<VueLogistique>,
 ) {
@@ -529,30 +528,6 @@ fn voir_logistique(
             vue.embarques = Arc::new(embarques);
         }
     }
-    vue.depots = tick.0.is_multiple_of(PERIODE_DEPOTS).then(|| {
-        // Une soute en haute mer avec son navire n'est nulle part.
-        let mut d: Vec<DepotVue> = depots
-            .iter()
-            .filter(|d| d.navire.is_none() || d.libre)
-            .map(|d| DepotVue {
-                numero: d.numero,
-                // Une soute d'aviation bouge avec son navire : le client la trouve par celui-ci,
-                // et sa tile suffit (la liste ne change pas à chaque seconde de route).
-                pos: if d.navire.is_some() { Pos { tile: d.pos.tile, local: [0.0; 2] } } else { d.pos },
-                rayon: d.rayon,
-                mairie: d.mairie,
-                ferme: !d.libre,
-                ruine: ruines.mairies.get(&d.numero).map(|r| r.porte),
-                navire: d.navire,
-                fosse: d.traites.and_then(|x| Some(FosseVue { corps: x.corps, capacite: x.capacite? })),
-                stocks: lots_vus(&d.stocks, MAX_STOCKS_DEPOT),
-                emballes: emballes_vus(&d.emballes, MAX_STOCKS_DEPOT),
-                conteneurs: conteneurs_vus(&d.conteneurs),
-            })
-            .collect();
-        d.sort_unstable_by_key(|d| d.numero);
-        Arc::new(d)
-    });
 }
 
 /// Bombes en vol, fusées éclairantes, plateformes sous voile, bâtiments occupés ([`VueArmes`]).
@@ -675,11 +650,11 @@ fn broadcast_state(
     (tick, cadence): (Res<Tick>, Res<crate::app::Cadence>),
     shared: Res<SharedRes>,
     (donnees, stocks, actives, zombies): (Res<Donnees>, Res<Stocks>, Res<TilesActives>, Query<&Zombies>),
-    (mut unites, (mut flotte, trains, traversees, cales), bord, mut logistique, mut armes, mut evenements): (
+    (mut unites, (mut flotte, trains, traversees, cales), bord, (logistique, mut depots), mut armes, mut evenements): (
         ResMut<VueUnites>,
         (ResMut<VueFlotte>, Res<VueTrains>, Res<VueTraversees>, Res<VueCales>),
         Res<VueBord>,
-        ResMut<VueLogistique>,
+        (Res<VueLogistique>, ResMut<VueDepots>),
         ResMut<VueArmes>,
         ResMut<Evenements>,
     ),
@@ -750,7 +725,7 @@ fn broadcast_state(
         feux: None,
         corps: None,
         constructions: constructions.0.clone(),
-        depots: logistique.depots.take(),
+        depots: depots.depots.take(),
         itineraires: u.itineraires().clone(),
         suites: Suites::clone(&suites),
         cargaisons: logistique.cargaisons.clone(),

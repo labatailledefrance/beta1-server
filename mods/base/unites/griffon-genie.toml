@@ -1,0 +1,46 @@
+#:schema ../../../schema/objet.schema.json
+# Griffon génie (documentation/game-elements/units/vehicules-legers/griffon.md).
+# Griffon du génie : un groupe de sapeurs, ses outils et de quoi bâtir les premiers obstacles sans attendre un camion.
+# Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses, à régler en tests de jeu (D-06).
+# Arme de bord : dotation à vérifier.
+[unite]
+itineraire = "blinde"
+# Hors route (40 km/h), puis sur la route au plus (90 km/h), bornée par la classe d'itinéraire.
+vitesse_marche = 11.1
+vitesse_course = 25.0
+modele = "vbmr-griffon-genie"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+[[unite.armes]]
+arme = "mitrailleuse-7-62"
+dotation = 1000
+
+[unite.vehicule]
+# Catégorie de blindage : ce que le souffle d'une explosion lui fait (G-05) ; à vérifier.
+blindage = "blinde-leger"
+places = 8
+carburant = "f-34"
+# Litres ; consommation en L/100 km.
+reservoir = 400.0
+consommation = 50.0
+debit_plein = 100.0
+portee_bruit = 900.0
+ecart = 12.0
+# Gabarit au sol (m) : à vérifier.
+longueur = 8.1
+largeur = 2.5
+# Masse en ordre de combat (kg) : à vérifier.
+masse = 24500.0
+
+# Galerie et coffres : à la main.
+[unite.vehicule.fret]
+# kg ; m³ ; t/min.
+charge_utile = 1500.0
+volume = 4.0
+debit = 0.1
+
+# Ce que porte sa galerie en entrant en jeu : hypothèse, à régler en tests de jeu (D-06).
+[unite.vehicule.dotation]
+"barbeles-et-piquets" = 480.0
+"sacs-de-sable" = 400.0

@@ -1045,6 +1045,20 @@ fn un_engin_leve_seul_un_talus_et_brule_son_carburant() {
 }
 
 #[test]
+fn un_engin_trouve_ne_travaille_qu_avec_quelqu_un_aux_commandes() {
+    const BULLDOZER: u32 = EGAME;
+    let mut a = monde_avec(2, 146_500.0, &PARC.replace("egame", "bulldozer"));
+    let talus = id(&a, "talus");
+    construire(&mut a, vec![BULLDOZER], talus, ICI, 0, 0);
+    app::avancer_de(&mut a, 20 * 30);
+    assert_eq!(constructions(&mut a)[0].presents, 0);
+    let consigne = Consigne::Embarquer { vehicule: BULLDOZER };
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![1], consigne });
+    // Il garde son ordre : quelqu'un à bord, il y va, et vaut trente-cinq bâtisseurs.
+    jusqu_a(&mut a, 20 * 180, |a| constructions(a)[0].presents == 35);
+}
+
+#[test]
 fn un_fosse_arrete_les_zombies_et_leurs_coups_n_y_font_rien() {
     // À la place du mur : on voit par-dessus.
     let mut a = monde_avec(2, 146_500.0, &BATIES.replacen("essai-mur", "fosse", 1));

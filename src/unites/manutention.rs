@@ -22,7 +22,7 @@ use crate::catalogue::Catalogue;
 use crate::constructions::zone::ZoneDeTravail;
 use crate::constructions::{Construction, RAYON_ZONE};
 use crate::logistique::chantiers::{besoins_zone, depot_pour, livraison};
-use crate::logistique::{Cargaison, Depot, EtapeFinie, RAYON_MOBILE, VIDE};
+use crate::logistique::{Cargaison, Depots, EtapeFinie, RAYON_MOBILE, VIDE};
 use crate::sante::Sante;
 use crate::sante::piles::A_CHANGER;
 use crate::vehicules::Carburant;
@@ -36,13 +36,13 @@ pub(super) fn ordre(
     catalogue: &Catalogue,
     u: &Unite,
     groupes: &BTreeMap<u32, u32>,
-    depots: &Query<&Depot>,
+    depots: &Depots,
     depuis: u64,
 ) -> Option<Ordre> {
     if !a_du_fret(catalogue, u.genre) {
         return None;
     }
-    let place = |n: u32| depots.iter().find(|d| d.numero == n && d.navire.is_none()).map(|d| d.pos);
+    let place = |n: u32| depots.de(n).filter(|d| d.navire.is_none()).map(|d| d.pos);
     let connue = |r: u16| catalogue.ressource(IdRessource(r)).map(|_| IdRessource(r));
     // Emballer ou déballer : jamais les corps.
     let au_travail = |depot, r, quantite, colis| {
@@ -82,7 +82,7 @@ pub(super) fn ordre(
 pub(super) fn suivre(
     tick: Res<Tick>,
     mut finies: MessageReader<EtapeFinie>,
-    depots: Query<&Depot>,
+    depots: Depots,
     vehicules: Query<(&Unite, &Mobile)>,
     mut unites: Query<(&Unite, &Mobile, &Trajet, &mut Ordre)>,
 ) {
@@ -93,7 +93,7 @@ pub(super) fn suivre(
     for (u, m, trajet, mut ordre) in &mut unites {
         let nouveau = match *ordre {
             Ordre::Emballer { depot, ressource, quantite, colis, etape, but, depuis } => {
-                let ici = depots.iter().find(|d| d.numero == depot).map(|d| (d.pos, d.rayon));
+                let ici = depots.de(depot).map(|d| (d.pos, d.rayon));
                 match (etape, but, ici) {
                     (EtapeTravail::Travail, ..) if !finies.contains(&(u.numero, depuis)) => continue,
                     (EtapeTravail::EnRoute, Some(b), Some(d)) if !sans_chemin(trajet, b) => {
@@ -146,17 +146,17 @@ pub(super) fn approvisionner(
     finies: &BTreeSet<(u32, u64)>,
     tick: u64,
     catalogue: &Catalogue,
-    (depots, chantiers): (&Query<&Depot>, &Query<&Construction>),
+    (depots, chantiers): (&Depots, &Query<&Construction>),
     cargaisons: &Query<(&Unite, &Cargaison)>,
 ) -> Option<Ordre> {
     let Ordre::Approvisionner { zone, rayon, depot: charge, etape, but, depuis } = ordre else { return None };
     let avec = |depot, etape, but, depuis| Ordre::Approvisionner { zone, rayon, depot, etape, but, depuis };
-    let depot = |n: u32| depots.iter().find(|d| d.numero == n).map(|d| (d.pos, d.rayon));
+    let depot = |n: u32| depots.de(n).map(|d| (d.pos, d.rayon));
     let sans_chemin = |b: Pos| trajet.pour == Some(b) && trajet.echec;
     let fin = finies.contains(&(u.numero, depuis));
     let suite = match etape {
         EtapeAppro::Bilan if tick.is_multiple_of(PERIODE_CHANTIER) => {
-            let besoins = besoins_zone(catalogue, chantiers.iter(), depots.iter(), (zone, rayon));
+            let besoins = besoins_zone(catalogue, chantiers.iter(), depots.ouverts(), (zone, rayon));
             let cargo = cargaisons.iter().find(|(x, _)| x.numero == u.numero).map(|(_, c)| c);
             let porte = |r| cargo.is_some_and(|c| c.disponible(r) > VIDE);
             if besoins.is_empty() {
@@ -165,7 +165,7 @@ pub(super) fn approvisionner(
             } else if let Some(lieu) = livraison(&besoins, (zone, rayon), m.pos, porte) {
                 avec(None, EtapeAppro::VersZone, Some(lieu), tick)
             } else {
-                let n = depot_pour(&besoins, depots.iter(), zone)?;
+                let n = depot_pour(&besoins, depots.ouverts(), zone)?;
                 avec(Some(n), EtapeAppro::VersDepot, depot(n).map(|x| x.0), tick)
             }
         }

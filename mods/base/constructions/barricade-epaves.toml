@@ -11,7 +11,7 @@ hauteur = 1.4
 niveaux = 2
 cout = { "vehicules-epaves" = 1.0 }
 # Une lame ou une grue : une épave ne se pousse pas à la main.
-batisseurs = ["dcl", "depanneur-roues", "ebg-vt"]
+batisseurs = ["dcl", "depanneur-roues", "ebg-vt", "grue-mobile", "pelle-mecanique"]
 batisseurs_min = 10
 # min.
 duree = 3.0

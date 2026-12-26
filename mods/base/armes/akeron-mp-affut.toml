@@ -1,0 +1,25 @@
+#:schema ../../../schema/objet.schema.json
+# Poste Akeron MP sur affût, au toit d'un véhicule léger (documentation/game-elements/units/vehicules-legers/vbl.md) : son
+# équipage le sert seul. Un missile coûteux pour quelques zombies : il ne part que sur un groupe. Valeurs
+# publiques approchées, à vérifier ; rayon d'effet, groupe, précision et bruit : hypothèses (D-06).
+[arme]
+portee = 4000.0
+portee_errants = 1000.0
+cadence = 2.0
+rafale = [1, 1]
+pause = [20.0, 30.0]
+chargeur = 1
+# Remettre un missile sur le poste, debout dans la trappe.
+rechargement = 30.0
+reaction = [5.0, 10.0]
+touche_pres = 0.9
+distance_touche = 5000.0
+touche_plancher = 0.05
+facteur_mouvement = 0.1
+portee_bruit = 2000.0
+groupe_min = 5
+
+[[arme.munitions]]
+ressource = "akeron-mp"
+vitesse = 150.0  # missile, vitesse moyenne de vol, à vérifier
+rayon_effet = 6.0

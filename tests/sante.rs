@@ -1,6 +1,6 @@
 //! Santé, moral et usure (A-16 à A-18) : provisions de l'inventaire (D-05) complétées au dépôt et
 //! alerte sans dépôt, blessé grave opéré à l'hôpital de campagne ou mort sans lui, pansement par
-//! l'infirmier, débandade, perte du chef, décontamination, mises à jour étalées sur la seconde, déterminisme.
+//! l'infirmier, véhicule sanitaire, débandade, perte du chef, décontamination, mises à jour étalées sur la seconde, déterminisme.
 
 mod commun;
 
@@ -17,20 +17,21 @@ use beta1_server::corps::{Corps, Tombe};
 use beta1_server::determinisme::StateHash;
 use beta1_server::logistique::Depot;
 use beta1_server::sante::{self, Blesse, Blessure, Deces, PERIODE, Sante, UnitePerdue, creneau};
-use beta1_server::unites::{OrdreJoueur, Unite};
+use beta1_server::unites::{ABord, OrdreJoueur, Unite};
 use commun::alertes;
 
 /// Tile des groupes (tiles d'essai : bâti pour i < 100, rivière en j = 250, mer en j = 0).
 const T: TileId = TileId { ix: 146, iy: 6837 };
 /// Numéros (à partir de 1) : huit fantassins près du dépôt et de l'hôpital, puis un fusilier isolé,
-/// puis un infirmier à côté des huit.
+/// puis un infirmier à côté des huit, puis un véhicule sanitaire près de l'isolé.
 const ISOLE: u32 = 9;
 const INFIRMIER: u32 = 10;
+const VSS: u32 = 11;
 
 /// Mod `base` et un mod d'essai : un groupe de combat en (-100, 100) de `T`, à côté d'un dépôt
 /// (vivres, eau, soins) et d'un hôpital de campagne bâti ; un fusilier seul en (300, 300), loin
-/// de tout ; un infirmier seul en (-90, 100) ; sans zombie. Règles de santé de `base`, sauf un délai de chirurgie d'une minute et
-/// un ramassage des corps d'un par seconde.
+/// de tout, un Griffon VSS à 20 m de lui ; un infirmier seul en (-90, 100) ; sans zombie. Règles de santé de
+/// `base`, sauf un délai de chirurgie d'une minute et un ramassage des corps d'un par seconde.
 fn catalogue() -> Catalogue {
     let d = commun::dossier();
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base");
@@ -70,6 +71,11 @@ zone = "LAMB93"
 x = 146410.0
 y = 6837600.0
 membres = ["infirmier"]
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146820.0
+y = 6837800.0
+membres = ["griffon-vss"]
 [[scenario.depots]]
 zone = "LAMB93"
 x = 146420.0
@@ -257,6 +263,31 @@ fn l_infirmier_panse_un_blesse_leger() {
     assert!(matches!(s.blessure, Blessure::Legere { gueri_au } if gueri_au > 0), "pansé : {s:?}");
     assert_eq!(s.provisions.materiel, 0.0, "le pansement employé");
     assert_eq!(sante(&mut a, INFIRMIER).unwrap().provisions.materiel, trousse - pansement, "pris à sa trousse");
+}
+
+#[test]
+fn a_bord_du_sanitaire_un_blesse_grave_tient() {
+    let mut a = monde(2);
+    let consigne = Consigne::Embarquer { vehicule: VSS };
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![ISOLE], consigne });
+    app::avancer_de(&mut a, 1200);
+    let mut q = a.world_mut().query::<(&Unite, &ABord)>();
+    let porteur = q.iter(a.world()).find(|(u, _)| u.numero == ISOLE).map(|(_, b)| b.vehicule);
+    assert_eq!(porteur, Some(VSS));
+    let meurt = |a: &mut App| match sante(a, ISOLE).unwrap().blessure {
+        Blessure::Grave { meurt_au } => meurt_au,
+        autre => panic!("{autre:?}"),
+    };
+    let r = *a.world().resource::<Catalogue>().sante().unwrap();
+    let trousse = sante(&mut a, ISOLE).unwrap().provisions.materiel;
+    a.world_mut().write_message(Blesse { unite: ISOLE, grave: true });
+    app::avancer_de(&mut a, 40);
+    let avant = meurt(&mut a);
+    // Vingt secondes : la part du délai que l'équipage lui rend.
+    app::avancer_de(&mut a, 20 * PERIODE);
+    let sursis = ((1.0 - r.stabilisation) * PERIODE as f32).round() as u64;
+    assert_eq!(meurt(&mut a), avant + 20 * sursis);
+    assert_eq!(sante(&mut a, ISOLE).unwrap().provisions.materiel, trousse, "l'équipage a de quoi");
 }
 
 #[test]

@@ -15,7 +15,7 @@ use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::fret::{Contenant, Lots, PERIODE, Voyage, au_lieu, masse, oter, recus, remplir};
 use crate::lieux::Lieux;
-use crate::logistique::{Demande, Depot, DepotsPrets, Livraison, Service, StocksDeLieu, ajouter};
+use crate::logistique::{Demande, Depots, DepotsPrets, Livraison, Service, StocksDeLieu, ajouter};
 use crate::quais::Debarquements;
 
 /// Ce qu'un train porte, et sa liaison de fret s'il en a une.
@@ -104,7 +104,7 @@ fn debit(catalogue: &Catalogue, lieux: &Lieux, gare: u32) -> f32 {
 fn charger(
     (tick, catalogue, lieux): (Res<Tick>, Res<Catalogue>, Res<Lieux>),
     mut trains: Query<(&Train, &mut Wagons)>,
-    depots: Query<&Depot>,
+    depots: Depots,
     mut demandes: MessageWriter<Demande>,
 ) {
     if !tick.0.is_multiple_of(PERIODE) {
@@ -115,7 +115,7 @@ fn charger(
         let Some(t) = catalogue.train(n.genre) else { continue };
         let debit = v.lieu(&lieux).map_or(0.0, |gare| debit(&catalogue, &lieux, gare));
         let c = Contenant { numero: n.numero, lots: &wagons.stocks, charge: t.charge, debit };
-        match remplir((&catalogue, &lieux), depots.iter(), v, c) {
+        match remplir((&catalogue, &lieux), depots.ouverts(), v, c) {
             Ok(siennes) => {
                 demandes.write_batch(siennes);
             }

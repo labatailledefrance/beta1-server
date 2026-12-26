@@ -19,7 +19,7 @@ use crate::app::{Phase, Tick, secondes};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::fret::{Contenant, PERIODE, Voyage, au_lieu, oter, recus, remplir};
-use crate::logistique::{Demande, Depot, DepotsPrets, Livraison, Service, StocksDeLieu, ajouter};
+use crate::logistique::{Demande, Depots, DepotsPrets, Livraison, Service, StocksDeLieu, ajouter};
 use crate::navigation::RouteMer;
 use crate::navigation::escales::Escales;
 use crate::quais::Debarquements;
@@ -150,7 +150,7 @@ pub fn conduire(
 pub(super) fn charger(
     (tick, catalogue, escales): (Res<Tick>, Res<Catalogue>, Escales),
     mut navires: Query<(&Navire, &Cale, &mut LiaisonFret), With<Nage>>,
-    depots: Query<&Depot>,
+    depots: Depots,
     mut demandes: MessageWriter<Demande>,
 ) {
     if !tick.0.is_multiple_of(PERIODE) {
@@ -162,7 +162,7 @@ pub(super) fn charger(
         let lieux = &escales.tenue.lieux;
         let debit = v.lieu(lieux).map_or(0.0, |port| escales.debit(port, t));
         let c = Contenant { numero: n.numero, lots: &cale.stocks, charge: t.charge, debit };
-        match remplir((&catalogue, lieux), depots.iter(), v, c) {
+        match remplir((&catalogue, lieux), depots.ouverts(), v, c) {
             Ok(siennes) => {
                 demandes.write_batch(siennes);
             }

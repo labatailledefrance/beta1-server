@@ -159,6 +159,9 @@ pub struct Vehicule {
     /// Sans équipage : un de ses passagers le conduit, et sans passager apte il ne roule pas ; un véhicule civil trouvé.
     #[serde(default)]
     pub conducteur: bool,
+    /// Véhicule sanitaire (A-18) : son équipage panse et stabilise les blessés qu'il emporte, et il a de quoi.
+    #[serde(default)]
+    pub soins: bool,
     /// Ouvert : à l'arrêt, un zombie au contact mord ses occupants ; absent : fermé, il les abrite.
     #[serde(default)]
     pub ouvert: Option<VehiculeOuvert>,
@@ -239,6 +242,7 @@ impl Vehicule {
         Motorisation {
             places: self.places,
             conducteur: self.conducteur,
+            soins: self.soins,
             ouvert: self.ouvert.map(|x| Ouvert { equipage: x.equipage }),
             tireurs: self.tireurs,
             carburant,
@@ -303,6 +307,9 @@ impl Vehicule {
         {
             erreurs
                 .push(format!("vehicule.ouvert.equipage = {} : 0 si un passager le conduit, et lui seul", x.equipage));
+        }
+        if self.soins && (self.conducteur || self.places == 0) {
+            erreurs.push("vehicule.soins : il lui faut un équipage, et des places".to_owned());
         }
         if self.tireurs > self.places {
             erreurs.push(format!("vehicule.tireurs = {} : au plus ses places ({})", self.tireurs, self.places));

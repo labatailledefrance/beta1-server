@@ -1,6 +1,6 @@
 #:schema ../../../schema/objet.schema.json
 # Section sol-air (D-01).
-# Deux Crotale NG et leur PVP : ils tiennent la place des Mistral de l'armée de Terre, sans type d'unité.
+# Deux Crotale NG de l'armée de l'Air et de l'Espace et leur PVP.
 [formation]
 echelon = "section"
 membres = ["crotale-ng", "crotale-ng", "pvp"]

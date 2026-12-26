@@ -38,7 +38,7 @@ use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
 use crate::corps::{Corps, CorpsPris};
-use crate::logistique::{Cargaison, Depot, EtapeFinie, fret};
+use crate::logistique::{Cargaison, Depots, EtapeFinie, fret};
 use crate::tiles::{TileActive, TilesActives};
 use crate::zombies::{Stocks, Zombies};
 
@@ -367,7 +367,7 @@ fn sites_des_ordres(
     id_corps: IdRessource,
     liste: &[Equipier],
     constructions: &Query<&Construction>,
-    depots: &Query<&Depot>,
+    depots: &Depots,
 ) -> BTreeMap<u32, Option<Site>> {
     let mut sites: BTreeMap<u32, Option<Site>> = BTreeMap::new();
     for (.., o, cargaison, _) in liste {
@@ -376,7 +376,7 @@ fn sites_des_ordres(
             let c = constructions.iter().find(|c| c.numero == numero)?;
             let t = catalogue.construction(c.genre)?;
             let portee = t.traitement?.portee;
-            let depot = depots.iter().find(|d| d.construction == Some(numero));
+            let depot = depots.ouverts().find(|d| d.construction == Some(numero));
             let attendent = depot.map_or(0.0, |d| d.quantite(id_corps)).ceil() as u32;
             Some(Site {
                 pos: c.pos,
@@ -420,7 +420,7 @@ pub(crate) fn traiter(
     corps: Res<Corps>,
     controle: Option<Res<crate::controle::Controle>>,
     (actives, tiles, zombies, stocks): (Res<TilesActives>, Query<&TileActive>, Query<&Zombies>, Res<Stocks>),
-    (constructions, depots): (Query<&Construction>, Query<&Depot>),
+    (constructions, depots): (Query<&Construction>, Depots),
     (mut pris, mut finies): (MessageReader<CorpsPris>, MessageReader<EtapeFinie>),
     mut apportes: MessageWriter<CorpsApportes>,
     mut unites: Query<Affectee>,

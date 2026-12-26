@@ -115,6 +115,14 @@ pub fn creneau(numero: u32) -> u64 {
 /// Période où une personne complète son inventaire au dépôt (ticks) : 10 s, un multiple de
 /// [`PERIODE`].
 const PERIODE_PLEIN: u64 = crate::app::secondes(10);
+
+/// La personne `numero`, mise à jour au tick `t`, complète-t-elle son inventaire cette fois-ci ? Les blocs ([`BLOC`]) d'un
+/// même créneau passent l'un après l'autre : tous à la même seconde, le service des dépôts débordait un tick sur dix.
+fn complete(numero: u32, t: u64) -> bool {
+    let tours = PERIODE_PLEIN / PERIODE;
+    t / PERIODE % tours == u64::from(numero / BLOC) / PERIODE % tours
+}
+
 /// Une arme qui a tiré (ou vu un zombie) depuis moins que cela : la personne est au combat (ticks).
 const COMBAT: u64 = crate::app::secondes(10);
 /// Sous cette vitesse lissée, une personne est à l'arrêt (m/s).
@@ -656,7 +664,6 @@ fn demander(
         affectations.0 = operations(&ouverts, au_sol.chain(a_bord.blesses()), creneau_du_tick);
     }
     let heure = horloge.heure(tick.0);
-    let complete = tick.0 % PERIODE_PLEIN < PERIODE;
     let mut demander = |u: &Unite, pos: Pos, ressource: IdRessource, secours: Option<IdRessource>, quantite: f32| {
         if quantite > 0.0 {
             let demandeur = Demandeur::Unite(u.numero);
@@ -686,7 +693,7 @@ fn demander(
         let (cout, sang) = operation.map(|x| x.cout(&r)).unwrap_or_default();
         demander(u, depot.unwrap_or(m.pos), r.sang, None, sang - s.sang);
         let vide = Provisions::default();
-        let emporte = if complete { plein(catalogue.unite(u.genre)) } else { vide };
+        let emporte = if complete(u.numero, tick.0) { plein(catalogue.unite(u.genre)) } else { vide };
         let Some(repas) = catalogue.unite(u.genre).and_then(|t| catalogue.repas(t)) else { continue };
         for (k, (ressource, q)) in manque(&r, s, &emporte, &cout).par_ressource(&r, repas).into_iter().enumerate() {
             // L'opération puise son eau et ses soins au dépôt de l'hôpital.
@@ -762,6 +769,8 @@ struct Transports {
     volants: BTreeSet<u32>,
     /// Ce qui nourrit ses passagers : les navires, sauf les engins de débarquement, et les véhicules à leur bord.
     nourriciers: BTreeSet<u32>,
+    /// Véhicules sanitaires : leur équipage soigne leurs passagers (A-18).
+    sanitaires: BTreeSet<u32>,
 }
 
 /// Ce que la mise à jour d'une personne sait du monde, à ce tick.
@@ -960,8 +969,9 @@ fn mettre_a_jour(
     if let Some(r) = catalogue.sante().copied() {
         let mut lues = lire(&personnes, registre.du_creneau(t % PERIODE), &loges);
         let chefs = chefs(&registre, &personnes, &lues, &file.pertes);
-        soigner(&r, &registre, &mut personnes, &mut lues);
         let portes: BTreeSet<u32> = lues.iter().filter_map(|l| l.a_bord).collect();
+        let transports = porteurs(&catalogue, &portes, &transports);
+        soigner(&r, &registre, &transports.sanitaires, &mut personnes, &mut lues);
         let c = Contexte {
             r,
             catalogue: &catalogue,
@@ -977,7 +987,7 @@ fn mettre_a_jour(
             abattus,
             blesses,
             chefs,
-            transports: porteurs(&catalogue, &portes, &transports),
+            transports,
             sites: poids_des_sites(&catalogue, &constructions, &lues),
         };
         let mut optiques = Optiques::new(r, Ciel::new(t, &horloge, &meteo), prises);
@@ -1037,7 +1047,7 @@ impl Lue {
     /// Ce que les soins savent d'elle.
     fn patient(&self) -> Patient {
         Patient {
-            pos: self.mobile.filter(|_| self.a_bord.is_none()).map(|m| m.pos),
+            ou: Endroit::de(self.mobile.map(|m| m.pos), self.a_bord),
             materiel: self.sante.provisions.materiel,
             blessure: self.sante.blessure,
         }
@@ -1109,7 +1119,10 @@ fn porteurs(
     let dedans = embarques.iter().filter(|(u, b)| portes.contains(&u.numero) && nourriciers.contains(&b.vehicule));
     let dedans: Vec<u32> = dedans.map(|(u, _)| u.numero).collect();
     nourriciers.extend(dedans);
+    let soigne = |u: &Unite| catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()).is_some_and(|v| v.soins);
+    let les_vehicules = vehicules.iter().map(|(u, _)| u).chain(embarques.iter().map(|(u, _)| u));
     Transports {
+        sanitaires: les_vehicules.filter(|u| portes.contains(&u.numero) && soigne(u)).map(|u| u.numero).collect(),
         en_marche: vehicules
             .iter()
             .filter(|(u, m)| portes.contains(&u.numero) && m.vitesse[0].hypot(m.vitesse[1]) >= ARRET)
@@ -1554,6 +1567,19 @@ mod tests {
             s.provisions.piles = piles;
             assert_eq!(manque(&r, &s, &plein, &Provisions::default()).piles, demande, "{piles}");
         }
+    }
+
+    #[test]
+    fn chacun_complete_son_inventaire_toutes_les_dix_secondes() {
+        let creneaux = |n: u32| (0..PERIODE_PLEIN).filter(move |&t| t % PERIODE == creneau(n));
+        let mut par_tick = [0u32; PERIODE_PLEIN as usize];
+        for n in 0..BLOC * PERIODE_PLEIN as u32 {
+            let quand: Vec<u64> = creneaux(n).filter(|&t| complete(n, t)).collect();
+            assert_eq!(quand.len(), 1, "{n} : {quand:?}");
+            par_tick[quand[0] as usize] += 1;
+        }
+        // Un bloc par tick : jamais tout le monde à la même seconde.
+        assert_eq!(par_tick, [BLOC; PERIODE_PLEIN as usize]);
     }
 
     #[test]
