@@ -79,6 +79,7 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "passants::Passants",
     "passants::Rues",
     "routes::vue::VueCoupures",
+    "transports::Transports",
     // Le registre et le hash eux-mêmes.
     "determinisme::HacheAu",
     "determinisme::HashParTick",

@@ -651,6 +651,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
             crate::alertes::AlertesPlugin,
             crate::controle::ControlePlugin,
             crate::actions::ActionsPlugin,
+            crate::transports::TransportsPlugin,
             crate::releve::RelevePlugin,
             crate::suivi::SuiviPlugin,
         ),

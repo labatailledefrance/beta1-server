@@ -75,6 +75,7 @@ pub mod liaison;
 mod meteo;
 pub mod recherche;
 pub mod suivi;
+pub mod transports;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{TcpListener, TcpStream};
@@ -109,6 +110,7 @@ pub use http::{FORMAT_ETAT, MAGIQUE_CATALOGUE};
 pub use itineraires::{Itineraires, SuiviItineraires};
 pub use recherche::SuiviRecherche;
 pub use suivi::Suivi;
+pub use transports::SuiviTransports;
 
 use crate::app::Phase;
 use crate::commandement::parcours::Suites;
@@ -216,6 +218,8 @@ pub struct Instantane {
     pub passagers: Arc<BTreeMap<u32, Vec<PassagerVue>>>,
     /// Actions en cours, avec leur avancement.
     pub actions: Arc<crate::actions::Actions>,
+    /// Transports du monde (D-03), à leur version.
+    pub transports: Arc<(u64, beta1_common::protocol::TransportsVus)>,
     /// Alertes communes, avec leur version.
     pub alertes: Arc<(u64, Vec<AlerteVue>)>,
     /// Organigramme (D-01), chaque formation avec sa version.

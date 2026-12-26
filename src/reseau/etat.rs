@@ -210,6 +210,7 @@ pub fn brancher(app: &mut App) {
                 .after(noter)
                 .after(crate::commandement::VueSet)
                 .after(crate::actions::Observation)
+                .after(crate::transports::Releves)
                 .in_set(phase)
                 .run_if(a_l_etat),
         );
@@ -664,11 +665,11 @@ fn broadcast_state(
         ResMut<VueArmes>,
         ResMut<Evenements>,
     ),
-    ((constructions, installations, coupures), alertes, (organigramme, suites), actions): (
+    ((constructions, installations, coupures), alertes, (organigramme, suites), (actions, transports)): (
         (Res<VueConstructions>, Res<VueInstallations>, Res<crate::routes::vue::VueCoupures>),
         Res<Alertes>,
         (Res<OrganigrammeVu>, Res<Suites>),
-        Res<crate::actions::ActionsEnCours>,
+        (Res<crate::actions::ActionsEnCours>, Res<crate::transports::Transports>),
     ),
     (nucleaires, (degats, gravats, abattis), votes, dissuasion, votants): (
         Res<crate::explosions::Nucleaires>,
@@ -740,6 +741,7 @@ fn broadcast_state(
         alertes: v.alertes.clone(),
         organigramme: organigramme.0.clone(),
         actions: actions.0.clone(),
+        transports: transports.0.clone(),
         positions: None,
         nucleaires: Arc::new(nucleaires.0.clone()),
         votants: votants.0.len().min(usize::from(u16::MAX)) as u16,

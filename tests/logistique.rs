@@ -1,7 +1,8 @@
 //! Chaîne 1 (logistique, D-03, D-05) : un groupe à court de munitions lève l'alerte, un
 //! camion charge au dépôt, le rejoint et le ravitaille en dépôt mobile ; déchargement au
 //! sol (dépôt au sol), dans un dépôt et dans un dépôt bâti ; réapprovisionnement au dépôt ;
-//! emballage sur palettes et en conteneurs, déballage et transvasement ; déterminisme.
+//! emballage sur palettes et en conteneurs, déballage et transvasement ; qui attend un ordre, et quels flux tournent ;
+//! déterminisme.
 
 mod commun;
 
@@ -9,9 +10,11 @@ use std::path::Path;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{Colis, Extinction, IdRessource};
+use beta1_common::catalogue::{Colis, Extinction, IMMOBILISE, IdRessource};
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, Destination, GenreAction, GenreAlerte};
+use beta1_common::protocol::{
+    Bout, Consigne, Destination, FluxVu, Garde, GenreAction, GenreAlerte, Libre, Moyen, Porte, TransportsVus,
+};
 use beta1_server::actions::{ActionsEnCours, PERIODE};
 use beta1_server::alertes::Alertes;
 use beta1_server::app::{self, Monde};
@@ -19,7 +22,9 @@ use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::determinisme::StateHash;
 use beta1_server::incendies::eau::Arrosage;
 use beta1_server::logistique::{Cargaison, Depot, Parts, fret};
-use beta1_server::unites::{Etape, EtapeTravail, Feu, Ordre, OrdreJoueur, Unite};
+use beta1_server::transports::{self, Transports};
+use beta1_server::unites::{Etape, EtapeTravail, Feu, Mobile, Ordre, OrdreJoueur, Unite};
+use beta1_server::vehicules::Avaries;
 use commun::alertes;
 
 /// Tile des groupes et sa voisine à l'est (tiles d'essai : bâti pour i < 100,
@@ -240,6 +245,55 @@ fn les_barres_vont_de_zero_a_cent() {
         assert!(v.is_sorted(), "{genre:?} avance : {v:?}");
         assert!(v[0] <= 5 && v[v.len() - 1] >= 95, "{genre:?} : {v:?}");
     }
+}
+
+/// Le relevé des transports, à jour.
+fn transports(a: &mut App) -> TransportsVus {
+    app::avancer_de(a, transports::PERIODE);
+    a.world().resource::<Transports>().0.1.clone()
+}
+
+/// L'affichage Logistique dit quels transports attendent un ordre, et ce que portent les autres (D-03).
+#[test]
+fn qui_attend_un_ordre_et_quels_flux_tournent() {
+    let mut a = monde(2);
+    let vus = transports(&mut a);
+    let mut q = a.world_mut().query::<(&Unite, &Mobile)>();
+    let (genre, pos) = q.iter(a.world()).find(|(u, _)| u.numero == GBC).map(|(u, m)| (u.genre.0, m.pos)).unwrap();
+    // Ni les soldats, ni leurs armes : le camion seul.
+    assert_eq!(vus.parcs.len(), 1, "{vus:?}");
+    let parc = &vus.parcs[0];
+    assert_eq!((parc.moyen, parc.genre, parc.total, parc.attente), (Moyen::Vehicule, genre, 1, 1));
+    assert_eq!(parc.libres, [Libre { numero: GBC, pos }]);
+    assert!(vus.flux.is_empty());
+    // En navette, il est un flux, et n'attend rien.
+    let f34 = ressource(&a, "f-34");
+    let point = Pos { tile: T, local: [0.0, 200.0] };
+    let vers = Destination::Point(point);
+    ordonner(&mut a, vec![GBC], Consigne::Charger { depot: 0, ressource: f34.0, quantite: 200.0, vers, navette: true });
+    let vus = transports(&mut a);
+    assert_eq!((vus.parcs[0].total, vus.parcs[0].attente), (1, 0));
+    let depot = depots(&mut a)[0].pos;
+    let flux = FluxVu {
+        moyen: Moyen::Vehicule,
+        porte: Porte::Ressources(vec![f34.0]),
+        de: Some(Bout::Stocks { garde: Garde::Depot(0), pos: Some(depot) }),
+        vers: Some(Bout::Point(point)),
+        permanent: true,
+        transports: 1,
+    };
+    assert_eq!(vus.flux, [flux]);
+    // Le même relevé tant que rien ne change.
+    let version = |a: &App| a.world().resource::<Transports>().0.0;
+    let avant = version(&a);
+    transports(&mut a);
+    assert_eq!(version(&a), avant);
+    // Arrêté, il attend de nouveau ; immobilisé, on ne peut plus rien lui demander.
+    ordonner(&mut a, vec![GBC], Consigne::Tenir);
+    let vus = transports(&mut a);
+    assert!(vus.parcs[0].attente == 1 && vus.flux.is_empty(), "{vus:?}");
+    a.world_mut().resource_mut::<Avaries>().0.insert(GBC, IMMOBILISE);
+    assert_eq!(transports(&mut a), TransportsVus::default());
 }
 
 #[test]

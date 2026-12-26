@@ -8,7 +8,7 @@ use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::geodesie::geo_de;
-use beta1_common::protocol::{Consigne, EtatFret, GenreAlerte, Liaison, Port};
+use beta1_common::protocol::{Bout, Consigne, EtatFret, GenreAlerte, Liaison, Moyen, Port, Porte};
 use beta1_server::app::{self, Monde, secondes};
 use beta1_server::catalogue::Catalogue;
 use beta1_server::determinisme::StateHash;
@@ -19,6 +19,7 @@ use beta1_server::navires::fret::{LiaisonFret, cale_vue};
 use beta1_server::navires::soutes::Soutes;
 use beta1_server::navires::{Cale, Nage, Navire, OrdreNavire};
 use beta1_server::tiles::Donnees;
+use beta1_server::transports::Transports;
 use beta1_server::unites::OrdreJoueur;
 use beta1_server::unites::combat::Feu;
 
@@ -199,9 +200,17 @@ fn une_navette_vide_le_port() {
     jusqu_a(&mut a, "le port vidé", |a| a_bord(a, "cuivre") == (0.0, Some((false, EtatFret::RienACharger))));
     assert_eq!(stock(&mut a, PROCHE, "cuivre"), 3000.0);
     assert_eq!((stock(&mut a, NORD, "acier"), stock(&mut a, PROCHE, "acier")), (3000.0, 0.0));
+    // Même au port sans rien à charger, il a son ordre : c'est un flux, pas un navire libre.
+    let cuivre = a.world().resource::<Catalogue>().id_ressource("cuivre").unwrap().0;
+    let vus = a.world().resource::<Transports>().0.1.clone();
+    assert_eq!((vus.parcs[0].moyen, vus.parcs[0].total, vus.parcs[0].attente), (Moyen::Navire, 1, 0));
+    let f = &vus.flux[0];
+    assert!(f.permanent && f.porte == Porte::Ressources(vec![cuivre]), "{f:?}");
+    assert!(matches!((f.de, f.vers), (Some(Bout::Port(de)), Some(Bout::Port(vers))) if de != vers), "{f:?}");
     ordre(&mut a, Consigne::Tenir);
-    app::avancer_de(&mut a, 2);
+    app::avancer_de(&mut a, secondes(2));
     assert_eq!(a_bord(&mut a, "cuivre"), (0.0, None));
+    assert_eq!(a.world().resource::<Transports>().0.1.parcs[0].attente, 1);
 }
 
 /// Devant un port qui n'a pas sa garnison, il attend, les cales vides.

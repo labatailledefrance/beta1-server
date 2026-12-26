@@ -16,9 +16,9 @@ use super::liaison::{self, Liaison};
 use super::meteo::SuiviMeteo;
 use super::{
     Instantane, PERIODE_DENSITES, Quota, Shared, Suivi, SuiviComptes, SuiviControle, SuiviItineraires,
-    SuiviOrganigramme, SuiviRecherche, actions_vues, actives_vues, alertes_vues, cargaisons_vues, constructions_vues,
-    corps_vus, coupures_vues, degats_vus, densites_vues, depots_vus, emettre, feux_vus, habitants_vus, passagers_vus,
-    passants_vus, unites_vues,
+    SuiviOrganigramme, SuiviRecherche, SuiviTransports, actions_vues, actives_vues, alertes_vues, cargaisons_vues,
+    constructions_vues, corps_vus, coupures_vues, degats_vus, densites_vues, depots_vus, emettre, feux_vus,
+    habitants_vus, passagers_vus, passants_vus, unites_vues,
 };
 use crate::commandement::{Cible, OrdreRecu};
 use crate::dissuasion::{Requete, RequeteRecue};
@@ -44,6 +44,8 @@ pub(super) struct Client {
     itineraires: SuiviItineraires,
     /// Ressource cherchée.
     recherche: SuiviRecherche,
+    /// Transports du monde, s'il les regarde.
+    transports: SuiviTransports,
     /// Population des tiles.
     comptes: SuiviComptes,
     /// Tiles actives envoyées, et la tile de la vue d'alors.
@@ -98,6 +100,7 @@ impl Client {
             suivi: Suivi::default(),
             itineraires: SuiviItineraires::default(),
             recherche: SuiviRecherche::default(),
+            transports: SuiviTransports::default(),
             comptes: SuiviComptes::default(),
             actives: None,
             controle: SuiviControle::default(),
@@ -152,6 +155,10 @@ impl Client {
             }
             Ok(ClientMessage::Chercher { ressource }) => {
                 self.recherche.chercher(ressource);
+                Ok(())
+            }
+            Ok(ClientMessage::VoirTransports { oui }) => {
+                self.transports.voir(oui);
                 Ok(())
             }
             Ok(ClientMessage::Demander(d)) => shared.recevoir_requete(quota, requete(Requete::Demander(d))),
@@ -242,6 +249,7 @@ impl Client {
             cargaisons_vues(inst, suivies, &mut self.cargaisons),
             passagers_vus(inst, suivies, &mut self.passagers),
             self.recherche.maj(inst),
+            self.transports.maj(inst),
             actions_vues(inst, centre, &mut self.actions),
             self.organigramme.maj(inst),
         ]);
