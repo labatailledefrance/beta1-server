@@ -73,6 +73,7 @@ pub mod meteo;
 pub mod navettes;
 pub mod navigation;
 pub mod navires;
+pub mod passagers;
 pub mod passants;
 pub mod poches;
 pub mod production;

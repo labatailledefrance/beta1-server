@@ -27,8 +27,8 @@ use super::{Aeronef, OrdreVol, PERIODE, Reservoir, Soute, Vol};
 use crate::app::{Tick, ticks_de};
 use crate::catalogue::{Catalogue, TypeAeronef};
 use crate::commandement::Organigramme;
-use crate::navettes::{Passager, choisir, passagers};
 use crate::navires::{Nage, Navire, Transborde};
+use crate::passagers::{Passager, Places, choisir, passagers};
 use crate::sante::Sante;
 use crate::unites::{ABord, Unite};
 
@@ -54,9 +54,9 @@ impl Rotation {
     pub fn vue(&self) -> EtapeFret {
         match self.etape {
             EtapeNavette::VersNavire => EtapeFret::VersDepot,
-            EtapeNavette::Chargement => EtapeFret::Chargement,
+            EtapeNavette::AuNavire => EtapeFret::Chargement,
             EtapeNavette::VersPlage => EtapeFret::VersDestination,
-            EtapeNavette::Dechargement => EtapeFret::Dechargement,
+            EtapeNavette::ATerre => EtapeFret::Dechargement,
         }
     }
 }
@@ -98,7 +98,7 @@ pub(super) fn enchainer(
         let mut fin = None;
         match (r.etape, *ordre) {
             (EtapeNavette::VersNavire, OrdreVol::Tenir) if sur_le_pont => {
-                (r.etape, r.depuis) = (EtapeNavette::Chargement, tick.0);
+                (r.etape, r.depuis) = (EtapeNavette::AuNavire, tick.0);
                 if charge {
                     *ordre = OrdreVol::Debarquer;
                 }
@@ -112,23 +112,23 @@ pub(super) fn enchainer(
                     *ordre = OrdreVol::Apponter { navire: r.navire };
                 }
             }
-            (EtapeNavette::Chargement, _) if !sur_le_pont => r.etape = EtapeNavette::VersNavire,
+            (EtapeNavette::AuNavire, _) if !sur_le_pont => r.etape = EtapeNavette::VersNavire,
             (EtapeNavette::VersPlage, OrdreVol::Tenir) if a_terre => {
-                r.etape = EtapeNavette::Dechargement;
+                r.etape = EtapeNavette::ATerre;
                 *ordre = OrdreVol::Debarquer;
             }
             (EtapeNavette::VersPlage, OrdreVol::Treuiller { .. }) => {
-                r.etape = EtapeNavette::Dechargement;
+                r.etape = EtapeNavette::ATerre;
                 travail.descendre(soute.a_pied.iter().copied());
             }
             (EtapeNavette::VersPlage, OrdreVol::Tenir) => fin = Some("pas de place où les déposer"),
-            (EtapeNavette::Dechargement, _) if !charge => {
+            (EtapeNavette::ATerre, _) if !charge => {
                 r.etape = EtapeNavette::VersNavire;
                 *ordre = OrdreVol::Tenir;
             }
             // Il en reste, faute de place au sol : il réessaie.
-            (EtapeNavette::Dechargement, OrdreVol::Tenir) if a_terre && seconde => *ordre = OrdreVol::Debarquer,
-            (EtapeNavette::Dechargement, OrdreVol::Treuiller { .. }) if seconde => {
+            (EtapeNavette::ATerre, OrdreVol::Tenir) if a_terre && seconde => *ordre = OrdreVol::Debarquer,
+            (EtapeNavette::ATerre, OrdreVol::Treuiller { .. }) if seconde => {
                 travail.descendre(soute.a_pied.iter().copied());
             }
             _ => {}
@@ -171,7 +171,7 @@ pub(super) fn charger(
     }
     let pret = |a: &Aeronef, x: &Reservoir, h: &Heliportage| {
         let duree = catalogue.aeronef(a.genre).and_then(|t| t.heliportage).map_or(0, |x| ticks_de(x.chargement));
-        h.0.is_some_and(|r| r.etape == EtapeNavette::Chargement && tick.0 >= r.depuis + duree)
+        h.0.is_some_and(|r| r.etape == EtapeNavette::AuNavire && tick.0 >= r.depuis + duree)
             && de_quoi_repartir(&catalogue, a, x)
     };
     let mut liste: Vec<_> =
@@ -189,8 +189,9 @@ pub(super) fn charger(
             continue;
         }
         let a_prendre = restants.entry(r.navire).or_default();
-        let places = usize::from(t.places).saturating_sub(soute.a_pied.len()) as u16;
-        let choisis = choisir(a_prendre, (places, 0), |f| organigramme.sommet(f));
+        let places = usize::from(t.places).saturating_sub(soute.a_pied.len());
+        let places = Places { a_pied: places, vehicules: 0, masse: 0 };
+        let choisis = choisir(a_prendre, places, |f| organigramme.sommet(f));
         if choisis.is_empty() {
             info!(numero = a.numero, "aéronef : héliportage fini, plus personne à prendre au navire {}", r.navire);
             heliportage.0 = None;
@@ -212,7 +213,15 @@ mod tests {
 
     #[test]
     fn les_formations_motorisees_et_les_blesses_restent() {
-        let p = |formation, numero, vehicule, valide| Passager { formation, rang: 0, numero, vehicule, valide };
+        let p = |formation, numero, vehicule, valide| Passager {
+            formation,
+            rang: 0,
+            numero,
+            vehicule,
+            valide,
+            masse: 0,
+            dedans: 0,
+        };
         // La formation 3 a son Griffon à bord ; le 7 est blessé.
         let a_bord = vec![
             p(5, 9, false, true),

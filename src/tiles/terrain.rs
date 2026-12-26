@@ -668,10 +668,15 @@ impl Terrain {
         a - de
     }
 
+    /// Altitude (cm) de la case `k`, à terre ou sous l'eau ; `None` sans relief.
+    pub fn fond(&self, k: usize) -> Option<i32> {
+        passage::altitude_case(self.relief.as_ref()?, k)
+    }
+
     /// Altitude (cm) de la case `k` si elle est de l'estran, couverte ou non (rangé par altitude, puis
     /// par case).
     pub fn altitude_estran(&self, k: usize) -> Option<i32> {
-        let a = passage::altitude_case(self.relief.as_ref()?, k)?;
+        let a = self.fond(k)?;
         self.estran.binary_search_by_key(&(a, k as u32), |c| (c.altitude, c.case)).is_ok().then_some(a)
     }
 

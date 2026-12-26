@@ -310,11 +310,13 @@ fn d_un_navire(
                 canon::arme(catalogue, n.genre).and_then(|(_, a)| a.indirect).map_or(0.0, |i| i.mise_en_batterie);
             Some(suivi.mission_de_feu(t, qui, m.depuis, m.coups, pose))
         }
-        OrdreNavire::Navette(x) if x.etape == EtapeNavette::Chargement => {
+        // Celui qui rembarque y laisse ceux qu'il porte ; vide, il attend.
+        OrdreNavire::Navette(x) if x.etape == EtapeNavette::AuNavire && (!x.retour || a_bord > 0) => {
             let fait = t.saturating_sub(x.depuis) as f32 / TICKS_PER_SECOND as f32;
-            Some((Chargement, part(ty.chargement - fait, ty.chargement)))
+            let genre = if x.retour { Dechargement } else { Chargement };
+            Some((genre, part(ty.chargement - fait, ty.chargement)))
         }
-        OrdreNavire::Navette(x) if x.etape == EtapeNavette::Dechargement && nage.echoue => {
+        OrdreNavire::Navette(x) if x.etape == EtapeNavette::ATerre && nage.echoue && !x.retour => {
             // Une tonne de stocks compte pour une unité.
             let reste = a_bord as f32 + cale.masse(catalogue) / 1000.0;
             Some((Dechargement, suivi.avancement(t, Dechargement, qui, x.depuis, reste)))
@@ -384,7 +386,7 @@ fn d_un_aeronef<'d>(
         .zip(fret)
         .map(|(_, (f, c))| (Chargement, remplissage(catalogue, &f, c)));
     // Héliportage : le temps d'un embarquement sur le pont.
-    let embarquement = heliportage.0.filter(|r| r.etape == EtapeNavette::Chargement).zip(ty.heliportage);
+    let embarquement = heliportage.0.filter(|r| r.etape == EtapeNavette::AuNavire).zip(ty.heliportage);
     let embarquement = embarquement.map(|(r, h)| {
         let fait = t.saturating_sub(r.depuis) as f32 / TICKS_PER_SECOND as f32;
         (Chargement, part(h.chargement - fait, h.chargement))

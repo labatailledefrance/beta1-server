@@ -46,7 +46,8 @@ impl Tenue {
             Ordre::Tenir | Ordre::Eteindre { but: None, .. } | Ordre::Instruire { .. } => {
                 Some(Tenue { sans_chemin: None })
             }
-            Ordre::Rejoindre { but } => {
+            // Celle qui attend un engin sur une grève aussi : la mer y monte.
+            Ordre::Rejoindre { but } | Ordre::Rembarquer { but, .. } => {
                 trajet_fini(trajet, but).then_some(Tenue { sans_chemin: trajet.echec.then_some(but) })
             }
             _ => None,

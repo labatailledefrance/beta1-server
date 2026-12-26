@@ -14,7 +14,7 @@ largeur = 12.8
 passagers = 120
 vehicules = 2
 embarcation = true
-# Dix minutes bord à bord d'un navire (hypothèse) ; stocks : sa charge, environ 80 t.
+# Dix minutes bord à bord d'un navire (hypothèse) ; véhicules et stocks : sa charge, environ 80 t.
 chargement = 600.0
 charge = 80000.0
 # Vagues (m) au-delà desquelles il ne s'échoue plus (A-11) : hypothèse.

@@ -1,5 +1,5 @@
 //! Quais : dans un port ou une gare tenus, des unités montent à bord d'un navire ou d'un train, et en descendent
-//! (A-18, D-03).
+//! (A-18, D-03). Un engin de débarquement échoué qui vient en chercher a le sien, au bord de l'eau (G-06).
 //!
 //! Ce qui porte du monde et s'arrête là l'annonce chaque seconde ([`Arret`]) ; s'il est à portée d'un lieu tenu, il
 //! y a son **quai** ([`Quais`]), ou les chalands du port s'il est trop grand pour ses bassins à cette heure
@@ -27,8 +27,8 @@ use crate::app::{Phase, Tick, secondes};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::logistique::Service;
-use crate::navettes::Passager;
 use crate::navigation::escales::Escales;
+use crate::passagers::{Passager, charges};
 use crate::sante::{Blessure, Sante};
 use crate::tiles::greve::Greve;
 use crate::tiles::terrain::a_pied;
@@ -40,6 +40,8 @@ use crate::unites::{ABord, Mobile, Unite};
 const PERIODE: u64 = secondes(1);
 /// Écart des points où l'on cherche la terre ferme autour du centre d'un port (m).
 const PAS: f32 = 10.0;
+/// Rayon où l'on attend de monter à bord, sur une grève (m) : la place de tout ce que porte un engin.
+const RAYON_GREVE: f32 = 50.0;
 
 /// Un navire ou un train à l'arrêt, où l'on peut monter : annoncé toutes les secondes (ensemble [`Annonces`]).
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
@@ -48,14 +50,30 @@ pub struct Arret {
     pub contenant: u32,
     /// Où il est.
     pub pos: Pos,
-    /// Le lieu où il est ; `None` : le port tenu le plus proche, à portée.
-    pub lieu: Option<u32>,
+    /// À quoi il est arrêté.
+    pub ou: Arrimage,
     /// Son type, si c'est un navire : tous les bassins ne le reçoivent pas.
     pub navire: Option<IdNavire>,
     /// Ses places : à pied, véhicules.
     pub places: (u16, u16),
     /// Il a l'ordre de mettre à terre tous ceux qu'il porte.
     pub debarque: bool,
+}
+
+/// À quoi est arrêté ce qui porte du monde.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Arrimage {
+    /// Au port tenu le plus proche, à portée.
+    AuPort,
+    /// À ce lieu.
+    AuLieu(u32),
+    /// À une grève : le bord de l'eau, et ceux qui montent à bord par minute.
+    ALaGreve {
+        /// La terre découverte la plus proche de sa rampe.
+        bord: Pos,
+        /// Unités par minute.
+        passages: f32,
+    },
 }
 
 /// Un contenant qui en avait l'ordre n'a plus personne à mettre à terre, ou n'a pas de quai (ensemble
@@ -84,8 +102,8 @@ pub struct Rapatrie {
 /// Le quai d'un navire ou d'un train.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Quai {
-    /// Le port ou la gare (indice du lieu, [`crate::lieux::Lieux`]).
-    pub lieu: u32,
+    /// Le port ou la gare (indice du lieu, [`crate::lieux::Lieux`]) ; `None` : une grève.
+    pub lieu: Option<u32>,
     /// Son centre.
     pub centre: Pos,
     /// Rayon de son emprise (m) : dedans, une unité peut monter à bord.
@@ -192,11 +210,29 @@ fn accoster(
     let mut a_quai = BTreeMap::new();
     let mut attendues = BTreeSet::new();
     for a in arrets.read() {
-        let ouvert = |k: u32| (a.lieu == Some(k) || escales.y_est(k, a.pos)) && escales.tenue.tenu(k);
-        let garde = quais.a_quai.get(&a.contenant).copied().filter(|q| ouvert(q.lieu));
+        let (pos, places, debarque) = (a.pos, a.places, a.debarque);
+        if let Arrimage::ALaGreve { bord, passages } = a.ou {
+            let (centre, terre) = (bord, Some(bord));
+            let greve = Quai {
+                lieu: None,
+                centre,
+                rayon: RAYON_GREVE,
+                passages,
+                outre_mer: false,
+                terre,
+                pos,
+                places,
+                debarque,
+            };
+            a_quai.insert(a.contenant, greve);
+            continue;
+        }
+        let ici = if let Arrimage::AuLieu(k) = a.ou { Some(k) } else { None };
+        let ouvert = |k: u32| (ici == Some(k) || escales.y_est(k, a.pos)) && escales.tenue.tenu(k);
+        let garde = quais.a_quai.get(&a.contenant).copied().filter(|q| q.lieu.is_some_and(ouvert));
         let nouveau = || {
             let ports = || escales.ports().filter(|&(k, _)| ouvert(k));
-            let (lieu, centre) = match a.lieu {
+            let (lieu, centre) = match ici {
                 Some(k) => (k, lieux.position(k).filter(|_| ouvert(k))?),
                 None => {
                     ports().min_by(|x, y| a.pos.distance(x.1).total_cmp(&a.pos.distance(y.1)).then(x.0.cmp(&y.0)))?
@@ -204,8 +240,7 @@ fn accoster(
             };
             let rayon = lieux.genre(&catalogue, lieu)?.rayon;
             let outre_mer = lieux.exigee(lieu) == 0;
-            let (pos, places, debarque) = (a.pos, a.places, a.debarque);
-            Some(Quai { lieu, centre, rayon, passages: 0.0, outre_mer, terre: None, pos, places, debarque })
+            Some(Quai { lieu: Some(lieu), centre, rayon, passages: 0.0, outre_mer, terre: None, pos, places, debarque })
         };
         let Some(q) = garde.or_else(nouveau) else {
             if a.debarque {
@@ -219,40 +254,17 @@ fn accoster(
             attendues.insert(terre.map_or(q.centre.tile, |p| p.tile));
         }
         // La marée monte et descend sous un navire à quai.
-        let part = a.navire.and_then(|g| catalogue.navire(g)).map_or(1.0, |t| escales.part(q.lieu, t));
-        let escale = lieux.genre(&catalogue, q.lieu).and_then(|t| t.escale);
+        let navire = a.navire.and_then(|g| catalogue.navire(g));
+        let part = q.lieu.zip(navire).map_or(1.0, |(k, t)| escales.part(k, t));
+        let escale = q.lieu.and_then(|k| lieux.genre(&catalogue, k)).and_then(|t| t.escale);
         let passages = escale.map_or(0.0, |e| e.passages) * part;
-        a_quai.insert(a.contenant, Quai { terre, passages, pos: a.pos, debarque: a.debarque, ..q });
+        a_quai.insert(a.contenant, Quai { terre, passages, pos, debarque, ..q });
     }
     activer.write_batch(attendues.into_iter().map(ActiverTile));
     if quais.a_quai != a_quai {
         quais.a_quai = a_quai;
     }
 }
-
-/// Ce que porte chacun, par son numéro : (à pied, véhicules) ; ceux que porte un véhicule embarqué comptent aussi
-/// pour le navire ou le train.
-pub fn charges<'a>(catalogue: &Catalogue, a_bord: impl Iterator<Item = (&'a Unite, &'a ABord)>) -> Charges {
-    let mut charges = Charges::new();
-    let mut embarques = Vec::new();
-    for (u, b) in a_bord {
-        let c = charges.entry(b.vehicule).or_default();
-        if catalogue.est_vehicule(u.genre) {
-            c.1 += 1;
-            embarques.push((u.numero, b.vehicule));
-        } else {
-            c.0 += 1;
-        }
-    }
-    for (vehicule, porteur) in embarques {
-        let dedans = charges.get(&vehicule).map_or(0, |c| c.0);
-        charges.entry(porteur).or_default().0 += dedans;
-    }
-    charges
-}
-
-/// Voir [`charges`].
-pub type Charges = BTreeMap<u32, (usize, usize)>;
 
 /// Fait monter à bord les unités arrivées au lieu, par contenant puis par unité croissants, à son débit et dans la
 /// limite des places. Un véhicule attelé attend d'être dételé.

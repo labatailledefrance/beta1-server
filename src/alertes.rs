@@ -44,6 +44,8 @@
 //!
 //! **Groupe à sec** (G-04) : un groupe électrogène bâti n'a plus de carburant, et une installation compte sur lui.
 //!
+//! **Navire plein** (G-06) : des unités attendent à la grève un navire qui n'a plus de place pour elles.
+//!
 //! **Plafond bas, mer forte** (A-11) : un aéronef que des nuages trop bas empêchent de frapper, de larguer ou d'observer ;
 //! un aéronef qui ne peut pas apponter, un engin de débarquement qui ne peut rien mettre à terre, par trop de houle.
 //!
@@ -85,6 +87,7 @@ use crate::energie::Courant;
 use crate::explosions::Nucleaires;
 use crate::largages::PlateformesEnVol;
 use crate::logistique::{Depot, Depots};
+use crate::navettes::retour::Combles;
 use crate::navires::houle;
 use crate::navires::soutes::ACourt;
 use crate::navires::traversee::Arrives;
@@ -311,6 +314,9 @@ type PisteTenue = (&'static Aeronef, &'static Vol, &'static Avion);
 /// Les avions, ce qui descend sous voile, et les aéronefs à entretenir.
 type EnLAir<'w, 's> = (Query<'w, 's, PisteTenue>, Res<'w, PlateformesEnVol>, entretien::Dus<'w, 's>);
 
+/// Les navires et les trains à quai, et les navires qui n'ont plus de place pour ceux qui attendent à la grève.
+type AQuai<'w> = (Res<'w, Quais>, Res<'w, Combles>);
+
 /// Ceux que le temps retient : sous des nuages trop bas, par mer trop forte.
 type ParLeTemps<'w, 's> = (plafond::Retenus<'w, 's>, houle::Retenus<'w, 's>);
 
@@ -339,7 +345,7 @@ fn relever(
         Query<&Ordre>,
         Arrives,
         ACourt,
-        Res<Quais>,
+        AQuai,
         Arretes,
     ),
     ((colonies, recensement), menaces, poches, (sorties, gardes), courant): (
@@ -370,7 +376,8 @@ fn relever(
     faits.extend(a_entretenir.alertes());
     faits.extend(trains.alertes());
     faits.extend(arrives.recents(tick.0, NOUVELLE).map(|(n, p)| (n, GenreAlerte::FinDeTraversee, p)));
-    faits.extend(quais.rapatriements(tick.0, NOUVELLE).map(|(n, p)| (n, GenreAlerte::Rapatriement, p)));
+    faits.extend(quais.1.0.iter().map(|(n, p)| (*n, GenreAlerte::NavirePlein, *p)));
+    faits.extend(quais.0.rapatriements(tick.0, NOUVELLE).map(|(n, p)| (n, GenreAlerte::Rapatriement, p)));
     faits.extend(des_constructions(tick.0, constructions.iter(), &detruites));
     faits.extend(des_objets_en_feu(&constructions, &depots, &en_feu));
     faits.extend(des_fosses(&depots, &ordres));

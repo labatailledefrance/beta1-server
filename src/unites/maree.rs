@@ -158,7 +158,11 @@ pub(super) fn fuir(
     }
     for (u, _, _, mut ordre, _) in &mut unites {
         if let Some(&but) = places.get(&u.numero) {
-            *ordre = Ordre::Rejoindre { but };
+            // Celle qui attend un engin de débarquement l'attend plus haut.
+            *ordre = match *ordre {
+                Ordre::Rembarquer { navire, .. } => Ordre::Rembarquer { navire, but },
+                _ => Ordre::Rejoindre { but },
+            };
         }
     }
     if surprises.cernees != cernees {

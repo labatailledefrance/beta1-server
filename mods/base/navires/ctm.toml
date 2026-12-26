@@ -13,9 +13,9 @@ largeur = 6.4
 passagers = 60
 vehicules = 1
 embarcation = true
-# Dix minutes bord à bord d'un navire ; stocks : environ 60 t.
+# Dix minutes bord à bord d'un navire ; véhicules et stocks : 90 t, un char compris.
 chargement = 600.0
-charge = 60000.0
+charge = 90000.0
 # Vagues (m) au-delà desquelles il ne s'échoue plus (A-11) : hypothèse.
 mer = 1.5
 portee_bruit = 1500.0

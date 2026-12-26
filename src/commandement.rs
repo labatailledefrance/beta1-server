@@ -212,6 +212,7 @@ pub fn durable(c: &Consigne) -> bool {
         | Consigne::Parcourir(_) => true,
         Consigne::Charger { navette, .. } | Consigne::Fret(Liaison { navette, .. }) => *navette,
         Consigne::Embarquer { .. }
+        | Consigne::Rembarquer { .. }
         | Consigne::Debarquer
         | Consigne::Frapper { .. }
         | Consigne::Construire { .. }

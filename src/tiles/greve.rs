@@ -1,4 +1,7 @@
 //! Mise à terre : où poser ce qui descend d'un engin échoué sur la grève, d'un navire ou d'un train à quai.
+//!
+//! Un engin s'échoue dès que l'eau ne le porte plus : sur une plage en pente douce, le sable découvert est encore loin.
+//! On y va **à gué** ([`Greve::rivage`]) : là où l'engin ne flotte plus, un homme et un véhicule passent.
 
 use bevy::prelude::*;
 
@@ -6,12 +9,25 @@ use beta1_common::geo::Pos;
 use beta1_common::protocol::cap_octet;
 use beta1_common::tile::sections::GRID;
 
-use super::terrain::{CASE, Terrain, a_pied, case};
+use super::terrain::{CASE, P_BATI, Terrain, a_pied, case};
 use super::{TileActive, TilesActives};
+use crate::app::ticks_de;
 
-/// Débarquement : places cherchées à cette distance devant l'étrave (m).
+/// De l'étrave à la terre découverte, au plus (m) : ce que laisse à gué une plage dont la pente est d'un demi pour cent.
+const PORTEE_GUE: f32 = 250.0;
+/// Directions où l'on cherche la terre, de chaque côté du cap, et l'angle de l'une à la suivante (rad).
+const RAYONS: i32 = 3;
+const ANGLE: f32 = std::f32::consts::PI / 12.0;
+/// Un fond plus bas de cela que celui où l'étrave a touché (cm) est un chenal : on n'y a plus pied.
+const CREUX: i32 = 30;
+/// Sous l'étrave, la mer peut être sans relief connu jusque-là (m).
+const SOUS_L_ETRAVE: f32 = 6.0;
+/// Pas d'homme ou de véhicule dans l'eau (m/s), et distance à l'étrave où l'on y est aussitôt (m).
+const A_GUE: f32 = 0.5;
+const TOUT_PRES: f32 = 20.0;
+/// Débarquement : places cherchées à cette distance devant le bord de l'eau (m).
 const DEVANT: f32 = 15.0;
-/// Une place de débarquement plus loin que cela de l'étrave est refusée (m).
+/// Une place de débarquement plus loin que cela du bord de l'eau est refusée (m).
 const PORTEE_DEBARQUEMENT: f32 = 80.0;
 /// Écart d'un véhicule débarqué à ses voisins (m).
 const ECART_VEHICULE: f32 = 6.0;
@@ -22,7 +38,7 @@ const ECART_FANTASSIN: f32 = 2.0;
 const PORTEE_STOCKS: f32 = 300.0;
 
 /// Places de mise à terre devant l'étrave d'une embarcation échouée : les cases praticables à
-/// pied et **découvertes** les plus proches, à moins de [`PORTEE_DEBARQUEMENT`], libres de ce
+/// pied et **découvertes** les plus proches du bord de l'eau, à moins de [`PORTEE_DEBARQUEMENT`], libres de ce
 /// qui y est déjà ; les véhicules d'abord, à leur écart. Faute de place, une unité n'en a pas :
 /// elle reste à bord.
 pub struct Greve<'a, 'w, 's> {
@@ -37,6 +53,38 @@ impl Greve<'_, '_, '_> {
     pub fn case_de(&self, p: Pos) -> Option<(&Terrain, usize)> {
         let t = &self.tiles.get(*self.actives.0.get(&p.tile)?).ok()?.terrain;
         Some((t, case(p.local)?))
+    }
+
+    /// Bord de l'eau devant l'étrave d'un engin échoué : la terre découverte la plus proche, et ce qui les sépare (m), à
+    /// gué. `None` : pas de terre devant lui, ou un chenal les sépare.
+    pub fn rivage(&self, etrave: Pos, cap: f32) -> Option<(Pos, f32)> {
+        let vers = |k: i32| {
+            let a = cap + k as f32 * ANGLE;
+            let mut touche = None;
+            for d in (0..=(PORTEE_GUE / CASE) as usize).map(|n| n as f32 * CASE) {
+                let p = etrave.offset([a.cos() * d, a.sin() * d]).normalized();
+                let (t, k) = self.case_de(p)?;
+                let x = t.passage(k % GRID, k / GRID);
+                if a_pied(x) {
+                    return Some((p, d));
+                }
+                match t.fond(k) {
+                    _ if x & P_BATI != 0 => return None,
+                    Some(z) if z < *touche.get_or_insert(z) - CREUX => return None,
+                    None if d > SOUS_L_ETRAVE => return None,
+                    _ => {}
+                }
+            }
+            None
+        };
+        // Droit devant d'abord : à distance égale, le premier reste.
+        let directions = std::iter::once(0).chain((1..=RAYONS).flat_map(|k| [k, -k]));
+        directions.filter_map(vers).min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
+    /// Temps pour gagner la terre à pied depuis l'étrave, ou la rampe depuis la terre (ticks).
+    pub fn a_gue(distance: f32) -> u64 {
+        ticks_de((distance - TOUT_PRES).max(0.0) / A_GUE)
     }
 
     /// Cases à moins de `portee` de l'étrave qu'on peut fouler, la plus proche du point à `avance` mètres devant elle
@@ -66,9 +114,10 @@ impl Greve<'_, '_, '_> {
     /// `pris` : ce qui est déjà au sol autour (position, véhicule).
     pub fn places(&self, etrave: Pos, cap: f32, unites: &[(u32, bool)], pris: &[(Pos, bool)]) -> Vec<(u32, Pos)> {
         let ecart = |a: bool, b: bool| if a || b { ECART_VEHICULE } else { ECART_FANTASSIN };
-        let cases: Vec<Pos> = self.decouvertes(etrave, (cap, DEVANT), PORTEE_DEBARQUEMENT).map(|(p, ..)| p).collect();
+        let bord = self.rivage(etrave, cap).map_or(etrave, |x| x.0);
+        let cases: Vec<Pos> = self.decouvertes(bord, (cap, DEVANT), PORTEE_DEBARQUEMENT).map(|(p, ..)| p).collect();
         let mut occupees: Vec<(Pos, bool)> =
-            pris.iter().copied().filter(|(p, _)| p.distance(etrave) <= PORTEE_DEBARQUEMENT + ECART_VEHICULE).collect();
+            pris.iter().copied().filter(|(p, _)| p.distance(bord) <= PORTEE_DEBARQUEMENT + ECART_VEHICULE).collect();
         let mut places = Vec::with_capacity(unites.len());
         for vehicule in [true, false] {
             let mut libres = cases.iter();
@@ -94,7 +143,8 @@ impl Greve<'_, '_, '_> {
     /// n'y vient pas), à moins de [`PORTEE_STOCKS`] ; à défaut, la case découverte la plus proche.
     pub fn place_stocks(&self, etrave: Pos, cap: f32) -> Option<Pos> {
         let mut estran_proche = None;
-        for (p, t, k) in self.decouvertes(etrave, (cap, DEVANT), PORTEE_STOCKS) {
+        let bord = self.rivage(etrave, cap).map_or(etrave, |x| x.0);
+        for (p, t, k) in self.decouvertes(bord, (cap, DEVANT), PORTEE_STOCKS) {
             if t.altitude_estran(k).is_none() {
                 return Some(p);
             }
