@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# EDA-S neuf : ses matières et son plein. Équipage : celui de l'engin réel, arrondi.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 98000.0, "cuivre" = 2200.0, "f-76" = 9000.0, "lubrifiants-et-liquides-techniques" = 1500.0, "pieces-detachees" = 22000.0, "produits-chimiques-et-electronique" = 3000.0 }
+duree = 2160.0
+
+[recette.engin]
+navire = "eda-s"
+equipage = 4
+portee = 10000.0

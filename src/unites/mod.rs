@@ -90,6 +90,7 @@ pub mod combat;
 pub mod conduite;
 mod croisement;
 pub mod depannage;
+mod equipages;
 pub mod evitement;
 pub mod explosions;
 pub mod flammes;
@@ -136,7 +137,7 @@ pub use garnisons::Garnisons;
 pub use instruction::{Eleve, FinInstruction, Instruites, Promotion, Sorties, part_faite};
 pub use morsures::{EquipageMordu, EquipagesMordus};
 pub use postes::Postee;
-pub use recrues::{Recrue, Recrutee};
+pub use recrues::{Corps, Recrue, Recrutee};
 pub use trajet::{DELAI_CHEMIN, MAX_LANCEMENTS, Planifications, Trajet};
 
 /// Distance sous laquelle le point visé est atteint (m).
@@ -678,7 +679,7 @@ impl Plugin for UnitesPlugin {
             .add_systems(FixedUpdate, morsures::zombifier.in_set(Phase::Nettoyage).in_set(Pertes))
             .add_systems(
                 FixedUpdate,
-                (deceder, reaffecter, instruction::promouvoir)
+                (deceder, reaffecter, instruction::promouvoir, equipages::embarquer)
                     .chain()
                     .in_set(Phase::Nettoyage)
                     .in_set(Deceder)

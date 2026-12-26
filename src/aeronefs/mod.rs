@@ -52,6 +52,7 @@ pub mod entretien;
 mod fret;
 pub mod heliportage;
 pub mod navette;
+mod neufs;
 pub mod passe;
 pub mod pistes;
 pub mod plafond;
@@ -373,7 +374,8 @@ impl Plugin for AeronefsPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                deployer
+                (deployer, neufs::livrer)
+                    .chain()
                     .in_set(Phase::Tiles)
                     .after(MiseEnService)
                     .after(Deploiement)
@@ -507,22 +509,23 @@ pub fn case_libre(terrain: &Terrain, centre: Pos, prises: &[Pos]) -> Option<Pos>
     sur_l_estran
 }
 
-/// L'aéronef `a` du scénario, du type `t`, posé comme le dit `vol`, prend le numéro `numero` : plein et armé comme prévu,
-/// sans ordre, ses armes de bord servies par le combat.
+/// Un aéronef du type `t`, posé comme le dit `vol`, sans ordre, le réservoir plein à `carburant` près ; armé de ce
+/// `chargement` et les coups de ses armes de bord au complet, ou sans munitions. Le combat sert ses armes de bord.
 fn mettre_en_service<'c>(
     commands: &'c mut Commands,
     t: &TypeAeronef,
-    a: &AeronefInitial,
-    numero: u32,
+    (numero, genre): (u32, IdAeronef),
     vol: Vol,
+    carburant: f32,
+    chargement: Option<u8>,
 ) -> EntityCommands<'c> {
     let mut e = commands.spawn((
-        Aeronef { numero, genre: a.genre },
+        Aeronef { numero, genre },
         vol,
-        Reservoir(t.reservoir * a.carburant),
+        Reservoir(t.reservoir * carburant),
         Soute::default(),
         Treuillage::default(),
-        Emport::plein(t, a.chargement),
+        chargement.map_or_else(Emport::default, |c| Emport::plein(t, c)),
         OrdreVol::Tenir,
         MissionFret::default(),
         SurPont::default(),
@@ -530,7 +533,8 @@ fn mettre_en_service<'c>(
         (Passe::default(), Potentiel::default()),
     ));
     if !t.armes.is_empty() {
-        e.insert(Feu::new(t.armes.iter().map(|x| x.dotation.coups), vol.cap));
+        let coups = t.armes.iter().map(|x| chargement.map_or_else(Default::default, |_| x.dotation.coups));
+        e.insert(Feu::new(coups, vol.cap));
     }
     e
 }
@@ -589,7 +593,8 @@ fn deployer(
             let pos = p.spots[usize::from(place.spot)];
             let numero = prochain.0;
             prochain.0 += 1;
-            let mut e = mettre_en_service(&mut commands, t, &a, numero, Vol::pose(pos, p.hauteur, p.cap));
+            let vol = Vol::pose(pos, p.hauteur, p.cap);
+            let mut e = mettre_en_service(&mut commands, t, (numero, a.genre), vol, a.carburant, Some(a.chargement));
             e.insert(SurPont(Some(place)));
             if avion {
                 e.insert(Avion { porte_avions: Some(n), ..Avion::hors_piste(pos) });
@@ -653,7 +658,8 @@ fn deployer(
         prises.push(pos);
         let numero = prochain.0;
         prochain.0 += 1;
-        let mut e = mettre_en_service(&mut commands, t, &a, numero, Vol::pose(pos, 0.0, cap));
+        let vol = Vol::pose(pos, 0.0, cap);
+        let mut e = mettre_en_service(&mut commands, t, (numero, a.genre), vol, a.carburant, Some(a.chargement));
         // Fret au départ, dans la limite de son fret ; les autres sont équipés par la logistique.
         if let Some(f) = t.fret {
             let mut c = crate::logistique::Cargaison::default();

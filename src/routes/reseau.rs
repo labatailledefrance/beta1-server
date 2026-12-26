@@ -143,7 +143,7 @@ pub struct Accroche {
 
 impl Accroche {
     /// Position du point accroché.
-    fn pos(&self) -> Pos {
+    pub fn pos(&self) -> Pos {
         depuis_absolue(self.point[0] / 16.0, self.point[1] / 16.0)
     }
 }

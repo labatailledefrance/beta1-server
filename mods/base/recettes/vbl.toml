@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# VBL neuf : ses matières, ses roues et son plein. Équipage : celui de l'engin réel, arrondi.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 2300.0, "cuivre" = 39.0, "f-34" = 100.0, "lubrifiants-et-liquides-techniques" = 12.0, "pieces-detachees" = 980.0, "pneus" = 4.0, "produits-chimiques-et-electronique" = 160.0 }
+duree = 240.0
+
+[recette.engin]
+unite = "vbl"
+equipage = 2
+portee = 1000.0

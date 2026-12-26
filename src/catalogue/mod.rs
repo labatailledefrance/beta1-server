@@ -234,7 +234,6 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     // Les ressources d'abord : tout le reste y renvoie.
     let ressources = compiler_ressources(&objets, racine, &mut erreurs);
     let mut zombies = Vec::new();
-    let mut scenarios = Vec::new();
     let mut itineraires = Vec::new();
     let mut combustibles: Vec<TypeCombustible> = Vec::new();
     let mut ouvrages: Vec<TypeOuvrage> = Vec::new();
@@ -282,45 +281,28 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     // Plans : leurs éléments renvoient aux constructions.
     let plans = plans::compiler(&objets, &constructions, &mut erreurs);
     let formations = compiler_formations(&objets, &unites, &mut erreurs);
-    let (recettes, lieux) = lieux::compiler(&objets, (&unites, &regiments, &ressources), &mut erreurs);
+    let engins = (&unites[..], &aeronefs[..], &navires[..]);
+    let (recettes, lieux) = lieux::compiler(&objets, (&regiments, &ressources), engins, &mut erreurs);
     let sante = compiler_sante(&objets, &ressources, racine, &mut erreurs);
     let regles = regles::compiler(&objets, (&ressources, &unites), racine, &mut erreurs);
     let (essences, peuplements) = arbres::compiler(&objets, &mut erreurs);
     let manges = (sante.as_ref(), regles.colons.as_ref());
     verifier_inventaires(&objets, &unites, (&ressources, &armes), manges, &mut erreurs);
     let emballages = compiler_emballages(&objets, &ressources, racine, &mut erreurs);
-    // Les scénarios renvoient aux zombies et aux unités : après eux.
-    for ((_, id), lu) in &objets {
-        if let Objet::Scenario(s) = &lu.objet {
-            let Ok(z) = zombies.binary_search_by(|z: &TypeZombie| z.id.as_str().cmp(&s.type_zombie)) else {
-                erreurs.ajouter(&lu.chemin, format!("type_zombie « {} » : aucun zombie de ce nom", s.type_zombie));
-                continue;
-            };
-            // Navires d'abord : les groupes à bord renvoient à leur nom.
-            let (flotte, noms) = flotte::compiler(s, &navires, &ressources, &lu.chemin, &mut erreurs);
-            let a_bord = scenario::ABord { regiments: &regiments, flotte: &flotte, noms: &noms, chemin: &lu.chemin };
-            let groupes = a_bord.groupes(s, &unites, &mut erreurs);
-            let posees_formations = a_bord.formations(s, &formations, &mut erreurs);
-            for e in flotte::surcharges(&flotte, &noms, &groupes, &posees_formations, &navires, &unites, &formations) {
-                erreurs.ajouter(&lu.chemin, e);
-            }
-            let places =
-                aeronefs::poser(s, (&aeronefs, &navires, &ressources), (&flotte, &noms), &lu.chemin, &mut erreurs);
-            let mut sc = compiler_scenario(id, s, IdZombie(z as u16), groupes);
-            sc.formations = posees_formations;
-            sc.aeronefs = places;
-            sc.navires = flotte;
-            let nommes = scenario::Contexte {
-                ressources: &ressources,
-                constructions: &constructions,
-                bombes: &bombes,
-                lieux: &lieux,
-                chemin: &lu.chemin,
-            };
-            scenario::completer(&mut sc, s, &nommes, &mut erreurs);
-            scenarios.push(sc);
-        }
-    }
+    // Les scénarios renvoient à tout ce qu'ils posent : après eux.
+    let compiles = scenario::Compiles {
+        zombies: &zombies,
+        regiments: &regiments,
+        unites: &unites,
+        formations: &formations,
+        aeronefs: &aeronefs,
+        navires: &navires,
+        ressources: &ressources,
+        constructions: &constructions,
+        bombes: &bombes,
+        lieux: &lieux,
+    };
+    let scenarios = scenario::compiler(&objets, &compiles, &mut erreurs);
     if zombies.len() > u16::MAX as usize {
         erreurs.ajouter(racine, "plus de 65 535 types de zombies");
     }

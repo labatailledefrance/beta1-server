@@ -3,16 +3,53 @@
 
 use std::collections::BTreeMap;
 
-use beta1_common::catalogue::{IdRecette, Recette, Regiment, TypeLieu, TypeRessource, TypeUnite};
+use std::path::Path;
 
-use super::objets::{Objet, Renvois};
+use beta1_common::catalogue::{
+    Engin, EnginNeuf, IdAeronef, IdNavire, IdRecette, IdUnite, Recette, Regiment, TypeAeronef, TypeLieu, TypeNavire,
+    TypeRessource, TypeUnite,
+};
+
+use super::objets::{self, Objet, Renvois};
 use super::scenario::quantites;
 use super::{Erreurs, Lu, id_regiment, id_ressource, types_unites};
+
+/// Ce qu'une usine peut monter : les véhicules, les aéronefs et les navires du catalogue.
+pub(super) type Engins<'a> = (&'a [TypeUnite], &'a [TypeAeronef], &'a [TypeNavire]);
+
+/// L'engin d'une recette ; `None` s'il n'existe pas, ou si c'est une personne : signalé.
+fn engin(
+    e: &objets::EnginNeuf,
+    (unites, aeronefs, navires): Engins<'_>,
+    chemin: &Path,
+    erreurs: &mut Erreurs,
+) -> Option<EnginNeuf> {
+    let rang = |x: Result<usize, usize>| x.ok().map(|k| k as u16);
+    let (quoi, nom) = match (&e.unite, &e.aeronef, &e.navire) {
+        (Some(n), None, None) => {
+            let k = rang(unites.binary_search_by(|t| t.id.as_str().cmp(n)));
+            (k.filter(|&k| unites[usize::from(k)].vehicule.is_some()).map(|k| Engin::Unite(IdUnite(k))), n)
+        }
+        (None, Some(n), None) => {
+            (rang(aeronefs.binary_search_by(|t| t.id.as_str().cmp(n))).map(|k| Engin::Aeronef(IdAeronef(k))), n)
+        }
+        (None, None, Some(n)) => {
+            (rang(navires.binary_search_by(|t| t.id.as_str().cmp(n))).map(|k| Engin::Navire(IdNavire(k))), n)
+        }
+        // Déjà signalé par la vérification.
+        _ => return None,
+    };
+    if quoi.is_none() {
+        erreurs.ajouter(chemin, format!("engin : aucun véhicule, aéronef ou navire « {nom} »"));
+    }
+    Some(EnginNeuf { quoi: quoi?, equipage: e.equipage, portee: e.portee as f32 })
+}
 
 /// Les recettes, par identifiant croissant.
 fn recettes(
     objets: &BTreeMap<(&'static str, String), Lu>,
     ressources: &[TypeRessource],
+    engins: Engins<'_>,
     erreurs: &mut Erreurs,
 ) -> Vec<Recette> {
     let mut v = Vec::new();
@@ -23,6 +60,7 @@ fn recettes(
             id: id.clone(),
             intrants: quantites(ou, &r.intrants, "intrants", erreurs),
             produits: quantites(ou, &r.produits, "produits", erreurs),
+            engin: r.engin.as_ref().and_then(|e| engin(e, engins, &lu.chemin, erreurs)),
             duree: (r.duree * 60.0) as f32,
         });
     }
@@ -33,10 +71,12 @@ fn recettes(
 /// d'entraînement.
 pub(super) fn compiler(
     objets: &BTreeMap<(&'static str, String), Lu>,
-    (unites, regiments, ressources): (&[TypeUnite], &[Regiment], &[TypeRessource]),
+    (regiments, ressources): (&[Regiment], &[TypeRessource]),
+    engins: Engins<'_>,
     erreurs: &mut Erreurs,
 ) -> (Vec<Recette>, Vec<TypeLieu>) {
-    let recettes = recettes(objets, ressources, erreurs);
+    let unites = engins.0;
+    let recettes = recettes(objets, ressources, engins, erreurs);
     let mut types: Vec<TypeLieu> = Vec::new();
     for ((_, id), lu) in objets {
         let Objet::Lieu(l) = &lu.objet else { continue };

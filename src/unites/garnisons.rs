@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
+use beta1_common::geo::Pos;
+
 use super::{Mobile, Unite};
 use crate::app::{Phase, Tick, secondes};
 use crate::catalogue::Catalogue;
@@ -34,6 +36,20 @@ pub(super) fn brancher(app: &mut App) {
         .add_systems(FixedUpdate, compter.in_set(Phase::Perception));
 }
 
+/// Les lieux que garde cette unité, là où elle est (`p`) : ni malade, ni d'un métier ou d'un régiment que leur type n'admet pas.
+pub(super) fn gardes<'a>(
+    (catalogue, lieux): (&'a Catalogue, &'a Lieux),
+    u: &'a Unite,
+    p: Pos,
+    sante: Option<&Sante>,
+) -> impl Iterator<Item = u32> + 'a {
+    let regiment = sante.and_then(|s| s.regiment);
+    let ici = sante.is_none_or(Sante::peut_travailler).then(|| lieux.autour(p)).into_iter().flatten();
+    ici.map(|(k, _)| k).filter(move |&k| {
+        lieux.exigee(k) > 0 && lieux.genre(catalogue, k).is_some_and(|t| catalogue.garde(t, u.genre, regiment))
+    })
+}
+
 /// Compte les gardes, et dit au journal quel lieu ouvre ou ferme.
 fn compter(
     (tick, catalogue, lieux): (Res<Tick>, Res<Catalogue>, Res<Lieux>),
@@ -46,16 +62,9 @@ fn compter(
     }
     let mut nombres: BTreeMap<u32, u16> = BTreeMap::new();
     for (u, m, sante) in &unites {
-        if sante.is_some_and(|s| !s.peut_travailler()) {
-            continue;
-        }
-        let regiment = sante.and_then(|s| s.regiment);
-        for (k, _) in lieux.autour(m.pos) {
-            let compte = |t| catalogue.garde(t, u.genre, regiment);
-            if lieux.exigee(k) > 0 && lieux.genre(&catalogue, k).is_some_and(compte) {
-                let n = nombres.entry(k).or_default();
-                *n = n.saturating_add(1);
-            }
+        for k in gardes((&catalogue, &lieux), u, m.pos, sante) {
+            let n = nombres.entry(k).or_default();
+            *n = n.saturating_add(1);
         }
     }
     if garnisons.nombres == nombres {

@@ -352,6 +352,9 @@ fn relever(
     faits.extend(soutien.a_sec().map(|(n, p)| (n, GenreAlerte::GroupeASec, p)));
     let lieux = &courant.tenue.lieux;
     faits.extend(production.arretes(lieux).map(|(k, p)| (k, GenreAlerte::UsineArretee, p)));
+    faits.extend(production.en_attente(lieux).map(|(k, p)| (k, GenreAlerte::EnginEnAttente, p)));
+    let sortis = production.sorties(lieux, tick.0, NOUVELLE);
+    faits.extend(sortis.map(|(k, p)| (k, GenreAlerte::EnginNeuf, p)));
     let arrivages = ports.recents(tick.0, NOUVELLE).filter_map(|k| Some((k, lieux.position(k)?)));
     faits.extend(arrivages.map(|(k, p)| (k, GenreAlerte::Arrivage, p)));
     faits.extend(nouvelles(tick.0, &votes, &nucleaires, &ponts, &routes));

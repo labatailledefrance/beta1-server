@@ -38,6 +38,7 @@ pub mod bord;
 pub mod canon;
 pub mod fret;
 pub mod houle;
+mod neufs;
 pub mod soutes;
 pub mod traversee;
 
@@ -337,7 +338,8 @@ impl Plugin for NaviresPlugin {
             .add_systems(FixedUpdate, relever_marches.in_set(Releve).after(crate::unites::relever_marches))
             .add_systems(
                 FixedUpdate,
-                deployer
+                (neufs::lancer, deployer)
+                    .chain()
                     .in_set(Phase::Tiles)
                     .after(MiseEnService)
                     .after(crate::constructions::DeploiementConstructions)

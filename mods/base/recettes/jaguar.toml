@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Jaguar neuf : ses matières, ses roues et son plein. Équipage : celui de l'engin réel, arrondi.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 15000.0, "cuivre" = 250.0, "f-34" = 500.0, "lubrifiants-et-liquides-techniques" = 75.0, "pieces-detachees" = 6200.0, "pneus" = 6.0, "produits-chimiques-et-electronique" = 2000.0 }
+duree = 720.0
+
+[recette.engin]
+unite = "jaguar"
+equipage = 3
+portee = 1000.0

@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# VT4 neuf : ses matières, ses roues et son plein. Équipage : celui de l'engin réel, arrondi.
+# Quantités et durée : hypothèses (D-06).
+[recette]
+intrants = { "acier" = 1800.0, "cuivre" = 30.0, "f-34" = 80.0, "lubrifiants-et-liquides-techniques" = 9.0, "pieces-detachees" = 750.0, "pneus" = 4.0, "produits-chimiques-et-electronique" = 90.0 }
+duree = 120.0
+
+[recette.engin]
+unite = "vt4"
+equipage = 1
+portee = 1000.0

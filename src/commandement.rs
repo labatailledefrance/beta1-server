@@ -751,6 +751,7 @@ impl Plugin for CommandementPlugin {
                     levees::lever.after(crate::colons::Mobilisation),
                     levees::rassembler.after(FinInstruction),
                     levees::recueillir,
+                    levees::livrer,
                 )
                     .chain()
                     .in_set(Phase::Entrees)
