@@ -46,9 +46,13 @@ struct Args {
     /// Dossier des instantanés du monde (un volume persistant), écrits toutes les 5 min.
     #[arg(long, env = "SAUVEGARDES", value_name = "DOSSIER")]
     sauvegardes: Option<PathBuf>,
-    /// Scénario du catalogue à jouer.
+    /// Scénario du catalogue à jouer ; un autre remet le monde à zéro.
     #[arg(long, default_value = "officiel")]
     scenario: String,
+    /// Saison de la partie, un nom au choix (H-07) : la changer remet le monde à zéro et archive la partie
+    /// finie ; redémarrer sans la changer la reprend.
+    #[arg(long, env = "LBDF_SAISON", value_name = "NOM", default_value = "1")]
+    saison: String,
     /// Valide le catalogue et l'ordre des systèmes (ambiguïtés), puis sort.
     #[arg(long)]
     check: bool,
@@ -141,6 +145,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let partie = args.rejeu.as_deref().map(Partie::lire).transpose().map_err(|e| format!("--rejeu : {e}"))?;
     let scenario = partie.as_ref().map_or(&args.scenario, |p| &p.entete.scenario);
     let mut monde = app::Monde::new(catalogue, publication, scenario)?;
+    monde.saison = sauvegarde::Saison(args.saison.clone());
     let initiales = monde.scenario.as_ref().map_or(0, |s| s.tiles_actives.len());
     let affichage = blake3::Hash::from(monde.catalogue.affichage.hash());
     let styles = monde.catalogue.affichage.contenu().styles.len();
@@ -244,7 +249,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     app.insert_resource(horloge);
     if let Some(d) = &args.sauvegardes {
         // La partie se joue aussi sans l'enregistrement de ses ordres (A-12).
-        match enregistrement::commencer(app.world_mut(), d, &args.scenario) {
+        match enregistrement::commencer(app.world_mut(), d) {
             Ok(partie) => info!("ordres enregistrés dans {}", partie.display()),
             Err(e) => warn!("ordres non enregistrés : {e}"),
         }
@@ -261,7 +266,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
 /// Reprise du plus récent instantané de ce monde, s'il y en a un (A-13), ou de celui du banc d'essai.
 fn reprendre(args: &Args, monde: &mut app::Monde) -> Result<(), String> {
     if let Some(d) = &args.sauvegardes {
-        let attendu = sauvegarde::entete_de(&monde.catalogue, monde.publication.as_deref());
+        let attendu = sauvegarde::entete_de(monde);
         let (reprise, ecartes) = sauvegarde::le_plus_recent(d, &attendu);
         for e in ecartes {
             warn!("instantané écarté : {e}");
@@ -278,7 +283,7 @@ fn reprendre(args: &Args, monde: &mut app::Monde) -> Result<(), String> {
         }
     }
     if let Some(f) = &args.banc {
-        let attendu = sauvegarde::entete_de(&monde.catalogue, monde.publication.as_deref());
+        let attendu = sauvegarde::entete_de(monde);
         let r = sauvegarde::pour_le_banc(f, &attendu).map_err(|e| format!("--banc {} : {e}", f.display()))?;
         info!("banc d'essai : tick {} de {} (serveur {})", r.entete.tick, f.display(), r.entete.serveur);
         monde.reprise = Some(Arc::new(r));
@@ -293,11 +298,11 @@ fn rejouer(
     mut monde: app::Monde,
     routes: routes::Chargement,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let attendu = sauvegarde::entete_de(&monde.catalogue, monde.publication.as_deref());
+    let attendu = sauvegarde::entete_de(&monde);
     let e = &partie.entete;
-    e.monde.reprendre_au_banc(&attendu).map_err(|x| format!("--rejeu : {x}"))?;
-    info!("rejeu : scénario « {} », du tick {} (serveur {})", e.scenario, e.monde.tick, e.monde.serveur);
-    if e.monde.serveur != attendu.serveur {
+    e.reprendre_au_banc(&attendu).map_err(|x| format!("--rejeu : {x}"))?;
+    info!("rejeu : scénario « {} », du tick {} (serveur {})", e.scenario, e.tick, e.serveur);
+    if e.serveur != attendu.serveur {
         info!("autre version du serveur que celle de la partie : un écart peut venir d'elle");
     }
     monde.reprise = partie.depart.take().map(Arc::new);

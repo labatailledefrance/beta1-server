@@ -10174,6 +10174,17 @@
           "description": "Gabarit : les emplacements où il stationne, du même gabarit ou d'un plus grand (B-07).",
           "$ref": "#/$defs/GabaritAvion"
         },
+        "portee_bruit": {
+          "description": "Portée du bruit au décollage et à l'atterrissage (m) ; par défaut, celle du vol.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null,
+          "maximum": 50000.0,
+          "minimum": 0.0
+        },
         "roulage": {
           "description": "Longueur de roulage au décollage comme à l'atterrissage (m).",
           "type": "number",

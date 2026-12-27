@@ -2,12 +2,13 @@
 //! la simulation relève son état ([`Etat`]) et un thread l'écrit sur disque,
 //! comme la sauvegarde d'une base de données en production.
 //!
-//! **En-tête** ([`Entete`]) : hash du catalogue, publication de tiles, version
+//! **En-tête** ([`Entete`]) : hash du catalogue, publication de tiles, scénario, saison, version
 //! du serveur, tick, hash d'état. Un instantané ne se reprend que dans le même
-//! monde : même catalogue (un mod changé change le jeu), mêmes tiles, même
+//! monde : même catalogue (un mod changé change le jeu), mêmes tiles, même scénario, même
 //! serveur (H-01 : une mise à jour du serveur remet le monde à zéro, sans
-//! migration ; la version porte l'empreinte de l'exécutable, [`version_serveur`]).
-//! Le reste est refusé, avec sa raison.
+//! migration ; la version porte l'empreinte de l'exécutable, [`version_serveur`]), et même
+//! **saison** ([`Saison`]) : l'administrateur la change pour finir la partie sans rien changer
+//! d'autre (H-07). Le reste est refusé, avec sa raison.
 //!
 //! **Écriture** : fichier temporaire, `fsync`, renommage, `fsync` du dossier :
 //! un arrêt brutal laisse l'instantané précédent intact, jamais un fichier à
@@ -38,12 +39,12 @@ use crossbeam_channel::{Sender, TrySendError, bounded};
 
 use beta1_common::codec::{Invalid, Reader, Writer};
 
-use crate::app::Tick;
-use crate::catalogue::Catalogue;
+use crate::app::{Monde, ScenarioEnCours, Tick};
+use crate::catalogue::{Catalogue, Scenario};
 use crate::determinisme::{Hachage, StateHash, hacher};
 use crate::etat::Etat;
 use crate::meteo::Horloge;
-use crate::tiles::Donnees;
+use crate::tiles::{Donnees, Publication};
 
 /// Période des instantanés par défaut (ticks) : 5 min (A-13) ; `--instantanes-periode`.
 pub const PERIODE: u64 = 5 * 60 * beta1_common::protocol::TICKS_PER_SECOND as u64;
@@ -54,9 +55,14 @@ pub const ARCHIVES: &str = "archives";
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
 /// Version du format ; une autre version n'est pas reprise.
-pub const FORMAT: u32 = 92;
+pub const FORMAT: u32 = 93;
 /// Octets lus au début d'un fichier pour son en-tête (largement plus que l'en-tête).
 const OCTETS_ENTETE: u64 = 64 * 1024;
+
+/// Saison de la partie (H-07), un nom au choix de l'administrateur (`--saison`) : la changer remet le
+/// monde à zéro, comme un autre scénario ; redémarrer sans la changer reprend la partie.
+#[derive(Resource, Debug, Clone, PartialEq, Eq, Default)]
+pub struct Saison(pub String);
 
 /// Version du serveur, dans l'en-tête (H-01) : celle du paquet, qui ne change pas d'une
 /// mise à jour à l'autre, et l'empreinte BLAKE3 de l'exécutable : une mise à jour du code
@@ -91,6 +97,10 @@ pub struct Entete {
     pub affichage: [u8; 32],
     /// Identifiant de la publication de tiles ; vide sans publication.
     pub publication: String,
+    /// Scénario joué ; vide sans scénario.
+    pub scenario: String,
+    /// Saison de la partie ([`Saison`]).
+    pub saison: String,
     /// Version du serveur qui l'a écrit.
     pub serveur: String,
     /// Tick de l'instantané.
@@ -108,6 +118,8 @@ impl Entete {
         w.bytes(&self.catalogue);
         w.bytes(&self.affichage);
         w.string(&self.publication);
+        w.string(&self.scenario);
+        w.string(&self.saison);
         w.string(&self.serveur);
         w.u64(self.tick);
         w.u64(self.hash);
@@ -120,6 +132,8 @@ impl Entete {
             catalogue: r.bytes()?,
             affichage: r.bytes()?,
             publication: r.string()?,
+            scenario: r.string()?,
+            saison: r.string()?,
             serveur: r.string()?,
             tick: r.u64()?,
             hash: r.u64()?,
@@ -142,13 +156,20 @@ impl Entete {
         if self.publication != attendu.publication {
             return Err(format!("tiles {} (en cours : {})", self.publication, attendu.publication));
         }
+        if self.scenario != attendu.scenario {
+            return Err(format!("scénario « {} » (en cours : « {} »)", self.scenario, attendu.scenario));
+        }
+        if self.saison != attendu.saison {
+            return Err(format!("saison « {} » (en cours : « {} »)", self.saison, attendu.saison));
+        }
         Ok(())
     }
 
-    /// Banc d'essai (`--banc`) : le même monde (catalogue, tiles), mais d'un exécutable
-    /// quelconque, pour mesurer une autre version du code sur un monde réel.
+    /// Banc d'essai (`--banc`) : le même monde (catalogue, tiles, scénario), mais d'un exécutable et
+    /// d'une saison quelconques, pour mesurer une autre version du code sur un monde réel.
     pub fn reprendre_au_banc(&self, attendu: &Entete) -> Result<(), String> {
-        Entete { serveur: attendu.serveur.clone(), ..self.clone() }.reprendre_dans(attendu)
+        let (serveur, saison) = (attendu.serveur.clone(), attendu.saison.clone());
+        Entete { serveur, saison, ..self.clone() }.reprendre_dans(attendu)
     }
 }
 
@@ -168,10 +189,10 @@ pub fn encoder(e: &Entete, etat: &Etat) -> Vec<u8> {
 
 /// Lit l'en-tête seul (sans vérifier le contenu).
 pub fn lire_entete(octets: &[u8]) -> Result<Entete, String> {
-    entete(&mut Reader::new(octets))
+    lire_debut(&mut Reader::new(octets))
 }
 
-fn entete(r: &mut Reader) -> Result<Entete, String> {
+fn lire_debut(r: &mut Reader) -> Result<Entete, String> {
     let invalide = |_| "en-tête illisible".to_owned();
     if r.bytes::<8>().map_err(invalide)? != MAGIQUE {
         return Err("pas un instantané".into());
@@ -186,7 +207,7 @@ fn entete(r: &mut Reader) -> Result<Entete, String> {
 /// Décode un instantané entier ; vérifie la somme du contenu.
 pub fn decoder(octets: &[u8]) -> Result<(Entete, Etat), String> {
     let mut r = Reader::new(octets);
-    let e = entete(&mut r)?;
+    let e = lire_debut(&mut r)?;
     let illisible = |_: Invalid| "contenu illisible".to_owned();
     let somme: [u8; 32] = r.bytes().map_err(illisible)?;
     let n = usize::try_from(r.u64().map_err(illisible)?).map_err(|_| "contenu illisible".to_owned())?;
@@ -271,8 +292,8 @@ pub fn ecrire(dossier: &Path, e: &Entete, octets: &[u8], gardes_max: usize) -> s
     std::fs::rename(&tmp, dossier.join(&nom))?;
     std::fs::File::open(dossier)?.sync_all()?;
     let mut gardes = 0;
-    // Mondes finis dont le plus récent instantané est archivé : (serveur, catalogue, tiles).
-    let mut archives: std::collections::BTreeSet<(String, [u8; 32], String)> = Default::default();
+    // Un instantané archivé de chaque monde fini : le plus récent.
+    let mut finis: Vec<Entete> = Vec::new();
     let mut formats: std::collections::BTreeSet<u32> = Default::default();
     for f in instantanes(dossier) {
         if let Some(x) = format_du_fichier(&f).filter(|x| *x != FORMAT) {
@@ -286,11 +307,9 @@ pub fn ecrire(dossier: &Path, e: &Entete, octets: &[u8], gardes_max: usize) -> s
         }
         match entete_du_fichier(&f) {
             Ok(x) if x.reprendre_dans(e).is_ok() && gardes < gardes_max.max(1) => gardes += 1,
-            Ok(x)
-                if x.reprendre_dans(e).is_err()
-                    && archives.insert((x.serveur.clone(), x.catalogue, x.publication.clone())) =>
-            {
+            Ok(x) if x.reprendre_dans(e).is_err() && !finis.iter().any(|y| x.reprendre_dans(y).is_ok()) => {
                 archiver(dossier, &f, &format!("monde-{:016}-{:016x}.lbdf", x.tick, x.hash))?;
+                finis.push(x);
             }
             _ => std::fs::remove_file(f)?,
         }
@@ -298,17 +317,29 @@ pub fn ecrire(dossier: &Path, e: &Entete, octets: &[u8], gardes_max: usize) -> s
     Ok(())
 }
 
-/// En-tête attendu d'un instantané de ce monde (tick et hash à zéro).
-pub fn entete_du_monde(catalogue: &Catalogue, donnees: &Donnees) -> Entete {
-    entete_de(catalogue, donnees.0.as_deref())
+/// En-tête attendu d'un instantané de la partie en cours (tick et hash à zéro).
+pub fn entete_du_monde(world: &World) -> Entete {
+    let (donnees, scenario) = (world.resource::<Donnees>(), world.resource::<ScenarioEnCours>());
+    entete(world.resource(), donnees.0.as_deref(), scenario.0.as_ref(), world.resource())
 }
 
-/// En-tête attendu d'un instantané du monde de ce catalogue et de ces tiles.
-pub fn entete_de(catalogue: &Catalogue, publication: Option<&crate::tiles::Publication>) -> Entete {
+/// En-tête attendu d'un instantané du monde `m`, avant de le lancer.
+pub fn entete_de(m: &Monde) -> Entete {
+    entete(&m.catalogue, m.publication.as_deref(), m.scenario.as_ref(), &m.saison)
+}
+
+fn entete(
+    catalogue: &Catalogue,
+    publication: Option<&Publication>,
+    scenario: Option<&Scenario>,
+    saison: &Saison,
+) -> Entete {
     Entete {
         catalogue: catalogue.hash(),
         affichage: catalogue.affichage.hash(),
         publication: publication.map(|p| p.id.clone()).unwrap_or_default(),
+        scenario: scenario.map(|s| s.id.clone()).unwrap_or_default(),
+        saison: saison.0.clone(),
         serveur: version_serveur().to_owned(),
         tick: 0,
         hash: 0,
@@ -405,7 +436,7 @@ fn relever(world: &mut World) -> Box<(Entete, Etat)> {
         tick: world.resource::<Tick>().0,
         hash: world.resource::<StateHash>().0,
         depart: world.resource::<Horloge>().depart,
-        ..entete_du_monde(world.resource::<Catalogue>(), world.resource::<Donnees>())
+        ..entete_du_monde(world)
     };
     Box::new((e, etat))
 }

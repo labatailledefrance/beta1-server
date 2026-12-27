@@ -67,15 +67,16 @@ mod repli;
 pub mod saut;
 pub mod soute;
 pub mod treuil;
+pub mod zones;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
 use beta1_common::catalogue::IdRessource;
+use beta1_common::emprise::Emprise;
 use beta1_common::geo::{Pos, TileId, cap_radians};
 use beta1_common::protocol::{Consigne, Largage, Patrouille, PhaseVol};
-use beta1_common::tile::sections::GRID;
 
 use crate::app::{DT, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::{AeronefInitial, Catalogue, Gabarit, IdAeronef, TypeAeronef, TypeBombe};
@@ -86,9 +87,9 @@ use crate::logistique::{Cargaison, Demande, Demandeur, Depots, Livraison, Rendu,
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navires::{Nage, Navire};
 use crate::rembarquement::AppelsDesEngins;
-use crate::tiles::terrain::{CASE, P_BATI, P_EAU, P_PIETON, Terrain, case};
+use crate::tiles::terrain::{P_EAU, Terrain, case};
 use crate::tiles::{ActiverTile, MiseEnService, TileActive, TilesActives, autour};
-use crate::unites::{Deploiement, Feu, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Reflexes, anneau};
+use crate::unites::{Deploiement, Feu, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Reflexes};
 pub use avaries::{Cellule, Touches};
 use avion::Avion;
 use entretien::Potentiel;
@@ -104,15 +105,10 @@ use saut::Sauteurs;
 pub use soute::Soute;
 pub use treuil::ParLeToit;
 use treuil::Treuillage;
+use zones::case_libre;
 
 /// Période de l'activation des tiles par la reconnaissance d'un drone (ticks) : 1 s.
 const RECONNAISSANCE: u64 = crate::app::secondes(1);
-/// Rayon de recherche d'une case où se poser autour du point (cases de 2 m) : 100 m.
-const RAYON_POSER: i32 = 50;
-/// Demi-côté, en cases, du carré libre exigé autour du point de poser : 18 m de côté.
-const DEGAGEMENT: i32 = 4;
-/// Écart minimal entre deux aéronefs posés, ou entre un posé et un qui descend (m).
-const ECART_POSER: f32 = 25.0;
 /// Posé à moins de cela du point demandé, il ne redécolle pas (m).
 const DEJA_LA: f32 = 30.0;
 /// Distance horizontale sous laquelle le point est atteint (m).
@@ -516,52 +512,6 @@ pub(crate) fn tiles_demandees(v: &Vol, o: &OrdreVol, pont: bool, arme: bool, vou
     }
 }
 
-/// Case où se poser la plus proche de `centre` (spirale carrée, ordre fixe) : un
-/// carré de 18 m praticable à pied, sans eau ni bâti, dans la tile, à
-/// [`ECART_POSER`] au moins des places `prises` ; hors de l'estran, que la mer
-/// recouvrira, sauf s'il n'y a que lui à portée.
-pub fn case_libre(terrain: &Terrain, centre: Pos, prises: &[Pos]) -> Option<Pos> {
-    let k = case(centre.local)?;
-    let (i0, j0) = ((k % GRID) as i32, (k / GRID) as i32);
-    let g = GRID as i32;
-    let libre = |i: i32, j: i32| {
-        if i < DEGAGEMENT || j < DEGAGEMENT || i + DEGAGEMENT >= g || j + DEGAGEMENT >= g {
-            return false;
-        }
-        (-DEGAGEMENT..=DEGAGEMENT).all(|dj| {
-            (-DEGAGEMENT..=DEGAGEMENT).all(|di| {
-                let p = terrain.passage((i + di) as usize, (j + dj) as usize);
-                p & P_PIETON != 0 && p & (P_EAU | P_BATI) == 0
-            })
-        })
-    };
-    let au_sec = |i: i32, j: i32| {
-        [(-1, -1), (1, -1), (-1, 1), (1, 1)].iter().all(|(di, dj)| {
-            let (i, j) = ((i + di * DEGAGEMENT) as usize, (j + dj * DEGAGEMENT) as usize);
-            terrain.altitude_estran(j * GRID + i).is_none()
-        })
-    };
-    let mut sur_l_estran = None;
-    for r in 0..=RAYON_POSER {
-        for (di, dj) in anneau(r) {
-            let (i, j) = (i0 + di, j0 + dj);
-            if !libre(i, j) {
-                continue;
-            }
-            let local = [(i as f32 + 0.5) * CASE - 500.0, (j as f32 + 0.5) * CASE - 500.0];
-            let p = Pos { tile: centre.tile, local };
-            if prises.iter().any(|q| q.distance(p) < ECART_POSER) {
-                continue;
-            }
-            if au_sec(i, j) {
-                return Some(p);
-            }
-            sur_l_estran.get_or_insert(p);
-        }
-    }
-    sur_l_estran
-}
-
 /// Un aéronef du type `t`, posé comme le dit `vol`, sans ordre, le réservoir plein à `carburant` près ; armé de ce
 /// `chargement` et les coups de ses armes de bord au complet, ou sans munitions. Le combat sert ses armes de bord.
 fn mettre_en_service<'c>(
@@ -707,7 +657,7 @@ fn deployer(
             }
         } else {
             // Cap du scénario, en radians depuis l'est.
-            (case_libre(&tile.terrain, a.position, &prises).unwrap_or(a.position), cap_radians(a.cap), None)
+            (case_libre(&tile.terrain, a.position, &prises, &[]).unwrap_or(a.position), cap_radians(a.cap), None)
         };
         prises.push(pos);
         let numero = prochain.0;
@@ -994,12 +944,13 @@ fn monter(t: &TypeAeronef, (v, o): (&mut Vol, &OrdreVol), allure: f32) {
 
 /// En croisière vers le point `but` où il va se poser, à la vitesse `allure` : arrivé au-dessus, il choisit la case où se
 /// poser, à l'écart des places `prises`, puis y descend. Il dépose d'abord sa charge suspendue, et se pose à l'écart d'elle ;
-/// sans place où se poser, il passe au treuil ([`treuil`]). `terrain` : celui de la tile du point, si elle est active.
+/// sans place où se poser, il passe au treuil ([`treuil`]). `terrain` : celui de la tile du point, si elle est active ;
+/// `aux_avions` : ce qu'il leur laisse autour d'un point ([`zones::aux_avions`]).
 fn aller_se_poser(
     (a, t): (&Aeronef, &TypeAeronef),
     (v, o): (&mut Vol, &mut OrdreVol),
     (but, allure): (Pos, f32),
-    terrain: Option<&Terrain>,
+    (terrain, aux_avions): (Option<&Terrain>, impl Fn(Pos) -> Vec<Emprise>),
     (prises, (soute, travail)): (&mut Vec<Pos>, (&Soute, &Treuillage)),
 ) {
     // Case déjà choisie pour ce point, sinon le point lui-même.
@@ -1015,7 +966,7 @@ fn aller_se_poser(
     } else if let Some(terrain) = terrain {
         // Au-dessus du point : choisir la case (vol stationnaire en attendant la tile).
         let occupees: Vec<Pos> = prises.iter().copied().chain(travail.depose).collect();
-        match case_libre(terrain, but, &occupees) {
+        match case_libre(terrain, but, &occupees, &aux_avions(but)) {
             Some(c) => {
                 v.poser = Some((c, but));
                 prises.push(c);
@@ -1115,7 +1066,7 @@ fn decider(
     >,
     (scenario, depots): (Res<ScenarioEnCours>, Depots),
     (horloge, meteo): (Res<Horloge>, Res<Meteo>),
-    navires: Query<(&Navire, &Nage)>,
+    (navires, constructions): (Query<(&Navire, &Nage)>, Query<&Construction>),
     mut activer: MessageWriter<ActiverTile>,
 ) {
     let ciel = Ciel::new(tick.0, &horloge, &meteo);
@@ -1213,7 +1164,9 @@ fn decider(
                 }
                 if let OrdreVol::Poser { but } = o {
                     let (terrain, places) = (terrain(but.tile), (&mut prises, au_treuil));
-                    aller_se_poser((a, t), (&mut v, &mut o), (but, allure), terrain.as_deref(), places);
+                    let sol = |t| actives.0.get(&t).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain);
+                    let aux_avions = |p| zones::aux_avions(&catalogue, &constructions, p, sol);
+                    aller_se_poser((a, t), (&mut v, &mut o), (but, allure), (terrain.as_deref(), aux_avions), places);
                 }
                 // Aussi celui qui n'a pas trouvé où se poser.
                 if let OrdreVol::Treuiller { but, .. } = o {

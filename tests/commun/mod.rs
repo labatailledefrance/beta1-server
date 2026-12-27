@@ -557,7 +557,7 @@ pub fn monde(publication: Option<Arc<Publication>>, tiles: Vec<TileId>) -> Monde
     s.navires.clear();
     s.aeronefs.clear();
     s.constructions.clear();
-    Monde { catalogue: c, publication, scenario: Some(s), reprise: None }
+    Monde { catalogue: c, publication, scenario: Some(s), saison: Default::default(), reprise: None }
 }
 
 /// Alertes en cours (D-04), relevées une fois par seconde : numéro, genre.
@@ -655,7 +655,7 @@ pub fn dijkstra(g: &beta1_common::graph::RoadGraph, w: &[u32], s: u32, t: u32) -
 pub fn instantane(a: &mut bevy::prelude::App) -> Arc<Reprise> {
     let etat = relever(a.world_mut());
     let w = a.world();
-    let mut entete = entete_du_monde(w.resource::<Catalogue>(), w.resource::<Donnees>());
+    let mut entete = entete_du_monde(w);
     (entete.tick, entete.hash) = (w.resource::<app::Tick>().0, w.resource::<StateHash>().0);
     let (entete, relu) = decoder(&encoder(&entete, &etat)).unwrap();
     assert_eq!(relu.differences(&etat), Vec::<String>::new(), "relu à l'identique");

@@ -29,8 +29,8 @@ consommation = 45.0
 debit_plein = 100.0
 portee_bruit = 800.0
 ecart = 15.0
-# Gabarit au sol (m) : à vérifier.
-longueur = 7.2
+# Gabarit au sol (m), fiche de marché public.
+longueur = 6.8
 largeur = 2.5
 # Masse en ordre de combat (kg) : à vérifier.
 masse = 13000.0

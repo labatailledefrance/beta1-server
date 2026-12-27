@@ -32,9 +32,9 @@ use crate::commandement::OrdreRecu;
 use crate::determinisme::{Hachage, StateHash, hache_a_ce_tick};
 use crate::dissuasion::{Connectes, RequeteRecue};
 use crate::meteo::{Horloge, Meteo};
-use crate::sauvegarde::{self, Instantanes};
+use crate::sauvegarde::{self, Entete, Instantanes};
 
-use format::{Bloc, Entete, Entree};
+use format::{Bloc, Entree};
 
 /// Sous-dossier des parties enregistrées, dans celui des instantanés.
 pub const DOSSIER: &str = "ordres";
@@ -83,25 +83,25 @@ impl Drop for Enregistrement {
 
 /// Commence l'enregistrement de la partie de `world`, avant son premier tick, à côté des instantanés
 /// du dossier `sauvegardes` ; rend le dossier de cette partie.
-pub fn commencer(world: &mut World, sauvegardes: &Path, scenario: &str) -> std::io::Result<PathBuf> {
-    let monde = sauvegarde::Entete {
+pub fn commencer(world: &mut World, sauvegardes: &Path) -> std::io::Result<PathBuf> {
+    let depart = Entete {
         tick: world.resource::<Tick>().0,
         hash: world.resource::<StateHash>().0,
         depart: world.resource::<Horloge>().depart,
-        ..sauvegarde::entete_du_monde(world.resource(), world.resource())
+        ..sauvegarde::entete_du_monde(world)
     };
-    let (e, partie) = ouvrir(sauvegardes, &Entete { monde, scenario: scenario.to_owned() })?;
+    let (e, partie) = ouvrir(sauvegardes, &depart)?;
     world.insert_resource(e);
     Ok(partie)
 }
 
 fn ouvrir(sauvegardes: &Path, e: &Entete) -> std::io::Result<(Enregistrement, PathBuf)> {
     // Triés par nom, ils le sont par date : à chaque démarrage, le tick 0 est plus tard.
-    let partie = sauvegardes.join(DOSSIER).join(format!("{:013}-{:016}", e.monde.depart, e.monde.tick));
+    let partie = sauvegardes.join(DOSSIER).join(format!("{:013}-{:016}", e.depart, e.tick));
     std::fs::create_dir_all(&partie)?;
-    if e.monde.tick > 0 {
+    if e.tick > 0 {
         // Un lien : l'instantané survit au ménage des siens, sans s'écrire deux fois.
-        let (source, depart) = (sauvegardes.join(sauvegarde::nom(e.monde.tick)), partie.join(DEPART));
+        let (source, depart) = (sauvegardes.join(sauvegarde::nom(e.tick)), partie.join(DEPART));
         std::fs::hard_link(&source, &depart).or_else(|_| std::fs::copy(&source, &depart).map(drop))?;
     }
     let mut fichier = std::fs::File::create_new(partie.join(FICHIER))?;

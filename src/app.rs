@@ -55,6 +55,7 @@ use crate::logistique::LogistiquePlugin;
 use crate::meteo::MeteoPlugin;
 use crate::navires::{NaviresPlugin, tiles_des_navires};
 use crate::routes::RoutesPlugin;
+use crate::sauvegarde::Saison;
 use crate::sauvegarde::reprise::{Reprise, ReprisePlugin};
 use crate::telemetrie::traces::TickFini;
 use crate::tiles::{Publication, ReglesTerrain, TilesPlugin};
@@ -440,6 +441,8 @@ pub struct Monde {
     pub publication: Option<Arc<Publication>>,
     /// Scénario joué ; `None` : rien au départ (tests d'un plugin seul).
     pub scenario: Option<Scenario>,
+    /// Saison de la partie (H-07).
+    pub saison: Saison,
     /// Instantané repris : le monde repart de son état au lieu du scénario.
     pub reprise: Option<Arc<Reprise>>,
 }
@@ -461,7 +464,7 @@ impl Monde {
         })?;
         let scenario = Some(s.clone());
         let publication = publication.map(|p| retoucher(p, &catalogue, scenario.as_ref()));
-        Ok(Monde { catalogue, publication, scenario, reprise: None })
+        Ok(Monde { catalogue, publication, scenario, saison: Saison::default(), reprise: None })
     }
 
     /// Population de départ des tiles (protocole) : publication, densité, zones peuplées.
@@ -510,7 +513,7 @@ fn retoucher(mut p: Arc<Publication>, catalogue: &Catalogue, scenario: Option<&S
 /// Monde sans données ni tile active : celui des tests d'un plugin seul.
 impl From<Catalogue> for Monde {
     fn from(catalogue: Catalogue) -> Monde {
-        Monde { catalogue, publication: None, scenario: None, reprise: None }
+        Monde { catalogue, publication: None, scenario: None, saison: Saison::default(), reprise: None }
     }
 }
 
@@ -597,6 +600,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
     let graphe = monde.publication.as_ref().map(|p| p.racine.join("graphe.bin")).filter(|f| f.is_file());
     app.insert_resource(DepartEnCours(monde.depart()));
     app.insert_resource(ScenarioEnCours(monde.scenario));
+    app.insert_resource(monde.saison);
     // Les groupes à bord d'un navire ne dégagent rien : ils ne sont pas à terre.
     let a_terre = groupes.iter().filter(|(_, g)| g.navire.is_none());
     app.insert_resource(crate::zombies::Degages(a_terre.map(|(_, g)| (g.position, g.rayon_degage)).collect()));

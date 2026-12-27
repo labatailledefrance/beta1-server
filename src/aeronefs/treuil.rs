@@ -17,7 +17,8 @@ use beta1_common::protocol::{Consigne, PhaseVol};
 
 use super::heliportage::Heliportage;
 use super::soute::Soute;
-use super::{ARRIVEE, Aeronef, Debarque, ECART_POSER, OrdreVol, PORTEE_EMBARQUEMENT, Vol, vers};
+use super::zones::ECART_POSER;
+use super::{ARRIVEE, Aeronef, Debarque, OrdreVol, PORTEE_EMBARQUEMENT, Vol, vers};
 use crate::app::{DT, Tick, ticks_de};
 use crate::catalogue::{Catalogue, TypeAeronef};
 use crate::quais::MiseATerre;

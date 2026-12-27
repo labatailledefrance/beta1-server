@@ -37,11 +37,11 @@ consommation = 20.0
 debit_plein = 100.0
 portee_bruit = 500.0
 ecart = 8.0
-# Gabarit au sol (m), canon compris : à vérifier.
-longueur = 5.0
-largeur = 2.1
-# Masse en ordre de combat (kg) : à vérifier.
-masse = 4000.0
+# Gabarit au sol (m), VPS 2, fiche du constructeur.
+longueur = 5.4
+largeur = 1.9
+# Masse en ordre de combat (kg), poids total autorisé du VPS 2, fiche du constructeur.
+masse = 4500.0
 
 # Où l'on voit ses occupants (affichage), sur l'assise du modèle (m) : le conducteur, le chef de bord, le tireur debout
 # dans la couronne ; puis deux des trois passagers.

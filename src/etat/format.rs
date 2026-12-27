@@ -243,7 +243,7 @@ sauver_struct!(TileId { ix, iy });
 sauver_struct!(Pos { tile, local });
 sauver_struct!(Emprise { centre, axe, demi });
 sauver_struct!(RefPiste { tile, rang });
-sauver_struct!(Piste { centre, axe, longueur });
+sauver_struct!(Piste { centre, axe, longueur, largeur });
 sauver_struct!(Sommaire { reference, piste, troncons });
 
 impl Sauver for Rang {

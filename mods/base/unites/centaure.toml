@@ -27,8 +27,8 @@ consommation = 35.0
 debit_plein = 100.0
 portee_bruit = 800.0
 ecart = 10.0
-# Gabarit au sol (m), lame comprise : à vérifier.
+# Gabarit au sol (m), lame comprise : gendarmerie nationale.
 longueur = 7.5
-largeur = 2.5
+largeur = 2.9
 # Masse en ordre de combat (kg) : à vérifier.
 masse = 14500.0

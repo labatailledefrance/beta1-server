@@ -1017,6 +1017,18 @@ fn approcher(
     (ap.seuil.offset([ap.axe[0] * (s + VISEE), ap.axe[1] * (s + VISEE)]), f.vitesse_min, h)
 }
 
+/// À quelle distance on entend un avion de voilure `f` : plus loin quand il décolle ou se pose, de la mise des gaz à sa
+/// hauteur de croisière et de la finale à l'arrêt ; en vol et au roulage au sol, à `en_vol` (ZOMBIES.md).
+fn portee_bruit(en_vol: f32, f: &VoilureFixe, phase: PhaseVol, av: &Avion) -> f32 {
+    match phase {
+        PhaseVol::Roulage | PhaseVol::Montee => f.portee_bruit,
+        PhaseVol::Croisiere | PhaseVol::Descente if av.finale_pont || av.approche.is_some_and(|a| a.finale) => {
+            f.portee_bruit
+        }
+        _ => en_vol,
+    }
+}
+
 /// Le vol des avions pendant un tick : roulage au sol, roulage sur la piste, virage,
 /// déplacement, carburant, bruit, largages.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -1053,9 +1065,9 @@ pub fn voler(
         let Some(f) = &t.voilure_fixe else { continue };
         let (v, av): (&mut Vol, &mut Avion) = (vol, avion);
         // Réacteurs : ils s'entendent en vol et au sol, une fois par seconde.
-        let bruit = tick.0.is_multiple_of(super::PERIODE) && t.portee_bruit > 0.0;
-        if bruit && matches!(v.phase, PhaseVol::Taxi | PhaseVol::Roulage) {
-            bruits.write(BruitRotor { de: v.pos, portee: t.portee_bruit });
+        let portee = portee_bruit(t.portee_bruit, f, v.phase, av);
+        if tick.0.is_multiple_of(super::PERIODE) && portee > 0.0 {
+            bruits.write(BruitRotor { de: v.pos, portee });
         }
         if v.phase == PhaseVol::Taxi {
             rouler_au_sol(a.numero, v, av, reservoir, t, f);
@@ -1124,9 +1136,6 @@ pub fn voler(
         v.hauteur = (v.hauteur + v.vz * DT).clamp(0.0, t.hauteur_croisiere);
         if v.phase != PhaseVol::Panne {
             reservoir.0 = (reservoir.0 - t.consommation * DT).max(0.0);
-        }
-        if bruit {
-            bruits.write(BruitRotor { de: v.pos, portee: t.portee_bruit });
         }
         // Largages : chaque bombe dont le point visé est à portée.
         if let (OrdreVol::Frapper { .. }, Some(fr), Some((b, n))) =

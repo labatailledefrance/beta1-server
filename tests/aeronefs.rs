@@ -447,7 +447,11 @@ fn survole_ses_points_et_se_pose_au_dernier() {
     let v = aeronef(&mut a).unwrap().1;
     assert!(v.pos.distance(p[0]) < 35.0 && v.phase == PhaseVol::Croisiere, "{v:?}");
     let reprise = Some(commun::instantane(&mut a));
-    let mut b = app::app(Monde { catalogue: catalogue(1.0), publication, scenario, reprise }, 4, false);
+    let mut b = app::app(
+        Monde { catalogue: catalogue(1.0), publication, scenario, saison: Default::default(), reprise },
+        4,
+        false,
+    );
     app::verifier(&mut b).unwrap();
     commun::avancer_ensemble(&mut a, &mut b, 20);
     assert_eq!((etape(&mut a), etape(&mut b)), (Some(1), Some(1)));

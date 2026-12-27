@@ -27,9 +27,9 @@ consommation = 10.0
 debit_plein = 100.0
 portee_bruit = 350.0
 ecart = 6.0
-# Gabarit au sol (m) : à vérifier.
-longueur = 2.5
-largeur = 1.5
+# Gabarit au sol (m), celui d'un fardier de série récente, fiche du constructeur.
+longueur = 2.6
+largeur = 1.6
 # Masse en ordre de combat (kg) : à vérifier.
 masse = 800.0
 # Profondeur d'eau qu'il passe à gué (m) : hypothèse.

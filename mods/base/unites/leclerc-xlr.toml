@@ -2,7 +2,7 @@
 # Leclerc XLR (documentation/game-elements/units/vehicules-lourds/leclerc.md).
 # Leclerc rénové (XLR) : mobilité inchangée.
 # Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
-# à régler en tests de jeu (D-06). Armes de bord : dotations à vérifier.
+# à régler en tests de jeu (D-06). Munitions de bord : valeurs publiées concordantes.
 [unite]
 itineraire = "char"
 # Hors route (40 km/h), puis sur la route au plus (70 km/h), bornée par la classe d'itinéraire.
@@ -20,7 +20,7 @@ dotation = [20, 20]
 
 [[unite.armes]]
 arme = "mitrailleuse-12-7-coaxiale"
-dotation = 950
+dotation = 1100
 
 [[unite.armes]]
 arme = "mitrailleuse-7-62"
@@ -37,10 +37,10 @@ consommation = 300.0
 debit_plein = 100.0
 portee_bruit = 1500.0
 ecart = 15.0
-# Gabarit au sol (m), canon compris : à vérifier.
+# Gabarit au sol (m), canon vers l'avant : 9,87 × 3,71, valeurs publiées concordantes.
 longueur = 9.9
 largeur = 3.7
-# Masse en ordre de combat (kg) : à vérifier.
+# Masse en ordre de combat (kg), fiche du ministère des Armées.
 masse = 63000.0
 # Rotation de la tourelle (°/s) : à vérifier.
 vitesse_tourelle = 40.0
