@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use beta1_common::catalogue::{IdRegiment, TypeConstruction};
@@ -35,6 +36,10 @@ type AuSol<'w, 's> = Query<
     (&'static Unite, &'static Mobile, &'static Ordre, Option<&'static Sante>, Option<&'static Carburant>),
 >;
 
+/// Une unité qui choisit son chantier.
+pub type AEnvoyer =
+    (&'static Unite, &'static Mobile, &'static mut Ordre, Option<&'static Sante>, Option<&'static Carburant>);
+
 /// Bâtisseurs que vaut une unité du type `genre`, et l'écart de sa place à l'emprise de son chantier (m) : un engin s'en
 /// tient à sa demi-longueur de plus qu'une personne, pour que sa caisse n'y soit jamais.
 pub fn batisseur(catalogue: &Catalogue, genre: IdUnite) -> (u16, f32) {
@@ -45,6 +50,24 @@ pub fn batisseur(catalogue: &Catalogue, genre: IdUnite) -> (u16, f32) {
 /// Une unité de ce type est un engin, pas une personne.
 pub fn est_engin(catalogue: &Catalogue, genre: IdUnite) -> bool {
     catalogue.unite(genre).is_some_and(|t| t.vehicule.is_some())
+}
+
+/// Ce qui empêche un engin de travailler, hors de sa panne sèche : en panne, remorqué, ou personne aux commandes.
+#[derive(SystemParam)]
+pub struct Engins<'w> {
+    avaries: Res<'w, Avaries>,
+    attelages: Res<'w, Attelages>,
+    sans_conducteur: Res<'w, SansConducteur>,
+}
+
+impl Engins<'_> {
+    /// L'engin `numero` peut travailler, son réservoir (`carburant`) compris.
+    pub fn pret(&self, numero: u32, carburant: Option<&Carburant>) -> bool {
+        !self.avaries.immobilise(numero)
+            && !self.attelages.est_remorquee(numero)
+            && !self.sans_conducteur.0.contains(&numero)
+            && carburant.is_some_and(|c| !c.immobile())
+    }
 }
 
 /// Bâtisseurs affectés à un chantier.
@@ -157,7 +180,7 @@ pub fn signaler(
     unites: AuSol,
     aeronefs: Query<(&Aeronef, &Vol)>,
     constructions: Query<&Construction>,
-    (avaries, attelages, sans_conducteur): (Res<Avaries>, Res<Attelages>, Res<SansConducteur>),
+    engins: Engins,
     (mut batisseurs, mut occupes, mut ramasseurs): (
         MessageWriter<Batisseur>,
         MessageWriter<Degager>,
@@ -165,12 +188,8 @@ pub fn signaler(
     ),
 ) {
     let rendement = catalogue.sante().map_or(0.0, |r| r.rendement_xp);
-    // Un engin arrêté, qui a du carburant, quelqu'un aux commandes, et qui roulerait.
     let engin = |u: &Unite, m: &Mobile, c: Option<&Carburant>| {
-        let roule = !avaries.immobilise(u.numero)
-            && !attelages.est_remorquee(u.numero)
-            && !sans_conducteur.0.contains(&u.numero);
-        let pret = roule && a_l_arret(m) && c.is_some_and(|c| !c.immobile());
+        let pret = a_l_arret(m) && engins.pret(u.numero, c);
         let longueur = Gabarit::de(&catalogue, u.genre).filter(|_| pret)?.longueur;
         Some(Engin { numero: u.numero, bras: batisseur(&catalogue, u.genre).0, demi: longueur / 2.0 })
     };

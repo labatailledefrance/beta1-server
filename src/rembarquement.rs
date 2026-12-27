@@ -16,6 +16,8 @@ use beta1_common::geo::Pos;
 
 use crate::app::secondes;
 use crate::catalogue::Catalogue;
+use crate::colonisation::ColonsABord;
+use crate::navires::Navire;
 use crate::passagers::{Charges, Passager, Places, charges};
 use crate::sante::Sante;
 use crate::unites::{ABord, Mobile, Ordre, Trajet, Unite};
@@ -33,6 +35,9 @@ pub struct AppelsDesEngins;
 
 /// Une unité au sol, telle qu'un rembarquement la lit.
 pub type AuSol = (&'static Unite, &'static Mobile, &'static Ordre, &'static Trajet, Option<&'static Sante>);
+
+/// Les colons d'un navire : ils y tiennent des places.
+pub type AvecColons = (&'static Navire, &'static ColonsABord);
 
 /// Ce qui vient les chercher : les engins et les hélicoptères de chaque navire, par numéro.
 pub type Moyens = BTreeMap<u32, Vec<u32>>;
@@ -56,10 +61,15 @@ impl<'a> Attente<'a> {
         catalogue: &'a Catalogue,
         moyens: Moyens,
         a_bord: impl Iterator<Item = (&'b Unite, &'b ABord)>,
+        colons: &Query<AvecColons>,
         au_sol: &Query<AuSol>,
     ) -> Attente<'a> {
         let (attendent, appeles) = (BTreeMap::new(), BTreeMap::new());
-        let mut x = Attente { catalogue, moyens, attendent, appeles, charges: charges(catalogue, a_bord) };
+        let mut charges = charges(catalogue, a_bord);
+        for (n, c) in colons {
+            charges.entry(n.numero).or_default().0 += c.nombre as usize;
+        }
+        let mut x = Attente { catalogue, moyens, attendent, appeles, charges };
         let tous: BTreeSet<u32> = x.moyens.values().flatten().copied().collect();
         for (u, m, ordre, trajet, sante) in au_sol {
             match *ordre {

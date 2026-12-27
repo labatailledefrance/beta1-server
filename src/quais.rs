@@ -274,7 +274,8 @@ fn accoster(
         let accoste = q.lieu.zip(navire).and_then(|(k, t)| escales.acces(k, t)) == Some(Acces::AQuai);
         let escale = q.lieu.and_then(|k| lieux.genre(&catalogue, k)).and_then(|t| t.escale);
         let passages = escale.map_or(0.0, |e| e.passages) * part;
-        a_quai.insert(a.contenant, Quai { terre, passages, pos, debarque, accoste, ..q });
+        // Ses places aussi : il prend ou débarque des colons à quai.
+        a_quai.insert(a.contenant, Quai { terre, passages, pos, places, debarque, accoste, ..q });
     }
     activer.write_batch(attendues.into_iter().map(ActiverTile));
     if quais.a_quai != a_quai {

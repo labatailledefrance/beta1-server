@@ -128,6 +128,8 @@ struct EnCours {
     /// Réseau en service au lancement : s'il l'est encore à la reprise, rien n'a été coupé
     /// depuis, l'itinéraire n'a pas à être revérifié.
     reseau: Option<Arc<Reseau>>,
+    /// Ce qui a changé sur le terrain depuis le lancement : il ne l'a pas vu.
+    changements: Changements,
 }
 
 /// Unités dont l'itinéraire attend son lancement.
@@ -184,7 +186,7 @@ impl Planifications {
     /// Lance le calcul de `d`, repris au tick `pret_au`.
     fn lancer(&self, d: Demande, pret_au: u64) -> EnCours {
         let (but, cout, reseau) = (d.but, itineraire::cout(&d.grille, d.depart, d.but), d.reseau.clone());
-        EnCours { but, pret_au, cout, calcul: self.ouvriers.lancer(d), reseau }
+        EnCours { but, pret_au, cout, calcul: self.ouvriers.lancer(d), reseau, changements: Changements::default() }
     }
 }
 
@@ -242,7 +244,9 @@ pub fn planifier(
             // le réseau encore en service, il n'emprunte aucun arc coupé (la recherche les évite).
             let coupe = !meme_reseau(&c.reseau, &routes)
                 && it.as_ref().is_some_and(|i| passe_par_une_coupure(&routes, classe, &i.arcs));
-            if voulu == Some(c.but) && !coupe {
+            // De même s'il passe par un mur bâti ou un pont disparu entre-temps.
+            let gene = it.as_ref().is_some_and(|i| c.changements.genent(m.pos, i.pas.iter()));
+            if voulu == Some(c.but) && !coupe && !gene {
                 let version = trajet.version.wrapping_add(1);
                 *trajet = Trajet { version, ..Trajet::calcule(c.but, it) };
             }
@@ -331,25 +335,60 @@ pub const RAYON_REPLANIFIER: f32 = 2000.0;
 /// Cases qui se ferment, par tile.
 type Fermees = BTreeMap<TileId, BTreeSet<u32>>;
 
+/// Ce qui, sur le terrain, peut rendre faux un trajet déjà calculé.
+#[derive(Debug, Clone, Default)]
+struct Changements {
+    /// Cases fermées (construction bâtie, gravats, arbres, murs relevés).
+    murs: Fermees,
+    /// Tiles où une construction a disparu : c'était peut-être un pont.
+    disparues: BTreeSet<TileId>,
+}
+
+impl Changements {
+    fn is_empty(&self) -> bool {
+        self.murs.is_empty() && self.disparues.is_empty()
+    }
+
+    /// Ajoute les changements d'un tick.
+    fn ajouter(&mut self, autres: &Changements) {
+        for (t, cases) in &autres.murs {
+            self.murs.entry(*t).or_default().extend(cases);
+        }
+        self.disparues.extend(&autres.disparues);
+    }
+
+    /// Le chemin qui part de `depuis` par ces `pas` est-il à refaire ?
+    fn genent<'a>(&self, depuis: Pos, mut pas: impl Iterator<Item = &'a Pas> + Clone) -> bool {
+        let traverse = !self.murs.is_empty() && traverse(depuis, pas.clone(), &self.murs);
+        traverse || (!self.disparues.is_empty() && pas.any(|p| self.disparues.contains(&p.pos.tile)))
+    }
+}
+
 /// Refait les trajets quand des cases changent. Fermées (construction bâtie, gravats, arbres, murs relevés) : ceux qui
 /// y passent, d'où que vienne l'unité ; elle traverserait le mur. Ouvertes (construction disparue, gravats dégagés, pont
 /// du génie) : ceux des unités proches, à qui le passage peut servir. Et, d'où qu'elles soient, celles dont le trajet passe
-/// par une tile où une construction a disparu : c'était peut-être leur pont.
+/// par une tile où une construction a disparu : c'était peut-être leur pont. Un calcul en cours ne sait rien de tout cela :
+/// il est jugé à sa reprise ([`planifier`]).
 pub fn replanifier(
     mut fermees: MessageReader<Bloquer>,
     mut rouvertes: MessageReader<Debloquer>,
+    planifications: Res<Planifications>,
     mut unites: Query<(&Mobile, &mut Trajet)>,
 ) {
-    let disparues: BTreeSet<TileId> = rouvertes.read().map(|d| d.tile).collect();
-    let (mut ouvertes, mut murs) = (disparues.clone(), Fermees::new());
+    let mut c = Changements { disparues: rouvertes.read().map(|d| d.tile).collect(), ..default() };
+    let mut ouvertes = c.disparues.clone();
     for b in fermees.read() {
         if b.par == Fermeture::Pont {
             ouvertes.insert(b.tile);
         } else {
-            murs.entry(b.tile).or_default().extend(&b.cases);
+            c.murs.entry(b.tile).or_default().extend(&b.cases);
         }
     }
-    if ouvertes.is_empty() && murs.is_empty() {
+    if !c.is_empty() {
+        let mut en_cours = planifications.en_cours.lock().unwrap_or_else(PoisonError::into_inner);
+        en_cours.values_mut().for_each(|e| e.changements.ajouter(&c));
+    }
+    if ouvertes.is_empty() && c.is_empty() {
         return;
     }
     for (m, mut trajet) in &mut unites {
@@ -357,18 +396,17 @@ pub fn replanifier(
             continue;
         }
         let proche = |t: &TileId| m.pos.distance(Pos { tile: *t, local: [0.0; 2] }) < RAYON_REPLANIFIER;
-        let passait = || !disparues.is_empty() && trajet.pas.iter().any(|p| disparues.contains(&p.pos.tile));
-        if ouvertes.iter().any(proche) || passait() || traverse(m.pos, &trajet.pas, &murs) {
+        if ouvertes.iter().any(proche) || c.genent(m.pos, trajet.pas.iter()) {
             trajet.pour = None;
         }
     }
 }
 
 /// Le chemin qui part de `depuis` par ces `pas` traverse une des cases `murs`.
-fn traverse(depuis: Pos, pas: &VecDeque<Pas>, murs: &Fermees) -> bool {
+fn traverse<'a>(depuis: Pos, pas: impl Iterator<Item = &'a Pas> + Clone, murs: &Fermees) -> bool {
     let entre = |x: i32, a: i32, b: i32| (a.min(b)..=a.max(b)).contains(&x);
-    let departs = std::iter::once(depuis).chain(pas.iter().map(|p| p.pos));
-    departs.zip(pas.iter().map(|p| p.pos)).any(|(a, b)| {
+    let points = pas.map(|p| p.pos);
+    std::iter::once(depuis).chain(points.clone()).zip(points).any(|(a, b)| {
         // Presque tous les segments d'un long trajet sont loin des murs.
         if !murs.keys().any(|t| entre(t.ix, a.tile.ix, b.tile.ix) && entre(t.iy, a.tile.iy, b.tile.iy)) {
             return false;
@@ -481,6 +519,7 @@ mod tests {
         let mut w = World::new();
         w.init_resource::<Messages<Bloquer>>();
         w.init_resource::<Messages<Debloquer>>();
+        w.init_resource::<Planifications>();
         let mobile = Mobile { pos: p(de), cap: 0.0, vitesse: [0.0; 2] };
         let e = w.spawn((mobile, Trajet::nouveau(but, Some(pas)))).id();
         change(&mut w);

@@ -37,7 +37,7 @@ use crate::navigation::Poste;
 use crate::navigation::postes::postes;
 use crate::passagers::{Passager, Places, choisir};
 use crate::quais::{Arret, Arrimage, Quais};
-use crate::rembarquement::{Attente, AuSol, Moyens, PLUS_PERSONNE};
+use crate::rembarquement::{Attente, AuSol, AvecColons, Moyens, PLUS_PERSONNE};
 use crate::tiles::greve::Greve;
 use crate::tiles::{TileActive, TilesActives};
 use crate::unites::{ABord, OrdreJoueur, Unite};
@@ -210,7 +210,7 @@ impl Scene<'_> {
 pub fn mener(
     (tick, catalogue, horloge, meteo): (Res<Tick>, Res<Catalogue>, Res<Horloge>, Res<Meteo>),
     (organigramme, quais, depots): (Res<Organigramme>, Res<Quais>, Depots),
-    (au_sol, a_bord): (Query<AuSol>, Query<(&Unite, &ABord)>),
+    (au_sol, a_bord, colons): (Query<AuSol>, Query<(&Unite, &ABord)>, Query<AvecColons>),
     (embarquees, helicos): (Query<&Embarquee>, Query<(&Aeronef, &Heliportage)>),
     mut navires: Query<AFlot>,
     mut combles: ResMut<Combles>,
@@ -239,7 +239,7 @@ pub fn mener(
         tick: tick.0,
         organigramme: &organigramme,
         quais: &quais,
-        attente: Attente::relever(&catalogue, moyens, a_bord.iter(), &au_sol),
+        attente: Attente::relever(&catalogue, moyens, a_bord.iter(), &colons, &au_sol),
         reprises: reprise::relever(&catalogue, &depots, navires.iter().map(|(_, n, _, o, c)| (n, o, c)).collect()),
     };
     let ciel = Ciel::new(tick.0, &horloge, &meteo);

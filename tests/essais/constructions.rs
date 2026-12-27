@@ -100,7 +100,7 @@ longueur = 2.0
 largeur = 1.0
 hauteur = 3.0
 levage = true
-batisseurs = ["depanneur-roues", "sapeur"]
+batisseurs = ["depanneur-roues", "grue-mobile", "sapeur"]
 batisseurs_min = 2
 duree = 0.5
 "#,
@@ -1097,6 +1097,23 @@ fn ce_qui_se_leve_attend_sa_grue() {
     let travail = constructions(&mut a)[0].travail;
     app::avancer_de(&mut a, 60);
     assert_eq!(constructions(&mut a)[0].travail, travail);
+}
+
+/// Une grue où personne n'est aux commandes ne retient pas les sapeurs au chantier qu'elle devrait lever : ils vont bâtir
+/// ce qui se porte. L'un d'eux au volant, elle lève.
+#[test]
+fn une_grue_sans_conducteur_ne_retient_personne() {
+    const GRUE: u32 = EGAME;
+    let mut a = monde_avec(1, 146_500.0, &PARC.replace("egame", "grue-mobile"));
+    let (bloc, caisse) = (id(&a, "essai-bloc"), id(&a, "essai-caisse"));
+    construire(&mut a, [&SAPEURS[..], &[GRUE]].concat(), bloc, ICI, 0, 0);
+    app::avancer_de(&mut a, 1);
+    jusqu_a(&mut a, 20 * 120, |a| constructions(a)[0].presents == 3);
+    construire(&mut a, vec![], caisse, ICI.offset([12.0, 0.0]), 0, 0);
+    jusqu_a(&mut a, 20 * 120, |a| constructions(a).get(1).is_some_and(Construction::batie));
+    assert_eq!(constructions(&mut a)[0].travail, 0);
+    ordonner(&mut a, vec![SAPEURS[0]], Consigne::Embarquer { vehicule: GRUE });
+    jusqu_a(&mut a, 20 * 240, |a| constructions(a)[0].batie());
 }
 
 #[test]

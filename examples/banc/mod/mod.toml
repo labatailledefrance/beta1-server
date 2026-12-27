@@ -1,0 +1,5 @@
+#:schema ../../../schema/mod.schema.json
+# Scénario du banc de référence (examples/banc) : hors de `mods/`, l'image ne l'emporte pas.
+id = "banc"
+version = "0.1.0"
+dependances = ["base"]

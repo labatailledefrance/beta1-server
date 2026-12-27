@@ -546,11 +546,12 @@ pub fn ecrire_fragments(racine: &Path, tiles: &[(TileId, &[(u32, u32)])]) {
     std::fs::write(racine.join("fragments.bin"), f.encode(|x| compress_to_vec(x, CompressionLevel::Fastest))).unwrap();
 }
 
-/// Dossier du jeu d'essai de Brest, que publie la chaîne de données : vingt-cinq vraies tiles (`sortie`), leur graphe
-/// routier et leurs index. Sans lui l'essai se saute ; il échoue là où ce jeu est promis, en CI (`LBDF_DONNEES_D_ESSAI`).
+/// Dossier de la publication d'essai de Brest, que livre la chaîne de données : vingt-cinq vraies tiles, leur graphe
+/// routier, leurs lieux et leurs index. Sans elle l'essai se saute ; il échoue là où elle est promise, en CI
+/// (`LBDF_DONNEES_D_ESSAI`).
 pub fn essai_de_brest() -> Option<PathBuf> {
-    let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/generated/essai-ci");
-    if d.join("graphe.bin").is_file() && d.join("sortie/paquets").is_dir() {
+    let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/generated/essai-ci/publication");
+    if d.join("COMPLET").is_file() {
         return Some(d.canonicalize().unwrap());
     }
     let promis = std::env::var("LBDF_DONNEES_D_ESSAI").is_ok_and(|x| !x.is_empty());
@@ -559,15 +560,9 @@ pub fn essai_de_brest() -> Option<PathBuf> {
     None
 }
 
-/// Publication de ses vingt-cinq tiles.
+/// Cette publication, ouverte.
 pub fn publication_de_brest() -> Option<Arc<Publication>> {
-    let sortie = essai_de_brest()?.join("sortie");
-    let d = dossier();
-    std::fs::create_dir_all(d.join("departements")).unwrap();
-    ecrire_index(&d, index_des_paquets(&sortie.join("paquets")));
-    std::os::unix::fs::symlink(sortie, d.join("departements/D029")).unwrap();
-    std::fs::write(d.join("COMPLET"), "").unwrap();
-    Some(Arc::new(Publication::ouvrir(&d, 4).unwrap()))
+    Some(Arc::new(Publication::ouvrir(&essai_de_brest()?, 4).unwrap()))
 }
 
 /// Son graphe routier.
@@ -585,19 +580,6 @@ pub fn ecrire_index(racine: &Path, index: NationalIndex) {
         format!("publication abcd\nversion 0.1.0\nD029 00\ngraphe 00\nindex {empreinte}\n"),
     )
     .unwrap();
-}
-
-/// Index national des paquets d'un dossier (en-têtes des tiles).
-pub fn index_des_paquets(paquets: &Path) -> NationalIndex {
-    let mut infos = Vec::new();
-    for f in std::fs::read_dir(paquets).unwrap() {
-        let b = std::fs::read(f.unwrap().path()).unwrap();
-        for e in tile::decode_pack_index(&b).unwrap() {
-            let h = tile::decode_header(&b[e.offset as usize..]).unwrap();
-            infos.push(TileInfo::from_header(&h).unwrap());
-        }
-    }
-    NationalIndex::new(infos).unwrap()
 }
 
 /// Ouvre une publication fabriquée.

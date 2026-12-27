@@ -62,6 +62,7 @@ use beta1_common::tile::passage::altitude_case;
 use crate::aeronefs::Debarque;
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
+use crate::colonisation::ColonsABord;
 use crate::commandement::constitues::Appartenance;
 use crate::commandement::parcours::{Marche, Releve};
 use crate::etat::Inscrire;
@@ -685,26 +686,26 @@ pub fn etrave(nage: &Nage, t: &TypeNavire) -> Pos {
     nage.pos.offset([nage.cap.cos() * t.longueur / 2.0, nage.cap.sin() * t.longueur / 2.0])
 }
 
-/// Annonce aux quais les navires à l'arrêt où l'on peut monter ([`crate::quais`]).
+/// Annonce aux quais les navires à l'arrêt où l'on peut monter ([`crate::quais`]) ; les colons à bord y ont leur place.
 pub fn annoncer(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
-    navires: Query<(&Navire, &Nage, &OrdreNavire)>,
+    navires: Query<(&Navire, &Nage, &OrdreNavire, Option<&ColonsABord>)>,
     mut arrets: MessageWriter<Arret>,
 ) {
     if !tick.0.is_multiple_of(PERIODE) {
         return;
     }
-    arrets.write_batch(navires.iter().filter_map(|(n, nage, ordre)| {
+    arrets.write_batch(navires.iter().filter_map(|(n, nage, ordre, colons)| {
         let t = catalogue.navire(n.genre)?;
         let debarque = matches!(ordre, OrdreNavire::MettreATerre { .. });
         let arrete = nage.vitesse == 0.0 && (debarque || *ordre == OrdreNavire::Tenir);
-        let places = (t.passagers, t.vehicules);
-        (arrete && places != (0, 0)).then_some(Arret {
+        let colons = colons.map_or(0, |c| u16::try_from(c.nombre).unwrap_or(u16::MAX));
+        (arrete && (t.passagers, t.vehicules) != (0, 0)).then_some(Arret {
             contenant: n.numero,
             pos: nage.pos,
             ou: Arrimage::AuPort,
             navire: Some(n.genre),
-            places,
+            places: (t.passagers.saturating_sub(colons), t.vehicules),
             debarque,
         })
     }));
