@@ -1,6 +1,6 @@
 //! Héliportage (G-06) : deux hélicoptères vident un PHA de sa compagnie à pied, par rotations ; un groupe qui a son
-//! véhicule à bord et un blessé y restent. Dans l'autre sens, l'un d'eux va prendre à terre deux groupes. Même hash à 1 et
-//! 8 threads, et après une reprise.
+//! véhicule à bord et un blessé y restent. Dans l'autre sens, l'un d'eux va prendre à terre deux groupes, et n'attend pas
+//! sans fin celui qui ne vient pas. Même hash à 1 et 8 threads, et après une reprise.
 
 use bevy::prelude::*;
 
@@ -255,4 +255,45 @@ fn deux_groupes_rembarquent_par_les_airs() {
     jusqu_a(&mut a, secondes(90), "fini", |a| !helicos(a)[0].4);
     let h = helicos(&mut a)[0];
     assert_eq!((h.1.phase, h.2, h.3, h.5), (PhaseVol::Pose, OrdreVol::Tenir, 0, Some(pha)));
+}
+
+/// Un homme ne vient pas : passé quelques minutes, l'hélicoptère emmène les autres et revient pour lui ; seul à se faire
+/// attendre, il tient sa position, et l'héliportage finit sans lui.
+#[test]
+fn celui_qui_ne_vient_pas_n_est_pas_attendu_sans_fin() {
+    let un_groupe = &A_TERRE[..A_TERRE.rfind("[[scenario.groupes]]").unwrap()];
+    let mut a = monde(un_groupe, 1);
+    let h = helicos(&mut a);
+    let (helico, pha) = (h[0].0, h[0].5.expect("posé sur le pont"));
+    let groupe: Vec<u32> = a_terre(&mut a).iter().map(|x| x.0).collect();
+    assert_eq!(groupe.len(), 8);
+    let absent = *groupe.iter().max().unwrap();
+    // Ramené sans cesse à 250 m de là : il n'arrivera jamais.
+    let retenir = |a: &mut App| {
+        let mut q = a.world_mut().query::<(&Unite, &mut Mobile)>();
+        let mut m = q.iter_mut(a.world_mut()).find(|x| x.0.numero == absent).expect("à terre").1;
+        m.pos = Pos { tile: T, local: [250.0, 100.0] };
+    };
+    let zone = Pos { tile: T, local: [0.0, 60.0] };
+    ordonner(
+        &mut a,
+        groupe.iter().copied().chain([helico]).collect(),
+        Consigne::Rembarquer { navire: pha, plage: zone },
+    );
+    app::avancer_de(&mut a, 2);
+    assert!(helicos(&mut a)[0].4);
+    jusqu_a(&mut a, secondes(900), "les autres sur le navire", |a| {
+        retenir(a);
+        a_bord(a, pha) == 7
+    });
+    assert!(helicos(&mut a)[0].4, "il reste quelqu'un à prendre");
+    jusqu_a(&mut a, secondes(900), "fini", |a| {
+        retenir(a);
+        !helicos(a)[0].4
+    });
+    let h = helicos(&mut a)[0];
+    assert_eq!((h.1.phase, h.2, h.3, h.5), (PhaseVol::Pose, OrdreVol::Tenir, 0, Some(pha)));
+    let mut q = a.world_mut().query::<(&Unite, &Ordre)>();
+    let ordre = q.iter(a.world()).find(|x| x.0.numero == absent).map(|x| *x.1);
+    assert_eq!(ordre, Some(Ordre::Tenir));
 }

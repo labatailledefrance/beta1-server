@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use crate::commun;
 use beta1_common::catalogue::{Catalogue as Sans, Contenu, TypeLieu};
 use beta1_common::geo::{Pos, TileId, ZONE_STRIDE};
-use beta1_common::protocol::{Consigne, EtapeConvoi, EtatPoche, GenreAlerte, Hygiene};
+use beta1_common::protocol::{Consigne, EtapeConvoi, EtatPoche, GenreAlerte, Hygiene, MeteoLocale};
 use beta1_server::app::{self, Monde, ScenarioEnCours, Tick, secondes};
 use beta1_server::batiments::{BatimentPerdu, BatimentsTile, FeuxBatiments};
 use beta1_server::catalogue::Catalogue;
@@ -22,6 +22,7 @@ use beta1_server::meteo::Horloge;
 use beta1_server::navires::{Navire, OrdreNavire};
 use beta1_server::poches::Poches;
 use beta1_server::refugies::Partis;
+use beta1_server::ressenti::{COUVERTURE, VETEMENTS};
 use beta1_server::sante::Sante;
 use beta1_server::tiles::terrain::case;
 use beta1_server::tiles::{Donnees, Publication, TilesActives};
@@ -164,9 +165,14 @@ fn navire(a: &mut App) -> (u32, ColonsABord) {
 
 /// `nombre` colons s'installent tout de suite dans une maison.
 fn installer(a: &mut App, maison: usize, nombre: u32) {
+    envoyer(a, maison, nombre, 1);
+}
+
+/// `nombre` colons partent pour une maison, où ils seront dans `duree` ticks.
+fn envoyer(a: &mut App, maison: usize, nombre: u32, duree: u64) {
     let logement = Logement { cle: cle(maison), porte: porte(maison).local, commune: COMMUNE, places: PLACES };
     let depuis = tick(a);
-    a.world_mut().write_message(Installes { logement, nombre, depuis, arrivee: depuis + 1 });
+    a.world_mut().write_message(Installes { logement, nombre, depuis, arrivee: depuis + duree });
 }
 
 /// `n` zombies devant la porte d'une maison.
@@ -432,6 +438,52 @@ fn faute_d_eau_potable_on_boit_de_l_autre() {
     let mut q = a.world_mut().query::<&mut Depot>();
     q.single_mut(a.world_mut()).unwrap().ajouter(potable, 100.0);
     assert_eq!(boire(&mut a), (Hygiene { eaux_usees: true, ..Hygiene::default() }, reste));
+}
+
+/// Par grand froid, la mairie habille chacun une fois et chauffe les logements ; il manque des vêtements : les premiers
+/// servis en ont, les autres se contentent d'une couverture.
+#[test]
+fn par_grand_froid_la_mairie_habille_et_chauffe() {
+    let mut a = monde(1);
+    commun::meteo(&mut a, MeteoLocale { temperature: -10, ..MeteoLocale::CALME });
+    let ids = ["bois", "couvertures", "vetements-chauds"].map(|nom| {
+        let c = a.world().resource::<Catalogue>();
+        c.id_ressource(nom).unwrap()
+    });
+    let mut stocks: Vec<_> = ids.into_iter().zip([100.0, 10.0, 2.0]).collect();
+    stocks.sort_unstable_by_key(|s| s.0);
+    let d = Depot::fixe(1, en(200.0, -300.0), 100.0, stocks);
+    a.world_mut().spawn((Depot { mairie: true, ..d }, Ferme));
+    installer(&mut a, 0, 4);
+    // De quoi examiner chacun deux fois.
+    app::avancer_de(&mut a, secondes(22));
+    let equipes = |bit: u8| a.world().resource::<Colonies>().colons().filter(|(_, x)| x.equipement & bit != 0).count();
+    assert_eq!((equipes(VETEMENTS), equipes(COUVERTURE)), (2, 4));
+    let mut q = a.world_mut().query::<&Depot>();
+    let d = q.single(a.world()).unwrap();
+    // Une heure de feu pour quatre, un kilo chacun.
+    assert_eq!(ids.map(|r| d.quantite(r)), [96.0, 6.0, 0.0]);
+}
+
+/// Leur logement s'effondre pendant qu'ils sont en route : ils vont chez les voisins ; sans voisin, ils meurent dehors.
+#[test]
+fn un_logement_perdu_en_route() {
+    for voisins in [2, 0] {
+        let mut a = monde(1);
+        if voisins > 0 {
+            installer(&mut a, 0, voisins);
+        }
+        envoyer(&mut a, 1, 3, secondes(5));
+        app::avancer_de(&mut a, 2);
+        assert_eq!(effectifs(&a), [u64::from(voisins), 3, 0]);
+        let centre = porte(1).offset([0.0, 6.0]);
+        a.world_mut().write_message(BatimentPerdu { tile: T, batiment: cle(1).1, centre, rayon: 7.0, effondre: true });
+        app::avancer_de(&mut a, secondes(5) + 2);
+        let (loges, morts) = if voisins > 0 { (5, 0) } else { (0, 3) };
+        assert_eq!(effectifs(&a), [loges, 0, 0]);
+        assert_eq!([0, 1].map(|m| u64::from(presents(&a, m))), [loges, 0]);
+        assert_eq!(a.world().resource::<Corps>().alentour(porte(1), 5.0), morts);
+    }
 }
 
 /// Des colons serrés dans une maison passent dans la voisine dès qu'elle a de la place.

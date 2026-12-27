@@ -9,7 +9,10 @@ use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
 use beta1_common::geo::Pos;
-use beta1_common::protocol::{AeronefVue, ClientMessage, FINGERPRINT, NavireVue, ServerMessage, TrainVue, UniteVue};
+use beta1_common::protocol::{
+    AeronefVue, BatimentVue, ClientMessage, ExplosionVue, FINGERPRINT, MunitionVue, NavireVue, ServerMessage, TrainVue,
+    UniteVue,
+};
 use beta1_server::app::{self, Monde, Tick};
 use beta1_server::reseau::etat::PERIODE_ETAT;
 use beta1_server::reseau::{ReseauPlugin, Shared, listen};
@@ -26,6 +29,14 @@ pub struct Joueur {
     pub aeronefs: Vec<AeronefVue>,
     pub navires: Vec<NavireVue>,
     pub trains: Vec<TrainVue>,
+    /// Munitions en vol.
+    pub munitions: Vec<MunitionVue>,
+    /// Bâtiments occupés.
+    pub batiments: Vec<BatimentVue>,
+    /// Explosions vues depuis le début.
+    pub explosions: Vec<ExplosionVue>,
+    /// Tous les autres messages, dans l'ordre.
+    pub recus: Vec<ServerMessage>,
     /// Taille du dernier message de ce qu'il a sous sa caméra (octets).
     pub taille: usize,
 }
@@ -45,16 +56,31 @@ pub fn en_ligne(m: Monde, centre: Pos) -> (App, Joueur) {
     if let MaybeTlsStream::Plain(s) = ws.get_mut() {
         s.set_read_timeout(Some(ATTENTE)).unwrap();
     }
-    for m in [ClientMessage::Hello { fingerprint: FINGERPRINT }, ClientMessage::vue(centre, 500.0)] {
-        ws.send(Message::Binary(m.encode().into())).unwrap();
-    }
-    let (unites, aeronefs, navires, trains) = Default::default();
-    let mut j = Joueur { ws, tick: None, unites, aeronefs, navires, trains, taille: 0 };
+    let mut j = Joueur {
+        ws,
+        tick: None,
+        unites: vec![],
+        aeronefs: vec![],
+        navires: vec![],
+        trains: vec![],
+        munitions: vec![],
+        batiments: vec![],
+        explosions: vec![],
+        recus: vec![],
+        taille: 0,
+    };
+    j.envoyer(&ClientMessage::Hello { fingerprint: FINGERPRINT });
+    j.envoyer(&ClientMessage::vue(centre, 500.0));
     j.etat(&mut a);
     (a, j)
 }
 
 impl Joueur {
+    /// Envoie un message au serveur.
+    pub fn envoyer(&mut self, m: &ClientMessage) {
+        self.ws.send(Message::Binary(m.encode().into())).unwrap();
+    }
+
     /// Avance le monde d'un état, et reçoit ce qu'il montre au joueur.
     pub fn etat(&mut self, a: &mut App) {
         // Tant que le serveur n'a pas lu la vue, il n'en envoie rien ; ses échos arrivent, eux, plus souvent que
@@ -76,14 +102,30 @@ impl Joueur {
     fn lire(&mut self) -> bool {
         let Ok(m) = self.ws.read() else { return false };
         let Message::Binary(b) = m else { return true };
-        if let ServerMessage::Unites { tick, unites, aeronefs, navires, trains, .. } =
-            ServerMessage::decode(&b).unwrap()
-        {
-            unites.recevoir(&mut self.unites);
-            aeronefs.recevoir(&mut self.aeronefs);
-            navires.recevoir(&mut self.navires);
-            trains.recevoir(&mut self.trains);
-            (self.tick, self.taille) = (Some(tick), b.len());
+        match ServerMessage::decode(&b).unwrap() {
+            ServerMessage::Unites {
+                tick,
+                unites,
+                aeronefs,
+                navires,
+                trains,
+                explosions,
+                munitions,
+                batiments,
+                tirs: _,
+                plateformes: _,
+            } => {
+                unites.recevoir(&mut self.unites);
+                aeronefs.recevoir(&mut self.aeronefs);
+                navires.recevoir(&mut self.navires);
+                trains.recevoir(&mut self.trains);
+                self.explosions.extend(explosions);
+                self.munitions = munitions;
+                // Absents : les mêmes qu'au message d'avant.
+                self.batiments = batiments.unwrap_or_else(|| std::mem::take(&mut self.batiments));
+                (self.tick, self.taille) = (Some(tick), b.len());
+            }
+            autre => self.recus.push(autre),
         }
         true
     }

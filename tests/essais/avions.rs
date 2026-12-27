@@ -293,6 +293,64 @@ fn sans_emplacement_libre_a_l_arrivee_il_bloque_la_piste() {
     jusqu_a(&mut a, 40, |a| a.world().resource::<Alertes>().liste.is_empty());
 }
 
+/// Le carburant de l'avion `n`, remplacé par `litres` ; rend ce qu'il avait.
+fn regler_le_plein(a: &mut App, n: u32, litres: f32) -> f32 {
+    let mut q = a.world_mut().query::<(&Aeronef, &mut Reservoir)>();
+    let mut r = q.iter_mut(a.world_mut()).find(|x| x.0.numero == n).map(|x| x.1).unwrap();
+    std::mem::replace(&mut r.0, litres)
+}
+
+/// À sec, `n` s'est arrêté sur P1 : il la tient, sans emplacement ni ordre, et `autre`, qui veut partir, attend avec une
+/// alerte (D-04).
+fn bloque_p1(a: &mut App, n: u32, autre: u32) {
+    app::avancer_de(a, 4);
+    let (v, av, o) = avion(a, n);
+    assert_eq!((v.phase, av.vitesse, o), (PhaseVol::Pose, 0.0, OrdreVol::Tenir));
+    assert_eq!((av.piste, av.emplacement, av.taxi), (Some(P1), None, None), "il tient la piste");
+    jusqu_a(a, 60, |a| avion(a, autre).1.bloque);
+    app::avancer_de(a, 200);
+    assert_eq!(avion(a, n).0.pos, v.pos, "il ne bouge plus");
+    assert_eq!(avion(a, autre).0.phase, PhaseVol::Pose);
+    let alertes = &a.world().resource::<Alertes>().liste;
+    assert!(alertes.iter().any(|x| x.unite == autre && x.genre == GenreAlerte::PisteBloquee));
+}
+
+/// En panne sèche sur la piste, qu'il aille au seuil, qu'il en revienne ou qu'il s'élance, un avion la bloque ; son plein
+/// refait, il rejoint un emplacement libre et la rend.
+#[test]
+fn a_sec_sur_la_piste_il_la_bloque_jusqu_au_plein() {
+    let mut a = monde(1);
+    let n: Vec<u32> = avions(&mut a).iter().map(|x| x.0).collect();
+    let e = emplacements(&mut a);
+    ordonner(&mut a, n.clone(), circuit());
+    // En route vers le seuil, à plus de 60 m de l'endroit où il est entré sur la piste.
+    let sur_la_piste = |v: &Vol| (v.pos.local[1] - PISTE.0[1]).abs() < 1.0 && v.pos.local[0].abs() > 60.0;
+    jusqu_a(&mut a, 2000, |a| {
+        let v = avion(a, n[0]).0;
+        v.phase == PhaseVol::Taxi && sur_la_piste(&v)
+    });
+    let plein = regler_le_plein(&mut a, n[0], 0.0);
+    bloque_p1(&mut a, n[0], n[1]);
+    // Le plein refait, il revient vers son emplacement ; à sec avant d'avoir quitté la piste, il la bloque encore.
+    regler_le_plein(&mut a, n[0], plein);
+    jusqu_a(&mut a, 40, |a| avion(a, n[0]).1.emplacement == Some(e[0].0));
+    app::avancer_de(&mut a, 10);
+    assert_eq!(avion(&mut a, n[0]).0.phase, PhaseVol::Taxi);
+    regler_le_plein(&mut a, n[0], 0.0);
+    bloque_p1(&mut a, n[0], n[1]);
+    // De nouveau plein, il se gare et rend la piste à l'autre, qui tombe à sec en s'élançant.
+    regler_le_plein(&mut a, n[0], plein);
+    jusqu_a(&mut a, 4000, |a| avion(a, n[0]).0.pos.distance(e[0].1) < 0.01);
+    assert_eq!(avion(&mut a, n[0]).1.piste, None);
+    jusqu_a(&mut a, 6000, |a| avion(a, n[1]).0.phase == PhaseVol::Roulage && avion(a, n[1]).1.vitesse > 30.0);
+    ordonner(&mut a, vec![n[0]], circuit());
+    regler_le_plein(&mut a, n[1], 0.0);
+    bloque_p1(&mut a, n[1], n[0]);
+    regler_le_plein(&mut a, n[1], plein);
+    jusqu_a(&mut a, 6000, |a| avion(a, n[0]).0.phase == PhaseVol::Montee);
+    assert_eq!(avion(&mut a, n[1]).1.emplacement, Some(e[1].0));
+}
+
 /// Creuse un cratère d'AASM sur l'axe de la piste de `tile`, en `x` (coordonnée locale).
 fn creuser(a: &mut App, tile: TileId, x: f32) -> Pos {
     let pos = Pos { tile, local: [x, PISTE.0[1]] };

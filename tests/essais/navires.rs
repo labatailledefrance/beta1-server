@@ -9,7 +9,8 @@
 //! par formations entières, puis de ses stocks ; les unités à terre suivent leur formation.
 //!
 //! Rembarquement (G-06) : la navette dans l'autre sens, d'une grève à un navire ; sur une plage en pente douce, on va à
-//! gué ; un navire plein le dit. Les stocks laissés à terre reviennent de même.
+//! gué ; un navire plein le dit, et celui qui ne vient pas n'est pas attendu sans fin. Les stocks laissés à terre reviennent
+//! de même.
 //!
 //! Fleuve (G-01) : un navire y entre depuis la mer si le mod l'ouvre et si son tirant d'eau y passe.
 //!
@@ -526,6 +527,58 @@ fn aller_et_retour_sur_une_plage_en_pente_douce() {
     // Plus personne n'attend : il rentre au radier.
     attendre(&mut a, 120, "au radier", |a| navires(a)[1].3 == Some(pha));
     assert_eq!(etat(&mut a, engin).0, OrdreNavire::Tenir);
+}
+
+/// Un homme ne vient pas : l'engin emmène les autres et revient pour lui ; seul à se faire attendre, il tient sa position, et
+/// l'engin rentre au radier.
+#[test]
+fn celui_qui_ne_vient_pas_n_est_pas_attendu_sans_fin() {
+    let objets = r#"
+[[scenario.navires]]
+zone = "LAMB93"
+x = 146500.0
+y = 6836300.0
+type = "pha-mistral"
+nom = "pha"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 0.0
+y = 0.0
+type = "essai-navires-engin"
+a_bord = "pha"
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146500.0
+y = 6837060.0
+membres = ["chef-de-groupe", "fusilier", "fusilier"]
+"#;
+    let mut a = monde_de(scenario(objets).unwrap());
+    let v = navires(&mut a);
+    let (pha, engin) = (v[0].0, v[1].0);
+    let u: Vec<u32> = unites(&mut a).iter().map(|u| u.0).collect();
+    assert_eq!(u.len(), 3);
+    // Ramené sans cesse à 220 m de là : il n'arrivera jamais.
+    let retenir = |a: &mut App| {
+        let mut q = a.world_mut().query::<(&Unite, &mut Mobile)>();
+        let mut m = q.iter_mut(a.world_mut()).find(|x| x.0.numero == u[2]).expect("à terre").1;
+        m.pos = Pos::new(146, 6837, 200.0, -400.0);
+    };
+    let greve = Pos::new(146, 6837, 0.0, -495.0);
+    donner(&mut a, u.iter().copied().chain([pha]).collect(), Consigne::Rembarquer { navire: pha, plage: greve });
+    attendre(&mut a, 1600, "les autres à bord du navire", |a| {
+        retenir(a);
+        unites(a)[..2].iter().all(|u| u.1 == Some(pha))
+    });
+    assert!(matches!(etat(&mut a, engin).0, OrdreNavire::Navette(_)), "il reste quelqu'un à prendre");
+    attendre(&mut a, 1600, "au radier", |a| {
+        retenir(a);
+        navires(a)[1].3 == Some(pha)
+    });
+    let mut q = a.world_mut().query::<(&Unite, &Ordre)>();
+    let ordre = q.iter(a.world()).find(|x| x.0.numero == u[2]).map(|x| *x.1);
+    assert_eq!(ordre, Some(Ordre::Tenir));
 }
 
 /// Un rembarquement repris d'un instantané continue comme si de rien n'était.
