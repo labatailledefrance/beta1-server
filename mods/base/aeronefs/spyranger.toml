@@ -33,3 +33,12 @@ drone = true
 intervalle = 10.0
 cout = { "lubrifiants-et-liquides-techniques" = 1.0, "pieces-detachees" = 2.0 }
 duree = 30.0
+
+# Surpressions (psi) qui l'avarient puis le détruisent : ordres de grandeur de Glasstone et Dolan (1977, chapitre V,
+# aéronefs au sol), à vérifier ; coût et durée (min) de la réparation entière : hypothèses, à régler en tests de jeu (D-06).
+[aeronef.cellule]
+seuils = [1.0, 2.0]
+
+[aeronef.cellule.reparation]
+cout = { "lubrifiants-et-liquides-techniques" = 6.0, "pieces-detachees" = 12.0 }
+duree = 240.0

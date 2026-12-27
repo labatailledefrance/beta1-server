@@ -546,6 +546,11 @@ impl Monde {
                 self.tick = self.tick.max(tick);
                 println!("{} {} constructions sur la carte", self.entete(), installations.len());
             }
+            ServerMessage::Epaves { epaves } => {
+                for e in &epaves {
+                    println!("{} épave de l'aéronef {} ({})", self.entete(), e.numero, e.genre);
+                }
+            }
             // Le brouillard de guerre, la prévision et la météo de la carte ne sont que de l'affichage.
             ServerMessage::Actives(_) | ServerMessage::Prevision(_) | ServerMessage::CarteMeteo { .. } => {}
             ServerMessage::Meteo { tick, .. }

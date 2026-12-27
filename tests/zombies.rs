@@ -3,6 +3,7 @@
 
 mod commun;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -129,6 +130,41 @@ fn errance_et_passages_de_tile() {
     // Des zombies de A sont passés dans la tile du nord (identifiants < 2 520).
     let venus_de_a = fin.iter().find(|(t, _)| *t == NORD).unwrap().1.liste.iter().filter(|z| z.id < 2520).count();
     assert!(venus_de_a > 0, "aucun passage de A vers le nord");
+}
+
+/// Loin de tout humain (A-01), les zombies naissent en veille profonde : à chaque tick, un vingtième d'entre eux
+/// fait un pas, aussi long que ceux d'une seconde.
+#[test]
+fn loin_des_humains_un_pas_par_seconde() {
+    let mut a = app::app(monde_dense(vec![A, NORD], 10.0), 2, false);
+    maintenir(&mut a, vec![A, NORD]);
+    app::avancer_de(&mut a, DELAI_ACTIVATION + 1);
+    peuplees(&mut a);
+    assert!(etat(&mut a).iter().all(|(_, z)| z.eveil.nul()));
+    let ou = |a: &mut App| -> BTreeMap<u32, Pos> {
+        etat(a).iter().flat_map(|(t, z)| z.liste.iter().map(|z| (z.id, Pos { tile: *t, local: z.local }))).collect()
+    };
+    let mut avant = ou(&mut a);
+    let mut pas = BTreeMap::<u32, u32>::new();
+    for _ in 0..20 {
+        app::avancer_de(&mut a, 1);
+        let ici = ou(&mut a);
+        let mut bouges = 0;
+        for (id, p) in &ici {
+            let d = avant[id].distance(*p);
+            // De l'eau à la terre, de 0,16 à 0,59 m.
+            assert!(d < 0.6, "zombie {id} : {d} m");
+            if d > 0.0 {
+                bouges += 1;
+                *pas.entry(*id).or_default() += 1;
+            }
+        }
+        assert!(bouges <= ici.len().div_ceil(20), "{bouges} pas en un tick");
+        avant = ici;
+    }
+    assert!(pas.values().all(|n| *n == 1), "un seul pas par seconde");
+    assert!(pas.len() > avant.len() / 2, "{} ont bougé sur {}", pas.len(), avant.len());
+    verifier_invariants(&mut a);
 }
 
 #[test]

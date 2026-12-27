@@ -56,6 +56,14 @@ pub enum Embrasement {
     Depots,
 }
 
+/// Barre de vie perdue (sur 255), `avant` l'étant déjà, après une seconde au contact de flammes qui détruisent en
+/// `minutes` un véhicule ou un aéronef comme l'unité `numero`, au tick `tick`.
+pub fn ronger(avant: u8, minutes: f32, (numero, tick): (u32, u64)) -> u8 {
+    // La part d'une seconde n'est pas entière : l'arrondi se tire au sort.
+    let alea = uniform(hash3(u64::from(numero), 0x666c_616d_6d65, tick));
+    avant.saturating_add((f32::from(u8::MAX) * MINUTES / minutes + alea) as u8)
+}
+
 /// Un objet qui peut brûler.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Objet {

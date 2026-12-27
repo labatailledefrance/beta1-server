@@ -9,7 +9,7 @@
 //! par formations entières, puis de ses stocks ; les unités à terre suivent leur formation.
 //!
 //! Rembarquement (G-06) : la navette dans l'autre sens, d'une grève à un navire ; sur une plage en pente douce, on va à
-//! gué ; un navire plein le dit.
+//! gué ; un navire plein le dit. Les stocks laissés à terre reviennent de même.
 //!
 //! Fleuve (G-01) : un navire y entre depuis la mer si le mod l'ouvre et si son tirant d'eau y passe.
 //!
@@ -574,6 +574,96 @@ a_bord = "petit"
     donner(&mut a, u[3..].to_vec(), Consigne::Tenir);
     attendre(&mut a, 120, "au radier", |a| navires(a)[1].3 == Some(petit));
     assert!(!commun::alertes(&a).contains(&(petit, GenreAlerte::NavirePlein)));
+}
+
+/// Deux dépôts sur la grève, un navire qui prend 100 t : l'engin vide le premier et rentre au radier ; du second, il ne
+/// rapporte que ce qui tient, puis le navire plein le dit.
+#[test]
+fn les_stocks_d_une_greve_reviennent_a_bord() {
+    let caboteur = "[navire]\nvitesse = 35.0\nvirage = 2.0\ntirant_eau = 3.0\nlongueur = 60.0\nlargeur = 10.0\n\
+                    passagers = 3\nembarcations = 1\ncharge = 100000.0\nportee_bruit = 0.0\n\
+                    [navire.coque]\nseuils = [10.0, 30.0]\n\
+                    [navire.coque.reparation]\ncout = { \"pieces-detachees\" = 100.0 }\nduree = 2.0\n";
+    let objets = r#"
+[[scenario.navires]]
+zone = "LAMB93"
+x = 146500.0
+y = 6836300.0
+type = "essai-navires-caboteur"
+nom = "caboteur"
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 0.0
+y = 0.0
+type = "essai-navires-engin"
+a_bord = "caboteur"
+
+[[scenario.depots]]
+zone = "LAMB93"
+x = 146480.0
+y = 6837040.0
+rayon = 10.0
+stocks = { "eau-potable" = 10000.0 }
+
+[[scenario.depots]]
+zone = "LAMB93"
+x = 146540.0
+y = 6837040.0
+rayon = 10.0
+stocks = { "acier" = 30000.0, "eau-potable" = 90000.0 }
+"#;
+    let textes = "navire-essai-navires-engin = Engin\nnavire-essai-navires-caboteur = Caboteur\n";
+    let fichiers = [("navires/essai-navires-caboteur.toml", caboteur), ("locales/fr/essai.ftl", textes)];
+    let mut a = monde_de(scenario_avec(objets, &fichiers).unwrap());
+    let v = navires(&mut a);
+    let (caboteur, engin) = (v[0].0, v[1].0);
+    // Ce qu'il y a dans le dépôt le plus à l'est, ou à l'ouest.
+    let depot = |a: &mut App, est: bool| {
+        let mut q = a.world_mut().query::<&Depot>();
+        let d = q.iter(a.world()).find(|d| (d.pos.local[0] > 0.0) == est).unwrap();
+        (d.numero, d.stocks.iter().map(|s| s.1).sum::<f32>())
+    };
+    let cale = |a: &mut App, n| etat(a, n).1.stocks.iter().map(|s| s.1).collect::<Vec<f32>>();
+
+    let n = depot(&mut a, false).0;
+    ordre(&mut a, caboteur, Consigne::Reprendre { navire: caboteur, depot: n });
+    app::avancer_de(&mut a, 5);
+    assert_eq!(navires(&mut a)[1].3, None, "l'engin à l'eau");
+    assert!(matches!(etat(&mut a, engin).0, OrdreNavire::Navette(x) if x.depot == Some(n)));
+    attendre(&mut a, 1200, "le premier dépôt à bord", |a| cale(a, caboteur) == [10_000.0]);
+    assert_eq!(depot(&mut a, false).1, 0.0);
+    attendre(&mut a, 120, "au radier", |a| navires(a)[1].3 == Some(caboteur));
+
+    let n = depot(&mut a, true).0;
+    ordre(&mut a, caboteur, Consigne::Reprendre { navire: caboteur, depot: n });
+    let a_terre = |o| matches!(o, OrdreNavire::Navette(x) if x.depot == Some(n) && x.etape == EtapeNavette::ATerre);
+    attendre(&mut a, 1200, "échoué", |a| a_terre(etat(a, engin).0));
+    // Repris d'un instantané, sur plus de threads : le même chargement, au même tick.
+    let publication = a.world().resource::<beta1_server::tiles::Donnees>().0.clone();
+    let mut m = Monde::new(a.world().resource::<Catalogue>().clone(), publication, "officiel").unwrap();
+    m.reprise = Some(commun::instantane(&mut a));
+    let mut b = app::app(m, 16, false);
+    app::verifier(&mut b).unwrap();
+    for _ in 0..120 {
+        commun::avancer_ensemble(&mut a, &mut b, 20);
+        if !cale(&mut a, engin).is_empty() {
+            break;
+        }
+    }
+    drop(b);
+    // Un peu de tout au premier voyage, à pleine charge.
+    let pris = cale(&mut a, engin);
+    let masse: f32 = pris.iter().sum();
+    assert!(pris.len() == 2 && (65_000.0..65_002.0).contains(&masse), "{pris:?}");
+    attendre(&mut a, 2400, "plein", |a| commun::alertes(a).contains(&(caboteur, GenreAlerte::NavirePlein)));
+    attendre(&mut a, 1200, "l'engin vide", |a| cale(a, engin).is_empty());
+    let (a_bord, reste): (f32, f32) = (cale(&mut a, caboteur).iter().sum(), depot(&mut a, true).1);
+    assert!((100_000.0..100_004.0).contains(&a_bord), "{a_bord} kg à bord");
+    assert!((a_bord + reste - 130_000.0).abs() < 1.0, "rien de perdu : {a_bord} + {reste}");
+    ordre(&mut a, engin, Consigne::Tenir);
+    app::avancer_de(&mut a, 60);
+    assert!(!commun::alertes(&a).contains(&(caboteur, GenreAlerte::NavirePlein)));
 }
 
 #[test]

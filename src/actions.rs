@@ -21,7 +21,7 @@ use beta1_common::protocol::{ActionVue, EtapeNavette, EtatFret, GenreAction, Lar
 use crate::aeronefs::entretien::Potentiel;
 use crate::aeronefs::heliportage::Heliportage;
 use crate::aeronefs::navette::{EtapeRotation, NavetteLargage};
-use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
+use crate::aeronefs::{Aeronef, Cellule, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
 use crate::app::{Phase, Tick};
 use crate::catalogue::{Catalogue, IdRessource};
 use crate::constructions::RAYON_ZONE;
@@ -267,7 +267,7 @@ type VueAeronef = (
     &'static Reservoir,
     &'static Emport,
     &'static Soute,
-    &'static Potentiel,
+    (&'static Potentiel, &'static Cellule),
 );
 
 type VueNavire =
@@ -310,11 +310,17 @@ fn d_un_navire(
                 canon::arme(catalogue, n.genre).and_then(|(_, a)| a.indirect).map_or(0.0, |i| i.mise_en_batterie);
             Some(suivi.mission_de_feu(t, qui, m.depuis, m.coups, pose))
         }
-        // Celui qui rembarque y laisse ceux qu'il porte ; vide, il attend.
-        OrdreNavire::Navette(x) if x.etape == EtapeNavette::AuNavire && (!x.retour || a_bord > 0) => {
+        // Celui qui rembarque y laisse ce qu'il porte ; vide, il attend.
+        OrdreNavire::Navette(x)
+            if x.etape == EtapeNavette::AuNavire && (!x.retour || a_bord > 0 || !cale.stocks.is_empty()) =>
+        {
             let fait = t.saturating_sub(x.depuis) as f32 / TICKS_PER_SECOND as f32;
             let genre = if x.retour { Dechargement } else { Chargement };
             Some((genre, part(ty.chargement - fait, ty.chargement)))
+        }
+        OrdreNavire::Navette(x) if x.etape == EtapeNavette::ATerre && nage.echoue && x.depot.is_some() => {
+            let fait = t.saturating_sub(x.depuis) as f32 / TICKS_PER_SECOND as f32;
+            Some((Chargement, part(ty.chargement - fait, ty.chargement)))
         }
         OrdreNavire::Navette(x) if x.etape == EtapeNavette::ATerre && nage.echoue && !x.retour => {
             // Une tonne de stocks compte pour une unité.
@@ -357,7 +363,7 @@ fn a_larguer(o: &OrdreVol, cargaison: Option<f32>, soute: &Soute) -> Option<f32>
 }
 
 /// Action d'un aéronef : étape d'une mission de fret, d'une navette ou d'un héliportage, largage, plein, munitions,
-/// entretien.
+/// réparation, entretien.
 fn d_un_aeronef<'d>(
     catalogue: &Catalogue,
     suivi: &mut Suivi,
@@ -366,7 +372,7 @@ fn d_un_aeronef<'d>(
     depot: &impl Fn(u32) -> Option<&'d Depot>,
 ) -> Option<(GenreAction, u8)> {
     use GenreAction::*;
-    let (a, _, ordre, mission, (navette, heliportage), cargaison, reservoir, emport, soute, potentiel) = x;
+    let (a, _, ordre, mission, (navette, heliportage), cargaison, reservoir, emport, soute, (potentiel, cellule)) = x;
     let ty = catalogue.aeronef(a.genre)?;
     let fret = ty.fret.zip(cargaison);
     let qui = u64::from(a.numero);
@@ -386,7 +392,7 @@ fn d_un_aeronef<'d>(
         .zip(fret)
         .map(|(_, (f, c))| (Chargement, remplissage(catalogue, &f, c)));
     // Héliportage : le temps d'un embarquement sur le pont.
-    let embarquement = heliportage.0.filter(|r| r.etape == EtapeNavette::AuNavire).zip(ty.heliportage);
+    let embarquement = heliportage.0.filter(|r| !r.retour && r.etape == EtapeNavette::AuNavire).zip(ty.heliportage);
     let embarquement = embarquement.map(|(r, h)| {
         let fait = t.saturating_sub(r.depuis) as f32 / TICKS_PER_SECOND as f32;
         (Chargement, part(h.chargement - fait, h.chargement))
@@ -403,7 +409,9 @@ fn d_un_aeronef<'d>(
     let niveaux = plein.map(|p| (Carburant, p)).or(bombes.map(|p| (Munitions, p)));
     let entretien = ty.entretien.as_ref().and_then(|e| potentiel.en_entretien(e));
     let entretien = entretien.map(|p| (Reparation, part(1.0 - p, 1.0)));
-    mission.or(rotation).or(embarquement).or(largage).or(niveaux).or(entretien)
+    let reste = cellule.0.en_reparation().then(|| f32::from(cellule.0.perte()));
+    let reparation = reste.map(|r| (Reparation, part(r, f32::from(u8::MAX))));
+    mission.or(rotation).or(embarquement).or(largage).or(niveaux).or(reparation).or(entretien)
 }
 
 /// Relève les actions en cours, deux fois par seconde.

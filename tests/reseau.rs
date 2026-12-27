@@ -763,6 +763,7 @@ fn positions_de_toutes_les_unites() {
         potentiel: 255,
         fret: None,
         charge: None,
+        perte: 0,
     };
     // Un navire à flot, dans la tile de la caméra.
     let n = beta1_common::protocol::NavireVue {
