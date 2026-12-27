@@ -18,9 +18,10 @@
 //! Le rapport va sur la sortie d'erreur ; la sortie standard ne porte que le hash (`--hash`) ou une ligne de CSV
 //! (`--csv`). La publication est celle de l'essai de beta1-datachain (`essai-brest.tar.zst`).
 
+mod combat;
 mod joueurs;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -28,21 +29,13 @@ use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use clap::Parser;
 
-use beta1_common::catalogue::IdFormation;
 use beta1_common::geo::Pos;
 use beta1_common::meteo::{Grille, Prevision};
-use beta1_common::protocol::{
-    Consigne, Destination, ElementPose, Forme, MeteoLocale, Obus, Patrouille, TICKS_PER_SECOND, ZonePose,
-};
-use beta1_server::aeronefs::Aeronef;
+use beta1_common::protocol::{MeteoLocale, TICKS_PER_SECOND};
 use beta1_server::app::{self, Monde, secondes};
-use beta1_server::catalogue::{self, Catalogue};
-use beta1_server::commandement::{Cible, OrdreRecu, Organigramme};
 use beta1_server::determinisme::{HashParTick, StateHash};
 use beta1_server::enregistrement::rejeu::Bilan;
 use beta1_server::incendies::Allumage;
-use beta1_server::incendies::objets::ObjetEnFeu;
-use beta1_server::logistique::Depot;
 use beta1_server::meteo::{Horloge, Meteo};
 use beta1_server::releve::mesurer;
 use beta1_server::reseau::{ReseauPlugin, Shared};
@@ -51,7 +44,7 @@ use beta1_server::telemetrie::{
     domaines::{Mesure, Releve},
 };
 use beta1_server::tiles::Publication;
-use beta1_server::unites::Unite;
+use combat::ORDRES;
 use joueurs::Joueurs;
 
 type Resultat<T> = Result<T, Box<dyn std::error::Error>>;
@@ -76,8 +69,6 @@ impl Scene {
 
 /// Ticks du début, hors des mesures : tiles qui se chargent, monde qui s'installe.
 const CHAUFFE: u64 = secondes(10);
-/// Les ordres partent.
-const ORDRES: u64 = secondes(5);
 
 /// Même partie, à chaque version.
 #[derive(Parser)]
@@ -113,7 +104,7 @@ fn main() -> Resultat<()> {
     let args = Args::parse();
     let _telemetrie = telemetrie::installer(false, args.profilage, args.scene.scenario());
     let publication = Arc::new(Publication::ouvrir(&args.tiles, args.threads)?);
-    let monde = Monde::new(catalogue()?, Some(publication), args.scene.scenario())?;
+    let monde = Monde::new(combat::catalogue()?, Some(publication), args.scene.scenario())?;
     let (c, affichage) = (monde.catalogue.octets().to_vec(), monde.catalogue.affichage.octets().to_vec());
     let shared = Arc::new(Shared::new(monde.camera(), monde.depart(), c, affichage));
     let mut a = app::app(monde, args.threads, false);
@@ -126,7 +117,7 @@ fn main() -> Resultat<()> {
     let (mut ticks, mut calculs) = (Vec::new(), Vec::new());
     for tick in 1..=args.ticks {
         match args.scene {
-            Scene::Brest => combattre(&mut a, tick)?,
+            Scene::Brest => combat::combattre(&mut a, tick)?,
             Scene::Lande => incendier(&mut a, tick)?,
         }
         if tick == CHAUFFE {
@@ -164,29 +155,6 @@ fn main() -> Resultat<()> {
     Ok(())
 }
 
-/// `base` et le mod du banc, réunis dans un dossier comme les mods d'un opérateur.
-fn catalogue() -> Resultat<Catalogue> {
-    let racine = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let d = std::env::temp_dir().join(format!("lbdf-banc-{}", std::process::id()));
-    std::fs::create_dir_all(&d)?;
-    std::os::unix::fs::symlink(racine.join("mods/base"), d.join("base"))?;
-    std::os::unix::fs::symlink(racine.join("examples/banc/mod"), d.join("banc"))?;
-    let c = catalogue::charger(&d, &["base".to_owned(), "banc".to_owned()]);
-    std::fs::remove_dir_all(&d)?;
-    Ok(c?)
-}
-
-/// Brest au tick `tick` : les ordres partent, puis une épave brûle dans la lande pendant vingt secondes.
-fn combattre(a: &mut App, tick: u64) -> Resultat<()> {
-    if tick == ORDRES {
-        ordonner(a)?;
-    }
-    if (ORDRES..ORDRES + secondes(20)).contains(&tick) {
-        a.world_mut().write_message(ObjetEnFeu { pos: Pos::new(144, 6839, 410.0, 370.0), rayon: 5.0 });
-    }
-    Ok(())
-}
-
 /// Ouessant au tick `tick` : un vent d'ouest de 15 m/s, un air chaud et sec, puis le feu tous les cent mètres. Les points en
 /// mer ne prennent pas.
 fn incendier(a: &mut App, tick: u64) -> Resultat<()> {
@@ -205,69 +173,6 @@ fn incendier(a: &mut App, tick: u64) -> Resultat<()> {
         w.write_message_batch(points.map(|pos| Allumage { pos }));
     }
     Ok(())
-}
-
-/// Les ordres de la partie, tous au même tick.
-fn ordonner(a: &mut App) -> Resultat<()> {
-    let w = a.world();
-    let c = w.resource::<Catalogue>().clone();
-    let formation = |modele: &str| -> Resultat<Cible> {
-        let id: Option<IdFormation> = Some(c.id_formation(modele).ok_or("modèle inconnu")?);
-        let toutes = &w.resource::<Organigramme>().formations;
-        let (&n, _) = toutes.iter().find(|(_, f)| f.modele == id).ok_or("formation absente")?;
-        Ok(Cible::Formation(n))
-    };
-    let mut ordres = vec![
-        // À travers la ville, vers le centre.
-        (formation("compagnie-griffon")?, Consigne::Rejoindre { but: Pos::new(146, 6837, 100.0, 300.0) }),
-        (formation("compagnie-infanterie")?, Consigne::Rejoindre { but: Pos::new(148, 6839, 0.0, 300.0) }),
-        (
-            formation("batterie-caesar")?,
-            Consigne::MissionDeFeu {
-                centre: Pos::new(147, 6836, 0.0, -300.0),
-                rayon: 200,
-                coups: 6,
-                obus: Obus::Explosif,
-            },
-        ),
-    ];
-    let sacs = c.id_construction("sacs-de-sable").ok_or("construction inconnue")?;
-    let elements: Vec<ElementPose> = (0..10u8)
-        .map(|k| ElementPose {
-            construction: sacs.0,
-            pos: Pos::new(147, 6840, -80.0 + 8.0 * f32::from(k), -260.0),
-            cap: 0,
-            niveau: 0,
-        })
-        .collect();
-    let zone = ZonePose::de(&elements).ok_or("pose vide")?;
-    ordres.push((formation("groupe-genie")?, Consigne::Construire { elements, zone, jeton: 1 }));
-    let camion = c.id_unite("gbc-180").ok_or("véhicule inconnu")?;
-    let rations = c.id_ressource("rations-de-combat").ok_or("ressource inconnue")?;
-    let w = a.world_mut();
-    let camions = numeros(w.query::<&Unite>().iter(w).filter(|u| u.genre == camion).map(|u| u.numero));
-    let depot = w.query::<&Depot>().iter(w).map(|d| d.numero).min().ok_or("aucun dépôt")?;
-    let vers = Destination::Point(Pos::new(148, 6840, -100.0, 100.0));
-    let navette = Consigne::Charger { depot, ressource: rations.0, quantite: 0.0, vers, navette: true };
-    ordres.push((camions, navette));
-    let (caiman, tigre) = (c.id_aeronef("nh90-caiman-tth"), c.id_aeronef("tigre-hap"));
-    let mut vols = w.query::<&Aeronef>();
-    let transports = numeros(vols.iter(w).filter(|x| Some(x.genre) == caiman).map(|x| x.numero));
-    let combat = numeros(vols.iter(w).filter(|x| Some(x.genre) == tigre).map(|x| x.numero));
-    ordres.push((transports, Consigne::Rejoindre { but: Pos::new(148, 6840, 200.0, 0.0) }));
-    let cercle = Patrouille { centre: Pos::new(146, 6838, 0.0, 0.0), rayon: 800, axe: 0, forme: Forme::Cercle };
-    ordres.push((combat, Consigne::Patrouiller(cercle)));
-    for (cible, consigne) in ordres {
-        w.write_message(OrdreRecu { origine: 0, cible, consigne });
-    }
-    Ok(())
-}
-
-/// Ces unités, par numéro croissant.
-fn numeros(n: impl Iterator<Item = u32>) -> Cible {
-    let mut n: Vec<u32> = n.collect();
-    n.sort_unstable();
-    Cible::Unites(n)
 }
 
 /// Ce que la partie a coûté, et ce qui s'y est passé : une partie où rien n'arrive ne mesure rien. `calculs` : les mêmes

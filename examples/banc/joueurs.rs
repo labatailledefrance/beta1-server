@@ -15,12 +15,9 @@ use beta1_server::reseau::{self, Shared};
 use tungstenite::{Message, connect};
 
 use crate::Resultat;
+use crate::combat::VUES;
 
-/// Ce qu'ils regardent, à tour de rôle : tile et point (m) de la compagnie qui part, de son but, du centre sous les
-/// obus, de la lisière.
-const VUES: [(i32, i32, f32, f32); 4] =
-    [(147, 6840, 0.0, 0.0), (146, 6837, 100.0, 300.0), (147, 6836, 0.0, -300.0), (148, 6839, 0.0, 300.0)];
-/// Rayon de leur vue (m).
+/// Rayon de leur vue (m), sur chacun des points du combat, à tour de rôle.
 const RAYON: f32 = 800.0;
 /// Ils sont tous connectés dans ce délai.
 const ATTENTE: Duration = Duration::from_secs(30);

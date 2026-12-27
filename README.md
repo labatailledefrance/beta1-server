@@ -57,6 +57,7 @@ tests/essais/         tests d'intégration, un seul binaire : un fichier par suj
 examples/pilote.rs    pilote d'essai : joue une suite d'ordres contre un serveur local
                       (`cargo run --release --example pilote`, commandes en tête du fichier)
 examples/banc/        banc de référence : un combat dans Brest, un feu de lande à Ouessant, toujours les mêmes, chronométrés
+examples/partie.rs    enregistre ce qu'un joueur reçoit au début d'une partie, que rejouent les essais du client
 Dockerfile            image de conteneur du serveur
 ```
 

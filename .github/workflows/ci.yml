@@ -21,9 +21,10 @@ jobs:
       # même hash d'état à 1 et à 16 threads (A-12), et télémétrie et profilage allumés (H-08 : vers
       # un collecteur absent, ils ne doivent rien changer). Ces mondes n'ont aucune tile : le banc de
       # référence (examples/banc) refait la comparaison sur un combat dans Brest et sur un feu de lande à Ouessant,
-      # puis se chronomètre.
+      # puis se chronomètre. Le début d'une partie, tel qu'un joueur le reçoit, est enregistré pour les essais du
+      # client (examples/partie).
       determinism: |
-        cargo build --release --locked --bins --example banc
+        cargo build --release --locked --bins --example banc --example partie
         for s in officiel vitrine roscanvel; do target/release/beta1-server --check --scenario "$s"; done
         a=$(target/release/beta1-server --determinism 2000 --threads 1)
         b=$(target/release/beta1-server --determinism 2000 --threads 16)
@@ -46,6 +47,7 @@ jobs:
         lande=$($banc --scene lande --threads 4 --csv 2> >(tee lande.txt >&2))
         $banc --threads 4 --profilage 2> profil.txt
         $banc --scene lande --threads 4 --profilage 2> profil-lande.txt
+        target/release/examples/partie --sortie mesures/essai-partie 2> >(tee partie.txt >&2)
         processeur=$(sed -n 's/^model name[^:]*: //p' /proc/cpuinfo | sort -u)
         version=$(git log -1 --format=%cs,%h)
         echo "$version,$processeur,$chiffres,$joueurs" > mesures/banc.csv
@@ -66,6 +68,10 @@ jobs:
           tail -n 40 profil.txt
           echo
           tail -n 25 profil-lande.txt
+          echo '```'
+          echo "Le début d'une partie, pour les essais du client (clé $(cat mesures/essai-partie/cle)) :"
+          echo '```'
+          tail -n 4 partie.txt
           echo '```'
         } | tee -a "$GITHUB_STEP_SUMMARY"
     permissions:
@@ -127,6 +133,21 @@ jobs:
             cat "$f" >> "avant/$f"
           done
           gh release upload banc avant/banc.csv avant/lande.csv --clobber
+      # Une release par protocole et par contenu : les essais du client en épinglent une.
+      - name: Début de partie
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          nom="partie-$(cat essai-partie/cle)"
+          if gh release view "$nom" > /dev/null 2>&1; then
+            echo "$nom : déjà publiée"
+            exit 0
+          fi
+          tar --zstd -cf essai-partie.tar.zst essai-partie
+          gh release create "$nom" essai-partie.tar.zst --target "$GITHUB_SHA" --latest=false --prerelease \
+            --title "Début de partie, pour les essais du client" \
+            --notes "Ce qu'un joueur reçoit au début d'une partie (examples/partie). SHA-256 : $(sha256sum essai-partie.tar.zst | cut -d' ' -f1)"
   # Image : seulement après fusion ou sur un tag (les PR de forks n'ont pas les
   # secrets de dhi.io).
   image:
