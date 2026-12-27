@@ -50,8 +50,9 @@ impl Suivi {
         self.num.len()
     }
 
-    /// Message de mise à jour pour une vue de `rayon` autour de `centre` ; met le suivi à jour.
-    pub fn maj(&mut self, inst: &Instantane, centre: Pos, rayon: f32) -> ServerMessage {
+    /// Message de mise à jour pour une vue de `rayon` autour de `centre`, de `budget` octets environ ; met le suivi à
+    /// jour.
+    pub fn maj(&mut self, inst: &Instantane, centre: Pos, rayon: f32, budget: usize) -> ServerMessage {
         let t = inst.tick;
         let ancre = centre.tile;
         let (r2, s2) = (rayon * rayon, (rayon * HYSTERESIS).powi(2));
@@ -127,7 +128,7 @@ impl Suivi {
             }
         }
         // 2. Corrections et reposes, les plus fausses d'abord ; les nouveaux gardent la moitié du budget.
-        let budget = super::budgets::budgets().zombies as f32;
+        let budget = budget as f32;
         let reserve = (nouveaux.len() as f32 * COUT_POSE).min((budget - octets) * 0.5);
         let mut corrections = Vec::new();
         let mut poses = Vec::new();

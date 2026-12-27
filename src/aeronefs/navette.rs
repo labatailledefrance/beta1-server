@@ -81,19 +81,7 @@ impl Rotation {
 crate::etat::format::sauver_newtype!(NavetteLargage);
 crate::etat::format::sauver_struct!(Rotation { depot, ressources, de, a, etape, parti, demande, suivante, depuis });
 
-impl crate::etat::format::Sauver for EtapeRotation {
-    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
-        w.u8(*self as u8);
-    }
-    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
-        Ok(match r.u8()? {
-            0 => EtapeRotation::VersDepot,
-            1 => EtapeRotation::Chargement,
-            2 => EtapeRotation::Largage,
-            _ => return Err(beta1_common::codec::Invalid),
-        })
-    }
-}
+crate::etat::format::sauver_enum!(EtapeRotation { VersDepot, Chargement, Largage });
 
 /// Fait avancer les navettes de largage (phase Decision, avant les décisions de vol) : garé au
 /// dépôt, il charge ; chargé et le plein fait, il largue ; rentré, il recommence. Le dépôt

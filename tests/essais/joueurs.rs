@@ -1,0 +1,125 @@
+//! Ce qu'un joueur voit de ce qui bouge sous sa caméra (H-05) : reçu en différences par un vrai socket, c'est le monde,
+//! à chaque état ; immobile, rien ne part.
+
+use bevy::prelude::*;
+
+use crate::commun;
+use crate::commun::joueur::{Joueur, en_ligne};
+use beta1_common::geo::{Pos, TileId, cap_octet};
+use beta1_common::protocol::{Consigne, PhaseVol};
+use beta1_server::aeronefs::{Aeronef, Vol};
+use beta1_server::app::{self, Monde, secondes};
+use beta1_server::navires::{Nage, Navire};
+use beta1_server::reseau::etat::PERIODE_ETAT;
+use beta1_server::unites::{Mobile, OrdreJoueur, Unite};
+
+const T: TileId = TileId { ix: 146, iy: 6837 };
+const EST: TileId = TileId { ix: 147, iy: 6837 };
+/// Numéros : le navire, les quatre fusiliers, l'hélicoptère.
+const FERRY: u32 = 0;
+
+/// Quatre fusiliers à côté d'un NH90, un ferry au large.
+const SCENARIO: &str = r#"[scenario]
+graine = 2030
+densite_zombies = 0.0
+type_zombie = "ordinaire"
+zones_peuplees = []
+tiles_actives = [{ zone = "LAMB93", x = [146, 147], y = [6837, 6837] }]
+[[scenario.navires]]
+zone = "LAMB93"
+x = 146500.0
+y = 6835500.0
+type = "ferry"
+nom = "ferry"
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146470.0
+y = 6837580.0
+membres = ["fusilier", "fusilier", "fusilier", "fusilier"]
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 146500.0
+y = 6837550.0
+type = "nh90-caiman-tth"
+"#;
+
+/// Le joueur voit chaque unité au sol, chaque aéronef et chaque navire là où ils sont, au 1/64 m près, et rien d'autre.
+fn comme_le_monde(a: &mut App, j: &Joueur) {
+    let w = a.world_mut();
+    let mut q = w.query::<(&Unite, &Mobile)>();
+    let mut unites: Vec<(u32, Pos)> = q.iter(w).map(|(u, m)| (u.numero, m.pos)).collect();
+    unites.sort_unstable_by_key(|u| u.0);
+    assert_eq!(unites.len(), j.unites.len(), "au tick {:?}", j.tick);
+    for ((numero, pos), u) in unites.iter().zip(&j.unites) {
+        assert!(*numero == u.numero && pos.distance(u.pos) < 0.02, "{numero} en {pos:?} : {u:?}");
+    }
+    let mut q = w.query::<(&Aeronef, &Vol)>();
+    let vols: Vec<(u32, Vol)> = q.iter(w).map(|(x, v)| (x.numero, *v)).collect();
+    assert_eq!(vols.len(), j.aeronefs.len());
+    for ((numero, v), x) in vols.iter().zip(&j.aeronefs) {
+        assert_eq!((*numero, v.phase, cap_octet(v.cap)), (x.numero, x.phase, x.cap));
+        assert!(v.pos.distance(x.pos) < 0.02 && (v.hauteur * 10.0 - f32::from(x.hauteur)).abs() <= 0.5, "{v:?} {x:?}");
+    }
+    let mut q = w.query::<(&Navire, &Nage)>();
+    let nages: Vec<(u32, Nage)> = q.iter(w).map(|(n, nage)| (n.numero, *nage)).collect();
+    assert_eq!(nages.len(), j.navires.len());
+    for ((numero, nage), n) in nages.iter().zip(&j.navires) {
+        assert_eq!((*numero, cap_octet(nage.cap), nage.echoue), (n.numero, n.cap, n.echoue));
+        assert!(nage.pos.distance(n.pos) < 0.02, "{nage:?} {n:?}");
+    }
+}
+
+/// Avance de seconde en seconde jusqu'à `f`, trois minutes au plus ; à chaque fois, le joueur voit le monde.
+fn jusqu_a(a: &mut App, j: &mut Joueur, quoi: &str, mut f: impl FnMut(&Joueur) -> bool) {
+    for _ in 0..180 {
+        if f(j) {
+            return;
+        }
+        app::avancer_de(a, secondes(1) - PERIODE_ETAT);
+        j.etat(a);
+        comme_le_monde(a, j);
+    }
+    panic!("{quoi} : jamais ; {:?} {:?}", j.aeronefs, j.navires);
+}
+
+#[test]
+fn un_joueur_voit_le_monde_en_differences() {
+    let m = Monde::new(commun::avec_scenario("essai-joueur", SCENARIO), Some(commun::ouvrir(&[&[T, EST]])), "officiel");
+    let (mut a, mut j) = en_ligne(m.unwrap(), Pos { tile: T, local: [0.0; 2] });
+    comme_le_monde(&mut a, &j);
+    assert_eq!((j.unites.len(), j.aeronefs.len(), j.navires.len()), (4, 1, 1));
+    let (fusiliers, nh90): (Vec<u32>, u32) = (j.unites.iter().map(|u| u.numero).collect(), j.aeronefs[0].numero);
+    assert_eq!(j.navires[0].numero, FERRY);
+    // Personne ne bouge : le message n'a que ses listes vides.
+    let immobile = (0..20).map(|_| {
+        j.etat(&mut a);
+        j.taille
+    });
+    let immobile = immobile.min().unwrap();
+    assert!(immobile <= 24, "{immobile} octets pour un monde immobile");
+
+    // Ils montent à bord ; le ferry appareille.
+    let ordres = [
+        (fusiliers.clone(), Consigne::Embarquer { vehicule: nh90 }),
+        (vec![FERRY], Consigne::Rejoindre { but: Pos::new(143, 6835, 0.0, 0.0) }),
+    ];
+    for (unites, consigne) in ordres {
+        a.world_mut().write_message(OrdreJoueur { origine: 0, unites, consigne });
+    }
+    let depart = j.navires[0].pos;
+    jusqu_a(&mut a, &mut j, "tous à bord", |j| j.unites.is_empty());
+    assert_eq!(j.aeronefs[0].passagers, 4);
+    jusqu_a(&mut a, &mut j, "en route", |j| j.navires[0].but.is_some() && j.navires[0].pos.distance(depart) > 20.0);
+
+    // Il les emporte, et les dépose : ils réapparaissent, entiers.
+    let but = Pos { tile: EST, local: [0.0, 200.0] };
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![nh90], consigne: Consigne::Rejoindre { but } });
+    jusqu_a(&mut a, &mut j, "en vol", |j| j.aeronefs[0].phase == PhaseVol::Croisiere);
+    assert!(j.aeronefs[0].but.is_some_and(|b| b.distance(but) < 20.0) && j.aeronefs[0].hauteur > 0);
+    jusqu_a(&mut a, &mut j, "posé", |j| j.aeronefs[0].phase == PhaseVol::Pose);
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites: vec![nh90], consigne: Consigne::Debarquer });
+    jusqu_a(&mut a, &mut j, "à terre", |j| j.unites.len() == 4);
+    assert_eq!(j.unites.iter().map(|u| u.numero).collect::<Vec<_>>(), fusiliers);
+    assert!(j.unites.iter().all(|u| u.pos.distance(but) < 60.0 && u.sante.is_some()));
+    assert_eq!(j.aeronefs[0].passagers, 0);
+}

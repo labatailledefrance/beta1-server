@@ -73,6 +73,7 @@ mod http;
 pub mod itineraires;
 pub mod liaison;
 mod meteo;
+mod proches;
 pub mod recherche;
 pub mod suivi;
 pub mod transports;
@@ -94,12 +95,11 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
     ActionVue, ActivesVues, AeronefVue, AlerteVue, BatimentVue, CASE_DENSITE, CASES_DENSITE, CargaisonVue, Consigne,
-    ConstructionsTile, CorpsTile, DensiteTile, Depart, ExplosionVue, FeuTile, MAX_ACTIONS, MAX_AERONEFS_VUS,
-    MAX_BATIMENTS_VUS, MAX_CLIENT_MESSAGE, MAX_EXPLOSIONS_VUES, MAX_FORMATIONS_VUES, MAX_MUNITIONS_VUES,
-    MAX_NAVIRES_VUS, MAX_OCCUPANTS_VUS, MAX_PLATEFORMES_VUES, MAX_POSITIONS, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS,
-    MAX_TILES_FEUX, MAX_TIRS_VUS, MAX_TRAINS_VUS, MAX_UNITES_VUES, MunitionVue, NavireVue, PassagerVue, PassagersVue,
-    PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX, RAYON_TIRS, RAYON_UNITES, RaisonPerdu,
-    RejectReason, ServerMessage, Sorte, TirVue, TrainVue, UniteVue, ZoneActive, handshake, niveau,
+    ConstructionsTile, CorpsTile, DensiteTile, Depart, ExplosionVue, FeuTile, MAX_ACTIONS, MAX_CLIENT_MESSAGE,
+    MAX_FORMATIONS_VUES, MAX_POSITIONS, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MunitionVue,
+    NavireVue, PassagerVue, PassagersVue, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX,
+    RAYON_UNITES, RaisonPerdu, RejectReason, ServerMessage, Sorte, TirVue, TrainVue, UniteVue, ZoneActive, handshake,
+    niveau,
 };
 
 use client::Client;
@@ -108,6 +108,7 @@ pub use controle::SuiviControle;
 pub use depots::{DepotsVus, depots_vus};
 pub use http::{FORMAT_ETAT, MAGIQUE_CATALOGUE};
 pub use itineraires::{Itineraires, SuiviItineraires};
+pub use proches::SuiviUnites;
 pub use recherche::SuiviRecherche;
 pub use suivi::Suivi;
 pub use transports::SuiviTransports;
@@ -487,73 +488,6 @@ pub fn corps_vus(inst: &Instantane, centre: Pos, envoyes: &mut BTreeMap<TileId, 
     let limites = (budgets::budgets().corps, MAX_TILES_CORPS);
     let tiles = tiles_changees(inst.corps.as_ref()?, centre, RAYON_CORPS, limites, CorpsTile::taille, envoyes)?;
     Some(ServerMessage::Corps { tick: inst.tick, tiles })
-}
-
-/// Unités, aéronefs et tirs de l'instantané proches de `centre`, dans les bornes du protocole.
-pub fn unites_vues(inst: &Instantane, centre: Pos) -> ServerMessage {
-    let unites =
-        inst.unites.iter().filter(|u| u.pos.distance(centre) <= RAYON_UNITES).take(MAX_UNITES_VUES).copied().collect();
-    let tirs = inst
-        .tirs
-        .iter()
-        .filter(|t| t.de.distance(centre).min(t.vers().distance(centre)) <= RAYON_TIRS)
-        .take(MAX_TIRS_VUS)
-        .copied()
-        .collect();
-    let aeronefs = inst
-        .aeronefs
-        .iter()
-        .filter(|a| a.pos.distance(centre) <= RAYON_UNITES)
-        .take(MAX_AERONEFS_VUS)
-        .copied()
-        .collect();
-    let navires =
-        inst.navires.iter().filter(|n| n.pos.distance(centre) <= RAYON_UNITES).take(MAX_NAVIRES_VUS).copied().collect();
-    let trains =
-        inst.trains.iter().filter(|t| t.pos().distance(centre) <= RAYON_UNITES).take(MAX_TRAINS_VUS).cloned().collect();
-    let explosions = inst
-        .explosions
-        .iter()
-        .filter(|x| x.pos.distance(centre) <= RAYON_UNITES)
-        .take(MAX_EXPLOSIONS_VUES)
-        .copied()
-        .collect();
-    let munitions = inst
-        .munitions
-        .iter()
-        .filter(|m| m.pos.distance(centre) <= RAYON_UNITES)
-        .take(MAX_MUNITIONS_VUES)
-        .copied()
-        .collect();
-    let batiments = inst
-        .batiments
-        .iter()
-        .filter(|(p, _)| p.distance(centre) <= RAYON_UNITES)
-        .take(MAX_BATIMENTS_VUS)
-        .map(|(_, b)| BatimentVue {
-            occupants: b.occupants.iter().take(MAX_OCCUPANTS_VUS).copied().collect(),
-            ..b.clone()
-        })
-        .collect();
-    let plateformes = inst
-        .plateformes
-        .iter()
-        .filter(|p| p.pos.distance(centre) <= RAYON_UNITES)
-        .take(MAX_PLATEFORMES_VUES)
-        .copied()
-        .collect();
-    ServerMessage::Unites {
-        tick: inst.tick,
-        unites,
-        aeronefs,
-        navires,
-        trains,
-        tirs,
-        explosions,
-        munitions,
-        plateformes,
-        batiments,
-    }
 }
 
 /// Toutes les unités, tous les aéronefs, tous les navires à flot et tous les trains de l'instantané,

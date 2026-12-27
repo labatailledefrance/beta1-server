@@ -1040,6 +1040,7 @@ fn le_client_recoit_les_unites_de_sa_vue() {
     let u0 = unites(&mut a)[0].1.pos;
     ws.send(tungstenite::Message::Binary(ClientMessage::vue(u0, 500.0).encode().into())).unwrap();
     let debut = std::time::Instant::now();
+    let mut recues = Vec::new();
     loop {
         assert!(debut.elapsed().as_secs() < 10, "aucune unité reçue");
         app::avancer_de(&mut a, 2);
@@ -1049,12 +1050,13 @@ fn le_client_recoit_les_unites_de_sa_vue() {
         }
         let Ok(tungstenite::Message::Binary(b)) = ws.read() else { continue };
         if let Ok(ServerMessage::Unites { unites, .. }) = ServerMessage::decode(&b) {
-            if unites.is_empty() {
+            unites.recevoir(&mut recues);
+            if recues.is_empty() {
                 continue;
             }
-            assert_eq!(unites.len(), 8);
-            assert!(unites.windows(2).all(|w| w[0].numero < w[1].numero));
-            assert_eq!(unites[0].pos, u0);
+            assert_eq!(recues.len(), 8);
+            assert!(recues.windows(2).all(|w| w[0].numero < w[1].numero));
+            assert_eq!(recues[0].pos, u0);
             return;
         }
     }

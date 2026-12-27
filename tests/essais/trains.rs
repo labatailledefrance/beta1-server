@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
 use crate::commun;
+use crate::commun::joueur::{Joueur, en_ligne};
 use beta1_common::catalogue::IMMOBILISE;
 use beta1_common::communes::{Centrale, Commune, Communes};
 use beta1_common::geo::{Pos, TileId};
@@ -116,6 +117,14 @@ fn rails() -> Rails {
 
 /// Le monde ; `centrale` : la seconde gare est dans une région dont la centrale est à l'arrêt.
 fn monde(centrale: bool, threads: usize) -> App {
+    let mut a = app::app(depart(centrale), threads, false);
+    commun::sans_garnison(&mut a, "gare-libre");
+    app::avancer_de(&mut a, secondes(5));
+    a
+}
+
+/// Le même, avant son premier tick.
+fn depart(centrale: bool) -> Monde {
     let publication = commun::ouvrir(&[&[T]]);
     commun::ecrire_les_lieux(&publication.racine, &[("gares", "Gare d'essai", GARE), ("gares", "Gare libre", LIBRE)]);
     let commune = |code: u32, mairie: Pos, centrale: Option<u32>| Commune {
@@ -134,10 +143,7 @@ fn monde(centrale: bool, threads: usize) -> App {
     commun::ecrire_communes(&publication.racine, &communes.unwrap());
     let b = rails().encode(|x| compress_to_vec(x, CompressionLevel::Fastest));
     std::fs::write(publication.racine.join("rails.bin"), b).unwrap();
-    let mut a = app::app(Monde::new(catalogue(), Some(publication), "officiel").unwrap(), threads, false);
-    commun::sans_garnison(&mut a, "gare-libre");
-    app::avancer_de(&mut a, secondes(5));
-    a
+    Monde::new(catalogue(), Some(publication), "officiel").unwrap()
 }
 
 /// Le train de la première gare : son numéro, ce qu'il fait et son ordre.
@@ -251,6 +257,29 @@ fn d_une_gare_a_l_autre() {
     jusqu_a(&mut a, "tous en gare", |a| a_bord(a, n) == 0 && train(a).2 == OrdreTrain::Tenir);
     let fusiliers = du_type(&mut a, "fusilier");
     assert!(au_sol(&mut a, &fusiliers).iter().all(|p| p.distance(GARE) < 100.0));
+}
+
+/// Ce qu'un joueur voit d'un train : ses attelages, à quai puis en route, sa destination et ceux qu'il emporte.
+#[test]
+fn un_joueur_voit_les_trains() {
+    let (mut a, mut j) = en_ligne(depart(false), GARE);
+    commun::sans_garnison(&mut a, "gare-libre");
+    let n = embarquer(&mut a);
+    let vu = |j: &Joueur| j.trains.iter().find(|t| t.numero == n).cloned().unwrap();
+    j.etat(&mut a);
+    let quai = vu(&j);
+    assert_eq!(
+        (quai.etat, quai.attaches.len(), quai.unites, quai.vers, quai.perte),
+        (EtatTrain::Arrete, 3, 3, None, 0)
+    );
+    assert!(quai.a_quai.is_some() && quai.pos().distance(train(&mut a).1.milieu) < 0.1);
+    ordonner(&mut a, vec![n], Consigne::Rejoindre { but: LIBRE });
+    app::avancer_de(&mut a, secondes(10));
+    j.etat(&mut a);
+    let (_, r, _) = train(&mut a);
+    let route = vu(&j);
+    assert_eq!((route.etat, route.vitesse, route.a_quai), (EtatTrain::EnRoute, r.vitesse.round() as u8, None));
+    assert!(route.vers.is_some() && route.vers != quai.a_quai && route.pos().distance(r.milieu) < 0.1, "{route:?}");
 }
 
 /// En pleine voie, ceux qui sont à pied descendent à côté du train ; une gare hors de portée du point visé n'est pas

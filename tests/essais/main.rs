@@ -37,6 +37,7 @@ mod gravats;
 mod heliportage;
 mod incendies;
 mod instruction;
+mod joueurs;
 mod lieux;
 mod logistique;
 mod mairies;

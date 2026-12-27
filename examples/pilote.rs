@@ -353,11 +353,14 @@ impl Monde {
             }
             ServerMessage::Unites { tick, unites, aeronefs, navires, explosions, munitions, plateformes, .. } => {
                 self.tick = self.tick.max(tick);
-                for u in &unites {
+                unites.recevoir(&mut self.unites);
+                for u in &self.unites {
                     self.connus.insert(u.numero, Connu { sorte: Sorte::Unite, genre: u.genre, pos: u.pos });
                 }
                 let mut nouveaux = BTreeMap::new();
-                for a in aeronefs {
+                let mut vus: Vec<_> = self.aeronefs.values().copied().collect();
+                aeronefs.recevoir(&mut vus);
+                for a in vus {
                     self.connus.insert(a.numero, Connu { sorte: Sorte::Aeronef, genre: a.genre, pos: a.pos });
                     if let Some(v) = self.aeronefs.get(&a.numero)
                         && v.phase != a.phase
@@ -379,7 +382,9 @@ impl Monde {
                 }
                 self.aeronefs = nouveaux;
                 let mut nouveaux = BTreeMap::new();
-                for n in navires {
+                let mut vus: Vec<_> = self.navires.values().copied().collect();
+                navires.recevoir(&mut vus);
+                for n in vus {
                     self.connus.insert(n.numero, Connu { sorte: Sorte::Navire, genre: n.genre, pos: n.pos });
                     if let Some(v) = self.navires.get(&n.numero)
                         && (v.echoue != n.echoue || v.unites != n.unites || v.embarcations != n.embarcations)
@@ -416,7 +421,6 @@ impl Monde {
                     println!("{} explosions : {}", self.entete(), liste.join(" "));
                 }
                 self.explosions += explosions.len();
-                self.unites = unites;
             }
             ServerMessage::Depots { tick, depots } => {
                 self.tick = self.tick.max(tick);

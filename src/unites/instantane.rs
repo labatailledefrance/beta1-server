@@ -19,7 +19,7 @@ use super::{
     ABord, Dedans, Etape, EtapeAppro, EtapeCorps, EtapeDepannage, EtapeRavitaillement, EtapeTravail, GroupesEnAttente,
     Intention, Mobile, Mordue, Ordre, ProchaineUnite, Unite,
 };
-use crate::etat::format::{Sauver, sauver_newtype, sauver_struct};
+use crate::etat::format::{Sauver, sauver_enum, sauver_newtype, sauver_struct};
 use crate::etat::{Identite, Inscrire, Rang, Section, lire};
 
 /// Inscrit l'état des unités.
@@ -300,76 +300,8 @@ impl Sauver for Ordre {
     }
 }
 
-impl Sauver for EtapeTravail {
-    fn ecrire(&self, w: &mut Writer) {
-        w.u8(*self as u8);
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        match r.u8()? {
-            0 => Ok(EtapeTravail::EnRoute),
-            1 => Ok(EtapeTravail::Travail),
-            _ => Err(Invalid),
-        }
-    }
-}
-
-impl Sauver for EtapeDepannage {
-    fn ecrire(&self, w: &mut Writer) {
-        w.u8(*self as u8);
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        Ok(match r.u8()? {
-            0 => EtapeDepannage::VersVehicule,
-            1 => EtapeDepannage::Attelage,
-            2 => EtapeDepannage::VersAtelier,
-            _ => return Err(Invalid),
-        })
-    }
-}
-
-impl Sauver for EtapeAppro {
-    fn ecrire(&self, w: &mut Writer) {
-        w.u8(*self as u8);
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        Ok(match r.u8()? {
-            0 => EtapeAppro::Bilan,
-            1 => EtapeAppro::VersDepot,
-            2 => EtapeAppro::Chargement,
-            3 => EtapeAppro::VersZone,
-            4 => EtapeAppro::Dechargement,
-            _ => return Err(Invalid),
-        })
-    }
-}
-
-impl Sauver for EtapeCorps {
-    fn ecrire(&self, w: &mut Writer) {
-        w.u8(*self as u8);
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        Ok(match r.u8()? {
-            0 => EtapeCorps::Cherche,
-            1 => EtapeCorps::Porte,
-            2 => EtapeCorps::Collecte,
-            3 => EtapeCorps::Retour,
-            4 => EtapeCorps::Dechargement,
-            _ => return Err(Invalid),
-        })
-    }
-}
-
-impl Sauver for Etape {
-    fn ecrire(&self, w: &mut Writer) {
-        w.u8(*self as u8);
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        Ok(match r.u8()? {
-            0 => Etape::VersA,
-            1 => Etape::Chargement,
-            2 => Etape::VersB,
-            3 => Etape::Dechargement,
-            _ => return Err(Invalid),
-        })
-    }
-}
+sauver_enum!(EtapeTravail { EnRoute, Travail });
+sauver_enum!(EtapeDepannage { VersVehicule, Attelage, VersAtelier });
+sauver_enum!(EtapeAppro { Bilan, VersDepot, Chargement, VersZone, Dechargement });
+sauver_enum!(EtapeCorps { Cherche, Porte, Collecte, Retour, Dechargement });
+sauver_enum!(Etape { VersA, Chargement, VersB, Dechargement });

@@ -336,22 +336,7 @@ pub fn seuils_victimes(catalogue: &Catalogue) -> Option<Seuils> {
 }
 
 // Instantané : les explosions à venir, et les explosions nucléaires, toutes, même à venir.
-impl crate::etat::format::Sauver for ExplosionNucleaire {
-    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
-        self.pos.ecrire(w);
-        for v in [self.kt, self.hauteur, self.humide, self.visibilite, self.z] {
-            v.ecrire(w);
-        }
-        self.tick.ecrire(w);
-        self.graine.ecrire(w);
-    }
-    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
-        let pos = Pos::lire(r)?;
-        let [kt, hauteur, humide, visibilite, z] =
-            [f32::lire(r)?, f32::lire(r)?, f32::lire(r)?, f32::lire(r)?, f32::lire(r)?];
-        Ok(ExplosionNucleaire { pos, kt, hauteur, humide, visibilite, z, tick: u64::lire(r)?, graine: u64::lire(r)? })
-    }
-}
+crate::etat::format::sauver_struct!(ExplosionNucleaire { pos, kt, hauteur, humide, visibilite, z, tick, graine });
 impl crate::etat::format::Sauver for beta1_common::nucleaire::Explosion {
     fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
         self.kt.ecrire(w);

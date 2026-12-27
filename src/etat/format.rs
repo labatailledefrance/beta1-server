@@ -46,6 +46,25 @@ macro_rules! sauver_struct {
 }
 pub(crate) use sauver_struct;
 
+/// Déclare [`Sauver`] pour une énumération sans données, par son rang. Une variante oubliée ne compile pas : relue, elle
+/// rendrait l'instantané illisible, et la partie impossible à reprendre.
+macro_rules! sauver_enum {
+    ($t:ident { $($variante:ident),* $(,)? }) => {
+        impl $crate::etat::format::Sauver for $t {
+            fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
+                w.u8(match self {
+                    $( $t::$variante => $t::$variante as u8, )*
+                });
+            }
+            fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
+                let n = r.u8()?;
+                [$( $t::$variante ),*].into_iter().find(|v| *v as u8 == n).ok_or(beta1_common::codec::Invalid)
+            }
+        }
+    };
+}
+pub(crate) use sauver_enum;
+
 /// Déclare [`Sauver`] pour un type à un seul champ public (`Type(pub T)`).
 macro_rules! sauver_newtype {
     ($($t:ident),* $(,)?) => {
@@ -431,40 +450,8 @@ impl Sauver for EtatPoche {
     }
 }
 
-impl Sauver for Forme {
-    fn ecrire(&self, w: &mut Writer) {
-        w.u8(match self {
-            Forme::Cercle => 0,
-            Forme::Huit => 1,
-        });
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        match r.u8()? {
-            0 => Ok(Forme::Cercle),
-            1 => Ok(Forme::Huit),
-            _ => Err(Invalid),
-        }
-    }
-}
-
-impl Sauver for PhaseVol {
-    fn ecrire(&self, w: &mut Writer) {
-        w.u8(*self as u8);
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        Ok(match r.u8()? {
-            0 => PhaseVol::Pose,
-            1 => PhaseVol::Montee,
-            2 => PhaseVol::Croisiere,
-            3 => PhaseVol::Descente,
-            4 => PhaseVol::Panne,
-            5 => PhaseVol::Roulage,
-            6 => PhaseVol::Taxi,
-            7 => PhaseVol::Treuil,
-            _ => return Err(Invalid),
-        })
-    }
-}
+sauver_enum!(Forme { Cercle, Huit });
+sauver_enum!(PhaseVol { Pose, Montee, Croisiere, Descente, Panne, Roulage, Taxi, Treuil });
 
 #[cfg(test)]
 mod tests {
