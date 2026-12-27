@@ -11,5 +11,7 @@ regiments = ["rg-5"]
 [lieu.escale]
 portee = 300.0
 debit = 300.0
+# Conteneurs pleins par heure, aux portiques de sa cour (hypothèse, D-06).
+conteneurs = 240.0
 # Unités par minute.
 passages = 90.0

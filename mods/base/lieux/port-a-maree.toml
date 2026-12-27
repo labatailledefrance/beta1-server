@@ -17,6 +17,8 @@ regiments = ["gtm-519", "gtm-520", "gtm-521"]
 [lieu.escale]
 portee = 3000.0
 debit = 180.0
+# Conteneurs pleins par heure (hypothèse, D-06).
+conteneurs = 120.0
 # Unités par minute.
 passages = 30.0
 

@@ -200,7 +200,7 @@ fn passage(a: &mut App, tile: TileId, k: usize) -> u8 {
 fn gabions(a: &mut App) -> f32 {
     let g = a.world().resource::<Catalogue>().id_ressource("gabions-hesco").unwrap();
     let mut q = a.world_mut().query::<&Depot>();
-    q.iter(a.world()).flat_map(|d| d.stocks.iter()).filter(|(r, _)| *r == g).map(|(_, q)| *q).sum()
+    q.iter(a.world()).flat_map(|d| d.stock.lots.iter()).filter(|(r, _)| *r == g).map(|(_, q)| *q).sum()
 }
 
 /// Avance jusqu'à ce que `f` soit vrai, `max` ticks au plus ; rend le nombre de ticks.

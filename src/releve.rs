@@ -143,8 +143,8 @@ impl Economie<'_, '_> {
     fn mesurer(&self, catalogue: &Catalogue, r: &mut Releve) {
         for d in &self.depots {
             r.noter(Mesure::Depots, 1.0);
-            let en_conteneurs = d.conteneurs.iter().flat_map(|c| &c.contenu);
-            for (id, quantite) in d.stocks.iter().chain(en_conteneurs) {
+            let en_conteneurs = d.stock.conteneurs.iter().flat_map(|c| &c.contenu);
+            for (id, quantite) in d.stock.lots.iter().chain(en_conteneurs) {
                 let Some(t) = catalogue.ressource(*id) else { continue };
                 r.ajouter(Mesure::Stocks, t.id.clone(), f64::from(*quantite));
             }

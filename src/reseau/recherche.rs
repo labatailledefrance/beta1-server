@@ -52,7 +52,7 @@ impl SuiviRecherche {
 /// Quantité de `ressource` dans des lots et des conteneurs pleins.
 fn quantite(lots: &[(u16, f32)], conteneurs: &[ConteneurVue], ressource: u16) -> f32 {
     let dans = |l: &[(u16, f32)]| l.binary_search_by_key(&ressource, |x| x.0).map_or(0.0, |k| l[k].1);
-    conteneurs.iter().fold(dans(lots), |q, k| q + dans(&k.contenu))
+    conteneurs.iter().fold(dans(lots), |q, k| q + k.nombre as f32 * dans(&k.contenu))
 }
 
 /// Tout ce qu'il reste de `ressource` dans l'instantané ; `None` : il est sans les dépôts, que seul un tick par seconde
@@ -74,7 +74,7 @@ fn trouver(inst: &Instantane, ressource: u16) -> Option<Trouvailles> {
         }
     }
     for c in &inst.cales.1 {
-        let q = quantite(&c.lots, &[], ressource);
+        let q = quantite(&c.lots, &c.conteneurs, ressource);
         ajouter(Garde::Cale(c.numero), a_quai_ou_en_mer(inst, c.numero), q, false);
     }
     for (&n, c) in inst.cargaisons.iter() {

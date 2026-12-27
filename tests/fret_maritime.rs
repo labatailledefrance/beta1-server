@@ -13,7 +13,7 @@ use beta1_server::app::{self, Monde, secondes};
 use beta1_server::catalogue::Catalogue;
 use beta1_server::determinisme::StateHash;
 use beta1_server::lieux::Lieux;
-use beta1_server::logistique::Depot;
+use beta1_server::logistique::{Conteneur, Depot, Parts, Stock};
 use beta1_server::meteo::Horloge;
 use beta1_server::navires::fret::{LiaisonFret, cale_vue};
 use beta1_server::navires::soutes::Soutes;
@@ -50,8 +50,14 @@ const CARGO: &str = "[navire]\nvitesse = 100.0\nvirage = 20.0\ntirant_eau = 6.0\
                      [navire.coque.reparation]\ncout = { \"pieces-detachees\" = 100.0 }\nduree = 2.0\n";
 
 /// `gardes` sapeurs au port du nord, un dépôt qui y a `stocks` (TOML), et un cargo de deux tonnes au large, dont les
-/// cales prennent `cargaison` ; d'un bassin à l'autre, il faut doubler un cap.
+/// cales prennent `cargaison`, sans grue nulle part.
 fn catalogue(gardes: usize, stocks: &str, cargaison: &str) -> Catalogue {
+    catalogue_de(gardes, stocks, &format!("charge = 2000.0\ncargaison = \"{cargaison}\"\n"), [false; 2])
+}
+
+/// Le même, avec ces `cales` (TOML) et des `grues`, ou non, au port du nord et aux ports libres ; d'un bassin à l'autre,
+/// il faut doubler un cap.
+fn catalogue_de(gardes: usize, stocks: &str, cales: &str, grues: [bool; 2]) -> Catalogue {
     let passage = |id: &str, (ix, iy): (i32, i32), suite: &str| {
         let g = geo_de(Pos::new(ix, iy, 0.0, 0.0)).unwrap();
         format!("[[ocean.passages]]\nid = \"{id}\"\nlatitude = {:.5}\nlongitude = {:.5}\n{suite}\n", g.lat, g.lon)
@@ -86,8 +92,11 @@ y = 6835500.0
 type = "essai-fret-cargo"
 "#
     );
-    let cargo = CARGO.replace("charge = 2000.0\n", &format!("charge = 2000.0\ncargaison = \"{cargaison}\"\n"));
-    let mut objets = PORTS.to_vec();
+    let cargo = CARGO.replace("charge = 2000.0\n", cales);
+    // Une grue lève un conteneur par période de fret.
+    let port = |k: usize| PORTS[k].1.to_owned() + if grues[k] { "conteneurs = 360.0\n" } else { "" };
+    let (nord, libre) = (port(0), port(1));
+    let mut objets = vec![(PORTS[0].0, nord.as_str()), (PORTS[1].0, libre.as_str())];
     objets.extend([
         ("oceans/essai-fret-large.toml", ocean.as_str()),
         ("navires/essai-fret-cargo.toml", cargo.as_str()),
@@ -190,6 +199,44 @@ fn chacun_sa_cargaison() {
         liaison(&mut a, PROCHE, &[], false);
         jusqu_a(&mut a, cargaison, |a| stock(a, PROCHE, pris) == 1000.0);
         assert_eq!((stock(&mut a, NORD, laisse), stock(&mut a, PROCHE, laisse)), (1000.0, 0.0), "{cargaison}");
+    }
+}
+
+/// Palettes et conteneurs passent d'un port à l'autre tels quels (A-09), là où des grues lèvent les conteneurs. Sans
+/// grue au départ, ils restent à quai ; sans grue à l'arrivée, l'équipage les ouvre et débarque leurs palettes.
+#[test]
+fn palettes_et_conteneurs_a_bord() {
+    for (grues, pleins, vides, laisses) in
+        [([true, true], 2, 0.0, 0), ([true, false], 0, 2.0, 0), ([false, true], 0, 0.0, 2)]
+    {
+        let mut a = monde_de(catalogue_de(10, r#""acier" = 1000.0"#, "charge = 30000.0\n", grues), 2);
+        let c = a.world().resource::<Catalogue>();
+        let r = |nom| c.id_ressource(nom).unwrap();
+        let (acier, cuivre, vide) = (r("acier"), r("cuivre"), r("conteneurs-maritimes-20-pieds"));
+        let plein = Conteneur { contenu: vec![(cuivre, 4000.0)] };
+        let mut q = a.world_mut().query::<&mut Depot>();
+        let mut d = q.iter_mut(a.world_mut()).find(|d| d.pos.distance(NORD) < 400.0).unwrap();
+        d.stock.ajouter_parts(acier, Parts { palettes: 3000.0, ..Parts::default() });
+        d.stock.conteneurs = vec![plein.clone(); 2];
+
+        liaison(&mut a, PROCHE, &[], false);
+        jusqu_a(&mut a, "chargé", |a| a_bord(a, "acier").1.is_some_and(|(decharge, _)| decharge));
+        let cale = a.world_mut().query::<&Cale>().single(a.world()).unwrap().stock.clone();
+        assert_eq!(cale.parts(acier), Parts { vrac: 1000.0, caisses: 0.0, palettes: 3000.0 }, "{grues:?}");
+        assert_eq!(cale.conteneurs, vec![plein.clone(); 2 - laisses], "{grues:?}");
+
+        jusqu_a(&mut a, "déchargé", |a| a_bord(a, "acier") == (0.0, None));
+        let mut au_port = |port: Pos| {
+            let mut q = a.world_mut().query::<&Depot>();
+            let mut s = Stock::default();
+            q.iter(a.world()).filter(|d| d.pos.distance(port) < 400.0).for_each(|d| s.absorber(d.stock.clone()));
+            s
+        };
+        let (la, ici) = (au_port(PROCHE), au_port(NORD));
+        assert_eq!(la.parts(acier), Parts { vrac: 1000.0, caisses: 0.0, palettes: 3000.0 }, "{grues:?}");
+        assert_eq!((la.conteneurs.len(), la.quantite(vide)), (pleins, vides), "{grues:?}");
+        assert_eq!(la.parts(cuivre).palettes, 4000.0 * vides, "{grues:?}");
+        assert_eq!((ici.conteneurs.len(), ici.quantite(acier)), (laisses, 0.0), "{grues:?}");
     }
 }
 

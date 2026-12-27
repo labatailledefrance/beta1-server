@@ -105,7 +105,7 @@ fn au_sol(a: &mut App) -> Vec<Pos> {
 }
 
 fn stock_f34(a: &mut App) -> f32 {
-    a.world_mut().query::<&Depot>().iter(a.world()).map(|d| d.stocks[0].1).sum()
+    a.world_mut().query::<&Depot>().iter(a.world()).map(|d| d.stock.lots[0].1).sum()
 }
 
 #[test]

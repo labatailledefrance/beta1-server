@@ -117,7 +117,7 @@ fn passage(a: &mut App, x: f32) -> u8 {
 fn en_depot(a: &mut App, nom: &str) -> f32 {
     let r = a.world().resource::<Catalogue>().id_ressource(nom).unwrap();
     let mut q = a.world_mut().query::<&Depot>();
-    q.iter(a.world()).flat_map(|d| d.stocks.iter()).filter(|(x, _)| *x == r).map(|(_, q)| *q).sum()
+    q.iter(a.world()).flat_map(|d| d.stock.lots.iter()).filter(|(x, _)| *x == r).map(|(_, q)| *q).sum()
 }
 
 /// Avance jusqu'à ce que `f` soit vrai, `max` ticks au plus.

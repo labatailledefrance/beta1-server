@@ -59,8 +59,14 @@ impl Parts {
         self.vrac + self.caisses
     }
 
+    /// Ce qu'on prend de ces parts pour en avoir `q` sans rien déballer : le vrac, puis les caisses.
+    pub(super) fn a_puiser(&self, q: f32) -> Parts {
+        let vrac = q.min(self.vrac).max(0.0);
+        Parts { vrac, caisses: (q - vrac).min(self.caisses).max(0.0), palettes: 0.0 }
+    }
+
     /// Parts de `r` dans un total, d'après la liste (triée) de ce qui est emballé.
-    fn de(total: f32, emballes: &[Emballe], r: IdRessource) -> Parts {
+    pub(super) fn de(total: f32, emballes: &[Emballe], r: IdRessource) -> Parts {
         let Ok(k) = emballes.binary_search_by_key(&r, |e| e.ressource) else {
             return Parts { vrac: total, ..Parts::default() };
         };
@@ -71,7 +77,7 @@ impl Parts {
 }
 
 /// Fixe la part emballée de `r`, bornée par son `total` ; rien d'emballé : pas de ligne.
-fn fixer(emballes: &mut Vec<Emballe>, r: IdRessource, total: f32, caisses: f32, palettes: f32) {
+pub(super) fn fixer(emballes: &mut Vec<Emballe>, r: IdRessource, total: f32, caisses: f32, palettes: f32) {
     let net = |q: f32, max: f32| if q.min(max) > VIDE { q.min(max) } else { 0.0 };
     let palettes = net(palettes, total);
     let e = Emballe { ressource: r, caisses: net(caisses, total - palettes), palettes };
@@ -89,7 +95,7 @@ fn fixer(emballes: &mut Vec<Emballe>, r: IdRessource, total: f32, caisses: f32, 
 impl Depot {
     /// Quantité de `r`, forme par forme.
     pub fn parts(&self, r: IdRessource) -> Parts {
-        Parts::de(self.quantite(r), &self.emballes, r)
+        self.stock.parts(r)
     }
 
     /// Quantité de `r` qui se distribue sans déballer.
@@ -99,43 +105,46 @@ impl Depot {
 
     /// Stocks qui se distribuent sans déballer, ressources strictement croissantes.
     pub fn disponibles(&self) -> Vec<(IdRessource, f32)> {
-        self.stocks.iter().map(|&(r, _)| (r, self.disponible(r))).collect()
+        self.stock.lots.iter().map(|&(r, _)| (r, self.disponible(r))).collect()
     }
 
     /// Prend jusqu'à `q` de `r`, le vrac puis les caisses ; rend ce qui a été pris.
     pub fn puiser(&mut self, r: IdRessource, q: f32) -> f32 {
-        let p = self.parts(r);
-        let vrac = q.min(p.vrac).max(0.0);
-        let pris = Parts { vrac, caisses: (q - vrac).min(p.caisses).max(0.0), palettes: 0.0 };
+        let pris = self.parts(r).a_puiser(q);
         self.retirer_parts(r, pris);
         pris.total()
     }
 
     /// Ajoute `q` de `r`, en vrac.
     pub fn ajouter(&mut self, r: IdRessource, q: f32) {
-        super::ajouter(&mut self.stocks, r, q);
+        super::ajouter(&mut self.stock.lots, r, q);
     }
 
     /// Ajoute `x` de `r`, chaque forme à la sienne.
     pub fn ajouter_parts(&mut self, r: IdRessource, x: Parts) {
-        let p = self.parts(r);
-        self.ajouter(r, x.total());
-        self.fixer(r, p.caisses + x.caisses, p.palettes + x.palettes);
+        self.stock.ajouter_parts(r, x);
     }
 
-    /// Fixe la part emballée de `r`, bornée par son total.
-    fn fixer(&mut self, r: IdRessource, caisses: f32, palettes: f32) {
-        let total = self.quantite(r);
-        fixer(&mut self.emballes, r, total, caisses, palettes);
-    }
-
-    /// Retire `x` de `r`, qu'il a. Un dépôt qui n'est pas au sol garde la ligne d'une ressource
-    /// épuisée (le client la voit à 0).
+    /// Retire `x` de `r`, qu'il a.
     pub fn retirer_parts(&mut self, r: IdRessource, x: Parts) {
-        let p = self.parts(r);
-        let pris = super::retirer(&mut self.stocks, r, x.total());
-        self.fixer(r, p.caisses - x.caisses, p.palettes - x.palettes);
-        if !self.sol && self.quantite(r) == 0.0 && pris > 0.0 {
+        self.stock.retirer_parts(r, x);
+        if x.total() > 0.0 {
+            self.garder_la_ligne(r);
+        }
+    }
+
+    /// Donne de `voulu` ce qu'il a ([`Stock::ceder`]).
+    ///
+    /// [`Stock::ceder`]: super::Stock::ceder
+    pub(super) fn ceder(&mut self, voulu: &mut super::Stock) -> super::Stock {
+        let pris = self.stock.ceder(voulu);
+        pris.lots.iter().for_each(|x| self.garder_la_ligne(x.0));
+        pris
+    }
+
+    /// Un dépôt qui n'est pas au sol garde la ligne d'une ressource épuisée : le client la voit à 0.
+    fn garder_la_ligne(&mut self, r: IdRessource) {
+        if !self.sol && self.quantite(r) == 0.0 {
             self.ajouter(r, 0.0);
         }
     }
@@ -233,7 +242,7 @@ fn traiter(d: &mut Depot, e: &Emballages, t: &TypeRessource, r: IdRessource, col
         // Un reste d'arrondi ne garde pas de contenant.
         *plein = if *plein - q > VIDE { *plein - q } else { 0.0 };
         let rendus = avant - x.colis(t, *plein);
-        d.fixer(r, p.caisses, p.palettes);
+        d.stock.fixer(r, p.caisses, p.palettes);
         if let Some(v) = x.contenant.filter(|_| rendus > 0) {
             d.ajouter(v, rendus as f32);
         }
@@ -260,7 +269,7 @@ fn traiter(d: &mut Depot, e: &Emballages, t: &TypeRessource, r: IdRessource, col
         p.caisses -= (q - p.vrac).max(0.0);
         p.palettes += q;
     }
-    d.fixer(r, p.caisses, p.palettes);
+    d.stock.fixer(r, p.caisses, p.palettes);
     q
 }
 
@@ -416,7 +425,7 @@ mod tests {
         assert_eq!(d.puiser(R, 10.0), 0.0, "rien ne se distribue depuis une palette");
         assert_eq!(finir(&mut d, None), 250.0);
         assert_eq!((d.parts(R).vrac, d.quantite(PALETTES)), (250.0, 5.0));
-        assert!(d.emballes.is_empty());
+        assert!(d.stock.emballes.is_empty());
     }
 
     #[test]

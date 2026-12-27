@@ -348,7 +348,7 @@ fn sortir(
             s.etat = EtatProduction::Marche;
             let produits = catalogue.recette(IdRecette(s.recette)).map(|r| r.produits.clone()).unwrap_or_default();
             if !produits.is_empty() {
-                depots.write(StocksDeLieu { lieu, stocks: produits });
+                depots.write(StocksDeLieu { lieu, stock: produits.into() });
             }
         }
         production.version = tick.0.max(1);
@@ -398,7 +398,7 @@ fn produire(
         }
         let Some((neuf, pos)) = r.engin.zip(courant.tenue.lieux.position(k)) else {
             s.rendre();
-            depots.write(StocksDeLieu { lieu: k, stocks: r.produits.clone() });
+            depots.write(StocksDeLieu { lieu: k, stock: r.produits.clone().into() });
             continue;
         };
         // Proposé à la période d'avant, et encore là : personne ne lui a trouvé de place.
@@ -428,6 +428,6 @@ fn livrer(
     for lieu in ports.recents(tick.0, 1) {
         let Some(a) = lieux.genre(&catalogue, lieu).and_then(|t| t.arrivages.as_ref()) else { continue };
         info!("arrivage : {}", lieux.nom(lieu));
-        depots.write(StocksDeLieu { lieu, stocks: a.stocks.clone() });
+        depots.write(StocksDeLieu { lieu, stock: a.stocks.clone().into() });
     }
 }

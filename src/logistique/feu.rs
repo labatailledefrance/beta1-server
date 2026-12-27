@@ -31,7 +31,7 @@ fn combustibles(catalogue: &Catalogue, d: &Depot) -> Vec<(IdRessource, f32)> {
         let feu = catalogue.ressource(r).map(|t| t.feu).filter(|f| *f > 0.0 && q >= RESTE)?;
         Some((r, feu))
     };
-    d.stocks.iter().filter_map(part).collect()
+    d.stock.lots.iter().filter_map(part).collect()
 }
 
 impl Depot {

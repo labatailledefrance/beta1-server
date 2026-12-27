@@ -326,7 +326,7 @@ fn un_navire_avarie_se_repare_au_port() {
     app::avancer_de(&mut a, secondes(2));
     assert!(!avarie(&a));
     let mut q = a.world_mut().query::<&Depot>();
-    let reste: f32 = q.iter(a.world()).flat_map(|d| &d.stocks).map(|x| x.1).sum();
+    let reste: f32 = q.iter(a.world()).flat_map(|d| &d.stock.lots).map(|x| x.1).sum();
     let attendu = 100.0 * (1.0 - f32::from(perte) / 255.0);
     assert!((reste - attendu).abs() < 3.0, "{reste} kg, {attendu} attendus");
 

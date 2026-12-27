@@ -169,7 +169,7 @@ fn un_depot_pose_sur_la_mairie_est_son_stock() {
     let mut q = a.world_mut().query::<(&Depot, Has<Ferme>)>();
     let mut depots: Vec<(&Depot, bool)> = q.iter(a.world()).collect();
     depots.sort_unstable_by_key(|(d, _)| d.numero);
-    let vus: Vec<_> = depots.iter().map(|(d, ferme)| (d.numero, d.lieu, d.mairie, !ferme, d.stocks[0].1)).collect();
+    let vus: Vec<_> = depots.iter().map(|(d, ferme)| (d.numero, d.lieu, d.mairie, !ferme, d.stock.lots[0].1)).collect();
     assert_eq!(vus, [(0, None, false, true, 20.0), (1, Some(0), true, true, 300.0)], "reprise, sans zombie");
     assert_eq!(depots[1].0.pos, LIEU);
 }
@@ -189,7 +189,7 @@ fn des_stocks_pour_un_type_de_lieu() {
     let mut a = app::app(Monde::new(c, Some(publication), "officiel").unwrap(), 1, false);
     app::avancer_de(&mut a, 2);
     let mut q = a.world_mut().query::<&Depot>();
-    let mut vus: Vec<_> = q.iter(a.world()).map(|d| (d.lieu, d.rayon, d.stocks.len(), d.stocks[0].1)).collect();
+    let mut vus: Vec<_> = q.iter(a.world()).map(|d| (d.lieu, d.rayon, d.stock.lots.len(), d.stock.lots[0].1)).collect();
     vus.sort_unstable_by_key(|x| x.0);
     assert_eq!(vus, [(Some(0), 3000.0, 1, 40.0), (Some(1), 300.0, 1, 20.0)]);
 }

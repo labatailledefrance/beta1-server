@@ -51,7 +51,7 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{IdNavire, IdRessource, NavireInitial, TypeNavire};
+use beta1_common::catalogue::{IdNavire, NavireInitial, TypeNavire};
 use beta1_common::geo::{Pos, TileId, cap_radians};
 use beta1_common::protocol::{
     Consigne, EtapeConvoi, EtapeNavette, NavetteVue, NavireVue, Obus, Patrouille, SensNavette, cap_octet,
@@ -65,7 +65,7 @@ use crate::catalogue::Catalogue;
 use crate::commandement::constitues::Appartenance;
 use crate::commandement::parcours::{Marche, Releve};
 use crate::etat::Inscrire;
-use crate::logistique::{Depots, DepotsPrets};
+use crate::logistique::{Depots, DepotsPrets, Manutention, Stock};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navigation::RouteMer;
 use crate::navigation::carte::eau_de_fleuve;
@@ -114,14 +114,14 @@ pub struct Navire {
 /// Stocks à bord d'un navire (ses cales), ou d'une embarcation qui les débarque.
 #[derive(Component, Debug, Clone, PartialEq, Default)]
 pub struct Cale {
-    /// (ressource, quantité), ressources strictement croissantes.
-    pub stocks: Vec<(IdRessource, f32)>,
+    /// Ce qu'elle porte, tel que c'est emballé.
+    pub stock: Stock,
 }
 
 impl Cale {
-    /// Masse (kg).
+    /// Masse (kg), conteneurs compris.
     pub fn masse(&self, catalogue: &Catalogue) -> f32 {
-        crate::fret::masse(catalogue, &self.stocks)
+        self.stock.masse(catalogue)
     }
 
     /// Masse (t), arrondie au-dessus.
@@ -129,10 +129,12 @@ impl Cale {
         (self.masse(catalogue) / 1000.0).ceil() as u32
     }
 
-    /// Prend au plus `charge` kg, la même part de chaque ressource (au moins une unité) : le
-    /// premier voyage porte déjà un peu de tout.
-    pub fn prendre(&mut self, catalogue: &Catalogue, charge: f32) -> Vec<(IdRessource, f32)> {
-        crate::fret::prendre(catalogue, &mut self.stocks, charge)
+    /// Ce qu'emporte à terre un engin qui porte `charge` kg : la même part de chaque ressource, le premier voyage a
+    /// déjà un peu de tout. Rien ne lève un conteneur sur une grève : on l'ouvre à bord, ses palettes partent.
+    pub fn prendre(&mut self, catalogue: &Catalogue, charge: f32) -> Stock {
+        self.stock.ouvrir(catalogue, charge);
+        let mut voulu = self.stock.part(catalogue, &Stock::default(), charge, Manutention::SANS_GRUE);
+        self.stock.ceder(&mut voulu)
     }
 }
 
@@ -264,7 +266,7 @@ pub struct Appareiller {
 }
 
 crate::etat::format::sauver_struct!(Navire { numero, genre, rang });
-crate::etat::format::sauver_struct!(Cale { stocks });
+crate::etat::format::sauver_struct!(Cale { stock });
 crate::etat::format::sauver_struct!(Appareiller { navire, but });
 crate::etat::format::sauver_struct!(Navette { navire, retour, depot, plage, etape, depuis });
 crate::etat::format::sauver_struct!(Nage { pos, cap, vitesse, echoue, circuit, avance });
@@ -464,7 +466,7 @@ fn deployer(
             *x = Some(numero);
         }
         let porteur = n.porteur.and_then(|p| numeros.0.get(usize::from(p)).copied().flatten());
-        let cale = Cale { stocks: n.stocks.clone() };
+        let cale = Cale { stock: n.stocks.clone().into() };
         let navire = Navire { numero, genre: n.genre, rang };
         let repos = (OrdreNavire::Tenir, RouteMer::default(), Traversee::default(), LiaisonFret::default());
         let garni = (Soutes::pleines(t), Canon::default(), Coque::default());

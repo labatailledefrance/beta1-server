@@ -119,11 +119,11 @@ fn approvisionner(a: &mut App, id: &str, q: f32) {
     let r = a.world().resource::<Catalogue>().id_ressource(id).unwrap();
     let mut req = a.world_mut().query::<&mut Depot>();
     let mut d = req.iter_mut(a.world_mut()).find(|d| d.traites.is_some()).unwrap();
-    match d.stocks.iter_mut().find(|x| x.0 == r) {
+    match d.stock.lots.iter_mut().find(|x| x.0 == r) {
         Some(x) => x.1 += q,
         None => {
-            d.stocks.push((r, q));
-            d.stocks.sort_by_key(|x| x.0);
+            d.stock.lots.push((r, q));
+            d.stock.lots.sort_by_key(|x| x.0);
         }
     }
 }

@@ -31,7 +31,7 @@ use crate::aeronefs::heliportage::Heliportage;
 use crate::app::{Tick, secondes, ticks_de};
 use crate::catalogue::Catalogue;
 use crate::commandement::Organigramme;
-use crate::logistique::{Depots, ajouter};
+use crate::logistique::Depots;
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navigation::Poste;
 use crate::navigation::postes::postes;
@@ -261,7 +261,7 @@ pub fn mener(
             continue;
         };
         let e = Engin { numero, nage: &nage, t, x, poste };
-        let plein = scene.attente.charge(numero) || !cale.stocks.is_empty();
+        let plein = scene.attente.charge(numero) || !cale.stock.est_vide();
         let retenu = houle::retient(&ciel, t, &nage, ordre);
         let au_poste = nage.pos.distance(poste.bord);
         let degage = tick.0.saturating_sub(x.depuis) >= SE_DEGAGER;
@@ -303,9 +303,9 @@ pub fn mener(
                 *liste[k].3 = vers(if part { EtapeNavette::VersNavire } else { EtapeNavette::ATerre });
             }
             Suite::Deposer => {
-                let stocks = std::mem::take(&mut liste[k].4.stocks);
+                let stock = std::mem::take(&mut liste[k].4.stock);
                 if let Some(&i) = rang.get(&x.navire) {
-                    stocks.into_iter().for_each(|(r, q)| ajouter(&mut liste[i].4.stocks, r, q));
+                    liste[i].4.stock.absorber(stock);
                 }
                 let siens = scene.montent(x.navire, navire, a_bord.iter().filter(|(_, b)| b.vehicule == numero));
                 info!(numero, "rembarquement : {} unités à bord du navire {}", siens.len(), x.navire);

@@ -173,7 +173,7 @@ fn tenir(
         issues.installes.write(Installes { logement: l, nombre, depuis: t, arrivee: t + 1 });
         let stocks = reste(r, c, p, de, t);
         if !stocks.is_empty() {
-            issues.stocks.write(StocksATerre { pos: porte, portee: RAYON_SOL, stocks });
+            issues.stocks.write(StocksATerre { pos: porte, portee: RAYON_SOL, stock: stocks.into() });
         }
     }
 }

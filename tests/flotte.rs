@@ -102,7 +102,7 @@ fn ordre(a: &mut App, nom: &str, consigne: Consigne) {
 /// Ce que le ravitailleur a encore de cette ressource.
 fn reste(a: &mut App, ressource: &str) -> f32 {
     let r = a.world().resource::<Catalogue>().id_ressource(ressource).unwrap();
-    navire(a, "ravitailleur").4.stocks.iter().find(|x| x.0 == r).map_or(0.0, |x| x.1)
+    navire(a, "ravitailleur").4.stock.lots.iter().find(|x| x.0 == r).map_or(0.0, |x| x.1)
 }
 
 /// Avance de dix secondes en dix secondes jusqu'à `f`, vingt minutes au plus.

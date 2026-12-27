@@ -30,7 +30,7 @@ use beta1_server::alertes::Alertes;
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::commandement::{Cible, OrdreRecu};
-use beta1_server::logistique::Depot;
+use beta1_server::logistique::{Conteneur, Depot, Parts};
 use beta1_server::navires::traversee::{Traversee, traversee_vue};
 use beta1_server::navires::{Cale, Embarquee, Embarques, Nage, Navire, OrdreNavire, etrave};
 use beta1_server::tiles::Publication;
@@ -373,12 +373,12 @@ fn navette_jusqu_a_vider_le_navire() {
     // Les voyages suivants : les deux derniers groupes, puis les stocks, posés sur la terre ferme.
     attendre(&mut a, 3000, "compagnie à terre", |a| unites(a).iter().all(|u| u.1.is_none()));
     attendre(&mut a, 6000, "navire vide", |a| etat(a, eda).0 == OrdreNavire::Tenir);
-    assert!(etat(&mut a, pha).1.stocks.is_empty() && etat(&mut a, eda).1.stocks.is_empty());
+    assert!(etat(&mut a, pha).1.stock.lots.is_empty() && etat(&mut a, eda).1.stock.lots.is_empty());
     let mut q = a.world_mut().query::<&Depot>();
     let au_sol: Vec<&Depot> = q.iter(a.world()).filter(|d| d.sol).collect();
     assert_eq!(au_sol.len(), 1, "un seul dépôt pour la grève");
     assert_eq!(au_sol[0].pos.tile, T);
-    let mut q: Vec<f32> = au_sol[0].stocks.iter().map(|s| s.1).collect();
+    let mut q: Vec<f32> = au_sol[0].stock.lots.iter().map(|s| s.1).collect();
     q.sort_by(f32::total_cmp);
     assert_eq!(q, vec![1001.0, 50000.0], "rien de perdu en route");
 }
@@ -631,8 +631,8 @@ a_bord = "petit"
     assert!(!commun::alertes(&a).contains(&(petit, GenreAlerte::NavirePlein)));
 }
 
-/// Deux dépôts sur la grève, un navire qui prend 100 t : l'engin vide le premier et rentre au radier ; du second, il ne
-/// rapporte que ce qui tient, puis le navire plein le dit.
+/// Deux dépôts sur la grève, un navire qui prend 100 t : l'engin vide le premier, palettes comprises, sauf son conteneur,
+/// que rien n'y lève, et rentre au radier ; du second, il ne rapporte que ce qui tient, puis le navire plein le dit.
 #[test]
 fn les_stocks_d_une_greve_reviennent_a_bord() {
     let caboteur = "[navire]\nvitesse = 35.0\nvirage = 2.0\ntirant_eau = 3.0\nlongueur = 60.0\nlargeur = 10.0\n\
@@ -677,17 +677,25 @@ stocks = { "acier" = 30000.0, "eau-potable" = 90000.0 }
     let depot = |a: &mut App, est: bool| {
         let mut q = a.world_mut().query::<&Depot>();
         let d = q.iter(a.world()).find(|d| (d.pos.local[0] > 0.0) == est).unwrap();
-        (d.numero, d.stocks.iter().map(|s| s.1).sum::<f32>())
+        (d.numero, d.stock.lots.iter().map(|s| s.1).sum::<f32>())
     };
-    let cale = |a: &mut App, n| etat(a, n).1.stocks.iter().map(|s| s.1).collect::<Vec<f32>>();
+    let cale = |a: &mut App, n| etat(a, n).1.stock.lots.iter().map(|s| s.1).collect::<Vec<f32>>();
 
     let n = depot(&mut a, false).0;
+    let acier = a.world().resource::<Catalogue>().id_ressource("acier").unwrap();
+    let mut q = a.world_mut().query::<&mut Depot>();
+    let mut d = q.iter_mut(a.world_mut()).find(|d| d.numero == n).unwrap();
+    d.stock.ajouter_parts(acier, Parts { palettes: 3000.0, ..Parts::default() });
+    d.stock.conteneurs.push(Conteneur { contenu: vec![(acier, 2000.0)] });
     ordre(&mut a, caboteur, Consigne::Reprendre { navire: caboteur, depot: n });
     app::avancer_de(&mut a, 5);
     assert_eq!(navires(&mut a)[1].3, None, "l'engin à l'eau");
     assert!(matches!(etat(&mut a, engin).0, OrdreNavire::Navette(x) if x.depot == Some(n)));
-    attendre(&mut a, 1200, "le premier dépôt à bord", |a| cale(a, caboteur) == [10_000.0]);
+    attendre(&mut a, 1200, "le premier dépôt à bord", |a| cale(a, caboteur).iter().sum::<f32>() == 13_000.0);
+    assert_eq!(etat(&mut a, caboteur).1.stock.parts(acier).palettes, 3000.0);
     assert_eq!(depot(&mut a, false).1, 0.0);
+    let mut q = a.world_mut().query::<&Depot>();
+    assert_eq!(q.iter(a.world()).find(|d| d.numero == n).unwrap().stock.conteneurs.len(), 1);
     attendre(&mut a, 120, "au radier", |a| navires(a)[1].3 == Some(caboteur));
 
     let n = depot(&mut a, true).0;
@@ -710,12 +718,12 @@ stocks = { "acier" = 30000.0, "eau-potable" = 90000.0 }
     // Un peu de tout au premier voyage, à pleine charge.
     let pris = cale(&mut a, engin);
     let masse: f32 = pris.iter().sum();
-    assert!(pris.len() == 2 && (65_000.0..65_002.0).contains(&masse), "{pris:?}");
+    assert!(pris.len() == 2 && (64_998.0..=65_000.0).contains(&masse), "{pris:?}");
     attendre(&mut a, 2400, "plein", |a| commun::alertes(a).contains(&(caboteur, GenreAlerte::NavirePlein)));
     attendre(&mut a, 1200, "l'engin vide", |a| cale(a, engin).is_empty());
     let (a_bord, reste): (f32, f32) = (cale(&mut a, caboteur).iter().sum(), depot(&mut a, true).1);
-    assert!((100_000.0..100_004.0).contains(&a_bord), "{a_bord} kg à bord");
-    assert!((a_bord + reste - 130_000.0).abs() < 1.0, "rien de perdu : {a_bord} + {reste}");
+    assert!((99_998.0..=100_000.0).contains(&a_bord), "{a_bord} kg à bord");
+    assert!((a_bord + reste - 133_000.0).abs() < 1.0, "rien de perdu : {a_bord} + {reste}");
     ordre(&mut a, engin, Consigne::Tenir);
     app::avancer_de(&mut a, 60);
     assert!(!commun::alertes(&a).contains(&(caboteur, GenreAlerte::NavirePlein)));

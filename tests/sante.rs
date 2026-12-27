@@ -255,7 +255,7 @@ fn l_infirmier_panse_un_blesse_leger() {
     let materiel = ressource(&a, "materiel-medical");
     let mut q = a.world_mut().query::<&mut Depot>();
     for mut d in q.iter_mut(a.world_mut()) {
-        d.stocks.retain(|x| x.0 != materiel);
+        d.stock.lots.retain(|x| x.0 != materiel);
     }
     let pansement = a.world().resource::<Catalogue>().sante().unwrap().materiel_legere;
     let trousse = sante(&mut a, INFIRMIER).unwrap().provisions.materiel;

@@ -17,6 +17,8 @@ logement = 1000
 [lieu.escale]
 portee = 3000.0
 debit = 360.0
+# Conteneurs pleins par heure : ses grues servent d'abord aux navires (hypothèse, D-06).
+conteneurs = 180.0
 # Unités par minute.
 passages = 60.0
 

@@ -26,7 +26,7 @@ use crate::app::{Phase, Tick};
 use crate::catalogue::{Catalogue, IdRessource};
 use crate::constructions::RAYON_ZONE;
 use crate::corps::Corps;
-use crate::fret::{Voyage, masse};
+use crate::fret::Voyage;
 use crate::logistique::{Cargaison, Depot, Depots, Traites, conteneurs};
 use crate::navires::fret::LiaisonFret;
 use crate::navires::soutes::Soutes;
@@ -312,7 +312,7 @@ fn d_un_navire(
         }
         // Celui qui rembarque y laisse ce qu'il porte ; vide, il attend.
         OrdreNavire::Navette(x)
-            if x.etape == EtapeNavette::AuNavire && (!x.retour || a_bord > 0 || !cale.stocks.is_empty()) =>
+            if x.etape == EtapeNavette::AuNavire && (!x.retour || a_bord > 0 || !cale.stock.est_vide()) =>
         {
             let fait = t.saturating_sub(x.depuis) as f32 / TICKS_PER_SECOND as f32;
             let genre = if x.retour { Dechargement } else { Chargement };
@@ -349,7 +349,7 @@ fn d_un_train(
         let part = |s: &mut Suivi| s.avancement(t, genre, u64::from(n.numero), depuis, a_bord as f32);
         return (r.vitesse == 0.0).then(|| (genre, part(suivi)));
     }
-    let masses = (masse(catalogue, &wagons.stocks), catalogue.train(n.genre)?.charge);
+    let masses = (wagons.stock.masse(catalogue), catalogue.train(n.genre)?.charge);
     du_fret(suivi, t, (n.numero, wagons.voyage.as_ref()), masses)
 }
 
