@@ -23,7 +23,8 @@
 //!   matériaux, une emprise libre (ni zombie, ni unité, ni corps) et l'élément du
 //!   dessous bâti ; d'autant plus vite qu'il a de bâtisseurs, jusqu'au double du
 //!   minimum (deux fois plus vite). Un engin du génie en vaut plusieurs, sans ce
-//!   plafond, et brûle son carburant à l'ouvrage ([`crate::vehicules::AuTravail`]). Le plugin
+//!   plafond, et brûle son carburant à l'ouvrage ([`crate::vehicules::AuTravail`]) ; ce qui ne se porte pas (mur
+//!   Bremer, conteneur) en demande un, une grue ([`Ouvrage::leve`]). Le plugin
 //!   des unités, qui connaît leurs ordres et leur santé, annonce les bâtisseurs ([`Batisseur`])
 //!   et les unités dans l'emprise ([`Degager`]), qu'il en écarte. Sans avancer depuis 2 min, ses bâtisseurs là, il
 //!   est bloqué (`C_BLOQUE`, alerte commune).
@@ -184,6 +185,14 @@ pub enum Ouvrage {
     Reparer,
     /// Une construction à démonter, bâtie ou non.
     Demonter,
+}
+
+impl Ouvrage {
+    /// Il faut une grue pour le faire à un élément du type `t` : on répare sur place ce qui ne se porte pas, on ne le
+    /// pose ni ne l'enlève sans elle.
+    pub fn leve(self, t: &TypeConstruction) -> bool {
+        t.levage && self != Ouvrage::Reparer
+    }
 }
 
 /// Travail d'un élément du type `t` sur `terre` m³ de remblai, en parts ([`Construction::duree`]).

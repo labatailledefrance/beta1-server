@@ -2521,6 +2521,11 @@
           "maximum": 100.0,
           "minimum": 0.1
         },
+        "levage": {
+          "description": "Ses éléments ne se portent pas : sans une grue, un engin parmi ses bâtisseurs, elle ne se bâtit ni ne se démonte.\nSes engins sont alors ceux qui savent lever.",
+          "type": "boolean",
+          "default": false
+        },
         "logement": {
           "description": "Tente, abri modulaire : des personnes s'y abritent du froid et de la chaleur (A-17).",
           "anyOf": [

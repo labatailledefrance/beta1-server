@@ -151,6 +151,11 @@ impl Equipe {
         self.hommes.saturating_add(self.bras)
     }
 
+    /// De quoi faire cet ouvrage à un élément du type `t` : assez de bras, et une grue s'il en faut une.
+    fn suffit(&self, t: &TypeConstruction, ouvrage: Ouvrage) -> bool {
+        self.presents() >= t.batisseurs_min && (!self.engins.is_empty() || !ouvrage.leve(t))
+    }
+
     /// Travail fait en un tick (parts), selon le `tirage` dans [0, 1[ : les parts d'un tick de plus, avec la chance du
     /// bonus moyen.
     fn travail(&self, t: &TypeConstruction, tirage: f32) -> u32 {
@@ -205,7 +210,7 @@ impl Occupants<'_, '_, '_> {
 
 /// Où en est un ouvrage à la fin d'un tick : ce qui l'arrête, et depuis quand.
 struct Avancee {
-    /// Il a ses bâtisseurs.
+    /// Il a ses bâtisseurs, et leur grue s'il lui en faut une.
     assez: bool,
     /// Il lui manque des matériaux qu'aucun dépôt à portée n'a.
     materiaux: bool,
@@ -304,7 +309,7 @@ pub(super) fn travailler(
         if c.presents != presents {
             c.presents = presents;
         }
-        let assez = presents >= t.batisseurs_min;
+        let assez = equipe.suffit(t, ouvrage);
         if ouvrage == Ouvrage::Reparer && assez && c.reparation.is_none() {
             c.entamer_reparation(t);
         }

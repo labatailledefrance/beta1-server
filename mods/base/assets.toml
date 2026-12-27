@@ -548,6 +548,7 @@ sons = [
   "depart-missile",
   "depart-roquette",
   "depart-roquette-227",
+  "effondrement",
   "explosion-bombe",
   "explosion-bombe-lointaine",
   "explosion-grenade",

@@ -8,8 +8,9 @@ longueur = 1.8
 largeur = 0.86
 hauteur = 4.43
 cout = { "elements-en-beton-prefabriques" = 1.0 }
-# À la main, sur des rouleaux ; une grue en lève bien plus.
-batisseurs = ["grue-mobile", "ouvrier", "sapeur"]
+# Plusieurs tonnes de béton : une grue le dresse.
+levage = true
+batisseurs = ["dcl", "depanneur-roues", "grue-mobile", "ouvrier", "sapeur"]
 batisseurs_min = 2
 # min.
 duree = 2.0

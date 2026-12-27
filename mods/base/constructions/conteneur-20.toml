@@ -9,8 +9,9 @@ largeur = 2.42
 hauteur = 2.92
 niveaux = 2
 cout = { "conteneurs-maritimes-20-pieds" = 1.0 }
-# Pour l'instant sans engin de levage, qui viendra avec lui.
-batisseurs = ["grue-mobile", "ouvrier", "sapeur"]
+# Plus de deux tonnes : une grue le pose.
+levage = true
+batisseurs = ["dcl", "depanneur-roues", "grue-mobile", "ouvrier", "sapeur"]
 batisseurs_min = 2
 # min.
 duree = 2.0
