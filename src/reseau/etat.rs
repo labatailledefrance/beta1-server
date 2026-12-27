@@ -508,8 +508,8 @@ fn voir_logistique(
                 .chain(cargaisons.1.iter().map(|(a, c)| (a.numero, c)))
                 .map(|(numero, c)| {
                     let lots = lots_vus(&c.tout(), MAX_LOTS);
-                    let emballes = emballes_vus(&c.emballes, MAX_LOTS);
-                    (numero, CargaisonVue { numero, lots, emballes, conteneurs: conteneurs_vus(&c.conteneurs) })
+                    let emballes = emballes_vus(&c.stock.emballes, MAX_LOTS);
+                    (numero, CargaisonVue { numero, lots, emballes, conteneurs: conteneurs_vus(&c.stock.conteneurs) })
                 })
                 .collect(),
         );

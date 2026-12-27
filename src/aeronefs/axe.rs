@@ -351,7 +351,7 @@ pub(super) fn larguer_fret(
     let mut reste: Option<Cargaison> = None;
     while a_l_aplomb(v, fr, l.intervalle) {
         let c = reste.get_or_insert_with(|| c.clone());
-        let Some(&(r, q)) = c.lots.iter().find(|(_, q)| *q > VIDE) else {
+        let Some(&(r, q)) = c.stock.lots.iter().find(|(_, q)| *q > VIDE) else {
             fr.larguees = fr.total;
             break;
         };

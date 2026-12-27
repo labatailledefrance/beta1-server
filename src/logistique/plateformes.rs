@@ -33,6 +33,7 @@ pub(super) fn retirer_larguees(
 /// plus `charge` kg chacune.
 pub fn plateformes(catalogue: &Catalogue, c: &Cargaison, charge: f32) -> u16 {
     let n: f32 = c
+        .stock
         .lots
         .iter()
         .filter(|(_, q)| *q > VIDE)

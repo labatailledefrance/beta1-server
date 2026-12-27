@@ -744,7 +744,7 @@ fn appliquer_ordres(
                 &mut liste[k];
             // Armement : le chargement choisi, pris posé (le reste de l'ordre en cours demeure).
             if let Consigne::Armer { chargement } = o.consigne {
-                let fret = cargaison.is_some_and(|c| c.lots.iter().any(|(_, q)| *q > VIDE));
+                let fret = cargaison.is_some_and(|c| c.stock.lots.iter().any(|(_, q)| *q > VIDE));
                 if let Some(t) = catalogue.aeronef(a.genre).filter(|_| emport.voulu != chargement) {
                     emport.choisir(t, chargement, soute.nombre() > 0 || fret || mission.0.is_some());
                 }

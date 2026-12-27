@@ -151,14 +151,10 @@ pub struct ProchainDepot(pub u32);
 /// Cargaison d'un véhicule logistique.
 #[derive(Component, Debug, Clone, PartialEq, Default)]
 pub struct Cargaison {
-    /// Plateau : (ressource, quantité), ressources strictement croissantes.
-    pub lots: Vec<(IdRessource, f32)>,
-    /// Citerne : un liquide à la fois.
+    /// Plateau.
+    pub stock: Stock,
+    /// Citerne : un liquide à la fois, en vrac.
     pub citerne: Option<(IdRessource, f32)>,
-    /// Part emballée des lots, ressources strictement croissantes.
-    pub emballes: Vec<Emballe>,
-    /// Conteneurs pleins, à part de ces lots.
-    pub conteneurs: Vec<Conteneur>,
     /// Manutention en cours : (tick de l'ordre, quantité déjà chargée ou déchargée).
     pub transfert: (u64, f32),
     /// Temps déjà passé (s) à prendre, à poser ou à ouvrir un conteneur ; 0 : aucun en cours.
@@ -175,20 +171,23 @@ impl Cargaison {
 
     /// Quantité de `r`, plateau et citerne, hors des conteneurs.
     pub fn quantite(&self, r: IdRessource) -> f32 {
-        quantite(&self.lots, r) + self.citerne.filter(|c| c.0 == r).map_or(0.0, |c| c.1)
+        self.stock.quantite(r) + self.en_vrac(r)
+    }
+
+    /// Quantité de `r` en citerne.
+    fn en_vrac(&self, r: IdRessource) -> f32 {
+        self.citerne.filter(|c| c.0 == r).map_or(0.0, |c| c.1)
     }
 
     /// Masse (kg), citerne et conteneurs compris.
     pub fn masse(&self, catalogue: &Donnees) -> f32 {
-        let m = |&(r, q): &(IdRessource, f32)| catalogue.ressource(r).map_or(0.0, |t| t.masse * q);
-        let conteneurs: f32 = self.conteneurs.iter().map(|k| k.porte(catalogue).masse).sum();
-        self.lots.iter().map(m).sum::<f32>() + self.citerne.as_ref().map_or(0.0, m) + conteneurs
+        self.stock.masse(catalogue) + stock::masse(catalogue, self.citerne.as_slice())
     }
 
     /// Volume du plateau (L), conteneurs compris.
     pub fn volume(&self, catalogue: &Donnees) -> f32 {
-        let lots = self.lots.iter().map(|&(r, q)| catalogue.ressource(r).map_or(0.0, |t| t.volume * q));
-        lots.chain(self.conteneurs.iter().map(|k| k.porte(catalogue).volume)).sum()
+        let lots = self.stock.lots.iter().map(|&(r, q)| catalogue.ressource(r).map_or(0.0, |t| t.volume * q));
+        lots.chain(self.stock.conteneurs.iter().map(|k| k.porte(catalogue).volume)).sum()
     }
 
     /// Quantité de `r` qu'on peut encore y mettre.
@@ -218,30 +217,30 @@ impl Cargaison {
             let avant = self.citerne.map_or(0.0, |c| c.1);
             self.citerne = Some((r, avant + q));
         } else {
-            ajouter(&mut self.lots, r, q);
+            ajouter(&mut self.stock.lots, r, q);
         }
+    }
+
+    /// Prend jusqu'à `q` de `r` à la citerne ; rend ce qui a été pris.
+    fn tirer(&mut self, r: IdRessource, q: f32) -> f32 {
+        let v = self.en_vrac(r);
+        let pris = v.min(q).max(0.0);
+        if pris > 0.0 {
+            self.citerne = (v - pris > VIDE).then_some((r, v - pris));
+        }
+        pris
     }
 
     /// Retire jusqu'à `q` de `r`, la citerne d'abord, les palettes en dernier ; rend ce qui a été
     /// retiré.
     pub fn retirer(&mut self, r: IdRessource, q: f32) -> f32 {
-        let mut reste = q;
-        if let Some((c, v)) = self.citerne
-            && c == r
-        {
-            let pris = v.min(reste);
-            reste -= pris;
-            self.citerne = (v - pris > VIDE).then_some((c, v - pris));
-        }
-        reste -= retirer(&mut self.lots, r, reste);
-        let p = self.parts(r);
-        self.fixer(r, p.caisses, p.palettes);
-        q - reste
+        let tire = self.tirer(r, q);
+        tire + self.stock.retirer(r, q - tire)
     }
 
     /// Lots, plateau et citerne réunis, ressources strictement croissantes.
     pub fn tout(&self) -> Vec<(IdRessource, f32)> {
-        let mut v = self.lots.clone();
+        let mut v = self.stock.lots.clone();
         if let Some((r, q)) = self.citerne {
             ajouter(&mut v, r, q);
         }
@@ -551,7 +550,7 @@ fn equiper(
     for (e, u) in &nouveaux {
         let vehicule = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref());
         if let Some(v) = vehicule.filter(|v| v.fret.is_some()) {
-            commands.entity(e).insert(Cargaison { lots: v.dotation.clone(), ..Cargaison::default() });
+            commands.entity(e).insert(Cargaison { stock: v.dotation.clone().into(), ..Cargaison::default() });
         }
     }
     for (e, a) in &aeronefs {
@@ -892,7 +891,7 @@ fn charger(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut Car
         if c.avancer_geste(f.levage) {
             let pris = d.stock.conteneurs.remove(k);
             c.transfert.1 += pris.quantite(ressource);
-            c.conteneurs.push(pris);
+            c.stock.conteneurs.push(pris);
         }
         return false;
     }
@@ -926,7 +925,7 @@ fn decharger(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut C
     };
     if let Some(k) = conteneurs::a_poser(c, ressource) {
         if c.avancer_geste(f.levage) {
-            let x = c.conteneurs.remove(k);
+            let x = c.stock.conteneurs.remove(k);
             c.transfert.1 += x.quantite(ressource);
             deposer(ctx, qui, pos, (pose, mobile), |d| d.stock.conteneurs.push(x));
         }
@@ -1146,7 +1145,7 @@ crate::etat::format::sauver_struct!(Depot {
     navire
 });
 crate::etat::format::sauver_struct!(EtapeFinie { unite, depuis });
-crate::etat::format::sauver_struct!(Cargaison { lots, citerne, emballes, conteneurs, transfert, geste });
+crate::etat::format::sauver_struct!(Cargaison { stock, citerne, transfert, geste });
 
 #[cfg(test)]
 mod tests {

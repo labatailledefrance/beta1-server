@@ -12,7 +12,7 @@ use clap::Parser;
 use beta1_server::app;
 use beta1_server::arret::{Arret, ArretPlugin};
 use beta1_server::catalogue;
-use beta1_server::determinisme::StateHash;
+use beta1_server::determinisme::{HashParTick, StateHash};
 use beta1_server::enregistrement::rejeu::{self, Partie};
 use beta1_server::enregistrement::{self, EnregistrementPlugin};
 use beta1_server::identite::Proxy;
@@ -161,6 +161,7 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     }
     if let Some(n) = args.determinism {
         let mut app = app::app(monde, args.threads, false);
+        app.insert_resource(HashParTick(true));
         app::avancer_de(&mut app, n);
         println!("{:016x}", app.world().resource::<StateHash>().0);
         return Ok(());
@@ -208,9 +209,6 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         u64::from(args.instantanes_periode) * 60 * u64::from(beta1_common::protocol::TICKS_PER_SECOND);
     let mut app = app::app(monde, args.threads, true);
     routes.confier(&mut app);
-    // Hash d'état aux seuls ticks des instantanés, qui le portent (le test de déterminisme, plus
-    // haut, le calcule à chaque tick).
-    app.insert_resource(beta1_server::determinisme::HashParTick(false));
     app::accelerer(&mut app, args.vitesse);
     match args.meteo {
         Some(f) => {

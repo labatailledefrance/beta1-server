@@ -153,7 +153,8 @@ impl Depot {
 impl Cargaison {
     /// Quantité de `r`, forme par forme ; la citerne est du vrac.
     pub fn parts(&self, r: IdRessource) -> Parts {
-        Parts::de(self.quantite(r), &self.emballes, r)
+        let p = self.stock.parts(r);
+        Parts { vrac: p.vrac + self.en_vrac(r), ..p }
     }
 
     /// Quantité de `r` qui se distribue sans déballer.
@@ -168,21 +169,17 @@ impl Cargaison {
 
     /// Ajoute `x` de `r`, chaque forme à la sienne ; un liquide versé en citerne est du vrac.
     pub fn ajouter_parts(&mut self, catalogue: &Catalogue, f: &Fret, r: IdRessource, x: Parts) {
-        let p = self.parts(r);
-        self.ajouter(catalogue, f, r, x.total());
-        self.fixer(r, p.caisses + x.caisses, p.palettes + x.palettes);
+        if self.en_citerne(catalogue, f, r) {
+            self.ajouter(catalogue, f, r, x.total());
+        } else {
+            self.stock.ajouter_parts(r, x);
+        }
     }
 
     /// Retire `x` de `r`, qu'elle a.
     pub fn retirer_parts(&mut self, r: IdRessource, x: Parts) {
-        let p = self.parts(r);
-        self.retirer(r, x.total());
-        self.fixer(r, p.caisses - x.caisses, p.palettes - x.palettes);
-    }
-
-    /// Fixe la part emballée de `r`, bornée par ce que porte le plateau.
-    pub(super) fn fixer(&mut self, r: IdRessource, caisses: f32, palettes: f32) {
-        fixer(&mut self.emballes, r, super::quantite(&self.lots, r), caisses, palettes);
+        let tire = self.tirer(r, x.vrac);
+        self.stock.retirer_parts(r, Parts { vrac: x.vrac - tire, ..x });
     }
 }
 

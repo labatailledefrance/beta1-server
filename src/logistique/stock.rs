@@ -114,6 +114,14 @@ impl Stock {
         self.fixer(r, p.caisses - x.caisses, p.palettes - x.palettes);
     }
 
+    /// Retire jusqu'à `q` de `r`, les palettes en dernier ; rend ce qui a été retiré.
+    pub fn retirer(&mut self, r: IdRessource, q: f32) -> f32 {
+        let pris = retirer(&mut self.lots, r, q);
+        let p = self.parts(r);
+        self.fixer(r, p.caisses, p.palettes);
+        pris
+    }
+
     /// Fixe la part emballée de `r`, bornée par son total.
     pub(super) fn fixer(&mut self, r: IdRessource, caisses: f32, palettes: f32) {
         let total = self.quantite(r);

@@ -3,8 +3,8 @@
 //!
 //! C'est une **chaîne** : chaque calcul repart du précédent, comme un checksum de réplication
 //! vérifié à chaque transaction, si bien qu'une divergence passagère se voit encore à la fin.
-//! Le test de déterminisme et les tests le calculent à chaque tick ([`HashParTick`]) ; en
-//! partie, il ne l'est qu'aux ticks des instantanés, qui le portent.
+//! Le test de déterminisme et les essais qui comparent deux mondes le calculent à chaque tick
+//! ([`HashParTick`]) ; en partie, il ne l'est qu'aux ticks des instantanés, qui le portent.
 //!
 //! Il part du hash du catalogue et de l'identifiant de la publication de
 //! tiles : deux serveurs aux mods ou aux données différents n'ont jamais le
@@ -35,8 +35,15 @@ pub struct StateHash(pub u64);
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HacheAu(Option<u64>);
 
-/// Hash d'état calculé à chaque tick (par défaut) ; en partie, seulement avec les instantanés.
-#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+impl HacheAu {
+    /// Ce tick, s'il y a eu un calcul.
+    pub fn tick(self) -> Option<u64> {
+        self.0
+    }
+}
+
+/// Hash d'état calculé à chaque tick ; sinon, comme en partie, seulement avec les instantanés.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HashParTick(pub bool);
 
 /// Plugin du hash d'état ; demande les ressources [`Catalogue`] et [`Donnees`].
@@ -44,7 +51,7 @@ pub struct DeterminismePlugin;
 
 impl Plugin for DeterminismePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<StateHash>().init_resource::<HacheAu>().insert_resource(HashParTick(true));
+        app.init_resource::<StateHash>().init_resource::<HacheAu>().init_resource::<HashParTick>();
         // Avant le signal des messages de Bevy, le seul autre système de la fin du tick.
         app.configure_sets(FixedPostUpdate, Hachage.before(signal_message_update_system)).add_systems(
             FixedPostUpdate,
