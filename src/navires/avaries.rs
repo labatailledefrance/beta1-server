@@ -25,6 +25,8 @@ use crate::unites::combat::Feu;
 
 /// Période des réparations (ticks) : 1 s.
 const PERIODE: u64 = secondes(1);
+/// Vitesse de ces réparations : aucun mécanicien ne s'y ajoute.
+const ALLURE: f32 = 1.0;
 
 /// État de la coque d'un navire.
 #[derive(Component, Debug, Clone, Default, PartialEq)]
@@ -134,7 +136,7 @@ fn demander(
         };
         let portee = escales.tenue.lieux.genre(&catalogue, k).map_or(0.0, |t| t.rayon);
         let demandeur = Demandeur::Unite(n.numero);
-        for (ressource, quantite) in coque.0.manque(&catalogue, &t.reparation) {
+        for (ressource, quantite) in coque.0.manque(&catalogue, &t.reparation, ALLURE) {
             demandes.write(Demande { demandeur, pos, ressource, secours: None, quantite, portee });
         }
     }
@@ -149,7 +151,7 @@ fn reparer(
     let touches = navires
         .iter_mut()
         .filter(|(_, c)| c.0.en_reparation())
-        .filter_map(|(x, c)| Some((x.numero, &catalogue.navire(x.genre)?.reparation, &mut c.into_inner().0)));
+        .filter_map(|(x, c)| Some((x.numero, &catalogue.navire(x.genre)?.reparation, ALLURE, &mut c.into_inner().0)));
     travail::reparer(&tick, &mut livraisons, touches);
 }
 

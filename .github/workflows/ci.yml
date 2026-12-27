@@ -10,8 +10,10 @@ permissions: {}
 
 jobs:
   rust:
-    uses: labatailledefrance/.github/.github/workflows/rust.yml@90d53ce5557b07ad1d86e7457011395e288af0cc # v2.9.0
+    uses: labatailledefrance/.github/.github/workflows/rust.yml@6cd218f8eba26430d9fbc4c03cf6e9f71e1a6fc1 # v2.10.0
     with:
+      # Les essais simulent des heures de jeu : une machine compile, quatre se les partagent.
+      repartis: true
       # Catalogue et scénarios valides, ordre des systèmes sans ambiguïté (E-02, F-01), puis
       # même hash d'état à 1 et à 16 threads (A-12), et télémétrie et profilage allumés (H-08 : vers
       # un collecteur absent, ils ne doivent rien changer).
@@ -27,25 +29,25 @@ jobs:
     permissions:
       contents: read
   securite:
-    uses: labatailledefrance/.github/.github/workflows/securite.yml@90d53ce5557b07ad1d86e7457011395e288af0cc # v2.9.0
+    uses: labatailledefrance/.github/.github/workflows/securite.yml@6cd218f8eba26430d9fbc4c03cf6e9f71e1a6fc1 # v2.10.0
     permissions:
       contents: read
   codeql:
     if: github.event.repository.visibility == 'public'
-    uses: labatailledefrance/.github/.github/workflows/codeql.yml@90d53ce5557b07ad1d86e7457011395e288af0cc # v2.9.0
+    uses: labatailledefrance/.github/.github/workflows/codeql.yml@6cd218f8eba26430d9fbc4c03cf6e9f71e1a6fc1 # v2.10.0
     permissions:
       contents: read
       actions: read
       security-events: write
   dco:
     if: github.event_name == 'pull_request'
-    uses: labatailledefrance/.github/.github/workflows/dco.yml@90d53ce5557b07ad1d86e7457011395e288af0cc # v2.9.0
+    uses: labatailledefrance/.github/.github/workflows/dco.yml@6cd218f8eba26430d9fbc4c03cf6e9f71e1a6fc1 # v2.10.0
     permissions:
       contents: read
   # Règles d'architecture (analyse.toml du dépôt, hors de la dette analyse-dette.toml) :
   # échoue sur toute nouvelle infraction.
   analyse:
-    uses: labatailledefrance/.github/.github/workflows/analyse.yml@90d53ce5557b07ad1d86e7457011395e288af0cc # v2.9.0
+    uses: labatailledefrance/.github/.github/workflows/analyse.yml@6cd218f8eba26430d9fbc4c03cf6e9f71e1a6fc1 # v2.10.0
     permissions:
       contents: read
   # Image : seulement après fusion ou sur un tag (les PR de forks n'ont pas les
@@ -53,7 +55,7 @@ jobs:
   image:
     if: github.event_name == 'push'
     needs: [rust, securite]
-    uses: labatailledefrance/.github/.github/workflows/image.yml@90d53ce5557b07ad1d86e7457011395e288af0cc # v2.9.0
+    uses: labatailledefrance/.github/.github/workflows/image.yml@6cd218f8eba26430d9fbc4c03cf6e9f71e1a6fc1 # v2.10.0
     with:
       name: beta1-server
     secrets:
@@ -69,7 +71,7 @@ jobs:
   discord:
     if: ${{ !cancelled() }}
     needs: [rust, securite, codeql, dco, image, analyse]
-    uses: labatailledefrance/.github/.github/workflows/discord.yml@90d53ce5557b07ad1d86e7457011395e288af0cc # v2.9.0
+    uses: labatailledefrance/.github/.github/workflows/discord.yml@6cd218f8eba26430d9fbc4c03cf6e9f71e1a6fc1 # v2.10.0
     with:
       resultats: ${{ toJSON(needs) }}
     secrets:

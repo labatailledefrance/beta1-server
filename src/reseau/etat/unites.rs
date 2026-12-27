@@ -14,7 +14,8 @@
 //!   [`Feu::recherche_seule`]) : seuls ses coups, ses munitions et sa tourelle sont alors revus,
 //!   et à chaque passage pour une unité qui tirait au précédent ([`U_TIRE`] tient au tick du
 //!   dernier coup) ;
-//! - c'est un véhicule dont la barre de vie ou l'attelage n'est plus celui de sa vue.
+//! - c'est un véhicule dont la barre de vie ou l'attelage n'est plus celui de sa vue, un mécanicien qui prend ou quitte un
+//!   travail.
 //!
 //! Une unité sortie de la requête (morte, embarquée) sort de la vue. Son itinéraire n'est revu que
 //! si son ordre, son trajet ou sa santé ont changé. La vue et les itinéraires sont partagés avec
@@ -33,6 +34,7 @@ use super::super::Itineraires;
 use super::super::itineraires::{Cache, ItineraireInst};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
+use crate::mecaniciens::Mecaniciens;
 use crate::navigation::RouteMer;
 use crate::navires::traversee::Traversee;
 use crate::navires::{Navire, OrdreNavire, but_de_route};
@@ -125,6 +127,7 @@ struct Contexte<'a> {
     sans_conducteur: &'a SansConducteur,
     motorises: &'a Motorises,
     binomes: &'a Binomes,
+    mecaniciens: &'a Mecaniciens,
     /// Les avaries, les attelages, les conducteurs ou ceux qu'on attend ont changé depuis le passage précédent.
     vehicules_changes: bool,
     tick: u64,
@@ -139,13 +142,23 @@ impl Contexte<'_> {
                 || v.attelage != self.attelages.etat(numero)
                 || v.sans_conducteur != self.sans_conducteur.0.contains(&numero))
     }
+
+    /// Ce que fait l'unité `numero`, dont la tâche était `avant` et l'ordre n'a pas changé : un mécanicien qui tient sa
+    /// position se met au travail, ou le quitte.
+    fn tache(&self, numero: u32, avant: Tache) -> Tache {
+        match avant {
+            Tache::Tenir | Tache::Reparer if self.mecaniciens.au_travail.contains_key(&numero) => Tache::Reparer,
+            Tache::Reparer => Tache::Tenir,
+            _ => avant,
+        }
+    }
 }
 
 /// Unités au sol et itinéraires, par différences avec le passage précédent.
 #[allow(clippy::type_complexity)]
 pub(super) fn voir_unites(
     tick: Res<Tick>,
-    (catalogue, avaries): (Res<Catalogue>, Res<Avaries>),
+    (catalogue, avaries, mecaniciens): (Res<Catalogue>, Res<Avaries>, Res<Mecaniciens>),
     (attelages, sans_conducteur, motorises, binomes): (
         Res<Attelages>,
         Res<SansConducteur>,
@@ -175,6 +188,7 @@ pub(super) fn voir_unites(
         sans_conducteur: &sans_conducteur,
         motorises: &motorises,
         binomes: &binomes,
+        mecaniciens: &mecaniciens,
         vehicules_changes: avaries.is_changed()
             || attelages.is_changed()
             || sans_conducteur.is_changed()
@@ -309,6 +323,7 @@ fn revoir(
         // montre est revu.
         let mut w = v;
         w.secondee = c.binomes.0.contains_key(&u.numero);
+        w.tache = c.tache(u.numero, v.tache);
         if feu.as_ref().is_some_and(|x| x.is_changed()) || v.drapeaux & U_TIRE != 0 {
             w = avec_tir(w, c.catalogue, c.tick, u, feu.as_deref());
         }
@@ -434,7 +449,7 @@ fn unite_vue(c: &Contexte, x: &Lecture, but: Option<Pos>) -> UniteVue {
         pos: m.pos,
         cap: cap_octet(m.cap),
         drapeaux,
-        tache: if c.motorises.attend(u.numero) { Tache::AttendrePassagers } else { tache(x.ordre) },
+        tache: if c.motorises.attend(u.numero) { Tache::AttendrePassagers } else { c.tache(u.numero, tache(x.ordre)) },
         but,
         vehicule,
         munitions,
@@ -467,6 +482,7 @@ pub fn vue_complete(world: &mut World, cache: &mut Cache) -> (Vec<UniteVue>, Iti
         sans_conducteur: world.resource::<SansConducteur>(),
         motorises: world.resource::<Motorises>(),
         binomes: world.resource::<Binomes>(),
+        mecaniciens: world.resource::<Mecaniciens>(),
         vehicules_changes: true,
         tick: world.resource::<Tick>().0,
     };

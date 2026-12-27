@@ -49,6 +49,14 @@ y = 6848660.0
 membres = ["equipier-sanitaire", "equipier-sanitaire", "equipier-sanitaire", "equipier-sanitaire"]
 cap = 148.5
 
+# Une équipe de mécaniciens.
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 104703.0
+y = 6848656.0
+membres = ["mecanicien", "mecanicien", "mecanicien", "mecanicien"]
+cap = 148.5
+
 # Des civils mobilisés : des ouvriers et des miliciens (A-18).
 [[scenario.groupes]]
 zone = "LAMB93"

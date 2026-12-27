@@ -23,6 +23,7 @@ mod batiments;
 mod bombes;
 mod bruits;
 mod categories;
+mod chargements;
 mod civils;
 mod colons;
 mod combustibles;
@@ -41,6 +42,7 @@ mod inventaire;
 mod lieux;
 mod marche;
 mod marquage;
+mod mecanicien;
 mod metiers;
 mod mobilier;
 mod monuments;
@@ -64,6 +66,7 @@ pub use batiments::{ClasseBatiment, Resistance};
 pub use bombes::{ArmeNucleaire, Balistique, Bombe, Charge, Eclats};
 pub use bruits::{SigneUnite, SonsAeronef, SonsArme, SonsBombe};
 pub use categories::{CategorieLieux, Symbole};
+pub use chargements::Chargement;
 pub use civils::Civils;
 pub use colons::{Colons, JourneeColons, ParametresColons, Refugies};
 pub use combustibles::Combustible;
@@ -85,6 +88,7 @@ pub use inventaire::{Contenance, Inventaire};
 pub use lieux::{Lieu, Renvois};
 pub use marche::Marche;
 pub use marquage::Marquage;
+pub use mecanicien::Mecanicien;
 pub use metiers::{Emploi, Metier};
 pub use mobilier::{Mobilier, RueMobilier, SignalMobilier};
 pub use monuments::Monument;
@@ -1226,6 +1230,9 @@ pub struct Unite {
     /// (paramètres dans l'objet `sante`).
     #[serde(default)]
     pub infirmier: bool,
+    /// Mécanicien, un fantassin : il hâte les réparations et les entretiens près de lui : `[unite.mecanicien]`.
+    #[serde(default)]
+    pub mecanicien: Option<Mecanicien>,
     /// Appareil respiratoire (pompier, A-06), un fantassin : la fumée d'un incendie ne l'intoxique pas.
     #[serde(default)]
     pub respirateur: bool,
@@ -1428,6 +1435,12 @@ impl Unite {
         if self.infirmier && self.vehicule.is_some() {
             erreurs.push("infirmier : seulement un fantassin".to_owned());
         }
+        if let Some(m) = &self.mecanicien {
+            m.verifier(erreurs);
+            if self.vehicule.is_some() {
+                erreurs.push("mecanicien : seulement un fantassin".to_owned());
+            }
+        }
         if let Some(i) = &self.inventaire {
             i.verifier(erreurs);
             if self.vehicule.is_some() {
@@ -1547,7 +1560,7 @@ pub struct Aeronef {
     /// Avion : il décolle et atterrit sur une piste, et ne tient pas en l'air sur place.
     #[serde(default)]
     pub voilure_fixe: Option<VoilureFixe>,
-    /// Chargements d'armement possibles (presets), le premier au départ ; aucun par défaut.
+    /// Chargements possibles (presets), le premier au départ ; aucun par défaut.
     #[serde(default)]
     pub chargements: Vec<Chargement>,
     /// Fret d'un avion de transport, comme celui d'un véhicule logistique (D-05) : des lots
@@ -1706,19 +1719,6 @@ impl VoilureFixe {
     }
 }
 
-/// Un chargement d'armement d'un aéronef (preset) : des bombes d'un seul type.
-#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct Chargement {
-    /// Identifiant, unique dans l'aéronef (clé de traduction `chargement-<id>`).
-    pub id: String,
-    /// Bombe ou missile (identifiant d'un objet `bombe`, pas balistique).
-    pub bombe: String,
-    /// Nombre.
-    #[schemars(range(min = 1, max = 64))]
-    pub nombre: u16,
-}
-
 /// Contrôle des armes de bord : leur nombre, leurs secteurs.
 fn armes_de_bord(armes: &[ArmeDeBord], erreurs: &mut Vec<String>) {
     if armes.len() > beta1_common::catalogue::MAX_ARMES_UNITE {
@@ -1771,20 +1771,7 @@ impl Aeronef {
                 erreurs.push("voilure_fixe.vitesse_roulage supérieure à vitesse_min".to_owned());
             }
         }
-        if self.chargements.len() > beta1_common::catalogue::MAX_CHARGEMENTS {
-            erreurs.push(format!("{} chargements : 8 au plus", self.chargements.len()));
-        }
-        for (k, c) in self.chargements.iter().enumerate() {
-            if !(1..=64).contains(&c.nombre) {
-                erreurs.push(format!("chargements[{k}].nombre = {} hors des bornes [1, 64]", c.nombre));
-            }
-            if !beta1_common::catalogue::identifiant_valide(&c.id) {
-                erreurs.push(format!("chargements[{k}].id « {} » : identifiant invalide", c.id));
-            }
-            if self.chargements[..k].iter().any(|x| x.id == c.id) {
-                erreurs.push(format!("chargements[{k}].id « {} » en double", c.id));
-            }
-        }
+        Chargement::verifier(&self.chargements, self.places > 0 || self.fret.is_some(), erreurs);
         if let Some(f) = &self.fret {
             f.verifier("fret", erreurs);
         }

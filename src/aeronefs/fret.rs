@@ -12,7 +12,7 @@ use beta1_common::protocol::{Consigne, Destination, Largage, PhaseVol};
 use super::avion::{Avion, DEJA_LA};
 use super::navette::{EtapeRotation, Rotation};
 use super::soute::Soute;
-use super::{Aeronef, OrdreVol, Vol};
+use super::{Aeronef, Emport, OrdreVol, Vol};
 use crate::catalogue::Catalogue;
 use crate::logistique::{Cargaison, Depots, EtapeFinie, VIDE, plateformes};
 use crate::unites::{Etape, Mobile, Unite};
@@ -52,6 +52,7 @@ pub(super) struct Porteur<'a> {
     pub a: &'a Aeronef,
     pub vol: &'a Vol,
     pub soute: &'a Soute,
+    pub emport: &'a Emport,
     pub cargaison: Option<&'a Cargaison>,
     /// Son rang parmi ceux de l'ordre.
     pub rang: u16,
@@ -66,7 +67,7 @@ pub(super) struct Depart {
 
 /// Le départ d'une mission de fret ou d'une navette de largage : se poser au dépôt, puis le reste par étapes
 /// ([`avancer`], [`super::navette::enchainer`]). `None` : il ne peut pas (type, dépôt ou ressource inconnus, soute prise par
-/// des véhicules), et garde son ordre.
+/// des véhicules, de l'eau ou du retardant), et garde son ordre.
 pub(super) fn depart(
     catalogue: &Catalogue,
     depots: &Depots,
@@ -76,7 +77,7 @@ pub(super) fn depart(
 ) -> Option<Depart> {
     let t = catalogue.aeronef(p.a.genre)?;
     let f = t.fret?;
-    if !p.soute.vehicules.is_empty() {
+    if !p.soute.vehicules.is_empty() || !p.emport.transporte(t) {
         return None;
     }
     let au_sol = |n: u32| depots.de(n).filter(|d| d.navire.is_none());
