@@ -420,6 +420,19 @@
       ]
     },
     {
+      "description": "Monument : un modèle à la place des bâtiments générés (B-02). De l'affichage : hors du hash d'état.",
+      "type": "object",
+      "properties": {
+        "monument": {
+          "$ref": "#/$defs/Monument"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "monument"
+      ]
+    },
+    {
       "description": "Mobilier ou signalisation des rues : un modèle et sa règle (G-06, C-09). De l'affichage :\nhors du hash d'état.",
       "type": "object",
       "properties": {
@@ -4728,6 +4741,14 @@
               "type": "null"
             }
           ]
+        },
+        "sacs_mortuaires": {
+          "description": "Sacs mortuaires : un par corps ramassé (A-16).",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 100.0,
+          "minimum": 0.0
         }
       },
       "additionalProperties": false,
@@ -5644,6 +5665,57 @@
         "t3p",
         "t4",
         "t2p"
+      ]
+    },
+    "Monument": {
+      "description": "Monument : un modèle fidèle à la place des bâtiments générés. L'emprise, la porte, la capacité et la barre de vie\nrestent celles de ses bâtiments.",
+      "type": "object",
+      "properties": {
+        "batiments": {
+          "description": "Bâtiments de la BD TOPO qu'il habille : on ne les dessine pas. Le premier est le principal : le monument tombe avec\nlui.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        },
+        "cap": {
+          "description": "Où regarde son devant : degrés, 0 au nord de la projection, dans le sens horaire ; au dixième.",
+          "type": "number",
+          "format": "double"
+        },
+        "loin": {
+          "description": "Il se voit jusqu'à l'horizon ; sinon, aussi loin que les autres bâtiments.",
+          "type": "boolean",
+          "default": false
+        },
+        "modele": {
+          "description": "Modèle 3D, au format des véhicules : origine au sol, +X devant, +Y à gauche.",
+          "type": "string"
+        },
+        "position": {
+          "description": "Où est l'origine du modèle : [x, y, altitude] (m).",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 3,
+          "minItems": 3
+        },
+        "zone": {
+          "description": "Zone de projection de sa position.",
+          "$ref": "#/$defs/ZoneProjection"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "modele",
+        "batiments",
+        "zone",
+        "position",
+        "cap"
       ]
     },
     "MunitionArme": {
@@ -6674,6 +6746,13 @@
           "maximum": 10.0,
           "minimum": 0.0
         },
+        "moral_en_sac": {
+          "description": "Part de cette perte, et de l'usure, qui reste à qui met les corps en sac, dans [0, 1].",
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
         "moral_perte_ami": {
           "description": "Moral perdu à la mort d'un ami à portée.",
           "type": "number",
@@ -6878,7 +6957,7 @@
           "minimum": 0.0
         },
         "risque_decontamination": {
-          "description": "Risque sanitaire en plus en manipulant les corps (hors équipes sanitaires).",
+          "description": "Risque sanitaire en plus en manipulant les corps sans sac (hors équipes sanitaires).",
           "type": "number",
           "format": "double",
           "maximum": 100.0,
@@ -7117,6 +7196,7 @@
         "moral_perte_civil",
         "moral_perte_chef",
         "moral_corps_par_heure",
+        "moral_en_sac",
         "rayon_pertes",
         "seuil_debandade",
         "sortie_debandade",
@@ -8385,6 +8465,10 @@
           "description": "Ration consommée quand la faim passe le seuil.",
           "type": "string"
         },
+        "sacs": {
+          "description": "Sacs mortuaires : un par corps ramassé.",
+          "type": "string"
+        },
         "sang": {
           "description": "Sang et produits sanguins : chirurgie (en poches).",
           "type": "string"
@@ -8406,7 +8490,8 @@
         "bois",
         "corps",
         "sang",
-        "piles"
+        "piles",
+        "sacs"
       ]
     },
     "RueMobilier": {

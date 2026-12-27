@@ -272,6 +272,7 @@ encyclopedie-ressource-eau-potable = Un soldat sans eau ne tient pas longtemps, 
 encyclopedie-ressource-materiel-medical = Les trousses de l'infirmier et les instruments de l'hôpital.
 encyclopedie-ressource-medicaments = Il en faut pour chaque blessé opéré et pour chaque malade.
 encyclopedie-ressource-corps = Les morts, zombies compris. Ils ne transmettent pas l'infection, mais ils rendent malade, pèsent sur le moral et bloquent les chantiers. Il faut les ramasser et les brûler.
+encyclopedie-ressource-sacs-mortuaires = Un par corps ramassé. Celui qui met les morts en sac n'en tombe pas malade, et le supporte mieux. Sans sac, on ramasse quand même.
 encyclopedie-ressource-gabions-hesco = Des paniers pliés, à déplier et à remplir de terre sur place.
 encyclopedie-ressource-palettes = Vides, elles servent à grouper une cargaison : une palette se charge bien plus vite que du vrac.
 encyclopedie-ressource-conteneurs-maritimes-20-pieds = Vides, ils se remplissent de palettes, que le PPLOG porte d'un bloc ; ou ils se posent au sol, en abris et en murs.

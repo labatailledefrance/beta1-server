@@ -42,7 +42,7 @@ pub(super) fn verifier(ordre: &[Mod], objets: &BTreeMap<(&'static str, String), 
 
 fn nature(place: Place) -> &'static str {
     match place {
-        Place::Vehicule => "véhicule, aéronef, navire ou arme",
+        Place::Vehicule => "véhicule, aéronef, navire, arme ou monument",
         Place::Construction => "construction, tas, mobilier ou épave",
         Place::Personnage => "personnage",
         Place::Icone => "icône",
@@ -64,6 +64,7 @@ fn cites(objet: &Objet) -> Vec<(Place, String)> {
         Objet::Construction(c) => un(Place::Construction, &c.modele),
         Objet::Ressource(r) => un(Place::Construction, &r.modele),
         Objet::Mobilier(m) => vec![(Place::Construction, m.modele.clone())],
+        Objet::Monument(m) => vec![(Place::Vehicule, m.modele.clone())],
         Objet::Epaves(e) => e.modeles.iter().map(|m| (Place::Construction, m.modele.clone())).collect(),
         Objet::Civils(c) => [&c.modele_femme, &c.modele_homme].map(|m| (Place::Personnage, m.clone())).to_vec(),
         Objet::CategorieLieux(c) => vec![(Place::Icone, format!("lieux/{}", c.icone))],

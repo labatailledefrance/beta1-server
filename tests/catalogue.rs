@@ -273,6 +273,54 @@ fn grands_ouvrages() {
     assert_ne!(sans.hash(), avec.hash(), "une charge change le hash du catalogue");
 }
 
+const MONUMENT: &str = "[monument]
+modele = \"tour-eiffel\"
+batiments = [9, 3, 1]
+zone = \"LAMB93\"
+position = [648238.0, 6862255.8, 33.5]
+cap = 315.5
+";
+
+/// Les monuments de `base` sont lus, leur bâtiment principal d'abord, et hors du hash d'état (B-02).
+#[test]
+fn monuments() {
+    let base = charger(&mods_du_depot(), &["base"]).unwrap();
+    let eiffel = base.affichage.monuments().iter().find(|m| m.id == "tour-eiffel").unwrap();
+    assert_eq!((eiffel.principal(), eiffel.batiments.len(), eiffel.loin), (Some(162_699), 4, true));
+    let d = dossier();
+    mod_valide(&d, "base", &[]);
+    let avant = charger(&d, &["base"]).unwrap();
+    ecrire(&d, "base/monuments/tour.toml", MONUMENT);
+    let avec = charger(&d, &["base"]).unwrap();
+    assert_eq!(avant.hash(), avec.hash(), "un monument ne change pas le hash du catalogue");
+    let m = &avec.affichage.monuments()[0];
+    assert_eq!((m.batiments.as_slice(), m.cap, m.loin), ([9, 1, 3].as_slice(), 3_155, false));
+    assert_eq!(m.position, [64_823_800, 686_225_580, 3_350]);
+}
+
+#[test]
+fn monuments_refuses() {
+    for (de, a, attendu) in [
+        ("[9, 3, 1]", "[]", "batiments (nombre) = 0 hors des bornes"),
+        ("[9, 3, 1]", "[9, 3, 9]", "batiments : 9 en double"),
+        ("cap = 315.5", "cap = 360.0", "cap = 360 hors des bornes"),
+        ("33.5]", "10001.0]", "position (altitude) = 10001 hors des bornes"),
+        ("tour-eiffel", "../tour", "modele « ../tour » invalide"),
+        ("tour-eiffel", "tour-effeil", "« tour-effeil » : aucun asset de ce nom"),
+    ] {
+        let d = dossier();
+        mod_valide(&d, "base", &[]);
+        assert_eq!(MONUMENT.matches(de).count(), 1, "{de}");
+        ecrire(&d, "base/monuments/tour.toml", &MONUMENT.replace(de, a));
+        refuse(&d, &["base"], attendu);
+    }
+    let d = dossier();
+    mod_valide(&d, "base", &[]);
+    ecrire(&d, "base/monuments/a.toml", MONUMENT);
+    ecrire(&d, "base/monuments/b.toml", MONUMENT);
+    refuse(&d, &["base"], "bâtiment 9 déjà dans « a »");
+}
+
 /// Règles des bâtiments (B-02, A-06) : un mod sans elles n'en a pas ; un seul objet, aux seuils croissants.
 #[test]
 fn regles_des_batiments() {
@@ -719,6 +767,7 @@ fn sante_regiments_et_reaffectation() {
         "couvertures",
         "bois",
         "batteries-et-piles",
+        "sacs-mortuaires",
     ];
     let sante = std::fs::read_to_string(base.join("sante/sante.toml")).unwrap();
     for r in ressources {
@@ -1133,7 +1182,7 @@ fn ce_qui_se_consomme_a_une_source() {
     let c = charger(&mods_du_depot(), &["base"]).unwrap();
     let trouvees = trouvees(&c);
     let s = c.sante().unwrap();
-    let soldats = [s.ration, s.medicaments, s.materiel, s.vetements, s.couvertures, s.bois, s.sang, s.piles];
+    let soldats = [s.ration, s.medicaments, s.materiel, s.vetements, s.couvertures, s.bois, s.sang, s.piles, s.sacs];
     let colons = c.colons().map(|x| x.vivres);
     let chantiers = c.constructions().iter().flat_map(|k| &k.cout).map(|x| x.0);
     let armes = c.armes().iter().flat_map(|a| &a.munitions).map(|m| m.ressource);

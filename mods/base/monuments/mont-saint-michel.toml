@@ -1,0 +1,21 @@
+#:schema ../../../schema/objet.schema.json
+# Abbaye du Mont-Saint-Michel, en haut du rocher : l'église et la Merveille (le principal), puis le châtelet, la
+# Belle-Chaise, les logis abbatiaux et les bâtiments du sud. Le village et ses remparts restent des bâtiments générés.
+# Le modèle est droit sur la projection, devant vers l'est ; son sol est celui du parvis.
+[monument]
+modele = "mont-saint-michel"
+batiments = [
+    301499771,
+    301499748,
+    301499749,
+    301499750,
+    301499752,
+    301499754,
+    301499767,
+    301499768,
+    301499769,
+]
+zone = "LAMB93"
+position = [367764.0, 6846809.0, 80.0]
+cap = 90.0
+loin = true

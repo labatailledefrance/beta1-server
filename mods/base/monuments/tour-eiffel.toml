@@ -1,0 +1,10 @@
+#:schema ../../../schema/objet.schema.json
+# Tour Eiffel (1889), Paris. Dans la BD TOPO : la base, puis un bâtiment par étage. Devant le modèle : la face du
+# Trocadéro, au nord-ouest, celle de la frise qui commence par Seguin.
+[monument]
+modele = "tour-eiffel"
+batiments = [162699, 162158, 162159, 162160]
+zone = "LAMB93"
+position = [648238.0, 6862255.8, 33.5]
+cap = 315.0
+loin = true

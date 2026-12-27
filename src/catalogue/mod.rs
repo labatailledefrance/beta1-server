@@ -574,13 +574,13 @@ fn compiler_regiments(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Regi
     objets.iter().filter_map(regiment).collect()
 }
 
-/// Chaque objet a son nom affiché ; sauf les styles, le marquage, les grands ouvrages, le mobilier et les civils, de
-/// l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; les règles (marée, bâtiments,
+/// Chaque objet a son nom affiché ; sauf les styles, le marquage, les grands ouvrages, les monuments, le mobilier et les
+/// civils, de l'affichage : leur nom entrerait dans les textes, donc dans le hash d'état ; les règles (marée, bâtiments,
 /// santé, feu, gravats, cratères, cours d'eau, épaves, marche, colons, océans, fleuves) ; et les arbres, que le jeu ne
 /// nomme pas.
 fn verifier_textes(objets: &BTreeMap<(&'static str, String), Lu>, cles: &BTreeSet<String>, erreurs: &mut Erreurs) {
     for ((genre, id), lu) in objets {
-        let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "mobilier" | "civils");
+        let affichage = matches!(*genre, "style" | "marquage" | "grand_ouvrage" | "monument" | "mobilier" | "civils");
         let regle = matches!(*genre, "surcharge_maree" | "sante" | "feu" | "gravats" | "crateres" | "emballages");
         let regle = regle
             || matches!(
@@ -675,11 +675,24 @@ fn compiler_sante(
             ("corps", &r.corps),
             ("sang", &r.sang),
             ("piles", &r.piles),
+            ("sacs", &r.sacs),
         ] {
             ids.extend(id_ressource(ressources, valeur, &format!("ressources.{nom}"), &lu.chemin, erreurs));
         }
-        if let [ration, eau, eau_douteuse, medicaments, materiel, vetements, couvertures, bois, corps, sang, piles] =
-            ids[..]
+        if let [
+            ration,
+            eau,
+            eau_douteuse,
+            medicaments,
+            materiel,
+            vetements,
+            couvertures,
+            bois,
+            corps,
+            sang,
+            piles,
+            sacs,
+        ] = ids[..]
         {
             let base = ReglesSante {
                 ration,
@@ -693,6 +706,7 @@ fn compiler_sante(
                 corps,
                 sang,
                 piles,
+                sacs,
                 ..ReglesSante::uniformes(ration, 0.0)
             };
             sante = Some(x.parametres.regles(base));
@@ -908,6 +922,7 @@ fn compiler_styles(
         bruits: apparence::bruits(objets),
         saisons: apparence::saisons(objets, erreurs),
         signes: apparence::signes(objets),
+        monuments: apparence::monuments(objets, erreurs),
     }
 }
 

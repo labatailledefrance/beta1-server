@@ -70,6 +70,8 @@ parametres_sante! {
     moral_perte_chef: [0.0, 1.0],
     /// Moral perdu par heure de manipulation des corps ; un site de traitement le multiplie.
     moral_corps_par_heure: [0.0, 10.0],
+    /// Part de cette perte, et de l'usure, qui reste à qui met les corps en sac, dans [0, 1].
+    moral_en_sac: [0.0, 1.0],
     /// Portée où la mort d'un ami se ressent (m).
     rayon_pertes: [0.0, 5000.0],
     /// Sous ce moral, la personne se débande.
@@ -198,7 +200,7 @@ parametres_sante! {
     duree_guerison: [0.0, 2592000.0],
     /// Chance de mourir par heure d'un malade sans médicaments.
     mortalite_par_heure: [0.0, 1.0],
-    /// Risque sanitaire en plus en manipulant les corps (hors équipes sanitaires).
+    /// Risque sanitaire en plus en manipulant les corps sans sac (hors équipes sanitaires).
     risque_decontamination: [0.0, 100.0],
     /// Corps ramassés par minute et par personne qui décontamine.
     debit_decontamination: [0.0, 100.0],
@@ -272,6 +274,8 @@ pub struct RessourcesSante {
     pub sang: String,
     /// Batteries et piles : optiques de nuit, drones d'un télépilote.
     pub piles: String,
+    /// Sacs mortuaires : un par corps ramassé.
+    pub sacs: String,
 }
 
 /// Règles de santé, de moral et d'usure (A-16 à A-18) : un objet `sante` au plus dans le catalogue.

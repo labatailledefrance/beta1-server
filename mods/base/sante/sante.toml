@@ -15,6 +15,7 @@ bois = "bois"
 corps = "corps"
 sang = "sang-et-produits-sanguins"
 piles = "batteries-et-piles"
+sacs = "sacs-mortuaires"
 
 [sante.parametres]
 # Besoins : une ration par jour (au seuil de 0,5 après 24 h), 2 L d'eau toutes les 8 h.
@@ -42,6 +43,8 @@ moral_perte_ami = 0.05
 moral_perte_civil = 0.01
 moral_perte_chef = 0.15
 moral_corps_par_heure = 0.06
+# Mis en sac, un corps pèse moitié moins, et ne rend pas malade.
+moral_en_sac = 0.5
 rayon_pertes = 100.0
 seuil_debandade = 0.2
 sortie_debandade = 0.4

@@ -60,6 +60,10 @@ pub struct Inventaire {
     #[serde(default)]
     #[schemars(range(min = 0.0, max = 100.0))]
     pub piles: f64,
+    /// Sacs mortuaires : un par corps ramassé (A-16).
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 100.0))]
+    pub sacs_mortuaires: f64,
 }
 
 impl Inventaire {
@@ -74,11 +78,14 @@ impl Inventaire {
             ("medicaments", self.medicaments),
             ("materiel_medical", self.materiel_medical),
             ("piles", self.piles),
+            ("sacs_mortuaires", self.sacs_mortuaires),
         ] {
             borne(&format!("inventaire.{nom}"), v, 0.0, 100.0, erreurs);
         }
-        if self.rations.fract() != 0.0 {
-            erreurs.push(format!("inventaire.rations = {} : un nombre entier", self.rations));
+        for (nom, v) in [("rations", self.rations), ("sacs_mortuaires", self.sacs_mortuaires)] {
+            if v.fract() != 0.0 {
+                erreurs.push(format!("inventaire.{nom} = {v} : un nombre entier"));
+            }
         }
     }
 
@@ -93,6 +100,7 @@ impl Inventaire {
                 medicaments: self.medicaments as f32,
                 materiel: self.materiel_medical as f32,
                 piles: self.piles as f32,
+                sacs: self.sacs_mortuaires as f32,
             },
         }
     }
