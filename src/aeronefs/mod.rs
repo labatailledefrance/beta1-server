@@ -1079,18 +1079,15 @@ fn decider(
         ),
         Without<Avion>,
     >,
-    (scenario, depots): (Res<ScenarioEnCours>, Depots),
+    depots: Depots,
     (horloge, meteo): (Res<Horloge>, Res<Meteo>),
     (navires, constructions): (Query<(&Navire, &Nage)>, Query<&Construction>),
     mut activer: MessageWriter<ActiverTile>,
 ) {
     let ciel = Ciel::new(tick.0, &horloge, &meteo);
     let ponts = ponts(&catalogue, navires.iter());
-    let mut depots = repli::Depots {
-        liste: depots.ouverts().collect(),
-        du_scenario: scenario.0.as_ref().map_or(0, |s| s.depots.len() as u32),
-    };
-    depots.liste.sort_unstable_by_key(|d| d.numero);
+    let mut depots = repli::Depots(depots.ouverts().collect());
+    depots.0.sort_unstable_by_key(|d| d.numero);
     let mut liste: Vec<_> = aeronefs.iter_mut().collect();
     liste.retain_mut(|(_, v, _, o, p, _)| !pont::retenir(v, o, p, &ponts));
     liste.sort_unstable_by_key(|(a, ..)| a.numero);

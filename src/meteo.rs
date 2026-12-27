@@ -266,7 +266,11 @@ mod tests {
         ecrire(&encoder(&run(HEURE_FIXE + 1)));
         assert_eq!(arrivees.recv_timeout(long).unwrap().run, HEURE_FIXE + 1);
         drop(arrivees);
-        ecrire(&encoder(&run(HEURE_FIXE + 2)));
+        // Une écriture trop proche de la précédente a la même date, au grain de l'horloge du noyau : on réécrit.
+        while !fil.is_finished() {
+            ecrire(&encoder(&run(HEURE_FIXE + 2)));
+            std::thread::sleep(court);
+        }
         fil.join().unwrap();
         std::fs::remove_dir_all(&d).unwrap();
     }

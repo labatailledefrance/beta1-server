@@ -121,6 +121,8 @@ pub(super) fn arroser(tick: Res<Tick>, mut arrosages: MessageReader<Arrosage>, m
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::incendies::evenement;
+    use beta1_common::geo::TileId;
 
     #[test]
     fn eau_et_retardant() {
@@ -132,5 +134,27 @@ mod tests {
         assert_eq!((m.plages(true), m.plages(false)), (Plages(vec![(7, 8)]), Plages(vec![(8, 9)])));
         assert!(!m.secher(199) && m.secher(200));
         assert_eq!(m.seche(7, 200), Some(300));
+    }
+
+    /// Le feu qui arrive sur une case mouillée attend qu'elle sèche ; il n'y prend alors que si une voisine brûle encore, y
+    /// compris de l'autre côté d'un bord de tile.
+    #[test]
+    fn le_feu_attend_que_la_case_seche() {
+        let t = TileId { ix: 10, iy: 20 };
+        let mut x = Incendies::default();
+        let (ti, voisin) = (x.indice(t), x.indice(TileId { ix: 9, iy: 20 }));
+        let e = evenement(false, ti, 0);
+        assert!(!x.retenir(5, e), "sèche : elle prend, même sans voisine en feu");
+
+        x.tuiles[ti as usize].mouillees.mouiller(0, 100, false);
+        assert!(x.retenir(5, e));
+        assert_eq!((x.agenda.prendre(99), x.agenda.prendre(100)), (vec![], vec![e | REPORTEE]));
+        assert!(!x.retenir(5, evenement(true, ti, 0)), "l'eau n'empêche pas de s'éteindre");
+
+        assert!(x.retenir(100, e | REPORTEE), "plus rien ne brûle autour");
+        x.tuiles[voisin as usize].allumer(499, 50);
+        assert!(!x.retenir(100, e | REPORTEE));
+        x.tuiles[voisin as usize].eteindre(499, 99);
+        assert!(x.retenir(100, e | REPORTEE));
     }
 }
