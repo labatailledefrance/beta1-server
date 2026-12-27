@@ -628,7 +628,7 @@
           "$ref": "#/$defs/Cellule"
         },
         "chargements": {
-          "description": "Chargements d'armement possibles (presets), le premier au départ ; aucun par défaut.",
+          "description": "Chargements possibles (presets), le premier au départ ; aucun par défaut.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Chargement"
@@ -2124,30 +2124,33 @@
       ]
     },
     "Chargement": {
-      "description": "Un chargement d'armement d'un aéronef (preset) : des bombes d'un seul type.",
+      "description": "Un chargement d'un aéronef (preset) : des bombes d'un seul type. Sans bombe, la soute est aux passagers et au fret :\nun aéronef qui a un tel chargement ne transporte qu'avec lui.",
       "type": "object",
       "properties": {
         "bombe": {
-          "description": "Bombe ou missile (identifiant d'un objet `bombe`, pas balistique).",
-          "type": "string"
+          "description": "Bombe ou missile (identifiant d'un objet `bombe`, pas balistique) ; absente : rien, il transporte.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         },
         "id": {
           "description": "Identifiant, unique dans l'aéronef (clé de traduction `chargement-<id>`).",
           "type": "string"
         },
         "nombre": {
-          "description": "Nombre.",
+          "description": "Nombre de bombes ; 0 (par défaut) sans bombe.",
           "type": "integer",
           "format": "uint16",
+          "default": 0,
           "maximum": 64,
-          "minimum": 1
+          "minimum": 0
         }
       },
       "additionalProperties": false,
       "required": [
-        "id",
-        "bombe",
-        "nombre"
+        "id"
       ]
     },
     "ChuteArbre": {
@@ -5413,6 +5416,39 @@
         "passage",
         "amont",
         "ouvrages"
+      ]
+    },
+    "Mecanicien": {
+      "description": "Mécanicien, un fantassin : sans ordre et à l'arrêt près d'un véhicule ou d'un aéronef qu'on répare ou qu'on entretient,\nil fait avancer le travail plus vite. Sans mécanicien, le travail se fait à la vitesse 1.",
+      "type": "object",
+      "properties": {
+        "equipe": {
+          "description": "Combien ils sont au plus sur un même engin ; `gain` × `equipe` : 4 au plus.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 1
+        },
+        "gain": {
+          "description": "Ce qu'il ajoute à la vitesse du travail.",
+          "type": "number",
+          "format": "double",
+          "maximum": 4.0,
+          "minimum": 0.01
+        },
+        "portee": {
+          "description": "Distance où il travaille (m).",
+          "type": "number",
+          "format": "double",
+          "maximum": 200.0,
+          "minimum": 1.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "portee",
+        "gain",
+        "equipe"
       ]
     },
     "Metier": {
@@ -9719,6 +9755,17 @@
         "itineraire": {
           "description": "Classe d'itinéraire sur le réseau routier (identifiant d'un objet `itineraire`).",
           "type": "string"
+        },
+        "mecanicien": {
+          "description": "Mécanicien, un fantassin : il hâte les réparations et les entretiens près de lui : `[unite.mecanicien]`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Mecanicien"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "modele": {
           "description": "Modèle 3D (nom dans `modeles/vehicules.p24v` de beta1-assets) : de l'affichage,\nhors du hash d'état.",

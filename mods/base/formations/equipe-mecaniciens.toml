@@ -1,0 +1,11 @@
+#:schema ../../../schema/objet.schema.json
+# Équipe de mécaniciens (D-01) : le groupe de maintenance sans son camion, tel qu'il sort d'un camp d'entraînement (G-06).
+[formation]
+echelon = "equipe"
+membres = ["mecanicien", "mecanicien", "mecanicien", "mecanicien"]
+
+# Trois jours : le métier s'apprend sur du matériel militaire, même à qui savait réparer des voitures (G-06, A-18).
+# Hypothèse, à régler en tests de jeu (D-06).
+[formation.instruction]
+duree = 72.0
+depuis = ["fusilier", "milicien", "ouvrier"]

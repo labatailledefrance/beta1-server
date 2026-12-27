@@ -28,6 +28,7 @@ use crate::incendies::{Incendies, objets};
 use crate::lieux::Tenue;
 use crate::logistique::travail::{self, BarreDeVie};
 use crate::logistique::{Demande, Demandeur, Livraison};
+use crate::mecaniciens::Mecaniciens;
 
 /// État de la cellule d'un aéronef.
 #[derive(Component, Debug, Clone, Default, PartialEq)]
@@ -141,7 +142,7 @@ pub(super) fn abattre(
 /// Une fois par seconde, ce qu'il faut de pièces à ceux qu'on répare : posés dans une base tenue ou sur un pont (phase
 /// Logistique).
 pub(super) fn demander_pieces(
-    (tick, catalogue, tenue): (Res<Tick>, Res<Catalogue>, Tenue),
+    (tick, catalogue, tenue, mecaniciens): (Res<Tick>, Res<Catalogue>, Tenue, Res<Mecaniciens>),
     mut aeronefs: Query<(&Aeronef, &Vol, &SurPont, &mut Cellule)>,
     mut demandes: MessageWriter<Demande>,
 ) {
@@ -158,7 +159,7 @@ pub(super) fn demander_pieces(
             }
             continue;
         }
-        for (ressource, quantite) in cellule.0.manque(&catalogue, &t.reparation) {
+        for (ressource, quantite) in cellule.0.manque(&catalogue, &t.reparation, mecaniciens.allures.de(a.numero)) {
             let demandeur = Demandeur::Unite(a.numero);
             demandes.write(Demande { demandeur, pos: v.pos, ressource, secours: None, quantite, portee: 0.0 });
         }
@@ -167,14 +168,14 @@ pub(super) fn demander_pieces(
 
 /// Pose les pièces livrées : la barre de vie remonte de ce qu'elles permettent (phase Logistique, après le service).
 pub(super) fn reparer(
-    (tick, catalogue): (Res<Tick>, Res<Catalogue>),
+    (tick, catalogue, mecaniciens): (Res<Tick>, Res<Catalogue>, Res<Mecaniciens>),
     mut livraisons: MessageReader<Livraison>,
     mut aeronefs: Query<(&Aeronef, &mut Cellule)>,
 ) {
-    let touches = aeronefs
-        .iter_mut()
-        .filter(|(_, c)| c.0.en_reparation())
-        .filter_map(|(x, c)| Some((x.numero, &catalogue.aeronef(x.genre)?.reparation, &mut c.into_inner().0)));
+    let touches = aeronefs.iter_mut().filter(|(_, c)| c.0.en_reparation()).filter_map(|(x, c)| {
+        let r = &catalogue.aeronef(x.genre)?.reparation;
+        Some((x.numero, r, mecaniciens.allures.de(x.numero), &mut c.into_inner().0))
+    });
     travail::reparer(&tick, &mut livraisons, touches);
 }
 

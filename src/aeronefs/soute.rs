@@ -1,6 +1,7 @@
 //! Soute d'un aéronef posé : qui y monte et qui en descend, à pied ou en véhicule (SYSTEMES, véhicules).
 //!
-//! À pied, on monte au plus près de l'appareil, dans la limite des places. Un avion de transport qui a une soute à
+//! À pied, on monte au plus près de l'appareil, dans la limite des places ; un bombardier d'eau n'en a que soute vide
+//! ([`Emport::transporte`]). Un avion de transport qui a une soute à
 //! **véhicules** (`soute` au catalogue) les prend par la rampe, l'un derrière l'autre, avec ceux qu'ils portent, tant que
 //! leur masse et leur gabarit y tiennent ; le plancher qu'ils prennent, les passagers à pied ne l'ont plus. Il porte des
 //! véhicules ou du fret, pas les deux. Un hélicoptère qui a une **élingue** en accroche un seul sous lui, et l'un des
@@ -21,7 +22,7 @@ use super::heliportage::Heliportage;
 use super::navette::NavetteLargage;
 use super::pont::SurPont;
 use super::treuil::{self, Treuillage};
-use super::{Aeronef, Debarque, DemandeEmbarquement, Embarque, OrdreVol, PORTEE_EMBARQUEMENT, Vol};
+use super::{Aeronef, Debarque, DemandeEmbarquement, Embarque, Emport, OrdreVol, PORTEE_EMBARQUEMENT, Vol};
 use crate::app::Tick;
 use crate::catalogue::{Catalogue, TypeAeronef};
 use crate::logistique::{Cargaison, VIDE};
@@ -96,7 +97,7 @@ pub(super) fn embarquer(
         Option<&Cargaison>,
         &MissionFret,
         &NavetteLargage,
-        (&mut Treuillage, &Heliportage),
+        (&mut Treuillage, &Heliportage, &Emport),
     )>,
     mut embarques: MessageWriter<Embarque>,
 ) {
@@ -114,7 +115,7 @@ pub(super) fn embarquer(
     let index: BTreeMap<u32, usize> = liste.iter().enumerate().map(|(k, (a, ..))| (a.numero, k)).collect();
     for d in demandes {
         let (Some(&k), Some(&genre)) = (index.get(&d.vehicule), genres.get(&d.unite)) else { continue };
-        let (a, vol, soute, cargaison, mission, navette, (travail, heliportage)) = &mut liste[k];
+        let (a, vol, soute, cargaison, mission, navette, (travail, heliportage, emport)) = &mut liste[k];
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
         let vehicule = catalogue.est_vehicule(genre);
         // Un véhicule, de sa place dans la file derrière la rampe.
@@ -129,6 +130,7 @@ pub(super) fn embarquer(
         if vol.pos.distance(d.pos) > portee
             || soute.tous().any(|n| n == d.unite)
             || !soute.accueille(&catalogue, t, genre)
+            || !emport.transporte(t)
             || vehicule && (!pose || occupe() || attele(d.unite))
         {
             continue;

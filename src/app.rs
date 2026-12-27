@@ -628,7 +628,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
             NaviresPlugin,
             crate::trains::TrainsPlugin,
         ),
-        VehiculesPlugin,
+        (VehiculesPlugin, crate::mecaniciens::MecaniciensPlugin),
         LogistiquePlugin,
         DeterminismePlugin,
         (MeteoPlugin, crate::lumieres::LumieresPlugin),

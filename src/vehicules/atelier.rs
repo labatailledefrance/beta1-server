@@ -8,7 +8,7 @@
 //! Chaque seconde, un véhicule à un poste demande ce que la seconde coûte de pièces, au prorata de la
 //! réparation de son type ([`beta1_common::catalogue::Reparation`]), à un dépôt ou à un véhicule logistique à
 //! portée de l'atelier ; sa barre de vie remonte d'autant qu'il en reçoit ([`Pieces`]). Sans pièces,
-//! il attend. Une épave ne se répare pas.
+//! il attend. Une épave ne se répare pas. Des mécaniciens à côté hâtent le travail ([`crate::mecaniciens`]).
 
 use std::collections::BTreeMap;
 
@@ -24,6 +24,7 @@ use crate::constructions::Construction;
 use crate::lieux::Tenue;
 use crate::logistique::travail::{Pieces, a_faire, points_rendus};
 use crate::logistique::{Demande, Demandeur, Livraison, livrees};
+use crate::mecaniciens::Mecaniciens;
 use crate::unites::{Mobile, Unite};
 
 /// Ce que dure une période (s).
@@ -121,7 +122,7 @@ fn sites<'a>(
 
 /// Répartit les véhicules endommagés entre les postes, une fois par seconde, et demande leurs pièces.
 pub(super) fn demander_pieces(
-    (tick, catalogue, avaries): (Res<Tick>, Res<Catalogue>, Res<Avaries>),
+    (tick, catalogue, avaries, mecaniciens): (Res<Tick>, Res<Catalogue>, Res<Avaries>, Res<Mecaniciens>),
     (constructions, tenue): (Query<&Construction>, Tenue),
     vehicules: Query<(&Unite, &Mobile), With<Carburant>>,
     mut reparations: ResMut<Reparations>,
@@ -154,7 +155,8 @@ pub(super) fn demander_pieces(
         site.postes -= 1;
         let neuf = AuPoste { pieces: Pieces::neuves(r), ..default() };
         let poste = AuPoste { atelier: site.siege, ..avant.cloned().unwrap_or(neuf) };
-        let part = a_faire(r, SECONDE, avaries.perte(u.numero), poste.fraction);
+        let secondes = SECONDE * mecaniciens.allures.de(u.numero);
+        let part = a_faire(r, secondes, avaries.perte(u.numero), poste.fraction);
         for (ressource, quantite) in poste.pieces.manque(&catalogue, r, part) {
             let (demandeur, pos, portee) = (Demandeur::Unite(u.numero), site.pos, site.portee);
             demandes.write(Demande { demandeur, pos, ressource, secours: None, quantite, portee });
@@ -168,7 +170,7 @@ pub(super) fn demander_pieces(
 
 /// Monte les pièces livrées : la barre de vie remonte de ce qu'elles permettent.
 pub(super) fn reparer(
-    (tick, catalogue): (Res<Tick>, Res<Catalogue>),
+    (tick, catalogue, mecaniciens): (Res<Tick>, Res<Catalogue>, Res<Mecaniciens>),
     mut livraisons: MessageReader<Livraison>,
     vehicules: Query<&Unite, With<Carburant>>,
     mut reparations: ResMut<Reparations>,
@@ -187,7 +189,8 @@ pub(super) fn reparer(
         let perte = avaries.perte(u.numero);
         let Some(p) = reparations.0.get_mut(&u.numero) else { continue };
         p.pieces.recevoir(r, |x| recues.get(&(u.numero, x)).copied().unwrap_or(0.0));
-        let faite = p.pieces.monter(r, a_faire(r, SECONDE, perte, p.fraction));
+        let secondes = SECONDE * mecaniciens.allures.de(u.numero);
+        let faite = p.pieces.monter(r, a_faire(r, secondes, perte, p.fraction));
         let entiers = points_rendus(faite, perte, &mut p.fraction);
         p.rendus += u16::from(entiers);
         if entiers == perte {

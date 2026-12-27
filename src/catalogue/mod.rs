@@ -767,6 +767,7 @@ fn compiler_unites(
                     // Résolue une fois tous les types compilés (elle peut viser un type d'après).
                     reaffectation: None,
                     infirmier: u.infirmier,
+                    mecanicien: u.mecanicien.map(objets::Mecanicien::compiler),
                     respirateur: u.respirateur,
                     guidage: u.guidage as f32,
                     commandement: u.commandement as f32,

@@ -4,6 +4,10 @@
 //! dit ce qui s'en fait. Sans pièces, il attend.
 //!
 //! La [`BarreDeVie`] d'un navire ou d'un aéronef remonte ainsi, là où leur domaine dit qu'on les répare.
+//!
+//! Tout se fait seul à la vitesse 1 ; des mécaniciens présents la montent ([`Allures`], [`crate::mecaniciens`]).
+
+use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
@@ -19,6 +23,17 @@ const PLEINE: f32 = u8::MAX as f32;
 const PRESQUE: f32 = 0.05;
 /// Ce que dure un pas du travail (s).
 const PAS: f32 = 1.0;
+
+/// Vitesse du travail sur les engins où des mécaniciens sont à l'œuvre, par numéro.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Allures(pub BTreeMap<u32, f32>);
+
+impl Allures {
+    /// Celle du travail sur l'engin `numero` : 1 sans mécanicien.
+    pub fn de(&self, numero: u32) -> f32 {
+        self.0.get(&numero).copied().unwrap_or(1.0)
+    }
+}
 
 /// Pièces reçues et pas encore montées, dans l'ordre du coût du travail.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -133,18 +148,19 @@ impl BarreDeVie {
         self.travaux = None;
     }
 
-    /// Ce qu'il faut de pièces à la réparation `r` pour la seconde qui vient ; elle commence, si ce n'est fait.
-    pub fn manque(&mut self, catalogue: &Catalogue, r: &Reparation) -> Vec<(IdRessource, f32)> {
-        let part = a_faire(r, PAS, self.perte, self.fraction);
+    /// Ce qu'il faut de pièces à la réparation `r`, qui va à la vitesse `allure`, pour la seconde qui vient ; elle commence,
+    /// si ce n'est fait.
+    pub fn manque(&mut self, catalogue: &Catalogue, r: &Reparation, allure: f32) -> Vec<(IdRessource, f32)> {
+        let part = a_faire(r, PAS * allure, self.perte, self.fraction);
         self.travaux.get_or_insert_with(|| Pieces::neuves(r)).manque(catalogue, r, part)
     }
 
-    /// Pose ce que `livre` donne de chaque ressource de la réparation `r` : la barre remonte de ce qu'elles permettent.
-    /// `true` : c'est fini.
-    pub fn poser(&mut self, r: &Reparation, livre: impl Fn(IdRessource) -> f32) -> bool {
+    /// Pose ce que `livre` donne de chaque ressource de la réparation `r`, qui va à la vitesse `allure` : la barre remonte de
+    /// ce qu'elles permettent. `true` : c'est fini.
+    pub fn poser(&mut self, r: &Reparation, allure: f32, livre: impl Fn(IdRessource) -> f32) -> bool {
         let Some(pieces) = &mut self.travaux else { return false };
         pieces.recevoir(r, livre);
-        let faite = pieces.monter(r, a_faire(r, PAS, self.perte, self.fraction));
+        let faite = pieces.monter(r, a_faire(r, PAS * allure, self.perte, self.fraction));
         self.perte -= points_rendus(faite, self.perte, &mut self.fraction);
         let fini = self.perte == 0;
         if fini {
@@ -155,24 +171,24 @@ impl BarreDeVie {
 }
 
 /// Une fois par seconde, pose les pièces livrées à ce qui est en réparation : son numéro, ce que coûte sa réparation, sa
-/// barre de vie, qui remonte de ce qu'elles permettent.
+/// vitesse, sa barre de vie, qui remonte de ce qu'elles permettent.
 pub fn reparer<'a>(
     tick: &Tick,
     livraisons: &mut MessageReader<Livraison>,
-    touches: impl Iterator<Item = (u32, &'a Reparation, &'a mut BarreDeVie)>,
+    touches: impl Iterator<Item = (u32, &'a Reparation, f32, &'a mut BarreDeVie)>,
 ) {
     if !tick.0.is_multiple_of(secondes(1)) {
         return livraisons.clear();
     }
     let recues = livrees(livraisons.read());
-    for (numero, r, barre) in touches {
-        if barre.poser(r, |x| recues.get(&(numero, x)).copied().unwrap_or(0.0)) {
+    for (numero, r, allure, barre) in touches {
+        if barre.poser(r, allure, |x| recues.get(&(numero, x)).copied().unwrap_or(0.0)) {
             info!(numero, "réparé");
         }
     }
 }
 
-crate::etat::format::sauver_newtype!(Pieces);
+crate::etat::format::sauver_newtype!(Allures, Pieces);
 crate::etat::format::sauver_struct!(BarreDeVie { perte, fraction, travaux });
 
 #[cfg(test)]
@@ -222,5 +238,11 @@ mod tests {
         // Les 174/255 des cent secondes du travail entier.
         assert_eq!(secondes, 69);
         assert!(fraction < 1e-3, "{fraction}");
+        // Deux fois plus vite avec une équipe.
+        let (mut barre, mut secondes) = (BarreDeVie { perte: 174, travaux: Some(Pieces::neuves(&r)), ..default() }, 0);
+        while !barre.poser(&r, 2.0, |_| 0.0) && secondes < 1000 {
+            secondes += 1;
+        }
+        assert_eq!((secondes + 1, barre), (35, BarreDeVie::default()));
     }
 }

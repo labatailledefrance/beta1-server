@@ -167,6 +167,10 @@ pub(super) fn poser(
             erreurs.ajouter(chemin, m);
             continue;
         };
+        if !cargaison.is_empty() && !t.transporte(chargement) {
+            erreurs.ajouter(chemin, format!("{champ} : « {} » ne porte du fret que soute vide", a.genre));
+            continue;
+        }
         // Sur un pont : un navire nommé, qui en a un, et qui accueille les avions s'il en est un (embarqué).
         let pont = a.pont.as_ref().map(|nom| (nom, porteur(nom, noms)));
         let accueille = |p: u16| {
@@ -205,14 +209,20 @@ fn compiler_chargements(
 ) -> Option<Vec<Chargement>> {
     let mut compiles = Vec::with_capacity(chargements.len());
     for (k, c) in chargements.iter().enumerate() {
-        match bombes.binary_search_by(|b| b.id.as_str().cmp(&c.bombe)) {
+        let Some(bombe) = &c.bombe else {
+            compiles.push(Chargement { id: c.id.clone(), bombe: None, nombre: 0 });
+            continue;
+        };
+        match bombes.binary_search_by(|b| b.id.as_str().cmp(bombe)) {
             Ok(i) if bombes[i].nucleaire.as_ref().is_some_and(|n| n.balistique.is_some()) => erreurs.ajouter(
                 chemin,
-                format!("chargements[{k}].bombe « {} » : un missile balistique ne part pas d'un avion", c.bombe),
+                format!("chargements[{k}].bombe « {bombe} » : un missile balistique ne part pas d'un avion"),
             ),
-            Ok(i) => compiles.push(Chargement { id: c.id.clone(), bombe: IdBombe(i as u16), nombre: c.nombre }),
+            Ok(i) => {
+                compiles.push(Chargement { id: c.id.clone(), bombe: Some(IdBombe(i as u16)), nombre: c.nombre });
+            }
             Err(_) => {
-                erreurs.ajouter(chemin, format!("chargements[{k}].bombe « {} » : aucune bombe de ce nom", c.bombe));
+                erreurs.ajouter(chemin, format!("chargements[{k}].bombe « {bombe} » : aucune bombe de ce nom"));
             }
         }
     }

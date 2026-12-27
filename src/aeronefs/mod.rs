@@ -83,7 +83,7 @@ use crate::catalogue::{AeronefInitial, Catalogue, Gabarit, IdAeronef, TypeAerone
 use crate::commandement::constitues::Appartenance;
 use crate::constructions::{Construction, ConstructionsEnAttente};
 use crate::etat::Inscrire;
-use crate::logistique::{Cargaison, Demande, Demandeur, Depots, Livraison, Rendu, Repris, Service};
+use crate::logistique::{Cargaison, Demande, Demandeur, Depots, Livraison, Rendu, Repris, Service, VIDE};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navires::{Nage, Navire};
 use crate::rembarquement::AppelsDesEngins;
@@ -195,6 +195,20 @@ impl Emport {
     fn plein(t: &TypeAeronef, chargement: u8) -> Emport {
         let nombre = t.emport(chargement).map_or(0, |(_, n)| n);
         Emport { nombre, reste: 0.0, chargement, voulu: chargement }
+    }
+
+    /// Il prend des passagers et du fret ([`TypeAeronef::transporte`]) : pas quand il va prendre un autre chargement.
+    pub fn transporte(&self, t: &TypeAeronef) -> bool {
+        t.transporte(self.chargement) && t.transporte(self.voulu)
+    }
+
+    /// Le joueur choisit le chargement `voulu`, pris posé ([`changer_chargement`]). La soute d'un aéronef chargé (`plein`),
+    /// ou qui va l'être, reste au transport.
+    fn choisir(&mut self, t: &TypeAeronef, voulu: u8, plein: bool) {
+        let existe = usize::from(voulu) < t.chargements.len();
+        if existe && (!plein || t.transporte(voulu)) {
+            self.voulu = voulu;
+        }
     }
 
     /// Reçoit `q` unités de sa munition, à `unite` par largage et `max` largages au plus.
@@ -730,20 +744,20 @@ fn appliquer_ordres(
                 &mut liste[k];
             // Armement : le chargement choisi, pris posé (le reste de l'ordre en cours demeure).
             if let Consigne::Armer { chargement } = o.consigne {
-                let existe = catalogue.aeronef(a.genre).is_some_and(|t| usize::from(chargement) < t.chargements.len());
-                if existe && emport.voulu != chargement {
-                    emport.voulu = chargement;
+                let fret = cargaison.is_some_and(|c| c.lots.iter().any(|(_, q)| *q > VIDE));
+                if let Some(t) = catalogue.aeronef(a.genre).filter(|_| emport.voulu != chargement) {
+                    emport.choisir(t, chargement, soute.nombre() > 0 || fret || mission.0.is_some());
                 }
                 continue;
             }
-            let bombardier = catalogue.aeronef(a.genre).is_some_and(|t| !t.chargements.is_empty());
+            let bombardier = catalogue.aeronef(a.genre).is_some_and(|t| t.emport(emport.chargement).is_some());
             // Une arme nucléaire ne part que sur un vote acquis ([`autoriser_frappes`]).
             let nucleaire = porte_du_nucleaire(&catalogue, a, emport);
             // Largage : un avion qui en est capable, du fret ou de ses passagers.
             let largue = |quoi| catalogue.aeronef(a.genre).is_some_and(|t| axe::largue(t, quoi));
             // Fret (avion de transport) : une mission, ou une navette, qui avancent ensuite par étapes.
             if let Consigne::Charger { .. } | Consigne::NavetteLargage { .. } = o.consigne {
-                let porteur = fret::Porteur { a, vol, soute, cargaison: *cargaison, rang: rang as u16 };
+                let porteur = fret::Porteur { a, vol, soute, emport, cargaison: *cargaison, rang: rang as u16 };
                 if let Some(d) = fret::depart(&catalogue, &depots, &porteur, &o.consigne, tick.0) {
                     (mission.0, navette.0, heliportage.0, passages.0) = (d.mission, d.navette, None, None);
                     **ordre = d.ordre;
@@ -1344,7 +1358,7 @@ fn demander_bombes(
 
 /// Changement de chargement (ordre `Armer`), une fois par seconde, posé : sans bombe à bord, il
 /// prend le chargement choisi ; sinon il rend les siennes au dépôt à portée ([`Rendu`]), qui les
-/// reprend s'il y en a un ([`recevoir_plein`]).
+/// reprend s'il y en a un ([`recevoir_plein`]). L'eau se vide sur place.
 fn changer_chargement(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
@@ -1368,6 +1382,10 @@ fn changer_chargement(
             continue;
         };
         let Some(tb) = catalogue.bombe(b) else { continue };
+        if tb.eau.is_some_and(|x| !x.extinction.retardant) {
+            (e.nombre, e.reste) = (0, 0.0);
+            continue;
+        }
         let quantite = e.quantite(tb.quantite());
         rendus.write(Rendu { demandeur: a.numero, pos: v.pos, ressource: tb.munition, quantite });
     }

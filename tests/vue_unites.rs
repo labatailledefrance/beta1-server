@@ -11,7 +11,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Attelage, Consigne, U_EN_MARCHE, U_MORDUE, U_TIRE};
+use beta1_common::protocol::{Attelage, Consigne, Tache, U_EN_MARCHE, U_MORDUE, U_TIRE};
 use beta1_server::app::{self, Monde, Tick};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::reseau::etat::{PERIODE_ETAT, VueUnites, vue_complete};
@@ -28,8 +28,29 @@ use beta1_server::zombies::{Zombie, Zombies};
 const T: TileId = TileId { ix: 146, iy: 6837 };
 const NORD: TileId = TileId { ix: 146, iy: 6838 };
 
-/// Mod `base` et un scénario d'essai : un VBCI et quatre fusiliers, un Leclerc à 100 m, sans zombie.
-fn catalogue() -> Catalogue {
+/// Un atelier au nord du Leclerc, un dépôt de pièces et un mécanicien.
+const ATELIER: &str = r#"
+[[scenario.constructions]]
+type = "atelier-maintenance"
+zone = "LAMB93"
+x = 146600.0
+y = 6837630.0
+[[scenario.depots]]
+zone = "LAMB93"
+x = 146640.0
+y = 6837630.0
+rayon = 10.0
+stocks = { "pieces-detachees" = 1000.0, "lubrifiants-et-liquides-techniques" = 100.0 }
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146610.0
+y = 6837600.0
+rayon_degage = 0.0
+membres = ["mecanicien"]
+"#;
+
+/// Mod `base` et un scénario d'essai : un VBCI et quatre fusiliers, un Leclerc à 100 m, sans zombie ; `plus` au scénario.
+fn catalogue(plus: &str) -> Catalogue {
     let d = commun::dossier();
     std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
     std::fs::create_dir_all(d.join("essai-vue/scenarios")).unwrap();
@@ -54,13 +75,18 @@ y = 6837600.0
 rayon_degage = 0.0
 membres = ["leclerc"]
 "#;
-    std::fs::write(d.join("essai-vue/scenarios/officiel.toml"), scenario).unwrap();
+    std::fs::write(d.join("essai-vue/scenarios/officiel.toml"), format!("{scenario}{plus}")).unwrap();
     catalogue::charger(&d, &["base".to_owned(), "essai-vue".to_owned()]).unwrap()
 }
 
 /// Monde avec le plugin réseau (sans écoute), après 40 ticks.
 fn monde() -> App {
-    let m = Monde::new(catalogue(), Some(commun::ouvrir(&[&[T, NORD]])), "officiel").unwrap();
+    monde_avec("")
+}
+
+/// Le même, `plus` ajouté au scénario.
+fn monde_avec(plus: &str) -> App {
+    let m = Monde::new(catalogue(plus), Some(commun::ouvrir(&[&[T, NORD]])), "officiel").unwrap();
     let shared = Arc::new(Shared::new(
         m.camera(),
         m.depart(),
@@ -222,4 +248,25 @@ fn la_vue_par_differences_est_la_vue_complete() {
     assert!(b.drapeaux & U_TIRE != 0, "ils ont tiré");
     assert!(a.world().resource::<FeuxChanges>().0 > 0, "un coup marque le feu changé");
     assert!(debout < 2, "un fusilier au moins est tombé");
+}
+
+/// Rien de lui ne change quand il se met au travail, ni quand il le quitte : la vue le montre quand même.
+#[test]
+fn un_mecanicien_se_voit_au_travail() {
+    let mut a = monde_avec(ATELIER);
+    let mut cache = Cache::default();
+    let (char, ..) = unites(&mut a, "leclerc")[0];
+    let (mecanicien, ..) = unites(&mut a, "mecanicien")[0];
+    let tache = |a: &App| {
+        let v = a.world().resource::<VueUnites>();
+        v.unites().iter().find(|u| u.numero == mecanicien).unwrap().tache
+    };
+    avancer_en_comparant(&mut a, &mut cache, 40);
+    assert_eq!(tache(&a), Tache::Tenir);
+    a.world_mut().resource_mut::<Avaries>().0.insert(char, 40);
+    avancer_en_comparant(&mut a, &mut cache, 60);
+    assert_eq!(tache(&a), Tache::Reparer);
+    a.world_mut().resource_mut::<Avaries>().0.remove(&char);
+    avancer_en_comparant(&mut a, &mut cache, 60);
+    assert_eq!(tache(&a), Tache::Tenir);
 }

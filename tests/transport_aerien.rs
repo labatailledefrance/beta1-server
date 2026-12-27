@@ -1,6 +1,7 @@
 //! Transport aérien (D-05) : un A400M prend un véhicule et son équipage de passagers par la rampe, et les rend de même ;
 //! ni fret avec, ni véhicule de trop ; ses passagers sautent le long d'un axe, en plusieurs passages s'il est court ; un
-//! ravitailleur fait en vol le plein d'un Rafale ; à sec, le pilote s'éjecte et se retrouve au sol, à récupérer. Même hash à 1 et 16 threads.
+//! bombardier d'eau ne transporte que soute vide ; un ravitailleur fait en vol le plein d'un Rafale ; à sec, le pilote
+//! s'éjecte et se retrouve au sol, à récupérer. Même hash à 1 et 16 threads.
 
 mod commun;
 
@@ -12,7 +13,7 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, Destination, Forme, GenreAlerte, Largage, MeteoLocale, Patrouille, PhaseVol};
 use beta1_server::aeronefs::avion::Avion;
 use beta1_server::aeronefs::ravitaillement::EnRavitaillement;
-use beta1_server::aeronefs::{Aeronef, MissionFret, OrdreVol, Reservoir, Soute, Vol};
+use beta1_server::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::determinisme::StateHash;
@@ -77,6 +78,27 @@ type = "a400m"
     std::fs::write(d.join("essai-transport/scenarios/officiel.toml"), format!("{s}\n{plus}")).unwrap();
     catalogue::charger(&d, &["base".to_owned(), "essai-transport".to_owned()]).unwrap()
 }
+
+/// Un second emplacement gros porteur, un Dash 8 dessus, plein de retardant, et un dépôt qui le sert.
+const DASH8: &str = r#"
+[[scenario.constructions]]
+zone = "LAMB93"
+x = 146600.0
+y = 6837640.0
+type = "emplacement-avion-gros-porteur"
+cap = 180.0
+[[scenario.aeronefs]]
+zone = "LAMB93"
+x = 146600.0
+y = 6837642.0
+type = "dash8-q400mr"
+[[scenario.depots]]
+zone = "LAMB93"
+x = 146610.0
+y = 6837680.0
+rayon = 60.0
+stocks = { "retardant" = 100.0, "eau-non-potable" = 50000.0 }
+"#;
 
 /// Un second emplacement et un Rafale dessus.
 const RAFALE: &str = "[[scenario.constructions]]\nzone = \"LAMB93\"\nx = 146600.0\ny = 6837610.0\n\
@@ -353,4 +375,69 @@ fn deterministe_a_1_et_16_threads() {
         a.world().resource::<StateHash>().0
     };
     assert_eq!(hash(1), hash(16));
+}
+
+/// Numéro d'un chargement de cet aéronef.
+fn chargement(a: &App, genre: &str, id: &str) -> u8 {
+    let c = a.world().resource::<Catalogue>();
+    let t = c.aeronef(c.id_aeronef(genre).unwrap()).unwrap();
+    t.chargements.iter().position(|x| x.id == id).unwrap() as u8
+}
+
+/// Ce que le Dash 8 a en soute.
+fn emport(a: &mut App) -> Emport {
+    let n = aeronef(a, "dash8-q400mr").0;
+    let mut q = a.world_mut().query::<(&Aeronef, &Emport)>();
+    q.iter(a.world()).find(|(x, _)| x.numero == n).map(|(_, e)| *e).unwrap()
+}
+
+/// Ce que les dépôts ont de cette ressource.
+fn stock(a: &mut App, id: &str) -> f32 {
+    let r = a.world().resource::<Catalogue>().id_ressource(id).unwrap();
+    let mut q = a.world_mut().query::<&Depot>();
+    q.iter(a.world()).map(|d| d.quantite(r)).sum()
+}
+
+#[test]
+fn un_bombardier_d_eau_transporte_soute_vide() {
+    let mut a = monde_de(catalogue(DASH8), 1);
+    let (avion, ..) = aeronef(&mut a, "dash8-q400mr");
+    let [eau, transport] = ["eau-20", "transport"].map(|id| chargement(&a, "dash8-q400mr", id));
+    let groupe = unites(&mut a, None);
+    let missions = |a: &mut App| {
+        let mut q = a.world_mut().query::<&MissionFret>();
+        q.iter(a.world()).filter(|m| m.0.is_some()).count()
+    };
+    let mut q = a.world_mut().query::<&Depot>();
+    let depot = q.iter(a.world()).map(|d| d.numero).min().unwrap();
+    let rations = a.world().resource::<Catalogue>().id_ressource("rations-de-combat").unwrap().0;
+    let charger =
+        Consigne::Charger { depot, ressource: rations, quantite: 200.0, vers: Destination::ABord, navette: false };
+    // Plein de retardant : ni passagers, ni fret.
+    assert!(emport(&mut a).nombre > 0);
+    ordonner(&mut a, groupe.clone(), Consigne::Embarquer { vehicule: avion });
+    ordonner(&mut a, vec![avion], charger);
+    app::avancer_de(&mut a, 2400);
+    assert_eq!((aeronef(&mut a, "dash8-q400mr").3.nombre(), missions(&mut a)), (0, 0));
+    // Le retardant rendu au dépôt, ils montent.
+    let avant = stock(&mut a, "retardant");
+    ordonner(&mut a, vec![avion], Consigne::Armer { chargement: transport });
+    jusqu_a(&mut a, 4000, "la soute démontée", |a| emport(a).chargement == transport);
+    assert!(stock(&mut a, "retardant") > avant);
+    ordonner(&mut a, groupe.clone(), Consigne::Embarquer { vehicule: avion });
+    jusqu_a(&mut a, 4000, "le groupe à bord", |a| aeronef(a, "dash8-q400mr").3.a_pied.len() == 8);
+    // Avec eux, pas d'eau.
+    ordonner(&mut a, vec![avion], Consigne::Armer { chargement: eau });
+    app::avancer_de(&mut a, 100);
+    assert_eq!((emport(&mut a).voulu, emport(&mut a).nombre), (transport, 0));
+    // Descendus, si ; et l'eau se vide sur place : aucun dépôt ne la reprend.
+    ordonner(&mut a, vec![avion], Consigne::Debarquer);
+    jusqu_a(&mut a, 40, "la cabine vide", |a| aeronef(a, "dash8-q400mr").3.nombre() == 0);
+    ordonner(&mut a, vec![avion], Consigne::Armer { chargement: eau });
+    jusqu_a(&mut a, 4000, "de l'eau en soute", |a| emport(a).nombre > 0);
+    ordonner(&mut a, vec![avion], Consigne::Armer { chargement: transport });
+    app::avancer_de(&mut a, 2);
+    let avant = stock(&mut a, "eau-non-potable");
+    jusqu_a(&mut a, 60, "l'eau vidée", |a| emport(a).chargement == transport);
+    assert!(stock(&mut a, "eau-non-potable") <= avant);
 }

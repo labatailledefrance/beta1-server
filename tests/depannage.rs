@@ -1,7 +1,7 @@
 //! Dépannage et réparation (SYSTEMES, véhicules) : un dépanneur attelle un véhicule immobilisé, le
 //! remorque et le laisse à l'atelier, ou à la base militaire tenue, qui le répare avec les pièces du dépôt voisin ; ce
-//! qui ne se remorque pas, les épaves ; un porte-char prend un char en état ou non sur son plateau ; déterminisme et
-//! reprise.
+//! qui ne se remorque pas, les épaves ; un porte-char prend un char en état ou non sur son plateau ; des mécaniciens
+//! hâtent l'atelier ; déterminisme et reprise.
 
 mod commun;
 
@@ -18,6 +18,7 @@ use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::constructions::Construction;
 use beta1_server::determinisme::StateHash;
 use beta1_server::logistique::Depot;
+use beta1_server::mecaniciens::Mecaniciens;
 use beta1_server::tiles::Donnees;
 use beta1_server::unites::{Attelages, EtapeDepannage, Mobile, Ordre, OrdreJoueur, Place, Unite};
 use beta1_server::vehicules::atelier::Reparations;
@@ -36,6 +37,16 @@ const PARC: &[(&str, u32, u32)] = &[
     ("gbc-180", 146_400, 6_837_600),
     ("dcl", 146_500, 6_837_700),
     ("depanneur-roues", 146_400, 6_837_700),
+];
+/// Un Leclerc à l'atelier, et le même avec cinq mécaniciens : une équipe, et un de trop.
+const SEUL: &[(&str, u32, u32)] = &[("leclerc", 146_800, 6_837_630)];
+const SERVI: &[(&str, u32, u32)] = &[
+    ("leclerc", 146_800, 6_837_630),
+    ("mecanicien", 146_790, 6_837_634),
+    ("mecanicien", 146_790, 6_837_630),
+    ("mecanicien", 146_790, 6_837_626),
+    ("mecanicien", 146_810, 6_837_634),
+    ("mecanicien", 146_810, 6_837_626),
 ];
 /// Un Leclerc et un porte-char.
 const CONVOI: &[(&str, u32, u32)] = &[("leclerc", 146_500, 6_837_600), ("porte-char", 146_500, 6_837_700)];
@@ -323,6 +334,34 @@ fn sans_pieces_l_atelier_attend() {
     app::avancer_de(&mut a, secondes(30));
     assert!(a.world().resource::<Reparations>().0.contains_key(&char));
     assert_eq!(a.world().resource::<Avaries>().perte(char), 40);
+}
+
+/// Le char de ce parc, avarié, après une minute à l'atelier : son numéro et les points rendus.
+fn une_minute_a_l_atelier(parc: &[(&str, u32, u32)]) -> (App, u32, f32) {
+    let mut a = monde(2, parc);
+    let (char, ..) = unite(&mut a, "leclerc");
+    avarier(&mut a, char, 40);
+    app::avancer_de(&mut a, secondes(60));
+    let poste = &a.world().resource::<Reparations>().0[&char];
+    let faits = f32::from(poste.rendus) + poste.fraction;
+    (a, char, faits)
+}
+
+#[test]
+fn une_equipe_de_mecaniciens_double_la_vitesse_de_l_atelier() {
+    let (_, _, seul) = une_minute_a_l_atelier(SEUL);
+    let (mut a, char, servi) = une_minute_a_l_atelier(SERVI);
+    assert!(seul > 0.0 && (servi / seul - 2.0).abs() < 0.1, "{seul} seul, {servi} servi");
+    let au_travail = |a: &App| a.world().resource::<Mecaniciens>().au_travail.clone();
+    assert_eq!(au_travail(&a).len(), 4, "une équipe au plus");
+    assert!(au_travail(&a).values().all(|&engin| engin == char));
+    // En pleine réparation, l'instantané se reprend.
+    let mut c = reprendre(&mut a, SERVI);
+    commun::avancer_ensemble(&mut a, &mut c, secondes(5));
+    // Le char réparé, ils n'ont plus rien à faire.
+    a.world_mut().resource_mut::<Avaries>().0.remove(&char);
+    app::avancer_de(&mut a, secondes(3));
+    assert!(au_travail(&a).is_empty());
 }
 
 #[test]

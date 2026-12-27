@@ -1,0 +1,33 @@
+#:schema ../../../schema/objet.schema.json
+# Mécanicien (documentation/game-elements/units/soutien/mecanicien.md) : sans ordre et à l'arrêt près d'un véhicule ou
+# d'un aéronef en réparation ou en entretien, il fait avancer le travail plus vite. L'atelier et la base s'en passent.
+# Marche, armes et inventaire : ceux du sapeur, moitié moins de cartouches (hypothèses, à régler en tests de jeu, D-06).
+[unite]
+itineraire = "pieton"
+vitesse_marche = 1.4
+vitesse_course = 3.5
+# En attendant le sien.
+modele = "soldat-sapeur"
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+# Seul, l'atelier travaille à la vitesse 1 ; chaque mécanicien y ajoute son gain, jusqu'à une équipe complète, qui la
+# double. Hypothèses, à régler en tests de jeu (D-06).
+[unite.mecanicien]
+# m, jusqu'à l'engin : d'un bout à l'autre d'un gros porteur.
+portee = 40.0
+gain = 0.25
+equipe = 4
+
+# Dotation : cinq chargeurs de 30 (à vérifier).
+[[unite.armes]]
+arme = "hk416f"
+dotation = 150
+
+# Inventaire (D-05) : deux jours de rations, 4 L d'eau, un pansement ; armes non comptées. À vérifier.
+[unite.inventaire]
+porte = { masse = 12.0, volume = 15.0 }
+sac_a_dos = { masse = 20.0, volume = 50.0 }
+rations = 2.0
+eau = 4.0
+materiel_medical = 0.2

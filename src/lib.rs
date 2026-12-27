@@ -69,6 +69,7 @@ pub mod lieux;
 pub mod logistique;
 pub mod lumieres;
 pub mod mairies;
+pub mod mecaniciens;
 pub mod meteo;
 pub mod navigation;
 pub mod navires;

@@ -4,7 +4,8 @@
 //! - En vol, le potentiel baisse ([`user`]).
 //! - Posé dans une base tenue qui entretient les aéronefs, ou sur un pont, il remonte sans ordre ([`demander_pieces`],
 //!   [`entretenir`]) : pièces et liquides viennent du dépôt où l'aéronef fait son plein, au prorata de ce qui se fait. Rien
-//!   ne le retient au sol : reparti plus tôt, il emporte ce qui a été refait.
+//!   ne le retient au sol : reparti plus tôt, il emporte ce qui a été refait. Des mécaniciens à côté hâtent le travail
+//!   ([`crate::mecaniciens`]).
 //! - À bout de potentiel, ou [avarié](super::avaries), il finit son vol ; une fois posé, il ne garde que l'ordre de
 //!   rejoindre une base ou un pont ([`retenir`]), et une alerte le dit. Endommagé, on le répare d'abord.
 
@@ -25,6 +26,7 @@ use crate::catalogue::Catalogue;
 use crate::lieux::Tenue;
 use crate::logistique::travail::Pieces;
 use crate::logistique::{Demande, Demandeur, Livraison, livrees};
+use crate::mecaniciens::Mecaniciens;
 
 /// Ce qu'un aéronef a volé depuis son entretien, et les pièces de celui qui est en cours.
 #[derive(Component, Debug, Clone, PartialEq, Default)]
@@ -112,14 +114,14 @@ pub(super) fn retenir(
     }
 }
 
-/// Part de l'entretien entier qui se fait en une seconde, au plus ce qu'il y a à refaire.
-fn part(e: &Entretien, p: &Potentiel) -> f32 {
-    (PERIODE as f32 * DT / e.travail.duree).min(p.vole / e.intervalle)
+/// Part de l'entretien entier qui se fait en une seconde à la vitesse `allure`, au plus ce qu'il y a à refaire.
+fn part(e: &Entretien, p: &Potentiel, allure: f32) -> f32 {
+    (PERIODE as f32 * DT * allure / e.travail.duree).min(p.vole / e.intervalle)
 }
 
 /// Une fois par seconde, ce qu'il faut de pièces à ceux qu'on entretient (phase Logistique).
 pub(super) fn demander_pieces(
-    (tick, catalogue, tenue): (Res<Tick>, Res<Catalogue>, Tenue),
+    (tick, catalogue, tenue, mecaniciens): (Res<Tick>, Res<Catalogue>, Tenue, Res<Mecaniciens>),
     mut aeronefs: Query<(&Aeronef, &Vol, (&SurPont, &Cellule), &mut Potentiel)>,
     mut demandes: MessageWriter<Demande>,
 ) {
@@ -141,7 +143,8 @@ pub(super) fn demander_pieces(
         if p.pieces.0.is_empty() {
             p.pieces = Pieces::neuves(&e.travail);
         }
-        for (ressource, quantite) in p.pieces.manque(&catalogue, &e.travail, part(e, &p)) {
+        let part = part(e, &p, mecaniciens.allures.de(a.numero));
+        for (ressource, quantite) in p.pieces.manque(&catalogue, &e.travail, part) {
             let demandeur = Demandeur::Unite(a.numero);
             demandes.write(Demande { demandeur, pos: v.pos, ressource, secours: None, quantite, portee: 0.0 });
         }
@@ -150,7 +153,7 @@ pub(super) fn demander_pieces(
 
 /// Monte les pièces livrées : le potentiel remonte de ce qu'elles permettent (phase Logistique, après le service).
 pub(super) fn entretenir(
-    (tick, catalogue): (Res<Tick>, Res<Catalogue>),
+    (tick, catalogue, mecaniciens): (Res<Tick>, Res<Catalogue>, Res<Mecaniciens>),
     mut livraisons: MessageReader<Livraison>,
     mut aeronefs: Query<(&Aeronef, &mut Potentiel)>,
 ) {
@@ -160,7 +163,7 @@ pub(super) fn entretenir(
     }
     for (a, mut p) in aeronefs.iter_mut().filter(|(_, p)| !p.pieces.0.is_empty()) {
         let Some(e) = entretien_de(&catalogue, a) else { continue };
-        let part = part(e, &p);
+        let part = part(e, &p, mecaniciens.allures.de(a.numero));
         p.pieces.recevoir(&e.travail, |x| recues.get(&(a.numero, x)).copied().unwrap_or(0.0));
         let faite = p.pieces.monter(&e.travail, part);
         if faite > 0.0 {
@@ -207,7 +210,8 @@ mod tests {
         assert_eq!(p(36_000.0).octet(Some(&e)), 0);
         assert_eq!(p(36_000.0).octet(None), 255);
         // Une seconde de mécaniciens, ou ce qui reste à refaire s'il y en a moins.
-        assert_eq!(part(&e, &p(18_000.0)), 1.0 / 7200.0);
-        assert!(part(&e, &p(1.0)) < 1.0 / 7200.0);
+        assert_eq!(part(&e, &p(18_000.0), 1.0), 1.0 / 7200.0);
+        assert_eq!(part(&e, &p(18_000.0), 2.0), 1.0 / 3600.0);
+        assert!(part(&e, &p(1.0), 2.0) < 1.0 / 7200.0);
     }
 }
