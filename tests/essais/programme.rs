@@ -1,9 +1,13 @@
 //! Le programme lui-même, comme la production le lance : ses options, tous ses plugins, un joueur au bout d'un vrai socket,
-//! l'arrêt au signal, la reprise de la partie, son rejeu, puis une saison neuve (A-12, A-13, H-07).
+//! l'arrêt au signal, la reprise de la partie, son rejeu, puis une saison neuve (A-12, A-13, H-07) ; sa télémétrie, reçue
+//! par un collecteur (H-08).
 
-use std::net::TcpListener;
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::commun;
@@ -65,10 +69,16 @@ struct Serveur {
 impl Serveur {
     /// Lance la partie, ses instantanés dans `d/monde`.
     fn lancer(d: &Path, options: &[&str]) -> Serveur {
+        Serveur::lancer_avec(d, options, &[])
+    }
+
+    /// La même, avec ces variables d'environnement.
+    fn lancer_avec(d: &Path, options: &[&str], variables: &[(&str, &str)]) -> Serveur {
         // Un port que le système vient de donner, et qu'on lui rend.
         let adresse = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
         let mut c = programme(d);
         c.args(["--listen", &adresse, "--sauvegardes"]).arg(d.join("monde")).args(options);
+        c.envs(variables.iter().copied());
         Serveur { processus: c.stdin(Stdio::null()).spawn().unwrap(), url: format!("ws://{adresse}") }
     }
 
@@ -176,4 +186,97 @@ fn les_options_se_verifient_avant_la_partie() {
     assert!(!bien && texte.contains("32"), "{texte}");
     let (bien, texte) = repond(programme(&d).args(["--check", "--scenario", "inconnu"]));
     assert!(!bien && texte.contains("inconnu"), "{texte}");
+}
+
+/// Un collecteur OTLP : il accepte tout, et garde ce qu'il reçoit, par chemin (`/v1/metrics`…).
+struct Collecteur {
+    url: String,
+    recus: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
+}
+
+impl Collecteur {
+    fn ouvrir() -> Collecteur {
+        let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", ecoute.local_addr().unwrap());
+        let recus = Arc::<Mutex<BTreeMap<String, Vec<u8>>>>::default();
+        let r = recus.clone();
+        std::thread::spawn(move || {
+            for s in ecoute.incoming().flatten() {
+                let r = r.clone();
+                // Un envoi coupé par l'arrêt du serveur n'est pas une faute.
+                std::thread::spawn(move || recevoir(s, &r));
+            }
+        });
+        Collecteur { url, recus }
+    }
+
+    /// Attend de voir passer `texte` au chemin `chemin` : les noms et les journaux y sont en clair.
+    fn attendre(&self, chemin: &str, texte: &str) {
+        let debut = Instant::now();
+        let vu = |o: &Vec<u8>| o.windows(texte.len()).any(|x| x == texte.as_bytes());
+        while !self.recus.lock().unwrap().get(chemin).is_some_and(vu) {
+            let chemins: Vec<String> = self.recus.lock().unwrap().keys().cloned().collect();
+            assert!(debut.elapsed() < PATIENCE, "jamais reçu : {texte} à {chemin} ({chemins:?})");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+/// Lit une requête, garde son corps et répond qu'elle est prise.
+fn recevoir(s: TcpStream, recus: &Mutex<BTreeMap<String, Vec<u8>>>) -> std::io::Result<()> {
+    let mut lu = BufReader::new(s);
+    let (mut chemin, mut taille) = (String::new(), 0);
+    loop {
+        let mut ligne = String::new();
+        if lu.read_line(&mut ligne)? == 0 || ligne.trim().is_empty() {
+            break;
+        }
+        if chemin.is_empty() {
+            chemin = ligne.split(' ').nth(1).unwrap_or_default().to_owned();
+        } else if let Some((nom, valeur)) = ligne.split_once(':')
+            && nom.eq_ignore_ascii_case("content-length")
+        {
+            taille = valeur.trim().parse().unwrap_or(0);
+        }
+    }
+    let mut corps = vec![0; taille];
+    lu.read_exact(&mut corps)?;
+    recus.lock().unwrap().entry(chemin).or_default().extend(corps);
+    lu.get_mut().write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+}
+
+/// Allumée, la télémétrie part au collecteur que l'administrateur désigne ; le filtre du journal et les entités suivies se
+/// changent en cours de partie, par un fichier chacun.
+#[test]
+fn la_telemetrie_part_au_collecteur() {
+    let d = preparer();
+    let collecteur = Collecteur::ouvrir();
+    let (filtre, suivi) = (d.join("filtre"), d.join("suivi"));
+    let variables = [
+        ("LBDF_OTEL", "1"),
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", collecteur.url.as_str()),
+        ("OTEL_METRIC_EXPORT_INTERVAL", "500"),
+        ("LBDF_JOURNAL_FILTRE", filtre.to_str().unwrap()),
+        ("LBDF_JOURNAL_SUIVI", suivi.to_str().unwrap()),
+    ];
+    let mut serveur = Serveur::lancer_avec(&d, &[], &variables);
+    let mut j = serveur.rejoindre();
+    for metrique in ["lbdf.tick", "lbdf.joueurs", "lbdf.reseau.octets_emis", "lbdf.processus.memoire"] {
+        collecteur.attendre("/v1/metrics", metrique);
+    }
+    // Le scénario et la version disent de quelle partie il s'agit.
+    collecteur.attendre("/v1/metrics", "lbdf.scenario");
+
+    let (numero, depart) = (j.unites[0].numero, j.unites[0].pos);
+    std::fs::write(&suivi, format!("{numero}, quatre")).unwrap();
+    collecteur.attendre("/v1/logs", "entités suivies illisibles");
+    std::fs::write(&suivi, format!("{numero}\n")).unwrap();
+    std::fs::write(&filtre, "info,beta1_server::suivi=debug").unwrap();
+    collecteur.attendre("/v1/logs", "filtre du journal : info,beta1_server::suivi=debug");
+    collecteur.attendre("/v1/logs", "suivi : ordre : ");
+    let but = Pos { tile: T, local: [0.0, 60.0] };
+    j.envoyer(&ClientMessage::Ordre { unites: vec![numero], consigne: Consigne::Rejoindre { but } });
+    voir(&mut j, "en route", |j| j.unites.iter().any(|u| u.numero == numero && u.pos.distance(depart) > 5.0));
+    collecteur.attendre("/v1/logs", "suivi : en marche : false → true");
+    serveur.arreter();
 }

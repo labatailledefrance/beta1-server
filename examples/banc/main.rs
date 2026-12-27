@@ -12,6 +12,9 @@
 //! cargo run --release --example banc -- --tiles PUBLICATION [--scene brest|lande] [--threads N] [--ticks N] [--clients N] [--hash] [--profilage] [--csv]
 //! ```
 //!
+//! Sans joueurs, le banc enchaîne les ticks : une tâche de fond, qui a dans le jeu une demi-seconde ou plus pour finir, le
+//! fait attendre. Le rapport donne la durée des ticks avec cette attente, puis sans elle : ce que le jeu, lui, ressent.
+//!
 //! Le rapport va sur la sortie d'erreur ; la sortie standard ne porte que le hash (`--hash`) ou une ligne de CSV
 //! (`--csv`). La publication est celle de l'essai de beta1-datachain (`essai-brest.tar.zst`).
 
@@ -43,7 +46,10 @@ use beta1_server::logistique::Depot;
 use beta1_server::meteo::{Horloge, Meteo};
 use beta1_server::releve::mesurer;
 use beta1_server::reseau::{ReseauPlugin, Shared};
-use beta1_server::telemetrie::domaines::{Mesure, Releve};
+use beta1_server::telemetrie::{
+    self,
+    domaines::{Mesure, Releve},
+};
 use beta1_server::tiles::Publication;
 use beta1_server::unites::Unite;
 use joueurs::Joueurs;
@@ -105,7 +111,7 @@ struct Args {
 
 fn main() -> Resultat<()> {
     let args = Args::parse();
-    let _telemetrie = beta1_server::telemetrie::installer(false, args.profilage, args.scene.scenario());
+    let _telemetrie = telemetrie::installer(false, args.profilage, args.scene.scenario());
     let publication = Arc::new(Publication::ouvrir(&args.tiles, args.threads)?);
     let monde = Monde::new(catalogue()?, Some(publication), args.scene.scenario())?;
     let (c, affichage) = (monde.catalogue.octets().to_vec(), monde.catalogue.affichage.octets().to_vec());
@@ -117,7 +123,7 @@ fn main() -> Resultat<()> {
     }
     app::verifier(&mut a)?;
     let mut joueurs = if args.clients > 0 { Some(Joueurs::connecter(&shared, args.clients)?) } else { None };
-    let mut ticks = Vec::new();
+    let (mut ticks, mut calculs) = (Vec::new(), Vec::new());
     for tick in 1..=args.ticks {
         match args.scene {
             Scene::Brest => combattre(&mut a, tick)?,
@@ -129,17 +135,20 @@ fn main() -> Resultat<()> {
                 j.remettre_a_zero();
             }
         }
-        let debut = Instant::now();
+        let (debut, attendu) = (Instant::now(), telemetrie::attendu());
         app::avancer_de(&mut a, 1);
         if tick >= CHAUFFE {
-            ticks.push(debut.elapsed());
+            let duree = debut.elapsed();
+            ticks.push(duree);
+            calculs.push(duree.saturating_sub(telemetrie::attendu() - attendu));
         }
         if joueurs.is_some() {
             std::thread::sleep((Duration::from_secs(1) / TICKS_PER_SECOND).saturating_sub(debut.elapsed()));
         }
     }
     let releve = a.world_mut().run_system_once(mesurer).map_err(|e| e.to_string())?;
-    rapporter(&args, &Bilan { ticks, ..default() }, &releve)?;
+    let bilan = |ticks| Bilan { ticks, ..default() };
+    rapporter(&args, [&bilan(ticks), &bilan(calculs)], &releve)?;
     if let Some(j) = &joueurs {
         let (moyen, max) = j.debits()?;
         eprintln!("{} joueurs : {moyen:.1} ko/s chacun, {max:.1} au plus", args.clients);
@@ -261,10 +270,12 @@ fn numeros(n: impl Iterator<Item = u32>) -> Cible {
     Cible::Unites(n)
 }
 
-/// Ce que la partie a coûté, et ce qui s'y est passé : une partie où rien n'arrive ne mesure rien.
-fn rapporter(args: &Args, b: &Bilan, r: &Releve) -> Resultat<()> {
+/// Ce que la partie a coûté, et ce qui s'y est passé : une partie où rien n'arrive ne mesure rien. `calculs` : les mêmes
+/// ticks que `b`, sans ce qu'ils ont attendu des tâches de fond.
+fn rapporter(args: &Args, [b, calculs]: [&Bilan; 2], r: &Releve) -> Resultat<()> {
     let ms = |d: Duration| d.as_secs_f64() * 1000.0;
-    let (mediane, p99, max) = (ms(b.centile(0.5)), ms(b.centile(0.99)), ms(b.centile(1.0)));
+    let centiles = |b: &Bilan| [0.5, 0.99, 1.0].map(|c| ms(b.centile(c)));
+    let [mediane, p99, max] = centiles(b);
     let memoire = memoire_mo()?;
     let total: Duration = b.ticks.iter().sum();
     // Depuis zéro : la somme de rien est -0.
@@ -277,6 +288,8 @@ fn rapporter(args: &Args, b: &Bilan, r: &Releve) -> Resultat<()> {
         args.threads,
         total.as_secs_f64()
     );
+    let [m, p, x] = centiles(calculs);
+    eprintln!("sans l'attente des tâches de fond : médiane {m:.2} ms, p99 {p:.2} ms, maximum {x:.2} ms");
     eprintln!(
         "à la fin : {} zombies, {} éliminés, {} unités, {} constructions, {} cases en feu, {} bâtiments en feu",
         somme(Mesure::Zombies),
