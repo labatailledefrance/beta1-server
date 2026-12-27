@@ -1518,41 +1518,13 @@ crate::etat::format::sauver_struct!(UnitePerdue { numero, genre, formation, rang
 crate::etat::format::sauver_struct!(Eclats { tick, pos, rayon, tirage });
 crate::etat::format::sauver_struct!(CivilsPerdus { pos, nombre });
 
-impl crate::etat::format::Sauver for Blessure {
-    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
-        match *self {
-            Blessure::Aucune => w.u8(0),
-            Blessure::Legere { gueri_au } => {
-                w.u8(1);
-                w.u64(gueri_au);
-            }
-            Blessure::Grave { meurt_au } => {
-                w.u8(2);
-                w.u64(meurt_au);
-            }
-            Blessure::Operee { hopital, fin } => {
-                w.u8(3);
-                w.u32(hopital);
-                w.u64(fin);
-            }
-            Blessure::Convalescence { fin, amputee } => {
-                w.u8(4);
-                w.u64(fin);
-                w.u8(u8::from(amputee));
-            }
-        }
-    }
-    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
-        Ok(match r.u8()? {
-            0 => Blessure::Aucune,
-            1 => Blessure::Legere { gueri_au: r.u64()? },
-            2 => Blessure::Grave { meurt_au: r.u64()? },
-            3 => Blessure::Operee { hopital: r.u32()?, fin: r.u64()? },
-            4 => Blessure::Convalescence { fin: r.u64()?, amputee: r.u8()? != 0 },
-            _ => return Err(beta1_common::codec::Invalid),
-        })
-    }
-}
+crate::etat::format::sauver_enum!(Blessure {
+    Aucune,
+    Legere { gueri_au },
+    Grave { meurt_au },
+    Operee { hopital, fin },
+    Convalescence { fin, amputee },
+});
 
 #[cfg(test)]
 mod tests {

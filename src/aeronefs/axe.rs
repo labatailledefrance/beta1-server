@@ -405,32 +405,7 @@ pub(super) fn larguer(
 crate::etat::format::sauver_struct!(Frappe { de, a, axe, total, larguees, sur_axe, debut, pas, plein });
 crate::etat::format::sauver_struct!(PlanDEau { de, a, sur_axe });
 
-impl crate::etat::format::Sauver for Plein {
-    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
-        match self {
-            Plein::Inconnu => w.u8(0),
-            Plein::Cherche { quand } => {
-                w.u8(1);
-                quand.ecrire(w);
-            }
-            Plein::Rien => w.u8(2),
-            Plein::Plan(p) => {
-                w.u8(3);
-                p.ecrire(w);
-            }
-        }
-    }
-    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
-        use crate::etat::format::Sauver;
-        Ok(match r.u8()? {
-            0 => Plein::Inconnu,
-            1 => Plein::Cherche { quand: Sauver::lire(r)? },
-            2 => Plein::Rien,
-            3 => Plein::Plan(Sauver::lire(r)?),
-            _ => return Err(beta1_common::codec::Invalid),
-        })
-    }
-}
+crate::etat::format::sauver_enum!(Plein { Inconnu, Cherche { quand }, Rien, Plan(plan) });
 
 #[cfg(test)]
 mod tests {

@@ -1,6 +1,7 @@
 //! Santé, moral et usure (A-16 à A-18) : provisions de l'inventaire (D-05) complétées au dépôt et
 //! alerte sans dépôt, blessé grave opéré à l'hôpital de campagne ou mort sans lui, pansement par
-//! l'infirmier, véhicule sanitaire, débandade, perte du chef, décontamination, mises à jour étalées sur la seconde, déterminisme.
+//! l'infirmier, véhicule sanitaire, amputation, blessé psychique, débandade, perte du chef, deuil des civils, décontamination,
+//! mises à jour étalées sur la seconde, déterminisme.
 
 use bevy::prelude::*;
 
@@ -12,8 +13,8 @@ use beta1_server::app::{self, Monde, Tick};
 use beta1_server::catalogue::Catalogue;
 use beta1_server::corps::{Corps, Tombe};
 use beta1_server::logistique::Depot;
-use beta1_server::sante::{self, Blesse, Blessure, Deces, PERIODE, Sante, UnitePerdue, creneau};
-use beta1_server::unites::{ABord, OrdreJoueur, Unite};
+use beta1_server::sante::{self, Blesse, Blessure, CivilsPerdus, Deces, PERIODE, Sante, UnitePerdue, creneau};
+use beta1_server::unites::{ABord, Feu, OrdreJoueur, Unite};
 
 /// Tile des groupes (tiles d'essai : bâti pour i < 100, rivière en j = 250, mer en j = 0).
 const T: TileId = TileId { ix: 146, iy: 6837 };
@@ -276,6 +277,90 @@ fn a_bord_du_sanitaire_un_blesse_grave_tient() {
     let sursis = ((1.0 - r.stabilisation) * PERIODE as f32).round() as u64;
     assert_eq!(meurt(&mut a), avant + 20 * sursis);
     assert_eq!(sante(&mut a, ISOLE).unwrap().provisions.materiel, trousse, "l'équipage a de quoi");
+}
+
+/// Opérés puis amputés, un infirmier prend un poste à l'hôpital, sans arme, et soigne encore ; un fusilier, dont le métier n'en
+/// a pas, reste blessé de guerre. Tous deux perdent leur expérience.
+#[test]
+fn un_ampute_prend_un_poste_de_son_metier_ou_reste_blesse_de_guerre() {
+    const FUSILIER: u32 = 2;
+    let mut a = monde_de(
+        1,
+        &[
+            ("part_amputation", "part_amputation = 1.0"),
+            ("duree_chirurgie", "duree_chirurgie = 1.0"),
+            ("duree_convalescence", "duree_convalescence = 2.0"),
+        ],
+    );
+    let deux = [FUSILIER, INFIRMIER];
+    changer(&mut a, &deux, |s| s.experience = 0.5);
+    for unite in deux {
+        a.world_mut().write_message(Blesse { unite, grave: true });
+    }
+    app::avancer_de(&mut a, 2 * PERIODE);
+    assert!(deux.iter().all(|&n| sante(&mut a, n).unwrap().inapte()));
+    app::avancer_de(&mut a, 8 * PERIODE);
+    let mut q = a.world_mut().query::<(&Unite, &Sante, Option<&Feu>)>();
+    let de = |n: u32| q.iter(a.world()).find(|x| x.0.numero == n).map(|(u, s, f)| (u.genre, *s, f.is_some())).unwrap();
+    let c = a.world().resource::<Catalogue>();
+    let [(fusilier, s, arme), (infirmier, t, desarme)] = deux.map(de);
+    assert_eq!((fusilier, s.blesse_guerre, arme), (c.id_unite("fusilier").unwrap(), true, true));
+    assert_eq!((infirmier, t.inapte(), desarme), (c.id_unite("infirmier-hospitalier").unwrap(), false, false));
+    assert!(c.unite(infirmier).unwrap().infirmier);
+    assert_eq!((s.experience, t.experience), (0.0, 0.0));
+}
+
+/// À bout d'usure, un soldat devient inapte ; il ne se remet qu'en tile sûre, et revient juste sous le seuil (A-18).
+#[test]
+fn un_blesse_psychique_ne_se_remet_qu_en_tile_sure() {
+    let mut a = monde_de(1, &[("duree_psychique", "duree_psychique = 3.0")]);
+    let armees: Vec<Entity> = a.world_mut().query_filtered::<Entity, With<Feu>>().iter(a.world()).collect();
+    for e in armees {
+        a.world_mut().entity_mut(e).remove::<Feu>();
+    }
+    commun::poser_zombie(&mut a, Pos { tile: T, local: [450.0, -450.0] }, 0.0);
+    changer(&mut a, &[ISOLE], |s| s.usure = 0.9);
+    app::avancer_de(&mut a, 6 * PERIODE);
+    let s = sante(&mut a, ISOLE).unwrap();
+    assert!(s.inapte() && s.psychique == 3.0, "un zombie dans la tile : {s:?}");
+    assert!(alertes(&a).contains(&(ISOLE, GenreAlerte::BlessePsychique)));
+    commun::sans_zombies(&mut a);
+    app::avancer_de(&mut a, 6 * PERIODE);
+    let s = sante(&mut a, ISOLE).unwrap();
+    assert!(!s.inapte() && (0.74..=0.75).contains(&s.usure), "{s:?}");
+}
+
+/// La mort de civils pèse sur les soldats qui sont là, sans jamais compter plus, d'un coup, que celle d'un ami (A-18).
+#[test]
+fn des_civils_perdus_pesent_au_plus_comme_un_ami() {
+    let mut a = monde(1);
+    let pos = Pos { tile: T, local: [-100.0, 100.0] };
+    for (nombre, attendu) in [(2, 0.98), (200, 0.93)] {
+        a.world_mut().write_message(CivilsPerdus { pos, nombre });
+        app::avancer_de(&mut a, 2 * PERIODE);
+        for (n, s) in santes(&mut a) {
+            let attendu = if n == ISOLE { 1.0 } else { attendu };
+            assert!((s.moral - attendu).abs() < 1e-3, "{n}, {nombre} civils : {}", s.moral);
+        }
+    }
+}
+
+/// Chaque blessure, à chaque étape, s'écrit dans l'instantané et s'y relit (A-13).
+#[test]
+fn chaque_blessure_se_garde_dans_l_instantane() {
+    let mut a = monde(1);
+    let fin = a.world().resource::<Tick>().0 + 900;
+    let blessures = [
+        Blessure::Legere { gueri_au: 0 },
+        Blessure::Legere { gueri_au: fin },
+        Blessure::Grave { meurt_au: fin },
+        Blessure::Operee { hopital: 3, fin },
+        Blessure::Convalescence { fin, amputee: true },
+    ];
+    for (numero, b) in (1..).zip(blessures) {
+        changer(&mut a, &[numero], |s| s.blessure = b);
+    }
+    commun::instantane(&mut a);
 }
 
 #[test]

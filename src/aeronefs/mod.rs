@@ -1433,68 +1433,14 @@ impl crate::etat::Identite for Aeronef {
 
 crate::etat::format::sauver_struct!(Emport { nombre, reste, chargement, voulu });
 
-impl crate::etat::format::Sauver for OrdreVol {
-    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
-        match self {
-            OrdreVol::Tenir => w.u8(0),
-            OrdreVol::Poser { but } => {
-                w.u8(1);
-                but.ecrire(w);
-            }
-            OrdreVol::Debarquer => w.u8(2),
-            OrdreVol::Patrouiller { circuit, depart } => {
-                w.u8(3);
-                circuit.ecrire(w);
-                depart.ecrire(w);
-            }
-            OrdreVol::Frapper { de, a } => {
-                w.u8(4);
-                de.ecrire(w);
-                a.ecrire(w);
-            }
-            OrdreVol::Larguer { de, a, quoi } => {
-                w.u8(5);
-                de.ecrire(w);
-                a.ecrire(w);
-                w.u8(*quoi as u8);
-            }
-            OrdreVol::Apponter { navire } => {
-                w.u8(6);
-                navire.ecrire(w);
-            }
-            OrdreVol::Treuiller { but, toit } => {
-                w.u8(7);
-                but.ecrire(w);
-                toit.ecrire(w);
-            }
-            OrdreVol::Passer { but, boucle } => {
-                w.u8(8);
-                but.ecrire(w);
-                boucle.ecrire(w);
-            }
-        }
-    }
-    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
-        use crate::etat::format::Sauver;
-        Ok(match r.u8()? {
-            0 => OrdreVol::Tenir,
-            1 => OrdreVol::Poser { but: Sauver::lire(r)? },
-            2 => OrdreVol::Debarquer,
-            3 => OrdreVol::Patrouiller { circuit: Sauver::lire(r)?, depart: Sauver::lire(r)? },
-            4 => OrdreVol::Frapper { de: Sauver::lire(r)?, a: Sauver::lire(r)? },
-            5 => {
-                let (de, a) = (Sauver::lire(r)?, Sauver::lire(r)?);
-                let quoi = match r.u8()? {
-                    0 => Largage::Fret,
-                    1 => Largage::Passagers,
-                    _ => return Err(beta1_common::codec::Invalid),
-                };
-                OrdreVol::Larguer { de, a, quoi }
-            }
-            6 => OrdreVol::Apponter { navire: Sauver::lire(r)? },
-            7 => OrdreVol::Treuiller { but: Sauver::lire(r)?, toit: Sauver::lire(r)? },
-            8 => OrdreVol::Passer { but: Sauver::lire(r)?, boucle: Sauver::lire(r)? },
-            _ => return Err(beta1_common::codec::Invalid),
-        })
-    }
-}
+crate::etat::format::sauver_enum!(OrdreVol {
+    Tenir,
+    Poser { but },
+    Debarquer,
+    Apponter { navire },
+    Treuiller { but, toit },
+    Passer { but, boucle },
+    Patrouiller { circuit, depart },
+    Frapper { de, a },
+    Larguer { de, a, quoi },
+});

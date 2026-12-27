@@ -2,7 +2,7 @@
 
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy::prelude::App;
 use tungstenite::stream::MaybeTlsStream;
@@ -13,6 +13,9 @@ use beta1_common::protocol::{AeronefVue, ClientMessage, FINGERPRINT, NavireVue, 
 use beta1_server::app::{self, Monde, Tick};
 use beta1_server::reseau::etat::PERIODE_ETAT;
 use beta1_server::reseau::{ReseauPlugin, Shared, listen};
+
+/// Attente au plus d'un message, et d'un état.
+const ATTENTE: Duration = Duration::from_millis(500);
 
 /// Ce qu'un joueur a sous sa caméra.
 pub struct Joueur {
@@ -40,7 +43,7 @@ pub fn en_ligne(m: Monde, centre: Pos) -> (App, Joueur) {
     app::avancer_de(&mut a, 40);
     let (mut ws, _) = tungstenite::connect(url).unwrap();
     if let MaybeTlsStream::Plain(s) = ws.get_mut() {
-        s.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+        s.set_read_timeout(Some(ATTENTE)).unwrap();
     }
     for m in [ClientMessage::Hello { fingerprint: FINGERPRINT }, ClientMessage::vue(centre, 500.0)] {
         ws.send(Message::Binary(m.encode().into())).unwrap();
@@ -54,12 +57,14 @@ pub fn en_ligne(m: Monde, centre: Pos) -> (App, Joueur) {
 impl Joueur {
     /// Avance le monde d'un état, et reçoit ce qu'il montre au joueur.
     pub fn etat(&mut self, a: &mut App) {
-        // Tant que le serveur n'a pas lu la vue, il n'en envoie rien.
+        // Tant que le serveur n'a pas lu la vue, il n'en envoie rien ; ses échos arrivent, eux, plus souvent que
+        // l'attente d'un message : l'état a la sienne.
         for _ in 0..50 {
             app::avancer_de(a, PERIODE_ETAT);
             let tick = a.world().resource::<Tick>().0;
             let dernier = Some(tick - tick % PERIODE_ETAT);
-            while self.tick != dernier && self.lire() {}
+            let limite = Instant::now() + ATTENTE;
+            while self.tick != dernier && Instant::now() < limite && self.lire() {}
             if self.tick == dernier {
                 return;
             }

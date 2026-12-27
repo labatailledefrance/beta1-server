@@ -95,7 +95,7 @@ use crate::navires::{Nage, Navire};
 use crate::routes::grille::Grille;
 use crate::tiles::terrain::P_BATI;
 use crate::tiles::{TileActive, TilesActives};
-use crate::zombies::{Etat, Zombies};
+use crate::zombies::{Etat, Zombie, Zombies};
 
 /// Zombies candidats au plus, les plus proches, pour la ligne de vue.
 const CANDIDATS: usize = 6;
@@ -367,26 +367,66 @@ const CASE_INDEX: f32 = 50.0;
 /// Cases de l'index par côté de tile.
 const CASES_INDEX: usize = (1000.0 / CASE_INDEX) as usize;
 
+/// Ce qu'une recherche lit d'un zombie.
+#[derive(Debug, Clone, Copy, Default)]
+struct Indexe {
+    local: [f32; 2],
+    id: u32,
+    errance: bool,
+    en_feu: bool,
+}
+
+/// Zombies d'une tile, rangés par case de l'index (j × 20 + i) : ceux de la case `c` vont de `debuts[c]` à `debuts[c + 1]`.
+struct Cases {
+    debuts: Vec<u32>,
+    zombies: Vec<Indexe>,
+}
+
+impl Cases {
+    /// Tri par comptage : on compte les zombies de chaque case, puis chacun va à sa place, dans l'ordre de la tile.
+    fn new(liste: &[Zombie]) -> Cases {
+        let c = |v: f32| (((v + 500.0) / CASE_INDEX) as usize).min(CASES_INDEX - 1);
+        let cases: Vec<usize> = liste.iter().map(|z| c(z.local[1]) * CASES_INDEX + c(z.local[0])).collect();
+        let mut debuts = vec![0; CASES_INDEX * CASES_INDEX + 1];
+        for &c in &cases {
+            debuts[c + 1] += 1;
+        }
+        let mut total = 0;
+        for d in &mut debuts {
+            total += *d;
+            *d = total;
+        }
+        let mut places = debuts.clone();
+        let mut zombies = vec![Indexe::default(); liste.len()];
+        for (z, &c) in liste.iter().zip(&cases) {
+            let errance = z.etat == Etat::Errance;
+            zombies[places[c] as usize] = Indexe { local: z.local, id: z.id, errance, en_feu: z.brule > 0 };
+            places[c] += 1;
+        }
+        Cases { debuts, zombies }
+    }
+
+    /// Ceux des cases `i0` à `i1` de la rangée `j` : elles se suivent.
+    fn rangee(&self, j: usize, (i0, i1): (usize, usize)) -> &[Indexe] {
+        let debut = |i: usize| self.debuts[j * CASES_INDEX + i] as usize;
+        &self.zombies[debut(i0)..debut(i1 + 1)]
+    }
+}
+
 /// Zombies des tiles actives rangés par cases de 50 m, construit tile par tile
 /// à la première recherche qui la touche, pour ce tick : une recherche ne lit
 /// que les cases à portée, au lieu de tous les zombies des tiles voisines
 /// (comme un index de base de données plutôt qu'un parcours de table).
 #[derive(Default)]
 struct IndexZombies {
-    /// Par tile : rangs dans la liste des zombies, par case (j × 20 + i).
-    tiles: std::collections::HashMap<TileId, Vec<Vec<u32>>>,
+    tiles: std::collections::HashMap<TileId, Cases>,
 }
 
 impl IndexZombies {
-    fn cases(&mut self, t: TileId, z: &Zombies) -> &Vec<Vec<u32>> {
+    fn cases(&mut self, t: TileId, z: &Zombies) -> &Cases {
         self.tiles.entry(t).or_insert_with(|| {
             let _m = crate::mesure!("index:cases");
-            let mut cases = vec![Vec::new(); CASES_INDEX * CASES_INDEX];
-            for (rang, zombie) in z.liste.iter().enumerate() {
-                let c = |v: f32| (((v + 500.0) / CASE_INDEX) as usize).min(CASES_INDEX - 1);
-                cases[c(zombie.local[1]) * CASES_INDEX + c(zombie.local[0])].push(rang as u32);
-            }
-            cases
+            Cases::new(&z.liste)
         })
     }
 
@@ -396,34 +436,22 @@ impl IndexZombies {
         let mut v = Vec::new();
         for dx in -n..=n {
             for dy in -n..=n {
-                let t = TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy };
-                let Some(z) = actives.0.get(&t).and_then(|&e| zombies.get(e).ok()) else { continue };
+                let tile = TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy };
+                let Some(z) = actives.0.get(&tile).and_then(|&e| zombies.get(e).ok()) else { continue };
                 // Point dans le repère de la tile : cases qui touchent le carré du rayon.
-                let c = Pos { tile: t, local: [0.0; 2] }.vector_to(p);
+                let c = Pos { tile, local: [0.0; 2] }.vector_to(p);
                 if c[0].abs() > 500.0 + rayon || c[1].abs() > 500.0 + rayon {
                     continue;
                 }
                 let borne =
                     |v: f32| (((v + 500.0) / CASE_INDEX).floor() as i32).clamp(0, CASES_INDEX as i32 - 1) as usize;
-                let (i0, i1) = (borne(c[0] - rayon), borne(c[0] + rayon));
-                let (j0, j1) = (borne(c[1] - rayon), borne(c[1] + rayon));
-                let cases = self.cases(t, z);
-                for j in j0..=j1 {
-                    for i in i0..=i1 {
-                        for &rang in &cases[j * CASES_INDEX + i] {
-                            let zombie = &z.liste[rang as usize];
-                            let q = Pos { tile: t, local: zombie.local };
-                            let d = p.distance(q);
-                            if d < rayon {
-                                v.push(Proche {
-                                    d,
-                                    tile: t,
-                                    id: zombie.id,
-                                    pos: q,
-                                    errance: zombie.etat == Etat::Errance,
-                                    en_feu: zombie.brule > 0,
-                                });
-                            }
+                let cases = self.cases(tile, z);
+                for j in borne(c[1] - rayon)..=borne(c[1] + rayon) {
+                    for z in cases.rangee(j, (borne(c[0] - rayon), borne(c[0] + rayon))) {
+                        let pos = Pos { tile, local: z.local };
+                        let d = p.distance(pos);
+                        if d < rayon {
+                            v.push(Proche { d, tile, id: z.id, pos, errance: z.errance, en_feu: z.en_feu });
                         }
                     }
                 }
@@ -1477,6 +1505,30 @@ pub fn tirer_indirect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn l_index_range_chaque_zombie_dans_sa_case_et_dans_l_ordre() {
+        let tirage = |id: u32, k: u64| uniform(hash3(7, u64::from(id), k)) * 1000.0 - 500.0;
+        let genre = crate::catalogue::IdZombie(0);
+        let mut liste: Vec<Zombie> =
+            (0..3000).map(|id| Zombie::new(id, genre, [tirage(id, 0), tirage(id, 1)], 0.0)).collect();
+        // Aux quatre coins, à l'arrondi près : la dernière case les prend.
+        liste.extend([[-500.0, -500.0], [500.0, 500.0]].map(|local| Zombie::new(9_999, genre, local, 0.0)));
+        let cases = Cases::new(&liste);
+        let mut vus = 0;
+        for j in 0..CASES_INDEX {
+            let une_a_une: usize = (0..CASES_INDEX).map(|i| cases.rangee(j, (i, i)).len()).sum();
+            assert_eq!(cases.rangee(j, (0, CASES_INDEX - 1)).len(), une_a_une);
+            for i in 0..CASES_INDEX {
+                let dedans = |x: f32, k: usize| ((x + 500.0) / CASE_INDEX).min(CASES_INDEX as f32 - 1.0) as usize == k;
+                let attendus = liste.iter().filter(|z| dedans(z.local[0], i) && dedans(z.local[1], j)).map(|z| z.id);
+                let trouves: Vec<u32> = cases.rangee(j, (i, i)).iter().map(|z| z.id).collect();
+                vus += trouves.len();
+                assert_eq!(trouves, attendus.collect::<Vec<_>>(), "case ({i}, {j})");
+            }
+        }
+        assert_eq!(vus, liste.len());
+    }
 
     #[test]
     fn les_plus_proches_valides_comme_en_controlant_tout() {

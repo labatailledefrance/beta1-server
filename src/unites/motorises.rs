@@ -22,7 +22,6 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use beta1_common::catalogue::ReglesMarche;
-use beta1_common::codec::{Invalid, Reader, Result, Writer};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::Consigne;
 
@@ -32,7 +31,6 @@ use crate::app::{Tick, secondes, ticks_de};
 use crate::catalogue::{Catalogue, IdUnite};
 use crate::commandement::Organigramme;
 use crate::commandement::parcours::ParcoursSuivis;
-use crate::etat::format::Sauver;
 use crate::sante::Sante;
 use crate::vehicules::{Avaries, Carburant, Passagers, a_l_arret};
 
@@ -421,26 +419,7 @@ pub(super) fn noter(
     motorises.set_if_neq(suite);
 }
 
-impl Sauver for Etape {
-    fn ecrire(&self, w: &mut Writer) {
-        match self {
-            Etape::Appelee { jusqu_a } => {
-                w.u8(0);
-                jusqu_a.ecrire(w);
-            }
-            Etape::ABord => w.u8(1),
-            Etape::Descend => w.u8(2),
-        }
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        match r.u8()? {
-            0 => Ok(Etape::Appelee { jusqu_a: Sauver::lire(r)? }),
-            1 => Ok(Etape::ABord),
-            2 => Ok(Etape::Descend),
-            _ => Err(Invalid),
-        }
-    }
-}
+crate::etat::format::sauver_enum!(Etape { Appelee { jusqu_a }, ABord, Descend });
 
 crate::etat::format::sauver_struct!(Emmenee { vehicule, etape, consigne });
 crate::etat::format::sauver_struct!(Motorises { emmenees, renonces, attendent, arrets });

@@ -21,7 +21,7 @@ use beta1_server::explosions::{Crateres, Tir};
 use beta1_server::routes::classes::{INFINI, metrique};
 use beta1_server::routes::coupures::{Cause, DELAI};
 use beta1_server::routes::grille::depuis_absolue;
-use beta1_server::routes::ponts::Ponts;
+use beta1_server::routes::ponts::{Ponts, traversee};
 use beta1_server::routes::vue::{PERIODE_VUE, VueCoupures};
 use beta1_server::routes::{Coupures, EN_SERVICE, Reseau, ReseauModifie, Routes};
 use beta1_server::tiles::terrain::{Obstacle, case};
@@ -112,6 +112,43 @@ fn losange() -> RoadGraph {
         points: aretes.iter().flat_map(|a| [pt(a.0), pt(a.1)]).map(|p| p.map(|v| v as i32)).collect(),
         order: vec![3, 0, 1, 2],
     }
+}
+
+/// Des ponts, chacun d'une arête droite entre deux nœuds à elle : (pont de la BD TOPO, d'un bout, à l'autre), en m.
+fn ponts_separes(ponts: &[(u64, [i64; 2], [i64; 2])]) -> RoadGraph {
+    let n = ponts.len() as u32;
+    let bouts: Vec<[i64; 2]> = ponts.iter().flat_map(|p| [p.1, p.2]).map(|p| p.map(|v| v * 16)).collect();
+    RoadGraph {
+        u: (0..n).map(|k| 2 * k).collect(),
+        v: (0..n).map(|k| 2 * k + 1).collect(),
+        length_mm: ponts.iter().map(|(_, a, b)| (a[0].abs_diff(b[0]) + a[1].abs_diff(b[1])) as u32 * 1000).collect(),
+        ids: (1..=u64::from(n)).collect(),
+        first_rank: vec![0; ponts.len()],
+        attrs: vec![RoadAttr { nature: 2, importance: 3, width_dm: 60, ..Default::default() }; ponts.len()],
+        structure_of: (0..n).map(Some).collect(),
+        structures: ponts.iter().map(|p| Structure { bridge: Some(p.0), load_t: 80, width_dm: 0 }).collect(),
+        geometry_start: (0..=n).map(|e| 2 * e).collect(),
+        points: bouts.iter().map(|p| p.map(|v| v as i32)).collect(),
+        order: (0..2 * n).collect(),
+        nodes: bouts,
+    }
+}
+
+/// Deux chaussées côte à côte, un tablier par sens, font une seule traversée, comme les morceaux d'un même pont ; un pont plus
+/// loin, un autre à la suite et un autre en travers restent à part. La même, d'où qu'on parte (B-05).
+#[test]
+fn les_tabliers_d_un_ouvrage_font_une_traversee() {
+    let g = ponts_separes(&[
+        (10, [0, 0], [100, 0]),
+        (11, [100, 15], [0, 15]),
+        (12, [100, 0], [180, 0]),
+        (12, [180, 0], [260, 0]),
+        (13, [0, 80], [100, 80]),
+        (14, [50, -40], [50, 60]),
+    ]);
+    let r = Reseau::construire(g, base().itineraires());
+    let traversees: Vec<Vec<u32>> = (0..6).map(|e| traversee(&r, e)).collect();
+    assert_eq!(traversees, [vec![0, 1], vec![0, 1], vec![2, 3], vec![2, 3], vec![4], vec![5]]);
 }
 
 /// Monde avec le losange pour réseau, en service.

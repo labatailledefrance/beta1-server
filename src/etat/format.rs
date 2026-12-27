@@ -5,7 +5,7 @@
 //! exactement la partie continuée), les listes avec leur longueur, les
 //! collections triées dans leur ordre. Chaque structure déclare ses champs une
 //! fois, avec [`sauver_struct`], dans le module qui la définit (il voit ses
-//! champs privés).
+//! champs privés) ; chaque énumération ses variantes, avec [`sauver_enum`].
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -19,8 +19,8 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::piste::sommaire::Sommaire;
 use beta1_common::piste::{Piste, Rang, RefPiste};
 use beta1_common::protocol::{
-    Assise, Consigne, Destination, EtapeConvoi, EtapeNavette, EtatFret, EtatPoche, EtatTrain, Forme, Liaison, Parcours,
-    Patrouille, PhaseVol, Plages, ZonePose, ecrire_consigne, lire_consigne,
+    Assise, Consigne, Destination, EtapeConvoi, EtapeNavette, EtatFret, EtatPoche, EtatTrain, Forme, Largage, Liaison,
+    Obus, Parcours, Patrouille, PhaseVol, Plages, ZonePose, ecrire_consigne, lire_consigne,
 };
 
 /// Un type qui s'écrit dans un instantané et s'y relit à l'identique.
@@ -46,24 +46,45 @@ macro_rules! sauver_struct {
 }
 pub(crate) use sauver_struct;
 
-/// Déclare [`Sauver`] pour une énumération sans données, par son rang. Une variante oubliée ne compile pas : relue, elle
-/// rendrait l'instantané illisible, et la partie impossible à reprendre.
+/// Déclare [`Sauver`] pour une énumération : ses variantes, écrites par leur rang dans la déclaration, et leurs champs, nommés
+/// ou non (`Navette(navette)`). Une variante ou un champ oublié ne compile pas : relu de travers, il rendrait la partie
+/// impossible à reprendre.
 macro_rules! sauver_enum {
-    ($t:ident { $($variante:ident),* $(,)? }) => {
-        impl $crate::etat::format::Sauver for $t {
-            fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
-                w.u8(match self {
-                    $( $t::$variante => $t::$variante as u8, )*
-                });
+    ($t:ident { $($v:ident $({ $($c:ident),+ $(,)? })? $(( $x:ident ))?),+ $(,)? }) => {
+        const _: () = {
+            #[repr(u8)]
+            enum RangDeVariante {
+                $($v),+
             }
-            fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
-                let n = r.u8()?;
-                [$( $t::$variante ),*].into_iter().find(|v| *v as u8 == n).ok_or(beta1_common::codec::Invalid)
+            impl $crate::etat::format::Sauver for $t {
+                fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
+                    match self {
+                        $($t::$v $({ $($c),+ })? $(( $x ))? => {
+                            w.u8(RangDeVariante::$v as u8);
+                            $($($crate::etat::format::Sauver::ecrire($c, w);)+)?
+                            $($crate::etat::format::Sauver::ecrire($x, w);)?
+                        })+
+                    }
+                }
+                fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
+                    let rang = r.u8()?;
+                    $(if rang == RangDeVariante::$v as u8 {
+                        return Ok($t::$v
+                            $({ $($c: $crate::etat::format::Sauver::lire(r)?),+ })?
+                            $(( $crate::etat::format::champ(r, stringify!($x))? ))?);
+                    })+
+                    Err(beta1_common::codec::Invalid)
+                }
             }
-        }
+        };
     };
 }
 pub(crate) use sauver_enum;
+
+/// Relit le champ sans nom d'une variante, que sa déclaration appelle `_nom` ([`sauver_enum`]).
+pub(crate) fn champ<T: Sauver>(r: &mut Reader, _nom: &str) -> Result<T> {
+    T::lire(r)
+}
 
 /// Déclare [`Sauver`] pour un type à un seul champ public (`Type(pub T)`).
 macro_rules! sauver_newtype {
@@ -96,7 +117,7 @@ macro_rules! entiers {
         )*
     };
 }
-entiers!(u8 => u8, u16 => u16, u32 => u32, u64 => u64, i32 => i32, i64 => i64);
+entiers!(u8 => u8, u16 => u16, i16 => i16, u32 => u32, u64 => u64, i32 => i32, i64 => i64);
 
 impl Sauver for usize {
     fn ecrire(&self, w: &mut Writer) {
@@ -265,21 +286,7 @@ sauver_struct!(RefPiste { tile, rang });
 sauver_struct!(Piste { centre, axe, longueur, largeur });
 sauver_struct!(Sommaire { reference, piste, troncons });
 
-impl Sauver for Rang {
-    fn ecrire(&self, w: &mut Writer) {
-        match *self {
-            Rang::Dur(k) => (0u8, k).ecrire(w),
-            Rang::Sommaire(n) => (1u8, n).ecrire(w),
-        }
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        match r.u8()? {
-            0 => Ok(Rang::Dur(r.u16()?)),
-            1 => Ok(Rang::Sommaire(r.u32()?)),
-            _ => Err(Invalid),
-        }
-    }
-}
+sauver_enum!(Rang { Dur(rang), Sommaire(numero) });
 
 sauver_struct!(ZonePose { centre, rayon });
 sauver_struct!(Patrouille { centre, rayon, axe, forme });
@@ -303,34 +310,7 @@ sauver_newtype!(
     Plages
 );
 
-impl Sauver for Destination {
-    fn ecrire(&self, w: &mut Writer) {
-        match self {
-            Destination::Depot(n) => {
-                w.u8(0);
-                n.ecrire(w);
-            }
-            Destination::Point(p) => {
-                w.u8(1);
-                p.ecrire(w);
-            }
-            Destination::Unite(n) => {
-                w.u8(2);
-                n.ecrire(w);
-            }
-            Destination::ABord => w.u8(3),
-        }
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        Ok(match r.u8()? {
-            0 => Destination::Depot(Sauver::lire(r)?),
-            1 => Destination::Point(Sauver::lire(r)?),
-            2 => Destination::Unite(Sauver::lire(r)?),
-            3 => Destination::ABord,
-            _ => return Err(Invalid),
-        })
-    }
-}
+sauver_enum!(Destination { Depot(numero), Point(pos), Unite(numero), ABord });
 
 /// Consigne d'une formation (D-01) : l'encodage du protocole, qui arrondit les positions au 64e de mètre, comme les
 /// joueurs les donnent ; puis, au bit près, celle que le serveur calcule lui-même : la place d'une subordonnée dans le
@@ -366,96 +346,24 @@ impl Sauver for Liaison {
     }
 }
 
-impl Sauver for EtatFret {
-    fn ecrire(&self, w: &mut Writer) {
-        w.u8(*self as u8);
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        EtatFret::TOUS.get(usize::from(r.u8()?)).copied().ok_or(Invalid)
-    }
-}
-
-impl Sauver for Colis {
-    fn ecrire(&self, w: &mut Writer) {
-        w.u8(*self as u8);
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        Colis::TOUTES.get(usize::from(r.u8()?)).copied().ok_or(Invalid)
-    }
-}
-
-impl Sauver for Echelon {
-    fn ecrire(&self, w: &mut Writer) {
-        w.u8(*self as u8);
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        Echelon::depuis(r.u8()?).ok_or(Invalid)
-    }
-}
-
-impl Sauver for EtatTrain {
-    fn ecrire(&self, w: &mut Writer) {
-        w.u8(*self as u8);
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        EtatTrain::TOUS.get(usize::from(r.u8()?)).copied().ok_or(Invalid)
-    }
-}
-
-impl Sauver for Assise {
-    fn ecrire(&self, w: &mut Writer) {
-        match *self {
-            Assise::Sol => w.u8(0),
-            Assise::Tunnel => w.u8(1),
-            Assise::Tablier(z) => {
-                w.u8(2);
-                w.i16(z);
-            }
-        }
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        Ok(match r.u8()? {
-            0 => Assise::Sol,
-            1 => Assise::Tunnel,
-            2 => Assise::Tablier(r.i16()?),
-            _ => return Err(Invalid),
-        })
-    }
-}
-
-impl Sauver for EtapeNavette {
-    fn ecrire(&self, w: &mut Writer) {
-        w.u8(*self as u8);
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        EtapeNavette::depuis(r.u8()?).ok_or(Invalid)
-    }
-}
-
-impl Sauver for EtapeConvoi {
-    fn ecrire(&self, w: &mut Writer) {
-        w.u8(*self as u8);
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        EtapeConvoi::TOUTES.get(usize::from(r.u8()?)).copied().ok_or(Invalid)
-    }
-}
-
-impl Sauver for EtatPoche {
-    fn ecrire(&self, w: &mut Writer) {
-        w.u8(*self as u8);
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        EtatPoche::TOUS.get(usize::from(r.u8()?)).copied().ok_or(Invalid)
-    }
-}
+sauver_enum!(Assise { Sol, Tunnel, Tablier(hauteur) });
 
 sauver_enum!(Forme { Cercle, Huit });
+sauver_enum!(Obus { Explosif, Eclairant });
+sauver_enum!(Largage { Fret, Passagers });
+sauver_enum!(Colis { Caisse, Palette, Conteneur });
+sauver_enum!(Echelon { Equipe, Groupe, Patrouille, Section, Compagnie, Regiment, GroupeNaval });
+sauver_enum!(EtatFret { EnRoute, AuPort, SansGarnison, PeuProfond, RienACharger, SansCarburant });
+sauver_enum!(EtatTrain { Arrete, EnRoute, SansConducteur, SansVoie, SansCourant, VoieCoupee, Immobilise });
+sauver_enum!(EtatPoche { Tient, Sortie, Secourue, Perdue });
+sauver_enum!(EtapeNavette { VersNavire, AuNavire, VersPlage, ATerre });
+sauver_enum!(EtapeConvoi { Attend, VersRefuge, Embarque, VersPort, Debarque, SansLogement });
 sauver_enum!(PhaseVol { Pose, Montee, Croisiere, Descente, Panne, Roulage, Taxi, Treuil });
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::unites::Ordre;
 
     fn aller_retour<T: Sauver + PartialEq + std::fmt::Debug>(v: T) {
         let mut w = Writer::default();
@@ -484,6 +392,15 @@ mod tests {
             forme: Forme::Huit,
         });
         aller_retour(PhaseVol::Roulage);
+        // Une variante nue, avec un champ sans nom, avec des champs nommés.
+        for v in [Destination::ABord, Destination::Unite(7), Destination::Depot(7)] {
+            aller_retour(v);
+        }
+        for v in [Assise::Tunnel, Assise::Tablier(-3)] {
+            aller_retour(v);
+        }
+        let pos = Pos { tile: TileId { ix: 145, iy: 6838 }, local: [0.0; 2] };
+        aller_retour(Ordre::RemettreEnRoute { pos, epave: 2, but: None, travail: Some((40, 900)) });
         // Une place du dispositif n'est pas ronde : elle se relit pourtant au bit près.
         let place = Pos { tile: TileId { ix: 145, iy: 6838 }, local: [5.2e-6, 1.0 / 3.0] };
         aller_retour(Consigne::Rejoindre { but: place });

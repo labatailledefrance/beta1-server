@@ -149,30 +149,7 @@ impl crate::etat::Identite for Train {
     }
 }
 
-impl crate::etat::format::Sauver for OrdreTrain {
-    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
-        match self {
-            OrdreTrain::Tenir => w.u8(0),
-            OrdreTrain::Rejoindre { gare } => {
-                w.u8(1);
-                gare.ecrire(w);
-            }
-            OrdreTrain::Debarquer { depuis } => {
-                w.u8(2);
-                depuis.ecrire(w);
-            }
-        }
-    }
-    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
-        use crate::etat::format::Sauver;
-        Ok(match r.u8()? {
-            0 => OrdreTrain::Tenir,
-            1 => OrdreTrain::Rejoindre { gare: Sauver::lire(r)? },
-            2 => OrdreTrain::Debarquer { depuis: Sauver::lire(r)? },
-            _ => return Err(beta1_common::codec::Invalid),
-        })
-    }
-}
+crate::etat::format::sauver_enum!(OrdreTrain { Tenir, Rejoindre { gare }, Debarquer { depuis } });
 
 /// Plugin des trains ; après celui des voies ferrées et des lieux.
 pub struct TrainsPlugin;

@@ -279,48 +279,15 @@ impl crate::etat::Identite for Navire {
     }
 }
 
-impl crate::etat::format::Sauver for OrdreNavire {
-    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
-        match self {
-            OrdreNavire::Tenir => w.u8(0),
-            OrdreNavire::Rejoindre { but } => {
-                w.u8(1);
-                but.ecrire(w);
-            }
-            OrdreNavire::Patrouiller { circuit, depart } => {
-                w.u8(2);
-                circuit.ecrire(w);
-                depart.ecrire(w);
-            }
-            OrdreNavire::Debarquer => w.u8(3),
-            OrdreNavire::Navette(n) => {
-                w.u8(4);
-                n.ecrire(w);
-            }
-            OrdreNavire::Feu(m) => {
-                w.u8(5);
-                m.ecrire(w);
-            }
-            OrdreNavire::MettreATerre { depuis } => {
-                w.u8(6);
-                depuis.ecrire(w);
-            }
-        }
-    }
-    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
-        use crate::etat::format::Sauver;
-        Ok(match r.u8()? {
-            0 => OrdreNavire::Tenir,
-            1 => OrdreNavire::Rejoindre { but: Sauver::lire(r)? },
-            2 => OrdreNavire::Patrouiller { circuit: Sauver::lire(r)?, depart: Sauver::lire(r)? },
-            3 => OrdreNavire::Debarquer,
-            4 => OrdreNavire::Navette(Sauver::lire(r)?),
-            5 => OrdreNavire::Feu(Sauver::lire(r)?),
-            6 => OrdreNavire::MettreATerre { depuis: Sauver::lire(r)? },
-            _ => return Err(beta1_common::codec::Invalid),
-        })
-    }
-}
+crate::etat::format::sauver_enum!(OrdreNavire {
+    Tenir,
+    Rejoindre { but },
+    Patrouiller { circuit, depart },
+    Debarquer,
+    MettreATerre { depuis },
+    Navette(navette),
+    Feu(mission),
+});
 
 /// Navires du scénario pas encore mis à flot : (rang dans le scénario, navire).
 #[derive(Resource, Debug, Clone, Default)]

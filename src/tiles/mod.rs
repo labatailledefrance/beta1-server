@@ -53,7 +53,7 @@ use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
 
 use beta1_common::catalogue::ReglesEpaves;
-use beta1_common::codec::{Reader, Writer};
+use beta1_common::codec::Reader;
 use beta1_common::geo::TileId;
 use beta1_common::protocol::Depart;
 
@@ -675,36 +675,8 @@ fn mettre_en_service(
 crate::etat::format::sauver_newtype!(ActiverTile);
 crate::etat::format::sauver_struct!(Bloquer { tile, cases, par });
 
-impl Sauver for Fermeture {
-    fn ecrire(&self, w: &mut Writer) {
-        match self {
-            Fermeture::Construction(o) => (0u8, *o).ecrire(w),
-            Fermeture::Gravats(o) => (1u8, *o).ecrire(w),
-            Fermeture::Murs => w.u8(2),
-            Fermeture::Pont => w.u8(3),
-        }
-    }
-    fn lire(r: &mut Reader) -> beta1_common::codec::Result<Self> {
-        Ok(match r.u8()? {
-            0 => Fermeture::Construction(Sauver::lire(r)?),
-            1 => Fermeture::Gravats(Sauver::lire(r)?),
-            2 => Fermeture::Murs,
-            3 => Fermeture::Pont,
-            _ => return Err(beta1_common::codec::Invalid),
-        })
-    }
-}
+crate::etat::format::sauver_enum!(Fermeture { Construction(obstacle), Gravats(obstacle), Murs, Pont });
 crate::etat::format::sauver_struct!(Debloquer { tile, cases, de });
 
-impl Sauver for Rouverture {
-    fn ecrire(&self, w: &mut Writer) {
-        w.u8(*self as u8);
-    }
-    fn lire(r: &mut Reader) -> beta1_common::codec::Result<Self> {
-        [Rouverture::Constructions, Rouverture::Gravats, Rouverture::Epaves]
-            .get(usize::from(r.u8()?))
-            .copied()
-            .ok_or(beta1_common::codec::Invalid)
-    }
-}
+crate::etat::format::sauver_enum!(Rouverture { Constructions, Gravats, Epaves });
 crate::etat::format::sauver_struct!(PontsDetruits { ponts, detruits });

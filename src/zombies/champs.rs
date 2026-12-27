@@ -6,7 +6,8 @@
 //! zone une **carte des distances à pied** jusqu'aux buts, sur la grille de
 //! 2 m des tiles actives ; chaque zombie n'a plus qu'à descendre la pente,
 //! comme l'eau qui suit le relief. C'est le principe d'une table de routage
-//! calculée une fois pour tout le réseau, au lieu d'une recherche par paquet.
+//! calculée une fois pour tout le réseau, au lieu d'une recherche par paquet ;
+//! comme elle, le champ ne garde que le prochain saut de chaque case.
 //!
 //! Deux champs : un vers les buts des zombies **en chasse**, un vers ceux des
 //! zombies **attirés** par un bruit, pour qu'un zombie attiré ne parte pas
@@ -41,12 +42,12 @@ use beta1_common::tile::sections::GRID;
 use self::calcul::calculer;
 use super::{Etat, Zombies};
 use crate::app::Tick;
-use crate::routes::grille::{Grille, case_globale, centre};
-use crate::tiles::terrain::{CASE, P_ZOMBIE};
+use crate::routes::grille::{Grille, case_globale};
+use crate::tiles::terrain::{self, CASE, P_ZOMBIE};
 use crate::tiles::{TileActive, TilesActives};
 
 /// Distance infinie (case hors du champ ou infranchissable).
-pub const INF: u16 = u16::MAX;
+const INF: u16 = u16::MAX;
 /// Portée d'un champ (m).
 pub const PORTEE: f32 = 600.0;
 /// Délai entre le lancement d'un champ et sa reprise (ticks) : 0,5 s.
@@ -66,59 +67,57 @@ const PAS: u32 = 10;
 /// Voisins : (di, dj, coût) ; [`PAS`] par pas de 2 m, soit 0,2 m par unité.
 const VOISINS: [(i32, i32, u32); 8] =
     [(1, 0, PAS), (-1, 0, PAS), (0, 1, PAS), (0, -1, PAS), (1, 1, 14), (1, -1, 14), (-1, 1, 14), (-1, -1, 14)];
+/// Rang dans [`VOISINS`] d'une case sans voisine plus basse : hors du champ, ou au fond.
+const AUCUNE: u8 = u8::MAX;
 /// Mètres par unité de distance.
 const UNITE: f32 = CASE / PAS as f32;
 
-/// Champ de distance : une page de `GRID × GRID` distances par tile atteinte.
+/// Champ : pour chaque case, le rang dans [`VOISINS`] de sa voisine la plus proche d'un but ; une page de `GRID × GRID` cases
+/// par tile atteinte.
 #[derive(Debug, Default, Clone)]
 pub struct Champ {
-    pages: BTreeMap<TileId, Arc<Vec<u16>>>,
+    pages: BTreeMap<TileId, Arc<Vec<u8>>>,
 }
 
 impl Champ {
-    /// Distance (unités de 0,2 m) de la case globale `c` ; [`INF`] hors du champ.
-    pub fn valeur(&self, c: [i32; 2]) -> u16 {
-        let t = TileId { ix: c[0].div_euclid(G), iy: c[1].div_euclid(G) };
-        self.pages.get(&t).map_or(INF, |p| p[(c[1].rem_euclid(G) * G + c[0].rem_euclid(G)) as usize])
+    /// Le champ dans la tile `t`.
+    fn dans(&self, t: TileId) -> Page<'_> {
+        Page(self.pages.get(&t).map(|p| p.as_slice()))
     }
+}
 
-    /// Aucune case atteinte.
-    pub fn est_vide(&self) -> bool {
-        self.pages.is_empty()
-    }
+/// Un champ dans une tile ; `None` : il ne l'atteint pas.
+#[derive(Debug, Clone, Copy)]
+pub struct Page<'a>(Option<&'a [u8]>);
 
-    /// Direction (unitaire) vers la case voisine la plus basse ; `None` hors
-    /// du champ ou au fond. Pas de diagonale qui coupe un coin.
-    pub fn pente(&self, p: Pos) -> Option<[f32; 2]> {
-        let c = case_globale(p);
-        let v = self.valeur(c);
-        if v == INF {
-            return None;
-        }
-        // Page de la case gardée en main : on ne relit la table qu'au bord de la tile.
-        let t = TileId { ix: c[0].div_euclid(G), iy: c[1].div_euclid(G) };
-        let page = self.pages.get(&t);
-        let valeur = |q: [i32; 2]| {
-            let (i, j) = (q[0] - t.ix * G, q[1] - t.iy * G);
-            match page {
-                Some(p) if (0..G).contains(&i) && (0..G).contains(&j) => p[(j * G + i) as usize],
-                _ => self.valeur(q),
-            }
-        };
-        let mut meilleur = (v, 0, 0);
-        for &(di, dj, _) in &VOISINS {
-            let w = valeur([c[0] + di, c[1] + dj]);
-            let coin = di == 0 || dj == 0 || (valeur([c[0] + di, c[1]]) != INF && valeur([c[0], c[1] + dj]) != INF);
-            if w < meilleur.0 && coin {
-                meilleur = (w, di, dj);
-            }
-        }
-        if (meilleur.1, meilleur.2) == (0, 0) {
-            return None;
-        }
-        let d = p.vector_to(centre([c[0] + meilleur.1, c[1] + meilleur.2]));
+impl Page<'_> {
+    /// Direction (unitaire), depuis la position locale `p`, vers le centre de la case voisine la plus basse ; `None` hors du
+    /// champ ou au fond.
+    pub fn pente(self, p: [f32; 2]) -> Option<[f32; 2]> {
+        let k = terrain::case(p)?;
+        let &(di, dj, _) = VOISINS.get(usize::from(self.0?[k]))?;
+        let vers = |rang: usize, pas: i32, x: f32| (rang as f32 + pas as f32 + 0.5) * CASE - 500.0 - x;
+        let d = [vers(k % GRID, di, p[0]), vers(k / GRID, dj, p[1])];
         let n = (d[0] * d[0] + d[1] * d[1]).sqrt().max(1e-3);
         Some([d[0] / n, d[1] / n])
+    }
+}
+
+/// Les deux champs dans une tile.
+#[derive(Debug, Clone, Copy)]
+pub struct Pages<'a> {
+    chasse: Page<'a>,
+    attire: Page<'a>,
+}
+
+impl Pages<'_> {
+    /// Pente ([`Page::pente`]), en `p`, du champ que suit un zombie dans cet état.
+    pub fn pente(&self, etat: Etat, p: [f32; 2]) -> Option<[f32; 2]> {
+        match etat {
+            Etat::Errance => None,
+            Etat::Chasse => self.chasse.pente(p),
+            Etat::Attire => self.attire.pente(p),
+        }
     }
 }
 
@@ -183,13 +182,9 @@ impl Champs {
         }
     }
 
-    /// Champ suivi par un zombie dans cet état.
-    pub fn de(&self, etat: Etat) -> Option<&Champ> {
-        match etat {
-            Etat::Errance => None,
-            Etat::Chasse => Some(&self.chasse),
-            Etat::Attire => Some(&self.attire),
-        }
+    /// Les deux champs dans la tile `t`.
+    pub fn dans(&self, t: TileId) -> Pages<'_> {
+        Pages { chasse: self.chasse.dans(t), attire: self.attire.dans(t) }
     }
 }
 
@@ -266,7 +261,9 @@ pub fn mettre_a_jour(
 
 #[cfg(test)]
 mod tests {
+    use super::calcul::distance;
     use super::*;
+    use crate::routes::grille::centre;
     use crate::tiles::terrain::{Obstacle, P_BATI, P_PIETON, Terrain};
 
     const T: TileId = TileId { ix: 146, iy: 6837 };
@@ -283,26 +280,31 @@ mod tests {
         Grille::new([(T, Arc::new(te))].into_iter().collect())
     }
 
+    fn pente(champ: &Champ, p: Pos) -> Option<[f32; 2]> {
+        champ.dans(p.tile).pente(p.local)
+    }
+
     #[test]
     fn le_champ_contourne_le_mur() {
         let g = grille_avec_mur();
         let source = [T.ix * G + 260, T.iy * G + 250];
         let champ = calculer(&g, &[source]);
-        assert_eq!(champ.valeur(source), 0);
+        let valeur = |c| distance(&g, &[source], c);
+        assert_eq!(valeur(source), 0);
         // Juste de l'autre côté du mur : le détour par un bout du mur (≈ 220 m) au lieu de 20 m.
         let derriere = [T.ix * G + 240, T.iy * G + 250];
-        let d = f32::from(champ.valeur(derriere)) * UNITE;
+        let d = f32::from(valeur(derriere)) * UNITE;
         assert!(d > 200.0 && d < 250.0, "{d} m");
         // Le mur lui-même et ce qui est au-delà de la portée ne sont pas atteints.
-        assert_eq!(champ.valeur([T.ix * G + 250, T.iy * G + 250]), INF);
+        assert_eq!(valeur([T.ix * G + 250, T.iy * G + 250]), INF);
         // La pente, au pied du mur, longe le mur (nord ou sud) au lieu d'y foncer.
         let p = centre(derriere);
-        let dir = champ.pente(p).unwrap();
+        let dir = pente(&champ, p).unwrap();
         assert!(dir[1].abs() > 0.7, "{dir:?}");
         // En descendant la pente, on arrive à la source.
         let mut q = p;
         for _ in 0..2000 {
-            let Some(d) = champ.pente(q) else { break };
+            let Some(d) = pente(&champ, q) else { break };
             q = q.offset([d[0] * 1.0, d[1] * 1.0]);
             assert!(g.passe(q, P_ZOMBIE), "dans le mur en {q:?}");
         }
@@ -312,32 +314,33 @@ mod tests {
     #[test]
     fn la_foule_contourne_ou_attaque_selon_le_cout() {
         // Le même mur, bâti : 20 m tout droit ou 220 m de détour.
+        let (source, derriere) = ([T.ix * G + 260, T.iy * G + 250], [T.ix * G + 240, T.iy * G + 250]);
+        // Distance de derrière le mur (m), et par où la foule part.
         let champ = |cout: u16| {
             let mut te = Terrain::mer(T);
             te.passage.fill(P_PIETON | P_ZOMBIE);
             let mur: Vec<u32> = (200..=300).map(|j| j * GRID as u32 + 250).collect();
             te.fermer(&mur, Obstacle { vue: false, hauteur: 110, cout, allure: 0, porte: false });
-            calculer(&Grille::new([(T, Arc::new(te))].into_iter().collect()), &[[T.ix * G + 260, T.iy * G + 250]])
+            let g = Grille::new([(T, Arc::new(te))].into_iter().collect());
+            let d = f32::from(distance(&g, &[source], derriere)) * UNITE;
+            (d, pente(&calculer(&g, &[source]), centre(derriere)).unwrap())
         };
-        let derriere = [T.ix * G + 240, T.iy * G + 250];
         // Quarante cases de rue (80 m) : on y va tout droit.
-        let court = champ(40);
-        assert!((f32::from(court.valeur(derriere)) * UNITE - 120.0).abs() < 0.1, "20 cases et 40 de plus");
-        let dir = court.pente(centre(derriere)).unwrap();
+        let (d, dir) = champ(40);
+        assert!((d - 120.0).abs() < 0.1, "20 cases et 40 de plus");
         assert!(dir[0] > 0.9, "{dir:?}");
         // Deux cents cases (400 m) : le détour est plus court.
-        let long = champ(200);
-        let d = f32::from(long.valeur(derriere)) * UNITE;
+        let (d, dir) = champ(200);
         assert!(d > 200.0 && d < 250.0, "{d} m");
-        assert!(long.pente(centre(derriere)).unwrap()[1].abs() > 0.7);
+        assert!(dir[1].abs() > 0.7, "{dir:?}");
     }
 
     #[test]
     fn sans_source_ou_hors_des_tiles() {
         let g = grille_avec_mur();
-        assert!(calculer(&g, &[]).est_vide());
+        assert!(calculer(&g, &[]).pages.is_empty());
         // Source hors des tiles actives : rien.
-        assert!(calculer(&g, &[[0, 0]]).est_vide());
-        assert_eq!(Champ::default().pente(centre([T.ix * G, T.iy * G])), None);
+        assert!(calculer(&g, &[[0, 0]]).pages.is_empty());
+        assert_eq!(pente(&Champ::default(), centre([T.ix * G, T.iy * G])), None);
     }
 }

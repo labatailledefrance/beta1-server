@@ -2,9 +2,7 @@
 
 use bevy::prelude::*;
 
-use beta1_common::codec::{Invalid, Reader, Result, Writer};
 use beta1_common::geo::Pos;
-use beta1_common::protocol::Obus;
 
 use super::binomes::Binomes;
 use super::colonne::{Colonne, ProchaineColonne};
@@ -19,7 +17,7 @@ use super::{
     ABord, Dedans, Etape, EtapeAppro, EtapeCorps, EtapeDepannage, EtapeRavitaillement, EtapeTravail, GroupesEnAttente,
     Intention, Mobile, Mordue, Ordre, ProchaineUnite, Unite,
 };
-use crate::etat::format::{Sauver, sauver_enum, sauver_newtype, sauver_struct};
+use crate::etat::format::{sauver_enum, sauver_newtype, sauver_struct};
 use crate::etat::{Identite, Inscrire, Rang, Section, lire};
 
 /// Inscrit l'état des unités.
@@ -72,233 +70,29 @@ sauver_struct!(Mordue { depuis, au, genre });
 sauver_struct!(ABord { vehicule });
 sauver_struct!(Dedans { tile, batiment });
 
-impl Sauver for Ordre {
-    fn ecrire(&self, w: &mut Writer) {
-        match self {
-            Ordre::Tenir => w.u8(0),
-            Ordre::Rejoindre { but } => {
-                w.u8(1);
-                but.ecrire(w);
-            }
-            Ordre::Embarquer { vehicule, but } => {
-                w.u8(2);
-                vehicule.ecrire(w);
-                but.ecrire(w);
-            }
-            Ordre::Rembarquer { navire, but } => {
-                w.u8(18);
-                navire.ecrire(w);
-                but.ecrire(w);
-            }
-            Ordre::Batir { zone, rayon, chantier, but } => {
-                w.u8(3);
-                zone.ecrire(w);
-                rayon.ecrire(w);
-                chantier.ecrire(w);
-                but.ecrire(w);
-            }
-            Ordre::Approvisionner { zone, rayon, depot, etape, but, depuis } => {
-                w.u8(10);
-                zone.ecrire(w);
-                rayon.ecrire(w);
-                depot.ecrire(w);
-                etape.ecrire(w);
-                but.ecrire(w);
-                depuis.ecrire(w);
-            }
-            Ordre::Entrer { tile, batiment, but } => {
-                w.u8(7);
-                tile.ecrire(w);
-                batiment.ecrire(w);
-                but.ecrire(w);
-            }
-            Ordre::MissionDeFeu { centre, rayon, coups, depuis, obus } => {
-                w.u8(8);
-                centre.ecrire(w);
-                rayon.ecrire(w);
-                coups.ecrire(w);
-                depuis.ecrire(w);
-                (*obus == Obus::Eclairant).ecrire(w);
-            }
-            Ordre::Decontaminer { zone, but } => {
-                w.u8(6);
-                zone.ecrire(w);
-                but.ecrire(w);
-            }
-            Ordre::Ravitailler { groupe, depot, etape, but, depuis } => {
-                w.u8(5);
-                groupe.ecrire(w);
-                depot.ecrire(w);
-                w.u8(*etape as u8);
-                but.ecrire(w);
-                depuis.ecrire(w);
-            }
-            Ordre::TraiterCorps { site, etape, but, depuis } => {
-                w.u8(9);
-                site.ecrire(w);
-                etape.ecrire(w);
-                but.ecrire(w);
-                depuis.ecrire(w);
-            }
-            Ordre::Emballer { depot, ressource, quantite, colis, etape, but, depuis } => {
-                w.u8(11);
-                depot.ecrire(w);
-                ressource.ecrire(w);
-                quantite.ecrire(w);
-                colis.ecrire(w);
-                etape.ecrire(w);
-                but.ecrire(w);
-                depuis.ecrire(w);
-            }
-            Ordre::Transvaser { vers, etape, but, depuis } => {
-                w.u8(12);
-                vers.ecrire(w);
-                etape.ecrire(w);
-                but.ecrire(w);
-                depuis.ecrire(w);
-            }
-            Ordre::Instruire { modele } => {
-                w.u8(15);
-                modele.ecrire(w);
-            }
-            Ordre::Eteindre { zone, but } => {
-                w.u8(14);
-                zone.ecrire(w);
-                but.ecrire(w);
-            }
-            Ordre::Depanner { vehicule, etape, but, depuis } => {
-                w.u8(13);
-                vehicule.ecrire(w);
-                etape.ecrire(w);
-                but.ecrire(w);
-                depuis.ecrire(w);
-            }
-            Ordre::RemettreEnRoute { pos, epave, but, travail } => {
-                w.u8(16);
-                pos.ecrire(w);
-                epave.ecrire(w);
-                but.ecrire(w);
-                travail.ecrire(w);
-            }
-            Ordre::Poster { construction, but } => {
-                w.u8(17);
-                construction.ecrire(w);
-                but.ecrire(w);
-            }
-            Ordre::SeRavitailler { depot, but, place } => {
-                w.u8(19);
-                depot.ecrire(w);
-                but.ecrire(w);
-                place.ecrire(w);
-            }
-            Ordre::Charger { depot, ressource, quantite, vers, etape, but, depuis, navette } => {
-                w.u8(4);
-                navette.ecrire(w);
-                depot.ecrire(w);
-                ressource.ecrire(w);
-                quantite.ecrire(w);
-                vers.ecrire(w);
-                etape.ecrire(w);
-                but.ecrire(w);
-                depuis.ecrire(w);
-            }
-        }
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        Ok(match r.u8()? {
-            0 => Ordre::Tenir,
-            1 => Ordre::Rejoindre { but: Sauver::lire(r)? },
-            2 => Ordre::Embarquer { vehicule: Sauver::lire(r)?, but: Sauver::lire(r)? },
-            18 => Ordre::Rembarquer { navire: Sauver::lire(r)?, but: Sauver::lire(r)? },
-            3 => Ordre::Batir {
-                zone: Sauver::lire(r)?,
-                rayon: Sauver::lire(r)?,
-                chantier: Sauver::lire(r)?,
-                but: Sauver::lire(r)?,
-            },
-            10 => Ordre::Approvisionner {
-                zone: Sauver::lire(r)?,
-                rayon: Sauver::lire(r)?,
-                depot: Sauver::lire(r)?,
-                etape: Sauver::lire(r)?,
-                but: Sauver::lire(r)?,
-                depuis: Sauver::lire(r)?,
-            },
-            11 => Ordre::Emballer {
-                depot: Sauver::lire(r)?,
-                ressource: Sauver::lire(r)?,
-                quantite: Sauver::lire(r)?,
-                colis: Sauver::lire(r)?,
-                etape: Sauver::lire(r)?,
-                but: Sauver::lire(r)?,
-                depuis: Sauver::lire(r)?,
-            },
-            12 => Ordre::Transvaser {
-                vers: Sauver::lire(r)?,
-                etape: Sauver::lire(r)?,
-                but: Sauver::lire(r)?,
-                depuis: Sauver::lire(r)?,
-            },
-            14 => Ordre::Eteindre { zone: Sauver::lire(r)?, but: Sauver::lire(r)? },
-            15 => Ordre::Instruire { modele: Sauver::lire(r)? },
-            16 => Ordre::RemettreEnRoute {
-                pos: Sauver::lire(r)?,
-                epave: Sauver::lire(r)?,
-                but: Sauver::lire(r)?,
-                travail: Sauver::lire(r)?,
-            },
-            17 => Ordre::Poster { construction: Sauver::lire(r)?, but: Sauver::lire(r)? },
-            19 => Ordre::SeRavitailler { depot: Sauver::lire(r)?, but: Sauver::lire(r)?, place: Sauver::lire(r)? },
-            13 => Ordre::Depanner {
-                vehicule: Sauver::lire(r)?,
-                etape: Sauver::lire(r)?,
-                but: Sauver::lire(r)?,
-                depuis: Sauver::lire(r)?,
-            },
-            6 => Ordre::Decontaminer { zone: Sauver::lire(r)?, but: Sauver::lire(r)? },
-            9 => Ordre::TraiterCorps {
-                site: Sauver::lire(r)?,
-                etape: Sauver::lire(r)?,
-                but: Sauver::lire(r)?,
-                depuis: Sauver::lire(r)?,
-            },
-            7 => Ordre::Entrer { tile: Sauver::lire(r)?, batiment: Sauver::lire(r)?, but: Sauver::lire(r)? },
-            8 => Ordre::MissionDeFeu {
-                centre: Sauver::lire(r)?,
-                rayon: Sauver::lire(r)?,
-                coups: Sauver::lire(r)?,
-                depuis: Sauver::lire(r)?,
-                obus: if Sauver::lire(r)? { Obus::Eclairant } else { Obus::Explosif },
-            },
-            5 => {
-                let (groupe, depot) = (Sauver::lire(r)?, Sauver::lire(r)?);
-                let etape = match r.u8()? {
-                    0 => EtapeRavitaillement::Suivre,
-                    1 => EtapeRavitaillement::VersDepot,
-                    2 => EtapeRavitaillement::Chargement,
-                    _ => return Err(Invalid),
-                };
-                Ordre::Ravitailler { groupe, depot, etape, but: Sauver::lire(r)?, depuis: Sauver::lire(r)? }
-            }
-            4 => {
-                let navette = Sauver::lire(r)?;
-                let (depot, ressource, quantite) = (Sauver::lire(r)?, Sauver::lire(r)?, Sauver::lire(r)?);
-                let (vers, etape) = (Sauver::lire(r)?, Sauver::lire(r)?);
-                Ordre::Charger {
-                    depot,
-                    ressource,
-                    quantite,
-                    vers,
-                    etape,
-                    but: Sauver::lire(r)?,
-                    depuis: Sauver::lire(r)?,
-                    navette,
-                }
-            }
-            _ => return Err(Invalid),
-        })
-    }
-}
+sauver_enum!(Ordre {
+    Tenir,
+    Rejoindre { but },
+    Embarquer { vehicule, but },
+    Rembarquer { navire, but },
+    Entrer { tile, batiment, but },
+    Batir { zone, rayon, chantier, but },
+    Charger { depot, ressource, quantite, vers, etape, but, depuis, navette },
+    Decontaminer { zone, but },
+    MissionDeFeu { centre, rayon, coups, depuis, obus },
+    TraiterCorps { site, etape, but, depuis },
+    Instruire { modele },
+    Approvisionner { zone, rayon, depot, etape, but, depuis },
+    Ravitailler { groupe, depot, etape, but, depuis },
+    Emballer { depot, ressource, quantite, colis, etape, but, depuis },
+    Transvaser { vers, etape, but, depuis },
+    Eteindre { zone, but },
+    Depanner { vehicule, etape, but, depuis },
+    RemettreEnRoute { pos, epave, but, travail },
+    Poster { construction, but },
+    SeRavitailler { depot, but, place },
+});
+sauver_enum!(EtapeRavitaillement { Suivre, VersDepot, Chargement });
 
 sauver_enum!(EtapeTravail { EnRoute, Travail });
 sauver_enum!(EtapeDepannage { VersVehicule, Attelage, VersAtelier });

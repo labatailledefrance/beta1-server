@@ -1,0 +1,20 @@
+#:schema ../../../schema/objet.schema.json
+# Infirmier amputé, à l'arrière (A-18, documentation/game-elements/units/infanterie/infirmier.md) : il tient les lits d'un
+# hôpital, soigne ceux qui l'entourent, et ne revient pas au combat : sans arme, il ne court plus. Il a l'allure d'un
+# infirmier de combat. Valeurs de départ : hypothèses (D-06).
+[unite]
+itineraire = "pieton"
+vitesse_marche = 1.1
+vitesse_course = 1.1
+modele = "soldat-infirmier"
+infirmier = true
+# Sans optique de nuit (A-11) : hypothèses, à régler en tests de jeu (D-06).
+vue_de_nuit = { noire = 50.0, pleine_lune = 150.0 }
+
+# Inventaire individuel (D-05) : hypothèses, à régler en tests de jeu (D-06).
+[unite.inventaire]
+porte = { masse = 12.0, volume = 15.0 }
+sac_a_dos = { masse = 15.0, volume = 30.0 }
+rations = 2.0
+eau = 4.0
+materiel_medical = 3.0

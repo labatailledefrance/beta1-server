@@ -28,6 +28,7 @@ mod entretien;
 mod epaves;
 mod etat;
 mod explosions;
+mod feux_batiments;
 mod flammes;
 mod flotte;
 mod franchissement;
