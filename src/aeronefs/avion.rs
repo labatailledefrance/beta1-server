@@ -195,7 +195,7 @@ impl Avion {
         (self.approche, self.piste, self.demande) = (None, None, None);
     }
 
-    /// Détruit au sol : il s'arrête où il est, et n'attend plus rien.
+    /// Détruit ou à sec au sol : il s'arrête où il est.
     pub(super) fn arreter(&mut self) {
         (self.vitesse, self.roulage, self.taxi) = (0.0, None, None);
     }
@@ -1049,8 +1049,7 @@ fn rouler_sur_la_piste(
     if sens == Roulage::Decollage && reservoir.0 <= 0.0 {
         info!(numero, "avion : à sec au décollage, arrêté sur la piste");
         v.phase = PhaseVol::Pose;
-        av.roulage = None;
-        av.vitesse = 0.0;
+        av.arreter();
         **ordre = OrdreVol::Tenir;
         return;
     }
@@ -1187,7 +1186,8 @@ pub fn voler(
 
 /// Roulage au sol pendant un tick : vers l'étape visée, en ligne droite, à sa vitesse de
 /// roulage ; il rend la piste en la quittant vers un emplacement ; arrivé, il s'arrête
-/// (sur l'emplacement, à son cap). À sec, il s'arrête où il est.
+/// (sur l'emplacement, à son cap). À sec, il s'arrête où il est ; encore sur la piste, il la bloque et ne
+/// retient plus d'emplacement : il en choisira un quand il aura de nouveau du carburant.
 fn rouler_au_sol(
     numero: u32,
     v: &mut Vol,
@@ -1203,8 +1203,10 @@ fn rouler_au_sol(
     if reservoir.0 <= 0.0 {
         info!(numero, "avion : à sec au roulage, arrêté");
         v.phase = PhaseVol::Pose;
-        av.taxi = None;
-        av.vitesse = 0.0;
+        av.arreter();
+        if av.piste.is_some() {
+            av.emplacement = None;
+        }
         return;
     }
     reservoir.0 = (reservoir.0 - t.consommation * DT).max(0.0);

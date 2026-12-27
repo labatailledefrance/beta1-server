@@ -1,16 +1,22 @@
 //! Ce qu'un joueur voit de ce qui bouge sous sa caméra (H-05) : reçu en différences par un vrai socket, c'est le monde,
-//! à chaque état ; immobile, rien ne part.
+//! à chaque état ; immobile, rien ne part. Et ce qui l'entoure : bâtiments occupés, obus en vol, explosions, feu, dégâts.
+
+use std::sync::Arc;
 
 use bevy::prelude::*;
 
 use crate::commun;
 use crate::commun::joueur::{Joueur, en_ligne};
 use beta1_common::geo::{Pos, TileId, cap_octet};
-use beta1_common::protocol::{Consigne, PhaseVol};
+use beta1_common::protocol::{BATIMENT_INTACT, ClientMessage, Consigne, MeteoLocale, Obus, PhaseVol, ServerMessage};
 use beta1_server::aeronefs::{Aeronef, Vol};
-use beta1_server::app::{self, Monde, secondes};
+use beta1_server::app::{self, Monde, Tick, secondes};
+use beta1_server::catalogue::Catalogue;
+use beta1_server::explosions::Tir;
+use beta1_server::incendies::Allumage;
 use beta1_server::navires::{Nage, Navire};
 use beta1_server::reseau::etat::PERIODE_ETAT;
+use beta1_server::tiles::Publication;
 use beta1_server::unites::{Mobile, OrdreJoueur, Unite};
 
 const T: TileId = TileId { ix: 146, iy: 6837 };
@@ -122,4 +128,86 @@ fn un_joueur_voit_le_monde_en_differences() {
     assert_eq!(j.unites.iter().map(|u| u.numero).collect::<Vec<_>>(), fusiliers);
     assert!(j.unites.iter().all(|u| u.pos.distance(but) < 60.0 && u.sante.is_some()));
     assert_eq!(j.aeronefs[0].passagers, 0);
+}
+
+/// Un village et, à l'est, deux tiles de lande ; quatre fusiliers près d'une maison, un mortier.
+fn village() -> Monde {
+    const LANDE: u8 = 6;
+    let maisons = [(3, [[0.0, -300.0], [10.0, -290.0]], 60), (9, [[120.0, -300.0], [130.0, -290.0]], 60)];
+    let d = commun::dossier();
+    commun::publication_de(&d, &[&[T, EST, TileId { ix: 148, iy: 6837 }]], |t| {
+        if t == T { commun::tile_village(t, &maisons, 29_155) } else { commun::tile_foret(t, LANDE) }
+    });
+    let scenario = r#"[scenario]
+graine = 2030
+densite_zombies = 0.0
+type_zombie = "ordinaire"
+zones_peuplees = []
+tiles_actives = [{ zone = "LAMB93", x = [146, 148], y = [6837, 6837] }]
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146505.0
+y = 6837240.0
+membres = ["fusilier", "fusilier", "fusilier", "fusilier"]
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146500.0
+y = 6837600.0
+membres = ["griffon-mepac"]
+"#;
+    let p = Arc::new(Publication::ouvrir(&d, 1).unwrap());
+    Monde::new(commun::avec_scenario("essai-village", scenario), Some(p), "officiel").unwrap()
+}
+
+/// Ses ordres partent de son client ; il voit ceux qui sont entrés dans un bâtiment, l'obus en vol et son explosion, la
+/// lande qui brûle et la maison touchée.
+#[test]
+fn un_joueur_voit_ce_qui_l_entoure() {
+    let (mut a, mut j) = en_ligne(village(), Pos { tile: T, local: [0.0; 2] });
+    commun::meteo(&mut a, MeteoLocale { temperature: 30, humidite: 30, ..MeteoLocale::CALME });
+    let genre = a.world().resource::<Catalogue>().id_unite("griffon-mepac").unwrap().0;
+    let numeros = |mortier: bool| -> Vec<u32> {
+        j.unites.iter().filter(|u| (u.genre == genre) == mortier).map(|u| u.numero).collect()
+    };
+    let (mortier, fusiliers) = (numeros(true), numeros(false));
+    assert_eq!((mortier.len(), fusiliers.len()), (1, 4));
+
+    let consigne = Consigne::Entrer { tile: T, batiment: 3 };
+    j.envoyer(&ClientMessage::Ordre { unites: fusiliers.clone(), consigne });
+    jusqu_a(&mut a, &mut j, "entrés", |j| {
+        j.batiments.iter().any(|b| (b.tile, b.batiment) == (T, 3) && b.occupants == fusiliers)
+    });
+
+    let centre = Pos { tile: EST, local: [0.0, 100.0] }.offset([1000.0, 0.0]);
+    let consigne = Consigne::MissionDeFeu { centre, rayon: 100, coups: 1, obus: Obus::Explosif };
+    j.envoyer(&ClientMessage::Ordre { unites: mortier.clone(), consigne });
+    jusqu_a(&mut a, &mut j, "un obus en vol", |j| !j.munitions.is_empty());
+    let obus = j.munitions[0];
+    assert!(obus.tireur == mortier[0] && obus.but.distance(centre) < 300.0 && obus.hauteur > 0, "{obus:?}");
+    // État par état : une explosion n'est que dans celui qui la suit.
+    for _ in 0..u64::from(obus.reste) / PERIODE_ETAT + 5 {
+        j.etat(&mut a);
+    }
+    assert!(j.munitions.is_empty());
+    assert!(j.explosions.iter().any(|x| x.pos.distance(obus.but) < 1.0 && x.rayon > 0), "{:?}", j.explosions);
+
+    a.world_mut().write_message(Allumage { pos: Pos { tile: EST, local: [0.0, 100.0] } });
+    let brule = |m: &ServerMessage| match m {
+        ServerMessage::Feux { tiles, .. } => tiles.iter().any(|f| f.tile == EST && !f.en_feu.is_empty()),
+        _ => false,
+    };
+    jusqu_a(&mut a, &mut j, "la lande en feu", |j| j.recus.iter().any(brule));
+
+    let (w, pos) = (a.world_mut(), Pos { tile: T, local: [125.0, -295.0] });
+    let (bombe, tick) = (w.resource::<Catalogue>().id_bombe("aasm-hammer").unwrap(), w.resource::<Tick>().0 + 1);
+    w.write_message(Tir { pos, bombe, tick, id: 1 });
+    // La seconde maison du village.
+    let touchee = |m: &ServerMessage| match m {
+        ServerMessage::Degats { tiles, .. } => {
+            tiles.iter().any(|d| d.tile == T && d.etats.get(1).is_some_and(|&e| e > BATIMENT_INTACT))
+        }
+        _ => false,
+    };
+    jusqu_a(&mut a, &mut j, "la maison touchée", |j| j.recus.iter().any(touchee));
+    assert!(!j.recus.iter().any(|m| matches!(m, ServerMessage::OrdrePerdu { .. })));
 }
