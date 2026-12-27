@@ -147,7 +147,7 @@ fn tile_corrompue_arrete_le_serveur() {
 #[test]
 fn tiles_de_brest() {
     let Some(p) = commun::publication_de_brest() else { return };
-    assert_eq!(p.len(), 186);
+    assert_eq!(p.len(), 192);
     assert_eq!(p.national.tiles().iter().map(|t| u64::from(t.inhabitants)).sum::<u64>(), 84_170);
     let centre = TileId { ix: 146, iy: 6839 };
     let t = beta1_server::tiles::charger(Some(&p), centre, None).unwrap();
