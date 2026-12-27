@@ -1263,18 +1263,4 @@ crate::etat::format::sauver_struct!(Approche { but, piste, seuil, axe, finale, a
 crate::etat::format::sauver_struct!(Demande { piste, depuis, atterrissage });
 crate::etat::format::sauver_struct!(Taxi { etapes, nombre, suivante, vers_emplacement, cap });
 
-impl crate::etat::format::Sauver for Roulage {
-    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
-        w.u8(match self {
-            Roulage::Decollage => 0,
-            Roulage::Atterrissage => 1,
-        });
-    }
-    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
-        Ok(match r.u8()? {
-            0 => Roulage::Decollage,
-            1 => Roulage::Atterrissage,
-            _ => return Err(beta1_common::codec::Invalid),
-        })
-    }
-}
+crate::etat::format::sauver_enum!(Roulage { Decollage, Atterrissage });

@@ -11,7 +11,7 @@ use tungstenite::{Message, connect};
 
 use beta1_common::geo::{Pos, TERRITOIRES, TileId};
 use beta1_common::protocol::{
-    BUDGET_ZOMBIES, Bilan, ClientMessage, Depart, Estime, EtatCommune, FINGERPRINT, Hygiene, RejectReason,
+    BUDGET_ZOMBIES, Bilan, ClientMessage, Depart, Ecarts, Estime, EtatCommune, FINGERPRINT, Hygiene, RejectReason,
     ServerMessage,
 };
 use beta1_server::controle::EtatControle;
@@ -165,13 +165,13 @@ fn suivi_pose_puis_se_tait_puis_corrige_puis_retire() {
     let mut suivi = Suivi::default();
     let mut miroir = Miroir::default();
     let mut inst = ligne(50);
-    let m = suivi.maj(&inst, CAMERA, 95.0);
+    let m = suivi.maj(&inst, CAMERA, 95.0, BUDGET_ZOMBIES);
     miroir.appliquer(&m);
     let ServerMessage::Zombies { total, ref poses, .. } = m else { panic!() };
     assert_eq!((total, poses.len(), suivi.suivis()), (10, 10, 10));
     // Rien n'a bougé : message vide.
     inst.tick = 10;
-    let m = suivi.maj(&inst, CAMERA, 95.0);
+    let m = suivi.maj(&inst, CAMERA, 95.0, BUDGET_ZOMBIES);
     let ServerMessage::Zombies { ref retraits, ref poses, ref corrections, .. } = m else { panic!() };
     assert!(retraits.is_empty() && poses.is_empty() && corrections.is_empty(), "{m:?}");
     // Le zombie 3 a fait 2 m vers le nord : une correction, et le miroir le voit au bon endroit.
@@ -179,14 +179,14 @@ fn suivi_pose_puis_se_tait_puis_corrige_puis_retire() {
     let z3 = inst.tiles.values_mut().flatten().find(|z| z.id == 3).unwrap();
     z3.local[1] += 2.0;
     let vrai = Pos { tile: BREST, local: z3.local };
-    let m = suivi.maj(&inst, CAMERA, 95.0);
+    let m = suivi.maj(&inst, CAMERA, 95.0, BUDGET_ZOMBIES);
     miroir.appliquer(&m);
     let ServerMessage::Zombies { ref corrections, .. } = m else { panic!() };
     assert_eq!(corrections.len(), 1);
     assert!(miroir.z[&corrections[0].n].a(12).distance(vrai) < 0.08);
     // La vue part vers l'ouest : les zombies au-delà de 108 % du rayon sont retirés.
     inst.tick = 14;
-    let m = suivi.maj(&inst, CAMERA.offset([-60.0, 0.0]), 95.0);
+    let m = suivi.maj(&inst, CAMERA.offset([-60.0, 0.0]), 95.0, BUDGET_ZOMBIES);
     miroir.appliquer(&m);
     let ServerMessage::Zombies { ref retraits, .. } = m else { panic!() };
     // Restent les zombies à 0 … 40 m (à 60 … 100 m de la vue : l'hystérésis garde jusqu'à 102,6 m).
@@ -227,7 +227,7 @@ fn estime_fidele_sous_budget() {
                 chasse: false,
             });
         }
-        let m = suivi.maj(&inst, CAMERA, 1000.0);
+        let m = suivi.maj(&inst, CAMERA, 1000.0, BUDGET_ZOMBIES);
         tailles.push(m.encode().len());
         miroir.appliquer(&m);
         if etat == 299 {
@@ -469,7 +469,7 @@ fn prevision_au_centre_de_la_vue() {
 #[test]
 fn unites_et_tirs_proches_de_la_vue() {
     use beta1_common::protocol::{Tache, TirVue, UniteVue};
-    use beta1_server::reseau::unites_vues;
+    use beta1_server::reseau::SuiviUnites;
     let u = |numero, d: f32| UniteVue {
         numero,
         genre: 0,
@@ -504,18 +504,27 @@ fn unites_et_tirs_proches_de_la_vue() {
         munitions: vec![m(30, 100.0), m(31, 5200.0)],
         ..Default::default()
     };
-    let ServerMessage::Unites { tick, unites, tirs, aeronefs, explosions, munitions, .. } = unites_vues(&inst, CAMERA)
+    let mut suivi = SuiviUnites::default();
+    let ServerMessage::Unites { tick, unites, tirs, aeronefs, explosions, munitions, batiments, .. } =
+        suivi.maj(&inst, CAMERA)
     else {
         panic!()
     };
     // Munitions en vol : seulement celles à portée de la vue.
     assert_eq!(munitions.iter().map(|m| m.numero).collect::<Vec<_>>(), [30]);
-    assert!(explosions.is_empty());
-    assert!(aeronefs.is_empty());
+    assert!(explosions.is_empty() && batiments.is_none());
+    assert_eq!(aeronefs, Ecarts::default());
     assert_eq!(tick, 12);
-    assert_eq!(unites.iter().map(|u| u.numero).collect::<Vec<_>>(), [1, 2]);
+    let mut vues = Vec::new();
+    unites.recevoir(&mut vues);
+    assert_eq!(vues.iter().map(|u| u.numero).collect::<Vec<_>>(), [1, 2]);
     assert_eq!(tirs.len(), 1);
     assert!(tirs[0].abat);
+    // La vue part à l'est : la première sort, la troisième entre, celle qui n'a pas bougé ne repart pas.
+    let ServerMessage::Unites { unites, .. } = suivi.maj(&inst, CAMERA.offset([5050.0, 0.0])) else { panic!() };
+    assert_eq!((unites.partis.clone(), unites.changes.len()), (vec![1], 1));
+    unites.recevoir(&mut vues);
+    assert_eq!(vues.iter().map(|u| u.numero).collect::<Vec<_>>(), [2, 3]);
 }
 
 #[test]

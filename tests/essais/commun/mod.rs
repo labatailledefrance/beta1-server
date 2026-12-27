@@ -1,6 +1,8 @@
 //! Outils des tests : tiles fabriquées avec les encodeurs de beta1-common.
 #![allow(dead_code)]
 
+pub mod joueur;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};

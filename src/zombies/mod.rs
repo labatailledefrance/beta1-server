@@ -409,20 +409,4 @@ pub(crate) fn peupler(
 
 crate::etat::format::sauver_struct!(Zombie { id, genre, local, cap, etat, vitesse, but, alerte, fin, brule });
 
-impl crate::etat::format::Sauver for Etat {
-    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
-        w.u8(match self {
-            Etat::Errance => 0,
-            Etat::Chasse => 1,
-            Etat::Attire => 2,
-        });
-    }
-    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
-        Ok(match r.u8()? {
-            0 => Etat::Errance,
-            1 => Etat::Chasse,
-            2 => Etat::Attire,
-            _ => return Err(beta1_common::codec::Invalid),
-        })
-    }
-}
+crate::etat::format::sauver_enum!(Etat { Errance, Chasse, Attire });

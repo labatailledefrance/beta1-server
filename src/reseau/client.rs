@@ -12,13 +12,14 @@ use beta1_common::protocol::{
     ActionVue, ActivesVues, CargaisonVue, ClientMessage, DepotVue, PassagerVue, ServerMessage, VoteVue, ZoneActive,
 };
 
+use super::budgets::{Reste, budgets};
 use super::liaison::{self, Liaison};
 use super::meteo::SuiviMeteo;
 use super::{
     Instantane, PERIODE_DENSITES, Quota, Shared, Suivi, SuiviComptes, SuiviControle, SuiviItineraires,
-    SuiviOrganigramme, SuiviRecherche, SuiviTransports, actions_vues, actives_vues, alertes_vues, cargaisons_vues,
-    constructions_vues, corps_vus, coupures_vues, degats_vus, densites_vues, depots_vus, emettre, feux_vus,
-    habitants_vus, passagers_vus, passants_vus, unites_vues,
+    SuiviOrganigramme, SuiviRecherche, SuiviTransports, SuiviUnites, actions_vues, actives_vues, alertes_vues,
+    cargaisons_vues, constructions_vues, corps_vus, coupures_vues, degats_vus, densites_vues, depots_vus, emettre,
+    feux_vus, habitants_vus, passagers_vus, passants_vus,
 };
 use crate::commandement::{Cible, OrdreRecu};
 use crate::dissuasion::{Requete, RequeteRecue};
@@ -40,6 +41,10 @@ pub(super) struct Client {
     perte_dite: Option<Instant>,
     /// Zombies envoyés.
     suivi: Suivi,
+    /// Unités, aéronefs, navires et trains envoyés.
+    unites: SuiviUnites,
+    /// Ce qu'il lui reste du débit visé.
+    reste: Reste,
     /// Unités suivies et leurs itinéraires.
     itineraires: SuiviItineraires,
     /// Ressource cherchée.
@@ -99,6 +104,8 @@ impl Client {
             quota: Quota::new(),
             perte_dite: None,
             suivi: Suivi::default(),
+            unites: SuiviUnites::default(),
+            reste: Reste::default(),
             itineraires: SuiviItineraires::default(),
             recherche: SuiviRecherche::default(),
             transports: SuiviTransports::default(),
@@ -204,19 +211,21 @@ impl Client {
         shared: &Shared,
     ) -> tungstenite::Result<()> {
         let part = liaison::part(self.liaison.niveau(), inst.tick);
-        let mut messages = self.urgent(inst);
-        if part.proche {
-            messages.extend(self.proche(inst, vue));
-        }
+        let encoder = |messages: Vec<ServerMessage>| messages.iter().map(ServerMessage::encode).collect::<Vec<_>>();
+        let urgents = encoder(self.urgent(inst));
+        let mut autres = encoder(if part.proche { self.proche(inst, vue.0) } else { Vec::new() });
         if part.lointain {
-            messages.extend(self.lointain(inst, vue.0, shared));
+            autres.extend(encoder(self.lointain(inst, vue.0, shared)));
+            // Positions : le même message pour tous, encodé une fois.
+            autres.extend(inst.positions.as_ref().map(|p| p.as_ref().clone()));
         }
-        for m in messages {
-            emettre(ws, m.encode())?;
-        }
-        // Positions : le même message pour tous, encodé une fois.
-        if let Some(p) = inst.positions.as_ref().filter(|_| part.lointain) {
-            emettre(ws, p.as_ref().clone())?;
+        // Les zombies en dernier : ils prennent ce qui reste du débit visé.
+        let b = budgets();
+        self.reste.passer(b, inst.tick, urgents.iter().chain(&autres).map(Vec::len).sum());
+        let zombies = part.proche.then(|| self.suivi.maj(inst, vue.0, vue.1, self.reste.zombies(b)).encode());
+        self.reste.retirer(b, zombies.as_ref().map_or(0, Vec::len));
+        for octets in urgents.into_iter().chain(zombies).chain(autres) {
+            emettre(ws, octets)?;
         }
         Ok(())
     }
@@ -235,11 +244,10 @@ impl Client {
         messages.into_iter().flatten().collect()
     }
 
-    /// Ce qui est sous la caméra, et ce qui touche à la sélection.
-    fn proche(&mut self, inst: &Instantane, (centre, rayon): (Pos, f32)) -> Vec<ServerMessage> {
+    /// Ce qui est sous la caméra, zombies à part, et ce qui touche à la sélection.
+    fn proche(&mut self, inst: &Instantane, centre: Pos) -> Vec<ServerMessage> {
         let mut messages = vec![
-            Some(self.suivi.maj(inst, centre, rayon)),
-            Some(unites_vues(inst, centre)),
+            Some(self.unites.maj(inst, centre)),
             constructions_vues(inst, centre, &mut self.constructions),
             coupures_vues(inst, centre, &mut self.coupures),
             depots_vus(inst, centre, &mut self.depots),

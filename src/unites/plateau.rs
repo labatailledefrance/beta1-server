@@ -5,12 +5,10 @@
 //! rien ne le gêne dans cette manœuvre, ni les murs, ni les autres véhicules.
 
 use beta1_common::catalogue::Plateau;
-use beta1_common::codec::{Invalid, Reader, Result, Writer};
 use beta1_common::geo::Pos;
 
 use super::{Gabarit, Mobile};
 use crate::app::DT;
-use crate::etat::format::Sauver;
 
 /// Allure du véhicule dans la manœuvre (m/s) : au pas.
 const ALLURE: f32 = 1.5;
@@ -36,20 +34,7 @@ pub enum Place {
     Descend = 3,
 }
 
-impl Sauver for Place {
-    fn ecrire(&self, w: &mut Writer) {
-        w.u8(*self as u8);
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        Ok(match r.u8()? {
-            0 => Place::Barre,
-            1 => Place::Monte,
-            2 => Place::Porte,
-            3 => Place::Descend,
-            _ => return Err(Invalid),
-        })
-    }
-}
+crate::etat::format::sauver_enum!(Place { Barre, Monte, Porte, Descend });
 
 /// Un porte-char et le véhicule qu'il prend.
 pub(super) struct Convoi {
