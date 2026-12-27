@@ -53,6 +53,7 @@ pub mod commandement;
 pub mod constructions;
 pub mod controle;
 pub mod corps;
+pub mod descente;
 pub mod determinisme;
 pub mod dissuasion;
 pub mod emplois;

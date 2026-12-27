@@ -19,7 +19,7 @@
 //! unités) ; les embarcations à bord d'un navire à radier n'ont pas de [`Nage`]
 //! ([`Embarquee`]). `Debarquer` : un navire à radier met ses embarcations à
 //! l'eau derrière lui ; une embarcation échouée débarque ses unités devant son
-//! étrave, sur les seules cases découvertes ([`Debarque`]) ; il n'y en a pas
+//! étrave, sur les seules cases découvertes ([`Descente`]) ; il n'y en a pas
 //! assez à portée, les autres restent à bord.
 //!
 //! `Transborder` : une embarcation fait la **navette** entre un navire et la grève
@@ -59,27 +59,24 @@ use beta1_common::protocol::{
 use beta1_common::tile::codes::OCC_SEA;
 use beta1_common::tile::passage::altitude_case;
 
-use crate::aeronefs::Debarque;
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::colonisation::ColonsABord;
 use crate::commandement::constitues::Appartenance;
 use crate::commandement::parcours::{Marche, Releve};
+use crate::descente::{Descente, Occupees};
 use crate::etat::Inscrire;
 use crate::logistique::{Depots, DepotsPrets, Manutention, Stock};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navigation::RouteMer;
 use crate::navigation::carte::eau_de_fleuve;
 use crate::navigation::postes::ECART_REJOINDRE;
-use crate::quais::{Annonces, Arret, Arrimage, Debarquements, MiseATerre, Passages, Quais, TousATerre};
+use crate::quais::{Annonces, Arret, Arrimage, Debarquements, Passages, Quais, TousATerre};
 use crate::rembarquement::AppelsDesEngins;
-use crate::tiles::greve::Greve;
+use crate::tiles::MiseEnService;
 use crate::tiles::terrain::{Terrain, case};
-use crate::tiles::{MiseEnService, TileActive, TilesActives};
 use crate::unites::combat::Feu;
-use crate::unites::{
-    ABord, Deploiement, Mobile, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Reflexes, Trajet, Unite,
-};
+use crate::unites::{ABord, Deploiement, OrdreJoueur, ProchaineUnite, ReceptionOrdres, Reflexes, Trajet, Unite};
 
 use avaries::Coque;
 use canon::{Canon, Mission};
@@ -691,17 +688,13 @@ fn tous_a_terre(mut finis: MessageReader<TousATerre>, mut navires: Query<(&Navir
 
 /// `Debarquer` : un navire à radier met ses embarcations à l'eau derrière sa poupe, en
 /// travers de son cap ; une embarcation échouée débarque ses unités devant son étrave, sur
-/// les cases découvertes à portée ([`Greve`]). L'ordre fait, il tient ; tant que la mer est trop forte, il le garde.
-#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+/// les cases découvertes à portée ([`Descente`]). L'ordre fait, il tient ; tant que la mer est trop forte, il le garde.
 fn debarquer(
     (catalogue, tick, horloge, meteo): (Res<Catalogue>, Res<Tick>, Res<Horloge>, Res<Meteo>),
-    actives: Res<TilesActives>,
-    tiles: Query<&'static TileActive>,
     mut navires: Query<(&Navire, Option<&Nage>, &mut OrdreNavire), Without<Embarquee>>,
     embarquees: Query<(Entity, &Navire, &Embarquee)>,
     a_bord: Query<(&Unite, &ABord)>,
-    au_sol: Query<(&Unite, &Mobile)>,
-    (mut sortie, mut a_terre): (MessageWriter<Debarque>, MessageWriter<MiseATerre>),
+    mut descente: Descente,
     mut commands: Commands,
 ) {
     let ciel = Ciel::new(tick.0, &horloge, &meteo);
@@ -715,8 +708,7 @@ fn debarquer(
     }
     liste.sort_unstable_by_key(|(n, ..)| n.numero);
     let vehicule = |u: &Unite| catalogue.est_vehicule(u.genre);
-    let greve = Greve { actives: &actives, tiles: &tiles };
-    let mut pris: Option<Vec<(Pos, bool)>> = None;
+    let mut occupees = Occupees::default();
     for (n, nage, mut ordre) in liste {
         *ordre = OrdreNavire::Tenir;
         let (Some(t), Some(nage)) = (catalogue.navire(n.genre), nage) else { continue };
@@ -741,12 +733,7 @@ fn debarquer(
         if unites.is_empty() {
             continue;
         }
-        let pris = pris.get_or_insert_with(|| au_sol.iter().map(|(u, m)| (m.pos, vehicule(u))).collect());
-        let places = greve.places(etrave(nage, t), nage.cap, &unites, pris);
-        for &(unite, pos) in &places {
-            sortie.write(Debarque { unite, pos });
-            a_terre.write(MiseATerre { unite });
-        }
+        let places = descente.descendre((etrave(nage, t), nage.cap), &unites, &mut occupees);
         info!(numero = n.numero, "navire : {} unités débarquées sur {}", places.len(), unites.len());
     }
 }

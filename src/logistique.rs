@@ -671,6 +671,38 @@ fn servir(
     }
 }
 
+/// Charge au `depot` de quoi refaire la dotation complète d'un groupe, `voulu` (ordre `Ravitailler`), une ressource à la
+/// fois ; tout y est, plein, ou le dépôt n'est plus là : l'étape est finie.
+fn charger_dotation(
+    ctx: &mut Contexte,
+    (numero, pos): (u32, Pos),
+    f: &Fret,
+    c: &mut Mut<Cargaison>,
+    (depot, depuis): (u32, u64),
+    voulu: &BTreeMap<IdRessource, f32>,
+) {
+    let fin = EtapeFinie { unite: numero, depuis };
+    let Some(d) = ctx.stocks.iter_mut().find(|d| d.numero == depot && pos.distance(d.pos) <= d.rayon) else {
+        ctx.finies.push(fin);
+        return;
+    };
+    let suivante = voulu.iter().find_map(|(&r, &q)| {
+        let manque = (q - c.disponible(r)).min(c.place(ctx.catalogue, f, r)).min(d.disponible(r));
+        (manque > VIDE).then_some((r, manque))
+    });
+    if let Some((r, manque)) = suivante {
+        let pris = d.puiser(r, emballage::debits(ctx.catalogue, f, r).vrac.min(manque));
+        c.ajouter(ctx.catalogue, f, r, pris);
+        c.transfert.1 += pris;
+        return;
+    }
+    // Rien chargé et rien à bord pour le groupe : il attend au dépôt qu'il y en ait.
+    if c.transfert.1 > VIDE || voulu.keys().any(|&r| c.disponible(r) > VIDE) {
+        info!(numero, "véhicule : chargé au dépôt {depot} pour un groupe : {:?}", c.tout());
+        ctx.finies.push(fin);
+    }
+}
+
 /// Chargement au dépôt A et déchargement en B des véhicules, puis des avions de transport,
 /// qui en sont à cette étape, à leur débit, par numéro croissant ; une étape finie s'annonce
 /// par un [`EtapeFinie`].
@@ -730,39 +762,15 @@ fn manutentionner(
             chantiers::approvisionner(&mut ctx, (u.numero, m.pos), &f, c, appro, &chantiers);
             continue;
         }
-        // Ravitailler : de quoi refaire la dotation complète du groupe, une ressource à la fois.
         if let Ordre::Ravitailler { groupe, depot, depuis, .. } = **ordre {
             let Some(f) = fret(ctx.catalogue, u) else { continue };
-            let fin = EtapeFinie { unite: u.numero, depuis };
             // Sans la marquer changée tant qu'il attend.
             if c.transfert.0 != depuis {
                 c.commencer(depuis);
             }
-            let Some(d) = ctx.stocks.iter_mut().find(|d| d.numero == depot && m.pos.distance(d.pos) <= d.rayon) else {
-                ctx.finies.push(fin);
-                continue;
-            };
-            let voulu = dotation_du_groupe(ctx.catalogue, membres.iter().filter(|x| x.formation == groupe), u.numero);
-            let suivante = voulu.iter().find_map(|(&r, &q)| {
-                let manque = (q - c.disponible(r)).min(c.place(ctx.catalogue, &f, r)).min(d.disponible(r));
-                (manque > VIDE).then_some((r, manque))
-            });
-            let Some((r, manque)) = suivante else {
-                // Rien chargé et rien à bord pour le groupe : il attend au dépôt qu'il y en ait.
-                let rien = c.transfert.1 <= VIDE && voulu.keys().all(|&r| c.disponible(r) <= VIDE);
-                if !rien {
-                    info!(
-                        numero = u.numero,
-                        "véhicule : chargé au dépôt {depot} pour le groupe {groupe} : {:?}",
-                        c.tout()
-                    );
-                    ctx.finies.push(fin);
-                }
-                continue;
-            };
-            let pris = d.puiser(r, emballage::debits(ctx.catalogue, &f, r).vrac.min(manque));
-            c.ajouter(ctx.catalogue, &f, r, pris);
-            c.transfert.1 += pris;
+            let du_groupe = membres.iter().filter(|x| x.formation == groupe);
+            let voulu = dotation_du_groupe(ctx.catalogue, du_groupe, u.numero);
+            charger_dotation(&mut ctx, (u.numero, m.pos), &f, c, (depot, depuis), &voulu);
             continue;
         }
         let Ordre::Charger { depot, ressource, quantite, vers, etape, depuis, navette, .. } = **ordre else { continue };
