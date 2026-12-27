@@ -12,7 +12,7 @@ jobs:
     uses: labatailledefrance/.github/.github/workflows/couverture.yml@032fb5fd32017067c7c61f761d6cfd05cc8c8952 # v2.12.0
     with:
       execution: --determinism 2000
-      donnees: https://github.com/labatailledefrance/beta1-datachain/releases/download/essai-brest-7e2439bd6593/essai-brest.tar.zst
-      donnees-sha256: 887ce3341aa6f9b8023b843ae081f67024c41c4e626dc54e402f290c1cf5c3ce
+      donnees: https://github.com/labatailledefrance/beta1-datachain/releases/download/essai-brest-71a8ea8afade/essai-brest.tar.zst
+      donnees-sha256: e097f05e094d22b943ab655b0028d6433cf46a0de1079bcae27ee3a8793af9b3
     permissions:
       contents: read
