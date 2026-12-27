@@ -51,6 +51,7 @@ mod avaries;
 pub mod avion;
 mod axe;
 mod ecopage;
+mod embarque;
 pub mod entretien;
 pub mod epaves;
 mod fret;
@@ -119,8 +120,8 @@ pub const PORTEE_EMBARQUEMENT: f32 = 15.0;
 pub(crate) const PERIODE: u64 = crate::app::secondes(1);
 /// Vitesse de descente en panne sèche, en multiple de la vitesse verticale (autorotation).
 const AUTOROTATION: f32 = 1.5;
-/// Réserve de carburant (part du réservoir) : sous elle, une patrouille s'arrête et
-/// l'aéronef va se poser au dépôt le plus proche qui a son carburant.
+/// Réserve de carburant (part du réservoir) : sous elle, une patrouille s'arrête, un avion rentre et un
+/// hélicoptère va se poser au dépôt le plus proche qui a son carburant.
 const RESERVE: f32 = 0.25;
 /// Sur le circuit à moins de cela du point courant (m), il avance sur le circuit.
 const SUR_LE_CIRCUIT: f32 = 30.0;

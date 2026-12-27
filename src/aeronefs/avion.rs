@@ -46,14 +46,15 @@ use beta1_common::geo::{Pos, TileId, cap_radians};
 use beta1_common::piste::{self, RefPiste};
 use beta1_common::protocol::{Largage as Quoi, Patrouille, PhaseVol};
 
-use super::axe::{self, ALIGNE, ATTEINT, Frappe, Largue, VISEE, scalaire};
+use super::axe::{self, ATTEINT, Frappe, Largue, VISEE, scalaire};
+use super::embarque;
 use super::epaves::Ecrase;
 use super::pistes::{EtatPiste, Pistes};
 use super::plafond;
-use super::pont::{self, Appontage, Spots, SurPont};
+use super::pont::{self, Spots, SurPont};
 use super::saut::{self, Sauteurs};
 use super::soute::Soute;
-use super::{Aeronef, BruitRotor, Emport, OrdreVol, Perdue, Reservoir, Vol, bombe_de, ecopage, vers};
+use super::{Aeronef, BruitRotor, Emport, OrdreVol, Perdue, RESERVE, Reservoir, Vol, bombe_de, ecopage, vers};
 use crate::app::{DT, Tick};
 use crate::catalogue::{Catalogue, Gabarit, IdConstruction, TypeAeronef, VoilureFixe};
 use crate::constructions::Construction;
@@ -69,12 +70,6 @@ use crate::tiles::{ActiverTile, Terrains, autour};
 pub const FINALE: f32 = 10_000.0;
 /// Hauteur au point d'approche finale (m) : pente d'environ 3°.
 pub const HAUTEUR_FINALE: f32 = 520.0;
-/// Appontage : distance du point d'approche, dans l'axe du porte-avions et derrière lui (m),
-/// hauteur à ce point (m), et distance au milieu du navire sous laquelle il se pose (brins
-/// d'arrêt).
-const APPROCHE_PONT: f32 = 4000.0;
-const HAUTEUR_APPROCHE_PONT: f32 = 300.0;
-const ARRIVEE_PONT: f32 = 150.0;
 /// Écart latéral à l'axe de la piste au-delà duquel l'approche est reprise (m).
 const REMISE_DE_GAZ: f32 = 400.0;
 /// Posé à moins de cela du point demandé quand l'ordre arrive, il ne redécolle pas (m).
@@ -83,8 +78,6 @@ pub(crate) const DEJA_LA: f32 = 3000.0;
 const RAYON_ATTENTE: f32 = 3000.0;
 /// Accélération en vol quand la vitesse voulue change (m/s²).
 const ACCELERATION: f32 = 5.0;
-/// Réserve de carburant (part du réservoir) : sous elle, il rentre.
-const RESERVE: f32 = 0.25;
 /// Au seuil à moins de cela, il s'aligne et décolle (m).
 const AU_SEUIL: f32 = 5.0;
 
@@ -438,7 +431,7 @@ fn fini(o: &OrdreVol, v: &Vol, reste: Reste) -> Option<&'static str> {
 }
 
 /// Vitesse voulue de `de` vers `cible` : [`vers`] ralentit près du but, un avion non.
-fn sans_ralentir(de: Pos, cible: Pos, vitesse: f32) -> [f32; 2] {
+pub(super) fn sans_ralentir(de: Pos, cible: Pos, vitesse: f32) -> [f32; 2] {
     let v = vers(de, cible, vitesse);
     let n = v[0].hypot(v[1]);
     if n > 1e-3 && n < vitesse { [v[0] / n * vitesse, v[1] / n * vitesse] } else { v }
@@ -517,7 +510,7 @@ pub fn decider(
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
         let Some(f) = &t.voilure_fixe else { continue };
         if f.embarque
-            && porte_avions(
+            && embarque::decider(
                 (&ciel, &catalogue),
                 (a, t, f),
                 (vol, avion, ordre, sur_pont),
@@ -671,144 +664,6 @@ fn en_vol(
     if matches!(v.phase, PhaseVol::Montee | PhaseVol::Croisiere) {
         v.phase = if v.hauteur < hauteur - 1.0 { PhaseVol::Montee } else { PhaseVol::Croisiere };
     }
-}
-
-/// Un avion embarqué sur un porte-avions, ou qui y va (ce qui ne passe pas par une piste) :
-/// posé sur le pont, il est **catapulté** dès qu'un ordre le fait voler (en l'air dans l'axe du
-/// navire, à sa vitesse minimale) ; en vol vers le pont (ordre `Apponter`), il réserve un spot,
-/// gagne un point dans l'axe derrière le navire, puis descend en finale et se pose aux brins
-/// d'arrêt ; tant que la mer est trop forte, il n'en réserve pas, sauf à sa réserve de carburant (A-11). Rend vrai s'il a
-/// décidé de ce tick, faux s'il suit la règle des pistes.
-#[allow(clippy::type_complexity)]
-fn porte_avions(
-    (ciel, catalogue): (&Ciel, &Catalogue),
-    (a, t, f): (&Aeronef, &TypeAeronef, &VoilureFixe),
-    (vol, avion, ordre, sur_pont): (&mut Mut<Vol>, &mut Mut<Avion>, &mut Mut<OrdreVol>, &mut Mut<SurPont>),
-    (reservoir, emport): (f32, &Emport),
-    spots: &mut Spots,
-) -> bool {
-    let numero = a.numero;
-    let (mut v, mut av, mut o, mut sp) = (**vol, **avion, **ordre, **sur_pont);
-    let en_l_air = v.en_l_air();
-    // À sec en l'air : la règle commune (panne sèche).
-    if en_l_air && reservoir <= 0.0 {
-        return false;
-    }
-    let decide = match (v.phase, sp.0) {
-        // Posé sur le pont.
-        (PhaseVol::Pose, Some(place)) => {
-            av.porte_avions = Some(place.navire);
-            let attend = plafond::attend(ciel, catalogue, (a, t), &o, emport);
-            let veut_voler = match o {
-                _ if attend => false,
-                OrdreVol::Patrouiller { .. } | OrdreVol::Passer { .. } | OrdreVol::Poser { .. } => {
-                    reservoir > t.reservoir * RESERVE
-                }
-                OrdreVol::Frapper { .. } => emport.nombre > 0 && reservoir > t.reservoir * RESERVE,
-                OrdreVol::Apponter { navire } => navire != place.navire && reservoir > t.reservoir * RESERVE,
-                OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Treuiller { .. } | OrdreVol::Larguer { .. } => false,
-            };
-            match spots.ponts.get(&place.navire) {
-                Some(p) if veut_voler => {
-                    // Catapulté : dans l'axe du navire, à sa vitesse minimale.
-                    v.phase = PhaseVol::Montee;
-                    v.cap = p.cap;
-                    v.hauteur = p.hauteur;
-                    av.vitesse = f.vitesse_min;
-                    av.finale_pont = false;
-                    spots.rendre(Some(place));
-                    sp.0 = None;
-                    info!(numero, "avion catapulté du navire {}", place.navire);
-                }
-                // Les nuages lui cachent le sol : il garde son ordre.
-                Some(_) if attend => {}
-                // Sans rien pour voler, ou en haute mer avec son navire (G-01).
-                _ => o = OrdreVol::Tenir,
-            }
-            true
-        }
-        // En vol vers un pont.
-        (_, _) if en_l_air && matches!(o, OrdreVol::Apponter { .. }) => {
-            let OrdreVol::Apponter { navire } = o else { return false };
-            let Some(p) = spots.ponts.get(&navire).cloned() else {
-                // Le navire n'est plus : il tient en l'air.
-                o = OrdreVol::Tenir;
-                sp.0 = None;
-                avion.set_if_neq(av);
-                ordre.set_if_neq(o);
-                sur_pont.set_if_neq(sp);
-                return false;
-            };
-            if sp.0.is_none_or(|x| x.navire != navire) {
-                spots.rendre(sp.0);
-                sp.0 = spots.reserver(navire, ciel, reservoir <= t.reservoir * RESERVE);
-            }
-            av.porte_avions = Some(navire);
-            let axe = [p.cap.cos(), p.cap.sin()];
-            let porte = p.centre.offset([-axe[0] * APPROCHE_PONT, -axe[1] * APPROCHE_PONT]);
-            let d_centre = v.pos.distance(p.centre);
-            let aligne = axe[0] * v.cap.cos() + axe[1] * v.cap.sin() >= ALIGNE;
-            if !av.finale_pont && sp.0.is_some() && v.pos.distance(porte) < ATTEINT / 2.0 && aligne {
-                av.finale_pont = true;
-            }
-            // Finale manquée (trop loin, désaligné) : il reprend le circuit.
-            if av.finale_pont && (d_centre > APPROCHE_PONT * 1.5 || sp.0.is_none()) {
-                av.finale_pont = false;
-            }
-            let (cible, vitesse, hauteur) = if av.finale_pont {
-                let k = (d_centre / APPROCHE_PONT).clamp(0.0, 1.0);
-                (
-                    p.centre.offset([axe[0] * VISEE, axe[1] * VISEE]),
-                    f.vitesse_min,
-                    p.hauteur + (HAUTEUR_APPROCHE_PONT - p.hauteur) * k,
-                )
-            } else if v.pos.distance(porte) < 3.0 * t.vitesse / f.virage.max(1e-3) && !aligne {
-                // Près du point mais pas dans l'axe : il va plus en amont pour y revenir aligné.
-                (porte.offset([-axe[0] * APPROCHE_PONT, -axe[1] * APPROCHE_PONT]), t.vitesse, HAUTEUR_APPROCHE_PONT)
-            } else {
-                (porte, t.vitesse, HAUTEUR_APPROCHE_PONT.max(v.hauteur.min(t.hauteur_croisiere)))
-            };
-            if av.finale_pont && d_centre <= ARRIVEE_PONT {
-                // Brins d'arrêt : posé sur son spot, que le pont tient ensuite à jour.
-                let place = sp.0.unwrap_or(Appontage { navire, spot: 0 });
-                v.phase = PhaseVol::Pose;
-                v.pos = p.spots.get(usize::from(place.spot)).copied().unwrap_or(p.centre);
-                v.hauteur = p.hauteur;
-                v.cap = p.cap;
-                v.vitesse = [0.0; 2];
-                v.vz = 0.0;
-                av.vitesse = 0.0;
-                av.finale_pont = false;
-                av.frappe = None;
-                av.attente = None;
-                o = OrdreVol::Tenir;
-                info!(numero, "avion posé sur le pont du navire {navire}");
-            } else {
-                v.vitesse = sans_ralentir(v.pos, cible, vitesse);
-                v.vz = ((hauteur - v.hauteur) / DT).clamp(-t.vitesse_verticale, t.vitesse_verticale);
-                v.phase = if v.hauteur > hauteur + 1.0 { PhaseVol::Descente } else { PhaseVol::Croisiere };
-            }
-            true
-        }
-        // Un autre ordre en vol : le spot réservé est rendu.
-        (_, Some(x)) if en_l_air => {
-            spots.rendre(Some(x));
-            sp.0 = None;
-            av.finale_pont = false;
-            false
-        }
-        // Posé ailleurs que sur un pont : il n'a plus de porte-avions.
-        (PhaseVol::Pose, None) => {
-            av.porte_avions = None;
-            false
-        }
-        _ => false,
-    };
-    vol.set_if_neq(v);
-    avion.set_if_neq(av);
-    ordre.set_if_neq(o);
-    sur_pont.set_if_neq(sp);
-    decide
 }
 
 /// Retour automatique (frappe finie, réserve) : il rentre se poser à sa base, sans ordre
