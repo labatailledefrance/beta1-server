@@ -1052,7 +1052,9 @@ fn au_depot((pos, rayon): (Pos, f32), m: &Mobile, t: &Trajet, but: Pos) -> bool 
 /// chantiers ouverts de la zone, réparations et démontages compris : d'abord un chantier commencé
 /// sous son minimum, puis un sous le double de son minimum, puis un démontage, dont les matériaux resservent, puis un
 /// vide, le plus proche à chaque fois. Un déblaiement (B-02), la reconstruction d'une mairie ou un pont du génie (A-08) attend qu'on puisse se tenir à
-/// côté : une ruine se dégage de proche en proche, depuis ses bords ; un pont avance depuis sa berge.
+/// côté : une ruine se dégage de proche en proche, depuis ses bords ; un pont avance depuis sa berge. Les engins
+/// choisissent avant les personnes : ce qui se lève attend sa grue, et ceux qu'elle fait attendre cherchent, une fois
+/// par seconde, un autre ouvrage.
 fn choisir_chantiers(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
@@ -1074,28 +1076,24 @@ fn choisir_chantiers(
         Some((c.numero, Emprise::de(t, c.pos, c.cap)))
     };
     let emprises: Vec<(u32, Emprise)> = toutes.iter().filter_map(emprise).collect();
-    // Bras déjà affectés à chaque chantier : une personne, un ; un engin du génie, plusieurs.
-    let mut affectes: std::collections::BTreeMap<u32, u16> = std::collections::BTreeMap::new();
-    let affecter_bras = |chantier: u32, genre: IdUnite, affectes: &mut std::collections::BTreeMap<u32, u16>| {
-        let n = affectes.entry(chantier).or_insert(0);
-        *n = n.saturating_add(travail::batisseur(&catalogue, genre).0);
+    let envoye = |(u, m, o, s): (&Unite, &Mobile, &Ordre, Option<&crate::sante::Sante>)| match *o {
+        Ordre::Batir { zone, rayon, chantier, .. } => Some(travail::Envoye {
+            numero: u.numero,
+            genre: u.genre,
+            regiment: s.and_then(|s| s.regiment),
+            pos: m.pos,
+            zone: (zone, rayon),
+            chantier,
+        }),
+        _ => None,
     };
-    let mut a_choisir = Vec::new();
+    let envoyes = unites.iter().filter_map(envoye).collect();
     let cherche = tick.0.is_multiple_of(PERIODE_CHANTIER);
-    for (u, m, o, s) in &unites {
-        let Ordre::Batir { chantier, .. } = *o else { continue };
-        match chantier.and_then(ouvert) {
-            Some(_) => affecter_bras(chantier.unwrap_or_default(), u.genre, &mut affectes),
-            None if chantier.is_some() || cherche => {
-                a_choisir.push((u.numero, (u.genre, s.and_then(|s| s.regiment)), m.pos));
-            }
-            None => {}
-        }
-    }
+    let (mut affectes, a_choisir) =
+        travail::repartir(&catalogue, envoyes, |n| ouvert(n).map(|k| ouverts[k].0), cherche);
     if a_choisir.is_empty() {
         return;
     }
-    a_choisir.sort_unstable_by_key(|x| x.0);
     let encombre = |t: &TypeConstruction| {
         t.pont.is_some() || matches!(t.remise, Some(Remise::Gravats | Remise::Epaves | Remise::Mairie))
     };
@@ -1104,37 +1102,20 @@ fn choisir_chantiers(
     let abordables: Vec<&(&Construction, Emprise)> =
         ouverts.iter().filter(|(c, e)| !de_proche(c) || e.places(ECART_PLACE).iter().any(debout)).collect();
     let mut choix: std::collections::BTreeMap<u32, Option<(u32, Pos)>> = std::collections::BTreeMap::new();
-    for (numero, (genre, regiment), pos) in a_choisir {
-        let zone = unites.iter().find(|(u, ..)| u.numero == numero).and_then(|(_, _, o, _)| match *o {
-            Ordre::Batir { zone, rayon, .. } => Some((zone, rayon)),
-            _ => None,
-        });
-        let Some((zone, rayon)) = zone else { continue };
+    for travail::Envoye { numero, genre, regiment, pos, zone: (zone, rayon), .. } in a_choisir {
+        let engin = travail::est_engin(&catalogue, genre);
         let meilleur = abordables
             .iter()
-            .filter(|(c, _)| {
-                c.pos.distance(zone) <= rayon
-                    && catalogue.construction(c.genre).is_some_and(|t| t.batie_par(genre, regiment))
-            })
-            .map(|(c, e)| {
-                let min = catalogue.construction(c.genre).map_or(1, |t| t.batisseurs_min);
-                // D'abord un chantier commencé sous son minimum (il attend), puis un sous le double
-                // (il ira plus vite), puis un vide, démontage d'abord ; au-delà du double, un bâtisseur
-                // n'ajoute rien. Pas de bâtisseur seul sur un chantier quand un autre en manque.
-                let n = affectes.get(&c.numero).copied().unwrap_or(0);
-                let complet = match n {
-                    n if n > 0 && n < min => 0u8,
-                    n if n > 0 && n < min.saturating_mul(2) => 1,
-                    0 if c.demontage => 2,
-                    0 => 3,
-                    _ => 4,
-                };
-                (complet, e.distance(pos), c.numero, *e, de_proche(c))
+            .filter(|(c, _)| c.pos.distance(zone) <= rayon)
+            .filter_map(|(c, e)| {
+                let t = catalogue.construction(c.genre).filter(|t| t.batie_par(genre, regiment))?;
+                let rang = affectes.get(&c.numero).copied().unwrap_or_default().rang(t, c, engin);
+                Some((rang, e.distance(pos), c.numero, *e, de_proche(c)))
             })
             .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
         let ecart = travail::batisseur(&catalogue, genre).1;
         let retenu = meilleur.map(|(_, _, n, e, de_proche)| {
-            affecter_bras(n, genre, &mut affectes);
+            affectes.entry(n).or_default().ajouter(&catalogue, genre);
             let voisines: Vec<&Emprise> = emprises
                 .iter()
                 .filter(|(m, o)| *m != n && o.centre.distance(e.centre) < 40.0)
@@ -1158,7 +1139,11 @@ fn choisir_chantiers(
     }
     for (u, _, mut o, _) in &mut unites {
         let Some(retenu) = choix.get(&u.numero) else { continue };
-        let Ordre::Batir { zone, rayon, .. } = *o else { continue };
+        let Ordre::Batir { zone, rayon, chantier, .. } = *o else { continue };
+        // Qui garde son chantier y garde sa place.
+        if chantier.is_some() && chantier == retenu.map(|r| r.0) {
+            continue;
+        }
         let nouveau = Ordre::Batir { zone, rayon, chantier: retenu.map(|r| r.0), but: retenu.map(|r| r.1) };
         if *o != nouveau {
             *o = nouveau;

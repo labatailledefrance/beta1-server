@@ -40,7 +40,7 @@ const SAPEURS: [u32; 3] = [1, 2, 3];
 const ICI: Pos = Pos { tile: T, local: [0.0, 100.0] };
 
 /// Mod `base` et un mod d'essai : un chef de groupe et trois sapeurs en (-60, 100) de `T`,
-/// un mur bas de 4 × 1 m bâti en 30 s, un conteneur empilable qui coupe la vue, et un dépôt
+/// un mur bas de 4 × 1 m bâti en 30 s, un conteneur empilable qui coupe la vue, un bloc qu'un dépanneur lève, et un dépôt
 /// à `x_depot` (rayon 80 m) qui a deux gabions ; sans zombie.
 /// Comme [`catalogue`], avec des entrées de plus à la fin du scénario.
 fn catalogue_avec(x_depot: f64, plus: &str) -> Catalogue {
@@ -56,7 +56,7 @@ fn catalogue_avec(x_depot: f64, plus: &str) -> Catalogue {
     .unwrap();
     std::fs::write(
         d.join("essai-chantier/locales/fr/essai.ftl"),
-        "construction-essai-mur = Mur d'essai\nconstruction-essai-caisse = Caisse d'essai\n",
+        "construction-essai-mur = Mur d'essai\nconstruction-essai-caisse = Caisse d'essai\nconstruction-essai-bloc = Bloc d'essai\n",
     )
     .unwrap();
     std::fs::write(
@@ -85,6 +85,20 @@ niveaux = 2
 batisseurs = ["sapeur"]
 batisseurs_min = 1
 duree = 0.25
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("essai-chantier/constructions/essai-bloc.toml"),
+        r#"[construction]
+categorie = "defenses"
+longueur = 2.0
+largeur = 1.0
+hauteur = 3.0
+levage = true
+batisseurs = ["depanneur-roues", "sapeur"]
+batisseurs_min = 2
+duree = 0.5
 "#,
     )
     .unwrap();
@@ -1069,6 +1083,39 @@ fn un_engin_leve_seul_un_talus_et_brule_son_carburant() {
     let e = Emprise::new(ICI, 0, 4.0, 4.0);
     assert!(!ouvertes(&mut a, &e));
     assert!(e.cases().into_iter().all(|(t, k)| passage(&mut a, t, k) & P_BATI != 0));
+}
+
+/// Un mur Bremer ou un conteneur ne se porte pas : sans grue, des sapeurs n'y font rien, et vont bâtir ailleurs s'ils le
+/// peuvent. Avec elle, ils l'aident ; sans elle, ils ne le démontent pas non plus.
+#[test]
+fn ce_qui_se_leve_attend_sa_grue() {
+    const DEPANNEUR: u32 = EGAME;
+    let mut a = monde_avec(2, 146_500.0, &PARC.replace("egame", "depanneur-roues"));
+    let (bloc, caisse) = (id(&a, "essai-bloc"), id(&a, "essai-caisse"));
+    construire(&mut a, SAPEURS.to_vec(), bloc, ICI, 0, 0);
+    app::avancer_de(&mut a, 1);
+    jusqu_a(&mut a, 20 * 120, |a| constructions(a)[0].presents == 3);
+    app::avancer_de(&mut a, 60);
+    let c = constructions(&mut a)[0].clone();
+    assert_eq!((c.travail, c.presents, c.drapeaux), (0, 3, C_BATISSEURS));
+    // Une caisse à côté se porte : ils y vont, puis reviennent attendre.
+    construire(&mut a, vec![], caisse, ICI.offset([12.0, 0.0]), 0, 0);
+    jusqu_a(&mut a, 20 * 120, |a| constructions(a).get(1).is_some_and(Construction::batie));
+    jusqu_a(&mut a, 20 * 60, |a| constructions(a)[0].presents == 3);
+    assert_eq!(constructions(&mut a)[0].travail, 0);
+    // Le dépanneur arrive : trois hommes et ses douze bras.
+    ordonner(&mut a, vec![DEPANNEUR], Consigne::Batir { zone: ICI });
+    jusqu_a(&mut a, 20 * 120, |a| constructions(a)[0].presents == 15);
+    assert_eq!(constructions(&mut a)[0].drapeaux & C_BATISSEURS, 0);
+    jusqu_a(&mut a, 20 * 60, |a| constructions(a)[0].batie());
+    // À sec, il ne lève plus rien : le démontage attend.
+    reservoir(&mut a, Some(0.0));
+    let numero = constructions(&mut a)[0].numero;
+    ordonner(&mut a, SAPEURS.to_vec(), Consigne::Demonter { constructions: vec![numero], annuler: false });
+    jusqu_a(&mut a, 20 * 60, |a| constructions(a)[0].presents == 3);
+    let travail = constructions(&mut a)[0].travail;
+    app::avancer_de(&mut a, 60);
+    assert_eq!(constructions(&mut a)[0].travail, travail);
 }
 
 #[test]

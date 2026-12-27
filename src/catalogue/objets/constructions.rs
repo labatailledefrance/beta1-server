@@ -79,6 +79,10 @@ pub struct Construction {
     /// proportion, jusqu'au double de ce minimum.
     #[schemars(range(min = 1))]
     pub batisseurs_min: u16,
+    /// Ses éléments ne se portent pas : sans une grue, un engin parmi ses bâtisseurs, elle ne se bâtit ni ne se démonte.
+    /// Ses engins sont alors ceux qui savent lever.
+    #[serde(default)]
+    pub levage: bool,
     /// Durée du travail (min) avec `batisseurs_min` bâtisseurs ; la moitié avec le double.
     #[schemars(range(min = 0.1, max = 10080.0))]
     pub duree: f64,
@@ -639,6 +643,7 @@ impl Construction {
             batisseurs,
             regiments,
             batisseurs_min: self.batisseurs_min,
+            levage: self.levage,
             duree: (self.duree * 60.0) as f32,
             remblai: self.remblai as f32,
             portee_materiaux: self.portee_materiaux as f32,

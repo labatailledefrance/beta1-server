@@ -8,10 +8,11 @@
 //! L'annonce part en début de phase Logistique, après le combat et avant le ramassage et les
 //! travaux : rien n'écrit entre-temps les ordres, les positions ni la santé qu'elle lit.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
+use beta1_common::catalogue::{IdRegiment, TypeConstruction};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{PhaseVol, cap_octet};
 
@@ -39,6 +40,103 @@ type AuSol<'w, 's> = Query<
 pub fn batisseur(catalogue: &Catalogue, genre: IdUnite) -> (u16, f32) {
     let bras = catalogue.unite(genre).map_or(1, |t| t.bras());
     (bras, ECART_PLACE + Gabarit::de(catalogue, genre).map_or(0.0, |g| g.longueur / 2.0))
+}
+
+/// Une unité de ce type est un engin, pas une personne.
+pub fn est_engin(catalogue: &Catalogue, genre: IdUnite) -> bool {
+    catalogue.unite(genre).is_some_and(|t| t.vehicule.is_some())
+}
+
+/// Bâtisseurs affectés à un chantier.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Affectes {
+    /// Bras : une personne, un ; un engin, plusieurs.
+    pub bras: u16,
+    /// L'un d'eux est un engin.
+    pub engin: bool,
+}
+
+impl Affectes {
+    /// Affecte une unité du type `genre`.
+    pub fn ajouter(&mut self, catalogue: &Catalogue, genre: IdUnite) {
+        self.bras = self.bras.saturating_add(batisseur(catalogue, genre).0);
+        self.engin |= est_engin(catalogue, genre);
+    }
+
+    /// L'ouvrage de `c`, du type `t`, demande une grue, et aucun engin n'y est affecté.
+    pub fn sans_grue(&self, t: &TypeConstruction, c: &Construction) -> bool {
+        !self.engin && c.ouvrage().is_some_and(|o| o.leve(t))
+    }
+
+    /// Rang du chantier `c`, du type `t`, pour un bâtisseur de plus (`engin` : ce n'est pas une personne), le plus petit
+    /// d'abord. Un engin va d'abord là où on l'attend. Puis viennent un chantier commencé sous son minimum (il attend),
+    /// un sous le double (il ira plus vite), un vide, démontage d'abord : pas de bâtisseur seul sur un chantier quand un
+    /// autre en manque. Au-delà du double, il n'ajoute rien ; sans la grue qu'il faut, rien n'avance.
+    pub fn rang(&self, t: &TypeConstruction, c: &Construction, engin: bool) -> u8 {
+        let min = t.batisseurs_min;
+        match self.bras {
+            _ if self.sans_grue(t, c) => {
+                if engin {
+                    0
+                } else {
+                    5
+                }
+            }
+            0 if c.demontage => 2,
+            0 => 3,
+            n if n < min => 0,
+            n if n < min.saturating_mul(2) => 1,
+            _ => 4,
+        }
+    }
+}
+
+/// Une unité envoyée bâtir une zone.
+#[derive(Debug, Clone, Copy)]
+pub struct Envoye {
+    /// Son numéro.
+    pub numero: u32,
+    /// Son type.
+    pub genre: IdUnite,
+    /// Son régiment.
+    pub regiment: Option<IdRegiment>,
+    /// Où elle est.
+    pub pos: Pos,
+    /// Sa zone : centre et rayon (m).
+    pub zone: (Pos, f32),
+    /// Le chantier qu'elle a choisi.
+    pub chantier: Option<u32>,
+}
+
+/// Affecte à leur chantier ceux qui en ont un encore ouvert (`ouvert` le rend, par son numéro), et rend ceux qui ont à en
+/// choisir un, dans l'ordre où ils choisissent : les engins, puis les personnes, par numéro. Qui vient de perdre le sien
+/// choisit tout de suite ; qui n'en a pas, ou attend une grue au sien, une fois par seconde (`cherche`).
+pub fn repartir<'a>(
+    catalogue: &Catalogue,
+    envoyes: Vec<Envoye>,
+    ouvert: impl Fn(u32) -> Option<&'a Construction>,
+    cherche: bool,
+) -> (BTreeMap<u32, Affectes>, Vec<Envoye>) {
+    let mut affectes: BTreeMap<u32, Affectes> = BTreeMap::new();
+    // Les engins d'abord : ils disent quels chantiers ont leur grue.
+    let (mut engins, mut personnes): (Vec<Envoye>, Vec<Envoye>) =
+        envoyes.into_iter().partition(|e| est_engin(catalogue, e.genre));
+    let mut sans_chantier = |e: &Envoye, engin: bool| {
+        let Some(c) = e.chantier.and_then(&ouvert) else { return e.chantier.is_some() || cherche };
+        let ici = affectes.entry(c.numero).or_default();
+        let attend = !engin && catalogue.construction(c.genre).is_some_and(|t| ici.sans_grue(t, c));
+        if attend && cherche {
+            return true;
+        }
+        ici.ajouter(catalogue, e.genre);
+        false
+    };
+    engins.retain(|e| sans_chantier(e, true));
+    personnes.retain(|e| sans_chantier(e, false));
+    engins.sort_unstable_by_key(|e| e.numero);
+    personnes.sort_unstable_by_key(|e| e.numero);
+    engins.append(&mut personnes);
+    (affectes, engins)
 }
 
 /// Une unité en `pos`, au cap `cap` (radians), gêne-t-elle l'emprise ? Un fantassin, si son

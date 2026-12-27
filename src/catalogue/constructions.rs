@@ -51,6 +51,10 @@ fn une(
     if batisseurs.len() < c.batisseurs.len() {
         return None;
     }
+    if c.levage && !batisseurs.iter().any(|b| unites[usize::from(b.0)].vehicule.is_some()) {
+        erreurs.ajouter(chemin, "levage : aucun engin parmi ses `batisseurs`".to_owned());
+        return None;
+    }
     batisseurs.sort_unstable();
     let mut seuls: Vec<IdRegiment> =
         c.regiments.iter().filter_map(|r| id_regiment(regiments, r, "regiments", chemin, erreurs)).collect();
