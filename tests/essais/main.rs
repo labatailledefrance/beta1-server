@@ -45,6 +45,7 @@ mod logistique;
 mod mairies;
 mod maree;
 mod navires;
+mod officiel;
 mod ouverts;
 mod passants;
 mod passes;

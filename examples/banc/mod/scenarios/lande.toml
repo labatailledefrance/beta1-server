@@ -1,0 +1,9 @@
+#:schema ../../../../schema/objet.schema.json
+# Banc de référence : l'île d'Ouessant, ses zombies et sa lande, que tout allume (examples/banc/main.rs). Le changer change ce
+# qu'on mesure : les chiffres d'avant ne se comparent plus à ceux d'après.
+[scenario]
+graine = 2030
+densite_zombies = 1.0
+type_zombie = "ordinaire"
+zones_peuplees = ["LAMB93"]
+tiles_actives = [{ zone = "LAMB93", x = [99, 106], y = [6845, 6850] }]
