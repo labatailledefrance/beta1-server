@@ -245,7 +245,7 @@ fn navette_de_largage_jusqu_a_epuisement() {
     let depot = {
         let mut q = a.world_mut().query::<&mut Depot>();
         let mut d = q.single_mut(a.world_mut()).unwrap();
-        d.stocks.iter_mut().find(|x| x.0 == rations).unwrap().1 = 30_000.0;
+        d.stock.lots.iter_mut().find(|x| x.0 == rations).unwrap().1 = 30_000.0;
         d.numero
     };
     let masse = a.world().resource::<Catalogue>().ressource(rations).unwrap().masse;

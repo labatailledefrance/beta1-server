@@ -93,7 +93,7 @@ pub fn navetter(
             continue;
         }
         let Some(t) = catalogue.navire(n.genre) else { continue };
-        let vide = cale.stocks.is_empty() && passagers.get(&n.numero).is_none_or(Vec::is_empty);
+        let vide = cale.stock.est_vide() && passagers.get(&n.numero).is_none_or(Vec::is_empty);
         let Some(poste) = postes.get(&n.numero) else {
             // Le navire n'est plus à flot (ou ne l'a jamais été).
             *liste[k].2 = OrdreNavire::Tenir;
@@ -131,13 +131,13 @@ pub fn navetter(
                     continue;
                 }
                 let source = rang.get(&x.navire).map(|&i| liste[i].3.prendre(&catalogue, t.charge)).unwrap_or_default();
-                if source.is_empty() || t.charge <= 0.0 {
+                if source.est_vide() || t.charge <= 0.0 {
                     info!(numero = n.numero, "navette finie : plus rien à débarquer du navire {}", x.navire);
                     *liste[k].2 = OrdreNavire::Tenir;
                     continue;
                 }
                 info!(numero = n.numero, "navette : stocks pris au navire {}", x.navire);
-                liste[k].3.stocks = source;
+                liste[k].3.stock = source;
                 *liste[k].2 = vers(EtapeNavette::VersPlage);
             }
             EtapeNavette::VersPlage if nage.echoue || nage.pos.distance(poste.greve) < PRES_DE_LA_GREVE => {
@@ -169,12 +169,12 @@ pub fn navetter(
                         a_terre.write(MiseATerre { unite });
                     }
                 }
-                if !liste[k].3.stocks.is_empty()
+                if !liste[k].3.stock.est_vide()
                     && let Some(pos) = greve.place_stocks(avant, nage.cap)
                 {
-                    let stocks = std::mem::take(&mut liste[k].3.stocks);
+                    let stock = std::mem::take(&mut liste[k].3.stock);
                     info!(numero = n.numero, "navette : stocks à terre");
-                    stocks_a_terre.write(StocksATerre { pos, portee: PORTEE_GREVE, stocks });
+                    stocks_a_terre.write(StocksATerre { pos, portee: PORTEE_GREVE, stock });
                 }
             }
             EtapeNavette::ATerre if nage.pos.distance(poste.greve) > GREVE_INTROUVABLE => {

@@ -1,8 +1,8 @@
 //! Fret des trains (D-03, G-03) : les stocks d'une gare à l'autre ([`crate::fret`]).
 //!
 //! Toutes les [`PERIODE`] ticks, [`conduire`] mène chaque train à la gare de son étape et y décharge ; [`charger`]
-//! demande ensuite aux dépôts de la gare de quoi remplir ses wagons ; [`recevoir`] y met ce que la logistique a servi
-//! au même tick.
+//! demande ensuite aux dépôts de la gare de quoi remplir ses wagons ; [`recevoir`] y met ce que la logistique a cédé
+//! au même tick, tel que c'est emballé.
 
 use bevy::prelude::*;
 
@@ -13,32 +13,35 @@ use super::{Gares, OrdreTrain, Roulage, Train};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
-use crate::fret::{Contenant, Lots, PERIODE, Voyage, au_lieu, masse, oter, recus, remplir};
+use crate::fret::{Contenant, PERIODE, Quai, Voyage, au_lieu, remplir};
 use crate::lieux::Lieux;
-use crate::logistique::{Demande, Depots, DepotsPrets, Livraison, Service, StocksDeLieu, ajouter};
+use crate::logistique::{
+    DemandeDeFret, Depots, DepotsPrets, LivraisonDeFret, Service, Stock, StocksDeLieu, conteneurs_vus, emballes_vus,
+    lots_vus,
+};
 use crate::quais::Debarquements;
 
 /// Ce qu'un train porte, et sa liaison de fret s'il en a une.
 #[derive(Component, Debug, Clone, PartialEq, Default)]
 pub struct Wagons {
-    /// Son fret.
-    pub stocks: Lots,
+    /// Son fret, tel qu'il est emballé.
+    pub stock: Stock,
     /// Où il en est de sa liaison.
     pub voyage: Option<Voyage>,
 }
 
-crate::etat::format::sauver_struct!(Wagons { stocks, voyage });
+crate::etat::format::sauver_struct!(Wagons { stock, voyage });
 
 impl Wagons {
     /// Une liaison qui commence, pour un train de type `genre` ; `None` : il ne porte pas de fret.
     pub(super) fn liaison(&self, catalogue: &Catalogue, genre: IdTrain, l: &Liaison) -> Option<Voyage> {
         let porte = catalogue.train(genre).is_some_and(|t| t.charge > 0.0);
-        porte.then(|| Voyage::nouveau(l.clone(), !self.stocks.is_empty()))
+        porte.then(|| Voyage::nouveau(l.clone(), !self.stock.est_vide()))
     }
 
     /// Masse de son fret (t), arrondie au-dessus.
     pub(super) fn tonnes(&self, catalogue: &Catalogue) -> u32 {
-        (masse(catalogue, &self.stocks) / 1000.0).ceil() as u32
+        (self.stock.masse(catalogue) / 1000.0).ceil() as u32
     }
 }
 
@@ -77,11 +80,11 @@ pub(super) fn conduire(
             continue;
         };
         let suite = if r.gare == Some(gare) && **ordre == OrdreTrain::Tenir {
-            let gare_tenue = (gares.tenue.tenu(gare), debit(&catalogue, lieux, gare));
-            let (suite, laisses) = au_lieu(&catalogue, v, gare_tenue, &wagons.stocks);
-            if !laisses.is_empty() {
-                oter(&mut wagons.stocks, &laisses);
-                depots.write(StocksDeLieu { lieu: gare, stocks: laisses });
+            let gare_tenue = (gares.tenue.tenu(gare), quai(&catalogue, lieux, gare));
+            let (suite, laisse) = au_lieu(&catalogue, v, gare_tenue, &wagons.stock);
+            if let Some((reste, stock)) = laisse {
+                wagons.stock = reste;
+                depots.write(StocksDeLieu { lieu: gare, stock });
             }
             suite
         } else {
@@ -94,9 +97,10 @@ pub(super) fn conduire(
     }
 }
 
-/// Fret que les manutentionnaires de cette gare chargent ou déchargent (kg/s).
-fn debit(catalogue: &Catalogue, lieux: &Lieux, gare: u32) -> f32 {
-    lieux.genre(catalogue, gare).and_then(|t| t.escale).map_or(0.0, |e| e.debit)
+/// Ce que cette gare a pour charger et décharger un train.
+fn quai(catalogue: &Catalogue, lieux: &Lieux, gare: u32) -> Quai {
+    let escale = lieux.genre(catalogue, gare).and_then(|t| t.escale);
+    escale.map_or(Quai { debit: 0.0, levage: 0.0 }, |e| Quai::de(&e, 1.0))
 }
 
 /// Les trains à la gare de chargement demandent de quoi remplir leurs wagons ; plein, ou la gare vidée, un train passe
@@ -105,7 +109,7 @@ fn charger(
     (tick, catalogue, lieux): (Res<Tick>, Res<Catalogue>, Res<Lieux>),
     mut trains: Query<(&Train, &mut Wagons)>,
     depots: Depots,
-    mut demandes: MessageWriter<Demande>,
+    mut demandes: MessageWriter<DemandeDeFret>,
 ) {
     if !tick.0.is_multiple_of(PERIODE) {
         return;
@@ -113,38 +117,40 @@ fn charger(
     for (n, mut wagons) in &mut trains {
         let Some(v) = wagons.voyage.as_ref().filter(|v| v.a_charger()) else { continue };
         let Some(t) = catalogue.train(n.genre) else { continue };
-        let debit = v.lieu(&lieux).map_or(0.0, |gare| debit(&catalogue, &lieux, gare));
+        let Some(gare) = v.lieu(&lieux) else { continue };
+        let quai = quai(&catalogue, &lieux, gare);
         let c =
-            Contenant { numero: n.numero, lots: &wagons.stocks, charge: t.charge, cargaison: Cargaison::Mixte, debit };
-        match remplir((&catalogue, &lieux), depots.ouverts(), v, c) {
-            Ok(siennes) => {
-                demandes.write_batch(siennes);
+            Contenant { numero: n.numero, stock: &wagons.stock, charge: t.charge, cargaison: Cargaison::Mixte, quai };
+        let suite = match remplir((&catalogue, &lieux), depots.ouverts(), v, c) {
+            Ok((suite, sienne)) => {
+                demandes.write_batch(sienne);
+                Some(suite)
             }
-            Err(suite) if wagons.voyage != suite => wagons.voyage = suite,
-            Err(_) => {}
+            Err(suite) => suite,
+        };
+        if wagons.voyage != suite {
+            wagons.voyage = suite;
         }
     }
 }
 
-/// Met dans les wagons ce que les dépôts de la gare ont servi.
-fn recevoir(mut livraisons: MessageReader<Livraison>, mut trains: Query<(&Train, &mut Wagons)>) {
-    let mut recus = recus(livraisons.read());
-    if recus.is_empty() {
-        return;
-    }
-    for (n, mut wagons) in &mut trains {
-        for (r, q) in recus.remove(&n.numero).into_iter().flatten() {
-            ajouter(&mut wagons.stocks, r, q);
+/// Met dans les wagons ce que les dépôts de la gare ont cédé.
+fn recevoir(mut livraisons: MessageReader<LivraisonDeFret>, mut trains: Query<(&Train, &mut Wagons)>) {
+    for l in livraisons.read() {
+        if let Some((_, mut wagons)) = trains.iter_mut().find(|(n, _)| n.numero == l.contenant) {
+            wagons.stock.absorber(l.stock.clone());
         }
     }
 }
 
 /// Ce qu'un train a à bord, tel que le client le voit ; `None` : rien, ni liaison.
 pub fn wagons_vus(n: &Train, wagons: &Wagons) -> Option<CaleVue> {
-    let quelque_chose = !wagons.stocks.is_empty() || wagons.voyage.is_some();
+    let quelque_chose = !wagons.stock.est_vide() || wagons.voyage.is_some();
     quelque_chose.then(|| CaleVue {
         numero: n.numero,
-        lots: wagons.stocks.iter().take(MAX_LOTS).map(|&(r, q)| (r.0, q)).collect(),
+        lots: lots_vus(&wagons.stock.lots, MAX_LOTS),
+        emballes: emballes_vus(&wagons.stock.emballes, MAX_LOTS),
+        conteneurs: conteneurs_vus(&wagons.stock.conteneurs),
         liaison: wagons.voyage.as_ref().map(Voyage::vue),
         ..CaleVue::default()
     })

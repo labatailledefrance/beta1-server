@@ -273,7 +273,7 @@ fn plateformes_sous_voile_posees_ou_perdues() {
     let mut q = a.world_mut().query::<&Depot>();
     let sol: Vec<Depot> = q.iter(a.world()).filter(|d| d.sol).cloned().collect();
     assert_eq!(sol.len(), 1, "une seule posée, l'autre perdue");
-    assert!((sol[0].stocks[0].1 - 8000.0).abs() < 0.01);
+    assert!((sol[0].stock.lots[0].1 - 8000.0).abs() < 0.01);
     let mut q = a.world_mut().query::<&Construction>();
     let plateformes: Vec<Construction> = q.iter(a.world()).cloned().collect();
     assert_eq!(plateformes.len(), 1);
@@ -282,7 +282,7 @@ fn plateformes_sous_voile_posees_ou_perdues() {
     let mut q = a.world_mut().query::<&mut Depot>();
     for mut d in q.iter_mut(a.world_mut()) {
         if d.sol {
-            d.stocks[0].1 = 0.0;
+            d.stock.lots[0].1 = 0.0;
         }
     }
     app::avancer_de(&mut a, 2);

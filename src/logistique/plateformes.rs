@@ -48,7 +48,7 @@ pub fn plateformes(catalogue: &Catalogue, c: &Cargaison, charge: f32) -> u16 {
 /// les corps.
 pub fn voulues(catalogue: &Catalogue, depot: &Depot, ressources: &[IdRessource]) -> Vec<IdRessource> {
     let corps = catalogue.sante().map(|s| s.corps);
-    let toutes: Vec<IdRessource> = depot.stocks.iter().map(|x| x.0).collect();
+    let toutes: Vec<IdRessource> = depot.stock.lots.iter().map(|x| x.0).collect();
     let liste = if ressources.is_empty() { &toutes } else { ressources };
     liste.iter().copied().filter(|&r| Some(r) != corps).collect()
 }

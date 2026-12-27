@@ -854,7 +854,7 @@ fn demonter(
 fn rendre(pos: Pos, stocks: impl Iterator<Item = (IdRessource, f32)>, rendus: &mut MessageWriter<StocksATerre>) {
     let stocks: Vec<(IdRessource, f32)> = stocks.filter(|x| x.1 > 1e-3).collect();
     if !stocks.is_empty() {
-        rendus.write(StocksATerre { pos, portee: RAYON_SOL, stocks });
+        rendus.write(StocksATerre { pos, portee: RAYON_SOL, stock: stocks.into() });
     }
 }
 

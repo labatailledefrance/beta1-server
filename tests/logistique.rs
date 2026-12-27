@@ -246,7 +246,7 @@ fn partis_pour_rien_ils_reviennent() {
     jusqu_a(&mut a, secondes(61), |a| !au_depot(a).is_empty());
     let regarnir = |a: &mut App, stocks: Vec<(IdRessource, f32)>| -> Vec<(IdRessource, f32)> {
         let mut q = a.world_mut().query::<&mut Depot>();
-        std::mem::replace(&mut q.single_mut(a.world_mut()).unwrap().stocks, stocks)
+        std::mem::replace(&mut q.single_mut(a.world_mut()).unwrap().stock.lots, stocks)
     };
     let stocks = regarnir(&mut a, Vec::new());
     app::avancer_de(&mut a, secondes(2));
@@ -420,7 +420,7 @@ fn un_depot_bati_s_ouvre_vide_et_se_remplit() {
     // Un dépôt chacun, au rayon du catalogue, qui reste ouvert vide.
     let ouverts: Vec<Depot> = depots(&mut a).into_iter().filter(|d| d.construction.is_some()).collect();
     assert_eq!(ouverts.iter().map(|d| d.rayon).collect::<Vec<_>>(), rayons);
-    assert!(ouverts.iter().all(|d| d.stocks.is_empty() && !d.sol && d.traites.is_none()), "{ouverts:?}");
+    assert!(ouverts.iter().all(|d| d.stock.lots.is_empty() && !d.sol && d.traites.is_none()), "{ouverts:?}");
     // Le camion (numéroté après les deux constructions) y porte des cartouches : leur emprise
     // ferme le passage, il s'arrête à portée.
     let (cartouches, vers) = (ressource(&a, "cartouche-5-56x45"), ouverts[1].numero);
@@ -665,9 +665,9 @@ fn conteneur_du_depot_au_point_de_dechargement() {
         accomplir(&mut a, emballer(r, Colis::Conteneur));
     }
     let d = depots(&mut a).remove(0);
-    assert_eq!((d.conteneurs.len(), d.quantite(vides)), (1, 1.0), "un seul conteneur, mélangé : {d:?}");
-    assert!(presque(d.conteneurs[0].quantite(cartouches), 10_000.0) && d.quantite(cartouches) < 1.0, "{d:?}");
-    assert!(presque(d.conteneurs[0].quantite(rations), 200.0) && d.quantite(rations) < 1.0, "{d:?}");
+    assert_eq!((d.stock.conteneurs.len(), d.quantite(vides)), (1, 1.0), "un seul conteneur, mélangé : {d:?}");
+    assert!(presque(d.stock.conteneurs[0].quantite(cartouches), 10_000.0) && d.quantite(cartouches) < 1.0, "{d:?}");
+    assert!(presque(d.stock.conteneurs[0].quantite(rations), 200.0) && d.quantite(rations) < 1.0, "{d:?}");
 
     let vers = Destination::Point(Pos { tile: T, local: [0.0, 200.0] });
     let consigne = Consigne::Charger { depot: 0, ressource: rations.0, quantite: 0.0, vers, navette: false };
@@ -676,17 +676,17 @@ fn conteneur_du_depot_au_point_de_dechargement() {
     reprise_exacte(&mut a, catalogue_de(&pplog));
     assert!(a.world().resource::<ActionsEnCours>().0.unites.iter().any(|(_, x)| x.genre == GenreAction::Chargement));
     jusqu_a(&mut a, 12_000, |a| !cargaison(a).conteneurs.is_empty());
-    assert!(depots(&mut a)[0].conteneurs.is_empty());
+    assert!(depots(&mut a)[0].stock.conteneurs.is_empty());
     let c = a.world().resource::<Catalogue>().clone();
     assert!(cargaison(&mut a).masse(&c) > 2300.0, "la tare et le contenu");
     jusqu_a(&mut a, 12_000, |a| ordre(a, GBC) == Ordre::Tenir);
     let d = depots(&mut a).remove(1);
-    assert!(d.sol && d.conteneurs.len() == 1 && d.stocks.is_empty(), "posé entier : {d:?}");
+    assert!(d.sol && d.stock.conteneurs.len() == 1 && d.stock.lots.is_empty(), "posé entier : {d:?}");
     assert!(cargaison(&mut a).conteneurs.is_empty());
 
     accomplir(&mut a, Consigne::Deballer { depot: d.numero, ressource: vides.0, quantite: 0.0 });
     let d = depots(&mut a).remove(1);
-    assert_eq!((d.conteneurs.len(), d.quantite(vides)), (0, 1.0));
+    assert_eq!((d.stock.conteneurs.len(), d.quantite(vides)), (0, 1.0));
     assert!(presque(d.parts(cartouches).palettes, 10_000.0) && presque(d.parts(rations).palettes, 200.0), "{d:?}");
 }
 
@@ -702,8 +702,8 @@ fn un_gbc_ne_prend_pas_de_conteneur() {
     let vers = Destination::Point(Pos { tile: T, local: [0.0, 200.0] });
     accomplir(&mut a, Consigne::Charger { depot: 0, ressource: cartouches.0, quantite: 0.0, vers, navette: false });
     let v = depots(&mut a);
-    assert!((v[0].conteneurs[0].quantite(cartouches) - 5000.0).abs() < 1.0, "{:?}", v[0]);
-    assert!((v[1].quantite(cartouches) - 5000.0).abs() < 1.0 && v[1].conteneurs.is_empty(), "{:?}", v[1]);
+    assert!((v[0].stock.conteneurs[0].quantite(cartouches) - 5000.0).abs() < 1.0, "{:?}", v[0]);
+    assert!((v[1].quantite(cartouches) - 5000.0).abs() < 1.0 && v[1].stock.conteneurs.is_empty(), "{:?}", v[1]);
 }
 
 /// Un instantané pris en plein emballage se reprend à l'identique ; en plein levage d'un

@@ -145,7 +145,7 @@ fn un_ravitailleur_refait_les_munitions() {
     let reste = |a: &mut App| {
         let r = a.world().resource::<Catalogue>().id_ressource("cartouche-12-7x99").unwrap();
         let mut q = a.world_mut().query::<&Cale>();
-        q.iter(a.world()).flat_map(|c| &c.stocks).filter(|x| x.0 == r).map(|x| x.1).sum::<f32>()
+        q.iter(a.world()).flat_map(|c| &c.stock.lots).filter(|x| x.0 == r).map(|x| x.1).sum::<f32>()
     };
     assert_eq!((munitions(&mut a), reste(&mut a)), (vec![400, 400], 500.0));
     vider(&mut a);

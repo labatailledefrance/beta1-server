@@ -67,26 +67,26 @@ pub(super) fn remplir(d: &mut Depot, catalogue: &Catalogue, e: &Emballages, r: I
         return 0.0;
     }
     let place = |k: &Conteneur| k.place(catalogue, &x, (r, t), par);
-    let k = match d.conteneurs.iter().position(|k| place(k) > VIDE) {
+    let k = match d.stock.conteneurs.iter().position(|k| place(k) > VIDE) {
         Some(k) => k,
         None if place(&Conteneur::default()) > VIDE && d.disponible(x.vide) + ARRONDI >= 1.0 => {
             d.puiser(x.vide, 1.0);
-            d.conteneurs.push(Conteneur::default());
-            d.conteneurs.len() - 1
+            d.stock.conteneurs.push(Conteneur::default());
+            d.stock.conteneurs.len() - 1
         }
         None => return 0.0,
     };
     let debit = if t.masse > 0.0 { x.debit * DT / t.masse } else { f32::INFINITY };
-    let q = palettes.min(debit).min(voulu).min(place(&d.conteneurs[k]));
+    let q = palettes.min(debit).min(voulu).min(place(&d.stock.conteneurs[k]));
     d.retirer_parts(r, Parts { palettes: q, ..Parts::default() });
-    super::ajouter(&mut d.conteneurs[k].contenu, r, q);
+    super::ajouter(&mut d.stock.conteneurs[k].contenu, r, q);
     q
 }
 
 /// Temps qu'il faut pour ouvrir le premier conteneur du dépôt `d` (s) ; `None` : il n'en a pas.
 pub fn duree_ouverture(d: &Depot, catalogue: &Catalogue) -> Option<f32> {
     let x = catalogue.emballages()?.conteneur?;
-    Some(d.conteneurs.first()?.charge(catalogue).masse / x.debit)
+    Some(d.stock.conteneurs.first()?.charge(catalogue).masse / x.debit)
 }
 
 /// Un tick d'ouverture des conteneurs du dépôt `d`, l'un après l'autre, `voulu` au plus (0 :
@@ -94,13 +94,10 @@ pub fn duree_ouverture(d: &Depot, catalogue: &Catalogue) -> Option<f32> {
 pub(super) fn ouvrir(d: &mut Depot, c: &mut Cargaison, catalogue: &Catalogue, vide: IdRessource, voulu: f32) -> bool {
     let Some(duree) = duree_ouverture(d, catalogue) else { return true };
     if c.avancer_geste(duree) {
-        for (r, palettes) in d.conteneurs.remove(0).contenu {
-            d.ajouter_parts(r, Parts { palettes, ..Parts::default() });
-        }
-        d.ajouter(vide, 1.0);
+        d.stock.ouvrir_le_premier(vide);
         c.transfert.1 += 1.0;
     }
-    d.conteneurs.is_empty() || (voulu > 0.0 && c.transfert.1 >= voulu)
+    d.stock.conteneurs.is_empty() || (voulu > 0.0 && c.transfert.1 >= voulu)
 }
 
 /// Rang du conteneur que prend au dépôt `d`, pour charger `voulu` de `r` au plus, un porteur de
@@ -119,7 +116,7 @@ pub(super) fn a_prendre(
     }
     let a_bord = Contenance { masse: c.masse(catalogue), volume: c.volume(catalogue) };
     let place = Contenance { masse: f.masse, volume: f.volume };
-    d.conteneurs.iter().position(|k| {
+    d.stock.conteneurs.iter().position(|k| {
         let q = k.quantite(r);
         q > VIDE && q <= voulu && a_bord.plus(k.porte(catalogue)).tient_dans(place)
     })
@@ -209,14 +206,14 @@ mod tests {
         // Six palettes d'eau (100 par palette) : 6 t, 600 L.
         let mut d = depot(1.0, 600.0, 10_000.0);
         assert_eq!(finir(&mut d, &c, EAU), 600.0);
-        assert_eq!((d.conteneurs.len(), d.quantite(CONTENEURS)), (1, 0.0));
+        assert_eq!((d.stock.conteneurs.len(), d.quantite(CONTENEURS)), (1, 0.0));
         // Des rations, 500 par palette : 4 t y tiennent encore, sept palettes par le volume,
         // huit par la masse. Pas d'autre conteneur vide : le reste attend.
         assert!((finir(&mut d, &c, RATIONS) - 3500.0).abs() < 0.5);
-        assert_eq!(d.conteneurs.len(), 1);
+        assert_eq!(d.stock.conteneurs.len(), 1);
         assert!((d.parts(RATIONS).palettes - 6500.0).abs() < 0.5, "{d:?}");
         assert_eq!(d.disponible(RATIONS), 0.0);
-        let k = &d.conteneurs[0];
+        let k = &d.stock.conteneurs[0];
         assert!((k.porte(&c).masse - 11_800.0).abs() < 1.0 && k.porte(&c).volume == 38_500.0, "{k:?}");
     }
 
@@ -226,16 +223,16 @@ mod tests {
         let mut d = depot(2.0, 1500.0, 0.0);
         // Dix palettes par conteneur : le second n'en a que cinq.
         assert!((finir(&mut d, &c, EAU) - 1500.0).abs() < 0.5);
-        assert_eq!((d.conteneurs.len(), d.quantite(CONTENEURS)), (2, 0.0));
+        assert_eq!((d.stock.conteneurs.len(), d.quantite(CONTENEURS)), (2, 0.0));
         let mut x = Cargaison::default();
         let duree = duree_ouverture(&d, &c).unwrap();
         assert!((duree - 5.0).abs() < 0.01, "10 t à 2 t/s : {duree}");
         let ticks = (1..10_000).find(|_| ouvrir(&mut d, &mut x, &c, CONTENEURS, 1.0)).unwrap();
         assert!((99..=102).contains(&ticks), "{ticks}");
-        assert_eq!((d.conteneurs.len(), d.quantite(CONTENEURS), x.geste), (1, 1.0, 0.0));
+        assert_eq!((d.stock.conteneurs.len(), d.quantite(CONTENEURS), x.geste), (1, 1.0, 0.0));
         assert!((d.parts(EAU).palettes - 1000.0).abs() < 0.5, "{d:?}");
         assert!((1..10_000).any(|_| ouvrir(&mut d, &mut x, &c, CONTENEURS, 0.0)));
-        assert_eq!((d.conteneurs.len(), d.quantite(CONTENEURS)), (0, 2.0));
+        assert_eq!((d.stock.conteneurs.len(), d.quantite(CONTENEURS)), (0, 2.0));
         assert!(ouvrir(&mut d, &mut x, &c, CONTENEURS, 0.0), "plus rien à ouvrir");
     }
 
@@ -252,7 +249,7 @@ mod tests {
         assert_eq!(a_prendre(&d, &vide, &c, &Fret { levage: 0.0, ..f }, EAU, plein), None);
         assert_eq!(a_prendre(&d, &vide, &c, &Fret { masse: 8000.0, ..f }, EAU, plein), None, "8,3 t");
         // Un seul conteneur par porteur : il prend tout le plateau.
-        let charge = Cargaison { conteneurs: d.conteneurs.clone(), ..Cargaison::default() };
+        let charge = Cargaison { conteneurs: d.stock.conteneurs.clone(), ..Cargaison::default() };
         assert_eq!(a_prendre(&d, &charge, &c, &f, EAU, plein), None);
         assert_eq!((a_poser(&charge, EAU), a_poser(&charge, RATIONS)), (Some(0), None));
         assert_eq!((charge.masse(&c), charge.volume(&c)), (8300.0, 38_500.0));

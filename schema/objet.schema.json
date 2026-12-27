@@ -3571,8 +3571,16 @@
       "description": "Escale d'un port, ou d'une gare : ce qu'un navire peut y faire, mouillé devant, ou un train, arrêté à quai.",
       "type": "object",
       "properties": {
+        "conteneurs": {
+          "description": "Conteneurs pleins que lèvent ses grues, par navire ou par train (par heure). Absent : il n'en a pas, les\nconteneurs restent à quai.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 1000.0,
+          "minimum": 0.0
+        },
         "debit": {
-          "description": "Fret que ses dockers chargent ou déchargent, par navire ou par train (t/h).",
+          "description": "Fret que ses dockers chargent ou déchargent, par navire ou par train (t/h), en vrac ; emballé, il va plus vite.",
           "type": "number",
           "format": "double",
           "maximum": 10000.0,

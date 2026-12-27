@@ -10,6 +10,7 @@ regiments = ["gtm-519", "gtm-520", "gtm-521"]
 [lieu.escale]
 portee = 3000.0
 debit = 36.0
+# Pas de grue : les conteneurs restent à quai, ceux d'un navire sont ouverts à bord.
 # Unités par minute.
 passages = 6.0
 

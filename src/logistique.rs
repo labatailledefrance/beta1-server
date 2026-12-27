@@ -24,6 +24,9 @@
 //! - **Emballage** ([`emballage`]) : caisses et palettes d'un stock ou d'une cargaison ; les
 //!   dépôts ne distribuent pas ce qui est sur palettes.
 //!
+//! - **Stock** ([`stock`]) : ce que gardent un dépôt, les cales d'un navire et les wagons d'un train, et ce qui passe de
+//!   l'un à l'autre sans perdre son emballage ; le **fret** est servi après toutes les demandes ([`fret_servi`]).
+//!
 //! - **Dépôts ouverts et fermés** ([`ouverture`]) : seuls les ouverts servent.
 //!
 //! - **Constructions disparues** ([`batis`]) : leurs matériaux et leur dépôt restent au sol.
@@ -56,17 +59,23 @@ pub mod chantiers;
 pub mod conteneurs;
 pub mod emballage;
 pub mod feu;
+mod fret_servi;
 mod lieux;
 mod ouverture;
 pub mod plateformes;
+pub mod stock;
 pub mod traitement;
 pub mod travail;
+mod vues;
 
 pub use conteneurs::Conteneur;
 pub use emballage::{Emballe, Parts};
-pub use lieux::disponibles;
+pub use fret_servi::{DemandeDeFret, LivraisonDeFret};
+pub use lieux::{disponibles, reunis};
 pub use ouverture::{Depots, Ferme};
+pub use stock::{Manutention, Stock};
 pub use traitement::{Incineres, Traites};
+pub use vues::{conteneurs_vus, emballes_vus, lots_vus};
 
 /// Rayon où un véhicule logistique à l'arrêt ravitaille ceux qui l'entourent (m).
 pub const RAYON_MOBILE: f32 = 25.0;
@@ -88,12 +97,8 @@ pub struct Depot {
     pub pos: Pos,
     /// Rayon où l'on y puise (m).
     pub rayon: f32,
-    /// (ressource, quantité), ressources strictement croissantes.
-    pub stocks: Vec<(IdRessource, f32)>,
-    /// Part emballée de ces stocks, ressources strictement croissantes.
-    pub emballes: Vec<Emballe>,
-    /// Conteneurs pleins, à part de ces stocks : rien ne s'y puise.
-    pub conteneurs: Vec<Conteneur>,
+    /// Ce qu'il garde.
+    pub stock: Stock,
     /// Dépôt au sol, né d'un déchargement : il disparaît une fois vide.
     pub sol: bool,
     /// Lieu dont ce sont les stocks (LOCATIONS, son indice dans [`Lieux`]).
@@ -118,9 +123,7 @@ impl Depot {
             numero,
             pos,
             rayon,
-            stocks,
-            emballes: Vec::new(),
-            conteneurs: Vec::new(),
+            stock: stocks.into(),
             sol: false,
             lieu: None,
             mairie: false,
@@ -137,7 +140,7 @@ impl Depot {
 
     /// Quantité de `r`, emballée ou non.
     pub fn quantite(&self, r: IdRessource) -> f32 {
-        quantite(&self.stocks, r)
+        self.stock.quantite(r)
     }
 }
 
@@ -288,8 +291,6 @@ pub enum Demandeur {
     Usine(u32),
     /// Les soutes d'un navire au port, par son numéro : son carburant, ses obus, sa soute d'aviation.
     Soutes(u32),
-    /// Un navire ou un train qui charge du fret (D-03), par son numéro : après tous les autres, il prend ce qui reste.
-    Fret(u32),
 }
 
 /// Demande d'une ressource (phase Logistique, avant [`Service`]).
@@ -376,18 +377,18 @@ pub struct StocksATerre {
     pub pos: Pos,
     /// Ils s'ajoutent au dépôt au sol le plus proche à moins de cette distance (m), s'il y en a un.
     pub portee: f32,
-    /// (ressource, quantité), ressources strictement croissantes.
-    pub stocks: Vec<(IdRessource, f32)>,
+    /// Ce qu'on y laisse, tel qu'il est emballé.
+    pub stock: Stock,
 }
 
 /// Des stocks laissés dans un lieu (phase Logistique, avant [`MisesAuSol`]) : ce qu'une usine a produit (A-09),
-/// un arrivage (G-03). Ils vont au dépôt du lieu, qui s'ouvre s'il n'en a pas.
+/// un arrivage (G-03), le fret d'un navire ou d'un train. Ils vont au dépôt du lieu, qui s'ouvre s'il n'en a pas.
 #[derive(Message, Debug, Clone, PartialEq)]
 pub struct StocksDeLieu {
     /// Indice du lieu dans [`Lieux`].
     pub lieu: u32,
-    /// (ressource, quantité), ressources strictement croissantes.
-    pub stocks: Vec<(IdRessource, f32)>,
+    /// Ce qu'on y laisse, tel qu'il est emballé.
+    pub stock: Stock,
 }
 
 /// Des stocks livrés à la soute d'aviation d'un navire (phase Logistique, avant [`MisesAuSol`]) : le carburant et les
@@ -447,6 +448,8 @@ impl Plugin for LogistiquePlugin {
         }
         app.add_message::<Demande>()
             .add_message::<Livraison>()
+            .add_message::<DemandeDeFret>()
+            .add_message::<LivraisonDeFret>()
             .add_message::<Rendu>()
             .add_message::<Repris>()
             .add_message::<StocksATerre>()
@@ -466,7 +469,7 @@ impl Plugin for LogistiquePlugin {
                 FixedUpdate,
                 plateformes::retirer_larguees.in_set(Phase::Mouvement).after(crate::aeronefs::Vols),
             )
-            .add_systems(FixedUpdate, servir.in_set(Phase::Logistique).in_set(Service))
+            .add_systems(FixedUpdate, (servir, fret_servi::charger).chain().in_set(Phase::Logistique).in_set(Service))
             .add_systems(
                 FixedUpdate,
                 (manutentionner, emballage::emballer, emballage::transvaser)
@@ -887,7 +890,7 @@ fn charger(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut Car
         contenu.palettes = 0.0;
     } else if a_portee && let Some(k) = conteneurs::a_prendre(d, c, catalogue, f, ressource, voulu) {
         if c.avancer_geste(f.levage) {
-            let pris = d.conteneurs.remove(k);
+            let pris = d.stock.conteneurs.remove(k);
             c.transfert.1 += pris.quantite(ressource);
             c.conteneurs.push(pris);
         }
@@ -925,7 +928,7 @@ fn decharger(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut C
         if c.avancer_geste(f.levage) {
             let x = c.conteneurs.remove(k);
             c.transfert.1 += x.quantite(ressource);
-            deposer(ctx, qui, pos, (pose, mobile), |d| d.conteneurs.push(x));
+            deposer(ctx, qui, pos, (pose, mobile), |d| d.stock.conteneurs.push(x));
         }
     } else {
         let (donne, _) = emballage::prises(c.parts(ressource), debits, f32::INFINITY);
@@ -1103,15 +1106,13 @@ fn deposer_a_terre(
             .filter(|(m, _)| *m <= x.portee)
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.numero.cmp(&b.1.numero)));
         if let Some((_, d)) = proche {
-            for &(r, q) in &x.stocks {
-                d.ajouter(r, q);
-            }
+            d.stock.absorber(x.stock.clone());
             continue;
         }
         let numero = prochain.0;
         prochain.0 += 1;
         info!("dépôt au sol {numero} ouvert en ({}, {})", x.pos.tile.ix, x.pos.tile.iy);
-        nouveaux.push(Depot::au_sol(numero, x.pos, x.stocks.clone()));
+        nouveaux.push(Depot { stock: x.stock.clone(), ..Depot::au_sol(numero, x.pos, Vec::new()) });
     }
     commands.spawn_batch(nouveaux);
 }
@@ -1119,7 +1120,7 @@ fn deposer_a_terre(
 /// Les dépôts au sol vides disparaissent.
 fn retirer_vides(depots: Query<(Entity, &Depot), Without<Ferme>>, mut commands: Commands) {
     for (e, d) in &depots {
-        if d.sol && d.conteneurs.is_empty() && d.stocks.iter().all(|(_, q)| *q <= VIDE) {
+        if d.sol && d.stock.est_vide() {
             commands.entity(e).despawn();
         }
     }
@@ -1136,9 +1137,7 @@ crate::etat::format::sauver_struct!(Depot {
     numero,
     pos,
     rayon,
-    stocks,
-    emballes,
-    conteneurs,
+    stock,
     sol,
     lieu,
     mairie,

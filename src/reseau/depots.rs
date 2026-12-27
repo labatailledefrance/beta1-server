@@ -9,10 +9,9 @@ use bevy::prelude::*;
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{DepotVue, FosseVue, MAX_DEPOTS_VUS, MAX_STOCKS_DEPOT, RAYON_UNITES, ServerMessage};
 
-use super::etat::{conteneurs_vus, emballes_vus, lots_vus};
 use super::{Instantane, PERIODE_DEPOTS};
 use crate::app::Tick;
-use crate::logistique::{Depot, Ferme, ParTile};
+use crate::logistique::{Depot, Ferme, ParTile, conteneurs_vus, emballes_vus, lots_vus};
 use crate::mairies::Ruines;
 
 /// Des dépôts, rangés par tile.
@@ -111,9 +110,9 @@ pub(super) fn voir_depots(
         ruine: ruines.mairies.get(&d.numero).map(|r| r.porte),
         navire: d.navire,
         fosse: d.traites.and_then(|x| Some(FosseVue { corps: x.corps, capacite: x.capacite? })),
-        stocks: lots_vus(&d.stocks, MAX_STOCKS_DEPOT),
-        emballes: emballes_vus(&d.emballes, MAX_STOCKS_DEPOT),
-        conteneurs: conteneurs_vus(&d.conteneurs),
+        stocks: lots_vus(&d.stock.lots, MAX_STOCKS_DEPOT),
+        emballes: emballes_vus(&d.stock.emballes, MAX_STOCKS_DEPOT),
+        conteneurs: conteneurs_vus(&d.stock.conteneurs),
     };
     if ruines.is_changed() || !changes.is_empty() {
         vue.fermes = None;
@@ -193,11 +192,11 @@ mod tests {
         let stocks = |v: &DepotsVus| v.iter().map(|d| (d.numero, d.ferme, d.stocks[0].1)).collect::<Vec<_>>();
         let premier = voir(&mut app);
         assert_eq!(stocks(&premier), [(0, false, 1.0), (1, true, 2.0)]);
-        app.world_mut().get_mut::<Depot>(ouvert).unwrap().stocks[0].1 = 3.0;
+        app.world_mut().get_mut::<Depot>(ouvert).unwrap().stock.lots[0].1 = 3.0;
         let v = voir(&mut app);
         assert!(Arc::ptr_eq(&v.fermes, &premier.fermes), "aucun fermé n'a changé");
         assert_eq!(stocks(&v), [(0, false, 3.0), (1, true, 2.0)]);
-        app.world_mut().get_mut::<Depot>(ferme).unwrap().stocks[0].1 = 4.0;
+        app.world_mut().get_mut::<Depot>(ferme).unwrap().stock.lots[0].1 = 4.0;
         assert_eq!(stocks(&voir(&mut app)), [(0, false, 3.0), (1, true, 4.0)]);
         app.world_mut().entity_mut(ouvert).insert(Ferme);
         assert_eq!(stocks(&voir(&mut app)), [(0, true, 3.0), (1, true, 4.0)]);

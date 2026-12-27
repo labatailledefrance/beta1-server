@@ -15,13 +15,13 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{Charge, IdRessource};
+use beta1_common::catalogue::Charge;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{
-    AeronefVue, AlerteVue, BatimentVue, CaleVue, CargaisonVue, ConteneurVue, CorpsTile, DegatsTile, EmballeVue,
-    EtapeFret, ExplosionVue, FeuTile, FretVue, HabitantsTile, MAX_CALES, MAX_CONTENEURS_VUS, MAX_LOGEMENTS_TILE,
-    MAX_LOTS, MAX_LOTS_CONTENEUR, MAX_PASSAGERS_VUS, MAX_TRAVERSEES, MunitionVue, NavireVue, ObjetEnFeu, PassagerVue,
-    PhaseVol, PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, Tournee, TrainVue, TraverseeVue, cap_octet,
+    AeronefVue, AlerteVue, BatimentVue, CaleVue, CargaisonVue, CorpsTile, DegatsTile, EtapeFret, ExplosionVue, FeuTile,
+    FretVue, HabitantsTile, MAX_CALES, MAX_LOGEMENTS_TILE, MAX_LOTS, MAX_PASSAGERS_VUS, MAX_TRAVERSEES, MunitionVue,
+    NavireVue, ObjetEnFeu, PassagerVue, PhaseVol, PlateformeVue, RAYON_FEUX, ServerMessage, TirVue, Tournee, TrainVue,
+    TraverseeVue, cap_octet,
 };
 
 use super::depots::{VueDepots, voir_depots};
@@ -53,7 +53,7 @@ use crate::explosions::Eclair;
 use crate::frappes::{BombeEnVol, BombesEnVol};
 use crate::incendies::Incendies;
 use crate::lieux::Lieux;
-use crate::logistique::{Cargaison, Conteneur, Emballe};
+use crate::logistique::{Cargaison, conteneurs_vus, emballes_vus, lots_vus};
 use crate::lumieres::FuseeOuverte;
 use crate::navires::fret::{LiaisonFret, cale_vue};
 use crate::navires::soutes::Soutes;
@@ -489,23 +489,6 @@ fn aeronef_vu(
         perte: cellule.0.perte(),
         charge: catalogue.aeronef(a.genre).and_then(|t| crate::aeronefs::treuil::charge(t, s)).map(|g| g.0),
     }
-}
-
-/// Lots d'une liste de stocks, `max` au plus, jamais négatifs.
-pub(super) fn lots_vus(lots: &[(IdRessource, f32)], max: usize) -> Vec<(u16, f32)> {
-    lots.iter().take(max).map(|(r, q)| (r.0, if *q > 0.0 { *q } else { 0.0 })).collect()
-}
-
-/// Part emballée de ces lots, `max` au plus.
-pub(super) fn emballes_vus(emballes: &[Emballe], max: usize) -> Vec<EmballeVue> {
-    let vue = |e: &Emballe| EmballeVue { ressource: e.ressource.0, caisses: e.caisses, palettes: e.palettes };
-    emballes.iter().take(max).map(vue).collect()
-}
-
-/// Conteneurs pleins, [`MAX_CONTENEURS_VUS`] au plus.
-pub(super) fn conteneurs_vus(conteneurs: &[Conteneur]) -> Vec<ConteneurVue> {
-    let vue = |k: &Conteneur| ConteneurVue { contenu: lots_vus(&k.contenu, MAX_LOTS_CONTENEUR) };
-    conteneurs.iter().take(MAX_CONTENEURS_VUS).map(vue).collect()
 }
 
 /// Cargaisons, recalculées quand l'une a changé, et ceux qui les portent ([`VueLogistique`]).

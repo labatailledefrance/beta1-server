@@ -4,11 +4,12 @@
 //! s'il le faut ([`super::traversee`]), et l'y laisse.
 //!
 //! Toutes les [`PERIODE`] ticks, [`conduire`] fait avancer chaque liaison d'une étape et décharge ; [`charger`]
-//! demande ensuite aux dépôts du port de quoi remplir les cales ; [`recevoir`] y met ce que la logistique a servi au
-//! même tick.
+//! demande ensuite aux dépôts du port de quoi remplir les cales ; [`recevoir`] y met ce que la logistique a cédé au
+//! même tick, tel que c'est emballé.
 
 use bevy::prelude::*;
 
+use beta1_common::catalogue::TypeNavire;
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{CaleVue, Consigne, EtatFret, MAX_LOTS};
 
@@ -19,8 +20,10 @@ use super::{Cale, Nage, Navire, OrdreNavire, sans_route};
 use crate::app::{Phase, Tick, secondes};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
-use crate::fret::{Contenant, PERIODE, Voyage, au_lieu, oter, recus, remplir};
-use crate::logistique::{Demande, Depots, DepotsPrets, Livraison, Service, StocksDeLieu, ajouter};
+use crate::fret::{Contenant, PERIODE, Quai, Voyage, au_lieu, remplir};
+use crate::logistique::{
+    DemandeDeFret, Depots, DepotsPrets, LivraisonDeFret, Service, StocksDeLieu, conteneurs_vus, emballes_vus, lots_vus,
+};
 use crate::navigation::RouteMer;
 use crate::navigation::escales::Escales;
 use crate::quais::Debarquements;
@@ -64,7 +67,7 @@ fn ordonner(
             let nouveau = match &o.consigne {
                 Consigne::Fret(liaison) => {
                     let des_cales = catalogue.navire(n.genre).is_some_and(|t| t.charge > 0.0 && !t.embarcation);
-                    des_cales.then(|| Voyage::nouveau(liaison.clone(), !cale.stocks.is_empty()))
+                    des_cales.then(|| Voyage::nouveau(liaison.clone(), !cale.stock.est_vide()))
                 }
                 _ => None,
             };
@@ -134,11 +137,11 @@ pub fn conduire(
             }
         } else {
             let decharge = v.decharge;
-            let port_tenu = (escales.tenue.tenu(port), escales.debit(port, t));
-            let (suite, stocks) = au_lieu(&catalogue, v, port_tenu, &cale.stocks);
-            if !stocks.is_empty() {
-                oter(&mut cale.stocks, &stocks);
-                depots.write(StocksDeLieu { lieu: port, stocks });
+            let port_tenu = (escales.tenue.tenu(port), quai(&escales, port, t));
+            let (suite, laisse) = au_lieu(&catalogue, v, port_tenu, &cale.stock);
+            if let Some((reste, stock)) = laisse {
+                cale.stock = reste;
+                depots.write(StocksDeLieu { lieu: port, stock });
             }
             if decharge && suite.as_ref().is_none_or(|x| !x.decharge) {
                 info!(numero = n.numero, "navire : fret déchargé à « {} »", escales.tenue.lieux.nom(port));
@@ -150,13 +153,19 @@ pub fn conduire(
     }
 }
 
+/// Ce que ce port a, à cette heure, pour un navire de type `t`.
+fn quai(escales: &Escales, port: u32, t: &TypeNavire) -> Quai {
+    let part = escales.part(port, t);
+    escales.escale(port).map_or(Quai { debit: 0.0, levage: 0.0 }, |(_, e)| Quai::de(&e, part))
+}
+
 /// Les navires au port de chargement demandent de quoi remplir leurs cales ; plein, ou le port vidé, un navire
 /// passe à la suite.
 pub(super) fn charger(
     (tick, catalogue, escales): (Res<Tick>, Res<Catalogue>, Escales),
     mut navires: Query<(&Navire, &Cale, &mut LiaisonFret), With<Nage>>,
     depots: Depots,
-    mut demandes: MessageWriter<Demande>,
+    mut demandes: MessageWriter<DemandeDeFret>,
 ) {
     if !tick.0.is_multiple_of(PERIODE) {
         return;
@@ -165,14 +174,16 @@ pub(super) fn charger(
         let Some(v) = fret.0.as_ref().filter(|v| v.a_charger()) else { continue };
         let Some(t) = catalogue.navire(n.genre) else { continue };
         let lieux = &escales.tenue.lieux;
-        let debit = v.lieu(lieux).map_or(0.0, |port| escales.debit(port, t));
-        let c = Contenant { numero: n.numero, lots: &cale.stocks, charge: t.charge, cargaison: t.cargaison, debit };
+        let Some(port) = v.lieu(lieux) else { continue };
+        let quai = quai(&escales, port, t);
+        let c = Contenant { numero: n.numero, stock: &cale.stock, charge: t.charge, cargaison: t.cargaison, quai };
         match remplir((&catalogue, lieux), depots.ouverts(), v, c) {
-            Ok(siennes) => {
-                demandes.write_batch(siennes);
+            Ok((suite, sienne)) => {
+                fret.set_if_neq(LiaisonFret(Some(suite)));
+                demandes.write_batch(sienne);
             }
             Err(suite) => {
-                if !cale.stocks.is_empty() {
+                if !cale.stock.est_vide() {
                     info!(numero = n.numero, "navire : {:.0} t de fret à bord", cale.masse(&catalogue) / 1000.0);
                 }
                 fret.set_if_neq(LiaisonFret(suite));
@@ -181,15 +192,11 @@ pub(super) fn charger(
     }
 }
 
-/// Met en cale ce que les dépôts du port ont servi.
-pub(super) fn recevoir(mut livraisons: MessageReader<Livraison>, mut navires: Query<(&Navire, &mut Cale)>) {
-    let mut recus = recus(livraisons.read());
-    if recus.is_empty() {
-        return;
-    }
-    for (n, mut cale) in &mut navires {
-        for (r, q) in recus.remove(&n.numero).into_iter().flatten() {
-            ajouter(&mut cale.stocks, r, q);
+/// Met en cale ce que les dépôts du port ont cédé.
+pub(super) fn recevoir(mut livraisons: MessageReader<LivraisonDeFret>, mut navires: Query<(&Navire, &mut Cale)>) {
+    for l in livraisons.read() {
+        if let Some((_, mut cale)) = navires.iter_mut().find(|(n, _)| n.numero == l.contenant) {
+            cale.stock.absorber(l.stock.clone());
         }
     }
 }
@@ -202,7 +209,9 @@ pub fn cale_vue(
     let t = catalogue.navire(n.genre)?;
     let vue = CaleVue {
         numero: n.numero,
-        lots: cale.stocks.iter().take(MAX_LOTS).map(|&(r, q)| (r.0, q)).collect(),
+        lots: lots_vus(&cale.stock.lots, MAX_LOTS),
+        emballes: emballes_vus(&cale.stock.emballes, MAX_LOTS),
+        conteneurs: conteneurs_vus(&cale.stock.conteneurs),
         liaison: fret.0.as_ref().map(Voyage::vue),
         carburant: soutes.jauge(t.propulsion.as_ref()),
         attend: soutes.attend,

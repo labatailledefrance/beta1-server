@@ -248,7 +248,7 @@ fn sans_pieces_il_attend_et_sur_un_pont_la_soute_sert() {
     let mut a = monde(true, 1);
     let e = entretien(&a);
     let mut q = a.world_mut().query::<&mut Depot>();
-    q.iter_mut(a.world_mut()).for_each(|mut d| d.stocks.clear());
+    q.iter_mut(a.world_mut()).for_each(|mut d| d.stock.lots.clear());
     user(&mut a, e.intervalle);
     app::avancer_de(&mut a, secondes(10));
     assert_eq!(helico(&mut a).3.vole, e.intervalle);

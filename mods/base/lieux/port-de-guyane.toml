@@ -60,6 +60,8 @@ periode = 14.0
 [lieu.escale]
 portee = 3000.0
 debit = 360.0
+# Conteneurs pleins par heure, plusieurs grues à la fois (hypothèse, D-06).
+conteneurs = 360.0
 # Unités par minute.
 passages = 60.0
 

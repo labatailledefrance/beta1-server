@@ -36,6 +36,7 @@ use crate::energie::Courant;
 use crate::etat::Inscrire;
 use crate::explosions::{Eclair, Effets, Explosion, perte_apres};
 use crate::lieux::{Lieux, Tenue};
+use crate::logistique::Stock;
 use crate::quais::{Annonces, Arret, Arrimage, Debarquements, MiseATerre, Passages, TousATerre};
 use crate::rails::chemin::{Etape, Obstacle, Voies, chercher};
 use crate::rails::{Convoi, Reseau, VoiesCoupees};
@@ -590,7 +591,7 @@ fn souffler(
             wagons.voyage = None;
         }
         if apres == u8::MAX {
-            wagons.stocks.clear();
+            wagons.stock = Stock::default();
         }
     }
 }
@@ -692,7 +693,7 @@ impl Arretes<'_, '_> {
     pub fn alertes(&self) -> impl Iterator<Item = (u32, GenreAlerte, Pos)> + '_ {
         let arretes = self.trains.iter().filter(|(_, r, ordre, wagons)| match r.etat {
             EtatTrain::Arrete | EtatTrain::EnRoute => false,
-            EtatTrain::Immobilise => **ordre != OrdreTrain::Tenir || !wagons.stocks.is_empty(),
+            EtatTrain::Immobilise => **ordre != OrdreTrain::Tenir || !wagons.stock.est_vide(),
             _ => true,
         });
         arretes.map(|(n, r, ..)| (n.numero, GenreAlerte::TrainArrete, r.milieu))

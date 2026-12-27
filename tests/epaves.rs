@@ -175,7 +175,7 @@ fn presser_jusqu_a(a: &mut App, f: impl Fn(&[Construction]) -> bool) {
 fn en_depot(a: &mut App) -> f32 {
     let r = a.world().resource::<Catalogue>().id_ressource("vehicules-epaves").unwrap();
     let mut q = a.world_mut().query::<&Depot>();
-    q.iter(a.world()).flat_map(|d| d.stocks.iter()).filter(|(x, _)| *x == r).map(|(_, q)| *q).sum()
+    q.iter(a.world()).flat_map(|d| d.stock.lots.iter()).filter(|(x, _)| *x == r).map(|(_, q)| *q).sum()
 }
 
 /// Tant que personne n'y est allé, on croit la route libre ; la tile en service, les épaves en travers la coupent, et on

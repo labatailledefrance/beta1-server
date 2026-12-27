@@ -3,9 +3,9 @@
 //! a débarqué.
 //!
 //! Mêmes étapes que le rembarquement, que [`super::retour::mener`] enchaîne. Échoué, l'engin charge pendant la durée du
-//! catalogue, puis demande au dépôt sa pleine charge, la même part de chaque ressource ([`puiser`]) : la logistique la lui
-//! livre comme à un cargo au port ([`crate::navires::fret`]). Le dépôt vidé, ou le navire plein, il rentre. Ce qui est sur
-//! palettes ou en conteneur reste à terre : il faut un port pour le lever.
+//! catalogue, puis demande au dépôt sa pleine charge, la même part de chaque ressource, palettes comprises
+//! ([`puiser`]) : la logistique la lui cède comme à un cargo au port ([`crate::navires::fret`]). Le dépôt vidé, ou le
+//! navire plein, il rentre. Un conteneur plein reste à terre : il faut les grues d'un port pour le lever.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,8 +16,7 @@ use beta1_common::protocol::EtapeNavette;
 use super::super::{Cale, Nage, Navette, Navire, OrdreNavire, etrave};
 use crate::app::{Tick, ticks_de};
 use crate::catalogue::Catalogue;
-use crate::fret::{Lots, masse, reduire};
-use crate::logistique::{Demande, Demandeur, Depot, Depots, VIDE};
+use crate::logistique::{DemandeDeFret, Depot, Depots, Manutention, Stock, VIDE};
 
 /// Un dépôt à moins de cela de l'étrave (m) se charge : la largeur d'un grand estran, et de quoi être hors d'atteinte de la
 /// marée. Plus loin, l'engin attend que la mer monte.
@@ -32,7 +31,7 @@ pub(super) struct Reprise {
     pub charge: bool,
     /// Il reste de quoi prendre au dépôt.
     pub reste: bool,
-    /// Le navire n'a plus de place dans ses cales.
+    /// Le navire n'a plus de place dans ses cales pour rien de ce qui reste.
     pub comble: bool,
 }
 
@@ -44,10 +43,18 @@ fn reprise(ordre: &OrdreNavire) -> Option<(Navette, u32)> {
     }
 }
 
-/// Ce qu'un engin peut prendre à ce dépôt : tout ce qui est en vrac, sauf les corps.
-fn a_prendre(catalogue: &Catalogue, d: &Depot) -> Lots {
-    let corps = catalogue.sante().map(|s| s.corps);
-    d.disponibles().into_iter().filter(|&(r, q)| q > VIDE && Some(r) != corps).collect()
+/// Ce que des engins peuvent prendre à ce dépôt : tout, sauf les conteneurs et les corps.
+fn a_prendre(catalogue: &Catalogue, d: &Depot) -> Stock {
+    let mut stock = Stock { conteneurs: Vec::new(), ..d.stock.clone() };
+    if let Some(corps) = catalogue.sante().map(|s| s.corps) {
+        stock.retirer_parts(corps, stock.parts(corps));
+    }
+    stock
+}
+
+/// Ce qu'en emporte un engin qui porte `charge` kg.
+fn emporte(catalogue: &Catalogue, stock: &Stock, charge: f32) -> Stock {
+    stock.part(catalogue, &Stock::default(), charge, Manutention::SANS_GRUE)
 }
 
 /// Un navire à flot ou non, son ordre et ses cales.
@@ -77,13 +84,17 @@ pub(super) fn relever(catalogue: &Catalogue, depots: &Depots, mut navires: Vec<L
     }
     navires.sort_unstable_by_key(|x| x.0.numero);
     let places = places(catalogue, &navires);
-    let garnis = depots.ouverts().filter(|d| vises.contains(&d.numero) && !a_prendre(catalogue, d).is_empty());
-    let garnis: BTreeSet<u32> = garnis.map(|d| d.numero).collect();
+    let vises = depots.ouverts().filter(|d| vises.contains(&d.numero));
+    let garnis = vises.map(|d| (d.numero, a_prendre(catalogue, d))).filter(|(_, stock)| !stock.est_vide());
+    let garnis: BTreeMap<u32, Stock> = garnis.collect();
     let etat = |(n, o, cale): (&Navire, &OrdreNavire, &Cale)| {
         let (x, depot) = reprise(o)?;
-        let comble = places.get(&x.navire).is_none_or(|&p| p <= VIDE);
-        let (charge, reste) = (!cale.stocks.is_empty(), garnis.contains(&depot));
-        Some((n.numero, Reprise { navire: x.navire, charge, reste, comble }))
+        let place = places.get(&x.navire).copied().unwrap_or(0.0).min(catalogue.navire(n.genre)?.charge);
+        let reste = garnis.get(&depot);
+        // Il a encore de la place, mais pas pour une palette de ce qui reste.
+        let comble = place <= VIDE || reste.is_some_and(|stock| emporte(catalogue, stock, place).est_vide());
+        let charge = !cale.stock.est_vide();
+        Some((n.numero, Reprise { navire: x.navire, charge, reste: reste.is_some(), comble }))
     };
     navires.into_iter().filter_map(etat).collect()
 }
@@ -93,7 +104,7 @@ pub(super) fn relever(catalogue: &Catalogue, depots: &Depots, mut navires: Vec<L
 pub fn puiser(
     (tick, catalogue, depots): (Res<Tick>, Res<Catalogue>, Depots),
     navires: Query<(&Navire, Option<&Nage>, &OrdreNavire, &Cale)>,
-    mut demandes: MessageWriter<Demande>,
+    mut demandes: MessageWriter<DemandeDeFret>,
 ) {
     if !tick.0.is_multiple_of(super::PERIODE) || navires.iter().all(|(_, _, o, _)| reprise(o).is_none()) {
         return;
@@ -105,7 +116,7 @@ pub fn puiser(
     let prets = tous.iter().filter_map(|(n, nage, o, cale)| {
         let ((x, depot), t) = (reprise(o)?, catalogue.navire(n.genre)?);
         let pret = x.etape == EtapeNavette::ATerre && tick.0 >= x.depuis + ticks_de(t.chargement);
-        let nage = nage.filter(|a| a.echoue && pret && cale.stocks.is_empty())?;
+        let nage = nage.filter(|a| a.echoue && pret && cale.stock.est_vide())?;
         Some((n.numero, x.navire, depot, t, etrave(nage, t)))
     });
     for (numero, navire, depot, t, etrave) in prets {
@@ -113,18 +124,13 @@ pub fn puiser(
             continue;
         };
         let Some(place) = places.get_mut(&navire) else { continue };
-        let mut lots = a_prendre(&catalogue, d);
-        reduire(&catalogue, &mut lots, t.charge.min(*place));
-        *place -= masse(&catalogue, &lots);
-        info!(numero, "reprise : {:.0} t prises au dépôt {depot}", masse(&catalogue, &lots) / 1000.0);
-        let demandeur = Demandeur::Fret(numero);
-        demandes.write_batch(lots.into_iter().map(|(ressource, quantite)| Demande {
-            demandeur,
-            pos: d.pos,
-            ressource,
-            secours: None,
-            quantite,
-            portee: 0.0,
-        }));
+        let stock = emporte(&catalogue, &a_prendre(&catalogue, d), t.charge.min(*place));
+        if stock.est_vide() {
+            continue;
+        }
+        let masse = stock.masse(&catalogue);
+        *place -= masse;
+        info!(numero, "reprise : {:.0} t prises au dépôt {depot}", masse / 1000.0);
+        demandes.write(DemandeDeFret { contenant: numero, pos: d.pos, portee: 0.0, stock });
     }
 }

@@ -82,9 +82,14 @@ pub struct Escale {
     /// Distance du lieu où un navire mouille au plus, ou d'une gare à sa voie (m).
     #[schemars(range(min = 100.0, max = 20000.0))]
     pub portee: f64,
-    /// Fret que ses dockers chargent ou déchargent, par navire ou par train (t/h).
+    /// Fret que ses dockers chargent ou déchargent, par navire ou par train (t/h), en vrac ; emballé, il va plus vite.
     #[schemars(range(min = 1.0, max = 10000.0))]
     pub debit: f64,
+    /// Conteneurs pleins que lèvent ses grues, par navire ou par train (par heure). Absent : il n'en a pas, les
+    /// conteneurs restent à quai.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 1000.0))]
+    pub conteneurs: f64,
     /// Unités, à pied ou véhicules, qui montent à bord ou en descendent (par minute).
     #[schemars(range(min = 1.0, max = 1200.0))]
     pub passages: f64,
@@ -188,6 +193,7 @@ impl Lieu {
         if let Some(e) = &self.escale {
             borne("escale.portee", e.portee, 100.0, 20_000.0, erreurs);
             borne("escale.debit", e.debit, 1.0, 10_000.0, erreurs);
+            borne("escale.conteneurs", e.conteneurs, 0.0, 1000.0, erreurs);
             borne("escale.passages", e.passages, 1.0, 1200.0, erreurs);
             if let Some(q) = &e.quais {
                 borne("escale.quais.longueur", q.longueur, 5.0, 500.0, erreurs);
@@ -240,6 +246,7 @@ impl Lieu {
             escale: self.escale.as_ref().map(|x| EscaleCompilee {
                 portee: x.portee as f32,
                 debit: (x.debit / 3.6) as f32,
+                levage: if x.conteneurs > 0.0 { (3600.0 / x.conteneurs) as f32 } else { 0.0 },
                 passages: x.passages as f32,
                 rail: self.categorie == GARES,
                 bassin: x.quais.as_ref().map(|q| Bassin {

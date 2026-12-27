@@ -27,10 +27,11 @@ use super::{Cale, Embarquee, Nage, Navire, bord, canon};
 use crate::app::{Phase, ScenarioEnCours, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
-use crate::fret::{PERIODE, masse, par_periode, reduire};
+use crate::fret::{PERIODE, par_periode, reduire};
+use crate::logistique::stock::masse;
 use crate::logistique::{
     Demande, Demandeur, Depot, Depots, DepotsPrets, Livraison, MisesAuSol, Service, StocksDeSoute, VIDE, ajouter,
-    disponibles, retirer,
+    disponibles,
 };
 use crate::navigation::escales::Escales;
 use crate::quais::Debarquements;
@@ -274,11 +275,11 @@ fn a_la_mer(catalogue: &Catalogue, manques: &mut [Manque], liste: &mut [Ligne]) 
         let Some((p, x)) = postes.zip(nage.as_ref()) else { continue };
         let mut reste = par_periode(p.debit);
         for m in manques.iter_mut().filter(|m| x.pos.distance(m.pos) <= p.portee) {
-            let a_bord = |r: IdRessource| cale.stocks.iter().find(|x| x.0 == r).map_or(0.0, |x| x.1);
+            let a_bord = |r: IdRessource| cale.stock.parts(r).disponible();
             let pris = une_part(catalogue, &mut m.lots, a_bord, reste);
             reste -= masse(catalogue, &pris);
             for &(r, q) in &pris {
-                retirer(&mut cale.stocks, r, q);
+                cale.stock.puiser(r, q);
             }
             recus.push((m.rang, pris));
         }

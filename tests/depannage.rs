@@ -329,7 +329,7 @@ fn sans_pieces_l_atelier_attend() {
     let mut q = a.world_mut().query::<(&Unite, &mut Mobile)>();
     q.iter_mut(a.world_mut()).filter(|(u, _)| u.numero == char).for_each(|(_, mut m)| m.pos = place);
     let mut q = a.world_mut().query::<&mut Depot>();
-    q.iter_mut(a.world_mut()).for_each(|mut d| d.stocks.clear());
+    q.iter_mut(a.world_mut()).for_each(|mut d| d.stock.lots.clear());
     avarier(&mut a, char, 40);
     app::avancer_de(&mut a, secondes(30));
     assert!(a.world().resource::<Reparations>().0.contains_key(&char));

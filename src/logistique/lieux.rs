@@ -1,5 +1,5 @@
 //! Dépôts des lieux (LOCATIONS) : ceux que dote le scénario ([`au_depart`]) ; les autres s'ouvrent avec le premier stock
-//! qui y est laissé ([`StocksDeLieu`]) ; ce qu'il y a dans une emprise ([`disponibles`]).
+//! qui y est laissé ([`StocksDeLieu`]) ; ce qu'il y a dans une emprise ([`disponibles`], [`reunis`]).
 
 use std::collections::BTreeMap;
 
@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use beta1_common::catalogue::{IdRessource, Scenario};
 use beta1_common::geo::Pos;
 
-use super::{Depot, ProchainDepot, StocksDeLieu, VIDE};
+use super::{Depot, ProchainDepot, Stock, StocksDeLieu, VIDE};
 use crate::catalogue::Catalogue;
 use crate::lieux::Lieux;
 
@@ -68,7 +68,7 @@ pub(super) fn deposer(
     }
     let mut nouveaux: BTreeMap<u32, Depot> = BTreeMap::new();
     for x in lus.read() {
-        let ranger = |d: &mut Depot| x.stocks.iter().for_each(|&(r, q)| d.ajouter(r, q));
+        let ranger = |d: &mut Depot| d.stock.absorber(x.stock.clone());
         // Un lieu a un dépôt au plus.
         if let Some(mut d) = depots.iter_mut().find(|d| d.lieu == Some(x.lieu)) {
             ranger(&mut d);
@@ -79,7 +79,8 @@ pub(super) fn deposer(
             continue;
         }
         let (Some(pos), Some(genre)) = (lieux.position(x.lieu), lieux.genre(&catalogue, x.lieu)) else { continue };
-        let d = Depot::fixe(prochain.0, pos, genre.rayon, x.stocks.clone());
+        let mut d = Depot::fixe(prochain.0, pos, genre.rayon, Vec::new());
+        ranger(&mut d);
         info!("dépôt {} ouvert : {}", prochain.0, lieux.nom(x.lieu));
         prochain.0 += 1;
         nouveaux.insert(x.lieu, Depot { lieu: Some(x.lieu), ..d });
@@ -87,18 +88,32 @@ pub(super) fn deposer(
     commands.spawn_batch(nouveaux.into_values());
 }
 
-/// Ce que distribuent ensemble ceux des `depots` ouverts où l'on puise depuis `p`, ceux à moins de `portee` compris
-/// ([`super::Demande::portee`]) ; ni la soute d'un navire, ni ce qui est sur palettes.
-pub fn disponibles<'a>(depots: impl Iterator<Item = &'a Depot>, p: Pos, portee: f32) -> BTreeMap<IdRessource, f32> {
-    let mut total = BTreeMap::new();
+/// Ceux des `depots` ouverts où l'on puise depuis `p`, ceux à moins de `portee` compris ([`super::Demande::portee`]) ;
+/// jamais la soute d'un navire. Par numéro : une somme de flottants dépend de son ordre, et celui des dépôts change à la
+/// reprise.
+fn a_portee<'a>(depots: impl Iterator<Item = &'a Depot>, p: Pos, portee: f32) -> Vec<&'a Depot> {
     let ici = |d: &&Depot| d.navire.is_none() && d.pos.distance(p) <= d.rayon.max(portee);
-    // Par numéro : une somme de flottants dépend de son ordre, et celui des dépôts change à la reprise.
     let mut la: Vec<&Depot> = depots.filter(ici).collect();
     la.sort_unstable_by_key(|d| d.numero);
-    for (r, q) in la.into_iter().flat_map(Depot::disponibles) {
+    la
+}
+
+/// Ce que les dépôts à portée de `p` distribuent ensemble : pas ce qui est sur palettes.
+pub fn disponibles<'a>(depots: impl Iterator<Item = &'a Depot>, p: Pos, portee: f32) -> BTreeMap<IdRessource, f32> {
+    let mut total = BTreeMap::new();
+    for (r, q) in a_portee(depots, p, portee).into_iter().flat_map(Depot::disponibles) {
         if q > VIDE {
             *total.entry(r).or_insert(0.0) += q;
         }
+    }
+    total
+}
+
+/// Tout ce que gardent les dépôts à portée de `p`, tel qu'il est emballé.
+pub fn reunis<'a>(depots: impl Iterator<Item = &'a Depot>, p: Pos, portee: f32) -> Stock {
+    let mut total = Stock::default();
+    for d in a_portee(depots, p, portee) {
+        total.absorber(d.stock.clone());
     }
     total
 }
