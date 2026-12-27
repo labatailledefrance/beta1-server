@@ -1,9 +1,11 @@
 //! Véhicules ouverts et tir des passagers (SYSTEMES.md) : à l'arrêt, un zombie au contact mord les passagers, qui
 //! descendent, puis l'équipage, qui se change ; il faut alors un passager pour conduire. En roulant, ou dans un véhicule
-//! fermé, personne n'est mordu. Des passagers tirent sans descendre. Un véhicule prend son carburant de secours là où le
-//! sien manque.
+//! fermé, personne n'est mordu. Un véhicule ouvert trop menacé se replie (D-02). Des passagers tirent sans descendre. Un
+//! véhicule prend son carburant de secours là où le sien manque.
 
 mod commun;
+
+use commun::sans_zombies;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -12,16 +14,15 @@ use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::Consigne;
-use beta1_server::app::{self, Monde, Tick};
+use beta1_server::app::{self, Monde, Tick, secondes};
 use beta1_server::catalogue::Catalogue;
 use beta1_server::determinisme::StateHash;
 use beta1_server::logistique::Depot;
-use beta1_server::tiles::terrain::case;
-use beta1_server::tiles::{Publication, TilesActives};
+use beta1_server::tiles::Publication;
 use beta1_server::unites::{ABord, EquipagesMordus, Feu, Mobile, Mordue, OrdreJoueur, SansConducteur, Unite};
 use beta1_server::vehicules::{Carburant, a_l_arret};
-use beta1_server::zombies::chasse::{Abattus, Bruits};
-use beta1_server::zombies::{Zombie, Zombies};
+use beta1_server::zombies::chasse::Abattus;
+use beta1_server::zombies::{Etat, Zombies};
 
 /// Tile du groupe et sa voisine à l'est.
 const T: TileId = TileId { ix: 146, iy: 6837 };
@@ -114,27 +115,13 @@ fn desarmer(a: &mut App, f: impl Fn(u32) -> bool) {
     }
 }
 
-fn sans_zombies(a: &mut App) {
-    let mut q = a.world_mut().query::<&mut Zombies>();
-    for mut z in q.iter_mut(a.world_mut()) {
-        z.liste.clear();
-        z.occupation.iter_mut().for_each(|o| *o = 0);
-    }
-    a.world_mut().resource_mut::<Bruits>().0.clear();
-}
-
 fn zombies(a: &mut App) -> usize {
     a.world_mut().query::<&Zombies>().iter(a.world()).map(|z| z.liste.len()).sum()
 }
 
 /// Pose un zombie à `p`.
 fn poser_zombie(a: &mut App, p: Pos) {
-    let Pos { tile, local } = p.normalized();
-    let genre = a.world().resource::<Catalogue>().id_zombie("ordinaire").unwrap();
-    let e = a.world().resource::<TilesActives>().0[&tile];
-    let mut z = a.world_mut().get_mut::<Zombies>(e).unwrap();
-    z.occupation[case(local).unwrap()] += 1;
-    z.liste.push(Zombie::new(1000, genre, local, 0.0));
+    commun::poser_zombie(a, p, 0.0);
 }
 
 /// Un zombie, et un seul, reste contre le véhicule `contre` jusqu'à ce que `f` soit vrai, `max` ticks au plus ; rend si
@@ -214,6 +201,52 @@ fn ferme_ou_en_roulant_personne_n_est_mordu() {
     jusqu_a(&mut a, 2000, "au volant", |a| a_bord(a).contains(&(3, BERLINE)));
     assert!(assaut(&mut a, BERLINE, 25, |a| mordues(a) == [3].into()), "le conducteur est mordu");
     assert!(!assaut(&mut a, BERLINE, 60, |a| equipage_mordu(a, BERLINE).is_some()));
+}
+
+/// Des zombies courent sur le véhicule `contre`, de l'est, à 40 m : `n` d'entre eux.
+fn charge(a: &mut App, contre: u32, n: usize) {
+    let p = mobile(a, contre).pos;
+    for k in 0..n {
+        poser_zombie(a, p.offset([40.0, 2.0 * k as f32]));
+    }
+    let au = a.world().resource::<Tick>().0 + 100_000;
+    let mut q = a.world_mut().query::<&mut Zombies>();
+    for z in q.iter_mut(a.world_mut()).flat_map(|z| z.into_inner().liste.iter_mut()) {
+        (z.etat, z.but, z.alerte, z.fin) = (Etat::Chasse, p, au, au);
+    }
+}
+
+/// Réflexe de repli : chargé par un zombie, le VT4 désarmé s'en va avant d'être mordu, loin de lui ; le Griffon, fermé,
+/// ne bouge pas ; un camarade à pied retient le VT4 ; le VPS et ses mitrailleuses font face à un seul zombie, pas à vingt.
+#[test]
+fn charge_un_vehicule_ouvert_se_replie() {
+    let mut a = embarques(VT4, 2);
+    desarmer(&mut a, |_| true);
+    let [vt4, griffon] = [VT4, GRIFFON].map(|n| mobile(&mut a, n).pos);
+    charge(&mut a, VT4, 1);
+    jusqu_a(&mut a, secondes(3), "le VT4 part", |a| !a_l_arret(&mobile(a, VT4)));
+    jusqu_a(&mut a, secondes(120), "il s'arrête plus loin", |a| {
+        let m = mobile(a, VT4);
+        a_l_arret(&m) && m.pos.distance(vt4) > 60.0
+    });
+    assert!(mordues(&mut a).is_empty() && equipage_mordu(&a, VT4).is_none());
+    assert_eq!(a_bord(&mut a).len(), 4, "personne n'est resté derrière");
+    assert_eq!(mobile(&mut a, GRIFFON).pos, griffon, "le Griffon est fermé");
+
+    let immobile = |a: &mut App, numero, n| {
+        let p = mobile(a, numero).pos;
+        charge(a, numero, n);
+        app::avancer_de(a, secondes(3));
+        mobile(a, numero).pos.distance(p) < 0.5
+    };
+    // Les quatre fusiliers sont à pied, à côté.
+    let mut a = monde(&commun::ouvrir(&[&[T, EST]]), "", 2);
+    desarmer(&mut a, |_| true);
+    assert!(immobile(&mut a, VT4, 1), "il attend ses camarades à pied");
+    let mut a = embarques(GRIFFON, 2);
+    assert!(immobile(&mut a, VPS, 1), "il a de quoi se défendre");
+    let mut a = embarques(GRIFFON, 2);
+    assert!(!immobile(&mut a, VPS, 20), "trop nombreux");
 }
 
 /// Par les trappes du Griffon, deux passagers tirent sur le zombie qui charge ; les autres, non.

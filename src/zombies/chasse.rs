@@ -30,7 +30,7 @@
 //!   mord ([`Morsure`]) ; l'humain mordu devient zombie après le délai de
 //!   zombification ([`Zombification`], relevé en phase Nettoyage). Un véhicule ouvert
 //!   à l'arrêt laisse mordre ses occupants : une fois par seconde, chaque zombie contre
-//!   sa caisse en mord un.
+//!   sa caisse en mord un. Un engin échoué ou un navire à quai aussi ([`super::embarcations`]).
 
 use std::collections::BTreeMap;
 
@@ -42,6 +42,7 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::tile::sections::GRID;
 use beta1_common::vue::Conditions;
 
+use super::embarcations::{Abordable, Embarcations};
 use super::regard::{Cone, Humains, Regard};
 use super::veille::Eveil;
 use super::{Etat, ProchainZombie, Zombie, Zombies};
@@ -193,13 +194,15 @@ type Humain = (u32, Pos, f32, bool);
 /// Ce qu'on lit d'une unité pour savoir d'où elle se voit.
 type Visible = (&'static Unite, &'static Mobile, Option<&'static Postee>);
 
-/// Humains au sol ou postés en haut d'une tour (vus au-dessus de son centre), triés par numéro.
-fn humains(unites: &Query<Visible>, lumieres: &Lumieres) -> Vec<Humain> {
+/// Humains au sol, postés en haut d'une tour (vus au-dessus de son centre), ou à bord d'un navire qu'on peut aborder (vus
+/// là où l'on y monte, une fois pour tous), triés par numéro.
+fn humains(unites: &Query<Visible>, abordables: &[Abordable], lumieres: &Lumieres) -> Vec<Humain> {
     let vu = |(u, m, p): (&Unite, &Mobile, Option<&Postee>)| match p {
         Some(p) => (u.numero, p.tour, p.hauteur, lumieres.eclaire(p.tour)),
         None => (u.numero, m.pos, 0.0, lumieres.eclaire(m.pos)),
     };
-    let mut h: Vec<Humain> = unites.iter().map(vu).collect();
+    let a_bord = |x: &Abordable| (x.numero, x.entree, 0.0, lumieres.eclaire(x.entree));
+    let mut h: Vec<Humain> = unites.iter().map(vu).chain(abordables.iter().map(a_bord)).collect();
     h.sort_unstable_by_key(|x| x.0);
     h
 }
@@ -226,10 +229,10 @@ pub fn percevoir(
     (horloge, meteo, lumieres, voiles): (Res<Horloge>, Res<Meteo>, Res<Lumieres>, Res<Voiles>),
     actives: Res<TilesActives>,
     bruits: Res<Bruits>,
-    (unites, colonies): (Query<Visible>, Res<Colonies>),
+    (unites, embarcations, colonies): (Query<Visible>, Embarcations, Res<Colonies>),
     mut tiles: Query<(&TileActive, &mut Zombies)>,
 ) {
-    let h = humains(&unites, &lumieres);
+    let h = humains(&unites, &embarcations.abordables(), &lumieres);
     if h.is_empty() && bruits.0.is_empty() && colonies.est_vide() {
         tiles.iter_mut().for_each(|(_, mut z)| z.eveil = Eveil::default());
         return;
@@ -457,12 +460,12 @@ fn au_contact<'a>(
 }
 
 /// Contacts, dans l'ordre des numéros : pour chaque unité à pied, le premier zombie à portée de morsure ; une fois par
-/// seconde, pour chaque véhicule ouvert, tous ceux qui sont contre lui (SYSTEMES.md) : aux unités de voir s'il roule, et
-/// qui est mordu à bord.
+/// seconde, pour chaque véhicule ouvert, puis chaque navire qu'on peut aborder (G-02), tous ceux qui sont contre (SYSTEMES.md) :
+/// aux unités de voir s'il roule, et qui est mordu à bord.
 pub fn contacts(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
     actives: Res<TilesActives>,
-    unites: Query<(&Unite, &Mobile), AuSol>,
+    (unites, embarcations): (Query<(&Unite, &Mobile), AuSol>, Embarcations),
     tiles: Query<&Zombies>,
     mut morsures: MessageWriter<Morsure>,
 ) {
@@ -482,6 +485,12 @@ pub fn contacts(
             let cap = beta1_common::protocol::cap_octet(m.cap);
             let caisse = Emprise::new(m.pos, cap, v.longueur, v.largeur);
             morsures.write_batch(au_contact(monde, (m.pos, v.longueur), |p| caisse.distance(p)).map(morsure));
+        }
+    }
+    if seconde {
+        for Abordable { numero, prise, .. } in embarcations.abordables() {
+            let contre = au_contact(monde, (prise.centre, prise.demi[0] + prise.demi[1]), |p| prise.distance(p));
+            morsures.write_batch(contre.map(|genre| Morsure { unite: numero, genre }));
         }
     }
 }

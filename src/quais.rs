@@ -18,7 +18,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{IdNavire, IdUnite};
+use beta1_common::catalogue::{Acces, IdNavire, IdUnite};
 use beta1_common::geo::Pos;
 use beta1_common::tile::sections::GRID;
 
@@ -120,6 +120,9 @@ pub struct Quai {
     pub places: (u16, u16),
     /// Il met à terre ceux qu'il porte.
     pub debarque: bool,
+    /// C'est un navire contre le quai, pas au mouillage devant le port : de la terre, on y monte à pied, les zombies aussi
+    /// (G-02).
+    pub accoste: bool,
 }
 
 /// Quai de chaque contenant arrêté à un lieu tenu, et derniers rapatriements.
@@ -223,6 +226,7 @@ fn accoster(
                 pos,
                 places,
                 debarque,
+                accoste: false,
             };
             a_quai.insert(a.contenant, greve);
             continue;
@@ -240,7 +244,18 @@ fn accoster(
             };
             let rayon = lieux.genre(&catalogue, lieu)?.rayon;
             let outre_mer = lieux.exigee(lieu) == 0;
-            Some(Quai { lieu: Some(lieu), centre, rayon, passages: 0.0, outre_mer, terre: None, pos, places, debarque })
+            Some(Quai {
+                lieu: Some(lieu),
+                centre,
+                rayon,
+                passages: 0.0,
+                outre_mer,
+                terre: None,
+                pos,
+                places,
+                debarque,
+                accoste: false,
+            })
         };
         let Some(q) = garde.or_else(nouveau) else {
             if a.debarque {
@@ -256,9 +271,10 @@ fn accoster(
         // La marée monte et descend sous un navire à quai.
         let navire = a.navire.and_then(|g| catalogue.navire(g));
         let part = q.lieu.zip(navire).map_or(1.0, |(k, t)| escales.part(k, t));
+        let accoste = q.lieu.zip(navire).and_then(|(k, t)| escales.acces(k, t)) == Some(Acces::AQuai);
         let escale = q.lieu.and_then(|k| lieux.genre(&catalogue, k)).and_then(|t| t.escale);
         let passages = escale.map_or(0.0, |e| e.passages) * part;
-        a_quai.insert(a.contenant, Quai { terre, passages, pos, debarque, ..q });
+        a_quai.insert(a.contenant, Quai { terre, passages, pos, debarque, accoste, ..q });
     }
     activer.write_batch(attendues.into_iter().map(ActiverTile));
     if quais.a_quai != a_quai {
@@ -373,7 +389,18 @@ fn rapatrier(
     }
 }
 
-crate::etat::format::sauver_struct!(Quai { lieu, centre, rayon, passages, outre_mer, terre, pos, places, debarque });
+crate::etat::format::sauver_struct!(Quai {
+    lieu,
+    centre,
+    rayon,
+    passages,
+    outre_mer,
+    terre,
+    pos,
+    places,
+    debarque,
+    accoste
+});
 crate::etat::format::sauver_struct!(Quais { a_quai, rapatriements });
 
 #[cfg(test)]

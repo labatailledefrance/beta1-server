@@ -565,7 +565,7 @@
   ],
   "$defs": {
     "Abri": {
-      "description": "Quand un groupe à pied sans ordre, au combat, se met à l'abri dans un véhicule ou un bâtiment :\nles seuils du type de son chef. Hypothèses, à régler en tests de jeu (D-06).",
+      "description": "Quand un groupe à pied sans ordre, au combat, se met à l'abri dans un véhicule ou un bâtiment :\nles seuils du type de son chef. Un véhicule ouvert se replie sur les siens : zombies en chasse par homme armé à bord,\net distance où ils comptent. Hypothèses, à régler en tests de jeu (D-06).",
       "type": "object",
       "properties": {
         "menace": {
@@ -9649,7 +9649,7 @@
       "type": "object",
       "properties": {
         "abri": {
-          "description": "Seuils du réflexe d'abri (D-02) d'un groupe à pied qu'elle commande : `[unite.abri]`.",
+          "description": "Seuils du réflexe d'abri (D-02) d'un groupe à pied qu'elle commande, ou du réflexe de repli d'un véhicule ouvert :\n`[unite.abri]`.",
           "anyOf": [
             {
               "$ref": "#/$defs/Abri"

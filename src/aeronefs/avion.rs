@@ -1029,6 +1029,77 @@ fn portee_bruit(en_vol: f32, f: &VoilureFixe, phase: PhaseVol, av: &Avion) -> f3
     }
 }
 
+/// Un tick de roulage sur la piste, à accélération constante : de 0 à la vitesse de décollage sur la longueur de roulage,
+/// ou l'inverse. Il décolle, ou s'arrête sur la piste qu'il tient ; son ordre est alors fini.
+fn rouler_sur_la_piste(
+    numero: u32,
+    (v, av): (&mut Vol, &mut Avion),
+    reservoir: &mut Reservoir,
+    ordre: &mut Mut<OrdreVol>,
+    (t, f): (&TypeAeronef, &VoilureFixe),
+) {
+    let acc = f.vitesse_min * f.vitesse_min / (2.0 * f.roulage);
+    let sens = av.roulage.unwrap_or_else(|| {
+        // Il vient de toucher la piste.
+        av.vitesse = f.vitesse_min;
+        Roulage::Atterrissage
+    });
+    av.roulage = Some(sens);
+    // À sec au décollage : il s'arrête là, sur la piste.
+    if sens == Roulage::Decollage && reservoir.0 <= 0.0 {
+        info!(numero, "avion : à sec au décollage, arrêté sur la piste");
+        v.phase = PhaseVol::Pose;
+        av.roulage = None;
+        av.vitesse = 0.0;
+        **ordre = OrdreVol::Tenir;
+        return;
+    }
+    av.vitesse = match sens {
+        Roulage::Decollage => av.vitesse + acc * DT,
+        Roulage::Atterrissage => (av.vitesse - acc * DT).max(0.0),
+    };
+    v.pos = v.pos.offset([v.cap.cos() * av.vitesse * DT, v.cap.sin() * av.vitesse * DT]);
+    reservoir.0 = (reservoir.0 - t.consommation * DT).max(0.0);
+    match sens {
+        Roulage::Decollage if av.vitesse >= f.vitesse_min => {
+            v.phase = PhaseVol::Montee;
+            av.roulage = None;
+            // En l'air : il rend la piste.
+            av.piste = None;
+            info!(numero, "avion : rotation");
+        }
+        Roulage::Atterrissage if av.vitesse <= 0.0 => {
+            // Arrêté sur la piste qu'il tient : il roulera vers un emplacement libre.
+            v.phase = PhaseVol::Pose;
+            av.roulage = None;
+            av.approche = None;
+            av.frappe = None;
+            av.destination = None;
+            **ordre = OrdreVol::Tenir;
+            info!(numero, "avion posé");
+        }
+        _ => {}
+    }
+}
+
+/// Un tick en l'air : virage limité vers la direction voulue, vitesse vers la vitesse voulue ; en panne, il plane.
+fn piloter((v, av): (&mut Vol, &mut Avion), reservoir: &mut Reservoir, (t, f): (&TypeAeronef, &VoilureFixe)) {
+    use std::f32::consts::{PI, TAU};
+    let voulue = v.vitesse[0].hypot(v.vitesse[1]);
+    if voulue > 1e-3 {
+        let cap_voulu = v.vitesse[1].atan2(v.vitesse[0]);
+        let ecart = (cap_voulu - v.cap + PI).rem_euclid(TAU) - PI;
+        v.cap += ecart.clamp(-f.virage * DT, f.virage * DT);
+        let dv = (voulue - av.vitesse).clamp(-ACCELERATION * DT, ACCELERATION * DT);
+        av.vitesse = (av.vitesse + dv).max(f.vitesse_min);
+    }
+    v.pos = v.pos.offset([v.cap.cos() * av.vitesse * DT, v.cap.sin() * av.vitesse * DT]);
+    v.hauteur = (v.hauteur + v.vz * DT).clamp(0.0, t.hauteur_croisiere);
+    if v.phase != PhaseVol::Panne {
+        reservoir.0 = (reservoir.0 - t.consommation * DT).max(0.0);
+    }
+}
+
 /// Le vol des avions pendant un tick : roulage au sol, roulage sur la piste, virage,
 /// déplacement, carburant, bruit, largages.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -1073,70 +1144,11 @@ pub fn voler(
             rouler_au_sol(a.numero, v, av, reservoir, t, f);
             continue;
         }
-        // Roulage : accélération constante, de 0 à la vitesse de décollage sur la longueur de roulage.
-        let acc = f.vitesse_min * f.vitesse_min / (2.0 * f.roulage);
         if v.phase == PhaseVol::Roulage {
-            let sens = match av.roulage {
-                Some(r) => r,
-                None => {
-                    // Il vient de toucher la piste.
-                    av.roulage = Some(Roulage::Atterrissage);
-                    av.vitesse = f.vitesse_min;
-                    Roulage::Atterrissage
-                }
-            };
-            // À sec au décollage : il s'arrête là, sur la piste.
-            if sens == Roulage::Decollage && reservoir.0 <= 0.0 {
-                info!(numero = a.numero, "avion : à sec au décollage, arrêté sur la piste");
-                v.phase = PhaseVol::Pose;
-                av.roulage = None;
-                av.vitesse = 0.0;
-                **ordre = OrdreVol::Tenir;
-                continue;
-            }
-            av.vitesse = match sens {
-                Roulage::Decollage => av.vitesse + acc * DT,
-                Roulage::Atterrissage => (av.vitesse - acc * DT).max(0.0),
-            };
-            v.pos = v.pos.offset([v.cap.cos() * av.vitesse * DT, v.cap.sin() * av.vitesse * DT]);
-            reservoir.0 = (reservoir.0 - t.consommation * DT).max(0.0);
-            match sens {
-                Roulage::Decollage if av.vitesse >= f.vitesse_min => {
-                    v.phase = PhaseVol::Montee;
-                    av.roulage = None;
-                    // En l'air : il rend la piste.
-                    av.piste = None;
-                    info!(numero = a.numero, "avion : rotation");
-                }
-                Roulage::Atterrissage if av.vitesse <= 0.0 => {
-                    // Arrêté sur la piste qu'il tient : il roulera vers un emplacement libre.
-                    v.phase = PhaseVol::Pose;
-                    av.roulage = None;
-                    av.approche = None;
-                    av.frappe = None;
-                    av.destination = None;
-                    **ordre = OrdreVol::Tenir;
-                    info!(numero = a.numero, "avion posé");
-                }
-                _ => {}
-            }
+            rouler_sur_la_piste(a.numero, (v, av), reservoir, ordre, (t, f));
             continue;
         }
-        // En vol : virage limité vers la direction voulue, vitesse vers la vitesse voulue.
-        let voulue = v.vitesse[0].hypot(v.vitesse[1]);
-        if voulue > 1e-3 {
-            let cap_voulu = v.vitesse[1].atan2(v.vitesse[0]);
-            let ecart =
-                (cap_voulu - v.cap + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-            v.cap += ecart.clamp(-f.virage * DT, f.virage * DT);
-            let dv = (voulue - av.vitesse).clamp(-ACCELERATION * DT, ACCELERATION * DT);
-            av.vitesse = (av.vitesse + dv).max(f.vitesse_min);
-        }
-        v.pos = v.pos.offset([v.cap.cos() * av.vitesse * DT, v.cap.sin() * av.vitesse * DT]);
-        v.hauteur = (v.hauteur + v.vz * DT).clamp(0.0, t.hauteur_croisiere);
-        if v.phase != PhaseVol::Panne {
-            reservoir.0 = (reservoir.0 - t.consommation * DT).max(0.0);
-        }
+        piloter((v, av), reservoir, (t, f));
         // Largages : chaque bombe dont le point visé est à portée.
         if let (OrdreVol::Frapper { .. }, Some(fr), Some((b, n))) =
             (**ordre, &mut av.frappe, t.emport(emport.chargement))

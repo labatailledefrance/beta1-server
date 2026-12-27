@@ -3,7 +3,8 @@
 //!
 //! Un véhicule fermé abrite ses occupants. Ceux d'un véhicule **ouvert** ([`Ouvert`], SYSTEMES.md) sont mordus à l'arrêt :
 //! d'abord ses passagers, qui descendent et se changent à terre, puis son équipage implicite. L'équipage se change de
-//! même ; le véhicule reste, et il faut un passager pour le conduire ([`super::conduite`]).
+//! même ; le véhicule reste, et il faut un passager pour le conduire ([`super::conduite`]). Ceux d'une embarcation échouée
+//! le sont aussi (G-02), pas ceux des véhicules qu'elle porte.
 
 use std::collections::BTreeMap;
 
@@ -41,12 +42,13 @@ impl EquipagesMordus {
 }
 
 /// Ce qui n'abrite pas les occupants d'un véhicule du type `genre` ; `None` : il est fermé, ou ce n'en est pas un.
-fn ouvert(catalogue: &Catalogue, genre: IdUnite) -> Option<Ouvert> {
+pub(super) fn ouvert(catalogue: &Catalogue, genre: IdUnite) -> Option<Ouvert> {
     catalogue.unite(genre)?.vehicule.as_ref()?.ouvert
 }
 
 /// Morsures de ce tick, dans leur ordre : la première compte, une unité déjà mordue ne l'est pas deux fois. Celles d'un
-/// véhicule ouvert vont à ses passagers, par numéro croissant, puis à son équipage.
+/// véhicule ouvert vont à ses passagers, par numéro croissant, puis à son équipage ; celles d'une embarcation, à ses
+/// passagers à pied.
 #[allow(clippy::type_complexity)]
 pub(super) fn encaisser(
     (tick, catalogue, avaries): (Res<Tick>, Res<Catalogue>, Res<Avaries>),
@@ -64,7 +66,9 @@ pub(super) fn encaisser(
     let mut vehicules: BTreeMap<u32, Option<Ouvert>> = BTreeMap::new();
     for (e, u, mobile, bord) in &unites {
         if let Some(b) = bord {
-            a_bord.entry(b.vehicule).or_default().insert(u.numero, e);
+            if !catalogue.est_vehicule(u.genre) {
+                a_bord.entry(b.vehicule).or_default().insert(u.numero, e);
+            }
         } else if catalogue.est_vehicule(u.genre) {
             // En roulant, personne n'est mordu.
             let arrete = mobile.is_some_and(a_l_arret);
@@ -76,7 +80,7 @@ pub(super) fn encaisser(
     for m in morsures {
         let au = tick.0 + catalogue.zombie(m.genre).map_or(0, |z| u64::from(z.delai_zombification));
         let victime = match vehicules.get(&m.unite) {
-            None => a_pied.remove_entry(&m.unite),
+            None => a_pied.remove_entry(&m.unite).or_else(|| a_bord.get_mut(&m.unite)?.pop_first()),
             Some(None) => None,
             Some(Some(o)) => {
                 let passager = a_bord.get_mut(&m.unite).and_then(BTreeMap::pop_first);

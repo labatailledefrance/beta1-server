@@ -851,94 +851,96 @@ struct Travail {
 /// Un tick de manutention d'un ordre `Charger`, au débit du fret `f` du porteur `qui`
 /// (en `pos`) : chargement au dépôt A, ou déchargement à destination ; [`EtapeFinie`] à la fin.
 fn manutention(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut Cargaison, travail: Travail) {
-    let Travail { depot, ressource, quantite, vers, etape, depuis, navette, mobile } = travail;
-    let (quoi, numero) = qui;
-    let catalogue = ctx.catalogue;
-    if catalogue.ressource(ressource).is_none() {
+    let (depuis, unite) = (travail.depuis, qui.1);
+    if ctx.catalogue.ressource(travail.ressource).is_none() {
         return;
     }
     c.commencer(depuis);
-    let debits = emballage::debits(catalogue, f, ressource);
-    let fin = EtapeFinie { unite: numero, depuis };
-    match etape {
-        Etape::Chargement => {
-            let voulu = if quantite > 0.0 { quantite - c.transfert.1 } else { f32::INFINITY };
-            let place = c.place(catalogue, f, ressource);
-            // En navette, il attend au dépôt d'avoir quelque chose à porter.
-            let attend = |c: &Cargaison| navette && c.transfert.1 <= VIDE && place > VIDE;
-            let Some(d) = ctx.stocks.iter_mut().find(|d| d.numero == depot) else {
-                // Il attend aussi qu'il rouvre, mais pas qu'il revienne.
-                if !(attend(c) && (ctx.ferme)(depot)) {
-                    ctx.finies.push(fin);
-                }
-                return;
-            };
-            let a_portee = pos.distance(d.pos) <= d.rayon;
-            let mut contenu = if a_portee { d.parts(ressource) } else { Parts::default() };
-            // Vers une unité, il la ravitaille en dépôt mobile : ni palettes ni conteneurs, à
-            // ouvrir d'abord.
-            if mobile && matches!(vers, Destination::Unite(_)) {
-                contenu.palettes = 0.0;
-            } else if a_portee && let Some(k) = conteneurs::a_prendre(d, c, catalogue, f, ressource, voulu) {
-                if c.avancer_geste(f.levage) {
-                    let pris = d.conteneurs.remove(k);
-                    c.transfert.1 += pris.quantite(ressource);
-                    c.conteneurs.push(pris);
-                }
-                return;
-            }
-            // Le conteneur qu'il prenait n'est plus là : le prochain geste repart de zéro.
-            c.geste = 0.0;
-            let contenu = emballage::chargeable(catalogue, ressource, contenu, c.parts(ressource), place);
-            let (pris, sans_emploi) = emballage::prises(contenu, debits, voulu.min(place));
-            d.retirer_parts(ressource, pris);
-            c.ajouter_parts(catalogue, f, ressource, pris);
-            c.transfert.1 += pris.total();
-            // Fini : la quantité voulue, le plein, ou plus rien à prendre.
-            if !attend(c) && (sans_emploi > 0.0 || voulu - pris.total() <= VIDE) {
-                info!(numero, "{quoi} : {:.1} chargés au dépôt {depot}", c.transfert.1);
-                ctx.finies.push(fin);
-            }
-        }
-        Etape::Dechargement => {
-            let pose = match vers {
-                // Auprès d'une unité : il reste là, dépôt mobile ; en navette, jusqu'à être vide.
-                Destination::Unite(_) if mobile => {
-                    if !navette || c.disponible(ressource) <= VIDE {
-                        ctx.finies.push(fin);
-                    }
-                    return;
-                }
-                // Il garde tout à bord.
-                Destination::ABord => {
-                    ctx.finies.push(fin);
-                    return;
-                }
-                Destination::Depot(n) => Some(n),
-                Destination::Point(_) | Destination::Unite(_) => None,
-            };
-            if let Some(k) = conteneurs::a_poser(c, ressource) {
-                if c.avancer_geste(f.levage) {
-                    let x = c.conteneurs.remove(k);
-                    c.transfert.1 += x.quantite(ressource);
-                    deposer(ctx, qui, pos, (pose, mobile), |d| d.conteneurs.push(x));
-                }
-            } else {
-                let (donne, _) = emballage::prises(c.parts(ressource), debits, f32::INFINITY);
-                c.retirer_parts(ressource, donne);
-                c.transfert.1 += donne.total();
-                if donne.total() > 0.0 {
-                    deposer(ctx, qui, pos, (pose, mobile), |d| d.ajouter_parts(ressource, donne));
-                }
-            }
-            if c.quantite(ressource) <= VIDE && conteneurs::a_poser(c, ressource).is_none() {
-                // Ce compteur suit tout l'ordre, le chargement qui a précédé compris.
-                info!(numero, "{quoi} : déchargé ({:.1} manutentionnés en tout pour cet ordre)", c.transfert.1);
-                ctx.finies.push(fin);
-            }
-        }
-        Etape::VersA | Etape::VersB => {}
+    let finie = match travail.etape {
+        Etape::Chargement => charger(ctx, qui, pos, f, c, travail),
+        Etape::Dechargement => decharger(ctx, qui, pos, f, c, travail),
+        Etape::VersA | Etape::VersB => false,
+    };
+    if finie {
+        ctx.finies.push(EtapeFinie { unite, depuis });
     }
+}
+
+/// Charge au dépôt pendant un tick ; `true` : c'est fini.
+fn charger(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut Cargaison, travail: Travail) -> bool {
+    let Travail { depot, ressource, quantite, vers, navette, mobile, .. } = travail;
+    let ((quoi, numero), catalogue) = (qui, ctx.catalogue);
+    let debits = emballage::debits(catalogue, f, ressource);
+    let voulu = if quantite > 0.0 { quantite - c.transfert.1 } else { f32::INFINITY };
+    let place = c.place(catalogue, f, ressource);
+    // En navette, il attend au dépôt d'avoir quelque chose à porter.
+    let attend = |c: &Cargaison| navette && c.transfert.1 <= VIDE && place > VIDE;
+    let Some(d) = ctx.stocks.iter_mut().find(|d| d.numero == depot) else {
+        // Il attend aussi qu'il rouvre, mais pas qu'il revienne.
+        return !(attend(c) && (ctx.ferme)(depot));
+    };
+    let a_portee = pos.distance(d.pos) <= d.rayon;
+    let mut contenu = if a_portee { d.parts(ressource) } else { Parts::default() };
+    // Vers une unité, il la ravitaille en dépôt mobile : ni palettes ni conteneurs, à
+    // ouvrir d'abord.
+    if mobile && matches!(vers, Destination::Unite(_)) {
+        contenu.palettes = 0.0;
+    } else if a_portee && let Some(k) = conteneurs::a_prendre(d, c, catalogue, f, ressource, voulu) {
+        if c.avancer_geste(f.levage) {
+            let pris = d.conteneurs.remove(k);
+            c.transfert.1 += pris.quantite(ressource);
+            c.conteneurs.push(pris);
+        }
+        return false;
+    }
+    // Le conteneur qu'il prenait n'est plus là : le prochain geste repart de zéro.
+    c.geste = 0.0;
+    let contenu = emballage::chargeable(catalogue, ressource, contenu, c.parts(ressource), place);
+    let (pris, sans_emploi) = emballage::prises(contenu, debits, voulu.min(place));
+    d.retirer_parts(ressource, pris);
+    c.ajouter_parts(catalogue, f, ressource, pris);
+    c.transfert.1 += pris.total();
+    // Fini : la quantité voulue, le plein, ou plus rien à prendre.
+    let finie = !attend(c) && (sans_emploi > 0.0 || voulu - pris.total() <= VIDE);
+    if finie {
+        info!(numero, "{quoi} : {:.1} chargés au dépôt {depot}", c.transfert.1);
+    }
+    finie
+}
+
+/// Décharge à destination pendant un tick ; `true` : c'est fini.
+fn decharger(ctx: &mut Contexte, qui: (&str, u32), pos: Pos, f: &Fret, c: &mut Cargaison, travail: Travail) -> bool {
+    let Travail { ressource, vers, navette, mobile, .. } = travail;
+    let (quoi, numero) = qui;
+    let debits = emballage::debits(ctx.catalogue, f, ressource);
+    let pose = match vers {
+        // Auprès d'une unité : il reste là, dépôt mobile ; en navette, jusqu'à être vide.
+        Destination::Unite(_) if mobile => return !navette || c.disponible(ressource) <= VIDE,
+        // Il garde tout à bord.
+        Destination::ABord => return true,
+        Destination::Depot(n) => Some(n),
+        Destination::Point(_) | Destination::Unite(_) => None,
+    };
+    if let Some(k) = conteneurs::a_poser(c, ressource) {
+        if c.avancer_geste(f.levage) {
+            let x = c.conteneurs.remove(k);
+            c.transfert.1 += x.quantite(ressource);
+            deposer(ctx, qui, pos, (pose, mobile), |d| d.conteneurs.push(x));
+        }
+    } else {
+        let (donne, _) = emballage::prises(c.parts(ressource), debits, f32::INFINITY);
+        c.retirer_parts(ressource, donne);
+        c.transfert.1 += donne.total();
+        if donne.total() > 0.0 {
+            deposer(ctx, qui, pos, (pose, mobile), |d| d.ajouter_parts(ressource, donne));
+        }
+    }
+    let finie = c.quantite(ressource) <= VIDE && conteneurs::a_poser(c, ressource).is_none();
+    if finie {
+        // Ce compteur suit tout l'ordre, le chargement qui a précédé compris.
+        info!(numero, "{quoi} : déchargé ({:.1} manutentionnés en tout pour cet ordre)", c.transfert.1);
+    }
+    finie
 }
 
 /// Pose à destination ce que `poser` ajoute à un dépôt : le dépôt visé, s'il est à portée du
