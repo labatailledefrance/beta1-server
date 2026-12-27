@@ -335,6 +335,27 @@ fn une_voie_coupee_se_repare() {
     assert_eq!(voies(&a), 0);
 }
 
+/// La voie est coupée devant un train lancé : il freine, s'arrête avant, le dit, et repart quand elle est entière.
+#[test]
+fn une_voie_coupee_devant_lui_l_arrete() {
+    let mut a = monde(false, 1);
+    let n = embarquer(&mut a);
+    ordonner(&mut a, vec![n], Consigne::Rejoindre { but: LIBRE });
+    app::avancer_de(&mut a, secondes(8));
+    let ou = bombarder(&mut a, 450.0);
+    let (_, r, _) = train(&mut a);
+    assert!(r.vitesse > 15.0 && r.milieu.distance(ou) > 300.0, "lancé, et la coupure est loin devant : {r:?}");
+    jusqu_a(&mut a, "arrêté", |a| train(a).1.etat == EtatTrain::VoieCoupee);
+    let (_, r, ordre) = train(&mut a);
+    let reste = r.milieu.vector_to(ou)[0];
+    assert!(r.vitesse == 0.0 && r.gare.is_none() && reste > 20.0, "à {reste} m de la coupure : {r:?}");
+    assert!(matches!(ordre, OrdreTrain::Rejoindre { .. }), "il garde son ordre");
+    assert!(alerte(&mut a) && a_bord(&mut a, n) == 3);
+
+    a.insert_resource(VoiesCoupees::default());
+    jusqu_a(&mut a, "arrivé", |a| train(a).1.milieu.distance(LIBRE) < 50.0);
+}
+
 /// Une région sans courant arrête le train avant d'y entrer.
 #[test]
 fn sans_courant_il_attend() {
