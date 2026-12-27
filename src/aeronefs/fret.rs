@@ -97,7 +97,7 @@ pub(super) fn depart(
                 return None;
             }
             let d = au_sol(depot)?;
-            let plein = p.cargaison.is_some_and(|c| c.lots.iter().any(|(_, q)| *q > VIDE));
+            let plein = p.cargaison.is_some_and(|c| c.stock.lots.iter().any(|(_, q)| *q > VIDE));
             let charge = plein && p.vol.pos.distance(d.pos) > d.rayon;
             let rotation = Rotation {
                 depot,

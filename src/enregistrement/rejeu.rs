@@ -21,7 +21,7 @@ use super::format::{Bloc, Entree, Lecteur};
 use super::{DEPART, FICHIER};
 use crate::app::{self, Phase, Tick};
 use crate::commandement::{Decomposition, OrdreRecu};
-use crate::determinisme::{Hachage, HashParTick, StateHash, hacher};
+use crate::determinisme::{Hachage, StateHash, hacher};
 use crate::dissuasion::{Connectes, RequeteRecue, RequetesLues};
 use crate::meteo::{self, Horloge};
 use crate::sauvegarde::{self, Entete, reprise::Reprise};
@@ -116,8 +116,7 @@ pub fn brancher(app: &mut App, partie: Partie) -> Result<(), String> {
     let suivant = lecteur.suivant()?;
     let meteo = meteo::alimenter(app);
     // Le hash d'état est une chaîne : il ne se calcule qu'aux repères, comme dans la partie.
-    app.insert_resource(HashParTick(false))
-        .insert_resource(Horloge { depart: entete.depart })
+    app.insert_resource(Horloge { depart: entete.depart })
         .insert_resource(Rejeu { lecteur, suivant, meteo, dernier_bon: None, bilan: Bilan::default() })
         .add_systems(
             FixedUpdate,

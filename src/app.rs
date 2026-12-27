@@ -36,7 +36,7 @@ use std::time::{Duration, Instant};
 
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::ecs::entity::Entities;
-use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings, ScheduleLabel};
+use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings, ScheduleLabel, SingleThreadedExecutor};
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
@@ -664,7 +664,18 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
     if let Some(r) = monde.reprise {
         app.add_plugins(ReprisePlugin(r));
     }
+    if threads == 1 {
+        en_sequence(&mut app);
+    }
     app
+}
+
+/// Les systèmes l'un après l'autre, sans ordonnanceur à payer à chaque tick : pour un seul thread. Le test de déterminisme
+/// compare donc aussi l'exécution séquentielle à la parallèle.
+fn en_sequence(app: &mut App) {
+    for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
+        schedule.set_executor(SingleThreadedExecutor::new());
+    }
 }
 
 fn avancer(mut tick: ResMut<Tick>) {

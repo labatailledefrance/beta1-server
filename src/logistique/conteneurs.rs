@@ -124,7 +124,7 @@ pub(super) fn a_prendre(
 
 /// Rang du conteneur à bord de `c` qui contient `r`.
 pub(super) fn a_poser(c: &Cargaison, r: IdRessource) -> Option<usize> {
-    c.conteneurs.iter().position(|k| k.quantite(r) > 0.0)
+    c.stock.conteneurs.iter().position(|k| k.quantite(r) > 0.0)
 }
 
 impl Cargaison {
@@ -144,6 +144,7 @@ crate::etat::format::sauver_struct!(Conteneur { contenu });
 
 #[cfg(test)]
 mod tests {
+    use super::super::Stock;
     use super::*;
     use beta1_common::catalogue::{Contenu, TypeEmballage, UniteCompte};
     use beta1_common::geo::{Pos, TileId};
@@ -249,7 +250,10 @@ mod tests {
         assert_eq!(a_prendre(&d, &vide, &c, &Fret { levage: 0.0, ..f }, EAU, plein), None);
         assert_eq!(a_prendre(&d, &vide, &c, &Fret { masse: 8000.0, ..f }, EAU, plein), None, "8,3 t");
         // Un seul conteneur par porteur : il prend tout le plateau.
-        let charge = Cargaison { conteneurs: d.stock.conteneurs.clone(), ..Cargaison::default() };
+        let charge = Cargaison {
+            stock: Stock { conteneurs: d.stock.conteneurs.clone(), ..Stock::default() },
+            ..Cargaison::default()
+        };
         assert_eq!(a_prendre(&d, &charge, &c, &f, EAU, plein), None);
         assert_eq!((a_poser(&charge, EAU), a_poser(&charge, RATIONS)), (Some(0), None));
         assert_eq!((charge.masse(&c), charge.volume(&c)), (8300.0, 38_500.0));

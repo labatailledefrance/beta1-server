@@ -1,0 +1,18 @@
+# Couverture, à la demande : ce que les essais et 2 000 ticks du scénario officiel font vraiment
+# tourner, fonction par fonction. Le rapport est dans le résumé du job.
+name: couverture
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  couverture:
+    uses: labatailledefrance/.github/.github/workflows/couverture.yml@d84db279bb86052d2a513b3c899944319c466e2a # v2.11.0
+    with:
+      execution: --determinism 2000
+      donnees: https://github.com/labatailledefrance/beta1-datachain/releases/download/essai-brest-a0be572ec79f/essai-brest.tar.zst
+      donnees-sha256: 94cf9d2ffdc043a7a701fe9dddd1d639896bd1127249b59a23bc4b9a5c30a27b
+    permissions:
+      contents: read

@@ -53,7 +53,7 @@ mods/base/            contenu du jeu : un fichier TOML par objet (unités, armes
                       fleuves navigables, surcharges de marée et de bâtiments…),
                       textes en Fluent dans locales/fr/, assets déclarés dans assets.toml
 schema/               JSON Schemas des fichiers de mods, pour l'autocomplétion dans l'éditeur
-tests/                tests d'intégration
+tests/essais/         tests d'intégration, un seul binaire : un fichier par sujet, inscrit dans main.rs
 examples/pilote.rs    pilote d'essai : joue une suite d'ordres contre un serveur local
                       (`cargo run --release --example pilote`, commandes en tête du fichier)
 Dockerfile            image de conteneur du serveur
@@ -61,7 +61,7 @@ Dockerfile            image de conteneur du serveur
 
 Chaque domaine est un plugin Bevy : il n'écrit que ses propres données et parle aux autres par messages. Ce qui *décrit* le jeu est dans les mods, en TOML ; ce qui le *fait tourner* est en Rust. La simulation est déterministe : quel que soit le nombre de threads, les mêmes ticks donnent le même hash d'état (une empreinte de tout le monde simulé).
 
-Un domaine inscrit chaque donnée de son état une fois, dans son plugin (`app.inscrire_ressource::<Corps>("corps")`) : elle est alors sauvée, reprise et hachée. Un message écrit après ses lecteurs, donc lu au tick suivant, s'inscrit aussi (`inscrire_messages`). `tests/etat.rs` échoue quand une nouvelle donnée ou un tel message n'est ni inscrit, ni déclaré hors de l'état.
+Un domaine inscrit chaque donnée de son état une fois, dans son plugin (`app.inscrire_ressource::<Corps>("corps")`) : elle est alors sauvée, reprise et hachée. Un message écrit après ses lecteurs, donc lu au tick suivant, s'inscrit aussi (`inscrire_messages`). `tests/essais/etat.rs` échoue quand une nouvelle donnée ou un tel message n'est ni inscrit, ni déclaré hors de l'état.
 
 ## Utilisation
 
@@ -164,6 +164,8 @@ cargo build --profile rapide     # comme release, sans LTO : plus rapide à comp
 cargo test
 cargo fmt --check && cargo clippy --all-targets -- -D warnings
 ```
+
+Une dizaine d'essais tournent sur de vraies tiles, celles de Brest, publiées avec leur graphe routier dans les [releases de beta1-datachain](https://github.com/labatailledefrance/beta1-datachain/releases) : extraire `essai-brest.tar.zst` dans `../data/generated/`. Sans elles, ils se sautent ; en CI, ils échouent.
 
 La CI vérifie aussi les mods et le déterminisme :
 

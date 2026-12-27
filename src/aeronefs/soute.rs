@@ -124,7 +124,7 @@ pub(super) fn embarquer(
             mission.0.is_some()
                 || navette.0.is_some()
                 || heliportage.0.is_some()
-                || cargaison.is_some_and(|c| c.lots.iter().any(|(_, q)| *q > VIDE))
+                || cargaison.is_some_and(|c| c.stock.lots.iter().any(|(_, q)| *q > VIDE))
         };
         let pose = vol.phase == PhaseVol::Pose;
         if vol.pos.distance(d.pos) > portee

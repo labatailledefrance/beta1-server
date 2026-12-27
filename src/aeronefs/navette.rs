@@ -143,7 +143,7 @@ pub fn enchainer(
                 if !tient {
                     r.etape = EtapeRotation::VersDepot;
                 } else if finies.contains(&(a.numero, r.depuis)) {
-                    if cargaison.lots.iter().all(|(_, q)| *q <= VIDE) {
+                    if cargaison.stock.lots.iter().all(|(_, q)| *q <= VIDE) {
                         fin = Some("plus rien à livrer au dépôt");
                     } else if plein {
                         r.suivante =
