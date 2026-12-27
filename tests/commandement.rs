@@ -52,7 +52,7 @@ fn depart(modele: &str) -> Monde {
         regiment: None,
         navire: None,
     }];
-    Monde { catalogue: c, publication: Some(p), scenario: Some(s), reprise: None }
+    Monde { catalogue: c, publication: Some(p), scenario: Some(s), saison: Default::default(), reprise: None }
 }
 
 fn unites(a: &mut App) -> Vec<(Unite, Ordre)> {
@@ -504,7 +504,11 @@ fn une_section_patrouille_et_reprend() {
     let (b, ..) = jouer(4);
     assert_eq!(a.world().resource::<StateHash>().0, b.world().resource::<StateHash>().0);
     let reprise = Some(commun::instantane(&mut a));
-    let mut b = app::app(Monde { catalogue: commun::base(), publication, scenario, reprise }, 4, false);
+    let mut b = app::app(
+        Monde { catalogue: commun::base(), publication, scenario, saison: Default::default(), reprise },
+        4,
+        false,
+    );
     app::verifier(&mut b).unwrap();
     commun::avancer_ensemble(&mut a, &mut b, 200);
     assert_eq!(a.world().resource::<ParcoursSuivis>(), b.world().resource::<ParcoursSuivis>());
@@ -577,7 +581,8 @@ fn reprise_avec_des_itineraires_en_attente() {
     let reprise = commun::instantane(&mut a);
     let attendent = reprise.etat.valeur::<std::collections::BTreeMap<u32, u64>>("unites.itineraires_en_attente");
     assert!(attendent.unwrap().len() > 2 * MAX_LANCEMENTS);
-    let m = Monde { catalogue: commun::base(), publication, scenario, reprise: Some(reprise) };
+    let m =
+        Monde { catalogue: commun::base(), publication, scenario, saison: Default::default(), reprise: Some(reprise) };
     let mut b = app::app(m, 4, false);
     app::verifier(&mut b).unwrap();
     commun::avancer_ensemble(&mut a, &mut b, 100);

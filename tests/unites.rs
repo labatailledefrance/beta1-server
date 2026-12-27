@@ -194,7 +194,11 @@ fn monde_en_plaine(p: &Arc<Publication>, threads: usize, reprise: Option<Arc<Rep
     let catalogue = commun::brest();
     let mut s = catalogue.scenario("officiel").unwrap().clone();
     (s.tiles_actives, s.densite_zombies) = (vec![T], 0.0);
-    app::app(Monde { catalogue, publication: Some(p.clone()), scenario: Some(s), reprise }, threads, false)
+    app::app(
+        Monde { catalogue, publication: Some(p.clone()), scenario: Some(s), saison: Default::default(), reprise },
+        threads,
+        false,
+    )
 }
 
 fn active(a: &App, t: TileId) -> bool {

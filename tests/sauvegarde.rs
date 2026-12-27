@@ -7,11 +7,9 @@ use bevy::app::AppExit;
 
 use beta1_server::app;
 use beta1_server::arret::{Arret, ArretPlugin};
-use beta1_server::catalogue::Catalogue;
 use beta1_server::determinisme::StateHash;
 use beta1_server::etat::relever;
 use beta1_server::sauvegarde::{self, SauvegardePlugin, decoder, encoder, entete_du_monde, instantanes};
-use beta1_server::tiles::Donnees;
 use beta1_server::unites::Unite;
 
 const T: TileId = TileId { ix: 145, iy: 6838 };
@@ -39,7 +37,7 @@ fn a_l_arret_un_dernier_instantane() {
     let liste = instantanes(&d);
     assert_eq!(liste.len(), 1);
     let (e, _) = decoder(&std::fs::read(&liste[0]).unwrap()).unwrap();
-    let attendu = entete_du_monde(a.world().resource::<Catalogue>(), a.world().resource::<Donnees>());
+    let attendu = entete_du_monde(a.world());
     assert_eq!((e.tick, e.hash, e.affichage), (31, a.world().resource::<StateHash>().0, attendu.affichage));
     assert_eq!(e.reprendre_dans(&attendu), Ok(()));
 }
@@ -67,7 +65,7 @@ fn instantanes_ecrits_relus_et_tries() {
     attendre(2);
     let liste = instantanes(&d);
     assert!(liste[0].ends_with(sauvegarde::nom(100)), "{liste:?}");
-    let attendu = entete_du_monde(a.world().resource::<Catalogue>(), a.world().resource::<Donnees>());
+    let attendu = entete_du_monde(a.world());
     let (e, etat) = decoder(&std::fs::read(&liste[0]).unwrap()).unwrap();
     assert_eq!((e.tick, e.hash), (100, h100));
     assert_eq!(e.reprendre_dans(&attendu), Ok(()));
@@ -98,7 +96,13 @@ fn instantanes_ecrits_relus_et_tries() {
     assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("tiles"));
     let autre = sauvegarde::Entete { serveur: "0.0.0".into(), ..attendu.clone() };
     assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("serveur"));
-    // Au banc d'essai, un autre serveur passe ; un autre catalogue, non.
+    let autre = sauvegarde::Entete { scenario: "roscanvel".into(), ..attendu.clone() };
+    assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("scénario"));
+    assert!(e.reprendre_au_banc(&autre).is_err(), "un autre scénario ne se mesure pas non plus");
+    let autre = sauvegarde::Entete { saison: "2".into(), ..attendu.clone() };
+    assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("saison"));
+    // Au banc d'essai, un autre serveur et une autre saison passent ; un autre catalogue, non.
+    let autre = sauvegarde::Entete { serveur: "0.0.0".into(), ..autre };
     assert_eq!(e.reprendre_au_banc(&autre), Ok(()));
     let autre = sauvegarde::Entete { catalogue: [7; 32], ..autre };
     assert!(e.reprendre_au_banc(&autre).unwrap_err().starts_with("catalogue"));
@@ -123,7 +127,7 @@ fn rotation_par_monde() {
     app::verifier(&mut a).unwrap();
     app::avancer_de(&mut a, 10);
     let etat = relever(a.world_mut());
-    let attendu = entete_du_monde(a.world().resource::<Catalogue>(), a.world().resource::<Donnees>());
+    let attendu = entete_du_monde(a.world());
     assert!(attendu.serveur.contains('+'), "empreinte de l'exécutable : {}", attendu.serveur);
     let ecrire = |e: &sauvegarde::Entete| sauvegarde::ecrire(&d, e, &encoder(e, &etat), sauvegarde::GARDES).unwrap();
     let ticks =
@@ -156,7 +160,15 @@ fn rotation_par_monde() {
         ecrire(&sauvegarde::Entete { tick, ..attendu.clone() });
     }
     assert_eq!(ticks(), [24_000, 18_000, 12_000]);
-    assert_eq!(std::fs::read_dir(d.join(sauvegarde::ARCHIVES)).unwrap().count(), 1, "rien de plus archivé");
+    let archives = || std::fs::read_dir(d.join(sauvegarde::ARCHIVES)).unwrap().count();
+    assert_eq!(archives(), 1, "rien de plus archivé");
+
+    // L'administrateur ouvre une saison (H-07) : partie neuve, la précédente archivée une fois.
+    let nouvelle = sauvegarde::Entete { saison: "2".into(), ..attendu.clone() };
+    assert!(sauvegarde::le_plus_recent(&d, &nouvelle).0.is_none());
+    ecrire(&sauvegarde::Entete { tick: 6_000, ..nouvelle.clone() });
+    assert_eq!((ticks(), archives()), (vec![6_000], 2));
+    assert_eq!(sauvegarde::le_plus_recent(&d, &nouvelle).0.unwrap().entete.saison, "2");
 }
 
 /// Une mise à jour qui change le format des instantanés finit un monde aussi : son dernier est
@@ -168,7 +180,7 @@ fn un_autre_format_est_archive() {
     let mut a = app::app(app::Monde::new(commun::brest(), Some(p), "officiel").unwrap(), 2, false);
     app::avancer_de(&mut a, 10);
     let etat = relever(a.world_mut());
-    let e = entete_du_monde(a.world().resource::<Catalogue>(), a.world().resource::<Donnees>());
+    let e = entete_du_monde(a.world());
     // Trois instantanés du format précédent, dont l'en-tête ne se lit plus.
     let avant = sauvegarde::FORMAT - 1;
     for tick in [3_048_000, 3_054_000, 3_060_000] {

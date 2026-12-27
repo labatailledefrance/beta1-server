@@ -51,7 +51,7 @@ fn jouer(p: &Arc<Publication>, sauvegardes: &Path) -> (PathBuf, u64) {
     a.add_plugins(EnregistrementPlugin).insert_resource(Horloge { depart: SOIR });
     let ciel = meteo::alimenter(&mut a);
     app::verifier(&mut a).unwrap();
-    let partie = enregistrement::commencer(a.world_mut(), sauvegardes, "officiel").unwrap();
+    let partie = enregistrement::commencer(a.world_mut(), sauvegardes).unwrap();
     let pluie = MeteoLocale { pluie: 40, ..MeteoLocale::CALME };
     ciel.send(Arc::new(commun::prevision(SOIR, pluie))).unwrap();
     app::avancer_de(&mut a, 40);
@@ -136,12 +136,12 @@ fn une_partie_reprise_se_rejoue_de_son_instantane() {
     drop(a);
 
     let mut m = monde(&p);
-    let attendu = sauvegarde::entete_de(&m.catalogue, m.publication.as_deref());
+    let attendu = sauvegarde::entete_de(&m);
     m.reprise = sauvegarde::le_plus_recent(&d, &attendu).0.map(Arc::new);
     let mut b = app::app(m, 2, false);
     b.add_plugins(EnregistrementPlugin).insert_resource(Horloge::reprise(100));
     app::verifier(&mut b).unwrap();
-    let partie = enregistrement::commencer(b.world_mut(), &d, "officiel").unwrap();
+    let partie = enregistrement::commencer(b.world_mut(), &d).unwrap();
     let (tous, pos) = unites(&mut b);
     ordre(&mut b, Cible::Unites(tous), Consigne::Rejoindre { but: pos.offset([40.0, 0.0]) });
     app::avancer_de(&mut b, 100);

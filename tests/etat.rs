@@ -34,6 +34,7 @@ const HORS_DE_L_ETAT: &[&str] = &[
     "rails::reseau::Reseau",
     "routes::Chargement",
     "routes::Routes",
+    "sauvegarde::Saison",
     "tiles::Donnees",
     "tiles::Lecteur",
     "tiles::TilesDuScenario",

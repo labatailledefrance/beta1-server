@@ -17,14 +17,14 @@ use crossbeam_channel::Sender;
 
 use beta1_common::meteo::Prevision;
 
-use super::format::{Bloc, Entete, Entree, Lecteur};
+use super::format::{Bloc, Entree, Lecteur};
 use super::{DEPART, FICHIER};
 use crate::app::{self, Phase, Tick};
 use crate::commandement::{Decomposition, OrdreRecu};
 use crate::determinisme::{Hachage, HashParTick, StateHash, hacher};
 use crate::dissuasion::{Connectes, RequeteRecue, RequetesLues};
 use crate::meteo::{self, Horloge};
-use crate::sauvegarde::{self, reprise::Reprise};
+use crate::sauvegarde::{self, Entete, reprise::Reprise};
 use crate::unites::ReceptionOrdres;
 
 /// Une partie enregistrée, prête à être rejouée.
@@ -41,11 +41,9 @@ impl Partie {
     pub fn lire(partie: &Path) -> Result<Partie, String> {
         let fichier = File::open(partie.join(FICHIER)).map_err(|e| format!("{FICHIER} : {e}"))?;
         let (entete, lecteur) = Lecteur::ouvrir(BufReader::new(fichier))?;
-        let depart = match entete.monde.tick {
+        let depart = match entete.tick {
             0 => None,
-            _ => Some(
-                sauvegarde::pour_le_banc(&partie.join(DEPART), &entete.monde).map_err(|e| format!("{DEPART} : {e}"))?,
-            ),
+            _ => Some(sauvegarde::pour_le_banc(&partie.join(DEPART), &entete).map_err(|e| format!("{DEPART} : {e}"))?),
         };
         Ok(Partie { entete, depart, lecteur })
     }
@@ -119,7 +117,7 @@ pub fn brancher(app: &mut App, partie: Partie) -> Result<(), String> {
     let meteo = meteo::alimenter(app);
     // Le hash d'état est une chaîne : il ne se calcule qu'aux repères, comme dans la partie.
     app.insert_resource(HashParTick(false))
-        .insert_resource(Horloge { depart: entete.monde.depart })
+        .insert_resource(Horloge { depart: entete.depart })
         .insert_resource(Rejeu { lecteur, suivant, meteo, dernier_bon: None, bilan: Bilan::default() })
         .add_systems(
             FixedUpdate,

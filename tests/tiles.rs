@@ -202,7 +202,7 @@ fn estran_et_maree() {
     // Un hélicoptère se pose au-dessus de la plus haute mer s'il y a la place à portée ; sinon, sur la grève.
     let poser = |j: usize| {
         let centre = Pos { tile: A, local: [-99.0, 2.0 * j as f32 - 499.0] };
-        let p = beta1_server::aeronefs::case_libre(&t, centre, &[]).unwrap();
+        let p = beta1_server::aeronefs::zones::case_libre(&t, centre, &[], &[]).unwrap();
         ((p.local[1] + 499.0) / 2.0).round() as usize
     };
     assert_eq!((poser(60), poser(20)), (84, 20));

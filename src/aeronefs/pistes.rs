@@ -134,7 +134,7 @@ mod tests {
 
     #[test]
     fn coupee_pour_un_gros_porteur_pas_pour_un_chasseur() {
-        let p = Piste { centre: [0.0, 0.0], axe: [1.0, 0.0], longueur: 2000.0 };
+        let p = Piste { centre: [0.0, 0.0], axe: [1.0, 0.0], longueur: 2000.0, largeur: 45.0 };
         let reste = Piste { centre: [-400.0, 0.0], longueur: 1200.0, ..p };
         assert_eq!(EtatPiste::new(p, Some(reste), 1000.0), EtatPiste { piste: reste, coupee: false });
         assert_eq!(EtatPiste::new(p, Some(reste), 1100.0), EtatPiste { piste: p, coupee: true });

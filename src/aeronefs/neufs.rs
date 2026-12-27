@@ -10,7 +10,8 @@ use beta1_common::catalogue::{Engin, Gabarit, IdRecette};
 use beta1_common::geo::{Pos, cap_radians};
 
 use super::avion::{self, Avion, Emplacement};
-use super::{Vol, case_libre, mettre_en_service};
+use super::zones::{aux_avions, case_libre};
+use super::{Vol, mettre_en_service};
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
 use crate::production::{EnginAPlacer, EnginPlace};
@@ -45,7 +46,9 @@ pub(super) fn livrer(
             let e = beta1_common::piste::affecter(&[(f.pos, v.gabarit)], &portees)[0].map(|k| libres[k]);
             e.map(|e| (e.pos, cap_radians(e.cap), Some(Avion::sur(e.numero, e.pos, e.piste))))
         } else if let Some(tile) = actives.0.get(&f.pos.tile).and_then(|&e| tiles.get(e).ok()) {
-            case_libre(&tile.terrain, f.pos, &au_sol).map(|p| (p, 0.0, None))
+            let sol = |t| actives.0.get(&t).and_then(|&e| tiles.get(e).ok()).map(|x| &*x.terrain);
+            let reservees = aux_avions(&catalogue, &constructions, f.pos, sol);
+            case_libre(&tile.terrain, f.pos, &au_sol, &reservees).map(|p| (p, 0.0, None))
         } else {
             activer.write(ActiverTile(f.pos.tile));
             None

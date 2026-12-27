@@ -11,21 +11,12 @@ use beta1_common::protocol::ClientMessage;
 
 use crate::commandement::{Cible, OrdreRecu};
 use crate::dissuasion::Requete;
-use crate::sauvegarde;
+use crate::sauvegarde::Entete;
 
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFORDR";
 /// Version du format ; une autre version ne se rejoue pas.
-pub const FORMAT: u32 = 1;
-
-/// Ce qui dit de quelle partie vient un enregistrement.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Entete {
-    /// Le monde au départ : catalogue, tiles, serveur, tick et hash d'état du départ, heure du tick 0.
-    pub monde: sauvegarde::Entete,
-    /// Scénario joué.
-    pub scenario: String,
-}
+pub const FORMAT: u32 = 2;
 
 /// Une entrée de la simulation, venue du dehors.
 #[derive(Debug, Clone, PartialEq)]
@@ -231,11 +222,11 @@ fn somme(contenu: &[u8]) -> [u8; 8] {
     s
 }
 
-/// Début du fichier : magique, format, en-tête.
+/// Début du fichier : magique, format, en-tête : le monde au départ (catalogue, tiles, scénario, serveur, tick et hash
+/// d'état du départ, heure du tick 0).
 pub fn debut(e: &Entete) -> Vec<u8> {
     let mut c = Writer::default();
-    e.monde.ecrire(&mut c);
-    c.string(&e.scenario);
+    e.ecrire(&mut c);
     let mut w = Writer::default();
     w.bytes(&MAGIQUE);
     w.u32(FORMAT);
@@ -266,7 +257,7 @@ impl<R: Read> Lecteur<R> {
         let c = l.contenu()?.ok_or("en-tête illisible")?;
         let mut r = Reader::new(&c);
         let mut lire = || -> Result<Entete, Invalid> {
-            let e = Entete { monde: sauvegarde::Entete::lire(&mut r)?, scenario: r.string()? };
+            let e = Entete::lire(&mut r)?;
             r.finish()?;
             Ok(e)
         };
@@ -306,16 +297,17 @@ mod tests {
     use beta1_common::protocol::{Consigne, Demande};
 
     fn entete() -> Entete {
-        let monde = sauvegarde::Entete {
+        Entete {
             catalogue: [3; 32],
             affichage: [4; 32],
             publication: "abcd".into(),
+            scenario: "officiel".into(),
+            saison: "2".into(),
             serveur: "0.1.0+essai".into(),
             tick: 6_000,
             hash: 7,
             depart: 1_900_000_000_000,
-        };
-        Entete { monde, scenario: "officiel".into() }
+        }
     }
 
     fn blocs() -> Vec<Bloc> {

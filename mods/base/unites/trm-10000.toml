@@ -24,7 +24,7 @@ consommation = 45.0
 debit_plein = 100.0
 portee_bruit = 1000.0
 ecart = 15.0
-# Gabarit au sol (m) : à vérifier.
+# Gabarit au sol (m), fiche du ministère des Armées.
 longueur = 9.3
 largeur = 2.5
 # Masse en ordre de combat (kg) : à vérifier.

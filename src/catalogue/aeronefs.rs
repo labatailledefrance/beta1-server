@@ -45,7 +45,7 @@ pub(super) fn compiler(
             consommation: (a.consommation / 3600.0) as f32,
             debit_plein: (a.debit_plein / 60.0) as f32,
             portee_bruit: a.portee_bruit as f32,
-            voilure_fixe: a.voilure_fixe.as_ref().map(objets::VoilureFixe::compiler),
+            voilure_fixe: a.voilure_fixe.as_ref().map(|f| f.compiler(a.portee_bruit)),
             chargements,
             fret: a.fret.as_ref().map(objets::Fret::compiler),
             // Plateforme : une construction, rattachée une fois toutes lues.

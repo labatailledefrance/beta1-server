@@ -30,11 +30,11 @@ consommation = 60.0
 debit_plein = 100.0
 portee_bruit = 1000.0
 ecart = 15.0
-# Gabarit au sol (m) : à vérifier.
-longueur = 9.6
+# Gabarit au sol (m), PPLD, fiche du ministère des Armées.
+longueur = 10.3
 largeur = 2.5
-# Masse en ordre de combat (kg) : à vérifier.
-masse = 26000.0
+# Masse en ordre de combat (kg), à vide, fiche du ministère des Armées.
+masse = 32000.0
 
 # Grue et treuil : il dégage les épaves et en fait des barricades (B-05). Il vaut autant de bâtisseurs, et
 # brûle tant de litres par heure d'ouvrage.

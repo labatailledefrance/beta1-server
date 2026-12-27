@@ -33,8 +33,8 @@ consommation = 55.0
 debit_plein = 100.0
 portee_bruit = 1000.0
 ecart = 15.0
-# Gabarit au sol (m), canon compris : à vérifier.
-longueur = 10.3
+# Gabarit au sol (m), canon compris : celui du premier CAESAR.
+longueur = 10.0
 largeur = 2.55
 # Masse en ordre de combat (kg) : à vérifier.
 masse = 25000.0

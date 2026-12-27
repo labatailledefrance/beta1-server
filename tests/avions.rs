@@ -2,7 +2,7 @@
 //! sans emplacement libre (ou à son gabarit), roulage au sol et décollage, une piste à la fois, atterrissage
 //! sur une autre piste puis roulage jusqu'à un emplacement libre, ordre refusé sans
 //! emplacement libre et sans réveiller les tiles du but, piste bloquée et son alerte, piste raccourcie ou coupée par des
-//! cratères (B-05), chantier d'emplacement sans piste, reconnaissance d'un drone MALE, points de passage, épave,
+//! cratères (B-05), chantier d'emplacement sans piste ou sur une piste, zone de poser d'un hélicoptère, reconnaissance d'un drone MALE, points de passage, épave,
 //! déterminisme.
 
 mod commun;
@@ -11,12 +11,13 @@ use std::path::Path;
 
 use bevy::prelude::*;
 
+use beta1_common::emprise::Emprise;
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::piste::{Rang, RefPiste};
+use beta1_common::piste::{Piste, Rang, RefPiste};
 use beta1_common::protocol::{Consigne, Forme, GenreAlerte, Parcours, Patrouille, PhaseVol};
 use beta1_server::aeronefs::avion::Avion;
 use beta1_server::aeronefs::epaves::Epaves;
-use beta1_server::aeronefs::{Aeronef, Cellule, OrdreVol, Reservoir, Vol};
+use beta1_server::aeronefs::{Aeronef, BruitRotor, Cellule, OrdreVol, Reservoir, Vol};
 use beta1_server::alertes::Alertes;
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
@@ -247,13 +248,24 @@ fn se_pose_sur_l_autre_piste_et_roule_a_l_emplacement_libre() {
     let e = emplacements(&mut a);
     ordonner(&mut a, vec![n[0]], vers_p2());
     jusqu_a(&mut a, 40, |a| avion(a, n[0]).1.destination.is_some_and(|(_, r)| r == P2));
+    let mut portees = Vec::new();
     jusqu_a(&mut a, 30_000, |a| {
+        let bruits = a.world().resource::<bevy::ecs::message::Messages<BruitRotor>>();
+        portees.extend(bruits.iter_current_update_messages().map(|b| b.portee));
+        portees.dedup();
         let (v, av, _) = avion(a, n[0]);
         v.phase == PhaseVol::Pose && av.emplacement == Some(e[2].0)
     });
     let (v, av, o) = avion(&mut a, n[0]);
     assert!(v.pos.distance(e[2].1) < 0.01, "sur l'emplacement de P2");
     assert_eq!((av.piste, o), (None, OrdreVol::Tenir));
+    // Il s'entend de plus loin au décollage et à l'atterrissage qu'au roulage au sol et en vol.
+    let c = a.world().resource::<Catalogue>();
+    let t = c.aeronef(c.id_aeronef("rafale-c").unwrap()).unwrap();
+    let (vol, piste) = (t.portee_bruit, t.voilure_fixe.as_ref().unwrap().portee_bruit);
+    assert!(piste > vol && portees.len() >= 5, "{portees:?}");
+    assert_eq!((&portees[..2], &portees[portees.len() - 2..]), (&[vol, piste][..], &[piste, vol][..]));
+    assert!(portees[2..portees.len() - 2].contains(&vol), "{portees:?}");
     // L'emplacement de P2 est pris : l'ordre d'y aller est refusé au second.
     ordonner(&mut a, vec![n[1]], vers_p2());
     app::avancer_de(&mut a, 40);
@@ -437,12 +449,57 @@ fn chantier_d_emplacement_refuse_sans_piste_a_portee() {
     ordonner(&mut a, vec![], construire(200.0, 400.0));
     app::avancer_de(&mut a, 2);
     assert_eq!(emplacements(&mut a).len(), avant);
+    // À 18 m de l'axe d'une piste de 30 m de large : il déborde dessus.
+    ordonner(&mut a, vec![], construire(200.0, 78.0));
+    app::avancer_de(&mut a, 2);
+    assert_eq!(emplacements(&mut a).len(), avant);
     // À 90 m : rattaché à P1.
     ordonner(&mut a, vec![], construire(200.0, 150.0));
     app::avancer_de(&mut a, 2);
     let e = emplacements(&mut a);
     assert_eq!(e.len(), avant + 1);
     assert_eq!(e.last().unwrap().2, Some(P1));
+}
+
+#[test]
+fn un_emplacement_du_scenario_sur_la_piste_est_refuse() {
+    let sur_la_piste = |y: f64| {
+        format!(
+            "[[scenario.constructions]]\nzone = \"LAMB93\"\nx = 146700.0\ny = {y:.1}\ntype = \"emplacement-avion\"\n"
+        )
+    };
+    let arrete = |y: f64| {
+        let mut a = app_du_catalogue(catalogue_avec(&[], &sur_la_piste(y)), 1);
+        (0..40).any(|_| {
+            app::avancer_de(&mut a, 1);
+            a.should_exit().is_some_and(|e| e.is_error())
+        })
+    };
+    assert_eq!([arrete(6_837_560.0), arrete(6_837_610.0)], [true, false]);
+}
+
+#[test]
+fn un_helicoptere_laisse_la_piste_et_les_emplacements_aux_avions() {
+    let gazelle = "[[scenario.aeronefs]]\nzone = \"LAMB93\"\nx = 146700.0\ny = 6837750.0\ntype = \"gazelle-hot\"\n";
+    let mut a = app_du_catalogue(catalogue_avec(&[], gazelle), 1);
+    app::avancer_de(&mut a, 40);
+    let vol = |a: &mut App| {
+        let mut q = a.world_mut().query_filtered::<(&Aeronef, &Vol), Without<Avion>>();
+        q.iter(a.world()).map(|(x, v)| (x.numero, *v)).next().unwrap()
+    };
+    let n = vol(&mut a).0;
+    let piste = Piste { centre: [100.0, 60.0], axe: [1.0, 0.0], longueur: 760.0, largeur: 30.0 }.emprise(T1);
+    let emplacement = Emprise::new(Pos { tile: T1, local: [0.0, 110.0] }, 64, 17.0, 11.0);
+    // Au milieu de la piste, puis sur un emplacement libre : il se pose à côté, 9 m de dégagement compris.
+    for (but, reservee) in [([200.0, 60.0], piste), ([0.0, 110.0], emplacement)] {
+        let but = Pos { tile: T1, local: but };
+        ordonner(&mut a, vec![n], Consigne::Rejoindre { but });
+        jusqu_a(&mut a, 40, |a| vol(a).1.phase != PhaseVol::Pose);
+        jusqu_a(&mut a, 6_000, |a| vol(a).1.phase == PhaseVol::Pose);
+        let p = vol(&mut a).1.pos;
+        assert!(p.distance(but) < 60.0, "posé à {} m du but", p.distance(but));
+        assert!(!reservee.contient(p, 8.9) && !piste.contient(p, 8.9), "{:?}", p.local);
+    }
 }
 
 #[test]

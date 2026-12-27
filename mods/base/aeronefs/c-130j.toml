@@ -31,6 +31,8 @@ roulage = 700.0
 virage = 5.0
 # Roulage au sol, entre son emplacement et la piste (km/h).
 vitesse_roulage = 30.0
+# Au décollage et à l'atterrissage, turbopropulseurs à pleine puissance : on l'entend de plus loin qu'en vol. Hypothèse (D-06).
+portee_bruit = 11000.0
 # Gabarit des emplacements où il stationne (B-07).
 gabarit = "gros_porteur"
 # Fait pour les pistes courtes et sommaires.

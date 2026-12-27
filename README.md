@@ -77,7 +77,8 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 | `LBDF_PREUVE_PROXY` (ou `--preuve-proxy SECRET`, lisible dans la liste des processus) | Secret d'au moins 32 caractères que le reverse proxy joint à chaque connexion, dans l'en-tête `x-lbdf-preuve` : `--entete-ip` n'est alors cru que d'une connexion qui le porte, et ce qui joint le serveur sans passer par le proxy n'a qu'une voix | aucun : l'en-tête est cru de tout pair, avec un avertissement au journal |
 | `--mods DOSSIER` ou `MODS` | Dossier des mods, un sous-dossier par mod | `mods` (`/mods` dans l'image) |
 | `--mod ID,…` | Mods à charger, dans l'ordre (dépendances d'abord) ; un mod chargé plus tard remplace les objets de même identifiant | `base` |
-| `--scenario ID` | Scénario à jouer, pris dans les mods | `officiel` |
+| `--scenario ID` | Scénario à jouer, pris dans les mods ; un autre remet le monde à zéro | `officiel` |
+| `--saison NOM` ou `LBDF_SAISON` | Saison de la partie, un nom au choix : la changer remet le monde à zéro, la partie finie archivée ; redémarrer sans la changer la reprend | `1` |
 | `--tiles DOSSIER` ou `TILES` | Publication de tiles produite par [beta1-datachain](https://github.com/labatailledefrance/beta1-datachain) | aucune : tout est mer |
 | `--meteo FICHIER` ou `METEO` | Prévisions météo (`meteo.bin`, produit par beta1-datachain), relues quand le fichier change | aucune : météo calme |
 | `--sauvegardes DOSSIER` ou `SAUVEGARDES` | Instantanés du monde, écrits régulièrement (`--instantanes-periode`), les plus récents gardés (`--instantanes-gardes`), et un dernier à l'arrêt demandé (SIGTERM, Ctrl+C) ; au démarrage, le serveur reprend le plus récent s'il vient du même monde ; le dernier d'un monde fini est archivé dans `archives/`, jamais repris, à vider par l'opérateur ; les ordres de chaque partie y sont aussi enregistrés, dans `ordres/` (voir « Parties enregistrées ») | aucun instantané |

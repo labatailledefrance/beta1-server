@@ -576,13 +576,16 @@ fn deployer(
                 .construction(o.genre)
                 .is_some_and(|to| genent((t, &emprise), (to, &Emprise::de(to, o.pos, o.cap))))
         });
-        let piste = rattacher(&catalogue, t, pos, terrain, &toutes);
         // Sans publication (essais), il n'y a pas de piste : l'emplacement n'est pas examiné.
-        let sans_piste = donnees.0.is_some() && t.emplacement.is_some() && piste.is_none();
+        let piste = rattacher(&catalogue, t, &emprise, terrain, &toutes);
+        let mal_place = piste.as_ref().err().filter(|_| donnees.0.is_some()).map(|r| match r {
+            RefusChantier::SurPiste => "emplacement d'avion sur une piste",
+            _ => "emplacement d'avion sans piste à portée",
+        });
         let commune = commune_du_site(t, pos, terrain(pos.tile));
         let refus = refus
             .or(recouvre.then_some("emprise prise par une autre construction"))
-            .or(sans_piste.then_some("emplacement d'avion sans piste à portée"))
+            .or(mal_place)
             .or(incinerateur_de_trop(&catalogue, t, commune, &toutes)
                 .then_some("un incinérateur est déjà dans cette commune"));
         if let Some(r) = refus {
@@ -599,7 +602,7 @@ fn deployer(
             return;
         }
         let nouvelle = Construction::nouvelle(prochaine.0, (x.genre, t), (pos, x.cap, x.niveau), true);
-        posees.push(Construction { piste, commune, appuis, ..nouvelle });
+        posees.push(Construction { piste: piste.ok().flatten(), commune, appuis, ..nouvelle });
         prochaine.0 += 1;
     }
     refermer.write_batch(fermetures(&catalogue, posees.iter(), |_| true).map(Refermer));
@@ -776,10 +779,7 @@ fn juger<'a>(
     if t.piste.is_some_and(|p| pistes::en_pente(&emprise, p.denivele, terrain)) {
         return Err(RefusChantier::Pente);
     }
-    let piste = rattacher(catalogue, t, pos, terrain, toutes);
-    if t.emplacement.is_some() && piste.is_none() {
-        return Err(RefusChantier::Piste);
-    }
+    let piste = rattacher(catalogue, t, &emprise, terrain, toutes)?;
     let commune = commune_du_site(t, pos, terrain(pos.tile));
     if incinerateur_de_trop(catalogue, t, commune, toutes) {
         return Err(RefusChantier::Incinerateur);
@@ -949,19 +949,23 @@ fn rouvrir<'a>(
     bloquer.write_batch(encore);
 }
 
-/// Piste où se rattache un emplacement d'avion du type `t` posé en `pos` (B-07), parmi celles des tiles actives autour
-/// de lui et celles que bâtissent `toutes` les constructions ([`beta1_common::piste::rattacher`]) ; `None` pour une
-/// autre construction, ou sans piste à portée.
+/// Piste où se rattache un emplacement d'avion du type `t` et d'emprise `emprise` (B-07), parmi celles des tiles actives
+/// autour de lui et celles que bâtissent `toutes` les constructions ([`beta1_common::piste::rattacher`]) ; `None` pour
+/// une autre construction. Refusé sans piste à portée, ou sur une piste.
 fn rattacher<'a>(
     catalogue: &Catalogue,
     t: &TypeConstruction,
-    pos: Pos,
+    emprise: &Emprise,
     terrain: impl Fn(TileId) -> Option<&'a Terrain>,
     toutes: &[&Construction],
-) -> Option<RefPiste> {
-    let e = t.emplacement?;
-    let proches = pistes::proches(catalogue, pos, terrain, toutes);
-    beta1_common::piste::rattacher(proches.iter().map(|(r, p)| (*r, p)), pos, &e)
+) -> Result<Option<RefPiste>, RefusChantier> {
+    let Some(e) = &t.emplacement else { return Ok(None) };
+    let proches = pistes::proches(catalogue, emprise.centre, terrain, toutes);
+    let proches = || proches.iter().map(|(r, p)| (*r, p));
+    if beta1_common::piste::dessus(proches(), emprise) {
+        return Err(RefusChantier::SurPiste);
+    }
+    beta1_common::piste::rattacher(proches(), emprise.centre, e).map(Some).ok_or(RefusChantier::Piste)
 }
 
 /// Deux fois par seconde, l'état des constructions par tile, pour les clients ; une tile

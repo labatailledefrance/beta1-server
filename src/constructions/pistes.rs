@@ -138,7 +138,7 @@ mod tests {
 
     fn piste(troncons: &[u32]) -> Sommaire {
         let reference = RefPiste { tile: TileId { ix: 146, iy: 6837 }, rang: Rang::Sommaire(troncons[0]) };
-        let piste = Piste { centre: [0.0; 2], axe: [1.0, 0.0], longueur: 60.0 * troncons.len() as f32 };
+        let piste = Piste { centre: [0.0; 2], axe: [1.0, 0.0], longueur: 60.0 * troncons.len() as f32, largeur: 30.0 };
         Sommaire { reference, piste, troncons: troncons.to_vec() }
     }
 

@@ -1674,6 +1674,10 @@ pub struct VoilureFixe {
     /// Vitesse de roulage au sol, entre son emplacement et la piste (km/h), au plus `vitesse_min`.
     #[schemars(range(min = 5.0, max = 200.0))]
     pub vitesse_roulage: f64,
+    /// Portée du bruit au décollage et à l'atterrissage (m) ; par défaut, celle du vol.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 50000.0))]
+    pub portee_bruit: Option<f64>,
     /// Gabarit : les emplacements où il stationne, du même gabarit ou d'un plus grand (B-07).
     pub gabarit: GabaritAvion,
     /// Embarqué : il se pose aussi sur le pont d'un porte-avions, d'où il est catapulté ; non
@@ -1686,13 +1690,14 @@ pub struct VoilureFixe {
 }
 
 impl VoilureFixe {
-    /// Voilure compilée : m/s, m, radians par seconde.
-    pub fn compiler(&self) -> beta1_common::catalogue::VoilureFixe {
+    /// Voilure compilée : m/s, m, radians par seconde. `en_vol` : portée du bruit en vol (m).
+    pub fn compiler(&self, en_vol: f64) -> beta1_common::catalogue::VoilureFixe {
         beta1_common::catalogue::VoilureFixe {
             vitesse_min: (self.vitesse_min / 3.6) as f32,
             roulage: self.roulage as f32,
             virage: self.virage.to_radians() as f32,
             vitesse_roulage: (self.vitesse_roulage / 3.6) as f32,
+            portee_bruit: self.portee_bruit.unwrap_or(en_vol) as f32,
             gabarit: super::gabarit(self.gabarit),
             embarque: self.embarque,
             sommaire: self.sommaire,
@@ -1757,6 +1762,7 @@ impl Aeronef {
             borne("voilure_fixe.roulage", f.roulage, 10.0, 5000.0, erreurs);
             borne("voilure_fixe.virage", f.virage, 0.5, 60.0, erreurs);
             borne("voilure_fixe.vitesse_roulage", f.vitesse_roulage, 5.0, 200.0, erreurs);
+            borne("voilure_fixe.portee_bruit", f.portee_bruit.unwrap_or(0.0), 0.0, 50000.0, erreurs);
             if f.vitesse_min > self.vitesse {
                 erreurs.push("voilure_fixe.vitesse_min supérieure à vitesse".to_owned());
             }
