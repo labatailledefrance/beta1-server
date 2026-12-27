@@ -169,6 +169,44 @@ pub fn perte(psi: f32, [s1, s2]: [f32; 2]) -> u8 {
     }
 }
 
+/// Les explosions d'un tick, et jusqu'où (m) chacune atteint encore une même surpression : plus loin, un domaine n'a rien à
+/// en faire. Cette distance coûte plus cher à trouver que tout le reste : une fois par arme, jamais par objet.
+pub struct Souffles {
+    /// Dans l'ordre où elles ont lieu.
+    pub explosions: Vec<Explosion>,
+    /// La distance de chacune.
+    portees: Vec<f32>,
+}
+
+impl Souffles {
+    /// Celles de ce tick, et jusqu'où elles atteignent la plus faible des surpressions `psi` ; `None` : il n'y en a pas.
+    pub fn du_tick(mut eclairs: MessageReader<Eclair>, psi: impl IntoIterator<Item = f32>) -> Option<Souffles> {
+        let explosions: Vec<Explosion> = eclairs.read().map(|x| x.0).collect();
+        (!explosions.is_empty()).then(|| Souffles::new(explosions, psi.into_iter().fold(f32::INFINITY, f32::min)))
+    }
+
+    /// Ces explosions, et jusqu'où chacune atteint `psi`.
+    pub fn new(explosions: Vec<Explosion>, psi: f32) -> Souffles {
+        let mut portees: Vec<f32> = Vec::with_capacity(explosions.len());
+        for (k, x) in explosions.iter().enumerate() {
+            // Une salve tire la même arme.
+            let connue = explosions[..k].iter().position(|y| y.loi == x.loi);
+            portees.push(connue.map_or_else(|| x.portee(psi), |i| portees[i]));
+        }
+        Souffles { explosions, portees }
+    }
+
+    /// L'une d'elles atteint ce qui tient à moins de `rayon` m de `p`, à un mètre près : jamais un oubli.
+    pub fn atteignent(&self, p: Pos, rayon: f32) -> bool {
+        self.iter().any(|(x, portee)| x.pos.distance(p) <= portee + rayon + 1.0)
+    }
+
+    /// Chacune, et sa distance.
+    pub fn iter(&self) -> impl Iterator<Item = (&Explosion, f32)> {
+        self.explosions.iter().zip(self.portees.iter().copied())
+    }
+}
+
 /// Barre de vie perdue (sur 255) par ce qui occupe les `points`, `avant` l'étant déjà : de chaque explosion, le pire de
 /// ce qu'ils en reçoivent ([`perte`]).
 pub fn perte_apres(avant: u8, explosions: &[Explosion], points: &[Pos], seuils: [f32; 2]) -> u8 {

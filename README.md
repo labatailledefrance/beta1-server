@@ -56,7 +56,8 @@ schema/               JSON Schemas des fichiers de mods, pour l'autocomplétion 
 tests/essais/         tests d'intégration, un seul binaire : un fichier par sujet, inscrit dans main.rs
 examples/pilote.rs    pilote d'essai : joue une suite d'ordres contre un serveur local
                       (`cargo run --release --example pilote`, commandes en tête du fichier)
-examples/banc/        banc de référence : un combat dans Brest, un feu de lande à Ouessant, toujours les mêmes, chronométrés
+examples/banc/        banc de référence, chronométré, toujours les mêmes parties : un combat dans Brest, un feu de
+                      lande à Ouessant, la partie officielle sous les obus
 examples/partie.rs    enregistre ce qu'un joueur reçoit au début d'une partie, que rejouent les essais du client
 Dockerfile            image de conteneur du serveur
 ```
@@ -186,9 +187,10 @@ cargo run --release --example banc -- --threads 4              # durée des tick
 cargo run --release --example banc -- --threads 4 --profilage  # et les systèmes les plus coûteux
 cargo run --release --example banc -- --threads 4 --clients 20 # vingt joueurs regardent : ko/s reçus par chacun
 cargo run --release --example banc -- --threads 4 --scene lande # toute la lande d'Ouessant brûle
+cargo run --release --example banc -- --threads 4 --scene officiel # la partie officielle, un obus par seconde
 ```
 
-La CI y compare le hash d'état à 1 et 16 threads, puis le chronomètre ; les chiffres de chaque version de `main` sont dans `banc.csv` et `lande.csv`, en release `banc`.
+La CI y compare le hash d'état à 1 et 16 threads, puis le chronomètre ; les chiffres de chaque version de `main` sont dans `banc.csv`, `lande.csv` et `officiel.csv`, en release `banc`.
 
 ### Parties enregistrées
 

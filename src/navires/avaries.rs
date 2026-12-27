@@ -17,7 +17,7 @@ use super::{Nage, Navire, OrdreNavire};
 use crate::app::{Phase, Tick, secondes};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
-use crate::explosions::{Eclair, Effets, Explosion, perte_apres};
+use crate::explosions::{Eclair, Effets, Souffles, perte_apres};
 use crate::logistique::travail::{self, BarreDeVie};
 use crate::logistique::{Demande, Demandeur, Livraison, Service};
 use crate::navigation::escales::Escales;
@@ -80,23 +80,20 @@ impl Coque {
 /// leur milieu et leur poupe.
 fn souffler(
     catalogue: Res<Catalogue>,
-    mut eclairs: MessageReader<Eclair>,
+    eclairs: MessageReader<Eclair>,
     mut navires: Query<(Entity, &Navire, &mut Nage, &mut OrdreNavire, &mut Coque)>,
     mut commands: Commands,
 ) {
-    let explosions: Vec<Explosion> = eclairs.read().map(|x| x.0).collect();
-    if explosions.is_empty() {
-        return;
-    }
+    let seuils = catalogue.navires().iter().map(|t| 0.5 * t.souffle[0]);
+    let Some(souffles) = Souffles::du_tick(eclairs, seuils) else { return };
     for (entite, n, mut nage, mut ordre, mut coque) in &mut navires {
         let Some(t) = catalogue.navire(n.genre) else { continue };
-        let portee = |x: &Explosion| x.portee(0.5 * t.souffle[0]) + t.longueur;
-        if coque.hors_de_combat() || explosions.iter().all(|x| x.pos.distance(nage.pos) > portee(x)) {
+        if coque.hors_de_combat() || !souffles.atteignent(nage.pos, t.longueur) {
             continue;
         }
         let demi = [nage.cap.cos() * t.longueur / 2.0, nage.cap.sin() * t.longueur / 2.0];
         let points = [-1.0, 0.0, 1.0].map(|k| nage.pos.offset([demi[0] * k, demi[1] * k]));
-        let apres = perte_apres(coque.0.perte(), &explosions, &points, t.souffle);
+        let apres = perte_apres(coque.0.perte(), &souffles.explosions, &points, t.souffle);
         if apres == coque.0.perte() {
             continue;
         }

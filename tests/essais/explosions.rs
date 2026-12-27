@@ -15,7 +15,7 @@ use beta1_common::protocol::{Consigne, GenreAlerte};
 use beta1_server::app::{self, Monde, Tick};
 use beta1_server::batiments::Degats;
 use beta1_server::catalogue::Catalogue;
-use beta1_server::explosions::Tir;
+use beta1_server::explosions::{AVenir, Souffles, Tir};
 use beta1_server::tiles::TilesActives;
 use beta1_server::unites::{ABord, Mobile, OrdreJoueur, Unite};
 use beta1_server::vehicules::Avaries;
@@ -119,6 +119,35 @@ fn les_eclats_d_un_obus_touchent_des_zombies_a_la_tete() {
     let debout = zombies(&mut a, 2000..2040).0;
     // Chance d'une sur deux au point d'impact, (1 − 15/50) à 15 m : environ un tiers tombent.
     assert!((15..=35).contains(&debout), "{debout} debout sur 40");
+}
+
+/// Les domaines écartent d'une distance ce qu'aucune explosion n'atteint : jamais ce qui en recevrait quelque chose.
+#[test]
+fn rien_de_ce_qu_un_souffle_atteint_n_est_ecarte() {
+    let mut a = monde(&[]);
+    let p = Pos { tile: T, local: [200.0, 100.0] };
+    // Une salve de deux obus, et deux autres armes, en ligne : on s'en éloigne tout droit.
+    let armes = [("obus-155-explosif", 0.0), ("obus-155-explosif", 30.0), ("aasm-hammer", 60.0), ("roquette-68", 90.0)];
+    for (k, (arme, y)) in armes.into_iter().enumerate() {
+        tirer(&mut a, arme, p.offset([0.0, -y]), 40, k as u64);
+    }
+    app::avancer_de(&mut a, 2);
+    let explosions = a.world().resource::<AVenir>().0.clone();
+    assert_eq!(explosions.len(), armes.len());
+    for psi in [0.5, 2.5, 15.0] {
+        let s = Souffles::new(explosions.clone(), psi);
+        let (mut touches, mut ecartes) = (0, 0);
+        for m in 0..4000 {
+            let q = p.offset([0.0, 0.25 * m as f32]);
+            let recue = explosions.iter().map(|x| x.effets_en(q).1).fold(0.0, f32::max);
+            touches += usize::from(recue >= psi);
+            ecartes += usize::from(!s.atteignent(q, 0.0));
+            assert!(recue < psi || s.atteignent(q, 0.0), "à {} m, {recue} psi, au-dessus de {psi}", 0.25 * m as f32);
+        }
+        assert!(touches > 0 && ecartes > 0, "{psi} psi : {touches} touchés, {ecartes} écartés");
+        // Ni trop large : au plus deux mètres de plus que ce qui est touché.
+        assert!(4000 - ecartes <= touches + 8, "{psi} psi : {touches} touchés, {ecartes} écartés");
+    }
 }
 
 #[test]

@@ -13,10 +13,12 @@
 
 #[path = "banc/combat.rs"]
 mod combat;
+#[path = "banc/metropole.rs"]
+mod metropole;
 
 use std::io::ErrorKind;
 use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -30,7 +32,6 @@ use beta1_common::messages::{self, SERVEUR};
 use beta1_common::protocol::{ClientMessage, FINGERPRINT, MAX_SUIVIES, RAYON_MAX};
 use beta1_server::aeronefs::Aeronef;
 use beta1_server::app::{self, Monde, Tick, secondes};
-use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::meteo::Horloge;
 use beta1_server::navires::{Nage, Navire};
 use beta1_server::reseau::etat::PERIODE_ETAT;
@@ -39,9 +40,6 @@ use beta1_server::tiles::Publication;
 use beta1_server::unites::Unite;
 
 type Resultat<T> = Result<T, Box<dyn std::error::Error>>;
-
-/// Les scénarios de `base` qui s'enregistrent : la partie officielle, et un exemplaire de chaque unité.
-const SCENARIOS: [&str; 2] = ["officiel", "vitrine"];
 
 /// Ce que le joueur regarde.
 #[derive(Clone, Copy, PartialEq)]
@@ -90,7 +88,7 @@ fn main() -> Resultat<()> {
     let args = Args::parse();
     let threads = std::thread::available_parallelism()?.get();
     let publication = Arc::new(Publication::ouvrir(&args.tiles, threads)?);
-    let (catalogue, du_banc) = (catalogue()?, combat::catalogue()?);
+    let (catalogue, du_banc) = (metropole::catalogue()?, combat::catalogue()?);
     std::fs::create_dir_all(&args.sortie)?;
     for (nom, scenario, regard) in SCENES {
         let c = if regard == Regard::Combat { &du_banc } else { &catalogue };
@@ -107,31 +105,6 @@ fn main() -> Resultat<()> {
     let cle: String = cle.finalize().to_hex().chars().take(12).collect();
     std::fs::write(args.sortie.join("cle"), cle)?;
     Ok(())
-}
-
-/// `base`, ses scénarios réduits à la métropole.
-fn catalogue() -> Resultat<Catalogue> {
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base");
-    let d = std::env::temp_dir().join(format!("lbdf-partie-{}", std::process::id()));
-    let scenarios = d.join("metropole/scenarios");
-    std::fs::create_dir_all(&scenarios)?;
-    std::os::unix::fs::symlink(&base, d.join("base"))?;
-    std::fs::write(
-        d.join("metropole/mod.toml"),
-        "id = \"metropole\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n",
-    )?;
-    for s in SCENARIOS {
-        let fichier = format!("{s}.toml");
-        let mut t: toml::Table = std::fs::read_to_string(base.join("scenarios").join(&fichier))?.parse()?;
-        let listes = t.get_mut("scenario").and_then(toml::Value::as_table_mut).ok_or("pas de scénario")?;
-        for liste in listes.iter_mut().filter_map(|(_, v)| v.as_array_mut()) {
-            liste.retain(|x| x.get("zone").and_then(toml::Value::as_str).is_none_or(|z| z == "LAMB93"));
-        }
-        std::fs::write(scenarios.join(&fichier), toml::to_string(&t)?)?;
-    }
-    let c = catalogue::charger(&d, &["base".to_owned(), "metropole".to_owned()]);
-    std::fs::remove_dir_all(&d)?;
-    Ok(c?)
 }
 
 /// Joue le début de `monde` devant un joueur, et garde tout ce qu'il reçoit.
