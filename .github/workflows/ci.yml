@@ -56,10 +56,10 @@ jobs:
           curl -fsSL https://github.com/labatailledefrance/beta1-server/releases/download/banc/banc.csv | tail -n 5 || true
           cat mesures/banc.csv
           echo
-          tail -n 2 banc.txt
+          tail -n 3 banc.txt
           tail -n 2 joueurs.txt
           echo
-          tail -n 2 lande.txt
+          tail -n 3 lande.txt
           echo '```'
           echo "Les systèmes les plus coûteux, chronomètre allumé :"
           echo '```'

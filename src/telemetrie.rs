@@ -302,6 +302,14 @@ pub fn nom_phase(p: Phase) -> &'static str {
     }
 }
 
+/// Temps passé à attendre des tâches de fond depuis le démarrage (ns).
+static ATTENDU: AtomicU64 = AtomicU64::new(0);
+
+/// Ce temps, pour le banc de référence, qui joue plus vite que le jeu : à 20 Hz, une tâche finit avant son tick.
+pub fn attendu() -> Duration {
+    Duration::from_nanos(ATTENDU.load(Ordering::Relaxed))
+}
+
 /// Attend le résultat d'une tâche de fond `tache` au tick fixé (A-12), et note l'attente.
 pub fn attendre<T>(tache: &'static str, f: impl Future<Output = T>) -> T {
     mesurer(tache, || bevy::tasks::block_on(f))
@@ -311,7 +319,9 @@ pub fn attendre<T>(tache: &'static str, f: impl Future<Output = T>) -> T {
 pub fn mesurer<T>(tache: &'static str, f: impl FnOnce() -> T) -> T {
     let debut = Instant::now();
     let r = f();
-    instruments().attente.record(debut.elapsed().as_secs_f64(), &[KeyValue::new("tache", tache)]);
+    let duree = debut.elapsed();
+    ATTENDU.fetch_add(duree.as_nanos() as u64, Ordering::Relaxed);
+    instruments().attente.record(duree.as_secs_f64(), &[KeyValue::new("tache", tache)]);
     traces::noter(|| format!("attente {tache}").into(), debut);
     r
 }

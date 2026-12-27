@@ -116,7 +116,7 @@ fn rails() -> Rails {
 }
 
 /// Le monde ; `centrale` : la seconde gare est dans une région dont la centrale est à l'arrêt.
-fn monde(centrale: bool, threads: usize) -> App {
+pub fn monde(centrale: bool, threads: usize) -> App {
     let mut a = app::app(depart(centrale), threads, false);
     commun::sans_garnison(&mut a, "gare-libre");
     app::avancer_de(&mut a, secondes(5));

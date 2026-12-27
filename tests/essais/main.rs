@@ -65,6 +65,7 @@ mod sauvegarde;
 mod securite;
 mod soutien;
 mod specialistes;
+mod suivi;
 mod surcharges;
 mod tiles;
 mod trains;
