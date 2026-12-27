@@ -15,12 +15,13 @@ jobs:
       # Les essais simulent des heures de jeu : une machine compile, quatre se les partagent.
       repartis: true
       # Vraies tiles de Brest et leur graphe routier, publiés par la CI de beta1-datachain.
-      donnees: https://github.com/labatailledefrance/beta1-datachain/releases/download/essai-brest-73c934efd730/essai-brest.tar.zst
-      donnees-sha256: 80377493ca656a6a51403a4fdcd445c703a392bbf7997a867e2ba2655b585f52
+      donnees: https://github.com/labatailledefrance/beta1-datachain/releases/download/essai-brest-7e2439bd6593/essai-brest.tar.zst
+      donnees-sha256: 887ce3341aa6f9b8023b843ae081f67024c41c4e626dc54e402f290c1cf5c3ce
       # Catalogue et scénarios valides, ordre des systèmes sans ambiguïté (E-02, F-01), puis
       # même hash d'état à 1 et à 16 threads (A-12), et télémétrie et profilage allumés (H-08 : vers
       # un collecteur absent, ils ne doivent rien changer). Ces mondes n'ont aucune tile : le banc de
-      # référence (examples/banc) refait la comparaison sur un combat dans Brest, puis se chronomètre.
+      # référence (examples/banc) refait la comparaison sur un combat dans Brest et sur un feu de lande à Ouessant,
+      # puis se chronomètre.
       determinism: |
         cargo build --release --locked --bins --example banc
         for s in officiel vitrine roscanvel; do target/release/beta1-server --check --scenario "$s"; done
@@ -35,12 +36,20 @@ jobs:
         e=$($banc --ticks 2000 --threads 16 --hash)
         echo "Brest, 1 thread : $d ; 16 threads : $e"
         test "$d" = "$e"
+        f=$($banc --scene lande --ticks 1000 --threads 1 --hash)
+        g=$($banc --scene lande --ticks 1000 --threads 16 --hash)
+        echo "Ouessant, 1 thread : $f ; 16 threads : $g"
+        test "$f" = "$g"
         mkdir -p mesures
         chiffres=$($banc --threads 4 --csv 2> >(tee banc.txt >&2))
         joueurs=$($banc --threads 4 --ticks 1400 --clients 20 --csv 2> >(tee joueurs.txt >&2))
+        lande=$($banc --scene lande --threads 4 --csv 2> >(tee lande.txt >&2))
         $banc --threads 4 --profilage 2> profil.txt
+        $banc --scene lande --threads 4 --profilage 2> profil-lande.txt
         processeur=$(sed -n 's/^model name[^:]*: //p' /proc/cpuinfo | sort -u)
-        echo "$(git log -1 --format=%cs,%h),$processeur,$chiffres,$joueurs" > mesures/banc.csv
+        version=$(git log -1 --format=%cs,%h)
+        echo "$version,$processeur,$chiffres,$joueurs" > mesures/banc.csv
+        echo "$version,$processeur,$lande" > mesures/lande.csv
         {
           echo "### Banc de référence : les dernières versions de main, puis celle-ci"
           echo '```'
@@ -49,10 +58,14 @@ jobs:
           echo
           tail -n 2 banc.txt
           tail -n 2 joueurs.txt
+          echo
+          tail -n 2 lande.txt
           echo '```'
           echo "Les systèmes les plus coûteux, chronomètre allumé :"
           echo '```'
           tail -n 40 profil.txt
+          echo
+          tail -n 25 profil-lande.txt
           echo '```'
         } | tee -a "$GITHUB_STEP_SUMMARY"
     permissions:
@@ -104,13 +117,16 @@ jobs:
               --notes "Durée des ticks du banc de référence (examples/banc), une ligne par version de main."
           fi
           fichiers=$(gh release view banc --json assets --jq '.assets[].name')
-          if grep -qx banc.csv <<< "$fichiers"; then
-            gh release download banc --pattern banc.csv --dir avant
-          else
-            echo "date,commit,processeur,ticks,threads,mediane_ms,p99_ms,max_ms,memoire_mo,joueurs,ko_s_moyen,ko_s_max" > avant/banc.csv
-          fi
-          cat banc.csv >> avant/banc.csv
-          gh release upload banc avant/banc.csv --clobber
+          tete=date,commit,processeur,ticks,threads,mediane_ms,p99_ms,max_ms,memoire_mo
+          echo "$tete,joueurs,ko_s_moyen,ko_s_max" > avant/banc.csv
+          echo "$tete" > avant/lande.csv
+          for f in banc.csv lande.csv; do
+            if grep -qx "$f" <<< "$fichiers"; then
+              gh release download banc --pattern "$f" --dir avant --clobber
+            fi
+            cat "$f" >> "avant/$f"
+          done
+          gh release upload banc avant/banc.csv avant/lande.csv --clobber
   # Image : seulement après fusion ou sur un tag (les PR de forks n'ont pas les
   # secrets de dhi.io).
   image:

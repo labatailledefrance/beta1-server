@@ -284,6 +284,8 @@ pub(super) fn montrer(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commandement::Formation;
+    use beta1_common::catalogue::Echelon;
     use beta1_common::geo::TileId;
 
     fn suivi(etape: usize, boucle: bool) -> Suivi {
@@ -337,6 +339,24 @@ mod tests {
         let suivis = |etape, boucle| ParcoursSuivis(vec![suivi(etape, boucle)]);
         assert!(suivis(2, false).continue_apres(&o, 1, 0) && suivis(3, true).continue_apres(&o, 1, 0));
         assert!(!suivis(3, false).continue_apres(&o, 1, 0) && !suivis(2, true).continue_apres(&o, 2, 0));
+    }
+
+    /// La section est en route : ses groupes vont aussi loin qu'elle, sauf l'unité ou le groupe qui a un ordre à lui.
+    #[test]
+    fn un_groupe_va_aussi_loin_que_sa_section() {
+        let mut o = Organigramme::default();
+        let (section, groupe) = ((Echelon::Section, Some(0)), (Echelon::Groupe, Some(1)));
+        let echelons = [(Echelon::Compagnie, None), section, groupe, groupe];
+        for (echelon, parent) in echelons {
+            o.creer(Formation::neuve(None, echelon, parent, 1, 10.0));
+        }
+        o.propres.insert(11);
+        o.formations.get_mut(&3).unwrap().propre = true;
+        let mut s = suivi(0, false);
+        s.cible = Cible::Formation(1);
+        let suivis = ParcoursSuivis(vec![s]);
+        let va = |numero, formation| suivis.continue_apres(&o, numero, formation);
+        assert_eq!([va(10, 1), va(10, 2), va(11, 2), va(12, 3), va(13, 0)], [true, true, false, false, false]);
     }
 
     #[test]

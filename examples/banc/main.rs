@@ -1,13 +1,15 @@
-//! Banc de référence (A-12, F-02) : toujours la même partie, dans les vraies rues de Brest, pour comparer deux versions du
-//! serveur sur une même machine, ou deux nombres de threads sur une même version.
+//! Banc de référence (A-12, F-02) : toujours la même partie, sur de vraies tiles, pour comparer deux versions du serveur sur
+//! une même machine, ou deux nombres de threads sur une même version.
 //!
-//! Vingt-cinq tiles, un zombie par habitant : une compagnie entre en ville par ses rues, une autre tient la lisière, une
-//! batterie tire sur le centre, des sapeurs bâtissent, des camions font la navette, des hélicoptères volent, une lande
-//! brûle. Avec `--clients`, des joueurs regardent, à la vitesse du jeu, et comptent ce qu'ils reçoivent ; mille joueurs
+//! **Brest** : vingt-cinq tiles, un zombie par habitant. Une compagnie entre en ville par ses rues, une autre tient la
+//! lisière, une batterie tire sur le centre, des sapeurs bâtissent, des camions font la navette, des hélicoptères volent, une
+//! lande brûle. Avec `--clients`, des joueurs regardent, à la vitesse du jeu, et comptent ce qu'ils reçoivent ; mille joueurs
 //! se simulent avec les bots de charge (dépôt analyse).
 //!
+//! **Lande** : toute l'île d'Ouessant s'allume, tous les cent mètres, par vent fort et sec (A-06).
+//!
 //! ```text
-//! cargo run --release --example banc -- --tiles PUBLICATION [--threads N] [--ticks N] [--clients N] [--hash] [--profilage] [--csv]
+//! cargo run --release --example banc -- --tiles PUBLICATION [--scene brest|lande] [--threads N] [--ticks N] [--clients N] [--hash] [--profilage] [--csv]
 //! ```
 //!
 //! Le rapport va sur la sortie d'erreur ; la sortie standard ne porte que le hash (`--hash`) ou une ligne de CSV
@@ -25,15 +27,20 @@ use clap::Parser;
 
 use beta1_common::catalogue::IdFormation;
 use beta1_common::geo::Pos;
-use beta1_common::protocol::{Consigne, Destination, ElementPose, Forme, Obus, Patrouille, TICKS_PER_SECOND, ZonePose};
+use beta1_common::meteo::{Grille, Prevision};
+use beta1_common::protocol::{
+    Consigne, Destination, ElementPose, Forme, MeteoLocale, Obus, Patrouille, TICKS_PER_SECOND, ZonePose,
+};
 use beta1_server::aeronefs::Aeronef;
 use beta1_server::app::{self, Monde, secondes};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::commandement::{Cible, OrdreRecu, Organigramme};
 use beta1_server::determinisme::{HashParTick, StateHash};
 use beta1_server::enregistrement::rejeu::Bilan;
+use beta1_server::incendies::Allumage;
 use beta1_server::incendies::objets::ObjetEnFeu;
 use beta1_server::logistique::Depot;
+use beta1_server::meteo::{Horloge, Meteo};
 use beta1_server::releve::mesurer;
 use beta1_server::reseau::{ReseauPlugin, Shared};
 use beta1_server::telemetrie::domaines::{Mesure, Releve};
@@ -43,19 +50,38 @@ use joueurs::Joueurs;
 
 type Resultat<T> = Result<T, Box<dyn std::error::Error>>;
 
-/// Scénario joué (examples/banc/mod).
-const SCENARIO: &str = "brest";
+/// Ce qui se joue : un scénario du mod du banc (examples/banc/mod).
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum Scene {
+    /// Un combat dans Brest.
+    Brest,
+    /// Un feu de lande sur toute l'île d'Ouessant.
+    Lande,
+}
+
+impl Scene {
+    fn scenario(self) -> &'static str {
+        match self {
+            Scene::Brest => "brest",
+            Scene::Lande => "lande",
+        }
+    }
+}
+
 /// Ticks du début, hors des mesures : tiles qui se chargent, monde qui s'installe.
 const CHAUFFE: u64 = secondes(10);
 /// Les ordres partent.
 const ORDRES: u64 = secondes(5);
 
-/// Même combat, à chaque version.
+/// Même partie, à chaque version.
 #[derive(Parser)]
 struct Args {
-    /// Publication des tiles de Brest.
+    /// Publication des tiles de Brest et d'Ouessant.
     #[arg(long, default_value = "../data/generated/essai-ci/publication")]
     tiles: PathBuf,
+    /// Ce qui se joue.
+    #[arg(long, value_enum, default_value = "brest")]
+    scene: Scene,
     /// Threads de la simulation.
     #[arg(long, default_value_t = 4)]
     threads: usize,
@@ -79,9 +105,9 @@ struct Args {
 
 fn main() -> Resultat<()> {
     let args = Args::parse();
-    let _telemetrie = beta1_server::telemetrie::installer(false, args.profilage, SCENARIO);
+    let _telemetrie = beta1_server::telemetrie::installer(false, args.profilage, args.scene.scenario());
     let publication = Arc::new(Publication::ouvrir(&args.tiles, args.threads)?);
-    let monde = Monde::new(catalogue()?, Some(publication), SCENARIO)?;
+    let monde = Monde::new(catalogue()?, Some(publication), args.scene.scenario())?;
     let (c, affichage) = (monde.catalogue.octets().to_vec(), monde.catalogue.affichage.octets().to_vec());
     let shared = Arc::new(Shared::new(monde.camera(), monde.depart(), c, affichage));
     let mut a = app::app(monde, args.threads, false);
@@ -93,11 +119,9 @@ fn main() -> Resultat<()> {
     let mut joueurs = if args.clients > 0 { Some(Joueurs::connecter(&shared, args.clients)?) } else { None };
     let mut ticks = Vec::new();
     for tick in 1..=args.ticks {
-        if tick == ORDRES {
-            ordonner(&mut a)?;
-        }
-        if (ORDRES..ORDRES + secondes(20)).contains(&tick) {
-            a.world_mut().write_message(ObjetEnFeu { pos: Pos::new(144, 6839, 410.0, 370.0), rayon: 5.0 });
+        match args.scene {
+            Scene::Brest => combattre(&mut a, tick)?,
+            Scene::Lande => incendier(&mut a, tick)?,
         }
         if tick == CHAUFFE {
             beta1_server::profilage::bilan(1.0);
@@ -141,6 +165,37 @@ fn catalogue() -> Resultat<Catalogue> {
     let c = catalogue::charger(&d, &["base".to_owned(), "banc".to_owned()]);
     std::fs::remove_dir_all(&d)?;
     Ok(c?)
+}
+
+/// Brest au tick `tick` : les ordres partent, puis une épave brûle dans la lande pendant vingt secondes.
+fn combattre(a: &mut App, tick: u64) -> Resultat<()> {
+    if tick == ORDRES {
+        ordonner(a)?;
+    }
+    if (ORDRES..ORDRES + secondes(20)).contains(&tick) {
+        a.world_mut().write_message(ObjetEnFeu { pos: Pos::new(144, 6839, 410.0, 370.0), rayon: 5.0 });
+    }
+    Ok(())
+}
+
+/// Ouessant au tick `tick` : un vent d'ouest de 15 m/s, un air chaud et sec, puis le feu tous les cent mètres. Les points en
+/// mer ne prennent pas.
+fn incendier(a: &mut App, tick: u64) -> Resultat<()> {
+    let w = a.world_mut();
+    if tick == 1 {
+        let grille = Grille { sud: 46_000, ouest: -7_000, pas: 500, lignes: 8, colonnes: 12 };
+        let depart = w.resource::<Horloge>().depart;
+        let mut p = Prevision::new(depart - 3_600_000, 6 * 3_600_000, 4, vec![grille]).ok_or("prévision refusée")?;
+        p.valeurs.fill(MeteoLocale { vent: [30, 0], temperature: 30, humidite: 25, ..MeteoLocale::CALME });
+        w.resource_mut::<Meteo>().prevision = Some(Arc::new(p));
+    }
+    if tick == ORDRES {
+        let cote = |k: i32| -450.0 + 100.0 * k as f32;
+        let tiles = (99..=106).flat_map(|x| (6845..=6850).map(move |y| (x, y)));
+        let points = tiles.flat_map(|(x, y)| (0..100).map(move |k| Pos::new(x, y, cote(k % 10), cote(k / 10))));
+        w.write_message_batch(points.map(|pos| Allumage { pos }));
+    }
+    Ok(())
 }
 
 /// Les ordres de la partie, tous au même tick.
@@ -212,10 +267,12 @@ fn rapporter(args: &Args, b: &Bilan, r: &Releve) -> Resultat<()> {
     let (mediane, p99, max) = (ms(b.centile(0.5)), ms(b.centile(0.99)), ms(b.centile(1.0)));
     let memoire = memoire_mo()?;
     let total: Duration = b.ticks.iter().sum();
-    let somme = |m| r.series(m).map(|x| x.1).sum::<f64>();
+    // Depuis zéro : la somme de rien est -0.
+    let somme = |m| r.series(m).fold(0.0, |s, x| s + x.1);
     eprintln!(
-        "banc {SCENARIO} : {} ticks mesurés à {} threads en {:.1} s ; médiane {mediane:.2} ms, p99 {p99:.2} ms, \
+        "banc {} : {} ticks mesurés à {} threads en {:.1} s ; médiane {mediane:.2} ms, p99 {p99:.2} ms, \
          maximum {max:.2} ms ; mémoire {memoire} Mo",
+        args.scene.scenario(),
         b.ticks.len(),
         args.threads,
         total.as_secs_f64()

@@ -375,7 +375,7 @@ fn zombies_de_brest() {
     peuplees(&mut a);
     let n = total(&mut a);
     let sans: u32 = etat(&mut a).iter().map(|(_, z)| z.sans_place).sum();
-    // Tiles actives ou inertes : personne ne se perd. Les 9 tiles inertes gardent leur compteur.
+    // Tiles actives ou inertes : personne ne se perd. Les tiles inertes gardent leur compteur.
     let inertes = a.world().resource::<Stocks>().total();
     assert_eq!(n as u64 + sans as u64 + inertes, depart);
     assert!(inertes > 0);

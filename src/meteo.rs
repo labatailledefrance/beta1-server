@@ -136,7 +136,7 @@ impl<'a> Ciel<'a> {
 /// Surveille `fichier` (`meteo.bin`) : ses prévisions seront ingérées à tick fixé.
 pub fn brancher(app: &mut App, fichier: PathBuf) {
     let envoi = alimenter(app);
-    std::thread::spawn(move || surveiller(&fichier, &envoi));
+    std::thread::spawn(move || surveiller(&fichier, &envoi, RELECTURE));
 }
 
 /// Ingère à tick fixé les prévisions envoyées dans la file rendue.
@@ -165,9 +165,9 @@ impl Plugin for MeteoPlugin {
     }
 }
 
-/// Relit `fichier` quand sa date change et envoie la prévision décodée, jusqu'à ce que plus personne ne la prenne. Le
+/// Tous les `relecture`, relit `fichier` si sa date a changé et envoie la prévision décodée, jusqu'à ce que plus personne ne la prenne. Le
 /// CronJob réécrit le fichier même sans nouveau run : la même prévision n'est envoyée qu'une fois.
-fn surveiller(fichier: &Path, envoi: &Sender<Arc<Prevision>>) {
+fn surveiller(fichier: &Path, envoi: &Sender<Arc<Prevision>>, relecture: Duration) {
     let mut vu: Option<SystemTime> = None;
     let mut derniere: Option<Arc<Prevision>> = None;
     loop {
@@ -191,7 +191,7 @@ fn surveiller(fichier: &Path, envoi: &Sender<Arc<Prevision>>) {
                 Err(e) => warn!("météo : {} : {e}", fichier.display()),
             }
         }
-        std::thread::sleep(RELECTURE);
+        std::thread::sleep(relecture);
     }
 }
 
@@ -231,6 +231,44 @@ mod tests {
         let apres = Horloge::maintenant().depart;
         assert!((avant..=apres).contains(&h.heure(12_000)));
         assert_eq!(h.heure(12_000) - h.depart, 600_000);
+    }
+
+    /// Le CronJob réécrit `meteo.bin` sous le serveur : chaque nouveau run arrive une fois ; ni le même réécrit, ni un
+    /// fichier illisible n'en font un ; le thread finit avec la partie.
+    #[test]
+    fn un_nouveau_run_arrive_une_fois() {
+        let d = std::env::temp_dir().join(format!("lbdf-meteo-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("meteo.bin");
+        let g = Grille { sud: 47_000, ouest: -6_000, pas: 250, lignes: 9, colonnes: 9 };
+        let run = |t: i64| Prevision::new(t, 3_600_000, 1, vec![g]).unwrap();
+        // Comme le CronJob : à côté, puis à sa place.
+        let ecrire = |octets: &[u8]| {
+            std::fs::write(d.join("neuf"), octets).unwrap();
+            std::fs::rename(d.join("neuf"), &f).unwrap();
+        };
+        let encoder = |p: &Prevision| {
+            p.encode(|b| ruzstd::encoding::compress_to_vec(b, ruzstd::encoding::CompressionLevel::Fastest))
+        };
+        let (envoi, arrivees) = bounded(2);
+        let fil = std::thread::spawn({
+            let f = f.clone();
+            move || surveiller(&f, &envoi, Duration::from_millis(2))
+        });
+        let (long, court) = (Duration::from_secs(20), Duration::from_millis(100));
+        assert!(arrivees.recv_timeout(court).is_err(), "pas encore de fichier");
+        ecrire(&encoder(&run(HEURE_FIXE)));
+        assert_eq!(*arrivees.recv_timeout(long).unwrap(), run(HEURE_FIXE));
+        for octets in [encoder(&run(HEURE_FIXE)), b"pas une prevision".to_vec()] {
+            ecrire(&octets);
+            assert!(arrivees.recv_timeout(court).is_err());
+        }
+        ecrire(&encoder(&run(HEURE_FIXE + 1)));
+        assert_eq!(arrivees.recv_timeout(long).unwrap().run, HEURE_FIXE + 1);
+        drop(arrivees);
+        ecrire(&encoder(&run(HEURE_FIXE + 2)));
+        fil.join().unwrap();
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

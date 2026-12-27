@@ -56,7 +56,7 @@ schema/               JSON Schemas des fichiers de mods, pour l'autocomplétion 
 tests/essais/         tests d'intégration, un seul binaire : un fichier par sujet, inscrit dans main.rs
 examples/pilote.rs    pilote d'essai : joue une suite d'ordres contre un serveur local
                       (`cargo run --release --example pilote`, commandes en tête du fichier)
-examples/banc/        banc de référence : un combat dans Brest, toujours le même, chronométré
+examples/banc/        banc de référence : un combat dans Brest, un feu de lande à Ouessant, toujours les mêmes, chronométrés
 Dockerfile            image de conteneur du serveur
 ```
 
@@ -184,9 +184,10 @@ Banc de référence : toujours le même combat, dans les vraies rues de Brest (2
 cargo run --release --example banc -- --threads 4              # durée des ticks, mémoire, ce qui s'est passé
 cargo run --release --example banc -- --threads 4 --profilage  # et les systèmes les plus coûteux
 cargo run --release --example banc -- --threads 4 --clients 20 # vingt joueurs regardent : ko/s reçus par chacun
+cargo run --release --example banc -- --threads 4 --scene lande # toute la lande d'Ouessant brûle
 ```
 
-La CI y compare le hash d'état à 1 et 16 threads, puis le chronomètre ; les chiffres de chaque version de `main` sont dans `banc.csv`, en release `banc`.
+La CI y compare le hash d'état à 1 et 16 threads, puis le chronomètre ; les chiffres de chaque version de `main` sont dans `banc.csv` et `lande.csv`, en release `banc`.
 
 ### Parties enregistrées
 
