@@ -3,6 +3,7 @@
 //! village, et le feu d'une rue passer d'une tile à l'autre.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
@@ -40,7 +41,7 @@ pub fn connaitre(
             Some(tache) => crate::telemetrie::attendre("batiments", tache),
             None => batiments_du_feu(&lire_batiments(donnees.0.as_deref(), id)),
         };
-        feux.tiles.entry(id).or_insert(b);
+        feux.tiles.entry(id).or_insert_with(|| Arc::new(b));
     }
     let mut a_lire: BTreeSet<TileId> = feux.flammes.iter().map(|f| f.pos.normalized().tile).collect();
     if t.is_multiple_of(PERIODE) {

@@ -151,8 +151,8 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let styles = monde.catalogue.affichage.contenu().styles.len();
     let modeles = monde.catalogue.affichage.contenu().modeles.len();
     if args.check {
-        let mut app = app::app(monde, args.threads, false);
-        app::verifier(&mut app)?;
+        let shared = Arc::new(partager(&args, &monde)?);
+        drop(monter(&args, monde, routes, shared, Arret::default())?);
         println!(
             "catalogue {hash} : valide ; affichage {affichage} ({styles} styles, {modeles} modèles) ; scénario « {} » ({initiales} tiles) ; ordre des systèmes : sans ambiguïté",
             args.scenario
@@ -182,60 +182,12 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         }
         warn!("essai : temps ×{} (--vitesse)", args.vitesse);
     }
-    let mut shared = Shared::new(
-        monde.camera(),
-        monde.depart(),
-        monde.catalogue.octets().to_vec(),
-        monde.catalogue.affichage.octets().to_vec(),
-    );
-    shared.proxy = args.entete_ip.as_deref().map(|e| Proxy::new(e, args.preuve_proxy.as_deref())).transpose()?;
-    if shared.proxy.is_some() && args.preuve_proxy.is_none() {
-        warn!("--entete-ip sans preuve du proxy (LBDF_PREUVE_PROXY) : l'adresse d'un joueur est crue de tout pair");
-    }
-    shared.joueurs_max = args.joueurs_max as usize;
-    reseau::budgets::fixer(args.debit_client);
-    match args.joueurs_max {
-        0 => info!("joueurs : sans limite ; débit visé par client : {} ko/s", args.debit_client / 1000),
-        n => info!("joueurs : {n} au plus ; débit visé par client : {} ko/s", args.debit_client / 1000),
-    }
-    let shared = Arc::new(shared);
-    shared.fixer_vitesse(args.vitesse);
-    shared.fixer_scenario(&args.scenario);
+    let shared = Arc::new(partager(&args, &monde)?);
     // Adresse prise dès maintenant (une erreur arrête le serveur avant le long démarrage) ;
     // les clients ne sont accueillis qu'au premier tick, l'horloge fixée.
     let ecoute = TcpListener::bind(&args.listen)?;
     let reprise = monde.reprise.as_ref().map(|r| r.entete.tick);
-    let periode_instantanes =
-        u64::from(args.instantanes_periode) * 60 * u64::from(beta1_common::protocol::TICKS_PER_SECOND);
-    let mut app = app::app(monde, args.threads, true);
-    routes.confier(&mut app);
-    app::accelerer(&mut app, args.vitesse);
-    match args.meteo {
-        Some(f) => {
-            info!("météo : {}", f.display());
-            meteo::brancher(&mut app, f);
-        }
-        None => warn!("aucun fichier météo (--meteo ou METEO) : météo calme"),
-    }
-    if let Some(d) = &args.sauvegardes {
-        info!(
-            "instantanés : {} toutes les {} min, {} gardés",
-            d.display(),
-            args.instantanes_periode,
-            args.instantanes_gardes
-        );
-    }
-    app.add_plugins((
-        ReseauPlugin(shared.clone()),
-        EnregistrementPlugin,
-        sauvegarde::SauvegardePlugin {
-            dossier: args.sauvegardes.clone(),
-            periode: periode_instantanes,
-            gardes: args.instantanes_gardes as usize,
-        },
-        ArretPlugin(arret.clone()),
-    ));
-    app::verifier(&mut app)?;
+    let mut app = monter(&args, monde, routes, shared.clone(), arret.clone())?;
     // Le premier tick attend le réseau routier : les ticks qui tournaient pendant son
     // chargement calaient par moments (200 à 300 ms).
     let attente = app.world().resource::<routes::Chargement>().attendre();
@@ -259,6 +211,73 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         return Err("arrêt sur erreur (voir le journal)".into());
     }
     Ok(())
+}
+
+/// Ce que la partie partage avec les threads des clients.
+fn partager(args: &Args, monde: &app::Monde) -> Result<Shared, String> {
+    let mut shared = Shared::new(
+        monde.camera(),
+        monde.depart(),
+        monde.catalogue.octets().to_vec(),
+        monde.catalogue.affichage.octets().to_vec(),
+    );
+    shared.proxy = args.entete_ip.as_deref().map(|e| Proxy::new(e, args.preuve_proxy.as_deref())).transpose()?;
+    if shared.proxy.is_some() && args.preuve_proxy.is_none() {
+        warn!("--entete-ip sans preuve du proxy (LBDF_PREUVE_PROXY) : l'adresse d'un joueur est crue de tout pair");
+    }
+    shared.joueurs_max = args.joueurs_max as usize;
+    reseau::budgets::fixer(args.debit_client);
+    match args.joueurs_max {
+        0 => info!("joueurs : sans limite ; débit visé par client : {} ko/s", args.debit_client / 1000),
+        n => info!("joueurs : {n} au plus ; débit visé par client : {} ko/s", args.debit_client / 1000),
+    }
+    shared.fixer_vitesse(args.vitesse);
+    shared.fixer_scenario(&args.scenario);
+    Ok(shared)
+}
+
+/// La partie telle qu'elle se joue : la simulation, sa météo, son réseau, ses instantanés, l'enregistrement de ses ordres et
+/// son arrêt ; refusée si deux de leurs systèmes n'ont pas d'ordre entre eux. `--check` la monte donc en entier, sans la
+/// jouer.
+fn monter(
+    args: &Args,
+    monde: app::Monde,
+    routes: routes::Chargement,
+    shared: Arc<Shared>,
+    arret: Arret,
+) -> Result<bevy::app::App, String> {
+    let mut app = app::app(monde, args.threads, true);
+    routes.confier(&mut app);
+    app::accelerer(&mut app, args.vitesse);
+    match &args.meteo {
+        Some(f) => {
+            info!("météo : {}", f.display());
+            meteo::brancher(&mut app, f.clone());
+        }
+        None if args.check => drop(meteo::alimenter(&mut app)),
+        None => warn!("aucun fichier météo (--meteo ou METEO) : météo calme"),
+    }
+    if let Some(d) = &args.sauvegardes {
+        info!(
+            "instantanés : {} toutes les {} min, {} gardés",
+            d.display(),
+            args.instantanes_periode,
+            args.instantanes_gardes
+        );
+    }
+    app.add_plugins((
+        ReseauPlugin(shared),
+        EnregistrementPlugin,
+        sauvegarde::SauvegardePlugin {
+            // Rien ne s'y écrit au contrôle : aucun tick ne se joue.
+            dossier: args.sauvegardes.clone().or_else(|| args.check.then(std::env::temp_dir)),
+            periode: u64::from(args.instantanes_periode) * 60 * u64::from(beta1_common::protocol::TICKS_PER_SECOND),
+            gardes: args.instantanes_gardes as usize,
+        },
+        ArretPlugin(arret),
+    ));
+    app::verifier(&mut app)?;
+    Ok(app)
 }
 
 /// Reprise du plus récent instantané de ce monde, s'il y en a un (A-13), ou de celui du banc d'essai.

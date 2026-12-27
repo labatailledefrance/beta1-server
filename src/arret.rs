@@ -14,6 +14,7 @@ use bevy::prelude::*;
 
 use crate::app::Tick;
 use crate::determinisme::Hachage;
+use crate::enregistrement::Reperes;
 use crate::sauvegarde::{self, Instantanes};
 
 const DEMARRAGE: u8 = 0;
@@ -59,9 +60,15 @@ pub struct ArretPlugin(pub Arret);
 
 impl Plugin for ArretPlugin {
     fn build(&self, app: &mut App) {
+        // Le dernier instantané calcule le hash d'état : l'enregistrement en fait son dernier repère (A-12).
         app.insert_resource(self.0.clone()).add_systems(
             FixedPostUpdate,
-            arreter.after(Hachage).after(Instantanes).before(signal_message_update_system).run_if(demande),
+            arreter
+                .after(Hachage)
+                .after(Instantanes)
+                .before(Reperes)
+                .before(signal_message_update_system)
+                .run_if(demande),
         );
     }
 }

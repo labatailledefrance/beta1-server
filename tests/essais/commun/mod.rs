@@ -79,6 +79,12 @@ pub fn avec_objets(nom: &str, scenario: &str, objets: &[(&str, &str)]) -> Catalo
 /// De même, ou ce que le chargement refuse.
 pub fn essayer_objets(nom: &str, scenario: &str, objets: &[(&str, &str)]) -> Result<Catalogue, Erreurs> {
     let d = dossier();
+    ecrire_mods(&d, nom, scenario, objets);
+    catalogue::charger(&d, &["base".to_owned(), nom.to_owned()])
+}
+
+/// Écrit ces deux mods dans le dossier `d`.
+pub fn ecrire_mods(d: &Path, nom: &str, scenario: &str, objets: &[(&str, &str)]) {
     std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base"), d.join("base")).unwrap();
     let essai = d.join(nom);
     std::fs::create_dir_all(essai.join("scenarios")).unwrap();
@@ -90,7 +96,6 @@ pub fn essayer_objets(nom: &str, scenario: &str, objets: &[(&str, &str)]) -> Res
         std::fs::create_dir_all(f.parent().unwrap()).unwrap();
         std::fs::write(f, toml).unwrap();
     }
-    catalogue::charger(&d, &["base".to_owned(), nom.to_owned()])
 }
 
 /// Ces groupes d'un scénario d'essai (TOML) : x et y en Lambert-93, membres, chacun à sa place exacte.
@@ -548,9 +553,9 @@ pub fn ecrire_fragments(racine: &Path, tiles: &[(TileId, &[(u32, u32)])]) {
     std::fs::write(racine.join("fragments.bin"), f.encode(|x| compress_to_vec(x, CompressionLevel::Fastest))).unwrap();
 }
 
-/// Dossier de la publication d'essai de Brest, que livre la chaîne de données : vingt-cinq vraies tiles, leur graphe
-/// routier, leurs lieux et leurs index. Sans elle l'essai se saute ; il échoue là où elle est promise, en CI
-/// (`LBDF_DONNEES_D_ESSAI`).
+/// Dossier de la publication d'essai de Brest, que livre la chaîne de données : les vraies tiles de Brest et de là où la
+/// partie commence (Ouessant, la mer d'Iroise, Roscanvel), leur graphe routier, leurs lieux et leurs index. Sans elle l'essai
+/// se saute ; il échoue là où elle est promise, en CI (`LBDF_DONNEES_D_ESSAI`).
 pub fn essai_de_brest() -> Option<PathBuf> {
     let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/generated/essai-ci/publication");
     if d.join("COMPLET").is_file() {
