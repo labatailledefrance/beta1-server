@@ -1,5 +1,5 @@
 //! Aéronefs : poser au départ, vol, poser sur une case libre, embarquement,
-//! débarquement, plein au dépôt, panne sèche, patrouille, points de passage, déterminisme.
+//! débarquement, plein au dépôt, panne sèche, destruction (G-05), patrouille, points de passage, déterminisme.
 
 mod commun;
 
@@ -9,8 +9,9 @@ use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, Parcours, PhaseVol};
+use beta1_server::aeronefs::epaves::Epaves;
 use beta1_server::aeronefs::passages::Passages;
-use beta1_server::aeronefs::{Aeronef, OrdreVol, Reservoir, Soute, Vol};
+use beta1_server::aeronefs::{Aeronef, Cellule, OrdreVol, Reservoir, Soute, Vol};
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::commandement::parcours::Suites;
@@ -259,6 +260,46 @@ fn panne_seche_en_mer_perdu_avec_ses_passagers() {
     jusqu_a(&mut a, 2000, |a| aeronef(a).is_none());
     assert_eq!(a_bord(&mut a), 0);
     assert!(au_sol(&mut a).is_empty());
+}
+
+/// Toute sa barre de vie perdue.
+fn detruire(a: &mut App) {
+    let mut q = a.world_mut().query::<&mut Cellule>();
+    assert!(q.single_mut(a.world_mut()).unwrap().0.entamer(u8::MAX));
+}
+
+fn epaves(a: &App) -> Vec<(u32, Pos)> {
+    a.world().resource::<Epaves>().0.iter().map(|e| (e.numero, e.pos)).collect()
+}
+
+/// Détruit au sol, ceux qu'il porte en descendent, puis il n'est plus qu'une épave (G-05).
+#[test]
+fn detruit_au_sol_il_se_vide_et_laisse_une_epave() {
+    let mut a = monde(1.0, 2);
+    ordonner(&mut a, (0..8).collect(), Consigne::Embarquer { vehicule: NH90 });
+    jusqu_a(&mut a, 4000, |a| a_bord(a) == 8);
+    let pos = aeronef(&mut a).unwrap().1.pos;
+    detruire(&mut a);
+    // Il ne repart plus, quoi qu'on lui dise.
+    ordonner(&mut a, vec![NH90], Consigne::Rejoindre { but: Pos { tile: EST, local: [0.0, 100.0] } });
+    jusqu_a(&mut a, 2000, |a| aeronef(a).is_none());
+    app::avancer_de(&mut a, 2);
+    assert_eq!((a_bord(&mut a), au_sol(&mut a).len()), (0, 8));
+    assert_eq!(epaves(&a), [(NH90, pos)]);
+}
+
+/// Détruit en vol, il s'écrase avec eux : une épave à terre, rien en mer (G-05).
+#[test]
+fn detruit_en_vol_il_s_ecrase() {
+    let terre = Pos { tile: EST, local: [0.0, 100.0] };
+    let mer = Pos { tile: TileId { ix: 146, iy: 6835 }, local: [0.0, 0.0] };
+    for (ou, reste) in [(terre, 1), (mer, 0)] {
+        let mut a = en_panne_au_dessus(ou);
+        detruire(&mut a);
+        jusqu_a(&mut a, 2000, |a| aeronef(a).is_none());
+        app::avancer_de(&mut a, 2);
+        assert_eq!((a_bord(&mut a), au_sol(&mut a).len(), epaves(&a).len()), (0, 0, reste));
+    }
 }
 
 #[test]

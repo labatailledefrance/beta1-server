@@ -54,6 +54,8 @@
 //!
 //! **Entretien dû** (bases aériennes) : un aéronef à bout de potentiel, jusqu'à son entretien.
 //!
+//! **Aéronef avarié** (G-05) : tant qu'il l'est ; [`NOUVELLE`] pour celui dont il ne reste qu'une épave.
+//!
 //! **Équipage éjecté** (D-04) : l'équipage d'un avion perdu descend en parachute, là où il touchera le sol.
 //!
 //! **Fin de traversée** (G-01) : un navire est au large du territoire où il allait ; [`NOUVELLE`].
@@ -78,7 +80,7 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{AlerteVue, C_BLOQUE, Demande, EtatVote, GenreAlerte, MAX_ALERTES};
 
 use crate::aeronefs::avion::Avion;
-use crate::aeronefs::{Aeronef, Vol, entretien, plafond};
+use crate::aeronefs::{Aeronef, Touches, Vol, entretien, plafond};
 use crate::app::{Phase, Tick, ticks_de};
 use crate::catalogue::Catalogue;
 use crate::colonisation::Menaces;
@@ -315,8 +317,8 @@ fn ranger(toutes: &mut Vec<AlerteVue>) {
 /// Un avion et ce qu'il fait de la piste.
 type PisteTenue = (&'static Aeronef, &'static Vol, &'static Avion);
 
-/// Les avions, ce qui descend sous voile, et les aéronefs à entretenir.
-type EnLAir<'w, 's> = (Query<'w, 's, PisteTenue>, Res<'w, PlateformesEnVol>, entretien::Dus<'w, 's>);
+/// Les avions, ce qui descend sous voile, et les aéronefs à entretenir ou à réparer.
+type EnLAir<'w, 's> = (Query<'w, 's, PisteTenue>, Res<'w, PlateformesEnVol>, (entretien::Dus<'w, 's>, Touches<'w, 's>));
 
 /// Les navires et les trains à quai, et les navires qui n'ont plus de place pour ceux qui attendent à la grève.
 type AQuai<'w> = (Res<'w, Quais>, Res<'w, Combles>);
@@ -344,7 +346,7 @@ fn relever(
         Depots,
         EnFeu,
     ),
-    ((avions, sous_voile, a_entretenir), ordres, arrives, a_court, quais, trains): (
+    ((avions, sous_voile, (a_entretenir, touches)), ordres, arrives, a_court, quais, trains): (
         EnLAir,
         Query<&Ordre>,
         Arrives,
@@ -378,6 +380,7 @@ fn relever(
     faits.extend(a_court.alertes());
     faits.extend(sous_voile.equipages().map(|(n, p)| (n, GenreAlerte::EquipageEjecte, p)));
     faits.extend(a_entretenir.alertes());
+    faits.extend(touches.alertes(tick.0, NOUVELLE));
     faits.extend(trains.alertes());
     faits.extend(arrives.recents(tick.0, NOUVELLE).map(|(n, p)| (n, GenreAlerte::FinDeTraversee, p)));
     faits.extend(quais.1.0.iter().map(|(n, p)| (*n, GenreAlerte::NavirePlein, *p)));

@@ -100,6 +100,13 @@ impl Explosion {
         (self.loi.fluence(self.loi.oblique(d), visibilite) / CAL_CM2, self.loi.surpression(d) / PSI)
     }
 
+    /// Surpression de crête (psi) à la hauteur `h` (m) au-dessus de `p` : celle que reçoit le sol à la même distance d'elle.
+    pub fn surpression_en_l_air(&self, p: Pos, h: f32) -> f32 {
+        let (d, dh) = (self.pos.distance(p), h - self.loi.hauteur);
+        let au_sol = (d * d + dh * dh - self.loi.hauteur * self.loi.hauteur).max(0.0).sqrt();
+        self.loi.surpression(au_sol) / PSI
+    }
+
     /// Distance au sol (m) jusqu'où sa surpression atteint encore `psi`.
     pub fn portee(&self, psi: f32) -> f32 {
         self.loi.portee_surpression(psi * PSI)

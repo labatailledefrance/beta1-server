@@ -60,3 +60,12 @@ nombre = 6
 intervalle = 10.0
 cout = { "lubrifiants-et-liquides-techniques" = 25.0, "pieces-detachees" = 150.0 }
 duree = 120.0
+
+# Surpressions (psi) qui l'avarient puis le détruisent : ordres de grandeur de Glasstone et Dolan (1977, chapitre V,
+# aéronefs au sol), à vérifier ; coût et durée (min) de la réparation entière : hypothèses, à régler en tests de jeu (D-06).
+[aeronef.cellule]
+seuils = [2.0, 4.0]
+
+[aeronef.cellule.reparation]
+cout = { "lubrifiants-et-liquides-techniques" = 200.0, "pieces-detachees" = 1200.0 }
+duree = 720.0

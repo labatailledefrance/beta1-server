@@ -8,7 +8,8 @@
 //!   A-11 ; éclairé par un projecteur, il se voit comme de jour), dans son cône en errance (tout autour en chasse, ou s'il le sent de
 //!   près), si le bâti ne coupe pas la ligne de vue. Il le chasse : but = position
 //!   vue, mémoire de
-//!   la proie.
+//!   la proie. Il cherche les plus proches dans un arbre k-d (`regard`) ; loin de tous, il
+//!   ne regarde pas ([`super::veille`]).
 //! - **Relais** : un chasseur à l'alerte fraîche la passe à ses voisins
 //!   proches, qui chassent le même but. Comme une rumeur de proche en proche :
 //!   la foule converge sans que chacun ait vu la proie. D'une tile à l'autre aussi :
@@ -41,6 +42,8 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::tile::sections::GRID;
 use beta1_common::vue::Conditions;
 
+use super::regard::{Cone, Humains, Regard};
+use super::veille::Eveil;
 use super::{Etat, ProchainZombie, Zombie, Zombies};
 use crate::app::Tick;
 use crate::catalogue::{Catalogue, IdZombie};
@@ -228,6 +231,7 @@ pub fn percevoir(
 ) {
     let h = humains(&unites, &lumieres);
     if h.is_empty() && bruits.0.is_empty() && colonies.est_vide() {
+        tiles.iter_mut().for_each(|(_, mut z)| z.eveil = Eveil::default());
         return;
     }
     let g = grille(&actives, &tiles);
@@ -259,12 +263,16 @@ pub fn percevoir(
                 (v[0].abs() < r && v[1].abs() < r).then_some((x, v))
             })
             .collect();
-        if proches.is_empty() && sons.is_empty() {
+        // Loin de tous, veille profonde : selon la vue de jour et par temps clair, celle qui porte le plus loin (A-11).
+        let bati = tile.terrain.part_bati;
+        let vue_de_base = catalogue.zombies().iter().map(|x| x.vue_en(bati)).fold(0.0f32, f32::max);
+        z.eveil = Eveil::autour(proches.iter().map(|x| x.1), vue_de_base);
+        if z.eveil.nul() && sons.is_empty() {
             return;
         }
         // Portée de la vue de chaque type dans cette tile : sa part de bâti (A-01), la nuit, la météo (A-11) ; dans le
         // noir, puis sur qui est éclairé. Sous la fumée d'un incendie, chaque maille a les siennes (A-06).
-        let (bati, vue) = (tile.terrain.part_bati, ciel.conditions(tile.id));
+        let vue = ciel.conditions(tile.id);
         let portees = |c: Conditions| {
             [c, eclairees(c)].map(|c| -> Vec<f32> {
                 catalogue.zombies().iter().map(|x| c.distance(x.vue_en(bati), Some(x.vue_de_nuit))).collect()
@@ -272,7 +280,9 @@ pub fn percevoir(
         };
         let au_clair = portees(vue);
         let voile = voiles.tile(tile.id).map(|v| v.map(|fumee| portees(vue.enfumees(fumee))));
-        let mut candidats: Vec<(f32, Humain)> = Vec::new();
+        let arbre = Humains::new(proches.iter().map(|&((.., eclaire), v)| (v, eclaire)));
+        let mut candidats: Vec<(f32, u32)> = Vec::new();
+        let z = &mut *z;
         for zombie in z.liste.iter_mut() {
             let tz = &catalogue.zombies()[zombie.genre.0 as usize];
             let periode =
@@ -280,30 +290,22 @@ pub fn percevoir(
             if !(u64::from(zombie.id) + t).is_multiple_of(periode.max(1)) {
                 continue;
             }
-            let (dir_x, dir_y) = (zombie.cap.cos(), zombie.cap.sin());
-            let portees = voile.as_ref().map_or(&au_clair, |v| &v[maille(Pos { tile: tile.id, local: zombie.local })]);
-            candidats.clear();
-            for &(humain, v) in &proches {
-                let d = [v[0] - zombie.local[0], v[1] - zombie.local[1]];
-                let d2 = d[0] * d[0] + d[1] * d[1];
-                let vue = portees[usize::from(humain.3)][zombie.genre.0 as usize];
-                if d2 > vue * vue {
-                    continue;
-                }
-                let dist = d2.sqrt();
-                // Cône en errance, sauf s'il le sent de près.
-                if zombie.etat == Etat::Errance
-                    && dist > tz.rayon_odorat
-                    && d[0] * dir_x + d[1] * dir_y < tz.cos_demi_cone * dist
-                {
-                    continue;
-                }
-                candidats.push((dist, humain));
-            }
-            candidats.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.0.cmp(&b.1.0)));
             let moi = Pos { tile: tile.id, local: zombie.local };
-            let vue = |x: &&(f32, Humain)| voit(&g, moi, (x.1.1, x.1.2));
-            if let Some(&(_, (_, p, ..))) = candidats.iter().take(CANDIDATS).find(vue) {
+            candidats.clear();
+            if z.eveil.en(zombie.local) {
+                let portees = voile.as_ref().map_or(&au_clair, |v| &v[maille(moi)]);
+                // Cône en errance, sauf s'il le sent de près.
+                let cone = (zombie.etat == Etat::Errance).then(|| Cone {
+                    vers: [zombie.cap.cos(), zombie.cap.sin()],
+                    cos: tz.cos_demi_cone,
+                    odorat: tz.rayon_odorat,
+                });
+                let portees = [0, 1].map(|k: usize| portees[k][zombie.genre.0 as usize]);
+                arbre.plus_proches(&Regard { de: zombie.local, portees, cone }, CANDIDATS, &mut candidats);
+            }
+            // Le plus proche dont le bâti ne le sépare pas.
+            let mut vus = candidats.iter().map(|&(_, rang)| proches[rang as usize].0);
+            if let Some((_, p, ..)) = vus.find(|&(_, p, hauteur, _)| voit(&g, moi, (p, hauteur))) {
                 zombie.etat = Etat::Chasse;
                 zombie.but = p;
                 zombie.alerte = t;

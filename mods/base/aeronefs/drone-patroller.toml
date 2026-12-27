@@ -44,3 +44,12 @@ gabarit = "gros_porteur"
 intervalle = 20.0
 cout = { "lubrifiants-et-liquides-techniques" = 5.0, "pieces-detachees" = 30.0 }
 duree = 60.0
+
+# Surpressions (psi) qui l'avarient puis le détruisent : ordres de grandeur de Glasstone et Dolan (1977, chapitre V,
+# aéronefs au sol), à vérifier ; coût et durée (min) de la réparation entière : hypothèses, à régler en tests de jeu (D-06).
+[aeronef.cellule]
+seuils = [1.0, 2.0]
+
+[aeronef.cellule.reparation]
+cout = { "lubrifiants-et-liquides-techniques" = 30.0, "pieces-detachees" = 180.0 }
+duree = 240.0

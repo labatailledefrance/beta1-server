@@ -84,6 +84,7 @@ pub(super) struct Client {
     traversees: u64,
     cales: u64,
     installations: u64,
+    epaves: u64,
     /// Météo et prévisions.
     meteo: SuiviMeteo,
 }
@@ -127,6 +128,7 @@ impl Client {
             traversees: 0,
             cales: 0,
             installations: 0,
+            epaves: 0,
             meteo: SuiviMeteo::default(),
         }
     }
@@ -301,6 +303,10 @@ impl Client {
             let (tick, installations) = (inst.tick, inst.installations.1.clone());
             messages.push(Some(ServerMessage::Installations { tick, installations }));
             self.installations = inst.installations.0;
+        }
+        if self.epaves != inst.epaves.0 {
+            messages.push(Some(ServerMessage::Epaves { epaves: inst.epaves.1.clone() }));
+            self.epaves = inst.epaves.0;
         }
         messages.push(shared.controle().and_then(|e| self.controle.maj(&e, centre, inst.tick)));
         messages.extend(self.meteo.maj(inst.tick, centre, shared));

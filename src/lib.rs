@@ -83,6 +83,7 @@ pub mod rails;
 pub mod rampe;
 pub mod refugies;
 pub mod releve;
+pub mod rembarquement;
 pub mod reseau;
 pub mod ressenti;
 pub mod risque;

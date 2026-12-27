@@ -1,5 +1,6 @@
 //! Héliportage (G-06) : deux hélicoptères vident un PHA de sa compagnie à pied, par rotations ; un groupe qui a son
-//! véhicule à bord et un blessé y restent. Même hash à 1 et 8 threads, et après une reprise.
+//! véhicule à bord et un blessé y restent. Dans l'autre sens, l'un d'eux va prendre à terre deux groupes. Même hash à 1 et
+//! 8 threads, et après une reprise.
 
 mod commun;
 
@@ -31,25 +32,8 @@ const GROUPE: usize = 4;
 /// Formation de la compagnie : les groupes ad hoc sont numérotés d'abord.
 const FORMATION: u32 = 1;
 
-/// Un PHA à 700 m au sud de la tile, une compagnie à pied et un groupe motorisé à bord, deux NH90 sur son pont.
-fn catalogue() -> Catalogue {
-    commun::avec_scenario(
-        "essai-heliportage",
-        r#"[scenario]
-graine = 2030
-densite_zombies = 0.0
-type_zombie = "ordinaire"
-zones_peuplees = []
-tiles_actives = [{ zone = "LAMB93", x = [146, 146], y = [6836, 6837] }]
-
-[[scenario.navires]]
-zone = "LAMB93"
-x = 146500.0
-y = 6836300.0
-type = "pha-mistral"
-nom = "pha"
-aviation = { "f-34" = 50000.0 }
-
+/// Une compagnie à pied et un groupe motorisé à bord du PHA.
+const A_BORD: &str = r#"
 [[scenario.formations]]
 formation = "compagnie-infanterie"
 zone = "LAMB93"
@@ -64,8 +48,43 @@ y = 0.0
 rayon_degage = 0.0
 membres = ["chef-de-groupe", "fusilier", "fusilier", "vt4"]
 a_bord = "pha"
+"#;
 
-[[scenario.aeronefs]]
+/// Deux groupes à pied, à terre.
+const A_TERRE: &str = r#"
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146500.0
+y = 6837600.0
+rayon_degage = 0.0
+membres = ["chef-de-groupe", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier"]
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146560.0
+y = 6837600.0
+rayon_degage = 0.0
+membres = ["chef-de-groupe", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier", "fusilier"]
+"#;
+
+/// Un PHA à 700 m au sud de la tile, deux NH90 sur son pont, et ces `unites`.
+fn catalogue(unites: &str) -> Catalogue {
+    let debut = r#"[scenario]
+graine = 2030
+densite_zombies = 0.0
+type_zombie = "ordinaire"
+zones_peuplees = []
+tiles_actives = [{ zone = "LAMB93", x = [146, 146], y = [6836, 6837] }]
+
+[[scenario.navires]]
+zone = "LAMB93"
+x = 146500.0
+y = 6836300.0
+type = "pha-mistral"
+nom = "pha"
+aviation = { "f-34" = 50000.0 }
+"#;
+    let helicos = r#"[[scenario.aeronefs]]
 zone = "LAMB93"
 x = 146500.0
 y = 6836300.0
@@ -78,12 +97,12 @@ x = 146500.0
 y = 6836300.0
 type = "nh90-caiman-tth"
 pont = "pha"
-"#,
-    )
+"#;
+    commun::avec_scenario("essai-heliportage", &format!("{debut}{unites}\n{helicos}"))
 }
 
-fn monde(threads: usize) -> App {
-    let m = Monde::new(catalogue(), Some(commun::ouvrir(&[&[T]])), "officiel").unwrap();
+fn monde(unites: &str, threads: usize) -> App {
+    let m = Monde::new(catalogue(unites), Some(commun::ouvrir(&[&[T]])), "officiel").unwrap();
     let mut a = app::app(m, threads, false);
     app::avancer_de(&mut a, 40);
     a
@@ -141,7 +160,7 @@ fn lancer(a: &mut App) -> u32 {
 
 #[test]
 fn la_compagnie_a_terre_par_rotations() {
-    let mut a = monde(2);
+    let mut a = monde(A_BORD, 2);
     // Un blessé garde son lit.
     let mut q = a.world_mut().query::<(&Unite, &mut Sante)>();
     let (_, mut s) = q.iter_mut(a.world_mut()).find(|(u, _)| u.numero == 20).unwrap();
@@ -180,7 +199,7 @@ fn la_compagnie_a_terre_par_rotations() {
 
 #[test]
 fn un_autre_ordre_l_arrete() {
-    let mut a = monde(2);
+    let mut a = monde(A_BORD, 2);
     let pha = lancer(&mut a);
     let n: Vec<u32> = helicos(&mut a).iter().map(|h| h.0).collect();
     jusqu_a(&mut a, secondes(200), "en route", |a| helicos(a).iter().all(|h| h.3 > 0));
@@ -195,13 +214,13 @@ fn un_autre_ordre_l_arrete() {
 
 #[test]
 fn meme_hash_et_reprise() {
-    let mut a = monde(1);
-    let mut b = monde(8);
+    let mut a = monde(A_BORD, 1);
+    let mut b = monde(A_BORD, 8);
     lancer(&mut a);
     lancer(&mut b);
     commun::avancer_ensemble(&mut a, &mut b, secondes(100));
     // Repris en vol, passagers à bord.
-    let mut m = Monde::new(catalogue(), a.world().resource::<Donnees>().0.clone(), "officiel").unwrap();
+    let mut m = Monde::new(catalogue(A_BORD), a.world().resource::<Donnees>().0.clone(), "officiel").unwrap();
     m.reprise = Some(commun::instantane(&mut a));
     let mut c = app::app(m, 4, false);
     app::verifier(&mut c).unwrap();
@@ -210,4 +229,30 @@ fn meme_hash_et_reprise() {
     commun::avancer_ensemble(&mut a, &mut c, secondes(120));
     assert!(!a_terre(&mut a).is_empty());
     assert_ne!(a.world().resource::<StateHash>().0, 0);
+}
+
+/// L'ordre Rembarquer donné à deux groupes et à un hélicoptère : il va les prendre là où ils se rassemblent, sans engin de
+/// débarquement, et reste sur le pont quand plus personne n'attend.
+#[test]
+fn deux_groupes_rembarquent_par_les_airs() {
+    let (mut a, mut b) = (monde(A_TERRE, 1), monde(A_TERRE, 8));
+    let h = helicos(&mut a);
+    let (helico, pha) = (h[0].0, h[0].5.expect("posé sur le pont"));
+    let groupes: Vec<u32> = a_terre(&mut a).iter().map(|x| x.0).collect();
+    assert_eq!(groupes.len(), 16);
+    let zone = Pos { tile: T, local: [0.0, 60.0] };
+    for x in [&mut a, &mut b] {
+        let tous = groupes.iter().copied().chain([helico]).collect();
+        ordonner(x, tous, Consigne::Rembarquer { navire: pha, plage: zone });
+    }
+    app::avancer_de(&mut a, 2);
+    app::avancer_de(&mut b, 2);
+    assert_eq!(helicos(&mut a).iter().map(|h| h.4).collect::<Vec<_>>(), [true, false]);
+    commun::avancer_ensemble(&mut a, &mut b, secondes(90));
+    jusqu_a(&mut a, secondes(600), "un groupe à bord", |a| a_bord(a, helico) >= 8);
+    jusqu_a(&mut a, secondes(1500), "tous sur le navire", |a| a_bord(a, pha) == 16);
+    // Plus personne n'attend : l'ordre est fini, l'hélicoptère sur le pont.
+    jusqu_a(&mut a, secondes(90), "fini", |a| !helicos(a)[0].4);
+    let h = helicos(&mut a)[0];
+    assert_eq!((h.1.phase, h.2, h.3, h.5), (PhaseVol::Pose, OrdreVol::Tenir, 0, Some(pha)));
 }

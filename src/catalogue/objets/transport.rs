@@ -7,7 +7,8 @@ use beta1_common::catalogue as compile;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use super::{Aeronef, borne};
+use super::vehicules::ReparationVehicule;
+use super::{Aeronef, borne, verifier_seuils};
 
 /// Soute à véhicules (`[aeronef.soute]`) : posé, des véhicules y montent par la rampe, l'un derrière l'autre. Valeurs
 /// publiques approchées, à vérifier (D-06).
@@ -86,6 +87,17 @@ pub struct Entretien {
     /// Durée de l'entretien entier (min).
     #[schemars(range(min = 0.1, max = 10080.0))]
     pub duree: f64,
+}
+
+/// Cellule d'un aéronef : sa barre de vie. Ordres de grandeur de Glasstone et Dolan (1977, chapitre V : aéronefs au sol), à
+/// vérifier.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Cellule {
+    /// Surpressions de crête (psi) qui l'avarient, puis le détruisent, croissantes.
+    pub seuils: [f64; 2],
+    /// Sa réparation, dans une base ou sur un pont, d'une barre de vie vide à pleine.
+    pub reparation: ReparationVehicule,
 }
 
 /// Treuil d'un hélicoptère (`[aeronef.treuil]`) : là où il ne peut pas se poser, ou au-dessus d'un bâtiment, on y monte un
@@ -202,6 +214,8 @@ pub(super) fn verifier(a: &Aeronef, erreurs: &mut Vec<String>) {
             erreurs.push("entretien.cout : au moins une ressource".into());
         }
     }
+    verifier_seuils(a.cellule.seuils, 1000.0, "avarié", erreurs);
+    a.cellule.reparation.verifier("cellule.reparation", erreurs);
     if let Some(t) = &a.treuil {
         borne("treuil.hauteur", t.hauteur, 5.0, 100.0, erreurs);
         borne("treuil.montee", t.montee, 1.0, 600.0, erreurs);

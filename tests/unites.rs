@@ -674,6 +674,37 @@ fn en_ville_un_zombie_voit_moins_loin() {
     assert_eq!(etats, [Etat::Errance, Etat::Chasse]);
 }
 
+/// Loin de tout humain, un zombie ne fait qu'un pas par seconde ; dès qu'il en approche un, un par tick (A-01).
+#[test]
+fn un_humain_qui_approche_tire_un_zombie_de_sa_veille() {
+    let mut a = monde(2);
+    sans_zombies(&mut a);
+    desarmer(&mut a);
+    // Tourné vers l'est, il ne verra pas le groupe arriver dans son dos.
+    poser_zombie_en(&mut a, 1000, Pos { tile: EST, local: [300.0, 100.0] }, 0.0);
+    let pas = |a: &mut App| {
+        let mut avant = position_zombie(a, 1000);
+        let mut pas = Vec::new();
+        for _ in 0..20 {
+            app::avancer_de(a, 1);
+            let ici = position_zombie(a, 1000);
+            pas.push(avant.distance(ici));
+            avant = ici;
+        }
+        pas.retain(|d| *d > 0.0);
+        pas
+    };
+    let endormi = pas(&mut a);
+    assert_eq!(endormi.len(), 1, "{endormi:?}");
+    for (u, ..) in unites(&mut a) {
+        pousser(&mut a, u.numero, [1250.0, 0.0]);
+    }
+    let eveille = pas(&mut a);
+    assert_eq!(eveille.len(), 20, "{eveille:?}");
+    let marche: f32 = eveille.iter().sum();
+    assert!((marche - endormi[0]).abs() < 0.01, "aussi loin en une seconde : {marche} m, {} m", endormi[0]);
+}
+
 /// La nuit, ou dans le brouillard, un zombie ne voit plus que de près (A-11).
 #[test]
 fn la_nuit_et_le_brouillard_cachent_aux_zombies() {

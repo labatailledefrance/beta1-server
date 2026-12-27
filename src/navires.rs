@@ -50,7 +50,9 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{IdNavire, IdRessource, NavireInitial, TypeNavire};
 use beta1_common::geo::{Pos, TileId, cap_radians};
-use beta1_common::protocol::{Consigne, EtapeConvoi, EtapeNavette, NavetteVue, NavireVue, Obus, Patrouille, cap_octet};
+use beta1_common::protocol::{
+    Consigne, EtapeConvoi, EtapeNavette, NavetteVue, NavireVue, Obus, Patrouille, SensNavette, cap_octet,
+};
 use beta1_common::tile::codes::OCC_SEA;
 use beta1_common::tile::passage::altitude_case;
 
@@ -61,12 +63,14 @@ use crate::commandement::Organigramme;
 use crate::commandement::constitues::Appartenance;
 use crate::commandement::parcours::{Marche, Releve};
 use crate::etat::Inscrire;
+use crate::logistique::{Depots, DepotsPrets};
 use crate::meteo::{Ciel, Horloge, Meteo};
-use crate::navettes::retour;
+use crate::navettes::{reprise, retour};
 use crate::navigation::RouteMer;
 use crate::navigation::carte::{Nature, eau_de_fleuve};
 use crate::navigation::postes::{ECART_REJOINDRE, postes};
 use crate::quais::{Annonces, Arret, Arrimage, Debarquements, MiseATerre, Passages, Quais, TousATerre};
+use crate::rembarquement::AppelsDesEngins;
 use crate::tiles::greve::Greve;
 use crate::tiles::terrain::{Terrain, case};
 use crate::tiles::{ActiverTile, Donnees, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives, hauteur_maree};
@@ -156,12 +160,45 @@ pub struct Navette {
     pub navire: u32,
     /// Rembarquement : elle prend à terre et porte au navire.
     pub retour: bool,
+    /// Dépôt à terre dont elle rapporte les stocks, au lieu d'unités.
+    pub depot: Option<u32>,
     /// Point de débarquement.
     pub plage: Pos,
     /// Étape.
     pub etape: EtapeNavette,
     /// Tick où l'étape a commencé.
     pub depuis: u64,
+}
+
+impl Navette {
+    /// Celle que demande cette consigne, au départ : vers son navire. `None` : ce n'en est pas une, ou son dépôt n'est pas
+    /// à terre.
+    fn demandee(consigne: &Consigne, depots: &Depots, tick: u64) -> Option<Navette> {
+        let (navire, retour, depot, plage) = match *consigne {
+            Consigne::Transborder { navire, plage } => (navire, false, None, plage),
+            Consigne::Rembarquer { navire, plage } => (navire, true, None, plage),
+            Consigne::Reprendre { navire, depot } => {
+                let d = depots.ouverts().find(|d| d.numero == depot && d.navire.is_none())?;
+                (navire, true, Some(depot), d.pos)
+            }
+            _ => return None,
+        };
+        Some(Navette { navire, retour, depot, plage, etape: EtapeNavette::VersNavire, depuis: tick })
+    }
+
+    /// Elle prend des unités à terre, pas des stocks.
+    pub fn rembarque(&self) -> bool {
+        self.retour && self.depot.is_none()
+    }
+
+    /// Ce qu'elle fait, tel que le client le voit.
+    fn sens(&self) -> SensNavette {
+        match (self.retour, self.depot) {
+            (false, _) => SensNavette::Debarque,
+            (true, None) => SensNavette::Rembarque,
+            (true, Some(_)) => SensNavette::Reprend,
+        }
+    }
 }
 
 /// Navire à flot ou échoué : position et marche, mises à jour ensemble.
@@ -246,7 +283,7 @@ pub struct Appareiller {
 crate::etat::format::sauver_struct!(Navire { numero, genre, rang });
 crate::etat::format::sauver_struct!(Cale { stocks });
 crate::etat::format::sauver_struct!(Appareiller { navire, but });
-crate::etat::format::sauver_struct!(Navette { navire, retour, plage, etape, depuis });
+crate::etat::format::sauver_struct!(Navette { navire, retour, depot, plage, etape, depuis });
 crate::etat::format::sauver_struct!(Nage { pos, cap, vitesse, echoue, circuit, avance });
 crate::etat::format::sauver_newtype!(Embarquee, NaviresEnAttente, NumerosNavires);
 
@@ -365,6 +402,7 @@ impl Plugin for NaviresPlugin {
                 FixedUpdate,
                 retour::mener
                     .in_set(Phase::Entrees)
+                    .in_set(AppelsDesEngins)
                     .after(Reflexes)
                     .before(ReceptionOrdres)
                     .before(crate::meteo::Ingestion),
@@ -376,6 +414,15 @@ impl Plugin for NaviresPlugin {
                     .in_set(Debarquements)
                     .after(Passages),
             );
+        app.add_systems(
+            FixedUpdate,
+            reprise::puiser
+                .in_set(Phase::Logistique)
+                .after(Debarquements)
+                .after(DepotsPrets)
+                .after(crate::production::DemandesDesSites)
+                .before(fret::charger),
+        );
         traversee::brancher(app);
         fret::brancher(app);
         soutes::brancher(app);
@@ -534,7 +581,7 @@ type Commandable =
 /// tel quel, sa route l'arrêtant au plus près.
 fn appliquer_ordres(
     (tick, catalogue, carte): (Res<Tick>, Res<Catalogue>, Res<crate::navigation::Carte>),
-    (quais, a_bord): (Res<Quais>, Query<&ABord>),
+    (quais, a_bord, depots): (Res<Quais>, Query<&ABord>, Depots),
     mut lus: MessageReader<OrdreJoueur>,
     mut navires: Query<Commandable>,
 ) {
@@ -582,9 +629,8 @@ fn appliquer_ordres(
                     };
                     ordre
                 }
-                Consigne::Transborder { navire, plage } | Consigne::Rembarquer { navire, plage } => {
-                    let retour = matches!(o.consigne, Consigne::Rembarquer { .. });
-                    let vers = Navette { navire, retour, plage, etape: EtapeNavette::VersNavire, depuis: tick.0 };
+                Consigne::Transborder { .. } | Consigne::Rembarquer { .. } | Consigne::Reprendre { .. } => {
+                    let Some(vers) = Navette::demandee(&o.consigne, &depots, tick.0) else { continue };
                     let charge = |n: u32| a_bord.iter().any(|b| b.vehicule == n);
                     let Some(ordre) = navette(&catalogue, &mut liste, k, vers, charge) else { continue };
                     ordre
@@ -618,6 +664,11 @@ fn navette(
         false => OrdreNavire::Navette(vers),
     };
     let embarcation = catalogue.navire(n.genre).is_some_and(|t| t.embarcation);
+    // Un navire sans cales ne reprend pas de stocks.
+    let cales = |x: &Commande| catalogue.navire(x.0.genre).is_some_and(|t| t.charge > 0.0);
+    if !liste.iter().any(|x| x.0.numero == vers.navire && (vers.depot.is_none() || cales(x))) {
+        return None;
+    }
     if n.numero == vers.navire {
         if embarcation {
             return None;
@@ -629,12 +680,12 @@ fn navette(
         }
         return au_radier.then_some(OrdreNavire::Debarquer);
     }
-    if !embarcation || liste.iter().all(|x| x.0.numero != vers.navire) {
+    if !embarcation {
         return None;
     }
     Some(match *liste[k].1 {
         // Le même navire, une autre grève : elle continue ce qu'elle faisait.
-        OrdreNavire::Navette(x) if (x.navire, x.retour) == (vers.navire, vers.retour) => {
+        OrdreNavire::Navette(x) if (x.navire, x.retour, x.depot) == (vers.navire, vers.retour, vers.depot) => {
             OrdreNavire::Navette(Navette { plage: vers.plage, ..x })
         }
         _ => depart(n.numero),
@@ -1064,7 +1115,7 @@ pub fn navire_vu(
     NavireVue {
         colons: a_bord.colons,
         convoi: a_bord.convoi,
-        perte: coque.perte,
+        perte: coque.0.perte(),
         numero: n.numero,
         genre: n.genre.0,
         pos: nage.pos,
@@ -1084,7 +1135,7 @@ pub fn navire_vu(
         tonnes: cale.tonnes(catalogue),
         rang: n.rang,
         navette: match *o {
-            OrdreNavire::Navette(x) => Some(NavetteVue { navire: x.navire, etape: x.etape, retour: x.retour }),
+            OrdreNavire::Navette(x) => Some(NavetteVue { navire: x.navire, etape: x.etape, sens: x.sens() }),
             _ => None,
         },
     }

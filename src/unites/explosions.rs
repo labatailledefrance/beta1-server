@@ -2,8 +2,8 @@
 //! arme nucléaire, par la même loi.
 //!
 //! - **Souffle** : un humain est tué, blessé gravement ou légèrement selon la surpression de crête
-//!   reçue, contre les seuils des règles de santé. Un véhicule terrestre ou un train ne protège pas ses
-//!   occupants : ils sont là où il est, sauf en tunnel ; à bord d'un aéronef ou d'un navire, ils sont épargnés.
+//!   reçue, contre les seuils des règles de santé. Un véhicule terrestre, un train ou un aéronef posé ne protège pas
+//!   ses occupants : ils sont là où il est, sauf en tunnel ; à bord d'un navire ou en vol, ils sont épargnés.
 //! - **Éclats** d'une bombe ou d'un obus : dans leur rayon au catalogue, un humain à découvert (ni
 //!   dans un bâtiment, ni à bord) est blessé, de moins en moins loin du point d'impact, gravement
 //!   près de lui.
@@ -15,10 +15,11 @@ use std::collections::BTreeMap;
 use bevy::prelude::*;
 
 use beta1_common::geo::Pos;
-use beta1_common::protocol::Assise;
+use beta1_common::protocol::{Assise, PhaseVol};
 use beta1_common::rng::{hash3, uniform};
 
 use super::{ABord, Dedans, Mobile, Unite};
+use crate::aeronefs::{Aeronef, Vol};
 use crate::catalogue::Catalogue;
 use crate::explosions::{Eclair, Explosion, Seuils, seuils_victimes};
 use crate::trains::{Roulage, Train};
@@ -71,11 +72,17 @@ fn effet(x: &Explosion, eclats: f32, s: &Seuils, numero: u32, pos: Pos, dedans: 
 /// Une unité : où elle est, à découvert, dans un bâtiment ou à bord.
 type Atteint = (&'static Unite, Option<&'static Mobile>, Option<&'static Dedans>, Option<&'static ABord>);
 
-/// Où est ce qui porte des humains sans les protéger : les trains hors des tunnels, les véhicules au sol ou à leur
-/// bord.
-fn porteurs(catalogue: &Catalogue, unites: &Query<Atteint>, trains: &Query<(&Train, &Roulage)>) -> BTreeMap<u32, Pos> {
+/// Les trains et les aéronefs, qui portent des humains.
+type Contenants<'w, 's> =
+    (Query<'w, 's, (&'static Train, &'static Roulage)>, Query<'w, 's, (&'static Aeronef, &'static Vol)>);
+
+/// Où est ce qui porte des humains sans les protéger : les trains hors des tunnels, les aéronefs posés, les véhicules au
+/// sol ou à leur bord.
+fn porteurs(catalogue: &Catalogue, unites: &Query<Atteint>, (trains, aeronefs): &Contenants) -> BTreeMap<u32, Pos> {
     let exposes = trains.iter().filter(|(_, r)| r.assise != Assise::Tunnel);
     let mut porteurs: BTreeMap<u32, Pos> = exposes.map(|(n, r)| (n.numero, r.milieu)).collect();
+    let poses = aeronefs.iter().filter(|(_, v)| v.phase == PhaseVol::Pose);
+    porteurs.extend(poses.map(|(a, v)| (a.numero, v.pos)));
     let vehicules = unites.iter().filter(|(u, ..)| catalogue.est_vehicule(u.genre));
     let places = vehicules.filter_map(|(u, m, _, abord)| {
         let pos = m.map(|m| m.pos).or_else(|| porteurs.get(&abord?.vehicule).copied())?;
@@ -92,7 +99,7 @@ pub(super) fn victimes(
     catalogue: Res<Catalogue>,
     mut eclairs: MessageReader<Eclair>,
     unites: Query<Atteint>,
-    trains: Query<(&Train, &Roulage)>,
+    contenants: Contenants,
     mut deces: MessageWriter<crate::sante::Deces>,
     mut blesses: MessageWriter<crate::sante::Blesse>,
 ) {
@@ -103,7 +110,7 @@ pub(super) fn victimes(
     let Some(s) = seuils_victimes(&catalogue) else { return };
     let mut liste: Vec<_> = unites.iter().filter(|(u, ..)| !catalogue.est_vehicule(u.genre)).collect();
     liste.sort_unstable_by_key(|(u, ..)| u.numero);
-    let porteurs = porteurs(&catalogue, &unites, &trains);
+    let porteurs = porteurs(&catalogue, &unites, &contenants);
     let mut touches: BTreeMap<u32, u8> = BTreeMap::new();
     for x in &explosions {
         let eclats = x.charge.eclats.map_or(0.0, |e| e.rayon);

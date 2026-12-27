@@ -31,10 +31,11 @@ use super::{
 };
 use crate::aeronefs::avion::Avion;
 use crate::aeronefs::entretien::Potentiel;
+use crate::aeronefs::epaves::Epaves;
 use crate::aeronefs::heliportage::Heliportage;
 use crate::aeronefs::navette::NavetteLargage;
 use crate::aeronefs::pont::{SurPont, en_haute_mer};
-use crate::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
+use crate::aeronefs::{Aeronef, Cellule, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
 use crate::alertes::Alertes;
 use crate::app::{Phase, Tick, secondes};
 use crate::arbres::Abattis;
@@ -69,6 +70,7 @@ use crate::trains::{Roulage, Train, VueTrain, train_vu};
 use crate::unites::{ABord, Dedans, Feu, Mobile, TirEffectue, Unite};
 use crate::vehicules::Passagers;
 use crate::zombies::batiments::ZombiesDedans;
+use crate::zombies::veille::Rythme;
 use crate::zombies::{Stocks, Zombies};
 
 mod unites;
@@ -322,7 +324,7 @@ type VueAeronef = (
         &'static SurPont,
         (&'static MissionFret, &'static NavetteLargage, &'static Heliportage),
         Option<&'static Feu>,
-        &'static Potentiel,
+        (&'static Potentiel, &'static Cellule),
     ),
 );
 
@@ -426,13 +428,13 @@ fn voir_cales(
 /// Un aéronef tel que le client le voit.
 fn aeronef_vu(
     catalogue: &Catalogue,
-    (a, v, r, s, o, e, avion, (pont, (mission, navette, heliportage), feu, potentiel)): <VueAeronef as bevy::ecs::query::QueryData>::Item<'_, '_>,
+    (a, v, r, s, o, e, avion, (pont, (mission, navette, heliportage), feu, (potentiel, cellule))): <VueAeronef as bevy::ecs::query::QueryData>::Item<'_, '_>,
 ) -> AeronefVue {
     let plein = catalogue.aeronef(a.genre).map_or(1.0, |t| t.reservoir);
     let munitions = feu.zip(catalogue.aeronef(a.genre)).and_then(|(f, t)| f.jauge(&t.armes)).unwrap_or(0);
     let fret = match (&navette.0, heliportage.0, mission.0) {
         (Some(r), ..) => Some(FretVue { etape: r.vue(), tournee: Tournee::Largage }),
-        (None, Some(r), _) => Some(FretVue { etape: r.vue(), tournee: Tournee::Heliportage }),
+        (None, Some(r), _) => Some(r.vue()),
         (None, None, Some(m)) => Some(FretVue {
             etape: match m.etape {
                 crate::unites::Etape::VersA => EtapeFret::VersDepot,
@@ -484,6 +486,7 @@ fn aeronef_vu(
         munitions,
         fret,
         potentiel: potentiel.octet(catalogue.aeronef(a.genre).and_then(|t| t.entretien.as_ref())),
+        perte: cellule.0.perte(),
         charge: catalogue.aeronef(a.genre).and_then(|t| crate::aeronefs::treuil::charge(t, s)).map(|g| g.0),
     }
 }
@@ -623,6 +626,8 @@ struct Versions {
     energie: Arc<(u64, EnergieVue)>,
     /// Production, à sa version.
     production: Arc<(u64, Vec<beta1_common::protocol::ProductionVue>)>,
+    /// Épaves des aéronefs, au tick où elles ont changé ; 0 tant qu'il n'y en a pas eu.
+    epaves: Arc<(u64, Vec<beta1_common::protocol::EpaveVue>)>,
     /// Feu des tiles où il est passé, à portée d'une vue.
     feux: Feux,
     /// Corps des tiles qui en ont eu.
@@ -656,7 +661,8 @@ fn degats_vus(degats: &Degats, gravats: &Gravats, abattis: &Abattis) -> ParTile<
 fn broadcast_state(
     (tick, cadence): (Res<Tick>, Res<crate::app::Cadence>),
     shared: Res<SharedRes>,
-    (donnees, stocks, actives, zombies): (Res<Donnees>, Res<Stocks>, Res<TilesActives>, Query<&Zombies>),
+    (catalogue, donnees): (Res<Catalogue>, Res<Donnees>),
+    (stocks, actives, zombies): (Res<Stocks>, Res<TilesActives>, Query<&Zombies>),
     (mut unites, (mut flotte, trains, traversees, cales), bord, (logistique, mut depots), mut armes, mut evenements): (
         ResMut<VueUnites>,
         (ResMut<VueFlotte>, Res<VueTrains>, Res<VueTraversees>, Res<VueCales>),
@@ -671,8 +677,8 @@ fn broadcast_state(
         (Res<OrganigrammeVu>, Res<Suites>),
         (Res<crate::actions::ActionsEnCours>, Res<crate::transports::Transports>),
     ),
-    (nucleaires, (degats, gravats, abattis), votes, dissuasion, votants): (
-        Res<crate::explosions::Nucleaires>,
+    ((nucleaires, epaves), (degats, gravats, abattis), votes, dissuasion, votants): (
+        (Res<crate::explosions::Nucleaires>, Res<Epaves>),
         (Res<Degats>, Res<Gravats>, Res<Abattis>),
         Res<crate::dissuasion::Votes>,
         Res<crate::dissuasion::Dissuasion>,
@@ -700,6 +706,9 @@ fn broadcast_state(
     if v.poches.0 != poches.version {
         v.poches = Arc::new((poches.version, poches.vue()));
     }
+    if epaves.is_changed() && !(epaves.0.is_empty() && v.epaves.1.is_empty()) {
+        v.epaves = Arc::new((tick.0.max(1), epaves.vues()));
+    }
     let tenue = &courant.tenue;
     if v.garnisons.0 != tenue.version() {
         v.garnisons = Arc::new((tenue.version(), tenue.vue()));
@@ -717,7 +726,7 @@ fn broadcast_state(
     let (u, f, a, e) = (&mut *unites, &mut *flotte, &mut *armes, &mut *evenements);
     let mut inst = Instantane {
         tick: tick.0,
-        tiles: zombies_vus(&actives, &zombies),
+        tiles: zombies_vus(&actives, &zombies, (&catalogue, tick.0)),
         densites: None,
         ecarts: None,
         unites: u.unites().clone(),
@@ -754,6 +763,7 @@ fn broadcast_state(
         traversees: traversees.vues.clone(),
         cales: cales.0.clone(),
         installations: installations.0.clone(),
+        epaves: v.epaves.clone(),
         degats: v.degats.1.clone(),
         coupures: coupures.0.clone(),
         habitants: None,
@@ -774,14 +784,19 @@ fn broadcast_state(
     shared.0.broadcast_etat(etat.encode(), Arc::new(inst));
 }
 
-/// Zombies de chaque tile active.
-fn zombies_vus(actives: &TilesActives, zombies: &Query<&Zombies>) -> BTreeMap<TileId, Vec<ZombieInst>> {
+/// Zombies de chaque tile active, là où un observateur les voit au tick `tick` : en veille profonde, en chemin (A-01).
+fn zombies_vus(
+    actives: &TilesActives,
+    zombies: &Query<&Zombies>,
+    (catalogue, tick): (&Catalogue, u64),
+) -> BTreeMap<TileId, Vec<ZombieInst>> {
+    let rythmes = Rythme::tous(catalogue.zombies());
     let mut tiles = BTreeMap::new();
     for (t, &e) in &actives.0 {
-        if let Ok(z) = zombies.get(e) {
-            let liste = z.liste.iter().map(|z| ZombieInst {
+        if let Ok(tile) = zombies.get(e) {
+            let liste = tile.liste.iter().map(|z| ZombieInst {
                 id: z.id,
-                local: z.local,
+                local: rythmes[usize::from(z.genre.0)].montre(z, tile.eveil, tick),
                 cap: z.cap,
                 vitesse: z.vitesse,
                 chasse: z.etat != crate::zombies::Etat::Errance,

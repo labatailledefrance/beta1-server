@@ -5,8 +5,8 @@
 //! - Posé dans une base tenue qui entretient les aéronefs, ou sur un pont, il remonte sans ordre ([`demander_pieces`],
 //!   [`entretenir`]) : pièces et liquides viennent du dépôt où l'aéronef fait son plein, au prorata de ce qui se fait. Rien
 //!   ne le retient au sol : reparti plus tôt, il emporte ce qui a été refait.
-//! - À bout de potentiel, il finit son vol ; une fois posé, il ne garde que l'ordre de rejoindre une base ou un pont
-//!   ([`retenir`]), et une alerte le dit.
+//! - À bout de potentiel, ou [avarié](super::avaries), il finit son vol ; une fois posé, il ne garde que l'ordre de
+//!   rejoindre une base ou un pont ([`retenir`]), et une alerte le dit. Endommagé, on le répare d'abord.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -15,6 +15,7 @@ use beta1_common::catalogue::Entretien;
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{GenreAlerte, PhaseVol};
 
+use super::avaries::Cellule;
 use super::heliportage::Heliportage;
 use super::navette::NavetteLargage;
 use super::pont::SurPont;
@@ -60,7 +61,7 @@ fn entretien_de<'a>(catalogue: &'a Catalogue, a: &Aeronef) -> Option<&'a Entreti
 }
 
 /// On entretient les aéronefs en `p` : une base tenue.
-fn base(catalogue: &Catalogue, tenue: &Tenue, p: Pos) -> bool {
+pub(super) fn base(catalogue: &Catalogue, tenue: &Tenue, p: Pos) -> bool {
     let sert = |k: u32| tenue.lieux.genre(catalogue, k).is_some_and(|t| t.entretien) && tenue.tenu(k);
     tenue.lieux.autour(p).any(|(k, _)| sert(k))
 }
@@ -83,23 +84,26 @@ pub(super) fn user(
 type Missions =
     (&'static mut OrdreVol, &'static mut MissionFret, &'static mut NavetteLargage, &'static mut Heliportage);
 
-/// À bout de potentiel, un aéronef posé ne garde que l'ordre de rejoindre une base ou un pont (phase Decision).
+/// À bout de potentiel ou avarié, un aéronef posé ne garde que l'ordre de rejoindre une base ou un pont (phase Decision).
 pub(super) fn retenir(
     (catalogue, tenue): (Res<Catalogue>, Tenue),
-    mut aeronefs: Query<(&Aeronef, &Vol, &Potentiel, Missions)>,
+    mut aeronefs: Query<(&Aeronef, &Vol, (&Potentiel, &Cellule), Missions)>,
 ) {
-    for (a, v, p, (mut ordre, mut mission, mut navette, mut heliportage)) in &mut aeronefs {
-        let a_bout = v.phase == PhaseVol::Pose && entretien_de(&catalogue, a).is_some_and(|e| p.a_bout(e));
-        if !a_bout {
+    for (a, v, (p, cellule), (mut ordre, mut mission, mut navette, mut heliportage)) in &mut aeronefs {
+        let a_bout = entretien_de(&catalogue, a).is_some_and(|e| p.a_bout(e));
+        if v.phase != PhaseVol::Pose || !a_bout && !cellule.0.avarie() {
             continue;
         }
         let permis = match *ordre {
-            OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Apponter { .. } => true,
+            OrdreVol::Tenir | OrdreVol::Debarquer => true,
+            // Détruit, il ne lui reste qu'à se vider.
+            _ if cellule.0.perdu() => false,
+            OrdreVol::Apponter { .. } => true,
             OrdreVol::Poser { but } => base(&catalogue, &tenue, but),
             _ => false,
         };
         if !permis {
-            info!(numero = a.numero, "aéronef : entretien dû, il reste au sol");
+            info!(numero = a.numero, "aéronef : avarié ou à entretenir, il reste au sol");
             *ordre = OrdreVol::Tenir;
         }
         mission.set_if_neq(MissionFret(None));
@@ -116,7 +120,7 @@ fn part(e: &Entretien, p: &Potentiel) -> f32 {
 /// Une fois par seconde, ce qu'il faut de pièces à ceux qu'on entretient (phase Logistique).
 pub(super) fn demander_pieces(
     (tick, catalogue, tenue): (Res<Tick>, Res<Catalogue>, Tenue),
-    mut aeronefs: Query<(&Aeronef, &Vol, &SurPont, &mut Potentiel)>,
+    mut aeronefs: Query<(&Aeronef, &Vol, (&SurPont, &Cellule), &mut Potentiel)>,
     mut demandes: MessageWriter<Demande>,
 ) {
     if !tick.0.is_multiple_of(PERIODE) {
@@ -124,11 +128,11 @@ pub(super) fn demander_pieces(
     }
     let mut liste: Vec<_> = aeronefs.iter_mut().collect();
     liste.sort_unstable_by_key(|(a, ..)| a.numero);
-    for (a, v, pont, mut p) in liste {
+    for (a, v, (pont, cellule), mut p) in liste {
         let Some(e) = entretien_de(&catalogue, a) else { continue };
-        let pose = v.phase == PhaseVol::Pose && p.vole > 0.0;
-        if !(pose && (pont.0.is_some() || base(&catalogue, &tenue, v.pos))) {
-            // Reparti, ou la base perdue : ce qui n'était pas monté reste là.
+        let a_faire = v.phase == PhaseVol::Pose && p.vole > 0.0 && !cellule.0.en_reparation();
+        if !(a_faire && (pont.0.is_some() || base(&catalogue, &tenue, v.pos))) {
+            // Reparti, la base perdue, ou en réparation d'abord : ce qui n'était pas monté reste là.
             if !p.pieces.0.is_empty() {
                 p.pieces = Pieces::default();
             }
