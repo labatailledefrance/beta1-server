@@ -7,6 +7,9 @@
 //!
 //! Les tiles sont numérotées dans l'ordre et connaissent leurs voisines. Un tableau de la boîte qui les entoure serait
 //! immense : une tile de Bretagne et une de La Réunion sont à des milliers de tiles l'une de l'autre.
+//!
+//! Les distances faites, il en reste ce que lisent les zombies : pour chaque case, sa voisine la plus basse. La chercher ici,
+//! une fois par case, évite à chaque zombie en chasse d'en relire une quinzaine à chaque tick.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -14,7 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use beta1_common::geo::TileId;
 use beta1_common::tile::sections::GRID;
 
-use super::{Champ, G, INF, PAS, PORTEE, UNITE, VOISINS};
+use super::{AUCUNE, Champ, G, INF, PAS, PORTEE, UNITE, VOISINS};
 use crate::routes::grille::Grille;
 use crate::tiles::terrain::{P_ZOMBIE, Terrain};
 
@@ -119,6 +122,91 @@ impl<'a> Zone<'a> {
             }
         }
     }
+
+    /// Distances des cases aux `sources` (cases globales), sur `fils` threads au plus.
+    fn distances(&self, sources: &[[i32; 2]], fils: usize) -> Pages {
+        let mut blocs: BTreeMap<[i32; 2], Vec<Case>> = BTreeMap::new();
+        for &c in sources {
+            if let Some(case) = self.case(c).filter(|&c| self.passe(c)) {
+                blocs.entry(c.map(|x| x.div_euclid(BLOC * G))).or_default().push(case);
+            }
+        }
+        let blocs: Vec<Vec<Case>> = blocs.into_values().collect();
+        let suivant = AtomicUsize::new(0);
+        let parts = repartir(fils.min(blocs.len()), || {
+            let mut pages: Pages = vec![Vec::new(); self.tiles.len()];
+            while let Some(b) = blocs.get(suivant.fetch_add(1, Ordering::Relaxed)) {
+                self.propager(b, &mut pages);
+            }
+            pages
+        });
+        let mut parts = parts.into_iter();
+        let mut pages = parts.next().unwrap_or_default();
+        parts.for_each(|autres| fusionner(&mut pages, autres));
+        pages
+    }
+
+    /// Le champ qui descend ces `distances`, sur `fils` threads au plus.
+    fn descendre(&self, distances: &Pages, fils: usize) -> Champ {
+        let tiles: Vec<(TileId, usize)> =
+            self.rangs.iter().map(|(&t, &s)| (t, s)).filter(|&(_, s)| !distances[s].is_empty()).collect();
+        let suivante = AtomicUsize::new(0);
+        let parts = repartir(fils.min(tiles.len()), || {
+            let mut pages = Vec::new();
+            while let Some(&(t, s)) = tiles.get(suivante.fetch_add(1, Ordering::Relaxed)) {
+                pages.push((t, self.page(distances, s).into()));
+            }
+            pages
+        });
+        Champ { pages: parts.into_iter().flatten().collect() }
+    }
+
+    /// Pour chaque case de la tile `s`, le rang de sa voisine la plus basse.
+    fn page(&self, distances: &Pages, s: usize) -> Vec<u8> {
+        let ici = &distances[s];
+        let dedans = |x: usize| (1..GRID - 1).contains(&x);
+        let ailleurs = |(s, k): Case| distances[s].get(k).copied().unwrap_or(INF);
+        let voisine = |(k, &d): (usize, &u16)| {
+            if d == INF {
+                AUCUNE
+            } else if dedans(k % GRID) && dedans(k / GRID) {
+                plus_basse(d, |di, dj| ici[(k as i32 + dj * G + di) as usize])
+            } else {
+                plus_basse(d, |di, dj| self.a_cote((s, k), di, dj).map_or(INF, ailleurs))
+            }
+        };
+        ici.iter().enumerate().map(voisine).collect()
+    }
+}
+
+/// Rang dans [`VOISINS`] de la voisine la plus basse d'une case à la distance `d` ; [`AUCUNE`] au fond. `distance` : celle de
+/// la case à (di, dj). Pas de diagonale qui coupe un coin.
+fn plus_basse(d: u16, distance: impl Fn(i32, i32) -> u16) -> u8 {
+    let mut meilleure = (d, AUCUNE);
+    for (rang, &(di, dj, _)) in (0u8..).zip(&VOISINS) {
+        let v = distance(di, dj);
+        if v < meilleure.0 && (di == 0 || dj == 0 || (distance(di, 0) != INF && distance(0, dj) != INF)) {
+            meilleure = (v, rang);
+        }
+    }
+    meilleure.1
+}
+
+/// Fait `travailler` sur `fils` threads au plus, dont celui-ci, et rend la part de chacun. Un thread qui ne démarre pas
+/// laisse la sienne aux autres.
+fn repartir<T: Send>(fils: usize, travailler: impl Fn() -> T + Sync) -> Vec<T> {
+    std::thread::scope(|s| {
+        let aide = |_| std::thread::Builder::new().name("champ".into()).spawn_scoped(s, &travailler).ok();
+        let aides: Vec<_> = (1..fils).filter_map(aide).collect();
+        let mut parts = vec![travailler()];
+        for a in aides {
+            match a.join() {
+                Ok(part) => parts.push(part),
+                Err(e) => std::panic::resume_unwind(e),
+            }
+        }
+        parts
+    })
 }
 
 /// Écrit `d` sur la case si c'est mieux.
@@ -153,36 +241,15 @@ pub fn calculer(grille: &Grille, sources: &[[i32; 2]]) -> Champ {
 /// Le même, sur `fils` threads au plus.
 fn calculer_avec(grille: &Grille, sources: &[[i32; 2]], fils: usize) -> Champ {
     let zone = Zone::new(grille);
-    let mut blocs: BTreeMap<[i32; 2], Vec<Case>> = BTreeMap::new();
-    for &c in sources {
-        if let Some(case) = zone.case(c).filter(|&c| zone.passe(c)) {
-            blocs.entry(c.map(|x| x.div_euclid(BLOC * G))).or_default().push(case);
-        }
-    }
-    let blocs: Vec<Vec<Case>> = blocs.into_values().collect();
-    let suivant = AtomicUsize::new(0);
-    let travailler = || {
-        let mut pages: Pages = vec![Vec::new(); zone.tiles.len()];
-        while let Some(b) = blocs.get(suivant.fetch_add(1, Ordering::Relaxed)) {
-            zone.propager(b, &mut pages);
-        }
-        pages
-    };
-    let pages = std::thread::scope(|s| {
-        // Un thread qui ne démarre pas laisse ses blocs aux autres.
-        let aide = |_| std::thread::Builder::new().name("champ".into()).spawn_scoped(s, travailler).ok();
-        let aides: Vec<_> = (1..fils.min(blocs.len())).filter_map(aide).collect();
-        let mut pages = travailler();
-        for a in aides {
-            match a.join() {
-                Ok(autres) => fusionner(&mut pages, autres),
-                Err(e) => std::panic::resume_unwind(e),
-            }
-        }
-        pages
-    });
-    let atteintes = zone.rangs.keys().zip(pages).filter(|(_, p)| !p.is_empty());
-    Champ { pages: atteintes.map(|(&t, p)| (t, p.into())).collect() }
+    zone.descendre(&zone.distances(sources, fils), fils)
+}
+
+/// Distance (unités de 0,2 m) de la case globale `c` aux `sources` ; [`INF`] : hors du champ.
+#[cfg(test)]
+pub(super) fn distance(grille: &Grille, sources: &[[i32; 2]], c: [i32; 2]) -> u16 {
+    let zone = Zone::new(grille);
+    let pages = zone.distances(sources, 1);
+    zone.case(c).and_then(|(s, k)| pages[s].get(k).copied()).unwrap_or(INF)
 }
 
 #[cfg(test)]
@@ -260,14 +327,19 @@ mod tests {
             case(TILES[4], 250, 250),
         ];
         let attendu = reference(&g, &sources);
+        let attendue = |c: [i32; 2]| attendu.get(&c).map_or(INF, |&d| d as u16);
+        let zone = Zone::new(&g);
         for fils in [1, 2, 8] {
+            let distances = zone.distances(&sources, fils);
             let champ = calculer_avec(&g, &sources, fils);
             assert_eq!(champ.pages.len(), TILES.len(), "{fils} threads");
-            for (&t, page) in &champ.pages {
-                for (k, &v) in page.iter().enumerate() {
+            for ((&t, page), distances) in champ.pages.iter().zip(&distances) {
+                for (k, (&d, &voisine)) in distances.iter().zip(page.iter()).enumerate() {
                     let c = case(t, (k % GRID) as i32, (k / GRID) as i32);
-                    let d = attendu.get(&c).map_or(INF, |&d| d as u16);
-                    assert_eq!(v, d, "{fils} threads, case {c:?}");
+                    assert_eq!(d, attendue(c), "{fils} threads, case {c:?}");
+                    let basse =
+                        if d == INF { AUCUNE } else { plus_basse(d, |di, dj| attendue([c[0] + di, c[1] + dj])) };
+                    assert_eq!(voisine, basse, "{fils} threads, case {c:?}");
                 }
             }
         }

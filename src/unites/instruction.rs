@@ -2,7 +2,7 @@
 //! genre (des miliciens un groupe de combat, des fantassins aguerris une équipe de forces spéciales).
 //!
 //! - Chacune apprend pour elle ([`Eleve`]) : une seconde par seconde passée au camp, tant qu'il est tenu ([`Tenue`]).
-//!   Appelée ailleurs, elle garde ce qu'elle a appris, et le reprend si on l'y renvoie.
+//!   Appelée ailleurs, elle garde ce qu'elle a appris, et le reprend si on l'y renvoie. Inapte (A-18), elle n'apprend pas.
 //! - Assez d'instruites au même camp, et la formation est faite ([`Instruites`]) : le commandement la crée et
 //!   donne sa place à chacune ([`Promotion`]), la plus aguerrie d'abord.
 //! - Elle garde son expérience, sa santé, sa position ; ses armes sont neuves et vides, comme celles d'une recrue.
@@ -111,6 +111,11 @@ pub fn part_faite(catalogue: &Catalogue, ordre: &Ordre, eleve: Option<&Eleve>) -
     Some(eleve.filter(|e| e.modele == modele).map_or(0.0, |e| (e.fait / duree).min(1.0)))
 }
 
+/// Un blessé grave, un convalescent ou un amputé n'apprend rien au camp (A-18).
+fn apte(sante: Option<&Sante>) -> bool {
+    sante.is_none_or(|s| !s.inapte())
+}
+
 /// Le camp d'entraînement où est `p` : le lieu.
 fn camp(catalogue: &Catalogue, lieux: &Lieux, p: Pos) -> Option<u32> {
     let instruit = |k: u32| lieux.genre(catalogue, k).is_some_and(|t| t.instruction);
@@ -135,7 +140,7 @@ fn commencer(
         let Some(Consigne::Instruire { modele }) = dernier else { continue };
         let modele = IdFormation(*modele);
         let experience = sante.map_or(0.0, |s| s.experience);
-        let admise = instruction(&catalogue, modele).is_some_and(|i| i.admet(u.genre, experience));
+        let admise = apte(sante) && instruction(&catalogue, modele).is_some_and(|i| i.admet(u.genre, experience));
         if !admise || camp(&catalogue, &lieux, m.pos).is_none() {
             continue;
         }
@@ -165,7 +170,7 @@ fn instruire(
     let mut pretes: BTreeMap<(u32, IdFormation), Vec<Prete>> = BTreeMap::new();
     for (e, u, m, sante, ordre, mut eleve) in &mut eleves {
         let Ordre::Instruire { modele } = *ordre else { continue };
-        let camp = camp(&catalogue, &tenue.lieux, m.pos).filter(|&k| tenue.tenu(k));
+        let camp = camp(&catalogue, &tenue.lieux, m.pos).filter(|&k| tenue.tenu(k) && apte(sante));
         let (Some(i), Some(k)) = (instruction(&catalogue, modele), camp) else { continue };
         if eleve.fait < i.duree {
             eleve.fait += PAS as f32;

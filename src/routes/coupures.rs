@@ -255,42 +255,7 @@ pub fn creuser(
 }
 
 // Instantané : les causes, ce qui est appliqué, l'application en cours (relancée à la reprise).
-impl crate::etat::format::Sauver for Cause {
-    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
-        match *self {
-            Cause::Pont(e) => {
-                w.u8(0);
-                w.u32(e);
-            }
-            Cause::Cratere(id) => {
-                w.u8(1);
-                w.u64(id);
-            }
-            Cause::Gravats(t) => {
-                w.u8(2);
-                t.ecrire(w);
-            }
-            Cause::Barrage(t) => {
-                w.u8(3);
-                t.ecrire(w);
-            }
-            Cause::Epaves(t) => {
-                w.u8(4);
-                t.ecrire(w);
-            }
-        }
-    }
-    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
-        match r.u8()? {
-            0 => Ok(Cause::Pont(r.u32()?)),
-            1 => Ok(Cause::Cratere(r.u64()?)),
-            2 => Ok(Cause::Gravats(TileId::lire(r)?)),
-            3 => Ok(Cause::Barrage(TileId::lire(r)?)),
-            4 => Ok(Cause::Epaves(TileId::lire(r)?)),
-            _ => Err(beta1_common::codec::Invalid),
-        }
-    }
-}
+crate::etat::format::sauver_enum!(Cause { Pont(arete), Cratere(id), Gravats(tile), Barrage(tile), Epaves(tile) });
 
 /// Le calcul en cours est relancé à la mise en service du réseau.
 impl crate::etat::format::Sauver for Coupures {

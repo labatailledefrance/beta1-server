@@ -1059,7 +1059,10 @@ fn instruction_dans_un_camp() {
     // Un équipage éjecté est venu avec son avion : on ne le forme pas à terre.
     let ejectes: Vec<_> = c.aeronefs().iter().filter_map(|a| a.ejection.as_ref()).flat_map(|e| &e.equipage).collect();
     let ejecte = |k: usize| ejectes.iter().any(|x| usize::from(x.0) == k);
-    let mut soldats = c.unites().iter().enumerate().filter(|(k, u)| u.a_pied() && !u.civil && !ejecte(*k));
+    // Un poste à l'arrière se prend après une amputation (A-18), pas à l'instruction.
+    let arriere = |k: usize| c.unites().iter().any(|u| u.reaffectation.is_some_and(|r| usize::from(r.0) == k));
+    let mut soldats =
+        c.unites().iter().enumerate().filter(|(k, u)| u.a_pied() && !u.civil && !ejecte(*k) && !arriere(*k));
     let oublie = soldats.find(|(k, _)| !formes.iter().any(|x| usize::from(x.0) == *k)).map(|(_, u)| &u.id);
     assert_eq!(oublie, None, "ce métier ne s'apprend nulle part");
     let formation = |instruction: &str| {

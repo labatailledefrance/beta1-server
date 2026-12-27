@@ -18,7 +18,6 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use beta1_common::codec::{Invalid, Reader, Result, Writer};
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{Consigne, Parcours};
 
@@ -27,7 +26,6 @@ use super::{Cible, Membres, OrdreRecu, Organigramme};
 use crate::aeronefs::Aeronef;
 use crate::aeronefs::passages::Passages;
 use crate::app::{Tick, secondes};
-use crate::etat::format::Sauver;
 use crate::unites::{Mobile, OrdreJoueur, Unite};
 
 /// Période du suivi des parcours.
@@ -88,27 +86,7 @@ pub struct Suivi {
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct ParcoursSuivis(pub Vec<Suivi>);
 
-impl Sauver for Cible {
-    fn ecrire(&self, w: &mut Writer) {
-        match self {
-            Cible::Unites(l) => {
-                w.u8(0);
-                l.ecrire(w);
-            }
-            Cible::Formation(n) => {
-                w.u8(1);
-                n.ecrire(w);
-            }
-        }
-    }
-    fn lire(r: &mut Reader) -> Result<Self> {
-        match r.u8()? {
-            0 => Ok(Cible::Unites(Sauver::lire(r)?)),
-            1 => Ok(Cible::Formation(Sauver::lire(r)?)),
-            _ => Err(Invalid),
-        }
-    }
-}
+crate::etat::format::sauver_enum!(Cible { Unites(unites), Formation(formation) });
 
 crate::etat::format::sauver_struct!(Etapes { parcours, etape });
 crate::etat::format::sauver_struct!(Suivi { cible, etapes, depuis, premier });

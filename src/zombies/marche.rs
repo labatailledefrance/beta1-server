@@ -51,8 +51,10 @@ pub(super) fn marcher(
     // Une tile par lot : une tile, c'est déjà des milliers de zombies.
     let lots = bevy::ecs::batching::BatchingStrategy::fixed(1);
     tiles.par_iter_mut().batching_strategy(lots).for_each(|(tile, mut z)| {
+        let _m = crate::mesure!("marcher:tile");
         let z = &mut *z;
         z.sorties.clear();
+        let champs = champs.dans(tile.id);
         for (rang, zombie) in z.liste.iter_mut().enumerate() {
             // Le genre vient du scénario, validé au chargement : toujours dans le catalogue.
             let genre = zombie.genre.0 as usize;
@@ -74,19 +76,26 @@ fn direction(
     zombie: &mut Zombie,
     tz: &TypeZombie,
     tile: &TileActive,
-    champs: &champs::Champs,
+    champs: &champs::Pages,
     (tick, graine): (u64, u64),
 ) -> Option<[f32; 2]> {
     if zombie.etat == Etat::Errance {
         return None;
     }
-    let dir = chasse::pas_de_chasse(zombie, tz, tile.id, tick)?;
-    let p = Pos { tile: tile.id, local: zombie.local };
-    if dir == [0.0; 2] || p.distance(zombie.but) < champs::DROIT {
+    let (dir, distance) = chasse::vers_le_but(zombie, tz, tile.id, tick)?;
+    if distance < champs::DROIT {
         return Some(dir);
     }
-    let pente = champs.de(zombie.etat).and_then(|c| c.pente(p));
+    let pente = champs.pente(zombie.etat, zombie.local);
     Some(pente.map_or(dir, |pente| ecarter(pente, zombie, tz, tick, graine)))
+}
+
+/// Un zombie qui erre se détourne d'un obstacle, d'un bord fermé ou d'une case pleine. Celui qui court ou attend y reste
+/// tourné vers son but.
+fn se_detourner(zombie: &mut Zombie) {
+    if zombie.etat == Etat::Errance {
+        zombie.cap = (zombie.cap + 2.0) % std::f32::consts::TAU;
+    }
 }
 
 /// Fait le pas `pas` (m), qui couvre `duree` ticks : entier, sinon en glissant le long d'un obstacle (x seul, puis y
@@ -123,7 +132,6 @@ fn avancer(
         occupation[k0] -= 1;
         occupation[k1] += 1;
         zombie.local = n.local;
-        zombie.cap = pas[1].atan2(pas[0]);
         fait = Some(essai);
         break;
     }
@@ -135,8 +143,7 @@ fn avancer(
         zombie.vitesse[k] = zombie.vitesse[k] * (1.0 - neuf) + v * neuf;
     }
     if fait.is_none() {
-        // Bloqué : il se détourne.
-        zombie.cap += 2.0;
+        se_detourner(zombie);
     }
     sortie
 }
@@ -175,7 +182,7 @@ fn ecarter(pente: [f32; 2], z: &Zombie, tz: &TypeZombie, tick: u64, graine: u64)
         uniform(hash3(graine ^ 0xEC47, u64::from(z.id), (tick + u64::from(z.id)) / periode)) * std::f32::consts::TAU;
     let (s, c) = a.sin_cos();
     let v = [pente[0] + tz.ecart_direction * c, pente[1] + tz.ecart_direction * s];
-    let n = v[0].hypot(v[1]);
+    let n = (v[0] * v[0] + v[1] * v[1]).sqrt();
     if n > 0.0 { [v[0] / n, v[1] / n] } else { pente }
 }
 
@@ -237,7 +244,7 @@ pub(super) fn passer(
             }
             // Bord d'une tile inerte, qui se peuple ou pleine, ou case pleine : il se détourne
             // (bord réfléchissant, P-04).
-            depart.liste[s.rang].cap += 2.0;
+            se_detourner(&mut depart.liste[s.rang]);
             continue;
         };
         depart.occupation[s.case] -= 1;
@@ -289,5 +296,15 @@ mod tests {
         assert_ne!(ecarter(pente, &z, &tz, 1000, 7), ecarter(pente, &z, &tz, 1000 + p, 7));
         tz.ecart_direction = 0.0;
         assert_eq!(ecarter(pente, &z, &tz, 1000, 7), pente);
+    }
+
+    #[test]
+    fn seul_un_zombie_qui_erre_se_detourne_d_un_obstacle() {
+        for (etat, tourne) in [(Etat::Errance, true), (Etat::Chasse, false), (Etat::Attire, false)] {
+            let mut z = Zombie { etat, ..Zombie::new(1, IdZombie(0), [0.0; 2], 6.0) };
+            se_detourner(&mut z);
+            assert_eq!(z.cap != 6.0, tourne, "{etat:?}");
+            assert!((0.0..std::f32::consts::TAU).contains(&z.cap), "{}", z.cap);
+        }
     }
 }

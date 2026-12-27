@@ -47,7 +47,7 @@ use super::regard::{Cone, Humains, Regard};
 use super::veille::Eveil;
 use super::{Etat, ProchainZombie, Zombie, Zombies};
 use crate::app::Tick;
-use crate::catalogue::{Catalogue, IdZombie};
+use crate::catalogue::{Catalogue, IdZombie, TypeZombie};
 use crate::colons::{ColonZombifie, Colonies};
 use crate::incendies::fumee::Voiles;
 use crate::lumieres::{Lumieres, eclairees};
@@ -417,9 +417,9 @@ pub fn relayer(tick: Res<Tick>, catalogue: Res<Catalogue>, mut tiles: Query<(&Ti
     });
 }
 
-/// Pas d'un zombie en chasse : droit vers son but, à la vitesse de course.
-/// Rend `None` quand il retourne à l'errance.
-pub fn pas_de_chasse(z: &mut Zombie, tz: &crate::catalogue::TypeZombie, tile: TileId, tick: u64) -> Option<[f32; 2]> {
+/// Direction (unitaire ; nulle : il attend) du but d'un zombie en chasse, et sa distance (m). Rend `None` quand il retourne à
+/// l'errance.
+pub(super) fn vers_le_but(z: &mut Zombie, tz: &TypeZombie, tile: TileId, tick: u64) -> Option<([f32; 2], f32)> {
     if tick > z.fin {
         z.etat = Etat::Errance;
         return None;
@@ -432,9 +432,9 @@ pub fn pas_de_chasse(z: &mut Zombie, tz: &crate::catalogue::TypeZombie, tile: Ti
             z.etat = Etat::Errance;
             return None;
         }
-        return Some([0.0; 2]);
+        return Some(([0.0; 2], d));
     }
-    Some([v[0] / d, v[1] / d])
+    Some(([v[0] / d, v[1] / d], d))
 }
 
 /// Types des zombies à portée de morsure d'une proie qui tient dans `rayon` m autour de `centre` ; `distance` : d'un point

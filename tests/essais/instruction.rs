@@ -13,7 +13,7 @@ use beta1_server::catalogue::Catalogue;
 use beta1_server::commandement::Organigramme;
 use beta1_server::lieux::Lieux;
 use beta1_server::meteo::Horloge;
-use beta1_server::sante::Sante;
+use beta1_server::sante::{Blessure, Sante};
 use beta1_server::tiles::Donnees;
 use beta1_server::unites::{Eleve, Feu, Mobile, Ordre, OrdreJoueur, Unite};
 
@@ -195,6 +195,24 @@ fn qui_n_est_pas_admis_garde_son_ordre() {
     instruire(&mut a, &miliciens, "groupe-de-combat");
     app::avancer_de(&mut a, 1);
     assert!(!matches!(ordre(&mut a, miliciens[0]), Ordre::Instruire { .. }), "hors d'un camp");
+}
+
+/// Un amputé n'est pas admis ; un convalescent garde ce qu'il a appris sans rien apprendre de plus (A-18).
+#[test]
+fn un_inapte_n_apprend_rien() {
+    let mut a = monde(10, 1);
+    let miliciens = du_genre(&mut a, "milicien");
+    let deux = &miliciens[..2];
+    let [convalescent, ampute] = [0, 1].map(|k| entite(&mut a, deux[k]));
+    a.world_mut().get_mut::<Sante>(ampute).unwrap().blesse_guerre = true;
+    instruire(&mut a, deux, "groupe-de-combat");
+    app::avancer_de(&mut a, secondes(4));
+    let acquis = faits(&mut a, deux);
+    assert!(acquis[0].is_some_and(|x| x >= 3.0) && acquis[1].is_none(), "{acquis:?}");
+    let blessure = Blessure::Convalescence { fin: u64::MAX, amputee: false };
+    a.world_mut().get_mut::<Sante>(convalescent).unwrap().blessure = blessure;
+    app::avancer_de(&mut a, secondes(4));
+    assert_eq!(faits(&mut a, deux), acquis);
 }
 
 /// Même hash à 1 et 16 threads, et après la reprise d'un instantané pris juste avant la fin.

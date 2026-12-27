@@ -385,39 +385,7 @@ crate::etat::format::sauver_newtype!(PlateformesEnVol);
 crate::etat::format::sauver_struct!(EquipageAuSol { aeronef, genre, pos });
 crate::etat::format::sauver_struct!(PlateformeEnVol { numero, largage, arrivee, de, pos, hauteur, cap, charge });
 
-impl crate::etat::format::Sauver for Voile {
-    fn ecrire(&self, w: &mut beta1_common::codec::Writer) {
-        match self {
-            Voile::Fret { ressource, quantite, plateforme } => {
-                w.u8(0);
-                (*ressource, *quantite, *plateforme).ecrire(w);
-            }
-            Voile::Parachutiste(unite) => {
-                w.u8(1);
-                unite.ecrire(w);
-            }
-            Voile::Ejecte { aeronef, genre, rang } => {
-                w.u8(2);
-                (*aeronef, *genre, *rang).ecrire(w);
-            }
-        }
-    }
-    fn lire(r: &mut beta1_common::codec::Reader) -> beta1_common::codec::Result<Self> {
-        use crate::etat::format::Sauver;
-        Ok(match r.u8()? {
-            0 => {
-                let (ressource, quantite, plateforme) = Sauver::lire(r)?;
-                Voile::Fret { ressource, quantite, plateforme }
-            }
-            1 => Voile::Parachutiste(Sauver::lire(r)?),
-            2 => {
-                let (aeronef, genre, rang) = Sauver::lire(r)?;
-                Voile::Ejecte { aeronef, genre, rang }
-            }
-            _ => return Err(beta1_common::codec::Invalid),
-        })
-    }
-}
+crate::etat::format::sauver_enum!(Voile { Fret { ressource, quantite, plateforme }, Parachutiste(unite), Ejecte { aeronef, genre, rang } });
 
 #[cfg(test)]
 mod tests {

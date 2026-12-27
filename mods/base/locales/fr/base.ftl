@@ -36,6 +36,7 @@ unite-tireur-elite = Tireur d'élite
 unite-grenadier-antichar = Grenadier antichar
 unite-specialiste-incendiaire = Spécialiste incendiaire
 unite-infirmier = Infirmier
+unite-infirmier-hospitalier = Infirmier hospitalier
 unite-operateur-radio-jtac = Opérateur radio / JTAC
 unite-telepilote = Télépilote
 unite-pilote = Pilote
