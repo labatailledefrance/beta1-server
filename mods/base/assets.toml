@@ -568,6 +568,8 @@ sons = [
   "interface-ordre",
   "interface-vote",
   "lance-flammes",
+  "lance-incendie",
+  "largage-eau",
   "mitrailleuse_0",
   "mitrailleuse_1",
   "moteur",

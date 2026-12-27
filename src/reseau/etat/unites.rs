@@ -38,7 +38,8 @@ use crate::navires::traversee::Traversee;
 use crate::navires::{Navire, OrdreNavire, but_de_route};
 use crate::sante::Sante;
 use crate::unites::{
-    Attelages, Binomes, Etape, Feu, Intention, Mobile, Mordue, Motorises, Ordre, SansConducteur, Trajet, Unite,
+    Attelages, Binomes, Etape, EtapeCorps, Feu, Intention, Mobile, Mordue, Motorises, Ordre, SansConducteur, Trajet,
+    Unite,
 };
 use crate::vehicules::{Avaries, Carburant, Passagers};
 
@@ -388,6 +389,7 @@ fn tache(o: &Ordre) -> Tache {
         Ordre::Charger { .. } => Tache::Livrer,
         Ordre::Decontaminer { .. } => Tache::Decontaminer,
         Ordre::MissionDeFeu { .. } => Tache::MissionDeFeu,
+        Ordre::TraiterCorps { etape: EtapeCorps::Porte, .. } => Tache::PorterCorps,
         Ordre::TraiterCorps { .. } => Tache::TraiterCorps,
         Ordre::Approvisionner { .. } => Tache::Approvisionner,
         Ordre::Ravitailler { .. } => Tache::Ravitailler,
@@ -496,6 +498,14 @@ mod tests {
         assert_eq!(s(&[], &[1]), [] as [u32; 0]);
         assert_eq!(s(&[1, 2], &[]), [1, 2]);
         assert_eq!(s(&[4], &[1, 2, 3, 4]), [] as [u32; 0]);
+    }
+
+    #[test]
+    fn celui_qui_porte_un_corps_se_voit() {
+        let ordre = |etape| Ordre::TraiterCorps { site: 1, etape, but: None, depuis: 0 };
+        assert_eq!(tache(&ordre(EtapeCorps::Cherche)), Tache::TraiterCorps);
+        assert_eq!(tache(&ordre(EtapeCorps::Porte)), Tache::PorterCorps);
+        assert_eq!(tache(&ordre(EtapeCorps::Collecte)), Tache::TraiterCorps, "un camion");
     }
 
     #[test]

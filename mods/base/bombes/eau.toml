@@ -9,6 +9,7 @@ portee_largage = 0.15
 vitesse = 60.0
 precision = 3.0
 ecart_sans_guidage = 5.0
+sons = { depart = "largage-eau" }
 
 # Environ 2 L/m² sur 18 m de large ; l'eau s'évapore en une demi-heure.
 [bombe.eau]

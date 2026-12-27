@@ -18,6 +18,7 @@ touche_plancher = 0.0
 facteur_mouvement = 1.0
 # Motopompe.
 portee_bruit = 300.0
+sons = { tir = "lance-incendie" }
 
 [[arme.munitions]]
 ressource = "eau-non-potable"
