@@ -19,6 +19,7 @@ facteur_mouvement = 1.0
 portee_bruit = 100.0
 # Quatre longueurs de 20 m.
 tuyaux = 80.0
+sons = { tir = "lance-incendie" }
 
 [[arme.munitions]]
 ressource = "eau-non-potable"

@@ -19,7 +19,7 @@ chargeur = 80
 rechargement = 90.0
 # Départ du coup : hypothèse (D-06).
 portee_bruit = 8000.0
-sons = { tir = "depart-155" }
+sons = { tir = "tir-canon-76" }
 
 [arme.indirect]
 # km.

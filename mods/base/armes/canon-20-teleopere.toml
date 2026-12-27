@@ -16,6 +16,7 @@ distance_touche = 450.0
 touche_plancher = 0.03
 facteur_mouvement = 0.6
 portee_bruit = 2000.0
+sons = { tir = "tir-canon-20" }
 
 [[arme.munitions]]
 ressource = "obus-20"

@@ -18,6 +18,7 @@ touche_plancher = 0.0
 facteur_mouvement = 1.0
 portee_bruit = 100.0
 tuyaux = 60.0
+sons = { tir = "lance-incendie" }
 
 [[arme.munitions]]
 ressource = "eau-non-potable"
