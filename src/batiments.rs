@@ -32,6 +32,7 @@
 //! Seuils, durées et chances viennent du catalogue ([`ReglesBatiments`]) : sans elles, ni souffle ni feu.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use bevy::prelude::*;
 
@@ -103,8 +104,8 @@ fn panier(c: [f32; 2]) -> usize {
 /// Bâtiments connus du feu et agenda de leurs allumages et extinctions.
 #[derive(Resource, Debug, Default, Clone, PartialEq)]
 pub struct FeuxBatiments {
-    /// Bâtiments des tiles lues.
-    pub tiles: BTreeMap<TileId, BatimentsTile>,
+    /// Bâtiments des tiles lues, partagés avec les tâches de fond.
+    pub tiles: BTreeMap<TileId, Arc<BatimentsTile>>,
     /// Tiles dont les bâtiments sont en lecture ([`lecture`]) : tick de leur mise en service.
     lectures: BTreeMap<TileId, u64>,
     /// Par tick : (tile, bâtiment, s'éteint).
@@ -124,11 +125,16 @@ impl FeuxBatiments {
         self.agenda.entry(quand).or_default().push((t, i, eteindre));
     }
 
+    /// Bâtiments de la tile `t`, s'ils sont connus.
+    fn de(&self, t: TileId) -> Option<&BatimentsTile> {
+        self.tiles.get(&t).map(Arc::as_ref)
+    }
+
     /// Bâtiments connus autour de `p`, à [`PANIER`] m au moins : (tile, ses bâtiments, rang).
     fn autour(&self, p: Pos) -> impl Iterator<Item = (TileId, &BatimentsTile, usize)> {
         (-1..=1).flat_map(|dj| (-1..=1).map(move |di| (di, dj))).flat_map(move |(di, dj)| {
             let q = p.offset([di as f32 * PANIER, dj as f32 * PANIER]).normalized();
-            let tile = self.tiles.get(&q.tile).map(|b| (b, &b.paniers[panier(q.local)]));
+            let tile = self.de(q.tile).map(|b| (b, &b.paniers[panier(q.local)]));
             tile.into_iter().flat_map(move |(b, rangs)| rangs.iter().map(move |&j| (q.tile, b, j as usize)))
         })
     }

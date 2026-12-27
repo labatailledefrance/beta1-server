@@ -311,7 +311,7 @@ fn le_groupe_reduit_de_moitie_s_abrite_devant_un_seul_zombie() {
 fn connu_du_feu(a: &mut App) -> Pos {
     let centre = porte().offset([0.0, 10.0]);
     let b = BatimentsTile::new(vec![BATIMENT], vec![centre.local], vec![6.0], vec![2]);
-    a.world_mut().resource_mut::<FeuxBatiments>().tiles.insert(T, b);
+    a.world_mut().resource_mut::<FeuxBatiments>().tiles.insert(T, Arc::new(b));
     centre
 }
 
@@ -392,7 +392,7 @@ fn les_flammes_allument_les_batiments_qu_elles_atteignent() {
     let centres: Vec<[f32; 2]> = ici.chain(loin).chain([centre.local]).collect();
     let classes = (0..41).map(|i| if i == 40 { 6 } else { 2 }).collect();
     let b = BatimentsTile::new((100..141).collect(), centres, vec![5.0; 41], classes);
-    a.world_mut().resource_mut::<FeuxBatiments>().tiles.insert(T, b);
+    a.world_mut().resource_mut::<FeuxBatiments>().tiles.insert(T, Arc::new(b));
     assert_eq!(en_feu(&a), 0);
     app::avancer_de(&mut a, 3);
     let feux = &a.world().resource::<Degats>().tiles[&T].feux;

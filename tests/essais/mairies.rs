@@ -63,7 +63,7 @@ fn monde(p: &Arc<Publication>, threads: usize) -> App {
     app::avancer_de(&mut a, 40);
     let centres = MAISONS.iter().map(|(_, [[x, y], _], _)| [x + 5.0, y + 4.0]).collect();
     let b = BatimentsTile::new(MAISONS.iter().map(|m| m.0).collect(), centres, vec![6.0; 2], vec![2; 2]);
-    a.world_mut().resource_mut::<FeuxBatiments>().tiles.insert(T, b);
+    a.world_mut().resource_mut::<FeuxBatiments>().tiles.insert(T, Arc::new(b));
     a.world_mut().spawn((Depot { mairie: true, ..Depot::fixe(DEPOT, en(5.0, 60.0), 100.0, vec![]) }, Ferme));
     app::avancer_de(&mut a, secondes(1));
     assert!(libre(&mut a), "aucun zombie : la mairie est reprise");

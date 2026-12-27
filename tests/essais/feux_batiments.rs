@@ -41,7 +41,7 @@ fn connus(a: &mut App, batiments: &[([f32; 2], u8)]) {
     let n = batiments.len();
     let (centres, classes) = batiments.iter().copied().unzip();
     let b = BatimentsTile::new((1..=n as u64).collect(), centres, vec![5.0; n], classes);
-    a.world_mut().resource_mut::<FeuxBatiments>().tiles.insert(T, b);
+    a.world_mut().resource_mut::<FeuxBatiments>().tiles.insert(T, Arc::new(b));
 }
 
 /// Au tick suivant, ces bâtiments de `T` s'allument, ou s'éteignent d'eux-mêmes.

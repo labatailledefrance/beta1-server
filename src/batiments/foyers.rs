@@ -52,7 +52,7 @@ impl FeuxBatiments {
         let mut tiles = coins.map(|c| p.offset(c).normalized().tile).to_vec();
         tiles.sort_unstable();
         tiles.dedup();
-        tiles.into_iter().filter_map(move |t| Some((t, self.tiles.get(&t)?))).flat_map(move |(t, b)| {
+        tiles.into_iter().filter_map(move |t| Some((t, self.de(t)?))).flat_map(move |(t, b)| {
             let mur = move |i: &usize| p.distance(Pos { tile: t, local: b.centres[*i] }) - b.rayons[*i];
             (0..b.ids.len()).filter(move |i| mur(i) <= d).map(move |i| (t, b, i))
         })

@@ -119,6 +119,10 @@ fn ouvrir(sauvegardes: &Path, e: &Entete) -> std::io::Result<(Enregistrement, Pa
     Ok((Enregistrement { file: Some(file), ecrivain: Some(ecrivain), votants: BTreeMap::new() }, partie))
 }
 
+/// Le repère d'un tick dont le hash d'état est calculé.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Reperes;
+
 /// Plugin de l'enregistrement : rien tant que la ressource [`Enregistrement`] n'est pas posée.
 pub struct EnregistrementPlugin;
 
@@ -128,6 +132,7 @@ impl Plugin for EnregistrementPlugin {
             .add_systems(
                 FixedPostUpdate,
                 reperer
+                    .in_set(Reperes)
                     .after(Hachage)
                     .after(Instantanes)
                     .before(signal_message_update_system)

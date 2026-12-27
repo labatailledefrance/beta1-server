@@ -8,6 +8,7 @@
 //! champs privés) ; chaque énumération ses variantes, avec [`sauver_enum`].
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 
 use beta1_common::catalogue::{
     AeronefInitial, Colis, ConstructionInitiale, Echelon, GroupeInitial, IdAeronef, IdArme, IdBombe, IdConstruction,
@@ -184,6 +185,16 @@ impl<T: Sauver> Sauver for Option<T> {
             1 => Ok(Some(T::lire(r)?)),
             _ => Err(Invalid),
         }
+    }
+}
+
+/// Partagé, il s'écrit comme sa valeur ; relu, il ne l'est plus.
+impl<T: Sauver> Sauver for Arc<T> {
+    fn ecrire(&self, w: &mut Writer) {
+        T::ecrire(self, w);
+    }
+    fn lire(r: &mut Reader) -> Result<Self> {
+        T::lire(r).map(Arc::new)
     }
 }
 

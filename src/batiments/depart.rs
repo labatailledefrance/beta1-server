@@ -1,6 +1,8 @@
 //! Dégâts de départ (G-06, B-02) : l'infrastructure est intacte en 2030, sauf là où le scénario ou un mod
 //! l'a endommagée. Comme ceux d'un souffle : même barre de vie, mêmes états visibles, mêmes gravats.
 
+use std::sync::Arc;
+
 use bevy::prelude::*;
 
 use beta1_common::batiment::etat;
@@ -38,6 +40,6 @@ pub fn endommager(
         }
         etats.version = tick.0;
         degats.version = tick.0;
-        feux.tiles.entry(t).or_insert(connus);
+        feux.tiles.entry(t).or_insert_with(|| Arc::new(connus));
     }
 }

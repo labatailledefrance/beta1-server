@@ -52,30 +52,36 @@ pub fn en_ligne(m: Monde, centre: Pos) -> (App, Joueur) {
     a.add_plugins(ReseauPlugin(shared));
     app::verifier(&mut a).unwrap();
     app::avancer_de(&mut a, 40);
-    let (mut ws, _) = tungstenite::connect(url).unwrap();
-    if let MaybeTlsStream::Plain(s) = ws.get_mut() {
-        s.set_read_timeout(Some(ATTENTE)).unwrap();
-    }
-    let mut j = Joueur {
-        ws,
-        tick: None,
-        unites: vec![],
-        aeronefs: vec![],
-        navires: vec![],
-        trains: vec![],
-        munitions: vec![],
-        batiments: vec![],
-        explosions: vec![],
-        recus: vec![],
-        taille: 0,
-    };
-    j.envoyer(&ClientMessage::Hello { fingerprint: FINGERPRINT });
-    j.envoyer(&ClientMessage::vue(centre, 500.0));
+    let mut j = Joueur::connecter(&url, centre).unwrap();
     j.etat(&mut a);
     (a, j)
 }
 
 impl Joueur {
+    /// Rejoint le serveur à `url` et y regarde `centre`.
+    pub fn connecter(url: &str, centre: Pos) -> Result<Joueur, Box<tungstenite::Error>> {
+        let (mut ws, _) = tungstenite::connect(url)?;
+        if let MaybeTlsStream::Plain(s) = ws.get_mut() {
+            s.set_read_timeout(Some(ATTENTE)).unwrap();
+        }
+        let mut j = Joueur {
+            ws,
+            tick: None,
+            unites: vec![],
+            aeronefs: vec![],
+            navires: vec![],
+            trains: vec![],
+            munitions: vec![],
+            batiments: vec![],
+            explosions: vec![],
+            recus: vec![],
+            taille: 0,
+        };
+        j.envoyer(&ClientMessage::Hello { fingerprint: FINGERPRINT });
+        j.envoyer(&ClientMessage::vue(centre, 500.0));
+        Ok(j)
+    }
+
     /// Envoie un message au serveur.
     pub fn envoyer(&mut self, m: &ClientMessage) {
         self.ws.send(Message::Binary(m.encode().into())).unwrap();
@@ -99,7 +105,7 @@ impl Joueur {
     }
 
     /// Lit un message ; `false` : rien n'est venu à temps.
-    fn lire(&mut self) -> bool {
+    pub fn lire(&mut self) -> bool {
         let Ok(m) = self.ws.read() else { return false };
         let Message::Binary(b) = m else { return true };
         match ServerMessage::decode(&b).unwrap() {

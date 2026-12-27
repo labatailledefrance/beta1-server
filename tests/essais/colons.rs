@@ -527,7 +527,7 @@ fn connues_du_feu(a: &mut App) {
     let centres = MAISONS.iter().map(|(_, [[x, y], _], _)| [x + 5.0, y + 5.0]).collect();
     let ids = MAISONS.iter().map(|m| m.0).collect();
     let b = BatimentsTile::new(ids, centres, vec![7.0; MAISONS.len()], vec![2; MAISONS.len()]);
-    a.world_mut().resource_mut::<FeuxBatiments>().tiles.insert(T, b);
+    a.world_mut().resource_mut::<FeuxBatiments>().tiles.insert(T, Arc::new(b));
 }
 
 /// Une maison qui brûle est évacuée vers les logements libres voisins ; un bâtiment perdu emporte ceux
