@@ -66,6 +66,7 @@
 //! threads ni de l'ordre d'itération.
 
 pub mod abris;
+mod corvee;
 mod cuisine;
 mod officiers;
 pub mod piles;
@@ -97,6 +98,7 @@ use crate::risque::CarteSanitaire;
 use crate::trains::{Roulage, Train};
 use crate::unites::{ABord, Comptage, Dedans, EtapeCorps, Feu, Mobile, Ordre, Unite};
 use crate::zombies::presence::Presence;
+use corvee::Corvee;
 use officiers::Officiers;
 use piles::{A_CHANGER, Optiques, Prises};
 use soins::{Bord, Endroit, Equipe, Operation, Patient, embaucher, hopitaux, operations, soigner};
@@ -198,7 +200,7 @@ pub struct Sante {
     pub equipement: u8,
     /// Tick jusqu'où le bois qu'elle a reçu chauffe son abri.
     pub chauffe: u64,
-    /// Vivres, eau, soins et piles de son inventaire (D-05).
+    /// Vivres, eau, soins, piles et sacs mortuaires de son inventaire (D-05).
     pub provisions: Provisions,
     /// Sang reçu pour son opération (poches).
     pub sang: f32,
@@ -308,6 +310,7 @@ impl Sante {
             (p.medicaments, q.medicaments),
             (p.materiel, q.materiel),
             (p.piles, q.piles),
+            (p.sacs, q.sacs),
         ];
         toutes.map(
             |(reste, plein)| {
@@ -387,6 +390,8 @@ pub struct FileSante {
     pub pertes: Vec<(u64, UnitePerdue)>,
     /// Zombies abattus, par tireur.
     pub abattus: BTreeMap<u32, u32>,
+    /// Corps ramassés, par personne (A-16).
+    pub ramasses: BTreeMap<u32, u32>,
     /// Blessures venues d'ailleurs : (unité, grave).
     pub blesses: Vec<(u32, bool)>,
     /// Éclats d'obus amis.
@@ -395,14 +400,18 @@ pub struct FileSante {
     pub deuils: Vec<(u64, CivilsPerdus)>,
 }
 
+/// Un compte par personne.
+type Comptes = BTreeMap<u32, u32>;
+
 impl FileSante {
     /// Retire de la file ce qui n'est qu'aux personnes du créneau `creneau_du_tick` : leurs
-    /// zombies abattus et leurs blessures (aussi ceux d'une unité sans santé, que personne ne
-    /// lirait).
-    fn prendre(&mut self, creneau_du_tick: u64) -> (BTreeMap<u32, u32>, Vec<(u32, bool)>) {
+    /// zombies abattus, les corps qu'elles ont ramassés et leurs blessures (aussi ceux d'une unité
+    /// sans santé, que personne ne lirait).
+    fn prendre(&mut self, creneau_du_tick: u64) -> (Comptes, Comptes, Vec<(u32, bool)>) {
         let abattus = self.abattus.extract_if(.., |n, _| creneau(*n) == creneau_du_tick).collect();
+        let ramasses = self.ramasses.extract_if(.., |n, _| creneau(*n) == creneau_du_tick).collect();
         let blesses = self.blesses.extract_if(.., |(n, _)| creneau(*n) == creneau_du_tick).collect();
-        (abattus, blesses)
+        (abattus, ramasses, blesses)
     }
 
     /// Oublie les pertes et les éclats que tous les créneaux ont lus : arrivés une période ou
@@ -544,6 +553,10 @@ impl Plugin for SantePlugin {
             .add_systems(FixedUpdate, equiper.in_set(Phase::Tiles).after(crate::unites::Deploiement))
             .add_systems(FixedUpdate, abris::loger.in_set(Phase::Perception).after(Comptage))
             .add_systems(FixedUpdate, inscrire.in_set(Phase::Logistique).before(demander))
+            .add_systems(
+                FixedUpdate,
+                noter_les_ramasses.in_set(Phase::Logistique).before(crate::corps::Ramassage).before(MiseAJour),
+            )
             .add_systems(FixedUpdate, embaucher.in_set(Phase::Logistique).before(crate::production::DemandesDesSites))
             .add_systems(
                 FixedUpdate,
@@ -616,6 +629,14 @@ fn inscrire(
     }
 }
 
+/// Met en file les corps ramassés au tick d'avant. Ces messages passent d'un tick à l'autre avec l'état, pour l'ordre de
+/// ceux qui les portent ; lus au tick même, une reprise les compterait deux fois.
+fn noter_les_ramasses(mut pris: MessageReader<crate::corps::CorpsPris>, mut file: ResMut<FileSante>) {
+    for x in pris.read() {
+        *file.ramasses.entry(x.unite).or_insert(0) += 1;
+    }
+}
+
 /// Met en file les événements de ce tick : pertes, civils morts, zombies abattus, blessures, éclats.
 fn collecter(
     (mut pertes, mut deuils): (MessageReader<UnitePerdue>, MessageReader<CivilsPerdus>),
@@ -653,7 +674,7 @@ fn demander(
     (courant, emplois): (Courant, Res<Emplois>),
     constructions: Query<&Construction>,
     (registre, loges): (Res<Registre>, Res<abris::Loges>),
-    personnes: Query<(&Unite, &Mobile, &Sante, Has<Dedans>)>,
+    personnes: Query<(&Unite, &Mobile, &Ordre, &Sante, Has<Dedans>)>,
     a_bord: Bord,
     mut affectations: ResMut<Affectations>,
     mut demandes: MessageWriter<Demande>,
@@ -670,7 +691,7 @@ fn demander(
         let soignants: Vec<Pos> = infirmiers.filter(|(.., s, _)| s.peut_travailler()).map(|(_, m, ..)| m.pos).collect();
         let mut ouverts = hopitaux(&catalogue, &r, (&courant, &emplois), &soignants, &constructions);
         ouverts.extend(a_bord.hopitaux(&catalogue));
-        let au_sol = personnes.iter().map(|(u, m, s, _)| (u.numero, Endroit::Sol(m.pos), s.blessure));
+        let au_sol = personnes.iter().map(|(u, m, _, s, _)| (u.numero, Endroit::Sol(m.pos), s.blessure));
         affectations.0 = operations(&ouverts, au_sol.chain(a_bord.blesses()), creneau_du_tick);
     }
     let heure = horloge.heure(tick.0);
@@ -681,7 +702,7 @@ fn demander(
         }
     };
     let chaud = catalogue.repas_chaud();
-    for (u, m, s, dedans) in liste {
+    for (u, m, ordre, s, dedans) in liste {
         let logee = loges.0.contains_key(&u.numero);
         if let Some(x) = cuisine::commander(&r, chaud, logee, s) {
             demander(u, m.pos, x.ressource, None, x.quantite);
@@ -700,7 +721,8 @@ fn demander(
         }
         let operation = affectations.0.get(&u.numero);
         let depot = operation.and_then(Operation::depot);
-        let (cout, sang) = operation.map(|x| x.cout(&r)).unwrap_or_default();
+        let (mut cout, sang) = operation.map(|x| x.cout(&r)).unwrap_or_default();
+        cout.sacs = corvee::sacs_voulus(au_travail(ordre, Some(m.pos)).1);
         demander(u, depot.unwrap_or(m.pos), r.sang, None, sang - s.sang);
         let vide = Provisions::default();
         let emporte = if complete(u.numero, tick.0) { plein(catalogue.unite(u.genre)) } else { vide };
@@ -717,15 +739,16 @@ fn demander(
 }
 
 /// Ce qui manque à l'inventaire d'une personne : de quoi avoir `plein`, ou au moins ce dont elle a
-/// besoin tout de suite (une ration, une prise d'eau, les soins de son état, ce que coûte son `operation`).
-fn manque(r: &ReglesSante, s: &Sante, plein: &Provisions, operation: &Provisions) -> Provisions {
+/// besoin tout de suite (une ration, une prise d'eau, les soins de son état, ce que coûte son opération ou sa corvée, `cout`).
+fn manque(r: &ReglesSante, s: &Sante, plein: &Provisions, cout: &Provisions) -> Provisions {
     let si = |oui: bool, q: f32| if oui { q } else { 0.0 };
     let besoin = Provisions {
         rations: si(s.faim > r.seuil_vivres, 1.0),
-        eau: si(s.soif > r.seuil_vivres, r.eau_par_prise) + operation.eau,
-        medicaments: si(s.malade == Some(0), r.medicaments_maladie) + operation.medicaments,
-        materiel: si(s.blessure == (Blessure::Legere { gueri_au: 0 }), r.materiel_legere) + operation.materiel,
+        eau: si(s.soif > r.seuil_vivres, r.eau_par_prise) + cout.eau,
+        medicaments: si(s.malade == Some(0), r.medicaments_maladie) + cout.medicaments,
+        materiel: si(s.blessure == (Blessure::Legere { gueri_au: 0 }), r.materiel_legere) + cout.materiel,
         piles: 0.0,
+        sacs: cout.sacs,
     };
     let reste = |plein: f32, besoin: f32, porte: f32| (plein.max(besoin) - porte).max(0.0);
     let p = &s.provisions;
@@ -736,6 +759,7 @@ fn manque(r: &ReglesSante, s: &Sante, plein: &Provisions, operation: &Provisions
         materiel: reste(plein.materiel, besoin.materiel, p.materiel),
         // On ne change pas des piles à peine entamées.
         piles: si(p.piles < plein.piles * A_CHANGER, plein.piles - p.piles),
+        sacs: reste(plein.sacs, besoin.sacs, p.sacs),
     }
 }
 
@@ -808,7 +832,9 @@ struct Contexte<'a, 'w, 's> {
     /// Pertes et éclats en attente.
     file: &'a FileSante,
     /// Zombies abattus par les personnes du créneau, par tireur.
-    abattus: BTreeMap<u32, u32>,
+    abattus: Comptes,
+    /// Corps qu'elles ont ramassés.
+    ramasses: Comptes,
     /// Blessures venues d'ailleurs des personnes du créneau : (unité, grave).
     blesses: Vec<(u32, bool)>,
     /// Chef de chaque formation.
@@ -909,26 +935,6 @@ fn au_travail(ordre: &Ordre, pos: Option<Pos>) -> (bool, Option<Corvee>) {
     }
 }
 
-/// Une personne manipule des corps (A-16).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Corvee {
-    /// Incinérateur ou fosse commune où elle les porte (son numéro) ; `None` : au tas de la zone
-    /// qu'elle décontamine.
-    site: Option<u32>,
-}
-
-/// Ce que pèse sur le moral chaque site de traitement où travaille une des personnes `lues`
-/// ([`beta1_common::catalogue::Traitement::moral`]).
-fn poids_des_sites(catalogue: &Catalogue, constructions: &Query<&Construction>, lues: &[Lue]) -> BTreeMap<u32, f32> {
-    let sites: BTreeSet<u32> = lues.iter().filter_map(|l| l.corps?.site).collect();
-    if sites.is_empty() {
-        return BTreeMap::new();
-    }
-    let traitement = |c: &Construction| catalogue.construction(c.genre)?.traitement;
-    let siens = constructions.iter().filter(|c| sites.contains(&c.numero));
-    siens.filter_map(|c| Some((c.numero, traitement(c)?.moral))).collect()
-}
-
 /// Ce que le plugin des unités doit faire d'une personne mise à jour.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Suite {
@@ -978,7 +984,7 @@ fn mettre_a_jour(
 ) {
     let recues = crate::logistique::livrees(livraisons.read());
     let t = tick.0;
-    let (abattus, blesses) = file.prendre(t % PERIODE);
+    let (abattus, ramasses, blesses) = file.prendre(t % PERIODE);
     if let Some(r) = catalogue.sante().copied() {
         let mut lues = lire(&personnes, registre.du_creneau(t % PERIODE), &loges);
         let chefs = chefs(&registre, &personnes, &lues, &file.pertes);
@@ -999,11 +1005,12 @@ fn mettre_a_jour(
             affectations: &affectations,
             file: &file,
             abattus,
+            ramasses,
             blesses,
             chefs,
             officiers,
             transports,
-            sites: poids_des_sites(&catalogue, &constructions, &lues),
+            sites: corvee::poids_des_sites(&catalogue, &constructions, &lues),
         };
         let mut optiques = Optiques::new(r, Ciel::new(t, &horloge, &meteo), prises);
         for l in &lues {
@@ -1171,8 +1178,9 @@ fn une_personne(c: &Contexte, u: &Unite, ty: &TypeUnite, a: &Activite, s: &mut S
     if let Some(x) = a.corps.filter(|_| s.peut_travailler()) {
         // Brûler les corps pèse plus que les mettre en terre (A-16) ; personne ne s'y habitue.
         let poids = x.site.and_then(|n| c.sites.get(&n)).copied().unwrap_or(1.0);
-        moral -= r.moral_corps_par_heure * poids * H;
-        usure += r.usure_corps_par_heure * H;
+        let peine = corvee::peine(r, poids, s);
+        moral -= peine.0;
+        usure += peine.1;
     }
     (moral, usure) = pertes(c, u, a.pos, (moral, usure));
     moral *= trait_moral;
@@ -1203,6 +1211,7 @@ fn une_personne(c: &Contexte, u: &Unite, ty: &TypeUnite, a: &Activite, s: &mut S
     blessures(c, u.numero, a, s);
     let mut suite = suites_des_blessures(c, u.numero, ty, s);
     suite.mort = maladie(c, u, ty, (a, froid), suite.mort, s);
+    corvee::user(s, c.ramasses.get(&u.numero).copied().unwrap_or(0));
     debandade(c, u.numero, a.pos, r.seuil_debandade * trait_debandade, s);
     effets(r, chef, s);
     suite
@@ -1235,6 +1244,7 @@ fn recevoir(c: &Contexte, numero: u32, (repas, logee): (Option<Repas>, bool), s:
     p.medicaments += recu(r.medicaments).unwrap_or(0.0);
     p.materiel += recu(r.materiel).unwrap_or(0.0);
     p.piles += recu(r.piles).unwrap_or(0.0);
+    p.sacs += recu(r.sacs).unwrap_or(0.0);
     s.sang += recu(r.sang).unwrap_or(0.0);
 }
 
@@ -1248,7 +1258,7 @@ fn besoins(c: &Contexte, a: &Activite, chaleur: f32, plein: &Provisions, s: &mut
         // Elle débarque l'inventaire plein.
         let p = &mut s.provisions;
         (p.rations, p.eau) = (p.rations.max(plein.rations), p.eau.max(plein.eau));
-        p.piles = p.piles.max(plein.piles);
+        (p.piles, p.sacs) = (p.piles.max(plein.piles), p.sacs.max(plein.sacs));
     } else {
         jauge(&mut s.faim, r.faim_par_heure * H);
         jauge(&mut s.soif, r.soif_par_heure * (1.0 + r.soif_chaleur * chaleur) * H);
@@ -1412,7 +1422,7 @@ fn maladie(c: &Contexte, u: &Unite, ty: &TypeUnite, (a, froid): (&Activite, f32)
     match s.malade {
         None if !mort => {
             let mut risque = r.risque_fond + a.pos.map_or(0.0, |p| c.carte.en(p));
-            if a.corps.is_some() && !ty.sanitaire {
+            if a.corps.is_some() && !ty.sanitaire && !corvee::en_sac(s) {
                 risque += r.risque_decontamination;
             }
             let p = r.maladie_par_heure * H * risque * (1.0 + froid) * (1.0 + s.faim + s.fatigue);
@@ -1502,8 +1512,8 @@ crate::etat::format::sauver_struct!(Sante {
     precision,
     vitesse
 });
-crate::etat::format::sauver_struct!(Provisions { rations, eau, medicaments, materiel, piles });
-crate::etat::format::sauver_struct!(FileSante { pertes, abattus, blesses, eclats, deuils });
+crate::etat::format::sauver_struct!(Provisions { rations, eau, medicaments, materiel, piles, sacs });
+crate::etat::format::sauver_struct!(FileSante { pertes, abattus, ramasses, blesses, eclats, deuils });
 crate::etat::format::sauver_struct!(UnitePerdue { numero, genre, formation, rang, pos });
 crate::etat::format::sauver_struct!(Eclats { tick, pos, rayon, tirage });
 crate::etat::format::sauver_struct!(CivilsPerdus { pos, nombre });
@@ -1552,7 +1562,7 @@ mod tests {
     fn inventaire_complete_ou_besoin_du_moment() {
         let mut r = ReglesSante::uniformes(IdRessource(0), 1.0);
         (r.seuil_vivres, r.eau_par_prise, r.materiel_legere, r.materiel_chirurgie) = (0.5, 2.0, 0.2, 2.0);
-        let plein = Provisions { rations: 2.0, eau: 4.0, medicaments: 0.0, materiel: 0.2, piles: 1.0 };
+        let plein = Provisions { rations: 2.0, eau: 4.0, medicaments: 0.0, materiel: 0.2, piles: 1.0, sacs: 0.0 };
         let mut s = Sante::neuve(None);
         s.provisions = Provisions { eau: 1.0, ..plein };
         let vide = Provisions::default();
@@ -1572,7 +1582,7 @@ mod tests {
         assert!(employer(&mut materiel, r.materiel_chirurgie) && materiel < 1e-6, "{materiel}");
         assert!(!employer(&mut 1.5, 2.0));
         // Vue du client : en part du plein, au complet s'il n'en emporte pas.
-        assert_eq!(s.vue(&plein).provisions, [255, 64, 255, 255, 255]);
+        assert_eq!(s.vue(&plein).provisions, [255, 64, 255, 255, 255, 255]);
     }
 
     #[test]

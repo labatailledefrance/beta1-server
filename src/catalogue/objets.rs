@@ -43,6 +43,7 @@ mod marche;
 mod marquage;
 mod metiers;
 mod mobilier;
+mod monuments;
 mod navires;
 mod oceans;
 mod ouvrages;
@@ -86,6 +87,7 @@ pub use marche::Marche;
 pub use marquage::Marquage;
 pub use metiers::{Emploi, Metier};
 pub use mobilier::{Mobilier, RueMobilier, SignalMobilier};
+pub use monuments::Monument;
 pub use navires::{CanonNaval, Navire, PontEnvol, Propulsion, Ravitailleur};
 pub use oceans::{CanalMer, Ocean, PassageMer, PorteMer};
 pub use ouvrages::Ouvrage;
@@ -183,6 +185,8 @@ pub enum Objet {
     /// Grand ouvrage célèbre : un pont à haubans, suspendu, levant ou en arc, décrit en données
     /// (C-09). De l'affichage, sauf sa charge limite (B-03).
     GrandOuvrage(Box<GrandOuvrage>),
+    /// Monument : un modèle à la place des bâtiments générés (B-02). De l'affichage : hors du hash d'état.
+    Monument(Monument),
     /// Mobilier ou signalisation des rues : un modèle et sa règle (G-06, C-09). De l'affichage :
     /// hors du hash d'état.
     Mobilier(Mobilier),
@@ -247,6 +251,7 @@ impl Objet {
             Objet::Style(_) => "style",
             Objet::Marquage(_) => "marquage",
             Objet::GrandOuvrage(_) => "grand_ouvrage",
+            Objet::Monument(_) => "monument",
             Objet::Mobilier(_) => "mobilier",
             Objet::Civils(_) => "civils",
             Objet::SurchargeMaree(_) => "surcharge_maree",
@@ -295,6 +300,7 @@ impl Objet {
             Objet::Style(s) => s.verifier(erreurs),
             Objet::Marquage(m) => m.verifier(erreurs),
             Objet::GrandOuvrage(o) => o.verifier(erreurs),
+            Objet::Monument(m) => m.verifier(erreurs),
             Objet::Mobilier(m) => m.verifier(erreurs),
             Objet::Civils(c) => c.verifier(erreurs),
             Objet::SurchargeMaree(s) => s.verifier(erreurs),

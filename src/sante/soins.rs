@@ -411,7 +411,7 @@ mod tests {
         (r.sang_chirurgie, r.eau_chirurgie) = (2.0, 20.0);
         let o = Pos { tile: TileId { ix: 104, iy: 6848 }, local: [0.0, 0.0] };
         let sans_eau = Operation { hopital: 7, depot: Some(o), eau: false };
-        let soins = Provisions { rations: 1.0, eau: 2.0, medicaments: 1.0, materiel: 1.5, piles: 0.0 };
+        let soins = Provisions { rations: 1.0, eau: 2.0, medicaments: 1.0, materiel: 1.5, ..Provisions::default() };
         let mut s = Sante { provisions: soins, sang: 2.0, ..Sante::neuve(None) };
         let avant = s;
         assert_eq!(sans_eau.commencer(&r, &mut s), None);

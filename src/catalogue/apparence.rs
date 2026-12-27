@@ -1,10 +1,11 @@
 //! Ce que l'affichage reprend des objets du catalogue (E-02) : leurs bruits, leurs signes sur la carte, les saisons des
-//! arbres. Hors du hash d'état : changer un son ne remet pas le monde à zéro.
+//! arbres, les monuments. Hors du hash d'état : changer un son ne remet pas le monde à zéro.
 
 use std::collections::BTreeMap;
 
 use beta1_common::affichage::GenreModele;
 use beta1_common::affichage::bruits::{Bruit, Occasion};
+use beta1_common::affichage::monuments::Monument;
 use beta1_common::affichage::saisons::Saison;
 use beta1_common::affichage::signes::{Signe, SigneDeType};
 
@@ -64,5 +65,21 @@ pub(super) fn saisons(objets: &BTreeMap<(&'static str, String), Lu>, erreurs: &m
         }
     }
     v.sort_by(|a, b| a.arbre.cmp(&b.arbre));
+    v
+}
+
+/// Monuments (B-02), dans l'ordre des identifiants ; un bâtiment n'est que dans un monument.
+pub(super) fn monuments(objets: &BTreeMap<(&'static str, String), Lu>, erreurs: &mut Erreurs) -> Vec<Monument> {
+    let mut deja: BTreeMap<u64, &String> = BTreeMap::new();
+    let mut v = Vec::new();
+    for ((_, id), lu) in objets {
+        let Objet::Monument(m) = &lu.objet else { continue };
+        for &b in &m.batiments {
+            if let Some(autre) = deja.insert(b, id).filter(|autre| *autre != id) {
+                erreurs.ajouter(&lu.chemin, format!("bâtiment {b} déjà dans « {autre} »"));
+            }
+        }
+        v.push(m.compiler(id));
+    }
     v
 }

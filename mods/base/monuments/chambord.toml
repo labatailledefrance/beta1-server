@@ -1,0 +1,9 @@
+#:schema ../../../schema/objet.schema.json
+# Château de Chambord : le donjon et les ailes (le principal), puis l'enceinte basse. L'origine est au centre du donjon ;
+# le devant du modèle suit la façade de la rivière, vers le nord-est.
+[monument]
+modele = "chambord"
+batiments = [321896007, 321896006]
+zone = "LAMB93"
+position = [588602.8, 6725031.2, 77.6]
+cap = 49.7

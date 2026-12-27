@@ -31,8 +31,8 @@ const VSS: u32 = 11;
 /// Mod `base` et un mod d'essai : un groupe de combat en (-100, 100) de `T`, à côté d'un dépôt
 /// (vivres, eau, soins) et d'un hôpital de campagne bâti ; un fusilier seul en (300, 300), loin
 /// de tout, un Griffon VSS à 20 m de lui ; un infirmier seul en (-90, 100) ; sans zombie. Règles de santé de
-/// `base`, sauf un délai de chirurgie d'une minute et un ramassage des corps d'un par seconde.
-fn catalogue() -> Catalogue {
+/// `base`, sauf un délai de chirurgie d'une minute, un ramassage des corps d'un par seconde et ces `autres` valeurs.
+fn catalogue(autres: &[(&str, &str)]) -> Catalogue {
     let d = commun::dossier();
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base");
     std::os::unix::fs::symlink(&base, d.join("base")).unwrap();
@@ -43,10 +43,13 @@ fn catalogue() -> Catalogue {
         "id = \"essai-sante\"\nversion = \"0.1.0\"\ndependances = [\"base\"]\n",
     )
     .unwrap();
-    let sante = std::fs::read_to_string(base.join("sante/sante.toml"))
-        .unwrap()
-        .replace("delai_chirurgie = 7200.0", "delai_chirurgie = 60.0")
-        .replace("debit_decontamination = 2.0", "debit_decontamination = 60.0");
+    let mut sante = std::fs::read_to_string(base.join("sante/sante.toml")).unwrap();
+    let siennes =
+        [("delai_chirurgie", "delai_chirurgie = 60.0"), ("debit_decontamination", "debit_decontamination = 60.0")];
+    for (champ, ligne) in siennes.iter().chain(autres) {
+        let avant = sante.lines().find(|l| l.split(" = ").next() == Some(*champ)).unwrap().to_owned();
+        sante = sante.replace(&format!("\n{avant}\n"), &format!("\n{ligne}\n"));
+    }
     std::fs::write(d.join("essai-sante/sante/sante.toml"), sante).unwrap();
     std::fs::write(
         d.join("essai-sante/scenarios/officiel.toml"),
@@ -94,8 +97,13 @@ y = 6837620.0
 }
 
 fn monde(threads: usize) -> App {
+    monde_de(threads, &[])
+}
+
+/// Le monde d'essai, où ces champs des règles de santé ont une autre valeur : (champ, sa ligne).
+fn monde_de(threads: usize, autres: &[(&str, &str)]) -> App {
     let p = commun::ouvrir(&[&[T]]);
-    let m = Monde::new(catalogue(), Some(p), "officiel").unwrap();
+    let m = Monde::new(catalogue(autres), Some(p), "officiel").unwrap();
     let mut a = app::app(m, threads, false);
     app::avancer_de(&mut a, 40);
     a
@@ -309,22 +317,55 @@ fn decontamination_en_tas() {
     let corps = ressource(&a, "corps");
     let zone = Pos { tile: T, local: [-100.0, 150.0] };
     let tas = zone.offset([25.0, 0.0]);
-    a.world_mut().write_message(Tombe { pos: tas, nombre: 5 });
+    a.world_mut().write_message(Tombe { pos: tas, nombre: 20 });
+    // Cinq sacs mortuaires au dépôt : les fantassins n'en ont pas sur eux.
+    let sacs = ressource(&a, "sacs-mortuaires");
+    let mut q = a.world_mut().query::<&mut Depot>();
+    q.iter_mut(a.world_mut()).find(|d| d.numero == 0).unwrap().ajouter(sacs, 5.0);
     app::avancer_de(&mut a, 1);
-    assert_eq!(a.world().resource::<Corps>().en(tas), 5);
+    assert_eq!(a.world().resource::<Corps>().en(tas), 20);
     a.world_mut().write_message(OrdreJoueur {
         origine: 0,
         unites: vec![2, 3],
         consigne: Consigne::Decontaminer { zone },
     });
-    app::avancer_de(&mut a, 1200);
+    app::avancer_de(&mut a, 2400);
     assert_eq!(a.world().resource::<Corps>().en(tas), 0, "tous ramassés");
     let mut q = a.world_mut().query::<&Depot>();
     let ramasses: f32 = q.iter(a.world()).filter(|d| d.sol).map(|d| d.quantite(corps)).sum();
-    assert_eq!(ramasses, 5.0, "en tas au centre de la zone");
+    assert_eq!(ramasses, 20.0, "en tas au centre de la zone");
+    // Un sac par corps tant qu'il y en a, pris un à un ; ceux qui ne ramassent pas n'en prennent pas.
+    assert_eq!(depot(&mut a).quantite(sacs), 0.0);
+    assert!(santes(&mut a).iter().all(|(_, s)| s.provisions.sacs == 0.0));
     // Le travail donne de l'expérience (l'usure gagnée retombe au repos, en tile sûre).
     assert!(sante(&mut a, 2).unwrap().experience > 0.0);
     assert_eq!(sante(&mut a, 4).unwrap().experience, 0.0);
+}
+
+/// Auprès des corps, un fantassin sans sac mortuaire risque d'en tomber malade ; avec, non (A-17).
+#[test]
+fn les_corps_rendent_malade_sans_sac() {
+    let malades = |sacs: f32| {
+        let mut a = monde_de(
+            2,
+            &[
+                ("maladie_par_heure", "maladie_par_heure = 1.0"),
+                ("risque_decontamination", "risque_decontamination = 100.0"),
+                ("debit_decontamination", "debit_decontamination = 2.0"),
+            ],
+        );
+        let groupe: Vec<u32> = (1..ISOLE).collect();
+        changer(&mut a, &groupe, |s| s.provisions.sacs = sacs);
+        let zone = Pos { tile: T, local: [-100.0, 150.0] };
+        a.world_mut().write_message(Tombe { pos: zone.offset([25.0, 0.0]), nombre: 60 });
+        app::avancer_de(&mut a, 1);
+        let consigne = Consigne::Decontaminer { zone };
+        a.world_mut().write_message(OrdreJoueur { origine: 0, unites: groupe, consigne });
+        app::avancer_de(&mut a, 120 * PERIODE);
+        santes(&mut a).iter().filter(|(_, s)| s.malade.is_some()).count()
+    };
+    let (sans, avec) = (malades(0.0), malades(50.0));
+    assert!(sans > 3 && avec < 2, "{sans} malades sans sacs, {avec} avec");
 }
 
 #[test]

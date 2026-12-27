@@ -16,7 +16,8 @@
 //! **Décontamination** (A-16) : une personne apte qui a l'ordre `Decontaminer` et se tient
 //! sur sa case ramasse les corps, au débit des règles de santé ; chaque corps ramassé va au
 //! tas, au centre de la zone ([`CorpsRamasses`]) : un dépôt au sol de corps, que la
-//! logistique tient et que les camions chargent ensuite vers une fosse ou un incinérateur.
+//! logistique tient et que les camions chargent ensuite vers une fosse ou un incinérateur. Il use un sac mortuaire de qui
+//! le prend ([`CorpsPris`]).
 
 use std::collections::BTreeMap;
 
@@ -48,8 +49,8 @@ pub struct CorpsRamasses {
     pub nombre: u16,
 }
 
-/// Une personne affectée à un site de traitement a ramassé un corps (phase Logistique) : elle le
-/// porte ([`crate::unites::traitement`]).
+/// Une personne a ramassé un corps (phase Logistique) : elle y use un sac mortuaire, si elle en a
+/// ([`crate::sante`]) ; affectée à un site de traitement, elle le porte ([`crate::unites::traitement`]).
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CorpsPris {
     /// Numéro de l'unité.
@@ -209,7 +210,7 @@ fn compter(tick: Res<Tick>, mut lus: MessageReader<Tombe>, mut corps: ResMut<Cor
 /// Une fois par seconde, ceux qui ramassent des corps sur leur case ([`Ramasseur`]), par numéro
 /// croissant : chacun un corps avec la chance que donne le débit des règles de santé. Ceux qui
 /// décontaminent les mettent en tas ([`CorpsRamasses`]) ; ceux d'un site de traitement les portent
-/// ensuite ([`CorpsPris`]).
+/// ensuite. Chacun l'annonce ([`CorpsPris`]).
 fn ramasser(
     (tick, catalogue, scenario): (Res<Tick>, Res<Catalogue>, Res<ScenarioEnCours>),
     mut lus: MessageReader<Ramasseur>,
@@ -229,13 +230,9 @@ fn ramasser(
     for (numero, zone, b) in liste {
         let x = beta1_common::rng::uniform(beta1_common::rng::hash3(graine ^ 0x434f_5250, u64::from(numero), tick.0));
         if x < chance && corps.enlever(b, 1, tick.0) > 0 {
-            match zone {
-                Some(zone) => {
-                    ramasses.write(CorpsRamasses { zone, nombre: 1 });
-                }
-                None => {
-                    pris.write(CorpsPris { unite: numero });
-                }
+            pris.write(CorpsPris { unite: numero });
+            if let Some(zone) = zone {
+                ramasses.write(CorpsRamasses { zone, nombre: 1 });
             }
         }
     }
