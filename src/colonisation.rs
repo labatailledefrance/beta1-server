@@ -38,7 +38,7 @@ use crate::zombies::presence::Presence;
 
 pub mod convois;
 
-use convois::ColonsABord;
+pub use convois::ColonsABord;
 
 /// Période de l'escale et de la lecture des logements (ticks) : 1 s.
 const PERIODE: u64 = secondes(1);

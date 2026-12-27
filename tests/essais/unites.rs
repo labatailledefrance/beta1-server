@@ -13,9 +13,10 @@ use beta1_server::constructions::{Construction, cases_fermees};
 use beta1_server::routes::grille::Grille;
 use beta1_server::sauvegarde::reprise::Reprise;
 use beta1_server::tiles::lecture::{DELAI_OUBLI, TERRAINS_LUS_MAX};
-use beta1_server::tiles::terrain::{P_EAU, P_PIETON};
+use beta1_server::tiles::terrain::{Obstacle, P_EAU, P_PIETON, case};
 use beta1_server::tiles::{
-    DELAI_ACTIVATION, Debloquer, LireTile, Publication, Rouverture, TerrainsLus, TileActive, TilesActives,
+    Bloquer, DELAI_ACTIVATION, Debloquer, Fermeture, LireTile, Publication, Rouverture, TerrainsLus, TileActive,
+    TilesActives,
 };
 use beta1_server::unites::{DELAI_CHEMIN, Mobile, Ordre, Trajet, Unite};
 
@@ -205,6 +206,32 @@ fn active(a: &App, t: TileId) -> bool {
 
 fn lue(a: &App, t: TileId) -> bool {
     a.world().resource::<TerrainsLus>().connu(t)
+}
+
+/// Un mur bâti pendant qu'un itinéraire se calcule : le calcul ne l'a pas vu, il est refait à sa reprise.
+#[test]
+fn un_mur_bati_pendant_le_calcul_fait_refaire_l_itineraire() {
+    let mut a = monde_en_plaine(&plaine(), 1, None);
+    app::avancer_de(&mut a, 40);
+    let depart = unites(&mut a)[2].1.pos;
+    donner(&mut a, 2, Ordre::Rejoindre { but: depart.offset([0.0, 120.0]) });
+    app::avancer_de(&mut a, 10);
+    // Quatre-vingts mètres de mur, en travers du chemin.
+    let mur = (-20..20).map(|i| depart.offset([2.0 * i as f32, 60.0]));
+    let cases = mur.map(|p| case(p.local).unwrap() as u32).collect();
+    let par = Fermeture::Construction(Obstacle { vue: true, hauteur: 250, cout: 10, allure: 0, porte: false });
+    a.world_mut().write_message(Bloquer { tile: depart.tile, cases, par });
+    app::avancer_de(&mut a, DELAI_CHEMIN - 9);
+    assert_eq!(trajet(&mut a, 2).pour, None, "l'itinéraire traverse le mur");
+    app::avancer_de(&mut a, DELAI_CHEMIN);
+    let t = trajet(&mut a, 2);
+    assert!(t.pour.is_some() && !t.echec);
+    let g = grille(&mut a);
+    let mut de = unites(&mut a)[2].1.pos;
+    for p in &t.pas {
+        assert!(g.segment_ok(de, p.pos, P_PIETON, 0), "de {de:?} à {:?}", p.pos);
+        de = p.pos;
+    }
 }
 
 /// Pose un gabion bâti en `BUT` ; rend ses cases dans `LOIN`.

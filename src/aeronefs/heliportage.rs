@@ -34,7 +34,7 @@ use crate::catalogue::{Catalogue, TypeAeronef};
 use crate::commandement::Organigramme;
 use crate::navires::{Nage, Navire, OrdreNavire, Transborde};
 use crate::passagers::{Passager, Places, choisir, passagers};
-use crate::rembarquement::{Attente, AuSol, Moyens, PLUS_PERSONNE};
+use crate::rembarquement::{Attente, AuSol, AvecColons, Moyens, PLUS_PERSONNE};
 use crate::sante::Sante;
 use crate::unites::{ABord, OrdreJoueur, Unite};
 
@@ -305,7 +305,7 @@ pub(super) fn charger(
 #[allow(clippy::type_complexity)]
 pub(super) fn appeler(
     (tick, catalogue, organigramme): (Res<Tick>, Res<Catalogue>, Res<Organigramme>),
-    (au_sol, a_bord): (Query<AuSol>, Query<(&Unite, &ABord)>),
+    (au_sol, a_bord, colons): (Query<AuSol>, Query<(&Unite, &ABord)>, Query<AvecColons>),
     navires: Query<(&Navire, &OrdreNavire)>,
     mut helicopteres: Query<(&Aeronef, &Vol, &Reservoir, &mut OrdreVol, &mut Heliportage)>,
     mut ordres: MessageWriter<OrdreJoueur>,
@@ -330,7 +330,7 @@ pub(super) fn appeler(
     for (a, .., h) in &liste {
         moyens.entry(h.0.map_or(0, |r| r.navire)).or_default().push(a.numero);
     }
-    let mut attente = Attente::relever(&catalogue, moyens, a_bord.iter(), &au_sol);
+    let mut attente = Attente::relever(&catalogue, moyens, a_bord.iter(), &colons, &au_sol);
     for (a, vol, reservoir, ordre, heliportage) in &mut liste {
         let Some(mut r) = heliportage.0 else { continue };
         let types = catalogue.aeronef(a.genre).zip(navires.iter().find(|(n, _)| n.numero == r.navire));

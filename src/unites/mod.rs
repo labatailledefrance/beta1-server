@@ -1054,13 +1054,14 @@ fn au_depot((pos, rayon): (Pos, f32), m: &Mobile, t: &Trajet, but: Pos) -> bool 
 /// vide, le plus proche à chaque fois. Un déblaiement (B-02), la reconstruction d'une mairie ou un pont du génie (A-08) attend qu'on puisse se tenir à
 /// côté : une ruine se dégage de proche en proche, depuis ses bords ; un pont avance depuis sa berge. Les engins
 /// choisissent avant les personnes : ce qui se lève attend sa grue, et ceux qu'elle fait attendre cherchent, une fois
-/// par seconde, un autre ouvrage.
+/// par seconde, un autre ouvrage. Un engin en panne, ou sans personne aux commandes, ne compte pas.
 fn choisir_chantiers(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     chantiers: Query<&Construction>,
     (actives, terrains): (Res<TilesActives>, Query<&TileActive>),
-    mut unites: Query<(&Unite, &Mobile, &mut Ordre, Option<&crate::sante::Sante>)>,
+    engins: travail::Engins,
+    mut unites: Query<travail::AEnvoyer>,
 ) {
     let mut toutes: Vec<&Construction> = chantiers.iter().collect();
     toutes.sort_unstable_by_key(|c| c.numero);
@@ -1076,8 +1077,17 @@ fn choisir_chantiers(
         Some((c.numero, Emprise::de(t, c.pos, c.cap)))
     };
     let emprises: Vec<(u32, Emprise)> = toutes.iter().filter_map(emprise).collect();
-    let envoye = |(u, m, o, s): (&Unite, &Mobile, &Ordre, Option<&crate::sante::Sante>)| match *o {
-        Ordre::Batir { zone, rayon, chantier, .. } => Some(travail::Envoye {
+    let pret = |u: &Unite, c: Option<&crate::vehicules::Carburant>| {
+        !travail::est_engin(&catalogue, u.genre) || engins.pret(u.numero, c)
+    };
+    let envoye = |(u, m, o, s, c): (
+        &Unite,
+        &Mobile,
+        &Ordre,
+        Option<&crate::sante::Sante>,
+        Option<&crate::vehicules::Carburant>,
+    )| match *o {
+        Ordre::Batir { zone, rayon, chantier, .. } if pret(u, c) => Some(travail::Envoye {
             numero: u.numero,
             genre: u.genre,
             regiment: s.and_then(|s| s.regiment),
@@ -1137,7 +1147,7 @@ fn choisir_chantiers(
         });
         choix.insert(numero, retenu);
     }
-    for (u, _, mut o, _) in &mut unites {
+    for (u, _, mut o, ..) in &mut unites {
         let Some(retenu) = choix.get(&u.numero) else { continue };
         let Ordre::Batir { zone, rayon, chantier, .. } = *o else { continue };
         // Qui garde son chantier y garde sa place.

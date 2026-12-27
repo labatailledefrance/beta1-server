@@ -16,6 +16,7 @@ use beta1_common::protocol::{Consigne, GenreAction, GenreAlerte};
 use beta1_server::actions::ActionsEnCours;
 use beta1_server::app::{self, Monde, Tick, secondes};
 use beta1_server::catalogue::Catalogue;
+use beta1_server::colonisation::ColonsABord;
 use beta1_server::corps::Corps;
 use beta1_server::explosions::Tir;
 use beta1_server::logistique::Depot;
@@ -210,6 +211,21 @@ fn monter_a_bord_puis_descendre() {
     assert_eq!(places.len(), 7);
     assert!(au_sol(&mut a, &vbci)[0].distance(PORT) < 150.0);
     assert_eq!(a_bord(&mut a, vbci[0]), equipage, "descendus avec lui");
+}
+
+/// Les colons à bord ont leur place : trois sur cinq, il en reste deux pour les soldats.
+#[test]
+fn les_colons_a_bord_prennent_des_places() {
+    let mut a = monde("Port d'essai", catalogue(&GROUPES), 1);
+    let (n, _) = ferry(&mut a);
+    let mut q = a.world_mut().query_filtered::<Entity, With<Navire>>();
+    let e = q.single(a.world()).unwrap();
+    a.world_mut().entity_mut(e).insert(ColonsABord { nombre: 3, convoi: None });
+    let marcheurs = du_type(&mut a, "fusilier")[..4].to_vec();
+    ordonner(&mut a, marcheurs.clone(), Consigne::Embarquer { vehicule: n });
+    jusqu_a(&mut a, "les deux places prises", |a| a_bord(a, n).len() == 2);
+    app::avancer_de(&mut a, secondes(30));
+    assert_eq!((a_bord(&mut a, n).len(), au_sol(&mut a, &marcheurs).len()), (2, 2), "les autres attendent à terre");
 }
 
 /// Un port sans garnison n'a pas de quai : l'ordre d'y embarquer ne fait rien.
