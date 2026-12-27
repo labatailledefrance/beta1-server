@@ -3,7 +3,7 @@
 //! Un PHA au large, au sud d'une tile d'essai, porte une EDA-R, qui porte un groupe.
 //! Débarquer : l'EDA-R est mise à l'eau derrière sa poupe. Envoyée à terre, elle avance
 //! jusqu'à la côte et s'y échoue ; Débarquer : le groupe descend sur la terre, devant son
-//! étrave. Une embarcation à flot ne débarque rien.
+//! étrave. Une embarcation à flot ne débarque rien. Échouée, elle est à la portée des zombies (G-02).
 //!
 //! Navette (G-06) : un engin vide un PHA de sa compagnie d'infanterie, en plusieurs voyages et
 //! par formations entières, puis de ses stocks ; les unités à terre suivent leur formation.
@@ -32,9 +32,10 @@ use beta1_server::catalogue::{self, Catalogue};
 use beta1_server::commandement::{Cible, OrdreRecu};
 use beta1_server::logistique::Depot;
 use beta1_server::navires::traversee::{Traversee, traversee_vue};
-use beta1_server::navires::{Cale, Embarquee, Embarques, Nage, Navire, OrdreNavire};
+use beta1_server::navires::{Cale, Embarquee, Embarques, Nage, Navire, OrdreNavire, etrave};
 use beta1_server::tiles::Publication;
-use beta1_server::unites::{ABord, Mobile, Ordre, OrdreJoueur, Unite};
+use beta1_server::unites::{ABord, Feu, Mobile, Mordue, Ordre, OrdreJoueur, Unite};
+use beta1_server::zombies::{Etat, Zombies};
 
 /// Tile d'essai (terre, mer sur sa rangée sud) et, au sud, une tile hors des données : la mer.
 const T: TileId = TileId { ix: 146, iy: 6837 };
@@ -221,6 +222,60 @@ fn mise_a_l_eau_echouage_et_debarquement() {
     let places = operation();
     // Même partie, mêmes places.
     assert_eq!(places, operation());
+}
+
+/// Échouée, l'EDA-R se voit de loin ; contre sa coque, un zombie mord un passager par seconde, et le mordu descend se
+/// changer sur la grève (G-02).
+#[test]
+fn echouee_ses_passagers_sont_mordus() {
+    let mut a = monde();
+    let v = navires(&mut a);
+    let (pha, eda) = (v[0].0, v[1].0);
+    ordre(&mut a, pha, Consigne::Debarquer);
+    app::avancer_de(&mut a, 5);
+    ordre(&mut a, eda, Consigne::Rejoindre { but: Pos::new(146, 6837, 0.0, -300.0) });
+    attendre(&mut a, 8000, "échouée", |a| navires(a)[1].2);
+    let a_terre = {
+        let mut q = a.world_mut().query::<(&Navire, &Nage)>();
+        let (n, nage) = q.iter(a.world()).find(|x| x.0.numero == eda).unwrap();
+        etrave(nage, a.world().resource::<Catalogue>().navire(n.genre).unwrap()).normalized()
+    };
+    let mordus = |a: &mut App| {
+        let mut q = a.world_mut().query_filtered::<&Unite, With<Mordue>>();
+        let mut l: Vec<u32> = q.iter(a.world()).map(|u| u.numero).collect();
+        l.sort_unstable();
+        l
+    };
+    // À 60 m au nord, tourné vers la mer : il voit ceux qu'elle porte.
+    commun::poser_zombie(&mut a, a_terre.offset([0.0, 60.0]), -std::f32::consts::FRAC_PI_2);
+    attendre(&mut a, 5, "vue", |a| {
+        a.world_mut().query::<&Zombies>().iter(a.world()).any(|z| z.liste.iter().any(|z| z.etat == Etat::Chasse))
+    });
+    assert_eq!((mordus(&mut a), unites(&mut a).len()), (vec![], 3));
+    // Contre l'étrave, le premier passager ; les autres restent à bord. Ses mitrailleuses se taisent : elles abattraient
+    // le zombie avant qu'il morde.
+    let armes: Vec<Entity> =
+        a.world_mut().query_filtered::<Entity, (With<Navire>, With<Feu>)>().iter(a.world()).collect();
+    for e in armes {
+        a.world_mut().entity_mut(e).remove::<Feu>();
+    }
+    let premier = unites(&mut a)[0].0;
+    for _ in 0..60 {
+        if !mordus(&mut a).is_empty() {
+            break;
+        }
+        commun::sans_zombies(&mut a);
+        commun::poser_zombie(&mut a, a_terre, 0.0);
+        app::avancer_de(&mut a, 1);
+    }
+    commun::sans_zombies(&mut a);
+    assert_eq!(mordus(&mut a), [premier]);
+    attendre(&mut a, 2, "descendu", |a| unites(a)[0].1.is_none());
+    let u = unites(&mut a);
+    assert!(u[0].2.unwrap().distance(a_terre) <= 80.0, "devant l'étrave : {u:?}");
+    assert!(u[1..].iter().all(|x| x.1 == Some(eda)), "les autres restent à bord : {u:?}");
+    // Il se change sur la grève.
+    attendre(&mut a, 15, "changé", |a| unites(a).len() == 2);
 }
 
 /// Un PHA porte une compagnie d'infanterie (95 hommes) et des stocks (80 t), un engin de 80

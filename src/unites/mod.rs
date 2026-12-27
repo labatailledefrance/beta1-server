@@ -112,6 +112,7 @@ mod ravitaillement;
 mod recrues;
 mod refuge;
 pub mod remise;
+mod repli;
 pub mod traitement;
 pub mod trajet;
 pub mod travail;
@@ -628,7 +629,7 @@ impl Plugin for UnitesPlugin {
             // Les réflexes écrivent leurs ordres avant ceux des joueurs : tous les lecteurs les suivent.
             .add_systems(
                 FixedUpdate,
-                (motorises::mener, abri::abriter, morsures::descendre)
+                (motorises::mener, abri::abriter, repli::replier, morsures::descendre)
                     .chain()
                     .in_set(Phase::Entrees)
                     .in_set(Reflexes)

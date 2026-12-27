@@ -1260,7 +1260,8 @@ pub struct Unite {
     /// Vue la nuit sans optique : `[unite.vue_de_nuit]`.
     #[serde(default)]
     pub vue_de_nuit: Option<VueDeNuit>,
-    /// Seuils du réflexe d'abri (D-02) d'un groupe à pied qu'elle commande : `[unite.abri]`.
+    /// Seuils du réflexe d'abri (D-02) d'un groupe à pied qu'elle commande, ou du réflexe de repli d'un véhicule ouvert :
+    /// `[unite.abri]`.
     #[serde(default)]
     pub abri: Option<Abri>,
     /// Réflexe de ravitaillement (D-02) : distance (m) où, à court et au calme, elle va seule se refaire à un dépôt, puis

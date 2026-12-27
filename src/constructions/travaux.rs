@@ -55,6 +55,16 @@ impl Etage {
     }
 }
 
+/// L'`ouvrage` de `c` peut-il avancer, vu sa pile ? On bâtit sur l'élément du dessous, on démonte par le haut. Sans son
+/// tour, un chantier attend sans que son emprise soit occupée.
+fn a_son_tour(c: &Construction, ouvrage: Ouvrage, etages: &[Etage]) -> bool {
+    match ouvrage {
+        Ouvrage::Batir => c.niveau == 0 || etages.iter().any(|e| e.batie && e.en(c, c.niveau - 1)),
+        Ouvrage::Reparer => true,
+        Ouvrage::Demonter => !etages.iter().any(|e| e.en(c, c.niveau + 1)),
+    }
+}
+
 impl Construction {
     /// Reçoit des matériaux livrés.
     fn recevoir(&mut self, livres: Vec<(IdRessource, f32)>) {
@@ -140,45 +150,119 @@ impl Equipe {
     fn presents(&self) -> u16 {
         self.hommes.saturating_add(self.bras)
     }
+
+    /// Travail fait en un tick (parts), selon le `tirage` dans [0, 1[ : les parts d'un tick de plus, avec la chance du
+    /// bonus moyen.
+    fn travail(&self, t: &TypeConstruction, tirage: f32) -> u32 {
+        parts(t, self.hommes, self.bras) + if tirage < self.bonus { u32::from(t.batisseurs_min) } else { 0 }
+    }
 }
 
-/// Des zombies ou des corps (à évacuer avant de bâtir, A-16) sont dans l'emprise. Les corps pris
-/// sous des gravats ou une épave n'arrêtent pas leur déblaiement, ni la reconstruction d'une mairie : personne ne peut les
-/// y ramasser avant. Celle-ci attend aussi que les zombies quittent sa ruine, où ses murs les prendraient. Sous un pont
-/// du génie, les zombies marchent au fond et les corps y restent : ils ne gênent pas.
-fn emprise_occupee(
-    t: &TypeConstruction,
-    emprise: &Emprise,
-    (actives, zombies): (&TilesActives, &Query<&Zombies>),
-    corps: &Corps,
-    ruines: &Ruines,
-) -> bool {
-    if t.pont.is_some() {
-        return false;
+/// Ce qui peut occuper l'emprise d'un ouvrage : des unités, des zombies, des corps.
+struct Occupants<'a, 'w, 's> {
+    /// L'emprise est examinée à ce tick, une fois par seconde ; entre deux, le dernier constat vaut.
+    examen: bool,
+    /// Chantiers où sont des unités ([`Degager`]).
+    unites: BTreeSet<u32>,
+    actives: &'a TilesActives,
+    zombies: &'a Query<'w, 's, &'static Zombies>,
+    corps: &'a Corps,
+    ruines: &'a Ruines,
+}
+
+impl Occupants<'_, '_, '_> {
+    /// L'emprise de `c`, où l'on fait cet `ouvrage`, est occupée : il attend.
+    fn genent(&self, c: &Construction, t: &TypeConstruction, (ouvrage, emprise): (Ouvrage, &Emprise)) -> bool {
+        if !c.a_vider(t) {
+            return false;
+        }
+        if !self.examen {
+            return c.drapeaux & C_OCCUPEE != 0;
+        }
+        self.unites.contains(&c.numero) || (ouvrage == Ouvrage::Batir && self.dans_l_emprise(t, emprise))
     }
-    let zombie = |(id, k): (TileId, usize)| {
-        let z = actives.0.get(&id).and_then(|&e| zombies.get(e).ok());
-        z.and_then(|z| z.occupation.get(k)).is_some_and(|n| *n > 0)
-    };
-    let corps_genants = !matches!(t.remise, Some(Remise::Gravats | Remise::Epaves | Remise::Mairie));
-    let ruine = ruines.sous(emprise).filter(|_| t.remise == Some(Remise::Mairie));
-    let murs = ruine.and_then(|n| ruines.mairies.get(&n)).into_iter().flat_map(|r| &r.murs);
-    let mut dans_les_murs = murs.flat_map(|(id, cases)| cases.iter().map(|k| (*id, *k as usize)));
-    emprise.cases().into_iter().any(|c| zombie(c) || (corps_genants && corps.en(centre_de_case(c.0, c.1)) > 0))
-        || dans_les_murs.any(zombie)
+
+    /// Des zombies ou des corps (à évacuer avant de bâtir, A-16) sont dans l'emprise. Les corps pris
+    /// sous des gravats ou une épave n'arrêtent pas leur déblaiement, ni la reconstruction d'une mairie : personne ne
+    /// peut les y ramasser avant. Celle-ci attend aussi que les zombies quittent sa ruine, où ses murs les prendraient.
+    /// Sous un pont du génie, les zombies marchent au fond et les corps y restent : ils ne gênent pas.
+    fn dans_l_emprise(&self, t: &TypeConstruction, emprise: &Emprise) -> bool {
+        if t.pont.is_some() {
+            return false;
+        }
+        let zombie = |(id, k): (TileId, usize)| {
+            let z = self.actives.0.get(&id).and_then(|&e| self.zombies.get(e).ok());
+            z.and_then(|z| z.occupation.get(k)).is_some_and(|n| *n > 0)
+        };
+        let corps_genants = !matches!(t.remise, Some(Remise::Gravats | Remise::Epaves | Remise::Mairie));
+        let ruine = self.ruines.sous(emprise).filter(|_| t.remise == Some(Remise::Mairie));
+        let murs = ruine.and_then(|n| self.ruines.mairies.get(&n)).into_iter().flat_map(|r| &r.murs);
+        let mut dans_les_murs = murs.flat_map(|(id, cases)| cases.iter().map(|k| (*id, *k as usize)));
+        let corps = |(id, k)| corps_genants && self.corps.en(centre_de_case(id, k)) > 0;
+        emprise.cases().into_iter().any(|c| zombie(c) || corps(c)) || dans_les_murs.any(zombie)
+    }
+}
+
+/// Où en est un ouvrage à la fin d'un tick : ce qui l'arrête, et depuis quand.
+struct Avancee {
+    /// Il a ses bâtisseurs.
+    assez: bool,
+    /// Il lui manque des matériaux qu'aucun dépôt à portée n'a.
+    materiaux: bool,
+    /// Son emprise est occupée.
+    occupee: bool,
+    /// Ticks passés sans avancer, bâtisseurs présents.
+    attente: u32,
+}
+
+impl Avancee {
+    /// Ce que les clients en voient ; rien une fois l'ouvrage fini.
+    fn drapeaux(&self, c: &Construction) -> u8 {
+        if c.ouvrage().is_none() {
+            return 0;
+        }
+        let causes = [
+            (!self.assez, C_BATISSEURS),
+            (self.materiaux, C_MATERIAUX),
+            (self.occupee, C_OCCUPEE),
+            (self.attente >= ATTENTE_BLOQUE, C_BLOQUE),
+            (c.demontage, C_DEMONTAGE),
+        ];
+        causes.into_iter().filter(|x| x.0).fold(0, |d, x| d | x.1)
+    }
+
+    /// La note dans la construction, qui ne change que si elle change.
+    fn noter(self, c: &mut Mut<Construction>) {
+        if c.attente != self.attente {
+            c.attente = self.attente;
+        }
+        let drapeaux = self.drapeaux(c);
+        if c.drapeaux != drapeaux {
+            if drapeaux & C_BLOQUE != 0 && c.drapeaux & C_BLOQUE == 0 {
+                info!(numero = c.numero, "chantier bloqué ({drapeaux:#x})");
+            }
+            c.drapeaux = drapeaux;
+        }
+    }
+}
+
+/// Rien à faire à cette construction : ni bâtisseurs, ni drapeaux.
+fn au_repos(c: &mut Mut<Construction>) {
+    if c.presents != 0 || c.attente != 0 || c.drapeaux != 0 {
+        (c.presents, c.attente, c.drapeaux) = (0, 0, 0);
+    }
 }
 
 /// Reçoit les matériaux, compte les bâtisseurs ([`Batisseur`]), fait avancer les ouvrages ; une
 /// construction qui s'achève ferme ses cases, une construction qu'on commence à démonter les
-/// rouvre. Une fois par seconde, l'emprise d'un chantier est examinée : des unités ([`Degager`]),
-/// des zombies ou des corps l'occupent, il attend.
+/// rouvre. Une fois par seconde, l'emprise d'un chantier est examinée ([`Occupants`]).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn travailler(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     mut livraisons: MessageReader<Livraison>,
     actives: Res<TilesActives>,
-    (zombies, corps, ruines): (Query<&Zombies>, Res<Corps>, Res<Ruines>),
+    (zombies, corps, ruines): (Query<&'static Zombies>, Res<Corps>, Res<Ruines>),
     (mut lus, mut occupes): (MessageReader<Batisseur>, MessageReader<Degager>),
     mut constructions: Query<&mut Construction>,
     (mut debloquer, mut bloquer): (MessageWriter<Debloquer>, MessageWriter<Bloquer>),
@@ -195,19 +279,17 @@ pub(super) fn travailler(
     for b in lus.read() {
         batisseurs.entry(b.chantier).or_default().push(*b);
     }
-    let occupes: BTreeSet<u32> = occupes.read().map(|d| d.chantier).collect();
-    let graine = catalogue.hash_court();
     let examen = tick.0.is_multiple_of(PERIODE);
+    let unites = occupes.read().map(|d| d.chantier).collect();
+    let occupants = Occupants { examen, unites, actives: &actives, zombies: &zombies, corps: &corps, ruines: &ruines };
+    let graine = catalogue.hash_court();
     let mut liste: Vec<Mut<Construction>> = constructions.iter_mut().collect();
     liste.sort_unstable_by_key(|c| c.numero);
     let etages: Vec<Etage> = liste.iter().map(|c| Etage::de(c)).collect();
     let (mut finies, mut entamees): (Vec<Construction>, Vec<Construction>) = (Vec::new(), Vec::new());
     for c in liste.iter_mut() {
         let Some(ouvrage) = c.ouvrage() else {
-            // Rien à y faire : ni bâtisseurs, ni drapeaux.
-            if c.presents != 0 || c.attente != 0 || c.drapeaux != 0 {
-                (c.presents, c.attente, c.drapeaux) = (0, 0, 0);
-            }
+            au_repos(c);
             continue;
         };
         let Some(t) = catalogue.construction(c.genre) else { continue };
@@ -226,56 +308,21 @@ pub(super) fn travailler(
         if ouvrage == Ouvrage::Reparer && assez && c.reparation.is_none() {
             c.entamer_reparation(t);
         }
-        // Emprise d'un chantier occupée (unités, zombies, corps) : examinée une fois par seconde.
-        let occupee = c.a_vider(t)
-            && if examen {
-                occupes.contains(&c.numero)
-                    || (ouvrage == Ouvrage::Batir
-                        && emprise_occupee(t, &emprise, (&actives, &zombies), &corps, &ruines))
-            } else {
-                c.drapeaux & C_OCCUPEE != 0
-            };
-        // Sans l'élément du dessous, le chantier attend aussi, sans que son emprise soit occupée ;
-        // on démonte une pile par le haut. Cherché seulement s'il est prêt : un plan a des milliers
-        // d'éléments.
-        let a_son_tour = || match ouvrage {
-            Ouvrage::Batir => c.niveau == 0 || etages.iter().any(|e| e.batie && e.en(c, c.niveau - 1)),
-            Ouvrage::Reparer => true,
-            Ouvrage::Demonter => !etages.iter().any(|e| e.en(c, c.niveau + 1)),
-        };
+        let occupee = occupants.genent(c, t, (ouvrage, &emprise));
         let etait_batie = c.batie();
-        let pret = assez && c.manque.is_empty() && !occupee && a_son_tour();
+        // La pile n'est parcourue que si le reste est prêt : un plan a des milliers d'éléments.
+        let pret = assez && c.manque.is_empty() && !occupee && a_son_tour(c, ouvrage, &etages);
         if pret {
-            // Rendement : les parts d'un tick de plus, avec la chance du bonus moyen.
-            let x = beta1_common::rng::uniform(beta1_common::rng::hash3(graine, u64::from(c.numero), tick.0));
-            let gain =
-                parts(t, equipe.hommes, equipe.bras) + if x < equipe.bonus { u32::from(t.batisseurs_min) } else { 0 };
-            c.avancer(ouvrage, gain, t);
+            let tirage = beta1_common::rng::uniform(beta1_common::rng::hash3(graine, u64::from(c.numero), tick.0));
+            c.avancer(ouvrage, equipe.travail(t, tirage), t);
             au_travail.write_batch(equipe.engins.into_iter().map(|unite| AuTravail { unite }));
         }
         // Sans avancer, ses bâtisseurs là (pas en route) : le temps compte, vers le blocage.
         let attente = if pret || presents == 0 { 0 } else { c.attente.saturating_add(1) };
-        if c.attente != attente {
-            c.attente = attente;
-        }
         // Matériaux : il en manque après la demande de ses bâtisseurs (aucun dépôt à portée ne les a).
-        let materiaux = !c.manque.is_empty()
-            && if examen { avaient_demande } else { c.drapeaux & C_MATERIAUX != 0 && presents > 0 };
-        let drapeaux = if c.ouvrage().is_none() {
-            0
-        } else {
-            (if assez { 0 } else { C_BATISSEURS })
-                | (if materiaux { C_MATERIAUX } else { 0 })
-                | (if occupee { C_OCCUPEE } else { 0 })
-                | (if attente >= ATTENTE_BLOQUE { C_BLOQUE } else { 0 })
-                | (if c.demontage { C_DEMONTAGE } else { 0 })
-        };
-        if c.drapeaux != drapeaux {
-            if drapeaux & C_BLOQUE != 0 && c.drapeaux & C_BLOQUE == 0 {
-                info!(numero = c.numero, "chantier bloqué ({drapeaux:#x})");
-            }
-            c.drapeaux = drapeaux;
-        }
+        let deja = c.drapeaux & C_MATERIAUX != 0 && presents > 0;
+        let materiaux = !c.manque.is_empty() && if examen { avaient_demande } else { deja };
+        Avancee { assez, materiaux, occupee, attente }.noter(c);
         if !etait_batie && c.batie() {
             info!(numero = c.numero, "construction bâtie : {} niveau {}", t.id, c.niveau);
             finies.push((**c).clone());

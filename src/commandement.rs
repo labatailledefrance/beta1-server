@@ -63,6 +63,7 @@ use crate::etat::Inscrire;
 use crate::unites::{ABord, Deceder, FinInstruction, Mobile, OrdreJoueur, ReceptionOrdres, Unite};
 
 pub mod constitues;
+mod decomposition;
 mod levees;
 pub mod parcours;
 
@@ -620,7 +621,7 @@ impl Organigramme {
         &mut self,
         (liste, echelon): (&[u32], Echelon),
         membres: &mut Membres,
-        affectations: &mut MessageWriter<Affectation>,
+        affectations: &mut Vec<Affectation>,
     ) -> Option<u32> {
         let premier = liste.first()?;
         let anciennes = retirer(membres, liste);
@@ -630,7 +631,7 @@ impl Organigramme {
         let n = self.creer(f);
         for (rang, &u) in liste.iter().enumerate() {
             let rang = rang as u16;
-            affectations.write(Affectation { unite: u, formation: n, rang });
+            affectations.push(Affectation { unite: u, formation: n, rang });
             membres.entry(n).or_default().push((rang, u));
             self.propres.insert(u);
         }
@@ -785,7 +786,7 @@ impl Plugin for CommandementPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (decomposer, resserrer.run_if(seconde), parcours::avancer)
+                (decomposition::decomposer, resserrer.run_if(seconde), parcours::avancer)
                     .chain()
                     .in_set(Phase::Entrees)
                     .in_set(ReceptionOrdres)
@@ -841,138 +842,6 @@ fn noter_arrivees(
 ) {
     if !a_terre.is_empty() || !recrues.is_empty() {
         organigramme.arrivees.extend(a_terre.read().map(|x| x.unite).chain(recrues.read().map(|x| x.unite)));
-    }
-}
-
-/// Décompose les ordres reçus, dans l'ordre de réception, en ordres à des unités.
-fn decomposer(
-    tick: Res<Tick>,
-    mut lus: MessageReader<OrdreRecu>,
-    (mut organigramme, mut suivis): (ResMut<Organigramme>, ResMut<ParcoursSuivis>),
-    (unites, constitues): (Query<(&Unite, Option<&Mobile>)>, Constitues),
-    mut ordres: MessageWriter<OrdreJoueur>,
-    mut affectations: MessageWriter<Affectation>,
-) {
-    let recus: Vec<&OrdreRecu> = lus.read().collect();
-    if recus.is_empty() && organigramme.arrivees.is_empty() {
-        return;
-    }
-    let (mut membres, positions) = constitues.effectifs(&unites);
-    let numeros = || unites.iter().map(|(u, _)| u.numero);
-    // Tout ce qui peut être d'une formation ; tout ce qui sait suivre un parcours.
-    let connues: BTreeSet<u32> = numeros().chain(constitues.numeros()).collect();
-    let mobiles: BTreeSet<u32> = numeros().chain(constitues.navires.iter().map(|(_, n, _)| n.numero)).collect();
-    let o = &mut *organigramme;
-    let arrivees = std::mem::take(&mut o.arrivees);
-    // Mises à terre, ou levées, au tick d'avant : elles suivent leur formation.
-    if !arrivees.is_empty() {
-        let mut par_formation: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-        for (u, _) in unites.iter().filter(|(u, _)| arrivees.contains(&u.numero)) {
-            par_formation.entry(u.formation).or_default().push(u.numero);
-        }
-        for (n, v) in par_formation {
-            if let Some((unites, consigne)) = o.reprendre(n, &v, &membres) {
-                ordres.write(OrdreJoueur { origine: 0, unites, consigne });
-            }
-        }
-    }
-    for r in recus {
-        let mut sortie: Vec<(Vec<u32>, Consigne)> = Vec::new();
-        let premier_point = suivis.prendre(r, o, &membres, &mobiles, tick.0);
-        // D'un groupe mêlé, ceux qui volent suivent les points eux-mêmes ([`crate::aeronefs::passages`]).
-        if let (Some(_), Cible::Unites(liste)) = (&premier_point, &r.cible) {
-            let volent = |u: &u32| connues.contains(u) && !mobiles.contains(u);
-            let volent: Vec<u32> = liste.iter().copied().filter(volent).collect();
-            if !volent.is_empty() {
-                o.propres.extend(&volent);
-                sortie.push((volent, r.consigne.clone()));
-            }
-        }
-        let r = premier_point.as_ref().unwrap_or(r);
-        match (&r.cible, &r.consigne) {
-            // Ils s'adressent à des colons, à une usine, pas à qui les reçoit : personne ne change d'ordre.
-            (_, c @ (Consigne::Mobiliser { .. } | Consigne::Produire { .. })) => sortie.push((Vec::new(), c.clone())),
-            (Cible::Formation(n), Consigne::Detacher) => {
-                o.detacher(*n);
-                if let Some(f) = o.formations.get_mut(n) {
-                    f.propre = true;
-                }
-            }
-            (Cible::Formation(n), Consigne::Rattacher { formation: a }) => {
-                let ancien = o.formations.get(n).and_then(|f| f.parent);
-                if o.rattacher(*n, *a) {
-                    // Elle prend la consigne de son nouveau chef, s'il en a une qui dure.
-                    if let Some(c) = o.formations.get(a).map(|f| f.consigne.clone()).filter(durable) {
-                        o.liberer(*n, &membres);
-                        match c {
-                            Consigne::Rejoindre { but } => {
-                                let cap = o.formations.get(a).map_or(NORD, |f| f.cap);
-                                o.repartir(*a, but, cap, tick.0, &membres, &mut sortie);
-                            }
-                            c => o.descendre(*n, &c, tick.0, &membres, &positions, &mut sortie),
-                        }
-                    }
-                    o.dissoudre_vides(&ancien.into_iter().collect(), &membres);
-                }
-            }
-            (Cible::Formation(n), c) => o.ordonner(*n, c, tick.0, &membres, &positions, &mut sortie),
-            (Cible::Unites(liste), Consigne::Detacher) => {
-                let liste: Vec<u32> = liste.iter().copied().filter(|u| connues.contains(u)).collect();
-                // Elles gardent leur ordre en cours : leur nouveau groupe n'en donne pas.
-                o.grouper((&liste, constitues.echelon(&liste)), &mut membres, &mut affectations);
-            }
-            // C'est l'ordre d'une formation : elles en forment une.
-            (Cible::Unites(liste), c @ Consigne::Securiser { .. }) => {
-                let liste: Vec<u32> = liste.iter().copied().filter(|u| connues.contains(u)).collect();
-                let deja = o.entiere(&liste, &membres);
-                if let Some(n) = deja.or_else(|| o.grouper((&liste, Echelon::Groupe), &mut membres, &mut affectations))
-                {
-                    o.ordonner(n, c, tick.0, &membres, &positions, &mut sortie);
-                }
-            }
-            (Cible::Unites(liste), Consigne::Rattacher { formation: a }) => {
-                let Some(echelon) = o.formations.get(a).filter(|f| !f.dissoute).map(|f| f.echelon) else { continue };
-                let deja: BTreeSet<u32> =
-                    membres.get(a).map(|m| m.iter().map(|&(_, u)| u).collect()).unwrap_or_default();
-                let mut venues: Vec<u32> =
-                    liste.iter().copied().filter(|u| connues.contains(u) && !deja.contains(u)).collect();
-                constitues.accueillis(echelon, &mut venues);
-                if venues.is_empty() {
-                    continue;
-                }
-                let anciennes = retirer(&mut membres, &venues);
-                let mut rang = membres.get(a).and_then(|m| m.iter().map(|&(r, _)| r).max()).map_or(0, |r| r + 1);
-                for &u in &venues {
-                    affectations.write(Affectation { unite: u, formation: *a, rang });
-                    membres.entry(*a).or_default().push((rang, u));
-                    rang = rang.saturating_add(1);
-                    o.propres.remove(&u);
-                }
-                // Elles prennent la consigne de leur nouveau chef, si elle dure ; pour rejoindre,
-                // tout le commandement se reforme avec elles.
-                let consigne = o.formations.get(a).map(|f| f.consigne.clone()).filter(durable);
-                match consigne {
-                    Some(Consigne::Rejoindre { but }) => {
-                        let commandement = o.place_commandement(*a, but, &membres);
-                        let mut directs: Vec<u32> =
-                            membres[a].iter().map(|&(_, u)| u).filter(|u| !o.propres.contains(u)).collect();
-                        directs.sort_unstable();
-                        sortie.push((directs, Consigne::Rejoindre { but: commandement }));
-                    }
-                    Some(c) => sortie.push((venues.clone(), c)),
-                    None => {}
-                }
-                o.dissoudre_vides(&anciennes.into_iter().collect(), &membres);
-            }
-            (Cible::Unites(liste), c) => {
-                // Donné à elles : propre, jusqu'au prochain ordre donné au-dessus.
-                o.propres.extend(liste.iter().copied().filter(|u| connues.contains(u)));
-                sortie.push((liste.clone(), c.clone()));
-            }
-        }
-        for (unites, consigne) in sortie {
-            ordres.write(OrdreJoueur { origine: r.origine, unites, consigne });
-        }
     }
 }
 

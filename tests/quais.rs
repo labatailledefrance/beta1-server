@@ -28,7 +28,7 @@ use beta1_server::navires::{Nage, Navire, OrdreNavire};
 use beta1_server::quais::Quais;
 use beta1_server::sante::{Blesse, Blessure, Sante};
 use beta1_server::tiles::{Donnees, Publication};
-use beta1_server::unites::{ABord, Mobile, OrdreJoueur, Unite};
+use beta1_server::unites::{ABord, Mobile, Mordue, OrdreJoueur, Unite};
 
 const T: TileId = TileId { ix: 146, iy: 6837 };
 /// Le port, sur la côte de la tile d'essai ; un ferry est mouillé au large, à un kilomètre et demi.
@@ -224,6 +224,41 @@ fn sans_garnison_personne_n_embarque() {
     ordonner(&mut a, vbci.clone(), Consigne::Embarquer { vehicule: n });
     app::avancer_de(&mut a, secondes(20));
     assert!(a_bord(&mut a, n).is_empty() && au_sol(&mut a, &vbci).len() == 1);
+}
+
+/// À quai, un navire n'est pas un refuge (G-02) : au pied de sa passerelle, un zombie mord un passager par seconde, qui
+/// descend se changer à terre. Au mouillage, trop profond pour les quais, personne ne l'atteint.
+#[test]
+fn a_quai_ses_passagers_sont_mordus() {
+    for (port, genre, accoste) in [("Port libre", "port-d-importation", true), ("Port à marée", "grand-port", false)]
+    {
+        let mut a = monde(port, catalogue(&[(0.0, 0.0, &["fusilier"; 4], true)]), 2);
+        commun::sans_garnison(&mut a, genre);
+        app::avancer_de(&mut a, secondes(2));
+        let (n, _) = ferry(&mut a);
+        let quai = a.world().resource::<Quais>().a_quai[&n];
+        assert_eq!(quai.accoste, accoste, "{port} : {quai:?}");
+        let (terre, passagers) = (quai.terre.unwrap(), a_bord(&mut a, n));
+        let mordus = |a: &mut App| {
+            let mut q = a.world_mut().query_filtered::<&Unite, With<Mordue>>();
+            q.iter(a.world()).map(|u| u.numero).collect::<Vec<u32>>()
+        };
+        for _ in 0..secondes(2) {
+            if !mordus(&mut a).is_empty() {
+                break;
+            }
+            commun::sans_zombies(&mut a);
+            commun::poser_zombie(&mut a, terre, 0.0);
+            app::avancer_de(&mut a, 1);
+        }
+        commun::sans_zombies(&mut a);
+        let voulus: &[u32] = if accoste { &passagers[..1] } else { &[] };
+        assert_eq!(mordus(&mut a), voulus, "{port}");
+        app::avancer_de(&mut a, secondes(2));
+        assert_eq!(a_bord(&mut a, n), passagers[voulus.len()..], "{port} : les autres restent à bord");
+        assert!(au_sol(&mut a, voulus).iter().all(|p| p.distance(terre) <= 80.0), "{port}");
+        assert_eq!(au_sol(&mut a, voulus).len(), voulus.len(), "{port}");
+    }
 }
 
 /// En outre-mer, les blessés de guerre à bord quittent la partie, sans corps, et l'alerte le dit ; un blessé grave

@@ -30,7 +30,10 @@ use beta1_server::lieux::Lieux as LieuxDuServeur;
 use beta1_server::meteo::{HEURE_FIXE, Horloge, Meteo};
 use beta1_server::sauvegarde::reprise::Reprise;
 use beta1_server::sauvegarde::{decoder, encoder, entete_du_monde};
-use beta1_server::tiles::{Donnees, Publication};
+use beta1_server::tiles::terrain::case;
+use beta1_server::tiles::{Donnees, Publication, TilesActives};
+use beta1_server::zombies::chasse::Bruits;
+use beta1_server::zombies::{Zombie, Zombies};
 
 /// Catalogue du mod `base` du dépôt.
 pub fn base() -> Catalogue {
@@ -682,4 +685,24 @@ pub fn avancer_ensemble(a: &mut bevy::prelude::App, b: &mut bevy::prelude::App, 
 pub fn zombies(etat: &Etat) -> Vec<Vec<beta1_server::zombies::Zombie>> {
     type Tiles = Vec<(TileId, (Vec<beta1_server::zombies::Zombie>, u32, Option<beta1_server::zombies::Peuplement>))>;
     etat.valeur::<Tiles>("zombies").unwrap().into_iter().map(|t| t.1.0).collect()
+}
+
+/// Plus un zombie, ni un bruit pour en faire venir.
+pub fn sans_zombies(a: &mut bevy::prelude::App) {
+    let mut q = a.world_mut().query::<&mut Zombies>();
+    for mut z in q.iter_mut(a.world_mut()) {
+        z.liste.clear();
+        z.occupation.iter_mut().for_each(|o| *o = 0);
+    }
+    a.world_mut().resource_mut::<Bruits>().0.clear();
+}
+
+/// Pose un zombie ordinaire en `p`, tourné vers `cap` (radians depuis l'est).
+pub fn poser_zombie(a: &mut bevy::prelude::App, p: Pos, cap: f32) {
+    let Pos { tile, local } = p.normalized();
+    let genre = a.world().resource::<Catalogue>().id_zombie("ordinaire").unwrap();
+    let e = a.world().resource::<TilesActives>().0[&tile];
+    let mut z = a.world_mut().get_mut::<Zombies>(e).unwrap();
+    z.occupation[case(local).unwrap()] += 1;
+    z.liste.push(Zombie::new(1000, genre, local, cap));
 }

@@ -1,4 +1,4 @@
-//! Seuils du réflexe d'abri d'un groupe à pied (D-02).
+//! Seuils du réflexe d'abri d'un groupe à pied et du réflexe de repli d'un véhicule ouvert (D-02).
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -22,7 +22,8 @@ fn portee() -> f64 {
 }
 
 /// Quand un groupe à pied sans ordre, au combat, se met à l'abri dans un véhicule ou un bâtiment :
-/// les seuils du type de son chef. Hypothèses, à régler en tests de jeu (D-06).
+/// les seuils du type de son chef. Un véhicule ouvert se replie sur les siens : zombies en chasse par homme armé à bord,
+/// et distance où ils comptent. Hypothèses, à régler en tests de jeu (D-06).
 #[derive(Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Abri {

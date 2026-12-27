@@ -77,15 +77,19 @@ impl Escales<'_> {
         self.ports().find(|&(k, _)| self.y_est(k, p) && self.tenue.tenu(k))
     }
 
-    /// Part du débit et des passages de ce port qu'y trouve, à cette heure, un navire de type `t`.
-    pub fn part(&self, port: u32, t: &TypeNavire) -> f32 {
-        let Some((ou, e)) = self.escale(port) else { return 0.0 };
+    /// Où se met dans ce port, à cette heure, un navire de type `t`.
+    pub fn acces(&self, port: u32, t: &TypeNavire) -> Option<Acces> {
+        let (ou, e) = self.escale(port)?;
         // On ne regarde la marée que pour qui l'attend.
-        let acces = match e.acces(t, 0.0) {
+        Some(match e.acces(t, 0.0) {
             Acces::TropProfond => e.acces(t, self.maree.eau(ou)),
             autre => autre,
-        };
-        e.part(acces)
+        })
+    }
+
+    /// Part du débit et des passages de ce port qu'y trouve, à cette heure, un navire de type `t`.
+    pub fn part(&self, port: u32, t: &TypeNavire) -> f32 {
+        self.escale(port).zip(self.acces(port, t)).map_or(0.0, |((_, e), acces)| e.part(acces))
     }
 
     /// Fret qu'y manipulent, à cette heure, les dockers et les chalands pour un navire de type `t` (kg/s).

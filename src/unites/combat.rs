@@ -286,6 +286,33 @@ impl CoupsEnVol {
     }
 }
 
+/// Zombies condamnés : ceux qu'une balle en vol va toucher, puis ceux des coups de ce tick. On ne les vise plus.
+struct Condamnes {
+    abattus: std::collections::HashSet<(TileId, u32)>,
+    /// Enflammés : une munition incendiaire ne les vise plus.
+    enflammes: Vec<(TileId, u32)>,
+}
+
+impl Condamnes {
+    fn en_vol(coups: &CoupsEnVol) -> Condamnes {
+        Condamnes { abattus: coups.condamnes(false).collect(), enflammes: coups.condamnes(true).collect() }
+    }
+
+    /// Une balle, incendiaire ou non, va toucher ce zombie.
+    fn condamner(&mut self, zombie: (TileId, u32), incendiaire: bool) {
+        if incendiaire {
+            self.enflammes.push(zombie);
+        } else {
+            self.abattus.insert(zombie);
+        }
+    }
+
+    /// Ce zombie n'est plus à viser avec une munition incendiaire ou non.
+    fn contient(&self, zombie: (TileId, u32), incendiaire: bool) -> bool {
+        self.abattus.contains(&zombie) || (incendiaire && self.enflammes.contains(&zombie))
+    }
+}
+
 /// Un obus de tir direct a éclaté (phase Combat) : ses éclats blessent les fantassins proches.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct Impact {
@@ -460,15 +487,13 @@ struct Monde<'a, 'w, 's, 'z> {
     actives: &'a TilesActives,
     zombies: &'a Query<'w, 's, &'z Zombies>,
     grille: &'a Grille,
-    abattus: &'a std::collections::HashSet<(TileId, u32)>,
+    condamnes: &'a Condamnes,
     /// Fantassins amis (pas les véhicules, que les éclats ne percent pas).
     amis: &'a Amis,
     /// Rayon d'effet de la munition chargée (m).
     rayon: f32,
     /// La munition chargée est incendiaire : elle ne vise ni un zombie en feu ni un enflammé de ce tick.
     incendiaire: bool,
-    /// Zombies enflammés à ce tick.
-    enflammes: &'a [(TileId, u32)],
     /// Hauteur du tireur (m) : au-dessus de [`AU_DESSUS`], il tire par-dessus le bâti.
     hauteur: f32,
     /// Il ne tire que de près sur un zombie qui erre : son bruit attirerait les autres.
@@ -530,9 +555,7 @@ fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Opt
         .map(|z| (z.d, z.tile, z.id, z.pos))
         .collect();
     let valide = |&(_, t, id, q): &(f32, TileId, u32, Pos)| {
-        !m.abattus.contains(&(t, id))
-            && !(m.incendiaire && m.enflammes.contains(&(t, id)))
-            && sans_danger(m.rayon, p, q, m.amis)
+        !m.condamnes.contient((t, id), m.incendiaire) && sans_danger(m.rayon, p, q, m.amis)
     };
     let cand = plus_proches(&mut tous, CANDIDATS, valide);
     drop(_f);
@@ -547,7 +570,7 @@ fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Opt
             let n = index
                 .autour(q, m.rayon, m.actives, m.zombies)
                 .iter()
-                .filter(|z| !m.abattus.contains(&(z.tile, z.id)))
+                .filter(|z| !m.condamnes.contient((z.tile, z.id), false))
                 .count();
             if n < usize::from(arme.groupe_min) {
                 continue;
@@ -867,6 +890,84 @@ fn a_cote(q: Pos, rayon: f32, alea: impl Fn(u64, [f32; 2]) -> f32) -> Pos {
     q.offset([r * a.cos(), r * a.sin()])
 }
 
+/// Une arme d'un tireur, à un tick.
+struct EnMain<'a> {
+    arme: &'a TypeArme,
+    /// Numéro du tireur, où il est, et à quelle hauteur (m).
+    tireur: u32,
+    pos: Pos,
+    hauteur: f32,
+    /// Allonge ses rechargements : une arme servie à deux qui n'a qu'un servant.
+    lenteur: f32,
+    graine: u64,
+    /// Tirages propres à l'arme : (unité, arme) mêlés.
+    tirages: u32,
+    t: u64,
+}
+
+impl EnMain<'_> {
+    /// Tirage `sel` de l'arme à ce tick.
+    fn alea(&self, sel: u64, bornes: [f32; 2]) -> f32 {
+        entre(self.graine, self.tirages, self.t, sel, bornes)
+    }
+
+    /// Cible du prochain coup : celle de la rafale en cours si elle est encore bonne, ou une autre. Rien à portée :
+    /// nouvelle recherche dans un instant, propre à chacun.
+    fn viser(&self, e: &mut EtatArme, m: &Monde, index: &mut IndexZombies) -> Option<(TileId, u32, Pos, f32)> {
+        let gardee = e.cible.filter(|&c| e.rafale > 0 && !m.condamnes.contient(c, false));
+        let vise =
+            gardee.and_then(|c| suivre(self.pos, c, self.arme, m)).or_else(|| chercher(self.pos, self.arme, m, index));
+        if vise.is_none() {
+            (e.rafale, e.cible) = (0, None);
+            e.attente = self.alea(1, [0.2, 0.7]);
+        }
+        vise
+    }
+
+    /// Prend ce zombie pour cible ; `false` au premier contact après un silence : il lui faut le temps de réagir.
+    fn engager(&self, e: &mut EtatArme, zombie: (TileId, u32)) -> bool {
+        e.cible = Some(zombie);
+        if e.dernier == 0 || self.t - e.dernier > SILENCE {
+            e.dernier = self.t.max(1);
+            e.attente = self.alea(2, self.arme.reaction);
+            return false;
+        }
+        if e.rafale == 0 {
+            e.rafale = rafale(self.arme, self.alea(3 ^ e.total << 8, [0.0, 1.0]));
+        }
+        true
+    }
+
+    /// Le coup part vers ce zombie, en `q`, avec la munition `mi` et cette `chance` de le toucher ; il arrive à la vitesse
+    /// de sa munition. Un obus qui manque tombe à côté.
+    fn partir(
+        &self,
+        e: &mut EtatArme,
+        (mi, munition): (usize, &MunitionArme),
+        (zombie, q): ((TileId, u32), Pos),
+        chance: f32,
+    ) -> CoupEnVol {
+        let touche = self.alea(4 ^ e.total << 8, [0.0, 1.0]) < chance.min(1.0);
+        let rang = e.total + 1;
+        let alea = |sel: u64, bornes| self.alea(sel ^ rang << 8, bornes);
+        compter(e, mi, (self.arme, self.arme.rechargement * self.lenteur), self.t, alea);
+        let rayon = munition.rayon_effet;
+        let impact = if rayon > 0.0 && !touche { a_cote(q, rayon, alea) } else { q };
+        CoupEnVol {
+            arrivee: self.t + ticks_de_vol(self.pos.distance(impact).hypot(self.hauteur), munition.vitesse),
+            depart: self.t,
+            tireur: self.tireur,
+            tirages: self.tirages,
+            rang,
+            cible: zombie,
+            impact,
+            touche,
+            rayon,
+            incendiaire: munition.incendiaire,
+        }
+    }
+}
+
 /// Tirs de ce tick, unités, passagers, aéronefs et navires armés par numéro croissant, armes dans l'ordre du
 /// catalogue.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -889,9 +990,7 @@ pub fn tirer(
     drop(preparation);
     let mut grille: Option<Grille> = None;
     let mut index = IndexZombies::default();
-    // Zombies condamnés : ceux qu'une balle en vol va toucher, puis ceux des coups de ce tick.
-    let mut abattus: std::collections::HashSet<(TileId, u32)> = en_vol.condamnes(false).collect();
-    let mut enflammes: Vec<(TileId, u32)> = en_vol.condamnes(true).collect();
+    let mut condamnes = Condamnes::en_vol(&en_vol);
     let ciel = Ciel::new(t, &horloge, &meteo);
     let mut vues: std::collections::HashMap<TileId, Conditions> = Default::default();
     for tireur in liste {
@@ -911,13 +1010,12 @@ pub fn tirer(
             let (lenteur, justesse) = arme.facteurs(secondee);
             // Le temps hors combat ne s'accumule pas.
             e.attente = (e.attente - DT).max(-DT);
-            // Tirages propres à l'arme : (unité, arme) mêlés.
-            let n = numero ^ (k as u32) << 24;
+            let tirages = numero ^ (k as u32) << 24;
+            let en_main = EnMain { arme, tireur: numero, pos, hauteur, lenteur, graine, tirages, t };
             let mut coups = 0;
             while let Some(mi) = e.chargee().filter(|_| e.attente <= 0.0 && coups < COUPS_PAR_TICK) {
                 coups += 1;
                 let Some(munition) = arme.munitions.get(mi).copied() else { break };
-                let rayon = munition.rayon_effet;
                 let g = grille.get_or_insert_with(|| {
                     let _m = crate::mesure!("tirer:grille");
                     Grille::active(&actives, |x| terrains.get(x).ok().map(|x| x.terrain.clone()))
@@ -926,85 +1024,43 @@ pub fn tirer(
                     actives: &actives,
                     zombies: &zombies,
                     grille: g,
-                    abattus: &abattus,
+                    condamnes: &condamnes,
                     amis: &amis,
-                    rayon,
+                    rayon: munition.rayon_effet,
                     incendiaire: munition.incendiaire,
-                    enflammes: &enflammes,
                     hauteur,
                     discret,
                     secteur,
                     vue,
                 };
-                let suite = e.rafale > 0;
-                let vise = e
-                    .cible
-                    .filter(|c| suite && !abattus.contains(c))
-                    .and_then(|c| suivre(pos, c, arme, &monde))
-                    .or_else(|| chercher(pos, arme, &monde, &mut index));
-                let Some((tile, id, q, d)) = vise else {
-                    // Rien à portée : nouvelle recherche dans un instant, propre à chacun.
-                    e.rafale = 0;
-                    e.cible = None;
-                    e.attente = entre(graine, n, t, 1, [0.2, 0.7]);
-                    break;
-                };
+                let Some((tile, id, q, d)) = en_main.viser(e, &monde, &mut index) else { break };
                 let cap = cap_vers(pos, q);
                 if arme.tourelle && voulu.is_none() {
                     voulu = Some(cap);
                 }
-                // Premier contact après un silence : temps de réaction.
-                if e.dernier == 0 || t - e.dernier > SILENCE {
-                    e.dernier = t.max(1);
-                    e.cible = Some((tile, id));
-                    e.attente = entre(graine, n, t, 2, arme.reaction);
+                if !en_main.engager(e, (tile, id)) {
                     break;
                 }
-                if e.rafale == 0 {
-                    e.rafale = rafale(arme, entre(graine, n, t, 3 ^ e.total << 8, [0.0, 1.0]));
-                }
-                e.cible = Some((tile, id));
                 // En tourelle : pas avant d'être pointée (la tourelle tourne en fin de tick).
                 if arme.tourelle && ecart_angle(f.tourelle, cap).abs() > TOLERANCE_TOURELLE {
                     break;
                 }
-                let touche = entre(graine, n, t, 4 ^ e.total << 8, [0.0, 1.0])
-                    < (arme.probabilite(mi, d, en_mouvement) * precision * justesse).min(1.0);
-                // Le coup part, et arrive à la vitesse de sa munition. Un obus qui manque tombe à côté.
-                let rang = e.total + 1;
-                let alea = |sel: u64, bornes| entre(graine, n, t, sel ^ rang << 8, bornes);
-                compter(e, mi, (arme, arme.rechargement * lenteur), t, alea);
-                let impact = if rayon > 0.0 && !touche { a_cote(q, rayon, alea) } else { q };
-                en_vol.0.push(CoupEnVol {
-                    arrivee: t + ticks_de_vol(pos.distance(impact).hypot(hauteur), munition.vitesse),
-                    depart: t,
-                    tireur: numero,
-                    tirages: n,
-                    rang,
-                    cible: (tile, id),
-                    impact,
-                    touche,
-                    rayon,
-                    incendiaire: munition.incendiaire,
-                });
+                let chance = arme.probabilite(mi, d, en_mouvement) * precision * justesse;
+                let coup = en_main.partir(e, (mi, &munition), ((tile, id), q), chance);
+                en_vol.0.push(coup);
                 tirs.write(TirEffectue {
                     de: pos,
                     bruit: arme.portee_bruit,
-                    vers: impact,
-                    abat: touche && !munition.incendiaire,
+                    vers: coup.impact,
+                    abat: coup.touche && !coup.incendiaire,
                     arme: dot.arme,
                     munition: mi as u8,
                     hauteur,
                 });
                 // Une balle qui touche condamne sa cible : la rafale passe à une autre.
-                if touche && rayon <= 0.0 {
-                    if munition.incendiaire {
-                        enflammes.push((tile, id));
-                    } else {
-                        abattus.insert((tile, id));
-                    }
-                    e.cible = None;
-                    e.rafale = 0;
+                if coup.touche && coup.rayon <= 0.0 {
+                    condamnes.condamner((tile, id), coup.incendiaire);
+                    (e.cible, e.rafale) = (None, 0);
                 }
             }
         }

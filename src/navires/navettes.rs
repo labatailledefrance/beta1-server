@@ -2,7 +2,7 @@
 //! d'invasion sur une grève.
 //!
 //! Un ordre permanent (`Transborder`, comme la navette d'un camion, D-03), en quatre étapes que
-//! ce module enchaîne une fois par seconde ; [`super::naviguer`] fait naviguer l'engin d'un poste
+//! ce module enchaîne une fois par seconde ; [`super::marche::naviguer`] fait naviguer l'engin d'un poste
 //! à l'autre :
 //!
 //! 1. **vers le navire** : il vient se ranger le long de sa coque, à sa place parmi les autres

@@ -42,6 +42,7 @@
 pub mod batiments;
 pub mod champs;
 pub mod chasse;
+pub mod embarcations;
 mod entassement;
 pub mod feu;
 mod instantane;

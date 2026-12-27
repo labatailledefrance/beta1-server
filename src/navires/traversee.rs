@@ -88,7 +88,7 @@ pub(super) fn brancher(app: &mut App) {
     app.inscrire_composant::<Navire, Traversee>("navires.traversee");
     app.add_systems(FixedUpdate, choisir.in_set(Phase::Decision).in_set(Traversees)).add_systems(
         FixedUpdate,
-        franchir_les_portes.in_set(Phase::Mouvement).in_set(Navigation).after(super::naviguer),
+        franchir_les_portes.in_set(Phase::Mouvement).in_set(Navigation).after(super::marche::naviguer),
     );
 }
 
