@@ -289,6 +289,107 @@ impl Plugin for ControlePlugin {
     }
 }
 
+impl Controle {
+    /// Garde la commune de chaque case des tiles actives : leurs corps y restent quand elles s'éteignent.
+    fn garder_les_cases(&mut self, c: &CommunesJeu, actives: &TilesActives, tiles: &Query<(&TileActive, &Zombies)>) {
+        for (id, &e) in &actives.0 {
+            if !self.cases.contains_key(id)
+                && let Ok((t, _)) = tiles.get(e)
+                && let Some(communes) = t.terrain.communes.as_ref()
+            {
+                self.cases.insert(*id, Arc::new(cases_10m(c, communes)));
+            }
+        }
+    }
+
+    /// Cadavres de chaque commune : ceux de la carte des corps, par case de 10 m, et les `tas` (position, corps). Une tile
+    /// jamais active compte dans sa commune principale, et de même un tas hors de toute commune.
+    fn cadavres(&self, c: &CommunesJeu, corps: &Corps, tas: impl Iterator<Item = (Pos, f32)>) -> Vec<u64> {
+        let mut cadavres = vec![0u64; c.codes.len()];
+        let commune = |cases: &[u32], k: u16| (*cases.get(usize::from(k))? as usize).checked_sub(1);
+        for (t, ct) in &corps.tiles {
+            let Some(cases) = self.cases.get(t) else {
+                if let Some(k) = c.principale(*t) {
+                    cadavres[k] += ct.total();
+                }
+                continue;
+            };
+            for (&case, &nb) in &ct.cases {
+                if let Some(k) = commune(cases, case) {
+                    cadavres[k] += u64::from(nb);
+                }
+            }
+        }
+        for (pos, q) in tas.filter(|x| x.1 > 0.0) {
+            let cases = self.cases.get(&pos.tile);
+            let sienne = cases.and_then(|cases| commune(cases, crate::corps::case(pos.local)?));
+            if let Some(k) = sienne.or_else(|| c.principale(pos.tile)) {
+                cadavres[k] += q.round() as u64;
+            }
+        }
+        cadavres
+    }
+}
+
+/// Ajoute les zombies des tiles actives, chacun dans la commune de sa case ; sans place ou pas encore placé, au premier
+/// fragment de sa tile. Rend leur nombre, communes connues ou non.
+fn compter_dehors(
+    c: &CommunesJeu,
+    actives: &TilesActives,
+    tiles: &Query<(&TileActive, &Zombies)>,
+    zombies: &mut [u64],
+) -> u64 {
+    let mut tous = 0;
+    for (t, z) in actives.0.values().filter_map(|&e| tiles.get(e).ok()) {
+        tous += u64::from(z.total());
+        let Some(communes) = t.terrain.communes.as_ref() else { continue };
+        for zombie in &z.liste {
+            if let Some(k) = communes.code_en(zombie.local).and_then(|code| c.indice(code)) {
+                zombies[k] += 1;
+            }
+        }
+        if let Some(k) = communes.fragments.first().and_then(|f| c.indice(f.code)) {
+            zombies[k] += u64::from(z.total()) - z.liste.len() as u64;
+        }
+    }
+    tous
+}
+
+/// Ajoute les zombies enfermés dans les bâtiments, dans la commune de la porte ; rend leur nombre.
+fn compter_dedans(
+    c: &CommunesJeu,
+    dedans: &ZombiesDedans,
+    actives: &TilesActives,
+    tiles: &Query<(&TileActive, &Zombies)>,
+    zombies: &mut [u64],
+) -> u64 {
+    let mut tous = 0;
+    for (&(tile, batiment), liste) in &dedans.0 {
+        tous += liste.len() as u64;
+        let Some((t, _)) = actives.0.get(&tile).and_then(|&e| tiles.get(e).ok()) else { continue };
+        let (Some(b), Some(communes)) = (t.terrain.batiment(batiment), t.terrain.communes.as_ref()) else { continue };
+        if let Some(k) = communes.code_en(b.porte).and_then(|code| c.indice(code)) {
+            zombies[k] += liste.len() as u64;
+        }
+    }
+    tous
+}
+
+/// Colons de chaque commune (présents, malades, au travail), et ce qui les rend malades.
+fn colons_par_commune(c: &CommunesJeu, colonies: &Colonies) -> Vec<([u32; 3], Hygiene)> {
+    let mut colons = vec![([0u32; 3], Hygiene::default()); c.codes.len()];
+    for f in colonies.tiles().flat_map(|(_, h)| h.foyers.values()) {
+        if let Some(k) = c.indice(f.commune) {
+            let (combien, hygiene) = &mut colons[k];
+            for (x, y) in combien.iter_mut().zip([f.presents, f.malades, f.travaillent]) {
+                *x += y;
+            }
+            *hygiene = hygiene.avec(f.hygiene);
+        }
+    }
+    colons
+}
+
 /// Toutes les 5 s : l'état de chaque commune et les totaux.
 #[allow(clippy::too_many_arguments)]
 fn calculer(
@@ -308,77 +409,15 @@ fn calculer(
     }
     let Some(c) = controle.communes.clone() else { return };
     let n = c.codes.len();
+    controle.garder_les_cases(&c, &actives, &tiles);
     let mut zombies = zombies_inertes(&c, &stocks, &rangees);
     let mut restants = stocks.total();
-    // Tiles actives : chaque zombie dans la commune de sa case ; sans place ou pas encore
-    // placé, au premier fragment.
-    for (id, &e) in &actives.0 {
-        let Ok((t, z)) = tiles.get(e) else { continue };
-        restants += u64::from(z.total());
-        let Some(com) = t.terrain.communes.as_ref() else { continue };
-        if !controle.cases.contains_key(id) {
-            let cases = Arc::new(cases_10m(&c, com));
-            controle.cases.insert(*id, cases);
-        }
-        for zombie in &z.liste {
-            if let Some(k) = com.code_en(zombie.local).and_then(|code| c.indice(code)) {
-                zombies[k] += 1;
-            }
-        }
-        if let Some(k) = com.fragments.first().and_then(|f| c.indice(f.code)) {
-            zombies[k] += u64::from(z.total()) - z.liste.len() as u64;
-        }
-    }
-    // Zombies dans les bâtiments : dans la commune de la porte.
-    for (&(tile, batiment), liste) in &dedans.0 {
-        restants += liste.len() as u64;
-        let Some(t) = actives.0.get(&tile).and_then(|&e| tiles.get(e).ok()) else { continue };
-        let (Some(b), Some(com)) = (t.0.terrain.batiment(batiment), t.0.terrain.communes.as_ref()) else { continue };
-        if let Some(k) = com.code_en(b.porte).and_then(|code| c.indice(code)) {
-            zombies[k] += liste.len() as u64;
-        }
-    }
-    // Cadavres : chaque case de 10 m dans sa commune (tile jamais active : sa commune principale).
-    let mut cadavres = vec![0u64; n];
-    let premiere = |t: TileId| c.principale(t);
-    for (t, ct) in &corps.tiles {
-        match controle.cases.get(t) {
-            Some(cases) => {
-                for (&k, &nb) in &ct.cases {
-                    if let Some(&x) = cases.get(usize::from(k))
-                        && x > 0
-                    {
-                        cadavres[x as usize - 1] += u64::from(nb);
-                    }
-                }
-            }
-            None => {
-                if let Some(k) = premiere(*t) {
-                    cadavres[k] += ct.total();
-                }
-            }
-        }
-    }
-    // Tas de corps (dépôts) et mairies reprises.
+    restants += compter_dehors(&c, &actives, &tiles, &mut zombies);
+    restants += compter_dedans(&c, &dedans, &actives, &tiles, &mut zombies);
     let id_corps = catalogue.sante().map(|r| r.corps);
+    let tas = depots.tous().filter_map(|d| Some((d.pos, d.quantite(id_corps?))));
+    let cadavres = controle.cadavres(&c, &corps, tas);
     let mut mairies = vec![false; n];
-    for d in depots.tous() {
-        if let Some(r) = id_corps {
-            let q = d.quantite(r);
-            if q > 0.0 {
-                let k = controle
-                    .cases
-                    .get(&d.pos.tile)
-                    .and_then(|cases| cases.get(usize::from(crate::corps::case(d.pos.local)?)).copied())
-                    .filter(|&x| x > 0)
-                    .map(|x| x as usize - 1)
-                    .or_else(|| premiere(d.pos.tile));
-                if let Some(k) = k {
-                    cadavres[k] += q.round() as u64;
-                }
-            }
-        }
-    }
     for k in depots.ouverts().filter(|d| d.mairie).filter_map(|d| c.mairie_en(d.pos)) {
         mairies[k] = true;
     }
@@ -387,17 +426,7 @@ fn calculer(
         .filter(|x| catalogue.construction(x.genre).is_some_and(crate::constructions::est_incinerateur))
         .filter_map(|x| x.commune)
         .collect();
-    // Colons, malades, au travail ; ce qui les rend malades.
-    let mut colons = vec![([0u32; 3], Hygiene::default()); n];
-    for f in colonies.tiles().flat_map(|(_, h)| h.foyers.values()) {
-        if let Some(k) = c.indice(f.commune) {
-            let (combien, hygiene) = &mut colons[k];
-            for (x, y) in combien.iter_mut().zip([f.presents, f.malades, f.travaillent]) {
-                *x += y;
-            }
-            *hygiene = hygiene.avec(f.hygiene);
-        }
-    }
+    let colons = colons_par_commune(&c, &colonies);
     let communes = (0..n)
         .map(|k| {
             let ([colons, malades, travaillent], hygiene) = colons[k];

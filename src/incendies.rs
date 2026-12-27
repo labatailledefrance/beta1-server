@@ -764,7 +764,7 @@ fn propager_tick(
     champs: &mut Champs,
     fumees: &mut MessageWriter<Fumee>,
 ) {
-    let Milieu { scenario, catalogue, horloge, meteo, donnees, actives, tiles } = milieu;
+    let Milieu { scenario, catalogue, horloge, meteo, donnees, .. } = milieu;
     // Lectures mises en service à leur tick (le tick attend la tâche s'il le faut).
     let pretes: Vec<TileId> = inc.lectures.iter().filter(|(_, q)| **q <= t).map(|(id, _)| *id).collect();
     for id in pretes {
@@ -801,8 +801,30 @@ fn propager_tick(
     if evs.is_empty() && !t.is_multiple_of(PERIODE) {
         return;
     }
-    // Combustible des tiles touchées : terrain d'une tile active, sinon lecture en tâche de fond ;
-    // leurs événements sont reportés à la mise en service. L'eau en retient d'autres.
+    let jouables = jouables(t, milieu, inc, lectures, evs);
+    // Météo et vent des tempêtes sur les tiles qui s'allument (vitesse vers leurs voisines).
+    for &e in &jouables {
+        let (_, eteindre, ti, _) = lire(e);
+        if !eteindre {
+            let id = inc.tuiles[ti as usize].id;
+            meteos.entry(id).or_insert_with(|| meteo.au_point(Pos { tile: id, local: [0.0; 2] }, heure));
+        }
+    }
+    let vents = champs.sur(&inc.tempete, meteos.keys().copied());
+    let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
+    let fils = if jouables.len() > SEUIL_PARALLELE { fils() } else { 1 };
+    if !jouables.is_empty() {
+        jouer(inc, t, jouables, fils, (catalogue, &meteos, vents, graine));
+    }
+    if t.is_multiple_of(PERIODE) {
+        entretenir(t, meteo, heure, inc, fumees);
+    }
+}
+
+/// Ceux des événements `evs` dont le combustible est connu : le terrain d'une tile active, sinon une lecture en tâche de
+/// fond, à la mise en service de laquelle ils sont reportés. L'eau en retient d'autres.
+fn jouables(t: u64, milieu: &Milieu, inc: &mut Incendies, lectures: &mut LecturesFeu, evs: Vec<u64>) -> Vec<u64> {
+    let Milieu { catalogue, donnees, actives, tiles, .. } = milieu;
     let mut jouables = Vec::with_capacity(evs.len());
     for e in evs {
         if inc.retenir(t, e) {
@@ -826,53 +848,42 @@ fn propager_tick(
         });
         inc.agenda.programmer(t, quand, e);
     }
-    // Météo et vent des tempêtes sur les tiles qui s'allument (vitesse vers leurs voisines).
-    for &e in &jouables {
-        let (_, eteindre, ti, _) = lire(e);
-        if !eteindre {
-            let id = inc.tuiles[ti as usize].id;
-            meteos.entry(id).or_insert_with(|| meteo.au_point(Pos { tile: id, local: [0.0; 2] }, heure));
+    jouables
+}
+
+/// Chaque [`PERIODE`], pour chaque tile : ce qui était mouillé sèche, une forte pluie éteint les cases en feu, sinon elles
+/// fument.
+fn entretenir(t: u64, meteo: &Meteo, heure: i64, inc: &mut Incendies, fumees: &mut MessageWriter<Fumee>) {
+    for f in &mut inc.tuiles {
+        if f.mouillees.secher(t) {
+            f.version = t;
         }
-    }
-    let vents = champs.sur(&inc.tempete, meteos.keys().copied());
-    let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
-    let fils = if jouables.len() > SEUIL_PARALLELE { fils() } else { 1 };
-    if !jouables.is_empty() {
-        jouer(inc, t, jouables, fils, (catalogue, &meteos, vents, graine));
-    }
-    if t.is_multiple_of(PERIODE) {
-        for f in &mut inc.tuiles {
-            if f.mouillees.secher(t) {
-                f.version = t;
-            }
-            if let Some((&k, _)) = f.objets.first_key_value().filter(|_| f.nb_en_feu == 0) {
+        if f.nb_en_feu == 0 {
+            if let Some((&k, _)) = f.objets.first_key_value() {
                 fumees.write(Fumee { de: centre_de_case(f.id, k as usize), portee: None });
             }
-            if f.nb_en_feu == 0 {
-                continue;
+            continue;
+        }
+        let m = meteo.au_point(Pos { tile: f.id, local: [0.0; 2] }, heure);
+        if m.pluie_mmh() + m.neige_mmh() >= PLUIE_EXTINCTION {
+            let cases: Vec<u32> = f.en_feu.cases().collect();
+            for k in cases {
+                f.eteindre(k, t);
             }
-            // Forte pluie : les cases en feu de la tile s'éteignent.
-            let m = meteo.au_point(Pos { tile: f.id, local: [0.0; 2] }, heure);
-            if m.pluie_mmh() + m.neige_mmh() >= PLUIE_EXTINCTION {
-                let cases: Vec<u32> = f.en_feu.cases().collect();
-                for k in cases {
-                    f.eteindre(k, t);
-                }
-                continue;
-            }
-            // Fumée, au milieu des cases en feu : par mots de 64 cases (128 m d'une ligne).
-            let (mut sx, mut sy, mut n) = (0.0f32, 0.0f32, 0.0f32);
-            for (w, m) in f.en_feu.mots() {
-                let k = w * 64 + 32;
-                let poids = m.count_ones() as f32;
-                sx += (k % GRID) as f32 * poids;
-                sy += (k / GRID) as f32 * poids;
-                n += poids;
-            }
-            if n > 0.0 {
-                let local = [(sx / n + 0.5) * CASE - 500.0, (sy / n + 0.5) * CASE - 500.0];
-                fumees.write(Fumee { de: Pos { tile: f.id, local }, portee: None });
-            }
+            continue;
+        }
+        // Au milieu des cases en feu : par mots de 64 cases (128 m d'une ligne).
+        let (mut sx, mut sy, mut n) = (0.0f32, 0.0f32, 0.0f32);
+        for (w, m) in f.en_feu.mots() {
+            let k = w * 64 + 32;
+            let poids = m.count_ones() as f32;
+            sx += (k % GRID) as f32 * poids;
+            sy += (k / GRID) as f32 * poids;
+            n += poids;
+        }
+        if n > 0.0 {
+            let local = [(sx / n + 0.5) * CASE - 500.0, (sy / n + 0.5) * CASE - 500.0];
+            fumees.write(Fumee { de: Pos { tile: f.id, local }, portee: None });
         }
     }
 }
