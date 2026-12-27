@@ -99,6 +99,53 @@ pub fn ponts<'a>(catalogue: &Catalogue, navires: impl Iterator<Item = (&'a Navir
         .collect()
 }
 
+/// Les ponts d'envol à flot et leurs places, dans l'ordre où les aéronefs les demandent à ce tick.
+pub struct Spots {
+    /// Par numéro de navire.
+    pub ponts: BTreeMap<u32, Pont>,
+    /// Places occupées ou réservées.
+    pris: BTreeSet<Appontage>,
+    /// Hélicoptères qui attendent une place.
+    en_attente: usize,
+}
+
+impl Spots {
+    pub fn new(ponts: BTreeMap<u32, Pont>, pris: impl Iterator<Item = Appontage>) -> Spots {
+        Spots { ponts, pris: pris.collect(), en_attente: 0 }
+    }
+
+    /// Un spot du pont de ce navire est libre.
+    pub fn a_de_la_place(&self, navire: u32) -> bool {
+        self.ponts.get(&navire).is_some_and(|p| p.libre(navire, &self.pris).is_some())
+    }
+
+    /// Une place n'est plus prise.
+    pub fn rendre(&mut self, place: Option<Appontage>) {
+        if let Some(p) = place {
+            self.pris.remove(&p);
+        }
+    }
+
+    /// Réserve un spot libre de ce pont, si la mer permet de s'y poser ou à la réserve de carburant (`a_sec`).
+    pub fn reserver(&mut self, navire: u32, ciel: &Ciel, a_sec: bool) -> Option<Appontage> {
+        let pont = self.ponts.get(&navire).filter(|p| a_sec || !p.agite(ciel))?;
+        let place = pont.libre(navire, &self.pris)?;
+        self.pris.insert(place);
+        Some(place)
+    }
+
+    /// Où va sur ce pont un hélicoptère : sa `place`, et vrai ; sans place, l'attente à côté du navire, chacun à son
+    /// rang s'il est en vol (`en_vol`), et faux.
+    pub fn but(&mut self, navire: u32, place: Option<Appontage>, en_vol: bool) -> Option<(Pos, bool)> {
+        let pont = self.ponts.get(&navire)?;
+        if let Some(x) = place {
+            return Some((pont.spots.get(usize::from(x.spot)).copied().unwrap_or(pont.centre), true));
+        }
+        self.en_attente += usize::from(en_vol);
+        Some((pont.attente(self.en_attente), false))
+    }
+}
+
 /// Posé sur le pont d'un navire qui n'est pas à flot (`a_flot`, par numéro) : il traverse la haute mer avec lui.
 pub fn en_haute_mer(vol: &Vol, pont: &SurPont, a_flot: impl Fn(u32) -> bool) -> bool {
     vol.phase == PhaseVol::Pose && pont.0.is_some_and(|a| !a_flot(a.navire))

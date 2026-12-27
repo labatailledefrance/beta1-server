@@ -13,11 +13,11 @@ use bevy::prelude::*;
 
 use beta1_common::protocol::EtapeNavette;
 
+use super::super::{Cale, Nage, Navette, Navire, OrdreNavire, etrave};
 use crate::app::{Tick, ticks_de};
 use crate::catalogue::Catalogue;
 use crate::fret::{Lots, masse, reduire};
 use crate::logistique::{Demande, Demandeur, Depot, Depots, VIDE};
-use crate::navires::{Cale, Nage, Navette, Navire, OrdreNavire, etrave};
 
 /// Un dépôt à moins de cela de l'étrave (m) se charge : la largeur d'un grand estran, et de quoi être hors d'atteinte de la
 /// marée. Plus loin, l'engin attend que la mer monte.

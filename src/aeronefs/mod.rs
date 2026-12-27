@@ -98,7 +98,7 @@ use heliportage::Heliportage;
 use navette::NavetteLargage;
 use passages::Passages;
 use passe::Passe;
-use pont::{Appontage, SurPont, ponts};
+use pont::{Appontage, Spots, SurPont, ponts};
 use ravitaillement::EnRavitaillement;
 use saut::Sauteurs;
 pub use soute::Soute;
@@ -1029,6 +1029,72 @@ fn aller_se_poser(
     }
 }
 
+/// En croisière : il suit son circuit, va au point où il passe, ou rejoint le pont où il se pose, où il descend une fois
+/// au-dessus de son spot (`appontage` : [`pont::Spots::but`]). Qui frappe, se pose à terre ou va au treuil a sa règle.
+fn croiser(t: &TypeAeronef, (v, o): (&mut Vol, &OrdreVol), allure: f32, appontage: Option<(Pos, bool)>) {
+    if let OrdreVol::Patrouiller { circuit, depart } = *o {
+        v.vitesse = sur_circuit(v, (circuit, depart), allure);
+    }
+    if let OrdreVol::Passer { but, .. } = *o {
+        v.vitesse = vers(v.pos, but, allure);
+    }
+    if let Some((cible, a_son_spot)) = appontage {
+        v.vitesse = vers(v.pos, cible, t.vitesse);
+        if a_son_spot && v.pos.distance(cible) <= pont::ARRIVEE_PONT {
+            v.phase = PhaseVol::Descente;
+            v.vz = -t.vitesse_verticale;
+        }
+    }
+}
+
+/// En descente : vers la case choisie, ou vers son spot, qu'il suit avec le navire (`appontage`) ; un autre but le fait
+/// remonter, l'ordre de tenir l'arrête en vol stationnaire, là où il est.
+fn descendre(t: &TypeAeronef, (v, o): (&mut Vol, &OrdreVol), appontage: Option<(Pos, bool)>) {
+    let spot = appontage.filter(|x| x.1).map(|x| x.0);
+    match *o {
+        OrdreVol::Poser { but } if v.poser.is_some_and(|(_, b)| b == but) => v.vz = -t.vitesse_verticale,
+        OrdreVol::Apponter { .. } if spot.is_some() => {
+            v.vz = -t.vitesse_verticale;
+            v.vitesse = spot.map_or([0.0; 2], |p| vers(v.pos, p, t.vitesse));
+        }
+        OrdreVol::Patrouiller { .. }
+        | OrdreVol::Passer { .. }
+        | OrdreVol::Poser { .. }
+        | OrdreVol::Apponter { .. }
+        | OrdreVol::Treuiller { .. } => {
+            v.phase = PhaseVol::Montee;
+            v.poser = None;
+            v.vz = t.vitesse_verticale;
+        }
+        OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Frapper { .. } | OrdreVol::Larguer { .. } => {
+            v.phase = PhaseVol::Croisiere;
+            v.poser = None;
+        }
+    }
+}
+
+/// La `place` sur un pont que garde l'hélicoptère `numero` : la sienne s'il y est posé ou s'il y va ; en vol vers autre
+/// chose, il la rend. Vers un navire disparu, ou qui n'est plus à flot, son ordre est sans objet.
+fn garder_sa_place(
+    spots: &mut Spots,
+    numero: u32,
+    (v, o): (&Vol, &mut OrdreVol),
+    place: Option<Appontage>,
+) -> Option<Appontage> {
+    let gardee = place.filter(|p| v.phase == PhaseVol::Pose || *o == OrdreVol::Apponter { navire: p.navire });
+    if gardee != place {
+        spots.rendre(place);
+    }
+    if let OrdreVol::Apponter { navire } = *o
+        && !spots.ponts.contains_key(&navire)
+    {
+        info!(numero, "aéronef : plus de pont où se poser");
+        *o = OrdreVol::Tenir;
+        return None;
+    }
+    gardee
+}
+
 /// Boucle de réconciliation du vol : de l'ordre et de la phase à la vitesse voulue.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn decider(
@@ -1069,8 +1135,7 @@ fn decider(
         .collect();
     let mut stationnaires = treuil::en_station(liste.iter().map(|x| &*x.1));
     // Spots pris : ceux où un hélicoptère est posé, ou va se poser.
-    let mut spots: BTreeSet<Appontage> = liste.iter().filter_map(|(.., p, _)| p.0).collect();
-    let mut en_attente = 0;
+    let mut spots = Spots::new(ponts, liste.iter().filter_map(|(.., p, _)| p.0));
     let terrain = |t: TileId| actives.0.get(&t).and_then(|&e| tiles.get(e).ok()).map(|x| x.terrain.clone());
     if tick.0.is_multiple_of(crate::tiles::PERIODE_DEMANDE) {
         let arme = |a: &Aeronef| catalogue.aeronef(a.genre).is_some_and(|t| !t.armes.is_empty());
@@ -1085,36 +1150,19 @@ fn decider(
         let (mut v, mut o) = (**vol, **ordre);
         v.vitesse = [0.0; 2];
         v.vz = 0.0;
-        // En vol vers autre chose, il rend le spot qu'il avait.
-        let mut place =
-            sur_pont.0.filter(|p| v.phase == PhaseVol::Pose || o == OrdreVol::Apponter { navire: p.navire });
-        if let Some(p) = sur_pont.0.filter(|p| place != Some(*p)) {
-            spots.remove(&p);
-        }
-        // Navire disparu, ou qui n'est plus à flot : l'ordre est sans objet.
-        if let OrdreVol::Apponter { navire } = o
-            && !ponts.contains_key(&navire)
-        {
-            info!(numero = a.numero, "aéronef : plus de pont où se poser");
-            o = OrdreVol::Tenir;
-            place = None;
-        }
+        let mut place = garder_sa_place(&mut spots, a.numero, (&v, &mut o), sur_pont.0);
         if reservoir.0 <= 0.0 && v.en_l_air() {
             info!(numero = a.numero, "aéronef : panne sèche");
             v.phase = PhaseVol::Panne;
             v.poser = None;
-            if let Some(p) = place.take() {
-                spots.remove(&p);
-            }
+            spots.rendre(place.take());
             activer.write_batch(autour(v.pos.tile).map(ActiverTile));
         }
         // À court de carburant ou de munitions : il se replie, sans ordre du joueur.
         let attend_un_spot = matches!(o, OrdreVol::Apponter { .. }) && place.is_none();
         if v.phase != PhaseVol::Pose
             && let Some(m) = repli::manque(&catalogue, t, (&o, v.pos, attend_un_spot), (reservoir.0, *feu, emport))
-            && let Some(x) = depots.ordre(a.numero, v.pos, &m, |n| {
-                !suspendu && ponts.get(&n).is_some_and(|p| p.libre(n, &spots).is_some())
-            })
+            && let Some(x) = depots.ordre(a.numero, v.pos, &m, |n| !suspendu && spots.a_de_la_place(n))
         {
             o = x;
         }
@@ -1126,22 +1174,12 @@ fn decider(
         if let OrdreVol::Apponter { navire } = o
             && place.is_none()
             && !matches!(v.phase, PhaseVol::Pose | PhaseVol::Panne)
-            && let Some(p) = ponts.get(&navire)
-            && (reservoir.0 <= t.reservoir * RESERVE || !p.agite(&ciel))
-            && let Some(x) = p.libre(navire, &spots)
         {
-            place = Some(x);
-            spots.insert(x);
+            place = spots.reserver(navire, &ciel, reservoir.0 <= t.reservoir * RESERVE);
         }
         // Où il va sur ce pont : son spot, ou l'attente à côté du navire.
         let appontage = match o {
-            OrdreVol::Apponter { navire } => ponts.get(&navire).map(|p| match place {
-                Some(x) => (p.spots.get(usize::from(x.spot)).copied().unwrap_or(p.centre), true),
-                None => {
-                    en_attente += usize::from(v.phase != PhaseVol::Pose);
-                    (p.attente(en_attente), false)
-                }
-            }),
+            OrdreVol::Apponter { navire } => spots.but(navire, place, v.phase != PhaseVol::Pose),
             _ => None,
         };
         // Le point demandé : ses tiles, dès qu'il y va.
@@ -1154,10 +1192,8 @@ fn decider(
             PhaseVol::Pose => {
                 au_repos(t, (&mut v, &mut o), (reservoir.0, emport.nombre), place, attend);
                 // Il quitte le pont où il était.
-                if v.phase == PhaseVol::Montee
-                    && let Some(p) = place.take()
-                {
-                    spots.remove(&p);
+                if v.phase == PhaseVol::Montee {
+                    spots.rendre(place.take());
                 }
             }
             PhaseVol::Montee => monter(t, (&mut v, &o), allure),
@@ -1167,12 +1203,7 @@ fn decider(
                 v.vz = t.vitesse_verticale;
             }
             PhaseVol::Croisiere => {
-                if let OrdreVol::Patrouiller { circuit, depart } = o {
-                    v.vitesse = sur_circuit(&mut v, (circuit, depart), allure);
-                }
-                if let OrdreVol::Passer { but, .. } = o {
-                    v.vitesse = vers(v.pos, but, allure);
-                }
+                croiser(t, (&mut v, &o), allure, appontage);
                 if let OrdreVol::Frapper { de, a: fin } = o
                     && !attend
                     && let Some(b) = bombe_de(&catalogue, a, emport)
@@ -1180,17 +1211,11 @@ fn decider(
                     let cible = passe.viser([de, fin], (emport.nombre, b.portee_largage), v.pos);
                     v.vitesse = vers(v.pos, cible, allure);
                 }
-                if let Some((cible, a_son_spot)) = appontage {
-                    v.vitesse = vers(v.pos, cible, t.vitesse);
-                    if a_son_spot && v.pos.distance(cible) <= pont::ARRIVEE_PONT {
-                        v.phase = PhaseVol::Descente;
-                        v.vz = -t.vitesse_verticale;
-                    }
-                }
                 if let OrdreVol::Poser { but } = o {
                     let (terrain, places) = (terrain(but.tile), (&mut prises, au_treuil));
                     aller_se_poser((a, t), (&mut v, &mut o), (but, allure), terrain.as_deref(), places);
                 }
+                // Aussi celui qui n'a pas trouvé où se poser.
                 if let OrdreVol::Treuiller { but, .. } = o {
                     let terrain = terrain(but.tile);
                     treuil::aller(t, (&mut v, &mut o), terrain.as_deref(), allure, &mut stationnaires);
@@ -1200,44 +1225,14 @@ fn decider(
                 let toit = treuil::hauteur_du_toit(&o, terrain);
                 treuil::stationner(t, &mut v, &o, suspendu, toit);
             }
-            PhaseVol::Descente => match o {
-                // Patrouille, ou points de passage : il remonte.
-                OrdreVol::Patrouiller { .. } | OrdreVol::Passer { .. } => {
-                    v.phase = PhaseVol::Montee;
-                    v.poser = None;
-                    v.vz = t.vitesse_verticale;
-                }
-                OrdreVol::Poser { but } if v.poser.is_some_and(|(_, b)| b == but) => v.vz = -t.vitesse_verticale,
-                // Vers son spot : il suit le navire en descendant.
-                OrdreVol::Apponter { .. } if appontage.is_some_and(|x| x.1) => {
-                    v.vz = -t.vitesse_verticale;
-                    v.vitesse = appontage.map_or([0.0; 2], |x| vers(v.pos, x.0, t.vitesse));
-                }
-                // Nouveau point : il remonte.
-                OrdreVol::Poser { .. } | OrdreVol::Apponter { .. } | OrdreVol::Treuiller { .. } => {
-                    v.phase = PhaseVol::Montee;
-                    v.poser = None;
-                    v.vz = t.vitesse_verticale;
-                }
-                // Tenir : vol stationnaire, là où il est.
-                OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Frapper { .. } | OrdreVol::Larguer { .. } => {
-                    v.phase = PhaseVol::Croisiere;
-                    v.poser = None;
-                }
-            },
+            PhaseVol::Descente => descendre(t, (&mut v, &o), appontage),
             PhaseVol::Panne => v.vz = -t.vitesse_verticale * AUTOROTATION,
             // Un hélicoptère ne roule pas.
             PhaseVol::Roulage | PhaseVol::Taxi => v.phase = PhaseVol::Pose,
         }
-        if **vol != v {
-            **vol = v;
-        }
-        if **ordre != o {
-            **ordre = o;
-        }
-        if sur_pont.0 != place {
-            sur_pont.0 = place;
-        }
+        vol.set_if_neq(v);
+        ordre.set_if_neq(o);
+        sur_pont.set_if_neq(SurPont(place));
     }
 }
 

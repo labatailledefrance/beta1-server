@@ -71,8 +71,8 @@
 //! Un ordre `Charger` (D-03, véhicules logistiques seulement) passe par quatre
 //! [`Etape`]s : rouler jusqu'au dépôt A, y charger, rouler jusqu'à B (un dépôt, un
 //! point, ou une unité, suivie si elle bouge), y décharger ; puis le véhicule tient
-//! sur place. Ce plugin fait avancer les étapes ; la manutention elle-même est à la
-//! logistique ([`crate::logistique`]), qui annonce la fin d'une étape.
+//! sur place ([`livraisons`]). La manutention elle-même est à la logistique
+//! ([`crate::logistique`]), qui annonce la fin d'une étape.
 //!
 //! **Réapprovisionnement** ([`combat`]) : une unité armée à l'arrêt à portée d'un dépôt
 //! (ou d'un véhicule logistique arrêté près d'elle) refait la dotation de ses armes,
@@ -99,11 +99,13 @@ mod garnisons;
 mod instantane;
 mod instruction;
 mod lances;
+mod livraisons;
 pub mod manutention;
 pub mod maree;
 mod morsures;
 mod motorises;
 pub mod numeros;
+mod ordres;
 mod plateau;
 pub mod postes;
 mod ravitaillement;
@@ -118,18 +120,16 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{Colis, IdFormation, IdRessource, Remise, TypeConstruction};
 use beta1_common::geo::{Pos, TileId, cap_radians};
-use beta1_common::protocol::{Consigne, Destination, Obus, PhaseVol};
+use beta1_common::protocol::{Consigne, Destination, Obus};
 
-use crate::aeronefs::{Aeronef, Debarque, DemandeEmbarquement, Embarque, ParLeToit, Perdue, Vol};
+use crate::aeronefs::{Debarque, DemandeEmbarquement, Embarque, ParLeToit, Perdue};
 use crate::app::{DT, Phase, Tick};
 use crate::batiments::{self, Degats, FeuxBatiments};
 use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
 use crate::commandement::parcours::Marche;
-use crate::constructions::zone::ZoneDeTravail;
 use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE, ponts};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::quais::{Quai, Quais, Rapatrie};
-use crate::rampe::Rampe;
 use crate::tiles::terrain::{P_EAU, a_pied, case};
 use crate::tiles::{ActiverTile, MiseEnService, PERIODE_DEMANDE, TileActive, TilesActives};
 use beta1_common::catalogue::MAX_MUNITIONS_ARME as MAX_MUNITIONS;
@@ -170,14 +170,10 @@ const MARGE_PLACE: f32 = 0.5;
 const PERIODE_CHANTIER: u64 = crate::app::secondes(1);
 /// Distance au centre d'un dépôt sous laquelle un véhicule y est arrivé (m), dans son rayon.
 const ARRIVEE_DEPOT: f32 = 30.0;
-/// Distance d'un point de déchargement sous laquelle un véhicule y est arrivé (m).
-const ARRIVEE_POINT: f32 = 5.0;
 /// Distance d'une unité à ravitailler sous laquelle un véhicule s'arrête (m).
 const ARRIVEE_UNITE: f32 = 15.0;
 /// Une unité à ravitailler qui s'éloigne de plus que cela du but du véhicule le déplace (m).
 const SUIVRE_UNITE: f32 = 20.0;
-/// Distance à laquelle un véhicule qui tient un groupe ravitaillé le suit (m).
-const ESCORTE: f32 = 60.0;
 
 /// Identité d'une unité.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,7 +219,7 @@ pub enum Ordre {
         but: Pos,
     },
     /// Attendre sur une grève l'engin de débarquement qui la portera à un navire (G-06) : il l'appelle d'un ordre
-    /// d'embarquer ([`crate::navettes::retour`]).
+    /// d'embarquer ([`crate::navires::navettes::retour`]).
     Rembarquer {
         /// Numéro du navire.
         navire: u32,
@@ -645,7 +641,7 @@ impl Plugin for UnitesPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                appliquer_ordres
+                ordres::appliquer
                     .in_set(Phase::Entrees)
                     .after(ReceptionOrdres)
                     .after(crate::constructions::OrdresDeChantier),
@@ -676,7 +672,7 @@ impl Plugin for UnitesPlugin {
                 (
                     trajet::replanifier,
                     trajet::replanifier_coupures,
-                    suivre_logistique,
+                    livraisons::suivre,
                     manutention::suivre,
                     depannage::suivre,
                     remise::suivre,
@@ -904,258 +900,6 @@ fn ecarter(
     }
 }
 
-/// Où se placer pour monter à bord.
-#[derive(Debug, Clone, Copy)]
-enum Abord {
-    /// Autour d'un aéronef posé ou d'un véhicule : centre et rayon d'un cercle ; la rampe où montent les
-    /// véhicules, s'il en a une.
-    Cercle(Pos, f32, Option<Rampe>),
-    /// Sur la terre ferme d'un port ou d'une gare, devant un navire ou un train.
-    Quai(Pos),
-    /// Sous un hélicoptère au treuil.
-    Treuil(Pos),
-}
-
-impl Abord {
-    /// Place de l'unité de ce rang parmi `n` : en cercle, ou en `carre` dans le port, là où le sol est `libre`.
-    fn place(self, (rang, n): (usize, usize), carre: &mut colonne::Carre, libre: impl Fn(Pos) -> bool) -> Pos {
-        match self {
-            Abord::Cercle(centre, rayon, _) => {
-                let angle = std::f32::consts::TAU * rang as f32 / n as f32;
-                centre.offset([rayon * angle.cos(), rayon * angle.sin()])
-            }
-            Abord::Quai(centre) | Abord::Treuil(centre) => {
-                Some(carre.prochaine(centre)).filter(|p| libre(*p)).unwrap_or(centre)
-            }
-        }
-    }
-
-    /// Où y monte le véhicule de ce rang ; `None` : il ne peut pas.
-    fn vehicule(self, rang: usize) -> Option<Pos> {
-        match self {
-            Abord::Cercle(.., rampe) => rampe.map(|r| r.place(rang)),
-            Abord::Quai(terre) => Some(terre),
-            Abord::Treuil(_) => None,
-        }
-    }
-
-    /// Au treuil, juste au-dessus du bâtiment dont la porte est en `porte` : on y monte par le toit, sans en sortir.
-    fn par_le_toit(self, porte: Pos) -> bool {
-        matches!(self, Abord::Treuil(p) if p.distance(porte) < PRES_DE_LA_PORTE)
-    }
-}
-
-/// Où monter à bord de l'aéronef, du véhicule, du navire ou du train de ce numéro ; `None` : on ne le peut pas maintenant.
-fn abords(
-    vehicule: u32,
-    (catalogue, quais): (&Catalogue, &Quais),
-    aeronefs: &Query<(&Aeronef, &Vol)>,
-    vehicules: &Query<(&Unite, &Mobile), With<crate::vehicules::Passagers>>,
-) -> Option<Abord> {
-    if let Some(q) = quais.a_quai.get(&vehicule) {
-        return q.terre.map(Abord::Quai);
-    }
-    let aeronef = aeronefs.iter().find(|(a, _)| a.numero == vehicule).and_then(|(a, v)| match v.phase {
-        PhaseVol::Pose => {
-            // Par la rampe d'une soute, ou à l'élingue.
-            let t = catalogue.aeronef(a.genre).filter(|t| t.soute.is_some() || t.elingue.is_some());
-            Some(Abord::Cercle(v.pos, RAYON_EMBARQUEMENT, t.map(|t| Rampe::de(v.pos, v.cap, t.longueur))))
-        }
-        PhaseVol::Treuil => Some(Abord::Treuil(v.pos)),
-        _ => None,
-    });
-    let roulant = || vehicules.iter().find(|(u, _)| u.numero == vehicule);
-    aeronef.or_else(|| roulant().map(|(_, m)| Abord::Cercle(m.pos, RAYON_VEHICULE, None)))
-}
-
-/// Porte du bâtiment `batiment` de la tile `tile`, si elle est active et l'a.
-fn porte(actives: &TilesActives, terrains: &Query<&TileActive>, tile: TileId, batiment: u64) -> Option<Pos> {
-    let t = terrains.get(*actives.0.get(&tile)?).ok()?;
-    Some(Pos { tile, local: t.terrain.batiment(batiment)?.porte })
-}
-
-/// L'ordre d'une unité entrée dans le bâtiment `d`, quand elle reçoit `nouveau` à la place d'`ancien` :
-/// tenir, entrer dans ce même bâtiment, ou embarquer `par_le_toit`, c'est y rester ; `None` : elle en sort.
-fn rester(d: &Dedans, ancien: Ordre, nouveau: Ordre, par_le_toit: bool) -> Option<Ordre> {
-    let ici = |o: Ordre| matches!(o, Ordre::Entrer { tile, batiment, .. } if (tile, batiment) == (d.tile, d.batiment));
-    match nouveau {
-        Ordre::Tenir if ici(ancien) => Some(ancien),
-        Ordre::Tenir => Some(Ordre::Tenir),
-        Ordre::Embarquer { .. } if par_le_toit => Some(nouveau),
-        _ => ici(nouveau).then_some(nouveau),
-    }
-}
-
-/// Donne l'ordre `nouveau` à une unité (à bord `par_le_toit` ?) : elle sort du bâtiment où elle est, sauf s'il l'y laisse
-/// ([`rester`]), et quitte sa colonne pour la `colonne`, s'il y en a une.
-fn donner(
-    commands: &mut Commands,
-    (e, ordre, dedans): (Entity, &mut Mut<Ordre>, Option<&Dedans>),
-    (nouveau, par_le_toit): (Ordre, bool),
-    colonne: Option<u32>,
-) {
-    let reste = dedans.map(|d| rester(d, **ordre, nouveau, par_le_toit));
-    if reste == Some(None) {
-        commands.entity(e).remove::<Dedans>();
-    }
-    match colonne {
-        Some(numero) => commands.entity(e).insert(Colonne { numero, rang: colonne::NON_RANGE }),
-        None => commands.entity(e).remove::<Colonne>(),
-    };
-    ordre.set_if_neq(reste.flatten().unwrap_or(nouveau));
-}
-
-/// Applique les ordres reçus, dans l'ordre de réception ; numéros inconnus ignorés,
-/// unités à bord aussi. Plusieurs unités à pied envoyées au même point s'y placent
-/// en formation, par numéro croissant : en carré, le premier au centre du premier
-/// rang (vers le nord). Plusieurs véhicules y vont en colonne, la tête au point
-/// visé ([`colonne`]) ; l'infanterie qui les accompagne se forme alors au sud, à
-/// l'écart de la colonne. Pour embarquer, sous l'hélicoptère au treuil, en cercle autour de l'aéronef posé ou
-/// du véhicule, ou dans le port d'un navire, la gare d'un train ([`Abord`]) ; un véhicule n'embarque que là, ou par la
-/// rampe d'un avion.
-/// Une unité qui reçoit un ordre quitte sa colonne.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn appliquer_ordres(
-    tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
-    depots: crate::logistique::Depots,
-    mut lus: MessageReader<OrdreJoueur>,
-    mut unites: Query<(Entity, &Unite, &mut Ordre, Option<&Dedans>, &Mobile)>,
-    (actives, terrains, constructions): (Res<TilesActives>, Query<&TileActive>, Query<&Construction>),
-    (aeronefs, quais): (Query<(&Aeronef, &Vol)>, Res<Quais>),
-    vehicules: Query<(&Unite, &Mobile), With<crate::vehicules::Passagers>>,
-    mut colonnes: ResMut<ProchaineColonne>,
-    mut commands: Commands,
-) {
-    let ordres: Vec<&OrdreJoueur> = lus.read().collect();
-    if ordres.is_empty() {
-        return;
-    }
-    let mut liste: Vec<(Entity, &Unite, Mut<Ordre>, Option<&Dedans>, &Mobile)> = unites.iter_mut().collect();
-    let index: std::collections::BTreeMap<u32, usize> =
-        liste.iter().enumerate().map(|(k, (_, u, ..))| (u.numero, k)).collect();
-    // Groupe de chaque unité au sol (ordre Ravitailler).
-    let groupes: std::collections::BTreeMap<u32, u32> =
-        liste.iter().map(|(_, u, ..)| (u.numero, u.formation)).collect();
-    for o in ordres {
-        let mut connues: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
-        let abord = match o.consigne {
-            Consigne::Embarquer { vehicule } => abords(vehicule, (&catalogue, &quais), &aeronefs, &vehicules),
-            _ => None,
-        };
-        // Un véhicule ne monte que sur un navire ou un train, à quai, ou dans un avion qui a une soute pour lui.
-        if abord.is_some_and(|x| x.vehicule(0).is_none()) {
-            connues.retain(|&k| !catalogue.est_vehicule(liste[k].1.genre));
-        }
-        let n = connues.len();
-        let (a_pied, roulants): (Vec<usize>, Vec<usize>) =
-            connues.iter().partition(|&&k| !catalogue.est_vehicule(liste[k].1.genre));
-        // Colonne : plusieurs véhicules envoyés au même point.
-        let en_colonne = matches!(o.consigne, Consigne::Rejoindre { .. } | Consigne::Rembarquer { .. });
-        let colonne = (en_colonne && roulants.len() > 1).then(|| {
-            colonnes.0 += 1;
-            colonnes.0
-        });
-        let genres = |rangs: &[usize]| rangs.iter().map(|&k| liste[k].1.genre).collect::<Vec<IdUnite>>();
-        let mut carre = colonne::Carre::new(&catalogue, &genres(&a_pied), &genres(&roulants));
-        let zone = ZoneDeTravail::de(&o.consigne, &catalogue, &constructions);
-        for (rang, k) in connues.into_iter().enumerate() {
-            let vehicule = catalogue.est_vehicule(liste[k].1.genre);
-            let nouveau = match o.consigne {
-                Consigne::Tenir => Ordre::Tenir,
-                Consigne::Rejoindre { but } if vehicule => Ordre::Rejoindre { but },
-                Consigne::Rejoindre { but } => Ordre::Rejoindre { but: carre.prochaine(but) },
-                Consigne::Rembarquer { navire, plage } => {
-                    Ordre::Rembarquer { navire, but: if vehicule { plage } else { carre.prochaine(plage) } }
-                }
-                Consigne::Embarquer { vehicule: porteur } => {
-                    let Some(abord) = abord else { continue };
-                    let libre = |p| praticable(&actives, &terrains, p);
-                    let but = roulants.iter().position(|&x| x == k).and_then(|rang| abord.vehicule(rang));
-                    let but = but.unwrap_or_else(|| abord.place((rang, n), &mut carre, libre));
-                    Ordre::Embarquer { vehicule: porteur, but }
-                }
-                Consigne::Construire { .. } | Consigne::Batir { .. } | Consigne::Demonter { .. } => {
-                    let zone = zone.as_ref().filter(|z| z.emploie(&catalogue, liste[k].1.genre));
-                    let Some(z) = zone else { continue };
-                    Ordre::Batir { zone: z.centre, rayon: z.rayon, chantier: None, but: None }
-                }
-                Consigne::Decontaminer { zone } => {
-                    if vehicule {
-                        continue;
-                    }
-                    Ordre::Decontaminer { zone, but: None }
-                }
-                Consigne::TraiterCorps { site } => {
-                    let t = catalogue.unite(liste[k].1.genre);
-                    let Some(ordre) = traitement::affecter(site, t, *liste[k].2, tick.0) else { continue };
-                    ordre
-                }
-                Consigne::Approvisionner { .. }
-                | Consigne::Ravitailler { .. }
-                | Consigne::Charger { .. }
-                | Consigne::Emballer { .. }
-                | Consigne::Deballer { .. }
-                | Consigne::Transvaser { .. } => {
-                    let u = liste[k].1;
-                    let ordre =
-                        manutention::ordre(&o.consigne, zone.as_ref(), &catalogue, u, &groupes, &depots, tick.0);
-                    let Some(ordre) = ordre else { continue };
-                    ordre
-                }
-                Consigne::Depanner { .. } | Consigne::Deteler | Consigne::RemettreEnRoute { .. } => {
-                    let remorque = || depannage::ordre(&o.consigne, &catalogue, liste[k].1, tick.0);
-                    let Some(ordre) = remise::ordre(&o.consigne, vehicule).or_else(remorque) else { continue };
-                    ordre
-                }
-                Consigne::Eteindre { zone } if lances::lance(&catalogue, liste[k].1.genre).is_some() => {
-                    Ordre::Eteindre { zone, but: None }
-                }
-                Consigne::Entrer { tile, batiment } => {
-                    let (false, Some(but)) = (vehicule, porte(&actives, &terrains, tile, batiment)) else { continue };
-                    Ordre::Entrer { tile, batiment, but }
-                }
-                Consigne::Poster { construction } if !vehicule => {
-                    let libre = |p| praticable(&actives, &terrains, p);
-                    let pied = postes::pied(construction, liste[k].4.pos, (&catalogue, &constructions), libre);
-                    let Some(but) = pied else { continue };
-                    Ordre::Poster { construction, but }
-                }
-                Consigne::MissionDeFeu { centre, rayon, coups, obus } => {
-                    if !combat::a_portee_de_mission(&catalogue, liste[k].1.genre, (liste[k].4.pos, centre), obus) {
-                        continue;
-                    }
-                    Ordre::MissionDeFeu { centre, rayon: f32::from(rayon), coups, depuis: tick.0, obus }
-                }
-                Consigne::Debarquer
-                | Consigne::Patrouiller(_)
-                | Consigne::Parcourir(_)
-                | Consigne::Frapper { .. }
-                | Consigne::Larguer { .. }
-                | Consigne::Detacher
-                | Consigne::Rattacher { .. }
-                | Consigne::NavetteLargage { .. }
-                | Consigne::Transborder { .. }
-                | Consigne::Reprendre { .. }
-                | Consigne::Fret(_)
-                | Consigne::Eteindre { .. }
-                | Consigne::Poster { .. }
-                | Consigne::Installer { .. }
-                | Consigne::ChercherColons { .. }
-                | Consigne::Securiser { .. }
-                | Consigne::Mobiliser { .. }
-                | Consigne::Produire { .. }
-                // Le camp en juge ([`instruction`]).
-                | Consigne::Instruire { .. }
-                | Consigne::Armer { .. } => continue,
-            };
-            let (e, _, ordre, dedans, m) = &mut liste[k];
-            let par_le_toit = abord.is_some_and(|x| x.par_le_toit(m.pos));
-            donner(&mut commands, (*e, ordre, *dedans), (nouveau, par_le_toit), colonne.filter(|_| vehicule));
-        }
-    }
-}
-
 /// Ce que la réconciliation lit et écrit d'une unité.
 type EtatReconcilie = (
     &'static Unite,
@@ -1270,6 +1014,11 @@ fn trajet_fini(t: &Trajet, but: Pos) -> bool {
     t.pour == Some(but) && (t.echec || t.pas.is_empty())
 }
 
+/// Aucun chemin ne mène à `but`.
+fn sans_chemin(t: &Trajet, but: Pos) -> bool {
+    t.pour == Some(but) && t.echec
+}
+
 /// L'unité tient sa place, sans autre ordre à suivre : aucun, ou celui d'aller là où elle est arrivée.
 fn en_place(ordre: &Ordre, trajet: &Trajet) -> bool {
     match *ordre {
@@ -1295,189 +1044,6 @@ pub(crate) fn relever_marches(
 fn au_depot((pos, rayon): (Pos, f32), m: &Mobile, t: &Trajet, but: Pos) -> bool {
     let d = m.pos.distance(pos);
     d <= rayon && (d <= ARRIVEE_DEPOT || trajet_fini(t, but))
-}
-
-/// Ce que [`suivre_logistique`] lit des unités au sol : identité, position, munitions, carburant,
-/// provisions.
-type EtatMembre = (
-    &'static Unite,
-    &'static Mobile,
-    Option<&'static combat::Feu>,
-    Option<&'static crate::vehicules::Carburant>,
-    Option<&'static crate::sante::Sante>,
-);
-
-/// Fait avancer les ordres logistiques (D-03).
-///
-/// `Charger` : arrivé au dépôt A, le véhicule charge ; chargé, il part vers B ; arrivé, il
-/// décharge ; déchargé, il tient, ou, en navette, repart vers A. Vers une unité, son but la
-/// suit, une fois par seconde. Un dépôt ou une unité disparus, un trajet sans chemin : l'ordre
-/// s'arrête là, il tient.
-///
-/// `Ravitailler` : il suit le chef du groupe à [`ESCORTE`] ; quand un membre à l'arrêt manque de
-/// ce qu'il porte (munitions, provisions, carburant), il s'en approche à [`ARRIVEE_UNITE`] (dépôt
-/// mobile) ; s'il n'a plus rien pour le groupe, ou pas ce qui manque quand le dépôt l'a, il y
-/// retourne charger de quoi refaire la dotation complète du groupe, puis revient.
-#[allow(clippy::too_many_arguments)]
-fn suivre_logistique(
-    tick: Res<Tick>,
-    catalogue: Res<Catalogue>,
-    mut finies: MessageReader<crate::logistique::EtapeFinie>,
-    depots: crate::logistique::Depots,
-    membres: Query<EtatMembre>,
-    cargaisons: Query<(&Unite, &crate::logistique::Cargaison)>,
-    chantiers: Query<&Construction>,
-    mut unites: Query<(&Unite, &Mobile, &Trajet, &mut Ordre)>,
-) {
-    let finies: std::collections::BTreeSet<(u32, u64)> = finies.read().map(|f| (f.unite, f.depuis)).collect();
-    let mut liste: Vec<_> = unites
-        .iter_mut()
-        .filter(|(.., o)| {
-            matches!(**o, Ordre::Charger { .. } | Ordre::Ravitailler { .. } | Ordre::Approvisionner { .. })
-        })
-        .collect();
-    if liste.is_empty() {
-        return;
-    }
-    liste.sort_unstable_by_key(|(u, ..)| u.numero);
-    let depot = |n: u32| depots.de(n).map(|d| (d.pos, d.rayon));
-    let unite = |n: u32| membres.iter().find(|(u, ..)| u.numero == n).map(|(_, m, ..)| m.pos);
-    let fini = trajet_fini;
-    let au_depot = |n: u32, m: &Mobile, t: &Trajet, but: Pos| depot(n).is_some_and(|d| au_depot(d, m, t, but));
-    let seconde = tick.0.is_multiple_of(PERIODE_CHANTIER);
-    for (u, m, trajet, ordre) in liste.iter_mut() {
-        let nouveau = match **ordre {
-            Ordre::Charger { depot: a, ressource, quantite, vers, etape, but, depuis, navette } => {
-                let fin = finies.contains(&(u.numero, depuis));
-                let avec =
-                    |etape, but| Ordre::Charger { depot: a, ressource, quantite, vers, etape, but, depuis, navette };
-                // Position de B : un dépôt, un point, une unité.
-                let b = || match vers {
-                    Destination::Depot(n) => depot(n).map(|d| d.0),
-                    Destination::Point(p) => Some(p),
-                    Destination::Unite(n) => unite(n),
-                    // Il garde tout à bord : chargé, il tient.
-                    Destination::ABord => None,
-                };
-                match (etape, but) {
-                    (Etape::VersA, Some(but)) => match depot(a) {
-                        None => Ordre::Tenir,
-                        Some(_) if trajet.pour == Some(but) && trajet.echec => Ordre::Tenir,
-                        Some(_) if au_depot(a, m, trajet, but) => avec(Etape::Chargement, None),
-                        Some(_) => continue,
-                    },
-                    (Etape::Chargement, _) if fin => match b() {
-                        Some(p) => avec(Etape::VersB, Some(p)),
-                        None => Ordre::Tenir,
-                    },
-                    (Etape::VersB, Some(but)) => match b() {
-                        None => Ordre::Tenir,
-                        Some(_) if trajet.pour == Some(but) && trajet.echec => Ordre::Tenir,
-                        Some(p) => {
-                            let d = m.pos.distance(p);
-                            let arrive = match vers {
-                                Destination::Depot(n) => au_depot(n, m, trajet, but),
-                                Destination::Point(_) => d <= ARRIVEE_POINT || fini(trajet, but),
-                                Destination::Unite(_) => {
-                                    d <= ARRIVEE_UNITE || (fini(trajet, but) && d <= crate::logistique::RAYON_MOBILE)
-                                }
-                                Destination::ABord => true,
-                            };
-                            if arrive {
-                                avec(Etape::Dechargement, None)
-                            } else if seconde && p.distance(but) > SUIVRE_UNITE {
-                                avec(Etape::VersB, Some(p))
-                            } else {
-                                continue;
-                            }
-                        }
-                    },
-                    // En navette, un nouveau tour : vers A, sous un nouveau tick.
-                    (Etape::Dechargement, _) if fin && navette => match depot(a) {
-                        Some((pos, _)) => Ordre::Charger {
-                            depot: a,
-                            ressource,
-                            quantite,
-                            vers,
-                            etape: Etape::VersA,
-                            but: Some(pos),
-                            depuis: tick.0,
-                            navette,
-                        },
-                        None => Ordre::Tenir,
-                    },
-                    (Etape::Dechargement, _) if fin => Ordre::Tenir,
-                    _ => continue,
-                }
-            }
-            Ordre::Approvisionner { .. } => {
-                let suite = manutention::approvisionner(
-                    **ordre,
-                    (*u, *m, *trajet),
-                    &finies,
-                    tick.0,
-                    &catalogue,
-                    (&depots, &chantiers),
-                    &cargaisons,
-                );
-                let Some(suite) = suite else { continue };
-                suite
-            }
-            Ordre::Ravitailler { groupe, depot: a, etape, but, depuis } => {
-                let avec = |etape, but, depuis| Ordre::Ravitailler { groupe, depot: a, etape, but, depuis };
-                let Some((pos_depot, _)) = depot(a) else {
-                    **ordre = Ordre::Tenir;
-                    continue;
-                };
-                let mut groupe_: Vec<_> =
-                    membres.iter().filter(|(x, ..)| x.formation == groupe && x.numero != u.numero).collect();
-                groupe_.sort_unstable_by_key(|(x, ..)| (x.rang, x.numero));
-                let Some(chef) = groupe_.first().map(|(_, x, ..)| x.pos) else {
-                    // Plus personne à ravitailler.
-                    **ordre = Ordre::Tenir;
-                    continue;
-                };
-                match etape {
-                    EtapeRavitaillement::Suivre => {
-                        let cargo = cargaisons.iter().find(|(x, _)| x.numero == u.numero).map(|(_, c)| c);
-                        let porte = |r| cargo.map_or(0.0, |c| c.disponible(r));
-                        let besoins = manutention::besoins_des_membres(&catalogue, groupe_.iter().copied());
-                        let dotation =
-                            crate::logistique::dotation_du_groupe(&catalogue, groupe_.iter().map(|x| x.0), u.numero);
-                        let vide = dotation.keys().all(|&r| porte(r) <= 0.0);
-                        let sert = besoins.iter().any(|&r| porte(r) > 0.0);
-                        // Ce que le dépôt n'a pas non plus ne vaut pas le voyage.
-                        let au_depot_a = |r| depots.de(a).is_some_and(|d| d.disponible(r) > 0.0);
-                        if vide || (!sert && besoins.iter().any(|&r| au_depot_a(r))) {
-                            info!(numero = u.numero, "véhicule : retour au dépôt {a} pour le groupe {groupe}");
-                            avec(EtapeRavitaillement::VersDepot, Some(pos_depot), tick.0)
-                        } else {
-                            let cible = if sert { ARRIVEE_UNITE } else { ESCORTE };
-                            let but = manutention::but_d_escorte(m.pos, chef, cible, but, seconde);
-                            avec(EtapeRavitaillement::Suivre, but, depuis)
-                        }
-                    }
-                    EtapeRavitaillement::VersDepot => match but {
-                        Some(b) if trajet.pour == Some(b) && trajet.echec => Ordre::Tenir,
-                        Some(b) if au_depot(a, m, trajet, b) => avec(EtapeRavitaillement::Chargement, None, depuis),
-                        Some(_) => continue,
-                        None => avec(EtapeRavitaillement::VersDepot, Some(pos_depot), depuis),
-                    },
-                    EtapeRavitaillement::Chargement if finies.contains(&(u.numero, depuis)) => {
-                        avec(EtapeRavitaillement::Suivre, None, depuis)
-                    }
-                    EtapeRavitaillement::Chargement => continue,
-                }
-            }
-            _ => continue,
-        };
-        if **ordre != nouveau {
-            if nouveau == Ordre::Tenir {
-                info!(numero = u.numero, "véhicule : ordre logistique terminé");
-            }
-            **ordre = nouveau;
-        }
-    }
 }
 
 /// Les bâtisseurs choisissent leur chantier : ceux dont le chantier vient d'être bâti (ou n'est
@@ -1897,22 +1463,6 @@ fn avancer(mut unites: Query<(&Intention, &mut Mobile, Option<&mut Trajet>)>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn entree_elle_reste_ou_sort() {
-        let d = Dedans { tile: TileId { ix: 1, iy: 2 }, batiment: 7 };
-        let but = Pos { tile: d.tile, local: [0.0; 2] };
-        let entrer = |batiment| Ordre::Entrer { tile: d.tile, batiment, but };
-        assert_eq!(rester(&d, entrer(7), Ordre::Tenir, false), Some(entrer(7)));
-        assert_eq!(rester(&d, Ordre::Tenir, Ordre::Tenir, false), Some(Ordre::Tenir));
-        assert_eq!(rester(&d, Ordre::Tenir, entrer(7), false), Some(entrer(7)));
-        assert_eq!(rester(&d, entrer(7), entrer(8), false), None);
-        assert_eq!(rester(&d, entrer(7), Ordre::Rejoindre { but }, false), None);
-        // Par le toit, elle attend dedans ; vers un hélicoptère posé, elle sort.
-        let monter = Ordre::Embarquer { vehicule: 3, but };
-        assert_eq!(rester(&d, entrer(7), monter, true), Some(monter));
-        assert_eq!(rester(&d, entrer(7), monter, false), None);
-    }
 
     #[test]
     fn debandade_suit_la_fuite() {

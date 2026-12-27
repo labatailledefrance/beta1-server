@@ -22,7 +22,7 @@ src/
                       navette de largage, héliportage, ravitaillement en vol
   navigation/         carte marine (profondeurs, dangers) et routes des navires
   navires.rs,
-  navettes.rs         navires, carburant, canon, armes de bord, haute mer, engins de débarquement et leurs
+  navires/            navires, carburant, canon, armes de bord, haute mer, engins de débarquement et leurs
                       navettes
   rails.rs, rails/    réseau ferré national, voies coupées et réparées, itinéraires des trains
   trains.rs, trains/  trains : ordres, conduite, embarquement en gare, wagons de fret

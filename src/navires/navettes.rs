@@ -2,7 +2,7 @@
 //! d'invasion sur une grève.
 //!
 //! Un ordre permanent (`Transborder`, comme la navette d'un camion, D-03), en quatre étapes que
-//! ce plugin enchaîne une fois par seconde ; [`crate::navires`] fait naviguer l'engin d'un poste
+//! ce module enchaîne une fois par seconde ; [`super::naviguer`] fait naviguer l'engin d'un poste
 //! à l'autre :
 //!
 //! 1. **vers le navire** : il vient se ranger le long de sa coque, à sa place parmi les autres
@@ -32,6 +32,7 @@ use bevy::prelude::*;
 use beta1_common::geo::Pos;
 use beta1_common::protocol::EtapeNavette;
 
+use super::{Cale, Nage, Navette, Navire, OrdreNavire, PRES_DE_LA_GREVE, Transborde, etrave, houle};
 use crate::aeronefs::Debarque;
 use crate::app::{Tick, ticks_de};
 use crate::catalogue::Catalogue;
@@ -39,7 +40,6 @@ use crate::commandement::Organigramme;
 use crate::logistique::{PORTEE_GREVE, StocksATerre};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navigation::postes;
-use crate::navires::{Cale, Nage, Navette, Navire, OrdreNavire, PRES_DE_LA_GREVE, Transborde, etrave, houle};
 use crate::passagers::{Places, choisir, passagers};
 use crate::quais::MiseATerre;
 use crate::sante::Sante;

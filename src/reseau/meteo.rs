@@ -11,9 +11,10 @@ use crate::meteo::{a_venir, du_territoire, locale};
 const PERIODE: u64 = crate::app::secondes(5);
 /// Saut de la vue qui recalcule la météo sans attendre (m).
 const SAUT: f32 = 2000.0;
-/// La vue a bougé de plus que cela : sa prévision est à refaire (m). La grille d'ARPEGE a 25 km de pas.
-const SAUT_PREVISION: f32 = 10_000.0;
-/// Période de la météo du territoire (ticks) : 22 ko pour la métropole, et le temps change lentement.
+/// La vue a bougé de plus que cela : sa prévision est à refaire (m). La grille de la métropole, tirée d'AROME, a une
+/// dizaine de kilomètres de pas.
+const SAUT_PREVISION: f32 = 4_000.0;
+/// Période de la météo du territoire (ticks) : une trentaine de ko pour la métropole, et le temps change lentement.
 const PERIODE_TERRITOIRE: u64 = crate::app::secondes(600);
 
 /// Ce qu'un client a déjà reçu.

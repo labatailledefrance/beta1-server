@@ -3,11 +3,6 @@
 # peut que rétrécir : rien n'y entre sans `--accepter`, et ce qui est corrigé en sort.
 
 ecritures = [
-    "logistique::Cargaison <- aeronefs",
-    "navigation::RouteMer <- navires",
-    "navires::Cale <- navettes",
-    "navires::OrdreNavire <- navettes",
-    "tiles::TileActive <- constructions",
     "unites::ProchaineUnite <- aeronefs",
     "unites::ProchaineUnite <- constructions",
     "unites::ProchaineUnite <- frappes",
@@ -22,8 +17,5 @@ doublons = []
 motifs = []
 
 [fonctions]
-"aeronefs::avion::decider" = 191
-"aeronefs::decider" = 211
-"unites::suivre_logistique" = 172
 
 [fichiers]

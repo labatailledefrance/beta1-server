@@ -15,7 +15,7 @@ use beta1_common::protocol::Consigne;
 use super::combat::{ARRET, Feu};
 use super::{
     ARRIVEE_DEPOT, ARRIVEE_UNITE, Etape, EtapeAppro, EtapeRavitaillement, EtapeTravail, Mobile, Ordre,
-    PERIODE_CHANTIER, SUIVRE_UNITE, Trajet, Unite, a_du_fret, au_depot, trajet_fini,
+    PERIODE_CHANTIER, SUIVRE_UNITE, Trajet, Unite, a_du_fret, au_depot, sans_chemin, trajet_fini,
 };
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
@@ -89,7 +89,6 @@ pub(super) fn suivre(
     let finies: BTreeSet<(u32, u64)> = finies.read().map(|f| (f.unite, f.depuis)).collect();
     let seconde = tick.0.is_multiple_of(PERIODE_CHANTIER);
     let position = |n: u32| vehicules.iter().find(|(u, _)| u.numero == n).map(|(_, m)| m.pos);
-    let sans_chemin = |t: &Trajet, but: Pos| t.pour == Some(but) && t.echec;
     for (u, m, trajet, mut ordre) in &mut unites {
         let nouveau = match *ordre {
             Ordre::Emballer { depot, ressource, quantite, colis, etape, but, depuis } => {
@@ -152,7 +151,6 @@ pub(super) fn approvisionner(
     let Ordre::Approvisionner { zone, rayon, depot: charge, etape, but, depuis } = ordre else { return None };
     let avec = |depot, etape, but, depuis| Ordre::Approvisionner { zone, rayon, depot, etape, but, depuis };
     let depot = |n: u32| depots.de(n).map(|d| (d.pos, d.rayon));
-    let sans_chemin = |b: Pos| trajet.pour == Some(b) && trajet.echec;
     let fin = finies.contains(&(u.numero, depuis));
     let suite = match etape {
         EtapeAppro::Bilan if tick.is_multiple_of(PERIODE_CHANTIER) => {
@@ -170,7 +168,7 @@ pub(super) fn approvisionner(
             }
         }
         EtapeAppro::VersDepot => match (charge, but) {
-            (Some(_), Some(b)) if sans_chemin(b) => Ordre::Tenir,
+            (Some(_), Some(b)) if sans_chemin(trajet, b) => Ordre::Tenir,
             (Some(n), Some(b)) if depot(n).is_some_and(|d| au_depot(d, m, trajet, b)) => {
                 avec(Some(n), EtapeAppro::Chargement, None, tick)
             }
@@ -178,7 +176,7 @@ pub(super) fn approvisionner(
             _ => avec(None, EtapeAppro::Bilan, None, depuis),
         },
         EtapeAppro::VersZone => match but {
-            Some(b) if sans_chemin(b) && m.pos.distance(b) > RAYON_ZONE => Ordre::Tenir,
+            Some(b) if sans_chemin(trajet, b) && m.pos.distance(b) > RAYON_ZONE => Ordre::Tenir,
             Some(b) if m.pos.distance(b) <= ARRIVEE_DEPOT || trajet_fini(trajet, b) => {
                 avec(None, EtapeAppro::Dechargement, None, tick)
             }

@@ -24,7 +24,7 @@ use beta1_common::geo::Pos;
 use beta1_common::protocol::{Attelage, Consigne};
 
 use super::plateau::{Convoi, Place};
-use super::{Gabarit, Mobile, Ordre, OrdreJoueur, Trajet, Unite, praticable, trajet_fini};
+use super::{Gabarit, Mobile, Ordre, OrdreJoueur, Trajet, Unite, praticable, sans_chemin, trajet_fini};
 use crate::app::{DT, Tick, ticks_de};
 use crate::catalogue::{Catalogue, IdUnite};
 use crate::constructions::{Construction, Emprise};
@@ -297,7 +297,7 @@ impl Scene<'_, '_, '_> {
         let Ordre::Depanner { vehicule, etape, but, depuis } = o else { return None };
         let avec = |etape, but, depuis| Some(Ordre::Depanner { vehicule, etape, but, depuis });
         let moi = Gabarit::de(self.catalogue, u.genre)?;
-        if attelages.est_remorquee(u.numero) || but.is_some_and(|b| trajet.pour == Some(b) && trajet.echec) {
+        if attelages.est_remorquee(u.numero) || but.is_some_and(|b| sans_chemin(trajet, b)) {
             return Some(Ordre::Tenir);
         }
         match (etape, but) {

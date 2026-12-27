@@ -50,6 +50,8 @@ const LECTEURS: usize = 16;
 /// Un but qui bouge de moins de cela (m) garde sa route : un navire au mouillage, une grève
 /// partagée par une navette de plus ou de moins.
 const BUT_STABLE: f32 = 60.0;
+/// Distance au plus où un navire commence à virer vers le point suivant de sa route (m).
+const VIRAGE_MAX: f32 = 600.0;
 /// À moins de cela du circuit (m), un navire en patrouille le suit sans route.
 pub const PRES_DU_CIRCUIT: f32 = 1500.0;
 
@@ -158,7 +160,7 @@ impl Plugin for NavigationPlugin {
             .init_resource::<Routeur>()
             .init_resource::<EnAttente>()
             .add_systems(Startup, annoncer)
-            .add_systems(FixedUpdate, router.in_set(Phase::Decision).after(Traversees));
+            .add_systems(FixedUpdate, (router, franchir).chain().in_set(Phase::Decision).after(Traversees));
     }
 }
 
@@ -261,8 +263,51 @@ fn router(
     *en_cours = restent;
 }
 
+/// Lâche les points de leur route que les navires ont atteints. Une route n'est marquée changée que si elle perd un
+/// point : le réseau la renvoie dès qu'elle change.
+fn franchir(catalogue: Res<Catalogue>, mut navires: Query<(&Navire, &Nage, &mut RouteMer)>) {
+    for (n, nage, mut route) in &mut navires {
+        let Some(t) = catalogue.navire(n.genre) else { continue };
+        while atteint(nage.pos, (t.vitesse / t.virage, t.longueur / 2.0), &route) {
+            route.franchir();
+        }
+    }
+}
+
+/// Un navire en `pos` a atteint le premier point de sa route : il vire vers le suivant assez tôt pour s'inscrire dans son
+/// cercle de giration, de rayon `giration` ; toujours, à une `demie` longueur. Le dernier point ne se lâche pas : c'est
+/// l'arrivée.
+fn atteint(pos: Pos, (giration, demie): (f32, f32), route: &Trajet) -> bool {
+    let (Some(a), Some(b)) = (route.pas.front(), route.pas.get(1)) else { return false };
+    let (v, w) = (Vec2::from(pos.vector_to(a.pos)), Vec2::from(a.pos.vector_to(b.pos)));
+    let distance = v.length();
+    distance <= demie || distance <= (giration * (v.angle_to(w).abs() / 2.0).tan()).clamp(demie, VIRAGE_MAX)
+}
+
 /// Le but `a` vaut pour `b` : le même point, ou, pour une navette dont le navire dérive, un
 /// point voisin.
 fn meme_but(o: &OrdreNavire, a: Pos, b: Pos) -> bool {
     a == b || matches!(o, OrdreNavire::Navette(_)) && a.distance(b) < BUT_STABLE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn un_navire_vire_avant_le_point_selon_l_angle() {
+        let ici = Pos::new(146, 6837, 0.0, 0.0);
+        let route = |points: &[[f32; 2]]| {
+            let pas = points.iter().map(|&p| Pas { pos: ici.offset(p), vitesse: 10.0, revetu: false }).collect();
+            Trajet::nouveau(ici.offset(points[points.len() - 1]), Some(pas))
+        };
+        let passe = |points: &[[f32; 2]]| atteint(ici, (300.0, 50.0), &route(points));
+        // Tout droit : à une demi-longueur du point. À angle droit : à un rayon de giration.
+        assert!(!passe(&[[60.0, 0.0], [2000.0, 0.0]]) && passe(&[[40.0, 0.0], [2000.0, 0.0]]));
+        assert!(!passe(&[[310.0, 0.0], [310.0, 2000.0]]) && passe(&[[290.0, 0.0], [290.0, -2000.0]]));
+        // En demi-tour, jamais de plus loin que la limite ; sur le point même, il passe au suivant.
+        assert!(!passe(&[[VIRAGE_MAX + 10.0, 0.0], [0.0, 1.0]]) && passe(&[[0.0, 0.0], [2000.0, 0.0]]));
+        // L'arrivée ne se lâche pas.
+        assert!(!passe(&[[10.0, 0.0]]));
+    }
 }

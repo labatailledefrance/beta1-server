@@ -83,6 +83,11 @@ pub const PERIODE_MAREE: u64 = 60 * beta1_common::protocol::TICKS_PER_SECOND as 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MiseEnService;
 
+/// Les cases des constructions déjà bâties se referment ([`Refermer`], phase Tiles) : elles l'annoncent avant, ce qui se
+/// déploie se range après.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Refermeture;
+
 /// Choix des tiles à désactiver : elles sortent de [`TilesActives`], un [`TileDesactivee`] chacune.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Expiration;
@@ -122,6 +127,12 @@ pub struct Bloquer {
     /// Ce qui les ferme, ou les ouvre.
     pub par: Fermeture,
 }
+
+/// Cases que ferment, sur une tile active, des constructions déjà bâties : la tile vient d'entrer en service, ou le scénario
+/// les y pose. Appliqué au tick même ([`Refermeture`]), avant que quiconque s'y range. À part de [`Bloquer`], qui annonce
+/// un changement du monde : ici, rien n'a changé.
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub struct Refermer(pub Bloquer);
 
 /// Ce qui ferme des cases, et ce qu'il y oppose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -316,7 +327,9 @@ impl Plugin for TilesPlugin {
             .inscrire_messages::<Bloquer>("tiles.a_fermer")
             .inscrire_messages::<Debloquer>("tiles.a_rouvrir")
             .inscrire_messages::<PontsDetruits>("tiles.ponts_detruits")
+            .add_message::<Refermer>()
             .add_systems(FixedUpdate, demander_le_scenario.in_set(Phase::Entrees).run_if(premier_tick))
+            .add_systems(FixedUpdate, refermer.in_set(Phase::Tiles).in_set(Refermeture).after(MiseEnService))
             .configure_sets(FixedUpdate, (Expiration, Rangement, Retrait, MiseEnService).chain().in_set(Phase::Tiles))
             // Les trois ensembles sont dans la phase Tiles, dans cet ordre.
             .add_systems(
@@ -473,7 +486,20 @@ fn bloquer(
         d.appliquer(Arc::make_mut(&mut tile.terrain));
     }
     for b in baties.read() {
-        let Some(mut tile) = actives.0.get(&b.tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
+        fermer(&actives, &mut tiles, b);
+    }
+}
+
+/// Ferme les cases des constructions déjà bâties d'une tile qui vient d'entrer en service, ou que le scénario y pose.
+fn refermer(actives: Res<TilesActives>, mut lus: MessageReader<Refermer>, mut tiles: Query<&mut TileActive>) {
+    for Refermer(b) in lus.read() {
+        fermer(&actives, &mut tiles, b);
+    }
+}
+
+/// Ferme les cases de `b` si sa tile est active.
+fn fermer(actives: &TilesActives, tiles: &mut Query<&mut TileActive>, b: &Bloquer) {
+    if let Some(mut tile) = actives.0.get(&b.tile).and_then(|&e| tiles.get_mut(e).ok()) {
         b.par.appliquer(Arc::make_mut(&mut tile.terrain), &b.cases);
     }
 }

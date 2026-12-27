@@ -4,14 +4,30 @@
 //! ([`a_charger`]), et le voyage suivant reprend à la ressource où s'est arrêté celui-ci
 //! ([`apres`]) : un dépôt de vingt ressources se vide de toutes à la fois.
 
+use bevy::prelude::*;
+
 use beta1_common::catalogue::{Fret, IdRessource};
 
 use super::{Cargaison, Depot, VIDE};
+use crate::aeronefs::Aeronef;
 use crate::catalogue::Catalogue;
+use crate::largages::PlateformeLarguee;
 
 /// Part d'une plateforme qui ne compte pas : l'arrondi des chargements successifs (moins de
 /// cent grammes) n'en ouvre pas une de plus.
 pub const ARRONDI: f32 = 1e-5;
+
+/// Retire de la cargaison des avions ce qui vient de partir sur leurs plateformes.
+pub(super) fn retirer_larguees(
+    mut lues: MessageReader<PlateformeLarguee>,
+    mut avions: Query<(&Aeronef, &mut Cargaison)>,
+) {
+    for p in lues.read() {
+        if let Some((_, mut c)) = avions.iter_mut().find(|(a, _)| a.numero == p.aeronef) {
+            c.retirer(p.ressource, p.quantite);
+        }
+    }
+}
 
 /// Plateformes qu'il faut pour larguer la cargaison `c`, une ressource par plateforme, au
 /// plus `charge` kg chacune.

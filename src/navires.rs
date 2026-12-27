@@ -23,8 +23,8 @@
 //! assez à portée, les autres restent à bord.
 //!
 //! `Transborder` : une embarcation fait la **navette** entre un navire et la grève
-//! ([`crate::navettes`] décide de l'étape et de ce qu'elle porte ; ici, elle navigue). `Rembarquer` : la même, dans l'autre
-//! sens ([`crate::navettes::retour`]).
+//! ([`navettes`] décide de l'étape et de ce qu'elle porte ; ici, elle navigue). `Rembarquer` : la même, dans l'autre
+//! sens ([`navettes::retour`]).
 //!
 //! Un navire envoyé sur un autre territoire passe par la haute mer ([`traversee`]). Il porte les stocks d'un port à
 //! un autre ([`fret`], [`crate::fret`]). La mer peut être trop forte pour débarquer ([`houle`]). Il brûle du carburant, et
@@ -40,6 +40,7 @@ pub mod bord;
 pub mod canon;
 pub mod fret;
 pub mod houle;
+pub mod navettes;
 mod neufs;
 pub mod soutes;
 pub mod traversee;
@@ -65,7 +66,6 @@ use crate::commandement::parcours::{Marche, Releve};
 use crate::etat::Inscrire;
 use crate::logistique::{Depots, DepotsPrets};
 use crate::meteo::{Ciel, Horloge, Meteo};
-use crate::navettes::{reprise, retour};
 use crate::navigation::RouteMer;
 use crate::navigation::carte::{Nature, eau_de_fleuve};
 use crate::navigation::postes::{ECART_REJOINDRE, postes};
@@ -82,6 +82,7 @@ use crate::unites::{
 use avaries::Coque;
 use canon::{Canon, Mission};
 use fret::LiaisonFret;
+use navettes::{reprise, retour};
 use soutes::Soutes;
 use traversee::Traversee;
 
@@ -103,8 +104,6 @@ const ECART_MISE_A_L_EAU: f32 = 25.0;
 const DERRIERE: f32 = 20.0;
 /// Écart entre deux navires au mouillage, en longueurs du plus long : la place d'éviter.
 pub const ECART_MOUILLAGE: f32 = 3.0;
-/// Distance au plus où un navire commence à virer vers le point suivant de sa route (m).
-const VIRAGE_MAX: f32 = 600.0;
 /// En file, un navire garde cette distance à celui qui le précède, en longueurs moyennes des
 /// deux ; plus près, il ralentit à [`RALENTIR`] de sa vitesse.
 const EN_FILE: f32 = 1.8;
@@ -409,7 +408,7 @@ impl Plugin for NaviresPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (tous_a_terre, debarquer, crate::navettes::navetter, fret::conduire)
+                (tous_a_terre, debarquer, navettes::navetter, fret::conduire)
                     .chain()
                     .in_set(Debarquements)
                     .after(Passages),
@@ -708,23 +707,6 @@ fn allure(max: f32, virage: f32, (distance, ecart): (f32, f32), arrete: bool) ->
     v.min(virage * distance / (2.0 * ecart.sin().abs()))
 }
 
-/// Le prochain point de la route d'un navire, en lâchant ceux qu'il a atteints : il vire vers le
-/// suivant assez tôt pour s'inscrire dans son cercle de giration. `None` : pas de route (en
-/// calcul, ou aucune).
-fn prochain_point(nage: &Nage, t: &TypeNavire, trajet: &mut Trajet) -> Option<Pos> {
-    while let (Some(a), Some(b)) = (trajet.pas.front().map(|p| p.pos), trajet.pas.get(1).map(|p| p.pos)) {
-        let (v, w) = (nage.pos.vector_to(a), a.vector_to(b));
-        let angle = ecart_angle(w[1].atan2(w[0]), v[1].atan2(v[0])).abs();
-        let avance = (t.vitesse / t.virage * (angle / 2.0).tan()).clamp(t.longueur / 2.0, VIRAGE_MAX);
-        // Atteint, ou déjà dépassé dans le sens de la route.
-        if v[0].hypot(v[1]) > avance {
-            break;
-        }
-        trajet.franchir();
-    }
-    trajet.pas.front().map(|p| p.pos)
-}
-
 /// Un navire en marche, vu par ceux qui le suivent.
 #[derive(Debug, Clone, Copy)]
 struct Precedent {
@@ -748,18 +730,18 @@ fn suit_de_trop_pres(moi: &Precedent, autres: &[Precedent]) -> bool {
     })
 }
 
-/// Le point que vise un navire ce tick ; `None` : il stoppe, ou attend sa route. `trajet` n'est marqué
-/// changé que s'il est suivi : le réseau renvoie une route dès qu'elle change.
+/// Le point que vise un navire ce tick ; `None` : il stoppe, ou attend sa route.
 fn point_voulu(
     ordre: &OrdreNavire,
     nage: &mut Nage,
     t: &TypeNavire,
-    trajet: &mut Mut<RouteMer>,
+    route: &RouteMer,
     poste: Option<&crate::navigation::Poste>,
 ) -> Option<Pos> {
+    let prochain = route.pas.front().map(|p| p.pos);
     match *ordre {
         OrdreNavire::Tenir | OrdreNavire::Debarquer | OrdreNavire::MettreATerre { .. } | OrdreNavire::Feu(_) => None,
-        OrdreNavire::Rejoindre { .. } => prochain_point(nage, t, &mut trajet.0),
+        OrdreNavire::Rejoindre { .. } => prochain,
         OrdreNavire::Patrouiller { circuit, depart } => {
             if nage.circuit != Some((circuit, depart)) {
                 nage.circuit = Some((circuit, depart));
@@ -770,22 +752,14 @@ fn point_voulu(
             }
             // De loin, par la route jusqu'au circuit ; puis le circuit lui-même.
             let p = circuit.point(nage.avance);
-            if nage.pos.distance(p) > crate::navigation::PRES_DU_CIRCUIT {
-                prochain_point(nage, t, &mut trajet.0)
-            } else {
-                Some(p)
-            }
+            if nage.pos.distance(p) > crate::navigation::PRES_DU_CIRCUIT { prochain } else { Some(p) }
         }
         OrdreNavire::Navette(x) => poste.and_then(|p| match x.etape {
             // Le dernier point est le poste lui-même, qui bouge avec le navire.
             EtapeNavette::VersNavire | EtapeNavette::AuNavire => {
-                let q = prochain_point(nage, t, &mut trajet.0)?;
-                Some(if trajet.pas.len() == 1 { p.bord } else { q })
+                prochain.map(|q| if route.pas.len() == 1 { p.bord } else { q })
             }
-            EtapeNavette::VersPlage => {
-                let q = prochain_point(nage, t, &mut trajet.0)?;
-                Some(if trajet.pas.len() == 1 { p.greve } else { q })
-            }
+            EtapeNavette::VersPlage => prochain.map(|q| if route.pas.len() == 1 { p.greve } else { q }),
             // Droit devant, jusqu'au fond : la grève avance et recule avec la marée.
             EtapeNavette::ATerre => Some(nage.pos.offset([nage.cap.cos() * 1000.0, nage.cap.sin() * 1000.0])),
         }),
@@ -817,7 +791,7 @@ type EnRoute = (
     &'static Navire,
     &'static mut Nage,
     &'static mut OrdreNavire,
-    &'static mut RouteMer,
+    &'static RouteMer,
     &'static mut Soutes,
     Option<&'static Appartenance>,
     &'static Coque,
@@ -860,7 +834,7 @@ fn naviguer(
     // Tiles lues ce tick : redemandées chaque seconde, leur bail court tant qu'il y navigue (A-01).
     let mut lues: BTreeSet<TileId> = BTreeSet::new();
     let renouveler = tick.0.is_multiple_of(PERIODE_DEMANDE);
-    for (n, nage, ordre, trajet, soutes, groupe, coque) in &mut liste {
+    for (n, nage, ordre, route, soutes, groupe, coque) in &mut liste {
         let Some(t) = catalogue.navire(n.genre) else { continue };
         let tirant = (t.tirant_eau * 100.0).round() as i32;
         let mut eau = |p: Pos| -> Option<i32> {
@@ -883,7 +857,7 @@ fn naviguer(
                 .or_insert_with(|| hauteur_maree(publication, &horloge, tick.0, p.tile).unwrap_or(0));
             profondeur(&terrain.terrain, p.local, h, carte.0.fleuve(p.tile))
         };
-        let cible = point_voulu(ordre, nage, t, trajet, postes.get(&n.numero));
+        let cible = point_voulu(ordre, nage, t, route, postes.get(&n.numero));
         let vitesse = coque.vitesse(t);
         let vitesse_max = match **ordre {
             OrdreNavire::Navette(Navette { etape: EtapeNavette::ATerre, .. }) => vitesse.min(VITESSE_ECHOUAGE),
@@ -904,7 +878,7 @@ fn naviguer(
         let v = nage.pos.vector_to(cible);
         let distance = (v[0] * v[0] + v[1] * v[1]).sqrt();
         // Sur un point intermédiaire, il ne s'arrête pas : seul le dernier est une arrivée.
-        let dernier = trajet.pas.len() <= 1 || !matches!(**ordre, OrdreNavire::Rejoindre { .. });
+        let dernier = route.pas.len() <= 1 || !matches!(**ordre, OrdreNavire::Rejoindre { .. });
         if distance < ARRIVEE && dernier {
             nage.vitesse = 0.0;
             if matches!(**ordre, OrdreNavire::Rejoindre { .. }) {
@@ -923,7 +897,7 @@ fn naviguer(
         let ecart = ecart_angle(voulu, nage.cap);
         let pas = t.virage * DT;
         nage.cap = (nage.cap + ecart.clamp(-pas, pas)).rem_euclid(std::f32::consts::TAU);
-        let vitesse = allure(vitesse_max, t.virage, (distance, ecart), trajet.pas.len() <= 1);
+        let vitesse = allure(vitesse_max, t.virage, (distance, ecart), route.pas.len() <= 1);
         let dir = [nage.cap.cos(), nage.cap.sin()];
         let moi = Precedent { numero: n.numero, pos: nage.pos, dir, longueur: t.longueur };
         let vitesse = if !t.embarcation && suit_de_trop_pres(&moi, &en_marche) { vitesse * RALENTIR } else { vitesse };

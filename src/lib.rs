@@ -70,7 +70,6 @@ pub mod logistique;
 pub mod lumieres;
 pub mod mairies;
 pub mod meteo;
-pub mod navettes;
 pub mod navigation;
 pub mod navires;
 pub mod passagers;

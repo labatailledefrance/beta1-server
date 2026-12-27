@@ -23,7 +23,7 @@ use crate::tiles::{Bloquer, Debloquer, Fermeture, Rouverture};
 pub struct Barrages(BTreeMap<TileId, BTreeSet<u32>>);
 
 /// Suit les constructions qui ferment et rouvrent des cases, et coupe les chaussées des tiles touchées. Une construction
-/// posée bâtie (scénario, plateforme de largage, reprise d'un instantané) ne s'annonce pas : elle vient d'apparaître.
+/// posée bâtie (scénario, reprise d'un instantané) ne s'annonce pas : elle vient d'apparaître.
 pub fn suivre(
     (catalogue, routes): (Res<Catalogue>, Res<Routes>),
     mut rouvertes: MessageReader<Debloquer>,

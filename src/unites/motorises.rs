@@ -405,7 +405,7 @@ pub(super) fn noter(
         if genres.is_empty() {
             genres = unites.iter().map(|u| (u.numero, u.genre)).collect();
         }
-        // Le même carré que celles qui sont au sol ([`super::appliquer_ordres`]), chacune à son rang.
+        // Le même carré que celles qui sont au sol ([`super::ordres::appliquer`]), chacune à son rang.
         let (roulants, a_pied): (Vec<_>, Vec<_>) =
             o.unites.iter().filter_map(|n| Some((*n, *genres.get(n)?))).partition(|(_, g)| catalogue.est_vehicule(*g));
         let types = |v: &[(u32, IdUnite)]| v.iter().map(|x| x.1).collect::<Vec<_>>();

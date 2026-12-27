@@ -97,7 +97,8 @@ use crate::mairies::Ruines;
 use crate::rails::VoiesCoupees;
 use crate::tiles::terrain::{Obstacle, Terrain, a_pied};
 use crate::tiles::{
-    Bloquer, Debloquer, FermerLu, Fermeture, MiseEnService, Rouverture, TerrainsLus, TileActive, TilesActives,
+    Bloquer, Debloquer, FermerLu, Fermeture, MiseEnService, Refermer, Refermeture, Rouverture, TerrainsLus, TileActive,
+    TilesActives,
 };
 use crate::unites::{OrdreJoueur, ProchaineUnite, ReceptionOrdres};
 pub use ponts::Appuis;
@@ -392,8 +393,8 @@ pub struct ConstructionsEnAttente(pub Vec<(u32, ConstructionInitiale)>);
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Travaux;
 
-/// Les plateformes de largage arrivées au sol y sont posées (phase Logistique, après [`Travaux`]) : qui lit ensuite le
-/// terrain se range après.
+/// Les plateformes de largage arrivées au sol y sont posées (phase Logistique, après [`Travaux`]) : qui lit ensuite les
+/// constructions se range après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PlateformesPosees;
 
@@ -426,7 +427,6 @@ impl Plugin for ConstructionsPlugin {
             .add_message::<PoseJugee>()
             .add_message::<Batisseur>()
             .insert_resource(ConstructionsEnAttente(attente))
-            // Avant les groupes, les aéronefs et les zombies : ils ne se posent pas dans un mur.
             .add_systems(
                 FixedUpdate,
                 (refermer, deployer)
@@ -434,9 +434,10 @@ impl Plugin for ConstructionsPlugin {
                     .in_set(Phase::Tiles)
                     .in_set(DeploiementConstructions)
                     .after(MiseEnService)
-                    .before(crate::unites::Deploiement)
-                    .before(crate::zombies::peupler),
+                    .before(Refermeture),
             )
+            // Avant les groupes, les aéronefs et les zombies : ils ne se posent pas dans un mur.
+            .configure_sets(FixedUpdate, Refermeture.before(crate::unites::Deploiement).before(crate::zombies::peupler))
             .add_systems(
                 FixedUpdate,
                 (poser, demonter)
@@ -504,9 +505,9 @@ fn refermer(
     catalogue: Res<Catalogue>,
     actives: Res<TilesActives>,
     lus: Res<TerrainsLus>,
-    mut tiles: Query<&mut TileActive>,
+    tiles: Query<&TileActive>,
     constructions: Query<&Construction>,
-    mut fermer_lus: MessageWriter<FermerLu>,
+    (mut refermer, mut fermer_lus): (MessageWriter<Refermer>, MessageWriter<FermerLu>),
 ) {
     let neuves: BTreeSet<TileId> =
         actives.0.iter().filter(|(_, e)| tiles.get(**e).is_ok_and(|t| t.depuis == tick.0)).map(|(t, _)| *t).collect();
@@ -514,24 +515,9 @@ fn refermer(
     if neuves.is_empty() && lues.is_empty() {
         return;
     }
-    let mut dans_les_lues: BTreeMap<(TileId, Fermeture), Vec<u32>> = BTreeMap::new();
-    let mut baties: Vec<&Construction> = constructions.iter().filter(|c| c.batie()).collect();
-    baties.sort_unstable_by_key(|c| c.numero);
-    for c in baties {
-        let Some((par, cases)) = catalogue.construction(c.genre).and_then(|t| cases_fermees(c, t)) else { continue };
-        for (tile, k) in cases {
-            if lues.contains(&tile) {
-                dans_les_lues.entry((tile, par)).or_default().push(k as u32);
-            }
-            if !neuves.contains(&tile) {
-                continue;
-            }
-            let Some(mut t) = actives.0.get(&tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
-            par.appliquer(Arc::make_mut(&mut t.terrain), &[k as u32]);
-        }
-    }
-    fermer_lus
-        .write_batch(dans_les_lues.into_iter().map(|((tile, par), cases)| FermerLu(Bloquer { tile, cases, par })));
+    let baties = || constructions.iter().filter(|c| c.batie());
+    refermer.write_batch(fermetures(&catalogue, baties(), |t| neuves.contains(&t)).map(Refermer));
+    fermer_lus.write_batch(fermetures(&catalogue, baties(), |t| lues.contains(&t)).map(FermerLu));
 }
 
 /// Pose, bâties, les constructions du scénario dont les tiles viennent d'entrer en service,
@@ -543,13 +529,12 @@ fn refermer(
 fn deployer(
     catalogue: Res<Catalogue>,
     donnees: Res<crate::tiles::Donnees>,
-    actives: Res<TilesActives>,
-    mut tiles: Query<&mut TileActive>,
+    (actives, tiles): (Res<TilesActives>, Query<&TileActive>),
     mut attente: ResMut<ConstructionsEnAttente>,
     existantes: Query<&Construction>,
     mut prochaine: ResMut<ProchaineUnite>,
     mut commands: Commands,
-    mut sortie: MessageWriter<AppExit>,
+    (mut refermer, mut sortie): (MessageWriter<Refermer>, MessageWriter<AppExit>),
 ) {
     if attente.0.is_empty() {
         return;
@@ -614,17 +599,10 @@ fn deployer(
             return;
         }
         let nouvelle = Construction::nouvelle(prochaine.0, (x.genre, t), (pos, x.cap, x.niveau), true);
-        let c = Construction { piste, commune, appuis, ..nouvelle };
+        posees.push(Construction { piste, commune, appuis, ..nouvelle });
         prochaine.0 += 1;
-        if let Some((par, fermees)) = cases_fermees(&c, t) {
-            for (id, case) in fermees {
-                if let Some(mut tile) = actives.0.get(&id).and_then(|&e| tiles.get_mut(e).ok()) {
-                    par.appliquer(Arc::make_mut(&mut tile.terrain), &[case as u32]);
-                }
-            }
-        }
-        posees.push(c);
     }
+    refermer.write_batch(fermetures(&catalogue, posees.iter(), |_| true).map(Refermer));
     if !posees.is_empty() {
         info!("scénario : {} constructions bâties posées", posees.len());
     }
@@ -640,10 +618,10 @@ fn deployer(
 fn poser_plateformes(
     catalogue: Res<Catalogue>,
     actives: Res<TilesActives>,
-    mut tiles: Query<&mut TileActive>,
     mut lues: MessageReader<crate::largages::PlateformeAuSol>,
     existantes: Query<&Construction>,
     mut prochaine: ResMut<ProchaineUnite>,
+    mut bloquer: MessageWriter<Bloquer>,
     mut commands: Commands,
 ) {
     let mut posees: Vec<Construction> = Vec::new();
@@ -660,17 +638,10 @@ fn poser_plateformes(
             info!("{} non posée en ({}, {}) : place prise", t.id, p.pos.tile.ix, p.pos.tile.iy);
             continue;
         }
-        let c = Construction::nouvelle(prochaine.0, (p.plateforme, t), (p.pos, p.cap, 0), true);
+        posees.push(Construction::nouvelle(prochaine.0, (p.plateforme, t), (p.pos, p.cap, 0), true));
         prochaine.0 += 1;
-        if let Some((par, fermees)) = cases_fermees(&c, t) {
-            for (id, case) in fermees {
-                if let Some(mut tile) = actives.0.get(&id).and_then(|&e| tiles.get_mut(e).ok()) {
-                    par.appliquer(Arc::make_mut(&mut tile.terrain), &[case as u32]);
-                }
-            }
-        }
-        posees.push(c);
     }
+    bloquer.write_batch(fermetures(&catalogue, posees.iter(), |_| true));
     for c in posees {
         commands.spawn(c);
     }
@@ -927,6 +898,22 @@ pub fn cases_fermees(c: &Construction, t: &TypeConstruction) -> Option<(Fermetur
         porte: t.obstacle.porte,
     };
     Some((Fermeture::Construction(obstacle), cases()))
+}
+
+/// Les cases que ferment `baties`, sur les tiles de `voulue` : une annonce par tile et par obstacle.
+fn fermetures<'a>(
+    catalogue: &Catalogue,
+    baties: impl Iterator<Item = &'a Construction>,
+    voulue: impl Fn(TileId) -> bool,
+) -> impl Iterator<Item = Bloquer> {
+    let mut v: BTreeMap<(TileId, Fermeture), Vec<u32>> = BTreeMap::new();
+    for c in baties {
+        let Some((par, cases)) = catalogue.construction(c.genre).and_then(|t| cases_fermees(c, t)) else { continue };
+        for (tile, k) in cases.into_iter().filter(|&(tile, _)| voulue(tile)) {
+            v.entry((tile, par)).or_default().push(k as u32);
+        }
+    }
+    v.into_iter().map(|((tile, par), cases)| Bloquer { tile, cases, par })
 }
 
 /// Rouvre les cases que fermaient les constructions `parties` ; celles que les `restantes` ferment
