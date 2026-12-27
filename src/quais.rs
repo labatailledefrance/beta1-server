@@ -22,9 +22,10 @@ use beta1_common::catalogue::{Acces, IdNavire, IdUnite};
 use beta1_common::geo::Pos;
 use beta1_common::tile::sections::GRID;
 
-use crate::aeronefs::{Debarque, DemandeEmbarquement, Embarque, SoutesAeronefs};
+use crate::aeronefs::{DemandeEmbarquement, Embarque, SoutesAeronefs};
 use crate::app::{Phase, Tick, secondes};
 use crate::catalogue::Catalogue;
+use crate::descente::{Descente, Occupees};
 use crate::etat::Inscrire;
 use crate::logistique::Service;
 use crate::navigation::escales::Escales;
@@ -329,17 +330,14 @@ fn embarquer(
 #[allow(clippy::type_complexity)]
 fn mettre_a_terre(
     (tick, catalogue, quais): (Res<Tick>, Res<Catalogue>, Res<Quais>),
-    (actives, tiles): (Res<TilesActives>, Query<&'static TileActive>),
     a_bord: Query<(&Unite, &ABord, Option<&Sante>)>,
-    au_sol: Query<(&Unite, &Mobile)>,
-    (mut sortie, mut a_terre): (MessageWriter<Debarque>, MessageWriter<MiseATerre>),
+    mut descente: Descente,
     mut finis: MessageWriter<TousATerre>,
 ) {
     if !tick.0.is_multiple_of(PERIODE) || !quais.a_quai.values().any(|q| q.debarque) {
         return;
     }
-    let greve = Greve { actives: &actives, tiles: &tiles };
-    let mut pris: Vec<(Pos, bool)> = au_sol.iter().map(|(u, m)| (m.pos, catalogue.est_vehicule(u.genre))).collect();
+    let mut occupees = Occupees::default();
     for (&contenant, q) in quais.a_quai.iter().filter(|(_, q)| q.debarque) {
         let siens = a_bord.iter().filter(|(_, b, s)| {
             // Un opéré garde son lit ; un blessé de guerre, en outre-mer, est rapatrié.
@@ -356,12 +354,7 @@ fn mettre_a_terre(
         siens.sort_unstable();
         let partants: Vec<(u32, bool)> =
             siens.iter().take(passages(q.passages, tick.0)).map(|p| (p.numero, p.vehicule)).collect();
-        for (unite, pos) in greve.places(terre, FRAC_PI_2, &partants, &pris) {
-            // Le contenant d'à côté ne prend pas la même place.
-            pris.push((pos, partants.iter().any(|&(u, v)| u == unite && v)));
-            sortie.write(Debarque { unite, pos });
-            a_terre.write(MiseATerre { unite });
-        }
+        descente.descendre((terre, FRAC_PI_2), &partants, &mut occupees);
     }
 }
 

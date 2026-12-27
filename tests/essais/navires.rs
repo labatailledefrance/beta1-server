@@ -202,6 +202,46 @@ fn mise_a_l_eau_echouage_et_debarquement() {
     assert_eq!(places, operation());
 }
 
+/// Deux engins échoués l'un contre l'autre débarquent au même tick : chaque homme a sa place à terre.
+#[test]
+fn deux_engins_cote_a_cote_ne_debarquent_pas_aux_memes_places() {
+    let engin = |k: u8, x: f32| {
+        format!(
+            r#"
+[[scenario.navires]]
+zone = "LAMB93"
+x = {x:.1}
+y = 6836600.0
+type = "eda-r"
+nom = "eda-{k}"
+
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 0.0
+y = 0.0
+rayon_degage = 0.0
+membres = ["chef-de-groupe", "fusilier", "fusilier"]
+a_bord = "eda-{k}"
+"#
+        )
+    };
+    let mut a = monde_de(scenario(&(engin(1, 146480.0) + &engin(2, 146520.0))).unwrap());
+    let edas: Vec<u32> = navires(&mut a).iter().map(|n| n.0).collect();
+    // L'étrave contre la grève, à 4 m l'un de l'autre.
+    let mut q = a.world_mut().query::<(&Navire, &mut Nage)>();
+    for (n, mut nage) in q.iter_mut(a.world_mut()) {
+        let x = if n.numero == edas[0] { -2.0 } else { 2.0 };
+        (nage.pos, nage.cap, nage.echoue) = (Pos::new(146, 6837, x, -512.0), std::f32::consts::FRAC_PI_2, true);
+    }
+    a.world_mut().write_message(OrdreJoueur { origine: 0, unites: edas, consigne: Consigne::Debarquer });
+    app::avancer_de(&mut a, 3);
+    let a_terre: Vec<Pos> = unites(&mut a).iter().filter_map(|u| u.2).collect();
+    assert_eq!(a_terre.len(), 6, "tous à terre : {:?}", unites(&mut a));
+    for (k, p) in a_terre.iter().enumerate() {
+        assert!(a_terre[..k].iter().all(|q| q.distance(*p) > 1.5), "deux à la même place : {a_terre:?}");
+    }
+}
+
 /// Échouée, l'EDA-R se voit de loin ; contre sa coque, un zombie mord un passager par seconde, et le mordu descend se
 /// changer sur la grève (G-02).
 #[test]

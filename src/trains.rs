@@ -28,23 +28,23 @@ use beta1_common::geo::Pos;
 use beta1_common::protocol::{Assise, Attache, Consigne, EtatTrain, GenreAlerte, Port, TrainVue};
 use beta1_common::rng::{hash3, uniform};
 
-use crate::aeronefs::{BruitRotor, Debarque};
+use crate::aeronefs::BruitRotor;
 use crate::app::{DT, Phase, ScenarioEnCours, Tick, fraction, secondes};
 use crate::calculs::Attente;
 use crate::catalogue::Catalogue;
+use crate::descente::{Descente, Occupees};
 use crate::energie::Courant;
 use crate::etat::Inscrire;
 use crate::explosions::{Eclair, Effets, Explosion, perte_apres};
 use crate::lieux::{Lieux, Tenue};
 use crate::logistique::Stock;
-use crate::quais::{Annonces, Arret, Arrimage, Debarquements, MiseATerre, Passages, TousATerre};
+use crate::quais::{Annonces, Arret, Arrimage, Debarquements, Passages, TousATerre};
 use crate::rails::chemin::{Etape, Obstacle, Voies, chercher};
 use crate::rails::{Convoi, Reseau, VoiesCoupees};
 use crate::sante::Sante;
-use crate::tiles::greve::Greve;
-use crate::tiles::{ActiverTile, TileActive, TilesActives};
+use crate::tiles::ActiverTile;
 use crate::unites::numeros::{DemandeNumeros, Numeros, Numerotation};
-use crate::unites::{ABord, Mobile, OrdreJoueur, ReceptionOrdres, Unite};
+use crate::unites::{ABord, OrdreJoueur, ReceptionOrdres, Unite};
 
 use fret::Wagons;
 
@@ -612,10 +612,9 @@ fn tous_a_terre(mut finis: MessageReader<TousATerre>, mut trains: Query<(&Train,
 #[allow(clippy::type_complexity)]
 fn descendre(
     (tick, catalogue, gares): (Res<Tick>, Res<Catalogue>, Gares),
-    (actives, tiles): (Res<TilesActives>, Query<&'static TileActive>),
     mut trains: Query<(&Train, &Roulage, &mut OrdreTrain)>,
-    (a_bord, au_sol): (Query<(&Unite, &ABord)>, Query<(&Unite, &Mobile)>),
-    (mut sortie, mut a_terre): (MessageWriter<Debarque>, MessageWriter<MiseATerre>),
+    a_bord: Query<(&Unite, &ABord)>,
+    mut descente: Descente,
     mut activer: MessageWriter<ActiverTile>,
 ) {
     if !tick.0.is_multiple_of(PERIODE) {
@@ -629,8 +628,7 @@ fn descendre(
     }
     liste.sort_unstable_by_key(|(n, ..)| n.numero);
     let vehicule = |u: &Unite| catalogue.est_vehicule(u.genre);
-    let greve = Greve { actives: &actives, tiles: &tiles };
-    let mut pris: Vec<(Pos, bool)> = au_sol.iter().map(|(u, m)| (m.pos, vehicule(u))).collect();
+    let mut occupees = Occupees::default();
     for (n, r, ordre) in &mut liste {
         let mut a_pied: Vec<(u32, bool)> = a_bord
             .iter()
@@ -642,19 +640,14 @@ fn descendre(
             continue;
         }
         activer.write(ActiverTile(r.milieu.tile));
-        if greve.case_de(r.milieu).is_none() {
+        if descente.greve().case_de(r.milieu).is_none() {
             continue;
         }
         a_pied.sort_unstable();
-        let places = greve.places(r.milieu, 0.0, &a_pied, &pris);
+        let places = descente.descendre((r.milieu, 0.0), &a_pied, &mut occupees);
         info!(numero = n.numero, "train : {} personnes descendent sur {}", places.len(), a_pied.len());
         if places.is_empty() {
             **ordre = OrdreTrain::Tenir;
-        }
-        for (unite, pos) in places {
-            pris.push((pos, false));
-            sortie.write(Debarque { unite, pos });
-            a_terre.write(MiseATerre { unite });
         }
     }
 }

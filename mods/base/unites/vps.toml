@@ -1,6 +1,6 @@
 #:schema ../../../schema/objet.schema.json
 # VPS (documentation/game-elements/units/vehicules-legers/vps.md).
-# Véhicule de patrouille spéciale des forces spéciales : ouvert, armé (armes de bord à venir).
+# Véhicule de patrouille spéciale des forces spéciales : ouvert, armé.
 # Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
 # à régler en tests de jeu (D-06). Armes de bord : dotations à vérifier.
 [unite]

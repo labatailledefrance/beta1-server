@@ -3,7 +3,7 @@
 # Camion GBC 180 : bâché, il emporte une section à pied (seize places, à vérifier) ou du fret :
 # c'est un véhicule logistique (D-05), dépôt mobile à l'arrêt.
 # Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
-# à régler en tests de jeu (D-06). Armes de bord : à venir.
+# à régler en tests de jeu (D-06). Sans arme de bord.
 [unite]
 itineraire = "camion"
 # Hors route (25 km/h), puis sur la route au plus (80 km/h), bornée par la classe d'itinéraire.

@@ -29,23 +29,21 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 
-use beta1_common::geo::Pos;
+use beta1_common::catalogue::TypeNavire;
 use beta1_common::protocol::EtapeNavette;
 
 use super::{Cale, Nage, Navette, Navire, OrdreNavire, PRES_DE_LA_GREVE, Transborde, etrave, houle};
-use crate::aeronefs::Debarque;
 use crate::app::{Tick, ticks_de};
 use crate::catalogue::Catalogue;
 use crate::commandement::Organigramme;
-use crate::logistique::{PORTEE_GREVE, StocksATerre};
+use crate::descente::{Descente, Occupees};
+use crate::logistique::{PORTEE_GREVE, Stock, StocksATerre};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navigation::postes;
-use crate::passagers::{Places, choisir, passagers};
-use crate::quais::MiseATerre;
+use crate::passagers::{Passager, Places, choisir, passagers};
 use crate::sante::Sante;
 use crate::tiles::greve::Greve;
-use crate::tiles::{TileActive, TilesActives};
-use crate::unites::{ABord, Mobile, Unite};
+use crate::unites::{ABord, Unite};
 
 /// Période des navettes (ticks) : 1 s.
 const PERIODE: u64 = crate::app::secondes(1);
@@ -55,36 +53,57 @@ const A_POSTE: f32 = 12.0;
 /// n'était pas une grève.
 const GREVE_INTROUVABLE: f32 = 2000.0;
 
+/// Ce qu'une navette prend au navire qu'elle vide.
+enum Charge {
+    /// Des unités, par numéro.
+    Unites(Vec<u32>),
+    /// Une part de ses stocks.
+    Stocks(Stock),
+    /// Il n'y reste rien à débarquer.
+    Rien,
+}
+
+/// Charge d'un engin du type `t` : des formations entières parmi ceux qui sont `a_bord` du navire, sans les blessés, dans
+/// l'ordre de l'organigramme ; plus d'unité valide, la part de ses stocks que donne `cale`.
+fn charger(
+    organigramme: &Organigramme,
+    t: &TypeNavire,
+    a_bord: &mut Vec<Passager>,
+    cale: impl FnOnce() -> Stock,
+) -> Charge {
+    a_bord.retain(|p| p.valide);
+    a_bord.sort_unstable();
+    let choisis = choisir(a_bord, Places::de(t), |f| organigramme.sommet(f));
+    if !choisis.is_empty() {
+        let partis: BTreeSet<u32> = choisis.iter().copied().collect();
+        a_bord.retain(|p| !partis.contains(&p.numero));
+        return Charge::Unites(choisis);
+    }
+    let stock = cale();
+    if stock.est_vide() || t.charge <= 0.0 { Charge::Rien } else { Charge::Stocks(stock) }
+}
+
 /// Fait avancer les navettes d'une étape à l'autre, une fois par seconde, par numéro.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+#[allow(clippy::type_complexity)]
 pub fn navetter(
     tick: Res<Tick>,
     (catalogue, horloge, meteo): (Res<Catalogue>, Res<Horloge>, Res<Meteo>),
     organigramme: Res<Organigramme>,
-    actives: Res<TilesActives>,
-    tiles: Query<&'static TileActive>,
     mut navires: Query<(&Navire, &Nage, &mut OrdreNavire, &mut Cale)>,
     a_bord: Query<(&Unite, &ABord, Option<&Sante>)>,
-    au_sol: Query<(&Unite, &Mobile)>,
-    (mut transbordes, mut debarques, mut a_terre, mut stocks_a_terre): (
-        MessageWriter<Transborde>,
-        MessageWriter<Debarque>,
-        MessageWriter<MiseATerre>,
-        MessageWriter<StocksATerre>,
-    ),
+    mut descente: Descente,
+    (mut transbordes, mut stocks_a_terre): (MessageWriter<Transborde>, MessageWriter<StocksATerre>),
 ) {
     if !tick.0.is_multiple_of(PERIODE) || !navires.iter().any(|(_, _, o, _)| matches!(o, OrdreNavire::Navette(_))) {
         return;
     }
     let ciel = Ciel::new(tick.0, &horloge, &meteo);
-    let vehicule = |u: &Unite| catalogue.est_vehicule(u.genre);
     let mut passagers = passagers(&catalogue, a_bord.iter());
     let postes = postes(&catalogue, navires.iter().map(|(n, x, o, _)| (n, x, o)));
     let mut liste: Vec<_> = navires.iter_mut().collect();
     liste.sort_unstable_by_key(|(n, ..)| n.numero);
     let rang: BTreeMap<u32, usize> = liste.iter().enumerate().map(|(k, (n, ..))| (n.numero, k)).collect();
-    let greve = Greve { actives: &actives, tiles: &tiles };
-    let mut pris: Option<Vec<(Pos, bool)>> = None;
+    let mut occupees = Occupees::default();
     for k in 0..liste.len() {
         let (n, nage, ordre, cale) = &liste[k];
         let (n, nage) = (**n, **nage);
@@ -100,6 +119,7 @@ pub fn navetter(
             continue;
         };
         let vers = |etape| OrdreNavire::Navette(Navette { etape, depuis: tick.0, ..x });
+        let passe = |duree: u64| tick.0.saturating_sub(x.depuis) >= duree;
         let retenue = houle::retient(&ciel, t, &nage, &OrdreNavire::Navette(x));
         match x.etape {
             // Déjà chargée : à la grève, dès que la mer le permet.
@@ -113,64 +133,45 @@ pub fn navetter(
                 // Le navire a bougé : elle le rattrape.
                 *liste[k].2 = vers(EtapeNavette::VersNavire);
             }
-            EtapeNavette::AuNavire if retenue => {}
-            EtapeNavette::AuNavire => {
-                if tick.0.saturating_sub(x.depuis) < ticks_de(t.chargement) {
-                    continue;
-                }
+            EtapeNavette::AuNavire if !retenue && passe(ticks_de(t.chargement)) => {
                 let restants = passagers.entry(x.navire).or_default();
-                restants.retain(|p| p.valide);
-                restants.sort_unstable();
-                let choisis = choisir(restants, Places::de(t), |f| organigramme.sommet(f));
-                if !choisis.is_empty() {
-                    info!(numero = n.numero, "navette : {} unités prises au navire {}", choisis.len(), x.navire);
-                    let c: BTreeSet<u32> = choisis.iter().copied().collect();
-                    restants.retain(|p| !c.contains(&p.numero));
-                    transbordes.write_batch(choisis.into_iter().map(|unite| Transborde { unite, navire: n.numero }));
-                    *liste[k].2 = vers(EtapeNavette::VersPlage);
-                    continue;
-                }
-                let source = rang.get(&x.navire).map(|&i| liste[i].3.prendre(&catalogue, t.charge)).unwrap_or_default();
-                if source.est_vide() || t.charge <= 0.0 {
-                    info!(numero = n.numero, "navette finie : plus rien à débarquer du navire {}", x.navire);
-                    *liste[k].2 = OrdreNavire::Tenir;
-                    continue;
-                }
-                info!(numero = n.numero, "navette : stocks pris au navire {}", x.navire);
-                liste[k].3.stock = source;
+                let source = rang.get(&x.navire).copied();
+                let cale = || source.map(|i| liste[i].3.prendre(&catalogue, t.charge)).unwrap_or_default();
+                let charge = charger(&organigramme, t, restants, cale);
                 *liste[k].2 = vers(EtapeNavette::VersPlage);
+                match charge {
+                    Charge::Unites(v) => {
+                        info!(numero = n.numero, "navette : {} unités prises au navire {}", v.len(), x.navire);
+                        transbordes.write_batch(v.into_iter().map(|unite| Transborde { unite, navire: n.numero }));
+                    }
+                    Charge::Stocks(stock) => {
+                        info!(numero = n.numero, "navette : stocks pris au navire {}", x.navire);
+                        liste[k].3.stock = stock;
+                    }
+                    Charge::Rien => {
+                        info!(numero = n.numero, "navette finie : plus rien à débarquer du navire {}", x.navire);
+                        *liste[k].2 = OrdreNavire::Tenir;
+                    }
+                }
             }
             EtapeNavette::VersPlage if nage.echoue || nage.pos.distance(poste.greve) < PRES_DE_LA_GREVE => {
                 *liste[k].2 = vers(EtapeNavette::ATerre);
             }
             EtapeNavette::ATerre if vide => *liste[k].2 = vers(EtapeNavette::VersNavire),
             EtapeNavette::ATerre if nage.echoue => {
-                let avant = etrave(&nage, t);
+                let bord = (etrave(&nage, t), nage.cap);
                 // On gagne la terre à gué.
-                let gue = greve.rivage(avant, nage.cap).map_or(0, |x| Greve::a_gue(x.1));
-                if tick.0.saturating_sub(x.depuis) < gue {
+                if !passe(descente.greve().rivage(bord.0, bord.1).map_or(0, |x| Greve::a_gue(x.1))) {
                     continue;
                 }
-                let unites: Vec<(u32, bool)> = passagers
-                    .get(&n.numero)
-                    .map(|v| v.iter().map(|p| (p.numero, p.vehicule)).collect())
-                    .unwrap_or_default();
-                if !unites.is_empty() {
-                    let pris = pris.get_or_insert_with(|| au_sol.iter().map(|(u, m)| (m.pos, vehicule(u))).collect());
-                    let places = greve.places(avant, nage.cap, &unites, pris);
-                    if !places.is_empty() {
-                        info!(numero = n.numero, "navette : {} unités à terre sur {}", places.len(), unites.len());
-                    }
-                    for (unite, pos) in places {
-                        let v = unites.iter().any(|&(u, v)| u == unite && v);
-                        // La navette d'à côté ne prend pas la même place.
-                        pris.push((pos, v));
-                        debarques.write(Debarque { unite, pos });
-                        a_terre.write(MiseATerre { unite });
-                    }
+                let siens = passagers.get(&n.numero).into_iter().flatten();
+                let unites: Vec<(u32, bool)> = siens.map(|p| (p.numero, p.vehicule)).collect();
+                let places = descente.descendre(bord, &unites, &mut occupees);
+                if !places.is_empty() {
+                    info!(numero = n.numero, "navette : {} unités à terre sur {}", places.len(), unites.len());
                 }
                 if !liste[k].3.stock.est_vide()
-                    && let Some(pos) = greve.place_stocks(avant, nage.cap)
+                    && let Some(pos) = descente.greve().place_stocks(bord.0, bord.1)
                 {
                     let stock = std::mem::take(&mut liste[k].3.stock);
                     info!(numero = n.numero, "navette : stocks à terre");

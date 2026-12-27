@@ -2,7 +2,7 @@
 # VT4 (documentation/game-elements/units/vehicules-legers/vt4.md).
 # Véhicule de transport tactique (VT4) : quatre places, dont le conducteur.
 # Valeurs publiques approchées, toutes à vérifier ; bruit et écart : hypothèses,
-# à régler en tests de jeu (D-06). Armes de bord : à venir.
+# à régler en tests de jeu (D-06). Sans arme de bord.
 [unite]
 itineraire = "leger"
 # Hors route (40 km/h), puis sur la route au plus (120 km/h), bornée par la classe d'itinéraire.
