@@ -52,7 +52,10 @@ pub fn suivre(
             touchees.insert(tile);
         }
     }
-    couper(&catalogue, &routes, &barrages, touchees, &mut coupures);
+    // Écrites à chaque tick, elles passeraient pour changées, et leur vue se referait sans fin.
+    if !touchees.is_empty() {
+        couper(&catalogue, &routes, &barrages, touchees, &mut coupures);
+    }
 }
 
 /// Le réseau entre en service : les constructions bâties avant coupent les chaussées.
