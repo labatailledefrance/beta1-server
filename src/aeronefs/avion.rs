@@ -50,7 +50,7 @@ use super::axe::{self, ALIGNE, ATTEINT, Frappe, Largue, VISEE, scalaire};
 use super::epaves::Ecrase;
 use super::pistes::{EtatPiste, Pistes};
 use super::plafond;
-use super::pont::{self, Appontage, SurPont};
+use super::pont::{self, Appontage, Spots, SurPont};
 use super::saut::{self, Sauteurs};
 use super::soute::Soute;
 use super::{Aeronef, BruitRotor, Emport, OrdreVol, Perdue, Reservoir, Vol, bombe_de, ecopage, vers};
@@ -501,12 +501,11 @@ pub fn decider(
 ) {
     let ciel = Ciel::new(tick.0, &horloge, &meteo);
     let emplacements = emplacements(constructions.iter(), &catalogue);
-    let ponts = pont::ponts(&catalogue, navires.iter());
     let mut liste: Vec<_> = avions.iter_mut().collect();
     liste.sort_unstable_by_key(|(a, ..)| a.numero);
     // Spots pris ou réservés, hélicoptères compris.
-    let mut spots_pris: BTreeSet<Appontage> = autres_ponts.iter().filter_map(|p| p.0).collect();
-    spots_pris.extend(liste.iter().filter_map(|x| x.7.0));
+    let pris_ou_reserves = autres_ponts.iter().filter_map(|p| p.0).chain(liste.iter().filter_map(|x| x.7.0));
+    let mut spots = Spots::new(pont::ponts(&catalogue, navires.iter()), pris_ou_reserves);
     // Emplacements pris : ceux où un avion stationne ou vers lesquels il roule.
     let mut pris: BTreeSet<u32> = liste.iter().filter_map(|(_, _, av, ..)| av.emplacement).collect();
     if tick.0.is_multiple_of(crate::tiles::PERIODE_DEMANDE) {
@@ -523,7 +522,7 @@ pub fn decider(
                 (a, t, f),
                 (vol, avion, ordre, sur_pont),
                 (reservoir.0, emport),
-                (&ponts, &mut spots_pris),
+                &mut spots,
             )
         {
             continue;
@@ -595,75 +594,82 @@ pub fn decider(
                 v.vitesse = [v.cap.cos() * f.vitesse_min, v.cap.sin() * f.vitesse_min];
             }
             PhaseVol::Montee | PhaseVol::Croisiere | PhaseVol::Descente | PhaseVol::Treuil => {
-                if o != OrdreVol::Tenir {
-                    av.attente = None;
-                }
-                if !matches!(o, OrdreVol::Poser { .. }) {
-                    av.quitter_la_piste();
-                }
-                let croisiere = |cible| (cible, t.vitesse, t.hauteur_croisiere);
-                let (cible, vitesse, hauteur) = match o {
-                    OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Apponter { .. } | OrdreVol::Treuiller { .. } => {
-                        let centre = *av.attente.get_or_insert(v.pos);
-                        croisiere(cercle(centre, v.pos, rayon_attente(t, f)))
-                    }
-                    OrdreVol::Patrouiller { circuit, depart } => {
-                        croisiere(sur_circuit(&mut v, circuit, depart, t.vitesse))
-                    }
-                    OrdreVol::Passer { but, .. } => croisiere(but),
-                    OrdreVol::Frapper { de, .. } | OrdreVol::Larguer { de, .. } if attend => {
-                        // Il reprendra son axe à l'entrée.
-                        if let Some(fr) = &mut av.frappe {
-                            fr.sur_axe = false;
-                        }
-                        croisiere(cercle(de, v.pos, rayon_attente(t, f)))
-                    }
-                    OrdreVol::Frapper { de, a: fin } | OrdreVol::Larguer { de, a: fin, .. } => {
-                        let fret = matches!(o, OrdreVol::Larguer { .. });
-                        let total = if fret { a_larguer } else { emport.nombre };
-                        let largue = Largue::de(&catalogue, t, &o, emport.chargement);
-                        let voulu = axe::piloter(&mut av.frappe, largue, [de, fin], total, &v, t);
-                        if let Some(fr) = av.frappe.filter(|_| largue.is_some_and(|l| l.touche_le_sol())) {
-                            activer.write_batch(fr.tiles_manquantes(&pistes.actives).into_iter().map(ActiverTile));
-                        }
-                        voulu
-                    }
-                    OrdreVol::Poser { but } => match av.destination.filter(|(b, _)| *b == but) {
-                        // Ordre pas encore accepté (tiles à lire) : il va vers le point.
-                        None => croisiere(but),
-                        Some((_, r)) => {
-                            let vent = ciel.meteo(but).vent_ms();
-                            preparer_approche(a.numero, &mut av, (but, r), pistes.pour(r, f.roulage), vent, tick.0);
-                            match av.approche {
-                                None => {
-                                    activer.write_batch(autour(r.tile).map(ActiverTile));
-                                    croisiere(but)
-                                }
-                                Some(mut ap) => {
-                                    let x = approcher(a.numero, &mut v, &mut av, &mut ap, t, f, tick.0);
-                                    av.approche = Some(ap);
-                                    x
-                                }
-                            }
-                        }
-                    },
-                };
-                v.vitesse = sans_ralentir(v.pos, cible, vitesse);
-                v.vz = ((hauteur - v.hauteur) / DT).clamp(-t.vitesse_verticale, t.vitesse_verticale);
-                if matches!(v.phase, PhaseVol::Montee | PhaseVol::Croisiere) {
-                    v.phase = if v.hauteur < hauteur - 1.0 { PhaseVol::Montee } else { PhaseVol::Croisiere };
-                }
+                let vue = (&ciel, &*catalogue, &pistes);
+                en_vol(tick.0, vue, (a, t, f), (&mut v, &mut av, &o), attend, (emport, a_larguer), &mut activer);
             }
         }
-        if **vol != v {
-            **vol = v;
+        vol.set_if_neq(v);
+        avion.set_if_neq(av);
+        ordre.set_if_neq(o);
+    }
+}
+
+/// Un avion en vol : le point que vise son ordre, à quelle vitesse et à quelle hauteur, puis son vol vers lui. `attend` : les
+/// nuages lui cachent le sol, il attend à l'entrée de son axe ; `a_larguer` : ce qu'il lui reste de fret à larguer.
+fn en_vol(
+    tick: u64,
+    (ciel, catalogue, pistes): (&Ciel, &Catalogue, &Pistes),
+    (a, t, f): (&Aeronef, &TypeAeronef, &VoilureFixe),
+    (v, av, o): (&mut Vol, &mut Avion, &OrdreVol),
+    attend: bool,
+    (emport, a_larguer): (&Emport, u16),
+    activer: &mut MessageWriter<ActiverTile>,
+) {
+    if *o != OrdreVol::Tenir {
+        av.attente = None;
+    }
+    if !matches!(o, OrdreVol::Poser { .. }) {
+        av.quitter_la_piste();
+    }
+    let croisiere = |cible| (cible, t.vitesse, t.hauteur_croisiere);
+    let (cible, vitesse, hauteur) = match *o {
+        OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Apponter { .. } | OrdreVol::Treuiller { .. } => {
+            let centre = *av.attente.get_or_insert(v.pos);
+            croisiere(cercle(centre, v.pos, rayon_attente(t, f)))
         }
-        if **avion != av {
-            **avion = av;
+        OrdreVol::Patrouiller { circuit, depart } => croisiere(sur_circuit(v, circuit, depart, t.vitesse)),
+        OrdreVol::Passer { but, .. } => croisiere(but),
+        OrdreVol::Frapper { de, .. } | OrdreVol::Larguer { de, .. } if attend => {
+            // Il reprendra son axe à l'entrée.
+            if let Some(fr) = &mut av.frappe {
+                fr.sur_axe = false;
+            }
+            croisiere(cercle(de, v.pos, rayon_attente(t, f)))
         }
-        if **ordre != o {
-            **ordre = o;
+        OrdreVol::Frapper { de, a: fin } | OrdreVol::Larguer { de, a: fin, .. } => {
+            let fret = matches!(o, OrdreVol::Larguer { .. });
+            let total = if fret { a_larguer } else { emport.nombre };
+            let largue = Largue::de(catalogue, t, o, emport.chargement);
+            let voulu = axe::piloter(&mut av.frappe, largue, [de, fin], total, v, t);
+            if let Some(fr) = av.frappe.filter(|_| largue.is_some_and(|l| l.touche_le_sol())) {
+                activer.write_batch(fr.tiles_manquantes(&pistes.actives).into_iter().map(ActiverTile));
+            }
+            voulu
         }
+        OrdreVol::Poser { but } => match av.destination.filter(|(b, _)| *b == but) {
+            // Ordre pas encore accepté (tiles à lire) : il va vers le point.
+            None => croisiere(but),
+            Some((_, r)) => {
+                let vent = ciel.meteo(but).vent_ms();
+                preparer_approche(a.numero, av, (but, r), pistes.pour(r, f.roulage), vent, tick);
+                match av.approche {
+                    None => {
+                        activer.write_batch(autour(r.tile).map(ActiverTile));
+                        croisiere(but)
+                    }
+                    Some(mut ap) => {
+                        let x = approcher(a.numero, v, av, &mut ap, t, f, tick);
+                        av.approche = Some(ap);
+                        x
+                    }
+                }
+            }
+        },
+    };
+    v.vitesse = sans_ralentir(v.pos, cible, vitesse);
+    v.vz = ((hauteur - v.hauteur) / DT).clamp(-t.vitesse_verticale, t.vitesse_verticale);
+    if matches!(v.phase, PhaseVol::Montee | PhaseVol::Croisiere) {
+        v.phase = if v.hauteur < hauteur - 1.0 { PhaseVol::Montee } else { PhaseVol::Croisiere };
     }
 }
 
@@ -679,7 +685,7 @@ fn porte_avions(
     (a, t, f): (&Aeronef, &TypeAeronef, &VoilureFixe),
     (vol, avion, ordre, sur_pont): (&mut Mut<Vol>, &mut Mut<Avion>, &mut Mut<OrdreVol>, &mut Mut<SurPont>),
     (reservoir, emport): (f32, &Emport),
-    (ponts, spots_pris): (&BTreeMap<u32, pont::Pont>, &mut BTreeSet<Appontage>),
+    spots: &mut Spots,
 ) -> bool {
     let numero = a.numero;
     let (mut v, mut av, mut o, mut sp) = (**vol, **avion, **ordre, **sur_pont);
@@ -702,7 +708,7 @@ fn porte_avions(
                 OrdreVol::Apponter { navire } => navire != place.navire && reservoir > t.reservoir * RESERVE,
                 OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Treuiller { .. } | OrdreVol::Larguer { .. } => false,
             };
-            match ponts.get(&place.navire) {
+            match spots.ponts.get(&place.navire) {
                 Some(p) if veut_voler => {
                     // Catapulté : dans l'axe du navire, à sa vitesse minimale.
                     v.phase = PhaseVol::Montee;
@@ -710,7 +716,7 @@ fn porte_avions(
                     v.hauteur = p.hauteur;
                     av.vitesse = f.vitesse_min;
                     av.finale_pont = false;
-                    spots_pris.remove(&place);
+                    spots.rendre(Some(place));
                     sp.0 = None;
                     info!(numero, "avion catapulté du navire {}", place.navire);
                 }
@@ -724,22 +730,18 @@ fn porte_avions(
         // En vol vers un pont.
         (_, _) if en_l_air && matches!(o, OrdreVol::Apponter { .. }) => {
             let OrdreVol::Apponter { navire } = o else { return false };
-            let Some(p) = ponts.get(&navire) else {
+            let Some(p) = spots.ponts.get(&navire).cloned() else {
                 // Le navire n'est plus : il tient en l'air.
                 o = OrdreVol::Tenir;
                 sp.0 = None;
-                write(vol, avion, ordre, sur_pont, v, av, o, sp);
+                avion.set_if_neq(av);
+                ordre.set_if_neq(o);
+                sur_pont.set_if_neq(sp);
                 return false;
             };
             if sp.0.is_none_or(|x| x.navire != navire) {
-                if let Some(x) = sp.0 {
-                    spots_pris.remove(&x);
-                }
-                let peut = reservoir <= t.reservoir * RESERVE || !p.agite(ciel);
-                sp.0 = p.libre(navire, spots_pris).filter(|_| peut);
-                if let Some(x) = sp.0 {
-                    spots_pris.insert(x);
-                }
+                spots.rendre(sp.0);
+                sp.0 = spots.reserver(navire, ciel, reservoir <= t.reservoir * RESERVE);
             }
             av.porte_avions = Some(navire);
             let axe = [p.cap.cos(), p.cap.sin()];
@@ -790,7 +792,7 @@ fn porte_avions(
         }
         // Un autre ordre en vol : le spot réservé est rendu.
         (_, Some(x)) if en_l_air => {
-            spots_pris.remove(&x);
+            spots.rendre(Some(x));
             sp.0 = None;
             av.finale_pont = false;
             false
@@ -802,33 +804,11 @@ fn porte_avions(
         }
         _ => false,
     };
-    write(vol, avion, ordre, sur_pont, v, av, o, sp);
+    vol.set_if_neq(v);
+    avion.set_if_neq(av);
+    ordre.set_if_neq(o);
+    sur_pont.set_if_neq(sp);
     decide
-}
-
-#[allow(clippy::too_many_arguments)]
-fn write(
-    vol: &mut Mut<Vol>,
-    avion: &mut Mut<Avion>,
-    ordre: &mut Mut<OrdreVol>,
-    sur_pont: &mut Mut<SurPont>,
-    v: Vol,
-    av: Avion,
-    o: OrdreVol,
-    sp: SurPont,
-) {
-    if **vol != v {
-        **vol = v;
-    }
-    if **avion != av {
-        **avion = av;
-    }
-    if **ordre != o {
-        **ordre = o;
-    }
-    if **sur_pont != sp {
-        **sur_pont = sp;
-    }
 }
 
 /// Retour automatique (frappe finie, réserve) : il rentre se poser à sa base, sans ordre
@@ -1051,7 +1031,7 @@ pub fn voler(
         &mut Reservoir,
         &mut Emport,
         &mut OrdreVol,
-        (Option<&mut crate::logistique::Cargaison>, &mut Soute),
+        (Option<&crate::logistique::Cargaison>, &mut Soute),
     )>,
     mut sauteurs: ResMut<Sauteurs>,
     (mut bruits, mut largages): (MessageWriter<BruitRotor>, MessageWriter<Largage>),
@@ -1162,7 +1142,7 @@ pub fn voler(
         }
         // Une plateforme, ou un parachutiste, à l'aplomb de chaque point passé.
         if let (OrdreVol::Larguer { quoi, .. }, Some(fr)) = (**ordre, av.frappe.as_mut().filter(|fr| fr.sur_axe)) {
-            match (quoi, t.largage, t.saut, cargaison.as_deref_mut()) {
+            match (quoi, t.largage, t.saut, *cargaison) {
                 (Quoi::Fret, Some(l), _, Some(c)) => {
                     axe::larguer_fret(a.numero, &catalogue, v, fr, l, c, &mut plateformes);
                 }

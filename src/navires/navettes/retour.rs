@@ -23,6 +23,7 @@ use beta1_common::catalogue::TypeNavire;
 use beta1_common::geo::Pos;
 use beta1_common::protocol::{Consigne, EtapeNavette};
 
+use super::super::{Cale, Embarquee, Nage, Navette, Navire, OrdreNavire, PRES_DE_LA_GREVE, Transborde, etrave, houle};
 use super::reprise::{self, Reprise};
 use super::{A_POSTE, GREVE_INTROUVABLE, PERIODE};
 use crate::aeronefs::Aeronef;
@@ -34,9 +35,6 @@ use crate::logistique::{Depots, ajouter};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navigation::Poste;
 use crate::navigation::postes::postes;
-use crate::navires::{
-    Cale, Embarquee, Nage, Navette, Navire, OrdreNavire, PRES_DE_LA_GREVE, Transborde, etrave, houle,
-};
 use crate::passagers::{Passager, Places, choisir};
 use crate::quais::{Arret, Arrimage, Quais};
 use crate::rembarquement::{Attente, AuSol, Moyens, PLUS_PERSONNE};

@@ -22,7 +22,9 @@ use beta1_common::epaves::Trouvee;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::Consigne;
 
-use super::{Deploiement, Intention, Mobile, Ordre, ProchaineUnite, RAYON_VEHICULE, Trajet, Unite, praticable};
+use super::{
+    Deploiement, Intention, Mobile, Ordre, ProchaineUnite, RAYON_VEHICULE, Trajet, Unite, praticable, sans_chemin,
+};
 use crate::app::{Phase, Tick, ticks_de};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
@@ -136,7 +138,7 @@ impl Scene<'_, '_, '_> {
         for (u, m, trajet, _, ordre) in equipe {
             let Ordre::RemettreEnRoute { pos, epave, travail, .. } = **ordre else { continue };
             let but = match choisie(ordre) {
-                Some(b) if trajet.pour == Some(b) && trajet.echec => {
+                Some(b) if sans_chemin(trajet, b) => {
                     **ordre = Ordre::Tenir;
                     continue;
                 }

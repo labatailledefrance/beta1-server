@@ -338,17 +338,19 @@ pub(super) fn a_l_aplomb(v: &Vol, fr: &Frappe, intervalle: f32) -> bool {
 
 /// Largue une plateforme pour chaque point de l'axe que l'avion a passé, un tous les
 /// `intervalle` mètres depuis le début de l'axe : la première ressource de sa cargaison,
-/// jusqu'à la charge d'une plateforme.
+/// jusqu'à la charge d'une plateforme. La logistique retire de la cargaison ce qui est parti.
 pub(super) fn larguer_fret(
     numero: u32,
     catalogue: &Catalogue,
     v: &Vol,
     fr: &mut Frappe,
     l: LargageFret,
-    c: &mut Cargaison,
+    c: &Cargaison,
     sorties: &mut MessageWriter<PlateformeLarguee>,
 ) {
+    let mut reste: Option<Cargaison> = None;
     while a_l_aplomb(v, fr, l.intervalle) {
+        let c = reste.get_or_insert_with(|| c.clone());
         let Some(&(r, q)) = c.lots.iter().find(|(_, q)| *q > VIDE) else {
             fr.larguees = fr.total;
             break;

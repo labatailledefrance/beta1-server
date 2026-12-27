@@ -4,7 +4,7 @@
 //! UTC du tick 0, chaque tick dure 50 ms. Le serveur la pose au démarrage ;
 //! les tests et `--determinism` gardent une date fixe.
 //!
-//! **Météo** : le CronJob `meteo` écrit `meteo.bin` (prévisions ARPEGE,
+//! **Météo** : le CronJob `meteo` écrit `meteo.bin` (prévisions d'AROME et d'ARPEGE,
 //! format `meteo` de beta1-common). Un thread relit le fichier quand il change ;
 //! la simulation n'ingère la nouvelle prévision qu'à un tick fixé (une fois
 //! par minute), comme un ordre de joueur : le tick n'attend jamais le disque

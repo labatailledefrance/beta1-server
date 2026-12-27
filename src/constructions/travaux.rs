@@ -22,8 +22,8 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{ATTENTE_BLOQUE, C_BATISSEURS, C_BLOQUE, C_DEMONTAGE, C_MATERIAUX, C_OCCUPEE, INTACTE};
 
 use super::{
-    Batisseur, Construction, Degager, EMPILE, Ouvrage, PERIODE, PORTEE_TRAVAIL, Reparation, cases_fermees, parts,
-    rendre, rouvrir,
+    Batisseur, Construction, Degager, EMPILE, Ouvrage, PERIODE, PORTEE_TRAVAIL, Reparation, fermetures, parts, rendre,
+    rouvrir,
 };
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
@@ -31,7 +31,7 @@ use crate::corps::Corps;
 use crate::logistique::{Demandeur, Livraison, StocksATerre};
 use crate::mairies::Ruines;
 use crate::tiles::terrain::centre_de_case;
-use crate::tiles::{Bloquer, Debloquer, Fermeture, TilesActives};
+use crate::tiles::{Bloquer, Debloquer, TilesActives};
 use crate::vehicules::AuTravail;
 use crate::zombies::Zombies;
 
@@ -201,8 +201,7 @@ pub(super) fn travailler(
     let mut liste: Vec<Mut<Construction>> = constructions.iter_mut().collect();
     liste.sort_unstable_by_key(|c| c.numero);
     let etages: Vec<Etage> = liste.iter().map(|c| Etage::de(c)).collect();
-    let mut a_bloquer: BTreeMap<(TileId, Fermeture), Vec<u32>> = BTreeMap::new();
-    let mut entamees: Vec<Construction> = Vec::new();
+    let (mut finies, mut entamees): (Vec<Construction>, Vec<Construction>) = (Vec::new(), Vec::new());
     for c in liste.iter_mut() {
         let Some(ouvrage) = c.ouvrage() else {
             // Rien à y faire : ni bâtisseurs, ni drapeaux.
@@ -279,17 +278,14 @@ pub(super) fn travailler(
         }
         if !etait_batie && c.batie() {
             info!(numero = c.numero, "construction bâtie : {} niveau {}", t.id, c.niveau);
-            for (par, (id, k)) in cases_fermees(c, t).into_iter().flat_map(|(p, l)| l.into_iter().map(move |x| (p, x)))
-            {
-                a_bloquer.entry((id, par)).or_default().push(k as u32);
-            }
+            finies.push((**c).clone());
         } else if etait_batie && !c.batie() {
             info!(numero = c.numero, "construction : démontage commencé");
             entamees.push((**c).clone());
         }
     }
     rouvrir(&catalogue, &entamees, liste.iter().map(|c| &**c), &mut debloquer, &mut bloquer);
-    bloquer.write_batch(a_bloquer.into_iter().map(|((tile, par), cases)| Bloquer { tile, cases, par }));
+    bloquer.write_batch(fermetures(&catalogue, finies.iter(), |_| true));
 }
 
 /// Les constructions démontées disparaissent et laissent une part de leurs matériaux : où elles étaient, ou aux pieds

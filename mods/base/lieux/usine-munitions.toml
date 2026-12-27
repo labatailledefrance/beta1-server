@@ -6,6 +6,7 @@ categorie = "armement"
 noms = [
   "knds france la chapelle-saint-ursin",
   "knds france tarbes",
+  "fn herstal clérieux",
 ]
 rayon = 500.0
 garnison = 10

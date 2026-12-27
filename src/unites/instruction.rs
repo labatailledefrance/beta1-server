@@ -95,7 +95,7 @@ pub(super) fn brancher(app: &mut App) {
                 .in_set(Phase::Entrees)
                 .in_set(FinInstruction)
                 .after(ReceptionOrdres)
-                .after(super::appliquer_ordres),
+                .after(super::ordres::appliquer),
         );
 }
 

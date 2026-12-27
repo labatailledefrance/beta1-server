@@ -1,5 +1,5 @@
 #:schema ../../../schema/objet.schema.json
-# Cartouches de fusil : production adaptée, la France n'en fabriquait plus.
+# Cartouches de fusil : l'usine de Clérieux en fabrique ; ailleurs, production adaptée.
 # Quantités et durée : hypothèses (D-06).
 [recette]
 intrants = { "acier" = 10.0, "laiton" = 60.0, "nitrocellulose-poudres-et-propergols" = 17.0, "plomb" = 35.0 }

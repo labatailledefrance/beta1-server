@@ -1,5 +1,5 @@
 //! Ceux qui attendent à terre qu'on vienne les chercher (G-06, ordre [`Ordre::Rembarquer`]). Les engins de débarquement
-//! ([`crate::navettes::retour`]) et les hélicoptères ([`crate::aeronefs::heliportage`]) les prennent de la même façon :
+//! ([`crate::navires::navettes::retour`]) et les hélicoptères ([`crate::aeronefs::heliportage`]) les prennent de la même façon :
 //!
 //! - ils ne prennent que des **formations entières**, une fois tous les leurs arrivés ([`Attente::arrives`]) ;
 //! - ils n'**appellent** que ceux que le navire pourra prendre, ceux qui sont déjà en route vers lui comptés

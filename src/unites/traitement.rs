@@ -33,7 +33,7 @@ use beta1_common::catalogue::{IdRessource, TypeUnite};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{CASE_CORPS, CASES_CORPS};
 
-use super::{Dedans, EtapeCorps, Mobile, Ordre, Trajet, Unite};
+use super::{Dedans, EtapeCorps, Mobile, Ordre, Trajet, Unite, trajet_fini};
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::constructions::Construction;
@@ -259,7 +259,7 @@ impl<'a> Tournee<'a> {
                     (_, Some(_)) if place < 1.0 && a_bord >= 1.0 => avec(EtapeCorps::Retour, Some(site.bord(m.pos))),
                     (None, Some(_)) if a_bord >= 1.0 => avec(EtapeCorps::Retour, Some(site.bord(m.pos))),
                     (Some(b), _) if place >= 1.0 => {
-                        if m.pos.distance(b) <= ARRIVEE_COLLECTE || fini(trajet, b) {
+                        if m.pos.distance(b) <= ARRIVEE_COLLECTE || trajet_fini(trajet, b) {
                             self.camions.push((u.numero, m.pos, place.floor().min(f32::from(u16::MAX)) as u16));
                         }
                         avec(EtapeCorps::Collecte, Some(b))
@@ -274,7 +274,7 @@ impl<'a> Tournee<'a> {
             EtapeCorps::Retour if site.depot.is_none() => avec(EtapeCorps::Collecte, None),
             EtapeCorps::Retour => {
                 let b = but.unwrap_or_else(|| site.bord(m.pos));
-                if m.pos.distance(site.pos) <= site.demi + ARRIVEE_SITE || fini(trajet, b) {
+                if m.pos.distance(site.pos) <= site.demi + ARRIVEE_SITE || trajet_fini(trajet, b) {
                     let etape = EtapeCorps::Dechargement;
                     Ordre::TraiterCorps { site: numero, etape, but: None, depuis: self.tick }
                 } else {
@@ -341,11 +341,6 @@ impl<'a> Tournee<'a> {
         self.places = self.places.map(|n| n - 1);
         Some(centre(c.0, c.1))
     }
-}
-
-/// Le trajet vers `but` est fini, arrivé ou non.
-fn fini(t: &Trajet, but: Pos) -> bool {
-    t.pour == Some(but) && (t.echec || t.pas.is_empty())
 }
 
 /// Corps ramassés (`pris`, par numéro) et déchargements finis : (unité, tick de l'étape).

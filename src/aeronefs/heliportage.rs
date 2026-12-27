@@ -1,7 +1,7 @@
 //! Héliportage (G-06, ordre permanent `Transborder` donné à un hélicoptère) : il vide un porte-hélicoptères de ses
 //! formations à pied, par rotations, comme une navette de débarquement mais par les airs.
 //!
-//! Quatre étapes, celles des navettes ([`crate::navettes`]) :
+//! Quatre étapes, celles des navettes ([`crate::navires::navettes`]) :
 //!
 //! 1. **vers le navire** : il se pose sur son pont ([`super::pont`]) ; ceux qu'il ramène passent à bord ;
 //! 2. **chargement** : le temps d'un embarquement et le plein assez haut pour repartir, il prend des **formations

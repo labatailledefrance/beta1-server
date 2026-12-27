@@ -462,6 +462,10 @@ impl Plugin for LogistiquePlugin {
                     .in_set(DepotsPrets)
                     .before(Service),
             )
+            .add_systems(
+                FixedUpdate,
+                plateformes::retirer_larguees.in_set(Phase::Mouvement).after(crate::aeronefs::Vols),
+            )
             .add_systems(FixedUpdate, servir.in_set(Phase::Logistique).in_set(Service))
             .add_systems(
                 FixedUpdate,
