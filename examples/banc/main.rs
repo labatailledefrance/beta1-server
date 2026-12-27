@@ -8,8 +8,11 @@
 //!
 //! **Lande** : toute l'île d'Ouessant s'allume, tous les cent mètres, par vent fort et sec (A-06).
 //!
+//! **Officiel** : la partie officielle, sans l'outre-mer : toute la flotte, l'armée à bord, la base d'Ouessant ; un obus tombe
+//! chaque seconde sur l'île. Ce que coûte une explosion à tout ce qui est loin d'elle ne se voit que là.
+//!
 //! ```text
-//! cargo run --release --example banc -- --tiles PUBLICATION [--scene brest|lande] [--threads N] [--ticks N] [--clients N] [--hash] [--profilage] [--csv]
+//! cargo run --release --example banc -- --tiles PUBLICATION [--scene brest|lande|officiel] [--threads N] [--ticks N] [--clients N] [--hash] [--profilage] [--csv]
 //! ```
 //!
 //! Sans joueurs, le banc enchaîne les ticks : une tâche de fond, qui a dans le jeu une demi-seconde ou plus pour finir, le
@@ -20,6 +23,7 @@
 
 mod combat;
 mod joueurs;
+mod metropole;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -33,8 +37,10 @@ use beta1_common::geo::Pos;
 use beta1_common::meteo::{Grille, Prevision};
 use beta1_common::protocol::{MeteoLocale, TICKS_PER_SECOND};
 use beta1_server::app::{self, Monde, secondes};
+use beta1_server::catalogue::Catalogue;
 use beta1_server::determinisme::{HashParTick, StateHash};
 use beta1_server::enregistrement::rejeu::Bilan;
+use beta1_server::explosions::Tir;
 use beta1_server::incendies::Allumage;
 use beta1_server::meteo::{Horloge, Meteo};
 use beta1_server::releve::mesurer;
@@ -49,13 +55,15 @@ use joueurs::Joueurs;
 
 type Resultat<T> = Result<T, Box<dyn std::error::Error>>;
 
-/// Ce qui se joue : un scénario du mod du banc (examples/banc/mod).
+/// Ce qui se joue : un scénario du mod du banc (examples/banc/mod), ou la partie officielle.
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 enum Scene {
     /// Un combat dans Brest.
     Brest,
     /// Un feu de lande sur toute l'île d'Ouessant.
     Lande,
+    /// La partie officielle, sous les obus.
+    Officiel,
 }
 
 impl Scene {
@@ -63,10 +71,20 @@ impl Scene {
         match self {
             Scene::Brest => "brest",
             Scene::Lande => "lande",
+            Scene::Officiel => "officiel",
+        }
+    }
+
+    fn catalogue(self) -> Resultat<Catalogue> {
+        match self {
+            Scene::Brest | Scene::Lande => combat::catalogue(),
+            Scene::Officiel => metropole::catalogue(),
         }
     }
 }
 
+/// L'obus qui tombe sur Ouessant.
+const OBUS: &str = "obus-155-explosif";
 /// Ticks du début, hors des mesures : tiles qui se chargent, monde qui s'installe.
 const CHAUFFE: u64 = secondes(10);
 
@@ -104,7 +122,7 @@ fn main() -> Resultat<()> {
     let args = Args::parse();
     let _telemetrie = telemetrie::installer(false, args.profilage, args.scene.scenario());
     let publication = Arc::new(Publication::ouvrir(&args.tiles, args.threads)?);
-    let monde = Monde::new(combat::catalogue()?, Some(publication), args.scene.scenario())?;
+    let monde = Monde::new(args.scene.catalogue()?, Some(publication), args.scene.scenario())?;
     let (c, affichage) = (monde.catalogue.octets().to_vec(), monde.catalogue.affichage.octets().to_vec());
     let shared = Arc::new(Shared::new(monde.camera(), monde.depart(), c, affichage));
     let mut a = app::app(monde, args.threads, false);
@@ -119,6 +137,7 @@ fn main() -> Resultat<()> {
         match args.scene {
             Scene::Brest => combat::combattre(&mut a, tick)?,
             Scene::Lande => incendier(&mut a, tick)?,
+            Scene::Officiel => bombarder(&mut a, tick)?,
         }
         if tick == CHAUFFE {
             beta1_server::profilage::bilan(1.0);
@@ -172,6 +191,20 @@ fn incendier(a: &mut App, tick: u64) -> Resultat<()> {
         let points = tiles.flat_map(|(x, y)| (0..100).map(move |k| Pos::new(x, y, cote(k % 10), cote(k / 10))));
         w.write_message_batch(points.map(|pos| Allumage { pos }));
     }
+    Ok(())
+}
+
+/// Ouessant au tick `tick` : un obus par seconde sur la lande du sud-ouest, à trois kilomètres de la base.
+fn bombarder(a: &mut App, tick: u64) -> Resultat<()> {
+    if tick < ORDRES || !tick.is_multiple_of(secondes(1)) {
+        return Ok(());
+    }
+    let w = a.world_mut();
+    let bombe = w.resource::<Catalogue>().id_bombe(OBUS).ok_or("obus inconnu")?;
+    let cote = |k: u64| -90.0 + 20.0 * (k % 10) as f32;
+    let k = tick / secondes(1);
+    let pos = Pos::new(101, 6846, cote(k), cote(k / 10));
+    w.write_message(Tir { pos, bombe, tick: tick + 1, id: tick });
     Ok(())
 }
 

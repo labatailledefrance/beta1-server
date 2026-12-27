@@ -20,8 +20,8 @@ jobs:
       # Catalogue et scénarios valides, ordre des systèmes sans ambiguïté (E-02, F-01), puis
       # même hash d'état à 1 et à 16 threads (A-12), et télémétrie et profilage allumés (H-08 : vers
       # un collecteur absent, ils ne doivent rien changer). Ces mondes n'ont aucune tile : le banc de
-      # référence (examples/banc) refait la comparaison sur un combat dans Brest et sur un feu de lande à Ouessant,
-      # puis se chronomètre. Le début d'une partie, tel qu'un joueur le reçoit, est enregistré pour les essais du
+      # référence (examples/banc) refait la comparaison sur un combat dans Brest, un feu de lande à Ouessant et la
+      # partie officielle sous les obus, puis se chronomètre. Le début d'une partie, tel qu'un joueur le reçoit, est enregistré pour les essais du
       # client (examples/partie).
       determinism: |
         cargo build --release --locked --bins --example banc --example partie
@@ -41,17 +41,24 @@ jobs:
         g=$($banc --scene lande --ticks 1000 --threads 16 --hash)
         echo "Ouessant, 1 thread : $f ; 16 threads : $g"
         test "$f" = "$g"
+        h=$($banc --scene officiel --ticks 1000 --threads 1 --hash)
+        i=$($banc --scene officiel --ticks 1000 --threads 16 --hash)
+        echo "Partie officielle, 1 thread : $h ; 16 threads : $i"
+        test "$h" = "$i"
         mkdir -p mesures
         chiffres=$($banc --threads 4 --csv 2> >(tee banc.txt >&2))
         joueurs=$($banc --threads 4 --ticks 1400 --clients 20 --csv 2> >(tee joueurs.txt >&2))
         lande=$($banc --scene lande --threads 4 --csv 2> >(tee lande.txt >&2))
+        officiel=$($banc --scene officiel --threads 4 --csv 2> >(tee officiel.txt >&2))
         $banc --threads 4 --profilage 2> profil.txt
         $banc --scene lande --threads 4 --profilage 2> profil-lande.txt
+        $banc --scene officiel --threads 4 --profilage 2> profil-officiel.txt
         target/release/examples/partie --sortie mesures/essai-partie 2> >(tee partie.txt >&2)
         processeur=$(sed -n 's/^model name[^:]*: //p' /proc/cpuinfo | sort -u)
         version=$(git log -1 --format=%cs,%h)
         echo "$version,$processeur,$chiffres,$joueurs" > mesures/banc.csv
         echo "$version,$processeur,$lande" > mesures/lande.csv
+        echo "$version,$processeur,$officiel" > mesures/officiel.csv
         {
           echo "### Banc de référence : les dernières versions de main, puis celle-ci"
           echo '```'
@@ -62,12 +69,16 @@ jobs:
           tail -n 2 joueurs.txt
           echo
           tail -n 3 lande.txt
+          echo
+          tail -n 3 officiel.txt
           echo '```'
           echo "Les systèmes les plus coûteux, chronomètre allumé :"
           echo '```'
           tail -n 40 profil.txt
           echo
           tail -n 25 profil-lande.txt
+          echo
+          tail -n 25 profil-officiel.txt
           echo '```'
           echo "Le début d'une partie, pour les essais du client (clé $(cat mesures/essai-partie/cle)) :"
           echo '```'
@@ -126,13 +137,14 @@ jobs:
           tete=date,commit,processeur,ticks,threads,mediane_ms,p99_ms,max_ms,memoire_mo
           echo "$tete,joueurs,ko_s_moyen,ko_s_max" > avant/banc.csv
           echo "$tete" > avant/lande.csv
-          for f in banc.csv lande.csv; do
+          echo "$tete" > avant/officiel.csv
+          for f in banc.csv lande.csv officiel.csv; do
             if grep -qx "$f" <<< "$fichiers"; then
               gh release download banc --pattern "$f" --dir avant --clobber
             fi
             cat "$f" >> "avant/$f"
           done
-          gh release upload banc avant/banc.csv avant/lande.csv --clobber
+          gh release upload banc avant/banc.csv avant/lande.csv avant/officiel.csv --clobber
       # Une release par protocole et par contenu : les essais du client en épinglent une.
       - name: Début de partie
         env:

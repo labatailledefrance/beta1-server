@@ -15,7 +15,7 @@ use super::{Construction, PERIODE, cases_fermees, rouvrir};
 use crate::app::{Phase, Tick};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
-use crate::explosions::{Eclair, Effets, Explosion, perte};
+use crate::explosions::{Eclair, Effets, Explosion, Souffles, perte};
 use crate::incendies::objets::Embrasement;
 use crate::tiles::terrain::case;
 use crate::tiles::{Bloquer, Debloquer, TileActive, TilesActives};
@@ -57,16 +57,15 @@ pub(super) fn inscrire(app: &mut App) {
 fn souffler(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
-    mut eclairs: MessageReader<Eclair>,
+    eclairs: MessageReader<Eclair>,
     mut constructions: Query<&mut Construction>,
 ) {
-    let explosions: Vec<Explosion> = eclairs.read().map(|x| x.0).collect();
-    if explosions.is_empty() {
-        return;
-    }
-    for mut c in constructions.iter_mut().filter(|c| c.batie()) {
+    let seuils = catalogue.constructions().iter().map(|t| 0.5 * t.solidite.seuils[0]);
+    let Some(souffles) = Souffles::du_tick(eclairs, seuils) else { return };
+    for mut c in constructions.iter_mut().filter(|c| c.batie() && souffles.atteignent(c.pos, 0.0)) {
         let Some(t) = catalogue.construction(c.genre) else { continue };
-        let perdu: u32 = explosions.iter().map(|x| u32::from(perte(x.effets_en(c.pos).1, t.solidite.seuils))).sum();
+        let recue = |x| u32::from(perte(Explosion::effets_en(x, c.pos).1, t.solidite.seuils));
+        let perdu: u32 = souffles.explosions.iter().map(recue).sum();
         if perdu > 0 {
             c.vie -= perdu as f32 / f32::from(u8::MAX);
             c.attaquee = tick.0;

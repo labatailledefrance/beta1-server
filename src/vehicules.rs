@@ -46,7 +46,7 @@ use crate::aeronefs::{Debarque, DemandeEmbarquement, Embarque, PORTEE_EMBARQUEME
 use crate::app::{DT, Phase, Tick};
 use crate::catalogue::{Catalogue, IdUnite};
 use crate::etat::Inscrire;
-use crate::explosions::{Eclair, Explosion, perte};
+use crate::explosions::{Eclair, Souffles, perte};
 use crate::incendies::{Incendies, Propagation, objets};
 use crate::logistique::{Demande, Demandeur, Livraison, Service};
 use crate::tiles::terrain::places_a_pied;
@@ -153,27 +153,29 @@ fn noyer(mut lus: MessageReader<Noye>, mut avaries: ResMut<Avaries>, mut vehicul
 
 /// Écart type (log) des seuils de souffle d'un véhicule à l'autre.
 const SIGMA_SOUFFLE: f32 = 0.2;
+/// Aucun n'est plus fragile que cela, en écarts types : `phi_inverse` ne descend pas plus bas.
+const ECARTS_SOUFFLE: f32 = 7.1;
 
 /// Les véhicules dans le souffle des explosions de ce tick (G-05) : chacun perd une part de sa
 /// barre de vie, selon la surpression à sa place contre les seuils de sa catégorie de blindage,
 /// avec un écart propre ; les pertes se cumulent. Détruit, ses passagers descendent.
 pub fn souffler(
     catalogue: Res<Catalogue>,
-    mut eclairs: MessageReader<Eclair>,
+    eclairs: MessageReader<Eclair>,
     mut avaries: ResMut<Avaries>,
     mut vehicules: Query<(&Unite, &Mobile, &mut Passagers)>,
 ) {
-    let explosions: Vec<Explosion> = eclairs.read().map(|x| x.0).collect();
-    if explosions.is_empty() {
-        return;
-    }
-    for (u, m, mut passagers) in &mut vehicules {
+    let du_type = catalogue.unites().iter().filter_map(|t| t.vehicule.as_ref());
+    let seuils = du_type.map(|v| 0.5 * v.souffle[0] * (-ECARTS_SOUFFLE * SIGMA_SOUFFLE).exp());
+    let Some(souffles) = Souffles::du_tick(eclairs, seuils) else { return };
+    for (u, m, mut passagers) in vehicules.iter_mut().filter(|(_, m, _)| souffles.atteignent(m.pos, 0.0)) {
         let Some(v) = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()) else { continue };
         let tirage = uniform(hash3(u64::from(u.numero), 0x6176_6172, 0));
         let z = beta1_common::allumage::phi_inverse(f64::from(tirage)) as f32;
         let seuils = v.souffle.map(|s| s * (SIGMA_SOUFFLE * z).exp());
         let avant = avaries.perte(u.numero);
-        let apres = explosions.iter().fold(avant, |p, x| p.saturating_add(perte(x.effets_en(m.pos).1, seuils)));
+        let explosions = souffles.explosions.iter();
+        let apres = explosions.fold(avant, |p, x| p.saturating_add(perte(x.effets_en(m.pos).1, seuils)));
         if apres > avant {
             avaries.0.insert(u.numero, apres);
             if apres == u8::MAX && !passagers.liste.is_empty() {

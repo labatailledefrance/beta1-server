@@ -35,7 +35,7 @@ use crate::catalogue::Catalogue;
 use crate::descente::{Descente, Occupees};
 use crate::energie::Courant;
 use crate::etat::Inscrire;
-use crate::explosions::{Eclair, Effets, Explosion, perte_apres};
+use crate::explosions::{Eclair, Effets, Souffles, perte_apres};
 use crate::lieux::{Lieux, Tenue};
 use crate::logistique::Stock;
 use crate::quais::{Annonces, Arret, Arrimage, Debarquements, Passages, TousATerre};
@@ -541,22 +541,19 @@ fn rouler(
 /// reçoivent leurs attelages. Un train détruit perd son fret.
 fn souffler(
     (catalogue, reseau): (Res<Catalogue>, Res<Reseau>),
-    mut eclairs: MessageReader<Eclair>,
+    eclairs: MessageReader<Eclair>,
     mut trains: Query<(&Train, &mut Roulage, &mut Avarie, &mut Wagons)>,
 ) {
-    let explosions: Vec<Explosion> = eclairs.read().map(|x| x.0).collect();
-    if explosions.is_empty() {
-        return;
-    }
+    let seuils = catalogue.trains().iter().map(|t| 0.5 * t.seuils[0]);
+    let Some(souffles) = Souffles::du_tick(eclairs, seuils) else { return };
     for (n, mut r, mut avarie, mut wagons) in &mut trains {
         let Some(t) = catalogue.train(n.genre) else { continue };
-        let portee = |x: &Explosion| x.portee(0.5 * t.seuils[0]) + t.longueur();
-        if avarie.0 == u8::MAX || explosions.iter().all(|x| x.pos.distance(r.milieu) > portee(x)) {
+        if avarie.0 == u8::MAX || !souffles.atteignent(r.milieu, t.longueur()) {
             continue;
         }
         let exposees: Vec<Pos> =
             r.attaches(&reseau, t).iter().filter(|a| a.assise != Assise::Tunnel).map(|a| a.pos).collect();
-        let apres = perte_apres(avarie.0, &explosions, &exposees, t.seuils);
+        let apres = perte_apres(avarie.0, &souffles.explosions, &exposees, t.seuils);
         if apres == avarie.0 {
             continue;
         }

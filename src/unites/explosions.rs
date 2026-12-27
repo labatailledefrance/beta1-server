@@ -21,7 +21,7 @@ use beta1_common::rng::{hash3, uniform};
 use super::{ABord, Dedans, Mobile, Unite};
 use crate::aeronefs::{Aeronef, Vol};
 use crate::catalogue::Catalogue;
-use crate::explosions::{Eclair, Explosion, Seuils, seuils_victimes};
+use crate::explosions::{Eclair, Explosion, Seuils, Souffles, seuils_victimes};
 use crate::trains::{Roulage, Train};
 
 /// Blessé légèrement, gravement, tué.
@@ -97,37 +97,35 @@ fn porteurs(catalogue: &Catalogue, unites: &Query<Atteint>, (trains, aeronefs): 
 /// le pire des effets et des explosions.
 pub(super) fn victimes(
     catalogue: Res<Catalogue>,
-    mut eclairs: MessageReader<Eclair>,
+    eclairs: MessageReader<Eclair>,
     unites: Query<Atteint>,
     contenants: Contenants,
     mut deces: MessageWriter<crate::sante::Deces>,
     mut blesses: MessageWriter<crate::sante::Blesse>,
 ) {
-    let explosions: Vec<Explosion> = eclairs.read().map(|x| x.0).collect();
-    if explosions.is_empty() {
-        return;
-    }
     let Some(s) = seuils_victimes(&catalogue) else { return };
-    let mut liste: Vec<_> = unites.iter().filter(|(u, ..)| !catalogue.est_vehicule(u.genre)).collect();
-    liste.sort_unstable_by_key(|(u, ..)| u.numero);
+    let Some(souffles) = Souffles::du_tick(eclairs, [s.souffle_leger]) else { return };
     let porteurs = porteurs(&catalogue, &unites, &contenants);
+    // Où est chacun, une fois pour toutes les explosions ; ceux qu'un navire ou un vol met à l'abri n'y sont pas.
+    let a_pied = unites.iter().filter(|(u, ..)| !catalogue.est_vehicule(u.genre));
+    let places = a_pied.filter_map(|(u, m, dedans, abord)| {
+        let pos = match abord {
+            None => m.map(|m| m.pos),
+            Some(b) => porteurs.get(&b.vehicule).copied(),
+        };
+        Some((u.numero, pos?, dedans.is_some(), abord.is_some()))
+    });
+    let mut liste: Vec<(u32, Pos, bool, bool)> = places.collect();
+    liste.sort_unstable_by_key(|x| x.0);
     let mut touches: BTreeMap<u32, u8> = BTreeMap::new();
-    for x in &explosions {
+    for (x, souffle) in souffles.iter() {
         let eclats = x.charge.eclats.map_or(0.0, |e| e.rayon);
         // Au-delà, ni souffle qui blesse, ni éclats ; une arme nucléaire brûle bien plus loin.
-        let portee = if x.loi.thermique { f32::INFINITY } else { x.portee(s.souffle_leger).max(eclats) };
-        for (u, m, dedans, abord) in &liste {
-            let pos = match abord {
-                None => m.map(|m| m.pos),
-                Some(b) => porteurs.get(&b.vehicule).copied(),
-            };
-            let Some(pos) = pos else { continue };
-            if x.pos.distance(pos) > portee {
-                continue;
-            }
-            let e = effet(x, eclats, &s, u.numero, pos, dedans.is_some(), abord.is_some());
+        let portee = if x.loi.thermique { f32::INFINITY } else { souffle.max(eclats) };
+        for &(numero, pos, dedans, abord) in liste.iter().filter(|(_, pos, ..)| x.pos.distance(*pos) <= portee) {
+            let e = effet(x, eclats, &s, numero, pos, dedans, abord);
             if e > 0 {
-                let k = touches.entry(u.numero).or_default();
+                let k = touches.entry(numero).or_default();
                 *k = (*k).max(e);
             }
         }

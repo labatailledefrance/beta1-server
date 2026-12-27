@@ -30,7 +30,7 @@ use beta1_common::catalogue::{ChargePont, IMMOBILISE};
 
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
-use crate::explosions::{Eclair, perte};
+use crate::explosions::{Eclair, Souffles, perte};
 use crate::tiles::PontsDetruits;
 
 /// Écart au plus entre deux tabliers d'une même traversée, d'axe à axe (m).
@@ -179,23 +179,20 @@ pub fn souffler(
     tick: Res<Tick>,
     catalogue: Res<Catalogue>,
     routes: Res<Routes>,
-    mut eclairs: MessageReader<Eclair>,
+    eclairs: MessageReader<Eclair>,
     mut ponts: ResMut<Ponts>,
     mut coupures: ResMut<Coupures>,
     mut detruits: MessageWriter<PontsDetruits>,
 ) {
-    let explosions: Vec<_> = eclairs.read().map(|x| x.0).collect();
-    let Some(r) = routes.0.as_ref() else { return };
     // La plus faible surpression qui entame un ouvrage : la moitié de son premier seuil.
-    let Some(psi_min) = catalogue.ouvrages().iter().map(|o| 0.5 * o.seuils[0]).min_by(f32::total_cmp) else {
-        return;
-    };
+    let seuils = catalogue.ouvrages().iter().map(|o| 0.5 * o.seuils[0]);
+    let Some((souffles, r)) = Souffles::du_tick(eclairs, seuils).zip(routes.0.as_ref()) else { return };
     let g = r.graphe();
-    for x in explosions {
+    for (x, portee) in souffles.iter() {
         // Par traversée : la plus forte surpression sur ses arêtes, et ses arêtes.
         let mut touchees: BTreeMap<u32, (f32, Vec<u32>)> = BTreeMap::new();
         let mut cle: BTreeMap<u32, u32> = BTreeMap::new();
-        for (e, d) in r.aretes_pres(x.pos, f64::from(x.portee(psi_min))) {
+        for (e, d) in r.aretes_pres(x.pos, f64::from(portee)) {
             if g.structure_of[e as usize].is_none() {
                 continue;
             }

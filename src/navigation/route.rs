@@ -312,25 +312,50 @@ impl<'a> Vue<'a> {
         }
     }
 
-    /// La maille donne sur la pleine mer (ou sur un grand plan d'eau) ; sinon, toutes celles de
-    /// son bassin vont dans `fermes`.
-    fn ouverte(&mut self, m: Maille, fermes: &mut HashSet<Maille>) -> bool {
+    /// La maille donne sur la pleine mer (ou sur un grand plan d'eau) : comme toutes celles de son bassin, que `bassins`
+    /// retient. Une recherche le demande de maille en maille le long d'une côte.
+    fn ouverte(&mut self, m: Maille, bassins: &mut Table<Maille, bool>) -> bool {
+        if let Some(&connue) = bassins.get(&m) {
+            return connue;
+        }
         let (mut vues, mut file) = (HashSet::from([m]), VecDeque::from([m]));
-        while let Some((x, y)) = file.pop_front() {
-            if vues.len() > BASSIN_MAX {
-                return true;
-            }
+        let mut ouverte = false;
+        while let Some((x, y)) = file.pop_front().filter(|_| !ouverte) {
             for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 let v = (x + dx, y + dy);
                 match self.noeud(v) {
-                    Some(Noeud::Large(..)) => return true,
+                    Some(Noeud::Large(..)) => ouverte = true,
                     Some(_) if vues.insert(v) => file.push_back(v),
                     _ => {}
                 }
             }
+            ouverte |= vues.len() > BASSIN_MAX;
         }
-        fermes.extend(vues);
-        false
+        bassins.extend(vues.into_iter().map(|v| (v, ouverte)));
+        ouverte
+    }
+
+    /// Mailles du carré à `r` mailles de `o`, en ordre, hors des tiles où rien ne flotte.
+    fn anneau(&mut self, o: Maille, r: i64) -> Vec<Maille> {
+        let mut anneau = Vec::new();
+        for (dx, dy) in [(1, 0), (0, 1)] {
+            for bord in [-r, r] {
+                let mut d = -r;
+                while d <= r {
+                    let m = (o.0 + d * dx + bord * dy, o.1 + d * dy + bord * dx);
+                    if matches!(self.nature(tile_de(m).0), Nature::Fermee) {
+                        // Droit à la tile suivante.
+                        d += COTE as i64 - (m.0 * dx + m.1 * dy).rem_euclid(COTE as i64);
+                    } else {
+                        anneau.push(m);
+                        d += 1;
+                    }
+                }
+            }
+        }
+        anneau.sort_unstable();
+        anneau.dedup();
+        anneau
     }
 
     /// Maille praticable la plus proche de `p` qui donne sur la pleine mer, hors de `exclues`,
@@ -343,23 +368,17 @@ impl<'a> Vue<'a> {
         exclues: impl Fn([f64; 2]) -> bool,
     ) -> Option<Maille> {
         let o = ((p[0] / MAILLE).floor() as i64, (p[1] / MAILLE).floor() as i64);
-        let mut fermes = HashSet::new();
+        let mut bassins = Table::default();
         let mut meilleure: Option<(f64, Maille)> = None;
         for r in 0..=loin {
             // Un anneau carré de rayon r n'a plus rien de plus proche que r mailles.
             if meilleure.is_some_and(|(d, _)| d <= (r as f64 - 1.0) * MAILLE) {
                 break;
             }
-            let mut anneau: Vec<Maille> = Vec::with_capacity((8 * r).max(1) as usize);
-            for d in -r..=r {
-                anneau.extend([(o.0 + d, o.1 - r), (o.0 + d, o.1 + r), (o.0 - r, o.1 + d), (o.0 + r, o.1 + d)]);
-            }
-            anneau.sort_unstable();
-            anneau.dedup();
-            for m in anneau {
+            for m in self.anneau(o, r) {
                 let c = milieu(m);
                 let d = distance(p, c);
-                if meilleure.is_some_and(|(x, _)| x <= d) || fermes.contains(&m) || exclues(c) {
+                if meilleure.is_some_and(|(x, _)| x <= d) || exclues(c) {
                     continue;
                 }
                 let libre = match self.noeud(m) {
@@ -368,7 +387,7 @@ impl<'a> Vue<'a> {
                     // Un fleuve n'a pas de large : on y mouille dans le chenal.
                     Some(_) => serree || self.fond(m).1 >= PRES || self.carte.fleuve(tile_de(m).0).is_some(),
                 };
-                if libre && self.ouverte(m, &mut fermes) {
+                if libre && self.ouverte(m, &mut bassins) {
                     meilleure = Some((d, m));
                 }
             }
@@ -427,7 +446,7 @@ pub fn chercher(carte: &CarteMarine, g: Gabarit, de: Pos, a: Pos) -> Option<Vec<
     let m_depart = v.accessible(depart, LOIN_DE_LA_MER, true, |_| false)?;
     let m_but = {
         let m = maille_de(a);
-        let praticable = v.noeud(m).is_some() && v.ouverte(m, &mut HashSet::new());
+        let praticable = v.noeud(m).is_some() && v.ouverte(m, &mut Table::default());
         if praticable { m } else { v.accessible(voulu, LOIN_DE_LA_MER, g.engin, |_| false)? }
     };
     let dans_la_maille = maille_de(a) == m_but;
@@ -673,6 +692,49 @@ mod tests {
         assert!(r.last().unwrap().tile.iy < 6800, "{r:?}");
         // D'une zone de projection à l'autre : pas de route.
         assert_eq!(chercher(&c, navire(), a, Pos::new(3000, 2000, 0.0, 0.0)), None);
+    }
+
+    /// La maille trouvée est la plus proche de toutes, quoi qu'il y ait autour : une côte découpée au hasard, des étangs,
+    /// des terres, des places prises.
+    #[test]
+    fn la_maille_accessible_est_la_plus_proche() {
+        let au_hasard = |ix: i32, iy: i32, k: usize| {
+            let (x, y) = (ix * COTE as i32 + (k % COTE) as i32, iy * COTE as i32 + (k / COTE) as i32);
+            let h = beta1_common::rng::hash3((x / 6) as u64, (y / 6) as u64, 7);
+            if h % 5 < 3 { PROFONDE } else { TERRE }
+        };
+        let cotes = (100..104).flat_map(|ix| (6800..6804).map(move |iy| (ix, iy)));
+        let cotes = cotes.map(|(ix, iy)| (t(ix, iy), std::array::from_fn::<u8, N, _>(|k| au_hasard(ix, iy, k))));
+        let terres: Vec<TileId> = (98..104).flat_map(|ix| [t(ix, 6804), t(ix, 6805)]).chain([t(99, 6803)]).collect();
+        let c = CarteMarine::a_la_main(cotes, &terres);
+        let (loin, prise) = (90, metres(Pos::new(101, 6799, 0.0, 400.0)));
+        let exclues = |m: [f64; 2]| distance(prise, m) < 700.0;
+        for k in 0..24i32 {
+            let p = metres(Pos::new(
+                100 + k % 4,
+                6801 + k % 5,
+                (37 * k % 900) as f32 - 450.0,
+                (53 * k % 900) as f32 - 450.0,
+            ));
+            for (g, serree) in [(navire(), false), (navire(), true), (engin(), true)] {
+                let mut v = Vue::new(&c, g);
+                let o = ((p[0] / MAILLE).floor() as i64, (p[1] / MAILLE).floor() as i64);
+                // Toutes, de la plus proche à la plus lointaine ; à égalité, l'anneau le plus petit.
+                let cles = (-loin..=loin).flat_map(|x| (-loin..=loin).map(move |y| (x, y)));
+                let mut toutes: Vec<(f64, i64, Maille)> = cles
+                    .map(|(x, y)| (distance(p, milieu((o.0 + x, o.1 + y))), x.abs().max(y.abs()), (o.0 + x, o.1 + y)))
+                    .filter(|x| x.0 < (loin - 1) as f64 * MAILLE)
+                    .collect();
+                toutes.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+                let convient = |v: &mut Vue, m: Maille| {
+                    let assez = serree || v.fond(m).1 >= PRES || matches!(v.noeud(m), Some(Noeud::Large(..)));
+                    v.noeud(m).is_some() && assez && !exclues(milieu(m)) && v.ouverte(m, &mut Table::default())
+                };
+                let attendue = toutes.into_iter().map(|x| x.2).find(|&m| convient(&mut v, m));
+                assert_eq!(v.accessible(p, loin, serree, exclues), attendue, "{k}, {g:?}, {serree}");
+                assert!(attendue.is_some(), "{k} : la mer est à moins de 3 km");
+            }
+        }
     }
 
     #[test]
