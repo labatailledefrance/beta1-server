@@ -36,7 +36,7 @@ fn metropole() -> Catalogue {
 }
 
 /// La partie, au premier calcul de la vue contrôle ; `None` sans le jeu d'essai.
-fn partie() -> Option<App> {
+pub(crate) fn partie() -> Option<App> {
     let p = commun::publication_de_brest()?;
     assert!(p.contient(LAMPAUL), "le jeu d'essai n'a pas Ouessant");
     let mut a = app::app(Monde::new(metropole(), Some(p), "officiel").unwrap(), 4, false);

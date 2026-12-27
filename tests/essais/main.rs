@@ -58,6 +58,7 @@ mod production;
 mod programme;
 mod quais;
 mod releve;
+mod repos;
 mod reseau;
 mod routes;
 mod sante;
