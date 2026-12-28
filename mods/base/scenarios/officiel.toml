@@ -15172,3 +15172,111 @@ nom = "Cité de Carcassonne"
 batiment = 351172417
 survivants = 250
 stocks = { couvertures = 100.0, eau-potable = 138000.0, medicaments = 100.0, vivres-frais-et-en-vrac = 46000.0 }
+
+[[scenario.poches]]
+zone = "LAMB93"
+x = 703166.0
+y = 7060346.0
+nom = "Citadelle de Lille"
+batiment = 56745792
+survivants = 260
+stocks = { cartouche-5-56x45 = 20000.0, couvertures = 130.0, eau-potable = 143000.0, medicaments = 100.0, vivres-frais-et-en-vrac = 47800.0 }
+
+[[scenario.poches]]
+zone = "LAMB93"
+x = 1023711.0
+y = 6892751.0
+nom = "Citadelle de Bitche"
+batiment = 315157906
+survivants = 200
+stocks = { couvertures = 100.0, eau-potable = 110000.0, medicaments = 80.0, vivres-frais-et-en-vrac = 36800.0 }
+
+[[scenario.poches]]
+zone = "LAMB93"
+x = 1022319.0
+y = 6803214.0
+nom = "Château du Haut-Kœnigsbourg"
+batiment = 333824737
+survivants = 70
+stocks = { eau-potable = 20000.0, vivres-frais-et-en-vrac = 6500.0 }
+
+[[scenario.poches]]
+zone = "LAMB93"
+x = 929559.0
+y = 6685409.0
+nom = "Citadelle de Besançon"
+batiment = 317675358
+survivants = 240
+stocks = { couvertures = 120.0, eau-potable = 132000.0, medicaments = 100.0, vivres-frais-et-en-vrac = 44200.0 }
+
+[[scenario.poches]]
+zone = "LAMB93"
+x = 918643.0
+y = 6477682.0
+nom = "Monastère de la Grande Chartreuse"
+batiment = 302487486
+survivants = 60
+stocks = { couvertures = 30.0, eau-potable = 33000.0, medicaments = 30.0, vivres-frais-et-en-vrac = 11000.0 }
+
+[[scenario.poches]]
+zone = "LAMB93"
+x = 1027332.0
+y = 6275740.0
+nom = "Abbaye de Lérins"
+batiment = 327508257
+survivants = 60
+stocks = { couvertures = 30.0, eau-potable = 33000.0, medicaments = 30.0, vivres-frais-et-en-vrac = 11000.0 }
+
+[[scenario.poches]]
+zone = "LAMB93"
+x = 1215777.0
+y = 6051836.0
+nom = "Citadelle de Bonifacio"
+batiment = 332450806
+survivants = 280
+stocks = { couvertures = 140.0, eau-potable = 154000.0, medicaments = 110.0, vivres-frais-et-en-vrac = 51500.0 }
+
+[[scenario.poches]]
+zone = "LAMB93"
+x = 727121.0
+y = 6604202.0
+nom = "Centre pénitentiaire de Moulins-Yzeure"
+batiment = 105775850
+survivants = 220
+stocks = { couvertures = 110.0, eau-potable = 62000.0, medicaments = 90.0, vivres-frais-et-en-vrac = 20500.0 }
+
+[[scenario.poches]]
+zone = "LAMB93"
+x = 364123.0
+y = 6576485.0
+nom = "Citadelle de Saint-Martin-de-Ré"
+batiment = 292645295
+survivants = 230
+stocks = { couvertures = 120.0, eau-potable = 64000.0, medicaments = 90.0, vivres-frais-et-en-vrac = 21400.0 }
+
+[[scenario.poches]]
+zone = "LAMB93"
+x = 627445.0
+y = 6157128.0
+nom = "Citadelle de Mont-Louis"
+batiment = 340984692
+survivants = 180
+stocks = { couvertures = 90.0, eau-potable = 99000.0, medicaments = 70.0, vivres-frais-et-en-vrac = 33100.0 }
+
+[[scenario.poches]]
+zone = "LAMB93"
+x = 235903.0
+y = 6712396.0
+nom = "Citadelle du Palais"
+batiment = 291964059
+survivants = 90
+stocks = { couvertures = 40.0, eau-potable = 25000.0, medicaments = 40.0, vivres-frais-et-en-vrac = 8400.0 }
+
+[[scenario.poches]]
+zone = "LAMB93"
+x = 658540.0
+y = 6860438.0
+nom = "Château de Vincennes"
+batiment = 241617746
+survivants = 250
+stocks = { eau-potable = 31000.0, vivres-frais-et-en-vrac = 10600.0 }
