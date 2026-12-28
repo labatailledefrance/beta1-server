@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Centre interarmées des réseaux d'infrastructure et des systèmes d'information : sans trait de régiment.
+[regiment]
+commandement = "dirisi"

@@ -12,10 +12,10 @@ use beta1_common::protocol::PhaseVol;
 
 use super::avion::{Avion, sans_ralentir};
 use super::axe::{ALIGNE, ATTEINT, VISEE};
+use super::inertie::{Elan, PALIER, vers_la_hauteur};
 use super::plafond;
 use super::pont::{Appontage, Pont, Spots, SurPont};
 use super::{Aeronef, Emport, OrdreVol, RESERVE, Vol};
-use crate::app::DT;
 use crate::catalogue::{Catalogue, TypeAeronef, VoilureFixe};
 use crate::meteo::Ciel;
 
@@ -145,7 +145,8 @@ impl Etat {
             return true;
         }
         let (cible, vitesse, hauteur) = if av.finale_pont {
-            let k = (d_centre / APPROCHE).clamp(0.0, 1.0);
+            // La hauteur de la pente là où il sera le temps de la prendre.
+            let k = ((d_centre - av.vitesse * PALIER) / APPROCHE).clamp(0.0, 1.0);
             let cible = p.centre.offset([axe[0] * VISEE, axe[1] * VISEE]);
             (cible, f.vitesse_min, p.hauteur + (HAUTEUR_APPROCHE - p.hauteur) * k)
         } else if d_porte < 3.0 * t.vitesse / f.virage.max(1e-3) && !aligne {
@@ -155,7 +156,7 @@ impl Etat {
             (porte, t.vitesse, HAUTEUR_APPROCHE.max(v.hauteur.min(t.hauteur_croisiere)))
         };
         v.vitesse = sans_ralentir(v.pos, cible, vitesse);
-        v.vz = ((hauteur - v.hauteur) / DT).clamp(-t.vitesse_verticale, t.vitesse_verticale);
+        v.vz = vers_la_hauteur(t, v, hauteur);
         v.phase = if v.hauteur > hauteur + 1.0 { PhaseVol::Descente } else { PhaseVol::Croisiere };
         false
     }
@@ -167,7 +168,7 @@ impl Etat {
         v.phase = PhaseVol::Pose;
         v.pos = p.spots.get(usize::from(place.spot)).copied().unwrap_or(p.centre);
         (v.hauteur, v.cap) = (p.hauteur, p.cap);
-        (v.vitesse, v.vz) = ([0.0; 2], 0.0);
+        (v.vitesse, v.vz, v.elan) = ([0.0; 2], 0.0, Elan::default());
         (self.avion.vitesse, self.avion.finale_pont) = (0.0, false);
         (self.avion.frappe, self.avion.attente) = (None, None);
         self.ordre = OrdreVol::Tenir;

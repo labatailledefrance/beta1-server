@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Unité d'instruction et d'intervention de la sécurité civile : sans trait de régiment.
+[regiment]
+commandement = "services"

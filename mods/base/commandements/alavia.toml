@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Aviation navale (ALAVIA), organigramme du site.
+[commandement]
+parent = "marine"
+rang = 4

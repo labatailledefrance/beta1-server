@@ -574,6 +574,27 @@ fn un_drone_male_en_vol_reconnait_les_tiles_autour_de_lui() {
     assert!(avion(&mut a, numero).0.en_l_air());
 }
 
+/// Deux avions du même ordre se rejoignent en l'air, tiennent leur distance en virage, puis se posent chacun à son tour.
+#[test]
+fn volent_en_formation() {
+    let mut a = monde(1);
+    let n: Vec<u32> = avions(&mut a).iter().map(|x| x.0).collect();
+    let au_nord = |ix: i32, iy: i32| Pos { tile: TileId { ix, iy }, local: [0.0; 2] };
+    let points = [(148, 6890), (180, 6890), (180, 6940), (148, 6940), (148, 6900)].map(|(ix, iy)| au_nord(ix, iy));
+    ordonner(&mut a, n.clone(), Consigne::Parcourir(Parcours { points: points.to_vec(), boucle: false }));
+    let ecart = |a: &mut App| avion(a, n[0]).0.pos.distance(avion(a, n[1]).0.pos);
+    jusqu_a(&mut a, 14_000, |a| avions(a).iter().all(|x| x.1.en_l_air()) && ecart(a) < 100.0);
+    // Le même point à passer, quel que soit celui des deux qui en est le plus près, et jamais l'un sur l'autre.
+    for _ in 0..200 {
+        app::avancer_de(&mut a, 20);
+        let v = avions(&mut a);
+        assert_eq!(v[0].3, v[1].3);
+        let d = ecart(&mut a);
+        assert!((20.0..150.0).contains(&d), "à {d} m l'un de l'autre");
+        assert!((v[0].1.cap - v[1].1.cap).cos() > 0.9, "du même côté");
+    }
+}
+
 /// Il survole ses points, puis se pose sur la piste du dernier ; sans piste au bout, il y tourne, puis rentre à sa réserve.
 #[test]
 fn passe_par_ses_points_puis_se_pose_ou_rentre() {
@@ -588,9 +609,9 @@ fn passe_par_ses_points_puis_se_pose_ou_rentre() {
     app::avancer_de(&mut a, 2);
     assert!(avions(&mut a).iter().all(|x| x.3 == OrdreVol::Passer { but: loin, boucle: false }));
     jusqu_a(&mut a, 12_000, |a| avion(a, n[0]).2 == OrdreVol::Poser { but: piste });
-    // Il passe le point à moins d'un rayon de virage.
+    // Il passe le point à moins d'un rayon de virage, large : il mène l'autre.
     let d = avion(&mut a, n[0]).0.pos.distance(loin);
-    assert!(d < 2_100.0, "{d} m");
+    assert!(d < 2_700.0, "{d} m");
     jusqu_a(&mut a, 30_000, |a| avion(a, n[0]).1.emplacement == Some(e));
     // Le second n'a pas de piste au bout : il y va quand même, et y tourne.
     let (v, _, o) = avion(&mut a, n[1]);

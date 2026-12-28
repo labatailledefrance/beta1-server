@@ -790,9 +790,9 @@ fn deployer(
             restants.push((numero, g));
             continue;
         };
-        // Des véhicules : à leur écart les uns des autres.
-        let ecart = g.membres.iter().map(|&m| ecart(&catalogue, m)).fold(0.0f32, f32::max);
-        let places = crate::tiles::terrain::places_espacees(&tile.terrain, g.position, g.membres.len(), ecart, g.cap);
+        // Les hommes serrés, les véhicules à leur écart.
+        let ecarts: Vec<f32> = g.membres.iter().map(|&m| ecart(&catalogue, m)).collect();
+        let places = crate::tiles::terrain::places_du_groupe(&tile.terrain, g.position, &ecarts, g.cap);
         // Le cap du scénario, en radians depuis l'est (celui du protocole et de l'emprise).
         let cap = cap_radians(g.cap);
         for (rang, (&genre, pos)) in g.membres.iter().zip(places).enumerate() {

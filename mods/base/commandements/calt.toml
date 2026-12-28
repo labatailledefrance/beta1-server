@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Commandement de l'appui et de la logistique de théâtre (CALT), organigramme du site.
+[commandement]
+parent = "cfot"
+rang = 3

@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Ferries des premiers colons : sans trait de régiment.
+[regiment]
+commandement = "ftm"

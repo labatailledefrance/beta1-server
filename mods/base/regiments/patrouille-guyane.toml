@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Patrouilleurs de Guyane : sans trait de régiment.
+[regiment]
+commandement = "fan"

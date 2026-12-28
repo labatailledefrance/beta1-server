@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Armée de Terre (AdT), organigramme du site.
+[commandement]
+parent = "ema"
+rang = 1

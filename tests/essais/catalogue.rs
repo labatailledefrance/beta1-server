@@ -1103,6 +1103,7 @@ fn types_de_lieux() {
         ("ports", "Terminal Transmanche de Caen-Ouistreham", Some("port-a-maree")),
         ("ports", "Port de Commerce de Kergroise", Some("grand-port")),
         ("raffineries", "Raffinerie de Donges", Some("raffinage")),
+        ("raffineries", "Raffinerie des Antilles", Some("raffinage-d-outre-mer")),
         ("raffineries", "Dépôt pétrolier de Brest", Some("raffinerie")),
         ("armement", "Eurenco Sorgues", Some("usine-explosifs")),
         ("armement", "Naval Group Cherbourg", Some("chantier-naval")),

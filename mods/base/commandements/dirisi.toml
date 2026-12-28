@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Direction interarmées des réseaux d'infrastructure et des systèmes d'information (DIRISI), organigramme du site.
+[commandement]
+parent = "services"
+rang = 4

@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# C-130 des forces spéciales : sans trait de régiment.
+[regiment]
+commandement = "transport"

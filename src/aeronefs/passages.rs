@@ -3,23 +3,29 @@
 //!
 //! Chacun suit ses points à lui sans attendre les autres, contrairement aux troupes au sol, dont le chef attend les
 //! derniers ([`crate::commandement::parcours`]) : en vol, attendre coûte du carburant. En boucle, les aéronefs d'un même
-//! ordre partent de points différents, pour ne pas voler l'un sur l'autre.
+//! ordre partent de points différents, pour ne pas voler l'un sur l'autre ; une patrouille part du même, et ceux qui volent
+//! en formation ([`super::escadrille`]) passent un point avec celui qui les mène.
 //!
 //! Sans rien pour l'accueillir au dernier point, il y va quand même et y tourne, jusqu'à sa réserve.
 //!
 //! Le parcours ne tient que tant que l'aéronef a l'ordre qui en découle : un autre ordre, un repli ou un retour à la base
 //! le lui fait quitter, sans que ceux qui les donnent aient à le savoir.
 
+use std::collections::BTreeMap;
+
 use bevy::prelude::*;
 
+use beta1_common::geo::Pos;
 use beta1_common::protocol::Parcours;
 
+use super::escadrille::Escadrilles;
 use super::{Aeronef, OrdreVol, SUR_LE_CIRCUIT, Vol};
 use crate::catalogue::{Catalogue, TypeAeronef};
 use crate::commandement::parcours::Etapes;
 
 /// Un avion a passé un point à cette part de son rayon de virage : plus près, il pourrait tourner autour sans l'atteindre.
-const MARGE_VIRAGE: f32 = 1.1;
+/// Celui qui mène une formation vire plus large.
+const MARGE_VIRAGE: f32 = 1.4;
 
 /// Parcours que suit un aéronef ; rien la plupart du temps.
 #[derive(Component, Debug, Clone, PartialEq, Default)]
@@ -51,9 +57,11 @@ fn portee(t: &TypeAeronef) -> f32 {
 
 /// Envoie au point suivant ceux qui ont passé le leur (phase Decision, avant les décisions de vol).
 pub(super) fn enchainer(
-    catalogue: Res<Catalogue>,
+    (catalogue, escadrilles): (Res<Catalogue>, Res<Escadrilles>),
     mut aeronefs: Query<(&Aeronef, &Vol, &mut OrdreVol, &mut Passages)>,
 ) {
+    let chefs: BTreeMap<u32, Pos> =
+        aeronefs.iter().filter(|x| escadrilles.mene(x.0.numero)).map(|(a, v, ..)| (a.numero, v.pos)).collect();
     for (a, vol, mut en_cours, mut passages) in &mut aeronefs {
         let Some(etapes) = &passages.0 else { continue };
         let au_dernier = !etapes.continue_apres();
@@ -69,7 +77,8 @@ pub(super) fn enchainer(
             continue;
         }
         let (Some(t), Some(but)) = (catalogue.aeronef(a.genre), etapes.but()) else { continue };
-        if au_dernier || !vol.en_l_air() || vol.pos.distance(but) > portee(t) {
+        let pos = escadrilles.chef(a.numero).and_then(|c| chefs.get(&c)).copied().unwrap_or(vol.pos);
+        if au_dernier || !vol.en_l_air() || pos.distance(but) > portee(t) {
             continue;
         }
         let mut suivantes = etapes.clone();
@@ -81,7 +90,7 @@ pub(super) fn enchainer(
 
 #[cfg(test)]
 mod tests {
-    use beta1_common::geo::{Pos, TileId};
+    use beta1_common::geo::TileId;
 
     use super::*;
 

@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# 19e brigade d'artillerie (19e BART), organigramme du site.
+[commandement]
+parent = "capr"
+rang = 1

@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Brigade d'appui numérique et cyber (BANC), organigramme du site.
+[commandement]
+parent = "catnc"
+rang = 0

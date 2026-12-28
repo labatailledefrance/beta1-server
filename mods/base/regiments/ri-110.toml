@@ -2,3 +2,4 @@
 # 110e RI, 1re brigade de garnison (organigramme du site) : sans trait de régiment.
 # Dissous en 2014, recréé pour la brigade de garnison (hypothèse du scénario).
 [regiment]
+commandement = "bg-1"

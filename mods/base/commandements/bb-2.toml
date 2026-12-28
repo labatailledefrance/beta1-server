@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# 2e brigade blindée (2e BB), organigramme du site.
+[commandement]
+parent = "dr-1"
+rang = 0

@@ -10,7 +10,6 @@ noms = [
   "raffinerie de lavéra",
   "raffinerie de normandie",
   "raffinerie de port-jérôme",
-  "raffinerie des antilles",
 ]
 rayon = 1000.0
 garnison = 10

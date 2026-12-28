@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Soignants de l'hôpital de la FOB : sans trait de régiment.
+[regiment]
+commandement = "ssa"

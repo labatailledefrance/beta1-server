@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Vedettes de surveillance côtière : sans trait de régiment.
+[regiment]
+commandement = "gendarmerie"

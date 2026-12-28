@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Gendarmerie nationale (GN), organigramme du site.
+[commandement]
+parent = "ema"
+rang = 4

@@ -16,7 +16,7 @@ use super::objets::Objet;
 use super::{
     ConstructionInitiale, DepotInitial, Erreurs, IdBombe, IdConstruction, IdRessource, IdZombie, Lu, Scenario,
     SnleInitial, StocksLieux, TypeAeronef, TypeBombe, TypeConstruction, TypeNavire, TypeRessource, TypeZombie, a_bord,
-    aeronefs, compiler_scenario, flotte, id_regiment, id_ressource, objets, position, surcharges,
+    aeronefs, compiler_scenario, flotte, id_regiment, id_ressource, objets, ouverture, position, surcharges,
 };
 
 /// Tout ce à quoi un scénario renvoie, déjà compilé et trié par identifiant.
@@ -35,7 +35,7 @@ pub(super) struct Compiles<'a> {
 }
 
 /// Ce qu'un scénario peut nommer, et son fichier.
-type Contexte<'a> = (&'a Compiles<'a>, &'a Path);
+pub(super) type Contexte<'a> = (&'a Compiles<'a>, &'a Path);
 
 /// Les scénarios, par identifiant croissant.
 pub(super) fn compiler(
@@ -62,6 +62,7 @@ pub(super) fn compiler(
         let aeronefs = aeronefs::poser(s, types, (&navires, &noms), &lu.chemin, erreurs);
         let mut sc = compiler_scenario(id, s, IdZombie(z as u16), groupes);
         (sc.formations, sc.aeronefs, sc.navires) = (formations, aeronefs, navires);
+        (sc.ordres, sc.regiments_constitues) = ouverture::compiler(s, (c, &lu.chemin), erreurs);
         completer(&mut sc, s, (c, &lu.chemin), erreurs);
         scenarios.push(sc);
     }
@@ -139,10 +140,16 @@ impl ABord<'_> {
                 rayon_degage: f.rayon_degage as f32,
                 regiment,
                 navire,
+                places: f.places.iter().map(|p| place(f, p)).collect(),
             });
         }
         posees
     }
+}
+
+/// Position et cap d'un groupe de `f`, que le scénario place lui-même.
+fn place(f: &objets::FormationPosee, p: &objets::PlaceGroupe) -> (Pos, u8) {
+    (position(f.zone, f.x + p.x, f.y + p.y), cap_scenario(p.cap))
 }
 
 /// Remplit ces listes de `sc` d'après le fichier `s`.

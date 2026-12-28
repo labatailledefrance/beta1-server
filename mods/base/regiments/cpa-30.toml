@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Commando parachutiste de l'air, sauvetage au combat : sans trait de régiment.
+[regiment]
+commandement = "fusiliers-air"

@@ -16,10 +16,11 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, PhaseVol};
 
 use super::heliportage::Heliportage;
+use super::inertie::{gagner, vers_la_hauteur};
 use super::soute::Soute;
 use super::zones::ECART_POSER;
-use super::{ARRIVEE, Aeronef, Debarque, OrdreVol, PORTEE_EMBARQUEMENT, Vol, vers};
-use crate::app::{DT, Tick, ticks_de};
+use super::{ARRIVEE, Aeronef, Debarque, OrdreVol, PORTEE_EMBARQUEMENT, Vol};
+use crate::app::{Tick, ticks_de};
 use crate::catalogue::{Catalogue, TypeAeronef};
 use crate::quais::MiseATerre;
 use crate::tiles::greve::Greve;
@@ -30,7 +31,9 @@ use crate::unites::{Mobile, OrdreJoueur, Unite};
 /// Écart entre deux personnes au pied de la corde (m).
 const ECART: f32 = 1.5;
 /// Distance (m) où il attend que la place se libère.
-const ATTENTE: f32 = 60.0;
+const ATTENTE: f32 = 50.0;
+/// Vitesse où il corrige sa position en vol stationnaire (m/s).
+const MAINTIEN: f32 = 1.0;
 /// Places à pied cherchées au pied de la corde.
 const PLACES: usize = 64;
 
@@ -130,9 +133,13 @@ pub(super) fn aller(
         }
     }
     let pris = en_station.iter().any(|p| p.distance(*but) < ECART_POSER);
-    if v.pos.distance(*but) > if pris { ATTENTE } else { ARRIVEE } {
-        v.vitesse = vers(v.pos, *but, allure);
-    } else if !pris && terrain.is_some() {
+    // Où il s'arrête : au-dessus du point, ou à l'écart de celui qui y est.
+    let ecart = but.vector_to(v.pos);
+    let d = ecart[0].hypot(ecart[1]);
+    let arret = if pris && d > 1.0 { but.offset(ecart.map(|x| x / d * ATTENTE)) } else { *but };
+    if pris || d > ARRIVEE {
+        v.vitesse = gagner(v.pos, arret, allure);
+    } else if terrain.is_some() {
         prendre_place(t, v);
         en_station.push(v.pos);
     }
@@ -153,9 +160,12 @@ pub(super) fn stationner(t: &TypeAeronef, v: &mut Vol, o: &OrdreVol, suspendu: b
         v.vz = t.vitesse_verticale;
         return;
     };
-    let ecart = hauteur.min(t.hauteur_croisiere) - v.hauteur;
+    if let OrdreVol::Treuiller { but, .. } | OrdreVol::Poser { but } = *o {
+        v.vitesse = gagner(v.pos, but, MAINTIEN);
+    }
+    let hauteur = hauteur.min(t.hauteur_croisiere);
     // Au dixième de mètre près : la hauteur se cumule en f32.
-    v.vz = if ecart.abs() < 0.1 { 0.0 } else { (ecart / DT).clamp(-t.vitesse_verticale, t.vitesse_verticale) };
+    v.vz = if (hauteur - v.hauteur).abs() < 0.1 { 0.0 } else { vers_la_hauteur(t, v, hauteur) };
 }
 
 /// Hauteur (m) du bâtiment au-dessus duquel il treuille ; 0 : aucun, ou sa tile n'est pas active.

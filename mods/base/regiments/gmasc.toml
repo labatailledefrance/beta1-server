@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Bombardiers d'eau : sans trait de régiment.
+[regiment]
+commandement = "services"

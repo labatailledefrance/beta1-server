@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Brigade du génie (BGEN), organigramme du site.
+[commandement]
+parent = "calt"
+rang = 1

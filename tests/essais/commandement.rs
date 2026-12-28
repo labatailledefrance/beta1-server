@@ -49,6 +49,7 @@ fn depart(modele: &str) -> Monde {
         rayon_degage: 200.0,
         regiment: None,
         navire: None,
+        places: vec![],
     }];
     Monde { catalogue: c, publication: Some(p), scenario: Some(s), saison: Default::default(), reprise: None }
 }

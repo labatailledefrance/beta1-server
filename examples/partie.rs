@@ -9,7 +9,7 @@
 //! Un fichier par scène, `<scène>.partie` : le fingerprint du protocole (32 octets), puis chaque message du serveur,
 //! précédé de sa longueur (u32, petit-boutiste). `cle` nomme ce protocole et ce contenu : une partie d'une autre clé est à
 //! refaire. La publication est celle de l'essai de beta1-datachain (`essai-brest.tar.zst`) ; l'outre-mer, dont elle n'a pas
-//! les tiles, est retiré des scénarios.
+//! les tiles, est retiré du scénario.
 
 #[path = "banc/combat.rs"]
 mod combat;
@@ -30,7 +30,7 @@ use tungstenite::{Message, WebSocket};
 use beta1_common::geo::Pos;
 use beta1_common::messages::{self, SERVEUR};
 use beta1_common::protocol::{ClientMessage, FINGERPRINT, MAX_SUIVIES, RAYON_MAX};
-use beta1_server::aeronefs::Aeronef;
+use beta1_server::aeronefs::{Aeronef, Vol};
 use beta1_server::app::{self, Monde, Tick, secondes};
 use beta1_server::meteo::Horloge;
 use beta1_server::navires::{Nage, Navire};
@@ -46,6 +46,8 @@ type Resultat<T> = Result<T, Box<dyn std::error::Error>>;
 enum Regard {
     /// La caméra de départ.
     Depart,
+    /// La base : les abords de l'aérodrome, où se tient presque chaque type d'unité.
+    Base,
     /// La flotte au mouillage.
     Flotte,
     /// Le combat du banc, d'un point à l'autre.
@@ -56,11 +58,13 @@ enum Regard {
 const SCENES: [(&str, &str, Regard); 4] = [
     ("officiel", "officiel", Regard::Depart),
     ("flotte", "officiel", Regard::Flotte),
-    ("vitrine", "vitrine", Regard::Depart),
+    ("base", "officiel", Regard::Base),
     ("combat", "brest", Regard::Combat),
 ];
 /// Distance (m) à laquelle deux navires sont de la même flotte : au-delà, le joueur n'en a plus le détail.
 const FLOTTE: f32 = 5000.0;
+/// Distance (m) à laquelle deux aéronefs sont du même aérodrome.
+const AERODROME: f32 = RAYON_MAX;
 /// Le monde s'installe avant que le joueur n'arrive : tiles, constructions, vue contrôle.
 const INSTALLATION: u64 = secondes(12);
 /// Ce qu'il regarde ensuite, avant d'en demander le détail.
@@ -129,7 +133,11 @@ fn enregistrer(monde: Monde, threads: usize, regard: Regard) -> Resultat<Partie>
         }
         return Ok(j);
     }
-    let centre = if regard == Regard::Flotte { au_mouillage(&mut a).ok_or("aucun navire")? } else { camera };
+    let centre = match regard {
+        Regard::Flotte => au_milieu(&positions::<Nage>(&mut a, |n| n.pos), FLOTTE).ok_or("aucun navire")?,
+        Regard::Base => au_milieu(&positions::<Vol>(&mut a, |v| v.pos), AERODROME).ok_or("aucun aéronef")?,
+        Regard::Depart | Regard::Combat => camera,
+    };
     j.envoyer(&ClientMessage::vue(centre, RAYON_MAX))?;
     j.envoyer(&ClientMessage::VoirTransports { oui: true })?;
     j.jouer(&mut a, DEBUT, regard)?;
@@ -145,12 +153,16 @@ fn enregistrer(monde: Monde, threads: usize, regard: Regard) -> Resultat<Partie>
     Ok(j)
 }
 
-/// Le navire qui en a le plus d'autres autour de lui.
-fn au_mouillage(a: &mut App) -> Option<Pos> {
+/// Où est chaque entité qui a un `C`.
+fn positions<C: Component>(a: &mut App, pos: impl Fn(&C) -> Pos) -> Vec<Pos> {
     let w = a.world_mut();
-    let navires: Vec<Pos> = w.query::<&Nage>().iter(w).map(|n| n.pos).collect();
-    let voisins = |p: &Pos| navires.iter().filter(|q| q.distance(*p) < FLOTTE).count();
-    navires.iter().copied().max_by_key(voisins)
+    w.query::<&C>().iter(w).map(pos).collect()
+}
+
+/// Celle de `positions` qui en a le plus d'autres à moins de `rayon` mètres.
+fn au_milieu(positions: &[Pos], rayon: f32) -> Option<Pos> {
+    let voisins = |p: &Pos| positions.iter().filter(|q| q.distance(*p) < rayon).count();
+    positions.iter().copied().max_by_key(voisins)
 }
 
 /// Fait passer `ticks` ticks, les ordres du combat donnés à leur heure ; une erreur si le serveur s'arrête (scénario refusé).

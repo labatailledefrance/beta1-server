@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Forces armées dans la zone sud de l'océan Indien (FAZSOI), organigramme du site.
+[commandement]
+parent = "souverainete"
+rang = 2

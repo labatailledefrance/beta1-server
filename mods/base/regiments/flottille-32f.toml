@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Guépard Marine : sans trait de régiment.
+[regiment]
+commandement = "alavia"

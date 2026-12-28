@@ -1,5 +1,5 @@
 //! La partie officielle là où elle commence (G-06), sur ses vraies tiles : la base d'Ouessant, la flotte au mouillage en mer
-//! d'Iroise, la batterie de Roscanvel. Rien n'est posé dans l'eau, dans un mur ni à sec, et rien ne se plaint.
+//! d'Iroise. Rien n'est posé dans l'eau, dans un mur ni à sec, et rien ne se plaint.
 
 use bevy::prelude::*;
 

@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# 1re division de reconquête (1re DR), organigramme du site.
+[commandement]
+parent = "corps-reconquete"
+rang = 1

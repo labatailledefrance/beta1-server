@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Groupement de plongeurs démineurs de l'Atlantique : sans trait de régiment.
+[regiment]
+commandement = "fgm"

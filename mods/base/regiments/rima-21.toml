@@ -1,3 +1,4 @@
 #:schema ../../../schema/objet.schema.json
 # 21e RIMa, 6e brigade légère blindée (organigramme du site) : sans trait de régiment.
 [regiment]
+commandement = "blb-6"

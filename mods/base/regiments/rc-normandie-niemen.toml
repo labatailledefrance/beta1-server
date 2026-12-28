@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Rafale C : sans trait de régiment.
+[regiment]
+commandement = "chasse"

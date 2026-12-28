@@ -20,7 +20,7 @@ use beta1_common::meteo::Prevision;
 use super::format::{Bloc, Entree, Lecteur};
 use super::{DEPART, FICHIER};
 use crate::app::{self, Phase, Tick};
-use crate::commandement::{Decomposition, OrdreRecu};
+use crate::commandement::{Decomposition, OrdreRecu, OrdresDuDepart};
 use crate::determinisme::{Hachage, StateHash, hacher};
 use crate::dissuasion::{Connectes, RequeteRecue, RequetesLues};
 use crate::meteo::{self, Horloge};
@@ -123,6 +123,7 @@ pub fn brancher(app: &mut App, partie: Partie) -> Result<(), String> {
             rejouer
                 .in_set(Phase::Entrees)
                 .in_set(ReceptionOrdres)
+                .after(OrdresDuDepart)
                 .before(Decomposition)
                 .before(RequetesLues)
                 .before(meteo::Ingestion),

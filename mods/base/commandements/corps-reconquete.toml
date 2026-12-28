@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Corps de reconquête (CdR), organigramme du site.
+[commandement]
+parent = "cfot"
+rang = 0

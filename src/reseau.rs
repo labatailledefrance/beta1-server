@@ -1124,6 +1124,7 @@ impl Plugin for ReseauPlugin {
                 recevoir_ordres
                     .in_set(Phase::Entrees)
                     .in_set(ReceptionOrdres)
+                    .after(crate::commandement::OrdresDuDepart)
                     .before(crate::commandement::Decomposition),
             )
             .add_systems(FixedUpdate, recevoir_requetes.in_set(Phase::Entrees).before(crate::dissuasion::RequetesLues))

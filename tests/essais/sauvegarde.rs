@@ -94,7 +94,7 @@ fn instantanes_ecrits_relus_et_tries() {
     assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("tiles"));
     let autre = sauvegarde::Entete { serveur: "0.0.0".into(), ..attendu.clone() };
     assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("serveur"));
-    let autre = sauvegarde::Entete { scenario: "roscanvel".into(), ..attendu.clone() };
+    let autre = sauvegarde::Entete { scenario: "essai".into(), ..attendu.clone() };
     assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("scénario"));
     assert!(e.reprendre_au_banc(&autre).is_err(), "un autre scénario ne se mesure pas non plus");
     let autre = sauvegarde::Entete { saison: "2".into(), ..attendu.clone() };

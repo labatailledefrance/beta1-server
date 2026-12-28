@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Porte-avions Charles de Gaulle et son escorte : sans trait de régiment.
+[regiment]
+commandement = "fan"

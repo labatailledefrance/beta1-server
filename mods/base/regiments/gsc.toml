@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Groupement de soutien du commissariat : vivres, eau, hébergement : sans trait de régiment.
+[regiment]
+commandement = "sca"

@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# 1re brigade de garnison (1re BG), organigramme du site.
+[commandement]
+parent = "corps-reconquete"
+rang = 2

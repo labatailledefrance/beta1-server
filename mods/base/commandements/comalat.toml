@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Commandement de l'aviation légère de l'armée de Terre (COMALAT), organigramme du site.
+[commandement]
+parent = "terre"
+rang = 3

@@ -13,8 +13,10 @@
 //!   arrivé, puis le plus petit numéro ([`controler`]) ;
 //! - **décollage** : au seuil de la piste de son emplacement, **face au vent** réel
 //!   (A-11), il roule en accélérant jusqu'à sa vitesse de décollage ;
-//! - **en vol**, il vise un point et tourne vers lui à son taux de virage, à
-//!   vitesse constante ; `Tenir` : il tourne en rond (attente) là où il est ;
+//! - **en vol**, il vise un point et tourne vers lui à son taux de virage, qu'il
+//!   prend en s'inclinant ([`super::inertie`]), à vitesse constante ; `Tenir` : il
+//!   tourne en rond (attente) là où il est ; ceux d'un même ordre volent en
+//!   formation ([`super::escadrille`]) ;
 //! - **axe de frappe** (D-02) : il rejoint un point d'entrée en amont de l'axe,
 //!   le suit, et largue chaque bombe quand son point visé est à portée de largage ;
 //!   la bombe, guidée, vole seule jusqu'au point ([`crate::frappes`]). Toutes
@@ -27,7 +29,7 @@
 //! - **se poser** : l'ordre désigne la piste assez longue la plus proche du point ; il
 //!   n'est accepté que si elle a un emplacement libre, sans le réserver. Approche face
 //!   au vent : point d'approche finale à [`FINALE`] dans l'axe, descente régulière
-//!   jusqu'au seuil, roulage en freinant jusqu'à l'arrêt, puis roulage au sol jusqu'à
+//!   puis arrondi jusqu'au seuil, roulage en freinant jusqu'à l'arrêt, puis roulage au sol jusqu'à
 //!   l'emplacement libre le plus proche. Sans emplacement libre (pris entre-temps, ou
 //!   retour automatique), il s'arrête sur la piste et la **bloque** jusqu'à son départ,
 //!   ou jusqu'à ce qu'un emplacement y soit bâti. Une remise des gaz rend la piste ; il
@@ -49,6 +51,8 @@ use beta1_common::protocol::{Largage as Quoi, Patrouille, PhaseVol};
 use super::axe::{self, ATTEINT, Frappe, Largue, VISEE, scalaire};
 use super::embarque;
 use super::epaves::Ecrase;
+use super::escadrille::{Escadrilles, VIRE_LARGE};
+use super::inertie::{self, Elan, PALIER, ecart_de_cap, profil, vers_la_hauteur};
 use super::pistes::{EtatPiste, Pistes};
 use super::plafond;
 use super::pont::{self, Spots, SurPont};
@@ -76,8 +80,21 @@ const REMISE_DE_GAZ: f32 = 400.0;
 pub(crate) const DEJA_LA: f32 = 3000.0;
 /// Rayon minimal de l'attente (m).
 const RAYON_ATTENTE: f32 = 3000.0;
-/// Accélération en vol quand la vitesse voulue change (m/s²).
+/// Accélération en vol quand la vitesse voulue change, au plus (m/s²), et ce qu'en a un avion par rad/s de virage : le plus
+/// maniable est aussi le plus nerveux.
 const ACCELERATION: f32 = 5.0;
+const NERVEUX: f32 = 35.0;
+/// Il descend vers sa hauteur de finale à moins de cela du point d'approche finale, et y prend sa vitesse d'approche (m).
+const DESCENTE: f32 = 30_000.0;
+/// Arrondi : il vise le sol à cela avant le seuil, en temps de vol, et s'y pose en douceur (s).
+const ARRONDI: f32 = 2.5 * PALIER;
+/// Visée en avant de lui en finale : à cette part de la distance au seuil, et au moins (m).
+const VISEE_FINALE: (f32, f32) = (0.3, 400.0);
+/// Au sol, il pivote à cette vitesse (rad/s) avant de rouler, accélère et freine à ces taux (m/s²).
+const PIVOT: f32 = 0.45;
+const LANCE: f32 = 1.0;
+/// Vitesse où il aborde la fin d'une étape de roulage (m/s).
+const AU_PAS: f32 = 1.0;
 /// Au seuil à moins de cela, il s'aligne et décolle (m).
 const AU_SEUIL: f32 = 5.0;
 
@@ -129,7 +146,7 @@ pub struct Taxi {
     pub suivante: u8,
     /// Vers un emplacement : il rend la piste en atteignant la première étape, sur l'axe.
     pub vers_emplacement: bool,
-    /// Cap à prendre à l'arrivée (radians, 0 vers l'est) : celui de l'emplacement.
+    /// Cap à prendre à l'arrivée (radians, 0 vers l'est) : celui de l'emplacement, ou de son décollage.
     pub cap: Option<f32>,
 }
 
@@ -660,7 +677,7 @@ fn en_vol(
         },
     };
     v.vitesse = sans_ralentir(v.pos, cible, vitesse);
-    v.vz = ((hauteur - v.hauteur) / DT).clamp(-t.vitesse_verticale, t.vitesse_verticale);
+    v.vz = vers_la_hauteur(t, v, hauteur);
     if matches!(v.phase, PhaseVol::Montee | PhaseVol::Croisiere) {
         v.phase = if v.hauteur < hauteur - 1.0 { PhaseVol::Montee } else { PhaseVol::Croisiere };
     }
@@ -731,7 +748,7 @@ fn au_sol(
             let p = p.piste;
             let sens = p.face_au_vent(vent(v.pos));
             let seuil = p.seuil(r.tile, sens);
-            av.taxi = Some(Taxi::new(&[p.entree(r.tile, v.pos), seuil], false, None));
+            av.taxi = Some(Taxi::new(&[p.entree(r.tile, v.pos), seuil], false, Some(sens[1].atan2(sens[0]))));
             av.emplacement = None;
             pris.remove(&e);
             av.base = p.milieu(r.tile);
@@ -764,7 +781,7 @@ fn au_sol(
                         (90.0 - v.cap.to_degrees()).rem_euclid(360.0)
                     );
                 } else {
-                    av.taxi = Some(Taxi::new(&[seuil], false, None));
+                    av.taxi = Some(Taxi::new(&[seuil], false, Some(sens[1].atan2(sens[0]))));
                     v.phase = PhaseVol::Taxi;
                 }
             } else if carburant && let Some(x) = emplacement_libre(emplacements, pris, r, gabarit, v.pos) {
@@ -838,12 +855,13 @@ fn approcher(
     let vitesse_approche = t.vitesse.min(f.vitesse_min * 2.0).max(f.vitesse_min);
     if !ap.finale {
         v.phase = if v.phase == PhaseVol::Descente { PhaseVol::Croisiere } else { v.phase };
-        // Descente vers la hauteur de finale dans les 30 derniers kilomètres.
-        let h = if v.pos.distance(faf) < 30_000.0 { HAUTEUR_FINALE } else { t.hauteur_croisiere };
+        // Loin, il vole comme en croisière ; il ralentit et descend dans les derniers kilomètres.
+        let pres = v.pos.distance(faf) < DESCENTE;
+        let (h, en_route) = if pres { (HAUTEUR_FINALE, vitesse_approche) } else { (t.hauteur_croisiere, t.vitesse) };
         let au_faf = v.pos.distance(faf) < ATTEINT;
         if av.piste == Some(ap.piste) {
             if !au_faf {
-                return (faf, vitesse_approche, h);
+                return (faf, en_route, h);
             }
             ap.finale = true;
         } else {
@@ -856,20 +874,24 @@ fn approcher(
                 let r = (vitesse_approche / f.virage * 1.5).max(RAYON_ATTENTE);
                 return (cercle(faf, v.pos, r), vitesse_approche, HAUTEUR_FINALE);
             }
-            return (faf, vitesse_approche, h);
+            return (faf, en_route, h);
         }
     }
     v.phase = PhaseVol::Descente;
     if s >= 0.0 {
         // Toucher : sur l'axe, au seuil ou un peu après.
+        v.elan = Elan::default();
         v.pos = ap.seuil.offset([ap.axe[0] * s, ap.axe[1] * s]);
         v.cap = ap.axe[1].atan2(ap.axe[0]);
         v.hauteur = 0.0;
         v.phase = PhaseVol::Roulage;
         return (ap.seuil.offset([ap.axe[0] * VISEE, ap.axe[1] * VISEE]), f.vitesse_min, 0.0);
     }
-    let h = HAUTEUR_FINALE * (-s / FINALE).clamp(0.0, 1.0);
-    (ap.seuil.offset([ap.axe[0] * (s + VISEE), ap.axe[1] * (s + VISEE)]), f.vitesse_min, h)
+    // La pente, prise à temps, qui finit avant le seuil : il arrondit.
+    let reste = -s - av.vitesse * (PALIER + ARRONDI);
+    let h = HAUTEUR_FINALE * (reste / FINALE).clamp(0.0, 1.0);
+    let visee = s + (-s * VISEE_FINALE.0).clamp(VISEE_FINALE.1, VISEE);
+    (ap.seuil.offset([ap.axe[0] * visee, ap.axe[1] * visee]), f.vitesse_min, h)
 }
 
 /// À quelle distance on entend un avion de voilure `f` : plus loin quand il décolle ou se pose, de la mise des gaz à sa
@@ -912,7 +934,7 @@ fn rouler_sur_la_piste(
         Roulage::Decollage => av.vitesse + acc * DT,
         Roulage::Atterrissage => (av.vitesse - acc * DT).max(0.0),
     };
-    v.pos = v.pos.offset([v.cap.cos() * av.vitesse * DT, v.cap.sin() * av.vitesse * DT]);
+    avancer(v, av);
     reservoir.0 = (reservoir.0 - t.consommation * DT).max(0.0);
     match sens {
         Roulage::Decollage if av.vitesse >= f.vitesse_min => {
@@ -936,19 +958,30 @@ fn rouler_sur_la_piste(
     }
 }
 
-/// Un tick en l'air : virage limité vers la direction voulue, vitesse vers la vitesse voulue ; en panne, il plane.
-fn piloter((v, av): (&mut Vol, &mut Avion), reservoir: &mut Reservoir, (t, f): (&TypeAeronef, &VoilureFixe)) {
-    use std::f32::consts::{PI, TAU};
+/// Avance d'un tick le long de son cap, à sa vitesse.
+fn avancer(v: &mut Vol, av: &Avion) {
+    v.elan.vitesse = [v.cap.cos() * av.vitesse, v.cap.sin() * av.vitesse];
+    v.pos = v.pos.offset(v.elan.vitesse.map(|x| x * DT));
+}
+
+/// Un tick en l'air : virage vers la direction voulue, plus large s'il `mene` une formation, vitesse vers la vitesse
+/// voulue ; en panne, il plane.
+fn piloter(
+    (v, av): (&mut Vol, &mut Avion),
+    reservoir: &mut Reservoir,
+    (t, f): (&TypeAeronef, &VoilureFixe),
+    mene: bool,
+) {
     let voulue = v.vitesse[0].hypot(v.vitesse[1]);
     if voulue > 1e-3 {
-        let cap_voulu = v.vitesse[1].atan2(v.vitesse[0]);
-        let ecart = (cap_voulu - v.cap + PI).rem_euclid(TAU) - PI;
-        v.cap += ecart.clamp(-f.virage * DT, f.virage * DT);
-        let dv = (voulue - av.vitesse).clamp(-ACCELERATION * DT, ACCELERATION * DT);
+        let virage = if mene { f.virage * VIRE_LARGE } else { f.virage };
+        inertie::tourner(v, v.vitesse[1].atan2(v.vitesse[0]), virage, f.virage);
+        let acceleration = ACCELERATION.min(f.virage * NERVEUX);
+        let dv = (voulue - av.vitesse).clamp(-acceleration * DT, acceleration * DT);
         av.vitesse = (av.vitesse + dv).max(f.vitesse_min);
     }
-    v.pos = v.pos.offset([v.cap.cos() * av.vitesse * DT, v.cap.sin() * av.vitesse * DT]);
-    v.hauteur = (v.hauteur + v.vz * DT).clamp(0.0, t.hauteur_croisiere);
+    avancer(v, av);
+    inertie::monter(v, t);
     if v.phase != PhaseVol::Panne {
         reservoir.0 = (reservoir.0 - t.consommation * DT).max(0.0);
     }
@@ -970,7 +1003,7 @@ pub fn voler(
         &mut OrdreVol,
         (Option<&crate::logistique::Cargaison>, &mut Soute),
     )>,
-    mut sauteurs: ResMut<Sauteurs>,
+    (mut sauteurs, escadrilles): (ResMut<Sauteurs>, Res<Escadrilles>),
     (mut bruits, mut largages): (MessageWriter<BruitRotor>, MessageWriter<Largage>),
     (mut plateformes, mut sauts, mut ejections): (
         MessageWriter<PlateformeLarguee>,
@@ -984,6 +1017,7 @@ pub fn voler(
     liste.sort_unstable_by_key(|(_, a, ..)| a.numero);
     for (e, a, vol, avion, reservoir, emport, ordre, (cargaison, soute)) in &mut liste {
         if vol.phase == PhaseVol::Pose {
+            inertie::arreter(vol);
             continue;
         }
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
@@ -1002,7 +1036,7 @@ pub fn voler(
             rouler_sur_la_piste(a.numero, (v, av), reservoir, ordre, (t, f));
             continue;
         }
-        piloter((v, av), reservoir, (t, f));
+        piloter((v, av), reservoir, (t, f), escadrilles.mene(a.numero));
         // Largages : chaque bombe dont le point visé est à portée.
         if let (OrdreVol::Frapper { .. }, Some(fr), Some((b, n))) =
             (**ordre, &mut av.frappe, t.emport(emport.chargement))
@@ -1039,9 +1073,8 @@ pub fn voler(
     }
 }
 
-/// Roulage au sol pendant un tick : vers l'étape visée, en ligne droite, à sa vitesse de
-/// roulage ; il rend la piste en la quittant vers un emplacement ; arrivé, il s'arrête
-/// (sur l'emplacement, à son cap). À sec, il s'arrête où il est ; encore sur la piste, il la bloque et ne
+/// Roulage au sol pendant un tick : il pivote vers l'étape visée, puis y roule en ligne droite, à sa vitesse de
+/// roulage au plus ; il rend la piste en la quittant vers un emplacement ; arrivé, il se tourne au cap voulu et s'arrête. À sec, il s'arrête où il est ; encore sur la piste, il la bloque et ne
 /// retient plus d'emplacement : il en choisira un quand il aura de nouveau du carburant.
 fn rouler_au_sol(
     numero: u32,
@@ -1065,37 +1098,45 @@ fn rouler_au_sol(
         return;
     }
     reservoir.0 = (reservoir.0 - t.consommation * DT).max(0.0);
-    let mut pas = f.vitesse_roulage * DT;
-    av.vitesse = f.vitesse_roulage;
-    while pas > 0.0 {
-        let cible = tx.etapes[usize::from(tx.suivante)];
-        let d = v.pos.vector_to(cible);
-        let n = d[0].hypot(d[1]);
-        if n > 1e-3 {
-            v.cap = d[1].atan2(d[0]);
+    if tx.suivante >= tx.nombre {
+        // Arrivé : il ne lui reste qu'à se tourner.
+        av.vitesse = 0.0;
+        if tx.cap.is_none_or(|c| pivoter(v, c) == 1.0) {
+            v.phase = PhaseVol::Pose;
+            av.taxi = None;
         }
-        if n > pas {
-            v.pos = v.pos.offset([d[0] / n * pas, d[1] / n * pas]);
-            break;
-        }
+        return;
+    }
+    let cible = tx.etapes[usize::from(tx.suivante)];
+    let d = v.pos.vector_to(cible);
+    let n = d[0].hypot(d[1]);
+    let face = if n > 1e-3 { pivoter(v, d[1].atan2(d[0])) } else { 1.0 };
+    // Il roule d'autant plus vite qu'il est aligné, et finit au pas.
+    let voulue = face * profil(n, f.vitesse_roulage, LANCE, 1.0).max(AU_PAS.min(f.vitesse_roulage));
+    av.vitesse += (voulue - av.vitesse).clamp(-2.0 * LANCE * DT, LANCE * DT);
+    let pas = av.vitesse * DT;
+    if n > pas {
+        v.pos = v.pos.offset([d[0] / n * pas, d[1] / n * pas]);
+    } else {
         v.pos = cible;
-        pas -= n;
         tx.suivante += 1;
         if tx.suivante == 1 && tx.vers_emplacement {
             // Sorti sur l'axe vers son emplacement : il rend la piste.
             av.piste = None;
         }
-        if tx.suivante >= tx.nombre {
-            v.phase = PhaseVol::Pose;
-            av.taxi = None;
-            av.vitesse = 0.0;
-            if let Some(c) = tx.cap {
-                v.cap = c;
-            }
-            return;
-        }
     }
     av.taxi = Some(tx);
+}
+
+/// Pivote d'un tick vers le cap `voulu` ; rend sa part d'alignement : 1 s'il l'a pris, 0 s'il en est encore loin.
+fn pivoter(v: &mut Vol, voulu: f32) -> f32 {
+    let ecart = ecart_de_cap(v.cap, voulu);
+    if ecart.abs() <= PIVOT * DT {
+        v.cap = voulu;
+        return 1.0;
+    }
+    v.cap += (PIVOT * DT).copysign(ecart);
+    ((ecart.cos() - 0.8) / 0.2).clamp(0.0, 0.99)
 }
 
 crate::etat::format::sauver_struct!(Avion {

@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Brigade portuaire (BPORT), organigramme du site.
+[commandement]
+parent = "calt"
+rang = 0

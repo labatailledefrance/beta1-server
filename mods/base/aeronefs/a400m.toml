@@ -34,7 +34,7 @@ vitesse_min = 210.0
 # Roulage au décollage et à l'atterrissage sur piste courte (environ 770 m à l'atterrissage) :
 # à vérifier ; avec la marge de 20 %, il lui faut 900 m de piste (Ouessant : environ 950 m).
 roulage = 750.0
-virage = 4.0
+virage = 3.0
 # Roulage au sol, entre son emplacement et la piste (km/h) : à vérifier.
 vitesse_roulage = 30.0
 # Au décollage et à l'atterrissage, turbopropulseurs à pleine puissance : on l'entend de plus loin qu'en vol. Hypothèse (D-06).

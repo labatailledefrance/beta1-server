@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Marine nationale (MN), organigramme du site.
+[commandement]
+parent = "ema"
+rang = 2

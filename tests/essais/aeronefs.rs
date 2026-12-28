@@ -128,10 +128,10 @@ fn vole_et_se_pose_sur_une_case_libre_puis_tient() {
     assert_eq!(phases, [PhaseVol::Pose, PhaseVol::Montee, PhaseVol::Croisiere, PhaseVol::Descente, PhaseVol::Pose]);
     let (_, v, r, _, _) = aeronef(&mut a).unwrap();
     assert!(v.pos.distance(but) < 2.0, "posé à {} m du but", v.pos.distance(but));
-    // Montée et descente de 25 s, croisière de 14 s environ.
-    assert!((1200..1400).contains(&ticks), "{ticks} ticks");
+    // Un kilomètre : il prend de la vitesse en montant, freine et descend en approchant, une minute en tout.
+    assert!((900..1300).contains(&ticks), "{ticks} ticks");
     let consomme = 2500.0 - r.0;
-    assert!((9.0..14.0).contains(&consomme), "{consomme} L");
+    assert!((6.0..13.0).contains(&consomme), "{consomme} L");
     // Hors de portée du dépôt : pas de plein.
     app::avancer_de(&mut a, 100);
     assert_eq!(aeronef(&mut a).unwrap().2, r);
@@ -317,7 +317,7 @@ fn patrouille_en_cercle_puis_reserve_et_retour_au_depot() {
     jusqu_a(&mut a, 3000, |a| {
         let v = aeronef(a).unwrap().1;
         // Entré sur le circuit à son point de départ, et déjà avancé.
-        v.phase == PhaseVol::Croisiere && v.pos.distance(circuit.point(v.avance)) < 35.0 && v.avance > 0.05
+        v.phase == PhaseVol::Croisiere && v.pos.distance(circuit.point(v.avance)) < 10.0 && v.avance > 0.3
     });
     let debut = aeronef(&mut a).unwrap().1.avance;
     for _ in 0..30 {
@@ -326,8 +326,9 @@ fn patrouille_en_cercle_puis_reserve_et_retour_au_depot() {
         assert!((v.pos.distance(centre) - 300.0).abs() < 10.0, "à {} m du centre", v.pos.distance(centre));
         assert_eq!(v.phase, PhaseVol::Croisiere);
     }
-    // 30 s à 72 m/s sur 1 885 m : plus d'un tour.
-    assert!(aeronef(&mut a).unwrap().1.avance - debut > 1.0);
+    // En 30 s, près d'un demi-tour des 1 885 m : dans un cercle si serré, il ralentit pour virer.
+    let tours = aeronef(&mut a).unwrap().1.avance - debut;
+    assert!((0.35..0.6).contains(&tours), "{tours} tour");
     // À la réserve, il quitte le circuit pour le dépôt de F-34 et s'y pose.
     jusqu_a(&mut a, 20_000, |a| matches!(aeronef(a).unwrap().4, OrdreVol::Poser { .. }));
     jusqu_a(&mut a, 4000, |a| aeronef(a).unwrap().1.phase == PhaseVol::Pose);
@@ -398,7 +399,7 @@ fn en_boucle_sur_ses_points_jusqu_a_sa_reserve() {
     let boucle = || Consigne::Parcourir(Parcours { points: points(), boucle: true });
     ordonner(&mut a, vec![NH90], boucle());
     jusqu_a(&mut a, 4000, |a| etape(a) == Some(2));
-    jusqu_a(&mut a, 1000, |a| etape(a) == Some(0));
+    jusqu_a(&mut a, 2000, |a| etape(a) == Some(0));
     assert!(aeronef(&mut a).unwrap().4.patrouille());
     ordonner(&mut a, vec![NH90], Consigne::Tenir);
     app::avancer_de(&mut a, 2);

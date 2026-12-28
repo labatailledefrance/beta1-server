@@ -9,7 +9,8 @@ use serde::Deserialize;
 use beta1_common::catalogue::MAX_POCHES;
 use beta1_common::lieux::{DU_SCENARIO, MAX_NOM};
 
-use super::{ZoneProjection, hors_zone, verifier_stocks};
+use super::ZoneProjection;
+use super::scenario::{hors_zone, verifier_stocks};
 
 /// Site du scénario montré sur la carte : une base avancée (FOB Ouessant, G-06).
 #[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]

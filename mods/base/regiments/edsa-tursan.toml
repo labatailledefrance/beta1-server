@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Défense sol-air, SAMP/T Mamba et Crotale NG : sans trait de régiment.
+[regiment]
+commandement = "fusiliers-air"

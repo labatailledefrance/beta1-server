@@ -1,0 +1,26 @@
+#:schema ../../../schema/objet.schema.json
+# Raffinerie des Antilles, en Martinique (LOCATIONS, raffineries) : la seule d'outre-mer. Tenue d'office, elle reçoit
+# son brut par son propre terminal, de quoi tourner d'un arrivage au suivant : au joueur d'emporter ses carburants.
+# Quantités et consommation de ses groupes : hypothèses (D-06).
+[lieu]
+categorie = "raffineries"
+noms = ["raffinerie des antilles"]
+rayon = 1000.0
+garnison = 10
+unites = ["sapeur", "ouvrier"]
+recettes = ["raffinage"]
+
+[lieu.arrivages]
+periode = 14.0
+
+[lieu.arrivages.stocks]
+"petrole-brut" = 35000000.0
+
+# Colons des environs qui y travaillent : hypothèse.
+[lieu.emploi]
+postes = 300
+metier = "chimiste"
+
+[lieu.groupes]
+ressource = "gazole-routier"
+par_heure = 600.0

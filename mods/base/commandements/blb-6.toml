@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# 6e brigade légère blindée (6e BLB), organigramme du site.
+[commandement]
+parent = "dd-3"
+rang = 2

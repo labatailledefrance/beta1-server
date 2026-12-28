@@ -1,3 +1,4 @@
 #:schema ../../../schema/objet.schema.json
 # 4e RCh, 27e brigade d'infanterie de montagne (organigramme du site) : sans trait de régiment.
 [regiment]
+commandement = "bim-27"

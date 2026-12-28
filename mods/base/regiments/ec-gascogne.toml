@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Rafale B de la dissuasion : sans trait de régiment.
+[regiment]
+commandement = "fas"

@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# A400M : sans trait de régiment.
+[regiment]
+commandement = "transport"

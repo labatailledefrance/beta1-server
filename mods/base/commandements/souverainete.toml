@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Forces de souveraineté (FS), organigramme du site.
+[commandement]
+parent = "ema"
+rang = 6

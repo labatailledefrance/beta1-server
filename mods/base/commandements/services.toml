@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Services interarmées (SVC), organigramme du site.
+[commandement]
+parent = "ema"
+rang = 5

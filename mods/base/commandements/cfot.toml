@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Commandement de la force et des opérations terrestres (CFOT), organigramme du site.
+[commandement]
+parent = "terre"
+rang = 0

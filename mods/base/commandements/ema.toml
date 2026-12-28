@@ -1,0 +1,3 @@
+#:schema ../../../schema/objet.schema.json
+# État-major des armées (CEMA), organigramme du site.
+[commandement]

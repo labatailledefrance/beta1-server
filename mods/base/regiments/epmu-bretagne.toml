@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Établissement principal des munitions : sans trait de régiment.
+[regiment]
+commandement = "simu"

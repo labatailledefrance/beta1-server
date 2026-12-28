@@ -524,6 +524,19 @@
       ]
     },
     {
+      "description": "Commandement au-dessus des régiments (D-01) : brigade, division, corps, armée.",
+      "type": "object",
+      "properties": {
+        "commandement": {
+          "$ref": "#/$defs/Commandement"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "commandement"
+      ]
+    },
+    {
       "description": "Régiment et ses traits (SYSTEMES, traits de régiment).",
       "type": "object",
       "properties": {
@@ -2368,6 +2381,62 @@
         "seuils_allumage"
       ]
     },
+    "Commandement": {
+      "description": "Commandement au-dessus des régiments (D-01) : il range l'organigramme du jeu, sans se commander.",
+      "type": "object",
+      "properties": {
+        "parent": {
+          "description": "Celui dont il dépend (identifiant d'un objet `commandement`) ; absent : au sommet.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "rang": {
+          "description": "Sa place parmi ceux qui dépendent du même, le plus petit d'abord ; 0 par défaut.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 0,
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "ConstituePose": {
+      "description": "Ce qu'est un groupe naval ou une patrouille d'aéronefs, et ce qu'il fait au départ.",
+      "type": "object",
+      "properties": {
+        "nom": {
+          "description": "Son nom : le `groupe` de ses navires, ou la `patrouille` de ses aéronefs.",
+          "type": "string"
+        },
+        "ordre": {
+          "description": "Ordre du départ, dans la zone de projection de son premier membre.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OrdreDepart"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "regiment": {
+          "description": "Régiment, ou unité de ce rang (identifiant d'un objet `regiment`) : il le nomme et le range dans l'organigramme.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "nom"
+      ]
+    },
     "Construction": {
       "description": "Construction (CONSTRUCTIONS.md) : un élément en forme de pavé, posé en chantier, que des\nbâtisseurs bâtissent avec des matériaux pris au dépôt. Dimensions des éléments réels,\nà vérifier ; coût et durée : hypothèses, à régler en tests de jeu (D-06).",
       "type": "object",
@@ -3970,6 +4039,24 @@
           "description": "Modèle (identifiant d'un objet `formation`).",
           "type": "string"
         },
+        "ordre": {
+          "description": "Ordre du départ.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OrdreDepart"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "places": {
+          "description": "Place de chacun des groupes qu'elle pose, en profondeur d'abord ; ceux qui n'y sont pas gardent celle du dispositif.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlaceGroupe"
+          }
+        },
         "rayon_degage": {
           "description": "Aucun zombie placé à moins de cette distance au départ (m) ; 50 par défaut.",
           "type": "number",
@@ -4362,6 +4449,17 @@
           "items": {
             "type": "string"
           }
+        },
+        "ordre": {
+          "description": "Ordre du départ.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OrdreDepart"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "rayon_degage": {
           "description": "Aucun zombie placé à moins de cette distance au départ (m) ; 50 par défaut.",
@@ -5897,6 +5995,30 @@
         "bois"
       ]
     },
+    "NavetteOrdre": {
+      "description": "Navette d'un [`OrdreDepart`].",
+      "type": "object",
+      "properties": {
+        "de": {
+          "description": "Où charger : le dépôt le plus proche de ce point.",
+          "$ref": "#/$defs/PointOrdre"
+        },
+        "ressource": {
+          "description": "Ce qu'on y charge (identifiant d'un objet `ressource`).",
+          "type": "string"
+        },
+        "vers": {
+          "description": "Où décharger : le dépôt le plus proche de ce point.",
+          "$ref": "#/$defs/PointOrdre"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "de",
+        "ressource",
+        "vers"
+      ]
+    },
     "Navire": {
       "description": "Navire, version minimale (UNITS.md, naval) : il navigue là où la mer dépasse son tirant\nd'eau (G-02), porte des unités et des embarcations, reçoit des hélicoptères sur son pont,\nbrûle du carburant, tire sur la côte au canon et avec ses armes de bord ; ni missiles, ni torpilles. Valeurs\npubliques approchées, à vérifier (D-06).",
       "type": "object",
@@ -6250,6 +6372,115 @@
       "additionalProperties": false,
       "required": [
         "passages"
+      ]
+    },
+    "OrdreDepart": {
+      "description": "Ordre donné au départ (G-06), comme un joueur le donnerait. Les points sont dans la projection de la zone de qui le\nreçoit.",
+      "oneOf": [
+        {
+          "description": "Rejoindre ce point.",
+          "type": "object",
+          "properties": {
+            "rejoindre": {
+              "$ref": "#/$defs/PointOrdre"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "rejoindre"
+          ]
+        },
+        {
+          "description": "Suivre des points de passage.",
+          "type": "object",
+          "properties": {
+            "parcourir": {
+              "$ref": "#/$defs/ParcoursOrdre"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "parcourir"
+          ]
+        },
+        {
+          "description": "Patrouiller en cercle : un aéronef, un navire.",
+          "type": "object",
+          "properties": {
+            "patrouiller": {
+              "$ref": "#/$defs/PatrouilleOrdre"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "patrouiller"
+          ]
+        },
+        {
+          "description": "Bâtir les chantiers qu'on posera autour de ce point.",
+          "type": "object",
+          "properties": {
+            "batir": {
+              "$ref": "#/$defs/PointOrdre"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "batir"
+          ]
+        },
+        {
+          "description": "Approvisionner les chantiers qu'on posera autour de ce point : un véhicule de fret.",
+          "type": "object",
+          "properties": {
+            "approvisionner": {
+              "$ref": "#/$defs/PointOrdre"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "approvisionner"
+          ]
+        },
+        {
+          "description": "Monter à la tour de guet la plus proche de ce point.",
+          "type": "object",
+          "properties": {
+            "poster": {
+              "$ref": "#/$defs/PointOrdre"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "poster"
+          ]
+        },
+        {
+          "description": "Traiter les corps, affecté au site le plus proche de ce point.",
+          "type": "object",
+          "properties": {
+            "traiter_corps": {
+              "$ref": "#/$defs/PointOrdre"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "traiter_corps"
+          ]
+        },
+        {
+          "description": "Navette de fret sans fin, d'un dépôt à un autre.",
+          "type": "object",
+          "properties": {
+            "navette": {
+              "$ref": "#/$defs/NavetteOrdre"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "navette"
+          ]
+        }
       ]
     },
     "Ouvrage": {
@@ -7335,6 +7566,28 @@
         "recharge_par_heure"
       ]
     },
+    "ParcoursOrdre": {
+      "description": "Points de passage d'un [`OrdreDepart`].",
+      "type": "object",
+      "properties": {
+        "boucle": {
+          "description": "Revenir au premier et recommencer sans fin ; non par défaut.",
+          "type": "boolean",
+          "default": false
+        },
+        "points": {
+          "description": "Points, dans l'ordre : de deux à seize.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PointOrdre"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "points"
+      ]
+    },
     "Passage": {
       "description": "Passage piéton : longueur le long de la route, largeur d'une bande, vide entre deux.",
       "type": "object",
@@ -7413,6 +7666,35 @@
         "id",
         "latitude",
         "longitude"
+      ]
+    },
+    "PatrouilleOrdre": {
+      "description": "Circuit d'un [`OrdreDepart`].",
+      "type": "object",
+      "properties": {
+        "rayon": {
+          "description": "Rayon du cercle (m).",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 20000,
+          "minimum": 200
+        },
+        "x": {
+          "description": "Abscisse du centre (m vers l'est).",
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "description": "Ordonnée du centre (m vers le nord).",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "rayon"
       ]
     },
     "Peuplement": {
@@ -7587,6 +7869,46 @@
         "denivele"
       ]
     },
+    "PlaceGroupe": {
+      "description": "Place d'un groupe d'une [`FormationPosee`].",
+      "type": "object",
+      "properties": {
+        "cap": {
+          "description": "Cap (degrés, 0 = nord, sens horaire) ; 0 par défaut.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 360.0,
+          "minimum": 0.0
+        },
+        "ordre": {
+          "description": "Ordre du départ de ce seul groupe.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OrdreDepart"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "x": {
+          "description": "Depuis la position de la formation (m vers l'est).",
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "description": "Depuis la position de la formation (m vers le nord).",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y"
+      ]
+    },
     "Plan": {
       "description": "Plan (CONSTRUCTIONS.md, 2026-12-13) : un groupe de constructions (poste de combat, FOB)\nque le joueur pose d'un coup, tourné à sa guise ; chaque élément devient un chantier.\nEnregistré depuis l'éditeur de scénario, au format des constructions du scénario, autour\nd'un pivot.",
       "type": "object",
@@ -7689,6 +8011,27 @@
         "batiment",
         "survivants",
         "stocks"
+      ]
+    },
+    "PointOrdre": {
+      "description": "Point d'un [`OrdreDepart`].",
+      "type": "object",
+      "properties": {
+        "x": {
+          "description": "Abscisse (m vers l'est).",
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "description": "Ordonnée (m vers le nord).",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y"
       ]
     },
     "PontConstruction": {
@@ -8151,6 +8494,14 @@
       "description": "Régiment et ses traits (SYSTEMES, traits de régiment).",
       "type": "object",
       "properties": {
+        "commandement": {
+          "description": "Commandement dont il dépend, sa brigade (identifiant d'un objet `commandement`).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "debandade": {
           "description": "Facteur du seuil de débandade (1 par défaut ; 0 : il ne se débande jamais).",
           "type": "number",
@@ -8688,6 +9039,13 @@
         "batiments": {
           "description": "Ce qu'il change aux bâtiments (B-02) : ceux qu'il pose, ceux qu'il retire, les dégâts de départ.",
           "$ref": "#/$defs/Batiments"
+        },
+        "constitues": {
+          "description": "Régiment et ordre de départ des groupes navals et des patrouilles d'aéronefs, par leur nom.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConstituePose"
+          }
         },
         "constructions": {
           "description": "Constructions déjà bâties au départ (G-06), sans coût ni chantier, dans l'ordre :\nun élément empilé vient après celui du dessous.",

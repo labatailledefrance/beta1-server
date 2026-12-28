@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Transports civils à La Réunion et à Mayotte : sans trait de régiment.
+[regiment]
+commandement = "ftm"

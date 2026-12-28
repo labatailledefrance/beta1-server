@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Commandement des actions dans la profondeur et du renseignement (CAPR), organigramme du site.
+[commandement]
+parent = "cfot"
+rang = 1

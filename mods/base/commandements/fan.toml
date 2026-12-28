@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Force d'action navale (FAN), organigramme du site.
+[commandement]
+parent = "marine"
+rang = 2

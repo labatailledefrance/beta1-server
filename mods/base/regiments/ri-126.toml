@@ -2,3 +2,4 @@
 # 126e RI, 1re brigade de garnison (organigramme du site) : sans trait de régiment.
 # Régiment actuel, passé à la brigade de garnison (hypothèse du scénario).
 [regiment]
+commandement = "bg-1"

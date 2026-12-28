@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Escadrille des sous-marins nucléaires d'attaque ; les SNLE, en plongée, n'y paraissent pas : sans trait de régiment.
+[regiment]
+commandement = "fost"

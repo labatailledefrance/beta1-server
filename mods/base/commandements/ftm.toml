@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Flotte de transport maritime (FTM), organigramme du site.
+[commandement]
+parent = "marine"
+rang = 1

@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# 4e brigade d'aérocombat (4e BAC), organigramme du site.
+[commandement]
+parent = "capr"
+rang = 2

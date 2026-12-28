@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Service de santé des armées (SSA), organigramme du site.
+[commandement]
+parent = "services"
+rang = 0

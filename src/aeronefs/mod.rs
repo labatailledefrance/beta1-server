@@ -1,11 +1,15 @@
 //! Aéronefs (UNITS.md, aérien ; SYSTEMES, véhicules) : vol, poser, carburant, transport.
 //!
 //! Le joueur ne pilote pas : il donne un ordre, l'aéronef le poursuit (D-02),
-//! comme une unité. `Rejoindre` : il monte à sa hauteur de croisière, vole en
-//! ligne droite jusqu'au-dessus du point, y cherche une case où se poser (ni
-//! eau ni bâti, assez large pour le rotor, loin des autres aéronefs) et
-//! descend s'y poser ; l'ordre est alors rempli : il tient. `Tenir` en vol :
-//! vol stationnaire. `Debarquer`, posé : ses passagers descendent à côté de lui.
+//! comme une unité. `Rejoindre` : il monte à sa hauteur de croisière en prenant
+//! de la vitesse, vole vers le point, perd de la hauteur en approchant, y
+//! cherche une case où se poser (ni eau ni bâti, assez large pour le rotor,
+//! loin des autres aéronefs) et descend s'y poser ; l'ordre est alors rempli :
+//! il tient. `Tenir` en vol : vol stationnaire. `Debarquer`, posé : ses
+//! passagers descendent à côté de lui.
+//!
+//! Les décisions disent la vitesse qu'il veut ; il la prend avec son inertie
+//! ([`inertie`]). Ceux qui vont au même endroit volent en formation ([`escadrille`]).
 //!
 //! Un aéronef est un **contenant** (SYSTEMES, véhicules) : une unité qui monte
 //! à bord quitte le sol (le plugin des unités lui retire sa position), et
@@ -54,8 +58,10 @@ mod ecopage;
 mod embarque;
 pub mod entretien;
 pub mod epaves;
+pub mod escadrille;
 mod fret;
 pub mod heliportage;
+pub mod inertie;
 pub mod navette;
 mod neufs;
 pub mod passages;
@@ -95,12 +101,14 @@ pub use avaries::{Cellule, Touches};
 use avion::Avion;
 use entretien::Potentiel;
 use epaves::Epaves;
+use escadrille::Escadrilles;
 pub use fret::{Mission, MissionFret};
 use heliportage::Heliportage;
+use inertie::{Elan, gagner, passer, vers_la_hauteur};
 use navette::NavetteLargage;
 use passages::Passages;
 use passe::Passe;
-use pont::{Appontage, Spots, SurPont, ponts};
+use pont::{Appontage, Spots, SurLePont, SurPont, ponts};
 use ravitaillement::EnRavitaillement;
 use saut::Sauteurs;
 pub use soute::Soute;
@@ -118,13 +126,37 @@ const ARRIVEE: f32 = 0.5;
 pub const PORTEE_EMBARQUEMENT: f32 = 15.0;
 /// Période du bruit du rotor et des demandes de plein (ticks) : 1 s.
 pub(crate) const PERIODE: u64 = crate::app::secondes(1);
-/// Vitesse de descente en panne sèche, en multiple de la vitesse verticale (autorotation).
+/// Vitesse de descente en panne sèche, en multiple de la vitesse verticale (autorotation) ; près du sol, il l'amortit :
+/// vitesse où il touche (m/s), et ce que chaque mètre de hauteur y ajoute.
 const AUTOROTATION: f32 = 1.5;
+const ARRONDI: (f32, f32) = (2.5, 0.5);
 /// Réserve de carburant (part du réservoir) : sous elle, une patrouille s'arrête, un avion rentre et un
 /// hélicoptère va se poser au dépôt le plus proche qui a son carburant.
 const RESERVE: f32 = 0.25;
-/// Sur le circuit à moins de cela du point courant (m), il avance sur le circuit.
+/// À moins de cela d'un point de passage, un hélicoptère l'a survolé (m).
 const SUR_LE_CIRCUIT: f32 = 30.0;
+/// À moins de cela du point courant d'un circuit de patrouille, un hélicoptère suit le circuit (m) ; plus loin, il le rejoint.
+const PRES_DU_CIRCUIT: f32 = 90.0;
+/// Part de son allure, et de ce qu'il peut virer, qu'il met à une patrouille.
+const EN_PATROUILLE: (f32, f32) = (0.92, 0.6);
+/// Un hélicoptère monte droit jusqu'à cette hauteur (m) avant de prendre de la vitesse, qu'il a toute à cette part de sa
+/// hauteur de croisière plus haut.
+pub(crate) const DEGAGEMENT: f32 = 25.0;
+const TRANSITION: f32 = 0.4;
+/// Approche d'un hélicoptère : hauteur au-dessus du point où il se pose (m), et pente depuis cette distance (m).
+const APPROCHE: f32 = 25.0;
+const PENTE: (f32, f32) = (0.15, 40.0);
+/// À moins de cela sous la hauteur qu'il veut, un hélicoptère l'a prise ; plus bas que cela, il remonte (m).
+const A_SA_HAUTEUR: f32 = 2.0;
+const REMONTE: f32 = 15.0;
+/// À cette distance du point demandé, il choisit la case où se poser (m).
+const CHOIX: f32 = 300.0;
+/// Descente vers le sol : la vitesse où il le touche (m/s), et ce que chaque mètre de hauteur y ajoute.
+const TOUCHER: (f32, f32) = (1.2, 0.35);
+/// Vitesse où il corrige sa position en descendant, à terre et sur un pont (m/s).
+const CORRECTION: (f32, f32) = (2.0, 6.0);
+/// Part de son allure que donne sa catapulte à un drone.
+const CATAPULTE: f32 = 0.7;
 
 /// Identité d'un aéronef ; changements rares.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,6 +180,10 @@ pub struct Vol {
     pub vitesse: [f32; 2],
     /// Vitesse verticale voulue à ce tick (m/s).
     pub vz: f32,
+    /// Cap voulu à ce tick par un hélicoptère qui ne le règle pas sur sa marche (radians).
+    pub nez: Option<f32>,
+    /// Son mouvement ([`inertie`]).
+    pub elan: Elan,
     /// Phase.
     pub phase: PhaseVol,
     /// Case où se poser, une fois choisie, et le point demandé pour lequel elle l'a été.
@@ -163,8 +199,8 @@ pub struct Vol {
 impl Vol {
     /// Posé là, à cette hauteur (celle d'un pont, ou 0).
     fn pose(pos: Pos, hauteur: f32, cap: f32) -> Vol {
-        let (vitesse, vz, phase) = ([0.0; 2], 0.0, PhaseVol::Pose);
-        Vol { pos, hauteur, cap, vitesse, vz, phase, poser: None, avance: 0.0, circuit: None }
+        let (vitesse, vz, nez, elan, phase) = ([0.0; 2], 0.0, None, Elan::default(), PhaseVol::Pose);
+        Vol { pos, hauteur, cap, vitesse, vz, nez, elan, phase, poser: None, avance: 0.0, circuit: None }
     }
 
     /// Il vole : ni posé, ni au roulage, ni en panne.
@@ -391,10 +427,12 @@ impl Plugin for AeronefsPlugin {
             .inscrire_composant::<Aeronef, Feu>("aeronefs.feu")
             .inscrire_ressource::<AeronefsEnAttente>("aeronefs.attente")
             .inscrire_ressource::<EnRavitaillement>("aeronefs.ravitaillement")
+            .inscrire_ressource::<Escadrilles>("aeronefs.escadrilles")
             .inscrire_ressource::<Epaves>("aeronefs.epaves");
         app.insert_resource(AeronefsEnAttente(attente))
             .init_resource::<ecopage::Recherches>()
             .init_resource::<EnRavitaillement>()
+            .init_resource::<Escadrilles>()
             .init_resource::<Epaves>()
             .init_resource::<Sauteurs>()
             .add_message::<DemandeEmbarquement>()
@@ -445,6 +483,7 @@ impl Plugin for AeronefsPlugin {
                     ecopage::chercher,
                     saut::relever,
                     avion::decider,
+                    escadrille::voler_ensemble,
                     ravitaillement::rejoindre,
                     reconnaitre,
                 )
@@ -727,7 +766,7 @@ fn appliquer_ordres(
         &mut NavetteLargage,
         Option<&Cargaison>,
         &mut Emport,
-        (&Soute, &mut Treuillage, &mut Heliportage, &mut Passages),
+        (&Soute, &mut Treuillage, &mut Heliportage, &mut Passages, Option<&Appartenance>),
     )>,
 ) {
     let ordres: Vec<&OrdreJoueur> = lus.read().collect();
@@ -737,11 +776,12 @@ fn appliquer_ordres(
     let mut liste: Vec<_> = aeronefs.iter_mut().collect();
     let index: BTreeMap<u32, usize> = liste.iter().enumerate().map(|(k, (a, ..))| (a.numero, k)).collect();
     for o in ordres {
-        // Aéronefs de l'ordre, par numéro : leur rang les espace sur un circuit.
+        // Aéronefs de l'ordre, par numéro : leur rang les espace sur un circuit, sauf ceux d'une patrouille.
         let concernes: Vec<usize> = o.unites.iter().filter_map(|n| index.get(n).copied()).collect();
-        let n = concernes.len();
-        for (rang, k) in concernes.into_iter().enumerate() {
-            let (a, vol, ordre, mission, navette, cargaison, emport, (soute, travail, heliportage, passages)) =
+        let (rangs, n) =
+            escadrille::rangs(concernes.iter().map(|&k| (liste[k].7.4.map(|x| x.formation), liste[k].0.genre)));
+        for (rang, k) in rangs.into_iter().zip(concernes) {
+            let (a, vol, ordre, mission, navette, cargaison, emport, (soute, travail, heliportage, passages, _)) =
                 &mut liste[k];
             // Armement : le chargement choisi, pris posé (le reste de l'ordre en cours demeure).
             if let Consigne::Armer { chargement } = o.consigne {
@@ -875,16 +915,54 @@ pub(crate) fn vers(de: Pos, a: Pos, vitesse: f32) -> [f32; 2] {
     [v[0] * s, v[1] * s]
 }
 
-/// Vitesse d'un hélicoptère qui suit un circuit depuis son point d'entrée, à l'allure `allure`.
+/// Vitesse d'un hélicoptère qui suit un circuit depuis son point d'entrée, à l'allure `allure` au plus, moindre dans un
+/// cercle serré : un point avance sur le circuit devant lui, et l'attend s'il est loin.
 fn sur_circuit(v: &mut Vol, (circuit, depart): (Patrouille, f32), allure: f32) -> [f32; 2] {
     if v.circuit != Some((circuit, depart)) {
         v.circuit = Some((circuit, depart));
         v.avance = depart;
     }
-    if v.pos.distance(circuit.point(v.avance)) < SUR_LE_CIRCUIT {
-        v.avance += allure * DT / circuit.longueur();
+    let virage = (EN_PATROUILLE.1 * inertie::VIRAGE * f32::from(circuit.rayon)).sqrt();
+    let tenue = (allure * EN_PATROUILLE.0).min(virage);
+    let part = |m: f32| m / circuit.longueur();
+    let point = circuit.point(v.avance);
+    let e = v.pos.vector_to(point);
+    let d = e[0].hypot(e[1]);
+    let voulue = if d > PRES_DU_CIRCUIT {
+        passer(v.pos, point, allure, tenue)
+    } else {
+        // Le long du circuit, là où il sera le temps de réagir, en revenant sur le point.
+        let ici = v.avance + part(tenue * inertie::REACTION);
+        let sens = axe::unitaire(circuit.point(ici).vector_to(circuit.point(ici + part(5.0))));
+        [0, 1].map(|k| sens[k] * tenue + (0.5 * e[k]).clamp(-20.0, 20.0))
+    };
+    v.avance += part(tenue * DT) * ((PRES_DU_CIRCUIT - d) / 50.0).clamp(0.0, 1.0);
+    voulue
+}
+
+/// Point où mène l'ordre `o`, hors d'un pont ; `None` : nulle part.
+fn mene_a(v: &Vol, o: &OrdreVol) -> Option<Pos> {
+    match *o {
+        OrdreVol::Poser { but } | OrdreVol::Treuiller { but, .. } | OrdreVol::Passer { but, .. } => Some(but),
+        OrdreVol::Frapper { de, .. } => Some(de),
+        OrdreVol::Patrouiller { circuit, depart } => {
+            let avance = if v.circuit == Some((circuit, depart)) { v.avance } else { depart };
+            Some(circuit.point(avance))
+        }
+        OrdreVol::Tenir | OrdreVol::Debarquer | OrdreVol::Apponter { .. } | OrdreVol::Larguer { .. } => None,
     }
-    vers(v.pos, circuit.point(v.avance), allure)
+}
+
+/// Hauteur où un hélicoptère du type `t` veut voler : sa croisière, de moins en moins haut en approchant du point où il se
+/// pose.
+fn hauteur_voulue(t: &TypeAeronef, v: &Vol, o: &OrdreVol, appontage: Option<SurLePont>) -> f32 {
+    let (but, sol) = match (*o, appontage) {
+        (OrdreVol::Poser { but } | OrdreVol::Treuiller { but, toit: None }, _) => (but, 0.0),
+        (OrdreVol::Apponter { .. }, Some(p)) if p.a_sa_place => (p.pos, p.hauteur),
+        _ => return t.hauteur_croisiere,
+    };
+    let loin = (v.pos.distance(but) - PENTE.1).max(0.0);
+    (sol + APPROCHE + PENTE.0 * loin).min(t.hauteur_croisiere)
 }
 
 /// Un hélicoptère qui suit cet ordre se déplace ; sinon, il reste sur place.
@@ -938,27 +1016,38 @@ fn au_repos(
     if part {
         v.phase = PhaseVol::Montee;
         v.poser = None;
+        // Lancé par catapulte vers où il va.
+        if let Some(but) = mene_a(v, o).filter(|_| t.catapulte) {
+            v.elan.vitesse = vers(v.pos, but, t.vitesse * CATAPULTE);
+            v.cap = v.elan.vitesse[1].atan2(v.elan.vitesse[0]);
+        }
     } else {
         *o = OrdreVol::Tenir;
     }
 }
 
-/// Il monte à sa hauteur de croisière, à la verticale ; lancé par catapulte, en avançant vers où il va, à la vitesse
-/// `allure`.
-fn monter(t: &TypeAeronef, (v, o): (&mut Vol, &OrdreVol), allure: f32) {
-    v.vz = t.vitesse_verticale;
-    let vers_ou = match *o {
-        OrdreVol::Poser { but } | OrdreVol::Passer { but, .. } => but,
-        OrdreVol::Patrouiller { circuit, depart } => circuit.point(depart),
-        _ => return,
-    };
-    if t.catapulte {
-        v.vitesse = vers(v.pos, vers_ou, allure);
+/// Il monte à la hauteur `haute`, droit d'abord, puis en prenant de la vitesse vers `but` (qui avance à la vitesse donnée
+/// avec lui), à la vitesse `allure` au plus.
+fn monter(t: &TypeAeronef, v: &mut Vol, but: Option<(Pos, [f32; 2])>, allure: f32, haute: f32) {
+    v.vz = vers_la_hauteur(t, v, haute);
+    let degage = (v.hauteur - DEGAGEMENT) / (TRANSITION * t.hauteur_croisiere);
+    let part = if t.catapulte { 1.0 } else { degage.clamp(0.0, 1.0) };
+    if let Some((but, avec)) = but {
+        let w = gagner(v.pos, but, allure);
+        v.vitesse = [0, 1].map(|k| (w[k] + avec[k]) * part);
+    }
+    if v.hauteur >= haute - A_SA_HAUTEUR {
+        v.phase = PhaseVol::Croisiere;
     }
 }
 
-/// En croisière vers le point `but` où il va se poser, à la vitesse `allure` : arrivé au-dessus, il choisit la case où se
-/// poser, à l'écart des places `prises`, puis y descend. Il dépose d'abord sa charge suspendue, et se pose à l'écart d'elle ;
+/// Vitesse verticale d'un hélicoptère qui descend se poser, à `hauteur` m au-dessus du sol ou du pont.
+fn descente(t: &TypeAeronef, hauteur: f32) -> f32 {
+    -(TOUCHER.0 + TOUCHER.1 * hauteur.max(0.0)).min(t.vitesse_verticale)
+}
+
+/// En croisière vers le point `but` où il va se poser, à la vitesse `allure` : en approche, il choisit la case où se
+/// poser, à l'écart des places `prises`, puis y va et y descend. Il dépose d'abord sa charge suspendue, et se pose à l'écart d'elle ;
 /// sans place où se poser, il passe au treuil ([`treuil`]). `terrain` : celui de la tile du point, si elle est active ;
 /// `aux_avions` : ce qu'il leur laisse autour d'un point ([`zones::aux_avions`]).
 fn aller_se_poser(
@@ -970,59 +1059,76 @@ fn aller_se_poser(
 ) {
     // Case déjà choisie pour ce point, sinon le point lui-même.
     v.poser = v.poser.filter(|(_, b)| *b == but);
-    let cible = v.poser.map_or(but, |(c, _)| c);
-    if v.pos.distance(cible) > ARRIVEE {
-        v.vitesse = vers(v.pos, cible, allure);
-    } else if v.poser.is_some() {
-        v.phase = PhaseVol::Descente;
-        v.vz = -t.vitesse_verticale;
-    } else if treuil::charge(t, soute).is_some() {
-        treuil::prendre_place(t, v);
-    } else if let Some(terrain) = terrain {
-        // Au-dessus du point : choisir la case (vol stationnaire en attendant la tile).
+    let suspendue = treuil::charge(t, soute).is_some();
+    if v.poser.is_none()
+        && !suspendue
+        && let Some(terrain) = terrain.filter(|_| v.pos.distance(but) <= CHOIX)
+    {
         let occupees: Vec<Pos> = prises.iter().copied().chain(travail.depose).collect();
         match case_libre(terrain, but, &occupees, &aux_avions(but)) {
             Some(c) => {
                 v.poser = Some((c, but));
                 prises.push(c);
-                v.vitesse = vers(v.pos, c, allure);
             }
             None => {
                 info!(numero = a.numero, "aéronef : aucune case où se poser");
                 *o = treuil::a_defaut(t, but, terrain);
+                return;
             }
         }
     }
+    let cible = v.poser.map_or(but, |(c, _)| c);
+    if v.pos.distance(cible) > ARRIVEE {
+        v.vitesse = gagner(v.pos, cible, allure);
+    } else if v.poser.is_some() {
+        v.phase = PhaseVol::Descente;
+        v.vz = descente(t, v.hauteur);
+    } else if suspendue {
+        treuil::prendre_place(t, v);
+    }
+    // Sinon, au-dessus du point, il attend la tile en vol stationnaire.
 }
 
 /// En croisière : il suit son circuit, va au point où il passe, ou rejoint le pont où il se pose, où il descend une fois
 /// au-dessus de son spot (`appontage` : [`pont::Spots::but`]). Qui frappe, se pose à terre ou va au treuil a sa règle.
-fn croiser(t: &TypeAeronef, (v, o): (&mut Vol, &OrdreVol), allure: f32, appontage: Option<(Pos, bool)>) {
+fn croiser(t: &TypeAeronef, (v, o): (&mut Vol, &OrdreVol), allure: f32, appontage: Option<SurLePont>) {
     if let OrdreVol::Patrouiller { circuit, depart } = *o {
         v.vitesse = sur_circuit(v, (circuit, depart), allure);
     }
     if let OrdreVol::Passer { but, .. } = *o {
-        v.vitesse = vers(v.pos, but, allure);
+        v.vitesse = passer(v.pos, but, allure, allure);
     }
-    if let Some((cible, a_son_spot)) = appontage {
-        v.vitesse = vers(v.pos, cible, t.vitesse);
-        if a_son_spot && v.pos.distance(cible) <= pont::ARRIVEE_PONT {
+    if let Some(p) = appontage {
+        suivre_le_pont(v, &p, t.vitesse);
+        if p.a_sa_place && v.pos.distance(p.pos) <= pont::ARRIVEE_PONT {
             v.phase = PhaseVol::Descente;
-            v.vz = -t.vitesse_verticale;
+            v.vz = descente(t, v.hauteur - p.hauteur);
         }
     }
 }
 
+/// Il gagne le point `p`, à `allure` m/s de plus que le navire au plus, et avance avec lui.
+fn suivre_le_pont(v: &mut Vol, p: &SurLePont, allure: f32) {
+    let w = gagner(v.pos, p.pos, allure);
+    v.vitesse = [w[0] + p.vitesse[0], w[1] + p.vitesse[1]];
+}
+
 /// En descente : vers la case choisie, ou vers son spot, qu'il suit avec le navire (`appontage`) ; un autre but le fait
 /// remonter, l'ordre de tenir l'arrête en vol stationnaire, là où il est.
-fn descendre(t: &TypeAeronef, (v, o): (&mut Vol, &OrdreVol), appontage: Option<(Pos, bool)>) {
-    let spot = appontage.filter(|x| x.1).map(|x| x.0);
+fn descendre(t: &TypeAeronef, (v, o): (&mut Vol, &OrdreVol), appontage: Option<SurLePont>) {
+    let case = v.poser.filter(|(_, b)| *o == OrdreVol::Poser { but: *b }).map(|(c, _)| c);
+    if let Some(c) = case {
+        v.vz = descente(t, v.hauteur);
+        v.vitesse = gagner(v.pos, c, CORRECTION.0);
+        return;
+    }
+    if let Some(p) = appontage.filter(|p| p.a_sa_place) {
+        v.vz = descente(t, v.hauteur - p.hauteur);
+        suivre_le_pont(v, &p, CORRECTION.1);
+        v.nez = Some(p.cap);
+        return;
+    }
     match *o {
-        OrdreVol::Poser { but } if v.poser.is_some_and(|(_, b)| b == but) => v.vz = -t.vitesse_verticale,
-        OrdreVol::Apponter { .. } if spot.is_some() => {
-            v.vz = -t.vitesse_verticale;
-            v.vitesse = spot.map_or([0.0; 2], |p| vers(v.pos, p, t.vitesse));
-        }
         OrdreVol::Patrouiller { .. }
         | OrdreVol::Passer { .. }
         | OrdreVol::Poser { .. }
@@ -1061,6 +1167,18 @@ fn garder_sa_place(
     gardee
 }
 
+/// En croisière, celui qui va quelque part rejoint la hauteur `haute` : loin dessous, il monte d'abord.
+fn prendre_sa_hauteur(t: &TypeAeronef, v: &mut Vol, o: &OrdreVol, haute: f32) {
+    if v.phase != PhaseVol::Croisiere || !va_quelque_part(o) {
+        return;
+    }
+    if v.hauteur < haute - REMONTE {
+        v.phase = PhaseVol::Montee;
+    } else {
+        v.vz = vers_la_hauteur(t, v, haute);
+    }
+}
+
 /// Boucle de réconciliation du vol : de l'ordre et de la phase à la vitesse voulue.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn decider(
@@ -1082,6 +1200,7 @@ fn decider(
     depots: Depots,
     (horloge, meteo): (Res<Horloge>, Res<Meteo>),
     (navires, constructions): (Query<(&Navire, &Nage)>, Query<&Construction>),
+    escadrilles: Res<Escadrilles>,
     mut activer: MessageWriter<ActiverTile>,
 ) {
     let ciel = Ciel::new(tick.0, &horloge, &meteo);
@@ -1111,8 +1230,7 @@ fn decider(
         let au_treuil = *au_treuil;
         let (suspendu, allure) = (treuil::charge(t, au_treuil.0).is_some(), treuil::allure(t, au_treuil.0));
         let (mut v, mut o) = (**vol, **ordre);
-        v.vitesse = [0.0; 2];
-        v.vz = 0.0;
+        (v.vitesse, v.vz, v.nez) = ([0.0; 2], 0.0, None);
         let mut place = garder_sa_place(&mut spots, a.numero, (&v, &mut o), sur_pont.0);
         if reservoir.0 <= 0.0 && v.en_l_air() {
             info!(numero = a.numero, "aéronef : panne sèche");
@@ -1151,6 +1269,10 @@ fn decider(
         {
             activer.write_batch(autour(but.tile).map(ActiverTile));
         }
+        // Sa hauteur : pas plus que celle de l'appareil qu'il suit.
+        let suivi = escadrilles.hauteur(a.numero).unwrap_or(f32::INFINITY);
+        let haute = hauteur_voulue(t, &v, &o, appontage).min(suivi);
+        prendre_sa_hauteur(t, &mut v, &o, haute);
         match v.phase {
             PhaseVol::Pose => {
                 au_repos(t, (&mut v, &mut o), (reservoir.0, emport.nombre), place, attend);
@@ -1159,11 +1281,9 @@ fn decider(
                     spots.rendre(place.take());
                 }
             }
-            PhaseVol::Montee => monter(t, (&mut v, &o), allure),
-            // Il va quelque part : à sa hauteur d'abord.
-            PhaseVol::Croisiere if v.hauteur < t.hauteur_croisiere && va_quelque_part(&o) => {
-                v.phase = PhaseVol::Montee;
-                v.vz = t.vitesse_verticale;
+            PhaseVol::Montee => {
+                let sol = mene_a(&v, &o).filter(|_| !attend).map(|p| (p, [0.0; 2]));
+                monter(t, &mut v, sol.or(appontage.map(|p| (p.pos, p.vitesse))), allure, haute);
             }
             PhaseVol::Croisiere => {
                 croiser(t, (&mut v, &o), allure, appontage);
@@ -1172,7 +1292,7 @@ fn decider(
                     && let Some(b) = bombe_de(&catalogue, a, emport)
                 {
                     let cible = passe.viser([de, fin], (emport.nombre, b.portee_largage), v.pos);
-                    v.vitesse = vers(v.pos, cible, allure);
+                    v.vitesse = passer(v.pos, cible, allure, allure / 2.0);
                 }
                 if let OrdreVol::Poser { but } = o {
                     let (terrain, places) = (terrain(but.tile), (&mut prises, au_treuil));
@@ -1191,7 +1311,7 @@ fn decider(
                 treuil::stationner(t, &mut v, &o, suspendu, toit);
             }
             PhaseVol::Descente => descendre(t, (&mut v, &o), appontage),
-            PhaseVol::Panne => v.vz = -t.vitesse_verticale * AUTOROTATION,
+            PhaseVol::Panne => v.vz = -(ARRONDI.0 + ARRONDI.1 * v.hauteur).min(t.vitesse_verticale * AUTOROTATION),
             // Un hélicoptère ne roule pas.
             PhaseVol::Roulage | PhaseVol::Taxi => v.phase = PhaseVol::Pose,
         }
@@ -1201,7 +1321,7 @@ fn decider(
     }
 }
 
-/// Le vol appliqué pendant un tick : déplacement, carburant, bruit, fin de montée et poser.
+/// Le vol appliqué pendant un tick : déplacement, carburant, bruit et poser.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn voler(
     tick: Res<Tick>,
@@ -1230,14 +1350,7 @@ fn voler(
         }
         let Some(t) = catalogue.aeronef(a.genre) else { continue };
         let v: &mut Vol = vol;
-        if v.vitesse != [0.0; 2] {
-            v.pos = v.pos.offset([v.vitesse[0] * DT, v.vitesse[1] * DT]);
-            // Au-dessus de son spot, il suit le navire sans virer.
-            if v.phase != PhaseVol::Descente {
-                v.cap = v.vitesse[1].atan2(v.vitesse[0]);
-            }
-        }
-        v.hauteur = (v.hauteur + v.vz * DT).clamp(0.0, t.hauteur_croisiere);
+        inertie::helicoptere(v, t);
         if v.phase != PhaseVol::Panne {
             reservoir.0 = (reservoir.0 - t.consommation * DT).max(0.0);
         }
@@ -1245,7 +1358,6 @@ fn voler(
             bruits.write(BruitRotor { de: v.pos, portee: t.portee_bruit });
         }
         match v.phase {
-            PhaseVol::Montee if v.hauteur >= t.hauteur_croisiere => v.phase = PhaseVol::Croisiere,
             // Sur un pont : [`pont::suivre`] le cale sur son spot dès ce tick.
             PhaseVol::Descente if pont(sur_pont).is_some_and(|h| v.hauteur <= h) => {
                 v.phase = PhaseVol::Pose;
@@ -1284,6 +1396,9 @@ fn voler(
                 }
             }
             _ => {}
+        }
+        if v.phase == PhaseVol::Pose {
+            v.elan = Elan::default();
         }
     }
 }
@@ -1420,7 +1535,7 @@ fn recevoir_plein(
 }
 
 crate::etat::format::sauver_struct!(Aeronef { numero, genre });
-crate::etat::format::sauver_struct!(Vol { pos, hauteur, cap, vitesse, vz, phase, poser, avance, circuit });
+crate::etat::format::sauver_struct!(Vol { pos, hauteur, cap, vitesse, vz, nez, elan, phase, poser, avance, circuit });
 crate::etat::format::sauver_newtype!(Reservoir, AeronefsEnAttente);
 
 impl crate::etat::Identite for Aeronef {

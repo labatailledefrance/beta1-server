@@ -7,7 +7,8 @@ use serde::Deserialize;
 use beta1_common::catalogue::{MAX_AJOUTS, MAX_ETENDUE, MAX_SOMMETS, rectangle};
 use beta1_common::tile::codes::{BUILDING_NATURES, USAGES};
 
-use super::{ZoneProjection, borne, hors_zone};
+use super::scenario::hors_zone;
+use super::{ZoneProjection, borne};
 
 /// Ce qui change aux bâtiments. Dans un objet, pour tous les scénarios (les monuments) ; dans un scénario, pour lui
 /// seul (ses bâtiments, les dégâts de départ).

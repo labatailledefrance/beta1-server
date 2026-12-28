@@ -816,7 +816,7 @@ fn positions_de_toutes_les_unites() {
 fn etat_sans_websocket() {
     use std::io::{Read, Write};
     let (url, s) = server();
-    s.fixer_scenario("roscanvel");
+    s.fixer_scenario("essai");
     let _ws = bonjour(&url, &s);
     let debut = std::time::Instant::now();
     while s.client_count() < 1 && debut.elapsed().as_secs() < 5 {
@@ -836,7 +836,7 @@ fn etat_sans_websocket() {
     let v: serde_json::Value = serde_json::from_str(corps).unwrap();
     assert_eq!(
         (v["format"].as_u64(), v["scenario"].as_str(), v["joueurs"].as_u64()),
-        (Some(2), Some("roscanvel"), Some(1))
+        (Some(2), Some("essai"), Some(1))
     );
     // Avant le premier état : le temps à 100 %, aucune tile publiée.
     assert_eq!((v["cadence"].as_u64(), v["tiles_actives"].as_u64()), (Some(100), Some(0)));
