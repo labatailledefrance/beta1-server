@@ -128,9 +128,9 @@ const LISSAGE: f32 = 1.0 / 40.0;
 /// Le palier descend quand les ticks prennent plus de cette part de leur budget.
 const SEUIL_BAS: f32 = 0.9;
 /// Il remonte quand ils prendraient moins de cette part du budget du palier au-dessus…
-const SEUIL_HAUT: f32 = 0.6;
-/// … pendant ce nombre de ticks (30 s).
-const TENUE_HAUT: u32 = 30 * TICKS_PER_SECOND;
+const SEUIL_HAUT: f32 = 0.75;
+/// … pendant ce nombre de ticks (20 s) : moins que les travaux faits toutes les 30 s, dont l'à-coup le retiendrait en bas.
+const TENUE_HAUT: u32 = secondes(20) as u32;
 /// Ticks au moins entre deux changements de palier (2 s).
 const TENUE: u32 = 2 * TICKS_PER_SECOND;
 /// Un tick compte au plus pour tant de fois son budget : un à-coup isolé ne ralentit pas le temps.
@@ -742,7 +742,7 @@ mod tests {
         // À ×0,5, le budget est de 100 ms : 60 ms tiennent.
         assert!((0..200).all(|_| c.compter(60.0).is_none()));
         assert!((c.relative() - 0.5).abs() < 1e-6);
-        // 20 ms par tick : il remonte, mais seulement après 30 s de marge.
+        // 20 ms par tick : il remonte, mais seulement après 20 s de marge.
         let mut n = 0;
         let mut remonte = None;
         while remonte.is_none() && n < 2000 {
@@ -751,6 +751,13 @@ mod tests {
         }
         assert_eq!(remonte, Some(100));
         assert!(n > TENUE_HAUT as usize, "{n} ticks");
+        // Une partie chargée remonte aussi, avec un à-coup toutes les 30 s, et reste à ×1.
+        let mut c = Cadence { palier: 1, charge_ms: 35.0, ..Cadence::default() };
+        let tous: Vec<u8> = (0..5000).filter_map(|k| c.compter(if k % 600 == 0 { 300.0 } else { 35.0 })).collect();
+        assert_eq!(tous, [100]);
+        // Trop près de sa limite, elle attend : à ×1, elle redescendrait aussitôt.
+        let mut c = Cadence { palier: 1, charge_ms: 42.0, ..Cadence::default() };
+        assert!((0..5000).all(|_| c.compter(42.0).is_none()));
         // Très lent : il descend jusqu'au dernier palier, jamais plus bas.
         let mut c = Cadence { vitesse: 4, ..Cadence::default() };
         let tous: Vec<u8> = (0..1000).filter_map(|_| c.compter(2000.0)).collect();
