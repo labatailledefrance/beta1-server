@@ -921,13 +921,14 @@ fn stocks_des_lieux() {
     refuse(&d, &["base"], "stocks_lieux[0].lieu « port »");
 }
 
-/// Le mod `base` montre la FOB et ses trois poches ; une poche mal écrite est refusée.
+/// Le mod `base` montre la FOB et ses quinze poches, qui ont de quoi boire et manger ; une poche mal écrite est refusée.
 #[test]
 fn poches_de_survivants() {
     let c = charger(&mods_du_depot(), &["base"]).unwrap();
     let s = c.scenario("officiel").unwrap();
     let noms: Vec<String> = s.lieux().into_iter().map(|l| l.nom).collect();
-    assert_eq!(noms, ["FOB Ouessant", "Mont-Saint-Michel", "Château de Chambord", "Cité de Carcassonne"]);
+    assert_eq!(noms[..3], ["FOB Ouessant", "Mont-Saint-Michel", "Château de Chambord"]);
+    assert_eq!((noms.len(), s.poches.len()), (16, 15));
     assert!(s.poches.iter().all(|p| p.stocks.len() >= 2), "des vivres et de l'eau");
     for (de, vers, attendu) in [
         ("survivants = 80", "survivants = 1000", "poches[0].survivants = 1000"),
