@@ -10,8 +10,8 @@ use beta1_server::catalogue::{self, Catalogue};
 /// Le scénario réduit : la partie officielle.
 const SCENARIO: &str = "officiel.toml";
 
-/// `base`, son scénario réduit à la métropole.
-pub fn catalogue() -> Result<Catalogue, Box<dyn Error>> {
+/// `base`, son scénario réduit à la métropole. `au_repos` : sans les ordres du départ qui font bouger quelqu'un.
+pub fn catalogue(au_repos: bool) -> Result<Catalogue, Box<dyn Error>> {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base");
     let d = std::env::temp_dir().join(format!("lbdf-metropole-{}", std::process::id()));
     let scenarios = d.join("metropole/scenarios");
@@ -36,8 +36,22 @@ pub fn catalogue() -> Result<Catalogue, Box<dyn Error>> {
     if let Some(liste) = listes.get_mut("constitues").and_then(toml::Value::as_array_mut) {
         liste.retain(|x| x.get("nom").and_then(toml::Value::as_str).is_some_and(|n| restes.contains(n)));
     }
+    if au_repos {
+        for liste in listes.iter_mut().filter_map(|(_, v)| v.as_array_mut()) {
+            liste.iter_mut().for_each(arreter);
+        }
+    }
     std::fs::write(scenarios.join(SCENARIO), toml::to_string(&t)?)?;
     let c = catalogue::charger(&d, &["base".to_owned(), "metropole".to_owned()]);
     std::fs::remove_dir_all(&d)?;
     Ok(c?)
+}
+
+/// Retire son ordre à cet objet du scénario et à ses places, sauf celui de monter à son poste.
+fn arreter(x: &mut toml::Value) {
+    let Some(t) = x.as_table_mut() else { return };
+    if t.get("ordre").is_some_and(|o| o.get("poster").is_none()) {
+        t.remove("ordre");
+    }
+    t.get_mut("places").and_then(toml::Value::as_array_mut).into_iter().flatten().for_each(arreter);
 }

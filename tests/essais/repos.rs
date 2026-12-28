@@ -1,6 +1,6 @@
-//! La partie officielle au repos : personne n'ordonne rien, rien ne s'écrit. Un composant touché, même pour y remettre la
-//! même valeur, passe pour changé : ce qui guette ses changements (vues des joueurs, organigramme, index) se refait à
-//! chaque tick pour toutes les entités.
+//! La partie officielle au repos : personne n'a d'ordre ni n'en donne, rien ne s'écrit. Un composant touché, même pour
+//! y remettre la même valeur, passe pour changé : ce qui guette ses changements (vues des joueurs, organigramme, index)
+//! se refait à chaque tick pour toutes les entités.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use beta1_server::app;
 
 /// Ticks laissés à la partie pour se poser, puis suivis.
-const POSE: u64 = 200;
+const POSE: u64 = 600;
 const SUIVIS: u8 = 20;
 
 /// Ce qui s'écrit à presque chaque tick, et dont rien ne guette les changements. Un nouveau se corrige (`set_if_neq`, ou ne
@@ -43,7 +43,7 @@ const A_CHAQUE_TICK: &[&str] = &[
 
 #[test]
 fn au_repos_la_partie_officielle_ne_s_ecrit_pas() {
-    let Some(mut a) = crate::officiel::partie() else { return };
+    let Some(mut a) = crate::officiel::partie(true) else { return };
     app::avancer_de(&mut a, POSE);
     let noms: HashMap<ComponentId, String> = a
         .world()

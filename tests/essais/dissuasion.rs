@@ -138,7 +138,8 @@ fn armer_frapper_sur_un_vote_et_rentrer_apponter() {
     });
     assert_eq!((soute(&mut a, "aasm-hammer"), soute(&mut a, "asmp-a")), (18.0, 1.0));
     // Un ordre de frappe ordinaire ne fait pas partir une arme nucléaire.
-    let cible = Pos { tile: T, local: [200.0, 300.0] };
+    // À une trentaine de kilomètres : le souffle l'abattrait plus près.
+    let cible = Pos { tile: TileId { ix: T.ix + 30, ..T }, local: [200.0, 300.0] };
     ordonner(&mut a, vec![n], Consigne::Frapper { de: cible, a: cible });
     app::avancer_de(&mut a, 20);
     assert_eq!(rafale(&mut a).3, OrdreVol::Tenir);

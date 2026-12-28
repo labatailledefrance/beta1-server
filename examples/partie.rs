@@ -92,7 +92,7 @@ fn main() -> Resultat<()> {
     let args = Args::parse();
     let threads = std::thread::available_parallelism()?.get();
     let publication = Arc::new(Publication::ouvrir(&args.tiles, threads)?);
-    let (catalogue, du_banc) = (metropole::catalogue()?, combat::catalogue()?);
+    let (catalogue, du_banc) = (metropole::catalogue(false)?, combat::catalogue()?);
     std::fs::create_dir_all(&args.sortie)?;
     for (nom, scenario, regard) in SCENES {
         let c = if regard == Regard::Combat { &du_banc } else { &catalogue };
