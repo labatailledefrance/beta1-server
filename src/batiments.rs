@@ -66,6 +66,12 @@ pub const BRULE: u8 = 2;
 const LEGER: u8 = 0;
 /// Période des propagations (ticks) : 30 s, celle des chances du catalogue ([`ReglesBatiments`]).
 const PERIODE: u64 = crate::app::secondes(30);
+/// Est-ce au tick `t` que le feu se propage depuis les bâtiments de `tile` ? Une fois par [`PERIODE`], chaque tile à son
+/// tour : une explosion nucléaire en allume plus de mille, qui feraient ensemble un tick de plusieurs centaines de ms.
+fn a_son_tour(t: u64, tile: TileId) -> bool {
+    (t + hash3(0x746f_7572, tile.ix as u64, tile.iy as u64) % PERIODE).is_multiple_of(PERIODE)
+}
+
 /// Côté des paniers du voisinage (m) : la plus grande portée de la contagion au catalogue.
 const PANIER: f32 = 50.0;
 const PANIERS: usize = 20;
@@ -323,8 +329,8 @@ fn relever(
     }
 }
 
-/// Allumages et extinctions de ce tick ; toutes les 30 s, le feu passe d'un bâtiment à ses
-/// voisins, à la végétation autour, et de la végétation aux bâtiments.
+/// Allumages et extinctions de ce tick ; toutes les 30 s, chaque tile à son tour ([`a_son_tour`]), le feu passe d'un
+/// bâtiment à ses voisins, à la végétation autour, et de la végétation aux bâtiments.
 fn bruler(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
     scenario: Res<ScenarioEnCours>,
@@ -340,35 +346,46 @@ fn bruler(
     if echeances((t, graine, regles), feux, &mut degats, &mut perdus) {
         degats.version = t;
     }
-    if t.is_multiple_of(PERIODE) && !feux.tiles.is_empty() {
-        let mut nouveaux: Vec<(TileId, u32)> = Vec::new();
-        for (&tile, b) in &feux.tiles {
-            for i in (0..b.ids.len()).filter(|&i| degats.feu(tile, i) == EN_FEU) {
-                aux_voisins((t, graine, regles), (&*feux, &*degats), (tile, b, i), &mut allumages, &mut nouveaux);
-            }
-            let Some(veg) = incendies.tuile(tile).filter(|v| v.nb_en_feu > 0 || !v.objets.is_empty()) else { continue };
-            let expose =
-                |&i: &usize| degats.feu(tile, i) == INTACT && regles.classes[usize::from(b.classes[i])].feu > 0.0;
-            for i in (0..b.ids.len()).filter(expose) {
-                if leche(&incendies, veg, Pos { tile, local: b.centres[i] }, b.rayons[i])
-                    && tirage(graine, b.ids[i], t, 3) < regles.vegetation
-                {
-                    nouveaux.push((tile, i as u32));
-                }
-            }
-        }
-        nouveaux.retain(|&(tile, i)| !feux.mouille(tile, i, t));
-        nouveaux.sort_unstable();
-        nouveaux.dedup();
-        for (tile, i) in nouveaux {
-            feux.programmer(t + 1, tile, i, false);
-        }
+    let mut nouveaux: Vec<(TileId, u32)> = Vec::new();
+    for (&tile, b) in feux.tiles.iter().filter(|(tile, _)| a_son_tour(t, **tile)) {
+        gagner((t, graine, regles), (&*feux, &*degats, &*incendies), (tile, b), &mut allumages, &mut nouveaux);
+    }
+    nouveaux.retain(|&(tile, i)| !feux.mouille(tile, i, t));
+    nouveaux.sort_unstable();
+    nouveaux.dedup();
+    for (tile, i) in nouveaux {
+        feux.programmer(t + 1, tile, i, false);
+    }
+    if t.is_multiple_of(PERIODE) {
         foyers::secher(t, feux, &degats);
     }
     // Journal : chaque minute.
     if t.is_multiple_of(crate::app::secondes(60)) && feux.en_feu + feux.brules > 0 {
         let programmes: usize = feux.agenda.values().map(Vec::len).sum();
         debug!("bâtiments, tick {t} : {} en feu, {} brûlés, {programmes} programmés", feux.en_feu, feux.brules);
+    }
+}
+
+/// Ce que le feu gagne depuis la tile `tile` : la végétation et les voisins de ses bâtiments en feu, et ses bâtiments
+/// intacts que lèche sa végétation ; les bâtiments s'ajoutent à `nouveaux`.
+fn gagner(
+    (t, graine, regles): (u64, u64, &ReglesBatiments),
+    (feux, degats, incendies): (&FeuxBatiments, &Degats, &Incendies),
+    (tile, b): (TileId, &BatimentsTile),
+    allumages: &mut MessageWriter<Allumage>,
+    nouveaux: &mut Vec<(TileId, u32)>,
+) {
+    for i in (0..b.ids.len()).filter(|&i| degats.feu(tile, i) == EN_FEU) {
+        aux_voisins((t, graine, regles), (feux, degats), (tile, b, i), allumages, nouveaux);
+    }
+    let Some(veg) = incendies.tuile(tile).filter(|v| v.nb_en_feu > 0 || !v.objets.is_empty()) else { return };
+    let expose = |&i: &usize| degats.feu(tile, i) == INTACT && regles.classes[usize::from(b.classes[i])].feu > 0.0;
+    for i in (0..b.ids.len()).filter(expose) {
+        if leche(incendies, veg, Pos { tile, local: b.centres[i] }, b.rayons[i])
+            && tirage(graine, b.ids[i], t, 3) < regles.vegetation
+        {
+            nouveaux.push((tile, i as u32));
+        }
     }
 }
 

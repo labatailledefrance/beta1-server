@@ -11,7 +11,7 @@ use bevy::tasks::{IoTaskPool, Task};
 use beta1_common::geo::{Pos, TileId};
 
 use super::souffle::{batiments_du_feu, lire_batiments};
-use super::{BatimentsTile, Degats, EN_FEU, FeuxBatiments, PANIER, PERIODE};
+use super::{BatimentsTile, Degats, EN_FEU, FeuxBatiments, PANIER, PERIODE, a_son_tour};
 use crate::app::{Tick, secondes};
 use crate::incendies::Incendies;
 use crate::tiles::Donnees;
@@ -46,8 +46,8 @@ pub fn connaitre(
     let mut a_lire: BTreeSet<TileId> = feux.flammes.iter().map(|f| f.pos.normalized().tile).collect();
     if t.is_multiple_of(PERIODE) {
         a_lire.extend(incendies.iter().filter(|(_, f)| f.nb_en_feu > 0).map(|(id, _)| id));
-        a_lire.extend(menacees(&feux, &degats));
     }
+    a_lire.extend(menacees(t, &feux, &degats));
     let inconnue = |id: &TileId| !feux.tiles.contains_key(id) && !feux.lectures.contains_key(id);
     let inconnues: Vec<TileId> = a_lire.into_iter().filter(inconnue).collect();
     for id in inconnues {
@@ -58,14 +58,15 @@ pub fn connaitre(
     }
 }
 
-/// Tiles qu'un bâtiment en feu peut gagner : celles que touche son voisinage ([`FeuxBatiments::autour`]).
-fn menacees(feux: &FeuxBatiments, degats: &Degats) -> BTreeSet<TileId> {
+/// Tiles qu'un bâtiment en feu peut gagner : celles que touche son voisinage ([`FeuxBatiments::autour`]), cherchées depuis
+/// les tiles dont c'est le tour au tick `t` ([`a_son_tour`]).
+fn menacees(t: u64, feux: &FeuxBatiments, degats: &Degats) -> BTreeSet<TileId> {
     const COINS: [[f32; 2]; 4] = [[-PANIER, -PANIER], [PANIER, -PANIER], [-PANIER, PANIER], [PANIER, PANIER]];
     let mut menacees = BTreeSet::new();
     if feux.en_feu == 0 {
         return menacees;
     }
-    for (&tile, b) in &feux.tiles {
+    for (&tile, b) in feux.tiles.iter().filter(|(tile, _)| a_son_tour(t, **tile)) {
         for i in (0..b.ids.len()).filter(|&i| degats.feu(tile, i) == EN_FEU) {
             let p = Pos { tile, local: b.centres[i] };
             menacees.extend(COINS.map(|c| p.offset(c).tile));
