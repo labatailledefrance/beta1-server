@@ -5172,7 +5172,7 @@
       "type": "object",
       "properties": {
         "arrivages": {
-          "description": "Un port : ce qu'il reçoit s'il est en outre-mer (G-03). Absent : rien.",
+          "description": "Un port, ou une raffinerie à son propre terminal : ce qu'il reçoit s'il est en outre-mer (G-03). Absent : rien.",
           "anyOf": [
             {
               "$ref": "#/$defs/Arrivages"

@@ -12,8 +12,8 @@
 //!   de quoi lui donner un équipage, en plus de celle que le lieu exige ; puis l'usine le propose ([`EnginAPlacer`]) au
 //!   domaine qui le mettra en service, à chaque période, jusqu'à ce qu'il ait trouvé où ([`EnginPlace`]) : le lot est
 //!   alors rendu, et l'équipage monte ([`EquipagePris`]).
-//! - Un **arrivage** se pose au dépôt de chaque port d'outre-mer dont le type en a, au début de la partie puis à
-//!   chaque période : personne ne voit qui livre.
+//! - Un **arrivage** se pose au dépôt de chaque port d'outre-mer dont le type en a, et de sa raffinerie, au début de la
+//!   partie puis à chaque période : personne ne voit qui livre.
 //!
 //! Le domaine ne tient aucun stock : il demande et dépose par les messages de [`crate::logistique`].
 
@@ -202,7 +202,7 @@ impl Production {
     }
 }
 
-/// Ports qui reçoivent des arrivages : leur lieu, et la période (ticks).
+/// Ports, et raffinerie, qui reçoivent des arrivages : leur lieu, et la période (ticks).
 #[derive(Resource, Debug, Clone, Default)]
 pub struct Ports(Vec<(u32, u64)>);
 

@@ -1139,7 +1139,7 @@ fn types_de_lieux() {
         (lieu("gares", "recettes = [\"locomotive\"]"), "recettes : aucune recette « locomotive »"),
         (
             lieu("gares", "[lieu.arrivages]\nperiode = 14.0\nstocks = { \"acier\" = 1.0 }"),
-            "arrivages : pour un port seulement",
+            "arrivages : pour un port ou une raffinerie seulement",
         ),
         (lieu("gares", "[lieu.escale]\nportee = 3000.0\ndebit = 0.0\npassages = 60.0"), "escale.debit"),
         (lieu("gares", "[lieu.escale]\nportee = 3000.0\ndebit = 360.0\npassages = 0.0"), "escale.passages"),
