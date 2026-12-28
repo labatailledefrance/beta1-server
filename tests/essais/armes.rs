@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use crate::commun;
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, PhaseVol};
+use beta1_server::aeronefs::inertie::Elan;
 use beta1_server::aeronefs::{Aeronef, Vol};
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::Catalogue;
@@ -194,9 +195,10 @@ fn les_mitrailleuses_du_nh90_tirent_chacune_de_son_bord() {
     }
     app::avancer_de(&mut a, 60);
     ordre(&mut a, Consigne::Tenir);
-    app::avancer_de(&mut a, 2);
+    app::avancer_de(&mut a, 800);
     let (_, v, _) = helico(&mut a);
-    assert_eq!((v.phase, v.hauteur), (PhaseVol::Croisiere, 150.0));
+    assert_eq!((v.phase, v.elan), (PhaseVol::Croisiere, Elan::default()), "arrêté en l'air");
+    assert!(v.hauteur > 60.0, "à {} m", v.hauteur);
     // Des zombies tout autour de lui, à 120 m, dont aucun n'est « chassé » : ils errent.
     for k in 0..36u32 {
         let x = (k as f32 * 10.0).to_radians();
@@ -205,16 +207,16 @@ fn les_mitrailleuses_du_nh90_tirent_chacune_de_son_bord() {
     a.world_mut().resource_mut::<Coups>().0.clear();
     app::avancer_de(&mut a, 600);
     let (_, w, f) = helico(&mut a);
-    assert_eq!(w.cap, v.cap, "il n'a pas bougé");
+    assert_eq!((w.pos, w.hauteur, w.cap), (v.pos, v.hauteur, v.cap), "il n'a pas bougé");
     let coups = std::mem::take(&mut a.world_mut().resource_mut::<Coups>().0);
     assert!(f.armes.iter().all(|x| x.total > 20), "les deux bords tirent : {:?}", f.armes);
     for t in &coups {
-        assert_eq!(t.hauteur, 150.0);
+        assert_eq!(t.hauteur, v.hauteur);
         let d = v.pos.vector_to(t.vers);
         let angle = (d[1].atan2(d[0]) - v.cap).sin().asin().to_degrees();
         assert!(angle.abs() >= 24.9, "tir à {angle:.0}° de l'axe, hors des deux secteurs");
     }
     let morts = 36 - vivants(&mut a, 3000..3036);
-    eprintln!("NH90 à 150 m : {} coups, {morts} zombies sur 36 en 30 s", coups.len());
+    eprintln!("NH90 à {} m : {} coups, {morts} zombies sur 36 en 30 s", v.hauteur, coups.len());
     assert!(morts >= 5, "{morts} morts");
 }

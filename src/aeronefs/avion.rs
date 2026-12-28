@@ -964,9 +964,14 @@ fn avancer(v: &mut Vol, av: &Avion) {
     v.pos = v.pos.offset(v.elan.vitesse.map(|x| x * DT));
 }
 
+/// Accélération en vol d'un avion de voilure `f` (m/s²).
+pub(super) fn acceleration(f: &VoilureFixe) -> f32 {
+    ACCELERATION.min(f.virage * NERVEUX)
+}
+
 /// Un tick en l'air : virage vers la direction voulue, plus large s'il `mene` une formation, vitesse vers la vitesse
 /// voulue ; en panne, il plane.
-fn piloter(
+pub(super) fn piloter(
     (v, av): (&mut Vol, &mut Avion),
     reservoir: &mut Reservoir,
     (t, f): (&TypeAeronef, &VoilureFixe),
@@ -974,9 +979,9 @@ fn piloter(
 ) {
     let voulue = v.vitesse[0].hypot(v.vitesse[1]);
     if voulue > 1e-3 {
-        let virage = if mene { f.virage * VIRE_LARGE } else { f.virage };
+        let virage = if mene { f.virage * VIRE_LARGE.1 } else { f.virage };
         inertie::tourner(v, v.vitesse[1].atan2(v.vitesse[0]), virage, f.virage);
-        let acceleration = ACCELERATION.min(f.virage * NERVEUX);
+        let acceleration = acceleration(f);
         let dv = (voulue - av.vitesse).clamp(-acceleration * DT, acceleration * DT);
         av.vitesse = (av.vitesse + dv).max(f.vitesse_min);
     }

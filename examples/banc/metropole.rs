@@ -1,17 +1,17 @@
 //! `base` sans l'outre-mer, dont le jeu d'essai n'a pas les tiles : le serveur y refuserait des constructions. Le banc y joue
-//! la partie officielle ; `examples/partie` l'enregistre pour les essais du client.
+//! la partie officielle, les essais aussi ; `examples/partie` l'enregistre pour ceux du client.
 
+use std::collections::BTreeSet;
+use std::error::Error;
 use std::path::Path;
 
 use beta1_server::catalogue::{self, Catalogue};
-
-use crate::Resultat;
 
 /// Le scénario réduit : la partie officielle.
 const SCENARIO: &str = "officiel.toml";
 
 /// `base`, son scénario réduit à la métropole.
-pub fn catalogue() -> Resultat<Catalogue> {
+pub fn catalogue() -> Result<Catalogue, Box<dyn Error>> {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/base");
     let d = std::env::temp_dir().join(format!("lbdf-metropole-{}", std::process::id()));
     let scenarios = d.join("metropole/scenarios");
@@ -25,6 +25,16 @@ pub fn catalogue() -> Resultat<Catalogue> {
     let listes = t.get_mut("scenario").and_then(toml::Value::as_table_mut).ok_or("pas de scénario")?;
     for liste in listes.iter_mut().filter_map(|(_, v)| v.as_array_mut()) {
         liste.retain(|x| x.get("zone").and_then(toml::Value::as_str).is_none_or(|z| z == "LAMB93"));
+    }
+    // Les convois et les patrouilles d'outre-mer partis, ce qui les décrit aussi.
+    let nommes = |liste: &str, champ: &str| -> Vec<String> {
+        let liste = listes.get(liste).and_then(toml::Value::as_array).into_iter().flatten();
+        liste.filter_map(|x| Some(x.get(champ)?.as_str()?.to_owned())).collect()
+    };
+    let restes: BTreeSet<String> =
+        nommes("navires", "groupe").into_iter().chain(nommes("aeronefs", "patrouille")).collect();
+    if let Some(liste) = listes.get_mut("constitues").and_then(toml::Value::as_array_mut) {
+        liste.retain(|x| x.get("nom").and_then(toml::Value::as_str).is_some_and(|n| restes.contains(n)));
     }
     std::fs::write(scenarios.join(SCENARIO), toml::to_string(&t)?)?;
     let c = catalogue::charger(&d, &["base".to_owned(), "metropole".to_owned()]);

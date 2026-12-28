@@ -62,9 +62,9 @@ pub struct Pont {
     /// Vitesse du navire (m/s).
     pub vitesse: [f32; 2],
     /// Largeur du navire (m).
-    largeur: f32,
+    pub(super) largeur: f32,
     /// Hauteur des vagues au-delà de laquelle rien n'y apponte (m) ; 0 : la mer ne le gêne pas.
-    mer: f32,
+    pub(super) mer: f32,
 }
 
 impl Pont {

@@ -1,10 +1,11 @@
 //! Vol en formation (D-01) : les aéronefs qui ont le même ordre et se rejoignent en l'air volent ensemble, sans ordre du
 //! joueur.
 //!
-//! Le premier d'entre eux (le plus petit numéro) mène : il suit l'ordre, un peu moins vite que le plus lent, et ralentit
-//! encore tant que l'un des siens est loin derrière, ou roule vers la piste. Les autres tiennent leur place derrière lui :
-//! les hélicoptères à la file, en quinconce ; les avions en V. Chacun règle sa vitesse sur celui qu'il suit et prend le
-//! virage avec lui ([`suivre`]), à la mesure de ce que permet son inertie ([`super::inertie`]).
+//! Le premier d'entre eux (le plus petit numéro) mène : il suit l'ordre, un peu moins vite que le plus lent, vire
+//! large, et ralentit encore à mesure que l'un des siens est loin derrière, ou tant qu'il roule vers la piste. Les
+//! autres tiennent leur place derrière lui : les hélicoptères à la file, en quinconce ; les avions en V. Chacun règle
+//! sa vitesse sur celui qu'il suit et prend le virage avec lui ([`suivre`]), à la mesure de ce que permet son inertie
+//! ([`super::inertie`]).
 //!
 //! La formation se défait près du but : chacun choisit alors sa place où se poser, attend son tour de piste ou prend son
 //! axe de tir. Elle se refait après, s'ils repartent ensemble. Ceux d'une même patrouille et d'un même type prennent aussi
@@ -14,14 +15,15 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
+use beta1_common::geo::Pos;
 use beta1_common::protocol::PhaseVol;
 
 use super::avion::{Avion, FINALE};
 use super::axe::{ATTEINT, scalaire};
-use super::inertie::{ALIGNEMENT, REACTION, profil, vers_la_hauteur};
+use super::inertie::{ALIGNEMENT, REACTION, VIRAGE, profil, vers_la_hauteur};
 use super::soute::Soute;
 use super::treuil::allure;
-use super::{Aeronef, DEGAGEMENT, OrdreVol, Vol};
+use super::{Aeronef, DEGAGEMENT, OrdreVol, Vol, mene_a};
 use crate::catalogue::{Catalogue, IdAeronef, TypeAeronef};
 
 /// Aéronefs au plus dans une formation : au-delà, une autre.
@@ -32,11 +34,11 @@ const RALLIEMENT: (f32, f32) = (5_000.0, 40_000.0);
 const EN_VUE: (f32, f32) = (1_500.0, 3_000.0);
 /// Allures des deux au plus dans ce rapport : un chasseur n'attend pas un drone.
 const MEME_ALLURE: f32 = 0.75;
-/// Allure de celui qui mène, en part de celle du plus lent : les autres ont de quoi reprendre leur place ; et tant qu'il en
+/// Allure de celui qui mène, en part de celle du plus lent : les autres ont de quoi reprendre leur place ; et quand il en
 /// attend un.
 const MENE: f32 = 0.95;
 const ATTEND: f32 = 0.8;
-/// Il attend ceux qui sont à plus de cela derrière leur place (m).
+/// Il ralentit à mesure que l'un d'eux est derrière sa place, et l'attend tout à fait à cela (m).
 const RETARD: f32 = 150.0;
 /// Un hélicoptère quitte la formation à moins de cela du point où il se pose ; un avion, à moins de cela de l'entrée de
 /// son axe, en plus de la longueur d'une approche (m).
@@ -56,8 +58,11 @@ const TOUT_DROIT: (f32, f32) = (60.0, 150.0);
 const PLUS_VITE: f32 = 20.0;
 /// Part de la vitesse de celui qu'il suit sous laquelle il ne ralentit pas pour l'attendre : hélicoptères, avions.
 const AU_MOINS: (f32, f32) = (0.3, 0.75);
-/// Part du taux de virage d'un avion qu'il prend quand il mène : les autres virent plus serré pour garder leur place.
-pub(super) const VIRE_LARGE: f32 = 0.8;
+/// Part de ce qu'il peut virer qu'il prend quand il mène, hélicoptères et avions : les autres ont de quoi garder leur place.
+pub(super) const VIRE_LARGE: (f32, f32) = (0.6, 0.8);
+/// Un hélicoptère qui mène vire large tant que son but est à plus de cela, en rayons de ce virage : plus près, il en ferait
+/// le tour.
+const VIRE_SERRE: f32 = 2.5;
 
 /// Celui que suit un aéronef en formation.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -237,15 +242,15 @@ fn rassembler<'a, 't>(
     formations
 }
 
-/// Ceux qui suivent le premier de la formation `f` tiennent leur place : leur vol voulu dans `voulues`. Vrai : l'un d'eux
-/// est loin derrière la sienne.
-fn tenir_les_rangs(f: &[&Appareil], suivis: &mut BTreeMap<u32, Suivi>, voulues: &mut Vec<(usize, Vol)>) -> bool {
+/// Ceux qui suivent le premier de la formation `f` tiennent leur place : leur vol voulu dans `voulues`. Rend de combien
+/// celui qui mène les attend : de 0, tous sont à leur place, à 1, l'un d'eux est loin derrière la sienne.
+fn tenir_les_rangs(f: &[&Appareil], suivis: &mut BTreeMap<u32, Suivi>, voulues: &mut Vec<(usize, Vol)>) -> f32 {
     let chef = f[0];
-    let mut attend = false;
+    let mut attend: f32 = 0.0;
     for (rang, x) in f.iter().enumerate().skip(1) {
         let (guide, cote) = place(rang, x.avion);
         let tenue = suivre(x, f[guide], cote);
-        attend |= tenue.retard > RETARD;
+        attend = attend.max((tenue.retard / RETARD).min(1.0));
         suivis.insert(x.numero, Suivi { chef: chef.numero, hauteur: chef.t.hauteur_croisiere });
         let en_vue = tenue.distance <= if x.avion { EN_VUE.1 } else { EN_VUE.0 };
         // Un hélicoptère qui décolle monte d'abord droit.
@@ -264,19 +269,41 @@ fn tenir_les_rangs(f: &[&Appareil], suivis: &mut BTreeMap<u32, Suivi>, voulues: 
     attend
 }
 
-/// Le vol voulu de celui qui mène la formation `f`, s'il va trop vite pour les siens, ou s'il en `attend` un.
-fn mener(f: &[&Appareil], attend: bool) -> Option<(usize, Vol)> {
+/// Vitesse voulue de l'hélicoptère `v` qui en mène d'autres vers `but`, d'après celle qu'il voudrait seul : sans virer si
+/// serré que les siens s'écarteraient, ni ralentir pour virer.
+fn virer_large(v: &Vol, but: Pos, voulue: [f32; 2]) -> [f32; 2] {
+    let (allure, n) = (v.elan.vitesse[0].hypot(v.elan.vitesse[1]), voulue[0].hypot(voulue[1]));
+    let virage = VIRE_LARGE.0 * VIRAGE;
+    if allure < PLUS_VITE || n < 1.0 || v.pos.distance(but) < VIRE_SERRE * allure * allure / virage {
+        return voulue;
+    }
+    let sens = v.elan.vitesse.map(|x| x / allure);
+    let cote = [-sens[1], sens[0]];
+    let (max, de_cote) = (virage * REACTION, scalaire(voulue, cote));
+    if de_cote.abs() <= max && scalaire(voulue, sens) > 0.0 {
+        return voulue;
+    }
+    let de_cote = max.min(0.9 * n).copysign(de_cote);
+    let avant = (n * n - de_cote * de_cote).sqrt();
+    [0, 1].map(|k| sens[k] * avant + cote[k] * de_cote)
+}
+
+/// Le vol voulu de celui qui mène la formation `f`, s'il va trop vite pour les siens ou vire trop serré ; `attend` : de
+/// combien il les attend, de 0 à 1.
+fn mener(f: &[&Appareil], attend: f32) -> Option<(usize, Vol)> {
     let chef = f[0];
     let plus_lent = f.iter().map(|x| x.allure).fold(f32::INFINITY, f32::min);
     let au_moins = chef.t.voilure_fixe.as_ref().map_or(0.0, |x| x.vitesse_min);
-    let allure = (plus_lent * if attend { ATTEND } else { MENE }).max(au_moins);
+    let allure = (plus_lent * (MENE - (MENE - ATTEND) * attend)).max(au_moins);
     let mut v = chef.vol;
     let n = v.vitesse[0].hypot(v.vitesse[1]);
-    if n <= allure {
-        return None;
+    if n > allure {
+        v.vitesse = v.vitesse.map(|w| w / n * allure);
     }
-    v.vitesse = v.vitesse.map(|w| w / n * allure);
-    Some((chef.k, v))
+    if let Some(but) = mene_a(&v, &chef.ordre).filter(|_| !chef.avion) {
+        v.vitesse = virer_large(&v, but, v.vitesse);
+    }
+    (v != chef.vol).then_some((chef.k, v))
 }
 
 /// Range en formation ceux qui vont au même endroit, et corrige leur vitesse (phase Decision, après les décisions de vol).
@@ -309,8 +336,8 @@ pub(super) fn voler_ensemble(
     for f in rassembler(&volants, peut_mener) {
         let attend = attendus.iter().any(|x| f[0].va_avec(x));
         if f.len() > 1 || attend {
-            let attend = tenir_les_rangs(&f, &mut suivis, &mut voulues) || attend;
-            voulues.extend(mener(&f, attend));
+            let retard = tenir_les_rangs(&f, &mut suivis, &mut voulues);
+            voulues.extend(mener(&f, if attend { 1.0 } else { retard }));
         }
     }
     for (k, v) in voulues {
@@ -321,7 +348,7 @@ pub(super) fn voler_ensemble(
 
 #[cfg(test)]
 mod tests {
-    use beta1_common::geo::{Pos, TileId};
+    use beta1_common::geo::TileId;
 
     use super::*;
     use crate::aeronefs::inertie::{helicoptere, passer};
@@ -331,10 +358,6 @@ mod tests {
     fn nh90() -> TypeAeronef {
         let c = crate::logistique::stock::tests::base();
         c.aeronef(c.id_aeronef("nh90-caiman-tth").unwrap()).unwrap().clone()
-    }
-
-    fn appareil(t: &TypeAeronef, numero: u32, vol: Vol) -> Appareil<'_> {
-        Appareil { k: 0, numero, vol, ordre: OrdreVol::Tenir, t, allure: t.vitesse, avion: false }
     }
 
     #[test]
@@ -358,17 +381,23 @@ mod tests {
         let mut vols = [[0.0, 0.0], [-400.0, 150.0], [-700.0, -100.0]].map(|p| Vol::pose(ICI.offset(p), 100.0, 0.0));
         let buts = [ICI.offset([6000.0, 0.0]), ICI.offset([6000.0, 9000.0])];
         let mut au_plus: f32 = 0.0;
-        for k in 0..4000 {
-            let x: Vec<Appareil> = (0..).zip(&vols).map(|(n, v)| appareil(&t, n, *v)).collect();
-            let tenues = [suivre(&x[1], &x[0], 1.0), suivre(&x[2], &x[1], -1.0)];
-            let attend = tenues.iter().any(|t| t.retard > RETARD);
-            vols[0].vitesse = passer(vols[0].pos, buts[usize::from(k > 1600)], t.vitesse, t.vitesse)
-                .map(|w| w * if attend { ATTEND } else { MENE });
-            for (v, tenue) in vols[1..].iter_mut().zip(&tenues) {
-                v.vitesse = tenue.vitesse;
-                if k > 1500 {
-                    au_plus = au_plus.max(tenue.distance);
-                }
+        for tick in 0..4000 {
+            let but = buts[usize::from(tick > 1600)];
+            vols[0].vitesse = passer(&vols[0], but, t.vitesse, t.vitesse);
+            let ordre = OrdreVol::Passer { but, boucle: false };
+            let x: Vec<Appareil> = (0..3)
+                .map(|k| Appareil { k, numero: k as u32, vol: vols[k], ordre, t: &t, allure: t.vitesse, avion: false })
+                .collect();
+            if tick > 1500 {
+                let places = [suivre(&x[1], &x[0], 1.0), suivre(&x[2], &x[1], -1.0)];
+                au_plus = places.iter().fold(au_plus, |m, p| m.max(p.distance));
+            }
+            let mut voulues = Vec::new();
+            let f: Vec<&Appareil> = x.iter().collect();
+            let attend = tenir_les_rangs(&f, &mut BTreeMap::new(), &mut voulues);
+            voulues.extend(mener(&f, attend));
+            for (k, v) in voulues {
+                vols[k] = v;
             }
             vols.iter_mut().for_each(|v| helicoptere(v, &t));
         }

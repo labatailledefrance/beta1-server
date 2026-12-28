@@ -104,7 +104,7 @@ use epaves::Epaves;
 use escadrille::Escadrilles;
 pub use fret::{Mission, MissionFret};
 use heliportage::Heliportage;
-use inertie::{Elan, gagner, passer, vers_la_hauteur};
+use inertie::{Elan, gagner, passer, rejoindre, vers_la_hauteur};
 use navette::NavetteLargage;
 use passages::Passages;
 use passe::Passe;
@@ -929,7 +929,7 @@ fn sur_circuit(v: &mut Vol, (circuit, depart): (Patrouille, f32), allure: f32) -
     let e = v.pos.vector_to(point);
     let d = e[0].hypot(e[1]);
     let voulue = if d > PRES_DU_CIRCUIT {
-        passer(v.pos, point, allure, tenue)
+        passer(v, point, allure, tenue)
     } else {
         // Le long du circuit, là où il sera le temps de réagir, en revenant sur le point.
         let ici = v.avance + part(tenue * inertie::REACTION);
@@ -1032,9 +1032,8 @@ fn monter(t: &TypeAeronef, v: &mut Vol, but: Option<(Pos, [f32; 2])>, allure: f3
     v.vz = vers_la_hauteur(t, v, haute);
     let degage = (v.hauteur - DEGAGEMENT) / (TRANSITION * t.hauteur_croisiere);
     let part = if t.catapulte { 1.0 } else { degage.clamp(0.0, 1.0) };
-    if let Some((but, avec)) = but {
-        let w = gagner(v.pos, but, allure);
-        v.vitesse = [0, 1].map(|k| (w[k] + avec[k]) * part);
+    if let Some(but) = but {
+        v.vitesse = rejoindre(v, but, allure).map(|w| w * part);
     }
     if v.hauteur >= haute - A_SA_HAUTEUR {
         v.phase = PhaseVol::Croisiere;
@@ -1079,7 +1078,7 @@ fn aller_se_poser(
     }
     let cible = v.poser.map_or(but, |(c, _)| c);
     if v.pos.distance(cible) > ARRIVEE {
-        v.vitesse = gagner(v.pos, cible, allure);
+        v.vitesse = gagner(v, cible, allure);
     } else if v.poser.is_some() {
         v.phase = PhaseVol::Descente;
         v.vz = descente(t, v.hauteur);
@@ -1096,7 +1095,7 @@ fn croiser(t: &TypeAeronef, (v, o): (&mut Vol, &OrdreVol), allure: f32, appontag
         v.vitesse = sur_circuit(v, (circuit, depart), allure);
     }
     if let OrdreVol::Passer { but, .. } = *o {
-        v.vitesse = passer(v.pos, but, allure, allure);
+        v.vitesse = passer(v, but, allure, allure);
     }
     if let Some(p) = appontage {
         suivre_le_pont(v, &p, t.vitesse);
@@ -1109,8 +1108,7 @@ fn croiser(t: &TypeAeronef, (v, o): (&mut Vol, &OrdreVol), allure: f32, appontag
 
 /// Il gagne le point `p`, à `allure` m/s de plus que le navire au plus, et avance avec lui.
 fn suivre_le_pont(v: &mut Vol, p: &SurLePont, allure: f32) {
-    let w = gagner(v.pos, p.pos, allure);
-    v.vitesse = [w[0] + p.vitesse[0], w[1] + p.vitesse[1]];
+    v.vitesse = rejoindre(v, (p.pos, p.vitesse), allure);
 }
 
 /// En descente : vers la case choisie, ou vers son spot, qu'il suit avec le navire (`appontage`) ; un autre but le fait
@@ -1119,7 +1117,7 @@ fn descendre(t: &TypeAeronef, (v, o): (&mut Vol, &OrdreVol), appontage: Option<S
     let case = v.poser.filter(|(_, b)| *o == OrdreVol::Poser { but: *b }).map(|(c, _)| c);
     if let Some(c) = case {
         v.vz = descente(t, v.hauteur);
-        v.vitesse = gagner(v.pos, c, CORRECTION.0);
+        v.vitesse = gagner(v, c, CORRECTION.0);
         return;
     }
     if let Some(p) = appontage.filter(|p| p.a_sa_place) {
@@ -1263,6 +1261,7 @@ fn decider(
             OrdreVol::Apponter { navire } => spots.but(navire, place, v.phase != PhaseVol::Pose),
             _ => None,
         };
+        treuil::viser_la_porte(&mut o, terrain);
         // Le point demandé : ses tiles, dès qu'il y va.
         if let OrdreVol::Poser { but } | OrdreVol::Treuiller { but, .. } = o
             && !actives.0.contains_key(&but.tile)
@@ -1292,7 +1291,7 @@ fn decider(
                     && let Some(b) = bombe_de(&catalogue, a, emport)
                 {
                     let cible = passe.viser([de, fin], (emport.nombre, b.portee_largage), v.pos);
-                    v.vitesse = passer(v.pos, cible, allure, allure / 2.0);
+                    v.vitesse = passer(&v, cible, allure, allure / 2.0);
                 }
                 if let OrdreVol::Poser { but } = o {
                     let (terrain, places) = (terrain(but.tile), (&mut prises, au_treuil));
@@ -1302,8 +1301,8 @@ fn decider(
                 }
                 // Aussi celui qui n'a pas trouvé où se poser.
                 if let OrdreVol::Treuiller { but, .. } = o {
-                    let terrain = terrain(but.tile);
-                    treuil::aller(t, (&mut v, &mut o), terrain.as_deref(), allure, &mut stationnaires);
+                    let lue = terrain(but.tile).is_some();
+                    treuil::aller(t, &mut v, (but, lue), allure, &mut stationnaires);
                 }
             }
             PhaseVol::Treuil => {

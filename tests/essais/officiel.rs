@@ -16,30 +16,21 @@ use beta1_server::tiles::terrain::{P_EAU, P_PIETON, Terrain, case};
 use beta1_server::tiles::{TileActive, TilesActives};
 use beta1_server::unites::{Dedans, Mobile, Unite};
 
+// Celle du banc.
+#[path = "../../examples/banc/metropole.rs"]
+mod metropole;
+
 /// Lampaul, à Ouessant : la commune entière est tenue au départ.
 const LAMPAUL: TileId = TileId { ix: 102, iy: 6848 };
 const OUESSANT: u32 = 29_155;
 /// Basse mer de vive-eau en mer d'Iroise (cm, système du relief).
 const BASSE_MER: i32 = -400;
 
-/// Le scénario officiel sans l'outre-mer, dont le jeu d'essai n'a pas les tiles : le serveur y refuserait des
-/// constructions.
-fn metropole() -> Catalogue {
-    let mut t: toml::Table = commun::fichier_de_base("scenarios/officiel.toml", &[]).parse().unwrap();
-    let ici = |x: &toml::Value| x.get("zone").and_then(toml::Value::as_str).is_none_or(|z| z == "LAMB93");
-    for (_, v) in t["scenario"].as_table_mut().unwrap() {
-        if let Some(liste) = v.as_array_mut() {
-            liste.retain(ici);
-        }
-    }
-    commun::avec_scenario("metropole", &toml::to_string(&t).unwrap())
-}
-
 /// La partie, au premier calcul de la vue contrôle ; `None` sans le jeu d'essai.
 pub(crate) fn partie() -> Option<App> {
     let p = commun::publication_de_brest()?;
     assert!(p.contient(LAMPAUL), "le jeu d'essai n'a pas Ouessant");
-    let mut a = app::app(Monde::new(metropole(), Some(p), "officiel").unwrap(), 4, false);
+    let mut a = app::app(Monde::new(metropole::catalogue().unwrap(), Some(p), "officiel").unwrap(), 4, false);
     for _ in 0..=PERIODE {
         app::avancer_de(&mut a, 1);
         assert!(
