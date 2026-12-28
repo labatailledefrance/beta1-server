@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Caracal de la recherche et du sauvetage au combat : sans trait de régiment.
+[regiment]
+commandement = "helicos-air"

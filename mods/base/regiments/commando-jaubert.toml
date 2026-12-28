@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Assaut à la mer et contre-terrorisme maritime : sans trait de régiment.
+[regiment]
+commandement = "forfusco"

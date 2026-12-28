@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Commandement de la Légion étrangère (COMLE), organigramme du site.
+[commandement]
+parent = "terre"
+rang = 1

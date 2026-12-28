@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Ferries qui portent la 27e brigade d'infanterie de montagne : sans trait de régiment.
+[regiment]
+commandement = "ftm"

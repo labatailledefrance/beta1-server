@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Brigade de renseignement et de cyber-électronique (BRCE), organigramme du site.
+[commandement]
+parent = "capr"
+rang = 0

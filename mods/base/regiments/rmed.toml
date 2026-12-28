@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Régiment médical : sans trait de régiment.
+[regiment]
+commandement = "ssa"

@@ -13,6 +13,7 @@ use bevy::prelude::*;
 use beta1_common::geo::Pos;
 
 use super::avion::Avion;
+use super::inertie::vers_la_hauteur;
 use super::{Aeronef, OrdreVol, RESERVE, Reservoir, Vol, vers};
 use crate::app::DT;
 use crate::catalogue::{Catalogue, TypeAeronef};
@@ -167,7 +168,7 @@ pub(super) fn rejoindre(
         x.contact |= v.pos.distance(place) <= CONTACT && (v.cap - r.cap).cos() >= ALIGNE;
         v.vitesse = vers(v.pos, place, t.vitesse);
         let hauteur = r.hauteur.min(t.hauteur_croisiere);
-        v.vz = ((hauteur - v.hauteur) / DT).clamp(-t.vitesse_verticale, t.vitesse_verticale);
+        v.vz = vers_la_hauteur(t, v, hauteur);
         if v.pos.distance(r.pos) <= ATTENTION {
             let e = allures.entry(x.ravitailleur).or_insert((f32::INFINITY, f32::INFINITY));
             *e = (e.0.min(t.vitesse * ALLURE), e.1.min(t.hauteur_croisiere));
@@ -181,8 +182,7 @@ pub(super) fn rejoindre(
         if k < 1.0 {
             v.vitesse = v.vitesse.map(|x| x * k);
         }
-        let hauteur = hauteur.min(t.hauteur_croisiere);
-        v.vz = ((hauteur - v.hauteur) / DT).clamp(-t.vitesse_verticale, t.vitesse_verticale);
+        v.vz = vers_la_hauteur(t, v, hauteur.min(t.hauteur_croisiere));
     }
     if en_cours.0 != suivants {
         en_cours.0 = suivants;
@@ -208,6 +208,7 @@ pub(super) fn remplir(
         let (_, vr, rr, ar) = &liste[j];
         let Some(r) = en_vol(tr, vr, rr, &OrdreVol::Tenir) else { continue };
         let allure = ar.as_ref().map_or(0.0, |a| a.vitesse);
+        let marche = vr.elan.vitesse;
         let (_, v, reservoir, avion) = &mut liste[i];
         let place = r.place(x.tuyau);
         let d = v.pos.vector_to(place);
@@ -215,6 +216,7 @@ pub(super) fn remplir(
         let pas = (allure + RAPPROCHEMENT) * DT;
         v.pos = if n <= pas { place } else { v.pos.offset([d[0] / n * pas, d[1] / n * pas]) };
         v.cap = r.cap;
+        (v.elan.vitesse, v.elan.lacet) = (marche, 0.0);
         if let Some(a) = avion {
             a.vitesse = allure;
         }

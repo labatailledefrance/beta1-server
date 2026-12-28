@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Gendarmerie mobile (GM), organigramme du site.
+[commandement]
+parent = "gendarmerie"
+rang = 0

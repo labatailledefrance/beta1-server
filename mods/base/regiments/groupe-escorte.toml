@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Frégates qui gardent le mouillage : sans trait de régiment.
+[regiment]
+commandement = "fan"

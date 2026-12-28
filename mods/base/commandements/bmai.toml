@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Brigade de maintenance (BMAI), organigramme du site.
+[commandement]
+parent = "calt"
+rang = 4

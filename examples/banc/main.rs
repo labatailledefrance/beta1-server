@@ -78,7 +78,7 @@ impl Scene {
     fn catalogue(self) -> Resultat<Catalogue> {
         match self {
             Scene::Brest | Scene::Lande => combat::catalogue(),
-            Scene::Officiel => metropole::catalogue(),
+            Scene::Officiel => metropole::catalogue(false),
         }
     }
 }

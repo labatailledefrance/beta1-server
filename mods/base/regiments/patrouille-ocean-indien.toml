@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Patrouilleurs de La Réunion et de Mayotte : sans trait de régiment.
+[regiment]
+commandement = "fan"

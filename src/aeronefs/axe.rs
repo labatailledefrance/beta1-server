@@ -36,7 +36,7 @@ const ECART_LARGAGE: f32 = 150.0;
 /// Cosinus de 20°.
 const ALIGNE_LARGAGE: f32 = 0.94;
 /// Descente vers un axe suivi bas, en part de sa vitesse verticale : il y est avant le premier point.
-const DESCENTE: f32 = 0.7;
+pub(super) const DESCENTE: f32 = 0.7;
 /// Écart entre deux largages d'eau, au plus, en rayon mouillé : la traînée n'a pas de trou.
 const TRAINEE: f32 = 1.6;
 /// Hauteur sous laquelle il écope (m).

@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Force de guerre des mines (FGM), organigramme du site.
+[commandement]
+parent = "marine"
+rang = 0

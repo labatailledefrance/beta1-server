@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Commandement des actions spéciales Terre (CAS-T), organigramme du site.
+[commandement]
+parent = "cfot"
+rang = 2

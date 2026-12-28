@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Rouliers du renseignement, de l'artillerie et des transmissions : sans trait de régiment.
+[regiment]
+commandement = "ftm"

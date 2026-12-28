@@ -1,6 +1,7 @@
 //! Héliportage (G-06) : deux hélicoptères vident un PHA de sa compagnie à pied, par rotations ; un groupe qui a son
 //! véhicule à bord et un blessé y restent. Dans l'autre sens, l'un d'eux va prendre à terre deux groupes, et n'attend pas
-//! sans fin celui qui ne vient pas. Même hash à 1 et 8 threads, et après une reprise.
+//! sans fin celui qui ne vient pas. Même hash à 1 et 8 threads, et après une reprise. Parti d'un PHA en marche, un
+//! hélicoptère y revient se poser.
 
 use bevy::prelude::*;
 
@@ -14,6 +15,7 @@ use beta1_server::app::{self, Monde, secondes};
 use beta1_server::catalogue::Catalogue;
 use beta1_server::commandement::{Cible, OrdreRecu};
 use beta1_server::meteo::Horloge;
+use beta1_server::navires::{Nage, Navire};
 use beta1_server::sante::{Blessure, Sante};
 use beta1_server::tiles::Donnees;
 use beta1_server::unites::{ABord, Mobile, Ordre, OrdreJoueur, Unite};
@@ -193,6 +195,40 @@ fn la_compagnie_a_terre_par_rotations() {
     for h in helicos(&mut a) {
         assert_eq!((h.1.phase, h.2, h.3, h.5), (PhaseVol::Pose, OrdreVol::Tenir, 0, Some(pha)));
     }
+}
+
+/// Le seul navire du monde : sa position, sa vitesse (m/s).
+fn navire(a: &mut App) -> (Pos, f32) {
+    let mut q = a.world_mut().query::<(&Navire, &Nage)>();
+    q.iter(a.world()).map(|(_, n)| (n.pos, n.vitesse)).next().unwrap()
+}
+
+/// Il rattrape le navire, descend sur son spot en avançant avec lui, et s'y pose sans à-coup.
+#[test]
+fn il_apponte_sur_un_navire_en_marche() {
+    let mut a = monde("", 1);
+    let h = helicos(&mut a)[0];
+    let pha = h.5.expect("posé sur le pont");
+    ordonner(&mut a, vec![h.0], Consigne::Rejoindre { but: ZONE });
+    ordonner(&mut a, vec![pha], Consigne::Rejoindre { but: Pos::new(139, 6836, 0.0, -200.0) });
+    app::avancer_de(&mut a, secondes(120));
+    assert_eq!(helicos(&mut a)[0].5, None, "il a quitté le pont");
+    ordonner(&mut a, vec![h.0], Consigne::Embarquer { vehicule: pha });
+    jusqu_a(&mut a, secondes(240), "en descente", |a| {
+        let h = helicos(a)[0];
+        h.1.phase == PhaseVol::Descente && h.5 == Some(pha)
+    });
+    // Vu du navire, il ne saute pas, jusqu'au contact compris.
+    let vu_du_navire = |a: &mut App| navire(a).0.vector_to(helicos(a)[0].1.pos);
+    let mut avant = vu_du_navire(&mut a);
+    jusqu_a(&mut a, secondes(60), "posé", |a| {
+        let ici = vu_du_navire(a);
+        let saut = (ici[0] - avant[0]).hypot(ici[1] - avant[1]);
+        assert!(saut < 0.5, "un saut de {saut} m");
+        avant = ici;
+        helicos(a)[0].1.phase == PhaseVol::Pose
+    });
+    assert!(navire(&mut a).1 > 5.0, "le navire est toujours en marche");
 }
 
 #[test]

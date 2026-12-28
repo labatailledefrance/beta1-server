@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Mirage 2000D : sans trait de régiment.
+[regiment]
+commandement = "chasse"

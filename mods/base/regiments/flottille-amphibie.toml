@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Engins de débarquement laissés aux navires qui n'en ont pas : sans trait de régiment.
+[regiment]
+commandement = "ftm"

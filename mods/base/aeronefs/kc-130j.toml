@@ -29,7 +29,7 @@ sons = { vol = "turbopropulseur" }
 vitesse_min = 190.0
 # Roulage au décollage et à l'atterrissage sur piste courte.
 roulage = 700.0
-virage = 5.0
+virage = 4.0
 # Roulage au sol, entre son emplacement et la piste (km/h).
 vitesse_roulage = 30.0
 # Au décollage et à l'atterrissage, turbopropulseurs à pleine puissance : on l'entend de plus loin qu'en vol. Hypothèse (D-06).

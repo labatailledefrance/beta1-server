@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Nageurs de combat : sans trait de régiment.
+[regiment]
+commandement = "forfusco"

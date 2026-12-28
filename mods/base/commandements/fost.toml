@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Force océanique stratégique (FOST), organigramme du site.
+[commandement]
+parent = "marine"
+rang = 3

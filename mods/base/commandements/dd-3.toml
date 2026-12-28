@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# 3e division de débarquement (3e DD), organigramme du site.
+[commandement]
+parent = "corps-reconquete"
+rang = 0

@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Fusiliers de l'air, garde de l'aérodrome (à vérifier : pas d'escadron de ce nom) : sans trait de régiment.
+[regiment]
+commandement = "fusiliers-air"

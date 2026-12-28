@@ -58,7 +58,7 @@ pub struct Lieu {
     /// Emplois qu'il offre aux colons des environs, quand il sert (A-15). Absent : aucun.
     #[serde(default)]
     pub emploi: Option<Emploi>,
-    /// Un port : ce qu'il reçoit s'il est en outre-mer (G-03). Absent : rien.
+    /// Un port, ou une raffinerie à son propre terminal : ce qu'il reçoit s'il est en outre-mer (G-03). Absent : rien.
     #[serde(default)]
     pub arrivages: Option<Arrivages>,
     /// C'est un port, ou une gare : les navires, ou les trains, y font escale (D-03). Absent : aucun n'y vient.
@@ -186,8 +186,10 @@ impl Lieu {
         }
         if let Some(a) = &self.arrivages {
             a.verifier(erreurs);
-            if self.categorie != "ports" {
-                erreurs.push("arrivages : pour un port seulement (catégorie ports)".into());
+            if !["ports", "raffineries"].contains(&self.categorie.as_str()) {
+                erreurs.push(
+                    "arrivages : pour un port ou une raffinerie seulement (catégories ports et raffineries)".into(),
+                );
             }
         }
         if let Some(e) = &self.escale {

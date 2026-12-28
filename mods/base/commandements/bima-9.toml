@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# 9e brigade d'infanterie de marine (9e BIMa), organigramme du site.
+[commandement]
+parent = "dd-3"
+rang = 0

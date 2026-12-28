@@ -43,10 +43,11 @@ impl Appartenance {
 /// Crée les groupes constitués du scénario, dans un organigramme encore vide.
 pub(super) fn creer(o: &mut Organigramme, scenario: &Scenario) {
     let mut numeros: BTreeMap<Echelon, u8> = BTreeMap::new();
-    for echelon in scenario.constitues() {
+    for (k, echelon) in scenario.constitues().into_iter().enumerate() {
         let n = numeros.entry(echelon).or_insert(0);
         *n = n.saturating_add(1);
-        let f = Formation::neuve(None, echelon, None, *n, ECART_AD_HOC);
+        let mut f = Formation::neuve(None, echelon, None, *n, ECART_AD_HOC);
+        f.regiment = scenario.regiments_constitues.get(k).copied().flatten();
         o.creer(f);
     }
 }

@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Surveillance et drones (ISR), organigramme du site.
+[commandement]
+parent = "air"
+rang = 1

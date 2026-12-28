@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Forces armées aux Antilles (FAA), organigramme du site.
+[commandement]
+parent = "souverainete"
+rang = 0

@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Transports civils aux Antilles : sans trait de régiment.
+[regiment]
+commandement = "ftm"

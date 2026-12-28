@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Hélicoptères (HELICO), organigramme du site.
+[commandement]
+parent = "air"
+rang = 4

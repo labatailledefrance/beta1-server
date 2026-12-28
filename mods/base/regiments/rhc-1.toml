@@ -1,3 +1,4 @@
 #:schema ../../../schema/objet.schema.json
 # 1er RHC, 4e brigade d'aérocombat (organigramme du site) : sans trait de régiment.
 [regiment]
+commandement = "bac-4"

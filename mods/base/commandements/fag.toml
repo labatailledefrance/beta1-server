@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Forces armées en Guyane (FAG), organigramme du site.
+[commandement]
+parent = "souverainete"
+rang = 1

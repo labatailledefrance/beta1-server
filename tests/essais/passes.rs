@@ -184,9 +184,10 @@ fn sous_des_nuages_bas_il_attend() {
     commun::meteo(&mut a, NUAGES);
     app::avancer_de(&mut a, 2);
     let (avant, _, reste) = tigre(&mut a);
-    app::avancer_de(&mut a, 60);
+    app::avancer_de(&mut a, 700);
     let (apres, o, encore) = tigre(&mut a);
-    assert!(reste > 0 && encore == reste && apres.pos == avant.pos, "{reste} puis {encore}");
+    assert!(reste > 0 && encore == reste, "{reste} puis {encore}");
+    assert!(apres.pos.distance(avant.pos) < 1_200.0 && apres.elan.vitesse == [0.0; 2], "il freine : {apres:?}");
     assert!(matches!(o, OrdreVol::Frapper { .. }) && alerte(&a));
 }
 

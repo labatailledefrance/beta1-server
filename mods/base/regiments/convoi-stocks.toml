@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Rouliers et pétroliers des stocks de la force : sans trait de régiment.
+[regiment]
+commandement = "ftm"

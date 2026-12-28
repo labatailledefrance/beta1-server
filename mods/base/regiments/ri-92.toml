@@ -1,3 +1,4 @@
 #:schema ../../../schema/objet.schema.json
 # 92e RI, 2e brigade blindée (organigramme du site) : sans trait de régiment.
 [regiment]
+commandement = "bb-2"

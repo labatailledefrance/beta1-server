@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Ferry de la brigade de garnison et de la gendarmerie mobile : sans trait de régiment.
+[regiment]
+commandement = "ftm"

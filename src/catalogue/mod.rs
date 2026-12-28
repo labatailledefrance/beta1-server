@@ -32,6 +32,7 @@ mod lieux;
 mod navires;
 pub mod objets;
 mod oceans;
+mod ouverture;
 mod plans;
 mod regles;
 mod scenario;
@@ -130,14 +131,15 @@ impl std::error::Error for Erreurs {}
 
 use beta1_common::catalogue::VueDeNuit;
 pub use beta1_common::catalogue::{
-    AeronefInitial, ArmeDeBord, Batiments, Categorie, Charge, ChargePont, ClasseItineraire, ConstructionInitiale,
-    DepotInitial, Dotation, Echelon, Eclats, Ecopage, ElementFormation, ElementPlan, Emballages, Emplacement,
-    Extinction, Fleuve, FormationInitiale, Fret, Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme, IdBombe,
-    IdCombustible, IdConstruction, IdFormation, IdItineraire, IdNavire, IdRegiment, IdRessource, IdUnite, IdZombie,
-    LargageEau, LargageFret, MAX_EFFECTIF_FORMATION, MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial,
-    Plan, PontEnvol, Regiment, ReglesColons, ReglesSante, Scenario, SnleInitial, StocksLieux, SurchargeMaree, Textes,
-    TirIndirect, TypeAeronef, TypeArme, TypeBombe, TypeCombustible, TypeConstruction, TypeFormation, TypeNavire,
-    TypeOuvrage, TypeRessource, TypeTrain, TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
+    AeronefInitial, ArmeDeBord, Batiments, Categorie, Charge, ChargePont, ClasseItineraire, Commandement,
+    ConstructionInitiale, DepotInitial, Dotation, Echelon, Eclats, Ecopage, ElementFormation, ElementPlan, Emballages,
+    Emplacement, Extinction, Fleuve, FormationInitiale, Fret, Gabarit, GroupeInitial, Hopital, IdAeronef, IdArme,
+    IdBombe, IdCombustible, IdCommandement, IdConstruction, IdFormation, IdItineraire, IdNavire, IdRegiment,
+    IdRessource, IdUnite, IdZombie, LargageEau, LargageFret, MAX_CHAINE_COMMANDEMENT, MAX_EFFECTIF_FORMATION,
+    MAX_MUNITIONS_ARME, Motorisation, MunitionArme, NavireInitial, Plan, PontEnvol, Regiment, ReglesColons,
+    ReglesSante, Scenario, SnleInitial, StocksLieux, SurchargeMaree, Textes, TirIndirect, TypeAeronef, TypeArme,
+    TypeBombe, TypeCombustible, TypeConstruction, TypeFormation, TypeNavire, TypeOuvrage, TypeRessource, TypeTrain,
+    TypeUnite, TypeZombie, UniteCompte, VoilureFixe, identifiant_valide,
 };
 
 /// Catalogue compilé (types de `beta1-common`, que le client décode à
@@ -281,7 +283,8 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
     let mut unites = compiler_unites(&objets, (&ressources, &itineraires, &armes), racine, &mut erreurs);
     reaffecter(&objets, &mut unites, &mut erreurs);
     // Les constructions renvoient aux unités et aux régiments (bâtisseurs) : après eux.
-    let regiments = compiler_regiments(&objets);
+    let commandements = compiler_commandements(&objets, &mut erreurs);
+    let regiments = compiler_regiments(&objets, &commandements, &mut erreurs);
     let constructions = constructions::compiler(&objets, &ressources, (&unites, &regiments), &mut erreurs);
     if constructions.len() > u16::MAX as usize {
         erreurs.ajouter(racine, "plus de 65 535 types de constructions");
@@ -349,6 +352,7 @@ pub fn charger(racine: &Path, liste: &[String]) -> Result<Catalogue, Erreurs> {
         fleuves,
         surcharges_batiments,
         charges_ponts,
+        commandements,
         regiments,
         formations,
         recettes,
@@ -565,13 +569,59 @@ fn compiler_ressources(
     ressources
 }
 
-/// Régiments : les identifiants sont triés, donc leurs indices aussi.
-fn compiler_regiments(objets: &BTreeMap<(&'static str, String), Lu>) -> Vec<Regiment> {
-    let regiment = |((_, id), lu): (&(&'static str, String), &Lu)| match &lu.objet {
-        Objet::Regiment(r) => Some(Regiment { id: id.clone(), moral: r.moral as f32, debandade: r.debandade as f32 }),
-        _ => None,
+/// Commandements : les identifiants sont triés, donc leurs indices aussi.
+fn compiler_commandements(objets: &BTreeMap<(&'static str, String), Lu>, erreurs: &mut Erreurs) -> Vec<Commandement> {
+    let lus: Vec<(&String, &Lu, &objets::Commandement)> = objets
+        .iter()
+        .filter_map(|((_, id), lu)| if let Objet::Commandement(c) = &lu.objet { Some((id, lu, c)) } else { None })
+        .collect();
+    let ids: Vec<&String> = lus.iter().map(|x| x.0).collect();
+    let parents: Vec<Option<IdCommandement>> =
+        lus.iter().map(|(_, lu, c)| commandement(&ids, c.parent.as_ref(), "parent", &lu.chemin, erreurs)).collect();
+    for (k, (_, lu, _)) in lus.iter().enumerate() {
+        let au_dessus = std::iter::successors(Some(k), |k| parents[*k].map(|p| usize::from(p.0)));
+        if au_dessus.take(MAX_CHAINE_COMMANDEMENT + 1).count() > MAX_CHAINE_COMMANDEMENT {
+            erreurs.ajouter(&lu.chemin, "parent : cette chaîne de commandement tourne en rond, ou n'en finit pas");
+        }
+    }
+    let faire = |((id, _, c), parent): (&(&String, &Lu, &objets::Commandement), Option<IdCommandement>)| Commandement {
+        id: (*id).clone(),
+        parent,
+        rang: c.rang,
     };
-    objets.iter().filter_map(regiment).collect()
+    lus.iter().zip(parents).map(faire).collect()
+}
+
+/// Commandement par identifiant, parmi `ids`, triés ; une erreur sur le fichier s'il manque.
+fn commandement(
+    ids: &[&String],
+    nom: Option<&String>,
+    champ: &str,
+    chemin: &Path,
+    erreurs: &mut Erreurs,
+) -> Option<IdCommandement> {
+    let nom = nom?;
+    let trouve = ids.binary_search(&nom).ok();
+    if trouve.is_none() {
+        erreurs.ajouter(chemin, format!("{champ} : aucun commandement « {nom} »"));
+    }
+    trouve.map(|i| IdCommandement(i as u16))
+}
+
+/// Régiments : les identifiants sont triés, donc leurs indices aussi.
+fn compiler_regiments(
+    objets: &BTreeMap<(&'static str, String), Lu>,
+    commandements: &[Commandement],
+    erreurs: &mut Erreurs,
+) -> Vec<Regiment> {
+    let ids: Vec<&String> = commandements.iter().map(|c| &c.id).collect();
+    let mut v = Vec::new();
+    for ((_, id), lu) in objets {
+        let Objet::Regiment(r) = &lu.objet else { continue };
+        let commandement = commandement(&ids, r.commandement.as_ref(), "commandement", &lu.chemin, erreurs);
+        v.push(Regiment { id: id.clone(), moral: r.moral as f32, debandade: r.debandade as f32, commandement });
+    }
+    v
 }
 
 /// Chaque objet a son nom affiché ; sauf les styles, le marquage, les grands ouvrages, les monuments, le mobilier et les
@@ -1227,6 +1277,8 @@ fn compiler_scenario(id: &str, s: &objets::Scenario, type_zombie: IdZombie, grou
         formations: Vec::new(),
         aeronefs: Vec::new(),
         navires: Vec::new(),
+        regiments_constitues: Vec::new(),
+        ordres: Vec::new(),
         depots: Vec::new(),
         constructions: Vec::new(),
         stocks_lieux: Vec::new(),

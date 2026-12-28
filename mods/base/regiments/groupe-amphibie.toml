@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Porte-hélicoptères amphibies et leurs engins de débarquement : sans trait de régiment.
+[regiment]
+commandement = "fan"

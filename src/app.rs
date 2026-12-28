@@ -574,7 +574,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
         }
     }
     // Organigramme du départ (D-01) : les formations du scénario, et les groupes à déployer.
-    let (organigramme, groupes) =
+    let (organigramme, groupes, ouverture) =
         monde.scenario.as_ref().map(|s| crate::commandement::deplier(&monde.catalogue, s)).unwrap_or_default();
     // Tiles du scénario, et celles où il place des groupes et des aéronefs.
     let mut tiles_initiales: Vec<TileId> = monde
@@ -604,7 +604,7 @@ pub fn app(monde: impl Into<Monde>, threads: usize, paced: bool) -> App {
     // Les groupes à bord d'un navire ne dégagent rien : ils ne sont pas à terre.
     let a_terre = groupes.iter().filter(|(_, g)| g.navire.is_none());
     app.insert_resource(crate::zombies::Degages(a_terre.map(|(_, g)| (g.position, g.rayon_degage)).collect()));
-    app.insert_resource(organigramme);
+    app.insert_resource(organigramme).insert_resource(ouverture);
     app.insert_resource(crate::unites::GroupesEnAttente(groupes));
     let regles = ReglesTerrain {
         gue: monde.catalogue.eaux().map(|e| e.gue),

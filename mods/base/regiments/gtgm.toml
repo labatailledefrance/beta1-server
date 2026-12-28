@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Groupement tactique de gendarmerie mobile : sans trait de régiment.
+[regiment]
+commandement = "gm"

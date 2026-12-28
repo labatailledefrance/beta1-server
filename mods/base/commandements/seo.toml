@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Service de l'énergie opérationnelle (SEO), organigramme du site.
+[commandement]
+parent = "services"
+rang = 2

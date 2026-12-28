@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Brigade des forces spéciales Terre (FST), organigramme du site.
+[commandement]
+parent = "cas-t"
+rang = 0

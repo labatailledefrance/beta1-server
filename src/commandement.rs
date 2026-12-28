@@ -35,6 +35,8 @@
 //! **Parcours** ([`parcours`]) : des points de passage, une fois ou en boucle ; le chef envoie
 //! ses unités de l'un à l'autre par des `Rejoindre` ordinaires.
 //!
+//! **Ordres du départ** ([`ouverture`]) : ceux que le scénario donne à ce qu'il pose.
+//!
 //! Une formation peut aussi se lever en cours de partie, parmi les colons ([`levees`]). Des navires font un groupe naval,
 //! des aéronefs une patrouille ([`constitues`]).
 //!
@@ -65,9 +67,11 @@ use crate::unites::{ABord, Deceder, FinInstruction, Mobile, OrdreJoueur, Recepti
 pub mod constitues;
 mod decomposition;
 mod levees;
+pub mod ouverture;
 pub mod parcours;
 
 use constitues::{Appartenance, Constitues};
+use ouverture::{Ouverture, Posees};
 use parcours::{ParcoursSuivis, Suites};
 
 /// Écart entre les subordonnées d'une formation sans modèle (m).
@@ -246,22 +250,32 @@ fn cap_de(v: [f32; 2]) -> Option<u8> {
 /// Organigramme du départ d'un scénario et groupes à déployer : (formation, groupe). Les groupes
 /// navals et les patrouilles d'abord ([`constitues`]), sans rien à déployer ici, puis les groupes
 /// ad hoc, puis, pour chaque formation posée, le commandement de chacune de ses formations à sa
-/// place du dispositif, en profondeur d'abord.
-pub fn deplier(catalogue: &Catalogue, scenario: &Scenario) -> (Organigramme, Vec<(u32, GroupeInitial)>) {
+/// place du dispositif, ou à celle que lui donne le scénario, en profondeur d'abord. Et les ordres du départ.
+pub fn deplier(catalogue: &Catalogue, scenario: &Scenario) -> (Organigramme, Vec<(u32, GroupeInitial)>, Ouverture) {
     let mut o = Organigramme::default();
     constitues::creer(&mut o, scenario);
+    let mut posees = Posees { constitues: o.prochaine, ..default() };
     let mut groupes = Vec::new();
     for g in &scenario.groupes {
         let mut f = Formation::neuve(None, Echelon::Groupe, None, 0, ECART_AD_HOC);
         f.regiment = g.regiment;
         f.cap = g.cap;
-        groupes.push((o.creer(f), g.clone()));
+        let n = o.creer(f);
+        posees.groupes.push(n);
+        groupes.push((n, g.clone()));
     }
     for f in &scenario.formations {
         let p = Pose { regiment: f.regiment, navire: f.navire, rayon: f.rayon_degage, cap: f.cap };
-        o.poser(catalogue, &mut groupes, f.modele, f.position, None, 0, &p);
+        let premier = groupes.len();
+        let n = o.poser(catalogue, &mut groupes, f.modele, f.position, None, 0, &p);
+        let siens = &mut groupes[premier..];
+        for ((_, g), &(position, cap)) in siens.iter_mut().zip(&f.places) {
+            (g.position, g.cap) = (position, cap);
+        }
+        posees.formations.push((n, siens.iter().map(|(n, _)| *n).collect()));
     }
-    (o, groupes)
+    let ordres = posees.ordres(scenario);
+    (o, groupes, ordres)
 }
 
 /// Ce que toutes les formations d'une même pose partagent.
@@ -755,6 +769,10 @@ pub struct Decomposition;
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Reception;
 
+/// Les ordres du départ ([`ouverture`]) : ceux des joueurs se rangent après, pour l'emporter.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct OrdresDuDepart;
+
 /// Mise à jour de la vue de l'organigramme (phase Sortie) : qui la lit se range après.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct VueSet;
@@ -773,6 +791,7 @@ impl Plugin for CommandementPlugin {
             .init_resource::<OrganigrammeVu>()
             .init_resource::<ParcoursSuivis>()
             .init_resource::<Suites>()
+            .init_resource::<Ouverture>()
             .add_message::<OrdreRecu>()
             .add_message::<Affectation>()
             .add_message::<parcours::Marche>()
@@ -783,6 +802,15 @@ impl Plugin for CommandementPlugin {
                     .in_set(ReceptionOrdres)
                     .before(Decomposition)
                     .run_if(parcours::a_relever),
+            )
+            .add_systems(
+                FixedUpdate,
+                ouverture::donner
+                    .in_set(Phase::Entrees)
+                    .in_set(ReceptionOrdres)
+                    .in_set(OrdresDuDepart)
+                    .before(Decomposition)
+                    .run_if(ouverture::heure),
             )
             .add_systems(
                 FixedUpdate,

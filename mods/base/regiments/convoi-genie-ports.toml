@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Rouliers de la brigade du génie, de la brigade portuaire et de l'évacuation des corps : sans trait de régiment.
+[regiment]
+commandement = "ftm"

@@ -10,12 +10,12 @@ use bevy::prelude::*;
 
 use beta1_common::protocol::PhaseVol;
 
-use super::avion::{Avion, sans_ralentir};
-use super::axe::{ALIGNE, ATTEINT, VISEE};
+use super::avion::{Avion, acceleration, sans_ralentir};
+use super::axe::{ALIGNE, ATTEINT, DESCENTE, VISEE, scalaire};
+use super::inertie::{Elan, PALIER, vers_la_hauteur};
 use super::plafond;
 use super::pont::{Appontage, Pont, Spots, SurPont};
 use super::{Aeronef, Emport, OrdreVol, RESERVE, Vol};
-use crate::app::DT;
 use crate::catalogue::{Catalogue, TypeAeronef, VoilureFixe};
 use crate::meteo::Ciel;
 
@@ -25,6 +25,12 @@ const APPROCHE: f32 = 4000.0;
 const HAUTEUR_APPROCHE: f32 = 300.0;
 /// Distance au milieu du navire sous laquelle il se pose (brins d'arrêt).
 const ARRIVEE: f32 = 150.0;
+/// Plus haut que cela au-dessus du pont (m), il n'accroche aucun brin.
+const ACCROCHE: f32 = 20.0;
+/// Vitesse où il aborde le point d'approche, en multiple de sa vitesse minimale.
+const ABORDE: f32 = 1.3;
+/// Visée en avant de lui en finale : cette part de la distance au navire, et au moins (m).
+const VISEE_FINALE: (f32, f32) = (0.3, 400.0);
 
 /// Ce qui change d'un avion embarqué pendant qu'il décide.
 struct Etat {
@@ -131,31 +137,41 @@ impl Etat {
     fn approcher(&mut self, p: &Pont, t: &TypeAeronef, f: &VoilureFixe) -> bool {
         let (v, av) = (&mut self.vol, &mut self.avion);
         let axe = [p.cap.cos(), p.cap.sin()];
-        let porte = p.centre.offset([-axe[0] * APPROCHE, -axe[1] * APPROCHE]);
+        // Le long de l'axe, depuis le milieu du navire ; négatif : derrière lui.
+        let le_long = |d: f32| p.centre.offset([axe[0] * d, axe[1] * d]);
+        let porte = le_long(-APPROCHE);
+        let s = scalaire(p.centre.vector_to(v.pos), axe);
         let (d_centre, d_porte) = (v.pos.distance(p.centre), v.pos.distance(porte));
-        let aligne = axe[0] * v.cap.cos() + axe[1] * v.cap.sin() >= ALIGNE;
-        if !av.finale_pont && self.pont.0.is_some() && d_porte < ATTEINT / 2.0 && aligne {
+        let aligne = scalaire([v.cap.cos(), v.cap.sin()], axe) >= ALIGNE;
+        let assez_bas = v.hauteur < 1.5 * HAUTEUR_APPROCHE;
+        if !av.finale_pont && self.pont.0.is_some() && d_porte < ATTEINT / 2.0 && aligne && assez_bas {
             av.finale_pont = true;
         }
-        // Finale manquée (trop loin, désaligné) : il reprend le circuit.
-        if av.finale_pont && (d_centre > APPROCHE * 1.5 || self.pont.0.is_none()) {
+        // Finale manquée (navire dépassé, trop loin, plus de spot) : il reprend le circuit.
+        if av.finale_pont && (s > -ARRIVEE / 2.0 || d_centre > APPROCHE * 1.5 || self.pont.0.is_none()) {
             av.finale_pont = false;
         }
-        if av.finale_pont && d_centre <= ARRIVEE {
+        if av.finale_pont && d_centre <= ARRIVEE && v.hauteur - p.hauteur < ACCROCHE {
             return true;
         }
         let (cible, vitesse, hauteur) = if av.finale_pont {
-            let k = (d_centre / APPROCHE).clamp(0.0, 1.0);
-            let cible = p.centre.offset([axe[0] * VISEE, axe[1] * VISEE]);
-            (cible, f.vitesse_min, p.hauteur + (HAUTEUR_APPROCHE - p.hauteur) * k)
-        } else if d_porte < 3.0 * t.vitesse / f.virage.max(1e-3) && !aligne {
-            // Près du point mais pas dans l'axe : il va plus en amont pour y revenir aligné.
-            (porte.offset([-axe[0] * APPROCHE, -axe[1] * APPROCHE]), t.vitesse, HAUTEUR_APPROCHE)
+            // La hauteur de la pente là où il sera le temps de la prendre.
+            let k = ((d_centre - av.vitesse * PALIER) / APPROCHE).clamp(0.0, 1.0);
+            let visee = s + (-s * VISEE_FINALE.0).clamp(VISEE_FINALE.1, VISEE);
+            (le_long(visee), f.vitesse_min, p.hauteur + (HAUTEUR_APPROCHE - p.hauteur) * k)
         } else {
-            (porte, t.vitesse, HAUTEUR_APPROCHE.max(v.hauteur.min(t.hauteur_croisiere)))
+            let rayon = t.vitesse / f.virage.max(1e-3);
+            // Près du point mais pas dans l'axe : il va assez en amont pour y faire demi-tour et revenir aligné.
+            let en_amont = d_porte < 3.0 * rayon && !aligne;
+            let cible = if en_amont { le_long(-APPROCHE - 4.0 * rayon) } else { porte };
+            // Il ralentit et descend à temps : à la moitié de ce qu'il peut freiner, et avant de tourner près du point.
+            let vitesse = (ABORDE * f.vitesse_min).hypot((acceleration(f) * d_porte).sqrt()).min(t.vitesse);
+            let pente = DESCENTE * t.vitesse_verticale / t.vitesse.max(1.0);
+            let hauteur = HAUTEUR_APPROCHE + (d_porte - 3.0 * rayon).max(0.0) * pente;
+            (cible, vitesse, hauteur.min(v.hauteur.max(HAUTEUR_APPROCHE)).min(t.hauteur_croisiere))
         };
         v.vitesse = sans_ralentir(v.pos, cible, vitesse);
-        v.vz = ((hauteur - v.hauteur) / DT).clamp(-t.vitesse_verticale, t.vitesse_verticale);
+        v.vz = vers_la_hauteur(t, v, hauteur);
         v.phase = if v.hauteur > hauteur + 1.0 { PhaseVol::Descente } else { PhaseVol::Croisiere };
         false
     }
@@ -167,9 +183,53 @@ impl Etat {
         v.phase = PhaseVol::Pose;
         v.pos = p.spots.get(usize::from(place.spot)).copied().unwrap_or(p.centre);
         (v.hauteur, v.cap) = (p.hauteur, p.cap);
-        (v.vitesse, v.vz) = ([0.0; 2], 0.0);
+        (v.vitesse, v.vz, v.elan) = ([0.0; 2], 0.0, Elan::default());
         (self.avion.vitesse, self.avion.finale_pont) = (0.0, false);
         (self.avion.frappe, self.avion.attente) = (None, None);
         self.ordre = OrdreVol::Tenir;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use beta1_common::geo::{Pos, TileId};
+
+    use super::*;
+    use crate::aeronefs::Reservoir;
+    use crate::aeronefs::avion::piloter;
+
+    const ICI: Pos = Pos { tile: TileId { ix: 146, iy: 6837 }, local: [0.0; 2] };
+
+    /// D'où qu'il vienne, il finit dans l'axe du navire, à la hauteur du pont et à sa vitesse d'approche.
+    #[test]
+    fn il_apponte_d_ou_qu_il_vienne() {
+        let c = crate::logistique::stock::tests::base();
+        let t = c.aeronef(c.id_aeronef("rafale-m").unwrap()).unwrap();
+        let f = t.voilure_fixe.as_ref().unwrap();
+        let place = Appontage { navire: 0, spot: 0 };
+        for k in 0..48u8 {
+            let (loin, angle) = ([800.0, 4_000.0, 9_000.0, 30_000.0][usize::from(k % 4)], f32::from(k) * 0.9);
+            let (de, cap) = (ICI.offset([loin * angle.cos(), loin * angle.sin()]), f32::from(k) * 2.3);
+            let mut x = Etat {
+                vol: Vol { phase: PhaseVol::Croisiere, ..Vol::pose(de, t.hauteur_croisiere, cap) },
+                avion: Avion { vitesse: t.vitesse, ..Avion::hors_piste(ICI) },
+                ordre: OrdreVol::Apponter { navire: 0 },
+                pont: SurPont(Some(place)),
+            };
+            let vitesse = [12.0 * 0.4f32.cos(), 12.0 * 0.4f32.sin()];
+            let mut p = Pont { centre: ICI, cap: 0.4, hauteur: 17.0, spots: vec![], vitesse, largeur: 64.0, mer: 0.0 };
+            let mut ticks = 0;
+            while !x.approcher(&p, t, f) {
+                piloter((&mut x.vol, &mut x.avion), &mut Reservoir(t.reservoir), (t, f), false);
+                p.centre = p.centre.offset(vitesse.map(|w| w * crate::app::DT));
+                ticks += 1;
+                assert!(ticks < 12_000, "de {loin} m, essai {k} : il tourne encore, {:?}", x.vol);
+            }
+            let v = p.centre.vector_to(x.vol.pos);
+            let ecart = (v[0] * p.cap.sin() - v[1] * p.cap.cos()).abs();
+            assert!(ecart < 15.0, "essai {k} : à {ecart} m de l'axe");
+            assert!(x.vol.hauteur - p.hauteur < ACCROCHE, "essai {k} : à {} m", x.vol.hauteur);
+            assert!(x.avion.vitesse < 1.1 * f.vitesse_min, "essai {k} : à {} m/s", x.avion.vitesse);
+        }
     }
 }

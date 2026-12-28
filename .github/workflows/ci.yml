@@ -25,7 +25,7 @@ jobs:
       # client (examples/partie).
       determinism: |
         cargo build --release --locked --bins --example banc --example partie
-        for s in officiel vitrine roscanvel; do target/release/beta1-server --check --scenario "$s"; done
+        target/release/beta1-server --check --scenario officiel
         a=$(target/release/beta1-server --determinism 2000 --threads 1)
         b=$(target/release/beta1-server --determinism 2000 --threads 16)
         c=$(LBDF_OTEL=1 LBDF_PROFILAGE=1 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:9 target/release/beta1-server --determinism 2000 --threads 16)

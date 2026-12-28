@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Base pétrolière interarmées : dépôts de carburant et camions-citernes : sans trait de régiment.
+[regiment]
+commandement = "seo"

@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Ferries qui portent la 7e brigade blindée : sans trait de régiment.
+[regiment]
+commandement = "ftm"

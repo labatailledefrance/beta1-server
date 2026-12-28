@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Armée de l'Air et de l'Espace (AAE), organigramme du site.
+[commandement]
+parent = "ema"
+rang = 3

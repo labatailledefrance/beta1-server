@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Commandement de l'appui terrestre numérique et cyber (CATNC), organigramme du site.
+[commandement]
+parent = "cfot"
+rang = 4

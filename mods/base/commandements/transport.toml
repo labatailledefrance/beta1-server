@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Transport aérien (TRANS), organigramme du site.
+[commandement]
+parent = "air"
+rang = 0

@@ -52,6 +52,7 @@ mod ouvrages;
 mod poches;
 mod recettes;
 mod sante;
+mod scenario;
 mod servie;
 mod sieges;
 mod styles;
@@ -98,6 +99,10 @@ pub use ouvrages::Ouvrage;
 pub use poches::{LieuPose, PochePosee, SitePose};
 pub use recettes::{Arrivages, EnginNeuf, Recette};
 pub use sante::{ParametresSante, RessourcesSante, Sante};
+pub use scenario::{
+    AeronefPose, ConstituePose, ConstructionPosee, Depot, FormationPosee, Groupe, NavetteOrdre, NavirePose,
+    OrdreDepart, ParcoursOrdre, PatrouilleOrdre, PlaceGroupe, PointOrdre, Scenario, SnlePose, StocksLieux,
+};
 pub use servie::ArmeServie;
 pub use sieges::Siege;
 pub use styles::{FacadeStyle, MursStyle, Style, Teintes, ToitsStyle, teinte};
@@ -209,6 +214,8 @@ pub enum Objet {
     /// Emballages : caisses, palettes et conteneurs (D-05) : un objet de ce genre au plus ; sans
     /// lui, rien ne s'emballe.
     Emballages(Emballages),
+    /// Commandement au-dessus des régiments (D-01) : brigade, division, corps, armée.
+    Commandement(Commandement),
     /// Régiment et ses traits (SYSTEMES, traits de régiment).
     Regiment(Regiment),
     /// Plan : un groupe de constructions que le joueur pose d'un coup (CONSTRUCTIONS.md),
@@ -263,6 +270,7 @@ impl Objet {
             Objet::SurchargeBatiments(_) => "surcharge_batiments",
             Objet::Sante(_) => "sante",
             Objet::Emballages(_) => "emballages",
+            Objet::Commandement(_) => "commandement",
             Objet::Regiment(_) => "regiment",
             Objet::Plan(_) => "plan",
             Objet::Formation(_) => "formation",
@@ -312,6 +320,7 @@ impl Objet {
             Objet::SurchargeBatiments(b) => b.verifier("", erreurs),
             Objet::Sante(s) => s.parametres.verifier(erreurs),
             Objet::Emballages(e) => e.verifier(erreurs),
+            Objet::Commandement(_) => {}
             Objet::Regiment(r) => r.verifier(erreurs),
             Objet::Plan(p) => p.verifier(erreurs),
             Objet::Formation(f) => f.verifier(erreurs),
@@ -585,211 +594,6 @@ impl SurchargeMaree {
 /// Plus de tiles actives au démarrage que cela : sans doute une faute de frappe.
 pub const MAX_TILES_ACTIVES: i64 = 10_000;
 
-/// Scénario : ce qui existe au démarrage du monde.
-#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct Scenario {
-    /// Graine du monde : placement des zombies, hasard de la simulation.
-    #[schemars(range(min = 0))]
-    pub graine: i64,
-    /// Zombies par habitant de 2030 dans les zones peuplées (A-10 : métropole zombifiée).
-    #[schemars(range(min = 0.0, max = 10.0))]
-    pub densite_zombies: f64,
-    /// Type de zombie placé au départ (identifiant d'un objet `zombie`).
-    pub type_zombie: String,
-    /// Zones de projection où l'on place des zombies (l'outre-mer est humain, A-10).
-    pub zones_peuplees: Vec<ZoneProjection>,
-    /// Tiles actives au démarrage, en attendant que les unités les activent.
-    pub tiles_actives: Vec<Rectangle>,
-    /// Tiles sans zombie au départ (FOB Ouessant, G-06), quelle que soit leur population.
-    #[serde(default)]
-    pub sans_zombie: Vec<Rectangle>,
-    /// Groupes ad hoc placés au départ.
-    #[serde(default)]
-    pub groupes: Vec<Groupe>,
-    /// Formations placées au départ (D-01) : un modèle, avec toutes ses subordonnées.
-    #[serde(default)]
-    pub formations: Vec<FormationPosee>,
-    /// Aéronefs posés au départ.
-    #[serde(default)]
-    pub aeronefs: Vec<AeronefPose>,
-    /// Navires au départ, à flot ou à bord d'un autre ; un porteur avant ce qu'il porte.
-    #[serde(default)]
-    pub navires: Vec<NavirePose>,
-    /// Dépôts au départ (sans modèle : un point, un rayon, des stocks).
-    #[serde(default)]
-    pub depots: Vec<Depot>,
-    /// Constructions déjà bâties au départ (G-06), sans coût ni chantier, dans l'ordre :
-    /// un élément empilé vient après celui du dessous.
-    #[serde(default)]
-    pub constructions: Vec<ConstructionPosee>,
-    /// Stocks partiels des lieux d'une catégorie de `lieux.bin` (G-06) : un dépôt par lieu.
-    #[serde(default)]
-    pub stocks_lieux: Vec<StocksLieux>,
-    /// SNLE en patrouille (G-05) : invisibles, ils ne font que tirer leurs missiles.
-    #[serde(default)]
-    pub snle: Vec<SnlePose>,
-    /// Réfugiés de l'outre-mer au départ (A-14), par territoire : les colons qu'un navire peut aller chercher.
-    #[serde(default)]
-    pub refugies: Vec<Refugies>,
-    /// Bases avancées montrées sur la carte (C-02).
-    #[serde(default)]
-    pub fob: Vec<SitePose>,
-    /// Poches de survivants (A-10), montrées sur la carte.
-    #[serde(default)]
-    pub poches: Vec<PochePosee>,
-    /// Lieux qu'il ajoute à ceux de la carte (C-02), d'une catégorie de la chaîne ou d'un mod.
-    #[serde(default)]
-    pub lieux: Vec<LieuPose>,
-    /// Ce qu'il change aux bâtiments (B-02) : ceux qu'il pose, ceux qu'il retire, les dégâts de départ.
-    #[serde(default)]
-    pub batiments: Batiments,
-}
-
-/// SNLE en patrouille au départ : invisible, sans besoins logistiques.
-#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct SnlePose {
-    /// Nom affiché : un nom propre (« Le Triomphant »).
-    #[schemars(length(min = 1, max = 64))]
-    pub nom: String,
-    /// Missile (identifiant d'un objet `bombe` balistique).
-    pub missile: String,
-    /// Missiles à bord.
-    #[schemars(range(min = 0, max = 64))]
-    pub nombre: u16,
-}
-
-/// Stocks partiels des lieux d'une catégorie (bases et dépôts militaires, dépôts pétroliers,
-/// hôpitaux…) : le serveur pose un dépôt sur chaque lieu de la catégorie au démarrage.
-#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct StocksLieux {
-    /// Catégorie de lieux (`militaire`, `raffineries`, `hopitaux`… ou celle d'un mod), une fois par scénario et par
-    /// `lieu`.
-    pub categorie: String,
-    /// Un seul type de lieu de cette catégorie (identifiant d'un objet `lieu`) ; absent : tous ses lieux, sauf ceux
-    /// d'un type qui a ses propres stocks.
-    #[serde(default)]
-    pub lieu: Option<String>,
-    /// Rayon où l'on y puise (m).
-    #[schemars(range(min = 0.0, max = 5000.0))]
-    pub rayon: f64,
-    /// Stock de chaque lieu, par ressource (identifiant d'un objet `ressource`).
-    pub stocks: std::collections::BTreeMap<String, f64>,
-}
-
-/// Navire au départ : à flot au point, ou à bord d'un autre navire (`a_bord`), position
-/// du porteur alors.
-#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct NavirePose {
-    /// Zone de projection.
-    pub zone: ZoneProjection,
-    /// Abscisse dans la projection de la zone (m vers l'est).
-    pub x: f64,
-    /// Ordonnée dans la projection de la zone (m vers le nord).
-    pub y: f64,
-    /// Type (identifiant d'un objet `navire`).
-    #[serde(rename = "type")]
-    pub genre: String,
-    /// Cap (degrés, 0 = nord, sens horaire) ; 0 par défaut.
-    #[serde(default)]
-    #[schemars(range(min = 0.0, max = 360.0))]
-    pub cap: f64,
-    /// Nom dans le scénario, unique : les groupes et les embarcations à bord y renvoient.
-    #[serde(default)]
-    pub nom: Option<String>,
-    /// À bord de ce navire (son `nom`), qui le précède : une embarcation sur son radier.
-    #[serde(default)]
-    pub a_bord: Option<String>,
-    /// Nom affiché : un nom propre, sans traduction (« Tonnerre ») ; par défaut, celui du type.
-    #[serde(default)]
-    #[schemars(length(max = 64))]
-    pub nom_affiche: Option<String>,
-    /// Stocks en cale (G-06), par ressource : une navette de débarquement les met à terre une
-    /// fois les unités du navire débarquées.
-    #[serde(default)]
-    pub stocks: std::collections::BTreeMap<String, f64>,
-    /// Soute d'aviation, par ressource : le carburant et les munitions des hélicoptères posés
-    /// sur son pont d'envol ; les navettes ne la débarquent pas.
-    #[serde(default)]
-    pub aviation: std::collections::BTreeMap<String, f64>,
-    /// Colons à bord (A-15), dans la limite de ceux que prend son type : ils débarquent par un port repris.
-    #[serde(default)]
-    pub colons: u16,
-    /// Groupe naval : les navires qui portent le même naviguent ensemble, et un ordre se donne à tous ; le premier
-    /// du fichier commande.
-    #[serde(default)]
-    pub groupe: Option<String>,
-}
-
-/// Aéronef posé au départ, sur la case libre la plus proche du point.
-#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct AeronefPose {
-    /// Zone de projection.
-    pub zone: ZoneProjection,
-    /// Abscisse dans la projection de la zone (m vers l'est).
-    pub x: f64,
-    /// Ordonnée dans la projection de la zone (m vers le nord).
-    pub y: f64,
-    /// Type (identifiant d'un objet `aeronef`).
-    #[serde(rename = "type")]
-    pub genre: String,
-    /// Cap (degrés, 0 = nord, sens horaire) ; 0 par défaut.
-    #[serde(default)]
-    #[schemars(range(min = 0.0, max = 360.0))]
-    pub cap: f64,
-    /// Remplissage du réservoir, de 0 à 1 ; plein par défaut.
-    #[serde(default = "plein")]
-    #[schemars(range(min = 0.0, max = 1.0))]
-    pub carburant: f64,
-    /// Fret à bord au départ, par ressource (identifiant d'un objet `ressource`), dans la
-    /// limite de son fret ; aucun par défaut.
-    #[serde(default)]
-    pub cargaison: std::collections::BTreeMap<String, f64>,
-    /// Chargement d'armement au départ (identifiant d'un de ses `chargements`), armé ; le
-    /// premier par défaut.
-    #[serde(default)]
-    pub chargement: Option<String>,
-    /// Posé sur le pont d'envol de ce navire (son `nom`), qui le précède, au premier spot libre ;
-    /// sa position est alors celle du navire.
-    #[serde(default)]
-    pub pont: Option<String>,
-    /// Patrouille : les aéronefs qui portent la même reçoivent leurs ordres ensemble ; le premier du fichier commande.
-    #[serde(default)]
-    pub patrouille: Option<String>,
-}
-
-fn plein() -> f64 {
-    1.0
-}
-
-/// Construction déjà bâtie au départ (G-06) : le serveur la refuse au démarrage si son
-/// emprise tombe sur une case occupée (bâtiment, eau, autre construction) ou, empilée,
-/// sans l'élément du dessous ; il ne la décale jamais.
-#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct ConstructionPosee {
-    /// Zone de projection.
-    pub zone: ZoneProjection,
-    /// Abscisse du centre de l'emprise dans la projection de la zone (m vers l'est).
-    pub x: f64,
-    /// Ordonnée du centre de l'emprise (m vers le nord).
-    pub y: f64,
-    /// Type (identifiant d'un objet `construction`).
-    #[serde(rename = "type")]
-    pub genre: String,
-    /// Cap de son axe (degrés, 0 = nord, sens horaire) ; 0 par défaut.
-    #[serde(default)]
-    #[schemars(range(min = 0.0, max = 360.0))]
-    pub cap: f64,
-    /// Niveau : 0 au sol (par défaut), 1 sur un élément du même type, au même centre et au même cap.
-    #[serde(default)]
-    pub niveau: u8,
-}
-
 /// Plan (CONSTRUCTIONS.md, 2026-12-13) : un groupe de constructions (poste de combat, FOB)
 /// que le joueur pose d'un coup, tourné à sa guise ; chaque élément devient un chantier.
 /// Enregistré depuis l'éditeur de scénario, au format des constructions du scénario, autour
@@ -838,55 +642,6 @@ impl Plan {
             borne(&format!("constructions[{k}].cap"), c.cap, 0.0, 360.0, erreurs);
         }
     }
-}
-
-/// Dépôt sans modèle au départ (SYSTEMES, logistique) : un point, un rayon où l'on y puise,
-/// des stocks ; un dépôt avec modèle est une construction bâtie au départ (D-05).
-#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct Depot {
-    /// Zone de projection.
-    pub zone: ZoneProjection,
-    /// Abscisse dans la projection de la zone (m vers l'est).
-    pub x: f64,
-    /// Ordonnée dans la projection de la zone (m vers le nord).
-    pub y: f64,
-    /// Rayon où l'on y puise (m).
-    #[schemars(range(min = 0.0, max = 5000.0))]
-    pub rayon: f64,
-    /// Stock par ressource (identifiant d'un objet `ressource`), dans son unité de compte.
-    pub stocks: std::collections::BTreeMap<String, f64>,
-}
-
-/// Formation placée au départ (D-01) : un modèle, déployé avec toutes ses subordonnées en
-/// dispositif autour de sa position, ou à bord d'un navire.
-#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct FormationPosee {
-    /// Modèle (identifiant d'un objet `formation`).
-    pub formation: String,
-    /// Zone de projection.
-    pub zone: ZoneProjection,
-    /// Abscisse dans la projection de la zone (m vers l'est) : le centre du dispositif.
-    pub x: f64,
-    /// Ordonnée dans la projection de la zone (m vers le nord).
-    pub y: f64,
-    /// Cap (degrés, 0 = nord, sens horaire) : le dispositif tourne avec lui, ses membres le
-    /// prennent ; 0 par défaut.
-    #[serde(default)]
-    #[schemars(range(min = 0.0, max = 360.0))]
-    pub cap: f64,
-    /// Aucun zombie placé à moins de cette distance au départ (m) ; 50 par défaut.
-    #[serde(default = "rayon_degage")]
-    #[schemars(range(min = 0.0, max = 1000.0))]
-    pub rayon_degage: f64,
-    /// Régiment (identifiant d'un objet `regiment`), dont les traits s'appliquent à tous ses
-    /// membres.
-    #[serde(default)]
-    pub regiment: Option<String>,
-    /// À bord de ce navire au départ (son `nom` dans `navires`).
-    #[serde(default)]
-    pub a_bord: Option<String>,
 }
 
 /// Échelon d'une formation (D-01).
@@ -973,119 +728,6 @@ impl Formation {
         }
         if let Some(i) = &self.instruction {
             i.verifier(erreurs);
-        }
-    }
-}
-
-/// Groupe ad hoc placé au départ (D-01) : le premier membre commande ; une organisation réelle
-/// se pose plutôt en formation.
-#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct Groupe {
-    /// Zone de projection.
-    pub zone: ZoneProjection,
-    /// Abscisse dans la projection de la zone (m vers l'est).
-    pub x: f64,
-    /// Ordonnée dans la projection de la zone (m vers le nord).
-    pub y: f64,
-    /// Types des membres (identifiants d'objets `unite`), dans l'ordre de commandement.
-    pub membres: Vec<String>,
-    /// Cap du groupe (degrés, 0 = nord, sens horaire) : sa formation tourne avec lui, ses
-    /// membres le prennent ; 0 par défaut.
-    #[serde(default)]
-    #[schemars(range(min = 0.0, max = 360.0))]
-    pub cap: f64,
-    /// Aucun zombie placé à moins de cette distance au départ (m) ; 50 par défaut.
-    #[serde(default = "rayon_degage")]
-    #[schemars(range(min = 0.0, max = 1000.0))]
-    pub rayon_degage: f64,
-    /// Régiment (identifiant d'un objet `regiment`), dont les traits s'appliquent à ses membres.
-    #[serde(default)]
-    pub regiment: Option<String>,
-    /// À bord de ce navire au départ (son `nom` dans `navires`) : sa position est alors
-    /// celle du navire.
-    #[serde(default)]
-    pub a_bord: Option<String>,
-}
-
-fn rayon_degage() -> f64 {
-    50.0
-}
-
-impl Scenario {
-    fn verifier(&self, erreurs: &mut Vec<String>) {
-        if self.graine < 0 {
-            erreurs.push(format!("graine = {} négative", self.graine));
-        }
-        borne("densite_zombies", self.densite_zombies, 0.0, 10.0, erreurs);
-        for (nom, liste) in [("tiles_actives", &self.tiles_actives), ("sans_zombie", &self.sans_zombie)] {
-            let total = verifier_rectangles(nom, liste, erreurs);
-            if total > MAX_TILES_ACTIVES {
-                erreurs.push(format!("{nom} : {total} tiles, plus de {MAX_TILES_ACTIVES}"));
-            }
-        }
-        for (k, g) in self.groupes.iter().enumerate() {
-            if hors_zone(g.x, g.y) {
-                erreurs.push(format!("groupes[{k}] : position hors de la zone"));
-            }
-            if g.membres.is_empty() {
-                erreurs.push(format!("groupes[{k}] : aucun membre"));
-            }
-            borne(&format!("groupes[{k}].rayon_degage"), g.rayon_degage, 0.0, 1000.0, erreurs);
-            borne(&format!("groupes[{k}].cap"), g.cap, 0.0, 360.0, erreurs);
-        }
-        for (k, f) in self.formations.iter().enumerate() {
-            if hors_zone(f.x, f.y) {
-                erreurs.push(format!("formations[{k}] : position hors de la zone"));
-            }
-            borne(&format!("formations[{k}].rayon_degage"), f.rayon_degage, 0.0, 1000.0, erreurs);
-            borne(&format!("formations[{k}].cap"), f.cap, 0.0, 360.0, erreurs);
-        }
-        for (k, a) in self.aeronefs.iter().enumerate() {
-            if hors_zone(a.x, a.y) {
-                erreurs.push(format!("aeronefs[{k}] : position hors de la zone"));
-            }
-            borne(&format!("aeronefs[{k}].carburant"), a.carburant, 0.0, 1.0, erreurs);
-            borne(&format!("aeronefs[{k}].cap"), a.cap, 0.0, 360.0, erreurs);
-        }
-        for (k, c) in self.constructions.iter().enumerate() {
-            if hors_zone(c.x, c.y) {
-                erreurs.push(format!("constructions[{k}] : position hors de la zone"));
-            }
-            borne(&format!("constructions[{k}].cap"), c.cap, 0.0, 360.0, erreurs);
-        }
-        for (k, d) in self.depots.iter().enumerate() {
-            if hors_zone(d.x, d.y) {
-                erreurs.push(format!("depots[{k}] : position hors de la zone"));
-            }
-            borne(&format!("depots[{k}].rayon"), d.rayon, 0.0, 5000.0, erreurs);
-            verifier_stocks(&format!("depots[{k}]"), &d.stocks, erreurs);
-        }
-        for (k, x) in self.stocks_lieux.iter().enumerate() {
-            if self.stocks_lieux[..k].iter().any(|y| y.categorie == x.categorie && y.lieu == x.lieu) {
-                erreurs.push(format!("stocks_lieux[{k}] : catégorie « {} » deux fois", x.categorie));
-            }
-            borne(&format!("stocks_lieux[{k}].rayon"), x.rayon, 0.0, 5000.0, erreurs);
-            verifier_stocks(&format!("stocks_lieux[{k}]"), &x.stocks, erreurs);
-        }
-        poches::verifier((&self.fob, &self.poches, &self.lieux), erreurs);
-        self.batiments.verifier("batiments.", erreurs);
-    }
-}
-
-/// Un point (m vers l'est, m vers le nord) est hors de la projection d'une zone.
-fn hors_zone(x: f64, y: f64) -> bool {
-    !(0.0..f64::from(beta1_common::geo::ZONE_STRIDE) * 1000.0).contains(&x) || !(-2.0e7..=2.0e7).contains(&y)
-}
-
-/// Stocks d'un dépôt : ressources nommées, quantités dans [0, 1e9].
-fn verifier_stocks(ou: &str, stocks: &std::collections::BTreeMap<String, f64>, erreurs: &mut Vec<String>) {
-    for (ressource, &q) in stocks {
-        if ressource.trim().is_empty() {
-            erreurs.push(format!("{ou} : ressource sans nom"));
-        }
-        if !(0.0..=1.0e9).contains(&q) {
-            erreurs.push(format!("{ou}.stocks.{ressource} = {q} hors des bornes [0, 1e9]"));
         }
     }
 }
@@ -1290,6 +932,21 @@ pub struct Regiment {
     #[serde(default = "un_f64")]
     #[schemars(range(min = 0.0, max = 1.0))]
     pub debandade: f64,
+    /// Commandement dont il dépend, sa brigade (identifiant d'un objet `commandement`).
+    #[serde(default)]
+    pub commandement: Option<String>,
+}
+
+/// Commandement au-dessus des régiments (D-01) : il range l'organigramme du jeu, sans se commander.
+#[derive(Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Commandement {
+    /// Celui dont il dépend (identifiant d'un objet `commandement`) ; absent : au sommet.
+    #[serde(default)]
+    pub parent: Option<String>,
+    /// Sa place parmi ceux qui dépendent du même, le plus petit d'abord ; 0 par défaut.
+    #[serde(default)]
+    pub rang: u16,
 }
 
 impl Regiment {

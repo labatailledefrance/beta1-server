@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# 27e brigade d'infanterie de montagne (27e BIM), organigramme du site.
+[commandement]
+parent = "dr-1"
+rang = 2

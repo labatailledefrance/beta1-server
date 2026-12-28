@@ -1,10 +1,11 @@
 //! La partie officielle là où elle commence (G-06), sur ses vraies tiles : la base d'Ouessant, la flotte au mouillage en mer
-//! d'Iroise, la batterie de Roscanvel. Rien n'est posé dans l'eau, dans un mur ni à sec, et rien ne se plaint.
+//! d'Iroise. Rien n'est posé dans l'eau, dans un mur ni à sec, et rien ne se plaint.
 
 use bevy::prelude::*;
 
 use crate::commun;
 use beta1_common::geo::{Pos, TileId};
+use beta1_common::protocol::PhaseVol;
 use beta1_server::aeronefs::avion::Avion;
 use beta1_server::aeronefs::{Aeronef, Vol};
 use beta1_server::app::{self, Monde};
@@ -14,7 +15,11 @@ use beta1_server::controle::{Controle, PERIODE};
 use beta1_server::navires::{Nage, Navire, profondeur};
 use beta1_server::tiles::terrain::{P_EAU, P_PIETON, Terrain, case};
 use beta1_server::tiles::{TileActive, TilesActives};
-use beta1_server::unites::{Dedans, Mobile, Unite};
+use beta1_server::unites::{Dedans, Mobile, Postee, Unite};
+
+// Celle du banc.
+#[path = "../../examples/banc/metropole.rs"]
+mod metropole;
 
 /// Lampaul, à Ouessant : la commune entière est tenue au départ.
 const LAMPAUL: TileId = TileId { ix: 102, iy: 6848 };
@@ -22,24 +27,12 @@ const OUESSANT: u32 = 29_155;
 /// Basse mer de vive-eau en mer d'Iroise (cm, système du relief).
 const BASSE_MER: i32 = -400;
 
-/// Le scénario officiel sans l'outre-mer, dont le jeu d'essai n'a pas les tiles : le serveur y refuserait des
-/// constructions.
-fn metropole() -> Catalogue {
-    let mut t: toml::Table = commun::fichier_de_base("scenarios/officiel.toml", &[]).parse().unwrap();
-    let ici = |x: &toml::Value| x.get("zone").and_then(toml::Value::as_str).is_none_or(|z| z == "LAMB93");
-    for (_, v) in t["scenario"].as_table_mut().unwrap() {
-        if let Some(liste) = v.as_array_mut() {
-            liste.retain(ici);
-        }
-    }
-    commun::avec_scenario("metropole", &toml::to_string(&t).unwrap())
-}
-
-/// La partie, au premier calcul de la vue contrôle ; `None` sans le jeu d'essai.
-pub(crate) fn partie() -> Option<App> {
+/// La partie, au premier calcul de la vue contrôle ; `None` sans le jeu d'essai. `au_repos` : personne n'y a d'ordre qui
+/// le fasse bouger.
+pub(crate) fn partie(au_repos: bool) -> Option<App> {
     let p = commun::publication_de_brest()?;
     assert!(p.contient(LAMPAUL), "le jeu d'essai n'a pas Ouessant");
-    let mut a = app::app(Monde::new(metropole(), Some(p), "officiel").unwrap(), 4, false);
+    let mut a = app::app(Monde::new(metropole::catalogue(au_repos).unwrap(), Some(p), "officiel").unwrap(), 4, false);
     for _ in 0..=PERIODE {
         app::avancer_de(&mut a, 1);
         assert!(
@@ -59,7 +52,7 @@ fn terrain(a: &App, p: Pos) -> Option<&Terrain> {
 
 #[test]
 fn la_partie_officielle_commence_sans_accroc() {
-    let Some(mut a) = partie() else { return };
+    let Some(mut a) = partie(false) else { return };
     let c = a.world().resource::<Catalogue>().clone();
     let mut ecarts = Vec::new();
 
@@ -72,7 +65,8 @@ fn la_partie_officielle_commence_sans_accroc() {
     ecarts
         .extend(baties.iter().filter(|x| x.travail < x.duree).map(|x| format!("construction {} pas bâtie", x.numero)));
 
-    let mut q = a.world_mut().query_filtered::<(&Unite, &Mobile), Without<Dedans>>();
+    // En haut d'une tour de guet, on est au-dessus de son emprise.
+    let mut q = a.world_mut().query_filtered::<(&Unite, &Mobile), (Without<Dedans>, Without<Postee>)>();
     let unites: Vec<(u32, u16, Pos)> = q.iter(a.world()).map(|(u, m)| (u.numero, u.genre.0, m.pos)).collect();
     assert!(unites.len() > 100, "{} unités à terre", unites.len());
     for (numero, genre, pos) in unites {
@@ -86,7 +80,8 @@ fn la_partie_officielle_commence_sans_accroc() {
 
     let mut q = a.world_mut().query::<(&Aeronef, &Vol, &Avion)>();
     for (x, v, avion) in q.iter(a.world()) {
-        if avion.bloque || (avion.emplacement.is_none() && avion.porte_avions.is_none()) {
+        let sans_place = v.phase == PhaseVol::Pose && avion.emplacement.is_none() && avion.porte_avions.is_none();
+        if avion.bloque || sans_place {
             ecarts.push(format!("avion {} sans place en {:?}", x.numero, v.pos));
         }
     }

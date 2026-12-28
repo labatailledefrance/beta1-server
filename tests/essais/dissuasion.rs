@@ -20,6 +20,8 @@ use beta1_server::unites::OrdreJoueur;
 
 /// Tile d'essai, à terre ; au sud, la mer.
 const T: TileId = TileId { ix: 146, iy: 6837 };
+/// Celle d'une cible à une trentaine de kilomètres : plus près, le souffle de sa propre arme abattrait l'avion.
+const LOIN: TileId = TileId { ix: 176, iy: 6837 };
 /// Le porte-avions au large, à 3 km au sud.
 const CDG: (f64, f64) = (146_500.0, 6_834_500.0);
 
@@ -86,7 +88,7 @@ fn monde(garnison: bool) -> App {
 }
 
 fn monde_a(garnison: bool, threads: usize) -> App {
-    let publication = commun::ouvrir(&[&[T]]);
+    let publication = commun::ouvrir(&[&[T], &[LOIN]]);
     commun::ecrire_lieux(&publication.racine, "ctm", &[("CTM de Rosnay", ctm())]);
     let m = Monde::new(catalogue(garnison), Some(publication), "officiel").unwrap();
     let mut a = app::app(m, threads, false);
@@ -138,7 +140,7 @@ fn armer_frapper_sur_un_vote_et_rentrer_apponter() {
     });
     assert_eq!((soute(&mut a, "aasm-hammer"), soute(&mut a, "asmp-a")), (18.0, 1.0));
     // Un ordre de frappe ordinaire ne fait pas partir une arme nucléaire.
-    let cible = Pos { tile: T, local: [200.0, 300.0] };
+    let cible = Pos { tile: LOIN, local: [200.0, 300.0] };
     ordonner(&mut a, vec![n], Consigne::Frapper { de: cible, a: cible });
     app::avancer_de(&mut a, 20);
     assert_eq!(rafale(&mut a).3, OrdreVol::Tenir);

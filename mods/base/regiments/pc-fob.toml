@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Poste de commandement interarmées de la FOB : sans trait de régiment.
+[regiment]
+commandement = "ema"

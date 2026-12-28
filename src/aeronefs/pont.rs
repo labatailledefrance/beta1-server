@@ -59,10 +59,12 @@ pub struct Pont {
     pub hauteur: f32,
     /// Position des spots.
     pub spots: Vec<Pos>,
+    /// Vitesse du navire (m/s).
+    pub vitesse: [f32; 2],
     /// Largeur du navire (m).
-    largeur: f32,
+    pub(super) largeur: f32,
     /// Hauteur des vagues au-delà de laquelle rien n'y apponte (m) ; 0 : la mer ne le gêne pas.
-    mer: f32,
+    pub(super) mer: f32,
 }
 
 impl Pont {
@@ -94,9 +96,23 @@ pub fn ponts<'a>(catalogue: &Catalogue, navires: impl Iterator<Item = (&'a Navir
             let (c, s) = (x.cap.cos(), x.cap.sin());
             let spots = p.spots.iter().map(|&[a, g]| x.pos.offset([c * a - s * g, s * a + c * g])).collect();
             let (hauteur, largeur, mer) = (p.hauteur, t.largeur, t.mer);
-            Some((n.numero, Pont { centre: x.pos, cap: x.cap, hauteur, spots, largeur, mer }))
+            let vitesse = [c * x.vitesse, s * x.vitesse];
+            Some((n.numero, Pont { centre: x.pos, cap: x.cap, hauteur, spots, vitesse, largeur, mer }))
         })
         .collect()
+}
+
+/// Où va un hélicoptère qui se pose sur un pont, qui avance avec le navire.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurLePont {
+    /// Le point.
+    pub pos: Pos,
+    /// C'est la place qu'il a réservée ; sinon, il y attend qu'une se libère.
+    pub a_sa_place: bool,
+    /// Hauteur du pont (m), cap et vitesse du navire (m/s).
+    pub hauteur: f32,
+    pub cap: f32,
+    pub vitesse: [f32; 2],
 }
 
 /// Les ponts d'envol à flot et leurs places, dans l'ordre où les aéronefs les demandent à ce tick.
@@ -134,15 +150,22 @@ impl Spots {
         Some(place)
     }
 
-    /// Où va sur ce pont un hélicoptère : sa `place`, et vrai ; sans place, l'attente à côté du navire, chacun à son
-    /// rang s'il est en vol (`en_vol`), et faux.
-    pub fn but(&mut self, navire: u32, place: Option<Appontage>, en_vol: bool) -> Option<(Pos, bool)> {
+    /// Où va sur ce pont un hélicoptère : sa `place` ; sans place, l'attente à côté du navire, chacun à son rang s'il
+    /// est en vol (`en_vol`).
+    pub fn but(&mut self, navire: u32, place: Option<Appontage>, en_vol: bool) -> Option<SurLePont> {
         let pont = self.ponts.get(&navire)?;
+        let sur_place = |pos, a_sa_place| SurLePont {
+            pos,
+            a_sa_place,
+            hauteur: pont.hauteur,
+            cap: pont.cap,
+            vitesse: pont.vitesse,
+        };
         if let Some(x) = place {
-            return Some((pont.spots.get(usize::from(x.spot)).copied().unwrap_or(pont.centre), true));
+            return Some(sur_place(pont.spots.get(usize::from(x.spot)).copied().unwrap_or(pont.centre), true));
         }
         self.en_attente += usize::from(en_vol);
-        Some((pont.attente(self.en_attente), false))
+        Some(sur_place(pont.attente(self.en_attente), false))
     }
 }
 
@@ -194,6 +217,7 @@ mod tests {
             cap: 0.0,
             hauteur: 15.6,
             spots: vec![centre.offset([-80.0, 8.0]), centre.offset([70.0, 8.0])],
+            vitesse: [0.0; 2],
             largeur: 32.0,
             mer: 0.0,
         };

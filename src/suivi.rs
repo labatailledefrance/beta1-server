@@ -165,7 +165,7 @@ impl Entites<'_, '_> {
         let mut f = Fiche::default();
         f.trait_("ordre", ordre);
         f.trait_("phase", vol.phase);
-        f.lieu(vol.pos, vol.vitesse[0].hypot(vol.vitesse[1]));
+        f.lieu(vol.pos, vol.elan.vitesse[0].hypot(vol.elan.vitesse[1]));
         f.trait_("où se poser", vol.poser);
         if let Some(t) = self.catalogue.aeronef(a.genre) {
             f.jauge("carburant", reservoir.0 / t.reservoir.max(1.0));

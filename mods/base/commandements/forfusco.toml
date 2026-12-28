@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Force maritime des fusiliers marins et commandos (FORFUSCO), organigramme du site.
+[commandement]
+parent = "marine"
+rang = 5

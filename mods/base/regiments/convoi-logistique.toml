@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Rouliers des trains et de la maintenance : sans trait de régiment.
+[regiment]
+commandement = "ftm"

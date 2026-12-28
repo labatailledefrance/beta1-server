@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Service interarmées des munitions (SIMu), organigramme du site.
+[commandement]
+parent = "services"
+rang = 3

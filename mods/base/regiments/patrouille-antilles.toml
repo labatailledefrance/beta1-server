@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Patrouilleurs des Antilles : sans trait de régiment.
+[regiment]
+commandement = "fan"

@@ -1,0 +1,5 @@
+#:schema ../../../schema/objet.schema.json
+# Commandement de l'entraînement et des écoles du combat interarmes (COMECIA), organigramme du site.
+[commandement]
+parent = "cfot"
+rang = 5

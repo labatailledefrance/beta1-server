@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Rafale Marine : sans trait de régiment.
+[regiment]
+commandement = "alavia"

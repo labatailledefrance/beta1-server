@@ -539,6 +539,29 @@ pub fn places_espacees(terrain: &Terrain, centre: Pos, n: usize, ecart: f32, cap
     places
 }
 
+/// Places des membres d'un groupe du scénario (G-06) autour de `centre`, au cap `cap`, leurs écarts (m) dans l'ordre :
+/// [`beta1_common::formation::espacees`] sur les cases praticables ; faute de cases, en ligne derrière le centre.
+pub fn places_du_groupe(terrain: &Terrain, centre: Pos, ecarts: &[f32], cap: u8) -> Vec<Pos> {
+    let mut places = Vec::with_capacity(ecarts.len());
+    if let Some(k) = case(centre.local) {
+        let (i0, j0) = ((k % GRID) as i32, (k / GRID) as i32);
+        let la = |di: i32, dj: i32| {
+            let (i, j) = (usize::try_from(i0 + di).ok()?, usize::try_from(j0 + dj).ok()?);
+            (i < GRID && j < GRID).then_some((i, j))
+        };
+        let libre = |di: i32, dj: i32| la(di, dj).is_some_and(|(i, j)| a_pied(terrain.passage(i, j)));
+        let ordre = beta1_common::formation::cases(cap, RAYON_DEPLOIEMENT);
+        let cases = beta1_common::formation::espacees(&ordre, ecarts, libre);
+        places.extend(
+            cases.into_iter().filter_map(|(di, dj)| la(di, dj)).map(|(i, j)| centre_de_case(centre.tile, j * GRID + i)),
+        );
+    }
+    for ecart in &ecarts[places.len()..] {
+        places.push(centre.offset([0.0, -(places.len() as f32) * CASE.max(*ecart)]));
+    }
+    places
+}
+
 impl Terrain {
     /// Tile hors des données : de la mer, où seul le zombie passe (jusqu'à l'estran, G-02).
     pub fn mer(id: TileId) -> Terrain {

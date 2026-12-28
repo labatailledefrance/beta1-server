@@ -1,0 +1,4 @@
+#:schema ../../../schema/objet.schema.json
+# Drones MQ-9 Reaper : sans trait de régiment.
+[regiment]
+commandement = "drones"

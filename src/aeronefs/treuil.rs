@@ -9,6 +9,8 @@
 //! **Élingue** (`elingue`) : posé, il accroche un véhicule léger, avec ceux qu'il porte ; il l'emporte suspendu sous lui,
 //! plus lentement. Envoyé se poser, il dépose d'abord sa charge au point demandé, puis se pose à l'écart.
 
+use std::sync::Arc;
+
 use bevy::prelude::*;
 
 use beta1_common::catalogue::IdUnite;
@@ -16,10 +18,11 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{Consigne, PhaseVol};
 
 use super::heliportage::Heliportage;
+use super::inertie::{gagner, vers_la_hauteur};
 use super::soute::Soute;
 use super::zones::ECART_POSER;
-use super::{ARRIVEE, Aeronef, Debarque, OrdreVol, PORTEE_EMBARQUEMENT, Vol, vers};
-use crate::app::{DT, Tick, ticks_de};
+use super::{ARRIVEE, Aeronef, CHOIX, Debarque, OrdreVol, PORTEE_EMBARQUEMENT, Vol};
+use crate::app::{Tick, ticks_de};
 use crate::catalogue::{Catalogue, TypeAeronef};
 use crate::quais::MiseATerre;
 use crate::tiles::greve::Greve;
@@ -30,7 +33,9 @@ use crate::unites::{Mobile, OrdreJoueur, Unite};
 /// Écart entre deux personnes au pied de la corde (m).
 const ECART: f32 = 1.5;
 /// Distance (m) où il attend que la place se libère.
-const ATTENTE: f32 = 60.0;
+const ATTENTE: f32 = 50.0;
+/// Vitesse où il corrige sa position en vol stationnaire (m/s).
+const MAINTIEN: f32 = 1.0;
 /// Places à pied cherchées au pied de la corde.
 const PLACES: usize = 64;
 
@@ -109,41 +114,47 @@ pub(super) fn en_station<'a>(vols: impl Iterator<Item = &'a Vol>) -> Vec<Pos> {
     vols.filter(|v| v.phase == PhaseVol::Treuil).map(|v| v.pos).collect()
 }
 
-/// En croisière vers le point où il va treuiller, à la vitesse `allure` : la vitesse voulue ; arrivé, il descend. Un seul
-/// à la fois : si l'un de ceux qui sont au treuil (`en_station`) y est, il attend son tour à l'écart.
-/// `terrain` : celui de la tile du point, si elle est active ; un bâtiment qu'on n'y trouve pas : ordre sans objet.
-pub(super) fn aller(
-    t: &TypeAeronef,
-    (v, o): (&mut Vol, &mut OrdreVol),
-    terrain: Option<&Terrain>,
-    allure: f32,
-    en_station: &mut Vec<Pos>,
-) {
-    let OrdreVol::Treuiller { but, toit } = o else { return };
-    if let (Some(id), Some(terrain)) = (*toit, terrain) {
-        match terrain.batiment(id) {
-            Some(b) => but.local = b.porte,
-            None => {
-                *o = OrdreVol::Tenir;
-                return;
-            }
-        }
+/// Au-dessus d'un bâtiment, il va à l'aplomb de sa porte, qu'il connaît dès que sa tile est active ; un bâtiment qu'on n'y
+/// trouve pas : ordre sans objet.
+pub(super) fn viser_la_porte(o: &mut OrdreVol, terrain: impl Fn(TileId) -> Option<Arc<Terrain>>) {
+    let OrdreVol::Treuiller { but, toit: Some(id) } = o else { return };
+    let Some(terrain) = terrain(but.tile) else { return };
+    match terrain.batiment(*id) {
+        Some(b) => but.local = b.porte,
+        None => *o = OrdreVol::Tenir,
     }
-    let pris = en_station.iter().any(|p| p.distance(*but) < ECART_POSER);
-    if v.pos.distance(*but) > if pris { ATTENTE } else { ARRIVEE } {
-        v.vitesse = vers(v.pos, *but, allure);
-    } else if !pris && terrain.is_some() {
+}
+
+/// En croisière vers le point `but` où il va treuiller, à la vitesse `allure` : la vitesse voulue ; arrivé, il descend, une
+/// fois la tile `lue`. Un seul à la fois : si un autre y est, ou l'a retenu avant lui (`en_station`), il attend son tour à
+/// l'écart.
+pub(super) fn aller(t: &TypeAeronef, v: &mut Vol, (but, lue): (Pos, bool), allure: f32, en_station: &mut Vec<Pos>) {
+    let ecart = but.vector_to(v.pos);
+    let d = ecart[0].hypot(ecart[1]);
+    if en_station.iter().any(|p| p.distance(but) < ECART_POSER) {
+        // Du côté d'où il vient ; juste au-dessus de l'autre, il recule.
+        let cote = if d > 1.0 { ecart.map(|x| x / d) } else { [-v.cap.cos(), -v.cap.sin()] };
+        v.vitesse = gagner(v, but.offset(cote.map(|x| x * ATTENTE)), allure);
+        return;
+    }
+    if d <= CHOIX {
+        en_station.push(but);
+    }
+    if d > ARRIVEE {
+        v.vitesse = gagner(v, but, allure);
+    } else if lue {
         prendre_place(t, v);
-        en_station.push(v.pos);
     }
 }
 
 /// Au treuil : il descend à sa hauteur et s'y tient, tant que son ordre l'y laisse ; sinon, il remonte. `suspendu` : il a
 /// une charge à déposer avant de se poser. `toit` : hauteur du bâtiment sous lui (m).
 pub(super) fn stationner(t: &TypeAeronef, v: &mut Vol, o: &OrdreVol, suspendu: bool, toit: f32) {
+    // Un peu plus loin que là où il a pris place : il corrige sans remonter.
+    let au_dessus = |but: Pos| v.pos.distance(but) <= 2.0 * ARRIVEE;
     let hauteur = match *o {
-        OrdreVol::Treuiller { but, .. } if v.pos.distance(but) <= ARRIVEE => t.treuil.map(|x| x.hauteur + toit),
-        OrdreVol::Poser { but } if suspendu && v.pos.distance(but) <= ARRIVEE => t.elingue.map(|e| e.longueur),
+        OrdreVol::Treuiller { but, .. } if au_dessus(but) => t.treuil.map(|x| x.hauteur + toit),
+        OrdreVol::Poser { but } if suspendu && au_dessus(but) => t.elingue.map(|e| e.longueur),
         // Il tient là où il est.
         OrdreVol::Tenir | OrdreVol::Debarquer => return,
         _ => None,
@@ -153,13 +164,16 @@ pub(super) fn stationner(t: &TypeAeronef, v: &mut Vol, o: &OrdreVol, suspendu: b
         v.vz = t.vitesse_verticale;
         return;
     };
-    let ecart = hauteur.min(t.hauteur_croisiere) - v.hauteur;
+    if let OrdreVol::Treuiller { but, .. } | OrdreVol::Poser { but } = *o {
+        v.vitesse = gagner(v, but, MAINTIEN);
+    }
+    let hauteur = hauteur.min(t.hauteur_croisiere);
     // Au dixième de mètre près : la hauteur se cumule en f32.
-    v.vz = if ecart.abs() < 0.1 { 0.0 } else { (ecart / DT).clamp(-t.vitesse_verticale, t.vitesse_verticale) };
+    v.vz = if (hauteur - v.hauteur).abs() < 0.1 { 0.0 } else { vers_la_hauteur(t, v, hauteur) };
 }
 
 /// Hauteur (m) du bâtiment au-dessus duquel il treuille ; 0 : aucun, ou sa tile n'est pas active.
-pub(super) fn hauteur_du_toit(o: &OrdreVol, terrain: impl Fn(TileId) -> Option<std::sync::Arc<Terrain>>) -> f32 {
+pub(super) fn hauteur_du_toit(o: &OrdreVol, terrain: impl Fn(TileId) -> Option<Arc<Terrain>>) -> f32 {
     let OrdreVol::Treuiller { but, toit: Some(id) } = *o else { return 0.0 };
     terrain(but.tile).and_then(|t| t.batiment(id).map(|b| b.hauteur)).unwrap_or(0.0)
 }
