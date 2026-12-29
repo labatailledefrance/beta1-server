@@ -611,6 +611,8 @@ struct Versions {
     production: Arc<(u64, Vec<beta1_common::protocol::ProductionVue>)>,
     /// Épaves des aéronefs, au tick où elles ont changé ; 0 tant qu'il n'y en a pas eu.
     epaves: Arc<(u64, Vec<beta1_common::protocol::EpaveVue>)>,
+    /// Consignes de tir, au tick où l'une d'elles a changé ; 0 tant qu'il n'y en a pas eu.
+    consignes_tir: Arc<(u64, Vec<beta1_common::protocol::ConsigneTirVue>)>,
     /// Feu des tiles où il est passé, à portée d'une vue.
     feux: Feux,
     /// Corps des tiles qui en ont eu.
@@ -660,8 +662,8 @@ fn broadcast_state(
         (Res<OrganigrammeVu>, Res<Suites>),
         (Res<crate::actions::ActionsEnCours>, Res<crate::transports::Transports>),
     ),
-    ((nucleaires, epaves), (degats, gravats, abattis), votes, dissuasion, votants): (
-        (Res<crate::explosions::Nucleaires>, Res<Epaves>),
+    ((nucleaires, epaves, consignes_tir), (degats, gravats, abattis), votes, dissuasion, votants): (
+        (Res<crate::explosions::Nucleaires>, Res<Epaves>, Res<crate::unites::ConsignesTir>),
         (Res<Degats>, Res<Gravats>, Res<Abattis>),
         Res<crate::dissuasion::Votes>,
         Res<crate::dissuasion::Dissuasion>,
@@ -691,6 +693,9 @@ fn broadcast_state(
     }
     if epaves.is_changed() && !(epaves.0.is_empty() && v.epaves.1.is_empty()) {
         v.epaves = Arc::new((tick.0.max(1), epaves.vues()));
+    }
+    if consignes_tir.is_changed() && !(consignes_tir.est_vide() && v.consignes_tir.1.is_empty()) {
+        v.consignes_tir = Arc::new((tick.0.max(1), consignes_tir.vues()));
     }
     let tenue = &courant.tenue;
     if v.garnisons.0 != tenue.version() {
@@ -747,6 +752,7 @@ fn broadcast_state(
         cales: cales.0.clone(),
         installations: installations.0.clone(),
         epaves: v.epaves.clone(),
+        consignes_tir: v.consignes_tir.clone(),
         degats: v.degats.1.clone(),
         coupures: coupures.0.clone(),
         habitants: None,

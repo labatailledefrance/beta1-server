@@ -67,6 +67,9 @@
 //! **En haut d'une tour de guet** ([`super::postes`]), une unité tire comme au sol, mais par-dessus tout
 //! ce qui monte moins haut que son regard.
 //!
+//! **Consigne de tir** ([`super::consignes_tir`]) : elle borne les portées, sur ceux qui chargent et sur ceux qui errent ;
+//! au contact, on tire toujours. Ni une mission de feu ni le combat à l'intérieur d'un bâtiment n'en dépendent.
+//!
 //! **La nuit** (A-11), qui n'a pas d'optique, ou plus de piles, tire de moins loin, sauf sur ce qu'éclaire un projecteur
 //! ([`crate::lumieres`]).
 //!
@@ -80,7 +83,7 @@ use bevy::prelude::*;
 
 use beta1_common::catalogue::{ArmeDeBord, IdRessource, VueDeNuit};
 use beta1_common::geo::{Pos, TILE_SIZE, TileId};
-use beta1_common::protocol::{Obus, PhaseVol};
+use beta1_common::protocol::{ConsigneTir, Obus, PhaseVol};
 use beta1_common::rng::{hash3, uniform};
 use beta1_common::vue::Conditions;
 
@@ -523,6 +526,8 @@ struct Monde<'a, 'w, 's, 'z> {
     hauteur: f32,
     /// Il ne tire que de près sur un zombie qui erre : son bruit attirerait les autres.
     discret: bool,
+    /// Ce qu'on lui permet de viser.
+    consigne: ConsigneTir,
     /// Secteur de l'arme : milieu (rad, repère de la carte) et demi-ouverture ; `None` : partout.
     secteur: Option<(f32, f32)>,
     /// Conditions de vue là où il est, fumée comprise, sa vue de nuit s'il n'a pas d'optique, et ce qui est éclairé (A-11).
@@ -556,7 +561,9 @@ impl Monde<'_, '_, '_, '_> {
 /// Cible pour une unité en `p` : (tile, identifiant, position, distance).
 fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Option<(TileId, u32, Pos, f32)> {
     let _m = crate::mesure!("chercher");
-    let [portees, portees_errants] = [arme.portee, arme.portee_errants].map(|x| m.portees(x));
+    // En vol, ou en marche s'il est un navire, il n'a plus personne à ne pas réveiller.
+    let errants = if m.discret { arme.portee_errants } else { arme.portee };
+    let [portees, portees_errants] = m.consigne.portees([arme.portee, errants]).map(|x| m.portees(x));
     let proches = {
         let _a = crate::mesure!("chercher:autour");
         // Sans lumière, rien ne se voit de plus loin que dans le noir.
@@ -570,7 +577,7 @@ fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Opt
         .into_iter()
         .map(|z| Proche { d: m.distance(z.d), ..z })
         .filter(|z| {
-            let lim = if z.errance && m.discret { portees_errants } else { portees };
+            let lim = if z.errance { portees_errants } else { portees };
             m.a_portee(z.pos, z.d, lim) && m.dans_le_secteur(p, z.pos) && !(m.incendiaire && z.en_feu)
         })
         .map(|z| (z.d, z.tile, z.id, z.pos))
@@ -649,9 +656,11 @@ fn suivre(p: Pos, cible: (TileId, u32), arme: &TypeArme, m: &Monde) -> Option<(T
     let _m = crate::mesure!("suivre");
     let (t, id) = cible;
     let z = m.actives.0.get(&t).and_then(|&e| m.zombies.get(e).ok())?;
-    let q = Pos { tile: t, local: z.liste.iter().find(|z| z.id == id)?.local };
+    let zombie = z.liste.iter().find(|z| z.id == id)?;
+    let q = Pos { tile: t, local: zombie.local };
+    let [charge, erre] = m.consigne.portees([arme.portee; 2]);
     let d = m.distance(p.distance(q));
-    let bonne = m.a_portee(q, d, m.portees(arme.portee))
+    let bonne = m.a_portee(q, d, m.portees(if zombie.etat == Etat::Errance { erre } else { charge }))
         && m.dans_le_secteur(p, q)
         && m.voit(p, q)
         && sans_danger(m.rayon, p, q, m.amis);
@@ -1013,7 +1022,7 @@ impl EnMain<'_> {
 pub fn tirer(
     (tick, catalogue): (Res<Tick>, Res<Catalogue>),
     (scenario, horloge, meteo): (Res<ScenarioEnCours>, Res<Horloge>, Res<Meteo>),
-    (lumieres, voiles): (Res<Lumieres>, Res<Voiles>),
+    (lumieres, voiles, consignes): (Res<Lumieres>, Res<Voiles>, Res<super::ConsignesTir>),
     actives: Res<TilesActives>,
     terrains: Query<&TileActive>,
     zombies: Query<&Zombies>,
@@ -1036,6 +1045,7 @@ pub fn tirer(
         let Tireur { numero, pos, hauteur, en_mouvement, precision, vitesse_tourelle, vue_de_nuit, .. } = tireur;
         let (discret, secondee, armes, feu) = (tireur.discret, tireur.secondee, tireur.armes, tireur.feu);
         let mut f = feu.clone();
+        let consigne = consignes.de(numero);
         let conditions = *vues.entry(pos.tile).or_insert_with(|| ciel.conditions(pos.tile));
         let vue = (voiles.conditions(conditions, pos), vue_de_nuit, &*lumieres);
         // Cap voulu pour la tourelle, donné par la première arme en tourelle qui cherche.
@@ -1069,6 +1079,7 @@ pub fn tirer(
                     incendiaire: munition.incendiaire,
                     hauteur,
                     discret,
+                    consigne,
                     secteur,
                     vue,
                 };

@@ -260,6 +260,8 @@ pub struct Instantane {
     pub installations: Arc<(u64, Vec<beta1_common::protocol::InstallationVue>)>,
     /// Épaves des aéronefs détruits (G-05), au tick où il y en a eu une de plus ou de moins.
     pub epaves: Arc<(u64, Vec<beta1_common::protocol::EpaveVue>)>,
+    /// Consignes de tir (D-02), au tick où l'une d'elles a changé ; 0 tant qu'il n'y en a pas eu.
+    pub consignes_tir: Arc<(u64, Vec<beta1_common::protocol::ConsigneTirVue>)>,
 }
 
 /// Cargaisons des véhicules suivis qui ont changé depuis l'envoi au client (`envoyees`).
@@ -677,11 +679,11 @@ impl Quota {
     }
 }
 
-/// Unités que `ordre` fait marcher, d'après l'organigramme `vue` : `Tenir` les arrête, sans
-/// itinéraire ; il passe toujours.
+/// Unités que `ordre` fait marcher, d'après l'organigramme `vue` : `Tenir` les arrête, un réglage de tir
+/// ne les déplace pas ; sans itinéraire, ils passent toujours.
 fn unites_en_marche(ordre: &OrdreRecu, vue: &VueOrganigramme) -> usize {
     match (&ordre.consigne, &ordre.cible) {
-        (Consigne::Tenir, _) => 0,
+        (Consigne::Tenir | Consigne::Tirer(_), _) => 0,
         (_, Cible::Unites(u)) => u.len(),
         (_, Cible::Formation(n)) => vue.effectif(*n),
     }

@@ -5,11 +5,12 @@ use bevy::prelude::*;
 
 use crate::commun;
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{Consigne, PhaseVol};
+use beta1_common::protocol::{Consigne, ConsigneTir, ModeTir, PhaseVol};
 use beta1_server::aeronefs::inertie::Elan;
 use beta1_server::aeronefs::{Aeronef, Vol};
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::Catalogue;
+use beta1_server::commandement::{Cible, OrdreRecu};
 use beta1_server::tiles::TilesActives;
 use beta1_server::unites::{Feu, Mobile, OrdreJoueur, TirEffectue, Unite};
 use beta1_server::zombies::{Zombie, Zombies};
@@ -129,6 +130,39 @@ fn une_crete_arrete_les_tirs() {
     poser_zombie(&mut a, 2000, p.offset([0.0, 60.0]), 0.0);
     app::avancer_de(&mut a, 300);
     assert_eq!(vivants(&mut a, 2000..2001), 0, "toujours debout");
+}
+
+/// Cessez-le-feu, puis une portée trop courte, puis feu libre : le même zombie, au même endroit.
+#[test]
+fn la_consigne_de_tir_retient_le_feu() {
+    let mut a = monde(&[(146_500.0, 6_837_600.0, &["vbci"])]);
+    let genre = commun::base().id_unite("vbci").unwrap();
+    let mut q = a.world_mut().query::<&Unite>();
+    let (numero, formation) =
+        q.iter(a.world()).find(|u| u.genre == genre).map(|u| (u.numero, u.formation)).expect("vbci");
+    let regler = |a: &mut App, cible, mode, portee| {
+        let consigne = Consigne::Tirer(ConsigneTir { mode, portee });
+        a.world_mut().write_message(OrdreRecu { origine: 1, cible, consigne });
+    };
+    let (p, _) = unite(&mut a, "vbci");
+    // À 200 m, dos au char : le canon le prendrait.
+    regler(&mut a, Cible::Formation(formation), ModeTir::CessezLeFeu, None);
+    app::avancer_de(&mut a, 2);
+    poser_zombie(&mut a, 1000, p.offset([0.0, 200.0]), std::f32::consts::FRAC_PI_2);
+    let coups = |a: &mut App| unite(a, "vbci").1.armes.iter().map(|x| x.total).sum::<u64>();
+    app::avancer_de(&mut a, 200);
+    assert_eq!(coups(&mut a), 0, "cessez-le-feu");
+    regler(&mut a, Cible::Unites(vec![numero]), ModeTir::Libre, Some(100));
+    app::avancer_de(&mut a, 200);
+    assert_eq!(coups(&mut a), 0, "plus loin que la portée permise");
+    // Au contact, il se défend, même sous cessez-le-feu.
+    regler(&mut a, Cible::Unites(vec![numero]), ModeTir::CessezLeFeu, None);
+    poser_zombie(&mut a, 2000, p.offset([10.0, 0.0]), 0.0);
+    app::avancer_de(&mut a, 200);
+    assert_eq!((vivants(&mut a, 2000..2001), vivants(&mut a, 1000..1001)), (0, 1), "au contact seulement");
+    regler(&mut a, Cible::Unites(vec![numero]), ModeTir::Libre, None);
+    app::avancer_de(&mut a, 300);
+    assert_eq!(vivants(&mut a, 1000..1001), 0, "feu libre");
 }
 
 #[test]

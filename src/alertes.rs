@@ -77,7 +77,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy::prelude::*;
 
 use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{AlerteVue, C_BLOQUE, Demande, EtatVote, GenreAlerte, MAX_ALERTES};
+use beta1_common::protocol::{AlerteVue, C_BLOQUE, Demande, EtatVote, GenreAlerte, MAX_ALERTES, ModeTir};
 
 use crate::aeronefs::avion::Avion;
 use crate::aeronefs::{Aeronef, Touches, Vol, entretien, plafond};
@@ -108,7 +108,7 @@ use crate::soutien::Soutien;
 use crate::trains::Arretes;
 use crate::unites::flammes::Flammes;
 use crate::unites::maree::Surprises;
-use crate::unites::{Feu, Mobile, Mordue, Ordre, Sorties, Unite};
+use crate::unites::{ConsignesTir, Feu, Mobile, Mordue, Ordre, Sorties, Unite};
 use crate::vehicules::{Avaries, Carburant};
 
 /// Période du relevé (ticks) : 1 s.
@@ -223,8 +223,8 @@ fn des_fosses(depots: &Depots, ordres: &Query<&Ordre>) -> Vec<Fait> {
     attendues.into_iter().map(|(n, p)| (n, GenreAlerte::FossePleine, p)).collect()
 }
 
-/// Groupes au combat : une alerte par groupe, sur son membre de plus petit rang.
-fn des_groupes(tick: u64, catalogue: &Catalogue, unites: &[Releve]) -> Vec<Fait> {
+/// Groupes au combat : une alerte par groupe, sur son membre de plus petit rang ; elle dit si on lui a interdit de tirer.
+fn des_groupes(tick: u64, catalogue: &Catalogue, consignes: &ConsignesTir, unites: &[Releve]) -> Vec<Fait> {
     let recent = |dernier: u64| dernier + COMBAT > tick;
     let mut ancres: BTreeMap<u32, (u16, u32, Pos)> = BTreeMap::new();
     let mut au_combat: BTreeSet<u32> = BTreeSet::new();
@@ -243,7 +243,11 @@ fn des_groupes(tick: u64, catalogue: &Catalogue, unites: &[Releve]) -> Vec<Fait>
             au_combat.insert(u.formation);
         }
     }
-    au_combat.iter().map(|g| (ancres[g].1, GenreAlerte::Attaquee, ancres[g].2)).collect()
+    let genre = |n| match consignes.de(n).mode {
+        ModeTir::CessezLeFeu => GenreAlerte::FeuRetenu,
+        ModeTir::Libre | ModeTir::Riposte => GenreAlerte::Attaquee,
+    };
+    au_combat.iter().map(|g| (ancres[g].1, genre(ancres[g].1), ancres[g].2)).collect()
 }
 
 /// Unités qu'un danger surprend : la mer sur l'estran (A-11), le feu (A-06) ; une alerte `genre` par
@@ -335,10 +339,13 @@ type Formations<'w> = (Res<'w, Sorties>, Res<'w, Gardes>);
 /// Ce qui brûle des constructions et des dépôts.
 type EnFeu<'w> = (Res<'w, crate::constructions::feu::EnFeu>, Res<'w, crate::logistique::feu::EnFeu>);
 
+/// Les unités, et la consigne de tir de chacune.
+type Unites<'w, 's> = (Query<'w, 's, EtatAlerte>, Res<'w, ConsignesTir>);
+
 /// Relève les alertes, une fois par seconde.
 fn relever(
     (tick, catalogue, production, ports): (Res<Tick>, Res<Catalogue>, Res<Production>, Res<Ports>),
-    (unites, avaries, surprises, flammes): (Query<EtatAlerte>, Res<Avaries>, Res<Surprises>, Res<Flammes>),
+    ((unites, consignes), avaries, surprises, flammes): (Unites, Res<Avaries>, Res<Surprises>, Res<Flammes>),
     (constructions, detruites, soutien, depots, en_feu): (
         Query<&Construction>,
         Res<Detruites>,
@@ -369,7 +376,7 @@ fn relever(
     }
     let mut liste: Vec<Releve> = unites.iter().collect();
     liste.sort_unstable_by_key(|(u, ..)| u.numero);
-    let mut faits = des_groupes(tick.0, &catalogue, &liste);
+    let mut faits = des_groupes(tick.0, &catalogue, &consignes, &liste);
     faits.extend(des_surprises(GenreAlerte::Maree, |n| surprises.touchent(n), &liste));
     faits.extend(des_surprises(GenreAlerte::Incendie, |n| flammes.touchent(n), &liste));
     faits.extend(des_surprises(GenreAlerte::Fumee, |n| flammes.enfumees.contains(&n), &liste));

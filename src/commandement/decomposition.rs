@@ -13,7 +13,7 @@ use super::constitues::Constitues;
 use super::parcours::ParcoursSuivis;
 use super::{Affectation, Cible, Membres, OrdreRecu, Organigramme, durable, retirer};
 use crate::app::Tick;
-use crate::unites::{Mobile, OrdreJoueur, Unite};
+use crate::unites::{Mobile, OrdreJoueur, ReglerTir, Unite};
 
 /// Ordres à des unités, dans l'ordre où elles les reçoivent.
 type Sortie = Vec<(Vec<u32>, Consigne)>;
@@ -30,6 +30,8 @@ struct EtatMajor<'a, 'w, 's> {
     connues: BTreeSet<u32>,
     /// Changements de formation à demander.
     affectations: Vec<Affectation>,
+    /// Consignes de tir à régler.
+    reglages: Vec<ReglerTir>,
 }
 
 impl EtatMajor<'_, '_, '_> {
@@ -57,6 +59,14 @@ impl EtatMajor<'_, '_, '_> {
         match (&r.cible, &r.consigne) {
             // Ils s'adressent à des colons, à une usine, pas à qui les reçoit : personne ne change d'ordre.
             (_, c @ (Consigne::Mobiliser { .. } | Consigne::Produire { .. })) => sortie.push((Vec::new(), c.clone())),
+            // Un réglage de tir ne change l'ordre de personne, et va aussi à qui a un ordre propre.
+            (cible, Consigne::Tirer(consigne)) => {
+                let unites = match cible {
+                    Cible::Formation(n) => self.organigramme.unites(*n, &self.membres),
+                    Cible::Unites(liste) => self.connues(liste),
+                };
+                self.reglages.push(ReglerTir { unites, consigne: *consigne });
+            }
             (Cible::Formation(n), Consigne::Detacher) => {
                 self.organigramme.detacher(*n);
                 if let Some(f) = self.organigramme.formations.get_mut(n) {
@@ -153,7 +163,7 @@ pub(super) fn decomposer(
     (mut organigramme, mut suivis): (ResMut<Organigramme>, ResMut<ParcoursSuivis>),
     (unites, constitues): (Query<(&Unite, Option<&Mobile>)>, Constitues),
     mut ordres: MessageWriter<OrdreJoueur>,
-    mut affectations: MessageWriter<Affectation>,
+    (mut affectations, mut reglages): (MessageWriter<Affectation>, MessageWriter<ReglerTir>),
 ) {
     let recus: Vec<&OrdreRecu> = lus.read().collect();
     if recus.is_empty() && organigramme.arrivees.is_empty() {
@@ -173,6 +183,7 @@ pub(super) fn decomposer(
         positions,
         connues,
         affectations: Vec::new(),
+        reglages: Vec::new(),
     };
     // Mises à terre, ou levées, au tick d'avant : elles suivent leur formation.
     if !arrivees.is_empty() {
@@ -204,4 +215,5 @@ pub(super) fn decomposer(
         }
     }
     affectations.write_batch(e.affectations);
+    reglages.write_batch(e.reglages);
 }

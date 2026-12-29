@@ -223,6 +223,7 @@ impl<'a> Groupe<'a> {
             | Consigne::Frapper { .. }
             | Consigne::Larguer { .. }
             | Consigne::Detacher
+            | Consigne::Tirer(_)
             | Consigne::Rattacher { .. }
             | Consigne::NavetteLargage { .. }
             | Consigne::Transborder { .. }

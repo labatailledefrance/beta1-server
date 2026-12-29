@@ -139,8 +139,8 @@ impl ParcoursSuivis {
         connus: &BTreeSet<u32>,
         tick: u64,
     ) -> Option<OrdreRecu> {
-        // Détachées ou rattachées, elles gardent leur ordre en cours.
-        if matches!(r.consigne, Consigne::Detacher | Consigne::Rattacher { .. }) {
+        // Détachées ou rattachées, elles gardent leur ordre en cours ; leur consigne de tir n'en est pas un.
+        if matches!(r.consigne, Consigne::Detacher | Consigne::Rattacher { .. } | Consigne::Tirer(_)) {
             return None;
         }
         let mut cible = r.cible.clone();

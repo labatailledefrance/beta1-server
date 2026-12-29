@@ -555,6 +555,11 @@ impl Monde {
                     println!("{} épave de l'aéronef {} ({})", self.entete(), e.numero, e.genre);
                 }
             }
+            ServerMessage::ConsignesTir { groupes } => {
+                for g in &groupes {
+                    println!("{} consigne de tir {:?} : {} unités", self.entete(), g.consigne, g.unites.len());
+                }
+            }
             // Le brouillard de guerre, la prévision et la météo de la carte ne sont que de l'affichage.
             ServerMessage::Actives(_) | ServerMessage::Prevision(_) | ServerMessage::CarteMeteo { .. } => {}
             ServerMessage::Meteo { tick, .. }
