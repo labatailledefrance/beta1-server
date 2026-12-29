@@ -859,6 +859,7 @@ fn appliquer_ordres(
                 | Consigne::Entrer { .. }
                 | Consigne::Poster { .. }
                 | Consigne::Detacher
+                | Consigne::Tirer(_)
                 | Consigne::Rattacher { .. }
                 | Consigne::NavetteLargage { .. }
                 | Consigne::Transborder { .. }

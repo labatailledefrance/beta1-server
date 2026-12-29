@@ -90,6 +90,7 @@ pub(super) struct Client {
     cales: u64,
     installations: u64,
     epaves: u64,
+    consignes_tir: u64,
     /// Météo et prévisions.
     meteo: SuiviMeteo,
 }
@@ -136,6 +137,7 @@ impl Client {
             cales: 0,
             installations: 0,
             epaves: 0,
+            consignes_tir: 0,
             meteo: SuiviMeteo::default(),
         }
     }
@@ -315,6 +317,10 @@ impl Client {
         if self.epaves != inst.epaves.0 {
             messages.push(Some(ServerMessage::Epaves { epaves: inst.epaves.1.clone() }));
             self.epaves = inst.epaves.0;
+        }
+        if self.consignes_tir != inst.consignes_tir.0 {
+            messages.push(Some(ServerMessage::ConsignesTir { groupes: inst.consignes_tir.1.clone() }));
+            self.consignes_tir = inst.consignes_tir.0;
         }
         messages.push(shared.controle().and_then(|e| self.controle.maj(&e, centre, inst.tick)));
         messages.extend(self.meteo.maj(inst.tick, centre, shared));

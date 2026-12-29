@@ -89,6 +89,7 @@ mod binomes;
 pub mod colonne;
 pub mod combat;
 pub mod conduite;
+pub mod consignes_tir;
 mod croisement;
 pub mod depannage;
 mod equipages;
@@ -138,6 +139,7 @@ pub use binomes::Binomes;
 pub use colonne::{Colonne, Gabarit, ProchaineColonne};
 pub use combat::{Abattu, CoupsEnVol, Feu, TirEffectue, Tirs};
 pub use conduite::SansConducteur;
+pub use consignes_tir::{ConsignesTir, ReglerTir};
 pub use depannage::{Attelages, EtapeDepannage};
 pub use garnisons::{Comptage, Garnisons};
 pub use instruction::{Eleve, FinInstruction, Instruites, Promotion, Sorties, part_faite};
@@ -623,6 +625,8 @@ impl Plugin for UnitesPlugin {
             .init_resource::<EquipagesMordus>()
             .init_resource::<Motorises>()
             .init_resource::<Binomes>()
+            .init_resource::<ConsignesTir>()
+            .add_message::<ReglerTir>()
             .add_message::<OrdreJoueur>()
             .add_message::<traitement::CorpsApportes>()
             .add_systems(FixedUpdate, relever_marches.in_set(crate::commandement::parcours::Releve))
@@ -636,6 +640,7 @@ impl Plugin for UnitesPlugin {
                     .before(ReceptionOrdres),
             )
             .add_systems(FixedUpdate, motorises::noter.in_set(Phase::Entrees).after(ReceptionOrdres))
+            .add_systems(FixedUpdate, consignes_tir::regler.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(
                 FixedUpdate,
                 affecter.in_set(Phase::Entrees).in_set(ReceptionOrdres).after(crate::commandement::Decomposition),

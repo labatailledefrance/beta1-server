@@ -8,6 +8,7 @@ use super::binomes::Binomes;
 use super::colonne::{Colonne, ProchaineColonne};
 use super::combat::{CoupsEnVol, Feu};
 use super::conduite::SansConducteur;
+use super::consignes_tir::ConsignesTir;
 use super::depannage::Attelages;
 use super::morsures::EquipagesMordus;
 use super::motorises::Motorises;
@@ -42,6 +43,7 @@ pub fn inscrire(app: &mut App) {
         .inscrire_ressource::<EquipagesMordus>("unites.equipages_mordus")
         .inscrire_ressource::<Motorises>("unites.motorises")
         .inscrire_ressource::<Binomes>("unites.binomes")
+        .inscrire_ressource::<ConsignesTir>("unites.consignes_tir")
         .inscrire_ressource::<EnAttente>("unites.itineraires_en_attente")
         .inscrire_ressource::<EnLecture>("unites.buts_en_lecture")
         // Itinéraires en calcul : (unité, but, tick de reprise), relancés pour le même tick.
