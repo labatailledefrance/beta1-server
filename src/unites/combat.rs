@@ -1328,6 +1328,8 @@ pub fn tirer_dedans(
                 }
                 e.munitions[mi] -= 1;
                 e.total += 1;
+                // Le chargeur se vide dedans comme dehors ; la cadence compte déjà le temps d'en changer.
+                e.tires = if e.tires + 1 >= arme.chargeur { 0 } else { e.tires + 1 };
                 e.dernier = t.max(1);
                 if entre(graine, n, t, 10 ^ u64::from(c) << 8 ^ e.total << 16, [0.0, 1.0]) < p {
                     *reste -= 1;
