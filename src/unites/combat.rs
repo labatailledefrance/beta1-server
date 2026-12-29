@@ -2,7 +2,8 @@
 //!
 //! L'unité choisit seule sa cible, sans micro-management : parmi les six
 //! zombies les plus proches à portée (un zombie qui erre seulement de près,
-//! pour ne pas réveiller la horde), le premier que le bâti ne cache pas. Elle
+//! pour ne pas réveiller la horde), le premier que ni le relief ni le bâti ne
+//! cachent ; s'ils le sont tous, parmi quelques autres pris plus loin. Elle
 //! tire en rafales, avec pauses, chargeur et rechargement de son arme ; au
 //! premier contact après un silence, un temps de réaction. Chaque coup abat
 //! le zombie (la tête touchée) avec une probabilité qui baisse avec la distance, moindre en
@@ -53,7 +54,7 @@
 //! **Armes de bord d'un aéronef** (mitrailleuses de sabord du NH90) : elles tirent comme
 //! celles d'une unité, en vol comme posé, sans ordre. Chacune a son secteur, fixe par rapport
 //! au nez : un hélicoptère en patrouille tire du bord qu'il présente. En vol, la distance
-//! compte la hauteur, le bâti ne cache rien, et l'arme tire aussi de loin sur les zombies qui
+//! compte la hauteur, il tire par-dessus les toits plus bas que son regard, et l'arme tire aussi de loin sur les zombies qui
 //! errent : le rotor les a déjà réveillés.
 //!
 //! **Armes de bord d'un navire** ([`crate::navires::bord`]) : de même, par secteur et sans ordre, par-dessus ce qui monte
@@ -64,7 +65,7 @@
 //! s'entraident.
 //!
 //! **En haut d'une tour de guet** ([`super::postes`]), une unité tire comme au sol, mais par-dessus tout
-//! ce qui monte moins haut que son regard, sauf un bâtiment.
+//! ce qui monte moins haut que son regard.
 //!
 //! **La nuit** (A-11), qui n'a pas d'optique, ou plus de piles, tire de moins loin, sauf sur ce qu'éclaire un projecteur
 //! ([`crate::lumieres`]).
@@ -93,12 +94,14 @@ use crate::lumieres::{Lumieres, eclairees};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navires::{Nage, Navire};
 use crate::routes::grille::Grille;
-use crate::tiles::terrain::P_BATI;
 use crate::tiles::{TileActive, TilesActives};
 use crate::zombies::{Etat, Zombie, Zombies};
 
 /// Zombies candidats au plus, les plus proches, pour la ligne de vue.
 const CANDIDATS: usize = 6;
+/// Autres candidats, pris dans toute la portée quand rien ne se voit des plus proches : derrière une crête, ils sont
+/// souvent tous cachés, et d'autres se voient plus loin.
+const AILLEURS: usize = 12;
 /// Coups au plus par tick et par arme.
 const COUPS_PAR_TICK: u32 = 4; // analyse: autorise duree-en-ticks : un nombre de coups, pas une durée
 /// Silence après lequel le contact suivant demande un temps de réaction (ticks).
@@ -117,8 +120,6 @@ pub const REAPPRO: f32 = 0.1;
 const PERIODE_REAPPRO: u64 = crate::app::secondes(1);
 /// Sous cette vitesse lissée, une unité est à l'arrêt (m/s).
 pub(super) const ARRET: f32 = 0.2;
-/// Hauteur au-dessus de laquelle un aéronef tire par-dessus le bâti (m).
-const AU_DESSUS: f32 = 30.0;
 /// Coups au plus par seconde et par occupant, au combat à l'intérieur d'un bâtiment.
 const COUPS_DEDANS: u32 = 5;
 /// Distance de tir à l'intérieur d'un bâtiment (m) : à bout portant.
@@ -332,10 +333,6 @@ fn entre(graine: u64, numero: u32, t: u64, sel: u64, [a, b]: [f32; 2]) -> f32 {
     a + (b - a) * uniform(hash3(graine ^ sel.rotate_left(40), u64::from(numero), t))
 }
 
-fn vue_libre(g: &Grille, a: Pos, b: Pos) -> bool {
-    g.ligne_libre(a, b, PAS_VUE, P_BATI)
-}
-
 /// Écart d'angle de `a` à `b`, dans ]-π, π].
 fn ecart_angle(a: f32, b: f32) -> f32 {
     let d = (b - a).rem_euclid(std::f32::consts::TAU);
@@ -522,7 +519,7 @@ struct Monde<'a, 'w, 's, 'z> {
     rayon: f32,
     /// La munition chargée est incendiaire : elle ne vise ni un zombie en feu ni un enflammé de ce tick.
     incendiaire: bool,
-    /// Hauteur du tireur (m) : au-dessus de [`AU_DESSUS`], il tire par-dessus le bâti.
+    /// Hauteur du tireur au-dessus du sol (m).
     hauteur: f32,
     /// Il ne tire que de près sur un zombie qui erre : son bruit attirerait les autres.
     discret: bool,
@@ -546,13 +543,9 @@ impl Monde<'_, '_, '_, '_> {
     fn a_portee(&self, q: Pos, d: f32, [noir, eclaire]: [f32; 2]) -> bool {
         d < noir || (d < eclaire && self.vue.2.eclaire(q))
     }
-    /// Il le voit : rien du bâti entre eux, ou il tire d'assez haut.
+    /// Il le voit : ni le relief ni le bâti ne le cachent, là où passe son regard.
     fn voit(&self, p: Pos, q: Pos) -> bool {
-        match self.hauteur {
-            h if h > AU_DESSUS => true,
-            h if h > 0.0 => self.grille.vue_plongeante((p, h), q, PAS_VUE),
-            _ => vue_libre(self.grille, p, q),
-        }
+        self.grille.vue((p, self.hauteur), q, PAS_VUE)
     }
     /// Dans le secteur de l'arme.
     fn dans_le_secteur(&self, p: Pos, q: Pos) -> bool {
@@ -586,11 +579,13 @@ fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Opt
         !m.condamnes.contient((t, id), m.incendiaire) && sans_danger(m.rayon, p, q, m.amis)
     };
     let cand = plus_proches(&mut tous, CANDIDATS, valide);
+    // Moins de candidats que demandé : il n'y en a pas d'autres.
+    let reste = if cand.len() == CANDIDATS { AILLEURS } else { 0 };
     drop(_f);
     let _v = crate::mesure!("chercher:vue");
     // Tir sur un groupe : assez de zombies dans le rayon d'effet autour de la cible.
     let groupe = arme.groupe_min > 1 && m.rayon > 0.0;
-    for (d, t, id, q) in cand {
+    for (d, t, id, q) in cand.into_iter().chain(std::iter::once_with(|| ailleurs(&tous, reste, valide)).flatten()) {
         if !m.voit(p, q) {
             continue;
         }
@@ -631,6 +626,22 @@ fn plus_proches(
         paquet *= 4;
     }
     retenus
+}
+
+/// Au plus `n` éléments valides de `v`, pris à intervalle régulier, du plus proche au plus lointain. Il suit l'ordre des
+/// tiles et de leurs cases, sauf les plus proches : ils sont dispersés dans toute la portée.
+fn ailleurs(
+    v: &[(f32, TileId, u32, Pos)],
+    n: usize,
+    valide: impl Fn(&(f32, TileId, u32, Pos)) -> bool,
+) -> Vec<(f32, TileId, u32, Pos)> {
+    if n == 0 {
+        return Vec::new();
+    }
+    let pas = v.len().div_ceil(n).max(1);
+    let mut pris: Vec<_> = v.iter().skip(pas / 2).step_by(pas).filter(|c| valide(c)).copied().collect();
+    pris.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
+    pris
 }
 
 /// Position de la cible de la rafale en cours, si elle est encore là, à portée et visible.

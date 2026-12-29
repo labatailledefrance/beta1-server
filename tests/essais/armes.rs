@@ -107,6 +107,30 @@ fn le_vbci_pointe_sa_tourelle_puis_abat_au_canon() {
     assert_eq!(f.armes[0].munitions[1], 240);
 }
 
+/// Personne ne tire à travers une colline, ni ne voit au travers.
+#[test]
+fn une_crete_arrete_les_tirs() {
+    let d = commun::dossier();
+    commun::publication_de(&d, &[&[T, NORD]], commun::tile_crete);
+    let p = std::sync::Arc::new(beta1_server::tiles::Publication::ouvrir(&d, 4).unwrap());
+    let groupes: [(f64, f64, &[&str]); 1] = [(146_500.0, 6_837_600.0, &["vbci"])];
+    let mut a = app::app(Monde::new(catalogue(&groupes, ""), Some(p), "officiel").unwrap(), 1, false);
+    app::avancer_de(&mut a, 40);
+    let (p, f) = unite(&mut a, "vbci");
+    let coups = |f: &Feu| f.armes.iter().map(|x| x.total).sum::<u64>();
+    // Dix zombies derrière la crête, à 200 m, tournés vers le char : à portée, mais cachés, comme lui l'est pour eux.
+    for k in 0..10u32 {
+        poser_zombie(&mut a, 1000 + k, p.offset([k as f32 * 3.0, 200.0]), -std::f32::consts::FRAC_PI_2);
+    }
+    app::avancer_de(&mut a, 200);
+    assert_eq!(coups(&unite(&mut a, "vbci").1), coups(&f), "tir à travers la crête");
+    assert_eq!(vivants(&mut a, 1000..1010), 10);
+    // Un autre devant elle : celui-là, il le voit.
+    poser_zombie(&mut a, 2000, p.offset([0.0, 60.0]), 0.0);
+    app::avancer_de(&mut a, 300);
+    assert_eq!(vivants(&mut a, 2000..2001), 0, "toujours debout");
+}
+
 #[test]
 fn un_obus_de_120_tue_dans_son_rayon() {
     let mut a = monde(&[(146_500.0, 6_837_600.0, &["leclerc"])]);
