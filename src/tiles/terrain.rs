@@ -27,6 +27,7 @@ use beta1_common::tile::sections::{self, CELLS, GRID};
 use beta1_common::tile::{self, SectionId};
 
 use super::surcharges;
+use super::toits::{self, HAUTEUR_BATI};
 
 /// Bits de passage d'une case, communs au serveur et au client (`beta1_common::tile::passage`).
 pub use beta1_common::tile::passage::{P_BATI, P_EAU, P_PIETON, P_TABLIER, P_ZOMBIE};
@@ -71,6 +72,8 @@ pub struct Terrain {
     pub pistes: Vec<Piste>,
     /// Relief : base de 2 m (501 × 501 nœuds, cm), s'il y en a un.
     pub relief: Option<Arc<Nodes>>,
+    /// Hauteur des bâtiments, par case ([`toits`]) ; vide s'il n'y en a pas.
+    pub toits: Arc<Vec<u8>>,
     /// Estran : ses cases, de la plus basse à la plus haute (vide sans marées).
     pub estran: Arc<Vec<CaseEstran>>,
     /// Cases de l'estran couvertes par la mer : les `couvertes` premières.
@@ -574,6 +577,7 @@ impl Terrain {
             habitants: 0,
             pistes: Vec::new(),
             relief: None,
+            toits: Arc::default(),
             estran: Arc::default(),
             couvertes: 0,
             batiments: Arc::default(),
@@ -664,6 +668,7 @@ impl Terrain {
             part_bati: f32::from(t.header.built_share) / 65_535.0,
             habitants: t.header.inhabitants,
             relief,
+            toits: Arc::new(toits::calculer(&batiments)),
             couvertes: estran.len(),
             estran: Arc::new(estran),
             ponts: Arc::new(ponts),
@@ -717,6 +722,26 @@ impl Terrain {
         };
         let (h00, h10, h01, h11) = (h(i, j)?, h(i + 1, j)?, h(i, j + 1)?, h(i + 1, j + 1)?);
         Some((h00 * (1.0 - fx) + h10 * fx) * (1.0 - fy) + (h01 * (1.0 - fx) + h11 * fx) * fy)
+    }
+
+    /// Altitude du sol (m) de la case `k` pour une ligne de vue ; sans relief, c'est la mer, à 0.
+    pub fn sol(&self, k: usize) -> f32 {
+        self.fond(k).map_or(0.0, |cm| cm as f32 / 100.0)
+    }
+
+    /// Hauteur (m) au-dessus du sol de ce qui coupe la vue sur la case `k` ; `None` : rien ne la coupe.
+    pub fn masque(&self, k: usize) -> Option<f32> {
+        if self.passage[k] & P_BATI == 0 {
+            return None;
+        }
+        let toit = || self.toits.get(k).filter(|h| **h > 0).map_or(HAUTEUR_BATI, |h| f32::from(*h));
+        Some(self.obstacle(k).unwrap_or_else(toit))
+    }
+
+    /// Hauteur (m) de la construction, des gravats ou de l'épave qui ferme la case `k` ; `None` : rien, ou un bâtiment.
+    pub fn obstacle(&self, k: usize) -> Option<f32> {
+        let f = self.fermees.get(&(k as u32)).filter(|f| f.naturel & P_BATI == 0)?;
+        Some(f32::from(f.obstacle.hauteur) / 100.0)
     }
 
     /// Passage de la case (i, j).

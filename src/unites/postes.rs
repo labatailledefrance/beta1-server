@@ -3,7 +3,7 @@
 //! place, les autres attendent en bas.
 //!
 //! Là-haut, une unité porte [`Postee`] : elle ne bouge plus, voit et tire par-dessus tout ce qui monte moins haut que son
-//! regard, sauf un bâtiment ([`crate::routes::grille::Grille::vue_plongeante`]), et les zombies la voient de même. Aucun
+//! regard ([`crate::routes::grille::Grille::vue`]), et les zombies la voient de même. Aucun
 //! ne la mord tant que la tour tient : ils frappent la tour ([`crate::constructions`]). Un autre ordre que tenir, la
 //! débandade, une morsure reçue en bas, ou la tour détruite ou démontée la ramènent au sol.
 

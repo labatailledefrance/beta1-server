@@ -6,7 +6,7 @@
 //!   identifiant) : sans stimulus, il perçoit au ralenti (A-03). Il voit un humain
 //!   à moins de sa portée (selon le bâti de la tile, la nuit et la météo, A-01,
 //!   A-11 ; éclairé par un projecteur, il se voit comme de jour), dans son cône en errance (tout autour en chasse, ou s'il le sent de
-//!   près), si le bâti ne coupe pas la ligne de vue. Il le chasse : but = position
+//!   près), si ni le relief ni le bâti ne coupent la ligne de vue. Il le chasse : but = position
 //!   vue, mémoire de
 //!   la proie. Il cherche les plus proches dans un arbre k-d (`regard`) ; loin de tous, il
 //!   ne regarde pas ([`super::veille`]).
@@ -53,7 +53,7 @@ use crate::incendies::fumee::Voiles;
 use crate::lumieres::{Lumieres, eclairees};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::routes::grille::Grille;
-use crate::tiles::terrain::{self, P_BATI};
+use crate::tiles::terrain;
 use crate::tiles::{TileActive, TilesActives};
 use crate::unites::{AuSol, Mobile, Postee, Unite};
 
@@ -212,14 +212,10 @@ fn grille(actives: &TilesActives, tiles: &Query<(&TileActive, &mut Zombies)>) ->
     Grille::active(actives, |e| tiles.get(e).ok().map(|(a, _)| a.terrain.clone()))
 }
 
-/// Le bâti ne coupe pas la ligne de vue de `a` à `b`.
-fn vue_libre(g: &Grille, a: Pos, b: Pos) -> bool {
-    g.ligne_libre(a, b, PAS_VUE, P_BATI)
-}
-
-/// Un zombie en `moi` voit l'humain qui est en `p`, à `hauteur` m du sol.
+/// Un zombie en `moi` voit l'humain qui est en `p`, à `hauteur` m du sol : ni le relief ni le bâti ne le cachent. C'est la
+/// ligne de vue de l'humain, prise dans l'autre sens : qui voit est vu.
 fn voit(g: &Grille, moi: Pos, (p, hauteur): (Pos, f32)) -> bool {
-    if hauteur > 0.0 { g.vue_plongeante((p, hauteur), moi, PAS_VUE) } else { vue_libre(g, moi, p) }
+    g.vue((p, hauteur), moi, PAS_VUE)
 }
 
 /// Perception, en parallèle par tile ; chaque zombie ne s'écrit que lui-même.
@@ -306,7 +302,7 @@ pub fn percevoir(
                 let portees = [0, 1].map(|k: usize| portees[k][zombie.genre.0 as usize]);
                 arbre.plus_proches(&Regard { de: zombie.local, portees, cone }, CANDIDATS, &mut candidats);
             }
-            // Le plus proche dont le bâti ne le sépare pas.
+            // Le plus proche que ni le relief ni le bâti ne cachent.
             let mut vus = candidats.iter().map(|&(_, rang)| proches[rang as usize].0);
             if let Some((_, p, ..)) = vus.find(|&(_, p, hauteur, _)| voit(&g, moi, (p, hauteur))) {
                 zombie.etat = Etat::Chasse;
@@ -560,15 +556,15 @@ mod tests {
         let mut te = Terrain::mer(t);
         for j in 0..GRID {
             for i in 0..GRID {
-                te.passage[j * GRID + i] = if i == 250 && j > 200 { P_BATI } else { P_PIETON | P_ZOMBIE };
+                te.passage[j * GRID + i] = if i == 250 && j > 200 { terrain::P_BATI } else { P_PIETON | P_ZOMBIE };
             }
         }
         let g = Grille::new([(t, Arc::new(te))].into_iter().collect());
         let p = |x: f32, y: f32| Pos { tile: t, local: [x, y] };
         // Mur nord-sud en x ≈ 1, au nord de y ≈ -99.
-        assert!(!vue_libre(&g, p(-50.0, 100.0), p(50.0, 100.0)));
-        assert!(vue_libre(&g, p(-50.0, -200.0), p(50.0, -200.0)));
-        assert!(vue_libre(&g, p(-50.0, 100.0), p(-10.0, 300.0)));
+        assert!(!voit(&g, p(-50.0, 100.0), (p(50.0, 100.0), 0.0)));
+        assert!(voit(&g, p(-50.0, -200.0), (p(50.0, -200.0), 0.0)));
+        assert!(voit(&g, p(-50.0, 100.0), (p(-10.0, 300.0), 0.0)));
     }
 }
 

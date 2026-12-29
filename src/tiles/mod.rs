@@ -45,6 +45,7 @@ pub mod lecture;
 pub mod publication;
 mod surcharges;
 pub mod terrain;
+pub mod toits;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

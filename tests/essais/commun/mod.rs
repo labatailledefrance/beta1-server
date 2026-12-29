@@ -442,6 +442,11 @@ pub fn tile_coteau(t: TileId) -> Vec<u8> {
     tile_littorale(t, |j| 1000 + (j as i32 - 300).max(0) * 10)
 }
 
+/// Plaine à 10 m d'altitude, coupée d'est en ouest par une crête de 10 m, de y = 180 à y = 220.
+pub fn tile_crete(t: TileId) -> Vec<u8> {
+    tile_littorale(t, |j| if (340..=360).contains(&j) { 2000 } else { 1000 })
+}
+
 /// Versant d'une seule pente, qui monte vers le nord de `pas` cm par case de 2 m, tout de végétation `veg`.
 pub fn tile_versant(t: TileId, veg: u8, pas: i32) -> Vec<u8> {
     let mut nodes = Nodes::new(2);
