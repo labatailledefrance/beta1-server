@@ -921,6 +921,21 @@ fn stocks_des_lieux() {
     refuse(&d, &["base"], "stocks_lieux[0].lieu « port »");
 }
 
+/// La partie officielle ne s'ouvre pas sur une frappe nucléaire (G-05, G-06) : aucun navire, aucun dépôt et aucun lieu
+/// n'a d'ASMP-A au départ, et aucun avion n'en porte.
+#[test]
+fn aucun_asmp_a_au_depart() {
+    let c = charger(&mods_du_depot(), &["base"]).unwrap();
+    let s = c.scenario("officiel").unwrap();
+    let asmp = c.id_ressource("asmp-a").unwrap();
+    let soutes = s.navires.iter().flat_map(|n| n.stocks.iter().chain(&n.aviation));
+    let lieux = s.stocks_lieux.iter().flat_map(|x| &x.stocks);
+    assert!(!soutes.chain(lieux).any(|&(r, _)| r == asmp));
+    let toml = std::fs::read_to_string(mods_du_depot().join("base/scenarios/officiel.toml")).unwrap();
+    let ecrit = |l: &&str| !l.trim_start().starts_with('#') && l.contains("asmp-a");
+    assert_eq!(toml.lines().find(ecrit), None, "ni dépôt, ni chargement d'avion");
+}
+
 /// Le mod `base` montre la FOB et ses quinze poches, qui ont de quoi boire et manger ; une poche mal écrite est refusée.
 #[test]
 fn poches_de_survivants() {

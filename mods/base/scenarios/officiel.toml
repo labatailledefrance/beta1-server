@@ -2540,6 +2540,7 @@ groupe = "groupe-escorte"
 aviation = { cartouche-7-62x51 = 10000.0, f-34 = 30000.0, f-44 = 30000.0, lubrifiants-et-liquides-techniques = 100.0, pieces-detachees = 500.0, roquettes-68 = 140.0 }
 
 # Groupe aéronaval : le Charles de Gaulle, son escorte et son ravitailleur.
+# Sa soute n'a pas d'ASMP-A : rien d'autre n'en donne, et une partie ne s'ouvre pas sur une frappe nucléaire.
 
 [[scenario.navires]]
 zone = "LAMB93"
@@ -2549,7 +2550,7 @@ type = "charles-de-gaulle"
 cap = 74.0
 nom = "charles-de-gaulle"
 groupe = "groupe-aeronaval"
-aviation = { aasm-hammer = 120.0, aasm-hammer-incendiaire = 120.0, asmp-a = 50.0, f-44 = 3000000.0, lubrifiants-et-liquides-techniques = 2000.0, pieces-detachees = 12000.0 }
+aviation = { aasm-hammer = 120.0, aasm-hammer-incendiaire = 120.0, f-44 = 3000000.0, lubrifiants-et-liquides-techniques = 2000.0, pieces-detachees = 12000.0 }
 
 [[scenario.navires]]
 zone = "LAMB93"
