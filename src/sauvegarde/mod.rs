@@ -4,11 +4,11 @@
 //!
 //! **En-tête** ([`Entete`]) : hash du catalogue, publication de tiles, scénario, saison, version
 //! du serveur, tick, hash d'état. Un instantané ne se reprend que dans le même
-//! monde : même catalogue (un mod changé change le jeu), mêmes tiles, même scénario, même
-//! serveur (H-01 : une mise à jour du serveur remet le monde à zéro, sans
-//! migration ; la version porte l'empreinte de l'exécutable, [`version_serveur`]), et même
-//! **saison** ([`Saison`]) : l'administrateur la change pour finir la partie sans rien changer
-//! d'autre (H-07). Le reste est refusé, avec sa raison.
+//! monde : même format ([`FORMAT`]), même catalogue (un mod changé change le jeu), mêmes tiles,
+//! même scénario, et même **saison** ([`Saison`]) : l'administrateur la change pour finir la partie
+//! sans rien changer d'autre (H-07). Le reste est refusé, avec sa raison. Une mise à jour du
+//! serveur qui ne change rien de cela garde la partie (H-01) ; il n'y a pas de migration : ce
+//! qu'un domaine garde autrement change le format.
 //!
 //! **Écriture** : fichier temporaire, `fsync`, renommage, `fsync` du dossier :
 //! un arrêt brutal laisse l'instantané précédent intact, jamais un fichier à
@@ -54,7 +54,9 @@ pub const GARDES: usize = 3;
 pub const ARCHIVES: &str = "archives";
 /// Début de chaque fichier.
 pub const MAGIQUE: [u8; 8] = *b"LBDFMOND";
-/// Version du format ; une autre version n'est pas reprise.
+/// Version du format ; une autre version n'est pas reprise. À changer avec toute section de l'état
+/// ([`crate::etat`]) qui s'écrit ou se lit autrement : une mise à jour reprend la partie en cours
+/// tant que le format est le même.
 pub const FORMAT: u32 = 98;
 /// Octets lus au début d'un fichier pour son en-tête (largement plus que l'en-tête).
 const OCTETS_ENTETE: u64 = 64 * 1024;
@@ -64,10 +66,9 @@ const OCTETS_ENTETE: u64 = 64 * 1024;
 #[derive(Resource, Debug, Clone, PartialEq, Eq, Default)]
 pub struct Saison(pub String);
 
-/// Version du serveur, dans l'en-tête (H-01) : celle du paquet, qui ne change pas d'une
-/// mise à jour à l'autre, et l'empreinte BLAKE3 de l'exécutable : une mise à jour du code
-/// seul (même catalogue, mêmes tiles) remet aussi le monde à zéro. Le même exécutable
-/// redémarré reprend son monde.
+/// Version du serveur, dans l'en-tête : celle du paquet, qui ne change pas d'une mise à jour à
+/// l'autre, et l'empreinte BLAKE3 de l'exécutable. Pour mémoire : elle dit quel exécutable a
+/// écrit l'instantané, sans décider de sa reprise.
 pub fn version_serveur() -> &'static str {
     static VERSION: OnceLock<String> = OnceLock::new();
     VERSION.get_or_init(|| {
@@ -101,7 +102,7 @@ pub struct Entete {
     pub scenario: String,
     /// Saison de la partie ([`Saison`]).
     pub saison: String,
-    /// Version du serveur qui l'a écrit.
+    /// Version du serveur qui l'a écrit, pour mémoire ([`version_serveur`]).
     pub serveur: String,
     /// Tick de l'instantané.
     pub tick: u64,
@@ -143,9 +144,6 @@ impl Entete {
 
     /// L'instantané est-il de ce monde ? Sinon, pourquoi.
     pub fn reprendre_dans(&self, attendu: &Entete) -> Result<(), String> {
-        if self.serveur != attendu.serveur {
-            return Err(format!("serveur {} (en cours : {})", self.serveur, attendu.serveur));
-        }
         if self.catalogue != attendu.catalogue {
             return Err(format!(
                 "catalogue {} (en cours : {})",
@@ -165,11 +163,10 @@ impl Entete {
         Ok(())
     }
 
-    /// Banc d'essai (`--banc`) : le même monde (catalogue, tiles, scénario), mais d'un exécutable et
-    /// d'une saison quelconques, pour mesurer une autre version du code sur un monde réel.
+    /// Banc d'essai (`--banc`) : le même monde (catalogue, tiles, scénario), mais d'une saison
+    /// quelconque, pour mesurer une version du code sur un monde réel.
     pub fn reprendre_au_banc(&self, attendu: &Entete) -> Result<(), String> {
-        let (serveur, saison) = (attendu.serveur.clone(), attendu.saison.clone());
-        Entete { serveur, saison, ..self.clone() }.reprendre_dans(attendu)
+        Entete { saison: attendu.saison.clone(), ..self.clone() }.reprendre_dans(attendu)
     }
 }
 
@@ -473,12 +470,21 @@ fn compter_instantane(issue: &'static str) {
     crate::telemetrie::instruments().instantanes.add(1, &[opentelemetry::KeyValue::new("issue", issue)]);
 }
 
-/// Banc d'essai : l'instantané `fichier`, même écrit par un autre exécutable
-/// ([`Entete::reprendre_au_banc`]).
+/// Banc d'essai : l'instantané `fichier`, même d'une autre saison ([`Entete::reprendre_au_banc`]).
 pub fn pour_le_banc(fichier: &Path, attendu: &Entete) -> Result<reprise::Reprise, String> {
     let (entete, etat) = std::fs::read(fichier).map_err(|e| e.to_string()).and_then(|o| decoder(&o))?;
     entete.reprendre_au_banc(attendu)?;
     Ok(reprise::Reprise { entete, etat })
+}
+
+/// La partie de `dossier` serait-elle gardée par ce serveur ? Le tick où elle reprendrait, `None` s'il n'y a
+/// aucun instantané ; sinon, pourquoi le plus récent serait écarté. Ne change rien au dossier.
+pub fn partie_gardee(dossier: &Path, attendu: &Entete) -> Result<Option<u64>, String> {
+    let (reprise, ecartes) = le_plus_recent(dossier, attendu);
+    match ecartes.into_iter().next() {
+        Some(raison) => Err(raison),
+        None => Ok(reprise.map(|r| r.entete.tick)),
+    }
 }
 
 /// Le plus récent instantané de `dossier` qui soit de ce monde (`attendu`) et lisible, et

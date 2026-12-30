@@ -17,6 +17,7 @@ use beta1_common::catalogue::{IdRegiment, TypeConstruction};
 use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::{PhaseVol, cap_octet};
 
+use super::evitement::Index;
 use super::{Attelages, EtapeCorps, Gabarit, Mobile, Ordre, SansConducteur, Unite};
 use crate::aeronefs::{Aeronef, Vol};
 use crate::app::Tick;
@@ -28,6 +29,8 @@ use crate::vehicules::{Avaries, Carburant, a_l_arret};
 
 /// Marge autour de l'emprise d'un chantier où une unité la gêne (m).
 pub const MARGE_UNITE: f32 = 0.3;
+/// Côté des cellules où l'on cherche les unités qui gênent un chantier (m) : la taille d'un élément.
+const CELLULE: f64 = 10.0;
 
 /// Unités au sol : type, position, ordre, santé (une unité sans santé travaille toujours), réservoir d'un véhicule.
 type AuSol<'w, 's> = Query<
@@ -243,13 +246,18 @@ fn emprises_occupees(
         .filter(|(_, m, ..)| tiles.contains(&m.pos.tile))
         .map(|(u, m, ..)| (m.pos, m.cap, Gabarit::de(catalogue, u.genre)))
         .collect();
+    // Un chantier ne regarde que les unités assez près pour toucher son emprise : une FOB en a des milliers.
+    let index = Index::par(CELLULE, &positions, |x| x.0);
+    let gabarits = positions.iter().filter_map(|x| x.2);
+    let bras = gabarits.map(|g| g.longueur.hypot(g.largeur) / 2.0).fold(MARGE_UNITE, f32::max);
     chantiers
         .into_iter()
         .filter_map(|c| {
             let t = catalogue.construction(c.genre)?;
             let emprise = Emprise::de(t, c.pos, c.cap);
+            let portee = emprise.demi[0].hypot(emprise.demi[1]) + bras + 1.0;
             let dedans = !t.par_dessus()
-                && (positions.iter().any(|&(p, cap, g)| gene(&emprise, p, cap, g))
+                && (index.autour(c.pos, portee).any(|&(p, cap, g)| gene(&emprise, p, cap, g))
                     || au_sol.iter().any(|a| a.recouvre(&emprise)));
             dedans.then_some(Degager { chantier: c.numero, emprise })
         })

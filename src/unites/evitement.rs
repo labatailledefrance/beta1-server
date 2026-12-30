@@ -114,9 +114,9 @@ pub(super) fn norme(v: [f32; 2]) -> f32 {
     (v[0] * v[0] + v[1] * v[1]).sqrt()
 }
 
-fn cellule(p: Pos) -> [i64; 2] {
+fn cellule(p: Pos, cote: f64) -> [i64; 2] {
     let a = absolue(p);
-    [(a[0] / CELLULE).floor() as i64, (a[1] / CELLULE).floor() as i64]
+    [(a[0] / cote).floor() as i64, (a[1] / cote).floor() as i64]
 }
 
 /// Ce que l'évitement lit et écrit d'une unité.
@@ -140,26 +140,33 @@ pub(super) fn arretes<'a>(
     obstacles
 }
 
-/// Des véhicules, rangés par cellule de [`CELLULE`] m.
+/// Une liste, rangée par cellules carrées selon la position de chacun.
 pub(super) struct Index<'a, T> {
     liste: &'a [T],
+    /// Côté d'une cellule (m).
+    cote: f64,
     cellules: HashMap<[i64; 2], Vec<usize>>,
 }
 
 impl<'a, T> Index<'a, T> {
-    /// Range `liste`, dont `pos` donne les positions.
+    /// Range `liste`, dont `pos` donne les positions, par cellules de [`CELLULE`] m.
     pub(super) fn new(liste: &'a [T], pos: impl Fn(&T) -> Pos) -> Index<'a, T> {
+        Index::par(CELLULE, liste, pos)
+    }
+
+    /// Range `liste` par cellules de `cote` m : petites, pour chercher tout près dans une foule.
+    pub(super) fn par(cote: f64, liste: &'a [T], pos: impl Fn(&T) -> Pos) -> Index<'a, T> {
         let mut cellules: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
         for (k, x) in liste.iter().enumerate() {
-            cellules.entry(cellule(pos(x))).or_default().push(k);
+            cellules.entry(cellule(pos(x), cote)).or_default().push(k);
         }
-        Index { liste, cellules }
+        Index { liste, cote, cellules }
     }
 
     /// Ceux des cellules à moins de `portee` m de `p`, dans l'ordre de la liste.
     pub(super) fn autour(&self, p: Pos, portee: f32) -> impl Iterator<Item = &'a T> + use<'a, T> {
-        let n = (f64::from(portee) / CELLULE).ceil() as i64;
-        let c0 = cellule(p);
+        let n = (f64::from(portee) / self.cote).ceil() as i64;
+        let c0 = cellule(p, self.cote);
         let mut rangs = Vec::new();
         for dy in -n..=n {
             for dx in -n..=n {
@@ -380,6 +387,31 @@ mod tests {
         assert_eq!(distance_segment([0.0, 1.0], [-1.0, 0.0], [1.0, 0.0]), 1.0);
         assert_eq!(distance_segment([3.0, 0.0], [-1.0, 0.0], [1.0, 0.0]), 2.0);
         assert_eq!(distance_segment([0.0, 2.0], [0.0, 0.0], [0.0, 0.0]), 2.0);
+    }
+
+    /// Quel que soit le côté des cellules, l'index rend tous ceux à portée, dans l'ordre de la liste, à cheval sur
+    /// des cellules et sur des tiles : le choix d'un chantier et sa gêne ne dépendent pas de lui.
+    #[test]
+    fn l_index_n_oublie_personne_a_portee() {
+        let tile = beta1_common::geo::TileId { ix: 146, iy: 6837 };
+        let bords = [-500.0, -499.96, -3.0, -0.02, 0.0, 0.98, 12.5, 499.95];
+        let ecarts = [0.0, 0.04, -0.09, 0.11, 7.3];
+        let positions: Vec<Pos> = bords
+            .iter()
+            .flat_map(|&x| bords.map(|y| Pos { tile, local: [x, y] }))
+            .flat_map(|p| ecarts.map(|d| p.offset([d, -d])))
+            .collect();
+        for cote in [1.0, 10.0, CELLULE] {
+            let index = Index::par(cote, &positions, |p| *p);
+            for portee in [0.1, 3.0, 24.0] {
+                for &p in &positions {
+                    let trouves: Vec<Pos> =
+                        index.autour(p, portee).copied().filter(|o| p.distance(*o) < portee).collect();
+                    let attendus: Vec<Pos> = positions.iter().copied().filter(|o| p.distance(*o) < portee).collect();
+                    assert_eq!(trouves, attendus, "cellules de {cote} m, à {portee} m de {p:?}");
+                }
+            }
+        }
     }
 
     #[test]

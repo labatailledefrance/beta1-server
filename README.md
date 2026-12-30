@@ -84,7 +84,7 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 | `--saison NOM` ou `LBDF_SAISON` | Saison de la partie, un nom au choix : la changer remet le monde à zéro, la partie finie archivée ; redémarrer sans la changer la reprend | `1` |
 | `--tiles DOSSIER` ou `TILES` | Publication de tiles produite par [beta1-datachain](https://github.com/labatailledefrance/beta1-datachain) | aucune : tout est mer |
 | `--meteo FICHIER` ou `METEO` | Prévisions météo (`meteo.bin`, produit par beta1-datachain), relues quand le fichier change | aucune : météo calme |
-| `--sauvegardes DOSSIER` ou `SAUVEGARDES` | Instantanés du monde, écrits régulièrement (`--instantanes-periode`), les plus récents gardés (`--instantanes-gardes`), et un dernier à l'arrêt demandé (SIGTERM, Ctrl+C) ; au démarrage, le serveur reprend le plus récent s'il vient du même monde ; le dernier d'un monde fini est archivé dans `archives/`, jamais repris, à vider par l'opérateur ; les ordres de chaque partie y sont aussi enregistrés, dans `ordres/` (voir « Parties enregistrées ») | aucun instantané |
+| `--sauvegardes DOSSIER` ou `SAUVEGARDES` | Instantanés du monde, écrits régulièrement (`--instantanes-periode`), les plus récents gardés (`--instantanes-gardes`), et un dernier à l'arrêt demandé (SIGTERM, Ctrl+C) ; au démarrage, le serveur reprend le plus récent s'il vient du même monde, même écrit par une autre version du serveur (voir « Mettre à jour ») ; le dernier d'un monde fini est archivé dans `archives/`, jamais repris, à vider par l'opérateur ; les ordres de chaque partie y sont aussi enregistrés, dans `ordres/` (voir « Parties enregistrées ») | aucun instantané |
 | `--instantanes-periode MINUTES` ou `LBDF_INSTANTANES_PERIODE` | Un instantané toutes les N minutes (de 1 à 1 440) | `5` |
 | `--instantanes-gardes N` ou `LBDF_INSTANTANES_GARDES` | Instantanés du monde gardés, les plus récents (de 1 à 1 000) ; l'archive d'un monde fini ne compte pas | `3` |
 | `--joueurs-max N` ou `LBDF_JOUEURS_MAX` | Joueurs connectés au plus ; au-delà, le handshake répond « serveur plein » ; `GET /etat` le donne (`joueurs_max`) | `0` : sans limite |
@@ -92,7 +92,8 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 | `--depart MS` | Essais : heure UTC du tick 0, en millisecondes depuis 1970 (midi, par exemple, pour y voir clair) | l'heure du démarrage ; ignorée à la reprise d'un instantané |
 | `--check` | Valide les mods et l'ordre des systèmes, puis sort | |
 | `--vitesse N` | Essais locaux seulement (écoute sur 127.0.0.1 ou ::1, sans `--sauvegardes`) : le temps va N fois plus vite (de 1 à 16) | `1` |
-| `--banc INSTANTANE` | Banc d'essai : reprend cet instantané même s'il vient d'un autre exécutable (même format d'instantané, même catalogue, mêmes tiles), sans écrire d'instantané ; bilan des ticks au journal chaque minute | |
+| `--partie-gardee` | Avant une mise à jour : dit si ce serveur reprendrait la partie de `--sauvegardes`, puis sort, en échec s'il la remettrait à zéro ; n'écrit rien (voir « Mettre à jour ») | |
+| `--banc INSTANTANE` | Banc d'essai : reprend cet instantané même s'il vient d'une autre saison (même format d'instantané, même catalogue, mêmes tiles), sans écrire d'instantané ; bilan des ticks au journal chaque minute | |
 | `--rejeu DOSSIER` | Rejoue une partie enregistrée, puis sort (voir « Parties enregistrées ») | |
 | `--determinism N` | Exécute N ticks d'un coup, affiche le hash d'état, puis sort | |
 | `--schema DOSSIER` | Écrit les JSON Schemas des fichiers de mods, puis sort | |
@@ -104,6 +105,16 @@ cargo run --release -- --listen 127.0.0.1:7425 --tiles /chemin/vers/une/publicat
 | `--help`, `--version` | Aide, version | |
 
 Le monde avance en temps réel : le tick 0 est l'heure du démarrage, recalée à la reprise d'un instantané (le monde dort pendant l'arrêt). Pour jouer en local, le client se connecte avec `LBDF_WS=ws://127.0.0.1:7425` (voir le [README du client](https://github.com/labatailledefrance/beta1-client/blob/main/README.md)). Le déploiement en production (Kubernetes, chart Helm) est décrit dans [beta1-helm](https://github.com/labatailledefrance/beta1-helm/blob/main/README.md).
+
+### Mettre à jour
+
+Une nouvelle version du serveur **reprend la partie en cours** si elle lit le même monde : même format d'instantané, même contenu (mods), mêmes tiles, même scénario et même saison. Sinon, la partie recommence à zéro et la précédente est archivée. Pour le savoir avant d'arrêter l'ancienne version, lancer la nouvelle sur le même dossier d'instantanés, avec les mêmes options :
+
+```
+beta1-server --partie-gardee --sauvegardes DOSSIER --tiles DOSSIER --saison NOM
+```
+
+Elle sort en succès si la partie serait gardée, en échec avec la raison sinon, sans rien écrire.
 
 ## Télémétrie
 
