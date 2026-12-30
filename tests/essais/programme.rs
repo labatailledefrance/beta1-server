@@ -155,6 +155,15 @@ fn une_partie_s_arrete_reprend_et_se_rejoue() {
     assert!(texte.contains(&format!("{} ticks rejoués", arret.tick)), "{texte}");
     assert!(texte.contains("1 ordres, 1 repères retrouvés"), "{texte}");
 
+    // Avant une mise à jour, le programme dit si elle serait gardée, sans toucher au dossier.
+    let garder =
+        |saison: &str| repond(programme(&d).args(["--partie-gardee", "--saison", saison, "--sauvegardes"]).arg(&monde));
+    let (bien, texte) = garder("1");
+    assert!(bien && texte.contains(&format!("reprise au tick {}", arret.tick)), "{texte}");
+    let (bien, texte) = garder("printemps");
+    assert!(!bien && texte.contains("partie remise à zéro") && texte.contains("saison"), "{texte}");
+    assert_eq!(instantanes(&monde), releves);
+
     // Au redémarrage, elle reprend là où elle s'est arrêtée, et les fusiliers finissent leur marche.
     let vu = j.unites[0].pos;
     let mut serveur = Serveur::lancer(&d, &[]);

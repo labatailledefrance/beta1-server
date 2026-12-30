@@ -84,23 +84,22 @@ fn instantanes_ecrits_relus_et_tries() {
     }
     assert_eq!(instantanes(&d).len(), sauvegarde::GARDES);
 
-    // Un autre catalogue, d'autres tiles, un autre serveur : refusés, avec la raison.
+    // Un autre catalogue, d'autres tiles, un autre scénario, une autre saison : refusés, avec la raison.
     let autre = sauvegarde::Entete { catalogue: [7; 32], ..attendu.clone() };
     assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("catalogue"));
-    // Un autre affichage ne change pas le monde : repris.
-    let autre = sauvegarde::Entete { affichage: [7; 32], ..attendu.clone() };
+    // Un autre affichage ou un autre exécutable ne change pas le monde : repris (H-01).
+    let autre = sauvegarde::Entete { affichage: [7; 32], serveur: "0.0.0".into(), ..attendu.clone() };
     assert_eq!(e.reprendre_dans(&autre), Ok(()));
+    assert_eq!(sauvegarde::partie_gardee(&d, &autre), Ok(Some(100 + 50 * sauvegarde::GARDES as u64)));
     let autre = sauvegarde::Entete { publication: "x".into(), ..attendu.clone() };
     assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("tiles"));
-    let autre = sauvegarde::Entete { serveur: "0.0.0".into(), ..attendu.clone() };
-    assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("serveur"));
     let autre = sauvegarde::Entete { scenario: "essai".into(), ..attendu.clone() };
     assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("scénario"));
     assert!(e.reprendre_au_banc(&autre).is_err(), "un autre scénario ne se mesure pas non plus");
     let autre = sauvegarde::Entete { saison: "2".into(), ..attendu.clone() };
     assert!(e.reprendre_dans(&autre).unwrap_err().starts_with("saison"));
-    // Au banc d'essai, un autre serveur et une autre saison passent ; un autre catalogue, non.
-    let autre = sauvegarde::Entete { serveur: "0.0.0".into(), ..autre };
+    assert!(sauvegarde::partie_gardee(&d, &autre).unwrap_err().contains("saison « "));
+    // Au banc d'essai, une autre saison passe ; un autre catalogue, non.
     assert_eq!(e.reprendre_au_banc(&autre), Ok(()));
     let autre = sauvegarde::Entete { catalogue: [7; 32], ..autre };
     assert!(e.reprendre_au_banc(&autre).unwrap_err().starts_with("catalogue"));
@@ -113,7 +112,7 @@ fn instantanes_ecrits_relus_et_tries() {
     assert!(decoder(&o[..n - 1]).is_err());
 }
 
-/// Après une mise à jour, les instantanés d'un monde précédent plus avancé (ticks plus hauts)
+/// Après une remise à zéro, les instantanés d'un monde précédent plus avancé (ticks plus hauts)
 /// ne passent pas devant le monde en cours : ils sont supprimés au premier instantané, le
 /// monde en cours est gardé et repris ; le plus récent d'un monde fini est archivé.
 #[test]
@@ -131,8 +130,8 @@ fn rotation_par_monde() {
     let ticks =
         || -> Vec<u64> { instantanes(&d).iter().map(|f| sauvegarde::entete_du_fichier(f).unwrap().tick).collect() };
 
-    // Monde précédent : un autre serveur, plus avancé ; et un fichier illisible.
-    let ancien = sauvegarde::Entete { serveur: "0.1.0+ancien".into(), ..attendu.clone() };
+    // Monde précédent : une autre saison, plus avancée ; et un fichier illisible.
+    let ancien = sauvegarde::Entete { saison: "ancienne".into(), ..attendu.clone() };
     for tick in [2_188_000, 2_194_000, 2_200_000] {
         ecrire(&sauvegarde::Entete { tick, ..ancien.clone() });
     }
@@ -149,7 +148,7 @@ fn rotation_par_monde() {
         std::fs::read_dir(d.join(sauvegarde::ARCHIVES)).unwrap().flatten().map(|e| e.path()).collect();
     assert_eq!(archives.len(), 1, "{archives:?}");
     let archive = sauvegarde::entete_du_fichier(&archives[0]).unwrap();
-    assert_eq!((archive.tick, archive.serveur.as_str()), (2_200_000, "0.1.0+ancien"));
+    assert_eq!((archive.tick, archive.saison.as_str()), (2_200_000, "ancienne"));
     let (reprise, _) = sauvegarde::le_plus_recent(&d, &attendu);
     assert_eq!(reprise.unwrap().entete.tick, 6_000);
 

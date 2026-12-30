@@ -68,9 +68,12 @@ struct Args {
     /// seulement (écoute sur 127.0.0.1 ou ::1, sans instantanés), jamais en partie (A-02).
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=16))]
     vitesse: u8,
-    /// Banc d'essai : reprend cet instantané, même écrit par un autre exécutable (même
-    /// catalogue, mêmes tiles), sans écrire d'instantané ; le bilan des ticks est au journal
-    /// chaque minute.
+    /// Avant une mise à jour : dit si ce serveur reprendrait la partie de `--sauvegardes`, puis sort,
+    /// en échec s'il la remettrait à zéro. N'écrit rien.
+    #[arg(long, requires = "sauvegardes")]
+    partie_gardee: bool,
+    /// Banc d'essai : reprend cet instantané, même d'une autre saison (même catalogue, mêmes
+    /// tiles), sans écrire d'instantané ; le bilan des ticks est au journal chaque minute.
     #[arg(long, value_name = "INSTANTANE", conflicts_with = "sauvegardes")]
     banc: Option<PathBuf>,
     /// Rejoue sans joueur ni attente une partie enregistrée (un dossier de `ordres/`, à côté des
@@ -157,6 +160,14 @@ fn lancer(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             "catalogue {hash} : valide ; affichage {affichage} ({styles} styles, {modeles} modèles) ; scénario « {} » ({initiales} tiles) ; ordre des systèmes : sans ambiguïté",
             args.scenario
         );
+        return Ok(());
+    }
+    if let Some(d) = args.sauvegardes.as_ref().filter(|_| args.partie_gardee) {
+        match sauvegarde::partie_gardee(d, &sauvegarde::entete_de(&monde)) {
+            Ok(Some(tick)) => println!("partie gardée : reprise au tick {tick}"),
+            Ok(None) => println!("aucune partie en cours dans {}", d.display()),
+            Err(raison) => return Err(format!("partie remise à zéro : {raison}").into()),
+        }
         return Ok(());
     }
     if let Some(n) = args.determinism {
@@ -291,6 +302,9 @@ fn reprendre(args: &Args, monde: &mut app::Monde) -> Result<(), String> {
         match reprise {
             Some(r) => {
                 info!("reprise du tick {} (hash d'état {:016x})", r.entete.tick, r.entete.hash);
+                if r.entete.serveur != attendu.serveur {
+                    info!("mise à jour : instantané du serveur {} (en cours : {})", r.entete.serveur, attendu.serveur);
+                }
                 if r.entete.affichage != attendu.affichage {
                     info!("affichage changé depuis l'instantané (il était {})", blake3::Hash::from(r.entete.affichage));
                 }
@@ -373,9 +387,10 @@ fn horloge(depart: Option<i64>, reprise: Option<u64>) -> Horloge {
 
 /// Lance le chargement du réseau routier (~36 s sur srv) dès le début du démarrage, pour qu'il
 /// se fasse pendant le reste (index des tiles, carte marine) ; le premier tick l'attend. Pour
-/// `--check` et `--determinism`, le plugin des routes le lance lui-même, s'il y a un graphe.
+/// `--check` et `--determinism`, le plugin des routes le lance lui-même, s'il y a un graphe ;
+/// `--partie-gardee` n'en a pas besoin.
 fn lancer_routes(args: &Args, catalogue: &catalogue::Catalogue) -> routes::Chargement {
-    match (&args.tiles, args.check || args.determinism.is_some()) {
+    match (&args.tiles, args.check || args.determinism.is_some() || args.partie_gardee) {
         (Some(d), false) if d.join("graphe.bin").is_file() => {
             routes::Chargement::lancer(d.join("graphe.bin"), catalogue)
         }
