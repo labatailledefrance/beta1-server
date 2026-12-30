@@ -202,6 +202,10 @@ impl EtatArme {
     pub fn restant(&self) -> u32 {
         self.munitions.iter().sum()
     }
+    /// Son attente au tick suivant : le temps hors combat ne s'accumule pas.
+    fn suite(&self) -> f32 {
+        (self.attente - DT).max(-DT)
+    }
     /// Munition qu'elle tire : la première de l'ordre de préférence qu'elle a.
     pub fn chargee(&self) -> Option<usize> {
         self.munitions.iter().position(|&m| m > 0)
@@ -437,12 +441,14 @@ impl IndexZombies {
         for dx in -n..=n {
             for dy in -n..=n {
                 let tile = TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy };
-                let Some(z) = actives.0.get(&tile).and_then(|&e| zombies.get(e).ok()) else { continue };
                 // Point dans le repère de la tile : cases qui touchent le carré du rayon.
                 let c = Pos { tile, local: [0.0; 2] }.vector_to(p);
                 if c[0].abs() > 500.0 + rayon || c[1].abs() > 500.0 + rayon {
                     continue;
                 }
+                // Sans zombie, rien à ranger ni à lire : une garnison cherche toute la journée autour d'elle.
+                let z = actives.0.get(&tile).and_then(|&e| zombies.get(e).ok());
+                let Some(z) = z.filter(|z| !z.liste.is_empty()) else { continue };
                 let borne =
                     |v: f32| (((v + 500.0) / CASE_INDEX).floor() as i32).clamp(0, CASES_INDEX as i32 - 1) as usize;
                 let cases = self.cases(tile, z);
@@ -878,6 +884,29 @@ fn en_secteur(armes: &[ArmeDeBord], cap: f32) -> Vec<ArmeTenue> {
     (0..).zip(armes).map(|(k, x)| (k, x.dotation, Some((cap + x.axe, x.ouverture)))).collect()
 }
 
+/// Arme de `dot`, si son servant choisit ses cibles : ni une pièce d'artillerie, qui ne tire que sur ordre
+/// ([`tirer_indirect`]), ni une lance, qui vise le feu ([`super::lances`]).
+fn directe(catalogue: &Catalogue, dot: crate::catalogue::Dotation) -> Option<&TypeArme> {
+    catalogue.arme(dot.arme).filter(|arme| arme.indirect.is_none() && !arme.lance())
+}
+
+/// Aucune de ses armes n'est prête à ce tick : seule leur minuterie avance, sur place et sans marque de changement
+/// ([`ecrire`]). C'est le cas de presque tous les tireurs, à presque tous les ticks.
+fn patienter(catalogue: &Catalogue, armes: &[ArmeTenue], feu: &mut Mut<Feu>) -> bool {
+    let servies = || armes.iter().filter(|(_, dot, _)| directe(catalogue, *dot).is_some()).map(|&(k, ..)| k);
+    let prete = |e: &EtatArme| e.suite() <= 0.0 && e.chargee().is_some();
+    if servies().any(|k| feu.armes.get(k).is_some_and(prete)) {
+        return false;
+    }
+    let etats = &mut feu.bypass_change_detection().armes;
+    for k in servies() {
+        if let Some(e) = etats.get_mut(k) {
+            e.attente = e.suite();
+        }
+    }
+    true
+}
+
 /// Écrit le feu `f` d'un tireur, s'il a changé : sans marque de changement quand seule sa
 /// recherche de cible a avancé ([`Feu::recherche_seule`]), ce qu'elle fait à chaque tick d'une
 /// unité qui cherche sans trouver.
@@ -1043,7 +1072,10 @@ pub fn tirer(
     let mut vues: std::collections::HashMap<TileId, Conditions> = Default::default();
     for tireur in liste {
         let Tireur { numero, pos, hauteur, en_mouvement, precision, vitesse_tourelle, vue_de_nuit, .. } = tireur;
-        let (discret, secondee, armes, feu) = (tireur.discret, tireur.secondee, tireur.armes, tireur.feu);
+        let (discret, secondee, armes, mut feu) = (tireur.discret, tireur.secondee, tireur.armes, tireur.feu);
+        if patienter(&catalogue, &armes, &mut feu) {
+            continue;
+        }
         let mut f = feu.clone();
         let consigne = consignes.de(numero);
         let conditions = *vues.entry(pos.tile).or_insert_with(|| ciel.conditions(pos.tile));
@@ -1051,14 +1083,9 @@ pub fn tirer(
         // Cap voulu pour la tourelle, donné par la première arme en tourelle qui cherche.
         let mut voulu: Option<f32> = None;
         for &(k, dot, secteur) in &armes {
-            let (Some(arme), Some(e)) = (catalogue.arme(dot.arme), f.armes.get_mut(k)) else { continue };
-            // Artillerie : sur ordre seulement ([`tirer_indirect`]) ; une lance vise le feu ([`super::lances`]).
-            if arme.indirect.is_some() || arme.lance() {
-                continue;
-            }
+            let (Some(arme), Some(e)) = (directe(&catalogue, dot), f.armes.get_mut(k)) else { continue };
             let (lenteur, justesse) = arme.facteurs(secondee);
-            // Le temps hors combat ne s'accumule pas.
-            e.attente = (e.attente - DT).max(-DT);
+            e.attente = e.suite();
             let tirages = numero ^ (k as u32) << 24;
             let en_main = EnMain { arme, tireur: numero, pos, hauteur, lenteur, graine, tirages, t };
             let mut coups = 0;
