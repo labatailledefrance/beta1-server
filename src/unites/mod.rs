@@ -129,7 +129,7 @@ use crate::app::{DT, Phase, Tick};
 use crate::batiments::{self, Degats, FeuxBatiments};
 use crate::catalogue::{Catalogue, GroupeInitial, IdUnite};
 use crate::commandement::parcours::Marche;
-use crate::constructions::{Construction, ECART_PLACE, Emprise, RAYON_ZONE, ponts};
+use crate::constructions::{Construction, ECART_PLACE, EMPILE, Emprise, RAYON_ZONE, ponts};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::quais::{Quai, Quais, Rapatrie};
 use crate::tiles::terrain::{P_EAU, a_pied, case};
@@ -1068,20 +1068,6 @@ fn choisir_chantiers(
     engins: travail::Engins,
     mut unites: Query<travail::AEnvoyer>,
 ) {
-    let mut toutes: Vec<&Construction> = chantiers.iter().collect();
-    toutes.sort_unstable_by_key(|c| c.numero);
-    let ouverts: Vec<(&Construction, Emprise)> = toutes
-        .iter()
-        .filter(|c| c.ouverte(toutes.iter().copied()) && ponts::a_son_tour(&catalogue, c, &toutes))
-        .filter_map(|c| catalogue.construction(c.genre).map(|t| (*c, Emprise::de(t, c.pos, c.cap))))
-        .collect();
-    let ouvert = |n: u32| ouverts.binary_search_by_key(&n, |(c, _)| c.numero).ok();
-    // Emprises de toutes les constructions : une place de travail n'est dans aucune autre, sauf sur un pont du génie.
-    let emprise = |c: &&Construction| {
-        let t = catalogue.construction(c.genre).filter(|t| t.pont.is_none())?;
-        Some((c.numero, Emprise::de(t, c.pos, c.cap)))
-    };
-    let emprises: Vec<(u32, Emprise)> = toutes.iter().filter_map(emprise).collect();
     let pret = |u: &Unite, c: Option<&crate::vehicules::Carburant>| {
         !travail::est_engin(&catalogue, u.genre) || engins.pret(u.numero, c)
     };
@@ -1102,13 +1088,45 @@ fn choisir_chantiers(
         }),
         _ => None,
     };
-    let envoyes = unites.iter().filter_map(envoye).collect();
+    let envoyes: Vec<travail::Envoye> = unites.iter().filter_map(envoye).collect();
+    if envoyes.is_empty() {
+        return;
+    }
+    let mut toutes: Vec<&Construction> = chantiers.iter().collect();
+    toutes.sort_unstable_by_key(|c| c.numero);
+    // Une pile se retrouve au mètre : un plan pose des centaines d'éléments, à ne pas comparer tous entre eux.
+    let piles = evitement::Index::par(1.0, &toutes, |c| c.pos);
+    let est_ouvert = |c: &Construction| {
+        c.ouverte(piles.autour(c.pos, EMPILE).copied())
+            && ponts::a_son_tour(&catalogue, c, &toutes)
+            && catalogue.construction(c.genre).is_some()
+    };
+    // À chaque tick, les seuls chantiers qui ont des bâtisseurs ; un plan en laisse des centaines qui attendent.
+    let ouvert = |n: u32| {
+        let k = toutes.binary_search_by_key(&n, |c| c.numero).ok()?;
+        Some(toutes[k]).filter(|c| est_ouvert(c))
+    };
     let cherche = tick.0.is_multiple_of(PERIODE_CHANTIER);
-    let (mut affectes, a_choisir) =
-        travail::repartir(&catalogue, envoyes, |n| ouvert(n).map(|k| ouverts[k].0), cherche);
+    let (mut affectes, a_choisir) = travail::repartir(&catalogue, envoyes, ouvert, cherche);
     if a_choisir.is_empty() {
         return;
     }
+    let mut zones: Vec<(Pos, f32)> = a_choisir.iter().map(|e| e.zone).collect();
+    zones.dedup();
+    let ouverts: Vec<(&Construction, Emprise)> = toutes
+        .iter()
+        .filter(|c| zones.iter().any(|(centre, rayon)| c.pos.distance(*centre) <= *rayon) && est_ouvert(c))
+        .filter_map(|c| catalogue.construction(c.genre).map(|t| (*c, Emprise::de(t, c.pos, c.cap))))
+        .collect();
+    // Emprises des constructions autour d'une place de travail, qui n'est dans aucune, sauf sur un pont du génie.
+    let voisines = |n: u32, centre: Pos| -> Vec<Emprise> {
+        let autour = toutes.iter().filter(|o| o.numero != n && o.pos.distance(centre) < 40.0);
+        let emprise = |o: &&Construction| {
+            let t = catalogue.construction(o.genre).filter(|t| t.pont.is_none())?;
+            Some(Emprise::de(t, o.pos, o.cap))
+        };
+        autour.filter_map(emprise).collect()
+    };
     let encombre = |t: &TypeConstruction| {
         t.pont.is_some() || matches!(t.remise, Some(Remise::Gravats | Remise::Epaves | Remise::Mairie))
     };
@@ -1131,11 +1149,7 @@ fn choisir_chantiers(
         let ecart = travail::batisseur(&catalogue, genre).1;
         let retenu = meilleur.map(|(_, _, n, e, de_proche)| {
             affectes.entry(n).or_default().ajouter(&catalogue, genre);
-            let voisines: Vec<&Emprise> = emprises
-                .iter()
-                .filter(|(m, o)| *m != n && o.centre.distance(e.centre) < 40.0)
-                .map(|(_, o)| o)
-                .collect();
+            let voisines = voisines(n, e.centre);
             // La caisse d'un engin tient hors des voisines, elle aussi.
             let marge = MARGE_PLACE + ecart - ECART_PLACE;
             let libre = |p: &Pos| !voisines.iter().any(|o| o.contient(*p, marge)) && (!de_proche || debout(p));
