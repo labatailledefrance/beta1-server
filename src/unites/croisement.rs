@@ -22,7 +22,7 @@
 //! Tout se décide sur ce que chacun était au début du calcul : le résultat ne dépend pas de l'ordre des véhicules.
 
 use std::cell::OnceCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use bevy::prelude::*;
 
@@ -33,6 +33,7 @@ use super::evitement::{ARRET, DEVANT, Index, MARGE, Obstacle, arretes, distance_
 use super::{Attelages, AuSol, Intention, Mobile, PASSAGE, Trajet, Unite, praticable, vers};
 use crate::app::DT;
 use crate::catalogue::Catalogue;
+use crate::routes::grille::absolue;
 use crate::sante::Sante;
 use crate::tiles::{TileActive, TilesActives};
 
@@ -67,6 +68,9 @@ const MEME_SENS: f32 = 0.5;
 const PAS_LIBRE: f32 = 3.0;
 /// À pied, on s'écarte d'un véhicule ce temps avant qu'il ne soit là (s), à cette distance de son flanc (m).
 const PIETON: (f32, f32) = (1.5, 0.8);
+/// Côté des cases où l'on dit qu'un véhicule roule (m) : à pied, on ne cherche de qui s'écarter que dans la sienne et ses
+/// voisines. Bien plus que la distance où un véhicule fait s'écarter quelqu'un.
+const CASE_ROULANT: f64 = 100.0;
 
 /// À droite de la direction `d`.
 fn droite(d: [f32; 2]) -> [f32; 2] {
@@ -479,11 +483,15 @@ pub(super) fn regler(
         roulable: |p| praticable(&actives, &tiles, p),
     };
     let conduites: BTreeMap<u32, Conduite> = marche.iter().map(|x| (x.unite, trafic.conduire(x))).collect();
+    // Une garnison a des milliers de fantassins : une case à regarder pour chacun, pas ses alentours.
+    let menacees = cases_menacees(marche.iter().filter(|v| v.roule()).map(|v| v.pos));
     for (u, m, _, mut trajet, mut intention, sante) in &mut unites {
         let Some(t) = catalogue.unite(u.genre) else { continue };
         if t.vehicule.is_none() {
             let vitesse = t.vitesse_course * sante.map_or(1.0, |s| s.vitesse);
-            if let Some(d) = laisser_passer(&trafic, m.pos) {
+            if menacees.contains(&case_roulant(m.pos))
+                && let Some(d) = laisser_passer(&trafic, m.pos)
+            {
                 intention.vitesse = [d[0] * vitesse, d[1] * vitesse];
             }
             continue;
@@ -497,6 +505,17 @@ pub(super) fn regler(
             intention.vitesse = intention.vitesse.map(|x| x * c.allure);
         }
     }
+}
+
+/// Case de [`CASE_ROULANT`] m de `p`.
+fn case_roulant(p: Pos) -> [i64; 2] {
+    absolue(p).map(|x| (x / CASE_ROULANT).floor() as i64)
+}
+
+/// Les cases des véhicules qui roulent, en `roulants`, et leurs voisines : ailleurs, aucun n'est à moins de [`CASE_ROULANT`].
+fn cases_menacees(roulants: impl Iterator<Item = Pos>) -> HashSet<[i64; 2]> {
+    let autour = |[i, j]: [i64; 2]| (-1..=1).flat_map(move |a| (-1..=1).map(move |b| [i + a, j + b]));
+    roulants.map(case_roulant).flat_map(autour).collect()
 }
 
 /// Direction où s'écarte celui qui est à pied en `pos`, devant un véhicule en marche : du côté où il est déjà, sinon de
@@ -521,6 +540,25 @@ mod tests {
     use super::*;
     use crate::routes::itineraire::Pas;
     use beta1_common::geo::TileId;
+
+    /// Quiconque est à moins de [`CASE_ROULANT`] d'un véhicule qui roule est dans une case menacée, d'une tile à l'autre
+    /// aussi : personne n'oublie de s'écarter. Et c'est plus loin que là où on cherche ce véhicule.
+    #[test]
+    fn personne_n_oublie_de_s_ecarter() {
+        let tile = TileId { ix: 146, iy: 6837 };
+        for x in [-500.0, -480.0, -0.5, 0.0, 99.5, 499.5] {
+            let v = Pos { tile, local: [x, -x] };
+            let v = v.normalized();
+            let cases = cases_menacees(std::iter::once(v));
+            for k in 0..64 {
+                let a = k as f32 / 64.0 * std::f32::consts::TAU;
+                let p = v.offset([a.cos() * 99.0, a.sin() * 99.0]);
+                assert!(cases.contains(&case_roulant(p)), "{p:?}, à 99 m de {v:?}");
+            }
+            assert!(!cases.contains(&case_roulant(v.offset([250.0, 0.0]))));
+        }
+        assert!(f64::from(VITESSE_MAX * PIETON.0 + 10.0) < CASE_ROULANT / 2.0);
+    }
 
     /// L'axe d'un trajet ne bouge pas, quoi que la colonne retranche à l'allure : il s'écarte de ce qu'il croit.
     #[test]
