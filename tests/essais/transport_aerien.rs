@@ -13,7 +13,7 @@ use beta1_server::aeronefs::ravitaillement::EnRavitaillement;
 use beta1_server::aeronefs::{Aeronef, Emport, MissionFret, OrdreVol, Reservoir, Soute, Vol};
 use beta1_server::app::{self, Monde};
 use beta1_server::catalogue::Catalogue;
-use beta1_server::largages::{PlateformesEnVol, Voile};
+use beta1_server::largages::{self, PlateformesEnVol, Voile};
 use beta1_server::logistique::Depot;
 use beta1_server::unites::{ABord, Mobile, OrdreJoueur, Unite};
 
@@ -229,10 +229,11 @@ fn les_passagers_sautent_le_long_de_l_axe_et_reprennent_pied() {
         }
         sauts.len() == groupe.len()
     });
-    // Un tous les 25 m, sur l'axe ; à bord de son parachute, plus de l'avion.
+    // Un tous les 25 m, là d'où le vent, même faible, le porte sur l'axe ; à bord de son parachute, plus de l'avion.
     let (de, fin) = axe();
+    let derive = largages::derive(MeteoLocale::CALME.vent_ms(), 300.0, 6.0);
     for (k, &(unite, parachute, p)) in sauts.iter().enumerate() {
-        let v = de.vector_to(p);
+        let v = de.vector_to(p.offset(derive));
         assert!((v[0] - 25.0 * k as f32).abs() < 15.0 && v[1].abs() < 150.0, "saut {k} en {v:?}");
         assert!(porteur(&mut a, unite).is_none_or(|x| x == parachute));
     }
