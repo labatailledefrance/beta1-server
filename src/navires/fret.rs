@@ -17,10 +17,11 @@ use super::avaries::Coque;
 use super::soutes::Soutes;
 use super::traversee::Traversee;
 use super::{Cale, Nage, Navire, OrdreNavire, sans_route};
-use crate::app::{Phase, Tick, secondes};
+use crate::app::{Phase, Tick, a_son_tour, secondes};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::fret::{Contenant, PERIODE, Quai, Voyage, au_lieu, remplir};
+use crate::horaire;
 use crate::logistique::{
     DemandeDeFret, Depots, DepotsPrets, LivraisonDeFret, Service, StocksDeLieu, conteneurs_vus, emballes_vus, lots_vus,
 };
@@ -92,7 +93,7 @@ pub fn conduire(
     mut navires: Query<EnLiaison>,
     mut depots: MessageWriter<StocksDeLieu>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) || navires.iter().all(|(.., f)| f.0.is_none()) {
+    if !a_son_tour(tick.0, PERIODE, horaire::QUAIS) || navires.iter().all(|(.., f)| f.0.is_none()) {
         return;
     }
     let mut liste: Vec<_> = navires.iter_mut().collect();
@@ -118,7 +119,7 @@ pub fn conduire(
             fret.set_if_neq(LiaisonFret(Some(v)));
             continue;
         }
-        if v.etat == EtatFret::PeuProfond && !tick.0.is_multiple_of(REPRISE) {
+        if v.etat == EtatFret::PeuProfond && !a_son_tour(tick.0, REPRISE, horaire::QUAIS) {
             continue;
         }
         let arrete = |x: &Nage| **ordre == OrdreNavire::Tenir && x.vitesse == 0.0;
@@ -167,7 +168,7 @@ pub(super) fn charger(
     depots: Depots,
     mut demandes: MessageWriter<DemandeDeFret>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
+    if !a_son_tour(tick.0, PERIODE, horaire::QUAIS) {
         return;
     }
     for (n, cale, mut fret) in &mut navires {

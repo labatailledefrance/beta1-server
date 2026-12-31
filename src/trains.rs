@@ -29,13 +29,14 @@ use beta1_common::protocol::{Assise, Attache, Consigne, EtatTrain, GenreAlerte, 
 use beta1_common::rng::{hash3, uniform};
 
 use crate::aeronefs::BruitRotor;
-use crate::app::{DT, Phase, ScenarioEnCours, Tick, fraction, secondes};
+use crate::app::{DT, Phase, ScenarioEnCours, Tick, a_son_tour, fraction, secondes};
 use crate::calculs::Attente;
 use crate::catalogue::Catalogue;
 use crate::descente::{Descente, Occupees};
 use crate::energie::Courant;
 use crate::etat::Inscrire;
 use crate::explosions::{Eclair, Effets, Souffles, perte_apres};
+use crate::horaire;
 use crate::lieux::{Lieux, Tenue};
 use crate::logistique::Stock;
 use crate::quais::{Annonces, Arret, Arrimage, Debarquements, Passages, TousATerre};
@@ -576,7 +577,7 @@ fn annoncer(
     trains: Query<(&Train, &Roulage, &OrdreTrain)>,
     mut arrets: MessageWriter<Arret>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
+    if !a_son_tour(tick.0, PERIODE, horaire::QUAIS) {
         return;
     }
     arrets.write_batch(trains.iter().filter_map(|(n, r, ordre)| {
@@ -614,7 +615,7 @@ fn descendre(
     mut descente: Descente,
     mut activer: MessageWriter<ActiverTile>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
+    if !a_son_tour(tick.0, PERIODE, horaire::QUAIS) {
         return;
     }
     let ici = |r: &Roulage| r.arrete() && !r.gare.is_some_and(|k| gares.tenue.tenu(k));

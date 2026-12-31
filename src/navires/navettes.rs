@@ -33,10 +33,11 @@ use beta1_common::catalogue::TypeNavire;
 use beta1_common::protocol::EtapeNavette;
 
 use super::{Cale, Nage, Navette, Navire, OrdreNavire, PRES_DE_LA_GREVE, Transborde, etrave, houle};
-use crate::app::{Tick, ticks_de};
+use crate::app::{Tick, a_son_tour, ticks_de};
 use crate::catalogue::Catalogue;
 use crate::commandement::Organigramme;
 use crate::descente::{Descente, Occupees};
+use crate::horaire;
 use crate::logistique::{PORTEE_GREVE, Stock, StocksATerre};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navigation::postes;
@@ -94,7 +95,9 @@ pub fn navetter(
     mut descente: Descente,
     (mut transbordes, mut stocks_a_terre): (MessageWriter<Transborde>, MessageWriter<StocksATerre>),
 ) {
-    if !tick.0.is_multiple_of(PERIODE) || !navires.iter().any(|(_, _, o, _)| matches!(o, OrdreNavire::Navette(_))) {
+    if !a_son_tour(tick.0, PERIODE, horaire::QUAIS)
+        || !navires.iter().any(|(_, _, o, _)| matches!(o, OrdreNavire::Navette(_)))
+    {
         return;
     }
     let ciel = Ciel::new(tick.0, &horloge, &meteo);

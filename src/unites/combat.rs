@@ -81,10 +81,10 @@
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use bevy::ecs::system::SystemParam;
-use bevy::platform::collections::HashMap;
+use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 
-use beta1_common::catalogue::{ArmeDeBord, IdRessource, VueDeNuit};
+use beta1_common::catalogue::{ArmeDeBord, Dotation, IdRessource, VueDeNuit};
 use beta1_common::geo::{Pos, TILE_SIZE, TileId};
 use beta1_common::protocol::{ConsigneTir, Obus, PhaseVol};
 use beta1_common::rng::{hash3, uniform};
@@ -96,6 +96,7 @@ use crate::app::{DT, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, IdArme, MAX_MUNITIONS_ARME, MunitionArme, TypeArme};
 use crate::incendies::fumee::Voiles;
 use crate::incendies::{self, Allumage, Flammes};
+use crate::logistique::{Demande, Demandeur};
 use crate::lumieres::{Lumieres, eclairees};
 use crate::meteo::{Ciel, Horloge, Meteo};
 use crate::navires::{Nage, Navire};
@@ -1351,38 +1352,49 @@ pub fn demander_munitions(
     catalogue: Res<Catalogue>,
     unites: Query<(&Unite, &Mobile, &Feu)>,
     aeronefs: Query<(&Aeronef, &Vol, &Feu)>,
-    mut demandes: MessageWriter<crate::logistique::Demande>,
+    mut demandes: MessageWriter<Demande>,
 ) {
     if !tick.0.is_multiple_of(PERIODE_REAPPRO) {
         return;
     }
-    let au_sol = unites.iter().filter(|(_, m, _)| m.vitesse[0].hypot(m.vitesse[1]) < ARRET).filter_map(|(u, m, f)| {
-        let armes: Vec<_> = catalogue.unite(u.genre)?.armes.clone();
-        Some((u.numero, m.pos, armes, f))
-    });
-    let poses = aeronefs.iter().filter(|(_, v, _)| v.phase == PhaseVol::Pose).filter_map(|(a, v, f)| {
-        let armes: Vec<_> = catalogue.aeronef(a.genre)?.armes.iter().map(|x| x.dotation).collect();
-        Some((a.numero, v.pos, armes, f))
-    });
-    let mut liste: Vec<_> = au_sol.chain(poses).collect();
-    liste.sort_unstable_by_key(|x| x.0);
-    for (numero, pos, armes, f) in liste {
-        for (d, e) in armes.iter().zip(&f.armes) {
-            let Some(a) = catalogue.arme(d.arme) else { continue };
-            for ((x, &dotation), &porte) in a.munitions.iter().zip(&d.coups).zip(&e.munitions) {
-                if porte >= dotation {
-                    continue;
-                }
-                let manque = (dotation - porte).min((dotation as f32 * REAPPRO).ceil().max(1.0) as u32);
-                demandes.write(crate::logistique::Demande {
-                    demandeur: crate::logistique::Demandeur::Unite(numero),
-                    portee: 0.0,
-                    pos,
-                    ressource: x.ressource,
-                    secours: None,
-                    quantite: manque as f32,
-                });
+    // La plupart ne manquent de rien : seules celles qui demandent se rangent.
+    let mut manques = Vec::new();
+    for (u, m, f) in unites.iter().filter(|(_, m, _)| m.vitesse[0].hypot(m.vitesse[1]) < ARRET) {
+        let Some(t) = catalogue.unite(u.genre) else { continue };
+        ce_qui_manque(&catalogue, (u.numero, m.pos), t.armes.iter(), f, &mut manques);
+    }
+    for (a, v, f) in aeronefs.iter().filter(|(_, v, _)| v.phase == PhaseVol::Pose) {
+        let Some(t) = catalogue.aeronef(a.genre) else { continue };
+        ce_qui_manque(&catalogue, (a.numero, v.pos), t.armes.iter().map(|x| &x.dotation), f, &mut manques);
+    }
+    // Ce tri garde l'ordre des armes de chacune.
+    manques.sort_by_key(|d: &Demande| d.demandeur);
+    demandes.write_batch(manques);
+}
+
+/// Ajoute à `manques` ce que l'unité ou l'aéronef `numero`, en `pos`, demande pour ses armes `f`, de dotations `armes`.
+fn ce_qui_manque<'a>(
+    catalogue: &Catalogue,
+    (numero, pos): (u32, Pos),
+    armes: impl Iterator<Item = &'a Dotation>,
+    f: &Feu,
+    manques: &mut Vec<Demande>,
+) {
+    for (d, e) in armes.zip(&f.armes) {
+        let Some(a) = catalogue.arme(d.arme) else { continue };
+        for ((x, &dotation), &porte) in a.munitions.iter().zip(&d.coups).zip(&e.munitions) {
+            if porte >= dotation {
+                continue;
             }
+            let manque = (dotation - porte).min((dotation as f32 * REAPPRO).ceil().max(1.0) as u32);
+            manques.push(Demande {
+                demandeur: Demandeur::Unite(numero),
+                portee: 0.0,
+                pos,
+                ressource: x.ressource,
+                secours: None,
+                quantite: manque as f32,
+            });
         }
     }
 }
@@ -1416,8 +1428,14 @@ pub fn recevoir_munitions(
     if recues.is_empty() {
         return;
     }
+    // Presque tous n'ont rien reçu : on ne lit pas leurs dotations.
+    let servis: HashSet<u32> = recues.keys().map(|k| k.0).collect();
     let de_bord = |armes: Option<&[ArmeDeBord]>| armes.unwrap_or_default().iter().map(|x| x.dotation).collect();
     for (u, a, n, mut f) in &mut armes {
+        let numero = u.map(|u| u.numero).or(a.map(|a| a.numero)).or(n.map(|n| n.numero));
+        if !numero.is_some_and(|n| servis.contains(&n)) {
+            continue;
+        }
         let (numero, dotations): (u32, Vec<_>) = match (u, a, n) {
             (Some(u), ..) => (u.numero, catalogue.unite(u.genre).map(|t| t.armes.clone()).unwrap_or_default()),
             (_, Some(a), _) => (a.numero, de_bord(catalogue.aeronef(a.genre).map(|t| t.armes.as_slice()))),

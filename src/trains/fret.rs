@@ -10,10 +10,11 @@ use beta1_common::catalogue::{Cargaison, IdTrain};
 use beta1_common::protocol::{CaleVue, EtatFret, Liaison, MAX_LOTS};
 
 use super::{Gares, OrdreTrain, Roulage, Train};
-use crate::app::{Phase, Tick};
+use crate::app::{Phase, Tick, a_son_tour};
 use crate::catalogue::Catalogue;
 use crate::etat::Inscrire;
 use crate::fret::{Contenant, PERIODE, Quai, Voyage, au_lieu, remplir};
+use crate::horaire;
 use crate::lieux::Lieux;
 use crate::logistique::{
     DemandeDeFret, Depots, DepotsPrets, LivraisonDeFret, Service, Stock, StocksDeLieu, conteneurs_vus, emballes_vus,
@@ -66,7 +67,7 @@ pub(super) fn conduire(
     mut trains: Query<(&Train, &Roulage, &mut OrdreTrain, &mut Wagons)>,
     mut depots: MessageWriter<StocksDeLieu>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
+    if !a_son_tour(tick.0, PERIODE, horaire::QUAIS) {
         return;
     }
     let mut liste: Vec<_> = trains.iter_mut().filter(|x| x.3.voyage.is_some()).collect();
@@ -111,7 +112,7 @@ fn charger(
     depots: Depots,
     mut demandes: MessageWriter<DemandeDeFret>,
 ) {
-    if !tick.0.is_multiple_of(PERIODE) {
+    if !a_son_tour(tick.0, PERIODE, horaire::QUAIS) {
         return;
     }
     for (n, mut wagons) in &mut trains {

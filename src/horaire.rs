@@ -6,13 +6,14 @@
 //! secondes garde le même rang : jamais deux travaux lourds au même tick.
 //!
 //! Le rang 0, la seconde ronde, est à tous ceux qui ne pèsent rien ou qui s'enchaînent d'un domaine à l'autre (énergie,
-//! production, incendies, alertes ; quais, à qui les trains et les navires y disent leurs arrêts) et aux densités
-//! envoyées aux joueurs ; le 10 au second champ de poursuite des zombies. Un message ne vit que deux ticks : qui en lit un
-//! d'un travail périodique passe au même tick que lui. L'état part aux joueurs aux ticks pairs : une vue qu'il emporte a
-//! un rang pair.
+//! production, incendies) et aux densités envoyées aux joueurs ; le 10 au second champ de poursuite des zombies. Un
+//! message ne vit que deux ticks : qui en lit un d'un travail périodique passe au même tick que lui. L'état part aux
+//! joueurs aux ticks pairs : une vue qu'il emporte a un rang pair.
 
 /// La vue contrôle : zombies et corps de chaque commune.
 pub const CONTROLE: u64 = 1;
+/// Alertes.
+pub const ALERTES: u64 = 2;
 /// Rues sécurisées.
 pub const SECURITE: u64 = 3;
 /// Dépôts et embarqués envoyés aux joueurs.
@@ -31,10 +32,14 @@ pub const MOTORISES: u64 = 9;
 pub const RELEVE: u64 = 11;
 /// Mise à l'abri de la météo.
 pub const ABRI: u64 = 12;
+/// Quais, navettes, fret des navires et des trains : un arrêt s'annonce aux quais, qui répondent aussitôt.
+pub const QUAIS: u64 = 13;
 /// Photographie de l'état pour l'instantané : le travail le plus long, au moment où rien d'autre ne pèse.
 pub const INSTANTANE: u64 = 14;
 /// Tiles demandées autour des unités.
 pub const TILES: u64 = 15;
+/// Relevé des transports envoyé aux joueurs.
+pub const TRANSPORTS: u64 = 16;
 /// Lieux qui ouvrent ou ferment.
 pub const LIEUX: u64 = 17;
 /// Unités prises par la marée.
@@ -52,6 +57,7 @@ mod tests {
     fn chacun_a_son_tick() {
         let mut rangs = [
             CONTROLE,
+            ALERTES,
             SECURITE,
             DEPOTS,
             CHANTIERS,
@@ -61,8 +67,10 @@ mod tests {
             MOTORISES,
             RELEVE,
             ABRI,
+            QUAIS,
             INSTANTANE,
             TILES,
+            TRANSPORTS,
             LIEUX,
             NOYADE,
             FUITE,
@@ -70,6 +78,6 @@ mod tests {
         rangs.sort_unstable();
         assert!(rangs.windows(2).all(|x| x[0] < x[1]), "{rangs:?}");
         assert!(rangs[0] > 0 && rangs[rangs.len() - 1] < secondes(1) && !rangs.contains(&(secondes(1) / 2)));
-        assert!([DEPOTS, ORGANIGRAMME].iter().all(|r| r.is_multiple_of(PERIODE_ETAT)));
+        assert!([ALERTES, DEPOTS, ORGANIGRAMME, TRANSPORTS].iter().all(|r| r.is_multiple_of(PERIODE_ETAT)));
     }
 }
