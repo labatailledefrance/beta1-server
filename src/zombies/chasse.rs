@@ -353,6 +353,7 @@ pub fn percevoir(
             let mut vus = candidats.iter().map(|&(_, rang)| proches[rang as usize].0);
             if let Some((_, p, ..)) = vus.find(|&(_, p, hauteur, _)| voit(&g, moi, (p, hauteur))) {
                 zombie.etat = Etat::Chasse;
+                z.en_quete = true;
                 zombie.but = p;
                 zombie.alerte = t;
                 zombie.fin = t + u64::from(tz.memoire_proie);
@@ -365,6 +366,7 @@ pub fn percevoir(
             let entendu = sons.iter().rev().find(|(x, v)| x.porte([zombie.local[0] - v[0], zombie.local[1] - v[1]]));
             if let Some((x, _)) = entendu {
                 zombie.etat = Etat::Attire;
+                z.en_quete = true;
                 zombie.but = x.de;
                 zombie.fin = zombie.fin.max(t + u64::from(tz.duree_attirance));
             }
@@ -381,7 +383,6 @@ type Relayeur = ([f32; 2], u64, Pos, f32);
 pub fn relayer(tick: Res<Tick>, catalogue: Res<Catalogue>, mut tiles: Query<(&TileActive, &mut Zombies)>) {
     let t = tick.0;
     let relayeur = |zombie: &Zombie| {
-        // Presque tous errent : rien d'autre à lire d'eux.
         if zombie.etat != Etat::Chasse || !(u64::from(zombie.id) + t).is_multiple_of(2) {
             return None;
         }
@@ -392,8 +393,11 @@ pub fn relayer(tick: Res<Tick>, catalogue: Res<Catalogue>, mut tiles: Query<(&Ti
     let nombre = |x: &(Peuplee, Vec<Relayeur>)| x.0.1.liste.len();
     let mut tiles: Vec<(Peuplee, Vec<Relayeur>)> =
         peuplees(&mut tiles, |_| ()).into_iter().map(|x| (x, Vec::new())).collect();
-    en_parallele(&mut tiles, SUR_PLACE, nombre, |((_, z), siens)| {
-        siens.extend(z.liste.iter().filter_map(relayeur));
+    // Où personne ne chasse, personne ne relaie.
+    let a_lire = |x: &(Peuplee, Vec<Relayeur>)| if x.0.1.en_quete { nombre(x) } else { 0 };
+    en_parallele(&mut tiles, SUR_PLACE, a_lire, |((_, z), siens)| {
+        z.en_quete = z.en_quete().next().is_some();
+        siens.extend(z.en_quete().filter_map(relayeur));
     });
     // Relayeurs des bords, vus depuis chaque tile voisine qu'ils atteignent (tiles dans l'ordre).
     let mut bords: BTreeMap<TileId, Vec<Relayeur>> = BTreeMap::new();
@@ -449,6 +453,7 @@ pub fn relayer(tick: Res<Tick>, catalogue: Res<Catalogue>, mut tiles: Query<(&Ti
                 }
             }
         }
+        z.en_quete |= !relais.is_empty();
         for (rang, alerte, but) in relais {
             let v = &mut z.liste[rang as usize];
             if v.alerte < alerte {
@@ -526,14 +531,16 @@ pub fn contacts(
     let seconde = tick.0.is_multiple_of(super::batiments::PERIODE);
     let monde = (&*catalogue, &*actives, &tiles);
     let portee = catalogue.zombies().iter().map(|z| z.rayon_contact).fold(0.0f32, f32::max);
-    let tranquille = |p: Pos| {
+    let tranquille = |p: Pos, rayon: f32| {
         let z = actives.0.get(&p.tile).and_then(|&e| tiles.get(e).ok());
-        z.is_some_and(|z| personne_autour(z, p.local, portee))
+        z.is_some_and(|z| personne_autour(z, p.local, rayon + portee))
     };
-    let ouvert = |u: &Unite| catalogue.unite(u.genre)?.vehicule.as_ref().map(|v| v.ouvert.is_some());
     // Les humains entrés dans un bâtiment ne sont pas mordus devant la porte : les zombies y
     // entrent ([`super::batiments`]) ; ceux d'une tour de guet non plus, tant qu'elle tient.
-    let exposee = |(u, m): &(&Unite, &Mobile)| ouvert(u).map_or_else(|| !tranquille(m.pos), |ouvert| ouvert && seconde);
+    let exposee = |(u, m): &(&Unite, &Mobile)| {
+        let v = catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref());
+        v.is_none_or(|v| seconde && v.ouvert.is_some()) && !tranquille(m.pos, v.map_or(0.0, |v| v.longueur))
+    };
     let mut liste: Vec<(&Unite, &Mobile)> = parcourir(&unites, |x| exposee(&x).then_some(x));
     liste.sort_unstable_by_key(|x| x.0.numero);
     for (u, m) in liste {
@@ -574,7 +581,7 @@ pub fn relever(
         let mut nouveau = Zombie::new(id, z.genre, z.pos.local, 0.0);
         (nouveau.etat, nouveau.but, nouveau.alerte, nouveau.fin) =
             (Etat::Chasse, z.pos, tick.0, tick.0 + u64::from(tz.memoire_proie));
-        zs.liste.push(nouveau);
+        zs.ajouter(nouveau);
     }
 }
 
@@ -584,6 +591,22 @@ mod tests {
 
     use super::*;
     use crate::tiles::terrain::{P_PIETON, P_ZOMBIE, Terrain};
+
+    /// L'indicateur d'une tile ne cache jamais qui n'erre pas : ni un nouveau venu, ni celui d'un instantané.
+    #[test]
+    fn qui_n_erre_pas_se_retrouve_toujours() {
+        let zombie = |id, etat| Zombie { etat, ..Zombie::new(id, IdZombie(0), [0.0; 2], 0.0) };
+        let en_quete = |z: &Zombies| z.en_quete().map(|x| x.id).collect::<Vec<_>>();
+        let mut z = Zombies::repris(vec![zombie(1, Etat::Errance), zombie(2, Etat::Chasse)], 0, None);
+        assert_eq!(en_quete(&z), [2]);
+        z.liste.pop();
+        z.en_quete = false;
+        z.ajouter(zombie(3, Etat::Errance));
+        assert!(en_quete(&z).is_empty() && !z.en_quete);
+        z.ajouter(zombie(4, Etat::Chasse));
+        z.ajouter(zombie(5, Etat::Attire));
+        assert_eq!(en_quete(&z), [4, 5]);
+    }
 
     #[test]
     fn le_vent_porte_la_fumee() {

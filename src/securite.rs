@@ -39,6 +39,7 @@ use crate::commandement::{self, Decomposition, Organigramme};
 use crate::controle::{CommunesJeu, Controle};
 use crate::etat::Inscrire;
 use crate::horaire;
+use crate::paquets::parcourir;
 use crate::tiles::{TileActive, TilesActives, autour};
 use crate::unites::combat::Feu;
 use crate::unites::{Mobile, OrdreJoueur, ReceptionOrdres, Unite};
@@ -346,9 +347,20 @@ fn troupes(o: &Organigramme, catalogue: &Catalogue, unites: &Query<Soldat>) -> V
     if ordres.is_empty() {
         return Vec::new();
     }
-    let (membres, positions) = commandement::effectifs(unites.iter().map(|(u, m, _)| (u, m)));
+    // Elles seules, et ce qui est sous elles : pas toute l'armée.
+    let mut formations = BTreeSet::new();
+    let mut pile: Vec<u32> = ordres.iter().map(|x| x.0).collect();
+    while let Some(n) = pile.pop() {
+        if formations.insert(n)
+            && let Some(f) = o.formations.get(&n)
+        {
+            pile.extend(&f.subordonnees);
+        }
+    }
+    let siennes = parcourir(unites, |x| formations.contains(&x.0.formation).then_some(x));
+    let (membres, positions) = commandement::effectifs(siennes.iter().map(|&(u, m, _)| (u, m)));
     let armees: BTreeMap<u32, [f32; 2]> =
-        unites.iter().filter_map(|(u, _, f)| Some((u.numero, portees(catalogue, u.genre, f)?))).collect();
+        siennes.iter().filter_map(|&(u, _, f)| Some((u.numero, portees(catalogue, u.genre, f)?))).collect();
     let petit = |n: u32| o.formations.get(&n).is_some_and(|f| f.echelon <= Echelon::Groupe);
     let mut v = Vec::new();
     for (n, zone) in ordres {

@@ -1052,15 +1052,46 @@ fn au_journal(adresse: &str) -> String {
     identite::pseudonyme(adresse, crate::telemetrie::maintenant_s() / 86_400)
 }
 
+/// Pourquoi la connexion d'un joueur s'est rompue : `coupure`, son jeu s'est fermé ou son réseau est tombé, sans un adieu ;
+/// `lent`, il ne lisait plus rien depuis [`ATTENTE_ECRITURE`] ; `erreur`, le reste.
+fn rupture(e: &(dyn std::error::Error + 'static)) -> &'static str {
+    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, TimedOut, UnexpectedEof, WouldBlock};
+    use tungstenite::Error;
+    use tungstenite::error::ProtocolError::ResetWithoutClosingHandshake;
+    match e.downcast_ref::<Error>() {
+        Some(Error::Protocol(ResetWithoutClosingHandshake) | Error::ConnectionClosed) => "coupure",
+        Some(Error::Io(x)) => match x.kind() {
+            BrokenPipe | ConnectionAborted | ConnectionReset | UnexpectedEof => "coupure",
+            TimedOut | WouldBlock => "lent",
+            _ => "erreur",
+        },
+        _ => "erreur",
+    }
+}
+
 /// Une connexion : une route HTTP, ou un joueur, servi jusqu'à son départ.
 fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::Error>> {
     let Some((mut ws, adresse, _place)) = accueillir(stream, shared)? else { return Ok(()) };
     let (connexion, files) = shared.subscribe(adresse.clone());
     let mut present = Present::arrive(au_journal(&adresse));
+    let fin = tenir(&mut ws, &files, Client::new(connexion, adresse), shared, &mut present);
+    if let Err(e) = &fin {
+        present.raison = rupture(e.as_ref());
+    }
+    fin
+}
+
+/// Sert un joueur jusqu'à son départ, dont elle note la raison ; en erreur, sa connexion s'est rompue ([`rupture`]).
+fn tenir(
+    ws: &mut tungstenite::WebSocket<TcpStream>,
+    files: &Files,
+    mut client: Client,
+    shared: &Shared,
+    present: &mut Present,
+) -> Result<(), Box<dyn std::error::Error>> {
     // Le débit se mesure hors du Welcome (catalogue compris), envoyé une fois.
     ENVOYES.with(|n| n.set(0));
     let mut mesure = Instant::now();
-    let mut client = Client::new(connexion, adresse);
     loop {
         ws.get_mut().set_read_timeout(Some(client.reveil.attente(Instant::now())))?;
         match ws.read() {
@@ -1090,9 +1121,9 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
         client.reveil.etats(etats.len() + sautes, Instant::now());
         for envoi in etats {
             for b in files.urgents.try_iter() {
-                emettre(&mut ws, b.into())?;
+                emettre(ws, b.into())?;
             }
-            emettre(&mut ws, envoi.octets)?;
+            emettre(ws, envoi.octets)?;
             if let (Some(inst), Some(vue)) = (&envoi.zombies, client.vue) {
                 // Le créneau est rendu avant d'écrire : un lien lent n'en retient pas.
                 let messages = {
@@ -1100,14 +1131,14 @@ fn serve(stream: TcpStream, shared: &Shared) -> Result<(), Box<dyn std::error::E
                     client.etat(inst, vue, shared)
                 };
                 for b in messages {
-                    emettre(&mut ws, b)?;
+                    emettre(ws, b)?;
                 }
             }
         }
         for b in files.urgents.try_iter() {
-            emettre(&mut ws, b.into())?;
+            emettre(ws, b.into())?;
         }
-        client.sonder(&mut ws)?;
+        client.sonder(ws)?;
         ws.flush()?;
         let duree = mesure.elapsed();
         if duree >= MESURE_CLIENT {
@@ -1335,6 +1366,19 @@ mod tests {
         assert!(shared.prendre_place().is_none(), "serveur plein");
         drop(a);
         assert!(shared.prendre_place().is_some(), "place rendue à la déconnexion");
+    }
+
+    #[test]
+    fn un_jeu_ferme_n_est_pas_une_erreur() {
+        use std::io::{Error, ErrorKind};
+        use tungstenite::error::ProtocolError;
+        let dit = |e: tungstenite::Error| rupture(&e);
+        assert_eq!(dit(ProtocolError::ResetWithoutClosingHandshake.into()), "coupure");
+        assert_eq!(dit(Error::from(ErrorKind::ConnectionReset).into()), "coupure");
+        // Le délai d'écriture passé : un socket bloquant le dit ainsi.
+        assert_eq!(dit(Error::from(ErrorKind::WouldBlock).into()), "lent");
+        assert_eq!(dit(ProtocolError::UnmaskedFrameFromClient.into()), "erreur");
+        assert_eq!(rupture(&Error::from(ErrorKind::NotConnected)), "erreur");
     }
 
     /// Des arrivées pendant que la simulation lit les votants et publie : aucune n'attend l'autre.

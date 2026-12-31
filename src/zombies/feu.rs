@@ -18,13 +18,12 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::nucleaire::CAL_CM2;
 use beta1_common::rng::{hash3, uniform};
 
-use super::{SUR_PLACE, Zombies};
+use super::Zombies;
 use crate::app::Tick;
 use crate::catalogue::Catalogue;
 use crate::corps::Tombe;
 use crate::explosions::{Eclair, Explosion, seuils_victimes};
 use crate::incendies::{Allumage, Incendies};
-use crate::paquets::en_parallele;
 use crate::tiles::terrain;
 use crate::tiles::{Donnees, TileActive, TilesActives};
 
@@ -54,6 +53,7 @@ pub fn enflammer(
         let Some(mut z) = actives.0.get(&x.tile).and_then(|&e| tiles.get_mut(e).ok()) else { continue };
         if let Some(zombie) = z.liste.iter_mut().find(|z| z.id == x.zombie && z.brule == 0) {
             zombie.brule = tick.0.max(1);
+            z.en_feu = true;
             pertes.enflammes += 1;
         }
     }
@@ -72,21 +72,18 @@ pub fn bruler(
     let t = tick.0;
     let mut morts = 0;
     let feu = |tile: &TileActive| incendies.tuile(tile.id).filter(|f| f.nb_en_feu > 0);
-    // Presque partout, rien ne brûle et personne n'est en feu : le savoir demande de les regarder tous, à la fois.
-    let mut presents: Vec<(Entity, usize, bool)> =
-        actives.0.values().filter_map(|&e| Some((e, tiles.get(e).ok()?.1.liste.len(), false))).collect();
-    en_parallele(
-        &mut presents,
-        SUR_PLACE,
-        |&(_, nombre, _)| nombre,
-        |(e, _, brule)| {
-            *brule = tiles.get(*e).is_ok_and(|(tile, z)| feu(tile).is_some() || z.liste.iter().any(|x| x.brule != 0));
-        },
-    );
-    for (e, ..) in presents.into_iter().filter(|&(_, _, brule)| brule) {
+    for &e in actives.0.values() {
         let Ok((tile, mut z)) = tiles.get_mut(e) else { continue };
+        // Presque partout, rien ne brûle et personne n'est en feu.
+        if z.liste.is_empty() {
+            continue;
+        }
         let feu = feu(tile);
+        if feu.is_none() && !z.en_feu {
+            continue;
+        }
         let z = &mut *z;
+        z.en_feu = false;
         let mut k = 0;
         while k < z.liste.len() {
             let zombie = &mut z.liste[k];
@@ -96,6 +93,7 @@ pub fn bruler(
                     && f.en_feu.contient(c as u32)
                 {
                     zombie.brule = t;
+                    z.en_feu = true;
                     pertes.enflammes += 1;
                 }
                 k += 1;
@@ -111,6 +109,7 @@ pub fn bruler(
                 morts += 1;
                 continue;
             }
+            z.en_feu = true;
             if (t + u64::from(zombie.id)).is_multiple_of(PERIODE) {
                 allumages.write(Allumage { pos: Pos { tile: tile.id, local: zombie.local } });
             }
@@ -218,6 +217,7 @@ pub fn eclair(
                             enflammes += 1;
                         }
                     }
+                    z.en_feu = true;
                     continue;
                 }
                 // Tile inerte : ses zombies rangés un par un, sinon la part exposée de son compteur.

@@ -719,7 +719,7 @@ fn assaillants(a: &mut App, etat: zombies::Etat, places: &[[f32; 2]]) {
         let mut zombie = Zombie::new(ASSAILLANT + k as u32, genre, local, 0.0);
         (zombie.etat, zombie.but, zombie.fin) = (etat, Pos { tile: T, local: [local[0], 126.0] }, 1_000_000);
         z.occupation[beta1_server::tiles::terrain::case(local).unwrap()] += 1;
-        z.liste.push(zombie);
+        z.ajouter(zombie);
     }
 }
 

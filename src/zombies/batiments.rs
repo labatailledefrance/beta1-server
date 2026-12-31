@@ -271,7 +271,7 @@ pub fn sortir(
             let mut z = Zombie::new(id, g, porte, 0.0);
             (z.etat, z.but, z.alerte, z.fin) =
                 (Etat::Chasse, Pos { tile: t, local: porte }, tick.0, tick.0 + u64::from(tz.memoire_proie));
-            zs.liste.push(z);
+            zs.ajouter(z);
         }
     }
 }

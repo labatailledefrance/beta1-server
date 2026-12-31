@@ -89,7 +89,7 @@ fn frapper(
     let mut frappees: BTreeMap<(TileId, usize), Vec<(Pos, f32)>> = BTreeMap::new();
     for &e in actives.0.values() {
         let Ok((tile, z)) = tiles.get(e) else { continue };
-        for x in z.liste.iter().filter(|x| x.etat == Etat::Chasse) {
+        for x in z.en_quete().filter(|x| x.etat == Etat::Chasse) {
             let Some(tz) = catalogue.zombies().get(usize::from(x.genre.0)) else { continue };
             // Dessus, ou dans des barbelés.
             let sous = case(x.local).filter(|k| tile.terrain.fermees.contains_key(&(*k as u32)));

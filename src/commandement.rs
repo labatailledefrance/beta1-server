@@ -871,18 +871,16 @@ impl Plugin for CommandementPlugin {
 pub(crate) fn effectifs<'a>(
     unites: impl Iterator<Item = (&'a Unite, Option<&'a Mobile>)>,
 ) -> (Membres, BTreeMap<u32, Pos>) {
-    let mut membres: Membres = BTreeMap::new();
-    let mut positions = BTreeMap::new();
+    let (mut places, mut positions) = (Vec::new(), Vec::new());
     for (u, m) in unites {
-        membres.entry(u.formation).or_default().push((u.rang, u.numero));
-        if let Some(m) = m {
-            positions.insert(u.numero, m.pos);
-        }
+        places.push((u.formation, u.rang, u.numero));
+        positions.extend(m.map(|m| (u.numero, m.pos)));
     }
-    for v in membres.values_mut() {
-        v.sort_unstable();
-    }
-    (membres, positions)
+    // Rangées d'un bloc : une à une, chacune des dizaines de milliers d'unités chercherait sa place dans l'arbre.
+    places.sort_unstable();
+    let formations = places.chunk_by(|a, b| a.0 == b.0);
+    let membres = formations.map(|f| (f[0].0, f.iter().map(|&(_, rang, numero)| (rang, numero)).collect())).collect();
+    (membres, positions.into_iter().collect())
 }
 
 /// Note les unités mises à terre et les recrues déployées à ce tick ; au suivant, au sol, elles suivent
