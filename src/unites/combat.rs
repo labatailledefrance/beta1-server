@@ -78,7 +78,10 @@
 //! dotation, au plus [`REAPPRO`] de la dotation par seconde ; un dépôt à portée, ou
 //! un véhicule logistique à l'arrêt près d'elle, la sert ([`crate::logistique`]).
 
+use std::cell::OnceCell;
+
 use bevy::ecs::system::SystemParam;
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 use beta1_common::catalogue::{ArmeDeBord, IdRessource, VueDeNuit};
@@ -423,42 +426,41 @@ impl Cases {
 /// (comme un index de base de données plutôt qu'un parcours de table).
 #[derive(Default)]
 struct IndexZombies {
-    tiles: std::collections::HashMap<TileId, Cases>,
+    tiles: HashMap<TileId, Cases>,
+    /// Tiles où il y a des zombies, à tant de tiles au plus de celle d'où l'on cherche. Toute une garnison cherche depuis
+    /// les mêmes, souvent pour rien.
+    peuplees: HashMap<(TileId, i32), Vec<(TileId, Entity)>>,
 }
 
 impl IndexZombies {
-    fn cases(&mut self, t: TileId, z: &Zombies) -> &Cases {
-        self.tiles.entry(t).or_insert_with(|| {
-            let _m = crate::mesure!("index:cases");
-            Cases::new(&z.liste)
-        })
-    }
-
     /// Zombies à moins de `rayon` de `p`.
     fn autour(&mut self, p: Pos, rayon: f32, actives: &TilesActives, zombies: &Query<&Zombies>) -> Vec<Proche> {
         let n = (rayon / 1000.0).ceil() as i32 + 1;
+        let voisines = self.peuplees.entry((p.tile, n)).or_insert_with(|| {
+            let carre = (-n..=n).flat_map(|dx| (-n..=n).map(move |dy| (dx, dy)));
+            let tiles = carre.map(|(dx, dy)| TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy });
+            let peuplee = |e: Entity| zombies.get(e).is_ok_and(|z| !z.liste.is_empty());
+            tiles.filter_map(|t| Some((t, *actives.0.get(&t)?))).filter(|x| peuplee(x.1)).collect()
+        });
         let mut v = Vec::new();
-        for dx in -n..=n {
-            for dy in -n..=n {
-                let tile = TileId { ix: p.tile.ix + dx, iy: p.tile.iy + dy };
-                // Point dans le repère de la tile : cases qui touchent le carré du rayon.
-                let c = Pos { tile, local: [0.0; 2] }.vector_to(p);
-                if c[0].abs() > 500.0 + rayon || c[1].abs() > 500.0 + rayon {
-                    continue;
-                }
-                // Sans zombie, rien à ranger ni à lire : une garnison cherche toute la journée autour d'elle.
-                let z = actives.0.get(&tile).and_then(|&e| zombies.get(e).ok());
-                let Some(z) = z.filter(|z| !z.liste.is_empty()) else { continue };
-                let borne =
-                    |v: f32| (((v + 500.0) / CASE_INDEX).floor() as i32).clamp(0, CASES_INDEX as i32 - 1) as usize;
-                let cases = self.cases(tile, z);
-                for j in borne(c[1] - rayon)..=borne(c[1] + rayon) {
-                    for z in cases.rangee(j, (borne(c[0] - rayon), borne(c[0] + rayon))) {
-                        let pos = Pos { tile, local: z.local };
-                        let d = p.distance(pos);
-                        if d < rayon {
-                            v.push(Proche { d, tile, id: z.id, pos, errance: z.errance, en_feu: z.en_feu });
-                        }
+        for &(tile, e) in &*voisines {
+            // Point dans le repère de la tile : cases qui touchent le carré du rayon.
+            let c = Pos { tile, local: [0.0; 2] }.vector_to(p);
+            if c[0].abs() > 500.0 + rayon || c[1].abs() > 500.0 + rayon {
+                continue;
+            }
+            let Ok(z) = zombies.get(e) else { continue };
+            let borne = |v: f32| (((v + 500.0) / CASE_INDEX).floor() as i32).clamp(0, CASES_INDEX as i32 - 1) as usize;
+            let cases = self.tiles.entry(tile).or_insert_with(|| {
+                let _m = crate::mesure!("index:cases");
+                Cases::new(&z.liste)
+            });
+            for j in borne(c[1] - rayon)..=borne(c[1] + rayon) {
+                for z in cases.rangee(j, (borne(c[0] - rayon), borne(c[0] + rayon))) {
+                    let pos = Pos { tile, local: z.local };
+                    let d = p.distance(pos);
+                    if d < rayon {
+                        v.push(Proche { d, tile, id: z.id, pos, errance: z.errance, en_feu: z.en_feu });
                     }
                 }
             }
@@ -473,12 +475,11 @@ const CASE_AMIS: f32 = 50.0;
 /// Fantassins amis rangés par cases de [`CASE_AMIS`], pour ce tick : la sécurité de tir d'un
 /// obus ne regarde que ceux des cases autour du point visé, au lieu de tous les fantassins
 /// pour chaque zombie candidat : c'était l'essentiel du coût des tirs, face à une foule.
-#[derive(Default)]
-struct Amis(std::collections::HashMap<(i64, i64), Vec<Pos>>);
+struct Amis(HashMap<(i64, i64), Vec<Pos>>);
 
 impl Amis {
     fn new(amis: impl IntoIterator<Item = Pos>) -> Amis {
-        let mut cases: std::collections::HashMap<(i64, i64), Vec<Pos>> = Default::default();
+        let mut cases: HashMap<(i64, i64), Vec<Pos>> = HashMap::default();
         for a in amis {
             cases.entry(Amis::case(a)).or_default().push(a);
         }
@@ -512,8 +513,8 @@ impl Amis {
 }
 
 /// Un obus peut-il viser `q` sans danger pour les fantassins amis ni le tireur en `p` ?
-fn sans_danger(r: f32, p: Pos, q: Pos, amis: &Amis) -> bool {
-    r <= 0.0 || (p.distance(q) >= SECURITE_TIREUR * r && amis.loin_de(q, SECURITE_AMIS * r))
+fn sans_danger(r: f32, p: Pos, q: Pos, loin_des_amis: &dyn Fn(Pos, f32) -> bool) -> bool {
+    r <= 0.0 || (p.distance(q) >= SECURITE_TIREUR * r && loin_des_amis(q, SECURITE_AMIS * r))
 }
 
 /// Ce que partagent les recherches de cible d'un tick.
@@ -522,8 +523,9 @@ struct Monde<'a, 'w, 's, 'z> {
     zombies: &'a Query<'w, 's, &'z Zombies>,
     grille: &'a Grille,
     condamnes: &'a Condamnes,
-    /// Fantassins amis (pas les véhicules, que les éclats ne percent pas).
-    amis: &'a Amis,
+    /// Aucun fantassin ami ([`Amis::loin_de`]) n'est à moins de tant de mètres d'un point (pas les véhicules, que les
+    /// éclats ne percent pas).
+    loin_des_amis: &'a dyn Fn(Pos, f32) -> bool,
     /// Rayon d'effet de la munition chargée (m).
     rayon: f32,
     /// La munition chargée est incendiaire : elle ne vise ni un zombie en feu ni un enflammé de ce tick.
@@ -589,7 +591,7 @@ fn chercher(p: Pos, arme: &TypeArme, m: &Monde, index: &mut IndexZombies) -> Opt
         .map(|z| (z.d, z.tile, z.id, z.pos))
         .collect();
     let valide = |&(_, t, id, q): &(f32, TileId, u32, Pos)| {
-        !m.condamnes.contient((t, id), m.incendiaire) && sans_danger(m.rayon, p, q, m.amis)
+        !m.condamnes.contient((t, id), m.incendiaire) && sans_danger(m.rayon, p, q, m.loin_des_amis)
     };
     let cand = plus_proches(&mut tous, CANDIDATS, valide);
     // Moins de candidats que demandé : il n'y en a pas d'autres.
@@ -669,7 +671,7 @@ fn suivre(p: Pos, cible: (TileId, u32), arme: &TypeArme, m: &Monde) -> Option<(T
     let bonne = m.a_portee(q, d, m.portees(if zombie.etat == Etat::Errance { erre } else { charge }))
         && m.dans_le_secteur(p, q)
         && m.voit(p, q)
-        && sans_danger(m.rayon, p, q, m.amis);
+        && sans_danger(m.rayon, p, q, m.loin_des_amis);
     bonne.then_some((t, id, q, d))
 }
 
@@ -707,21 +709,29 @@ fn balle(x: &MunitionArme) -> bool {
 fn passagers_qui_tirent<'a>(
     catalogue: &Catalogue,
     avaries: &crate::vehicules::Avaries,
-    toutes: &Query<(&Unite, &Mobile)>,
+    toutes: &AuSol,
     passagers: &'a mut Query<Passager, SansPlace>,
 ) -> Vec<Tireur<'a>> {
     // Par véhicule d'où l'on tire : où il est, s'il roule, et combien y tirent encore.
-    let tirables = toutes.iter().filter(|(u, _)| !avaries.detruit(u.numero)).filter_map(|(u, m)| {
+    let tirables = toutes.iter().filter_map(|(u, m)| {
         let n = catalogue.unite(u.genre)?.vehicule.as_ref()?.tireurs;
-        (n > 0).then_some((u.numero, (m.pos, !crate::vehicules::a_l_arret(m), n)))
+        (n > 0 && !avaries.detruit(u.numero)).then_some((u.numero, (m.pos, !crate::vehicules::a_l_arret(m), n)))
     });
     let mut bords: std::collections::BTreeMap<u32, (Pos, bool, u16)> = tirables.collect();
     if bords.is_empty() {
         return Vec::new();
     }
-    let mut liste: Vec<_> = passagers.iter_mut().filter(|(_, b, ..)| bords.contains_key(&b.vehicule)).collect();
+    // Des dizaines de milliers d'hommes sont à bord de la flotte, ceux d'un même navire à la suite.
+    let mut dernier = (0, bords.contains_key(&0));
+    let mut y_tire = |vehicule: u32| {
+        if dernier.0 != vehicule {
+            dernier = (vehicule, bords.contains_key(&vehicule));
+        }
+        dernier.1
+    };
+    let mut liste: Vec<_> = passagers.iter_mut().filter(|(_, b, ..)| y_tire(b.vehicule)).collect();
     liste.sort_unstable_by_key(|x| x.0.numero);
-    let tireur = |(u, b, feu, sante): (&Unite, &ABord, Mut<'a, Feu>, Option<&crate::sante::Sante>)| {
+    let tireur = |(u, b, mut feu, sante): (&Unite, &ABord, Mut<'a, Feu>, Option<&crate::sante::Sante>)| {
         let (pos, en_mouvement, reste) = bords.get_mut(&b.vehicule)?;
         let ty = catalogue.unite(u.genre)?;
         let a_balles = |d: &crate::catalogue::Dotation| {
@@ -739,6 +749,9 @@ fn passagers_qui_tirent<'a>(
             return None;
         }
         *reste -= 1;
+        if patienter(catalogue, armes.iter().copied(), &mut feu) {
+            return None;
+        }
         Some(Tireur {
             numero: u.numero,
             pos: *pos,
@@ -783,7 +796,8 @@ type NiUniteNiAeronef = (Without<Unite>, Without<Aeronef>);
 
 /// Unités au sol, aéronefs et navires armés. Inapte ou en débandade, il ne tire
 /// pas (A-18) ; sinon, sa précision (expérience, chef, blessure, maladie) multiplie sa chance de
-/// toucher ; une épave ne tire plus (G-05), un véhicule sans conducteur non plus.
+/// toucher ; une épave ne tire plus (G-05), un véhicule sans conducteur non plus. Qui n'a aucune arme prête n'en est
+/// pas ([`patienter`]).
 #[allow(clippy::type_complexity)]
 fn tireurs<'a>(
     catalogue: &Catalogue,
@@ -796,8 +810,12 @@ fn tireurs<'a>(
     let au_sol = unites
         .iter_mut()
         .filter(|(u, .., sante, _)| sante.is_none_or(|s| s.peut_tirer()) && !muet(u.numero))
-        .filter_map(|(u, m, intention, feu, sante, postee)| {
+        .filter_map(|(u, m, intention, mut feu, sante, postee)| {
             let ty = catalogue.unite(u.genre)?;
+            let armes = ty.armes.iter().enumerate().filter(|(_, d)| !d.a_passer).map(|(k, d)| (k, *d, None));
+            if patienter(catalogue, armes.clone(), &mut feu) {
+                return None;
+            }
             Some(Tireur {
                 numero: u.numero,
                 pos: m.pos,
@@ -808,13 +826,17 @@ fn tireurs<'a>(
                 secondee: ty.vehicule.is_some() || binomes.0.contains_key(&u.numero),
                 vitesse_tourelle: ty.vehicule.as_ref().map_or(0.0, |v| v.vitesse_tourelle),
                 vue_de_nuit: ty.nuit(piles(sante)),
-                armes: ty.armes.iter().enumerate().filter(|(_, d)| !d.a_passer).map(|(k, d)| (k, *d, None)).collect(),
+                armes: armes.collect(),
                 feu,
             })
         });
     let mut liste: Vec<Tireur> = au_sol.collect();
-    liste.extend(aeronefs.iter_mut().filter_map(|(a, v, feu)| {
+    liste.extend(aeronefs.iter_mut().filter_map(|(a, v, mut feu)| {
         let ty = catalogue.aeronef(a.genre)?;
+        let armes = en_secteur(&ty.armes, v.cap);
+        if patienter(catalogue, armes.iter().copied(), &mut feu) {
+            return None;
+        }
         Some(Tireur {
             numero: a.numero,
             pos: v.pos,
@@ -825,12 +847,16 @@ fn tireurs<'a>(
             secondee: true,
             vitesse_tourelle: 0.0,
             vue_de_nuit: ty.vue_de_nuit,
-            armes: en_secteur(&ty.armes, v.cap),
+            armes,
             feu,
         })
     }));
-    liste.extend(navires.iter_mut().filter_map(|(n, x, feu)| {
+    liste.extend(navires.iter_mut().filter_map(|(n, x, mut feu)| {
         let ty = catalogue.navire(n.genre)?;
+        let armes = en_secteur(&ty.armes, x.cap);
+        if patienter(catalogue, armes.iter().copied(), &mut feu) {
+            return None;
+        }
         let en_marche = x.vitesse > 0.0;
         Some(Tireur {
             numero: n.numero,
@@ -842,7 +868,7 @@ fn tireurs<'a>(
             secondee: true,
             vitesse_tourelle: 0.0,
             vue_de_nuit: None,
-            armes: en_secteur(&ty.armes, x.cap),
+            armes,
             feu,
         })
     }));
@@ -858,24 +884,22 @@ pub struct Armes<'w, 's> {
     unites: Query<'w, 's, ArmeeAuSol, Without<Aeronef>>,
     aeronefs: Query<'w, 's, (&'static Aeronef, &'static Vol, &'static mut Feu), Without<Unite>>,
     navires: Query<'w, 's, NavireArme, NiUniteNiAeronef>,
-    toutes: Query<'w, 's, (&'static Unite, &'static Mobile)>,
+    toutes: AuSol<'w, 's>,
     passagers: Query<'w, 's, Passager, SansPlace>,
 }
 
-impl Armes<'_, '_> {
-    /// Fantassins amis, armés ou non : la sécurité de tir des obus.
-    fn amis(&self, catalogue: &Catalogue) -> Amis {
-        Amis::new(self.toutes.iter().filter(|(u, _)| !catalogue.est_vehicule(u.genre)).map(|(_, m)| m.pos))
-    }
+/// Toutes les unités au sol, armées ou non.
+type AuSol<'w, 's> = Query<'w, 's, (&'static Unite, &'static Mobile)>;
 
-    /// Ceux qui tirent, par numéro croissant.
-    fn tireurs<'a>(&'a mut self, catalogue: &'a Catalogue) -> Vec<Tireur<'a>> {
+impl<'w, 's> Armes<'w, 's> {
+    /// Ceux qui ont une arme prête, par numéro croissant, et toutes les unités au sol.
+    fn tireurs<'a>(&'a mut self, catalogue: &'a Catalogue) -> (Vec<Tireur<'a>>, &'a AuSol<'w, 's>) {
         let (unites, aeronefs, navires) = (&mut self.unites, &mut self.aeronefs, &mut self.navires);
         let mut liste =
             tireurs(catalogue, (&self.avaries, &self.sans_conducteur, &self.binomes), unites, aeronefs, navires);
         liste.extend(passagers_qui_tirent(catalogue, &self.avaries, &self.toutes, &mut self.passagers));
         liste.sort_unstable_by_key(|t| t.numero);
-        liste
+        (liste, &self.toutes)
     }
 }
 
@@ -892,8 +916,8 @@ fn directe(catalogue: &Catalogue, dot: crate::catalogue::Dotation) -> Option<&Ty
 
 /// Aucune de ses armes n'est prête à ce tick : seule leur minuterie avance, sur place et sans marque de changement
 /// ([`ecrire`]). C'est le cas de presque tous les tireurs, à presque tous les ticks.
-fn patienter(catalogue: &Catalogue, armes: &[ArmeTenue], feu: &mut Mut<Feu>) -> bool {
-    let servies = || armes.iter().filter(|(_, dot, _)| directe(catalogue, *dot).is_some()).map(|&(k, ..)| k);
+fn patienter(catalogue: &Catalogue, armes: impl Iterator<Item = ArmeTenue> + Clone, feu: &mut Mut<Feu>) -> bool {
+    let servies = || armes.clone().filter(|(_, dot, _)| directe(catalogue, *dot).is_some()).map(|(k, ..)| k);
     let prete = |e: &EtatArme| e.suite() <= 0.0 && e.chargee().is_some();
     if servies().any(|k| feu.armes.get(k).is_some_and(prete)) {
         return false;
@@ -1062,20 +1086,20 @@ pub fn tirer(
     let t = tick.0;
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let preparation = crate::mesure!("tirer:preparation");
-    let amis = armes_a_feu.amis(&catalogue);
-    let liste = armes_a_feu.tireurs(&catalogue);
+    let (liste, au_sol) = armes_a_feu.tireurs(&catalogue);
     drop(preparation);
+    // Rangés au premier obus qui a besoin de savoir où ils sont : les balles s'en passent.
+    let amis = OnceCell::new();
+    let ranger = || Amis::new(au_sol.iter().filter(|(u, _)| !catalogue.est_vehicule(u.genre)).map(|(_, m)| m.pos));
+    let loin_des_amis = |q: Pos, d: f32| amis.get_or_init(ranger).loin_de(q, d);
     let mut grille: Option<Grille> = None;
     let mut index = IndexZombies::default();
     let mut condamnes = Condamnes::en_vol(&en_vol);
     let ciel = Ciel::new(t, &horloge, &meteo);
-    let mut vues: std::collections::HashMap<TileId, Conditions> = Default::default();
+    let mut vues: HashMap<TileId, Conditions> = HashMap::default();
     for tireur in liste {
         let Tireur { numero, pos, hauteur, en_mouvement, precision, vitesse_tourelle, vue_de_nuit, .. } = tireur;
-        let (discret, secondee, armes, mut feu) = (tireur.discret, tireur.secondee, tireur.armes, tireur.feu);
-        if patienter(&catalogue, &armes, &mut feu) {
-            continue;
-        }
+        let (discret, secondee, armes, feu) = (tireur.discret, tireur.secondee, tireur.armes, tireur.feu);
         let mut f = feu.clone();
         let consigne = consignes.de(numero);
         let conditions = *vues.entry(pos.tile).or_insert_with(|| ciel.conditions(pos.tile));
@@ -1101,7 +1125,7 @@ pub fn tirer(
                     zombies: &zombies,
                     grille: g,
                     condamnes: &condamnes,
-                    amis: &amis,
+                    loin_des_amis: &loin_des_amis,
                     rayon: munition.rayon_effet,
                     incendiaire: munition.incendiaire,
                     hauteur,

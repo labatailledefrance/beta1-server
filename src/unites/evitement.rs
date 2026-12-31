@@ -28,8 +28,9 @@
 //! Calcul dans le tick, en ordre de numéro d'unité, au plus [`MAX_DETOURS`] A\*
 //! par tick, de [`MAX_CASES`] cases chacun : le résultat ne dépend que de l'état.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 use beta1_common::geo::Pos;
@@ -149,7 +150,10 @@ pub(super) struct Index<'a, T> {
     liste: &'a [T],
     /// Côté d'une cellule (m).
     cote: f64,
-    cellules: HashMap<[i64; 2], Vec<usize>>,
+    /// Rang du dernier de chaque cellule ; `precedents` donne, pour chacun, celui d'avant lui dans la sienne. Refait à
+    /// chaque tick pour des milliers d'unités : une liste par cellule, ce serait autant d'allocations.
+    cellules: HashMap<[i64; 2], u32>,
+    precedents: Vec<Option<u32>>,
 }
 
 impl<'a, T> Index<'a, T> {
@@ -160,11 +164,9 @@ impl<'a, T> Index<'a, T> {
 
     /// Range `liste` par cellules de `cote` m : petites, pour chercher tout près dans une foule.
     pub(super) fn par(cote: f64, liste: &'a [T], pos: impl Fn(&T) -> Pos) -> Index<'a, T> {
-        let mut cellules: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
-        for (k, x) in liste.iter().enumerate() {
-            cellules.entry(cellule(pos(x), cote)).or_default().push(k);
-        }
-        Index { liste, cote, cellules }
+        let mut cellules: HashMap<[i64; 2], u32> = HashMap::default();
+        let precedents = (0u32..).zip(liste).map(|(k, x)| cellules.insert(cellule(pos(x), cote), k)).collect();
+        Index { liste, cote, cellules, precedents }
     }
 
     /// Ceux des cellules à moins de `portee` m de `p`, dans l'ordre de la liste.
@@ -174,14 +176,13 @@ impl<'a, T> Index<'a, T> {
         let mut rangs = Vec::new();
         for dy in -n..=n {
             for dx in -n..=n {
-                if let Some(v) = self.cellules.get(&[c0[0] + dx, c0[1] + dy]) {
-                    rangs.extend_from_slice(v);
-                }
+                let dernier = self.cellules.get(&[c0[0] + dx, c0[1] + dy]).copied();
+                rangs.extend(std::iter::successors(dernier, |&k| self.precedents[k as usize]));
             }
         }
         rangs.sort_unstable();
         let liste = self.liste;
-        rangs.into_iter().map(move |k| &liste[k])
+        rangs.into_iter().map(move |k| &liste[k as usize])
     }
 }
 

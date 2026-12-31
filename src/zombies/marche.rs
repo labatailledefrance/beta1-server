@@ -18,7 +18,7 @@ use beta1_common::rng::{hash3, uniform};
 use super::entassement::{self, Grimpeur};
 use super::migration::{self, Inertes};
 use super::veille::Rythme;
-use super::{Etat, PAR_CASE, Stocks, Zombie, Zombies, champs, chasse, rangees};
+use super::{Etat, PAR_CASE, Stocks, Zombie, Zombies, champs, chasse, par_tile, peuplees, rangees};
 use crate::app::{DT, ScenarioEnCours, Tick};
 use crate::catalogue::{Catalogue, TypeZombie};
 use crate::corps::Corps;
@@ -48,12 +48,8 @@ pub(super) fn marcher(
 ) {
     let graine = scenario.0.as_ref().map_or(0, |s| s.graine);
     let rythmes = Rythme::tous(catalogue.zombies());
-    // Une tile par lot : une tile, c'est déjà des milliers de zombies.
-    let lots = bevy::ecs::batching::BatchingStrategy::fixed(1);
-    tiles.par_iter_mut().batching_strategy(lots).for_each(|(tile, mut z)| {
+    par_tile(peuplees(&mut tiles, |z| z.sorties.clear()), |tile, z| {
         let _m = crate::mesure!("marcher:tile");
-        let z = &mut *z;
-        z.sorties.clear();
         let champs = champs.dans(tile.id);
         for (rang, zombie) in z.liste.iter_mut().enumerate() {
             // Le genre vient du scénario, validé au chargement : toujours dans le catalogue.

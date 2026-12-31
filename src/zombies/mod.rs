@@ -63,6 +63,7 @@ use beta1_common::rng::hash3;
 use crate::app::{DepartEnCours, Phase, ScenarioEnCours, Tick};
 use crate::catalogue::IdZombie;
 use crate::incendies::fumee::Voilement;
+use crate::paquets::en_parallele;
 use crate::tiles::terrain::{self, P_ZOMBIE, Terrain};
 use crate::tiles::{Donnees, MiseEnService, Rangement, TileActive, TilesActives};
 pub use stocks::Stocks;
@@ -76,6 +77,27 @@ pub const CAPACITE: usize = 65_000;
 /// Zombies placés ou remis à leur place par tick, toutes tiles confondues (P-04 : une
 /// activation étalée ne dépasse pas 3 ms par tick).
 pub const LOT: u32 = 1_000; // analyse: autorise duree-en-ticks : un nombre de zombies, pas une durée
+
+/// Au plus tant de zombies : leur boucle se fait sur place ([`crate::paquets`]).
+const SUR_PLACE: usize = 256;
+
+/// Une tile active où il y a des zombies.
+type Peuplee<'a> = (&'a TileActive, Mut<'a, Zombies>);
+
+/// Applique `avant` à toutes les tiles actives, et rend celles où il y a des zombies : une armée en garnison en tient des
+/// centaines où il n'y en a aucun.
+fn peuplees<'a>(tiles: &'a mut Query<(&TileActive, &mut Zombies)>, avant: impl Fn(&mut Zombies)) -> Vec<Peuplee<'a>> {
+    let vue = tiles.iter_mut().map(|(tile, mut z)| {
+        avant(&mut z);
+        (tile, z)
+    });
+    vue.filter(|(_, z)| !z.liste.is_empty()).collect()
+}
+
+/// Applique `faire` à chacune de ces tiles, en parallèle, selon le nombre de leurs zombies.
+fn par_tile(mut tiles: Vec<Peuplee>, faire: impl Fn(&TileActive, &mut Zombies) + Sync) {
+    en_parallele(&mut tiles, SUR_PLACE, |(_, z)| z.liste.len(), |(tile, z)| faire(tile, z));
+}
 
 /// État d'un zombie.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
