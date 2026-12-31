@@ -83,7 +83,7 @@ pub mod transports;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -193,8 +193,9 @@ pub struct Instantane {
     pub tick: u64,
     /// Zombies, par tile.
     pub tiles: BTreeMap<TileId, Vec<ZombieInst>>,
-    /// Densité par case de 50 m, les ticks où elle est envoyée.
-    pub densites: Option<BTreeMap<TileId, DensiteTile>>,
+    /// Densité par case de 50 m, les ticks où elle est envoyée ; comptée par le premier joueur qui la lit
+    /// ([`Instantane::densites`]).
+    pub densites: Option<OnceLock<BTreeMap<TileId, DensiteTile>>>,
     /// Tiles dont la population n'est plus celle du départ, aux mêmes ticks.
     pub ecarts: Option<Ecarts>,
     /// Unités au sol, numéros croissants.
@@ -244,9 +245,9 @@ pub struct Instantane {
     pub alertes: Arc<(u64, Vec<AlerteVue>)>,
     /// Organigramme (D-01), chaque formation avec sa version.
     pub organigramme: Arc<VueOrganigramme>,
-    /// Positions de toutes les unités et de tous les aéronefs, encodées une fois, les
-    /// ticks où elles sont envoyées.
-    pub positions: Option<Bytes>,
+    /// Positions de toutes les unités et de tous les aéronefs, les ticks où elles sont envoyées ; encodées une fois, par le
+    /// premier joueur qui les lit ([`Instantane::positions`]).
+    pub positions: Option<OnceLock<Bytes>>,
     /// Unités et actions rangées par tile, au premier joueur qui les cherche.
     pub rangs: Rangs,
     /// Explosions nucléaires de la partie (P-27).
@@ -520,6 +521,25 @@ pub fn corps_vus(inst: &Instantane, centre: Pos, envoyes: &mut BTreeMap<TileId, 
     Some(ServerMessage::Corps { tick: inst.tick, tiles })
 }
 
+/// Ce que tous les joueurs lisent pareil : fait une fois, par le thread du premier, et non par la simulation, qui ne
+/// l'attend pas.
+impl Instantane {
+    /// Densité de chaque tile active, si elle part à ce tick.
+    pub fn densites(&self) -> Option<&BTreeMap<TileId, DensiteTile>> {
+        let compter = || self.tiles.iter().map(|(&t, z)| (t, densite(t, z))).collect();
+        self.densites.as_ref().map(|d| d.get_or_init(compter))
+    }
+
+    /// Message des positions, encodé, s'il part à ce tick.
+    pub fn positions(&self) -> Option<Bytes> {
+        let encoder = || {
+            let toutes = positions(self.tick, (&self.unites, &self.aeronefs), (&self.navires, &self.trains));
+            toutes.encode().into()
+        };
+        self.positions.as_ref().map(|p| p.get_or_init(encoder).clone())
+    }
+}
+
 /// Toutes les unités, tous les aéronefs, tous les navires à flot et tous les trains de l'instantané,
 /// (tile, numéro) croissants, [`MAX_POSITIONS`] au plus.
 pub fn positions(
@@ -552,7 +572,7 @@ pub fn densite(tile: TileId, zombies: &[ZombieInst]) -> DensiteTile {
 
 /// Densités de l'instantané à moins de [`RAYON_DENSITES`] de `centre`, les tiles les plus proches d'abord, dans le budget.
 pub fn densites_vues(inst: &Instantane, centre: Pos) -> Option<ServerMessage> {
-    let densites = inst.densites.as_ref()?;
+    let densites = inst.densites()?;
     let n = (RAYON_DENSITES / 1000.0).ceil() as i32;
     let mut proches: Vec<(f32, &DensiteTile)> = Vec::new();
     for dx in -n..=n {

@@ -80,9 +80,11 @@
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use bevy::ecs::batching::BatchingStrategy;
 use bevy::ecs::system::SystemParam;
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
+use bevy::utils::Parallel;
 
 use beta1_common::catalogue::{ArmeDeBord, Dotation, IdRessource, VueDeNuit};
 use beta1_common::geo::{Pos, TILE_SIZE, TileId};
@@ -891,7 +893,10 @@ type NavireArme = (&'static Navire, &'static Nage, &'static mut Feu);
 /// Il n'est ni une unité ni un aéronef.
 type NiUniteNiAeronef = (Without<Unite>, Without<Aeronef>);
 
-/// Unités au sol, aéronefs et navires armés. Inapte ou en débandade, il ne tire
+/// Unités au sol relues au moins par tâche ([`tireurs`]).
+const LOT_TIREURS: usize = 1_000;
+
+/// Unités au sol, aéronefs et navires armés, dans un ordre quelconque. Inapte ou en débandade, il ne tire
 /// pas (A-18) ; sinon, sa précision (expérience, chef, blessure, maladie) multiplie sa chance de
 /// toucher ; une épave ne tire plus (G-05), un véhicule sans conducteur non plus. Qui n'a aucune arme prête n'en est
 /// pas ([`patienter`]).
@@ -904,16 +909,22 @@ fn tireurs<'a>(
     navires: &'a mut Query<NavireArme, NiUniteNiAeronef>,
 ) -> Vec<Tireur<'a>> {
     let muet = |n: u32| avaries.detruit(n) || sans_conducteur.0.contains(&n);
-    let au_sol = unites
-        .iter_mut()
-        .filter(|(u, .., sante, _)| sante.is_none_or(|s| s.peut_tirer()) && !muet(u.numero))
-        .filter_map(|(u, m, intention, mut feu, sante, postee)| {
-            let ty = catalogue.unite(u.genre)?;
+    // Toute l'armée à relire, pour les quelques-uns qui tirent : chaque thread en relève une part, dans un ordre
+    // quelconque ([`Armes::tireurs`] les range).
+    let mut releves = Parallel::<Vec<Tireur<'a>>>::default();
+    let lots = BatchingStrategy::new().min_batch_size(LOT_TIREURS);
+    unites.par_iter_mut().batching_strategy(lots).for_each_init(
+        || releves.borrow_local_mut(),
+        |releves, (u, m, intention, mut feu, sante, postee)| {
+            if sante.is_some_and(|s| !s.peut_tirer()) || muet(u.numero) {
+                return;
+            }
+            let Some(ty) = catalogue.unite(u.genre) else { return };
             let armes = ty.armes.iter().enumerate().filter(|(_, d)| !d.a_passer).map(|(k, d)| (k, *d, None));
             if patienter(catalogue, armes.clone(), &mut feu) {
-                return None;
+                return;
             }
-            Some(Tireur {
+            releves.push(Tireur {
                 numero: u.numero,
                 pos: m.pos,
                 hauteur: postee.map_or(0.0, |p| p.hauteur),
@@ -926,9 +937,11 @@ fn tireurs<'a>(
                 armes: armes.collect(),
                 feu,
                 reperes: Vec::new(),
-            })
-        });
-    let mut liste: Vec<Tireur> = au_sol.collect();
+            });
+        },
+    );
+    let mut liste: Vec<Tireur> = Vec::new();
+    releves.drain_into(&mut liste);
     liste.extend(aeronefs.iter_mut().filter_map(|(a, v, mut feu)| {
         let ty = catalogue.aeronef(a.genre)?;
         let armes = en_secteur(&ty.armes, v.cap);

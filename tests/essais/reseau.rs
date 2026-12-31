@@ -360,7 +360,7 @@ fn densites_par_case_et_par_distance() {
             densites.insert(t, densite(t, &pleine));
         }
     }
-    inst.densites = Some(densites);
+    inst.densites = Some(densites.into());
     let Some(m) = densites_vues(&inst, CAMERA) else { panic!() };
     let b = m.encode();
     assert!(b.len() <= BUDGET_DENSITES, "{} octets", b.len());
@@ -387,7 +387,7 @@ fn tiles_actives_envoyees_quand_elles_changent() {
     // Une tile s'éveille : dite au prochain calcul des densités, une fois.
     inst.tiles.insert(t(1), vec![]);
     assert!(actives_vues(&inst, CAMERA, &mut envoyees).is_none());
-    inst.densites = Some(BTreeMap::new());
+    inst.densites = Some(BTreeMap::new().into());
     let Some(ServerMessage::Actives(v)) = actives_vues(&inst, CAMERA, &mut envoyees) else { panic!() };
     assert!(v.active(t(1)));
     assert!(actives_vues(&inst, CAMERA, &mut envoyees).is_none());

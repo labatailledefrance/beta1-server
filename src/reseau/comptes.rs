@@ -35,18 +35,19 @@ impl SuiviComptes {
         // (distance, tile, niveau à envoyer, niveau de départ)
         let mut candidats: Vec<(f32, TileId, u8, u8)> = Vec::new();
         let loin = |t: TileId| centre.distance(Pos { tile: t, local: [0.0, 0.0] });
+        // Des milliers de tiles de part et d'autre, rangées pareil : on les suit ensemble au lieu d'y chercher chacune.
+        let mut crues = self.cru.iter().peekable();
         for (&t, &(v, d)) in ecarts {
-            let cru = self.cru.get(&t).map_or(d, |c| c.0);
+            // Revenues au départ : le client croit encore à l'écart.
+            while let Some((&x, &(_, d))) = crues.next_if(|c| *c.0 < t) {
+                candidats.push((loin(x), x, d, d));
+            }
+            let cru = crues.next_if(|c| *c.0 == t).map_or(d, |c| c.1.0);
             if cru != v {
                 candidats.push((loin(t), t, v, d));
             }
         }
-        // Revenues au départ : le client croit encore à l'écart.
-        for (&t, &(cru, d)) in &self.cru {
-            if !ecarts.contains_key(&t) && cru != d {
-                candidats.push((loin(t), t, d, d));
-            }
-        }
+        candidats.extend(crues.map(|(&t, &(_, d))| (loin(t), t, d, d)));
         if candidats.is_empty() {
             return None;
         }
@@ -99,6 +100,22 @@ mod tests {
         assert_eq!(tiles, [(t(146, 6838), 90)]);
         assert_eq!(s.len(), 1);
         assert_eq!(s.maj(5, &e, ICI), None);
+    }
+
+    /// Avant, entre et après celles qui s'écartent encore, chaque tile revenue au départ part une fois, et elle seule.
+    #[test]
+    fn retours_meles_aux_ecarts() {
+        let t = |ix| TileId { ix, iy: 6838 };
+        let mut s = SuiviComptes::default();
+        let toutes: Ecarts = (140..150).map(|ix| (t(ix), (1, 9))).collect();
+        s.maj(1, &toutes, ICI);
+        let restent: Ecarts = [(t(142), (1, 9)), (t(145), (2, 9)), (t(147), (1, 9)), (t(160), (3, 9))].into();
+        let Some(ServerMessage::Comptes { tiles, .. }) = s.maj(2, &restent, ICI) else { panic!("comptes attendus") };
+        let revenues = [140, 141, 143, 144, 146, 148, 149].map(|ix| (t(ix), 9));
+        let mut attendues: Vec<(TileId, u8)> = revenues.into_iter().chain([(t(145), 2), (t(160), 3)]).collect();
+        attendues.sort_unstable();
+        assert_eq!(tiles, attendues);
+        assert_eq!((s.len(), s.maj(3, &restent, ICI)), (4, None));
     }
 
     #[test]

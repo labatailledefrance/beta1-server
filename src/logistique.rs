@@ -631,7 +631,8 @@ fn servir(
     demandes.sort_by_key(|d| d.demandeur);
     let mut liste: Vec<Mut<Depot>> = depots.iter_mut().collect();
     liste.sort_by_key(|d| d.numero);
-    let mut vehicules: Vec<_> = mobiles.iter_mut().filter(|(_, m, _)| a_l_arret(m)).collect();
+    let porte = |c: &Cargaison| c.citerne.is_some() || !c.stock.est_vide();
+    let mut vehicules: Vec<_> = mobiles.iter_mut().filter(|(_, m, c)| a_l_arret(m) && porte(c)).collect();
     vehicules.sort_by_key(|(u, ..)| u.numero);
     let (index_depots, index_vehicules) =
         (ParTile::new(liste.iter().map(|d| d.pos)), ParTile::new(vehicules.iter().map(|(_, m, _)| m.pos)));

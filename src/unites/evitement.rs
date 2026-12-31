@@ -31,8 +31,10 @@
 
 use std::collections::VecDeque;
 
+use bevy::ecs::batching::BatchingStrategy;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use bevy::utils::Parallel;
 
 use beta1_common::geo::Pos;
 
@@ -89,6 +91,13 @@ pub(super) struct Obstacle {
 }
 
 impl Obstacle {
+    /// Le véhicule `u`, s'il est arrêté : les autres l'évitent.
+    pub(super) fn arrete(catalogue: &Catalogue, u: &Unite, m: &Mobile, c: Option<&Colonne>) -> Option<Obstacle> {
+        let gabarit = Gabarit::de(catalogue, u.genre).filter(|_| norme(m.vitesse) < ARRET)?;
+        let colonne = c.filter(|c| c.active()).map(|c| (c.numero, c.rang));
+        Some(Obstacle { unite: u.numero, pos: m.pos, cap: m.cap, gabarit, colonne })
+    }
+
     /// Les bouts du segment de sa capsule, vus de `p`.
     pub(super) fn segment(&self, p: Pos) -> ([f32; 2], [f32; 2]) {
         let (c, h) = (p.vector_to(self.pos), self.gabarit.demi_axe());
@@ -131,22 +140,14 @@ pub(super) fn cellule(p: Pos, cote: f64) -> [i64; 2] {
 /// Ce que l'évitement lit et écrit d'une unité.
 type Roulant = (&'static Unite, &'static Mobile, Option<&'static Colonne>, &'static mut Trajet, &'static mut Intention);
 
-/// Les véhicules arrêtés, que les autres évitent, par numéro.
-pub(super) fn arretes<'a>(
-    catalogue: &Catalogue,
-    unites: impl Iterator<Item = (&'a Unite, &'a Mobile, Option<&'a Colonne>)>,
-) -> Vec<Obstacle> {
-    let mut obstacles = Vec::new();
-    for (u, m, c) in unites {
-        if let Some(gabarit) = Gabarit::de(catalogue, u.genre)
-            && norme(m.vitesse) < ARRET
-        {
-            let colonne = c.filter(|c| c.active()).map(|c| (c.numero, c.rang));
-            obstacles.push(Obstacle { unite: u.numero, pos: m.pos, cap: m.cap, gabarit, colonne });
-        }
-    }
-    obstacles.sort_unstable_by_key(|o| o.unite);
-    obstacles
+/// Unités relues au moins par tâche : toute l'armée y passe à chaque tick, pour les quelques véhicules qui roulent.
+pub(super) const LOT: usize = 1_000;
+
+/// Ce que des threads ont relevé chacun de son côté, dans un ordre quelconque, rangé par numéro.
+pub(super) fn ranger<T>(releves: impl Iterator<Item = Vec<T>>, numero: impl Fn(&T) -> u32) -> Vec<T> {
+    let mut tous: Vec<T> = releves.flatten().collect();
+    tous.sort_unstable_by_key(numero);
+    tous
 }
 
 /// Une liste, rangée par cellules carrées selon la position de chacun.
@@ -274,7 +275,22 @@ pub fn eviter(
     tiles: Query<&TileActive>,
     mut unites: Query<Roulant>,
 ) {
-    let obstacles = arretes(&catalogue, unites.iter().map(|(u, m, c, ..)| (u, m, c)));
+    let mut releves = Parallel::<(Vec<_>, Vec<Obstacle>)>::default();
+    let lots = BatchingStrategy::new().min_batch_size(LOT);
+    unites.par_iter_mut().batching_strategy(lots).for_each_init(
+        || releves.borrow_local_mut(),
+        |releves, roulant| {
+            let (u, m, c, t, i) = &roulant;
+            if catalogue.unite(u.genre).is_none_or(|t| t.vehicule.is_none()) {
+                return;
+            }
+            releves.1.extend(Obstacle::arrete(&catalogue, u, m, *c));
+            if i.vitesse != [0.0; 2] && !t.pas.is_empty() {
+                releves.0.push((roulant, None::<Barrage>));
+            }
+        },
+    );
+    let obstacles = ranger(releves.iter_mut().map(|r| std::mem::take(&mut r.1)), |o| o.unite);
     if obstacles.is_empty() && crateres.is_empty() {
         return;
     }
@@ -284,14 +300,7 @@ pub fn eviter(
         crateres: &crateres,
         arretes: Index::new(&obstacles, |o| o.pos),
     };
-    let mut roulants: Vec<_> = unites
-        .iter_mut()
-        .filter(|(u, _, _, t, i)| {
-            i.vitesse != [0.0; 2] && !t.pas.is_empty() && catalogue.unite(u.genre).is_some_and(|t| t.vehicule.is_some())
-        })
-        .map(|roulant| (roulant, None::<Barrage>))
-        .collect();
-    roulants.sort_unstable_by_key(|((u, ..), _)| u.numero);
+    let mut roulants = ranger(releves.iter_mut().map(|r| std::mem::take(&mut r.0)), |((u, ..), _)| u.numero);
     en_parallele(
         &mut roulants,
         SEUIL,

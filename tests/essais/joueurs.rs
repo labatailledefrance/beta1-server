@@ -184,9 +184,10 @@ fn un_joueur_voit_ce_qui_l_entoure() {
     let centre = Pos { tile: EST, local: [0.0, 100.0] }.offset([1000.0, 0.0]);
     let consigne = Consigne::MissionDeFeu { centre, rayon: 100, coups: 1, obus: Obus::Explosif };
     j.envoyer(&ClientMessage::Ordre { unites: mortier.clone(), consigne });
-    jusqu_a(&mut a, &mut j, "un obus en vol", |j| !j.munitions.is_empty());
+    // L'état du tick de départ le montre encore au sol, à la bouche du mortier.
+    jusqu_a(&mut a, &mut j, "un obus en vol", |j| j.munitions.iter().any(|m| m.hauteur > 0));
     let obus = j.munitions[0];
-    assert!(obus.tireur == mortier[0] && obus.but.distance(centre) < 300.0 && obus.hauteur > 0, "{obus:?}");
+    assert!(obus.tireur == mortier[0] && obus.but.distance(centre) < 300.0, "{obus:?}");
     // État par état : une explosion n'est que dans celui qui la suit.
     for _ in 0..u64::from(obus.reste) / PERIODE_ETAT + 5 {
         j.etat(&mut a);
