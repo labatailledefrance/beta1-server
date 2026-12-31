@@ -163,11 +163,14 @@ fn presser_jusqu_a(a: &mut App, max: u64, mut f: impl FnMut(&[Construction]) -> 
 
 #[test]
 fn un_fleuve_arrete_tout_le_monde() {
-    let mut a = monde(1, FLEUVE, &(groupe(&["sapeur"]) + &groupe(&["vt4"])));
-    ordonner(&mut a, vec![0, 1], Consigne::Rejoindre { but: EST });
-    for _ in 0..20 * 90 {
-        app::avancer_de(&mut a, 1);
-        assert!(x(&mut a, 0) < 0.0 && x(&mut a, 1) < 0.0, "dans l'eau");
+    // Chacun dans son monde : ensemble, le sapeur monterait dans le VT4.
+    for unite in ["sapeur", "vt4"] {
+        let mut a = monde(1, FLEUVE, &groupe(&[unite]));
+        ordonner(&mut a, vec![0], Consigne::Rejoindre { but: EST });
+        for _ in 0..20 * 90 {
+            app::avancer_de(&mut a, 1);
+            assert!(x(&mut a, 0) < 0.0, "{unite} dans l'eau");
+        }
     }
 }
 

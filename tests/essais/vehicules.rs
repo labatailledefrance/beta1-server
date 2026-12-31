@@ -25,6 +25,22 @@ const EST: TileId = TileId { ix: 147, iy: 6837 };
 const VBCI: u32 = 8;
 const GRIFFON: u32 = 9;
 
+/// Un seul groupe : le sien, avec son Griffon.
+const MOTORISE: &str = r#"[scenario]
+graine = 2030
+densite_zombies = 0.0
+type_zombie = "ordinaire"
+zones_peuplees = []
+tiles_actives = [{ zone = "LAMB93", x = [146, 147], y = [6837, 6837] }]
+[[scenario.groupes]]
+zone = "LAMB93"
+x = 146400.0
+y = 6837600.0
+membres = ["chef-de-groupe", "fusilier", "fusilier", "mitrailleur", "fusilier", "fusilier", "fusilier", "mitrailleur", "griffon-vtt"]
+"#;
+/// Numéro de ce Griffon.
+const LE_SIEN: u32 = 8;
+
 /// Mod `base` et un mod d'essai : un groupe de combat en (-100, 100) de `T`, un
 /// VBCI et un Griffon en (0, 100), dépôt de F-34 en (190, 100), hors de leur portée ; sans zombie.
 fn catalogue() -> Catalogue {
@@ -331,11 +347,61 @@ fn la_troupe_monte_dans_son_vehicule() {
     assert!(places.len() == 8 && places.iter().all(|p| p.distance(but) < 60.0), "{places:?}");
 }
 
-/// Près, on y va à pied.
+/// À quelques centaines de mètres aussi, on y va en véhicule (D-01).
+#[test]
+fn a_trois_cents_metres_on_monte() {
+    let mut a = monde(1);
+    let but = Pos { tile: T, local: [300.0, 100.0] };
+    ordonner(&mut a, tous(), Consigne::Rejoindre { but });
+    jusqu_a(&mut a, secondes(150), |a| a_bord(a).len() == 8);
+    jusqu_a(&mut a, secondes(150), |a| a_bord(a).is_empty());
+    assert!(vehicule(&mut a, VBCI).0.pos.distance(but) < 60.0, "descendus à l'arrivée");
+    app::avancer_de(&mut a, secondes(60));
+    let places = pietons(&mut a);
+    assert!(places.len() == 8 && places.iter().all(|p| p.distance(but) < 60.0), "{places:?}");
+}
+
+/// L'ordre donné aux hommes seuls : leur véhicule, resté plus loin, vient les prendre, et les mène à leur but (D-01).
+#[test]
+fn leur_vehicule_vient_les_chercher() {
+    let p = plaine_a_l_est();
+    let mut m = Monde::new(commun::avec_scenario("essai-motorise", MOTORISE), Some(p), "officiel").unwrap();
+    m.reprise = None;
+    let mut a = app::app(m, 1, false);
+    app::avancer_de(&mut a, 40);
+    let loin = Pos { tile: T, local: [350.0, 100.0] };
+    ordonner(&mut a, vec![LE_SIEN], Consigne::Rejoindre { but: loin });
+    jusqu_a(&mut a, secondes(180), |a| vehicule(a, LE_SIEN).0.pos.distance(loin) < 5.0);
+    app::avancer_de(&mut a, secondes(5));
+    assert!(a_bord(&mut a).is_empty(), "parti seul");
+    let depart = pietons(&mut a);
+    let but = au_loin(200.0);
+    ordonner(&mut a, (0..LE_SIEN).collect(), Consigne::Rejoindre { but });
+    jusqu_a(&mut a, secondes(240), |a| a_bord(a).len() == 8);
+    let prise = vehicule(&mut a, LE_SIEN).0.pos;
+    assert!(depart.iter().any(|x| x.distance(prise) < 60.0), "il est venu à eux : {prise:?}");
+    jusqu_a(&mut a, secondes(300), |a| a_bord(a).is_empty());
+    assert!(vehicule(&mut a, LE_SIEN).0.pos.distance(but) < 60.0, "descendus à l'arrivée");
+    app::avancer_de(&mut a, secondes(60));
+    let places = pietons(&mut a);
+    assert!(places.len() == 8 && places.iter().all(|p| p.distance(but) < 60.0), "{places:?}");
+
+    // Il part avec eux ; repris sans eux, il les dépose là où il va, et ils y restent.
+    let retour = Pos { tile: T, local: [350.0, 100.0] };
+    ordonner(&mut a, (0..=LE_SIEN).collect(), Consigne::Rejoindre { but: au_loin(-450.0) });
+    jusqu_a(&mut a, secondes(150), |a| a_bord(a).len() == 8);
+    ordonner(&mut a, vec![LE_SIEN], Consigne::Rejoindre { but: retour });
+    jusqu_a(&mut a, secondes(300), |a| a_bord(a).is_empty());
+    app::avancer_de(&mut a, secondes(40));
+    let places = pietons(&mut a);
+    assert!(a_bord(&mut a).is_empty() && places.iter().all(|p| p.distance(retour) < 60.0), "{places:?}");
+}
+
+/// Tout près, on y va à pied.
 #[test]
 fn pres_on_marche() {
     let mut a = monde(1);
-    ordonner(&mut a, tous(), Consigne::Rejoindre { but: Pos { tile: T, local: [300.0, 100.0] } });
+    ordonner(&mut a, tous(), Consigne::Rejoindre { but: Pos { tile: T, local: [-30.0, 100.0] } });
     for _ in 0..20 {
         app::avancer_de(&mut a, secondes(1));
         assert!(a_bord(&mut a).is_empty());

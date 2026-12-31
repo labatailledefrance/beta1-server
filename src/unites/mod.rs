@@ -643,6 +643,7 @@ impl Plugin for UnitesPlugin {
             .init_resource::<ConsignesTir>()
             .add_message::<ReglerTir>()
             .add_message::<OrdreJoueur>()
+            .add_message::<motorises::Sien>()
             .add_message::<traitement::CorpsApportes>()
             .add_systems(FixedUpdate, relever_marches.in_set(crate::commandement::parcours::Releve))
             // Les réflexes écrivent leurs ordres avant ceux des joueurs : tous les lecteurs les suivent.
@@ -654,7 +655,11 @@ impl Plugin for UnitesPlugin {
                     .in_set(Reflexes)
                     .before(ReceptionOrdres),
             )
-            .add_systems(FixedUpdate, motorises::noter.in_set(Phase::Entrees).after(ReceptionOrdres))
+            // Avant les levées de colons, qui changent l'organigramme qu'il lit.
+            .add_systems(
+                FixedUpdate,
+                motorises::noter.in_set(Phase::Entrees).after(ReceptionOrdres).before(crate::colons::Mobilisation),
+            )
             .add_systems(FixedUpdate, consignes_tir::regler.in_set(Phase::Entrees).after(ReceptionOrdres))
             .add_systems(
                 FixedUpdate,

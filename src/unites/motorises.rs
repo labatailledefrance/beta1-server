@@ -1,16 +1,21 @@
-//! **Marche motorisée** (D-01) : des unités à pied envoyées loin montent d'elles-mêmes dans les véhicules qui vont au même
-//! endroit et ont des places libres, et en descendent à l'arrivée. Un ordre à une compagnie sur Griffon est un ordre à la
-//! compagnie entière : ses hommes ne partent pas à pied derrière leurs véhicules.
+//! **Marche motorisée** (D-01) : des unités à pied envoyées à plus de cent mètres montent d'elles-mêmes dans les véhicules qui
+//! vont au même endroit et ont des places libres, et en descendent à l'arrivée. Un ordre à une compagnie sur Griffon est un ordre
+//! à la compagnie entière : ses hommes ne partent pas à pied derrière leurs véhicules. Ceux qui n'en ont pas près d'eux voient
+//! venir un des leurs, qui les prend et les mène à leur but ([`approche`]).
 //!
 //! Une boucle de réconciliation, une fois par seconde ([`mener`]) :
 //!
-//! - une unité à pied dont le but est à plus de [`ReglesMarche::a_pied`] cherche un véhicule à portée, qui va au même endroit :
+//! - une unité à pied dont le but est à plus de [`MONTER`] cherche un véhicule à portée, qui va au même endroit :
 //!   celui de sa formation d'abord, puis le plus proche. Elle est **appelée** : le véhicule s'arrête ([`Motorises::attend`]),
 //!   elle reçoit l'ordre `Embarquer`. Trop longue à venir, elle repart à pied et n'en cherche plus pendant un moment ;
-//! - **à bord**, elle retient les ordres qu'on lui donne ([`noter`]) : un autre point à rejoindre ne la fait pas descendre ;
+//! - **à bord**, elle retient les ordres qu'on lui donne ([`noter`]) : un autre point à rejoindre ne la fait pas descendre. Elle
+//!   suit aussi celui que son véhicule reçoit sans elle ;
 //! - elle **descend** quand le véhicule est arrivé, en panne, ou qu'il n'a plus d'ordre de rejoindre un point ou une grève ; ou quand elle a
 //!   elle-même autre chose à faire. À terre, elle suit le dernier ordre reçu : sa place autour du but, un chantier, tenir. Aux
-//!   étapes d'un parcours, elle reste à bord ; en patrouille, elle n'en descend donc pas.
+//!   étapes d'un parcours, elle reste à bord ; en patrouille, elle n'en descend donc pas. Elle finit à pied : elle ne rappelle un
+//!   véhicule qu'à un nouvel ordre, ou bien plus tard.
+//!
+//! Qui sécurise des rues y va à pied, quelle que soit la distance.
 //!
 //! Qui est monté sur un ordre d'embarquer n'est pas des leurs : il descend quand on le lui dit. `Debarquer`, donné au véhicule
 //! ou à ceux qu'il emmène, les fait descendre pour de bon.
@@ -26,25 +31,32 @@ use beta1_common::geo::{Pos, TileId};
 use beta1_common::protocol::Consigne;
 
 use super::colonne::Carre;
+use super::conduite::SansConducteur;
 use super::{ABord, Attelages, AuSol, Mobile, Ordre, OrdreJoueur, Trajet, Unite, trajet_fini};
 use crate::app::{Tick, a_son_tour, secondes, ticks_de};
 use crate::catalogue::{Catalogue, IdUnite};
-use crate::commandement::Organigramme;
 use crate::commandement::parcours::ParcoursSuivis;
+use crate::commandement::{Formation, Organigramme};
 use crate::horaire;
 use crate::sante::Sante;
 use crate::vehicules::{Avaries, Carburant, Passagers, a_l_arret};
 
+mod approche;
+
+/// Au-delà (m), on y va dans ses véhicules. [`ReglesMarche::a_pied`] dit, lui, jusqu'où un véhicule va « au même endroit », et
+/// d'où l'on finit à pied quand il ne peut pas aller plus loin.
+const MONTER: f32 = 100.0;
 /// Période de la marche motorisée (ticks) : 1 s.
 const PERIODE: u64 = secondes(1);
 /// Arrêté depuis ce temps près de son but, un véhicule n'ira pas plus loin : il est derrière sa colonne. Plus court, il attend
-/// son itinéraire.
-const ARRET: u64 = secondes(5);
+/// son itinéraire. Ce temps ne court pas tant que quelqu'un vient à lui.
+const ARRET: u64 = secondes(10);
 
 /// Où en est une unité qu'un véhicule emmène.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Etape {
-    /// Elle vient au véhicule, qui l'attend ; à ce tick, elle y renonce.
+    /// Elle vient au véhicule, qui l'attend, ou il vient à elle ; à ce tick, elle y renonce. Montée dans un véhicule venu la
+    /// chercher, elle le reste tant qu'il en attend d'autres.
     Appelee { jusqu_a: u64 },
     /// À bord.
     ABord,
@@ -75,6 +87,10 @@ pub struct Motorises {
     arrets: BTreeMap<u32, u64>,
 }
 
+/// Un ordre que la marche motorisée donne elle-même, écrit avec lui : [`noter`] ne le prend pas pour celui d'un chef.
+#[derive(Message, Debug, Clone)]
+pub(super) struct Sien(OrdreJoueur);
+
 /// Ordres à donner : (destinataires, consigne).
 type Sortie = Vec<(Vec<u32>, Consigne)>;
 
@@ -91,6 +107,8 @@ struct Transport {
     arrive: bool,
     /// Places que personne n'a ni ne rejoint.
     libres: usize,
+    /// Vide, sans rien d'autre à faire que d'aller à un point ou d'y rester : il peut venir chercher des siens.
+    disponible: bool,
 }
 
 impl Transport {
@@ -117,6 +135,14 @@ fn a_terre(ordre: &Consigne, place: Pos) -> Option<Consigne> {
     }
 }
 
+/// Où mène ce qu'une unité a à faire à terre, si c'est un point à rejoindre.
+fn but_de(consigne: &Consigne) -> Option<Pos> {
+    match *consigne {
+        Consigne::Rejoindre { but } | Consigne::Rembarquer { plage: but, .. } => Some(but),
+        _ => None,
+    }
+}
+
 /// Une unité à pied qui a loin à aller.
 struct Marcheuse {
     numero: u32,
@@ -134,21 +160,26 @@ struct Scene {
     transports: BTreeMap<u32, Transport>,
     /// Véhicules par tile.
     par_tile: BTreeMap<TileId, Vec<u32>>,
-    /// Ordre des unités à pied qui sont au sol.
-    a_terre: BTreeMap<u32, Ordre>,
+    /// Ordre et place des unités à pied qui sont au sol.
+    a_terre: BTreeMap<u32, (Ordre, Pos)>,
     /// Véhicule de celles qui sont à bord.
     a_bord: BTreeMap<u32, u32>,
 }
 
 impl Scene {
-    /// Le véhicule qui emmènera `m` : parmi ceux de sa formation, ou parmi tous, le plus proche.
+    /// Un véhicule qui va en `b` y mène `m` : pas si loin de son but que le trajet n'en vaille plus la peine.
+    fn meme_but(&self, m: &Marcheuse, b: Pos) -> bool {
+        b.distance(m.but) <= self.regles.a_pied.min(m.pos.distance(m.but) / 2.0)
+    }
+
+    /// Le véhicule qui emmènera `m`, sans se détourner : parmi ceux de sa formation, ou parmi tous, le plus proche.
     fn pour(&self, m: &Marcheuse, de_sa_formation: bool) -> Option<u32> {
         let voisins = crate::tiles::autour(m.pos.normalized().tile).filter_map(|t| self.par_tile.get(&t)).flatten();
         let convient = |t: &Transport| {
-            let meme_but = t
-                .but
-                .is_some_and(|b| b.distance(m.but) <= self.regles.a_pied && t.pos.distance(b) > self.regles.a_pied);
-            meme_but && t.en_route() && t.libres > 0 && (!de_sa_formation || t.formation == m.formation)
+            let y_mene = t.but.is_some_and(|b| {
+                self.meme_but(m, b) && t.pos.distance(b) > MONTER && !approche::vient(b, m.pos, m.but)
+            });
+            y_mene && t.en_route() && t.libres > 0 && (!de_sa_formation || t.formation == m.formation)
         };
         voisins
             .filter_map(|n| self.transports.get(n).filter(|t| convient(t)).map(|t| (t.pos.distance(m.pos), *n)))
@@ -164,9 +195,14 @@ impl Motorises {
         self.attendent.contains(&numero)
     }
 
+    /// Un véhicule emmène l'unité `numero`, ou elle en attend un.
+    pub fn emmene(&self, numero: u32) -> bool {
+        self.emmenees.contains_key(&numero)
+    }
+
     /// Appelle à bord celles des `marcheuses` qui trouvent une place : chaque formation remplit d'abord ses véhicules, puis
-    /// qui n'en a pas prend les places qui restent.
-    fn appeler(&mut self, s: &mut Scene, mut marcheuses: Vec<Marcheuse>) {
+    /// qui n'en a pas prend les places qui restent. Rend les autres.
+    fn appeler(&mut self, s: &mut Scene, mut marcheuses: Vec<Marcheuse>) -> Vec<Marcheuse> {
         marcheuses.sort_unstable_by_key(|m| (m.formation, m.rang, m.numero));
         let jusqu_a = s.tick + ticks_de(s.regles.attente);
         for de_sa_formation in [true, false] {
@@ -180,78 +216,135 @@ impl Motorises {
                 false
             });
         }
+        marcheuses
     }
 
-    /// Fait avancer chacune de celles qu'on emmène, et met leurs ordres dans `sortie`.
-    fn avancer(&mut self, s: &Scene, sortie: &mut Sortie) {
-        let mut appels: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-        let mut descendent = Vec::new();
+    /// Fait avancer chacune de celles qu'on emmène, et met leurs ordres dans `sortie`. Rend les véhicules en chemin vers celles
+    /// qu'ils viennent chercher.
+    fn avancer(&mut self, s: &Scene, sortie: &mut Sortie) -> BTreeSet<u32> {
+        let manquent = self.manquent(s);
+        let (mut appels, mut partent) = (BTreeMap::<u32, Vec<u32>>::new(), BTreeMap::<u32, Pos>::new());
+        let (mut descendent, mut approchent) = (Vec::new(), BTreeSet::new());
         for (numero, mut x) in std::mem::take(&mut self.emmenees) {
             let transport = s.transports.get(&x.vehicule);
-            let en_route = transport.is_some_and(Transport::en_route);
+            let but = but_de(&x.consigne);
             if s.a_bord.get(&numero) == Some(&x.vehicule) {
-                let reste = en_route && matches!(x.consigne, Consigne::Rejoindre { .. } | Consigne::Rembarquer { .. });
-                x.etape = if reste { Etape::ABord } else { Etape::Descend };
-                if !reste {
-                    descendent.push(numero);
+                let venu = matches!(x.etape, Etape::Appelee { .. }) && transport.is_some_and(Transport::venu);
+                match but {
+                    // Venu les chercher, il attend les autres, puis va où elles vont.
+                    Some(_) if venu && manquent.contains(&x.vehicule) => {}
+                    Some(but) if venu => {
+                        partent.entry(x.vehicule).or_insert(but);
+                        x.etape = Etape::ABord;
+                    }
+                    Some(_) if transport.is_some_and(Transport::en_route) => x.etape = Etape::ABord,
+                    _ => {
+                        x.etape = Etape::Descend;
+                        descendent.push(numero);
+                    }
                 }
                 self.emmenees.insert(numero, x);
                 continue;
             }
             // Perdue, ou montée ailleurs : on l'oublie.
-            let Some(ordre) = s.a_terre.get(&numero) else { continue };
-            match x.etape {
-                Etape::Appelee { jusqu_a } if en_route && s.tick < jusqu_a => {
-                    let en_chemin = matches!(ordre, Ordre::Embarquer { vehicule, .. } if *vehicule == x.vehicule);
-                    if !en_chemin && transport.is_some_and(|t| t.a_l_arret) {
-                        appels.entry(x.vehicule).or_default().push(numero);
-                    }
-                    self.emmenees.insert(numero, x);
-                }
-                etape => {
-                    if matches!(etape, Etape::Appelee { jusqu_a } if s.tick >= jusqu_a) {
+            let Some(&(ordre, pos)) = s.a_terre.get(&numero) else { continue };
+            let accueil = match (x.etape, transport, but) {
+                (Etape::Appelee { jusqu_a }, Some(t), Some(but)) if s.tick < jusqu_a => t.accueil(pos, but, &s.regles),
+                _ => Accueil::Aucun,
+            };
+            match accueil {
+                Accueil::Aucun => {
+                    // Un véhicule repris par un autre ordre ou en panne : elle en cherchera un autre aussitôt.
+                    let attendu = matches!(x.etape, Etape::Appelee { jusqu_a } if jusqu_a > 0 && s.tick >= jusqu_a);
+                    let deposee = x.etape == Etape::Descend && transport.is_some_and(|t| !t.en_panne);
+                    if attendu || deposee {
                         self.renonces.insert(numero, s.tick + ticks_de(s.regles.renoncement));
                     }
                     sortie.push((vec![numero], x.consigne));
+                    continue;
+                }
+                Accueil::Vient => {
+                    approchent.insert(x.vehicule);
+                }
+                Accueil::Attend => {}
+                Accueil::Monte => {
+                    if !matches!(ordre, Ordre::Embarquer { vehicule, .. } if vehicule == x.vehicule) {
+                        appels.entry(x.vehicule).or_default().push(numero);
+                    }
                 }
             }
+            self.emmenees.insert(numero, x);
         }
         sortie.extend(appels.into_iter().map(|(vehicule, unites)| (unites, Consigne::Embarquer { vehicule })));
+        sortie.extend(partent.into_iter().map(|(vehicule, but)| (vec![vehicule], Consigne::Rejoindre { but })));
         if !descendent.is_empty() {
             sortie.push((descendent, Consigne::Debarquer));
         }
+        approchent
     }
 
-    /// Relève les véhicules qui attendent quelqu'un.
-    fn relever(&mut self) {
-        let attendues = self.emmenees.values().filter(|x| x.etape != Etape::ABord);
-        self.attendent = attendues.map(|x| x.vehicule).collect();
+    /// Véhicules que des appelées, encore à terre, n'ont pas rejoints.
+    fn manquent(&self, s: &Scene) -> BTreeSet<u32> {
+        let vient = |x: &Emmenee| matches!(x.etape, Etape::Appelee { jusqu_a } if s.tick < jusqu_a);
+        let a_terre = self.emmenees.iter().filter(|&(n, x)| vient(x) && s.a_terre.contains_key(n));
+        a_terre.map(|(_, x)| x.vehicule).collect()
     }
 
-    /// Note depuis quand sont arrêtés les véhicules qui emmènent quelqu'un.
+    /// Véhicules que quelqu'un attend, ou qui attendent quelqu'un.
+    fn attendus(&self) -> BTreeSet<u32> {
+        self.emmenees.values().filter(|x| x.etape != Etape::ABord).map(|x| x.vehicule).collect()
+    }
+
+    /// Relève les véhicules qui attendent quelqu'un ; ceux qui `approchent` roulent.
+    fn relever(&mut self, approchent: &BTreeSet<u32>) {
+        self.attendent = &self.attendus() - approchent;
+    }
+
+    /// Note depuis quand sont arrêtés les véhicules qui emmènent quelqu'un et n'attendent plus personne.
     fn chronometrer(&mut self, s: &Scene) {
+        let viennent = |x: &&Emmenee| matches!(x.etape, Etape::Appelee { .. });
+        let attendent: BTreeSet<u32> = self.emmenees.values().filter(viennent).map(|x| x.vehicule).collect();
         let emmenent: BTreeSet<u32> = self.emmenees.values().map(|x| x.vehicule).collect();
-        let arretes = emmenent.into_iter().filter(|n| s.transports.get(n).is_some_and(|t| t.a_l_arret));
+        let arretes = (&emmenent - &attendent).into_iter();
+        let arretes = arretes.filter(|n| s.transports.get(n).is_some_and(|t| t.a_l_arret));
         self.arrets = arretes.map(|n| (n, self.arrets.get(&n).copied().unwrap_or(s.tick))).collect();
     }
 
-    /// Une unité reçoit `consigne`. Appelée, elle ne vient plus, sauf si c'est l'appel ; à bord, elle la suivra à terre.
-    fn recevoir(&mut self, numero: u32, consigne: &Consigne) {
+    /// Une unité reçoit `consigne`. Appelée, elle ne vient plus, sauf si c'est l'appel ; `a_bord`, elle la suivra à terre.
+    fn recevoir(&mut self, numero: u32, consigne: &Consigne, a_bord: bool) {
         let Some(x) = self.emmenees.get_mut(&numero) else { return };
         match (x.etape, consigne) {
             (Etape::Appelee { .. }, Consigne::Embarquer { vehicule }) if *vehicule == x.vehicule => {}
             (Etape::Descend, Consigne::Debarquer) => {}
-            (Etape::Appelee { .. }, _) | (_, Consigne::Debarquer) => {
+            (_, Consigne::Debarquer) => {
+                self.emmenees.remove(&numero);
+            }
+            (Etape::Appelee { .. }, _) if !a_bord => {
                 self.emmenees.remove(&numero);
             }
             _ => x.consigne = consigne.clone(),
         }
     }
 
-    /// Les véhicules `numeros` reçoivent l'ordre de débarquer : ceux qui sont à leur bord en descendent pour de bon.
-    fn vider(&mut self, numeros: &[u32]) {
-        self.emmenees.retain(|_, x| x.etape != Etape::ABord || !numeros.contains(&x.vehicule));
+    /// Les véhicules `numeros` reçoivent l'ordre de débarquer : ceux qui sont `a_bord` en descendent pour de bon.
+    fn vider(&mut self, numeros: &[u32], a_bord: &BTreeSet<u32>) {
+        let descend =
+            |n: &u32, x: &Emmenee| numeros.contains(&x.vehicule) && a_bord.contains(n) && x.etape != Etape::Descend;
+        self.emmenees.retain(|n, x| !descend(n, x));
     }
+}
+
+/// Ce qu'un véhicule fait pour une unité appelée, encore à terre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Accueil {
+    /// Il roule vers elle.
+    Vient,
+    /// Il s'arrête : elle montera.
+    Attend,
+    /// Arrêté près d'elle : qu'elle monte.
+    Monte,
+    /// Il ne la prendra pas.
+    Aucun,
 }
 
 /// Une unité au sol, telle que la marche motorisée la lit.
@@ -270,6 +363,7 @@ pub(super) struct Lecture<'w, 's> {
     catalogue: Res<'w, Catalogue>,
     avaries: Res<'w, Avaries>,
     attelages: Res<'w, Attelages>,
+    sans_conducteur: Res<'w, SansConducteur>,
     suivis: Res<'w, ParcoursSuivis>,
     organigramme: Res<'w, Organigramme>,
     au_sol: Query<'w, 's, AuSolLue, AuSol>,
@@ -277,8 +371,20 @@ pub(super) struct Lecture<'w, 's> {
 }
 
 impl Lecture<'_, '_> {
+    /// Formations qui sécurisent des rues : elles y vont à pied.
+    fn en_rue(&self) -> BTreeSet<u32> {
+        let o = &*self.organigramme;
+        let ordre = |(n, f): (&u32, &Formation)| matches!(f.consigne, Consigne::Securiser { .. }).then_some(*n);
+        o.formations
+            .iter()
+            .filter_map(ordre)
+            .flat_map(|n| o.sous(n).into_iter().filter(move |x| o.obeit(*x, n)))
+            .collect()
+    }
+
     /// Celles qui ont loin à aller à pied, et que rien ne retient.
-    fn marcheuses(&self, m: &Motorises, tick: u64, a_pied: f32) -> Vec<Marcheuse> {
+    fn marcheuses(&self, m: &Motorises, tick: u64) -> Vec<Marcheuse> {
+        let en_rue = self.en_rue();
         let loin = |(u, p, o, _, sante, transport): QueryItem<'_, '_, AuSolLue>| {
             let but = destination(o)?;
             let consigne = match *o {
@@ -286,9 +392,11 @@ impl Lecture<'_, '_> {
                 _ => Consigne::Rejoindre { but },
             };
             let valide = sante.is_none_or(|s| s.vitesse > 0.0 && s.debandade.is_none());
-            let attend = m.renonces.get(&u.numero).is_some_and(|t| *t > tick) || m.emmenees.contains_key(&u.numero);
+            let attend = m.renonces.get(&u.numero).is_some_and(|t| *t > tick)
+                || m.emmene(u.numero)
+                || en_rue.contains(&u.formation) && self.organigramme.suit(u.numero);
             let pieton = transport.is_none() && self.catalogue.unite(u.genre).is_some_and(|t| t.a_pied() && !t.civil);
-            (pieton && valide && !attend && p.pos.distance(but) > a_pied).then_some(Marcheuse {
+            (pieton && valide && !attend && p.pos.distance(but) > MONTER).then_some(Marcheuse {
                 numero: u.numero,
                 formation: u.formation,
                 rang: u.rang,
@@ -312,7 +420,7 @@ impl Lecture<'_, '_> {
         };
         for (u, p, ordre, trajet, _, transport) in &self.au_sol {
             let Some((passagers, carburant)) = transport else {
-                s.a_terre.insert(u.numero, *ordre);
+                s.a_terre.insert(u.numero, (*ordre, p.pos));
                 continue;
             };
             let places = self.catalogue.unite(u.genre).and_then(|t| t.vehicule.as_ref()).map_or(0, |v| v.places);
@@ -325,6 +433,11 @@ impl Lecture<'_, '_> {
             let depuis = m.arrets.get(&u.numero).filter(|_| arrete);
             let pose = depuis.is_some_and(|d| tick - d >= ARRET);
             let au_bout = |b: Pos| trajet_fini(trajet, b) || (pose && p.pos.distance(b) <= regles.a_pied);
+            // Ni en parcours, ni attelé, ni occupé à autre chose.
+            let libre = matches!(ordre, Ordre::Tenir | Ordre::Rejoindre { .. })
+                && !etape
+                && self.attelages.remorque(u.numero).is_none()
+                && !self.sans_conducteur.0.contains(&u.numero);
             s.transports.insert(
                 u.numero,
                 Transport {
@@ -337,6 +450,7 @@ impl Lecture<'_, '_> {
                         || self.attelages.est_remorquee(u.numero),
                     arrive: !etape && but.is_some_and(au_bout),
                     libres: usize::from(places).saturating_sub(passagers.liste.len()),
+                    disponible: libre && passagers.liste.is_empty(),
                 },
             );
             s.par_tile.entry(p.pos.normalized().tile).or_default().push(u.numero);
@@ -356,7 +470,7 @@ pub(super) fn mener(
     tick: Res<Tick>,
     monde: Lecture,
     mut motorises: ResMut<Motorises>,
-    mut ordres: MessageWriter<OrdreJoueur>,
+    (mut ordres, mut siens): (MessageWriter<OrdreJoueur>, MessageWriter<Sien>),
 ) {
     let Some(regles) = monde.catalogue.marche().copied().filter(|_| a_son_tour(tick.0, PERIODE, horaire::MOTORISES))
     else {
@@ -365,62 +479,106 @@ pub(super) fn mener(
     if motorises.renonces.values().any(|t| *t <= tick.0) {
         motorises.renonces.retain(|_, t| *t > tick.0);
     }
-    let marcheuses = monde.marcheuses(&motorises, tick.0, regles.a_pied);
+    let marcheuses = monde.marcheuses(&motorises, tick.0);
     if marcheuses.is_empty() && motorises.emmenees.is_empty() {
         return;
     }
     let mut scene = monde.scene(&motorises, tick.0, regles);
     let mut sortie = Sortie::new();
     let mut suite = motorises.clone();
-    suite.appeler(&mut scene, marcheuses);
-    suite.avancer(&scene, &mut sortie);
-    suite.relever();
+    let restent = suite.appeler(&mut scene, marcheuses);
+    let mut approchent = suite.avancer(&scene, &mut sortie);
+    approchent.extend(suite.chercher(&mut scene, restent, |n| monde.organigramme.cadres(n), &mut sortie));
+    suite.relever(&approchent);
     suite.chronometrer(&scene);
     motorises.set_if_neq(suite);
-    ordres.write_batch(sortie.into_iter().map(|(unites, consigne)| OrdreJoueur { origine: 0, unites, consigne }));
+    for (unites, consigne) in sortie {
+        let ordre = OrdreJoueur { origine: 0, unites, consigne };
+        siens.write(Sien(ordre.clone()));
+        ordres.write(ordre);
+    }
 }
 
 /// Les ordres de ce tick à celles qu'on emmène (phase Entrees, après leur réception). À bord, une unité n'en suit aucun : elle
-/// prend sa place autour du nouveau but, ou ce qu'elle fera à terre.
+/// prend sa place autour du nouveau but, ou ce qu'elle fera à terre. Un nouvel ordre laisse chercher un véhicule aussitôt.
 pub(super) fn noter(
-    catalogue: Res<Catalogue>,
-    mut lus: MessageReader<OrdreJoueur>,
-    unites: Query<&Unite>,
+    (catalogue, organigramme): (Res<Catalogue>, Res<Organigramme>),
+    (mut lus, mut siens): (MessageReader<OrdreJoueur>, MessageReader<Sien>),
+    unites: Query<(&Unite, Has<ABord>)>,
     mut motorises: ResMut<Motorises>,
 ) {
-    if motorises.emmenees.is_empty() {
+    if motorises.emmenees.is_empty() && motorises.renonces.is_empty() {
         lus.clear();
+        siens.clear();
         return;
     }
-    let mut genres: BTreeMap<u32, IdUnite> = BTreeMap::new();
-    for o in lus.read() {
+    let siens: Vec<&OrdreJoueur> = siens.read().map(|x| &x.0).collect();
+    let recus: Vec<&OrdreJoueur> = lus.read().filter(|o| !siens.contains(o)).collect();
+    let ordonnees: BTreeSet<u32> = recus.iter().flat_map(|o| &o.unites).copied().collect();
+    let mut suite = motorises.clone();
+    suite.renonces.retain(|n, _| !ordonnees.contains(n));
+    // Celles qu'on emmène et que ces ordres touchent, elles ou leur véhicule.
+    let touchee = |(n, x): (&u32, &Emmenee)| ordonnees.contains(n) || ordonnees.contains(&x.vehicule);
+    if suite.emmenees.iter().any(touchee) {
+        let lues: BTreeMap<u32, (&Unite, bool)> = unites.iter().map(|(u, b)| (u.numero, (u, b))).collect();
+        for o in recus {
+            suite.suivre(o, &ordonnees, (&catalogue, &organigramme), &lues);
+        }
+        let attendus = suite.attendus();
+        suite.attendent.retain(|n| attendus.contains(n));
+    }
+    motorises.set_if_neq(suite);
+}
+
+impl Motorises {
+    /// Un ordre de ce tick, parmi ceux que reçoivent les unités `ordonnees` ; `unites` : chacune, et si elle est à bord.
+    fn suivre(
+        &mut self,
+        o: &OrdreJoueur,
+        ordonnees: &BTreeSet<u32>,
+        (catalogue, organigramme): (&Catalogue, &Organigramme),
+        unites: &BTreeMap<u32, (&Unite, bool)>,
+    ) {
+        let a_bord = |n: &u32| unites.get(n).is_some_and(|x| x.1);
         if o.consigne == Consigne::Debarquer {
-            motorises.vider(&o.unites);
+            self.vider(&o.unites, &self.emmenees.keys().copied().filter(a_bord).collect());
         }
-        if !o.unites.iter().any(|n| motorises.emmenees.contains_key(n)) {
-            continue;
-        }
-        let (Consigne::Rejoindre { but } | Consigne::Rembarquer { plage: but, .. }) = o.consigne else {
-            o.unites.iter().for_each(|n| motorises.recevoir(*n, &o.consigne));
-            continue;
+        let sans_ordre = |(n, x): &(&u32, &mut Emmenee)| {
+            x.etape != Etape::Descend && !ordonnees.contains(*n) && o.unites.contains(&x.vehicule)
         };
-        if genres.is_empty() {
-            genres = unites.iter().map(|u| (u.numero, u.genre)).collect();
+        // Son véhicule est repris sans elle : à terre, elle en cherchera un autre ; à bord, et des siens, elle va où il va.
+        let mut suivent = Vec::new();
+        for (n, x) in self.emmenees.iter_mut().filter(sans_ordre) {
+            let formation = |n: &u32| unites.get(n).map(|x| x.0.formation);
+            if let Etape::Appelee { jusqu_a } = &mut x.etape
+                && !a_bord(n)
+            {
+                *jusqu_a = 0;
+            } else if formation(n).zip(formation(&x.vehicule)).is_some_and(|(a, b)| organigramme.cadres(a).contains(&b))
+            {
+                suivent.push(*n);
+            }
         }
+        let Some(but) = but_de(&o.consigne) else {
+            o.unites.iter().for_each(|n| self.recevoir(*n, &o.consigne, a_bord(n)));
+            return;
+        };
         // Le même carré que celles qui sont au sol ([`super::ordres::appliquer`]), chacune à son rang.
+        let genres = |v: &[u32]| -> Vec<(u32, IdUnite)> {
+            v.iter().filter_map(|n| Some((*n, unites.get(n)?.0.genre))).collect()
+        };
         let (roulants, a_pied): (Vec<_>, Vec<_>) =
-            o.unites.iter().filter_map(|n| Some((*n, *genres.get(n)?))).partition(|(_, g)| catalogue.est_vehicule(*g));
-        let types = |v: &[(u32, IdUnite)]| v.iter().map(|x| x.1).collect::<Vec<_>>();
-        let mut carre = Carre::new(&catalogue, &types(&a_pied), &types(&roulants));
-        for (n, _) in a_pied {
-            if let Some(consigne) = a_terre(&o.consigne, carre.prochaine(but)) {
-                motorises.recevoir(n, &consigne);
+            genres(&o.unites).into_iter().partition(|(_, g)| catalogue.est_vehicule(*g));
+        for (a_pied, roulants) in [(a_pied, roulants), (genres(&suivent), Vec::new())] {
+            let types = |v: &[(u32, IdUnite)]| v.iter().map(|x| x.1).collect::<Vec<_>>();
+            let mut carre = Carre::new(catalogue, &types(&a_pied), &types(&roulants));
+            for (n, _) in a_pied {
+                if let Some(consigne) = a_terre(&o.consigne, carre.prochaine(but)) {
+                    self.recevoir(n, &consigne, a_bord(&n));
+                }
             }
         }
     }
-    let mut suite = motorises.clone();
-    suite.relever();
-    motorises.set_if_neq(suite);
 }
 
 crate::etat::format::sauver_enum!(Etape { Appelee { jusqu_a }, ABord, Descend });
@@ -432,33 +590,41 @@ crate::etat::format::sauver_struct!(Motorises { emmenees, renonces, attendent, a
 mod tests {
     use super::*;
 
-    const REGLES: ReglesMarche = ReglesMarche { a_pied: 500.0, rayon: 200.0, attente: 10.0, renoncement: 60.0 };
-    const GRIFFON: u32 = 9;
+    pub const REGLES: ReglesMarche = ReglesMarche { a_pied: 500.0, rayon: 200.0, attente: 10.0, renoncement: 60.0 };
+    pub const GRIFFON: u32 = 9;
 
-    fn en(x: f32) -> Pos {
+    pub fn en(x: f32) -> Pos {
         Pos { tile: TileId { ix: 146, iy: 6837 }, local: [x, 0.0] }
     }
 
     /// Un véhicule arrêté en `x`, qui va à 3 km, avec `libres` places.
-    fn transport(formation: u32, x: f32, libres: usize) -> Transport {
-        let but = Some(en(3000.0));
-        Transport { formation, pos: en(x), but, a_l_arret: true, en_panne: false, arrive: false, libres }
+    pub fn transport(formation: u32, x: f32, libres: usize) -> Transport {
+        Transport {
+            formation,
+            pos: en(x),
+            but: Some(en(3000.0)),
+            a_l_arret: true,
+            en_panne: false,
+            arrive: false,
+            libres,
+            disponible: false,
+        }
     }
 
-    fn scene(transports: Vec<(u32, Transport)>) -> Scene {
+    pub fn scene(transports: Vec<(u32, Transport)>) -> Scene {
         let par_tile = BTreeMap::from([(en(0.0).tile, transports.iter().map(|t| t.0).collect())]);
         let transports = transports.into_iter().collect();
         Scene { tick: 0, regles: REGLES, transports, par_tile, a_terre: BTreeMap::new(), a_bord: BTreeMap::new() }
     }
 
-    fn marcheuse(numero: u32, formation: u32) -> Marcheuse {
+    pub fn marcheuse(numero: u32, formation: u32) -> Marcheuse {
         let but = en(3000.0);
         let consigne = Consigne::Rejoindre { but };
         Marcheuse { numero, formation, rang: numero as u16, pos: en(0.0), but, consigne }
     }
 
     /// Celle du véhicule où va chacune, par numéro.
-    fn places(m: &Motorises) -> Vec<(u32, u32)> {
+    pub fn places(m: &Motorises) -> Vec<(u32, u32)> {
         m.emmenees.iter().map(|(n, x)| (*n, x.vehicule)).collect()
     }
 
@@ -473,7 +639,7 @@ mod tests {
         m.appeler(&mut s, marcheuses);
         // Les deux du premier groupe, celle du second, puis deux du commandement.
         assert_eq!(places(&m), [(1, GRIFFON), (2, GRIFFON), (3, 10), (20, 10), (21, GRIFFON)]);
-        m.relever();
+        m.relever(&BTreeSet::new());
         assert!(m.attend(GRIFFON) && m.attend(10) && !m.attend(3));
     }
 
@@ -483,7 +649,8 @@ mod tests {
         let ailleurs = Transport { but: Some(en(-3000.0)), ..transport(0, 10.0, 8) };
         let tenu = Transport { but: None, ..transport(0, 10.0, 8) };
         let en_panne = Transport { en_panne: true, ..transport(0, 10.0, 8) };
-        let presque = Transport { pos: en(150.0), but: Some(en(600.0)), ..transport(0, 0.0, 8) };
+        let presque = Transport { pos: en(150.0), but: Some(en(240.0)), ..transport(0, 0.0, 8) };
+        let trop_loin = Transport { but: Some(en(600.0)), ..transport(0, 0.0, 8) };
         let loin = en(3000.0);
         for (t, but) in [
             (ailleurs, loin),
@@ -491,7 +658,9 @@ mod tests {
             (en_panne, loin),
             (transport(0, 250.0, 8), loin),
             (transport(0, 10.0, 0), loin),
-            (presque, en(600.0)),
+            (presque, en(240.0)),
+            // Il le mènerait à 360 m d'un but à 240 m.
+            (trop_loin, en(240.0)),
         ] {
             let mut s = scene(vec![(GRIFFON, t)]);
             let mut m = Motorises::default();
@@ -506,16 +675,16 @@ mod tests {
         let mut m = Motorises::default();
         let mut s = scene(vec![(GRIFFON, transport(0, 10.0, 8))]);
         m.appeler(&mut s, vec![marcheuse(1, 0)]);
-        s.a_terre.insert(1, Ordre::Rejoindre { but: en(3000.0) });
+        s.a_terre.insert(1, (Ordre::Rejoindre { but: en(3000.0) }, en(0.0)));
         let mut avancer = |s: &Scene| {
             let mut sortie = Sortie::new();
-            m.avancer(s, &mut sortie);
-            m.relever();
+            let approchent = m.avancer(s, &mut sortie);
+            m.relever(&approchent);
             (sortie, m.attend(GRIFFON))
         };
         assert_eq!(avancer(&s), (vec![(vec![1], Consigne::Embarquer { vehicule: GRIFFON })], true));
         // En chemin, on ne l'appelle plus.
-        s.a_terre.insert(1, Ordre::Embarquer { vehicule: GRIFFON, but: en(10.0) });
+        s.a_terre.insert(1, (Ordre::Embarquer { vehicule: GRIFFON, but: en(10.0) }, en(0.0)));
         assert_eq!(avancer(&s), (vec![], true));
         // À bord, le véhicule part.
         s.a_terre.clear();
@@ -525,9 +694,10 @@ mod tests {
         s.transports.get_mut(&GRIFFON).unwrap().arrive = true;
         assert_eq!(avancer(&s), (vec![(vec![1], Consigne::Debarquer)], true));
         s.a_bord.clear();
-        s.a_terre.insert(1, Ordre::Tenir);
+        s.a_terre.insert(1, (Ordre::Tenir, en(2900.0)));
         assert_eq!(avancer(&s), (vec![(vec![1], Consigne::Rejoindre { but: en(3000.0) })], false));
         assert_eq!(avancer(&s), (vec![], false));
+        assert!(m.renonces.contains_key(&1), "elle finit à pied");
     }
 
     /// Trop longue à venir, elle part à pied et n'en cherche plus ; le véhicule ne l'attend plus.
@@ -536,11 +706,11 @@ mod tests {
         let mut m = Motorises::default();
         let mut s = scene(vec![(GRIFFON, transport(0, 10.0, 8))]);
         m.appeler(&mut s, vec![marcheuse(1, 0)]);
-        s.a_terre.insert(1, Ordre::Embarquer { vehicule: GRIFFON, but: en(10.0) });
+        s.a_terre.insert(1, (Ordre::Embarquer { vehicule: GRIFFON, but: en(10.0) }, en(0.0)));
         s.tick = ticks_de(REGLES.attente);
         let mut sortie = Sortie::new();
-        m.avancer(&s, &mut sortie);
-        m.relever();
+        let approchent = m.avancer(&s, &mut sortie);
+        m.relever(&approchent);
         assert_eq!(sortie, [(vec![1], Consigne::Rejoindre { but: en(3000.0) })]);
         assert!(!m.attend(GRIFFON) && m.renonces.get(&1).is_some_and(|t| *t > s.tick));
     }
@@ -552,26 +722,26 @@ mod tests {
         let mut s = scene(vec![(GRIFFON, transport(0, 10.0, 8))]);
         m.appeler(&mut s, vec![marcheuse(1, 0), marcheuse(2, 0)]);
         // Un autre ordre avant de monter : elle ne vient plus.
-        m.recevoir(2, &Consigne::Embarquer { vehicule: GRIFFON });
+        m.recevoir(2, &Consigne::Embarquer { vehicule: GRIFFON }, false);
         assert!(m.emmenees.contains_key(&2));
-        m.recevoir(2, &Consigne::Tenir);
+        m.recevoir(2, &Consigne::Tenir, false);
         assert!(!m.emmenees.contains_key(&2));
         s.a_bord.insert(1, GRIFFON);
         let mut sortie = Sortie::new();
         m.avancer(&s, &mut sortie);
-        m.recevoir(1, &Consigne::Rejoindre { but: en(9000.0) });
+        m.recevoir(1, &Consigne::Rejoindre { but: en(9000.0) }, true);
         m.avancer(&s, &mut sortie);
         assert!(sortie.is_empty());
         let chantier = Consigne::Batir { zone: en(100.0) };
-        m.recevoir(1, &chantier);
+        m.recevoir(1, &chantier, true);
         m.avancer(&s, &mut sortie);
         assert_eq!(sortie, [(vec![1], Consigne::Debarquer)]);
         // Son propre débarquement ne lui fait pas oublier ce qu'elle a à faire ; celui d'un joueur, si.
-        m.recevoir(1, &Consigne::Debarquer);
+        m.recevoir(1, &Consigne::Debarquer, true);
         assert_eq!(m.emmenees.get(&1).map(|x| &x.consigne), Some(&chantier));
-        m.recevoir(1, &Consigne::Rejoindre { but: en(9000.0) });
+        m.recevoir(1, &Consigne::Rejoindre { but: en(9000.0) }, true);
         m.avancer(&s, &mut sortie);
-        m.vider(&[GRIFFON]);
+        m.vider(&[GRIFFON], &BTreeSet::from([1]));
         assert!(m.emmenees.is_empty());
     }
 }
