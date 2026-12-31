@@ -10,7 +10,8 @@
 //!   emplacement, ou au point d'approche finale, et la rend à sa rotation, ou en la
 //!   quittant vers un emplacement. Il l'attend à son emplacement, ou en cercle autour du
 //!   point d'approche finale ; l'atterrissage passe avant le décollage, puis le premier
-//!   arrivé, puis le plus petit numéro ([`controler`]) ;
+//!   arrivé, puis le plus petit numéro. Un seul partage : pendant que l'un descend vers elle, un
+//!   autre qui a le temps d'en partir s'en sert ([`super::tour`]) ;
 //! - **décollage** : au seuil de la piste de son emplacement, **face au vent** réel
 //!   (A-11), il roule en accélérant jusqu'à sa vitesse de décollage ;
 //! - **en vol**, il vise un point et tourne vers lui à son taux de virage, qu'il
@@ -40,7 +41,7 @@
 //! Panne sèche en vol, ou détruit par une explosion : il plane droit devant lui et s'écrase ; son équipage s'éjecte
 //! avant ([`super::saut`]), s'il a des sièges éjectables ; à sec au sol, il s'arrête où il est (sur la piste, il la bloque).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 
@@ -122,6 +123,13 @@ pub struct Approche {
     pub finale: bool,
     /// Tick où il a demandé la piste la première fois : son rang, gardé après une remise des gaz.
     pub arrivee: Option<u64>,
+}
+
+impl Approche {
+    /// Point d'approche finale.
+    pub(super) fn entree(&self) -> Pos {
+        self.seuil.offset([-self.axe[0] * FINALE, -self.axe[1] * FINALE])
+    }
 }
 
 /// Demande de piste : l'avion attend qu'elle se libère.
@@ -350,59 +358,6 @@ fn cercle(centre: Pos, pos: Pos, rayon: f32) -> Pos {
     centre.offset([rayon * angle.cos(), rayon * angle.sin()])
 }
 
-/// Contrôle des pistes (phase Decision, avant les décisions des avions) : chaque piste
-/// libre va à la première demande, l'atterrissage avant le décollage, puis le premier
-/// arrivé, puis le plus petit numéro. Une piste est tenue par l'avion dont [`Avion::piste`]
-/// la désigne : un avion détruit la rend. Coupée par des cratères pour celui qui la demande, elle
-/// passe au suivant (B-05).
-pub fn controler(catalogue: Res<Catalogue>, pistes: Pistes, mut avions: Query<(&Aeronef, &Vol, &mut Avion)>) {
-    let mut liste: Vec<_> = avions.iter_mut().collect();
-    liste.sort_unstable_by_key(|(a, ..)| a.numero);
-    // Pistes tenues, et si l'avion qui la tient est posé dessus sans emplacement.
-    let mut tenues: BTreeMap<RefPiste, bool> = BTreeMap::new();
-    for (_, v, av) in &liste {
-        if let Some(r) = av.piste {
-            let bloque = v.phase == PhaseVol::Pose && av.emplacement.is_none() && av.taxi.is_none();
-            tenues.insert(r, bloque);
-        }
-    }
-    let mut demandes: Vec<(usize, Demande)> = liste
-        .iter()
-        .enumerate()
-        .filter(|(_, (_, _, av))| av.piste.is_none())
-        .filter_map(|(k, (_, _, av))| Some((k, av.demande?)))
-        .collect();
-    demandes.sort_unstable_by_key(|(k, d)| (!d.atterrissage, d.depuis, liste[*k].0.numero));
-    let mut bloques: BTreeSet<usize> = BTreeSet::new();
-    for (k, d) in demandes {
-        let voilure = catalogue.aeronef(liste[k].0.genre).and_then(|t| t.voilure_fixe.as_ref());
-        if voilure.and_then(|f| pistes.pour(d.piste, f.roulage)).is_some_and(|p| p.coupee) {
-            bloques.insert(k);
-            continue;
-        }
-        match tenues.get(&d.piste) {
-            None => {
-                tenues.insert(d.piste, false);
-                let av = &mut liste[k].2;
-                av.piste = Some(d.piste);
-                av.demande = None;
-                info!(numero = liste[k].0.numero, "avion : piste accordée");
-            }
-            Some(&bloque) => {
-                if bloque {
-                    bloques.insert(k);
-                }
-            }
-        }
-    }
-    for (k, (_, _, av)) in liste.iter_mut().enumerate() {
-        let b = bloques.contains(&k);
-        if av.bloque != b {
-            av.bloque = b;
-        }
-    }
-}
-
 /// Tiles que les avions gardent actives (vol, avion, ordre, sur un pont, chargé d'eau). Un ordre de
 /// se poser pas encore accepté n'en demande aucune : ses pistes se lisent sans les activer
 /// ([`valider`]) ; un largage d'eau non plus, le feu brûle sans elles.
@@ -452,6 +407,11 @@ pub(super) fn sans_ralentir(de: Pos, cible: Pos, vitesse: f32) -> [f32; 2] {
     let v = vers(de, cible, vitesse);
     let n = v[0].hypot(v[1]);
     if n > 1e-3 && n < vitesse { [v[0] / n * vitesse, v[1] / n * vitesse] } else { v }
+}
+
+/// Vitesse d'un avion près du point d'approche finale et dans l'attente (m/s).
+pub(super) fn vitesse_approche(t: &TypeAeronef, f: &VoilureFixe) -> f32 {
+    t.vitesse.min(f.vitesse_min * 2.0).max(f.vitesse_min)
 }
 
 /// Rayon du cercle d'attente d'un avion (m).
@@ -841,19 +801,21 @@ fn approcher(
     f: &VoilureFixe,
     tick: u64,
 ) -> (Pos, f32, f32) {
-    let faf = ap.seuil.offset([-ap.axe[0] * FINALE, -ap.axe[1] * FINALE]);
+    let faf = ap.entree();
     let rel = ap.seuil.vector_to(v.pos);
     // s < 0 avant le seuil ; lateral : écart à l'axe.
     let s = scalaire(rel, ap.axe);
     let lateral = (rel[0] * ap.axe[1] - rel[1] * ap.axe[0]).abs();
-    if ap.finale && lateral > REMISE_DE_GAZ && s > -FINALE / 2.0 {
+    // Un autre y est encore : la tour la lui a retirée.
+    let occupee = av.piste != Some(ap.piste);
+    if ap.finale && (occupee || (lateral > REMISE_DE_GAZ && s > -FINALE / 2.0)) {
         // Remise des gaz : il rend la piste et l'attend de nouveau, à son rang d'arrivée.
-        info!(numero, "avion : approche manquée, remise des gaz");
+        info!(numero, "avion : {}, remise des gaz", if occupee { "piste occupée" } else { "approche manquée" });
         ap.finale = false;
         av.piste = None;
         av.demande = Some(Demande { piste: ap.piste, depuis: ap.arrivee.unwrap_or(tick), atterrissage: true });
     }
-    let vitesse_approche = t.vitesse.min(f.vitesse_min * 2.0).max(f.vitesse_min);
+    let vitesse_approche = vitesse_approche(t, f);
     if !ap.finale {
         v.phase = if v.phase == PhaseVol::Descente { PhaseVol::Croisiere } else { v.phase };
         // Loin, il vole comme en croisière ; il ralentit et descend dans les derniers kilomètres.

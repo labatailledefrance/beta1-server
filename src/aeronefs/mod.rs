@@ -73,6 +73,7 @@ pub mod ravitaillement;
 mod repli;
 pub mod saut;
 pub mod soute;
+mod tour;
 pub mod treuil;
 pub mod zones;
 
@@ -479,7 +480,7 @@ impl Plugin for AeronefsPlugin {
                     passages::enchainer,
                     decider,
                     pistes::suivre,
-                    avion::controler,
+                    tour::controler,
                     ecopage::chercher,
                     saut::relever,
                     avion::decider,

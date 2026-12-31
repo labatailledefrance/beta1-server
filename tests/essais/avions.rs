@@ -1,5 +1,6 @@
 //! Avions (bases aériennes, B-07) : posés sur leurs emplacements au départ, scénario refusé
-//! sans emplacement libre (ou à son gabarit), roulage au sol et décollage, une piste à la fois, atterrissage
+//! sans emplacement libre (ou à son gabarit), roulage au sol et décollage, une piste à la fois, partagée entre celui qui
+//! descend et celui qui a le temps de partir, atterrissage
 //! sur une autre piste puis roulage jusqu'à un emplacement libre, ordre refusé sans
 //! emplacement libre et sans réveiller les tiles du but, piste bloquée et son alerte, piste raccourcie ou coupée par des
 //! cratères (B-05), chantier d'emplacement sans piste ou sur une piste, zone de poser d'un hélicoptère, reconnaissance d'un drone MALE, points de passage, épave,
@@ -211,6 +212,55 @@ fn decollent_l_un_apres_l_autre_depuis_leurs_emplacements() {
     // Le second part à son tour.
     jusqu_a(&mut a, 40, |a| avion(a, n[1]).1.piste == Some(P1));
     jusqu_a(&mut a, 6000, |a| avion(a, n[1]).0.phase == PhaseVol::Montee);
+}
+
+/// Le premier avion revient se poser sur P1 ; en finale, il la partage avec le second, qui en part (B-07). Leurs numéros.
+fn l_un_arrive_l_autre_part(a: &mut App) -> [u32; 2] {
+    let n: Vec<u32> = avions(a).iter().map(|x| x.0).collect();
+    ordonner(a, vec![n[0]], circuit());
+    jusqu_a(a, 6000, |a| avion(a, n[0]).0.phase == PhaseVol::Montee);
+    app::avancer_de(a, 20 * 60);
+    ordonner(a, vec![n[0]], Consigne::Rejoindre { but: Pos { tile: T1, local: [100.0, 60.0] } });
+    jusqu_a(a, 20 * 600, |a| avion(a, n[0]).1.approche.is_some_and(|x| x.finale));
+    ordonner(a, vec![n[1]], circuit());
+    jusqu_a(a, 40, |a| avion(a, n[1]).0.phase == PhaseVol::Taxi);
+    assert_eq!([n[0], n[1]].map(|n| avion(a, n).1.piste), [Some(P1); 2], "ils la tiennent tous les deux");
+    [n[0], n[1]]
+}
+
+#[test]
+fn un_avion_part_pendant_qu_un_autre_descend() {
+    let mut a = monde(1);
+    let [arrive, part] = l_un_arrive_l_autre_part(&mut a);
+    jusqu_a(&mut a, 20 * 120, |a| avion(a, part).0.phase == PhaseVol::Montee);
+    let (v, av, _) = avion(&mut a, arrive);
+    assert!(v.en_l_air() && av.approche.is_some_and(|x| x.finale), "il arrive encore");
+    // La piste libérée à temps, il se pose sans remettre les gaz.
+    jusqu_a(&mut a, 20 * 200, |a| {
+        let (v, av, _) = avion(a, arrive);
+        assert!(!v.en_l_air() || av.approche.is_some_and(|x| x.finale));
+        v.phase == PhaseVol::Pose && av.emplacement.is_some()
+    });
+}
+
+/// Celui qui part s'arrête sur la piste, à sec : celui qui arrive remet les gaz, et se pose une fois la piste libre.
+#[test]
+fn la_piste_encore_occupee_il_remet_les_gaz() {
+    let mut a = monde(1);
+    let [arrive, part] = l_un_arrive_l_autre_part(&mut a);
+    app::avancer_de(&mut a, 20 * 20);
+    let plein = regler_le_plein(&mut a, part, 0.0);
+    jusqu_a(&mut a, 20 * 200, |a| {
+        let (v, av, _) = avion(a, arrive);
+        assert!(v.en_l_air(), "il ne se pose pas sur l'autre");
+        av.approche.is_some_and(|x| !x.finale)
+    });
+    let (_, av, _) = avion(&mut a, arrive);
+    assert_eq!((av.piste, av.demande.map(|d| (d.piste, d.atterrissage))), (None, Some((P1, true))));
+    regler_le_plein(&mut a, part, plein);
+    ordonner(&mut a, vec![part], circuit());
+    jusqu_a(&mut a, 20 * 400, |a| avion(a, part).0.phase == PhaseVol::Montee);
+    jusqu_a(&mut a, 20 * 900, |a| avion(a, arrive).0.phase == PhaseVol::Pose);
 }
 
 #[test]
