@@ -82,7 +82,7 @@ fn bonjour(url: &str, s: &Shared) -> Ws {
 
 /// Zombie immobile.
 fn immobile(id: u32, local: [f32; 2]) -> ZombieInst {
-    ZombieInst { id, local, cap: 0.0, vitesse: [0.0; 2], chasse: false }
+    ZombieInst::new(id, local, 0.0, [0.0; 2], false)
 }
 
 /// Instantané : une ligne de zombies immobiles tous les 10 m vers l'est, depuis le centre de Brest.
@@ -219,13 +219,7 @@ fn estime_fidele_sous_budget() {
             if etat > 0 {
                 *p = p.offset([v[0] * 0.1, v[1] * 0.1]);
             }
-            inst.tiles.entry(p.tile).or_default().push(ZombieInst {
-                id: k as u32,
-                local: p.local,
-                cap,
-                vitesse: v,
-                chasse: false,
-            });
+            inst.tiles.entry(p.tile).or_default().push(ZombieInst::new(k as u32, p.local, cap, v, false));
         }
         let m = suivi.maj(&inst, CAMERA, 1000.0, BUDGET_ZOMBIES);
         tailles.push(m.encode().len());
@@ -321,6 +315,26 @@ fn message_invalide_apres_handshake_coupe() {
             Ok(Message::Close(_)) | Err(_) => break,
             Ok(_) => {}
         }
+    }
+}
+
+/// Les tiles hors de la vue ne se lisent pas : personne n'y est oublié pour autant, où que soit la caméra dans la sienne.
+#[test]
+fn toute_la_vue_est_comptee_au_bord_des_tiles_aussi() {
+    for local in [[0.0, 0.0], [499.0, -499.0], [-250.0, 480.0]] {
+        let centre = Pos { tile: BREST, local };
+        let mut inst = Instantane { tick: 8, ..Default::default() };
+        let mut attendus = 0;
+        for (rang, (dx, dy)) in (0u32..).zip((-3..=3).flat_map(|x| (-3..=3).map(move |y| (x, y)))) {
+            let tile = TileId { ix: BREST.ix + dx, iy: BREST.iy + dy };
+            let en = |k: u32| [(k % 20) as f32 * 52.0 - 494.0, (k / 20) as f32 * 52.0 - 494.0];
+            let zombies: Vec<ZombieInst> = (0..400).map(|k| immobile(rang * 400 + k, en(k))).collect();
+            attendus += zombies.iter().filter(|z| centre.distance(Pos { tile, local: z.local }) <= 1000.0).count();
+            inst.tiles.insert(tile, zombies);
+        }
+        let m = Suivi::default().maj(&inst, centre, 1000.0, BUDGET_ZOMBIES);
+        let ServerMessage::Zombies { total, .. } = m else { panic!("{m:?}") };
+        assert_eq!(total as usize, attendus, "caméra en {local:?}");
     }
 }
 

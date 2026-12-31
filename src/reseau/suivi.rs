@@ -13,17 +13,19 @@
 //! Analogie : une réplication par journal plutôt que par instantanés complets,
 //! avec une file de priorité devant un limiteur de débit.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 
-use beta1_common::geo::{Pos, TileId};
-use beta1_common::protocol::{
-    Correction, ETAT_CHASSE, ETAT_ERRANCE, Estime, Pose, ServerMessage, cap_octet, vitesse_etat,
-};
+use bevy::platform::collections::HashMap;
 
-use super::{Instantane, ZombieInst};
+use beta1_common::geo::{Pos, TILE_SIZE, TileId};
+use beta1_common::protocol::{Correction, Estime, Pose, ServerMessage};
+
+use super::Instantane;
 
 /// Hystérésis au bord de la vue : un zombie suivi n'est retiré qu'au-delà de 108 % du rayon.
 const HYSTERESIS: f32 = 1.08;
+/// Ce dont un zombie montré en chemin peut dépasser le bord de sa tile (m).
+const DEBORD: f32 = 10.0;
 /// Coût estimé (octets) d'un retrait, d'une correction, d'une pose ; en-tête du message.
 const COUT_RETRAIT: f32 = 2.0;
 const COUT_CORRECTION: f32 = 5.2;
@@ -76,7 +78,8 @@ impl Suivi {
         let mut r = Releve { total: 0, presence, fautes: Vec::new(), nouveaux: Vec::new() };
         let (n, TileId { ix, iy }) = ((rayon * HYSTERESIS / 1000.0).ceil() as i32 + 1, centre.tile);
         for tile in (-n..=n).flat_map(|dx| (-n..=n).map(move |dy| TileId { ix: ix + dx, iy: iy + dy })) {
-            let Some(zombies) = inst.tiles.get(&tile) else { continue };
+            // Une tile hors de la vue ne se lit pas : la plupart, dans le carré qui entoure un disque.
+            let Some(zombies) = inst.tiles.get(&tile).filter(|_| carre(ecart(centre, tile)) <= s2) else { continue };
             for z in zombies {
                 let pos = Pos { tile, local: z.local };
                 let d2 = carre(centre.vector_to(pos));
@@ -85,7 +88,7 @@ impl Suivi {
                 }
                 let en_vue = d2 <= r2;
                 r.total += u32::from(en_vue);
-                let (vrai, vitesse) = observer(z, pos, inst.tick);
+                let vrai = Estime { pos, tick: inst.tick, cap: z.cap, ve: z.ve };
                 let Some(&n) = self.num.get(&z.id) else {
                     if en_vue {
                         r.nouveaux.push((d2, z.id, vrai));
@@ -94,7 +97,7 @@ impl Suivi {
                 };
                 r.presence[usize::from(n)] = true;
                 if let Some((id, cru)) = self.z[usize::from(n)] {
-                    r.fautes.extend(faute((id, n), cru, vrai, vitesse, d2.sqrt()));
+                    r.fautes.extend(faute((id, n), cru, vrai, z.vitesse, d2.sqrt()));
                 }
             }
         }
@@ -185,17 +188,16 @@ struct Faute {
     vrai: Estime,
 }
 
-/// Le zombie `z` au tick `tick`, comme le client pourra le croire, et sa vitesse exacte.
-fn observer(z: &ZombieInst, pos: Pos, tick: u64) -> (Estime, f32) {
-    let vitesse = carre(z.vitesse).sqrt();
-    let cap = cap_octet(if vitesse > 0.15 { z.vitesse[1].atan2(z.vitesse[0]) } else { z.cap });
-    let ve = vitesse_etat(vitesse, if z.chasse { ETAT_CHASSE } else { ETAT_ERRANCE });
-    (Estime { pos, tick, cap, ve }, vitesse)
+/// De `centre` au plus près des zombies de `tile` (m).
+fn ecart(centre: Pos, tile: TileId) -> [f32; 2] {
+    let au_centre = centre.vector_to(Pos { tile, local: [0.0; 2] });
+    au_centre.map(|x| (x.abs() - TILE_SIZE / 2.0 - DEBORD).max(0.0))
 }
 
 /// L'estime `cru` du zombie `id`, de numéro `n`, est-elle trop fausse vue de `distance` ?
 fn faute((id, n): (u32, u16), cru: Estime, vrai: Estime, vitesse: f32, distance: f32) -> Option<Faute> {
-    let estimee = cru.a(vrai.tick);
+    // Immobile, la plupart le sont : le même point que [`Estime::a`], sans sinus ni cosinus.
+    let estimee = if cru.vitesse() > 0.0 { cru.a(vrai.tick) } else { cru.pos.offset([0.0; 2]) };
     let d = estimee.vector_to(vrai.pos);
     // Tolérance : 0,3 m de près, 1,5 m à 1 km.
     let tolerance = 0.3 + 1.2 * distance / 1000.0;

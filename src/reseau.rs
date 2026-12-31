@@ -97,11 +97,11 @@ use beta1_common::geo::{Pos, TILE_SIZE, TileId};
 use beta1_common::meteo::Prevision;
 use beta1_common::protocol::{
     ActionVue, ActivesVues, AeronefVue, AlerteVue, BatimentVue, CASE_DENSITE, CASES_DENSITE, CargaisonVue, Consigne,
-    ConstructionsTile, CorpsTile, DensiteTile, Depart, ExplosionVue, FeuTile, MAX_ACTIONS, MAX_CLIENT_MESSAGE,
-    MAX_FORMATIONS_VUES, MAX_POSITIONS, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX, MunitionVue,
-    NavireVue, PassagerVue, PassagersVue, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS, RAYON_FEUX,
-    RAYON_UNITES, RaisonPerdu, RejectReason, ServerMessage, Sorte, TirVue, TrainVue, UniteVue, ZoneActive, handshake,
-    niveau,
+    ConstructionsTile, CorpsTile, DensiteTile, Depart, ETAT_CHASSE, ETAT_ERRANCE, ExplosionVue, FeuTile, MAX_ACTIONS,
+    MAX_CLIENT_MESSAGE, MAX_FORMATIONS_VUES, MAX_POSITIONS, MAX_TILES_CONSTRUCTIONS, MAX_TILES_CORPS, MAX_TILES_FEUX,
+    MunitionVue, NavireVue, PassagerVue, PassagersVue, PlateformeVue, PositionVue, RAYON_CONSTRUCTIONS, RAYON_CORPS,
+    RAYON_FEUX, RAYON_UNITES, RaisonPerdu, RejectReason, ServerMessage, Sorte, TirVue, TrainVue, UniteVue, ZoneActive,
+    cap_octet, handshake, niveau, vitesse_etat,
 };
 
 use client::Client;
@@ -163,12 +163,27 @@ pub struct ZombieInst {
     pub id: u32,
     /// Position locale dans sa tile (m).
     pub local: [f32; 2],
-    /// Cap (radians).
-    pub cap: f32,
     /// Vitesse lissée (m/s).
-    pub vitesse: [f32; 2],
-    /// Il chasse.
-    pub chasse: bool,
+    pub vitesse: f32,
+    /// Cap, comme les clients le lisent ([`cap_octet`]).
+    pub cap: u8,
+    /// Vitesse et état, de même ([`vitesse_etat`]).
+    pub ve: u8,
+}
+
+impl ZombieInst {
+    /// Le zombie `id` en `local`, de cap `cap` (radians) à l'arrêt, qui va à `vitesse` (m/s) et chasse ou non. Ce que les
+    /// clients en liront se calcule ici, une fois pour tous ceux qui le voient.
+    pub fn new(id: u32, local: [f32; 2], cap: f32, vitesse: [f32; 2], chasse: bool) -> ZombieInst {
+        let allure = (vitesse[0] * vitesse[0] + vitesse[1] * vitesse[1]).sqrt();
+        ZombieInst {
+            id,
+            local,
+            vitesse: allure,
+            cap: cap_octet(if allure > 0.15 { vitesse[1].atan2(vitesse[0]) } else { cap }),
+            ve: vitesse_etat(allure, if chasse { ETAT_CHASSE } else { ETAT_ERRANCE }),
+        }
+    }
 }
 
 /// Zombies des tiles actives à un tick.

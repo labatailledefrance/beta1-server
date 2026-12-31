@@ -60,6 +60,7 @@ use crate::navires::fret::{LiaisonFret, cale_vue};
 use crate::navires::soutes::Soutes;
 use crate::navires::traversee::{Traversee, traversee_vue};
 use crate::navires::{Cale, Embarquee, Embarques, Navire};
+use crate::paquets::en_parallele;
 use crate::passants::Passants;
 use crate::poches::Poches;
 use crate::production::Production;
@@ -71,8 +72,8 @@ use crate::trains::{Roulage, Train, VueTrain, train_vu};
 use crate::unites::{ABord, Dedans, Feu, Mobile, TirEffectue, Unite};
 use crate::vehicules::Passagers;
 use crate::zombies::batiments::ZombiesDedans;
-use crate::zombies::veille::Rythme;
-use crate::zombies::{Stocks, Zombies};
+use crate::zombies::veille::{Eveil, Rythme};
+use crate::zombies::{Stocks, Zombie, Zombies};
 
 mod unites;
 
@@ -810,6 +811,9 @@ fn broadcast_state(
     shared.0.broadcast_etat(etat.encode(), Arc::new(inst));
 }
 
+/// Zombies en deçà desquels un seul thread les prépare.
+const SEUIL_ZOMBIES: usize = 4_000;
+
 /// Zombies de chaque tile active, là où un observateur les voit au tick `tick` : en veille profonde, en chemin (A-01).
 fn zombies_vus(
     actives: &TilesActives,
@@ -817,20 +821,19 @@ fn zombies_vus(
     (catalogue, tick): (&Catalogue, u64),
 ) -> BTreeMap<TileId, Vec<ZombieInst>> {
     let rythmes = Rythme::tous(catalogue.zombies());
-    let mut tiles = BTreeMap::new();
-    for (t, &e) in &actives.0 {
-        if let Ok(tile) = zombies.get(e) {
-            let liste = tile.liste.iter().map(|z| ZombieInst {
-                id: z.id,
-                local: rythmes[usize::from(z.genre.0)].montre(z, tile.eveil, tick),
-                cap: z.cap,
-                vitesse: z.vitesse,
-                chasse: z.etat != crate::zombies::Etat::Errance,
-            });
-            tiles.insert(*t, liste.collect());
-        }
-    }
-    tiles
+    let vu = |z: &Zombie, eveil: Eveil| {
+        let local = rythmes[usize::from(z.genre.0)].montre(z, eveil, tick);
+        ZombieInst::new(z.id, local, z.cap, z.vitesse, z.etat != crate::zombies::Etat::Errance)
+    };
+    let mut tiles: Vec<(TileId, &Zombies, Vec<ZombieInst>)> =
+        actives.0.iter().filter_map(|(&t, &e)| Some((t, zombies.get(e).ok()?, Vec::new()))).collect();
+    en_parallele(
+        &mut tiles,
+        SEUIL_ZOMBIES,
+        |(_, tile, _)| tile.liste.len(),
+        |(_, tile, vus)| *vus = tile.liste.iter().map(|z| vu(z, tile.eveil)).collect(),
+    );
+    tiles.into_iter().map(|(t, _, vus)| (t, vus)).collect()
 }
 
 /// Feu des tiles où il est passé, à portée d'une vue ; seules celles qui ont changé depuis le
