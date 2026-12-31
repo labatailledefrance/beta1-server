@@ -23,11 +23,10 @@ use beta1_common::geo::Pos;
 use beta1_common::tile::sections::GRID;
 
 use crate::aeronefs::{DemandeEmbarquement, Embarque, SoutesAeronefs};
-use crate::app::{Phase, Tick, a_son_tour, secondes};
+use crate::app::{Phase, Tick, secondes};
 use crate::catalogue::Catalogue;
 use crate::descente::{Descente, Occupees};
 use crate::etat::Inscrire;
-use crate::horaire;
 use crate::logistique::Service;
 use crate::navigation::escales::Escales;
 use crate::passagers::{Passager, charges};
@@ -207,7 +206,7 @@ fn accoster(
     mut quais: ResMut<Quais>,
     (mut activer, mut finis): (MessageWriter<ActiverTile>, MessageWriter<TousATerre>),
 ) {
-    if !a_son_tour(tick.0, PERIODE, horaire::QUAIS) {
+    if !tick.0.is_multiple_of(PERIODE) {
         return;
     }
     let lieux = &escales.tenue.lieux;
@@ -299,7 +298,7 @@ fn embarquer(
 ) {
     let demandes: BTreeSet<(u32, u32)> =
         lues.read().filter(|d| quais.a_quai.contains_key(&d.vehicule)).map(|d| (d.vehicule, d.unite)).collect();
-    if demandes.is_empty() || !a_son_tour(tick.0, PERIODE, horaire::QUAIS) {
+    if demandes.is_empty() || !tick.0.is_multiple_of(PERIODE) {
         return;
     }
     let candidates: BTreeSet<u32> = demandes.iter().map(|d| d.1).collect();
@@ -337,7 +336,7 @@ fn mettre_a_terre(
     mut descente: Descente,
     mut finis: MessageWriter<TousATerre>,
 ) {
-    if !a_son_tour(tick.0, PERIODE, horaire::QUAIS) || !quais.a_quai.values().any(|q| q.debarque) {
+    if !tick.0.is_multiple_of(PERIODE) || !quais.a_quai.values().any(|q| q.debarque) {
         return;
     }
     let mut occupees = Occupees::default();
@@ -368,7 +367,7 @@ fn rapatrier(
     a_bord: Query<(&Unite, &ABord, &Sante)>,
     mut partis: MessageWriter<Rapatrie>,
 ) {
-    if !a_son_tour(tick.0, PERIODE, horaire::QUAIS) || !quais.a_quai.values().any(|q| q.outre_mer) {
+    if !tick.0.is_multiple_of(PERIODE) || !quais.a_quai.values().any(|q| q.outre_mer) {
         return;
     }
     let mut blesses: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();

@@ -856,8 +856,12 @@ impl Shared {
         });
         if c.len() < avant {
             self.mouvements.fetch_add(1, Ordering::Release);
+        }
+        // La vue de qui n'est plus là s'oublie.
+        let mut vues = self.vues.lock().unwrap_or_else(PoisonError::into_inner);
+        if c.len() < avant || vues.len() > c.len() {
             let presents: BTreeSet<u64> = c.iter().map(|a| a.connexion).collect();
-            self.vues.lock().unwrap_or_else(PoisonError::into_inner).retain(|n, _| presents.contains(n));
+            vues.retain(|n, _| presents.contains(n));
         }
     }
     /// Centre de la vue du client de la connexion `client`.
