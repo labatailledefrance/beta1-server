@@ -43,6 +43,7 @@ use self::calcul::calculer;
 use super::{Etat, SUR_PLACE, Zombies};
 use crate::app::Tick;
 use crate::paquets::en_parallele;
+use crate::priorite::{Retrait, en_retrait};
 use crate::routes::grille::{Grille, case_globale};
 use crate::tiles::terrain::{self, CASE, P_ZOMBIE};
 use crate::tiles::{TileActive, TilesActives};
@@ -197,7 +198,7 @@ fn lancer(grille: Grille, sources: Vec<[i32; 2]>) -> Receiver<Champ> {
         let (grille, sources) = (grille.clone(), sources.clone());
         move || {
             // Ceux qu'il lance pour l'aider en héritent.
-            crate::priorite::en_retrait();
+            en_retrait(Retrait::Attendu);
             let _ = envoi.send(calculer(&grille, &sources));
         }
     };
@@ -215,7 +216,7 @@ fn liberer(champ: Arc<Champ>) {
         return;
     }
     let tache = move || {
-        crate::priorite::en_retrait();
+        en_retrait(Retrait::Fond);
         drop(champ);
     };
     // Sans thread, la tâche est lâchée ici, et le champ avec elle.

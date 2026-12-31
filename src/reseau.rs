@@ -123,6 +123,7 @@ use crate::commandement::{Cible, OrdreRecu, VueOrganigramme};
 use crate::energie::EnergieVue;
 use crate::identite::{self, Lecture, Proxy};
 use crate::meteo::{Horloge, Meteo};
+use crate::priorite::{Retrait, en_retrait};
 use crate::telemetrie::{JAUGES, Present, instruments};
 use crate::tiles::{Donnees, TilesActives};
 use crate::unites::ReceptionOrdres;
@@ -1033,7 +1034,7 @@ pub fn listen(listener: TcpListener, shared: Arc<Shared>) {
         for stream in listener.incoming().flatten() {
             let s = shared.clone();
             thread::spawn(move || {
-                crate::priorite::en_retrait();
+                en_retrait(Retrait::Joueur);
                 if let Err(e) = serve(stream, &s) {
                     debug!("client : {e}");
                 }
@@ -1169,8 +1170,12 @@ fn accueillir(
         http::repondre(stream, route, shared)?;
         return Ok(None);
     }
-    let config =
-        WebSocketConfig::default().max_message_size(Some(MAX_CLIENT_MESSAGE)).max_frame_size(Some(MAX_CLIENT_MESSAGE));
+    // tungstenite remet tout son tampon à zéro avant chaque lecture : ses 128 Kio d'office, pour des messages de quelques
+    // octets lus vingt fois par seconde, prennent à mille joueurs plus du tiers du processeur, et son cache à la simulation.
+    let config = WebSocketConfig::default()
+        .read_buffer_size(MAX_CLIENT_MESSAGE)
+        .max_message_size(Some(MAX_CLIENT_MESSAGE))
+        .max_frame_size(Some(MAX_CLIENT_MESSAGE));
     let pair = stream.peer_addr()?.ip();
     // L'adresse du client : celle que donne le proxy de confiance, s'il est configuré.
     let lue = Arc::new(Mutex::new(Lecture::Pair));

@@ -15,6 +15,8 @@ use super::etat::PERIODE_ETAT;
 
 /// Attente la plus courte d'un message du joueur : un état ou une réponse ne va pas tarder.
 const COURTE: Duration = Duration::from_millis(5);
+/// Attente la plus longue d'un état en retard.
+const LONGUE: Duration = Duration::from_millis(40);
 /// Part de la période des états passée à dormir, en pour cent ; le reste absorbe un tick plus court que le précédent.
 const SOMMEIL: u32 = 85; // analyse: autorise duree-en-ticks : une part, en pour cent
 /// Temps entre deux états quand le temps du jeu suit ; il en passe moins dans un essai accéléré, jamais plus à dormir.
@@ -40,13 +42,16 @@ impl Default for Reveil {
 }
 
 impl Reveil {
-    /// Combien de temps attendre un message du joueur avant de regarder si un état est là.
+    /// Combien de temps attendre un message du joueur avant de regarder si un état est là. Plus il tarde, moins on y regarde :
+    /// un tick en retard tirerait sinon mille threads de leur sommeil toutes les [`COURTE`], et ils retarderaient le suivant.
     pub fn attente(&self, t: Instant) -> Duration {
         if self.demande.is_some_and(|d| t.duration_since(d) < REPONSE) {
             return COURTE;
         }
-        let ecoule = self.dernier.map_or(Duration::MAX, |d| t.duration_since(d));
-        (self.periode * SOMMEIL / 100).saturating_sub(ecoule).max(COURTE)
+        let Some(ecoule) = self.dernier.map(|d| t.duration_since(d)) else { return COURTE };
+        let sommeil = self.periode * SOMMEIL / 100;
+        let retard = ecoule.saturating_sub(self.periode);
+        sommeil.saturating_sub(ecoule).max((retard / 2).clamp(COURTE, LONGUE))
     }
 
     /// `n` états étaient là.
@@ -123,7 +128,8 @@ mod tests {
         assert_eq!(r.attente(t), 85 * MS);
         assert_eq!(r.attente(t + 60 * MS), 25 * MS, "un message du joueur a réveillé le thread : le reste");
         assert_eq!(r.attente(t + 84 * MS), COURTE);
-        assert_eq!(r.attente(t + 300 * MS), COURTE, "l'état tarde");
+        let retards = [100, 110, 130, 160, 900].map(|n| r.attente(t + n * MS));
+        assert_eq!(retards, [5, 5, 15, 30, 40].map(|n| n * MS), "l'état tarde : on y regarde de moins en moins");
         // Le temps du jeu ralentit : l'état a mis 200 ms ; on ne dort pas plus longtemps pour autant.
         r.etats(1, t + 200 * MS);
         assert_eq!(r.attente(t + 200 * MS), 85 * MS);

@@ -3,7 +3,7 @@
 //! Un thread par joueur, jusqu'à mille, réveillés ensemble à chaque état : à égalité, ils prendraient les cœurs au tick
 //! suivant. Ils se mettent en retrait, comme un traitement par lots à côté d'un service en ligne, de deux façons :
 //!
-//! - ils cèdent leur tour (`nice`) ;
+//! - ils cèdent leur tour (`nice`), plus ou moins selon qui les attend ([`Retrait`]) ;
 //! - ils n'occupent que la moitié des **cœurs entiers**. Un cœur sert deux threads à la fois, qui se partagent ses
 //!   calculs : un joueur sur le même cœur que la simulation la ralentit, même s'il lui cède toujours son tour. À 250
 //!   joueurs sur 4 cœurs, le tick médian passe ainsi de 25 à 16 ms, presque celui d'une partie vide.
@@ -15,7 +15,32 @@ pub use linux::en_retrait;
 
 /// Ailleurs, la priorité est celle du processus entier : rien.
 #[cfg(not(target_os = "linux"))]
-pub fn en_retrait() {}
+pub fn en_retrait(_: Retrait) {}
+
+/// Ce que cède un thread en retrait, du moins au plus. Ils se partagent les mêmes cœurs : au même rang, un calcul que la
+/// simulation reprend à un tick fixé attendrait son tour derrière mille joueurs, et le tick avec lui, des secondes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Retrait {
+    /// La simulation reprendra ce qu'il calcule à un tick fixé.
+    Attendu,
+    /// Personne ne l'attend, mais il a un travail à finir : écrire un instantané, rendre de la mémoire.
+    Fond,
+    /// Il sert un joueur.
+    Joueur,
+}
+
+impl Retrait {
+    /// Sa priorité (`nice`). Un thread de la simulation pèse trois fois plus lourd qu'un attendu, qui pèse vingt fois plus
+    /// qu'un joueur.
+    #[cfg(target_os = "linux")]
+    fn nice(self) -> i32 {
+        match self {
+            Retrait::Attendu => 5,
+            Retrait::Fond => 10,
+            Retrait::Joueur => 19,
+        }
+    }
+}
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -26,16 +51,16 @@ mod linux {
     use bevy::log::{debug, info};
     use rustix::thread::{CpuSet, sched_getaffinity, sched_setaffinity};
 
-    /// Ce que cède un thread en retrait (`nice`) : à charge égale, il a le dixième du temps d'un de la simulation.
-    const RETRAIT: i32 = 10;
+    use super::Retrait;
+
     /// Cœurs en deçà desquels rien n'est réservé : la moitié ne suffirait pas aux joueurs.
     const COEURS_MIN: usize = 4;
 
     /// Met en retrait le thread qui appelle, pour toute sa vie ; les threads qu'il lance en héritent.
-    pub fn en_retrait() {
+    pub fn en_retrait(rang: Retrait) {
         static A_PART: OnceLock<Option<CpuSet>> = OnceLock::new();
         // Sous Linux, la priorité est celle d'un thread ; `None` : celui qui appelle.
-        if let Err(e) = rustix::process::setpriority_process(None, RETRAIT) {
+        if let Err(e) = rustix::process::setpriority_process(None, rang.nice()) {
             debug!("priorité du thread inchangée : {e}");
         }
         if let Some(processeurs) = A_PART.get_or_init(reserver)
@@ -50,7 +75,7 @@ mod linux {
         let tous = sched_getaffinity(None).ok()?;
         let permis: Vec<usize> = (0..CpuSet::MAX_CPU).filter(|&k| tous.is_set(k)).collect();
         let retenus = a_part(&permis, coeur)?;
-        info!("threads des joueurs sur {} processeurs de {} : {retenus:?}", retenus.len(), permis.len());
+        info!("threads en retrait sur {} processeurs de {} : {retenus:?}", retenus.len(), permis.len());
         let mut jeu = CpuSet::new();
         retenus.into_iter().for_each(|k| jeu.set(k));
         Some(jeu)
@@ -87,13 +112,19 @@ mod linux {
             let processeurs = |p: CpuSet| (0..CpuSet::MAX_CPU).filter(|&k| p.is_set(k)).collect::<Vec<_>>();
             let ici = move || (rustix::process::getpriority_process(None).unwrap(), processeurs(permis()));
             let avant = ici();
-            let retire = std::thread::spawn(move || {
-                en_retrait();
-                ici()
-            });
-            let (priorite, a_lui) = retire.join().unwrap();
-            assert_eq!(priorite, RETRAIT.max(avant.0));
-            assert!(!a_lui.is_empty() && a_lui.iter().all(|k| avant.1.contains(k)), "{a_lui:?} parmi {:?}", avant.1);
+            for rang in [Retrait::Attendu, Retrait::Fond, Retrait::Joueur] {
+                let retire = std::thread::spawn(move || {
+                    en_retrait(rang);
+                    ici()
+                });
+                let (priorite, a_lui) = retire.join().unwrap();
+                assert_eq!(priorite, rang.nice().max(avant.0), "{rang:?}");
+                assert!(
+                    !a_lui.is_empty() && a_lui.iter().all(|k| avant.1.contains(k)),
+                    "{a_lui:?} parmi {:?}",
+                    avant.1
+                );
+            }
             assert_eq!(ici(), avant, "les autres gardent les leurs");
         }
 

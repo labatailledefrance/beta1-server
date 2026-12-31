@@ -971,7 +971,7 @@ fn on_releve_avant_de_reposer_ailleurs() {
 }
 
 #[test]
-fn un_chantier_sans_travail_disparait_aussitot() {
+fn un_chantier_disparait_aussitot() {
     let mut a = monde(1, 146_500.0);
     let mur = id(&a, "essai-mur");
     construire(&mut a, vec![], mur, ICI, 0, 0);
@@ -991,6 +991,16 @@ fn un_chantier_sans_travail_disparait_aussitot() {
     app::avancer_de(&mut a, 2);
     assert!(constructions(&mut a).is_empty());
     assert!((gabions(&mut a) - 2.0).abs() < 1e-3);
+    // Entamé, il ne demande personne pour le défaire : la moitié bâtie ne rend que son quart, l'autre rend tout.
+    construire(&mut a, vec![1], mur, ICI, 0, 0);
+    jusqu_a(&mut a, 20 * 120, |a| constructions(a).first().is_some_and(|c| c.manque.is_empty()));
+    let numero = constructions(&mut a)[0].numero;
+    changer(&mut a, numero, |c| c.travail = c.duree / 2);
+    let moitie = constructions(&mut a)[0].travail as f32 / constructions(&mut a)[0].duree as f32;
+    ordonner(&mut a, vec![], Consigne::Demonter { constructions: vec![numero], annuler: false });
+    app::avancer_de(&mut a, 2);
+    assert!(constructions(&mut a).is_empty());
+    assert!((gabions(&mut a) - (2.0 - 0.75 * moitie)).abs() < 1e-3);
 }
 
 /// Reprise d'un instantané au tick où une pile en cours de démontage est détruite (ses cases se
